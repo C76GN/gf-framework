@@ -989,6 +989,73 @@ func test_passive_scan_respects_custom_registry_tickets() -> void:
 	receiver.free()
 
 
+func test_in_tree_scene_query_uses_a_standalone_utility_without_an_architecture() -> void:
+	_arch.dispose()
+	Gf._architecture = null
+	assert_null(GFAutoload.get_architecture_or_null())
+	var standalone: GFCapabilityUtility = GFCapabilityUtility.new()
+	var receiver: Node = Node.new()
+	var container: GFCapabilityContainer = GFCapabilityContainer.new()
+	var child: CapabilityNode = CapabilityNode.new()
+	container.add_child(child)
+	receiver.add_child(container)
+	add_child(receiver)
+
+	assert_same(
+		standalone.get_capability(receiver, CapabilityNode),
+		child
+	)
+	receiver.remove_child(container)
+	assert_same(child.removed_receiver, receiver)
+	assert_null(standalone.get_capability(receiver, CapabilityNode))
+	container.free()
+	receiver.free()
+	standalone.dispose()
+
+
+func test_in_tree_scene_query_uses_the_caller_only_when_the_scope_allows_fallback() -> void:
+	assert_true(await _arch.unregister_utility(GFCapabilityUtility))
+	_arch.strict_dependency_lookup = true
+	var standalone: GFCapabilityUtility = GFCapabilityUtility.new()
+	var receiver: Node = Node.new()
+	var container: GFCapabilityContainer = GFCapabilityContainer.new()
+	var child: CapabilityNode = CapabilityNode.new()
+	container.add_child(child)
+	receiver.add_child(container)
+	add_child(receiver)
+
+	assert_null(standalone.get_capability(receiver, CapabilityNode))
+	assert_null(child.added_receiver)
+	_arch.strict_dependency_lookup = false
+	assert_same(
+		standalone.get_capability(receiver, CapabilityNode),
+		child
+	)
+	assert_same(child.added_receiver, receiver)
+	receiver.free()
+	standalone.dispose()
+
+
+func test_in_tree_scene_query_prefers_the_registered_service_to_its_caller() -> void:
+	var registry: SceneRegistry = SceneRegistry.new()
+	assert_true(await _arch.register_utility(GFCapabilityRegistry, registry))
+	var receiver: Node = Node.new()
+	var container: GFCapabilityContainer = GFCapabilityContainer.new()
+	container.auto_register_children = false
+	var child: CapabilityNode = CapabilityNode.new()
+	container.add_child(child)
+	receiver.add_child(container)
+	add_child(receiver)
+
+	assert_null(registry.registered)
+	assert_null(_utility.get_capability(receiver, CapabilityNode))
+	assert_same(registry.registered, child)
+	receiver.remove_child(container)
+	assert_null(registry.registered)
+	container.free()
+	receiver.free()
+
+
 func test_detached_query_honors_the_architecture_registry_binding() -> void:
 	var registry: SceneRegistry = SceneRegistry.new()
 	assert_true(await _arch.register_utility(GFCapabilityRegistry, registry))

@@ -21,9 +21,9 @@ extends RefCounted
 enum FailureReason {
 	## Topology 完整有效。
 	NONE = 0,
-	## Definition 缺少可用 scene 或声明无效。
+	## Definition 缺少可用 scene、声明无效，或绑定来自其他定义。
 	INVALID_DEFINITION = 1,
-	## 实例 root 为 null 或已失效。
+	## 实例 root 为空、已失效，或绑定指向其他实例。
 	INVALID_ROOT = 2,
 	## Root 类型与 definition 维度不一致。
 	ROOT_DIMENSION_MISMATCH = 3,
@@ -233,6 +233,34 @@ func is_current() -> bool:
 
 
 # --- 框架内部方法 ---
+
+## 检查自定义定义返回的绑定是否属于本次发射。
+## [br]
+## @api framework_internal
+## [br]
+## @param binding: 定义返回的绑定，可以为空。
+## [br]
+## @param definition: 当前请求选择的定义。
+## [br]
+## @param root: 当前租约持有的实例根节点，租约失效时为空。
+## [br]
+## @return: 绑定自身的失败原因、归属错误或 NONE。
+static func get_emission_failure_reason_for_framework(
+	binding: GFProjectileBinding,
+	definition: GFProjectileDefinition,
+	root: Node
+) -> FailureReason:
+	if binding == null:
+		return FailureReason.INTERNAL_FAILURE
+	if not binding.is_valid():
+		var reason: FailureReason = binding.get_failure_reason()
+		return reason if reason != FailureReason.NONE else FailureReason.INTERNAL_FAILURE
+	if binding.get_definition() != definition:
+		return FailureReason.INVALID_DEFINITION
+	if root == null or binding.get_instance_root() != root:
+		return FailureReason.INVALID_ROOT
+	return FailureReason.NONE
+
 
 ## 检查 ACTIVE session 使用的冻结实例 topology，不重读 mutable definition 声明。
 ## [br]

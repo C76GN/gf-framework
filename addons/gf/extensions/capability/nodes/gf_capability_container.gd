@@ -137,14 +137,14 @@ func get_child_attachment_for_framework(child: Node) -> RefCounted:
 ## [br]
 ## @param child: 容器中被发现的子节点。
 ## [br]
-## @param fallback: 离线对象尚无架构服务时使用的查询服务。
+## @param fallback: 无架构或非严格作用域未声明登记服务时使用的查询服务。
 func sync_scene_child_for_framework(child: Node, fallback: GFCapabilityRegistry) -> void:
 	if not is_instance_valid(child) or child.get_parent() != self:
 		return
 	var child_id: int = child.get_instance_id()
 	if _registered_children.has(child_id) or _changing_children.has(child_id):
 		return
-	var registry: GFCapabilityRegistry = _get_registry(null if is_inside_tree() else fallback)
+	var registry: GFCapabilityRegistry = _get_registry(fallback)
 	if registry != null:
 		_register_child(
 			get_receiver(),

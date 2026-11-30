@@ -38,9 +38,9 @@ definition 与完整场景实例之间的拓扑快照。 直接 `new()` 得到�
 enum FailureReason {
 	## Topology 完整有效。
 	NONE = 0,
-	## Definition 缺少可用 scene 或声明无效。
+	## Definition 缺少可用 scene、声明无效，或绑定来自其他定义。
 	INVALID_DEFINITION = 1,
-	## 实例 root 为 null 或已失效。
+	## 实例 root 为空、已失效，或绑定指向其他实例。
 	INVALID_ROOT = 2,
 	## Root 类型与 definition 维度不一致。
 	ROOT_DIMENSION_MISMATCH = 3,

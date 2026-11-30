@@ -147,7 +147,7 @@ func fire(target: Node2D) -> void:
 
 `GFProjectileEmissionResult` 提供 `is_successful()`、`get_status()`、`get_stage()`、`get_reason()`、`get_requested_count()`、`get_emitted_count()` 与 `get_sessions()`。失败结果的 Session 数组为空；成功数组按生成顺序排列，数量可能被策略或硬上限限制。结果描述一次已经完成的发射，不延长弹体生命周期：信号回调可以立即结束 Session，使用前仍应检查 `session.is_active()`。
 
-`projectile_emitted(projectile_root, session, launch_input)` 在 started 已发布后发出。`projectile_emit_failed(reason, details)` 用于集中诊断，普通调用直接检查 Result 即可。`binding_failed` 的 `details.binding_failure_reason` 是 `GFProjectileBinding.FailureReason`，可区分场景拓扑错误。
+`projectile_emitted(projectile_root, session, launch_input)` 在 started 已发布后发出。`projectile_emit_failed(reason, details)` 用于集中诊断，普通调用直接检查 Result 即可。`binding_failed` 的 `details.binding_failure_reason` 是 `GFProjectileBinding.FailureReason`。自定义 `bind_instance(root)` 返回其他定义的绑定会得到 `INVALID_DEFINITION`，返回其他实例的绑定会得到 `INVALID_ROOT`。两个维度的发射器都会在准备阶段拒绝该批次，保留策略充能。
 
 `GFProjectileSpawnPattern2D` / `GFProjectileSpawnPattern3D` 的 `get_spawn_transforms(emitter, launch_input, emit_count)` 只计算变换，不实例化节点。内置模式包括 `GFProjectileBurstPattern2D`、`GFProjectileLineSpawnPattern2D`、`GFProjectileConePattern3D` 和 `GFProjectileLineSpawnPattern3D`。自定义模式必须返回有限变换，并把请求数量与 Emitter 硬上限视为真实预算。
 

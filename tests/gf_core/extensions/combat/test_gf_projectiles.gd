@@ -53,6 +53,30 @@ class RejectingDefinition2D extends GFProjectileDefinition2D:
 		return GFProjectileBinding2D.new()
 
 
+class RedirectingDefinition2D extends GFProjectileDefinition2D:
+	signal binding_requested
+	var alternate_definition: GFProjectileDefinition2D
+	var alternate_root: Node
+
+	func bind_instance(root: Node) -> GFProjectileBinding2D:
+		binding_requested.emit()
+		if alternate_definition != null:
+			return alternate_definition.bind_instance(root)
+		return super.bind_instance(alternate_root if alternate_root != null else root)
+
+
+class RedirectingDefinition3D extends GFProjectileDefinition3D:
+	signal binding_requested
+	var alternate_definition: GFProjectileDefinition3D
+	var alternate_root: Node
+
+	func bind_instance(root: Node) -> GFProjectileBinding3D:
+		binding_requested.emit()
+		if alternate_definition != null:
+			return alternate_definition.bind_instance(root)
+		return super.bind_instance(alternate_root if alternate_root != null else root)
+
+
 class InvalidStateMotion2D extends GFProjectileMotion2D:
 	func _create_state(_launch_input: GFProjectileLaunchInput2D, _initial_body: GFProjectileBodyResult2D) -> Variant:
 		return null
@@ -647,6 +671,30 @@ class RecordingObjectPool extends GFObjectPoolUtility:
 		return released
 
 
+class RetainedBatchPool extends RecordingObjectPool:
+	var returned_batch: Array[GFObjectPoolAcquireResult] = []
+
+	func acquire_batch_for_framework(
+		scene: PackedScene,
+		parent: Node,
+		count: int,
+		context: Dictionary = {},
+		lifetime_owner: Object = null
+	) -> Array[GFObjectPoolAcquireResult]:
+		returned_batch = await super.acquire_batch_for_framework(
+			scene,
+			parent,
+			count,
+			context,
+			lifetime_owner
+		)
+		return returned_batch
+
+
+	func reverse_returned_batch() -> void:
+		returned_batch.reverse()
+
+
 class LostLeaseRecordingPool extends RecordingObjectPool:
 	var lost_retirement_count: int = 0
 	var lost_retirement_ids: Array[int] = []
@@ -684,6 +732,73 @@ class LostLeaseRecordingPool extends RecordingObjectPool:
 
 
 # --- 私有/辅助方法 ---
+
+func _make_charged_emission_policy() -> GFProjectileEmissionPolicy:
+	var policy: GFProjectileEmissionPolicy = GFProjectileEmissionPolicy.new()
+	policy.charge_capacity = 2.0
+	policy.charge_cost_per_request = 1.0
+	policy.reset(0)
+	return policy
+
+
+func _assert_rejected_projectile_binding(
+	emitter: Node,
+	policy: GFProjectileEmissionPolicy,
+	result: GFProjectileEmissionResult,
+	expected_reason: GFProjectileBinding.FailureReason
+) -> void:
+	assert_eq(
+		result.get_stage(),
+		&"prepare"
+	)
+	assert_eq(
+		result.get_reason(),
+		&"binding_failed"
+	)
+	assert_true(result.get_sessions().is_empty())
+	assert_eq(
+		policy.get_available_charges(),
+		policy.charge_capacity
+	)
+	assert_signal_not_emitted(emitter, "projectile_emitted")
+	var parameters: Array = GFVariantData.as_array(get_signal_parameters(emitter, "projectile_emit_failed"))
+	assert_eq(
+		parameters.size(),
+		2
+	)
+	if parameters.size() == 2:
+		var details: Dictionary = GFVariantData.as_dictionary(parameters[1])
+		assert_eq(
+			GFVariantData.get_option_int(
+				details,
+				"binding_failure_reason",
+				-1
+			),
+			expected_reason
+		)
+
+
+func _assert_retry_uses_the_accepted_leases(
+	emitter: Node,
+	binding_requested: Signal,
+	pool: RetainedBatchPool
+) -> void:
+	var _connected: int = binding_requested.connect(pool.reverse_returned_batch, CONNECT_ONE_SHOT)
+	var roots: Array[Node] = await _emit_roots(
+		emitter,
+		null,
+		&"",
+		2
+	)
+	assert_eq(
+		roots.size(),
+		2
+	)
+	assert_eq(roots, pool.acquired_nodes)
+	pool.dispose()
+	await pool.wait_disposed()
+	await get_tree().process_frame
+
 
 func _emit_roots(
 	emitter: Node,
@@ -1346,6 +1461,112 @@ func test_emitter_honors_custom_definition_rejection_for_a_valid_scene() -> void
 	emitter.projectile_definition = definition
 	assert_true((await _emit_roots(emitter)).is_empty())
 	assert_eq(definition.bind_calls, 1)
+
+
+func test_2d_emitter_rejects_bindings_for_another_definition_or_root() -> void:
+	var template: GFProjectileDefinition2D = _make_projectile_definition_2d()
+	var definition: RedirectingDefinition2D = RedirectingDefinition2D.new()
+	definition.scene = template.scene
+	definition.runtime_path = template.runtime_path
+	definition.motion = template.motion
+	definition.body_adapter = template.body_adapter
+	var parent: Node2D = Node2D.new()
+	add_child_autofree(parent)
+	var emitter: GFProjectileEmitter2D = GFProjectileEmitter2D.new()
+	parent.add_child(emitter)
+	emitter.projectile_definition = definition
+	emitter.emission_policy = _make_charged_emission_policy()
+	watch_signals(emitter)
+	var foreign_root: Node2D = _make_bound_projectile_root_2d()
+	parent.add_child(foreign_root)
+	var foreign_runtime: GFProjectile2D = _runtime_2d_from(foreign_root)
+	watch_signals(foreign_runtime)
+
+	definition.alternate_root = foreign_root
+	_assert_rejected_projectile_binding(
+		emitter,
+		emitter.emission_policy,
+		await emitter.emit_pattern(),
+		GFProjectileBinding.FailureReason.INVALID_ROOT
+	)
+	assert_signal_not_emitted(foreign_runtime, "projectile_started")
+	assert_signal_not_emitted(foreign_runtime, "projectile_finished")
+
+	definition.alternate_root = null
+	definition.alternate_definition = template
+	_assert_rejected_projectile_binding(
+		emitter,
+		emitter.emission_policy,
+		await emitter.emit_pattern(),
+		GFProjectileBinding.FailureReason.INVALID_DEFINITION
+	)
+	assert_signal_emit_count(
+		emitter,
+		"projectile_emit_failed",
+		2
+	)
+
+	definition.alternate_definition = null
+	var retry_pool: RetainedBatchPool = RetainedBatchPool.new()
+	emitter.object_pool_utility = retry_pool
+	await _assert_retry_uses_the_accepted_leases(
+		emitter,
+		definition.binding_requested,
+		retry_pool
+	)
+
+
+func test_3d_emitter_rejects_bindings_for_another_definition_or_root() -> void:
+	var template: GFProjectileDefinition3D = _make_projectile_definition_3d()
+	var definition: RedirectingDefinition3D = RedirectingDefinition3D.new()
+	definition.scene = template.scene
+	definition.runtime_path = template.runtime_path
+	definition.motion = template.motion
+	definition.body_adapter = template.body_adapter
+	var parent: Node3D = Node3D.new()
+	add_child_autofree(parent)
+	var emitter: GFProjectileEmitter3D = GFProjectileEmitter3D.new()
+	parent.add_child(emitter)
+	emitter.projectile_definition = definition
+	emitter.emission_policy = _make_charged_emission_policy()
+	watch_signals(emitter)
+	var foreign_root: Node3D = _make_bound_projectile_root_3d()
+	parent.add_child(foreign_root)
+	var foreign_runtime: GFProjectile3D = _runtime_3d_from(foreign_root)
+	watch_signals(foreign_runtime)
+
+	definition.alternate_root = foreign_root
+	_assert_rejected_projectile_binding(
+		emitter,
+		emitter.emission_policy,
+		await emitter.emit_pattern(),
+		GFProjectileBinding.FailureReason.INVALID_ROOT
+	)
+	assert_signal_not_emitted(foreign_runtime, "projectile_started")
+	assert_signal_not_emitted(foreign_runtime, "projectile_finished")
+
+	definition.alternate_root = null
+	definition.alternate_definition = template
+	_assert_rejected_projectile_binding(
+		emitter,
+		emitter.emission_policy,
+		await emitter.emit_pattern(),
+		GFProjectileBinding.FailureReason.INVALID_DEFINITION
+	)
+	assert_signal_emit_count(
+		emitter,
+		"projectile_emit_failed",
+		2
+	)
+
+	definition.alternate_definition = null
+	var retry_pool: RetainedBatchPool = RetainedBatchPool.new()
+	emitter.object_pool_utility = retry_pool
+	await _assert_retry_uses_the_accepted_leases(
+		emitter,
+		definition.binding_requested,
+		retry_pool
+	)
 
 
 func test_typed_binding_rejects_a_foreign_definition_or_untyped_runtime() -> void:
