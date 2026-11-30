@@ -291,6 +291,31 @@ func test_annotation_arguments_preserve_literals_comments_and_following_declarat
 		assert_eq(remainder, "")
 
 
+func test_abstract_signature_ends_before_the_following_method() -> void:
+	var lines: PackedStringArray = PackedStringArray(
+		[
+			"@abstract",
+			"func lookup(",
+			"    key: StringName",
+			") -> Object",
+			"## Return a different value.",
+			"func other() -> int:",
+			"    return 0",
+		]
+	)
+	var signature: Dictionary = _collect_declaration_signature(lines, 0)
+	assert_eq(
+		GF_VARIANT_ACCESS.get_option_int(
+			signature,
+			"end_line",
+			-1
+		),
+		3
+	)
+	var signature_text: String = signature["text"]
+	assert_false(signature_text.contains("other"))
+
+
 func test_full_valid_example_satisfies_api_surface_contract() -> void:
 	var issues: Array[String] = _collect_api_surface_issues(
 		_read_text(VALID_FULL_EXAMPLE_PATH),
@@ -3551,7 +3576,9 @@ func _collect_declaration_signature(lines: PackedStringArray, start_line: int) -
 	var depth: int = _declaration_bracket_delta(GF_VARIANT_ACCESS.get_option_string(lexical, "code"))
 	while end_line + 1 < lines.size():
 		if depth <= 0 and delimiter.is_empty():
-			var normalized: String = _strip_leading_annotations(_without_source_comments(text))
+			var annotations: Dictionary = _parse_leading_annotations(_without_source_comments(text))
+			var normalized: String = GF_VARIANT_ACCESS.get_option_string(annotations, "remainder")
+			var names: Array = annotations["names"]
 			var needs_declaration: bool = (
 				text.begins_with("@")
 				and normalized.is_empty()
@@ -3562,6 +3589,7 @@ func _collect_declaration_signature(lines: PackedStringArray, start_line: int) -
 					normalized.begins_with("func ")
 					or normalized.begins_with("static func ")
 				)
+				and not names.has("abstract")
 				and _find_top_level_character(
 					_without_source_comments(normalized),
 					":"

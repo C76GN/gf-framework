@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFProjectile3D" path="addons/gf/extensions/combat/projectiles/gf_projectile_3d.gd" module="extensions/combat" extends="Node" classDigest="8edd221d632ef8425113bd28ae707a2f610a275749f8ddd0c1d7ce4b05027465">
+<class name="GFProjectile3D" path="addons/gf/extensions/combat/projectiles/gf_projectile_3d.gd" module="extensions/combat" extends="GFProjectileRuntime" classDigest="d1c7d1aebd5ed51fce945295cb002a659a7301e33c060013cd4461402cb7c982">
 	<description>GFProjectile3D: 3D projectile scene 内的 dimension-neutral runtime 节点。</description>
 	<tags>
 		<tag name="api">public</tag>
@@ -48,15 +48,6 @@
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">ACTIVE session；未激活或已结束时返回 null。</tag>
-				<tag name="since">11.0.0</tag>
-			</tags>
-		</member>
-		<member kind="method" name="is_active">
-			<signature>func is_active() -&gt; bool:</signature>
-			<description>判断 runtime 是否持有 ACTIVE session。</description>
-			<tags>
-				<tag name="api">public</tag>
-				<tag name="return">当前 session ACTIVE 时为 true。</tag>
 				<tag name="since">11.0.0</tag>
 			</tags>
 		</member>

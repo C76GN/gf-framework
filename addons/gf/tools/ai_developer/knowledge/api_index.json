@@ -2,8 +2,8 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "cca9a2e76a4aa0e6a116826da82c5d1fe3a3054da5d8bdc4147d075ffeb37a71",
-  "class_count": 929,
+  "source_digest": "66ef6f9735a5fb12d82602f46ec772ea534dbc40d0da2e0251f9d52eb90c3cb5",
+  "class_count": 936,
   "autoload_count": 1,
   "package_count": 63,
   "packages": [
@@ -10094,7 +10094,7 @@
           "kind": "func",
           "name": "register_audio_bank",
           "signature": "func register_audio_bank(bank_id: StringName, bank: GFAudioBank) -> void",
-          "summary": "注册一个全局音频集合，供事件式播放接口使用。",
+          "summary": "注册供事件式播放使用的音频集合。替换完成后才释放旧集合。Utility 销毁期间忽略注册。",
           "visibility": "public"
         },
         {
@@ -10108,7 +10108,7 @@
           "kind": "func",
           "name": "clear_audio_banks",
           "signature": "func clear_audio_banks() -> void",
-          "summary": "清空全局音频集合注册表。",
+          "summary": "清空当前音频集合及其挂载。释放旧集合的回调可以重新注册或挂载。",
           "visibility": "public"
         },
         {
@@ -16084,7 +16084,7 @@
       "module": "extensions/capability",
       "package_id": "gf.extension.capability",
       "path": "addons/gf/extensions/capability/nodes/gf_capability_container.gd",
-      "summary": "GFCapabilityContainer: 场景树中的能力组件容器。 将该节点作为某个 Node 的子节点后，容器内带脚本的子节点会被注册为父节点的能力。 需要在当前架构中注册 GFCapabilityUtility。",
+      "summary": "GFCapabilityContainer: 场景树中的能力组件容器。 将该节点作为某个 Node 的子节点后，容器内带脚本的子节点会被注册为父节点的能力。 容器通过当前架构的 GFCapabilityRegistry 登记能力。",
       "visibility": "public",
       "category": "runtime_handle",
       "since": "3.17.0",
@@ -16347,9 +16347,36 @@
         }
       ]
     },
-    "GFCapabilityUtility": {
+    "GFCapabilityRegistry": {
       "owner_kind": "class",
       "extends": "GFUtility",
+      "module": "extensions/capability",
+      "package_id": "gf.extension.capability",
+      "path": "addons/gf/extensions/capability/core/gf_capability_registry.gd",
+      "summary": "场景容器借助登记凭证管理子能力的抽象架构协议。",
+      "visibility": "public",
+      "category": "protocol",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "func",
+          "name": "register_scene_child",
+          "signature": "func register_scene_child( receiver: Node, child: Node, capability_type: Script, renew_existing: bool = true ) -> RefCounted",
+          "summary": "登记场景子节点并返回本次登记的唯一凭证。同一实例再次显式登记会撤销旧凭证。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "unregister_scene_child",
+          "signature": "func unregister_scene_child( receiver: Node, capability_type: Script, registration: RefCounted ) -> void",
+          "summary": "只注销与凭证匹配的登记，同一实例以新凭证再次登记后旧凭证失效。",
+          "visibility": "public"
+        }
+      ]
+    },
+    "GFCapabilityUtility": {
+      "owner_kind": "class",
+      "extends": "GFCapabilityRegistry",
       "module": "extensions/capability",
       "package_id": "gf.extension.capability",
       "path": "addons/gf/extensions/capability/core/gf_capability_utility.gd",
@@ -16566,6 +16593,20 @@
           "name": "add_required_capability",
           "signature": "func add_required_capability(receiver: Object, capability_type: Script) -> Object",
           "summary": "给对象挂载指定能力类型，并标记为自动依赖能力。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "register_scene_child",
+          "signature": "func register_scene_child( receiver: Node, child: Node, capability_type: Script, renew_existing: bool = true ) -> RefCounted",
+          "summary": "为场景容器登记子节点并取得注销凭证。同一实例再次显式登记时以新凭证为准。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "unregister_scene_child",
+          "signature": "func unregister_scene_child( receiver: Node, capability_type: Script, registration: RefCounted ) -> void",
+          "summary": "注销本服务发放且仍匹配当前登记的凭证。其他能力仍依赖该实例时，最后一个依赖者退出后完成注销。",
           "visibility": "public"
         },
         {
@@ -40543,16 +40584,16 @@
         }
       ]
     },
-    "GFHomingProjectileMotion": {
+    "GFHomingProjectileMotion2D": {
       "owner_kind": "class",
-      "extends": "GFProjectileMotion",
+      "extends": "GFProjectileMotion2D",
       "module": "extensions/combat",
       "package_id": "gf.extension.combat",
-      "path": "addons/gf/extensions/combat/projectiles/gf_homing_projectile_motion.gd",
-      "summary": "GFHomingProjectileMotion: 使用 LaunchInput target 的 typed 追踪 intent 策略。",
+      "path": "addons/gf/extensions/combat/projectiles/gf_homing_projectile_motion_2d.gd",
+      "summary": "GFHomingProjectileMotion2D: 使用 LaunchInput target 的 typed 追踪 intent 策略。",
       "visibility": "public",
       "category": "resource_definition",
-      "since": "3.17.0",
+      "since": "unreleased",
       "members": [
         {
           "kind": "var",
@@ -40584,29 +40625,70 @@
         },
         {
           "kind": "func",
-          "name": "_create_state_2d",
-          "signature": "func _create_state_2d(launch_input: GFProjectileLaunchInput2D, initial_body: GFProjectileBodyResult2D) -> GFProjectileMotionState",
+          "name": "_create_state",
+          "signature": "func _create_state(launch_input: GFProjectileLaunchInput2D, initial_body: GFProjectileBodyResult2D) -> GFProjectileMotionState",
           "summary": "捕获二维发射目标的位置与初始方向，为本次 session 建立追踪状态。",
           "visibility": "protected"
         },
         {
           "kind": "func",
-          "name": "_create_state_3d",
-          "signature": "func _create_state_3d(launch_input: GFProjectileLaunchInput3D, initial_body: GFProjectileBodyResult3D) -> GFProjectileMotionState",
+          "name": "_compute_intent",
+          "signature": "func _compute_intent( state: GFProjectileMotionState, current_body: GFProjectileBodyResult2D, delta: float ) -> GFProjectileMotionIntent2D",
+          "summary": "根据二维目标与当前 body 计算追踪 intent，只更新状态中的锁定方向，不移动节点。",
+          "visibility": "protected"
+        }
+      ]
+    },
+    "GFHomingProjectileMotion3D": {
+      "owner_kind": "class",
+      "extends": "GFProjectileMotion3D",
+      "module": "extensions/combat",
+      "package_id": "gf.extension.combat",
+      "path": "addons/gf/extensions/combat/projectiles/gf_homing_projectile_motion_3d.gd",
+      "summary": "GFHomingProjectileMotion3D: 使用 LaunchInput target 的 typed 追踪 intent 策略。",
+      "visibility": "public",
+      "category": "resource_definition",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "var",
+          "name": "speed",
+          "signature": "var speed: float = 0.0",
+          "summary": "world-space 追踪速度。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "arrival_distance",
+          "signature": "var arrival_distance: float = 0.0",
+          "summary": "视为到达目标的距离；NaN/Inf 会被拒绝，有限负值保持兼容语义并禁用 arrival clamp。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "track_target",
+          "signature": "var track_target: bool = true",
+          "summary": "是否每帧重新读取 node 目标位置；关闭且目标仍存活时，方向与 arrival clamp 使用 launch 快照。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "stop_when_reached",
+          "signature": "var stop_when_reached: bool = true",
+          "summary": "是否在本帧限制移动距离以停在 arrival boundary。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "_create_state",
+          "signature": "func _create_state(launch_input: GFProjectileLaunchInput3D, initial_body: GFProjectileBodyResult3D) -> GFProjectileMotionState",
           "summary": "捕获三维发射目标的位置与初始方向，为本次 session 建立追踪状态。",
           "visibility": "protected"
         },
         {
           "kind": "func",
-          "name": "_compute_intent_2d",
-          "signature": "func _compute_intent_2d( state: GFProjectileMotionState, current_body: GFProjectileBodyResult2D, delta: float ) -> GFProjectileMotionIntent2D",
-          "summary": "根据二维目标与当前 body 计算追踪 intent，只更新状态中的锁定方向，不移动节点。",
-          "visibility": "protected"
-        },
-        {
-          "kind": "func",
-          "name": "_compute_intent_3d",
-          "signature": "func _compute_intent_3d( state: GFProjectileMotionState, current_body: GFProjectileBodyResult3D, delta: float ) -> GFProjectileMotionIntent3D",
+          "name": "_compute_intent",
+          "signature": "func _compute_intent( state: GFProjectileMotionState, current_body: GFProjectileBodyResult3D, delta: float ) -> GFProjectileMotionIntent3D",
           "summary": "根据三维目标与当前 body 计算追踪 intent，只更新状态中的锁定方向，不移动节点。",
           "visibility": "protected"
         }
@@ -48851,16 +48933,16 @@
         }
       ]
     },
-    "GFLinearProjectileMotion": {
+    "GFLinearProjectileMotion2D": {
       "owner_kind": "class",
-      "extends": "GFProjectileMotion",
+      "extends": "GFProjectileMotion2D",
       "module": "extensions/combat",
       "package_id": "gf.extension.combat",
-      "path": "addons/gf/extensions/combat/projectiles/gf_linear_projectile_motion.gd",
-      "summary": "GFLinearProjectileMotion: 2D/3D 对称的直线 intent 策略。",
+      "path": "addons/gf/extensions/combat/projectiles/gf_linear_projectile_motion_2d.gd",
+      "summary": "GFLinearProjectileMotion2D: 2D 直线 intent 策略。",
       "visibility": "public",
       "category": "resource_definition",
-      "since": "3.17.0",
+      "since": "unreleased",
       "members": [
         {
           "kind": "var",
@@ -48871,15 +48953,63 @@
         },
         {
           "kind": "var",
-          "name": "direction_2d",
-          "signature": "var direction_2d: Vector2 = Vector2.RIGHT",
+          "name": "direction",
+          "signature": "var direction: Vector2 = Vector2.RIGHT",
           "summary": "2D 基础方向。",
           "visibility": "public"
         },
         {
           "kind": "var",
-          "name": "direction_3d",
-          "signature": "var direction_3d: Vector3 = Vector3.FORWARD",
+          "name": "use_local_direction",
+          "signature": "var use_local_direction: bool = true",
+          "summary": "是否按初始 body basis 将基础方向转换到 world-space。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "normalize_direction",
+          "signature": "var normalize_direction: bool = true",
+          "summary": "是否在乘以 speed 前单位化方向。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "_create_state",
+          "signature": "func _create_state(_launch_input: GFProjectileLaunchInput2D, initial_body: GFProjectileBodyResult2D) -> GFProjectileMotionState",
+          "summary": "以初始二维 body 的基向量和当前配置计算并锁定本次 session 的 world-space 速度。",
+          "visibility": "protected"
+        },
+        {
+          "kind": "func",
+          "name": "_compute_intent",
+          "signature": "func _compute_intent( state: GFProjectileMotionState, _current_body: GFProjectileBodyResult2D, delta: float ) -> GFProjectileMotionIntent2D",
+          "summary": "将 session 已锁定的二维速度交给 intent 工厂，保持发射时确定的直线航向。",
+          "visibility": "protected"
+        }
+      ]
+    },
+    "GFLinearProjectileMotion3D": {
+      "owner_kind": "class",
+      "extends": "GFProjectileMotion3D",
+      "module": "extensions/combat",
+      "package_id": "gf.extension.combat",
+      "path": "addons/gf/extensions/combat/projectiles/gf_linear_projectile_motion_3d.gd",
+      "summary": "GFLinearProjectileMotion3D: 3D 直线 intent 策略。",
+      "visibility": "public",
+      "category": "resource_definition",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "var",
+          "name": "speed",
+          "signature": "var speed: float = 0.0",
+          "summary": "world-space 运动速度。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "direction",
+          "signature": "var direction: Vector3 = Vector3.FORWARD",
           "summary": "3D 基础方向。",
           "visibility": "public"
         },
@@ -48899,29 +49029,15 @@
         },
         {
           "kind": "func",
-          "name": "_create_state_2d",
-          "signature": "func _create_state_2d(_launch_input: GFProjectileLaunchInput2D, initial_body: GFProjectileBodyResult2D) -> GFProjectileMotionState",
-          "summary": "以初始二维 body 的基向量和当前配置计算并锁定本次 session 的 world-space 速度。",
-          "visibility": "protected"
-        },
-        {
-          "kind": "func",
-          "name": "_create_state_3d",
-          "signature": "func _create_state_3d(_launch_input: GFProjectileLaunchInput3D, initial_body: GFProjectileBodyResult3D) -> GFProjectileMotionState",
+          "name": "_create_state",
+          "signature": "func _create_state(_launch_input: GFProjectileLaunchInput3D, initial_body: GFProjectileBodyResult3D) -> GFProjectileMotionState",
           "summary": "以初始三维 body 的基向量和当前配置计算并锁定本次 session 的 world-space 速度。",
           "visibility": "protected"
         },
         {
           "kind": "func",
-          "name": "_compute_intent_2d",
-          "signature": "func _compute_intent_2d( state: GFProjectileMotionState, _current_body: GFProjectileBodyResult2D, delta: float ) -> GFProjectileMotionIntent2D",
-          "summary": "将 session 已锁定的二维速度交给 intent 工厂，保持发射时确定的直线航向。",
-          "visibility": "protected"
-        },
-        {
-          "kind": "func",
-          "name": "_compute_intent_3d",
-          "signature": "func _compute_intent_3d( state: GFProjectileMotionState, _current_body: GFProjectileBodyResult3D, delta: float ) -> GFProjectileMotionIntent3D",
+          "name": "_compute_intent",
+          "signature": "func _compute_intent( state: GFProjectileMotionState, _current_body: GFProjectileBodyResult3D, delta: float ) -> GFProjectileMotionIntent3D",
           "summary": "将 session 已锁定的三维速度交给 intent 工厂，保持发射时确定的直线航向。",
           "visibility": "protected"
         }
@@ -63446,7 +63562,7 @@
     },
     "GFProjectile2D": {
       "owner_kind": "class",
-      "extends": "Node",
+      "extends": "GFProjectileRuntime",
       "module": "extensions/combat",
       "package_id": "gf.extension.combat",
       "path": "addons/gf/extensions/combat/projectiles/gf_projectile_2d.gd",
@@ -63482,19 +63598,12 @@
           "signature": "func get_active_session() -> GFProjectileSession",
           "summary": "返回当前 ACTIVE session。",
           "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "is_active",
-          "signature": "func is_active() -> bool",
-          "summary": "判断 runtime 是否持有 ACTIVE session。",
-          "visibility": "public"
         }
       ]
     },
     "GFProjectile3D": {
       "owner_kind": "class",
-      "extends": "Node",
+      "extends": "GFProjectileRuntime",
       "module": "extensions/combat",
       "package_id": "gf.extension.combat",
       "path": "addons/gf/extensions/combat/projectiles/gf_projectile_3d.gd",
@@ -63530,13 +63639,6 @@
           "signature": "func get_active_session() -> GFProjectileSession",
           "summary": "返回当前 ACTIVE session。",
           "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "is_active",
-          "signature": "func is_active() -> bool",
-          "summary": "判断 runtime 是否持有 ACTIVE session。",
-          "visibility": "public"
         }
       ]
     },
@@ -63554,7 +63656,7 @@
         {
           "kind": "enum",
           "name": "FailureReason",
-          "signature": "enum FailureReason {\n\t## Topology 完整有效。\n\tNONE = 0,\n\t## Definition 缺少可用 scene 或声明无效。\n\tINVALID_DEFINITION = 1,\n\t## 实例 root 为 null 或已失效。\n\tINVALID_ROOT = 2,\n\t## Root 类型与 definition 维度不一致。\n\tROOT_DIMENSION_MISMATCH = 3,\n\t## Root 尚未进入 SceneTree。\n\tROOT_NOT_IN_TREE = 4,\n\t## Definition 未声明 runtime path。\n\tMISSING_RUNTIME_PATH = 5,\n\t## 实例树内没有对应维度 runtime。\n\tMISSING_RUNTIME = 6,\n\t## 实例树内存在多个对应维度 runtime。\n\tAMBIGUOUS_RUNTIME = 7,\n\t## 显式 runtime path 未指向唯一 runtime。\n\tRUNTIME_PATH_MISMATCH = 8,\n\t## Runtime path 解析到实例 root 之外。\n\tRUNTIME_OUTSIDE_ROOT = 9,\n\t## Runtime 节点维度错误。\n\tRUNTIME_DIMENSION_MISMATCH = 10,\n\t## Runtime 已有 ACTIVE session 或 launch claim。\n\tRUNTIME_BUSY = 11,\n\t## Definition 未配置 motion。\n\tMISSING_MOTION = 12,\n\t## Typed definition 未配置 body adapter。\n\tMISSING_BODY_ADAPTER = 13,\n\t## Body adapter 不支持该 root。\n\tUNSUPPORTED_MOTION_BODY = 14,\n\t## Impact source 路径或节点类型无效。\n\tINVALID_IMPACT_SOURCE = 15,\n\t## 显式 impact source 路径不存在。\n\tMISSING_IMPACT_SOURCE = 16,\n\t## Impact source 路径重复。\n\tDUPLICATE_IMPACT_SOURCE = 17,\n\t## Impact source 位于实例 root 之外。\n\tIMPACT_SOURCE_OUTSIDE_ROOT = 18,\n\t## Impact source 与 definition 维度不一致。\n\tIMPACT_SOURCE_DIMENSION_MISMATCH = 19,\n\t## Binding topology 已不再 current。\n\tSTALE_BINDING = 20,\n\t## Motion 拒绝创建 per-session state。\n\tMOTION_STATE_CREATION_FAILED = 21,\n\t## Reservation 在消费前失效。\n\tRESERVATION_INVALIDATED = 22,\n\t## 公开默认构造但尚未由 typed definition 初始化的封闭 invalid 状态。\n\tINTERNAL_FAILURE = 23,\n}",
+          "signature": "enum FailureReason {\n\t## Topology 完整有效。\n\tNONE = 0,\n\t## Definition 缺少可用 scene、声明无效，或绑定来自其他定义。\n\tINVALID_DEFINITION = 1,\n\t## 实例 root 为空、已失效，或绑定指向其他实例。\n\tINVALID_ROOT = 2,\n\t## Root 类型与 definition 维度不一致。\n\tROOT_DIMENSION_MISMATCH = 3,\n\t## Root 尚未进入 SceneTree。\n\tROOT_NOT_IN_TREE = 4,\n\t## Definition 未声明 runtime path。\n\tMISSING_RUNTIME_PATH = 5,\n\t## 实例树内没有对应维度 runtime。\n\tMISSING_RUNTIME = 6,\n\t## 实例树内存在多个对应维度 runtime。\n\tAMBIGUOUS_RUNTIME = 7,\n\t## 显式 runtime path 未指向唯一 runtime。\n\tRUNTIME_PATH_MISMATCH = 8,\n\t## Runtime path 解析到实例 root 之外。\n\tRUNTIME_OUTSIDE_ROOT = 9,\n\t## Runtime 节点维度错误。\n\tRUNTIME_DIMENSION_MISMATCH = 10,\n\t## Runtime 已有 ACTIVE session 或 launch claim。\n\tRUNTIME_BUSY = 11,\n\t## Definition 未配置 motion。\n\tMISSING_MOTION = 12,\n\t## Typed definition 未配置 body adapter。\n\tMISSING_BODY_ADAPTER = 13,\n\t## Body adapter 不支持该 root。\n\tUNSUPPORTED_MOTION_BODY = 14,\n\t## Impact source 路径或节点类型无效。\n\tINVALID_IMPACT_SOURCE = 15,\n\t## 显式 impact source 路径不存在。\n\tMISSING_IMPACT_SOURCE = 16,\n\t## Impact source 路径重复。\n\tDUPLICATE_IMPACT_SOURCE = 17,\n\t## Impact source 位于实例 root 之外。\n\tIMPACT_SOURCE_OUTSIDE_ROOT = 18,\n\t## Impact source 与 definition 维度不一致。\n\tIMPACT_SOURCE_DIMENSION_MISMATCH = 19,\n\t## Binding topology 已不再 current。\n\tSTALE_BINDING = 20,\n\t## Motion 拒绝创建 per-session state。\n\tMOTION_STATE_CREATION_FAILED = 21,\n\t## Reservation 在消费前失效。\n\tRESERVATION_INVALIDATED = 22,\n\t## 公开默认构造但尚未由 typed definition 初始化的封闭 invalid 状态。\n\tINTERNAL_FAILURE = 23,\n}",
           "summary": "定义 binding 拒绝或失效的封闭原因。",
           "visibility": "public"
         },
@@ -63698,16 +63800,16 @@
         }
       ]
     },
-    "GFProjectileBodyAdapter2D": {
+    "GFProjectileBodyAdapter": {
       "owner_kind": "class",
       "extends": "Resource",
       "module": "extensions/combat",
       "package_id": "gf.extension.combat",
-      "path": "addons/gf/extensions/combat/projectiles/gf_projectile_body_adapter_2d.gd",
-      "summary": "GFProjectileBodyAdapter2D: 2D 发射体宿主运动适配协议。",
+      "path": "addons/gf/extensions/combat/projectiles/gf_projectile_body_adapter.gd",
+      "summary": "投射物运动体的抽象基类。GFProjectileBodyAdapter2D 和 GFProjectileBodyAdapter3D 提供对应维度的运动结果。",
       "visibility": "public",
-      "category": "protocol",
-      "since": "11.0.0",
+      "category": "resource_definition",
+      "since": "unreleased",
       "members": [
         {
           "kind": "func",
@@ -63716,6 +63818,33 @@
           "summary": "校验完整实例 root 是否由本 adapter 支持。",
           "visibility": "public"
         },
+        {
+          "kind": "func",
+          "name": "stop",
+          "signature": "func stop(root: Node) -> RefCounted",
+          "summary": "停止根节点的运动并返回本维度的结果。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "_validate_root",
+          "signature": "func _validate_root(_root: Node) -> Variant",
+          "summary": "实现具体 root 准入规则。",
+          "visibility": "protected"
+        }
+      ]
+    },
+    "GFProjectileBodyAdapter2D": {
+      "owner_kind": "class",
+      "extends": "GFProjectileBodyAdapter",
+      "module": "extensions/combat",
+      "package_id": "gf.extension.combat",
+      "path": "addons/gf/extensions/combat/projectiles/gf_projectile_body_adapter_2d.gd",
+      "summary": "GFProjectileBodyAdapter2D: 2D 发射体宿主运动适配协议。",
+      "visibility": "public",
+      "category": "protocol",
+      "since": "11.0.0",
+      "members": [
         {
           "kind": "func",
           "name": "capture_body",
@@ -63736,13 +63865,6 @@
           "signature": "func stop(root: Node) -> GFProjectileBodyResult2D",
           "summary": "停止 root 的运动 authority，不产生额外位移。",
           "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "_validate_root",
-          "signature": "func _validate_root(_root: Node) -> Variant",
-          "summary": "实现具体 root 准入规则。",
-          "visibility": "protected"
         },
         {
           "kind": "func",
@@ -63769,7 +63891,7 @@
     },
     "GFProjectileBodyAdapter3D": {
       "owner_kind": "class",
-      "extends": "Resource",
+      "extends": "GFProjectileBodyAdapter",
       "module": "extensions/combat",
       "package_id": "gf.extension.combat",
       "path": "addons/gf/extensions/combat/projectiles/gf_projectile_body_adapter_3d.gd",
@@ -63778,13 +63900,6 @@
       "category": "protocol",
       "since": "11.0.0",
       "members": [
-        {
-          "kind": "func",
-          "name": "validate_root",
-          "signature": "func validate_root(root: Node) -> Error",
-          "summary": "校验完整实例 root 是否由本 adapter 支持。",
-          "visibility": "public"
-        },
         {
           "kind": "func",
           "name": "capture_body",
@@ -63805,13 +63920,6 @@
           "signature": "func stop(root: Node) -> GFProjectileBodyResult3D",
           "summary": "停止 root 的运动 authority，不产生额外位移。",
           "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "_validate_root",
-          "signature": "func _validate_root(_root: Node) -> Variant",
-          "summary": "实现具体 root 准入规则。",
-          "visibility": "protected"
         },
         {
           "kind": "func",
@@ -64254,7 +64362,7 @@
       "module": "extensions/combat",
       "package_id": "gf.extension.combat",
       "path": "addons/gf/extensions/combat/projectiles/gf_projectile_definition.gd",
-      "summary": "GFProjectileDefinition: projectile 场景、runtime 与策略的 typed 定义基类。",
+      "summary": "投射物定义的抽象基类。以 GFProjectileDefinition2D 或 GFProjectileDefinition3D 创建对应维度的资源。",
       "visibility": "public",
       "category": "resource_definition",
       "since": "11.0.0",
@@ -64282,13 +64390,6 @@
         },
         {
           "kind": "var",
-          "name": "motion",
-          "signature": "var motion: GFProjectileMotion = null",
-          "summary": "每个 session 使用的 motion 策略。",
-          "visibility": "public"
-        },
-        {
-          "kind": "var",
           "name": "lifetime_policy",
           "signature": "var lifetime_policy: GFProjectileLifetimePolicy = null",
           "summary": "可选生命周期策略；null 表示不自动结束。",
@@ -64307,6 +64408,13 @@
       "category": "resource_definition",
       "since": "11.0.0",
       "members": [
+        {
+          "kind": "var",
+          "name": "motion",
+          "signature": "var motion: GFProjectileMotion2D = null",
+          "summary": "每次发射使用的 2D 运动策略。",
+          "visibility": "public"
+        },
         {
           "kind": "var",
           "name": "body_adapter",
@@ -64334,6 +64442,13 @@
       "category": "resource_definition",
       "since": "11.0.0",
       "members": [
+        {
+          "kind": "var",
+          "name": "motion",
+          "signature": "var motion: GFProjectileMotion3D = null",
+          "summary": "每次发射使用的 3D 运动策略。",
+          "visibility": "public"
+        },
         {
           "kind": "var",
           "name": "body_adapter",
@@ -65103,64 +65218,89 @@
       "module": "extensions/combat",
       "package_id": "gf.extension.combat",
       "path": "addons/gf/extensions/combat/projectiles/gf_projectile_motion.gd",
-      "summary": "GFProjectileMotion: 以 per-session state 计算 typed intent 的移动策略基类。",
+      "summary": "投射物运动策略的抽象基类。自定义策略继承 GFProjectileMotion2D 或 GFProjectileMotion3D。每次发射各自拥有独立的运行状态。",
+      "visibility": "public",
+      "category": "resource_definition",
+      "since": "3.17.0",
+      "members": []
+    },
+    "GFProjectileMotion2D": {
+      "owner_kind": "class",
+      "extends": "GFProjectileMotion",
+      "module": "extensions/combat",
+      "package_id": "gf.extension.combat",
+      "path": "addons/gf/extensions/combat/projectiles/gf_projectile_motion_2d.gd",
+      "summary": "GFProjectileMotion2D: 以 per-session state 计算 typed intent 的移动策略基类。",
       "visibility": "public",
       "category": "protocol",
-      "since": "3.17.0",
+      "since": "unreleased",
       "members": [
         {
           "kind": "func",
-          "name": "create_state_2d",
-          "signature": "func create_state_2d(launch_input: GFProjectileLaunchInput2D, initial_body: GFProjectileBodyResult2D) -> GFProjectileMotionState",
+          "name": "create_state",
+          "signature": "func create_state(launch_input: GFProjectileLaunchInput2D, initial_body: GFProjectileBodyResult2D) -> GFProjectileMotionState",
           "summary": "为一次 2D session 创建私有 motion state。",
           "visibility": "public"
         },
         {
           "kind": "func",
-          "name": "create_state_3d",
-          "signature": "func create_state_3d(launch_input: GFProjectileLaunchInput3D, initial_body: GFProjectileBodyResult3D) -> GFProjectileMotionState",
-          "summary": "为一次 3D session 创建私有 motion state。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "compute_intent_2d",
-          "signature": "func compute_intent_2d( state: GFProjectileMotionState, current_body: GFProjectileBodyResult2D, delta: float ) -> GFProjectileMotionIntent2D",
+          "name": "compute_intent",
+          "signature": "func compute_intent( state: GFProjectileMotionState, current_body: GFProjectileBodyResult2D, delta: float ) -> GFProjectileMotionIntent2D",
           "summary": "根据 state 与当前 body 快照计算 2D intent，不直接修改 root。",
           "visibility": "public"
         },
         {
           "kind": "func",
-          "name": "compute_intent_3d",
-          "signature": "func compute_intent_3d( state: GFProjectileMotionState, current_body: GFProjectileBodyResult3D, delta: float ) -> GFProjectileMotionIntent3D",
-          "summary": "根据 state 与当前 body 快照计算 3D intent，不直接修改 root。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "_create_state_2d",
-          "signature": "func _create_state_2d(_launch_input: GFProjectileLaunchInput2D, _initial_body: GFProjectileBodyResult2D) -> Variant",
+          "name": "_create_state",
+          "signature": "func _create_state(_launch_input: GFProjectileLaunchInput2D, _initial_body: GFProjectileBodyResult2D) -> Variant",
           "summary": "实现 2D state 创建策略。",
           "visibility": "protected"
         },
         {
           "kind": "func",
-          "name": "_create_state_3d",
-          "signature": "func _create_state_3d(_launch_input: GFProjectileLaunchInput3D, _initial_body: GFProjectileBodyResult3D) -> Variant",
+          "name": "_compute_intent",
+          "signature": "func _compute_intent( _state: GFProjectileMotionState, _current_body: GFProjectileBodyResult2D, _delta: float ) -> Variant",
+          "summary": "实现 2D intent 计算策略。",
+          "visibility": "protected"
+        }
+      ]
+    },
+    "GFProjectileMotion3D": {
+      "owner_kind": "class",
+      "extends": "GFProjectileMotion",
+      "module": "extensions/combat",
+      "package_id": "gf.extension.combat",
+      "path": "addons/gf/extensions/combat/projectiles/gf_projectile_motion_3d.gd",
+      "summary": "GFProjectileMotion3D: 以 per-session state 计算 typed intent 的移动策略基类。",
+      "visibility": "public",
+      "category": "protocol",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "func",
+          "name": "create_state",
+          "signature": "func create_state(launch_input: GFProjectileLaunchInput3D, initial_body: GFProjectileBodyResult3D) -> GFProjectileMotionState",
+          "summary": "为一次 3D session 创建私有 motion state。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "compute_intent",
+          "signature": "func compute_intent( state: GFProjectileMotionState, current_body: GFProjectileBodyResult3D, delta: float ) -> GFProjectileMotionIntent3D",
+          "summary": "根据 state 与当前 body 快照计算 3D intent，不直接修改 root。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "_create_state",
+          "signature": "func _create_state(_launch_input: GFProjectileLaunchInput3D, _initial_body: GFProjectileBodyResult3D) -> Variant",
           "summary": "实现 3D state 创建策略。",
           "visibility": "protected"
         },
         {
           "kind": "func",
-          "name": "_compute_intent_2d",
-          "signature": "func _compute_intent_2d( _state: GFProjectileMotionState, _current_body: GFProjectileBodyResult2D, _delta: float ) -> Variant",
-          "summary": "实现 2D intent 计算策略。",
-          "visibility": "protected"
-        },
-        {
-          "kind": "func",
-          "name": "_compute_intent_3d",
-          "signature": "func _compute_intent_3d( _state: GFProjectileMotionState, _current_body: GFProjectileBodyResult3D, _delta: float ) -> Variant",
+          "name": "_compute_intent",
+          "signature": "func _compute_intent( _state: GFProjectileMotionState, _current_body: GFProjectileBodyResult3D, _delta: float ) -> Variant",
           "summary": "实现 3D intent 计算策略。",
           "visibility": "protected"
         }
@@ -65324,11 +65464,31 @@
       "module": "extensions/combat",
       "package_id": "gf.extension.combat",
       "path": "addons/gf/extensions/combat/projectiles/gf_projectile_motion_state.gd",
-      "summary": "GFProjectileMotionState: 单个 Projectile generation 独占的移动状态基类。 进入 Runtime 的实例由 [method GFProjectileMotion.create_state_2d] 或 [method GFProjectileMotion.create_state_3d] 为一次 launch 创建。Runtime 会为该",
+      "summary": "GFProjectileMotionState: 单个 Projectile generation 独占的移动状态基类。 进入 Runtime 的实例由 [method GFProjectileMotion2D.create_state] 或 [method GFProjectileMotion3D.create_state] 为一次 launch 创建。Runtime 会为该",
       "visibility": "public",
       "category": "runtime_handle",
       "since": "11.0.0",
       "members": []
+    },
+    "GFProjectileRuntime": {
+      "owner_kind": "class",
+      "extends": "Node",
+      "module": "extensions/combat",
+      "package_id": "gf.extension.combat",
+      "path": "addons/gf/extensions/combat/projectiles/gf_projectile_runtime.gd",
+      "summary": "投射物运行节点的抽象基类。GFProjectile2D 和 GFProjectile3D 使用共用的会话与预留所有权管理。",
+      "visibility": "public",
+      "category": "runtime_handle",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "func",
+          "name": "is_active",
+          "signature": "func is_active() -> bool",
+          "summary": "判断 runtime 是否持有 ACTIVE session。",
+          "visibility": "public"
+        }
+      ]
     },
     "GFProjectileSession": {
       "owner_kind": "class",

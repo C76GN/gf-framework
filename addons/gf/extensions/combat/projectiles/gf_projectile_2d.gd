@@ -6,7 +6,7 @@
 ## [br]
 ## @since 3.17.0
 class_name GFProjectile2D
-extends Node
+extends GFProjectileRuntime
 
 
 # --- 信号 ---
@@ -42,11 +42,6 @@ const _GF_COMBAT_FINITE_MATH = preload("res://addons/gf/extensions/combat/core/g
 
 # --- 私有变量 ---
 
-## 当前由 runtime 驱动的 projectile session。
-## [br]
-## @api private
-var _active_session: GFProjectileSession = null
-
 ## 当前 session 使用的拓扑 binding；步骤边界会验证其 identity 和 topology。
 ## [br]
 ## @api private
@@ -72,21 +67,6 @@ var _current_body: GFProjectileBodyResult2D = null
 ## @api private
 var _generation: int = 0
 
-## 当前占用 runtime 的 launch reservation；只有相同 identity 可释放该 claim。
-## [br]
-## @api private
-var _launch_claim: GFProjectileLaunchReservation = null
-
-## allocator 管理退休过程保留的 terminal session；claim 存在时拒绝新的 launch。
-## [br]
-## @api private
-var _managed_retirement_session: GFProjectileSession = null
-
-## 标记直接 launch 正在预检，阻止预检回调期间发生重复 launch 或 reservation。
-## [br]
-## @api private
-var _direct_preparing: bool = false
-
 ## 预检通过后暂存的 binding，供后续激活 identity 校验。
 ## [br]
 ## @api private
@@ -100,7 +80,7 @@ var _prepared_input: GFProjectileLaunchInput2D = null
 ## 预检阶段读取的 motion 策略。
 ## [br]
 ## @api private
-var _prepared_motion: GFProjectileMotion = null
+var _prepared_motion: GFProjectileMotion2D = null
 
 ## 预检阶段读取的可选 lifetime 策略。
 ## [br]
@@ -125,7 +105,7 @@ var _prepared_body: GFProjectileBodyResult2D = null
 ## 当前 active session 使用的 motion 策略引用。
 ## [br]
 ## @api private
-var _active_motion: GFProjectileMotion = null
+var _active_motion: GFProjectileMotion2D = null
 
 ## 当前 active session 使用的可选 lifetime 策略引用。
 ## [br]
@@ -208,14 +188,14 @@ func _physics_process(delta: float) -> void:
 		binding_value
 	):
 		return
-	if not _is_live_object_of_type(motion_value, GFProjectileMotion):
+	if not _is_live_object_of_type(motion_value, GFProjectileMotion2D):
 		var _motion_lost: bool = session.finish(GFProjectileSession.EndReason.MOTION_FAILED)
 		return
 	if not _is_live_object_of_type(adapter_value, GFProjectileBodyAdapter2D):
 		var _adapter_lost: bool = session.finish(GFProjectileSession.EndReason.BODY_APPLICATION_FAILED)
 		return
 	var binding: GFProjectileBinding2D = binding_value
-	var motion: GFProjectileMotion = motion_value
+	var motion: GFProjectileMotion2D = motion_value
 	var adapter: GFProjectileBodyAdapter2D = adapter_value
 	var current_body_value: Variant = adapter.capture_body(root)
 	if not _step_dependencies_are_current(
@@ -237,7 +217,7 @@ func _physics_process(delta: float) -> void:
 	):
 		var _capture_rejected: bool = session.finish(GFProjectileSession.EndReason.BODY_APPLICATION_FAILED)
 		return
-	var intent_value: Variant = motion.compute_intent_2d(
+	var intent_value: Variant = motion.compute_intent(
 		_motion_state,
 		current_body,
 		delta
@@ -387,21 +367,6 @@ func get_active_session() -> GFProjectileSession:
 	)
 
 
-## 判断 runtime 是否持有 ACTIVE session。
-## [br]
-## @api public
-## [br]
-## @since 11.0.0
-## [br]
-## @return: 当前 session ACTIVE 时为 true。
-func is_active() -> bool:
-	return (
-		_active_session != null
-		and is_instance_valid(_active_session)
-		and _active_session.is_active()
-	)
-
-
 # --- 框架内部方法 ---
 
 ## 创建 owner-bound 的内部 launch reservation。
@@ -442,7 +407,6 @@ func reserve_launch_for_framework(
 	var initialize_result: Error = reservation.initialize_for_framework(
 		self,
 		binding,
-		launch_input,
 		retirement_owner
 	)
 	if initialize_result != OK:
@@ -456,89 +420,7 @@ func reserve_launch_for_framework(
 	):
 		release_launch_claim_for_framework(reservation)
 		return null
-	if reservation.replace_launch_input_for_framework(self, _prepared_input) != OK:
-		release_launch_claim_for_framework(reservation)
-		return null
 	return reservation
-
-
-## 查询 runtime 是否已被 reservation 占用。
-## [br]
-## @api framework_internal
-## [br]
-## @since 11.0.0
-## [br]
-## @return: 是否存在 reservation、direct prepare 或尚未完成 terminal cleanup 的 session ownership。
-func has_launch_claim_for_framework() -> bool:
-	return (
-		_launch_claim != null
-		or _managed_retirement_session != null
-		or _direct_preparing
-		or (
-			_active_session != null
-			and is_instance_valid(_active_session)
-		)
-	)
-
-
-## 校验 reservation identity。
-## [br]
-## @api framework_internal
-## [br]
-## @since 11.0.0
-## [br]
-## @param reservation: 待核对的 reservation identity。
-## [br]
-## @return: reservation 是否仍独占本 runtime 且 session 尚未 ACTIVE。
-func owns_launch_claim_for_framework(reservation: GFProjectileLaunchReservation) -> bool:
-	return (
-		reservation != null
-		and is_instance_valid(reservation)
-		and _launch_claim == reservation
-		and _active_session == null
-	)
-
-
-## 释放仍由该 reservation 持有的 claim。
-## [br]
-## @api framework_internal
-## [br]
-## @since 11.0.0
-## [br]
-## @param reservation: 只能释放 identity 相同的当前 reservation。
-func release_launch_claim_for_framework(reservation: GFProjectileLaunchReservation) -> void:
-	if _launch_claim == reservation:
-		_launch_claim = null
-		_clear_prepared_payload()
-
-
-## 在 reservation 的无回调消费区激活 session。
-## [br]
-## @api framework_internal
-## [br]
-## @since 11.0.0
-## [br]
-## @param reservation: 当前 ARMED reservation。
-## [br]
-## @param binding: reserve 阶段冻结的同一 binding。
-## [br]
-## @param launch_input: reserve 阶段冻结的同一 input snapshot。
-## [br]
-## @return: 仅通过原子状态转移激活的 session；identity 失效时返回 null。
-func consume_launch_reservation_for_framework(
-	reservation: GFProjectileLaunchReservation,
-	binding: GFProjectileBinding2D,
-	launch_input: GFProjectileLaunchInput2D
-) -> GFProjectileSession:
-	if not owns_launch_claim_for_framework(reservation):
-		return null
-	var session: GFProjectileSession = _activate_prepared(binding, launch_input)
-	if session != null:
-		var recorded: Error = reservation.record_activation_for_framework(self, session)
-		if recorded != OK:
-			var _invalidated: bool = session.finish(GFProjectileSession.EndReason.INTERNAL_FAILURE)
-	release_launch_claim_for_framework(reservation)
-	return session
 
 
 ## 在批次全部 ACTIVE 后发布 started 通知。
@@ -630,6 +512,28 @@ func publication_is_current_for_framework(session: GFProjectileSession, instance
 	return _binding.get_runtime() == self
 
 
+## 激活本节点在预留时固定的绑定和输入。
+## [br]
+## @api framework_internal
+## [br]
+## @return: 本次成功激活的会话，失败时返回 null。
+func _activate_reserved_session() -> GFProjectileSession:
+	return _activate_prepared(_prepared_binding, _prepared_input)
+
+
+## 清空预检阶段暂存的 binding、input、策略、adapter、state 和初始 body 引用。
+## [br]
+## @api framework_internal
+func _clear_prepared_payload() -> void:
+	_prepared_binding = null
+	_prepared_input = null
+	_prepared_motion = null
+	_prepared_lifetime = null
+	_prepared_adapter = null
+	_prepared_state = null
+	_prepared_body = null
+
+
 # --- 私有/辅助方法 ---
 
 ## 校验当前 session、root identity 和 binding topology；root 失效或拓扑失效时结束 session 并拒绝本步。
@@ -678,7 +582,7 @@ func _terminal_application_is_owned(
 		not _is_live_object_of_type(session_value, GFProjectileSession)
 		or not _is_live_node(root_value)
 		or not _is_live_object_of_type(binding_value, GFProjectileBinding2D)
-		or not _is_live_object_of_type(motion_value, GFProjectileMotion)
+		or not _is_live_object_of_type(motion_value, GFProjectileMotion2D)
 		or not _is_live_object_of_type(adapter_value, GFProjectileBodyAdapter2D)
 	):
 		return false
@@ -712,7 +616,7 @@ func _step_dependencies_are_current(
 		return false
 	var session: GFProjectileSession = session_value
 	if (
-		not _is_live_object_of_type(motion_value, GFProjectileMotion)
+		not _is_live_object_of_type(motion_value, GFProjectileMotion2D)
 		or motion_value != _active_motion
 		or not _is_live_object_of_type(_motion_state, GFProjectileMotionState)
 	):
@@ -797,7 +701,7 @@ func _prepare_launch_payload(
 	):
 		return false
 	var root: Node = binding.get_instance_root()
-	var definition: GFProjectileDefinition = binding.get_definition()
+	var definition: GFProjectileDefinition2D = binding.get_definition()
 	var adapter_value: Resource = binding.get_body_adapter()
 	if (
 		not _is_live_node(root)
@@ -809,7 +713,7 @@ func _prepare_launch_payload(
 	):
 		return false
 	var adapter: GFProjectileBodyAdapter2D = adapter_value
-	var motion: GFProjectileMotion = definition.motion
+	var motion: GFProjectileMotion2D = definition.motion
 	var lifetime: GFProjectileLifetimePolicy = definition.lifetime_policy
 	if lifetime != null and not is_instance_valid(lifetime):
 		return false
@@ -833,7 +737,7 @@ func _prepare_launch_payload(
 		or not (_GF_COMBAT_FINITE_MATH.is_finite_vector2(initial_body.get_actual_displacement()))
 	):
 		return false
-	var state_value: Variant = motion.create_state_2d(launch_input, initial_body)
+	var state_value: Variant = motion.create_state(launch_input, initial_body)
 	if not _preparation_dependencies_are_current(
 		reservation,
 		binding,
@@ -893,12 +797,12 @@ func _preparation_dependencies_are_current(
 		return false
 	if not _is_live_node(root_value) or binding.get_instance_root() != root_value:
 		return false
-	if not _is_live_object_of_type(definition_value, GFProjectileDefinition):
+	if not _is_live_object_of_type(definition_value, GFProjectileDefinition2D):
 		return false
-	var definition: GFProjectileDefinition = definition_value
+	var definition: GFProjectileDefinition2D = definition_value
 	if binding.get_definition() != definition:
 		return false
-	if (not _is_live_object_of_type(motion_value, GFProjectileMotion) or definition.motion != motion_value):
+	if (not _is_live_object_of_type(motion_value, GFProjectileMotion2D) or definition.motion != motion_value):
 		return false
 	if lifetime_value == null:
 		if definition.lifetime_policy != null:
@@ -915,19 +819,6 @@ func _preparation_owner_is_current(reservation: GFProjectileLaunchReservation) -
 	if reservation == null:
 		return _direct_preparing and _launch_claim == null
 	return _launch_claim == reservation and not _direct_preparing
-
-
-## 清空预检阶段暂存的 binding、input、策略、adapter、state 和初始 body 引用。
-## [br]
-## @api private
-func _clear_prepared_payload() -> void:
-	_prepared_binding = null
-	_prepared_input = null
-	_prepared_motion = null
-	_prepared_lifetime = null
-	_prepared_adapter = null
-	_prepared_state = null
-	_prepared_body = null
 
 
 ## 将 target kind、节点或位置目标及 metadata 复制到新输入；读取边界失效或值类型不符时返回 null。

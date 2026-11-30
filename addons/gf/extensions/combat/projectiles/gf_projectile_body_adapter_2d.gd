@@ -6,27 +6,10 @@
 ## [br]
 ## @since 11.0.0
 class_name GFProjectileBodyAdapter2D
-extends Resource
+extends GFProjectileBodyAdapter
 
 
 # --- 公共方法 ---
-
-## 校验完整实例 root 是否由本 adapter 支持。
-## [br]
-## @api public
-## [br]
-## @since 11.0.0
-## [br]
-## @param root: 待驱动的完整 projectile root。
-## [br]
-## @return: `OK` 表示支持，否则返回确定错误码。
-func validate_root(root: Node) -> Error:
-	var result: Variant = _validate_root(root)
-	if not result is int:
-		return ERR_INVALID_DATA
-	var error_code: int = result
-	return error_code as Error
-
 
 ## 捕获运动计算所需的当前 body 快照。
 ## [br]
@@ -94,21 +77,6 @@ func stop(root: Node) -> GFProjectileBodyResult2D:
 
 
 # --- 可重写钩子 / 虚方法 ---
-
-## 实现具体 root 准入规则。
-## [br]
-## @api protected
-## [br]
-## @since 11.0.0
-## [br]
-## @param _root: 待校验 root。
-## [br]
-## @return: `OK` 或确定错误码。
-## [br]
-## @schema return: Variant，必须为 `Error` 整数值；其他值由公开入口收窄为 `ERR_INVALID_DATA`。
-func _validate_root(_root: Node) -> Variant:
-	return ERR_UNAVAILABLE
-
 
 ## 捕获具体 body 快照。
 ## [br]

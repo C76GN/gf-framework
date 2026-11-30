@@ -1,112 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFProjectileMotion" path="addons/gf/extensions/combat/projectiles/gf_projectile_motion.gd" module="extensions/combat" extends="Resource" classDigest="a6b37c74cf58f092551fd7a3f4e71afdb8a0da98ff4157f81645a2b465a319dc">
-	<description>GFProjectileMotion: 以 per-session state 计算 typed intent 的移动策略基类。</description>
+<class name="GFProjectileMotion" path="addons/gf/extensions/combat/projectiles/gf_projectile_motion.gd" module="extensions/combat" extends="Resource" classDigest="2fea8e9fd9f45bcccf8dbc9d9a1062d5d7becd6cb40ae56438f1dc7ea4809384">
+	<description>投射物运动策略的抽象基类。自定义策略继承 GFProjectileMotion2D 或 GFProjectileMotion3D。每次发射各自拥有独立的运行状态。</description>
 	<tags>
 		<tag name="api">public</tag>
-		<tag name="category">protocol</tag>
+		<tag name="category">resource_definition</tag>
 		<tag name="since">3.17.0</tag>
 	</tags>
 	<signals />
 	<enums />
 	<constants />
 	<properties />
-	<methods>
-		<member kind="method" name="create_state_2d">
-			<signature>func create_state_2d(launch_input: GFProjectileLaunchInput2D, initial_body: GFProjectileBodyResult2D) -&gt; GFProjectileMotionState:</signature>
-			<description>为一次 2D session 创建私有 motion state。</description>
-			<tags>
-				<tag name="api">public</tag>
-				<tag name="param">launch_input: 已冻结的 2D 发射输入。</tag>
-				<tag name="param">initial_body: reserve 阶段捕获的初始 body 快照。</tag>
-				<tag name="return">仅供该 session 使用的 state；拒绝时返回 null。</tag>
-				<tag name="since">11.0.0</tag>
-			</tags>
-		</member>
-		<member kind="method" name="create_state_3d">
-			<signature>func create_state_3d(launch_input: GFProjectileLaunchInput3D, initial_body: GFProjectileBodyResult3D) -&gt; GFProjectileMotionState:</signature>
-			<description>为一次 3D session 创建私有 motion state。</description>
-			<tags>
-				<tag name="api">public</tag>
-				<tag name="param">launch_input: 已冻结的 3D 发射输入。</tag>
-				<tag name="param">initial_body: reserve 阶段捕获的初始 body 快照。</tag>
-				<tag name="return">仅供该 session 使用的 state；拒绝时返回 null。</tag>
-				<tag name="since">11.0.0</tag>
-			</tags>
-		</member>
-		<member kind="method" name="compute_intent_2d">
-			<signature>func compute_intent_2d( state: GFProjectileMotionState, current_body: GFProjectileBodyResult2D, delta: float ) -&gt; GFProjectileMotionIntent2D:</signature>
-			<description>根据 state 与当前 body 快照计算 2D intent，不直接修改 root。</description>
-			<tags>
-				<tag name="api">public</tag>
-				<tag name="param">state: 当前 session 私有 state。</tag>
-				<tag name="param">current_body: 当前 body 快照。</tag>
-				<tag name="param">delta: 本帧秒数。</tag>
-				<tag name="return">typed 2D intent。</tag>
-				<tag name="since">11.0.0</tag>
-			</tags>
-		</member>
-		<member kind="method" name="compute_intent_3d">
-			<signature>func compute_intent_3d( state: GFProjectileMotionState, current_body: GFProjectileBodyResult3D, delta: float ) -&gt; GFProjectileMotionIntent3D:</signature>
-			<description>根据 state 与当前 body 快照计算 3D intent，不直接修改 root。</description>
-			<tags>
-				<tag name="api">public</tag>
-				<tag name="param">state: 当前 session 私有 state。</tag>
-				<tag name="param">current_body: 当前 body 快照。</tag>
-				<tag name="param">delta: 本帧秒数。</tag>
-				<tag name="return">typed 3D intent。</tag>
-				<tag name="since">11.0.0</tag>
-			</tags>
-		</member>
-		<member kind="method" name="_create_state_2d">
-			<signature>func _create_state_2d(_launch_input: GFProjectileLaunchInput2D, _initial_body: GFProjectileBodyResult2D) -&gt; Variant:</signature>
-			<description>实现 2D state 创建策略。</description>
-			<tags>
-				<tag name="api">protected</tag>
-				<tag name="param">_launch_input: 已冻结的发射输入。</tag>
-				<tag name="param">_initial_body: 初始 body 快照。</tag>
-				<tag name="return">session 私有 state。</tag>
-				<tag name="schema">return: Variant，必须为 live `GFProjectileMotionState`。</tag>
-				<tag name="since">11.0.0</tag>
-			</tags>
-		</member>
-		<member kind="method" name="_create_state_3d">
-			<signature>func _create_state_3d(_launch_input: GFProjectileLaunchInput3D, _initial_body: GFProjectileBodyResult3D) -&gt; Variant:</signature>
-			<description>实现 3D state 创建策略。</description>
-			<tags>
-				<tag name="api">protected</tag>
-				<tag name="param">_launch_input: 已冻结的发射输入。</tag>
-				<tag name="param">_initial_body: 初始 body 快照。</tag>
-				<tag name="return">session 私有 state。</tag>
-				<tag name="schema">return: Variant，必须为 live `GFProjectileMotionState`。</tag>
-				<tag name="since">11.0.0</tag>
-			</tags>
-		</member>
-		<member kind="method" name="_compute_intent_2d">
-			<signature>func _compute_intent_2d( _state: GFProjectileMotionState, _current_body: GFProjectileBodyResult2D, _delta: float ) -&gt; Variant:</signature>
-			<description>实现 2D intent 计算策略。</description>
-			<tags>
-				<tag name="api">protected</tag>
-				<tag name="param">_state: session 私有 state。</tag>
-				<tag name="param">_current_body: 当前 body 快照。</tag>
-				<tag name="param">_delta: 本帧秒数；MOVE intent 必须原样回显该 delta，时间缩放应改写 velocity。</tag>
-				<tag name="return">typed 2D intent。</tag>
-				<tag name="schema">return: Variant，必须为 live `GFProjectileMotionIntent2D`。</tag>
-				<tag name="since">11.0.0</tag>
-			</tags>
-		</member>
-		<member kind="method" name="_compute_intent_3d">
-			<signature>func _compute_intent_3d( _state: GFProjectileMotionState, _current_body: GFProjectileBodyResult3D, _delta: float ) -&gt; Variant:</signature>
-			<description>实现 3D intent 计算策略。</description>
-			<tags>
-				<tag name="api">protected</tag>
-				<tag name="param">_state: session 私有 state。</tag>
-				<tag name="param">_current_body: 当前 body 快照。</tag>
-				<tag name="param">_delta: 本帧秒数；MOVE intent 必须原样回显该 delta，时间缩放应改写 velocity。</tag>
-				<tag name="return">typed 3D intent。</tag>
-				<tag name="schema">return: Variant，必须为 live `GFProjectileMotionIntent3D`。</tag>
-				<tag name="since">11.0.0</tag>
-			</tags>
-		</member>
-	</methods>
+	<methods />
 	<innerClasses />
 </class>

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFAudioUtility" path="addons/gf/standard/utilities/audio/gf_audio_utility.gd" module="standard" extends="GFUtility" classDigest="7c9a5446f309e0cc714781498c18bcf36cff372d2191b08469d7e2feba311784">
+<class name="GFAudioUtility" path="addons/gf/standard/utilities/audio/gf_audio_utility.gd" module="standard" extends="GFUtility" classDigest="d775825bcc4d56e3e42548bcca32d18c0cb27279949135ba3082d7b12a809425">
 	<description>GFAudioUtility: 全局音频管理器。
 管理 BGM 和 SFX 的播放与音量。
 普通 SFX 播放器由本工具缓存复用，不依赖通用对象池。
@@ -295,11 +295,12 @@ backend-owned 会话会查询后端，并在稳定 identity 下提交自然结�
 		</member>
 		<member kind="method" name="register_audio_bank">
 			<signature>func register_audio_bank(bank_id: StringName, bank: GFAudioBank) -&gt; void:</signature>
-			<description>注册一个全局音频集合，供事件式播放接口使用。</description>
+			<description>注册供事件式播放使用的音频集合。替换完成后才释放旧集合。Utility 销毁期间忽略注册。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">bank_id: 音频集合标识。</tag>
 				<tag name="param">bank: 音频集合。</tag>
+				<tag name="since">1.30.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="unregister_audio_bank">
@@ -312,9 +313,10 @@ backend-owned 会话会查询后端，并在稳定 identity 下提交自然结�
 		</member>
 		<member kind="method" name="clear_audio_banks">
 			<signature>func clear_audio_banks() -&gt; void:</signature>
-			<description>清空全局音频集合注册表。</description>
+			<description>清空当前音频集合及其挂载。释放旧集合的回调可以重新注册或挂载。</description>
 			<tags>
 				<tag name="api">public</tag>
+				<tag name="since">1.30.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="mount_audio_bank">
@@ -325,7 +327,8 @@ backend-owned 会话会查询后端，并在稳定 identity 下提交自然结�
 				<tag name="param">bank_id: 音频集合标识。</tag>
 				<tag name="param">bank: 音频集合。</tag>
 				<tag name="param">restore_previous_bank: 卸载顶层挂载时是否恢复同 ID 的上一层音频集合。</tag>
-				<tag name="return">挂载令牌；失败时返回 0。</tag>
+				<tag name="return">挂载成功返回可用于卸载的令牌，容量不足、参数无效或 Utility 正在销毁时返回 0。</tag>
+				<tag name="since">3.7.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="unmount_audio_bank">

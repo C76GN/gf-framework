@@ -4,7 +4,7 @@
 
 - 路径：`addons/gf/extensions/combat/projectiles/gf_projectile_2d.gd`
 - 模块：`Combat`
-- 继承：`Node`
+- 继承：`GFProjectileRuntime`
 - API：`public`
 - 类别：运行时句柄 (`runtime_handle`)
 - 首次版本：`3.17.0`
@@ -19,7 +19,6 @@
 | 信号 | [`projectile_finished`](#member-gfprojectile2d-signals-projectile_finished) | `signal projectile_finished(session: GFProjectileSession, reason: int)` |
 | 方法 | [`launch`](#member-gfprojectile2d-methods-launch) | `func launch(binding: GFProjectileBinding2D, launch_input: GFProjectileLaunchInput2D = null) -> GFProjectileSession:` |
 | 方法 | [`get_active_session`](#member-gfprojectile2d-methods-get_active_session) | `func get_active_session() -> GFProjectileSession:` |
-| 方法 | [`is_active`](#member-gfprojectile2d-methods-is_active) | `func is_active() -> bool:` |
 
 ## 信号
 
@@ -100,18 +99,3 @@ func get_active_session() -> GFProjectileSession:
 返回当前 ACTIVE session。
 
 返回：ACTIVE session；未激活或已结束时返回 null。
-
-<a id="member-gfprojectile2d-methods-is_active"></a>
-
-### `is_active`
-
-- API：`public`
-- 首次版本：`11.0.0`
-
-```gdscript
-func is_active() -> bool:
-```
-
-判断 runtime 是否持有 ACTIVE session。
-
-返回：当前 session ACTIVE 时为 true。

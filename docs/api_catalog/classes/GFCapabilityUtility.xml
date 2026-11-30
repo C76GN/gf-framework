@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFCapabilityUtility" path="addons/gf/extensions/capability/core/gf_capability_utility.gd" module="extensions/capability" extends="GFUtility" classDigest="07205857a54740c0c60c07d862f6ccee74b4ff5aefbd6428bd79214d575a4029">
+<class name="GFCapabilityUtility" path="addons/gf/extensions/capability/core/gf_capability_utility.gd" module="extensions/capability" extends="GFCapabilityRegistry" classDigest="4415894425e73c96044b8da93a82073c957219205693b2b308d63dbb950129a7">
 	<description>GFCapabilityUtility: 对象能力组件管理器。
 提供面向任意 Object / Node 的能力挂载、查询、移除、启停、索引查询与依赖补齐能力。
 能力组合是可选扩展，不改变核心分层容器。
@@ -322,6 +322,30 @@ Utility 对成功注册的实例拥有独占生命周期所有权。</descriptio
 				<tag name="param">capability_type: 要查询、添加或移除的能力脚本类型。</tag>
 				<tag name="return">已挂载或复用的能力实例；失败时返回 null。</tag>
 				<tag name="since">3.17.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="register_scene_child">
+			<signature>func register_scene_child( receiver: Node, child: Node, capability_type: Script, renew_existing: bool = true ) -&gt; RefCounted:</signature>
+			<description>为场景容器登记子节点并取得注销凭证。同一实例再次显式登记时以新凭证为准。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">receiver: 子能力所属的节点。</tag>
+				<tag name="param">child: 要登记的场景子节点。</tag>
+				<tag name="param">capability_type: 子节点的能力键。</tag>
+				<tag name="param">renew_existing: 默认为 true，再次登记时换发凭证。容器扫描传 false，仅认领空闲的子节点。</tag>
+				<tag name="return">与本次登记关联的凭证，登记失败或已有其他持票人且未请求换发时返回 null。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="unregister_scene_child">
+			<signature>func unregister_scene_child( receiver: Node, capability_type: Script, registration: RefCounted ) -&gt; void:</signature>
+			<description>注销本服务发放且仍匹配当前登记的凭证。其他能力仍依赖该实例时，最后一个依赖者退出后完成注销。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">receiver: 子能力所属的节点。</tag>
+				<tag name="param">capability_type: 已登记的子能力键。</tag>
+				<tag name="param">registration: 原登记凭证。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="add_capability_instance">

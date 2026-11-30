@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFProjectileDefinition" path="addons/gf/extensions/combat/projectiles/gf_projectile_definition.gd" module="extensions/combat" extends="Resource" classDigest="52786dd1277ec3ddbcb3179ed6abe5f528c1eb7b8117bc404904f2149cbc9957">
-	<description>GFProjectileDefinition: projectile 场景、runtime 与策略的 typed 定义基类。</description>
+<class name="GFProjectileDefinition" path="addons/gf/extensions/combat/projectiles/gf_projectile_definition.gd" module="extensions/combat" extends="Resource" classDigest="e4fc3c80666daceb59674232db5235617aa6294b22b3f7cd1a1dbef6bf531ba0">
+	<description>投射物定义的抽象基类。以 GFProjectileDefinition2D 或 GFProjectileDefinition3D 创建对应维度的资源。</description>
 	<tags>
 		<tag name="api">public</tag>
 		<tag name="category">resource_definition</tag>
@@ -32,14 +32,6 @@
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="schema">impact_source_paths: Array[NodePath]，每项必须显式指向同维 GFHitBox2D/GFHitScan2D 或 GFHitBox3D/GFHitScan3D；不得重复、越过 root 或混用维度。</tag>
-				<tag name="since">11.0.0</tag>
-			</tags>
-		</member>
-		<member kind="property" name="motion" decorators="@export">
-			<signature>var motion: GFProjectileMotion = null</signature>
-			<description>每个 session 使用的 motion 策略。</description>
-			<tags>
-				<tag name="api">public</tag>
 				<tag name="since">11.0.0</tag>
 			</tags>
 		</member>

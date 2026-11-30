@@ -202,29 +202,11 @@ const _BACKEND_REQUEST_SNAPSHOT_MAX_BYTES: int = 64 * 1024 * 1024
 ## [br]
 const _BACKEND_REQUEST_SNAPSHOT_MAX_PACKED_ELEMENTS: int = 16 * 1024 * 1024
 
-## 限制注册的音频 bank 数量。
-## [br]
-## @api private
-## [br]
-const _AUDIO_BANK_MAX_REGISTERED_COUNT: int = 1024
-
-## 限制被 mount 栈保留的 bank 数量。
-## [br]
-## @api private
-## [br]
-const _AUDIO_BANK_MAX_RETAINED_MOUNT_COUNT: int = 1024
-
 ## 限制单次 bank 候选选择的条目数量。
 ## [br]
 ## @api private
 ## [br]
 const _AUDIO_BANK_MAX_CANDIDATE_COUNT: int = 1024
-
-## 限制 bank 标识文本长度。
-## [br]
-## @api private
-## [br]
-const _AUDIO_BANK_MAX_IDENTIFIER_CHARACTERS: int = 1024
 
 ## 限制 bank 回退分隔符文本长度。
 ## [br]
@@ -622,35 +604,10 @@ var _ambient_tween_refs: Dictionary = {}
 ## [br]
 var _audio_rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
-## 按 bank ID 保存已注册音频集合。
+## 该工具实例持有的音频库和挂载所有权。
 ## [br]
 ## @api private
-## [br]
-var _audio_banks: Dictionary = {}
-
-## 保存 mount 前各 bank ID 对应的基础注册值。
-## [br]
-## @api private
-## [br]
-var _audio_bank_base_values: Dictionary = {}
-
-## 按 bank ID 保存覆盖挂载栈。
-## [br]
-## @api private
-## [br]
-var _audio_bank_mount_stacks: Dictionary = {}
-
-## 下一个 audio bank mount token。
-## [br]
-## @api private
-## [br]
-var _audio_bank_mount_token: int = 0
-
-## 当前 mount 栈保留的 bank 总数。
-## [br]
-## @api private
-## [br]
-var _audio_bank_retained_mount_count: int = 0
+var _bank_registry: GFAudioBankRegistry = GFAudioBankRegistry.new()
 
 ## 当前配置的可选音频 backend。
 ## [br]
@@ -763,10 +720,7 @@ func init() -> void:
 	_ambient_sessions.clear()
 	_ambient_tween_refs.clear()
 	_audio_rng.randomize()
-	_audio_banks.clear()
-	_audio_bank_base_values.clear()
-	_audio_bank_mount_stacks.clear()
-	_audio_bank_retained_mount_count = 0
+	_bank_registry.clear()
 	_clear_mix_control_tweens()
 	_bus_generation_counter += 1
 	_bus_transaction_generations.clear()
@@ -1644,29 +1598,19 @@ func clear_bgm_history() -> void:
 	_bgm_history = PackedStringArray()
 
 
-## 注册一个全局音频集合，供事件式播放接口使用。
+## 注册供事件式播放使用的音频集合。替换完成后才释放旧集合。Utility 销毁期间忽略注册。
 ## [br]
 ## @api public
+## [br]
+## @since 1.30.0
 ## [br]
 ## @param bank_id: 音频集合标识。
 ## [br]
 ## @param bank: 音频集合。
 func register_audio_bank(bank_id: StringName, bank: GFAudioBank) -> void:
-	if not _is_audio_bank_identifier_valid(bank_id):
-		push_error("[GFAudioUtility][audio_utility.register_bank_id_invalid] Cannot register_audio_bank: bank_id is invalid or exceeds the limit.")
+	if _audio_dispose_deferred or _audio_dispose_in_progress:
 		return
-	if (
-		bank != null
-		and not _audio_banks.has(bank_id)
-		and _audio_banks.size() >= _AUDIO_BANK_MAX_REGISTERED_COUNT
-	):
-		push_error("[GFAudioUtility][audio_utility.register_bank_capacity_limit] Cannot register_audio_bank: registry capacity limit reached.")
-		return
-	_clear_audio_bank_mount_state(bank_id)
-	if bank == null:
-		_erase_dictionary_key(_audio_banks, bank_id)
-		return
-	_audio_banks[bank_id] = bank
+	_bank_registry.register_bank(bank_id, bank)
 
 
 ## 移除一个全局音频集合。
@@ -1675,25 +1619,23 @@ func register_audio_bank(bank_id: StringName, bank: GFAudioBank) -> void:
 ## [br]
 ## @param bank_id: 音频集合标识。
 func unregister_audio_bank(bank_id: StringName) -> void:
-	if not _is_audio_bank_identifier_valid(bank_id):
-		return
-	_clear_audio_bank_mount_state(bank_id)
-	_erase_dictionary_key(_audio_banks, bank_id)
+	_bank_registry.unregister_bank(bank_id)
 
 
-## 清空全局音频集合注册表。
+## 清空当前音频集合及其挂载。释放旧集合的回调可以重新注册或挂载。
 ## [br]
 ## @api public
+## [br]
+## @since 1.30.0
 func clear_audio_banks() -> void:
-	_audio_bank_base_values.clear()
-	_audio_bank_mount_stacks.clear()
-	_audio_banks.clear()
-	_audio_bank_retained_mount_count = 0
+	_bank_registry.clear()
 
 
 ## 挂载一个临时音频集合，并返回用于卸载的挂载令牌。
 ## [br]
 ## @api public
+## [br]
+## @since 3.7.0
 ## [br]
 ## @param bank_id: 音频集合标识。
 ## [br]
@@ -1701,45 +1643,19 @@ func clear_audio_banks() -> void:
 ## [br]
 ## @param restore_previous_bank: 卸载顶层挂载时是否恢复同 ID 的上一层音频集合。
 ## [br]
-## @return: 挂载令牌；失败时返回 0。
+## @return: 挂载成功返回可用于卸载的令牌，容量不足、参数无效或 Utility 正在销毁时返回 0。
 func mount_audio_bank(
 	bank_id: StringName,
 	bank: GFAudioBank,
 	restore_previous_bank: bool = true
 ) -> int:
-	if not _is_audio_bank_identifier_valid(bank_id):
-		push_error("[GFAudioUtility][audio_utility.mount_bank_id_invalid] Cannot mount_audio_bank: bank_id is invalid or exceeds the limit.")
+	if _audio_dispose_deferred or _audio_dispose_in_progress:
 		return 0
-	if bank == null:
-		push_error("[GFAudioUtility][audio_utility.mount_bank_null] Cannot mount_audio_bank: bank is null.")
-		return 0
-	if (not _audio_banks.has(bank_id) and _audio_banks.size() >= _AUDIO_BANK_MAX_REGISTERED_COUNT):
-		push_error("[GFAudioUtility][audio_utility.mount_bank_capacity_limit] Cannot mount_audio_bank: registry capacity limit reached.")
-		return 0
-	if _audio_bank_retained_mount_count >= _AUDIO_BANK_MAX_RETAINED_MOUNT_COUNT:
-		push_error("[GFAudioUtility][audio_utility.mount_reservation_limit] Cannot mount_audio_bank: mount reservation capacity limit reached.")
-		return 0
-
-	if not _audio_bank_mount_stacks.has(bank_id):
-		if _audio_banks.has(bank_id):
-			_audio_bank_base_values[bank_id] = _audio_banks[bank_id]
-		var new_stack: Array[Dictionary] = []
-		_audio_bank_mount_stacks[bank_id] = new_stack
-
-	_audio_bank_mount_token += 1
-	var token: int = _audio_bank_mount_token
-	var stack: Array = _get_audio_bank_mount_stack(bank_id)
-	_append_array_item(
-		stack,
-		{
-			"token": token,
-			"bank": bank,
-			"restore_previous_bank": restore_previous_bank,
-		}
+	return _bank_registry.mount(
+		bank_id,
+		bank,
+		restore_previous_bank
 	)
-	_audio_bank_retained_mount_count += 1
-	_audio_banks[bank_id] = bank
-	return token
 
 
 ## 卸载由 mount_audio_bank() 创建的临时音频集合。
@@ -1752,42 +1668,7 @@ func mount_audio_bank(
 ## [br]
 ## @return: 找到并卸载对应挂载时返回 true。
 func unmount_audio_bank(bank_id: StringName, mount_token: int) -> bool:
-	if not _is_audio_bank_identifier_valid(bank_id) or mount_token <= 0:
-		return false
-	if not _audio_bank_mount_stacks.has(bank_id):
-		return false
-
-	var stack: Array = _get_audio_bank_mount_stack(bank_id)
-	var remove_index: int = -1
-	for index: int in range(
-		stack.size() - 1,
-		-1,
-		-1
-	):
-		var entry: Dictionary = GFVariantData.as_dictionary(stack[index])
-		if _get_mount_entry_token(entry) == mount_token:
-			remove_index = index
-			break
-	if remove_index == -1:
-		return false
-
-	var removed_entry: Dictionary = GFVariantData.as_dictionary(stack[remove_index])
-	var was_top: bool = remove_index == stack.size() - 1
-	stack.remove_at(remove_index)
-	_audio_bank_retained_mount_count = maxi(
-		_audio_bank_retained_mount_count - 1,
-		0
-	)
-	if was_top:
-		_restore_audio_bank_after_unmount(
-			bank_id,
-			stack,
-			_get_mount_entry_restore_previous(removed_entry)
-		)
-	if stack.is_empty():
-		_erase_dictionary_key(_audio_bank_mount_stacks, bank_id)
-		_erase_dictionary_key(_audio_bank_base_values, bank_id)
-	return true
+	return _bank_registry.unmount(bank_id, mount_token)
 
 
 ## 获取全局音频集合。
@@ -1798,9 +1679,7 @@ func unmount_audio_bank(bank_id: StringName, mount_token: int) -> bool:
 ## [br]
 ## @return: 音频集合；不存在时返回 null。
 func get_audio_bank(bank_id: StringName) -> GFAudioBank:
-	if not _is_audio_bank_identifier_valid(bank_id):
-		return null
-	return _get_audio_bank_by_id(bank_id)
+	return _bank_registry.get_bank(bank_id)
 
 
 ## 设置可插拔音频后端。传入 null 时恢复默认 Godot 播放路径；替换前会停止旧后端通道，
@@ -3666,7 +3545,7 @@ func get_debug_snapshot() -> Dictionary:
 		"cached_ambient_player_count": _ambient_players.size(),
 		"idle_ambient_player_count": _ambient_idle_channels.size(),
 		"max_idle_ambient_players": max_idle_ambient_players,
-		"audio_bank_count": _audio_banks.size(),
+		"audio_bank_count": _bank_registry.size(),
 		"ducked_bus_count": _duck_bus_states.size(),
 		"active_mix_tween_count": _bus_volume_tween_refs.size() + _bus_effect_tween_refs.size(),
 	}
@@ -3787,10 +3666,7 @@ func _dispose_audio_now() -> void:
 		_bgm_fade_player.queue_free()
 	_bgm_fade_player = null
 	_root = null
-	_audio_banks.clear()
-	_audio_bank_base_values.clear()
-	_audio_bank_mount_stacks.clear()
-	_audio_bank_retained_mount_count = 0
+	_bank_registry.clear()
 	_bgm_sessions.clear()
 	_bgm_current_session_id = 0
 	_bgm_incoming_session_id = 0
@@ -5756,67 +5632,6 @@ func _playback_region_diagnostic_channel(channel: StringName) -> StringName:
 	return &"custom"
 
 
-## 读取指定音频库的挂载栈。
-## [br]
-## @api private
-## [br]
-func _get_audio_bank_mount_stack(bank_id: StringName) -> Array:
-	return GFVariantData.as_array(
-		GFVariantData.get_option_value(
-			_audio_bank_mount_stacks,
-			bank_id,
-			[]
-		)
-	)
-
-
-## 清理指定音频库的挂载栈与关联状态。
-## [br]
-## @api private
-## [br]
-func _clear_audio_bank_mount_state(bank_id: StringName) -> void:
-	if _audio_bank_mount_stacks.has(bank_id):
-		var stack: Array = _get_audio_bank_mount_stack(bank_id)
-		_audio_bank_retained_mount_count = maxi(
-			_audio_bank_retained_mount_count - stack.size(),
-			0
-		)
-	_erase_dictionary_key(_audio_bank_base_values, bank_id)
-	_erase_dictionary_key(_audio_bank_mount_stacks, bank_id)
-
-
-## 读取挂载记录中的 token。
-## [br]
-## @api private
-## [br]
-func _get_mount_entry_token(entry: Dictionary) -> int:
-	return GFVariantData.get_option_int(
-		entry,
-		"token",
-		0
-	)
-
-
-## 读取挂载记录是否需要恢复先前的音频库。
-## [br]
-## @api private
-## [br]
-func _get_mount_entry_restore_previous(entry: Dictionary) -> bool:
-	return GFVariantData.get_option_bool(
-		entry,
-		"restore_previous_bank",
-		true
-	)
-
-
-## 按 ID 读取已注册的音频库。
-## [br]
-## @api private
-## [br]
-func _get_audio_bank_by_id(bank_id: StringName) -> GFAudioBank:
-	return _get_audio_bank_value(GFVariantData.get_option_value(_audio_banks, bank_id))
-
-
 ## 读取环境音播放器。
 ## [br]
 ## @api private
@@ -5882,16 +5697,6 @@ func _get_packed_string_array_value(value: Variant) -> PackedStringArray:
 ## [br]
 func _get_audio_stream_value(value: Variant) -> AudioStream:
 	if value is AudioStream:
-		return value
-	return null
-
-
-## 仅当 Variant 值为 GFAudioBank 时返回该音频库。
-## [br]
-## @api private
-## [br]
-func _get_audio_bank_value(value: Variant) -> GFAudioBank:
-	if value is GFAudioBank:
 		return value
 	return null
 
@@ -7266,32 +7071,6 @@ func _is_string_name_lexically_before(left: StringName, right: StringName) -> bo
 	return String(left) < String(right)
 
 
-## 音频库卸载后依据挂载栈恢复先前选中的库。
-## [br]
-## @api private
-## [br]
-func _restore_audio_bank_after_unmount(
-	bank_id: StringName,
-	stack: Array,
-	restore_previous_bank: bool
-) -> void:
-	if not restore_previous_bank:
-		_erase_dictionary_key(_audio_banks, bank_id)
-		return
-	if not stack.is_empty():
-		var top_entry: Dictionary = GFVariantData.as_dictionary(stack[stack.size() - 1])
-		var top_bank: GFAudioBank = _get_audio_bank_value(GFVariantData.get_option_value(top_entry, "bank"))
-		if top_bank != null:
-			_audio_banks[bank_id] = top_bank
-			return
-	if _audio_bank_base_values.has(bank_id):
-		var base_bank: GFAudioBank = _get_audio_bank_value(_audio_bank_base_values[bank_id])
-		if base_bank != null:
-			_audio_banks[bank_id] = base_bank
-			return
-	_erase_dictionary_key(_audio_banks, bank_id)
-
-
 ## 尝试将 BGM 路径播放请求派发给当前 backend。
 ## [br]
 ## @api private
@@ -8152,25 +7931,15 @@ func _get_node_option(options: Dictionary, key: Variant) -> Node:
 ## @api private
 ## [br]
 func _get_registered_clip(event_id: StringName, bank_id: StringName = &"") -> GFAudioClip:
-	if not _is_audio_bank_identifier_valid(event_id):
+	if not GFAudioBankRegistry.is_valid_identifier(event_id):
 		return null
 	if bank_id != &"":
-		if not _is_audio_bank_identifier_valid(bank_id):
+		if not GFAudioBankRegistry.is_valid_identifier(bank_id):
 			return null
 		var bank: GFAudioBank = get_audio_bank(bank_id)
 		return (_resolve_bounded_audio_bank_clip(bank, event_id) if bank != null else null)
-	if _audio_banks.size() > _AUDIO_BANK_MAX_REGISTERED_COUNT:
-		return null
-
-	var bank_ids: PackedStringArray = PackedStringArray()
-	for key: Variant in _audio_banks.keys():
-		var key_text: String = GFVariantData.to_text(key)
-		if not _is_audio_bank_identifier_text_valid(key_text):
-			return null
-		_append_packed_string(bank_ids, key_text)
-	bank_ids.sort()
-	for key_text: String in bank_ids:
-		var bank: GFAudioBank = _get_audio_bank_by_id(StringName(key_text))
+	for key_text: String in _bank_registry.get_sorted_ids():
+		var bank: GFAudioBank = _bank_registry.get_bank(StringName(key_text))
 		if bank == null:
 			continue
 		var clip: GFAudioClip = _resolve_bounded_audio_bank_clip(bank, event_id)
@@ -8184,7 +7953,7 @@ func _get_registered_clip(event_id: StringName, bank_id: StringName = &"") -> GF
 ## @api private
 ## [br]
 func _resolve_bounded_audio_bank_clip(bank: GFAudioBank, clip_id: StringName) -> GFAudioClip:
-	if bank == null or not _is_audio_bank_identifier_valid(clip_id):
+	if bank == null or not GFAudioBankRegistry.is_valid_identifier(clip_id):
 		return null
 	var separator: String = bank.fallback_separator
 	if separator.length() > _AUDIO_BANK_MAX_SEPARATOR_CHARACTERS:
@@ -8197,7 +7966,7 @@ func _resolve_bounded_audio_bank_clip(bank: GFAudioBank, clip_id: StringName) ->
 		return null
 
 	var fallback_components: PackedStringArray = current_id.split(separator, false)
-	if (fallback_components.size() <= 1 or fallback_components.size() > _AUDIO_BANK_MAX_IDENTIFIER_CHARACTERS):
+	if (fallback_components.size() <= 1 or fallback_components.size() > GFAudioBankRegistry.MAX_IDENTIFIER_CHARACTERS):
 		return null
 	var fallback_step_count: int = mini(
 		fallback_components.size() - 1,
@@ -8257,22 +8026,6 @@ func _select_bounded_audio_bank_clip(bank: GFAudioBank, clip_id: StringName) -> 
 			return candidate
 		cursor -= weight
 	return last_positive_candidate
-
-
-## 检查音频库标识是否符合当前接受规则。
-## [br]
-## @api private
-## [br]
-func _is_audio_bank_identifier_valid(value: StringName) -> bool:
-	return _is_audio_bank_identifier_text_valid(String(value))
-
-
-## 检查音频库标识文本是否为可接受的非空文本。
-## [br]
-## @api private
-## [br]
-func _is_audio_bank_identifier_text_valid(value: String) -> bool:
-	return (not value.is_empty() and value.length() <= _AUDIO_BANK_MAX_IDENTIFIER_CHARACTERS)
 
 
 ## 创建空间 SFX 播放节点并启动片段播放。

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFCapabilityRegistry" path="addons/gf/extensions/capability/core/gf_capability_registry.gd" module="extensions/capability" extends="GFUtility" classDigest="9b57513a0f9a0c411e9a5557f9180c81b8824754a4e1d27e68a7da34185a6966">
+	<description>场景容器借助登记凭证管理子能力的抽象架构协议。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">protocol</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants />
+	<properties />
+	<methods>
+		<member kind="method" name="register_scene_child" decorators="@abstract">
+			<signature>func register_scene_child( receiver: Node, child: Node, capability_type: Script, renew_existing: bool = true ) -&gt; RefCounted</signature>
+			<description>登记场景子节点并返回本次登记的唯一凭证。同一实例再次显式登记会撤销旧凭证。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">receiver: 子能力所属的节点。</tag>
+				<tag name="param">child: 场景容器持有的子能力。</tag>
+				<tag name="param">capability_type: 子能力的登记键。</tag>
+				<tag name="param">renew_existing: 默认为 true，再次登记时换发凭证。容器扫描传 false，已有持票人时须保留原凭证并返回 null。</tag>
+				<tag name="return">调用方应归还的凭证。已有其他持票人且未请求换发，或子能力未由本服务登记时返回 null。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="unregister_scene_child" decorators="@abstract">
+			<signature>func unregister_scene_child( receiver: Node, capability_type: Script, registration: RefCounted ) -&gt; void</signature>
+			<description>只注销与凭证匹配的登记，同一实例以新凭证再次登记后旧凭证失效。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">receiver: 子能力所属的节点。</tag>
+				<tag name="param">capability_type: 已登记的子能力键。</tag>
+				<tag name="param">registration: register_scene_child() 发放的凭证。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

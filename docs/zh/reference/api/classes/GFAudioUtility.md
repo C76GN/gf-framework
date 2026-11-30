@@ -608,12 +608,13 @@ func clear_bgm_history() -> void:
 ### `register_audio_bank`
 
 - API：`public`
+- 首次版本：`1.30.0`
 
 ```gdscript
 func register_audio_bank(bank_id: StringName, bank: GFAudioBank) -> void:
 ```
 
-注册一个全局音频集合，供事件式播放接口使用。
+注册供事件式播放使用的音频集合。替换完成后才释放旧集合。Utility 销毁期间忽略注册。
 
 参数：
 
@@ -645,18 +646,20 @@ func unregister_audio_bank(bank_id: StringName) -> void:
 ### `clear_audio_banks`
 
 - API：`public`
+- 首次版本：`1.30.0`
 
 ```gdscript
 func clear_audio_banks() -> void:
 ```
 
-清空全局音频集合注册表。
+清空当前音频集合及其挂载。释放旧集合的回调可以重新注册或挂载。
 
 <a id="member-gfaudioutility-methods-mount_audio_bank"></a>
 
 ### `mount_audio_bank`
 
 - API：`public`
+- 首次版本：`3.7.0`
 
 ```gdscript
 func mount_audio_bank( bank_id: StringName, bank: GFAudioBank, restore_previous_bank: bool = true ) -> int:
@@ -672,7 +675,7 @@ func mount_audio_bank( bank_id: StringName, bank: GFAudioBank, restore_previous_
 | `bank` | 音频集合。 |
 | `restore_previous_bank` | 卸载顶层挂载时是否恢复同 ID 的上一层音频集合。 |
 
-返回：挂载令牌；失败时返回 0。
+返回：挂载成功返回可用于卸载的令牌，容量不足、参数无效或 Utility 正在销毁时返回 0。
 
 <a id="member-gfaudioutility-methods-unmount_audio_bank"></a>
 

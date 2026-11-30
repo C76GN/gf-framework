@@ -492,7 +492,7 @@ func _emit_projectiles_transaction(
 				acquired_fence_reason
 			)
 			return []
-		if not _record_root_is_live(record):
+		if _get_live_record_root(record) == null:
 			_abort_precommit(
 				[],
 				records,
@@ -516,7 +516,7 @@ func _emit_projectiles_transaction(
 				placement_fence_reason
 			)
 			return []
-		if not _record_root_is_live(record):
+		if _get_live_record_root(record) == null:
 			_abort_precommit(
 				[],
 				records,
@@ -558,7 +558,8 @@ func _emit_projectiles_transaction(
 				binding_fence_reason
 			)
 			return []
-		var binding: GFProjectileBinding3D = definition.bind_instance(roots[index])
+		var requested_root: Node = roots[index] if is_instance_valid(roots[index]) else null
+		var binding: GFProjectileBinding3D = definition.bind_instance(requested_root)
 		if not GFProjectileEmitter3D._lifetime_ref_is_live(emitter_lifetime_ref):
 			return []
 		var bound_fence_reason: StringName = _precommit_fence_failure_reason(
@@ -574,8 +575,12 @@ func _emit_projectiles_transaction(
 				bound_fence_reason
 			)
 			return []
-		if binding == null or not binding.is_valid():
-			var binding_failure_reason: int = (binding.get_failure_reason() if binding != null else GFProjectileBinding.FailureReason.INTERNAL_FAILURE)
+		var binding_failure_reason: GFProjectileBinding.FailureReason = GFProjectileBinding.get_emission_failure_reason_for_framework(
+			binding,
+			definition,
+			_get_live_record_root(records[index])
+		)
+		if binding_failure_reason != GFProjectileBinding.FailureReason.NONE:
 			_abort_precommit(
 				reservations,
 				records,
@@ -1057,17 +1062,19 @@ static func _failure_result(
 	return result
 
 
-## 检查退役记录的 root 仍有效，并且仍是其 lease 当前管理的节点。
+## 取得这份退役记录仍在租用的实例根节点。
 ## [br]
 ## @api private
-func _record_root_is_live(record: _RetirementRecord) -> bool:
-	return (
-		record != null
-		and record._root != null
-		and is_instance_valid(record._root)
-		and not record._root.is_queued_for_deletion()
-		and record._lease.get_node() == record._root
-	)
+func _get_live_record_root(record: _RetirementRecord) -> Node:
+	if (
+		record == null
+		or not is_instance_valid(record._root)
+		or record._root.is_queued_for_deletion()
+		or record._lease == null
+		or record._lease.get_node() != record._root
+	):
+		return null
+	return record._root
 
 
 ## 捕获 definition 的场景、路径及策略身份快照，仅返回仍与原声明一致的快照。
@@ -1134,7 +1141,7 @@ func _sessions_are_current(sessions: Array[GFProjectileSession], records: Array[
 			session == null
 			or not is_instance_valid(session)
 			or not session.is_active()
-			or not _record_root_is_live(records[index])
+			or _get_live_record_root(records[index]) == null
 			or session.get_instance_root() != records[index]._root
 		):
 			return false
@@ -1174,7 +1181,7 @@ func _publication_candidate_is_current(session: GFProjectileSession, record: _Re
 		or not is_instance_valid(record)
 		or record._retired
 		or record._session != session
-		or not _record_root_is_live(record)
+		or _get_live_record_root(record) == null
 	):
 		return false
 	var runtime_value: Node = session.get_runtime()
@@ -1680,7 +1687,7 @@ class _DefinitionSnapshot:
 	## 捕获的运动策略资源身份，不复制策略内容。
 	## [br]
 	## @api private
-	var _motion: GFProjectileMotion = null
+	var _motion: GFProjectileMotion3D = null
 
 	## 捕获的可空生命周期策略资源身份。
 	## [br]

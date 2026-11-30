@@ -153,6 +153,26 @@ class CapabilityNode extends Node:
 		removed_receiver = target
 
 
+class TransferableNodeCapability extends GFNodeCapability:
+	var during_removal_policy: Callable
+	var after_removed: Callable
+
+	func get_dependency_removal_policy() -> int:
+		if during_removal_policy.is_valid():
+			var callback: Callable = during_removal_policy
+			during_removal_policy = Callable()
+			callback.call()
+		return super.get_dependency_removal_policy()
+
+
+	func on_gf_capability_removed(target: Object) -> void:
+		super.on_gf_capability_removed(target)
+		if after_removed.is_valid():
+			var callback: Callable = after_removed
+			after_removed = Callable()
+			callback.call()
+
+
 class CountingCapabilityNode extends CapabilityNode:
 	static var created_nodes: Array[Node] = []
 
@@ -256,12 +276,71 @@ class RequiresBaseNodeCapability extends GFNodeCapability:
 		required_capabilities = [BaseNodeCapability]
 
 
+class ExternalNodeDependencyOwner extends Object:
+	func get_required_capabilities() -> Array[Script]:
+		return [BaseNodeCapability]
+
+
+class RelatedDependencyOwner extends BaseNodeCapability:
+	func _init() -> void:
+		required_capabilities = [ConcreteNodeCapabilityA]
+
+
+class ReceiverReleasingDependency extends BaseNodeCapability:
+	func on_gf_capability_removed(target: Object) -> void:
+		target.free()
+
+
 class PruneCountingCapabilityUtility extends GFCapabilityUtility:
 	var full_prune_calls: int = 0
 
 	func _prune_invalid_receivers() -> void:
 		full_prune_calls += 1
 		super._prune_invalid_receivers()
+
+
+class OtherCapabilityUtility extends GFCapabilityUtility:
+	pass
+
+
+class DerivedCapabilityUtility extends OtherCapabilityUtility:
+	pass
+
+
+class SceneRegistry extends GFCapabilityRegistry:
+	var registered: Node = null
+	var ticket: RefCounted = null
+	var after_register: Callable = Callable()
+	var returned_tickets: Array[RefCounted] = []
+
+	func register_scene_child(
+		_receiver: Node,
+		child: Node,
+		_capability_type: Script,
+		renew_existing: bool = true
+	) -> RefCounted:
+		if (
+			not renew_existing
+			and registered == child
+			and ticket != null
+		):
+			return null
+		registered = child
+		ticket = RefCounted.new()
+		if after_register.is_valid():
+			var _callback_result: Variant = after_register.call()
+		return ticket
+
+
+	func unregister_scene_child(
+		_receiver: Node,
+		_capability_type: Script,
+		registration: RefCounted
+	) -> void:
+		if ticket == registration:
+			returned_tickets.append(registration)
+			registered = null
+			ticket = null
 
 
 # --- 私有变量 ---
@@ -444,6 +523,807 @@ func test_two_utilities_release_only_their_owned_node_instances() -> void:
 	assert_false(is_instance_valid(first))
 	receiver.queue_free()
 	await get_tree().process_frame
+
+
+func test_scene_child_reregistered_during_removal_policy_keeps_the_new_ticket() -> void:
+	var receiver: Node = Node.new()
+	var child: TransferableNodeCapability = TransferableNodeCapability.new()
+	var other: GFCapabilityUtility = GFCapabilityUtility.new()
+	var first: RefCounted = _utility.register_scene_child(
+		receiver,
+		child,
+		TransferableNodeCapability
+	)
+	var replacements: Array[RefCounted] = []
+	child.during_removal_policy = func() -> void:
+		other.unregister_capability(receiver, TransferableNodeCapability)
+		replacements.append(
+			other.register_scene_child(
+				receiver,
+				child,
+				TransferableNodeCapability
+			)
+		)
+	_utility.unregister_scene_child(
+		receiver,
+		TransferableNodeCapability,
+		first
+	)
+	assert_eq(
+		replacements.size(),
+		1
+	)
+	assert_not_null(replacements[0])
+	assert_ne(
+		replacements[0],
+		first
+	)
+	assert_same(
+		other.get_capability(receiver, TransferableNodeCapability),
+		child
+	)
+	assert_same(child.receiver, receiver)
+	other.unregister_scene_child(
+		receiver,
+		TransferableNodeCapability,
+		replacements[0]
+	)
+	assert_null(child.receiver)
+	other.dispose()
+	receiver.free()
+
+
+func test_removal_hook_can_transfer_owned_node_to_another_receiver() -> void:
+	var source: Node = Node.new()
+	var destination: Node = Node.new()
+	var child: TransferableNodeCapability = TransferableNodeCapability.new()
+	var other: GFCapabilityUtility = GFCapabilityUtility.new()
+	assert_same(
+		_utility.adopt_capability_instance(
+			source,
+			child,
+			TransferableNodeCapability
+		),
+		child
+	)
+	var replacements: Array[RefCounted] = []
+	child.after_removed = func() -> void:
+		replacements.append(
+			other.register_scene_child(
+				destination,
+				child,
+				TransferableNodeCapability
+			)
+		)
+	_utility.remove_capability(source, TransferableNodeCapability)
+	assert_eq(
+		replacements.size(),
+		1
+	)
+	assert_not_null(replacements[0])
+	assert_same(child.receiver, destination)
+	assert_false(child.is_queued_for_deletion())
+	assert_same(
+		other.get_capability(destination, TransferableNodeCapability),
+		child
+	)
+	other.unregister_scene_child(
+		destination,
+		TransferableNodeCapability,
+		replacements[0]
+	)
+	assert_null(child.receiver)
+	other.dispose()
+	source.free()
+	destination.free()
+
+
+func test_scene_child_discovered_before_entering_another_scope_is_unregistered_on_exit() -> void:
+	var context: GFNodeContext = GFNodeContext.new()
+	context.auto_init = false
+	add_child(context)
+	var local_utility: GFCapabilityUtility = GFCapabilityUtility.new()
+	assert_true(await context.get_architecture().register_utility_instance(local_utility))
+	var receiver: Node = Node.new()
+	var container: GFCapabilityContainer = GFCapabilityContainer.new()
+	var child: CapabilityNode = CapabilityNode.new()
+	receiver.add_child(container)
+	container.add_child(child)
+	assert_same(
+		_utility.get_capability(receiver, CapabilityNode),
+		child
+	)
+	context.add_child(receiver)
+	container.remove_child(child)
+	assert_same(child.removed_receiver, receiver)
+	assert_null(local_utility.get_capability(receiver, CapabilityNode))
+	child.free()
+	context.free()
+
+
+func test_lazy_scene_capability_is_rediscovered_after_tree_reentry() -> void:
+	for watch_changes: bool in [true, false]:
+		var receiver: Node = Node.new()
+		var child: ConcreteNodeCapabilityA = _add_lazy_scene_child(receiver, watch_changes)
+		assert_same(
+			_utility.get_capability(receiver, ConcreteNodeCapabilityA),
+			child
+		)
+
+		remove_child(receiver)
+		assert_null(child.receiver)
+		assert_true(_utility.get_capabilities(ConcreteNodeCapabilityA).is_empty())
+
+		add_child(receiver)
+		await get_tree().process_frame
+		assert_null(child.receiver)
+		assert_same(
+			_utility.get_capability(receiver, ConcreteNodeCapabilityA),
+			child,
+			"重新入树后应按需找回同一子能力实例（watch_child_changes=%s）。" % watch_changes
+		)
+		assert_same(child.receiver, receiver)
+		receiver.free()
+
+
+func test_deferred_scene_ticket_return_allows_lazy_discovery_after_tree_reentry() -> void:
+	var receiver: Node = Node.new()
+	var child: ConcreteNodeCapabilityA = _add_lazy_scene_child(receiver)
+	var dependent: ExternalNodeDependencyOwner = ExternalNodeDependencyOwner.new()
+	assert_same(
+		_utility.get_capability(receiver, ConcreteNodeCapabilityA),
+		child
+	)
+	assert_same(
+		_utility.add_capability_instance(receiver, dependent),
+		dependent
+	)
+
+	remove_child(receiver)
+	assert_same(child.receiver, receiver)
+	dependent.free()
+	assert_true(_utility.get_capabilities(ExternalNodeDependencyOwner).is_empty())
+	assert_null(child.receiver)
+
+	add_child(receiver)
+	await get_tree().process_frame
+	assert_same(
+		_utility.get_capability(receiver, ConcreteNodeCapabilityA),
+		child
+	)
+	receiver.free()
+
+
+func test_explicit_unregistration_suppresses_lazy_discovery_after_tree_reentry() -> void:
+	var receiver: Node = Node.new()
+	var child: ConcreteNodeCapabilityA = _add_lazy_scene_child(receiver)
+	assert_same(
+		_utility.get_capability(receiver, ConcreteNodeCapabilityA),
+		child
+	)
+	_utility.unregister_capability(receiver, ConcreteNodeCapabilityA)
+	assert_null(child.receiver)
+	assert_null(_utility.get_capability(receiver, ConcreteNodeCapabilityA))
+
+	remove_child(receiver)
+	add_child(receiver)
+	await get_tree().process_frame
+	assert_null(_utility.get_capability(receiver, ConcreteNodeCapabilityA))
+	receiver.free()
+
+
+func test_lazy_discovery_keeps_authored_sibling_dependencies() -> void:
+	var receiver: Node = Node.new()
+	var container: GFCapabilityContainer = GFCapabilityContainer.new()
+	var dependent: RequiresBaseNodeCapability = RequiresBaseNodeCapability.new()
+	var dependency: ConcreteNodeCapabilityA = ConcreteNodeCapabilityA.new()
+	container.add_child(dependent)
+	container.add_child(dependency)
+	receiver.add_child(container)
+	assert_same(
+		_utility.get_capability(receiver, RequiresBaseNodeCapability),
+		dependent
+	)
+	assert_same(
+		_utility.get_capability(receiver, BaseNodeCapability),
+		dependency
+	)
+	assert_eq(
+		container.get_child_count(),
+		2
+	)
+	container.remove_child(dependent)
+	container.remove_child(dependency)
+	assert_null(dependent.receiver)
+	assert_null(dependency.receiver)
+	dependent.free()
+	dependency.free()
+	receiver.free()
+
+
+func test_scene_container_selects_default_utility_when_a_subclass_is_also_registered() -> void:
+	assert_true(await _arch.register_utility_instance(OtherCapabilityUtility.new()))
+	var receiver: Node = Node.new()
+	var container: GFCapabilityContainer = GFCapabilityContainer.new()
+	var child: CapabilityNode = CapabilityNode.new()
+	container.add_child(child)
+	receiver.add_child(container)
+	add_child(receiver)
+	assert_same(child.added_receiver, receiver)
+	container.remove_child(child)
+	assert_same(child.removed_receiver, receiver)
+	child.free()
+	receiver.free()
+
+
+func test_detaching_container_returns_dependency_tickets_after_their_owners() -> void:
+	var receiver: Node = Node.new()
+	var container: GFCapabilityContainer = GFCapabilityContainer.new()
+	var dependent: RequiresBaseNodeCapability = RequiresBaseNodeCapability.new()
+	var dependency: ConcreteNodeCapabilityA = ConcreteNodeCapabilityA.new()
+	container.add_child(dependent)
+	container.add_child(dependency)
+	receiver.add_child(container)
+	assert_same(
+		_utility.get_capability(receiver, RequiresBaseNodeCapability),
+		dependent
+	)
+	receiver.remove_child(container)
+	assert_null(dependency.receiver)
+	assert_null(dependent.receiver)
+	assert_null(_utility.get_capability(receiver, BaseNodeCapability))
+	container.free()
+	receiver.free()
+
+
+func test_new_ticket_supersedes_a_return_waiting_for_a_foreign_dependency_owner() -> void:
+	var receiver: Node = Node.new()
+	var dependency: ConcreteNodeCapabilityA = ConcreteNodeCapabilityA.new()
+	var dependent: RequiresBaseNodeCapability = RequiresBaseNodeCapability.new()
+	var other: GFCapabilityUtility = GFCapabilityUtility.new()
+	var first: RefCounted = _utility.register_scene_child(
+		receiver,
+		dependency,
+		ConcreteNodeCapabilityA
+	)
+	assert_same(
+		other.add_capability_instance(receiver, dependent),
+		dependent
+	)
+	_utility.unregister_scene_child(
+		receiver,
+		ConcreteNodeCapabilityA,
+		first
+	)
+	assert_same(dependency.receiver, receiver)
+	var renewed: RefCounted = _utility.register_scene_child(
+		receiver,
+		dependency,
+		ConcreteNodeCapabilityA
+	)
+	assert_not_null(renewed)
+	other.unregister_capability(receiver, RequiresBaseNodeCapability)
+	assert_same(dependency.receiver, receiver)
+	_utility.unregister_scene_child(
+		receiver,
+		ConcreteNodeCapabilityA,
+		renewed
+	)
+	assert_null(dependency.receiver)
+	other.dispose()
+	receiver.free()
+
+
+func test_passive_claim_after_remount_replaces_the_pending_return() -> void:
+	var receiver: Node = Node.new()
+	var container: GFCapabilityContainer = GFCapabilityContainer.new()
+	container.watch_child_changes = false
+	var dependency: ConcreteNodeCapabilityA = ConcreteNodeCapabilityA.new()
+	container.add_child(dependency)
+	receiver.add_child(container)
+	add_child(receiver)
+	var other: GFCapabilityUtility = GFCapabilityUtility.new()
+	var dependent: ExternalNodeDependencyOwner = ExternalNodeDependencyOwner.new()
+	assert_same(
+		other.add_capability_instance(receiver, dependent),
+		dependent
+	)
+	container.remove_child(dependency)
+	assert_same(dependency.receiver, receiver)
+	container.add_child(dependency)
+	container.register_children_now()
+	other.unregister_capability(receiver, ExternalNodeDependencyOwner)
+	assert_same(dependency.receiver, receiver)
+	container.remove_child(dependency)
+	assert_null(dependency.receiver)
+	dependent.free()
+	dependency.free()
+	other.dispose()
+	receiver.free()
+
+
+func test_pending_return_releases_issuer_after_the_child_is_freed() -> void:
+	var receiver: Node = Node.new()
+	var child: ConcreteNodeCapabilityA = ConcreteNodeCapabilityA.new()
+	var issuer: GFCapabilityUtility = GFCapabilityUtility.new()
+	var source: WeakRef = weakref(issuer)
+	var ticket: RefCounted = issuer.register_scene_child(
+		receiver,
+		child,
+		ConcreteNodeCapabilityA
+	)
+	var dependent: ExternalNodeDependencyOwner = ExternalNodeDependencyOwner.new()
+	assert_same(
+		_utility.add_capability_instance(receiver, dependent),
+		dependent
+	)
+	issuer.unregister_scene_child(
+		receiver,
+		ConcreteNodeCapabilityA,
+		ticket
+	)
+	child.free()
+	issuer = null
+	_utility.unregister_capability(receiver, ExternalNodeDependencyOwner)
+	assert_true(source.get_ref() == null)
+	dependent.free()
+	receiver.free()
+
+
+func test_pruning_a_freed_dependency_owner_finishes_a_scene_ticket_return() -> void:
+	var receiver: Node = Node.new()
+	var child: ConcreteNodeCapabilityA = ConcreteNodeCapabilityA.new()
+	var ticket: RefCounted = _utility.register_scene_child(
+		receiver,
+		child,
+		ConcreteNodeCapabilityA
+	)
+	var other: GFCapabilityUtility = GFCapabilityUtility.new()
+	var dependent: ExternalNodeDependencyOwner = ExternalNodeDependencyOwner.new()
+	assert_same(
+		other.add_capability_instance(receiver, dependent),
+		dependent
+	)
+	_utility.unregister_scene_child(
+		receiver,
+		ConcreteNodeCapabilityA,
+		ticket
+	)
+	assert_same(
+		_utility.get_capability(receiver, BaseNodeCapability),
+		child
+	)
+	dependent.free()
+	assert_null(other.get_capability(receiver, ExternalNodeDependencyOwner))
+	assert_null(child.receiver)
+	assert_null(_utility.get_capability(receiver, BaseNodeCapability))
+	other.dispose()
+	receiver.free()
+
+
+func test_pruning_a_freed_owner_allows_the_dependency_to_free_its_receiver() -> void:
+	for access: StringName in [
+		&"get",
+		&"inspect",
+		&"filter",
+		&"batch",
+	]:
+		var receiver: Node = Node.new()
+		var child: ReceiverReleasingDependency = ReceiverReleasingDependency.new()
+		var ticket: RefCounted = _utility.register_scene_child(
+			receiver,
+			child,
+			ReceiverReleasingDependency
+		)
+		var dependent: ExternalNodeDependencyOwner = ExternalNodeDependencyOwner.new()
+		assert_same(
+			_utility.add_capability_instance(receiver, dependent),
+			dependent
+		)
+		_utility.unregister_scene_child(
+			receiver,
+			ReceiverReleasingDependency,
+			ticket
+		)
+		child.get_parent().remove_child(child)
+		dependent.free()
+		var query: GFCapabilityQuery = GFCapabilityQuery.new()
+		query.rejected_capability_types = [ExternalNodeDependencyOwner]
+		match access:
+			&"get":
+				assert_null(_utility.get_capability(receiver, ExternalNodeDependencyOwner))
+			&"inspect":
+				var report: Dictionary = _utility.inspect_receiver(receiver)
+				assert_false(
+					GFVariantData.get_option_bool(
+						report,
+						"ok",
+						true
+					)
+				)
+			&"filter":
+				assert_false(_utility.receiver_matches_query(receiver, query))
+			&"batch":
+				assert_true(_utility.get_receivers_matching_query(query).is_empty())
+		assert_false(is_instance_valid(receiver))
+		child.free()
+
+
+func test_first_base_query_drops_a_dependency_released_while_pruning_its_owner() -> void:
+	var receiver: Node = Node.new()
+	var dependency: ConcreteNodeCapabilityA = ConcreteNodeCapabilityA.new()
+	var dependent: RelatedDependencyOwner = RelatedDependencyOwner.new()
+	var ticket: RefCounted = _utility.register_scene_child(
+		receiver,
+		dependency,
+		ConcreteNodeCapabilityA
+	)
+	var other: GFCapabilityUtility = GFCapabilityUtility.new()
+	assert_not_null(
+		other.register_scene_child(
+			receiver,
+			dependent,
+			RelatedDependencyOwner
+		)
+	)
+	_utility.unregister_scene_child(
+		receiver,
+		ConcreteNodeCapabilityA,
+		ticket
+	)
+	dependency.get_parent().remove_child(dependency)
+	dependent.get_parent().remove_child(dependent)
+	dependent.free()
+	assert_null(_utility.get_capability(receiver, BaseNodeCapability))
+	assert_null(dependency.receiver)
+	dependency.free()
+	other.dispose()
+	receiver.free()
+
+
+func test_scene_registry_waits_for_declared_family_alias_and_keeps_its_target() -> void:
+	var context: GFNodeContext = GFNodeContext.new()
+	context.auto_init = false
+	add_child(context)
+	var architecture: GFArchitecture = context.get_architecture()
+	architecture.register_utility_alias(GFCapabilityUtility, DerivedCapabilityUtility)
+	assert_push_warning("[GFArchitecture][architecture.alias_target_unregistered]")
+	assert_null(architecture.find_utility_implementation_for_framework(GFCapabilityRegistry))
+	assert_push_error("[GFArchitecture][architecture.alias_target_missing]")
+	var intermediate: OtherCapabilityUtility = OtherCapabilityUtility.new()
+	assert_true(await architecture.register_utility_instance(intermediate))
+	assert_same(
+		architecture.get_utility(GFCapabilityRegistry),
+		intermediate
+	)
+	assert_null(architecture.find_utility_implementation_for_framework(GFCapabilityRegistry))
+	assert_push_error("[GFArchitecture][architecture.alias_target_missing]")
+	var selected: DerivedCapabilityUtility = DerivedCapabilityUtility.new()
+	assert_true(await architecture.register_utility_instance(selected))
+	assert_same(
+		architecture.find_utility_implementation_for_framework(GFCapabilityRegistry),
+		selected
+	)
+	context.free()
+
+
+func test_scene_container_honors_an_explicit_utility_alias_between_subclasses() -> void:
+	var context: GFNodeContext = GFNodeContext.new()
+	context.auto_init = false
+	add_child(context)
+	var architecture: GFArchitecture = context.get_architecture()
+	var first: OtherCapabilityUtility = OtherCapabilityUtility.new()
+	var second: PruneCountingCapabilityUtility = PruneCountingCapabilityUtility.new()
+	assert_true(await architecture.register_utility_instance(first))
+	assert_true(await architecture.register_utility_instance(second))
+	architecture.register_utility_alias(GFCapabilityUtility, PruneCountingCapabilityUtility)
+	var receiver: Node = Node.new()
+	var container: GFCapabilityContainer = GFCapabilityContainer.new()
+	var child: CapabilityNode = CapabilityNode.new()
+	container.add_child(child)
+	receiver.add_child(container)
+	context.add_child(receiver)
+	assert_same(child.added_receiver, receiver)
+	assert_eq(
+		second.get_receivers_with(CapabilityNode),
+		[receiver]
+	)
+	assert_true(first.get_receivers_with(CapabilityNode).is_empty())
+	assert_null(architecture.get_utility(GFCapabilityRegistry))
+	assert_push_warning("[GFArchitecture][architecture.module_lookup_ambiguous]")
+	context.free()
+
+
+func test_passive_scan_respects_custom_registry_tickets() -> void:
+	var registry: SceneRegistry = SceneRegistry.new()
+	assert_true(await _arch.register_utility(GFCapabilityRegistry, registry))
+	var receiver: Node = Node.new()
+	var container: GFCapabilityContainer = GFCapabilityContainer.new()
+	var child: CapabilityNode = CapabilityNode.new()
+	container.add_child(child)
+	receiver.add_child(container)
+	var explicit_ticket: RefCounted = registry.register_scene_child(
+		receiver,
+		child,
+		CapabilityNode
+	)
+	add_child(receiver)
+	receiver.remove_child(container)
+	assert_same(registry.ticket, explicit_ticket)
+	registry.unregister_scene_child(
+		receiver,
+		CapabilityNode,
+		explicit_ticket
+	)
+	assert_null(registry.registered)
+	container.free()
+	receiver.free()
+
+
+func test_in_tree_scene_query_uses_a_standalone_utility_without_an_architecture() -> void:
+	_arch.dispose()
+	Gf._architecture = null
+	assert_null(GFAutoload.get_architecture_or_null())
+	var standalone: GFCapabilityUtility = GFCapabilityUtility.new()
+	var receiver: Node = Node.new()
+	var container: GFCapabilityContainer = GFCapabilityContainer.new()
+	var child: CapabilityNode = CapabilityNode.new()
+	container.add_child(child)
+	receiver.add_child(container)
+	add_child(receiver)
+
+	assert_same(
+		standalone.get_capability(receiver, CapabilityNode),
+		child
+	)
+	receiver.remove_child(container)
+	assert_same(child.removed_receiver, receiver)
+	assert_null(standalone.get_capability(receiver, CapabilityNode))
+	container.free()
+	receiver.free()
+	standalone.dispose()
+
+
+func test_in_tree_scene_query_uses_the_caller_only_when_the_scope_allows_fallback() -> void:
+	assert_true(await _arch.unregister_utility(GFCapabilityUtility))
+	_arch.strict_dependency_lookup = true
+	var standalone: GFCapabilityUtility = GFCapabilityUtility.new()
+	var receiver: Node = Node.new()
+	var container: GFCapabilityContainer = GFCapabilityContainer.new()
+	var child: CapabilityNode = CapabilityNode.new()
+	container.add_child(child)
+	receiver.add_child(container)
+	add_child(receiver)
+
+	assert_null(standalone.get_capability(receiver, CapabilityNode))
+	assert_null(child.added_receiver)
+	_arch.strict_dependency_lookup = false
+	assert_same(
+		standalone.get_capability(receiver, CapabilityNode),
+		child
+	)
+	assert_same(child.added_receiver, receiver)
+	receiver.free()
+	standalone.dispose()
+
+
+func test_in_tree_scene_query_prefers_the_registered_service_to_its_caller() -> void:
+	var registry: SceneRegistry = SceneRegistry.new()
+	assert_true(await _arch.register_utility(GFCapabilityRegistry, registry))
+	var receiver: Node = Node.new()
+	var container: GFCapabilityContainer = GFCapabilityContainer.new()
+	container.auto_register_children = false
+	var child: CapabilityNode = CapabilityNode.new()
+	container.add_child(child)
+	receiver.add_child(container)
+	add_child(receiver)
+
+	assert_null(registry.registered)
+	assert_null(_utility.get_capability(receiver, CapabilityNode))
+	assert_same(registry.registered, child)
+	receiver.remove_child(container)
+	assert_null(registry.registered)
+	container.free()
+	receiver.free()
+
+
+func test_detached_query_honors_the_architecture_registry_binding() -> void:
+	var registry: SceneRegistry = SceneRegistry.new()
+	assert_true(await _arch.register_utility(GFCapabilityRegistry, registry))
+	var receiver: Node = Node.new()
+	var container: GFCapabilityContainer = GFCapabilityContainer.new()
+	var child: CapabilityNode = CapabilityNode.new()
+	container.add_child(child)
+	receiver.add_child(container)
+	assert_null(_utility.get_capability(receiver, CapabilityNode))
+	assert_same(registry.registered, child)
+	add_child(receiver)
+	receiver.remove_child(container)
+	assert_null(registry.registered)
+	container.free()
+	receiver.free()
+
+
+func test_scene_container_can_return_a_ticket_after_its_registry_is_unloaded() -> void:
+	var returned: Array[RefCounted] = []
+	var registry: SceneRegistry = SceneRegistry.new()
+	registry.returned_tickets = returned
+	assert_true(await _arch.register_utility(GFCapabilityRegistry, registry))
+	var receiver: Node = Node.new()
+	var container: GFCapabilityContainer = GFCapabilityContainer.new()
+	container.add_child(CapabilityNode.new())
+	receiver.add_child(container)
+	add_child(receiver)
+	var ticket: RefCounted = registry.ticket
+	assert_not_null(ticket)
+	registry = null
+	assert_true(await _arch.unregister_utility(GFCapabilityRegistry))
+	receiver.remove_child(container)
+	assert_eq(
+		returned,
+		[ticket]
+	)
+	container.free()
+	receiver.free()
+
+
+func test_registering_the_same_scene_child_revokes_only_the_previous_ticket() -> void:
+	var receiver: Node = Node.new()
+	var container: GFCapabilityContainer = GFCapabilityContainer.new()
+	var child: CapabilityNode = CapabilityNode.new()
+	container.add_child(child)
+	receiver.add_child(container)
+	var first: RefCounted = _utility.register_scene_child(
+		receiver,
+		child,
+		CapabilityNode
+	)
+	var second: RefCounted = _utility.register_scene_child(
+		receiver,
+		child,
+		CapabilityNode
+	)
+	assert_not_null(first)
+	assert_not_null(second)
+	assert_ne(first, second)
+	_utility.unregister_scene_child(
+		receiver,
+		CapabilityNode,
+		first
+	)
+	assert_null(child.removed_receiver)
+	assert_same(
+		_utility.get_capability(receiver, CapabilityNode),
+		child
+	)
+	_utility.unregister_scene_child(
+		receiver,
+		CapabilityNode,
+		second
+	)
+	assert_same(child.removed_receiver, receiver)
+	receiver.free()
+
+
+func test_explicit_scene_ticket_survives_attachment_and_passive_scans() -> void:
+	var receiver: Node = Node.new()
+	var container: GFCapabilityContainer = GFCapabilityContainer.new()
+	var child: ConcreteNodeCapabilityA = ConcreteNodeCapabilityA.new()
+	receiver.add_child(container)
+	container.add_child(child)
+	var first: RefCounted = _utility.register_scene_child(
+		receiver,
+		child,
+		ConcreteNodeCapabilityA
+	)
+	assert_not_null(first)
+	add_child(receiver)
+	container.register_children_now()
+	assert_same(
+		_utility.get_capability(receiver, BaseNodeCapability),
+		child
+	)
+	container.remove_child(child)
+	assert_same(child.receiver, receiver)
+	var second: RefCounted = _utility.register_scene_child(
+		receiver,
+		child,
+		BaseNodeCapability
+	)
+	assert_not_null(second)
+	assert_ne(first, second)
+	_utility.unregister_scene_child(
+		receiver,
+		ConcreteNodeCapabilityA,
+		first
+	)
+	_utility.unregister_scene_child(
+		receiver,
+		ConcreteNodeCapabilityA,
+		second
+	)
+	assert_same(child.receiver, receiver)
+	_utility.unregister_scene_child(
+		receiver,
+		BaseNodeCapability,
+		second
+	)
+	assert_null(child.receiver)
+	child.free()
+	receiver.free()
+
+
+func test_scene_child_detached_during_registration_releases_its_ticket() -> void:
+	var registry: SceneRegistry = SceneRegistry.new()
+	assert_true(await _arch.register_utility(GFCapabilityRegistry, registry))
+	var receiver: Node = Node.new()
+	var container: GFCapabilityContainer = GFCapabilityContainer.new()
+	container.auto_register_children = false
+	container.watch_child_changes = false
+	var child: CapabilityNode = CapabilityNode.new()
+	container.add_child(child)
+	receiver.add_child(container)
+	add_child(receiver)
+	registry.after_register = container.remove_child.bind(child)
+	container.register_children_now()
+	assert_null(registry.registered)
+	assert_null(registry.ticket)
+	assert_null(child.get_parent())
+	child.free()
+	receiver.free()
+
+
+func test_scene_container_cannot_unregister_a_new_registration_of_the_same_child() -> void:
+	var receiver: Node = Node.new()
+	var container: GFCapabilityContainer = GFCapabilityContainer.new()
+	var child: CapabilityNode = CapabilityNode.new()
+	container.add_child(child)
+	receiver.add_child(container)
+	add_child(receiver)
+	assert_same(
+		_utility.get_capability(receiver, CapabilityNode),
+		child
+	)
+	_utility.unregister_capability(receiver, CapabilityNode)
+	var other: GFCapabilityUtility = GFCapabilityUtility.new()
+	assert_same(
+		other.add_capability_instance(
+			receiver,
+			child,
+			CapabilityNode
+		),
+		child
+	)
+	receiver.remove_child(container)
+	assert_same(
+		other.get_capability(receiver, CapabilityNode),
+		child
+	)
+	other.unregister_capability(receiver, CapabilityNode)
+	other.dispose()
+	container.free()
+	receiver.free()
+
+
+func test_scene_container_unregisters_from_the_registry_that_accepted_the_child() -> void:
+	var registry: SceneRegistry = SceneRegistry.new()
+	assert_true(await _arch.register_utility(GFCapabilityRegistry, registry))
+	var receiver: Node = Node.new()
+	var container: GFCapabilityContainer = GFCapabilityContainer.new()
+	var child: CapabilityNode = CapabilityNode.new()
+	container.add_child(child)
+	receiver.add_child(container)
+	add_child(receiver)
+	assert_same(registry.registered, child)
+	assert_true(await _arch.unregister_utility(GFCapabilityRegistry))
+	assert_same(
+		_arch.get_utility(GFCapabilityRegistry),
+		_utility
+	)
+	receiver.remove_child(container)
+	assert_null(registry.registered)
+	container.free()
+	receiver.free()
 
 
 func test_other_utility_does_not_reclaim_foreign_auto_dependency() -> void:
@@ -3015,6 +3895,17 @@ func test_capability_inspector_add_plan_reuses_pending_container_and_names() -> 
 
 
 # --- 私有/辅助方法 ---
+
+func _add_lazy_scene_child(receiver: Node, watch_changes: bool = true) -> ConcreteNodeCapabilityA:
+	var container: GFCapabilityContainer = GFCapabilityContainer.new()
+	container.auto_register_children = false
+	container.watch_child_changes = watch_changes
+	var child: ConcreteNodeCapabilityA = ConcreteNodeCapabilityA.new()
+	container.add_child(child)
+	receiver.add_child(container)
+	add_child(receiver)
+	return child
+
 
 func _make_counting_capability_scene() -> PackedScene:
 	var node: CountingCapabilityNode = CountingCapabilityNode.new()

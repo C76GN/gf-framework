@@ -15,10 +15,25 @@
 
 | 类型 | 名称 | 签名 |
 |---|---|---|
+| 属性 | [`motion`](#member-gfprojectiledefinition2d-properties-motion) | `var motion: GFProjectileMotion2D = null` |
 | 属性 | [`body_adapter`](#member-gfprojectiledefinition2d-properties-body_adapter) | `var body_adapter: GFProjectileBodyAdapter2D = null` |
 | 方法 | [`bind_instance`](#member-gfprojectiledefinition2d-methods-bind_instance) | `func bind_instance(root: Node) -> GFProjectileBinding2D:` |
 
 ## 属性
+
+<a id="member-gfprojectiledefinition2d-properties-motion"></a>
+
+### `motion`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+@export
+var motion: GFProjectileMotion2D = null
+```
+
+每次发射使用的 2D 运动策略。
 
 <a id="member-gfprojectiledefinition2d-properties-body_adapter"></a>
 
