@@ -10,6 +10,23 @@ class_name GFFrameIntervalSeries
 extends RefCounted
 
 
+# --- 枚举 ---
+
+## 归档行的连续性标志，由采样时钟的所有者生成。跳过的行也会切断窗口。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+enum Boundary {
+	## 本行接续上一有效间隔所在的连续段。
+	CONTINUE,
+	## 在本行之前切断连续性；有效间隔从本行开始一个新段。
+	START,
+	## 跳过本行并切断连续性，下一有效行开始新段。跳过的行不计为非法间隔。
+	SKIP,
+}
+
+
 # --- 常量 ---
 
 ## 可配置的最大保留间隔数，限制环形缓冲和摘要临时数组的大小。
@@ -88,6 +105,51 @@ static func create(capacity: int) -> GFFrameIntervalSeries:
 	return series
 
 
+## 同步汇总已采集的整数间隔。排序使用独立工作列，输入始终归调用方所有。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param intervals_us: 按采样顺序排列的微秒间隔，最多 MAX_CAPACITY 行。非正数计为拒绝并切断窗口。
+## [br]
+## @param boundaries: 每行一个 Boundary。START 在本行前切段。SKIP 跳过本行并切段，跳过行不计为拒绝。
+## [br]
+## @param window_frames: 最慢连续窗口的正整数帧数。
+## [br]
+## @param budget_us: 非负微秒预算。
+## [br]
+## @param known_missing: 调用方根据时钟和帧编号确定的漏采总数，须非负。暂停和跳过本身不推算漏采数。
+## [br]
+## @return: 与 summarize 相同的摘要。capacity 为原始行数与 1 的较大者，evicted_count 为零。
+## [br]
+## @schema return: Dictionary。成功字段见 summarize。失败含 ok=false 和 error。长度、边界标记或漏采总数无效为 invalid_archive，窗口或预算无效为 invalid_query，工作列分配失败为 allocation_failed，总微秒溢出为 duration_overflow。
+static func summarize_archived(
+	intervals_us: PackedInt64Array,
+	boundaries: PackedByteArray,
+	window_frames: int,
+	budget_us: int,
+	known_missing: int = 0
+) -> Dictionary:
+	if (
+		intervals_us.size() != boundaries.size()
+		or intervals_us.size() > MAX_CAPACITY
+		or known_missing < 0
+	):
+		return { "ok": false, "error": &"invalid_archive" }
+	return _summarize_columns(
+		intervals_us,
+		boundaries,
+		0,
+		intervals_us.size(),
+		window_frames,
+		budget_us,
+		0,
+		known_missing,
+		0
+	)
+
+
 ## 记录一段相邻采样边界之间的耗时。写满后覆盖最旧项。非正间隔会计入拒绝数并切断连续性。
 ## [br]
 ## @api public
@@ -148,61 +210,103 @@ func break_continuity(known_missing: int = 0) -> bool:
 ## [br]
 ## @schema return: Dictionary。成功含 ok=true、capacity、sample_count、total_us、mean_us、p95_us、p99_us、over_budget_count、max_window_us，以及饱和于 int64 最大值的累计 evicted_count、missing_count、rejected_count。失败仅含 ok=false 和 error，值为 unprepared、invalid_query、allocation_failed 或 duration_overflow。
 func summarize(window_frames: int, budget_us: int) -> Dictionary:
-	var capacity: int = _intervals.size()
-	if capacity == 0:
+	if _intervals.is_empty():
 		return { "ok": false, "error": &"unprepared" }
+	return _summarize_columns(
+		_intervals,
+		_segment_starts,
+		_head,
+		_count,
+		window_frames,
+		budget_us,
+		_evicted_count,
+		_missing_count,
+		_rejected_count
+	)
+
+
+# --- 私有/辅助方法 ---
+
+## 环形序列及归档共用一次扫描。排序前工作列按时间存放有效间隔，可直接移出窗口的最旧值。
+## [br]
+## @api private
+static func _summarize_columns(
+	intervals: PackedInt64Array,
+	boundaries: PackedByteArray,
+	head: int,
+	count: int,
+	window_frames: int,
+	budget_us: int,
+	evicted: int,
+	missing: int,
+	rejected: int
+) -> Dictionary:
 	if window_frames <= 0 or budget_us < 0:
 		return { "ok": false, "error": &"invalid_query" }
 	var sorted: PackedInt64Array = PackedInt64Array()
-	if sorted.resize(_count) != OK:
+	if sorted.resize(count) != OK:
 		return { "ok": false, "error": &"allocation_failed" }
+	var capacity: int = maxi(
+		1,
+		intervals.size()
+	)
+	var valid: int = 0
 	var total_us: int = 0
 	var over_budget_count: int = 0
 	var window_us: int = 0
 	var window_count: int = 0
 	var max_window_us: int = 0
-	for index: int in range(_count):
-		var slot: int = (_head + index) % capacity
-		var interval: int = _intervals[slot]
+	for index: int in range(count):
+		var slot: int = (head + index) % capacity
+		var marker: int = boundaries[slot]
+		var interval: int = intervals[slot]
+		if marker != Boundary.CONTINUE or interval <= 0:
+			window_count = 0
+			window_us = 0
+			if marker > Boundary.SKIP:
+				return { "ok": false, "error": &"invalid_archive" }
+			if marker == Boundary.SKIP:
+				continue
+			if interval <= 0:
+				rejected = _saturating_add(rejected, 1)
+				continue
 		if total_us > _MAX_I64 - interval:
 			return { "ok": false, "error": &"duration_overflow" }
 		total_us += interval
 		over_budget_count += int(interval > budget_us)
-		sorted[index] = interval
-		if _segment_starts[slot] != 0:
-			window_count = 0
-			window_us = 0
 		if window_count == window_frames:
-			window_us -= _intervals[(_head + index - window_frames) % capacity]
+			window_us -= sorted[valid - window_frames]
 		else:
 			window_count += 1
+		sorted[valid] = interval
+		valid += 1
 		window_us += interval
 		if window_count == window_frames:
 			max_window_us = maxi(max_window_us, window_us)
+	if valid < count and sorted.resize(valid) != OK:
+		return { "ok": false, "error": &"allocation_failed" }
 	sorted.sort()
 	var mean_us: Variant = null
 	var complete_window_us: Variant = null
-	if _count > 0:
-		mean_us = float(total_us) / _count
+	if valid > 0:
+		mean_us = float(total_us) / valid
 	if max_window_us > 0:
 		complete_window_us = max_window_us
 	return {
 		"ok": true,
 		"capacity": capacity,
-		"sample_count": _count,
+		"sample_count": valid,
 		"total_us": total_us,
 		"mean_us": mean_us,
 		"p95_us": _nearest_rank(sorted, 95),
 		"p99_us": _nearest_rank(sorted, 99),
 		"over_budget_count": over_budget_count,
 		"max_window_us": complete_window_us,
-		"evicted_count": _evicted_count,
-		"missing_count": _missing_count,
-		"rejected_count": _rejected_count,
+		"evicted_count": evicted,
+		"missing_count": missing,
+		"rejected_count": rejected,
 	}
 
-
-# --- 私有/辅助方法 ---
 
 ## 从已排序的副本取 ceil(p*n/100) 的一基秩。容量上限保证索引乘法可表示。
 ## [br]

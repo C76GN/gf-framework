@@ -1,6 +1,192 @@
 extends GutTest
 
 
+func test_archive_matches_streaming_without_changing_borrowed_columns() -> void:
+	for count: int in [
+		0,
+		7,
+		97,
+		960,
+		GFFrameIntervalSeries.MAX_CAPACITY,
+	]:
+		var values: PackedInt64Array = PackedInt64Array()
+		var breaks: PackedByteArray = PackedByteArray()
+		var capacity: int = maxi(1, count)
+		var stream: GFFrameIntervalSeries = GFFrameIntervalSeries.create(capacity)
+		var missing: int = 0
+		for row: int in count:
+			var value: int = 50002 if row % 16 == 15 else 16667
+			if row % 71 == 6:
+				value = 0
+			var marker: int = GFFrameIntervalSeries.Boundary.CONTINUE
+			if row % 97 == 45:
+				marker = GFFrameIntervalSeries.Boundary.SKIP
+				missing += 4
+				var _gap: bool = stream.break_continuity(4)
+			else:
+				if row % 89 == 11:
+					marker = GFFrameIntervalSeries.Boundary.START
+					var _pause: bool = stream.break_continuity()
+				var _recorded: bool = stream.record_interval_us(value)
+			var _added_value: bool = values.append(value)
+			var _added_marker: bool = breaks.append(marker)
+		var original_values: PackedInt64Array = values.duplicate()
+		var original_breaks: PackedByteArray = breaks.duplicate()
+		for width: int in [1, 30]:
+			assert_eq(
+				GFFrameIntervalSeries.summarize_archived(
+					values,
+					breaks,
+					width,
+					33333,
+					missing
+				),
+				stream.summarize(width, 33333)
+			)
+		assert_eq(values, original_values)
+		assert_eq(breaks, original_breaks)
+
+
+func test_archive_boundaries_prevent_a_window_between_large_neighbors() -> void:
+	var consecutive: PackedInt64Array = PackedInt64Array([40, 50])
+	var continuous: Dictionary = GFFrameIntervalSeries.summarize_archived(
+		consecutive,
+		PackedByteArray([0, 0]),
+		2,
+		40
+	)
+	var full_window: int = continuous.max_window_us
+	assert_eq(full_window, 90)
+	var restarted: Dictionary = GFFrameIntervalSeries.summarize_archived(
+		consecutive,
+		PackedByteArray([0, 1]),
+		2,
+		40
+	)
+	assert_eq(
+		[restarted.max_window_us, restarted.total_us],
+		[null, 90]
+	)
+	for skipped: bool in [false, true]:
+		var intervals: PackedInt64Array = PackedInt64Array(
+			[
+				40,
+				99 if skipped else 0,
+				50,
+			]
+		)
+		var boundaries: PackedByteArray = PackedByteArray(
+			[
+				0,
+				2 if skipped else 0,
+				0,
+			]
+		)
+		var result: Dictionary = GFFrameIntervalSeries.summarize_archived(
+			intervals,
+			boundaries,
+			2,
+			40
+		)
+		assert_eq(
+			[
+				result.ok,
+				result.max_window_us,
+				result.sample_count,
+				result.total_us,
+				result.over_budget_count,
+				result.rejected_count,
+			],
+			[
+				true,
+				null,
+				2,
+				90,
+				1,
+				0 if skipped else 1,
+			]
+		)
+
+
+func test_archive_rejects_invalid_inputs_and_preserves_overflow_semantics() -> void:
+	var values: PackedInt64Array = PackedInt64Array([9223372036854775807, 1])
+	var breaks: PackedByteArray = PackedByteArray([0, 0])
+	assert_eq(
+		GFFrameIntervalSeries.summarize_archived(
+			values,
+			breaks,
+			1,
+			0
+		),
+		{ "ok": false, "error": &"duration_overflow" }
+	)
+	assert_eq(
+		GFFrameIntervalSeries.summarize_archived(
+			values,
+			breaks,
+			0,
+			0
+		),
+		{ "ok": false, "error": &"invalid_query" }
+	)
+	assert_eq(
+		GFFrameIntervalSeries.summarize_archived(
+			values,
+			breaks,
+			1,
+			-1
+		),
+		{ "ok": false, "error": &"invalid_query" }
+	)
+	assert_eq(
+		GFFrameIntervalSeries.summarize_archived(
+			values,
+			breaks,
+			1,
+			0,
+			-1
+		),
+		{ "ok": false, "error": &"invalid_archive" }
+	)
+	breaks[0] = 3
+	assert_eq(
+		GFFrameIntervalSeries.summarize_archived(
+			values,
+			breaks,
+			1,
+			0
+		),
+		{ "ok": false, "error": &"invalid_archive" }
+	)
+	assert_eq(
+		GFFrameIntervalSeries.summarize_archived(
+			values,
+			PackedByteArray(),
+			1,
+			0
+		),
+		{ "ok": false, "error": &"invalid_archive" }
+	)
+	var too_many: int = GFFrameIntervalSeries.MAX_CAPACITY + 1
+	assert_eq(
+		values.resize(too_many),
+		OK
+	)
+	assert_eq(
+		breaks.resize(too_many),
+		OK
+	)
+	assert_eq(
+		GFFrameIntervalSeries.summarize_archived(
+			values,
+			breaks,
+			1,
+			0
+		),
+		{ "ok": false, "error": &"invalid_archive" }
+	)
+
+
 func test_same_distribution_has_different_contiguous_windows() -> void:
 	for clustered: bool in [true, false]:
 		var series: GFFrameIntervalSeries = GFFrameIntervalSeries.create(120)
