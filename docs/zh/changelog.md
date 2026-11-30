@@ -30,6 +30,7 @@
 ### 🐛 Bug 修复 (Fixed)
 
 - `GFCapabilityContainer` 在进树前后均支持按需发现子能力。没有架构或非严格作用域未声明登记服务时，由发起查询的 Utility 登记。跨作用域或原登记服务卸载后，容器仍能向原服务注销子能力。显式重新登记会更新凭证，容器扫描保留现有凭证。[节点能力](extensions/capability/node-capabilities.md)
+- 修复关闭 `auto_register_children` 时接收者重新入树后查询不到原场景子能力的问题。显式注销的能力仍会被按需查询跳过。
 - 音频 Bank 的替换、卸载和清空现在先更新容量与挂载记录，再释放旧资源。释放回调取得的挂载令牌可以正常卸载。[Bank 挂载](standard/utilities/runtime/audio/backend-events.md)
 - 投射物通过定义的 `bind_instance()` 校验后才能取得可发射的绑定，自定义定义的准入条件同样生效。2D 和 3D 发射器会在预留发射和扣费前核对绑定所属的定义与实例。[投射物绑定](extensions/combat/projectiles.md)
 - 二维空间索引和四叉树的圆形查询现在能命中恰好与圆周相切的矩形边和角。

@@ -84,6 +84,16 @@ enum DependencyRemovalPolicy {
 }
 
 
+## 归还场景凭证只结束本次登记。显式移除或注销还会屏蔽仍在容器里的能力类型。
+## [br]
+## @api private
+enum _RemovalMode {
+	FREE_OWNED,
+	UNREGISTER,
+	RETURN_SCENE_TICKET,
+}
+
+
 # --- 常量 ---
 
 ## receiver 上已注册能力类型列表的元数据键。
@@ -887,7 +897,7 @@ func unregister_scene_child(
 	var _removed: bool = _remove_capability(
 		receiver,
 		ticket._type,
-		false,
+		_RemovalMode.RETURN_SCENE_TICKET,
 		registration
 	)
 
@@ -1073,7 +1083,7 @@ func remove_capability(receiver: Object, capability_type: Script) -> void:
 	var _removed: bool = _remove_capability(
 		receiver,
 		capability_type,
-		true
+		_RemovalMode.FREE_OWNED
 	)
 
 
@@ -1088,7 +1098,7 @@ func unregister_capability(receiver: Object, capability_type: Script) -> void:
 	var _removed: bool = _remove_capability(
 		receiver,
 		capability_type,
-		false
+		_RemovalMode.UNREGISTER
 	)
 
 
@@ -1312,7 +1322,7 @@ func remove_recipe(
 		var removed: bool = _remove_capability(
 			receiver,
 			capability_type,
-			true
+			_RemovalMode.FREE_OWNED
 		)
 		if not removed:
 			result["ok"] = false
@@ -1831,7 +1841,7 @@ func _dispose_receiver_capabilities(receiver: Object) -> void:
 			var removed: bool = _remove_capability(
 				receiver,
 				capability_type,
-				true,
+				_RemovalMode.FREE_OWNED,
 				registration
 			)
 			if not is_instance_valid(receiver):
@@ -1854,7 +1864,7 @@ func _dispose_receiver_capabilities(receiver: Object) -> void:
 func _remove_capability(
 	receiver: Object,
 	capability_type: Script,
-	free_instance: bool,
+	mode: _RemovalMode,
 	expected_registration: RefCounted = null
 ) -> bool:
 	if _get_registration_state(receiver, capability_type) != 0:
@@ -1887,10 +1897,13 @@ func _remove_capability(
 
 	var dependency_types: Array[Script] = _get_dependency_types(receiver, registered_type)
 	var owns_instance: bool = _owns_capability_instance(receiver, registered_type)
-	var should_ignore_scene_capability: bool = _should_ignore_removed_scene_capability(
-		receiver,
-		capability,
-		owns_instance
+	var should_ignore_scene_capability: bool = (
+		mode != _RemovalMode.RETURN_SCENE_TICKET
+		and _should_ignore_removed_scene_capability(
+			receiver,
+			capability,
+			owns_instance
+		)
 	)
 	var dependency_removal_policy: int = _get_dependency_removal_policy(capability)
 	if not is_instance_valid(receiver) or not is_instance_valid(capability):
@@ -1922,7 +1935,7 @@ func _remove_capability(
 		)
 	if _owns_pending_instance_cleanup(capability, cleanup_token):
 		capability.remove_meta(_META_PENDING_INSTANCE_CLEANUP)
-		if free_instance and owns_instance:
+		if mode == _RemovalMode.FREE_OWNED and owns_instance:
 			_free_registered_capability(capability)
 	if is_instance_valid(receiver) and receiver.has_meta(_META_PENDING_SCENE_RETURNS):
 		_settle_pending_scene_returns(receiver, dependency_types)

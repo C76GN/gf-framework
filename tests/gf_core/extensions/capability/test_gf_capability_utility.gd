@@ -641,6 +641,77 @@ func test_scene_child_discovered_before_entering_another_scope_is_unregistered_o
 	context.free()
 
 
+func test_lazy_scene_capability_is_rediscovered_after_tree_reentry() -> void:
+	for watch_changes: bool in [true, false]:
+		var receiver: Node = Node.new()
+		var child: ConcreteNodeCapabilityA = _add_lazy_scene_child(receiver, watch_changes)
+		assert_same(
+			_utility.get_capability(receiver, ConcreteNodeCapabilityA),
+			child
+		)
+
+		remove_child(receiver)
+		assert_null(child.receiver)
+		assert_true(_utility.get_capabilities(ConcreteNodeCapabilityA).is_empty())
+
+		add_child(receiver)
+		await get_tree().process_frame
+		assert_null(child.receiver)
+		assert_same(
+			_utility.get_capability(receiver, ConcreteNodeCapabilityA),
+			child,
+			"重新入树后应按需找回同一子能力实例（watch_child_changes=%s）。" % watch_changes
+		)
+		assert_same(child.receiver, receiver)
+		receiver.free()
+
+
+func test_deferred_scene_ticket_return_allows_lazy_discovery_after_tree_reentry() -> void:
+	var receiver: Node = Node.new()
+	var child: ConcreteNodeCapabilityA = _add_lazy_scene_child(receiver)
+	var dependent: ExternalNodeDependencyOwner = ExternalNodeDependencyOwner.new()
+	assert_same(
+		_utility.get_capability(receiver, ConcreteNodeCapabilityA),
+		child
+	)
+	assert_same(
+		_utility.add_capability_instance(receiver, dependent),
+		dependent
+	)
+
+	remove_child(receiver)
+	assert_same(child.receiver, receiver)
+	dependent.free()
+	assert_true(_utility.get_capabilities(ExternalNodeDependencyOwner).is_empty())
+	assert_null(child.receiver)
+
+	add_child(receiver)
+	await get_tree().process_frame
+	assert_same(
+		_utility.get_capability(receiver, ConcreteNodeCapabilityA),
+		child
+	)
+	receiver.free()
+
+
+func test_explicit_unregistration_suppresses_lazy_discovery_after_tree_reentry() -> void:
+	var receiver: Node = Node.new()
+	var child: ConcreteNodeCapabilityA = _add_lazy_scene_child(receiver)
+	assert_same(
+		_utility.get_capability(receiver, ConcreteNodeCapabilityA),
+		child
+	)
+	_utility.unregister_capability(receiver, ConcreteNodeCapabilityA)
+	assert_null(child.receiver)
+	assert_null(_utility.get_capability(receiver, ConcreteNodeCapabilityA))
+
+	remove_child(receiver)
+	add_child(receiver)
+	await get_tree().process_frame
+	assert_null(_utility.get_capability(receiver, ConcreteNodeCapabilityA))
+	receiver.free()
+
+
 func test_lazy_discovery_keeps_authored_sibling_dependencies() -> void:
 	var receiver: Node = Node.new()
 	var container: GFCapabilityContainer = GFCapabilityContainer.new()
@@ -3824,6 +3895,17 @@ func test_capability_inspector_add_plan_reuses_pending_container_and_names() -> 
 
 
 # --- 私有/辅助方法 ---
+
+func _add_lazy_scene_child(receiver: Node, watch_changes: bool = true) -> ConcreteNodeCapabilityA:
+	var container: GFCapabilityContainer = GFCapabilityContainer.new()
+	container.auto_register_children = false
+	container.watch_child_changes = watch_changes
+	var child: ConcreteNodeCapabilityA = ConcreteNodeCapabilityA.new()
+	container.add_child(child)
+	receiver.add_child(container)
+	add_child(receiver)
+	return child
+
 
 func _make_counting_capability_scene() -> PackedScene:
 	var node: CountingCapabilityNode = CountingCapabilityNode.new()
