@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFDataBatchRowQuery" path="addons/gf/extensions/data_batch/runtime/gf_data_batch_row_query.gd" module="extensions/data_batch" extends="RefCounted" classDigest="9d1388f58a2c10d8e3303ca6165c6db496962c0c61834c810109e4e5fd725d7b">
+	<description>GFDataBatchRowQuery: 在项目提供的有序候选和整数列上执行同步成员筛选、关系分组和按组限额选择。
+每个实例标记一个由生产者串行管理的来源。布局、范围或资格有变时调用 invalidate。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">runtime_service</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants>
+		<member kind="const" name="MAX_ROWS">
+			<signature>const MAX_ROWS: int = 1_048_576</signature>
+			<description>每个物理列、候选目录及关系键目录各自的最大行数。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="const" name="MAX_GROUPS">
+			<signature>const MAX_GROUPS: int = 65_536</signature>
+			<description>稠密组号的数量上限。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="const" name="MAX_RELATIONS">
+			<signature>const MAX_RELATIONS: int = 8</signature>
+			<description>一次最早分组可读取的最多关系列数。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="const" name="DEFAULT_WORK_BYTES">
+			<signature>const DEFAULT_WORK_BYTES: int = 32 * 1024 * 1024</signature>
+			<description>每次查询的默认临时及输出数值载荷预算。调用方的输入、历史结果与分配器开销单独计量。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</constants>
+	<properties />
+	<methods>
+		<member kind="method" name="create">
+			<signature>static func create(use_native: bool = true, max_work_bytes: int = DEFAULT_WORK_BYTES) -&gt; GFDataBatchRowQuery:</signature>
+			<description>创建属于一个生产者的查询执行器。直接 new() 使用同样的默认预算并固定使用脚本。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">use_native: 允许在创建时连接主线程中已装入的 GF Native 协议。</tag>
+				<tag name="param">max_work_bytes: 非负数值载荷预算，单位为字节。</tag>
+				<tag name="return">成功返回执行器，负预算返回 null。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="uses_native">
+			<signature>func uses_native() -&gt; bool:</signature>
+			<description>查询当前调用线程是否可使用此实例已连接的原生服务。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">主线程已连接受支持的服务时为 true。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="invalidate">
+			<signature>func invalidate() -&gt; void:</signature>
+			<description>推进来源修订。生产者改变行布局、权限、资格或影响查询输入的值后，在下一次读取前调用。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="is_current">
+			<signature>func is_current(selection: GFDataBatchRowSelection) -&gt; bool:</signature>
+			<description>验证成功结果属于此实例的当前修订。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">selection: 待使用的行选择。</tag>
+				<tag name="return">结果属于同一来源及当前修订时为 true。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="validate_current">
+			<signature>func validate_current(selection: GFDataBatchRowSelection) -&gt; Error:</signature>
+			<description>在按行读取当前来源前检查选择，保留原始失败原因并区分来源或修订过期。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">selection: 待消费的选择。</tag>
+				<tag name="return">当前有效时为 OK。空对象返回 ERR_INVALID_PARAMETER，失败选择返回其 error，其他来源或旧修订返回 ERR_DOES_NOT_EXIST。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="select_members">
+			<signature>func select_members( candidates: PackedInt32Array, flags: PackedInt64Array, required: int, excluded: int = 0 ) -&gt; GFDataBatchRowSelection:</signature>
+			<description>保留同时具备所有必备位且没有任何排除位的行。按候选顺序输出，包含符号位在内的全部 64 位均参与判断。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">candidates: 已获准、互异的有效物理行，可按任意稳定顺序排列。</tag>
+				<tag name="param">flags: 按物理行排列的 64 位成员标记列。</tag>
+				<tag name="param">required: 全部必备位。</tag>
+				<tag name="param">excluded: 任一命中即排除的位。</tag>
+				<tag name="return">独立的行选择。输入只读。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="group_first">
+			<signature>func group_first( candidates: PackedInt32Array, key_columns: Array[PackedInt32Array], key_ranks: PackedInt32Array, group_count: int, guards: Array[PackedInt32Array] = [], excluded_values: PackedInt32Array = PackedInt32Array() ) -&gt; GFDataBatchRowSelection:</signature>
+			<description>将每行归入它的有效关系键所命中的最早组。组按编号升序，组内按候选顺序，未命中行略过。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">candidates: 互异的有效物理行。</tag>
+				<tag name="param">key_columns: 一至 MAX_RELATIONS 个等长整数关系列。有效键索引 key_ranks，-1 表示无关系。</tag>
+				<tag name="param">key_ranks: 按键编号排列的组序。group_count 是未命中标记。</tag>
+				<tag name="param">group_count: 组数，范围为零至 MAX_GROUPS。</tag>
+				<tag name="param">guards: 可选的逐关系整型条件列。外层为空表示全部启用，单列为空表示该关系无条件。</tag>
+				<tag name="param">excluded_values: 提供 guards 时每个关系给一个整数。条件列在该行等于此值时跳过对应关系及其键。</tag>
+				<tag name="return">独立的分组行与半开区间偏移。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="select_ranked">
+			<signature>func select_ranked( groups: PackedInt32Array, budgets: PackedInt32Array, priorities: PackedInt64Array, tie_ids: PackedInt64Array ) -&gt; GFDataBatchRowSelection:</signature>
+			<description>每组选择配额内的行。先比较有符号整数优先级，再比较完整有符号 64 位平局身份，最后比较源行号，三者都以较小者优先。结果按源行顺序输出。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">groups: 每个可见源行的稠密组号，对应 budgets 的索引。</tag>
+				<tag name="param">budgets: 逐组非负配额。零配额产生空组。</tag>
+				<tag name="param">priorities: 与 groups 等长的优先级列。</tag>
+				<tag name="param">tie_ids: 与 groups 等长的完整业务身份列，允许负数及重复值。</tag>
+				<tag name="return">入选行在本次紧凑输入中的下标。如果输入来自原批次的部分行，采集原批次前须通过调用方保留的行映射转回物理行。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

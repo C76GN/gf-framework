@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFDataBatchRowSelection" path="addons/gf/extensions/data_batch/runtime/gf_data_batch_row_selection.gd" module="extensions/data_batch" extends="RefCounted" classDigest="22020d7340f5caadf26af39aa7af4033bc5bd271d6de3d64f2720703a7349cba">
+	<description>GFDataBatchRowSelection: 同步行查询的独立结果。行号沿用来源的物理布局，长期记录应映射为项目稳定身份。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">value_object</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants />
+	<properties>
+		<member kind="property" name="error">
+			<signature>var error: Error = OK</signature>
+			<description>成功（含空结果）为 OK。形状或上限错误为 ERR_INVALID_PARAMETER，行或键非法为 ERR_INVALID_DATA，工作预算或分配不足为 ERR_OUT_OF_MEMORY，原生协议失配为 FAILED。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="property" name="rows">
+			<signature>var rows: PackedInt32Array = PackedInt32Array()</signature>
+			<description>成员与关系查询返回候选物理行，配额查询返回紧凑输入的行下标。调用方独立持有此列，失败时为空。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="property" name="offsets">
+			<signature>var offsets: PackedInt32Array = PackedInt32Array()</signature>
+			<description>仅分组查询成功时含组数加一项。第 g 组占 rows 中的半开区间 [offsets[g], offsets[g + 1])。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</properties>
+	<methods />
+	<innerClasses />
+</class>

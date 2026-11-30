@@ -179,9 +179,10 @@ def prepare_project(workspace: Path, *, standard_only: bool = False, platform_to
         fixture = ROOT / 'tests/native/packed_gather'
         shutil.copy2(fixture / 'acceptance.gd', workspace / 'acceptance.gd')
         shutil.copy2(fixture / 'selection.gd', workspace / 'selection.gd')
-        row_match = Path('tests/native/row_match/acceptance.gd')
-        (workspace / row_match).parent.mkdir(parents=True)
-        shutil.copy2(ROOT / row_match, workspace / row_match)
+        for capability in ('row_match', 'row_query'):
+            check = Path('tests/native') / capability / 'acceptance.gd'
+            (workspace / check).parent.mkdir(parents=True)
+            shutil.copy2(ROOT / check, workspace / check)
     enabled = '[]' if standard_only else '["gf.data_batch"]'
     (workspace / 'project.godot').write_text(
         'config_version=5\n[application]\nconfig/name="GF native acceptance"\nrun/main_scene="res://main.tscn"\n'

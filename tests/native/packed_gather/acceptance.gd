@@ -13,6 +13,7 @@ func _ready() -> void:
 	_failures.append_array(preload("res://tests/native/wfc_entropy/acceptance.gd").check(true))
 	_failures.append_array(preload("res://tests/native/segment_visibility/acceptance.gd").check(true))
 	_failures.append_array(preload("res://tests/native/row_match/acceptance.gd").check(true))
+	_failures.append_array(preload("res://tests/native/row_query/acceptance.gd").check(true))
 	var automatic: GFDataBatchPublication = GFDataBatchPublication.create(
 		_schema(),
 		&"automatic",
@@ -25,7 +26,8 @@ func _ready() -> void:
 		get_tree().quit(1)
 		return
 	var scripted: GFDataBatchPublication = _owner(null)
-	_expect(scripted.get_debug_snapshot().get("backend_selected") == false, "Explicit null selects script.")
+	var script_selected_native: bool = scripted.get_debug_snapshot().get("backend_selected", true)
+	_expect(not script_selected_native, "Explicit null selects script.")
 	_expect(
 		_publish(automatic, _columns(2), 2, PackedInt32Array([1]), 1) == OK,
 		"The default publication must gather through the installed backend."
@@ -95,7 +97,7 @@ func _ready() -> void:
 	if not token.is_empty():
 		var file: FileAccess = FileAccess.open("user://gf-native-" + token + ".json", FileAccess.WRITE)
 		if file != null:
-			file.store_string(encoded)
+			var _written: bool = file.store_string(encoded)
 			file.close()
 	if OS.get_name() == "Android":
 		_android_report_sha256 = _print_android_report(encoded, token)
@@ -147,7 +149,10 @@ func _time_public_paths(operation: Callable) -> Dictionary:
 		var scripted: Dictionary = worker.wait_to_finish()
 		if sample % 2 == 1:
 			native = _timed_call(operation)
-		_expect(native.result.get("ok") == true and native.result == scripted.result, "Timed public reports differ.")
+		var native_report: Dictionary = native.result
+		var script_report: Dictionary = scripted.result
+		var report_ok: bool = native_report.get("ok", false)
+		_expect(report_ok and native_report == script_report, "Timed public reports differ.")
 		if sample > 0:
 			native_usec.append(native.usec)
 			script_usec.append(scripted.usec)
@@ -160,18 +165,22 @@ func _timed_call(operation: Callable) -> Dictionary:
 	return {"usec": Time.get_ticks_usec() - started, "result": result}
 
 
-func _check_worker_gather(owner: GFDataBatchPublication, expected: Error) -> void:
+func _check_worker_gather(publication: GFDataBatchPublication, expected: Error) -> void:
 	var worker: Thread = Thread.new()
-	var gather: Callable = owner.publish_gather_copy.bind(_columns(2), 2, 5, PackedInt32Array([1]), 2, 2)
+	var gather: Callable = publication.publish_gather_copy.bind(_columns(2), 2, 5, PackedInt32Array([1]), 2, 2)
 	if worker.start(gather) != OK:
 		_expect(false, "Could not start the gather worker.")
 		return
 	var result: Variant = worker.wait_to_finish()
-	_expect(result == expected, "The publisher must honor its backend policy on a serial worker.")
+	var matches_expected: bool = false
+	if result is int:
+		var status: int = result
+		matches_expected = status == expected
+	_expect(matches_expected, "The publisher must honor its backend policy on a serial worker.")
 	if expected == OK:
-		_expect(owner.get_current().copy_int32_column(0) == PackedInt32Array([2147483647]), "The worker must publish the selected row.")
+		_expect(publication.get_current().copy_int32_column(0) == PackedInt32Array([2147483647]), "The worker must publish the selected row.")
 	else:
-		_expect(owner.get_last_failure() == GFDataBatchPublication.Failure.WRONG_THREAD, "A required backend must reject worker use.")
+		_expect(publication.get_last_failure() == GFDataBatchPublication.Failure.WRONG_THREAD, "A required backend must reject worker use.")
 
 
 func _check_shared_service(backend: GFDataBatchBackend) -> void:
@@ -265,13 +274,13 @@ func _columns(count: int) -> Dictionary:
 
 
 func _publish(
-	owner: GFDataBatchPublication,
+	publication: GFDataBatchPublication,
 	columns: Dictionary,
 	count: int,
 	indices: PackedInt32Array,
 	revision: int
 ) -> Error:
-	return owner.publish_gather_copy(
+	return publication.publish_gather_copy(
 		columns,
 		count,
 		count + 3,
@@ -414,10 +423,10 @@ func _benchmark(backend: GFDataBatchBackend, count: int) -> Dictionary:
 	for sample: int in range(12):
 		for native_first: bool in [sample % 2 == 0, sample % 2 != 0]:
 			revision += 1
-			var owner: GFDataBatchPublication = native_owner if native_first else script_owner
+			var publication: GFDataBatchPublication = native_owner if native_first else script_owner
 			var start: int = Time.get_ticks_usec()
 			var error: Error = _publish(
-				owner,
+				publication,
 				columns,
 				count,
 				indices,

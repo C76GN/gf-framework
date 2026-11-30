@@ -25,6 +25,8 @@ Enable GF Framework in Project Settings. To use integer gather, enable Data Batc
 
 `GFDataBatchRowMatch.match_ids()` matches two Int64 identity columns in current-row order. Pass the valid count of each column. The portable and native implementations validate uniqueness on both sides and return an independent Int32 mapping with `-1` for each new ID. The [Data Batch guide](../../docs/zh/extensions/data-batch/index.md) includes a snapshot matching example.
 
+`GFDataBatchRowQuery.create()` uses the installed query service on the main thread. Membership filtering, first matching group and per-group rank selection each take one synchronous call. Results preserve the declared row ordering, including ties across the full signed 64-bit identity range. The producer owns source revisions, candidate permissions and input columns. See [numeric row selection](../../docs/zh/extensions/data-batch/index.md#numeric-row-selection).
+
 Godot discovers the descriptor when it imports the project. Keep the native directory together and install it once per project. Its libraries resolve relative to the descriptor. The multi-platform supplement includes the Windows x64, Linux x64 and Apple Silicon editor libraries and an XCFramework for iOS devices and Apple Silicon simulators. Upgrade it alongside GF to the same version. The shared libraries embed redistribution notices. On Windows, also ship the two notice files exported beside the executable. Game developers and players do not need Cargo, Rust or Visual Studio.
 
 ## Build and verify
