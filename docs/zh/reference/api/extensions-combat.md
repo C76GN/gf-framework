@@ -7,9 +7,9 @@
 | 类别 | 类 | 成员 | 方法 |
 |---|---:|---:|---:|
 | [运行时服务](#category-runtime_service) | 2 | 17 | 16 |
-| [协议与扩展点](#category-protocol) | 11 | 118 | 72 |
-| [资源定义](#category-resource_definition) | 22 | 175 | 70 |
-| [运行时句柄](#category-runtime_handle) | 18 | 257 | 116 |
+| [协议与扩展点](#category-protocol) | 12 | 114 | 68 |
+| [资源定义](#category-resource_definition) | 26 | 186 | 73 |
+| [运行时句柄](#category-runtime_handle) | 19 | 256 | 115 |
 | [值对象](#category-value_object) | 14 | 133 | 96 |
 | [事件契约](#category-event_contract) | 4 | 8 | 0 |
 
@@ -33,10 +33,11 @@
 | [`GFBuff`](classes/GFBuff.md#gfbuff) | `RefCounted` | `addons/gf/extensions/combat/attributes/gf_buff.gd` |
 | [`GFBuffCheck`](classes/GFBuffCheck.md#gfbuffcheck) | `Resource` | `addons/gf/extensions/combat/attributes/gf_buff_check.gd` |
 | [`GFBuffEffect`](classes/GFBuffEffect.md#gfbuffeffect) | `Resource` | `addons/gf/extensions/combat/attributes/gf_buff_effect.gd` |
-| [`GFProjectileBodyAdapter2D`](classes/GFProjectileBodyAdapter2D.md#gfprojectilebodyadapter2d) | `Resource` | `addons/gf/extensions/combat/projectiles/gf_projectile_body_adapter_2d.gd` |
-| [`GFProjectileBodyAdapter3D`](classes/GFProjectileBodyAdapter3D.md#gfprojectilebodyadapter3d) | `Resource` | `addons/gf/extensions/combat/projectiles/gf_projectile_body_adapter_3d.gd` |
+| [`GFProjectileBodyAdapter2D`](classes/GFProjectileBodyAdapter2D.md#gfprojectilebodyadapter2d) | `GFProjectileBodyAdapter` | `addons/gf/extensions/combat/projectiles/gf_projectile_body_adapter_2d.gd` |
+| [`GFProjectileBodyAdapter3D`](classes/GFProjectileBodyAdapter3D.md#gfprojectilebodyadapter3d) | `GFProjectileBodyAdapter` | `addons/gf/extensions/combat/projectiles/gf_projectile_body_adapter_3d.gd` |
 | [`GFProjectileLifetimePolicy`](classes/GFProjectileLifetimePolicy.md#gfprojectilelifetimepolicy) | `Resource` | `addons/gf/extensions/combat/projectiles/gf_projectile_lifetime_policy.gd` |
-| [`GFProjectileMotion`](classes/GFProjectileMotion.md#gfprojectilemotion) | `Resource` | `addons/gf/extensions/combat/projectiles/gf_projectile_motion.gd` |
+| [`GFProjectileMotion2D`](classes/GFProjectileMotion2D.md#gfprojectilemotion2d) | `GFProjectileMotion` | `addons/gf/extensions/combat/projectiles/gf_projectile_motion_2d.gd` |
+| [`GFProjectileMotion3D`](classes/GFProjectileMotion3D.md#gfprojectilemotion3d) | `GFProjectileMotion` | `addons/gf/extensions/combat/projectiles/gf_projectile_motion_3d.gd` |
 | [`GFProjectileSpawnPattern2D`](classes/GFProjectileSpawnPattern2D.md#gfprojectilespawnpattern2d) | `Resource` | `addons/gf/extensions/combat/projectiles/gf_projectile_spawn_pattern_2d.gd` |
 | [`GFProjectileSpawnPattern3D`](classes/GFProjectileSpawnPattern3D.md#gfprojectilespawnpattern3d) | `Resource` | `addons/gf/extensions/combat/projectiles/gf_projectile_spawn_pattern_3d.gd` |
 | [`GFSkill`](classes/GFSkill.md#gfskill) | `RefCounted` | `addons/gf/extensions/combat/skills/gf_skill.gd` |
@@ -53,8 +54,11 @@
 | [`GFCombatActionModifier`](classes/GFCombatActionModifier.md#gfcombatactionmodifier) | `Resource` | `addons/gf/extensions/combat/actions/gf_combat_action_modifier.gd` |
 | [`GFHitCollisionShapeConfig2D`](classes/GFHitCollisionShapeConfig2D.md#gfhitcollisionshapeconfig2d) | `Resource` | `addons/gf/extensions/combat/hit_detection/gf_hit_collision_shape_config_2d.gd` |
 | [`GFHitCollisionShapeConfig3D`](classes/GFHitCollisionShapeConfig3D.md#gfhitcollisionshapeconfig3d) | `Resource` | `addons/gf/extensions/combat/hit_detection/gf_hit_collision_shape_config_3d.gd` |
-| [`GFHomingProjectileMotion`](classes/GFHomingProjectileMotion.md#gfhomingprojectilemotion) | `GFProjectileMotion` | `addons/gf/extensions/combat/projectiles/gf_homing_projectile_motion.gd` |
-| [`GFLinearProjectileMotion`](classes/GFLinearProjectileMotion.md#gflinearprojectilemotion) | `GFProjectileMotion` | `addons/gf/extensions/combat/projectiles/gf_linear_projectile_motion.gd` |
+| [`GFHomingProjectileMotion2D`](classes/GFHomingProjectileMotion2D.md#gfhomingprojectilemotion2d) | `GFProjectileMotion2D` | `addons/gf/extensions/combat/projectiles/gf_homing_projectile_motion_2d.gd` |
+| [`GFHomingProjectileMotion3D`](classes/GFHomingProjectileMotion3D.md#gfhomingprojectilemotion3d) | `GFProjectileMotion3D` | `addons/gf/extensions/combat/projectiles/gf_homing_projectile_motion_3d.gd` |
+| [`GFLinearProjectileMotion2D`](classes/GFLinearProjectileMotion2D.md#gflinearprojectilemotion2d) | `GFProjectileMotion2D` | `addons/gf/extensions/combat/projectiles/gf_linear_projectile_motion_2d.gd` |
+| [`GFLinearProjectileMotion3D`](classes/GFLinearProjectileMotion3D.md#gflinearprojectilemotion3d) | `GFProjectileMotion3D` | `addons/gf/extensions/combat/projectiles/gf_linear_projectile_motion_3d.gd` |
+| [`GFProjectileBodyAdapter`](classes/GFProjectileBodyAdapter.md#gfprojectilebodyadapter) | `Resource` | `addons/gf/extensions/combat/projectiles/gf_projectile_body_adapter.gd` |
 | [`GFProjectileBurstPattern2D`](classes/GFProjectileBurstPattern2D.md#gfprojectileburstpattern2d) | `GFProjectileSpawnPattern2D` | `addons/gf/extensions/combat/projectiles/gf_projectile_burst_pattern_2d.gd` |
 | [`GFProjectileCatalog`](classes/GFProjectileCatalog.md#gfprojectilecatalog) | `Resource` | `addons/gf/extensions/combat/projectiles/gf_projectile_catalog.gd` |
 | [`GFProjectileCatalogEntry`](classes/GFProjectileCatalogEntry.md#gfprojectilecatalogentry) | `Resource` | `addons/gf/extensions/combat/projectiles/gf_projectile_catalog_entry.gd` |
@@ -67,6 +71,7 @@
 | [`GFProjectileEmissionPolicy`](classes/GFProjectileEmissionPolicy.md#gfprojectileemissionpolicy) | `Resource` | `addons/gf/extensions/combat/projectiles/gf_projectile_emission_policy.gd` |
 | [`GFProjectileLineSpawnPattern2D`](classes/GFProjectileLineSpawnPattern2D.md#gfprojectilelinespawnpattern2d) | `GFProjectileSpawnPattern2D` | `addons/gf/extensions/combat/projectiles/gf_projectile_line_spawn_pattern_2d.gd` |
 | [`GFProjectileLineSpawnPattern3D`](classes/GFProjectileLineSpawnPattern3D.md#gfprojectilelinespawnpattern3d) | `GFProjectileSpawnPattern3D` | `addons/gf/extensions/combat/projectiles/gf_projectile_line_spawn_pattern_3d.gd` |
+| [`GFProjectileMotion`](classes/GFProjectileMotion.md#gfprojectilemotion) | `Resource` | `addons/gf/extensions/combat/projectiles/gf_projectile_motion.gd` |
 | [`GFProjectileTransformBodyAdapter2D`](classes/GFProjectileTransformBodyAdapter2D.md#gfprojectiletransformbodyadapter2d) | `GFProjectileBodyAdapter2D` | `addons/gf/extensions/combat/projectiles/gf_projectile_transform_body_adapter_2d.gd` |
 | [`GFProjectileTransformBodyAdapter3D`](classes/GFProjectileTransformBodyAdapter3D.md#gfprojectiletransformbodyadapter3d) | `GFProjectileBodyAdapter3D` | `addons/gf/extensions/combat/projectiles/gf_projectile_transform_body_adapter_3d.gd` |
 | [`GFSkillTargetingRule2D`](classes/GFSkillTargetingRule2D.md#gfskilltargetingrule2d) | `Resource` | `addons/gf/extensions/combat/skills/gf_skill_targeting_rule_2d.gd` |
@@ -88,11 +93,12 @@
 | [`GFHurtBox3D`](classes/GFHurtBox3D.md#gfhurtbox3d) | `Area3D` | `addons/gf/extensions/combat/hit_detection/gf_hurt_box_3d.gd` |
 | [`GFModifiedAttribute`](classes/GFModifiedAttribute.md#gfmodifiedattribute) | `RefCounted` | `addons/gf/extensions/combat/attributes/gf_modified_attribute.gd` |
 | [`GFModifiedAttributeSet`](classes/GFModifiedAttributeSet.md#gfmodifiedattributeset) | `RefCounted` | `addons/gf/extensions/combat/attributes/gf_modified_attribute_set.gd` |
-| [`GFProjectile2D`](classes/GFProjectile2D.md#gfprojectile2d) | `Node` | `addons/gf/extensions/combat/projectiles/gf_projectile_2d.gd` |
-| [`GFProjectile3D`](classes/GFProjectile3D.md#gfprojectile3d) | `Node` | `addons/gf/extensions/combat/projectiles/gf_projectile_3d.gd` |
+| [`GFProjectile2D`](classes/GFProjectile2D.md#gfprojectile2d) | `GFProjectileRuntime` | `addons/gf/extensions/combat/projectiles/gf_projectile_2d.gd` |
+| [`GFProjectile3D`](classes/GFProjectile3D.md#gfprojectile3d) | `GFProjectileRuntime` | `addons/gf/extensions/combat/projectiles/gf_projectile_3d.gd` |
 | [`GFProjectileEmitter2D`](classes/GFProjectileEmitter2D.md#gfprojectileemitter2d) | `Node2D` | `addons/gf/extensions/combat/projectiles/gf_projectile_emitter_2d.gd` |
 | [`GFProjectileEmitter3D`](classes/GFProjectileEmitter3D.md#gfprojectileemitter3d) | `Node3D` | `addons/gf/extensions/combat/projectiles/gf_projectile_emitter_3d.gd` |
 | [`GFProjectileMotionState`](classes/GFProjectileMotionState.md#gfprojectilemotionstate) | `RefCounted` | `addons/gf/extensions/combat/projectiles/gf_projectile_motion_state.gd` |
+| [`GFProjectileRuntime`](classes/GFProjectileRuntime.md#gfprojectileruntime) | `Node` | `addons/gf/extensions/combat/projectiles/gf_projectile_runtime.gd` |
 | [`GFProjectileSession`](classes/GFProjectileSession.md#gfprojectilesession) | `RefCounted` | `addons/gf/extensions/combat/projectiles/gf_projectile_session.gd` |
 | [`GFTagComponent`](classes/GFTagComponent.md#gftagcomponent) | `RefCounted` | `addons/gf/extensions/combat/tags/gf_tag_component.gd` |
 

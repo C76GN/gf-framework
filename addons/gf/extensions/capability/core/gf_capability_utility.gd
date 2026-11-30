@@ -11,7 +11,7 @@
 ## [br]
 ## @since 3.17.0
 class_name GFCapabilityUtility
-extends GFUtility
+extends GFCapabilityRegistry
 
 
 # --- 信号 ---
@@ -126,10 +126,20 @@ const _META_CAPABILITY_TOP_LEVEL_TYPES: StringName = &"_gf_capability_top_level_
 ## @api private
 const _META_CAPABILITY_OWNED_TYPES: StringName = &"_gf_capability_owned_types"
 
-## 每次实际登记的独立弱引用令牌；同一实例重新登记也使用新令牌。
+## receiver 上各类型的登记凭证，凭证弱引用能力实例。
 ## [br]
 ## @api private
 const _META_CAPABILITY_REGISTRATION_TOKENS: StringName = &"_gf_capability_registration_tokens"
+
+## 尚有依赖者的场景登记，按实际类型保留负责最终注销的服务。
+## [br]
+## @api private
+const _META_PENDING_SCENE_RETURNS: StringName = &"_gf_capability_pending_scene_returns"
+
+## 在移除钩子和信号执行期间标记实例清理权，实例再次登记时撤销。
+## [br]
+## @api private
+const _META_PENDING_INSTANCE_CLEANUP: StringName = &"_gf_capability_pending_instance_cleanup"
 
 ## 记录已忽略场景能力类型的元数据键。
 ## [br]
@@ -248,10 +258,15 @@ var _receiver_groups: Dictionary = {}
 ## @api private
 var _receiver_group_names: Dictionary = {}
 
-## 正在同步场景能力容器的 receiver 实例 ID 集合。
+## 各 receiver 正在发现的脚本类型，null 表示完整扫描。
 ## [br]
 ## @api private
 var _scene_container_sync_receivers: Dictionary = {}
+
+## 正在为场景子节点发放凭证，挂树触发的同步扫描应让原调用取得凭证。
+## [br]
+## @api private
+var _pending_scene_children: Dictionary[int, bool] = {}
 
 ## 按 receiver 和能力类型键记录中的注册状态。
 ## [br]
@@ -370,7 +385,7 @@ func get_capability(receiver: Object, capability_type: Script) -> Object:
 ## [br]
 ## @schema return: Array[Script]，元素为 receiver 上当前注册的能力脚本类型。
 func get_capability_types(receiver: Object) -> Array[Script]:
-	if not is_instance_valid(receiver):
+	if not _prepare_capability_query(receiver):
 		return _empty_script_array()
 
 	return _read_capability_type_list(receiver).duplicate()
@@ -529,6 +544,8 @@ func receiver_matches_query(receiver: Object, query: GFCapabilityQuery) -> bool:
 		return false
 
 	_prune_invalid_receivers()
+	if not is_instance_valid(receiver) or not _prepare_capability_query(receiver):
+		return false
 	if query.group_name != &"" and not get_receiver_groups(receiver).has(query.group_name):
 		return false
 
@@ -540,11 +557,12 @@ func receiver_matches_query(receiver: Object, query: GFCapabilityQuery) -> bool:
 		query.include_subclasses
 	):
 		return false
-	return not _receiver_has_any_capability_type(
+	var rejected: bool = _receiver_has_any_capability_type(
 		receiver,
 		rejected_types,
 		query.include_subclasses
 	)
+	return is_instance_valid(receiver) and not rejected
 
 
 ## 主动清理已经失效的 receiver 弱引用与反向索引。
@@ -744,6 +762,133 @@ func add_required_capability(receiver: Object, capability_type: Script) -> Objec
 		receiver,
 		capability_type,
 		false
+	)
+
+
+## 为场景容器登记子节点并取得注销凭证。同一实例再次显式登记时以新凭证为准。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param receiver: 子能力所属的节点。
+## [br]
+## @param child: 要登记的场景子节点。
+## [br]
+## @param capability_type: 子节点的能力键。
+## [br]
+## @param renew_existing: 默认为 true，再次登记时换发凭证。容器扫描传 false，仅认领空闲的子节点。
+## [br]
+## @return: 与本次登记关联的凭证，登记失败或已有其他持票人且未请求换发时返回 null。
+func register_scene_child(
+	receiver: Node,
+	child: Node,
+	capability_type: Script,
+	renew_existing: bool = true
+) -> RefCounted:
+	if not is_instance_valid(receiver) or not is_instance_valid(child):
+		return null
+	var child_id: int = child.get_instance_id()
+	var previous: _Registration = _find_scene_child_registration(receiver, child)
+	if previous != null and previous != _get_owned_registration_token(receiver, previous._type):
+		return null
+	if not renew_existing:
+		if not _script_extends_or_equals(
+			_get_script_value(child.get_script()),
+			capability_type
+		):
+			return null
+		if _pending_scene_children.has(child_id):
+			return null
+		if previous != null:
+			if previous._scene_key != null:
+				var pending: Dictionary = GFVariantData.as_dictionary(receiver.get_meta(_META_PENDING_SCENE_RETURNS, {}))
+				if pending.get(previous._type) != self:
+					return null
+				var attachment: RefCounted = _get_scene_attachment(receiver, child)
+				if attachment == null or attachment == previous._returned_attachment:
+					return null
+			if previous._scene_key != null or previous._type != capability_type:
+				return _issue_registration(
+					receiver,
+					previous._type,
+					child,
+					capability_type
+				)
+	var already_pending: bool = _pending_scene_children.has(child_id)
+	_pending_scene_children[child_id] = true
+	var registered: Object = add_capability_instance(
+		receiver,
+		child,
+		capability_type
+	)
+	if not already_pending:
+		var _finished: bool = _pending_scene_children.erase(child_id)
+	if (
+		not is_instance_valid(receiver)
+		or not is_instance_valid(child)
+		or registered != child
+	):
+		return null
+	var current: _Registration = _find_scene_child_registration(receiver, child)
+	if current == null or current != _get_owned_registration_token(receiver, current._type):
+		return null
+	if (
+		current != previous
+		and (
+			previous != null
+			or current._scene_key != null
+		)
+	):
+		# 登记期间的回调已将实例交给了新持票人。
+		return null
+	if current != previous and current._scene_key == null:
+		current._scene_key = capability_type
+		return current
+	return _issue_registration(
+		receiver,
+		current._type,
+		child,
+		capability_type
+	)
+
+
+## 注销本服务发放且仍匹配当前登记的凭证。其他能力仍依赖该实例时，最后一个依赖者退出后完成注销。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param receiver: 子能力所属的节点。
+## [br]
+## @param capability_type: 已登记的子能力键。
+## [br]
+## @param registration: 原登记凭证。
+func unregister_scene_child(
+	receiver: Node,
+	capability_type: Script,
+	registration: RefCounted
+) -> void:
+	if not registration is _Registration:
+		return
+	var ticket: _Registration = registration
+	if ticket._scene_key != capability_type or ticket != _get_owned_registration_token(receiver, ticket._type):
+		return
+	if (_get_registration_state(receiver, ticket._type) != 0 or not _get_dependency_owner_types(receiver, ticket._type).is_empty()):
+		var pending: Dictionary = GFVariantData.as_dictionary(receiver.get_meta(_META_PENDING_SCENE_RETURNS, {}))
+		if not pending.has(ticket._type):
+			var child: Object = ticket._instance.get_ref()
+			if child is Node:
+				var child_node: Node = child
+				ticket._returned_attachment = _get_scene_attachment(receiver, child_node)
+		pending[ticket._type] = self
+		receiver.set_meta(_META_PENDING_SCENE_RETURNS, pending)
+		return
+	var _removed: bool = _remove_capability(
+		receiver,
+		ticket._type,
+		false,
+		registration
 	)
 
 
@@ -1247,7 +1392,7 @@ func _validate_receiver_dependencies_native(receiver: Object) -> Dictionary:
 ## [br]
 ## @api private
 func _inspect_receiver_native(receiver: Object) -> Dictionary:
-	if not is_instance_valid(receiver):
+	if not _prepare_capability_query(receiver):
 		return {
 			"ok": false,
 			"error": "Receiver is invalid.",
@@ -1527,21 +1672,133 @@ func _dispose_registered_capabilities() -> void:
 ## [br]
 ## @api private
 func _owns_capability_registration(receiver: Object, capability_type: Script) -> bool:
+	return _get_owned_registration_token(receiver, capability_type) != null
+
+
+## 只返回本服务仍持有的那一代登记凭证。
+## [br]
+## @api private
+func _get_owned_registration_token(receiver: Object, capability_type: Script) -> _Registration:
 	if not is_instance_valid(receiver):
-		return false
+		return null
 	var registrations: Dictionary = _registered_capability_instances.get(
 		receiver.get_instance_id(),
 		{}
 	)
-	var instance_ref: WeakRef = _get_weak_ref_value(registrations.get(capability_type))
-	if instance_ref == null:
-		return false
-	var tokens: Dictionary = GFVariantData.as_dictionary(receiver.get_meta(_META_CAPABILITY_REGISTRATION_TOKENS, {}))
-	if tokens.get(capability_type) != instance_ref:
-		return false
-	var instance: Object = instance_ref.get_ref()
+	var current: _Registration = _get_shared_registration_token(receiver, capability_type)
+	if current == null or registrations.get(capability_type) != current:
+		return null
+	var instance: Object = current._instance.get_ref()
 	var meta_name: StringName = _get_capability_meta_name(capability_type)
-	return instance != null and receiver.get_meta(meta_name, null) == instance
+	return current if instance != null and receiver.get_meta(meta_name, null) == instance else null
+
+
+## 沿子节点脚本的继承链查找其真实登记键，兼容按基类登记的实例。
+## [br]
+## @api private
+func _find_scene_child_registration(receiver: Node, child: Node) -> _Registration:
+	if not is_instance_valid(receiver) or not is_instance_valid(child):
+		return null
+	var registered_type: Script = _get_script_value(child.get_script())
+	while registered_type != null:
+		var current: _Registration = _get_shared_registration_token(receiver, registered_type)
+		if current != null and current._instance.get_ref() == child:
+			return current
+		registered_type = registered_type.get_base_script()
+	return null
+
+
+## 读取接收者上指定类型的当前登记代次，各登记服务共享该值。
+## [br]
+## @api private
+func _get_shared_registration_token(receiver: Object, capability_type: Script) -> _Registration:
+	var tokens: Dictionary = GFVariantData.as_dictionary(receiver.get_meta(_META_CAPABILITY_REGISTRATION_TOKENS, {}))
+	var value: Variant = tokens.get(capability_type)
+	return value if value is _Registration else null
+
+
+## 同步更换服务索引和接收者的登记代次，旧凭证随即失效。
+## [br]
+## @api private
+func _issue_registration(
+	receiver: Object,
+	capability_type: Script,
+	capability: Object,
+	scene_key: Script = null
+) -> _Registration:
+	_clear_pending_scene_return(receiver, capability_type)
+	var ticket: _Registration = _Registration.new()
+	ticket._instance = weakref(capability)
+	ticket._type = capability_type
+	ticket._scene_key = scene_key
+	var receiver_id: int = receiver.get_instance_id()
+	if not _registered_capability_instances.has(receiver_id):
+		_registered_capability_instances[receiver_id] = {}
+	_registered_capability_instances[receiver_id][capability_type] = ticket
+	var tokens: Dictionary = GFVariantData.as_dictionary(receiver.get_meta(_META_CAPABILITY_REGISTRATION_TOKENS, {}))
+	tokens[capability_type] = ticket
+	receiver.set_meta(_META_CAPABILITY_REGISTRATION_TOKENS, tokens)
+	return ticket
+
+
+## 读取节点当前在该接收者场景容器中的挂载标记，脱离时返回 null。
+## [br]
+## @api private
+func _get_scene_attachment(receiver: Node, child: Node) -> RefCounted:
+	var parent: Node = child.get_parent()
+	if parent is GFCapabilityContainer and parent.get_parent() == receiver:
+		var container: GFCapabilityContainer = parent
+		return container.get_child_attachment_for_framework(child)
+	return null
+
+
+## 登记换代或移除后，释放旧一代暂存的注销请求及服务引用。
+## [br]
+## @api private
+func _clear_pending_scene_return(receiver: Object, capability_type: Script) -> void:
+	if not receiver.has_meta(_META_PENDING_SCENE_RETURNS):
+		return
+	var pending: Dictionary = GFVariantData.as_dictionary(receiver.get_meta(_META_PENDING_SCENE_RETURNS))
+	var _erased: bool = pending.erase(capability_type)
+	if pending.is_empty():
+		receiver.remove_meta(_META_PENDING_SCENE_RETURNS)
+
+
+## 依赖者退出或登记回调返回后，由原服务完成已交回凭证的注销。
+## [br]
+## @api private
+func _settle_pending_scene_returns(receiver: Object, capability_types: Array[Script]) -> void:
+	if not is_instance_valid(receiver) or not receiver is Node:
+		return
+	var node: Node = receiver
+	for capability_type: Script in capability_types:
+		if not is_instance_valid(node) or not node.has_meta(_META_PENDING_SCENE_RETURNS):
+			return
+		var pending: Dictionary = GFVariantData.as_dictionary(node.get_meta(_META_PENDING_SCENE_RETURNS))
+		var issuer: Variant = pending.get(capability_type)
+		if issuer is GFCapabilityUtility:
+			var service: GFCapabilityUtility = issuer
+			var ticket: _Registration = service._get_owned_registration_token(node, capability_type)
+			if ticket != null:
+				service.unregister_scene_child(
+					node,
+					ticket._scene_key,
+					ticket
+				)
+			else:
+				service._clear_pending_scene_return(node, capability_type)
+				var _remaining: Object = service._get_capability_instance(node, capability_type)
+
+
+## 判断移除回调执行后，本次操作是否仍可清理实例。
+## [br]
+## @api private
+func _owns_pending_instance_cleanup(capability: Object, token: WeakRef) -> bool:
+	return (
+		is_instance_valid(capability)
+		and capability.has_meta(_META_PENDING_INSTANCE_CLEANUP)
+		and capability.get_meta(_META_PENDING_INSTANCE_CLEANUP) == token
+	)
 
 
 ## 按依赖叶端顺序移除本 Utility 登记的能力并清理空元数据。
@@ -1564,7 +1821,8 @@ func _dispose_receiver_capabilities(receiver: Object) -> void:
 	while not capability_types.is_empty():
 		var removed_any: bool = false
 		for capability_type: Script in capability_types.duplicate():
-			if capability_type == null or not _owns_capability_registration(receiver, capability_type):
+			var registration: _Registration = _get_owned_registration_token(receiver, capability_type)
+			if registration == null:
 				capability_types.erase(capability_type)
 				removed_any = true
 				continue
@@ -1573,12 +1831,13 @@ func _dispose_receiver_capabilities(receiver: Object) -> void:
 			var removed: bool = _remove_capability(
 				receiver,
 				capability_type,
-				true
+				true,
+				registration
 			)
 			if not is_instance_valid(receiver):
 				_remove_receiver_index(receiver_id)
 				return
-			if removed:
+			if removed or not _owns_capability_registration(receiver, capability_type):
 				capability_types.erase(capability_type)
 				removed_any = true
 		if removed_any:
@@ -1595,16 +1854,24 @@ func _dispose_receiver_capabilities(receiver: Object) -> void:
 func _remove_capability(
 	receiver: Object,
 	capability_type: Script,
-	free_instance: bool
+	free_instance: bool,
+	expected_registration: RefCounted = null
 ) -> bool:
 	if _get_registration_state(receiver, capability_type) != 0:
 		return false
-	var record: Dictionary = _find_capability_record(receiver, capability_type)
+	var record: Dictionary = _find_capability_record(
+		receiver,
+		capability_type,
+		expected_registration == null
+	)
 	if record.is_empty():
 		return false
 
 	var registered_type: Script = _get_script_value(GFVariantData.get_option_value(record, "type"))
 	var capability: Object = _get_object_value(GFVariantData.get_option_value(record, "instance"))
+	var registration: _Registration = _get_shared_registration_token(receiver, registered_type)
+	if expected_registration != null and expected_registration != registration:
+		return false
 	var dependency_owners: Array[Script] = _get_dependency_owner_types(receiver, registered_type)
 	if not dependency_owners.is_empty():
 		push_error("[GFCapabilityUtility][capability_utility.capability_still_required] remove_capability failed: capability %s is still required by another capability." % _get_script_key(registered_type))
@@ -1631,6 +1898,11 @@ func _remove_capability(
 		push_error("[GFCapabilityUtility][capability_utility.removal_callback_released_instance] remove_capability failed: the dependency removal policy callback freed receiver or capability.")
 		return false
 
+	if registration != _get_shared_registration_token(receiver, registered_type):
+		_end_registration_transition(transition_key)
+		return false
+	var cleanup_token: WeakRef = weakref(capability)
+	capability.set_meta(_META_PENDING_INSTANCE_CLEANUP, cleanup_token)
 	_remove_capability_record(receiver, registered_type)
 	if should_ignore_scene_capability:
 		_mark_scene_capability_ignored(
@@ -1640,7 +1912,7 @@ func _remove_capability(
 		)
 	_remove_dependency_links(receiver, registered_type)
 	_call_removed_hook(receiver, capability)
-	if is_instance_valid(capability):
+	if _owns_pending_instance_cleanup(capability, cleanup_token):
 		_set_capability_receiver(capability, null)
 	if is_instance_valid(receiver) and is_instance_valid(capability):
 		capability_removed.emit(
@@ -1648,12 +1920,12 @@ func _remove_capability(
 			registered_type,
 			capability
 		)
-	if (
-		free_instance
-		and owns_instance
-		and is_instance_valid(capability)
-	):
-		_free_registered_capability(capability)
+	if _owns_pending_instance_cleanup(capability, cleanup_token):
+		capability.remove_meta(_META_PENDING_INSTANCE_CLEANUP)
+		if free_instance and owns_instance:
+			_free_registered_capability(capability)
+	if is_instance_valid(receiver) and receiver.has_meta(_META_PENDING_SCENE_RETURNS):
+		_settle_pending_scene_returns(receiver, dependency_types)
 	if (is_instance_valid(receiver) and dependency_removal_policy == DependencyRemovalPolicy.REMOVE_AUTO_DEPENDENCIES):
 		_remove_unused_auto_dependencies(receiver, dependency_types)
 	_end_registration_transition(transition_key)
@@ -2031,6 +2303,8 @@ func _add_capability_instance(
 		capability_type,
 		false
 	)
+	if not is_instance_valid(receiver) or not is_instance_valid(capability):
+		return null
 	var existing: Object = _get_object_value(GFVariantData.get_option_value(existing_record, "instance"))
 	if existing != null:
 		var registered_existing_type: Script = _get_script_value(
@@ -2064,6 +2338,8 @@ func _add_capability_instance(
 	for registered_type: Script in _read_capability_type_list(receiver):
 		if _get_capability_instance(receiver, registered_type) == capability:
 			push_error("[GFCapabilityUtility][capability_utility.instance_already_registered] %s failed: the same instance is already registered under another type." % context)
+			return null
+		if not is_instance_valid(receiver) or not is_instance_valid(capability):
 			return null
 	if capability is Node:
 		var capability_node: Node = capability
@@ -2138,6 +2414,11 @@ func _add_capability_instance(
 		push_error("[GFCapabilityUtility][capability_utility.added_hook_released_instance] %s failed: the added hook freed receiver or capability." % context)
 	_creation_stack.pop_back()
 	_end_registration_transition(transition_key)
+	if is_instance_valid(receiver) and receiver.has_meta(_META_PENDING_SCENE_RETURNS):
+		_settle_pending_scene_returns(
+			receiver,
+			[capability_type]
+		)
 	if not is_instance_valid(receiver) or not is_instance_valid(capability):
 		return null
 	return capability
@@ -2181,7 +2462,7 @@ func _ensure_required_capabilities(receiver: Object, capability: Object) -> Dict
 	for required_type: Script in required_types:
 		if required_type == null:
 			continue
-		_sync_scene_capability_containers(receiver)
+		_sync_scene_capability_containers(receiver, required_type)
 		var matching_records: Array[Dictionary] = _get_matching_capability_records(receiver, required_type)
 		if matching_records.size() == 1:
 			var resolved_type: Script = _get_script_value(
@@ -2313,6 +2594,8 @@ func _commit_capability_registration(
 	owns_instance: bool,
 	dependency_types: Array[Script]
 ) -> void:
+	if capability.has_meta(_META_PENDING_INSTANCE_CLEANUP):
+		capability.remove_meta(_META_PENDING_INSTANCE_CLEANUP)
 	var types: Array[Script] = _get_capability_type_list(receiver)
 	types.append(capability_type)
 	_mark_capability_top_level(
@@ -2336,14 +2619,11 @@ func _commit_capability_registration(
 		capability
 	)
 	_track_capability_index(receiver, capability_type)
-	var receiver_id: int = receiver.get_instance_id()
-	if not _registered_capability_instances.has(receiver_id):
-		_registered_capability_instances[receiver_id] = {}
-	var registration_token: WeakRef = weakref(capability)
-	_registered_capability_instances[receiver_id][capability_type] = registration_token
-	var tokens: Dictionary = GFVariantData.as_dictionary(receiver.get_meta(_META_CAPABILITY_REGISTRATION_TOKENS, {}))
-	tokens[capability_type] = registration_token
-	receiver.set_meta(_META_CAPABILITY_REGISTRATION_TOKENS, tokens)
+	var _registration: _Registration = _issue_registration(
+		receiver,
+		capability_type,
+		capability
+	)
 	for dependency_type: Script in dependency_types:
 		_record_dependency(
 			receiver,
@@ -2753,6 +3033,8 @@ func _find_capability_record(
 
 	if sync_scene_containers:
 		_sync_scene_capability_containers(receiver)
+		if not is_instance_valid(receiver):
+			return {}
 
 	var matches: Array[Dictionary] = _get_matching_capability_records(receiver, capability_type)
 	if matches.size() == 1:
@@ -2763,17 +3045,36 @@ func _find_capability_record(
 	return {}
 
 
+## 查询前清理待归还能力中已释放的依赖者，所有清理回调完成后再收集匹配或报告。
+## [br]
+## @api private
+func _prepare_capability_query(receiver: Object) -> bool:
+	if not is_instance_valid(receiver):
+		return false
+	if not receiver.has_meta(_META_PENDING_SCENE_RETURNS):
+		return true
+	var pending: Dictionary = GFVariantData.as_dictionary(receiver.get_meta(_META_PENDING_SCENE_RETURNS))
+	for dependency_type: Script in pending.keys():
+		for owner_type: Script in _get_dependency_owner_types(receiver, dependency_type):
+			var _owner: Object = _get_capability_instance(receiver, owner_type)
+			if not is_instance_valid(receiver):
+				return false
+	return true
+
+
 ## 收集精确类型或其子类对应的有效能力记录。
 ## [br]
 ## @api private
 func _get_matching_capability_records(receiver: Object, capability_type: Script) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
-	if not is_instance_valid(receiver) or capability_type == null:
+	if capability_type == null or not _prepare_capability_query(receiver):
 		return result
 
 	var exact_instance: Object = _get_capability_instance(receiver, capability_type)
 	if exact_instance != null:
 		result.append({ "type": capability_type, "instance": exact_instance, })
+		return result
+	if not is_instance_valid(receiver):
 		return result
 
 	for registered_type: Script in _read_capability_type_list(receiver):
@@ -2781,6 +3082,8 @@ func _get_matching_capability_records(receiver: Object, capability_type: Script)
 			continue
 		if _script_extends_or_equals(registered_type, capability_type):
 			var instance: Object = _get_capability_instance(receiver, registered_type)
+			if not is_instance_valid(receiver):
+				return []
 			if instance != null:
 				result.append({ "type": registered_type, "instance": instance, })
 	return result
@@ -2815,9 +3118,12 @@ func _get_capability_instance(receiver: Object, capability_type: Script) -> Obje
 	if capability != null:
 		return capability
 
+	var dependencies: Array[Script] = _get_dependency_types(receiver, capability_type)
 	_remove_capability_record(receiver, capability_type)
 	_remove_dependency_links(receiver, capability_type)
 	_clear_empty_capability_metadata(receiver)
+	if receiver.has_meta(_META_PENDING_SCENE_RETURNS):
+		_settle_pending_scene_returns(receiver, dependencies)
 	return null
 
 
@@ -2825,6 +3131,7 @@ func _get_capability_instance(receiver: Object, capability_type: Script) -> Obje
 ## [br]
 ## @api private
 func _remove_capability_record(receiver: Object, capability_type: Script) -> void:
+	_clear_pending_scene_return(receiver, capability_type)
 	var receiver_id: int = receiver.get_instance_id()
 	var tokens: Dictionary = GFVariantData.as_dictionary(receiver.get_meta(_META_CAPABILITY_REGISTRATION_TOKENS, {}))
 	var _token_erased: bool = tokens.erase(capability_type)
@@ -2882,7 +3189,7 @@ func _attach_node_capability(receiver: Object, capability: Object) -> void:
 ## 扫描 receiver 的能力容器并注册其中尚未同步的子节点能力。
 ## [br]
 ## @api private
-func _sync_scene_capability_containers(receiver: Object) -> void:
+func _sync_scene_capability_containers(receiver: Object, required_type: Script = null) -> void:
 	if not (receiver is Node):
 		return
 
@@ -2891,13 +3198,26 @@ func _sync_scene_capability_containers(receiver: Object) -> void:
 		return
 
 	var receiver_id: int = receiver_node.get_instance_id()
-	if _scene_container_sync_receivers.has(receiver_id):
+	var scanning: Dictionary = _scene_container_sync_receivers.get(receiver_id, {})
+	if scanning.has(required_type):
 		return
 
-	_scene_container_sync_receivers[receiver_id] = true
+	scanning[required_type] = true
+	_scene_container_sync_receivers[receiver_id] = scanning
 	for container: Node in _get_receiver_capability_containers(receiver_node):
-		_register_container_child_capabilities(receiver_node, container)
-	_erase_dictionary_key(_scene_container_sync_receivers, receiver_id)
+		if (
+			is_instance_valid(receiver_node)
+			and is_instance_valid(container)
+			and container.get_parent() == receiver_node
+		):
+			_register_container_child_capabilities(
+				receiver_node,
+				container,
+				required_type
+			)
+	_erase_dictionary_key(scanning, required_type)
+	if scanning.is_empty():
+		_erase_dictionary_key(_scene_container_sync_receivers, receiver_id)
 
 
 ## 收集 receiver 的直接子级能力容器节点。
@@ -2915,18 +3235,36 @@ func _get_receiver_capability_containers(receiver: Node) -> Array[Node]:
 ## 将容器中未忽略且带脚本的直接子节点注册为能力实例。
 ## [br]
 ## @api private
-func _register_container_child_capabilities(receiver: Node, container: Node) -> void:
+func _register_container_child_capabilities(
+	receiver: Node,
+	container: Node,
+	required_type: Script
+) -> void:
 	for child_variant: Variant in container.get_children():
+		if not is_instance_valid(receiver) or not is_instance_valid(container):
+			return
+		if not is_instance_valid(child_variant):
+			continue
 		var child: Node = _get_node_value(child_variant)
-		if child == null or _is_capability_container(child):
+		if (
+			not is_instance_valid(child)
+			or child.get_parent() != container
+			or _is_capability_container(child)
+		):
 			continue
 
 		var child_script: Script = _get_script_value(child.get_script())
 		if child_script == null:
 			continue
+		if required_type != null and not _script_extends_or_equals(child_script, required_type):
+			continue
 		if _is_scene_capability_ignored(receiver, child_script):
 			continue
 
+		if container is GFCapabilityContainer:
+			var scene_container: GFCapabilityContainer = container
+			scene_container.sync_scene_child_for_framework(child, self)
+			continue
 		var registered: Object = add_capability_instance(
 			receiver,
 			child,
@@ -3358,7 +3696,7 @@ func _receiver_has_capability_type(
 
 	if _get_capability_instance(receiver, capability_type) != null:
 		return true
-	if not include_subclasses:
+	if not is_instance_valid(receiver) or not include_subclasses:
 		return false
 
 	for registered_type: Script in _read_capability_type_list(receiver):
@@ -3367,6 +3705,8 @@ func _receiver_has_capability_type(
 		if _script_extends_or_equals(registered_type, capability_type):
 			if _get_capability_instance(receiver, registered_type) != null:
 				return true
+			if not is_instance_valid(receiver):
+				return false
 	return false
 
 
@@ -3401,7 +3741,7 @@ func _get_receiver_from_id(receiver_id: int) -> Object:
 		return null
 
 	var receiver: Object = _get_live_object_from_ref(receiver_ref)
-	if receiver != null:
+	if receiver != null and _prepare_capability_query(receiver):
 		return receiver
 	_remove_receiver_index(receiver_id)
 	return null
@@ -3858,3 +4198,34 @@ func _describe_creation_stack(next_key: String) -> String:
 	var display_stack: Array[String] = _creation_stack.duplicate()
 	display_stack.append(next_key)
 	return " -> ".join(display_stack)
+
+
+# --- 内部类 ---
+
+## 单次能力登记的身份，保留实际登记键以及场景调用者使用的键。
+## [br]
+## @api private
+class _Registration:
+
+
+	# --- 私有变量 ---
+
+	## 已登记能力的弱引用。
+	## [br]
+	## @api private
+	var _instance: WeakRef
+
+	## 接收者索引中的实际脚本类型。
+	## [br]
+	## @api private
+	var _type: Script
+
+	## 请求此凭证的场景登记键，常规能力登记为空。
+	## [br]
+	## @api private
+	var _scene_key: Script
+
+	## 首次交回凭证时的连续挂载标记，用于识别再次加入容器的子节点。
+	## [br]
+	## @api private
+	var _returned_attachment: RefCounted

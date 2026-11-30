@@ -5,10 +5,10 @@
 ## 范围
 
 - 源码根目录：`addons/gf`
-- 公开类：`954`
+- 公开类：`961`
 - 公开 AutoLoad：`1`
-- 公开成员：`13389`
-- 公开方法：`8441`
+- 公开成员：`13399`
+- 公开方法：`8443`
 - AutoLoad 公开方法：`65`
 
 ## 模块
@@ -21,8 +21,8 @@
 | Asset Metadata | 4 | 0 | 33 | 24 | [extensions-asset-metadata.md](extensions-asset-metadata.md) |
 | Behavior Tree | 23 | 0 | 101 | 77 | [extensions-behavior-tree.md](extensions-behavior-tree.md) |
 | Camera | 8 | 0 | 138 | 46 | [extensions-camera.md](extensions-camera.md) |
-| Capability | 11 | 0 | 148 | 103 | [extensions-capability.md](extensions-capability.md) |
-| Combat | 71 | 0 | 708 | 370 | [extensions-combat.md](extensions-combat.md) |
+| Capability | 12 | 0 | 152 | 107 | [extensions-capability.md](extensions-capability.md) |
+| Combat | 77 | 0 | 714 | 368 | [extensions-combat.md](extensions-combat.md) |
 | Extensions / Content Package | 7 | 0 | 109 | 71 | [extensions-content-package.md](extensions-content-package.md) |
 | Data Batch | 8 | 0 | 60 | 48 | [extensions-data-batch.md](extensions-data-batch.md) |
 | Decision | 8 | 0 | 111 | 62 | [extensions-decision.md](extensions-decision.md) |

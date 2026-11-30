@@ -15,10 +15,25 @@
 
 | 类型 | 名称 | 签名 |
 |---|---|---|
+| 属性 | [`motion`](#member-gfprojectiledefinition3d-properties-motion) | `var motion: GFProjectileMotion3D = null` |
 | 属性 | [`body_adapter`](#member-gfprojectiledefinition3d-properties-body_adapter) | `var body_adapter: GFProjectileBodyAdapter3D = null` |
 | 方法 | [`bind_instance`](#member-gfprojectiledefinition3d-methods-bind_instance) | `func bind_instance(root: Node) -> GFProjectileBinding3D:` |
 
 ## 属性
+
+<a id="member-gfprojectiledefinition3d-properties-motion"></a>
+
+### `motion`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+@export
+var motion: GFProjectileMotion3D = null
+```
+
+每次发射使用的 3D 运动策略。
 
 <a id="member-gfprojectiledefinition3d-properties-body_adapter"></a>
 

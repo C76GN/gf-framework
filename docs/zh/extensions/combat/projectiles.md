@@ -6,7 +6,9 @@ Combat 的 Projectile API 把“场景拓扑、发射输入、运动决策、宿
 
 ## 场景定义与类型化绑定
 
-`GFProjectileDefinition` 保存完整实例场景、唯一 runtime 的显式路径、0..N 个 impact source 路径、运动策略和可选生命周期策略。`GFProjectileDefinition2D` / `GFProjectileDefinition3D` 再增加同维度的 body adapter，并分别通过 `bind_instance(root)` 返回 `GFProjectileBinding2D` / `GFProjectileBinding3D`。
+`GFProjectileDefinition` 保存完整实例场景、唯一 runtime 的显式路径、0..N 个 impact source 路径和可选生命周期策略。`GFProjectileDefinition2D` / `GFProjectileDefinition3D` 分别声明同维度的运动策略和 body adapter，并通过 `bind_instance(root)` 返回 `GFProjectileBinding2D` / `GFProjectileBinding3D`。
+
+要取得可发射的绑定，请调用该定义的 `bind_instance(root)`。自定义定义可以在这里拒绝绑定。直接调用 `GFProjectileBinding.new()` 或其 2D、3D 子类的无参构造函数，得到的绑定处于 `INTERNAL_FAILURE` 状态。
 
 一个 2D 场景可以采用下面的拓扑：
 
@@ -25,11 +27,11 @@ Emitter 与 BodyAdapter 始终把 `ArrowRoot` 作为唯一分配、移动和退�
 - `scene`：实例化后得到完整的 `ArrowRoot`。
 - `runtime_path = NodePath("ProjectileRuntime")`：必须指向实例树内唯一的 `GFProjectile2D`；3D 对称要求唯一 `GFProjectile3D`。
 - `impact_source_paths`：显式、有序、无重复的同维 `GFHitBox2D | GFHitScan2D` 或 `GFHitBox3D | GFHitScan3D` 路径；可以为空。
-- `motion`：非空 `GFProjectileMotion`。
+- `motion`：与定义同维的 `GFProjectileMotion2D` 或 `GFProjectileMotion3D`。
 - `body_adapter`：与完整 root 类型和维度匹配。
 - `lifetime_policy`：可选；为空时不会因通用时间、距离或 impact 条件自动结束。
 
-绑定前完整 root 必须已经进入 SceneTree。Binding 会拒绝错误维度、缺失或重复 runtime、路径越过 root、错误 impact source、缺少 Motion/Adapter、不受支持的宿主以及已经被占用的 runtime。通过 `is_valid()` 和 `get_failure_reason()` 读取首个 `GFProjectileBinding.FailureReason`，不要在失败后继续 launch。
+绑定前完整 root 必须已经进入 SceneTree。命中来源路径指向异维空间节点时返回 `IMPACT_SOURCE_DIMENSION_MISMATCH`，指向同维度但不支持的节点时返回 `INVALID_IMPACT_SOURCE`。Binding 会拒绝错误维度、缺失或重复 runtime、路径越过 root、错误 impact source、缺少 Motion/Adapter、不受支持的宿主以及已经被占用的 runtime。通过 `is_valid()` 和 `get_failure_reason()` 读取首个 `GFProjectileBinding.FailureReason`，不要在失败后继续 launch。
 
 `GFProjectileBinding` 是拓扑快照而不是永久句柄。`get_definition()`、`get_instance_root()`、`get_runtime()`、`get_impact_sources()` 和 `get_body_adapter()` 返回本次绑定内容；`is_current()` 会重新检查弱引用、节点路径、维度和 runtime 占用。实例树或 Definition 被改写后应重新绑定，不要缓存并强行复用 stale Binding。
 
@@ -73,11 +75,13 @@ if session == null:
 
 ## Motion、Intent 与 BodyAdapter
 
-`GFProjectileMotion` 不直接接收或修改 Node。每次 Session 先通过 `create_state_2d()` / `create_state_3d()` 创建独立的 `GFProjectileMotionState`，随后用 `compute_intent_2d()` / `compute_intent_3d()` 根据 state、当前 `GFProjectileBodyResult2D` / `GFProjectileBodyResult3D` 和 delta 计算 `GFProjectileMotionIntent2D` / `GFProjectileMotionIntent3D`。
+`GFProjectileRuntime` 管理预留的归属和激活顺序。两个维度分别绑定自己的运行节点、命中来源和运动策略。`GFProjectileBodyAdapter` 定义根节点准入和停止运动的共用操作。
 
-MotionState 是单个 Runtime generation 的私有运行状态：由 Motion 的 `create_state_*()` 创建，prepare 成功后由 Runtime 强持有；prepare 失败或 Session 进入终态时，Runtime 立即释放自己的 ownership，旧 state 对 Runtime 随即失效。外部保留这个 RefCounted 只会延长对象本身的存活时间，不会延长 Runtime 语义、恢复已结束 Session，也不会让旧 state 被下一次 launch 复用。
+`GFProjectileMotion` 是运动策略的抽象资源基类。编写自定义策略时，2D 继承 `GFProjectileMotion2D`，3D 继承 `GFProjectileMotion3D`，各自接收对应维度的运动输入。每次 Session 先通过 `create_state()` 创建独立的 `GFProjectileMotionState`，随后用 `compute_intent()` 根据 state、当前 `GFProjectileBodyResult2D` / `GFProjectileBodyResult3D` 和 delta 计算 `GFProjectileMotionIntent2D` / `GFProjectileMotionIntent3D`。
 
-Intent 只有 `NONE`、`MOVE`、`REJECTED`、`FINISH` 四种 Kind。MOVE 携带 world-space velocity 和本次 delta；velocity、delta 及两者乘积都必须有限，否则在写宿主前转为 REJECTED。自定义 Motion 的 MOVE 必须原样回显本次 `compute_intent_*()` 收到的 delta；需要时间缩放时调整 velocity，不能另造 delta，否则 Runtime 会在 Adapter 前以 `INVALID_MOTION_INTENT` 终结。这使直接 Transform 与使用当前 physics step 的 CharacterBody 共享同一时间语义。REJECTED 携带稳定失败原因；FINISH 以 `MOTION_FINISHED` 正常结束 Session。自定义 Motion 应覆写 protected state/intent 钩子，把跨帧数据存入 Session 私有 MotionState，并保证计算同步、确定、有界、无宿主副作用。
+MotionState 是单个 Runtime generation 的私有运行状态：由 Motion 的 `create_state()` 创建，prepare 成功后由 Runtime 强持有；prepare 失败或 Session 进入终态时，Runtime 立即释放自己的 ownership，旧 state 对 Runtime 随即失效。外部保留这个 RefCounted 只会延长对象本身的存活时间，不会延长 Runtime 语义、恢复已结束 Session，也不会让旧 state 被下一次 launch 复用。
+
+Intent 只有 `NONE`、`MOVE`、`REJECTED`、`FINISH` 四种 Kind。MOVE 携带 world-space velocity 和本次 delta；velocity、delta 及两者乘积都必须有限，否则在写宿主前转为 REJECTED。自定义 Motion 的 MOVE 必须原样回显本次 `compute_intent()` 收到的 delta；需要时间缩放时调整 velocity，不能另造 delta，否则 Runtime 会在 Adapter 前以 `INVALID_MOTION_INTENT` 终结。这使直接 Transform 与使用当前 physics step 的 CharacterBody 共享同一时间语义。REJECTED 携带稳定失败原因；FINISH 以 `MOTION_FINISHED` 正常结束 Session。自定义 Motion 应覆写 protected state/intent 钩子，把跨帧数据存入 Session 私有 MotionState，并保证计算同步、确定、有界、无宿主副作用。
 
 `GFProjectileBodyAdapter2D` / `GFProjectileBodyAdapter3D` 是唯一可写宿主的协议：
 
@@ -95,7 +99,7 @@ Intent 只有 `NONE`、`MOVE`、`REJECTED`、`FINISH` 四种 Kind。MOVE 携带 
 
 四个内置 Adapter 都会在写入前验证 intent 位移与候选 world position；乘法或加法溢出会返回稳定失败并保持 root transform 与 CharacterBody velocity 不变。CharacterBody 路径从真实 `move_and_slide()` 结果报告实际位移，不用 intent 位移冒充碰撞后的运动。
 
-`GFLinearProjectileMotion` 提供直线 world-space intent，可从初始 body basis 转换局部方向；`GFHomingProjectileMotion` 读取 typed LaunchInput target，按目标位置计算追踪 intent。`track_target=true` 时每帧刷新 node 目标；关闭且目标仍存活时，方向和 arrival clamp 都冻结到 launch 快照，目标后来移动也不会改写本次弹道；目标失效后则沿锁定方向继续并禁用旧位置 clamp。Homing 的 `arrival_distance` 必须是有限值：`stop_when_reached` 启用时，非负值参与 arrival clamp，有限负值保持兼容语义并禁用 clamp；NaN/Inf 会在 state/intent 边界被拒绝。两者都不会自行写 root。自定义物理宿主应实现新的 Adapter，而不是让 Motion 通过 duck typing 操作节点。
+`GFLinearProjectileMotion2D` 和 `GFLinearProjectileMotion3D` 提供直线 world-space intent，可从初始 body basis 转换局部方向；`GFHomingProjectileMotion2D` 和 `GFHomingProjectileMotion3D` 读取 typed LaunchInput target，按目标位置计算追踪 intent。`track_target=true` 时每帧刷新 node 目标；关闭且目标仍存活时，方向和 arrival clamp 都冻结到 launch 快照，目标后来移动也不会改写本次弹道；目标失效后则沿锁定方向继续并禁用旧位置 clamp。Homing 的 `arrival_distance` 必须是有限值：`stop_when_reached` 启用时，非负值参与 arrival clamp，有限负值保持兼容语义并禁用 clamp；NaN/Inf 会在 state/intent 边界被拒绝。两者都不会自行写 root。自定义物理宿主应实现新的 Adapter，而不是让 Motion 通过 duck typing 操作节点。
 
 ## 距离、Impact 与生命周期
 

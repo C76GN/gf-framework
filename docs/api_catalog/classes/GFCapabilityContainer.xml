@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFCapabilityContainer" path="addons/gf/extensions/capability/nodes/gf_capability_container.gd" module="extensions/capability" extends="Node" classDigest="b76043e855b223a549b1757c63c8b80b6d4a0c5995d407bf043b62fae88d8a86">
+<class name="GFCapabilityContainer" path="addons/gf/extensions/capability/nodes/gf_capability_container.gd" module="extensions/capability" extends="Node" classDigest="87453b6c5ae86f18c8f0a4bafecfc64c4f25bb9d77b04566a459d0a85c0f09a3">
 	<description>GFCapabilityContainer: 场景树中的能力组件容器。
 将该节点作为某个 Node 的子节点后，容器内带脚本的子节点会被注册为父节点的能力。
-需要在当前架构中注册 GFCapabilityUtility。</description>
+容器通过当前架构的 GFCapabilityRegistry 登记能力。</description>
 	<tags>
 		<tag name="api">public</tag>
 		<tag name="category">runtime_handle</tag>

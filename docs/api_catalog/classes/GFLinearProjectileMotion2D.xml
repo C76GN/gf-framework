@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFLinearProjectileMotion2D" path="addons/gf/extensions/combat/projectiles/gf_linear_projectile_motion_2d.gd" module="extensions/combat" extends="GFProjectileMotion2D" classDigest="5ae3e8f61f089e730a549c532d5a3c1897639de77516fcb182eeb7e525b58cc9">
+	<description>GFLinearProjectileMotion2D: 2D 直线 intent 策略。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">resource_definition</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants />
+	<properties>
+		<member kind="property" name="speed" decorators="@export">
+			<signature>var speed: float = 0.0</signature>
+			<description>world-space 运动速度。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="property" name="direction" decorators="@export">
+			<signature>var direction: Vector2 = Vector2.RIGHT</signature>
+			<description>2D 基础方向。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="property" name="use_local_direction" decorators="@export">
+			<signature>var use_local_direction: bool = true</signature>
+			<description>是否按初始 body basis 将基础方向转换到 world-space。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="property" name="normalize_direction" decorators="@export">
+			<signature>var normalize_direction: bool = true</signature>
+			<description>是否在乘以 speed 前单位化方向。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</properties>
+	<methods>
+		<member kind="method" name="_create_state">
+			<signature>func _create_state(_launch_input: GFProjectileLaunchInput2D, initial_body: GFProjectileBodyResult2D) -&gt; GFProjectileMotionState:</signature>
+			<description>以初始二维 body 的基向量和当前配置计算并锁定本次 session 的 world-space 速度。
+可选的方向单位化发生在局部方向转换之后；之后修改策略配置不会重算该状态的速度。</description>
+			<tags>
+				<tag name="api">protected</tag>
+				<tag name="param">_launch_input: 保留基类发射协议参数；直线策略不读取目标或其他发射输入。</tag>
+				<tag name="param">initial_body: 成功的初始 body 快照；开启局部方向时读取其 transform basis。</tag>
+				<tag name="return">保存锁定速度的 session 状态；body 失效或配置、转换后方向及速度非有限时返回 null。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="_compute_intent">
+			<signature>func _compute_intent( state: GFProjectileMotionState, _current_body: GFProjectileBodyResult2D, delta: float ) -&gt; GFProjectileMotionIntent2D:</signature>
+			<description>将 session 已锁定的二维速度交给 intent 工厂，保持发射时确定的直线航向。
+不重新读取策略配置，也不修改状态或 body。</description>
+			<tags>
+				<tag name="api">protected</tag>
+				<tag name="param">state: 本策略创建的 session 状态；其他状态类型返回 invalid_motion_state。</tag>
+				<tag name="param">_current_body: 保留基类快照参数；本实现不依赖当前位置或朝向。</tag>
+				<tag name="param">delta: 原样传给 intent 工厂的帧秒数，必须非负且有限。</tag>
+				<tag name="return">锁定速度的 MOVE；状态失效或速度、时长及位移乘积非法时返回 REJECTED。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

@@ -1680,7 +1680,7 @@ class _DefinitionSnapshot:
 	## 捕获的运动策略资源身份，不复制策略内容。
 	## [br]
 	## @api private
-	var _motion: GFProjectileMotion = null
+	var _motion: GFProjectileMotion2D = null
 
 	## 捕获的可空生命周期策略资源身份。
 	## [br]

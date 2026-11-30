@@ -69,3 +69,27 @@ func get_body_adapter() -> GFProjectileBodyAdapter3D:
 		var adapter: GFProjectileBodyAdapter3D = value
 		return adapter
 	return null
+
+
+# --- 框架内部方法 ---
+
+## 仅接受能由类型化读取方法返回的定义。
+## [br]
+## @api framework_internal
+## [br]
+## @param definition_value: 待验证的声明或运行节点。
+## [br]
+## @return: 能否返回与此绑定类型匹配的定义。
+func _accepts_definition_for_framework(definition_value: GFProjectileDefinition) -> bool:
+	return definition_value is GFProjectileDefinition3D and definition_value.get_dimension_for_framework() == GFProjectileSession.Dimension.THREE_D
+
+
+## 仅接受本维度的运行节点及其子类。
+## [br]
+## @api framework_internal
+## [br]
+## @param runtime_value: 待验证的声明或运行节点。
+## [br]
+## @return: 能否返回与此绑定类型匹配的运行节点。
+func _accepts_runtime_for_framework(runtime_value: GFProjectileRuntime) -> bool:
+	return runtime_value is GFProjectile3D

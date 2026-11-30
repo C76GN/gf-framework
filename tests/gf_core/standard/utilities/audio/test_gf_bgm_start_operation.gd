@@ -271,6 +271,8 @@ class ReentrantStartBackend:
 	var cancel_accepted: bool = false
 	var last_pending_operation: Object = null
 	var before_action_callback: Callable = Callable()
+	var dispose_mount_token: int = -1
+	var bank_visible_after_dispose: bool = false
 
 	func play_bgm_path(path: String, options: Dictionary = {}) -> bool:
 		var accepted: bool = super.play_bgm_path(path, options)
@@ -292,6 +294,12 @@ class ReentrantStartBackend:
 					request_owner.free()
 			Action.DISPOSE_UTILITY:
 				host_value.call(&"dispose")
+				if host_value is GFAudioUtility:
+					var host_audio: GFAudioUtility = host_value
+					var bank: GFAudioBank = GFAudioBank.new()
+					host_audio.register_audio_bank(&"late", bank)
+					bank_visible_after_dispose = host_audio.get_audio_bank(&"late") != null
+					dispose_mount_token = host_audio.mount_audio_bank(&"late", bank)
 			Action.STOP_NATURAL_DISPOSE:
 				host_value.call(&"stop_bgm", 0.0)
 				var player_value: Variant = host_value.get("_bgm_player")
@@ -2036,6 +2044,8 @@ func test_backend_dispatch_dispose_is_terminal_and_compensates_before_teardown()
 		return
 	_assert_cancelled_topology_result(result, "REASON_UTILITY_DISPOSED")
 	assert_true(backend.action_called)
+	assert_false(backend.bank_visible_after_dispose)
+	assert_eq(backend.dispose_mount_token, 0)
 	assert_eq(
 		backend.stop_count,
 		1,

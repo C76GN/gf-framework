@@ -4,6 +4,56 @@ extends GutTest
 const GF_VARIANT_ACCESS = preload("res://addons/gf/kernel/core/gf_variant_access.gd")
 
 
+func test_plan_report_distinguishes_an_empty_plan_from_a_missing_one() -> void:
+	var empty: Dictionary = GFArchitectureDependencyDiagnostics.from_snapshot(
+		[],
+		[],
+		[],
+		false
+	)
+	assert_true(
+		GF_VARIANT_ACCESS.get_option_bool(
+			empty,
+			"ok",
+			false
+		)
+	)
+	assert_eq(
+		GF_VARIANT_ACCESS.get_option_int(
+			empty,
+			"module_count",
+			-1
+		),
+		0
+	)
+	var missing: Dictionary = GFArchitectureDependencyDiagnostics.missing_plan()
+	assert_false(
+		GF_VARIANT_ACCESS.get_option_bool(
+			missing,
+			"ok",
+			true
+		)
+	)
+	assert_eq(
+		GF_VARIANT_ACCESS.get_option_int(
+			missing,
+			"module_count",
+			-1
+		),
+		0
+	)
+	var issues: Array = GF_VARIANT_ACCESS.get_option_array(missing, "issues")
+	assert_eq(
+		issues.size(),
+		1
+	)
+	var issue: Dictionary = issues[0]
+	assert_eq(
+		GF_VARIANT_ACCESS.get_option_string(issue, "kind"),
+		"missing_lifecycle_plan"
+	)
+
+
 func test_dependency_diagnostics_reads_only_four_typed_hooks() -> void:
 	var arch: GFArchitecture = GFArchitecture.new()
 	var factory_provider: CountingFactoryProvider = CountingFactoryProvider.new()

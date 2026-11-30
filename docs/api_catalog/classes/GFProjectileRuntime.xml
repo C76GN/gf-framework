@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFProjectileRuntime" path="addons/gf/extensions/combat/projectiles/gf_projectile_runtime.gd" module="extensions/combat" extends="Node" classDigest="a031553da84ea5e45fef826163333889d13c98c596bcb970d7d305478aa56adf">
+	<description>投射物运行节点的抽象基类。GFProjectile2D 和 GFProjectile3D 使用共用的会话与预留所有权管理。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">runtime_handle</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants />
+	<properties />
+	<methods>
+		<member kind="method" name="is_active">
+			<signature>func is_active() -&gt; bool:</signature>
+			<description>判断 runtime 是否持有 ACTIVE session。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">当前 session ACTIVE 时为 true。</tag>
+				<tag name="since">11.0.0</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

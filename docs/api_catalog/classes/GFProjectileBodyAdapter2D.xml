@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFProjectileBodyAdapter2D" path="addons/gf/extensions/combat/projectiles/gf_projectile_body_adapter_2d.gd" module="extensions/combat" extends="Resource" classDigest="76b9ded3e4205660df0f3ef689f4f693b846d0dd6ee61d359ee615b5747d43de">
+<class name="GFProjectileBodyAdapter2D" path="addons/gf/extensions/combat/projectiles/gf_projectile_body_adapter_2d.gd" module="extensions/combat" extends="GFProjectileBodyAdapter" classDigest="fc60b76c0177ef1fcd25cda60a9834f5364d18d64283528d1950d75646f7635c">
 	<description>GFProjectileBodyAdapter2D: 2D 发射体宿主运动适配协议。</description>
 	<tags>
 		<tag name="api">public</tag>
@@ -11,16 +11,6 @@
 	<constants />
 	<properties />
 	<methods>
-		<member kind="method" name="validate_root">
-			<signature>func validate_root(root: Node) -&gt; Error:</signature>
-			<description>校验完整实例 root 是否由本 adapter 支持。</description>
-			<tags>
-				<tag name="api">public</tag>
-				<tag name="param">root: 待驱动的完整 projectile root。</tag>
-				<tag name="return">`OK` 表示支持，否则返回确定错误码。</tag>
-				<tag name="since">11.0.0</tag>
-			</tags>
-		</member>
 		<member kind="method" name="capture_body">
 			<signature>func capture_body(root: Node) -&gt; GFProjectileBodyResult2D:</signature>
 			<description>捕获运动计算所需的当前 body 快照。</description>
@@ -49,17 +39,6 @@
 				<tag name="api">public</tag>
 				<tag name="param">root: 已通过 `validate_root()` 的 root。</tag>
 				<tag name="return">停止后的 body 快照。</tag>
-				<tag name="since">11.0.0</tag>
-			</tags>
-		</member>
-		<member kind="method" name="_validate_root">
-			<signature>func _validate_root(_root: Node) -&gt; Variant:</signature>
-			<description>实现具体 root 准入规则。</description>
-			<tags>
-				<tag name="api">protected</tag>
-				<tag name="param">_root: 待校验 root。</tag>
-				<tag name="return">`OK` 或确定错误码。</tag>
-				<tag name="schema">return: Variant，必须为 `Error` 整数值；其他值由公开入口收窄为 `ERR_INVALID_DATA`。</tag>
 				<tag name="since">11.0.0</tag>
 			</tags>
 		</member>

@@ -9,7 +9,7 @@
 - 类别：资源定义 (`resource_definition`)
 - 首次版本：`11.0.0`
 
-projectile 场景、runtime 与策略的 typed 定义基类。
+投射物定义的抽象基类。以 GFProjectileDefinition2D 或 GFProjectileDefinition3D 创建对应维度的资源。
 
 ## 成员概览
 
@@ -18,7 +18,6 @@ projectile 场景、runtime 与策略的 typed 定义基类。
 | 属性 | [`scene`](#member-gfprojectiledefinition-properties-scene) | `var scene: PackedScene = null` |
 | 属性 | [`runtime_path`](#member-gfprojectiledefinition-properties-runtime_path) | `var runtime_path: NodePath = NodePath("ProjectileRuntime")` |
 | 属性 | [`impact_source_paths`](#member-gfprojectiledefinition-properties-impact_source_paths) | `var impact_source_paths: Array[NodePath] = []` |
-| 属性 | [`motion`](#member-gfprojectiledefinition-properties-motion) | `var motion: GFProjectileMotion = null` |
 | 属性 | [`lifetime_policy`](#member-gfprojectiledefinition-properties-lifetime_policy) | `var lifetime_policy: GFProjectileLifetimePolicy = null` |
 
 ## 属性
@@ -68,20 +67,6 @@ scene root 到 0..N impact source 的显式有序路径。
 结构：
 
 - `impact_source_paths`: Array[NodePath]，每项必须显式指向同维 GFHitBox2D/GFHitScan2D 或 GFHitBox3D/GFHitScan3D；不得重复、越过 root 或混用维度。
-
-<a id="member-gfprojectiledefinition-properties-motion"></a>
-
-### `motion`
-
-- API：`public`
-- 首次版本：`11.0.0`
-
-```gdscript
-@export
-var motion: GFProjectileMotion = null
-```
-
-每个 session 使用的 motion 策略。
 
 <a id="member-gfprojectiledefinition-properties-lifetime_policy"></a>
 

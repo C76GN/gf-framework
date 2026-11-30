@@ -100,7 +100,7 @@ var _impact_source_refs: Array[WeakRef] = []
 ## 保存绑定时选定的维度专用 body adapter。
 ## [br]
 ## @api private
-var _body_adapter: Resource = null
+var _body_adapter: GFProjectileBodyAdapter = null
 
 ## 保存绑定时的场景资源身份，用于识别 definition 声明变更。
 ## [br]
@@ -282,48 +282,256 @@ func fail_for_framework(failure_reason: FailureReason) -> bool:
 	return true
 
 
-## 构造框架内部 binding 快照。
+## 将尚未使用的快照绑定到发放它的定义及实例根节点。
 ## [br]
 ## @api framework_internal
 ## [br]
-## @since 11.0.0
+## @param definition: 已通过对应定义公开入口准入的声明。
 ## [br]
-## @param failure_reason: 冻结的成功或首个失败原因。
-## [br]
-## @param definition: 通过准入时的 typed definition。
-## [br]
-## @param instance_root: 完整实例根节点。
-## [br]
-## @param runtime: definition 指向的唯一 runtime。
-## [br]
-## @param impact_sources: definition 声明顺序的显式 impact source。
-## [br]
-## @param body_adapter: dimension-specific body adapter。
-## [br]
-## @return: 初始化后的同一 binding。
-## [br]
-## @schema impact_sources: Array[Node]，仅包含同一实例树内的同维 GFHitBox/GFHitScan 显式 union。
-func initialize_for_framework(
-	failure_reason: FailureReason,
-	definition: GFProjectileDefinition = null,
-	instance_root: Node = null,
-	runtime: Node = null,
-	impact_sources: Array[Node] = [],
-	body_adapter: Resource = null
-) -> GFProjectileBinding:
-	_failure_reason = failure_reason
-	_definition = definition
-	_root_ref = weakref(instance_root) if instance_root != null else null
-	_runtime_ref = weakref(runtime) if runtime != null else null
-	_impact_source_refs.clear()
-	for source: Node in impact_sources:
-		_impact_source_refs.append(weakref(source))
-	_body_adapter = body_adapter
+## @param root: 待校验的实例根节点。
+func initialize_for_framework(definition: GFProjectileDefinition, root: Node) -> void:
+	if _failure_reason != FailureReason.INTERNAL_FAILURE or _definition != null:
+		return
+	_failure_reason = FailureReason.INVALID_DEFINITION
+	_failure_reason = _bind_instance(definition, root)
 	_capture_declaration_snapshot()
-	return self
+
+
+## 验证类型化读取方法是否支持此定义。
+## [br]
+## @api framework_internal
+## [br]
+## @param _definition_value: 待验证的声明或运行节点。
+## [br]
+## @return: 能否返回与此绑定类型匹配的定义。
+func _accepts_definition_for_framework(_definition_value: GFProjectileDefinition) -> bool:
+	return false
+
+
+## 验证此绑定是否能向调用方返回该运行节点。
+## [br]
+## @api framework_internal
+## [br]
+## @param _runtime_value: 待验证的声明或运行节点。
+## [br]
+## @return: 能否返回与此绑定类型匹配的运行节点。
+func _accepts_runtime_for_framework(_runtime_value: GFProjectileRuntime) -> bool:
+	return false
 
 
 # --- 私有/辅助方法 ---
+
+## 校验定义、实例和唯一运行节点，只为完整通过的绑定记录拓扑。
+## [br]
+## @api private
+func _bind_instance(definition: GFProjectileDefinition, root: Node) -> FailureReason:
+	if not _accepts_definition_for_framework(definition):
+		return FailureReason.INVALID_DEFINITION
+	var dimension: GFProjectileSession.Dimension = definition.get_dimension_for_framework()
+	var scene_snapshot: PackedScene = definition.scene
+	var runtime_path_snapshot: NodePath = definition.runtime_path
+	var source_paths_snapshot: Array[NodePath] = definition.impact_source_paths.duplicate()
+	var motion_snapshot: GFProjectileMotion = definition.get_motion_for_framework()
+	var lifetime_snapshot: GFProjectileLifetimePolicy = definition.lifetime_policy
+	var adapter_snapshot: GFProjectileBodyAdapter = definition.get_body_adapter_for_framework()
+	if (
+		root == null
+		or not is_instance_valid(root)
+		or root.is_queued_for_deletion()
+	):
+		return FailureReason.INVALID_ROOT
+	if not _root_matches_dimension(root, dimension):
+		return FailureReason.ROOT_DIMENSION_MISMATCH
+	if not root.is_inside_tree():
+		return FailureReason.ROOT_NOT_IN_TREE
+	if scene_snapshot == null or not is_instance_valid(scene_snapshot):
+		return FailureReason.INVALID_DEFINITION
+	if runtime_path_snapshot == NodePath(""):
+		return FailureReason.MISSING_RUNTIME_PATH
+	if motion_snapshot == null or not is_instance_valid(motion_snapshot):
+		return FailureReason.MISSING_MOTION
+	if adapter_snapshot == null or not is_instance_valid(adapter_snapshot):
+		return FailureReason.MISSING_BODY_ADAPTER
+	if lifetime_snapshot != null and not is_instance_valid(lifetime_snapshot):
+		return FailureReason.INVALID_DEFINITION
+	var adapter_validation: Error = adapter_snapshot.validate_root(root)
+	if not is_instance_valid(root) or root.is_queued_for_deletion():
+		return FailureReason.INVALID_ROOT
+	if not root.is_inside_tree():
+		return FailureReason.ROOT_NOT_IN_TREE
+	if not _root_matches_dimension(root, dimension):
+		return FailureReason.ROOT_DIMENSION_MISMATCH
+	if not is_instance_valid(adapter_snapshot):
+		return FailureReason.MISSING_BODY_ADAPTER
+	if not _bind_fence_is_current(
+		definition,
+		root,
+		dimension,
+		scene_snapshot,
+		runtime_path_snapshot,
+		source_paths_snapshot,
+		motion_snapshot,
+		lifetime_snapshot,
+		adapter_snapshot
+	):
+		return FailureReason.INVALID_DEFINITION
+	if adapter_validation != OK:
+		return FailureReason.UNSUPPORTED_MOTION_BODY
+
+	var resolved_runtime: Node = root.get_node_or_null(runtime_path_snapshot)
+	if (
+		resolved_runtime != null
+		and resolved_runtime != root
+		and not root.is_ancestor_of(resolved_runtime)
+	):
+		return FailureReason.RUNTIME_OUTSIDE_ROOT
+	if resolved_runtime is GFProjectileRuntime:
+		var typed_runtime: GFProjectileRuntime = resolved_runtime
+		if not _accepts_runtime_for_framework(typed_runtime):
+			return FailureReason.RUNTIME_DIMENSION_MISMATCH
+	var runtime_candidates: Array[GFProjectileRuntime] = []
+	_collect_runtimes(root, runtime_candidates)
+	if runtime_candidates.is_empty():
+		return FailureReason.MISSING_RUNTIME
+	if runtime_candidates.size() > 1:
+		return FailureReason.AMBIGUOUS_RUNTIME
+	var runtime: GFProjectileRuntime = runtime_candidates[0]
+	if not is_instance_valid(runtime) or runtime.is_queued_for_deletion():
+		return FailureReason.MISSING_RUNTIME
+	if resolved_runtime != runtime:
+		return FailureReason.RUNTIME_PATH_MISMATCH
+	var runtime_claimed: bool = (
+		runtime.is_active()
+		or not is_instance_valid(runtime)
+		or runtime.has_launch_claim_for_framework()
+	)
+	if not is_instance_valid(root) or root.is_queued_for_deletion():
+		return FailureReason.INVALID_ROOT
+	if not root.is_inside_tree():
+		return FailureReason.ROOT_NOT_IN_TREE
+	if not is_instance_valid(runtime) or runtime.is_queued_for_deletion():
+		return FailureReason.MISSING_RUNTIME
+	if runtime != root and not root.is_ancestor_of(runtime):
+		return FailureReason.RUNTIME_OUTSIDE_ROOT
+	if not _bind_fence_is_current(
+		definition,
+		root,
+		dimension,
+		scene_snapshot,
+		runtime_path_snapshot,
+		source_paths_snapshot,
+		motion_snapshot,
+		lifetime_snapshot,
+		adapter_snapshot
+	):
+		return FailureReason.INVALID_DEFINITION
+	if runtime_claimed:
+		return FailureReason.RUNTIME_BUSY
+
+	var impact_sources: Array[Node] = []
+	var seen_paths: Dictionary = {}
+	var seen_source_ids: Dictionary = {}
+	for source_path: NodePath in source_paths_snapshot:
+		if source_path == NodePath(""):
+			return FailureReason.INVALID_IMPACT_SOURCE
+		var path_key: String = String(source_path)
+		if seen_paths.has(path_key):
+			return FailureReason.DUPLICATE_IMPACT_SOURCE
+		seen_paths[path_key] = true
+		var source: Node = root.get_node_or_null(source_path)
+		if source == null:
+			return FailureReason.MISSING_IMPACT_SOURCE
+		if not is_instance_valid(source) or source.is_queued_for_deletion():
+			return FailureReason.INVALID_IMPACT_SOURCE
+		var source_id: int = source.get_instance_id()
+		if seen_source_ids.has(source_id):
+			return FailureReason.DUPLICATE_IMPACT_SOURCE
+		seen_source_ids[source_id] = true
+		if source != root and not root.is_ancestor_of(source):
+			return FailureReason.IMPACT_SOURCE_OUTSIDE_ROOT
+		var spatial_source: bool = source is Node2D or source is Node3D
+		if spatial_source and not _root_matches_dimension(source, dimension):
+			return FailureReason.IMPACT_SOURCE_DIMENSION_MISMATCH
+		if not definition.accepts_impact_source_for_framework(source):
+			return FailureReason.INVALID_IMPACT_SOURCE
+		impact_sources.append(source)
+	_definition = definition
+	_root_ref = weakref(root)
+	_runtime_ref = weakref(runtime)
+	for source: Node in impact_sources:
+		_impact_source_refs.append(weakref(source))
+	_body_adapter = adapter_snapshot
+	return FailureReason.NONE
+
+
+## 在拓扑解析步骤之间比对 root 与 definition 的当前声明是否仍等于入口快照。
+## [br]
+## @api private
+func _bind_fence_is_current(
+	definition: GFProjectileDefinition,
+	root: Node,
+	dimension: GFProjectileSession.Dimension,
+	scene_snapshot: PackedScene,
+	runtime_path_snapshot: NodePath,
+	source_paths_snapshot: Array[NodePath],
+	motion_snapshot: GFProjectileMotion,
+	lifetime_snapshot: GFProjectileLifetimePolicy,
+	adapter_snapshot: Resource
+) -> bool:
+	if (
+		not is_instance_valid(definition)
+		or root == null
+		or not is_instance_valid(root)
+		or root.is_queued_for_deletion()
+		or not root.is_inside_tree()
+		or not _root_matches_dimension(root, dimension)
+		or definition.scene != scene_snapshot
+		or scene_snapshot == null
+		or not is_instance_valid(scene_snapshot)
+		or definition.runtime_path != runtime_path_snapshot
+		or definition.impact_source_paths != source_paths_snapshot
+		or definition.get_motion_for_framework() != motion_snapshot
+		or motion_snapshot == null
+		or not is_instance_valid(motion_snapshot)
+		or definition.lifetime_policy != lifetime_snapshot
+		or (
+			lifetime_snapshot != null
+			and not is_instance_valid(lifetime_snapshot)
+		)
+		or adapter_snapshot == null
+		or not is_instance_valid(adapter_snapshot)
+	):
+		return false
+	return definition.get_body_adapter_for_framework() == adapter_snapshot
+
+
+## 判断 root 的 2D/3D 节点类型是否与请求维度匹配。
+## [br]
+## @api private
+func _root_matches_dimension(root: Node, dimension: GFProjectileSession.Dimension) -> bool:
+	return (
+		(
+			root is Node2D
+			and dimension == GFProjectileSession.Dimension.TWO_D
+		)
+		or (
+			root is Node3D
+			and dimension == GFProjectileSession.Dimension.THREE_D
+		)
+	)
+
+
+## 深度遍历实例子树并收集未排队删除的 2D/3D projectile runtime。
+## [br]
+## @api private
+func _collect_runtimes(node: Node, result: Array[GFProjectileRuntime]) -> void:
+	for child: Node in node.get_children():
+		if not is_instance_valid(child) or child.is_queued_for_deletion():
+			continue
+		if child is GFProjectileRuntime:
+			result.append(child)
+		_collect_runtimes(child, result)
+
 
 ## 从弱引用取回仍可用且未排队删除的节点。
 ## [br]
@@ -358,7 +566,7 @@ func _capture_declaration_snapshot() -> void:
 	_scene_snapshot = _definition.scene
 	_runtime_path_snapshot = _definition.runtime_path
 	_impact_source_paths_snapshot = _definition.impact_source_paths.duplicate()
-	_motion_snapshot = _definition.motion
+	_motion_snapshot = _definition.get_motion_for_framework()
 	_lifetime_snapshot = _definition.lifetime_policy
 
 
@@ -376,7 +584,7 @@ func _declaration_is_current() -> bool:
 		or _definition.impact_source_paths != _impact_source_paths_snapshot
 		or _motion_snapshot == null
 		or not is_instance_valid(_motion_snapshot)
-		or _definition.motion != _motion_snapshot
+		or _definition.get_motion_for_framework() != _motion_snapshot
 		or _definition.lifetime_policy != _lifetime_snapshot
 		or (
 			_lifetime_snapshot != null
@@ -386,10 +594,4 @@ func _declaration_is_current() -> bool:
 		or not is_instance_valid(_body_adapter)
 	):
 		return false
-	if _definition is GFProjectileDefinition2D:
-		var definition_2d: GFProjectileDefinition2D = _definition
-		return definition_2d.body_adapter == _body_adapter
-	if _definition is GFProjectileDefinition3D:
-		var definition_3d: GFProjectileDefinition3D = _definition
-		return definition_3d.body_adapter == _body_adapter
-	return false
+	return _definition.get_body_adapter_for_framework() == _body_adapter

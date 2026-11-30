@@ -41,11 +41,6 @@ var _runtime_ref: WeakRef = null
 ## @api private
 var _binding: GFProjectileBinding = null
 
-## 保存当前 reservation 关联的 typed launch input。
-## [br]
-## @api private
-var _launch_input: Resource = null
-
 ## 以弱引用保存唯一有权处理本 reservation 的 allocator owner。
 ## [br]
 ## @api private
@@ -112,34 +107,8 @@ func consume_for_framework(owner: Object) -> GFProjectileSession:
 		_invalidate()
 		return null
 	_state = State.ACTIVATING
-	var runtime: Node = _node_from_ref(_runtime_ref)
-	var session_value: Variant = null
-	if (
-		runtime is GFProjectile2D
-		and _binding is GFProjectileBinding2D
-		and _launch_input is GFProjectileLaunchInput2D
-	):
-		var runtime_2d: GFProjectile2D = runtime
-		var binding_2d: GFProjectileBinding2D = _binding
-		var input_2d: GFProjectileLaunchInput2D = _launch_input
-		session_value = runtime_2d.consume_launch_reservation_for_framework(
-			self,
-			binding_2d,
-			input_2d
-		)
-	elif (
-		runtime is GFProjectile3D
-		and _binding is GFProjectileBinding3D
-		and _launch_input is GFProjectileLaunchInput3D
-	):
-		var runtime_3d: GFProjectile3D = runtime
-		var binding_3d: GFProjectileBinding3D = _binding
-		var input_3d: GFProjectileLaunchInput3D = _launch_input
-		session_value = runtime_3d.consume_launch_reservation_for_framework(
-			self,
-			binding_3d,
-			input_3d
-		)
+	var runtime: GFProjectileRuntime = _get_runtime()
+	var session_value: Variant = runtime.consume_launch_reservation_for_framework(self) if runtime != null else null
 	if _activated_session != null and is_instance_valid(_activated_session):
 		session_value = _activated_session
 	if (
@@ -219,15 +188,12 @@ func invalidate_lost_owner_for_framework(owner_instance_id: int, _reason: String
 ## [br]
 ## @param binding: reserve 边界的 topology snapshot。
 ## [br]
-## @param launch_input: reserve 边界冻结的 typed input。
-## [br]
 ## @param retirement_owner: 唯一有权 arm、consume 或 abort 的 live allocator owner。
 ## [br]
 ## @return: 初始化结果。
 func initialize_for_framework(
-	runtime: Node,
+	runtime: GFProjectileRuntime,
 	binding: GFProjectileBinding,
-	launch_input: Resource,
 	retirement_owner: Object
 ) -> Error:
 	if (
@@ -236,42 +202,14 @@ func initialize_for_framework(
 		or runtime.is_queued_for_deletion()
 		or binding == null
 		or not is_instance_valid(binding)
-		or launch_input == null
-		or not is_instance_valid(launch_input)
 		or not _owner_is_live(retirement_owner)
 	):
 		return ERR_INVALID_PARAMETER
 	_runtime_ref = weakref(runtime)
 	_binding = binding
-	_launch_input = launch_input
 	_owner_ref = weakref(retirement_owner)
 	_owner_id = retirement_owner.get_instance_id()
 	_state = State.RESERVED
-	return OK
-
-
-## 由 owning runtime 在 reserve callback 阶段冻结最终 typed input snapshot。
-## [br]
-## @api framework_internal
-## [br]
-## @since 11.0.0
-## [br]
-## @param runtime: 持有 reservation 的同一 runtime。
-## [br]
-## @param launch_input: 所有 reserve callback 完成后的最终 typed input 快照。
-## [br]
-## @return: 替换结果；状态或 owner 不匹配时返回错误。
-func replace_launch_input_for_framework(runtime: Node, launch_input: Resource) -> Error:
-	if (
-		_state != State.RESERVED
-		or launch_input == null
-		or not is_instance_valid(launch_input)
-	):
-		return ERR_INVALID_PARAMETER
-	var expected_runtime: Node = _node_from_ref(_runtime_ref)
-	if runtime == null or runtime != expected_runtime:
-		return ERR_UNAUTHORIZED
-	_launch_input = launch_input
 	return OK
 
 
@@ -289,7 +227,7 @@ func replace_launch_input_for_framework(runtime: Node, launch_input: Resource) -
 func record_activation_for_framework(runtime: Node, session: GFProjectileSession) -> Error:
 	if _state != State.ACTIVATING or _activated_session != null:
 		return ERR_ALREADY_IN_USE
-	var expected_runtime: Node = _node_from_ref(_runtime_ref)
+	var expected_runtime: Node = _get_runtime()
 	if (
 		runtime == null
 		or runtime != expected_runtime
@@ -328,14 +266,8 @@ func _is_current_claim() -> bool:
 	if not _binding.is_current():
 		var _binding_invalidated: bool = _binding.fail_for_framework(GFProjectileBinding.FailureReason.RESERVATION_INVALIDATED)
 		return false
-	var runtime: Node = _node_from_ref(_runtime_ref)
-	var claim_is_current: bool = false
-	if runtime is GFProjectile2D:
-		var runtime_2d: GFProjectile2D = runtime
-		claim_is_current = runtime_2d.owns_launch_claim_for_framework(self)
-	elif runtime is GFProjectile3D:
-		var runtime_3d: GFProjectile3D = runtime
-		claim_is_current = runtime_3d.owns_launch_claim_for_framework(self)
+	var runtime: GFProjectileRuntime = _get_runtime()
+	var claim_is_current: bool = runtime != null and runtime.owns_launch_claim_for_framework(self)
 	if not claim_is_current:
 		var _claim_invalidated: bool = _binding.fail_for_framework(GFProjectileBinding.FailureReason.RESERVATION_INVALIDATED)
 	return claim_is_current
@@ -353,24 +285,20 @@ func _invalidate() -> void:
 ## [br]
 ## @api private
 func _release_claim() -> void:
-	var runtime: Node = _node_from_ref(_runtime_ref)
-	if runtime is GFProjectile2D:
-		var runtime_2d: GFProjectile2D = runtime
-		runtime_2d.release_launch_claim_for_framework(self)
-	elif runtime is GFProjectile3D:
-		var runtime_3d: GFProjectile3D = runtime
-		runtime_3d.release_launch_claim_for_framework(self)
+	var runtime: GFProjectileRuntime = _get_runtime()
+	if runtime != null:
+		runtime.release_launch_claim_for_framework(self)
 
 
 ## 从弱引用取回仍存活且未排队删除的节点。
 ## [br]
 ## @api private
-func _node_from_ref(weak_reference: WeakRef) -> Node:
-	if weak_reference == null:
+func _get_runtime() -> GFProjectileRuntime:
+	if _runtime_ref == null:
 		return null
-	var value: Variant = weak_reference.get_ref()
-	if value is Node:
-		var node: Node = value
+	var value: Variant = _runtime_ref.get_ref()
+	if is_instance_valid(value) and value is GFProjectileRuntime:
+		var node: GFProjectileRuntime = value
 		if node.is_queued_for_deletion():
 			return null
 		return node

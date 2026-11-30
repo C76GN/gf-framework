@@ -16,6 +16,8 @@
     "addons/gf/standard/utilities/audio/gf_audio_bank.gd.uid",
     "addons/gf/standard/utilities/audio/gf_audio_bank_mounter.gd",
     "addons/gf/standard/utilities/audio/gf_audio_bank_mounter.gd.uid",
+    "addons/gf/standard/utilities/audio/gf_audio_bank_registry.gd",
+    "addons/gf/standard/utilities/audio/gf_audio_bank_registry.gd.uid",
     "addons/gf/standard/utilities/audio/gf_audio_beat_clock.gd",
     "addons/gf/standard/utilities/audio/gf_audio_beat_clock.gd.uid",
     "addons/gf/standard/utilities/audio/gf_audio_catalog_provider.gd",

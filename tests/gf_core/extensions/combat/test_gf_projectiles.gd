@@ -45,22 +45,25 @@ class DuckImpactSource2D:
 		)
 
 
-class InvalidStateMotion extends GFProjectileMotion:
-	func _create_state_2d(_launch_input: GFProjectileLaunchInput2D, _initial_body: GFProjectileBodyResult2D) -> Variant:
+class RejectingDefinition2D extends GFProjectileDefinition2D:
+	var bind_calls: int = 0
+
+	func bind_instance(_root: Node) -> GFProjectileBinding2D:
+		bind_calls += 1
+		return GFProjectileBinding2D.new()
+
+
+class InvalidStateMotion2D extends GFProjectileMotion2D:
+	func _create_state(_launch_input: GFProjectileLaunchInput2D, _initial_body: GFProjectileBodyResult2D) -> Variant:
 		return null
 
 
-	func _create_state_3d(_launch_input: GFProjectileLaunchInput3D, _initial_body: GFProjectileBodyResult3D) -> Variant:
-		return null
-
-
-class TrackingMotionStateLifecycle extends GFProjectileMotion:
+class TrackingMotionStateLifecycle2D extends GFProjectileMotion2D:
 	var state_refs: Array[WeakRef] = []
 	var computed_state_ids: Array[int] = []
 	var invalidate_definition_2d: GFProjectileDefinition2D = null
-	var invalidate_definition_3d: GFProjectileDefinition3D = null
 
-	func _create_state_2d(_launch_input: GFProjectileLaunchInput2D, _initial_body: GFProjectileBodyResult2D) -> Variant:
+	func _create_state(_launch_input: GFProjectileLaunchInput2D, _initial_body: GFProjectileBodyResult2D) -> Variant:
 		var state: GFProjectileMotionState = GFProjectileMotionState.new()
 		state_refs.append(weakref(state))
 		if invalidate_definition_2d != null:
@@ -68,15 +71,7 @@ class TrackingMotionStateLifecycle extends GFProjectileMotion:
 		return state
 
 
-	func _create_state_3d(_launch_input: GFProjectileLaunchInput3D, _initial_body: GFProjectileBodyResult3D) -> Variant:
-		var state: GFProjectileMotionState = GFProjectileMotionState.new()
-		state_refs.append(weakref(state))
-		if invalidate_definition_3d != null:
-			invalidate_definition_3d.runtime_path = NodePath("MutatedRuntime")
-		return state
-
-
-	func _compute_intent_2d(
+	func _compute_intent(
 		state: GFProjectileMotionState,
 		_current_body: GFProjectileBodyResult2D,
 		delta: float
@@ -88,7 +83,20 @@ class TrackingMotionStateLifecycle extends GFProjectileMotion:
 		)
 
 
-	func _compute_intent_3d(
+class TrackingMotionStateLifecycle3D extends GFProjectileMotion3D:
+	var state_refs: Array[WeakRef] = []
+	var computed_state_ids: Array[int] = []
+	var invalidate_definition_3d: GFProjectileDefinition3D = null
+
+	func _create_state(_launch_input: GFProjectileLaunchInput3D, _initial_body: GFProjectileBodyResult3D) -> Variant:
+		var state: GFProjectileMotionState = GFProjectileMotionState.new()
+		state_refs.append(weakref(state))
+		if invalidate_definition_3d != null:
+			invalidate_definition_3d.runtime_path = NodePath("MutatedRuntime")
+		return state
+
+
+	func _compute_intent(
 		state: GFProjectileMotionState,
 		_current_body: GFProjectileBodyResult3D,
 		delta: float
@@ -100,8 +108,8 @@ class TrackingMotionStateLifecycle extends GFProjectileMotion:
 		)
 
 
-class FinishingMotion extends GFProjectileMotion:
-	func _compute_intent_2d(
+class FinishingMotion2D extends GFProjectileMotion2D:
+	func _compute_intent(
 		_state: GFProjectileMotionState,
 		_current_body: GFProjectileBodyResult2D,
 		_delta: float
@@ -109,7 +117,8 @@ class FinishingMotion extends GFProjectileMotion:
 		return GFProjectileMotionIntent2D.finish()
 
 
-	func _compute_intent_3d(
+class FinishingMotion3D extends GFProjectileMotion3D:
+	func _compute_intent(
 		_state: GFProjectileMotionState,
 		_current_body: GFProjectileBodyResult3D,
 		_delta: float
@@ -117,8 +126,8 @@ class FinishingMotion extends GFProjectileMotion:
 		return GFProjectileMotionIntent3D.finish()
 
 
-class MismatchedDeltaMotion extends GFProjectileMotion:
-	func _compute_intent_2d(
+class MismatchedDeltaMotion2D extends GFProjectileMotion2D:
+	func _compute_intent(
 		_state: GFProjectileMotionState,
 		_current_body: GFProjectileBodyResult2D,
 		delta: float
@@ -129,7 +138,8 @@ class MismatchedDeltaMotion extends GFProjectileMotion:
 		)
 
 
-	func _compute_intent_3d(
+class MismatchedDeltaMotion3D extends GFProjectileMotion3D:
+	func _compute_intent(
 		_state: GFProjectileMotionState,
 		_current_body: GFProjectileBodyResult3D,
 		delta: float
@@ -336,12 +346,12 @@ class NonFiniteInitialCaptureAdapter3D extends GFProjectileTransformBodyAdapter3
 		return NonFiniteSuccessfulBodyResult3D.new()
 
 
-class RecordingPreflightMotion extends GFLinearProjectileMotion:
+class RecordingPreflightMotion extends GFLinearProjectileMotion2D:
 	var create_state_count: int = 0
 
-	func _create_state_2d(launch_input: GFProjectileLaunchInput2D, initial_body: GFProjectileBodyResult2D) -> GFProjectileMotionState:
+	func _create_state(launch_input: GFProjectileLaunchInput2D, initial_body: GFProjectileBodyResult2D) -> GFProjectileMotionState:
 		create_state_count += 1
-		return super._create_state_2d(launch_input, initial_body)
+		return super._create_state(launch_input, initial_body)
 
 
 class FinishingCaptureAdapter2D extends GFProjectileTransformBodyAdapter2D:
@@ -542,34 +552,27 @@ class ReentrantReceiptPolicy extends GFProjectileEmissionPolicy:
 		)
 
 
+class UntypedRuntime extends GFProjectileRuntime:
+	func _activate_reserved_session() -> GFProjectileSession:
+		return null
+
+
+	func _clear_prepared_payload() -> void:
+		pass
+
+
 class RejectingConsumeProjectile2D extends GFProjectile2D:
 	var reject_consume: bool = false
 
-	func consume_launch_reservation_for_framework(
-		reservation: GFProjectileLaunchReservation,
-		binding: GFProjectileBinding2D,
-		launch_input: GFProjectileLaunchInput2D
-	) -> GFProjectileSession:
+	func consume_launch_reservation_for_framework(reservation: GFProjectileLaunchReservation) -> GFProjectileSession:
 		if reject_consume:
 			return null
-		return super.consume_launch_reservation_for_framework(
-			reservation,
-			binding,
-			launch_input
-		)
+		return super.consume_launch_reservation_for_framework(reservation)
 
 
 class FinishingConsumeProjectile2D extends GFProjectile2D:
-	func consume_launch_reservation_for_framework(
-		reservation: GFProjectileLaunchReservation,
-		binding: GFProjectileBinding2D,
-		launch_input: GFProjectileLaunchInput2D
-	) -> GFProjectileSession:
-		var session: GFProjectileSession = super.consume_launch_reservation_for_framework(
-			reservation,
-			binding,
-			launch_input
-		)
+	func consume_launch_reservation_for_framework(reservation: GFProjectileLaunchReservation) -> GFProjectileSession:
+		var session: GFProjectileSession = super.consume_launch_reservation_for_framework(reservation)
 		if session != null:
 			var _finished: bool = session.finish(GFProjectileSession.EndReason.INTERNAL_FAILURE)
 		return session
@@ -1023,7 +1026,7 @@ func _make_projectile_definition_2d(impact_source_paths: Array[NodePath] = []) -
 	definition.scene = _pack_projectile_root(_make_bound_projectile_root_2d(source_names))
 	definition.runtime_path = NodePath("ProjectileRuntime")
 	definition.impact_source_paths = impact_source_paths.duplicate()
-	definition.motion = GFLinearProjectileMotion.new()
+	definition.motion = GFLinearProjectileMotion2D.new()
 	definition.body_adapter = GFProjectileTransformBodyAdapter2D.new()
 	return definition
 
@@ -1037,7 +1040,7 @@ func _make_projectile_definition_3d(impact_source_paths: Array[NodePath] = []) -
 	definition.scene = _pack_projectile_root(_make_bound_projectile_root_3d(source_names))
 	definition.runtime_path = NodePath("ProjectileRuntime")
 	definition.impact_source_paths = impact_source_paths.duplicate()
-	definition.motion = GFLinearProjectileMotion.new()
+	definition.motion = GFLinearProjectileMotion3D.new()
 	definition.body_adapter = GFProjectileTransformBodyAdapter3D.new()
 	return definition
 
@@ -1304,6 +1307,18 @@ func test_projectile_definition_binds_zero_one_or_many_explicit_impact_sources()
 
 func test_projectile_binding_default_constructor_is_closed_internal_failure() -> void:
 	var binding: GFProjectileBinding = GFProjectileBinding.new()
+	assert_eq(
+		binding.get_method_argument_count(&"_init"),
+		0
+	)
+	assert_eq(
+		GFProjectileBinding2D.new().get_method_argument_count(&"_init"),
+		0
+	)
+	assert_eq(
+		GFProjectileBinding3D.new().get_method_argument_count(&"_init"),
+		0
+	)
 	assert_false(binding.is_valid())
 	assert_false(binding.is_current())
 	assert_eq(
@@ -1315,6 +1330,48 @@ func test_projectile_binding_default_constructor_is_closed_internal_failure() ->
 	assert_null(binding.get_runtime())
 	assert_true(binding.get_impact_sources().is_empty())
 	assert_null(binding.get_body_adapter())
+
+
+func test_emitter_honors_custom_definition_rejection_for_a_valid_scene() -> void:
+	var template: GFProjectileDefinition2D = _make_projectile_definition_2d()
+	var definition: RejectingDefinition2D = RejectingDefinition2D.new()
+	definition.scene = template.scene
+	definition.runtime_path = template.runtime_path
+	definition.motion = template.motion
+	definition.body_adapter = template.body_adapter
+	var parent: Node2D = Node2D.new()
+	add_child_autofree(parent)
+	var emitter: GFProjectileEmitter2D = GFProjectileEmitter2D.new()
+	parent.add_child(emitter)
+	emitter.projectile_definition = definition
+	assert_true((await _emit_roots(emitter)).is_empty())
+	assert_eq(definition.bind_calls, 1)
+
+
+func test_typed_binding_rejects_a_foreign_definition_or_untyped_runtime() -> void:
+	var root_3d: Node3D = _make_bound_projectile_root_3d()
+	add_child_autofree(root_3d)
+	var foreign: GFProjectileBinding2D = GFProjectileBinding2D.new()
+	foreign.initialize_for_framework(
+		_make_projectile_definition_3d(),
+		root_3d
+	)
+	assert_false(foreign.is_valid())
+	assert_eq(
+		foreign.get_failure_reason(),
+		GFProjectileBinding.FailureReason.INVALID_DEFINITION
+	)
+	var root_2d: Node2D = Node2D.new()
+	var runtime: UntypedRuntime = UntypedRuntime.new()
+	runtime.name = "ProjectileRuntime"
+	root_2d.add_child(runtime)
+	add_child_autofree(root_2d)
+	var binding: GFProjectileBinding2D = _make_projectile_definition_2d().bind_instance(root_2d)
+	assert_false(binding.is_valid())
+	assert_eq(
+		binding.get_failure_reason(),
+		GFProjectileBinding.FailureReason.RUNTIME_DIMENSION_MISMATCH
+	)
 
 
 func test_projectile_binding_rejects_malformed_runtime_topology() -> void:
@@ -1594,6 +1651,30 @@ func test_projectile_binding_rejects_invalid_impact_source_topology() -> void:
 	)
 
 
+func test_impact_source_reports_wrong_dimension_before_unsupported_type() -> void:
+	var root: Node2D = _make_bound_projectile_root_2d()
+	var other_dimension: Node3D = Node3D.new()
+	other_dimension.name = "OtherDimension"
+	root.add_child(other_dimension)
+	var same_dimension: Node2D = Node2D.new()
+	same_dimension.name = "SameDimension"
+	root.add_child(same_dimension)
+	add_child_autofree(root)
+	var definition: GFProjectileDefinition2D = _make_projectile_definition_2d()
+	definition.impact_source_paths = [NodePath("OtherDimension")]
+	var wrong: GFProjectileBinding2D = definition.bind_instance(root)
+	assert_eq(
+		wrong.get_failure_reason(),
+		GFProjectileBinding.FailureReason.IMPACT_SOURCE_DIMENSION_MISMATCH
+	)
+	definition.impact_source_paths = [NodePath("SameDimension")]
+	var unsupported: GFProjectileBinding2D = definition.bind_instance(root)
+	assert_eq(
+		unsupported.get_failure_reason(),
+		GFProjectileBinding.FailureReason.INVALID_IMPACT_SOURCE
+	)
+
+
 func test_projectile_body_adapters_are_dimension_symmetric_and_body_specific() -> void:
 	var transform_2d: GFProjectileTransformBodyAdapter2D = GFProjectileTransformBodyAdapter2D.new()
 	var transform_3d: GFProjectileTransformBodyAdapter3D = GFProjectileTransformBodyAdapter3D.new()
@@ -1662,14 +1743,14 @@ func test_projectile_motion_2d_only_moves_root_through_body_adapter() -> void:
 	)
 	var input: GFProjectileLaunchInput2D = GFProjectileLaunchInput2D.new()
 	input.set_target_none()
-	var motion: GFLinearProjectileMotion = GFLinearProjectileMotion.new()
+	var motion: GFLinearProjectileMotion2D = GFLinearProjectileMotion2D.new()
 	motion.speed = 4.0
 	motion.use_local_direction = false
-	motion.direction_2d = Vector2.RIGHT
-	var state: GFProjectileMotionState = motion.create_state_2d(input, initial_body)
+	motion.direction = Vector2.RIGHT
+	var state: GFProjectileMotionState = motion.create_state(input, initial_body)
 	var before_compute: Transform2D = root.transform
 
-	var intent: GFProjectileMotionIntent2D = motion.compute_intent_2d(
+	var intent: GFProjectileMotionIntent2D = motion.compute_intent(
 		state,
 		initial_body,
 		0.5
@@ -1743,18 +1824,18 @@ func test_projectile_motion_3d_only_moves_root_through_body_adapter() -> void:
 	)
 	var input: GFProjectileLaunchInput3D = GFProjectileLaunchInput3D.new()
 	input.set_target_none()
-	var motion: GFLinearProjectileMotion = GFLinearProjectileMotion.new()
+	var motion: GFLinearProjectileMotion3D = GFLinearProjectileMotion3D.new()
 	motion.speed = 6.0
 	motion.use_local_direction = false
-	motion.direction_3d = Vector3(
+	motion.direction = Vector3(
 		0.0,
 		0.0,
 		-1.0
 	)
-	var state: GFProjectileMotionState = motion.create_state_3d(input, initial_body)
+	var state: GFProjectileMotionState = motion.create_state(input, initial_body)
 	var before_compute: Transform3D = root.transform
 
-	var intent: GFProjectileMotionIntent3D = motion.compute_intent_3d(
+	var intent: GFProjectileMotionIntent3D = motion.compute_intent(
 		state,
 		initial_body,
 		0.25
@@ -1826,10 +1907,10 @@ func test_projectile_character_body_adapters_drive_runtime_flight_symmetrically(
 	root_2d.add_child(runtime_2d)
 	add_child_autofree(root_2d)
 	var definition_2d: GFProjectileDefinition2D = _make_projectile_definition_2d()
-	var motion_2d: GFLinearProjectileMotion = GFLinearProjectileMotion.new()
+	var motion_2d: GFLinearProjectileMotion2D = GFLinearProjectileMotion2D.new()
 	motion_2d.speed = 120.0
 	motion_2d.use_local_direction = false
-	motion_2d.direction_2d = Vector2.RIGHT
+	motion_2d.direction = Vector2.RIGHT
 	definition_2d.motion = motion_2d
 	definition_2d.body_adapter = GFProjectileCharacterBodyAdapter2D.new()
 	var binding_2d: GFProjectileBinding2D = definition_2d.bind_instance(root_2d)
@@ -1860,10 +1941,10 @@ func test_projectile_character_body_adapters_drive_runtime_flight_symmetrically(
 	root_3d.add_child(runtime_3d)
 	add_child_autofree(root_3d)
 	var definition_3d: GFProjectileDefinition3D = _make_projectile_definition_3d()
-	var motion_3d: GFLinearProjectileMotion = GFLinearProjectileMotion.new()
+	var motion_3d: GFLinearProjectileMotion3D = GFLinearProjectileMotion3D.new()
 	motion_3d.speed = 120.0
 	motion_3d.use_local_direction = false
-	motion_3d.direction_3d = Vector3(
+	motion_3d.direction = Vector3(
 		0.0,
 		0.0,
 		-1.0
@@ -1919,10 +2000,10 @@ func test_projectile_full_scene_root_moves_view_and_all_impact_sources() -> void
 	definition_2d.scene = _pack_projectile_root(template_2d)
 	definition_2d.runtime_path = NodePath("ProjectileRuntime")
 	definition_2d.impact_source_paths = [NodePath("HitBox"), NodePath("HitScan")]
-	var motion_2d: GFLinearProjectileMotion = GFLinearProjectileMotion.new()
+	var motion_2d: GFLinearProjectileMotion2D = GFLinearProjectileMotion2D.new()
 	motion_2d.speed = 4.0
 	motion_2d.use_local_direction = false
-	motion_2d.direction_2d = Vector2.RIGHT
+	motion_2d.direction = Vector2.RIGHT
 	definition_2d.motion = motion_2d
 	definition_2d.body_adapter = GFProjectileTransformBodyAdapter2D.new()
 	var parent_2d: Node2D = Node2D.new()
@@ -2025,10 +2106,10 @@ func test_projectile_full_scene_root_moves_view_and_all_impact_sources() -> void
 	definition_3d.scene = _pack_projectile_root(template_3d)
 	definition_3d.runtime_path = NodePath("ProjectileRuntime")
 	definition_3d.impact_source_paths = [NodePath("HitBox"), NodePath("HitScan")]
-	var motion_3d: GFLinearProjectileMotion = GFLinearProjectileMotion.new()
+	var motion_3d: GFLinearProjectileMotion3D = GFLinearProjectileMotion3D.new()
 	motion_3d.speed = 6.0
 	motion_3d.use_local_direction = false
-	motion_3d.direction_3d = Vector3(
+	motion_3d.direction = Vector3(
 		0.0,
 		0.0,
 		-1.0
@@ -3911,7 +3992,7 @@ func test_projectile_emitters_report_typed_binding_failure_reason() -> void:
 	var missing_definition: GFProjectileDefinition2D = GFProjectileDefinition2D.new()
 	missing_definition.scene = _pack_projectile_root(missing_template)
 	missing_definition.runtime_path = NodePath("ProjectileRuntime")
-	missing_definition.motion = GFLinearProjectileMotion.new()
+	missing_definition.motion = GFLinearProjectileMotion2D.new()
 	missing_definition.body_adapter = GFProjectileTransformBodyAdapter2D.new()
 	var parent_2d: Node2D = Node2D.new()
 	add_child_autofree(parent_2d)
@@ -3956,7 +4037,7 @@ func test_projectile_emitters_report_typed_binding_failure_reason() -> void:
 	var ambiguous_definition: GFProjectileDefinition3D = GFProjectileDefinition3D.new()
 	ambiguous_definition.scene = _pack_projectile_root(ambiguous_template)
 	ambiguous_definition.runtime_path = NodePath("ProjectileRuntime")
-	ambiguous_definition.motion = GFLinearProjectileMotion.new()
+	ambiguous_definition.motion = GFLinearProjectileMotion3D.new()
 	ambiguous_definition.body_adapter = GFProjectileTransformBodyAdapter3D.new()
 	var parent_3d: Node3D = Node3D.new()
 	add_child_autofree(parent_3d)
@@ -4250,7 +4331,7 @@ func test_projectile_session_accumulates_actual_displacement_instead_of_net_offs
 	target.position = Vector2(3.0, 0.0)
 	add_child_autofree(target)
 	var definition: GFProjectileDefinition2D = _make_projectile_definition_2d()
-	var motion: GFHomingProjectileMotion = GFHomingProjectileMotion.new()
+	var motion: GFHomingProjectileMotion2D = GFHomingProjectileMotion2D.new()
 	motion.speed = 3.0
 	motion.arrival_distance = 0.0
 	motion.track_target = true
@@ -4306,10 +4387,10 @@ func test_projectile_session_finishes_on_elapsed_lifetime() -> void:
 	var root: Node2D = _make_bound_projectile_root_2d()
 	add_child_autofree(root)
 	var definition: GFProjectileDefinition2D = _make_projectile_definition_2d()
-	var motion: GFLinearProjectileMotion = GFLinearProjectileMotion.new()
+	var motion: GFLinearProjectileMotion2D = GFLinearProjectileMotion2D.new()
 	motion.speed = 1.0
 	motion.use_local_direction = false
-	motion.direction_2d = Vector2.RIGHT
+	motion.direction = Vector2.RIGHT
 	definition.motion = motion
 	var lifetime: GFProjectileLifetimePolicy = GFProjectileLifetimePolicy.new()
 	lifetime.max_seconds = 0.25
@@ -4434,7 +4515,7 @@ func test_homing_motion_clamps_at_arrival_distance_through_adapter() -> void:
 	var root: Node2D = _make_bound_projectile_root_2d()
 	add_child_autofree(root)
 	var definition: GFProjectileDefinition2D = _make_projectile_definition_2d()
-	var motion: GFHomingProjectileMotion = GFHomingProjectileMotion.new()
+	var motion: GFHomingProjectileMotion2D = GFHomingProjectileMotion2D.new()
 	motion.speed = 10.0
 	motion.arrival_distance = 1.0
 	motion.stop_when_reached = true
@@ -4462,18 +4543,18 @@ func test_homing_motion_clamps_at_arrival_distance_through_adapter() -> void:
 
 
 func test_homing_negative_arrival_distance_disables_clamp_symmetrically() -> void:
-	var motion: GFHomingProjectileMotion = GFHomingProjectileMotion.new()
-	motion.speed = 10.0
-	motion.arrival_distance = -1.0
-	motion.stop_when_reached = true
+	var motion_2d: GFHomingProjectileMotion2D = GFHomingProjectileMotion2D.new()
+	motion_2d.speed = 10.0
+	motion_2d.arrival_distance = -1.0
+	motion_2d.stop_when_reached = true
 
 	var input_2d: GFProjectileLaunchInput2D = GFProjectileLaunchInput2D.new()
 	input_2d.set_target_position(Vector2(2.0, 0.0))
 	var initial_2d: GFProjectileBodyResult2D = GFProjectileBodyResult2D.successful(Transform2D.IDENTITY)
-	var state_2d: GFProjectileMotionState = motion.create_state_2d(input_2d, initial_2d)
+	var state_2d: GFProjectileMotionState = motion_2d.create_state(input_2d, initial_2d)
 	assert_not_null(state_2d)
 	if state_2d != null:
-		var intent_2d: GFProjectileMotionIntent2D = motion.compute_intent_2d(
+		var intent_2d: GFProjectileMotionIntent2D = motion_2d.compute_intent(
 			state_2d,
 			initial_2d,
 			1.0
@@ -4487,6 +4568,10 @@ func test_homing_negative_arrival_distance_disables_clamp_symmetrically() -> voi
 			Vector2(10.0, 0.0)
 		)
 
+	var motion_3d: GFHomingProjectileMotion3D = GFHomingProjectileMotion3D.new()
+	motion_3d.speed = 10.0
+	motion_3d.arrival_distance = -1.0
+	motion_3d.stop_when_reached = true
 	var input_3d: GFProjectileLaunchInput3D = GFProjectileLaunchInput3D.new()
 	input_3d.set_target_position(
 		Vector3(
@@ -4496,10 +4581,10 @@ func test_homing_negative_arrival_distance_disables_clamp_symmetrically() -> voi
 		)
 	)
 	var initial_3d: GFProjectileBodyResult3D = GFProjectileBodyResult3D.successful(Transform3D.IDENTITY)
-	var state_3d: GFProjectileMotionState = motion.create_state_3d(input_3d, initial_3d)
+	var state_3d: GFProjectileMotionState = motion_3d.create_state(input_3d, initial_3d)
 	assert_not_null(state_3d)
 	if state_3d != null:
-		var intent_3d: GFProjectileMotionIntent3D = motion.compute_intent_3d(
+		var intent_3d: GFProjectileMotionIntent3D = motion_3d.compute_intent(
 			state_3d,
 			initial_3d,
 			1.0
@@ -4517,10 +4602,10 @@ func test_homing_negative_arrival_distance_disables_clamp_symmetrically() -> voi
 			)
 		)
 
-	motion.arrival_distance = NAN
-	assert_null(motion.create_state_2d(input_2d, initial_2d))
-	motion.arrival_distance = INF
-	assert_null(motion.create_state_3d(input_3d, initial_3d))
+	motion_2d.arrival_distance = NAN
+	assert_null(motion_2d.create_state(input_2d, initial_2d))
+	motion_3d.arrival_distance = INF
+	assert_null(motion_3d.create_state(input_3d, initial_3d))
 
 
 func test_homing_motion_finishes_when_tracked_target_is_lost() -> void:
@@ -4529,7 +4614,7 @@ func test_homing_motion_finishes_when_tracked_target_is_lost() -> void:
 	var target: Node2D = Node2D.new()
 	target.position = Vector2(10.0, 0.0)
 	var definition: GFProjectileDefinition2D = _make_projectile_definition_2d()
-	var motion: GFHomingProjectileMotion = GFHomingProjectileMotion.new()
+	var motion: GFHomingProjectileMotion2D = GFHomingProjectileMotion2D.new()
 	motion.speed = 10.0
 	motion.track_target = true
 	definition.motion = motion
@@ -4558,7 +4643,7 @@ func test_locked_homing_motion_keeps_private_2d_and_3d_direction_after_target_lo
 	var target_2d: Node2D = Node2D.new()
 	target_2d.position = Vector2(10.0, 0.0)
 	var definition_2d: GFProjectileDefinition2D = _make_projectile_definition_2d()
-	var motion_2d: GFHomingProjectileMotion = GFHomingProjectileMotion.new()
+	var motion_2d: GFHomingProjectileMotion2D = GFHomingProjectileMotion2D.new()
 	motion_2d.speed = 10.0
 	motion_2d.track_target = false
 	definition_2d.motion = motion_2d
@@ -4588,7 +4673,7 @@ func test_locked_homing_motion_keeps_private_2d_and_3d_direction_after_target_lo
 		-10.0
 	)
 	var definition_3d: GFProjectileDefinition3D = _make_projectile_definition_3d()
-	var motion_3d: GFHomingProjectileMotion = GFHomingProjectileMotion.new()
+	var motion_3d: GFHomingProjectileMotion3D = GFHomingProjectileMotion3D.new()
 	motion_3d.speed = 6.0
 	motion_3d.track_target = false
 	definition_3d.motion = motion_3d
@@ -4628,7 +4713,7 @@ func test_locked_homing_uses_launch_target_snapshot_for_arrival_clamp() -> void:
 	target_2d.position = Vector2(10.0, 0.0)
 	add_child_autofree(target_2d)
 	var definition_2d: GFProjectileDefinition2D = _make_projectile_definition_2d()
-	var motion_2d: GFHomingProjectileMotion = GFHomingProjectileMotion.new()
+	var motion_2d: GFHomingProjectileMotion2D = GFHomingProjectileMotion2D.new()
 	motion_2d.speed = 100.0
 	motion_2d.arrival_distance = 0.0
 	motion_2d.track_target = false
@@ -4664,7 +4749,7 @@ func test_locked_homing_uses_launch_target_snapshot_for_arrival_clamp() -> void:
 	)
 	add_child_autofree(target_3d)
 	var definition_3d: GFProjectileDefinition3D = _make_projectile_definition_3d()
-	var motion_3d: GFHomingProjectileMotion = GFHomingProjectileMotion.new()
+	var motion_3d: GFHomingProjectileMotion3D = GFHomingProjectileMotion3D.new()
 	motion_3d.speed = 100.0
 	motion_3d.arrival_distance = 0.0
 	motion_3d.track_target = false
@@ -6310,10 +6395,10 @@ func test_projectile_binding_freezes_declaration_and_active_session_snapshot() -
 	var active_root: Node2D = _make_bound_projectile_root_2d()
 	add_child_autofree(active_root)
 	var active_definition: GFProjectileDefinition2D = _make_projectile_definition_2d()
-	var frozen_motion: GFLinearProjectileMotion = GFLinearProjectileMotion.new()
+	var frozen_motion: GFLinearProjectileMotion2D = GFLinearProjectileMotion2D.new()
 	frozen_motion.speed = 4.0
 	frozen_motion.use_local_direction = false
-	frozen_motion.direction_2d = Vector2.RIGHT
+	frozen_motion.direction = Vector2.RIGHT
 	active_definition.motion = frozen_motion
 	var active_binding: GFProjectileBinding2D = active_definition.bind_instance(active_root)
 	var runtime: GFProjectile2D = _runtime_2d_from(active_root)
@@ -6322,7 +6407,7 @@ func test_projectile_binding_freezes_declaration_and_active_session_snapshot() -
 	active_definition.scene = _make_projectile_definition_2d().scene
 	active_definition.runtime_path = NodePath("ChangedRuntime")
 	active_definition.impact_source_paths = [NodePath("ChangedImpact")]
-	active_definition.motion = GFLinearProjectileMotion.new()
+	active_definition.motion = GFLinearProjectileMotion2D.new()
 	active_definition.lifetime_policy = GFProjectileLifetimePolicy.new()
 	active_definition.body_adapter = GFProjectileTransformBodyAdapter2D.new()
 	runtime._physics_process(0.5)
@@ -6341,7 +6426,7 @@ func test_projectile_motion_state_and_reservation_failures_have_real_producers()
 	var state_root: Node2D = _make_bound_projectile_root_2d()
 	add_child_autofree(state_root)
 	var state_definition: GFProjectileDefinition2D = _make_projectile_definition_2d()
-	state_definition.motion = InvalidStateMotion.new()
+	state_definition.motion = InvalidStateMotion2D.new()
 	var state_binding: GFProjectileBinding2D = state_definition.bind_instance(state_root)
 	assert_true(state_binding.is_valid())
 	assert_null(_runtime_2d_from(state_root).launch(state_binding))
@@ -6378,7 +6463,7 @@ func test_projectile_runtime_owns_motion_state_for_exactly_one_generation() -> v
 	var root_2d: Node2D = _make_bound_projectile_root_2d()
 	add_child_autofree(root_2d)
 	var definition_2d: GFProjectileDefinition2D = _make_projectile_definition_2d()
-	var motion_2d: TrackingMotionStateLifecycle = TrackingMotionStateLifecycle.new()
+	var motion_2d: TrackingMotionStateLifecycle2D = TrackingMotionStateLifecycle2D.new()
 	definition_2d.motion = motion_2d
 	var binding_2d: GFProjectileBinding2D = definition_2d.bind_instance(root_2d)
 	var runtime_2d: GFProjectile2D = _runtime_2d_from(root_2d)
@@ -6456,7 +6541,7 @@ func test_projectile_runtime_owns_motion_state_for_exactly_one_generation() -> v
 	var root_3d: Node3D = _make_bound_projectile_root_3d()
 	add_child_autofree(root_3d)
 	var definition_3d: GFProjectileDefinition3D = _make_projectile_definition_3d()
-	var motion_3d: TrackingMotionStateLifecycle = TrackingMotionStateLifecycle.new()
+	var motion_3d: TrackingMotionStateLifecycle3D = TrackingMotionStateLifecycle3D.new()
 	definition_3d.motion = motion_3d
 	var binding_3d: GFProjectileBinding3D = definition_3d.bind_instance(root_3d)
 	var runtime_3d: GFProjectile3D = _runtime_3d_from(root_3d)
@@ -6482,7 +6567,7 @@ func test_projectile_runtime_releases_motion_state_after_prepare_failure() -> vo
 	var root_2d: Node2D = _make_bound_projectile_root_2d()
 	add_child_autofree(root_2d)
 	var definition_2d: GFProjectileDefinition2D = _make_projectile_definition_2d()
-	var motion_2d: TrackingMotionStateLifecycle = TrackingMotionStateLifecycle.new()
+	var motion_2d: TrackingMotionStateLifecycle2D = TrackingMotionStateLifecycle2D.new()
 	motion_2d.invalidate_definition_2d = definition_2d
 	definition_2d.motion = motion_2d
 	var binding_2d: GFProjectileBinding2D = definition_2d.bind_instance(root_2d)
@@ -6503,7 +6588,7 @@ func test_projectile_runtime_releases_motion_state_after_prepare_failure() -> vo
 	var root_3d: Node3D = _make_bound_projectile_root_3d()
 	add_child_autofree(root_3d)
 	var definition_3d: GFProjectileDefinition3D = _make_projectile_definition_3d()
-	var motion_3d: TrackingMotionStateLifecycle = TrackingMotionStateLifecycle.new()
+	var motion_3d: TrackingMotionStateLifecycle3D = TrackingMotionStateLifecycle3D.new()
 	motion_3d.invalidate_definition_3d = definition_3d
 	definition_3d.motion = motion_3d
 	var binding_3d: GFProjectileBinding3D = definition_3d.bind_instance(root_3d)
@@ -6680,7 +6765,7 @@ func test_projectile_runtime_rejects_failed_step_capture_before_motion() -> void
 	var root_2d: Node2D = _make_bound_projectile_root_2d()
 	add_child_autofree(root_2d)
 	var adapter_2d: FailingStepCaptureAdapter2D = FailingStepCaptureAdapter2D.new()
-	var motion_2d: TrackingMotionStateLifecycle = TrackingMotionStateLifecycle.new()
+	var motion_2d: TrackingMotionStateLifecycle2D = TrackingMotionStateLifecycle2D.new()
 	var definition_2d: GFProjectileDefinition2D = _make_projectile_definition_2d()
 	definition_2d.body_adapter = adapter_2d
 	definition_2d.motion = motion_2d
@@ -6709,7 +6794,7 @@ func test_projectile_runtime_rejects_failed_step_capture_before_motion() -> void
 	var root_3d: Node3D = _make_bound_projectile_root_3d()
 	add_child_autofree(root_3d)
 	var adapter_3d: FailingStepCaptureAdapter3D = FailingStepCaptureAdapter3D.new()
-	var motion_3d: TrackingMotionStateLifecycle = TrackingMotionStateLifecycle.new()
+	var motion_3d: TrackingMotionStateLifecycle3D = TrackingMotionStateLifecycle3D.new()
 	var definition_3d: GFProjectileDefinition3D = _make_projectile_definition_3d()
 	definition_3d.body_adapter = adapter_3d
 	definition_3d.motion = motion_3d
@@ -6739,7 +6824,7 @@ func test_projectile_runtime_rejects_failed_step_capture_before_motion() -> void
 func test_projectile_runtime_rejects_non_finite_initial_capture_before_motion() -> void:
 	var root_2d: Node2D = _make_bound_projectile_root_2d()
 	add_child_autofree(root_2d)
-	var motion_2d: TrackingMotionStateLifecycle = TrackingMotionStateLifecycle.new()
+	var motion_2d: TrackingMotionStateLifecycle2D = TrackingMotionStateLifecycle2D.new()
 	var definition_2d: GFProjectileDefinition2D = _make_projectile_definition_2d()
 	definition_2d.body_adapter = NonFiniteInitialCaptureAdapter2D.new()
 	definition_2d.motion = motion_2d
@@ -6757,7 +6842,7 @@ func test_projectile_runtime_rejects_non_finite_initial_capture_before_motion() 
 
 	var root_3d: Node3D = _make_bound_projectile_root_3d()
 	add_child_autofree(root_3d)
-	var motion_3d: TrackingMotionStateLifecycle = TrackingMotionStateLifecycle.new()
+	var motion_3d: TrackingMotionStateLifecycle3D = TrackingMotionStateLifecycle3D.new()
 	var definition_3d: GFProjectileDefinition3D = _make_projectile_definition_3d()
 	definition_3d.body_adapter = NonFiniteInitialCaptureAdapter3D.new()
 	definition_3d.motion = motion_3d
@@ -6778,7 +6863,7 @@ func test_projectile_runtime_rejects_motion_delta_mismatch_symmetrically() -> vo
 	var root_2d: Node2D = _make_bound_projectile_root_2d()
 	add_child_autofree(root_2d)
 	var definition_2d: GFProjectileDefinition2D = _make_projectile_definition_2d()
-	definition_2d.motion = MismatchedDeltaMotion.new()
+	definition_2d.motion = MismatchedDeltaMotion2D.new()
 	definition_2d.body_adapter = GFProjectileTransformBodyAdapter2D.new()
 	var binding_2d: GFProjectileBinding2D = definition_2d.bind_instance(root_2d)
 	assert_true(binding_2d.is_valid())
@@ -6804,7 +6889,7 @@ func test_projectile_runtime_rejects_motion_delta_mismatch_symmetrically() -> vo
 	root_3d.add_child(runtime_3d)
 	add_child_autofree(root_3d)
 	var definition_3d: GFProjectileDefinition3D = _make_projectile_definition_3d()
-	definition_3d.motion = MismatchedDeltaMotion.new()
+	definition_3d.motion = MismatchedDeltaMotion3D.new()
 	definition_3d.body_adapter = GFProjectileCharacterBodyAdapter3D.new()
 	var binding_3d: GFProjectileBinding3D = definition_3d.bind_instance(root_3d)
 	assert_true(binding_3d.is_valid())
@@ -6901,7 +6986,7 @@ func test_projectile_finish_intent_maps_to_motion_finished_symmetrically() -> vo
 	var root_2d: Node2D = _make_bound_projectile_root_2d()
 	add_child_autofree(root_2d)
 	var definition_2d: GFProjectileDefinition2D = _make_projectile_definition_2d()
-	definition_2d.motion = FinishingMotion.new()
+	definition_2d.motion = FinishingMotion2D.new()
 	var binding_2d: GFProjectileBinding2D = definition_2d.bind_instance(root_2d)
 	var session_2d: GFProjectileSession = _runtime_2d_from(root_2d).launch(binding_2d)
 	_runtime_2d_from(root_2d)._physics_process(0.5)
@@ -6915,7 +7000,7 @@ func test_projectile_finish_intent_maps_to_motion_finished_symmetrically() -> vo
 	var root_3d: Node3D = _make_bound_projectile_root_3d()
 	add_child_autofree(root_3d)
 	var definition_3d: GFProjectileDefinition3D = _make_projectile_definition_3d()
-	definition_3d.motion = FinishingMotion.new()
+	definition_3d.motion = FinishingMotion3D.new()
 	var binding_3d: GFProjectileBinding3D = definition_3d.bind_instance(root_3d)
 	var session_3d: GFProjectileSession = _runtime_3d_from(root_3d).launch(binding_3d)
 	_runtime_3d_from(root_3d)._physics_process(0.5)
@@ -6978,23 +7063,23 @@ func test_projectile_motion_rejects_non_finite_configuration_and_locked_target_k
 	var initial_2d: GFProjectileBodyResult2D = GFProjectileBodyResult2D.successful(Transform2D.IDENTITY)
 	var input_2d: GFProjectileLaunchInput2D = GFProjectileLaunchInput2D.new()
 	input_2d.set_target_position(Vector2(10.0, 0.0))
-	var linear: GFLinearProjectileMotion = GFLinearProjectileMotion.new()
+	var linear: GFLinearProjectileMotion2D = GFLinearProjectileMotion2D.new()
 	linear.speed = NAN
-	assert_null(linear.create_state_2d(input_2d, initial_2d))
+	assert_null(linear.create_state(input_2d, initial_2d))
 	linear.speed = 1.0
-	linear.direction_2d = Vector2(INF, 0.0)
-	assert_null(linear.create_state_2d(input_2d, initial_2d))
-	var homing: GFHomingProjectileMotion = GFHomingProjectileMotion.new()
+	linear.direction = Vector2(INF, 0.0)
+	assert_null(linear.create_state(input_2d, initial_2d))
+	var homing: GFHomingProjectileMotion2D = GFHomingProjectileMotion2D.new()
 	homing.speed = 1.0
 	homing.arrival_distance = INF
-	assert_null(homing.create_state_2d(input_2d, initial_2d))
+	assert_null(homing.create_state(input_2d, initial_2d))
 
 	var root: Node2D = _make_bound_projectile_root_2d()
 	add_child_autofree(root)
 	var target: Node2D = Node2D.new()
 	target.position = Vector2(10.0, 0.0)
 	var definition: GFProjectileDefinition2D = _make_projectile_definition_2d()
-	var locked_motion: GFHomingProjectileMotion = GFHomingProjectileMotion.new()
+	var locked_motion: GFHomingProjectileMotion2D = GFHomingProjectileMotion2D.new()
 	locked_motion.speed = 10.0
 	locked_motion.track_target = false
 	locked_motion.stop_when_reached = true

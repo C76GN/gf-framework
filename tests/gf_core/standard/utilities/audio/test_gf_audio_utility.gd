@@ -4,6 +4,14 @@ var _audio: GFAudioUtility
 var _created_audio_buses: PackedStringArray = PackedStringArray()
 
 
+class ReleasingAudioBank extends GFAudioBank:
+	var on_release: Callable
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE and on_release.is_valid():
+			var _result: Variant = on_release.call()
+
+
 class MockAssetUtility:
 	extends GFAssetUtility
 
@@ -2805,175 +2813,297 @@ func test_audio_bank_mounter_unmounts_original_bank_id_after_id_change() -> void
 	mounter.free()
 
 
+func test_replacing_a_bank_at_capacity_keeps_its_id_reserved_during_release() -> void:
+	var bank: GFAudioBank = GFAudioBank.new()
+	for index: int in range(1023):
+		_audio.register_audio_bank(
+			StringName("existing_%d" % index),
+			bank
+		)
+	var tokens: Array[int] = []
+	var previous: ReleasingAudioBank = ReleasingAudioBank.new()
+	previous.on_release = func() -> void:
+		tokens.append(_audio.mount_audio_bank(&"extra", bank))
+	_audio.register_audio_bank(&"main", previous)
+	previous = null
+	_audio.register_audio_bank(&"main", bank)
+	assert_eq(
+		tokens,
+		[0]
+	)
+	assert_push_error("[GFAudioUtility][audio_utility.mount_bank_capacity_limit] Cannot mount_audio_bank: registry capacity limit reached.")
+	assert_null(_audio.get_audio_bank(&"extra"))
+	assert_same(
+		_audio.get_audio_bank(&"main"),
+		bank
+	)
+
+
+func test_replacing_a_bank_preserves_mounts_made_by_its_release_callback() -> void:
+	var replacement: GFAudioBank = GFAudioBank.new()
+	var overlay: GFAudioBank = GFAudioBank.new()
+	var tokens: Array[int] = []
+	var previous: ReleasingAudioBank = ReleasingAudioBank.new()
+	previous.on_release = func() -> void:
+		tokens.append(_audio.mount_audio_bank(&"main", overlay))
+	_audio.register_audio_bank(&"main", previous)
+	previous = null
+	_audio.register_audio_bank(&"main", replacement)
+	assert_eq(
+		tokens.size(),
+		1
+	)
+	assert_same(
+		_audio.get_audio_bank(&"main"),
+		overlay
+	)
+	assert_true(
+		_audio.unmount_audio_bank(
+			&"main",
+			tokens[0]
+		)
+	)
+	assert_same(
+		_audio.get_audio_bank(&"main"),
+		replacement
+	)
+
+
+func test_unmounting_last_entry_preserves_the_bank_registered_during_base_release() -> void:
+	var replacement: GFAudioBank = GFAudioBank.new()
+	var base: ReleasingAudioBank = ReleasingAudioBank.new()
+	base.on_release = func() -> void:
+		_audio.register_audio_bank(&"main", replacement)
+	_audio.register_audio_bank(&"main", base)
+	base = null
+	var token: int = _audio.mount_audio_bank(
+		&"main",
+		GFAudioBank.new(),
+		false
+	)
+	assert_true(_audio.unmount_audio_bank(&"main", token))
+	assert_same(
+		_audio.get_audio_bank(&"main"),
+		replacement
+	)
+	assert_false(_audio.unmount_audio_bank(&"main", token))
+
+
+func test_clearing_full_mounts_commits_before_releasing_the_previous_banks() -> void:
+	var bank: GFAudioBank = GFAudioBank.new()
+	var tokens: Array[int] = []
+	var previous: ReleasingAudioBank = ReleasingAudioBank.new()
+	previous.on_release = func() -> void:
+		tokens.append(_audio.mount_audio_bank(&"next", bank))
+	_audio.register_audio_bank(&"main", previous)
+	previous = null
+	var last_old_token: int = 0
+	for index: int in range(1024):
+		last_old_token = _audio.mount_audio_bank(&"main", bank)
+	assert_gt(last_old_token, 0)
+	_audio.clear_audio_banks()
+	assert_eq(
+		tokens,
+		[last_old_token + 1]
+	)
+	assert_false(_audio.unmount_audio_bank(&"main", last_old_token))
+	assert_same(
+		_audio.get_audio_bank(&"next"),
+		bank
+	)
+	assert_true(
+		_audio.unmount_audio_bank(
+			&"next",
+			tokens[0]
+		)
+	)
+
+
+func test_dispose_rejects_new_banks_from_a_released_resource() -> void:
+	var bank: GFAudioBank = GFAudioBank.new()
+	var tokens: Array[int] = []
+	var previous: ReleasingAudioBank = ReleasingAudioBank.new()
+	previous.on_release = func() -> void:
+		_audio.register_audio_bank(&"replacement", bank)
+		tokens.append(_audio.mount_audio_bank(&"next", bank))
+	_audio.register_audio_bank(&"main", previous)
+	previous = null
+	_audio.dispose()
+	assert_eq(
+		tokens,
+		[0]
+	)
+	assert_null(_audio.get_audio_bank(&"next"))
+	assert_null(_audio.get_audio_bank(&"replacement"))
+
+
 func test_audio_bank_retained_mounts_are_globally_bounded_and_atomic() -> void:
+	var registry: GFAudioBankRegistry = GFAudioBankRegistry.new()
 	var base_bank: GFAudioBank = GFAudioBank.new()
 	var mounted_bank: GFAudioBank = GFAudioBank.new()
-	_audio.register_audio_bank(&"scene", base_bank)
-
-	var first_token: int = 0
+	registry.register_bank(&"scene", base_bank)
+	var tokens: Array[int] = []
 	for index: int in range(1024):
-		var token: int = _audio.mount_audio_bank(&"scene", mounted_bank)
-		assert_gt(
-			token,
-			0,
-			"容量内的临时 Bank 挂载必须成功。"
-		)
-		if index == 0:
-			first_token = token
-
-	var token_before_rejection: int = _audio._audio_bank_mount_token
-	var retained_before_rejection: int = _audio._audio_bank_retained_mount_count
-	var stack_size_before_rejection: int = _audio._get_audio_bank_mount_stack(&"scene").size()
+		var token: int = registry.mount(&"scene", mounted_bank)
+		assert_gt(token, 0)
+		tokens.append(token)
 	assert_eq(
-		_audio.mount_audio_bank(
-			&"scene",
-			GFAudioBank.new()
-		),
-		0,
-		"第 1025 个保留挂载必须失败关闭。"
-	)
-	assert_push_error("[GFAudioUtility][audio_utility.mount_reservation_limit] Cannot mount_audio_bank: mount reservation capacity limit reached.")
-	assert_eq(
-		_audio._audio_bank_mount_token,
-		token_before_rejection,
-		"容量拒绝不得消费挂载令牌。"
-	)
-	assert_eq(
-		_audio._audio_bank_retained_mount_count,
-		retained_before_rejection,
-		"容量拒绝不得改变保留挂载计数。"
-	)
-	assert_eq(
-		_audio._get_audio_bank_mount_stack(&"scene").size(),
-		stack_size_before_rejection,
-		"容量拒绝不得改写既有挂载栈。"
-	)
-	assert_same(
-		_audio.get_audio_bank(&"scene"),
-		mounted_bank,
-		"容量拒绝不得替换当前 Bank。"
-	)
-	var retained_base_bank: GFAudioBank = _audio._get_audio_bank_value(GFVariantData.get_option_value(_audio._audio_bank_base_values, &"scene"))
-	assert_same(
-		retained_base_bank,
-		base_bank,
-		"容量拒绝不得改写基础 Bank。"
-	)
-
-	assert_true(_audio.unmount_audio_bank(&"scene", first_token))
-	assert_eq(_audio._audio_bank_retained_mount_count, 1023)
-	assert_gt(
-		_audio.mount_audio_bank(&"scene", mounted_bank),
-		0,
-		"成功卸载后应立即释放一个挂载容量。"
-	)
-	assert_eq(_audio._audio_bank_retained_mount_count, 1024)
-
-	var replacement_bank: GFAudioBank = GFAudioBank.new()
-	_audio.register_audio_bank(&"scene", replacement_bank)
-	assert_eq(
-		_audio._audio_bank_retained_mount_count,
-		0,
-		"显式注册替换必须释放同 ID 的全部保留挂载。"
-	)
-	assert_false(_audio._audio_bank_mount_stacks.has(&"scene"))
-	assert_false(_audio._audio_bank_base_values.has(&"scene"))
-	assert_same(
-		_audio.get_audio_bank(&"scene"),
-		replacement_bank
-	)
-
-	assert_gt(
-		_audio.mount_audio_bank(&"scene", mounted_bank),
+		registry.mount(&"other", mounted_bank),
 		0
 	)
-	_audio.clear_audio_banks()
-	assert_eq(_audio._audio_bank_retained_mount_count, 0)
-	assert_true(_audio._audio_bank_mount_stacks.is_empty())
-	assert_true(_audio._audio_bank_base_values.is_empty())
-	assert_true(_audio._audio_banks.is_empty())
+	assert_push_error("[GFAudioUtility][audio_utility.mount_reservation_limit] Cannot mount_audio_bank: mount reservation capacity limit reached.")
+	assert_null(registry.get_bank(&"other"))
+	assert_same(
+		registry.get_bank(&"scene"),
+		mounted_bank
+	)
+	assert_true(
+		registry.unmount(
+			&"scene",
+			tokens[0]
+		)
+	)
+	var next: int = registry.mount(&"other", mounted_bank)
+	assert_eq(
+		next,
+		tokens[-1] + 1
+	)
+	for index: int in range(
+		1,
+		tokens.size()
+	):
+		assert_true(
+			registry.unmount(
+				&"scene",
+				tokens[index]
+			)
+		)
+	assert_same(
+		registry.get_bank(&"scene"),
+		base_bank
+	)
+	assert_true(registry.unmount(&"other", next))
+	assert_eq(
+		registry.size(),
+		1
+	)
+	var old_token: int = registry.mount(&"scene", mounted_bank)
+	registry.register_bank(&"scene", base_bank)
+	assert_false(registry.unmount(&"scene", old_token))
+	assert_same(
+		registry.get_bank(&"scene"),
+		base_bank
+	)
+	registry.clear()
+	assert_eq(
+		registry.size(),
+		0
+	)
+
+
+func test_hidden_bank_reserves_capacity_until_its_last_mount_is_released() -> void:
+	var bank: GFAudioBank = GFAudioBank.new()
+	_audio.register_audio_bank(&"scene", bank)
+	var lower: int = _audio.mount_audio_bank(&"scene", bank)
+	var hide: int = _audio.mount_audio_bank(
+		&"scene",
+		bank,
+		false
+	)
+	assert_true(_audio.unmount_audio_bank(&"scene", hide))
+	assert_null(_audio.get_audio_bank(&"scene"))
+	for index: int in range(1023):
+		_audio.register_audio_bank(
+			StringName("bank_%d" % index),
+			bank
+		)
+	_audio.register_audio_bank(&"overflow", bank)
+	assert_push_error("[GFAudioUtility][audio_utility.register_bank_capacity_limit] Cannot register_audio_bank: registry capacity limit reached.")
+	assert_eq(
+		_audio.mount_audio_bank(&"overflow", bank),
+		0
+	)
+	assert_push_error("[GFAudioUtility][audio_utility.mount_bank_capacity_limit] Cannot mount_audio_bank: registry capacity limit reached.")
+	assert_true(_audio.unmount_audio_bank(&"scene", lower))
+	assert_same(
+		_audio.get_audio_bank(&"scene"),
+		bank
+	)
+	assert_eq(
+		GFVariantData.get_option_int(
+			_audio.get_debug_snapshot(),
+			"audio_bank_count",
+			-1
+		),
+		1024
+	)
 
 
 func test_audio_bank_active_id_capacity_rejects_new_state_atomically() -> void:
 	var bank: GFAudioBank = GFAudioBank.new()
-	for index: int in range(1024):
-		_audio._audio_banks[StringName("bank_%d" % index)] = bank
+	var first: int = _audio.mount_audio_bank(&"bank_0", bank)
+	for index: int in range(1, 1024):
+		_audio.register_audio_bank(
+			StringName("bank_%d" % index),
+			bank
+		)
 	assert_eq(
-		_audio._audio_banks.size(),
+		GFVariantData.get_option_int(
+			_audio.get_debug_snapshot(),
+			"audio_bank_count",
+			-1
+		),
 		1024
 	)
-
-	_audio.register_audio_bank(
-		&"overflow",
-		GFAudioBank.new()
-	)
+	_audio.register_audio_bank(&"overflow", bank)
 	assert_push_error("[GFAudioUtility][audio_utility.register_bank_capacity_limit] Cannot register_audio_bank: registry capacity limit reached.")
-	assert_false(_audio._audio_banks.has(&"overflow"))
-	assert_true(_audio._audio_bank_mount_stacks.is_empty())
-	assert_true(_audio._audio_bank_base_values.is_empty())
-	assert_eq(_audio._audio_bank_retained_mount_count, 0)
-
-	var token_before_rejection: int = _audio._audio_bank_mount_token
 	assert_eq(
-		_audio.mount_audio_bank(
-			&"overflow",
-			GFAudioBank.new()
-		),
-		0,
-		"第 1025 个活动 Bank ID 不得通过临时挂载进入注册表。"
+		_audio.mount_audio_bank(&"overflow", bank),
+		0
 	)
 	assert_push_error("[GFAudioUtility][audio_utility.mount_bank_capacity_limit] Cannot mount_audio_bank: registry capacity limit reached.")
-	assert_false(_audio._audio_banks.has(&"overflow"))
-	assert_true(_audio._audio_bank_mount_stacks.is_empty())
-	assert_true(_audio._audio_bank_base_values.is_empty())
-	assert_eq(_audio._audio_bank_mount_token, token_before_rejection)
-	assert_eq(_audio._audio_bank_retained_mount_count, 0)
+	assert_null(_audio.get_audio_bank(&"overflow"))
+	assert_true(_audio.unmount_audio_bank(&"bank_0", first))
+	assert_eq(
+		_audio.mount_audio_bank(&"overflow", bank),
+		first + 1
+	)
+	assert_same(
+		_audio.get_audio_bank(&"overflow"),
+		bank
+	)
 	_audio.clear_audio_banks()
+	assert_eq(
+		GFVariantData.get_option_int(
+			_audio.get_debug_snapshot(),
+			"audio_bank_count",
+			-1
+		),
+		0
+	)
 
 
 func test_audio_bank_mount_state_converges_on_unregister_init_and_dispose() -> void:
-	var base_bank: GFAudioBank = GFAudioBank.new()
-	var mounted_bank: GFAudioBank = GFAudioBank.new()
-	_audio.register_audio_bank(&"scene", base_bank)
-	assert_gt(
-		_audio.mount_audio_bank(&"scene", mounted_bank),
-		0
-	)
+	var bank: GFAudioBank = GFAudioBank.new()
+	var token: int = _audio.mount_audio_bank(&"scene", bank)
 	_audio.unregister_audio_bank(&"scene")
-	assert_eq(_audio._audio_bank_retained_mount_count, 0)
-	assert_false(_audio._audio_bank_mount_stacks.has(&"scene"))
-	assert_false(_audio._audio_bank_base_values.has(&"scene"))
-	assert_false(_audio._audio_banks.has(&"scene"))
+	assert_null(_audio.get_audio_bank(&"scene"))
+	assert_false(_audio.unmount_audio_bank(&"scene", token))
 
 	var lifecycle_audio: GFAudioUtility = GFAudioUtility.new()
-	assert_gt(
-		lifecycle_audio.mount_audio_bank(&"scene", mounted_bank),
-		0
-	)
-	assert_eq(lifecycle_audio._audio_bank_retained_mount_count, 1)
+	var before_init: int = lifecycle_audio.mount_audio_bank(&"scene", bank)
 	lifecycle_audio.init()
-	assert_eq(
-		lifecycle_audio._audio_bank_retained_mount_count,
-		0,
-		"init 必须清空初始化前残留的保留挂载。"
-	)
-	assert_true(lifecycle_audio._audio_bank_mount_stacks.is_empty())
-	assert_true(lifecycle_audio._audio_bank_base_values.is_empty())
-	assert_true(lifecycle_audio._audio_banks.is_empty())
-
-	assert_gt(
-		lifecycle_audio.mount_audio_bank(&"scene", mounted_bank),
-		0
+	assert_null(lifecycle_audio.get_audio_bank(&"scene"))
+	var after_init: int = lifecycle_audio.mount_audio_bank(&"scene", bank)
+	assert_gt(after_init, before_init)
+	assert_false(lifecycle_audio.unmount_audio_bank(&"scene", before_init))
+	assert_same(
+		lifecycle_audio.get_audio_bank(&"scene"),
+		bank
 	)
 	lifecycle_audio.dispose()
-	assert_eq(
-		lifecycle_audio._audio_bank_retained_mount_count,
-		0,
-		"dispose 必须收敛非空挂载状态。"
-	)
-	assert_true(lifecycle_audio._audio_bank_mount_stacks.is_empty())
-	assert_true(lifecycle_audio._audio_bank_base_values.is_empty())
-	assert_true(lifecycle_audio._audio_banks.is_empty())
+	assert_null(lifecycle_audio.get_audio_bank(&"scene"))
+	assert_false(lifecycle_audio.unmount_audio_bank(&"scene", after_init))
 	await get_tree().process_frame
 
 

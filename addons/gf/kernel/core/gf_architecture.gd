@@ -3023,7 +3023,14 @@ func get_dependency_diagnostics() -> Dictionary:
 			_utilities,
 			_systems
 		)
-	return _build_dependency_diagnostics_from_plan(plan)
+	if plan == null:
+		return GFArchitectureDependencyDiagnostics.missing_plan()
+	return GFArchitectureDependencyDiagnostics.from_snapshot(
+		plan.get_dependency_snapshot(),
+		plan.get_dependency_records(),
+		plan.get_diagnostics(),
+		plan.were_diagnostics_truncated()
+	)
 
 
 # --- 可重写钩子 / 虚方法 ---
@@ -3097,6 +3104,35 @@ func run_required_binding_attempt_for_framework(attempt: Callable) -> Variant:
 	var attempt_result: Variant = attempt.call()
 	_end_module_disposal_session()
 	return attempt_result
+
+
+## 从最近的架构解析 Utility 协议。显式协议绑定优先，同族实现沿该族入口的注册键及别名解析。
+## [br]
+## @api framework_internal
+## [br]
+## @param protocol: 场景组件依赖的协议脚本。
+## [br]
+## @param unbound_default: 所有允许搜索的架构均未声明此服务时可使用的离线实现。
+## [br]
+## @return: 当前作用域选定的服务。无效或有歧义的本地绑定会阻止回退。
+func find_utility_implementation_for_framework(protocol: Script, unbound_default: GFUtility = null) -> Object:
+	if protocol == null:
+		return null
+	var current: GFArchitecture = self
+	var visited: Dictionary = _create_parent_lookup_visited()
+	while current != null:
+		var registry: ModuleRegistry = current._utility_registry
+		var key: Script = _get_local_utility_protocol_key(registry, protocol)
+		if key != null:
+			return current._get_local_registered_instance(registry, key)
+		if current.strict_dependency_lookup:
+			return null
+		current = _get_next_parent_for_lookup(
+			current,
+			visited,
+			"get_utility"
+		)
+	return null if _has_parent_lookup_cycle(visited) else unbound_default
 
 
 ## 为 Binder 或 required binding plan 注册 Model 查询别名并返回精确结果。
@@ -3362,191 +3398,6 @@ func _await_existing_initialization(waiting_serial: int, cancellation_token: GFC
 	)
 
 
-## 将 lifecycle plan 中的模块与依赖解析结果整理为诊断报告；没有 plan 时报告错误并返回空列表。
-## [br]
-## @api private
-func _build_dependency_diagnostics_from_plan(plan: GFArchitectureLifecyclePlan) -> Dictionary:
-	var report: DependencyDiagnosticsReport = DependencyDiagnosticsReport.new("Architecture dependencies")
-	var modules: Array[Dictionary] = []
-	var modules_by_key: Dictionary = {}
-	var resolved_dependencies: Array[Dictionary] = []
-	var missing_dependencies: Array[Dictionary] = []
-	if plan == null:
-		var _missing_plan_issue: Dictionary = report.add_error(&"missing_lifecycle_plan", "Architecture dependency diagnostics could not build a lifecycle plan.")
-		return report.to_dict(
-			{
-				"module_count": 0,
-				"modules": modules,
-				"resolved_dependencies": resolved_dependencies,
-				"missing_dependencies": missing_dependencies,
-			},
-			_get_dependency_diagnostics_report_options()
-		)
-
-	for snapshot: Dictionary in plan.get_dependency_snapshot():
-		var module_key: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(snapshot, "module_key")
-		var module_script: Script = _get_dictionary_script(snapshot, "module_script")
-		var module_instance: Object = _get_dictionary_object(snapshot, "module_instance")
-		var dependency_map: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.get_option_dictionary(snapshot, "dependencies")
-		var module_record: Dictionary = {
-			"kind": _GF_VARIANT_ACCESS_SCRIPT.get_option_string(snapshot, "module_kind"),
-			"module_key": module_key,
-			"script": _get_script_debug_key(module_script, module_instance),
-			"instance": _get_instance_debug_key(module_instance),
-			"dependencies": _dependency_map_to_keys(dependency_map),
-			"resolved_dependencies": [],
-			"missing_dependencies": [],
-		}
-		modules.append(module_record)
-		modules_by_key[module_key] = module_record
-
-	for source_record: Dictionary in plan.get_dependency_records():
-		var dependency_record: Dictionary = _make_plan_dependency_diagnostic_record(source_record)
-		var module_key: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(source_record, "module_key")
-		var module_record: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.get_option_dictionary(modules_by_key, module_key)
-		if _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(dependency_record, "resolved"):
-			resolved_dependencies.append(dependency_record)
-			if not module_record.is_empty():
-				var module_resolved: Array = _GF_VARIANT_ACCESS_SCRIPT.get_option_array(module_record, "resolved_dependencies")
-				module_resolved.append(dependency_record)
-		else:
-			missing_dependencies.append(dependency_record)
-			if not module_record.is_empty():
-				var module_missing: Array = _GF_VARIANT_ACCESS_SCRIPT.get_option_array(module_record, "missing_dependencies")
-				module_missing.append(dependency_record)
-
-	for diagnostic: Dictionary in plan.get_diagnostics():
-		_append_lifecycle_plan_dependency_issue(report, diagnostic)
-
-	return report.to_dict(
-		{
-			"module_count": modules.size(),
-			"modules": modules,
-			"resolved_dependencies": resolved_dependencies,
-			"missing_dependencies": missing_dependencies,
-			"diagnostics_truncated": plan.were_diagnostics_truncated(),
-		},
-		_get_dependency_diagnostics_report_options()
-	)
-
-
-## 从单条依赖诊断中提取模块、解析范围、实例标识和父链循环信息。
-## [br]
-## @api private
-func _make_plan_dependency_diagnostic_record(source: Dictionary) -> Dictionary:
-	var status: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(
-		source,
-		"status",
-		"invalid"
-	)
-	var scope: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(
-		source,
-		"scope",
-		"missing"
-	)
-	if status == "parent_cycle":
-		scope = "parent_cycle"
-	var dependency_script: Script = _get_dictionary_script(source, "dependency_script")
-	var resolved_instance: Object = _get_dictionary_object(source, "resolved_instance")
-	var registered_script: Script = _get_dictionary_script(source, "registered_script")
-	return {
-		"module_kind": _GF_VARIANT_ACCESS_SCRIPT.get_option_string(source, "module_kind"),
-		"module": _GF_VARIANT_ACCESS_SCRIPT.get_option_string(source, "module_key"),
-		"kind": _GF_VARIANT_ACCESS_SCRIPT.get_option_string(source, "dependency_kind"),
-		"script": _get_script_debug_key(dependency_script),
-		"resolved": _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(source, "resolved"),
-		"status": status,
-		"scope": scope,
-		"resolved_instance": _get_instance_debug_key(resolved_instance),
-		"architecture_depth": _GF_VARIANT_ACCESS_SCRIPT.get_option_int(
-			source,
-			"architecture_depth",
-			-1
-		),
-		"resolution_kind": _GF_VARIANT_ACCESS_SCRIPT.get_option_string(source, "resolution_kind"),
-		"registered_script": _get_script_debug_key(registered_script),
-		"parent_chain_cycle_detected": _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(source, "parent_chain_cycle_detected"),
-		"cycle_architecture": _GF_VARIANT_ACCESS_SCRIPT.get_option_string(source, "cycle_architecture"),
-		"cycle_depth": _GF_VARIANT_ACCESS_SCRIPT.get_option_int(
-			source,
-			"cycle_depth",
-			-1
-		),
-		"cycle_start_depth": _GF_VARIANT_ACCESS_SCRIPT.get_option_int(
-			source,
-			"cycle_start_depth",
-			-1
-		),
-		"reason": _GF_VARIANT_ACCESS_SCRIPT.get_option_string(source, "reason"),
-	}
-
-
-## 将 plan 诊断转换为 DependencyDiagnosticsReport 条目，并把内部字段放入 metadata。
-## [br]
-## @api private
-func _append_lifecycle_plan_dependency_issue(report: DependencyDiagnosticsReport, diagnostic: Dictionary) -> void:
-	var source_code: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(
-		diagnostic,
-		"code",
-		"invalid_dependency_resolution"
-	)
-	var dependency_kind: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(diagnostic, "dependency_kind")
-	var public_code: StringName = StringName(source_code)
-	if source_code == "missing_dependency":
-		public_code = StringName("missing_%s_dependency" % _dependency_kind_to_singular(dependency_kind))
-	elif source_code == "parent_dependency_cycle":
-		public_code = &"dependency_parent_chain_cycle"
-	var metadata: Dictionary = diagnostic.duplicate(true)
-	for field_name: String in [
-		"code",
-		"severity",
-		"module_key",
-		"dependency_key",
-		"message",
-	]:
-		var _removed_field: bool = metadata.erase(field_name)
-	var _issue: Dictionary = report.add_error(
-		public_code,
-		_GF_VARIANT_ACCESS_SCRIPT.get_option_string(
-			diagnostic,
-			"message",
-			"Architecture lifecycle dependency plan is invalid."
-		),
-		_GF_VARIANT_ACCESS_SCRIPT.get_option_string(diagnostic, "module_key"),
-		_GF_VARIANT_ACCESS_SCRIPT.get_option_string(diagnostic, "dependency_key"),
-		metadata
-	)
-
-
-## 生成 dependency diagnostics 报告使用的隐藏字段、后续动作和回退说明选项。
-## [br]
-## @api private
-func _get_dependency_diagnostics_report_options() -> Dictionary:
-	return {
-		"include_subject": false,
-		"include_metadata": false,
-		"include_info_count": false,
-		"include_issue_count": false,
-		"next_actions": _get_dependency_diagnostics_next_actions(),
-		"fallback_action": "Review the first reported architecture dependency issue.",
-	}
-
-
-## 从依赖映射读取指定类别的 Array；字段不是 Array 时返回空数组。
-## [br]
-## @api private
-func _get_dependency_script_array(dependencies: Dictionary, dependency_kind: String) -> Array:
-	var raw_value: Variant = _GF_VARIANT_ACCESS_SCRIPT.get_option_value(
-		dependencies,
-		dependency_kind,
-		[]
-	)
-	if raw_value is Array:
-		var dependency_scripts: Array = raw_value
-		return dependency_scripts
-	return []
-
-
 ## 仅当 Variant 是 Object 时返回其对象引用，否则返回 null。
 ## [br]
 ## @api private
@@ -3678,42 +3529,6 @@ func _get_scene_tree_or_null() -> SceneTree:
 		var scene_tree: SceneTree = main_loop
 		return scene_tree
 	return null
-
-
-## 将各类依赖脚本列表转换为可读调试键，并保留 models/systems/utilities/factories 四类键。
-## [br]
-## @api private
-func _dependency_map_to_keys(dependencies: Dictionary) -> Dictionary:
-	return {
-		"models": _script_array_to_debug_keys(_get_dependency_script_array(dependencies, "models")),
-		"systems": _script_array_to_debug_keys(_get_dependency_script_array(dependencies, "systems")),
-		"utilities": _script_array_to_debug_keys(_get_dependency_script_array(dependencies, "utilities")),
-		"factories": _script_array_to_debug_keys(_get_dependency_script_array(dependencies, "factories")),
-	}
-
-
-## 忽略非 Script 项，收集脚本调试键并排序后返回。
-## [br]
-## @api private
-func _script_array_to_debug_keys(scripts: Array) -> PackedStringArray:
-	var result: PackedStringArray = PackedStringArray()
-	for script_variant: Variant in scripts:
-		if not script_variant is Script:
-			continue
-		var script: Script = script_variant
-		_append_packed_string(
-			result,
-			_get_script_debug_key(script)
-		)
-	result.sort()
-	return result
-
-
-## 向 PackedStringArray 追加字符串；调用者不使用 append 的返回值。
-## [br]
-## @api private
-func _append_packed_string(target: PackedStringArray, value: String) -> void:
-	var _added: bool = target.append(value)
 
 
 ## 实例和方法均可用时按 arguments 调用该方法；否则直接返回。
@@ -4069,42 +3884,6 @@ func _get_architecture_debug_key(architecture: GFArchitecture) -> String:
 	return "GFArchitecture:%d" % architecture.get_instance_id()
 
 
-## 将已知复数依赖类别转换为单数名称，未知类别统一返回 dependency。
-## [br]
-## @api private
-func _dependency_kind_to_singular(dependency_kind: String) -> String:
-	match dependency_kind:
-		"models":
-			return "model"
-		"systems":
-			return "system"
-		"utilities":
-			return "utility"
-		"factories":
-			return "factory"
-		_:
-			return "dependency"
-
-
-## 返回依赖诊断 issue kind 到建议修复动作的静态映射。
-## [br]
-## @api private
-func _get_dependency_diagnostics_next_actions() -> Dictionary:
-	return {
-		"missing_model_dependency": "Register the required Model locally or in an allowed parent architecture.",
-		"missing_system_dependency": "Register the required System locally or in an allowed parent architecture.",
-		"missing_utility_dependency": "Register the required Utility locally or in an allowed parent architecture.",
-		"missing_factory_dependency": "Register the required factory before the dependent module requests it.",
-		"stale_alias_dependency": "Repair or remove the stale local alias before resolving the dependency.",
-		"ambiguous_dependency": "Register an explicit alias that selects one local implementation.",
-		"dependency_parent_chain_cycle": "Repair the architecture parent chain before compiling lifecycle dependencies.",
-		"dependency_cycle": "Remove the local lifecycle dependency cycle.",
-		"invalid_dependency_hook_return": "Return Array[Script] from the typed dependency hook.",
-		"invalid_dependency_type": "Declared dependencies should contain only Script values.",
-		"invalid_dependency_resolution": "Repair the dependency resolver contract before initialization.",
-	}
-
-
 ## 清除项目 installer 的已应用与运行标志；原先处于运行态时发出完成信号。
 ## [br]
 ## @api private
@@ -4255,7 +4034,7 @@ func _collect_module_debug_state(registry: Dictionary) -> Dictionary:
 			_tick_scheduler.get_module_debug_fields(instance),
 			true
 		)
-		result[_get_script_debug_key(script_cls, instance)] = module_state
+		result[GFArchitectureDependencyDiagnostics.script_debug_key(script_cls, instance)] = module_state
 	return result
 
 
@@ -4289,8 +4068,8 @@ func _collect_binding_registry_diagnostics(
 		)
 		entries.append(
 			{
-				"script": _get_script_debug_key(script_cls, instance),
-				"instance": _get_instance_debug_key(instance),
+				"script": GFArchitectureDependencyDiagnostics.script_debug_key(script_cls, instance),
+				"instance": GFArchitectureDependencyDiagnostics.instance_debug_key(instance),
 				"valid": instance != null,
 				"stage": stage,
 				"stage_name": _get_lifecycle_stage_name(stage),
@@ -4307,8 +4086,8 @@ func _collect_binding_registry_diagnostics(
 			invalid_alias_count += 1
 		aliases.append(
 			{
-				"alias": _get_script_debug_key(alias_cls),
-				"target": _get_script_debug_key(target_cls),
+				"alias": GFArchitectureDependencyDiagnostics.script_debug_key(alias_cls),
+				"target": GFArchitectureDependencyDiagnostics.script_debug_key(target_cls),
 				"target_registered": target_registered,
 			}
 		)
@@ -4318,8 +4097,8 @@ func _collect_binding_registry_diagnostics(
 		var resolved_cls: Script = _get_dictionary_script(module_registry.assignable_cache, request_cls)
 		assignable_cache.append(
 			{
-				"request": _get_script_debug_key(request_cls),
-				"resolved": _get_script_debug_key(resolved_cls),
+				"request": GFArchitectureDependencyDiagnostics.script_debug_key(request_cls),
+				"resolved": GFArchitectureDependencyDiagnostics.script_debug_key(resolved_cls),
 				"resolved_registered": resolved_cls != null and module_registry.instances.has(resolved_cls),
 			}
 		)
@@ -4354,7 +4133,7 @@ func _collect_binding_factory_diagnostics(include_entries: bool) -> Dictionary:
 			invalid_count += 1
 		entries.append(
 			{
-				"script": _get_script_debug_key(script_cls),
+				"script": GFArchitectureDependencyDiagnostics.script_debug_key(script_cls),
 				"valid": binding != null,
 				"lifetime": lifetime,
 				"lifetime_name": _get_binding_lifetime_name(lifetime),
@@ -4600,7 +4379,7 @@ func _collect_factory_debug_state() -> Dictionary:
 				&"lifetime",
 				-1
 			)
-		result[_get_script_debug_key(script_cls)] = {
+		result[GFArchitectureDependencyDiagnostics.script_debug_key(script_cls)] = {
 			"lifetime": lifetime,
 			"lifetime_name": _get_binding_lifetime_name(lifetime),
 			"valid": binding != null,
@@ -4652,36 +4431,6 @@ func _validate_factory_lifetime(lifetime: int, context: String) -> bool:
 		% [context, str(lifetime)]
 	)
 	return false
-
-
-## 优先返回全局类名或脚本资源路径；缺少脚本键时回退实例脚本路径/instance id，均不可用时返回空串。
-## [br]
-## @api private
-func _get_script_debug_key(script_cls: Script, instance: Object = null) -> String:
-	if script_cls != null:
-		var global_name: StringName = script_cls.get_global_name()
-		if global_name != &"":
-			return String(global_name)
-		if not script_cls.resource_path.is_empty():
-			return script_cls.resource_path
-	if instance != null:
-		var instance_script: Script = _get_instance_script(instance)
-		if instance_script != null and not instance_script.resource_path.is_empty():
-			return instance_script.resource_path
-		return "Instance:%d" % instance.get_instance_id()
-	return ""
-
-
-## 返回实例脚本的调试键；实例为空时为 null，缺少脚本键时使用 instance id。
-## [br]
-## @api private
-func _get_instance_debug_key(instance: Object) -> String:
-	if instance == null:
-		return "null"
-	var script: Script = _get_instance_script(instance)
-	if script != null:
-		return _get_script_debug_key(script, instance)
-	return "Instance:%d" % instance.get_instance_id()
 
 
 ## 为存档获取 Model 键：优先使用非空 get_save_key()，其次使用 class_name；都不可用时记录错误并返回空串。
@@ -4961,7 +4710,7 @@ func _register_initialized_module(
 	if existing_key != null:
 		push_error(
 			"[GFArchitecture][architecture.transaction_instance_already_registered] %s failed: the same instance is already registered as %s."
-			% [operation_name, _get_script_debug_key(existing_key, instance),]
+			% [operation_name, GFArchitectureDependencyDiagnostics.script_debug_key(existing_key, instance),]
 		)
 		return false
 	var topology_transaction: TopologyMutation = _begin_topology_mutation(
@@ -5124,7 +4873,7 @@ func _activate_topology_candidate(
 			push_error(
 				"[GFArchitecture][architecture.hot_activation_failed] Hot module activation failed: %s.\n%s"
 				% [
-					_get_instance_debug_key(instance),
+					GFArchitectureDependencyDiagnostics.instance_debug_key(instance),
 					_GF_VARIANT_ACCESS_SCRIPT.get_option_string(
 						wait_report,
 						"reason",
@@ -5133,7 +4882,7 @@ func _activate_topology_candidate(
 				]
 			)
 	else:
-		push_error("[GFArchitecture][architecture.hot_activation_completion_null] Hot module activation failed: %s returned a null completion." % (_get_instance_debug_key(instance)))
+		push_error("[GFArchitecture][architecture.hot_activation_completion_null] Hot module activation failed: %s returned a null completion." % (GFArchitectureDependencyDiagnostics.instance_debug_key(instance)))
 	if ephemeral_tick_candidate:
 		_tick_scheduler.remove_lifecycle_candidate(instance)
 	if scope.is_active():
@@ -5319,7 +5068,7 @@ func _describe_factory_resolution_cycle(
 ## [br]
 ## @api private
 func _get_factory_resolution_script_label(script_cls: Script) -> String:
-	var label: String = _get_script_debug_key(script_cls)
+	var label: String = GFArchitectureDependencyDiagnostics.script_debug_key(script_cls)
 	if not label.is_empty():
 		return label
 	if script_cls != null:
@@ -5815,7 +5564,7 @@ func _validate_candidate_plan_stability(
 		if (not previous_index.has(instance) or not candidate_index.has(instance)):
 			push_error(
 				"[GFArchitecture][architecture.active_module_missing_from_plan] %s failed: an existing active module is absent from the candidate dependency plan: %s."
-				% [context, _get_instance_debug_key(instance),]
+				% [context, GFArchitectureDependencyDiagnostics.instance_debug_key(instance),]
 			)
 			return false
 		var previous_signature: Dictionary = _variant_to_dictionary(previous_index.get(instance, {}))
@@ -5823,7 +5572,7 @@ func _validate_candidate_plan_stability(
 		if previous_signature != candidate_signature:
 			push_error(
 				"[GFArchitecture][architecture.active_module_dependency_changed] %s failed: an existing active module declaration or resolved target changed: %s; create a new Architecture to rebind it."
-				% [context, _get_instance_debug_key(instance),]
+				% [context, GFArchitectureDependencyDiagnostics.instance_debug_key(instance),]
 			)
 			return false
 	return true
@@ -6239,7 +5988,7 @@ func _advance_lifecycle_plan_to_stage(
 			):
 				_fail_initialization(
 					"[GFArchitecture][architecture.lifecycle_stage_incomplete] Lifecycle stage progression failed: %s did not complete stage=%d."
-					% [_get_instance_debug_key(instance), target_stage,],
+					% [GFArchitectureDependencyDiagnostics.instance_debug_key(instance), target_stage,],
 					lifecycle_serial
 				)
 			return false
@@ -6284,7 +6033,7 @@ func _activate_lifecycle_plan(
 		var completion: GFAsyncCompletion = _call_module_begin_activation(instance, _activation_scope)
 		if completion == null:
 			_fail_initialization(
-				"[GFArchitecture][architecture.activation_completion_null] Activation failed: %s returned a null completion." % (_get_instance_debug_key(instance)),
+				"[GFArchitecture][architecture.activation_completion_null] Activation failed: %s returned a null completion." % (GFArchitectureDependencyDiagnostics.instance_debug_key(instance)),
 				lifecycle_serial
 			)
 			return false
@@ -6316,7 +6065,7 @@ func _activate_lifecycle_plan(
 			)
 			_fail_initialization(
 				"[GFArchitecture][architecture.activation_failed] Activation failed: %s.\n%s"
-				% [_get_instance_debug_key(instance), failure_reason,],
+				% [GFArchitectureDependencyDiagnostics.instance_debug_key(instance), failure_reason,],
 				lifecycle_serial
 			)
 			return false
@@ -6772,7 +6521,7 @@ func _quiesce_active_modules(cancellation_token: GFCancellationToken, deadline_m
 			if top_reason.is_empty():
 				top_reason = (
 					"%s failed to quiesce: %s"
-					% [_get_instance_debug_key(instance), module_reason,]
+					% [GFArchitectureDependencyDiagnostics.instance_debug_key(instance), module_reason,]
 				)
 	if cancellation_token != null and cancellation_token.is_cancel_requested():
 		top_status = "cancelled"
@@ -6825,7 +6574,7 @@ func _make_shutdown_module_entry(
 ) -> Dictionary:
 	return {
 		"kind": _get_module_label_for_instance(instance),
-		"script": _get_instance_debug_key(instance),
+		"script": GFArchitectureDependencyDiagnostics.instance_debug_key(instance),
 		"instance_id": instance.get_instance_id() if instance != null else 0,
 		"status": status,
 		"reason": reason,
@@ -7154,7 +6903,7 @@ func _await_module_async_init(
 			if timeout_msec >= 0 and Time.get_ticks_msec() - start_msec >= timeout_msec:
 				var timeout_reason: String = (
 					"[GFArchitecture][architecture.async_init_timeout] async_init timed out: %s exceeded %.2f seconds."
-					% [_get_instance_debug_key(instance), module_async_init_timeout_seconds]
+					% [GFArchitectureDependencyDiagnostics.instance_debug_key(instance), module_async_init_timeout_seconds]
 				)
 				step.abandon(timeout_reason)
 				_fail_initialization(timeout_reason, lifecycle_serial)
@@ -7277,7 +7026,7 @@ func _register_module_checked_in_disposal_session(
 	if existing_key != null:
 		push_error(
 			"[GFArchitecture][architecture.module_instance_already_registered] register_%s failed: the same instance is already registered as %s; a module cannot be registered under multiple script keys."
-			% [module_registry._label_key(), _get_script_debug_key(existing_key, instance),]
+			% [module_registry._label_key(), GFArchitectureDependencyDiagnostics.script_debug_key(existing_key, instance),]
 		)
 		return _REQUIRED_REGISTRATION_REJECTED_ARCHITECTURE_OWNS
 
@@ -7512,7 +7261,7 @@ func _replace_module(
 	if existing_key != null and existing_key != script_cls:
 		push_error(
 			"[GFArchitecture][architecture.replacement_instance_already_registered] replace_%s failed: the same instance is already registered as %s and cannot replace another script key."
-			% [module_registry._label_key(), _get_script_debug_key(existing_key, instance),]
+			% [module_registry._label_key(), GFArchitectureDependencyDiagnostics.script_debug_key(existing_key, instance),]
 		)
 		return false
 
@@ -7832,7 +7581,7 @@ func _quiesce_topology_module(
 		push_error(
 			"[GFArchitecture][architecture.transaction_quiesce_failed] Module topology transaction quiesce failed: %s.\n%s"
 			% [
-				_get_instance_debug_key(instance),
+				GFArchitectureDependencyDiagnostics.instance_debug_key(instance),
 				_GF_VARIANT_ACCESS_SCRIPT.get_option_string(
 					wait_report,
 					"reason",
@@ -7909,7 +7658,7 @@ func _await_replacement_module_async_init(instance: Object, lifecycle_serial: in
 			return false
 		if Time.get_ticks_msec() - start_msec >= timeout_msec:
 			var label: String = _get_module_label_for_instance(instance)
-			var instance_key: String = _get_instance_debug_key(instance)
+			var instance_key: String = GFArchitectureDependencyDiagnostics.instance_debug_key(instance)
 			step.abandon("[GFArchitecture][architecture.replacement_timeout] replace_%s timed out." % label)
 			push_error(
 				"[GFArchitecture][architecture.replacement_async_init_timeout] replace_%s timed out: %s.async_init() exceeded %.2f seconds; the previous instance was retained."
@@ -8775,7 +8524,7 @@ func _get_local_registered_instance(module_registry: ModuleRegistry, script_cls:
 func _report_strict_lookup_miss(script_cls: Script, label: String) -> void:
 	push_error(
 		"[GFArchitecture][architecture.strict_module_missing] strict_dependency_lookup: this architecture has no registered %s: %s."
-		% [label, _get_script_debug_key(script_cls),]
+		% [label, GFArchitectureDependencyDiagnostics.script_debug_key(script_cls),]
 	)
 
 
@@ -8813,8 +8562,8 @@ func _report_unresolved_alias(
 		"[GFArchitecture][architecture.alias_target_missing] get_%s(%s) failed: the alias target is not registered: %s."
 		% [
 			module_registry._label_key(),
-			_get_script_debug_key(alias_cls),
-			_get_script_debug_key(target_cls),
+			GFArchitectureDependencyDiagnostics.script_debug_key(alias_cls),
+			GFArchitectureDependencyDiagnostics.script_debug_key(target_cls),
 		]
 	)
 
@@ -8850,6 +8599,26 @@ func _find_assignable_registered_key(module_registry: ModuleRegistry, script_cls
 			% [module_registry._label_key(), script_cls.resource_path,]
 		)
 	return null
+
+
+## 单一实现家族使用协议的直接子类作为查询键，包含尚待安装目标的别名。多族使用协议本身。
+## [br]
+## @api private
+func _get_local_utility_protocol_key(registry: ModuleRegistry, protocol: Script) -> Script:
+	if registry._has_direct(protocol) or registry.aliases.has(protocol):
+		return protocol
+	var family: Script = null
+	for keys: Dictionary in [registry.instances, registry.aliases]:
+		for key: Script in keys:
+			if not GFScriptTypeInspector.script_extends_or_equals(key, protocol):
+				continue
+			var candidate: Script = key
+			while candidate.get_base_script() != protocol:
+				candidate = candidate.get_base_script()
+			if family != null and family != candidate:
+				return protocol
+			family = candidate
+	return family
 
 
 ## 任一直接注册脚本可赋值给请求脚本时返回 true。
@@ -9176,309 +8945,6 @@ class TopologyMutation:
 		_script_cls = p_script_cls
 		_candidate = p_candidate
 		_previous = p_previous
-
-
-## DependencyDiagnosticsReport: 架构依赖诊断报告构建器。
-## [br]
-## @api framework_internal
-## [br]
-## @layer kernel/core
-class DependencyDiagnosticsReport:
-	extends RefCounted
-
-
-	# --- 常量 ---
-
-	## 读取诊断选项和条目中 Variant 字段的类型收窄辅助脚本。
-	## [br]
-	## @api private
-	const _GF_VARIANT_ACCESS_SCRIPT = preload("res://addons/gf/kernel/core/gf_variant_access.gd")
-
-
-	# --- 公共变量 ---
-
-	## 诊断报告主体名称。
-	## [br]
-	## @api framework_internal
-	var subject: String = ""
-
-	## 诊断条目列表。
-	## [br]
-	## @api framework_internal
-	## [br]
-	## @schema issues: Array of Dictionary dependency diagnostic entries.
-	var issues: Array[Dictionary] = []
-
-
-	# --- Godot 生命周期方法 ---
-
-	## 保存报告主体名称，后续摘要在空名称时使用默认主体。
-	## [br]
-	## @api private
-	func _init(p_subject: String = "") -> void:
-		subject = p_subject
-
-
-	# --- 框架内部方法 ---
-
-	## 添加一个 warning 级别的依赖诊断条目。
-	## [br]
-	## @api framework_internal
-	## [br]
-	## @param kind: 诊断类型。
-	## [br]
-	## @param message: 面向维护者的诊断说明。
-	## [br]
-	## @param key: 可选的关联键，例如脚本类、别名或设置名。
-	## [br]
-	## @schema key: Variant diagnostic key stored unchanged when present.
-	## [br]
-	## @param path: 可选的关联资源路径。
-	## [br]
-	## @param metadata: 可选的附加诊断数据。
-	## [br]
-	## @schema metadata: Dictionary copied into the metadata field when not empty.
-	## [br]
-	## @return 新增的诊断条目。
-	## [br]
-	## @schema return: Dictionary issue entry appended to issues.
-	func add_warning(
-		kind: StringName,
-		message: String,
-		key: Variant = null,
-		path: String = "",
-		metadata: Dictionary = {}
-	) -> Dictionary:
-		return _add_issue(
-			"warning",
-			kind,
-			message,
-			key,
-			path,
-			metadata
-		)
-
-
-	## 添加一个 error 级别的依赖诊断条目。
-	## [br]
-	## @api framework_internal
-	## [br]
-	## @param kind: 诊断类型。
-	## [br]
-	## @param message: 面向维护者的诊断说明。
-	## [br]
-	## @param key: 可选的关联键，例如脚本类、别名或设置名。
-	## [br]
-	## @schema key: Variant diagnostic key stored unchanged when present.
-	## [br]
-	## @param path: 可选的关联资源路径。
-	## [br]
-	## @param metadata: 可选的附加诊断数据。
-	## [br]
-	## @schema metadata: Dictionary copied into the metadata field when not empty.
-	## [br]
-	## @return 新增的诊断条目。
-	## [br]
-	## @schema return: Dictionary issue entry appended to issues.
-	func add_error(
-		kind: StringName,
-		message: String,
-		key: Variant = null,
-		path: String = "",
-		metadata: Dictionary = {}
-	) -> Dictionary:
-		return _add_issue(
-			"error",
-			kind,
-			message,
-			key,
-			path,
-			metadata
-		)
-
-
-	## 汇总诊断条目并转换为可序列化字典。
-	## [br]
-	## @api framework_internal
-	## [br]
-	## @param additional_fields: 合并到结果中的额外字段。
-	## [br]
-	## @schema additional_fields: Dictionary copied into the output before summary fields are added.
-	## [br]
-	## @param options: 可选输出控制项，例如 include_info_count、include_issue_count、next_action。
-	## [br]
-	## @schema options: Dictionary controlling summary fields and next action text.
-	## [br]
-	## @return 诊断报告字典。
-	## [br]
-	## @schema return: Dictionary containing ok, healthy, counts, summary, next_action, and issues.
-	func to_dict(additional_fields: Dictionary = {}, options: Dictionary = {}) -> Dictionary:
-		var result: Dictionary = additional_fields.duplicate(true)
-		var error_count: int = 0
-		var warning_count: int = 0
-		var info_count: int = 0
-		var issue_counts_by_kind: Dictionary = {}
-		for issue: Dictionary in issues:
-			var severity: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(
-				issue,
-				"severity",
-				"error"
-			)
-			match severity:
-				"error":
-					error_count += 1
-				"warning":
-					warning_count += 1
-				"info":
-					info_count += 1
-
-			var kind_key: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(
-				issue,
-				"kind",
-				"unknown"
-			)
-			issue_counts_by_kind[kind_key] = (
-				_GF_VARIANT_ACCESS_SCRIPT.get_option_int(
-					issue_counts_by_kind,
-					kind_key,
-					0
-				)
-				+ 1
-			)
-
-		var include_info_count: bool = _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
-			options,
-			"include_info_count",
-			true
-		)
-		var include_issue_count: bool = _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
-			options,
-			"include_issue_count",
-			true
-		)
-		result["ok"] = error_count == 0
-		result["healthy"] = error_count == 0 and warning_count == 0
-		result["error_count"] = error_count
-		result["warning_count"] = warning_count
-		if include_info_count:
-			result["info_count"] = info_count
-		if include_issue_count:
-			result["issue_count"] = issues.size()
-		result["issue_counts_by_kind"] = issue_counts_by_kind
-		result["summary"] = _make_summary(error_count, warning_count)
-		result["next_action"] = _get_next_action(options)
-		result["issues"] = issues.duplicate(true)
-		return result
-
-
-	# --- 私有/辅助方法 ---
-
-	## 构造并追加诊断条目；key 保留原值，非空 metadata 深复制，返回的是列表中同一个条目字典。
-	## [br]
-	## @api private
-	func _add_issue(
-		severity: String,
-		kind: StringName,
-		message: String,
-		key: Variant,
-		path: String,
-		metadata: Dictionary
-	) -> Dictionary:
-		var issue: Dictionary = {
-			"severity": severity,
-			"kind": String(kind),
-			"message": message,
-		}
-		if key != null:
-			issue["key"] = key
-		if not path.is_empty():
-			issue["path"] = path
-		if not metadata.is_empty():
-			issue["metadata"] = metadata.duplicate(true)
-		issues.append(issue)
-		return issue
-
-
-	## 按错误优先、其次警告的顺序生成主体摘要，空主体使用默认名称。
-	## [br]
-	## @api private
-	func _make_summary(error_count: int, warning_count: int) -> String:
-		var label: String = subject
-		if label.is_empty():
-			label = "Validation report"
-		if error_count > 0:
-			return (
-				"%s has %d error(s) and %d warning(s)."
-				% [
-					label,
-					error_count,
-					warning_count,
-				]
-			)
-		if warning_count > 0:
-			return (
-				"%s has %d warning(s)."
-				% [label, warning_count]
-			)
-		return "%s is healthy." % label
-
-
-	## 优先选最高严重性问题对应的行动，兼容 String 和 StringName 键；无问题返回 no_action。
-	## [br]
-	## @api private
-	func _get_next_action(options: Dictionary) -> String:
-		var next_actions: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.get_option_dictionary(
-			options,
-			"next_actions",
-			{}
-		)
-		var fallback_action: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(
-			options,
-			"fallback_action",
-			"Review the first reported issue."
-		)
-		var no_action: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(
-			options,
-			"no_action",
-			"No action required."
-		)
-		var issue: Dictionary = _get_first_issue_by_priority()
-		if issue.is_empty():
-			return no_action
-		var kind_key: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(
-			issue,
-			"kind",
-			"unknown"
-		)
-		if next_actions.has(kind_key):
-			return _GF_VARIANT_ACCESS_SCRIPT.to_text(next_actions[kind_key])
-		var kind_name: StringName = StringName(kind_key)
-		if next_actions.has(kind_name):
-			return _GF_VARIANT_ACCESS_SCRIPT.to_text(next_actions[kind_name])
-		return fallback_action
-
-
-	## 优先返回首个 error，其次首个 warning，再取首条其他问题；无问题返回空字典。
-	## [br]
-	## @api private
-	func _get_first_issue_by_priority() -> Dictionary:
-		for issue: Dictionary in issues:
-			if _GF_VARIANT_ACCESS_SCRIPT.get_option_string(
-				issue,
-				"severity",
-				""
-			) == "error":
-				return issue
-		for issue: Dictionary in issues:
-			if _GF_VARIANT_ACCESS_SCRIPT.get_option_string(
-				issue,
-				"severity",
-				""
-			) == "warning":
-				return issue
-		if not issues.is_empty():
-			return issues[0]
-		return {}
 
 
 ## ModuleRegistry: 架构模块注册表。

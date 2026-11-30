@@ -4,7 +4,7 @@
 
 - 路径：`addons/gf/extensions/capability/core/gf_capability_utility.gd`
 - 模块：`Capability`
-- 继承：`GFUtility`
+- 继承：`GFCapabilityRegistry`
 - API：`public`
 - 类别：运行时服务 (`runtime_service`)
 - 首次版本：`3.17.0`
@@ -45,6 +45,8 @@
 | 方法 | [`get_receivers_in_group_with`](#member-gfcapabilityutility-methods-get_receivers_in_group_with) | `func get_receivers_in_group_with( group_name: StringName, capability_type: Script, include_subclasses: bool = true ) -> Array[Object]:` |
 | 方法 | [`add_capability`](#member-gfcapabilityutility-methods-add_capability) | `func add_capability(receiver: Object, capability_type: Script) -> Object:` |
 | 方法 | [`add_required_capability`](#member-gfcapabilityutility-methods-add_required_capability) | `func add_required_capability(receiver: Object, capability_type: Script) -> Object:` |
+| 方法 | [`register_scene_child`](#member-gfcapabilityutility-methods-register_scene_child) | `func register_scene_child( receiver: Node, child: Node, capability_type: Script, renew_existing: bool = true ) -> RefCounted:` |
+| 方法 | [`unregister_scene_child`](#member-gfcapabilityutility-methods-unregister_scene_child) | `func unregister_scene_child( receiver: Node, capability_type: Script, registration: RefCounted ) -> void:` |
 | 方法 | [`add_capability_instance`](#member-gfcapabilityutility-methods-add_capability_instance) | `func add_capability_instance( receiver: Object, capability: Object, as_type: Script = null ) -> Object:` |
 | 方法 | [`adopt_capability_instance`](#member-gfcapabilityutility-methods-adopt_capability_instance) | `func adopt_capability_instance( receiver: Object, capability: Object, as_type: Script = null ) -> Object:` |
 | 方法 | [`add_scene_capability`](#member-gfcapabilityutility-methods-add_scene_capability) | `func add_scene_capability( receiver: Node, scene: PackedScene, as_type: Script = null ) -> Object:` |
@@ -645,6 +647,51 @@ func add_required_capability(receiver: Object, capability_type: Script) -> Objec
 | `capability_type` | 要查询、添加或移除的能力脚本类型。 |
 
 返回：已挂载或复用的能力实例；失败时返回 null。
+
+<a id="member-gfcapabilityutility-methods-register_scene_child"></a>
+
+### `register_scene_child`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func register_scene_child( receiver: Node, child: Node, capability_type: Script, renew_existing: bool = true ) -> RefCounted:
+```
+
+为场景容器登记子节点并取得注销凭证。同一实例再次显式登记时以新凭证为准。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `receiver` | 子能力所属的节点。 |
+| `child` | 要登记的场景子节点。 |
+| `capability_type` | 子节点的能力键。 |
+| `renew_existing` | 默认为 true，再次登记时换发凭证。容器扫描传 false，仅认领空闲的子节点。 |
+
+返回：与本次登记关联的凭证，登记失败或已有其他持票人且未请求换发时返回 null。
+
+<a id="member-gfcapabilityutility-methods-unregister_scene_child"></a>
+
+### `unregister_scene_child`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func unregister_scene_child( receiver: Node, capability_type: Script, registration: RefCounted ) -> void:
+```
+
+注销本服务发放且仍匹配当前登记的凭证。其他能力仍依赖该实例时，最后一个依赖者退出后完成注销。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `receiver` | 子能力所属的节点。 |
+| `capability_type` | 已登记的子能力键。 |
+| `registration` | 原登记凭证。 |
 
 <a id="member-gfcapabilityutility-methods-add_capability_instance"></a>
 

@@ -132,7 +132,7 @@ var _runtime_ref: WeakRef = null
 ## 保存本次 session 使用的维度专用 body adapter。
 ## [br]
 ## @api private
-var _body_adapter: Resource = null
+var _body_adapter: GFProjectileBodyAdapter = null
 
 ## 累计有效帧时长，以秒为单位。
 ## [br]
@@ -368,7 +368,7 @@ func activate_for_framework(
 	generation: int,
 	instance_root: Node,
 	runtime: Node,
-	body_adapter: Resource,
+	body_adapter: GFProjectileBodyAdapter,
 	metadata: Dictionary
 ) -> Error:
 	if (
@@ -542,12 +542,7 @@ func _stop_body_once() -> void:
 		or not is_instance_valid(_body_adapter)
 	):
 		return
-	if _dimension == Dimension.TWO_D and _body_adapter is GFProjectileBodyAdapter2D:
-		var adapter_2d: GFProjectileBodyAdapter2D = _body_adapter
-		var _stop_result_2d: Variant = adapter_2d.stop(root)
-	elif _dimension == Dimension.THREE_D and _body_adapter is GFProjectileBodyAdapter3D:
-		var adapter_3d: GFProjectileBodyAdapter3D = _body_adapter
-		var _stop_result_3d: Variant = adapter_3d.stop(root)
+	var _stopped: RefCounted = _body_adapter.stop(root)
 
 
 ## 从弱引用取回仍存活且未排队删除的节点。
