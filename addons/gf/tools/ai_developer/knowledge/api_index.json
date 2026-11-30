@@ -2,8 +2,8 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "7ed324e5c1b35f68c6d1a44d4efa2290d38277b04463b09a1e2ac8b565d30d4c",
-  "class_count": 927,
+  "source_digest": "f507cf28d046c94a56f055fd9aaa142f314121b4186fc247ed804f6f446039c6",
+  "class_count": 929,
   "autoload_count": 1,
   "package_count": 63,
   "packages": [
@@ -25298,6 +25298,137 @@
           "name": "match_ids",
           "signature": "static func match_ids( previous_ids: PackedInt64Array, previous_count: int, current_ids: PackedInt64Array, current_count: int ) -> GFDataBatchRowMatch",
           "summary": "按精确的有符号 64 位 ID 同步匹配两列。两侧的有效 ID 各自唯一，允许任意行序和负 ID。",
+          "visibility": "public"
+        }
+      ]
+    },
+    "GFDataBatchRowQuery": {
+      "owner_kind": "class",
+      "extends": "RefCounted",
+      "module": "extensions/data_batch",
+      "package_id": "gf.extension.data_batch",
+      "path": "addons/gf/extensions/data_batch/runtime/gf_data_batch_row_query.gd",
+      "summary": "GFDataBatchRowQuery: 在项目提供的有序候选和整数列上执行同步成员筛选、关系分组和按组限额选择。 每个实例标记一个由生产者串行管理的来源。布局、范围或资格有变时调用 invalidate。",
+      "visibility": "public",
+      "category": "runtime_service",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "const",
+          "name": "MAX_ROWS",
+          "signature": "const MAX_ROWS: int = 1_048_576",
+          "summary": "每个物理列、候选目录及关系键目录各自的最大行数。",
+          "visibility": "public"
+        },
+        {
+          "kind": "const",
+          "name": "MAX_GROUPS",
+          "signature": "const MAX_GROUPS: int = 65_536",
+          "summary": "稠密组号的数量上限。",
+          "visibility": "public"
+        },
+        {
+          "kind": "const",
+          "name": "MAX_RELATIONS",
+          "signature": "const MAX_RELATIONS: int = 8",
+          "summary": "一次最早分组可读取的最多关系列数。",
+          "visibility": "public"
+        },
+        {
+          "kind": "const",
+          "name": "DEFAULT_WORK_BYTES",
+          "signature": "const DEFAULT_WORK_BYTES: int = 32 * 1024 * 1024",
+          "summary": "每次查询的默认临时及输出数值载荷预算。调用方的输入、历史结果与分配器开销单独计量。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "create",
+          "signature": "static func create(use_native: bool = true, max_work_bytes: int = DEFAULT_WORK_BYTES) -> GFDataBatchRowQuery",
+          "summary": "创建属于一个生产者的查询执行器。直接 new() 使用同样的默认预算并固定使用脚本。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "uses_native",
+          "signature": "func uses_native() -> bool",
+          "summary": "查询当前调用线程是否可使用此实例已连接的原生服务。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "invalidate",
+          "signature": "func invalidate() -> void",
+          "summary": "推进来源修订。生产者改变行布局、权限、资格或影响查询输入的值后，在下一次读取前调用。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "is_current",
+          "signature": "func is_current(selection: GFDataBatchRowSelection) -> bool",
+          "summary": "验证成功结果属于此实例的当前修订。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "validate_current",
+          "signature": "func validate_current(selection: GFDataBatchRowSelection) -> Error",
+          "summary": "在按行读取当前来源前检查选择，保留原始失败原因并区分来源或修订过期。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "select_members",
+          "signature": "func select_members( candidates: PackedInt32Array, flags: PackedInt64Array, required: int, excluded: int = 0 ) -> GFDataBatchRowSelection",
+          "summary": "保留同时具备所有必备位且没有任何排除位的行。按候选顺序输出，包含符号位在内的全部 64 位均参与判断。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "group_first",
+          "signature": "func group_first( candidates: PackedInt32Array, key_columns: Array[PackedInt32Array], key_ranks: PackedInt32Array, group_count: int, guards: Array[PackedInt32Array] = [], excluded_values: PackedInt32Array = PackedInt32Array() ) -> GFDataBatchRowSelection",
+          "summary": "将每行归入它的有效关系键所命中的最早组。组按编号升序，组内按候选顺序，未命中行略过。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "select_ranked",
+          "signature": "func select_ranked( groups: PackedInt32Array, budgets: PackedInt32Array, priorities: PackedInt64Array, tie_ids: PackedInt64Array ) -> GFDataBatchRowSelection",
+          "summary": "每组选择配额内的行。先比较有符号整数优先级，再比较完整有符号 64 位平局身份，最后比较源行号，三者都以较小者优先。结果按源行顺序输出。",
+          "visibility": "public"
+        }
+      ]
+    },
+    "GFDataBatchRowSelection": {
+      "owner_kind": "class",
+      "extends": "RefCounted",
+      "module": "extensions/data_batch",
+      "package_id": "gf.extension.data_batch",
+      "path": "addons/gf/extensions/data_batch/runtime/gf_data_batch_row_selection.gd",
+      "summary": "GFDataBatchRowSelection: 同步行查询的独立结果。行号沿用来源的物理布局，长期记录应映射为项目稳定身份。",
+      "visibility": "public",
+      "category": "value_object",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "var",
+          "name": "error",
+          "signature": "var error: Error = OK",
+          "summary": "成功（含空结果）为 OK。形状或上限错误为 ERR_INVALID_PARAMETER，行或键非法为 ERR_INVALID_DATA，工作预算或分配不足为 ERR_OUT_OF_MEMORY，原生协议失配为 FAILED。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "rows",
+          "signature": "var rows: PackedInt32Array = PackedInt32Array()",
+          "summary": "成员与关系查询返回候选物理行，配额查询返回紧凑输入的行下标。调用方独立持有此列，失败时为空。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "offsets",
+          "signature": "var offsets: PackedInt32Array = PackedInt32Array()",
+          "summary": "仅分组查询成功时含组数加一项。第 g 组占 rows 中的半开区间 [offsets[g], offsets[g + 1])。",
           "visibility": "public"
         }
       ]

@@ -7,6 +7,7 @@ func _initialize() -> void:
 	failures.append_array(preload("res://tests/native/wfc_entropy/acceptance.gd").check(expected_native))
 	failures.append_array(preload("res://tests/native/segment_visibility/acceptance.gd").check(expected_native))
 	failures.append_array(preload("res://tests/native/row_match/acceptance.gd").check(expected_native))
+	failures.append_array(preload("res://tests/native/row_query/acceptance.gd").check(expected_native))
 	if not failures.is_empty():
 		push_error(str(failures))
 		quit(1)

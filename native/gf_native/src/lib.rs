@@ -3,6 +3,7 @@ use godot::prelude::*;
 
 mod packed_gather;
 mod row_match;
+mod row_query;
 mod segment_visibility;
 mod terrain_rgb;
 mod wfc_entropy;

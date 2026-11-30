@@ -6,6 +6,8 @@
 
 ### 🚀 新增特性 (Added)
 
+- Data Batch 可在整数列上按成员位筛行、把命中行稳定地归入最早分组，并按各组配额选择排名靠前的行。支持脚本和可选 GF Native 后端。[数值选行](extensions/data-batch/index.md#numeric-row-selection)
+
 - 通知队列支持按 ID 更新等待或活动通知，保留队列位置、剩余时间和未指定的动作。展示器可订阅 `notification_updated`。[更新同一条通知](standard/utilities/runtime/debug-observability/support-notifications/notifications.md#更新同一条通知)
 - 有界 JSON 对象读取器可选择拒绝同一对象内解码后重复的成员名。默认继续保留最后一个值。[通用内核工具](kernel/index.md#通用内核工具)
 - 网络后端新增可选的房主单连接关闭接口。ENet 可立即释放指定远端的槽位，连接凭据能防止延迟关闭影响重连后的客户端。[关闭一条远端连接](extensions/network-turnbased/network-transport/backend-session.md#关闭一条远端连接)

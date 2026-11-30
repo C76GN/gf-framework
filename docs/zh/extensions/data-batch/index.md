@@ -116,6 +116,37 @@ for current_row: int in range(current.get_count()):
 
 匹配只在调用期间读取输入，结果数组由调用方独立持有。两列严格递增时顺序扫描，其他行序使用临时哈希表。两侧都至多一行时，脚本直接完成匹配。其余批次在主线程上可自动使用已安装的 GF Native 能力，通用包和工作线程使用同一契约的 GDScript 实现。该操作独立于快照发布，结果和临时索引的内存由匹配调用承担。
 
+## 按成员资格、关系或配额选行 {#numeric-row-selection}
+
+每个生产者创建一个 `GFDataBatchRowQuery`。项目先确定调用方可见的行、阶段和业务排序，再传入数值列。三个查询同步返回 `GFDataBatchRowSelection`。先检查 `error == OK`，成功时空行集也是有效结果。输入只在调用期间读取。
+
+| 方法 | 输入与结果 |
+| --- | --- |
+| `select_members(candidates, flags, required, excluded)` | 在互异的候选物理行中保留具备所有必备位、未命中任何排除位的行。全部 64 位均可使用，结果沿用候选顺序。 |
+| `group_first(candidates, key_columns, key_ranks, group_count, guards, excluded_values)` | 每个关系键映射到一个组。每行分给它命中的最小组号，同组沿用候选顺序。第 `g` 组包含 `rows[i]` 中满足 `offsets[g] <= i < offsets[g + 1]` 的行，空组两端相等。 |
+| `select_ranked(groups, budgets, priorities, tie_ids)` | 输入为已经授权且紧凑的有效行，每组按优先级、完整有符号 64 位身份、紧凑行下标升序取前 K 个。输出恢复输入顺序，零配额组不输出。 |
+
+成员与关系查询返回候选物理行，可用于采集对应来源。配额查询返回它收到的紧凑列下标。若从原批次选出物理行 `[9, 4]` 准备排名，结果 `[1]` 对应原批次物理行 `4`。采集同序紧凑列可直接用 `1`，采集原批次则先查回 `4`。
+
+输出数组可写。多个消费者共享一个结果时，应将 `rows` 和 `offsets` 作为只读列使用；需要编辑时先对相应数组调用 `duplicate()`。修订检查验证结果的来源和时点，列内容的完整性取决于持有者遵守这个约定。
+
+例如，两个读取者可以共用同一份阶段成员选择。生产者在授予或撤销资格、移动物理行、改动输入值或换源时调用 `invalidate()`。消费者要把行号用于当前列时，先向原执行器检查 `is_current(selection)`。需要区分失败原因时用 `validate_current(selection)`，其他来源或过期结果返回 `ERR_DOES_NOT_EXIST`。即使两个执行器使用相同的输入，也各有独立的修订。已冻结的阶段可以继续读取它自己保留的结果和对应列。调用时序、事件顺序、稳定身份、快照留存以及跨线程交接由项目管理。单个执行器应串行使用。
+
+```gdscript
+var query := GFDataBatchRowQuery.create()
+var chosen := query.select_ranked(
+	PackedInt32Array([0, 0, 1]), PackedInt32Array([1, 1]),
+	PackedInt64Array([5, 5, 7]), PackedInt64Array([30, 10, 20])
+)
+if chosen.error == OK and query.is_current(chosen):
+	# 第一组中身份 10 优先，第二组有一个候选。输出为 [1, 2]。
+	consume_rows(chosen.rows)
+```
+
+关系查询接受 1 至 8 个等长键列。键为 `-1` 表示无关系，`key_ranks` 中的 `group_count` 表示未命中。省略守卫即可检查所有关系。传入守卫时，每个关系有一个守卫列和一个排除值，空守卫列始终启用该关系，其余守卫在行值等于排除值时跳过该键。组号从零开始。成员及关系候选的行号越界或重复、启用的键无效、负配额会返回 `ERR_INVALID_DATA`。形状和规模错误返回 `ERR_INVALID_PARAMETER`，预算或分配不足返回 `ERR_OUT_OF_MEMORY`。失败结果的行和偏移为空。
+
+每列或候选目录上限为 1,048,576 行，最多 65,536 组。默认每次查询有 32 MiB 数值载荷预算，可用 `create(true, max_work_bytes)` 指定。设物理容量为 S、候选或紧凑输入行数为 N、组数为 G，成员、关系与配额查询分别在分配前预留 `S + 8*N`、`S + 12*N + 16*(G+1)` 和 `16*N + 16*(G+1)` 字节的上界。输入、外部保留的结果、容器头及分配器开销由其所有者计量。主线程创建的实例可使用已加载且协议匹配的 GF Native。通用包、工作线程及 `create(false)` 使用脚本实现。
+
 ## 预算的覆盖范围
 
 `max_rows` 是 1 至 2147483647 的有限上限，约束源容量及采集输出行数；只选择少数行也不能绕过源容量上限。`max_owned_bytes` 是正数，限制当前批次与待发布候选同时存活时的 Packed 数组载荷。单批载荷为 `capacity * schema.get_bytes_per_row()`；发布新批次前必须为旧当前批次和新候选留出空间。复制路径不会先进行大数组复制再发现预算不足。

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<apiCatalog schemaVersion="3" name="GF Framework" sourceRoot="addons/gf" sourceDigest="c015412b280ee1b8ef6f7ea21f305d44a338c6fae68eb861cc72934c62662c99" classCount="952" methodCount="8432" autoloadCount="1" autoloadMethodCount="65">
+<apiCatalog schemaVersion="3" name="GF Framework" sourceRoot="addons/gf" sourceDigest="4f6b90e976be5f704c6ef36c687e1ab8426e00c65f9929fad6c16456e3b3e67a" classCount="954" methodCount="8440" autoloadCount="1" autoloadMethodCount="65">
 	<module id="kernel" label="Kernel" classCount="79" methodCount="844" autoloadCount="1" autoloadMethodCount="65">
 		<class name="GFAccessGenerator" path="classes/GFAccessGenerator.xml" sourcePath="addons/gf/kernel/editor/gf_access_generator.gd" extends="RefCounted" />
 		<class name="GFArchitecture" path="classes/GFArchitecture.xml" sourcePath="addons/gf/kernel/core/gf_architecture.gd" extends="Object" />
@@ -770,11 +770,13 @@
 		<class name="GFContentPackageQueryResult" path="classes/GFContentPackageQueryResult.xml" sourcePath="addons/gf/extensions/content_package/runtime/gf_content_package_query_result.gd" extends="RefCounted" />
 		<class name="GFContentPackageUtility" path="classes/GFContentPackageUtility.xml" sourcePath="addons/gf/extensions/content_package/runtime/gf_content_package_utility.gd" extends="GFUtility" />
 	</module>
-	<module id="extensions/data_batch" label="Data Batch" classCount="6" methodCount="40" autoloadCount="0" autoloadMethodCount="0">
+	<module id="extensions/data_batch" label="Data Batch" classCount="8" methodCount="48" autoloadCount="0" autoloadMethodCount="0">
 		<class name="GFDataBatchBackend" path="classes/GFDataBatchBackend.xml" sourcePath="addons/gf/extensions/data_batch/runtime/gf_data_batch_backend.gd" extends="RefCounted" />
 		<class name="GFDataBatchNativeBackend" path="classes/GFDataBatchNativeBackend.xml" sourcePath="addons/gf/extensions/data_batch/runtime/gf_data_batch_native_backend.gd" extends="GFDataBatchBackend" />
 		<class name="GFDataBatchPublication" path="classes/GFDataBatchPublication.xml" sourcePath="addons/gf/extensions/data_batch/runtime/gf_data_batch_publication.gd" extends="RefCounted" />
 		<class name="GFDataBatchRowMatch" path="classes/GFDataBatchRowMatch.xml" sourcePath="addons/gf/extensions/data_batch/runtime/gf_data_batch_row_match.gd" extends="RefCounted" />
+		<class name="GFDataBatchRowQuery" path="classes/GFDataBatchRowQuery.xml" sourcePath="addons/gf/extensions/data_batch/runtime/gf_data_batch_row_query.gd" extends="RefCounted" />
+		<class name="GFDataBatchRowSelection" path="classes/GFDataBatchRowSelection.xml" sourcePath="addons/gf/extensions/data_batch/runtime/gf_data_batch_row_selection.gd" extends="RefCounted" />
 		<class name="GFDataBatchSchema" path="classes/GFDataBatchSchema.xml" sourcePath="addons/gf/extensions/data_batch/runtime/gf_data_batch_schema.gd" extends="RefCounted" />
 		<class name="GFDataBatchSnapshot" path="classes/GFDataBatchSnapshot.xml" sourcePath="addons/gf/extensions/data_batch/runtime/gf_data_batch_snapshot.gd" extends="RefCounted" />
 	</module>
