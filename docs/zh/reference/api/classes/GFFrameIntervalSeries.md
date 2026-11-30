@@ -15,11 +15,35 @@
 
 | 类型 | 名称 | 签名 |
 |---|---|---|
+| 枚举 | [`Boundary`](#member-gfframeintervalseries-enums-boundary) | `enum Boundary` |
 | 常量 | [`MAX_CAPACITY`](#member-gfframeintervalseries-constants-max_capacity) | `const MAX_CAPACITY: int = 65536` |
 | 方法 | [`create`](#member-gfframeintervalseries-methods-create) | `static func create(capacity: int) -> GFFrameIntervalSeries:` |
+| 方法 | [`summarize_archived`](#member-gfframeintervalseries-methods-summarize_archived) | `static func summarize_archived( intervals_us: PackedInt64Array, boundaries: PackedByteArray, window_frames: int, budget_us: int, known_missing: int = 0 ) -> Dictionary:` |
 | 方法 | [`record_interval_us`](#member-gfframeintervalseries-methods-record_interval_us) | `func record_interval_us(interval_us: int) -> bool:` |
 | 方法 | [`break_continuity`](#member-gfframeintervalseries-methods-break_continuity) | `func break_continuity(known_missing: int = 0) -> bool:` |
 | 方法 | [`summarize`](#member-gfframeintervalseries-methods-summarize) | `func summarize(window_frames: int, budget_us: int) -> Dictionary:` |
+
+## 枚举
+
+<a id="member-gfframeintervalseries-enums-boundary"></a>
+
+### `Boundary`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+enum Boundary {
+	## 本行接续上一有效间隔所在的连续段。
+	CONTINUE,
+	## 在本行之前切断连续性；有效间隔从本行开始一个新段。
+	START,
+	## 跳过本行并切断连续性，下一有效行开始新段。跳过的行不计为非法间隔。
+	SKIP,
+}
+```
+
+归档行的连续性标志，由采样时钟的所有者生成。跳过的行也会切断窗口。
 
 ## 常量
 
@@ -58,6 +82,35 @@ static func create(capacity: int) -> GFFrameIntervalSeries:
 | `capacity` | 保留的间隔数，取值 1 至 MAX_CAPACITY。 |
 
 返回：可记录的空序列。容量无效或分配失败时返回 null。
+
+<a id="member-gfframeintervalseries-methods-summarize_archived"></a>
+
+### `summarize_archived`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+static func summarize_archived( intervals_us: PackedInt64Array, boundaries: PackedByteArray, window_frames: int, budget_us: int, known_missing: int = 0 ) -> Dictionary:
+```
+
+同步汇总已采集的整数间隔。排序使用独立工作列，输入始终归调用方所有。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `intervals_us` | 按采样顺序排列的微秒间隔，最多 MAX_CAPACITY 行。非正数计为拒绝并切断窗口。 |
+| `boundaries` | 每行一个 Boundary。START 在本行前切段。SKIP 跳过本行并切段，跳过行不计为拒绝。 |
+| `window_frames` | 最慢连续窗口的正整数帧数。 |
+| `budget_us` | 非负微秒预算。 |
+| `known_missing` | 调用方根据时钟和帧编号确定的漏采总数，须非负。暂停和跳过本身不推算漏采数。 |
+
+返回：与 summarize 相同的摘要。capacity 为原始行数与 1 的较大者，evicted_count 为零。
+
+结构：
+
+- `return`: Dictionary。成功字段见 summarize。失败含 ok=false 和 error。长度、边界标记或漏采总数无效为 invalid_archive，窗口或预算无效为 invalid_query，工作列分配失败为 allocation_failed，总微秒溢出为 duration_overflow。
 
 <a id="member-gfframeintervalseries-methods-record_interval_us"></a>
 

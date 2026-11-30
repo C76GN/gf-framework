@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "f507cf28d046c94a56f055fd9aaa142f314121b4186fc247ed804f6f446039c6",
+  "source_digest": "cca9a2e76a4aa0e6a116826da82c5d1fe3a3054da5d8bdc4147d075ffeb37a71",
   "class_count": 929,
   "autoload_count": 1,
   "package_count": 63,
@@ -36872,6 +36872,13 @@
       "since": "unreleased",
       "members": [
         {
+          "kind": "enum",
+          "name": "Boundary",
+          "signature": "enum Boundary {\n\t## 本行接续上一有效间隔所在的连续段。\n\tCONTINUE,\n\t## 在本行之前切断连续性；有效间隔从本行开始一个新段。\n\tSTART,\n\t## 跳过本行并切断连续性，下一有效行开始新段。跳过的行不计为非法间隔。\n\tSKIP,\n}",
+          "summary": "归档行的连续性标志，由采样时钟的所有者生成。跳过的行也会切断窗口。",
+          "visibility": "public"
+        },
+        {
           "kind": "const",
           "name": "MAX_CAPACITY",
           "signature": "const MAX_CAPACITY: int = 65536",
@@ -36883,6 +36890,13 @@
           "name": "create",
           "signature": "static func create(capacity: int) -> GFFrameIntervalSeries",
           "summary": "创建固定容量序列并一次分配记录空间。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "summarize_archived",
+          "signature": "static func summarize_archived( intervals_us: PackedInt64Array, boundaries: PackedByteArray, window_frames: int, budget_us: int, known_missing: int = 0 ) -> Dictionary",
+          "summary": "同步汇总已采集的整数间隔。排序使用独立工作列，输入始终归调用方所有。",
           "visibility": "public"
         },
         {

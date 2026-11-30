@@ -10,7 +10,7 @@
 | [协议与扩展点](#category-protocol) | 30 | 375 | 303 |
 | [资源定义](#category-resource_definition) | 123 | 1600 | 804 |
 | [运行时句柄](#category-runtime_handle) | 65 | 1026 | 678 |
-| [值对象](#category-value_object) | 73 | 1119 | 758 |
+| [值对象](#category-value_object) | 73 | 1121 | 759 |
 | [领域模型](#category-domain_model) | 4 | 61 | 42 |
 | [事件契约](#category-event_contract) | 6 | 61 | 23 |
 | [编辑器 API](#category-editor_api) | 11 | 70 | 48 |
