@@ -9,13 +9,27 @@ extends GFSaveStoreRead
 ## @api private
 var _observed: GFStorageReadResult
 
+## 已校验的当前分区编码；底层读取的原始完整性、迁移状态和恢复凭据保存在 _observed。
+## [br]
+## @api private
+var _projection: GFStorageReadResult
+
+## 使用完整原生表示的分区标识。
+## [br]
+## @api private
+var _native_sections: Dictionary
+
 
 # --- Godot 生命周期方法 ---
 
 ## 复制并分类物理读取结果，保存精确投影与恢复所需的观察身份。
 ## [br]
 ## @api private
-func _init(observed: GFStorageReadResult) -> void:
+func _init(
+	observed: GFStorageReadResult,
+	projection: GFStorageReadResult = null,
+	native_sections: Dictionary = {}
+) -> void:
 	if observed == null:
 		super(
 			Status.FAILED,
@@ -25,6 +39,8 @@ func _init(observed: GFStorageReadResult) -> void:
 		)
 		return
 	_observed = observed.duplicate_result()
+	_projection = _observed if projection == null or projection == observed else projection
+	_native_sections = native_sections
 	var status: Status = Status.LOADED
 	if not observed.ok:
 		match observed.failure_kind:
@@ -60,7 +76,7 @@ func _init(observed: GFStorageReadResult) -> void:
 ## [br]
 ## @param document: 待绑定的已校验文档。
 func bind_document_projection_for_framework(document: GFSaveDocument) -> void:
-	document.bind_storage_json_projection_for_framework(_observed)
+	document.bind_storage_json_projection_for_framework(_projection, _native_sections)
 
 
 ## 返回恢复所需的文件观察副本。

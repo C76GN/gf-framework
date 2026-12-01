@@ -23,7 +23,7 @@ func _init(document: GFSaveDocument) -> void:
 		document.to_dict()
 	)
 	for section: GFSaveSection in document.get_sections():
-		if not section.get_storage_json_projection_for_framework().is_empty():
+		if section.has_native_slot_payload_for_framework() or not section.get_storage_json_projection_for_framework().is_empty():
 			_projected.append(section)
 
 

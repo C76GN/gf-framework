@@ -19,7 +19,13 @@ SaveGraph 的默认节点序列化器按节点类型拆分，覆盖常见场景�
 
 槽位读取保留的原始输入来源只随 Document/Section 对象副本共享，不进入 `to_dict()` / `from_dict()` 或异步 worker 协议。迁移后 payload 已改变的 section 不消费旧输入；迁移应为属性重新构建完整编码，随后按严格 apply 合同恢复。metadata 及其他 Source 的原生类型不受此属性兼容路径影响。完整文档读取示例见 [采集、应用与存储闭环](runtime-flow.md)。
 
-从 JSON 槽位读取的文档可以再次保存到 JSON 槽位，也可以先经过内存槽位。文件适配器沿用内容相同的分区在原文件中的编码，重新构建的分区和元数据使用当前文档的值。再次保存仍通过正文与摘要的同一笔事务。
+从文件槽位读取的文档可以在 JSON、BINARY 和内存槽位之间转存。例如，先用 JSON 适配器的 `load_slot()` 取得文档，再将 `get_document()` 交给 BINARY 适配器的 `save_slot()`。重新打开二进制槽位后即可应用场景，也可以再次写回 JSON。普通业务分区、自定义 Source 和元数据继续得到原生 Variant。属性中的类型化字典键、字面标记与真实引用分别按采集时的含义恢复，Resource 仍须通过白名单。
+
+二进制文件在原生值和原始 JSON 表示有差异的分区上多保存一份编码，物理字段名为 `_gf_slot_json_sections_v1`。新采集的 Graph 分区和从 BINARY 转入的原生分区写到 JSON 时，文件用 `_gf_slot_native_sections_v1` 记录这些分区的名称。普通文本键仍可直接阅读，非字符串键和字面标记使用类型化条目。普通业务值沿用目标 Storage 的 JSON 数字读取策略。应用属性时使用原始编码，因此同一字典可以同时保留整数键和与它十分接近的浮点键。两个物理字段都位于槽位正文内，随摘要一起提交，受现有校验和及字节上限约束。读取含这些字段的新文件需要更新文件适配器。已有 JSON 和二进制槽位可直接读取。
+
+来源失效或整组编码超出 JSON 遍历预算时，`save_slot()` 返回 `ERR_INVALID_DATA` 并保留目标槽位。编码与原生分区不符时，普通读取和显式恢复均返回 `ERR_FILE_CORRUPT`。应用前的 Pipeline Step 可以改写个别属性，同一序列化器中的其他属性仍按各自的原始编码恢复。
+
+业务版本升级可使用 `GFSaveMigrationRegistry` 在逻辑文档上迁移分区。直接提升底层 `GFStorageUtility.save_version` 时，JSON 槽位按分区对照迁移前后实际交付的值，二进制槽位核对分区摘要。仅补入默认字段时，两种格式都能继续使用已有编码。底层迁移改写了带编码的二进制分区时，应为受影响的属性重新生成完整编码，并移除该分区的物理编码记录。保留过时记录会使读取返回 `ERR_INVALID_DATA`。
 
 如果只需要在场景树里声明属性白名单，可以直接使用 `GFPersistPropertiesSource`。它是 `GFSaveSource` 的薄封装，内部仍使用 `GFNodePropertySerializer`，默认目标是父节点，也可以通过继承的 `target_node_path` 指向其他节点。
 

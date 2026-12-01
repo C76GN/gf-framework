@@ -38,6 +38,19 @@ class PermissiveSlotAdapter extends GFSaveSlotStorageAdapter:
 		return true
 
 
+class DelegatingMigrationStorage extends GFStorageUtility:
+	func migrate_data(
+		data: Dictionary,
+		from_version: int,
+		to_version: int
+	) -> Dictionary:
+		return super.migrate_data(
+			data,
+			from_version,
+			to_version
+		)
+
+
 func before_each() -> void:
 	_save_dir_name = "gf-save-slot-workflow-" + GFUuid.generate_v4()
 	_storage = GFStorageUtility.new()
@@ -672,6 +685,553 @@ func test_json_slot_rewrite_keeps_defaults_added_to_plain_and_typed_dictionaries
 	var actual: Dictionary = _get_slot_payload(store.load_slot(1))
 	assert_eq(actual, expected)
 	assert_true(GFVariantData.as_dictionary(actual.get("attributes")).has(Vector2(6, 7)))
+
+
+func test_binary_slot_transfer_keeps_native_sections_metadata_and_new_defaults() -> void:
+	var store: GFSaveSlotStorageAdapter = GFSaveSlotStorageAdapter.new().setup(_storage)
+	_storage.use_integrity_checksum = true
+	_storage.normalize_json_numbers = true
+	var native: Dictionary = {
+		"position": Vector2(7, 9),
+		"nested": [
+			{ "count": 2, "rounded": 2.000001 },
+		],
+	}
+	var document: GFSaveDocument = _make_slot_document(
+		native,
+		{ "position": Vector2(3, 1) }
+	)
+	assert_eq(
+		store.save_slot(0, document),
+		OK
+	)
+	var loaded: GFSaveDocument = store.load_slot(0).get_document()
+	var expected: Dictionary = GFVariantData.as_dictionary(loaded.get_section(&"game").get_payload())
+	assert_true(
+		GFVariantData.values_equal(
+			expected.get("position"),
+			Vector2(7, 9)
+		)
+	)
+	assert_eq(
+		typeof(expected["nested"][0]["rounded"]),
+		TYPE_INT
+	)
+	_storage.file_format = GFStorageCodec.Format.BINARY
+	assert_eq(
+		store.save_slot(1, loaded),
+		OK
+	)
+	_storage.default_values_for_new_keys = {
+		"sections": {
+			"game": {
+				"payload": { "extra": Vector3.ONE },
+			},
+		},
+	}
+	var transferred: GFSaveDocumentReadResult = store.load_slot(1)
+	assert_true(
+		transferred.is_successful(),
+		transferred.get_error()
+	)
+	expected["extra"] = Vector3.ONE
+	assert_eq(
+		var_to_bytes(_get_slot_payload(transferred)),
+		var_to_bytes(expected)
+	)
+	assert_true(
+		GFVariantData.values_equal(
+			transferred.get_document().get_metadata().get("position"),
+			Vector2(3, 1)
+		)
+	)
+	_storage.default_values_for_new_keys = {}
+	_storage.file_format = GFStorageCodec.Format.JSON
+	assert_eq(
+		store.save_slot(
+			2,
+			transferred.get_document()
+		),
+		OK
+	)
+	assert_eq(
+		_get_slot_payload(store.load_slot(2)),
+		expected
+	)
+
+
+func test_native_binary_dictionary_keeps_typed_keys_and_literal_markers_in_json() -> void:
+	var store: GFSaveSlotStorageAdapter = GFSaveSlotStorageAdapter.new().setup(_storage)
+	_storage.file_format = GFStorageCodec.Format.BINARY
+	var fields: Dictionary = {
+		7: "integer",
+		Vector2(4, 5): "vector",
+		"literal": GFVariantJsonCodec.variant_to_json_compatible(Vector2.ONE),
+		"hp": 5,
+	}
+	var section: GFSaveSection = GFSaveSection.new().configure(
+		&"game",
+		1,
+		fields,
+		fields
+	)
+	var document: GFSaveDocument = GFSaveDocument.new().configure(
+		&"test.save",
+		1,
+		[section],
+		fields
+	)
+	assert_eq(
+		store.save_slot(0, document),
+		OK
+	)
+	var memory: GFMemorySaveSlotStore = GFMemorySaveSlotStore.new()
+	assert_eq(
+		memory.save_slot(
+			0,
+			store.load_slot(0).get_document()
+		),
+		OK
+	)
+	var schema: GFSaveDocumentSchema = GFSaveDocumentSchema.new().configure(
+		&"test.save",
+		1,
+		{ &"game": 2 }
+	)
+	var migrations: GFSaveMigrationRegistry = GFSaveMigrationRegistry.new()
+	assert_true(migrations.register_step(SlotPayloadMigration.new()))
+	var changed: Array[GFSaveDocumentReadResult] = [
+		store.load_slot(
+			0,
+			schema,
+			migrations
+		),
+		memory.load_slot(
+			0,
+			schema,
+			migrations
+		),
+	]
+	_storage.file_format = GFStorageCodec.Format.JSON
+	assert_eq(
+		store.save_slot(
+			1,
+			memory.load_slot(0).get_document(),
+			{ "custom": fields }
+		),
+		OK
+	)
+	var reopened: GFSaveDocumentReadResult = store.load_slot(1)
+	assert_true(
+		reopened.is_successful(),
+		reopened.get_error()
+	)
+	section = reopened.get_document().get_section(&"game")
+	var records: Array[Dictionary] = [
+		_get_slot_payload(reopened),
+		reopened.get_document().get_metadata(),
+		section.get_metadata(),
+		GFVariantData.as_dictionary(store.load_slot_metadata(1).get("custom")),
+	]
+	for record: Dictionary in records:
+		assert_true(record.has(7))
+		assert_false(record.has("7"))
+		assert_true(record.has(Vector2(4, 5)))
+		assert_true(record.get("literal") is Dictionary)
+	assert_eq(
+		store.save_slot(
+			2,
+			reopened.get_document()
+		),
+		OK
+	)
+	assert_eq(
+		_get_slot_payload(store.load_slot(2)),
+		records[0]
+	)
+	for migrated: GFSaveDocumentReadResult in changed:
+		assert_true(migrated.was_migrated())
+		assert_eq(
+			store.save_slot(
+				3,
+				migrated.get_document()
+			),
+			OK
+		)
+		var updated: Dictionary = _get_slot_payload(store.load_slot(3))
+		assert_true(updated.has(7))
+		assert_false(updated.has("7"))
+		assert_true(updated.has(Vector2(4, 5)))
+		assert_eq(
+			GFVariantData.get_option_int(updated, "hit_points"),
+			5
+		)
+	_storage.save_version += 1
+	assert_true(
+		_storage.register_migration(
+			1,
+			2,
+			_replace_native_json_section
+		)
+	)
+	assert_eq(
+		_get_slot_payload(store.load_slot(1)),
+		{ "replaced": true }
+	)
+
+
+func _replace_native_json_section(
+	payload: Dictionary,
+	_from: int,
+	_to: int
+) -> Dictionary:
+	if payload.has("_gf_slot_native_sections_v1"):
+		payload["sections"]["game"]["payload"] = { "replaced": true }
+		payload["_gf_slot_native_sections_v1"] = []
+	return payload
+
+
+func test_empty_section_defaults_do_not_hide_a_stale_binary_digest() -> void:
+	var store: GFSaveSlotStorageAdapter = GFSaveSlotStorageAdapter.new().setup(_storage)
+	_storage.use_integrity_checksum = true
+	assert_eq(
+		store.save_slot(
+			0,
+			_make_slot_document({ "n": 2.000001, "position": Vector2.ONE })
+		),
+		OK
+	)
+	var loaded: GFSaveDocument = store.load_slot(0).get_document()
+	_storage.file_format = GFStorageCodec.Format.BINARY
+	assert_eq(
+		store.save_slot(1, loaded),
+		OK
+	)
+	var body_file: String = store.get_data_file_name(1)
+	var physical: Dictionary = _storage.load_data(body_file).payload
+	_storage.default_values_for_new_keys = {
+		"sections": { "game": {} },
+	}
+	var altered: Dictionary = physical.duplicate(true)
+	altered["sections"]["game"]["payload"]["n"] = 2
+	assert_eq(
+		_storage.save_data(body_file, altered),
+		OK
+	)
+	assert_eq(
+		store.load_slot(1).get_error_code(),
+		ERR_FILE_CORRUPT
+	)
+	physical["_gf_slot_json_sections_v1"]["game"]["native_sha256"] = "0".repeat(64)
+	assert_eq(
+		_storage.save_data(body_file, physical),
+		OK
+	)
+	var schema: GFSaveDocumentSchema = GFSaveDocumentSchema.new().configure(
+		&"test.save",
+		1,
+		{ &"game": 1 }
+	)
+	assert_eq(
+		store.recover_slot_document(1, schema).get_error_code(),
+		ERR_FILE_CORRUPT
+	)
+
+
+func test_mismatched_binary_encoding_is_rejected_by_slot_load_and_recovery() -> void:
+	var store: GFSaveSlotStorageAdapter = GFSaveSlotStorageAdapter.new().setup(_storage)
+	_storage.use_integrity_checksum = true
+	assert_eq(
+		store.save_slot(
+			0,
+			_make_slot_document({ "position": Vector2.ONE })
+		),
+		OK
+	)
+	var loaded: GFSaveDocument = store.load_slot(0).get_document()
+	_storage.file_format = GFStorageCodec.Format.BINARY
+	assert_eq(
+		store.save_slot(1, loaded),
+		OK
+	)
+	var body_file: String = store.get_data_file_name(1)
+	var physical: Dictionary = _storage.load_data(body_file).payload
+	physical["sections"]["game"]["payload"]["position"] = Vector2.ZERO
+	assert_eq(
+		_storage.save_data(body_file, physical),
+		OK
+	)
+	assert_eq(
+		store.load_slot(1).get_error_code(),
+		ERR_FILE_CORRUPT
+	)
+	var schema: GFSaveDocumentSchema = GFSaveDocumentSchema.new().configure(
+		&"test.save",
+		1,
+		{ &"game": 1 }
+	)
+	assert_eq(
+		store.recover_slot_document(1, schema).get_error_code(),
+		ERR_FILE_CORRUPT
+	)
+
+
+func test_combined_json_sections_over_budget_preserve_existing_binary_slot() -> void:
+	var store: GFSaveSlotStorageAdapter = GFSaveSlotStorageAdapter.new().setup(_storage)
+	var items: Array = []
+	var _resized: Error = items.resize(3500) as Error
+	var combined: GFSaveDocument = GFSaveDocument.new().configure(&"combined", 1)
+	for index: int in range(5):
+		var id: StringName = StringName("part_%s" % index)
+		var section: GFSaveSection = GFSaveSection.new().configure(
+			id,
+			1,
+			{ "items": items, "position": Vector2.ONE }
+		)
+		var part: GFSaveDocument = GFSaveDocument.new().configure(
+			&"part",
+			1,
+			[section]
+		)
+		assert_eq(
+			store.save_slot(index, part),
+			OK
+		)
+		assert_true(combined.set_section(store.load_slot(index).get_document().get_section(id)))
+	assert_true(GFResultDictionary.is_ok(combined.validate_document()))
+	_storage.file_format = GFStorageCodec.Format.BINARY
+	assert_eq(
+		store.save_slot(
+			7,
+			_make_slot_document({ "old": true }),
+			{ "label": "old" }
+		),
+		OK
+	)
+	var body: String = _storage._get_full_path(store.get_data_file_name(7))
+	var summary: String = _storage._get_full_path(store.get_metadata_file_name(7))
+	var old_body: PackedByteArray = FileAccess.get_file_as_bytes(body)
+	var old_summary: PackedByteArray = FileAccess.get_file_as_bytes(summary)
+	assert_eq(
+		store.save_slot(
+			7,
+			combined,
+			{ "label": "new" }
+		),
+		ERR_INVALID_DATA
+	)
+	assert_eq(
+		FileAccess.get_file_as_bytes(body),
+		old_body
+	)
+	assert_eq(
+		FileAccess.get_file_as_bytes(summary),
+		old_summary
+	)
+
+
+func test_binary_transfer_with_expired_source_preserves_both_destination_files() -> void:
+	var store: GFSaveSlotStorageAdapter = GFSaveSlotStorageAdapter.new().setup(_storage)
+	assert_eq(
+		store.save_slot(
+			0,
+			_make_slot_document({ "position": Vector2.ONE })
+		),
+		OK
+	)
+	var loaded: GFSaveDocument = store.load_slot(0).get_document()
+	_storage.file_format = GFStorageCodec.Format.BINARY
+	assert_eq(
+		store.save_slot(
+			1,
+			_make_slot_document({ "hp": 73 }),
+			{ "label": "old" }
+		),
+		OK
+	)
+	var body: String = _storage._get_full_path(store.get_data_file_name(1))
+	var summary: String = _storage._get_full_path(store.get_metadata_file_name(1))
+	var body_before: PackedByteArray = FileAccess.get_file_as_bytes(body)
+	var summary_before: PackedByteArray = FileAccess.get_file_as_bytes(summary)
+	var source: Dictionary = loaded.get_section(&"game").get_storage_json_projection_for_framework()
+	var observed: Variant = source.get("result")
+	assert_true(observed is GFStorageReadResult)
+	if not observed is GFStorageReadResult:
+		return
+	var observation: GFStorageReadResult = observed
+	observation.integrity_status = GFStorageReadResult.IntegrityStatus.INVALID
+	assert_eq(
+		store.save_slot(
+			1,
+			loaded,
+			{ "label": "new" }
+		),
+		ERR_INVALID_DATA
+	)
+	assert_false(body_before.is_empty())
+	assert_false(summary_before.is_empty())
+	assert_eq(
+		FileAccess.get_file_as_bytes(body),
+		body_before
+	)
+	assert_eq(
+		FileAccess.get_file_as_bytes(summary),
+		summary_before
+	)
+
+
+func test_storage_migration_preserves_unchanged_binary_sections_and_rejects_stale_encodings() -> void:
+	_assert_binary_migration_preserves_unchanged_sections()
+
+
+func test_delegated_binary_storage_migration_uses_the_defaults_applied_to_this_read() -> void:
+	_use_delegating_migration_storage()
+	_assert_binary_migration_preserves_unchanged_sections()
+
+
+func _assert_binary_migration_preserves_unchanged_sections() -> void:
+	var store: GFSaveSlotStorageAdapter = GFSaveSlotStorageAdapter.new().setup(_storage)
+	assert_eq(
+		store.save_slot(
+			0,
+			_make_slot_document({ "position": Vector2.ONE })
+		),
+		OK
+	)
+	var loaded: GFSaveDocument = store.load_slot(0).get_document()
+	_storage.file_format = GFStorageCodec.Format.BINARY
+	assert_eq(
+		store.save_slot(1, loaded),
+		OK
+	)
+	_storage.save_version += 1
+	_storage.default_values_for_new_keys = {
+		"sections": {
+			"game": {
+				"payload": { "new_field": 9 },
+			},
+		},
+	}
+	var _connected: int = _storage.data_migrated.connect(_clear_defaults_after_migration, CONNECT_ONE_SHOT)
+	var migrated: GFSaveDocumentReadResult = store.load_slot(1)
+	assert_eq(
+		GFVariantData.get_option_int(
+			_get_slot_payload(migrated),
+			"new_field"
+		),
+		9
+	)
+	assert_true(
+		migrated.is_successful(),
+		migrated.get_error()
+	)
+	assert_false(migrated.get_document().get_section(&"game").get_storage_json_projection_for_framework().is_empty())
+	assert_true(
+		_storage.register_migration(
+			1,
+			2,
+			_migrate_slot_position
+		)
+	)
+	migrated = store.load_slot(1)
+	assert_eq(
+		migrated.get_error_code(),
+		ERR_INVALID_DATA
+	)
+	assert_string_contains(
+		migrated.get_error(),
+		"Storage migration"
+	)
+
+
+func _migrate_slot_position(
+	payload: Dictionary,
+	_from: int,
+	_to: int
+) -> Dictionary:
+	if payload.has("sections"):
+		payload["sections"]["game"]["payload"]["position"] = Vector2.ZERO
+	return payload
+
+
+func test_storage_json_migration_retains_unchanged_sections_and_discards_changed_sources() -> void:
+	_assert_json_migration_preserves_unchanged_sections()
+
+
+func test_delegated_json_storage_migration_uses_the_defaults_applied_to_this_read() -> void:
+	_use_delegating_migration_storage()
+	_assert_json_migration_preserves_unchanged_sections()
+
+
+func _use_delegating_migration_storage() -> void:
+	_storage.dispose()
+	_storage = DelegatingMigrationStorage.new()
+	_storage.save_dir_name = _save_dir_name
+	_storage.init()
+
+
+func _assert_json_migration_preserves_unchanged_sections() -> void:
+	var store: GFSaveSlotStorageAdapter = GFSaveSlotStorageAdapter.new().setup(_storage)
+	assert_eq(
+		store.save_slot(
+			0,
+			_make_slot_document({ "position": Vector2.ONE })
+		),
+		OK
+	)
+	_storage.save_version += 1
+	_storage.default_values_for_new_keys = {
+		"sections": {
+			"game": {
+				"payload": { "new_field": 9 },
+			},
+		},
+	}
+	var _connected: int = _storage.data_migrated.connect(_clear_defaults_after_migration, CONNECT_ONE_SHOT)
+	var read: GFSaveDocumentReadResult = store.load_slot(0)
+	assert_true(
+		read.is_successful(),
+		read.get_error()
+	)
+	var section: GFSaveSection = read.get_document().get_section(&"game")
+	assert_false(section.get_storage_json_projection_for_framework().is_empty())
+	assert_eq(
+		GFVariantData.get_option_int(
+			_get_slot_payload(read),
+			"new_field"
+		),
+		9
+	)
+	assert_true(
+		_storage.register_migration(
+			1,
+			2,
+			_migrate_slot_position
+		)
+	)
+	read = store.load_slot(0)
+	assert_true(
+		read.is_successful(),
+		read.get_error()
+	)
+	section = read.get_document().get_section(&"game")
+	assert_true(section.get_storage_json_projection_for_framework().is_empty())
+	assert_eq(
+		GFVariantData.get_option_vector2(
+			_get_slot_payload(read),
+			"position",
+			Vector2.INF
+		),
+		Vector2.ZERO
+	)
+
+
+func _clear_defaults_after_migration(
+	_file: String,
+	_from: int,
+	_to: int
+) -> void:
+	_storage.default_values_for_new_keys.clear()
 
 
 func test_rewriting_migrated_slot_preserves_new_string_value_and_key_types() -> void:

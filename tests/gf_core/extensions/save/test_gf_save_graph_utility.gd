@@ -17,6 +17,24 @@ class MetadataPipelineStep extends GFSavePipelineStep:
 		return payload
 
 
+class IntegerPropertyStep extends GFSavePipelineStep:
+	func _before_apply_scope(
+		_scope: GFSaveScope,
+		payload: Dictionary,
+		_context: Dictionary = {}
+	) -> Variant:
+		var data: Dictionary = payload["sources"]["property"]["data"]["serializers"][0]["data"]
+		# 改写一个字段，同时调整其他字段的插入顺序。
+		var keys: Array = data.keys()
+		keys.reverse()
+		var reordered: Dictionary = {}
+		for key: Variant in keys:
+			reordered[key] = data[key]
+		reordered["value"] = 2
+		payload["sources"]["property"]["data"]["serializers"][0]["data"] = reordered
+		return payload
+
+
 class ApplyObserver extends GFSavePipelineStep:
 	var order: Array[String] = []
 	var seen: Dictionary = {}
@@ -215,6 +233,7 @@ class StoredPropertyNode extends Node2D:
 	var value: Variant = "healthy"
 	var literal_value: Variant = null
 	var resource_value: Resource = null
+	var node_value: Node = null
 
 
 class SnapshotAdmissionSource extends GFSaveSource:
@@ -247,9 +266,10 @@ class SnapshotAdmissionSource extends GFSaveSource:
 
 class NativeValueSource extends GFSaveSource:
 	var value: Vector2 = Vector2(31.0, 32.0)
+	var extra: Dictionary = {}
 
 	func _gather_save_data(_context: Dictionary = {}, _registry: GFNodeSerializerRegistry = null) -> Variant:
-		return { "value": value }
+		return { "value": value, "extra": extra }
 
 
 	func _apply_save_data(
@@ -262,6 +282,7 @@ class NativeValueSource extends GFSaveSource:
 		if not restored is Vector2:
 			return make_result(false, "Non-Property Source requires its native Vector2.")
 		value = restored
+		extra = GFVariantData.as_dictionary(dictionary.get("extra"))
 		return make_result(true)
 
 
@@ -688,8 +709,119 @@ func test_json_slot_rewrites_preserve_properties_directly_and_through_memory() -
 		await _assert_property_storage_roundtrip(
 			GFStorageCodec.Format.JSON,
 			route,
+			true,
+			false,
 			true
 		)
+
+
+func test_json_property_document_applies_after_binary_slot_transfer() -> void:
+	await _assert_property_storage_roundtrip(
+		GFStorageCodec.Format.JSON,
+		&"document",
+		false,
+		true
+	)
+
+
+func test_json_property_section_applies_after_memory_binary_and_json_slot_transfer() -> void:
+	await _assert_property_storage_roundtrip(
+		GFStorageCodec.Format.JSON,
+		&"section",
+		true,
+		true
+	)
+
+
+func test_binary_property_document_applies_after_json_slot_transfer() -> void:
+	await _assert_property_storage_roundtrip(
+		GFStorageCodec.Format.BINARY,
+		&"document",
+		false,
+		true
+	)
+
+
+func test_json_storage_version_upgrade_preserves_property_keys_through_binary_transfer() -> void:
+	for legacy: bool in [false, true]:
+		await _assert_property_storage_roundtrip(
+			GFStorageCodec.Format.JSON,
+			&"document",
+			false,
+			true,
+			legacy,
+			true
+		)
+
+
+func test_legacy_json_property_sections_apply_after_binary_and_json_slot_transfer() -> void:
+	for rewrite: bool in [false, true]:
+		await _assert_property_storage_roundtrip(
+			GFStorageCodec.Format.JSON,
+			&"section",
+			rewrite,
+			true,
+			true
+		)
+
+
+func test_property_pipeline_integer_replacement_wins_over_original_slot_number() -> void:
+	var target: StoredPropertyNode = StoredPropertyNode.new()
+	target.name = "PropertyTarget"
+	target.value = 2.000001
+	_scope.add_child(target)
+	target.position = Vector2(3, 7)
+	target.literal_value = GFVariantReferenceCodec.encode_reference(
+		target,
+		{ GFVariantReferenceCodec.OPTION_ROOT_NODE: _scope }
+	)
+	var serializer: GFNodePropertySerializer = GFNodePropertySerializer.new()
+	serializer.properties = PackedStringArray(
+		[
+			"value",
+			"position",
+			"literal_value",
+		]
+	)
+	_add_property_source(serializer)
+	var storage: GFStorageUtility = GFStorageUtility.new()
+	storage.save_dir_name = "test_property_pipeline_integer_replacement"
+	storage.init()
+	var adapter: GFSaveSlotStorageAdapter = GFSaveSlotStorageAdapter.new().setup(storage)
+	var gathered: GFSaveDocument = _utility.gather_document(_scope)
+	assert_eq(
+		adapter.save_slot(0, gathered),
+		OK
+	)
+	assert_eq(
+		storage.save_data(
+			adapter.get_data_file_name(0),
+			gathered.to_dict()
+		),
+		OK
+	)
+	var document: GFSaveDocument = adapter.load_slot(0).get_document()
+	document = _transfer_property_slot(document, storage)
+	target.position = Vector2.ZERO
+	target.literal_value = null
+	_utility.add_pipeline_step(IntegerPropertyStep.new())
+	var applied: Dictionary = _utility.apply_document(_scope, document)
+	assert_true(GFResultDictionary.is_ok(applied))
+	assert_eq(
+		typeof(target.value),
+		TYPE_INT
+	)
+	assert_true(GFVariantData.values_equal(target.value, 2))
+	assert_eq(
+		target.position,
+		Vector2(3, 7)
+	)
+	assert_true(target.literal_value is Dictionary)
+	assert_eq(
+		adapter.delete_slot(0),
+		OK
+	)
+	storage.dispose()
 
 
 func test_property_slot_migration_uses_new_prepared_data_and_rejects_unencoded_native_data() -> void:
@@ -3071,14 +3203,18 @@ func _add_property_source(serializer: GFNodePropertySerializer) -> void:
 func _assert_property_storage_roundtrip(
 	active_format: GFStorageCodec.Format,
 	document_route: StringName = &"",
-	rewrite_slot: bool = false
+	rewrite_slot: bool = false,
+	cross_format: bool = false,
+	legacy_json: bool = false,
+	bump_storage_version: bool = false
 ) -> void:
 	var architecture: GFArchitecture = GFArchitecture.new()
 	var storage: GFStorageUtility = GFStorageUtility.new()
 	storage.save_dir_name = "test_property_source_roundtrip_%d" % active_format
 	storage.codec.format = active_format
 	storage.file_format = active_format
-	storage.use_integrity_checksum = rewrite_slot
+	storage.use_integrity_checksum = rewrite_slot or cross_format
+	storage.normalize_json_numbers = cross_format
 	storage.init()
 	assert_true(await architecture.register_utility(GFStorageUtility, storage))
 	_utility.inject_dependencies(architecture)
@@ -3111,9 +3247,13 @@ func _assert_property_storage_roundtrip(
 		{ GFVariantReferenceCodec.OPTION_ROOT_NODE: _scope }
 	)
 	target.resource_value = ResourceLoader.load(resource_path)
+	target.node_value = target
+	if cross_format:
+		target.value["number_keys"] = { 2.000001: "float", 2: "int" }
+		target.value["near_vector"] = Vector2(2.000001, 3.0)
 	var expected: Dictionary = GFVariantData.as_dictionary(GFVariantData.duplicate_graph(target.value))
 	var expected_literal: Dictionary = GFVariantData.as_dictionary(GFVariantData.duplicate_graph(target.literal_value))
-	if active_format == GFStorageCodec.Format.JSON:
+	if active_format == GFStorageCodec.Format.JSON or cross_format:
 		# 字面 Dictionary 中的 JSON 数字沿用 Storage 默认 float 语义；类型标记不能被再次解释。
 		expected["literal_variant"] = JSON.parse_string(JSON.stringify(expected["literal_variant"]))
 		expected_literal = GFVariantData.as_dictionary(JSON.parse_string(JSON.stringify(expected_literal)))
@@ -3125,6 +3265,7 @@ func _assert_property_storage_roundtrip(
 			"value",
 			"literal_value",
 			"resource_value",
+			"node_value",
 		]
 	)
 	_add_property_source(serializer)
@@ -3139,6 +3280,12 @@ func _assert_property_storage_roundtrip(
 	else:
 		native_source = NativeValueSource.new()
 		native_source.source_key = &"native"
+		if cross_format and not legacy_json:
+			native_source.extra = {
+				7: "integer key",
+				Vector2(4, 5): "vector key",
+				"literal": GFVariantJsonCodec.variant_to_json_compatible(Vector2.ONE),
+			}
 		_scope.add_child(native_source)
 		var document: GFSaveDocument = _utility.gather_document(
 			_scope,
@@ -3156,6 +3303,17 @@ func _assert_property_storage_roundtrip(
 			adapter.save_slot(0, document),
 			OK
 		)
+		if legacy_json:
+			# 旧槽位将文档字典直接交给 Storage，正文没有原生分区记录。
+			assert_eq(
+				storage.save_data(
+					adapter.get_data_file_name(0),
+					document.to_dict()
+				),
+				OK
+			)
+		if bump_storage_version:
+			storage.save_version += 1
 		var loaded: GFSaveDocumentReadResult = adapter.load_slot(0)
 		assert_true(
 			loaded.is_successful(),
@@ -3169,6 +3327,8 @@ func _assert_property_storage_roundtrip(
 				OK
 			)
 			loaded_document = memory.load_slot(0).get_document()
+		if cross_format:
+			loaded_document = _transfer_property_slot(loaded_document, storage)
 		if rewrite_slot:
 			assert_eq(
 				adapter.save_slot(0, loaded_document),
@@ -3188,7 +3348,7 @@ func _assert_property_storage_roundtrip(
 		var projection: Dictionary = projected_section.get_storage_json_projection_for_framework()
 		assert_eq(
 			projection.is_empty(),
-			active_format != GFStorageCodec.Format.JSON
+			active_format != GFStorageCodec.Format.JSON and not cross_format
 		)
 		assert_true(GFSaveSection.from_dict(projected_section.to_dict()).get_storage_json_projection_for_framework().is_empty())
 		assert_true(GFSaveDocument.from_dict(loaded_document.to_dict()).get_section(section_id).get_storage_json_projection_for_framework().is_empty())
@@ -3202,11 +3362,13 @@ func _assert_property_storage_roundtrip(
 				"Section clone 必须共享同次只读来源。"
 			)
 		native_source.value = Vector2.ZERO
+		native_source.extra = {}
 	target.position = Vector2.ZERO
 	target.visible = true
 	target.value = "reset"
 	target.literal_value = "reset"
 	target.resource_value = null
+	target.node_value = null
 
 	var denied: Dictionary = _apply_property_document_route(document_route, loaded_document)
 
@@ -3218,6 +3380,7 @@ func _assert_property_storage_roundtrip(
 	var denied_value_preserved: bool = target.value == "reset"
 	assert_true(denied_value_preserved)
 	assert_null(target.resource_value)
+	assert_null(target.node_value)
 	serializer.allowed_resource_patterns = PackedStringArray([resource_path])
 
 	var restored: Dictionary = _apply_property_document_route(document_route, loaded_document)
@@ -3236,6 +3399,10 @@ func _assert_property_storage_roundtrip(
 	if restored_value is Dictionary:
 		var restored_dictionary: Dictionary = restored_value
 		assert_eq(restored_dictionary, expected)
+		if cross_format:
+			var number_keys: Dictionary = GFVariantData.as_dictionary(restored_dictionary.get("number_keys"))
+			assert_true(number_keys.has(2.000001))
+			assert_true(number_keys.has(2))
 	var restored_literal: Variant = target.literal_value
 	assert_true(restored_literal is Dictionary)
 	if restored_literal is Dictionary:
@@ -3246,9 +3413,15 @@ func _assert_property_storage_roundtrip(
 			"形似 Reference marker 的原始 Dictionary 必须仍是字面数据。"
 		)
 	assert_not_null(target.resource_value)
+	assert_same(target.node_value, target)
 	if target.resource_value != null:
 		assert_eq(target.resource_value.resource_path, resource_path)
 	if native_source != null:
+		if cross_format and not legacy_json:
+			assert_true(native_source.extra.has(7))
+			assert_false(native_source.extra.has("7"))
+			assert_true(native_source.extra.has(Vector2(4, 5)))
+			assert_true(native_source.extra.get("literal") is Dictionary)
 		assert_eq(
 			native_source.value,
 			Vector2(31.0, 32.0),
@@ -3260,6 +3433,35 @@ func _assert_property_storage_roundtrip(
 	architecture.dispose()
 	for owned_node: Node in _scope.get_children():
 		owned_node.free()
+
+
+func _transfer_property_slot(document: GFSaveDocument, source: GFStorageUtility) -> GFSaveDocument:
+	var writer: GFStorageUtility = GFStorageUtility.new()
+	var reader: GFStorageUtility = GFStorageUtility.new()
+	for transfer: GFStorageUtility in [writer, reader]:
+		transfer.save_dir_name = source.save_dir_name + "_transfer"
+		transfer.file_format = GFStorageCodec.Format.BINARY if source.file_format == GFStorageCodec.Format.JSON else GFStorageCodec.Format.JSON
+		transfer.use_integrity_checksum = true
+	writer.init()
+	var destination: GFSaveSlotStorageAdapter = GFSaveSlotStorageAdapter.new().setup(writer)
+	assert_eq(
+		destination.save_slot(0, document),
+		OK
+	)
+	writer.dispose()
+	reader.init()
+	var reopened: GFSaveSlotStorageAdapter = GFSaveSlotStorageAdapter.new().setup(reader)
+	var transferred: GFSaveDocumentReadResult = reopened.load_slot(0)
+	assert_true(
+		transferred.is_successful(),
+		transferred.get_error()
+	)
+	assert_eq(
+		reopened.delete_slot(0),
+		OK
+	)
+	reader.dispose()
+	return transferred.get_document()
 
 
 func _apply_property_document_route(route: StringName, document: GFSaveDocument) -> Dictionary:

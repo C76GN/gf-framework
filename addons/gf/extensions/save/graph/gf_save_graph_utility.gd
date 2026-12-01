@@ -293,6 +293,7 @@ func gather_section(
 		)
 	)
 	var validation: Dictionary = section.validate_section()
+	section.mark_native_slot_payload_for_framework()
 	return section if GFVariantData.get_option_bool(
 		validation,
 		"ok",
@@ -1045,6 +1046,7 @@ func _apply_scope_with_projection(
 	var projection_result: Variant = projection.get("result")
 	if projection_result is GFStorageReadResult:
 		state.json_projection = projection_result
+		state.native_projection = GFVariantData.get_option_bool(projection, "native")
 	var apply_context: Dictionary = context.duplicate()
 	var _erased: bool = apply_context.erase(GFNodePropertySerializer.PREPARED_PAYLOADS_CONTEXT_KEY)
 	var projection_path: Array = GFVariantData.get_option_array(projection, "path")
@@ -1074,29 +1076,45 @@ func _get_prepared_serializer_payloads(
 		return {}
 	var source_dictionary: Dictionary = source_data
 	var native_payloads: Array = GFVariantData.as_array(source_dictionary.get("serializers"))
+	var source_path: Array = projection_path + [
+		"sources",
+		source_key,
+		"data",
+	]
+	var delivered_source: Dictionary = state.json_projection.payload
+	for key: Variant in source_path.slice(1):
+		delivered_source = GFVariantData.as_dictionary(delivered_source.get(key))
+	var delivered_entries: Array = GFVariantData.as_array(delivered_source.get("serializers"))
 	var prepared: Array[Dictionary] = []
 	for index: int in range(native_payloads.size()):
-		var entry_path: Array = projection_path + [
-			"sources",
-			source_key,
-			"data",
-			"serializers",
-			index,
-		]
+		if index >= delivered_entries.size():
+			prepared.append({})
+			continue
+		var entry_path: Array = source_path + ["serializers", index]
 		var raw_id: Dictionary = state.json_projection.get_json_projection_value_for_framework(entry_path + ["id"])
 		if raw_id.has("error"):
 			return { "error": raw_id.get("error") }
 		var raw_data: Dictionary = state.json_projection.get_json_projection_value_for_framework(
 			entry_path + ["data"],
-			true
+			not state.native_projection
 		)
-		if raw_data.has("error"):
+		if state.native_projection and GFResultDictionary.is_ok(raw_data):
+			raw_data = GFVariantJsonCodec.json_compatible_to_variant_result(raw_data.get("value"))
+		if not GFResultDictionary.is_ok(raw_data) and raw_data.has("error"):
 			return { "error": raw_data.get("error") }
 		if not GFResultDictionary.is_ok(raw_id) or not GFResultDictionary.is_ok(raw_data):
 			prepared.append({})
 			continue
 		var decoded_id: Dictionary = GFVariantJsonCodec.json_compatible_to_variant_result(raw_id.get("value"))
-		prepared.append({ "id": decoded_id.get("value"), "data": raw_data.get("value") })
+		var delivered_entry: Dictionary = GFVariantData.as_dictionary(delivered_entries[index])
+		prepared.append(
+			{
+				"id": decoded_id.get("value"),
+				"data": raw_data.get("value"),
+				"delivered": GFVariantData.as_dictionary(delivered_entry.get("data")).duplicate(true),
+				"native": state.native_projection,
+			}
+		)
 	return { "payloads": prepared }
 
 
@@ -4045,6 +4063,11 @@ class ApplyOperationState extends RefCounted:
 	## [br]
 	## @api framework_internal
 	var json_projection: GFStorageReadResult = null
+
+	## 原生槽位的物理 JSON 会再转义一层属性片段中的字典。
+	## [br]
+	## @api framework_internal
+	var native_projection: bool = false
 
 	## 回滚捕获失败后逐层停止后续兄弟 Scope mutation；普通 apply 失败不设置此状态。
 	## [br]

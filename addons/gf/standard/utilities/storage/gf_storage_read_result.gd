@@ -150,6 +150,17 @@ var migrated: bool = false
 ## @since unreleased
 var payload_corrupt_for_framework: bool = false
 
+## 本次实际合并的默认值。文件适配器用它核对交付内容，后续读取可以使用不同设置。
+## [br]
+## @api framework_internal
+## [br]
+## @since unreleased
+var applied_defaults_for_framework: Dictionary:
+	get:
+		return _projection_defaults.duplicate(true)
+	set(value):
+		_projection_defaults = value.duplicate(true)
+
 
 # --- 私有变量 ---
 
@@ -217,6 +228,16 @@ var _captured_revision: GFStorageRevisionResult
 ## [br]
 ## @api private
 var _json_projection: Variant = null
+
+## 仅为请求原始 JSON 的跨版本同步读取保留迁移前的原生输入，供逐分区核对。
+## [br]
+## @api private
+var _json_before_migration: GFStorageReadResult
+
+## 与原始输入配对的默认字段，读取与复制期间共享该快照。
+## [br]
+## @api private
+var _projection_defaults: Dictionary = {}
 
 
 # --- 公共方法 ---
@@ -367,6 +388,8 @@ func duplicate_result() -> GFStorageReadResult:
 	copy.payload_corrupt_for_framework = payload_corrupt_for_framework
 	copy._captured_revision = _captured_revision
 	copy._json_projection = _json_projection
+	copy._json_before_migration = _json_before_migration
+	copy._projection_defaults = _projection_defaults
 	if _origin_binding_is_current():
 		var _bound: bool = copy.bind_origin_for_framework(
 			_origin_utility_id,
@@ -483,6 +506,7 @@ static func from_dict(data: Dictionary) -> GFStorageReadResult:
 ## [br]
 ## @schema document: 原始 JSON scalar、Array、Dictionary 树；循环、不完整 marker 或遍历超限不保留。
 func capture_json_projection_for_framework(document: Variant) -> void:
+	_json_before_migration = null
 	_json_projection = null
 	if not ok or not is_integrity_accepted():
 		return
@@ -491,6 +515,34 @@ func capture_json_projection_for_framework(document: Variant) -> void:
 		return
 	_make_json_projection_read_only(document)
 	_json_projection = document
+
+
+## 在迁移回调之前保留已通过完整性检查的实际解码结果，原始 JSON 树继续只读共享。
+## [br]
+## @api framework_internal
+## [br]
+## @since unreleased
+func capture_json_input_before_migration_for_framework() -> void:
+	if _json_projection != null and _json_before_migration == null:
+		_json_before_migration = duplicate_result()
+
+
+## 返回迁移前的只读来源副本，供适配器验证哪些分区可以沿用原始编码。
+## [br]
+## @api framework_internal
+## [br]
+## @since unreleased
+## [br]
+## @return: 已验收的迁移读取返回原生输入副本，其他情况返回 null。
+func get_json_input_before_migration_for_framework() -> GFStorageReadResult:
+	if (
+		not migrated
+		or not ok
+		or not is_integrity_accepted()
+		or _json_before_migration == null
+	):
+		return null
+	return _json_before_migration.duplicate_result()
 
 
 ## 按原生键或数组索引定位同次 JSON 输入；中间 Dictionary 包装只解码键，叶子 marker 保持原编码。
@@ -834,6 +886,8 @@ func _make_field_dictionary() -> Dictionary:
 ## @api private
 ## [br]
 func _clear_origin_binding() -> void:
+	_json_before_migration = null
+	_projection_defaults = {}
 	payload_corrupt_for_framework = false
 	_origin_bound = false
 	_origin_utility_id = 0

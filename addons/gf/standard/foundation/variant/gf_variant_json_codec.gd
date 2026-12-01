@@ -579,6 +579,115 @@ static func array_to_color(value: Variant, fallback: Color = Color.WHITE) -> Col
 	)
 
 
+# --- 框架内部方法 ---
+
+## 将已确认的原生值写入 JSON。普通文本键字典保持可读，类型化键和字面编码标记使用条目包装。
+## [br]
+## @api framework_internal
+## [br]
+## @since unreleased
+## [br]
+## @param value: 已通过持久化准入的原生值。
+## [br]
+## @schema value: 原生 Variant 标量或无环值树。
+## [br]
+## @return: 有界编码结果。
+## [br]
+## @schema return: Dictionary，包含 ok 以及 value 或 error。
+static func encode_native_json_for_framework(value: Variant) -> Dictionary:
+	return variant_to_json_compatible_result(
+		value,
+		{ "_native_dictionaries": true }
+	)
+
+
+## 按 Storage 的 JSON 数字策略将接近下取整值的浮点数转为整数。
+## [br]
+## @api framework_internal
+## [br]
+## @since unreleased
+## [br]
+## @param value: JSON 解析器交付的浮点数。
+## [br]
+## @return: 归一化的 int，或原始 float。
+static func normalize_json_float_for_framework(value: float) -> Variant:
+	if is_equal_approx(
+		value,
+		floorf(value)
+	):
+		return int(value)
+	return value
+
+
+## 对照完成有界 JSON 解码的值与交付值。数字归一化只作用于值，字典键保留精确类型。
+## [br]
+## @api framework_internal
+## [br]
+## @since unreleased
+## [br]
+## @param decoded: 已通过 json_compatible_to_variant_result 的无环值。
+## [br]
+## @param delivered: 对应的原生值。
+## [br]
+## @param normalize_numbers: 比较管线修改前后的原生值时传 false，要求数字类型也相同。
+## [br]
+## @schema decoded: 由严格 JSON 解码交付的 Variant 树。
+## [br]
+## @schema delivered: 同一位置的持久化 Variant 树。
+## [br]
+## @return: 结构、键和标量均相同或只发生 JSON 数字归一化时为 true。
+static func matches_json_delivery_for_framework(
+	decoded: Variant,
+	delivered: Variant,
+	normalize_numbers: bool = true
+) -> bool:
+	if decoded is Dictionary and delivered is Dictionary:
+		var fields: Dictionary = decoded
+		var current: Dictionary = delivered
+		if fields.size() != current.size():
+			return false
+		# Godot 允许用 String 查找 StringName。保留实际键以核对类型，同时忽略字典插入顺序。
+		var actual_keys: Dictionary = {}
+		for key: Variant in current:
+			actual_keys[key] = key
+		for key: Variant in fields:
+			if not actual_keys.has(key) or not matches_json_delivery_for_framework(
+				key,
+				actual_keys[key],
+				false
+			):
+				return false
+			if not matches_json_delivery_for_framework(
+				fields[key],
+				current[key],
+				normalize_numbers
+			):
+				return false
+		return true
+	if decoded is Array and delivered is Array:
+		var items: Array = decoded
+		var current_items: Array = delivered
+		if items.size() != current_items.size():
+			return false
+		for index: int in range(items.size()):
+			if not matches_json_delivery_for_framework(
+				items[index],
+				current_items[index],
+				normalize_numbers
+			):
+				return false
+		return true
+	if (
+		normalize_numbers
+		and decoded is float
+		and delivered is int
+	):
+		var number: float = decoded
+		var normalized: Variant = normalize_json_float_for_framework(number)
+		return normalized is int and GFVariantData.values_equal(normalized, delivered)
+	return typeof(decoded) == typeof(delivered) and GFVariantData.values_equal(decoded, delivered)
+
+
 # --- 私有/辅助方法 ---
 
 ## 递归把 JSON 兼容值还原为 Variant；按选项解码类型标记并检测循环和遍历限制。
@@ -1344,11 +1453,18 @@ static func _dictionary_to_json_compatible(
 	depth: int,
 	traversal_state: Dictionary
 ) -> Variant:
-	if GFVariantData.get_option_bool(
+	var use_entries: bool = GFVariantData.get_option_bool(
 		options,
 		"encode_dictionary_keys",
 		false
-	):
+	)
+	if GFVariantData.get_option_bool(options, "_native_dictionaries"):
+		use_entries = _has_reserved_marker_shape(value)
+		for key: Variant in value:
+			if not key is String:
+				use_entries = true
+				break
+	if use_entries:
 		return _make_json_typed_value(
 			"Dictionary",
 			_dictionary_entries_to_json_compatible(

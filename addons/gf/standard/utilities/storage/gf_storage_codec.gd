@@ -952,11 +952,7 @@ func _normalize_numbers(value: Variant) -> Variant:
 		return result
 	if value is float:
 		var float_value: float = value
-		if is_equal_approx(
-			float_value,
-			floorf(float_value)
-		):
-			return int(float_value)
+		return GFVariantJsonCodec.normalize_json_float_for_framework(float_value)
 	return value
 
 

@@ -19,6 +19,16 @@ extends GFSaveSlotStore
 ## @api private
 const _FILE_READ = preload("res://addons/gf/extensions/save/document/gf_save_file_read.gd")
 
+## 二进制槽位正文的可选物理字段，按分区保存原生载荷无法表达的 JSON 编码。
+## [br]
+## @api private
+const _BINARY_JSON_SECTIONS: String = "_gf_slot_json_sections_v1"
+
+## JSON 文件中按原生字典编码写入的分区。属性应用直接消费这些分区恢复后的载荷。
+## [br]
+## @api private
+const _NATIVE_JSON_SECTIONS: String = "_gf_slot_native_sections_v1"
+
 ## 验证槽位文件名是否为合法逻辑存储路径的脚本。
 ## [br]
 ## @api private
@@ -259,37 +269,66 @@ func _commit_slot(
 	metadata: Dictionary
 ) -> Error:
 	var payload: Dictionary = document.to_dict()
-	if _storage.file_format == GFStorageCodec.Format.JSON:
-		var sections: Dictionary = GFVariantData.as_dictionary(payload.get("sections"))
-		for section: GFSaveSection in document.get_sections():
-			var source: Dictionary = section.get_storage_json_projection_for_framework()
-			if source.is_empty():
-				continue
-			var observed: Variant = source.get("result")
-			if not observed is GFStorageReadResult:
+	var sections: Dictionary = GFVariantData.as_dictionary(payload.get("sections"))
+	var binary_projections: Dictionary = {}
+	var native_sections: Array[String] = []
+	var write_json: bool = _storage.file_format == GFStorageCodec.Format.JSON
+	if write_json:
+		if not _encode_native_json_field(payload, "metadata"):
+			return ERR_INVALID_DATA
+		var summary: Dictionary = GFVariantJsonCodec.encode_native_json_for_framework(metadata)
+		if not GFResultDictionary.is_ok(summary):
+			return ERR_INVALID_DATA
+		metadata = GFVariantData.as_dictionary(summary.get("value"))
+	for section: GFSaveSection in document.get_sections():
+		var section_id: String = String(section.get_section_id())
+		var record: Dictionary = GFVariantData.as_dictionary(sections.get(section_id))
+		var source: Dictionary = section.get_storage_json_projection_for_framework()
+		if write_json:
+			if not _encode_native_json_field(record, "metadata"):
 				return ERR_INVALID_DATA
-			var observation: GFStorageReadResult = observed
-			var section_id: String = String(section.get_section_id())
-			var path: Array = [
-				GFStorageCodec.PAYLOAD_KEY,
-				"sections",
-				section_id,
-				"payload",
-			]
-			if source.get("path") != path:
-				return ERR_INVALID_DATA
-			var original: Dictionary = GFVariantData.as_dictionary(observation.payload.get("sections"))
-			var record: Dictionary = GFVariantData.as_dictionary(sections.get(section_id))
-			var original_record: Dictionary = GFVariantData.as_dictionary(original.get(section_id))
-			if not original_record.has("payload") or not section.matches_payload_for_framework(original_record.get("payload")):
-				return ERR_INVALID_DATA
-			var raw: Dictionary = observation.get_json_write_projection_for_framework(
-				path,
-				record.get("payload")
-			)
-			if not GFResultDictionary.is_ok(raw):
-				return ERR_INVALID_DATA
+			if section.has_native_slot_payload_for_framework():
+				native_sections.append(section_id)
+				if source.is_empty() and not _encode_native_json_field(record, "payload"):
+					return ERR_INVALID_DATA
+		if source.is_empty():
+			continue
+		var observed: Variant = source.get("result")
+		if not observed is GFStorageReadResult:
+			return ERR_INVALID_DATA
+		var observation: GFStorageReadResult = observed
+		var path: Array = [
+			GFStorageCodec.PAYLOAD_KEY,
+			"sections",
+			section_id,
+			"payload",
+		]
+		if source.get("path") != path:
+			return ERR_INVALID_DATA
+		var original: Dictionary = GFVariantData.as_dictionary(observation.payload.get("sections"))
+		var original_record: Dictionary = GFVariantData.as_dictionary(original.get(section_id))
+		if not original_record.has("payload") or not section.matches_payload_for_framework(original_record.get("payload")):
+			return ERR_INVALID_DATA
+		var raw: Dictionary = observation.get_json_write_projection_for_framework(
+			path,
+			record.get("payload")
+		)
+		if not GFResultDictionary.is_ok(raw):
+			return ERR_INVALID_DATA
+		if write_json:
 			record["payload"] = raw.get("value")
+		elif not section.matches_payload_for_framework(raw.get("value")):
+			binary_projections[section_id] = {
+				"payload": raw.get("value"),
+				"native_sha256": _binary_payload_digest(record.get("payload")),
+				"native": section.has_native_slot_payload_for_framework(),
+			}
+	if not binary_projections.is_empty():
+		if _validated_binary_projection(sections, binary_projections).is_empty():
+			return ERR_INVALID_DATA
+		payload[_BINARY_JSON_SECTIONS] = binary_projections
+	if not native_sections.is_empty():
+		payload[_NATIVE_JSON_SECTIONS] = native_sections
 	return _storage.save_data_group({ get_data_file_name(slot_index): payload, get_metadata_file_name(slot_index): metadata })
 
 
@@ -391,7 +430,7 @@ func _list_indices() -> Array[int]:
 ## [br]
 ## @api private
 func _read_slot_files(slot_index: int, recover_document: bool) -> GFSaveStoreRead:
-	var document: GFSaveStoreRead = _FILE_READ.new(_storage.load_data_with_json_projection_for_framework(get_data_file_name(slot_index)))
+	var document: GFSaveStoreRead = _read_slot_body(slot_index)
 	if document.get_status() not in [GFSaveStoreRead.Status.LOADED, GFSaveStoreRead.Status.MISSING]:
 		return document
 	var observed: GFStorageReadResult = _storage.load_data(get_metadata_file_name(slot_index))
@@ -421,6 +460,240 @@ func _read_slot_files(slot_index: int, recover_document: bool) -> GFSaveStoreRea
 			"Slot document and metadata are incomplete."
 		)
 	return document
+
+
+## 从已验收的二进制正文恢复文件层的分区编码；逻辑文档和 Storage 迁移结果仍使用原生载荷。
+## [br]
+## @api private
+func _read_slot_body(slot_index: int) -> GFSaveStoreRead:
+	var format: GFStorageCodec.Format = _storage.file_format
+	var result: GFStorageReadResult = _storage.load_data_with_json_projection_for_framework(get_data_file_name(slot_index))
+	if (
+		result == null
+		or not result.ok
+		or not result.is_integrity_accepted()
+	):
+		return _FILE_READ.new(result)
+	if format == GFStorageCodec.Format.JSON:
+		return _read_json_slot_body(result)
+	var sections: Dictionary = GFVariantData.as_dictionary(result.payload.get("sections"))
+	var native_sections: Dictionary = {}
+	for id: Variant in sections:
+		native_sections[id] = true
+	if not result.payload.has(_BINARY_JSON_SECTIONS):
+		return _FILE_READ.new(
+			result,
+			null,
+			native_sections
+		)
+	var observed: GFStorageReadResult = result.duplicate_result()
+	var encoded: Variant = observed.payload.get(_BINARY_JSON_SECTIONS)
+	var _removed: bool = observed.payload.erase(_BINARY_JSON_SECTIONS)
+	if encoded is Dictionary:
+		var encoded_sections: Dictionary = encoded
+		if observed.migrated and encoded_sections.is_empty():
+			return _FILE_READ.new(
+				observed,
+				null,
+				native_sections
+			)
+		var defaults: Dictionary = GFVariantData.as_dictionary(result.applied_defaults_for_framework.get("sections"))
+		var tree: Dictionary = _validated_binary_projection(
+			sections,
+			encoded_sections,
+			defaults
+		)
+		if not tree.is_empty():
+			var projection: GFStorageReadResult = observed
+			if observed.migrated:
+				# 原物理观察继续报告迁移；仅为精确匹配的当前分区签发逻辑投影。
+				projection = GFStorageReadResult.new().configure_success(observed.payload)
+			projection.capture_json_projection_for_framework(tree)
+			for id: Variant in encoded_sections:
+				var entry: Dictionary = GFVariantData.as_dictionary(encoded_sections[id])
+				if not GFVariantData.get_option_bool(entry, "native"):
+					var _erased: bool = native_sections.erase(id)
+			return _FILE_READ.new(
+				observed,
+				projection,
+				native_sections
+			)
+	if observed.migrated:
+		return GFSaveStoreRead.new(
+			GFSaveStoreRead.Status.MIGRATION_FAILED,
+			{},
+			ERR_INVALID_DATA,
+			"Storage migration changed a section with a retained binary JSON encoding. Rebuild its property payload and remove the corresponding encoding."
+		)
+	return GFSaveStoreRead.new(
+		GFSaveStoreRead.Status.CORRUPT,
+		{},
+		ERR_FILE_CORRUPT,
+		"Binary slot JSON section encoding does not match the document."
+	)
+
+
+## 恢复从原生槽位转入 JSON 的分区。其余分区继续使用原始 JSON 属性编码。
+## [br]
+## @api private
+func _read_json_slot_body(result: GFStorageReadResult) -> GFSaveStoreRead:
+	if not result.payload.has(_NATIVE_JSON_SECTIONS):
+		return _finish_json_slot_read(result, {})
+	var ids: Variant = result.payload.get(_NATIVE_JSON_SECTIONS)
+	var sections: Dictionary = GFVariantData.as_dictionary(result.payload.get("sections"))
+	var native_sections: Dictionary = {}
+	if ids is Array:
+		var names: Array = ids
+		for id: Variant in names:
+			if (
+				not id is String
+				or native_sections.has(id)
+				or not sections.has(id)
+			):
+				break
+			native_sections[id] = true
+		if (
+			names.size() == native_sections.size()
+			and (
+				not names.is_empty()
+				or result.migrated
+			)
+		):
+			return _finish_json_slot_read(result, native_sections)
+	return GFSaveStoreRead.new(
+		GFSaveStoreRead.Status.CORRUPT,
+		{},
+		ERR_FILE_CORRUPT,
+		"Invalid native section list in JSON slot."
+	)
+
+
+## 比较迁移前交付的分区与迁移后的逻辑文档，只有原生值和编码模式均相同的分区能重用原始 JSON。
+## [br]
+## @api private
+func _finish_json_slot_read(result: GFStorageReadResult, native_sections: Dictionary) -> GFSaveStoreRead:
+	var prior: GFStorageReadResult = result.get_json_input_before_migration_for_framework()
+	if prior != null:
+		var original_ids: Array = GFVariantData.get_option_array(prior.payload, _NATIVE_JSON_SECTIONS)
+		prior.payload = GFVariantData.deep_merge_defaults(prior.payload, result.applied_defaults_for_framework)
+		var sections: Dictionary = GFVariantData.as_dictionary(prior.payload.get("sections"))
+		for id: Variant in sections.keys():
+			if original_ids.has(id) != native_sections.has(id):
+				var _removed: bool = sections.erase(id)
+	var observed: GFStorageReadResult = result.duplicate_result()
+	var _erased: bool = observed.payload.erase(_NATIVE_JSON_SECTIONS)
+	return _FILE_READ.new(
+		observed,
+		prior,
+		native_sections
+	)
+
+
+## 以有类型的字典条目写入原生字段，保留任意嵌套键及字面标记。
+## [br]
+## @api private
+func _encode_native_json_field(record: Dictionary, field: String) -> bool:
+	var value: Variant = record.get(field)
+	var encoded: Dictionary = GFVariantJsonCodec.encode_native_json_for_framework(value)
+	if not GFResultDictionary.is_ok(encoded):
+		return false
+	record[field] = encoded.get("value")
+	return true
+
+
+## 以单次 JSON 遍历预算校验整组编码，逐分区核对原生值和同版本读取补入的默认字段。
+## [br]
+## @api private
+func _validated_binary_projection(
+	sections: Dictionary,
+	encoded_sections: Dictionary,
+	defaults: Dictionary = {}
+) -> Dictionary:
+	if encoded_sections.is_empty():
+		return {}
+	var tree: Dictionary = {
+		GFStorageCodec.PAYLOAD_KEY: { "sections": encoded_sections },
+	}
+	var decoded: Dictionary = GFVariantJsonCodec.json_compatible_to_variant_result(tree)
+	if not GFResultDictionary.is_ok(decoded):
+		return {}
+	var document: Dictionary = GFVariantData.as_dictionary(decoded.get("value"))
+	var payload: Dictionary = GFVariantData.as_dictionary(document.get(GFStorageCodec.PAYLOAD_KEY))
+	var decoded_sections: Dictionary = GFVariantData.as_dictionary(payload.get("sections"))
+	for id: Variant in encoded_sections:
+		var wire_entry: Dictionary = GFVariantData.as_dictionary(encoded_sections[id])
+		var record: Dictionary = GFVariantData.as_dictionary(sections.get(id))
+		if (
+			not id is String
+			or wire_entry.size() != 3
+			or not wire_entry.get("native") is bool
+			or not wire_entry.has("payload")
+			or not record.has("payload")
+		):
+			return {}
+		var digest: String = GFVariantData.get_option_string(wire_entry, "native_sha256")
+		if digest.length() != 64 or not digest.is_valid_hex_number():
+			return {}
+		var entry: Dictionary = GFVariantData.as_dictionary(decoded_sections.get(id))
+		var base_value: Variant = record.get("payload")
+		if defaults.has(id):
+			var section_defaults: Dictionary = GFVariantData.as_dictionary(defaults.get(id))
+			base_value = _without_added_defaults(
+				base_value,
+				entry.get("payload"),
+				section_defaults.get("payload")
+			)
+			entry = GFVariantData.deep_merge_defaults(entry, section_defaults)
+		if digest != _binary_payload_digest(base_value):
+			return {}
+		if not GFVariantJsonCodec.matches_json_delivery_for_framework(
+			entry.get("payload"),
+			record.get("payload")
+		):
+			return {}
+	return tree
+
+
+## 只剥离本次读取新补的字典字段，已有字段保持原生值和键类型，供原存档摘要验算。
+## [br]
+## @api private
+func _without_added_defaults(
+	value: Variant,
+	original: Variant,
+	defaults: Variant
+) -> Variant:
+	if (
+		not value is Dictionary
+		or not original is Dictionary
+		or not defaults is Dictionary
+	):
+		return value
+	var current: Dictionary = value
+	var fields: Dictionary = original
+	var additions: Dictionary = defaults
+	var base: Dictionary = current.duplicate()
+	for key: Variant in additions:
+		if not current.has(key):
+			continue
+		if fields.has(key):
+			base[key] = _without_added_defaults(
+				current[key],
+				fields[key],
+				additions[key]
+			)
+		else:
+			var _erased: bool = base.erase(key)
+	return base
+
+
+## 分区摘要包含键和值的 Variant 类型，用于识别底层版本迁移后仍逐字节相同的分区。
+## [br]
+## @api private
+func _binary_payload_digest(value: Variant) -> String:
+	return GFStorageCodec.new().calculate_checksum(
+		{ "payload": value },
+		GFStorageCodec.Format.BINARY
+	)
 
 
 ## 构建槽位文件计划；失败时按 operation 记录模板错误。
