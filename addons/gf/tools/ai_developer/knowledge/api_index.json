@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "4094f568713800efb979ef5e7ea91fcd9888b239d6db61e21cc86a6e615b6867",
+  "source_digest": "21b68fb80accf3cc27d91b1a04e4fe38d5cdab799c164bfb4c7a0a59bdade55c",
   "class_count": 943,
   "autoload_count": 1,
   "package_count": 63,
@@ -77268,7 +77268,7 @@
           "kind": "func",
           "name": "flush_profile",
           "signature": "func flush_profile(profile_id: StringName, metadata: Dictionary = {}) -> GFSaveProfileOperation",
-          "summary": "等待调用时可见的最新 generation 持久化。",
+          "summary": "等待调用时的写入屏障。严格对账成功后，屏障回到最近确认写入的代次，原未知保存仍保留其终态。",
           "visibility": "public"
         },
         {

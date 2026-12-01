@@ -646,7 +646,7 @@ static func project_json_dictionary_for_framework(value: Variant) -> Dictionary:
 	return { "ok": true, "value": projected }
 
 
-## 按 Storage 的 JSON 数字策略将接近下取整值的浮点数转为整数。
+## 按 Storage 的交付策略将接近下取整值的有限浮点数转为整数。
 ## [br]
 ## @api framework_internal
 ## [br]
@@ -658,7 +658,7 @@ static func project_json_dictionary_for_framework(value: Variant) -> Dictionary:
 ## [br]
 ## @schema return: Variant，满足归一化条件时为 int，其余值为 float。
 static func normalize_json_float_for_framework(value: float) -> Variant:
-	if is_equal_approx(
+	if is_finite(value) and is_equal_approx(
 		value,
 		floorf(value)
 	):

@@ -151,14 +151,16 @@ UI 可用 `GFUILoadingUtility` 的 Lease 表达等待，并在页面销毁或等
 bootstrap、adopt、bootstrap/adopt-and-switch、mutation 和直接原语。否则磁盘可能已经
 保存候选状态，而内存又被静默改回旧状态。
 
-`GFSaveProfileReconcileLease` 初始为 waiting。此时调用 `reconcile_profile()` 只返回
-`reconcile_pending`，不会 claim `GFSaveProfileReconcileRequest`。底层 Utility 的
-generation 证据从 unknown 进入 persisted 或 failed 后，lease 才变为 ready；迟到证据
-本身仍不会自动提交、回滚或解除 fence。
+该 Profile 仍有排队或可能落盘的写入时，`GFSaveProfileReconcileLease` 保持 waiting。
+此时调用 `reconcile_profile()` 返回 `reconcile_pending`，Request 可留待稍后使用。
+全部写入停止后，lease 进入 ready。后端直接报告终态 `OUTCOME_UNKNOWN` 且没有其他写入时，
+事务可以立即交付 ready 的 lease。此时域继续隔离，等待调用方显式对账。
 
 项目随后用同一 lease 和 Request 再次调用 reconcile。Coordinator 此时才 claim Request，
 严格重读 lease 记录的 reconcile Profile；读取和全部 provider 应用成功后，才解除 fence
-并从该 Profile 重建活动身份。Request 只携带本次严格读取的 context 与 result metadata，
+并从该 Profile 重建活动身份。读取或应用失败后可凭同一 lease 重试。成功对账后，新读取与
+flush 从已采用的持久化状态开始，最近确认写入的 generation 仅在取得写入成功证据时推进。
+下一次保存继续分配新的 generation。Request 只携带本次严格读取的 context 与 result metadata，
 通过 `GFSaveProfileReconcileRequest.create()` 隔离，预算和拒绝规则与普通 Save Request 相同。
 不接受“已提交/未提交”布尔结论、可执行 patch 或恢复回调。Switch 的源 flush 结果未知时，
 reconcile Profile 固定为源 Profile，原目标不会在迟到成功后自动继续；项目需要重新发起

@@ -722,7 +722,7 @@ func save_profile(profile_id: StringName, request: GFSaveProfileRequest = null) 
 
 ## 请求异步读取、迁移、校验并应用 profile。
 ##
-## 调用时捕获当前 generation 作为写入屏障；相关保存失败时读取不会静默读取旧文件。
+## 捕获调用时的写入屏障。受管对账成功后从已采用的持久化状态读取，新的保存会建立下一道屏障。
 ## [br]
 ## @api public
 ## [br]
@@ -753,7 +753,7 @@ func load_profile(
 	)
 
 
-## 等待调用时可见的最新 generation 持久化。
+## 等待调用时的写入屏障。严格对账成功后，屏障回到最近确认写入的代次，原未知保存仍保留其终态。
 ## [br]
 ## @api public
 ## [br]
@@ -890,7 +890,7 @@ func get_sync_snapshot_for_framework(profile_id: StringName) -> Dictionary:
 		state.mode != STATE_IDLE
 		or _has_pending_operations(state)
 		or not state.detached_write_operations.is_empty()
-		or state.generation != state.persisted_generation
+		or state.barrier_generation != state.persisted_generation
 	):
 		return {}
 	var document: GFSaveDocument = GFSaveDocument.from_dict(state._sync_document)
@@ -1092,6 +1092,8 @@ func save_profile_for_manager_for_framework(
 ## [br]
 ## @param permit: claim 时返回的 opaque capability。
 ## [br]
+## @param reconcile: 域持有对账租约时设为 true，全部写入停止后严格重读并采用持久化状态。
+## [br]
 ## @schema context: Dictionary with caller-defined ephemeral operation data.
 ## [br]
 ## @schema metadata: Dictionary with caller-defined result metadata.
@@ -1101,14 +1103,16 @@ func load_profile_strict_for_manager_for_framework(
 	profile_id: StringName,
 	context: Dictionary,
 	metadata: Dictionary,
-	permit: RefCounted
+	permit: RefCounted,
+	reconcile: bool = false
 ) -> GFSaveProfileOperation:
 	return _request_load_profile(
 		profile_id,
 		context,
 		metadata,
 		permit,
-		true
+		true,
+		reconcile
 	)
 
 
@@ -1329,25 +1333,29 @@ func get_profile_descriptor_for_manager_for_framework(profile_id: StringName) ->
 ## [br]
 ## @param profile_id: Profile ID。
 ## [br]
-## @param generation: 正数目标 generation。
+## @param generation: 目标写入代次，0 表示尚未分配代次时查询 Profile 的写入状态。
 ## [br]
 ## @return payload-free evidence；Profile 或 generation 无效时为空。
 ## [br]
-## @schema return: Internal Dictionary with state, profile_id, generation, persisted_generation, status, error_code, error, and storage_request_ids fields.
+## @schema return: Internal Dictionary with state, profile_id, generation, persisted_generation, writes_pending, status, error_code, error, and storage_request_ids fields.
 func get_generation_evidence_for_framework(profile_id: StringName, generation: int) -> Dictionary:
 	var state: ProfileState = _get_state(profile_id)
-	if state == null or generation <= 0:
+	if state == null or generation < 0:
 		return {}
 	var evidence: Dictionary = {
 		"state": &"pending",
 		"profile_id": profile_id,
 		"generation": generation,
 		"persisted_generation": state.persisted_generation,
+		"writes_pending": _has_unsettled_writes(state),
 		"status": &"",
 		"error_code": int(OK),
 		"error": "",
 		"storage_request_ids": PackedInt64Array(),
 	}
+	if generation == 0:
+		evidence["state"] = &"unresolved"
+		return evidence
 	var barrier_failure: Dictionary = _get_barrier_failure(state, generation)
 	if not barrier_failure.is_empty():
 		var failure_status: StringName = GFVariantData.get_option_string_name(barrier_failure, "status")
@@ -1870,6 +1878,7 @@ func _request_save_profile(
 		_unsafe_callback_depth > 0
 		or state.memory_transaction_active
 		or _is_load_active(state)
+		or state.reconcile_load_operation != null
 	):
 		return _make_rejected_operation(
 			GFSaveProfileOperation.OPERATION_SAVE,
@@ -1923,6 +1932,7 @@ func _request_save_profile(
 	var result_metadata: Dictionary = result_metadata_value
 	_begin_processing()
 	state.generation += 1
+	state.barrier_generation = state.generation
 	var checkpoint: Dictionary = GFVariantData.get_option_dictionary(claim, "sync_checkpoint")
 	if (
 		checkpoint.is_empty()
@@ -1963,7 +1973,8 @@ func _request_load_profile(
 	context: Dictionary,
 	metadata: Dictionary,
 	managed_permit: RefCounted,
-	strict_recovery: bool
+	strict_recovery: bool,
+	reconcile: bool = false
 ) -> GFSaveProfileOperation:
 	var state: ProfileState = _get_state(profile_id)
 	_reap_expired_managed_permit_if_safe(state)
@@ -2008,6 +2019,22 @@ func _request_load_profile(
 			ERR_UNAVAILABLE,
 			"Load is disabled for this Profile."
 		)
+	if (
+		reconcile
+		and (
+			not managed_call
+			or state.managed_access != MANAGED_ACCESS_BLOCKED
+			or state.reconcile_load_operation != null
+			or _has_unsettled_writes(state)
+		)
+	):
+		return _make_rejected_operation(
+			GFSaveProfileOperation.OPERATION_LOAD,
+			profile_id,
+			GFSaveProfileResult.STATUS_BUSY,
+			ERR_BUSY,
+			"Reconciliation requires exclusive access after every write has stopped."
+		)
 	if _unsafe_callback_depth > 0 or state.memory_transaction_active:
 		return _make_rejected_operation(
 			GFSaveProfileOperation.OPERATION_LOAD,
@@ -2020,7 +2047,7 @@ func _request_load_profile(
 	var operation: GFSaveProfileOperation = _make_operation(
 		GFSaveProfileOperation.OPERATION_LOAD,
 		profile_id,
-		state.generation,
+		state.barrier_generation,
 		context,
 		metadata,
 		strict_recovery,
@@ -2029,6 +2056,8 @@ func _request_load_profile(
 	if operation.is_completed():
 		_end_processing()
 		return operation
+	if reconcile:
+		state.reconcile_load_operation = operation
 	state.load_operations.append(operation)
 	_enqueue_schedule(state)
 	_end_processing()
@@ -2098,7 +2127,7 @@ func _request_flush_profile(
 	var operation: GFSaveProfileOperation = _make_operation(
 		GFSaveProfileOperation.OPERATION_FLUSH,
 		profile_id,
-		state.generation,
+		state.barrier_generation,
 		{},
 		metadata
 	)
@@ -2216,7 +2245,7 @@ func _schedule(state: ProfileState) -> void:
 					var _removed_load: GFSaveProfileOperation = state.load_operations.pop_front()
 					state.save_turn_due = not state.save_operations.is_empty()
 					var barrier_failure: Dictionary = _get_barrier_failure(state, target_generation)
-					if not barrier_failure.is_empty():
+					if oldest_load != state.reconcile_load_operation and not barrier_failure.is_empty():
 						_complete_operation(
 							state,
 							oldest_load,
@@ -2951,6 +2980,9 @@ func _process_loaded_document(state: ProfileState, storage_result: GFSaveStoreRe
 	state._sync_content_generation = GFVariantData.get_option_int(original_checkpoint, "local_generation")
 	state._sync_confirmed_generation = state.current_generation
 	state._sync_document = document.to_dict() if state._sync_snapshot_enabled else {}
+	if state.reconcile_load_operation != null and state.current_load_operation == state.reconcile_load_operation:
+		_clear_generation_evidence_through(state, state.generation)
+		state.barrier_generation = state.persisted_generation
 	_finish_load_success(
 		state,
 		GFSaveProfileResult.STATUS_LOADED,
@@ -3402,6 +3434,8 @@ func _complete_operation(
 		GFVariantData.get_option_int(options, "preparation_work_units")
 	)
 	if operation.complete_for_framework(result):
+		if state != null and state.reconcile_load_operation == operation:
+			state.reconcile_load_operation = null
 		_pending_completion_operations.append(operation)
 
 
@@ -4321,6 +4355,13 @@ func _has_pending_save_covering_generation(state: ProfileState, target_generatio
 		if not operation.is_completed() and operation.get_requested_generation() >= target_generation:
 			return true
 	return false
+
+
+## 判断该 Profile 是否仍有排队、执行中或超时脱离的写入可能发布结果。
+## [br]
+## @api private
+func _has_unsettled_writes(state: ProfileState) -> bool:
+	return not state.detached_write_operations.is_empty() or _has_pending_save_covering_generation(state, 0)
 
 
 ## 按 generation 保存失败状态、错误、section 和复制后的请求 ID 列表。
@@ -5451,6 +5492,11 @@ class ProfileState extends RefCounted:
 	## @api framework_internal
 	var generation: int = 0
 
+	## 新读取与 flush 需要等待的代次。成功对账后采用严格重读的状态，后续保存仍按 generation 递增。
+	## [br]
+	## @api framework_internal
+	var barrier_generation: int = 0
+
 	## 已持久化 generation。
 	## [br]
 	## @api framework_internal
@@ -5500,6 +5546,11 @@ class ProfileState extends RefCounted:
 	## [br]
 	## @api framework_internal
 	var current_load_operation: GFSaveProfileOperation = null
+
+	## 已由受管域授权、等待调度或正在执行的严格对账读取。
+	## [br]
+	## @api framework_internal
+	var reconcile_load_operation: GFSaveProfileOperation = null
 
 	## 当前 IO 类型。
 	## [br]

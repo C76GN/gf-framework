@@ -471,7 +471,7 @@ func save_profile(profile_id: StringName, request: GFSaveProfileRequest = null) 
 func load_profile( profile_id: StringName, context: Dictionary = {}, metadata: Dictionary = {} ) -> GFSaveProfileOperation:
 ```
 
-请求异步读取、迁移、校验并应用 profile。 调用时捕获当前 generation 作为写入屏障；相关保存失败时读取不会静默读取旧文件。
+请求异步读取、迁移、校验并应用 profile。 捕获调用时的写入屏障。受管对账成功后从已采用的持久化状态读取，新的保存会建立下一道屏障。
 
 参数：
 
@@ -499,7 +499,7 @@ func load_profile( profile_id: StringName, context: Dictionary = {}, metadata: D
 func flush_profile(profile_id: StringName, metadata: Dictionary = {}) -> GFSaveProfileOperation:
 ```
 
-等待调用时可见的最新 generation 持久化。
+等待调用时的写入屏障。严格对账成功后，屏障回到最近确认写入的代次，原未知保存仍保留其终态。
 
 参数：
 

@@ -1173,7 +1173,8 @@ func _start_strict_load(
 		profile_id,
 		transaction.context,
 		{},
-		profile.permit
+		profile.permit,
+		transaction.stage == _STAGE_RECONCILE_LOAD
 	)
 	_observe_profile_operation(
 		domain,
@@ -3006,7 +3007,7 @@ func _create_recovery_lease(
 	return lease
 
 
-## 捕获相关 generation 和存储请求证据，登记对账租约并阻断 domain；内存状态不确定时可直接标记待对账，否则依据写入证据刷新准备状态。
+## 捕获事务请求证据，登记对账租约并阻断 domain。对账 Profile 的写入全部停止后才能开放严格读取。
 ## [br]
 ## @api private
 func _create_reconcile_fence(
@@ -3014,7 +3015,7 @@ func _create_reconcile_fence(
 	transaction: TransactionState,
 	profile_id: StringName,
 	profile_result: GFSaveProfileResult = null,
-	force_ready: bool = false
+	memory_state_uncertain: bool = false
 ) -> GFSaveProfileReconcileLease:
 	if (
 		domain == null
@@ -3029,6 +3030,9 @@ func _create_reconcile_fence(
 		generation = profile_result.get_requested_generation()
 	elif transaction.profile_operation != null:
 		generation = transaction.profile_operation.get_requested_generation()
+	if memory_state_uncertain and _profile_utility != null:
+		var descriptor: Dictionary = _profile_utility.get_profile_descriptor_for_manager_for_framework(profile_id)
+		generation = GFVariantData.get_option_int(descriptor, "generation")
 	if transaction.storage_operation != null:
 		var storage_request_id: int = transaction.storage_operation.get_request_id()
 		if storage_request_id > 0 and not request_ids.has(storage_request_id):
@@ -3061,28 +3065,20 @@ func _create_reconcile_fence(
 		"domain_id": domain.domain_id,
 		"profile_id": profile_id,
 		"generation": generation,
+		"memory_state_uncertain": memory_state_uncertain,
 	}
 	_update_domain_managed_access(domain)
-	if force_ready:
-		var _marked_memory_ready: bool = _mark_reconcile_ready(
-			lease,
-			{
-				"state": &"memory_state_uncertain",
-				"profile_id": profile_id,
-				"generation": generation,
-			}
-		)
-	else:
-		_refresh_reconcile_lease(domain, lease)
+	_refresh_reconcile_lease(domain, lease)
 	return lease
 
 
-## 仅刷新 domain 当前仍等待中的租约；generation 证据进入 persisted、failed 或 unresolved 后标记可对账，其他状态继续等待。
+## 对账 Profile 的全部写入停止后，依据持久化或内存状态证据开放租约。
 ## [br]
 ## @api private
 func _refresh_reconcile_lease(domain: DomainState, lease: GFSaveProfileReconcileLease) -> void:
 	if (
-		domain == null
+		_profile_utility == null
+		or domain == null
 		or lease == null
 		or not lease.is_waiting()
 		or domain.reconcile_lease != lease
@@ -3093,14 +3089,19 @@ func _refresh_reconcile_lease(domain: DomainState, lease: GFSaveProfileReconcile
 		return
 	var profile_id: StringName = GFVariantData.get_option_string_name(record, "profile_id")
 	var generation: int = GFVariantData.get_option_int(record, "generation")
-	if generation <= 0 or _profile_utility == null:
+	var memory_state_uncertain: bool = GFVariantData.get_option_bool(record, "memory_state_uncertain")
+	if generation <= 0 and not memory_state_uncertain:
 		return
 	var evidence: Dictionary = _profile_utility.get_generation_evidence_for_framework(profile_id, generation)
-	var evidence_state: StringName = GFVariantData.get_option_string_name(evidence, "state")
-	if evidence_state not in [
+	if evidence.is_empty() or GFVariantData.get_option_bool(evidence, "writes_pending"):
+		return
+	if memory_state_uncertain:
+		evidence["state"] = &"memory_state_uncertain"
+	elif GFVariantData.get_option_string_name(evidence, "state") not in [
 		&"persisted",
 		&"failed",
 		&"unresolved",
+		&"outcome_unknown",
 	]:
 		return
 	var _marked_ready: bool = _mark_reconcile_ready(lease, evidence)
@@ -4049,16 +4050,16 @@ func _on_storage_reset_operation_completed(
 	)
 
 
-## 从登记值快照中刷新档案与 generation 匹配的对账租约，再处理延期释放或静默完成。
+## 同一档案的任一写入结算后，重新检查租约所记录的代次和仍待结算的写入。
 ## [br]
 ## @api private
-func _on_profile_generation_evidence_changed(profile_id: StringName, generation: int) -> void:
+func _on_profile_generation_evidence_changed(profile_id: StringName, _generation: int) -> void:
 	if _disposed:
 		return
 	var records: Array = _reconcile_records.values()
 	for record_value: Variant in records:
 		var record: Dictionary = GFVariantData.as_dictionary(record_value)
-		if (GFVariantData.get_option_string_name(record, "profile_id") != profile_id or GFVariantData.get_option_int(record, "generation") != generation):
+		if GFVariantData.get_option_string_name(record, "profile_id") != profile_id:
 			continue
 		var lease_value: Variant = GFVariantData.get_option_value(record, "lease")
 		if not lease_value is GFSaveProfileReconcileLease:

@@ -318,6 +318,7 @@ class FailingMigrationStep extends GFSaveMigrationStep:
 var _clock: GFManualClock
 var _storage: FaultStorage
 var _utility: GFSaveProfileUtility
+var _coordinator: GFSaveProfileTransactionCoordinator
 
 
 class DeferredProfileStore extends GFSaveProfileStore:
@@ -325,6 +326,8 @@ class DeferredProfileStore extends GFSaveProfileStore:
 	var writes: Array[GFSavePersistenceOperation] = []
 	var submitted_documents: Array[Dictionary] = []
 	var on_resolve: Callable
+	var read_result: GFSaveStoreRead
+	var read_count: int = 0
 
 	func resolve_key(key: String) -> String:
 		if on_resolve.is_valid():
@@ -345,15 +348,18 @@ class DeferredProfileStore extends GFSaveProfileStore:
 
 
 	func read_profile(_key: String) -> GFSavePersistenceOperation:
+		read_count += 1
 		var op: GFSavePersistenceOperation = GFSavePersistenceOperation.new(next_id, GFSavePersistenceOperation.OPERATION_LOAD)
 		next_id += 1
-		var read: GFSaveStoreRead = GFSaveStoreRead.new(
-			GFSaveStoreRead.Status.LOADED,
-			submitted_documents[submitted_documents.size() - 1]
-		)
+		var read: GFSaveStoreRead = read_result
+		if read == null:
+			read = GFSaveStoreRead.new(
+				GFSaveStoreRead.Status.LOADED,
+				submitted_documents[submitted_documents.size() - 1]
+			)
 		var _finished: bool = op.finish(
-			GFSavePersistenceOperation.Status.SUCCEEDED,
-			OK,
+			GFSavePersistenceOperation.Status.SUCCEEDED if read.get_status() == GFSaveStoreRead.Status.LOADED else GFSavePersistenceOperation.Status.FAILED,
+			read.get_error_code(),
 			read
 		)
 		return op
@@ -394,6 +400,9 @@ func before_each() -> void:
 
 
 func after_each() -> void:
+	if _coordinator != null:
+		_coordinator.dispose()
+	_coordinator = null
 	if _utility != null:
 		_utility.dispose()
 	_utility = null
@@ -515,6 +524,279 @@ func test_profile_accepts_non_file_store_and_distinguishes_unknown_write() -> vo
 	)
 	assert_true(_utility.unregister_profile(profile.profile_id))
 	assert_true(_register(alias))
+
+
+func test_managed_terminal_unknown_requires_successful_strict_read_before_switch() -> void:
+	var store: DeferredProfileStore = DeferredProfileStore.new()
+	var provider: MemorySectionProvider = _make_provider(&"state", 7)
+	var policy: GFSaveRecoveryPolicy = GFSaveRecoveryPolicy.new()
+	policy.missing_file_action = GFSaveRecoveryPolicy.ACTION_USE_CURRENT_STATE
+	var profile: GFSaveProfile = _make_profile(
+		&"reconcile.source",
+		provider,
+		policy
+	)
+	var mutation: GFSaveProfileTransactionOperation = _start_managed_mutation(store, profile)
+	assert_true(store.writes[0].finish(GFSavePersistenceOperation.Status.OUTCOME_UNKNOWN, ERR_TIMEOUT))
+	var lease: GFSaveProfileReconcileLease = mutation.get_result().get_reconcile_lease()
+	assert_true(lease.is_ready())
+	assert_eq(store.read_count, 1)
+	assert_eq(
+		_utility.flush_profile(profile.profile_id).get_result().get_status(),
+		GFSaveProfileResult.STATUS_BUSY
+	)
+
+	store.read_result = GFSaveStoreRead.new(
+		GFSaveStoreRead.Status.MISSING,
+		{},
+		ERR_FILE_NOT_FOUND
+	)
+	var failed: GFSaveProfileTransactionOperation = _coordinator.reconcile_profile(lease)
+	_utility.tick(0.0)
+	assert_eq(
+		failed.get_result().get_status(),
+		GFSaveProfileTransactionResult.STATUS_RECONCILE_FAILED
+	)
+	assert_true(lease.is_ready())
+	assert_eq(store.read_count, 2)
+	assert_true(
+		GFVariantData.get_option_bool(
+			_utility.get_profile_state_snapshot(profile.profile_id),
+			"write_outcome_unknown"
+		)
+	)
+	assert_eq(
+		_utility.save_profile(profile.profile_id).get_result().get_status(),
+		GFSaveProfileResult.STATUS_BUSY
+	)
+
+	store.read_result = GFSaveStoreRead.new(
+		GFSaveStoreRead.Status.LOADED,
+		_make_document(
+			profile,
+			{
+				&"state": { "value": 7 },
+			}
+		).to_dict()
+	)
+	provider.fail_apply = true
+	var rejected: GFSaveProfileTransactionOperation = _coordinator.reconcile_profile(lease)
+	_utility.tick(0.0)
+	assert_eq(
+		rejected.get_result().get_status(),
+		GFSaveProfileTransactionResult.STATUS_RECONCILE_FAILED
+	)
+	assert_true(lease.is_ready())
+	assert_eq(provider.value, 70)
+	assert_true(
+		GFVariantData.get_option_bool(
+			_utility.get_profile_state_snapshot(profile.profile_id),
+			"write_outcome_unknown"
+		)
+	)
+	provider.fail_apply = false
+	var reloaded: GFSaveProfileTransactionOperation = _coordinator.reconcile_profile(lease)
+	_utility.tick(0.0)
+	assert_eq(
+		reloaded.get_result().get_status(),
+		GFSaveProfileTransactionResult.STATUS_RECONCILED
+	)
+	assert_eq(store.read_count, 4)
+	assert_eq(provider.value, 7)
+	assert_eq(
+		_utility.get_persisted_generation(profile.profile_id),
+		0
+	)
+	assert_eq(
+		mutation.get_result().get_status(),
+		GFSaveProfileTransactionResult.STATUS_OUTCOME_UNKNOWN
+	)
+	assert_false(
+		GFVariantData.get_option_bool(
+			_utility.get_profile_state_snapshot(profile.profile_id),
+			"write_outcome_unknown"
+		)
+	)
+	var flushed: GFSaveProfileOperation = _utility.flush_profile(profile.profile_id)
+	assert_true(flushed.get_result().is_successful())
+	assert_eq(
+		flushed.get_requested_generation(),
+		0
+	)
+	var target: GFSaveProfile = _make_profile(&"reconcile.target", provider)
+	assert_true(
+		GFVariantData.get_option_bool(
+			_coordinator.register_profile(target),
+			"registered"
+		)
+	)
+	store.read_result = GFSaveStoreRead.new(
+		GFSaveStoreRead.Status.LOADED,
+		_make_document(
+			target,
+			{
+				&"state": { "value": 8 },
+			}
+		).to_dict()
+	)
+	var switched: GFSaveProfileTransactionOperation = _coordinator.switch_profile(target.profile_id)
+	_utility.tick(0.0)
+	assert_true(switched.get_result().is_successful())
+	assert_eq(provider.value, 8)
+	assert_true(_coordinator.unregister_profile(profile.profile_id))
+
+
+func test_managed_late_unknown_releases_quiesce_only_after_reconcile() -> void:
+	var store: DeferredProfileStore = DeferredProfileStore.new()
+	var provider: MemorySectionProvider = _make_provider(&"state", 7)
+	var policy: GFSaveRecoveryPolicy = GFSaveRecoveryPolicy.new()
+	policy.io_timeout_msec = 10
+	var profile: GFSaveProfile = _make_profile(
+		&"reconcile.late",
+		provider,
+		policy
+	)
+	var mutation: GFSaveProfileTransactionOperation = _start_managed_mutation(store, profile)
+	assert_true(_clock.advance_msec(10))
+	_utility.tick(0.0)
+	var lease: GFSaveProfileReconcileLease = mutation.get_result().get_reconcile_lease()
+	assert_true(lease.is_waiting())
+	var quiesce: GFAsyncCompletion = _coordinator.begin_quiesce(GFAsyncScope.new())
+	assert_true(store.writes[0].finish(GFSavePersistenceOperation.Status.OUTCOME_UNKNOWN, ERR_TIMEOUT))
+	assert_true(lease.is_ready())
+	assert_true(quiesce.is_pending())
+	store.read_result = null
+	var reloaded: GFSaveProfileTransactionOperation = _coordinator.reconcile_profile(lease)
+	_utility.tick(0.0)
+	_coordinator.tick(0.0)
+	assert_eq(
+		reloaded.get_result().get_status(),
+		GFSaveProfileTransactionResult.STATUS_RECONCILED
+	)
+	assert_eq(provider.value, 70)
+	assert_eq(
+		_utility.get_persisted_generation(profile.profile_id),
+		0
+	)
+	assert_true(quiesce.is_successful())
+
+
+func test_managed_unknown_retry_waits_for_older_writer_before_reconcile() -> void:
+	var store: DeferredProfileStore = DeferredProfileStore.new()
+	var provider: MemorySectionProvider = _make_provider(&"state", 7)
+	var policy: GFSaveRecoveryPolicy = GFSaveRecoveryPolicy.new()
+	policy.io_timeout_msec = 10
+	policy.retry_delays_msec = PackedInt32Array([5])
+	var profile: GFSaveProfile = _make_profile(
+		&"reconcile.retry",
+		provider,
+		policy
+	)
+	var mutation: GFSaveProfileTransactionOperation = _start_managed_mutation(store, profile)
+	assert_true(_clock.advance_msec(10))
+	_utility.tick(0.0)
+	assert_true(_clock.advance_msec(5))
+	_utility.tick(0.0)
+	assert_eq(
+		store.writes.size(),
+		2
+	)
+	assert_true(store.writes[1].finish(GFSavePersistenceOperation.Status.OUTCOME_UNKNOWN, ERR_TIMEOUT))
+	var lease: GFSaveProfileReconcileLease = mutation.get_result().get_reconcile_lease()
+	assert_true(lease.is_waiting())
+	assert_eq(
+		_coordinator.reconcile_profile(lease).get_result().get_status(),
+		GFSaveProfileTransactionResult.STATUS_RECONCILE_PENDING
+	)
+	assert_eq(store.read_count, 1)
+	assert_true(store.writes[0].finish(GFSavePersistenceOperation.Status.FAILED, ERR_UNAVAILABLE))
+	assert_true(lease.is_ready())
+	var reloaded: GFSaveProfileTransactionOperation = _coordinator.reconcile_profile(lease)
+	_utility.tick(0.0)
+	assert_eq(
+		reloaded.get_result().get_status(),
+		GFSaveProfileTransactionResult.STATUS_RECONCILED
+	)
+	var next: GFSaveProfileOperation = _utility.save_profile(profile.profile_id)
+	_utility.tick(0.0)
+	assert_eq(
+		next.get_requested_generation(),
+		2
+	)
+	assert_true(store.writes[2].finish(GFSavePersistenceOperation.Status.SUCCEEDED, OK))
+	assert_true(next.get_result().is_successful())
+	assert_eq(
+		_utility.get_persisted_generation(profile.profile_id),
+		2
+	)
+
+
+func test_switch_rollback_waits_for_source_retry_before_claiming_reconcile_request() -> void:
+	var store: DeferredProfileStore = DeferredProfileStore.new()
+	var provider: MemorySectionProvider = _make_provider(&"state", 7)
+	var policy: GFSaveRecoveryPolicy = GFSaveRecoveryPolicy.new()
+	policy.io_timeout_msec = 10
+	policy.retry_delays_msec = PackedInt32Array([5])
+	var source: GFSaveProfile = _make_profile(
+		&"rollback.source",
+		provider,
+		policy
+	)
+	var mutation: GFSaveProfileTransactionOperation = _start_managed_mutation(store, source)
+	assert_true(_clock.advance_msec(10))
+	_utility.tick(0.0)
+	assert_true(_clock.advance_msec(5))
+	_utility.tick(0.0)
+	assert_true(store.writes[0].finish(GFSavePersistenceOperation.Status.SUCCEEDED, OK))
+	assert_true(mutation.get_result().is_successful())
+	var target: GFSaveProfile = _make_profile(&"rollback.target", provider)
+	assert_true(
+		GFVariantData.get_option_bool(
+			_coordinator.register_profile(target),
+			"registered"
+		)
+	)
+	store.read_result = GFSaveStoreRead.new(
+		GFSaveStoreRead.Status.LOADED,
+		_make_document(
+			target,
+			{
+				&"state": { "value": 8 },
+			}
+		).to_dict()
+	)
+	provider.fail_apply = true
+	provider.fail_rollback = true
+	var switched: GFSaveProfileTransactionOperation = _coordinator.switch_profile(target.profile_id)
+	_utility.tick(0.0)
+	var lease: GFSaveProfileReconcileLease = switched.get_result().get_reconcile_lease()
+	assert_not_null(lease)
+	assert_eq(
+		lease.get_reconcile_profile_id(),
+		source.profile_id
+	)
+	var request: GFSaveProfileReconcileRequest = GFSaveProfileReconcileRequest.create({}, {})
+	assert_true(lease.is_waiting())
+	assert_eq(
+		_coordinator.reconcile_profile(lease, request).get_result().get_status(),
+		GFSaveProfileTransactionResult.STATUS_RECONCILE_PENDING
+	)
+	assert_true(request.is_available())
+	assert_eq(store.read_count, 2)
+	assert_true(store.writes[1].finish(GFSavePersistenceOperation.Status.OUTCOME_UNKNOWN, ERR_TIMEOUT))
+	assert_true(lease.is_ready())
+	provider.fail_apply = false
+	provider.fail_rollback = false
+	store.read_result = null
+	var reconciled: GFSaveProfileTransactionOperation = _coordinator.reconcile_profile(lease, request)
+	_utility.tick(0.0)
+	assert_eq(
+		reconciled.get_result().get_status(),
+		GFSaveProfileTransactionResult.STATUS_RECONCILED
+	)
+	assert_true(request.is_claimed())
+	assert_eq(store.read_count, 3)
+	assert_eq(provider.value, 70)
 
 
 func test_late_unknown_settlement_keeps_generation_fenced() -> void:
@@ -3000,6 +3282,50 @@ func _make_provider(section_id: StringName, value: int) -> MemorySectionProvider
 	provider.required_on_load = true
 	provider.value = value
 	return provider
+
+
+func _start_managed_mutation(store: DeferredProfileStore, profile: GFSaveProfile) -> GFSaveProfileTransactionOperation:
+	_utility.dispose()
+	_utility = GFSaveProfileUtility.new().setup(store, _clock)
+	_coordinator = GFSaveProfileTransactionCoordinator.new().setup(_utility)
+	store.read_result = GFSaveStoreRead.new(
+		GFSaveStoreRead.Status.LOADED,
+		_make_document(
+			profile,
+			{
+				&"state": { "value": 7 },
+			}
+		).to_dict()
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			_coordinator.register_profile(profile),
+			"registered"
+		)
+	)
+	var activated: GFSaveProfileTransactionOperation = _coordinator.activate_profile(profile.profile_id)
+	_utility.tick(0.0)
+	assert_true(activated.get_result().is_successful())
+	var change: GFSaveSectionMutation = GFSaveSectionMutation.take_ownership(
+		&"state",
+		1,
+		{ "value": 70 }
+	)
+	var request: GFSaveProfileMutationRequest = GFSaveProfileMutationRequest.create(
+		[change],
+		{},
+		{},
+		{}
+	)
+	var mutation: GFSaveProfileTransactionOperation = _coordinator.mutate_and_persist(profile.profile_id, request)
+	_utility.tick(0.0)
+	_coordinator.tick(0.0)
+	_utility.tick(0.0)
+	assert_eq(
+		store.writes.size(),
+		1
+	)
+	return mutation
 
 
 func _make_profile(

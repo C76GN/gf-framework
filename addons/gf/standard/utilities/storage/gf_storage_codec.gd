@@ -511,7 +511,7 @@ func deserialize_dictionary(bytes: PackedByteArray, p_format: Format = Format.JS
 
 
 ## 计算当前数据按指定格式序列化后的 SHA-256。
-## JSON 格式会在 checksum 输入中规范化整数字面量，避免不同 Godot 版本解析 JSON 数字类型导致误判损坏。
+## JSON 的摘要取自实际写入的 JSON 树，按键排序并归一化可精确表示的整数，保留类型标记并区分正负无穷。
 ## [br]
 ## @api public
 ## [br]
@@ -525,11 +525,14 @@ func deserialize_dictionary(bytes: PackedByteArray, p_format: Format = Format.JS
 ## [br]
 ## @return checksum hex 字符串；JSON 输入不完整或超出默认遍历预算时返回空字符串。
 func calculate_checksum(data: Dictionary, p_format: Format = Format.JSON) -> String:
-	if p_format == Format.JSON and not _is_complete_json_input(data):
-		return ""
-	var checksum_data: Dictionary = _normalize_checksum_data(data, p_format)
-	var bytes: PackedByteArray = _serialize_dictionary(checksum_data, p_format)
+	var bytes: PackedByteArray = _serialize_dictionary(data, p_format)
 	if bytes.is_empty():
+		return ""
+	if p_format == Format.JSON:
+		var projection: Variant = JSON.parse_string(bytes.get_string_from_utf8())
+		if projection is Dictionary:
+			var fields: Dictionary = projection
+			return _checksum_json_projection(fields)
 		return ""
 	var hashing: HashingContext = HashingContext.new()
 	var _start_error: Error = hashing.start(HashingContext.HASH_SHA256)
@@ -728,6 +731,8 @@ func _verify_document_integrity(document: Dictionary, active_format: Format) -> 
 	var _digest_erased: bool = checksum_integrity.erase(DIGEST_KEY)
 	checksum_descriptor[INTEGRITY_KEY] = checksum_integrity
 	checksum_document[DOCUMENT_KEY] = checksum_descriptor
+	if active_format == Format.JSON:
+		return _checksum_json_projection(checksum_document) == expected
 	return calculate_checksum(checksum_document, active_format) == expected
 
 
@@ -915,43 +920,45 @@ func _make_dictionary_sort_key(key: Variant) -> String:
 	)
 
 
-## Binary checksum 输入保持原字典；JSON 输入先归一数字，再经 JSON 序列化往返归一。
+## 校验实际 JSON 树的遍历预算，再对排序后的键和精确归一的数值计算 SHA-256。
 ## [br]
 ## @api private
 ## [br]
-func _normalize_checksum_data(data: Dictionary, p_format: Format) -> Dictionary:
-	if p_format != Format.JSON:
-		return data
-
-	var normalized: Dictionary = _normalize_dictionary_numbers(data)
-	var bytes: PackedByteArray = _serialize_dictionary(normalized, p_format)
-	if bytes.is_empty():
-		return normalized
-	var parsed: Variant = JSON.parse_string(bytes.get_string_from_utf8())
-	if parsed is Dictionary:
-		var parsed_dictionary: Dictionary = parsed
-		return _normalize_dictionary_numbers(parsed_dictionary)
-	return normalized
+func _checksum_json_projection(projection: Dictionary) -> String:
+	if not _is_complete_json_input(projection):
+		return ""
+	var normalized: Dictionary = _normalize_dictionary_numbers(projection, true)
+	return JSON.stringify(
+		normalized,
+		"",
+		true,
+		true
+	).sha256_text()
 
 
-## 递归处理字典值与数组，把近似整数的 float 转成 int；其他值保持原样。
+## 递归处理数组和字典中的数值。校验时只归一精确整数，交付时使用 Storage 的数值选项。
 ## [br]
 ## @api private
 ## [br]
-func _normalize_numbers(value: Variant) -> Variant:
+func _normalize_numbers(value: Variant, exact_only: bool) -> Variant:
 	if value is Dictionary:
 		var result: Dictionary = {}
 		var dictionary: Dictionary = value
 		for key: Variant in dictionary.keys():
-			result[key] = _normalize_numbers(dictionary[key])
+			result[key] = _normalize_numbers(
+				dictionary[key],
+				exact_only
+			)
 		return result
 	if value is Array:
 		var result: Array = []
 		for item: Variant in value:
-			result.append(_normalize_numbers(item))
+			result.append(_normalize_numbers(item, exact_only))
 		return result
 	if value is float:
 		var float_value: float = value
+		if exact_only and not GFVariantData.is_exact_integer(float_value):
+			return float_value
 		return GFVariantJsonCodec.normalize_json_float_for_framework(float_value)
 	return value
 
@@ -960,8 +967,8 @@ func _normalize_numbers(value: Variant) -> Variant:
 ## [br]
 ## @api private
 ## [br]
-func _normalize_dictionary_numbers(data: Dictionary) -> Dictionary:
-	return GFVariantData.as_dictionary(_normalize_numbers(data))
+func _normalize_dictionary_numbers(data: Dictionary, exact_only: bool = false) -> Dictionary:
+	return GFVariantData.as_dictionary(_normalize_numbers(data, exact_only))
 
 
 ## key 为零时原样返回 bytes；否则校验 Base64 文本、解码后执行 XOR 还原。

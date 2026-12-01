@@ -32,6 +32,9 @@
 
 ### 🐛 Bug 修复 (Fixed)
 
+- 受管 Profile 的写入全部停止后，即使后端无法确认最后一次写入是否提交，也可凭租约严格重读，恢复保存、切换和退出。[Profile 对账](extensions/save-graph/save-profile-transactions.md)
+- Storage 的 JSON 严格校验覆盖正文中的正负无穷值和小数，开启数值归一化后仍能读回带符号的无穷值。[存储完整性](standard/utilities/io/storage-snapshot/storage-utility.md)
+
 - Profile 后端在受理重试期间同步结算旧请求时，后续代次会等所有旧写入结束再提交。等待超过 `io_timeout_msec` 时，未提交的保存和相应的 flush 会返回明确的等待超时。[存档恢复](extensions/save-graph/save-profile-runtime.md)
 - 有活动任务时，强制销毁架构和正常异步关闭都会按所有者释放事件订阅，清理过程中不会再触发重复退订错误。[任务事件](extensions/domain/quest-progress.md)
 - JSON 槽位保存 Graph 属性中的字典与向量时，类型标记采用紧凑转义，普通规模的记录数组可在默认遍历预算内完整恢复。新建业务分区在内存、JSON 与 BINARY 槽位间转存时保留类型化键和字面标记。[槽位存档与恢复](extensions/save-graph/serializers-slots.md)

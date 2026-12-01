@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFSaveProfileUtility" path="addons/gf/extensions/save/profile/gf_save_profile_utility.gd" module="extensions/save" extends="GFUtility" classDigest="9626c0186369d97d6d1310db6707641d178fc83e34cccfa6371126d1c645322e">
+<class name="GFSaveProfileUtility" path="addons/gf/extensions/save/profile/gf_save_profile_utility.gd" module="extensions/save" extends="GFUtility" classDigest="767dbbbb378a4b158139b3b6420eabc8bf11e0517fcb57f487677b48f0a67cd4">
 	<description>GFSaveProfileUtility: 多 section 存档的异步协调器。
 每个 profile 只串行推进一个当前 IO；超时后无法取消的写入会 detached 保留路径所有权。
 连续保存通过 generation 合并为最新后续写入；读取在保存屏障后执行，并在主线程完成迁移、校验和 provider 事务化应用。</description>
@@ -249,7 +249,7 @@
 		<member kind="method" name="load_profile">
 			<signature>func load_profile( profile_id: StringName, context: Dictionary = {}, metadata: Dictionary = {} ) -&gt; GFSaveProfileOperation:</signature>
 			<description>请求异步读取、迁移、校验并应用 profile。
-调用时捕获当前 generation 作为写入屏障；相关保存失败时读取不会静默读取旧文件。</description>
+捕获调用时的写入屏障。受管对账成功后从已采用的持久化状态读取，新的保存会建立下一道屏障。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">profile_id: profile ID。</tag>
@@ -263,7 +263,7 @@
 		</member>
 		<member kind="method" name="flush_profile">
 			<signature>func flush_profile(profile_id: StringName, metadata: Dictionary = {}) -&gt; GFSaveProfileOperation:</signature>
-			<description>等待调用时可见的最新 generation 持久化。</description>
+			<description>等待调用时的写入屏障。严格对账成功后，屏障回到最近确认写入的代次，原未知保存仍保留其终态。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">profile_id: profile ID。</tag>
