@@ -362,11 +362,13 @@ func mark_native_slot_payload_for_framework() -> void:
 ## [br]
 ## @return: 值、容器和键类型均相同时为 true。
 func matches_payload_for_framework(value: Variant) -> bool:
-	if typeof(value) != typeof(_payload) or value != _payload:
+	if typeof(value) != typeof(_payload):
 		return false
-	if value is Dictionary or value is Array:
-		return var_to_bytes(value) == var_to_bytes(_payload)
-	return true
+	if not (value is Array or value is Dictionary):
+		return value == _payload
+	if value == _payload and var_to_bytes(value) == var_to_bytes(_payload):
+		return true
+	return _same_persisted_value(_payload, value)
 
 
 ## 保留另一份同内容分区的只读来源，供槽位间搬运已解码数据。
@@ -472,6 +474,65 @@ static func from_dict(data: Dictionary) -> GFSaveSection:
 
 
 # --- 私有/辅助方法 ---
+
+## 比较已验收的原生载荷，保留容器的类型声明及数组次序。
+## [br]
+## @api private
+static func _same_persisted_value(left: Variant, right: Variant) -> bool:
+	if typeof(left) != typeof(right):
+		return false
+	if left is Dictionary:
+		var first: Dictionary = left
+		var second: Dictionary = right
+		if first.size() != second.size() or not first.is_same_typed(second):
+			return false
+		return _same_persisted_entries(first, second)
+	if left is Array:
+		var first: Array = left
+		var second: Array = right
+		if first.size() != second.size() or not first.is_same_typed(second):
+			return false
+		for index: int in range(first.size()):
+			if not _same_persisted_value(
+				first[index],
+				second[index]
+			):
+				return false
+		return true
+	return left == right and var_to_bytes(left) == var_to_bytes(right)
+
+
+## 普通键可直接查找。容器键的内部字典换序还会改变 Godot 哈希，必要时配对尚未使用的条目。
+## [br]
+## @api private
+static func _same_persisted_entries(left: Dictionary, right: Dictionary) -> bool:
+	var remaining: Dictionary = {}
+	for key: Variant in right:
+		remaining[key] = key
+	for key: Variant in left:
+		if remaining.has(key):
+			var actual: Variant = remaining[key]
+			if _same_persisted_value(key, actual) and _same_persisted_value(
+				left[key],
+				right[actual]
+			):
+				var _erased: bool = remaining.erase(actual)
+				continue
+		if not (key is Dictionary or key is Array):
+			return false
+		var matched_key: Variant = null
+		for candidate: Variant in remaining:
+			if _same_persisted_value(key, candidate) and _same_persisted_value(
+				left[key],
+				right[candidate]
+			):
+				matched_key = candidate
+				break
+		if matched_key == null:
+			return false
+		var _removed: bool = remaining.erase(matched_key)
+	return true
+
 
 ## 将持久化值校验失败追加为带分区字段路径的报告项。
 ## [br]

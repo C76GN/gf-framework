@@ -34,6 +34,7 @@
 
 - Profile 后端在受理重试期间同步结算旧请求时，后续代次会等所有旧写入结束再提交。等待超过 `io_timeout_msec` 时，未提交的保存和相应的 flush 会返回明确的等待超时。[存档恢复](extensions/save-graph/save-profile-runtime.md)
 - 有活动任务时，强制销毁架构和正常异步关闭都会按所有者释放事件订阅，清理过程中不会再触发重复退订错误。[任务事件](extensions/domain/quest-progress.md)
+- 修复旧 JSON 槽位在文档迁移仅调整字典键顺序后，读档成功但无法恢复节点属性的问题。经内存槽位中转也能恢复原属性。[槽位存档与恢复](extensions/save-graph/serializers-slots.md)
 - JSON 和二进制槽位之间转存再应用场景时，属性保留类型化字典键、字面标记和真实引用，业务分区及元数据保留原生字典键。读取带有跨格式编码信息的新槽位需要更新文件适配器。文件槽位可通过 `recover_slot_document()` 从摘要缺失或损坏的槽位中取回通过目标 schema 校验的正文。[槽位存档与恢复](extensions/save-graph/serializers-slots.md)
 
 - `GFCapabilityContainer` 在进树前后均支持按需发现子能力。没有架构或非严格作用域未声明登记服务时，由发起查询的 Utility 登记。跨作用域或原登记服务卸载后，容器仍能向原服务注销子能力。显式重新登记会更新凭证，容器扫描保留现有凭证。[节点能力](extensions/capability/node-capabilities.md)

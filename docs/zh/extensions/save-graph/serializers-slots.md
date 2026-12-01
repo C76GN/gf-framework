@@ -17,7 +17,7 @@ SaveGraph 的默认节点序列化器按节点类型拆分，覆盖常见场景�
 
 通过 `GFSaveGraphUtility.save_scope()` / `load_scope()`，或 `GFSaveSlotStorageAdapter.save_slot()` / `load_slot()` 后把 Document/Section 交给 Graph 应用时，默认 JSON 属性片段仍只解释一次类型与引用编码；嵌套 Godot 值、类型化字典键，以及形似 `__gf_variant__` / `__gf_reference__` 的字面 Dictionary 都保留原义。Binary 与直接应用编码片段使用相同的属性白名单和引用恢复策略，不会因为兼容已解码值而接受任意原生对象。
 
-槽位读取保留的原始输入来源只随 Document/Section 对象副本共享，不进入 `to_dict()` / `from_dict()` 或异步 worker 协议。迁移后 payload 已改变的 section 不消费旧输入；迁移应为属性重新构建完整编码，随后按严格 apply 合同恢复。metadata 及其他 Source 的原生类型不受此属性兼容路径影响。完整文档读取示例见 [采集、应用与存储闭环](runtime-flow.md)。
+槽位读取保留的原始输入来源只随 Document/Section 对象副本共享，不进入 `to_dict()` / `from_dict()` 或异步 worker 协议。文档迁移只调整 Dictionary 键的插入顺序时，旧 JSON 槽位仍可用原始编码恢复节点属性。若迁移调整了 Array 的元素次序、修改了值，或改变了键、值及容器的类型声明，则需为该分区的属性重新构建完整编码。完整文档读取示例见 [采集、应用与存储闭环](runtime-flow.md)。
 
 从文件槽位读取的文档可以在 JSON、BINARY 和内存槽位之间转存。例如，先用 JSON 适配器的 `load_slot()` 取得文档，再将 `get_document()` 交给 BINARY 适配器的 `save_slot()`。重新打开二进制槽位后即可应用场景，也可以再次写回 JSON。普通业务分区、自定义 Source 和元数据继续得到原生 Variant。属性中的类型化字典键、字面标记与真实引用分别按采集时的含义恢复，Resource 仍须通过白名单。
 

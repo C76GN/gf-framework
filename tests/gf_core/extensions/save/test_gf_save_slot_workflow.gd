@@ -451,6 +451,79 @@ func test_file_store_reads_pre_refactor_slot_bytes() -> void:
 	)
 
 
+func test_legacy_graph_slot_restores_position_after_document_migration_reorders_keys() -> void:
+	_restore_legacy_files("res://tests/gf_core/extensions/save/fixtures/graph_slot_v1_b6aa7f4b.json", 7)
+	var file_store: GFSaveSlotStore = GFSaveSlotStorageAdapter.new().setup(_storage)
+	var original: GFSaveDocumentReadResult = file_store.load_slot(0)
+	assert_true(
+		original.is_successful(),
+		original.get_error()
+	)
+	if not original.is_successful():
+		return
+	var memory_store: GFSaveSlotStore = GFMemorySaveSlotStore.new()
+	assert_eq(
+		memory_store.save_slot(
+			0,
+			original.get_document()
+		),
+		OK
+	)
+
+	var scope: GFSaveScope = GFSaveScope.new()
+	scope.scope_key = &"root"
+	add_child_autofree(scope)
+	var target: Node2D = Node2D.new()
+	target.name = "Target"
+	scope.add_child(target)
+	var serializer: GFNodePropertySerializer = GFNodePropertySerializer.new()
+	serializer.properties = PackedStringArray(["position"])
+	var source: GFSaveSource = GFSaveSource.new()
+	source.source_key = &"property"
+	source.target_node_path = NodePath("../Target")
+	source.serializers = [serializer]
+	scope.add_child(source)
+
+	var schema: GFSaveDocumentSchema = GFSaveDocumentSchema.new().configure(
+		&"project.cross_version",
+		2,
+		{ &"game": 1 }
+	)
+	var migrations: GFSaveMigrationRegistry = GFSaveMigrationRegistry.new()
+	assert_true(migrations.register_step(ReorderGraphFields.new()))
+	var graph: GFSaveGraphUtility = GFSaveGraphUtility.new()
+	for store: GFSaveSlotStore in [file_store, memory_store]:
+		var migrated: GFSaveDocumentReadResult = store.load_slot(
+			0,
+			schema,
+			migrations
+		)
+		assert_true(
+			migrated.is_successful(),
+			migrated.get_error()
+		)
+		if not migrated.is_successful():
+			continue
+		assert_true(migrated.was_migrated())
+		assert_ne(
+			_get_slot_payload(original).keys(),
+			_get_slot_payload(migrated).keys()
+		)
+		target.position = Vector2.ZERO
+		var result: Dictionary = graph.apply_section(
+			scope,
+			migrated.get_document().get_section(&"game")
+		)
+		assert_true(
+			GFResultDictionary.is_ok(result),
+			str(result)
+		)
+		assert_eq(
+			target.position,
+			Vector2(11.0, 12.0)
+		)
+
+
 func test_recover_slot_document_migrates_a_valid_body_without_publishing_a_summary() -> void:
 	var store: GFSaveSlotStorageAdapter = GFSaveSlotStorageAdapter.new().setup(_storage)
 	var schema: GFSaveDocumentSchema = GFSaveDocumentSchema.new().configure(
@@ -2195,6 +2268,33 @@ class WrongCardResource extends Resource:
 
 	func _init() -> void:
 		init_count += 1
+
+
+class ReorderGraphFields extends GFSaveMigrationStep:
+	func _init() -> void:
+		step_id = &"reorder_graph_fields"
+		schema_id = &"project.cross_version"
+		from_version = 1
+		to_version = 2
+
+
+	func _migrate_document(document: GFSaveDocument, _context: Dictionary = {}) -> GFSaveDocument:
+		var section: GFSaveSection = document.get_section(&"game")
+		var payload: Dictionary = GFVariantData.as_dictionary(section.get_payload())
+		var keys: Array = payload.keys()
+		keys.reverse()
+		var reordered: Dictionary = {}
+		for key: Variant in keys:
+			reordered[key] = payload[key]
+		var replaced: bool = document.set_section(
+			GFSaveSection.new().configure(
+				section.get_section_id(),
+				section.get_schema_version(),
+				reordered,
+				section.get_metadata()
+			)
+		)
+		return document if replaced else null
 
 
 class SlotPayloadMigration extends GFSaveMigrationStep:
