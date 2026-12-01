@@ -549,7 +549,7 @@ func bind_storage_json_projection_for_framework(read_result: GFStorageReadResult
 		var section_id: String = String(section.get_section_id())
 		var original_value: Variant = original_sections.get(section_id)
 		var original: Dictionary = GFVariantData.as_dictionary(original_value)
-		if not original.has("payload") or original.get("payload") != section.get_payload():
+		if not original.has("payload") or not section.matches_payload_for_framework(original.get("payload")):
 			section.bind_storage_json_projection_for_framework(null, [])
 			continue
 		section.bind_storage_json_projection_for_framework(

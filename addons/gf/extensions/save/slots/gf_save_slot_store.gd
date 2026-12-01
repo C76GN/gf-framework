@@ -144,79 +144,11 @@ func load_slot(
 ) -> GFSaveDocumentReadResult:
 	if not _can_access_slot(slot_index, "load_slot"):
 		return _make_document_read_failure(ERR_INVALID_PARAMETER, "Slot cannot be accessed.")
-	var read_result: GFSaveStoreRead = _read_document(slot_index)
-	if read_result == null:
-		return _make_document_read_failure(ERR_FILE_CANT_READ, "Slot store returned no observation.")
-	if read_result.get_status() != GFSaveStoreRead.Status.LOADED:
-		return _make_document_read_failure(
-			read_result.get_error_code(),
-			read_result.get_error(),
-			read_result
-		)
-	var payload: Dictionary = read_result.get_payload()
-	var inspection: Dictionary = GFSaveDocument.inspect_dict(payload)
-	if not GFVariantData.get_option_bool(
-		inspection,
-		"ok",
-		false
-	):
-		return _make_document_read_failure(
-			ERR_FILE_CORRUPT,
-			_get_first_validation_message(inspection, "Save document is malformed."),
-			read_result,
-			inspection
-		)
-	var document: GFSaveDocument = GFSaveDocument.from_dict(payload)
-	if document == null:
-		return _make_document_read_failure(
-			ERR_FILE_CORRUPT,
-			"Save document could not be parsed.",
-			read_result,
-			inspection
-		)
-	if target_schema == null:
-		read_result.bind_document_projection_for_framework(document)
-		return _make_document_read_success(
-			document,
-			read_result,
-			null,
-			inspection
-		)
-	var migration_result: GFSaveMigrationResult = null
-	if migrations != null:
-		migration_result = migrations.migrate(
-			document,
-			target_schema,
-			context
-		)
-		if not migration_result.is_successful():
-			return _make_document_read_failure(
-				migration_result.get_error_code(),
-				migration_result.get_error(),
-				read_result,
-				{},
-				migration_result
-			)
-		document = migration_result.get_document()
-	var validation: Dictionary = target_schema.validate_document(document, true)
-	if not GFVariantData.get_option_bool(
-		validation,
-		"ok",
-		false
-	):
-		return _make_document_read_failure(
-			ERR_INVALID_DATA,
-			_get_first_validation_message(validation, "Save document does not match the target schema."),
-			read_result,
-			validation,
-			migration_result
-		)
-	read_result.bind_document_projection_for_framework(document)
-	return _make_document_read_success(
-		document,
-		read_result,
-		migration_result,
-		validation
+	return _decode_slot_document(
+		_read_document(slot_index),
+		target_schema,
+		migrations,
+		context
 	)
 
 
@@ -304,6 +236,104 @@ func list_slots() -> Array[Dictionary]:
 
 
 # --- 可重写钩子 / 虚方法 ---
+
+## 按普通读档的检查顺序解析正文，执行可选迁移并绑定同一次读取的来源。
+## [br]
+## @api protected
+## [br]
+## @since unreleased
+## [br]
+## @param read_result: 后端对本次读取的观察。
+## [br]
+## @param target_schema: 可选目标 schema。
+## [br]
+## @param migrations: 可选迁移注册表。
+## [br]
+## @param context: 传给迁移步骤的临时上下文。
+## [br]
+## @schema context: Dictionary，由调用方定义。
+## [br]
+## @return: 包含文档或具体失败原因的读取结果。
+func _decode_slot_document(
+	read_result: GFSaveStoreRead,
+	target_schema: GFSaveDocumentSchema,
+	migrations: GFSaveMigrationRegistry,
+	context: Dictionary
+) -> GFSaveDocumentReadResult:
+	if read_result == null:
+		return _make_document_read_failure(ERR_FILE_CANT_READ, "Slot store returned no observation.")
+	if read_result.get_status() != GFSaveStoreRead.Status.LOADED:
+		return _make_document_read_failure(
+			read_result.get_error_code(),
+			read_result.get_error(),
+			read_result
+		)
+	var payload: Dictionary = read_result.get_payload()
+	var inspection: Dictionary = GFSaveDocument.inspect_dict(payload)
+	if not GFVariantData.get_option_bool(
+		inspection,
+		"ok",
+		false
+	):
+		return _make_document_read_failure(
+			ERR_FILE_CORRUPT,
+			_get_first_validation_message(inspection, "Save document is malformed."),
+			read_result,
+			inspection
+		)
+	var document: GFSaveDocument = GFSaveDocument.from_dict(payload)
+	if document == null:
+		return _make_document_read_failure(
+			ERR_FILE_CORRUPT,
+			"Save document could not be parsed.",
+			read_result,
+			inspection
+		)
+	if target_schema == null:
+		read_result.bind_document_projection_for_framework(document)
+		return _make_document_read_success(
+			document,
+			read_result,
+			null,
+			inspection
+		)
+	var migration_result: GFSaveMigrationResult = null
+	if migrations != null:
+		migration_result = migrations.migrate(
+			document,
+			target_schema,
+			context
+		)
+		if not migration_result.is_successful():
+			return _make_document_read_failure(
+				migration_result.get_error_code(),
+				migration_result.get_error(),
+				read_result,
+				{},
+				migration_result
+			)
+		document = migration_result.get_document()
+	var validation: Dictionary = target_schema.validate_document(document, true)
+	if not GFVariantData.get_option_bool(
+		validation,
+		"ok",
+		false
+	):
+		return _make_document_read_failure(
+			ERR_INVALID_DATA,
+			_get_first_validation_message(validation, "Save document does not match the target schema."),
+			read_result,
+			validation,
+			migration_result
+		)
+	read_result.bind_document_projection_for_framework(document)
+	return _make_document_read_success(
+		document,
+		read_result,
+		migration_result,
+		validation
+	)
+
 
 ## 检查后端是否就绪并接受当前槽位。
 ## [br]

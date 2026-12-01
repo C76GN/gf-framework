@@ -133,7 +133,7 @@ var transient_error_codes: PackedInt32Array = PackedInt32Array(
 var io_timeout_msec: int = 30_000
 ```
 
-单次底层 IO 的最大等待时间，单位毫秒。 超时后读取可安全失败；写入因无法取消而进入 outcome-unknown，策略仍可选择 使用同一不可变文档重试。
+单次底层 IO 的最大等待时间，也是新一代保存准备好后等待旧写入的上限，单位毫秒。 超时后读取可安全失败；写入因无法取消而进入 outcome-unknown，策略仍可选择 使用同一不可变文档重试。等待旧写入超时的保存尚未提交，返回 busy 和 ERR_TIMEOUT。
 
 ## 方法
 

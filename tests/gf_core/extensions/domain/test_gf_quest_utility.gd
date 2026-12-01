@@ -828,6 +828,58 @@ func test_quest_tree_report_handles_deep_valid_chains_iteratively() -> void:
 	)
 
 
+func test_active_quest_unsubscribes_cleanly_on_utility_and_architecture_shutdown() -> void:
+	for finish: StringName in [
+		&"force",
+		&"graceful",
+		&"utility",
+	]:
+		var arch: GFArchitecture = GFArchitecture.new()
+		var quest: GFQuestUtility = GFQuestUtility.new()
+		assert_true(await arch.register_utility_instance(quest))
+		assert_true(await arch.init())
+		assert_true(
+			quest.define_quest(
+				GFQuestDefinition.create(
+					&"coins",
+					&"coin",
+					{ "target": 10 }
+				)
+			)
+		)
+		assert_true(quest.accept_quest(&"coins"))
+		var listeners: Dictionary = GFVariantData.get_option_dictionary(
+			arch.get_event_debug_stats(),
+			"simple_events"
+		)
+		assert_eq(
+			GFVariantData.get_option_int(listeners, "coin"),
+			1
+		)
+		match finish:
+			&"force":
+				arch.dispose()
+			&"graceful":
+				var result: GFArchitectureShutdownResult = await arch.shutdown_async()
+				assert_eq(
+					result.get_status(),
+					GFArchitectureShutdownResult.Status.SUCCEEDED
+				)
+			&"utility":
+				quest.dispose()
+		listeners = GFVariantData.get_option_dictionary(
+			arch.get_event_debug_stats(),
+			"simple_events"
+		)
+		assert_eq(
+			GFVariantData.get_option_int(listeners, "coin"),
+			0
+		)
+		assert_push_error_count(0)
+		if finish == &"utility":
+			arch.dispose()
+
+
 func test_dispose_unregisters_simple_event_listener() -> void:
 	_start_counted(
 		&"cleanup_listener",

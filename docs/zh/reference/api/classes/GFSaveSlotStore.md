@@ -23,6 +23,7 @@
 | 方法 | [`has_slot`](#member-gfsaveslotstore-methods-has_slot) | `func has_slot(slot_index: int) -> bool:` |
 | 方法 | [`delete_slot`](#member-gfsaveslotstore-methods-delete_slot) | `func delete_slot(slot_index: int) -> Error:` |
 | 方法 | [`list_slots`](#member-gfsaveslotstore-methods-list_slots) | `func list_slots() -> Array[Dictionary]:` |
+| 方法 | [`_decode_slot_document`](#member-gfsaveslotstore-methods-_decode_slot_document) | `func _decode_slot_document( read_result: GFSaveStoreRead, target_schema: GFSaveDocumentSchema, migrations: GFSaveMigrationRegistry, context: Dictionary ) -> GFSaveDocumentReadResult:` |
 | 方法 | [`_accept_slot`](#member-gfsaveslotstore-methods-_accept_slot) | `func _accept_slot(_slot_index: int, _operation: String) -> bool:` |
 | 方法 | [`_commit_slot`](#member-gfsaveslotstore-methods-_commit_slot) | `func _commit_slot( _slot_index: int, _document: GFSaveDocument, _metadata: Dictionary ) -> Error:` |
 | 方法 | [`_read_document`](#member-gfsaveslotstore-methods-_read_document) | `func _read_document(_slot_index: int) -> GFSaveStoreRead:` |
@@ -209,6 +210,34 @@ func list_slots() -> Array[Dictionary]:
 结构：
 
 - `return`: Array[Dictionary]，每项包含 slot_index、slot_id、metadata，以及来自 metadata.updated_at_unix 的领域更新时间 modified_time: int；它不是文件系统 mtime。
+
+<a id="member-gfsaveslotstore-methods-_decode_slot_document"></a>
+
+### `_decode_slot_document`
+
+- API：`protected`
+- 首次版本：`unreleased`
+
+```gdscript
+func _decode_slot_document( read_result: GFSaveStoreRead, target_schema: GFSaveDocumentSchema, migrations: GFSaveMigrationRegistry, context: Dictionary ) -> GFSaveDocumentReadResult:
+```
+
+按普通读档的检查顺序解析正文，执行可选迁移并绑定同一次读取的来源。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `read_result` | 后端对本次读取的观察。 |
+| `target_schema` | 可选目标 schema。 |
+| `migrations` | 可选迁移注册表。 |
+| `context` | 传给迁移步骤的临时上下文。 |
+
+返回：包含文档或具体失败原因的读取结果。
+
+结构：
+
+- `context`: Dictionary，由调用方定义。
 
 <a id="member-gfsaveslotstore-methods-_accept_slot"></a>
 

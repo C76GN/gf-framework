@@ -4,10 +4,10 @@ extends RefCounted
 
 # --- 私有变量 ---
 
-## 按事件记录原始作用域的弱引用与监听器，可在服务解绑后准确退订。
+## 订阅令牌绑定原始事件源，并随所有者清理而失效。
 ## [br]
 ## @api private
-var _subscriptions: Dictionary[StringName, Dictionary] = {}
+var _subscriptions: Dictionary[StringName, GFSubscriptionToken] = {}
 
 
 # --- 框架内部方法 ---
@@ -62,12 +62,12 @@ func subscribe_for_framework(
 		1,
 		"quest_event"
 	)
-	_subscriptions[event_id] = { "scope": weakref(architecture), "listener": listener }
-	architecture.register_simple_event_owned(
-		owner,
+	var token: GFSubscriptionToken = architecture.subscribe_simple_event(
 		event_id,
-		listener
+		listener.with_owner(owner)
 	)
+	if token.is_active():
+		_subscriptions[event_id] = token
 
 
 ## 从注册时的同一架构注销监听器。
@@ -76,24 +76,13 @@ func subscribe_for_framework(
 ## [br]
 ## @since unreleased
 ## [br]
-## @param owner: 注册时的事件所有者。
-## [br]
 ## @param event_id: 退订标识。
-func unsubscribe_for_framework(owner: GFUtility, event_id: StringName) -> void:
+func unsubscribe_for_framework(event_id: StringName) -> void:
 	if not _subscriptions.has(event_id):
 		return
-	var record: Dictionary = _subscriptions[event_id]
+	var token: GFSubscriptionToken = _subscriptions[event_id]
 	var _removed: bool = _subscriptions.erase(event_id)
-	var scope: WeakRef = record["scope"]
-	var architecture: Variant = scope.get_ref()
-	if architecture is GFArchitecture:
-		var target: GFArchitecture = architecture
-		var listener: GFEventListener = record["listener"]
-		target.unregister_simple_event_owned(
-			owner,
-			event_id,
-			listener
-		)
+	var _cancelled: bool = token.cancel()
 
 
 ## 在恢复快照或释放服务时退订全部事件。
@@ -101,11 +90,9 @@ func unsubscribe_for_framework(owner: GFUtility, event_id: StringName) -> void:
 ## @api framework_internal
 ## [br]
 ## @since unreleased
-## [br]
-## @param owner: 待释放事件的所有者。
-func clear_for_framework(owner: GFUtility) -> void:
+func clear_for_framework() -> void:
 	for event_id: StringName in _subscriptions.keys():
-		unsubscribe_for_framework(owner, event_id)
+		unsubscribe_for_framework(event_id)
 
 
 # --- 信号处理函数 ---

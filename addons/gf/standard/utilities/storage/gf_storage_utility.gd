@@ -10573,6 +10573,7 @@ func _read_json(file_name: String, preserve_json_projection: bool = false) -> GF
 			ERR_FILE_CORRUPT,
 			GFStorageReadResult.FailureKind.CORRUPT
 		)
+		last_load_result.payload_corrupt_for_framework = true
 		_bind_read_result_origin(last_load_result, file_name)
 		return last_load_result.duplicate_result()
 	var bytes: PackedByteArray = file.get_buffer(expected_length)
@@ -10610,6 +10611,7 @@ func _read_json(file_name: String, preserve_json_projection: bool = false) -> GF
 	var active_codec: GFStorageCodec = _get_codec()
 	var codec_options: Dictionary = _get_codec_options()
 	var result: GFStorageReadResult = (active_codec.decode_with_json_projection_for_framework(bytes, codec_options) if preserve_json_projection else active_codec.decode(bytes, codec_options))
+	result.payload_corrupt_for_framework = not result.ok and result.failure_kind == GFStorageReadResult.FailureKind.CORRUPT
 	result = _apply_schema_migrations(file_name, result)
 	result.capture_revision_for_framework(revision)
 	_bind_read_result_origin(result, file_name)

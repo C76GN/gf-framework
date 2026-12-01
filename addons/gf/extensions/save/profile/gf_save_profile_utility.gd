@@ -467,6 +467,8 @@ func tick(_delta: float) -> void:
 		if (state.manager_reset_operation != null and state.manager_reset_operation.is_completed()):
 			_clear_manager_reset_operation(state)
 		_reap_expired_managed_permit_if_safe(state)
+		if _expire_prior_write_wait(state, now_msec):
+			continue
 		if state.mode == STATE_RETRY_WAIT and now_msec >= state.retry_due_msec:
 			_retry_current_io(state)
 		elif (
@@ -2579,9 +2581,15 @@ func _start_current_save_io(state: ProfileState) -> void:
 	):
 		return
 	if state.current_attempt_count == 0 and not state.detached_write_operations.is_empty():
-		state.waiting_for_prior_writes = true
+		if state.prior_write_deadline_msec < 0:
+			state.prior_write_deadline_msec = _clock.get_monotonic_msec() + state.recovery_policy.io_timeout_msec
 		return
-	state.waiting_for_prior_writes = false
+	if state.prior_write_deadline_msec >= 0 and _expire_prior_write_wait(
+		state,
+		_clock.get_monotonic_msec()
+	):
+		return
+	state.prior_write_deadline_msec = -1
 	if _storage == null:
 		_finish_save_failure(
 			state,
@@ -2599,9 +2607,48 @@ func _start_current_save_io(state: ProfileState) -> void:
 		)
 		return
 	state.current_attempt_count += 1
+	var generation: int = state.current_generation
+	var already_deferring: bool = state.deferring_write_completions
+	state.deferring_write_completions = true
 	_begin_current_io_timing(state)
 	var operation: GFSavePersistenceOperation = state.current_write.submit()
-	_observe_storage_operation(state, operation)
+	if _is_expected_storage_operation(operation, GFSavePersistenceOperation.OPERATION_SAVE):
+		_observe_storage_operation(state, operation)
+	else:
+		state.deferred_write_completions.append(_reject_unaccepted_save.bind(state, generation))
+	if already_deferring:
+		return
+	# 接管返回的句柄后按到达顺序结算。结算时新到的通知也排在已有通知之后。
+	var index: int = 0
+	while index < state.deferred_write_completions.size():
+		var completion: Callable = state.deferred_write_completions[index]
+		index += 1
+		var _settled: Variant = completion.call()
+	state.deferred_write_completions.clear()
+	state.deferring_write_completions = false
+
+
+## 清理已超时且尚未提交的保存，保留其他代次仍在执行的写入。
+## [br]
+## @api private
+func _expire_prior_write_wait(state: ProfileState, now_msec: int) -> bool:
+	if state.prior_write_deadline_msec < 0 or now_msec < state.prior_write_deadline_msec:
+		return false
+	_finish_save_failure(
+		state,
+		ERR_TIMEOUT,
+		"Timed out waiting for a prior write. This generation was not submitted.",
+		GFSaveProfileResult.STATUS_BUSY
+	)
+	return true
+
+
+## 旧请求已经确认同一代保存成功时，后端拒绝的重试无需再结算。
+## [br]
+## @api private
+func _reject_unaccepted_save(state: ProfileState, generation: int) -> void:
+	if state.current_generation == generation and state.current_kind == GFSaveProfileOperation.OPERATION_SAVE:
+		_observe_storage_operation(state, null)
 
 
 ## 检查存储可用后增加尝试次数并开始加载计时，将异步读取交给统一观察入口。
@@ -3144,6 +3191,20 @@ func _finish_save_failure(
 	validation_report: Dictionary = {}
 ) -> void:
 	var failed_generation: int = state.current_generation
+	for request_id: int in state.detached_write_operations.keys():
+		var record: Dictionary = GFVariantData.as_dictionary(state.detached_write_operations.get(request_id))
+		if GFVariantData.get_option_int(record, "generation") != failed_generation:
+			continue
+		var operation: GFSavePersistenceOperation = _get_storage_operation_value(record.get("operation"))
+		if operation != null and operation.is_successful():
+			# 后端较早订阅的监听器可以在成功通知到达本服务之前结算重试。
+			_on_detached_write_completed(
+				operation,
+				state.profile_id,
+				request_id,
+				failed_generation
+			)
+			return
 	_finalize_save_timing_for_terminal(state)
 	_record_generation_failure(
 		state,
@@ -3420,7 +3481,7 @@ func _complete_all_pending_as_disposed(state: ProfileState) -> void:
 ## [br]
 ## @api private
 func _clear_current(state: ProfileState) -> void:
-	state.waiting_for_prior_writes = false
+	state.prior_write_deadline_msec = -1
 	_complete_current_io_timing(state)
 	_clear_current_storage_operation(state)
 	if state.current_preparation_operation != null:
@@ -3765,16 +3826,40 @@ func _is_direct_managed_operation_allowed(state: ProfileState, operation_kind: S
 	return (state.managed_access == MANAGED_ACCESS_SAVE_FLUSH and (operation_kind in [GFSaveProfileOperation.OPERATION_SAVE, GFSaveProfileOperation.OPERATION_FLUSH,]))
 
 
+## 验证后端返回的请求标识与操作类型。
+## [br]
+## @api private
+func _is_expected_storage_operation(operation: GFSavePersistenceOperation, expected: StringName) -> bool:
+	return (
+		operation != null
+		and operation.get_request_id() > 0
+		and operation.get_operation() == expected
+	)
+
+
+## 保持同一 Profile 内完成通知的到达顺序，让同步回调只能追加本次提交的后续通知。
+## [br]
+## @api private
+func _dispatch_storage_completion(
+	result: GFSavePersistenceOperation,
+	profile_id: StringName,
+	handler: Callable
+) -> void:
+	if result == null or not result.is_completed():
+		return
+	var state: ProfileState = _get_state(profile_id)
+	if state != null and state.deferring_write_completions:
+		state.deferred_write_completions.append(handler.bind(result))
+	else:
+		var _settled: Variant = handler.call(result)
+
+
 ## 保存当前 I/O 身份并绑定档案与 request id；同步完成直接进入同一完成回调，否则单次订阅，空操作转换为对应保存或加载失败。
 ## [br]
 ## @api private
 func _observe_storage_operation(state: ProfileState, operation: GFSavePersistenceOperation) -> void:
 	var expected: StringName = GFSavePersistenceOperation.OPERATION_SAVE if state.current_kind == GFSaveProfileOperation.OPERATION_SAVE else GFSavePersistenceOperation.OPERATION_LOAD
-	if (
-		operation == null
-		or operation.get_request_id() <= 0
-		or operation.get_operation() != expected
-	):
+	if not _is_expected_storage_operation(operation, expected):
 		_complete_current_io_timing(state)
 		if state.current_kind == GFSaveProfileOperation.OPERATION_SAVE:
 			_handle_save_failure(
@@ -3798,19 +3883,14 @@ func _observe_storage_operation(state: ProfileState, operation: GFSavePersistenc
 		state.current_storage_request_ids,
 		operation.get_request_id()
 	)
-	var callback: Callable = (
-		Callable(self, "_on_storage_operation_completed").bind(
-			state.profile_id,
-			operation.get_request_id()
-		)
+	var handler: Callable = _on_storage_operation_completed.bind(
+		state.profile_id,
+		operation.get_request_id()
 	)
+	var callback: Callable = _dispatch_storage_completion.bind(state.profile_id, handler)
 	state.current_storage_callback = callback
 	if operation.is_completed():
-		_on_storage_operation_completed(
-			operation,
-			state.profile_id,
-			operation.get_request_id()
-		)
+		var _settled: Variant = callback.call(operation)
 	else:
 		var _connected: Error = operation.completed.connect(
 			callback,
@@ -4169,13 +4249,12 @@ func _detach_current_write(state: ProfileState) -> void:
 	var request_ids: PackedInt64Array = _get_unknown_request_ids_for_generation(state, state.current_generation)
 	_append_request_id(request_ids, request_id)
 	state.unknown_write_generations[state.current_generation] = request_ids
-	var callback: Callable = (
-		Callable(self, "_on_detached_write_completed").bind(
-			state.profile_id,
-			request_id,
-			state.current_generation
-		)
+	var handler: Callable = _on_detached_write_completed.bind(
+		state.profile_id,
+		request_id,
+		state.current_generation
 	)
+	var callback: Callable = _dispatch_storage_completion.bind(state.profile_id, handler)
 	var detached_at_msec: int = _clock.get_monotonic_msec()
 	state.detached_write_operations[request_id] = {
 		"operation": operation,
@@ -4193,12 +4272,7 @@ func _detach_current_write(state: ProfileState) -> void:
 		"tail_accounted_at_msec": detached_at_msec,
 	}
 	if operation.is_completed():
-		_on_detached_write_completed(
-			operation,
-			state.profile_id,
-			request_id,
-			state.current_generation
-		)
+		var _settled: Variant = callback.call(operation)
 	else:
 		var _connected: Error = operation.completed.connect(
 			callback,
@@ -5245,7 +5319,7 @@ func _on_detached_write_completed(
 	_enqueue_schedule(state)
 	_reap_expired_managed_permit_if_safe(state)
 	_emit_generation_evidence_changed(state, generation)
-	if state.waiting_for_prior_writes and state.detached_write_operations.is_empty():
+	if state.prior_write_deadline_msec >= 0 and state.detached_write_operations.is_empty():
 		_start_current_save_io(state)
 	_end_processing()
 
@@ -5442,10 +5516,20 @@ class ProfileState extends RefCounted:
 	## @api framework_internal
 	var current_attempt_count: int = 0
 
-	## 本代已准备完成并主动让出首次提交，等待旧代的物理写入结束。
+	## 本代等待旧物理写入的截止时间，未等待时为 -1；这段时间不算本代 I/O。
 	## [br]
 	## @api framework_internal
-	var waiting_for_prior_writes: bool = false
+	var prior_write_deadline_msec: int = -1
+
+	## 提交和派发已接收通知期间，同一 Profile 的新完成通知按到达顺序排队。
+	## [br]
+	## @api framework_internal
+	var deferring_write_completions: bool = false
+
+	## 后端返回新句柄后，按到达顺序处理的旧请求结算。
+	## [br]
+	## @api framework_internal
+	var deferred_write_completions: Array[Callable] = []
 
 	## 当前保存准备 phase。
 	## [br]

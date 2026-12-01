@@ -399,8 +399,7 @@ func decode(bytes: PackedByteArray, options: Dictionary = {}) -> GFStorageReadRe
 		payload_bytes,
 		active_format,
 		should_normalize_json_numbers,
-		decode_limit,
-		preserve_json_projection
+		decode_limit
 	)
 	if not GFVariantData.get_option_bool(deserialize_result, "ok"):
 		if GFVariantData.get_option_bool(deserialize_result, "limit_exceeded"):
@@ -441,7 +440,11 @@ func decode(bytes: PackedByteArray, options: Dictionary = {}) -> GFStorageReadRe
 				GFStorageReadResult.IntegrityStatus.INVALID,
 				document_schema_version
 			)
-		if _verify_document_integrity(document, active_format):
+		var checksum_input: Dictionary = GFVariantData.as_dictionary(
+			deserialize_result.get("json_projection"),
+			document
+		)
+		if _verify_document_integrity(checksum_input, active_format):
 			integrity_status = GFStorageReadResult.IntegrityStatus.VALID
 		else:
 			integrity_status = GFStorageReadResult.IntegrityStatus.INVALID
@@ -811,7 +814,7 @@ func _deserialize_dictionary(bytes: PackedByteArray, p_format: Format) -> Dictio
 	)
 
 
-## 在 byte_limit 内按格式解析 bytes 并严格恢复 JSON 标记；失败时返回空 data，不交付部分 marker。
+## 在 byte_limit 内按格式解析 bytes 并严格恢复 JSON 标记，同时保留验算摘要所需的原始 JSON 表示。
 ## 字节或 JSON 遍历超限带 limit_exceeded，其他格式失败保留普通 decode failure。
 ## [br]
 ## @api private
@@ -820,8 +823,7 @@ func _try_deserialize_dictionary(
 	bytes: PackedByteArray,
 	p_format: Format,
 	should_normalize_json_numbers: bool,
-	byte_limit: int,
-	preserve_json_projection: bool = false
+	byte_limit: int
 ) -> Dictionary:
 	if bytes.size() > byte_limit:
 		return {
@@ -855,10 +857,11 @@ func _try_deserialize_dictionary(
 				var data: Dictionary = restored
 				if should_normalize_json_numbers:
 					data = _normalize_dictionary_numbers(data)
-				var result: Dictionary = { "ok": true, "data": data }
-				if preserve_json_projection:
-					result["json_projection"] = parsed
-				return result
+				return {
+					"ok": true,
+					"data": data,
+					"json_projection": parsed,
+				}
 			return { "ok": false, "data": {} }
 
 

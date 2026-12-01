@@ -21,6 +21,7 @@
 | 属性 | [`metadata_file_template`](#member-gfsaveslotstorageadapter-properties-metadata_file_template) | `var metadata_file_template: String = DEFAULT_METADATA_FILE_TEMPLATE` |
 | 方法 | [`setup`](#member-gfsaveslotstorageadapter-methods-setup) | `func setup(storage: GFStorageUtility, clock: GFClock = null) -> GFSaveSlotStorageAdapter:` |
 | 方法 | [`get_storage`](#member-gfsaveslotstorageadapter-methods-get_storage) | `func get_storage() -> GFStorageUtility:` |
+| 方法 | [`recover_slot_document`](#member-gfsaveslotstorageadapter-methods-recover_slot_document) | `func recover_slot_document( slot_index: int, target_schema: GFSaveDocumentSchema, migrations: GFSaveMigrationRegistry = null, context: Dictionary = {} ) -> GFSaveDocumentReadResult:` |
 | 方法 | [`get_data_file_name`](#member-gfsaveslotstorageadapter-methods-get_data_file_name) | `func get_data_file_name(slot_index: int) -> String:` |
 | 方法 | [`get_metadata_file_name`](#member-gfsaveslotstorageadapter-methods-get_metadata_file_name) | `func get_metadata_file_name(slot_index: int) -> String:` |
 | 方法 | [`build_slot_file_plan`](#member-gfsaveslotstorageadapter-methods-build_slot_file_plan) | `func build_slot_file_plan(slot_index: int) -> Dictionary:` |
@@ -128,6 +129,34 @@ func get_storage() -> GFStorageUtility:
 获取底层存储工具。
 
 返回：当前 GFStorageUtility；未配置时返回 null。
+
+<a id="member-gfsaveslotstorageadapter-methods-recover_slot_document"></a>
+
+### `recover_slot_document`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func recover_slot_document( slot_index: int, target_schema: GFSaveDocumentSchema, migrations: GFSaveMigrationRegistry = null, context: Dictionary = {} ) -> GFSaveDocumentReadResult:
+```
+
+在摘要缺失或损坏时读取可恢复的正文。沿用 Storage 的事务恢复和目标 schema 校验，只返回文档。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `slot_index` | 槽位索引。 |
+| `target_schema` | 必须提供的项目目标 schema。 |
+| `migrations` | 可选迁移注册表，迁移仅作用于返回的文档。 |
+| `context` | 传给迁移步骤的临时上下文。 |
+
+返回：正文的读取结果。其他存储错误和不受支持的版本保留原诊断。
+
+结构：
+
+- `context`: Dictionary，由调用方定义。
 
 <a id="member-gfsaveslotstorageadapter-methods-get_data_file_name"></a>
 

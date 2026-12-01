@@ -97,6 +97,51 @@ func get_storage() -> GFStorageUtility:
 	return _storage
 
 
+## 在摘要缺失或损坏时读取可恢复的正文。沿用 Storage 的事务恢复和目标 schema 校验，只返回文档。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param slot_index: 槽位索引。
+## [br]
+## @param target_schema: 必须提供的项目目标 schema。
+## [br]
+## @param migrations: 可选迁移注册表，迁移仅作用于返回的文档。
+## [br]
+## @param context: 传给迁移步骤的临时上下文。
+## [br]
+## @schema context: Dictionary，由调用方定义。
+## [br]
+## @return: 正文的读取结果。其他存储错误和不受支持的版本保留原诊断。
+func recover_slot_document(
+	slot_index: int,
+	target_schema: GFSaveDocumentSchema,
+	migrations: GFSaveMigrationRegistry = null,
+	context: Dictionary = {}
+) -> GFSaveDocumentReadResult:
+	var read: GFSaveStoreRead
+	if (
+		slot_index < 0
+		or target_schema == null
+		or not _accept_slot(slot_index, "recover_slot_document")
+	):
+		read = GFSaveStoreRead.new(
+			GFSaveStoreRead.Status.FAILED,
+			{},
+			ERR_INVALID_PARAMETER,
+			"Slot recovery requires an accessible slot and a target schema."
+		)
+	else:
+		read = _read_slot_files(slot_index, true)
+	return _decode_slot_document(
+		read,
+		target_schema,
+		migrations,
+		context
+	)
+
+
 ## 生成槽位数据文件名。
 ## [br]
 ## @api public
@@ -213,7 +258,39 @@ func _commit_slot(
 	document: GFSaveDocument,
 	metadata: Dictionary
 ) -> Error:
-	return _storage.save_data_group({ get_data_file_name(slot_index): document.to_dict(), get_metadata_file_name(slot_index): metadata })
+	var payload: Dictionary = document.to_dict()
+	if _storage.file_format == GFStorageCodec.Format.JSON:
+		var sections: Dictionary = GFVariantData.as_dictionary(payload.get("sections"))
+		for section: GFSaveSection in document.get_sections():
+			var source: Dictionary = section.get_storage_json_projection_for_framework()
+			if source.is_empty():
+				continue
+			var observed: Variant = source.get("result")
+			if not observed is GFStorageReadResult:
+				return ERR_INVALID_DATA
+			var observation: GFStorageReadResult = observed
+			var section_id: String = String(section.get_section_id())
+			var path: Array = [
+				GFStorageCodec.PAYLOAD_KEY,
+				"sections",
+				section_id,
+				"payload",
+			]
+			if source.get("path") != path:
+				return ERR_INVALID_DATA
+			var original: Dictionary = GFVariantData.as_dictionary(observation.payload.get("sections"))
+			var record: Dictionary = GFVariantData.as_dictionary(sections.get(section_id))
+			var original_record: Dictionary = GFVariantData.as_dictionary(original.get(section_id))
+			if not original_record.has("payload") or not section.matches_payload_for_framework(original_record.get("payload")):
+				return ERR_INVALID_DATA
+			var raw: Dictionary = observation.get_json_write_projection_for_framework(
+				path,
+				record.get("payload")
+			)
+			if not GFResultDictionary.is_ok(raw):
+				return ERR_INVALID_DATA
+			record["payload"] = raw.get("value")
+	return _storage.save_data_group({ get_data_file_name(slot_index): payload, get_metadata_file_name(slot_index): metadata })
 
 
 ## 读取槽位正文并报告缺失和损坏。
@@ -226,20 +303,7 @@ func _commit_slot(
 ## [br]
 ## @return: 读取观察。
 func _read_document(slot_index: int) -> GFSaveStoreRead:
-	var document: GFSaveStoreRead = _FILE_READ.new(_storage.load_data_with_json_projection_for_framework(get_data_file_name(slot_index)))
-	if document.get_status() not in [GFSaveStoreRead.Status.LOADED, GFSaveStoreRead.Status.MISSING]:
-		return document
-	var summary: GFSaveStoreRead = _FILE_READ.new(_storage.load_data(get_metadata_file_name(slot_index)))
-	if summary.get_status() not in [GFSaveStoreRead.Status.LOADED, GFSaveStoreRead.Status.MISSING]:
-		return summary
-	if document.get_status() != summary.get_status():
-		return GFSaveStoreRead.new(
-			GFSaveStoreRead.Status.CORRUPT,
-			{},
-			ERR_FILE_CORRUPT,
-			"Slot document and metadata are incomplete."
-		)
-	return document
+	return _read_slot_files(slot_index, false)
 
 
 ## 读取槽位摘要并报告缺失和损坏。
@@ -322,6 +386,42 @@ func _list_indices() -> Array[int]:
 
 
 # --- 私有/辅助方法 ---
+
+## 读取同一组正文与摘要。显式恢复只豁免摘要的缺失和内容损坏。
+## [br]
+## @api private
+func _read_slot_files(slot_index: int, recover_document: bool) -> GFSaveStoreRead:
+	var document: GFSaveStoreRead = _FILE_READ.new(_storage.load_data_with_json_projection_for_framework(get_data_file_name(slot_index)))
+	if document.get_status() not in [GFSaveStoreRead.Status.LOADED, GFSaveStoreRead.Status.MISSING]:
+		return document
+	var observed: GFStorageReadResult = _storage.load_data(get_metadata_file_name(slot_index))
+	var summary: GFSaveStoreRead = _FILE_READ.new(observed)
+	if recover_document and document.get_status() == GFSaveStoreRead.Status.LOADED:
+		if summary.get_status() == GFSaveStoreRead.Status.MISSING:
+			return document
+		if (
+			observed != null
+			and observed.payload_corrupt_for_framework
+			and summary.requires_recovery()
+		):
+			return document
+		if (
+			observed != null
+			and observed.ok
+			and not observed.is_integrity_accepted()
+		):
+			return document
+	if summary.get_status() not in [GFSaveStoreRead.Status.LOADED, GFSaveStoreRead.Status.MISSING]:
+		return summary
+	if document.get_status() != summary.get_status():
+		return GFSaveStoreRead.new(
+			GFSaveStoreRead.Status.CORRUPT,
+			{},
+			ERR_FILE_CORRUPT,
+			"Slot document and metadata are incomplete."
+		)
+	return document
+
 
 ## 构建槽位文件计划；失败时按 operation 记录模板错误。
 ## [br]

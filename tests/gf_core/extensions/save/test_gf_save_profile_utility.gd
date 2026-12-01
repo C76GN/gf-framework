@@ -359,6 +359,30 @@ class DeferredProfileStore extends GFSaveProfileStore:
 		return op
 
 
+class ReentrantRetryStore extends DeferredProfileStore:
+	var durable_value: int = 0
+
+	func _submit(document: Dictionary) -> GFSavePersistenceOperation:
+		var operation: GFSavePersistenceOperation = super(document)
+		if writes.size() == 2:
+			settle(0)
+		return operation
+
+
+	func settle(index: int) -> void:
+		durable_value = submitted_documents[index]["sections"]["state"]["payload"]["value"]
+		var _finished: bool = writes[index].finish(GFSavePersistenceOperation.Status.SUCCEEDED, OK)
+
+
+class ReentrantThirdAttemptStore extends DeferredProfileStore:
+	func _submit(document: Dictionary) -> GFSavePersistenceOperation:
+		var operation: GFSavePersistenceOperation = super(document)
+		if writes.size() == 3:
+			var _failed: bool = writes[0].finish(GFSavePersistenceOperation.Status.FAILED, ERR_UNAVAILABLE)
+			var _saved: bool = writes[1].finish(GFSavePersistenceOperation.Status.SUCCEEDED, OK)
+		return operation
+
+
 func before_each() -> void:
 	_clock = GFManualClock.new(1_000_000, 1_700_000_000_000)
 	_storage = FaultStorage.new()
@@ -535,6 +559,259 @@ func test_late_unknown_settlement_keeps_generation_fenced() -> void:
 	assert_true(store.writes[1].finish(GFSavePersistenceOperation.Status.SUCCEEDED, OK))
 	assert_true(covering.get_result().is_successful())
 	assert_true(_utility.unregister_profile(profile.profile_id))
+
+
+func test_prior_completion_during_retry_submission_preserves_physical_write_order() -> void:
+	_utility.dispose()
+	var store: ReentrantRetryStore = ReentrantRetryStore.new()
+	_utility = GFSaveProfileUtility.new().setup(store, _clock)
+	var policy: GFSaveRecoveryPolicy = GFSaveRecoveryPolicy.new()
+	policy.io_timeout_msec = 10
+	policy.retry_delays_msec = PackedInt32Array([5])
+	var provider: MemorySectionProvider = _make_provider(&"state", 1)
+	var profile: GFSaveProfile = _make_profile(
+		&"retry.handoff",
+		provider,
+		policy
+	)
+	assert_true(_register(profile))
+	var first: GFSaveProfileOperation = _utility.save_profile(profile.profile_id)
+	_utility.tick(0.0)
+	assert_true(_clock.advance_msec(10))
+	_utility.tick(0.0)
+	assert_true(_clock.advance_msec(5))
+	_utility.tick(0.0)
+	assert_true(first.is_completed())
+	if not first.is_completed():
+		return
+	assert_true(first.get_result().is_successful())
+	assert_eq(
+		first.get_result().get_storage_request_ids(),
+		PackedInt64Array([1, 2])
+	)
+	var state: Dictionary = _utility.get_profile_state_snapshot(profile.profile_id)
+	assert_eq(
+		GFVariantData.get_option_int(state, "detached_write_count"),
+		1
+	)
+	provider.value = 2
+	var next_save: GFSaveProfileOperation = _utility.save_profile(profile.profile_id)
+	_utility.tick(0.0)
+	assert_eq(
+		store.writes.size(),
+		2
+	)
+	if store.writes.size() == 3:
+		store.settle(2)
+		store.settle(1)
+	else:
+		store.settle(1)
+		assert_eq(
+			store.writes.size(),
+			3
+		)
+		if store.writes.size() != 3:
+			return
+		store.settle(2)
+	assert_true(next_save.is_completed())
+	if next_save.is_completed():
+		assert_true(next_save.get_result().is_successful())
+	assert_eq(
+		_utility.get_persisted_generation(profile.profile_id),
+		2
+	)
+	assert_eq(store.durable_value, 2)
+
+
+func test_three_attempts_keep_a_confirmed_save_when_an_evidence_listener_completes_the_last_write() -> void:
+	_utility.dispose()
+	var store: ReentrantThirdAttemptStore = ReentrantThirdAttemptStore.new()
+	_utility = GFSaveProfileUtility.new().setup(store, _clock)
+	var policy: GFSaveRecoveryPolicy = GFSaveRecoveryPolicy.new()
+	policy.io_timeout_msec = 10
+	policy.retry_delays_msec = PackedInt32Array([5, 5])
+	var profile: GFSaveProfile = _make_profile(
+		&"retry.order",
+		_make_provider(&"state", 1),
+		policy
+	)
+	assert_true(_register(profile))
+	var finish_third: Callable = func(_id: StringName, _generation: int) -> void:
+		if (
+			store.writes.size() == 3
+			and store.writes[0].is_completed()
+			and store.writes[1].is_completed()
+			and not store.writes[2].is_completed()
+		):
+			assert_true(store.writes[2].finish(GFSavePersistenceOperation.Status.FAILED, ERR_CANT_CREATE))
+	var _connected: Error = _utility.profile_generation_evidence_changed.connect(finish_third) as Error
+	var save: GFSaveProfileOperation = _utility.save_profile(profile.profile_id)
+	var barrier: GFSaveProfileOperation = _utility.flush_profile(profile.profile_id)
+	_utility.tick(0.0)
+	for elapsed: int in [
+		10,
+		5,
+		10,
+		5,
+	]:
+		assert_true(_clock.advance_msec(elapsed))
+		_utility.tick(0.0)
+	_utility.profile_generation_evidence_changed.disconnect(finish_third)
+	assert_true(save.is_completed())
+	assert_true(barrier.is_completed())
+	if save.is_completed() and barrier.is_completed():
+		assert_true(save.get_result().is_successful())
+		assert_true(barrier.get_result().is_successful())
+		assert_eq(
+			save.get_result().get_storage_request_ids(),
+			PackedInt64Array(
+				[
+					1,
+					2,
+					3,
+				]
+			)
+		)
+	assert_eq(
+		_utility.get_persisted_generation(profile.profile_id),
+		1
+	)
+	var state: Dictionary = _utility.get_profile_state_snapshot(profile.profile_id)
+	assert_eq(
+		GFVariantData.get_option_int(state, "detached_write_count"),
+		0
+	)
+
+
+func test_wait_for_unsettled_write_expires_without_submitting_the_waiting_generation() -> void:
+	_assert_wait_for_prior_write_expires(false)
+
+
+func test_retry_failure_from_prior_success_listener_keeps_confirmed_generation() -> void:
+	_utility.dispose()
+	var store: DeferredProfileStore = DeferredProfileStore.new()
+	_utility = GFSaveProfileUtility.new().setup(store, _clock)
+	var policy: GFSaveRecoveryPolicy = GFSaveRecoveryPolicy.new()
+	policy.io_timeout_msec = 10
+	policy.retry_delays_msec = PackedInt32Array([5])
+	var profile: GFSaveProfile = _make_profile(
+		&"retry.listener",
+		_make_provider(&"state", 1),
+		policy
+	)
+	assert_true(_register(profile))
+	var save: GFSaveProfileOperation = _utility.save_profile(profile.profile_id)
+	var barrier: GFSaveProfileOperation = _utility.flush_profile(profile.profile_id)
+	_utility.tick(0.0)
+	var _connected: Error = store.writes[0].completed.connect(
+		func(_old: GFSavePersistenceOperation) -> void:
+			assert_true(store.writes[1].finish(GFSavePersistenceOperation.Status.FAILED, ERR_CANT_CREATE))
+	)
+	for elapsed: int in [10, 5]:
+		assert_true(_clock.advance_msec(elapsed))
+		_utility.tick(0.0)
+	assert_eq(
+		store.writes.size(),
+		2
+	)
+	assert_true(store.writes[0].finish(GFSavePersistenceOperation.Status.SUCCEEDED, OK))
+	assert_true(save.get_result().is_successful())
+	assert_true(barrier.get_result().is_successful())
+	assert_eq(
+		_utility.get_persisted_generation(profile.profile_id),
+		1
+	)
+
+
+func test_write_settling_after_wait_deadline_before_next_tick_cannot_submit_a_waiting_save() -> void:
+	_assert_wait_for_prior_write_expires(true)
+
+
+func _assert_wait_for_prior_write_expires(complete_before_tick: bool) -> void:
+	_utility.dispose()
+	var store: DeferredProfileStore = DeferredProfileStore.new()
+	_utility = GFSaveProfileUtility.new().setup(store, _clock)
+	var policy: GFSaveRecoveryPolicy = GFSaveRecoveryPolicy.new()
+	policy.io_timeout_msec = 10
+	var provider: MemorySectionProvider = _make_provider(&"state", 1)
+	var profile: GFSaveProfile = _make_profile(
+		&"write.wait",
+		provider,
+		policy
+	)
+	assert_true(_register(profile))
+	var first: GFSaveProfileOperation = _utility.save_profile(profile.profile_id)
+	_utility.tick(0.0)
+	assert_true(_clock.advance_msec(10))
+	_utility.tick(0.0)
+	assert_eq(
+		first.get_result().get_status(),
+		GFSaveProfileResult.STATUS_OUTCOME_UNKNOWN
+	)
+	provider.value = 2
+	var waiting: GFSaveProfileOperation = _utility.save_profile(profile.profile_id)
+	var barrier: GFSaveProfileOperation = _utility.flush_profile(profile.profile_id)
+	_utility.tick(0.0)
+	assert_true(_clock.advance_msec(9))
+	_utility.tick(0.0)
+	assert_false(waiting.is_completed())
+	assert_false(barrier.is_completed())
+	if complete_before_tick:
+		assert_true(_clock.advance_msec(2))
+		assert_true(store.writes[0].finish(GFSavePersistenceOperation.Status.SUCCEEDED, OK))
+	else:
+		assert_true(_clock.advance_msec(1))
+		_utility.tick(0.0)
+	assert_true(waiting.is_completed())
+	assert_true(barrier.is_completed())
+	if not waiting.is_completed() or not barrier.is_completed():
+		return
+	for op: GFSaveProfileOperation in [waiting, barrier]:
+		assert_eq(
+			op.get_result().get_status(),
+			GFSaveProfileResult.STATUS_BUSY
+		)
+		assert_eq(
+			op.get_result().get_error_code(),
+			ERR_TIMEOUT
+		)
+		assert_true(op.get_result().get_storage_request_ids().is_empty())
+	assert_eq(
+		waiting.get_result().get_attempt_count(),
+		0
+	)
+	assert_eq(
+		store.writes.size(),
+		1
+	)
+	if not complete_before_tick:
+		assert_eq(
+			_utility.get_persisted_generation(profile.profile_id),
+			0
+		)
+		assert_false(_utility.unregister_profile(profile.profile_id))
+		assert_true(store.writes[0].finish(GFSavePersistenceOperation.Status.SUCCEEDED, OK))
+	_utility.tick(0.0)
+	assert_eq(
+		store.writes.size(),
+		1
+	)
+	assert_eq(
+		_utility.get_persisted_generation(profile.profile_id),
+		1
+	)
+	var retry: GFSaveProfileOperation = _utility.save_profile(profile.profile_id)
+	_utility.tick(0.0)
+	assert_eq(
+		store.writes.size(),
+		2
+	)
+	assert_true(store.writes[1].finish(GFSavePersistenceOperation.Status.SUCCEEDED, OK))
+	assert_true(retry.get_result().is_successful())
+	assert_eq(
+		_utility.get_persisted_generation(profile.profile_id),
+		3
+	)
 
 
 func test_new_generation_waits_for_timed_out_physical_write() -> void:

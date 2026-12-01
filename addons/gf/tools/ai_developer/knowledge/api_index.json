@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "90cc7ead8b9115dbb20724df35a464b8cc569c571578a698ff257483f34fdba4",
+  "source_digest": "4094f568713800efb979ef5e7ea91fcd9888b239d6db61e21cc86a6e615b6867",
   "class_count": 943,
   "autoload_count": 1,
   "package_count": 63,
@@ -77378,7 +77378,7 @@
           "kind": "var",
           "name": "io_timeout_msec",
           "signature": "var io_timeout_msec: int = 30_000",
-          "summary": "单次底层 IO 的最大等待时间，单位毫秒。",
+          "summary": "单次底层 IO 的最大等待时间，也是新一代保存准备好后等待旧写入的上限，单位毫秒。",
           "visibility": "public"
         },
         {
@@ -78402,6 +78402,13 @@
         },
         {
           "kind": "func",
+          "name": "recover_slot_document",
+          "signature": "func recover_slot_document( slot_index: int, target_schema: GFSaveDocumentSchema, migrations: GFSaveMigrationRegistry = null, context: Dictionary = {} ) -> GFSaveDocumentReadResult",
+          "summary": "在摘要缺失或损坏时读取可恢复的正文。沿用 Storage 的事务恢复和目标 schema 校验，只返回文档。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "get_data_file_name",
           "signature": "func get_data_file_name(slot_index: int) -> String",
           "summary": "生成槽位数据文件名。",
@@ -78538,6 +78545,13 @@
           "signature": "func list_slots() -> Array[Dictionary]",
           "summary": "枚举现有槽位摘要。",
           "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "_decode_slot_document",
+          "signature": "func _decode_slot_document( read_result: GFSaveStoreRead, target_schema: GFSaveDocumentSchema, migrations: GFSaveMigrationRegistry, context: Dictionary ) -> GFSaveDocumentReadResult",
+          "summary": "按普通读档的检查顺序解析正文，执行可选迁移并绑定同一次读取的来源。",
+          "visibility": "protected"
         },
         {
           "kind": "func",

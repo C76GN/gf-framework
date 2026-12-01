@@ -683,6 +683,15 @@ func test_property_source_roundtrips_through_slot_section_clones() -> void:
 		await _assert_property_storage_roundtrip(active_format, &"section")
 
 
+func test_json_slot_rewrites_preserve_properties_directly_and_through_memory() -> void:
+	for route: StringName in [&"document", &"section"]:
+		await _assert_property_storage_roundtrip(
+			GFStorageCodec.Format.JSON,
+			route,
+			true
+		)
+
+
 func test_property_slot_migration_uses_new_prepared_data_and_rejects_unencoded_native_data() -> void:
 	var storage: GFStorageUtility = GFStorageUtility.new()
 	storage.save_dir_name = "test_property_slot_migration"
@@ -727,6 +736,12 @@ func test_property_slot_migration_uses_new_prepared_data_and_rejects_unencoded_n
 		)
 		assert_true(loaded.was_migrated())
 		var migrated: GFSaveDocument = loaded.get_document()
+		if complete_prepared:
+			assert_eq(
+				adapter.save_slot(1, migrated),
+				OK
+			)
+			migrated = adapter.load_slot(1, schema).get_document()
 		var migrated_native: Variant = migrated.get_metadata().get("native")
 		assert_true(migrated_native is Vector2)
 		if migrated_native is Vector2:
@@ -750,6 +765,7 @@ func test_property_slot_migration_uses_new_prepared_data_and_rejects_unencoded_n
 			Vector2(21.0, 22.0) if complete_prepared else Vector2.ZERO
 		)
 	var _deleted: Error = adapter.delete_slot(0)
+	var _deleted_migrated: Error = adapter.delete_slot(1)
 	storage.dispose()
 
 
@@ -3052,12 +3068,17 @@ func _add_property_source(serializer: GFNodePropertySerializer) -> void:
 	_scope.add_child(source)
 
 
-func _assert_property_storage_roundtrip(active_format: GFStorageCodec.Format, document_route: StringName = &"") -> void:
+func _assert_property_storage_roundtrip(
+	active_format: GFStorageCodec.Format,
+	document_route: StringName = &"",
+	rewrite_slot: bool = false
+) -> void:
 	var architecture: GFArchitecture = GFArchitecture.new()
 	var storage: GFStorageUtility = GFStorageUtility.new()
 	storage.save_dir_name = "test_property_source_roundtrip_%d" % active_format
 	storage.codec.format = active_format
 	storage.file_format = active_format
+	storage.use_integrity_checksum = rewrite_slot
 	storage.init()
 	assert_true(await architecture.register_utility(GFStorageUtility, storage))
 	_utility.inject_dependencies(architecture)
@@ -3141,12 +3162,19 @@ func _assert_property_storage_roundtrip(active_format: GFStorageCodec.Format, do
 			loaded.get_error()
 		)
 		loaded_document = loaded.duplicate_result().get_document().duplicate_document()
-		var memory: GFMemorySaveSlotStore = GFMemorySaveSlotStore.new()
-		assert_eq(
-			memory.save_slot(0, loaded_document),
-			OK
-		)
-		loaded_document = memory.load_slot(0).get_document()
+		if not rewrite_slot or document_route == &"section":
+			var memory: GFMemorySaveSlotStore = GFMemorySaveSlotStore.new()
+			assert_eq(
+				memory.save_slot(0, loaded_document),
+				OK
+			)
+			loaded_document = memory.load_slot(0).get_document()
+		if rewrite_slot:
+			assert_eq(
+				adapter.save_slot(0, loaded_document),
+				OK
+			)
+			loaded_document = adapter.load_slot(0).get_document()
 		var loaded_native: Variant = loaded_document.get_metadata().get("native")
 		assert_true(loaded_native is Vector2)
 		if loaded_native is Vector2:

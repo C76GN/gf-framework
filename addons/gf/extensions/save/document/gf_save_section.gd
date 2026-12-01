@@ -311,6 +311,25 @@ func get_storage_json_projection_for_framework() -> Dictionary:
 	return _storage_json_projection.duplicate()
 
 
+## 比较持久化载荷的值和 Variant 类型，决定是否可以沿用已有分区的原始编码。
+## [br]
+## @api framework_internal
+## [br]
+## @since unreleased
+## [br]
+## @param value: 同次读取或搬运时的候选载荷。
+## [br]
+## @schema value: Variant，已经通过持久化验收的分区值。
+## [br]
+## @return: 值、容器和键类型均相同时为 true。
+func matches_payload_for_framework(value: Variant) -> bool:
+	if typeof(value) != typeof(_payload) or value != _payload:
+		return false
+	if value is Dictionary or value is Array:
+		return var_to_bytes(value) == var_to_bytes(_payload)
+	return true
+
+
 ## 保留另一份同内容分区的只读来源，供槽位间搬运已解码数据。
 ## [br]
 ## @api framework_internal
@@ -324,7 +343,7 @@ func inherit_matching_projection_for_framework(source: GFSaveSection) -> bool:
 	if (
 		source == null
 		or source._storage_json_projection.is_empty()
-		or source._payload != _payload
+		or not matches_payload_for_framework(source._payload)
 	):
 		return false
 	_storage_json_projection = source._storage_json_projection

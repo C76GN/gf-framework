@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFSaveSlotStorageAdapter" path="addons/gf/extensions/save/slots/gf_save_slot_storage_adapter.gd" module="extensions/save" extends="GFSaveSlotStore" classDigest="c5b85d5a3cf88467a742e91de451efb4824053be9f65fff126b81c30ae520fce">
+<class name="GFSaveSlotStorageAdapter" path="addons/gf/extensions/save/slots/gf_save_slot_storage_adapter.gd" module="extensions/save" extends="GFSaveSlotStore" classDigest="7d63016d57dc1c50e0052ec9f9d70544a09a75b24023794a1659a54388f1fc02">
 	<description>GFSaveSlotStorageAdapter: 使用 GFStorageUtility 的槽位文件适配器。
 把逻辑槽位索引映射到可配置的数据/元数据文件名，并通过 GFStorageUtility
 的通用字典事务 API 完成持久化。该类不定义项目存档字段，也不绑定 UI。</description>
@@ -65,6 +65,20 @@
 				<tag name="api">public</tag>
 				<tag name="return">当前 GFStorageUtility；未配置时返回 null。</tag>
 				<tag name="since">8.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="recover_slot_document">
+			<signature>func recover_slot_document( slot_index: int, target_schema: GFSaveDocumentSchema, migrations: GFSaveMigrationRegistry = null, context: Dictionary = {} ) -&gt; GFSaveDocumentReadResult:</signature>
+			<description>在摘要缺失或损坏时读取可恢复的正文。沿用 Storage 的事务恢复和目标 schema 校验，只返回文档。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">slot_index: 槽位索引。</tag>
+				<tag name="param">target_schema: 必须提供的项目目标 schema。</tag>
+				<tag name="param">migrations: 可选迁移注册表，迁移仅作用于返回的文档。</tag>
+				<tag name="param">context: 传给迁移步骤的临时上下文。</tag>
+				<tag name="return">正文的读取结果。其他存储错误和不受支持的版本保留原诊断。</tag>
+				<tag name="schema">context: Dictionary，由调用方定义。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="get_data_file_name">

@@ -7,8 +7,8 @@
 - 源码根目录：`addons/gf`
 - 公开类：`968`
 - 公开 AutoLoad：`1`
-- 公开成员：`13462`
-- 公开方法：`8500`
+- 公开成员：`13464`
+- 公开方法：`8502`
 - AutoLoad 公开方法：`65`
 
 ## 模块
@@ -34,7 +34,7 @@
 | Extensions / Layered Sprite | 4 | 0 | 46 | 21 | [extensions-layered-sprite.md](extensions-layered-sprite.md) |
 | Network | 41 | 0 | 641 | 352 | [extensions-network.md](extensions-network.md) |
 | Physics | 4 | 0 | 50 | 23 | [extensions-physics.md](extensions-physics.md) |
-| Save | 61 | 0 | 749 | 501 | [extensions-save.md](extensions-save.md) |
+| Save | 61 | 0 | 751 | 503 | [extensions-save.md](extensions-save.md) |
 | Turn Based | 5 | 0 | 50 | 25 | [extensions-turn-based.md](extensions-turn-based.md) |
 | Tools | 28 | 0 | 242 | 165 | [tools.md](tools.md) |
 

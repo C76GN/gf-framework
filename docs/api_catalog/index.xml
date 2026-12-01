@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<apiCatalog schemaVersion="3" name="GF Framework" sourceRoot="addons/gf" sourceDigest="1ee44a51bed950696dda5a479badc7f65e2c158155a99a69a6f0cbc79a8b8d6a" classCount="968" methodCount="8500" autoloadCount="1" autoloadMethodCount="65">
+<apiCatalog schemaVersion="3" name="GF Framework" sourceRoot="addons/gf" sourceDigest="e5384cf4c2a36e4e767720ef491e8d7d260e003f4854f640dbc3bb2866c21a11" classCount="968" methodCount="8502" autoloadCount="1" autoloadMethodCount="65">
 	<module id="kernel" label="Kernel" classCount="79" methodCount="844" autoloadCount="1" autoloadMethodCount="65">
 		<class name="GFAccessGenerator" path="classes/GFAccessGenerator.xml" sourcePath="addons/gf/kernel/editor/gf_access_generator.gd" extends="RefCounted" />
 		<class name="GFArchitecture" path="classes/GFArchitecture.xml" sourcePath="addons/gf/kernel/core/gf_architecture.gd" extends="Object" />
@@ -913,7 +913,7 @@
 		<class name="GFGravityField3D" path="classes/GFGravityField3D.xml" sourcePath="addons/gf/extensions/physics/nodes/gf_gravity_field_3d.gd" extends="Node3D" />
 		<class name="GFGravityProbe3D" path="classes/GFGravityProbe3D.xml" sourcePath="addons/gf/extensions/physics/nodes/gf_gravity_probe_3d.gd" extends="Node3D" />
 	</module>
-	<module id="extensions/save" label="Save" classCount="61" methodCount="501" autoloadCount="0" autoloadMethodCount="0">
+	<module id="extensions/save" label="Save" classCount="61" methodCount="503" autoloadCount="0" autoloadMethodCount="0">
 		<class name="GFFileSaveProfileStore" path="classes/GFFileSaveProfileStore.xml" sourcePath="addons/gf/extensions/save/profile/gf_file_save_profile_store.gd" extends="GFSaveProfileStore" />
 		<class name="GFMemorySaveSlotStore" path="classes/GFMemorySaveSlotStore.xml" sourcePath="addons/gf/extensions/save/slots/gf_memory_save_slot_store.gd" extends="GFSaveSlotStore" />
 		<class name="GFNodeAnimationPlayerSerializer" path="classes/GFNodeAnimationPlayerSerializer.xml" sourcePath="addons/gf/extensions/save/serializers/gf_node_animation_player_serializer.gd" extends="GFNodeSerializer" />

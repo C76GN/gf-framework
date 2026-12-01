@@ -33,6 +33,11 @@ class CorruptMetadataStorageUtility extends GFStorageUtility:
 		return super.load_data(file_name)
 
 
+class PermissiveSlotAdapter extends GFSaveSlotStorageAdapter:
+	func _accept_slot(_slot_index: int, _operation: String) -> bool:
+		return true
+
+
 func before_each() -> void:
 	_save_dir_name = "gf-save-slot-workflow-" + GFUuid.generate_v4()
 	_storage = GFStorageUtility.new()
@@ -430,6 +435,333 @@ func test_file_store_reads_pre_refactor_slot_bytes() -> void:
 			"modified_time"
 		),
 		1700000010
+	)
+
+
+func test_recover_slot_document_migrates_a_valid_body_without_publishing_a_summary() -> void:
+	var store: GFSaveSlotStorageAdapter = GFSaveSlotStorageAdapter.new().setup(_storage)
+	var schema: GFSaveDocumentSchema = GFSaveDocumentSchema.new().configure(
+		&"test.save",
+		1,
+		{ &"game": 2 }
+	)
+	var migrations: GFSaveMigrationRegistry = GFSaveMigrationRegistry.new()
+	assert_true(migrations.register_step(SlotPayloadMigration.new()))
+	for slot: int in [0, 1]:
+		assert_eq(
+			store.save_slot(
+				slot,
+				_make_slot_document({ "hp": 73 })
+			),
+			OK
+		)
+		var body_path: String = _storage._get_full_path(store.get_data_file_name(slot))
+		var original: PackedByteArray = FileAccess.get_file_as_bytes(body_path)
+		var summary_name: String = store.get_metadata_file_name(slot)
+		var summary_path: String = _storage._get_full_path(summary_name)
+		if slot == 0:
+			assert_eq(
+				_storage.delete_file(summary_name),
+				OK
+			)
+		else:
+			var file: FileAccess = FileAccess.open(summary_path, FileAccess.WRITE)
+			assert_not_null(file)
+			file.close()
+		assert_eq(
+			store.load_slot(slot).get_error_code(),
+			ERR_FILE_CORRUPT
+		)
+		assert_false(store.recover_slot_document(slot, schema).is_successful())
+		var recovered: GFSaveDocumentReadResult = store.recover_slot_document(
+			slot,
+			schema,
+			migrations
+		)
+		assert_true(
+			recovered.was_migrated(),
+			recovered.get_error()
+		)
+		assert_eq(
+			GFVariantData.get_option_int(
+				_get_slot_payload(recovered),
+				"hit_points"
+			),
+			73
+		)
+		assert_eq(
+			FileAccess.get_file_as_bytes(body_path),
+			original
+		)
+		assert_eq(
+			FileAccess.file_exists(summary_path),
+			slot == 1
+		)
+		if slot == 1:
+			assert_true(FileAccess.get_file_as_bytes(summary_path).is_empty())
+		assert_eq(
+			store.load_slot(slot).get_error_code(),
+			ERR_FILE_CORRUPT
+		)
+
+
+func test_recover_slot_document_preserves_body_schema_and_storage_failures() -> void:
+	var store: GFSaveSlotStorageAdapter = GFSaveSlotStorageAdapter.new().setup(_storage)
+	var schema: GFSaveDocumentSchema = GFSaveDocumentSchema.new().configure(
+		&"test.save",
+		1,
+		{ &"game": 1 }
+	)
+	var body: String = store.get_data_file_name(0)
+	var summary: String = store.get_metadata_file_name(0)
+	assert_eq(
+		store.recover_slot_document(0, schema).get_error_code(),
+		ERR_FILE_NOT_FOUND
+	)
+	assert_eq(
+		store.save_slot(
+			0,
+			_make_slot_document({ "hp": 73 })
+		),
+		OK
+	)
+	assert_eq(
+		store.recover_slot_document(0, null).get_error_code(),
+		ERR_INVALID_PARAMETER
+	)
+	assert_eq(
+		_storage.delete_file(summary),
+		OK
+	)
+	var wrong: GFSaveDocumentSchema = GFSaveDocumentSchema.new().configure(&"another.game", 1)
+	assert_eq(
+		store.recover_slot_document(0, wrong).get_error_code(),
+		ERR_INVALID_DATA
+	)
+	assert_eq(
+		_storage.save_data(
+			body,
+			{ "hp": 73 }
+		),
+		OK
+	)
+	assert_eq(
+		store.recover_slot_document(0, schema).get_error_code(),
+		ERR_FILE_CORRUPT
+	)
+	assert_eq(
+		store.save_slot(
+			0,
+			_make_slot_document({ "hp": 73 })
+		),
+		OK
+	)
+	_storage.save_version = 2
+	assert_eq(
+		_storage.save_data(
+			summary,
+			{ "label": "x".repeat(4096) }
+		),
+		OK
+	)
+	_storage.save_version = 1
+	assert_eq(
+		store.recover_slot_document(0, schema).get_storage_result().get_status(),
+		GFSaveStoreRead.Status.FUTURE_VERSION
+	)
+	assert_push_error("Unsupported future storage version: 2 > 1")
+	_storage.max_read_bytes = FileAccess.get_file_as_bytes(_storage._get_full_path(body)).size()
+	assert_eq(
+		store.recover_slot_document(0, schema).get_error_code(),
+		ERR_OUT_OF_MEMORY
+	)
+
+
+func test_json_slot_rejects_expired_projection_before_publishing_either_member() -> void:
+	_storage.use_integrity_checksum = true
+	_storage.normalize_json_numbers = true
+	var store: GFSaveSlotStorageAdapter = GFSaveSlotStorageAdapter.new().setup(_storage)
+	assert_eq(
+		store.save_slot(
+			0,
+			_make_slot_document({ "hp": 73 })
+		),
+		OK
+	)
+	var loaded: GFSaveDocument = store.load_slot(0).get_document()
+	assert_eq(
+		store.save_slot(
+			1,
+			loaded,
+			{ "label": "Previous" }
+		),
+		OK
+	)
+	var source: Dictionary = loaded.get_section(&"game").get_storage_json_projection_for_framework()
+	var observed: Variant = source.get("result")
+	assert_true(observed is GFStorageReadResult)
+	if not observed is GFStorageReadResult:
+		return
+	var observation: GFStorageReadResult = observed
+	observation.integrity_status = GFStorageReadResult.IntegrityStatus.INVALID
+	assert_eq(
+		store.save_slot(
+			1,
+			loaded,
+			{ "label": "Replacement" }
+		),
+		ERR_INVALID_DATA
+	)
+	assert_eq(
+		GFVariantData.get_option_string(
+			store.load_slot_metadata(1),
+			"label"
+		),
+		"Previous"
+	)
+	assert_eq(
+		GFVariantData.get_option_int(
+			_get_slot_payload(store.load_slot(1)),
+			"hp"
+		),
+		73
+	)
+
+
+func test_json_slot_rewrite_keeps_defaults_added_to_plain_and_typed_dictionaries() -> void:
+	_storage.normalize_json_numbers = true
+	var store: GFSaveSlotStorageAdapter = GFSaveSlotStorageAdapter.new().setup(_storage)
+	var typed: Variant = GFVariantJsonCodec.variant_to_json_compatible(
+		{ Vector2(4, 5): "old", "literal": GFVariantJsonCodec.variant_to_json_compatible(Vector2(1, 2)) },
+		{ "encode_dictionary_keys": true }
+	)
+	assert_eq(
+		store.save_slot(
+			0,
+			_make_slot_document({ "hp": 7, "attributes": typed })
+		),
+		OK
+	)
+	_storage.default_values_for_new_keys = {
+		"sections": {
+			"game": {
+				"payload": {
+					"mp": 11,
+					"attributes": { Vector2(6, 7): "new" },
+					"inventory": [
+						{ Vector2(8, 9): "new key", "literal": GFVariantJsonCodec.variant_to_json_compatible(Vector2(2.5, 3.25)) },
+					],
+				},
+			},
+		},
+	}
+	var original: GFSaveDocumentReadResult = store.load_slot(0)
+	var expected: Dictionary = _get_slot_payload(original)
+	assert_eq(
+		GFVariantData.get_option_int(expected, "mp"),
+		11
+	)
+	_storage.default_values_for_new_keys = {}
+	assert_eq(
+		store.save_slot(
+			1,
+			original.get_document()
+		),
+		OK
+	)
+	var actual: Dictionary = _get_slot_payload(store.load_slot(1))
+	assert_eq(actual, expected)
+	assert_true(GFVariantData.as_dictionary(actual.get("attributes")).has(Vector2(6, 7)))
+
+
+func test_rewriting_migrated_slot_preserves_new_string_value_and_key_types() -> void:
+	var store: GFSaveSlotStorageAdapter = GFSaveSlotStorageAdapter.new().setup(_storage)
+	var schema: GFSaveDocumentSchema = GFSaveDocumentSchema.new().configure(
+		&"test.save",
+		1,
+		{ &"game": 2 }
+	)
+	var migrations: GFSaveMigrationRegistry = GFSaveMigrationRegistry.new()
+	assert_true(migrations.register_step(StringPayloadMigration.new()))
+	var keyed: Variant = GFVariantJsonCodec.variant_to_json_compatible(
+		{ &"hero": 1 },
+		{ "encode_dictionary_keys": true }
+	)
+	for original: Variant in [&"hero", keyed]:
+		var section: GFSaveSection = GFSaveSection.new().configure(
+			&"game",
+			1,
+			original
+		)
+		var document: GFSaveDocument = GFSaveDocument.new().configure(
+			&"test.save",
+			1,
+			[section]
+		)
+		assert_eq(
+			store.save_slot(0, document),
+			OK
+		)
+		var migrated: GFSaveDocumentReadResult = store.load_slot(
+			0,
+			schema,
+			migrations
+		)
+		assert_true(migrated.was_migrated())
+		assert_eq(
+			store.save_slot(
+				1,
+				migrated.get_document()
+			),
+			OK
+		)
+		for read: GFSaveDocumentReadResult in [migrated, store.load_slot(1, schema)]:
+			var value: Variant = read.get_document().get_section(&"game").get_payload()
+			if value is Dictionary:
+				var fields: Dictionary = value
+				value = fields.keys()[0]
+			assert_eq(
+				typeof(value),
+				TYPE_STRING
+			)
+			assert_eq(value, "hero")
+
+
+func test_recover_slot_document_rejects_broken_summary_family_ownership() -> void:
+	var store: GFSaveSlotStorageAdapter = GFSaveSlotStorageAdapter.new().setup(_storage)
+	var schema: GFSaveDocumentSchema = GFSaveDocumentSchema.new().configure(
+		&"test.save",
+		1,
+		{ &"game": 1 }
+	)
+	assert_eq(
+		store.save_slot(
+			0,
+			_make_slot_document({ "hp": 73 })
+		),
+		OK
+	)
+	var family: Dictionary = _storage._make_family_descriptor(store.get_metadata_file_name(0))
+	assert_eq(
+		DirAccess.remove_absolute(GFVariantData.get_option_string(family, "owner_path")),
+		OK
+	)
+	assert_eq(
+		store.recover_slot_document(0, schema).get_error_code(),
+		ERR_FILE_CORRUPT
+	)
+
+
+func test_slot_recovery_validates_index_before_custom_backend_admission() -> void:
+	var store: GFSaveSlotStorageAdapter = PermissiveSlotAdapter.new().setup(_storage)
+	var schema: GFSaveDocumentSchema = GFSaveDocumentSchema.new().configure(
+		&"test.save",
+		1,
+		{ &"game": 1 }
+	)
+	assert_eq(
+		store.recover_slot_document(-1, schema).get_error_code(),
+		ERR_INVALID_PARAMETER
 	)
 
 
@@ -1326,4 +1658,14 @@ class SlotPayloadMigration extends GFSaveMigrationStep:
 				payload,
 				section.get_metadata()
 			)
+		)
+
+
+class StringPayloadMigration extends SlotPayloadMigration:
+	func _migrate_section(section: GFSaveSection, _context: Dictionary = {}) -> GFSaveSection:
+		var payload: Variant = { "hero": 1 } if section.get_payload() is Dictionary else "hero"
+		return GFSaveSection.new().configure(
+			section.get_section_id(),
+			section.get_schema_version(),
+			payload
 		)

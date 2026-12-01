@@ -19,6 +19,8 @@ SaveGraph 的默认节点序列化器按节点类型拆分，覆盖常见场景�
 
 槽位读取保留的原始输入来源只随 Document/Section 对象副本共享，不进入 `to_dict()` / `from_dict()` 或异步 worker 协议。迁移后 payload 已改变的 section 不消费旧输入；迁移应为属性重新构建完整编码，随后按严格 apply 合同恢复。metadata 及其他 Source 的原生类型不受此属性兼容路径影响。完整文档读取示例见 [采集、应用与存储闭环](runtime-flow.md)。
 
+从 JSON 槽位读取的文档可以再次保存到 JSON 槽位，也可以先经过内存槽位。文件适配器沿用内容相同的分区在原文件中的编码，重新构建的分区和元数据使用当前文档的值。再次保存仍通过正文与摘要的同一笔事务。
+
 如果只需要在场景树里声明属性白名单，可以直接使用 `GFPersistPropertiesSource`。它是 `GFSaveSource` 的薄封装，内部仍使用 `GFNodePropertySerializer`，默认目标是父节点，也可以通过继承的 `target_node_path` 指向其他节点。
 
 恢复白名单与采集白名单相同：载荷包含未声明属性时会在写入前失败。属性采集要求完整编码；循环、可执行值、非有限数或遍历预算超限会写入流程错误并使整次保存失败，保留现有存档，不会将诊断替代值写入文件。JSON codec 的遍历失败标记也不能作为普通属性值恢复；调用方应检查应用结果。事务回滚会使用每个 Source 采集旧状态时的引用根，因此嵌套 Scope 内的 Node 引用仍按原 Scope 解析。
@@ -101,6 +103,8 @@ if not loaded.is_successful():
 	return
 var restored_document := loaded.get_document()
 ```
+
+摘要缺失或内容损坏、玩家需要抢救正文时，调用文件适配器的 `recover_slot_document(active_slot, schema, migration_registry)`。它按当前 Storage 的完整性设置接受正文，再检查文档结构和目标版本。迁移结果只返回到内存，导出时可用 `save_slot()` 将文档另存到其他槽位。Storage 仍会先完成或回滚未决事务。文件归属校验失败、摘要来自未来版本、超过读取预算或发生 I/O 错误时，恢复入口返回原错误。
 
 Adapter 不定义业务字段、模块注册表、迁移内容或 UI 文案。裸 Dictionary 载荷不再被槽位入口接受；项目应先把旧聚合字典拆成稳定 section，再显式确定文档和 section 初始版本。
 

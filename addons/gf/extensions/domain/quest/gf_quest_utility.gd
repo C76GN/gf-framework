@@ -874,7 +874,7 @@ func restore_snapshot(snapshot: Dictionary) -> bool:
 			data._acceptance_conditions = previous._acceptance_conditions.duplicate()
 			data._completion_blockers = previous._completion_blockers.duplicate()
 	_epoch += 1
-	_event_bridge.clear_for_framework(self)
+	_event_bridge.clear_for_framework()
 	_event_to_quests.clear()
 	_pending_progress.clear()
 	_query_to_quests.clear()
@@ -1076,7 +1076,7 @@ static func _data_validation_report(
 func _clear_runtime() -> void:
 	_epoch += 1
 	_pending_progress.clear()
-	_event_bridge.clear_for_framework(self)
+	_event_bridge.clear_for_framework()
 	_quests.clear()
 	_definitions.clear()
 	_event_to_quests.clear()
@@ -1368,7 +1368,7 @@ func _detach_quest_from_event(data: _QuestData) -> void:
 	list.erase(data._quest_id)
 	if list.is_empty():
 		_erase_dictionary_key(_event_to_quests, data._event_id)
-		_event_bridge.unsubscribe_for_framework(self, data._event_id)
+		_event_bridge.unsubscribe_for_framework(data._event_id)
 
 
 ## 资格与阻塞条件均成立后提交唯一终态，回调重入不能完成旧记录。

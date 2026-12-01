@@ -25,7 +25,7 @@
 | Extensions / Layered Sprite | 4 | 46 | [Extensions / Layered Sprite](#module-extensions-layered_sprite) |
 | Network | 41 | 641 | [Network](#module-extensions-network) |
 | Physics | 4 | 50 | [Physics](#module-extensions-physics) |
-| Save | 61 | 749 | [Save](#module-extensions-save) |
+| Save | 61 | 751 | [Save](#module-extensions-save) |
 | Turn Based | 5 | 50 | [Turn Based](#module-extensions-turn_based) |
 | Tools | 28 | 242 | [Tools](#module-tools) |
 
@@ -1051,7 +1051,7 @@
 | [`GFSaveMigrationRegistry`](GFSaveMigrationRegistry.md#gfsavemigrationregistry) | 运行时服务 (`runtime_service`) | `RefCounted` | 7 | `addons/gf/extensions/save/document/gf_save_migration_registry.gd` |
 | [`GFSaveProfileTransactionCoordinator`](GFSaveProfileTransactionCoordinator.md#gfsaveprofiletransactioncoordinator) | 运行时服务 (`runtime_service`) | `GFUtility` | 27 | `addons/gf/extensions/save/profile/gf_save_profile_transaction_coordinator.gd` |
 | [`GFSaveProfileUtility`](GFSaveProfileUtility.md#gfsaveprofileutility) | 运行时服务 (`runtime_service`) | `GFUtility` | 28 | `addons/gf/extensions/save/profile/gf_save_profile_utility.gd` |
-| [`GFSaveSlotStorageAdapter`](GFSaveSlotStorageAdapter.md#gfsaveslotstorageadapter) | 运行时服务 (`runtime_service`) | `GFSaveSlotStore` | 16 | `addons/gf/extensions/save/slots/gf_save_slot_storage_adapter.gd` |
+| [`GFSaveSlotStorageAdapter`](GFSaveSlotStorageAdapter.md#gfsaveslotstorageadapter) | 运行时服务 (`runtime_service`) | `GFSaveSlotStore` | 17 | `addons/gf/extensions/save/slots/gf_save_slot_storage_adapter.gd` |
 | [`GFSaveSyncUtility`](GFSaveSyncUtility.md#gfsavesyncutility) | 运行时服务 (`runtime_service`) | `GFUtility` | 11 | `addons/gf/extensions/save/sync/gf_save_sync_utility.gd` |
 | [`GFNodeSerializer`](GFNodeSerializer.md#gfnodeserializer) | 协议与扩展点 (`protocol`) | `Resource` | 16 | `addons/gf/extensions/save/serializers/gf_node_serializer.gd` |
 | [`GFPersistPropertiesSource`](GFPersistPropertiesSource.md#gfpersistpropertiessource) | 协议与扩展点 (`protocol`) | `GFSaveSource` | 6 | `addons/gf/extensions/save/core/gf_persist_properties_source.gd` |
@@ -1062,7 +1062,7 @@
 | [`GFSaveProfileStore`](GFSaveProfileStore.md#gfsaveprofilestore) | 协议与扩展点 (`protocol`) | `GFUtility` | 6 | `addons/gf/extensions/save/profile/gf_save_profile_store.gd` |
 | [`GFSaveScope`](GFSaveScope.md#gfsavescope) | 协议与扩展点 (`protocol`) | `Node` | 18 | `addons/gf/extensions/save/core/gf_save_scope.gd` |
 | [`GFSaveSectionProvider`](GFSaveSectionProvider.md#gfsavesectionprovider) | 协议与扩展点 (`protocol`) | `Resource` | 18 | `addons/gf/extensions/save/profile/gf_save_section_provider.gd` |
-| [`GFSaveSlotStore`](GFSaveSlotStore.md#gfsaveslotstore) | 协议与扩展点 (`protocol`) | `Resource` | 15 | `addons/gf/extensions/save/slots/gf_save_slot_store.gd` |
+| [`GFSaveSlotStore`](GFSaveSlotStore.md#gfsaveslotstore) | 协议与扩展点 (`protocol`) | `Resource` | 16 | `addons/gf/extensions/save/slots/gf_save_slot_store.gd` |
 | [`GFSaveSource`](GFSaveSource.md#gfsavesource) | 协议与扩展点 (`protocol`) | `Node` | 19 | `addons/gf/extensions/save/core/gf_save_source.gd` |
 | [`GFSaveSyncProjection`](GFSaveSyncProjection.md#gfsavesyncprojection) | 协议与扩展点 (`protocol`) | `RefCounted` | 4 | `addons/gf/extensions/save/sync/gf_save_sync_projection.gd` |
 | [`GFSaveTransactionParticipant`](GFSaveTransactionParticipant.md#gfsavetransactionparticipant) | 协议与扩展点 (`protocol`) | `Resource` | 8 | `addons/gf/extensions/save/pipeline/gf_save_transaction_participant.gd` |
