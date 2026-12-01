@@ -610,6 +610,8 @@ static func encode_native_json_for_framework(value: Variant) -> Dictionary:
 ## @param value: JSON 解析器交付的浮点数。
 ## [br]
 ## @return: 归一化的 int，或原始 float。
+## [br]
+## @schema return: Variant，满足归一化条件时为 int，其余值为 float。
 static func normalize_json_float_for_framework(value: float) -> Variant:
 	if is_equal_approx(
 		value,
