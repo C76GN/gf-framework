@@ -749,9 +749,11 @@ func test_json_slot_rewrite_keeps_defaults_added_to_plain_and_typed_dictionaries
 	}
 	var original: GFSaveDocumentReadResult = store.load_slot(0)
 	var expected: Dictionary = _get_slot_payload(original)
-	assert_eq(
-		expected["attributes"][Vector2(4, 5)],
-		"old"
+	assert_true(
+		GFVariantData.values_equal(
+			expected["attributes"][Vector2(4, 5)],
+			"old"
+		)
 	)
 	assert_eq(
 		GFVariantData.get_option_int(expected, "mp"),
@@ -846,15 +848,16 @@ func test_binary_slot_transfer_keeps_native_sections_metadata_and_new_defaults()
 func test_new_section_preserves_native_keys_and_literal_values_on_direct_and_memory_json_writes() -> void:
 	var ab: Dictionary = { "a": 1, "b": 2 }
 	var ba: Dictionary = { "b": 2, "a": 1 }
-	var fields: Dictionary = {
+	var keyed: Dictionary = {
 		7: "integer",
 		Vector2(4, 5): "vector",
 		[7]: "integer array",
 		[7.0]: "float array",
 		ab: "ab",
 		ba: "ba",
-		"literal": GFVariantJsonCodec.variant_to_json_compatible(Vector2.ONE),
 	}
+	var fields: Dictionary = keyed.duplicate()
+	fields["literal"] = GFVariantJsonCodec.variant_to_json_compatible(Vector2.ONE)
 	var document: GFSaveDocument = _make_slot_document(fields)
 	assert_true(
 		document.set_section(
@@ -882,39 +885,23 @@ func test_new_section_preserves_native_keys_and_literal_values_on_direct_and_mem
 			read.get_error()
 		)
 		var actual: Dictionary = _get_slot_payload(read)
-		assert_eq(
-			actual.get(7),
-			"integer"
-		)
+		for key: Variant in keyed:
+			assert_true(
+				GFVariantData.values_equal(
+					actual.get(key),
+					keyed[key]
+				),
+				str(key)
+			)
 		assert_false(actual.has("7"))
+		var expected_marker: Dictionary = JSON.parse_string(JSON.stringify(fields["literal"]))
 		assert_eq(
-			actual.get([7]),
-			"integer array"
-		)
-		assert_eq(
-			actual.get([7.0]),
-			"float array"
-		)
-		assert_eq(
-			actual.get(ab),
-			"ab"
-		)
-		assert_eq(
-			actual.get(ba),
-			"ba"
-		)
-		assert_eq(
-			actual.get(Vector2(4, 5)),
-			"vector"
-		)
-		var expected_marker: Variant = JSON.parse_string(JSON.stringify(fields["literal"]))
-		assert_eq(
-			actual.get("literal"),
+			GFVariantData.get_option_dictionary(actual, "literal"),
 			expected_marker
 		)
 		if read.is_successful():
 			assert_eq(
-				read.get_document().get_section(&"literal").get_payload(),
+				GFVariantData.as_dictionary(read.get_document().get_section(&"literal").get_payload()),
 				expected_marker
 			)
 
@@ -955,7 +942,10 @@ func test_rewriting_native_literal_marker_keeps_defaults_inside_the_marker() -> 
 		var expected: Dictionary = JSON.parse_string(JSON.stringify(literal))
 		expected["__gf_variant__"]["label"] = "spawn"
 		assert_eq(
-			_get_slot_payload(store.load_slot(1)).get("literal"),
+			GFVariantData.get_option_dictionary(
+				_get_slot_payload(store.load_slot(1)),
+				"literal"
+			),
 			expected
 		)
 

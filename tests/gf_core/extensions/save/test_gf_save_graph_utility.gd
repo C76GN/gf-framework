@@ -767,7 +767,10 @@ func test_json_slot_reopens_and_applies_three_hundred_property_records() -> void
 				GFResultDictionary.is_ok(applied),
 				str(applied)
 			)
-			assert_eq(target.value, records)
+			assert_eq(
+				GFVariantData.as_array(target.value),
+				records
+			)
 		assert_eq(
 			store.delete_slot(0),
 			OK
@@ -840,12 +843,14 @@ func test_legacy_property_dictionary_key_reorders_during_document_migration() ->
 		)
 		if actual.size() == 1:
 			assert_eq(
-				actual.keys()[0],
+				GFVariantData.as_dictionary(actual.keys()[0]),
 				{ "a": 1.0, "b": 2.0 }
 			)
-			assert_eq(
-				actual.values()[0],
-				Vector2(7, 9)
+			assert_true(
+				GFVariantData.values_equal(
+					actual.values()[0],
+					Vector2(7, 9)
+				)
 			)
 	assert_eq(
 		store.delete_slot(0),

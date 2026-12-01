@@ -1578,7 +1578,7 @@ static func _dictionary_to_json_compatible(
 				if not encoded is Dictionary:
 					return null
 				var literal: Dictionary = encoded
-				literal[JSON_TYPE_KEY] = _LITERAL_MARKER_PREFIX + String(marker[JSON_TYPE_KEY])
+				literal[JSON_TYPE_KEY] = _LITERAL_MARKER_PREFIX + GFVariantData.get_option_string(marker, JSON_TYPE_KEY)
 				return { JSON_MARKER_KEY: literal }
 	if use_entries:
 		return _make_json_typed_value(

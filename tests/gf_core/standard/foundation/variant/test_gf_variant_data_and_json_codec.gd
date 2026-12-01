@@ -1949,13 +1949,13 @@ func test_native_json_quoted_markers_decode_one_layer_and_share_the_traversal_bu
 	var outer: Dictionary = GFVariantJsonCodec.json_compatible_to_variant_result(wire)
 	assert_true(GFResultDictionary.is_ok(outer))
 	assert_eq(
-		outer.get("value"),
-		JSON.parse_string(JSON.stringify(first["value"]))
+		_as_dictionary(outer.get("value")),
+		_as_dictionary(JSON.parse_string(JSON.stringify(first["value"])))
 	)
 	var inner: Dictionary = GFVariantJsonCodec.json_compatible_to_variant_result(outer.get("value"))
 	assert_eq(
-		inner.get("value"),
-		JSON.parse_string(JSON.stringify(source))
+		_as_dictionary(inner.get("value")),
+		_as_dictionary(JSON.parse_string(JSON.stringify(source)))
 	)
 	var limited: Dictionary = GFVariantJsonCodec.json_compatible_to_variant_result(
 		wire,
@@ -1963,7 +1963,7 @@ func test_native_json_quoted_markers_decode_one_layer_and_share_the_traversal_bu
 	)
 	assert_false(GFResultDictionary.is_ok(limited))
 	assert_eq(
-		limited.get("error"),
+		GFVariantData.get_option_string(limited, "error"),
 		"max_nodes"
 	)
 	var integer: Variant = GFVariantJsonCodec.variant_to_json_compatible(GFVariantJsonCodec.JSON_SAFE_INTEGER_MAX + 1)
@@ -1979,7 +1979,7 @@ func test_native_json_quoted_markers_decode_one_layer_and_share_the_traversal_bu
 		)
 		if budget == 4:
 			assert_eq(
-				result.get("error"),
+				GFVariantData.get_option_string(result, "error"),
 				"max_collection_items"
 			)
 
