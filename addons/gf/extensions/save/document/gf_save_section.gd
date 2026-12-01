@@ -311,6 +311,26 @@ func get_storage_json_projection_for_framework() -> Dictionary:
 	return _storage_json_projection.duplicate()
 
 
+## 保留另一份同内容分区的只读来源，供槽位间搬运已解码数据。
+## [br]
+## @api framework_internal
+## [br]
+## @since unreleased
+## [br]
+## @param source: 原始分区。
+## [br]
+## @return: 成功保留来源时为 true。
+func inherit_matching_projection_for_framework(source: GFSaveSection) -> bool:
+	if (
+		source == null
+		or source._storage_json_projection.is_empty()
+		or source._payload != _payload
+	):
+		return false
+	_storage_json_projection = source._storage_json_projection
+	return true
+
+
 ## 为受控 Storage 交接创建只读 section 记录。
 ##
 ## 该方法不复制内部 payload。调用方只能在当前 Save Profile 独占写入期间把记录

@@ -71,6 +71,40 @@ func test_quest_progress() -> void:
 	)
 
 
+func test_direct_and_bus_inputs_each_apply_once() -> void:
+	_start_counted(
+		&"count",
+		&"coin",
+		10
+	)
+	_quest.apply_event(&"coin", 2)
+	assert_eq(
+		_quest.get_quest_state(&"count").get_current_count(),
+		2
+	)
+	Gf.send_simple_event(
+		&"coin",
+		{ "amount": 2 }
+	)
+	assert_eq(
+		_quest.get_quest_state(&"count").get_current_count(),
+		4
+	)
+	Gf.send_simple_event(
+		&"coin",
+		{ "amount": "2" }
+	)
+	assert_eq(
+		_quest.get_quest_state(&"count").get_current_count(),
+		4
+	)
+	_quest.emit_quest_event(&"coin", 2)
+	assert_eq(
+		_quest.get_quest_state(&"count").get_current_count(),
+		6
+	)
+
+
 func test_quest_integration_with_simple_event() -> void:
 	_start_counted(
 		&"collect_coins",

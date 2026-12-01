@@ -20,7 +20,10 @@ var _coordinator: GFSaveProfileTransactionCoordinator
 func before_each() -> void:
 	_clock = GFManualClock.new(1_000_000, 1_700_000_000_000)
 	_storage = GFSaveProfileTransactionTestSupport.ControlledStorage.new()
-	_profile_utility = GFSaveProfileUtility.new().setup(_storage, _clock)
+	_profile_utility = GFSaveProfileUtility.new().setup(
+		GFFileSaveProfileStore.new(_storage),
+		_clock
+	)
 	_storage.driver = _profile_utility
 	_coordinator = GFSaveProfileTransactionCoordinator.new().setup(_profile_utility)
 
@@ -396,7 +399,7 @@ func test_unknown_write_fences_domain_until_late_evidence_is_reloaded() -> void:
 	assert_true(reconcile_request.is_claimed())
 	assert_eq(
 		_storage.get_pending_load_file_name(),
-		profile.file_name
+		profile.storage_key
 	)
 	_storage.complete_next_load(
 		GFSaveProfileTransactionTestSupport.read_success(
@@ -548,7 +551,7 @@ func test_reconcile_load_dispose_ignores_late_document() -> void:
 	_profile_utility.tick(0.0)
 	assert_eq(
 		_storage.get_pending_load_file_name(),
-		profile.file_name
+		profile.storage_key
 	)
 	_coordinator.dispose()
 	assert_true(reconcile.is_completed())
@@ -938,7 +941,7 @@ func _activate_existing(profile: GFSaveProfile, payloads: Dictionary) -> void:
 	var operation: GFSaveProfileTransactionOperation = _coordinator.activate_profile(profile.profile_id)
 	_profile_utility.tick(0.0)
 	_storage.complete_load_for_file(
-		profile.file_name,
+		profile.storage_key,
 		GFSaveProfileTransactionTestSupport.read_success(GFSaveProfileTransactionTestSupport.make_document(profile, payloads))
 	)
 	assert_true(operation.is_completed())

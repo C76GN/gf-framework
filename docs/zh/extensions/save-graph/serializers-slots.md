@@ -90,10 +90,12 @@ slot_store.save_slot(workflow.active_slot_index, document, metadata.to_dict())
 var cards := workflow.build_cards_from_slot_store(slot_store, [1, 2, 3])
 ```
 
-`GFSaveSlotStorageAdapter` 位于 Save 扩展包内，是推荐的通用槽位持久化入口。`save_slot()` 只接受通过校验的 `GFSaveDocument`，并要求 metadata 中已有的 schema 身份与文档一致；数据文件和元数据文件通过 `GFStorageUtility.save_data_group()` 同事务提交。`build_slot_file_plan()` 可在未 setup Storage 时预检 `{index}`、原样满足 `portable-ascii-v1` 的 logical identity 和 data/metadata 冲突，不会替调用方规范化别名。`load_slot()` 返回 `GFSaveDocumentReadResult`，把底层存储结果、迁移结果、最终校验报告和错误分开，不用空字典表达失败；`load_slot()`、`load_slot_metadata()` 与 `list_slots()` 都拒绝 Storage 明确标记为完整性无效的内容。
+槽位用例依赖 `GFSaveSlotStore`。它统一校验 `GFSaveDocument` 与摘要的 schema，生成更新时间，并在读取时按目标 schema 迁移。文件存储使用 `GFSaveSlotStorageAdapter.new().setup(storage)`，临时会话可使用 `GFMemorySaveSlotStore.new()`。两个实现均支持保存、读取、枚举和删除，可直接交给 `GFSaveSlotWorkflow` 构建卡片。
+
+文件实现用 `GFStorageUtility.save_data_group()` 一次提交正文和摘要，沿用现有的文件名模板与存档编码。只有一侧存在时，列表跳过该槽位。若剩余文件可正常读取，读档返回损坏。若文件来自未来版本、迁移失败或自身损坏，读档保留该文件的错误原因。两侧均缺失时返回缺档。`build_slot_file_plan()` 可以在配置 Storage 前预检模板。`load_slot()` 返回 `GFSaveDocumentReadResult`。调用 `get_storage_result()` 可以查看后端的读取状态，调用 `get_migration_result()` 和 `get_validation_report()` 可以定位文档迁移或校验失败的原因。
 
 ```gdscript
-var loaded := slot_store.load_slot(active_slot, schema, migration_registry)
+var loaded: GFSaveDocumentReadResult = slot_store.load_slot(active_slot, schema, migration_registry)
 if not loaded.is_successful():
 	push_error(loaded.get_error())
 	return

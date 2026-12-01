@@ -1679,16 +1679,12 @@ func _start_switch_recovery_reset(domain: DomainState, transaction: TransactionS
 		)
 		return
 	transaction.stage = _STAGE_RECOVERY_RESET
-	var operation: GFStorageAsyncOperation = _profile_utility.reset_profile_family_for_manager_for_framework(
+	var operation: GFSavePersistenceOperation = _profile_utility.reset_profile_family_for_manager_for_framework(
 		transaction.target_profile_id,
 		transaction.reset_authorization,
 		target.permit
 	)
-	transaction.write_admitted = (
-		operation != null
-		and transaction.reset_authorization != null
-		and transaction.reset_authorization.is_claimed()
-	)
+	transaction.write_admitted = (operation != null and operation.was_admitted())
 	transaction.reset_authorization = null
 	_observe_storage_reset_operation(
 		domain,
@@ -1703,7 +1699,7 @@ func _start_switch_recovery_reset(domain: DomainState, transaction: TransactionS
 func _observe_storage_reset_operation(
 	domain: DomainState,
 	transaction: TransactionState,
-	operation: GFStorageAsyncOperation
+	operation: GFSavePersistenceOperation
 ) -> void:
 	if operation == null:
 		_finish_domain_transaction(
@@ -1711,7 +1707,7 @@ func _observe_storage_reset_operation(
 			transaction,
 			GFSaveProfileTransactionResult.STATUS_PERSIST_FAILED,
 			ERR_CANT_CREATE,
-			"GFStorageUtility did not admit the target family reset.",
+			"Profile store did not admit target recovery.",
 			_STAGE_RECOVERY_RESET,
 			transaction.stage_evidence
 		)
@@ -1719,7 +1715,7 @@ func _observe_storage_reset_operation(
 	transaction.storage_operation = operation
 	if operation.is_completed():
 		_on_storage_reset_operation_completed(
-			operation.get_result(),
+			operation,
 			domain.domain_id,
 			transaction.operation.get_transaction_id()
 		)
@@ -1743,22 +1739,20 @@ func _observe_storage_reset_operation(
 func _handle_switch_recovery_reset_result(
 	domain: DomainState,
 	transaction: TransactionState,
-	result: GFStorageAsyncResult
+	result: GFSavePersistenceOperation
 ) -> void:
-	var reset_result: GFStorageFamilyResetResult = result.get_reset_result() if result != null else null
-	var reset_evidence: Dictionary = reset_result.to_dict() if reset_result != null else {}
+	var reset_evidence: Dictionary = result.get_details() if result != null else {}
 	if result != null:
 		reset_evidence["request_id"] = result.get_request_id()
 	transaction.stage_evidence["reset"] = reset_evidence
 	if (
 		result != null
-		and result.get_operation() == GFStorageAsyncOperation.OPERATION_RESET
-		and reset_result != null
-		and reset_result.is_successful()
+		and result.get_operation() == GFSavePersistenceOperation.OPERATION_RESET
+		and result.is_successful()
 	):
 		_start_switch_recovery_target_save(domain, transaction)
 		return
-	var error_code: Error = (reset_result.get_error_code() if reset_result != null else ERR_INVALID_DATA)
+	var error_code: Error = (result.get_error_code() if result != null else ERR_INVALID_DATA)
 	_finish_domain_transaction(
 		domain,
 		transaction,
@@ -2572,9 +2566,9 @@ func _start_switch_recovery(
 	)
 	if request_claim.is_empty() or lease_claim.is_empty():
 		push_error("[GFSaveProfileTransactionCoordinator][save_profile_transaction_coordinator.switch_recovery_claim_failed] Admitted switch recovery could not claim ownership.")
-	var reset_authorization: GFStorageFamilyResetAuthorization = null
+	var reset_authorization: RefCounted = null
 	var reset_authorization_value: Variant = GFVariantData.get_option_value(record, "reset_authorization")
-	if reset_authorization_value is GFStorageFamilyResetAuthorization:
+	if reset_authorization_value is RefCounted:
 		reset_authorization = reset_authorization_value
 	var requires_family_reset: bool = GFVariantData.get_option_bool(record, "requires_family_reset")
 	var _record_erased: bool = _recovery_records.erase(lease.get_lease_id())
@@ -2965,16 +2959,15 @@ func _create_recovery_lease(
 	domain: DomainState,
 	transaction: TransactionState,
 	reason: StringName,
-	storage_result: GFStorageReadResult = null
+	storage_result: GFSaveStoreRead = null
 ) -> GFSaveProfileRecoveryLease:
 	var requires_family_reset: bool = (
 		reason == GFSaveProfileRecoveryLease.REASON_CORRUPT
 		and transaction.source_profile_id != &""
 		and storage_result != null
-		and not storage_result.ok
-		and storage_result.failure_kind == GFStorageReadResult.FailureKind.CORRUPT
+		and storage_result.requires_recovery()
 	)
-	var reset_authorization: GFStorageFamilyResetAuthorization = null
+	var reset_authorization: RefCounted = null
 	var target_profile: ManagedProfile = _get_profile(transaction.target_profile_id)
 	if (
 		requires_family_reset
@@ -3420,7 +3413,7 @@ func _make_registration_failure(
 	report["provider_domain_id"] = 0
 	report["profile_id"] = profile.profile_id if profile != null else &""
 	report["schema_id"] = (profile.get_effective_schema_id() if profile != null else &"")
-	report["canonical_file_name"] = ""
+	report["canonical_storage_key"] = ""
 	return GFValidationReportDictionary.finalize_report(
 		report,
 		"Managed Save profile registration",
@@ -4030,7 +4023,7 @@ func _on_profile_operation_completed(
 ## [br]
 ## @api private
 func _on_storage_reset_operation_completed(
-	result: GFStorageAsyncResult,
+	result: GFSavePersistenceOperation,
 	domain_id: int,
 	transaction_id: int
 ) -> void:
@@ -4043,6 +4036,7 @@ func _on_storage_reset_operation_completed(
 		or transaction == null
 		or transaction.operation.get_transaction_id() != transaction_id
 		or transaction.stage != _STAGE_RECOVERY_RESET
+		or result != transaction.storage_operation
 		or result == null
 	):
 		return
@@ -4270,7 +4264,7 @@ class TransactionState extends RefCounted:
 	## 当前由 Storage Utility 执行的 family reset 物理操作。
 	## [br]
 	## @api framework_internal
-	var storage_operation: GFStorageAsyncOperation = null
+	var storage_operation: GFSavePersistenceOperation = null
 
 	## 当前 Storage reset 操作的一次性完成回调。
 	## [br]
@@ -4280,7 +4274,7 @@ class TransactionState extends RefCounted:
 	## corrupt switch recovery 在严格读取终态签发的一次性 Storage reset 授权。
 	## [br]
 	## @api framework_internal
-	var reset_authorization: GFStorageFamilyResetAuthorization = null
+	var reset_authorization: RefCounted = null
 
 	## corrupt target 是否必须先完成已授权的 Storage family reset。
 	## [br]

@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFMemorySaveSlotStore" path="addons/gf/extensions/save/slots/gf_memory_save_slot_store.gd" module="extensions/save" extends="GFSaveSlotStore" classDigest="dd6932d30f4cabd8afdcb3520587c554479458410777f067925e911e3774f8b3">
+	<description>在内存中按槽位发布完整记录，适用于无磁盘会话与后端契约测试。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">runtime_service</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants />
+	<properties />
+	<methods>
+		<member kind="method" name="_commit_slot">
+			<signature>func _commit_slot( slot_index: int, document: GFSaveDocument, metadata: Dictionary ) -&gt; Error:</signature>
+			<description>以一次提交发布正文和摘要，失败时保留上一份完整记录。</description>
+			<tags>
+				<tag name="api">protected</tag>
+				<tag name="param">slot_index: 槽位索引。</tag>
+				<tag name="param">document: 已验证的版本化正文。</tag>
+				<tag name="param">metadata: 已验证的摘要。</tag>
+				<tag name="return">提交结果。</tag>
+				<tag name="schema">metadata: 含槽位、模式和更新时间的摘要。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="_read_document">
+			<signature>func _read_document(slot_index: int) -&gt; GFSaveStoreRead:</signature>
+			<description>读取槽位正文并报告缺失和损坏。</description>
+			<tags>
+				<tag name="api">protected</tag>
+				<tag name="param">slot_index: 槽位索引。</tag>
+				<tag name="return">读取观察。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="_read_metadata">
+			<signature>func _read_metadata(slot_index: int) -&gt; GFSaveStoreRead:</signature>
+			<description>读取槽位摘要并报告缺失和损坏。</description>
+			<tags>
+				<tag name="api">protected</tag>
+				<tag name="param">slot_index: 槽位索引。</tag>
+				<tag name="return">读取观察。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="_contains_slot">
+			<signature>func _contains_slot(slot_index: int) -&gt; bool:</signature>
+			<description>检查正文与摘要是否齐全。</description>
+			<tags>
+				<tag name="api">protected</tag>
+				<tag name="param">slot_index: 槽位索引。</tag>
+				<tag name="return">完整记录存在时为 true。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="_remove_slot">
+			<signature>func _remove_slot(slot_index: int) -&gt; Error:</signature>
+			<description>删除完整记录，报告缺失或残缺的槽位。</description>
+			<tags>
+				<tag name="api">protected</tag>
+				<tag name="param">slot_index: 槽位索引。</tag>
+				<tag name="return">删除结果。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="_list_indices">
+			<signature>func _list_indices() -&gt; Array[int]:</signature>
+			<description>枚举正文和摘要均存在的槽位，每个索引只出现一次。</description>
+			<tags>
+				<tag name="api">protected</tag>
+				<tag name="return">完整槽位的索引。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

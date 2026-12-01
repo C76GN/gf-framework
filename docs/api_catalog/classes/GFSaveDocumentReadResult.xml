@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFSaveDocumentReadResult" path="addons/gf/extensions/save/document/gf_save_document_read_result.gd" module="extensions/save" extends="RefCounted" classDigest="f9c27a37c5d073bcfdc220421842ac83759ca2051f4b16405f1fd9d86cfeefdc">
+<class name="GFSaveDocumentReadResult" path="addons/gf/extensions/save/document/gf_save_document_read_result.gd" module="extensions/save" extends="RefCounted" classDigest="51715b5a0623972862e8e8efaa3f797acc7d7b2b6ed20e5f8ef8840ca6b00d91">
 	<description>GFSaveDocumentReadResult: 存档文档读取终态结果。
 结果保留物理存储读取、文档解析、schema 校验和迁移状态，避免调用方
 把读取失败、格式损坏、未来版本或迁移缺口都误判为空 Dictionary。</description>
@@ -75,8 +75,8 @@
 			</tags>
 		</member>
 		<member kind="method" name="get_storage_result">
-			<signature>func get_storage_result() -&gt; GFStorageReadResult:</signature>
-			<description>获取底层存储读取结果副本。</description>
+			<signature>func get_storage_result() -&gt; GFSaveStoreRead:</signature>
+			<description>获取后端在本次读取时交付的存档观察。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">底层结果；尚未进入存储读取时可为 null。</tag>

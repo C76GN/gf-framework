@@ -43,6 +43,7 @@
 | 方法 | [`get_child_quests`](#member-gfquestutility-methods-get_child_quests) | `func get_child_quests(quest_id: StringName) -> PackedStringArray:` |
 | 方法 | [`get_quest_tree_report`](#member-gfquestutility-methods-get_quest_tree_report) | `func get_quest_tree_report(root_quest_id: StringName) -> Dictionary:` |
 | 方法 | [`emit_quest_event`](#member-gfquestutility-methods-emit_quest_event) | `func emit_quest_event(event_id: StringName, amount: int) -> void:` |
+| 方法 | [`apply_event`](#member-gfquestutility-methods-apply_event) | `func apply_event(event_id: StringName, amount: int) -> void:` |
 | 方法 | [`is_quest_completed`](#member-gfquestutility-methods-is_quest_completed) | `func is_quest_completed(quest_id: StringName) -> bool:` |
 | 方法 | [`get_quest_progress`](#member-gfquestutility-methods-get_quest_progress) | `func get_quest_progress(quest_id: StringName) -> float:` |
 | 方法 | [`get_quest_status`](#member-gfquestutility-methods-get_quest_status) | `func get_quest_status(quest_id: StringName) -> StringName:` |
@@ -578,6 +579,26 @@ func emit_quest_event(event_id: StringName, amount: int) -> void:
 |---|---|
 | `event_id` | 事件 ID。 |
 | `amount` | 本次增加的进度值。 |
+
+<a id="member-gfquestutility-methods-apply_event"></a>
+
+### `apply_event`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func apply_event(event_id: StringName, amount: int) -> void:
+```
+
+直接推进订阅此事件的活动任务，适用于回放、无总线会话及其他事件来源。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `event_id` | 任务定义所监听的事件标识。 |
+| `amount` | 进度增量，负值由各任务规则决定。 |
 
 <a id="member-gfquestutility-methods-is_quest_completed"></a>
 

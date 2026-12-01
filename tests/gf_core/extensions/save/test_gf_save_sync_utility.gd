@@ -620,7 +620,10 @@ func test_remote_checkpoint_injection_is_rejected_before_local_apply() -> void:
 func _create_runtime() -> void:
 	_storage = GFSaveProfileTransactionTestSupport.ControlledStorage.new()
 	_clock = ManualClock.new()
-	_profiles = GFSaveProfileUtility.new().setup(_storage, _clock)
+	_profiles = GFSaveProfileUtility.new().setup(
+		GFFileSaveProfileStore.new(_storage),
+		_clock
+	)
 	_storage.driver = _profiles
 	_coordinator = GFSaveProfileTransactionCoordinator.new().setup(_profiles)
 	_provider = GFSaveProfileTransactionTestSupport.make_provider(&"state", 0)

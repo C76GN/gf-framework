@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFQuestUtility" path="addons/gf/extensions/domain/quest/gf_quest_utility.gd" module="extensions/domain" extends="GFUtility" classDigest="7196779ce7da7f3cf9da305f49c27cf4c83b12185944c9e4d127573551369e0c">
+<class name="GFQuestUtility" path="addons/gf/extensions/domain/quest/gf_quest_utility.gd" module="extensions/domain" extends="GFUtility" classDigest="00b473da3f4ad7d09ec395584a0a66faaead3422f4a6e5172f20110660098f5a">
 	<description>GFQuestUtility: 冻结定义驱动的任务进度与生命周期。
 历史和当前指标由项目查询或显式输入提供，累计指标只接受接取后的整数增量。
 完成策略与指标模式分离；快照恢复不查询指标、不重放任务事件，也不发放奖励。</description>
@@ -258,6 +258,16 @@
 				<tag name="param">event_id: 事件 ID。</tag>
 				<tag name="param">amount: 本次增加的进度值。</tag>
 				<tag name="since">12.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="apply_event">
+			<signature>func apply_event(event_id: StringName, amount: int) -&gt; void:</signature>
+			<description>直接推进订阅此事件的活动任务，适用于回放、无总线会话及其他事件来源。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">event_id: 任务定义所监听的事件标识。</tag>
+				<tag name="param">amount: 进度增量，负值由各任务规则决定。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="is_quest_completed">

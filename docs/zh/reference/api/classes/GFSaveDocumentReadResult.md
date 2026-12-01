@@ -22,7 +22,7 @@
 | 方法 | [`was_migrated`](#member-gfsavedocumentreadresult-methods-was_migrated) | `func was_migrated() -> bool:` |
 | 方法 | [`get_status`](#member-gfsavedocumentreadresult-methods-get_status) | `func get_status() -> StringName:` |
 | 方法 | [`get_document`](#member-gfsavedocumentreadresult-methods-get_document) | `func get_document() -> GFSaveDocument:` |
-| 方法 | [`get_storage_result`](#member-gfsavedocumentreadresult-methods-get_storage_result) | `func get_storage_result() -> GFStorageReadResult:` |
+| 方法 | [`get_storage_result`](#member-gfsavedocumentreadresult-methods-get_storage_result) | `func get_storage_result() -> GFSaveStoreRead:` |
 | 方法 | [`get_migration_result`](#member-gfsavedocumentreadresult-methods-get_migration_result) | `func get_migration_result() -> GFSaveMigrationResult:` |
 | 方法 | [`get_validation_report`](#member-gfsavedocumentreadresult-methods-get_validation_report) | `func get_validation_report() -> Dictionary:` |
 | 方法 | [`get_error_code`](#member-gfsavedocumentreadresult-methods-get_error_code) | `func get_error_code() -> Error:` |
@@ -141,10 +141,10 @@ func get_document() -> GFSaveDocument:
 - 首次版本：`9.0.0`
 
 ```gdscript
-func get_storage_result() -> GFStorageReadResult:
+func get_storage_result() -> GFSaveStoreRead:
 ```
 
-获取底层存储读取结果副本。
+获取后端在本次读取时交付的存档观察。
 
 返回：底层结果；尚未进入存储读取时可为 null。
 

@@ -50,7 +50,7 @@ Save Profile 操作的不可变终态快照。 结果同时保留 profile genera
 | 方法 | [`get_error_code`](#member-gfsaveprofileresult-methods-get_error_code) | `func get_error_code() -> Error:` |
 | 方法 | [`get_error`](#member-gfsaveprofileresult-methods-get_error) | `func get_error() -> String:` |
 | 方法 | [`get_document`](#member-gfsaveprofileresult-methods-get_document) | `func get_document() -> GFSaveDocument:` |
-| 方法 | [`get_storage_result`](#member-gfsaveprofileresult-methods-get_storage_result) | `func get_storage_result() -> GFStorageReadResult:` |
+| 方法 | [`get_storage_result`](#member-gfsaveprofileresult-methods-get_storage_result) | `func get_storage_result() -> GFSaveStoreRead:` |
 | 方法 | [`get_migration_result`](#member-gfsaveprofileresult-methods-get_migration_result) | `func get_migration_result() -> GFSaveMigrationResult:` |
 | 方法 | [`get_validation_report`](#member-gfsaveprofileresult-methods-get_validation_report) | `func get_validation_report() -> Dictionary:` |
 | 方法 | [`get_rollback_errors`](#member-gfsaveprofileresult-methods-get_rollback_errors) | `func get_rollback_errors() -> Array[GFSaveRollbackFailure]:` |
@@ -558,10 +558,10 @@ func get_document() -> GFSaveDocument:
 - 首次版本：`10.0.0`
 
 ```gdscript
-func get_storage_result() -> GFStorageReadResult:
+func get_storage_result() -> GFSaveStoreRead:
 ```
 
-获取底层读取结果副本。
+获取本次后端读取的同一只读观察，恢复凭据与该次观察绑定。
 
 返回：load 操作的原始读取结果；其他操作或读取未启动时为 null。
 

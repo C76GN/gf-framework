@@ -264,7 +264,7 @@ var _document: GFSaveDocument = null
 ## [br]
 ## @api private
 ## [br]
-var _storage_result: GFStorageReadResult = null
+var _storage_result: GFSaveStoreRead = null
 
 ## 文档迁移流程的结果。
 ## [br]
@@ -474,15 +474,15 @@ func get_document() -> GFSaveDocument:
 	return _document.duplicate_document() if _document != null else null
 
 
-## 获取底层读取结果副本。
+## 获取本次后端读取的同一只读观察，恢复凭据与该次观察绑定。
 ## [br]
 ## @api public
 ## [br]
 ## @since 10.0.0
 ## [br]
 ## @return load 操作的原始读取结果；其他操作或读取未启动时为 null。
-func get_storage_result() -> GFStorageReadResult:
-	return _storage_result.duplicate_result() if _storage_result != null else null
+func get_storage_result() -> GFSaveStoreRead:
+	return _storage_result
 
 
 ## 获取迁移结果副本。
@@ -752,7 +752,7 @@ func configure_for_framework(
 	p_error_code: Error = OK,
 	p_error: String = "",
 	p_document: GFSaveDocument = null,
-	p_storage_result: GFStorageReadResult = null,
+	p_storage_result: GFSaveStoreRead = null,
 	p_migration_result: GFSaveMigrationResult = null,
 	p_validation_report: Dictionary = {},
 	p_rollback_errors: Array[GFSaveRollbackFailure] = [],
@@ -778,7 +778,7 @@ func configure_for_framework(
 	_error_code = OK if p_ok else p_error_code
 	_error = "" if p_ok else p_error.strip_edges()
 	_document = p_document.duplicate_document() if p_document != null else null
-	_storage_result = p_storage_result.duplicate_result() if p_storage_result != null else null
+	_storage_result = p_storage_result
 	_migration_result = p_migration_result.duplicate_result() if p_migration_result != null else null
 	_validation_report = p_validation_report.duplicate(true)
 	_rollback_errors = _duplicate_rollback_errors(p_rollback_errors)
@@ -815,16 +815,14 @@ func _rollback_errors_to_dicts() -> Array[Dictionary]:
 	return result
 
 
-## 返回不含 payload 字段的 Storage 结果摘要；无结果时返回空字典。
+## 返回不含 payload 字段的 存档读取摘要；无结果时返回空字典。
 ## [br]
 ## @api private
 ## [br]
 func _get_storage_result_summary() -> Dictionary:
 	if _storage_result == null:
 		return {}
-	var summary: Dictionary = _storage_result.to_dict()
-	var _payload_erased: bool = summary.erase("payload")
-	return summary
+	return _storage_result.to_dict(false)
 
 
 ## 返回不含 document 字段的迁移结果摘要；无结果时返回空字典。

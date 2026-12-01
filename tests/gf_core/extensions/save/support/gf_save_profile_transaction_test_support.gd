@@ -26,7 +26,7 @@ static func make_profile(
 ) -> GFSaveProfile:
 	var profile: GFSaveProfile = GFSaveProfile.new()
 	profile.profile_id = profile_id
-	profile.file_name = "%s.sav" % String(profile_id)
+	profile.storage_key = "%s.sav" % String(profile_id)
 	profile.schema_version = 1
 	profile.providers = providers
 	profile.recovery_policy.io_timeout_msec = io_timeout_msec

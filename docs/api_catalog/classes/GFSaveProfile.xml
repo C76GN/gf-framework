@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFSaveProfile" path="addons/gf/extensions/save/profile/gf_save_profile.gd" module="extensions/save" extends="Resource" classDigest="a9b15137b2aad9936e0367fd96e8722e24e133ddc7a6f99588f8ac5ed8525c30">
+<class name="GFSaveProfile" path="addons/gf/extensions/save/profile/gf_save_profile.gd" module="extensions/save" extends="Resource" classDigest="c7aa864068ef2fcdd2158d17d107eb8d5d654bacc45ce10a7bfe577d7ac8416c">
 	<description>GFSaveProfile: 多 section 存档的项目级声明。
 Profile 从 provider 列表派生唯一文档 schema，避免项目同时维护重复的 section
 版本清单。运行时数据仍由 provider 持有，Profile 不解释业务字段。</description>
@@ -29,12 +29,12 @@ Profile 从 provider 列表派生唯一文档 schema，避免项目同时维护�
 				<tag name="since">10.0.0</tag>
 			</tags>
 		</member>
-		<member kind="property" name="file_name" decorators="@export">
-			<signature>var file_name: String = ""</signature>
-			<description>`GFStorageUtility` 管理的相对文件名。</description>
+		<member kind="property" name="storage_key" decorators="@export">
+			<signature>var storage_key: String = ""</signature>
+			<description>`GFSaveProfileStore` 解析的持久化标识，文件实现使用既有相对路径。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="since">10.0.0</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="property" name="schema_version" decorators="@export_range(1, 2_147_483_647, 1)">

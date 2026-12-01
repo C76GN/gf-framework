@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFSaveProfileWrite" path="addons/gf/extensions/save/profile/gf_save_profile_write.gd" module="extensions/save" extends="RefCounted" classDigest="e795806f4b13e53c1e47a60f1257cff6ff46079fa7dbccd3fc5b5f38b3ca1740">
+	<description>持有某一代存档的写入材料。各次重试提交同一份数据，释放后禁止发起新尝试。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">runtime_handle</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants />
+	<properties />
+	<methods>
+		<member kind="method" name="_init">
+			<signature>func _init(submit_attempt: Callable, release_payload: Callable = Callable()) -&gt; void:</signature>
+			<description>绑定一次可重试的存档写入及其释放动作。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">submit_attempt: 无参回调，每次返回新的 GFSavePersistenceOperation。</tag>
+				<tag name="param">release_payload: 可选，无参回调，释放所有权时只调用一次。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="submit">
+			<signature>func submit() -&gt; GFSavePersistenceOperation:</signature>
+			<description>对同一份材料发起一次后端写入。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">新请求，已释放或后端拒绝接纳时为空。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="release">
+			<signature>func release() -&gt; void:</signature>
+			<description>关闭新尝试并释放持有的数据，正在处理的请求由后端结算。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

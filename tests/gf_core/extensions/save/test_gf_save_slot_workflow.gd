@@ -7,6 +7,14 @@ var _storage: GFStorageUtility
 var _save_dir_name: String = ""
 
 
+class MutatingClock extends GFClock:
+	var original: GFSaveDocument
+
+	func get_unix_time_seconds() -> int:
+		var _mutated: GFSaveDocument = original.configure(&"", 1)
+		return 71
+
+
 class CorruptMetadataStorageUtility extends GFStorageUtility:
 	var corrupt_file_name: String = ""
 
@@ -215,6 +223,372 @@ func test_build_cards_for_indices_matches_summary_by_index() -> void:
 		"A"
 	)
 	assert_true(cards[1].is_empty)
+
+
+func test_file_and_memory_stores_share_slot_contract() -> void:
+	var stores: Array[GFSaveSlotStore] = [GFSaveSlotStorageAdapter.new().setup(_storage), GFMemorySaveSlotStore.new(),]
+	var clock: GFManualClock = GFManualClock.new(0, 123000)
+	for store: GFSaveSlotStore in stores:
+		assert_true(store.set_clock(clock))
+		assert_eq(
+			store.load_slot(12).get_storage_result().get_status(),
+			GFSaveStoreRead.Status.MISSING
+		)
+		var metadata: Dictionary = {
+			"display_name": "One",
+			"tags": ["old"],
+		}
+		assert_eq(
+			store.save_slot(
+				12,
+				_make_slot_document({ "hp": 1 }),
+				metadata
+			),
+			OK
+		)
+		metadata["tags"] = []
+		assert_eq(
+			store.save_slot(
+				2,
+				_make_slot_document({ "hp": 2 })
+			),
+			OK
+		)
+		var summaries: Array[Dictionary] = store.list_slots()
+		assert_eq(
+			summaries.size(),
+			2
+		)
+		assert_eq(
+			GFVariantData.get_option_int(
+				summaries[0],
+				"slot_index"
+			),
+			2
+		)
+		assert_eq(
+			GFVariantData.get_option_int(
+				summaries[1],
+				"modified_time"
+			),
+			123
+		)
+		assert_eq(
+			GFVariantData.get_option_array(
+				store.load_slot_metadata(12),
+				"tags"
+			),
+			["old"]
+		)
+		summaries[1]["metadata"]["display_name"] = "changed"
+		assert_eq(
+			GFVariantData.get_option_string(
+				store.load_slot_metadata(12),
+				"display_name"
+			),
+			"One"
+		)
+		var cards: Array[GFSaveSlotCard] = GFSaveSlotWorkflow.new().build_cards_from_slot_store(store)
+		assert_eq(
+			cards[1].display_name,
+			"One"
+		)
+		var bad: Dictionary = { "schema_id": &"another", "schema_version": 1 }
+		assert_eq(
+			store.save_slot(
+				12,
+				_make_slot_document({ "hp": 99 }),
+				bad
+			),
+			ERR_INVALID_DATA
+		)
+		assert_push_error("[GFSaveSlotStore][save_slot_store.metadata_schema_mismatch]")
+		assert_eq(
+			GFVariantData.get_option_int(
+				_get_slot_payload(store.load_slot(12)),
+				"hp"
+			),
+			1
+		)
+		assert_eq(
+			GFVariantData.get_option_string(
+				store.load_slot_metadata(12),
+				"display_name"
+			),
+			"One"
+		)
+		assert_eq(
+			store.delete_slot(12),
+			OK
+		)
+		assert_false(store.has_slot(12))
+		assert_eq(
+			store.delete_slot(12),
+			ERR_FILE_NOT_FOUND
+		)
+
+
+func test_clock_callback_cannot_change_validated_slot() -> void:
+	var stores: Array[GFSaveSlotStore] = [GFMemorySaveSlotStore.new(), GFSaveSlotStorageAdapter.new().setup(_storage)]
+	for store: GFSaveSlotStore in stores:
+		var document: GFSaveDocument = _make_slot_document({ "hp": 17 })
+		var clock: MutatingClock = MutatingClock.new()
+		clock.original = document
+		assert_true(store.set_clock(clock))
+		assert_eq(
+			store.save_slot(3, document),
+			OK
+		)
+		assert_eq(
+			document.get_schema_id(),
+			&""
+		)
+		var loaded: GFSaveDocumentReadResult = store.load_slot(3)
+		assert_true(loaded.is_successful())
+		assert_eq(
+			GFVariantData.get_option_int(
+				_get_slot_payload(loaded),
+				"hp"
+			),
+			17
+		)
+		var metadata: Dictionary = store.load_slot_metadata(3)
+		assert_eq(
+			GFVariantData.get_option_string_name(metadata, "schema_id"),
+			loaded.get_document().get_schema_id()
+		)
+		assert_eq(
+			GFVariantData.get_option_int(metadata, "updated_at_unix"),
+			71
+		)
+
+
+func test_file_store_distinguishes_incomplete_pairs_from_missing_slots() -> void:
+	var store: GFSaveSlotStorageAdapter = GFSaveSlotStorageAdapter.new().setup(_storage)
+	for index: int in [1, 2]:
+		assert_eq(
+			store.save_slot(
+				index,
+				_make_slot_document({ "hp": index })
+			),
+			OK
+		)
+	assert_eq(
+		_storage.delete_file(store.get_data_file_name(1)),
+		OK
+	)
+	assert_eq(
+		_storage.delete_file(store.get_metadata_file_name(2)),
+		OK
+	)
+	for index: int in [1, 2]:
+		var read: GFSaveDocumentReadResult = store.load_slot(index)
+		assert_false(read.is_successful())
+		assert_eq(
+			read.get_error_code(),
+			ERR_FILE_CORRUPT
+		)
+		assert_eq(
+			read.get_storage_result().get_status(),
+			GFSaveStoreRead.Status.CORRUPT
+		)
+	assert_true(store.list_slots().is_empty())
+	assert_eq(
+		store.load_slot(3).get_storage_result().get_status(),
+		GFSaveStoreRead.Status.MISSING
+	)
+
+
+func test_file_store_reads_pre_refactor_slot_bytes() -> void:
+	_restore_legacy_files("res://tests/gf_core/extensions/save/fixtures/slot_v1_ca9b9d25.json", 7)
+	var store: GFSaveSlotStore = GFSaveSlotStorageAdapter.new().setup(_storage)
+	assert_eq(
+		GFVariantData.get_option_int(
+			_get_slot_payload(store.load_slot(2)),
+			"hp"
+		),
+		17
+	)
+	var summaries: Array[Dictionary] = store.list_slots()
+	assert_eq(
+		summaries.size(),
+		1
+	)
+	assert_eq(
+		GFVariantData.get_option_string(
+			GFVariantData.get_option_dictionary(
+				summaries[0],
+				"metadata"
+			),
+			"display_name"
+		),
+		"Legacy slot"
+	)
+	assert_eq(
+		GFVariantData.get_option_int(
+			summaries[0],
+			"modified_time"
+		),
+		1700000010
+	)
+
+
+func test_file_profile_loads_player_data_written_by_previous_runtime() -> void:
+	_restore_legacy_files("res://tests/gf_core/extensions/save/fixtures/profile_v1_ca9b9d25.json", 4)
+	var root: String = _GF_STORAGE_FAMILY_STORE_SCRIPT.make_storage_root_path_for_framework(_save_dir_name)
+	var resource_path: String = root.path_join("profile.tres")
+	var file: FileAccess = FileAccess.open(resource_path, FileAccess.WRITE)
+	assert_not_null(file)
+	if file == null:
+		return
+	assert_true(file.store_string(FileAccess.get_file_as_string("res://tests/gf_core/extensions/save/fixtures/legacy_file_profile.tres.txt")))
+	file.close()
+	var resource: Resource = ResourceLoader.load(resource_path)
+	assert_true(resource is GFSaveProfile)
+	if not resource is GFSaveProfile:
+		return
+	var profile: GFSaveProfile = resource
+	assert_eq(profile.storage_key, "campaign/old.sav")
+	var provider: GFSaveProfileTransactionTestSupport.MemorySectionProvider = GFSaveProfileTransactionTestSupport.make_provider(&"state", 0)
+	profile.providers = [provider]
+	var profiles: GFSaveProfileUtility = GFSaveProfileUtility.new().setup(GFFileSaveProfileStore.new(_storage))
+	assert_true(
+		GFVariantData.get_option_bool(
+			profiles.register_profile(profile),
+			"registered"
+		)
+	)
+	var load_operation: GFSaveProfileOperation = profiles.load_profile(profile.profile_id)
+	for frame: int in range(360):
+		profiles.tick(0.0)
+		_storage.tick(0.0)
+		if load_operation.is_completed():
+			break
+		await get_tree().process_frame
+	assert_true(load_operation.is_completed())
+	if load_operation.is_completed():
+		assert_true(load_operation.get_result().is_successful())
+		assert_eq(provider.value, 73)
+	profiles.dispose()
+
+
+func test_incomplete_future_slot_preserves_version_diagnostic() -> void:
+	var store: GFSaveSlotStorageAdapter = GFSaveSlotStorageAdapter.new().setup(_storage)
+	_storage.save_version = 2
+	for index: int in [1, 2]:
+		assert_eq(
+			store.save_slot(
+				index,
+				_make_slot_document({ "hp": index })
+			),
+			OK
+		)
+	assert_eq(
+		_storage.delete_file(store.get_data_file_name(1)),
+		OK
+	)
+	assert_eq(
+		_storage.delete_file(store.get_metadata_file_name(2)),
+		OK
+	)
+	_storage.save_version = 1
+	for index: int in [1, 2]:
+		assert_eq(
+			store.load_slot(index).get_storage_result().get_status(),
+			GFSaveStoreRead.Status.FUTURE_VERSION
+		)
+		assert_push_error("Unsupported future storage version: 2 > 1")
+	assert_true(store.list_slots().is_empty())
+
+
+func test_interrupted_group_publish_recovers_matching_document_and_summary() -> void:
+	var store: GFSaveSlotStorageAdapter = GFSaveSlotStorageAdapter.new().setup(_storage)
+	assert_eq(
+		store.save_slot(
+			4,
+			_make_slot_document({ "hp": 1 }),
+			{ "display_name": "Old" }
+		),
+		OK
+	)
+	var members: Array[String] = [store.get_data_file_name(4), store.get_metadata_file_name(4)]
+	var metadata: Dictionary = store.load_slot_metadata(4)
+	metadata["display_name"] = "New"
+	assert_eq(
+		_storage._write_transaction_markers(members, false),
+		OK
+	)
+	assert_eq(
+		_storage._write_json(
+			_storage._get_temp_filename(members[0]),
+			_make_slot_document({ "hp": 2 }).to_dict()
+		),
+		OK
+	)
+	assert_eq(
+		_storage._write_json(
+			_storage._get_temp_filename(members[1]),
+			metadata
+		),
+		OK
+	)
+	# Model a restart after only the new document reached its final path.
+	var final_path: String = _storage._get_full_path(members[0])
+	assert_eq(
+		DirAccess.rename_absolute(
+			final_path,
+			_storage._get_full_path(_storage._get_backup_filename(members[0]))
+		),
+		OK
+	)
+	assert_eq(
+		DirAccess.rename_absolute(
+			_storage._get_full_path(_storage._get_temp_filename(members[0])),
+			final_path
+		),
+		OK
+	)
+	_storage.dispose()
+	_storage = GFStorageUtility.new()
+	_storage.save_dir_name = _save_dir_name
+	_storage.init()
+	store = GFSaveSlotStorageAdapter.new().setup(_storage)
+	assert_eq(
+		GFVariantData.get_option_int(
+			_get_slot_payload(store.load_slot(4)),
+			"hp"
+		),
+		1
+	)
+	assert_eq(
+		GFVariantData.get_option_string(
+			store.load_slot_metadata(4),
+			"display_name"
+		),
+		"Old"
+	)
+	assert_eq(
+		store.save_slot(
+			4,
+			_make_slot_document({ "hp": 2 }),
+			metadata
+		),
+		OK
+	)
+	assert_eq(
+		GFVariantData.get_option_int(
+			_get_slot_payload(store.load_slot(4)),
+			"hp"
+		),
+		2
+	)
+	assert_eq(
+		GFVariantData.get_option_string(
+			store.load_slot_metadata(4),
+			"display_name"
+		),
+		"New"
+	)
 
 
 func test_save_slot_storage_adapter_round_trips_slots_and_cards() -> void:
@@ -547,8 +921,8 @@ func test_save_slot_storage_adapter_rejects_unsafe_persisted_values() -> void:
 		adapter.has_slot(7),
 		"preflight 失败不得留下半写入槽位。"
 	)
-	assert_push_error("[GFSaveSlotStorageAdapter][save_slot_storage_adapter.invalid_document] save_slot failed: document is invalid.")
-	assert_push_error("[GFSaveSlotStorageAdapter][save_slot_storage_adapter.invalid_document] save_slot failed: document is invalid.")
+	assert_push_error("[GFSaveSlotStore][save_slot_store.invalid_document] save_slot failed: document is invalid.")
+	assert_push_error("[GFSaveSlotStore][save_slot_store.invalid_document] save_slot failed: document is invalid.")
 
 
 func test_save_slot_storage_adapter_rejects_conflicting_metadata_schema() -> void:
@@ -563,7 +937,7 @@ func test_save_slot_storage_adapter_rejects_conflicting_metadata_schema() -> voi
 
 	assert_eq(save_error, ERR_INVALID_DATA)
 	assert_false(adapter.has_slot(8))
-	assert_push_error("[GFSaveSlotStorageAdapter][save_slot_storage_adapter.metadata_schema_mismatch] save_slot failed: metadata schema does not match document.")
+	assert_push_error("[GFSaveSlotStore][save_slot_store.metadata_schema_mismatch] save_slot failed: metadata schema does not match document.")
 
 
 func test_save_slot_storage_adapter_requires_and_applies_section_migration() -> void:
@@ -788,6 +1162,28 @@ func test_slot_transfer_file_plan_rejects_invalid_or_colliding_templates() -> vo
 
 
 # --- 私有/辅助方法 ---
+
+func _restore_legacy_files(archive_path: String, expected_count: int) -> void:
+	var files: Dictionary = GFVariantData.as_dictionary(JSON.parse_string(FileAccess.get_file_as_string(archive_path)))
+	assert_eq(
+		files.size(),
+		expected_count
+	)
+	var root: String = _GF_STORAGE_FAMILY_STORE_SCRIPT.make_storage_root_path_for_framework(_save_dir_name)
+	for relative_path: String in files:
+		assert_true(relative_path.begins_with(".gf-storage/v1/"))
+		var path: String = root.path_join(relative_path)
+		assert_eq(
+			DirAccess.make_dir_recursive_absolute(path.get_base_dir()),
+			OK
+		)
+		var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+		assert_not_null(file)
+		if file == null:
+			return
+		assert_true(file.store_string(GFVariantData.get_option_string(files, relative_path)))
+		file.close()
+
 
 func _make_slot_document(payload: Dictionary, metadata: Dictionary = {}) -> GFSaveDocument:
 	var section: GFSaveSection = (

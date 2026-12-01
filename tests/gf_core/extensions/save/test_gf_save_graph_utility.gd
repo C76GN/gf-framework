@@ -3141,6 +3141,12 @@ func _assert_property_storage_roundtrip(active_format: GFStorageCodec.Format, do
 			loaded.get_error()
 		)
 		loaded_document = loaded.duplicate_result().get_document().duplicate_document()
+		var memory: GFMemorySaveSlotStore = GFMemorySaveSlotStore.new()
+		assert_eq(
+			memory.save_slot(0, loaded_document),
+			OK
+		)
+		loaded_document = memory.load_slot(0).get_document()
 		var loaded_native: Variant = loaded_document.get_metadata().get("native")
 		assert_true(loaded_native is Vector2)
 		if loaded_native is Vector2:

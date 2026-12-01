@@ -320,10 +320,52 @@ var _storage: FaultStorage
 var _utility: GFSaveProfileUtility
 
 
+class DeferredProfileStore extends GFSaveProfileStore:
+	var next_id: int = 1
+	var writes: Array[GFSavePersistenceOperation] = []
+	var submitted_documents: Array[Dictionary] = []
+	var on_resolve: Callable
+
+	func resolve_key(key: String) -> String:
+		if on_resolve.is_valid():
+			var _value: Variant = on_resolve.call()
+		return super(key)
+
+
+	func prepare_write(_key: String, document: Dictionary) -> GFSaveProfileWrite:
+		return GFSaveProfileWrite.new(_submit.bind(document))
+
+
+	func _submit(document: Dictionary) -> GFSavePersistenceOperation:
+		var op: GFSavePersistenceOperation = GFSavePersistenceOperation.new(next_id, GFSavePersistenceOperation.OPERATION_SAVE)
+		next_id += 1
+		writes.append(op)
+		submitted_documents.append(document)
+		return op
+
+
+	func read_profile(_key: String) -> GFSavePersistenceOperation:
+		var op: GFSavePersistenceOperation = GFSavePersistenceOperation.new(next_id, GFSavePersistenceOperation.OPERATION_LOAD)
+		next_id += 1
+		var read: GFSaveStoreRead = GFSaveStoreRead.new(
+			GFSaveStoreRead.Status.LOADED,
+			submitted_documents[submitted_documents.size() - 1]
+		)
+		var _finished: bool = op.finish(
+			GFSavePersistenceOperation.Status.SUCCEEDED,
+			OK,
+			read
+		)
+		return op
+
+
 func before_each() -> void:
 	_clock = GFManualClock.new(1_000_000, 1_700_000_000_000)
 	_storage = FaultStorage.new()
-	_utility = GFSaveProfileUtility.new().setup(_storage, _clock)
+	_utility = GFSaveProfileUtility.new().setup(
+		GFFileSaveProfileStore.new(_storage),
+		_clock
+	)
 	_storage.driver = _utility
 
 
@@ -397,11 +439,228 @@ func test_save_requests_coalesce_to_latest_generation_without_parallel_writes() 
 	)
 
 
+func test_profile_accepts_non_file_store_and_distinguishes_unknown_write() -> void:
+	_utility.dispose()
+	var store: DeferredProfileStore = DeferredProfileStore.new()
+	_utility = GFSaveProfileUtility.new().setup(store, _clock)
+	var provider: MemorySectionProvider = _make_provider(&"state", 17)
+	var profile: GFSaveProfile = _make_profile(&"store.port", provider)
+	profile.storage_key = "tenant:7/player:1"
+	assert_true(_register(profile))
+	var save: GFSaveProfileOperation = _utility.save_profile(profile.profile_id)
+	_utility.tick(0.0)
+	assert_false(save.is_completed())
+	assert_eq(
+		store.writes.size(),
+		1
+	)
+	assert_true(store.writes[0].finish(GFSavePersistenceOperation.Status.SUCCEEDED, OK))
+	assert_true(save.get_result().is_successful())
+	provider.value = 99
+	var restore: GFSaveProfileOperation = _utility.load_profile(profile.profile_id)
+	_utility.tick(0.0)
+	assert_true(restore.get_result().is_successful())
+	assert_eq(provider.value, 17)
+	var next: GFSaveProfileOperation = _utility.save_profile(profile.profile_id)
+	_utility.tick(0.0)
+	assert_true(store.writes[1].finish(GFSavePersistenceOperation.Status.OUTCOME_UNKNOWN, ERR_TIMEOUT))
+	assert_eq(
+		next.get_result().get_status(),
+		GFSaveProfileResult.STATUS_OUTCOME_UNKNOWN
+	)
+	assert_false(store.writes[1].finish(GFSavePersistenceOperation.Status.SUCCEEDED, OK))
+	var state: Dictionary = _utility.get_profile_state_snapshot(profile.profile_id)
+	assert_true(GFVariantData.get_option_bool(state, "write_outcome_unknown"))
+
+	assert_false(_utility.unregister_profile(profile.profile_id))
+	var alias: GFSaveProfile = _make_profile(
+		&"same.key",
+		_make_provider(&"state", 1)
+	)
+	alias.storage_key = profile.storage_key
+	assert_false(_register(alias))
+	var covering: GFSaveProfileOperation = _utility.save_profile(profile.profile_id)
+	_utility.tick(0.0)
+	assert_true(store.writes[2].finish(GFSavePersistenceOperation.Status.SUCCEEDED, OK))
+	assert_true(covering.get_result().is_successful())
+	assert_false(
+		GFVariantData.get_option_bool(
+			_utility.get_profile_state_snapshot(profile.profile_id),
+			"write_outcome_unknown"
+		)
+	)
+	assert_true(_utility.unregister_profile(profile.profile_id))
+	assert_true(_register(alias))
+
+
+func test_late_unknown_settlement_keeps_generation_fenced() -> void:
+	_utility.dispose()
+	var store: DeferredProfileStore = DeferredProfileStore.new()
+	_utility = GFSaveProfileUtility.new().setup(store, _clock)
+	var policy: GFSaveRecoveryPolicy = GFSaveRecoveryPolicy.new()
+	policy.io_timeout_msec = 10
+	var profile: GFSaveProfile = _make_profile(
+		&"late.unknown",
+		_make_provider(&"state", 1),
+		policy
+	)
+	assert_true(_register(profile))
+	var operation: GFSaveProfileOperation = _utility.save_profile(profile.profile_id)
+	_utility.tick(0.0)
+	assert_true(_clock.advance_msec(10))
+	_utility.tick(0.0)
+	assert_eq(
+		operation.get_result().get_status(),
+		GFSaveProfileResult.STATUS_OUTCOME_UNKNOWN
+	)
+	assert_true(store.writes[0].finish(GFSavePersistenceOperation.Status.OUTCOME_UNKNOWN, ERR_TIMEOUT))
+	var state: Dictionary = _utility.get_profile_state_snapshot(profile.profile_id)
+	assert_true(GFVariantData.get_option_bool(state, "write_outcome_unknown"))
+	assert_eq(
+		GFVariantData.get_option_int(
+			state,
+			"detached_write_count",
+			-1
+		),
+		0
+	)
+	assert_eq(
+		_utility.flush_profile(profile.profile_id).get_result().get_status(),
+		GFSaveProfileResult.STATUS_OUTCOME_UNKNOWN
+	)
+
+	assert_false(_utility.unregister_profile(profile.profile_id))
+	var covering: GFSaveProfileOperation = _utility.save_profile(profile.profile_id)
+	_utility.tick(0.0)
+	assert_true(store.writes[1].finish(GFSavePersistenceOperation.Status.SUCCEEDED, OK))
+	assert_true(covering.get_result().is_successful())
+	assert_true(_utility.unregister_profile(profile.profile_id))
+
+
+func test_new_generation_waits_for_timed_out_physical_write() -> void:
+	_utility.dispose()
+	var store: DeferredProfileStore = DeferredProfileStore.new()
+	_utility = GFSaveProfileUtility.new().setup(store, _clock)
+	var policy: GFSaveRecoveryPolicy = GFSaveRecoveryPolicy.new()
+	policy.io_timeout_msec = 10
+	var provider: MemorySectionProvider = _make_provider(&"state", 1)
+	var profile: GFSaveProfile = _make_profile(
+		&"ordered.save",
+		provider,
+		policy
+	)
+	assert_true(_register(profile))
+	var first: GFSaveProfileOperation = _utility.save_profile(profile.profile_id)
+	_utility.tick(0.0)
+	assert_true(_clock.advance_msec(10))
+	_utility.tick(0.0)
+	assert_eq(
+		first.get_result().get_status(),
+		GFSaveProfileResult.STATUS_OUTCOME_UNKNOWN
+	)
+	provider.value = 2
+	var second: GFSaveProfileOperation = _utility.save_profile(profile.profile_id)
+	_utility.tick(0.0)
+	assert_eq(
+		store.writes.size(),
+		1
+	)
+	assert_false(second.is_completed())
+	assert_true(store.writes[0].finish(GFSavePersistenceOperation.Status.SUCCEEDED, OK))
+	assert_eq(
+		store.writes.size(),
+		2
+	)
+	assert_true(store.writes[1].finish(GFSavePersistenceOperation.Status.SUCCEEDED, OK))
+	assert_true(second.get_result().is_successful())
+	provider.value = 0
+	var restore: GFSaveProfileOperation = _utility.load_profile(profile.profile_id)
+	_utility.tick(0.0)
+	assert_true(restore.get_result().is_successful())
+	assert_eq(provider.value, 2)
+
+
+func test_late_completion_during_saving_signal_submits_next_generation_once() -> void:
+	_utility.dispose()
+	var store: DeferredProfileStore = DeferredProfileStore.new()
+	_utility = GFSaveProfileUtility.new().setup(store, _clock)
+	var policy: GFSaveRecoveryPolicy = GFSaveRecoveryPolicy.new()
+	policy.io_timeout_msec = 10
+	var profile: GFSaveProfile = _make_profile(
+		&"ordered.signal",
+		_make_provider(&"state", 1),
+		policy
+	)
+	assert_true(_register(profile))
+	var first: GFSaveProfileOperation = _utility.save_profile(profile.profile_id)
+	_utility.tick(0.0)
+	assert_true(_clock.advance_msec(10))
+	_utility.tick(0.0)
+	assert_eq(
+		first.get_result().get_status(),
+		GFSaveProfileResult.STATUS_OUTCOME_UNKNOWN
+	)
+	var settle_prior: Callable = func(
+		_id: StringName,
+		_previous: StringName,
+		current: StringName
+	) -> void:
+		if current == GFSaveProfileUtility.STATE_SAVING and store.writes.size() == 1:
+			assert_true(store.writes[0].finish(GFSavePersistenceOperation.Status.SUCCEEDED, OK))
+	var _connected: Error = _utility.profile_state_changed.connect(settle_prior) as Error
+	var next: GFSaveProfileOperation = _utility.save_profile(profile.profile_id)
+	_utility.tick(0.0)
+	_utility.profile_state_changed.disconnect(settle_prior)
+	assert_eq(
+		store.writes.size(),
+		2
+	)
+	assert_true(store.writes[1].finish(GFSavePersistenceOperation.Status.SUCCEEDED, OK))
+	assert_true(next.is_completed())
+	if next.is_completed():
+		assert_true(next.get_result().is_successful())
+
+
+func test_profile_registration_stops_when_key_resolution_disposes_utility() -> void:
+	_utility.dispose()
+	var store: DeferredProfileStore = DeferredProfileStore.new()
+	_utility = GFSaveProfileUtility.new().setup(store, _clock)
+	store.on_resolve = _utility.dispose
+	var profile: GFSaveProfile = _make_profile(
+		&"reentrant.key",
+		_make_provider(&"state", 1)
+	)
+	var report: Dictionary = _utility.register_profile(profile)
+	assert_false(GFVariantData.get_option_bool(report, "registered"))
+	assert_true(_report_contains_issue(report, &"registration_interrupted"))
+	assert_true(_utility.get_profile_state_snapshot(profile.profile_id).is_empty())
+	store.on_resolve = Callable()
+
+
+func test_worker_returns_completion_to_main_thread() -> void:
+	var op: GFSavePersistenceOperation = GFSavePersistenceOperation.new(1, GFSavePersistenceOperation.OPERATION_SAVE)
+	var worker: Thread = Thread.new()
+	var settle: Callable = op.finish.bind(GFSavePersistenceOperation.Status.SUCCEEDED, OK)
+	assert_eq(
+		worker.start(settle),
+		OK
+	)
+	assert_false(GFVariantData.to_bool(worker.wait_to_finish()))
+	assert_false(op.is_completed())
+	assert_eq(
+		worker.start(settle.call_deferred),
+		OK
+	)
+	var _joined: Variant = worker.wait_to_finish()
+	await get_tree().process_frame
+	assert_true(op.is_successful())
+
+
 func test_activation_declares_and_requires_storage_without_bootstrapping_profiles() -> void:
 	var dependencies: Array[Script] = _utility.get_required_utilities()
 	assert_eq(
 		dependencies,
-		[GFStorageUtility]
+		[GFSaveProfileStore]
 	)
 	var standalone: GFSaveProfileUtility = GFSaveProfileUtility.new()
 	var failed: GFAsyncCompletion = standalone.begin_activation(GFAsyncScope.new())
@@ -1070,7 +1329,7 @@ func test_storage_request_identity_ignores_other_same_file_completions() -> void
 	var first: GFSaveProfileOperation = _utility.save_profile(profile.profile_id)
 	_utility.tick(0.0)
 	var external: GFStorageAsyncOperation = _storage.save_data_request_async(
-		profile.file_name,
+		profile.storage_key,
 		{ "external": true }
 	)
 	provider.value = 2
@@ -1092,11 +1351,11 @@ func test_storage_request_identity_ignores_other_same_file_completions() -> void
 func test_registered_profile_uses_compiled_identity_after_resource_mutation() -> void:
 	var provider: MemorySectionProvider = _make_provider(&"state", 3)
 	var profile: GFSaveProfile = _make_profile(&"test.compiled", provider)
-	var original_file_name: String = profile.file_name
+	var original_file_name: String = profile.storage_key
 	assert_true(_register(profile))
 	profile.profile_id = &"mutated.runtime"
 	profile.schema_id = &"mutated.schema"
-	profile.file_name = "mutated.sav"
+	profile.storage_key = "mutated.sav"
 	profile.providers = []
 
 	var operation: GFSaveProfileOperation = _utility.save_profile(&"test.compiled")
@@ -1117,12 +1376,12 @@ func test_registration_rejects_duplicate_exact_storage_targets() -> void:
 		&"test.path.first",
 		_make_provider(&"state", 1)
 	)
-	first.file_name = "slot/data.sav"
+	first.storage_key = "slot/data.sav"
 	var second: GFSaveProfile = _make_profile(
 		&"test.path.second",
 		_make_provider(&"state", 2)
 	)
-	second.file_name = "slot/data.sav"
+	second.storage_key = "slot/data.sav"
 	assert_true(_register(first))
 	var report: Dictionary = _utility.register_profile(second)
 	assert_false(GFVariantData.get_option_bool(report, "registered"))
@@ -1134,7 +1393,7 @@ func test_registration_rejects_noncanonical_storage_target_before_claim() -> voi
 		&"test.path.invalid",
 		_make_provider(&"state", 1)
 	)
-	profile.file_name = "slot\\data.sav"
+	profile.storage_key = "slot\\data.sav"
 
 	var report: Dictionary = _utility.register_profile(profile)
 
@@ -2123,7 +2382,10 @@ func test_real_storage_round_trip_completes_through_async_signals() -> void:
 	var real_storage: GFStorageUtility = GFStorageUtility.new()
 	real_storage.save_dir_name = "test_save_profile_runtime"
 	real_storage.init()
-	var real_utility: GFSaveProfileUtility = GFSaveProfileUtility.new().setup(real_storage, _clock)
+	var real_utility: GFSaveProfileUtility = GFSaveProfileUtility.new().setup(
+		GFFileSaveProfileStore.new(real_storage),
+		_clock
+	)
 	var provider: MemorySectionProvider = _make_provider(&"state", 42)
 	var profile: GFSaveProfile = _make_profile(&"test.real_round_trip", provider)
 	assert_true(
@@ -2151,9 +2413,50 @@ func test_real_storage_round_trip_completes_through_async_signals() -> void:
 	assert_true(load_operation.get_result().is_successful())
 	assert_eq(provider.value, 42)
 	real_storage.wait_for_async_tasks()
-	var _delete_error: Error = real_storage.delete_file(profile.file_name)
+	var _delete_error: Error = real_storage.delete_file(profile.storage_key)
 	real_utility.dispose()
 	real_storage.dispose()
+
+
+func test_installer_preserves_registered_profile_store() -> void:
+	var architecture: GFArchitecture = GFArchitecture.new()
+	var store: DeferredProfileStore = DeferredProfileStore.new()
+	assert_true(await architecture.register_utility_instance_as(store, GFSaveProfileStore))
+	var installer: GFInstaller = GF_SAVE_EXTENSION.new()
+	installer.install(
+		architecture,
+		GFAsyncScope.new()
+	)
+	assert_true(await architecture.init())
+	assert_same(
+		architecture.get_local_utility(GFSaveProfileStore),
+		store
+	)
+	var profiles: GFSaveProfileUtility = architecture.get_local_utility(GFSaveProfileUtility)
+	var provider: MemorySectionProvider = _make_provider(&"state", 51)
+	var profile: GFSaveProfile = _make_profile(&"custom.installed", provider)
+	profile.storage_key = "tenant:7/player:1"
+	assert_true(
+		GFVariantData.get_option_bool(
+			profiles.register_profile(profile),
+			"registered"
+		)
+	)
+	var save: GFSaveProfileOperation = profiles.save_profile(profile.profile_id)
+	profiles.tick(0.0)
+	assert_eq(
+		store.writes.size(),
+		1
+	)
+	if store.writes.size() == 1:
+		assert_true(store.writes[0].finish(GFSavePersistenceOperation.Status.SUCCEEDED, OK))
+		assert_true(save.get_result().is_successful())
+		provider.value = 0
+		var restore: GFSaveProfileOperation = profiles.load_profile(profile.profile_id)
+		profiles.tick(0.0)
+		assert_true(restore.get_result().is_successful())
+		assert_eq(provider.value, 51)
+	architecture.dispose()
 
 
 func test_extension_installer_ready_injects_storage_for_real_round_trip() -> void:
@@ -2195,7 +2498,7 @@ func test_extension_installer_ready_injects_storage_for_real_round_trip() -> voi
 	assert_true(load_operation.get_result().is_successful())
 	assert_eq(provider.value, 73)
 	real_storage.wait_for_async_tasks()
-	var _delete_error: Error = real_storage.delete_file(profile.file_name)
+	var _delete_error: Error = real_storage.delete_file(profile.storage_key)
 	architecture.dispose()
 
 
@@ -2246,7 +2549,7 @@ func test_extension_activation_round_trips_with_automatic_cooperative_storage() 
 	assert_eq(provider.value, 91)
 	assert_eq(real_storage.thread_start_call_count, 0)
 	real_storage.wait_for_async_tasks()
-	var _delete_error: Error = real_storage.delete_file(profile.file_name)
+	var _delete_error: Error = real_storage.delete_file(profile.storage_key)
 	architecture.dispose()
 
 
@@ -2441,7 +2744,7 @@ func _make_profile_with_providers(
 ) -> GFSaveProfile:
 	var profile: GFSaveProfile = GFSaveProfile.new()
 	profile.profile_id = profile_id
-	profile.file_name = "%s.sav" % String(profile_id)
+	profile.storage_key = "%s.sav" % String(profile_id)
 	profile.schema_version = 1
 	profile.providers = providers
 	if recovery_policy != null:

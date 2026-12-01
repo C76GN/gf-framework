@@ -2399,7 +2399,7 @@ func test_extension_manifest_versions_follow_release_policy() -> void:
 
 
 func test_workspace_task_extensions_record_their_current_contract_versions() -> void:
-	var expected_versions: Dictionary = { "gf.flow": "5.0.0", "gf.save": "8.0.0" }
+	var expected_versions: Dictionary = { "gf.flow": "5.0.0", "gf.save": "9.0.0" }
 	var expected_sources: Dictionary = { "gf.flow": "gf.flow:flow.task.edit", "gf.save": "gf.save:save.task.inspect" }
 	var found: Array[String] = []
 	for manifest: GFExtensionManifest in GFExtensionCatalog.load_extension_manifests():
