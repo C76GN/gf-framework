@@ -578,7 +578,7 @@ func get_json_projection_value_for_framework(path: Array, project_dictionary: bo
 		):
 			return {}
 		if current is Dictionary:
-			var projected: Dictionary = _project_json_dictionary(current)
+			var projected: Dictionary = GFVariantJsonCodec.project_json_dictionary_for_framework(current)
 			if not GFResultDictionary.is_ok(projected):
 				return {}
 			var dictionary: Dictionary = GFVariantData.as_dictionary(projected.get("value"))
@@ -594,7 +594,7 @@ func get_json_projection_value_for_framework(path: Array, project_dictionary: bo
 		else:
 			return {}
 	if project_dictionary:
-		return _project_json_dictionary(current)
+		return GFVariantJsonCodec.project_json_dictionary_for_framework(current)
 	return { "ok": true, "value": current }
 
 
@@ -766,7 +766,7 @@ func get_origin_observation_token_for_framework(
 func _include_json_defaults(raw: Variant, delivered: Variant) -> Dictionary:
 	if not raw is Dictionary or not delivered is Dictionary:
 		return { "ok": true, "value": raw }
-	var projected: Dictionary = _project_json_dictionary(raw)
+	var projected: Dictionary = GFVariantJsonCodec.project_json_dictionary_for_framework(raw)
 	if not GFResultDictionary.is_ok(projected):
 		return projected
 	var original: Dictionary = GFVariantData.as_dictionary(projected.get("value"))
@@ -834,30 +834,6 @@ func _make_json_projection_read_only(value: Variant) -> void:
 		for child: Variant in array:
 			_make_json_projection_read_only(child)
 		array.make_read_only()
-
-
-## 仅展开 Dictionary 的一层键映射，绝不递归解释 value marker；普通 JSON object 沿用其文本键。
-## [br]
-## @api private
-func _project_json_dictionary(value: Variant) -> Dictionary:
-	if not value is Dictionary:
-		return {}
-	var dictionary: Dictionary = value
-	var marker: Dictionary = GFVariantData.as_dictionary(dictionary.get(GFVariantJsonCodec.JSON_MARKER_KEY))
-	if (
-		dictionary.size() == 1
-		and GFVariantData.get_option_string(marker, GFVariantJsonCodec.JSON_CODEC_KEY) == GFVariantJsonCodec.JSON_CODEC_ID
-		and GFVariantData.get_option_string(marker, GFVariantJsonCodec.JSON_TYPE_KEY) == "Dictionary"
-	):
-		var projected: Dictionary = {}
-		for entry_value: Variant in GFVariantData.as_array(marker.get(GFVariantJsonCodec.JSON_VALUE_KEY)):
-			var entry: Dictionary = GFVariantData.as_dictionary(entry_value)
-			var decoded_key: Dictionary = GFVariantJsonCodec.json_compatible_to_variant_result(entry.get("key"))
-			if not GFResultDictionary.is_ok(decoded_key):
-				return {}
-			projected[decoded_key.get("value")] = entry.get("value")
-		return { "ok": true, "value": projected }
-	return { "ok": true, "value": dictionary }
 
 
 ## 组装 to_dict/from_dict 使用的字段集合，不包含 opaque 来源和 captured revision。

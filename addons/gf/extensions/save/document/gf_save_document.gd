@@ -551,14 +551,14 @@ func bind_storage_json_projection_for_framework(read_result: GFStorageReadResult
 	for section_id_value: Variant in _sections:
 		var section: GFSaveSection = _sections[section_id_value]
 		var section_id: String = String(section.get_section_id())
-		var native: bool = native_sections.has(section_id) or section.has_native_slot_payload_for_framework()
+		var native: bool = native_sections.has(section_id)
 		var original_value: Variant = original_sections.get(section_id)
 		var original: Dictionary = GFVariantData.as_dictionary(original_value)
 		if not original.has("payload") or not section.matches_payload_for_framework(original.get("payload")):
 			section.bind_storage_json_projection_for_framework(
 				null,
 				[],
-				native
+				native or section.has_native_slot_payload_for_framework()
 			)
 			continue
 		section.bind_storage_json_projection_for_framework(

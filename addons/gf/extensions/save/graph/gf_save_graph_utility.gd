@@ -293,7 +293,6 @@ func gather_section(
 		)
 	)
 	var validation: Dictionary = section.validate_section()
-	section.mark_native_slot_payload_for_framework()
 	return section if GFVariantData.get_option_bool(
 		validation,
 		"ok",

@@ -46,7 +46,7 @@ func configure( section_id: StringName, schema_version: int, payload: Variant, m
 |---|---|
 | `section_id` | 稳定分区 ID。 |
 | `schema_version` | 分区 schema 版本，必须大于 0。 |
-| `payload` | 项目定义且可持久化的分区载荷。 |
+| `payload` | 项目定义且可持久化的原生 Variant。JSON 槽位保留字典键与字面类型标记。 |
 | `metadata` | 项目定义且可持久化的分区元数据。 |
 
 返回：当前分区。

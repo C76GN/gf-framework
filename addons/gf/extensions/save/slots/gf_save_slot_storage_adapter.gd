@@ -311,7 +311,7 @@ func _commit_slot(
 			return ERR_INVALID_DATA
 		var raw: Dictionary = observation.get_json_write_projection_for_framework(
 			path,
-			record.get("payload")
+			original_record.get("payload")
 		)
 		if not GFResultDictionary.is_ok(raw):
 			return ERR_INVALID_DATA

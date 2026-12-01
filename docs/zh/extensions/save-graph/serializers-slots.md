@@ -17,11 +17,13 @@ SaveGraph 的默认节点序列化器按节点类型拆分，覆盖常见场景�
 
 通过 `GFSaveGraphUtility.save_scope()` / `load_scope()`，或 `GFSaveSlotStorageAdapter.save_slot()` / `load_slot()` 后把 Document/Section 交给 Graph 应用时，默认 JSON 属性片段仍只解释一次类型与引用编码；嵌套 Godot 值、类型化字典键，以及形似 `__gf_variant__` / `__gf_reference__` 的字面 Dictionary 都保留原义。Binary 与直接应用编码片段使用相同的属性白名单和引用恢复策略，不会因为兼容已解码值而接受任意原生对象。
 
-槽位读取保留的原始输入来源只随 Document/Section 对象副本共享，不进入 `to_dict()` / `from_dict()` 或异步 worker 协议。文档迁移只调整 Dictionary 键的插入顺序时，旧 JSON 槽位仍可用原始编码恢复节点属性。若迁移调整了 Array 的元素次序、修改了值，或改变了键、值及容器的类型声明，则需为该分区的属性重新构建完整编码。完整文档读取示例见 [采集、应用与存储闭环](runtime-flow.md)。
+槽位读取保留的原始输入来源只随 Document/Section 对象副本共享，不进入 `to_dict()` / `from_dict()` 或异步 worker 协议。文档迁移只调整 Dictionary 键的插入顺序时，旧 JSON 槽位仍可用原始编码恢复节点属性。即使这个 Dictionary 自身是另一个映射的键，键和对应值也能配对。若迁移调整了 Array 的元素次序、修改了值，或改变了键、值及容器的类型声明，则需为该分区的属性重新构建完整编码。[采集、应用与存储闭环](runtime-flow.md)
 
 从文件槽位读取的文档可以在 JSON、BINARY 和内存槽位之间转存。例如，先用 JSON 适配器的 `load_slot()` 取得文档，再将 `get_document()` 交给 BINARY 适配器的 `save_slot()`。重新打开二进制槽位后即可应用场景，也可以再次写回 JSON。普通业务分区、自定义 Source 和元数据继续得到原生 Variant。属性中的类型化字典键、字面标记与真实引用分别按采集时的含义恢复，Resource 仍须通过白名单。
 
-二进制文件在原生值和原始 JSON 表示有差异的分区上多保存一份编码，物理字段名为 `_gf_slot_json_sections_v1`。新采集的 Graph 分区和从 BINARY 转入的原生分区写到 JSON 时，文件用 `_gf_slot_native_sections_v1` 记录这些分区的名称。普通文本键仍可直接阅读，非字符串键和字面标记使用类型化条目。普通业务值沿用目标 Storage 的 JSON 数字读取策略。应用属性时使用原始编码，因此同一字典可以同时保留整数键和与它十分接近的浮点键。两个物理字段都位于槽位正文内，随摘要一起提交，受现有校验和及字节上限约束。读取含这些字段的新文件需要更新文件适配器。已有 JSON 和二进制槽位可直接读取。
+`GFSaveSection.configure()` 接受原生 Variant。例如，把包含整数键、向量键和字面 `__gf_variant__` 字典的业务分区直接写入 JSON，或经内存、BINARY 中转，得到的键和字面字典含义一致。如果业务代码已经手工编码某个值，希望读回 `Vector2` 等原生类型，可以先调用 `GFVariantJsonCodec.json_compatible_to_variant_result()`，确认 `ok` 后将 `value` 传给分区。Graph 属性片段由对应的节点序列化器解释。已有 JSON 槽位沿用文件记录的编码方式。
+
+JSON 文件用 `_gf_slot_native_sections_v1` 记录原生分区。文本键可直接阅读，非字符串键使用类型化条目。完整的字面 Variant 标记只在已有的类型名上增加一层转义，包含大量字典与向量的属性可在原 JSON 遍历预算内保存和恢复。普通业务值沿用目标 Storage 的 JSON 数字读取策略。应用属性时使用原始编码，因此同一字典可以同时保留整数键和与它十分接近的浮点键。二进制文件在原生值和原始 JSON 表示有差异的分区上用 `_gf_slot_json_sections_v1` 保存原编码。两个物理字段都随正文和摘要一起提交，受校验和及字节上限约束。读取新编码需要更新文件适配器和 Variant JSON codec。
 
 来源失效或整组编码超出 JSON 遍历预算时，`save_slot()` 返回 `ERR_INVALID_DATA` 并保留目标槽位。编码与原生分区不符时，普通读取和显式恢复均返回 `ERR_FILE_CORRUPT`。应用前的 Pipeline Step 可以改写个别属性，同一序列化器中的其他属性仍按各自的原始编码恢复。
 

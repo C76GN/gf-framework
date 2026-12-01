@@ -315,6 +315,32 @@ class RebuildPropertyDocumentStep extends GFSaveMigrationStep:
 		return document
 
 
+class ReorderPropertyKeyStep extends GFSaveMigrationStep:
+	func _init() -> void:
+		step_id = &"reorder_property_key"
+		schema_id = &"project.property"
+		from_version = 1
+		to_version = 2
+
+
+	func _migrate_document(document: GFSaveDocument, _context: Dictionary = {}) -> GFSaveDocument:
+		var section: GFSaveSection = document.get_section(&"game")
+		var payload: Dictionary = section.get_payload()
+		var properties: Dictionary = payload["sources"]["property"]["data"]["serializers"][0]["data"]
+		var fields: Dictionary = properties["value"]
+		var key: Dictionary = fields.keys()[0]
+		var reordered: Dictionary = { "b": key["b"], "a": key["a"] }
+		properties["value"] = { reordered: fields[key] }
+		var _updated: bool = document.set_section(
+			section.configure(
+				&"game",
+				1,
+				payload
+			)
+		)
+		return document
+
+
 class RecordingApplySource extends GFSaveSource:
 	var order: Array[String] = []
 
@@ -688,6 +714,144 @@ func test_property_source_rejects_oversized_values_before_replacing_healthy_stor
 
 func test_property_source_roundtrips_typed_values_through_default_json_storage() -> void:
 	await _assert_property_storage_roundtrip(GFStorageCodec.Format.JSON)
+
+
+func test_json_slot_reopens_and_applies_three_hundred_property_records() -> void:
+	var records: Array = []
+	for index: int in range(300):
+		records.append(
+			{
+				"id": "unit_%d" % index,
+				"hp": 100.5,
+				"position": Vector2(
+					index,
+					index + 1
+				),
+			}
+		)
+	var target: StoredPropertyNode = StoredPropertyNode.new()
+	target.name = "PropertyTarget"
+	target.value = records
+	_scope.add_child(target)
+	var serializer: GFNodePropertySerializer = GFNodePropertySerializer.new()
+	serializer.properties = PackedStringArray(["value"])
+	_add_property_source(serializer)
+	var storage: GFStorageUtility = GFStorageUtility.new()
+	storage.save_dir_name = "test_graph_property_records"
+	storage.use_integrity_checksum = true
+	storage.init()
+	var store: GFSaveSlotStorageAdapter = GFSaveSlotStorageAdapter.new().setup(storage)
+	var document: GFSaveDocument = _utility.gather_document(_scope)
+	assert_not_null(document)
+	var written: Error = store.save_slot(0, document)
+	assert_eq(written, OK)
+	if written == OK:
+		storage.dispose()
+		storage = GFStorageUtility.new()
+		storage.save_dir_name = "test_graph_property_records"
+		storage.use_integrity_checksum = true
+		storage.init()
+		store = GFSaveSlotStorageAdapter.new().setup(storage)
+		var loaded: GFSaveDocumentReadResult = store.load_slot(0)
+		assert_true(
+			loaded.is_successful(),
+			loaded.get_error()
+		)
+		if loaded.is_successful():
+			target.value = null
+			var applied: Dictionary = _utility.apply_document(
+				_scope,
+				loaded.get_document()
+			)
+			assert_true(
+				GFResultDictionary.is_ok(applied),
+				str(applied)
+			)
+			assert_eq(target.value, records)
+		assert_eq(
+			store.delete_slot(0),
+			OK
+		)
+	storage.dispose()
+
+
+func test_legacy_property_dictionary_key_reorders_during_document_migration() -> void:
+	var target: StoredPropertyNode = StoredPropertyNode.new()
+	target.name = "PropertyTarget"
+	target.value = {
+		{ "a": 1.0, "b": 2.0 }: Vector2(7, 9),
+	}
+	_scope.add_child(target)
+	var serializer: GFNodePropertySerializer = GFNodePropertySerializer.new()
+	serializer.properties = PackedStringArray(["value"])
+	_add_property_source(serializer)
+	var storage: GFStorageUtility = GFStorageUtility.new()
+	storage.save_dir_name = "test_graph_container_key"
+	storage.init()
+	var store: GFSaveSlotStorageAdapter = GFSaveSlotStorageAdapter.new().setup(storage)
+	var document: GFSaveDocument = GFSaveDocument.new().configure(
+		&"project.property",
+		1,
+		[_utility.gather_section(_scope, &"game")]
+	)
+	assert_eq(
+		store.save_slot(0, document),
+		OK
+	)
+	# 旧版直接写入文档正文，读取时由原始 JSON 恢复属性类型。
+	assert_eq(
+		storage.save_data(
+			store.get_data_file_name(0),
+			document.to_dict()
+		),
+		OK
+	)
+	var schema: GFSaveDocumentSchema = GFSaveDocumentSchema.new().configure(
+		&"project.property",
+		2,
+		{ &"game": 1 }
+	)
+	var migrations: GFSaveMigrationRegistry = GFSaveMigrationRegistry.new()
+	assert_true(migrations.register_step(ReorderPropertyKeyStep.new()))
+	var read: GFSaveDocumentReadResult = store.load_slot(
+		0,
+		schema,
+		migrations
+	)
+	assert_true(
+		read.is_successful(),
+		read.get_error()
+	)
+	if read.is_successful():
+		assert_true(read.was_migrated())
+		target.value = null
+		var applied: Dictionary = _utility.apply_section(
+			_scope,
+			read.get_document().get_section(&"game")
+		)
+		assert_true(
+			GFResultDictionary.is_ok(applied),
+			str(applied)
+		)
+		var actual: Dictionary = GFVariantData.as_dictionary(target.value)
+		assert_eq(
+			actual.size(),
+			1
+		)
+		if actual.size() == 1:
+			assert_eq(
+				actual.keys()[0],
+				{ "a": 1.0, "b": 2.0 }
+			)
+			assert_eq(
+				actual.values()[0],
+				Vector2(7, 9)
+			)
+	assert_eq(
+		store.delete_slot(0),
+		OK
+	)
+	storage.dispose()
 
 
 func test_property_source_roundtrips_typed_values_through_binary_storage() -> void:

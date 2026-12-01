@@ -721,10 +721,16 @@ func test_json_slot_rewrite_keeps_defaults_added_to_plain_and_typed_dictionaries
 		{ Vector2(4, 5): "old", "literal": GFVariantJsonCodec.variant_to_json_compatible(Vector2(1, 2)) },
 		{ "encode_dictionary_keys": true }
 	)
+	var document: GFSaveDocument = _make_slot_document({ "hp": 7, "attributes": typed })
 	assert_eq(
-		store.save_slot(
-			0,
-			_make_slot_document({ "hp": 7, "attributes": typed })
+		store.save_slot(0, document),
+		OK
+	)
+	# 历史 JSON 正文内的手工编码在读取时解码一次。
+	assert_eq(
+		_storage.save_data(
+			store.get_data_file_name(0),
+			document.to_dict()
 		),
 		OK
 	)
@@ -743,6 +749,10 @@ func test_json_slot_rewrite_keeps_defaults_added_to_plain_and_typed_dictionaries
 	}
 	var original: GFSaveDocumentReadResult = store.load_slot(0)
 	var expected: Dictionary = _get_slot_payload(original)
+	assert_eq(
+		expected["attributes"][Vector2(4, 5)],
+		"old"
+	)
 	assert_eq(
 		GFVariantData.get_option_int(expected, "mp"),
 		11
@@ -831,6 +841,123 @@ func test_binary_slot_transfer_keeps_native_sections_metadata_and_new_defaults()
 		_get_slot_payload(store.load_slot(2)),
 		expected
 	)
+
+
+func test_new_section_preserves_native_keys_and_literal_values_on_direct_and_memory_json_writes() -> void:
+	var ab: Dictionary = { "a": 1, "b": 2 }
+	var ba: Dictionary = { "b": 2, "a": 1 }
+	var fields: Dictionary = {
+		7: "integer",
+		Vector2(4, 5): "vector",
+		[7]: "integer array",
+		[7.0]: "float array",
+		ab: "ab",
+		ba: "ba",
+		"literal": GFVariantJsonCodec.variant_to_json_compatible(Vector2.ONE),
+	}
+	var document: GFSaveDocument = _make_slot_document(fields)
+	assert_true(
+		document.set_section(
+			GFSaveSection.new().configure(
+				&"literal",
+				1,
+				fields["literal"]
+			)
+		)
+	)
+	var memory: GFMemorySaveSlotStore = GFMemorySaveSlotStore.new()
+	assert_eq(
+		memory.save_slot(0, document),
+		OK
+	)
+	var store: GFSaveSlotStorageAdapter = GFSaveSlotStorageAdapter.new().setup(_storage)
+	for candidate: GFSaveDocument in [document, memory.load_slot(0).get_document()]:
+		assert_eq(
+			store.save_slot(0, candidate),
+			OK
+		)
+		var read: GFSaveDocumentReadResult = store.load_slot(0)
+		assert_true(
+			read.is_successful(),
+			read.get_error()
+		)
+		var actual: Dictionary = _get_slot_payload(read)
+		assert_eq(
+			actual.get(7),
+			"integer"
+		)
+		assert_false(actual.has("7"))
+		assert_eq(
+			actual.get([7]),
+			"integer array"
+		)
+		assert_eq(
+			actual.get([7.0]),
+			"float array"
+		)
+		assert_eq(
+			actual.get(ab),
+			"ab"
+		)
+		assert_eq(
+			actual.get(ba),
+			"ba"
+		)
+		assert_eq(
+			actual.get(Vector2(4, 5)),
+			"vector"
+		)
+		var expected_marker: Variant = JSON.parse_string(JSON.stringify(fields["literal"]))
+		assert_eq(
+			actual.get("literal"),
+			expected_marker
+		)
+		if read.is_successful():
+			assert_eq(
+				read.get_document().get_section(&"literal").get_payload(),
+				expected_marker
+			)
+
+
+func test_rewriting_native_literal_marker_keeps_defaults_inside_the_marker() -> void:
+	var store: GFSaveSlotStorageAdapter = GFSaveSlotStorageAdapter.new().setup(_storage)
+	var literal: Variant = GFVariantJsonCodec.variant_to_json_compatible(Vector2.ONE)
+	var document: GFSaveDocument = _make_slot_document({ "literal": literal })
+	assert_eq(
+		store.save_slot(0, document),
+		OK
+	)
+	_storage.default_values_for_new_keys = {
+		"sections": {
+			"game": {
+				"payload": {
+					"literal": {
+						"__gf_variant__": { "label": "spawn" },
+					},
+				},
+			},
+		},
+	}
+	var read: GFSaveDocumentReadResult = store.load_slot(0)
+	assert_true(
+		read.is_successful(),
+		read.get_error()
+	)
+	_storage.default_values_for_new_keys.clear()
+	if read.is_successful():
+		assert_eq(
+			store.save_slot(
+				1,
+				read.get_document()
+			),
+			OK
+		)
+		var expected: Dictionary = JSON.parse_string(JSON.stringify(literal))
+		expected["__gf_variant__"]["label"] = "spawn"
+		assert_eq(
+			_get_slot_payload(store.load_slot(1)).get("literal"),
+			expected
+		)
 
 
 func test_native_binary_dictionary_keeps_typed_keys_and_literal_markers_in_json() -> void:

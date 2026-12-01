@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFSaveSection" path="addons/gf/extensions/save/document/gf_save_section.gd" module="extensions/save" extends="RefCounted" classDigest="16cdb392fdc05fd9ce605715d9b98869fbd8cd2eead51153022b6fe46e33fa79">
+<class name="GFSaveSection" path="addons/gf/extensions/save/document/gf_save_section.gd" module="extensions/save" extends="RefCounted" classDigest="5c5293aa02a18c3aa66943161615a6d2d4aebba42352496f5f269f6e3ac8df10">
 	<description>GFSaveSection: 版本化存档分区值对象。
 分区用稳定 section_id、独立 schema_version 和任意可持久化 payload
 表达一个模块拥有的数据边界，不解释项目业务字段。</description>
@@ -20,7 +20,7 @@
 				<tag name="api">public</tag>
 				<tag name="param">section_id: 稳定分区 ID。</tag>
 				<tag name="param">schema_version: 分区 schema 版本，必须大于 0。</tag>
-				<tag name="param">payload: 项目定义且可持久化的分区载荷。</tag>
+				<tag name="param">payload: 项目定义且可持久化的原生 Variant。JSON 槽位保留字典键与字面类型标记。</tag>
 				<tag name="param">metadata: 项目定义且可持久化的分区元数据。</tag>
 				<tag name="return">当前分区。</tag>
 				<tag name="schema">payload: Variant accepted by GFSavePersistedValueValidator.</tag>
