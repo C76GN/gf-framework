@@ -706,7 +706,7 @@ func test_retry_failure_from_prior_success_listener_keeps_confirmed_generation()
 	var _connected: Error = store.writes[0].completed.connect(
 		func(_old: GFSavePersistenceOperation) -> void:
 			assert_true(store.writes[1].finish(GFSavePersistenceOperation.Status.FAILED, ERR_CANT_CREATE))
-	)
+	) as Error
 	for elapsed: int in [10, 5]:
 		assert_true(_clock.advance_msec(elapsed))
 		_utility.tick(0.0)

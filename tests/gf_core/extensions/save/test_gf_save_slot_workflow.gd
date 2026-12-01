@@ -724,7 +724,9 @@ func test_rewriting_migrated_slot_preserves_new_string_value_and_key_types() -> 
 				typeof(value),
 				TYPE_STRING
 			)
-			assert_eq(value, "hero")
+			if value is String:
+				var text: String = value
+				assert_eq(text, "hero")
 
 
 func test_recover_slot_document_rejects_broken_summary_family_ownership() -> void:
@@ -1663,7 +1665,9 @@ class SlotPayloadMigration extends GFSaveMigrationStep:
 
 class StringPayloadMigration extends SlotPayloadMigration:
 	func _migrate_section(section: GFSaveSection, _context: Dictionary = {}) -> GFSaveSection:
-		var payload: Variant = { "hero": 1 } if section.get_payload() is Dictionary else "hero"
+		var payload: Variant = "hero"
+		if section.get_payload() is Dictionary:
+			payload = { "hero": 1 }
 		return GFSaveSection.new().configure(
 			section.get_section_id(),
 			section.get_schema_version(),
