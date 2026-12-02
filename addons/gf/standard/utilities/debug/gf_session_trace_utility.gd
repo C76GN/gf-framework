@@ -465,7 +465,7 @@ var _trace_configuration_revision: int = 0
 ## @since 10.0.0
 func dispose() -> void:
 	if _active:
-		var _stop_summary: Dictionary = stop_session(&"disposed")
+		var _stop_summary: Dictionary = _stop_session(&"disposed", true)
 	clear_journal_sink(_journal_shutdown_on_dispose)
 	clear()
 	_channels.clear()
@@ -555,16 +555,7 @@ func start_session(
 ## [br]
 ## @schema return: Dictionary，包含 session_id、active、stop_reason、event_count、event_bytes、dropped_event_count、rejected_event_count、journal_event_count 和 journal_dropped_event_count。
 func stop_session(reason: StringName = &"completed") -> Dictionary:
-	if not _active:
-		return _make_summary()
-	_stop_reason = _normalize_id(reason)
-	if _stop_reason == &"":
-		_stop_reason = &"completed"
-	_active = false
-	flush_journal()
-	var summary: Dictionary = _make_summary()
-	session_stopped.emit(summary.duplicate(true))
-	return summary
+	return _stop_session(reason, false)
 
 
 ## 清空内存事件和计数，但保留通道、provider、journal 与当前会话配置。
@@ -2023,6 +2014,25 @@ func _finish_journal_callback() -> void:
 	)
 
 
+## 在停止事件发出前排空当前会话；销毁时由同一次关闭操作接管排空。
+## [br]
+## @api private
+func _stop_session(reason: StringName, disposing: bool) -> Dictionary:
+	if not _active:
+		return _make_summary()
+	_stop_reason = _normalize_id(reason)
+	if _stop_reason == &"":
+		_stop_reason = &"completed"
+	_active = false
+	if disposing:
+		clear_journal_sink(_journal_shutdown_on_dispose)
+	else:
+		flush_journal()
+	var summary: Dictionary = _make_summary()
+	session_stopped.emit(summary.duplicate(true))
+	return summary
+
+
 ## 所有 journal 刷新都在每批交付前复查授权，并丢弃撤权后剩余的记录。
 ## [br]
 ## @api private
@@ -2045,8 +2055,14 @@ func _finalize_journal_sink(
 	if sink == null:
 		return
 	_journal_callback_active = true
-	_flush_journal_sink(sink, grant)
-	if shutdown:
+	if not shutdown:
+		_flush_journal_sink(sink, grant)
+	elif grant != null and grant.allows(sink.write, &"session_trace"):
+		sink.shutdown()
+		if not grant.allows(sink.write, &"session_trace"):
+			sink.discard_pending(grant)
+	else:
+		sink.discard_pending(grant)
 		sink.release_resources()
 	_finish_journal_callback()
 

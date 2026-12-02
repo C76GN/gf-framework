@@ -26,6 +26,18 @@ class AudioUtilityProbe:
 		return GFAudioEmitterHandle.new()
 
 
+class ManualTweenTarget extends Object:
+	var other: float = 0.0
+	var on_read: Callable
+	var value: float = 0.0:
+		get:
+			if on_read.is_valid():
+				var callback: Callable = on_read
+				on_read = Callable()
+				callback.call()
+			return value
+
+
 class RestartingActionTarget extends Node2D:
 	var on_write: Callable
 	var tint: Color = Color.WHITE:
@@ -661,7 +673,7 @@ func test_tween_easing_curve_invalid_data_does_not_change_instant_or_finish_endp
 		0.0
 	)
 	step.easing_curve = Curve.new()
-	step.apply_instant(target)
+	assert_true(step.apply_instant(target))
 	assert_eq(
 		target.position,
 		Vector2(8.0, 4.0),
@@ -1016,6 +1028,120 @@ func test_configured_tween_action_waits_for_timed_steps() -> void:
 		0.01,
 		"配置化 Tween 完成后应写入 y。"
 	)
+
+
+func test_configured_tween_freed_object_cancels_natural_and_forced_completion() -> void:
+	var host: Node = add_child_autofree(Node.new())
+	for controlled: bool in [false, true]:
+		for force_finish: bool in [false, true]:
+			var target: ManualTweenTarget = ManualTweenTarget.new()
+			var config: GFTweenActionConfig = GFTweenActionConfig.new()
+			config.enable_playback_control = controlled
+			var _step: GFTweenActionStep = config.add_property_step(
+				^"value",
+				5.0,
+				0.03
+			)
+			var action: GFVisualAction = config.create_action(target, host)
+			var execution: GFActionExecution = action.execute()
+			assert_true(execution.is_pending())
+			if force_finish:
+				execution.request_pause()
+			target.free()
+			if force_finish:
+				execution.request_finish()
+			else:
+				await get_tree().create_timer(0.12).timeout
+			assert_true(execution.is_cancelled())
+			assert_eq(
+				execution.get_cancel_reason(),
+				&"target_exited"
+			)
+
+
+func test_native_tween_getter_restarting_on_last_invalid_step_preserves_new_run() -> void:
+	var target: ManualTweenTarget = ManualTweenTarget.new()
+	var host: Node = add_child_autofree(Node.new())
+	var config: GFTweenActionConfig = GFTweenActionConfig.new()
+	var _first: GFTweenActionStep = config.add_property_step(
+		^"other",
+		2.0,
+		1.0
+	)
+	var _invalid: GFTweenActionStep = config.add_property_step(
+		^"value",
+		"invalid",
+		1.0
+	)
+	var action: GFConfiguredTweenAction = _configured_tween_action(config.create_action(target, host))
+	var replacement: GFTweenActionConfig = GFTweenActionConfig.new()
+	var _new_step: GFTweenActionStep = replacement.add_property_step(
+		^"other",
+		9.0,
+		0.0
+	)
+	target.on_read = func() -> void:
+		action.config = replacement
+		assert_true(action.execute().is_successful())
+	var previous: GFActionExecution = action.execute()
+	assert_eq(
+		previous.get_cancel_reason(),
+		&"replaced"
+	)
+	assert_eq(target.other, 9.0)
+	target.free()
+
+
+func test_instant_tween_getter_restarting_execution_prevents_old_endpoint_write() -> void:
+	var target: ManualTweenTarget = ManualTweenTarget.new()
+	var config: GFTweenActionConfig = GFTweenActionConfig.new()
+	var _old_step: GFTweenActionStep = config.add_property_step(
+		^"value",
+		2.0,
+		0.0
+	)
+	var action: GFConfiguredTweenAction = _configured_tween_action(config.create_action(target))
+	var replacement: GFTweenActionConfig = GFTweenActionConfig.new()
+	var _new_step: GFTweenActionStep = replacement.add_property_step(
+		^"value",
+		9.0,
+		0.0
+	)
+	target.on_read = func() -> void:
+		action.config = replacement
+		assert_true(action.execute().is_successful())
+	var previous: GFActionExecution = action.execute()
+	assert_eq(
+		previous.get_cancel_reason(),
+		&"replaced"
+	)
+	assert_eq(target.value, 9.0)
+	target.free()
+
+
+func test_instant_tween_requires_at_least_one_applied_step() -> void:
+	var target: Node2D = add_child_autofree(Node2D.new())
+	var config: GFTweenActionConfig = GFTweenActionConfig.new()
+	var _invalid: GFTweenActionStep = config.add_property_step(
+		^"missing",
+		5.0,
+		0.0
+	)
+	var result: GFActionExecution = config.create_action(target).execute()
+	assert_push_warning("[GFTweenActionStep][tween_action_step.invalid_immediate_step] Skipped an invalid immediate step: Property not found: missing.")
+	assert_eq(
+		result.get_error(),
+		"invalid_playback"
+	)
+	var _valid: GFTweenActionStep = config.add_property_step(
+		^"position:x",
+		7.0,
+		0.0
+	)
+	result = config.create_action(target).execute()
+	assert_push_warning("[GFTweenActionStep][tween_action_step.invalid_immediate_step] Skipped an invalid immediate step: Property not found: missing.")
+	assert_true(result.is_successful())
+	assert_eq(target.position.x, 7.0)
 
 
 func test_configured_tween_action_finish_applies_final_values_and_releases_waiters() -> void:
@@ -1952,7 +2078,7 @@ func test_tween_action_step_apply_instant_relative_vector2() -> void:
 	step.property_name = ^"position"
 	step.target_value = Vector2(1.0, 2.0)
 	step.as_relative = true
-	step.apply_instant(node)
+	assert_true(step.apply_instant(node))
 	assert_eq(
 		node.position,
 		Vector2(11.0, 22.0),
@@ -1968,7 +2094,7 @@ func test_tween_action_step_apply_instant_relative_rotation_scalar() -> void:
 	step.property_name = ^"rotation"
 	step.target_value = 0.5
 	step.as_relative = true
-	step.apply_instant(node)
+	assert_true(step.apply_instant(node))
 	assert_almost_eq(
 		node.rotation,
 		1.5,

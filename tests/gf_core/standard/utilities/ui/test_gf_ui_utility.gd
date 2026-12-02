@@ -198,6 +198,96 @@ func after_each() -> void:
 	await get_tree().process_frame
 
 
+func test_other_ui_cannot_detach_panel_before_its_binding_returns() -> void:
+	var other: GFUIUtility = GFUIUtility.new()
+	other.init()
+	await get_tree().process_frame
+	var layer: int = GFUIUtility.Layer.POPUP
+	for do_free: bool in [false, true]:
+		var panel: Control = Control.new()
+		_ui_utility.push_panel_instance(panel, layer)
+		var released: GFAsyncCompletion = GFAsyncCompletion.new()
+		GFUIUtility.retain_panel_for_presentation(panel, released)
+		_ui_utility.pop_panel(layer, do_free)
+		other.push_panel_instance(panel, layer)
+		assert_null(other.get_top_panel(layer))
+		assert_eq(
+			panel.get_parent(),
+			_ui_utility.get_layer_root(layer)
+		)
+		assert_true(released.succeed())
+		assert_eq(
+			panel.is_queued_for_deletion(),
+			do_free
+		)
+		if not do_free:
+			other.push_panel_instance(panel, layer)
+			assert_eq(
+				other.get_top_panel(layer),
+				panel
+			)
+			other.pop_panel(layer)
+	other.dispose()
+	await get_tree().process_frame
+
+
+func test_one_binding_can_hold_two_pages_across_reopened_navigation() -> void:
+	var layer: int = GFUIUtility.Layer.POPUP
+	var first: Control = Control.new()
+	var second: Control = Control.new()
+	var released: GFAsyncCompletion = GFAsyncCompletion.new()
+	for page: Control in [first, second]:
+		_ui_utility.push_panel_instance(page, layer)
+		GFUIUtility.retain_panel_for_presentation(page, released)
+		_ui_utility.pop_panel(layer, false)
+		_ui_utility.push_panel_instance(page, layer)
+		_ui_utility.pop_panel(layer)
+	assert_true(first.is_inside_tree())
+	assert_true(second.is_inside_tree())
+	assert_true(released.succeed())
+	assert_true(first.is_queued_for_deletion())
+	assert_true(second.is_queued_for_deletion())
+	await get_tree().process_frame
+
+
+func test_reopening_panel_preserves_its_bindings_until_the_last_user_returns() -> void:
+	var panel: Control = Control.new()
+	var layer: int = GFUIUtility.Layer.POPUP
+	_ui_utility.push_panel_instance(panel, layer)
+	var exits: Array[bool] = []
+	var _connected: int = panel.tree_exited.connect(
+		func() -> void:
+			exits.append(true)
+	)
+	var first: GFAsyncCompletion = GFAsyncCompletion.new()
+	var last: GFAsyncCompletion = GFAsyncCompletion.new()
+	GFUIUtility.retain_panel_for_presentation(panel, first)
+	GFUIUtility.retain_panel_for_presentation(panel, first)
+	GFUIUtility.retain_panel_for_presentation(panel, last)
+	_ui_utility.pop_panel(layer, false)
+	_ui_utility.push_panel_instance(panel, layer)
+	assert_eq(
+		_ui_utility.get_top_panel(layer),
+		panel
+	)
+	assert_true(panel.is_inside_tree())
+	assert_true(first.succeed())
+	assert_eq(
+		exits.size(),
+		0
+	)
+	_ui_utility.pop_panel(layer)
+	assert_false(panel.is_queued_for_deletion())
+	assert_true(last.succeed())
+	assert_eq(
+		exits.size(),
+		1
+	)
+	assert_true(panel.is_queued_for_deletion())
+	await get_tree().process_frame
+	assert_false(is_instance_valid(panel))
+
+
 func test_layer_creation() -> void:
 	var hud_layer: CanvasLayer = _ui_utility.get_layer_root(GFUIUtility.Layer.HUD)
 	var popup_layer: CanvasLayer = _ui_utility.get_layer_root(GFUIUtility.Layer.POPUP)

@@ -149,8 +149,8 @@ func build_send_options(overrides: Dictionary = {}) -> Dictionary:
 
 结构：
 
-- `overrides`: Dictionary，项目层发送选项；channel 和 transfer_mode 缺失时由通道默认值补齐。
-- `return`: Dictionary，后端发送选项，至少包含 channel 和 transfer_mode。
+- `overrides`: Dictionary，项目显式提供的选项优先于通道配置。
+- `return`: Dictionary，必含 channel。调用方或通道显式指定传输模式时包含 transfer_mode，省略时继承后端配置。
 
 <a id="member-gfnetworkchannel-methods-describe"></a>
 

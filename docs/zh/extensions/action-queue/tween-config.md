@@ -78,7 +78,7 @@ movement.easing_curve = easing
 
 `GFTweenActionStep.can_apply_to(target)` 和 `get_validation_error(target)` 可在执行前检查目标属性是否存在、目标值类型是否兼容，以及缓动曲线是否有效。absolute 步骤接受相同 Variant 类型或 `int` / `float` 数值互转；relative 步骤当前支持数值、`Vector2`、`Vector3` 和 `Color` 的同类相加。`GFTweenActionConfig.get_validation_report(target)` 将检查结果整理成 `GFValidationReport`；开启播放控制或往返时，也检查组合预算与并行冲突等整组约束。仅通过动作的替换作用域启用受控播放时，整组约束在动作执行入口检查。
 
-默认运行时路径通过原生 Tween 执行步骤，无效步骤会被跳过并给出警告。启用下文的受控播放后，配置会先进行整组校验；无效计划不会部分播放。编辑器预览也会拒绝整组无效配置并显示原因。直接使用 `apply_instant()` 不需要有效的缓动曲线，但目标属性和值仍须有效。
+默认运行时路径通过原生 Tween 执行步骤，无效步骤会被跳过并给出警告。全部步骤都被跳过时，动作以 `invalid_playback` 失败，零时长配置也遵循这条规则。非 Node 目标在播放中被释放时，原生与受控动作均以 `target_exited` 取消。启用下文的受控播放后，配置会先进行整组校验；无效计划不会部分播放。编辑器预览也会拒绝整组无效配置并显示原因。直接使用 `apply_instant()` 不需要有效的缓动曲线，但目标属性和值仍须有效。
 
 ## 标记点与恢复
 

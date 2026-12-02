@@ -1005,13 +1005,6 @@ func _is_processing_serial_current(serial: int) -> bool:
 	return serial == _processing_serial
 
 
-## 判断指定轮次仍有效且队列处于暂停状态。
-## [br]
-## @api private
-func _is_wait_timeout_paused(serial: int) -> bool:
-	return serial == _processing_serial and _is_paused
-
-
 ## 在轮次有效且队列暂停时等待暂停状态变化信号。
 ## [br]
 ## @api private

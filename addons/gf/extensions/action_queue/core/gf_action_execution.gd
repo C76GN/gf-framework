@@ -222,7 +222,7 @@ static func failure(reason: String) -> GFActionExecution:
 ## [br]
 ## @since unreleased
 ## [br]
-## @param reason: 请求停止的原因。
+## @param reason: 请求停止的原因，空值使用 cancelled。
 ## [br]
 ## @param _request_metadata: 请求方提供的上下文。动作的终态数据由实际生产者提交。
 ## [br]
@@ -231,7 +231,10 @@ func request_cancel(reason: StringName = &"cancelled", _request_metadata: Dictio
 	if _cancel_requested or not is_pending():
 		return
 	_cancel_requested = true
-	_control(&"cancel", reason)
+	_control(
+		&"cancel",
+		reason if reason != &"" else &"cancelled"
+	)
 
 
 ## 暂停本次执行，保留运行状态。
@@ -306,6 +309,17 @@ func cancel_on_tree_exit(node: Node) -> void:
 
 
 # --- 层内方法 ---
+
+## 是否已请求生产者停止本次执行；等待层据此处理迟到的结果。
+## [br]
+## @api layer_internal
+## [br]
+## @layer extensions/action_queue
+## [br]
+## @return 已请求取消时返回 true。
+func is_cancellation_requested() -> bool:
+	return _cancel_requested
+
 
 ## 判断实际终态是否早于目前的候选。
 ## [br]

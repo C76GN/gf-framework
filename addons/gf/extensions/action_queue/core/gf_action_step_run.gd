@@ -323,7 +323,7 @@ func _can_start_fallback() -> bool:
 		output != null
 		and output.is_pending()
 		and _remaining > 0.0
-		and _cancel_reason == &""
+		and not output.is_cancellation_requested()
 		and _owns_step()
 	)
 
@@ -334,7 +334,7 @@ func _can_start_fallback() -> bool:
 func _start_fallback(output: _WaitResult) -> void:
 	if (
 		_in_fallback
-		or _cancel_reason != &""
+		or output.is_cancellation_requested()
 		or output.is_completed()
 	):
 		return
@@ -355,7 +355,7 @@ func _start_fallback(output: _WaitResult) -> void:
 	_source = fallback
 	output.end_writer_start(fallback)
 	if not _can_start_fallback():
-		fallback.retire(_cancel_reason if _cancel_reason != &"" else &"replaced")
+		fallback.retire(_cancel_reason if output.is_cancellation_requested() else &"replaced")
 	elif _finish_when_started:
 		fallback.request_finish()
 	elif _paused:
@@ -413,7 +413,7 @@ func _on_frame() -> void:
 	if output == null or output.is_completed():
 		return
 	_charge_elapsed()
-	if _cancel_reason != &"":
+	if output.is_cancellation_requested():
 		if _source.has_stopped_writing():
 			var _cancelled: bool = output.cancel(_cancel_reason)
 		return
@@ -425,7 +425,6 @@ func _on_frame() -> void:
 		_timed_out
 		and not _in_fallback
 		and _source.has_stopped_writing()
-		and _cancel_reason == &""
 	):
 		_start_fallback(output)
 
@@ -442,7 +441,7 @@ func _on_source_completed(completion: GFAsyncCompletion) -> void:
 		or completion != _source
 	):
 		return
-	if _cancel_reason != &"":
+	if output.is_cancellation_requested():
 		if _source.has_stopped_writing():
 			var _cancelled: bool = output.cancel(_cancel_reason)
 		return

@@ -43,6 +43,11 @@ signal ended(reason: GFUIMotionBinding.EndReason)
 
 # --- 常量 ---
 
+## 为轨道实际使用的页面登记归还时间。
+## [br]
+## @api private
+const _PRESENTATION_USERS = preload("res://addons/gf/standard/utilities/ui/gf_ui_presentation_users.gd")
+
 ## 与队列共用动作启动校验和每次执行的唯一身份。
 ## [br]
 ## @api private
@@ -204,6 +209,7 @@ func play(
 		inputs,
 		paused,
 		null,
+		null,
 		Callable()
 	)
 
@@ -268,6 +274,7 @@ func play_transition(
 		inputs,
 		false,
 		outgoing,
+		incoming,
 		release
 	)
 
@@ -466,6 +473,7 @@ func _play(
 	inputs: Dictionary,
 	paused: bool,
 	outgoing: Control,
+	incoming: Control,
 	release: Callable
 ) -> Error:
 	if _busy or _closing_reason >= 0:
@@ -511,6 +519,11 @@ func _play(
 	_elapsed = 0.0
 	_arrived = false
 	_active = true
+	if incoming != null:
+		for lane: _Lane in _lanes:
+			if lane._uses_page(incoming):
+				lane._page_released = GFAsyncCompletion.new()
+				_PRESENTATION_USERS.retain(incoming, lane._page_released)
 	var bind_error: Error = ERR_CANT_CREATE
 	for lane: _Lane in _lanes:
 		if _cancel_pending:
@@ -1166,6 +1179,11 @@ class _Lane extends RefCounted:
 	## @api private
 	var _nodes: Array[Node] = []
 
+	## 使用页面及其子节点的绑定在归还属性和项目资源后结算。
+	## [br]
+	## @api private
+	var _page_released: GFAsyncCompletion
+
 	## 效果声明的实际写入路径。
 	## [br]
 	## @api private
@@ -1345,6 +1363,22 @@ class _Lane extends RefCounted:
 
 	# --- 私有/辅助方法 ---
 
+	## 检查实际目标和声明的节点输入是否位于该页面。
+	## [br]
+	## @api private
+	func _uses_page(page: Control) -> bool:
+		for node: Node in _nodes:
+			if (
+				is_instance_valid(node)
+				and (
+					node == page
+					or page.is_ancestor_of(node)
+				)
+			):
+				return true
+		return false
+
+
 	## 绑定返回前保留本轨道，离树时清理器也能接住迟到的租约和绑定。
 	## [br]
 	## @api private
@@ -1491,6 +1525,9 @@ class _Lane extends RefCounted:
 		_target = null
 		_releasing = false
 		_released = true
+		if _page_released != null:
+			var _returned: bool = _page_released.succeed()
+			_page_released = null
 		return true
 
 

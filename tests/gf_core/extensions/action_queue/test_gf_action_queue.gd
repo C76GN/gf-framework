@@ -3045,6 +3045,47 @@ func test_closed_race_owner_tracks_unconfirmed_writes_across_both_deadlines() ->
 	var _done: bool = source.cancel(&"scene_exit")
 
 
+func test_race_owner_empty_cancel_reason_still_cancels_a_delayed_writer() -> void:
+	for late_success_first: bool in [true, false]:
+		var playback_owner: GFActionExecutionOwner = GFActionExecutionOwner.new()
+		var writer: ControlledWriter = ControlledWriter.new()
+		var source: GFActionExecution = GFActionExecution.new(writer)
+		var settled: Array[GFActionExecution] = []
+		var _observed: int = playback_owner.execution_settled.connect(
+			func(execution: GFActionExecution) -> void:
+				settled.append(execution)
+		)
+		var race: GFActionExecution = GFAction.race(
+			[_returning(source), _returning(GFActionExecution.success())],
+			playback_owner
+		).execute()
+		await race.wait()
+		playback_owner.close(&"")
+		assert_eq(writer.cancel_count, 1)
+		if late_success_first:
+			var _late: bool = source.succeed()
+		else:
+			source.confirm_writes_stopped()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		assert_eq(
+			playback_owner.get_pending_count(),
+			0
+		)
+		if source.is_pending():
+			var _late: bool = source.succeed()
+		assert_eq(
+			settled.size(),
+			1
+		)
+		if settled.size() == 1:
+			assert_true(settled[0].is_cancelled())
+			assert_eq(
+				settled[0].get_cancel_reason(),
+				&"cancelled"
+			)
+
+
 func test_stalled_frame_spends_both_primary_and_recovery_budgets() -> void:
 	var source: GFActionExecution = GFActionExecution.new()
 	var calls: Array = []

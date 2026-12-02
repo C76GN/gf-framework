@@ -163,6 +163,8 @@ func init(_owner: Object) -> void:
 ## [br]
 ## @param source_grant: 来源按用途核准的授权。缓冲、重试期间保留原授权，实际交付前复核。null 表示来源未附加授权条件。
 func write(entry: Dictionary, source_grant: GFReportDeliveryGrant = null) -> void:
+	if _sender.is_null():
+		return
 	if not _is_authorized():
 		discard_pending()
 		return
@@ -238,6 +240,19 @@ func flush_pending(can_deliver: Callable = Callable()) -> void:
 	_request_flush(true, can_deliver)
 
 
+## 关闭当前发送绑定。持续有进展的批次跨帧排空后释放资源；失败或零确认会停止并保留待处理数量。
+## [br]
+## @api public
+## [br]
+## @since 11.0.0
+func shutdown() -> void:
+	_request_flush(
+		true,
+		Callable(),
+		true
+	)
+
+
 ## 释放发送回调和授权，保留已授权排空失败后的待处理数量。
 ## [br]
 ## @api public
@@ -267,9 +282,9 @@ func discard_pending(source_grant: GFReportDeliveryGrant = null) -> void:
 				_queue.remove_at(index)
 				_dropped_count += 1
 		return
-	_flush_request = null
 	_dropped_count += _queue.size()
 	_queue.clear()
+	_finish_flush(_flush_request)
 
 
 ## 获取队列中的日志数量。
@@ -319,9 +334,18 @@ func get_debug_snapshot() -> Dictionary:
 ## 合并发送期间的请求，沿用外层交付条件。
 ## [br]
 ## @api private
-func _request_flush(drain: bool, guard: Callable) -> void:
+func _request_flush(
+	drain: bool,
+	guard: Callable,
+	closing: bool = false
+) -> void:
+	if _sender.is_null():
+		return
 	if _flush_request == null:
 		_flush_request = _FlushRequest.new()
+	elif closing and _flush_request._closing:
+		return
+	_flush_request._closing = _flush_request._closing or closing
 	_flush_request._batches += 1
 	_flush_request._drain = _flush_request._drain or drain
 	if not guard.is_null() and not _flush_request._guards.has(guard):
@@ -333,7 +357,7 @@ func _request_flush(drain: bool, guard: Callable) -> void:
 ## 每次发送都完成确认再继续，达到本轮预算的请求留到下一帧。
 ## [br]
 ## @api private
-func _run_pending_flush() -> void:
+func _run_pending_flush(_keep_alive: GFBatchedLogSink = null) -> void:
 	var request: _FlushRequest = _flush_request
 	if (
 		request == null
@@ -347,7 +371,7 @@ func _run_pending_flush() -> void:
 		if _queue.is_empty():
 			_last_flush_msec = Time.get_ticks_msec()
 			_elapsed_since_flush_msec = 0.0
-			_flush_request = null
+			_finish_flush(request)
 			break
 		request._batches = maxi(
 			0,
@@ -358,20 +382,37 @@ func _run_pending_flush() -> void:
 		if _flush_request != request:
 			break
 		if _queue.is_empty():
-			_flush_request = null
+			_finish_flush(request)
 			break
 		if accepted == 0:
 			request._batches = 0
 			request._drain = false
+			if request._closing:
+				_finish_flush(request)
 			break
 	_sending = false
 	if _flush_request != null and _flush_request._has_work():
 		var tree: SceneTree = Engine.get_main_loop() as SceneTree
-		if tree != null and not tree.process_frame.is_connected(_run_pending_flush):
-			var _connected: Error = tree.process_frame.connect(
-				_run_pending_flush,
+		if tree == null:
+			return
+		# 接收器的所有者可以已离开；下一帧仍须持有这次排空。
+		var resume_flush: Callable = _run_pending_flush.bind(self)
+		if not tree.process_frame.is_connected(resume_flush):
+			var _connected: int = tree.process_frame.connect(
+				resume_flush,
 				CONNECT_ONE_SHOT as Object.ConnectFlags
-			) as Error
+			)
+
+
+## 只结束当前批次所属的绑定；重入替换产生的新请求继续独立处理。
+## [br]
+## @api private
+func _finish_flush(request: _FlushRequest) -> void:
+	if request == null or _flush_request != request:
+		return
+	_flush_request = null
+	if request._closing:
+		release_resources()
 
 
 ## 授权检查可以重入。只有原绑定仍然有效时，才可以交付或丢弃原批次。
@@ -608,6 +649,11 @@ class _FlushRequest extends RefCounted:
 	## [br]
 	## @api private
 	var _drain: bool = false
+
+	## 此绑定完成排空或停止取得进展后释放发送资源。
+	## [br]
+	## @api private
+	var _closing: bool = false
 
 	## 已提出而尚未执行的单批刷新次数。
 	## [br]

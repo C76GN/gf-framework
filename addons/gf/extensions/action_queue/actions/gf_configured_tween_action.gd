@@ -394,12 +394,21 @@ func execute() -> GFActionExecution:
 	if _plan != null:
 		_start_clock(generation)
 	elif not captured_config.has_timed_steps():
+		var can_write: Callable = _can_write.bind(generation)
+		var applied: bool = false
 		for step: GFTweenActionStep in captured_config.steps:
 			if not _can_write(generation):
 				return execution
-			if step != null:
-				step.apply_instant(_run_target)
-		_end_run(generation, _restore_on_finish)
+			if step != null and step.apply_instant(_run_target, can_write):
+				applied = true
+		if applied:
+			_end_run(generation, _restore_on_finish)
+		else:
+			_end_run(
+				generation,
+				false,
+				&"invalid_playback"
+			)
 		return execution
 	else:
 		_start_native(captured_config, generation)
@@ -715,11 +724,29 @@ func _get_tween_host() -> Node:
 ## [br]
 ## @api private
 func _can_write(generation: int) -> bool:
-	if (
-		generation != _generation
-		or not _run_active
-		or not is_instance_valid(_run_target)
-	):
+	if generation != _generation or not _run_active:
+		return false
+	if not _has_live_target():
+		_end_run(
+			generation,
+			false,
+			&"target_exited"
+		)
+		return false
+	return (
+		_run_scope == null
+		or (
+			_lease > 0
+			and _run_scope.owns(self, _lease)
+		)
+	)
+
+
+## 必需的宿主仍在树内，且本轮属性写入目标仍然可用。
+## [br]
+## @api private
+func _has_live_target() -> bool:
+	if not is_instance_valid(_run_target):
 		return false
 	if (
 		_requires_host
@@ -734,13 +761,7 @@ func _can_write(generation: int) -> bool:
 		var node: Node = _run_target
 		if node.is_queued_for_deletion():
 			return false
-	return (
-		_run_scope == null
-		or (
-			_lease > 0
-			and _run_scope.owns(self, _lease)
-		)
-	)
+	return true
 
 
 ## 从本次宿主创建 Tween，并应用捕获的时间缩放、处理和暂停策略。
@@ -771,6 +792,8 @@ func _start_native(captured_config: GFTweenActionConfig, generation: int) -> voi
 		if step == null:
 			continue
 		var property_error: String = step.get_property_validation_error(_run_target)
+		if not _can_write(generation):
+			return
 		if not property_error.is_empty():
 			push_warning("[GFTweenActionStep][tween_action_step.invalid_tween_step] Skipped an invalid Tween step: %s." % property_error)
 			continue
@@ -783,12 +806,14 @@ func _start_native(captured_config: GFTweenActionConfig, generation: int) -> voi
 			generation,
 			initial
 		)
-		if step.append_for_action(
+		var appended: Variant = step.append_for_action(
 			_active_tween,
-			_run_target,
 			captured_config.duration_scale,
 			binding
-		) != null:
+		)
+		if not _can_write(generation):
+			return
+		if appended != null:
 			_bindings.append(binding)
 			var duration: float = _ACTION_TIME_POLICY.sanitize_non_negative_seconds(step.duration * captured_config.duration_scale)
 			var delay: float = _ACTION_TIME_POLICY.sanitize_non_negative_seconds(step.delay * captured_config.duration_scale)
@@ -937,13 +962,16 @@ func _end_run(
 	_run_active = false
 	_pending_completion = true
 	_terminal_reason = reason
+	if reason == &"" and not _has_live_target():
+		_terminal_reason = &"target_exited"
+		restore = false
 	_clear_active_tween()
 	_disconnect_guards()
 	var old_scope: GFTweenReplacementScope = _run_scope
 	var old_lease: int = _lease
 	if _claiming and old_scope != null:
 		old_lease = old_scope.find_lease(self)
-	var old_target: Object = _run_target
+	var old_target: Object = _run_target if is_instance_valid(_run_target) else null
 	var initial_values: Dictionary = _initial_values
 	if restore:
 		for property_name: String in initial_values:
@@ -962,6 +990,8 @@ func _end_run(
 	_lease = 0
 	_finishing = false
 	_finish_requested = false
+	if _terminal_reason == &"" and not _has_live_target():
+		_terminal_reason = &"target_exited"
 	_notify_completion(generation)
 
 

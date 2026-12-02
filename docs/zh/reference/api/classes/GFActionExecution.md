@@ -180,7 +180,7 @@ func request_cancel(reason: StringName = &"cancelled", _request_metadata: Dictio
 
 | 名称 | 说明 |
 |---|---|
-| `reason` | 请求停止的原因。 |
+| `reason` | 请求停止的原因，空值使用 cancelled。 |
 | `_request_metadata` | 请求方提供的上下文。动作的终态数据由实际生产者提交。 |
 
 结构：

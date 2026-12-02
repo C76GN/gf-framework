@@ -33,7 +33,7 @@
 
 ### 🐛 Bug 修复 (Fixed)
 
-- 动作队列在暂停或启动回调中可结束当前步骤。批处理向生产者请求取消并报告尚未确认的条目。UI 等旧写入者停写后交接属性，等待停写和执行兜底共用一次恢复预算。[动作编排](extensions/action-queue/visual-actions/enqueue-fire-and-forget.md)
+- 动作队列在暂停或启动回调中可结束当前步骤。批处理向生产者请求取消并报告尚未确认的条目。连续导航在旧轨道归还绑定后释放其使用的页面。配置化 Tween 的目标失效时报告取消，全部步骤无效时报告失败。批量日志关闭时跨帧送完回调追加的记录。UI 在旧写入者停写后交接属性，动作步骤在一次恢复预算内等待停写并执行兜底。[动作编排](extensions/action-queue/visual-actions/enqueue-fire-and-forget.md)
 - 自定义 MultiplayerPeer 同步嵌套发送时，各数据包保留各自的目标、通道和传输模式。会话轨迹撤权后停止投递并关闭由其托管的日志文件。
 
 - AI Developer Kit 将观测到的依赖环报告为成员集合。反馈草稿可显式区分提出新能力和违反现行契约，有演示步骤的功能建议可生成 `[Feature]` 标题。[项目开发工具](editor/tools/ai-developer.md)

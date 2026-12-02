@@ -1330,6 +1330,117 @@ func test_reentrant_batch_threshold_is_delivered_with_timer_disabled() -> void:
 	sink.release_resources()
 
 
+func test_shutdown_keeps_finite_reentrant_drain_alive_after_owner_detaches() -> void:
+	var sink: GFBatchedLogSink = GFBatchedLogSink.new()
+	sink.batch_size = 2
+	sink.flush_interval_msec = 0
+	var reference: WeakRef = weakref(sink)
+	var delivered: Array[String] = []
+	var receiver: Callable = func(payload: Dictionary) -> Dictionary:
+		for entry: Dictionary in payload["logs"]:
+			delivered.append(entry["message"])
+		if delivered.size() == 1:
+			var current: GFBatchedLogSink = reference.get_ref()
+			for index: int in range(2, 10):
+				current.write({ "message": str(index) })
+		return { "ok": true }
+	sink.set_sender(
+		receiver,
+		GFReportDeliveryGrant.new(receiver, &"log_batch")
+	)
+	sink.write({ "message": "1" })
+	sink.shutdown()
+	assert_lt(
+		delivered.size(),
+		9
+	)
+	sink = null
+	for _frame: int in 6:
+		await get_tree().process_frame
+	assert_eq(
+		delivered,
+		[
+			"1",
+			"2",
+			"3",
+			"4",
+			"5",
+			"6",
+			"7",
+			"8",
+			"9",
+		]
+	)
+	assert_true(reference.get_ref() == null)
+
+
+func test_shutdown_reentry_keeps_the_new_binding_and_stops_on_zero_progress() -> void:
+	var sink: GFBatchedLogSink = GFBatchedLogSink.new()
+	sink.batch_size = 1
+	sink.flush_interval_msec = 0
+	var delivered: Array[String] = []
+	var replacement: Callable = func(payload: Dictionary) -> Dictionary:
+		delivered.append(payload["logs"][0]["message"])
+		return { "ok": true, "accepted": 0 }
+	var original: Callable = func(_payload: Dictionary) -> Dictionary:
+		sink.shutdown()
+		sink.set_sender(
+			replacement,
+			GFReportDeliveryGrant.new(replacement, &"log_batch")
+		)
+		sink.write({ "message": "new" })
+		return { "ok": true }
+	sink.set_sender(
+		original,
+		GFReportDeliveryGrant.new(original, &"log_batch")
+	)
+	sink.write({ "message": "original" })
+	for _frame: int in 3:
+		await get_tree().process_frame
+	assert_eq(
+		delivered,
+		["new"]
+	)
+	assert_eq(
+		sink.get_pending_count(),
+		1
+	)
+	sink.shutdown()
+	for _frame: int in 2:
+		await get_tree().process_frame
+	assert_eq(
+		delivered,
+		["new", "new"]
+	)
+	assert_eq(
+		sink.get_pending_count(),
+		1
+	)
+	var dropped: int = sink.get_dropped_count()
+	sink.shutdown()
+	sink.flush()
+	sink.flush_interval_msec = 1
+	sink.tick(1.0)
+	sink.write({ "message": "after shutdown" })
+	assert_eq(
+		delivered.size(),
+		2
+	)
+	assert_eq(
+		sink.get_pending_count(),
+		1
+	)
+	assert_eq(
+		sink.get_dropped_count(),
+		dropped
+	)
+	sink.discard_pending()
+	assert_eq(
+		sink.get_dropped_count(),
+		dropped + 1
+	)
+
+
 func test_reentrant_batches_yield_and_resume_until_the_last_request() -> void:
 	var sink: GFBatchedLogSink = GFBatchedLogSink.new()
 	sink.batch_size = 1

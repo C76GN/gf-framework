@@ -47,6 +47,7 @@
 | 方法 | [`replace_layer_instance`](#member-gfuiutility-methods-replace_layer_instance) | `func replace_layer_instance( panel_instance: Node, layer: int = Layer.POPUP, config_callback: Callable = Callable() ) -> void:` |
 | 方法 | [`replace_layer_instance_with_options`](#member-gfuiutility-methods-replace_layer_instance_with_options) | `func replace_layer_instance_with_options( panel_instance: Node, layer: int = Layer.POPUP, options: Dictionary = {}, config_callback: Callable = Callable() ) -> void:` |
 | 方法 | [`pop_panel`](#member-gfuiutility-methods-pop_panel) | `func pop_panel(layer: int = Layer.POPUP, do_free: bool = true) -> void:` |
+| 方法 | [`retain_panel_for_presentation`](#member-gfuiutility-methods-retain_panel_for_presentation) | `static func retain_panel_for_presentation(panel: Control, released: GFAsyncCompletion) -> void:` |
 | 方法 | [`navigate_with_presentation`](#member-gfuiutility-methods-navigate_with_presentation) | `func navigate_with_presentation( layer: int, navigate: Callable, present: Callable ) -> Error:` |
 | 方法 | [`pop_to_panel`](#member-gfuiutility-methods-pop_to_panel) | `func pop_to_panel( panel: Node, layer: int = Layer.POPUP, do_free: bool = true ) -> bool:` |
 | 方法 | [`clear_layer`](#member-gfuiutility-methods-clear_layer) | `func clear_layer(layer: int) -> void:` |
@@ -753,6 +754,26 @@ func pop_panel(layer: int = Layer.POPUP, do_free: bool = true) -> void:
 |---|---|
 | `layer` | 目标层级。 |
 | `do_free` | 是否在弹出后释放面板。 |
+
+<a id="member-gfuiutility-methods-retain_panel_for_presentation"></a>
+
+### `retain_panel_for_presentation`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+static func retain_panel_for_presentation(panel: Control, released: GFAsyncCompletion) -> void:
+```
+
+登记本次表现对页面的使用。逻辑导航可以继续，物理退场等待所有绑定归还。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `panel` | 表现读取或写入的页面，包括它的子节点。 |
+| `released` | 该绑定停止使用页面并完成清理时结算的句柄。 |
 
 <a id="member-gfuiutility-methods-navigate_with_presentation"></a>
 

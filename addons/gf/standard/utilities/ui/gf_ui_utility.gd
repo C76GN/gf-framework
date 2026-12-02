@@ -149,6 +149,11 @@ enum AsyncPanelLoadStatus {
 ## @api private
 const _INSTANCE_GUARD: Script = preload("res://addons/gf/kernel/core/gf_instance_guard.gd")
 
+## 与表现层共享的页面绑定登记。
+## [br]
+## @api private
+const _PRESENTATION_USERS = preload("res://addons/gf/standard/utilities/ui/gf_ui_presentation_users.gd")
+
 ## HUD 逻辑层默认使用的 CanvasLayer.layer 值。
 ## [br]
 ## @api private
@@ -325,7 +330,7 @@ func dispose() -> void:
 	_is_active = false
 	_cancel_all_pending_async_panel_requests()
 	for presentation: _Presentation in _presentations.values():
-		_release_presentation(presentation)
+		_release_presentation(presentation, true)
 	for canvas: CanvasLayer in _layer_roots.values():
 		if is_instance_valid(canvas):
 			_detach_node_from_tree(canvas)
@@ -1096,13 +1101,30 @@ func pop_panel(layer: int = Layer.POPUP, do_free: bool = true) -> void:
 
 	var top_panel: Node = _get_valid_panel_from_variant(stack.pop_back())
 	if top_panel != null:
-		_remove_panel_presentation(top_panel, do_free)
+		_remove_panel_presentation(
+			top_panel,
+			do_free,
+			layer
+		)
 	_sync_layer_visibility(layer)
 	if top_panel != null:
 		_handle_panel_closed(top_panel)
 		panel_closed.emit(top_panel, layer)
 
 	_emit_navigation_changed(layer)
+
+
+## 登记本次表现对页面的使用。逻辑导航可以继续，物理退场等待所有绑定归还。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param panel: 表现读取或写入的页面，包括它的子节点。
+## [br]
+## @param released: 该绑定停止使用页面并完成清理时结算的句柄。
+static func retain_panel_for_presentation(panel: Control, released: GFAsyncCompletion) -> void:
+	_PRESENTATION_USERS.retain(panel, released)
 
 
 ## 在当前层执行同步导航，把仍在树内的旧页、新页和一次性释放回调交给表现层。
@@ -1135,11 +1157,7 @@ func navigate_with_presentation(
 	if outgoing != null:
 		if _presentations.has(outgoing.get_instance_id()):
 			return ERR_BUSY
-		hold = _Presentation.new()
-		hold._panel = weakref(outgoing)
-		hold._layer = layer
-		hold._id = outgoing.get_instance_id()
-		_presentations[hold._id] = hold
+		hold = _hold_presentation(outgoing, layer)
 	var result: Variant = navigate.call()
 	var incoming: Node = get_top_panel(layer)
 	var failed: bool = result is bool and not result
@@ -1616,7 +1634,11 @@ func _clear_layer_without_invalidating_requests(layer: int, async_request_key: S
 			break
 		var panel: Node = _get_valid_panel_from_variant(stack.pop_back())
 		if panel != null:
-			_remove_panel_presentation(panel, true)
+			_remove_panel_presentation(
+				panel,
+				true,
+				layer
+			)
 			_handle_panel_closed(panel)
 			panel_closed.emit(panel, layer)
 	_emit_navigation_changed(layer)
@@ -1625,8 +1647,18 @@ func _clear_layer_without_invalidating_requests(layer: int, async_request_key: S
 ## 已交接的面板只退出逻辑栈，普通关闭仍立即移出场景树。
 ## [br]
 ## @api private
-func _remove_panel_presentation(panel: Node, do_free: bool) -> void:
+func _remove_panel_presentation(
+	panel: Node,
+	do_free: bool,
+	layer: int
+) -> void:
 	var hold: _Presentation = _presentations.get(panel.get_instance_id())
+	var release_after_removal: bool = hold == null and _PRESENTATION_USERS.has_users(panel)
+	if release_after_removal:
+		hold = _hold_presentation(
+			panel as Control,
+			layer
+		)
 	if hold == null:
 		_detach_node_from_tree(panel)
 		if do_free:
@@ -1635,16 +1667,40 @@ func _remove_panel_presentation(panel: Node, do_free: bool) -> void:
 	hold._removed = true
 	hold._free_on_release = do_free
 	hold._disable_input(panel as Control)
+	if release_after_removal:
+		_release_presentation(hold)
+
+
+## 登记当前导航对旧页的物理退场责任。
+## [br]
+## @api private
+func _hold_presentation(panel: Control, layer: int) -> _Presentation:
+	var hold: _Presentation = _Presentation.new()
+	hold._panel = weakref(panel)
+	hold._layer = layer
+	hold._id = panel.get_instance_id()
+	_presentations[hold._id] = hold
+	return hold
 
 
 ## 精确释放一次表现交接，恢复留在历史中的面板或完成推迟的移除。
 ## [br]
 ## @api private
-func _release_presentation(hold: _Presentation) -> void:
+func _release_presentation(hold: _Presentation, host_closing: bool = false) -> void:
 	if _presentations.get(hold._id) != hold:
 		return
-	var _removed: bool = _presentations.erase(hold._id)
 	var panel: Control = _get_live_control_from_ref(hold._panel)
+	if (
+		hold._removed
+		and panel != null
+		and not host_closing
+		and _PRESENTATION_USERS.defer_release(
+			panel,
+			_release_presentation.bind(hold)
+		)
+	):
+		return
+	var _removed: bool = _presentations.erase(hold._id)
 	if not is_instance_valid(panel):
 		hold._restore_input()
 		return
@@ -2271,11 +2327,13 @@ func _add_panel_instance(
 		return false
 	var previous_parent: Node = panel.get_parent()
 	var must_detach: bool = previous_parent != null and previous_parent != canvas
+	if must_detach and _PRESENTATION_USERS.has_users(panel):
+		return false
 	if reopening or must_detach:
 		if reopening:
-			# 先结束旧的物理退场，旧回调随该次打开身份失效。
-			_release_presentation(hold)
-		else:
+			var _removed: bool = _presentations.erase(hold._id)
+			hold._restore_input()
+		if must_detach:
 			previous_parent.remove_child(panel)
 		if (
 			not _is_panel_request_active(async_request_key)
@@ -2306,10 +2364,12 @@ func _add_panel_instance(
 	_panel_options[panel.get_instance_id()] = normalized_options
 	if previous_focus != null:
 		_previous_focus_by_panel_id[panel.get_instance_id()] = previous_focus
-	var _tree_exited_connected: Error = panel.tree_exited.connect(
-		_on_panel_tree_exited.bind(panel, layer),
-		CONNECT_ONE_SHOT as Object.ConnectFlags
-	) as Error
+	var on_exit: Callable = _on_panel_tree_exited.bind(panel, layer)
+	if not panel.tree_exited.is_connected(on_exit):
+		var _connected: int = panel.tree_exited.connect(
+			on_exit,
+			CONNECT_ONE_SHOT as Object.ConnectFlags
+		)
 	_sync_layer_visibility(layer)
 	if _get_valid_panel_from_variant(panel) == null or not _is_panel_open_current(
 		panel,

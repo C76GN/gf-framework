@@ -37,7 +37,7 @@ log_util.add_sink(batch_sink)
 
 接收方在发送回调里写入日志或调用 `flush()` 时，sink 会记住刷新请求。当前批次得到确认后继续逐批验证授权。持续产生新日志时，剩余刷新会让到后续帧，关闭定时刷新也能送出。确认数为零或发送失败时停止，未确认的记录仍排在新日志之前。后续重试继续检查原批次的授权。
 
-非零 `flush_interval_msec` 由 `GFLogUtility.tick(delta)` 推进，低流量时最后一批也会刷新。`shutdown()` 在每批交付持续取得进展时排空队列，再释放发送回调和授权。发送失败或确认数为零会结束排空，调用方仍可用 `get_pending_count()` 检查剩余数量。项目需要在进程退出后重放时，应自行持久化队列并支持幂等接收。
+非零 `flush_interval_msec` 由 `GFLogUtility.tick(delta)` 推进，低流量时最后一批也会刷新。`shutdown()` 在每批交付持续取得进展时排空队列，再释放发送回调和授权。发送回调追加的记录沿用同一排空请求，达到单帧预算后由场景树继续发送。使用自定义 MainLoop 时由项目持续调用 `tick(delta)` 直至排空。发送失败或确认数为零会结束排空，调用方仍可用 `get_pending_count()` 检查剩余数量。重复关闭和刷新会保留这项计数，显式丢弃或换绑才清除。项目需要在进程退出后重放时，应自行持久化队列并支持幂等接收。
 
 自定义 sink 覆写 `write(entry, source_grant = null)`。来源先用 `allows(write, purpose, report_id)` 核准接收方、用途及报告。缓冲实现将原授权与条目一起保存，每次实际交付前用 `source_grant.remains_valid_for(write)` 复核。授权只在本地用于判断，发送载荷只包含日志和批次元数据。普通日志可直接调用 `write(entry)`。
 

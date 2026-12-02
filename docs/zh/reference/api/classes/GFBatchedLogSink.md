@@ -27,6 +27,7 @@
 | 方法 | [`tick`](#member-gfbatchedlogsink-methods-tick) | `func tick(delta: float) -> void:` |
 | 方法 | [`flush`](#member-gfbatchedlogsink-methods-flush) | `func flush() -> void:` |
 | 方法 | [`flush_pending`](#member-gfbatchedlogsink-methods-flush_pending) | `func flush_pending(can_deliver: Callable = Callable()) -> void:` |
+| 方法 | [`shutdown`](#member-gfbatchedlogsink-methods-shutdown) | `func shutdown() -> void:` |
 | 方法 | [`release_resources`](#member-gfbatchedlogsink-methods-release_resources) | `func release_resources() -> void:` |
 | 方法 | [`discard_pending`](#member-gfbatchedlogsink-methods-discard_pending) | `func discard_pending(source_grant: GFReportDeliveryGrant = null) -> void:` |
 | 方法 | [`get_pending_count`](#member-gfbatchedlogsink-methods-get_pending_count) | `func get_pending_count() -> int:` |
@@ -240,6 +241,19 @@ func flush_pending(can_deliver: Callable = Callable()) -> void:
 | 名称 | 说明 |
 |---|---|
 | `can_deliver` | 每个批次调用接收方前重新检查的授权。 |
+
+<a id="member-gfbatchedlogsink-methods-shutdown"></a>
+
+### `shutdown`
+
+- API：`public`
+- 首次版本：`11.0.0`
+
+```gdscript
+func shutdown() -> void:
+```
+
+关闭当前发送绑定。持续有进展的批次跨帧排空后释放资源；失败或零确认会停止并保留待处理数量。
 
 <a id="member-gfbatchedlogsink-methods-release_resources"></a>
 

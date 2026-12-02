@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFNetworkChannel" path="addons/gf/extensions/network/session/gf_network_channel.gd" module="extensions/network" extends="Resource" classDigest="27d4052d3fa844ed16b998823f7f4e87a16f2da9d650b7fffb1ce6eb407e1168">
+<class name="GFNetworkChannel" path="addons/gf/extensions/network/session/gf_network_channel.gd" module="extensions/network" extends="Resource" classDigest="ae8c3048cb287613437d395f43e41d8ef573ad7b697a6b9e7285c90fb167845b">
 	<description>GFNetworkChannel: 网络发送通道描述。
 描述一类消息的传输偏好，例如通道编号、可靠性和包体上限。</description>
 	<tags>
@@ -72,8 +72,8 @@
 				<tag name="api">public</tag>
 				<tag name="param">overrides: 项目层额外发送选项。</tag>
 				<tag name="return">后端选项字典。</tag>
-				<tag name="schema">overrides: Dictionary，项目层发送选项；channel 和 transfer_mode 缺失时由通道默认值补齐。</tag>
-				<tag name="schema">return: Dictionary，后端发送选项，至少包含 channel 和 transfer_mode。</tag>
+				<tag name="schema">overrides: Dictionary，项目显式提供的选项优先于通道配置。</tag>
+				<tag name="schema">return: Dictionary，必含 channel。调用方或通道显式指定传输模式时包含 transfer_mode，省略时继承后端配置。</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>

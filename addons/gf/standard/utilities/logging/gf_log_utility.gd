@@ -380,7 +380,6 @@ func dispose() -> void:
 	if not _is_initialized:
 		return
 	_lifecycle_generation += 1
-	flush_sinks()
 	for sink: GFLogSink in _get_sink_snapshot():
 		if sink != null:
 			sink.shutdown()

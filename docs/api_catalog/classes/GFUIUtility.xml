@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFUIUtility" path="addons/gf/standard/utilities/ui/gf_ui_utility.gd" module="standard" extends="GFUtility" classDigest="041dfd2c127b676401771e385176752ec047c2e5b66cbdb7c511af033be4cacd">
+<class name="GFUIUtility" path="addons/gf/standard/utilities/ui/gf_ui_utility.gd" module="standard" extends="GFUtility" classDigest="dea511b4bcfb07905c302dcd4e65cdd764753d6425ec63993df099def87267a3">
 	<description>GFUIUtility: 栈式 UI 管理器。
 负责可扩展逻辑层中的入栈、出栈、层内可见性策略与异步加载，
 适合 HUD、并行窗口、弹窗和顶层遮罩等需要分层管理的 UI 场景。
@@ -380,6 +380,16 @@
 				<tag name="param">layer: 目标层级。</tag>
 				<tag name="param">do_free: 是否在弹出后释放面板。</tag>
 				<tag name="since">3.17.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="retain_panel_for_presentation">
+			<signature>static func retain_panel_for_presentation(panel: Control, released: GFAsyncCompletion) -&gt; void:</signature>
+			<description>登记本次表现对页面的使用。逻辑导航可以继续，物理退场等待所有绑定归还。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">panel: 表现读取或写入的页面，包括它的子节点。</tag>
+				<tag name="param">released: 该绑定停止使用页面并完成清理时结算的句柄。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="navigate_with_presentation">

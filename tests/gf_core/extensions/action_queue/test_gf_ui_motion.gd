@@ -1541,6 +1541,169 @@ func test_router_reuses_one_recipe_across_pushes_and_two_immediate_backs() -> vo
 	await get_tree().process_frame
 
 
+func test_route_rejecting_a_new_effect_retains_only_the_page_used_as_input() -> void:
+	var ui: GFUIUtility = GFUIUtility.new()
+	var router: GFUIRouterUtility = GFUIRouterUtility.new()
+	_setup_navigation(ui, router)
+	await get_tree().process_frame
+	var player: GFUIMotionPlayer = add_child_autofree(GFUIMotionPlayer.new())
+	var external: Control = add_child_autofree(Control.new())
+	var effect: _LIVE_EFFECT = _LIVE_EFFECT.new()
+	effect.auxiliary_input = true
+	effect.delayed_stop = true
+	var track: GFUIMotionTrack = GFUIMotionTrack.new()
+	track.target = &"external"
+	track.effect = effect
+	var recipe: GFUIMotionRecipe = GFUIMotionRecipe.new()
+	recipe.tracks = [track]
+	var roles: Callable = func(_old: Control, _incoming: Control) -> Dictionary:
+		return { &"external": external }
+	var present: Callable = func(
+		old: Control,
+		incoming: Control,
+		release: Callable
+	) -> Error:
+		return player.play_transition(
+			old,
+			incoming,
+			release,
+			recipe,
+			roles,
+			{ &"auxiliary": incoming.get_node("Title") }
+		)
+	var reject: Callable = func(
+		_old: Control,
+		_incoming: Control,
+		_release: Callable
+	) -> Error:
+		return ERR_CANT_CREATE
+	var _menu: Node = router.push_route(&"menu")
+	assert_eq(
+		ui.navigate_with_presentation(
+			_ROUTE_LAYER,
+			router.replace_route.bind(&"archive"),
+			present
+		),
+		OK
+	)
+	var archive: Control = ui.get_top_panel(_ROUTE_LAYER) as Control
+	assert_eq(
+		ui.navigate_with_presentation(
+			_ROUTE_LAYER,
+			router.replace_route.bind(&"settings"),
+			reject
+		),
+		ERR_CANT_CREATE
+	)
+	var settings: Control = ui.get_top_panel(_ROUTE_LAYER) as Control
+	assert_true(router.back(_ROUTE_LAYER))
+	assert_true(settings.is_queued_for_deletion())
+	await get_tree().process_frame
+	assert_true(is_instance_valid(archive))
+	player.cancel()
+	effect.current.writer.kill()
+	assert_true(effect.current.result.cancel())
+	for _frame: int in 3:
+		await get_tree().process_frame
+	assert_false(is_instance_valid(archive))
+	assert_eq(
+		effect.releases.size(),
+		1
+	)
+	router.dispose()
+	ui.dispose()
+	await get_tree().process_frame
+
+
+func test_rapid_navigation_keeps_previous_incoming_until_its_binding_returns() -> void:
+	for operation: StringName in [
+		&"replace",
+		&"last_back",
+		&"plain_back",
+	]:
+		var ui: GFUIUtility = GFUIUtility.new()
+		var router: GFUIRouterUtility = GFUIRouterUtility.new()
+		_setup_navigation(ui, router)
+		await get_tree().process_frame
+		var player: GFUIMotionPlayer = add_child_autofree(GFUIMotionPlayer.new())
+		var effect: _LIVE_EFFECT = _LIVE_EFFECT.new()
+		effect.delayed_stop = true
+		var track: GFUIMotionTrack = GFUIMotionTrack.new()
+		track.target = &"title"
+		track.effect = effect
+		var recipe: GFUIMotionRecipe = GFUIMotionRecipe.new()
+		recipe.tracks = [track]
+		var present: Callable = player.play_transition.bind(recipe, _route_roles)
+		var _menu: Node = router.push_route(&"menu")
+		assert_eq(
+			ui.navigate_with_presentation(
+				_ROUTE_LAYER,
+				router.replace_route.bind(&"archive"),
+				present
+			),
+			OK
+		)
+		var page: Control = ui.get_top_panel(_ROUTE_LAYER) as Control
+		var previous: WeakRef = weakref(page)
+		var exits: Array[bool] = []
+		var _observed: int = page.tree_exited.connect(
+			func() -> void:
+				exits.append(true)
+		)
+		if operation == &"replace":
+			assert_eq(
+				ui.navigate_with_presentation(
+					_ROUTE_LAYER,
+					router.replace_route.bind(&"settings"),
+					present
+				),
+				ERR_BUSY
+			)
+			assert_eq(
+				router.get_current_route_id(),
+				&"settings"
+			)
+		elif operation == &"last_back":
+			assert_eq(
+				ui.navigate_with_presentation(
+					_ROUTE_LAYER,
+					router.back.bind(_ROUTE_LAYER),
+					present
+				),
+				OK
+			)
+			player.cancel()
+		else:
+			assert_true(router.back(_ROUTE_LAYER))
+			player.cancel()
+		assert_true(page.is_inside_tree())
+		assert_false(page.is_queued_for_deletion())
+		assert_false(effect.current.result.has_stopped_writing())
+		await get_tree().process_frame
+		assert_true(is_instance_valid(previous.get_ref()))
+		assert_eq(
+			exits.size(),
+			0
+		)
+		effect.current.writer.kill()
+		effect.current.result.confirm_writes_stopped()
+		for _frame: int in 3:
+			await get_tree().process_frame
+		assert_eq(
+			effect.releases,
+			[GFUIMotionBinding.EndReason.CANCELLED]
+		)
+		assert_eq(
+			exits.size(),
+			1
+		)
+		assert_true(previous.get_ref() == null)
+		var _late: bool = effect.current.result.cancel()
+		router.dispose()
+		ui.dispose()
+		await get_tree().process_frame
+
+
 func test_replace_frees_old_panel_while_new_list_keeps_advancing() -> void:
 	var ui: GFUIUtility = GFUIUtility.new()
 	var router: GFUIRouterUtility = GFUIRouterUtility.new()

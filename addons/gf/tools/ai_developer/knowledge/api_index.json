@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "2a093004eeb9e1ff0209e543643ec878c44e1d04439e0ea2a240d388a8a8f48e",
+  "source_digest": "e15406b11c9fe0f3508ba590d6a28c27a2686ec65005874ff387324fd50a5841",
   "class_count": 949,
   "autoload_count": 1,
   "package_count": 63,
@@ -11417,6 +11417,13 @@
           "name": "flush_pending",
           "signature": "func flush_pending(can_deliver: Callable = Callable()) -> void",
           "summary": "在授权有效且同步发送持续取得进展时排空批次。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "shutdown",
+          "signature": "func shutdown() -> void",
+          "summary": "关闭当前发送绑定。持续有进展的批次跨帧排空后释放资源；失败或零确认会停止并保留待处理数量。",
           "visibility": "public"
         },
         {
@@ -98699,7 +98706,7 @@
         {
           "kind": "func",
           "name": "apply_instant",
-          "signature": "func apply_instant(target: Object) -> void",
+          "signature": "func apply_instant(target: Object, can_write: Callable = Callable()) -> bool",
           "summary": "立即应用步骤目标值；仅校验属性，不采样或校验 easing_curve。",
           "visibility": "public"
         },
@@ -101242,6 +101249,13 @@
           "name": "pop_panel",
           "signature": "func pop_panel(layer: int = Layer.POPUP, do_free: bool = true) -> void",
           "summary": "弹出指定层级的顶部面板。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "retain_panel_for_presentation",
+          "signature": "static func retain_panel_for_presentation(panel: Control, released: GFAsyncCompletion) -> void",
+          "summary": "登记本次表现对页面的使用。逻辑导航可以继续，物理退场等待所有绑定归还。",
           "visibility": "public"
         },
         {
