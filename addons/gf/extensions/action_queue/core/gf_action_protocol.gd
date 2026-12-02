@@ -88,13 +88,10 @@ static func is_action_valid(action: Object) -> bool:
 ## [br]
 ## @layer extensions/action_queue
 ## [br]
-## @param definition: 原始动作或步骤。
+## @param step: 即将执行的步骤定义。
 ## [br]
-## @return 普通动作本身，或该步骤的本次运行配置。
-static func capture_step(definition: Object) -> Object:
-	if not definition is GFActionStep:
-		return definition
-	var step: GFActionStep = definition
+## @return 本次运行使用的步骤配置。
+static func capture_step(step: GFActionStep) -> GFActionStep:
 	var captured: GFActionStep = GFActionStep.new(step.action)
 	captured.advance_policy = step.advance_policy
 	captured.owner = step.owner
@@ -132,7 +129,9 @@ static func start(
 	var destination: GFActionExecutionOwner
 	var can_launch: Callable = active
 	if definition is GFActionStep:
-		step = definition if injected else capture_step(definition) as GFActionStep
+		step = definition
+		if not injected:
+			step = capture_step(step)
 		action = step.action
 		if step.advance_policy not in GFActionStep.AdvancePolicy.values() or step.timeout_policy not in GFActionStep.TimeoutPolicy.values():
 			return GFActionExecution.failure("invalid_step_policy")

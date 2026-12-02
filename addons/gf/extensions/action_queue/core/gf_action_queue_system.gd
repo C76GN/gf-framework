@@ -781,8 +781,7 @@ func _process_queue() -> void:
 
 		var action: Object = _dequeue_action()
 		immediate_action_count += 1
-		var plan: Object = _ACTION_PROTOCOL.capture_step(action)
-		_inject_action_dependencies(plan)
+		var plan: Object = _prepare_action(action)
 		if _is_disposed or current_serial != _processing_serial:
 			return
 		var skip_step: bool = false
@@ -798,8 +797,7 @@ func _process_queue() -> void:
 				break
 			if decision.is_replace() and decision.replacement_action != action:
 				action = decision.replacement_action
-				plan = _ACTION_PROTOCOL.capture_step(action)
-				_inject_action_dependencies(plan)
+				plan = _prepare_action(action)
 				if _is_disposed or current_serial != _processing_serial:
 					return
 		if skip_step or not is_instance_valid(action):
@@ -906,21 +904,25 @@ func _compact_queue_if_needed() -> void:
 	_queue_head_index = 0
 
 
-## 将当前架构依赖注入动作对象。
+## 在注入依赖前固定本次步骤配置，返回供队列启动的动作。
 ## [br]
 ## @api private
-func _inject_action_dependencies(action: Object) -> void:
+func _prepare_action(action: Object) -> Object:
+	var plan: Object = action
 	if action is GFActionStep:
-		var step: GFActionStep = action
+		var definition: GFActionStep = action
+		var step: GFActionStep = _ACTION_PROTOCOL.capture_step(definition)
+		plan = step
 		if step.advance_policy == GFActionStep.AdvancePolicy.CONTINUE_AFTER_START:
 			if step.owner == null or not step.owner.is_open():
-				return
+				return plan
 		action = step.action
 	if is_instance_valid(action) and action.has_method("inject_dependencies"):
 		action.call(
 			"inject_dependencies",
 			_get_architecture_or_null()
 		)
+	return plan
 
 
 ## 在拦截器支持依赖注入时传入当前架构。
