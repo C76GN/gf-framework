@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "e15406b11c9fe0f3508ba590d6a28c27a2686ec65005874ff387324fd50a5841",
+  "source_digest": "449df50928111804c4bb3d8babb7cdec68eac1fef225f52b58bbf4822992b652",
   "class_count": 949,
   "autoload_count": 1,
   "package_count": 63,
@@ -15,6 +15,7 @@
         "gf.standard.base",
         "gf.standard.audio",
         "gf.standard.display",
+        "gf.standard.ui",
         "gf.standard.diagnostics"
       ],
       "representative_path": "addons/gf/extensions/action_queue/actions/gf_audio_action.gd"
