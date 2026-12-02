@@ -6113,7 +6113,7 @@ func _await_lifecycle_completion(
 	var last_tick_msec: int = Time.get_ticks_msec()
 	while completion.is_pending():
 		if not _is_lifecycle_current(lifecycle_serial):
-			var _interrupted_completion: bool = completion.cancel(&"lifecycle_interrupted")
+			completion.request_cancel(&"lifecycle_interrupted")
 			return {
 				"succeeded": false,
 				"status": "interrupted",
@@ -6123,7 +6123,7 @@ func _await_lifecycle_completion(
 			var external_reason: StringName = cancellation_token.get_cancel_reason()
 			if scope != null:
 				var _cancelled_scope: bool = scope.cancel(String(external_reason))
-			var _cancelled_completion: bool = completion.cancel(external_reason)
+			completion.request_cancel(external_reason)
 			return {
 				"succeeded": false,
 				"status": "cancelled",
@@ -6131,7 +6131,7 @@ func _await_lifecycle_completion(
 			}
 		if scope != null and scope.is_cancel_requested():
 			var scope_reason: StringName = scope.get_cancel_reason()
-			var _cancelled_scoped_completion: bool = completion.cancel(scope_reason)
+			completion.request_cancel(scope_reason)
 			return {
 				"succeeded": false,
 				"status": "cancelled",
@@ -6141,14 +6141,14 @@ func _await_lifecycle_completion(
 		if deadline_msec >= 0 and now_msec >= deadline_msec:
 			if scope != null:
 				var _timed_out_scope: bool = scope.cancel("lifecycle_timeout")
-			var _timed_out_completion: bool = completion.cancel(&"lifecycle_timeout")
+			completion.request_cancel(&"lifecycle_timeout")
 			return {
 				"succeeded": false,
 				"status": "timed_out",
 				"reason": "Lifecycle deadline exceeded.",
 			}
 		if scene_tree == null:
-			var _unavailable_completion: bool = completion.fail("Pending lifecycle completion requires an active SceneTree.")
+			completion.request_cancel(&"missing_scene_tree")
 			return {
 				"succeeded": false,
 				"status": "failed",
@@ -6166,7 +6166,7 @@ func _await_lifecycle_completion(
 			continue
 		await scene_tree.process_frame
 	if not _is_lifecycle_current(lifecycle_serial):
-		var _interrupted_terminal_completion: bool = completion.cancel(&"lifecycle_interrupted")
+		completion.request_cancel(&"lifecycle_interrupted")
 		return {
 			"succeeded": false,
 			"status": "interrupted",
@@ -6176,7 +6176,7 @@ func _await_lifecycle_completion(
 		var terminal_external_reason: StringName = cancellation_token.get_cancel_reason()
 		if scope != null:
 			var _cancelled_terminal_scope: bool = scope.cancel(String(terminal_external_reason))
-		var _cancelled_terminal_completion: bool = completion.cancel(terminal_external_reason)
+		completion.request_cancel(terminal_external_reason)
 		return {
 			"succeeded": false,
 			"status": "cancelled",
@@ -6184,7 +6184,7 @@ func _await_lifecycle_completion(
 		}
 	if scope != null and scope.is_cancel_requested():
 		var terminal_scope_reason: StringName = scope.get_cancel_reason()
-		var _cancelled_terminal_scoped_completion: bool = completion.cancel(terminal_scope_reason)
+		completion.request_cancel(terminal_scope_reason)
 		return {
 			"succeeded": false,
 			"status": "cancelled",
@@ -6193,7 +6193,7 @@ func _await_lifecycle_completion(
 	if deadline_msec >= 0 and Time.get_ticks_msec() >= deadline_msec:
 		if scope != null:
 			var _timed_out_terminal_scope: bool = scope.cancel("lifecycle_timeout")
-		var _timed_out_terminal_completion: bool = completion.cancel(&"lifecycle_timeout")
+		completion.request_cancel(&"lifecycle_timeout")
 		return {
 			"succeeded": false,
 			"status": "timed_out",

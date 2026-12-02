@@ -181,7 +181,9 @@ if not trace.configure_journal_sink(journal, grant, {
 
 Journal 会先按 Session Trace 当前 `redaction_profile` 编码事件，再交给 sink。为了避免已经放宽的数据跨过更严格的输出边界，轨迹 profile 必须至少与 sink 的 `get_report_redaction_profile()` 声明一样严格：基础自定义 `GFLogSink` 默认声明 `privacy`，`GFJsonLineLogSink` 声明 `debug`，`GFBatchedLogSink` 声明 `privacy`。不安全或未知的组合会让 `configure_journal_sink()` 返回 `false`，且不会部分替换既有配置；每次写入还会重新读取声明，因此配置后无论项目把轨迹 profile 改弱，还是自定义 sink 动态改变输出 profile，后续不安全写入都会 fail closed，并计入 `journal_dropped_event_count`。
 
-Sink 的 `get_report_redaction_profile()`、`init()`、`write()`、`flush()` 和 `shutdown()` 都位于重入保护边界内。回调中触发新的轨迹写入不会递归进入同一 sink；`configure_journal_sink(null)`、清除或释放会先原子断开引用，再完成延迟清理。替换 sink 时，如果旧 sink 的清理回调主动置空配置，置空请求优先且外层替换返回 `false`，调用方可在回调结束后显式重试。同一个 sink 实例再次配置时只原位更新所有权和刷新选项，不会把仍要继续使用的实例提前 `flush()` 或 `shutdown()`；只有新配置再次显式传入 `initialize = true` 时才会调用 `init()`。自定义 sink 仍应保持回调快速、同步，并避免执行项目业务副作用。
+Journal 执行接收器回调期间会阻止递归写入。清除或释放先断开当前接收器，再完成清理。受托管的接收器通过 `flush_pending(can_deliver)` 排空已授权的记录，每批交付前复核授权，随后调用 `release_resources()` 释放文件和回调。撤权时丢弃待发送数据，受托管的文件仍会关闭，借用文件由其所有者关闭。
+
+旧接收器在清理回调中主动置空配置时，外层替换返回 `false`，调用方可在回调结束后重试。对同一实例重新配置只更新所有权和刷新选项，显式传入 `initialize = true` 才会再次调用 `init()`。
 
 自定义 sink 若需要反向访问 Session Trace，应保存 `WeakRef`，或在 `dispose()` 前主动断开反向引用。`GFSessionTraceUtility` 能释放自己持有的 sink，但无法自动打破外部对象自行建立的 RefCounted 强引用环。
 

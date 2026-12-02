@@ -7,8 +7,8 @@
 | 模块 | 类 | 成员 | 页面内索引 |
 |---|---:|---:|---|
 | Kernel | 80 | 1158 | [Kernel](#module-kernel) |
-| Standard | 520 | 7939 | [Standard](#module-standard) |
-| Action Queue | 33 | 336 | [Action Queue](#module-extensions-action_queue) |
+| Standard | 520 | 7943 | [Standard](#module-standard) |
+| Action Queue | 33 | 335 | [Action Queue](#module-extensions-action_queue) |
 | Asset Metadata | 4 | 33 | [Asset Metadata](#module-extensions-asset_metadata) |
 | Behavior Tree | 23 | 101 | [Behavior Tree](#module-extensions-behavior_tree) |
 | Camera | 8 | 138 | [Camera](#module-extensions-camera) |
@@ -140,7 +140,7 @@
 | [`GFAudioPitchAnalysisTools`](GFAudioPitchAnalysisTools.md#gfaudiopitchanalysistools) | 运行时服务 (`runtime_service`) | `RefCounted` | 12 | `addons/gf/standard/utilities/audio/gf_audio_pitch_analysis_tools.gd` |
 | [`GFAudioUtility`](GFAudioUtility.md#gfaudioutility) | 运行时服务 (`runtime_service`) | `GFUtility` | 80 | `addons/gf/standard/utilities/audio/gf_audio_utility.gd` |
 | [`GFBackgroundWorkUtility`](GFBackgroundWorkUtility.md#gfbackgroundworkutility) | 运行时服务 (`runtime_service`) | `GFUtility` | 34 | `addons/gf/standard/utilities/jobs/gf_background_work_utility.gd` |
-| [`GFBatchedLogSink`](GFBatchedLogSink.md#gfbatchedlogsink) | 运行时服务 (`runtime_service`) | `GFLogSink` | 16 | `addons/gf/standard/utilities/logging/gf_batched_log_sink.gd` |
+| [`GFBatchedLogSink`](GFBatchedLogSink.md#gfbatchedlogsink) | 运行时服务 (`runtime_service`) | `GFLogSink` | 17 | `addons/gf/standard/utilities/logging/gf_batched_log_sink.gd` |
 | [`GFBridgeContractReport`](GFBridgeContractReport.md#gfbridgecontractreport) | 运行时服务 (`runtime_service`) | `RefCounted` | 26 | `addons/gf/standard/foundation/validation/gf_bridge_contract_report.gd` |
 | [`GFBudgetLedger`](GFBudgetLedger.md#gfbudgetledger) | 运行时服务 (`runtime_service`) | `RefCounted` | 14 | `addons/gf/standard/foundation/budget/gf_budget_ledger.gd` |
 | [`GFBuildInfoUtility`](GFBuildInfoUtility.md#gfbuildinfoutility) | 运行时服务 (`runtime_service`) | `GFUtility` | 8 | `addons/gf/standard/utilities/debug/gf_build_info_utility.gd` |
@@ -339,7 +339,7 @@
 | [`GFInputModifier`](GFInputModifier.md#gfinputmodifier) | 协议与扩展点 (`protocol`) | `Resource` | 9 | `addons/gf/standard/input/modifiers/gf_input_modifier.gd` |
 | [`GFInputTextProvider`](GFInputTextProvider.md#gfinputtextprovider) | 协议与扩展点 (`protocol`) | `Resource` | 4 | `addons/gf/standard/input/formatting/gf_input_text_provider.gd` |
 | [`GFInputTrigger`](GFInputTrigger.md#gfinputtrigger) | 协议与扩展点 (`protocol`) | `Resource` | 5 | `addons/gf/standard/input/triggers/gf_input_trigger.gd` |
-| [`GFLogSink`](GFLogSink.md#gflogsink) | 协议与扩展点 (`protocol`) | `RefCounted` | 7 | `addons/gf/standard/utilities/logging/gf_log_sink.gd` |
+| [`GFLogSink`](GFLogSink.md#gflogsink) | 协议与扩展点 (`protocol`) | `RefCounted` | 10 | `addons/gf/standard/utilities/logging/gf_log_sink.gd` |
 | [`GFNodeState`](GFNodeState.md#gfnodestate) | 协议与扩展点 (`protocol`) | `Node` | 46 | `addons/gf/standard/state_machine/node/gf_node_state.gd` |
 | [`GFNodeStateBehavior`](GFNodeStateBehavior.md#gfnodestatebehavior) | 协议与扩展点 (`protocol`) | `Resource` | 15 | `addons/gf/standard/state_machine/node/gf_node_state_behavior.gd` |
 | [`GFNodeStateCondition`](GFNodeStateCondition.md#gfnodestatecondition) | 协议与扩展点 (`protocol`) | `Resource` | 5 | `addons/gf/standard/state_machine/node/gf_node_state_condition.gd` |
@@ -667,7 +667,7 @@
 | [`GFUIMotionTrack`](GFUIMotionTrack.md#gfuimotiontrack) | 资源定义 (`resource_definition`) | `Resource` | 13 | `addons/gf/extensions/action_queue/ui_motion/gf_ui_motion_track.gd` |
 | [`GFUIPropertyMotion`](GFUIPropertyMotion.md#gfuipropertymotion) | 资源定义 (`resource_definition`) | `GFUIMotionEffect` | 8 | `addons/gf/extensions/action_queue/ui_motion/gf_ui_property_motion.gd` |
 | [`GFUITweenMotion`](GFUITweenMotion.md#gfuitweenmotion) | 资源定义 (`resource_definition`) | `GFUIMotionEffect` | 4 | `addons/gf/extensions/action_queue/ui_motion/gf_ui_tween_motion.gd` |
-| [`GFActionExecution`](GFActionExecution.md#gfactionexecution) | 运行时句柄 (`runtime_handle`) | `GFAsyncCompletion` | 14 | `addons/gf/extensions/action_queue/core/gf_action_execution.gd` |
+| [`GFActionExecution`](GFActionExecution.md#gfactionexecution) | 运行时句柄 (`runtime_handle`) | `GFAsyncCompletion` | 13 | `addons/gf/extensions/action_queue/core/gf_action_execution.gd` |
 | [`GFAudioAction`](GFAudioAction.md#gfaudioaction) | 运行时句柄 (`runtime_handle`) | `GFVisualAction` | 5 | `addons/gf/extensions/action_queue/actions/gf_audio_action.gd` |
 | [`GFCallableAction`](GFCallableAction.md#gfcallableaction) | 运行时句柄 (`runtime_handle`) | `GFVisualAction` | 3 | `addons/gf/extensions/action_queue/actions/gf_callable_action.gd` |
 | [`GFConfiguredTweenAction`](GFConfiguredTweenAction.md#gfconfiguredtweenaction) | 运行时句柄 (`runtime_handle`) | `GFVisualAction` | 17 | `addons/gf/extensions/action_queue/actions/gf_configured_tween_action.gd` |

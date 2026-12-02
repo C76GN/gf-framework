@@ -371,3 +371,100 @@ func test_any_waits_for_success_and_freezes_the_published_report() -> void:
 		batch.get_report(),
 		reports[0]
 	)
+
+
+func test_reentrant_clear_publishes_each_generation_to_its_waiters() -> void:
+	for from_cancel: bool in [false, true]:
+		var batch: GFAsyncBatch = GFAsyncBatch.new()
+		assert_true(batch.add_item("old"))
+		var seen: Array = []
+		var old_done: Callable = func(results: Dictionary) -> void:
+			seen.append(results.keys())
+		var new_done: Callable = func(results: Dictionary) -> void:
+			seen.append(results.keys())
+		var _old: Error = batch.completed.connect(
+			old_done,
+			CONNECT_ONE_SHOT as Object.ConnectFlags
+		) as Error
+		var reuse: Callable = func() -> void:
+			batch.clear()
+			assert_true(batch.add_item("new"))
+			var _connected: Error = batch.completed.connect(
+				new_done,
+				CONNECT_ONE_SHOT as Object.ConnectFlags
+			) as Error
+			assert_true(
+				batch.mark_completed(
+					"new",
+					[2]
+				)
+			)
+		if from_cancel:
+			var _connected: Error = batch.cancelled.connect(
+				reuse.unbind(2),
+				CONNECT_ONE_SHOT as Object.ConnectFlags
+			) as Error
+			assert_true(batch.cancel())
+		else:
+			var _connected: Error = batch.settled.connect(
+				reuse.unbind(1),
+				CONNECT_ONE_SHOT as Object.ConnectFlags
+			) as Error
+			assert_true(
+				batch.mark_completed(
+					"old",
+					[1]
+				)
+			)
+		assert_eq(
+			seen,
+			[
+				["old"],
+				["new"],
+			]
+		)
+		assert_eq(
+			batch.get_results(),
+			{
+				"new": [2],
+			}
+		)
+
+
+func test_synchronous_producer_acknowledges_one_cancel_request() -> void:
+	var batch: GFAsyncBatch = GFAsyncBatch.new()
+	var execution: GFAsyncCompletion = GFAsyncCompletion.new()
+	var calls: Array[StringName] = []
+	assert_true(batch.watch_completion(execution, "work"))
+	var request: Callable = func(_key: Variant, reason: StringName) -> void:
+		calls.append(reason)
+		execution.request_cancel(reason)
+	assert_true(batch.set_item_cancel_callback("work", request))
+	assert_true(batch.cancel(&"stop"))
+	assert_eq(
+		calls,
+		[&"stop"]
+	)
+	assert_true(execution.is_cancelled())
+
+
+func test_mutating_a_report_cannot_mutate_the_published_results() -> void:
+	var batch: GFAsyncBatch = GFAsyncBatch.new()
+	assert_true(batch.add_item("a"))
+	var change_report: Callable = func(report: Dictionary) -> void:
+		var results: Dictionary = report["results"]
+		var values: Array = results["a"]
+		values.append(2)
+	var _connected: Error = batch.settled.connect(change_report) as Error
+	assert_true(
+		batch.mark_completed(
+			"a",
+			[1]
+		)
+	)
+	assert_eq(
+		batch.get_results(),
+		{
+			"a": [1],
+		}
+	)

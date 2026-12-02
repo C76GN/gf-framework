@@ -188,7 +188,11 @@ static func failure(reason: String) -> GFActionExecution:
 ## @since unreleased
 ## [br]
 ## @param reason: 请求停止的原因。
-func request_cancel(reason: StringName = &"cancelled") -> void:
+## [br]
+## @param _request_metadata: 请求方提供的上下文。动作的终态数据由实际生产者提交。
+## [br]
+## @schema _request_metadata: Dictionary，调用方定义的取消请求上下文。
+func request_cancel(reason: StringName = &"cancelled", _request_metadata: Dictionary = {}) -> void:
 	if _cancel_requested or not is_pending():
 		return
 	_cancel_requested = true
@@ -263,23 +267,6 @@ func cancel_on_tree_exit(node: Node) -> void:
 	if is_pending() and is_instance_valid(node):
 		_guard = node
 		var _connected: Error = node.tree_exiting.connect(_on_tree_exiting) as Error
-
-
-# --- 可重写钩子 / 虚方法 ---
-
-## 外部取消令牌请求动作停止，实际写入者负责确认终态。
-## [br]
-## @api protected
-## [br]
-## @since unreleased
-## [br]
-## @param reason: 原因。
-## [br]
-## @param _token_metadata: 令牌元数据。
-## [br]
-## @schema _token_metadata: Dictionary，令牌随附的项目上下文。
-func _handle_token_cancel(reason: StringName, _token_metadata: Dictionary) -> void:
-	request_cancel(reason)
 
 
 # --- 层内方法 ---

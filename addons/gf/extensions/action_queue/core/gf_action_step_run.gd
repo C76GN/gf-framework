@@ -54,6 +54,11 @@ var _time: GFTimeUtility
 ## @api private
 var _architecture: GFArchitecture
 
+## 所属编排在可重入的动作钩子之后仍须有效。
+## [br]
+## @api private
+var _active: Callable
+
 ## 显式暂停会冻结当前等待预算。
 ## [br]
 ## @api private
@@ -73,6 +78,11 @@ var _in_fallback: bool = false
 ## [br]
 ## @api private
 var _launching: bool = false
+
+## 回退尚在启动钩子中时收到的结束请求。
+## [br]
+## @api private
+var _finish_when_started: bool = false
 
 ## 请求停止的原因，直到生产者确认。
 ## [br]
@@ -146,18 +156,22 @@ static func launch(
 ## [br]
 ## @param architecture: 本次动作注入的架构实例。
 ## [br]
+## @param active: 检查原编排是否仍允许启动回退。
+## [br]
 ## @return 本次执行的句柄，启动失败时含原因。
 func watch(
 	source: GFActionExecution,
 	step: GFActionStep,
 	owner: GFActionExecutionOwner,
-	architecture: GFArchitecture
+	architecture: GFArchitecture,
+	active: Callable
 ) -> GFActionExecution:
 	var output: _WaitResult = _WaitResult.new(self)
 	_output_ref = weakref(output)
 	_source = source
 	_owner = owner
 	_architecture = architecture
+	_active = active
 	if architecture != null:
 		var utility: Object = architecture.get_utility(GFTimeUtility)
 		if utility is GFTimeUtility:
@@ -212,13 +226,25 @@ func control_action_execution(
 			):
 				var _settled: bool = output.cancel(reason)
 		&"pause":
+			_charge_elapsed()
 			_paused = true
-			_source.request_pause()
+			if not _launching:
+				_source.request_pause()
 		&"resume":
+			_charge_elapsed()
 			_paused = false
-			_source.request_resume()
+			if not _launching:
+				_source.request_resume()
 		&"finish":
-			_source.request_finish()
+			if _paused:
+				_charge_elapsed()
+				_paused = false
+				if not _launching:
+					_source.request_resume()
+			if _launching:
+				_finish_when_started = true
+			elif output.is_pending() and _owns_step():
+				_source.request_finish()
 
 
 # --- 私有/辅助方法 ---
@@ -295,6 +321,30 @@ func _expire(output: GFActionExecution) -> void:
 			)
 
 
+## 控制回调返回后重新核验本轮编排。
+## [br]
+## @api private
+func _owns_step() -> bool:
+	if _active.is_null():
+		return true
+	return _active.is_valid() and GFVariantData.to_bool(_active.call())
+
+
+## 回退在执行依赖注入和启动条件后复核原编排与当前等待。
+## [br]
+## @api private
+func _can_start_fallback() -> bool:
+	_charge_elapsed()
+	var output: GFActionExecution = _output()
+	return (
+		output != null
+		and output.is_pending()
+		and _remaining > 0.0
+		and _cancel_reason == &""
+		and _owns_step()
+	)
+
+
 ## 旧执行确认停止写入后，启动一次兜底并检查重入期间的取消。
 ## [br]
 ## @api private
@@ -305,34 +355,42 @@ func _start_fallback(output: GFActionExecution) -> void:
 		or output.is_completed()
 	):
 		return
+	_charge_elapsed()
+	if _remaining <= 0.0:
+		_expire(output)
+		return
 	_in_fallback = true
-	_remaining = _fallback_budget
 	_launching = true
-	var fallback: GFActionExecution = launch(_fallback, _architecture)
+	output.begin_writer_start()
+	var fallback: GFActionExecution = launch(
+		_fallback,
+		_architecture,
+		_can_start_fallback
+	)
 	_launching = false
 	_source = fallback
-	output.track_writer(fallback)
-	if _cancel_reason != &"" or output.is_completed():
-		fallback.request_cancel(_cancel_reason)
+	output.end_writer_start(fallback)
+	if not _can_start_fallback():
+		if _owner != null:
+			var _adopted: bool = _owner.adopt(fallback)
+		fallback.request_cancel(_cancel_reason if _cancel_reason != &"" else &"replaced")
+	elif _finish_when_started:
+		fallback.request_finish()
+	elif _paused:
+		fallback.request_pause()
 	if output.is_pending():
 		_observe(fallback)
 
 
-# --- 信号处理函数 ---
-
-## 按真实经过的时间计算本步骤的等待预算。
+## 对同一个倒计时扣除上次采样以来的有效时长，回退启动和完成共用原余额。
 ## [br]
 ## @api private
-func _on_frame() -> void:
-	var output: GFActionExecution = _output()
-	if output == null or output.is_completed():
+func _charge_elapsed() -> void:
+	if _clock == null:
 		return
 	var now_usec: int = Time.get_ticks_usec()
 	var elapsed: float = float(now_usec - _last_usec) / 1000000.0
 	_last_usec = now_usec
-	if _cancel_reason != &"" and _source.has_stopped_writing():
-		var _cancelled: bool = output.cancel(_cancel_reason)
-		return
 	if _paused:
 		return
 	if not _real_time:
@@ -349,6 +407,23 @@ func _on_frame() -> void:
 			return
 		elapsed *= _time.time_scale if _time != null else Engine.time_scale
 	_remaining -= elapsed
+
+
+# --- 信号处理函数 ---
+
+## 按真实经过的时间计算本步骤的等待预算。
+## [br]
+## @api private
+func _on_frame() -> void:
+	var output: GFActionExecution = _output()
+	if output == null or output.is_completed():
+		return
+	_charge_elapsed()
+	if _cancel_reason != &"" and _source.has_stopped_writing():
+		var _cancelled: bool = output.cancel(_cancel_reason)
+		return
+	if _paused:
+		return
 	if _remaining <= 0.0:
 		_expire(output)
 	elif (
@@ -368,6 +443,7 @@ func _on_source_completed(completion: GFAsyncCompletion) -> void:
 	if (
 		output == null
 		or output.is_completed()
+		or _launching
 		or completion != _source
 	):
 		return
@@ -376,6 +452,11 @@ func _on_source_completed(completion: GFAsyncCompletion) -> void:
 		return
 	if _timed_out and not _in_fallback:
 		return
+	if _in_fallback:
+		_charge_elapsed()
+		if _remaining <= 0.0:
+			_expire(output)
+			return
 	var metadata: Dictionary = completion.get_metadata()
 	if _in_fallback:
 		metadata = { "action": &"timed_out", "fallback": completion.get_debug_snapshot() }

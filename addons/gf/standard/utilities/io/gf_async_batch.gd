@@ -236,6 +236,11 @@ var _finalizing: bool = false
 ## @api private
 var _generation: int = 0
 
+## 每轮终态提交时固定通知及其载荷。同步重用批处理时仍按轮次发出。
+## [br]
+## @api private
+var _terminal_publications: Array[Array] = []
+
 
 # --- 公共方法 ---
 
@@ -330,7 +335,7 @@ func watch_response(response: GFHttpResponse, key: Variant = null) -> bool:
 	if response.is_finished():
 		_mark_response_completed(response, item_key)
 	else:
-		var callback: Callable = _on_response_completed.bind(item_key)
+		var callback: Callable = _on_response_completed.bind(item_key, _generation)
 		_watched_responses[item_key] = { "response": response, "callback": callback, }
 		var _connect_error: Error = response.completed.connect(
 			callback,
@@ -375,13 +380,13 @@ func watch_completion(
 		func(cancel_key: Variant, reason: StringName) -> void:
 			var _unused_key: Variant = cancel_key
 			if completion.is_pending():
-				var _cancelled_completion: bool = completion.cancel(reason)
+				completion.request_cancel(reason)
 	)
 
 	if completion.is_completed():
 		_mark_completion_completed(completion, item_key)
 	else:
-		var callback: Callable = _on_completion_completed.bind(item_key)
+		var callback: Callable = _on_completion_completed.bind(item_key, _generation)
 		_watched_completions[item_key] = { "completion": completion, "callback": callback, }
 		var _connect_error: Error = completion.completed.connect(
 			callback,
@@ -532,7 +537,10 @@ func bind_cancel_token(token: GFCancellationToken) -> bool:
 		)
 		return true
 
+	var generation: int = _generation
 	var callback: Callable = func(reason: StringName) -> void:
+		if generation != _generation:
+			return
 		var _cancelled_from_token: bool = cancel(
 			reason,
 			token.get_cancel_metadata()
@@ -717,6 +725,11 @@ func get_report() -> Dictionary:
 ## [br]
 ## @api public
 func clear() -> void:
+	var generation: int = _generation
+	if _completed and not _terminal_publications.is_empty():
+		_emit_terminal_notifications(_terminal_publications[-1])
+	if generation != _generation:
+		return
 	_generation += 1
 	_disconnect_all_watched_responses()
 	_disconnect_all_watched_completions()
@@ -864,7 +877,6 @@ func _finalize_batch() -> void:
 ## [br]
 ## @api private
 func _publish_terminal() -> void:
-	var generation: int = _generation
 	_finalizing = false
 	_completed = true
 	_disconnect_all_watched_responses()
@@ -872,17 +884,39 @@ func _publish_terminal() -> void:
 	for key: Variant in _items:
 		var item: Dictionary = _get_item(key)
 		item["cancel_callback"] = Callable()
+		_items[key] = item
 	_disconnect_cancel_token()
 	_dispose_timeout_source()
+	var notifications: Array[Callable] = []
 	if _cancelled:
-		cancelled.emit(
-			_cancel_reason,
-			_cancel_metadata.duplicate(true)
-		)
-	if generation == _generation:
-		settled.emit(get_report())
-	if generation == _generation:
-		completed.emit(get_results())
+		var reason: StringName = _cancel_reason
+		var metadata: Dictionary = _cancel_metadata.duplicate(true)
+		var publish_cancelled: Callable = func() -> void:
+			cancelled.emit(reason, metadata)
+		notifications.append(publish_cancelled)
+	var report: Dictionary = get_report()
+	var results: Dictionary = get_results()
+	var publish_settled: Callable = func() -> void:
+		settled.emit(report)
+	var publish_completed: Callable = func() -> void:
+		completed.emit(results)
+	notifications.append(publish_settled)
+	notifications.append(publish_completed)
+	_terminal_publications.append(notifications)
+	if _terminal_publications.size() > 1:
+		return
+	while not _terminal_publications.is_empty():
+		_emit_terminal_notifications(_terminal_publications[0])
+		_terminal_publications.pop_front()
+
+
+## 先取走本条通知，再调用监听者，允许 clear 在切换轮次前发完当前轮的剩余通知。
+## [br]
+## @api private
+func _emit_terminal_notifications(notifications: Array) -> void:
+	while not notifications.is_empty():
+		var notify: Callable = notifications.pop_front()
+		notify.call()
 
 
 ## 将仍待处理的所有条目标记为同一取消原因。
@@ -896,6 +930,9 @@ func _cancel_pending_items(reason: StringName) -> void:
 			return
 		var item: Dictionary = _get_item(key)
 		if _is_item_done(item):
+			continue
+		if _watched_completions.has(key):
+			_call_item_cancel_callback(key, reason)
 			continue
 		var _cancelled_item: bool = _mark_item_terminal(
 			key,
@@ -943,7 +980,8 @@ func _mark_completion_completed(completion: GFAsyncCompletion, key: Variant) -> 
 			completion.get_result(),
 			"",
 			completion.get_cancel_reason(),
-			terminal_metadata
+			terminal_metadata,
+			_finalizing
 		)
 		return
 	if completion.is_failed():
@@ -953,7 +991,8 @@ func _mark_completion_completed(completion: GFAsyncCompletion, key: Variant) -> 
 			completion.get_result(),
 			completion.get_error(),
 			&"",
-			terminal_metadata
+			terminal_metadata,
+			_finalizing
 		)
 		return
 	var _completed_item: bool = _mark_item_terminal(
@@ -962,7 +1001,8 @@ func _mark_completion_completed(completion: GFAsyncCompletion, key: Variant) -> 
 		completion.get_result(),
 		"",
 		&"",
-		terminal_metadata
+		terminal_metadata,
+		_finalizing
 	)
 
 
@@ -1129,6 +1169,8 @@ func _call_item_cancel_callback(key: Variant, reason: StringName) -> void:
 	var item: Dictionary = _get_item(key)
 	var callback: Callable = _get_item_cancel_callback(item)
 	if callback.is_valid():
+		item["cancel_callback"] = Callable()
+		_items[key] = item
 		callback.call(key, reason)
 
 
@@ -1184,7 +1226,7 @@ func _get_item_state(item: Dictionary) -> ItemState:
 ## @api private
 ## [br]
 func _get_item_result(item: Dictionary) -> Variant:
-	return GFVariantData.get_option_value(item, "result")
+	return GFVariantData.duplicate_graph(GFVariantData.get_option_value(item, "result"))
 
 
 ## 将条目取消回调字段收窄为 Callable，其他值返回空 Callable。
@@ -1336,7 +1378,13 @@ func _state_to_name(state: ItemState) -> StringName:
 ## [br]
 ## @api private
 ## [br]
-func _on_response_completed(response: GFHttpResponse, key: Variant) -> void:
+func _on_response_completed(
+	response: GFHttpResponse,
+	key: Variant,
+	generation: int
+) -> void:
+	if generation != _generation:
+		return
 	_disconnect_watched_response(key)
 	_mark_response_completed(response, key)
 
@@ -1345,6 +1393,12 @@ func _on_response_completed(response: GFHttpResponse, key: Variant) -> void:
 ## [br]
 ## @api private
 ## [br]
-func _on_completion_completed(completion: GFAsyncCompletion, key: Variant) -> void:
+func _on_completion_completed(
+	completion: GFAsyncCompletion,
+	key: Variant,
+	generation: int
+) -> void:
+	if generation != _generation:
+		return
 	_disconnect_watched_completion(key)
 	_mark_completion_completed(completion, key)

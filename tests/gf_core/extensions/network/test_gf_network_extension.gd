@@ -24,6 +24,181 @@ class ClosingHookPeer extends MultiplayerPeerExtension:
 			close_hook.call()
 
 
+class ReentrantSendPeer extends ClosingHookPeer:
+	var target_id: int
+	var channel: int
+	var mode: MultiplayerPeer.TransferMode = MultiplayerPeer.TRANSFER_MODE_RELIABLE
+	var packet_hook: Callable
+	var on_broadcast: Callable
+	var routes: Array = []
+
+	func _set_target_peer(id: int) -> void:
+		target_id = id
+		if id == MultiplayerPeer.TARGET_PEER_BROADCAST and on_broadcast.is_valid():
+			on_broadcast.call()
+
+
+	func _get_transfer_channel() -> int:
+		return channel
+
+
+	func _set_transfer_channel(value: int) -> void:
+		channel = value
+
+
+	func _get_transfer_mode() -> MultiplayerPeer.TransferMode:
+		return mode
+
+
+	func _set_transfer_mode(value: MultiplayerPeer.TransferMode) -> void:
+		mode = value
+
+
+	func _put_packet_script(bytes: PackedByteArray) -> Error:
+		if bytes[0] == 1:
+			packet_hook.call()
+		routes.append(
+			[
+				bytes[0],
+				target_id,
+				channel,
+				mode,
+			]
+		)
+		return OK
+
+
+func test_nested_packet_uses_its_own_mode_and_restores_the_outer_route() -> void:
+	var peer: ReentrantSendPeer = ReentrantSendPeer.new()
+	var backend: GFMultiplayerPeerNetworkBackend = GFMultiplayerPeerNetworkBackend.new()
+	assert_eq(
+		backend.adopt_peer(
+			peer,
+			{ "ownership": GFMultiplayerPeerNetworkBackend.Ownership.BORROWED, "role": GFMultiplayerPeerNetworkBackend.Role.SERVER }
+		),
+		OK
+	)
+	peer.packet_hook = func() -> void:
+		assert_eq(
+			backend.send_bytes(
+				3,
+				PackedByteArray([2]),
+				{ "channel": 2 }
+			),
+			OK
+		)
+	var options: Dictionary = { "transfer_mode": MultiplayerPeer.TRANSFER_MODE_UNRELIABLE, "channel": 1 }
+	assert_eq(
+		backend.send_bytes(
+			4,
+			PackedByteArray([1]),
+			options
+		),
+		OK
+	)
+	assert_eq(
+		peer.routes,
+		[
+			[
+				2,
+				3,
+				2,
+				MultiplayerPeer.TRANSFER_MODE_RELIABLE,
+			],
+			[
+				1,
+				4,
+				1,
+				MultiplayerPeer.TRANSFER_MODE_UNRELIABLE,
+			],
+		]
+	)
+	assert_eq(peer.mode, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
+	assert_eq(peer.target_id, MultiplayerPeer.TARGET_PEER_BROADCAST)
+	peer.packet_hook = Callable()
+	var _detached: MultiplayerPeer = backend.take_peer()
+
+
+func test_peer_take_and_replacement_wait_for_the_complete_idle_route() -> void:
+	var peer: ReentrantSendPeer = ReentrantSendPeer.new()
+	var next: ReentrantSendPeer = ReentrantSendPeer.new()
+	var backend: GFMultiplayerPeerNetworkBackend = GFMultiplayerPeerNetworkBackend.new()
+	var options: Dictionary = { "ownership": GFMultiplayerPeerNetworkBackend.Ownership.OWNED, "role": GFMultiplayerPeerNetworkBackend.Role.SERVER }
+	assert_eq(
+		backend.adopt_peer(peer, options),
+		OK
+	)
+	var seen: Array = []
+	peer.on_broadcast = func() -> void:
+		seen.append(backend.take_peer())
+		seen.append(backend.adopt_peer(next, options))
+	peer.packet_hook = func() -> void:
+		assert_null(backend.take_peer())
+		assert_eq(
+			backend.adopt_peer(next, options),
+			ERR_BUSY
+		)
+		backend.disconnect_backend()
+	assert_eq(
+		backend.send_bytes(
+			2,
+			PackedByteArray([1]),
+			{ "channel": 4, "transfer_mode": MultiplayerPeer.TRANSFER_MODE_UNRELIABLE }
+		),
+		OK
+	)
+	assert_eq(
+		seen,
+		[null, ERR_BUSY]
+	)
+	assert_eq(
+		peer.routes,
+		[
+			[
+				1,
+				2,
+				4,
+				MultiplayerPeer.TRANSFER_MODE_UNRELIABLE,
+			],
+		]
+	)
+	assert_eq(peer.channel, 0)
+	assert_eq(peer.mode, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
+	assert_null(backend.get_peer())
+	assert_eq(
+		backend.adopt_peer(next, options),
+		OK
+	)
+	assert_true(backend.owns_peer())
+	peer.packet_hook = Callable()
+	peer.on_broadcast = Callable()
+	next.on_broadcast = func() -> void:
+		assert_null(backend.take_peer())
+		backend.disconnect_backend()
+	assert_eq(
+		backend.send_bytes(
+			2,
+			PackedByteArray([2]),
+			{ "channel": 3 }
+		),
+		OK
+	)
+	assert_null(backend.get_peer())
+	assert_eq(
+		next.routes,
+		[
+			[
+				2,
+				2,
+				3,
+				MultiplayerPeer.TRANSFER_MODE_RELIABLE,
+			],
+		]
+	)
+	assert_eq(next.channel, 0)
+	next.on_broadcast = Callable()
+
+
 func test_multiplayer_close_callback_cannot_disconnect_new_peer_ids() -> void:
 	for replace_outer: bool in [false, true]:
 		var backend: GFMultiplayerPeerNetworkBackend = GFMultiplayerPeerNetworkBackend.new()

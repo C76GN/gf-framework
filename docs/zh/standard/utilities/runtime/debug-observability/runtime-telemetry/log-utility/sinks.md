@@ -35,6 +35,8 @@ log_util.add_sink(batch_sink)
 
 接收方返回包含 `ok: bool` 的字典，可附 `accepted: int` 和 `error: String`。发送失败或确认格式错误时，仍受相同授权保护的批次放回队首。
 
-非零 `flush_interval_msec` 同样由 `GFLogUtility.tick(delta)` 推进，未满 `batch_size` 的最后一批不再依赖下一条日志触发。`shutdown()` 会在同步发送持续缩小队列时逐批排空；一旦 sender 失败、零确认或不再取得进展就立即停止，剩余条目仍保留在 sink 中，并可在释放最后引用前通过 `get_pending_count()` / `get_debug_snapshot()` 检查。该行为不等于耐久交付：需要退出后重放时，项目仍应实现持久队列和幂等接收。
+非零 `flush_interval_msec` 由 `GFLogUtility.tick(delta)` 推进，低流量时最后一批也会刷新。`shutdown()` 在每批交付持续取得进展时排空队列，再释放发送回调和授权。发送失败或确认数为零会结束排空，调用方仍可用 `get_pending_count()` 检查剩余数量。项目需要在进程退出后重放时，应自行持久化队列并支持幂等接收。
+
+自定义 sink 可以实现 `flush_pending(can_deliver)` 来逐批交付。每批前重新检查当前授权，撤权时调用 `discard_pending()` 丢弃待发记录。文件、订阅和回调的清理放在 `release_resources()`，该方法在撤权后仍可安全调用。
 
 批量外发固定使用 privacy profile 清洗顶层 `trace_id`、`tag`、`message` 和 `context`，`text` 会从这些已清洗字段重新构建，避免格式化文本保留原始路径。框架提供这一通用报告边界；项目层仍负责用户同意、业务字段分类、采样率、速率限制、持久重试和服务端字段映射。

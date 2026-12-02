@@ -14,14 +14,39 @@ const GF_ACTION_PROTOCOL = preload("res://addons/gf/extensions/action_queue/core
 ## 立即完成的测试动作，记录执行顺序。
 class ControlledWriter extends RefCounted:
 	var cancel_count: int = 0
+	var controls: Array[StringName] = []
 
 	func control_action_execution(
 		_execution: GFActionExecution,
 		operation: StringName,
 		_reason: StringName
 	) -> void:
+		controls.append(operation)
 		if operation == &"cancel":
 			cancel_count += 1
+
+
+class FallbackWithHook extends GFVisualAction:
+	var on_inject: Callable
+	var on_check: Callable
+	var calls: Array[String] = []
+	var result: GFActionExecution
+
+	func inject_dependencies(architecture: GFArchitecture) -> void:
+		super.inject_dependencies(architecture)
+		if on_inject.is_valid():
+			on_inject.call()
+
+
+	func can_execute() -> bool:
+		if on_check.is_valid():
+			on_check.call()
+		return true
+
+
+	func execute() -> GFActionExecution:
+		calls.append("stale")
+		return result if result != null else GFActionExecution.success()
 
 
 class OrderAction:
@@ -782,6 +807,31 @@ func test_pause_hook_clear_queue_defers_cancellation_until_hook_returns() -> voi
 		1,
 		"旧消费协程恢复时不得重复取消已清理动作。"
 	)
+
+
+func test_finish_after_pause_rechecks_the_queue_after_resuming_the_producer() -> void:
+	var events: Array[String] = []
+	var action: ReentrantQueueControlAction = ReentrantQueueControlAction.new(
+		_system,
+		events,
+		"current"
+	)
+	action.resume_callback = func() -> void:
+		_clear_queue(_system, true)
+	_enqueue(_system, action)
+	assert_true(_pause_current_action(_system))
+	events.clear()
+	_finish_current_action(_system)
+	assert_eq(
+		events,
+		[
+			"current:resume_enter",
+			"current:resume_exit",
+			"current:cancel",
+		]
+	)
+	assert_eq(action.finish_count, 0)
+	assert_eq(action.cancel_count, 1)
 
 
 func test_resume_hook_dispose_defers_cancellation_until_hook_returns() -> void:
@@ -2452,6 +2502,222 @@ func test_fallback_waits_for_write_revocation_and_preserves_both_outcomes() -> v
 	)
 	assert_true(result.get_metadata()["fallback"] is Dictionary)
 	assert_eq(writer.cancel_count, 1)
+
+
+func test_controls_finish_paused_or_starting_action() -> void:
+	for during_start: bool in [false, true]:
+		var events: Array = []
+		var action: ControllableSignalAction = ControllableSignalAction.new(events, "start")
+		var start: GFCallableAction = GFCallableAction.new(
+			func() -> GFActionExecution:
+				var result: GFActionExecution = action.execute()
+				if during_start:
+					_finish_current_action(_system)
+				return result
+		)
+		_enqueue(_system, start)
+		_enqueue(
+			_system,
+			OrderAction.new(events, "next")
+		)
+		if not during_start:
+			assert_true(_pause_current_action(_system))
+			_finish_current_action(_system)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		assert_true(action.finished)
+		assert_eq(
+			events,
+			["start", "next"]
+		)
+		assert_false(_is_queue_processing(_system))
+		_clear_queue(_system, true)
+		action.complete()
+
+
+func test_async_finish_resumes_deadline_and_reaches_a_starting_fallback() -> void:
+	for mode: String in [
+		"paused",
+		"fallback_pause",
+		"fallback_finish",
+	]:
+		var writer: ControlledWriter = ControlledWriter.new()
+		var primary: GFActionExecution = GFActionExecution.new(writer)
+		var start: Callable = func() -> GFActionExecution:
+			return primary
+		var step: GFActionStep = GFActionStep.new(GFCallableAction.new(start))
+		step.timeout_seconds = 0.05
+		step.use_real_time = true
+		var fallback: FallbackWithHook = FallbackWithHook.new()
+		var second: ControlledWriter = ControlledWriter.new()
+		if mode != "paused":
+			primary.confirm_writes_stopped()
+			step.timeout_policy = GFActionStep.TimeoutPolicy.FALLBACK
+			step.fallback_timeout_seconds = 0.1
+			fallback.result = GFActionExecution.new(second)
+			fallback.on_check = func() -> void:
+				if mode == "fallback_pause":
+					var _paused: bool = _pause_current_action(_system)
+				else:
+					_finish_current_action(_system)
+			step.fallback_action = fallback
+		_enqueue(_system, step)
+		if mode == "paused":
+			assert_true(_pause_current_action(_system))
+			_finish_current_action(_system)
+			assert_eq(
+				writer.controls,
+				[
+					&"pause",
+					&"resume",
+					&"finish",
+				]
+			)
+		elif mode == "fallback_pause":
+			await wait_until(
+				func() -> bool:
+					return not second.controls.is_empty(),
+				1.0
+			)
+			assert_eq(
+				second.controls,
+				[&"pause"]
+			)
+			_finish_current_action(_system)
+		await wait_until(
+			func() -> bool:
+				return not _is_queue_processing(_system),
+			1.0
+		)
+		assert_false(_is_queue_processing(_system))
+		if mode != "paused":
+			assert_has(second.controls, &"finish")
+			fallback.result.confirm_writes_stopped()
+			var _cancelled: bool = fallback.result.cancel()
+		primary.confirm_writes_stopped()
+		var _stopped: bool = primary.cancel()
+		_clear_queue(_system, true)
+
+
+func test_replaced_fallback_never_executes_after_a_start_hook() -> void:
+	for replace_on_inject: bool in [true, false]:
+		var events: Array = []
+		var source: GFActionExecution = GFActionExecution.new()
+		source.confirm_writes_stopped()
+		var step: GFActionStep = GFActionStep.new(_returning(source))
+		var fallback: FallbackWithHook = FallbackWithHook.new()
+		var replace_queue: Callable = func() -> void:
+			_clear_queue(_system, true)
+			_enqueue(
+				_system,
+				OrderAction.new(events, "new")
+			)
+		if replace_on_inject:
+			fallback.on_inject = replace_queue
+		else:
+			fallback.on_check = replace_queue
+		step.timeout_seconds = 0.01
+		step.use_real_time = true
+		step.timeout_policy = GFActionStep.TimeoutPolicy.FALLBACK
+		step.fallback_action = fallback
+		_enqueue(_system, step)
+		var replaced: Callable = func() -> bool:
+			return not events.is_empty()
+		await wait_until(replaced, 1.0)
+		assert_eq(
+			events,
+			["new"]
+		)
+		assert_eq(fallback.calls, [])
+		var _late: bool = source.succeed()
+
+
+func test_fallback_shares_the_deadline_with_writer_handoff() -> void:
+	var writer: ControlledWriter = ControlledWriter.new()
+	var source: GFActionExecution = GFActionExecution.new(writer)
+	var recovery: GFActionExecution = GFActionExecution.new()
+	var step: GFActionStep = GFActionStep.new(_returning(source))
+	var starts: Array[int] = []
+	step.timeout_seconds = 0.01
+	step.fallback_timeout_seconds = 0.4
+	step.timeout_policy = GFActionStep.TimeoutPolicy.FALLBACK
+	step.use_real_time = true
+	step.fallback_action = GFCallableAction.new(
+		func() -> GFActionExecution:
+			starts.append(1)
+			return recovery
+	)
+	_enqueue(_system, step)
+	var cancel_requested: Callable = func() -> bool:
+		return writer.cancel_count == 1
+	await wait_until(cancel_requested, 1.0)
+	await get_tree().create_timer(
+		0.24,
+		true,
+		false,
+		true
+	).timeout
+	source.confirm_writes_stopped()
+	var fallback_started: Callable = func() -> bool:
+		return not starts.is_empty()
+	await wait_until(fallback_started, 1.0)
+	await get_tree().create_timer(
+		0.23,
+		true,
+		false,
+		true
+	).timeout
+	var _late_result: bool = recovery.succeed()
+	await get_tree().process_frame
+	var last: GFActionExecution = _system.call("get_last_step_result")
+	assert_not_null(last)
+	if last != null:
+		assert_eq(
+			last.get_error(),
+			"fallback_timeout"
+		)
+	var _late: bool = source.succeed()
+
+
+func test_batch_cancellation_reaches_real_tween_and_delayed_writer() -> void:
+	for early: bool in [false, true]:
+		var target: Node2D = add_child_autofree(Node2D.new())
+		var execution: GFActionExecution = GFAction.move_to(
+			target,
+			Vector2(100, 0),
+			1.0
+		).execute()
+		var batch: GFAsyncBatch = GFAsyncBatch.new()
+		batch.completion_policy = GFAsyncBatch.CompletionPolicy.ANY
+		batch.cancel_remaining_on_finish = true
+		assert_true(batch.watch_completion(execution, "move"))
+		assert_true(batch.add_item("winner"))
+		if early:
+			assert_true(batch.mark_completed("winner"))
+		else:
+			assert_true(batch.cancel(&"closed"))
+		assert_true(execution.is_cancelled())
+		assert_true(execution.has_stopped_writing())
+		target.position = Vector2(-50, 0)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		assert_eq(
+			target.position,
+			Vector2(-50, 0)
+		)
+	var writer: ControlledWriter = ControlledWriter.new()
+	var delayed: GFActionExecution = GFActionExecution.new(writer)
+	var collecting: GFAsyncBatch = GFAsyncBatch.new()
+	assert_true(collecting.watch_completion(delayed, "delayed"))
+	assert_true(collecting.cancel())
+	assert_eq(writer.cancel_count, 1)
+	assert_true(delayed.is_pending())
+	assert_false(delayed.has_stopped_writing())
+	assert_eq(
+		collecting.get_pending_count(),
+		1
+	)
+	var _ack: bool = delayed.cancel()
 
 
 func test_fallback_error_or_second_deadline_stops_queue() -> void:

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFSessionTraceUtility" path="addons/gf/standard/utilities/debug/gf_session_trace_utility.gd" module="standard" extends="GFUtility" classDigest="40d5572a75c9304842cbbd37aefc376c8001b84bc49c03c42d65aec2cc584f36">
+<class name="GFSessionTraceUtility" path="addons/gf/standard/utilities/debug/gf_session_trace_utility.gd" module="standard" extends="GFUtility" classDigest="9f951a542e205a16ae54c56a4ec6b0d1ec174d2784de794c9184c112a1fc7c24">
 	<description>GFSessionTraceUtility: 有界的运行时会话轨迹记录器。
 项目必须先显式注册通道，才能记录输入、路由、存档、网络或其他语义事件。
 轨迹只保存经过技术脱敏和字节预算约束的结构化数据，不扫描场景树、节点属性或业务状态。
@@ -453,7 +453,7 @@ Provider 必须是无参数、快速、同步且不会修改游戏状态的 Call
 			<description>清除 journal sink，并可选关闭其资源。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="param">shutdown: 是否调用 sink.shutdown()。</tag>
+				<tag name="param">shutdown: 是否排空已获授权的记录并释放接收器资源。</tag>
 				<tag name="since">10.0.0</tag>
 			</tags>
 		</member>

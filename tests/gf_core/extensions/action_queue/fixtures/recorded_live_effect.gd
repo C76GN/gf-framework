@@ -5,6 +5,16 @@ var events: Array[String] = []
 var current: RecordedAction
 var config: GFTweenActionConfig
 var properties: Array[NodePath] = []
+var delayed_stop: bool = false
+var async_pose_stop: bool = false
+var on_start: Callable
+var on_pose_stop: Callable
+var auxiliary_input: bool = false
+var releases: Array[int] = []
+
+
+func input_types() -> Dictionary:
+	return { &"auxiliary": Node } if auxiliary_input else {}
 
 
 func written_properties() -> Array[NodePath]:
@@ -16,20 +26,44 @@ func bind_target(target: Object, _inputs: Dictionary) -> GFUIMotionBinding:
 	if config != null:
 		binding.action = config.create_action(target)
 		return binding
-	current = RecordedAction.new()
+	if async_pose_stop:
+		var pose_action: DelayedPoseAction = DelayedPoseAction.new()
+		pose_action.on_pose_stop = on_pose_stop
+		current = pose_action
+	else:
+		current = RecordedAction.new()
 	current.events = events
+	if delayed_stop:
+		current.target = target as Control
+		current.on_start = on_start
+		binding.release = func(reason: GFUIMotionBinding.EndReason) -> void:
+			releases.append(reason)
 	binding.action = current
 	return binding
 
 
 class RecordedAction extends GFVisualAction:
 	var result: GFActionExecution
+	var target: Control
+	var writer: Tween
+	var on_start: Callable
 	var events: Array[String] = []
 
 
 	func execute() -> GFActionExecution:
 		events.append("start")
 		result = _begin_execution()
+		if is_instance_valid(target):
+			writer = target.create_tween()
+			writer.pause()
+			var _move: PropertyTweener = writer.tween_property(
+				target,
+				^"position:x",
+				100.0,
+				1.0
+			)
+		if on_start.is_valid():
+			on_start.call()
 		return result
 
 
@@ -43,13 +77,24 @@ class RecordedAction extends GFVisualAction:
 
 	func finish() -> void:
 		events.append("finish")
-		_confirm_success()
+		if writer == null:
+			_confirm_success()
 
 
 	func cancel() -> void:
 		events.append("cancel")
-		_confirm_cancelled()
+		if writer == null:
+			_confirm_cancelled()
 
 
 	func complete() -> void:
 		_confirm_success()
+
+
+class DelayedPoseAction extends RecordedAction:
+	var on_pose_stop: Callable
+
+	func stop_at_current_pose() -> void:
+		events.append("pose_stop")
+		if on_pose_stop.is_valid():
+			on_pose_stop.call()

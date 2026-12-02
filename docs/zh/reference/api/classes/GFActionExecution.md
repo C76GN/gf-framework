@@ -21,14 +21,13 @@
 | 方法 | [`wait`](#member-gfactionexecution-methods-wait) | `func wait() -> GFActionExecution:` |
 | 方法 | [`success`](#member-gfactionexecution-methods-success) | `static func success() -> GFActionExecution:` |
 | 方法 | [`failure`](#member-gfactionexecution-methods-failure) | `static func failure(reason: String) -> GFActionExecution:` |
-| 方法 | [`request_cancel`](#member-gfactionexecution-methods-request_cancel) | `func request_cancel(reason: StringName = &"cancelled") -> void:` |
+| 方法 | [`request_cancel`](#member-gfactionexecution-methods-request_cancel) | `func request_cancel(reason: StringName = &"cancelled", _request_metadata: Dictionary = {}) -> void:` |
 | 方法 | [`request_pause`](#member-gfactionexecution-methods-request_pause) | `func request_pause() -> void:` |
 | 方法 | [`request_resume`](#member-gfactionexecution-methods-request_resume) | `func request_resume() -> void:` |
 | 方法 | [`request_finish`](#member-gfactionexecution-methods-request_finish) | `func request_finish() -> void:` |
 | 方法 | [`confirm_writes_stopped`](#member-gfactionexecution-methods-confirm_writes_stopped) | `func confirm_writes_stopped() -> void:` |
 | 方法 | [`has_stopped_writing`](#member-gfactionexecution-methods-has_stopped_writing) | `func has_stopped_writing() -> bool:` |
 | 方法 | [`cancel_on_tree_exit`](#member-gfactionexecution-methods-cancel_on_tree_exit) | `func cancel_on_tree_exit(node: Node) -> void:` |
-| 方法 | [`_handle_token_cancel`](#member-gfactionexecution-methods-_handle_token_cancel) | `func _handle_token_cancel(reason: StringName, _token_metadata: Dictionary) -> void:` |
 
 ## 方法
 
@@ -172,7 +171,7 @@ static func failure(reason: String) -> GFActionExecution:
 - 首次版本：`unreleased`
 
 ```gdscript
-func request_cancel(reason: StringName = &"cancelled") -> void:
+func request_cancel(reason: StringName = &"cancelled", _request_metadata: Dictionary = {}) -> void:
 ```
 
 请求停止本次执行，生产者停止写入后应确认取消。
@@ -182,6 +181,11 @@ func request_cancel(reason: StringName = &"cancelled") -> void:
 | 名称 | 说明 |
 |---|---|
 | `reason` | 请求停止的原因。 |
+| `_request_metadata` | 请求方提供的上下文。动作的终态数据由实际生产者提交。 |
+
+结构：
+
+- `_request_metadata`: Dictionary，调用方定义的取消请求上下文。
 
 <a id="member-gfactionexecution-methods-request_pause"></a>
 
@@ -268,27 +272,3 @@ func cancel_on_tree_exit(node: Node) -> void:
 | 名称 | 说明 |
 |---|---|
 | `node` | 实际承载本次写入的节点。 |
-
-<a id="member-gfactionexecution-methods-_handle_token_cancel"></a>
-
-### `_handle_token_cancel`
-
-- API：`protected`
-- 首次版本：`unreleased`
-
-```gdscript
-func _handle_token_cancel(reason: StringName, _token_metadata: Dictionary) -> void:
-```
-
-外部取消令牌请求动作停止，实际写入者负责确认终态。
-
-参数：
-
-| 名称 | 说明 |
-|---|---|
-| `reason` | 原因。 |
-| `_token_metadata` | 令牌元数据。 |
-
-结构：
-
-- `_token_metadata`: Dictionary，令牌随附的项目上下文。

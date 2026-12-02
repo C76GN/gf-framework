@@ -113,7 +113,7 @@ var max_packets_per_poll: int = 64
 func adopt_peer(peer: MultiplayerPeer, options: Dictionary = {}) -> Error:
 ```
 
-接管一个已由外部 Adapter 初始化的 MultiplayerPeer。 Peer 必须已经处于 connecting 或 connected。替换现有 Peer 时，旧 Peer 会按其 ownership 关闭或仅解除借用。若释放回调已接管另一个 Peer，当前调用返回 ERR_BUSY， 保留回调提交的新 Peer，调用方继续持有本次未接管的 peer。
+接管一个已由外部 Adapter 初始化的 MultiplayerPeer。 Peer 必须已经处于 connecting 或 connected。替换现有 Peer 时，旧 Peer 会按其 ownership 关闭或仅解除借用。若释放回调已接管另一个 Peer，当前调用返回 ERR_BUSY， 保留回调提交的新 Peer，调用方继续持有本次未接管的 peer。从 Peer 的路由属性或 put_packet 回调调用此方法会返回 ERR_BUSY，调用方可在最外层 send_bytes 返回后重试。
 
 参数：
 
@@ -156,7 +156,7 @@ func take_peer() -> MultiplayerPeer:
 
 将 Peer 及其关闭责任转移给调用方。
 
-返回：原 Peer；未配置时返回 null。
+返回：当前 Peer。未配置或仍在发送时返回 null，调用方可在最外层 send_bytes 返回后重试。
 
 <a id="member-gfmultiplayerpeernetworkbackend-methods-owns_peer"></a>
 
@@ -203,7 +203,7 @@ func get_session_bootstrap() -> Dictionary:
 func disconnect_backend() -> void:
 ```
 
-断开并释放当前 Peer。 OWNED Peer 会关闭；BORROWED Peer 只解除信号和引用，由外部 Adapter 继续管理。
+断开并释放当前 Peer。 OWNED Peer 会关闭，BORROWED Peer 由外部 Adapter 继续管理。发送回调中请求关闭会等待最外层数据包返回并恢复完整路由。
 
 <a id="member-gfmultiplayerpeernetworkbackend-methods-send_bytes"></a>
 
@@ -224,7 +224,7 @@ func send_bytes( peer_id: int, bytes: PackedByteArray, options: Dictionary = {} 
 |---|---|
 | `peer_id` | 目标 peer；-1 表示广播。 |
 | `bytes` | 消息 bytes。 |
-| `options` | 支持 channel、transfer_mode 和 reliable。 |
+| `options` | channel 为本包的通道，默认 0。transfer_mode 显式覆盖本包的模式，省略时使用最外层发送前的 Peer 模式。 |
 
 返回：Godot 错误码。
 

@@ -2,7 +2,7 @@
 ##
 ## 项目可以继承该类，把 GFLogUtility 的结构化日志条目写入 JSONL、
 ## 远端采集、编辑器面板或其他自定义目标。Sink 不拥有日志工具生命周期，
-## 只响应 init/write/flush/shutdown 钩子。
+## 通过 init、write、flush_pending 和 release_resources 管理接收和关闭。
 ## [br]
 ## @api public
 ## [br]
@@ -76,8 +76,52 @@ func discard_pending() -> void:
 	pass
 
 
-## 关闭 sink 并释放内部资源。
+## 排空可交付的数据。分批输出的实现必须在每次调用接收方前重新检查授权。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param can_deliver: 可选的无参数授权检查，返回 bool。空 Callable 使用接收器自身的授权。
+func flush_pending(can_deliver: Callable = Callable()) -> void:
+	if _can_flush(can_deliver):
+		flush()
+	else:
+		discard_pending()
+
+
+## 释放由所有者托管的文件和回调。实现此钩子时不得向接收方投递数据。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+func release_resources() -> void:
+	pass
+
+
+## 排空待交付数据后释放内部资源。
 ## [br]
 ## @api public
 func shutdown() -> void:
-	pass
+	flush_pending()
+	release_resources()
+
+
+# --- 可重写钩子 / 虚方法 ---
+
+## 接收器排空前验证调用方提供的授权，只接受布尔真值。
+## [br]
+## @api protected
+## [br]
+## @since unreleased
+## [br]
+## @param can_deliver: 返回 bool 的无参数授权回调。空 Callable 使用接收器自身授权。
+## [br]
+## @return 当前是否允许继续投递。
+func _can_flush(can_deliver: Callable) -> bool:
+	if can_deliver.is_null():
+		return true
+	if not can_deliver.is_valid():
+		return false
+	var allowed: Variant = can_deliver.call()
+	return allowed is bool and allowed == true

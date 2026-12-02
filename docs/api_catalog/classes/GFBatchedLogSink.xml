@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFBatchedLogSink" path="addons/gf/standard/utilities/logging/gf_batched_log_sink.gd" module="standard" extends="GFLogSink" classDigest="33ede65fa30dc76aac153342f56c39f4ee92bdff0632dc8480c6d6c256658d81">
+<class name="GFBatchedLogSink" path="addons/gf/standard/utilities/logging/gf_batched_log_sink.gd" module="standard" extends="GFLogSink" classDigest="3ca0ed3c2e761bf2c790d2db69fd706e0e5eb45d9dafd610a3f9672c223bb3b4">
 	<description>GFBatchedLogSink: 结构化日志批量转发 sink。
 该 sink 只负责清洗、缓冲和分批，把获准发送的批次交给项目指定的接收方。
 它不绑定任何远端服务、HTTP 协议或业务字段。</description>
@@ -104,12 +104,21 @@
 				<tag name="api">public</tag>
 			</tags>
 		</member>
-		<member kind="method" name="shutdown">
-			<signature>func shutdown() -&gt; void:</signature>
-			<description>关闭 sink，并在同步发送持续取得进展时排空全部批次。</description>
+		<member kind="method" name="flush_pending">
+			<signature>func flush_pending(can_deliver: Callable = Callable()) -&gt; void:</signature>
+			<description>在授权有效且同步发送持续取得进展时排空批次。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="since">11.0.0</tag>
+				<tag name="param">can_deliver: 每个批次调用接收方前重新检查的授权。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="release_resources">
+			<signature>func release_resources() -&gt; void:</signature>
+			<description>释放发送回调和授权，保留已授权排空失败后的待处理数量。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="discard_pending">

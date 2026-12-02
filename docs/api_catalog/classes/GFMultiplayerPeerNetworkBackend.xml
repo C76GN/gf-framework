@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFMultiplayerPeerNetworkBackend" path="addons/gf/extensions/network/backends/gf_multiplayer_peer_network_backend.gd" module="extensions/network" extends="GFNetworkBackend" classDigest="515172f76f8f3e3ea98d751b97852810c31b9a75b13574e918e7e566c7e2b7b4">
+<class name="GFMultiplayerPeerNetworkBackend" path="addons/gf/extensions/network/backends/gf_multiplayer_peer_network_backend.gd" module="extensions/network" extends="GFNetworkBackend" classDigest="125a8ac4002f0f7fd6e7af69bdda5caf5008f7c9ca231b79fb5c1351ba5dae6c">
 	<description>GFMultiplayerPeerNetworkBackend: 可接管外部 MultiplayerPeer 的通用网络后端。
 平台 Adapter 负责通过 Steam、小游戏或其他 SDK 创建 `MultiplayerPeer`，本类只负责
 GF bytes 边界、轮询、连接事件和所有权。它不依赖任何第三方 SDK 类型。</description>
@@ -65,7 +65,7 @@ GF bytes 边界、轮询、连接事件和所有权。它不依赖任何第三�
 			<description>接管一个已由外部 Adapter 初始化的 MultiplayerPeer。
 Peer 必须已经处于 connecting 或 connected。替换现有 Peer 时，旧 Peer 会按其
 ownership 关闭或仅解除借用。若释放回调已接管另一个 Peer，当前调用返回 ERR_BUSY，
-保留回调提交的新 Peer，调用方继续持有本次未接管的 peer。</description>
+保留回调提交的新 Peer，调用方继续持有本次未接管的 peer。从 Peer 的路由属性或 put_packet 回调调用此方法会返回 ERR_BUSY，调用方可在最外层 send_bytes 返回后重试。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">peer: 外部创建的 MultiplayerPeer。</tag>
@@ -91,7 +91,7 @@ Backend 独占 Peer 数据面。需要交给 SceneMultiplayer 时先使用 `take
 			<description>将 Peer 及其关闭责任转移给调用方。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="return">原 Peer；未配置时返回 null。</tag>
+				<tag name="return">当前 Peer。未配置或仍在发送时返回 null，调用方可在最外层 send_bytes 返回后重试。</tag>
 				<tag name="since">10.0.0</tag>
 			</tags>
 		</member>
@@ -117,7 +117,7 @@ Backend 独占 Peer 数据面。需要交给 SceneMultiplayer 时先使用 `take
 		<member kind="method" name="disconnect_backend">
 			<signature>func disconnect_backend() -&gt; void:</signature>
 			<description>断开并释放当前 Peer。
-OWNED Peer 会关闭；BORROWED Peer 只解除信号和引用，由外部 Adapter 继续管理。</description>
+OWNED Peer 会关闭，BORROWED Peer 由外部 Adapter 继续管理。发送回调中请求关闭会等待最外层数据包返回并恢复完整路由。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="since">10.0.0</tag>
@@ -130,7 +130,7 @@ OWNED Peer 会关闭；BORROWED Peer 只解除信号和引用，由外部 Adapte
 				<tag name="api">public</tag>
 				<tag name="param">peer_id: 目标 peer；-1 表示广播。</tag>
 				<tag name="param">bytes: 消息 bytes。</tag>
-				<tag name="param">options: 支持 channel、transfer_mode 和 reliable。</tag>
+				<tag name="param">options: channel 为本包的通道，默认 0。transfer_mode 显式覆盖本包的模式，省略时使用最外层发送前的 Peer 模式。</tag>
 				<tag name="return">Godot 错误码。</tag>
 				<tag name="schema">options: Dictionary generic MultiplayerPeer send options.</tag>
 				<tag name="since">10.0.0</tag>

@@ -9,7 +9,7 @@
 - 类别：协议与扩展点 (`protocol`)
 - 首次版本：`3.17.0`
 
-日志输出 sink 基类。 项目可以继承该类，把 GFLogUtility 的结构化日志条目写入 JSONL、 远端采集、编辑器面板或其他自定义目标。Sink 不拥有日志工具生命周期， 只响应 init/write/flush/shutdown 钩子。
+日志输出 sink 基类。 项目可以继承该类，把 GFLogUtility 的结构化日志条目写入 JSONL、 远端采集、编辑器面板或其他自定义目标。Sink 不拥有日志工具生命周期， 通过 init、write、flush_pending 和 release_resources 管理接收和关闭。
 
 ## 成员概览
 
@@ -21,7 +21,10 @@
 | 方法 | [`tick`](#member-gflogsink-methods-tick) | `func tick(_delta: float) -> void:` |
 | 方法 | [`flush`](#member-gflogsink-methods-flush) | `func flush() -> void:` |
 | 方法 | [`discard_pending`](#member-gflogsink-methods-discard_pending) | `func discard_pending() -> void:` |
+| 方法 | [`flush_pending`](#member-gflogsink-methods-flush_pending) | `func flush_pending(can_deliver: Callable = Callable()) -> void:` |
+| 方法 | [`release_resources`](#member-gflogsink-methods-release_resources) | `func release_resources() -> void:` |
 | 方法 | [`shutdown`](#member-gflogsink-methods-shutdown) | `func shutdown() -> void:` |
+| 方法 | [`_can_flush`](#member-gflogsink-methods-_can_flush) | `func _can_flush(can_deliver: Callable) -> bool:` |
 
 ## 方法
 
@@ -128,6 +131,38 @@ func discard_pending() -> void:
 
 撤权时释放尚未交付的记录，不调用发送方。有缓冲的接收器应实现此操作。
 
+<a id="member-gflogsink-methods-flush_pending"></a>
+
+### `flush_pending`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func flush_pending(can_deliver: Callable = Callable()) -> void:
+```
+
+排空可交付的数据。分批输出的实现必须在每次调用接收方前重新检查授权。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `can_deliver` | 可选的无参数授权检查，返回 bool。空 Callable 使用接收器自身的授权。 |
+
+<a id="member-gflogsink-methods-release_resources"></a>
+
+### `release_resources`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func release_resources() -> void:
+```
+
+释放由所有者托管的文件和回调。实现此钩子时不得向接收方投递数据。
+
 <a id="member-gflogsink-methods-shutdown"></a>
 
 ### `shutdown`
@@ -138,4 +173,25 @@ func discard_pending() -> void:
 func shutdown() -> void:
 ```
 
-关闭 sink 并释放内部资源。
+排空待交付数据后释放内部资源。
+
+<a id="member-gflogsink-methods-_can_flush"></a>
+
+### `_can_flush`
+
+- API：`protected`
+- 首次版本：`unreleased`
+
+```gdscript
+func _can_flush(can_deliver: Callable) -> bool:
+```
+
+接收器排空前验证调用方提供的授权，只接受布尔真值。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `can_deliver` | 返回 bool 的无参数授权回调。空 Callable 使用接收器自身授权。 |
+
+返回：当前是否允许继续投递。

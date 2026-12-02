@@ -252,12 +252,13 @@ func flush() -> void:
 		_has_unflushed_data = false
 
 
-## 关闭文件句柄。
+## 关闭本地文件并移除活动文件登记。
 ## [br]
 ## @api public
-func shutdown() -> void:
+## [br]
+## @since unreleased
+func release_resources() -> void:
 	if _file != null:
-		flush()
 		for index: int in range(
 			_active_files.size() - 1,
 			-1,

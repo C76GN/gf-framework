@@ -56,6 +56,11 @@ extends GFLogSink
 ## @api private
 var _sender: Callable
 
+## 发送回调可以同步请求刷新；当前批次返回后再继续排空。
+## [br]
+## @api private
+var _sending: bool = false
+
 ## 只允许当前接收方处理 log_batch 用途。
 ## [br]
 ## @api private
@@ -204,6 +209,8 @@ func tick(delta: float) -> void:
 ## [br]
 ## @api public
 func flush() -> void:
+	if _sending:
+		return
 	if not _is_authorized():
 		discard_pending()
 		return
@@ -233,7 +240,9 @@ func flush() -> void:
 		"dropped_count": _dropped_count,
 	}
 	var accepted_grant: GFReportDeliveryGrant = _grant
+	_sending = true
 	var send_result: Variant = _sender.call(payload.duplicate(true))
+	_sending = false
 	if _grant != accepted_grant or not _is_authorized():
 		return
 	if not (send_result is Dictionary):
@@ -279,19 +288,34 @@ func flush() -> void:
 	_last_error = ""
 
 
-## 关闭 sink，并在同步发送持续取得进展时排空全部批次。
+## 在授权有效且同步发送持续取得进展时排空批次。
 ## [br]
 ## @api public
 ## [br]
-## @since 11.0.0
-func shutdown() -> void:
+## @since unreleased
+## [br]
+## @param can_deliver: 每个批次调用接收方前重新检查的授权。
+func flush_pending(can_deliver: Callable = Callable()) -> void:
 	var remaining_attempt_budget: int = _queue.size() + 1
 	while not _queue.is_empty() and remaining_attempt_budget > 0:
+		if not _can_flush(can_deliver):
+			discard_pending()
+			return
 		var pending_before_flush: int = _queue.size()
 		flush()
 		remaining_attempt_budget -= 1
 		if _queue.size() >= pending_before_flush:
 			break
+
+
+## 释放发送回调和授权，保留已授权排空失败后的待处理数量。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+func release_resources() -> void:
+	_sender = Callable()
+	_grant = null
 
 
 ## 撤权后丢弃尚未发送的批次。

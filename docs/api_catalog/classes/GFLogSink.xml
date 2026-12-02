@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFLogSink" path="addons/gf/standard/utilities/logging/gf_log_sink.gd" module="standard" extends="RefCounted" classDigest="f37afd8ed73d46c9d7ac1487cb1633111715ee4b71eca0b2e9d17c7eba8f9720">
+<class name="GFLogSink" path="addons/gf/standard/utilities/logging/gf_log_sink.gd" module="standard" extends="RefCounted" classDigest="bac5febe517acf9bfcdcb0ce4ee69724e13aa9f3327caea8f6a13dd781dadbe7">
 	<description>GFLogSink: 日志输出 sink 基类。
 项目可以继承该类，把 GFLogUtility 的结构化日志条目写入 JSONL、
 远端采集、编辑器面板或其他自定义目标。Sink 不拥有日志工具生命周期，
-只响应 init/write/flush/shutdown 钩子。</description>
+通过 init、write、flush_pending 和 release_resources 管理接收和关闭。</description>
 	<tags>
 		<tag name="api">public</tag>
 		<tag name="category">protocol</tag>
@@ -66,11 +66,38 @@
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
-		<member kind="method" name="shutdown">
-			<signature>func shutdown() -&gt; void:</signature>
-			<description>关闭 sink 并释放内部资源。</description>
+		<member kind="method" name="flush_pending">
+			<signature>func flush_pending(can_deliver: Callable = Callable()) -&gt; void:</signature>
+			<description>排空可交付的数据。分批输出的实现必须在每次调用接收方前重新检查授权。</description>
 			<tags>
 				<tag name="api">public</tag>
+				<tag name="param">can_deliver: 可选的无参数授权检查，返回 bool。空 Callable 使用接收器自身的授权。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="release_resources">
+			<signature>func release_resources() -&gt; void:</signature>
+			<description>释放由所有者托管的文件和回调。实现此钩子时不得向接收方投递数据。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="shutdown">
+			<signature>func shutdown() -&gt; void:</signature>
+			<description>排空待交付数据后释放内部资源。</description>
+			<tags>
+				<tag name="api">public</tag>
+			</tags>
+		</member>
+		<member kind="method" name="_can_flush">
+			<signature>func _can_flush(can_deliver: Callable) -&gt; bool:</signature>
+			<description>接收器排空前验证调用方提供的授权，只接受布尔真值。</description>
+			<tags>
+				<tag name="api">protected</tag>
+				<tag name="param">can_deliver: 返回 bool 的无参数授权回调。空 Callable 使用接收器自身授权。</tag>
+				<tag name="return">当前是否允许继续投递。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 	</methods>

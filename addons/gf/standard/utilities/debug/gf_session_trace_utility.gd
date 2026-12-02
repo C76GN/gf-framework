@@ -1350,7 +1350,7 @@ func flush_journal() -> void:
 ## [br]
 ## @since 10.0.0
 ## [br]
-## @param shutdown: 是否调用 sink.shutdown()。
+## @param shutdown: 是否排空已获授权的记录并释放接收器资源。
 func clear_journal_sink(shutdown: bool = false) -> void:
 	var sink: GFLogSink = _journal_sink
 	var grant: GFReportDeliveryGrant = _journal_grant
@@ -2043,11 +2043,14 @@ func _finalize_journal_sink(
 		return
 	_journal_callback_active = true
 	if grant != null and grant.allows(sink.write, &"session_trace"):
-		sink.flush()
-		if shutdown and grant.allows(sink.write, &"session_trace"):
-			sink.shutdown()
-	else:
+		if shutdown:
+			sink.flush_pending(grant.allows.bind(sink.write, &"session_trace"))
+		else:
+			sink.flush()
+	if grant == null or not grant.allows(sink.write, &"session_trace"):
 		sink.discard_pending()
+	if shutdown:
+		sink.release_resources()
 	_finish_journal_callback()
 
 

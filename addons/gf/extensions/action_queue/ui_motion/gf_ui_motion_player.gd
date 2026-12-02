@@ -126,6 +126,16 @@ var _busy: bool = false
 ## @api private
 var _cancel_pending: bool = false
 
+## 启动关闭后保留终态原因，直到所有属性可以交接。
+## [br]
+## @api private
+var _closing_reason: int = -1
+
+## 本次播放尚未停止的写入和离场移交。
+## [br]
+## @api private
+var _retirement: _Retirement
+
 ## 保留最近一次调用的校验结果。
 ## [br]
 ## @api private
@@ -150,7 +160,10 @@ func _process(delta: float) -> void:
 
 
 func _exit_tree() -> void:
-	cancel()
+	if _active:
+		_busy = true
+		_close(GFUIMotionBinding.EndReason.CANCELLED)
+		_busy = false
 
 
 # --- 公共方法 ---
@@ -255,7 +268,11 @@ func play_transition(
 ## [br]
 ## @since unreleased
 func pause() -> void:
-	if _busy or not _active:
+	if (
+		_busy
+		or not _active
+		or _closing_reason >= 0
+	):
 		return
 	set_process(false)
 	_control_actions(true)
@@ -267,7 +284,11 @@ func pause() -> void:
 ## [br]
 ## @since unreleased
 func resume() -> void:
-	if _busy or not _active:
+	if (
+		_busy
+		or not _active
+		or _closing_reason >= 0
+	):
 		return
 	var current: Array[_Lane] = _lanes
 	_control_actions(false)
@@ -359,7 +380,7 @@ func is_active() -> bool:
 ## [br]
 ## @since unreleased
 func can_seek() -> bool:
-	if _forward_only:
+	if _forward_only or _closing_reason >= 0:
 		return false
 	for lane: _Lane in _lanes:
 		if lane._binding != null and lane._binding.action != null:
@@ -435,7 +456,7 @@ func _play(
 	outgoing: Control,
 	release: Callable
 ) -> Error:
-	if _busy:
+	if _busy or _closing_reason >= 0:
 		return ERR_BUSY
 	if not is_inside_tree():
 		_diagnostic = "播放器需要先进入场景树"
@@ -460,9 +481,20 @@ func _play(
 			if _cancel_pending:
 				cancel()
 			return ERR_BUSY
+	for lane: _Lane in prepared:
+		if not _can_claim(lane, true):
+			_busy = false
+			if _cancel_pending:
+				cancel()
+			return ERR_BUSY
 	if _active:
 		_close(GFUIMotionBinding.EndReason.CANCELLED, true)
+		if _active:
+			_busy = false
+			return ERR_BUSY
 	_lanes = prepared
+	_retirement = _Retirement.new()
+	_retirement._player = self
 	_release_outgoing = release
 	_outgoing_end = 0.0
 	_forward_only = release.is_valid()
@@ -475,6 +507,7 @@ func _play(
 	_arrived = false
 	_cancel_pending = false
 	_active = true
+	var bind_error: Error = ERR_CANT_CREATE
 	for lane: _Lane in _lanes:
 		if not _available(lane._target):
 			_diagnostic = "绑定期间目标已退出场景或释放"
@@ -508,7 +541,8 @@ func _play(
 			lane._restore_outgoing = lane._target == outgoing or outgoing.is_ancestor_of(lane._target as Node)
 		if not lane._paths.is_empty():
 			# 上一条租约的结束通知可能同步启动了另一个播放器。
-			if not _can_claim(lane):
+			if not _can_claim(lane, true):
+				bind_error = ERR_BUSY
 				break
 			if not lane._target.has_meta(_SCOPE_META):
 				lane._target.set_meta(
@@ -540,7 +574,7 @@ func _play(
 	_busy = false
 	if not _diagnostic.is_empty() or _cancel_pending:
 		cancel()
-		return ERR_CANT_CREATE
+		return bind_error
 	set_process(not paused)
 	_update(
 		0.0,
@@ -684,7 +718,7 @@ func _compile(
 ## 注意跨播放器接管只在当前旧持有者没有执行用户回调时发生。
 ## [br]
 ## @api private
-func _can_claim(lane: _Lane) -> bool:
+func _can_claim(lane: _Lane, prepare: bool = false) -> bool:
 	if lane._paths.is_empty() or not lane._target.has_meta(_SCOPE_META):
 		return true
 	var scope: GFTweenReplacementScope = lane._target.get_meta(_SCOPE_META)
@@ -694,18 +728,30 @@ func _can_claim(lane: _Lane) -> bool:
 		true
 	):
 		var owned: _Lane = holder as _Lane
-		if owned != null and owned._player == self:
-			continue
 		if (
-			not take_over_properties
-			or owned == null
-			or owned._player._busy
+			owned == null
+			or owned._retired
+			or not is_instance_valid(owned._player)
 		):
+			_diagnostic = "轨道 %d 的旧写入尚未释放" % lane._track_index
+			return false
+		if owned._player == self:
+			continue
+		if (not take_over_properties or owned._player._busy):
 			_diagnostic = "轨道 %d 的属性已由另一播放器占用" % lane._track_index
 			return false
-		if owned._action_running and not owned._pose_stop().is_valid():
+		if owned._execution == null or owned._execution.has_stopped_writing():
+			continue
+		if not owned._pose_stop().is_valid():
 			_diagnostic = "轨道 %d 的实播动作不支持按当前姿态交接" % lane._track_index
 			return false
+
+		if prepare:
+			var lease: int = owned.detach_replacement(owned._lease)
+			owned.notify_replaced(lease)
+			if not owned._released:
+				_diagnostic = "轨道 %d 的旧动作正在停止写入" % lane._track_index
+				return false
 	return true
 
 
@@ -752,7 +798,11 @@ func _update(
 	dispatch: bool,
 	immediate: bool
 ) -> void:
-	if not _active or _busy:
+	if (
+		not _active
+		or _busy
+		or _closing_reason >= 0
+	):
 		return
 	_busy = true
 	_elapsed = seconds
@@ -827,30 +877,32 @@ func _dispatch(seconds: float) -> void:
 			lane._triggered = true
 			var action: GFVisualAction = lane._binding.action if lane._binding != null else null
 			if action != null:
+				lane._starting = true
 				var execution: GFActionExecution = _ACTION_STEP_RUN.launch(
 					action,
 					null,
 					Callable(),
 					false
 				)
-				if execution.is_failed() or execution.is_cancelled():
-					_cancel_pending = true
-					return
-				if _cancel_pending or lane._retired:
-					execution.request_cancel(&"replaced")
+				lane._execution = execution
+				lane._starting = false
+				if lane._retired:
+					lane._control_release()
 					return
 				if execution.is_pending():
 					lane._action_running = true
-					lane._execution = execution
-					lane._completion = execution.completed
 					lane._on_completion = _on_action_settled.bind(lane)
-					var _connected: Error = lane._completion.connect(lane._on_completion) as Error
+					var _connected: Error = execution.completed.connect(lane._on_completion) as Error
+				if execution.is_failed() or execution.is_cancelled():
+					_cancel_pending = true
+				if _cancel_pending:
+					return
 			if not lane._cue.is_empty() and not _cancel_pending:
 				cue_reached.emit(lane._cue, lane._target)
 		if _cancel_pending:
 			return
 		if lane._action_running and seconds >= lane._start + lane._span:
-			lane._execution.request_finish()
+			lane._request_finish()
 		if _cancel_pending:
 			return
 	if not _arrived and seconds >= _arrival:
@@ -858,24 +910,20 @@ func _dispatch(seconds: float) -> void:
 		page_entered.emit()
 
 
-## 主动终止和项目自然完成共享解绑路径，短动作只结算一次。
-## [br]
-## @api private
-func _disarm_action(lane: _Lane) -> void:
-	lane._action_running = false
-	if not lane._completion.is_null() and lane._completion.is_connected(lane._on_completion):
-		lane._completion.disconnect(lane._on_completion)
-	lane._completion = Signal()
-	lane._execution = null
-	lane._on_completion = Callable()
-
-
 ## 取消或完成只交接本次绑定拥有的资源。钩子执行期间拒绝同步替换。
 ## [br]
 ## @api private
 func _close(reason: GFUIMotionBinding.EndReason, replacing: bool = false) -> void:
+	if (
+		_closing_reason >= 0
+		and (
+			_closing_reason == reason
+			or reason != GFUIMotionBinding.EndReason.CANCELLED
+		)
+	):
+		return
+	_closing_reason = reason
 	set_process(false)
-	_active = false
 	for i: int in range(
 		_lanes.size() - 1,
 		-1,
@@ -886,8 +934,24 @@ func _close(reason: GFUIMotionBinding.EndReason, replacing: bool = false) -> voi
 			lane,
 			GFUIMotionBinding.EndReason.CANCELLED if lane._restore_outgoing else reason
 		)
-	_lanes.clear()
 	_return_outgoing()
+	if _cancel_pending and _closing_reason != GFUIMotionBinding.EndReason.CANCELLED:
+		_close(GFUIMotionBinding.EndReason.CANCELLED, replacing)
+	else:
+		_finish_close(replacing)
+
+
+## 所有轨道交回写入权后，才对外发布本轮结束。
+## [br]
+## @api private
+func _finish_close(replacing: bool = false) -> void:
+	if _closing_reason < 0 or _retirement._has_pending():
+		return
+	var reason: GFUIMotionBinding.EndReason = _closing_reason as GFUIMotionBinding.EndReason
+	_closing_reason = -1
+	_active = false
+	_lanes = []
+	_retirement = null
 	_cancel_pending = false
 	if not replacing:
 		_busy = false
@@ -901,15 +965,23 @@ func _return_outgoing() -> void:
 	var callback: Callable = _release_outgoing
 	_release_outgoing = Callable()
 	if callback.is_valid():
-		callback.call()
+		_retirement._return_outgoing(callback)
 
 
 ## 精确解除当前轨道的写入权、退出监听和临时操作。
 ## [br]
 ## @api private
 func _release_lane(lane: _Lane, reason: GFUIMotionBinding.EndReason) -> void:
-	if lane._retired:
+	if lane._released:
 		return
+	_retire_inputs(lane)
+	_retirement._retire(lane, reason)
+
+
+## 停止采样和监听输入；实际绑定由独立的清理对象释放。
+## [br]
+## @api private
+func _retire_inputs(lane: _Lane) -> void:
 	lane._retired = true
 	for source: Variant in lane._nodes:
 		if not is_instance_valid(source) or not _guards.has(source):
@@ -921,31 +993,6 @@ func _release_lane(lane: _Lane, reason: GFUIMotionBinding.EndReason) -> void:
 			var _erased: bool = _guards.erase(node)
 			node.tree_exiting.disconnect(_on_target_exiting.bind(node))
 	lane._nodes.clear()
-	if lane._binding != null:
-		if lane._action_running:
-			var execution: GFActionExecution = lane._execution
-			_disarm_action(lane)
-			var stop: Callable = lane._pose_stop() if reason == GFUIMotionBinding.EndReason.REPLACED else Callable()
-			if stop.is_valid():
-				stop.call()
-			elif reason in [GFUIMotionBinding.EndReason.CANCELLED, GFUIMotionBinding.EndReason.REPLACED]:
-				execution.request_cancel(&"retired")
-			else:
-				execution.request_finish()
-		if is_instance_valid(lane._target) and lane._binding.release.is_valid():
-			lane._binding.release.call(reason)
-		lane._binding = null
-	if lane._scope != null:
-		lane._scope.release(lane, lane._lease)
-		if (
-			is_instance_valid(lane._target)
-			and lane._scope.get_active_count() == 0
-			and lane._target.has_meta(_SCOPE_META)
-			and lane._target.get_meta(_SCOPE_META) == lane._scope
-		):
-			lane._target.remove_meta(_SCOPE_META)
-		lane._scope = null
-	lane._target = null
 
 
 ## 仅监听效果真正引用的输入与目标，按节点共用一个连接。
@@ -981,7 +1028,7 @@ func _available(object: Variant) -> bool:
 func _control_actions(paused: bool) -> void:
 	_busy = true
 	for lane: _Lane in _lanes:
-		if lane._action_running:
+		if not lane._retired and lane._action_running:
 			if paused:
 				lane._execution.request_pause()
 			else:
@@ -1001,9 +1048,10 @@ func _control_actions(paused: bool) -> void:
 func _on_action_settled(completion: GFAsyncCompletion, lane: _Lane) -> void:
 	if lane._execution != completion:
 		return
-	_disarm_action(lane)
-	if not completion.is_successful():
-		cancel()
+	lane._action_running = false
+	if not completion.is_successful() and not lane._pose_stopping:
+		if not lane._retired or lane._release_reason in [GFUIMotionBinding.EndReason.FINISHED, GFUIMotionBinding.EndReason.COMPLETED]:
+			cancel()
 
 
 ## 已用完的节点可先退出，仍在使用的目标提前退出则中断会话。
@@ -1016,6 +1064,7 @@ func _on_target_exiting(node: Node) -> void:
 			_elapsed < lane._start + lane._span
 			or not lane._triggered
 			or lane._action_running
+			or lane._starting
 		):
 			cancel()
 			return
@@ -1084,6 +1133,26 @@ class _Lane extends RefCounted:
 	## @api private
 	var _retired: bool = false
 
+	## 绑定和属性租约已经实际释放。
+	## [br]
+	## @api private
+	var _released: bool = false
+
+	## 轨道向生产者请求的退出方式。
+	## [br]
+	## @api private
+	var _release_reason: int = -1
+
+	## 本轮已向动作请求到达终点。
+	## [br]
+	## @api private
+	var _finish_requested: bool = false
+
+	## 本轮已请求保留当前姿态交接。
+	## [br]
+	## @api private
+	var _pose_stopping: bool = false
+
 	## 该轨道仍依赖退场面板。
 	## [br]
 	## @api private
@@ -1149,15 +1218,15 @@ class _Lane extends RefCounted:
 	## @api private
 	var _action_running: bool = false
 
+	## 已进入动作启动钩子，尚未接到本轮句柄。
+	## [br]
+	## @api private
+	var _starting: bool = false
+
 	## 项目本次执行返回的独立句柄。
 	## [br]
 	## @api private
 	var _execution: GFActionExecution
-
-	## 用来解除本次结果订阅的通知。
-	## [br]
-	## @api private
-	var _completion: Signal
 
 	## 连接使用的可调用对象，退出时按同一身份解除。
 	## [br]
@@ -1183,8 +1252,11 @@ class _Lane extends RefCounted:
 			return 0
 		_player._busy = true
 		_player._forward_only = true
-		_player._release_lane(self, GFUIMotionBinding.EndReason.REPLACED)
-		_player._busy = false
+		var retirement: _Retirement = _player._retirement
+		_player._retire_inputs(self)
+		retirement._retire(self, GFUIMotionBinding.EndReason.REPLACED)
+		if is_instance_valid(_player):
+			_player._busy = false
 		return lease
 
 
@@ -1204,6 +1276,8 @@ class _Lane extends RefCounted:
 				return
 		_player._busy = true
 		_player._close(GFUIMotionBinding.EndReason.REPLACED)
+		if is_instance_valid(_player):
+			_player._busy = false
 
 
 	# --- 私有/辅助方法 ---
@@ -1214,3 +1288,202 @@ class _Lane extends RefCounted:
 	func _pose_stop() -> Callable:
 		var stop: Callable = Callable(_binding.action, &"stop_at_current_pose")
 		return stop if stop.is_valid() and stop.get_argument_count() == 0 else Callable()
+
+
+	## 每个执行只接收一次终点请求。
+	## [br]
+	## @api private
+	func _request_finish() -> void:
+		if not _finish_requested:
+			_finish_requested = true
+			_execution.request_finish()
+
+
+	## 在保留当前姿态的同时停止旧写入。
+	## [br]
+	## @api private
+	func _request_pose_stop() -> void:
+		if not _pose_stopping:
+			_pose_stopping = true
+			_pose_stop().call()
+
+
+	## 请求生产者按轨道退出方式停止，取消可以接管先前的结束请求。
+	## [br]
+	## @api private
+	func _request_release(reason: GFUIMotionBinding.EndReason) -> void:
+		if (
+			_release_reason >= 0
+			and (
+				reason != GFUIMotionBinding.EndReason.CANCELLED
+				or _release_reason == reason
+			)
+		):
+			return
+		_release_reason = reason
+		_control_release()
+
+
+	## 将本轮退出意图施加到实际返回的执行句柄。
+	## [br]
+	## @api private
+	func _control_release() -> void:
+		if _execution == null or not _execution.is_pending():
+			return
+		if _release_reason == GFUIMotionBinding.EndReason.REPLACED and _pose_stop().is_valid():
+			_request_pose_stop()
+		elif _release_reason in [GFUIMotionBinding.EndReason.CANCELLED, GFUIMotionBinding.EndReason.REPLACED]:
+			_execution.request_cancel(&"retired")
+		else:
+			_request_finish()
+
+
+	## 生产者确认不再写入后，释放绑定和属性登记。
+	## [br]
+	## @api private
+	func _release_if_ready() -> bool:
+		if _released:
+			return true
+		if _starting:
+			return false
+		if _execution != null:
+			if not _execution.has_stopped_writing():
+				return false
+			if _execution.is_pending() and _release_reason in [GFUIMotionBinding.EndReason.FINISHED, GFUIMotionBinding.EndReason.COMPLETED]:
+				return false
+			if _on_completion.is_valid() and _execution.completed.is_connected(_on_completion):
+				_execution.completed.disconnect(_on_completion)
+			_execution = null
+		_on_completion = Callable()
+		_released = true
+		if _binding != null:
+			if is_instance_valid(_target) and _binding.release.is_valid():
+				_binding.release.call(_release_reason)
+			_binding = null
+		if _scope != null:
+			_scope.release(self, _lease)
+			if (
+				is_instance_valid(_target)
+				and _scope.get_active_count() == 0
+				and _target.has_meta(_SCOPE_META)
+				and _target.get_meta(_SCOPE_META) == _scope
+			):
+				_target.remove_meta(_SCOPE_META)
+			_scope = null
+		_target = null
+		return true
+
+
+## 接管已请求停止的轨道，播放器离树后仍履行属性与页面交接。
+## [br]
+## @api private
+class _Retirement extends RefCounted:
+
+
+	# --- 私有变量 ---
+
+	## 原播放器可能先于写入者销毁。
+	## [br]
+	## @api private
+	var _player: GFUIMotionPlayer
+
+	## 等待生产者确认的轨道。
+	## [br]
+	## @api private
+	var _pending: Array[_Lane] = []
+
+	## 离场轨道释放后归还页面。
+	## [br]
+	## @api private
+	var _outgoing: Callable
+
+	## 轮询期间由场景树持有本次清理。
+	## [br]
+	## @api private
+	var _clock: SceneTree
+
+
+	# --- 私有/辅助方法 ---
+
+	## 在生产者钩子运行前接手绑定，项目销毁播放器时仍能完成清理。
+	## [br]
+	## @api private
+	func _retire(lane: _Lane, reason: GFUIMotionBinding.EndReason) -> void:
+		if (
+			lane._starting
+			or (
+				lane._execution != null
+				and not lane._execution.has_stopped_writing()
+			)
+		):
+			_watch(lane)
+		lane._request_release(reason)
+		if lane._release_if_ready():
+			_pending.erase(lane)
+			_stop_if_idle()
+		else:
+			_watch(lane)
+
+
+	## 最后一条轨道退出后撤销场景树引用。
+	## [br]
+	## @api private
+	func _stop_if_idle() -> void:
+		if _pending.is_empty() and _clock != null:
+			_clock.process_frame.disconnect(_on_frame.bind(self))
+			_clock = null
+
+
+	## 保有待释放的执行和绑定。
+	## [br]
+	## @api private
+	func _watch(lane: _Lane) -> void:
+		if not _pending.has(lane):
+			_pending.append(lane)
+		if _clock == null:
+			_clock = Engine.get_main_loop() as SceneTree
+			var _connected: Error = _clock.process_frame.connect(_on_frame.bind(self)) as Error
+
+
+	## 报告是否还有写入者持有租约。
+	## [br]
+	## @api private
+	func _has_pending() -> bool:
+		return not _pending.is_empty()
+
+
+	## 离场轨道均已释放时调用页面交接。
+	## [br]
+	## @api private
+	func _return_outgoing(callback: Callable) -> void:
+		_outgoing = callback
+		for lane: _Lane in _pending:
+			if lane._uses_outgoing:
+				return
+		_outgoing = Callable()
+		callback.call()
+
+
+	# --- 信号处理函数 ---
+
+	## 等待实际停止写入，独立于播放器节点的寿命。
+	## [br]
+	## @api private
+	func _on_frame(_keep_alive: _Retirement) -> void:
+		var current_player: bool = is_instance_valid(_player) and _player._retirement == self
+		if current_player and _player._busy:
+			return
+		if current_player:
+			_player._busy = true
+		for lane: _Lane in _pending.duplicate():
+			if lane._release_if_ready():
+				_pending.erase(lane)
+		if _outgoing.is_valid():
+			_return_outgoing(_outgoing)
+		_stop_if_idle()
+		if is_instance_valid(_player) and _player._retirement == self:
+			_player._busy = false
+			if _player._cancel_pending:
+				_player.cancel()
+			if is_instance_valid(_player) and _player._retirement == self:
+				_player._finish_close()

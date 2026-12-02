@@ -874,7 +874,7 @@ func clear_journal_sink(shutdown: bool = false) -> void:
 
 | 名称 | 说明 |
 |---|---|
-| `shutdown` | 是否调用 sink.shutdown()。 |
+| `shutdown` | 是否排空已获授权的记录并释放接收器资源。 |
 
 <a id="member-gfsessiontraceutility-methods-get_events"></a>
 

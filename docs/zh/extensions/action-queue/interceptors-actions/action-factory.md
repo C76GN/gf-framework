@@ -34,7 +34,7 @@ q_sys.enqueue(GFAction.sequence([
 ]))
 ```
 
-`GFAction.parallel()` 会等待所有需要等待的子动作。只需要等待最先完成分支时，可以使用 `GFAction.race(actions, cancel_remaining)`；`cancel_remaining` 默认为 `true`，用于在动作组完成后取消仍在等待的子动作。
+`GFAction.parallel(actions)` 等待全部分支。`GFAction.race(actions)` 取第一个进入终态的分支，默认请求取消其余执行。需要让其余分支继续运行时，由页面或系统持有一个 `GFActionExecutionOwner`，传入 `GFAction.race(actions, owner)`，并在该页面或系统退出时调用 `owner.close()`。
 
 `GFAction` 也提供 `tween_by()`、`move_by()`、`scale_to()`、`scale_by()`、`rotate_to()`、`rotate_by()`、`fade_by()`、`colorize()`、`shader_parameter()`、`set_property()`、`show()`、`hide()` 和 `remove_node()` 等便捷工厂。
 

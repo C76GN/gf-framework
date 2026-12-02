@@ -111,5 +111,6 @@ static func start(
 		source,
 		step,
 		owner,
-		architecture
+		architecture,
+		active
 	)

@@ -33,6 +33,9 @@
 
 ### 🐛 Bug 修复 (Fixed)
 
+- 动作队列在暂停或启动回调中可结束当前步骤。批处理向生产者请求取消并报告尚未确认的条目。UI 等旧写入者停写后交接属性，等待停写和执行兜底共用一次恢复预算。[动作编排](extensions/action-queue/visual-actions/enqueue-fire-and-forget.md)
+- 自定义 MultiplayerPeer 同步嵌套发送时，各数据包保留各自的目标、通道和传输模式。会话轨迹撤权后停止投递并关闭由其托管的日志文件。
+
 - AI Developer Kit 将观测到的依赖环报告为成员集合。反馈草稿可显式区分提出新能力和违反现行契约，有演示步骤的功能建议可生成 `[Feature]` 标题。[项目开发工具](editor/tools/ai-developer.md)
 - 受管 Profile 的写入全部停止后，即使后端无法确认最后一次写入是否提交，也可凭租约严格重读，恢复保存、切换和退出。[Profile 对账](extensions/save-graph/save-profile-transactions.md)
 - Storage 的 JSON 严格校验覆盖正文中的正负无穷值和小数，开启数值归一化后仍能读回带符号的无穷值。[存储完整性](standard/utilities/io/storage-snapshot/storage-utility.md)
@@ -77,6 +80,8 @@
 - `GFSpatialCanvas2D` 新增 `resolve_wheel_zoom_target()`，返回输入路由结果和受画布约束的缩放目标。
 
 ### 📘 升级指南 (Migration Guide)
+
+- 自定义会话轨迹日志接收器把关闭文件、解除订阅等清理移到 `release_resources()`。分批投递实现 `flush_pending(can_deliver)`，并在每一批前复核授权。参阅[日志接收器](standard/utilities/runtime/debug-observability/runtime-telemetry/log-utility/sinks.md)。
 
 - 将自定义动作改为每次返回一个新的执行结果。同步动作可以直接报告成功，异步动作在达到自己的终点时结算。需要继续播放的装饰动作应交给明确所有者。[自定义动作示例](extensions/action-queue/visual-actions/custom-action.md)
 - 使用严格脱敏的项目将 `public` 改为 `privacy`，并在绑定发送回调时提供项目授权。持久化的支持报告恢复后，项目须为当前接收方重新授权。[支持报告示例](standard/utilities/runtime/debug-observability/support-notifications/support-report.md)

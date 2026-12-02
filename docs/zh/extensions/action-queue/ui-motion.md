@@ -111,4 +111,6 @@ func _on_cue_reached(cue: StringName, target: Object) -> void:
 
 已有模拟可将新建的 `GFVisualAction` 放入绑定的 `action` 字段。它在轨道开始时启动，按轨道有限区间接受暂停、恢复和结束。含这种动作的会话仅支持实播。若动作在运行时允许别的播放器接管属性，实现无参数的 `stop_at_current_pose()`，停止写入并保留当前画面。缺少该方法时，竞争播放返回 `ERR_BUSY`。能从相同输入和时间重建外观的效果提供 `sample`，即可用 `seek()` 定位。普通数值样机仍可使用[编辑器预览适配器](tween-numeric-preview.md)。
 
+播放结束、取消、播放器离树或属性被接管时，执行句柄确认停写后才释放绑定。需要异步清理的动作可以先停止或隔离其写入，再调用 `confirm_writes_stopped()`。期间再次播放同一属性会返回 `ERR_BUSY`。离场页面的归还回调等待用到它的全部轨道交回属性，`ended` 等待整次播放完成清理。
+
 真实场景在独立的编辑器工具里采样。操作和项目钩子见[真实页面对照](../../editor/tools/ui-review.md)。

@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "45c933ccbff8f6f9d6259f0d65713349ba6b0933a1c525bbbb1f0bd27cafe1e4",
+  "source_digest": "48514f74ededc9b0a80cb3b43eecfcc55bfbc9411d1904f62a10818086b02440",
   "class_count": 949,
   "autoload_count": 1,
   "package_count": 63,
@@ -982,7 +982,7 @@
         {
           "kind": "func",
           "name": "request_cancel",
-          "signature": "func request_cancel(reason: StringName = &\"cancelled\") -> void",
+          "signature": "func request_cancel(reason: StringName = &\"cancelled\", _request_metadata: Dictionary = {}) -> void",
           "summary": "请求停止本次执行，生产者停止写入后应确认取消。",
           "visibility": "public"
         },
@@ -1027,13 +1027,6 @@
           "signature": "func cancel_on_tree_exit(node: Node) -> void",
           "summary": "将本次原生写入的生命周期绑定到节点。节点离树时请求取消。",
           "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "_handle_token_cancel",
-          "signature": "func _handle_token_cancel(reason: StringName, _token_metadata: Dictionary) -> void",
-          "summary": "外部取消令牌请求动作停止，实际写入者负责确认终态。",
-          "visibility": "protected"
         }
       ]
     },
@@ -6430,9 +6423,16 @@
         },
         {
           "kind": "func",
+          "name": "request_cancel",
+          "signature": "func request_cancel(reason: StringName = &\"cancelled\", metadata: Dictionary = {}) -> void",
+          "summary": "请求生产者取消工作。普通完成源当场确认，持有外部工作或写入权的子类负责停止后确认。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "bind_cancel_token",
           "signature": "func bind_cancel_token(token: GFCancellationToken) -> bool",
-          "summary": "绑定取消 token；token 取消时完成源进入 cancelled 终态。",
+          "summary": "绑定取消 token。令牌触发时向生产者请求取消。",
           "visibility": "public"
         },
         {
@@ -6511,13 +6511,6 @@
           "signature": "func get_debug_snapshot() -> Dictionary",
           "summary": "获取完成源状态快照。",
           "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "_handle_token_cancel",
-          "signature": "func _handle_token_cancel(reason: StringName, metadata: Dictionary) -> void",
-          "summary": "消费绑定令牌的取消请求。动作执行可以委托实际写入者确认停写。",
-          "visibility": "protected"
         }
       ]
     },
@@ -11414,9 +11407,16 @@
         },
         {
           "kind": "func",
-          "name": "shutdown",
-          "signature": "func shutdown() -> void",
-          "summary": "关闭 sink，并在同步发送持续取得进展时排空全部批次。",
+          "name": "flush_pending",
+          "signature": "func flush_pending(can_deliver: Callable = Callable()) -> void",
+          "summary": "在授权有效且同步发送持续取得进展时排空批次。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "release_resources",
+          "signature": "func release_resources() -> void",
+          "summary": "释放发送回调和授权，保留已授权排空失败后的待处理数量。",
           "visibility": "public"
         },
         {
@@ -48225,9 +48225,9 @@
         },
         {
           "kind": "func",
-          "name": "shutdown",
-          "signature": "func shutdown() -> void",
-          "summary": "关闭文件句柄。",
+          "name": "release_resources",
+          "signature": "func release_resources() -> void",
+          "summary": "关闭本地文件并移除活动文件登记。",
           "visibility": "public"
         },
         {
@@ -49381,10 +49381,31 @@
         },
         {
           "kind": "func",
+          "name": "flush_pending",
+          "signature": "func flush_pending(can_deliver: Callable = Callable()) -> void",
+          "summary": "排空可交付的数据。分批输出的实现必须在每次调用接收方前重新检查授权。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "release_resources",
+          "signature": "func release_resources() -> void",
+          "summary": "释放由所有者托管的文件和回调。实现此钩子时不得向接收方投递数据。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "shutdown",
           "signature": "func shutdown() -> void",
-          "summary": "关闭 sink 并释放内部资源。",
+          "summary": "排空待交付数据后释放内部资源。",
           "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "_can_flush",
+          "signature": "func _can_flush(can_deliver: Callable) -> bool",
+          "summary": "接收器排空前验证调用方提供的授权，只接受布尔真值。",
+          "visibility": "protected"
         }
       ]
     },

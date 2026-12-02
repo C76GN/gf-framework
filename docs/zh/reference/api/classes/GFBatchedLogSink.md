@@ -26,7 +26,8 @@
 | 方法 | [`write`](#member-gfbatchedlogsink-methods-write) | `func write(entry: Dictionary) -> void:` |
 | 方法 | [`tick`](#member-gfbatchedlogsink-methods-tick) | `func tick(delta: float) -> void:` |
 | 方法 | [`flush`](#member-gfbatchedlogsink-methods-flush) | `func flush() -> void:` |
-| 方法 | [`shutdown`](#member-gfbatchedlogsink-methods-shutdown) | `func shutdown() -> void:` |
+| 方法 | [`flush_pending`](#member-gfbatchedlogsink-methods-flush_pending) | `func flush_pending(can_deliver: Callable = Callable()) -> void:` |
+| 方法 | [`release_resources`](#member-gfbatchedlogsink-methods-release_resources) | `func release_resources() -> void:` |
 | 方法 | [`discard_pending`](#member-gfbatchedlogsink-methods-discard_pending) | `func discard_pending() -> void:` |
 | 方法 | [`get_pending_count`](#member-gfbatchedlogsink-methods-get_pending_count) | `func get_pending_count() -> int:` |
 | 方法 | [`get_dropped_count`](#member-gfbatchedlogsink-methods-get_dropped_count) | `func get_dropped_count() -> int:` |
@@ -219,18 +220,37 @@ func flush() -> void:
 
 发送当前队列中的一批日志。
 
-<a id="member-gfbatchedlogsink-methods-shutdown"></a>
+<a id="member-gfbatchedlogsink-methods-flush_pending"></a>
 
-### `shutdown`
+### `flush_pending`
 
 - API：`public`
-- 首次版本：`11.0.0`
+- 首次版本：`unreleased`
 
 ```gdscript
-func shutdown() -> void:
+func flush_pending(can_deliver: Callable = Callable()) -> void:
 ```
 
-关闭 sink，并在同步发送持续取得进展时排空全部批次。
+在授权有效且同步发送持续取得进展时排空批次。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `can_deliver` | 每个批次调用接收方前重新检查的授权。 |
+
+<a id="member-gfbatchedlogsink-methods-release_resources"></a>
+
+### `release_resources`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func release_resources() -> void:
+```
+
+释放发送回调和授权，保留已授权排空失败后的待处理数量。
 
 <a id="member-gfbatchedlogsink-methods-discard_pending"></a>
 

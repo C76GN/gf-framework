@@ -118,6 +118,26 @@ var _connected_peer_ids: Dictionary[int, bool] = {}
 ## [br]
 var _peer_generation: int = 0
 
+## 正在写入的外层数据包及其空闲路由。
+## [br]
+## @api private
+var _active_route: _SendRoute
+
+## 普通发送复用一份路由，只有同步嵌套发送才另存本包的状态。
+## [br]
+## @api private
+var _root_route: _SendRoute = _SendRoute.new()
+
+## 正在读取或设置自定义 Peer 的路由属性。
+## [br]
+## @api private
+var _configuring_route: bool = false
+
+## 路由属性回调期间收到关闭请求，完整恢复后立即执行。
+## [br]
+## @api private
+var _disconnect_after_route: bool = false
+
 
 # --- 公共方法 ---
 
@@ -125,7 +145,7 @@ var _peer_generation: int = 0
 ##
 ## Peer 必须已经处于 connecting 或 connected。替换现有 Peer 时，旧 Peer 会按其
 ## ownership 关闭或仅解除借用。若释放回调已接管另一个 Peer，当前调用返回 ERR_BUSY，
-## 保留回调提交的新 Peer，调用方继续持有本次未接管的 peer。
+## 保留回调提交的新 Peer，调用方继续持有本次未接管的 peer。从 Peer 的路由属性或 put_packet 回调调用此方法会返回 ERR_BUSY，调用方可在最外层 send_bytes 返回后重试。
 ## [br]
 ## @api public
 ## [br]
@@ -139,6 +159,8 @@ var _peer_generation: int = 0
 ## [br]
 ## @return Godot 错误码。
 func adopt_peer(peer: MultiplayerPeer, options: Dictionary = {}) -> Error:
+	if _configuring_route or _active_route != null:
+		return ERR_BUSY
 	if peer == null:
 		return ERR_INVALID_PARAMETER
 	if _peer == peer:
@@ -211,8 +233,10 @@ func get_peer() -> MultiplayerPeer:
 ## [br]
 ## @since 10.0.0
 ## [br]
-## @return 原 Peer；未配置时返回 null。
+## @return 当前 Peer。未配置或仍在发送时返回 null，调用方可在最外层 send_bytes 返回后重试。
 func take_peer() -> MultiplayerPeer:
+	if _configuring_route or _active_route != null:
+		return null
 	return _detach_peer(
 		false,
 		true,
@@ -253,12 +277,15 @@ func get_session_bootstrap() -> Dictionary:
 
 ## 断开并释放当前 Peer。
 ##
-## OWNED Peer 会关闭；BORROWED Peer 只解除信号和引用，由外部 Adapter 继续管理。
+## OWNED Peer 会关闭，BORROWED Peer 由外部 Adapter 继续管理。发送回调中请求关闭会等待最外层数据包返回并恢复完整路由。
 ## [br]
 ## @api public
 ## [br]
 ## @since 10.0.0
 func disconnect_backend() -> void:
+	if _configuring_route or _active_route != null:
+		_disconnect_after_route = _peer != null
+		return
 	var _released_peer: MultiplayerPeer = _detach_peer(
 		true,
 		true,
@@ -276,7 +303,7 @@ func disconnect_backend() -> void:
 ## [br]
 ## @param bytes: 消息 bytes。
 ## [br]
-## @param options: 支持 channel、transfer_mode 和 reliable。
+## @param options: channel 为本包的通道，默认 0。transfer_mode 显式覆盖本包的模式，省略时使用最外层发送前的 Peer 模式。
 ## [br]
 ## @schema options: Dictionary generic MultiplayerPeer send options.
 ## [br]
@@ -290,8 +317,8 @@ func send_bytes(
 		return ERR_UNCONFIGURED
 	if bytes.is_empty():
 		return ERR_INVALID_DATA
-	if _peer.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
-		return ERR_CONNECTION_ERROR
+	if _configuring_route or _disconnect_after_route:
+		return ERR_BUSY
 	if not _supports_channels and GFVariantData.get_option_int(options, "channel") != 0:
 		return ERR_UNAVAILABLE
 	if not _supports_transfer_modes and options.has("transfer_mode"):
@@ -299,18 +326,66 @@ func send_bytes(
 	if not _has_valid_transfer_mode(options):
 		return ERR_INVALID_PARAMETER
 	var sending_peer: MultiplayerPeer = _peer
-	var previous_mode: MultiplayerPeer.TransferMode = sending_peer.transfer_mode
-	sending_peer.set_target_peer(_map_target_peer(peer_id))
-	if _supports_channels:
-		sending_peer.transfer_channel = GFVariantData.get_option_int(options, "channel")
-	if options.has("transfer_mode"):
-		sending_peer.transfer_mode = GFVariantData.get_option_int(options, "transfer_mode") as MultiplayerPeer.TransferMode
+	var generation: int = _peer_generation
+	var parent: _SendRoute = _active_route
+	_configuring_route = true
+	var status: int = sending_peer.get_connection_status()
+	if status == MultiplayerPeer.CONNECTION_DISCONNECTED or generation != _peer_generation:
+		_finish_route_change()
+		return ERR_CONNECTION_ERROR
+	var route: _SendRoute = _root_route if parent == null else _SendRoute.new()
+	if parent == null:
+		if _supports_transfer_modes:
+			route._default_mode = sending_peer.transfer_mode
+		if _supports_channels:
+			route._idle_channel = sending_peer.transfer_channel
+	else:
+		route._default_mode = parent._default_mode
+		route._idle_channel = parent._idle_channel
+	if generation != _peer_generation:
+		_finish_route_change()
+		return ERR_CONNECTION_ERROR
+	route._target = _map_target_peer(peer_id)
+	route._channel = GFVariantData.get_option_int(options, "channel")
+	route._mode = GFVariantData.get_option_int(
+		options,
+		"transfer_mode",
+		route._default_mode
+	) as MultiplayerPeer.TransferMode
+	_active_route = route
+	_apply_route(
+		sending_peer,
+		route._target,
+		route._channel,
+		route._mode,
+		generation
+	)
+	_finish_route_change()
+	if generation != _peer_generation:
+		return ERR_CONNECTION_ERROR
 	var error: Error = sending_peer.put_packet(bytes)
-	if options.has("transfer_mode"):
-		sending_peer.transfer_mode = previous_mode
-	sending_peer.set_target_peer(MultiplayerPeer.TARGET_PEER_BROADCAST)
-	if error == OK and _peer == sending_peer:
-		_record_transport_packet_sent(bytes.size())
+	if generation == _peer_generation:
+		_configuring_route = true
+		_active_route = parent
+		if parent == null:
+			_apply_route(
+				sending_peer,
+				MultiplayerPeer.TARGET_PEER_BROADCAST,
+				route._idle_channel,
+				route._default_mode,
+				generation
+			)
+		else:
+			_apply_route(
+				sending_peer,
+				parent._target,
+				parent._channel,
+				parent._mode,
+				generation
+			)
+		_finish_route_change()
+		if error == OK and generation == _peer_generation:
+			_record_transport_packet_sent(bytes.size())
 	return error
 
 
@@ -322,6 +397,8 @@ func send_bytes(
 ## [br]
 ## @param _delta: 本帧时间增量；底层 MultiplayerPeer 自行维护时钟。
 func poll(_delta: float) -> void:
+	if _configuring_route or _active_route != null:
+		return
 	if _peer == null:
 		return
 	_peer.poll()
@@ -394,6 +471,33 @@ func _enrich_transport_metrics(metrics: GFNetworkTransportMetrics, budget: GFExe
 
 
 # --- 私有/辅助方法 ---
+
+## 路由稳定后处理属性回调期间请求的关闭。
+## [br]
+## @api private
+func _finish_route_change() -> void:
+	_configuring_route = false
+	if _disconnect_after_route and _active_route == null:
+		_disconnect_after_route = false
+		disconnect_backend()
+
+
+## 在同一挂接代次内应用一份完整路由。
+## [br]
+## @api private
+func _apply_route(
+	peer: MultiplayerPeer,
+	target: int,
+	channel: int,
+	mode: MultiplayerPeer.TransferMode,
+	generation: int
+) -> void:
+	peer.set_target_peer(target)
+	if generation == _peer_generation and _supports_channels:
+		peer.transfer_channel = channel
+	if generation == _peer_generation and _supports_transfer_modes:
+		peer.transfer_mode = mode
+
 
 ## 将当前 Peer 的远端连接信号接入后端回调。
 ## [br]
@@ -590,3 +694,39 @@ func _on_peer_connected(peer_id: int) -> void:
 func _on_peer_disconnected(peer_id: int) -> void:
 	var _erased: bool = _connected_peer_ids.erase(peer_id)
 	_emit_peer_disconnected(peer_id)
+
+
+# --- 内部类 ---
+
+## 一次同步发送的路由和外层开始前的 Peer 设置。
+## [br]
+## @api private
+class _SendRoute extends RefCounted:
+
+
+	# --- 私有变量 ---
+
+	## 当前包的目标。
+	## [br]
+	## @api private
+	var _target: int
+
+	## 当前包的通道。
+	## [br]
+	## @api private
+	var _channel: int
+
+	## 当前包的传输模式。
+	## [br]
+	## @api private
+	var _mode: MultiplayerPeer.TransferMode
+
+	## 空闲时的通道。
+	## [br]
+	## @api private
+	var _idle_channel: int
+
+	## 整个同步调用栈共享的默认模式。
+	## [br]
+	## @api private
+	var _default_mode: MultiplayerPeer.TransferMode

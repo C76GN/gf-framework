@@ -1644,6 +1644,109 @@ func test_session_trace_preserves_reentrant_clear_during_sink_replacement() -> v
 	)
 
 
+func test_revoked_journal_closes_only_the_file_it_owns() -> void:
+	for owned: bool in [false, true]:
+		var trace: GFSessionTraceUtility = GFSessionTraceUtility.new()
+		var sink: GFJsonLineLogSink = GFJsonLineLogSink.new()
+		sink.file_path = (
+			"user://gf_revoked_journal_%d_%s.jsonl"
+			% [OS.get_process_id(), str(owned)]
+		)
+		var grant: GFReportDeliveryGrant = GFReportDeliveryGrant.new(sink.write, &"session_trace")
+		assert_true(
+			trace.configure_journal_sink(
+				sink,
+				grant,
+				{ "initialize": true, "shutdown_on_dispose": owned }
+			)
+		)
+		assert_true(
+			GFVariantData.get_option_bool(
+				sink.get_debug_snapshot(),
+				"is_open"
+			)
+		)
+		grant.revoke()
+		trace.dispose()
+		assert_eq(
+			GFVariantData.get_option_bool(
+				sink.get_debug_snapshot(),
+				"is_open"
+			),
+			not owned
+		)
+		sink.shutdown()
+		var _removed: Error = DirAccess.remove_absolute(ProjectSettings.globalize_path(sink.file_path))
+
+
+func test_revoke_during_first_shutdown_batch_stops_further_delivery() -> void:
+	var trace: GFSessionTraceUtility = GFSessionTraceUtility.new()
+	var sink: GFBatchedLogSink = GFBatchedLogSink.new()
+	var grant: GFReportDeliveryGrant = GFReportDeliveryGrant.new(sink.write, &"session_trace")
+	var received: Array = []
+	var receiver: Callable = func(payload: Dictionary) -> Dictionary:
+		received.append(payload)
+		if received.size() == 1:
+			grant.revoke()
+			sink.flush()
+		return { "ok": true }
+	sink.set_sender(
+		receiver,
+		GFReportDeliveryGrant.new(receiver, &"log_batch")
+	)
+	sink.flush_interval_msec = 0
+	assert_true(
+		trace.configure_journal_sink(
+			sink,
+			grant,
+			{ "shutdown_on_dispose": true }
+		)
+	)
+	for i: int in 3:
+		sink.write({ "message": str(i) })
+	sink.batch_size = 1
+	trace.dispose()
+	assert_eq(
+		received.size(),
+		1
+	)
+	assert_eq(
+		sink.get_pending_count(),
+		0
+	)
+	sink.write({ "message": "after shutdown" })
+	assert_eq(
+		received.size(),
+		1
+	)
+
+
+func test_non_boolean_delivery_guard_cannot_flush() -> void:
+	var memory: MemoryJournalSink = MemoryJournalSink.new()
+	var sink: GFBatchedLogSink = GFBatchedLogSink.new()
+	var received: Array = []
+	var sender: Callable = func(payload: Dictionary) -> Dictionary:
+		received.append(payload)
+		return { "ok": true }
+	sink.flush_interval_msec = 0
+	sink.set_sender(
+		sender,
+		GFReportDeliveryGrant.new(sender, &"log_batch")
+	)
+	sink.write({ "message": "pending" })
+	var error_result: Callable = func() -> Error:
+		return ERR_UNAVAILABLE
+	memory.flush_pending(error_result)
+	sink.flush_pending(error_result)
+	assert_eq(memory.flush_count, 0)
+	assert_true(received.is_empty())
+	assert_eq(
+		sink.get_pending_count(),
+		0
+	)
+	sink.release_resources()
+
+
 func test_strict_journal_requires_recipient_grant_at_each_delivery() -> void:
 	var trace: GFSessionTraceUtility = GFSessionTraceUtility.new()
 	var sink: MemoryJournalSink = MemoryJournalSink.new()
@@ -1664,7 +1767,7 @@ func test_strict_journal_requires_recipient_grant_at_each_delivery() -> void:
 		1
 	)
 	assert_eq(sink.flush_count, 0)
-	assert_eq(sink.shutdown_count, 0)
+	assert_eq(sink.shutdown_count, 1)
 	assert_true(other.entries.is_empty())
 	trace.dispose()
 
@@ -1773,7 +1876,7 @@ class MemoryJournalSink extends GFLogSink:
 		flush_count += 1
 
 
-	func shutdown() -> void:
+	func release_resources() -> void:
 		shutdown_count += 1
 
 
@@ -1791,9 +1894,9 @@ class StatefulJournalSink extends MemoryJournalSink:
 			super.write(entry)
 
 
-	func shutdown() -> void:
+	func release_resources() -> void:
 		active = false
-		super.shutdown()
+		super.release_resources()
 
 
 class ReentrantJournalSink extends GFLogSink:

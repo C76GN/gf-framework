@@ -27,7 +27,7 @@
 | 方法 | [`write`](#member-gfjsonlinelogsink-methods-write) | `func write(entry: Dictionary) -> void:` |
 | 方法 | [`tick`](#member-gfjsonlinelogsink-methods-tick) | `func tick(delta: float) -> void:` |
 | 方法 | [`flush`](#member-gfjsonlinelogsink-methods-flush) | `func flush() -> void:` |
-| 方法 | [`shutdown`](#member-gfjsonlinelogsink-methods-shutdown) | `func shutdown() -> void:` |
+| 方法 | [`release_resources`](#member-gfjsonlinelogsink-methods-release_resources) | `func release_resources() -> void:` |
 | 方法 | [`get_file_path`](#member-gfjsonlinelogsink-methods-get_file_path) | `func get_file_path() -> String:` |
 | 方法 | [`get_debug_snapshot`](#member-gfjsonlinelogsink-methods-get_debug_snapshot) | `func get_debug_snapshot() -> Dictionary:` |
 
@@ -227,17 +227,18 @@ func flush() -> void:
 
 刷新尚未写出的 JSONL 内容。
 
-<a id="member-gfjsonlinelogsink-methods-shutdown"></a>
+<a id="member-gfjsonlinelogsink-methods-release_resources"></a>
 
-### `shutdown`
+### `release_resources`
 
 - API：`public`
+- 首次版本：`unreleased`
 
 ```gdscript
-func shutdown() -> void:
+func release_resources() -> void:
 ```
 
-关闭文件句柄。
+关闭本地文件并移除活动文件登记。
 
 <a id="member-gfjsonlinelogsink-methods-get_file_path"></a>
 

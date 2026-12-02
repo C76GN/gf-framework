@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFActionExecution" path="addons/gf/extensions/action_queue/core/gf_action_execution.gd" module="extensions/action_queue" extends="GFAsyncCompletion" classDigest="e92e1dfa901075392453f2381a5d5d630194b85343318d2188943889eeb2cc1e">
+<class name="GFActionExecution" path="addons/gf/extensions/action_queue/core/gf_action_execution.gd" module="extensions/action_queue" extends="GFAsyncCompletion" classDigest="d07568c5a9c7d72bbee527a86736747400fbd0c2340700a0d3c42590ba7305cf">
 	<description>一次表现动作的执行句柄。终态表示生产者已经结束写入，取消请求可先于停止确认。</description>
 	<tags>
 		<tag name="api">public</tag>
@@ -79,11 +79,13 @@
 			</tags>
 		</member>
 		<member kind="method" name="request_cancel">
-			<signature>func request_cancel(reason: StringName = &amp;"cancelled") -&gt; void:</signature>
+			<signature>func request_cancel(reason: StringName = &amp;"cancelled", _request_metadata: Dictionary = {}) -&gt; void:</signature>
 			<description>请求停止本次执行，生产者停止写入后应确认取消。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">reason: 请求停止的原因。</tag>
+				<tag name="param">_request_metadata: 请求方提供的上下文。动作的终态数据由实际生产者提交。</tag>
+				<tag name="schema">_request_metadata: Dictionary，调用方定义的取消请求上下文。</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
@@ -134,17 +136,6 @@
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">node: 实际承载本次写入的节点。</tag>
-				<tag name="since">unreleased</tag>
-			</tags>
-		</member>
-		<member kind="method" name="_handle_token_cancel">
-			<signature>func _handle_token_cancel(reason: StringName, _token_metadata: Dictionary) -&gt; void:</signature>
-			<description>外部取消令牌请求动作停止，实际写入者负责确认终态。</description>
-			<tags>
-				<tag name="api">protected</tag>
-				<tag name="param">reason: 原因。</tag>
-				<tag name="param">_token_metadata: 令牌元数据。</tag>
-				<tag name="schema">_token_metadata: Dictionary，令牌随附的项目上下文。</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>

@@ -26,4 +26,4 @@ step.fallback_timeout_seconds = 0.5
 queue.enqueue(step)
 ```
 
-兜底预算分别约束等待旧写入者退出和执行兜底两个阶段。步骤元数据记录原动作超时及兜底结论。一个始终占有写入权的动作会以 `writer_still_active` 停止编排。
+从原动作超时开始，等待旧动作停写和执行兜底共用 `fallback_timeout_seconds`。上例中，若旧动作耗时 0.3 秒才停写，兜底只剩 0.2 秒。预算耗尽时，仍在等旧动作停写会记录 `writer_still_active`，已经启动兜底则记录 `fallback_timeout`。步骤元数据同时保留原动作的超时结果。

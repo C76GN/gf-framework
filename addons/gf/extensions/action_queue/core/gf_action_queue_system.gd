@@ -114,6 +114,11 @@ var _current_action: Object = null
 ## @api private
 var _current_execution: GFActionExecution
 
+## 当前动作发布后、启动返回前收到的完成请求。
+## [br]
+## @api private
+var _finish_on_start: bool = false
+
 ## 当前队列持有的待清理生产者。
 ## [br]
 ## @api private
@@ -633,11 +638,18 @@ func resume_current_action() -> bool:
 ## [br]
 ## @api public
 func finish_current_action() -> void:
-	if _current_action_control_in_progress or _current_execution == null:
+	if _current_action_control_in_progress or not is_instance_valid(_current_action):
 		return
-	_current_action_control_in_progress = true
-	_current_execution.request_finish()
-	_current_action_control_in_progress = false
+	var serial: int = _processing_serial
+	var action: Object = _current_action
+	if _current_execution == null:
+		_finish_on_start = true
+	else:
+		_current_action_control_in_progress = true
+		_current_execution.request_finish()
+		_current_action_control_in_progress = false
+	if serial == _processing_serial and action == _current_action:
+		_set_paused(false)
 	_flush_deferred_action_cancellations()
 
 
@@ -795,6 +807,7 @@ func _process_queue() -> void:
 		if not is_instance_valid(action):
 			continue
 
+		_finish_on_start = false
 		_current_action = action
 		_publish_diagnostics_contribution()
 		var result: GFActionExecution = _ACTION_PROTOCOL.start(
@@ -809,7 +822,10 @@ func _process_queue() -> void:
 			return
 		_current_execution = result
 		if result.is_pending():
-			if _is_paused:
+			if _finish_on_start:
+				_finish_on_start = false
+				finish_current_action()
+			elif _is_paused:
 				result.request_pause()
 			var loop: MainLoop = Engine.get_main_loop()
 			if loop is SceneTree:
