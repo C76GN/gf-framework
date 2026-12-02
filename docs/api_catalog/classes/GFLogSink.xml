@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFLogSink" path="addons/gf/standard/utilities/logging/gf_log_sink.gd" module="standard" extends="RefCounted" classDigest="020cf35214efab3d0d8dfd8534af2add3da6b063d932e1e14f7855ecbbe167a8">
+<class name="GFLogSink" path="addons/gf/standard/utilities/logging/gf_log_sink.gd" module="standard" extends="RefCounted" classDigest="b0a1e18c8dc52d347bffaaf2433e6cf281283a1c14680fee64c144a7c4c8e117">
 	<description>GFLogSink: 日志输出 sink 基类。
 项目可以继承该类，把 GFLogUtility 的结构化日志条目写入 JSONL、
 远端采集、编辑器面板或其他自定义目标。Sink 不拥有日志工具生命周期，
@@ -41,6 +41,7 @@
 				<tag name="param">_entry: 日志条目字典。</tag>
 				<tag name="param">_source_grant: 来源按用途核准的授权。缓冲、重试期间保留原授权，实际交付前复核。null 表示来源未附加授权条件。</tag>
 				<tag name="schema">_entry: Dictionary log entry produced by GFLogUtility.</tag>
+				<tag name="since">3.17.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="tick">

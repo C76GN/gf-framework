@@ -42,6 +42,8 @@ func init(_owner: Object) -> void:
 ## [br]
 ## @api public
 ## [br]
+## @since 3.17.0
+## [br]
 ## @param _entry: 日志条目字典。
 ## [br]
 ## @schema _entry: Dictionary log entry produced by GFLogUtility.

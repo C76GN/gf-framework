@@ -155,6 +155,8 @@ func init(_owner: Object) -> void:
 ## [br]
 ## @api public
 ## [br]
+## @since 3.17.0
+## [br]
 ## @param entry: 日志条目字典。
 ## [br]
 ## @schema entry: Dictionary log entry produced by GFLogUtility.
@@ -282,6 +284,8 @@ func get_pending_count() -> int:
 ## 获取因队列容量、授权撤销或显式清理而丢弃的待发日志累计数。
 ## [br]
 ## @api public
+## [br]
+## @since 3.17.0
 ## [br]
 ## @return 丢弃数量。
 func get_dropped_count() -> int:

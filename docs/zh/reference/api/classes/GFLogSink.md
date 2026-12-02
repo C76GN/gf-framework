@@ -70,6 +70,7 @@ func init(_owner: Object) -> void:
 ### `write`
 
 - API：`public`
+- 首次版本：`3.17.0`
 
 ```gdscript
 func write(_entry: Dictionary, _source_grant: GFReportDeliveryGrant = null) -> void:
