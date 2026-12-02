@@ -26,6 +26,52 @@ class ControlledWriter extends RefCounted:
 			cancel_count += 1
 
 
+class DelayedCancellationAction extends GFVisualAction:
+	var starts: int = 0
+	var injections: int = 0
+	var on_inject: Callable
+	var cancellations: int = 0
+	var execution_ref: WeakRef
+	var on_check: Callable
+	var on_start: Callable
+
+	func inject_dependencies(architecture: GFArchitecture) -> void:
+		super.inject_dependencies(architecture)
+		injections += 1
+		if on_inject.is_valid():
+			on_inject.call()
+
+
+	func can_execute() -> bool:
+		if on_check.is_valid():
+			on_check.call()
+		return true
+
+
+	func execute() -> GFActionExecution:
+		var execution: GFActionExecution = _begin_execution()
+		if execution.is_pending():
+			starts += 1
+			execution_ref = weakref(execution)
+			if on_start.is_valid():
+				on_start.call()
+		return execution
+
+
+	func cancel() -> void:
+		cancellations += 1
+
+
+	func stop_writing(confirm_only: bool = false) -> void:
+		var previous: GFActionExecution = _current_execution()
+		if previous == null:
+			return
+		if confirm_only:
+			previous.confirm_writes_stopped()
+		else:
+			_confirm_cancelled()
+
+
 class FallbackWithHook extends GFVisualAction:
 	var on_inject: Callable
 	var on_check: Callable
@@ -1482,11 +1528,7 @@ func test_action_interceptor_priority_changes_apply_to_next_action_with_stable_t
 
 func test_action_protocol_rejects_an_invalid_execution_result() -> void:
 	var action: InvalidWaitContractAction = InvalidWaitContractAction.new()
-	var result: GFActionExecution = GF_ACTION_PROTOCOL.start(
-		action,
-		null,
-		GFActionExecutionOwner.new()
-	)
+	var result: GFActionExecution = GF_ACTION_PROTOCOL.start(action, null)
 	assert_true(result.is_failed())
 	assert_eq(
 		result.get_error(),
@@ -2387,6 +2429,334 @@ func test_start_that_replaces_queue_cleans_returned_handle_exactly_once() -> voi
 	assert_eq(writer.cancel_count, 1)
 
 
+func test_detached_queue_retains_cancelled_writer_until_it_stops() -> void:
+	for operation: String in [
+		"clear",
+		"skip",
+		"dispose",
+		"reinit",
+	]:
+		var queue: GFActionQueueSystem = GFActionQueueSystem.new()
+		queue.init()
+		var action: DelayedCancellationAction = DelayedCancellationAction.new()
+		queue.enqueue(action)
+		var original: WeakRef = action.execution_ref
+		match operation:
+			"clear":
+				queue.clear_queue(true)
+			"skip":
+				queue.skip_current_action()
+			"dispose":
+				queue.dispose()
+				queue = null
+			"reinit":
+				queue.init()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		assert_true(
+			is_instance_valid(original.get_ref()),
+			operation
+		)
+		var retry: GFActionExecution = action.execute()
+		assert_eq(
+			retry.get_error(),
+			"previous_execution_active",
+			operation
+		)
+		assert_eq(
+			action.starts,
+			1,
+			operation
+		)
+		assert_eq(
+			action.cancellations,
+			1,
+			operation
+		)
+		action.stop_writing(operation == "skip")
+		retry = null
+		await get_tree().process_frame
+		await get_tree().process_frame
+		assert_false(
+			is_instance_valid(original.get_ref()),
+			operation
+		)
+		var next: GFActionExecution = action.execute()
+		assert_true(
+			next.is_pending(),
+			operation
+		)
+		action.stop_writing()
+		if queue != null:
+			queue.dispose()
+
+
+func test_terminal_group_identity_survives_until_its_last_writer_stops() -> void:
+	var first: GFActionExecution = GFActionExecution.new()
+	var last: GFActionExecution = GFActionExecution.new()
+	var inner: GFActionExecution = GFActionExecution.new()
+	inner.track_writer(first)
+	var outer: GFActionExecution = GFActionExecution.new()
+	outer.track_writer(inner)
+	outer.track_writer(last)
+	var identity: WeakRef = weakref(outer)
+	assert_true(inner.succeed())
+	assert_true(outer.succeed())
+	assert_false(outer.has_stopped_writing())
+	inner = null
+	outer = null
+	first.confirm_writes_stopped()
+	await get_tree().process_frame
+	assert_true(is_instance_valid(identity.get_ref()))
+	last.confirm_writes_stopped()
+	await get_tree().process_frame
+	assert_false(is_instance_valid(identity.get_ref()))
+
+
+func test_after_start_closed_owner_checks_each_start_boundary() -> void:
+	for close_at: String in [
+		"before",
+		"inject",
+		"check",
+		"execute",
+	]:
+		var playback: GFActionExecutionOwner = GFActionExecutionOwner.new()
+		var action: DelayedCancellationAction = DelayedCancellationAction.new()
+		match close_at:
+			"before":
+				playback.close()
+			"inject":
+				action.on_inject = playback.close
+			"check":
+				action.on_check = playback.close
+			"execute":
+				action.on_start = playback.close
+		var queue: GFActionQueueSystem = GFActionQueueSystem.new()
+		queue.init()
+		queue.enqueue(GFActionStep.after_start(action, playback))
+		var result: GFActionExecution = queue.get_last_step_result()
+		assert_eq(
+			result.get_error(),
+			"owner_closed",
+			close_at
+		)
+		queue.dispose()
+		queue = null
+		await get_tree().process_frame
+		await get_tree().process_frame
+		assert_eq(
+			action.injections,
+			int(close_at != "before"),
+			close_at
+		)
+		assert_eq(
+			action.starts,
+			int(close_at == "execute"),
+			close_at
+		)
+		if close_at == "execute":
+			assert_true(is_instance_valid(action.execution_ref.get_ref()))
+			assert_eq(action.cancellations, 1)
+			assert_eq(
+				action.execute().get_error(),
+				"previous_execution_active"
+			)
+		action.stop_writing()
+		if close_at == "execute":
+			await get_tree().process_frame
+			await get_tree().process_frame
+			assert_false(is_instance_valid(action.execution_ref.get_ref()))
+	var immediate_calls: Array = []
+	var closed: GFActionExecutionOwner = GFActionExecutionOwner.new()
+	closed.close()
+	var step: GFActionStep = GFActionStep.after_start(
+		OrderAction.new(immediate_calls, "ran"),
+		closed
+	)
+	var rejected: GFActionExecution = GF_ACTION_PROTOCOL.start(step, null)
+	assert_eq(
+		rejected.get_error(),
+		"owner_closed"
+	)
+	assert_eq(immediate_calls, [])
+
+
+func test_step_uses_the_owner_from_before_injection() -> void:
+	for entry: String in [
+		"queue",
+		"group",
+		"same_candidate",
+		"replacement",
+	]:
+		var original: GFActionExecutionOwner = GFActionExecutionOwner.new()
+		var replacement: GFActionExecutionOwner = GFActionExecutionOwner.new()
+		var action: DelayedCancellationAction = DelayedCancellationAction.new()
+		var step: GFActionStep = GFActionStep.after_start(action, original)
+		action.on_inject = func() -> void:
+			original.close()
+			step.owner = replacement
+		var result: GFActionExecution
+		if entry == "group":
+			result = GFAction.race([step]).execute()
+			await result.wait()
+		else:
+			var queue: GFActionQueueSystem = GFActionQueueSystem.new()
+			queue.init()
+			if entry in ["same_candidate", "replacement"]:
+				_add_interceptor(
+					queue,
+					_make_replace_with_injected_interceptor(step)
+				)
+			var initial_action: Object = step
+			if entry == "replacement":
+				initial_action = OrderAction.new([], "replaced")
+			queue.enqueue(initial_action)
+			result = queue.get_last_step_result()
+			queue.dispose()
+		assert_eq(
+			action.injections,
+			1,
+			entry
+		)
+		assert_eq(
+			result.get_error(),
+			"owner_closed"
+		)
+		assert_eq(action.starts, 0)
+		assert_eq(
+			replacement.get_pending_count(),
+			0
+		)
+		action.on_inject = Callable()
+		action.stop_writing()
+		replacement.close()
+
+
+func test_race_registers_commits_during_nested_and_fallback_start() -> void:
+	for use_fallback: bool in [false, true]:
+		var sibling: GFActionExecution = GFActionExecution.new()
+		var first: GFCallableAction = GFCallableAction.new(
+			func() -> GFActionExecution:
+				var own: GFActionExecution = GFActionExecution.new()
+				var _done: bool = own.succeed("earlier")
+				var _later: bool = sibling.succeed("sibling")
+				return own
+		)
+		var participant: Object
+		if use_fallback:
+			var stopped: GFActionExecution = GFActionExecution.new()
+			stopped.confirm_writes_stopped()
+			var step: GFActionStep = GFActionStep.new(_returning(stopped))
+			step.use_real_time = true
+			step.timeout_seconds = 0.02
+			step.timeout_policy = GFActionStep.TimeoutPolicy.FALLBACK
+			step.fallback_action = first
+			participant = step
+		else:
+			participant = GFAction.race([first])
+		var race: GFActionExecution = GFAction.race([participant, _returning(sibling)]).execute()
+		await race.wait()
+		assert_eq(
+			str(race.get_result()),
+			"earlier"
+		)
+
+
+func test_race_uses_commit_order_when_a_listener_finishes_another_branch() -> void:
+	for policy: GFVisualActionGroup.ParallelCompletionPolicy in [GFVisualActionGroup.ParallelCompletionPolicy.FIRST_COMPLETED, GFVisualActionGroup.ParallelCompletionPolicy.FIRST_SUCCESS,]:
+		for first_fails: bool in [false, true]:
+			var first: GFActionExecution = GFActionExecution.new()
+			var second: GFActionExecution = GFActionExecution.new()
+			var notifier: Signal = first.failed if first_fails else first.succeeded
+			var notify_second: Callable = func(_value: Variant, _metadata: Dictionary) -> void:
+				var _done: bool = second.succeed("second")
+			var _connected: Error = notifier.connect(notify_second) as Error
+			var race: GFActionExecution = GFAction.race(
+				[_returning(first), _returning(second)],
+				null,
+				policy
+			).execute()
+			await get_tree().process_frame
+			if first_fails:
+				var _done: bool = first.fail("first_failed")
+			else:
+				var _done: bool = first.succeed("first")
+			await race.wait()
+			if first_fails and policy == GFVisualActionGroup.ParallelCompletionPolicy.FIRST_COMPLETED:
+				assert_eq(
+					race.get_error(),
+					"first_failed"
+				)
+			else:
+				assert_eq(
+					str(race.get_result()),
+					"second" if first_fails else "first"
+				)
+
+
+func test_nested_race_preserves_earliest_eligible_child_commit() -> void:
+	var first: GFActionExecution = GFActionExecution.new()
+	var other_inner: GFActionExecution = GFActionExecution.new()
+	var sibling: GFActionExecution = GFActionExecution.new()
+	var _connected: Error = first.succeeded.connect(
+		func(_value: Variant, _metadata: Dictionary) -> void:
+			var _done: bool = sibling.succeed("outer sibling")
+	) as Error
+	var inner: GFVisualActionGroup = GFAction.race([_returning(first), _returning(other_inner)])
+	var outer: GFActionExecution = GFAction.race([inner, _returning(sibling)]).execute()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_true(first.succeed("inner winner"))
+	await outer.wait()
+	assert_eq(
+		str(outer.get_result()),
+		"inner winner"
+	)
+	assert_true(other_inner.cancel())
+
+
+func test_race_uses_fallback_commit_when_primary_finishes_past_its_deadline() -> void:
+	var primary: GFActionExecution = GFActionExecution.new()
+	var fallback: GFActionExecution = GFActionExecution.new()
+	var sibling: GFActionExecution = GFActionExecution.new()
+	var step: GFActionStep = GFActionStep.new(_returning(primary))
+	step.timeout_seconds = 0.02
+	step.use_real_time = true
+	step.timeout_policy = GFActionStep.TimeoutPolicy.FALLBACK
+	step.fallback_action = _returning(fallback)
+	var _connected: Error = primary.succeeded.connect(
+		func(_value: Variant, _metadata: Dictionary) -> void:
+			var _done: bool = sibling.succeed("on time")
+	) as Error
+	var race: GFActionExecution = GFAction.race([step, _returning(sibling)]).execute()
+	await get_tree().process_frame
+	OS.delay_msec(35)
+	assert_true(primary.succeed("too late"))
+	await race.wait()
+	assert_eq(
+		str(race.get_result()),
+		"on time"
+	)
+	assert_true(fallback.cancel())
+
+
+func test_race_compares_a_completed_handle_even_when_its_start_returns_last() -> void:
+	var later_branch: GFActionExecution = GFActionExecution.new()
+	var earlier: GFCallableAction = GFCallableAction.new(
+		func() -> GFActionExecution:
+			var own: GFActionExecution = GFActionExecution.new()
+			var _first: bool = own.succeed("earliest")
+			var _second: bool = later_branch.succeed("later")
+			return own
+	)
+	var race: GFActionExecution = GFAction.race([_returning(later_branch), earlier]).execute()
+	await race.wait()
+	assert_eq(
+		str(race.get_result()),
+		"earliest"
+	)
+
+
 func test_inapplicable_action_preserves_an_already_queued_tail() -> void:
 	var events: Array = []
 	var gate: ManualSignalAction = ManualSignalAction.new(events, "gate")
@@ -2470,11 +2840,7 @@ func test_source_completion_before_next_frame_obeys_elapsed_deadlines() -> void:
 		step.timeout_policy = recovery
 		step.fallback_action = OrderAction.new(calls, "recover")
 		step.fallback_timeout_seconds = 5.0
-		var result: GFActionExecution = GF_ACTION_PROTOCOL.start(
-			step,
-			null,
-			null
-		)
+		var result: GFActionExecution = GF_ACTION_PROTOCOL.start(step, null)
 		OS.delay_msec(35)
 		var _late: bool = source.succeed()
 		assert_eq(
@@ -2510,11 +2876,7 @@ func test_completion_deadline_uses_commit_time_before_slow_signal_listeners() ->
 	var step: GFActionStep = GFActionStep.new(_returning(source))
 	step.timeout_seconds = 0.04
 	step.use_real_time = true
-	var result: GFActionExecution = GF_ACTION_PROTOCOL.start(
-		step,
-		null,
-		null
-	)
+	var result: GFActionExecution = GF_ACTION_PROTOCOL.start(step, null)
 	var _done: bool = source.succeed()
 	assert_true(result.is_successful())
 
@@ -2577,11 +2939,7 @@ func test_stalled_frame_spends_both_primary_and_recovery_budgets() -> void:
 	step.fallback_timeout_seconds = 0.01
 	step.timeout_policy = GFActionStep.TimeoutPolicy.FALLBACK
 	step.fallback_action = OrderAction.new(calls, "too late")
-	var result: GFActionExecution = GF_ACTION_PROTOCOL.start(
-		step,
-		null,
-		null
-	)
+	var result: GFActionExecution = GF_ACTION_PROTOCOL.start(step, null)
 	OS.delay_msec(45)
 	var _late: bool = source.succeed()
 	assert_eq(
@@ -3069,17 +3427,9 @@ func test_invalid_action_result_and_already_settled_result_use_distinct_fast_pat
 	)
 	var settled: GFActionExecution = GFActionExecution.success()
 	var early: GFCallableAction = _returning(settled)
-	var returned: GFActionExecution = GF_ACTION_PROTOCOL.start(
-		early,
-		null,
-		null
-	)
+	var returned: GFActionExecution = GF_ACTION_PROTOCOL.start(early, null)
 	assert_same(returned, settled)
-	var reused: GFActionExecution = GF_ACTION_PROTOCOL.start(
-		early,
-		null,
-		null
-	)
+	var reused: GFActionExecution = GF_ACTION_PROTOCOL.start(early, null)
 	assert_eq(
 		reused.get_error(),
 		"reused_execution_result"

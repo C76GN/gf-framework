@@ -56,7 +56,12 @@ extends GFLogSink
 ## @api private
 var _sender: Callable
 
-## 发送回调可以同步请求刷新；当前批次返回后再继续排空。
+## 当前绑定下待交付的刷新请求和上游授权，换绑或撤销后失效。
+## [br]
+## @api private
+var _flush_request: _FlushRequest
+
+## 正在检查授权或调用接收方，重入只能登记后续工作。
 ## [br]
 ## @api private
 var _sending: bool = false
@@ -185,7 +190,7 @@ func write(entry: Dictionary) -> void:
 		flush()
 
 
-## 推进自动 flush 计时；由持有该 sink 的 GFLogUtility 调用。
+## 推进间隔计时和发送回调留下的刷新请求。
 ## [br]
 ## @api public
 ## [br]
@@ -193,99 +198,26 @@ func write(entry: Dictionary) -> void:
 ## [br]
 ## @param delta: 本帧时间增量（秒）；非有限或非正数不会推进状态。
 func tick(delta: float) -> void:
-	if (
-		not is_finite(delta)
-		or delta <= 0.0
-		or flush_interval_msec <= 0
-		or _queue.is_empty()
-	):
+	if not is_finite(delta) or delta <= 0.0:
+		return
+	if _flush_request != null and _flush_request._has_work():
+		_run_pending_flush()
+		return
+	if flush_interval_msec <= 0 or _queue.is_empty():
 		return
 	_elapsed_since_flush_msec += delta * 1000.0
 	if _elapsed_since_flush_msec >= float(flush_interval_msec):
 		flush()
 
 
-## 发送当前队列中的一批日志。
+## 发送一批日志。回调中请求的后续刷新按有限批次处理，每批重新检查授权。
 ## [br]
 ## @api public
 func flush() -> void:
-	if _sending:
-		return
-	if not _is_authorized():
-		discard_pending()
-		return
-	if _queue.is_empty():
-		_last_flush_msec = Time.get_ticks_msec()
-		_elapsed_since_flush_msec = 0.0
-		return
-
-	var take_count: int = mini(
-		batch_size,
-		_queue.size()
+	_request_flush(
+		false,
+		Callable()
 	)
-	var batch: Array[Dictionary] = []
-	for _index: int in range(take_count):
-		batch.append(_queue.pop_front())
-
-	_last_flush_msec = Time.get_ticks_msec()
-	_elapsed_since_flush_msec = 0.0
-	var payload: Dictionary = {
-		"logs": batch,
-		"metadata": GFVariantData.as_dictionary(
-			GFReportValueCodec.to_json_compatible(
-				metadata.duplicate(true),
-				_make_external_report_options()
-			)
-		),
-		"dropped_count": _dropped_count,
-	}
-	var accepted_grant: GFReportDeliveryGrant = _grant
-	_sending = true
-	var send_result: Variant = _sender.call(payload.duplicate(true))
-	_sending = false
-	if _grant != accepted_grant or not _is_authorized():
-		return
-	if not (send_result is Dictionary):
-		_record_send_failure("sender_callback must return Dictionary")
-		_requeue_front(batch)
-		return
-	var send_dictionary: Dictionary = send_result
-	if not send_dictionary.has("ok") or not (send_dictionary["ok"] is bool):
-		_record_send_failure("sender_callback result requires ok: bool")
-		_requeue_front(batch)
-		return
-	if not GFVariantData.get_option_bool(send_dictionary, "ok"):
-		_record_send_failure(
-			GFVariantData.get_option_string(
-				send_dictionary,
-				"error",
-				"sender_callback reported failure"
-			)
-		)
-		_requeue_front(batch)
-		return
-	if send_dictionary.has("accepted") and not (send_dictionary["accepted"] is int):
-		_record_send_failure("sender_callback result requires accepted: int")
-		_requeue_front(batch)
-		return
-	var accepted_count: int = clampi(
-		GFVariantData.get_option_int(
-			send_dictionary,
-			"accepted",
-			batch.size()
-		),
-		0,
-		batch.size()
-	)
-	if accepted_count < batch.size():
-		var remaining: Array[Dictionary] = []
-		for index: int in range(
-			accepted_count,
-			batch.size()
-		):
-			remaining.append(batch[index])
-		_requeue_front(remaining)
-	_last_error = ""
 
 
 ## 在授权有效且同步发送持续取得进展时排空批次。
@@ -296,16 +228,7 @@ func flush() -> void:
 ## [br]
 ## @param can_deliver: 每个批次调用接收方前重新检查的授权。
 func flush_pending(can_deliver: Callable = Callable()) -> void:
-	var remaining_attempt_budget: int = _queue.size() + 1
-	while not _queue.is_empty() and remaining_attempt_budget > 0:
-		if not _can_flush(can_deliver):
-			discard_pending()
-			return
-		var pending_before_flush: int = _queue.size()
-		flush()
-		remaining_attempt_budget -= 1
-		if _queue.size() >= pending_before_flush:
-			break
+	_request_flush(true, can_deliver)
 
 
 ## 释放发送回调和授权，保留已授权排空失败后的待处理数量。
@@ -314,6 +237,7 @@ func flush_pending(can_deliver: Callable = Callable()) -> void:
 ## [br]
 ## @since unreleased
 func release_resources() -> void:
+	_flush_request = null
 	_sender = Callable()
 	_grant = null
 
@@ -324,6 +248,7 @@ func release_resources() -> void:
 ## [br]
 ## @since unreleased
 func discard_pending() -> void:
+	_flush_request = null
 	_dropped_count += _queue.size()
 	_queue.clear()
 
@@ -369,6 +294,156 @@ func get_debug_snapshot() -> Dictionary:
 
 
 # --- 私有/辅助方法 ---
+
+## 合并发送期间的请求，沿用外层交付条件。
+## [br]
+## @api private
+func _request_flush(drain: bool, guard: Callable) -> void:
+	if _flush_request == null:
+		_flush_request = _FlushRequest.new()
+	_flush_request._batches += 1
+	_flush_request._drain = _flush_request._drain or drain
+	if not guard.is_null() and not _flush_request._guards.has(guard):
+		_flush_request._guards.append(guard)
+	if not _sending:
+		_run_pending_flush()
+
+
+## 每次发送都完成确认再继续，达到本轮预算的请求留到下一帧。
+## [br]
+## @api private
+func _run_pending_flush() -> void:
+	var request: _FlushRequest = _flush_request
+	if (
+		request == null
+		or _sending
+		or not request._has_work()
+	):
+		return
+	_sending = true
+	var budget: int = _queue.size() + 1 if request._drain else 2
+	while budget > 0 and request._has_work():
+		if not _can_deliver_request(request):
+			break
+		if _queue.is_empty():
+			_last_flush_msec = Time.get_ticks_msec()
+			_elapsed_since_flush_msec = 0.0
+			_flush_request = null
+			break
+		request._batches = maxi(
+			0,
+			request._batches - 1
+		)
+		budget -= 1
+		var accepted: int = _send_batch(request)
+		if _flush_request != request:
+			break
+		if _queue.is_empty():
+			_flush_request = null
+			break
+		if accepted == 0:
+			request._batches = 0
+			request._drain = false
+			break
+	_sending = false
+	if _flush_request != null and _flush_request._has_work():
+		var tree: SceneTree = Engine.get_main_loop() as SceneTree
+		if tree != null and not tree.process_frame.is_connected(_run_pending_flush):
+			var _connected: Error = tree.process_frame.connect(
+				_run_pending_flush,
+				CONNECT_ONE_SHOT as Object.ConnectFlags
+			) as Error
+
+
+## 授权检查可以重入。只有原绑定仍然有效时，才可以交付或丢弃原批次。
+## [br]
+## @api private
+func _can_deliver_request(request: _FlushRequest) -> bool:
+	if _flush_request != request:
+		return false
+	for guard: Callable in request._guards:
+		if not _can_flush(guard):
+			if _flush_request == request:
+				discard_pending()
+			return false
+	if _flush_request != request:
+		return false
+	if not _is_authorized():
+		discard_pending()
+		return false
+	return true
+
+
+## 提交一批并处理确认。返回本批实际接受条数，零表示本轮应停止。
+## [br]
+## @api private
+func _send_batch(request: _FlushRequest) -> int:
+	var take_count: int = mini(
+		batch_size,
+		_queue.size()
+	)
+	var batch: Array[Dictionary] = []
+	for _index: int in range(take_count):
+		batch.append(_queue.pop_front())
+
+	_last_flush_msec = Time.get_ticks_msec()
+	_elapsed_since_flush_msec = 0.0
+	var payload: Dictionary = {
+		"logs": batch,
+		"metadata": GFVariantData.as_dictionary(
+			GFReportValueCodec.to_json_compatible(
+				metadata.duplicate(true),
+				_make_external_report_options()
+			)
+		),
+		"dropped_count": _dropped_count,
+	}
+	var send_result: Variant = _sender.call(payload.duplicate(true))
+	if not _can_deliver_request(request):
+		return 0
+	if not (send_result is Dictionary):
+		_record_send_failure("sender_callback must return Dictionary")
+		_requeue_front(batch)
+		return 0
+	var send_dictionary: Dictionary = send_result
+	if not send_dictionary.has("ok") or not (send_dictionary["ok"] is bool):
+		_record_send_failure("sender_callback result requires ok: bool")
+		_requeue_front(batch)
+		return 0
+	if not GFVariantData.get_option_bool(send_dictionary, "ok"):
+		_record_send_failure(
+			GFVariantData.get_option_string(
+				send_dictionary,
+				"error",
+				"sender_callback reported failure"
+			)
+		)
+		_requeue_front(batch)
+		return 0
+	if send_dictionary.has("accepted") and not (send_dictionary["accepted"] is int):
+		_record_send_failure("sender_callback result requires accepted: int")
+		_requeue_front(batch)
+		return 0
+	var accepted_count: int = clampi(
+		GFVariantData.get_option_int(
+			send_dictionary,
+			"accepted",
+			batch.size()
+		),
+		0,
+		batch.size()
+	)
+	if accepted_count < batch.size():
+		var remaining: Array[Dictionary] = []
+		for index: int in range(
+			accepted_count,
+			batch.size()
+		):
+			remaining.append(batch[index])
+		_requeue_front(remaining)
+	_last_error = ""
+	return accepted_count
+
 
 ## 在每次交付时使用当前接收方与用途验证项目授权。
 ## [br]
@@ -462,3 +537,38 @@ func _should_flush_by_interval() -> bool:
 	if flush_interval_msec <= 0:
 		return false
 	return Time.get_ticks_msec() - _last_flush_msec >= flush_interval_msec
+
+
+# --- 内部类 ---
+
+## 本次或下一次刷新需要排空的范围和接收方授权条件。
+## [br]
+## @api private
+class _FlushRequest extends RefCounted:
+
+
+	# --- 私有变量 ---
+
+	## 逐批重新验证的交付权限。
+	## [br]
+	## @api private
+	var _guards: Array[Callable] = []
+
+	## 是否继续排空本轮开始时已缓冲的数据。
+	## [br]
+	## @api private
+	var _drain: bool = false
+
+	## 已提出而尚未执行的单批刷新次数。
+	## [br]
+	## @api private
+	var _batches: int = 0
+
+
+	# --- 私有/辅助方法 ---
+
+	## 本次绑定仍有已请求的交付工作。
+	## [br]
+	## @api private
+	func _has_work() -> bool:
+		return _drain or _batches > 0

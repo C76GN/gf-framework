@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFActionExecution" path="addons/gf/extensions/action_queue/core/gf_action_execution.gd" module="extensions/action_queue" extends="GFAsyncCompletion" classDigest="d07568c5a9c7d72bbee527a86736747400fbd0c2340700a0d3c42590ba7305cf">
-	<description>一次表现动作的执行句柄。终态表示生产者已经结束写入，取消请求可先于停止确认。</description>
+<class name="GFActionExecution" path="addons/gf/extensions/action_queue/core/gf_action_execution.gd" module="extensions/action_queue" extends="GFAsyncCompletion" classDigest="f9aa43ea8bcba428eebe9c3712f4d7a348646a74e4fe126a6fb4c98f8910f501">
+	<description>一次表现动作的执行句柄。取消请求和实际停写可分别确认。组合执行可通过 has_stopped_writing() 查询所有写入者。</description>
 	<tags>
 		<tag name="api">public</tag>
 		<tag name="category">runtime_handle</tag>

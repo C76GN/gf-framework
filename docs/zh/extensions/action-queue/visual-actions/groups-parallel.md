@@ -20,6 +20,8 @@ action_queue_sys.enqueue(group)
 
 `WAIT_FOR_ALL` 等待全部分支结束。`FIRST_COMPLETED` 采用第一个终态，包括失败或取消。`FIRST_SUCCESS` 遇到早到的失败继续等，直到出现成功或所有分支都已结束。
 
+竞速按分支提交有效终态的先后顺序裁决。即使 A 的成功监听器同步完成 B，A 也先于 B。若 A 已超时并进入兜底，使用兜底实际完成的顺序。两次提交落在同一微秒仍有确定的先后次序。
+
 ```gdscript
 var group := GFVisualActionGroup.new([first, second], true,
 	GFVisualActionGroup.ParallelCompletionPolicy.FIRST_SUCCESS)

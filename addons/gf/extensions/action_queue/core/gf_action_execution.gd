@@ -1,4 +1,4 @@
-## 一次表现动作的执行句柄。终态表示生产者已经结束写入，取消请求可先于停止确认。
+## 一次表现动作的执行句柄。取消请求和实际停写可分别确认。组合执行可通过 has_stopped_writing() 查询所有写入者。
 ## [br]
 ## @api public
 ## [br]
@@ -9,7 +9,43 @@ class_name GFActionExecution
 extends GFAsyncCompletion
 
 
+# --- 信号 ---
+
+## 已登记的清理方可以释放本次执行及其写入者。
+## [br]
+## @api private
+signal _writers_stopped
+
+
+# --- 常量 ---
+
+## 主循环保管已脱离编排且仍在写入的执行，最后一项停写后移除。
+## [br]
+## @api private
+const _RETIREMENTS: StringName = &"_gf_retiring_action_executions"
+
+
 # --- 私有变量 ---
+
+## 主线程终态的严格提交顺序，不依赖时钟精度。
+## [br]
+## @api private
+static var _next_commit_order: int = 0
+
+## 尚未返回的同步终态通知层数。
+## [br]
+## @api private
+static var _notification_depth: int = 0
+
+## 同一轮通知中需要裁决的竞速及其最早候选次序。
+## [br]
+## @api private
+static var _race_decisions: Dictionary[Callable, int] = {}
+
+## 本结果生效的次序。透明转发沿用实际生产者的次序。
+## [br]
+## @api private
+var _commit_order: int = 0
 
 ## 本次执行的控制接收者，在句柄存活期间保留其生命周期。
 ## [br]
@@ -51,6 +87,11 @@ var _claimed: bool = false
 ## @api private
 var _starting_writer: bool = false
 
+## 保管本执行的主循环。关闭主循环时一并释放其仍持有的句柄。
+## [br]
+## @api private
+var _cleanup_host: Object
+
 
 # --- Godot 生命周期方法 ---
 
@@ -76,11 +117,9 @@ func _init(controller: Object = null) -> void:
 ## [br]
 ## @schema metadata: Dictionary，调用方定义的终态元数据。
 func succeed(result: Variant = null, metadata: Dictionary = {}) -> bool:
+	_begin_notification()
 	var settled: bool = super.succeed(result, metadata)
-	if settled:
-		_disconnect_guard()
-		_controller = null
-	return settled
+	return _finish_notification(settled)
 
 
 ## 标记失败完成。
@@ -97,14 +136,12 @@ func succeed(result: Variant = null, metadata: Dictionary = {}) -> bool:
 ## [br]
 ## @schema metadata: Dictionary，调用方定义的终态元数据。
 func fail(error: String = "", metadata: Dictionary = {}) -> bool:
+	_begin_notification()
 	var settled: bool = super.fail(
 		error if not error.is_empty() else "action_failed",
 		metadata
 	)
-	if settled:
-		_disconnect_guard()
-		_controller = null
-	return settled
+	return _finish_notification(settled)
 
 
 ## 标记取消完成。
@@ -129,15 +166,13 @@ func cancel(
 	metadata: Dictionary = {},
 	result: Variant = null
 ) -> bool:
+	_begin_notification()
 	var settled: bool = super.cancel(
 		reason,
 		metadata,
 		result
 	)
-	if settled:
-		_disconnect_guard()
-		_controller = null
-	return settled
+	return _finish_notification(settled)
 
 
 ## 等本次执行结束。已经结算时立即返回，便于先完成后等待。
@@ -233,6 +268,7 @@ func request_finish() -> void:
 ## @since unreleased
 func confirm_writes_stopped() -> void:
 	_writes_stopped = true
+	_update_cleanup_hold()
 
 
 ## 检查是否可以安全接管原执行写入的目标。
@@ -271,6 +307,73 @@ func cancel_on_tree_exit(node: Node) -> void:
 
 # --- 层内方法 ---
 
+## 判断实际终态是否早于目前的候选。
+## [br]
+## @api layer_internal
+## [br]
+## @layer extensions/action_queue
+## [br]
+## @param other: 当前候选，为空时本次提交最早。
+## [br]
+## @return 当前结果应优先时为 true。
+func precedes(other: GFActionExecution) -> bool:
+	return other == null or _commit_order < other._commit_order
+
+
+## 开始同步登记或传递执行结果，待本层退出再发布竞速裁决。
+## [br]
+## @api layer_internal
+## [br]
+## @layer extensions/action_queue
+static func begin_result_propagation() -> void:
+	_notification_depth += 1
+
+
+## 同步登记完毕或即将让帧。最外层按有效结果的提交次序裁决各组。
+## [br]
+## @api layer_internal
+## [br]
+## @layer extensions/action_queue
+static func end_result_propagation() -> void:
+	if _notification_depth == 1:
+		while not _race_decisions.is_empty():
+			var earliest: Callable = Callable()
+			for decide: Callable in _race_decisions:
+				if earliest.is_null() or _race_decisions[decide] < _race_decisions[earliest]:
+					earliest = decide
+			var _removed: bool = _race_decisions.erase(earliest)
+			if earliest.is_valid():
+				earliest.call()
+	_notification_depth -= 1
+
+
+## 等待本栈内已提交的结果完成传播，再裁决竞速。
+## [br]
+## @api layer_internal
+## [br]
+## @layer extensions/action_queue
+## [br]
+## @param decide: 组合复核并发布赢家的方法。
+func arbitrate_race(decide: Callable) -> void:
+	if _notification_depth == 0:
+		decide.call()
+		return
+	if not _race_decisions.has(decide) or _commit_order < _race_decisions[decide]:
+		_race_decisions[decide] = _commit_order
+
+
+## 编排放弃执行时请求取消，并保留仍在写入的本次身份。
+## [br]
+## @api layer_internal
+## [br]
+## @layer extensions/action_queue
+## [br]
+## @param reason: 交还控制时的取消原因。
+func retire(reason: StringName) -> void:
+	request_cancel(reason)
+	_hold_active_writers()
+
+
 ## 绑定到一次启动，拒绝重复使用同一执行身份。
 ## [br]
 ## @api layer_internal
@@ -304,6 +407,7 @@ func begin_writer_start() -> void:
 func end_writer_start(writer: GFActionExecution) -> void:
 	track_writer(writer)
 	_starting_writer = false
+	_update_cleanup_hold()
 
 
 ## 将另一个已结算执行的结果交给本次编排，保留失败与取消原因。
@@ -313,22 +417,37 @@ func end_writer_start(writer: GFActionExecution) -> void:
 ## @layer extensions/action_queue
 ## [br]
 ## @param source: 实际生产结果的执行句柄。
-func settle_from(source: GFActionExecution) -> void:
+## [br]
+## @param metadata: 非空时替换源元数据，用于同时报告超时和兜底结论。
+## [br]
+## @param inherit_order: 透明转发或采用竞速赢家时沿用源提交次序。
+## [br]
+## @schema metadata: Dictionary，步骤恢复详情或空字典。
+func settle_from(
+	source: GFActionExecution,
+	metadata: Dictionary = {},
+	inherit_order: bool = false
+) -> void:
+	if not is_pending() or not source.is_completed():
+		return
+	if inherit_order:
+		_commit_order = source._commit_order
+	var details: Dictionary = source.get_metadata() if metadata.is_empty() else metadata
 	if source.is_successful():
 		var _done: bool = succeed(
 			source.get_result(),
-			source.get_metadata()
+			details
 		)
 	elif source.is_cancelled():
 		var _cancelled: bool = cancel(
 			source.get_cancel_reason(),
-			source.get_metadata(),
+			details,
 			source.get_result()
 		)
 	elif source.is_failed():
 		var _failed: bool = fail(
 			source.get_error(),
-			source.get_metadata()
+			details
 		)
 
 
@@ -352,6 +471,74 @@ func track_writer(writer: GFActionExecution) -> void:
 
 
 # --- 私有/辅助方法 ---
+
+## 与完成源的主线程首次提交条件一致，在专属信号运行前标记次序。
+## [br]
+## @api private
+func _begin_notification() -> void:
+	if not Thread.is_main_thread() or not is_pending():
+		return
+	if _commit_order == 0:
+		_next_commit_order += 1
+		_commit_order = _next_commit_order
+	begin_result_propagation()
+
+
+## 公开信号全部返回后处理竞速。先裁决更早的候选，嵌套组合可以继续加入本轮。
+## [br]
+## @api private
+func _finish_notification(settled: bool) -> bool:
+	if not settled:
+		return false
+	_disconnect_guard()
+	_controller = null
+	_hold_active_writers()
+	end_result_propagation()
+	return true
+
+
+## 活跃写入需要独立于队列、所有者和等待协程的强引用。
+## [br]
+## @api private
+func _hold_active_writers() -> void:
+	if _cleanup_host == null and not has_stopped_writing():
+		_cleanup_host = Engine.get_main_loop()
+		if _cleanup_host == null:
+			_cleanup_host = Engine
+		if not _cleanup_host.has_meta(_RETIREMENTS):
+			_cleanup_host.set_meta(_RETIREMENTS, {})
+		var executions: Dictionary = _cleanup_host.get_meta(_RETIREMENTS)
+		executions[self] = true
+	_update_cleanup_hold()
+
+
+## 仅对尚在写入的后代订阅停写确认，最后一个确认释放本次身份。
+## [br]
+## @api private
+func _update_cleanup_hold() -> void:
+	if _cleanup_host == null and not _writers_stopped.has_connections():
+		return
+	if _starting_writer:
+		return
+	if has_stopped_writing():
+		if _cleanup_host != null:
+			var executions: Dictionary = _cleanup_host.get_meta(_RETIREMENTS)
+			var _removed: bool = executions.erase(self)
+			if executions.is_empty():
+				_cleanup_host.remove_meta(_RETIREMENTS)
+			_cleanup_host = null
+		_writers_stopped.emit()
+		return
+	if not is_completed():
+		return
+	for writer: GFActionExecution in _writers:
+		if not writer.has_stopped_writing() and not writer._writers_stopped.is_connected(_update_cleanup_hold):
+			var _connected: Error = writer._writers_stopped.connect(
+				_update_cleanup_hold,
+				CONNECT_ONE_SHOT as Object.ConnectFlags
+			) as Error
+			writer._update_cleanup_hold()
+
 
 ## 撤销节点上的本次订阅。
 ## [br]

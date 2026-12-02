@@ -1297,6 +1297,311 @@ func test_batched_log_sink_receives_privacy_encoded_context() -> void:
 	_log_util.remove_sink(sink)
 
 
+func test_reentrant_batch_threshold_is_delivered_with_timer_disabled() -> void:
+	var sink: GFBatchedLogSink = GFBatchedLogSink.new()
+	sink.batch_size = 1
+	sink.flush_interval_msec = 0
+	var delivered: Array[String] = []
+	var receiver: Callable = func(payload: Dictionary) -> Dictionary:
+		var record: Dictionary = payload["logs"][0]
+		delivered.append(GFVariantData.get_option_string(record, "message"))
+		if delivered.size() == 1:
+			sink.write({ "message": "nested" })
+			assert_eq(
+				delivered.size(),
+				1
+			)
+		return { "ok": true }
+	sink.set_sender(
+		receiver,
+		GFReportDeliveryGrant.new(receiver, &"log_batch")
+	)
+	sink.write({ "message": "initial" })
+	for _frame: int in 3:
+		await get_tree().process_frame
+	assert_eq(
+		delivered,
+		["initial", "nested"]
+	)
+	assert_eq(
+		sink.get_pending_count(),
+		0
+	)
+	sink.release_resources()
+
+
+func test_reentrant_batches_yield_and_resume_until_the_last_request() -> void:
+	var sink: GFBatchedLogSink = GFBatchedLogSink.new()
+	sink.batch_size = 1
+	sink.flush_interval_msec = 0
+	var delivered: Array[String] = []
+	var receiver: Callable = func(payload: Dictionary) -> Dictionary:
+		var record: Dictionary = payload["logs"][0]
+		delivered.append(GFVariantData.get_option_string(record, "message"))
+		var count: int = delivered.size()
+		if count < 9:
+			sink.write({ "message": str(count + 1) })
+			assert_eq(
+				delivered.size(),
+				count
+			)
+		return { "ok": true }
+	sink.set_sender(
+		receiver,
+		GFReportDeliveryGrant.new(receiver, &"log_batch")
+	)
+	sink.write({ "message": "1" })
+	assert_lt(
+		delivered.size(),
+		9
+	)
+	for _frame: int in 10:
+		if sink.get_pending_count() == 0:
+			break
+		await get_tree().process_frame
+	assert_eq(
+		delivered,
+		[
+			"1",
+			"2",
+			"3",
+			"4",
+			"5",
+			"6",
+			"7",
+			"8",
+			"9",
+		]
+	)
+	assert_eq(
+		sink.get_pending_count(),
+		0
+	)
+	sink.release_resources()
+
+
+func test_reentrant_flush_stops_on_zero_progress_and_preserves_fifo() -> void:
+	for first_ack: Dictionary in [
+		{ "ok": true, "accepted": 0 },
+		{ "ok": false },
+	]:
+		var sink: GFBatchedLogSink = GFBatchedLogSink.new()
+		sink.batch_size = 2
+		sink.flush_interval_msec = 0
+		var attempts: Array = []
+		var receiver: Callable = func(payload: Dictionary) -> Dictionary:
+			var messages: Array[String] = []
+			for record: Dictionary in GFVariantData.get_option_array(payload, "logs"):
+				messages.append(GFVariantData.get_option_string(record, "message"))
+			attempts.append(messages)
+			if attempts.size() == 1:
+				sink.write({ "message": "third" })
+				sink.flush()
+				return first_ack
+			return { "ok": true, "accepted": 1 }
+		sink.set_sender(
+			receiver,
+			GFReportDeliveryGrant.new(receiver, &"log_batch")
+		)
+		sink.write({ "message": "first" })
+		sink.write({ "message": "second" })
+		await get_tree().process_frame
+		await get_tree().process_frame
+		assert_eq(
+			attempts,
+			[
+				["first", "second"],
+			]
+		)
+		assert_eq(
+			sink.get_pending_count(),
+			3
+		)
+		sink.flush_pending()
+		assert_eq(
+			attempts,
+			[
+				["first", "second"],
+				["first", "second"],
+				["second", "third"],
+				["third"],
+			]
+		)
+		assert_eq(
+			sink.get_pending_count(),
+			0
+		)
+		sink.release_resources()
+
+
+func test_burst_and_nested_drain_survive_the_frame_budget() -> void:
+	for nested_drain: bool in [true, false]:
+		var sink: GFBatchedLogSink = GFBatchedLogSink.new()
+		sink.flush_interval_msec = 0
+		sink.batch_size = 10
+		var delivered: Array[String] = []
+		var receiver: Callable = func(payload: Dictionary) -> Dictionary:
+			var record: Dictionary = payload["logs"][0]
+			delivered.append(GFVariantData.get_option_string(record, "message"))
+			if delivered.size() == 1:
+				if nested_drain:
+					sink.flush_pending()
+				else:
+					sink.write({ "message": "B" })
+					sink.write({ "message": "C" })
+			return { "ok": true }
+		sink.set_sender(
+			receiver,
+			GFReportDeliveryGrant.new(receiver, &"log_batch")
+		)
+		sink.write({ "message": "A" })
+		if nested_drain:
+			sink.write({ "message": "B" })
+			sink.write({ "message": "C" })
+		sink.batch_size = 1
+		sink.flush()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		assert_eq(
+			delivered,
+			[
+				"A",
+				"B",
+				"C",
+			]
+		)
+		assert_eq(
+			sink.get_pending_count(),
+			0
+		)
+		sink.release_resources()
+
+
+func test_delayed_zero_ack_cannot_outlive_its_journal_grant() -> void:
+	var sink: GFBatchedLogSink = GFBatchedLogSink.new()
+	sink.batch_size = 10
+	sink.flush_interval_msec = 0
+	var delivered: Array[String] = []
+	var consent: Array[bool] = [true]
+	var receiver: Callable = func(payload: Dictionary) -> Dictionary:
+		var record: Dictionary = payload["logs"][0]
+		delivered.append(GFVariantData.get_option_string(record, "message"))
+		if delivered.size() < 3:
+			sink.write({ "message": str(delivered.size() + 1) })
+		else:
+			consent[0] = false
+			return { "ok": true, "accepted": 0 }
+		return { "ok": true }
+	sink.set_sender(
+		receiver,
+		GFReportDeliveryGrant.new(receiver, &"log_batch")
+	)
+	sink.write({ "message": "1" })
+	sink.batch_size = 1
+	sink.flush_pending(
+		func() -> bool:
+			return consent[0]
+	)
+	for _frame: int in 4:
+		await get_tree().process_frame
+	assert_eq(
+		sink.get_pending_count(),
+		0
+	)
+	sink.flush()
+	assert_eq(
+		delivered,
+		[
+			"1",
+			"2",
+			"3",
+		]
+	)
+	sink.release_resources()
+
+
+func test_rebinding_the_same_receiver_ignores_the_previous_batch_ack() -> void:
+	var sink: GFBatchedLogSink = GFBatchedLogSink.new()
+	sink.batch_size = 1
+	sink.flush_interval_msec = 0
+	var delivered: Array[String] = []
+	var binding: Array[Callable] = []
+	var grants: Array[GFReportDeliveryGrant] = []
+	var receiver: Callable = func(payload: Dictionary) -> Dictionary:
+		var record: Dictionary = payload["logs"][0]
+		delivered.append(GFVariantData.get_option_string(record, "message"))
+		if delivered.size() == 1:
+			var grant: GFReportDeliveryGrant = grants[0]
+			sink.set_sender(
+				Callable(),
+				null
+			)
+			sink.set_sender(
+				binding[0],
+				grant
+			)
+			sink.write({ "message": "new binding" })
+			return { "ok": false }
+		return { "ok": true }
+	binding.append(receiver)
+	grants.append(GFReportDeliveryGrant.new(receiver, &"log_batch"))
+	sink.set_sender(
+		receiver,
+		grants[0]
+	)
+	sink.write({ "message": "old binding" })
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_eq(
+		delivered,
+		["old binding", "new binding"]
+	)
+	assert_eq(
+		sink.get_pending_count(),
+		0
+	)
+	sink.release_resources()
+	binding.clear()
+	grants.clear()
+
+
+func test_reentrant_flush_keeps_the_authorization_guard_for_every_batch() -> void:
+	var sink: GFBatchedLogSink = GFBatchedLogSink.new()
+	sink.batch_size = 8
+	sink.flush_interval_msec = 0
+	var delivered: Array[String] = []
+	var receiver: Callable = func(payload: Dictionary) -> Dictionary:
+		var record: Dictionary = payload["logs"][0]
+		delivered.append(GFVariantData.get_option_string(record, "message"))
+		sink.write({ "message": "nested" })
+		return { "ok": true }
+	sink.set_sender(
+		receiver,
+		GFReportDeliveryGrant.new(receiver, &"log_batch")
+	)
+	sink.write({ "message": "initial" })
+	sink.batch_size = 1
+	sink.flush_pending(
+		func() -> bool:
+			sink.flush()
+			return delivered.is_empty()
+	)
+	await get_tree().process_frame
+	assert_eq(
+		delivered,
+		["initial"]
+	)
+	assert_eq(
+		sink.get_pending_count(),
+		0
+	)
+	assert_eq(
+		sink.get_dropped_count(),
+		1
+	)
+	sink.release_resources()
+
+
 func test_batched_log_sink_requeues_batch_when_sender_fails() -> void:
 	var sink: GFBatchedLogSink = GFBatchedLogSink.new()
 	sink.batch_size = 2

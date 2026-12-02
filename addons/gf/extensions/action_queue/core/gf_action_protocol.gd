@@ -59,7 +59,7 @@ static func adopt_remaining(execution: GFActionExecution, owner: GFActionExecuti
 		return false
 	if execution is _STEP_RUN._WaitResult:
 		var wait_result: _STEP_RUN._WaitResult = execution
-		wait_result._set_scope(owner, owner.is_open)
+		wait_result._active = owner.is_open
 	return true
 
 
@@ -82,6 +82,30 @@ static func is_action_valid(action: Object) -> bool:
 	)
 
 
+## 在首次项目回调前固定本次步骤的动作、所有者和恢复策略。
+## [br]
+## @api layer_internal
+## [br]
+## @layer extensions/action_queue
+## [br]
+## @param definition: 原始动作或步骤。
+## [br]
+## @return 普通动作本身，或该步骤的本次运行配置。
+static func capture_step(definition: Object) -> Object:
+	if not definition is GFActionStep:
+		return definition
+	var step: GFActionStep = definition
+	var captured: GFActionStep = GFActionStep.new(step.action)
+	captured.advance_policy = step.advance_policy
+	captured.owner = step.owner
+	captured.timeout_seconds = step.timeout_seconds
+	captured.use_real_time = step.use_real_time
+	captured.timeout_policy = step.timeout_policy
+	captured.fallback_action = step.fallback_action
+	captured.fallback_timeout_seconds = step.fallback_timeout_seconds
+	return captured
+
+
 ## 启动生产者，先接住句柄再处理同步重入或所有权移交。
 ## [br]
 ## @api layer_internal
@@ -92,8 +116,6 @@ static func is_action_valid(action: Object) -> bool:
 ## [br]
 ## @param architecture: 本次动作注入的架构实例。
 ## [br]
-## @param owner: 持有待清理执行的生命周期所有者。
-## [br]
 ## @param active: 返回当前代际是否还有效的回调。
 ## [br]
 ## @param injected: 是否已经为该动作注入本轮架构。
@@ -102,14 +124,15 @@ static func is_action_valid(action: Object) -> bool:
 static func start(
 	definition: Object,
 	architecture: GFArchitecture,
-	owner: GFActionExecutionOwner,
 	active: Callable = Callable(),
 	injected: bool = false
 ) -> GFActionExecution:
 	var step: GFActionStep = null
 	var action: Object = definition
+	var destination: GFActionExecutionOwner
+	var can_launch: Callable = active
 	if definition is GFActionStep:
-		step = definition
+		step = definition if injected else capture_step(definition) as GFActionStep
 		action = step.action
 		if step.advance_policy not in GFActionStep.AdvancePolicy.values() or step.timeout_policy not in GFActionStep.TimeoutPolicy.values():
 			return GFActionExecution.failure("invalid_step_policy")
@@ -120,30 +143,53 @@ static func start(
 				return GFActionExecution.failure("invalid_fallback")
 			if not is_finite(step.fallback_timeout_seconds) or step.fallback_timeout_seconds <= 0.0:
 				return GFActionExecution.failure("invalid_fallback_timeout")
-		if step.advance_policy == GFActionStep.AdvancePolicy.CONTINUE_AFTER_START and step.owner == null:
-			return GFActionExecution.failure("missing_execution_owner")
+		if step.advance_policy == GFActionStep.AdvancePolicy.CONTINUE_AFTER_START:
+			destination = step.owner
+			if destination == null:
+				return GFActionExecution.failure("missing_execution_owner")
+			if not destination.is_open():
+				return GFActionExecution.failure("owner_closed")
+			can_launch = _allows_owned_start.bind(active, destination)
 	var source: GFActionExecution = _STEP_RUN.launch(
 		action,
 		architecture,
-		active,
+		can_launch,
 		not injected
 	)
-	if active.is_valid() and not GFVariantData.to_bool(active.call()):
-		if owner != null:
-			var _adopted: bool = owner.adopt(source)
-		source.request_cancel(&"replaced")
+	if not _is_active(active):
+		source.retire(&"replaced")
 		return source
+	if destination != null and not destination.is_open():
+		source.retire(&"owner_closed")
+		return GFActionExecution.failure("owner_closed")
 	if source.is_completed():
 		return source
-	if step != null and step.advance_policy == GFActionStep.AdvancePolicy.CONTINUE_AFTER_START:
-		if not step.owner.adopt(source):
-			source.request_cancel(&"owner_closed")
+	if destination != null:
+		if not destination.adopt(source):
+			source.retire(&"owner_closed")
 			return GFActionExecution.failure("owner_closed")
 		return GFActionExecution.success()
 	return _STEP_RUN.new().watch(
 		source,
 		step,
-		owner,
 		architecture,
 		active
 	)
+
+
+# --- 私有/辅助方法 ---
+
+## 项目钩子返回后同时复查编排代次和本次固定的接收者。
+## [br]
+## @api private
+static func _allows_owned_start(active: Callable, destination: GFActionExecutionOwner) -> bool:
+	return _is_active(active) and destination.is_open()
+
+
+## 未配置代次回调时始终有效，已失效的回调终止启动。
+## [br]
+## @api private
+static func _is_active(active: Callable) -> bool:
+	if active.is_null():
+		return true
+	return active.is_valid() and GFVariantData.to_bool(active.call())

@@ -35,6 +35,8 @@ log_util.add_sink(batch_sink)
 
 接收方返回包含 `ok: bool` 的字典，可附 `accepted: int` 和 `error: String`。发送失败或确认格式错误时，仍受相同授权保护的批次放回队首。
 
+接收方在发送回调里写入日志或调用 `flush()` 时，sink 会记住刷新请求。当前批次得到确认后继续逐批验证授权。持续产生新日志时，剩余刷新会让到后续帧，关闭定时刷新也能送出。确认数为零或发送失败时停止，未确认的记录仍排在新日志之前。后续重试继续检查原批次的授权。
+
 非零 `flush_interval_msec` 由 `GFLogUtility.tick(delta)` 推进，低流量时最后一批也会刷新。`shutdown()` 在每批交付持续取得进展时排空队列，再释放发送回调和授权。发送失败或确认数为零会结束排空，调用方仍可用 `get_pending_count()` 检查剩余数量。项目需要在进程退出后重放时，应自行持久化队列并支持幂等接收。
 
 自定义 sink 可以实现 `flush_pending(can_deliver)` 来逐批交付。每批前重新检查当前授权，撤权时调用 `discard_pending()` 丢弃待发记录。文件、订阅和回调的清理放在 `release_resources()`，该方法在撤权后仍可安全调用。

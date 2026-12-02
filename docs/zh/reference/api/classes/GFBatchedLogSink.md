@@ -200,7 +200,7 @@ func write(entry: Dictionary) -> void:
 func tick(delta: float) -> void:
 ```
 
-推进自动 flush 计时；由持有该 sink 的 GFLogUtility 调用。
+推进间隔计时和发送回调留下的刷新请求。
 
 参数：
 
@@ -218,7 +218,7 @@ func tick(delta: float) -> void:
 func flush() -> void:
 ```
 
-发送当前队列中的一批日志。
+发送一批日志。回调中请求的后续刷新按有限批次处理，每批重新检查授权。
 
 <a id="member-gfbatchedlogsink-methods-flush_pending"></a>
 

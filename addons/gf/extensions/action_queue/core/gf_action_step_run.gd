@@ -142,8 +142,6 @@ static func launch(
 ## [br]
 ## @param step: 本次等待采用的时限和恢复策略。
 ## [br]
-## @param owner: 持有待清理执行的生命周期所有者。
-## [br]
 ## @param architecture: 本次动作注入的架构实例。
 ## [br]
 ## @param active: 检查原编排是否仍允许启动回退。
@@ -152,14 +150,13 @@ static func launch(
 func watch(
 	source: GFActionExecution,
 	step: GFActionStep,
-	owner: GFActionExecutionOwner,
 	architecture: GFArchitecture,
 	active: Callable
 ) -> GFActionExecution:
 	var output: _WaitResult = _WaitResult.new(self)
 	_output_ref = weakref(output)
 	_source = source
-	output._set_scope(owner, active)
+	output._active = active
 	_architecture = architecture
 	if architecture != null:
 		var utility: Object = architecture.get_utility(GFTimeUtility)
@@ -183,7 +180,7 @@ func watch(
 				CONNECT_ONE_SHOT as Object.ConnectFlags
 			) as Error
 		else:
-			_source.request_cancel(&"missing_scene_tree")
+			_source.retire(&"missing_scene_tree")
 			var _settled: bool = output.fail("missing_scene_tree")
 	return output
 
@@ -275,18 +272,18 @@ func _stop_clock(_completion: GFAsyncCompletion) -> void:
 ## @api private
 func _expire(output: _WaitResult) -> void:
 	if _timed_out:
-		output._retain_writer(_source)
+
 		var reason: String = "fallback_timeout" if _in_fallback or _source.has_stopped_writing() else "writer_still_active"
 		var _failed: bool = output.fail(
 			reason,
 			{ "action": &"timed_out", "fallback": reason }
 		)
-		_source.request_cancel(StringName(reason))
+		_source.retire(StringName(reason))
 		return
 	_timed_out = true
 	_remaining += _fallback_budget
-	output._retain_writer(_source)
-	_source.request_cancel(&"timeout")
+
+	_source.retire(&"timeout")
 	if output.is_completed():
 		return
 	match _recovery:
@@ -345,6 +342,7 @@ func _start_fallback(output: _WaitResult) -> void:
 	if _remaining <= 0.0:
 		_expire(output)
 		return
+	GFActionExecution.begin_result_propagation()
 	_in_fallback = true
 	_launching = true
 	output.begin_writer_start()
@@ -357,14 +355,14 @@ func _start_fallback(output: _WaitResult) -> void:
 	_source = fallback
 	output.end_writer_start(fallback)
 	if not _can_start_fallback():
-		output._retain_writer(fallback)
-		fallback.request_cancel(_cancel_reason if _cancel_reason != &"" else &"replaced")
+		fallback.retire(_cancel_reason if _cancel_reason != &"" else &"replaced")
 	elif _finish_when_started:
 		fallback.request_finish()
 	elif _paused:
 		fallback.request_pause()
 	if output.is_pending():
 		_observe(fallback)
+	GFActionExecution.end_result_propagation()
 
 
 ## 对同一个倒计时扣除上次采样以来的有效时长，回退启动和完成共用原余额。
@@ -454,25 +452,14 @@ func _on_source_completed(completion: GFAsyncCompletion) -> void:
 	if _remaining <= 0.0:
 		_expire(output)
 		return
-	var metadata: Dictionary = completion.get_metadata()
+	var metadata: Dictionary = {}
 	if _in_fallback:
 		metadata = { "action": &"timed_out", "fallback": completion.get_debug_snapshot() }
-	if completion.is_successful():
-		var _succeeded: bool = output.succeed(
-			completion.get_result(),
-			metadata
-		)
-	elif completion.is_cancelled():
-		var _cancelled: bool = output.cancel(
-			completion.get_cancel_reason(),
-			metadata,
-			completion.get_result()
-		)
-	else:
-		var _failed: bool = output.fail(
-			completion.get_error(),
-			metadata
-		)
+	output.settle_from(
+		_source,
+		metadata,
+		true
+	)
 
 
 # --- 内部类 ---
@@ -505,11 +492,6 @@ class _WaitResult extends GFActionExecution:
 	## @api private
 	var _skipped: bool = false
 
-	## 当前负责清理仍在写入的生产者的所有者。
-	## [br]
-	## @api private
-	var _owner_ref: WeakRef
-
 	## 当前所有者允许继续启动本步工作的条件。
 	## [br]
 	## @api private
@@ -518,14 +500,6 @@ class _WaitResult extends GFActionExecution:
 
 	# --- 私有/辅助方法 ---
 
-	## 同时交接运行资格和后续生产者的清理责任。
-	## [br]
-	## @api private
-	func _set_scope(owner: GFActionExecutionOwner, active: Callable) -> void:
-		_owner_ref = weakref(owner) if owner != null else null
-		_active = active
-
-
 	## 当前生命周期允许继续执行本步。
 	## [br]
 	## @api private
@@ -533,15 +507,3 @@ class _WaitResult extends GFActionExecution:
 		if _active.is_null():
 			return true
 		return _active.is_valid() and GFVariantData.to_bool(_active.call())
-
-
-	## 将仍可能需要清理的生产者交给当前所有者。
-	## [br]
-	## @api private
-	func _retain_writer(execution: GFActionExecution) -> void:
-		if _owner_ref == null:
-			return
-		var value: Variant = _owner_ref.get_ref()
-		if value is GFActionExecutionOwner:
-			var owner: GFActionExecutionOwner = value
-			var _adopted: bool = owner.adopt(execution)

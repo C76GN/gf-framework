@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "d3820327cb58b7c694791b3d015a39258fa2a7d94363ae299503ac5029354437",
+  "source_digest": "99938da1f36ddf07dd67b68340655750c5fb5b3f8eeea9655874cc77d2632f16",
   "class_count": 949,
   "autoload_count": 1,
   "package_count": 63,
@@ -932,7 +932,7 @@
       "module": "extensions/action_queue",
       "package_id": "gf.extension.action_queue",
       "path": "addons/gf/extensions/action_queue/core/gf_action_execution.gd",
-      "summary": "一次表现动作的执行句柄。终态表示生产者已经结束写入，取消请求可先于停止确认。",
+      "summary": "一次表现动作的执行句柄。取消请求和实际停写可分别确认。组合执行可通过 has_stopped_writing() 查询所有写入者。",
       "visibility": "public",
       "category": "runtime_handle",
       "since": "unreleased",
@@ -11402,14 +11402,14 @@
           "kind": "func",
           "name": "tick",
           "signature": "func tick(delta: float) -> void",
-          "summary": "推进自动 flush 计时；由持有该 sink 的 GFLogUtility 调用。",
+          "summary": "推进间隔计时和发送回调留下的刷新请求。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "flush",
           "signature": "func flush() -> void",
-          "summary": "发送当前队列中的一批日志。",
+          "summary": "发送一批日志。回调中请求的后续刷新按有限批次处理，每批重新检查授权。",
           "visibility": "public"
         },
         {

@@ -57,11 +57,6 @@ var _remaining_owner: GFActionExecutionOwner
 ## @api private
 var _architecture: GFArchitecture
 
-## 等待清理的子执行。
-## [br]
-## @api private
-var _scope: GFActionExecutionOwner = GFActionExecutionOwner.new()
-
 ## 正在运行的子执行及其监听。
 ## [br]
 ## @api private
@@ -253,6 +248,7 @@ func _drive() -> void:
 	var tree: SceneTree = loop
 	var index: int = 0
 	var immediate: int = 0
+	GFActionExecution.begin_result_propagation()
 	while (
 		_is_active()
 		and (
@@ -261,7 +257,9 @@ func _drive() -> void:
 		)
 	):
 		if _paused or immediate >= _budget:
+			GFActionExecution.end_result_propagation()
 			await tree.process_frame
+			GFActionExecution.begin_result_propagation()
 			immediate = 0
 			continue
 		var action: Object
@@ -274,19 +272,18 @@ func _drive() -> void:
 		else:
 			action = _actions[index]
 		if not _is_active():
-			return
+			break
 		var group_result: GFActionExecution = _output()
 		group_result.begin_writer_start()
 		var child: GFActionExecution = _PROTOCOL.start(
 			action,
 			_architecture,
-			_scope,
 			_is_active
 		)
 		group_result.end_writer_start(child)
 		if not _is_active():
-			child.request_cancel(&"replaced")
-			return
+			child.retire(&"replaced")
+			break
 		index += 1
 		immediate += 1
 		if _PROTOCOL.was_inapplicable(child):
@@ -314,13 +311,16 @@ func _drive() -> void:
 					or _paused
 				)
 			):
+				GFActionExecution.end_result_propagation()
 				await tree.process_frame
+				GFActionExecution.begin_result_propagation()
 				immediate = 0
 			if not _PROTOCOL.allows_advance(child):
 				_end(child)
-				return
+				break
 	_launched = true
 	_check_group()
+	GFActionExecution.end_result_propagation()
 
 
 ## 仅在本规则已能得到确定结论时结束。
@@ -333,18 +333,9 @@ func _check_group() -> void:
 		or _paused
 	):
 		return
-	if (
-		_parallel
-		and _policy == GFVisualActionGroup.ParallelCompletionPolicy.FIRST_COMPLETED
-		and _first != null
-	):
-		_end(_first)
-	elif (
-		_parallel
-		and _policy == GFVisualActionGroup.ParallelCompletionPolicy.FIRST_SUCCESS
-		and _success != null
-	):
-		_end(_success)
+	var candidate: GFActionExecution = _race_candidate()
+	if candidate != null:
+		candidate.arbitrate_race(_finish_race)
 	elif _active.is_empty():
 		if (
 			_parallel
@@ -357,10 +348,34 @@ func _check_group() -> void:
 			_end(_unsuccessful if _unsuccessful != null else GFActionExecution.success())
 
 
+## 当前竞速策略接受的最早终态。
+## [br]
+## @api private
+func _race_candidate() -> GFActionExecution:
+	if _parallel:
+		match _policy:
+			GFVisualActionGroup.ParallelCompletionPolicy.FIRST_COMPLETED:
+				return _first
+			GFVisualActionGroup.ParallelCompletionPolicy.FIRST_SUCCESS:
+				return _success
+	return null
+
+
+## 通知传播完毕后使用最新候选，暂停和取消优先于还未发布的裁决。
+## [br]
+## @api private
+func _finish_race() -> void:
+	if not _closed and not _paused:
+		_end(
+			_race_candidate(),
+			true
+		)
+
+
 ## 先锁定结论再释放或移交未结束分支。
 ## [br]
 ## @api private
-func _end(winner: GFActionExecution) -> void:
+func _end(winner: GFActionExecution, inherit_order: bool = false) -> void:
 	if _closed:
 		return
 	_closed = true
@@ -368,12 +383,16 @@ func _end(winner: GFActionExecution) -> void:
 		if child.completed.is_connected(_on_child_completed):
 			child.completed.disconnect(_on_child_completed)
 		if not _PROTOCOL.adopt_remaining(child, _remaining_owner):
-			child.request_cancel(&"group_finished")
+			child.retire(&"group_finished")
 	_active.clear()
-	_scope.close(&"group_finished")
+
 	var output: GFActionExecution = _output()
 	if output != null:
-		output.settle_from(winner)
+		output.settle_from(
+			winner,
+			{},
+			inherit_order
+		)
 
 
 # --- 信号处理函数 ---
@@ -386,13 +405,13 @@ func _on_child_completed(completion: GFAsyncCompletion) -> void:
 		return
 	var child: GFActionExecution = completion
 	var _removed: bool = _active.erase(child)
-	if _first == null:
+	if child.precedes(_first):
 		_first = child
 	if child.is_successful():
-		if _success == null:
+		if child.precedes(_success):
 			_success = child
 	elif (
-		_unsuccessful == null
+		child.precedes(_unsuccessful)
 		and (
 			not _PROTOCOL.allows_advance(child)
 			or _policy == GFVisualActionGroup.ParallelCompletionPolicy.FIRST_SUCCESS

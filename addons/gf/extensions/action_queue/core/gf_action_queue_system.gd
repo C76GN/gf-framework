@@ -119,11 +119,6 @@ var _current_execution: GFActionExecution
 ## @api private
 var _finish_on_start: bool = false
 
-## 当前队列持有的待清理生产者。
-## [br]
-## @api private
-var _scope: GFActionExecutionOwner = GFActionExecutionOwner.new()
-
 ## 最近一次步骤的可查询结果。
 ## [br]
 ## @api private
@@ -215,8 +210,6 @@ func init() -> void:
 		clear_queue(true)
 		_dispose_all_named_queues()
 
-	_scope.close(&"reinitialized")
-	_scope = GFActionExecutionOwner.new()
 	_last_result = null
 	_is_disposed = false
 	_processing_serial += 1
@@ -249,7 +242,7 @@ func dispose() -> void:
 	_is_disposed = true
 	_unregister_diagnostics_contribution()
 	clear_queue(true)
-	_scope.close(&"disposed")
+
 	_disconnect_linked_node()
 	_linked_node_ref = null
 	_dispose_all_named_queues()
@@ -788,37 +781,41 @@ func _process_queue() -> void:
 
 		var action: Object = _dequeue_action()
 		immediate_action_count += 1
-		_inject_action_dependencies(action)
+		var plan: Object = _ACTION_PROTOCOL.capture_step(action)
+		_inject_action_dependencies(plan)
 		if _is_disposed or current_serial != _processing_serial:
 			return
-		var before_result: GFActionInterceptionResult = _apply_before_interceptors(action)
-		if _is_disposed or current_serial != _processing_serial:
-			return
-		if before_result.is_stop_queue():
-			_stop_processing_from_interceptor(false)
-			return
-		if before_result.is_skip():
-			continue
-		if before_result.is_replace():
-			action = before_result.replacement_action
-			_inject_action_dependencies(action)
+		var skip_step: bool = false
+		for interceptor: GFActionInterceptor in _get_enabled_interceptors():
+			var decision: GFActionInterceptionResult = _normalize_interception_result(interceptor._before_execute(action, self))
 			if _is_disposed or current_serial != _processing_serial:
 				return
-		if not is_instance_valid(action):
+			if decision.is_stop_queue():
+				_stop_processing_from_interceptor(false)
+				return
+			if decision.is_skip():
+				skip_step = true
+				break
+			if decision.is_replace() and decision.replacement_action != action:
+				action = decision.replacement_action
+				plan = _ACTION_PROTOCOL.capture_step(action)
+				_inject_action_dependencies(plan)
+				if _is_disposed or current_serial != _processing_serial:
+					return
+		if skip_step or not is_instance_valid(action):
 			continue
 
 		_finish_on_start = false
 		_current_action = action
 		_publish_diagnostics_contribution()
 		var result: GFActionExecution = _ACTION_PROTOCOL.start(
-			action,
+			plan,
 			_get_architecture_or_null(),
-			_scope,
 			_is_processing_serial_current.bind(current_serial),
 			true
 		)
 		if _is_disposed or current_serial != _processing_serial:
-			result.request_cancel(&"replaced")
+			result.retire(&"replaced")
 			return
 		_current_execution = result
 		if result.is_pending():
@@ -915,6 +912,9 @@ func _compact_queue_if_needed() -> void:
 func _inject_action_dependencies(action: Object) -> void:
 	if action is GFActionStep:
 		var step: GFActionStep = action
+		if step.advance_policy == GFActionStep.AdvancePolicy.CONTINUE_AFTER_START:
+			if step.owner == null or not step.owner.is_open():
+				return
 		action = step.action
 	if is_instance_valid(action) and action.has_method("inject_dependencies"):
 		action.call(
@@ -948,28 +948,6 @@ func _sort_interceptors() -> void:
 				return left.priority > right.priority
 			return _get_interceptor_registration_order(left) < _get_interceptor_registration_order(right)
 	)
-
-
-## 依序运行阶段快照中的前置拦截器；清理或释放改变消费代次后停止旧链，包括替换动作的注入回调。
-## [br]
-## @api private
-func _apply_before_interceptors(action: Object) -> GFActionInterceptionResult:
-	var current_serial: int = _processing_serial
-	var current_action: Object = action
-	for interceptor: GFActionInterceptor in _get_enabled_interceptors():
-		var result: GFActionInterceptionResult = interceptor._before_execute(current_action, self)
-		if _is_disposed or current_serial != _processing_serial:
-			return GFActionInterceptionResult.stop_queue()
-		result = _normalize_interception_result(result)
-		if result.is_replace():
-			current_action = result.replacement_action
-			_inject_action_dependencies(current_action)
-			if _is_disposed or current_serial != _processing_serial:
-				return GFActionInterceptionResult.stop_queue()
-			continue
-		if not result.is_continue():
-			return result
-	return (GFActionInterceptionResult.replace_with(current_action) if current_action != action else GFActionInterceptionResult.continue_action())
 
 
 ## 依序运行启用的后置拦截器，并在要求停止时返回该结果。
@@ -1098,7 +1076,7 @@ func _flush_deferred_action_cancellations() -> void:
 			_deferred_action_cancellations.remove_at(0)
 			continue
 		_current_action_control_in_progress = true
-		action.request_cancel(&"queue_cancelled")
+		action.retire(&"queue_cancelled")
 		_current_action_control_in_progress = false
 		_deferred_action_cancellations.remove_at(0)
 
