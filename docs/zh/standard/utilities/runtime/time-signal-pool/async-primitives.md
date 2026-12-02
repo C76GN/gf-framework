@@ -9,7 +9,7 @@
 - `GFCancellationSource` 持有取消权，可由用户操作、上游 token、节点离树或超时触发；它位于 Kernel，可被生命周期、编辑器任务和标准层工具复用。状态变更和连接入口只允许在主线程调用，`cancel_when_node_exits()` 只接受当前已入树节点，`dispose()` 是不可逆终态。
 - `GFCancellationToken` 只读暴露 `is_cancel_requested()`、原因、metadata、取消时间和 `cancel_requested` 信号。
 - `GFTimeoutController` 把可复用超时计划建模为取消 token，可 `start_seconds()`、`stop()` 或 `reset()`。
-- `GFAsyncCompletion` 把主线程回调流程收敛到 succeeded、failed 或 cancelled 一次性终态；状态访问、终态提交和取消 token 绑定都属于主线程契约，等待它时使用 `GFAsyncWaitUtility.wait_completion_async()`。
+- `GFAsyncCompletion` 在主线程提交一次成功、失败或取消。状态查询和取消 token 绑定也在主线程执行。使用 `GFAsyncWaitUtility.wait_completion_async()` 等待结果，使用 `get_completed_ticks_usec()` 判断是否按时完成。该时刻在通知监听者前记录。
 - `GFAsyncWaitUtility` 以字典结果等待 Godot Signal、帧、延迟、条件或值变化，并支持超时、取消 token、保护节点和 payload 捕获。未提交或显式传入 `null` 时不启用 guard；非空 guard 必须仍然有效且位于场景树内。guard 在等待开始前已经释放、等待期间释放或离树时返回 `status = invalid`、`reason = guard_exited`；帧、延迟、条件和值变化等待只跨帧记录实例 ID，Signal 等待则监听 guard 离树。帧、延迟、条件和值变化等轮询等待的检查顺序保持为场景树、取消 token、guard、超时，已发生的取消会优先保留 token 的 reason 与 metadata。Signal 等待会保留已经完成的目标 Signal；在提交 target/guard invalid、timeout 或其他非 completed 终态前则重新仲裁 token，若 token 已请求取消便返回 `cancelled` 并保留其 reason 与 metadata。未实际取消的 token 不会覆盖 `should_continue_false` 或 `should_continue_invalid` 原因。
 - `GFAsyncChannel` 提供主线程内多逻辑生产者、单消费者的有界事件通道，可写入、异步读取、关闭和导出调试快照；`read_async()` 和 `wait_to_read_async()` 会透传等待器的生命周期结果。
 - `GFAsyncProgress` 统一 0 到 1 的进度值、消息和 metadata，并可按数值变化或时间间隔节流。
@@ -278,8 +278,6 @@ var health := lanes.get_health_snapshot()
 ```
 
 ## 最新状态与完成边界
-
-`GFAsyncCompletion.get_completed_ticks_usec()` 返回生产者提交终态时的单调微秒时刻。监听者随后运行。动作步骤据此判断是否赶在截止时间内完成，其他监听者的耗时不会改变结果。
 
 同一目标不断收到新请求时，先区分“希望达到的状态”“已经接纳并执行的请求”和“已在当前 owner 上应用的状态”。GF 已有的原语分别覆盖这些边界；它们的完成信号不能互相替代。
 
