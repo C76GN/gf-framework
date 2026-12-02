@@ -81,7 +81,7 @@
 
 ### 📘 升级指南 (Migration Guide)
 
-- 自定义会话轨迹日志接收器把关闭文件、解除订阅等清理移到 `release_resources()`。分批投递实现 `flush_pending(can_deliver)`，并在每一批前复核授权。参阅[日志接收器](standard/utilities/runtime/debug-observability/runtime-telemetry/log-utility/sinks.md)。
+- 自定义日志接收器覆写 `write(entry, source_grant = null)` 和 `discard_pending(source_grant = null)`。缓冲和重试保留每条记录的来源授权，每次交付前复核。关闭文件、解除订阅等清理移到 `release_resources()`。参阅[日志接收器](standard/utilities/runtime/debug-observability/runtime-telemetry/log-utility/sinks.md)。
 
 - 将自定义动作改为每次返回一个新的执行结果。同步动作可以直接报告成功，异步动作在达到自己的终点时结算。需要继续播放的装饰动作应交给明确所有者。[自定义动作示例](extensions/action-queue/visual-actions/custom-action.md)
 - 将面板选项和路由默认选项中的 `{"modal": true}` 改为 `{"mode": GFUIUtility.PanelMode.MODAL}`。省略 `mode` 时按普通面板处理。[模态面板](standard/utilities/runtime/settings-ui-scene/ui-stack-routing/ui-stack-modal/panel-stack.md)

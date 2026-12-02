@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "99938da1f36ddf07dd67b68340655750c5fb5b3f8eeea9655874cc77d2632f16",
+  "source_digest": "2a093004eeb9e1ff0209e543643ec878c44e1d04439e0ea2a240d388a8a8f48e",
   "class_count": 949,
   "autoload_count": 1,
   "package_count": 63,
@@ -11394,7 +11394,7 @@
         {
           "kind": "func",
           "name": "write",
-          "signature": "func write(entry: Dictionary) -> void",
+          "signature": "func write(entry: Dictionary, source_grant: GFReportDeliveryGrant = null) -> void",
           "summary": "写入一条结构化日志。",
           "visibility": "public"
         },
@@ -11429,7 +11429,7 @@
         {
           "kind": "func",
           "name": "discard_pending",
-          "signature": "func discard_pending() -> void",
+          "signature": "func discard_pending(source_grant: GFReportDeliveryGrant = null) -> void",
           "summary": "撤权后丢弃尚未发送的批次。",
           "visibility": "public"
         },
@@ -11444,7 +11444,7 @@
           "kind": "func",
           "name": "get_dropped_count",
           "signature": "func get_dropped_count() -> int",
-          "summary": "获取因队列上限丢弃的日志数量。",
+          "summary": "获取因队列容量、授权撤销或显式清理而丢弃的待发日志累计数。",
           "visibility": "public"
         },
         {
@@ -48212,7 +48212,7 @@
         {
           "kind": "func",
           "name": "write",
-          "signature": "func write(entry: Dictionary) -> void",
+          "signature": "func write(entry: Dictionary, source_grant: GFReportDeliveryGrant = null) -> void",
           "summary": "写入一条结构化日志。",
           "visibility": "public"
         },
@@ -49361,7 +49361,7 @@
         {
           "kind": "func",
           "name": "write",
-          "signature": "func write(_entry: Dictionary) -> void",
+          "signature": "func write(_entry: Dictionary, _source_grant: GFReportDeliveryGrant = null) -> void",
           "summary": "写入一条结构化日志。",
           "visibility": "public"
         },
@@ -49382,7 +49382,7 @@
         {
           "kind": "func",
           "name": "discard_pending",
-          "signature": "func discard_pending() -> void",
+          "signature": "func discard_pending(_source_grant: GFReportDeliveryGrant = null) -> void",
           "summary": "撤权时释放尚未交付的记录，不调用发送方。有缓冲的接收器应实现此操作。",
           "visibility": "public"
         },
@@ -69231,6 +69231,13 @@
           "name": "allows",
           "signature": "func allows( receiver: Callable, purpose: StringName, report_id: String = \"\" ) -> bool",
           "summary": "核对项目授权的实际接收方、用途及报告标识。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "remains_valid_for",
+          "signature": "func remains_valid_for(receiver: Callable) -> bool",
+          "summary": "确认已按用途和报告标识验收的记录仍获准交给同一接收方。",
           "visibility": "public"
         },
         {

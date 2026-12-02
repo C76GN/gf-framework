@@ -557,8 +557,11 @@ func _control(operation: StringName, reason: StringName = &"") -> void:
 		not is_pending()
 		or not is_instance_valid(_controller)
 		or (
-			_active_control != &""
-			and operation != &"cancel"
+			operation != &"cancel"
+			and (
+				_cancel_requested
+				or _active_control != &""
+			)
 		)
 	):
 		return

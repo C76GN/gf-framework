@@ -197,14 +197,9 @@ func control_action_execution(
 			var _confirmed: bool = cancelled.cancel(reason)
 			_remaining_owner = null
 			_end(cancelled)
+			return
 		&"pause", &"resume":
 			_paused = operation == &"pause"
-			for child: GFActionExecution in _active.keys():
-				if _paused:
-					child.request_pause()
-				else:
-					child.request_resume()
-			_check_group()
 		&"finish":
 			if _factory.is_valid() and _limit == 0:
 				_remaining_owner = null
@@ -212,8 +207,28 @@ func control_action_execution(
 				return
 			_finishing = true
 			_paused = false
-			for child: GFActionExecution in _active.keys():
+		_:
+			return
+	for child: GFActionExecution in _active.keys():
+		# 上一个子动作的项目回调可能已经结束组，或把其余动作交给另一个所有者。
+		if _closed:
+			return
+		if (
+			_launched
+			and not _paused
+			and _race_candidate() != null
+		):
+			break
+		if not _active.has(child):
+			continue
+		match operation:
+			&"pause":
+				child.request_pause()
+			&"resume":
+				child.request_resume()
+			&"finish":
 				child.request_finish()
+	_check_group()
 
 
 # --- 私有/辅助方法 ---

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFReportDeliveryGrant" path="addons/gf/kernel/core/gf_report_delivery_grant.gd" module="kernel" extends="RefCounted" classDigest="f7780061213b9131c09dc698503d6071d05b9bd9f42ca869947c643639776857">
+<class name="GFReportDeliveryGrant" path="addons/gf/kernel/core/gf_report_delivery_grant.gd" module="kernel" extends="RefCounted" classDigest="419080928902a98a0197b9af71a474ecb4486af94072babbf628688bc01c4c21">
 	<description>项目授予一个具体接收方和用途的可撤回发送权限，可进一步限定单份报告。</description>
 	<tags>
 		<tag name="api">public</tag>
@@ -20,6 +20,16 @@
 				<tag name="param">purpose: 本次发送的用途。</tag>
 				<tag name="param">report_id: 本次报告标识。</tag>
 				<tag name="return">当前精确的接收方和用途获准时返回 true。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="remains_valid_for">
+			<signature>func remains_valid_for(receiver: Callable) -&gt; bool:</signature>
+			<description>确认已按用途和报告标识验收的记录仍获准交给同一接收方。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">receiver: 入队时已通过 allows 检查的接收回调。</tag>
+				<tag name="return">原授权仍有效且绑定同一接收方时为 true。</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>

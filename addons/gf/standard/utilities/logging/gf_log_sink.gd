@@ -16,7 +16,7 @@ extends RefCounted
 # --- 公共方法 ---
 
 ## 获取该输出边界使用的报告脱敏 profile。
-## 未知 sink 默认采用 public；仅本地、受控的诊断 sink 应显式覆盖为 debug。
+## 默认采用 privacy。本地受控的诊断 sink 可覆盖为 debug。
 ## [br]
 ## @api public
 ## [br]
@@ -45,7 +45,9 @@ func init(_owner: Object) -> void:
 ## @param _entry: 日志条目字典。
 ## [br]
 ## @schema _entry: Dictionary log entry produced by GFLogUtility.
-func write(_entry: Dictionary) -> void:
+## [br]
+## @param _source_grant: 来源按用途核准的授权。缓冲、重试期间保留原授权，实际交付前复核。null 表示来源未附加授权条件。
+func write(_entry: Dictionary, _source_grant: GFReportDeliveryGrant = null) -> void:
 	pass
 
 
@@ -72,7 +74,9 @@ func flush() -> void:
 ## @api public
 ## [br]
 ## @since unreleased
-func discard_pending() -> void:
+## [br]
+## @param _source_grant: 只清除此授权下的待发记录。null 清空整个接收器。
+func discard_pending(_source_grant: GFReportDeliveryGrant = null) -> void:
 	pass
 
 

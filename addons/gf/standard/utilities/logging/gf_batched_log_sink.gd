@@ -75,9 +75,9 @@ var _grant: GFReportDeliveryGrant
 ## [br]
 ## @api private
 ## [br]
-var _queue: Array[Dictionary] = []
+var _queue: Array[_PendingEntry] = []
 
-## 因 max_queue_size 限制被移除的最旧日志累计数。
+## 因容量限制、撤权或显式丢弃而清除的待发日志累计数。
 ## [br]
 ## @api private
 ## [br]
@@ -158,9 +158,14 @@ func init(_owner: Object) -> void:
 ## @param entry: 日志条目字典。
 ## [br]
 ## @schema entry: Dictionary log entry produced by GFLogUtility.
-func write(entry: Dictionary) -> void:
+## [br]
+## @param source_grant: 来源按用途核准的授权。缓冲、重试期间保留原授权，实际交付前复核。null 表示来源未附加授权条件。
+func write(entry: Dictionary, source_grant: GFReportDeliveryGrant = null) -> void:
 	if not _is_authorized():
 		discard_pending()
+		return
+	if source_grant != null and not source_grant.remains_valid_for(write):
+		_dropped_count += 1
 		return
 	var sanitized: Dictionary = GFReportValueCodec.to_report_dictionary(
 		entry,
@@ -184,7 +189,7 @@ func write(entry: Dictionary) -> void:
 	if omit_formatted_text:
 		var _erase_result_102: Variant = sanitized.erase("text")
 
-	_queue.append(sanitized)
+	_queue.append(_PendingEntry.new(sanitized, source_grant))
 	_trim_queue()
 	if _queue.size() >= batch_size or _should_flush_by_interval():
 		flush()
@@ -247,7 +252,19 @@ func release_resources() -> void:
 ## @api public
 ## [br]
 ## @since unreleased
-func discard_pending() -> void:
+## [br]
+## @param source_grant: 只清除此授权下的待发记录。null 清空整个接收器。
+func discard_pending(source_grant: GFReportDeliveryGrant = null) -> void:
+	if source_grant != null:
+		for index: int in range(
+			_queue.size() - 1,
+			-1,
+			-1
+		):
+			if _queue[index]._grant == source_grant:
+				_queue.remove_at(index)
+				_dropped_count += 1
+		return
 	_flush_request = null
 	_dropped_count += _queue.size()
 	_queue.clear()
@@ -262,7 +279,7 @@ func get_pending_count() -> int:
 	return _queue.size()
 
 
-## 获取因队列上限丢弃的日志数量。
+## 获取因队列容量、授权撤销或显式清理而丢弃的待发日志累计数。
 ## [br]
 ## @api public
 ## [br]
@@ -323,8 +340,6 @@ func _run_pending_flush() -> void:
 	_sending = true
 	var budget: int = _queue.size() + 1 if request._drain else 2
 	while budget > 0 and request._has_work():
-		if not _can_deliver_request(request):
-			break
 		if _queue.is_empty():
 			_last_flush_msec = Time.get_ticks_msec()
 			_elapsed_since_flush_msec = 0.0
@@ -378,24 +393,31 @@ func _can_deliver_request(request: _FlushRequest) -> bool:
 ## [br]
 ## @api private
 func _send_batch(request: _FlushRequest) -> int:
-	var take_count: int = mini(
-		batch_size,
-		_queue.size()
+	var safe_metadata: Dictionary = GFVariantData.as_dictionary(
+		GFReportValueCodec.to_json_compatible(
+			metadata.duplicate(true),
+			_make_external_report_options()
+		)
 	)
-	var batch: Array[Dictionary] = []
-	for _index: int in range(take_count):
-		batch.append(_queue.pop_front())
+	if not _can_deliver_request(request):
+		return 0
+	var batch: Array[_PendingEntry] = []
+	var logs: Array[Dictionary] = []
+	while not _queue.is_empty() and batch.size() < batch_size:
+		var record: _PendingEntry = _queue.pop_front()
+		if record._grant != null and not record._grant.remains_valid_for(write):
+			_dropped_count += 1
+			continue
+		batch.append(record)
+		logs.append(record._entry)
 
 	_last_flush_msec = Time.get_ticks_msec()
 	_elapsed_since_flush_msec = 0.0
+	if batch.is_empty():
+		return 0
 	var payload: Dictionary = {
-		"logs": batch,
-		"metadata": GFVariantData.as_dictionary(
-			GFReportValueCodec.to_json_compatible(
-				metadata.duplicate(true),
-				_make_external_report_options()
-			)
-		),
+		"logs": logs,
+		"metadata": safe_metadata,
 		"dropped_count": _dropped_count,
 	}
 	var send_result: Variant = _sender.call(payload.duplicate(true))
@@ -434,13 +456,7 @@ func _send_batch(request: _FlushRequest) -> int:
 		batch.size()
 	)
 	if accepted_count < batch.size():
-		var remaining: Array[Dictionary] = []
-		for index: int in range(
-			accepted_count,
-			batch.size()
-		):
-			remaining.append(batch[index])
-		_requeue_front(remaining)
+		_requeue_front(batch, accepted_count)
 	_last_error = ""
 	return accepted_count
 
@@ -466,13 +482,17 @@ func _trim_queue() -> void:
 ## [br]
 ## @api private
 ## [br]
-func _requeue_front(batch: Array[Dictionary]) -> void:
+func _requeue_front(batch: Array[_PendingEntry], accepted: int = 0) -> void:
 	for index: int in range(
 		batch.size() - 1,
-		-1,
+		accepted - 1,
 		-1
 	):
-		_queue.push_front(batch[index].duplicate(true))
+		var record: _PendingEntry = batch[index]
+		if record._grant != null and not record._grant.remains_valid_for(write):
+			_dropped_count += 1
+			continue
+		_queue.push_front(record)
 	_trim_queue()
 
 
@@ -540,6 +560,32 @@ func _should_flush_by_interval() -> bool:
 
 
 # --- 内部类 ---
+
+## 单条脱敏日志及其来源已验收的交付授权。
+## [br]
+## @api private
+class _PendingEntry extends RefCounted:
+
+
+	# --- 私有变量 ---
+
+	## 可以放入批次的脱敏数据。
+	## [br]
+	## @api private
+	var _entry: Dictionary
+
+	## 此记录从接收到确认所使用的原授权。
+	## [br]
+	## @api private
+	var _grant: GFReportDeliveryGrant
+
+
+	# --- Godot 生命周期方法 ---
+
+	func _init(entry: Dictionary, grant: GFReportDeliveryGrant) -> void:
+		_entry = entry
+		_grant = grant
+
 
 ## 本次或下一次刷新需要排空的范围和接收方授权条件。
 ## [br]

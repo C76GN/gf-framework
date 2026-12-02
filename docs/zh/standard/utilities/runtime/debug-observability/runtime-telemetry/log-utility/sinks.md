@@ -33,12 +33,14 @@ batch_sink.set_sender(receiver, grant)
 log_util.add_sink(batch_sink)
 ```
 
-接收方返回包含 `ok: bool` 的字典，可附 `accepted: int` 和 `error: String`。发送失败或确认格式错误时，仍受相同授权保护的批次放回队首。
+接收方返回包含 `ok: bool` 的字典，可附 `accepted: int` 和 `error: String`。`accepted` 从本次实际收到的第一条记录开始计数。未确认的记录携带原来源授权按序放回队首。
 
 接收方在发送回调里写入日志或调用 `flush()` 时，sink 会记住刷新请求。当前批次得到确认后继续逐批验证授权。持续产生新日志时，剩余刷新会让到后续帧，关闭定时刷新也能送出。确认数为零或发送失败时停止，未确认的记录仍排在新日志之前。后续重试继续检查原批次的授权。
 
 非零 `flush_interval_msec` 由 `GFLogUtility.tick(delta)` 推进，低流量时最后一批也会刷新。`shutdown()` 在每批交付持续取得进展时排空队列，再释放发送回调和授权。发送失败或确认数为零会结束排空，调用方仍可用 `get_pending_count()` 检查剩余数量。项目需要在进程退出后重放时，应自行持久化队列并支持幂等接收。
 
-自定义 sink 可以实现 `flush_pending(can_deliver)` 来逐批交付。每批前重新检查当前授权，撤权时调用 `discard_pending()` 丢弃待发记录。文件、订阅和回调的清理放在 `release_resources()`，该方法在撤权后仍可安全调用。
+自定义 sink 覆写 `write(entry, source_grant = null)`。来源先用 `allows(write, purpose, report_id)` 核准接收方、用途及报告。缓冲实现将原授权与条目一起保存，每次实际交付前用 `source_grant.remains_valid_for(write)` 复核。授权只在本地用于判断，发送载荷只包含日志和批次元数据。普通日志可直接调用 `write(entry)`。
+
+实现 `discard_pending(source_grant = null)` 时，传入授权只清除该来源的记录，省略参数清空队列。项目传给 `flush_pending(can_deliver)` 的检查适用于整次排空。`release_resources()` 负责关闭文件、解除订阅和释放回调。
 
 批量外发固定使用 privacy profile 清洗顶层 `trace_id`、`tag`、`message` 和 `context`，`text` 会从这些已清洗字段重新构建，避免格式化文本保留原始路径。框架提供这一通用报告边界；项目层仍负责用户同意、业务字段分类、采样率、速率限制、持久重试和服务端字段映射。

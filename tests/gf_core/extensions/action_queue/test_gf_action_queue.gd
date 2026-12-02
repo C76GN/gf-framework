@@ -15,6 +15,7 @@ const GF_ACTION_PROTOCOL = preload("res://addons/gf/extensions/action_queue/core
 class ControlledWriter extends RefCounted:
 	var cancel_count: int = 0
 	var controls: Array[StringName] = []
+	var on_control: Callable
 
 	func control_action_execution(
 		_execution: GFActionExecution,
@@ -24,6 +25,8 @@ class ControlledWriter extends RefCounted:
 		controls.append(operation)
 		if operation == &"cancel":
 			cancel_count += 1
+		if on_control.is_valid():
+			on_control.call(operation)
 
 
 class DelayedCancellationAction extends GFVisualAction:
@@ -2427,6 +2430,118 @@ func test_start_that_replaces_queue_cleans_returned_handle_exactly_once() -> voi
 		["new"]
 	)
 	assert_eq(writer.cancel_count, 1)
+
+
+func test_group_control_stops_when_a_child_cancels_the_group() -> void:
+	for operation: StringName in [
+		&"pause",
+		&"resume",
+		&"finish",
+	]:
+		var first_control: ControlledWriter = ControlledWriter.new()
+		var second_control: ControlledWriter = ControlledWriter.new()
+		var first: GFActionExecution = GFActionExecution.new(first_control)
+		var second: GFActionExecution = GFActionExecution.new(second_control)
+		var group: GFVisualActionGroup = GFAction.parallel([_returning(first), _returning(second)])
+		var run: GFActionExecution = group.execute()
+		await get_tree().process_frame
+		if operation == &"resume":
+			run.request_pause()
+		second_control.controls.clear()
+		var target: Node2D = add_child_autofree(Node2D.new())
+		var cleanup: Tween = target.create_tween()
+		cleanup.pause()
+		var _move: PropertyTweener = cleanup.tween_property(
+			target,
+			^"position:x",
+			10.0,
+			0.025
+		)
+		var _end: CallbackTweener = cleanup.tween_callback(second.cancel)
+		second_control.on_control = func(command: StringName) -> void:
+			if command == &"cancel":
+				cleanup.play()
+			elif command == &"pause":
+				cleanup.pause()
+		first_control.on_control = func(command: StringName) -> void:
+			if command == operation:
+				run.request_cancel()
+			elif command == &"cancel":
+				var _stopped: bool = first.cancel()
+		match operation:
+			&"pause":
+				run.request_pause()
+			&"resume":
+				run.request_resume()
+			&"finish":
+				run.request_finish()
+		assert_true(run.is_cancelled())
+		assert_false(run.has_stopped_writing())
+		assert_eq(
+			second_control.controls,
+			[&"cancel"],
+			str(operation)
+		)
+		await wait_until(run.has_stopped_writing, 0.5)
+		assert_true(run.has_stopped_writing())
+		assert_eq(target.position.x, 10.0)
+		first_control.on_control = Callable()
+		second_control.on_control = Callable()
+		cleanup.kill()
+		if second.is_pending():
+			var _stopped: bool = second.cancel()
+
+
+func test_finishing_a_race_leaves_transferred_branches_under_their_owner() -> void:
+	for trigger: String in [
+		"direct",
+		"nested",
+		"paused",
+	]:
+		var first_control: ControlledWriter = ControlledWriter.new()
+		var second_control: ControlledWriter = ControlledWriter.new()
+		var first: GFActionExecution = GFActionExecution.new(first_control)
+		var second: GFActionExecution = GFActionExecution.new(second_control)
+		first_control.on_control = func(operation: StringName) -> void:
+			if operation == &"finish":
+				var _done: bool = first.succeed()
+		var branch_owner: GFActionExecutionOwner = GFActionExecutionOwner.new()
+		var race: GFActionExecution = GFAction.race(
+			[_returning(first), _returning(second)],
+			branch_owner
+		).execute()
+		await get_tree().process_frame
+		match trigger:
+			"direct":
+				race.request_finish()
+			"nested":
+				var notifier: GFActionExecution = GFActionExecution.new()
+				var _connected: Error = notifier.succeeded.connect(
+					func(_value: Variant, _metadata: Dictionary) -> void:
+						race.request_finish()
+				) as Error
+				var _done: bool = notifier.succeed()
+			"paused":
+				race.request_pause()
+				assert_true(first.succeed())
+				second_control.controls.clear()
+				race.request_finish()
+		assert_true(race.is_successful())
+		assert_eq(
+			branch_owner.get_pending_count(),
+			1
+		)
+		assert_eq(second_control.controls, [])
+		branch_owner.close()
+		second.request_pause()
+		second.request_resume()
+		second.request_finish()
+		assert_eq(
+			second_control.controls,
+			[&"cancel"]
+		)
+		assert_true(second.cancel())
+		first_control.on_control = Callable()
 
 
 func test_detached_queue_retains_cancelled_writer_until_it_stops() -> void:

@@ -24,7 +24,7 @@
 | 属性 | [`file_open_mode`](#member-gfjsonlinelogsink-properties-file_open_mode) | `var file_open_mode: FileOpenMode = FileOpenMode.TRUNCATE` |
 | 方法 | [`get_report_redaction_profile`](#member-gfjsonlinelogsink-methods-get_report_redaction_profile) | `func get_report_redaction_profile() -> String:` |
 | 方法 | [`init`](#member-gfjsonlinelogsink-methods-init) | `func init(owner: Object) -> void:` |
-| 方法 | [`write`](#member-gfjsonlinelogsink-methods-write) | `func write(entry: Dictionary) -> void:` |
+| 方法 | [`write`](#member-gfjsonlinelogsink-methods-write) | `func write(entry: Dictionary, source_grant: GFReportDeliveryGrant = null) -> void:` |
 | 方法 | [`tick`](#member-gfjsonlinelogsink-methods-tick) | `func tick(delta: float) -> void:` |
 | 方法 | [`flush`](#member-gfjsonlinelogsink-methods-flush) | `func flush() -> void:` |
 | 方法 | [`release_resources`](#member-gfjsonlinelogsink-methods-release_resources) | `func release_resources() -> void:` |
@@ -181,7 +181,7 @@ func init(owner: Object) -> void:
 - API：`public`
 
 ```gdscript
-func write(entry: Dictionary) -> void:
+func write(entry: Dictionary, source_grant: GFReportDeliveryGrant = null) -> void:
 ```
 
 写入一条结构化日志。
@@ -191,6 +191,7 @@ func write(entry: Dictionary) -> void:
 | 名称 | 说明 |
 |---|---|
 | `entry` | 日志条目字典。 |
+| `source_grant` | 来源按用途核准的授权。缓冲、重试期间保留原授权，实际交付前复核。null 表示来源未附加授权条件。 |
 
 结构：
 

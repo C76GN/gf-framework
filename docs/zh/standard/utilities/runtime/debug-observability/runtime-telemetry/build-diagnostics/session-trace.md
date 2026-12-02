@@ -177,11 +177,11 @@ if not trace.configure_journal_sink(journal, grant, {
 
 `max_journal_events` 限制单次会话写入数量；`stop_session()` 和 `dispose()` 会刷新 journal。需要更强的每事件落盘保证时可启用 `flush_after_write`，但这会增加磁盘同步成本。文件轮换、保留期、加密、上传和玩家删除入口仍是项目策略，不由 Session Trace 自动决定。
 
-即使编码后的字段完全相同，项目仍需为该 journal 的 `write` 回调明确授权。`grant.revoke()` 生效后，后续写入及延迟刷新都按撤权处理。
+项目为 journal 的 `write` 回调签发 `session_trace` 授权。每条入队记录保留当时的授权。撤权后，批量大小触发的发送、定时刷新、跨帧续发和重试都会丢弃该授权下的待发记录，共用接收器的其他来源继续按原顺序交付。
 
 Journal 会先按 Session Trace 当前 `redaction_profile` 编码事件，再交给 sink。为了避免已经放宽的数据跨过更严格的输出边界，轨迹 profile 必须至少与 sink 的 `get_report_redaction_profile()` 声明一样严格：基础自定义 `GFLogSink` 默认声明 `privacy`，`GFJsonLineLogSink` 声明 `debug`，`GFBatchedLogSink` 声明 `privacy`。不安全或未知的组合会让 `configure_journal_sink()` 返回 `false`，且不会部分替换既有配置；每次写入还会重新读取声明，因此配置后无论项目把轨迹 profile 改弱，还是自定义 sink 动态改变输出 profile，后续不安全写入都会 fail closed，并计入 `journal_dropped_event_count`。
 
-Journal 执行接收器回调期间会阻止递归写入。清除或释放先断开当前接收器，再完成清理。手动刷新、写后刷新和清理接收器都通过 `flush_pending(can_deliver)` 交付待发记录，每批前复核授权。清理受托管的接收器时，GF 随后调用 `release_resources()` 释放文件和回调。撤权时丢弃待发送数据，受托管的文件仍会关闭，借用文件由其所有者关闭。
+Journal 执行接收器回调期间会阻止递归写入。清除或释放先断开当前接收器，再完成清理。手动刷新、写后刷新和清理接收器都通过 `flush_pending()` 交付可发送的记录。接收器在每次交付前检查各条记录的原授权。清理受托管的接收器时，GF 随后调用 `release_resources()` 释放文件和回调。撤权时丢弃待发送数据，受托管的文件仍会关闭，借用文件由其所有者关闭。
 
 旧接收器在清理回调中主动置空配置时，外层替换返回 `false`，调用方可在回调结束后重试。对同一实例可以原位更新授权、所有权和刷新选项。旧授权已撤销时先丢弃它留下的待发记录。显式传入 `initialize = true` 才会再次调用 `init()`。
 

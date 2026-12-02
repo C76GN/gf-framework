@@ -2276,7 +2276,7 @@ class CapturingLogSink extends GFLogSink:
 		owner_instance = owner
 
 
-	func write(entry: Dictionary) -> void:
+	func write(entry: Dictionary, _source_grant: GFReportDeliveryGrant = null) -> void:
 		entries.append(entry.duplicate(true))
 
 
@@ -2302,7 +2302,7 @@ class RemovingLogSink extends GFLogSink:
 			owner_utility = owner
 
 
-	func write(_entry: Dictionary) -> void:
+	func write(_entry: Dictionary, _source_grant: GFReportDeliveryGrant = null) -> void:
 		write_count += 1
 		if owner_utility != null:
 			owner_utility.remove_sink(self)
@@ -2317,7 +2317,7 @@ class ReentrantLogSink extends GFLogSink:
 			owner_utility = owner
 
 
-	func write(_entry: Dictionary) -> void:
+	func write(_entry: Dictionary, _source_grant: GFReportDeliveryGrant = null) -> void:
 		write_count += 1
 		if owner_utility != null:
 			owner_utility.info("Sink", "nested")

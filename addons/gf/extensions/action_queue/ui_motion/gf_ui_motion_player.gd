@@ -160,6 +160,9 @@ func _process(delta: float) -> void:
 
 
 func _exit_tree() -> void:
+	if _closing_reason >= 0:
+		cancel()
+		return
 	_cancel_pending = true
 	if _active:
 		var was_busy: bool = _busy
@@ -360,6 +363,8 @@ func finish() -> void:
 ## [br]
 ## @since unreleased
 func cancel() -> void:
+	if _retirement != null and _retirement._committed:
+		return
 	if _busy:
 		_cancel_pending = true
 	elif _active:
@@ -845,15 +850,19 @@ func _update(
 		_release_outgoing.is_valid()
 		and moving_forward
 		and seconds >= _outgoing_end
+		and seconds < _duration
 		and not _cancel_pending
 	):
 		for lane: _Lane in _lanes:
+			if _cancel_pending:
+				break
 			if lane._uses_outgoing:
 				_release_lane(
 					lane,
 					GFUIMotionBinding.EndReason.CANCELLED if lane._restore_outgoing else GFUIMotionBinding.EndReason.COMPLETED
 				)
-		_return_outgoing()
+		if not _cancel_pending:
+			_return_outgoing()
 	if _cancel_pending:
 		_close(GFUIMotionBinding.EndReason.CANCELLED)
 	elif immediate:
@@ -927,6 +936,8 @@ func _dispatch(seconds: float) -> void:
 ## [br]
 ## @api private
 func _close(reason: GFUIMotionBinding.EndReason, replacing: bool = false) -> void:
+	if not _active or _retirement._committed:
+		return
 	if (
 		_closing_reason >= 0
 		and (
@@ -943,15 +954,46 @@ func _close(reason: GFUIMotionBinding.EndReason, replacing: bool = false) -> voi
 		-1
 	):
 		var lane: _Lane = _lanes[i]
-		_release_lane(
-			lane,
-			GFUIMotionBinding.EndReason.CANCELLED if lane._restore_outgoing else reason
-		)
+		if lane._released:
+			continue
+		if _cancel_pending and reason != GFUIMotionBinding.EndReason.CANCELLED:
+			break
+		_retire_inputs(lane)
+		_retirement._watch(lane)
+		lane._request_release(GFUIMotionBinding.EndReason.CANCELLED if lane._restore_outgoing else reason)
+	_advance_close(replacing)
+
+
+## 汇总所有仍能决定结果的生产者，提交退出原因后才允许绑定释放基线。
+## [br]
+## @api private
+func _advance_close(replacing: bool = false) -> void:
+	if not _retirement._committed:
+		var outcomes_settled: bool = true
+		for lane: _Lane in _retirement._pending:
+			if not lane._needs_outcome():
+				continue
+			if (
+				lane._execution != null
+				and (
+					lane._execution.is_failed()
+					or lane._execution.is_cancelled()
+				)
+			):
+				_cancel_pending = true
+				break
+			if not lane._ready_to_release():
+				outcomes_settled = false
+		if _cancel_pending and _closing_reason != GFUIMotionBinding.EndReason.CANCELLED:
+			_close(GFUIMotionBinding.EndReason.CANCELLED, replacing)
+			return
+		_retirement._committed = outcomes_settled
+	_retirement._release_ready(not _retirement._committed)
 	_return_outgoing()
-	if _cancel_pending and _closing_reason != GFUIMotionBinding.EndReason.CANCELLED:
+	if _cancel_pending and not _retirement._committed:
 		_close(GFUIMotionBinding.EndReason.CANCELLED, replacing)
-	else:
-		_finish_close(replacing)
+		return
+	_finish_close(replacing)
 
 
 ## 所有轨道交回写入权后，才对外发布本轮结束。
@@ -1071,6 +1113,9 @@ func _on_action_settled(completion: GFAsyncCompletion, lane: _Lane) -> void:
 ## [br]
 ## @api private
 func _on_target_exiting(node: Node) -> void:
+	if _closing_reason >= 0:
+		cancel()
+		return
 	var affected: Array = _guards[node].duplicate()
 	for lane: _Lane in affected:
 		if (
@@ -1150,6 +1195,11 @@ class _Lane extends RefCounted:
 	## [br]
 	## @api private
 	var _released: bool = false
+
+	## 正在调用绑定的释放钩子并归还租约，此时保管方仍要等待。
+	## [br]
+	## @api private
+	var _releasing: bool = false
 
 	## 轨道向生产者请求的退出方式。
 	## [br]
@@ -1356,6 +1406,8 @@ class _Lane extends RefCounted:
 	## [br]
 	## @api private
 	func _request_release(reason: GFUIMotionBinding.EndReason) -> void:
+		if _releasing or _released:
+			return
 		if (
 			_release_reason >= 0
 			and (
@@ -1382,24 +1434,46 @@ class _Lane extends RefCounted:
 			_request_finish()
 
 
+	## 自然结束和立即完成依赖生产者结果，主动退还旧页与替换轨道只需等停写。
+	## [br]
+	## @api private
+	func _needs_outcome() -> bool:
+		if _releasing or _released:
+			return false
+		return _release_reason in [GFUIMotionBinding.EndReason.FINISHED, GFUIMotionBinding.EndReason.COMPLETED]
+
+
+	## 判断动作是否已经交回写入权，并在成功结束时确认该动作的终态。
+	## [br]
+	## @api private
+	func _ready_to_release() -> bool:
+		if _releasing or _starting:
+			return false
+		if _execution == null:
+			return true
+		return (
+			_execution.has_stopped_writing()
+			and (
+				not _needs_outcome()
+				or _execution.is_completed()
+			)
+		)
+
+
 	## 生产者确认不再写入后，释放绑定和属性登记。
 	## [br]
 	## @api private
 	func _release_if_ready() -> bool:
 		if _released:
 			return true
-		if _starting:
+		if not _ready_to_release():
 			return false
 		if _execution != null:
-			if not _execution.has_stopped_writing():
-				return false
-			if _execution.is_pending() and _release_reason in [GFUIMotionBinding.EndReason.FINISHED, GFUIMotionBinding.EndReason.COMPLETED]:
-				return false
 			if _on_completion.is_valid() and _execution.completed.is_connected(_on_completion):
 				_execution.completed.disconnect(_on_completion)
 			_execution = null
 		_on_completion = Callable()
-		_released = true
+		_releasing = true
 		if _binding != null:
 			if is_instance_valid(_target) and _binding.release.is_valid():
 				_binding.release.call(_release_reason)
@@ -1415,6 +1489,8 @@ class _Lane extends RefCounted:
 				_target.remove_meta(_SCOPE_META)
 			_scope = null
 		_target = null
+		_releasing = false
+		_released = true
 		return true
 
 
@@ -1436,6 +1512,11 @@ class _Retirement extends RefCounted:
 	## @api private
 	var _pending: Array[_Lane] = []
 
+	## 会话的释放原因已确定，绑定释放回调不能再改写它。
+	## [br]
+	## @api private
+	var _committed: bool = false
+
 	## 离场轨道释放后归还页面。
 	## [br]
 	## @api private
@@ -1453,20 +1534,24 @@ class _Retirement extends RefCounted:
 	## [br]
 	## @api private
 	func _retire(lane: _Lane, reason: GFUIMotionBinding.EndReason) -> void:
-		if (
-			lane._starting
-			or (
-				lane._execution != null
-				and not lane._execution.has_stopped_writing()
-			)
-		):
-			_watch(lane)
+		_watch(lane)
 		lane._request_release(reason)
-		if lane._release_if_ready():
+		if _is_closing() or not lane._release_if_ready():
+			return
+		if not _is_closing():
 			_pending.erase(lane)
 			_stop_if_idle()
-		else:
-			_watch(lane)
+
+
+	## 项目回调可能已将独立退场升级为当前播放器的全会话关闭。
+	## [br]
+	## @api private
+	func _is_closing() -> bool:
+		return (
+			is_instance_valid(_player)
+			and _player._retirement == self
+			and _player._closing_reason >= 0
+		)
 
 
 	## 最后一条轨道退出后撤销场景树引用。
@@ -1508,6 +1593,20 @@ class _Retirement extends RefCounted:
 		callback.call()
 
 
+	## 只释放确认停写的轨道，成功结算之前保留受会话退出原因影响的绑定。
+	## [br]
+	## @api private
+	func _release_ready(hold_outcomes: bool = false) -> void:
+		for lane: _Lane in _pending.duplicate():
+			if hold_outcomes and lane._needs_outcome():
+				continue
+			if lane._release_if_ready():
+				_pending.erase(lane)
+		if _outgoing.is_valid():
+			_return_outgoing(_outgoing)
+		_stop_if_idle()
+
+
 	# --- 信号处理函数 ---
 
 	## 等待实际停止写入，独立于播放器节点的寿命。
@@ -1519,15 +1618,11 @@ class _Retirement extends RefCounted:
 			return
 		if current_player:
 			_player._busy = true
-		for lane: _Lane in _pending.duplicate():
-			if lane._release_if_ready():
-				_pending.erase(lane)
-		if _outgoing.is_valid():
-			_return_outgoing(_outgoing)
-		_stop_if_idle()
+		if not _is_closing():
+			_release_ready()
+		if _is_closing():
+			_player._advance_close()
 		if is_instance_valid(_player) and _player._retirement == self:
 			_player._busy = false
 			if _player._cancel_pending:
 				_player.cancel()
-			if is_instance_valid(_player) and _player._retirement == self:
-				_player._finish_close()

@@ -65,15 +65,30 @@ func allows(
 	report_id: String = ""
 ) -> bool:
 	return (
-		not _revoked
-		and receiver.is_valid()
-		and receiver == _receiver
-		and purpose != &""
+		remains_valid_for(receiver)
 		and purpose == _purpose
 		and (
 			_report_id.is_empty()
 			or _report_id == report_id
 		)
+	)
+
+
+## 确认已按用途和报告标识验收的记录仍获准交给同一接收方。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param receiver: 入队时已通过 allows 检查的接收回调。
+## [br]
+## @return 原授权仍有效且绑定同一接收方时为 true。
+func remains_valid_for(receiver: Callable) -> bool:
+	return (
+		not _revoked
+		and _purpose != &""
+		and receiver.is_valid()
+		and receiver == _receiver
 	)
 
 

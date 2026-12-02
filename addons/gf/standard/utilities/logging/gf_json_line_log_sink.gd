@@ -200,7 +200,9 @@ func init(owner: Object) -> void:
 ## @param entry: 日志条目字典。
 ## [br]
 ## @schema entry: Dictionary log entry produced by GFLogUtility.
-func write(entry: Dictionary) -> void:
+## [br]
+## @param source_grant: 来源按用途核准的授权。缓冲、重试期间保留原授权，实际交付前复核。null 表示来源未附加授权条件。
+func write(entry: Dictionary, source_grant: GFReportDeliveryGrant = null) -> void:
 	if _file == null:
 		return
 
@@ -208,7 +210,10 @@ func write(entry: Dictionary) -> void:
 	if omit_formatted_text:
 		var _erase_result_90: Variant = payload.erase("text")
 
-	var stored: bool = _file.store_line(JSON.stringify(payload))
+	var line: String = JSON.stringify(payload)
+	if source_grant != null and not source_grant.remains_valid_for(write):
+		return
+	var stored: bool = _file.store_line(line)
 	if not stored:
 		_write_error_count += 1
 		_record_error(

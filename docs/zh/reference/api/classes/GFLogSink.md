@@ -17,10 +17,10 @@
 |---|---|---|
 | 方法 | [`get_report_redaction_profile`](#member-gflogsink-methods-get_report_redaction_profile) | `func get_report_redaction_profile() -> String:` |
 | 方法 | [`init`](#member-gflogsink-methods-init) | `func init(_owner: Object) -> void:` |
-| 方法 | [`write`](#member-gflogsink-methods-write) | `func write(_entry: Dictionary) -> void:` |
+| 方法 | [`write`](#member-gflogsink-methods-write) | `func write(_entry: Dictionary, _source_grant: GFReportDeliveryGrant = null) -> void:` |
 | 方法 | [`tick`](#member-gflogsink-methods-tick) | `func tick(_delta: float) -> void:` |
 | 方法 | [`flush`](#member-gflogsink-methods-flush) | `func flush() -> void:` |
-| 方法 | [`discard_pending`](#member-gflogsink-methods-discard_pending) | `func discard_pending() -> void:` |
+| 方法 | [`discard_pending`](#member-gflogsink-methods-discard_pending) | `func discard_pending(_source_grant: GFReportDeliveryGrant = null) -> void:` |
 | 方法 | [`flush_pending`](#member-gflogsink-methods-flush_pending) | `func flush_pending(can_deliver: Callable = Callable()) -> void:` |
 | 方法 | [`release_resources`](#member-gflogsink-methods-release_resources) | `func release_resources() -> void:` |
 | 方法 | [`shutdown`](#member-gflogsink-methods-shutdown) | `func shutdown() -> void:` |
@@ -39,7 +39,7 @@
 func get_report_redaction_profile() -> String:
 ```
 
-获取该输出边界使用的报告脱敏 profile。 未知 sink 默认采用 public；仅本地、受控的诊断 sink 应显式覆盖为 debug。
+获取该输出边界使用的报告脱敏 profile。 默认采用 privacy。本地受控的诊断 sink 可覆盖为 debug。
 
 返回：GFReportValueCodec REDACTION_PROFILE_* 常量之一。
 
@@ -72,7 +72,7 @@ func init(_owner: Object) -> void:
 - API：`public`
 
 ```gdscript
-func write(_entry: Dictionary) -> void:
+func write(_entry: Dictionary, _source_grant: GFReportDeliveryGrant = null) -> void:
 ```
 
 写入一条结构化日志。
@@ -82,6 +82,7 @@ func write(_entry: Dictionary) -> void:
 | 名称 | 说明 |
 |---|---|
 | `_entry` | 日志条目字典。 |
+| `_source_grant` | 来源按用途核准的授权。缓冲、重试期间保留原授权，实际交付前复核。null 表示来源未附加授权条件。 |
 
 结构：
 
@@ -126,10 +127,16 @@ func flush() -> void:
 - 首次版本：`unreleased`
 
 ```gdscript
-func discard_pending() -> void:
+func discard_pending(_source_grant: GFReportDeliveryGrant = null) -> void:
 ```
 
 撤权时释放尚未交付的记录，不调用发送方。有缓冲的接收器应实现此操作。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `_source_grant` | 只清除此授权下的待发记录。null 清空整个接收器。 |
 
 <a id="member-gflogsink-methods-flush_pending"></a>
 

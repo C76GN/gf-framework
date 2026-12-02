@@ -8,6 +8,8 @@ var properties: Array[NodePath] = []
 var delayed_stop: bool = false
 var async_pose_stop: bool = false
 var on_start: Callable
+var on_finish: Callable
+var on_release: Callable
 var on_bind: Callable
 var on_check: Callable
 var on_pose_stop: Callable
@@ -38,11 +40,15 @@ func bind_target(target: Object, _inputs: Dictionary) -> GFUIMotionBinding:
 		current = RecordedAction.new()
 	current.events = events
 	current.on_check = on_check
+	current.on_finish = on_finish
 	if delayed_stop:
 		current.target = target as Control
 		current.on_start = on_start
+	if delayed_stop or on_release.is_valid():
 		binding.release = func(reason: GFUIMotionBinding.EndReason) -> void:
 			releases.append(reason)
+			if on_release.is_valid():
+				on_release.call(reason)
 	binding.action = current
 	return binding
 
@@ -52,6 +58,7 @@ class RecordedAction extends GFVisualAction:
 	var result: GFActionExecution
 	var target: Control
 	var writer: Tween
+	var on_finish: Callable
 	var on_start: Callable
 	var events: Array[String] = []
 
@@ -89,7 +96,9 @@ class RecordedAction extends GFVisualAction:
 
 	func finish() -> void:
 		events.append("finish")
-		if writer == null:
+		if on_finish.is_valid():
+			on_finish.call(result)
+		elif writer == null:
 			_confirm_success()
 
 

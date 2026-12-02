@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFLogSink" path="addons/gf/standard/utilities/logging/gf_log_sink.gd" module="standard" extends="RefCounted" classDigest="bac5febe517acf9bfcdcb0ce4ee69724e13aa9f3327caea8f6a13dd781dadbe7">
+<class name="GFLogSink" path="addons/gf/standard/utilities/logging/gf_log_sink.gd" module="standard" extends="RefCounted" classDigest="020cf35214efab3d0d8dfd8534af2add3da6b063d932e1e14f7855ecbbe167a8">
 	<description>GFLogSink: 日志输出 sink 基类。
 项目可以继承该类，把 GFLogUtility 的结构化日志条目写入 JSONL、
 远端采集、编辑器面板或其他自定义目标。Sink 不拥有日志工具生命周期，
@@ -17,7 +17,7 @@
 		<member kind="method" name="get_report_redaction_profile">
 			<signature>func get_report_redaction_profile() -&gt; String:</signature>
 			<description>获取该输出边界使用的报告脱敏 profile。
-未知 sink 默认采用 public；仅本地、受控的诊断 sink 应显式覆盖为 debug。</description>
+默认采用 privacy。本地受控的诊断 sink 可覆盖为 debug。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">GFReportValueCodec REDACTION_PROFILE_* 常量之一。</tag>
@@ -34,11 +34,12 @@
 			</tags>
 		</member>
 		<member kind="method" name="write">
-			<signature>func write(_entry: Dictionary) -&gt; void:</signature>
+			<signature>func write(_entry: Dictionary, _source_grant: GFReportDeliveryGrant = null) -&gt; void:</signature>
 			<description>写入一条结构化日志。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">_entry: 日志条目字典。</tag>
+				<tag name="param">_source_grant: 来源按用途核准的授权。缓冲、重试期间保留原授权，实际交付前复核。null 表示来源未附加授权条件。</tag>
 				<tag name="schema">_entry: Dictionary log entry produced by GFLogUtility.</tag>
 			</tags>
 		</member>
@@ -59,10 +60,11 @@
 			</tags>
 		</member>
 		<member kind="method" name="discard_pending">
-			<signature>func discard_pending() -&gt; void:</signature>
+			<signature>func discard_pending(_source_grant: GFReportDeliveryGrant = null) -&gt; void:</signature>
 			<description>撤权时释放尚未交付的记录，不调用发送方。有缓冲的接收器应实现此操作。</description>
 			<tags>
 				<tag name="api">public</tag>
+				<tag name="param">_source_grant: 只清除此授权下的待发记录。null 清空整个接收器。</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>

@@ -23,12 +23,12 @@
 | 方法 | [`set_sender`](#member-gfbatchedlogsink-methods-set_sender) | `func set_sender(receiver: Callable, grant: GFReportDeliveryGrant) -> void:` |
 | 方法 | [`get_report_redaction_profile`](#member-gfbatchedlogsink-methods-get_report_redaction_profile) | `func get_report_redaction_profile() -> String:` |
 | 方法 | [`init`](#member-gfbatchedlogsink-methods-init) | `func init(_owner: Object) -> void:` |
-| 方法 | [`write`](#member-gfbatchedlogsink-methods-write) | `func write(entry: Dictionary) -> void:` |
+| 方法 | [`write`](#member-gfbatchedlogsink-methods-write) | `func write(entry: Dictionary, source_grant: GFReportDeliveryGrant = null) -> void:` |
 | 方法 | [`tick`](#member-gfbatchedlogsink-methods-tick) | `func tick(delta: float) -> void:` |
 | 方法 | [`flush`](#member-gfbatchedlogsink-methods-flush) | `func flush() -> void:` |
 | 方法 | [`flush_pending`](#member-gfbatchedlogsink-methods-flush_pending) | `func flush_pending(can_deliver: Callable = Callable()) -> void:` |
 | 方法 | [`release_resources`](#member-gfbatchedlogsink-methods-release_resources) | `func release_resources() -> void:` |
-| 方法 | [`discard_pending`](#member-gfbatchedlogsink-methods-discard_pending) | `func discard_pending() -> void:` |
+| 方法 | [`discard_pending`](#member-gfbatchedlogsink-methods-discard_pending) | `func discard_pending(source_grant: GFReportDeliveryGrant = null) -> void:` |
 | 方法 | [`get_pending_count`](#member-gfbatchedlogsink-methods-get_pending_count) | `func get_pending_count() -> int:` |
 | 方法 | [`get_dropped_count`](#member-gfbatchedlogsink-methods-get_dropped_count) | `func get_dropped_count() -> int:` |
 | 方法 | [`get_debug_snapshot`](#member-gfbatchedlogsink-methods-get_debug_snapshot) | `func get_debug_snapshot() -> Dictionary:` |
@@ -174,7 +174,7 @@ func init(_owner: Object) -> void:
 - API：`public`
 
 ```gdscript
-func write(entry: Dictionary) -> void:
+func write(entry: Dictionary, source_grant: GFReportDeliveryGrant = null) -> void:
 ```
 
 写入一条结构化日志。
@@ -184,6 +184,7 @@ func write(entry: Dictionary) -> void:
 | 名称 | 说明 |
 |---|---|
 | `entry` | 日志条目字典。 |
+| `source_grant` | 来源按用途核准的授权。缓冲、重试期间保留原授权，实际交付前复核。null 表示来源未附加授权条件。 |
 
 结构：
 
@@ -260,10 +261,16 @@ func release_resources() -> void:
 - 首次版本：`unreleased`
 
 ```gdscript
-func discard_pending() -> void:
+func discard_pending(source_grant: GFReportDeliveryGrant = null) -> void:
 ```
 
 撤权后丢弃尚未发送的批次。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `source_grant` | 只清除此授权下的待发记录。null 清空整个接收器。 |
 
 <a id="member-gfbatchedlogsink-methods-get_pending_count"></a>
 
@@ -289,7 +296,7 @@ func get_pending_count() -> int:
 func get_dropped_count() -> int:
 ```
 
-获取因队列上限丢弃的日志数量。
+获取因队列容量、授权撤销或显式清理而丢弃的待发日志累计数。
 
 返回：丢弃数量。
 

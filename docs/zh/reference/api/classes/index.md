@@ -6,7 +6,7 @@
 
 | 模块 | 类 | 成员 | 页面内索引 |
 |---|---:|---:|---|
-| Kernel | 80 | 1159 | [Kernel](#module-kernel) |
+| Kernel | 80 | 1160 | [Kernel](#module-kernel) |
 | Standard | 520 | 7943 | [Standard](#module-standard) |
 | Action Queue | 33 | 335 | [Action Queue](#module-extensions-action_queue) |
 | Asset Metadata | 4 | 33 | [Asset Metadata](#module-extensions-asset_metadata) |
@@ -80,7 +80,7 @@
 | [`GFCancellationSource`](GFCancellationSource.md#gfcancellationsource) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 10 | `addons/gf/kernel/core/gf_cancellation_source.gd` |
 | [`GFCancellationToken`](GFCancellationToken.md#gfcancellationtoken) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 6 | `addons/gf/kernel/core/gf_cancellation_token.gd` |
 | [`GFLifetimeSubscription`](GFLifetimeSubscription.md#gflifetimesubscription) | 运行时句柄 (`runtime_handle`) | `GFSubscriptionToken` | 6 | `addons/gf/kernel/core/gf_lifetime_subscription.gd` |
-| [`GFReportDeliveryGrant`](GFReportDeliveryGrant.md#gfreportdeliverygrant) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 2 | `addons/gf/kernel/core/gf_report_delivery_grant.gd` |
+| [`GFReportDeliveryGrant`](GFReportDeliveryGrant.md#gfreportdeliverygrant) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 3 | `addons/gf/kernel/core/gf_report_delivery_grant.gd` |
 | [`GFSignalSubscriptionToken`](GFSignalSubscriptionToken.md#gfsignalsubscriptiontoken) | 运行时句柄 (`runtime_handle`) | `GFSubscriptionToken` | 4 | `addons/gf/kernel/core/gf_signal_subscription_token.gd` |
 | [`GFSubscriptionToken`](GFSubscriptionToken.md#gfsubscriptiontoken) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 4 | `addons/gf/kernel/core/gf_subscription_token.gd` |
 | [`GFThumbnailRenderTask`](GFThumbnailRenderTask.md#gfthumbnailrendertask) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 23 | `addons/gf/kernel/editor/gf_thumbnail_render_task.gd` |

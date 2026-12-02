@@ -1287,9 +1287,9 @@ func configure_journal_sink(
 		clear_journal_sink(_journal_shutdown_on_dispose)
 		if _journal_configuration_revision != revision_before_clear + 1:
 			return false
-	elif _journal_grant == null or not _journal_grant.allows(sink.write, &"session_trace"):
+	elif _journal_grant != null and not _journal_grant.allows(sink.write, &"session_trace"):
 		_journal_callback_active = true
-		sink.discard_pending()
+		sink.discard_pending(_journal_grant)
 		_finish_journal_callback()
 		if _journal_configuration_revision != revision_before_profile:
 			return false
@@ -1994,7 +1994,8 @@ func _write_journal_event(event: Dictionary, capture_profile: String) -> void:
 			"schema_version": _EVENT_SCHEMA_VERSION,
 			"kind": &"session_trace_event",
 			"event": event.duplicate(true),
-		}
+		},
+		_journal_grant
 	)
 	if _journal_sink == sink and _journal_flush_after_write:
 		_flush_journal_sink(sink, _journal_grant)
@@ -2027,9 +2028,9 @@ func _finish_journal_callback() -> void:
 ## @api private
 func _flush_journal_sink(sink: GFLogSink, grant: GFReportDeliveryGrant) -> void:
 	if grant != null and grant.allows(sink.write, &"session_trace"):
-		sink.flush_pending(grant.allows.bind(sink.write, &"session_trace"))
-	if grant == null or not grant.allows(sink.write, &"session_trace"):
-		sink.discard_pending()
+		sink.flush_pending()
+	if grant != null and not grant.allows(sink.write, &"session_trace"):
+		sink.discard_pending(grant)
 
 
 ## 刷新日志接收器，按要求关闭它，并完成回调清理流程。
