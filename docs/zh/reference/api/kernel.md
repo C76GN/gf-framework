@@ -15,7 +15,7 @@
 | [运行时服务](#category-runtime_service) | 16 | 336 | 254 |
 | [协议与扩展点](#category-protocol) | 20 | 219 | 194 |
 | [资源定义](#category-resource_definition) | 2 | 38 | 15 |
-| [运行时句柄](#category-runtime_handle) | 10 | 89 | 73 |
+| [运行时句柄](#category-runtime_handle) | 10 | 90 | 74 |
 | [值对象](#category-value_object) | 4 | 46 | 40 |
 | [事件契约](#category-event_contract) | 1 | 10 | 10 |
 | [编辑器 API](#category-editor_api) | 27 | 420 | 263 |

@@ -106,7 +106,7 @@ ui.push_panel_instance_with_options(activity_notice, GFUIUtility.Layer.HUD, {
 
 `push_panel_with_options()`、`push_panel_async_with_options()`、`push_panel_instance_with_options()` 和对应 replace 入口支持：
 
-- `mode`：使用 `GFUIUtility.PanelMode.NORMAL` 或 `MODAL` 声明交互模式。`MODAL` 默认启用取消关闭、打开时聚焦和关闭后恢复焦点。
+- 省略 `mode` 时使用 `GFUIUtility.PanelMode.NORMAL`。升级旧面板和路由时，将 `{"modal": true}` 替换为 `{"mode": GFUIUtility.PanelMode.MODAL}`。`MODAL` 默认启用取消关闭、打开时聚焦和关闭后恢复焦点。
 - `hide_under`：当前面板可见时是否隐藏同栈更低面板。
 - `dismiss_on_cancel`：取消请求是否关闭面板。
 - `focus_on_open` / `restore_focus_on_close`：焦点进入与恢复策略。

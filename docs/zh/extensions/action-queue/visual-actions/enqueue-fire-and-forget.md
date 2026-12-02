@@ -14,6 +14,8 @@ queue.enqueue(GFAction.hide(old_page))
 
 ## 超时与接管
 
+动作轮到执行时，若 `can_execute()` 返回 `false`，队列会记录跳过并处理后续步骤。竞速只在实际启动的分支间选取赢家。动作启动后报告的失败会按其真实结果处理。
+
 每个 `GFActionStep` 描述一个动作的编排策略。默认按游戏时间等待 30 秒，超时停止。每步可设置有限正数 `timeout_seconds`，用 `use_real_time` 选择实际时间。`STOP` 保留超时原因。`SKIP_AND_CONTINUE` 保留超时取消结论并放行后续步骤。`FALLBACK` 确认旧动作停写后执行一次兜底，只有兜底成功才能继续。
 
 ```gdscript
@@ -26,4 +28,4 @@ step.fallback_timeout_seconds = 0.5
 queue.enqueue(step)
 ```
 
-从原动作超时开始，等待旧动作停写和执行兜底共用 `fallback_timeout_seconds`。上例中，若旧动作耗时 0.3 秒才停写，兜底只剩 0.2 秒。预算耗尽时，仍在等旧动作停写会记录 `writer_still_active`，已经启动兜底则记录 `fallback_timeout`。步骤元数据同时保留原动作的超时结果。
+从原动作超时开始，等待旧动作停写和执行兜底共用 `fallback_timeout_seconds`。上例中，若旧动作耗时 0.3 秒才停写，兜底只剩 0.2 秒。预算耗尽时，仍在等旧动作停写会记录 `writer_still_active`，旧动作已停写但恢复预算仍然耗尽时记录 `fallback_timeout`，包括兜底来不及启动的情况。步骤元数据同时保留原动作的超时结果。

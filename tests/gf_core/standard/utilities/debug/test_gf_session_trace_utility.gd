@@ -444,6 +444,81 @@ func test_session_trace_snapshot_provider_is_explicit_and_bounded() -> void:
 	)
 
 
+func test_provider_event_uses_the_capture_profile_for_single_use_metadata() -> void:
+	var trace: GFSessionTraceUtility = GFSessionTraceUtility.new()
+	assert_true(
+		trace.register_channel(
+			&"state",
+			{
+				"metadata": { "priority": "channel" },
+			}
+		)
+	)
+	var _session: StringName = trace.start_session()
+	var location: String = "res://levels/example.tscn"
+	var provider_options: Dictionary = {
+		"metadata": { "stored": location, "priority": "provider" },
+	}
+	trace.redaction_profile = GFReportValueCodec.REDACTION_PROFILE_DEBUG
+	assert_true(
+		trace.register_snapshot_provider(
+			&"sample",
+			&"state",
+			func() -> String:
+				return location,
+			provider_options
+		)
+	)
+	var registered: Dictionary = trace.get_snapshot_provider_catalog()[&"sample"]["metadata"]
+	assert_eq(
+		GFVariantData.get_option_string(registered, "stored"),
+		"<redacted_path>"
+	)
+	for profile: String in [GFReportValueCodec.REDACTION_PROFILE_DEBUG, GFReportValueCodec.REDACTION_PROFILE_PRIVACY,]:
+		trace.redaction_profile = profile
+		var options: Dictionary = {
+			"metadata": {
+				"source": location,
+				"priority": "event",
+				"provider_id": "other",
+			},
+		}
+		var direct: Dictionary = trace.record_event(
+			&"state",
+			&"snapshot",
+			location,
+			options
+		)["event"]
+		var captured: Dictionary = trace.capture_snapshot_provider(&"sample", options)["event"]
+		var expected: String = location if profile == GFReportValueCodec.REDACTION_PROFILE_DEBUG else "<redacted_path>"
+		var event_metadata: Dictionary = captured["metadata"]
+		var direct_metadata: Dictionary = direct["metadata"]
+		assert_eq(
+			GFVariantData.get_option_string(direct_metadata, "source"),
+			expected
+		)
+		assert_eq(
+			GFVariantData.get_option_string(event_metadata, "source"),
+			expected
+		)
+		assert_eq(
+			GFVariantData.get_option_string(captured, "payload"),
+			expected
+		)
+		assert_eq(
+			GFVariantData.get_option_string(event_metadata, "stored"),
+			"<redacted_path>"
+		)
+		assert_eq(
+			GFVariantData.get_option_string(event_metadata, "priority"),
+			"event"
+		)
+		assert_eq(
+			GFVariantData.get_option_string(event_metadata, "provider_id"),
+			"sample"
+		)
+
+
 func test_session_trace_hidden_channels_require_explicit_snapshot_override() -> void:
 	var trace: GFSessionTraceUtility = GFSessionTraceUtility.new()
 	assert_true(
@@ -1679,6 +1754,79 @@ func test_revoked_journal_closes_only_the_file_it_owns() -> void:
 		var _removed: Error = DirAccess.remove_absolute(ProjectSettings.globalize_path(sink.file_path))
 
 
+func test_each_journal_flush_checks_the_grant_before_each_batch() -> void:
+	for operation: String in [
+		"flush",
+		"write",
+		"borrowed",
+		"owned",
+		"stop",
+	]:
+		var trace: GFSessionTraceUtility = GFSessionTraceUtility.new()
+		var sink: DrainingJournalSink = DrainingJournalSink.new()
+		var grant: GFReportDeliveryGrant = GFReportDeliveryGrant.new(sink.write, &"session_trace")
+		sink.on_delivery = grant.revoke
+		assert_true(
+			trace.configure_journal_sink(
+				sink,
+				grant,
+				{ "flush_after_write": operation == "write" }
+			)
+		)
+		assert_true(trace.register_channel(&"state"))
+		var _session: StringName = trace.start_session()
+		sink.write({})
+		sink.write({})
+		match operation:
+			"flush":
+				trace.flush_journal()
+			"write":
+				var _event: Dictionary = trace.record_event(&"state", &"sample")
+			"stop":
+				var _stopped: Dictionary = trace.stop_session()
+			_:
+				trace.clear_journal_sink(operation == "owned")
+		assert_eq(
+			sink.delivered,
+			1,
+			operation
+		)
+		assert_eq(
+			sink.pending,
+			0,
+			operation
+		)
+		assert_eq(
+			sink.shutdown_count,
+			int(operation == "owned"),
+			operation
+		)
+		trace.clear_journal_sink(false)
+
+
+func test_new_grant_cannot_deliver_pending_records_from_a_revoked_grant() -> void:
+	for flush_before_replacing: bool in [false, true]:
+		var trace: GFSessionTraceUtility = GFSessionTraceUtility.new()
+		var sink: DrainingJournalSink = DrainingJournalSink.new()
+		var old: GFReportDeliveryGrant = GFReportDeliveryGrant.new(sink.write, &"session_trace")
+		assert_true(trace.configure_journal_sink(sink, old))
+		sink.write({})
+		old.revoke()
+		if flush_before_replacing:
+			trace.flush_journal()
+			assert_eq(sink.pending, 0)
+		assert_true(
+			trace.configure_journal_sink(
+				sink,
+				GFReportDeliveryGrant.new(sink.write, &"session_trace")
+			)
+		)
+		trace.flush_journal()
+		assert_eq(sink.delivered, 0)
+		assert_eq(sink.pending, 0)
+		trace.clear_journal_sink(false)
+
+
 func test_revoke_during_first_shutdown_batch_stops_further_delivery() -> void:
 	var trace: GFSessionTraceUtility = GFSessionTraceUtility.new()
 	var sink: GFBatchedLogSink = GFBatchedLogSink.new()
@@ -1878,6 +2026,31 @@ class MemoryJournalSink extends GFLogSink:
 
 	func release_resources() -> void:
 		shutdown_count += 1
+
+
+class DrainingJournalSink extends MemoryJournalSink:
+	var delivered: int = 0
+	var pending: int = 0
+	var on_delivery: Callable
+
+	func write(_entry: Dictionary) -> void:
+		pending += 1
+
+
+	func flush() -> void:
+		flush_pending()
+
+
+	func flush_pending(can_deliver: Callable = Callable()) -> void:
+		while pending > 0 and _can_flush(can_deliver):
+			pending -= 1
+			delivered += 1
+			if on_delivery.is_valid():
+				on_delivery.call()
+
+
+	func discard_pending() -> void:
+		pending = 0
 
 
 class StatefulJournalSink extends MemoryJournalSink:

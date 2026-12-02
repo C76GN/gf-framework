@@ -82,6 +82,11 @@ var _success: GFActionExecution
 ## @api private
 var _unsuccessful: GFActionExecution
 
+## 没有任何分支具备启动条件时，用于结算竞速的跳过原因。
+## [br]
+## @api private
+var _unstarted: GFActionExecution
+
 ## 全部预定分支已完成启动。
 ## [br]
 ## @api private
@@ -284,6 +289,11 @@ func _drive() -> void:
 			return
 		index += 1
 		immediate += 1
+		if _PROTOCOL.was_inapplicable(child):
+			if _factory.is_valid():
+				break
+			_unstarted = child
+			continue
 		if child.is_pending():
 			_active[child] = true
 			var _connected: Error = child.completed.connect(
@@ -336,7 +346,15 @@ func _check_group() -> void:
 	):
 		_end(_success)
 	elif _active.is_empty():
-		_end(_unsuccessful if _unsuccessful != null else GFActionExecution.success())
+		if (
+			_parallel
+			and _policy != GFVisualActionGroup.ParallelCompletionPolicy.WAIT_FOR_ALL
+			and _first == null
+			and _unstarted != null
+		):
+			_end(_unstarted)
+		else:
+			_end(_unsuccessful if _unsuccessful != null else GFActionExecution.success())
 
 
 ## 先锁定结论再释放或移交未结束分支。
@@ -349,7 +367,7 @@ func _end(winner: GFActionExecution) -> void:
 	for child: GFActionExecution in _active.keys():
 		if child.completed.is_connected(_on_child_completed):
 			child.completed.disconnect(_on_child_completed)
-		if _remaining_owner == null or not _remaining_owner.adopt(child):
+		if not _PROTOCOL.adopt_remaining(child, _remaining_owner):
 			child.request_cancel(&"group_finished")
 	_active.clear()
 	_scope.close(&"group_finished")

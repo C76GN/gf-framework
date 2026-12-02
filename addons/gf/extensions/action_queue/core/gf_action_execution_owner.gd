@@ -82,6 +82,19 @@ func get_pending_count() -> int:
 	return _executions.size()
 
 
+# --- 层内方法 ---
+
+## 表示所有者仍允许已接收的步骤启动后续工作。
+## [br]
+## @api layer_internal
+## [br]
+## @layer extensions/action_queue
+## [br]
+## @return 未关闭时为 true。
+func is_open() -> bool:
+	return not _closed
+
+
 # --- 信号处理函数 ---
 
 ## 执行结算后释放该句柄。

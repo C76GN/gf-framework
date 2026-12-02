@@ -850,12 +850,13 @@ func _process_queue() -> void:
 		if not _ACTION_PROTOCOL.allows_advance(result):
 			_stop_processing_from_interceptor(false)
 			return
-		var after_result: GFActionInterceptionResult = _apply_after_interceptors(action, result)
-		if _is_disposed or current_serial != _processing_serial:
-			return
-		if after_result.is_stop_queue():
-			_stop_processing_from_interceptor(false)
-			return
+		if not _ACTION_PROTOCOL.was_inapplicable(result):
+			var after_result: GFActionInterceptionResult = _apply_after_interceptors(action, result)
+			if _is_disposed or current_serial != _processing_serial:
+				return
+			if after_result.is_stop_queue():
+				_stop_processing_from_interceptor(false)
+				return
 		if _current_action == action:
 			_current_action = null
 		_publish_diagnostics_contribution()

@@ -35,6 +35,7 @@
 | 方法 | [`get_error`](#member-gfasynccompletion-methods-get_error) | `func get_error() -> String:` |
 | 方法 | [`get_cancel_reason`](#member-gfasynccompletion-methods-get_cancel_reason) | `func get_cancel_reason() -> StringName:` |
 | 方法 | [`get_metadata`](#member-gfasynccompletion-methods-get_metadata) | `func get_metadata() -> Dictionary:` |
+| 方法 | [`get_completed_ticks_usec`](#member-gfasynccompletion-methods-get_completed_ticks_usec) | `func get_completed_ticks_usec() -> int:` |
 | 方法 | [`get_debug_snapshot`](#member-gfasynccompletion-methods-get_debug_snapshot) | `func get_debug_snapshot() -> Dictionary:` |
 
 ## 信号
@@ -442,6 +443,21 @@ func get_metadata() -> Dictionary:
 结构：
 
 - `return`: Dictionary，调用方定义的终态元数据。
+
+<a id="member-gfasynccompletion-methods-get_completed_ticks_usec"></a>
+
+### `get_completed_ticks_usec`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func get_completed_ticks_usec() -> int:
+```
+
+获取生产者提交终态的单调微秒时刻，在通知监听者之前记录。
+
+返回：使用 Time.get_ticks_usec() 时钟的终态时刻。进行中或非主线程查询时返回 0。
 
 <a id="member-gfasynccompletion-methods-get_debug_snapshot"></a>
 

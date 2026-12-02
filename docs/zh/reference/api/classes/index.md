@@ -6,7 +6,7 @@
 
 | 模块 | 类 | 成员 | 页面内索引 |
 |---|---:|---:|---|
-| Kernel | 80 | 1158 | [Kernel](#module-kernel) |
+| Kernel | 80 | 1159 | [Kernel](#module-kernel) |
 | Standard | 520 | 7943 | [Standard](#module-standard) |
 | Action Queue | 33 | 335 | [Action Queue](#module-extensions-action_queue) |
 | Asset Metadata | 4 | 33 | [Asset Metadata](#module-extensions-asset_metadata) |
@@ -75,7 +75,7 @@
 | [`GFUtility`](GFUtility.md#gfutility) | 协议与扩展点 (`protocol`) | `Object` | 33 | `addons/gf/kernel/base/gf_utility.gd` |
 | [`GFExtensionManifest`](GFExtensionManifest.md#gfextensionmanifest) | 资源定义 (`resource_definition`) | `RefCounted` | 26 | `addons/gf/kernel/extension/gf_extension_manifest.gd` |
 | [`GFExtensionPreset`](GFExtensionPreset.md#gfextensionpreset) | 资源定义 (`resource_definition`) | `RefCounted` | 12 | `addons/gf/kernel/extension/gf_extension_preset.gd` |
-| [`GFAsyncCompletion`](GFAsyncCompletion.md#gfasynccompletion) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 21 | `addons/gf/kernel/core/gf_async_completion.gd` |
+| [`GFAsyncCompletion`](GFAsyncCompletion.md#gfasynccompletion) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 22 | `addons/gf/kernel/core/gf_async_completion.gd` |
 | [`GFAsyncScope`](GFAsyncScope.md#gfasyncscope) | 运行时句柄 (`runtime_handle`) | `GFCancellationToken` | 7 | `addons/gf/kernel/core/gf_async_scope.gd` |
 | [`GFCancellationSource`](GFCancellationSource.md#gfcancellationsource) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 10 | `addons/gf/kernel/core/gf_cancellation_source.gd` |
 | [`GFCancellationToken`](GFCancellationToken.md#gfcancellationtoken) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 6 | `addons/gf/kernel/core/gf_cancellation_token.gd` |

@@ -475,7 +475,7 @@ func push_panel_async_with_options( path: String, layer: int = Layer.POPUP, opti
 |---|---|
 | `path` | 面板场景路径。 |
 | `layer` | 目标层级。 |
-| `options` | 面板策略，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。 |
+| `options` | 面板策略，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。 |
 | `config_callback` | 实例化后、入栈前的可选配置回调。 |
 | `completion_callback` | 可选终态回调，接收当前 GFUIPanelAsyncOperation；同步回退时可能在本方法返回前调用。 |
 
@@ -483,7 +483,7 @@ func push_panel_async_with_options( path: String, layer: int = Layer.POPUP, opti
 
 结构：
 
-- `options`: Dictionary，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
+- `options`: Dictionary，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
 
 <a id="member-gfuiutility-methods-push_panel"></a>
 
@@ -527,14 +527,14 @@ func push_panel_with_options( path: String, layer: int = Layer.POPUP, options: D
 |---|---|
 | `path` | 面板场景路径。 |
 | `layer` | 目标层级。 |
-| `options` | 面板策略，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。 |
+| `options` | 面板策略，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。 |
 | `config_callback` | 实例化后、入栈前的可选配置回调。 |
 
 返回：成功时返回面板实例，失败时返回 `null`。
 
 结构：
 
-- `options`: Dictionary，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
+- `options`: Dictionary，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
 
 <a id="member-gfuiutility-methods-replace_layer"></a>
 
@@ -578,14 +578,14 @@ func replace_layer_with_options( path: String, layer: int = Layer.POPUP, options
 |---|---|
 | `path` | 面板场景路径。 |
 | `layer` | 目标层级。 |
-| `options` | 面板策略，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。 |
+| `options` | 面板策略，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。 |
 | `config_callback` | 实例化后、入栈前的可选配置回调。 |
 
 返回：成功时返回面板实例，失败时返回 `null`。
 
 结构：
 
-- `options`: Dictionary，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
+- `options`: Dictionary，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
 
 <a id="member-gfuiutility-methods-replace_layer_async"></a>
 
@@ -630,7 +630,7 @@ func replace_layer_async_with_options( path: String, layer: int = Layer.POPUP, o
 |---|---|
 | `path` | 面板场景路径。 |
 | `layer` | 目标层级。 |
-| `options` | 面板策略，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。 |
+| `options` | 面板策略，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。 |
 | `config_callback` | 实例化后、入栈前的可选配置回调。 |
 | `completion_callback` | 可选终态回调，接收当前 GFUIPanelAsyncOperation；同步回退时可能在本方法返回前调用。 |
 
@@ -638,7 +638,7 @@ func replace_layer_async_with_options( path: String, layer: int = Layer.POPUP, o
 
 结构：
 
-- `options`: Dictionary，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
+- `options`: Dictionary，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
 
 <a id="member-gfuiutility-methods-push_panel_instance"></a>
 
@@ -680,12 +680,12 @@ func push_panel_instance_with_options( panel_instance: Node, layer: int = Layer.
 |---|---|
 | `panel_instance` | 面板实例。 |
 | `layer` | 目标层级。 |
-| `options` | 面板策略，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。 |
+| `options` | 面板策略，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。 |
 | `config_callback` | 入栈前的可选配置回调。 |
 
 结构：
 
-- `options`: Dictionary，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
+- `options`: Dictionary，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
 
 <a id="member-gfuiutility-methods-replace_layer_instance"></a>
 
@@ -727,12 +727,12 @@ func replace_layer_instance_with_options( panel_instance: Node, layer: int = Lay
 |---|---|
 | `panel_instance` | 面板实例。 |
 | `layer` | 目标层级。 |
-| `options` | 面板策略，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。 |
+| `options` | 面板策略，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。 |
 | `config_callback` | 入栈前的可选配置回调。 |
 
 结构：
 
-- `options`: Dictionary，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
+- `options`: Dictionary，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
 
 <a id="member-gfuiutility-methods-pop_panel"></a>
 
@@ -973,11 +973,11 @@ func set_panel_options(panel: Node, options: Dictionary) -> void:
 | 名称 | 说明 |
 |---|---|
 | `panel` | 面板实例。 |
-| `options` | 面板策略，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。 |
+| `options` | 面板策略，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。 |
 
 结构：
 
-- `options`: Dictionary，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
+- `options`: Dictionary，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
 
 <a id="member-gfuiutility-methods-get_panel_options"></a>
 

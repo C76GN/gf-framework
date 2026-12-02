@@ -2387,6 +2387,277 @@ func test_start_that_replaces_queue_cleans_returned_handle_exactly_once() -> voi
 	assert_eq(writer.cancel_count, 1)
 
 
+func test_inapplicable_action_preserves_an_already_queued_tail() -> void:
+	var events: Array = []
+	var gate: ManualSignalAction = ManualSignalAction.new(events, "gate")
+	var skipped: InvalidOrderAction = InvalidOrderAction.new(events, "invalid")
+	var observed: Array[GFActionExecution] = []
+	var _connected: Error = _system.connect(
+		&"step_settled",
+		func(action: Object, execution: GFActionExecution) -> void:
+			if action == skipped:
+				observed.append(execution)
+	)
+	_enqueue(_system, gate)
+	_enqueue(_system, skipped)
+	_enqueue(
+		_system,
+		OrderAction.new(events, "tail")
+	)
+	gate.complete()
+	await wait_until(
+		func() -> bool:
+			return not _is_queue_processing(_system),
+		1.0
+	)
+	assert_eq(
+		events,
+		["gate", "tail"]
+	)
+	assert_eq(
+		observed.size(),
+		1
+	)
+	if not observed.is_empty():
+		assert_true(observed[0].is_cancelled())
+		assert_eq(
+			GFVariantData.get_option_string_name(
+				observed[0].get_metadata(),
+				"step"
+			),
+			&"skipped"
+		)
+
+
+func test_inapplicable_branch_cannot_win_a_race() -> void:
+	for policy: GFVisualActionGroup.ParallelCompletionPolicy in [GFVisualActionGroup.ParallelCompletionPolicy.FIRST_COMPLETED, GFVisualActionGroup.ParallelCompletionPolicy.FIRST_SUCCESS,]:
+		var skipped: InvalidOrderAction = InvalidOrderAction.new([], "invalid")
+		var source: GFActionExecution = GFActionExecution.new()
+		var race: GFActionExecution = GFAction.race(
+			[skipped, _returning(source)],
+			null,
+			policy
+		).execute()
+		await get_tree().process_frame
+		assert_true(race.is_pending())
+		var _done: bool = source.succeed("winner")
+		await race.wait()
+		assert_true(race.is_successful())
+		assert_eq(
+			str(race.get_result()),
+			"winner"
+		)
+		var empty_race: GFActionExecution = GFAction.race(
+			[skipped],
+			null,
+			policy
+		).execute()
+		await empty_race.wait()
+		assert_true(empty_race.is_cancelled())
+
+
+func test_source_completion_before_next_frame_obeys_elapsed_deadlines() -> void:
+	for recovery: GFActionStep.TimeoutPolicy in [
+		GFActionStep.TimeoutPolicy.STOP,
+		GFActionStep.TimeoutPolicy.SKIP_AND_CONTINUE,
+		GFActionStep.TimeoutPolicy.FALLBACK,
+	]:
+		var source: GFActionExecution = GFActionExecution.new()
+		var calls: Array = []
+		var step: GFActionStep = GFActionStep.new(_returning(source))
+		step.use_real_time = true
+		step.timeout_seconds = 0.01
+		step.timeout_policy = recovery
+		step.fallback_action = OrderAction.new(calls, "recover")
+		step.fallback_timeout_seconds = 5.0
+		var result: GFActionExecution = GF_ACTION_PROTOCOL.start(
+			step,
+			null,
+			null
+		)
+		OS.delay_msec(35)
+		var _late: bool = source.succeed()
+		assert_eq(
+			GFVariantData.get_option_string_name(
+				result.get_metadata(),
+				"action"
+			),
+			&"timed_out"
+		)
+		match recovery:
+			GFActionStep.TimeoutPolicy.STOP:
+				assert_eq(
+					result.get_error(),
+					"timeout"
+				)
+			GFActionStep.TimeoutPolicy.SKIP_AND_CONTINUE:
+				assert_true(result.is_cancelled())
+				assert_true(GF_ACTION_PROTOCOL.allows_advance(result))
+			GFActionStep.TimeoutPolicy.FALLBACK:
+				assert_true(result.is_successful())
+				assert_eq(
+					calls,
+					["recover"]
+				)
+
+
+func test_completion_deadline_uses_commit_time_before_slow_signal_listeners() -> void:
+	var source: GFActionExecution = GFActionExecution.new()
+	var _listener: Error = source.succeeded.connect(
+		func(_value: Variant, _metadata: Dictionary) -> void:
+			OS.delay_msec(80)
+	) as Error
+	var step: GFActionStep = GFActionStep.new(_returning(source))
+	step.timeout_seconds = 0.04
+	step.use_real_time = true
+	var result: GFActionExecution = GF_ACTION_PROTOCOL.start(
+		step,
+		null,
+		null
+	)
+	var _done: bool = source.succeed()
+	assert_true(result.is_successful())
+
+
+func test_closed_race_owner_tracks_unconfirmed_writes_across_both_deadlines() -> void:
+	var playback_owner: GFActionExecutionOwner = GFActionExecutionOwner.new()
+	var writer: ControlledWriter = ControlledWriter.new()
+	var source: GFActionExecution = GFActionExecution.new(writer)
+	var calls: Array = []
+	var step: GFActionStep = GFActionStep.new(_returning(source))
+	step.use_real_time = true
+	step.timeout_seconds = 0.06
+	step.fallback_timeout_seconds = 0.03
+	step.timeout_policy = GFActionStep.TimeoutPolicy.FALLBACK
+	step.fallback_action = OrderAction.new(calls, "fallback")
+	var race: GFActionExecution = GFAction.race(
+		[step, _returning(GFActionExecution.success())],
+		playback_owner
+	).execute()
+	await race.wait()
+	watch_signals(playback_owner)
+	playback_owner.close(&"scene_exit")
+	OS.delay_msec(110)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_eq(
+		playback_owner.get_pending_count(),
+		1
+	)
+	assert_eq(writer.cancel_count, 1)
+	assert_eq(calls, [])
+	source.confirm_writes_stopped()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_eq(
+		playback_owner.get_pending_count(),
+		0
+	)
+	var args: Array = get_signal_parameters(playback_owner, "execution_settled")
+	assert_eq(
+		args.size(),
+		1
+	)
+	if not args.is_empty():
+		var branch: GFActionExecution = args[0]
+		assert_eq(
+			branch.get_cancel_reason(),
+			&"scene_exit"
+		)
+	assert_true(race.is_successful())
+	var _done: bool = source.cancel(&"scene_exit")
+
+
+func test_stalled_frame_spends_both_primary_and_recovery_budgets() -> void:
+	var source: GFActionExecution = GFActionExecution.new()
+	var calls: Array = []
+	var step: GFActionStep = GFActionStep.new(_returning(source))
+	step.use_real_time = true
+	step.timeout_seconds = 0.01
+	step.fallback_timeout_seconds = 0.01
+	step.timeout_policy = GFActionStep.TimeoutPolicy.FALLBACK
+	step.fallback_action = OrderAction.new(calls, "too late")
+	var result: GFActionExecution = GF_ACTION_PROTOCOL.start(
+		step,
+		null,
+		null
+	)
+	OS.delay_msec(45)
+	var _late: bool = source.succeed()
+	assert_eq(
+		result.get_error(),
+		"fallback_timeout"
+	)
+	assert_eq(calls, [])
+
+
+func test_adopted_race_branch_can_recover_until_its_owner_closes() -> void:
+	for close_at: String in [
+		"never",
+		"before",
+		"during",
+	]:
+		var playback_owner: GFActionExecutionOwner = GFActionExecutionOwner.new()
+		var settled: Array[GFActionExecution] = []
+		var _observed: Error = playback_owner.execution_settled.connect(
+			func(execution: GFActionExecution) -> void:
+				settled.append(execution)
+		) as Error
+		var events: Array = []
+		var primary: ManualSignalAction = ManualSignalAction.new(events, "primary")
+		var fallback: ManualSignalAction = ManualSignalAction.new(events, "fallback")
+		var step: GFActionStep = GFActionStep.new(primary)
+		step.use_real_time = true
+		step.timeout_seconds = 0.08
+		step.timeout_policy = GFActionStep.TimeoutPolicy.FALLBACK
+		step.fallback_timeout_seconds = 2.0
+		step.fallback_action = fallback
+		var race: GFActionExecution = GFAction.race(
+			[step, _returning(GFActionExecution.success())],
+			playback_owner
+		).execute()
+		await race.wait()
+		assert_true(race.is_successful())
+		assert_eq(
+			playback_owner.get_pending_count(),
+			1
+		)
+		if close_at == "before":
+			playback_owner.close()
+			assert_true(primary.cancelled)
+			assert_eq(
+				events,
+				["primary"]
+			)
+		else:
+			await wait_until(
+				func() -> bool:
+					return events.has("fallback") or playback_owner.get_pending_count() == 0,
+				1.0
+			)
+			assert_eq(
+				events,
+				["primary", "fallback"]
+			)
+			if close_at == "during":
+				playback_owner.close()
+				assert_true(fallback.cancelled)
+			else:
+				fallback.complete()
+		assert_eq(
+			playback_owner.get_pending_count(),
+			0
+		)
+		assert_false(settled.is_empty())
+		if not settled.is_empty():
+			var branch: GFActionExecution = settled.back()
+			assert_eq(
+				branch.is_successful(),
+				close_at == "never"
+			)
+		assert_true(race.is_successful())
+
+
 func test_after_start_keeps_late_failure_with_owner_and_rejects_start_failure() -> void:
 	var playback_owner: GFActionExecutionOwner = GFActionExecutionOwner.new()
 	var source: GFActionExecution = GFActionExecution.new()

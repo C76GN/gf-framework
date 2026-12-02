@@ -6,6 +6,33 @@ var _runs: Dictionary[GFConfiguredTweenAction, GFActionExecution] = {}
 
 # --- 公共方法 ---
 
+func test_move_finish_setter_can_start_a_new_execution() -> void:
+	var target: RestartingMoveTarget = add_child_autofree(RestartingMoveTarget.new())
+	var action: GFMoveTweenAction = GFMoveTweenAction.new(
+		target,
+		1.0,
+		1.0,
+		^"value"
+	)
+	var first: GFActionExecution = action.execute()
+	var starts: Array[GFActionExecution] = []
+	target.on_finish = func() -> void:
+		action.target_position = 5.0
+		starts.append(action.execute())
+	first.request_finish()
+	assert_true(first.is_completed())
+	assert_eq(
+		starts.size(),
+		1
+	)
+	if not starts.is_empty():
+		assert_true(starts[0].is_pending())
+		assert_false(starts[0].has_stopped_writing())
+		action.finish()
+		assert_true(starts[0].is_successful())
+		assert_eq(target.value, 5.0)
+
+
 func test_finish_relative_step_uses_run_start_instead_of_partial_value() -> void:
 	var target: Node2D = _make_target()
 	var config: GFTweenActionConfig = GFTweenActionConfig.new()
@@ -1793,6 +1820,17 @@ func _get_active_tween(action: GFConfiguredTweenAction) -> Tween:
 
 
 # --- 内部类 ---
+
+class RestartingMoveTarget extends Node:
+	var on_finish: Callable
+	var value: float = 0.0:
+		set(next):
+			value = next
+			if on_finish.is_valid():
+				var callback: Callable = on_finish
+				on_finish = Callable()
+				callback.call()
+
 
 class ReentrantTweenTarget:
 	extends RefCounted

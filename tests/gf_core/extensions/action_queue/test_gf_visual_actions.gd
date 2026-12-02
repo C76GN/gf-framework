@@ -26,6 +26,24 @@ class AudioUtilityProbe:
 		return GFAudioEmitterHandle.new()
 
 
+class RestartingActionTarget extends Node2D:
+	var on_write: Callable
+	var tint: Color = Color.WHITE:
+		set(value):
+			tint = value
+			_notify_write()
+	var effect_material: ShaderMaterial:
+		set(value):
+			effect_material = value
+			_notify_write()
+
+	func _notify_write() -> void:
+		if on_write.is_valid():
+			var callback: Callable = on_write
+			on_write = Callable()
+			callback.call()
+
+
 class ManualSignalAction:
 	extends GFVisualAction
 
@@ -231,6 +249,69 @@ func _get_shader_float_parameter(material: Material, parameter_name: StringName)
 		var shader_material: ShaderMaterial = material
 		return GFVariantData.to_float(shader_material.get_shader_parameter(parameter_name))
 	return 0.0
+
+
+func test_flash_restoration_setter_preserves_restarted_execution_and_its_baseline() -> void:
+	var target: RestartingActionTarget = add_child_autofree(RestartingActionTarget.new())
+	var action: GFFlashAction = GFFlashAction.new(
+		target,
+		Color.RED,
+		2.0,
+		^"tint"
+	)
+	var first: GFActionExecution = action.execute()
+	var started: Array[GFActionExecution] = []
+	target.on_write = func() -> void:
+		target.tint = Color.BLUE
+		started.append(action.execute())
+	first.request_finish()
+	assert_eq(
+		started.size(),
+		1
+	)
+	if not started.is_empty():
+		assert_true(first.is_cancelled())
+		assert_true(started[0].is_pending())
+		target.tint = Color.GREEN
+		started[0].request_cancel()
+		assert_eq(target.tint, Color.BLUE)
+		action.cancel()
+
+
+func test_shader_material_setter_can_restart_without_orphaning_a_tween() -> void:
+	var target: RestartingActionTarget = add_child_autofree(RestartingActionTarget.new())
+	target.effect_material = _make_shader_material()
+	var action: GFShaderParameterAction = GFShaderParameterAction.new(
+		target,
+		&"strength",
+		3.0,
+		1.0
+	)
+	action.material_property = ^"effect_material"
+	action.duplicate_material_on_execute = true
+	var started: Array[GFActionExecution] = []
+	target.on_write = func() -> void:
+		action.target_value = 7.0
+		started.append(action.execute())
+	var count_before: int = get_tree().get_processed_tweens().size()
+	var first: GFActionExecution = action.execute()
+	assert_eq(
+		started.size(),
+		1
+	)
+	assert_true(first.is_cancelled())
+	if not started.is_empty():
+		assert_true(started[0].is_pending())
+		assert_eq(
+			get_tree().get_processed_tweens().size(),
+			count_before + 1
+		)
+		started[0].request_finish()
+		assert_eq(
+			_get_shader_strength(target.effect_material),
+			7.0
+		)
+		assert_true(started[0].is_successful())
 
 
 func test_move_tween_action_sets_position_immediately_when_duration_zero() -> void:

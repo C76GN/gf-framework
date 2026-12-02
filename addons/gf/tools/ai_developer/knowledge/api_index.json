@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "48514f74ededc9b0a80cb3b43eecfcc55bfbc9411d1904f62a10818086b02440",
+  "source_digest": "d3820327cb58b7c694791b3d015a39258fa2a7d94363ae299503ac5029354437",
   "class_count": 949,
   "autoload_count": 1,
   "package_count": 63,
@@ -6503,6 +6503,13 @@
           "name": "get_metadata",
           "signature": "func get_metadata() -> Dictionary",
           "summary": "获取终态元数据副本。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_completed_ticks_usec",
+          "signature": "func get_completed_ticks_usec() -> int",
+          "summary": "获取生产者提交终态的单调微秒时刻，在通知监听者之前记录。",
           "visibility": "public"
         },
         {

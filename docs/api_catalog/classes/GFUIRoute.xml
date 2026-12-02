@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFUIRoute" path="addons/gf/standard/utilities/ui/gf_ui_route.gd" module="standard" extends="Resource" classDigest="a1bacb323030d44c0fa2a6f9fead11f69d34d4d6392054fdd3b7b8aba406f956">
+<class name="GFUIRoute" path="addons/gf/standard/utilities/ui/gf_ui_route.gd" module="standard" extends="Resource" classDigest="ac32f1a3300d0c87147e141b2f3841eb496a033bf13e2a413a53f24c1cc49608">
 	<description>GFUIRoute: UI 路由资源描述。
 只描述路由标识、面板场景、目标层级和默认打开选项，不规定页面业务、
 动画实现或面板通信方式。</description>
@@ -40,7 +40,7 @@
 			<description>默认面板选项，会传给 GFUIUtility。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="schema">default_options: Dictionary，字段同 GFUIUtility 打开面板 options；mode 使用 GFUIUtility.PanelMode，modal 是未提供 mode 时的布尔简写，metadata 只由项目定义并由框架复制透传。</tag>
+				<tag name="schema">default_options: Dictionary，字段同 GFUIUtility 打开面板 options；mode 使用 GFUIUtility.PanelMode。metadata 由项目定义，框架负责复制和透传。</tag>
 				<tag name="since">3.17.0</tag>
 			</tags>
 		</member>

@@ -84,6 +84,7 @@
 - 自定义会话轨迹日志接收器把关闭文件、解除订阅等清理移到 `release_resources()`。分批投递实现 `flush_pending(can_deliver)`，并在每一批前复核授权。参阅[日志接收器](standard/utilities/runtime/debug-observability/runtime-telemetry/log-utility/sinks.md)。
 
 - 将自定义动作改为每次返回一个新的执行结果。同步动作可以直接报告成功，异步动作在达到自己的终点时结算。需要继续播放的装饰动作应交给明确所有者。[自定义动作示例](extensions/action-queue/visual-actions/custom-action.md)
+- 将面板选项和路由默认选项中的 `{"modal": true}` 改为 `{"mode": GFUIUtility.PanelMode.MODAL}`。省略 `mode` 时按普通面板处理。[模态面板](standard/utilities/runtime/settings-ui-scene/ui-stack-routing/ui-stack-modal/panel-stack.md)
 - 使用严格脱敏的项目将 `public` 改为 `privacy`，并在绑定发送回调时提供项目授权。持久化的支持报告恢复后，项目须为当前接收方重新授权。[支持报告示例](standard/utilities/runtime/debug-observability/support-notifications/support-report.md)
 - 输入序列将简单按键列表转为一条 `from_action_ids()` 分支。旧单波形抖动资源将参数转入首轨。旧索敌形状 `SINGLE` 转为圆形并保留原有半径、排序和数量上限。[输入序列](standard/input-flow/input-assist/input-modifiers-triggers.md) · [抖动资源字段映射](extensions/feedback/shake-sampling.md) · [索敌规则](extensions/combat/core-model/targeting-events.md)
 

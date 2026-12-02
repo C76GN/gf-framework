@@ -750,6 +750,182 @@ func test_live_action_takeover_requires_a_pose_preserving_stop() -> void:
 	assert_eq(page.position, pose)
 
 
+func test_free_during_takeover_retires_sibling_writers_and_returns_outgoing_page() -> void:
+	var first: GFUIMotionPlayer = GFUIMotionPlayer.new()
+	add_child(first)
+	var other: GFUIMotionPlayer = add_child_autofree(GFUIMotionPlayer.new())
+	other.take_over_properties = true
+	var outgoing: Control = add_child_autofree(Control.new())
+	var incoming: Control = add_child_autofree(Control.new())
+	var takeover: _LIVE_EFFECT = _LIVE_EFFECT.new()
+	var sibling: _LIVE_EFFECT = _LIVE_EFFECT.new()
+	var recipe: GFUIMotionRecipe = GFUIMotionRecipe.new()
+	for effect: _LIVE_EFFECT in [takeover, sibling]:
+		effect.delayed_stop = true
+		effect.properties = [^"position"]
+		var track: GFUIMotionTrack = GFUIMotionTrack.new()
+		track.target = &"incoming" if effect == takeover else &"outgoing"
+		track.effect = effect
+		recipe.tracks.append(track)
+	takeover.async_pose_stop = true
+	takeover.on_pose_stop = first.free
+	var returned: Array[bool] = []
+	var release: Callable = func() -> void:
+		returned.append(true)
+	var bind_roles: Callable = func(old: Control, next: Control) -> Dictionary:
+		return { &"incoming": next, &"outgoing": old }
+	assert_eq(
+		first.play_transition(
+			outgoing,
+			incoming,
+			release,
+			recipe,
+			bind_roles
+		),
+		OK
+	)
+	var next_recipe: GFUIMotionRecipe = GFUIMotionRecipe.new()
+	next_recipe.tracks = [
+		_slide(
+			&"incoming",
+			Vector2.ZERO,
+			GFUIMotionTrack.Clock.ENTER
+		),
+	]
+	assert_eq(
+		other.play(
+			next_recipe,
+			{ &"incoming": incoming }
+		),
+		ERR_BUSY
+	)
+	assert_eq(
+		sibling.events.count("cancel"),
+		1
+	)
+	assert_true(returned.is_empty())
+	assert_eq(
+		other.play(
+			next_recipe,
+			{ &"incoming": outgoing }
+		),
+		ERR_BUSY
+	)
+	for effect: _LIVE_EFFECT in [takeover, sibling]:
+		effect.current.writer.kill()
+		effect.current.result.confirm_writes_stopped()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_eq(
+		takeover.releases.size(),
+		1
+	)
+	assert_eq(
+		sibling.releases.size(),
+		1
+	)
+	assert_eq(
+		returned,
+		[true]
+	)
+	assert_eq(
+		other.play(
+			next_recipe,
+			{ &"incoming": outgoing }
+		),
+		OK
+	)
+	other.cancel()
+	for effect: _LIVE_EFFECT in [takeover, sibling]:
+		var _late: bool = effect.current.result.cancel()
+
+
+func test_project_hook_cancellation_stops_ui_action_start_and_retires_its_binding() -> void:
+	for exit_player: bool in [false, true]:
+		var player: GFUIMotionPlayer = add_child_autofree(GFUIMotionPlayer.new())
+		var page: Control = add_child_autofree(Control.new())
+		var effect: _LIVE_EFFECT = _LIVE_EFFECT.new()
+		effect.delayed_stop = true
+		var track: GFUIMotionTrack = GFUIMotionTrack.new()
+		track.effect = effect
+		var recipe: GFUIMotionRecipe = GFUIMotionRecipe.new()
+		recipe.tracks = [track]
+		if exit_player:
+			effect.on_bind = func() -> void:
+				player.get_parent().remove_child(player)
+		else:
+			effect.on_check = player.cancel
+		var status: Error = player.play(
+			recipe,
+			{ &"incoming": page }
+		)
+		if exit_player:
+			assert_ne(status, OK)
+			await get_tree().process_frame
+			await get_tree().process_frame
+		assert_false(player.is_active())
+		assert_eq(effect.events, [])
+		assert_eq(
+			effect.releases,
+			[GFUIMotionBinding.EndReason.CANCELLED]
+		)
+
+
+func test_previous_player_ended_can_cancel_the_incoming_takeover() -> void:
+	var first: GFUIMotionPlayer = add_child_autofree(GFUIMotionPlayer.new())
+	var incoming: GFUIMotionPlayer = add_child_autofree(GFUIMotionPlayer.new())
+	incoming.take_over_properties = true
+	var page: Control = add_child_autofree(Control.new())
+	var roles: Dictionary = { &"incoming": page }
+	var live: _LIVE_EFFECT = _LIVE_EFFECT.new()
+	live.properties = [^"position"]
+	live.config = GFTweenActionConfig.new()
+	live.config.restore_initial_values_on_cancel = true
+	var _step: GFTweenActionStep = live.config.add_property_step(
+		^"position",
+		Vector2(100, 0),
+		1.0
+	)
+	var track: GFUIMotionTrack = GFUIMotionTrack.new()
+	track.effect = live
+	var old_recipe: GFUIMotionRecipe = GFUIMotionRecipe.new()
+	old_recipe.tracks = [track]
+	var recipe: GFUIMotionRecipe = GFUIMotionRecipe.new()
+	recipe.tracks = [
+		_slide(
+			&"incoming",
+			Vector2(20, 0),
+			GFUIMotionTrack.Clock.ENTER
+		),
+	]
+	assert_eq(
+		first.play(old_recipe, roles),
+		OK
+	)
+	first.pause()
+	var pose: Vector2 = Vector2(30, 0)
+	page.position = pose
+	var _connected: Error = first.ended.connect(
+		func(_reason: GFUIMotionBinding.EndReason) -> void:
+			incoming.cancel(),
+		CONNECT_ONE_SHOT as Object.ConnectFlags
+	) as Error
+	assert_ne(
+		incoming.play(recipe, roles),
+		OK
+	)
+	assert_false(incoming.is_active())
+	assert_eq(page.position, pose)
+	await get_tree().process_frame
+	assert_eq(page.position, pose)
+	incoming.cancel()
+	assert_eq(
+		incoming.play(recipe, roles),
+		OK
+	)
+	incoming.cancel()
+
+
 func test_material_replacement_preserves_the_material_and_visibility_for_the_next_binding() -> void:
 	var canvas: ColorRect = add_child_autofree(ColorRect.new())
 	canvas.hide()

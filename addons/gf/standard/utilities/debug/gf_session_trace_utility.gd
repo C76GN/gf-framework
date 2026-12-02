@@ -1202,22 +1202,13 @@ func capture_snapshot_provider(provider_id: StringName, options: Dictionary = {}
 	_provider_capture_active = true
 	var payload: Variant = provider.call()
 	_provider_capture_active = false
-	var record_options: Dictionary = _duplicate_dictionary(options)
-	var _metadata_removed: bool = record_options.erase("metadata")
-	var _metadata_name_removed: bool = record_options.erase(&"metadata")
-	var metadata: Dictionary = GFVariantData.get_option_dictionary(provider_entry, "metadata").duplicate(true)
-	var capture_metadata: Dictionary = _sanitize_persistent_dictionary(
-		_get_dictionary(options, "metadata"),
-		mini(max_event_bytes, 4096)
-	)
-	var _metadata_merge_result: Variant = GFVariantData.merge_metadata(metadata, capture_metadata)
-	metadata["provider_id"] = String(normalized_provider_id)
 	return _record_event_internal(
 		channel_id,
 		event_id,
 		payload,
-		record_options,
-		metadata
+		options,
+		GFVariantData.get_option_dictionary(provider_entry, "metadata"),
+		normalized_provider_id
 	)
 
 
@@ -1296,6 +1287,14 @@ func configure_journal_sink(
 		clear_journal_sink(_journal_shutdown_on_dispose)
 		if _journal_configuration_revision != revision_before_clear + 1:
 			return false
+	elif _journal_grant == null or not _journal_grant.allows(sink.write, &"session_trace"):
+		_journal_callback_active = true
+		sink.discard_pending()
+		_finish_journal_callback()
+		if _journal_configuration_revision != revision_before_profile:
+			return false
+	if not grant.allows(sink.write, &"session_trace"):
+		return false
 	_journal_sink = sink
 	_journal_grant = grant
 	_journal_shutdown_on_dispose = GFVariantData.get_option_bool(
@@ -1331,16 +1330,10 @@ func configure_journal_sink(
 ## [br]
 ## @since 10.0.0
 func flush_journal() -> void:
-	if (
-		_journal_sink == null
-		or _journal_callback_active
-		or _journal_grant == null
-		or not _journal_grant.allows(_journal_sink.write, &"session_trace")
-	):
+	if _journal_sink == null or _journal_callback_active:
 		return
-	var sink: GFLogSink = _journal_sink
 	_journal_callback_active = true
-	sink.flush()
+	_flush_journal_sink(_journal_sink, _journal_grant)
 	_finish_journal_callback()
 
 
@@ -1622,7 +1615,8 @@ func _record_event_internal(
 	event_id: StringName,
 	payload: Variant,
 	options: Dictionary,
-	presanitized_metadata: Dictionary = {}
+	provider_metadata: Dictionary = {},
+	provider_id: StringName = &""
 ) -> Dictionary:
 	var normalized_channel_id: StringName = _normalize_id(channel_id)
 	var normalized_event_id: StringName = _normalize_id(event_id)
@@ -1655,8 +1649,10 @@ func _record_event_internal(
 		mini(payload_budget, 4096),
 		capture_profile
 	)
-	var _metadata_merge_result: Variant = GFVariantData.merge_metadata(metadata, option_metadata)
-	var _presanitized_merge_result: Variant = GFVariantData.merge_metadata(metadata, presanitized_metadata)
+	var _provider_merge: Variant = GFVariantData.merge_metadata(metadata, provider_metadata)
+	var _event_merge: Variant = GFVariantData.merge_metadata(metadata, option_metadata)
+	if provider_id != &"":
+		metadata["provider_id"] = String(provider_id)
 	var event: Dictionary = {
 		"schema_version": _EVENT_SCHEMA_VERSION,
 		"session_id": _session_id,
@@ -2000,12 +1996,8 @@ func _write_journal_event(event: Dictionary, capture_profile: String) -> void:
 			"event": event.duplicate(true),
 		}
 	)
-	if (
-		_journal_sink == sink
-		and _journal_flush_after_write
-		and _journal_grant.allows(sink.write, &"session_trace")
-	):
-		sink.flush()
+	if _journal_sink == sink and _journal_flush_after_write:
+		_flush_journal_sink(sink, _journal_grant)
 	_finish_journal_callback()
 
 
@@ -2030,6 +2022,16 @@ func _finish_journal_callback() -> void:
 	)
 
 
+## 所有 journal 刷新都在每批交付前复查授权，并丢弃撤权后剩余的记录。
+## [br]
+## @api private
+func _flush_journal_sink(sink: GFLogSink, grant: GFReportDeliveryGrant) -> void:
+	if grant != null and grant.allows(sink.write, &"session_trace"):
+		sink.flush_pending(grant.allows.bind(sink.write, &"session_trace"))
+	if grant == null or not grant.allows(sink.write, &"session_trace"):
+		sink.discard_pending()
+
+
 ## 刷新日志接收器，按要求关闭它，并完成回调清理流程。
 ## [br]
 ## @api private
@@ -2042,13 +2044,7 @@ func _finalize_journal_sink(
 	if sink == null:
 		return
 	_journal_callback_active = true
-	if grant != null and grant.allows(sink.write, &"session_trace"):
-		if shutdown:
-			sink.flush_pending(grant.allows.bind(sink.write, &"session_trace"))
-		else:
-			sink.flush()
-	if grant == null or not grant.allows(sink.write, &"session_trace"):
-		sink.discard_pending()
+	_flush_journal_sink(sink, grant)
 	if shutdown:
 		sink.release_resources()
 	_finish_journal_callback()

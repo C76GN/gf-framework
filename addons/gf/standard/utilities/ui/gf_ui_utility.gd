@@ -545,7 +545,7 @@ func push_panel_async(
 ## [br]
 ## @param layer: 目标层级。
 ## [br]
-## @param options: 面板策略，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。
+## @param options: 面板策略，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。
 ## [br]
 ## @param config_callback: 实例化后、入栈前的可选配置回调。
 ## [br]
@@ -553,7 +553,7 @@ func push_panel_async(
 ## [br]
 ## @return: 已接受请求的类型化句柄；同步回退可能返回已完成句柄，路径无效时返回 null。
 ## [br]
-## @schema options: Dictionary，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
+## @schema options: Dictionary，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
 func push_panel_async_with_options(
 	path: String,
 	layer: int = Layer.POPUP,
@@ -719,13 +719,13 @@ func push_panel(
 ## [br]
 ## @param layer: 目标层级。
 ## [br]
-## @param options: 面板策略，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。
+## @param options: 面板策略，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。
 ## [br]
 ## @param config_callback: 实例化后、入栈前的可选配置回调。
 ## [br]
 ## @return 成功时返回面板实例，失败时返回 `null`。
 ## [br]
-## @schema options: Dictionary，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
+## @schema options: Dictionary，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
 func push_panel_with_options(
 	path: String,
 	layer: int = Layer.POPUP,
@@ -776,13 +776,13 @@ func replace_layer(
 ## [br]
 ## @param layer: 目标层级。
 ## [br]
-## @param options: 面板策略，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。
+## @param options: 面板策略，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。
 ## [br]
 ## @param config_callback: 实例化后、入栈前的可选配置回调。
 ## [br]
 ## @return 成功时返回面板实例，失败时返回 `null`。
 ## [br]
-## @schema options: Dictionary，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
+## @schema options: Dictionary，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
 func replace_layer_with_options(
 	path: String,
 	layer: int = Layer.POPUP,
@@ -838,7 +838,7 @@ func replace_layer_async(
 ## [br]
 ## @param layer: 目标层级。
 ## [br]
-## @param options: 面板策略，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。
+## @param options: 面板策略，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。
 ## [br]
 ## @param config_callback: 实例化后、入栈前的可选配置回调。
 ## [br]
@@ -846,7 +846,7 @@ func replace_layer_async(
 ## [br]
 ## @return: 已接受请求的类型化句柄；同步回退可能返回已完成句柄，路径无效时返回 null。
 ## [br]
-## @schema options: Dictionary，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
+## @schema options: Dictionary，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
 func replace_layer_async_with_options(
 	path: String,
 	layer: int = Layer.POPUP,
@@ -997,11 +997,11 @@ func push_panel_instance(
 ## [br]
 ## @param layer: 目标层级。
 ## [br]
-## @param options: 面板策略，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。
+## @param options: 面板策略，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。
 ## [br]
 ## @param config_callback: 入栈前的可选配置回调。
 ## [br]
-## @schema options: Dictionary，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
+## @schema options: Dictionary，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
 func push_panel_instance_with_options(
 	panel_instance: Node,
 	layer: int = Layer.POPUP,
@@ -1054,11 +1054,11 @@ func replace_layer_instance(
 ## [br]
 ## @param layer: 目标层级。
 ## [br]
-## @param options: 面板策略，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。
+## @param options: 面板策略，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。
 ## [br]
 ## @param config_callback: 入栈前的可选配置回调。
 ## [br]
-## @schema options: Dictionary，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
+## @schema options: Dictionary，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
 func replace_layer_instance_with_options(
 	panel_instance: Node,
 	layer: int = Layer.POPUP,
@@ -1348,9 +1348,9 @@ func get_layer_root(layer: int) -> CanvasLayer:
 ## [br]
 ## @param panel: 面板实例。
 ## [br]
-## @param options: 面板策略，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。
+## @param options: 面板策略，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。
 ## [br]
-## @schema options: Dictionary，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
+## @schema options: Dictionary，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
 func set_panel_options(panel: Node, options: Dictionary) -> void:
 	if not is_instance_valid(panel):
 		return

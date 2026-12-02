@@ -152,6 +152,8 @@ func execute() -> GFActionExecution:
 	var execution_parameter_name: StringName = parameter_name
 	var execution_target_value: Variant = GFVariantData.duplicate_graph(target_value)
 	var source_material: ShaderMaterial = _resolve_shader_material()
+	if execution.is_completed():
+		return execution
 	if (
 		source_material == null
 		or not _accepts_shader_parameter(
@@ -177,7 +179,10 @@ func execute() -> GFActionExecution:
 			var _failed: bool = execution.fail("invalid_target")
 			return execution
 
-	_active_material = _activate_shader_material(source_material)
+	var material: ShaderMaterial = _activate_shader_material(source_material)
+	if execution.is_completed():
+		return execution
+	_active_material = material
 	if _active_material == null:
 		var _failed: bool = execution.fail("invalid_target")
 		return execution

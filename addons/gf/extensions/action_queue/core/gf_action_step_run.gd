@@ -14,11 +14,6 @@ var _output_ref: WeakRef
 ## @api private
 var _source: GFActionExecution
 
-## 保管尚未停止的旧执行。
-## [br]
-## @api private
-var _owner: GFActionExecutionOwner
-
 ## 原动作超时时启动的一次兜底定义。
 ## [br]
 ## @api private
@@ -53,11 +48,6 @@ var _time: GFTimeUtility
 ## [br]
 ## @api private
 var _architecture: GFArchitecture
-
-## 所属编排在可重入的动作钩子之后仍须有效。
-## [br]
-## @api private
-var _active: Callable
 
 ## 显式暂停会冻结当前等待预算。
 ## [br]
@@ -130,7 +120,7 @@ static func launch(
 	if active.is_valid() and not GFVariantData.to_bool(active.call()):
 		return GFActionExecution.failure("replaced")
 	if action.has_method("can_execute") and not GFVariantData.to_bool(action.call("can_execute")):
-		return GFActionExecution.failure("cannot_start")
+		return _Inapplicable.new()
 	if active.is_valid() and not GFVariantData.to_bool(active.call()):
 		return GFActionExecution.failure("replaced")
 	var value: Variant = action.call("execute")
@@ -169,9 +159,8 @@ func watch(
 	var output: _WaitResult = _WaitResult.new(self)
 	_output_ref = weakref(output)
 	_source = source
-	_owner = owner
+	output._set_scope(owner, active)
 	_architecture = architecture
-	_active = active
 	if architecture != null:
 		var utility: Object = architecture.get_utility(GFTimeUtility)
 		if utility is GFTimeUtility:
@@ -252,9 +241,9 @@ func control_action_execution(
 ## 读取本轮编排句柄。
 ## [br]
 ## @api private
-func _output() -> GFActionExecution:
+func _output() -> _WaitResult:
 	var value: Variant = _output_ref.get_ref()
-	if value is GFActionExecution:
+	if value is _WaitResult:
 		return value
 	return null
 
@@ -284,11 +273,10 @@ func _stop_clock(_completion: GFAsyncCompletion) -> void:
 ## 先固定超时事实，之后的同步取消通知也属于旧执行。
 ## [br]
 ## @api private
-func _expire(output: GFActionExecution) -> void:
+func _expire(output: _WaitResult) -> void:
 	if _timed_out:
-		if _owner != null:
-			var _adopted: bool = _owner.adopt(_source)
-		var reason: String = "fallback_timeout" if _in_fallback else "writer_still_active"
+		output._retain_writer(_source)
+		var reason: String = "fallback_timeout" if _in_fallback or _source.has_stopped_writing() else "writer_still_active"
 		var _failed: bool = output.fail(
 			reason,
 			{ "action": &"timed_out", "fallback": reason }
@@ -296,23 +284,22 @@ func _expire(output: GFActionExecution) -> void:
 		_source.request_cancel(StringName(reason))
 		return
 	_timed_out = true
-	_remaining = _fallback_budget
-	if _owner != null:
-		var _adopted: bool = _owner.adopt(_source)
+	_remaining += _fallback_budget
+	output._retain_writer(_source)
 	_source.request_cancel(&"timeout")
 	if output.is_completed():
 		return
 	match _recovery:
 		GFActionStep.TimeoutPolicy.SKIP_AND_CONTINUE:
-			if output is _WaitResult:
-				var wait_result: _WaitResult = output
-				wait_result._skipped = true
+			output._skipped = true
 			var _cancelled: bool = output.cancel(
 				&"timeout",
 				{ "action": &"timed_out", "step": &"skipped" }
 			)
 		GFActionStep.TimeoutPolicy.FALLBACK:
-			if _source.has_stopped_writing():
+			if _remaining <= 0.0:
+				_expire(output)
+			elif _source.has_stopped_writing():
 				_start_fallback(output)
 		_:
 			var _failed: bool = output.fail(
@@ -325,9 +312,8 @@ func _expire(output: GFActionExecution) -> void:
 ## [br]
 ## @api private
 func _owns_step() -> bool:
-	if _active.is_null():
-		return true
-	return _active.is_valid() and GFVariantData.to_bool(_active.call())
+	var output: _WaitResult = _output()
+	return output != null and output._owns_step()
 
 
 ## 回退在执行依赖注入和启动条件后复核原编排与当前等待。
@@ -335,7 +321,7 @@ func _owns_step() -> bool:
 ## @api private
 func _can_start_fallback() -> bool:
 	_charge_elapsed()
-	var output: GFActionExecution = _output()
+	var output: _WaitResult = _output()
 	return (
 		output != null
 		and output.is_pending()
@@ -348,7 +334,7 @@ func _can_start_fallback() -> bool:
 ## 旧执行确认停止写入后，启动一次兜底并检查重入期间的取消。
 ## [br]
 ## @api private
-func _start_fallback(output: GFActionExecution) -> void:
+func _start_fallback(output: _WaitResult) -> void:
 	if (
 		_in_fallback
 		or _cancel_reason != &""
@@ -371,8 +357,7 @@ func _start_fallback(output: GFActionExecution) -> void:
 	_source = fallback
 	output.end_writer_start(fallback)
 	if not _can_start_fallback():
-		if _owner != null:
-			var _adopted: bool = _owner.adopt(fallback)
+		output._retain_writer(fallback)
 		fallback.request_cancel(_cancel_reason if _cancel_reason != &"" else &"replaced")
 	elif _finish_when_started:
 		fallback.request_finish()
@@ -389,6 +374,17 @@ func _charge_elapsed() -> void:
 	if _clock == null:
 		return
 	var now_usec: int = Time.get_ticks_usec()
+	if (
+		not _launching
+		and (
+			not _timed_out
+			or _in_fallback
+		)
+		and _source.is_completed()
+	):
+		now_usec = _source.get_completed_ticks_usec()
+	if now_usec <= _last_usec:
+		return
 	var elapsed: float = float(now_usec - _last_usec) / 1000000.0
 	_last_usec = now_usec
 	if _paused:
@@ -415,12 +411,13 @@ func _charge_elapsed() -> void:
 ## [br]
 ## @api private
 func _on_frame() -> void:
-	var output: GFActionExecution = _output()
+	var output: _WaitResult = _output()
 	if output == null or output.is_completed():
 		return
 	_charge_elapsed()
-	if _cancel_reason != &"" and _source.has_stopped_writing():
-		var _cancelled: bool = output.cancel(_cancel_reason)
+	if _cancel_reason != &"":
+		if _source.has_stopped_writing():
+			var _cancelled: bool = output.cancel(_cancel_reason)
 		return
 	if _paused:
 		return
@@ -439,7 +436,7 @@ func _on_frame() -> void:
 ## [br]
 ## @api private
 func _on_source_completed(completion: GFAsyncCompletion) -> void:
-	var output: GFActionExecution = _output()
+	var output: _WaitResult = _output()
 	if (
 		output == null
 		or output.is_completed()
@@ -448,15 +445,15 @@ func _on_source_completed(completion: GFAsyncCompletion) -> void:
 	):
 		return
 	if _cancel_reason != &"":
-		var _cancelled: bool = output.cancel(_cancel_reason)
+		if _source.has_stopped_writing():
+			var _cancelled: bool = output.cancel(_cancel_reason)
 		return
 	if _timed_out and not _in_fallback:
 		return
-	if _in_fallback:
-		_charge_elapsed()
-		if _remaining <= 0.0:
-			_expire(output)
-			return
+	_charge_elapsed()
+	if _remaining <= 0.0:
+		_expire(output)
+		return
 	var metadata: Dictionary = completion.get_metadata()
 	if _in_fallback:
 		metadata = { "action": &"timed_out", "fallback": completion.get_debug_snapshot() }
@@ -480,6 +477,21 @@ func _on_source_completed(completion: GFAsyncCompletion) -> void:
 
 # --- 内部类 ---
 
+## 前置条件未满足，本次启动没有调用动作的 execute。
+## [br]
+## @api private
+class _Inapplicable extends GFActionExecution:
+
+
+	# --- Godot 生命周期方法 ---
+
+	func _init() -> void:
+		var _settled: bool = cancel(
+			&"not_applicable",
+			{ "action": &"not_started", "step": &"skipped" }
+		)
+
+
 ## 超时跳过的动作保留取消结论，允许编排进入下一步。
 ## [br]
 ## @api private
@@ -492,3 +504,44 @@ class _WaitResult extends GFActionExecution:
 	## [br]
 	## @api private
 	var _skipped: bool = false
+
+	## 当前负责清理仍在写入的生产者的所有者。
+	## [br]
+	## @api private
+	var _owner_ref: WeakRef
+
+	## 当前所有者允许继续启动本步工作的条件。
+	## [br]
+	## @api private
+	var _active: Callable
+
+
+	# --- 私有/辅助方法 ---
+
+	## 同时交接运行资格和后续生产者的清理责任。
+	## [br]
+	## @api private
+	func _set_scope(owner: GFActionExecutionOwner, active: Callable) -> void:
+		_owner_ref = weakref(owner) if owner != null else null
+		_active = active
+
+
+	## 当前生命周期允许继续执行本步。
+	## [br]
+	## @api private
+	func _owns_step() -> bool:
+		if _active.is_null():
+			return true
+		return _active.is_valid() and GFVariantData.to_bool(_active.call())
+
+
+	## 将仍可能需要清理的生产者交给当前所有者。
+	## [br]
+	## @api private
+	func _retain_writer(execution: GFActionExecution) -> void:
+		if _owner_ref == null:
+			return
+		var value: Variant = _owner_ref.get_ref()
+		if value is GFActionExecutionOwner:
+			var owner: GFActionExecutionOwner = value
+			var _adopted: bool = owner.adopt(execution)

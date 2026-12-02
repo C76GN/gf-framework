@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFAsyncCompletion" path="addons/gf/kernel/core/gf_async_completion.gd" module="kernel" extends="RefCounted" classDigest="66af3eeef7713cdf5576af7e6e7c721ebb5abfe204447fbceba83e651e845c57">
+<class name="GFAsyncCompletion" path="addons/gf/kernel/core/gf_async_completion.gd" module="kernel" extends="RefCounted" classDigest="3ba7845c7319750fec83b2ee9eb4b6832b0e2986205d3860e7f01b4cd749b24a">
 	<description>GFAsyncCompletion: 一次性异步完成源。
 用于把回调、Signal 或项目侧异步流程归一为 succeeded / failed / cancelled 终态。
 状态访问、终态提交和取消 token 绑定都只允许在主线程执行；后台生产者应先把
@@ -230,6 +230,15 @@
 				<tag name="return">主线程返回元数据副本；非主线程返回空 Dictionary。</tag>
 				<tag name="schema">return: Dictionary，调用方定义的终态元数据。</tag>
 				<tag name="since">7.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_completed_ticks_usec">
+			<signature>func get_completed_ticks_usec() -&gt; int:</signature>
+			<description>获取生产者提交终态的单调微秒时刻，在通知监听者之前记录。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">使用 Time.get_ticks_usec() 时钟的终态时刻。进行中或非主线程查询时返回 0。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="get_debug_snapshot">

@@ -160,10 +160,12 @@ func _process(delta: float) -> void:
 
 
 func _exit_tree() -> void:
+	_cancel_pending = true
 	if _active:
+		var was_busy: bool = _busy
 		_busy = true
-		_close(GFUIMotionBinding.EndReason.CANCELLED)
-		_busy = false
+		_close(GFUIMotionBinding.EndReason.CANCELLED, was_busy)
+		_busy = was_busy
 
 
 # --- 公共方法 ---
@@ -237,18 +239,23 @@ func play_transition(
 	if _busy:
 		cancel()
 		return ERR_BUSY
+	_cancel_pending = false
+	_busy = true
 	if _active:
-		cancel()
-		if _active:
-			return ERR_BUSY
+		_close(GFUIMotionBinding.EndReason.CANCELLED, true)
+		if _active or _cancel_pending:
+			return _abort_preparation(ERR_BUSY)
 	if (
 		not bind_roles.is_valid()
 		or not release.is_valid()
 		or not _available(outgoing)
 		or not _available(incoming)
 	):
-		return ERR_INVALID_PARAMETER
+		return _abort_preparation(ERR_INVALID_PARAMETER)
 	var roles: Variant = bind_roles.call(outgoing, incoming)
+	if _cancel_pending:
+		return _abort_preparation(ERR_BUSY)
+	_busy = false
 	if not roles is Dictionary:
 		return ERR_INVALID_DATA
 	var targets: Dictionary = roles
@@ -461,6 +468,7 @@ func _play(
 	if not is_inside_tree():
 		_diagnostic = "播放器需要先进入场景树"
 		return ERR_UNCONFIGURED
+	_cancel_pending = false
 	_busy = true
 	var prepared: Array[_Lane] = []
 	var sources: Dictionary = inputs.duplicate()
@@ -470,28 +478,20 @@ func _play(
 		sources,
 		prepared
 	)
+	if _cancel_pending:
+		return _abort_preparation(ERR_BUSY)
 	if not _diagnostic.is_empty():
-		_busy = false
-		if _cancel_pending:
-			cancel()
-		return ERR_INVALID_DATA
+		return _abort_preparation(ERR_INVALID_DATA)
 	for lane: _Lane in prepared:
-		if not _can_claim(lane):
-			_busy = false
-			if _cancel_pending:
-				cancel()
-			return ERR_BUSY
+		if not _can_claim(lane) or _cancel_pending:
+			return _abort_preparation(ERR_BUSY)
 	for lane: _Lane in prepared:
-		if not _can_claim(lane, true):
-			_busy = false
-			if _cancel_pending:
-				cancel()
-			return ERR_BUSY
+		if not _can_claim(lane, true) or _cancel_pending:
+			return _abort_preparation(ERR_BUSY)
 	if _active:
 		_close(GFUIMotionBinding.EndReason.CANCELLED, true)
-		if _active:
-			_busy = false
-			return ERR_BUSY
+		if _active or _cancel_pending:
+			return _abort_preparation(ERR_BUSY)
 	_lanes = prepared
 	_retirement = _Retirement.new()
 	_retirement._player = self
@@ -505,10 +505,11 @@ func _play(
 	)
 	_elapsed = 0.0
 	_arrived = false
-	_cancel_pending = false
 	_active = true
 	var bind_error: Error = ERR_CANT_CREATE
 	for lane: _Lane in _lanes:
+		if _cancel_pending:
+			break
 		if not _available(lane._target):
 			_diagnostic = "绑定期间目标已退出场景或释放"
 			break
@@ -539,29 +540,18 @@ func _play(
 			break
 		if lane._uses_outgoing and lane._target is Node:
 			lane._restore_outgoing = lane._target == outgoing or outgoing.is_ancestor_of(lane._target as Node)
-		if not lane._paths.is_empty():
-			# 上一条租约的结束通知可能同步启动了另一个播放器。
-			if not _can_claim(lane, true):
-				bind_error = ERR_BUSY
-				break
-			if not lane._target.has_meta(_SCOPE_META):
-				lane._target.set_meta(
-					_SCOPE_META,
-					GFTweenReplacementScope.new()
-				)
-			lane._scope = lane._target.get_meta(_SCOPE_META)
-			lane._lease = lane._scope.claim(
-				lane,
-				lane._target,
-				lane._paths,
-				true
-			)
-			if lane._lease == 0:
-				_diagnostic = "轨道 %d 未取得属性写入权" % lane._track_index
-				break
+		if not _can_claim(lane, true) or _cancel_pending:
+			bind_error = ERR_BUSY
+			break
+		lane._bind(sources)
+		if lane._retired or _cancel_pending:
+			bind_error = ERR_BUSY
+			break
+		if not lane._paths.is_empty() and lane._lease == 0:
+			_diagnostic = "轨道 %d 未取得属性写入权" % lane._track_index
+			break
 		if lane._effect == null:
 			continue
-		lane._binding = lane._effect.bind_target(lane._target, sources)
 		if (
 			lane._binding == null
 			or (
@@ -582,6 +572,16 @@ func _play(
 		false
 	)
 	return OK
+
+
+## 结束本次启动准备，并处理回调中对既有会话发出的取消请求。
+## [br]
+## @api private
+func _abort_preparation(error: Error) -> Error:
+	_busy = false
+	if _cancel_pending:
+		cancel()
+	return error
 
 
 ## 验证页钟、输入、目标和属性占有关系。每个轨道仅在开始前展开一次。
@@ -749,6 +749,8 @@ func _can_claim(lane: _Lane, prepare: bool = false) -> bool:
 		if prepare:
 			var lease: int = owned.detach_replacement(owned._lease)
 			owned.notify_replaced(lease)
+			if _cancel_pending:
+				return false
 			if not owned._released:
 				_diagnostic = "轨道 %d 的旧动作正在停止写入" % lane._track_index
 				return false
@@ -861,6 +863,17 @@ func _update(
 	_busy = false
 
 
+## 轨道经过项目的启动钩子后仍属于可执行的本轮会话。
+## [br]
+## @api private
+func _can_start_action(lane: _Lane) -> bool:
+	return (
+		_active
+		and not _cancel_pending
+		and not lane._retired
+	)
+
+
 ## 按时间顺序发送开始事件、入场结束及实播动作的终态。
 ## [br]
 ## @api private
@@ -881,7 +894,7 @@ func _dispatch(seconds: float) -> void:
 				var execution: GFActionExecution = _ACTION_STEP_RUN.launch(
 					action,
 					null,
-					Callable(),
+					_can_start_action.bind(lane),
 					false
 				)
 				lane._execution = execution
@@ -952,8 +965,8 @@ func _finish_close(replacing: bool = false) -> void:
 	_active = false
 	_lanes = []
 	_retirement = null
-	_cancel_pending = false
 	if not replacing:
+		_cancel_pending = false
 		_busy = false
 	ended.emit(reason)
 
@@ -1281,6 +1294,37 @@ class _Lane extends RefCounted:
 
 
 	# --- 私有/辅助方法 ---
+
+	## 绑定返回前保留本轨道，离树时清理器也能接住迟到的租约和绑定。
+	## [br]
+	## @api private
+	func _bind(sources: Dictionary) -> void:
+		_starting = true
+		if not _paths.is_empty():
+			if not _target.has_meta(_SCOPE_META):
+				_target.set_meta(
+					_SCOPE_META,
+					GFTweenReplacementScope.new()
+				)
+			_scope = _target.get_meta(_SCOPE_META)
+			_lease = _scope.claim(
+				self,
+				_target,
+				_paths,
+				true
+			)
+		if (
+			not _retired
+			and not _player._cancel_pending
+			and (
+				_paths.is_empty()
+				or _lease != 0
+			)
+			and _effect != null
+		):
+			_binding = _effect.bind_target(_target, sources)
+		_starting = false
+
 
 	## 实播动作可选择提供保留当前姿态的停止方法。
 	## [br]

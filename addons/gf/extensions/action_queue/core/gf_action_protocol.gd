@@ -20,14 +20,47 @@ const _STEP_RUN = preload("res://addons/gf/extensions/action_queue/core/gf_actio
 ## [br]
 ## @param execution: 本步启动获得的结果。
 ## [br]
-## @return 成功或 GF 确认执行了超时跳过策略时为 true。
+## @return 成功、前置条件失效或已按超时策略跳过时为 true。
 static func allows_advance(execution: GFActionExecution) -> bool:
-	if execution.is_successful():
+	if execution.is_successful() or was_inapplicable(execution):
 		return true
 	if execution is _STEP_RUN._WaitResult:
 		var wait_result: _STEP_RUN._WaitResult = execution
 		return wait_result._skipped and wait_result.is_cancelled()
 	return false
+
+
+## 区分框架的前置条件跳过和生产者返回的终态。
+## [br]
+## @api layer_internal
+## [br]
+## @layer extensions/action_queue
+## [br]
+## @param execution: 本步启动获得的结果。
+## [br]
+## @return 框架因前置条件跳过执行时为 true。
+static func was_inapplicable(execution: GFActionExecution) -> bool:
+	return execution is _STEP_RUN._Inapplicable
+
+
+## 将剩余分支以及它的后续恢复交给同一所有者。
+## [br]
+## @api layer_internal
+## [br]
+## @layer extensions/action_queue
+## [br]
+## @param execution: 竞速结束时仍在运行的分支。
+## [br]
+## @param owner: 接手分支的生命周期所有者。
+## [br]
+## @return 所有者已接手时为 true。
+static func adopt_remaining(execution: GFActionExecution, owner: GFActionExecutionOwner) -> bool:
+	if owner == null or not owner.adopt(execution):
+		return false
+	if execution is _STEP_RUN._WaitResult:
+		var wait_result: _STEP_RUN._WaitResult = execution
+		wait_result._set_scope(owner, owner.is_open)
+	return true
 
 
 ## 识别普通动作或显式编排步骤。

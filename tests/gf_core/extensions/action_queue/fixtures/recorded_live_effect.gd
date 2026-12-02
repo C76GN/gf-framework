@@ -8,6 +8,8 @@ var properties: Array[NodePath] = []
 var delayed_stop: bool = false
 var async_pose_stop: bool = false
 var on_start: Callable
+var on_bind: Callable
+var on_check: Callable
 var on_pose_stop: Callable
 var auxiliary_input: bool = false
 var releases: Array[int] = []
@@ -23,6 +25,8 @@ func written_properties() -> Array[NodePath]:
 
 func bind_target(target: Object, _inputs: Dictionary) -> GFUIMotionBinding:
 	var binding: GFUIMotionBinding = GFUIMotionBinding.new()
+	if on_bind.is_valid():
+		on_bind.call()
 	if config != null:
 		binding.action = config.create_action(target)
 		return binding
@@ -33,6 +37,7 @@ func bind_target(target: Object, _inputs: Dictionary) -> GFUIMotionBinding:
 	else:
 		current = RecordedAction.new()
 	current.events = events
+	current.on_check = on_check
 	if delayed_stop:
 		current.target = target as Control
 		current.on_start = on_start
@@ -43,11 +48,18 @@ func bind_target(target: Object, _inputs: Dictionary) -> GFUIMotionBinding:
 
 
 class RecordedAction extends GFVisualAction:
+	var on_check: Callable
 	var result: GFActionExecution
 	var target: Control
 	var writer: Tween
 	var on_start: Callable
 	var events: Array[String] = []
+
+
+	func can_execute() -> bool:
+		if on_check.is_valid():
+			on_check.call()
+		return true
 
 
 	func execute() -> GFActionExecution:

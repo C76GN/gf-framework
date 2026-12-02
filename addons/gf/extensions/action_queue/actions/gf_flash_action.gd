@@ -96,8 +96,9 @@ func execute() -> GFActionExecution:
 		return execution
 
 	_clear_active_tween(true)
-	_has_original_color = false
 	var original_color_value: Variant = _get_color_property_value()
+	if execution.is_completed():
+		return execution
 	if not (original_color_value is Color):
 		var _failed: bool = execution.fail("invalid_target")
 		return execution
@@ -105,8 +106,8 @@ func execute() -> GFActionExecution:
 	_original_color = _get_color_value(original_color_value)
 	_has_original_color = true
 	if duration <= 0.0:
-		target.set_indexed(property_name, flash_color)
 		_clear_original_color()
+		target.set_indexed(property_name, flash_color)
 		var _completed: bool = execution.succeed()
 		return execution
 	if not target.is_inside_tree():
@@ -141,8 +142,10 @@ func execute() -> GFActionExecution:
 ## [br]
 ## @api public
 func cancel() -> void:
+	var execution: GFActionExecution = _current_execution()
 	_clear_active_tween(true)
-	_confirm_cancelled()
+	if execution == _current_execution():
+		_confirm_cancelled()
 
 
 ## 暂停当前闪色 Tween。
@@ -171,8 +174,10 @@ func resume() -> void:
 ## [br]
 ## @since 6.0.0
 func finish() -> void:
+	var execution: GFActionExecution = _current_execution()
 	_clear_active_tween(true)
-	_confirm_success()
+	if execution != null and execution.is_pending():
+		var _finished: bool = execution.succeed()
 
 
 ## 获取用于保护等待生命周期的目标节点。
@@ -195,9 +200,14 @@ func _clear_active_tween(restore_original: bool = false) -> void:
 			_active_tween.finished.disconnect(_on_active_tween_finished)
 		_active_tween.kill()
 	_active_tween = null
-	if restore_original:
-		_restore_original_color()
+	var restore: bool = (
+		restore_original
+		and _has_original_color
+		and is_instance_valid(target)
+	)
 	_clear_original_color()
+	if restore:
+		target.set_indexed(property_name, _original_color)
 
 
 ## 检查目标颜色属性路径并读取值；路径缺失或值不是 Color 时发出警告并返回 null。
@@ -252,14 +262,6 @@ func _get_color_value(value: Variant) -> Color:
 		var color: Color = value
 		return color
 	return Color.WHITE
-
-
-## 仅在原色标记有效且目标仍存活时将原色写回指定属性。
-## [br]
-## @api private
-func _restore_original_color() -> void:
-	if _has_original_color and is_instance_valid(target):
-		target.set_indexed(property_name, _original_color)
 
 
 ## 清除保存原色的有效标记。

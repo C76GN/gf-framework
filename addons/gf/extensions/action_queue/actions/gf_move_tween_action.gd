@@ -102,6 +102,8 @@ func execute() -> GFActionExecution:
 		var _failed: bool = execution.fail("invalid_target")
 		return execution
 
+	if execution.is_completed():
+		return execution
 	if duration <= 0.0:
 		target.set_indexed(property_name, target_position)
 		var _completed: bool = execution.succeed()
@@ -156,14 +158,15 @@ func resume() -> void:
 ## [br]
 ## @api public
 func finish() -> void:
-	if is_instance_valid(_active_tween):
-		_clear_active_tween()
-		if is_instance_valid(target):
-			target.set_indexed(property_name, target_position)
-		_confirm_success()
+	var execution: GFActionExecution = _current_execution()
+	if execution == null or not execution.is_pending():
 		return
+	var apply_endpoint: bool = is_instance_valid(_active_tween) and is_instance_valid(target)
 	_clear_active_tween()
-	_confirm_success()
+	if apply_endpoint:
+		target.set_indexed(property_name, target_position)
+	if execution.is_pending():
+		var _finished: bool = execution.succeed()
 
 
 ## 获取用于保护等待生命周期的目标节点。
