@@ -94,7 +94,7 @@ signal cancelled(reason: StringName, metadata: Dictionary)
 ## [br]
 ## @since 7.0.0
 enum CompletionPolicy {
-	## 所有条目都成功时批处理成功；失败或取消可按 fail_fast 提前结束。
+	## 所有条目都成功时批处理成功，出现失败或取消即结束。
 	ALL,
 	## 任一条目成功时批处理成功；所有条目都失败或取消时批处理失败。
 	ANY,
@@ -127,14 +127,10 @@ enum ItemState {
 ## @api public
 ## [br]
 ## @since 7.0.0
-var completion_policy: CompletionPolicy = CompletionPolicy.ALL
-
-## ALL / ANY 策略遇到失败或取消时是否提前结束。
-## [br]
-## @api public
-## [br]
-## @since 7.0.0
-var fail_fast: bool = true
+var completion_policy: CompletionPolicy = CompletionPolicy.ALL:
+	set(value):
+		if not _completed and not _finalizing:
+			completion_policy = value
 
 ## 批处理终态确定后是否取消仍在等待的条目。
 ## [br]
@@ -188,6 +184,11 @@ var _first_completed_key: Variant = null
 ## [br]
 var _first_success_key: Variant = null
 
+## 首个成功键已经记录，允许该键本身为 null。
+## [br]
+## @api private
+var _has_first_success: bool = false
+
 ## 按取消 token 实例 ID 保存用于断开的 token 与回调。
 ## [br]
 ## @api private
@@ -230,6 +231,11 @@ var _cancel_metadata: Dictionary = {}
 ## [br]
 var _finalizing: bool = false
 
+## 清空后递增，防止旧回调继续操作新批次。
+## [br]
+## @api private
+var _generation: int = 0
+
 
 # --- 公共方法 ---
 
@@ -251,7 +257,7 @@ var _finalizing: bool = false
 func add_item(key: Variant, metadata: Dictionary = {}) -> bool:
 	if _items.has(key):
 		return false
-	if _completed:
+	if _completed or _finalizing:
 		return false
 
 	_items[key] = {
@@ -280,7 +286,11 @@ func add_item(key: Variant, metadata: Dictionary = {}) -> bool:
 ## [br]
 ## @schema key: Variant，调用方持有的条目标识。
 func set_item_cancel_callback(key: Variant, callback: Callable) -> bool:
-	if not _items.has(key) or _completed:
+	if (
+		not _items.has(key)
+		or _completed
+		or _finalizing
+	):
 		return false
 	var item: Dictionary = _get_item(key)
 	item["cancel_callback"] = callback
@@ -481,7 +491,7 @@ func mark_cancelled(
 ## [br]
 ## @schema metadata: Dictionary，调用方定义的取消上下文。
 func cancel(reason: StringName = &"cancelled", metadata: Dictionary = {}) -> bool:
-	if _completed:
+	if _completed or _finalizing:
 		return false
 
 	_cancelled = true
@@ -489,19 +499,10 @@ func cancel(reason: StringName = &"cancelled", metadata: Dictionary = {}) -> boo
 	_cancel_reason = reason if reason != &"" else &"cancelled"
 	_cancel_metadata = metadata.duplicate(true)
 	_finalizing = true
+	var generation: int = _generation
 	_cancel_pending_items(_cancel_reason)
-	_finalizing = false
-	_completed = true
-	_disconnect_all_watched_responses()
-	_disconnect_all_watched_completions()
-	_disconnect_cancel_token()
-	_dispose_timeout_source()
-	cancelled.emit(
-		_cancel_reason,
-		_cancel_metadata.duplicate(true)
-	)
-	settled.emit(get_report())
-	completed.emit(get_results())
+	if generation == _generation:
+		_publish_terminal()
 	return true
 
 
@@ -515,7 +516,11 @@ func cancel(reason: StringName = &"cancelled", metadata: Dictionary = {}) -> boo
 ## [br]
 ## @return 成功绑定或 token 已触发取消时返回 true。
 func bind_cancel_token(token: GFCancellationToken) -> bool:
-	if token == null or _completed:
+	if (
+		token == null
+		or _completed
+		or _finalizing
+	):
 		return false
 	var token_key: int = token.get_instance_id()
 	if _cancel_token_callbacks.has(token_key):
@@ -565,7 +570,7 @@ func set_timeout(
 	reason: StringName = &"timeout",
 	metadata: Dictionary = {}
 ) -> bool:
-	if _completed:
+	if _completed or _finalizing:
 		return false
 	_dispose_timeout_source()
 	_timeout_source = GFCancellationSource.new()
@@ -712,6 +717,7 @@ func get_report() -> Dictionary:
 ## [br]
 ## @api public
 func clear() -> void:
+	_generation += 1
 	_disconnect_all_watched_responses()
 	_disconnect_all_watched_completions()
 	_disconnect_cancel_token()
@@ -720,6 +726,7 @@ func clear() -> void:
 	_completion_order.clear()
 	_first_completed_key = null
 	_first_success_key = null
+	_has_first_success = false
 	_completed = false
 	_cancelled = false
 	_timed_out = false
@@ -766,9 +773,17 @@ func _mark_item_terminal(
 	result: Variant,
 	error: String,
 	cancel_reason: StringName,
-	terminal_metadata: Dictionary = {}
+	terminal_metadata: Dictionary = {},
+	finalizing_item: bool = false
 ) -> bool:
-	if not _items.has(key):
+	if (
+		_completed
+		or (
+			_finalizing
+			and not finalizing_item
+		)
+		or not _items.has(key)
+	):
 		return false
 
 	var item: Dictionary = _get_item(key)
@@ -785,26 +800,33 @@ func _mark_item_terminal(
 	_items[key] = item
 	_disconnect_watched_response(key)
 	_disconnect_watched_completion(key)
-	if _first_completed_key == null:
+	if _completion_order.is_empty():
 		_first_completed_key = GFVariantData.duplicate_graph(key)
-	if state == ItemState.SUCCEEDED and _first_success_key == null:
+	if state == ItemState.SUCCEEDED and not _has_first_success:
+		_has_first_success = true
 		_first_success_key = GFVariantData.duplicate_graph(key)
 	_completion_order.append(GFVariantData.duplicate_graph(key))
 
+	var generation: int = _generation
 	if state == ItemState.CANCELLED:
 		_call_item_cancel_callback(key, cancel_reason)
+		if generation != _generation:
+			return true
 	if state == ItemState.SUCCEEDED:
 		item_completed.emit(key, result)
+		if generation != _generation:
+			return true
 	item_settled.emit(
 		key,
 		result,
 		_state_to_name(state)
 	)
-	_emit_completed_if_ready()
+	if generation == _generation:
+		_emit_completed_if_ready()
 	return true
 
 
-## 按 ALL、ANY、EACH 与 fail_fast 规则判断是否需要结束批处理。
+## 按批次策略判断是否已能确定结论。
 ## [br]
 ## @api private
 ## [br]
@@ -814,25 +836,13 @@ func _emit_completed_if_ready() -> void:
 	if _items.is_empty():
 		return
 
-	match completion_policy:
-		CompletionPolicy.ANY:
-			if _first_success_key != null:
-				_finalize_batch()
-				return
-			if fail_fast and _has_failed_or_cancelled_item():
-				_finalize_batch()
-				return
-			if get_completed_count() == get_count():
-				_finalize_batch()
-		CompletionPolicy.EACH:
-			if get_completed_count() == get_count():
-				_finalize_batch()
-		_:
-			if fail_fast and _has_failed_or_cancelled_item():
-				_finalize_batch()
-				return
-			if get_completed_count() == get_count():
-				_finalize_batch()
+	var terminal_count: int = get_completed_count()
+	if terminal_count == get_count():
+		_finalize_batch()
+	elif completion_policy == CompletionPolicy.ANY and _count_items_with_state(ItemState.SUCCEEDED) > 0:
+		_finalize_batch()
+	elif completion_policy == CompletionPolicy.ALL and _has_failed_or_cancelled_item():
+		_finalize_batch()
 
 
 ## 只结束一次；可先取消剩余项，再断开外部监听并依次发出 settled、completed。
@@ -842,15 +852,37 @@ func _emit_completed_if_ready() -> void:
 func _finalize_batch() -> void:
 	if _completed:
 		return
+	var generation: int = _generation
 	_finalizing = true
 	if cancel_remaining_on_finish:
 		_cancel_pending_items(&"batch_completed")
+	if generation == _generation:
+		_publish_terminal()
+
+
+## 固定本轮状态并释放订阅。外部监听可以同步清空并启动下一轮。
+## [br]
+## @api private
+func _publish_terminal() -> void:
+	var generation: int = _generation
 	_finalizing = false
 	_completed = true
+	_disconnect_all_watched_responses()
+	_disconnect_all_watched_completions()
+	for key: Variant in _items:
+		var item: Dictionary = _get_item(key)
+		item["cancel_callback"] = Callable()
 	_disconnect_cancel_token()
 	_dispose_timeout_source()
-	settled.emit(get_report())
-	completed.emit(get_results())
+	if _cancelled:
+		cancelled.emit(
+			_cancel_reason,
+			_cancel_metadata.duplicate(true)
+		)
+	if generation == _generation:
+		settled.emit(get_report())
+	if generation == _generation:
+		completed.emit(get_results())
 
 
 ## 将仍待处理的所有条目标记为同一取消原因。
@@ -858,11 +890,22 @@ func _finalize_batch() -> void:
 ## @api private
 ## [br]
 func _cancel_pending_items(reason: StringName) -> void:
+	var generation: int = _generation
 	for key: Variant in _items.keys():
+		if generation != _generation:
+			return
 		var item: Dictionary = _get_item(key)
 		if _is_item_done(item):
 			continue
-		var _cancelled_item: bool = mark_cancelled(key, reason)
+		var _cancelled_item: bool = _mark_item_terminal(
+			key,
+			ItemState.CANCELLED,
+			null,
+			"",
+			reason,
+			{},
+			true
+		)
 
 
 ## 按 GFHttpResponse 的取消、失败或成功状态映射到对应条目终态。
@@ -932,7 +975,7 @@ func _compute_success() -> bool:
 		return false
 	match completion_policy:
 		CompletionPolicy.ANY:
-			return _first_success_key != null
+			return _count_items_with_state(ItemState.SUCCEEDED) > 0
 		_:
 			return (
 				get_count() > 0

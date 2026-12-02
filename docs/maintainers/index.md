@@ -2,6 +2,8 @@
 
 本页收拢 GF 项目的维护规则、分层边界、扩展约束、生成文档和发布检查流程。面向使用者的项目实践建议维护在 `docs/zh/overview/best-practices/index.md`；公开 API 的可见性、类型分类和文档标签规范见仓库根目录的 `API_SURFACE.md`。编辑器层维护约束见 `docs/maintainers/editor.md`。
 
+框架设计与评审遵循[架构设计原则](architecture-principles.md)。
+
 ## 使用类型断言
 
 从架构中取得模块后，推荐立刻使用 `as Type` 获得明确类型。这样能保留 IDE 补全，也能让调用点更清楚。

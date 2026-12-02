@@ -98,7 +98,7 @@ var max_event_bytes: int = 16 * 1024
 - 首次版本：`10.0.0`
 
 ```gdscript
-@export_enum("privacy", "public", "support", "debug")
+@export_enum("privacy", "support", "debug")
 var redaction_profile: String = GFReportValueCodec.REDACTION_PROFILE_PRIVACY
 ```
 

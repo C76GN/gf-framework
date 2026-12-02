@@ -1,6 +1,6 @@
 ## GFBatchedLogSink: 结构化日志批量转发 sink。
 ##
-## 该 sink 只负责清洗、缓冲和分批，把实际传输交给 sender_callback 或 batch_ready 信号。
+## 该 sink 只负责清洗、缓冲和分批，把获准发送的批次交给项目指定的接收方。
 ## 它不绑定任何远端服务、HTTP 协议或业务字段。
 ## [br]
 ## @api public
@@ -10,18 +10,6 @@
 ## @since 3.17.0
 class_name GFBatchedLogSink
 extends GFLogSink
-
-
-# --- 信号 ---
-
-## 批次准备好时发出。
-## [br]
-## @api public
-## [br]
-## @param batch: 日志批次数组。
-## [br]
-## @schema batch: Array[Dictionary] of sanitized log entries.
-signal batch_ready(batch: Array[Dictionary])
 
 
 # --- 导出变量 ---
@@ -61,19 +49,17 @@ signal batch_ready(batch: Array[Dictionary])
 @export var metadata: Dictionary = {}
 
 
-# --- 公共变量 ---
-
-## 项目提供的发送回调，签名为 func(payload: Dictionary) -> Dictionary。
-## [br]
-## @api public
-## [br]
-## @since 3.17.0
-## [br]
-## @schema sender_callback: Callable 接收包含 logs、metadata 和 dropped_count 的 Dictionary，并返回包含必需 ok: bool、可选 accepted: int 与 error: String 的 Dictionary；缺失或类型错误时 fail-closed。
-var sender_callback: Callable = Callable()
-
-
 # --- 私有变量 ---
+
+## 当前接收批次的项目回调。
+## [br]
+## @api private
+var _sender: Callable
+
+## 只允许当前接收方处理 log_batch 用途。
+## [br]
+## @api private
+var _grant: GFReportDeliveryGrant
 
 ## 等待发送的脱敏日志条目队列。
 ## [br]
@@ -114,6 +100,24 @@ var _last_error: String = ""
 
 # --- 公共方法 ---
 
+## 将批次交给获准的接收方。更换接收方或授权时丢弃旧批次。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param receiver: 接收脱敏日志批次的项目回调。
+## [br]
+## @schema receiver: Callable(payload: Dictionary) 返回含 ok: bool 和可选 accepted: int 的字典。
+## [br]
+## @param grant: 项目为接收方和 log_batch 用途签发的授权，null 关闭交付。
+func set_sender(receiver: Callable, grant: GFReportDeliveryGrant) -> void:
+	if receiver != _sender or grant != _grant:
+		discard_pending()
+	_sender = receiver
+	_grant = grant
+
+
 ## 使用外发批量日志所需的 privacy 脱敏 profile。
 ## [br]
 ## @api public
@@ -145,6 +149,9 @@ func init(_owner: Object) -> void:
 ## [br]
 ## @schema entry: Dictionary log entry produced by GFLogUtility.
 func write(entry: Dictionary) -> void:
+	if not _is_authorized():
+		discard_pending()
+		return
 	var sanitized: Dictionary = GFReportValueCodec.to_report_dictionary(
 		entry,
 		_make_external_report_options()
@@ -197,6 +204,9 @@ func tick(delta: float) -> void:
 ## [br]
 ## @api public
 func flush() -> void:
+	if not _is_authorized():
+		discard_pending()
+		return
 	if _queue.is_empty():
 		_last_flush_msec = Time.get_ticks_msec()
 		_elapsed_since_flush_msec = 0.0
@@ -222,51 +232,51 @@ func flush() -> void:
 		),
 		"dropped_count": _dropped_count,
 	}
-	if sender_callback.is_valid():
-		var send_result: Variant = sender_callback.call(payload.duplicate(true))
-		if not (send_result is Dictionary):
-			_record_send_failure("sender_callback must return Dictionary")
-			_requeue_front(batch)
-			return
-		var send_dictionary: Dictionary = send_result
-		if not send_dictionary.has("ok") or not (send_dictionary["ok"] is bool):
-			_record_send_failure("sender_callback result requires ok: bool")
-			_requeue_front(batch)
-			return
-		if not GFVariantData.get_option_bool(send_dictionary, "ok"):
-			_record_send_failure(
-				GFVariantData.get_option_string(
-					send_dictionary,
-					"error",
-					"sender_callback reported failure"
-				)
-			)
-			_requeue_front(batch)
-			return
-		if send_dictionary.has("accepted") and not (send_dictionary["accepted"] is int):
-			_record_send_failure("sender_callback result requires accepted: int")
-			_requeue_front(batch)
-			return
-		var accepted_count: int = clampi(
-			GFVariantData.get_option_int(
-				send_dictionary,
-				"accepted",
-				batch.size()
-			),
-			0,
-			batch.size()
-		)
-		if accepted_count < batch.size():
-			var remaining: Array[Dictionary] = []
-			for index: int in range(
-				accepted_count,
-				batch.size()
-			):
-				remaining.append(batch[index])
-			_requeue_front(remaining)
-		_last_error = ""
+	var accepted_grant: GFReportDeliveryGrant = _grant
+	var send_result: Variant = _sender.call(payload.duplicate(true))
+	if _grant != accepted_grant or not _is_authorized():
 		return
-	batch_ready.emit(batch.duplicate(true))
+	if not (send_result is Dictionary):
+		_record_send_failure("sender_callback must return Dictionary")
+		_requeue_front(batch)
+		return
+	var send_dictionary: Dictionary = send_result
+	if not send_dictionary.has("ok") or not (send_dictionary["ok"] is bool):
+		_record_send_failure("sender_callback result requires ok: bool")
+		_requeue_front(batch)
+		return
+	if not GFVariantData.get_option_bool(send_dictionary, "ok"):
+		_record_send_failure(
+			GFVariantData.get_option_string(
+				send_dictionary,
+				"error",
+				"sender_callback reported failure"
+			)
+		)
+		_requeue_front(batch)
+		return
+	if send_dictionary.has("accepted") and not (send_dictionary["accepted"] is int):
+		_record_send_failure("sender_callback result requires accepted: int")
+		_requeue_front(batch)
+		return
+	var accepted_count: int = clampi(
+		GFVariantData.get_option_int(
+			send_dictionary,
+			"accepted",
+			batch.size()
+		),
+		0,
+		batch.size()
+	)
+	if accepted_count < batch.size():
+		var remaining: Array[Dictionary] = []
+		for index: int in range(
+			accepted_count,
+			batch.size()
+		):
+			remaining.append(batch[index])
+		_requeue_front(remaining)
+	_last_error = ""
 
 
 ## 关闭 sink，并在同步发送持续取得进展时排空全部批次。
@@ -282,6 +292,16 @@ func shutdown() -> void:
 		remaining_attempt_budget -= 1
 		if _queue.size() >= pending_before_flush:
 			break
+
+
+## 撤权后丢弃尚未发送的批次。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+func discard_pending() -> void:
+	_dropped_count += _queue.size()
+	_queue.clear()
 
 
 ## 获取队列中的日志数量。
@@ -320,11 +340,18 @@ func get_debug_snapshot() -> Dictionary:
 		"batch_size": batch_size,
 		"max_queue_size": max_queue_size,
 		"flush_interval_msec": flush_interval_msec,
-		"has_sender_callback": sender_callback.is_valid(),
+		"has_sender_callback": _is_authorized(),
 	}
 
 
 # --- 私有/辅助方法 ---
+
+## 在每次交付时使用当前接收方与用途验证项目授权。
+## [br]
+## @api private
+func _is_authorized() -> bool:
+	return _grant != null and _grant.allows(_sender, &"log_batch")
+
 
 ## 移除超出队列上限的队首日志，并逐条增加 dropped_count。
 ## [br]

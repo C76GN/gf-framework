@@ -35,6 +35,7 @@
 | 方法 | [`get_cancel_reason`](#member-gfasynccompletion-methods-get_cancel_reason) | `func get_cancel_reason() -> StringName:` |
 | 方法 | [`get_metadata`](#member-gfasynccompletion-methods-get_metadata) | `func get_metadata() -> Dictionary:` |
 | 方法 | [`get_debug_snapshot`](#member-gfasynccompletion-methods-get_debug_snapshot) | `func get_debug_snapshot() -> Dictionary:` |
+| 方法 | [`_handle_token_cancel`](#member-gfasynccompletion-methods-_handle_token_cancel) | `func _handle_token_cancel(reason: StringName, metadata: Dictionary) -> void:` |
 
 ## 信号
 
@@ -436,3 +437,27 @@ func get_debug_snapshot() -> Dictionary:
 结构：
 
 - `return`: Dictionary，主线程包含 status、status_name、completed、successful、failed、cancelled、result、error、cancel_reason、metadata、created_msec、completed_msec 和 duration_msec；非主线程只包含 status 和 status_name。
+
+<a id="member-gfasynccompletion-methods-_handle_token_cancel"></a>
+
+### `_handle_token_cancel`
+
+- API：`protected`
+- 首次版本：`unreleased`
+
+```gdscript
+func _handle_token_cancel(reason: StringName, metadata: Dictionary) -> void:
+```
+
+消费绑定令牌的取消请求。动作执行可以委托实际写入者确认停写。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `reason` | 令牌发布的取消原因。 |
+| `metadata` | 令牌附加数据。 |
+
+结构：
+
+- `metadata`: Dictionary，项目提供的取消上下文。

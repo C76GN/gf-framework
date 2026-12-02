@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFFlashAction" path="addons/gf/extensions/action_queue/actions/gf_flash_action.gd" module="extensions/action_queue" extends="GFVisualAction" classDigest="87d5733ac4833d070a3686992c2ec979d26ee2e8c411d675d8ed2ea9b6b0ecca">
+<class name="GFFlashAction" path="addons/gf/extensions/action_queue/actions/gf_flash_action.gd" module="extensions/action_queue" extends="GFVisualAction" classDigest="117e4357e0709e4d852a497ed05577ac1f9640d377c0eef860f31e1ee56fef33">
 	<description>GFFlashAction: 通用 CanvasItem 闪色动作。
 将目标节点的颜色属性短暂切到指定颜色，再恢复为原始值。
 默认等待 Tween 完成后队列才会继续。</description>
@@ -44,12 +44,12 @@
 	</properties>
 	<methods>
 		<member kind="method" name="execute">
-			<signature>func execute() -&gt; Variant:</signature>
+			<signature>func execute() -&gt; GFActionExecution:</signature>
 			<description>执行闪色 Tween。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="return">需要等待时返回内部完成 Signal；目标无效、属性无效或瞬时写入时返回 null。</tag>
-				<tag name="schema">return: Variant，返回内部完成 Signal 或 null。</tag>
+				<tag name="return">本次执行的独立句柄，启动失败时包含明确原因。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="cancel">

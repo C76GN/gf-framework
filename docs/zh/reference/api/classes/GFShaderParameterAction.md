@@ -26,7 +26,7 @@
 | 属性 | [`duplicate_material_on_execute`](#member-gfshaderparameteraction-properties-duplicate_material_on_execute) | `var duplicate_material_on_execute: bool = false` |
 | 属性 | [`restore_initial_value_on_cancel`](#member-gfshaderparameteraction-properties-restore_initial_value_on_cancel) | `var restore_initial_value_on_cancel: bool = false` |
 | 属性 | [`restore_initial_value_on_finish`](#member-gfshaderparameteraction-properties-restore_initial_value_on_finish) | `var restore_initial_value_on_finish: bool = false` |
-| 方法 | [`execute`](#member-gfshaderparameteraction-methods-execute) | `func execute() -> Variant:` |
+| 方法 | [`execute`](#member-gfshaderparameteraction-methods-execute) | `func execute() -> GFActionExecution:` |
 | 方法 | [`cancel`](#member-gfshaderparameteraction-methods-cancel) | `func cancel() -> void:` |
 | 方法 | [`pause`](#member-gfshaderparameteraction-methods-pause) | `func pause() -> void:` |
 | 方法 | [`resume`](#member-gfshaderparameteraction-methods-resume) | `func resume() -> void:` |
@@ -179,18 +179,15 @@ var restore_initial_value_on_finish: bool = false
 ### `execute`
 
 - API：`public`
+- 首次版本：`unreleased`
 
 ```gdscript
-func execute() -> Variant:
+func execute() -> GFActionExecution:
 ```
 
 执行 Shader 参数写入或 Tween。
 
-返回：需要等待时返回内部完成 Signal；目标、材质或参数无效时返回 null。
-
-结构：
-
-- `return`: Variant，返回内部完成 Signal 或 null。
+返回：本次执行的独立句柄，启动失败时包含明确原因。
 
 <a id="member-gfshaderparameteraction-methods-cancel"></a>
 

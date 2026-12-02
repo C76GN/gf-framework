@@ -1,25 +1,29 @@
-# 入队与 Fire-and-Forget
+# 等待完成与启动后继续
 
-普通入队示例：
-
-```gdscript
-var q_sys := Gf.get_system(GFActionQueueSystem) as GFActionQueueSystem
-var grp := GFVisualActionGroup.new()
-grp.add(PlayCardVisualAction.new(...))
-
-q_sys.enqueue(grp)
-```
-
-`GFActionQueueSystem` 使用自动完成模式：`execute()` 返回 `Signal` 就等待，返回 `null` 就继续。
-
-如果某个动作只是发出音效、粒子、非阻塞 Tween，不希望占住队列，可以显式声明 fire-and-forget。
+`enqueue(action)` 默认等这一步成功后再继续。同步成功直接放行，失败或取消会停止本轮正常编排。`step_settled` 提供具体动作和本次结论，`get_last_step_result()` 可在完成后查询。
 
 ```gdscript
-var q_sys := Gf.get_system(GFActionQueueSystem) as GFActionQueueSystem
-
-var action := GFAudioAction.new("res://audio/hit.wav")
-q_sys.enqueue_fire_and_forget(action)
-
-# 或者在动作自身上声明
-q_sys.enqueue(MyParticleAction.new(...).as_fire_and_forget())
+# 切页控制器持有 owner，页面销毁时调用 owner.close()。
+var owner := GFActionExecutionOwner.new()
+queue.enqueue(GFActionStep.after_start(GFAudioAction.new("res://audio/click.ogg"), owner))
+queue.enqueue(GFAction.fade_to(old_page, 0.0, 0.2))
+queue.enqueue(GFAction.hide(old_page))
 ```
+
+`CONTINUE_AFTER_START` 只接受已启动或已成功的执行。内置音效以音频服务受理请求为成功条件。项目定义的异步动作交给显式所有者持有，项目可监听所有者的 `execution_settled` 查询后续失败，已经发布的队列结论保持稳定。
+
+## 超时与接管
+
+每个 `GFActionStep` 描述一个动作的编排策略。默认按游戏时间等待 30 秒，超时停止。每步可设置有限正数 `timeout_seconds`，用 `use_real_time` 选择实际时间。`STOP` 保留超时原因。`SKIP_AND_CONTINUE` 保留超时取消结论并放行后续步骤。`FALLBACK` 确认旧动作停写后执行一次兜底，只有兜底成功才能继续。
+
+```gdscript
+var step := GFActionStep.new(GFAction.fade_to(old_page, 0.0, 0.2))
+step.timeout_seconds = 1.0
+step.use_real_time = true
+step.timeout_policy = GFActionStep.TimeoutPolicy.FALLBACK
+step.fallback_action = GFAction.set_property(old_page, ^"modulate:a", 0.0)
+step.fallback_timeout_seconds = 0.5
+queue.enqueue(step)
+```
+
+兜底预算分别约束等待旧写入者退出和执行兜底两个阶段。步骤元数据记录原动作超时及兜底结论。一个始终占有写入权的动作会以 `writer_still_active` 停止编排。

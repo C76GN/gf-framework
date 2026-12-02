@@ -87,7 +87,7 @@
 
 语法、schema 与资源图错误统一使用 URI fragment 形式的 RFC 6901 JSON Pointer，例如 `#/lines/0/responses/1/next_line_id`，并附带 1-based line / column / range。字段名中的 `/`、`~`、非 ASCII 与控制字符会按 JSON Pointer 和 URI fragment 规则编码；同一目标出现多次时，每条资源错误按源码顺序映射到不同 token。
 
-返回的 `report` 会在入口处和输出处经过有深度、节点、集合与 4 MiB 总字节上限的 JSON-safe 投影；Object、循环容器、PackedArray 和非有限浮点会变成稳定 marker，不会触发递归错误或破坏 `JSON.stringify()`。这是本地制作期报告，因此显式 `source_path` 会保留，供 IDE/CI 跳转；把报告发送到外部服务前，项目应再用 `GFReportValueCodec` 的 `public` 或 `privacy` profile 执行自己的脱敏政策。
+返回的 `report` 会在入口处和输出处经过有深度、节点、集合与 4 MiB 总字节上限的 JSON-safe 投影；Object、循环容器、PackedArray 和非有限浮点会变成稳定 marker，不会触发递归错误或破坏 `JSON.stringify()`。这是本地制作期报告，因此显式 `source_path` 会保留，供 IDE/CI 跳转；把报告发送到外部服务前，项目应再用 `GFReportValueCodec` 的 `privacy` profile 执行自己的脱敏政策。
 
 ## 典型流程
 

@@ -22,8 +22,7 @@
 | 信号 | [`cancelled`](#member-gfasyncbatch-signals-cancelled) | `signal cancelled(reason: StringName, metadata: Dictionary)` |
 | 枚举 | [`CompletionPolicy`](#member-gfasyncbatch-enums-completionpolicy) | `enum CompletionPolicy` |
 | 枚举 | [`ItemState`](#member-gfasyncbatch-enums-itemstate) | `enum ItemState` |
-| 属性 | [`completion_policy`](#member-gfasyncbatch-properties-completion_policy) | `var completion_policy: CompletionPolicy = CompletionPolicy.ALL` |
-| 属性 | [`fail_fast`](#member-gfasyncbatch-properties-fail_fast) | `var fail_fast: bool = true` |
+| 属性 | [`completion_policy`](#member-gfasyncbatch-properties-completion_policy) | `var completion_policy: CompletionPolicy = CompletionPolicy.ALL:` |
 | 属性 | [`cancel_remaining_on_finish`](#member-gfasyncbatch-properties-cancel_remaining_on_finish) | `var cancel_remaining_on_finish: bool = false` |
 | 方法 | [`add_item`](#member-gfasyncbatch-methods-add_item) | `func add_item(key: Variant, metadata: Dictionary = {}) -> bool:` |
 | 方法 | [`set_item_cancel_callback`](#member-gfasyncbatch-methods-set_item_cancel_callback) | `func set_item_cancel_callback(key: Variant, callback: Callable) -> bool:` |
@@ -181,7 +180,7 @@ signal cancelled(reason: StringName, metadata: Dictionary)
 
 ```gdscript
 enum CompletionPolicy {
-	## 所有条目都成功时批处理成功；失败或取消可按 fail_fast 提前结束。
+	## 所有条目都成功时批处理成功，出现失败或取消即结束。
 	ALL,
 	## 任一条目成功时批处理成功；所有条目都失败或取消时批处理失败。
 	ANY,
@@ -224,23 +223,10 @@ enum ItemState {
 - 首次版本：`7.0.0`
 
 ```gdscript
-var completion_policy: CompletionPolicy = CompletionPolicy.ALL
+var completion_policy: CompletionPolicy = CompletionPolicy.ALL:
 ```
 
 批处理完成策略。
-
-<a id="member-gfasyncbatch-properties-fail_fast"></a>
-
-### `fail_fast`
-
-- API：`public`
-- 首次版本：`7.0.0`
-
-```gdscript
-var fail_fast: bool = true
-```
-
-ALL / ANY 策略遇到失败或取消时是否提前结束。
 
 <a id="member-gfasyncbatch-properties-cancel_remaining_on_finish"></a>
 

@@ -84,30 +84,36 @@ func _init(
 ## [br]
 ## @api public
 ## [br]
-## @return 需要等待时返回内部完成 Signal；目标无效、属性无效或瞬时写入时返回 null。
+## @since unreleased
 ## [br]
-## @schema return: Variant，返回内部完成 Signal 或 null。
-func execute() -> Variant:
+## @return 本次执行的独立句柄，启动失败时包含明确原因。
+func execute() -> GFActionExecution:
+	var execution: GFActionExecution = _begin_execution()
+	if execution.is_completed():
+		return execution
 	if not is_instance_valid(target):
-		return null
+		var _failed: bool = execution.fail("invalid_target")
+		return execution
 
 	_clear_active_tween(true)
-	_reset_completion_state()
 	_has_original_color = false
 	var original_color_value: Variant = _get_color_property_value()
 	if not (original_color_value is Color):
-		return null
+		var _failed: bool = execution.fail("invalid_target")
+		return execution
 
 	_original_color = _get_color_value(original_color_value)
 	_has_original_color = true
 	if duration <= 0.0:
 		target.set_indexed(property_name, flash_color)
 		_clear_original_color()
-		return null
+		var _completed: bool = execution.succeed()
+		return execution
 	if not target.is_inside_tree():
 		push_warning("[GFFlashAction][flash_action.target_outside_tree] A timed action requires a target inside the scene tree.")
 		_clear_original_color()
-		return null
+		var _failed: bool = execution.fail("invalid_target")
+		return execution
 
 	_active_tween = target.create_tween()
 	var half_duration: float = duration * 0.5
@@ -127,7 +133,8 @@ func execute() -> Variant:
 		_on_active_tween_finished,
 		CONNECT_ONE_SHOT as Object.ConnectFlags
 	) as Error
-	return _action_completed
+	execution.cancel_on_tree_exit(get_wait_guard_node())
+	return execution
 
 
 ## 取消当前 Tween 并释放等待者。
@@ -135,7 +142,7 @@ func execute() -> Variant:
 ## @api public
 func cancel() -> void:
 	_clear_active_tween(true)
-	_emit_completed_once()
+	_confirm_cancelled()
 
 
 ## 暂停当前闪色 Tween。
@@ -165,7 +172,7 @@ func resume() -> void:
 ## @since 6.0.0
 func finish() -> void:
 	_clear_active_tween(true)
-	_emit_completed_once()
+	_confirm_success()
 
 
 ## 获取用于保护等待生命周期的目标节点。
@@ -270,4 +277,4 @@ func _clear_original_color() -> void:
 func _on_active_tween_finished() -> void:
 	_active_tween = null
 	_clear_original_color()
-	_emit_completed_once()
+	_confirm_success()

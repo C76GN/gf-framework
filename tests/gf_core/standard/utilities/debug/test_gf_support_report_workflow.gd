@@ -33,7 +33,8 @@ func test_workflow_queues_when_transport_is_missing_and_replays_later() -> void:
 		}
 	)
 	var captured_reports: Array[Dictionary] = []
-	var _workflow_with_transport: GFSupportReportWorkflow = workflow.set_transport(
+	var _workflow_with_transport: GFSupportReportWorkflow = _authorize_transport(
+		workflow,
 		func(report: Dictionary, options: Dictionary) -> Dictionary:
 			captured_reports.append(report)
 			return { "ok": true, "metadata": options.duplicate(true), }
@@ -85,7 +86,8 @@ func test_workflow_queues_when_transport_is_missing_and_replays_later() -> void:
 ## 外部提交回执保留，但已释放工作流不能恢复计数或发布旧完成通知。
 func test_direct_transport_dispose_preserves_receipt_without_workflow_commit() -> void:
 	var workflow: GFSupportReportWorkflow = GFSupportReportWorkflow.new()
-	var _configured: GFSupportReportWorkflow = workflow.set_transport(
+	var _configured: GFSupportReportWorkflow = _authorize_transport(
+		workflow,
 		func(_report: Dictionary, _options: Dictionary) -> Dictionary:
 			workflow.dispose()
 			return { "ok": true, "receipt": "accepted" }
@@ -116,7 +118,8 @@ func test_workflow_queues_failed_direct_submit() -> void:
 		GFSupportReportUtility.new(),
 		outbox
 	)
-	var _workflow_with_transport: GFSupportReportWorkflow = workflow.set_transport(
+	var _workflow_with_transport: GFSupportReportWorkflow = _authorize_transport(
+		workflow,
 		func(_report: Dictionary, _options: Dictionary) -> Dictionary:
 			return { "ok": false, "error": "offline", }
 	)
@@ -381,7 +384,10 @@ func test_replay_completion_after_dispose_is_stale_and_does_not_revive_workflow(
 	)
 	var queue_result: Dictionary = workflow.queue_report({ "report_id": "dispose-during-replay", "description": "offline", })
 	var transport: ManualWorkflowTransport = ManualWorkflowTransport.new()
-	var _configured_workflow: GFSupportReportWorkflow = workflow.set_transport(Callable(transport, "send"))
+	var _configured_workflow: GFSupportReportWorkflow = _authorize_transport(
+		workflow,
+		Callable(transport, "send")
+	)
 	var completion_count: Array[int] = [0]
 	var _completion_connected: Error = (
 		workflow.workflow_replay_completed.connect(
@@ -616,7 +622,8 @@ func test_auto_wire_does_not_replace_an_existing_outbox_transport() -> void:
 			outbox
 		)
 	)
-	var _configured_workflow: GFSupportReportWorkflow = workflow.set_transport(
+	var _configured_workflow: GFSupportReportWorkflow = _authorize_transport(
+		workflow,
 		func(_report: Dictionary, _options: Dictionary) -> Dictionary:
 			return { "ok": true }
 	)
@@ -640,7 +647,7 @@ func test_auto_wire_releases_only_its_owned_outbox_binding() -> void:
 	)
 	var transport: Callable = func(_report: Dictionary, _options: Dictionary) -> Dictionary:
 		return { "ok": true }
-	var _configured_workflow: GFSupportReportWorkflow = workflow.set_transport(transport)
+	var _configured_workflow: GFSupportReportWorkflow = _authorize_transport(workflow, transport)
 	assert_true(
 		first_outbox.transport_callback.is_valid(),
 		"有效 transport 应自动绑定首个专用 Outbox。"
@@ -657,13 +664,16 @@ func test_auto_wire_releases_only_its_owned_outbox_binding() -> void:
 		"切换后应绑定新的专用 Outbox。"
 	)
 
-	var _configured_empty_transport: GFSupportReportWorkflow = workflow.set_transport(Callable())
+	var _configured_empty_transport: GFSupportReportWorkflow = _authorize_transport(
+		workflow,
+		Callable()
+	)
 	assert_false(
 		second_outbox.transport_callback.is_valid(),
 		"清空 transport 时必须解除工作流拥有的绑定。"
 	)
 
-	var _configured_restored_transport: GFSupportReportWorkflow = workflow.set_transport(transport)
+	var _configured_restored_transport: GFSupportReportWorkflow = _authorize_transport(workflow, transport)
 	assert_true(
 		second_outbox.transport_callback.is_valid(),
 		"恢复 transport 后应允许重新自动绑定。"
@@ -696,7 +706,8 @@ func test_dispose_preserves_transport_replaced_after_auto_wire() -> void:
 			outbox
 		)
 	)
-	var _configured_workflow: GFSupportReportWorkflow = workflow.set_transport(
+	var _configured_workflow: GFSupportReportWorkflow = _authorize_transport(
+		workflow,
 		func(_report: Dictionary, _options: Dictionary) -> Dictionary:
 			return { "ok": true }
 	)
@@ -727,7 +738,8 @@ func test_auto_wired_transport_rejects_unrelated_requests_without_project_dispat
 		)
 	)
 	var project_transport_calls: Array[int] = [0]
-	var _configured_workflow: GFSupportReportWorkflow = workflow.set_transport(
+	var _configured_workflow: GFSupportReportWorkflow = _authorize_transport(
+		workflow,
 		func(_report: Dictionary, _options: Dictionary) -> Dictionary:
 			project_transport_calls[0] += 1
 			return { "ok": true }
@@ -824,3 +836,90 @@ class WorkflowReplayState:
 
 	var done: bool = false
 	var report: Dictionary = {}
+
+
+func _authorize_transport(workflow: GFSupportReportWorkflow, receiver: Callable) -> GFSupportReportWorkflow:
+	return workflow.set_transport(
+		receiver,
+		GFReportDeliveryGrant.new(receiver, &"support_report")
+	)
+
+
+func test_restored_support_report_requires_current_recipient_and_live_purpose_grant() -> void:
+	var original: GFRequestOutboxUtility = _make_outbox()
+	var workflow: GFSupportReportWorkflow = GFSupportReportWorkflow.new().setup(
+		GFSupportReportUtility.new(),
+		original
+	)
+	var receipt: Dictionary = workflow.submit_report(
+		"Offline",
+		{ "report_id": "sample" }
+	)
+	assert_eq(
+		GFVariantData.get_option_string_name(receipt, "status"),
+		&"queued"
+	)
+	var restored: GFRequestOutboxUtility = GFRequestOutboxUtility.new()
+	restored.storage_path = original.storage_path
+	assert_eq(
+		restored.load_queue(),
+		OK
+	)
+	var calls: Array[String] = []
+	var receiver: Callable = func(_envelope: GFRequestEnvelope) -> Dictionary:
+		calls.append("sent")
+		return { "ok": true }
+	restored.transport_callback = receiver
+	var denied: Dictionary = await restored.replay()
+	assert_eq(
+		GFVariantData.get_option_int(denied, "skipped"),
+		1
+	)
+	var wrong: GFReportDeliveryGrant = GFReportDeliveryGrant.new(receiver, &"session_trace")
+	restored.set_delivery_grant(&"support_report", wrong)
+	var wrong_purpose: Dictionary = await restored.replay()
+	assert_eq(
+		GFVariantData.get_option_int(wrong_purpose, "skipped"),
+		1
+	)
+	var grant: GFReportDeliveryGrant = GFReportDeliveryGrant.new(
+		receiver,
+		&"support_report",
+		"sample"
+	)
+	restored.set_delivery_grant(&"support_report", grant)
+	var _connected: Error = restored.request_started.connect(
+		func(_envelope: GFRequestEnvelope) -> void:
+			grant.revoke(),
+		CONNECT_ONE_SHOT as Object.ConnectFlags
+	) as Error
+	var revoked: Dictionary = await restored.replay()
+	assert_eq(
+		GFVariantData.get_option_int(revoked, "processed"),
+		0
+	)
+	assert_true(calls.is_empty())
+	assert_eq(
+		restored.get_queue_size(),
+		1
+	)
+	restored.set_delivery_grant(
+		&"support_report",
+		GFReportDeliveryGrant.new(
+			receiver,
+			&"support_report",
+			"sample"
+		)
+	)
+	var delivered: Dictionary = await restored.replay()
+	assert_eq(
+		GFVariantData.get_option_int(delivered, "succeeded"),
+		1
+	)
+	assert_eq(
+		calls,
+		["sent"]
+	)
+	restored.dispose()
+	workflow.dispose()
+	original.dispose()

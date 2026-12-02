@@ -124,13 +124,6 @@ const REDACTION_PROFILE_DEBUG: String = "debug"
 ## @since 8.0.0
 const REDACTION_PROFILE_SUPPORT: String = "support"
 
-## 对外报告配置，隐藏对象 id、Node 名称和路径，只保留类型和有效性。
-## [br]
-## @api public
-## [br]
-## @since 8.0.0
-const REDACTION_PROFILE_PUBLIC: String = "public"
-
 ## 隐私优先报告配置，隐藏对象 id、Node 名称、路径和 Resource 路径。
 ## [br]
 ## @api public
@@ -140,6 +133,55 @@ const REDACTION_PROFILE_PRIVACY: String = "privacy"
 
 
 # --- 公共方法 ---
+
+## 检查接收方的披露策略是否有效。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param profile: 接收方声明的策略名称。
+## [br]
+## @return 已知策略返回 true。
+static func is_supported_redaction_profile(profile: String) -> bool:
+	return (
+		profile
+		in [
+			REDACTION_PROFILE_DEBUG,
+			REDACTION_PROFILE_SUPPORT,
+			REDACTION_PROFILE_PRIVACY,
+		]
+	)
+
+
+## 判断生成记录时可能披露的信息是否均在接收方范围内。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param source_profile: 生成记录时使用的策略。
+## [br]
+## @param receiver_profile: 接收方可接收的最大披露范围。
+## [br]
+## @return 两个策略均有效且披露范围满足要求时返回 true。
+static func can_disclose_to(source_profile: String, receiver_profile: String) -> bool:
+	if not is_supported_redaction_profile(source_profile) or not is_supported_redaction_profile(receiver_profile):
+		return false
+	var source: Dictionary = _get_profile_defaults(source_profile)
+	var receiver: Dictionary = _get_profile_defaults(receiver_profile)
+	if source["path_redaction"] == "none" and receiver["path_redaction"] != "none":
+		return false
+	for field: String in [
+		"include_resource_path",
+		"include_node_name",
+		"include_node_path",
+		"include_object_instance_id",
+	]:
+		if _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(source, field) and not _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(receiver, field):
+			return false
+	return true
+
 
 ## 根据内置脱敏 profile 构建报告编码选项。
 ## [br]
@@ -160,7 +202,7 @@ const REDACTION_PROFILE_PRIVACY: String = "privacy"
 ## [br]
 ## @schema return: Dictionary，可直接传给 GFReportValueCodec 的编码选项。
 static func make_redaction_options(profile: String, overrides: Dictionary = {}) -> Dictionary:
-	if not _is_supported_redaction_profile(profile):
+	if not is_supported_redaction_profile(profile):
 		return _get_profile_defaults(REDACTION_PROFILE_PRIVACY)
 	var result: Dictionary = _get_profile_defaults(profile)
 	for key: Variant in overrides.keys():
@@ -1794,7 +1836,7 @@ static func _normalize_options(options: Dictionary) -> Dictionary:
 		"redaction_profile",
 		REDACTION_PROFILE_SUPPORT
 	)
-	if not _is_supported_redaction_profile(profile):
+	if not is_supported_redaction_profile(profile):
 		return _get_profile_defaults(REDACTION_PROFILE_PRIVACY)
 	var result: Dictionary = _get_profile_defaults(profile)
 	for key: Variant in options.keys():
@@ -1816,24 +1858,6 @@ static func _get_profile_defaults(profile: String) -> Dictionary:
 				"include_object_instance_id": true,
 				"include_resource_path": true,
 			}
-		REDACTION_PROFILE_PUBLIC:
-			return {
-				"redaction_profile": REDACTION_PROFILE_PUBLIC,
-				"path_redaction": "redact",
-				"include_node_name": false,
-				"include_node_path": false,
-				"include_object_instance_id": false,
-				"include_resource_path": false,
-			}
-		REDACTION_PROFILE_PRIVACY:
-			return {
-				"redaction_profile": REDACTION_PROFILE_PRIVACY,
-				"path_redaction": "redact",
-				"include_node_name": false,
-				"include_node_path": false,
-				"include_object_instance_id": false,
-				"include_resource_path": false,
-			}
 		REDACTION_PROFILE_SUPPORT:
 			return {
 				"redaction_profile": REDACTION_PROFILE_SUPPORT,
@@ -1852,18 +1876,3 @@ static func _get_profile_defaults(profile: String) -> Dictionary:
 				"include_object_instance_id": false,
 				"include_resource_path": false,
 			}
-
-
-## 检查 profile 是否属于四个内置脱敏配置。
-## [br]
-## @api private
-static func _is_supported_redaction_profile(profile: String) -> bool:
-	return (
-		profile
-		in [
-			REDACTION_PROFILE_DEBUG,
-			REDACTION_PROFILE_SUPPORT,
-			REDACTION_PROFILE_PUBLIC,
-			REDACTION_PROFILE_PRIVACY,
-		]
-	)

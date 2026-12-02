@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFActionStep" path="addons/gf/extensions/action_queue/core/gf_action_step.gd" module="extensions/action_queue" extends="RefCounted" classDigest="48acf3ac87193c522fb2612c182a4835012b2884c072b171fbad1aab2269e470">
+	<description>描述一次表现编排的等待条件、有限时限和恢复动作。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">value_object</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums>
+		<member kind="enum" name="AdvancePolicy">
+			<signature>enum AdvancePolicy {
+	## 动作成功完成后继续。
+	WAIT_FOR_COMPLETION,
+	## 启动成功后把仍在运行的执行交给指定所有者。
+	CONTINUE_AFTER_START,
+}</signature>
+			<description>允许编排进入下一步的条件。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="enum" name="TimeoutPolicy">
+			<signature>enum TimeoutPolicy {
+	## 终止正常链路并报告超时。
+	STOP,
+	## 单独记录跳过并继续。
+	SKIP_AND_CONTINUE,
+	## 取得写入权后启动一次兜底动作。
+	FALLBACK,
+}</signature>
+			<description>本步骤等待超时后的恢复方式。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</enums>
+	<constants />
+	<properties>
+		<member kind="property" name="action">
+			<signature>var action: Object</signature>
+			<description>动作定义，每次启动必须返回 GFActionExecution。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="property" name="advance_policy">
+			<signature>var advance_policy: AdvancePolicy = AdvancePolicy.WAIT_FOR_COMPLETION</signature>
+			<description>进入下一步的条件。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="property" name="timeout_seconds">
+			<signature>var timeout_seconds: float = 30.0</signature>
+			<description>本次等待的有限超时秒数。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="property" name="use_real_time">
+			<signature>var use_real_time: bool = false</signature>
+			<description>启用时按实际时间计时，关闭时按游戏时间计时。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="property" name="timeout_policy">
+			<signature>var timeout_policy: TimeoutPolicy = TimeoutPolicy.STOP</signature>
+			<description>超时后的恢复方式。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="property" name="fallback_action">
+			<signature>var fallback_action: Object</signature>
+			<description>超时后用来落实项目终点的一次兜底动作。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="property" name="fallback_timeout_seconds">
+			<signature>var fallback_timeout_seconds: float = 30.0</signature>
+			<description>确认写权限移交与执行兜底共用的有限等待秒数。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="property" name="owner">
+			<signature>var owner: GFActionExecutionOwner</signature>
+			<description>接管启动后仍在运行的执行的项目作用域。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</properties>
+	<methods>
+		<member kind="method" name="after_start">
+			<signature>static func after_start(p_action: Object, p_owner: GFActionExecutionOwner) -&gt; GFActionStep:</signature>
+			<description>创建由指定作用域接管的启动后继续步骤。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">p_action: 要启动的表现动作。</tag>
+				<tag name="param">p_owner: 项目持有的执行作用域。</tag>
+				<tag name="return">已配置的步骤。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

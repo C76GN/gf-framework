@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFRequestOutboxUtility" path="addons/gf/standard/utilities/io/gf_request_outbox_utility.gd" module="standard" extends="GFUtility" classDigest="d6dc3ab957b00f513d7e01fbc8f141cd08780653892635c98c94da8a34b80b04">
+<class name="GFRequestOutboxUtility" path="addons/gf/standard/utilities/io/gf_request_outbox_utility.gd" module="standard" extends="GFUtility" classDigest="766f0d09ce0e878a3e0f2c3c665c7adec281aa3eabb827e856f0ba40b8c9983f">
 	<description>GFRequestOutboxUtility: 通用离线请求队列。
 负责把项目提交的请求描述持久化、按重试策略重放，并通过 transport_callback
 交给项目自己的网络、SDK 或工具链发送。它不内置任何账号、云服务或业务协议。</description>
@@ -183,6 +183,17 @@ envelope 是隔离副本，回调修改不会写回内部队列。</description>
 			<description>按配置保存队列并清理运行时状态。</description>
 			<tags>
 				<tag name="api">public</tag>
+			</tags>
+		</member>
+		<member kind="method" name="set_delivery_grant">
+			<signature>func set_delivery_grant( purpose: StringName, grant: GFReportDeliveryGrant, receiver: Callable = Callable() ) -&gt; void:</signature>
+			<description>将指定用途的待发送信封绑定到当前传输和授权接收方。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">purpose: 信封要求的发送用途。</tag>
+				<tag name="param">grant: 项目签发的授权，传入 null 时解除绑定。</tag>
+				<tag name="param">receiver: 当前传输转交的最终接收方，省略时使用传输回调本身。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="enqueue_request">

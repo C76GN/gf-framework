@@ -504,13 +504,13 @@ func test_live_only_action_capabilities_and_early_completion() -> void:
 		OK
 	)
 	player.call("_process", 0.24)
-	effect.current.completed.emit("early")
+	effect.current.complete()
 	player.finish()
 	assert_eq(
 		effect.events,
 		["start"]
 	)
-	assert_true(effect.current.completed.get_connections().is_empty())
+	assert_true(effect.current.result.completed.get_connections().is_empty())
 
 
 func test_live_action_takeover_requires_a_pose_preserving_stop() -> void:

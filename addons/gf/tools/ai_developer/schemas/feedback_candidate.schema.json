@@ -109,6 +109,14 @@
       "type": "string",
       "enum": ["project", "framework", "documentation", "adapter", "unknown"]
     },
+    "intent": {
+      "type": "string",
+      "enum": ["unspecified", "proposed_capability", "contract_violation"]
+    },
+    "contract_reference": {
+      "type": "string",
+      "maxLength": 1200
+    },
     "requested_change": {
       "type": "string",
       "maxLength": 3000

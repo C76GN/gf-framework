@@ -21,7 +21,7 @@
 | 属性 | [`process_always`](#member-gfwaitaction-properties-process_always) | `var process_always: bool = true` |
 | 属性 | [`process_in_physics`](#member-gfwaitaction-properties-process_in_physics) | `var process_in_physics: bool = false` |
 | 属性 | [`ignore_time_scale`](#member-gfwaitaction-properties-ignore_time_scale) | `var ignore_time_scale: bool = false` |
-| 方法 | [`execute`](#member-gfwaitaction-methods-execute) | `func execute() -> Variant:` |
+| 方法 | [`execute`](#member-gfwaitaction-methods-execute) | `func execute() -> GFActionExecution:` |
 | 方法 | [`cancel`](#member-gfwaitaction-methods-cancel) | `func cancel() -> void:` |
 | 方法 | [`pause`](#member-gfwaitaction-methods-pause) | `func pause() -> void:` |
 | 方法 | [`resume`](#member-gfwaitaction-methods-resume) | `func resume() -> void:` |
@@ -112,18 +112,15 @@ var ignore_time_scale: bool = false
 ### `execute`
 
 - API：`public`
+- 首次版本：`unreleased`
 
 ```gdscript
-func execute() -> Variant:
+func execute() -> GFActionExecution:
 ```
 
 启动等待计时器。
 
-返回：需要等待时返回 wait_completed Signal；无需等待或无法获取 SceneTree 时返回 null。
-
-结构：
-
-- `return`: Variant，返回 wait_completed Signal 或 null。
+返回：本次执行的独立句柄，启动失败时包含明确原因。
 
 <a id="member-gfwaitaction-methods-cancel"></a>
 

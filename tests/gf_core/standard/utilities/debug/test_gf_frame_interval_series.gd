@@ -47,6 +47,131 @@ func test_archive_matches_streaming_without_changing_borrowed_columns() -> void:
 		assert_eq(breaks, original_breaks)
 
 
+func test_archives_locate_identical_peak_durations_in_different_raw_rows() -> void:
+	for start_row: int in [1, 4]:
+		var intervals: PackedInt64Array = PackedInt64Array()
+		var _sized_intervals: int = intervals.resize(8)
+		intervals.fill(10000)
+		for offset: int in 3:
+			intervals[start_row + offset] = 40000
+		var boundaries: PackedByteArray = PackedByteArray()
+		var _sized_boundaries: int = boundaries.resize(intervals.size())
+		var result: Dictionary = GFFrameIntervalSeries.summarize_archived(
+			intervals,
+			boundaries,
+			3,
+			33333,
+			0,
+			true
+		)
+		assert_eq(
+			[
+				result.max_window_us,
+				result.max_window_start_row,
+				result.max_window_end_row,
+			],
+			[
+				120000,
+				start_row,
+				start_row + 2,
+			]
+		)
+
+
+func test_archive_window_rows_use_raw_slice_offsets_and_the_earliest_complete_tie() -> void:
+	var intervals: PackedInt64Array = PackedInt64Array(
+		[
+			99,
+			9,
+			4,
+			4,
+			4,
+			0,
+			4,
+			4,
+			4,
+			9,
+		]
+	)
+	var boundaries: PackedByteArray = PackedByteArray(
+		[
+			0,
+			2,
+			1,
+			0,
+			0,
+			0,
+			0,
+			0,
+			0,
+			1,
+		]
+	)
+	var result: Dictionary = GFFrameIntervalSeries.summarize_archived(
+		intervals.slice(1),
+		boundaries.slice(1),
+		3,
+		0,
+		0,
+		true
+	)
+	assert_eq(
+		[
+			result.max_window_us,
+			result.max_window_start_row,
+			result.max_window_end_row,
+		],
+		[
+			12,
+			1,
+			3,
+		]
+	)
+	var short_segments: Dictionary = GFFrameIntervalSeries.summarize_archived(
+		PackedInt64Array(
+			[
+				4,
+				4,
+				4,
+				4,
+				4,
+			]
+		),
+		PackedByteArray(
+			[
+				0,
+				0,
+				2,
+				0,
+				0,
+			]
+		),
+		3,
+		0,
+		1,
+		true
+	)
+	assert_eq(
+		[
+			short_segments.max_window_us,
+			short_segments.max_window_start_row,
+			short_segments.max_window_end_row,
+		],
+		[
+			null,
+			null,
+			null,
+		]
+	)
+	var ordinary: Dictionary = GFFrameIntervalSeries.summarize_archived(
+		intervals,
+		boundaries,
+		3,
+		0
+	)
+	assert_false(ordinary.has("max_window_start_row"))
+
+
 func test_archive_boundaries_prevent_a_window_between_large_neighbors() -> void:
 	var consecutive: PackedInt64Array = PackedInt64Array([40, 50])
 	var continuous: Dictionary = GFFrameIntervalSeries.summarize_archived(

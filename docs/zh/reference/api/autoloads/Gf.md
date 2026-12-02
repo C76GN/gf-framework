@@ -61,7 +61,7 @@ GF Framework 的全局运行时入口。 负责项目架构的安装、初始化
 | 方法 | [`send_query`](#member-gf-methods-send_query) | `func send_query(query: Object) -> Variant:` |
 | 方法 | [`send_event`](#member-gf-methods-send_event) | `func send_event(event_instance: Object) -> void:` |
 | 方法 | [`send_simple_event`](#member-gf-methods-send_simple_event) | `func send_simple_event(event_id: StringName, payload: Variant = null) -> void:` |
-| 方法 | [`configure_event_debugging`](#member-gf-methods-configure_event_debugging) | `func configure_event_debugging( max_dispatch_depth: int = GFTypeEventSystem.DEFAULT_MAX_DISPATCH_DEPTH, trace_enabled: bool = false, max_trace_entries: int = 64 ) -> void:` |
+| 方法 | [`configure_event_debugging`](#member-gf-methods-configure_event_debugging) | `func configure_event_debugging(options: Dictionary) -> bool:` |
 | 方法 | [`get_event_debug_stats`](#member-gf-methods-get_event_debug_stats) | `func get_event_debug_stats() -> Dictionary:` |
 | 方法 | [`get_event_listener_diagnostics`](#member-gf-methods-get_event_listener_diagnostics) | `func get_event_listener_diagnostics(options: Dictionary = {}) -> Dictionary:` |
 | 方法 | [`compact_event_listeners`](#member-gf-methods-compact_event_listeners) | `func compact_event_listeners() -> int:` |
@@ -956,20 +956,25 @@ func send_simple_event(event_id: StringName, payload: Variant = null) -> void:
 ### `configure_event_debugging`
 
 - API：`public`
+- 首次版本：`unreleased`
 
 ```gdscript
-func configure_event_debugging( max_dispatch_depth: int = GFTypeEventSystem.DEFAULT_MAX_DISPATCH_DEPTH, trace_enabled: bool = false, max_trace_entries: int = 64 ) -> void:
+func configure_event_debugging(options: Dictionary) -> bool:
 ```
 
-配置事件系统调试与保护选项。
+修改明确指定的事件调试选项，保留其他设置与追踪记录。
 
 参数：
 
 | 名称 | 说明 |
 |---|---|
-| `max_dispatch_depth` | 最大嵌套派发深度；小于等于 0 表示不限制。 |
-| `trace_enabled` | 是否记录派发追踪。 |
-| `max_trace_entries` | 最多保留的追踪条目数。 |
+| `options` | 本次需要修改的字段。 |
+
+返回：全部选项均有效且已应用时返回 true。
+
+结构：
+
+- `options`: Dictionary with optional integer max_dispatch_depth, boolean trace_enabled and non-negative integer max_trace_entries.
 
 <a id="member-gf-methods-get_event_debug_stats"></a>
 

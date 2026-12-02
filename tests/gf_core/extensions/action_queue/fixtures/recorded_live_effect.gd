@@ -23,13 +23,14 @@ func bind_target(target: Object, _inputs: Dictionary) -> GFUIMotionBinding:
 
 
 class RecordedAction extends GFVisualAction:
-	signal completed(value: String)
+	var result: GFActionExecution
 	var events: Array[String] = []
 
 
-	func execute() -> Variant:
+	func execute() -> GFActionExecution:
 		events.append("start")
-		return completed
+		result = _begin_execution()
+		return result
 
 
 	func pause() -> void:
@@ -42,7 +43,13 @@ class RecordedAction extends GFVisualAction:
 
 	func finish() -> void:
 		events.append("finish")
+		_confirm_success()
 
 
 	func cancel() -> void:
 		events.append("cancel")
+		_confirm_cancelled()
+
+
+	func complete() -> void:
+		_confirm_success()

@@ -29,7 +29,7 @@
 | 属性 | [`session_metadata`](#member-gfsupportreportworkflow-properties-session_metadata) | `var session_metadata: Dictionary = {}` |
 | 方法 | [`dispose`](#member-gfsupportreportworkflow-methods-dispose) | `func dispose() -> void:` |
 | 方法 | [`setup`](#member-gfsupportreportworkflow-methods-setup) | `func setup(report_utility: GFSupportReportUtility = null, outbox: GFRequestOutboxUtility = null) -> GFSupportReportWorkflow:` |
-| 方法 | [`set_transport`](#member-gfsupportreportworkflow-methods-set_transport) | `func set_transport(callback: Callable) -> GFSupportReportWorkflow:` |
+| 方法 | [`set_transport`](#member-gfsupportreportworkflow-methods-set_transport) | `func set_transport(callback: Callable, grant: GFReportDeliveryGrant = null) -> GFSupportReportWorkflow:` |
 | 方法 | [`set_session_metadata`](#member-gfsupportreportworkflow-methods-set_session_metadata) | `func set_session_metadata(metadata: Dictionary, merge_existing: bool = false) -> GFSupportReportWorkflow:` |
 | 方法 | [`build_report`](#member-gfsupportreportworkflow-methods-build_report) | `func build_report(description: String = "", options: Dictionary = {}) -> Dictionary:` |
 | 方法 | [`submit_report`](#member-gfsupportreportworkflow-methods-submit_report) | `func submit_report(description: String = "", options: Dictionary = {}) -> Dictionary:` |
@@ -291,7 +291,7 @@ func setup(report_utility: GFSupportReportUtility = null, outbox: GFRequestOutbo
 - 首次版本：`8.0.0`
 
 ```gdscript
-func set_transport(callback: Callable) -> GFSupportReportWorkflow:
+func set_transport(callback: Callable, grant: GFReportDeliveryGrant = null) -> GFSupportReportWorkflow:
 ```
 
 设置直接提交与离线重放使用的传输回调。
@@ -301,6 +301,7 @@ func set_transport(callback: Callable) -> GFSupportReportWorkflow:
 | 名称 | 说明 |
 |---|---|
 | `callback` | 传输回调，建议签名为 func(report: Dictionary, options: Dictionary) -> Variant。 |
+| `grant` | 项目授予当前接收方的支持报告发送权限。 |
 
 返回：当前工作流。
 

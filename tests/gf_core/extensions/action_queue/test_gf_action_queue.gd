@@ -12,6 +12,18 @@ const GF_ACTION_PROTOCOL = preload("res://addons/gf/extensions/action_queue/core
 # --- 辅助子类 ---
 
 ## 立即完成的测试动作，记录执行顺序。
+class ControlledWriter extends RefCounted:
+	var cancel_count: int = 0
+
+	func control_action_execution(
+		_execution: GFActionExecution,
+		operation: StringName,
+		_reason: StringName
+	) -> void:
+		if operation == &"cancel":
+			cancel_count += 1
+
+
 class OrderAction:
 	extends GFVisualAction
 
@@ -23,9 +35,9 @@ class OrderAction:
 		label = p_label
 
 
-	func execute() -> Variant:
+	func execute() -> GFActionExecution:
 		order_list.append(label)
-		return null
+		return GFActionExecution.success()
 
 
 ## 执行前判定为无效的测试动作。
@@ -46,8 +58,14 @@ class DeadlockSignalAction:
 		emitter = e
 
 
-	func execute() -> Variant:
-		return emitter.tree_exited  # 返回一个永远不会在正常 await 中恢复的信号，除非手动触发 tree_exited
+	func execute() -> GFActionExecution:
+		var execution: GFActionExecution = _begin_execution()
+		var _connected: Error = emitter.tree_exited.connect(
+			func() -> void:
+				var _done: bool = execution.succeed(),
+			CONNECT_ONE_SHOT as Object.ConnectFlags
+		) as Error
+		return execution
 
 
 ## 返回 Signal 但可被显式标记为 fire-and-forget 的测试动作。
@@ -68,16 +86,21 @@ class SignalOrderAction:
 		emitter = p_emitter
 
 
-	func execute() -> Variant:
+	func execute() -> GFActionExecution:
 		order_list.append(label)
-		return emitter.tree_exited
+		var execution: GFActionExecution = _begin_execution()
+		var _connected: Error = emitter.tree_exited.connect(
+			func() -> void:
+				var _done: bool = execution.succeed(),
+			CONNECT_ONE_SHOT as Object.ConnectFlags
+		) as Error
+		return execution
 
 
 ## 手动完成的 Signal 动作，用于测试队列取消。
 class ManualSignalAction:
 	extends GFVisualAction
 
-	signal completed
 	var order_list: Array
 	var label: String
 	var cancelled: bool = false
@@ -87,17 +110,18 @@ class ManualSignalAction:
 		label = p_label
 
 
-	func execute() -> Variant:
+	func execute() -> GFActionExecution:
 		order_list.append(label)
-		return completed
+		return _begin_execution()
 
 
 	func cancel() -> void:
 		cancelled = true
+		_confirm_cancelled()
 
 
 	func complete() -> void:
-		completed.emit()
+		_confirm_success()
 
 
 ## 可暂停、恢复、完成的测试动作。
@@ -144,9 +168,9 @@ class InjectedAction:
 		injected_architecture = architecture
 
 
-	func execute() -> Variant:
+	func execute() -> GFActionExecution:
 		executed = true
-		return null
+		return GFActionExecution.success()
 
 
 ## 同步执行后继续追加同类动作，用于验证单帧预算。
@@ -161,18 +185,17 @@ class RecursiveEnqueueAction:
 		executions = p_executions
 
 
-	func execute() -> Variant:
+	func execute() -> GFActionExecution:
 		executions.append(executions.size())
 		var next_action: RecursiveEnqueueAction = RecursiveEnqueueAction.new(queue, executions)
 		var _enqueue_result: Variant = queue.call(&"enqueue", next_action)
-		return null
+		return GFActionExecution.success()
 
 
 ## 控制 hook 同步反调所属队列；只反调一次，避免旧实现直接耗尽测试进程调用栈。
 class ReentrantQueueControlAction:
 	extends GFVisualAction
 
-	signal completed
 	var queue: Object
 	var event_log: Array[String]
 	var event_label: String
@@ -199,8 +222,8 @@ class ReentrantQueueControlAction:
 		event_label = p_event_label
 
 
-	func execute() -> Variant:
-		return completed
+	func execute() -> GFActionExecution:
+		return _begin_execution()
 
 
 	func cancel() -> void:
@@ -210,6 +233,7 @@ class ReentrantQueueControlAction:
 			var _skip_result: Variant = queue.call(&"skip_current_action")
 		if clear_on_cancel and cancel_count == 1:
 			var _clear_result: Variant = queue.call(&"clear_queue", true)
+		_confirm_cancelled()
 
 
 	func pause() -> void:
@@ -239,6 +263,7 @@ class ReentrantQueueControlAction:
 			var _finish_result: Variant = queue.call(&"finish_current_action")
 		if finish_callback.is_valid():
 			var _finish_callback_result: Variant = finish_callback.call()
+		_confirm_success()
 
 
 ## 故意违反 duck-typed wait 协议：非 Signal 结果却声明需要等待。
@@ -250,10 +275,6 @@ class InvalidWaitContractAction:
 	func execute() -> Variant:
 		execute_count += 1
 		return 42
-
-
-	func should_wait_for_result(_result: Variant) -> bool:
-		return true
 
 
 # --- 私有变量 ---
@@ -274,8 +295,14 @@ class NonNodeDeadlockSignalAction:
 		emitter = e
 
 
-	func execute() -> Variant:
-		return emitter.get_completed_signal()
+	func execute() -> GFActionExecution:
+		var execution: GFActionExecution = _begin_execution()
+		var _connected: Error = emitter.get_completed_signal().connect(
+			func() -> void:
+				var _done: bool = execution.succeed(),
+			CONNECT_ONE_SHOT as Object.ConnectFlags
+		) as Error
+		return execution
 
 
 class InvalidCompletedSignalAction:
@@ -289,12 +316,9 @@ class InvalidCompletedSignalAction:
 		label = p_label
 
 
-	func execute() -> Variant:
+	func execute() -> GFActionExecution:
 		order_list.append(label)
-		var emitter: ObjectSignalEmitter = ObjectSignalEmitter.new()
-		var result: Signal = emitter.get_completed_signal()
-		emitter.free()
-		return result
+		return GFActionExecution.failure("invalid_emitter")
 
 
 var _system: Object = null
@@ -313,12 +337,6 @@ func after_each() -> void:
 	_system = null
 	_interceptor_fixtures = null
 	await get_tree().process_frame
-
-
-func _signal_from_result(result: Variant) -> Signal:
-	if result is Signal:
-		return result
-	return Signal()
 
 
 # --- 测试：push_front ---
@@ -973,7 +991,7 @@ func test_finish_hook_clear_preserves_reentrant_processing_generation() -> void:
 		_is_queue_processing(_system),
 		"旧 finish 栈不得清除回调启动的新消费代。"
 	)
-	replacement.completed.emit()
+	replacement.complete()
 	await get_tree().process_frame
 	assert_signal_emit_count(
 		_system,
@@ -1085,9 +1103,10 @@ func test_parallel_group_completion_waits_for_launch_loop() -> void:
 		[InvalidCompletedSignalAction.new(order, "WAIT_INVALID"), OrderAction.new(order, "SECOND"),],
 		true
 	)
-	var completion: Signal = _signal_from_result(group.execute())
+	var execution: GFActionExecution = group.execute()
+	var completion: Signal = execution.completed
 	var _connect_result_367: Variant = completion.connect(
-		func() -> void:
+		func(_execution: GFAsyncCompletion) -> void:
 			order.append("DONE")
 	)
 
@@ -1111,7 +1130,7 @@ func test_repeat_action_yields_during_unbounded_immediate_repeats() -> void:
 		return OrderAction.new(order, "R")
 	var repeat: GFRepeatAction = GFRepeatAction.new(factory, 0)
 	repeat.max_immediate_iterations_per_frame = 2
-	repeat.execute()
+	var _repeat_run: GFActionExecution = repeat.execute()
 
 	await get_tree().process_frame
 	assert_eq(
@@ -1131,31 +1150,34 @@ func test_repeat_action_yields_during_unbounded_immediate_repeats() -> void:
 	await get_tree().process_frame
 
 
-func test_wait_action_cancel_suppresses_completion_signal() -> void:
+func test_wait_action_cancel_publishes_one_cancelled_result() -> void:
 	var wait_action: GFWaitAction = GFWaitAction.new(0.01)
 	var completed: Array[bool] = []
-	var completion: Signal = _signal_from_result(wait_action.execute())
+	var execution: GFActionExecution = wait_action.execute()
+	var completion: Signal = execution.completed
 	var _connect_result_399: Variant = completion.connect(
-		func() -> void:
+		func(_execution: GFAsyncCompletion) -> void:
 			completed.append(true)
 	)
 
 	wait_action.cancel()
 	await get_tree().create_timer(0.05).timeout
 
-	assert_true(
-		completed.is_empty(),
-		"取消等待动作后，旧 SceneTreeTimer 不应再触发动作完成信号。"
+	assert_eq(
+		completed,
+		[true],
+		"取消必须只发布一次终态。"
 	)
+	assert_true(execution.is_cancelled())
 
 
 ## 验证显式 fire-and-forget 动作即使返回 Signal，也不会阻塞后续队列。
-func test_enqueue_fire_and_forget_does_not_wait_for_signal() -> void:
+func test_enqueue_after_start_transfers_pending_execution_to_owner() -> void:
 	var order: Array = []
 	var node: Node = Node.new()
 	add_child_autofree(node)
 
-	_enqueue_fire_and_forget(
+	_enqueue_after_start(
 		_system,
 		SignalOrderAction.new(
 			order,
@@ -1408,35 +1430,19 @@ func test_action_interceptor_priority_changes_apply_to_next_action_with_stable_t
 	)
 
 
-func test_action_protocol_rejects_non_signal_custom_wait_result() -> void:
+func test_action_protocol_rejects_an_invalid_execution_result() -> void:
 	var action: InvalidWaitContractAction = InvalidWaitContractAction.new()
-	var should_wait: bool = GF_ACTION_PROTOCOL.should_wait_for_result(action, 42)
-
-	assert_false(should_wait, "duck-typed action 不得把非 Signal 强制声明为可等待结果。")
-	assert_push_error("[GFActionProtocol][action_protocol.missing_wait_signal] The action requests waiting, but execute() did not return a Signal.")
-	if should_wait:
-		return
-
-	var order: Array = []
-	_enqueue(_system, action)
-	_enqueue(
-		_system,
-		OrderAction.new(order, "AFTER_INVALID_WAIT")
+	var result: GFActionExecution = GF_ACTION_PROTOCOL.start(
+		action,
+		null,
+		GFActionExecutionOwner.new()
 	)
-	await get_tree().process_frame
-	await get_tree().process_frame
-
+	assert_true(result.is_failed())
 	assert_eq(
-		action.execute_count,
-		1,
-		"无效 wait 声明不应重复执行动作。"
+		result.get_error(),
+		"invalid_execution_result"
 	)
-	assert_eq(
-		order,
-		["AFTER_INVALID_WAIT"],
-		"受控拒绝 wait 后队列仍应有界推进。"
-	)
-	assert_push_error("[GFActionProtocol][action_protocol.missing_wait_signal] The action requests waiting, but execute() did not return a Signal.")
+	assert_eq(action.execute_count, 1)
 
 
 func test_action_interceptor_can_stop_remaining_queue() -> void:
@@ -1508,10 +1514,10 @@ func test_push_front_parallel() -> void:
 ## 模拟动作返回的信号发射器被意外释放，验证队列不会永久卡死。
 func test_no_deadlock_on_freed_non_node_emitter() -> void:
 	var emitter: ObjectSignalEmitter = ObjectSignalEmitter.new()
-	_enqueue(
-		_system,
-		NonNodeDeadlockSignalAction.new(emitter)
-	)
+	var step: GFActionStep = GFActionStep.new(NonNodeDeadlockSignalAction.new(emitter))
+	step.timeout_seconds = 0.05
+	step.use_real_time = true
+	_enqueue(_system, step)
 
 	await get_tree().process_frame
 	assert_true(
@@ -1520,19 +1526,26 @@ func test_no_deadlock_on_freed_non_node_emitter() -> void:
 	)
 
 	emitter.free()
-	await get_tree().process_frame
-	await get_tree().process_frame
-
-	assert_false(
-		_is_queue_processing(_system),
-		"非 Node 发射源被释放后，队列也应自动恢复，避免死锁。"
+	await wait_until(
+		func() -> bool:
+			return not _is_queue_processing(_system),
+		1.0
+	)
+	var result: GFActionExecution = _system.call("get_last_step_result")
+	assert_true(result.is_failed())
+	assert_eq(
+		result.get_error(),
+		"timeout"
 	)
 
 
 func test_signal_timeout_allows_queue_to_continue() -> void:
 	var order: Array = []
 	var emitter: ObjectSignalEmitter = ObjectSignalEmitter.new()
-	var action: GFVisualAction = NonNodeDeadlockSignalAction.new(emitter).with_signal_timeout(0.25, false)
+	var action: GFActionStep = GFActionStep.new(NonNodeDeadlockSignalAction.new(emitter))
+	action.timeout_seconds = 0.25
+	action.timeout_policy = GFActionStep.TimeoutPolicy.SKIP_AND_CONTINUE
+	action.use_real_time = true
 	_enqueue(_system, action)
 	_enqueue(
 		_system,
@@ -1548,7 +1561,6 @@ func test_signal_timeout_allows_queue_to_continue() -> void:
 	)
 	await get_tree().process_frame
 
-	assert_push_warning("[GFActionQueueSystem][action_queue_system.action_signal_timeout] Waiting for the action Signal timed out; the queue will continue with subsequent actions.")
 	assert_eq(
 		order,
 		["AFTER_TIMEOUT"],
@@ -1571,7 +1583,9 @@ func test_signal_timeout_respects_time_utility_pause() -> void:
 
 	var order: Array = []
 	var emitter: ObjectSignalEmitter = ObjectSignalEmitter.new()
-	var action: GFVisualAction = NonNodeDeadlockSignalAction.new(emitter).with_signal_timeout(0.001)
+	var action: GFActionStep = GFActionStep.new(NonNodeDeadlockSignalAction.new(emitter))
+	action.timeout_seconds = 0.001
+	action.timeout_policy = GFActionStep.TimeoutPolicy.SKIP_AND_CONTINUE
 	time_utility.is_paused = true
 	_enqueue(queue, action)
 	_enqueue(
@@ -1601,7 +1615,6 @@ func test_signal_timeout_respects_time_utility_pause() -> void:
 	)
 	await get_tree().process_frame
 
-	assert_push_warning("[GFActionQueueSystem][action_queue_system.action_signal_timeout] Waiting for the action Signal timed out; the queue will continue with subsequent actions.")
 	assert_eq(
 		order,
 		["AFTER_TIMEOUT"],
@@ -1619,7 +1632,10 @@ func test_signal_timeout_respects_time_utility_pause() -> void:
 func test_signal_timeout_is_frozen_while_current_action_is_paused() -> void:
 	var order: Array = []
 	var emitter: ObjectSignalEmitter = ObjectSignalEmitter.new()
-	var action: GFVisualAction = NonNodeDeadlockSignalAction.new(emitter).with_signal_timeout(0.25, false)
+	var action: GFActionStep = GFActionStep.new(NonNodeDeadlockSignalAction.new(emitter))
+	action.timeout_seconds = 0.25
+	action.timeout_policy = GFActionStep.TimeoutPolicy.SKIP_AND_CONTINUE
+	action.use_real_time = true
 	_enqueue(_system, action)
 	_enqueue(
 		_system,
@@ -1656,7 +1672,6 @@ func test_signal_timeout_is_frozen_while_current_action_is_paused() -> void:
 	)
 	await get_tree().process_frame
 
-	assert_push_warning("[GFActionQueueSystem][action_queue_system.action_signal_timeout] Waiting for the action Signal timed out; the queue will continue with subsequent actions.")
 	assert_eq(
 		order,
 		["AFTER_TIMEOUT"],
@@ -2083,11 +2098,16 @@ func _enqueue(queue: Object, action: Object) -> void:
 	)
 
 
-func _enqueue_fire_and_forget(queue: Object, action: Object) -> void:
+func _enqueue_after_start(queue: Object, action: Object) -> void:
 	var _result: Variant = _call_object(
 		queue,
-		&"enqueue_fire_and_forget",
-		[action]
+		&"enqueue",
+		[
+			GFActionStep.after_start(
+				action,
+				GFActionExecutionOwner.new()
+			),
+		]
 	)
 
 
@@ -2286,3 +2306,254 @@ func _get_object_value(value: Variant) -> Object:
 		var object: Object = value
 		return object
 	return null
+
+
+func test_start_that_replaces_queue_cleans_returned_handle_exactly_once() -> void:
+	var writer: ControlledWriter = ControlledWriter.new()
+	var old: GFActionExecution = GFActionExecution.new(writer)
+	var events: Array = []
+	var replaces: GFCallableAction = GFCallableAction.new(
+		func() -> GFActionExecution:
+			_clear_queue(_system, true)
+			_enqueue(
+				_system,
+				OrderAction.new(events, "new")
+			)
+			return old
+	)
+	_enqueue(_system, replaces)
+	await get_tree().process_frame
+	assert_eq(
+		events,
+		["new"]
+	)
+	assert_eq(writer.cancel_count, 1)
+	var _late: bool = old.succeed()
+	await get_tree().process_frame
+	assert_eq(
+		events,
+		["new"]
+	)
+	assert_eq(writer.cancel_count, 1)
+
+
+func test_after_start_keeps_late_failure_with_owner_and_rejects_start_failure() -> void:
+	var playback_owner: GFActionExecutionOwner = GFActionExecutionOwner.new()
+	var source: GFActionExecution = GFActionExecution.new()
+	watch_signals(playback_owner)
+	var starts: GFCallableAction = _returning(source)
+	var events: Array = []
+	_enqueue(
+		_system,
+		GFActionStep.after_start(starts, playback_owner)
+	)
+	_enqueue(
+		_system,
+		OrderAction.new(events, "continued")
+	)
+	await get_tree().process_frame
+	assert_eq(
+		playback_owner.get_pending_count(),
+		1
+	)
+	assert_eq(
+		events,
+		["continued"]
+	)
+	var _late: bool = source.fail("late")
+	assert_signal_emitted_with_parameters(
+		playback_owner,
+		"execution_settled",
+		[source]
+	)
+	assert_eq(
+		playback_owner.get_pending_count(),
+		0
+	)
+	var failed: GFCallableAction = _returning(GFActionExecution.failure("cannot_start"))
+	var gate: ManualSignalAction = ManualSignalAction.new([], "gate")
+	_enqueue(_system, gate)
+	_enqueue(
+		_system,
+		GFActionStep.after_start(failed, playback_owner)
+	)
+	_enqueue(
+		_system,
+		OrderAction.new(events, "unreachable")
+	)
+	gate.complete()
+	await wait_until(
+		func() -> bool:
+			return not _is_queue_processing(_system),
+		1.0
+	)
+	assert_eq(
+		events,
+		["continued"]
+	)
+	var last: GFActionExecution = _system.call("get_last_step_result")
+	assert_eq(
+		last.get_error(),
+		"cannot_start"
+	)
+
+
+func test_fallback_waits_for_write_revocation_and_preserves_both_outcomes() -> void:
+	var writer: ControlledWriter = ControlledWriter.new()
+	var source: GFActionExecution = GFActionExecution.new(writer)
+	var step: GFActionStep = GFActionStep.new(_returning(source))
+	var recovery: GFActionExecution = GFActionExecution.new()
+	var calls: Array[String] = []
+	step.timeout_policy = GFActionStep.TimeoutPolicy.FALLBACK
+	step.use_real_time = true
+	step.timeout_seconds = 0.02
+	step.fallback_timeout_seconds = 1.0
+	step.fallback_action = GFCallableAction.new(
+		func() -> GFActionExecution:
+			calls.append("recovery")
+			return recovery
+	)
+	_enqueue(_system, step)
+	await wait_until(
+		func() -> bool:
+			return writer.cancel_count == 1,
+		1.0
+	)
+	assert_eq(
+		calls.size(),
+		0
+	)
+	source.confirm_writes_stopped()
+	await wait_until(
+		func() -> bool:
+			return not calls.is_empty(),
+		1.0
+	)
+	assert_eq(
+		calls,
+		["recovery"]
+	)
+	var _late: bool = source.fail("late")
+	assert_true(_is_queue_processing(_system))
+	var _recovered: bool = recovery.succeed()
+	await wait_until(
+		func() -> bool:
+			return not _is_queue_processing(_system),
+		1.0
+	)
+	var result: GFActionExecution = _system.call("get_last_step_result")
+	assert_true(result.is_successful())
+	assert_eq(
+		GFVariantData.get_option_string_name(
+			result.get_metadata(),
+			"action"
+		),
+		&"timed_out"
+	)
+	assert_true(result.get_metadata()["fallback"] is Dictionary)
+	assert_eq(writer.cancel_count, 1)
+
+
+func test_fallback_error_or_second_deadline_stops_queue() -> void:
+	for expire: bool in [false, true]:
+		var source: GFActionExecution = GFActionExecution.new()
+		var recovery: GFActionExecution = GFActionExecution.new()
+		var step: GFActionStep = GFActionStep.new(_returning(source))
+		step.timeout_seconds = 0.02
+		step.use_real_time = true
+		step.timeout_policy = GFActionStep.TimeoutPolicy.FALLBACK
+		step.fallback_timeout_seconds = 0.05
+		source.confirm_writes_stopped()
+		step.fallback_action = GFCallableAction.new(
+			func() -> GFActionExecution:
+				if not expire:
+					var _failed: bool = recovery.fail("recovery_failed")
+				return recovery
+		)
+		var events: Array = []
+		_enqueue(_system, step)
+		_enqueue(
+			_system,
+			OrderAction.new(events, "unreachable")
+		)
+		await wait_until(
+			func() -> bool:
+				return not _is_queue_processing(_system),
+			1.0
+		)
+		var result: GFActionExecution = _system.call("get_last_step_result")
+		assert_true(result.is_failed())
+		assert_eq(
+			result.get_error(),
+			"fallback_timeout" if expire else "recovery_failed"
+		)
+		assert_eq(
+			events.size(),
+			0
+		)
+		var _late: bool = source.succeed()
+		var _done: bool = recovery.succeed()
+
+
+func test_first_success_ignores_early_failure_and_all_failed_group_reports_failure() -> void:
+	for late_success: bool in [true, false]:
+		var second: GFActionExecution = GFActionExecution.new()
+		var failing: GFCallableAction = _returning(GFActionExecution.failure("first"))
+		var second_action: GFCallableAction = _returning(second)
+		var group: GFVisualActionGroup = GFVisualActionGroup.new(
+			[failing, second_action],
+			true,
+			GFVisualActionGroup.ParallelCompletionPolicy.FIRST_SUCCESS
+		)
+		var result: GFActionExecution = group.execute()
+		await get_tree().process_frame
+		assert_true(result.is_pending())
+		if late_success:
+			var _settled: bool = second.succeed()
+		else:
+			var _settled: bool = second.fail("second")
+		await result.wait()
+		assert_eq(
+			result.is_successful(),
+			late_success
+		)
+		assert_eq(
+			result.is_failed(),
+			not late_success
+		)
+
+
+func test_invalid_action_result_and_already_settled_result_use_distinct_fast_paths() -> void:
+	var invalid: GFCallableAction = _returning(null)
+	var result: GFActionExecution = invalid.execute()
+	assert_eq(
+		result.get_error(),
+		"invalid_execution_result"
+	)
+	var settled: GFActionExecution = GFActionExecution.success()
+	var early: GFCallableAction = _returning(settled)
+	var returned: GFActionExecution = GF_ACTION_PROTOCOL.start(
+		early,
+		null,
+		null
+	)
+	assert_same(returned, settled)
+	var reused: GFActionExecution = GF_ACTION_PROTOCOL.start(
+		early,
+		null,
+		null
+	)
+	assert_eq(
+		reused.get_error(),
+		"reused_execution_result"
+	)
+	var observed: GFActionExecution = await returned.wait()
+	assert_same(observed, settled)
+	assert_false(settled.fail("late"))
+
+
+## 将给定测试结果原样交给动作入口，包括模拟契约错误的 null。
+func _returning(value: Variant) -> GFCallableAction:
+	var producer: Callable = func() -> Variant:
+		return value
+	return GFCallableAction.new(producer)

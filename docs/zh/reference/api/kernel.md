@@ -12,10 +12,10 @@
 
 | 类别 | 类 | 成员 | 方法 |
 |---|---:|---:|---:|
-| [运行时服务](#category-runtime_service) | 16 | 338 | 252 |
+| [运行时服务](#category-runtime_service) | 16 | 336 | 254 |
 | [协议与扩展点](#category-protocol) | 20 | 219 | 194 |
 | [资源定义](#category-resource_definition) | 2 | 38 | 15 |
-| [运行时句柄](#category-runtime_handle) | 9 | 86 | 70 |
+| [运行时句柄](#category-runtime_handle) | 10 | 89 | 73 |
 | [值对象](#category-value_object) | 4 | 46 | 40 |
 | [事件契约](#category-event_contract) | 1 | 10 | 10 |
 | [编辑器 API](#category-editor_api) | 27 | 420 | 263 |
@@ -30,13 +30,13 @@
 |---|---|---|
 | [`GFArchitecture`](classes/GFArchitecture.md#gfarchitecture) | `Object` | `addons/gf/kernel/core/gf_architecture.gd` |
 | [`GFArtifactWriteTransaction`](classes/GFArtifactWriteTransaction.md#gfartifactwritetransaction) | `RefCounted` | `addons/gf/kernel/editor/gf_artifact_write_transaction.gd` |
-| [`GFBoundedJsonObjectReader`](classes/GFBoundedJsonObjectReader.md#gfboundedjsonobjectreader) | `RefCounted` | `addons/gf/kernel/core/gf_bounded_json_object_reader.gd` |
 | [`GFDependencyGraphTools`](classes/GFDependencyGraphTools.md#gfdependencygraphtools) | `RefCounted` | `addons/gf/kernel/core/gf_dependency_graph_tools.gd` |
 | [`GFExtensionCatalog`](classes/GFExtensionCatalog.md#gfextensioncatalog) | `RefCounted` | `addons/gf/kernel/extension/gf_extension_catalog.gd` |
 | [`GFExtensionManifestDiscovery`](classes/GFExtensionManifestDiscovery.md#gfextensionmanifestdiscovery) | `RefCounted` | `addons/gf/kernel/extension/gf_extension_manifest_discovery.gd` |
 | [`GFExtensionPresetDiscovery`](classes/GFExtensionPresetDiscovery.md#gfextensionpresetdiscovery) | `RefCounted` | `addons/gf/kernel/extension/gf_extension_preset_discovery.gd` |
 | [`GFExtensionSelectionDiscovery`](classes/GFExtensionSelectionDiscovery.md#gfextensionselectiondiscovery) | `RefCounted` | `addons/gf/kernel/extension/gf_extension_selection_discovery.gd` |
 | [`GFExtensionSettings`](classes/GFExtensionSettings.md#gfextensionsettings) | `RefCounted` | `addons/gf/kernel/extension/gf_extension_settings.gd` |
+| [`GFJsonDocumentReader`](classes/GFJsonDocumentReader.md#gfjsondocumentreader) | `RefCounted` | `addons/gf/kernel/core/gf_json_document_reader.gd` |
 | [`GFNodeContext`](classes/GFNodeContext.md#gfnodecontext) | `Node` | `addons/gf/kernel/core/gf_node_context.gd` |
 | [`GFObjectPropertyTools`](classes/GFObjectPropertyTools.md#gfobjectpropertytools) | `RefCounted` | `addons/gf/kernel/core/gf_object_property_tools.gd` |
 | [`GFPathTools`](classes/GFPathTools.md#gfpathtools) | `RefCounted` | `addons/gf/kernel/core/gf_path_tools.gd` |
@@ -92,6 +92,7 @@
 | [`GFCancellationSource`](classes/GFCancellationSource.md#gfcancellationsource) | `RefCounted` | `addons/gf/kernel/core/gf_cancellation_source.gd` |
 | [`GFCancellationToken`](classes/GFCancellationToken.md#gfcancellationtoken) | `RefCounted` | `addons/gf/kernel/core/gf_cancellation_token.gd` |
 | [`GFLifetimeSubscription`](classes/GFLifetimeSubscription.md#gflifetimesubscription) | `GFSubscriptionToken` | `addons/gf/kernel/core/gf_lifetime_subscription.gd` |
+| [`GFReportDeliveryGrant`](classes/GFReportDeliveryGrant.md#gfreportdeliverygrant) | `RefCounted` | `addons/gf/kernel/core/gf_report_delivery_grant.gd` |
 | [`GFSignalSubscriptionToken`](classes/GFSignalSubscriptionToken.md#gfsignalsubscriptiontoken) | `GFSubscriptionToken` | `addons/gf/kernel/core/gf_signal_subscription_token.gd` |
 | [`GFSubscriptionToken`](classes/GFSubscriptionToken.md#gfsubscriptiontoken) | `RefCounted` | `addons/gf/kernel/core/gf_subscription_token.gd` |
 | [`GFThumbnailRenderTask`](classes/GFThumbnailRenderTask.md#gfthumbnailrendertask) | `RefCounted` | `addons/gf/kernel/editor/gf_thumbnail_render_task.gd` |

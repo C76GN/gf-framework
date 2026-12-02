@@ -1655,25 +1655,40 @@ func compact_event_listeners() -> int:
 	return _event_system.compact_released_owner_listeners()
 
 
-## 配置事件系统调试与保护选项。
+## 修改明确指定的事件调试选项，保留其他设置与追踪记录。
 ## [br]
 ## @api public
 ## [br]
-## @param max_dispatch_depth: 最大嵌套派发深度；小于等于 0 表示不限制。
+## @since unreleased
 ## [br]
-## @param trace_enabled: 是否记录派发追踪。
+## @param options: 本次需要修改的字段。
 ## [br]
-## @param max_trace_entries: 最多保留的追踪条目数。
-func configure_event_debugging(
-	max_dispatch_depth: int = GFTypeEventSystem.DEFAULT_MAX_DISPATCH_DEPTH,
-	trace_enabled: bool = false,
-	max_trace_entries: int = 64
-) -> void:
+## @schema options: Dictionary with optional integer max_dispatch_depth, boolean trace_enabled and non-negative integer max_trace_entries.
+## [br]
+## @return 全部选项均有效且已应用时返回 true。
+func configure_event_debugging(options: Dictionary) -> bool:
 	if not _can_mutate_runtime("configure_event_debugging"):
-		return
-	_event_system.max_dispatch_depth = max_dispatch_depth
-	_event_system.trace_enabled = trace_enabled
-	_event_system.max_trace_entries = max_trace_entries
+		return false
+	for key: Variant in options:
+		match key:
+			"max_dispatch_depth":
+				if not options[key] is int:
+					return false
+			"trace_enabled":
+				if not options[key] is bool:
+					return false
+			"max_trace_entries":
+				if not options[key] is int or _GF_VARIANT_ACCESS_SCRIPT.get_option_int(options, "max_trace_entries") < 0:
+					return false
+			_:
+				return false
+	if options.has("max_dispatch_depth"):
+		_event_system.max_dispatch_depth = _GF_VARIANT_ACCESS_SCRIPT.get_option_int(options, "max_dispatch_depth")
+	if options.has("trace_enabled"):
+		_event_system.trace_enabled = _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(options, "trace_enabled")
+	if options.has("max_trace_entries"):
+		_event_system.max_trace_entries = _GF_VARIANT_ACCESS_SCRIPT.get_option_int(options, "max_trace_entries")
+	return true
 
 
 ## 获取最近事件派发追踪条目。

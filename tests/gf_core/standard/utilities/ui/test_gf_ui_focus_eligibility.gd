@@ -37,7 +37,7 @@ func test_recovery_skips_hidden_ancestors_in_both_tree_orders() -> void:
 		_ui.push_panel_instance_with_options(
 			panel,
 			GFUIUtility.Layer.POPUP,
-			{ "modal": true, "focus_on_open": false, }
+			{ "mode": GFUIUtility.PanelMode.MODAL, "focus_on_open": false, }
 		)
 		outside.grab_focus()
 		assert_same(
@@ -80,7 +80,7 @@ func test_open_focus_runs_after_panel_becomes_visible() -> void:
 	_ui.push_panel_instance_with_options(
 		panel,
 		GFUIUtility.Layer.POPUP,
-		{ "modal": true, "focus_on_open": true, }
+		{ "mode": GFUIUtility.PanelMode.MODAL, "focus_on_open": true, }
 	)
 
 	assert_true(panel.is_visible_in_tree())
@@ -106,7 +106,7 @@ func test_recovery_without_eligible_targets_does_not_claim_success() -> void:
 	_ui.push_panel_instance_with_options(
 		panel,
 		GFUIUtility.Layer.POPUP,
-		{ "modal": true, "focus_on_open": false, }
+		{ "mode": GFUIUtility.PanelMode.MODAL, "focus_on_open": false, }
 	)
 	outside.grab_focus()
 
@@ -129,7 +129,7 @@ func test_recovery_rechecks_effective_visibility_of_current_focus() -> void:
 	_ui.push_panel_instance_with_options(
 		panel,
 		GFUIUtility.Layer.POPUP,
-		{ "modal": true, "focus_on_open": false, }
+		{ "mode": GFUIUtility.PanelMode.MODAL, "focus_on_open": false, }
 	)
 	hidden_input.grab_focus()
 	assert_same(
@@ -161,7 +161,7 @@ func test_recovery_skips_disabled_and_recursively_disabled_targets() -> void:
 	_ui.push_panel_instance_with_options(
 		panel,
 		GFUIUtility.Layer.POPUP,
-		{ "modal": true, "focus_on_open": false, }
+		{ "mode": GFUIUtility.PanelMode.MODAL, "focus_on_open": false, }
 	)
 	outside.grab_focus()
 
@@ -180,7 +180,7 @@ func test_recovery_does_not_claim_success_when_callback_hides_target() -> void:
 	_ui.push_panel_instance_with_options(
 		panel,
 		GFUIUtility.Layer.POPUP,
-		{ "modal": true, "focus_on_open": false, }
+		{ "mode": GFUIUtility.PanelMode.MODAL, "focus_on_open": false, }
 	)
 	var _connected: int = rejecting_input.focus_entered.connect(
 		rejecting_input.hide,
@@ -205,14 +205,14 @@ func test_recovery_preserves_replacement_modal_opened_by_focus_callback() -> voi
 	_ui.push_panel_instance_with_options(
 		panel,
 		GFUIUtility.Layer.POPUP,
-		{ "modal": true, "focus_on_open": false, }
+		{ "mode": GFUIUtility.PanelMode.MODAL, "focus_on_open": false, }
 	)
 	var replace_modal: Callable = func() -> void:
 		_ui.pop_panel(GFUIUtility.Layer.POPUP)
 		_ui.push_panel_instance_with_options(
 			replacement,
 			GFUIUtility.Layer.POPUP,
-			{ "modal": true, "focus_on_open": true, }
+			{ "mode": GFUIUtility.PanelMode.MODAL, "focus_on_open": true, }
 		)
 	var _connected: int = replacing_input.focus_entered.connect(
 		replace_modal,
@@ -249,7 +249,7 @@ func test_recovery_continues_after_callback_queues_target_for_deletion() -> void
 	_ui.push_panel_instance_with_options(
 		panel,
 		GFUIUtility.Layer.POPUP,
-		{ "modal": true, "focus_on_open": false, }
+		{ "mode": GFUIUtility.PanelMode.MODAL, "focus_on_open": false, }
 	)
 	var _connected: int = discarded_input.focus_entered.connect(
 		discarded_input.queue_free,
@@ -281,7 +281,7 @@ func test_recovery_continues_after_callback_queues_target_ancestor_for_deletion(
 	_ui.push_panel_instance_with_options(
 		panel,
 		GFUIUtility.Layer.POPUP,
-		{ "modal": true, "focus_on_open": false, }
+		{ "mode": GFUIUtility.PanelMode.MODAL, "focus_on_open": false, }
 	)
 	var _connected: int = discarded_input.focus_entered.connect(
 		discarded_branch.queue_free,
@@ -312,7 +312,7 @@ func test_recovery_rechecks_queued_ancestor_of_current_focus() -> void:
 	_ui.push_panel_instance_with_options(
 		panel,
 		GFUIUtility.Layer.POPUP,
-		{ "modal": true, "focus_on_open": false, }
+		{ "mode": GFUIUtility.PanelMode.MODAL, "focus_on_open": false, }
 	)
 	discarded_input.grab_focus()
 	discarded_branch.queue_free()
@@ -347,7 +347,7 @@ func test_recovery_preserves_callback_redirect_to_later_eligible_control() -> vo
 	_ui.push_panel_instance_with_options(
 		panel,
 		GFUIUtility.Layer.POPUP,
-		{ "modal": true, "focus_on_open": false, }
+		{ "mode": GFUIUtility.PanelMode.MODAL, "focus_on_open": false, }
 	)
 	var _connected: int = first_input.focus_entered.connect(
 		redirected_input.grab_focus,
@@ -375,7 +375,7 @@ func test_recovery_stops_when_callback_reopens_same_panel_without_open_focus() -
 	var stale_sibling: LineEdit = LineEdit.new()
 	panel.add_child(reopening_input)
 	panel.add_child(stale_sibling)
-	var options: Dictionary = { "modal": true, "focus_on_open": false }
+	var options: Dictionary = { "mode": GFUIUtility.PanelMode.MODAL, "focus_on_open": false }
 	_ui.push_panel_instance_with_options(
 		panel,
 		GFUIUtility.Layer.POPUP,
@@ -425,7 +425,7 @@ func test_open_focus_does_not_publish_old_open_after_same_panel_reopens() -> voi
 		_ui.push_panel_instance_with_options(
 			panel,
 			GFUIUtility.Layer.POPUP,
-			{ "modal": true, "focus_on_open": false, }
+			{ "mode": GFUIUtility.PanelMode.MODAL, "focus_on_open": false, }
 		)
 	var _focus_connected: int = reopening_input.focus_entered.connect(
 		reopen_panel,
@@ -435,7 +435,7 @@ func test_open_focus_does_not_publish_old_open_after_same_panel_reopens() -> voi
 	_ui.push_panel_instance_with_options(
 		panel,
 		GFUIUtility.Layer.POPUP,
-		{ "modal": true, "focus_on_open": true, }
+		{ "mode": GFUIUtility.PanelMode.MODAL, "focus_on_open": true, }
 	)
 	assert_same(
 		_ui.get_top_panel(GFUIUtility.Layer.POPUP),

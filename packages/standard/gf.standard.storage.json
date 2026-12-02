@@ -76,6 +76,10 @@
     "addons/gf/standard/utilities/storage/gf_storage_transfer.gd",
     "addons/gf/standard/utilities/storage/gf_storage_transfer.gd.uid",
     "addons/gf/standard/utilities/storage/gf_storage_utility.gd",
-    "addons/gf/standard/utilities/storage/gf_storage_utility.gd.uid"
+    "addons/gf/standard/utilities/storage/gf_storage_utility.gd.uid",
+    "addons/gf/standard/utilities/storage/gf_summary_catalog.gd",
+    "addons/gf/standard/utilities/storage/gf_summary_catalog.gd.uid",
+    "addons/gf/standard/utilities/storage/gf_summary_catalog_listing.gd",
+    "addons/gf/standard/utilities/storage/gf_summary_catalog_listing.gd.uid"
   ]
 }

@@ -168,6 +168,11 @@ var session_metadata: Dictionary = {}
 
 # --- 私有变量 ---
 
+## 与当前支持报告传输绑定的进程内授权。
+## [br]
+## @api private
+var _delivery_grant: GFReportDeliveryGrant
+
 ## 当前工作流实例构建的报告总数。
 ## [br]
 ## @api private
@@ -213,6 +218,7 @@ var _lifecycle_generation: int = 0
 ## [br]
 ## @since 8.0.0
 func dispose() -> void:
+	_delivery_grant = null
 	_lifecycle_generation += 1
 	_unwire_outbox_transport()
 	support_report_utility = null
@@ -255,8 +261,11 @@ func setup(report_utility: GFSupportReportUtility = null, outbox: GFRequestOutbo
 ## [br]
 ## @param callback: 传输回调，建议签名为 func(report: Dictionary, options: Dictionary) -> Variant。
 ## [br]
+## @param grant: 项目授予当前接收方的支持报告发送权限。
+## [br]
 ## @return 当前工作流。
-func set_transport(callback: Callable) -> GFSupportReportWorkflow:
+func set_transport(callback: Callable, grant: GFReportDeliveryGrant = null) -> GFSupportReportWorkflow:
+	_delivery_grant = grant
 	transport_callback = callback
 	_wire_outbox_transport()
 	return self
@@ -371,6 +380,7 @@ func submit_built_report(report: Dictionary, options: Dictionary = {}) -> Dictio
 			_get_support_report_utility().submit_report(
 				report,
 				transport,
+				_get_delivery_grant(options),
 				GFVariantData.get_option_dictionary(options, "transport_options")
 			)
 		)
@@ -525,6 +535,7 @@ func queue_report(report: Dictionary, options: Dictionary = {}) -> Dictionary:
 	_wire_outbox_transport()
 	var metadata: Dictionary = GFVariantData.get_option_dictionary(options, "request_metadata")
 	metadata["request_kind"] = "support_report"
+	metadata["delivery_purpose"] = "support_report"
 	metadata["report_id"] = GFVariantData.get_option_string(report, "report_id")
 	metadata["transport_options"] = GFVariantData.get_option_dictionary(options, "transport_options")
 
@@ -749,6 +760,16 @@ func _get_support_report_utility() -> GFSupportReportUtility:
 	return support_report_utility
 
 
+## 读取本次调用显式传入或当前工作流持有的授权。
+## [br]
+## @api private
+func _get_delivery_grant(options: Dictionary) -> GFReportDeliveryGrant:
+	var value: Variant = options.get("delivery_grant", _delivery_grant)
+	if value is GFReportDeliveryGrant:
+		return value
+	return null
+
+
 ## 从选项读取传输回调；不是 Callable 时返回空回调。
 ## [br]
 ## @api private
@@ -780,6 +801,11 @@ func _wire_outbox_transport() -> void:
 	if (request_outbox.transport_callback.is_valid() and request_outbox.transport_callback != workflow_transport):
 		return
 	request_outbox.transport_callback = workflow_transport
+	request_outbox.set_delivery_grant(
+		&"support_report",
+		_delivery_grant,
+		transport_callback
+	)
 	_wired_outbox = request_outbox
 
 
@@ -792,6 +818,7 @@ func _unwire_outbox_transport() -> void:
 		return
 	var workflow_transport: Callable = Callable(self, "_send_outbox_envelope")
 	if _wired_outbox.transport_callback == workflow_transport:
+		_wired_outbox.set_delivery_grant(&"support_report", null)
 		_wired_outbox.transport_callback = Callable()
 	_wired_outbox = null
 
@@ -808,6 +835,12 @@ func _send_outbox_envelope(envelope: GFRequestEnvelope) -> Variant:
 
 	var report: Dictionary = GFVariantData.get_option_dictionary(envelope.body, "report")
 	var transport_options: Dictionary = GFVariantData.get_option_dictionary(envelope.metadata, "transport_options")
+	if _delivery_grant == null or not _delivery_grant.allows(
+		transport_callback,
+		&"support_report",
+		GFVariantData.get_option_string(report, "report_id")
+	):
+		return { "ok": false, "error": "delivery_not_authorized" }
 	return transport_callback.call(report, transport_options)
 
 

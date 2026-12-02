@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFVisualActionGroup" path="addons/gf/extensions/action_queue/actions/gf_visual_action_group.gd" module="extensions/action_queue" extends="GFVisualAction" classDigest="d836c2c080f92beca6778e4a62a2410baee02798a278315f183137a41c841897">
+<class name="GFVisualActionGroup" path="addons/gf/extensions/action_queue/actions/gf_visual_action_group.gd" module="extensions/action_queue" extends="GFVisualAction" classDigest="b214420747f666030dcfa95f89212016773f05d1ba4a98d756659e02c49217a7">
 	<description>GFVisualActionGroup: 动作组复合节点 (Composite Pattern)
 继承自 GFVisualAction。允许将一组子动作打包，按并行（全部一起发出并按策略等待）
 或顺序（逐个执行并等待各自完成）两种模式执行。
@@ -17,6 +17,8 @@
 	WAIT_FOR_ALL,
 	## 任一子动作完成后就结束动作组。
 	FIRST_COMPLETED,
+	## 任一分支成功即结束，全部结束仍无成功才失败。
+	FIRST_SUCCESS,
 }</signature>
 			<description>并行动作组何时视为完成。</description>
 			<tags>
@@ -53,12 +55,12 @@
 				<tag name="since">3.24.0</tag>
 			</tags>
 		</member>
-		<member kind="property" name="cancel_remaining_on_first_completed">
-			<signature>var cancel_remaining_on_first_completed: bool = true</signature>
-			<description>FIRST_COMPLETED 完成策略触发后，是否取消仍在等待的子动作。</description>
+		<member kind="property" name="remaining_owner">
+			<signature>var remaining_owner: GFActionExecutionOwner</signature>
+			<description>显式接管竞速剩余分支的所有者。省略时组合请求取消剩余执行。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="since">3.24.0</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 	</properties>
@@ -72,42 +74,44 @@
 			</tags>
 		</member>
 		<member kind="method" name="execute">
-			<signature>func execute() -&gt; Variant:</signature>
-			<description>执行动作组逻辑。根据 is_parallel 决定并发还是串行。</description>
+			<signature>func execute() -&gt; GFActionExecution:</signature>
+			<description>启动本轮组合并返回其独立执行句柄。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="return">需要等待则返回内部完成信号，否则返回 null。</tag>
-				<tag name="schema">return: Variant，动作组为空时返回 null；否则返回内部完成 Signal。</tag>
+				<tag name="return">可查询的组合执行结果。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="cancel">
 			<signature>func cancel() -&gt; void:</signature>
-			<description>请求取消当前动作组执行。</description>
+			<description>请求取消当前组合。</description>
 			<tags>
 				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="pause">
 			<signature>func pause() -&gt; void:</signature>
-			<description>暂停当前已启动子动作，并阻止后续子动作启动。</description>
+			<description>暂停当前组合。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="since">6.0.0</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="resume">
 			<signature>func resume() -&gt; void:</signature>
-			<description>恢复当前已启动子动作，并允许后续子动作继续启动。</description>
+			<description>恢复当前组合。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="since">6.0.0</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="finish">
 			<signature>func finish() -&gt; void:</signature>
-			<description>立即完成所有有效子动作并释放等待者。</description>
+			<description>请求落实有限终点当前组合。</description>
 			<tags>
 				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 	</methods>

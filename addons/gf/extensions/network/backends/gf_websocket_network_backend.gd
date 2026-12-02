@@ -639,16 +639,20 @@ func disconnect_backend() -> void:
 ## [br]
 ## @param bytes: 要发送的字节数据。
 ## [br]
-## @param _options: 操作选项字典。
+## @param options: 操作选项字典。
 ## [br]
 ## @return Godot 错误码。
 ## [br]
-## @schema _options: Dictionary，保留给后端自定义发送选项。
+## @schema options: Dictionary，保留给后端自定义发送选项。
 func send_bytes(
 	peer_id: int,
 	bytes: PackedByteArray,
-	_options: Dictionary = {}
+	options: Dictionary = {}
 ) -> Error:
+	if not _has_valid_transfer_mode(options):
+		return ERR_INVALID_PARAMETER
+	if options.has("transfer_mode") and options["transfer_mode"] != MultiplayerPeer.TRANSFER_MODE_RELIABLE:
+		return ERR_UNAVAILABLE
 	if bytes.is_empty():
 		return ERR_INVALID_DATA
 	if _mode == Mode.CLIENT:

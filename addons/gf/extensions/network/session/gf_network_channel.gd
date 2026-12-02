@@ -28,10 +28,12 @@ extends Resource
 ## @api public
 @export_range(0, 255, 1) var transfer_channel: int = 0
 
-## 默认是否可靠传输。
+## 通道发送模式。默认继承后端，单次发送可以覆盖。
 ## [br]
 ## @api public
-@export var reliable: bool = true
+## [br]
+## @since unreleased
+@export_enum("后端默认:-1", "不可靠:0", "有序不可靠:1", "可靠:2") var transfer_mode: int = -1
 
 ## 最大包体大小。小于等于 0 表示不限制。
 ## [br]
@@ -65,19 +67,21 @@ func get_display_name() -> String:
 ## [br]
 ## @api public
 ## [br]
+## @since unreleased
+## [br]
 ## @param overrides: 项目层额外发送选项。
 ## [br]
 ## @return 后端选项字典。
 ## [br]
-## @schema overrides: Dictionary，项目层发送选项；channel 和 reliable 缺失时由通道默认值补齐。
+## @schema overrides: Dictionary，项目层发送选项；channel 和 transfer_mode 缺失时由通道默认值补齐。
 ## [br]
-## @schema return: Dictionary，后端发送选项，至少包含 channel 和 reliable。
+## @schema return: Dictionary，后端发送选项，至少包含 channel 和 transfer_mode。
 func build_send_options(overrides: Dictionary = {}) -> Dictionary:
 	var result: Dictionary = overrides.duplicate(true)
 	if not result.has("channel"):
 		result["channel"] = transfer_channel
-	if not result.has("reliable"):
-		result["reliable"] = reliable
+	if transfer_mode != -1 and not result.has("transfer_mode"):
+		result["transfer_mode"] = transfer_mode
 	return result
 
 
@@ -85,16 +89,18 @@ func build_send_options(overrides: Dictionary = {}) -> Dictionary:
 ## [br]
 ## @api public
 ## [br]
+## @since unreleased
+## [br]
 ## @return 描述字典。
 ## [br]
-## @schema return: Dictionary，包含 channel_id、display_name、transfer_channel、reliable、max_packet_size、metadata。
+## @schema return: Dictionary，包含 channel_id、display_name、transfer_channel、transfer_mode、max_packet_size、metadata。
 func describe() -> Dictionary:
 	return GFNetworkDebugTools.sanitize_debug_dictionary(
 		{
 			"channel_id": channel_id,
 			"display_name": get_display_name(),
 			"transfer_channel": transfer_channel,
-			"reliable": reliable,
+			"transfer_mode": transfer_mode,
 			"max_packet_size": max_packet_size,
 			"metadata": metadata.duplicate(true),
 		}

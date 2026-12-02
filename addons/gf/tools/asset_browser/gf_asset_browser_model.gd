@@ -428,7 +428,7 @@ func select_asset(asset_id: StringName) -> bool:
 ## [br]
 ## @param sort_options: 排序预设和名称浏览档宽；缺省按精确相关度。
 ## [br]
-## @schema sort_options: Dictionary with optional sort_preset, band_width and include_unmatched.
+## @schema sort_options: Dictionary with optional band_width and include_unmatched.
 ## [br]
 ## @return: 查询更新报告。
 ## [br]

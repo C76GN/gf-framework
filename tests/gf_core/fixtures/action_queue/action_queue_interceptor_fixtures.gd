@@ -61,7 +61,7 @@ class RewriteInterceptor:
 	func _after_execute(
 		action: Object,
 		_queue: GFActionQueueSystem,
-		_execute_result: Variant
+		_execute_result: GFActionExecution
 	) -> GFActionInterceptionResult:
 		var label: String = FixtureReads.read_label(action)
 		if not label.is_empty():
@@ -96,7 +96,7 @@ class StopAfterInterceptor:
 	func _after_execute(
 		action: Object,
 		_queue: GFActionQueueSystem,
-		_execute_result: Variant
+		_execute_result: GFActionExecution
 	) -> GFActionInterceptionResult:
 		if FixtureReads.read_label(action) == "STOP":
 			return GFActionInterceptionResult.stop_queue()
@@ -145,9 +145,9 @@ class OrderActionReplacement:
 		label = p_label
 
 
-	func execute() -> Variant:
+	func execute() -> GFActionExecution:
 		order_list.append(label)
-		return null
+		return GFActionExecution.success()
 
 
 class FixtureReads:

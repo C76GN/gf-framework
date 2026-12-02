@@ -16,10 +16,13 @@
 | 类型 | 名称 | 签名 |
 |---|---|---|
 | 枚举 | [`Priority`](#member-gfnetworkdirtystatetracker-enums-priority) | `enum Priority` |
+| 枚举 | [`Scope`](#member-gfnetworkdirtystatetracker-enums-scope) | `enum Scope` |
 | 属性 | [`epsilon`](#member-gfnetworkdirtystatetracker-properties-epsilon) | `var epsilon: float = 0.001:` |
 | 属性 | [`default_priority`](#member-gfnetworkdirtystatetracker-properties-default_priority) | `var default_priority: Priority = Priority.NORMAL` |
 | 方法 | [`set_field_priority`](#member-gfnetworkdirtystatetracker-methods-set_field_priority) | `func set_field_priority(field_id: StringName, priority: Priority) -> void:` |
 | 方法 | [`get_field_priority`](#member-gfnetworkdirtystatetracker-methods-get_field_priority) | `func get_field_priority(field_id: StringName) -> Priority:` |
+| 方法 | [`set_field_scope`](#member-gfnetworkdirtystatetracker-methods-set_field_scope) | `func set_field_scope(field_id: StringName, scope: Scope) -> void:` |
+| 方法 | [`get_field_scope`](#member-gfnetworkdirtystatetracker-methods-get_field_scope) | `func get_field_scope(field_id: StringName) -> Scope:` |
 | 方法 | [`set_baseline`](#member-gfnetworkdirtystatetracker-methods-set_baseline) | `func set_baseline(state: Dictionary) -> void:` |
 | 方法 | [`update_baseline`](#member-gfnetworkdirtystatetracker-methods-update_baseline) | `func update_baseline(state: Dictionary, field_ids: PackedStringArray = PackedStringArray()) -> int:` |
 | 方法 | [`get_dirty_report`](#member-gfnetworkdirtystatetracker-methods-get_dirty_report) | `func get_dirty_report(state: Dictionary, options: Dictionary = {}) -> Dictionary:` |
@@ -46,6 +49,22 @@ enum Priority {
 	NORMAL,
 	## 低频字段。
 	LOW,
+}
+```
+
+字段同步优先级。
+
+<a id="member-gfnetworkdirtystatetracker-enums-scope"></a>
+
+### `Scope`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+enum Scope {
+	## 参加普通增量报告。
+	NORMAL,
 	## 只适合出生或初始状态同步的字段。
 	SPAWN_ONLY,
 	## 只保留在本地的字段。
@@ -53,7 +72,7 @@ enum Priority {
 }
 ```
 
-字段同步优先级。
+字段所属同步范围。
 
 ## 属性
 
@@ -125,6 +144,47 @@ func get_field_priority(field_id: StringName) -> Priority:
 | `field_id` | 字段标识。 |
 
 返回：字段优先级。
+
+<a id="member-gfnetworkdirtystatetracker-methods-set_field_scope"></a>
+
+### `set_field_scope`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func set_field_scope(field_id: StringName, scope: Scope) -> void:
+```
+
+设置字段的同步范围，可与任意优先级组合。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `field_id` | 字段标识。 |
+| `scope` | 字段参与报告的范围。 |
+
+<a id="member-gfnetworkdirtystatetracker-methods-get_field_scope"></a>
+
+### `get_field_scope`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func get_field_scope(field_id: StringName) -> Scope:
+```
+
+查询字段的同步范围，未配置时参与普通报告。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `field_id` | 字段标识。 |
+
+返回：字段所属的同步范围。
 
 <a id="member-gfnetworkdirtystatetracker-methods-set_baseline"></a>
 

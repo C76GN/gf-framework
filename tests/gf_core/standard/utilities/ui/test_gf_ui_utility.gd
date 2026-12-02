@@ -821,7 +821,7 @@ func test_modal_panel_options_and_cancel_dismiss() -> void:
 		panel,
 		GFUIUtility.Layer.POPUP,
 		{
-			"modal": true,
+			"mode": GFUIUtility.PanelMode.MODAL,
 			"metadata": { "kind": "settings", },
 		}
 	)
@@ -860,7 +860,7 @@ func test_panel_options_accept_string_name_keys_and_copy_metadata() -> void:
 		panel,
 		GFUIUtility.Layer.POPUP,
 		{
-			&"modal": "on",
+			&"mode": GFUIUtility.PanelMode.MODAL,
 			&"dismiss_on_cancel": "off",
 			&"metadata": source_metadata,
 		}
@@ -892,7 +892,7 @@ func test_modal_can_refuse_cancel_dismiss() -> void:
 	_ui_utility.push_panel_instance_with_options(
 		panel,
 		GFUIUtility.Layer.POPUP,
-		{ "modal": true, "dismiss_on_cancel": false, }
+		{ "mode": GFUIUtility.PanelMode.MODAL, "dismiss_on_cancel": false, }
 	)
 	var handled: bool = _ui_utility.request_dismiss_top(GFUIUtility.Layer.POPUP, "cancel")
 
@@ -1059,7 +1059,7 @@ func test_keep_focus_inside_top_modal() -> void:
 	_ui_utility.push_panel_instance_with_options(
 		panel,
 		GFUIUtility.Layer.POPUP,
-		{ "modal": true, "focus_on_open": false, }
+		{ "mode": GFUIUtility.PanelMode.MODAL, "focus_on_open": false, }
 	)
 	outside.grab_focus()
 	var corrected: bool = _ui_utility.keep_focus_inside_top_modal(GFUIUtility.Layer.POPUP)
@@ -1182,7 +1182,7 @@ func test_modal_restores_focus_captured_before_panel_ready() -> void:
 		panel,
 		GFUIUtility.Layer.POPUP,
 		{
-			"modal": true,
+			"mode": GFUIUtility.PanelMode.MODAL,
 			"focus_on_open": false,
 			"restore_focus_on_close": true,
 		}
@@ -1230,7 +1230,7 @@ func test_pop_modal_restores_focus_after_revealing_hidden_panel() -> void:
 		modal_panel,
 		GFUIUtility.Layer.POPUP,
 		{
-			"modal": true,
+			"mode": GFUIUtility.PanelMode.MODAL,
 			"hide_under": true,
 			"focus_on_open": true,
 			"restore_focus_on_close": true,
@@ -1275,7 +1275,7 @@ func test_external_modal_exit_restores_focus_after_revealing_hidden_panel() -> v
 		modal_panel,
 		GFUIUtility.Layer.POPUP,
 		{
-			"modal": true,
+			"mode": GFUIUtility.PanelMode.MODAL,
 			"hide_under": true,
 			"focus_on_open": true,
 			"restore_focus_on_close": true,
@@ -2896,11 +2896,11 @@ func _assert_loaded_panel_survives_focus_reopen(use_async: bool, replace: bool) 
 			_ui_utility.push_panel_instance_with_options(
 				panel,
 				GFUIUtility.Layer.POPUP,
-				{ "modal": true, "focus_on_open": false, }
+				{ "mode": GFUIUtility.PanelMode.MODAL, "focus_on_open": false, }
 			)
 			reopened_panels.append(panel)
 		var _focus_connected: int = button.focus_entered.connect(reopen, CONNECT_ONE_SHOT)
-	var options: Dictionary = { "modal": true, "focus_on_open": true }
+	var options: Dictionary = { "mode": GFUIUtility.PanelMode.MODAL, "focus_on_open": true }
 	if use_async:
 		var operation: GFUIPanelAsyncOperation
 		if replace:

@@ -47,15 +47,15 @@ class UndoableCommandStub extends GFUndoableCommand:
 
 
 class WaitingAction extends GFVisualAction:
-	signal completed
 	var cancelled: bool = false
 
-	func execute() -> Variant:
-		return completed
+	func execute() -> GFActionExecution:
+		return _begin_execution()
 
 
 	func cancel() -> void:
 		cancelled = true
+		_confirm_cancelled()
 
 
 # --- 私有变量 ---

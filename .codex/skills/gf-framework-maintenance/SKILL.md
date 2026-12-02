@@ -1,11 +1,17 @@
 ---
 name: gf-framework-maintenance
-description: Maintain GF Framework source, docs, tests, API surface, generated references, and maintenance tooling. Use when Codex modifies addons/gf, tests/gf_core, docs/zh, API docs, tools, AI maintenance policy, or needs to choose GF-specific validation commands.
+description: Maintain GF Framework source, docs, tests, API surface, generated references, and maintenance tooling. Use when evaluating GF issue proposals, designing framework APIs, modifying addons/gf, tests/gf_core, docs/zh, API docs, tools or AI maintenance policy, or choosing GF-specific checks.
 ---
 
 # GF Framework Maintenance
 
 Use this skill as the default project workflow for GF Framework maintenance. It does not replace `AI_MAINTENANCE.md`, `CODING_STYLE.md`, or `API_SURFACE.md`; those files remain the authority.
+
+## Framework API Design
+
+Choose the contract you would recommend to a new GF project today. When a clearer design changes a signature, default, or result shape, adopt it and migrate the affected repository callers, examples, and tests together. Retire aliases, wrappers, switches, and parallel entry points whose sole purpose is accepting the superseded calls. Document migrations and select the release line under the [public API change policy](../../../AI_MAINTENANCE.md#公开-api-变更).
+
+Apply the relevant [architecture design principles](../../../docs/maintainers/architecture-principles.md) when choosing a framework contract.
 
 ## Start
 

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFProjectLayoutAnalyzer" path="addons/gf/tools/project_layout/gf_project_layout_analyzer.gd" module="tools" extends="RefCounted" classDigest="9afb87a292d9c8d13753dda933cb79fd4d1541ce5a7213bafb7679a40f6b3e30">
+<class name="GFProjectLayoutAnalyzer" path="addons/gf/tools/project_layout/gf_project_layout_analyzer.gd" module="tools" extends="RefCounted" classDigest="1a5da6b44df5628093297634605919b27f11da68107b700567d6db69f4565998">
 	<description>GFProjectLayoutAnalyzer: 只读的项目结构分析器。
 捕获项目目录库存，并按可选 profile 分析目录分区、Feature 模块契约、命名、生成物边界和大桶目录增长。
 所有公开操作都只读取项目；该类型不会创建、移动、删除或改写任何项目文件。
@@ -122,16 +122,16 @@ schema_version、kind、root_path、scope、complete、capture_status、files �
 		</member>
 		<member kind="method" name="analyze_change_impact">
 			<signature>func analyze_change_impact(analysis: Dictionary, change: Dictionary) -&gt; Dictionary:</signature>
-			<description>在冻结分析图上模拟 move、rename 或 delete 的影响。
+			<description>在冻结分析图上模拟 move 或 delete 的影响。
 该方法只返回影响状态和 blocker，不执行变更。依赖覆盖不完整时必须返回 unknown，
 不能把“没有观察到引用”解释成安全。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">analysis: 本类型生成的项目结构分析报告。</tag>
-				<tag name="param">change: Dictionary，包含 kind、source_path，move/rename 还需 target_path。</tag>
+				<tag name="param">change: Dictionary，包含 kind、source_path，move 还需 target_path。</tag>
 				<tag name="return">只读影响报告，status 为 safe、unsafe 或 unknown。</tag>
 				<tag name="schema">analysis: Dictionary，必须是本类型生成并通过闭合 analysis/graph contract 的完整 project_layout_analysis 报告，不能手工拼装字段子集。</tag>
-				<tag name="schema">change: Dictionary，字段闭集为 kind、source_path 和 target_path；kind 只能是 delete、move 或 rename。</tag>
+				<tag name="schema">change: Dictionary，字段闭集为 kind、source_path 和 target_path；kind 只能是 delete 或 move。</tag>
 				<tag name="schema">return: Dictionary，精确包含 schema_version、kind、complete、status、source_analysis_digest、change、affected_node_ids、blockers、evidence_ids、issues 和 effects；effects 精确包含 writes_project=false。</tag>
 				<tag name="since">11.0.0</tag>
 			</tags>

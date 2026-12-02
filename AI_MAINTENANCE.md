@@ -9,7 +9,7 @@ Project Layout 的唯一 GDScript 权威、隔离原生验收与维护传输预�
 - 冻结 Git 子环境时必须先删除全部继承的 `GIT_*`，再只写入中央受管的六个策略值；不得让 `GIT_DIR`、`GIT_WORK_TREE`、replacement refs、config、prompt、lock 或 locale 通过 ambient 进程状态重新取得仓库选择权。
 - 文件优先按 UTF-8 读取和输出。
 - GDScript 代码必须遵循 `CODING_STYLE.md`，包括文件结构、注释、类型提示、格式、编码和换行。
-- 除非维护者明确批准破坏性升级，否则 GF 当前稳定主版本线保持向后兼容。
+- 设计框架 API 时，以新项目的使用需求和长期维护成本确定契约。调用迁移和稳定补丁的版本规则见[公开 API 变更](#公开-api-变更)。
 - 文档修改要小而聚焦。概念属于哪个页面，就优先补哪个页面，不要把同一段解释散落到多个地方。
 - 不要修改 vendored `addons/gut/**`，除非任务明确要求处理 GUT。
 - 不要提交临时分析、任务草稿、本地生成的临时上下文文件、调试报告或 AI 会话记录。
@@ -168,6 +168,8 @@ addons/gf/kernel <- addons/gf/standard <- addons/gf/extensions
 
 ### 公开 API 变更
 
+评估提案或重构接口时，先确定今天会向新项目推荐的入口、参数、默认值和返回结构。旧调用方式妨碍更清晰的设计时，直接替换，在同一变更中迁移仓内调用方、示例和测试。清理仅为旧写法保留的别名、包装方法和兼容开关。每个保留的入口都应有独立的当前用途。
+
 公开兼容契约包括 `class_name`、信号、导出变量、公共变量、枚举、公共方法、Resource 字段、ProjectSettings 项、存档格式、extension/content-package ID 与 schema、CLI/JSON/网络协议、最低 Godot/平台支持范围，以及已文档化或可被正常项目依赖的默认值、错误、顺序和生命周期行为。版本判断必须按消费者是否需要迁移，而不是按 diff 行数、实现难度或内部重构规模。
 
 新增或修改公开 API 后，检查：
@@ -185,10 +187,7 @@ addons/gf/kernel <- addons/gf/standard <- addons/gf/extensions
 - 对应文档页面。
 - `docs/zh/changelog.md` 的 `API Changes` 与 `Migration Guide`。
 
-移除公开 API 或改变默认行为时：
-
-- 当前稳定主版本线默认不做，除非维护者明确批准。
-- 一旦批准，应说明为什么破坏兼容，并按 SemVer 的下一个主版本处理。
+已发布的调用需要迁移时，在迁移说明中给出变更原因和对应的新写法。涉及存档或对外协议时，另行说明已有数据或协议的迁移方式。破坏性变更随 `develop` 的下一主版本交付，稳定补丁遵循已发布契约。具体流程见[分支与发布流程](docs/maintainers/branch-workflow.md)。
 
 ### 纯文档变更
 
@@ -218,7 +217,7 @@ addons/gf/kernel <- addons/gf/standard <- addons/gf/extensions
 
 - 功能开发、修复或文档补充过程中，如果需要记录发布说明，先写入 `docs/zh/changelog.md` 的 `[未发布]` 小节。进入下一开发版本时，如果当前页仍是上一正式版本段，应在同一次修改中删除该正式段并创建唯一的 `[未发布]`；历史由不可变 tag 与 GitHub Release 保存，不得把旧正式段留在开发态工作树中。
 - 在用户确认本轮修改没有问题之前，不要把 `[未发布]` 改成具体版本号，也不要更新 `addons/gf/plugin.cfg`、`ASSET_LIBRARY.md` 或 `ASSET_STORE.md` 的版本号。
-- 用户确认进入发布或提交阶段后，根据实际变更确定 SemVer 版本号：兼容 bug 修复或小型加固用 patch；向后兼容的新公开 API、设置或功能通常用 minor；破坏兼容只允许在用户明确批准后按 major 处理。
+- 用户确认进入发布或提交阶段后，按实际消费者影响确定 SemVer 版本号。兼容的缺陷修复或小型加固用 patch，兼容的新公开 API、设置或功能通常用 minor，破坏已发布契约的变更用 major。正式大版本的发布由维护者明确批准。
 - 版本号只表达兼容性，不表达提交频率、代码量或风险；不得因为 minor/patch 数字较大、开发时间较长或内部改动很多而机械提升 major。`8.10.0` 是正常版本。风险等级独立决定验证范围：高风险并发、持久化、包事务或生命周期修复即使是 patch，也必须运行相应 full/release gate。
 - 切换后，兼容新能力与破坏性变更都进入 `develop` 的下一大版本。稳定线只累计兼容修复，从当前正式 tag 创建 `hotfix/<version>`，通过 PR 进入 `main` 的下一 patch。
 - 用内部 `release/<version>` PR 提升正式大版本，并在发布短分支结合当前 `main` 与 `develop`。大版本发布后，从 `develop` 提交 `chore/start-<version>`，更新下一大版本身份，并以实际发布的 tag 和提交固定 API 基线。补丁发布保留正在进行的开发周期。以[分支与发布流程](docs/maintainers/branch-workflow.md)为准。

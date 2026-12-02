@@ -20,11 +20,7 @@ const _CHANGE_FIELDS: PackedStringArray = [
 ## [br]
 ## @api private
 ## [br]
-const _CHANGE_KINDS: PackedStringArray = [
-	"delete",
-	"move",
-	"rename",
-]
+const _CHANGE_KINDS: PackedStringArray = ["delete", "move",]
 
 ## change 字典允许的最大字段数。
 ## [br]
@@ -95,7 +91,7 @@ const _INDEX_FIELDS: PackedStringArray = [
 ## [br]
 ## @param change: 待模拟的 data-only 变更。
 ## [br]
-## @schema change: Dictionary，字段闭集为 kind、source_path 和 target_path；kind 属于 delete、move、rename。
+## @schema change: Dictionary，字段闭集为 kind、source_path 和 target_path；kind 属于 delete、move。
 ## [br]
 ## @return: 只读影响报告，status 属于 safe、unsafe、unknown。
 ## [br]
@@ -131,7 +127,7 @@ func analyze_change(analysis: Dictionary, change: Dictionary) -> Dictionary:
 ## [br]
 ## @param change: 待模拟的 data-only 变更。
 ## [br]
-## @schema change: Dictionary，字段闭集为 kind、source_path 和 target_path；kind 属于 delete、move、rename。
+## @schema change: Dictionary，字段闭集为 kind、source_path 和 target_path；kind 属于 delete、move。
 ## [br]
 ## @param checkpoint: 可选协作式工作检查；有效时接收本批正整数 work_units 并返回 bool。
 ## [br]
@@ -429,7 +425,7 @@ func _change_is_intrinsically_admissible(change: Dictionary) -> bool:
 	return true
 
 
-## 校验 delete、move、rename 及规范相对路径，移动和改名必须有非根目标；问题写入共享结果，仍返回固定形状供调用方判断。
+## 校验 delete、move 及规范相对路径，移动和改名必须有非根目标；问题写入共享结果，仍返回固定形状供调用方判断。
 ## [br]
 ## @api private
 func _normalize_change(change: Dictionary, result: Dictionary) -> Dictionary:
@@ -453,7 +449,7 @@ func _normalize_change(change: Dictionary, result: Dictionary) -> Dictionary:
 		_add_issue(
 			result,
 			"unsupported_change_kind",
-			"change.kind 必须是 delete、move 或 rename。"
+			"change.kind 必须是 delete 或 move。"
 		)
 	var source_path: String = _canonical_relative_path(_get_string(change, "source_path"))
 	if source_path.is_empty():
@@ -463,7 +459,7 @@ func _normalize_change(change: Dictionary, result: Dictionary) -> Dictionary:
 			"source_path 必须是规范项目相对路径。"
 		)
 	var target_path: String = ""
-	if change_kind == "move" or change_kind == "rename":
+	if change_kind == "move":
 		target_path = _canonical_relative_path(_get_string(change, "target_path"))
 		if target_path.is_empty() or target_path == ".":
 			_add_issue(

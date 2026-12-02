@@ -28,16 +28,11 @@ const _BRANCH_CONFIGURATION_SIGNATURE_KEY: String = "branch_configuration_signat
 
 # --- 导出变量 ---
 
-## 当前动作触发前必须依次开始的动作列表。
+## 可替代的完整按键序列。留空表示无需前置按键，填写的分支必须包含有效步骤。
 ## [br]
 ## @api public
 ## [br]
-## @schema required_action_ids: Array[StringName] of action ids that must start in order before this trigger can fire.
-@export var required_action_ids: Array[StringName] = []
-
-## 可选输入序列分支。非空时优先使用分支配置，required_action_ids 保持兼容旧资源。
-## [br]
-## @api public
+## @since unreleased
 @export var branches: Array[GFInputSequenceBranch] = []
 
 ## 相邻步骤允许的最大间隔。小于等于 0 表示不限制。
@@ -55,21 +50,6 @@ const _BRANCH_CONFIGURATION_SIGNATURE_KEY: String = "branch_configuration_signat
 ## [br]
 ## @since 11.0.0
 @export var player_scoped: bool = true
-
-
-# --- 私有变量 ---
-
-## 从兼容字段 required_action_ids 构建的单分支缓存。
-## [br]
-## @api private
-## [br]
-var _required_branch_cache: Array[GFInputSequenceBranch] = []
-
-## 缓存对应的动作 ID 与间隔配置签名。
-## [br]
-## @api private
-## [br]
-var _required_branch_cache_signature: String = ""
 
 
 # --- 公共方法 ---
@@ -141,7 +121,7 @@ func update(
 	var effective_branches: Array[GFInputSequenceBranch] = _get_effective_branches()
 	_ensure_branch_configuration_state(state, effective_branches)
 	if effective_branches.is_empty():
-		return TriggerState.TRIGGERED if raw_active else TriggerState.INACTIVE
+		return TriggerState.TRIGGERED if branches.is_empty() and raw_active else TriggerState.INACTIVE
 
 	_advance_branches(
 		state,
@@ -157,7 +137,7 @@ func update(
 
 # --- 私有/辅助方法 ---
 
-## 过滤出有效的显式分支；没有有效显式分支时，将兼容字段 required_action_ids 转为单分支。
+## 仅将完整有效的分支交给匹配器。
 ## [br]
 ## @api private
 ## [br]
@@ -166,11 +146,7 @@ func _get_effective_branches() -> Array[GFInputSequenceBranch]:
 	for branch: GFInputSequenceBranch in branches:
 		if branch != null and branch.is_valid_branch():
 			result.append(branch)
-	if not result.is_empty():
-		return result
-	if required_action_ids.is_empty():
-		return result
-	return _get_required_action_branches()
+	return result
 
 
 ## 验证运行时查询能力和玩家协议后，为每个有效分支取得状态并推进其序列。
@@ -210,40 +186,6 @@ func _advance_branches(
 		)
 
 
-## 按动作列表和默认间隔签名缓存兼容分支；配置变化或缓存为空时重新构建。
-## [br]
-## @api private
-## [br]
-func _get_required_action_branches() -> Array[GFInputSequenceBranch]:
-	var signature: String = _make_required_action_signature()
-	if _required_branch_cache_signature != signature or _required_branch_cache.is_empty():
-		_required_branch_cache_signature = signature
-		_required_branch_cache.clear()
-		_required_branch_cache.append(GFInputSequenceBranch.from_action_ids(required_action_ids, max_gap_seconds))
-	var result: Array[GFInputSequenceBranch] = []
-	for branch: GFInputSequenceBranch in _required_branch_cache:
-		result.append(branch)
-	return result
-
-
-## 将默认间隔和 required_action_ids 依次编码为兼容分支缓存签名。
-## [br]
-## @api private
-## [br]
-func _make_required_action_signature() -> String:
-	var parts: PackedStringArray = PackedStringArray()
-	_append_signature_part(
-		parts,
-		str(max_gap_seconds)
-	)
-	for action_id: StringName in required_action_ids:
-		_append_signature_part(
-			parts,
-			String(action_id)
-		)
-	return "|".join(parts)
-
-
 ## 将字符串长度和值追加为一个带长度前缀的签名片段。
 ## [br]
 ## @api private
@@ -278,7 +220,7 @@ func _make_branch_configuration_signature(effective_branches: Array[GFInputSeque
 			parts,
 			str(branch.max_gap_seconds)
 		)
-		var steps: Array[GFInputSequenceStep] = _get_valid_steps(branch)
+		var steps: Array[GFInputSequenceStep] = branch.steps
 		_append_signature_part(
 			parts,
 			str(steps.size())
@@ -338,7 +280,7 @@ func _advance_branch(
 		return
 
 	var sequence_index: int = _get_branch_sequence_index(branch_state)
-	var steps: Array[GFInputSequenceStep] = _get_valid_steps(branch)
+	var steps: Array[GFInputSequenceStep] = branch.steps
 	if sequence_index >= steps.size():
 		branch_state["completed"] = true
 		return
@@ -392,7 +334,7 @@ func _advance_step(
 	player_index: int
 ) -> bool:
 	if step == null or step.action_id == &"":
-		return true
+		return false
 
 	var is_active: bool = _is_action_active(
 		input_runtime,
@@ -581,20 +523,6 @@ func _resolve_completed_gap_seconds(branch: GFInputSequenceBranch) -> float:
 	if branch != null and branch.max_gap_seconds >= 0.0:
 		return branch.max_gap_seconds
 	return max_gap_seconds
-
-
-## 返回分支中非空且 action_id 非空的步骤。
-## [br]
-## @api private
-## [br]
-func _get_valid_steps(branch: GFInputSequenceBranch) -> Array[GFInputSequenceStep]:
-	var result: Array[GFInputSequenceStep] = []
-	if branch == null:
-		return result
-	for step: GFInputSequenceStep in branch.steps:
-		if step != null and step.action_id != &"":
-			result.append(step)
-	return result
 
 
 ## 将 branch_states 数量调整到分支数，填补或替换无效项并返回类型化字典数组。

@@ -79,7 +79,7 @@
 | 方法 | [`get_event_debug_stats`](#member-gfarchitecture-methods-get_event_debug_stats) | `func get_event_debug_stats() -> Dictionary:` |
 | 方法 | [`get_event_listener_diagnostics`](#member-gfarchitecture-methods-get_event_listener_diagnostics) | `func get_event_listener_diagnostics(options: Dictionary = {}) -> Dictionary:` |
 | 方法 | [`compact_event_listeners`](#member-gfarchitecture-methods-compact_event_listeners) | `func compact_event_listeners() -> int:` |
-| 方法 | [`configure_event_debugging`](#member-gfarchitecture-methods-configure_event_debugging) | `func configure_event_debugging( max_dispatch_depth: int = GFTypeEventSystem.DEFAULT_MAX_DISPATCH_DEPTH, trace_enabled: bool = false, max_trace_entries: int = 64 ) -> void:` |
+| 方法 | [`configure_event_debugging`](#member-gfarchitecture-methods-configure_event_debugging) | `func configure_event_debugging(options: Dictionary) -> bool:` |
 | 方法 | [`get_event_dispatch_trace`](#member-gfarchitecture-methods-get_event_dispatch_trace) | `func get_event_dispatch_trace() -> Array[Dictionary]:` |
 | 方法 | [`clear_event_dispatch_trace`](#member-gfarchitecture-methods-clear_event_dispatch_trace) | `func clear_event_dispatch_trace() -> void:` |
 | 方法 | [`register_system`](#member-gfarchitecture-methods-register_system) | `func register_system(script_cls: Script, instance: Object) -> bool:` |
@@ -1291,20 +1291,25 @@ func compact_event_listeners() -> int:
 ### `configure_event_debugging`
 
 - API：`public`
+- 首次版本：`unreleased`
 
 ```gdscript
-func configure_event_debugging( max_dispatch_depth: int = GFTypeEventSystem.DEFAULT_MAX_DISPATCH_DEPTH, trace_enabled: bool = false, max_trace_entries: int = 64 ) -> void:
+func configure_event_debugging(options: Dictionary) -> bool:
 ```
 
-配置事件系统调试与保护选项。
+修改明确指定的事件调试选项，保留其他设置与追踪记录。
 
 参数：
 
 | 名称 | 说明 |
 |---|---|
-| `max_dispatch_depth` | 最大嵌套派发深度；小于等于 0 表示不限制。 |
-| `trace_enabled` | 是否记录派发追踪。 |
-| `max_trace_entries` | 最多保留的追踪条目数。 |
+| `options` | 本次需要修改的字段。 |
+
+返回：全部选项均有效且已应用时返回 true。
+
+结构：
+
+- `options`: Dictionary with optional integer max_dispatch_depth, boolean trace_enabled and non-negative integer max_trace_entries.
 
 <a id="member-gfarchitecture-methods-get_event_dispatch_trace"></a>
 

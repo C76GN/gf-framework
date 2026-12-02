@@ -29,3 +29,5 @@ Check that reusable framework mechanisms retain focused regression coverage, con
 ## Architecture
 
 Use GF language first. Check whether new modules deepen an interface or just pass complexity around. Watch for weak seams, unnecessary adapters, hidden cross-layer dependencies, and extension-to-extension coupling.
+
+Review the proposed design against the applicable [architecture design principles](../../../../docs/maintainers/architecture-principles.md).

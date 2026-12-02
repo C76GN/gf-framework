@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFAsyncBatch" path="addons/gf/standard/utilities/io/gf_async_batch.gd" module="standard" extends="RefCounted" classDigest="68ff112db1a0b97ad2e3840a93543f1e97b51ef94e99091049ddc35daa8fa87a">
+<class name="GFAsyncBatch" path="addons/gf/standard/utilities/io/gf_async_batch.gd" module="standard" extends="RefCounted" classDigest="e6a4afe744f568cbaad6ab6d9a647bdbc9d1115b2df9e1a5f17d83a603c389a2">
 	<description>GFAsyncBatch: 通用异步结果批处理器。
 用于等待一组 [GFHttpResponse] 或手动标记的异步条目，并统一汇总成功、失败、
 取消、超时和首个完成项。它不负责调度具体任务，只观察任务何时进入终态。</description>
@@ -69,7 +69,7 @@
 	<enums>
 		<member kind="enum" name="CompletionPolicy">
 			<signature>enum CompletionPolicy {
-	## 所有条目都成功时批处理成功；失败或取消可按 fail_fast 提前结束。
+	## 所有条目都成功时批处理成功，出现失败或取消即结束。
 	ALL,
 	## 任一条目成功时批处理成功；所有条目都失败或取消时批处理失败。
 	ANY,
@@ -103,16 +103,8 @@
 	<constants />
 	<properties>
 		<member kind="property" name="completion_policy">
-			<signature>var completion_policy: CompletionPolicy = CompletionPolicy.ALL</signature>
+			<signature>var completion_policy: CompletionPolicy = CompletionPolicy.ALL:</signature>
 			<description>批处理完成策略。</description>
-			<tags>
-				<tag name="api">public</tag>
-				<tag name="since">7.0.0</tag>
-			</tags>
-		</member>
-		<member kind="property" name="fail_fast">
-			<signature>var fail_fast: bool = true</signature>
-			<description>ALL / ANY 策略遇到失败或取消时是否提前结束。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="since">7.0.0</tag>

@@ -2178,7 +2178,7 @@ func _encode_report(report: Dictionary) -> Dictionary:
 	return GFReportValueCodec.to_report_dictionary(
 		report,
 		GFReportValueCodec.make_redaction_options(
-			GFReportValueCodec.REDACTION_PROFILE_PUBLIC,
+			GFReportValueCodec.REDACTION_PROFILE_PRIVACY,
 			{ "path_redaction": "none", "include_resource_path": true, }
 		)
 	)

@@ -473,9 +473,9 @@ func test_utility_persists_global_shader_parameter_definition_without_saving_by_
 		GFVariantData.get_option_bool(report, "project_settings_saved"),
 		"默认不应保存 project.godot。"
 	)
-	assert_false(
+	assert_true(
 		utility.has_global_parameter(parameter_name),
-		"has_global_parameter 只表示当前 live 参数。"
+		"名称列表包含已声明的参数。"
 	)
 	assert_false(
 		utility.has_global_parameter_live(parameter_name),

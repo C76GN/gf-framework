@@ -15,7 +15,7 @@
 ```gdscript
 var sync_channel := GFNetworkChannel.new()
 sync_channel.channel_id = GFNetworkSyncCoordinator.DEFAULT_CHANNEL_ID
-sync_channel.reliable = true
+sync_channel.transfer_mode = MultiplayerPeer.TRANSFER_MODE_RELIABLE
 sync_channel.max_packet_size = 80 * 1024
 network.register_channel(sync_channel)
 

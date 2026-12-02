@@ -82,7 +82,7 @@ movement.easing_curve = easing
 
 ## 标记点与恢复
 
-`create_action(target)` 会生成 `GFConfiguredTweenAction`，由它在执行时创建 Tween、追加步骤，并返回 `GFVisualAction` 的动作完成信号。
+`create_action(target)` 会生成 `GFConfiguredTweenAction`，由它在执行时创建 Tween、追加步骤，并返回本次 Tween 的 `GFActionExecution`。
 
 步骤设置 `marker_id` 后，动作会在对应步骤结束时发出 `marker_reached(marker_id, step_index, target)`。标记回调与对应属性 Tweener 位于同一调度组，不会让后续 `parallel = true` 步骤退化为串行。项目可以把它用于通用时间点通知，而不需要把动画资源绑定到具体业务回调。
 
@@ -205,7 +205,7 @@ func _exit_tree() -> void:
 	_hover_action = null
 ```
 
-接管发生在 `execute()`，不是创建或入队时。若新动作排在串行等待队列后，它仍会等待轮到自己；需要即时响应时可直接执行，或采用 fire-and-forget / 并发的命名队列。
+接管发生在 `execute()`，不是创建或入队时。若新动作排在串行等待队列后，它仍会等待轮到自己；需要即时响应时可直接执行，或采用 启动后继续 / 并发的命名队列。
 
 冲突按目标身份和顶层属性判定：`position`、`position:x`、`position:y` 相互冲突；`modulate` 与 `modulate:a` 相互冲突。Node2D、Node3D 的 `rotation` 与 `rotation_degrees` 归为同一属性；其他别名不推断，因此作用域不会自动识别不同动作中的 `global_position` 与 `position` 关系。
 

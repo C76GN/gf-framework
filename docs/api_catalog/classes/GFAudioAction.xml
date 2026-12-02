@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFAudioAction" path="addons/gf/extensions/action_queue/actions/gf_audio_action.gd" module="extensions/action_queue" extends="GFVisualAction" classDigest="86563396ae935a60b9a5bd8d6b3c9cbbde276eb279fc6513434585fe6de05a5d">
+<class name="GFAudioAction" path="addons/gf/extensions/action_queue/actions/gf_audio_action.gd" module="extensions/action_queue" extends="GFVisualAction" classDigest="92f3d2e5f0b0b52c51d8786820acbed0b10b26e97cfea359cb94b93cdce3fdcc">
 	<description>GFAudioAction: 将一次 SFX 播放包装为视觉队列动作。
 音效通常不应该阻塞表现队列，因此默认使用 fire-and-forget 完成模式。</description>
 	<tags>
@@ -42,12 +42,12 @@
 	</properties>
 	<methods>
 		<member kind="method" name="execute">
-			<signature>func execute() -&gt; Variant:</signature>
+			<signature>func execute() -&gt; GFActionExecution:</signature>
 			<description>执行动作并通过 GFAudioUtility 播放一次 SFX。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="return">始终返回 null，避免阻塞表现队列。</tag>
-				<tag name="schema">return: Variant，始终为 null。</tag>
+				<tag name="return">音频服务成功受理播放请求时成功，拒绝时包含原因。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 	</methods>

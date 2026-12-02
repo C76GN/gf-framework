@@ -6,10 +6,10 @@
 
 | 类别 | 类 | 成员 | 方法 |
 |---|---:|---:|---:|
-| [运行时服务](#category-runtime_service) | 202 | 3568 | 2439 |
-| [协议与扩展点](#category-protocol) | 30 | 375 | 303 |
-| [资源定义](#category-resource_definition) | 123 | 1600 | 804 |
-| [运行时句柄](#category-runtime_handle) | 65 | 1026 | 678 |
+| [运行时服务](#category-runtime_service) | 203 | 3573 | 2446 |
+| [协议与扩展点](#category-protocol) | 30 | 376 | 304 |
+| [资源定义](#category-resource_definition) | 123 | 1599 | 804 |
+| [运行时句柄](#category-runtime_handle) | 66 | 1028 | 681 |
 | [值对象](#category-value_object) | 73 | 1121 | 759 |
 | [领域模型](#category-domain_model) | 4 | 61 | 42 |
 | [事件契约](#category-event_contract) | 6 | 61 | 23 |
@@ -186,6 +186,7 @@
 | [`GFStorageSyncUtility`](classes/GFStorageSyncUtility.md#gfstoragesyncutility) | `GFUtility` | `addons/gf/standard/utilities/storage/gf_storage_sync_utility.gd` |
 | [`GFStorageTransfer`](classes/GFStorageTransfer.md#gfstoragetransfer) | `GFUtility` | `addons/gf/standard/utilities/storage/gf_storage_transfer.gd` |
 | [`GFStorageUtility`](classes/GFStorageUtility.md#gfstorageutility) | `GFUtility` | `addons/gf/standard/utilities/storage/gf_storage_utility.gd` |
+| [`GFSummaryCatalog`](classes/GFSummaryCatalog.md#gfsummarycatalog) | `RefCounted` | `addons/gf/standard/utilities/storage/gf_summary_catalog.gd` |
 | [`GFSupportReportUtility`](classes/GFSupportReportUtility.md#gfsupportreportutility) | `GFUtility` | `addons/gf/standard/utilities/debug/gf_support_report_utility.gd` |
 | [`GFSupportReportWorkflow`](classes/GFSupportReportWorkflow.md#gfsupportreportworkflow) | `GFUtility` | `addons/gf/standard/utilities/debug/gf_support_report_workflow.gd` |
 | [`GFSurfaceScatterSampler3D`](classes/GFSurfaceScatterSampler3D.md#gfsurfacescattersampler3d) | `RefCounted` | `addons/gf/standard/foundation/math/gf_surface_scatter_sampler_3d.gd` |
@@ -456,6 +457,7 @@
 | [`GFStorageOwnedRead`](classes/GFStorageOwnedRead.md#gfstorageownedread) | `RefCounted` | `addons/gf/standard/utilities/storage/gf_storage_owned_read.gd` |
 | [`GFStoragePayloadTransfer`](classes/GFStoragePayloadTransfer.md#gfstoragepayloadtransfer) | `RefCounted` | `addons/gf/standard/utilities/storage/gf_storage_payload_transfer.gd` |
 | [`GFStorageSyncOperation`](classes/GFStorageSyncOperation.md#gfstoragesyncoperation) | `RefCounted` | `addons/gf/standard/utilities/storage/gf_storage_sync_operation.gd` |
+| [`GFSummaryCatalogListing`](classes/GFSummaryCatalogListing.md#gfsummarycataloglisting) | `RefCounted` | `addons/gf/standard/utilities/storage/gf_summary_catalog_listing.gd` |
 | [`GFTextGenerationContext`](classes/GFTextGenerationContext.md#gftextgenerationcontext) | `RefCounted` | `addons/gf/standard/foundation/text/gf_text_generation_context.gd` |
 | [`GFTimeoutController`](classes/GFTimeoutController.md#gftimeoutcontroller) | `RefCounted` | `addons/gf/standard/common/gf_timeout_controller.gd` |
 | [`GFTouchControl2D`](classes/GFTouchControl2D.md#gftouchcontrol2d) | `Node2D` | `addons/gf/standard/input/touch/gf_touch_control_2d.gd` |

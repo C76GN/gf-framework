@@ -43,10 +43,10 @@ signal ended(reason: GFUIMotionBinding.EndReason)
 
 # --- 常量 ---
 
-## 统一适配外部动作完成信号携带的参数。
+## 与队列共用动作启动校验和每次执行的唯一身份。
 ## [br]
 ## @api private
-const _WAIT = preload("res://addons/gf/standard/common/gf_async_wait_support.gd")
+const _ACTION_STEP_RUN = preload("res://addons/gf/extensions/action_queue/core/gf_action_step_run.gd")
 
 ## 每个实际目标共享一个弱引用替换作用域，空作用域随最后一个租约释放。
 ## [br]
@@ -826,26 +826,31 @@ func _dispatch(seconds: float) -> void:
 				return
 			lane._triggered = true
 			var action: GFVisualAction = lane._binding.action if lane._binding != null else null
-			if action != null and action.can_execute():
-				var result: Variant = action.execute()
-				var completion: Signal
-				if result is Signal:
-					completion = result
-				if not completion.is_null():
+			if action != null:
+				var execution: GFActionExecution = _ACTION_STEP_RUN.launch(
+					action,
+					null,
+					Callable(),
+					false
+				)
+				if execution.is_failed() or execution.is_cancelled():
+					_cancel_pending = true
+					return
+				if _cancel_pending or lane._retired:
+					execution.request_cancel(&"replaced")
+					return
+				if execution.is_pending():
 					lane._action_running = true
-					lane._completion = completion
-					lane._on_completion = _WAIT.make_signal_resume_callable(
-						completion,
-						_disarm_action.bind(lane)
-					)
-					var _connected: int = lane._completion.connect(lane._on_completion)
+					lane._execution = execution
+					lane._completion = execution.completed
+					lane._on_completion = _on_action_settled.bind(lane)
+					var _connected: Error = lane._completion.connect(lane._on_completion) as Error
 			if not lane._cue.is_empty() and not _cancel_pending:
 				cue_reached.emit(lane._cue, lane._target)
 		if _cancel_pending:
 			return
 		if lane._action_running and seconds >= lane._start + lane._span:
-			_disarm_action(lane)
-			lane._binding.action.finish()
+			lane._execution.request_finish()
 		if _cancel_pending:
 			return
 	if not _arrived and seconds >= _arrival:
@@ -861,6 +866,7 @@ func _disarm_action(lane: _Lane) -> void:
 	if not lane._completion.is_null() and lane._completion.is_connected(lane._on_completion):
 		lane._completion.disconnect(lane._on_completion)
 	lane._completion = Signal()
+	lane._execution = null
 	lane._on_completion = Callable()
 
 
@@ -917,14 +923,15 @@ func _release_lane(lane: _Lane, reason: GFUIMotionBinding.EndReason) -> void:
 	lane._nodes.clear()
 	if lane._binding != null:
 		if lane._action_running:
+			var execution: GFActionExecution = lane._execution
 			_disarm_action(lane)
 			var stop: Callable = lane._pose_stop() if reason == GFUIMotionBinding.EndReason.REPLACED else Callable()
 			if stop.is_valid():
 				stop.call()
 			elif reason in [GFUIMotionBinding.EndReason.CANCELLED, GFUIMotionBinding.EndReason.REPLACED]:
-				lane._binding.action.cancel()
+				execution.request_cancel(&"retired")
 			else:
-				lane._binding.action.finish()
+				execution.request_finish()
 		if is_instance_valid(lane._target) and lane._binding.release.is_valid():
 			lane._binding.release.call(reason)
 		lane._binding = null
@@ -976,9 +983,9 @@ func _control_actions(paused: bool) -> void:
 	for lane: _Lane in _lanes:
 		if lane._action_running:
 			if paused:
-				lane._binding.action.pause()
+				lane._execution.request_pause()
 			else:
-				lane._binding.action.resume()
+				lane._execution.request_resume()
 		if _cancel_pending:
 			break
 	if _cancel_pending:
@@ -987,6 +994,17 @@ func _control_actions(paused: bool) -> void:
 
 
 # --- 信号处理函数 ---
+
+## 完成通知到达后复核本次执行，失败或取消会停止后续轨道启动。
+## [br]
+## @api private
+func _on_action_settled(completion: GFAsyncCompletion, lane: _Lane) -> void:
+	if lane._execution != completion:
+		return
+	_disarm_action(lane)
+	if not completion.is_successful():
+		cancel()
+
 
 ## 已用完的节点可先退出，仍在使用的目标提前退出则中断会话。
 ## [br]
@@ -1131,7 +1149,12 @@ class _Lane extends RefCounted:
 	## @api private
 	var _action_running: bool = false
 
-	## 项目本次执行返回的完成信号。
+	## 项目本次执行返回的独立句柄。
+	## [br]
+	## @api private
+	var _execution: GFActionExecution
+
+	## 用来解除本次结果订阅的通知。
 	## [br]
 	## @api private
 	var _completion: Signal

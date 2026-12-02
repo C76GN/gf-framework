@@ -3805,7 +3805,7 @@ func test_network_channel_controls_send_options() -> void:
 	var channel: GFNetworkChannel = GFNetworkChannel.new()
 	channel.channel_id = &"state"
 	channel.transfer_channel = 2
-	channel.reliable = false
+	channel.transfer_mode = MultiplayerPeer.TRANSFER_MODE_UNRELIABLE
 	utility.register_channel(channel)
 
 	var error: Error = utility.send_message_on_channel(
@@ -3825,12 +3825,13 @@ func test_network_channel_controls_send_options() -> void:
 		2,
 		"通道编号应写入后端发送选项。"
 	)
-	assert_false(
-		GFVariantData.get_option_bool(
+	assert_eq(
+		GFVariantData.get_option_int(
 			backend.sent_options,
-			"reliable",
-			true
+			"transfer_mode",
+			-1
 		),
+		MultiplayerPeer.TRANSFER_MODE_UNRELIABLE,
 		"通道可靠性应写入后端发送选项。"
 	)
 	assert_eq(
@@ -3847,7 +3848,7 @@ func test_network_direct_send_applies_matching_channel_policy() -> void:
 	var channel: GFNetworkChannel = GFNetworkChannel.new()
 	channel.channel_id = &"state"
 	channel.transfer_channel = 2
-	channel.reliable = false
+	channel.transfer_mode = MultiplayerPeer.TRANSFER_MODE_UNRELIABLE
 	channel.max_packet_size = 8
 	utility.register_channel(channel)
 
@@ -3891,12 +3892,13 @@ func test_network_direct_send_applies_matching_channel_policy() -> void:
 		2,
 		"channel_id 命中时应合并通道发送选项。"
 	)
-	assert_false(
-		GFVariantData.get_option_bool(
+	assert_eq(
+		GFVariantData.get_option_int(
 			backend.sent_options,
-			"reliable",
-			true
+			"transfer_mode",
+			-1
 		),
+		MultiplayerPeer.TRANSFER_MODE_UNRELIABLE,
 		"direct send 应使用通道可靠性。"
 	)
 
@@ -3914,8 +3916,9 @@ func test_network_dirty_state_tracker_filters_priority_and_approximate_values() 
 	)
 	tracker.set_field_priority(&"position", GFNetworkDirtyStateTracker.Priority.REALTIME)
 	tracker.set_field_priority(&"hp", GFNetworkDirtyStateTracker.Priority.HIGH)
-	tracker.set_field_priority(&"spawn", GFNetworkDirtyStateTracker.Priority.SPAWN_ONLY)
-	tracker.set_field_priority(&"local_note", GFNetworkDirtyStateTracker.Priority.LOCAL_ONLY)
+	tracker.set_field_priority(&"spawn", GFNetworkDirtyStateTracker.Priority.HIGH)
+	tracker.set_field_scope(&"spawn", GFNetworkDirtyStateTracker.Scope.SPAWN_ONLY)
+	tracker.set_field_scope(&"local_note", GFNetworkDirtyStateTracker.Scope.LOCAL_ONLY)
 
 	var state: Dictionary = {
 		"position": Vector2(0.005, 0.0),
@@ -3932,7 +3935,10 @@ func test_network_dirty_state_tracker_filters_priority_and_approximate_values() 
 	)
 	var spawn_report: Dictionary = tracker.get_dirty_report(
 		state,
-		{ "include_spawn_only": true, }
+		{
+			"include_spawn_only": true,
+			"priorities": [GFNetworkDirtyStateTracker.Priority.HIGH],
+		}
 	)
 
 	assert_false(
@@ -5967,7 +5973,7 @@ func test_multiplayer_peer_backend_rejects_unsupported_send_features() -> void:
 		backend.send_bytes(
 			-1,
 			PackedByteArray([1]),
-			{ "reliable": true }
+			{ "transfer_mode": MultiplayerPeer.TRANSFER_MODE_RELIABLE }
 		),
 		ERR_UNAVAILABLE,
 		"不支持 transfer mode 的 Peer 必须明确拒绝可靠性覆盖。"
@@ -7877,3 +7883,49 @@ func _snapshot_from_dictionary(source: Dictionary, key: Variant) -> GFNetworkSna
 	if value is GFNetworkSnapshot:
 		return value
 	return null
+
+
+func test_network_transfer_mode_inherits_and_each_override_is_local() -> void:
+	var channel: GFNetworkChannel = GFNetworkChannel.new()
+	assert_false(channel.build_send_options().has("transfer_mode"))
+	channel.transfer_mode = MultiplayerPeer.TRANSFER_MODE_UNRELIABLE_ORDERED
+	assert_eq(
+		GFVariantData.get_option_int(
+			channel.build_send_options(),
+			"transfer_mode"
+		),
+		int(MultiplayerPeer.TRANSFER_MODE_UNRELIABLE_ORDERED)
+	)
+	var options: Dictionary = channel.build_send_options({ "transfer_mode": MultiplayerPeer.TRANSFER_MODE_UNRELIABLE })
+	assert_eq(
+		GFVariantData.get_option_int(options, "transfer_mode"),
+		int(MultiplayerPeer.TRANSFER_MODE_UNRELIABLE)
+	)
+	var peer: OfflineMultiplayerPeer = OfflineMultiplayerPeer.new()
+	var backend: GFMultiplayerPeerNetworkBackend = GFMultiplayerPeerNetworkBackend.new()
+	assert_eq(
+		backend.adopt_peer(
+			peer,
+			{ "ownership": GFMultiplayerPeerNetworkBackend.Ownership.BORROWED, "role": GFMultiplayerPeerNetworkBackend.Role.SERVER }
+		),
+		OK
+	)
+	peer.transfer_mode = MultiplayerPeer.TRANSFER_MODE_RELIABLE
+	assert_eq(
+		backend.send_bytes(
+			0,
+			PackedByteArray([1]),
+			options
+		),
+		OK
+	)
+	assert_eq(peer.transfer_mode, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
+	assert_eq(
+		backend.send_bytes(
+			0,
+			PackedByteArray([2])
+		),
+		OK
+	)
+	assert_eq(peer.transfer_mode, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
+	backend.disconnect_backend()

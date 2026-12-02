@@ -2486,15 +2486,10 @@ func _count_modals_in_layer(layer: int) -> int:
 ## [br]
 ## @api private
 func _normalize_panel_options(options: Dictionary, layer: int) -> Dictionary:
-	var is_modal: bool = GFVariantData.get_option_bool(
-		options,
-		"modal",
-		false
-	)
 	var mode: int = GFVariantData.get_option_int(
 		options,
 		"mode",
-		PanelMode.MODAL if is_modal else PanelMode.NORMAL
+		PanelMode.NORMAL
 	)
 	mode = clampi(
 		mode,

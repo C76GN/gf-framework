@@ -15,18 +15,8 @@
 
 | 类型 | 名称 | 签名 |
 |---|---|---|
-| 枚举 | [`Waveform`](#member-gfshakepreset-enums-waveform) | `enum Waveform` |
 | 属性 | [`duration_seconds`](#member-gfshakepreset-properties-duration_seconds) | `var duration_seconds: float = 0.25` |
-| 属性 | [`amplitude`](#member-gfshakepreset-properties-amplitude) | `var amplitude: float = 1.0` |
-| 属性 | [`frequency`](#member-gfshakepreset-properties-frequency) | `var frequency: float = 24.0` |
-| 属性 | [`waveform`](#member-gfshakepreset-properties-waveform) | `var waveform: Waveform = Waveform.NOISE` |
-| 属性 | [`position_axis`](#member-gfshakepreset-properties-position_axis) | `var position_axis: Vector3 = Vector3.ONE` |
-| 属性 | [`rotation_axis_degrees`](#member-gfshakepreset-properties-rotation_axis_degrees) | `var rotation_axis_degrees: Vector3 = Vector3.ZERO` |
-| 属性 | [`scale_axis`](#member-gfshakepreset-properties-scale_axis) | `var scale_axis: Vector3 = Vector3.ZERO` |
-| 属性 | [`decay_curve`](#member-gfshakepreset-properties-decay_curve) | `var decay_curve: Curve = null` |
-| 属性 | [`wave_curve`](#member-gfshakepreset-properties-wave_curve) | `var wave_curve: Curve = null` |
-| 属性 | [`sample_seed`](#member-gfshakepreset-properties-sample_seed) | `var sample_seed: int = 1` |
-| 属性 | [`tracks`](#member-gfshakepreset-properties-tracks) | `var tracks: Array[GFShakeTrack] = []` |
+| 属性 | [`tracks`](#member-gfshakepreset-properties-tracks) | `var tracks: Array[GFShakeTrack] = [GFShakeTrack.new()]` |
 | 方法 | [`get_duration_seconds`](#member-gfshakepreset-methods-get_duration_seconds) | `func get_duration_seconds() -> float:` |
 | 方法 | [`sample`](#member-gfshakepreset-methods-sample) | `func sample( elapsed_seconds: float, strength: float = 1.0, phase_offset: float = 0.0 ) -> Dictionary:` |
 | 方法 | [`sample_at_progress`](#member-gfshakepreset-methods-sample_at_progress) | `func sample_at_progress( progress: float, elapsed_seconds: float, strength: float = 1.0, phase_offset: float = 0.0 ) -> Dictionary:` |
@@ -35,30 +25,6 @@
 | 方法 | [`has_tracks`](#member-gfshakepreset-methods-has_tracks) | `func has_tracks() -> bool:` |
 | 方法 | [`zero_sample`](#member-gfshakepreset-methods-zero_sample) | `static func zero_sample() -> Dictionary:` |
 | 方法 | [`combine_samples`](#member-gfshakepreset-methods-combine_samples) | `static func combine_samples(samples: Array[Dictionary]) -> Dictionary:` |
-
-## 枚举
-
-<a id="member-gfshakepreset-enums-waveform"></a>
-
-### `Waveform`
-
-- API：`public`
-- 首次版本：`3.17.0`
-
-```gdscript
-enum Waveform {
-	## 正弦波，适合可预期的摆动。
-	SINE,
-	## 逐步随机值，适合冲击感。
-	RANDOM,
-	## 平滑随机值，适合持续扰动。
-	NOISE,
-	## 使用 wave_curve 采样，曲线值 0.5 表示零偏移。
-	CURVE,
-}
-```
-
-反馈采样波形。
 
 ## 属性
 
@@ -76,132 +42,6 @@ var duration_seconds: float = 0.25
 
 持续时间，单位秒。
 
-<a id="member-gfshakepreset-properties-amplitude"></a>
-
-### `amplitude`
-
-- API：`public`
-- 首次版本：`3.17.0`
-
-```gdscript
-@export_range(0.0, 1000.0, 0.001, "or_greater")
-var amplitude: float = 1.0
-```
-
-采样振幅倍率。
-
-<a id="member-gfshakepreset-properties-frequency"></a>
-
-### `frequency`
-
-- API：`public`
-- 首次版本：`3.17.0`
-
-```gdscript
-@export_range(0.0, 240.0, 0.001, "or_greater")
-var frequency: float = 24.0
-```
-
-每秒采样频率。
-
-<a id="member-gfshakepreset-properties-waveform"></a>
-
-### `waveform`
-
-- API：`public`
-- 首次版本：`3.17.0`
-
-```gdscript
-@export
-var waveform: Waveform = Waveform.NOISE
-```
-
-波形类型。
-
-<a id="member-gfshakepreset-properties-position_axis"></a>
-
-### `position_axis`
-
-- API：`public`
-- 首次版本：`3.17.0`
-
-```gdscript
-@export
-var position_axis: Vector3 = Vector3.ONE
-```
-
-位移轴权重。
-
-<a id="member-gfshakepreset-properties-rotation_axis_degrees"></a>
-
-### `rotation_axis_degrees`
-
-- API：`public`
-- 首次版本：`3.17.0`
-
-```gdscript
-@export
-var rotation_axis_degrees: Vector3 = Vector3.ZERO
-```
-
-旋转轴权重，单位度。
-
-<a id="member-gfshakepreset-properties-scale_axis"></a>
-
-### `scale_axis`
-
-- API：`public`
-- 首次版本：`3.17.0`
-
-```gdscript
-@export
-var scale_axis: Vector3 = Vector3.ZERO
-```
-
-缩放偏移轴权重。返回值是叠加到基础 scale 上的偏移。
-
-<a id="member-gfshakepreset-properties-decay_curve"></a>
-
-### `decay_curve`
-
-- API：`public`
-- 首次版本：`3.17.0`
-
-```gdscript
-@export
-var decay_curve: Curve = null
-```
-
-包络曲线。为空时使用线性衰减；曲线值越高，当前采样越强。
-
-<a id="member-gfshakepreset-properties-wave_curve"></a>
-
-### `wave_curve`
-
-- API：`public`
-- 首次版本：`3.17.0`
-
-```gdscript
-@export
-var wave_curve: Curve = null
-```
-
-自定义波形曲线。仅在 waveform 为 CURVE 时使用，曲线值 0.5 表示零偏移。
-
-<a id="member-gfshakepreset-properties-sample_seed"></a>
-
-### `sample_seed`
-
-- API：`public`
-- 首次版本：`3.17.0`
-
-```gdscript
-@export
-var sample_seed: int = 1
-```
-
-确定性采样种子。
-
 <a id="member-gfshakepreset-properties-tracks"></a>
 
 ### `tracks`
@@ -211,10 +51,10 @@ var sample_seed: int = 1
 
 ```gdscript
 @export
-var tracks: Array[GFShakeTrack] = []
+var tracks: Array[GFShakeTrack] = [GFShakeTrack.new()]
 ```
 
-可组合反馈轨道。数组非空即选择轨道模式；只有空数组才使用兼容的单波形字段。 disabled、null 或当前进度范围外的轨道不参与合成，轨道采样出的数值零仍是有效贡献。
+按顺序合成反馈轨道。新预设带一条独立的基础轨，空数组产生零偏移。 disabled、null 或当前进度范围外的轨道不参与合成，轨道采样出的数值零仍是有效贡献。
 
 结构：
 

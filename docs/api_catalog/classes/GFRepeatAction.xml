@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFRepeatAction" path="addons/gf/extensions/action_queue/actions/gf_repeat_action.gd" module="extensions/action_queue" extends="GFVisualAction" classDigest="a94a27702cade97a4ce77fa26d3fa56b2806df7b9379ff48492ea0bdc2fdb7ef">
+<class name="GFRepeatAction" path="addons/gf/extensions/action_queue/actions/gf_repeat_action.gd" module="extensions/action_queue" extends="GFVisualAction" classDigest="f7913ca36137e8108f8586268f7070a45e096f0d0d7a0e70e21a71b8767a1617">
 	<description>GFRepeatAction: 按工厂重复创建并执行队列动作。
 每轮通过 action_factory 创建一个新的动作对象，避免复用同一个动作实例时
 残留 Tween、Timer 或节点引用状态。</description>
@@ -8,22 +8,15 @@
 		<tag name="category">runtime_handle</tag>
 		<tag name="since">3.17.0</tag>
 	</tags>
-	<signals>
-		<member kind="signal" name="repeat_completed">
-			<signature>signal repeat_completed</signature>
-			<description>重复流程结束时发出。</description>
-			<tags>
-				<tag name="api">public</tag>
-			</tags>
-		</member>
-	</signals>
+	<signals />
 	<enums />
 	<constants>
 		<member kind="const" name="DEFAULT_MAX_IMMEDIATE_ITERATIONS_PER_FRAME">
 			<signature>const DEFAULT_MAX_IMMEDIATE_ITERATIONS_PER_FRAME: int = 256</signature>
-			<description>单帧最多连续执行的瞬时重复次数，避免无限重复的瞬时动作锁住主线程。</description>
+			<description>连续即时迭代的默认单帧预算。</description>
 			<tags>
 				<tag name="api">public</tag>
+				<tag name="since">11.0.0</tag>
 			</tags>
 		</member>
 	</constants>
@@ -52,40 +45,44 @@
 	</properties>
 	<methods>
 		<member kind="method" name="execute">
-			<signature>func execute() -&gt; Variant:</signature>
-			<description>启动重复执行流程。</description>
+			<signature>func execute() -&gt; GFActionExecution:</signature>
+			<description>启动本轮组合并返回其独立执行句柄。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="return">action_factory 有效时返回 repeat_completed Signal；无效时返回 null。</tag>
-				<tag name="schema">return: Variant，返回 repeat_completed Signal 或 null。</tag>
+				<tag name="return">可查询的组合执行结果。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="cancel">
 			<signature>func cancel() -&gt; void:</signature>
-			<description>取消重复流程并取消当前动作。</description>
+			<description>请求取消当前组合。</description>
 			<tags>
 				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="pause">
 			<signature>func pause() -&gt; void:</signature>
-			<description>暂停重复流程和当前动作。</description>
+			<description>暂停当前组合。</description>
 			<tags>
 				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="resume">
 			<signature>func resume() -&gt; void:</signature>
-			<description>恢复重复流程和当前动作。</description>
+			<description>恢复当前组合。</description>
 			<tags>
 				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="finish">
 			<signature>func finish() -&gt; void:</signature>
-			<description>立即完成重复流程并释放等待者。</description>
+			<description>请求落实有限终点当前组合。</description>
 			<tags>
 				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 	</methods>

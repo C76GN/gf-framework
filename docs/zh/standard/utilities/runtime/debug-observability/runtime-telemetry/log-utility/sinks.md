@@ -23,18 +23,17 @@ log_util.add_sink(jsonl_sink)
 
 ## 批量 Sink
 
-需要把日志交给远端服务、平台 SDK、编辑器桥接或测试采集器时，可以使用 `GFBatchedLogSink`。它只负责清洗、排队、按 `batch_size` 分批和触发 `sender_callback` / `batch_ready`，不内置 HTTP 端点、鉴权或服务端字段。
+项目用 `set_sender(receiver, grant)` 绑定接收方和 `log_batch` 用途的授权。写入、刷新和关闭时都使用当前授权。撤权后丢弃尚未交付的日志，更换接收方从新批次开始。
 
 ```gdscript
 var batch_sink := GFBatchedLogSink.new()
-batch_sink.batch_size = 20
-batch_sink.sender_callback = func(payload: Dictionary) -> Dictionary:
-	# 项目层自行发送 payload["logs"]。
-	return { "ok": true }
+var receiver: Callable = project_log_sender.send_batch
+var grant := GFReportDeliveryGrant.new(receiver, &"log_batch")
+batch_sink.set_sender(receiver, grant)
 log_util.add_sink(batch_sink)
 ```
 
-`sender_callback` 只有一个确认契约：必须返回包含 `ok: bool` 的 `Dictionary`，可选返回 `accepted: int` 和 `error: String`。缺少 `ok`、类型错误或 `ok == false` 都会 fail-closed，并把当前批次放回队列；不再接受 `success` 作为别名。
+接收方返回包含 `ok: bool` 的字典，可附 `accepted: int` 和 `error: String`。发送失败或确认格式错误时，仍受相同授权保护的批次放回队首。
 
 非零 `flush_interval_msec` 同样由 `GFLogUtility.tick(delta)` 推进，未满 `batch_size` 的最后一批不再依赖下一条日志触发。`shutdown()` 会在同步发送持续缩小队列时逐批排空；一旦 sender 失败、零确认或不再取得进展就立即停止，剩余条目仍保留在 sink 中，并可在释放最后引用前通过 `get_pending_count()` / `get_debug_snapshot()` 检查。该行为不等于耐久交付：需要退出后重放时，项目仍应实现持久队列和幂等接收。
 

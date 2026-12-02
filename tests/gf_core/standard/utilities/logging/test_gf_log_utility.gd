@@ -1121,18 +1121,18 @@ func test_json_line_log_sink_reports_parent_directory_errors() -> void:
 	var _cleanup_blocker_error: Error = DirAccess.remove_absolute(blocker_path)
 
 
-func test_batched_log_sink_flushes_to_callback_and_signal() -> void:
+func test_batched_log_sink_flushes_to_authorized_callback() -> void:
 	var sink: GFBatchedLogSink = GFBatchedLogSink.new()
 	sink.batch_size = 2
 	sink.flush_interval_msec = 0
 	var payloads: Array[Dictionary] = []
-	var emitted_batches: Array = []
-	sink.sender_callback = func(payload: Dictionary) -> Dictionary:
+	var sender: Callable = func(payload: Dictionary) -> Dictionary:
 		payloads.append(payload.duplicate(true))
 		return { "ok": true }
-	var batch_handler: Callable = func(batch: Array[Dictionary]) -> void:
-		emitted_batches.append(batch)
-	var _connected: Variant = sink.batch_ready.connect(batch_handler)
+	sink.set_sender(
+		sender,
+		GFReportDeliveryGrant.new(sender, &"log_batch")
+	)
 
 	_log_util.add_sink(sink)
 	_log_util.info("Batch", "one")
@@ -1150,11 +1150,6 @@ func test_batched_log_sink_flushes_to_callback_and_signal() -> void:
 		"发送载荷应包含一个完整批次。"
 	)
 	assert_eq(
-		emitted_batches.size(),
-		0,
-		"sender_callback 有效时由 callback 独占交付，不应重复发出 batch_ready。"
-	)
-	assert_eq(
 		sink.get_pending_count(),
 		0,
 		"完整批次发送后队列应清空。"
@@ -1168,9 +1163,13 @@ func test_batched_log_sink_flushes_idle_partial_batch_on_utility_tick() -> void:
 	sink.batch_size = 10
 	sink.flush_interval_msec = 1000
 	var payloads: Array[Dictionary] = []
-	sink.sender_callback = func(payload: Dictionary) -> Dictionary:
+	var sender: Callable = func(payload: Dictionary) -> Dictionary:
 		payloads.append(payload.duplicate(true))
 		return { "ok": true }
+	sink.set_sender(
+		sender,
+		GFReportDeliveryGrant.new(sender, &"log_batch")
+	)
 
 	_log_util.add_sink(sink)
 	_log_util.info("Batch", "idle partial")
@@ -1199,9 +1198,13 @@ func test_batched_log_sink_shutdown_drains_all_synchronous_batches() -> void:
 	sink.batch_size = 10
 	sink.flush_interval_msec = 0
 	var payloads: Array[Dictionary] = []
-	sink.sender_callback = func(payload: Dictionary) -> Dictionary:
+	var sender: Callable = func(payload: Dictionary) -> Dictionary:
 		payloads.append(payload.duplicate(true))
 		return { "ok": true }
+	sink.set_sender(
+		sender,
+		GFReportDeliveryGrant.new(sender, &"log_batch")
+	)
 
 	_log_util.add_sink(sink)
 	for index: int in range(5):
@@ -1232,9 +1235,13 @@ func test_batched_log_sink_receives_privacy_encoded_context() -> void:
 	sink.batch_size = 1
 	sink.flush_interval_msec = 0
 	var payloads: Array[Dictionary] = []
-	sink.sender_callback = func(payload: Dictionary) -> Dictionary:
+	var sender: Callable = func(payload: Dictionary) -> Dictionary:
 		payloads.append(payload.duplicate(true))
 		return { "ok": true, "accepted": 1 }
+	sink.set_sender(
+		sender,
+		GFReportDeliveryGrant.new(sender, &"log_batch")
+	)
 
 	_log_util.set_trace_id(private_trace_id)
 	_log_util.add_sink(sink)
@@ -1294,12 +1301,12 @@ func test_batched_log_sink_requeues_batch_when_sender_fails() -> void:
 	var sink: GFBatchedLogSink = GFBatchedLogSink.new()
 	sink.batch_size = 2
 	sink.flush_interval_msec = 0
-	var emitted_batches: Array = []
-	sink.sender_callback = func(_payload: Dictionary) -> Dictionary:
+	var sender: Callable = func(_payload: Dictionary) -> Dictionary:
 		return { "ok": false, "error": "offline" }
-	var batch_handler: Callable = func(batch: Array[Dictionary]) -> void:
-		emitted_batches.append(batch)
-	var _connected: Variant = sink.batch_ready.connect(batch_handler)
+	sink.set_sender(
+		sender,
+		GFReportDeliveryGrant.new(sender, &"log_batch")
+	)
 
 	_log_util.add_sink(sink)
 	_log_util.info("Batch", "one")
@@ -1310,11 +1317,6 @@ func test_batched_log_sink_requeues_batch_when_sender_fails() -> void:
 		2,
 		"sender 失败时批次应回到队列。"
 	)
-	assert_eq(
-		emitted_batches.size(),
-		0,
-		"未成功交付的批次不应发出 batch_ready。"
-	)
 
 	_log_util.remove_sink(sink)
 
@@ -1323,8 +1325,12 @@ func test_batched_log_sink_requeues_batch_when_sender_contract_is_invalid() -> v
 	var sink: GFBatchedLogSink = GFBatchedLogSink.new()
 	sink.batch_size = 2
 	sink.flush_interval_msec = 0
-	sink.sender_callback = func(_payload: Dictionary) -> String:
+	var sender: Callable = func(_payload: Dictionary) -> String:
 		return "invalid"
+	sink.set_sender(
+		sender,
+		GFReportDeliveryGrant.new(sender, &"log_batch")
+	)
 
 	_log_util.add_sink(sink)
 	_log_util.info("Batch", "one")
@@ -1352,8 +1358,12 @@ func test_batched_log_sink_requires_ok_and_rejects_legacy_success_field() -> voi
 	var sink: GFBatchedLogSink = GFBatchedLogSink.new()
 	sink.batch_size = 1
 	sink.flush_interval_msec = 0
-	sink.sender_callback = func(_payload: Dictionary) -> Dictionary:
+	var sender: Callable = func(_payload: Dictionary) -> Dictionary:
 		return { "success": true }
+	sink.set_sender(
+		sender,
+		GFReportDeliveryGrant.new(sender, &"log_batch")
+	)
 
 	_log_util.add_sink(sink)
 	_log_util.info("Batch", "legacy contract")
@@ -1388,8 +1398,12 @@ func test_batched_log_sink_rejects_explicit_non_integer_acknowledgements() -> vo
 		var sink: GFBatchedLogSink = GFBatchedLogSink.new()
 		sink.batch_size = 1
 		sink.flush_interval_msec = 0
-		sink.sender_callback = func(_payload: Dictionary) -> Dictionary:
+		var sender: Callable = func(_payload: Dictionary) -> Dictionary:
 			return { "ok": true, "accepted": invalid_accepted }
+		sink.set_sender(
+			sender,
+			GFReportDeliveryGrant.new(sender, &"log_batch")
+		)
 		_log_util.add_sink(sink)
 		_log_util.info("Batch", "preserve unacknowledged entry")
 		assert_eq(
@@ -1410,12 +1424,12 @@ func test_batched_log_sink_requeues_unaccepted_partial_batch() -> void:
 	var sink: GFBatchedLogSink = GFBatchedLogSink.new()
 	sink.batch_size = 3
 	sink.flush_interval_msec = 0
-	var emitted_batches: Array = []
-	sink.sender_callback = func(_payload: Dictionary) -> Dictionary:
+	var sender: Callable = func(_payload: Dictionary) -> Dictionary:
 		return { "ok": true, "accepted": 1 }
-	var batch_handler: Callable = func(batch: Array[Dictionary]) -> void:
-		emitted_batches.append(batch)
-	var _connected: Variant = sink.batch_ready.connect(batch_handler)
+	sink.set_sender(
+		sender,
+		GFReportDeliveryGrant.new(sender, &"log_batch")
+	)
 
 	_log_util.add_sink(sink)
 	_log_util.info("Batch", "one")
@@ -1427,11 +1441,6 @@ func test_batched_log_sink_requeues_unaccepted_partial_batch() -> void:
 		2,
 		"partial accepted 后未接受日志应回到队列。"
 	)
-	assert_eq(
-		emitted_batches.size(),
-		0,
-		"sender_callback 已处理 partial ack 时不应重复发出 batch_ready。"
-	)
 
 	_log_util.remove_sink(sink)
 
@@ -1441,6 +1450,13 @@ func test_batched_log_sink_caps_queue_and_reports_snapshot() -> void:
 	sink.batch_size = 10
 	sink.max_queue_size = 1
 	sink.flush_interval_msec = 0
+
+	var sender: Callable = func(_payload: Dictionary) -> Dictionary:
+		return { "ok": true }
+	sink.set_sender(
+		sender,
+		GFReportDeliveryGrant.new(sender, &"log_batch")
+	)
 
 	_log_util.add_sink(sink)
 	_log_util.info("Batch", "one")
@@ -2011,3 +2027,31 @@ class LogTestState:
 	var build: int = 0
 	var message_build_count: int = 0
 	var context_build_count: int = 0
+
+
+func test_revoked_batch_never_reaches_replacement_recipient() -> void:
+	var sink: GFBatchedLogSink = GFBatchedLogSink.new()
+	sink.flush_interval_msec = 0
+	var messages: Array = []
+	var receiver: Callable = func(payload: Dictionary) -> Dictionary:
+		messages.append(payload)
+		return { "ok": true }
+	var grant: GFReportDeliveryGrant = GFReportDeliveryGrant.new(receiver, &"log_batch")
+	sink.set_sender(receiver, grant)
+	sink.write({ "message": "old" })
+	assert_eq(
+		sink.get_pending_count(),
+		1
+	)
+	grant.revoke()
+	sink.shutdown()
+	assert_eq(
+		sink.get_pending_count(),
+		0
+	)
+	sink.set_sender(
+		receiver,
+		GFReportDeliveryGrant.new(receiver, &"log_batch")
+	)
+	sink.flush()
+	assert_true(messages.is_empty())

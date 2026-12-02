@@ -56,18 +56,20 @@ func _before_execute(_action: Object, _queue: GFActionQueueSystem) -> GFActionIn
 ## [br]
 ## @api protected
 ## [br]
+## @since unreleased
+## [br]
 ## @param _action: 已执行的动作。
 ## [br]
 ## @param _queue: 当前动作队列。
 ## [br]
-## @param _execute_result: 动作 execute() 的原始返回值。
+## @param _execute_result: 步骤完成后的实际执行结论。
 ## [br]
 ## @return 拦截结果；当前仅 STOP_QUEUE 会影响后续队列。
 ## [br]
-## @schema _execute_result: Variant，由动作 execute() 返回的原始结果，可能是 Signal 或项目自定义值。
+## @schema _execute_result: GFActionExecution，由动作 execute() 返回的原始结果，可能是 Signal 或项目自定义值。
 func _after_execute(
 	_action: Object,
 	_queue: GFActionQueueSystem,
-	_execute_result: Variant
+	_execute_result: GFActionExecution
 ) -> GFActionInterceptionResult:
 	return GFActionInterceptionResult.continue_action()

@@ -86,24 +86,30 @@ func _init(
 ## [br]
 ## @api public
 ## [br]
-## @return 需要等待时返回内部完成 Signal；目标无效、配置无效或瞬时写入时返回 null。
+## @since unreleased
 ## [br]
-## @schema return: Variant，返回内部完成 Signal 或 null。
-func execute() -> Variant:
+## @return 本次执行的独立句柄，启动失败时包含明确原因。
+func execute() -> GFActionExecution:
+	var execution: GFActionExecution = _begin_execution()
+	if execution.is_completed():
+		return execution
 	if not is_instance_valid(target):
-		return null
+		var _failed: bool = execution.fail("invalid_target")
+		return execution
 
 	_clear_active_tween()
-	_reset_completion_state()
 	if not _can_tween_target_property():
-		return null
+		var _failed: bool = execution.fail("invalid_target")
+		return execution
 
 	if duration <= 0.0:
 		target.set_indexed(property_name, target_position)
-		return null
+		var _completed: bool = execution.succeed()
+		return execution
 	if not target.is_inside_tree():
 		push_warning("[GFMoveTweenAction][move_tween_action.target_outside_tree] Cannot create a Tween: the target node is outside the scene tree.")
-		return null
+		var _failed: bool = execution.fail("invalid_target")
+		return execution
 
 	_active_tween = target.create_tween()
 	var _set_ease_result_92: Variant = (
@@ -118,7 +124,8 @@ func execute() -> Variant:
 		_on_active_tween_finished,
 		CONNECT_ONE_SHOT as Object.ConnectFlags
 	) as Error
-	return _action_completed
+	execution.cancel_on_tree_exit(get_wait_guard_node())
+	return execution
 
 
 ## 取消当前 Tween 并释放等待者。
@@ -126,7 +133,7 @@ func execute() -> Variant:
 ## @api public
 func cancel() -> void:
 	_clear_active_tween()
-	_emit_completed_once()
+	_confirm_cancelled()
 
 
 ## 暂停当前 Tween。
@@ -153,10 +160,10 @@ func finish() -> void:
 		_clear_active_tween()
 		if is_instance_valid(target):
 			target.set_indexed(property_name, target_position)
-		_emit_completed_once()
+		_confirm_success()
 		return
 	_clear_active_tween()
-	_emit_completed_once()
+	_confirm_success()
 
 
 ## 获取用于保护等待生命周期的目标节点。
@@ -260,4 +267,4 @@ func _get_property_base_name(path: NodePath) -> String:
 ## @api private
 func _on_active_tween_finished() -> void:
 	_active_tween = null
-	_emit_completed_once()
+	_confirm_success()

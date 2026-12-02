@@ -41,7 +41,7 @@ const _FILES_SCRIPT = preload("res://addons/gf/tools/code_quality/internal/gf_co
 ## 配置复用框架有界 JSON 读取。
 ## [br]
 ## @api private
-const _JSON_SCRIPT = preload("res://addons/gf/kernel/core/gf_bounded_json_object_reader.gd")
+const _JSON_SCRIPT = preload("res://addons/gf/kernel/core/gf_json_document_reader.gd")
 
 ## 单文件预算约束源码解析占用。
 ## [br]
@@ -100,7 +100,7 @@ static func load_project_config(root: String) -> Dictionary:
 		var read_error: String = capture["error"]
 		return _config_failure("incomplete", read_error)
 	var config_text: String = capture["text"]
-	var parsed: Dictionary = _JSON_SCRIPT.parse_object(config_text)
+	var parsed: Dictionary = _JSON_SCRIPT.parse_text(config_text, _JSON_SCRIPT.Root.OBJECT)
 	if not parsed["ok"]:
 		return _config_failure("incomplete", "代码规范配置必须是有效的 JSON 对象。")
 	var config_data: Dictionary = parsed["data"]

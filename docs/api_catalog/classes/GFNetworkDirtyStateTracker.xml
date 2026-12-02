@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFNetworkDirtyStateTracker" path="addons/gf/extensions/network/session/gf_network_dirty_state_tracker.gd" module="extensions/network" extends="RefCounted" classDigest="90d30255b0771caa8e660d5690e7836c3f5c107937278a0365fc9b573b93e00c">
+<class name="GFNetworkDirtyStateTracker" path="addons/gf/extensions/network/session/gf_network_dirty_state_tracker.gd" module="extensions/network" extends="RefCounted" classDigest="04c7975aec511e49cb620aa52d5f8a373136ab823a05b7236135a75fb717dbb7">
 	<description>GFNetworkDirtyStateTracker: 通用网络状态 dirty 字段追踪器。
 维护字段基线、优先级和近似比较规则，帮助项目或扩展决定哪些状态需要同步。
 它不扫描节点、不规定 authority，也不发送消息。</description>
@@ -20,15 +20,26 @@
 	NORMAL,
 	## 低频字段。
 	LOW,
-	## 只适合出生或初始状态同步的字段。
-	SPAWN_ONLY,
-	## 只保留在本地的字段。
-	LOCAL_ONLY,
 }</signature>
 			<description>字段同步优先级。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="since">6.0.0</tag>
+			</tags>
+		</member>
+		<member kind="enum" name="Scope">
+			<signature>enum Scope {
+	## 参加普通增量报告。
+	NORMAL,
+	## 只适合出生或初始状态同步的字段。
+	SPAWN_ONLY,
+	## 只保留在本地的字段。
+	LOCAL_ONLY,
+}</signature>
+			<description>字段所属同步范围。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 	</enums>
@@ -70,6 +81,26 @@
 				<tag name="param">field_id: 字段标识。</tag>
 				<tag name="return">字段优先级。</tag>
 				<tag name="since">6.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="set_field_scope">
+			<signature>func set_field_scope(field_id: StringName, scope: Scope) -&gt; void:</signature>
+			<description>设置字段的同步范围，可与任意优先级组合。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">field_id: 字段标识。</tag>
+				<tag name="param">scope: 字段参与报告的范围。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_field_scope">
+			<signature>func get_field_scope(field_id: StringName) -&gt; Scope:</signature>
+			<description>查询字段的同步范围，未配置时参与普通报告。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">field_id: 字段标识。</tag>
+				<tag name="return">字段所属的同步范围。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="set_baseline">

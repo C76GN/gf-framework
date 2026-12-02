@@ -17,7 +17,7 @@
 |---|---|---|
 | 属性 | [`callback`](#member-gfcallableaction-properties-callback) | `var callback: Callable` |
 | 属性 | [`args`](#member-gfcallableaction-properties-args) | `var args: Array = []` |
-| 方法 | [`execute`](#member-gfcallableaction-methods-execute) | `func execute() -> Variant:` |
+| 方法 | [`execute`](#member-gfcallableaction-methods-execute) | `func execute() -> GFActionExecution:` |
 
 ## 属性
 
@@ -56,15 +56,12 @@ var args: Array = []
 ### `execute`
 
 - API：`public`
+- 首次版本：`unreleased`
 
 ```gdscript
-func execute() -> Variant:
+func execute() -> GFActionExecution:
 ```
 
-执行回调并返回回调结果。
+调用项目提供的执行工厂。工厂必须返回本次执行的句柄。
 
-返回：callback.callv(args) 的返回值；回调无效时返回 null。
-
-结构：
-
-- `return`: Variant，由 callback 返回，可能是 Signal、null 或项目自定义值。
+返回：项目返回的执行，或明确的工厂契约错误。

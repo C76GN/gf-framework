@@ -9,52 +9,28 @@
 - 类别：运行时服务 (`runtime_service`)
 - 首次版本：`3.17.0`
 
-结构化日志批量转发 sink。 该 sink 只负责清洗、缓冲和分批，把实际传输交给 sender_callback 或 batch_ready 信号。 它不绑定任何远端服务、HTTP 协议或业务字段。
+结构化日志批量转发 sink。 该 sink 只负责清洗、缓冲和分批，把获准发送的批次交给项目指定的接收方。 它不绑定任何远端服务、HTTP 协议或业务字段。
 
 ## 成员概览
 
 | 类型 | 名称 | 签名 |
 |---|---|---|
-| 信号 | [`batch_ready`](#member-gfbatchedlogsink-signals-batch_ready) | `signal batch_ready(batch: Array[Dictionary])` |
 | 属性 | [`batch_size`](#member-gfbatchedlogsink-properties-batch_size) | `var batch_size: int = 20:` |
 | 属性 | [`max_queue_size`](#member-gfbatchedlogsink-properties-max_queue_size) | `var max_queue_size: int = 500:` |
 | 属性 | [`flush_interval_msec`](#member-gfbatchedlogsink-properties-flush_interval_msec) | `var flush_interval_msec: int = 1000:` |
 | 属性 | [`omit_formatted_text`](#member-gfbatchedlogsink-properties-omit_formatted_text) | `var omit_formatted_text: bool = false` |
 | 属性 | [`metadata`](#member-gfbatchedlogsink-properties-metadata) | `var metadata: Dictionary = {}` |
-| 属性 | [`sender_callback`](#member-gfbatchedlogsink-properties-sender_callback) | `var sender_callback: Callable = Callable()` |
+| 方法 | [`set_sender`](#member-gfbatchedlogsink-methods-set_sender) | `func set_sender(receiver: Callable, grant: GFReportDeliveryGrant) -> void:` |
 | 方法 | [`get_report_redaction_profile`](#member-gfbatchedlogsink-methods-get_report_redaction_profile) | `func get_report_redaction_profile() -> String:` |
 | 方法 | [`init`](#member-gfbatchedlogsink-methods-init) | `func init(_owner: Object) -> void:` |
 | 方法 | [`write`](#member-gfbatchedlogsink-methods-write) | `func write(entry: Dictionary) -> void:` |
 | 方法 | [`tick`](#member-gfbatchedlogsink-methods-tick) | `func tick(delta: float) -> void:` |
 | 方法 | [`flush`](#member-gfbatchedlogsink-methods-flush) | `func flush() -> void:` |
 | 方法 | [`shutdown`](#member-gfbatchedlogsink-methods-shutdown) | `func shutdown() -> void:` |
+| 方法 | [`discard_pending`](#member-gfbatchedlogsink-methods-discard_pending) | `func discard_pending() -> void:` |
 | 方法 | [`get_pending_count`](#member-gfbatchedlogsink-methods-get_pending_count) | `func get_pending_count() -> int:` |
 | 方法 | [`get_dropped_count`](#member-gfbatchedlogsink-methods-get_dropped_count) | `func get_dropped_count() -> int:` |
 | 方法 | [`get_debug_snapshot`](#member-gfbatchedlogsink-methods-get_debug_snapshot) | `func get_debug_snapshot() -> Dictionary:` |
-
-## 信号
-
-<a id="member-gfbatchedlogsink-signals-batch_ready"></a>
-
-### `batch_ready`
-
-- API：`public`
-
-```gdscript
-signal batch_ready(batch: Array[Dictionary])
-```
-
-批次准备好时发出。
-
-参数：
-
-| 名称 | 说明 |
-|---|---|
-| `batch` | 日志批次数组。 |
-
-结构：
-
-- `batch`: Array[Dictionary] of sanitized log entries.
 
 ## 属性
 
@@ -127,24 +103,31 @@ var metadata: Dictionary = {}
 
 - `metadata`: Dictionary[String, Variant] copied into each outgoing payload.
 
-<a id="member-gfbatchedlogsink-properties-sender_callback"></a>
+## 方法
 
-### `sender_callback`
+<a id="member-gfbatchedlogsink-methods-set_sender"></a>
+
+### `set_sender`
 
 - API：`public`
-- 首次版本：`3.17.0`
+- 首次版本：`unreleased`
 
 ```gdscript
-var sender_callback: Callable = Callable()
+func set_sender(receiver: Callable, grant: GFReportDeliveryGrant) -> void:
 ```
 
-项目提供的发送回调，签名为 func(payload: Dictionary) -> Dictionary。
+将批次交给获准的接收方。更换接收方或授权时丢弃旧批次。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `receiver` | 接收脱敏日志批次的项目回调。 |
+| `grant` | 项目为接收方和 log_batch 用途签发的授权，null 关闭交付。 |
 
 结构：
 
-- `sender_callback`: Callable 接收包含 logs、metadata 和 dropped_count 的 Dictionary，并返回包含必需 ok: bool、可选 accepted: int 与 error: String 的 Dictionary；缺失或类型错误时 fail-closed。
-
-## 方法
+- `receiver`: Callable(payload: Dictionary) 返回含 ok: bool 和可选 accepted: int 的字典。
 
 <a id="member-gfbatchedlogsink-methods-get_report_redaction_profile"></a>
 
@@ -248,6 +231,19 @@ func shutdown() -> void:
 ```
 
 关闭 sink，并在同步发送持续取得进展时排空全部批次。
+
+<a id="member-gfbatchedlogsink-methods-discard_pending"></a>
+
+### `discard_pending`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func discard_pending() -> void:
+```
+
+撤权后丢弃尚未发送的批次。
 
 <a id="member-gfbatchedlogsink-methods-get_pending_count"></a>
 

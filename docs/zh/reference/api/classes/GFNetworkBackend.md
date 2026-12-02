@@ -32,6 +32,7 @@
 | 方法 | [`get_session_bootstrap`](#member-gfnetworkbackend-methods-get_session_bootstrap) | `func get_session_bootstrap() -> Dictionary:` |
 | 方法 | [`get_debug_snapshot`](#member-gfnetworkbackend-methods-get_debug_snapshot) | `func get_debug_snapshot() -> Dictionary:` |
 | 方法 | [`get_transport_metrics`](#member-gfnetworkbackend-methods-get_transport_metrics) | `func get_transport_metrics() -> GFNetworkTransportMetrics:` |
+| 方法 | [`_has_valid_transfer_mode`](#member-gfnetworkbackend-methods-_has_valid_transfer_mode) | `func _has_valid_transfer_mode(options: Dictionary) -> bool:` |
 | 方法 | [`_enrich_transport_metrics`](#member-gfnetworkbackend-methods-_enrich_transport_metrics) | `func _enrich_transport_metrics(_metrics: GFNetworkTransportMetrics, _budget: GFExecutionBudget) -> void:` |
 | 方法 | [`_record_transport_packet_sent`](#member-gfnetworkbackend-methods-_record_transport_packet_sent) | `func _record_transport_packet_sent(byte_count: int) -> void:` |
 | 方法 | [`_reset_transport_metrics`](#member-gfnetworkbackend-methods-_reset_transport_metrics) | `func _reset_transport_metrics() -> void:` |
@@ -356,6 +357,31 @@ func get_transport_metrics() -> GFNetworkTransportMetrics:
 获取当前传输指标快照。 基类统一统计成功发送和已派发接收的 bytes/packet 数。具体后端可通过 `_enrich_transport_metrics` 补充 RTT、丢包率或队列等可选指标。该入口是 同步、无副作用且有硬输出上限的模板方法；Backend 不应重写本方法，也不得 在补充钩子中执行网络、磁盘或不可中断的业务 I/O。补充钩子超过协作预算时， 本次调用只返回基础指标。
 
 返回：当前指标快照；未知指标不会出现在快照中。
+
+<a id="member-gfnetworkbackend-methods-_has_valid_transfer_mode"></a>
+
+### `_has_valid_transfer_mode`
+
+- API：`protected`
+- 首次版本：`unreleased`
+
+```gdscript
+func _has_valid_transfer_mode(options: Dictionary) -> bool:
+```
+
+验证发送方明确要求的 Godot 传输模式。未指定时沿用后端设置。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `options` | 本次发送的选项。 |
+
+返回：省略或已指定受支持的枚举值时返回 true。
+
+结构：
+
+- `options`: Dictionary with an optional integer transfer_mode from MultiplayerPeer.TransferMode.
 
 <a id="member-gfnetworkbackend-methods-_enrich_transport_metrics"></a>
 

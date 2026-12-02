@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFSkillTargetingRule2D" path="addons/gf/extensions/combat/skills/gf_skill_targeting_rule_2d.gd" module="extensions/combat" extends="Resource" classDigest="b2dd323e671f350e201260c758adf5ad9e27309d82494be5e96ce6e7871cd315">
+<class name="GFSkillTargetingRule2D" path="addons/gf/extensions/combat/skills/gf_skill_targeting_rule_2d.gd" module="extensions/combat" extends="Resource" classDigest="c8dc9c8d3b062013cc6511cda194befcb3f105f1fb5a2280ab40a0176f8b4692">
 	<description>GFSkillTargetingRule2D: 2D 技能索敌规则资源。
 使用纯数据结构描述 2D 目标筛选时的空间范围、
 朝向约束、排序规则与标签过滤条件。</description>
@@ -18,8 +18,6 @@
 	CIRCLE,
 	## 扇形范围。
 	SECTOR,
-	## 单体目标。
-	SINGLE,
 }</signature>
 			<description>索敌形状。</description>
 			<tags>

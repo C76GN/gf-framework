@@ -28,6 +28,17 @@ enum Priority {
 	NORMAL,
 	## 低频字段。
 	LOW,
+}
+
+
+## 字段所属同步范围。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+enum Scope {
+	## 参加普通增量报告。
+	NORMAL,
 	## 只适合出生或初始状态同步的字段。
 	SPAWN_ONLY,
 	## 只保留在本地的字段。
@@ -68,6 +79,11 @@ var _baseline: Dictionary = {}
 ## [br]
 var _priorities: Dictionary = {}
 
+## 按字段标识保存项目指定的同步范围。
+## [br]
+## @api private
+var _scopes: Dictionary = {}
+
 
 # --- 公共方法 ---
 
@@ -101,6 +117,37 @@ func get_field_priority(field_id: StringName) -> Priority:
 		field_id,
 		default_priority
 	) as Priority
+
+
+## 设置字段的同步范围，可与任意优先级组合。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param field_id: 字段标识。
+## [br]
+## @param scope: 字段参与报告的范围。
+func set_field_scope(field_id: StringName, scope: Scope) -> void:
+	if field_id != &"":
+		_scopes[field_id] = scope
+
+
+## 查询字段的同步范围，未配置时参与普通报告。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param field_id: 字段标识。
+## [br]
+## @return 字段所属的同步范围。
+func get_field_scope(field_id: StringName) -> Scope:
+	return GFVariantData.get_option_int(
+		_scopes,
+		field_id,
+		Scope.NORMAL
+	) as Scope
 
 
 ## 设置基线状态。
@@ -193,9 +240,10 @@ func get_dirty_report(state: Dictionary, options: Dictionary = {}) -> Dictionary
 		if field_id == &"":
 			continue
 		var priority: Priority = get_field_priority(field_id)
-		if priority == Priority.SPAWN_ONLY and not include_spawn_only:
+		var scope: Scope = get_field_scope(field_id)
+		if scope == Scope.SPAWN_ONLY and not include_spawn_only:
 			continue
-		if priority == Priority.LOCAL_ONLY and not include_local_only:
+		if scope == Scope.LOCAL_ONLY and not include_local_only:
 			continue
 		if not allowed_priorities.is_empty() and not allowed_priorities.has(int(priority)):
 			continue
@@ -268,6 +316,7 @@ func is_field_dirty(state: Dictionary, field_id: StringName) -> bool:
 func clear() -> void:
 	_baseline.clear()
 	_priorities.clear()
+	_scopes.clear()
 
 
 ## 获取调试快照。
@@ -370,10 +419,6 @@ func _priority_name(priority: Priority) -> String:
 			return "high"
 		Priority.LOW:
 			return "low"
-		Priority.SPAWN_ONLY:
-			return "spawn_only"
-		Priority.LOCAL_ONLY:
-			return "local_only"
 		_:
 			return "normal"
 
@@ -390,9 +435,7 @@ func _priority_from_name(priority_name: String) -> int:
 			return Priority.HIGH
 		"low":
 			return Priority.LOW
-		"spawn_only":
-			return Priority.SPAWN_ONLY
-		"local_only":
-			return Priority.LOCAL_ONLY
-		_:
+		"normal":
 			return Priority.NORMAL
+		_:
+			return -1

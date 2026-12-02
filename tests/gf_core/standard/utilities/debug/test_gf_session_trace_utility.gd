@@ -1194,6 +1194,7 @@ func test_session_trace_forwards_only_bounded_events_to_journal_sink() -> void:
 	assert_true(
 		trace.configure_journal_sink(
 			sink,
+			GFReportDeliveryGrant.new(sink.write, &"session_trace"),
 			{ "flush_after_write": true }
 		),
 		"内存 journal sink 应配置成功。"
@@ -1244,6 +1245,7 @@ func test_session_trace_reconfigures_same_journal_sink_without_shutdown() -> voi
 	assert_true(
 		trace.configure_journal_sink(
 			sink,
+			GFReportDeliveryGrant.new(sink.write, &"session_trace"),
 			{ "initialize": true, "shutdown_on_dispose": true, }
 		),
 		"有状态 journal sink 应完成首次配置。"
@@ -1251,6 +1253,7 @@ func test_session_trace_reconfigures_same_journal_sink_without_shutdown() -> voi
 	assert_true(
 		trace.configure_journal_sink(
 			sink,
+			GFReportDeliveryGrant.new(sink.write, &"session_trace"),
 			{ "shutdown_on_dispose": true, "flush_after_write": true, }
 		),
 		"同一 sink 应能原位更新生命周期选项。"
@@ -1426,6 +1429,7 @@ func test_session_trace_dispose_clears_context_and_owned_journal() -> void:
 	assert_true(
 		trace.configure_journal_sink(
 			sink,
+			GFReportDeliveryGrant.new(sink.write, &"session_trace"),
 			{ "shutdown_on_dispose": true }
 		),
 		"测试 journal 应配置成功。"
@@ -1459,7 +1463,10 @@ func test_session_trace_prevents_reentrant_journal_recursion() -> void:
 	var sink: ReentrantJournalSink = ReentrantJournalSink.new()
 	sink.trace = trace
 	assert_true(
-		trace.configure_journal_sink(sink),
+		trace.configure_journal_sink(
+			sink,
+			GFReportDeliveryGrant.new(sink.write, &"session_trace")
+		),
 		"重入测试 sink 应配置成功。"
 	)
 	assert_true(
@@ -1504,6 +1511,7 @@ func test_session_trace_guards_flush_and_deferred_sink_cleanup_reentry() -> void
 	assert_true(
 		trace.configure_journal_sink(
 			sink,
+			GFReportDeliveryGrant.new(sink.write, &"session_trace"),
 			{ "flush_after_write": true, "shutdown_on_dispose": true, }
 		),
 		"生命周期重入测试 sink 应配置成功。"
@@ -1569,6 +1577,7 @@ func test_session_trace_allows_reentrant_configure_null_journal_clear() -> void:
 	assert_true(
 		trace.configure_journal_sink(
 			sink,
+			GFReportDeliveryGrant.new(sink.write, &"session_trace"),
 			{ "shutdown_on_dispose": true }
 		),
 		"回调清除测试 sink 应配置成功。"
@@ -1602,13 +1611,19 @@ func test_session_trace_preserves_reentrant_clear_during_sink_replacement() -> v
 	var replacement_sink: MemoryJournalSink = MemoryJournalSink.new()
 	old_sink.trace = trace
 	assert_true(
-		trace.configure_journal_sink(old_sink),
+		trace.configure_journal_sink(
+			old_sink,
+			GFReportDeliveryGrant.new(old_sink.write, &"session_trace")
+		),
 		"旧 journal sink 应配置成功。"
 	)
 	old_sink.clear_on_flush = true
 
 	assert_false(
-		trace.configure_journal_sink(replacement_sink),
+		trace.configure_journal_sink(
+			replacement_sink,
+			GFReportDeliveryGrant.new(replacement_sink.write, &"session_trace")
+		),
 		"旧 sink 清理回调主动置空时，外层替换必须中止。"
 	)
 	assert_true(old_sink.configure_null_result, "旧 sink 的清理回调应能请求置空。")
@@ -1621,9 +1636,37 @@ func test_session_trace_preserves_reentrant_clear_during_sink_replacement() -> v
 		"清理回调的置空结果不应被外层替换覆盖。"
 	)
 	assert_true(
-		trace.configure_journal_sink(replacement_sink),
+		trace.configure_journal_sink(
+			replacement_sink,
+			GFReportDeliveryGrant.new(replacement_sink.write, &"session_trace")
+		),
 		"清理回调结束后应允许调用方显式重试替换。"
 	)
+
+
+func test_strict_journal_requires_recipient_grant_at_each_delivery() -> void:
+	var trace: GFSessionTraceUtility = GFSessionTraceUtility.new()
+	var sink: MemoryJournalSink = MemoryJournalSink.new()
+	var other: MemoryJournalSink = MemoryJournalSink.new()
+	trace.redaction_profile = GFReportValueCodec.REDACTION_PROFILE_PRIVACY
+	var grant: GFReportDeliveryGrant = GFReportDeliveryGrant.new(sink.write, &"session_trace")
+	assert_false(trace.configure_journal_sink(sink))
+	assert_false(trace.configure_journal_sink(other, grant))
+	assert_true(trace.configure_journal_sink(sink, grant))
+	assert_true(trace.register_channel(&"state"))
+	var _session: StringName = trace.start_session(&"running")
+	var _first: Dictionary = trace.record_event(&"state", &"sample")
+	grant.revoke()
+	var _second: Dictionary = trace.record_event(&"state", &"sample")
+	trace.clear_journal_sink(true)
+	assert_eq(
+		sink.entries.size(),
+		1
+	)
+	assert_eq(sink.flush_count, 0)
+	assert_eq(sink.shutdown_count, 0)
+	assert_true(other.entries.is_empty())
+	trace.dispose()
 
 
 func test_session_trace_rejects_journal_profile_weaker_than_sink_boundary() -> void:
@@ -1631,7 +1674,10 @@ func test_session_trace_rejects_journal_profile_weaker_than_sink_boundary() -> v
 	var sink: PrivacyJournalSink = PrivacyJournalSink.new()
 	trace.redaction_profile = GFReportValueCodec.REDACTION_PROFILE_DEBUG
 	assert_false(
-		trace.configure_journal_sink(sink),
+		trace.configure_journal_sink(
+			sink,
+			GFReportDeliveryGrant.new(sink.write, &"session_trace")
+		),
 		"debug 轨迹不能连接到要求 privacy 的外发 sink。"
 	)
 	assert_false(
@@ -1645,7 +1691,10 @@ func test_session_trace_rejects_journal_profile_weaker_than_sink_boundary() -> v
 
 	trace.redaction_profile = GFReportValueCodec.REDACTION_PROFILE_PRIVACY
 	assert_true(
-		trace.configure_journal_sink(sink),
+		trace.configure_journal_sink(
+			sink,
+			GFReportDeliveryGrant.new(sink.write, &"session_trace")
+		),
 		"privacy 轨迹应满足 privacy sink 边界。"
 	)
 	assert_true(

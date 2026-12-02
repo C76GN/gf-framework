@@ -18,27 +18,15 @@ action_queue_sys.enqueue(group)
 
 ## 完成策略
 
-默认并行动作组使用 `WAIT_FOR_ALL` 策略：所有需要等待的子动作都完成后，动作组才会释放后续队列。
-
-当一个表现流程只关心“最先完成的分支”时，可以改用 `FIRST_COMPLETED` 策略，或直接使用 `GFAction.race()`：
+`WAIT_FOR_ALL` 等待全部分支结束。`FIRST_COMPLETED` 采用第一个终态，包括失败或取消。`FIRST_SUCCESS` 遇到早到的失败继续等，直到出现成功或所有分支都已结束。
 
 ```gdscript
-q_sys.enqueue(GFAction.race([
-	GFAction.wait(0.2, host),
-	custom_signal_action,
-]))
+var group := GFVisualActionGroup.new([first, second], true,
+	GFVisualActionGroup.ParallelCompletionPolicy.FIRST_SUCCESS)
+queue.enqueue(group)
 ```
 
-`race()` 默认会在首个子动作完成后取消仍在等待的子动作，避免遗留 Tween、Timer 或外部等待。若调用方需要让剩余动作继续运行，可以传入 `false`：
-
-```gdscript
-q_sys.enqueue(GFAction.race([
-	background_flash_action,
-	user_input_action,
-], false))
-```
-
-同一个 `GFVisualActionGroup` 或 `GFRepeatAction` 不应被当作可并发复用对象。再次执行时，GF 会先取消上一次尚未结束的分支并发出完成信号，再启动新的运行态，避免旧 Tween、Timer 或 Signal 等待悬挂在队列之外。
+`GFAction.race([a, b])` 默认等首个终态，并请求取消剩余分支。若项目需要让这些分支继续，传入页面或服务持有的 `GFActionExecutionOwner`，例如 `GFAction.race([a, b], owner)`，在该生命周期结束时调用 `owner.close()`。
 
 动作组在 `execute()` 开始时冻结本轮动作列表；执行期间修改 `actions` 只影响下一轮。并行计划若包含同一个动作实例两次，会在任何子动作产生副作用前整体拒绝；需要两条并行分支时，应创建两个彼此独立的动作实例。
 

@@ -45,7 +45,7 @@
 | 方法 | [`export_report_markdown`](#member-gfsupportreportutility-methods-export_report_markdown) | `func export_report_markdown(report: Dictionary, options: Dictionary = {}) -> String:` |
 | 方法 | [`save_report`](#member-gfsupportreportutility-methods-save_report) | `func save_report(report: Dictionary, path: String) -> Error:` |
 | 方法 | [`build_and_save_report`](#member-gfsupportreportutility-methods-build_and_save_report) | `func build_and_save_report( path: String, description: String = "", options: Dictionary = {} ) -> Error:` |
-| 方法 | [`submit_report`](#member-gfsupportreportutility-methods-submit_report) | `func submit_report( report: Dictionary, transport: Callable, options: Dictionary = {} ) -> Dictionary:` |
+| 方法 | [`submit_report`](#member-gfsupportreportutility-methods-submit_report) | `func submit_report( report: Dictionary, transport: Callable, grant: GFReportDeliveryGrant = null, options: Dictionary = {} ) -> Dictionary:` |
 | 方法 | [`get_debug_snapshot`](#member-gfsupportreportutility-methods-get_debug_snapshot) | `func get_debug_snapshot() -> Dictionary:` |
 
 ## 信号
@@ -632,7 +632,7 @@ func build_and_save_report( path: String, description: String = "", options: Dic
 - 首次版本：`11.0.0`
 
 ```gdscript
-func submit_report( report: Dictionary, transport: Callable, options: Dictionary = {} ) -> Dictionary:
+func submit_report( report: Dictionary, transport: Callable, grant: GFReportDeliveryGrant = null, options: Dictionary = {} ) -> Dictionary:
 ```
 
 通过外部回调提交报告。
@@ -643,6 +643,7 @@ func submit_report( report: Dictionary, transport: Callable, options: Dictionary
 |---|---|
 | `report` | 报告字典。 |
 | `transport` | 受信同步提交回调，必须接受 report/options 两个 Dictionary 并直接返回 Variant；不得阻塞或 await。 |
+| `grant` | 项目授予指定传输回调接收支持报告的权限。 |
 | `options` | 提交选项。 |
 
 返回：提交结果字典。

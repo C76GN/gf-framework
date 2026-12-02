@@ -16,30 +16,32 @@ class AudioUtilityProbe:
 		pass
 
 
-	func play_sfx(path: String) -> void:
+	func play_sfx_handle(path: String) -> GFAudioEmitterHandle:
 		played_paths.append(path)
+		return GFAudioEmitterHandle.new()
 
 
-	func play_sfx_from_bank(_bank: GFAudioBank, clip_id: StringName) -> void:
+	func play_sfx_from_bank_handle(_bank: GFAudioBank, clip_id: StringName) -> GFAudioEmitterHandle:
 		played_clip_ids.append(clip_id)
+		return GFAudioEmitterHandle.new()
 
 
 class ManualSignalAction:
 	extends GFVisualAction
 
-	signal completed
 	var executed: bool = false
 	var cancelled: bool = false
 	var paused: bool = false
 	var resumed: bool = false
 
-	func execute() -> Variant:
+	func execute() -> GFActionExecution:
 		executed = true
-		return completed
+		return _begin_execution()
 
 
 	func cancel() -> void:
 		cancelled = true
+		_confirm_cancelled()
 
 
 	func pause() -> void:
@@ -51,7 +53,7 @@ class ManualSignalAction:
 
 
 	func complete() -> void:
-		completed.emit()
+		_confirm_success()
 
 
 class ProbeAction:
@@ -63,13 +65,14 @@ class ProbeAction:
 	var resume_count: int = 0
 	var finish_count: int = 0
 
-	func execute() -> Variant:
+	func execute() -> GFActionExecution:
 		executed = true
-		return null
+		return GFActionExecution.success()
 
 
 	func cancel() -> void:
 		cancel_count += 1
+		_confirm_cancelled()
 
 
 	func pause() -> void:
@@ -82,6 +85,7 @@ class ProbeAction:
 
 	func finish() -> void:
 		finish_count += 1
+		_confirm_success()
 
 
 class CallbackProbeAction:
@@ -94,18 +98,17 @@ class CallbackProbeAction:
 		execute_callback = p_execute_callback
 
 
-	func execute() -> Variant:
+	func execute() -> GFActionExecution:
 		execute_count += 1
 		if execute_callback.is_valid():
 			execute_callback.call()
-		return null
+		return GFActionExecution.success()
 
 
 ## 控制 hook 同步反调所属 composite；只反调一次，避免旧实现耗尽调用栈。
 class ReentrantCompositeControlAction:
 	extends GFVisualAction
 
-	signal completed
 	var control_owner: Object
 	var cancel_count: int = 0
 	var pause_count: int = 0
@@ -116,8 +119,8 @@ class ReentrantCompositeControlAction:
 	var reenter_resume: bool = false
 	var reenter_finish: bool = false
 
-	func execute() -> Variant:
-		return completed
+	func execute() -> GFActionExecution:
+		return _begin_execution()
 
 
 	func cancel() -> void:
@@ -128,6 +131,7 @@ class ReentrantCompositeControlAction:
 			and is_instance_valid(control_owner)
 		):
 			control_owner.call(&"cancel")
+		_confirm_cancelled()
 
 
 	func pause() -> void:
@@ -158,6 +162,7 @@ class ReentrantCompositeControlAction:
 			and is_instance_valid(control_owner)
 		):
 			control_owner.call(&"finish")
+		_confirm_success()
 
 
 func after_each() -> void:
@@ -168,12 +173,6 @@ func after_each() -> void:
 
 	await Gf.set_architecture(GFArchitecture.new())
 	await get_tree().process_frame
-
-
-func _signal_from_result(result: Variant) -> Signal:
-	if result is Signal:
-		return result
-	return Signal()
 
 
 func _configured_tween_action(action: GFVisualAction) -> GFConfiguredTweenAction:
@@ -243,10 +242,10 @@ func test_move_tween_action_sets_position_immediately_when_duration_zero() -> vo
 		Vector2(24.0, 32.0),
 		0.0
 	)
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 
 	assert_true(
-		result == null,
+		result.is_successful(),
 		"零时长移动动作应立即完成。"
 	)
 	assert_eq(
@@ -265,19 +264,19 @@ func test_move_tween_action_waits_for_tween() -> void:
 		Vector2(10.0, 0.0),
 		0.01
 	)
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 
 	assert_true(
-		result is Signal,
+		result.is_pending(),
 		"非零时长移动动作应返回 Tween 完成信号。"
 	)
-	var completion: Signal = _signal_from_result(result)
+	var completion: Signal = result.completed
 	assert_eq(
 		String(completion.get_name()),
-		"_action_completed",
+		"completed",
 		"Tween 动作应返回自身完成信号，而不是手动发射引擎 Tween.finished。"
 	)
-	await action.await_result_safely(result)
+	await result.wait()
 
 	assert_almost_eq(
 		node.position.x,
@@ -302,10 +301,10 @@ func test_move_tween_action_finish_sets_final_position_and_releases_waiters() ->
 		Vector2(20.0, 0.0),
 		1.0
 	)
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 	var completed: Array[bool] = [false]
 	var wait_for_action: Callable = func() -> void:
-		await action.await_result_safely(result)
+		await result.wait()
 		completed[0] = true
 
 	wait_for_action.call()
@@ -332,10 +331,10 @@ func test_move_tween_action_rejects_detached_target_for_timed_tween() -> void:
 		1.0
 	)
 
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 
 	assert_true(
-		result == null,
+		result.is_failed(),
 		"离树目标不应创建移动 Tween。"
 	)
 	assert_eq(
@@ -356,10 +355,10 @@ func test_move_tween_action_wait_ends_when_target_exits_tree() -> void:
 		Vector2(100.0, 0.0),
 		1.0
 	)
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 	var completed: Array[bool] = [false]
 	var wait_for_action: Callable = func() -> void:
-		await action.await_result_safely(result)
+		await result.wait()
 		completed[0] = true
 
 	wait_for_action.call()
@@ -383,11 +382,11 @@ func test_move_tween_action_rejects_incompatible_target_value() -> void:
 		"bad_target",
 		0.0
 	)
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 	assert_push_warning("[GFMoveTweenAction][move_tween_action.incompatible_property_value] Target property and value types are incompatible: position.")
 
 	assert_true(
-		result == null,
+		result.is_failed(),
 		"类型不兼容的移动动作不应创建 Tween。"
 	)
 	assert_eq(
@@ -407,11 +406,11 @@ func test_move_tween_action_rejects_missing_property() -> void:
 		0.0,
 		^"missing_position"
 	)
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 	assert_push_warning("[GFMoveTweenAction][move_tween_action.missing_property] Target property does not exist: missing_position.")
 
 	assert_true(
-		result == null,
+		result.is_failed(),
 		"缺失属性不应创建移动 Tween。"
 	)
 
@@ -427,10 +426,10 @@ func test_configured_tween_action_applies_zero_duration_steps_immediately() -> v
 		0.0
 	)
 	var action: GFVisualAction = config.create_action(node)
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 
 	assert_true(
-		result == null,
+		result.is_successful(),
 		"零时长配置化 Tween 应立即完成。"
 	)
 	assert_eq(
@@ -599,11 +598,11 @@ func test_tween_easing_curve_invalid_data_does_not_change_instant_or_finish_endp
 	step.duration = 1.0
 	step.easing_curve = _make_easing_curve(0.25)
 	var action: GFVisualAction = config.create_action(target)
-	var result: Variant = action.execute()
-	assert_true(result is Signal)
+	var result: GFActionExecution = action.execute()
+	assert_true(result.is_pending())
 	var completed: Array[bool] = [false]
 	var wait_for_finish: Callable = func() -> void:
-		await action.await_result_safely(result)
+		await result.wait()
 		completed[0] = true
 	wait_for_finish.call()
 	action.pause()
@@ -634,8 +633,8 @@ func test_invalid_curve_instant_action_still_captures_finish_restore_baseline() 
 	)
 	step.easing_curve = Curve.new()
 	var action: GFVisualAction = config.create_action(target)
-	var result: Variant = action.execute()
-	var is_instant: bool = result == null
+	var result: GFActionExecution = action.execute()
+	var is_instant: bool = result.is_successful()
 	assert_true(is_instant)
 	assert_eq(
 		target.position,
@@ -829,7 +828,7 @@ func test_configured_curve_action_keeps_marker_parallel_topology() -> void:
 		) as Error
 	)
 	var previous_tweens: Array[Tween] = get_tree().get_processed_tweens()
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 	var tween: Tween = _get_created_tween(previous_tweens)
 	if tween == null:
 		action.cancel()
@@ -837,7 +836,7 @@ func test_configured_curve_action_keeps_marker_parallel_topology() -> void:
 	action.pause()
 	var completed: Array[bool] = [false]
 	var wait_for_completion: Callable = func() -> void:
-		await action.await_result_safely(result)
+		await result.wait()
 		completed[0] = true
 	wait_for_completion.call()
 	var first_running: bool = tween.custom_step(0.05)
@@ -876,10 +875,10 @@ func test_configured_curve_action_keeps_marker_parallel_topology() -> void:
 		0.001
 	)
 	config.restore_initial_values_on_cancel = true
-	var cancel_result: Variant = action.execute()
+	var cancel_result: GFActionExecution = action.execute()
 	var cancelled: Array[bool] = [false]
 	var wait_for_cancel: Callable = func() -> void:
-		await action.await_result_safely(cancel_result)
+		await cancel_result.wait()
 		cancelled[0] = true
 	wait_for_cancel.call()
 	action.cancel()
@@ -911,19 +910,19 @@ func test_configured_tween_action_waits_for_timed_steps() -> void:
 		0.01
 	)
 	var action: GFVisualAction = config.create_action(node)
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 
 	assert_true(
-		result is Signal,
+		result.is_pending(),
 		"带时长的配置化 Tween 应返回完成 Signal。"
 	)
-	var completion: Signal = _signal_from_result(result)
+	var completion: Signal = result.completed
 	assert_eq(
 		String(completion.get_name()),
-		"_action_completed",
+		"completed",
 		"配置化 Tween 应通过动作自身完成信号释放等待者。"
 	)
-	await action.await_result_safely(result)
+	await result.wait()
 	assert_almost_eq(
 		node.position.x,
 		16.0,
@@ -949,10 +948,10 @@ func test_configured_tween_action_finish_applies_final_values_and_releases_waite
 		1.0
 	)
 	var action: GFVisualAction = config.create_action(node)
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 	var completed: Array[bool] = [false]
 	var wait_for_action: Callable = func() -> void:
-		await action.await_result_safely(result)
+		await result.wait()
 		completed[0] = true
 
 	wait_for_action.call()
@@ -981,10 +980,10 @@ func test_configured_tween_action_rejects_detached_target_for_timed_steps() -> v
 	)
 	var action: GFVisualAction = config.create_action(node)
 
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 
 	assert_true(
-		result == null,
+		result.is_failed(),
 		"离树目标不应创建配置化 Tween。"
 	)
 	assert_eq(
@@ -1008,10 +1007,10 @@ func test_configured_tween_action_finish_handles_infinite_loop() -> void:
 		0.1
 	)
 	var action: GFVisualAction = config.create_action(node)
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 	var completed: Array[bool] = [false]
 	var wait_for_action: Callable = func() -> void:
-		await action.await_result_safely(result)
+		await result.wait()
 		completed[0] = true
 
 	wait_for_action.call()
@@ -1036,10 +1035,10 @@ func test_configured_tween_action_cancel_releases_waiters() -> void:
 		1.0
 	)
 	var action: GFVisualAction = config.create_action(node)
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 	var completed: Array[bool] = [false]
 	var wait_for_action: Callable = func() -> void:
-		await action.await_result_safely(result)
+		await result.wait()
 		completed[0] = true
 
 	wait_for_action.call()
@@ -1074,8 +1073,8 @@ func test_configured_tween_action_emits_step_markers() -> void:
 		) -> void:
 			markers.append(marker_id)
 	)
-	var result: Variant = action.execute()
-	await action.await_result_safely(result)
+	var result: GFActionExecution = action.execute()
+	await result.wait()
 
 	assert_eq(
 		markers,
@@ -1121,7 +1120,7 @@ func test_configured_tween_marker_does_not_serialize_following_parallel_step() -
 		) as Error
 	)
 	var previous_tweens: Array[Tween] = get_tree().get_processed_tweens()
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 	var tween: Tween = _get_created_tween(previous_tweens)
 	if tween == null:
 		action.cancel()
@@ -1129,7 +1128,7 @@ func test_configured_tween_marker_does_not_serialize_following_parallel_step() -
 	action.pause()
 	var completed: Array[bool] = [false]
 	var wait_for_completion: Callable = func() -> void:
-		await action.await_result_safely(result)
+		await result.wait()
 		completed[0] = true
 	wait_for_completion.call()
 	var first_running: bool = tween.custom_step(0.05)
@@ -1183,14 +1182,14 @@ func test_configured_tween_action_can_restore_initial_values_on_cancel() -> void
 		1.0
 	)
 	var action: GFVisualAction = config.create_action(node)
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 	await get_tree().process_frame
 	action.cancel()
 	await get_tree().process_frame
 
 	assert_true(
-		result is Signal,
-		"带时长步骤应创建可等待动作。"
+		result.is_cancelled(),
+		"取消已开始的动画应发布取消终态。"
 	)
 	assert_eq(
 		node.position,
@@ -1241,9 +1240,9 @@ func test_tween_action_config_rejects_absolute_type_mismatch_before_property_twe
 		return
 
 	var action: GFVisualAction = config.create_action(node)
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 	assert_true(
-		result == null,
+		result.is_failed(),
 		"无效 absolute step 不应创建可等待 Tween。"
 	)
 	assert_eq(
@@ -1275,7 +1274,7 @@ func test_gf_action_factories_create_common_actions() -> void:
 		move_action is GFConfiguredTweenAction,
 		"move_by 应创建配置化相对 Tween。"
 	)
-	assert_true(move_action.execute() == null)
+	assert_true(move_action.execute().is_successful())
 	assert_eq(
 		node.position,
 		Vector2(5.0, 9.0),
@@ -1287,7 +1286,7 @@ func test_gf_action_factories_create_common_actions() -> void:
 		0.25,
 		0.0
 	)
-	fade_action.execute()
+	var _fade_action_run: GFActionExecution = fade_action.execute()
 	assert_almost_eq(
 		node.modulate.a,
 		0.75,
@@ -1296,11 +1295,11 @@ func test_gf_action_factories_create_common_actions() -> void:
 	)
 
 	var hide_action: GFVisualAction = GFAction.hide(node)
-	hide_action.execute()
+	var _hide_action_run: GFActionExecution = hide_action.execute()
 	assert_false(node.visible, "hide 工厂应创建可见性动作。")
 
 	var show_action: GFVisualAction = GFAction.show(node)
-	show_action.execute()
+	var _show_action_run: GFActionExecution = show_action.execute()
 	assert_true(node.visible, "show 工厂应创建可见性动作。")
 
 	var shader_action: GFVisualAction = GFAction.shader_parameter(
@@ -1309,7 +1308,7 @@ func test_gf_action_factories_create_common_actions() -> void:
 		0.6,
 		0.0
 	)
-	shader_action.execute()
+	var _shader_action_run: GFActionExecution = shader_action.execute()
 	assert_almost_eq(
 		_get_shader_strength(node.material),
 		0.6,
@@ -1323,7 +1322,7 @@ func test_gf_action_factories_create_common_actions() -> void:
 			call_state["count"] = GFVariantData.get_option_int(call_state, "count") + amount,
 		[3]
 	)
-	call_action.execute()
+	var _call_action_run: GFActionExecution = call_action.execute()
 	assert_eq(
 		GFVariantData.get_option_int(call_state, "count"),
 		3,
@@ -1336,16 +1335,35 @@ func test_gf_action_factories_create_common_actions() -> void:
 		GFAction.parallel([call_action]).is_parallel,
 		"parallel 工厂应创建并行动作组。"
 	)
+	var remaining_owner: GFActionExecutionOwner = GFActionExecutionOwner.new()
 	var race_group: GFVisualActionGroup = GFAction.race(
 		[call_action],
-		false
+		remaining_owner
 	)
 	assert_eq(
 		race_group.parallel_completion_policy,
 		GFVisualActionGroup.ParallelCompletionPolicy.FIRST_COMPLETED,
 		"race 工厂应创建任一子动作完成即结束的并行动作组。"
 	)
-	assert_false(race_group.cancel_remaining_on_first_completed, "race 工厂应透传剩余动作取消策略。")
+	assert_same(
+		race_group.remaining_owner,
+		remaining_owner,
+		"race 工厂应透传剩余动作取消策略。"
+	)
+
+
+func test_property_action_reports_setter_rejecting_the_requested_value() -> void:
+	var meter: ProgressBar = ProgressBar.new()
+	add_child_autofree(meter)
+	meter.max_value = 10.0
+	var action: GFCallableAction = GFAction.set_property(
+		meter,
+		^"value",
+		20.0
+	)
+	var result: GFActionExecution = action.execute()
+	assert_true(result.is_failed())
+	assert_eq(meter.value, 10.0)
 
 
 func test_gf_action_remove_node_queues_target_for_free() -> void:
@@ -1353,7 +1371,7 @@ func test_gf_action_remove_node_queues_target_for_free() -> void:
 	add_child(node)
 
 	var action: GFVisualAction = GFAction.remove_node(node)
-	action.execute()
+	var _action_run: GFActionExecution = action.execute()
 
 	assert_true(
 		node.is_queued_for_deletion(),
@@ -1363,10 +1381,10 @@ func test_gf_action_remove_node_queues_target_for_free() -> void:
 
 func test_wait_action_can_finish_early() -> void:
 	var action: GFWaitAction = GFAction.wait(1.0, self)
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 	var completed: Array[bool] = [false]
 	var wait_for_action: Callable = func() -> void:
-		await action.await_result_safely(result)
+		await result.wait()
 		completed[0] = true
 
 	wait_for_action.call()
@@ -1382,9 +1400,9 @@ func test_wait_action_can_finish_early() -> void:
 
 func test_wait_action_cancel_suppresses_wait_completed() -> void:
 	var action: GFWaitAction = GFAction.wait(1.0, self)
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 	var completed: Array[bool] = []
-	var completion: Signal = _signal_from_result(result)
+	var completion: Signal = action.wait_completed
 	var _connect_result_327: Variant = completion.connect(
 		func() -> void:
 			completed.append(true)
@@ -1392,6 +1410,7 @@ func test_wait_action_cancel_suppresses_wait_completed() -> void:
 
 	await get_tree().process_frame
 	action.cancel()
+	assert_true(result.is_cancelled())
 	await get_tree().create_timer(0.03).timeout
 
 	assert_true(
@@ -1402,10 +1421,10 @@ func test_wait_action_cancel_suppresses_wait_completed() -> void:
 
 func test_action_group_cancel_releases_sequence_waiters() -> void:
 	var group: GFVisualAction = GFAction.sequence([GFAction.wait(1.0, self)])
-	var result: Variant = group.execute()
+	var result: GFActionExecution = group.execute()
 	var completed: Array[bool] = [false]
 	var wait_for_group: Callable = func() -> void:
-		await group.await_result_safely(result)
+		await result.wait()
 		completed[0] = true
 
 	wait_for_group.call()
@@ -1423,7 +1442,7 @@ func test_action_group_pause_resume_hooks_are_non_reentrant() -> void:
 	var action: ReentrantCompositeControlAction = ReentrantCompositeControlAction.new()
 	var group: GFVisualActionGroup = GFAction.sequence([action])
 	action.control_owner = group
-	var _result: Variant = group.execute()
+	var _result: GFActionExecution = group.execute()
 	await get_tree().process_frame
 
 	action.reenter_pause = true
@@ -1457,7 +1476,7 @@ func test_parallel_group_stops_launching_after_child_cancels_generation() -> voi
 	var group: GFVisualActionGroup = GFAction.parallel([first, second])
 	group_holder.append(group)
 
-	var _result: Variant = group.execute()
+	var _result: GFActionExecution = group.execute()
 	await get_tree().process_frame
 	await get_tree().process_frame
 
@@ -1478,9 +1497,9 @@ func test_parallel_group_rejects_duplicate_action_instance_before_side_effects()
 	var action: CallbackProbeAction = CallbackProbeAction.new()
 	var group: GFVisualActionGroup = GFAction.parallel([action, action])
 
-	var result: Variant = group.execute()
+	var result: GFActionExecution = group.execute()
 	assert_true(
-		result == null,
+		result.is_failed(),
 		"同一动作实例无法隔离两次并行运行，应原子拒绝。"
 	)
 	assert_eq(
@@ -1488,7 +1507,10 @@ func test_parallel_group_rejects_duplicate_action_instance_before_side_effects()
 		0,
 		"重复实例拒绝必须发生在任何 execute 副作用前。"
 	)
-	assert_push_error("[GFVisualActionGroup][visual_action_group.duplicate_parallel_action] The parallel execution plan contains a duplicate action instance.")
+	assert_eq(
+		result.get_error(),
+		"duplicate_parallel_action"
+	)
 
 
 func test_sequence_group_freezes_action_plan_for_current_generation() -> void:
@@ -1496,7 +1518,7 @@ func test_sequence_group_freezes_action_plan_for_current_generation() -> void:
 	var original_next: ProbeAction = ProbeAction.new()
 	var replacement_next: ProbeAction = ProbeAction.new()
 	var group: GFVisualActionGroup = GFAction.sequence([waiting, original_next])
-	var _result: Variant = group.execute()
+	var _result: GFActionExecution = group.execute()
 	await get_tree().process_frame
 
 	group.actions.clear()
@@ -1513,10 +1535,10 @@ func test_sequence_group_cancel_does_not_touch_unstarted_children() -> void:
 	var waiting_action: ManualSignalAction = ManualSignalAction.new()
 	var pending_action: ProbeAction = ProbeAction.new()
 	var group: GFVisualActionGroup = GFAction.sequence([waiting_action, pending_action])
-	var result: Variant = group.execute()
+	var result: GFActionExecution = group.execute()
 	var completed: Array[bool] = [false]
 	var wait_for_group: Callable = func() -> void:
-		await group.await_result_safely(result)
+		await result.wait()
 		completed[0] = true
 
 	wait_for_group.call()
@@ -1541,7 +1563,7 @@ func test_sequence_group_pause_blocks_next_child_until_resume() -> void:
 	var waiting_action: ManualSignalAction = ManualSignalAction.new()
 	var pending_action: ProbeAction = ProbeAction.new()
 	var group: GFVisualActionGroup = GFAction.sequence([waiting_action, pending_action])
-	var _result: Variant = group.execute()
+	var _result: GFActionExecution = group.execute()
 
 	await get_tree().process_frame
 	group.pause()
@@ -1556,16 +1578,16 @@ func test_sequence_group_pause_blocks_next_child_until_resume() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 
-	assert_true(waiting_action.resumed, "恢复顺序组应恢复当前子动作。")
+	assert_false(waiting_action.resumed, "暂停期间已经结算的子动作无需恢复。")
 	assert_true(pending_action.executed, "恢复后应继续启动后续子动作。")
 
 
 func test_action_group_cancel_releases_parallel_waiters() -> void:
 	var group: GFVisualAction = GFAction.parallel([GFAction.wait(1.0, self), GFAction.wait(1.0, self),])
-	var result: Variant = group.execute()
+	var result: GFActionExecution = group.execute()
 	var completed: Array[bool] = [false]
 	var wait_for_group: Callable = func() -> void:
-		await group.await_result_safely(result)
+		await result.wait()
 		completed[0] = true
 
 	wait_for_group.call()
@@ -1583,10 +1605,10 @@ func test_parallel_action_group_waits_for_all_children_by_default() -> void:
 	var first: ManualSignalAction = ManualSignalAction.new()
 	var second: ManualSignalAction = ManualSignalAction.new()
 	var group: GFVisualAction = GFAction.parallel([first, second])
-	var result: Variant = group.execute()
+	var result: GFActionExecution = group.execute()
 	var completed: Array[bool] = [false]
 	var wait_for_group: Callable = func() -> void:
-		await group.await_result_safely(result)
+		await result.wait()
 		completed[0] = true
 
 	wait_for_group.call()
@@ -1612,10 +1634,10 @@ func test_action_race_completes_on_first_child_and_cancels_remaining() -> void:
 	var slow: ManualSignalAction = ManualSignalAction.new()
 	var fast: ManualSignalAction = ManualSignalAction.new()
 	var group: GFVisualAction = GFAction.race([slow, fast])
-	var result: Variant = group.execute()
+	var result: GFActionExecution = group.execute()
 	var completed: Array[bool] = [false]
 	var wait_for_group: Callable = func() -> void:
-		await group.await_result_safely(result)
+		await result.wait()
 		completed[0] = true
 
 	wait_for_group.call()
@@ -1636,12 +1658,12 @@ func test_action_race_can_keep_remaining_children_running() -> void:
 	var fast: ManualSignalAction = ManualSignalAction.new()
 	var group: GFVisualAction = GFAction.race(
 		[slow, fast],
-		false
+		GFActionExecutionOwner.new()
 	)
-	var result: Variant = group.execute()
+	var result: GFActionExecution = group.execute()
 	var completed: Array[bool] = [false]
 	var wait_for_group: Callable = func() -> void:
-		await group.await_result_safely(result)
+		await result.wait()
 		completed[0] = true
 
 	wait_for_group.call()
@@ -1663,15 +1685,15 @@ func test_sequence_group_reexecute_cancels_previous_run_and_releases_waiter() ->
 	var first: ManualSignalAction = ManualSignalAction.new()
 	var second: ManualSignalAction = ManualSignalAction.new()
 	var group: GFVisualActionGroup = GFAction.sequence([first, second])
-	var first_result: Variant = group.execute()
+	var first_result: GFActionExecution = group.execute()
 	var first_completed: Array[bool] = [false]
 	var wait_for_first: Callable = func() -> void:
-		await group.await_result_safely(first_result)
+		await first_result.wait()
 		first_completed[0] = true
 
 	wait_for_first.call()
 	await get_tree().process_frame
-	var second_result: Variant = group.execute()
+	var second_result: GFActionExecution = group.execute()
 	await get_tree().process_frame
 
 	assert_true(first.cancelled, "运行中重复 execute 应取消上一轮正在等待的子动作。")
@@ -1680,7 +1702,7 @@ func test_sequence_group_reexecute_cancels_previous_run_and_releases_waiter() ->
 		"运行中重复 execute 应释放上一轮等待者。"
 	)
 	assert_true(
-		second_result is Signal,
+		second_result.is_pending(),
 		"新一轮 execute 仍应返回可等待信号。"
 	)
 
@@ -1698,8 +1720,8 @@ func test_repeat_action_creates_fresh_action_each_iteration() -> void:
 			),
 		3
 	)
-	var result: Variant = repeat.execute()
-	await repeat.await_result_safely(result)
+	var result: GFActionExecution = repeat.execute()
+	await result.wait()
 
 	assert_eq(
 		order,
@@ -1721,15 +1743,15 @@ func test_repeat_action_reexecute_cancels_previous_active_action() -> void:
 			return action,
 		2
 	)
-	var first_result: Variant = repeat.execute()
+	var first_result: GFActionExecution = repeat.execute()
 	var first_completed: Array[bool] = [false]
 	var wait_for_first: Callable = func() -> void:
-		await repeat.await_result_safely(first_result)
+		await first_result.wait()
 		first_completed[0] = true
 
 	wait_for_first.call()
 	await get_tree().process_frame
-	var second_result: Variant = repeat.execute()
+	var second_result: GFActionExecution = repeat.execute()
 	await get_tree().process_frame
 
 	assert_eq(
@@ -1746,7 +1768,7 @@ func test_repeat_action_reexecute_cancels_previous_active_action() -> void:
 		"运行中重复 execute 应释放上一轮等待者。"
 	)
 	assert_true(
-		second_result is Signal,
+		second_result.is_pending(),
 		"第二轮 repeat 仍应返回完成信号。"
 	)
 
@@ -1765,7 +1787,7 @@ func test_repeat_factory_cancel_prevents_old_generation_action_start() -> void:
 	)
 	repeat_holder.append(repeat)
 
-	var _result: Variant = repeat.execute()
+	var _result: GFActionExecution = repeat.execute()
 	await get_tree().process_frame
 	await get_tree().process_frame
 
@@ -1787,7 +1809,7 @@ func test_repeat_control_hooks_are_non_reentrant() -> void:
 		1
 	)
 	repeat_holder.append(repeat)
-	var _result: Variant = repeat.execute()
+	var _result: GFActionExecution = repeat.execute()
 	await get_tree().process_frame
 
 	action.reenter_pause = true
@@ -1827,7 +1849,7 @@ func test_repeat_finish_detaches_before_reentrant_finish_hook() -> void:
 		1
 	)
 	repeat_holder.append(repeat)
-	var _result: Variant = repeat.execute()
+	var _result: GFActionExecution = repeat.execute()
 	await get_tree().process_frame
 
 	action.reenter_finish = true
@@ -1974,19 +1996,19 @@ func test_flash_action_restores_modulate() -> void:
 		Color.RED,
 		0.01
 	)
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 
 	assert_true(
-		result is Signal,
+		result.is_pending(),
 		"闪色动作应返回 Tween 完成信号。"
 	)
-	var completion: Signal = _signal_from_result(result)
+	var completion: Signal = result.completed
 	assert_eq(
 		String(completion.get_name()),
-		"_action_completed",
+		"completed",
 		"闪色动作应通过动作自身完成信号释放等待者。"
 	)
-	await action.await_result_safely(result)
+	await result.wait()
 
 	assert_eq(
 		item.modulate,
@@ -2013,10 +2035,10 @@ func test_flash_action_zero_duration_applies_flash_color_immediately() -> void:
 		Color.RED,
 		0.0
 	)
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 
 	assert_true(
-		result == null,
+		result.is_successful(),
 		"零时长闪色动作应立即完成。"
 	)
 	assert_eq(
@@ -2039,10 +2061,10 @@ func test_flash_action_rejects_detached_target_for_timed_tween() -> void:
 		1.0
 	)
 
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 
 	assert_true(
-		result == null,
+		result.is_failed(),
 		"离树目标不应创建 Flash Tween。"
 	)
 	assert_eq(
@@ -2067,11 +2089,9 @@ func test_action_time_fields_reject_non_finite_values() -> void:
 		INF
 	)
 	var wait_action: GFWaitAction = GFWaitAction.new(INF, self)
-	var visual: GFVisualAction = GFVisualAction.new()
 	var step: GFTweenActionStep = GFTweenActionStep.new()
 	step.duration = INF
 	step.delay = NAN
-	var _configured_visual: GFVisualAction = visual.with_signal_timeout(INF)
 
 	assert_eq(
 		flash.duration,
@@ -2093,51 +2113,25 @@ func test_action_time_fields_reject_non_finite_values() -> void:
 		0.0,
 		"Tween step 不应保留 NaN delay。"
 	)
-	assert_eq(
-		visual.signal_timeout_seconds,
-		30.0,
-		"非法 timeout 不应覆盖现有有效超时。"
-	)
 
 
-func test_visual_action_finite_non_positive_timeout_disables_and_non_finite_preserves() -> void:
-	var action: GFVisualAction = GFVisualAction.new()
-	action.signal_timeout_seconds = -1.0
-	assert_eq(
-		action.signal_timeout_seconds,
+func test_step_requires_a_finite_positive_timeout() -> void:
+	var step: GFActionStep = GFActionStep.new(GFAction.wait(0.0))
+	var queue: GFActionQueueSystem = GFActionQueueSystem.new()
+	queue.init()
+	for seconds: float in [
 		0.0,
-		"有限负数应按公开约定禁用 Signal 超时。"
-	)
-	action.signal_timeout_seconds = 5.0
-	var configured_action: GFVisualAction = action.with_signal_timeout(-0.25)
-	assert_same(configured_action, action)
-	assert_eq(
-		action.signal_timeout_seconds,
-		0.0,
-		"链式配置必须遵守同一负数禁用约定。"
-	)
-	action.signal_timeout_seconds = 5.0
-	action.signal_timeout_seconds = 0.0
-	assert_eq(action.signal_timeout_seconds, 0.0)
-	for invalid_timeout: float in [
+		-1.0,
 		INF,
-		-INF,
 		NAN,
 	]:
-		action.signal_timeout_seconds = 7.0
-		action.signal_timeout_seconds = invalid_timeout
+		step.timeout_seconds = seconds
+		queue.enqueue(step)
 		assert_eq(
-			action.signal_timeout_seconds,
-			7.0,
-			"非有限值不得覆盖已有有效超时。"
+			queue.get_last_step_result().get_error(),
+			"invalid_timeout"
 		)
-		action.signal_timeout_seconds = 0.0
-		action.signal_timeout_seconds = invalid_timeout
-		assert_eq(
-			action.signal_timeout_seconds,
-			0.0,
-			"非有限值不得重新启用已禁用的超时。"
-		)
+	queue.dispose()
 
 
 func test_flash_action_rejects_non_color_property() -> void:
@@ -2150,11 +2144,11 @@ func test_flash_action_rejects_non_color_property() -> void:
 		0.01,
 		^"visible"
 	)
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 	assert_push_warning("[GFFlashAction][flash_action.invalid_color_property] Target property is not a Color: visible.")
 
 	assert_true(
-		result == null,
+		result.is_failed(),
 		"非 Color 属性不应创建闪色 Tween。"
 	)
 	assert_true(item.visible, "非 Color 属性不应被闪色动作改写。")
@@ -2170,11 +2164,11 @@ func test_flash_action_rejects_missing_property() -> void:
 		0.01,
 		^"missing_color"
 	)
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 	assert_push_warning("[GFFlashAction][flash_action.missing_property] Target property does not exist: missing_color.")
 
 	assert_true(
-		result == null,
+		result.is_failed(),
 		"缺失属性不应创建闪色 Tween。"
 	)
 
@@ -2193,10 +2187,10 @@ func test_flash_action_cancel_releases_waiters() -> void:
 		Color.RED,
 		1.0
 	)
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 	var completed: Array[bool] = [false]
 	var wait_for_action: Callable = func() -> void:
-		await action.await_result_safely(result)
+		await result.wait()
 		completed[0] = true
 
 	wait_for_action.call()
@@ -2233,7 +2227,7 @@ func test_flash_action_pause_freezes_tween_until_resume() -> void:
 		Color.RED,
 		0.2
 	)
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 	await get_tree().process_frame
 
 	action.pause()
@@ -2247,7 +2241,7 @@ func test_flash_action_pause_freezes_tween_until_resume() -> void:
 	)
 
 	action.resume()
-	await action.await_result_safely(result)
+	await result.wait()
 
 	assert_eq(
 		item.modulate,
@@ -2260,15 +2254,15 @@ func test_flash_action_pause_freezes_tween_until_resume() -> void:
 	)
 
 
-func test_wait_action_host_node_exit_suppresses_completion() -> void:
+func test_wait_action_host_node_exit_publishes_cancellation() -> void:
 	var host: Node = Node.new()
 	add_child(host)
 	var action: GFWaitAction = GFAction.wait(0.02, host)
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 	var completed: Array[bool] = []
-	var completion: Signal = _signal_from_result(result)
+	var completion: Signal = result.completed
 	var _connect_result: Variant = completion.connect(
-		func() -> void:
+		func(_execution: GFAsyncCompletion) -> void:
 			completed.append(true)
 	)
 
@@ -2276,10 +2270,12 @@ func test_wait_action_host_node_exit_suppresses_completion() -> void:
 	await get_tree().process_frame
 	await get_tree().create_timer(0.05).timeout
 
-	assert_true(
-		completed.is_empty(),
-		"host_node 离树后等待动作不应继续发出完成信号。"
+	assert_eq(
+		completed,
+		[true],
+		"节点离树只发布一次终态。"
 	)
+	assert_true(result.is_cancelled())
 
 
 func test_shader_parameter_action_sets_value_immediately() -> void:
@@ -2293,10 +2289,10 @@ func test_shader_parameter_action_sets_value_immediately() -> void:
 		0.75,
 		0.0
 	)
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 
 	assert_true(
-		result == null,
+		result.is_successful(),
 		"零时长 Shader 参数动作应立即完成。"
 	)
 	assert_almost_eq(
@@ -2318,13 +2314,13 @@ func test_shader_parameter_action_waits_for_tween() -> void:
 		1.0,
 		0.01
 	)
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 
 	assert_true(
-		result is Signal,
+		result.is_pending(),
 		"带时长 Shader 参数动作应返回完成 Signal。"
 	)
-	await action.await_result_safely(result)
+	await result.wait()
 
 	assert_almost_eq(
 		_get_shader_strength(item.material),
@@ -2345,10 +2341,10 @@ func test_shader_parameter_action_finish_sets_final_value_and_releases_waiters()
 		1.0,
 		1.0
 	)
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 	var completed: Array[bool] = [false]
 	var wait_for_action: Callable = func() -> void:
-		await action.await_result_safely(result)
+		await result.wait()
 		completed[0] = true
 
 	wait_for_action.call()
@@ -2378,15 +2374,15 @@ func test_shader_parameter_action_seals_parameter_and_value_for_active_tween() -
 		1.0,
 		1.0
 	)
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 
 	action.parameter_name = &"alternate_strength"
 	action.target_value = 0.25
 	action.finish()
 
 	assert_true(
-		result is Signal,
-		"封存测试应先创建有效 Tween。"
+		result.is_successful(),
+		"强制完成应结算已封存的终点。"
 	)
 	assert_almost_eq(
 		_get_shader_strength(item.material),
@@ -2412,10 +2408,10 @@ func test_shader_parameter_action_rejects_detached_target_for_timed_tween() -> v
 		1.0
 	)
 
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 
 	assert_true(
-		result == null,
+		result.is_failed(),
 		"离树目标不应创建 Shader 参数 Tween。"
 	)
 	assert_almost_eq(
@@ -2437,13 +2433,13 @@ func test_shader_parameter_action_can_tween_direct_material_with_host() -> void:
 		0.01,
 		self
 	)
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 
 	assert_true(
-		result is Signal,
+		result.is_pending(),
 		"直接操作 ShaderMaterial 时可通过 host_node 创建 Tween。"
 	)
-	await action.await_result_safely(result)
+	await result.wait()
 
 	assert_almost_eq(
 		_get_shader_strength(material),
@@ -2469,10 +2465,10 @@ func test_shader_parameter_action_duplicates_owner_material_when_requested() -> 
 		0.0,
 		{ "duplicate_material_on_execute": true, }
 	)
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 
 	assert_true(
-		result == null,
+		result.is_successful(),
 		"零时长 Shader 参数动作应立即完成。"
 	)
 	assert_ne(
@@ -2507,10 +2503,10 @@ func test_shader_parameter_action_validates_before_duplicating_material() -> voi
 	)
 	action.duplicate_material_on_execute = true
 
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 
 	assert_true(
-		result == null,
+		result.is_failed(),
 		"无效参数动作应同步拒绝。"
 	)
 	assert_same(
@@ -2534,10 +2530,10 @@ func test_shader_parameter_action_rejects_declared_type_mismatch_before_duplicat
 	)
 	action.duplicate_material_on_execute = true
 
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 
 	assert_true(
-		result == null,
+		result.is_failed(),
 		"错型 Shader 参数动作应同步拒绝。"
 	)
 	assert_same(
@@ -2566,10 +2562,10 @@ func test_shader_parameter_action_cancel_releases_waiters_and_restores() -> void
 		1.0
 	)
 	action.restore_initial_value_on_cancel = true
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 	var completed: Array[bool] = [false]
 	var wait_for_action: Callable = func() -> void:
-		await action.await_result_safely(result)
+		await result.wait()
 		completed[0] = true
 
 	wait_for_action.call()
@@ -2599,15 +2595,10 @@ func test_audio_action_is_fire_and_forget() -> void:
 	await get_tree().process_frame
 
 	var action: GFVisualAction = GFAudioAction.new("res://audio/hit.wav")
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 
-	assert_eq(
-		action.completion_mode,
-		GFVisualAction.CompletionMode.FIRE_AND_FORGET,
-		"音效动作默认不阻塞队列。"
-	)
 	assert_true(
-		result == null,
+		result.is_successful(),
 		"音效动作应立即完成。"
 	)
 	assert_eq(
@@ -2629,10 +2620,10 @@ func test_audio_action_can_play_bank_clip() -> void:
 	var action: GFAudioAction = GFAudioAction.new()
 	action.bank = GFAudioBank.new()
 	action.clip_id = &"ui_accept"
-	var result: Variant = action.execute()
+	var result: GFActionExecution = action.execute()
 
 	assert_true(
-		result == null,
+		result.is_successful(),
 		"音频集合动作也应立即完成。"
 	)
 	assert_eq(

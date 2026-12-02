@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFLogSink" path="addons/gf/standard/utilities/logging/gf_log_sink.gd" module="standard" extends="RefCounted" classDigest="f87f1f95627c964bcf94def3b1dff4b16eb2b71c00018e5904096779a3a735e7">
+<class name="GFLogSink" path="addons/gf/standard/utilities/logging/gf_log_sink.gd" module="standard" extends="RefCounted" classDigest="f37afd8ed73d46c9d7ac1487cb1633111715ee4b71eca0b2e9d17c7eba8f9720">
 	<description>GFLogSink: 日志输出 sink 基类。
 项目可以继承该类，把 GFLogUtility 的结构化日志条目写入 JSONL、
 远端采集、编辑器面板或其他自定义目标。Sink 不拥有日志工具生命周期，
@@ -56,6 +56,14 @@
 			<description>刷新尚未写出的缓冲。</description>
 			<tags>
 				<tag name="api">public</tag>
+			</tags>
+		</member>
+		<member kind="method" name="discard_pending">
+			<signature>func discard_pending() -&gt; void:</signature>
+			<description>撤权时释放尚未交付的记录，不调用发送方。有缓冲的接收器应实现此操作。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="shutdown">

@@ -62,9 +62,9 @@ workflow.set_session_metadata({
 	"session_id": session_id,
 })
 # transport 须同步完成有界交接；实际网络发送由项目异步队列承担。
-workflow.set_transport(func(report: Dictionary, options: Dictionary) -> Dictionary:
-	return submit_support_payload(report, options)
-)
+var receiver: Callable = submit_support_payload
+var grant := GFReportDeliveryGrant.new(receiver, &"support_report")
+workflow.set_transport(receiver, grant)
 
 var result := workflow.submit_report("读档失败", {
 	"metadata": {
@@ -86,3 +86,6 @@ if result["status"] == &"queued":
 同步 transport 返回前若工作流已释放或切换 Outbox，直接提交返回 `ok=false`、`status=stale`、`workflow_stale=true` 和 `workflow_commit_applied=false`，不再更新计数、发完成通知或转入失败队列。`submit_result` 仍保留外部交接的实际回执；外部已经成功接收的报告不会因工作流失效而被撤销。
 
 `queue_report()` 只接受 `report_id` 为 String/StringName、长度 `1..4096` 且不含 C0 控制字符（U+0000..U+001F）或 DEL（U+007F）的报告；不合法的报告会在修改 Outbox 前失败。只有在 Outbox 完成持久化检查点、且 Outbox 自己的同步通知没有撤销该精确请求后，才返回 `status = "queued"`。随后发出的 `workflow_report_queued` 是耐久成功后的通知，参数都是隔离副本；监听器在通知中清理或重放 Outbox 属于下一项显式操作，不会反转已经完成的回执。失败结果的 `queue_result` 会保留 `reason`、`persisted` 和 `persistence_error`，不会把仅内存状态描述为离线交接成功。`max_attempts` 会钳制到 `1..64`。`replay_queued()` 会把 outbox 中保存的报告重新交给同一个 transport；若等待期间 workflow 被释放或替换 outbox，旧 continuation 返回 `workflow_lifecycle_changed`，不再递增计数或发完成信号。因此不要把账号 token、用户隐私许可或临时 UI 状态写死在 workflow 中，应该在 transport 或项目会话层动态处理。
+
+
+直接提交、离线队列重放都要检查当前授权。项目可在授权构造函数的第三个参数指定唯一的 `report_id`。撤回同意时调用 `grant.revoke()`。磁盘队列只保存报告和所需用途，恢复后由项目为实际接收方重新授权。共享 Outbox 可用 `set_delivery_grant(&"support_report", grant)` 给当前传输回调绑定该用途。

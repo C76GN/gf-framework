@@ -241,19 +241,19 @@ func explain_finding(analysis: Dictionary, finding_id: String) -> Dictionary:
 func analyze_change_impact(analysis: Dictionary, change: Dictionary) -> Dictionary:
 ```
 
-在冻结分析图上模拟 move、rename 或 delete 的影响。 该方法只返回影响状态和 blocker，不执行变更。依赖覆盖不完整时必须返回 unknown， 不能把“没有观察到引用”解释成安全。
+在冻结分析图上模拟 move 或 delete 的影响。 该方法只返回影响状态和 blocker，不执行变更。依赖覆盖不完整时必须返回 unknown， 不能把“没有观察到引用”解释成安全。
 
 参数：
 
 | 名称 | 说明 |
 |---|---|
 | `analysis` | 本类型生成的项目结构分析报告。 |
-| `change` | Dictionary，包含 kind、source_path，move/rename 还需 target_path。 |
+| `change` | Dictionary，包含 kind、source_path，move 还需 target_path。 |
 
 返回：只读影响报告，status 为 safe、unsafe 或 unknown。
 
 结构：
 
 - `analysis`: Dictionary，必须是本类型生成并通过闭合 analysis/graph contract 的完整 project_layout_analysis 报告，不能手工拼装字段子集。
-- `change`: Dictionary，字段闭集为 kind、source_path 和 target_path；kind 只能是 delete、move 或 rename。
+- `change`: Dictionary，字段闭集为 kind、source_path 和 target_path；kind 只能是 delete 或 move。
 - `return`: Dictionary，精确包含 schema_version、kind、complete、status、source_analysis_digest、change、affected_node_ids、blockers、evidence_ids、issues 和 effects；effects 精确包含 writes_project=false。

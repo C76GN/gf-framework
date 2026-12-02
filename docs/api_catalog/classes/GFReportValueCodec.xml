@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFReportValueCodec" path="addons/gf/kernel/core/gf_report_value_codec.gd" module="kernel" extends="RefCounted" classDigest="ac5dc09c76cd61e9d70610e4c911b2a15eba74d568a9b9a8f338770c94e8cd4e">
+<class name="GFReportValueCodec" path="addons/gf/kernel/core/gf_report_value_codec.gd" module="kernel" extends="RefCounted" classDigest="6c9283eaf445536ec2c70a8cfdb3ab44c014566f318541e3f3acafcaac7ed190">
 	<description>GFReportValueCodec: 报告与诊断快照的 JSON-safe 值编码器。
 用于把公开报告、调试快照和诊断事件中的任意 Variant 收束为
 JSON.stringify() 可安全处理的结构。Object、Callable、Signal 和 RID
@@ -28,14 +28,6 @@ JSON.stringify() 可安全处理的结构。Object、Callable、Signal 和 RID
 				<tag name="since">8.0.0</tag>
 			</tags>
 		</member>
-		<member kind="const" name="REDACTION_PROFILE_PUBLIC">
-			<signature>const REDACTION_PROFILE_PUBLIC: String = "public"</signature>
-			<description>对外报告配置，隐藏对象 id、Node 名称和路径，只保留类型和有效性。</description>
-			<tags>
-				<tag name="api">public</tag>
-				<tag name="since">8.0.0</tag>
-			</tags>
-		</member>
 		<member kind="const" name="REDACTION_PROFILE_PRIVACY">
 			<signature>const REDACTION_PROFILE_PRIVACY: String = "privacy"</signature>
 			<description>隐私优先报告配置，隐藏对象 id、Node 名称、路径和 Resource 路径。</description>
@@ -47,6 +39,27 @@ JSON.stringify() 可安全处理的结构。Object、Callable、Signal 和 RID
 	</constants>
 	<properties />
 	<methods>
+		<member kind="method" name="is_supported_redaction_profile">
+			<signature>static func is_supported_redaction_profile(profile: String) -&gt; bool:</signature>
+			<description>检查接收方的披露策略是否有效。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">profile: 接收方声明的策略名称。</tag>
+				<tag name="return">已知策略返回 true。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="can_disclose_to">
+			<signature>static func can_disclose_to(source_profile: String, receiver_profile: String) -&gt; bool:</signature>
+			<description>判断生成记录时可能披露的信息是否均在接收方范围内。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">source_profile: 生成记录时使用的策略。</tag>
+				<tag name="param">receiver_profile: 接收方可接收的最大披露范围。</tag>
+				<tag name="return">两个策略均有效且披露范围满足要求时返回 true。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
 		<member kind="method" name="make_redaction_options">
 			<signature>static func make_redaction_options(profile: String, overrides: Dictionary = {}) -&gt; Dictionary:</signature>
 			<description>根据内置脱敏 profile 构建报告编码选项。

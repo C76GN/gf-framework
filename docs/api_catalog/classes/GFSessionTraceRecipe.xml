@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFSessionTraceRecipe" path="addons/gf/standard/utilities/debug/gf_session_trace_recipe.gd" module="standard" extends="Resource" classDigest="2d9e93beb9f5edb63b42e8d4e88d26c68b1bb63b42330da6233750d0a12a0e1c">
+<class name="GFSessionTraceRecipe" path="addons/gf/standard/utilities/debug/gf_session_trace_recipe.gd" module="standard" extends="Resource" classDigest="226ab764b779cf7b5cd2491bf9d6fbe426d3b6295633231e3c967687a931baa7">
 	<description>GFSessionTraceRecipe: 可复用、可校验的 Session Trace 采集配方。
 配方声明全局内存预算、允许的事件通道、显式检查点和快照读取默认值。
 通道与检查点定义各自最多包含 256 项，数值预算会在运行时重新校验。
@@ -45,7 +45,7 @@
 				<tag name="since">10.0.0</tag>
 			</tags>
 		</member>
-		<member kind="property" name="redaction_profile" decorators="@export_enum(&quot;privacy&quot;, &quot;public&quot;, &quot;support&quot;, &quot;debug&quot;)">
+		<member kind="property" name="redaction_profile" decorators="@export_enum(&quot;privacy&quot;, &quot;support&quot;, &quot;debug&quot;)">
 			<signature>var redaction_profile: String = GFReportValueCodec.REDACTION_PROFILE_PRIVACY</signature>
 			<description>事件和单次 metadata 使用的脱敏 profile。</description>
 			<tags>

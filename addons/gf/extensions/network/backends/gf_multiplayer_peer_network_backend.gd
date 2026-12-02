@@ -294,22 +294,22 @@ func send_bytes(
 		return ERR_CONNECTION_ERROR
 	if not _supports_channels and GFVariantData.get_option_int(options, "channel") != 0:
 		return ERR_UNAVAILABLE
-	if (
-		not _supports_transfer_modes
-		and (
-			options.has("transfer_mode")
-			or options.has("reliable")
-		)
-	):
+	if not _supports_transfer_modes and options.has("transfer_mode"):
 		return ERR_UNAVAILABLE
-	_peer.set_target_peer(_map_target_peer(peer_id))
+	if not _has_valid_transfer_mode(options):
+		return ERR_INVALID_PARAMETER
+	var sending_peer: MultiplayerPeer = _peer
+	var previous_mode: MultiplayerPeer.TransferMode = sending_peer.transfer_mode
+	sending_peer.set_target_peer(_map_target_peer(peer_id))
 	if _supports_channels:
-		_peer.transfer_channel = GFVariantData.get_option_int(options, "channel")
-	if _supports_transfer_modes:
-		_peer.transfer_mode = _get_transfer_mode(options)
-	var error: Error = _peer.put_packet(bytes)
-	_peer.set_target_peer(MultiplayerPeer.TARGET_PEER_BROADCAST)
-	if error == OK:
+		sending_peer.transfer_channel = GFVariantData.get_option_int(options, "channel")
+	if options.has("transfer_mode"):
+		sending_peer.transfer_mode = GFVariantData.get_option_int(options, "transfer_mode") as MultiplayerPeer.TransferMode
+	var error: Error = sending_peer.put_packet(bytes)
+	if options.has("transfer_mode"):
+		sending_peer.transfer_mode = previous_mode
+	sending_peer.set_target_peer(MultiplayerPeer.TARGET_PEER_BROADCAST)
+	if error == OK and _peer == sending_peer:
 		_record_transport_packet_sent(bytes.size())
 	return error
 
@@ -486,38 +486,6 @@ func _update_connection_status() -> void:
 ## [br]
 func _map_target_peer(peer_id: int) -> int:
 	return (MultiplayerPeer.TARGET_PEER_BROADCAST if peer_id == BROADCAST_PEER_ID else peer_id)
-
-
-## 按显式模式或 reliable 选项选择传输模式。
-## [br]
-## @api private
-## [br]
-func _get_transfer_mode(options: Dictionary) -> MultiplayerPeer.TransferMode:
-	if options.has("transfer_mode"):
-		return _to_transfer_mode(GFVariantData.to_int(options["transfer_mode"]))
-	return (
-		MultiplayerPeer.TRANSFER_MODE_RELIABLE
-		if GFVariantData.get_option_bool(
-			options,
-			"reliable",
-			true
-		)
-		else MultiplayerPeer.TRANSFER_MODE_UNRELIABLE
-	)
-
-
-## 将整数值限制为支持的 MultiplayerPeer 传输模式。
-## [br]
-## @api private
-## [br]
-func _to_transfer_mode(value: int) -> MultiplayerPeer.TransferMode:
-	match value:
-		MultiplayerPeer.TRANSFER_MODE_UNRELIABLE:
-			return MultiplayerPeer.TRANSFER_MODE_UNRELIABLE
-		MultiplayerPeer.TRANSFER_MODE_UNRELIABLE_ORDERED:
-			return MultiplayerPeer.TRANSFER_MODE_UNRELIABLE_ORDERED
-		_:
-			return MultiplayerPeer.TRANSFER_MODE_RELIABLE
 
 
 ## 将输入值归一化为 owned 或 borrowed 所有权。

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFTextSearchScorer" path="addons/gf/standard/foundation/collections/gf_text_search_scorer.gd" module="standard" extends="RefCounted" classDigest="e32071b6da73ddf53f60aff30184ab87fbbf660b395d556c42c88c3d5e54503b">
+<class name="GFTextSearchScorer" path="addons/gf/standard/foundation/collections/gf_text_search_scorer.gd" module="standard" extends="RefCounted" classDigest="5ade6806fd36a4cf632fd92995826c216de26d0def9743ebe97393b70823b4c4">
 	<description>GFTextSearchScorer: 通用文本检索评分器。
 对标题、关键字、路径、说明等候选字段进行轻量 token 匹配、相似度评分和排序。
 它不读取文件系统、不创建 UI，也不规定候选数据来自资源、命令、设置还是项目内容。</description>
@@ -88,7 +88,7 @@
 				<tag name="param">options: 可选项；include_unmatched 默认为 false，limit 小于等于 0 表示不限制，case_sensitive 默认为 false。</tag>
 				<tag name="return">排序后的匹配报告数组。</tag>
 				<tag name="schema">candidates: Array[Dictionary]，每个候选字段由 options.fields 指定。</tag>
-				<tag name="schema">options: Dictionary，支持 fields、require_all_tokens、case_sensitive、duplicate_candidate、include_unmatched、limit、sort_preset（默认 relevance，可选 name_browse）及正有限 band_width。命中优先，分档内按名称和原始索引排序。</tag>
+				<tag name="schema">options: Dictionary，支持 fields、require_all_tokens、case_sensitive、duplicate_candidate、include_unmatched、limit、band_width（有限正数分档，0 或省略时精确排序）。命中优先，分档内按名称和原始索引排序。</tag>
 				<tag name="schema">return: Array[Dictionary]，每项包含 matched、score、matched_tokens、field_scores、candidate 和 index。</tag>
 				<tag name="since">5.0.0</tag>
 			</tags>

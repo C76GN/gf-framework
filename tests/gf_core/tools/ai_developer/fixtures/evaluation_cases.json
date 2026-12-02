@@ -257,6 +257,8 @@
       "candidate": {
         "schema_version": 1,
         "title": "Async result completes twice",
+        "intent": "contract_violation",
+        "contract_reference": "The operation lifecycle guarantees exactly one terminal callback.",
         "summary": "A minimal project observes two terminal callbacks from one GF operation.",
         "expected": "Exactly one terminal callback.",
         "actual": "Both success and cancellation callbacks run.",

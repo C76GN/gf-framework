@@ -47,7 +47,7 @@
 | 方法 | [`host`](#member-gfwebsocketnetworkbackend-methods-host) | `func host(options: Dictionary = {}) -> Error:` |
 | 方法 | [`connect_to_endpoint`](#member-gfwebsocketnetworkbackend-methods-connect_to_endpoint) | `func connect_to_endpoint(endpoint: String, options: Dictionary = {}) -> Error:` |
 | 方法 | [`disconnect_backend`](#member-gfwebsocketnetworkbackend-methods-disconnect_backend) | `func disconnect_backend() -> void:` |
-| 方法 | [`send_bytes`](#member-gfwebsocketnetworkbackend-methods-send_bytes) | `func send_bytes( peer_id: int, bytes: PackedByteArray, _options: Dictionary = {} ) -> Error:` |
+| 方法 | [`send_bytes`](#member-gfwebsocketnetworkbackend-methods-send_bytes) | `func send_bytes( peer_id: int, bytes: PackedByteArray, options: Dictionary = {} ) -> Error:` |
 | 方法 | [`poll`](#member-gfwebsocketnetworkbackend-methods-poll) | `func poll(_delta: float) -> void:` |
 | 方法 | [`get_debug_snapshot`](#member-gfwebsocketnetworkbackend-methods-get_debug_snapshot) | `func get_debug_snapshot() -> Dictionary:` |
 
@@ -512,7 +512,7 @@ func disconnect_backend() -> void:
 - 首次版本：`3.17.0`
 
 ```gdscript
-func send_bytes( peer_id: int, bytes: PackedByteArray, _options: Dictionary = {} ) -> Error:
+func send_bytes( peer_id: int, bytes: PackedByteArray, options: Dictionary = {} ) -> Error:
 ```
 
 发送 bytes。
@@ -523,13 +523,13 @@ func send_bytes( peer_id: int, bytes: PackedByteArray, _options: Dictionary = {}
 |---|---|
 | `peer_id` | 目标 peer；服务器模式下 -1 表示广播，客户端模式下可传 1 或 -1。 |
 | `bytes` | 要发送的字节数据。 |
-| `_options` | 操作选项字典。 |
+| `options` | 操作选项字典。 |
 
 返回：Godot 错误码。
 
 结构：
 
-- `_options`: Dictionary，保留给后端自定义发送选项。
+- `options`: Dictionary，保留给后端自定义发送选项。
 
 <a id="member-gfwebsocketnetworkbackend-methods-poll"></a>
 

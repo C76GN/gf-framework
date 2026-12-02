@@ -315,9 +315,24 @@ def _classify(candidate: dict[str, Any]) -> tuple[str, str, list[str]]:
 	if scope == "adapter":
 		return "adapter_contract_gap", "medium", ["Candidate concerns a provider adapter boundary, not provider-specific business logic."]
 	if scope == "framework":
-		if candidate.get("expected") and candidate.get("actual") and candidate.get("reproduction_steps"):
-			return "framework_bug", "high", ["Framework scope includes expected, actual, and reproduction evidence."]
-		if candidate.get("requested_change"):
+		intent = candidate.get("intent", "unspecified")
+		contract = candidate.get("contract_reference", "").strip()
+		change = candidate.get("requested_change", "").strip()
+		if intent == "proposed_capability":
+			if change:
+				return "framework_feature", "high", ["The candidate explicitly requests a new framework capability."]
+			return "uncertain", "low", ["Describe the proposed capability in requested_change."]
+		if intent == "contract_violation" or contract:
+			reproduced = any(step.strip() for step in candidate.get("reproduction_steps", [])) or any(
+				item["kind"] == "minimal_reproduction" and item["text"].strip()
+				for item in candidate.get("evidence", [])
+			)
+			if contract and candidate["expected"].strip() and candidate["actual"].strip() and reproduced:
+				return "framework_bug", "high", ["A cited existing contract, observed difference and reproduction are present."]
+			return "uncertain", "low", ["Supply the existing contract, expected and actual behavior, and a reproduction."]
+		if candidate["expected"].strip() and candidate["actual"].strip():
+			return "uncertain", "low", ["Identify a proposed capability or cite the existing contract that is violated."]
+		if change:
 			return "framework_feature", "medium", ["Framework scope requests a provider-neutral reusable mechanism."]
 		return "uncertain", "low", ["Framework scope lacks bug evidence or a concrete reusable change."]
 	if candidate.get("expected") and candidate.get("actual") and candidate.get("reproduction_steps"):
@@ -329,7 +344,7 @@ def _has_minimum_evidence(candidate: dict[str, Any], classification: str) -> boo
 	if not candidate.get("title") or not candidate.get("summary"):
 		return False
 	if classification == "framework_bug":
-		return bool(candidate.get("expected") and candidate.get("actual") and candidate.get("reproduction_steps"))
+		return True  # The classifier already requires a cited contract and a reproduction.
 	if classification in ("framework_feature", "adapter_contract_gap"):
 		return bool(candidate.get("requested_change"))
 	if classification == "documentation_gap":
@@ -448,9 +463,15 @@ def _issue_body(candidate: dict[str, Any], analysis: dict[str, Any]) -> str:
 		"## Reproduction",
 		"",
 	]
-	lines.extend(f"{index}. {step}" for index, step in enumerate(steps, start=1))
-	if not steps:
+	steps = [step for step in steps if step.strip()]
+	if steps:
+		lines.extend(f"{index}. {step}" for index, step in enumerate(steps, start=1))
+	elif any(item["kind"] == "minimal_reproduction" and item["text"].strip() for item in evidence):
+		lines.append("See the minimal reproduction in Evidence below.")
+	else:
 		lines.append("Not applicable.")
+	if candidate.get("contract_reference", "").strip():
+		lines.extend(["", "## Existing Contract", "", candidate["contract_reference"]])
 	lines.extend(["", "## Requested Change", "", str(candidate.get("requested_change", "")) or "Not applicable."])
 	lines.extend(["", "## Evidence", ""])
 	lines.extend(

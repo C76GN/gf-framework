@@ -19,9 +19,9 @@
 | 属性 | [`actions`](#member-gfvisualactiongroup-properties-actions) | `var actions: Array[Object] = []` |
 | 属性 | [`is_parallel`](#member-gfvisualactiongroup-properties-is_parallel) | `var is_parallel: bool = true` |
 | 属性 | [`parallel_completion_policy`](#member-gfvisualactiongroup-properties-parallel_completion_policy) | `var parallel_completion_policy: ParallelCompletionPolicy = ParallelCompletionPolicy.WAIT_FOR_ALL` |
-| 属性 | [`cancel_remaining_on_first_completed`](#member-gfvisualactiongroup-properties-cancel_remaining_on_first_completed) | `var cancel_remaining_on_first_completed: bool = true` |
+| 属性 | [`remaining_owner`](#member-gfvisualactiongroup-properties-remaining_owner) | `var remaining_owner: GFActionExecutionOwner` |
 | 方法 | [`add`](#member-gfvisualactiongroup-methods-add) | `func add(action: Object) -> void:` |
-| 方法 | [`execute`](#member-gfvisualactiongroup-methods-execute) | `func execute() -> Variant:` |
+| 方法 | [`execute`](#member-gfvisualactiongroup-methods-execute) | `func execute() -> GFActionExecution:` |
 | 方法 | [`cancel`](#member-gfvisualactiongroup-methods-cancel) | `func cancel() -> void:` |
 | 方法 | [`pause`](#member-gfvisualactiongroup-methods-pause) | `func pause() -> void:` |
 | 方法 | [`resume`](#member-gfvisualactiongroup-methods-resume) | `func resume() -> void:` |
@@ -42,6 +42,8 @@ enum ParallelCompletionPolicy {
 	WAIT_FOR_ALL,
 	## 任一子动作完成后就结束动作组。
 	FIRST_COMPLETED,
+	## 任一分支成功即结束，全部结束仍无成功才失败。
+	FIRST_SUCCESS,
 }
 ```
 
@@ -91,18 +93,18 @@ var parallel_completion_policy: ParallelCompletionPolicy = ParallelCompletionPol
 
 并行动作组完成策略。
 
-<a id="member-gfvisualactiongroup-properties-cancel_remaining_on_first_completed"></a>
+<a id="member-gfvisualactiongroup-properties-remaining_owner"></a>
 
-### `cancel_remaining_on_first_completed`
+### `remaining_owner`
 
 - API：`public`
-- 首次版本：`3.24.0`
+- 首次版本：`unreleased`
 
 ```gdscript
-var cancel_remaining_on_first_completed: bool = true
+var remaining_owner: GFActionExecutionOwner
 ```
 
-FIRST_COMPLETED 完成策略触发后，是否取消仍在等待的子动作。
+显式接管竞速剩余分支的所有者。省略时组合请求取消剩余执行。
 
 ## 方法
 
@@ -129,65 +131,64 @@ func add(action: Object) -> void:
 ### `execute`
 
 - API：`public`
+- 首次版本：`unreleased`
 
 ```gdscript
-func execute() -> Variant:
+func execute() -> GFActionExecution:
 ```
 
-执行动作组逻辑。根据 is_parallel 决定并发还是串行。
+启动本轮组合并返回其独立执行句柄。
 
-返回：需要等待则返回内部完成信号，否则返回 null。
-
-结构：
-
-- `return`: Variant，动作组为空时返回 null；否则返回内部完成 Signal。
+返回：可查询的组合执行结果。
 
 <a id="member-gfvisualactiongroup-methods-cancel"></a>
 
 ### `cancel`
 
 - API：`public`
+- 首次版本：`unreleased`
 
 ```gdscript
 func cancel() -> void:
 ```
 
-请求取消当前动作组执行。
+请求取消当前组合。
 
 <a id="member-gfvisualactiongroup-methods-pause"></a>
 
 ### `pause`
 
 - API：`public`
-- 首次版本：`6.0.0`
+- 首次版本：`unreleased`
 
 ```gdscript
 func pause() -> void:
 ```
 
-暂停当前已启动子动作，并阻止后续子动作启动。
+暂停当前组合。
 
 <a id="member-gfvisualactiongroup-methods-resume"></a>
 
 ### `resume`
 
 - API：`public`
-- 首次版本：`6.0.0`
+- 首次版本：`unreleased`
 
 ```gdscript
 func resume() -> void:
 ```
 
-恢复当前已启动子动作，并允许后续子动作继续启动。
+恢复当前组合。
 
 <a id="member-gfvisualactiongroup-methods-finish"></a>
 
 ### `finish`
 
 - API：`public`
+- 首次版本：`unreleased`
 
 ```gdscript
 func finish() -> void:
 ```
 
-立即完成所有有效子动作并释放等待者。
+请求落实有限终点当前组合。

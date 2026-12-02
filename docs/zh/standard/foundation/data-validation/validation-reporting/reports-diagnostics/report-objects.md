@@ -26,7 +26,7 @@ var text := JSON.stringify(json_safe, "\t")
 
 `to_dict()` 仍适合 Godot 内部传递和测试断言；`to_json_compatible_dict()` 是跨进程、日志和文件边界的默认选择。
 
-需要在不同输出场景复用同一份报告时，可以把 `redaction_profile` 传给 `GFReportValueCodec`。常用 profile 包括开发调试用的 `debug`、默认支持诊断用的 `support`、公开页面或用户可见输出用的 `public`，以及更严格的 `privacy`。profile 只决定路径、对象摘要和敏感字段的导出强度，不改变原始报告对象；项目仍应在业务层决定哪些字段可以采集。
+需要在不同输出场景复用同一份报告时，可以把 `redaction_profile` 传给 `GFReportValueCodec`。常用 profile 包括开发调试用的 `debug`、默认支持诊断用的 `support`，以及严格脱敏用的 `privacy`。profile 只决定路径、对象摘要和敏感字段的导出强度，不改变原始报告对象；项目仍应在业务层决定哪些字段可以采集。
 
 ## Source Span
 
@@ -101,3 +101,5 @@ print(report["compatible"])
 如果实际适配器是 Godot `Object` 或 `Engine` singleton，可先用 `make_object_adapter_entry()` 或 `make_engine_singleton_adapter_entry()` 生成适配器条目。它们只检查目标是否存在、必需方法和必需信号是否齐全，并把 `missing_methods`、`missing_signals`、`object_class`、`platform` 等信息写入 metadata；不会调用对象方法，也不会替项目注册平台服务。
 
 请求 handler 覆盖报告仍可通过 `GFBridgeContractReport.report_request_handlers()` 直接生成。更底层的 request-handler 专用条目构建由 `GFRequestHandlerRegistry.make_bridge_contract_entries()` 提供，便于请求模块自己维护 handler adapter 元数据，而通用 bridge 报告继续只负责比较 contract 与 adapter 字典。
+
+发送报告时，项目使用 `GFReportDeliveryGrant` 指定接收方和用途。字段已经脱敏的报告仍需要授权。

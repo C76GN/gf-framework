@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFSummaryCatalogListing" path="addons/gf/standard/utilities/storage/gf_summary_catalog_listing.gd" module="standard" extends="RefCounted" classDigest="c97dd7cec628adaae170d02217becb91bbede292e13da4fc7343fb4bd9a827eb">
+	<description>GFSummaryCatalogListing: 单次摘要目录枚举的有界收集器。
+枚举回调按展示顺序写入项目拥有的稳定字符串键。可选 revision 是该键当前内容的版本凭据。
+枚举结束或刷新被替代后，收集器停止接收条目。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">runtime_handle</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants />
+	<properties />
+	<methods>
+		<member kind="method" name="get_limit">
+			<signature>func get_limit() -&gt; int:</signature>
+			<description>取得来源查询可用的行数上限。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">最大行数，可用于有界来源的分页或查询参数。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="add">
+			<signature>func add(key: String, revision: String = "") -&gt; bool:</signature>
+			<description>添加一个稳定逻辑键，保留来源顺序。键的内容不作为文件路径解释。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">key: 非空且在本次枚举内唯一的字符串。</tag>
+				<tag name="param">revision: 可选的内容版本。空值表示本行应重新读取。</tag>
+				<tag name="return">已接收返回 true。超限会标记不完整，空键或重复键会使整次枚举失败。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="mark_incomplete">
+			<signature>func mark_incomplete() -&gt; void:</signature>
+			<description>来源省略了查询范围内的记录时显式声明截断，可用于分页或存储查询返回的完整性标志。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

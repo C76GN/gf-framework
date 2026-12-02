@@ -34,6 +34,7 @@
 | 属性 | [`replay_filter`](#member-gfrequestoutboxutility-properties-replay_filter) | `var replay_filter: Callable = Callable()` |
 | 方法 | [`init`](#member-gfrequestoutboxutility-methods-init) | `func init() -> void:` |
 | 方法 | [`dispose`](#member-gfrequestoutboxutility-methods-dispose) | `func dispose() -> void:` |
+| 方法 | [`set_delivery_grant`](#member-gfrequestoutboxutility-methods-set_delivery_grant) | `func set_delivery_grant( purpose: StringName, grant: GFReportDeliveryGrant, receiver: Callable = Callable() ) -> void:` |
 | 方法 | [`enqueue_request`](#member-gfrequestoutboxutility-methods-enqueue_request) | `func enqueue_request( method: int, url: String, body: Dictionary = {}, headers: PackedStringArray = PackedStringArray(), metadata: Dictionary = {} ) -> GFRequestEnvelope:` |
 | 方法 | [`enqueue`](#member-gfrequestoutboxutility-methods-enqueue) | `func enqueue(envelope: GFRequestEnvelope) -> bool:` |
 | 方法 | [`enqueue_with_report`](#member-gfrequestoutboxutility-methods-enqueue_with_report) | `func enqueue_with_report(envelope: GFRequestEnvelope, require_persistence: bool = false) -> Dictionary:` |
@@ -353,6 +354,27 @@ func dispose() -> void:
 ```
 
 按配置保存队列并清理运行时状态。
+
+<a id="member-gfrequestoutboxutility-methods-set_delivery_grant"></a>
+
+### `set_delivery_grant`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func set_delivery_grant( purpose: StringName, grant: GFReportDeliveryGrant, receiver: Callable = Callable() ) -> void:
+```
+
+将指定用途的待发送信封绑定到当前传输和授权接收方。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `purpose` | 信封要求的发送用途。 |
+| `grant` | 项目签发的授权，传入 null 时解除绑定。 |
+| `receiver` | 当前传输转交的最终接收方，省略时使用传输回调本身。 |
 
 <a id="member-gfrequestoutboxutility-methods-enqueue_request"></a>
 

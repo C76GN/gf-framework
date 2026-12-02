@@ -18,7 +18,7 @@
 | 属性 | [`channel_id`](#member-gfnetworkchannel-properties-channel_id) | `var channel_id: StringName = &""` |
 | 属性 | [`display_name`](#member-gfnetworkchannel-properties-display_name) | `var display_name: String = ""` |
 | 属性 | [`transfer_channel`](#member-gfnetworkchannel-properties-transfer_channel) | `var transfer_channel: int = 0` |
-| 属性 | [`reliable`](#member-gfnetworkchannel-properties-reliable) | `var reliable: bool = true` |
+| 属性 | [`transfer_mode`](#member-gfnetworkchannel-properties-transfer_mode) | `var transfer_mode: int = -1` |
 | 属性 | [`max_packet_size`](#member-gfnetworkchannel-properties-max_packet_size) | `var max_packet_size: int = 0` |
 | 属性 | [`metadata`](#member-gfnetworkchannel-properties-metadata) | `var metadata: Dictionary = {}` |
 | 方法 | [`get_display_name`](#member-gfnetworkchannel-methods-get_display_name) | `func get_display_name() -> String:` |
@@ -66,18 +66,19 @@ var transfer_channel: int = 0
 
 后端传输通道编号。
 
-<a id="member-gfnetworkchannel-properties-reliable"></a>
+<a id="member-gfnetworkchannel-properties-transfer_mode"></a>
 
-### `reliable`
+### `transfer_mode`
 
 - API：`public`
+- 首次版本：`unreleased`
 
 ```gdscript
-@export
-var reliable: bool = true
+@export_enum("后端默认:-1", "不可靠:0", "有序不可靠:1", "可靠:2")
+var transfer_mode: int = -1
 ```
 
-默认是否可靠传输。
+通道发送模式。默认继承后端，单次发送可以覆盖。
 
 <a id="member-gfnetworkchannel-properties-max_packet_size"></a>
 
@@ -130,6 +131,7 @@ func get_display_name() -> String:
 ### `build_send_options`
 
 - API：`public`
+- 首次版本：`unreleased`
 
 ```gdscript
 func build_send_options(overrides: Dictionary = {}) -> Dictionary:
@@ -147,14 +149,15 @@ func build_send_options(overrides: Dictionary = {}) -> Dictionary:
 
 结构：
 
-- `overrides`: Dictionary，项目层发送选项；channel 和 reliable 缺失时由通道默认值补齐。
-- `return`: Dictionary，后端发送选项，至少包含 channel 和 reliable。
+- `overrides`: Dictionary，项目层发送选项；channel 和 transfer_mode 缺失时由通道默认值补齐。
+- `return`: Dictionary，后端发送选项，至少包含 channel 和 transfer_mode。
 
 <a id="member-gfnetworkchannel-methods-describe"></a>
 
 ### `describe`
 
 - API：`public`
+- 首次版本：`unreleased`
 
 ```gdscript
 func describe() -> Dictionary:
@@ -166,4 +169,4 @@ func describe() -> Dictionary:
 
 结构：
 
-- `return`: Dictionary，包含 channel_id、display_name、transfer_channel、reliable、max_packet_size、metadata。
+- `return`: Dictionary，包含 channel_id、display_name、transfer_channel、transfer_mode、max_packet_size、metadata。

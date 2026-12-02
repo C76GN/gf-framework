@@ -973,27 +973,20 @@ func send_simple_event(event_id: StringName, payload: Variant = null) -> void:
 		arch.send_simple_event(event_id, payload)
 
 
-## 配置事件系统调试与保护选项。
+## 修改明确指定的事件调试选项，保留其他设置与追踪记录。
 ## [br]
 ## @api public
 ## [br]
-## @param max_dispatch_depth: 最大嵌套派发深度；小于等于 0 表示不限制。
+## @since unreleased
 ## [br]
-## @param trace_enabled: 是否记录派发追踪。
+## @param options: 本次需要修改的字段。
 ## [br]
-## @param max_trace_entries: 最多保留的追踪条目数。
-func configure_event_debugging(
-	max_dispatch_depth: int = GFTypeEventSystem.DEFAULT_MAX_DISPATCH_DEPTH,
-	trace_enabled: bool = false,
-	max_trace_entries: int = 64
-) -> void:
+## @schema options: Dictionary with optional integer max_dispatch_depth, boolean trace_enabled and non-negative integer max_trace_entries.
+## [br]
+## @return 全部选项均有效且已应用时返回 true。
+func configure_event_debugging(options: Dictionary) -> bool:
 	var arch: GFArchitecture = _get_architecture_or_null("configure_event_debugging")
-	if arch != null:
-		arch.configure_event_debugging(
-			max_dispatch_depth,
-			trace_enabled,
-			max_trace_entries
-		)
+	return arch != null and arch.configure_event_debugging(options)
 
 
 ## 获取事件系统诊断统计。

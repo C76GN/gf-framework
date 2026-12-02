@@ -24,7 +24,7 @@ const _GF_VARIANT_ACCESS_SCRIPT = preload("res://addons/gf/kernel/core/gf_varian
 ## 在字节和深度限制内读取 JSON object 的底层脚本。
 ## [br]
 ## @api private
-const _GF_BOUNDED_JSON_OBJECT_READER_SCRIPT = preload("res://addons/gf/kernel/core/gf_bounded_json_object_reader.gd")
+const _JSON_READER_SCRIPT = preload("res://addons/gf/kernel/core/gf_json_document_reader.gd")
 
 ## 单个 JSON 文件的硬字节上限（1 MiB）。
 ## [br]
@@ -126,14 +126,17 @@ static func read_object_report(
 			0,
 			budget_state
 		)
-	var public_report: Dictionary = _GF_BOUNDED_JSON_OBJECT_READER_SCRIPT.read_object(
+	var public_report: Dictionary = _JSON_READER_SCRIPT.read_file(
 		normalized_path,
-		mini(max_file_bytes, remaining_total_bytes),
-		_GF_VARIANT_ACCESS_SCRIPT.get_option_int(
-			budget_state,
-			"max_json_depth",
-			_HARD_MAX_DEPTH
-		)
+		_JSON_READER_SCRIPT.Root.OBJECT,
+		{
+			"max_bytes": mini(max_file_bytes, remaining_total_bytes),
+			"max_depth": _GF_VARIANT_ACCESS_SCRIPT.get_option_int(
+				budget_state,
+				"max_json_depth",
+				_HARD_MAX_DEPTH
+			),
+		}
 	)
 	var public_size_bytes: int = _GF_VARIANT_ACCESS_SCRIPT.get_option_int(public_report, "size_bytes")
 	var budget_error: String = _reserve_file_bytes(
@@ -152,7 +155,12 @@ static func read_object_report(
 			budget_state
 		)
 	var error_kind: StringName = _GF_VARIANT_ACCESS_SCRIPT.get_option_string_name(public_report, "error_kind")
-	if error_kind == &"payload_too_large" or error_kind == &"nesting_too_deep":
+	if error_kind in [
+		&"payload_too_large",
+		&"nesting_too_deep",
+		&"too_many_nodes",
+		&"string_too_long",
+	]:
 		budget_state["budget_exceeded"] = true
 	if _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(public_report, "ok"):
 		return _make_report(

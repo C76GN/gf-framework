@@ -1213,6 +1213,36 @@ func test_project_layout_impact_stays_unknown_without_dependency_coverage() -> v
 	)
 
 
+func test_move_describes_both_same_directory_rename_and_relocation() -> void:
+	var analyzer: GFProjectLayoutAnalyzer = _ANALYZER_SCRIPT.new()
+	var analysis: Dictionary = analyzer.analyze_snapshot(_make_snapshot())
+	for destination: String in ["features/items", "shared/items"]:
+		var impact: Dictionary = analyzer.analyze_change_impact(
+			analysis,
+			{
+				"kind": "move",
+				"source_path": "features/inventory",
+				"target_path": destination,
+			}
+		)
+		var change: Dictionary = _get_dictionary(impact, "change")
+		assert_eq(
+			_get_string(change, "target_path"),
+			destination
+		)
+		assert_eq(
+			_get_string(impact, "status"),
+			"unknown"
+		)
+		assert_false(
+			_get_bool(
+				_get_dictionary(impact, "effects"),
+				"writes_project",
+				true
+			)
+		)
+
+
 func test_project_layout_impact_rejects_spoofed_coverage_and_descendant_target() -> void:
 	var analyzer: GFProjectLayoutAnalyzer = _ANALYZER_SCRIPT.new()
 	var analysis: Dictionary = analyzer.analyze_snapshot(_make_snapshot())

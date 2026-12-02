@@ -4386,10 +4386,14 @@ func test_architecture_assignable_event_listener_receives_child_event() -> void:
 ## 验证架构事件调试配置会代理到底层事件系统。
 func test_architecture_event_debugging_exposes_trace() -> void:
 	var arch: GFArchitecture = GFArchitecture.new()
-	arch.configure_event_debugging(
-		4,
-		true,
-		2
+	assert_true(
+		arch.configure_event_debugging(
+			{
+				"max_dispatch_depth": 4,
+				"trace_enabled": true,
+				"max_trace_entries": 2,
+			}
+		)
 	)
 	arch.register_simple_event(
 		&"trace_event",
@@ -4401,6 +4405,21 @@ func test_architecture_event_debugging_exposes_trace() -> void:
 	)
 	await arch.init()
 
+	assert_true(arch.configure_event_debugging({ "max_trace_entries": 128 }))
+	for index: int in 100:
+		arch.send_simple_event(&"trace_event", index)
+	assert_true(arch.configure_event_debugging({ "max_dispatch_depth": 8 }))
+	assert_false(arch.configure_event_debugging({ "trace_enabled": false, "max_trace_entries": -1 }))
+	assert_eq(
+		arch.get_event_dispatch_trace().size(),
+		100
+	)
+	assert_true(arch.configure_event_debugging({ "max_trace_entries": 64 }))
+	assert_eq(
+		arch.get_event_dispatch_trace().size(),
+		64
+	)
+	arch.clear_event_dispatch_trace()
 	arch.send_simple_event(&"trace_event")
 	var trace: Array = arch.get_event_dispatch_trace()
 	var stats: Dictionary = arch.get_event_debug_stats()
@@ -4408,7 +4427,7 @@ func test_architecture_event_debugging_exposes_trace() -> void:
 
 	assert_eq(
 		GFVariantData.get_option_int(stats, "max_dispatch_depth"),
-		4,
+		8,
 		"架构应能配置事件最大深度。"
 	)
 	assert_true(
@@ -4436,10 +4455,14 @@ func test_architecture_event_debugging_exposes_trace() -> void:
 
 ## 验证 Gf 门面可访问事件追踪。
 func test_facade_event_debugging_proxies_architecture() -> void:
-	Gf.configure_event_debugging(
-		0,
-		true,
-		2
+	assert_true(
+		Gf.configure_event_debugging(
+			{
+				"max_dispatch_depth": 0,
+				"trace_enabled": true,
+				"max_trace_entries": 2,
+			}
+		)
 	)
 	Gf.listen_simple(
 		&"facade_trace_event",

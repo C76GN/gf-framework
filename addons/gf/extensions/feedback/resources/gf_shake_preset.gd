@@ -11,34 +11,6 @@ class_name GFShakePreset
 extends Resource
 
 
-# --- 枚举 ---
-
-## 反馈采样波形。
-## [br]
-## @api public
-## [br]
-## @since 3.17.0
-enum Waveform {
-	## 正弦波，适合可预期的摆动。
-	SINE,
-	## 逐步随机值，适合冲击感。
-	RANDOM,
-	## 平滑随机值，适合持续扰动。
-	NOISE,
-	## 使用 wave_curve 采样，曲线值 0.5 表示零偏移。
-	CURVE,
-}
-
-
-# --- 常量 ---
-
-## 复用反馈扩展内不持有资源状态的波形采样核心。
-## [br]
-## @api private
-## [br]
-const _GF_SHAKE_SAMPLING_SCRIPT = preload("res://addons/gf/extensions/feedback/resources/gf_shake_sampling.gd")
-
-
 # --- 导出变量 ---
 
 ## 持续时间，单位秒。
@@ -48,70 +20,7 @@ const _GF_SHAKE_SAMPLING_SCRIPT = preload("res://addons/gf/extensions/feedback/r
 ## @since 3.17.0
 @export_range(0.0, 60.0, 0.001, "or_greater") var duration_seconds: float = 0.25
 
-## 采样振幅倍率。
-## [br]
-## @api public
-## [br]
-## @since 3.17.0
-@export_range(0.0, 1000.0, 0.001, "or_greater") var amplitude: float = 1.0
-
-## 每秒采样频率。
-## [br]
-## @api public
-## [br]
-## @since 3.17.0
-@export_range(0.0, 240.0, 0.001, "or_greater") var frequency: float = 24.0
-
-## 波形类型。
-## [br]
-## @api public
-## [br]
-## @since 3.17.0
-@export var waveform: Waveform = Waveform.NOISE
-
-## 位移轴权重。
-## [br]
-## @api public
-## [br]
-## @since 3.17.0
-@export var position_axis: Vector3 = Vector3.ONE
-
-## 旋转轴权重，单位度。
-## [br]
-## @api public
-## [br]
-## @since 3.17.0
-@export var rotation_axis_degrees: Vector3 = Vector3.ZERO
-
-## 缩放偏移轴权重。返回值是叠加到基础 scale 上的偏移。
-## [br]
-## @api public
-## [br]
-## @since 3.17.0
-@export var scale_axis: Vector3 = Vector3.ZERO
-
-## 包络曲线。为空时使用线性衰减；曲线值越高，当前采样越强。
-## [br]
-## @api public
-## [br]
-## @since 3.17.0
-@export var decay_curve: Curve = null
-
-## 自定义波形曲线。仅在 waveform 为 CURVE 时使用，曲线值 0.5 表示零偏移。
-## [br]
-## @api public
-## [br]
-## @since 3.17.0
-@export var wave_curve: Curve = null
-
-## 确定性采样种子。
-## [br]
-## @api public
-## [br]
-## @since 3.17.0
-@export var sample_seed: int = 1
-
-## 可组合反馈轨道。数组非空即选择轨道模式；只有空数组才使用兼容的单波形字段。
+## 按顺序合成反馈轨道。新预设带一条独立的基础轨，空数组产生零偏移。
 ## disabled、null 或当前进度范围外的轨道不参与合成，轨道采样出的数值零仍是有效贡献。
 ## [br]
 ## @api public
@@ -119,7 +28,7 @@ const _GF_SHAKE_SAMPLING_SCRIPT = preload("res://addons/gf/extensions/feedback/r
 ## @since 3.17.0
 ## [br]
 ## @schema tracks: Array[GFShakeTrack]，按顺序采样并根据每个轨道 blend_mode 合成。
-@export var tracks: Array[GFShakeTrack] = []
+@export var tracks: Array[GFShakeTrack] = [GFShakeTrack.new()]
 
 
 # --- 公共方法 ---
@@ -204,45 +113,13 @@ func sample_at_progress(
 	var safe_elapsed: float = _finite_float(elapsed_seconds)
 	var safe_strength: float = _finite_nonnegative(strength)
 	var safe_phase_offset: float = _finite_float(phase_offset)
-	if not tracks.is_empty():
-		return _sanitize_sample(
-			_sample_tracks(
-				normalized_progress,
-				safe_elapsed,
-				safe_strength,
-				safe_phase_offset
-			)
-		)
-
-	var intensity: float = _finite_nonnegative(amplitude) * safe_strength * _sample_envelope(normalized_progress)
-	intensity = _finite_nonnegative(intensity)
-	var wave_value: Vector3 = _finite_vector3(
-		_sample_wave_vector(
-			safe_elapsed,
-			normalized_progress,
-			safe_phase_offset
-		) * intensity
-	)
 	return _sanitize_sample(
-		{
-			"position": Vector3(
-				_finite_float(position_axis.x) * wave_value.x,
-				_finite_float(position_axis.y) * wave_value.y,
-				_finite_float(position_axis.z) * wave_value.z
-			),
-			"rotation_degrees": Vector3(
-				_finite_float(rotation_axis_degrees.x) * wave_value.x,
-				_finite_float(rotation_axis_degrees.y) * wave_value.y,
-				_finite_float(rotation_axis_degrees.z) * wave_value.z
-			),
-			"scale": Vector3(
-				_finite_float(scale_axis.x) * wave_value.x,
-				_finite_float(scale_axis.y) * wave_value.y,
-				_finite_float(scale_axis.z) * wave_value.z
-			),
-			"intensity": intensity,
-			"progress": normalized_progress,
-		}
+		_sample_tracks(
+			normalized_progress,
+			safe_elapsed,
+			safe_strength,
+			safe_phase_offset
+		)
 	)
 
 
@@ -356,15 +233,6 @@ static func combine_samples(samples: Array[Dictionary]) -> Dictionary:
 
 # --- 私有/辅助方法 ---
 
-## 按衰减曲线采样包络；未配置曲线时使用线性衰减。
-## [br]
-## @api private
-func _sample_envelope(progress: float) -> float:
-	if decay_curve != null:
-		return _finite_nonnegative(decay_curve.sample_baked(progress))
-	return _finite_nonnegative(1.0 - progress)
-
-
 ## 采样当前参与的轨道，并依照各轨道混合模式合并结果。
 ## [br]
 ## @api private
@@ -397,37 +265,6 @@ func _sample_tracks(
 			)
 	result["progress"] = progress
 	return _sanitize_sample(result)
-
-
-## 根据配置波形、时间、进度和相位计算三轴波形值。
-## [br]
-## @api private
-func _sample_wave_vector(
-	elapsed_seconds: float,
-	progress: float,
-	phase_offset: float
-) -> Vector3:
-	match waveform:
-		Waveform.SINE:
-			return _GF_SHAKE_SAMPLING_SCRIPT.sample_sine_for_framework(
-				elapsed_seconds,
-				frequency,
-				phase_offset
-			)
-		Waveform.RANDOM:
-			return _GF_SHAKE_SAMPLING_SCRIPT.sample_random_for_framework(
-				elapsed_seconds,
-				frequency,
-				sample_seed
-			)
-		Waveform.CURVE:
-			return _GF_SHAKE_SAMPLING_SCRIPT.sample_curve_for_framework(progress, wave_curve)
-		_:
-			return _GF_SHAKE_SAMPLING_SCRIPT.sample_noise_for_framework(
-				elapsed_seconds,
-				frequency,
-				sample_seed
-			)
 
 
 ## 从采样字典读取向量字段，并将缺失或非有限值归一化。

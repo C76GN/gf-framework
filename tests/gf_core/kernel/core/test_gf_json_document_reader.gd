@@ -1,13 +1,12 @@
-## 测试 GFBoundedJsonObjectReader 的公开有界 JSON object 读取契约。
+## 测试 GFJsonDocumentReader 的公开有界 JSON object 读取契约。
 extends GutTest
 
 
 # --- 常量 ---
 
-const READER_PATH: String = "res://addons/gf/kernel/core/gf_bounded_json_object_reader.gd"
-const RES_FIXTURE_PATH: String = "res://tests/gf_core/tmp_bounded_json_object_reader.json"
-const USER_FIXTURE_PATH: String = "user://gf_bounded_json_object_reader.json"
-const EDITOR_READER = preload("res://addons/gf/kernel/editor/gf_bounded_json_reader.gd")
+const READER_PATH: String = "res://addons/gf/kernel/core/gf_json_document_reader.gd"
+const RES_FIXTURE_PATH: String = "res://tests/gf_core/tmp_json_document_reader.json"
+const USER_FIXTURE_PATH: String = "user://gf_json_document_reader.json"
 const EXTENSION_READER = preload("res://addons/gf/kernel/extension/gf_extension_json_file_reader.gd")
 const REPORT_KEYS: Array[String] = [
 	"data",
@@ -15,6 +14,8 @@ const REPORT_KEYS: Array[String] = [
 	"error_kind",
 	"max_bytes",
 	"max_depth",
+	"max_nodes",
+	"max_string_chars",
 	"ok",
 	"size_bytes",
 	"source_path",
@@ -26,6 +27,8 @@ const INTERNAL_DIGEST_REPORT_KEYS: Array[String] = [
 	"error_kind",
 	"max_bytes",
 	"max_depth",
+	"max_nodes",
+	"max_string_chars",
 	"ok",
 	"size_bytes",
 	"source_path",
@@ -41,16 +44,16 @@ func after_each() -> void:
 
 # --- 测试用例 ---
 
-func test_public_bounded_json_object_reader_is_available() -> void:
+func test_public_json_document_reader_is_available() -> void:
 	assert_true(
 		ResourceLoader.exists(READER_PATH),
 		"gf.kernel 应提供项目运行时与工具可复用的公开有界 JSON object reader。"
 	)
 
 
-func test_parse_object_returns_stable_json_safe_report() -> void:
+func test_parse_text_returns_stable_json_safe_report() -> void:
 	var text: String = '{"value":7}'
-	var report: Dictionary = GFBoundedJsonObjectReader.parse_object(text)
+	var report: Dictionary = GFJsonDocumentReader.parse_text(text, GFJsonDocumentReader.Root.OBJECT)
 	var encoded: String = JSON.stringify(report)
 	var decoded: Variant = JSON.parse_string(encoded)
 
@@ -86,11 +89,11 @@ func test_parse_object_returns_stable_json_safe_report() -> void:
 	)
 	assert_eq(
 		_option_int(report, "max_bytes"),
-		GFBoundedJsonObjectReader.DEFAULT_MAX_BYTES
+		1048576
 	)
 	assert_eq(
 		_option_int(report, "max_depth"),
-		GFBoundedJsonObjectReader.DEFAULT_MAX_DEPTH
+		64
 	)
 	assert_true(
 		decoded is Dictionary,
@@ -123,28 +126,38 @@ func test_unique_members_compare_decoded_names_in_each_object_across_entries() -
 	for source: String in duplicate_offsets:
 		var expected_offset: int = duplicate_offsets[source]
 		_write_text_fixture(USER_FIXTURE_PATH, source)
-		var digest: Dictionary = GFBoundedJsonObjectReader.read_object_with_content_sha256(
+		var digest: Dictionary = GFJsonDocumentReader.read_file(
 			USER_FIXTURE_PATH,
-			4096,
-			16,
-			true
+			GFJsonDocumentReader.Root.OBJECT,
+			{
+				"max_bytes": 4096,
+				"max_depth": 16,
+				"reject_duplicate_members": true,
+				"include_content_sha256": true,
+			}
 		)
 		var reports: Array[Dictionary] = [
-			GFBoundedJsonObjectReader.parse_object(
+			GFJsonDocumentReader.parse_text(
 				source,
-				4096,
-				16,
-				true
+				GFJsonDocumentReader.Root.OBJECT,
+				{
+					"max_bytes": 4096,
+					"max_depth": 16,
+					"reject_duplicate_members": true,
+				}
 			),
-			GFBoundedJsonObjectReader.read_object(
+			GFJsonDocumentReader.read_file(
 				USER_FIXTURE_PATH,
-				4096,
-				16,
-				true
+				GFJsonDocumentReader.Root.OBJECT,
+				{
+					"max_bytes": 4096,
+					"max_depth": 16,
+					"reject_duplicate_members": true,
+				}
 			),
 			digest,
 		]
-		var original: Dictionary = GFBoundedJsonObjectReader.parse_object(source)
+		var original: Dictionary = GFJsonDocumentReader.parse_text(source, GFJsonDocumentReader.Root.OBJECT)
 		assert_true(
 			_option_bool(original, "ok"),
 			source
@@ -160,7 +173,7 @@ func test_unique_members_compare_decoded_names_in_each_object_across_entries() -
 				source
 			)
 			assert_true(
-				report.get("data") is Dictionary,
+				(report.get("data") is Dictionary) if expected_offset < 0 else report.get("data") == null,
 				source
 			)
 			assert_eq(
@@ -187,18 +200,30 @@ func test_unique_members_compare_decoded_names_in_each_object_across_entries() -
 				)
 				assert_eq(
 					_option_string(report, "error"),
-					"[GFBoundedJsonObjectReader][bounded_json_object_reader.duplicate_member] Repeated object member at character offset %d." % expected_offset,
+					"[GFJsonDocumentReader][json_document_reader.duplicate_member] Repeated object member at character offset %d." % expected_offset,
 					source
 				)
 
 
 func test_unique_members_preserve_syntax_root_and_budget_failures() -> void:
 	var source: String = '{"a":{"b":1},"a":2}'
-	var ambiguous_nonfinite: Dictionary = GFBoundedJsonObjectReader.parse_object(
+	var overwritten: Dictionary = GFJsonDocumentReader.parse_text('{"n":1e309,"n":0}', GFJsonDocumentReader.Root.OBJECT)
+	assert_eq(
+		_option_string(overwritten, "error_kind"),
+		"parse_failed"
+	)
+	assert_string_contains(
+		_option_string(overwritten, "error"),
+		"json_document_reader.number_not_finite"
+	)
+	var ambiguous_nonfinite: Dictionary = GFJsonDocumentReader.parse_text(
 		'{"a":0,"a":1,"value":1e309}',
-		128,
-		64,
-		true
+		GFJsonDocumentReader.Root.OBJECT,
+		{
+			"max_bytes": 128,
+			"max_depth": 64,
+			"reject_duplicate_members": true,
+		}
 	)
 	assert_eq(
 		_option_string(ambiguous_nonfinite, "error_kind"),
@@ -206,38 +231,50 @@ func test_unique_members_preserve_syntax_root_and_budget_failures() -> void:
 	)
 	assert_string_contains(
 		_option_string(ambiguous_nonfinite, "error"),
-		"bounded_json_object_reader.number_not_finite"
+		"json_document_reader.number_not_finite"
 	)
 	assert_eq(
 		_option_dictionary(
-			GFBoundedJsonObjectReader.parse_object(source),
+			GFJsonDocumentReader.parse_text(source, GFJsonDocumentReader.Root.OBJECT),
 			"data"
 		),
 		{ "a": 2.0 }
 	)
-	var byte_limited: Dictionary = GFBoundedJsonObjectReader.parse_object(
+	var byte_limited: Dictionary = GFJsonDocumentReader.parse_text(
 		source,
-		1,
-		64,
-		true
+		GFJsonDocumentReader.Root.OBJECT,
+		{
+			"max_bytes": 1,
+			"max_depth": 64,
+			"reject_duplicate_members": true,
+		}
 	)
-	var depth_limited: Dictionary = GFBoundedJsonObjectReader.parse_object(
+	var depth_limited: Dictionary = GFJsonDocumentReader.parse_text(
 		source,
-		128,
-		1,
-		true
+		GFJsonDocumentReader.Root.OBJECT,
+		{
+			"max_bytes": 128,
+			"max_depth": 1,
+			"reject_duplicate_members": true,
+		}
 	)
-	var malformed: Dictionary = GFBoundedJsonObjectReader.parse_object(
+	var malformed: Dictionary = GFJsonDocumentReader.parse_text(
 		'{"a":0,"a":}',
-		128,
-		64,
-		true
+		GFJsonDocumentReader.Root.OBJECT,
+		{
+			"max_bytes": 128,
+			"max_depth": 64,
+			"reject_duplicate_members": true,
+		}
 	)
-	var array_root: Dictionary = GFBoundedJsonObjectReader.parse_object(
+	var array_root: Dictionary = GFJsonDocumentReader.parse_text(
 		'[{"a":0,"a":1}]',
-		128,
-		64,
-		true
+		GFJsonDocumentReader.Root.OBJECT,
+		{
+			"max_bytes": 128,
+			"max_depth": 64,
+			"reject_duplicate_members": true,
+		}
 	)
 	assert_eq(
 		_option_string(byte_limited, "error_kind"),
@@ -257,20 +294,30 @@ func test_unique_members_preserve_syntax_root_and_budget_failures() -> void:
 	)
 
 
-func test_parse_object_enforces_ascii_and_utf8_byte_boundaries() -> void:
+func test_parse_text_enforces_ascii_and_utf8_byte_boundaries() -> void:
 	var ascii_text: String = '{"value":"ascii"}'
 	var utf8_text: String = '{"value":"汉字"}'
 	var ascii_bytes: int = ascii_text.to_utf8_buffer().size()
 	var utf8_bytes: int = utf8_text.to_utf8_buffer().size()
-	var ascii_exact: Dictionary = GFBoundedJsonObjectReader.parse_object(ascii_text, ascii_bytes)
-	var ascii_over: Dictionary = GFBoundedJsonObjectReader.parse_object(
+	var ascii_exact: Dictionary = GFJsonDocumentReader.parse_text(
 		ascii_text,
-		ascii_bytes - 1
+		GFJsonDocumentReader.Root.OBJECT,
+		{ "max_bytes": ascii_bytes }
 	)
-	var utf8_exact: Dictionary = GFBoundedJsonObjectReader.parse_object(utf8_text, utf8_bytes)
-	var utf8_over: Dictionary = GFBoundedJsonObjectReader.parse_object(
+	var ascii_over: Dictionary = GFJsonDocumentReader.parse_text(
+		ascii_text,
+		GFJsonDocumentReader.Root.OBJECT,
+		{ "max_bytes": ascii_bytes - 1 }
+	)
+	var utf8_exact: Dictionary = GFJsonDocumentReader.parse_text(
 		utf8_text,
-		utf8_bytes - 1
+		GFJsonDocumentReader.Root.OBJECT,
+		{ "max_bytes": utf8_bytes }
+	)
+	var utf8_over: Dictionary = GFJsonDocumentReader.parse_text(
+		utf8_text,
+		GFJsonDocumentReader.Root.OBJECT,
+		{ "max_bytes": utf8_bytes - 1 }
 	)
 
 	assert_true(
@@ -283,7 +330,7 @@ func test_parse_object_enforces_ascii_and_utf8_byte_boundaries() -> void:
 	)
 	assert_eq(
 		_option_string(ascii_over, "error"),
-		"[GFBoundedJsonObjectReader][bounded_json_object_reader.input_size_limit] JSON input exceeds the %d byte limit." % (ascii_bytes - 1)
+		"[GFJsonDocumentReader][json_document_reader.input_size_limit] JSON input exceeds the %d byte limit." % (ascii_bytes - 1)
 	)
 	assert_true(
 		_option_bool(utf8_exact, "ok"),
@@ -303,23 +350,23 @@ func test_parse_object_enforces_ascii_and_utf8_byte_boundaries() -> void:
 	)
 
 
-func test_parse_object_enforces_lexical_depth_and_ignores_string_delimiters() -> void:
+func test_parse_text_enforces_lexical_depth_and_ignores_string_delimiters() -> void:
 	var depth_three: String = '{"a":[{"b":true}]}'
 	var string_delimiters: String = '{"value":"{[\\\"quoted\\\"]}","slash":"\\\\\\\""}'
-	var exact: Dictionary = GFBoundedJsonObjectReader.parse_object(
+	var exact: Dictionary = GFJsonDocumentReader.parse_text(
 		depth_three,
-		GFBoundedJsonObjectReader.DEFAULT_MAX_BYTES,
-		3
+		GFJsonDocumentReader.Root.OBJECT,
+		{ "max_bytes": 1048576, "max_depth": 3 }
 	)
-	var over: Dictionary = GFBoundedJsonObjectReader.parse_object(
+	var over: Dictionary = GFJsonDocumentReader.parse_text(
 		depth_three,
-		GFBoundedJsonObjectReader.DEFAULT_MAX_BYTES,
-		2
+		GFJsonDocumentReader.Root.OBJECT,
+		{ "max_bytes": 1048576, "max_depth": 2 }
 	)
-	var quoted: Dictionary = GFBoundedJsonObjectReader.parse_object(
+	var quoted: Dictionary = GFJsonDocumentReader.parse_text(
 		string_delimiters,
-		GFBoundedJsonObjectReader.DEFAULT_MAX_BYTES,
-		1
+		GFJsonDocumentReader.Root.OBJECT,
+		{ "max_bytes": 1048576, "max_depth": 1 }
 	)
 
 	assert_true(
@@ -336,31 +383,58 @@ func test_parse_object_enforces_lexical_depth_and_ignores_string_delimiters() ->
 	)
 
 
-func test_parse_object_reports_parse_and_root_type_failures() -> void:
-	var malformed: Dictionary = GFBoundedJsonObjectReader.parse_object('{"value":')
-	var non_finite_number: Dictionary = GFBoundedJsonObjectReader.parse_object('{"value":1e99999}')
-	var underflowing_number: Dictionary = GFBoundedJsonObjectReader.parse_object('{"value":1e-99999}')
-	var zero_with_excessive_exponent: Dictionary = GFBoundedJsonObjectReader.parse_object('{"value":0e99999}')
-	var finite_large_number: Dictionary = GFBoundedJsonObjectReader.parse_object('{"value":1e308}')
-	var parser_non_finite_number: Dictionary = GFBoundedJsonObjectReader.parse_object('{"value":1e309}')
-	var long_zero_exponent: Dictionary = GFBoundedJsonObjectReader.parse_object('{"value":1e' + "0".repeat(32 * 1024) + '1}')
-	var cancelling_long_mantissa: Dictionary = GFBoundedJsonObjectReader.parse_object('{"value":' + "1" + "0".repeat(999) + 'e-700}')
+func test_parse_text_reports_parse_and_root_type_failures() -> void:
+	var malformed: Dictionary = GFJsonDocumentReader.parse_text('{"value":', GFJsonDocumentReader.Root.OBJECT)
+	var non_finite_number: Dictionary = GFJsonDocumentReader.parse_text('{"value":1e99999}', GFJsonDocumentReader.Root.OBJECT)
+	var underflowing_number: Dictionary = GFJsonDocumentReader.parse_text('{"value":1e-99999}', GFJsonDocumentReader.Root.OBJECT)
+	var zero_with_excessive_exponent: Dictionary = GFJsonDocumentReader.parse_text('{"value":0e99999}', GFJsonDocumentReader.Root.OBJECT)
+	var finite_large_number: Dictionary = GFJsonDocumentReader.parse_text('{"value":1e308}', GFJsonDocumentReader.Root.OBJECT)
+	var parser_non_finite_number: Dictionary = GFJsonDocumentReader.parse_text('{"value":1e309}', GFJsonDocumentReader.Root.OBJECT)
+	var long_zero_exponent: Dictionary = GFJsonDocumentReader.parse_text(
+		'{"value":1e' + "0".repeat(32 * 1024) + '1}',
+		GFJsonDocumentReader.Root.OBJECT
+	)
+	var cancelling_long_mantissa: Dictionary = GFJsonDocumentReader.parse_text(
+		'{"value":' + "1" + "0".repeat(999) + 'e-700}',
+		GFJsonDocumentReader.Root.OBJECT
+	)
 	var compensated_number_text: String = "0." + "0".repeat(600) + "1e601"
-	var compensated_leading_fraction: Dictionary = GFBoundedJsonObjectReader.parse_object('{"value":' + compensated_number_text + "}")
-	var negative_compensated_fraction: Dictionary = GFBoundedJsonObjectReader.parse_object('{"value":-0.' + "0".repeat(600) + '1E+601}')
-	var compensated_number_string: Dictionary = GFBoundedJsonObjectReader.parse_object('{"value":"' + compensated_number_text + '"}')
-	var silently_truncated_fraction: Dictionary = GFBoundedJsonObjectReader.parse_object('{"value":0.' + "0".repeat(100) + '1e101}')
-	var silently_underflowed_fraction: Dictionary = GFBoundedJsonObjectReader.parse_object('{"value":0.' + "0".repeat(600) + '1}')
-	var extreme_exponent_after_long_mantissa: Dictionary = GFBoundedJsonObjectReader.parse_object('{"value":' + "1" + "0".repeat(10_017) + 'e-99999}')
-	var malformed_leading_zero_run: Dictionary = GFBoundedJsonObjectReader.parse_object('{"value":' + "0".repeat(600) + '}')
-	var malformed_embedded_overflow: Dictionary = GFBoundedJsonObjectReader.parse_object('{"value":1-1e99999}')
+	var compensated_leading_fraction: Dictionary = GFJsonDocumentReader.parse_text(
+		'{"value":' + compensated_number_text + "}",
+		GFJsonDocumentReader.Root.OBJECT
+	)
+	var negative_compensated_fraction: Dictionary = GFJsonDocumentReader.parse_text(
+		'{"value":-0.' + "0".repeat(600) + '1E+601}',
+		GFJsonDocumentReader.Root.OBJECT
+	)
+	var compensated_number_string: Dictionary = GFJsonDocumentReader.parse_text(
+		'{"value":"' + compensated_number_text + '"}',
+		GFJsonDocumentReader.Root.OBJECT
+	)
+	var silently_truncated_fraction: Dictionary = GFJsonDocumentReader.parse_text(
+		'{"value":0.' + "0".repeat(100) + '1e101}',
+		GFJsonDocumentReader.Root.OBJECT
+	)
+	var silently_underflowed_fraction: Dictionary = GFJsonDocumentReader.parse_text(
+		'{"value":0.' + "0".repeat(600) + '1}',
+		GFJsonDocumentReader.Root.OBJECT
+	)
+	var extreme_exponent_after_long_mantissa: Dictionary = GFJsonDocumentReader.parse_text(
+		'{"value":' + "1" + "0".repeat(10_017) + 'e-99999}',
+		GFJsonDocumentReader.Root.OBJECT
+	)
+	var malformed_leading_zero_run: Dictionary = GFJsonDocumentReader.parse_text(
+		'{"value":' + "0".repeat(600) + '}',
+		GFJsonDocumentReader.Root.OBJECT
+	)
+	var malformed_embedded_overflow: Dictionary = GFJsonDocumentReader.parse_text('{"value":1-1e99999}', GFJsonDocumentReader.Root.OBJECT)
 	var nul_escape_text: String = '{"value":"' + String.chr(92) + 'u0000"}'
-	var nul_escape: Dictionary = GFBoundedJsonObjectReader.parse_object(nul_escape_text)
+	var nul_escape: Dictionary = GFJsonDocumentReader.parse_text(nul_escape_text, GFJsonDocumentReader.Root.OBJECT)
 	var escaped_nul_text: String = '{"value":"' + String.chr(92) + String.chr(92) + 'u0000"}'
-	var escaped_nul: Dictionary = GFBoundedJsonObjectReader.parse_object(escaped_nul_text)
-	var array_root: Dictionary = GFBoundedJsonObjectReader.parse_object("[]")
-	var scalar_root: Dictionary = GFBoundedJsonObjectReader.parse_object("7")
-	var null_root: Dictionary = GFBoundedJsonObjectReader.parse_object("null")
+	var escaped_nul: Dictionary = GFJsonDocumentReader.parse_text(escaped_nul_text, GFJsonDocumentReader.Root.OBJECT)
+	var array_root: Dictionary = GFJsonDocumentReader.parse_text("[]", GFJsonDocumentReader.Root.OBJECT)
+	var scalar_root: Dictionary = GFJsonDocumentReader.parse_text("7", GFJsonDocumentReader.Root.OBJECT)
+	var null_root: Dictionary = GFJsonDocumentReader.parse_text("null", GFJsonDocumentReader.Root.OBJECT)
 
 	assert_eq(
 		_option_string(malformed, "error_kind"),
@@ -508,120 +582,209 @@ func test_parse_object_reports_parse_and_root_type_failures() -> void:
 		)
 
 
-func test_budget_values_can_only_tighten_absolute_limits() -> void:
-	var oversized: Dictionary = GFBoundedJsonObjectReader.parse_object(
-		"{}",
-		GFBoundedJsonObjectReader.ABSOLUTE_MAX_BYTES + 1,
-		GFBoundedJsonObjectReader.ABSOLUTE_MAX_DEPTH + 1
+func test_large_byte_override_keeps_the_default_node_depth_and_string_limits() -> void:
+	var text: String = "[]" + " ".repeat(1048575)
+	var array_root: GFJsonDocumentReader.Root = GFJsonDocumentReader.Root.ARRAY
+	var small: Dictionary = GFJsonDocumentReader.parse_text(text, array_root)
+	assert_eq(
+		_option_string(small, "error_kind"),
+		"payload_too_large"
 	)
-	var zero: Dictionary = GFBoundedJsonObjectReader.parse_object(
-		"{}",
-		0,
-		0
+	var byte_limit: Dictionary = { "max_bytes": 16 * 1024 * 1024 }
+	_write_text_fixture(USER_FIXTURE_PATH, text)
+	var large: Dictionary = GFJsonDocumentReader.read_file(
+		USER_FIXTURE_PATH,
+		array_root,
+		byte_limit
 	)
-	var negative: Dictionary = GFBoundedJsonObjectReader.parse_object(
-		"{}",
-		-1,
-		-1
+	assert_true(_option_bool(large, "ok"))
+	var imported: Array = large.data
+	assert_true(imported.is_empty())
+	assert_eq(
+		[
+			large.max_bytes,
+			large.max_nodes,
+			large.max_depth,
+			large.max_string_chars,
+		],
+		[
+			16777216,
+			131072,
+			64,
+			1048576,
+		]
 	)
-	var tightened: Dictionary = GFBoundedJsonObjectReader.parse_object(
-		"{}",
-		2,
-		1
+	var many_nodes: String = "[" + "null,".repeat(131071) + "null]"
+	assert_eq(
+		_parse_error(
+			many_nodes,
+			array_root,
+			byte_limit
+		),
+		"too_many_nodes"
+	)
+	var expanded_nodes: Dictionary = GFJsonDocumentReader.parse_text(
+		many_nodes,
+		array_root,
+		{ "max_nodes": 131073 }
+	)
+	assert_true(_option_bool(expanded_nodes, "ok"))
+	assert_eq(
+		_option_int(expanded_nodes, "max_bytes"),
+		1048576
 	)
 
-	for report: Dictionary in [
-		oversized,
-		zero,
-		negative,
-	]:
-		assert_eq(
-			_option_int(report, "max_bytes"),
-			GFBoundedJsonObjectReader.ABSOLUTE_MAX_BYTES
-		)
-		assert_eq(
-			_option_int(report, "max_depth"),
-			GFBoundedJsonObjectReader.ABSOLUTE_MAX_DEPTH
-		)
-	assert_true(
-		_option_bool(tightened, "ok"),
-		"正数小预算应精确收紧。"
+
+func test_each_document_declares_its_root_and_rejects_unknown_or_invalid_options() -> void:
+	var array_root: GFJsonDocumentReader.Root = GFJsonDocumentReader.Root.ARRAY
+	var object_root: GFJsonDocumentReader.Root = GFJsonDocumentReader.Root.OBJECT
+	var either: GFJsonDocumentReader.Root = GFJsonDocumentReader.Root.OBJECT_OR_ARRAY
+	assert_eq(
+		_parse_error("[]", object_root),
+		"invalid_root_type"
 	)
 	assert_eq(
-		_option_int(tightened, "max_bytes"),
-		2
+		_parse_error("{}", array_root),
+		"invalid_root_type"
+	)
+	var object_data: Dictionary = GFJsonDocumentReader.parse_text("{}", either).data
+	var array_data: Array = GFJsonDocumentReader.parse_text("[]", either).data
+	assert_true(object_data.is_empty())
+	assert_true(array_data.is_empty())
+	for scalar: String in [
+		"7",
+		"null",
+		"true",
+		'"x"',
+	]:
+		assert_eq(
+			_parse_error(scalar, either),
+			"invalid_root_type"
+		)
+	for options: Dictionary in [
+		{ "max_bytes": 0 },
+		{ "max_depth": -1 },
+		{ "max_nodes": 1.5 },
+		{ "max_string_chars": true },
+		{ "profile": 0 },
+		{ "profile": 1 },
+		{ "max_items": 2 },
+	]:
+		assert_eq(
+			_parse_error(
+				"{}",
+				object_root,
+				options
+			),
+			"invalid_options"
+		)
+	var invalid: Dictionary = GFJsonDocumentReader.read_file(
+		USER_FIXTURE_PATH,
+		object_root,
+		{ "max_bytes": 0, "include_content_sha256": true }
 	)
 	assert_eq(
-		_option_int(tightened, "max_depth"),
-		1
+		_option_string(invalid, "error_kind"),
+		"invalid_options"
 	)
+	assert_true(invalid.has("content_sha256"))
+	assert_eq(
+		_option_string(
+			invalid,
+			"content_sha256",
+			"<missing or invalid>"
+		),
+		""
+	)
+	var depth_65: String = "[".repeat(65) + "0" + "]".repeat(65)
+	assert_eq(
+		_parse_error(depth_65, array_root),
+		"nesting_too_deep"
+	)
+	var deeper: Dictionary = GFJsonDocumentReader.parse_text(
+		depth_65,
+		array_root,
+		{ "max_depth": 65 }
+	)
+	assert_true(_option_bool(deeper, "ok"))
 
-	var oversized_payload: String = "x".repeat(GFBoundedJsonObjectReader.ABSOLUTE_MAX_BYTES + 1)
-	for requested_bytes: int in [
-		GFBoundedJsonObjectReader.ABSOLUTE_MAX_BYTES + 1024,
-		0,
-		-1,
-	]:
-		var payload_report: Dictionary = GFBoundedJsonObjectReader.parse_object(oversized_payload, requested_bytes)
-		assert_eq(
-			_option_string(payload_report, "error_kind"),
-			"payload_too_large",
-			"超大、零或负预算都不得绕过绝对字节上限。"
-		)
 
-	var exact_depth_text: String = '{"value":' + "[".repeat(63) + "0" + "]".repeat(63) + "}"
-	var excessive_depth_text: String = '{"value":' + "[".repeat(64) + "0" + "]".repeat(64) + "}"
-	var exact_depth_report: Dictionary = GFBoundedJsonObjectReader.parse_object(
-		exact_depth_text,
-		GFBoundedJsonObjectReader.DEFAULT_MAX_BYTES,
-		GFBoundedJsonObjectReader.ABSOLUTE_MAX_DEPTH
+func test_document_preflight_counts_keys_containers_values_and_decoded_codepoints() -> void:
+	var roots: GFJsonDocumentReader.Root = GFJsonDocumentReader.Root.ARRAY
+	var sample: String = '[{"k":"\\ud83c\\udf19"}]'
+	var permitted: Dictionary = GFJsonDocumentReader.parse_text(
+		sample,
+		roots,
+		{ "max_nodes": 4, "max_string_chars": 1 }
 	)
-	assert_true(
-		_option_bool(exact_depth_report, "ok"),
-		"精确 64 层边界应通过。"
+	assert_true(_option_bool(permitted, "ok"))
+	assert_eq(
+		_parse_error(
+			sample,
+			roots,
+			{ "max_nodes": 3 }
+		),
+		"too_many_nodes"
 	)
-	for requested_depth: int in [
-		GFBoundedJsonObjectReader.ABSOLUTE_MAX_DEPTH + 64,
-		0,
-		-1,
+	for source: String in [
+		'[{"ab":0}]',
+		'["\\u0061\\u0062"]',
+		'["月🌙"]',
 	]:
-		var depth_report: Dictionary = GFBoundedJsonObjectReader.parse_object(
-			excessive_depth_text,
-			GFBoundedJsonObjectReader.DEFAULT_MAX_BYTES,
-			requested_depth
-		)
 		assert_eq(
-			_option_string(depth_report, "error_kind"),
-			"nesting_too_deep",
-			"超大、零或负预算都不得绕过绝对深度上限。"
+			_parse_error(
+				source,
+				roots,
+				{ "max_string_chars": 1 }
+			),
+			"string_too_long"
 		)
-	var malformed_overdepth: Dictionary = GFBoundedJsonObjectReader.parse_object(
-		'{"value":' + "[".repeat(64),
-		GFBoundedJsonObjectReader.DEFAULT_MAX_BYTES,
-		GFBoundedJsonObjectReader.ABSOLUTE_MAX_DEPTH
+	for source: String in [
+		'["\\ud800"]',
+		'["\\udc00"]',
+		'["\\u12zz"]',
+		'[1,]',
+	]:
+		assert_eq(
+			_parse_error(source, roots),
+			"parse_failed"
+		)
+	var repeated_key_json: String = '[{"k":true,"\\u006b":false}]'
+	_write_text_fixture(USER_FIXTURE_PATH, repeated_key_json)
+	var result: Dictionary = GFJsonDocumentReader.read_file(
+		USER_FIXTURE_PATH,
+		roots,
+		{ "reject_duplicate_members": true, "include_content_sha256": true }
 	)
 	assert_eq(
-		_option_string(malformed_overdepth, "error_kind"),
-		"nesting_too_deep",
-		"词法深度准入必须先于 JSON.parse() 处理畸形输入。"
+		_option_string(result, "error_kind"),
+		"duplicate_member"
 	)
+	assert_eq(
+		_option_string(result, "content_sha256"),
+		repeated_key_json.sha256_text()
+	)
+	assert_true(result.data == null)
 
 
-func test_read_object_supports_res_and_user_paths_with_exact_size() -> void:
+func test_read_file_supports_res_and_user_paths_with_exact_size() -> void:
 	var text: String = '{"source":"file"}'
 	_write_text_fixture(RES_FIXTURE_PATH, text)
 	_write_text_fixture(USER_FIXTURE_PATH, text)
-	var res_report: Dictionary = GFBoundedJsonObjectReader.read_object(
+	var res_report: Dictionary = GFJsonDocumentReader.read_file(
 		RES_FIXTURE_PATH,
-		text.to_utf8_buffer().size()
+		GFJsonDocumentReader.Root.OBJECT,
+		{ "max_bytes": text.to_utf8_buffer().size() }
 	)
-	var user_report: Dictionary = GFBoundedJsonObjectReader.read_object(
+	var user_report: Dictionary = GFJsonDocumentReader.read_file(
 		USER_FIXTURE_PATH.replace("/", "\\"),
-		text.to_utf8_buffer().size()
+		GFJsonDocumentReader.Root.OBJECT,
+		{ "max_bytes": text.to_utf8_buffer().size() }
 	)
-	var over_report: Dictionary = GFBoundedJsonObjectReader.read_object(
+	var over_report: Dictionary = GFJsonDocumentReader.read_file(
 		USER_FIXTURE_PATH,
-		text.to_utf8_buffer().size() - 1
+		GFJsonDocumentReader.Root.OBJECT,
+		{ "max_bytes": text.to_utf8_buffer().size() - 1 }
 	)
 
 	assert_true(
@@ -650,16 +813,18 @@ func test_read_object_supports_res_and_user_paths_with_exact_size() -> void:
 	)
 
 
-func test_internal_read_object_digest_is_bound_to_the_parsed_byte_buffer() -> void:
+func test_file_digest_is_bound_to_the_parsed_byte_buffer() -> void:
 	var text: String = '{"source":"same-buffer","value":"汉字"}'
 	_write_text_fixture(RES_FIXTURE_PATH, text)
-	var internal_report: Dictionary = GFBoundedJsonObjectReader.read_object_with_content_sha256(
+	var internal_report: Dictionary = GFJsonDocumentReader.read_file(
 		RES_FIXTURE_PATH,
-		text.to_utf8_buffer().size()
+		GFJsonDocumentReader.Root.OBJECT,
+		{ "max_bytes": text.to_utf8_buffer().size(), "include_content_sha256": true }
 	)
-	var public_report: Dictionary = GFBoundedJsonObjectReader.read_object(
+	var public_report: Dictionary = GFJsonDocumentReader.read_file(
 		RES_FIXTURE_PATH,
-		text.to_utf8_buffer().size()
+		GFJsonDocumentReader.Root.OBJECT,
+		{ "max_bytes": text.to_utf8_buffer().size() }
 	)
 
 	assert_true(_option_bool(internal_report, "ok"))
@@ -683,8 +848,8 @@ func test_internal_read_object_digest_is_bound_to_the_parsed_byte_buffer() -> vo
 	)
 
 
-func test_read_object_reports_missing_and_invalid_utf8_inputs() -> void:
-	var missing: Dictionary = GFBoundedJsonObjectReader.read_object(USER_FIXTURE_PATH)
+func test_read_file_reports_missing_and_invalid_utf8_inputs() -> void:
+	var missing: Dictionary = GFJsonDocumentReader.read_file(USER_FIXTURE_PATH, GFJsonDocumentReader.Root.OBJECT)
 
 	assert_eq(
 		_option_string(missing, "error_kind"),
@@ -692,7 +857,7 @@ func test_read_object_reports_missing_and_invalid_utf8_inputs() -> void:
 	)
 	assert_string_contains(
 		_option_string(missing, "error"),
-		"[GFBoundedJsonObjectReader][bounded_json_object_reader.file_open_failed]"
+		"[GFJsonDocumentReader][json_document_reader.file_open_failed]"
 	)
 	assert_string_contains(
 		_option_string(missing, "error"),
@@ -724,7 +889,7 @@ func test_read_object_reports_missing_and_invalid_utf8_inputs() -> void:
 	]
 	for invalid_sequence: PackedByteArray in invalid_sequences:
 		_write_bytes_fixture(USER_FIXTURE_PATH, invalid_sequence)
-		var invalid_utf8: Dictionary = GFBoundedJsonObjectReader.read_object(USER_FIXTURE_PATH)
+		var invalid_utf8: Dictionary = GFJsonDocumentReader.read_file(USER_FIXTURE_PATH, GFJsonDocumentReader.Root.OBJECT)
 		assert_eq(
 			_option_string(invalid_utf8, "error_kind"),
 			"read_failed"
@@ -745,7 +910,7 @@ func test_read_object_reports_missing_and_invalid_utf8_inputs() -> void:
 		]
 	)
 	_write_bytes_fixture(USER_FIXTURE_PATH, nul_truncated_bytes)
-	var nul_report: Dictionary = GFBoundedJsonObjectReader.read_object(USER_FIXTURE_PATH)
+	var nul_report: Dictionary = GFJsonDocumentReader.read_file(USER_FIXTURE_PATH, GFJsonDocumentReader.Root.OBJECT)
 	assert_eq(
 		_option_string(nul_report, "error_kind"),
 		"parse_failed"
@@ -757,22 +922,7 @@ func test_read_object_reports_missing_and_invalid_utf8_inputs() -> void:
 	assert_true(_option_dictionary(nul_report, "data").is_empty())
 
 
-func test_internal_adapters_preserve_legacy_report_shapes() -> void:
-	var editor_success: Dictionary = EDITOR_READER.parse_object(
-		"{}",
-		16,
-		2
-	)
-	var editor_failure: Dictionary = EDITOR_READER.parse_object(
-		"[]",
-		16,
-		2
-	)
-	var editor_default_budget: Dictionary = EDITOR_READER.parse_object(
-		"{}",
-		0,
-		0
-	)
+func test_extension_discovery_accounts_for_each_read() -> void:
 	var text: String = '{"adapter":true}'
 	_write_text_fixture(USER_FIXTURE_PATH, text)
 	var extension_budget: Dictionary = EXTENSION_READER.make_budget_state({ "max_json_total_bytes": text.to_utf8_buffer().size(), })
@@ -794,29 +944,24 @@ func test_internal_adapters_preserve_legacy_report_shapes() -> void:
 		{},
 		extension_depth_budget
 	)
-
-	assert_eq(
-		_sorted_string_keys(editor_success),
-		[
-			"data",
-			"error",
-			"error_kind",
+	var wide: String = '{"values":[' + "0,".repeat(131072) + "0]}"
+	_write_text_fixture(USER_FIXTURE_PATH, wide)
+	var node_budget: Dictionary = EXTENSION_READER.make_budget_state()
+	var node_failure: Dictionary = EXTENSION_READER.read_object_report(
+		USER_FIXTURE_PATH,
+		{},
+		node_budget
+	)
+	assert_false(
+		_option_bool(
+			node_failure,
 			"ok",
-		],
-		"kernel/editor adapter 必须保留既有四字段报告。"
+			true
+		)
 	)
-	assert_true(
-		editor_success["error_kind"] is StringName,
-		"旧 editor kind 仍应是 StringName。"
-	)
-	assert_eq(
-		_sorted_string_keys(editor_failure),
-		_sorted_string_keys(editor_success)
-	)
-	assert_true(
-		_option_bool(editor_default_budget, "ok"),
-		"editor adapter 的非正预算应沿用公共 primitive 的默认硬上限。"
-	)
+	assert_true(_option_bool(node_failure, "budget_exceeded"))
+	assert_true(_option_bool(node_budget, "budget_exceeded"))
+
 	assert_true(
 		_option_bool(extension_success, "ok"),
 		"预算内 extension adapter 应成功。"
@@ -913,6 +1058,19 @@ func _sorted_string_keys(dictionary: Dictionary) -> Array[String]:
 			result.append(key)
 	result.sort()
 	return result
+
+
+func _parse_error(
+	text: String,
+	roots: GFJsonDocumentReader.Root,
+	options: Dictionary = {}
+) -> String:
+	var report: Dictionary = GFJsonDocumentReader.parse_text(
+		text,
+		roots,
+		options
+	)
+	return _option_string(report, "error_kind")
 
 
 func _option_bool(

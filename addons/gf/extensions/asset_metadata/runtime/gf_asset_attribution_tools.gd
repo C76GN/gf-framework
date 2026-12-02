@@ -885,7 +885,7 @@ static func _make_entry_issue_metadata(
 ## @api private
 static func _get_report_encoding_options() -> Dictionary:
 	return GFReportValueCodec.make_redaction_options(
-		GFReportValueCodec.REDACTION_PROFILE_PUBLIC,
+		GFReportValueCodec.REDACTION_PROFILE_PRIVACY,
 		{ "path_redaction": "none", "include_resource_path": true, }
 	)
 

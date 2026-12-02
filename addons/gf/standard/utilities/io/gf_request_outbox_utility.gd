@@ -270,6 +270,11 @@ var replay_filter: Callable = Callable()
 
 # --- 私有变量 ---
 
+## 绑定当前传输回调与接收方的用途授权，仅在本次进程内有效。
+## [br]
+## @api private
+var _delivery_grants: Dictionary = {}
+
 ## 内存中的待重放请求列表。
 ## [br]
 ## @api private
@@ -359,6 +364,7 @@ func init() -> void:
 ## [br]
 ## @api public
 func dispose() -> void:
+	_delivery_grants.clear()
 	_invalidate_replay()
 	_disposed = true
 	if auto_persist:
@@ -370,6 +376,32 @@ func dispose() -> void:
 
 
 # --- 公共方法 ---
+
+## 将指定用途的待发送信封绑定到当前传输和授权接收方。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param purpose: 信封要求的发送用途。
+## [br]
+## @param grant: 项目签发的授权，传入 null 时解除绑定。
+## [br]
+## @param receiver: 当前传输转交的最终接收方，省略时使用传输回调本身。
+func set_delivery_grant(
+	purpose: StringName,
+	grant: GFReportDeliveryGrant,
+	receiver: Callable = Callable()
+) -> void:
+	if grant == null:
+		var _removed: bool = _delivery_grants.erase(purpose)
+	else:
+		_delivery_grants[purpose] = {
+			"route": transport_callback,
+			"receiver": receiver if receiver.is_valid() else transport_callback,
+			"grant": grant,
+		}
+
 
 ## 创建并入队一个请求。
 ## [br]
@@ -640,12 +672,11 @@ func replay(max_count: int = 0) -> Dictionary:
 				_queue.size()
 			)
 			continue
-		if not can_replay:
+		if not can_replay or not _may_deliver(envelope):
 			_increment_report_count(report, "skipped")
 			index = filtered_queue_index + 1
 			continue
 
-		_increment_report_count(report, "processed")
 		request_started.emit(envelope.duplicate_request())
 		if _is_replay_invalid(replay_generation):
 			return _make_interrupted_replay_report(report, replay_generation)
@@ -657,6 +688,11 @@ func replay(max_count: int = 0) -> Dictionary:
 			)
 			continue
 		index = started_queue_index
+		if not _may_deliver(envelope):
+			_increment_report_count(report, "skipped")
+			index += 1
+			continue
+		_increment_report_count(report, "processed")
 		envelope.mark_attempt()
 		_mark_queue_changed()
 		var result: Dictionary = await _call_transport(envelope)
@@ -1036,6 +1072,35 @@ func _can_replay_envelope(envelope: GFRequestEnvelope, now_unix_msec: int) -> bo
 	if replay_filter.is_valid():
 		return GFVariantData.to_bool(replay_filter.call(envelope.duplicate_request()))
 	return true
+
+
+## 读取信封要求的用途。授权来自当前项目，磁盘上仅保存用途和报告标识。
+## [br]
+## @api private
+func _may_deliver(envelope: GFRequestEnvelope) -> bool:
+	if envelope == null:
+		return false
+	var purpose: StringName = GFVariantData.get_option_string_name(envelope.metadata, "delivery_purpose")
+	if GFVariantData.get_option_string(envelope.metadata, "request_kind") == "support_report":
+		purpose = &"support_report"
+	if purpose == &"":
+		return true
+	var binding: Dictionary = GFVariantData.get_option_dictionary(_delivery_grants, purpose)
+	var grant: Variant = binding.get("grant")
+	var receiver: Variant = binding.get("receiver")
+	if (
+		not grant is GFReportDeliveryGrant
+		or not receiver is Callable
+		or binding.get("route") != transport_callback
+	):
+		return false
+	var live_grant: GFReportDeliveryGrant = grant
+	var destination: Callable = receiver
+	return live_grant.allows(
+		destination,
+		purpose,
+		GFVariantData.get_option_string(envelope.metadata, "report_id")
+	)
 
 
 ## 将请求副本交给 transport；返回 Signal 时等待其发出值，再统一规范化。

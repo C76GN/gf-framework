@@ -138,12 +138,14 @@ func _init(
 ## [br]
 ## @api public
 ## [br]
-## @return 需要等待时返回内部完成 Signal；目标、材质或参数无效时返回 null。
+## @since unreleased
 ## [br]
-## @schema return: Variant，返回内部完成 Signal 或 null。
-func execute() -> Variant:
+## @return 本次执行的独立句柄，启动失败时包含明确原因。
+func execute() -> GFActionExecution:
+	var execution: GFActionExecution = _begin_execution()
+	if execution.is_completed():
+		return execution
 	_clear_active_tween()
-	_reset_completion_state()
 	_active_material = null
 	_active_parameter_name = &""
 	_active_target_value = null
@@ -158,7 +160,8 @@ func execute() -> Variant:
 			execution_target_value
 		)
 	):
-		return null
+		var _failed: bool = execution.fail("invalid_target")
+		return execution
 
 	_active_parameter_name = execution_parameter_name
 	_active_target_value = execution_target_value
@@ -166,19 +169,23 @@ func execute() -> Variant:
 	var tween_host: Node = null
 	if duration > 0.0:
 		if not _can_tween_parameter_value():
-			return null
+			var _failed: bool = execution.fail("invalid_target")
+			return execution
 		tween_host = _get_tween_host()
 		if tween_host == null:
 			push_warning("[GFShaderParameterAction][shader_parameter_action.missing_host] Cannot start playback: a valid host node is required.")
-			return null
+			var _failed: bool = execution.fail("invalid_target")
+			return execution
 
 	_active_material = _activate_shader_material(source_material)
 	if _active_material == null:
-		return null
+		var _failed: bool = execution.fail("invalid_target")
+		return execution
 	if duration <= 0.0:
 		_set_shader_parameter(_active_target_value)
 		_restore_initial_value_on_finish()
-		return null
+		var _completed: bool = execution.succeed()
+		return execution
 
 	_active_tween = tween_host.create_tween()
 	var tweener: MethodTweener = _active_tween.tween_method(
@@ -192,7 +199,8 @@ func execute() -> Variant:
 		_on_active_tween_finished,
 		CONNECT_ONE_SHOT as Object.ConnectFlags
 	) as Error
-	return _action_completed
+	execution.cancel_on_tree_exit(get_wait_guard_node())
+	return execution
 
 
 ## 取消当前 Tween，并按配置恢复参数值。
@@ -201,7 +209,7 @@ func execute() -> Variant:
 func cancel() -> void:
 	_clear_active_tween()
 	_restore_initial_value_on_cancel()
-	_emit_completed_once()
+	_confirm_cancelled()
 
 
 ## 暂停当前 Tween。
@@ -228,11 +236,11 @@ func finish() -> void:
 		_clear_active_tween()
 		_set_shader_parameter(_active_target_value)
 		_restore_initial_value_on_finish()
-		_emit_completed_once()
+		_confirm_success()
 		return
 	_clear_active_tween()
 	_restore_initial_value_on_finish()
-	_emit_completed_once()
+	_confirm_success()
 
 
 ## 获取用于保护等待生命周期的 Tween 宿主节点。
@@ -471,4 +479,4 @@ func _get_shader_material_value(value: Variant) -> ShaderMaterial:
 func _on_active_tween_finished() -> void:
 	_active_tween = null
 	_restore_initial_value_on_finish()
-	_emit_completed_once()
+	_confirm_success()

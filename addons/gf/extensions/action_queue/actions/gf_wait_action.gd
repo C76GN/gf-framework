@@ -97,17 +97,20 @@ func _init(p_seconds: float = 0.0, p_host_node: Node = null) -> void:
 ## [br]
 ## @api public
 ## [br]
-## @return 需要等待时返回 wait_completed Signal；无需等待或无法获取 SceneTree 时返回 null。
+## @since unreleased
 ## [br]
-## @schema return: Variant，返回 wait_completed Signal 或 null。
-func execute() -> Variant:
+## @return 本次执行的独立句柄，启动失败时包含明确原因。
+func execute() -> GFActionExecution:
+	var execution: GFActionExecution = _begin_execution()
+	if execution.is_completed():
+		return execution
 	if seconds <= 0.0:
-		return null
-
+		var _completed: bool = execution.succeed()
+		return execution
 	var tree: SceneTree = _get_scene_tree()
 	if tree == null:
-		return null
-
+		var _failed: bool = execution.fail("missing_scene_tree")
+		return execution
 	_execution_serial += 1
 	_remaining_seconds = seconds
 	_paused = false
@@ -116,7 +119,7 @@ func execute() -> Variant:
 		Callable(self, &"_complete_after_delay_async"),
 		[tree, _execution_serial]
 	)
-	return wait_completed
+	return execution
 
 
 ## 取消当前等待。
@@ -126,6 +129,7 @@ func cancel() -> void:
 	_execution_serial += 1
 	_remaining_seconds = 0.0
 	_paused = false
+	_confirm_cancelled()
 
 
 ## 暂停当前等待。
@@ -153,6 +157,7 @@ func finish() -> void:
 	_execution_serial += 1
 	_remaining_seconds = 0.0
 	_paused = false
+	_confirm_success()
 	wait_completed.emit()
 
 
@@ -185,6 +190,7 @@ func _complete_after_delay_async(tree: SceneTree, serial: int) -> void:
 			_execution_serial += 1
 			_remaining_seconds = 0.0
 			_paused = false
+			_confirm_cancelled()
 			return
 
 		var current_msec: int = Time.get_ticks_msec()
@@ -205,10 +211,12 @@ func _complete_after_delay_async(tree: SceneTree, serial: int) -> void:
 		_execution_serial += 1
 		_remaining_seconds = 0.0
 		_paused = false
+		_confirm_cancelled()
 		return
 
 	_remaining_seconds = 0.0
 	_paused = false
+	_confirm_success()
 	wait_completed.emit()
 
 

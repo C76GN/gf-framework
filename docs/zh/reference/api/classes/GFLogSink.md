@@ -20,6 +20,7 @@
 | 方法 | [`write`](#member-gflogsink-methods-write) | `func write(_entry: Dictionary) -> void:` |
 | 方法 | [`tick`](#member-gflogsink-methods-tick) | `func tick(_delta: float) -> void:` |
 | 方法 | [`flush`](#member-gflogsink-methods-flush) | `func flush() -> void:` |
+| 方法 | [`discard_pending`](#member-gflogsink-methods-discard_pending) | `func discard_pending() -> void:` |
 | 方法 | [`shutdown`](#member-gflogsink-methods-shutdown) | `func shutdown() -> void:` |
 
 ## 方法
@@ -113,6 +114,19 @@ func flush() -> void:
 ```
 
 刷新尚未写出的缓冲。
+
+<a id="member-gflogsink-methods-discard_pending"></a>
+
+### `discard_pending`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func discard_pending() -> void:
+```
+
+撤权时释放尚未交付的记录，不调用发送方。有缓冲的接收器应实现此操作。
 
 <a id="member-gflogsink-methods-shutdown"></a>
 

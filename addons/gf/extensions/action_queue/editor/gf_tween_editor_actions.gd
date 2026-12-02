@@ -102,7 +102,7 @@ func cleanup() -> void:
 ## @return: 供项目复制使用的 GDScript 文本。
 static func make_binding_example(resource_path: String) -> String:
 	var path: String = (resource_path if resource_path.begins_with("res://") and not resource_path.contains("::") else "res://path/to/tween.tres")
-	return ("extends Node\n\n@export var target: Node\n@export var tween_config: GFTweenActionConfig = preload(%s)\nvar _action: GFVisualAction\n\nfunc _ready() -> void:\n\tif target == null or tween_config == null:\n\t\treturn\n\t_action = tween_config.create_action(target, self)\n\tvar _completion: Variant = _action.execute()\n\nfunc _exit_tree() -> void:\n\tif _action != null:\n\t\t_action.cancel()\n\t\t_action = null\n" % JSON.stringify(path))
+	return ("extends Node\n\n@export var target: Node\n@export var tween_config: GFTweenActionConfig = preload(%s)\nvar _execution: GFActionExecution\n\nfunc _ready() -> void:\n\tif target == null or tween_config == null:\n\t\treturn\n\t_execution = tween_config.create_action(target, self).execute()\n\nfunc _exit_tree() -> void:\n\tif _execution != null:\n\t\t_execution.request_cancel()\n\t\t_execution = null\n" % JSON.stringify(path))
 
 
 ## 将创建动作中已明确选择的原生用途交给当前来源的弱会话缓存。

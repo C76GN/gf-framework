@@ -1119,7 +1119,7 @@ func test_rank_preset_changes_query_generation_and_page_order() -> void:
 		return
 	var stale: PAGE_QUERY_SCRIPT = old_task
 	var _started: bool = stale.step(1, 1)
-	var options: Dictionary = { "sort_preset": "name_browse" }
+	var options: Dictionary = { "band_width": GFTextSearchScorer.NAME_BROWSE_BAND_WIDTH }
 	var change: Dictionary = model.set_query(
 		"audio",
 		PackedStringArray(),

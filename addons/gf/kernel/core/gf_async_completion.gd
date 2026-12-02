@@ -252,7 +252,7 @@ func bind_cancel_token(token: GFCancellationToken) -> bool:
 	_disconnect_cancel_token()
 	_cancel_token = token
 	if token.is_cancel_requested():
-		var _cancelled_now: bool = cancel(
+		_handle_token_cancel(
 			token.get_cancel_reason(),
 			token.get_cancel_metadata()
 		)
@@ -439,6 +439,23 @@ func get_debug_snapshot() -> Dictionary:
 	}
 
 
+# --- 可重写钩子 / 虚方法 ---
+
+## 消费绑定令牌的取消请求。动作执行可以委托实际写入者确认停写。
+## [br]
+## @api protected
+## [br]
+## @since unreleased
+## [br]
+## @param reason: 令牌发布的取消原因。
+## [br]
+## @param metadata: 令牌附加数据。
+## [br]
+## @schema metadata: Dictionary，项目提供的取消上下文。
+func _handle_token_cancel(reason: StringName, metadata: Dictionary) -> void:
+	var _cancelled: bool = cancel(reason, metadata)
+
+
 # --- 私有/辅助方法 ---
 
 ## 主线程首次提交终态时复制结果与元数据、断开 token 并按状态发信号。
@@ -497,7 +514,7 @@ func _apply_cancel_token_request(reason: StringName, token_ref: WeakRef) -> void
 	if token == null or token != _cancel_token:
 		return
 	var cancel_metadata: Dictionary = token.get_cancel_metadata()
-	var _cancelled_from_token: bool = cancel(reason, cancel_metadata)
+	_handle_token_cancel(reason, cancel_metadata)
 
 
 ## 当前位于主线程时返回 true，否则报告操作名并返回 false。

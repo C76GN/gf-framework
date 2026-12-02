@@ -55,6 +55,8 @@ assert(summary.max_window_us == 66667)
 
 报告导出器已有按时间排列的列时，可直接调用 `GFFrameIntervalSeries.summarize_archived(intervals_us, boundaries, window_frames, budget_us, known_missing)`。每个原始间隔对应一个边界标记。`CONTINUE` 延续当前段，`START` 先切段再处理本行，`SKIP` 跳过本行并切段。两列在调用期间只读。项目依据自己的时钟和帧编号提供已知漏采总数，并自行选择至多 65,536 行的归档范围。分位数取整个范围中的有效行，连续窗口只在同一段中比较。空范围的容量报告为 1，归档范围内没有环形覆盖。
 
+导出器需要定位原始记录时，将 `summarize_archived()` 的最后一个参数 `include_window_rows` 设为 `true`。`max_window_start_row` 和 `max_window_end_row` 从传入切片的第 0 行起计，包含两端。并列最大值取最早的完整窗口。跳过行、非正间隔和分段会切断窗口，没有完整窗口时两个行号均为 `null`。调用方可用切片基址把行号映射回自己的事件或帧标识。
+
 P95/P99 使用排序后一基位置 `ceil(p × n)` 的实测值。超预算计数只包括严格大于预算的间隔。均值、分位数与超预算次数涵盖所有保留样本。最慢窗口只统计同一连续段内恰好 N 个间隔。空序列的均值和分位数为 `null`，没有完整窗口时 `max_window_us` 为 `null`。缓冲覆盖、已知漏采和非法记录分别累计到 `evicted_count`、`missing_count` 和 `rejected_count`。整数微秒总和溢出时返回 `duration_overflow`，后续记录仍可继续。
 
 ## 命名采样统计

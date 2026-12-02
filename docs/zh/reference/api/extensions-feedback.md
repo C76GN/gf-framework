@@ -8,7 +8,7 @@
 |---|---:|---:|---:|
 | [运行时服务](#category-runtime_service) | 2 | 61 | 35 |
 | [协议与扩展点](#category-protocol) | 1 | 4 | 4 |
-| [资源定义](#category-resource_definition) | 3 | 50 | 16 |
+| [资源定义](#category-resource_definition) | 3 | 40 | 16 |
 | [运行时句柄](#category-runtime_handle) | 2 | 26 | 10 |
 
 ## 类

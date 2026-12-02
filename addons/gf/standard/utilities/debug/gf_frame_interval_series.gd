@@ -121,15 +121,18 @@ static func create(capacity: int) -> GFFrameIntervalSeries:
 ## [br]
 ## @param known_missing: 调用方根据时钟和帧编号确定的漏采总数，须非负。暂停和跳过本身不推算漏采数。
 ## [br]
+## @param include_window_rows: 在成功摘要中包含最慢完整窗口相对于输入列从零开始的首尾行号，两端均包含。并列时取最早窗口。
+## [br]
 ## @return: 与 summarize 相同的摘要。capacity 为原始行数与 1 的较大者，evicted_count 为零。
 ## [br]
-## @schema return: Dictionary。成功字段见 summarize。失败含 ok=false 和 error。长度、边界标记或漏采总数无效为 invalid_archive，窗口或预算无效为 invalid_query，工作列分配失败为 allocation_failed，总微秒溢出为 duration_overflow。
+## @schema return: Dictionary。成功字段见 summarize。include_window_rows 为 true 时另含 max_window_start_row、max_window_end_row，均为 int，无完整窗口时均为 null。失败含 ok=false 和 error。长度、标记或漏采总数无效为 invalid_archive，查询无效为 invalid_query，工作列分配失败为 allocation_failed，总微秒溢出为 duration_overflow。
 static func summarize_archived(
 	intervals_us: PackedInt64Array,
 	boundaries: PackedByteArray,
 	window_frames: int,
 	budget_us: int,
-	known_missing: int = 0
+	known_missing: int = 0,
+	include_window_rows: bool = false
 ) -> Dictionary:
 	if (
 		intervals_us.size() != boundaries.size()
@@ -146,7 +149,8 @@ static func summarize_archived(
 		budget_us,
 		0,
 		known_missing,
-		0
+		0,
+		include_window_rows
 	)
 
 
@@ -221,7 +225,8 @@ func summarize(window_frames: int, budget_us: int) -> Dictionary:
 		budget_us,
 		_evicted_count,
 		_missing_count,
-		_rejected_count
+		_rejected_count,
+		false
 	)
 
 
@@ -239,7 +244,8 @@ static func _summarize_columns(
 	budget_us: int,
 	evicted: int,
 	missing: int,
-	rejected: int
+	rejected: int,
+	include_window_rows: bool
 ) -> Dictionary:
 	if window_frames <= 0 or budget_us < 0:
 		return { "ok": false, "error": &"invalid_query" }
@@ -256,6 +262,7 @@ static func _summarize_columns(
 	var window_us: int = 0
 	var window_count: int = 0
 	var max_window_us: int = 0
+	var max_window_end_row: int = -1
 	for index: int in range(count):
 		var slot: int = (head + index) % capacity
 		var marker: int = boundaries[slot]
@@ -281,8 +288,9 @@ static func _summarize_columns(
 		sorted[valid] = interval
 		valid += 1
 		window_us += interval
-		if window_count == window_frames:
-			max_window_us = maxi(max_window_us, window_us)
+		if window_count == window_frames and window_us > max_window_us:
+			max_window_us = window_us
+			max_window_end_row = index
 	if valid < count and sorted.resize(valid) != OK:
 		return { "ok": false, "error": &"allocation_failed" }
 	sorted.sort()
@@ -292,7 +300,7 @@ static func _summarize_columns(
 		mean_us = float(total_us) / valid
 	if max_window_us > 0:
 		complete_window_us = max_window_us
-	return {
+	var report: Dictionary = {
 		"ok": true,
 		"capacity": capacity,
 		"sample_count": valid,
@@ -306,6 +314,14 @@ static func _summarize_columns(
 		"missing_count": missing,
 		"rejected_count": rejected,
 	}
+	if include_window_rows:
+		if max_window_end_row >= 0:
+			report["max_window_start_row"] = max_window_end_row - window_frames + 1
+			report["max_window_end_row"] = max_window_end_row
+		else:
+			report["max_window_start_row"] = null
+			report["max_window_end_row"] = null
+	return report
 
 
 ## 从已排序的副本取 ceil(p*n/100) 的一基秩。容量上限保证索引乘法可表示。

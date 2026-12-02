@@ -6,8 +6,8 @@
 
 - [复合动作与并行执行](groups-parallel.md)：`GFVisualActionGroup` 和 `enqueue_parallel()`。
 - [多目标错峰动画](staggered-targets.md)：用等待和并行分支让有序目标依次开始，统一暂停与取消。
-- [自定义 Action](custom-action.md)：`GFVisualAction.execute()`、Signal 等待、取消和超时。
-- [入队与 Fire-and-Forget](enqueue-fire-and-forget.md)：普通入队、自动完成模式和非阻塞动作。
+- [自定义 Action](custom-action.md)：`GFVisualAction.execute()`、查询执行结果、取消和超时。
+- [等待完成与启动后继续](enqueue-fire-and-forget.md)：等待完成、启动后继续和独立的超时恢复。
 
 ## 使用边界
 

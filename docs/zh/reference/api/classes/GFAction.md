@@ -17,7 +17,7 @@
 |---|---|---|
 | 方法 | [`sequence`](#member-gfaction-methods-sequence) | `static func sequence(actions: Array) -> GFVisualActionGroup:` |
 | 方法 | [`parallel`](#member-gfaction-methods-parallel) | `static func parallel(actions: Array) -> GFVisualActionGroup:` |
-| 方法 | [`race`](#member-gfaction-methods-race) | `static func race(actions: Array, cancel_remaining: bool = true) -> GFVisualActionGroup:` |
+| 方法 | [`race`](#member-gfaction-methods-race) | `static func race( actions: Array, remaining_owner: GFActionExecutionOwner = null, policy: GFVisualActionGroup.ParallelCompletionPolicy = GFVisualActionGroup.ParallelCompletionPolicy.FIRST_COMPLETED ) -> GFVisualActionGroup:` |
 | 方法 | [`wait`](#member-gfaction-methods-wait) | `static func wait(seconds: float, host_node: Node = null) -> GFWaitAction:` |
 | 方法 | [`callback`](#member-gfaction-methods-callback) | `static func callback(action_callback: Callable, args: Array = []) -> GFCallableAction:` |
 | 方法 | [`repeat`](#member-gfaction-methods-repeat) | `static func repeat(action_factory: Callable, count: int = 1) -> GFRepeatAction:` |
@@ -98,7 +98,7 @@ static func parallel(actions: Array) -> GFVisualActionGroup:
 - 首次版本：`4.2.0`
 
 ```gdscript
-static func race(actions: Array, cancel_remaining: bool = true) -> GFVisualActionGroup:
+static func race( actions: Array, remaining_owner: GFActionExecutionOwner = null, policy: GFVisualActionGroup.ParallelCompletionPolicy = GFVisualActionGroup.ParallelCompletionPolicy.FIRST_COMPLETED ) -> GFVisualActionGroup:
 ```
 
 创建任一子动作完成即结束的并行动作组。
@@ -108,7 +108,8 @@ static func race(actions: Array, cancel_remaining: bool = true) -> GFVisualActio
 | 名称 | 说明 |
 |---|---|
 | `actions` | 子动作列表。 |
-| `cancel_remaining` | 完成后是否取消仍在等待的子动作。 |
+| `remaining_owner` | 明确接管未完成分支的作用域，省略时请求取消。 |
+| `policy` | 等首个终态或首个成功的组级规则。 |
 
 返回：并行动作组。
 

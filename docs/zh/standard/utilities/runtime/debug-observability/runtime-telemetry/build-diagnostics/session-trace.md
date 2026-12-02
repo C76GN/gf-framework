@@ -166,7 +166,8 @@ journal.file_open_mode = GFJsonLineLogSink.FileOpenMode.APPEND
 journal.flush_interval_msec = 250
 
 trace.max_journal_events = 1000
-if not trace.configure_journal_sink(journal, {
+var grant := GFReportDeliveryGrant.new(journal.write, &"session_trace")
+if not trace.configure_journal_sink(journal, grant, {
 	"initialize": true,
 	"shutdown_on_dispose": true,
 	"flush_after_write": false,
@@ -176,7 +177,9 @@ if not trace.configure_journal_sink(journal, {
 
 `max_journal_events` 限制单次会话写入数量；`stop_session()` 和 `dispose()` 会刷新 journal。需要更强的每事件落盘保证时可启用 `flush_after_write`，但这会增加磁盘同步成本。文件轮换、保留期、加密、上传和玩家删除入口仍是项目策略，不由 Session Trace 自动决定。
 
-Journal 会先按 Session Trace 当前 `redaction_profile` 编码事件，再交给 sink。为了避免已经放宽的数据跨过更严格的输出边界，轨迹 profile 必须至少与 sink 的 `get_report_redaction_profile()` 声明一样严格：基础自定义 `GFLogSink` 默认声明 `public`，`GFJsonLineLogSink` 声明 `debug`，`GFBatchedLogSink` 声明 `privacy`。不安全或未知的组合会让 `configure_journal_sink()` 返回 `false`，且不会部分替换既有配置；每次写入还会重新读取声明，因此配置后无论项目把轨迹 profile 改弱，还是自定义 sink 动态改变输出 profile，后续不安全写入都会 fail closed，并计入 `journal_dropped_event_count`。
+即使编码后的字段完全相同，项目仍需为该 journal 的 `write` 回调明确授权。`grant.revoke()` 生效后，后续写入及延迟刷新都按撤权处理。
+
+Journal 会先按 Session Trace 当前 `redaction_profile` 编码事件，再交给 sink。为了避免已经放宽的数据跨过更严格的输出边界，轨迹 profile 必须至少与 sink 的 `get_report_redaction_profile()` 声明一样严格：基础自定义 `GFLogSink` 默认声明 `privacy`，`GFJsonLineLogSink` 声明 `debug`，`GFBatchedLogSink` 声明 `privacy`。不安全或未知的组合会让 `configure_journal_sink()` 返回 `false`，且不会部分替换既有配置；每次写入还会重新读取声明，因此配置后无论项目把轨迹 profile 改弱，还是自定义 sink 动态改变输出 profile，后续不安全写入都会 fail closed，并计入 `journal_dropped_event_count`。
 
 Sink 的 `get_report_redaction_profile()`、`init()`、`write()`、`flush()` 和 `shutdown()` 都位于重入保护边界内。回调中触发新的轨迹写入不会递归进入同一 sink；`configure_journal_sink(null)`、清除或释放会先原子断开引用，再完成延迟清理。替换 sink 时，如果旧 sink 的清理回调主动置空配置，置空请求优先且外层替换返回 `false`，调用方可在回调结束后显式重试。同一个 sink 实例再次配置时只原位更新所有权和刷新选项，不会把仍要继续使用的实例提前 `flush()` 或 `shutdown()`；只有新配置再次显式传入 `initialize = true` 时才会调用 `init()`。自定义 sink 仍应保持回调快速、同步，并避免执行项目业务副作用。
 

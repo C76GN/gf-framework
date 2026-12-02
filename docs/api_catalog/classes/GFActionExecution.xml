@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFActionExecution" path="addons/gf/extensions/action_queue/core/gf_action_execution.gd" module="extensions/action_queue" extends="GFAsyncCompletion" classDigest="e92e1dfa901075392453f2381a5d5d630194b85343318d2188943889eeb2cc1e">
+	<description>一次表现动作的执行句柄。终态表示生产者已经结束写入，取消请求可先于停止确认。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">runtime_handle</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants />
+	<properties />
+	<methods>
+		<member kind="method" name="succeed">
+			<signature>func succeed(result: Variant = null, metadata: Dictionary = {}) -&gt; bool:</signature>
+			<description>标记成功完成。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">result: 成功结果。</tag>
+				<tag name="param">metadata: 终态元数据。</tag>
+				<tag name="return">主线程首次进入终态时返回 true；非主线程或已有终态时返回 false。</tag>
+				<tag name="schema">result: Variant，调用方定义的成功结果。</tag>
+				<tag name="schema">metadata: Dictionary，调用方定义的终态元数据。</tag>
+				<tag name="since">7.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="fail">
+			<signature>func fail(error: String = "", metadata: Dictionary = {}) -&gt; bool:</signature>
+			<description>标记失败完成。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">error: 失败说明。</tag>
+				<tag name="param">metadata: 终态元数据。</tag>
+				<tag name="return">主线程首次进入终态时返回 true；非主线程或已有终态时返回 false。</tag>
+				<tag name="schema">metadata: Dictionary，调用方定义的终态元数据。</tag>
+				<tag name="since">7.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="cancel">
+			<signature>func cancel( reason: StringName = &amp;"cancelled", metadata: Dictionary = {}, result: Variant = null ) -&gt; bool:</signature>
+			<description>标记取消完成。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">reason: 取消原因。</tag>
+				<tag name="param">metadata: 终态元数据。</tag>
+				<tag name="param">result: 可选取消结果。</tag>
+				<tag name="return">主线程首次进入终态时返回 true；非主线程或已有终态时返回 false。</tag>
+				<tag name="schema">metadata: Dictionary，调用方定义的终态元数据。</tag>
+				<tag name="schema">result: Variant，调用方定义的取消结果。</tag>
+				<tag name="since">7.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="wait">
+			<signature>func wait() -&gt; GFActionExecution:</signature>
+			<description>等本次执行结束。已经结算时立即返回，便于先完成后等待。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">本次已结算的句柄。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="success">
+			<signature>static func success() -&gt; GFActionExecution:</signature>
+			<description>创建当场成功的执行结果。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">本次执行独有的成功句柄。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="failure">
+			<signature>static func failure(reason: String) -&gt; GFActionExecution:</signature>
+			<description>创建带明确原因的启动失败结果。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">reason: 失败原因。</tag>
+				<tag name="return">本次执行独有的失败句柄。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="request_cancel">
+			<signature>func request_cancel(reason: StringName = &amp;"cancelled") -&gt; void:</signature>
+			<description>请求停止本次执行，生产者停止写入后应确认取消。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">reason: 请求停止的原因。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="request_pause">
+			<signature>func request_pause() -&gt; void:</signature>
+			<description>暂停本次执行，保留运行状态。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="request_resume">
+			<signature>func request_resume() -&gt; void:</signature>
+			<description>继续本次执行。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="request_finish">
+			<signature>func request_finish() -&gt; void:</signature>
+			<description>请求生产者落实终点，成功或失败由生产者确认。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="confirm_writes_stopped">
+			<signature>func confirm_writes_stopped() -&gt; void:</signature>
+			<description>生产者确认本次执行已永久放弃对目标的写权限。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="has_stopped_writing">
+			<signature>func has_stopped_writing() -&gt; bool:</signature>
+			<description>检查是否可以安全接管原执行写入的目标。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">已终结或生产者明确撤销写权限时返回 true。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="cancel_on_tree_exit">
+			<signature>func cancel_on_tree_exit(node: Node) -&gt; void:</signature>
+			<description>将本次原生写入的生命周期绑定到节点。节点离树时请求取消。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">node: 实际承载本次写入的节点。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="_handle_token_cancel">
+			<signature>func _handle_token_cancel(reason: StringName, _token_metadata: Dictionary) -&gt; void:</signature>
+			<description>外部取消令牌请求动作停止，实际写入者负责确认终态。</description>
+			<tags>
+				<tag name="api">protected</tag>
+				<tag name="param">reason: 原因。</tag>
+				<tag name="param">_token_metadata: 令牌元数据。</tag>
+				<tag name="schema">_token_metadata: Dictionary，令牌随附的项目上下文。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

@@ -7,7 +7,7 @@ extends RefCounted
 ## 复用 kernel 有限字节、深度、UTF-8 与数值安全读取。
 ## [br]
 ## @api private
-const _JSON_READER_SCRIPT = preload("res://addons/gf/kernel/core/gf_bounded_json_object_reader.gd")
+const _JSON_READER_SCRIPT = preload("res://addons/gf/kernel/core/gf_json_document_reader.gd")
 
 ## 来源父链资格与规范表示共用 scope 核心。
 ## [br]
@@ -56,7 +56,7 @@ func parse_text(text: String) -> Dictionary:
 	_text = ""
 	if not valid:
 		return _failure("Profile JSON 必须为严格有界 JSON；不接受重复键、孤立 surrogate 或宽松语法。")
-	var parsed: Dictionary = _JSON_READER_SCRIPT.parse_object(text)
+	var parsed: Dictionary = _JSON_READER_SCRIPT.parse_text(text, _JSON_READER_SCRIPT.Root.OBJECT)
 	if not parsed["ok"]:
 		var error: String = parsed["error"]
 		return _failure(error)

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFAsyncCompletion" path="addons/gf/kernel/core/gf_async_completion.gd" module="kernel" extends="RefCounted" classDigest="a768e016115065269e2365ff135f568398f5c6d3754da781f119472bb017cb07">
+<class name="GFAsyncCompletion" path="addons/gf/kernel/core/gf_async_completion.gd" module="kernel" extends="RefCounted" classDigest="f066a2b02016c93a836ac0b9a48bda83f5e76f92c8f64799a99a367a6764b195">
 	<description>GFAsyncCompletion: 一次性异步完成源。
 用于把回调、Signal 或项目侧异步流程归一为 succeeded / failed / cancelled 终态。
 状态访问、终态提交和取消 token 绑定都只允许在主线程执行；后台生产者应先把
@@ -229,6 +229,17 @@
 				<tag name="return">主线程返回完整状态快照；非主线程只返回 Status.INVALID 标记。</tag>
 				<tag name="schema">return: Dictionary，主线程包含 status、status_name、completed、successful、failed、cancelled、result、error、cancel_reason、metadata、created_msec、completed_msec 和 duration_msec；非主线程只包含 status 和 status_name。</tag>
 				<tag name="since">7.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="_handle_token_cancel">
+			<signature>func _handle_token_cancel(reason: StringName, metadata: Dictionary) -&gt; void:</signature>
+			<description>消费绑定令牌的取消请求。动作执行可以委托实际写入者确认停写。</description>
+			<tags>
+				<tag name="api">protected</tag>
+				<tag name="param">reason: 令牌发布的取消原因。</tag>
+				<tag name="param">metadata: 令牌附加数据。</tag>
+				<tag name="schema">metadata: Dictionary，项目提供的取消上下文。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 	</methods>

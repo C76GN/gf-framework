@@ -831,6 +831,8 @@ func build_and_save_report(
 ## [br]
 ## @param transport: 受信同步提交回调，必须接受 report/options 两个 Dictionary 并直接返回 Variant；不得阻塞或 await。
 ## [br]
+## @param grant: 项目授予指定传输回调接收支持报告的权限。
+## [br]
 ## @param options: 提交选项。
 ## [br]
 ## @return 提交结果字典。
@@ -843,6 +845,7 @@ func build_and_save_report(
 func submit_report(
 	report: Dictionary,
 	transport: Callable,
+	grant: GFReportDeliveryGrant = null,
 	options: Dictionary = {}
 ) -> Dictionary:
 	var result: Dictionary = {
@@ -853,6 +856,15 @@ func submit_report(
 	}
 	if not transport.is_valid():
 		result["error"] = "Transport callback is invalid."
+		report_submitted.emit(result)
+		return result
+
+	if grant == null or not grant.allows(
+		transport,
+		&"support_report",
+		GFVariantData.get_option_string(report, "report_id")
+	):
+		result["error"] = "delivery_not_authorized"
 		report_submitted.emit(result)
 		return result
 

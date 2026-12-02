@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFWebSocketNetworkBackend" path="addons/gf/extensions/network/backends/gf_websocket_network_backend.gd" module="extensions/network" extends="GFNetworkBackend" classDigest="44a2c0b186858aba99f926bfa35c51772b81a67a067635a4b2b104d2dddfbe80">
+<class name="GFWebSocketNetworkBackend" path="addons/gf/extensions/network/backends/gf_websocket_network_backend.gd" module="extensions/network" extends="GFNetworkBackend" classDigest="4e4bb29cd11d60ad929d7e3c5f34e68c8226c37263807be29a3abd7d70dd27e4">
 	<description>GFWebSocketNetworkBackend: 基于 Godot WebSocketPeer 的网络后端。
 只实现 GFNetworkBackend 的 bytes 传输边界，适合浏览器、原生客户端或工具链
 之间复用同一套 GFNetworkMessage 序列化流程。</description>
@@ -295,15 +295,15 @@ endpoint 应为 ws:// 或 wss:// URL。</description>
 			</tags>
 		</member>
 		<member kind="method" name="send_bytes">
-			<signature>func send_bytes( peer_id: int, bytes: PackedByteArray, _options: Dictionary = {} ) -&gt; Error:</signature>
+			<signature>func send_bytes( peer_id: int, bytes: PackedByteArray, options: Dictionary = {} ) -&gt; Error:</signature>
 			<description>发送 bytes。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">peer_id: 目标 peer；服务器模式下 -1 表示广播，客户端模式下可传 1 或 -1。</tag>
 				<tag name="param">bytes: 要发送的字节数据。</tag>
-				<tag name="param">_options: 操作选项字典。</tag>
+				<tag name="param">options: 操作选项字典。</tag>
 				<tag name="return">Godot 错误码。</tag>
-				<tag name="schema">_options: Dictionary，保留给后端自定义发送选项。</tag>
+				<tag name="schema">options: Dictionary，保留给后端自定义发送选项。</tag>
 				<tag name="since">3.17.0</tag>
 			</tags>
 		</member>

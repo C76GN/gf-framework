@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFSupportReportUtility" path="addons/gf/standard/utilities/debug/gf_support_report_utility.gd" module="standard" extends="GFUtility" classDigest="bce6086c55a27704a8c134803e67abb475645c0181ed12d946bb41c4ae0484cc">
+<class name="GFSupportReportUtility" path="addons/gf/standard/utilities/debug/gf_support_report_utility.gd" module="standard" extends="GFUtility" classDigest="e4e5980b7df8a0440c05e0eb16a87a5be32fc51ae3abad57298a9448fa538b08">
 	<description>GFSupportReportUtility: 通用支持报告构建工具。
 聚合用户描述、项目元数据、诊断快照、日志和可扩展分区，并提供 JSON / Markdown 导出与回调提交入口。
 它不绑定任何工单系统、上传服务或反馈 UI。</description>
@@ -309,12 +309,13 @@
 			</tags>
 		</member>
 		<member kind="method" name="submit_report">
-			<signature>func submit_report( report: Dictionary, transport: Callable, options: Dictionary = {} ) -&gt; Dictionary:</signature>
+			<signature>func submit_report( report: Dictionary, transport: Callable, grant: GFReportDeliveryGrant = null, options: Dictionary = {} ) -&gt; Dictionary:</signature>
 			<description>通过外部回调提交报告。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">report: 报告字典。</tag>
 				<tag name="param">transport: 受信同步提交回调，必须接受 report/options 两个 Dictionary 并直接返回 Variant；不得阻塞或 await。</tag>
+				<tag name="param">grant: 项目授予指定传输回调接收支持报告的权限。</tag>
 				<tag name="param">options: 提交选项。</tag>
 				<tag name="return">提交结果字典。</tag>
 				<tag name="schema">report: Dictionary，build_report() 返回结构。</tag>

@@ -1296,7 +1296,8 @@ func _write_sinks(entry: Dictionary, raw_context: Dictionary) -> void:
 				raw_context,
 				sink.get_report_redaction_profile()
 			)
-			sink.write(sink_entry)
+			if _sinks.has(sink):
+				sink.write(sink_entry)
 	_is_dispatching_sinks = false
 
 

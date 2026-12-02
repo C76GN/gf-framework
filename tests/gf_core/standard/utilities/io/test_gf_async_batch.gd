@@ -69,9 +69,8 @@ func test_async_batch_any_policy_cancels_remaining_items() -> void:
 	)
 
 
-func test_async_batch_fail_fast_records_failed_report() -> void:
+func test_async_batch_all_stops_on_failed_item() -> void:
 	var batch: GFAsyncBatch = GFAsyncBatch.new()
-	batch.fail_fast = true
 	assert_true(
 		batch.add_item("a"),
 		"应能添加 a。"
@@ -91,7 +90,7 @@ func test_async_batch_fail_fast_records_failed_report() -> void:
 
 	assert_true(
 		batch.is_completed(),
-		"fail_fast 下失败应结束批处理。"
+		"全部成功策略下失败应结束批处理。"
 	)
 	assert_false(
 		batch.is_successful(),
@@ -346,4 +345,29 @@ func test_async_batch_watched_response_failure_marks_item_failed() -> void:
 		GFVariantData.get_option_string(request_item, "error"),
 		"HTTP 500",
 		"条目应保留响应错误。"
+	)
+
+
+func test_any_waits_for_success_and_freezes_the_published_report() -> void:
+	var batch: GFAsyncBatch = GFAsyncBatch.new()
+	batch.completion_policy = GFAsyncBatch.CompletionPolicy.ANY
+	var reports: Array[Dictionary] = []
+	var on_settled: Callable = func(report: Dictionary) -> void:
+		reports.append(report)
+	var _connected: Error = batch.settled.connect(on_settled) as Error
+	assert_true(batch.add_item("failed"))
+	assert_true(batch.add_item("winner"))
+	assert_true(batch.add_item("late"))
+	assert_true(batch.mark_failed("failed", "unavailable"))
+	assert_false(batch.is_completed())
+	assert_true(batch.mark_completed("winner"))
+	assert_false(batch.mark_completed("late"))
+	assert_eq(
+		reports.size(),
+		1
+	)
+	assert_true(batch.is_successful())
+	assert_eq(
+		batch.get_report(),
+		reports[0]
 	)

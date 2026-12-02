@@ -825,7 +825,7 @@ static func from_dict(data: Dictionary) -> GFAssetCatalog:
 ## [br]
 ## @param sort_options: 与同步分页相同的预设与自定义档宽。
 ## [br]
-## @schema sort_options: Dictionary with optional sort_preset, band_width and include_unmatched.
+## @schema sort_options: Dictionary with optional band_width and include_unmatched.
 ## [br]
 ## @return 使用资产默认字段权重的评分上下文。
 ## [br]

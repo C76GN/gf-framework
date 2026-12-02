@@ -18,7 +18,7 @@
 | 属性 | [`priority`](#member-gfactioninterceptor-properties-priority) | `var priority: int = 0` |
 | 属性 | [`enabled`](#member-gfactioninterceptor-properties-enabled) | `var enabled: bool = true` |
 | 方法 | [`_before_execute`](#member-gfactioninterceptor-methods-_before_execute) | `func _before_execute(_action: Object, _queue: GFActionQueueSystem) -> GFActionInterceptionResult:` |
-| 方法 | [`_after_execute`](#member-gfactioninterceptor-methods-_after_execute) | `func _after_execute( _action: Object, _queue: GFActionQueueSystem, _execute_result: Variant ) -> GFActionInterceptionResult:` |
+| 方法 | [`_after_execute`](#member-gfactioninterceptor-methods-_after_execute) | `func _after_execute( _action: Object, _queue: GFActionQueueSystem, _execute_result: GFActionExecution ) -> GFActionInterceptionResult:` |
 
 ## 属性
 
@@ -76,9 +76,10 @@ func _before_execute(_action: Object, _queue: GFActionQueueSystem) -> GFActionIn
 ### `_after_execute`
 
 - API：`protected`
+- 首次版本：`unreleased`
 
 ```gdscript
-func _after_execute( _action: Object, _queue: GFActionQueueSystem, _execute_result: Variant ) -> GFActionInterceptionResult:
+func _after_execute( _action: Object, _queue: GFActionQueueSystem, _execute_result: GFActionExecution ) -> GFActionInterceptionResult:
 ```
 
 动作执行并完成等待后调用。
@@ -89,10 +90,10 @@ func _after_execute( _action: Object, _queue: GFActionQueueSystem, _execute_resu
 |---|---|
 | `_action` | 已执行的动作。 |
 | `_queue` | 当前动作队列。 |
-| `_execute_result` | 动作 execute() 的原始返回值。 |
+| `_execute_result` | 步骤完成后的实际执行结论。 |
 
 返回：拦截结果；当前仅 STOP_QUEUE 会影响后续队列。
 
 结构：
 
-- `_execute_result`: Variant，由动作 execute() 返回的原始结果，可能是 Signal 或项目自定义值。
+- `_execute_result`: GFActionExecution，由动作 execute() 返回的原始结果，可能是 Signal 或项目自定义值。

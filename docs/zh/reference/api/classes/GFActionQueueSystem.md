@@ -16,6 +16,7 @@
 | 类型 | 名称 | 签名 |
 |---|---|---|
 | 信号 | [`queue_drained`](#member-gfactionqueuesystem-signals-queue_drained) | `signal queue_drained` |
+| 信号 | [`step_settled`](#member-gfactionqueuesystem-signals-step_settled) | `signal step_settled(action: Object, execution: GFActionExecution)` |
 | 属性 | [`is_processing`](#member-gfactionqueuesystem-properties-is_processing) | `var is_processing: bool = false` |
 | 属性 | [`max_immediate_actions_per_slice`](#member-gfactionqueuesystem-properties-max_immediate_actions_per_slice) | `var max_immediate_actions_per_slice: int:` |
 | 属性 | [`max_debug_named_queue_entries`](#member-gfactionqueuesystem-properties-max_debug_named_queue_entries) | `var max_debug_named_queue_entries: int:` |
@@ -23,10 +24,8 @@
 | 方法 | [`ready`](#member-gfactionqueuesystem-methods-ready) | `func ready() -> void:` |
 | 方法 | [`dispose`](#member-gfactionqueuesystem-methods-dispose) | `func dispose() -> void:` |
 | 方法 | [`enqueue`](#member-gfactionqueuesystem-methods-enqueue) | `func enqueue(action: Object) -> void:` |
-| 方法 | [`enqueue_fire_and_forget`](#member-gfactionqueuesystem-methods-enqueue_fire_and_forget) | `func enqueue_fire_and_forget(action: Object) -> void:` |
 | 方法 | [`enqueue_parallel`](#member-gfactionqueuesystem-methods-enqueue_parallel) | `func enqueue_parallel(actions: Array) -> void:` |
 | 方法 | [`push_front`](#member-gfactionqueuesystem-methods-push_front) | `func push_front(action: Object) -> void:` |
-| 方法 | [`push_front_fire_and_forget`](#member-gfactionqueuesystem-methods-push_front_fire_and_forget) | `func push_front_fire_and_forget(action: Object) -> void:` |
 | 方法 | [`push_front_parallel`](#member-gfactionqueuesystem-methods-push_front_parallel) | `func push_front_parallel(actions: Array) -> void:` |
 | 方法 | [`clear_queue`](#member-gfactionqueuesystem-methods-clear_queue) | `func clear_queue(stop_current: bool = false) -> void:` |
 | 方法 | [`get_named_queue`](#member-gfactionqueuesystem-methods-get_named_queue) | `func get_named_queue(queue_name: StringName) -> GFActionQueueSystem:` |
@@ -38,7 +37,6 @@
 | 方法 | [`clear_interceptors`](#member-gfactionqueuesystem-methods-clear_interceptors) | `func clear_interceptors() -> void:` |
 | 方法 | [`get_interceptors`](#member-gfactionqueuesystem-methods-get_interceptors) | `func get_interceptors() -> Array[GFActionInterceptor]:` |
 | 方法 | [`enqueue_to`](#member-gfactionqueuesystem-methods-enqueue_to) | `func enqueue_to(queue_name: StringName, action: Object) -> void:` |
-| 方法 | [`enqueue_fire_and_forget_to`](#member-gfactionqueuesystem-methods-enqueue_fire_and_forget_to) | `func enqueue_fire_and_forget_to(queue_name: StringName, action: Object) -> void:` |
 | 方法 | [`enqueue_parallel_to`](#member-gfactionqueuesystem-methods-enqueue_parallel_to) | `func enqueue_parallel_to(queue_name: StringName, actions: Array) -> void:` |
 | 方法 | [`push_front_to`](#member-gfactionqueuesystem-methods-push_front_to) | `func push_front_to(queue_name: StringName, action: Object) -> void:` |
 | 方法 | [`clear_named_queue`](#member-gfactionqueuesystem-methods-clear_named_queue) | `func clear_named_queue(queue_name: StringName, stop_current: bool = false) -> void:` |
@@ -48,6 +46,7 @@
 | 方法 | [`resume_current_action`](#member-gfactionqueuesystem-methods-resume_current_action) | `func resume_current_action() -> bool:` |
 | 方法 | [`finish_current_action`](#member-gfactionqueuesystem-methods-finish_current_action) | `func finish_current_action() -> void:` |
 | 方法 | [`get_current_action`](#member-gfactionqueuesystem-methods-get_current_action) | `func get_current_action() -> Object:` |
+| 方法 | [`get_last_step_result`](#member-gfactionqueuesystem-methods-get_last_step_result) | `func get_last_step_result() -> GFActionExecution:` |
 | 方法 | [`get_debug_snapshot`](#member-gfactionqueuesystem-methods-get_debug_snapshot) | `func get_debug_snapshot() -> Dictionary:` |
 | 方法 | [`tick`](#member-gfactionqueuesystem-methods-tick) | `func tick(_delta: float) -> void:` |
 
@@ -64,6 +63,26 @@ signal queue_drained
 ```
 
 当队列从有内容变为全部执行完毕时发出。
+
+<a id="member-gfactionqueuesystem-signals-step_settled"></a>
+
+### `step_settled`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+signal step_settled(action: Object, execution: GFActionExecution)
+```
+
+步骤的编排结论已确定。句柄包含失败、取消或超时恢复的结果。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `action` | 本步骤的动作或步骤定义。 |
+| `execution` | 本次步骤的结果。 |
 
 ## 属性
 
@@ -161,24 +180,6 @@ func enqueue(action: Object) -> void:
 |---|---|
 | `action` | 要处理的动作对象。 |
 
-<a id="member-gfactionqueuesystem-methods-enqueue_fire_and_forget"></a>
-
-### `enqueue_fire_and_forget`
-
-- API：`public`
-
-```gdscript
-func enqueue_fire_and_forget(action: Object) -> void:
-```
-
-将一个动作以显式 fire-and-forget 模式加入队列。
-
-参数：
-
-| 名称 | 说明 |
-|---|---|
-| `action` | 要处理的动作对象。 |
-
 <a id="member-gfactionqueuesystem-methods-enqueue_parallel"></a>
 
 ### `enqueue_parallel`
@@ -219,24 +220,6 @@ func push_front(action: Object) -> void:
 |---|---|
 | `action` | 要处理的动作对象。 |
 
-<a id="member-gfactionqueuesystem-methods-push_front_fire_and_forget"></a>
-
-### `push_front_fire_and_forget`
-
-- API：`public`
-
-```gdscript
-func push_front_fire_and_forget(action: Object) -> void:
-```
-
-将一个动作以显式 fire-and-forget 模式插入队列头部。
-
-参数：
-
-| 名称 | 说明 |
-|---|---|
-| `action` | 要处理的动作对象。 |
-
 <a id="member-gfactionqueuesystem-methods-push_front_parallel"></a>
 
 ### `push_front_parallel`
@@ -264,6 +247,7 @@ func push_front_parallel(actions: Array) -> void:
 ### `clear_queue`
 
 - API：`public`
+- 首次版本：`unreleased`
 
 ```gdscript
 func clear_queue(stop_current: bool = false) -> void:
@@ -275,7 +259,7 @@ func clear_queue(stop_current: bool = false) -> void:
 
 | 名称 | 说明 |
 |---|---|
-| `stop_current` | 为 true 时同时取消当前正在等待 Signal 的动作队列消费。 |
+| `stop_current` | 为 true 时同时取消当前步骤和本轮队列消费。 |
 
 <a id="member-gfactionqueuesystem-methods-get_named_queue"></a>
 
@@ -439,25 +423,6 @@ func enqueue_to(queue_name: StringName, action: Object) -> void:
 | `queue_name` | 动作队列名称。 |
 | `action` | 要处理的动作对象。 |
 
-<a id="member-gfactionqueuesystem-methods-enqueue_fire_and_forget_to"></a>
-
-### `enqueue_fire_and_forget_to`
-
-- API：`public`
-
-```gdscript
-func enqueue_fire_and_forget_to(queue_name: StringName, action: Object) -> void:
-```
-
-将动作以 fire-and-forget 模式加入指定命名队列。
-
-参数：
-
-| 名称 | 说明 |
-|---|---|
-| `queue_name` | 动作队列名称。 |
-| `action` | 要处理的动作对象。 |
-
 <a id="member-gfactionqueuesystem-methods-enqueue_parallel_to"></a>
 
 ### `enqueue_parallel_to`
@@ -603,6 +568,21 @@ func get_current_action() -> Object:
 获取当前正在执行或等待的动作。
 
 返回：当前动作；没有动作时返回 null。
+
+<a id="member-gfactionqueuesystem-methods-get_last_step_result"></a>
+
+### `get_last_step_result`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func get_last_step_result() -> GFActionExecution:
+```
+
+获取最近一次步骤的编排结论。
+
+返回：最后一次结算的句柄，尚无结果时返回 null。
 
 <a id="member-gfactionqueuesystem-methods-get_debug_snapshot"></a>
 

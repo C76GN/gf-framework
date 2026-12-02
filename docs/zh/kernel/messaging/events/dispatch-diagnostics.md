@@ -27,7 +27,7 @@ exact 与 assignable 不自动去重。同一个 callable 如果同时注册到�
 `trace_enabled` 默认关闭，开启后可通过 `Gf.get_event_dispatch_trace()` 读取最近派发条目，包括单调递增的 sequence、轨道、事件标识、监听数量、深度和时间戳；裁剪 trace 或调用 clear 不会复用旧 sequence，也不会破坏累计派发统计。生产环境只建议在诊断面板或临时排查中开启。
 
 ```gdscript
-Gf.configure_event_debugging(8, true, 32)
+Gf.configure_event_debugging({ "max_dispatch_depth": 8, "trace_enabled": true, "max_trace_entries": 32 })
 
 Gf.send_simple_event(&"ui_opened", { "panel": "inventory" })
 print(Gf.get_event_dispatch_trace())

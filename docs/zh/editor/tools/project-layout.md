@@ -22,7 +22,7 @@ GDScript 是 Profile 的唯一权威。编辑器和维护 CLI 使用同一个严
 
 问题与解释展示观察、含义、建议、确定性和证据。列表分帧加载，最多展开 256 条；总览保留报告总数。达到诊断预算时整体降级为 incomplete，不静默省略后声称完整。
 
-影响模拟接受项目相对路径的 `delete`、`move` 或 `rename`。`UNSAFE` 表示已有明确 blocker；`UNKNOWN` 表示证据不足。带依赖证据时，反向引用闭包会列出受影响文件和需要改写的入边。没有证据时覆盖为 `filesystem_only`，有证据时为 `resource_evidence_partial`；两者均不证明所有动态加载已覆盖，因此没有观察到引用也不能证明可安全删除。
+影响模拟接受项目相对路径的 `delete` 和 `move`。同目录重命名也是 `move`，目标填写新文件名。`UNSAFE` 表示已有明确 blocker；`UNKNOWN` 表示证据不足。带依赖证据时，反向引用闭包会列出受影响文件和需要改写的入边。没有证据时覆盖为 `filesystem_only`，有证据时为 `resource_evidence_partial`；两者均不证明所有动态加载已覆盖，因此没有观察到引用也不能证明可安全删除。
 
 只读计划从 zone 与 `feature_module_contract` 提取候选目录、前置条件、风险和 blocker。其他规则参与分析，不被伪装成待执行命令。工具没有 Apply；项目必须自行审查和验证实际修改。
 

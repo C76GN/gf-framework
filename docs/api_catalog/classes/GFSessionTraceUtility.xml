@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFSessionTraceUtility" path="addons/gf/standard/utilities/debug/gf_session_trace_utility.gd" module="standard" extends="GFUtility" classDigest="a58735f556876a3da1105d74f9b3b78e664a06033a9571ed1429ec37a9e7e4dd">
+<class name="GFSessionTraceUtility" path="addons/gf/standard/utilities/debug/gf_session_trace_utility.gd" module="standard" extends="GFUtility" classDigest="40d5572a75c9304842cbbd37aefc376c8001b84bc49c03c42d65aec2cc584f36">
 	<description>GFSessionTraceUtility: 有界的运行时会话轨迹记录器。
 项目必须先显式注册通道，才能记录输入、路由、存档、网络或其他语义事件。
 轨迹只保存经过技术脱敏和字节预算约束的结构化数据，不扫描场景树、节点属性或业务状态。
@@ -426,13 +426,14 @@ Provider 必须是无参数、快速、同步且不会修改游戏状态的 Call
 			</tags>
 		</member>
 		<member kind="method" name="configure_journal_sink">
-			<signature>func configure_journal_sink(sink: GFLogSink, options: Dictionary = {}) -&gt; bool:</signature>
+			<signature>func configure_journal_sink( sink: GFLogSink, grant: GFReportDeliveryGrant = null, options: Dictionary = {} ) -&gt; bool:</signature>
 			<description>配置可选 journal sink。GF 不会默认创建文件或上传边界。
 当前 redaction_profile 必须不弱于 sink 声明的输出 profile；运行期若被改弱，后续 journal 事件会 fail closed。
 若使用专用 GFJsonLineLogSink，可通过 options.initialize 与 shutdown_on_dispose 让当前工具拥有其生命周期。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">sink: 接收已脱敏事件的 sink；传入 null 表示清除。</tag>
+				<tag name="param">grant: 项目授予此 sink.write 接收 session_trace 的权限，清除时可省略。</tag>
 				<tag name="param">options: journal 生命周期选项。</tag>
 				<tag name="return">sink 的输出 profile 与当前轨迹 profile 兼容且配置成功，或已成功清除时返回 true。</tag>
 				<tag name="schema">options: Dictionary，可包含 initialize、shutdown_on_dispose 和 flush_after_write。</tag>

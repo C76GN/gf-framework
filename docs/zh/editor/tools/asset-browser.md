@@ -40,7 +40,7 @@
 
 ### 直接使用浏览模型
 
-调用 `GFAssetBrowserModel.set_query(text, ids, options)` 可设置 `sort_preset`（默认 `relevance`，可选 `name_browse`）、`band_width` 和 `include_unmatched`。同步分页与分帧查询使用相同配置。更改有效预设或档宽会推进查询代次，之前创建的任务不能再发布结果。浏览器对空白查询直接按资产 ID 列出目录，与评分器的空查询区别见[搜索排序](../../standard/foundation/data-validation/budget-collections-timeline/text-search-scorer.md#搜索排序)。
+调用 `GFAssetBrowserModel.set_query(text, ids, options)` 可设置 分数档宽 `band_width`（省略或为 0 时按精确分数排序） 和 `include_unmatched`。同步分页与分帧查询使用相同配置。更改有效档宽会推进查询代次，之前创建的任务不能再发布结果。浏览器对空白查询直接按资产 ID 列出目录，与评分器的空查询区别见[搜索排序](../../standard/foundation/data-validation/budget-collections-timeline/text-search-scorer.md#搜索排序)。
 
 ## 共享目录和标签
 

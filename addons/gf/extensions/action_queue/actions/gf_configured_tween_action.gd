@@ -130,6 +130,11 @@ var _run_active: bool = false
 ## @api private
 var _pending_completion: bool = false
 
+## 已停止写入的本次执行的具体结算原因。
+## [br]
+## @api private
+var _terminal_reason: StringName = &""
+
 ## 每次启动新执行递增，用于拒绝旧代回调。
 ## [br]
 ## @api private
@@ -251,24 +256,26 @@ func _init(
 ## [br]
 ## @since 3.6.0
 ## [br]
-## @return: 需要等待时返回内部完成 Signal；拒绝、重入失权或瞬时执行时返回 null。
-## [br]
-## @schema return: Variant，内部完成 Signal 或 null。
-func execute() -> Variant:
+## @return 本次执行的独立句柄，启动失败时包含明确原因。
+func execute() -> GFActionExecution:
 	_execute_request += 1
 	var request: int = _execute_request
 	if _run_active:
-		_end_run(_generation, _restore_on_cancel)
+		_end_run(
+			_generation,
+			_restore_on_cancel,
+			&"replaced"
+		)
 	elif _pending_completion:
 		_notify_completion(_generation)
 	if request != _execute_request:
-		return null
+		return GFActionExecution.failure("cannot_start_tween")
 	if (
 		config == null
 		or config.is_empty()
 		or not is_instance_valid(target)
 	):
-		return null
+		return GFActionExecution.failure("cannot_start_tween")
 	var requested_target: Object = target
 	var requested_scope: GFTweenReplacementScope = replacement_scope
 	var tween_host: Node = _get_tween_host()
@@ -287,14 +294,14 @@ func execute() -> Variant:
 		)
 		if not captured_plan.error.is_empty():
 			push_warning("[GFConfiguredTweenAction][configured_tween_action.invalid_timeline] Cannot play the timeline: %s." % captured_plan.error)
-			return null
+			return GFActionExecution.failure("cannot_start_tween")
 		# 先检查整组预算；仅接管后需重新捕获初值的路径保留配置副本。
 		if requested_scope != null:
 			captured_config = config.duplicate_config()
 			if captured_config == null:
-				return null
+				return GFActionExecution.failure("cannot_start_tween")
 	if request != _execute_request:
-		return null
+		return GFActionExecution.failure("cannot_start_tween")
 	if (
 		(
 			controlled
@@ -303,10 +310,13 @@ func execute() -> Variant:
 		and tween_host == null
 	):
 		push_warning("[GFConfiguredTweenAction][configured_tween_action.missing_host] Cannot start playback: a valid host node is required.")
-		return null
+		return GFActionExecution.failure("cannot_start_tween")
 	_generation += 1
 	var generation: int = _generation
-	_reset_completion_state()
+	var execution: GFActionExecution = _begin_execution()
+	if execution.is_completed():
+		return execution
+	_terminal_reason = &""
 	_run_active = true
 	_pending_completion = false
 	_run_target = requested_target
@@ -338,13 +348,17 @@ func execute() -> Variant:
 		)
 		if generation != _generation:
 			requested_scope.release(self, lease)
-			return null
+			return execution
 		_claiming = false
 		_lease = lease
 		if lease <= 0 or not _can_write(generation):
 			requested_scope.release(self, lease)
-			_end_run(generation, false)
-			return null
+			_end_run(
+				generation,
+				false,
+				&"invalid_playback"
+			)
+			return execution
 		# 接管回调可能改变姿态；仍使用冻结配置捕获接管后的初值。
 		captured_plan = GFTweenPlaybackPlan.capture(
 			captured_config,
@@ -352,34 +366,44 @@ func execute() -> Variant:
 			captured_config.ping_pong
 		)
 		if not _can_write(generation):
-			_end_run(generation, false)
-			return null
+			_end_run(
+				generation,
+				false,
+				&"invalid_playback"
+			)
+			return execution
 		if not captured_plan.error.is_empty():
-			_end_run(generation, false)
-			return null
+			_end_run(
+				generation,
+				false,
+				&"invalid_playback"
+			)
+			return execution
 		_plan = captured_plan
 	if _plan != null:
 		_initial_values = _plan.initial_values.duplicate()
 	elif _restore_on_cancel or _restore_on_finish:
 		_initial_values = captured_config.capture_initial_values(_run_target)
 	if not _can_write(generation):
-		_end_run(generation, false)
-		return null
+		_end_run(
+			generation,
+			false,
+			&"invalid_playback"
+		)
+		return execution
 	if _plan != null:
 		_start_clock(generation)
 	elif not captured_config.has_timed_steps():
 		for step: GFTweenActionStep in captured_config.steps:
 			if not _can_write(generation):
-				return null
+				return execution
 			if step != null:
 				step.apply_instant(_run_target)
 		_end_run(generation, _restore_on_finish)
-		return null
+		return execution
 	else:
 		_start_native(captured_config, generation)
-	if _can_write(generation):
-		return _action_completed
-	return null
+	return execution
 
 
 ## 取消当前执行并按捕获配置恢复初值；终态重复调用无副作用。
@@ -388,7 +412,11 @@ func execute() -> Variant:
 ## [br]
 ## @since 3.6.0
 func cancel() -> void:
-	_end_run(_generation, _restore_on_cancel)
+	_end_run(
+		_generation,
+		_restore_on_cancel,
+		&"cancelled"
+	)
 
 
 ## 暂停当前 Tween。
@@ -437,14 +465,37 @@ func finish() -> void:
 	if _plan != null:
 		_clear_active_tween()
 		var endpoint: float = 0.0 if _backwards else _plan.duration_seconds
-		var _sampled: bool = _commit_sample(endpoint, generation)
+		if not _commit_sample(endpoint, generation):
+			_end_run(
+				generation,
+				false,
+				&"endpoint_not_reached"
+			)
+			return
 	elif is_instance_valid(_active_tween) and _native_loop_count > 0:
 		if _native_finish_bounded:
 			var tween: Tween = _active_tween
 			_disconnect_finished()
-			var _stepped: bool = tween.custom_step(_native_finish_budget)
+			if tween.custom_step(_native_finish_budget):
+				_end_run(
+					generation,
+					false,
+					&"endpoint_not_reached"
+				)
+				return
 		else:
+			_end_run(
+				generation,
+				false,
+				&"finish_budget_exceeded"
+			)
 			push_warning("[GFConfiguredTweenAction][configured_tween_action.finish_budget_exceeded] finish exceeded the finite evaluation budget; playback stopped at the current pose.")
+	elif _plan == null and _native_loop_count <= 0:
+		_end_run(
+			generation,
+			false,
+			&"no_finite_endpoint"
+		)
 	if generation == _generation:
 		_end_run(generation, _restore_on_finish)
 
@@ -559,6 +610,7 @@ func detach_replacement(lease: int) -> int:
 		return 0
 	_run_active = false
 	_pending_completion = true
+	_terminal_reason = &"replaced"
 	_lease = 0
 	_clear_active_tween()
 	_disconnect_guards()
@@ -633,7 +685,11 @@ func write_bound_property(
 ## [br]
 ## @layer extensions/action_queue
 func stop_at_current_pose() -> void:
-	_end_run(_generation, false)
+	_end_run(
+		_generation,
+		false,
+		&"replaced"
+	)
 
 
 # --- 私有/辅助方法 ---
@@ -744,7 +800,11 @@ func _start_native(captured_config: GFTweenActionConfig, generation: int) -> voi
 				generation
 			)
 	if _bindings.is_empty():
-		_end_run(generation, false)
+		_end_run(
+			generation,
+			false,
+			&"invalid_playback"
+		)
 		return
 	_native_finish_budget = (_native_finish_budget + 1.0) * float(maxi(_native_loop_count, 1))
 	_native_finish_bounded = (
@@ -799,7 +859,11 @@ func _commit_sample(time_seconds: float, generation: int) -> bool:
 	var serial: int = _clock_serial
 	var values: Dictionary = _plan.sample(time_seconds)
 	if values.is_empty():
-		_end_run(generation, false)
+		_end_run(
+			generation,
+			false,
+			&"invalid_playback"
+		)
 		return false
 	_time_seconds = time_seconds
 	for property_name: String in values:
@@ -863,11 +927,16 @@ func _clear_active_tween() -> void:
 ## 释放替换租约后将完成通知排入终态处理。
 ## [br]
 ## @api private
-func _end_run(generation: int, restore: bool) -> void:
+func _end_run(
+	generation: int,
+	restore: bool,
+	reason: StringName = &""
+) -> void:
 	if generation != _generation or not _run_active:
 		return
 	_run_active = false
 	_pending_completion = true
+	_terminal_reason = reason
 	_clear_active_tween()
 	_disconnect_guards()
 	var old_scope: GFTweenReplacementScope = _run_scope
@@ -903,7 +972,19 @@ func _notify_completion(generation: int) -> void:
 	if generation != _generation or not _pending_completion:
 		return
 	_pending_completion = false
-	_emit_completed_once()
+	var execution: GFActionExecution = _current_execution()
+	if execution == null:
+		return
+	if _terminal_reason == &"":
+		var _success: bool = execution.succeed()
+	elif _terminal_reason in [
+		&"cancelled",
+		&"replaced",
+		&"target_exited",
+	]:
+		var _cancelled: bool = execution.cancel(_terminal_reason)
+	else:
+		var _failed: bool = execution.fail(String(_terminal_reason))
 
 
 ## 监听本次有效宿主和 Node 目标的 tree_exited，以结束对应代次执行。
@@ -1018,7 +1099,11 @@ func _on_active_tween_finished(generation: int, serial: int) -> void:
 ## [br]
 ## @api private
 func _on_guard_exited(generation: int) -> void:
-	_end_run(generation, false)
+	_end_run(
+		generation,
+		false,
+		&"target_exited"
+	)
 
 
 ## 原生步骤标记回调在执行仍有效且未 finish 时发出标记信号。

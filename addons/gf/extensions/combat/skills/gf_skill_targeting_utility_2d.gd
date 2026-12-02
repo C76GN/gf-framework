@@ -125,7 +125,7 @@ func _is_position_in_shape(
 			var half_size: Vector2 = p_rule.rectangle_size * 0.5
 			return absf(offset.x) <= half_size.x and absf(offset.y) <= half_size.y
 
-		GFSkillTargetingRule2D.Shape.CIRCLE, GFSkillTargetingRule2D.Shape.SINGLE:
+		GFSkillTargetingRule2D.Shape.CIRCLE:
 			return _is_within_radius(offset, p_rule.radius)
 
 		GFSkillTargetingRule2D.Shape.SECTOR:

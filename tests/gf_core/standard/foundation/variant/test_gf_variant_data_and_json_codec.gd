@@ -2734,7 +2734,7 @@ func test_report_value_codec_redacts_runtime_dictionary_keys() -> void:
 	var encoded: Dictionary = _as_dictionary(
 		GFReportValueCodec.to_json_compatible(
 			payload,
-			GFReportValueCodec.make_redaction_options(GFReportValueCodec.REDACTION_PROFILE_PUBLIC)
+			GFReportValueCodec.make_redaction_options(GFReportValueCodec.REDACTION_PROFILE_PRIVACY)
 		)
 	)
 	var marker: Dictionary = _as_dictionary(encoded["__gf_report_value__"])

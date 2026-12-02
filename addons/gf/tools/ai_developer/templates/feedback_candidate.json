@@ -13,6 +13,8 @@
     "packages": []
   },
   "suspected_scope": "unknown",
+  "intent": "unspecified",
+  "contract_reference": "",
   "requested_change": "",
   "impact": "medium",
   "workaround": ""

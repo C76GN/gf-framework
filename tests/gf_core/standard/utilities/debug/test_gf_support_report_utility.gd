@@ -257,11 +257,14 @@ func test_support_report_exports_and_submits_with_transport_callback() -> void:
 		{ "include_diagnostics": false, "include_scene": false, }
 	)
 	var submitted_ids: Array[String] = []
+	var transport: Callable = func(next_report: Dictionary, _options: Dictionary) -> String:
+		submitted_ids.append(GFVariantData.get_option_string(next_report, "report_id"))
+		return "accepted"
+	var grant: GFReportDeliveryGrant = GFReportDeliveryGrant.new(transport, &"support_report")
 	var result: Dictionary = utility.submit_report(
 		report,
-		func(next_report: Dictionary, _options: Dictionary) -> String:
-			submitted_ids.append(GFVariantData.get_option_string(next_report, "report_id"))
-			return "accepted"
+		transport,
+		grant
 	)
 
 	assert_true(
@@ -821,14 +824,17 @@ func test_support_report_normalizes_transport_result() -> void:
 		{ "include_diagnostics": false, "include_scene": false, }
 	)
 
+	var transport: Callable = func(_next_report: Dictionary, _options: Dictionary) -> Dictionary:
+		return {
+			"ok": false,
+			"error": "rejected",
+			"metadata": { "status": 400 },
+		}
+	var grant: GFReportDeliveryGrant = GFReportDeliveryGrant.new(transport, &"support_report")
 	var result: Dictionary = utility.submit_report(
 		report,
-		func(_next_report: Dictionary, _options: Dictionary) -> Dictionary:
-			return {
-				"ok": false,
-				"error": "rejected",
-				"metadata": { "status": 400 },
-			}
+		transport,
+		grant
 	)
 	var metadata: Dictionary = GFVariantData.get_option_dictionary(result, "metadata")
 
@@ -890,3 +896,71 @@ class BackupCleanupFailureSupportReportUtility:
 		if path.is_empty() or not FileAccess.file_exists(path):
 			return OK
 		return DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
+func test_identical_report_bytes_do_not_grant_permission_to_another_recipient() -> void:
+	var utility: GFSupportReportUtility = GFSupportReportUtility.new()
+	var calls: Array[String] = []
+	var receiver: Callable = func(_report: Dictionary, _options: Dictionary) -> bool:
+		calls.append("allowed")
+		return true
+	var other: Callable = func(_report: Dictionary, _options: Dictionary) -> bool:
+		calls.append("other")
+		return true
+	var report: Dictionary = { "report_id": "one" }
+	var grant: GFReportDeliveryGrant = GFReportDeliveryGrant.new(
+		receiver,
+		&"support_report",
+		"one"
+	)
+	assert_eq(
+		GFVariantData.get_option_string(
+			utility.submit_report(
+				report,
+				other,
+				grant
+			),
+			"error"
+		),
+		"delivery_not_authorized"
+	)
+	assert_eq(
+		GFVariantData.get_option_string(
+			utility.submit_report(report, receiver),
+			"error"
+		),
+		"delivery_not_authorized"
+	)
+	assert_eq(
+		GFVariantData.get_option_string(
+			utility.submit_report(
+				{ "report_id": "two" },
+				receiver,
+				grant
+			),
+			"error"
+		),
+		"delivery_not_authorized"
+	)
+	assert_true(calls.is_empty())
+	var _accepted: Dictionary = utility.submit_report(
+		report,
+		receiver,
+		grant
+	)
+	grant.revoke()
+	assert_eq(
+		GFVariantData.get_option_string(
+			utility.submit_report(
+				report,
+				receiver,
+				grant
+			),
+			"error"
+		),
+		"delivery_not_authorized"
+	)
+	assert_eq(
+		calls,
+		["allowed"]
+	)

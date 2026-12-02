@@ -33,16 +33,17 @@ func _init(p_callback: Callable = Callable(), p_args: Array = []) -> void:
 	args = p_args.duplicate()
 
 
-# --- 公共方法 ---
-
-## 执行回调并返回回调结果。
+## 调用项目提供的执行工厂。工厂必须返回本次执行的句柄。
 ## [br]
 ## @api public
 ## [br]
-## @return callback.callv(args) 的返回值；回调无效时返回 null。
+## @since unreleased
 ## [br]
-## @schema return: Variant，由 callback 返回，可能是 Signal、null 或项目自定义值。
-func execute() -> Variant:
+## @return 项目返回的执行，或明确的工厂契约错误。
+func execute() -> GFActionExecution:
 	if not callback.is_valid():
-		return null
-	return callback.callv(args)
+		return GFActionExecution.failure("invalid_callback")
+	var result: Variant = callback.callv(args)
+	if result is GFActionExecution:
+		return result
+	return GFActionExecution.failure("invalid_execution_result")

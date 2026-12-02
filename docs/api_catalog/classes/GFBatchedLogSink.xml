@@ -1,24 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFBatchedLogSink" path="addons/gf/standard/utilities/logging/gf_batched_log_sink.gd" module="standard" extends="GFLogSink" classDigest="45711a8219a375fa572ad87c68ef3b40ac9659436de7ff49b11e65b81a838f5c">
+<class name="GFBatchedLogSink" path="addons/gf/standard/utilities/logging/gf_batched_log_sink.gd" module="standard" extends="GFLogSink" classDigest="33ede65fa30dc76aac153342f56c39f4ee92bdff0632dc8480c6d6c256658d81">
 	<description>GFBatchedLogSink: 结构化日志批量转发 sink。
-该 sink 只负责清洗、缓冲和分批，把实际传输交给 sender_callback 或 batch_ready 信号。
+该 sink 只负责清洗、缓冲和分批，把获准发送的批次交给项目指定的接收方。
 它不绑定任何远端服务、HTTP 协议或业务字段。</description>
 	<tags>
 		<tag name="api">public</tag>
 		<tag name="category">runtime_service</tag>
 		<tag name="since">3.17.0</tag>
 	</tags>
-	<signals>
-		<member kind="signal" name="batch_ready">
-			<signature>signal batch_ready(batch: Array[Dictionary])</signature>
-			<description>批次准备好时发出。</description>
-			<tags>
-				<tag name="api">public</tag>
-				<tag name="param">batch: 日志批次数组。</tag>
-				<tag name="schema">batch: Array[Dictionary] of sanitized log entries.</tag>
-			</tags>
-		</member>
-	</signals>
+	<signals />
 	<enums />
 	<constants />
 	<properties>
@@ -58,17 +48,19 @@
 				<tag name="schema">metadata: Dictionary[String, Variant] copied into each outgoing payload.</tag>
 			</tags>
 		</member>
-		<member kind="property" name="sender_callback">
-			<signature>var sender_callback: Callable = Callable()</signature>
-			<description>项目提供的发送回调，签名为 func(payload: Dictionary) -&gt; Dictionary。</description>
-			<tags>
-				<tag name="api">public</tag>
-				<tag name="schema">sender_callback: Callable 接收包含 logs、metadata 和 dropped_count 的 Dictionary，并返回包含必需 ok: bool、可选 accepted: int 与 error: String 的 Dictionary；缺失或类型错误时 fail-closed。</tag>
-				<tag name="since">3.17.0</tag>
-			</tags>
-		</member>
 	</properties>
 	<methods>
+		<member kind="method" name="set_sender">
+			<signature>func set_sender(receiver: Callable, grant: GFReportDeliveryGrant) -&gt; void:</signature>
+			<description>将批次交给获准的接收方。更换接收方或授权时丢弃旧批次。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">receiver: 接收脱敏日志批次的项目回调。</tag>
+				<tag name="param">grant: 项目为接收方和 log_batch 用途签发的授权，null 关闭交付。</tag>
+				<tag name="schema">receiver: Callable(payload: Dictionary) 返回含 ok: bool 和可选 accepted: int 的字典。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
 		<member kind="method" name="get_report_redaction_profile">
 			<signature>func get_report_redaction_profile() -&gt; String:</signature>
 			<description>使用外发批量日志所需的 privacy 脱敏 profile。</description>
@@ -118,6 +110,14 @@
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="since">11.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="discard_pending">
+			<signature>func discard_pending() -&gt; void:</signature>
+			<description>撤权后丢弃尚未发送的批次。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="get_pending_count">

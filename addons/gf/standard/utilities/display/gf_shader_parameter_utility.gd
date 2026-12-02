@@ -531,17 +531,17 @@ func get_global_parameter_declaration_names() -> Array[StringName]:
 	return names
 
 
-## 检查当前会话是否已通过本工具注册指定 live 全局 shader 参数。
+## 查询参数是否位于全局参数名称列表中。
 ## [br]
 ## @api public
 ## [br]
-## @since 8.0.0
+## @since unreleased
 ## [br]
-## @param parameter_name: 全局 shader uniform 参数名。
+## @param parameter_name: 全局着色器参数名。
 ## [br]
-## @return: live 参数存在时返回 true。
+## @return 已在项目声明或当前会话注册时返回 true。
 func has_global_parameter(parameter_name: StringName) -> bool:
-	return has_global_parameter_live(parameter_name)
+	return has_global_parameter_live(parameter_name) or has_global_parameter_declaration(parameter_name)
 
 
 ## 检查当前会话是否已通过本工具注册指定 live 全局 shader 参数。

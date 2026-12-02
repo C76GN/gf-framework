@@ -397,21 +397,21 @@ func get_global_parameter_declaration_names() -> Array[StringName]:
 ### `has_global_parameter`
 
 - API：`public`
-- 首次版本：`8.0.0`
+- 首次版本：`unreleased`
 
 ```gdscript
 func has_global_parameter(parameter_name: StringName) -> bool:
 ```
 
-检查当前会话是否已通过本工具注册指定 live 全局 shader 参数。
+查询参数是否位于全局参数名称列表中。
 
 参数：
 
 | 名称 | 说明 |
 |---|---|
-| `parameter_name` | 全局 shader uniform 参数名。 |
+| `parameter_name` | 全局着色器参数名。 |
 
-返回：live 参数存在时返回 true。
+返回：已在项目声明或当前会话注册时返回 true。
 
 <a id="member-gfshaderparameterutility-methods-has_global_parameter_live"></a>
 

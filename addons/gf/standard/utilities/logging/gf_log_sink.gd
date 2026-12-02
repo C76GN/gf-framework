@@ -26,7 +26,7 @@ extends RefCounted
 ## [br]
 ## @schema return: String naming one GFReportValueCodec redaction profile.
 func get_report_redaction_profile() -> String:
-	return GFReportValueCodec.REDACTION_PROFILE_PUBLIC
+	return GFReportValueCodec.REDACTION_PROFILE_PRIVACY
 
 
 ## 初始化 sink。
@@ -64,6 +64,15 @@ func tick(_delta: float) -> void:
 ## [br]
 ## @api public
 func flush() -> void:
+	pass
+
+
+## 撤权时释放尚未交付的记录，不调用发送方。有缓冲的接收器应实现此操作。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+func discard_pending() -> void:
 	pass
 
 

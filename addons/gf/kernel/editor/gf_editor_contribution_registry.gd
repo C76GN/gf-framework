@@ -58,7 +58,7 @@ const _MAX_TEMPLATE_TOTAL_BYTES: int = 4_194_304
 ## 有界 JSON object reader 脚本，用于限制 manifest 的读取大小和深度。
 ## [br]
 ## @api private
-const _GF_BOUNDED_JSON_READER_SCRIPT = preload("res://addons/gf/kernel/editor/gf_bounded_json_reader.gd")
+const _JSON_READER_SCRIPT = preload("res://addons/gf/kernel/core/gf_json_document_reader.gd")
 
 ## 资源路径规范化工具脚本。
 ## [br]
@@ -415,10 +415,10 @@ static func load_manifest_report(manifest_path: String) -> Dictionary:
 ## [br]
 ## @api private
 static func _read_json_object(path: String, issues: Array[Dictionary]) -> Dictionary:
-	var read_result: Dictionary = _GF_BOUNDED_JSON_READER_SCRIPT.read_object(
+	var read_result: Dictionary = _JSON_READER_SCRIPT.read_file(
 		path,
-		_MAX_MANIFEST_BYTES,
-		_MAX_JSON_DEPTH
+		_JSON_READER_SCRIPT.Root.OBJECT,
+		{ "max_bytes": _MAX_MANIFEST_BYTES, "max_depth": _MAX_JSON_DEPTH }
 	)
 	if _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
 		read_result,

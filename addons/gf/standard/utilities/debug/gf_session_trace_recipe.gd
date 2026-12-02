@@ -99,7 +99,7 @@ const _MAX_CHECKPOINT_DEFINITIONS: int = 256
 ## @api public
 ## [br]
 ## @since 10.0.0
-@export_enum("privacy", "public", "support", "debug") var redaction_profile: String = GFReportValueCodec.REDACTION_PROFILE_PRIVACY
+@export_enum("privacy", "support", "debug") var redaction_profile: String = GFReportValueCodec.REDACTION_PROFILE_PRIVACY
 
 ## 配方声明的事件通道。
 ## [br]
@@ -574,14 +574,13 @@ func _append_issue(
 	)
 
 
-## 仅接受 privacy、public、support 和 debug 四种报告脱敏 profile。
+## 接受 privacy、support 和 debug 三种报告脱敏 profile。
 ## [br]
 ## @api private
 ## [br]
 func _is_valid_redaction_profile(profile: String) -> bool:
 	return (
 		profile == GFReportValueCodec.REDACTION_PROFILE_PRIVACY
-		or profile == GFReportValueCodec.REDACTION_PROFILE_PUBLIC
 		or profile == GFReportValueCodec.REDACTION_PROFILE_SUPPORT
 		or profile == GFReportValueCodec.REDACTION_PROFILE_DEBUG
 	)

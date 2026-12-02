@@ -39,7 +39,6 @@ var clip_id: StringName = &""
 func _init(p_path: String = "", p_clip: GFAudioClip = null) -> void:
 	path = p_path
 	clip = p_clip
-	completion_mode = CompletionMode.FIRE_AND_FORGET
 
 
 # --- 公共方法 ---
@@ -48,28 +47,31 @@ func _init(p_path: String = "", p_clip: GFAudioClip = null) -> void:
 ## [br]
 ## @api public
 ## [br]
-## @return 始终返回 null，避免阻塞表现队列。
+## @since unreleased
 ## [br]
-## @schema return: Variant，始终为 null。
-func execute() -> Variant:
+## @return 音频服务成功受理播放请求时成功，拒绝时包含原因。
+func execute() -> GFActionExecution:
 	var architecture: GFArchitecture = _get_architecture_or_null()
 	if architecture == null:
 		push_warning("[GFAudioAction][audio_action.missing_architecture] Cannot play audio: GFArchitecture is required.")
-		return null
+		return GFActionExecution.failure("missing_audio_service")
 
 	var audio: GFAudioUtility = _get_audio_utility_value(architecture.get_utility(GFAudioUtility))
 	if audio == null:
 		push_warning("[GFAudioAction][audio_action.missing_audio_utility] Cannot play audio: GFAudioUtility is required.")
-		return null
+		return GFActionExecution.failure("missing_audio_service")
 
+	var handle: GFAudioEmitterHandle = null
 	if bank != null and clip_id != &"":
-		audio.play_sfx_from_bank(bank, clip_id)
+		handle = audio.play_sfx_from_bank_handle(bank, clip_id)
 	elif clip != null:
-		audio.play_sfx_clip(clip)
+		handle = audio.play_sfx_clip_handle(clip)
 	elif not path.is_empty():
-		audio.play_sfx(path)
+		handle = audio.play_sfx_handle(path)
 
-	return null
+	if handle == null:
+		return GFActionExecution.failure("playback_rejected")
+	return GFActionExecution.success()
 
 
 # --- 私有/辅助方法 ---
