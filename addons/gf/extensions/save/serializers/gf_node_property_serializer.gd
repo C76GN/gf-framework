@@ -246,24 +246,35 @@ func apply_prepared_for_framework(
 			context
 		)
 	var prepared: Dictionary = prepared_value
-	var decoded: Dictionary = {}
-	for property_name: Variant in prepared:
-		var value_result: Dictionary = GFVariantJsonCodec.json_compatible_to_variant_result(prepared[property_name])
-		if not GFResultDictionary.is_ok(value_result):
-			return make_result(
-				false,
-				GFVariantData.get_option_string(value_result, "error")
-			)
-		decoded[property_name] = value_result.get("value")
-	if decoded != payload:
-		return apply(
-			node,
-			payload,
-			context
-		)
+	var delivered: Dictionary = GFVariantData.as_dictionary(entry.get("delivered"))
+	var native: bool = GFVariantData.get_option_bool(entry, "native")
+	var effective: Dictionary = payload.duplicate()
+	for property_name: Variant in payload:
+		if not prepared.has(property_name) or not delivered.has(property_name):
+			continue
+		if not GFVariantJsonCodec.matches_json_delivery_for_framework(
+			delivered[property_name],
+			payload[property_name],
+			false
+		):
+			continue
+		var expected: Variant = prepared[property_name]
+		if not native:
+			var value_result: Dictionary = GFVariantJsonCodec.json_compatible_to_variant_result(expected)
+			if not GFResultDictionary.is_ok(value_result):
+				return make_result(
+					false,
+					GFVariantData.get_option_string(value_result, "error")
+				)
+			expected = value_result.get("value")
+		if GFVariantJsonCodec.matches_json_delivery_for_framework(
+			expected,
+			delivered[property_name]
+		):
+			effective[property_name] = prepared[property_name]
 	return apply(
 		node,
-		prepared,
+		effective,
 		context
 	)
 

@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFSaveStoreRead" path="addons/gf/extensions/save/document/gf_save_store_read.gd" module="extensions/save" extends="RefCounted" classDigest="bd6b53ef066bc71db6070f7239c8d21702e9192b7ab4edef94135fbe0be90119">
+	<description>存档后端对一次读取的观察。正文和错误分类在返回后固定，调用方可独立修改取出的正文副本。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">value_object</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums>
+		<member kind="enum" name="Status">
+			<signature>enum Status {
+	## 完整性检查通过，get_payload() 返回独立的正文。
+	LOADED,
+	## 指定目标没有持久化记录。
+	MISSING,
+	## 记录残缺、结构损坏或未通过完整性检查。
+	CORRUPT,
+	## 记录由更新版本写入，当前后端无法读取。
+	FUTURE_VERSION,
+	## 已有记录的存储格式迁移失败。
+	MIGRATION_FAILED,
+	## 后端因其他错误无法完成读取。
+	FAILED,
+}</signature>
+			<description>按存档用例可采取的动作区分后端读取结果。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</enums>
+	<constants />
+	<properties />
+	<methods>
+		<member kind="method" name="_init">
+			<signature>func _init( status: Status = Status.FAILED, data: Dictionary = {}, code: Error = FAILED, message: String = "", recovery_required: bool = false ) -&gt; void:</signature>
+			<description>捕获一次读取，成功时复制正文，失败时只保留诊断。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">status: 读取或恢复分类。</tag>
+				<tag name="param">data: 已通过完整性检查的存档正文。</tag>
+				<tag name="param">code: 失败原因。</tag>
+				<tag name="param">message: 供调用方显示的诊断。</tag>
+				<tag name="param">recovery_required: 损坏观察是否需要后端签发一次性恢复凭据。</tag>
+				<tag name="schema">data: 项目存档或槽位摘要字段。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_status">
+			<signature>func get_status() -&gt; Status:</signature>
+			<description>返回本次观察对应的存档状态。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">读取状态。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="requires_recovery">
+			<signature>func requires_recovery() -&gt; bool:</signature>
+			<description>判断覆盖损坏数据前是否需要验证并重置原存储记录。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">后端需要签发一次性重置凭据时为 true。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_payload">
+			<signature>func get_payload() -&gt; Dictionary:</signature>
+			<description>取出独立的正文快照。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">成功时返回正文。</tag>
+				<tag name="schema">return: 项目存档或槽位摘要字段。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_error_code">
+			<signature>func get_error_code() -&gt; Error:</signature>
+			<description>获取本次读取的错误码。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">成功时为 OK。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_error">
+			<signature>func get_error() -&gt; String:</signature>
+			<description>获取本次失败的诊断信息。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">可读错误信息。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="to_dict">
+			<signature>func to_dict(include_payload: bool = true) -&gt; Dictionary:</signature>
+			<description>生成可记录的读取报告。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">include_payload: 是否复制正文。</tag>
+				<tag name="return">读取报告。</tag>
+				<tag name="schema">return: 含 ok、status、error_code、error 以及可选 payload。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFSaveSlotWorkflow" path="addons/gf/extensions/save/slots/gf_save_slot_workflow.gd" module="extensions/save" extends="Resource" classDigest="7c9592dea3b0b8fd7d0b2272d386b5d47881a58c2b605518572ffd336445ac20">
+<class name="GFSaveSlotWorkflow" path="addons/gf/extensions/save/slots/gf_save_slot_workflow.gd" module="extensions/save" extends="Resource" classDigest="d193c08c3a65d98e7caf34bfd73b8993dcfca6e2cfa2e7ae7345b1c4938a54d8">
 	<description>GFSaveSlotWorkflow: 通用存档槽工作流配置。
 负责把槽位索引、逻辑标识、元数据和槽位摘要 DTO 串起来。
 不执行具体存取逻辑，也不写死任何游戏业务字段。</description>
@@ -112,10 +112,11 @@
 		</member>
 		<member kind="method" name="get_active_storage_slot_id">
 			<signature>func get_active_storage_slot_id() -&gt; int:</signature>
-			<description>获取当前 GFStorageUtility 整数槽位。</description>
+			<description>获取当前存档后端的整数槽位。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">整数槽位。</tag>
+				<tag name="since">1.23.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="get_slot_id_for_index">
@@ -195,8 +196,8 @@
 			</tags>
 		</member>
 		<member kind="method" name="build_cards_from_slot_store">
-			<signature>func build_cards_from_slot_store(slot_store: GFSaveSlotStorageAdapter, indices: Array = []) -&gt; Array[GFSaveSlotCard]:</signature>
-			<description>从 GFSaveSlotStorageAdapter 读取摘要并构建卡片。</description>
+			<signature>func build_cards_from_slot_store(slot_store: GFSaveSlotStore, indices: Array = []) -&gt; Array[GFSaveSlotCard]:</signature>
+			<description>从 GFSaveSlotStore 读取摘要并构建卡片。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">slot_store: 槽位存储适配器。</tag>

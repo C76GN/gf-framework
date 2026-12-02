@@ -1,4 +1,4 @@
-## GFSaveSlotStorageAdapter: Save 扩展的通用槽位存储适配器。
+## GFSaveSlotStorageAdapter: 使用 GFStorageUtility 的槽位文件适配器。
 ##
 ## 把逻辑槽位索引映射到可配置的数据/元数据文件名，并通过 GFStorageUtility
 ## 的通用字典事务 API 完成持久化。该类不定义项目存档字段，也不绑定 UI。
@@ -9,16 +9,25 @@
 ## [br]
 ## @since 8.0.0
 class_name GFSaveSlotStorageAdapter
-extends Resource
+extends GFSaveSlotStore
 
 
 # --- 常量 ---
 
-## 检查文件槽元数据与载荷能否持久化的校验脚本。
+## 把文件完整性结果转换为槽位读取观察。
 ## [br]
 ## @api private
+const _FILE_READ = preload("res://addons/gf/extensions/save/document/gf_save_file_read.gd")
+
+## 二进制槽位正文的可选物理字段，按分区保存原生载荷无法表达的 JSON 编码。
 ## [br]
-const _GF_SAVE_PERSISTED_VALUE_VALIDATOR = preload("res://addons/gf/extensions/save/core/gf_save_persisted_value_validator.gd")
+## @api private
+const _BINARY_JSON_SECTIONS: String = "_gf_slot_json_sections_v1"
+
+## JSON 文件中按原生字典编码写入的分区。属性应用直接消费这些分区恢复后的载荷。
+## [br]
+## @api private
+const _NATIVE_JSON_SECTIONS: String = "_gf_slot_native_sections_v1"
 
 ## 验证槽位文件名是否为合法逻辑存储路径的脚本。
 ## [br]
@@ -66,12 +75,6 @@ const DEFAULT_METADATA_FILE_TEMPLATE: String = "slot_{index}_meta.sav"
 ## [br]
 var _storage: GFStorageUtility = null
 
-## 为缺失元数据更新时间提供默认 Unix 时间戳的时钟。
-## [br]
-## @api private
-## [br]
-var _clock: GFClock = GFClock.new()
-
 
 # --- 公共方法 ---
 
@@ -89,7 +92,7 @@ var _clock: GFClock = GFClock.new()
 func setup(storage: GFStorageUtility, clock: GFClock = null) -> GFSaveSlotStorageAdapter:
 	_storage = storage
 	if clock != null:
-		_clock = clock
+		var _configured_clock: bool = set_clock(clock)
 	return self
 
 
@@ -104,31 +107,49 @@ func get_storage() -> GFStorageUtility:
 	return _storage
 
 
-## 设置缺省元数据时间戳使用的墙上时钟。
+## 在摘要缺失或损坏时读取可恢复的正文。沿用 Storage 的事务恢复和目标 schema 校验，只返回文档。
 ## [br]
 ## @api public
 ## [br]
-## @since 9.0.0
+## @since unreleased
 ## [br]
-## @param clock: 新时钟。
+## @param slot_index: 槽位索引。
 ## [br]
-## @return 时钟合法并完成设置时返回 true。
-func set_clock(clock: GFClock) -> bool:
-	if clock == null:
-		return false
-	_clock = clock
-	return true
-
-
-## 获取缺省元数据时间戳使用的时钟。
+## @param target_schema: 必须提供的项目目标 schema。
 ## [br]
-## @api public
+## @param migrations: 可选迁移注册表，迁移仅作用于返回的文档。
 ## [br]
-## @since 9.0.0
+## @param context: 传给迁移步骤的临时上下文。
 ## [br]
-## @return 当前时钟。
-func get_clock() -> GFClock:
-	return _clock
+## @schema context: Dictionary，由调用方定义。
+## [br]
+## @return: 正文的读取结果。其他存储错误和不受支持的版本保留原诊断。
+func recover_slot_document(
+	slot_index: int,
+	target_schema: GFSaveDocumentSchema,
+	migrations: GFSaveMigrationRegistry = null,
+	context: Dictionary = {}
+) -> GFSaveDocumentReadResult:
+	var read: GFSaveStoreRead
+	if (
+		slot_index < 0
+		or target_schema == null
+		or not _accept_slot(slot_index, "recover_slot_document")
+	):
+		read = GFSaveStoreRead.new(
+			GFSaveStoreRead.Status.FAILED,
+			{},
+			ERR_INVALID_PARAMETER,
+			"Slot recovery requires an accessible slot and a target schema."
+		)
+	else:
+		read = _read_slot_files(slot_index, true)
+	return _decode_slot_document(
+		read,
+		target_schema,
+		migrations,
+		context
+	)
 
 
 ## 生成槽位数据文件名。
@@ -207,213 +228,161 @@ func build_slot_file_plan(slot_index: int) -> Dictionary:
 	return result
 
 
-## 保存版本化槽位文档和元数据。
+# --- 可重写钩子 / 虚方法 ---
+
+## 检查后端是否就绪并接受当前槽位。
 ## [br]
-## @api public
+## @api protected
 ## [br]
-## @since 8.0.0
+## @since unreleased
 ## [br]
-## @param slot_index: 槽位索引；必须大于等于 0。
+## @param slot_index: 槽位索引。
 ## [br]
-## @param document: 项目聚合后的版本化存档文档。
+## @param operation: 调用入口，用于诊断。
 ## [br]
-## @param metadata: 槽位摘要元数据。
+## @return: 是否可访问。
+func _accept_slot(slot_index: int, operation: String) -> bool:
+	if _storage == null:
+		push_error("[GFSaveSlotStorageAdapter][save_slot_storage_adapter.missing_storage] %s failed: storage is null." % operation)
+		return false
+	return _validate_file_templates(slot_index, operation)
+
+
+## 以一次提交发布正文和摘要，失败时保留上一份完整记录。
 ## [br]
-## @return Godot 的 `Error` 结果码。
+## @api protected
 ## [br]
-## @schema metadata: Dictionary，通常来自 GFSaveSlotMetadata.to_dict()。
-func save_slot(
+## @since unreleased
+## [br]
+## @param slot_index: 槽位索引。
+## [br]
+## @param document: 已验证的版本化正文。
+## [br]
+## @param metadata: 已验证的摘要。
+## [br]
+## @return: 提交结果。
+## [br]
+## @schema metadata: 含槽位、模式和更新时间的摘要。
+func _commit_slot(
 	slot_index: int,
 	document: GFSaveDocument,
-	metadata: Dictionary = {}
+	metadata: Dictionary
 ) -> Error:
-	if not _can_access_slot(slot_index, "save_slot"):
-		return ERR_INVALID_PARAMETER
-	if document == null:
-		push_error("[GFSaveSlotStorageAdapter][save_slot_storage_adapter.missing_document] save_slot failed: document is null.")
-		return ERR_INVALID_PARAMETER
-	var document_validation: Dictionary = document.validate_document()
-	if not GFVariantData.get_option_bool(
-		document_validation,
-		"ok",
-		false
-	):
-		push_error("[GFSaveSlotStorageAdapter][save_slot_storage_adapter.invalid_document] save_slot failed: document is invalid.")
-		return ERR_INVALID_DATA
-	var document_payload: Dictionary = document.to_dict()
-	if not _validate_persisted_value(
-		document_payload,
-		"document",
-		"save_slot"
-	):
-		return ERR_INVALID_DATA
-	if not _validate_persisted_value(
-		metadata,
-		"metadata",
-		"save_slot"
-	):
-		return ERR_INVALID_DATA
-	if not _metadata_matches_document(metadata, document):
-		push_error("[GFSaveSlotStorageAdapter][save_slot_storage_adapter.metadata_schema_mismatch] save_slot failed: metadata schema does not match document.")
-		return ERR_INVALID_DATA
+	var payload: Dictionary = document.to_dict()
+	var sections: Dictionary = GFVariantData.as_dictionary(payload.get("sections"))
+	var binary_projections: Dictionary = {}
+	var native_sections: Array[String] = []
+	var write_json: bool = _storage.file_format == GFStorageCodec.Format.JSON
+	if write_json:
+		if not _encode_native_json_field(payload, "metadata"):
+			return ERR_INVALID_DATA
+		var summary: Dictionary = GFVariantJsonCodec.encode_native_json_for_framework(metadata)
+		if not GFResultDictionary.is_ok(summary):
+			return ERR_INVALID_DATA
+		metadata = GFVariantData.as_dictionary(summary.get("value"))
+	for section: GFSaveSection in document.get_sections():
+		var section_id: String = String(section.get_section_id())
+		var record: Dictionary = GFVariantData.as_dictionary(sections.get(section_id))
+		var source: Dictionary = section.get_storage_json_projection_for_framework()
+		if write_json:
+			if not _encode_native_json_field(record, "metadata"):
+				return ERR_INVALID_DATA
+			if section.has_native_slot_payload_for_framework():
+				native_sections.append(section_id)
+				if source.is_empty() and not _encode_native_json_field(record, "payload"):
+					return ERR_INVALID_DATA
+		if source.is_empty():
+			continue
+		var observed: Variant = source.get("result")
+		if not observed is GFStorageReadResult:
+			return ERR_INVALID_DATA
+		var observation: GFStorageReadResult = observed
+		var path: Array = [
+			GFStorageCodec.PAYLOAD_KEY,
+			"sections",
+			section_id,
+			"payload",
+		]
+		if source.get("path") != path:
+			return ERR_INVALID_DATA
+		var original: Dictionary = GFVariantData.as_dictionary(observation.payload.get("sections"))
+		var original_record: Dictionary = GFVariantData.as_dictionary(original.get(section_id))
+		if not original_record.has("payload") or not section.matches_payload_for_framework(original_record.get("payload")):
+			return ERR_INVALID_DATA
+		var raw: Dictionary = observation.get_json_write_projection_for_framework(
+			path,
+			original_record.get("payload")
+		)
+		if not GFResultDictionary.is_ok(raw):
+			return ERR_INVALID_DATA
+		if write_json:
+			record["payload"] = raw.get("value")
+		elif not section.matches_payload_for_framework(raw.get("value")):
+			binary_projections[section_id] = {
+				"payload": raw.get("value"),
+				"native_sha256": _binary_payload_digest(record.get("payload")),
+				"native": section.has_native_slot_payload_for_framework(),
+			}
+	if not binary_projections.is_empty():
+		if _validated_binary_projection(sections, binary_projections).is_empty():
+			return ERR_INVALID_DATA
+		payload[_BINARY_JSON_SECTIONS] = binary_projections
+	if not native_sections.is_empty():
+		payload[_NATIVE_JSON_SECTIONS] = native_sections
+	return _storage.save_data_group({ get_data_file_name(slot_index): payload, get_metadata_file_name(slot_index): metadata })
 
-	var metadata_payload: Dictionary = _make_metadata_payload(
-		slot_index,
-		metadata,
-		document
-	)
-	return _storage.save_data_group({ get_data_file_name(slot_index): document_payload, get_metadata_file_name(slot_index): metadata_payload, })
 
-
-## 读取、迁移并校验槽位文档。
+## 读取槽位正文并报告缺失和损坏。
 ## [br]
-## @api public
+## @api protected
 ## [br]
-## @since 8.0.0
+## @since unreleased
 ## [br]
 ## @param slot_index: 槽位索引。
 ## [br]
-## @param target_schema: 可选目标 schema；提供后要求最终版本完全匹配。
-## [br]
-## @param migrations: 可选迁移注册表；旧版本文档需要迁移时必须提供。
-## [br]
-## @param context: 项目定义的迁移上下文。
-## [br]
-## @schema context: Dictionary with caller-defined ephemeral migration data.
-## [br]
-## @return 强类型读取结果。
-func load_slot(
-	slot_index: int,
-	target_schema: GFSaveDocumentSchema = null,
-	migrations: GFSaveMigrationRegistry = null,
-	context: Dictionary = {}
-) -> GFSaveDocumentReadResult:
-	if not _can_access_slot(slot_index, "load_slot"):
-		return _make_document_read_failure(ERR_INVALID_PARAMETER, "Slot cannot be accessed.")
-	var read_result: GFStorageReadResult = _storage.load_data_with_json_projection_for_framework(get_data_file_name(slot_index))
-	if not read_result.ok:
-		return _make_document_read_failure(
-			read_result.error_code,
-			read_result.error,
-			read_result
-		)
-	if not read_result.is_integrity_accepted():
-		return _make_document_read_failure(
-			ERR_FILE_CORRUPT,
-			"Save document integrity was not accepted.",
-			read_result
-		)
-	var inspection: Dictionary = GFSaveDocument.inspect_dict(read_result.payload)
-	if not GFVariantData.get_option_bool(
-		inspection,
-		"ok",
-		false
-	):
-		return _make_document_read_failure(
-			ERR_FILE_CORRUPT,
-			_get_first_validation_message(inspection, "Save document is malformed."),
-			read_result,
-			inspection
-		)
-	var document: GFSaveDocument = GFSaveDocument.from_dict(read_result.payload)
-	if document == null:
-		return _make_document_read_failure(
-			ERR_FILE_CORRUPT,
-			"Save document could not be parsed.",
-			read_result,
-			inspection
-		)
-	if target_schema == null:
-		document.bind_storage_json_projection_for_framework(read_result)
-		return _make_document_read_success(
-			document,
-			read_result,
-			null,
-			inspection
-		)
-	var migration_result: GFSaveMigrationResult = null
-	if migrations != null:
-		migration_result = migrations.migrate(
-			document,
-			target_schema,
-			context
-		)
-		if not migration_result.is_successful():
-			return _make_document_read_failure(
-				migration_result.get_error_code(),
-				migration_result.get_error(),
-				read_result,
-				{},
-				migration_result
-			)
-		document = migration_result.get_document()
-	var validation: Dictionary = target_schema.validate_document(document, true)
-	if not GFVariantData.get_option_bool(
-		validation,
-		"ok",
-		false
-	):
-		return _make_document_read_failure(
-			ERR_INVALID_DATA,
-			_get_first_validation_message(validation, "Save document does not match the target schema."),
-			read_result,
-			validation,
-			migration_result
-		)
-	document.bind_storage_json_projection_for_framework(read_result)
-	return _make_document_read_success(
-		document,
-		read_result,
-		migration_result,
-		validation
-	)
+## @return: 读取观察。
+func _read_document(slot_index: int) -> GFSaveStoreRead:
+	return _read_slot_files(slot_index, false)
 
 
-## 读取槽位元数据。
+## 读取槽位摘要并报告缺失和损坏。
 ## [br]
-## @api public
+## @api protected
 ## [br]
-## @since 8.0.0
+## @since unreleased
 ## [br]
 ## @param slot_index: 槽位索引。
 ## [br]
-## @return 槽位元数据；读取失败时为空字典。
-## [br]
-## @schema return: Dictionary，通常兼容 GFSaveSlotMetadata.to_dict()。
-func load_slot_metadata(slot_index: int) -> Dictionary:
-	if not _can_access_slot(slot_index, "load_slot_metadata"):
-		return {}
-	var read_result: GFStorageReadResult = _storage.load_data(get_metadata_file_name(slot_index))
-	return (read_result.payload.duplicate(true) if read_result.ok and read_result.is_integrity_accepted() else {})
+## @return: 读取观察。
+func _read_metadata(slot_index: int) -> GFSaveStoreRead:
+	if not _storage.has_file(get_data_file_name(slot_index)):
+		return null
+	return _FILE_READ.new(_storage.load_data(get_metadata_file_name(slot_index)))
 
 
-## 检查槽位是否同时具备数据和元数据文件。
+## 检查正文与摘要是否齐全。
 ## [br]
-## @api public
+## @api protected
 ## [br]
-## @since 8.0.0
+## @since unreleased
 ## [br]
 ## @param slot_index: 槽位索引。
 ## [br]
-## @return 同时存在数据和元数据时返回 true。
-func has_slot(slot_index: int) -> bool:
-	if not _can_access_slot(slot_index, "has_slot"):
-		return false
-	return (_storage.has_file(get_data_file_name(slot_index)) and _storage.has_file(get_metadata_file_name(slot_index)))
+## @return: 完整记录存在时为 true。
+func _contains_slot(slot_index: int) -> bool:
+	return _storage.has_file(get_data_file_name(slot_index)) and _storage.has_file(get_metadata_file_name(slot_index))
 
 
-## 删除槽位数据和元数据文件。
+## 删除完整记录，报告缺失或残缺的槽位。
 ## [br]
-## @api public
+## @api protected
 ## [br]
-## @since 8.0.0
+## @since unreleased
 ## [br]
 ## @param slot_index: 槽位索引。
 ## [br]
-## @return 两个文件都成功删除时返回 OK；任一文件缺失时返回 ERR_FILE_NOT_FOUND。
-func delete_slot(slot_index: int) -> Error:
-	if not _can_access_slot(slot_index, "delete_slot"):
-		return ERR_INVALID_PARAMETER
+## @return: 删除结果。
+func _remove_slot(slot_index: int) -> Error:
 	var data_error: Error = _storage.delete_file(get_data_file_name(slot_index))
 	var metadata_error: Error = _storage.delete_file(get_metadata_file_name(slot_index))
 	if data_error == OK and metadata_error == OK:
@@ -425,20 +394,17 @@ func delete_slot(slot_index: int) -> Error:
 	return ERR_FILE_NOT_FOUND
 
 
-## 枚举现有槽位摘要。
+## 枚举正文和摘要均存在的槽位，每个索引只出现一次。
 ## [br]
-## @api public
+## @api protected
 ## [br]
-## @since 8.0.0
+## @since unreleased
 ## [br]
-## @return 槽位摘要数组。
-## [br]
-## @schema return: Array[Dictionary]，每项包含 slot_index、slot_id、metadata，以及来自 metadata.updated_at_unix 的领域更新时间 modified_time: int；它不是文件系统 mtime。
-func list_slots() -> Array[Dictionary]:
+## @return: 完整槽位的索引。
+func _list_indices() -> Array[int]:
 	if _storage == null:
 		return []
 
-	var result: Array[Dictionary] = []
 	var metadata_files: PackedStringArray = _storage.list_files(
 		"",
 		"",
@@ -455,47 +421,279 @@ func list_slots() -> Array[Dictionary]:
 			continue
 		slot_indices.append(slot_index)
 
-	slot_indices.sort()
-	for slot_index: int in slot_indices:
-		var metadata_file_name: String = get_metadata_file_name(slot_index)
-		var metadata_result: GFStorageReadResult = _storage.load_data(metadata_file_name)
-		if not metadata_result.ok or not metadata_result.is_integrity_accepted():
-			continue
-		var metadata: Dictionary = metadata_result.payload.duplicate(true)
-		result.append(
-			{
-				"slot_index": slot_index,
-				"slot_id": GFVariantData.get_option_string_name(
-					metadata,
-					"slot_id",
-					StringName(str(slot_index))
-				),
-				"metadata": metadata,
-				"modified_time": GFVariantData.get_option_int(metadata, "updated_at_unix"),
-			}
-		)
-	return result
+	return slot_indices
 
 
 # --- 私有/辅助方法 ---
 
-## 检查 Storage、槽位索引和文件模板是否允许本次操作。
+## 读取同一组正文与摘要。显式恢复只豁免摘要的缺失和内容损坏。
 ## [br]
 ## @api private
-## [br]
-func _can_access_slot(slot_index: int, operation: String) -> bool:
-	if _storage == null:
-		push_error("[GFSaveSlotStorageAdapter][save_slot_storage_adapter.missing_storage] %s failed: storage is null." % operation)
-		return false
-	if slot_index < 0:
-		push_error(
-			"[GFSaveSlotStorageAdapter][save_slot_storage_adapter.invalid_slot_index] %s failed: slot_index must be at least 0; received %d."
-			% [operation, slot_index]
+func _read_slot_files(slot_index: int, recover_document: bool) -> GFSaveStoreRead:
+	var document: GFSaveStoreRead = _read_slot_body(slot_index)
+	if document.get_status() not in [GFSaveStoreRead.Status.LOADED, GFSaveStoreRead.Status.MISSING]:
+		return document
+	var observed: GFStorageReadResult = _storage.load_data(get_metadata_file_name(slot_index))
+	var summary: GFSaveStoreRead = _FILE_READ.new(observed)
+	if recover_document and document.get_status() == GFSaveStoreRead.Status.LOADED:
+		if summary.get_status() == GFSaveStoreRead.Status.MISSING:
+			return document
+		if (
+			observed != null
+			and observed.payload_corrupt_for_framework
+			and summary.requires_recovery()
+		):
+			return document
+		if (
+			observed != null
+			and observed.ok
+			and not observed.is_integrity_accepted()
+		):
+			return document
+	if summary.get_status() not in [GFSaveStoreRead.Status.LOADED, GFSaveStoreRead.Status.MISSING]:
+		return summary
+	if document.get_status() != summary.get_status():
+		return GFSaveStoreRead.new(
+			GFSaveStoreRead.Status.CORRUPT,
+			{},
+			ERR_FILE_CORRUPT,
+			"Slot document and metadata are incomplete."
 		)
+	return document
+
+
+## 从已验收的二进制正文恢复文件层的分区编码；逻辑文档和 Storage 迁移结果仍使用原生载荷。
+## [br]
+## @api private
+func _read_slot_body(slot_index: int) -> GFSaveStoreRead:
+	var format: GFStorageCodec.Format = _storage.file_format
+	var result: GFStorageReadResult = _storage.load_data_with_json_projection_for_framework(get_data_file_name(slot_index))
+	if (
+		result == null
+		or not result.ok
+		or not result.is_integrity_accepted()
+	):
+		return _FILE_READ.new(result)
+	if format == GFStorageCodec.Format.JSON:
+		return _read_json_slot_body(result)
+	var sections: Dictionary = GFVariantData.as_dictionary(result.payload.get("sections"))
+	var native_sections: Dictionary = {}
+	for id: Variant in sections:
+		native_sections[id] = true
+	if not result.payload.has(_BINARY_JSON_SECTIONS):
+		return _FILE_READ.new(
+			result,
+			null,
+			native_sections
+		)
+	var observed: GFStorageReadResult = result.duplicate_result()
+	var encoded: Variant = observed.payload.get(_BINARY_JSON_SECTIONS)
+	var _removed: bool = observed.payload.erase(_BINARY_JSON_SECTIONS)
+	if encoded is Dictionary:
+		var encoded_sections: Dictionary = encoded
+		if observed.migrated and encoded_sections.is_empty():
+			return _FILE_READ.new(
+				observed,
+				null,
+				native_sections
+			)
+		var defaults: Dictionary = GFVariantData.as_dictionary(result.applied_defaults_for_framework.get("sections"))
+		var tree: Dictionary = _validated_binary_projection(
+			sections,
+			encoded_sections,
+			defaults
+		)
+		if not tree.is_empty():
+			var projection: GFStorageReadResult = observed
+			if observed.migrated:
+				# 原物理观察继续报告迁移；仅为精确匹配的当前分区签发逻辑投影。
+				projection = GFStorageReadResult.new().configure_success(observed.payload)
+			projection.capture_json_projection_for_framework(tree)
+			for id: Variant in encoded_sections:
+				var entry: Dictionary = GFVariantData.as_dictionary(encoded_sections[id])
+				if not GFVariantData.get_option_bool(entry, "native"):
+					var _erased: bool = native_sections.erase(id)
+			return _FILE_READ.new(
+				observed,
+				projection,
+				native_sections
+			)
+	if observed.migrated:
+		return GFSaveStoreRead.new(
+			GFSaveStoreRead.Status.MIGRATION_FAILED,
+			{},
+			ERR_INVALID_DATA,
+			"Storage migration changed a section with a retained binary JSON encoding. Rebuild its property payload and remove the corresponding encoding."
+		)
+	return GFSaveStoreRead.new(
+		GFSaveStoreRead.Status.CORRUPT,
+		{},
+		ERR_FILE_CORRUPT,
+		"Binary slot JSON section encoding does not match the document."
+	)
+
+
+## 恢复从原生槽位转入 JSON 的分区。其余分区继续使用原始 JSON 属性编码。
+## [br]
+## @api private
+func _read_json_slot_body(result: GFStorageReadResult) -> GFSaveStoreRead:
+	if not result.payload.has(_NATIVE_JSON_SECTIONS):
+		return _finish_json_slot_read(result, {})
+	var ids: Variant = result.payload.get(_NATIVE_JSON_SECTIONS)
+	var sections: Dictionary = GFVariantData.as_dictionary(result.payload.get("sections"))
+	var native_sections: Dictionary = {}
+	if ids is Array:
+		var names: Array = ids
+		for id: Variant in names:
+			if (
+				not id is String
+				or native_sections.has(id)
+				or not sections.has(id)
+			):
+				break
+			native_sections[id] = true
+		if (
+			names.size() == native_sections.size()
+			and (
+				not names.is_empty()
+				or result.migrated
+			)
+		):
+			return _finish_json_slot_read(result, native_sections)
+	return GFSaveStoreRead.new(
+		GFSaveStoreRead.Status.CORRUPT,
+		{},
+		ERR_FILE_CORRUPT,
+		"Invalid native section list in JSON slot."
+	)
+
+
+## 比较迁移前交付的分区与迁移后的逻辑文档，只有原生值和编码模式均相同的分区能重用原始 JSON。
+## [br]
+## @api private
+func _finish_json_slot_read(result: GFStorageReadResult, native_sections: Dictionary) -> GFSaveStoreRead:
+	var prior: GFStorageReadResult = result.get_json_input_before_migration_for_framework()
+	if prior != null:
+		var original_ids: Array = GFVariantData.get_option_array(prior.payload, _NATIVE_JSON_SECTIONS)
+		prior.payload = GFVariantData.deep_merge_defaults(prior.payload, result.applied_defaults_for_framework)
+		var sections: Dictionary = GFVariantData.as_dictionary(prior.payload.get("sections"))
+		for id: Variant in sections.keys():
+			if original_ids.has(id) != native_sections.has(id):
+				var _removed: bool = sections.erase(id)
+	var observed: GFStorageReadResult = result.duplicate_result()
+	var _erased: bool = observed.payload.erase(_NATIVE_JSON_SECTIONS)
+	return _FILE_READ.new(
+		observed,
+		prior,
+		native_sections
+	)
+
+
+## 以有类型的字典条目写入原生字段，保留任意嵌套键及字面标记。
+## [br]
+## @api private
+func _encode_native_json_field(record: Dictionary, field: String) -> bool:
+	var value: Variant = record.get(field)
+	var encoded: Dictionary = GFVariantJsonCodec.encode_native_json_for_framework(value)
+	if not GFResultDictionary.is_ok(encoded):
 		return false
-	if not _validate_file_templates(slot_index, operation):
-		return false
+	record[field] = encoded.get("value")
 	return true
+
+
+## 以单次 JSON 遍历预算校验整组编码，逐分区核对原生值和同版本读取补入的默认字段。
+## [br]
+## @api private
+func _validated_binary_projection(
+	sections: Dictionary,
+	encoded_sections: Dictionary,
+	defaults: Dictionary = {}
+) -> Dictionary:
+	if encoded_sections.is_empty():
+		return {}
+	var tree: Dictionary = {
+		GFStorageCodec.PAYLOAD_KEY: { "sections": encoded_sections },
+	}
+	var decoded: Dictionary = GFVariantJsonCodec.json_compatible_to_variant_result(tree)
+	if not GFResultDictionary.is_ok(decoded):
+		return {}
+	var document: Dictionary = GFVariantData.as_dictionary(decoded.get("value"))
+	var payload: Dictionary = GFVariantData.as_dictionary(document.get(GFStorageCodec.PAYLOAD_KEY))
+	var decoded_sections: Dictionary = GFVariantData.as_dictionary(payload.get("sections"))
+	for id: Variant in encoded_sections:
+		var wire_entry: Dictionary = GFVariantData.as_dictionary(encoded_sections[id])
+		var record: Dictionary = GFVariantData.as_dictionary(sections.get(id))
+		if (
+			not id is String
+			or wire_entry.size() != 3
+			or not wire_entry.get("native") is bool
+			or not wire_entry.has("payload")
+			or not record.has("payload")
+		):
+			return {}
+		var digest: String = GFVariantData.get_option_string(wire_entry, "native_sha256")
+		if digest.length() != 64 or not digest.is_valid_hex_number():
+			return {}
+		var entry: Dictionary = GFVariantData.as_dictionary(decoded_sections.get(id))
+		var base_value: Variant = record.get("payload")
+		if defaults.has(id):
+			var section_defaults: Dictionary = GFVariantData.as_dictionary(defaults.get(id))
+			base_value = _without_added_defaults(
+				base_value,
+				entry.get("payload"),
+				section_defaults.get("payload")
+			)
+			entry = GFVariantData.deep_merge_defaults(entry, section_defaults)
+		if digest != _binary_payload_digest(base_value):
+			return {}
+		if not GFVariantJsonCodec.matches_json_delivery_for_framework(
+			entry.get("payload"),
+			record.get("payload")
+		):
+			return {}
+	return tree
+
+
+## 只剥离本次读取新补的字典字段，已有字段保持原生值和键类型，供原存档摘要验算。
+## [br]
+## @api private
+func _without_added_defaults(
+	value: Variant,
+	original: Variant,
+	defaults: Variant
+) -> Variant:
+	if (
+		not value is Dictionary
+		or not original is Dictionary
+		or not defaults is Dictionary
+	):
+		return value
+	var current: Dictionary = value
+	var fields: Dictionary = original
+	var additions: Dictionary = defaults
+	var base: Dictionary = current.duplicate()
+	for key: Variant in additions:
+		if not current.has(key):
+			continue
+		if fields.has(key):
+			base[key] = _without_added_defaults(
+				current[key],
+				fields[key],
+				additions[key]
+			)
+		else:
+			var _erased: bool = base.erase(key)
+	return base
+
+
+## 分区摘要包含键和值的 Variant 类型，用于识别底层版本迁移后仍逐字节相同的分区。
+## [br]
+## @api private
+func _binary_payload_digest(value: Variant) -> String:
+	return GFStorageCodec.new().calculate_checksum(
+		{ "payload": value },
+		GFStorageCodec.Format.BINARY
+	)
 
 
 ## 构建槽位文件计划；失败时按 operation 记录模板错误。
@@ -524,42 +722,6 @@ func _validate_file_templates(slot_index: int, operation: String) -> bool:
 	return false
 
 
-## 使用 Save 持久化值校验器检查数据并报告失败路径与原因。
-## [br]
-## @api private
-## [br]
-func _validate_persisted_value(
-	value: Variant,
-	label: String,
-	operation: String
-) -> bool:
-	var report: Dictionary = _GF_SAVE_PERSISTED_VALUE_VALIDATOR.validate(value)
-	if GFVariantData.get_option_bool(
-		report,
-		"ok",
-		false
-	):
-		return true
-	push_error(
-		"[GFSaveSlotStorageAdapter][save_slot_storage_adapter.unpersistable_value] %s failed: %s at %s cannot be persisted: %s."
-		% [
-			operation,
-			label,
-			GFVariantData.get_option_string(
-				report,
-				"path",
-				"$"
-			),
-			GFVariantData.get_option_string(
-				report,
-				"error",
-				"invalid_value"
-			),
-		]
-	)
-	return false
-
-
 ## 将文件模板中的 `{index}` 替换为十进制槽位索引。
 ## [br]
 ## @api private
@@ -568,104 +730,6 @@ func _format_slot_file_name(template: String, slot_index: int) -> String:
 	return template.replace(
 		"{index}",
 		str(slot_index)
-	)
-
-
-## 复制元数据并补入槽位标识、缺省更新时间和文档 schema 信息。
-## [br]
-## @api private
-## [br]
-func _make_metadata_payload(
-	slot_index: int,
-	metadata: Dictionary,
-	document: GFSaveDocument
-) -> Dictionary:
-	var payload: Dictionary = metadata.duplicate(true)
-	if not payload.has("slot_index"):
-		payload["slot_index"] = slot_index
-	if not payload.has("slot_id"):
-		payload["slot_id"] = StringName(str(slot_index))
-	if not payload.has("updated_at_unix"):
-		payload["updated_at_unix"] = _clock.get_unix_time_seconds()
-	payload["schema_id"] = document.get_schema_id()
-	payload["schema_version"] = document.get_schema_version()
-	return payload
-
-
-## metadata 未声明 schema ID 时接受，否则同时比较文档 schema ID 与版本。
-## [br]
-## @api private
-## [br]
-func _metadata_matches_document(metadata: Dictionary, document: GFSaveDocument) -> bool:
-	var metadata_schema_id: StringName = GFVariantData.get_option_string_name(metadata, "schema_id")
-	if metadata_schema_id == &"":
-		return true
-	return (metadata_schema_id == document.get_schema_id() and GFVariantData.get_option_int(metadata, "schema_version") == document.get_schema_version())
-
-
-## 构造成功读取结果；迁移结果表明已迁移时使用 migrated 状态。
-## [br]
-## @api private
-## [br]
-func _make_document_read_success(
-	document: GFSaveDocument,
-	storage_result: GFStorageReadResult,
-	migration_result: GFSaveMigrationResult,
-	validation_report: Dictionary
-) -> GFSaveDocumentReadResult:
-	var result: GFSaveDocumentReadResult = GFSaveDocumentReadResult.new()
-	var status: StringName = GFSaveDocumentReadResult.STATUS_LOADED
-	if migration_result != null and migration_result.was_migrated():
-		status = GFSaveDocumentReadResult.STATUS_MIGRATED
-	result._gf_configure(
-		status,
-		document,
-		storage_result,
-		migration_result,
-		validation_report,
-		OK,
-		""
-	)
-	return result
-
-
-## 构造 failed 状态读取结果并附上 Storage、校验与迁移信息。
-## [br]
-## @api private
-## [br]
-func _make_document_read_failure(
-	error_code: Error,
-	error: String,
-	storage_result: GFStorageReadResult = null,
-	validation_report: Dictionary = {},
-	migration_result: GFSaveMigrationResult = null
-) -> GFSaveDocumentReadResult:
-	var result: GFSaveDocumentReadResult = GFSaveDocumentReadResult.new()
-	result._gf_configure(
-		GFSaveDocumentReadResult.STATUS_FAILED,
-		null,
-		storage_result,
-		migration_result,
-		validation_report,
-		error_code,
-		error
-	)
-	return result
-
-
-## 返回报告第一条 issue 的消息；无 issue 时使用 fallback。
-## [br]
-## @api private
-## [br]
-func _get_first_validation_message(report: Dictionary, fallback: String) -> String:
-	var issues: Array = GFVariantData.get_option_array(report, "issues")
-	if issues.is_empty():
-		return fallback
-	var first_issue: Dictionary = GFVariantData.as_dictionary(issues[0])
-	return GFVariantData.get_option_string(
-		first_issue,
-		"message",
-		fallback
 	)
 
 

@@ -2,8 +2,8 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "66ef6f9735a5fb12d82602f46ec772ea534dbc40d0da2e0251f9d52eb90c3cb5",
-  "class_count": 936,
+  "source_digest": "21b68fb80accf3cc27d91b1a04e4fe38d5cdab799c164bfb4c7a0a59bdade55c",
+  "class_count": 943,
   "autoload_count": 1,
   "package_count": 63,
   "packages": [
@@ -34805,6 +34805,82 @@
         }
       ]
     },
+    "GFFileSaveProfileStore": {
+      "owner_kind": "class",
+      "extends": "GFSaveProfileStore",
+      "module": "extensions/save",
+      "package_id": "gf.extension.save",
+      "path": "addons/gf/extensions/save/profile/gf_file_save_profile_store.gd",
+      "summary": "将 Profile 的持久化标识映射到 GFStorageUtility 文件族，保留事务、恢复授权和异步写入结算。",
+      "visibility": "public",
+      "category": "runtime_service",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "func",
+          "name": "_init",
+          "signature": "func _init(storage: GFStorageUtility = null) -> void",
+          "summary": "为独立用法注入文件仓库。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "ready",
+          "signature": "func ready() -> void",
+          "summary": "从当前作用域取得已注册的文件仓库。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_required_utilities",
+          "signature": "func get_required_utilities() -> Array[Script]",
+          "summary": "声明文件适配器的基础设施依赖。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "resolve_key",
+          "signature": "func resolve_key(key: String) -> String",
+          "summary": "规范化持久化标识，用于注册时检测同一目标的冲突。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "prepare_write",
+          "signature": "func prepare_write(key: String, document: Dictionary) -> GFSaveProfileWrite",
+          "summary": "接收一份写入材料的独占所有权，重试时保持同一正文。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "read_profile",
+          "signature": "func read_profile(key: String) -> GFSavePersistenceOperation",
+          "summary": "请求读取指定 Profile 的当前内容。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "authorize_recovery",
+          "signature": "func authorize_recovery(key: String, observed: GFSaveStoreRead) -> RefCounted",
+          "summary": "根据特定读取观察签发一次恢复凭据。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "can_recover",
+          "signature": "func can_recover(key: String, authorization: RefCounted) -> bool",
+          "summary": "在执行恢复前重新核对凭据与当前持久化状态。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "recover",
+          "signature": "func recover(key: String, authorization: RefCounted) -> GFSavePersistenceOperation",
+          "summary": "仅在原观察仍匹配时消费凭据并请求重置。",
+          "visibility": "public"
+        }
+      ]
+    },
     "GFFixedDecimal": {
       "owner_kind": "class",
       "extends": "RefCounted",
@@ -49880,6 +49956,61 @@
           "signature": "func get_debug_snapshot() -> Dictionary",
           "summary": "获取调试快照。",
           "visibility": "public"
+        }
+      ]
+    },
+    "GFMemorySaveSlotStore": {
+      "owner_kind": "class",
+      "extends": "GFSaveSlotStore",
+      "module": "extensions/save",
+      "package_id": "gf.extension.save",
+      "path": "addons/gf/extensions/save/slots/gf_memory_save_slot_store.gd",
+      "summary": "在内存中按槽位发布完整记录，适用于无磁盘会话与后端契约测试。",
+      "visibility": "public",
+      "category": "runtime_service",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "func",
+          "name": "_commit_slot",
+          "signature": "func _commit_slot( slot_index: int, document: GFSaveDocument, metadata: Dictionary ) -> Error",
+          "summary": "以一次提交发布正文和摘要，失败时保留上一份完整记录。",
+          "visibility": "protected"
+        },
+        {
+          "kind": "func",
+          "name": "_read_document",
+          "signature": "func _read_document(slot_index: int) -> GFSaveStoreRead",
+          "summary": "读取槽位正文并报告缺失和损坏。",
+          "visibility": "protected"
+        },
+        {
+          "kind": "func",
+          "name": "_read_metadata",
+          "signature": "func _read_metadata(slot_index: int) -> GFSaveStoreRead",
+          "summary": "读取槽位摘要并报告缺失和损坏。",
+          "visibility": "protected"
+        },
+        {
+          "kind": "func",
+          "name": "_contains_slot",
+          "signature": "func _contains_slot(slot_index: int) -> bool",
+          "summary": "检查正文与摘要是否齐全。",
+          "visibility": "protected"
+        },
+        {
+          "kind": "func",
+          "name": "_remove_slot",
+          "signature": "func _remove_slot(slot_index: int) -> Error",
+          "summary": "删除完整记录，报告缺失或残缺的槽位。",
+          "visibility": "protected"
+        },
+        {
+          "kind": "func",
+          "name": "_list_indices",
+          "signature": "func _list_indices() -> Array[int]",
+          "summary": "枚举正文和摘要均存在的槽位，每个索引只出现一次。",
+          "visibility": "protected"
         }
       ]
     },
@@ -66828,6 +66959,13 @@
         },
         {
           "kind": "func",
+          "name": "apply_event",
+          "signature": "func apply_event(event_id: StringName, amount: int) -> void",
+          "summary": "直接推进订阅此事件的活动任务，适用于回放、无总线会话及其他事件来源。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "is_quest_completed",
           "signature": "func is_quest_completed(quest_id: StringName) -> bool",
           "summary": "查询任务是否已经完成。",
@@ -73969,8 +74107,8 @@
         {
           "kind": "func",
           "name": "get_storage_result",
-          "signature": "func get_storage_result() -> GFStorageReadResult",
-          "summary": "获取底层存储读取结果副本。",
+          "signature": "func get_storage_result() -> GFSaveStoreRead",
+          "summary": "获取后端在本次读取时交付的存档观察。",
           "visibility": "public"
         },
         {
@@ -74807,6 +74945,131 @@
         }
       ]
     },
+    "GFSavePersistenceOperation": {
+      "owner_kind": "class",
+      "extends": "RefCounted",
+      "module": "extensions/save",
+      "package_id": "gf.extension.save",
+      "path": "addons/gf/extensions/save/profile/gf_save_persistence_operation.gd",
+      "summary": "一次 Profile 持久化请求。请求有唯一标识，完成状态在通知观察者前固定，超时观察与物理提交分别处理。",
+      "visibility": "public",
+      "category": "runtime_handle",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "signal",
+          "name": "completed",
+          "signature": "signal completed(operation: GFSavePersistenceOperation)",
+          "summary": "请求首次完成时发出，订阅者可直接读取该操作的最终结果。",
+          "visibility": "public"
+        },
+        {
+          "kind": "enum",
+          "name": "Status",
+          "signature": "enum Status {\n\t## 后端仍在处理，或这次写入仍可能稍后发布。\n\tPENDING,\n\t## 后端已确认本次读取、写入或重置成功。\n\tSUCCEEDED,\n\t## 后端已确定本次操作失败。\n\tFAILED,\n\t## 写入被拒绝，验证细节可用于定位无效分区。\n\tINVALID_PAYLOAD,\n\t## 本次写入已停止发布，但后端无法确认此前是否成功写入。\n\tOUTCOME_UNKNOWN,\n}",
+          "summary": "提交或读取的最终状态。未知写入由调用方在获得新证据前隔离。",
+          "visibility": "public"
+        },
+        {
+          "kind": "const",
+          "name": "OPERATION_SAVE",
+          "signature": "const OPERATION_SAVE: StringName = &\"save\"",
+          "summary": "标识写入请求。",
+          "visibility": "public"
+        },
+        {
+          "kind": "const",
+          "name": "OPERATION_LOAD",
+          "signature": "const OPERATION_LOAD: StringName = &\"load\"",
+          "summary": "标识读取请求。",
+          "visibility": "public"
+        },
+        {
+          "kind": "const",
+          "name": "OPERATION_RESET",
+          "signature": "const OPERATION_RESET: StringName = &\"reset\"",
+          "summary": "标识恢复重置请求。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "_init",
+          "signature": "func _init( request_id: int, operation: StringName, admitted: bool = true ) -> void",
+          "summary": "创建待完成的后端操作。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_request_id",
+          "signature": "func get_request_id() -> int",
+          "summary": "获取请求唯一标识。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_operation",
+          "signature": "func get_operation() -> StringName",
+          "summary": "获取请求类型。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "was_admitted",
+          "signature": "func was_admitted() -> bool",
+          "summary": "获取后端接纳状态。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_status",
+          "signature": "func get_status() -> Status",
+          "summary": "获取当前完成状态。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "is_completed",
+          "signature": "func is_completed() -> bool",
+          "summary": "获取请求是否已完成。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "is_successful",
+          "signature": "func is_successful() -> bool",
+          "summary": "获取提交或读取是否成功。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_error_code",
+          "signature": "func get_error_code() -> Error",
+          "summary": "获取请求错误码。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_read_result",
+          "signature": "func get_read_result() -> GFSaveStoreRead",
+          "summary": "获取读取观察。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_details",
+          "signature": "func get_details() -> Dictionary",
+          "summary": "取出后端的独立诊断副本。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "finish",
+          "signature": "func finish( status: Status, code: Error, observation: GFSaveStoreRead = null, details: Dictionary = {} ) -> bool",
+          "summary": "发布一次最终结果。读取操作的状态应与读取观察一致。",
+          "visibility": "public"
+        }
+      ]
+    },
     "GFSavePipelineContext": {
       "owner_kind": "class",
       "extends": "RefCounted",
@@ -75139,9 +75402,9 @@
         },
         {
           "kind": "var",
-          "name": "file_name",
-          "signature": "var file_name: String = \"\"",
-          "summary": "`GFStorageUtility` 管理的相对文件名。",
+          "name": "storage_key",
+          "signature": "var storage_key: String = \"\"",
+          "summary": "`GFSaveProfileStore` 解析的持久化标识，文件实现使用既有相对路径。",
           "visibility": "public"
         },
         {
@@ -75987,8 +76250,8 @@
         {
           "kind": "func",
           "name": "get_storage_result",
-          "signature": "func get_storage_result() -> GFStorageReadResult",
-          "summary": "获取底层读取结果副本。",
+          "signature": "func get_storage_result() -> GFSaveStoreRead",
+          "summary": "获取本次后端读取的同一只读观察，恢复凭据与该次观察绑定。",
           "visibility": "public"
         },
         {
@@ -76066,6 +76329,61 @@
           "name": "duplicate_result",
           "signature": "func duplicate_result() -> GFSaveProfileResult",
           "summary": "创建隔离结果副本。",
+          "visibility": "public"
+        }
+      ]
+    },
+    "GFSaveProfileStore": {
+      "owner_kind": "class",
+      "extends": "GFUtility",
+      "module": "extensions/save",
+      "package_id": "gf.extension.save",
+      "path": "addons/gf/extensions/save/profile/gf_save_profile_store.gd",
+      "summary": "Profile 持久化端口，由 Save 安装器或项目注册具体实现。请求标识在同一后端会话内唯一。",
+      "visibility": "public",
+      "category": "protocol",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "func",
+          "name": "resolve_key",
+          "signature": "func resolve_key(key: String) -> String",
+          "summary": "规范化持久化标识，用于注册时检测同一目标的冲突。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "prepare_write",
+          "signature": "func prepare_write(_key: String, _document: Dictionary) -> GFSaveProfileWrite",
+          "summary": "接收一份写入材料的独占所有权，重试时保持同一正文。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "read_profile",
+          "signature": "func read_profile(_key: String) -> GFSavePersistenceOperation",
+          "summary": "请求读取指定 Profile 的当前内容。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "authorize_recovery",
+          "signature": "func authorize_recovery(_key: String, _observed: GFSaveStoreRead) -> RefCounted",
+          "summary": "根据特定读取观察签发一次恢复凭据。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "can_recover",
+          "signature": "func can_recover(_key: String, _authorization: RefCounted) -> bool",
+          "summary": "在执行恢复前重新核对凭据与当前持久化状态。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "recover",
+          "signature": "func recover(_key: String, _authorization: RefCounted) -> GFSavePersistenceOperation",
+          "summary": "仅在原观察仍匹配时消费凭据并请求重置。",
           "visibility": "public"
         }
       ]
@@ -76914,7 +77232,7 @@
         {
           "kind": "func",
           "name": "setup",
-          "signature": "func setup(storage: GFStorageUtility, clock: GFClock = null) -> GFSaveProfileUtility",
+          "signature": "func setup(storage: GFSaveProfileStore, clock: GFClock = null) -> GFSaveProfileUtility",
           "summary": "显式注入底层存储和可选时钟。",
           "visibility": "public"
         },
@@ -76950,7 +77268,7 @@
           "kind": "func",
           "name": "flush_profile",
           "signature": "func flush_profile(profile_id: StringName, metadata: Dictionary = {}) -> GFSaveProfileOperation",
-          "summary": "等待调用时可见的最新 generation 持久化。",
+          "summary": "等待调用时的写入屏障。严格对账成功后，屏障回到最近确认写入的代次，原未知保存仍保留其终态。",
           "visibility": "public"
         },
         {
@@ -76965,6 +77283,40 @@
           "name": "get_profile_state_snapshot",
           "signature": "func get_profile_state_snapshot(profile_id: StringName) -> Dictionary",
           "summary": "获取稳定状态机快照。",
+          "visibility": "public"
+        }
+      ]
+    },
+    "GFSaveProfileWrite": {
+      "owner_kind": "class",
+      "extends": "RefCounted",
+      "module": "extensions/save",
+      "package_id": "gf.extension.save",
+      "path": "addons/gf/extensions/save/profile/gf_save_profile_write.gd",
+      "summary": "持有某一代存档的写入材料。各次重试提交同一份数据，释放后禁止发起新尝试。",
+      "visibility": "public",
+      "category": "runtime_handle",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "func",
+          "name": "_init",
+          "signature": "func _init(submit_attempt: Callable, release_payload: Callable = Callable()) -> void",
+          "summary": "绑定一次可重试的存档写入及其释放动作。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "submit",
+          "signature": "func submit() -> GFSavePersistenceOperation",
+          "summary": "对同一份材料发起一次后端写入。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "release",
+          "signature": "func release() -> void",
+          "summary": "关闭新尝试并释放持有的数据，正在处理的请求由后端结算。",
           "visibility": "public"
         }
       ]
@@ -77026,7 +77378,7 @@
           "kind": "var",
           "name": "io_timeout_msec",
           "signature": "var io_timeout_msec: int = 30_000",
-          "summary": "单次底层 IO 的最大等待时间，单位毫秒。",
+          "summary": "单次底层 IO 的最大等待时间，也是新一代保存准备好后等待旧写入的上限，单位毫秒。",
           "visibility": "public"
         },
         {
@@ -77997,11 +78349,11 @@
     },
     "GFSaveSlotStorageAdapter": {
       "owner_kind": "class",
-      "extends": "Resource",
+      "extends": "GFSaveSlotStore",
       "module": "extensions/save",
       "package_id": "gf.extension.save",
       "path": "addons/gf/extensions/save/slots/gf_save_slot_storage_adapter.gd",
-      "summary": "GFSaveSlotStorageAdapter: Save 扩展的通用槽位存储适配器。 把逻辑槽位索引映射到可配置的数据/元数据文件名，并通过 GFStorageUtility 的通用字典事务 API 完成持久化。该类不定义项目存档字段，也不绑定 UI。",
+      "summary": "GFSaveSlotStorageAdapter: 使用 GFStorageUtility 的槽位文件适配器。 把逻辑槽位索引映射到可配置的数据/元数据文件名，并通过 GFStorageUtility 的通用字典事务 API 完成持久化。该类不定义项目存档字段，也不绑定 UI。",
       "visibility": "public",
       "category": "runtime_service",
       "since": "8.0.0",
@@ -78050,16 +78402,9 @@
         },
         {
           "kind": "func",
-          "name": "set_clock",
-          "signature": "func set_clock(clock: GFClock) -> bool",
-          "summary": "设置缺省元数据时间戳使用的墙上时钟。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "get_clock",
-          "signature": "func get_clock() -> GFClock",
-          "summary": "获取缺省元数据时间戳使用的时钟。",
+          "name": "recover_slot_document",
+          "signature": "func recover_slot_document( slot_index: int, target_schema: GFSaveDocumentSchema, migrations: GFSaveMigrationRegistry = null, context: Dictionary = {} ) -> GFSaveDocumentReadResult",
+          "summary": "在摘要缺失或损坏时读取可恢复的正文。沿用 Storage 的事务恢复和目标 schema 校验，只返回文档。",
           "visibility": "public"
         },
         {
@@ -78081,6 +78426,82 @@
           "name": "build_slot_file_plan",
           "signature": "func build_slot_file_plan(slot_index: int) -> Dictionary",
           "summary": "构建并校验一个槽位的文件计划。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "_accept_slot",
+          "signature": "func _accept_slot(slot_index: int, operation: String) -> bool",
+          "summary": "检查后端是否就绪并接受当前槽位。",
+          "visibility": "protected"
+        },
+        {
+          "kind": "func",
+          "name": "_commit_slot",
+          "signature": "func _commit_slot( slot_index: int, document: GFSaveDocument, metadata: Dictionary ) -> Error",
+          "summary": "以一次提交发布正文和摘要，失败时保留上一份完整记录。",
+          "visibility": "protected"
+        },
+        {
+          "kind": "func",
+          "name": "_read_document",
+          "signature": "func _read_document(slot_index: int) -> GFSaveStoreRead",
+          "summary": "读取槽位正文并报告缺失和损坏。",
+          "visibility": "protected"
+        },
+        {
+          "kind": "func",
+          "name": "_read_metadata",
+          "signature": "func _read_metadata(slot_index: int) -> GFSaveStoreRead",
+          "summary": "读取槽位摘要并报告缺失和损坏。",
+          "visibility": "protected"
+        },
+        {
+          "kind": "func",
+          "name": "_contains_slot",
+          "signature": "func _contains_slot(slot_index: int) -> bool",
+          "summary": "检查正文与摘要是否齐全。",
+          "visibility": "protected"
+        },
+        {
+          "kind": "func",
+          "name": "_remove_slot",
+          "signature": "func _remove_slot(slot_index: int) -> Error",
+          "summary": "删除完整记录，报告缺失或残缺的槽位。",
+          "visibility": "protected"
+        },
+        {
+          "kind": "func",
+          "name": "_list_indices",
+          "signature": "func _list_indices() -> Array[int]",
+          "summary": "枚举正文和摘要均存在的槽位，每个索引只出现一次。",
+          "visibility": "protected"
+        }
+      ]
+    },
+    "GFSaveSlotStore": {
+      "owner_kind": "class",
+      "extends": "Resource",
+      "module": "extensions/save",
+      "package_id": "gf.extension.save",
+      "path": "addons/gf/extensions/save/slots/gf_save_slot_store.gd",
+      "summary": "版本化槽位的读写用例。统一校验文档、迁移分区并生成摘要，后端按槽位提交完整记录。",
+      "visibility": "public",
+      "category": "protocol",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "func",
+          "name": "set_clock",
+          "signature": "func set_clock(clock: GFClock) -> bool",
+          "summary": "设置缺省元数据时间戳使用的墙上时钟。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_clock",
+          "signature": "func get_clock() -> GFClock",
+          "summary": "获取缺省元数据时间戳使用的时钟。",
           "visibility": "public"
         },
         {
@@ -78108,14 +78529,14 @@
           "kind": "func",
           "name": "has_slot",
           "signature": "func has_slot(slot_index: int) -> bool",
-          "summary": "检查槽位是否同时具备数据和元数据文件。",
+          "summary": "检查槽位是否同时具备正文和摘要。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "delete_slot",
           "signature": "func delete_slot(slot_index: int) -> Error",
-          "summary": "删除槽位数据和元数据文件。",
+          "summary": "删除槽位正文和摘要。",
           "visibility": "public"
         },
         {
@@ -78124,6 +78545,62 @@
           "signature": "func list_slots() -> Array[Dictionary]",
           "summary": "枚举现有槽位摘要。",
           "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "_decode_slot_document",
+          "signature": "func _decode_slot_document( read_result: GFSaveStoreRead, target_schema: GFSaveDocumentSchema, migrations: GFSaveMigrationRegistry, context: Dictionary ) -> GFSaveDocumentReadResult",
+          "summary": "按普通读档的检查顺序解析正文，执行可选迁移并绑定同一次读取的来源。",
+          "visibility": "protected"
+        },
+        {
+          "kind": "func",
+          "name": "_accept_slot",
+          "signature": "func _accept_slot(_slot_index: int, _operation: String) -> bool",
+          "summary": "检查后端是否就绪并接受当前槽位。",
+          "visibility": "protected"
+        },
+        {
+          "kind": "func",
+          "name": "_commit_slot",
+          "signature": "func _commit_slot( _slot_index: int, _document: GFSaveDocument, _metadata: Dictionary ) -> Error",
+          "summary": "以一次提交发布正文和摘要，失败时保留上一份完整记录。",
+          "visibility": "protected"
+        },
+        {
+          "kind": "func",
+          "name": "_read_document",
+          "signature": "func _read_document(_slot_index: int) -> GFSaveStoreRead",
+          "summary": "读取槽位正文并报告缺失和损坏。",
+          "visibility": "protected"
+        },
+        {
+          "kind": "func",
+          "name": "_read_metadata",
+          "signature": "func _read_metadata(_slot_index: int) -> GFSaveStoreRead",
+          "summary": "读取槽位摘要并报告缺失和损坏。",
+          "visibility": "protected"
+        },
+        {
+          "kind": "func",
+          "name": "_contains_slot",
+          "signature": "func _contains_slot(_slot_index: int) -> bool",
+          "summary": "检查正文与摘要是否齐全。",
+          "visibility": "protected"
+        },
+        {
+          "kind": "func",
+          "name": "_remove_slot",
+          "signature": "func _remove_slot(_slot_index: int) -> Error",
+          "summary": "删除完整记录，报告缺失或残缺的槽位。",
+          "visibility": "protected"
+        },
+        {
+          "kind": "func",
+          "name": "_list_indices",
+          "signature": "func _list_indices() -> Array[int]",
+          "summary": "枚举正文和摘要均存在的槽位，每个索引只出现一次。",
+          "visibility": "protected"
         }
       ]
     },
@@ -78226,7 +78703,7 @@
           "kind": "func",
           "name": "get_active_storage_slot_id",
           "signature": "func get_active_storage_slot_id() -> int",
-          "summary": "获取当前 GFStorageUtility 整数槽位。",
+          "summary": "获取当前存档后端的整数槽位。",
           "visibility": "public"
         },
         {
@@ -78281,8 +78758,8 @@
         {
           "kind": "func",
           "name": "build_cards_from_slot_store",
-          "signature": "func build_cards_from_slot_store(slot_store: GFSaveSlotStorageAdapter, indices: Array = []) -> Array[GFSaveSlotCard]",
-          "summary": "从 GFSaveSlotStorageAdapter 读取摘要并构建卡片。",
+          "signature": "func build_cards_from_slot_store(slot_store: GFSaveSlotStore, indices: Array = []) -> Array[GFSaveSlotCard]",
+          "summary": "从 GFSaveSlotStore 读取摘要并构建卡片。",
           "visibility": "public"
         }
       ]
@@ -78430,6 +78907,75 @@
           "signature": "func _after_load(_data: Variant, _context: Dictionary = {}) -> void",
           "summary": "加载后 Hook。",
           "visibility": "protected"
+        }
+      ]
+    },
+    "GFSaveStoreRead": {
+      "owner_kind": "class",
+      "extends": "RefCounted",
+      "module": "extensions/save",
+      "package_id": "gf.extension.save",
+      "path": "addons/gf/extensions/save/document/gf_save_store_read.gd",
+      "summary": "存档后端对一次读取的观察。正文和错误分类在返回后固定，调用方可独立修改取出的正文副本。",
+      "visibility": "public",
+      "category": "value_object",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "enum",
+          "name": "Status",
+          "signature": "enum Status {\n\t## 完整性检查通过，get_payload() 返回独立的正文。\n\tLOADED,\n\t## 指定目标没有持久化记录。\n\tMISSING,\n\t## 记录残缺、结构损坏或未通过完整性检查。\n\tCORRUPT,\n\t## 记录由更新版本写入，当前后端无法读取。\n\tFUTURE_VERSION,\n\t## 已有记录的存储格式迁移失败。\n\tMIGRATION_FAILED,\n\t## 后端因其他错误无法完成读取。\n\tFAILED,\n}",
+          "summary": "按存档用例可采取的动作区分后端读取结果。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "_init",
+          "signature": "func _init( status: Status = Status.FAILED, data: Dictionary = {}, code: Error = FAILED, message: String = \"\", recovery_required: bool = false ) -> void",
+          "summary": "捕获一次读取，成功时复制正文，失败时只保留诊断。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_status",
+          "signature": "func get_status() -> Status",
+          "summary": "返回本次观察对应的存档状态。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "requires_recovery",
+          "signature": "func requires_recovery() -> bool",
+          "summary": "判断覆盖损坏数据前是否需要验证并重置原存储记录。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_payload",
+          "signature": "func get_payload() -> Dictionary",
+          "summary": "取出独立的正文快照。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_error_code",
+          "signature": "func get_error_code() -> Error",
+          "summary": "获取本次读取的错误码。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_error",
+          "signature": "func get_error() -> String",
+          "summary": "获取本次失败的诊断信息。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "to_dict",
+          "signature": "func to_dict(include_payload: bool = true) -> Dictionary",
+          "summary": "生成可记录的读取报告。",
+          "visibility": "public"
         }
       ]
     },

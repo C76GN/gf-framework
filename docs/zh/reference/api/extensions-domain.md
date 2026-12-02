@@ -6,7 +6,7 @@
 
 | 类别 | 类 | 成员 | 方法 |
 |---|---:|---:|---:|
-| [运行时服务](#category-runtime_service) | 2 | 72 | 50 |
+| [运行时服务](#category-runtime_service) | 2 | 73 | 51 |
 | [资源定义](#category-resource_definition) | 8 | 96 | 44 |
 | [运行时句柄](#category-runtime_handle) | 2 | 18 | 17 |
 | [值对象](#category-value_object) | 4 | 57 | 33 |

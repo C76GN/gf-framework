@@ -5,10 +5,10 @@
 ## 范围
 
 - 源码根目录：`addons/gf`
-- 公开类：`961`
+- 公开类：`968`
 - 公开 AutoLoad：`1`
-- 公开成员：`13399`
-- 公开方法：`8443`
+- 公开成员：`13464`
+- 公开方法：`8502`
 - AutoLoad 公开方法：`65`
 
 ## 模块
@@ -27,14 +27,14 @@
 | Data Batch | 8 | 0 | 60 | 48 | [extensions-data-batch.md](extensions-data-batch.md) |
 | Decision | 8 | 0 | 111 | 62 | [extensions-decision.md](extensions-decision.md) |
 | Dialogue | 5 | 0 | 75 | 36 | [extensions-dialogue.md](extensions-dialogue.md) |
-| Domain | 23 | 0 | 367 | 242 | [extensions-domain.md](extensions-domain.md) |
+| Domain | 23 | 0 | 368 | 243 | [extensions-domain.md](extensions-domain.md) |
 | Feedback | 8 | 0 | 141 | 65 | [extensions-feedback.md](extensions-feedback.md) |
 | Flow | 9 | 0 | 129 | 79 | [extensions-flow.md](extensions-flow.md) |
 | Interaction | 6 | 0 | 82 | 29 | [extensions-interaction.md](extensions-interaction.md) |
 | Extensions / Layered Sprite | 4 | 0 | 46 | 21 | [extensions-layered-sprite.md](extensions-layered-sprite.md) |
 | Network | 41 | 0 | 641 | 352 | [extensions-network.md](extensions-network.md) |
 | Physics | 4 | 0 | 50 | 23 | [extensions-physics.md](extensions-physics.md) |
-| Save | 54 | 0 | 687 | 445 | [extensions-save.md](extensions-save.md) |
+| Save | 61 | 0 | 751 | 503 | [extensions-save.md](extensions-save.md) |
 | Turn Based | 5 | 0 | 50 | 25 | [extensions-turn-based.md](extensions-turn-based.md) |
 | Tools | 28 | 0 | 242 | 165 | [tools.md](tools.md) |
 

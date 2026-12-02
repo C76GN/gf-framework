@@ -522,6 +522,84 @@ func test_json_checksum_accepts_nonfinite_values() -> void:
 		)
 
 
+func test_json_checksum_roundtrips_signed_infinity_in_native_containers() -> void:
+	var codec: GFStorageCodec = GFStorageCodec.new()
+	var options: Dictionary = {
+		"use_integrity_checksum": true,
+		"strict_integrity": true,
+		"obfuscation_key": 0,
+	}
+	var digests: PackedStringArray = PackedStringArray()
+	for limit: float in [INF, -INF]:
+		var payload: Dictionary = {
+			"limit": limit,
+			"slots": [
+				limit,
+				{ "limit": limit },
+			],
+		}
+		var bytes: PackedByteArray = codec.encode(payload, options)
+		var wire: Dictionary = GFVariantData.as_dictionary(JSON.parse_string(bytes.get_string_from_utf8()))
+		var descriptor: Dictionary = GFVariantData.get_option_dictionary(wire, GFStorageCodec.DOCUMENT_KEY)
+		var integrity: Dictionary = GFVariantData.get_option_dictionary(descriptor, GFStorageCodec.INTEGRITY_KEY)
+		var _added: bool = digests.append(GFVariantData.get_option_string(integrity, GFStorageCodec.DIGEST_KEY))
+		for normalize: bool in [false, true]:
+			options["normalize_json_numbers"] = normalize
+			var read: GFStorageReadResult = codec.decode(bytes, options)
+			assert_true(read.ok, read.error)
+			assert_eq(read.integrity_status, GFStorageReadResult.IntegrityStatus.VALID)
+			assert_eq(read.payload, payload)
+	assert_ne(
+		digests[0],
+		digests[1]
+	)
+
+
+func test_json_checksum_rejects_digest_that_lost_the_infinity_sign() -> void:
+	var codec: GFStorageCodec = GFStorageCodec.new()
+	var options: Dictionary = {
+		"use_integrity_checksum": true,
+		"strict_integrity": true,
+		"obfuscation_key": 0,
+	}
+	var fixture: String = '{"__gf_storage_document":{"integrity":{"algorithm":"sha256","digest":"2738670140fc05d2d70da3b258a191fe89003bf1705b20cad40c3835dd51735b"},"metadata":{"data_version":1},"schema_version":2},"payload":{"cooldown":{"__gf_variant__":{"codec":"gf.variant-json","type":"Float","value":"INF","version":1}}}}'
+	var read: GFStorageReadResult = codec.decode(
+		fixture.to_utf8_buffer(),
+		options
+	)
+	assert_false(read.ok)
+	assert_eq(read.error_code, ERR_FILE_CORRUPT)
+	assert_eq(read.integrity_status, GFStorageReadResult.IntegrityStatus.INVALID)
+
+
+func test_json_checksum_distinguishes_values_rounded_only_on_delivery() -> void:
+	var codec: GFStorageCodec = GFStorageCodec.new()
+	var options: Dictionary = {
+		"use_integrity_checksum": true,
+		"strict_integrity": true,
+		"normalize_json_numbers": true,
+	}
+	var value: float = 1.000001
+	var read: GFStorageReadResult = codec.decode(
+		codec.encode(
+			{ "value": value },
+			options
+		),
+		options
+	)
+	assert_true(read.ok, read.error)
+	assert_true(
+		is_same(
+			read.payload.get("value"),
+			1
+		)
+	)
+	assert_ne(
+		codec.calculate_checksum({ "value": value }),
+		codec.calculate_checksum({ "value": 1 })
+	)
+
+
 func test_checksum_rejects_tampered_payload_in_strict_mode() -> void:
 	var codec: GFStorageCodec = GFStorageCodec.new()
 	var bytes: PackedByteArray = codec.encode(
@@ -655,6 +733,35 @@ func test_user_meta_key_roundtrips_with_storage_metadata() -> void:
 		GFStorageReadResult.IntegrityStatus.VALID,
 		"存储文档应保留独立完整性状态。"
 	)
+
+
+func test_json_checksum_preserves_typed_keys_and_detects_removed_literal_escaping() -> void:
+	var codec: GFStorageCodec = GFStorageCodec.new()
+	var marker: Variant = GFVariantJsonCodec.variant_to_json_compatible(Vector2(6, 7))
+	var prepared: Variant = GFVariantJsonCodec.variant_to_json_compatible(
+		{ Vector2(4, 5): 1, "literal": marker },
+		{ "encode_dictionary_keys": true }
+	)
+	var options: Dictionary = { "use_integrity_checksum": true, "obfuscation_key": 0 }
+	var bytes: PackedByteArray = codec.encode(
+		{ "prepared": prepared },
+		options
+	)
+	var loaded: GFStorageReadResult = codec.decode(bytes, options)
+	assert_true(loaded.ok, loaded.error)
+	assert_eq(loaded.integrity_status, GFStorageReadResult.IntegrityStatus.VALID)
+	var document: Dictionary = GFVariantData.as_dictionary(JSON.parse_string(bytes.get_string_from_utf8()))
+	var payload: Dictionary = GFVariantData.as_dictionary(document.get(GFStorageCodec.PAYLOAD_KEY))
+	payload["prepared"] = GFVariantJsonCodec.variant_to_json_compatible(
+		{ Vector2(4, 5): 1, "literal": Vector2(6, 7) },
+		{ "encode_dictionary_keys": true }
+	)
+	var tampered: GFStorageReadResult = codec.decode(
+		JSON.stringify(document).to_utf8_buffer(),
+		options
+	)
+	assert_false(tampered.ok)
+	assert_eq(tampered.integrity_status, GFStorageReadResult.IntegrityStatus.INVALID)
 
 
 func test_storage_metadata_never_enters_user_payload() -> void:

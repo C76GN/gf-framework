@@ -24,6 +24,6 @@ storage.data_integrity_failed.connect(func(file_name: String, error: String) -> 
 
 对已经符合当前文档结构、但没有 checksum 的数据，可显式把 `GFStorageUtility.require_integrity_checksum` 或 `GFStorageCodec.require_integrity_checksum` 设为 `false`，验证后按新设置写回。这个选项不放宽文档结构校验；旧纯 JSON 和旧 envelope 须走[离线导入](legacy-compatibility.md)。
 
-JSON checksum 输入会按 codec 的 JSON 表示归一化。当前 codec 默认通过 `GFVariantJsonCodec` 为超出 JSON 安全整数范围的 Int64 和其他受支持的 Godot 值生成类型标记，读取时恢复；不要绕过 codec，直接用普通 `JSON.stringify()` / `JSON.parse_string()` 替代这一往返。
+JSON checksum 按文件中的 JSON 表示归一化并验算，覆盖类型化字典键与字面标记的转义。当前 codec 默认通过 `GFVariantJsonCodec` 为超出 JSON 安全整数范围的 Int64 和其他受支持的 Godot 值生成类型标记，读取时恢复。
 
 Checksum 用于检测意外损坏，不提供来源认证。校验选项不改变业务版本迁移政策，也不能代替对业务字段的验证。

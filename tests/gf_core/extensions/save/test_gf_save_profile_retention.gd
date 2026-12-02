@@ -13,7 +13,7 @@ var _coordinator: GFSaveProfileTransactionCoordinator
 
 func before_each() -> void:
 	_storage = GFSaveProfileTransactionTestSupport.ControlledStorage.new()
-	_utility = GFSaveProfileUtility.new().setup(_storage)
+	_utility = GFSaveProfileUtility.new().setup(GFFileSaveProfileStore.new(_storage))
 	_storage.driver = _utility
 	_coordinator = GFSaveProfileTransactionCoordinator.new().setup(_utility)
 

@@ -1,0 +1,179 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFSavePersistenceOperation" path="addons/gf/extensions/save/profile/gf_save_persistence_operation.gd" module="extensions/save" extends="RefCounted" classDigest="4d560d0babbf9a68a19aa3b28ab23f17d5cc0e1afbd61a334ac0306821b78a58">
+	<description>一次 Profile 持久化请求。请求有唯一标识，完成状态在通知观察者前固定，超时观察与物理提交分别处理。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">runtime_handle</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals>
+		<member kind="signal" name="completed">
+			<signature>signal completed(operation: GFSavePersistenceOperation)</signature>
+			<description>请求首次完成时发出，订阅者可直接读取该操作的最终结果。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">operation: 已完成的请求。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</signals>
+	<enums>
+		<member kind="enum" name="Status">
+			<signature>enum Status {
+	## 后端仍在处理，或这次写入仍可能稍后发布。
+	PENDING,
+	## 后端已确认本次读取、写入或重置成功。
+	SUCCEEDED,
+	## 后端已确定本次操作失败。
+	FAILED,
+	## 写入被拒绝，验证细节可用于定位无效分区。
+	INVALID_PAYLOAD,
+	## 本次写入已停止发布，但后端无法确认此前是否成功写入。
+	OUTCOME_UNKNOWN,
+}</signature>
+			<description>提交或读取的最终状态。未知写入由调用方在获得新证据前隔离。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</enums>
+	<constants>
+		<member kind="const" name="OPERATION_SAVE">
+			<signature>const OPERATION_SAVE: StringName = &amp;"save"</signature>
+			<description>标识写入请求。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="const" name="OPERATION_LOAD">
+			<signature>const OPERATION_LOAD: StringName = &amp;"load"</signature>
+			<description>标识读取请求。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="const" name="OPERATION_RESET">
+			<signature>const OPERATION_RESET: StringName = &amp;"reset"</signature>
+			<description>标识恢复重置请求。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</constants>
+	<properties />
+	<methods>
+		<member kind="method" name="_init">
+			<signature>func _init( request_id: int, operation: StringName, admitted: bool = true ) -&gt; void:</signature>
+			<description>创建待完成的后端操作。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">request_id: 后端分配的正数标识。</tag>
+				<tag name="param">operation: OPERATION_SAVE、OPERATION_LOAD 或 OPERATION_RESET。</tag>
+				<tag name="param">admitted: 是否已经接纳底层操作。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_request_id">
+			<signature>func get_request_id() -&gt; int:</signature>
+			<description>获取请求唯一标识。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">请求唯一标识。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_operation">
+			<signature>func get_operation() -&gt; StringName:</signature>
+			<description>获取请求类型。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">请求类型。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="was_admitted">
+			<signature>func was_admitted() -&gt; bool:</signature>
+			<description>获取后端接纳状态。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">后端接纳状态。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_status">
+			<signature>func get_status() -&gt; Status:</signature>
+			<description>获取当前完成状态。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">当前完成状态。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="is_completed">
+			<signature>func is_completed() -&gt; bool:</signature>
+			<description>获取请求是否已完成。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">请求是否已完成。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="is_successful">
+			<signature>func is_successful() -&gt; bool:</signature>
+			<description>获取提交或读取是否成功。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">提交或读取是否成功。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_error_code">
+			<signature>func get_error_code() -&gt; Error:</signature>
+			<description>获取请求错误码。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">请求错误码。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_read_result">
+			<signature>func get_read_result() -&gt; GFSaveStoreRead:</signature>
+			<description>获取读取观察。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">读取观察。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_details">
+			<signature>func get_details() -&gt; Dictionary:</signature>
+			<description>取出后端的独立诊断副本。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">诊断快照。</tag>
+				<tag name="schema">return: 无诊断为空，有效载荷拒绝或重置时包含该操作的诊断字段。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="finish">
+			<signature>func finish( status: Status, code: Error, observation: GFSaveStoreRead = null, details: Dictionary = {} ) -&gt; bool:</signature>
+			<description>发布一次最终结果。读取操作的状态应与读取观察一致。
+在主线程发布终态。工作线程可通过 finish.call_deferred() 交付结算；直接从工作线程调用返回 false。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">status: 待发布的终态。</tag>
+				<tag name="param">code: 成功为 OK，失败为具体原因。</tag>
+				<tag name="param">observation: 读取操作必填。</tag>
+				<tag name="param">details: 校验或恢复诊断。</tag>
+				<tag name="return">首次有效发布返回 true。</tag>
+				<tag name="schema">details: 项目诊断，写入校验报告可含失败路径。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

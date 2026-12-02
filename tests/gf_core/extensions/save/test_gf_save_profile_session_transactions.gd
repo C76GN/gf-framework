@@ -16,7 +16,10 @@ var _terminal_count: int = 0
 func before_each() -> void:
 	_clock = GFManualClock.new(1_000_000, 1_700_000_000_000)
 	_storage = GFSaveProfileTransactionTestSupport.ControlledStorage.new()
-	_profile_utility = GFSaveProfileUtility.new().setup(_storage, _clock)
+	_profile_utility = GFSaveProfileUtility.new().setup(
+		GFFileSaveProfileStore.new(_storage),
+		_clock
+	)
 	_storage.driver = _profile_utility
 	_coordinator = GFSaveProfileTransactionCoordinator.new().setup(_profile_utility)
 	_terminal_count = 0
@@ -72,6 +75,7 @@ func test_registration_uses_exact_ordered_provider_topology_and_rejects_overlap(
 		]
 	)
 	var partial_report: Dictionary = _coordinator.register_profile(partial_profile)
+	assert_true(partial_report.has("canonical_storage_key"))
 	assert_false(
 		GFVariantData.get_option_bool(partial_report, "registered"),
 		"部分重叠必须失败关闭，避免双重权威锁域；report=%s。" % partial_report
@@ -178,7 +182,7 @@ func test_disjoint_provider_domains_activate_concurrently() -> void:
 		"不相交 domain 不应被全局串行锁阻塞。"
 	)
 	_storage.complete_load_for_file(
-		first_profile.file_name,
+		first_profile.storage_key,
 		GFSaveProfileTransactionTestSupport.read_success(
 			GFSaveProfileTransactionTestSupport.make_document(
 				first_profile,
@@ -189,7 +193,7 @@ func test_disjoint_provider_domains_activate_concurrently() -> void:
 		)
 	)
 	_storage.complete_load_for_file(
-		second_profile.file_name,
+		second_profile.storage_key,
 		GFSaveProfileTransactionTestSupport.read_success(
 			GFSaveProfileTransactionTestSupport.make_document(
 				second_profile,
@@ -417,7 +421,7 @@ func test_recovery_save_rejection_preserves_lease_request_and_domain_epoch() -> 
 	var activation: GFSaveProfileTransactionOperation = _coordinator.activate_profile(recovery_profile.profile_id)
 	_profile_utility.tick(0.0)
 	_storage.complete_load_for_file(
-		recovery_profile.file_name,
+		recovery_profile.storage_key,
 		GFSaveProfileTransactionTestSupport.read_failure(
 			ERR_FILE_NOT_FOUND,
 			"Injected missing recovery target.",
@@ -812,7 +816,7 @@ func test_switch_unbound_structural_corruption_fails_closed() -> void:
 	var operation: GFSaveProfileTransactionOperation = _coordinator.switch_profile(target.profile_id)
 	_profile_utility.tick(0.0)
 	_storage.complete_load_for_file(
-		target.file_name,
+		target.storage_key,
 		GFSaveProfileTransactionTestSupport.read_failure(
 			ERR_FILE_CORRUPT,
 			"Injected unbound structural corruption.",
@@ -875,7 +879,7 @@ func test_adopt_and_switch_resets_structural_family_before_target_save() -> void
 	)
 	assert_eq(
 		_storage.get_pending_save_file_name(),
-		target.file_name
+		target.storage_key
 	)
 	assert_eq(
 		_coordinator.get_active_profile_id(target.profile_id),
@@ -897,8 +901,8 @@ func test_adopt_and_switch_resets_structural_family_before_target_save() -> void
 		target.profile_id
 	)
 	assert_lt(
-		_storage.events.find("reset:%s" % target.file_name),
-		_storage.events.find("save:%s" % target.file_name)
+		_storage.events.find("reset:%s" % target.storage_key),
+		_storage.events.find("save:%s" % target.storage_key)
 	)
 
 
@@ -937,7 +941,7 @@ func test_adopt_and_switch_revalidates_repaired_target_before_reset() -> void:
 		_coordinator.get_active_profile_id(target.profile_id),
 		source.profile_id
 	)
-	assert_true(_storage.events.has("revalidate:%s" % target.file_name))
+	assert_true(_storage.events.has("revalidate:%s" % target.storage_key))
 
 
 func test_adopt_and_switch_reset_failure_preserves_source_without_target_save() -> void:
@@ -1010,7 +1014,7 @@ func test_adopt_and_switch_reset_success_then_target_save_failure_preserves_sour
 	)
 	assert_eq(
 		_storage.get_pending_save_file_name(),
-		target.file_name
+		target.storage_key
 	)
 	assert_eq(
 		_coordinator.get_active_profile_id(target.profile_id),
@@ -1049,8 +1053,8 @@ func test_adopt_and_switch_reset_success_then_target_save_failure_preserves_sour
 		int(GFStorageFamilyResetResult.FailureKind.NONE)
 	)
 	assert_lt(
-		_storage.events.find("reset:%s" % target.file_name),
-		_storage.events.find("save:%s" % target.file_name)
+		_storage.events.find("reset:%s" % target.storage_key),
+		_storage.events.find("save:%s" % target.storage_key)
 	)
 
 
@@ -1148,7 +1152,7 @@ func test_switch_recovery_reservation_blocks_synchronous_flush_callback_save() -
 	)
 	assert_eq(
 		_storage.get_pending_save_file_name(),
-		target.file_name
+		target.storage_key
 	)
 	_storage.complete_next_save(OK)
 	assert_true(recovery.get_result().is_successful())
@@ -1220,7 +1224,7 @@ func test_switch_recovery_source_flush_unknown_fences_source() -> void:
 	)
 	assert_eq(
 		_storage.get_pending_save_file_name(),
-		source.file_name
+		source.storage_key
 	)
 	_storage.complete_next_save(OK)
 	assert_eq(
@@ -1270,7 +1274,7 @@ func test_switch_recovery_target_save_unknown_fences_target_without_identity_com
 	)
 	assert_eq(
 		_storage.get_pending_save_file_name(),
-		target.file_name
+		target.storage_key
 	)
 	var _advanced: bool = _clock.advance_msec(11)
 	_profile_utility.tick(0.0)
@@ -1362,7 +1366,7 @@ func test_bootstrap_and_switch_reflushes_latest_source_before_atomic_commit() ->
 	)
 	assert_eq(
 		_storage.get_pending_save_file_name(),
-		source.file_name
+		source.storage_key
 	)
 	assert_eq(
 		_storage.save_calls.size(),
@@ -1378,7 +1382,7 @@ func test_bootstrap_and_switch_reflushes_latest_source_before_atomic_commit() ->
 	)
 	assert_eq(
 		_storage.get_pending_save_file_name(),
-		target.file_name
+		target.storage_key
 	)
 	assert_eq(
 		_storage.save_calls.size(),
@@ -1500,7 +1504,7 @@ func test_switch_recovery_stale_and_replayed_leases_do_not_claim_requests() -> v
 	_profile_utility.tick(0.0)
 	assert_eq(
 		_storage.get_pending_save_file_name(),
-		target.file_name
+		target.storage_key
 	)
 	_storage.complete_next_save(OK)
 	assert_true(accepted.get_result().is_successful())
@@ -1550,7 +1554,7 @@ func test_bootstrap_and_switch_source_flush_failure_preserves_source() -> void:
 	_profile_utility.tick(0.0)
 	assert_eq(
 		_storage.get_pending_save_file_name(),
-		source.file_name
+		source.storage_key
 	)
 	_storage.complete_next_save(ERR_FILE_CANT_WRITE)
 
@@ -1616,7 +1620,7 @@ func test_bootstrap_and_switch_target_save_failure_preserves_source() -> void:
 	)
 	assert_eq(
 		_storage.get_pending_save_file_name(),
-		target.file_name
+		target.storage_key
 	)
 	assert_eq(
 		_coordinator.get_active_profile_id(target.profile_id),
@@ -1682,7 +1686,7 @@ func test_switch_waits_for_source_generation_before_loading_target() -> void:
 	assert_true(source_save.is_completed())
 	assert_eq(
 		_storage.get_pending_load_file_name(),
-		target.file_name
+		target.storage_key
 	)
 	_storage.complete_next_load(
 		GFSaveProfileTransactionTestSupport.read_success(
@@ -1795,7 +1799,7 @@ func test_switch_target_load_dispose_ignores_late_document() -> void:
 	_profile_utility.tick(0.0)
 	assert_eq(
 		_storage.get_pending_load_file_name(),
-		target.file_name
+		target.storage_key
 	)
 
 	_coordinator.dispose()
@@ -2262,7 +2266,7 @@ func _activate_existing(profile: GFSaveProfile, payloads: Dictionary) -> void:
 	var operation: GFSaveProfileTransactionOperation = _coordinator.activate_profile(profile.profile_id)
 	_profile_utility.tick(0.0)
 	_storage.complete_load_for_file(
-		profile.file_name,
+		profile.storage_key,
 		GFSaveProfileTransactionTestSupport.read_success(GFSaveProfileTransactionTestSupport.make_document(profile, payloads))
 	)
 	assert_true(operation.is_completed())
@@ -2337,10 +2341,10 @@ func _complete_switch_recovery_failure(
 	_profile_utility.tick(0.0)
 	assert_eq(
 		_storage.get_pending_load_file_name(),
-		target.file_name
+		target.storage_key
 	)
 	_storage.complete_load_for_file(
-		target.file_name,
+		target.storage_key,
 		GFSaveProfileTransactionTestSupport.read_failure(
 			error_code,
 			"Injected switch recovery target failure.",
@@ -2360,10 +2364,10 @@ func _complete_switch_document_corruption(operation: GFSaveProfileTransactionOpe
 	_profile_utility.tick(0.0)
 	assert_eq(
 		_storage.get_pending_load_file_name(),
-		target.file_name
+		target.storage_key
 	)
 	_storage.complete_load_for_file(
-		target.file_name,
+		target.storage_key,
 		GFStorageReadResult.new().configure_success({ "malformed_save_document": true, })
 	)
 	assert_true(operation.is_completed())

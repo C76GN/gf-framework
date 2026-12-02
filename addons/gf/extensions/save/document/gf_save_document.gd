@@ -536,7 +536,11 @@ static func from_dict(data: Dictionary) -> GFSaveDocument:
 ## @since 12.0.0
 ## [br]
 ## @param read_result: 用来构造本文档的同次 Storage 读取；为空或已迁移时清除所有分区来源。
-func bind_storage_json_projection_for_framework(read_result: GFStorageReadResult) -> void:
+## [br]
+## @param native_sections: 已确认以原生表示交付的分区标识。
+## [br]
+## @schema native_sections: Dictionary，以分区名为键。
+func bind_storage_json_projection_for_framework(read_result: GFStorageReadResult, native_sections: Dictionary = {}) -> void:
 	var original_sections: Dictionary = {}
 	if (
 		read_result != null
@@ -547,10 +551,15 @@ func bind_storage_json_projection_for_framework(read_result: GFStorageReadResult
 	for section_id_value: Variant in _sections:
 		var section: GFSaveSection = _sections[section_id_value]
 		var section_id: String = String(section.get_section_id())
+		var native: bool = native_sections.has(section_id)
 		var original_value: Variant = original_sections.get(section_id)
 		var original: Dictionary = GFVariantData.as_dictionary(original_value)
-		if not original.has("payload") or original.get("payload") != section.get_payload():
-			section.bind_storage_json_projection_for_framework(null, [])
+		if not original.has("payload") or not section.matches_payload_for_framework(original.get("payload")):
+			section.bind_storage_json_projection_for_framework(
+				null,
+				[],
+				native or section.has_native_slot_payload_for_framework()
+			)
 			continue
 		section.bind_storage_json_projection_for_framework(
 			read_result,
@@ -559,7 +568,8 @@ func bind_storage_json_projection_for_framework(read_result: GFStorageReadResult
 				"sections",
 				section_id,
 				"payload",
-			]
+			],
+			native
 		)
 
 

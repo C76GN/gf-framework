@@ -6,6 +6,9 @@
 
 ### 🚀 新增特性 (Added)
 
+- 存档槽位支持文件和内存两种后端，共用文档校验与版本迁移。Profile 后端可独立提供异步读写和基于读取版本的恢复。[槽位](extensions/save-graph/serializers-slots.md) · [Profile](extensions/save-graph/save-profile-runtime.md)
+- 任务新增 `apply_event(event_id, amount)`，供回放或其他事件源直接提交整数进度。[任务进度](extensions/domain/quest-progress.md)
+
 - Data Batch 可在整数列上按成员位筛行、把命中行稳定地归入最早分组，并按各组配额选择排名靠前的行。支持脚本和可选 GF Native 后端。[数值选行](extensions/data-batch/index.md#numeric-row-selection)
 
 - 通知队列支持按 ID 更新等待或活动通知，保留队列位置、剩余时间和未指定的动作。展示器可订阅 `notification_updated`。[更新同一条通知](standard/utilities/runtime/debug-observability/support-notifications/notifications.md#更新同一条通知)
@@ -29,6 +32,15 @@
 
 ### 🐛 Bug 修复 (Fixed)
 
+- 受管 Profile 的写入全部停止后，即使后端无法确认最后一次写入是否提交，也可凭租约严格重读，恢复保存、切换和退出。[Profile 对账](extensions/save-graph/save-profile-transactions.md)
+- Storage 的 JSON 严格校验覆盖正文中的正负无穷值和小数，开启数值归一化后仍能读回带符号的无穷值。[存储完整性](standard/utilities/io/storage-snapshot/storage-utility.md)
+
+- Profile 后端在受理重试期间同步结算旧请求时，后续代次会等所有旧写入结束再提交。等待超过 `io_timeout_msec` 时，未提交的保存和相应的 flush 会返回明确的等待超时。[存档恢复](extensions/save-graph/save-profile-runtime.md)
+- 有活动任务时，强制销毁架构和正常异步关闭都会按所有者释放事件订阅，清理过程中不会再触发重复退订错误。[任务事件](extensions/domain/quest-progress.md)
+- JSON 槽位保存 Graph 属性中的字典与向量时，类型标记采用紧凑转义，普通规模的记录数组可在默认遍历预算内完整恢复。新建业务分区在内存、JSON 与 BINARY 槽位间转存时保留类型化键和字面标记。[槽位存档与恢复](extensions/save-graph/serializers-slots.md)
+- 修复旧 JSON 槽位在文档迁移仅调整字典键顺序后，读档成功但无法恢复节点属性的问题。作为键的嵌套字典也按内容匹配，经内存槽位中转仍能恢复原属性。[槽位存档与恢复](extensions/save-graph/serializers-slots.md)
+- JSON 和二进制槽位之间转存再应用场景时，属性保留类型化字典键、字面标记和真实引用，业务分区及元数据保留原生字典键。读取带有跨格式编码信息的新槽位需要更新文件适配器。文件槽位可通过 `recover_slot_document()` 从摘要缺失或损坏的槽位中取回通过目标 schema 校验的正文。[槽位存档与恢复](extensions/save-graph/serializers-slots.md)
+
 - `GFCapabilityContainer` 在进树前后均支持按需发现子能力。没有架构或非严格作用域未声明登记服务时，由发起查询的 Utility 登记。跨作用域或原登记服务卸载后，容器仍能向原服务注销子能力。显式重新登记会更新凭证，容器扫描保留现有凭证。[节点能力](extensions/capability/node-capabilities.md)
 - 修复关闭 `auto_register_children` 时接收者重新入树后查询不到原场景子能力的问题。显式注销的能力仍会被按需查询跳过。
 - 音频 Bank 的替换、卸载和清空现在先更新容量与挂载记录，再释放旧资源。释放回调取得的挂载令牌可以正常卸载。[Bank 挂载](standard/utilities/runtime/audio/backend-events.md)
@@ -47,6 +59,8 @@
 
 ### 🔧 API 变动说明 (API Changes)
 
+- Save 扩展升级至 `9.0.0`。Profile 使用 `storage_key` 和 `GFSaveProfileStore`，读取结果公开 `GFSaveStoreRead`。Domain 扩展升级至 `4.1.0`，增加直接提交任务事件的入口。
+
 - 投射物的运动策略按维度提供带类型的资源。2D 和 3D 可以独立使用绑定、发射和运动实现。场景能力容器通过 `GFCapabilityRegistry` 登记和注销子节点。[投射物](extensions/combat/projectiles.md) · [节点能力](extensions/capability/node-capabilities.md)
 
 - `GFSpatialCanvas2D.query_items_at()` 和 `select_point()` 新增可选参数 `world_radius`，可按世界单位扩大缩放画布上小手柄的点选范围。默认半径为 0。[点选容差示例](standard/input-flow/spatial-canvas-2d.md#pick-radius)
@@ -55,6 +69,8 @@
 - `GFSpatialCanvas2D` 新增 `resolve_wheel_zoom_target()`，返回输入路由结果和受画布约束的缩放目标。
 
 ### 📘 升级指南 (Migration Guide)
+
+- 将 Profile 脚本中的 `file_name` 改为 `storage_key`。既有资源中的文件名在读取时映射到同一标识，文件后端沿用旧档路径。独立服务改用 `setup(GFFileSaveProfileStore.new(storage))`。读取诊断改从 `GFSaveStoreRead` 获取状态和错误码，注册报告使用 `canonical_storage_key`。[Profile 迁移](extensions/save-graph/save-profile-runtime.md)
 
 - 将直线和追踪资源的脚本分别换为对应维度的 `GFLinearProjectileMotion2D`、`GFLinearProjectileMotion3D`、`GFHomingProjectileMotion2D` 或 `GFHomingProjectileMotion3D`，将原来的 `direction_2d` 或 `direction_3d` 值复制到 `direction`。自定义策略继承 `GFProjectileMotion2D` 或 `GFProjectileMotion3D`，实现 `_create_state()` 和 `_compute_intent()`。跨维度共用的旧资源需要分别创建。[运动策略](extensions/combat/projectiles.md)
 

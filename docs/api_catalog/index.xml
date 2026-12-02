@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<apiCatalog schemaVersion="3" name="GF Framework" sourceRoot="addons/gf" sourceDigest="73292007d1ede53a5b039f130033bd21f3233fdc31bd7945d1adf0022509db52" classCount="961" methodCount="8443" autoloadCount="1" autoloadMethodCount="65">
+<apiCatalog schemaVersion="3" name="GF Framework" sourceRoot="addons/gf" sourceDigest="388d6cec5c9eada5f2b9ac97568291af27906d7e0b4f2b4b2ebda93b85f86969" classCount="968" methodCount="8502" autoloadCount="1" autoloadMethodCount="65">
 	<module id="kernel" label="Kernel" classCount="79" methodCount="844" autoloadCount="1" autoloadMethodCount="65">
 		<class name="GFAccessGenerator" path="classes/GFAccessGenerator.xml" sourcePath="addons/gf/kernel/editor/gf_access_generator.gd" extends="RefCounted" />
 		<class name="GFArchitecture" path="classes/GFArchitecture.xml" sourcePath="addons/gf/kernel/core/gf_architecture.gd" extends="Object" />
@@ -804,7 +804,7 @@
 		<class name="GFDialogueResponse" path="classes/GFDialogueResponse.xml" sourcePath="addons/gf/extensions/dialogue/resources/gf_dialogue_response.gd" extends="Resource" />
 		<class name="GFDialogueRunner" path="classes/GFDialogueRunner.xml" sourcePath="addons/gf/extensions/dialogue/runtime/gf_dialogue_runner.gd" extends="RefCounted" />
 	</module>
-	<module id="extensions/domain" label="Domain" classCount="23" methodCount="242" autoloadCount="0" autoloadMethodCount="0">
+	<module id="extensions/domain" label="Domain" classCount="23" methodCount="243" autoloadCount="0" autoloadMethodCount="0">
 		<class name="GFAttributeSet" path="classes/GFAttributeSet.xml" sourcePath="addons/gf/extensions/domain/attributes/gf_attribute_set.gd" extends="Resource" />
 		<class name="GFDerivedAttributeRule" path="classes/GFDerivedAttributeRule.xml" sourcePath="addons/gf/extensions/domain/attributes/gf_derived_attribute_rule.gd" extends="Resource" />
 		<class name="GFEquipmentSet" path="classes/GFEquipmentSet.xml" sourcePath="addons/gf/extensions/domain/equipment/gf_equipment_set.gd" extends="Resource" />
@@ -913,7 +913,9 @@
 		<class name="GFGravityField3D" path="classes/GFGravityField3D.xml" sourcePath="addons/gf/extensions/physics/nodes/gf_gravity_field_3d.gd" extends="Node3D" />
 		<class name="GFGravityProbe3D" path="classes/GFGravityProbe3D.xml" sourcePath="addons/gf/extensions/physics/nodes/gf_gravity_probe_3d.gd" extends="Node3D" />
 	</module>
-	<module id="extensions/save" label="Save" classCount="54" methodCount="445" autoloadCount="0" autoloadMethodCount="0">
+	<module id="extensions/save" label="Save" classCount="61" methodCount="503" autoloadCount="0" autoloadMethodCount="0">
+		<class name="GFFileSaveProfileStore" path="classes/GFFileSaveProfileStore.xml" sourcePath="addons/gf/extensions/save/profile/gf_file_save_profile_store.gd" extends="GFSaveProfileStore" />
+		<class name="GFMemorySaveSlotStore" path="classes/GFMemorySaveSlotStore.xml" sourcePath="addons/gf/extensions/save/slots/gf_memory_save_slot_store.gd" extends="GFSaveSlotStore" />
 		<class name="GFNodeAnimationPlayerSerializer" path="classes/GFNodeAnimationPlayerSerializer.xml" sourcePath="addons/gf/extensions/save/serializers/gf_node_animation_player_serializer.gd" extends="GFNodeSerializer" />
 		<class name="GFNodeAudioStreamPlayerSerializer" path="classes/GFNodeAudioStreamPlayerSerializer.xml" sourcePath="addons/gf/extensions/save/serializers/gf_node_audio_stream_player_serializer.gd" extends="GFNodeSerializer" />
 		<class name="GFNodeCanvasItemSerializer" path="classes/GFNodeCanvasItemSerializer.xml" sourcePath="addons/gf/extensions/save/serializers/gf_node_canvas_item_serializer.gd" extends="GFNodeSerializer" />
@@ -937,6 +939,7 @@
 		<class name="GFSaveMigrationResult" path="classes/GFSaveMigrationResult.xml" sourcePath="addons/gf/extensions/save/document/gf_save_migration_result.gd" extends="RefCounted" />
 		<class name="GFSaveMigrationStep" path="classes/GFSaveMigrationStep.xml" sourcePath="addons/gf/extensions/save/document/gf_save_migration_step.gd" extends="Resource" />
 		<class name="GFSavePayloadPolicy" path="classes/GFSavePayloadPolicy.xml" sourcePath="addons/gf/extensions/save/document/gf_save_payload_policy.gd" extends="Resource" />
+		<class name="GFSavePersistenceOperation" path="classes/GFSavePersistenceOperation.xml" sourcePath="addons/gf/extensions/save/profile/gf_save_persistence_operation.gd" extends="RefCounted" />
 		<class name="GFSavePipelineContext" path="classes/GFSavePipelineContext.xml" sourcePath="addons/gf/extensions/save/pipeline/gf_save_pipeline_context.gd" extends="RefCounted" />
 		<class name="GFSavePipelineEvent" path="classes/GFSavePipelineEvent.xml" sourcePath="addons/gf/extensions/save/pipeline/gf_save_pipeline_event.gd" extends="RefCounted" />
 		<class name="GFSavePipelineStep" path="classes/GFSavePipelineStep.xml" sourcePath="addons/gf/extensions/save/pipeline/gf_save_pipeline_step.gd" extends="Resource" />
@@ -948,10 +951,12 @@
 		<class name="GFSaveProfileRecoveryLease" path="classes/GFSaveProfileRecoveryLease.xml" sourcePath="addons/gf/extensions/save/profile/gf_save_profile_recovery_lease.gd" extends="RefCounted" />
 		<class name="GFSaveProfileRequest" path="classes/GFSaveProfileRequest.xml" sourcePath="addons/gf/extensions/save/profile/gf_save_profile_request.gd" extends="RefCounted" />
 		<class name="GFSaveProfileResult" path="classes/GFSaveProfileResult.xml" sourcePath="addons/gf/extensions/save/profile/gf_save_profile_result.gd" extends="RefCounted" />
+		<class name="GFSaveProfileStore" path="classes/GFSaveProfileStore.xml" sourcePath="addons/gf/extensions/save/profile/gf_save_profile_store.gd" extends="GFUtility" />
 		<class name="GFSaveProfileTransactionCoordinator" path="classes/GFSaveProfileTransactionCoordinator.xml" sourcePath="addons/gf/extensions/save/profile/gf_save_profile_transaction_coordinator.gd" extends="GFUtility" />
 		<class name="GFSaveProfileTransactionOperation" path="classes/GFSaveProfileTransactionOperation.xml" sourcePath="addons/gf/extensions/save/profile/gf_save_profile_transaction_operation.gd" extends="RefCounted" />
 		<class name="GFSaveProfileTransactionResult" path="classes/GFSaveProfileTransactionResult.xml" sourcePath="addons/gf/extensions/save/profile/gf_save_profile_transaction_result.gd" extends="RefCounted" />
 		<class name="GFSaveProfileUtility" path="classes/GFSaveProfileUtility.xml" sourcePath="addons/gf/extensions/save/profile/gf_save_profile_utility.gd" extends="GFUtility" />
+		<class name="GFSaveProfileWrite" path="classes/GFSaveProfileWrite.xml" sourcePath="addons/gf/extensions/save/profile/gf_save_profile_write.gd" extends="RefCounted" />
 		<class name="GFSaveRecoveryPolicy" path="classes/GFSaveRecoveryPolicy.xml" sourcePath="addons/gf/extensions/save/profile/gf_save_recovery_policy.gd" extends="Resource" />
 		<class name="GFSaveRollbackFailure" path="classes/GFSaveRollbackFailure.xml" sourcePath="addons/gf/extensions/save/profile/gf_save_rollback_failure.gd" extends="RefCounted" />
 		<class name="GFSaveScope" path="classes/GFSaveScope.xml" sourcePath="addons/gf/extensions/save/core/gf_save_scope.gd" extends="Node" />
@@ -962,9 +967,11 @@
 		<class name="GFSaveSectionSnapshotOperation" path="classes/GFSaveSectionSnapshotOperation.xml" sourcePath="addons/gf/extensions/save/profile/gf_save_section_snapshot_operation.gd" extends="RefCounted" />
 		<class name="GFSaveSlotCard" path="classes/GFSaveSlotCard.xml" sourcePath="addons/gf/extensions/save/slots/gf_save_slot_card.gd" extends="Resource" />
 		<class name="GFSaveSlotMetadata" path="classes/GFSaveSlotMetadata.xml" sourcePath="addons/gf/extensions/save/slots/gf_save_slot_metadata.gd" extends="Resource" />
-		<class name="GFSaveSlotStorageAdapter" path="classes/GFSaveSlotStorageAdapter.xml" sourcePath="addons/gf/extensions/save/slots/gf_save_slot_storage_adapter.gd" extends="Resource" />
+		<class name="GFSaveSlotStorageAdapter" path="classes/GFSaveSlotStorageAdapter.xml" sourcePath="addons/gf/extensions/save/slots/gf_save_slot_storage_adapter.gd" extends="GFSaveSlotStore" />
+		<class name="GFSaveSlotStore" path="classes/GFSaveSlotStore.xml" sourcePath="addons/gf/extensions/save/slots/gf_save_slot_store.gd" extends="Resource" />
 		<class name="GFSaveSlotWorkflow" path="classes/GFSaveSlotWorkflow.xml" sourcePath="addons/gf/extensions/save/slots/gf_save_slot_workflow.gd" extends="Resource" />
 		<class name="GFSaveSource" path="classes/GFSaveSource.xml" sourcePath="addons/gf/extensions/save/core/gf_save_source.gd" extends="Node" />
+		<class name="GFSaveStoreRead" path="classes/GFSaveStoreRead.xml" sourcePath="addons/gf/extensions/save/document/gf_save_store_read.gd" extends="RefCounted" />
 		<class name="GFSaveSyncProjection" path="classes/GFSaveSyncProjection.xml" sourcePath="addons/gf/extensions/save/sync/gf_save_sync_projection.gd" extends="RefCounted" />
 		<class name="GFSaveSyncUtility" path="classes/GFSaveSyncUtility.xml" sourcePath="addons/gf/extensions/save/sync/gf_save_sync_utility.gd" extends="GFUtility" />
 		<class name="GFSaveTransactionParticipant" path="classes/GFSaveTransactionParticipant.xml" sourcePath="addons/gf/extensions/save/pipeline/gf_save_transaction_participant.gd" extends="Resource" />

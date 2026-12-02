@@ -74,6 +74,11 @@ const JSON_SAFE_INTEGER_MAX: int = 9_007_199_254_740_991
 ## @api framework_internal
 const JSON_SAFE_INTEGER_MIN: int = -9_007_199_254_740_991
 
+## 原生字典中完整类型标记的转义前缀。每次解码只移除一层，保留其字面结构。
+## [br]
+## @api private
+const _LITERAL_MARKER_PREFIX: String = "Literal/"
+
 ## 非有限浮点数类型标记使用的类型名。
 ## [br]
 ## @api private
@@ -579,7 +584,205 @@ static func array_to_color(value: Variant, fallback: Color = Color.WHITE) -> Col
 	)
 
 
+# --- 框架内部方法 ---
+
+## 将已确认的原生值写入 JSON。普通文本键字典保持可读，类型化键和字面编码标记使用条目包装。
+## [br]
+## @api framework_internal
+## [br]
+## @since unreleased
+## [br]
+## @param value: 已通过持久化准入的原生值。
+## [br]
+## @schema value: 原生 Variant 标量或无环值树。
+## [br]
+## @return: 有界编码结果。
+## [br]
+## @schema return: Dictionary，包含 ok 以及 value 或 error。
+static func encode_native_json_for_framework(value: Variant) -> Dictionary:
+	return variant_to_json_compatible_result(
+		value,
+		{ "_native_dictionaries": true }
+	)
+
+
+## 展开已校验的 JSON 字典的外层键，保留各字段的原始编码，供属性来源定位和补入默认值使用。
+## [br]
+## @api framework_internal
+## [br]
+## @since unreleased
+## [br]
+## @param value: 来自同次完整 JSON 读取的只读节点。
+## [br]
+## @schema value: 已校验的 JSON 兼容树。
+## [br]
+## @return: 字典的外层键值映射，输入不适用时返回空结果。
+## [br]
+## @schema return: 成功时包含 ok 和 value，value 的嵌套子树只读。
+static func project_json_dictionary_for_framework(value: Variant) -> Dictionary:
+	if not value is Dictionary:
+		return {}
+	var dictionary: Dictionary = value
+	if not _has_codec_marker_identity(dictionary):
+		return { "ok": true, "value": dictionary }
+	var marker: Dictionary = dictionary[JSON_MARKER_KEY]
+	var type_name: String = GFVariantData.get_option_string(marker, JSON_TYPE_KEY)
+	if type_name.begins_with(_LITERAL_MARKER_PREFIX):
+		var literal: Dictionary = marker.duplicate()
+		literal[JSON_TYPE_KEY] = type_name.trim_prefix(_LITERAL_MARKER_PREFIX)
+		return {
+			"ok": true,
+			"value": { JSON_MARKER_KEY: literal },
+		}
+	if type_name != "Dictionary":
+		return { "ok": true, "value": dictionary }
+	var projected: Dictionary = {}
+	for entry_value: Variant in GFVariantData.as_array(marker.get(JSON_VALUE_KEY)):
+		var entry: Dictionary = GFVariantData.as_dictionary(entry_value)
+		var decoded_key: Dictionary = json_compatible_to_variant_result(entry.get("key"))
+		if not GFResultDictionary.is_ok(decoded_key):
+			return {}
+		projected[decoded_key.get("value")] = entry.get("value")
+	return { "ok": true, "value": projected }
+
+
+## 按 Storage 的交付策略将接近下取整值的有限浮点数转为整数。
+## [br]
+## @api framework_internal
+## [br]
+## @since unreleased
+## [br]
+## @param value: JSON 解析器交付的浮点数。
+## [br]
+## @return: 归一化的 int，或原始 float。
+## [br]
+## @schema return: Variant，满足归一化条件时为 int，其余值为 float。
+static func normalize_json_float_for_framework(value: float) -> Variant:
+	if is_finite(value) and is_equal_approx(
+		value,
+		floorf(value)
+	):
+		return int(value)
+	return value
+
+
+## 对照完成有界 JSON 解码的值与交付值。数字归一化只作用于值，字典键保留精确类型。
+## [br]
+## @api framework_internal
+## [br]
+## @since unreleased
+## [br]
+## @param decoded: 已通过 json_compatible_to_variant_result 的无环值。
+## [br]
+## @param delivered: 对应的原生值。
+## [br]
+## @param normalize_numbers: JSON 交付允许值按 Storage 策略归一化。传 false 时精确比较标量表示和容器类型声明。
+## [br]
+## @schema decoded: 由严格 JSON 解码交付的 Variant 树。
+## [br]
+## @schema delivered: 同一位置的持久化 Variant 树。
+## [br]
+## @return: 结构、键和标量均相同或只发生 JSON 数字归一化时为 true。
+static func matches_json_delivery_for_framework(
+	decoded: Variant,
+	delivered: Variant,
+	normalize_numbers: bool = true
+) -> bool:
+	if decoded is Dictionary and delivered is Dictionary:
+		var fields: Dictionary = decoded
+		var current: Dictionary = delivered
+		if (
+			fields.size() != current.size()
+			or (
+				not normalize_numbers
+				and not fields.is_same_typed(current)
+			)
+		):
+			return false
+		return _matches_dictionary_entries(
+			fields,
+			current,
+			normalize_numbers
+		)
+	if decoded is Array and delivered is Array:
+		var items: Array = decoded
+		var current_items: Array = delivered
+		if (
+			items.size() != current_items.size()
+			or (
+				not normalize_numbers
+				and not items.is_same_typed(current_items)
+			)
+		):
+			return false
+		for index: int in range(items.size()):
+			if not matches_json_delivery_for_framework(
+				items[index],
+				current_items[index],
+				normalize_numbers
+			):
+				return false
+		return true
+	if (
+		normalize_numbers
+		and decoded is float
+		and delivered is int
+	):
+		var number: float = decoded
+		var normalized: Variant = normalize_json_float_for_framework(number)
+		return normalized is int and GFVariantData.values_equal(normalized, delivered)
+	if typeof(decoded) != typeof(delivered) or not GFVariantData.values_equal(decoded, delivered):
+		return false
+	return normalize_numbers or var_to_bytes(decoded) == var_to_bytes(delivered)
+
+
 # --- 私有/辅助方法 ---
+
+## 匹配每个键的实际类型与对应值。容器键内的字典换序可能改变 Godot 哈希，需要在剩余条目中配对。
+## [br]
+## @api private
+static func _matches_dictionary_entries(
+	fields: Dictionary,
+	current: Dictionary,
+	normalize_numbers: bool
+) -> bool:
+	var remaining: Dictionary = {}
+	for key: Variant in current:
+		remaining[key] = key
+	for key: Variant in fields:
+		if remaining.has(key):
+			var actual: Variant = remaining[key]
+			if matches_json_delivery_for_framework(
+				key,
+				actual,
+				false
+			) and matches_json_delivery_for_framework(
+				fields[key],
+				current[actual],
+				normalize_numbers
+			):
+				var _erased: bool = remaining.erase(actual)
+				continue
+		if not (key is Dictionary or key is Array):
+			return false
+		var matched: Variant = null
+		for candidate: Variant in remaining:
+			if matches_json_delivery_for_framework(
+				key,
+				candidate,
+				false
+			) and matches_json_delivery_for_framework(
+				fields[key],
+				current[candidate],
+				normalize_numbers
+			):
+				matched = candidate
+				break
+		if matched == null:
+			return false
+		var _removed: bool = remaining.erase(matched)
+	return true
+
 
 ## 递归把 JSON 兼容值还原为 Variant；按选项解码类型标记并检测循环和遍历限制。
 ## [br]
@@ -1040,12 +1243,15 @@ static func _variant_to_json_compatible(
 		TYPE_INT:
 			var int_value: int = _number_to_int(value)
 			if (
-				GFVariantData.get_option_bool(
-					options,
-					"encode_unsafe_ints",
-					true
+				GFVariantData.get_option_bool(options, "_compound_key")
+				or (
+					GFVariantData.get_option_bool(
+						options,
+						"encode_unsafe_ints",
+						true
+					)
+					and _is_unsafe_json_integer(int_value)
 				)
-				and _is_unsafe_json_integer(int_value)
 			):
 				return _make_json_typed_value(
 					"Int64",
@@ -1344,11 +1550,37 @@ static func _dictionary_to_json_compatible(
 	depth: int,
 	traversal_state: Dictionary
 ) -> Variant:
-	if GFVariantData.get_option_bool(
+	var use_entries: bool = GFVariantData.get_option_bool(
 		options,
 		"encode_dictionary_keys",
 		false
-	):
+	)
+	if GFVariantData.get_option_bool(options, "_compound_key"):
+		use_entries = true
+	elif GFVariantData.get_option_bool(options, "_native_dictionaries"):
+		var text_keys: bool = _has_only_string_keys(value)
+		var codec_marker: bool = _has_codec_marker_identity(value)
+		use_entries = (
+			not text_keys
+			or codec_marker
+			or _has_reserved_marker_shape(value)
+		)
+		if text_keys and codec_marker:
+			var marker: Dictionary = value[JSON_MARKER_KEY]
+			if _is_complete_marker_envelope(marker) and _has_only_string_keys(marker):
+				var encoded: Variant = _variant_to_json_compatible(
+					marker,
+					options,
+					visited,
+					depth + 1,
+					traversal_state
+				)
+				if not encoded is Dictionary:
+					return null
+				var literal: Dictionary = encoded
+				literal[JSON_TYPE_KEY] = _LITERAL_MARKER_PREFIX + GFVariantData.get_option_string(marker, JSON_TYPE_KEY)
+				return { JSON_MARKER_KEY: literal }
+	if use_entries:
 		return _make_json_typed_value(
 			"Dictionary",
 			_dictionary_entries_to_json_compatible(
@@ -1401,6 +1633,16 @@ static func _dictionary_to_json_compatible(
 	return result
 
 
+## 判断原生键是否都可以直接作为 JSON 对象成员名。
+## [br]
+## @api private
+static func _has_only_string_keys(value: Dictionary) -> bool:
+	for key: Variant in value:
+		if not key is String:
+			return false
+	return true
+
+
 ## 将字典各键值编码成带 key 与 value 字段的条目数组。
 ## [br]
 ## @api private
@@ -1437,7 +1679,7 @@ static func _dictionary_entries_to_json_compatible(
 	return entries
 
 
-## 将整数键编码为 Int64 类型标记，其余键走普通 JSON 兼容转换。
+## 将整数键编码为 Int64。复合键内的整数类型和字典条目次序也参与 Godot 查找。
 ## [br]
 ## @api private
 ## [br]
@@ -1455,6 +1697,15 @@ static func _dictionary_key_to_json_compatible(
 			"Int64",
 			str(_number_to_int(key))
 		)
+	if (
+		(
+			key is Array
+			or key is Dictionary
+		)
+		and not GFVariantData.get_option_bool(options, "_compound_key")
+	):
+		options = options.duplicate()
+		options["_compound_key"] = true
 	return _variant_to_json_compatible(
 		key,
 		options,
@@ -1716,6 +1967,24 @@ static func _json_typed_value_to_variant(
 		return null
 
 	var type_name: String = GFVariantData.get_option_string(marker, JSON_TYPE_KEY)
+	if type_name.begins_with(_LITERAL_MARKER_PREFIX):
+		if require_complete and not _consume_collection_items(
+			value.size(),
+			traversal_state
+		):
+			return _make_traversal_limit_fallback(options)
+		var restored: Variant = _json_compatible_to_variant(
+			marker,
+			options,
+			visited,
+			depth + 1,
+			traversal_state
+		)
+		if not restored is Dictionary:
+			return null
+		var literal: Dictionary = restored
+		literal[JSON_TYPE_KEY] = type_name.trim_prefix(_LITERAL_MARKER_PREFIX)
+		return { JSON_MARKER_KEY: literal }
 	var raw_value: Variant = GFVariantData.get_option_value(marker, JSON_VALUE_KEY)
 	# Fixed component shapes belong to one Variant node. Only original collection
 	# entries contribute to the collection budget; their closed shapes are validated below.

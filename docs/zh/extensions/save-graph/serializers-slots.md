@@ -17,7 +17,17 @@ SaveGraph 的默认节点序列化器按节点类型拆分，覆盖常见场景�
 
 通过 `GFSaveGraphUtility.save_scope()` / `load_scope()`，或 `GFSaveSlotStorageAdapter.save_slot()` / `load_slot()` 后把 Document/Section 交给 Graph 应用时，默认 JSON 属性片段仍只解释一次类型与引用编码；嵌套 Godot 值、类型化字典键，以及形似 `__gf_variant__` / `__gf_reference__` 的字面 Dictionary 都保留原义。Binary 与直接应用编码片段使用相同的属性白名单和引用恢复策略，不会因为兼容已解码值而接受任意原生对象。
 
-槽位读取保留的原始输入来源只随 Document/Section 对象副本共享，不进入 `to_dict()` / `from_dict()` 或异步 worker 协议。迁移后 payload 已改变的 section 不消费旧输入；迁移应为属性重新构建完整编码，随后按严格 apply 合同恢复。metadata 及其他 Source 的原生类型不受此属性兼容路径影响。完整文档读取示例见 [采集、应用与存储闭环](runtime-flow.md)。
+槽位读取保留的原始输入来源只随 Document/Section 对象副本共享，不进入 `to_dict()` / `from_dict()` 或异步 worker 协议。文档迁移只调整 Dictionary 键的插入顺序时，旧 JSON 槽位仍可用原始编码恢复节点属性。即使这个 Dictionary 自身是另一个映射的键，键和对应值也能配对。若迁移调整了 Array 的元素次序、修改了值，或改变了键、值及容器的类型声明，则需为该分区的属性重新构建完整编码。[采集、应用与存储闭环](runtime-flow.md)
+
+从文件槽位读取的文档可以在 JSON、BINARY 和内存槽位之间转存。例如，先用 JSON 适配器的 `load_slot()` 取得文档，再将 `get_document()` 交给 BINARY 适配器的 `save_slot()`。重新打开二进制槽位后即可应用场景，也可以再次写回 JSON。普通业务分区、自定义 Source 和元数据继续得到原生 Variant。属性中的类型化字典键、字面标记与真实引用分别按采集时的含义恢复，Resource 仍须通过白名单。
+
+`GFSaveSection.configure()` 接受原生 Variant。例如，把包含整数键、向量键和字面 `__gf_variant__` 字典的业务分区直接写入 JSON，或经内存、BINARY 中转，得到的键和字面字典含义一致。如果业务代码已经手工编码某个值，希望读回 `Vector2` 等原生类型，可以先调用 `GFVariantJsonCodec.json_compatible_to_variant_result()`，确认 `ok` 后将 `value` 传给分区。Graph 属性片段由对应的节点序列化器解释。已有 JSON 槽位沿用文件记录的编码方式。
+
+JSON 文件用 `_gf_slot_native_sections_v1` 记录原生分区。文本键可直接阅读，非字符串键使用类型化条目。完整的字面 Variant 标记只在已有的类型名上增加一层转义，包含大量字典与向量的属性可在原 JSON 遍历预算内保存和恢复。普通业务值沿用目标 Storage 的 JSON 数字读取策略。应用属性时使用原始编码，因此同一字典可以同时保留整数键和与它十分接近的浮点键。二进制文件在原生值和原始 JSON 表示有差异的分区上用 `_gf_slot_json_sections_v1` 保存原编码。两个物理字段都随正文和摘要一起提交，受校验和及字节上限约束。读取新编码需要更新文件适配器和 Variant JSON codec。
+
+来源失效或整组编码超出 JSON 遍历预算时，`save_slot()` 返回 `ERR_INVALID_DATA` 并保留目标槽位。编码与原生分区不符时，普通读取和显式恢复均返回 `ERR_FILE_CORRUPT`。应用前的 Pipeline Step 可以改写个别属性，同一序列化器中的其他属性仍按各自的原始编码恢复。
+
+业务版本升级可使用 `GFSaveMigrationRegistry` 在逻辑文档上迁移分区。直接提升底层 `GFStorageUtility.save_version` 时，JSON 槽位按分区对照迁移前后实际交付的值，二进制槽位核对分区摘要。仅补入默认字段时，两种格式都能继续使用已有编码。底层迁移改写了带编码的二进制分区时，应为受影响的属性重新生成完整编码，并移除该分区的物理编码记录。保留过时记录会使读取返回 `ERR_INVALID_DATA`。
 
 如果只需要在场景树里声明属性白名单，可以直接使用 `GFPersistPropertiesSource`。它是 `GFSaveSource` 的薄封装，内部仍使用 `GFNodePropertySerializer`，默认目标是父节点，也可以通过继承的 `target_node_path` 指向其他节点。
 
@@ -90,15 +100,19 @@ slot_store.save_slot(workflow.active_slot_index, document, metadata.to_dict())
 var cards := workflow.build_cards_from_slot_store(slot_store, [1, 2, 3])
 ```
 
-`GFSaveSlotStorageAdapter` 位于 Save 扩展包内，是推荐的通用槽位持久化入口。`save_slot()` 只接受通过校验的 `GFSaveDocument`，并要求 metadata 中已有的 schema 身份与文档一致；数据文件和元数据文件通过 `GFStorageUtility.save_data_group()` 同事务提交。`build_slot_file_plan()` 可在未 setup Storage 时预检 `{index}`、原样满足 `portable-ascii-v1` 的 logical identity 和 data/metadata 冲突，不会替调用方规范化别名。`load_slot()` 返回 `GFSaveDocumentReadResult`，把底层存储结果、迁移结果、最终校验报告和错误分开，不用空字典表达失败；`load_slot()`、`load_slot_metadata()` 与 `list_slots()` 都拒绝 Storage 明确标记为完整性无效的内容。
+槽位用例依赖 `GFSaveSlotStore`。它统一校验 `GFSaveDocument` 与摘要的 schema，生成更新时间，并在读取时按目标 schema 迁移。文件存储使用 `GFSaveSlotStorageAdapter.new().setup(storage)`，临时会话可使用 `GFMemorySaveSlotStore.new()`。两个实现均支持保存、读取、枚举和删除，可直接交给 `GFSaveSlotWorkflow` 构建卡片。
+
+文件实现用 `GFStorageUtility.save_data_group()` 一次提交正文和摘要，沿用现有的文件名模板与存档编码。只有一侧存在时，列表跳过该槽位。若剩余文件可正常读取，读档返回损坏。若文件来自未来版本、迁移失败或自身损坏，读档保留该文件的错误原因。两侧均缺失时返回缺档。`build_slot_file_plan()` 可以在配置 Storage 前预检模板。`load_slot()` 返回 `GFSaveDocumentReadResult`。调用 `get_storage_result()` 可以查看后端的读取状态，调用 `get_migration_result()` 和 `get_validation_report()` 可以定位文档迁移或校验失败的原因。
 
 ```gdscript
-var loaded := slot_store.load_slot(active_slot, schema, migration_registry)
+var loaded: GFSaveDocumentReadResult = slot_store.load_slot(active_slot, schema, migration_registry)
 if not loaded.is_successful():
 	push_error(loaded.get_error())
 	return
 var restored_document := loaded.get_document()
 ```
+
+摘要缺失或内容损坏、玩家需要抢救正文时，调用文件适配器的 `recover_slot_document(active_slot, schema, migration_registry)`。它按当前 Storage 的完整性设置接受正文，再检查文档结构和目标版本。迁移结果只返回到内存，导出时可用 `save_slot()` 将文档另存到其他槽位。Storage 仍会先完成或回滚未决事务。文件归属校验失败、摘要来自未来版本、超过读取预算或发生 I/O 错误时，恢复入口返回原错误。
 
 Adapter 不定义业务字段、模块注册表、迁移内容或 UI 文案。裸 Dictionary 载荷不再被槽位入口接受；项目应先把旧聚合字典拆成稳定 section，再显式确定文档和 section 初始版本。
 

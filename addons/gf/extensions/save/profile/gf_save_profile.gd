@@ -30,12 +30,12 @@ extends Resource
 ## @since 10.0.0
 @export var schema_id: StringName = &""
 
-## `GFStorageUtility` 管理的相对文件名。
+## `GFSaveProfileStore` 解析的持久化标识，文件实现使用既有相对路径。
 ## [br]
 ## @api public
 ## [br]
-## @since 10.0.0
-@export var file_name: String = ""
+## @since unreleased
+@export var storage_key: String = ""
 
 ## 当前文档 schema 版本。
 ## [br]
@@ -82,6 +82,19 @@ extends Resource
 @export var preserved_sections: PackedStringArray = PackedStringArray()
 
 
+# --- Godot 生命周期方法 ---
+
+## 读取既有 .tres 定义中保存的相对文件名，后续序列化使用 storage_key。
+## [br]
+## @api private
+func _set(property: StringName, value: Variant) -> bool:
+	if property != &"file_name" or not value is String:
+		return false
+	if storage_key.is_empty():
+		storage_key = value
+	return true
+
+
 # --- 公共方法 ---
 
 ## 校验 profile、恢复政策和全部 provider。
@@ -109,12 +122,12 @@ func validate_profile() -> Dictionary:
 			"Schema id must be empty or trimmed.",
 			"schema_id"
 		)
-	if file_name.is_empty() or file_name != file_name.strip_edges():
+	if storage_key.is_empty() or storage_key != storage_key.strip_edges():
 		_append_issue(
 			report,
-			&"invalid_file_name",
-			"Profile file name must be non-empty and trimmed.",
-			"file_name"
+			&"invalid_storage_key",
+			"Profile storage key must be non-empty and trimmed.",
+			"storage_key"
 		)
 	if schema_version <= 0:
 		_append_issue(
@@ -200,7 +213,7 @@ func validate_profile() -> Dictionary:
 			"next_actions": {
 				"invalid_profile_id": "Assign one stable non-empty trimmed runtime profile id.",
 				"invalid_schema_id": "Use an empty schema id or one stable trimmed schema id.",
-				"invalid_file_name": "Assign one owned storage-relative file name.",
+				"invalid_storage_key": "Assign one unique store key.",
 				"invalid_schema_version": "Use a positive current document version.",
 				"missing_providers": "Register at least one section owner.",
 				"missing_provider": "Remove null entries or provide a valid provider.",

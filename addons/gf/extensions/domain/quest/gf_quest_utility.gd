@@ -112,6 +112,11 @@ const STATUS_CANCELLED: StringName = &"cancelled"
 ## @api public
 const STATUS_FAILED: StringName = &"failed"
 
+## 负责 GF 总线的订阅、解码和对称释放。
+## [br]
+## @api private
+const _EVENT_BRIDGE = preload("res://addons/gf/extensions/domain/quest/gf_quest_event_bridge.gd")
+
 ## 饱和整数加法使用的有符号 64 位上界。
 ## [br]
 ## @api private
@@ -138,10 +143,10 @@ var _quests: Dictionary = {}
 var _event_to_quests: Dictionary = {}
 
 # 已注册的事件处理器：event_id -> Callable。
-## 按事件 ID 保存已注册的 simple event 监听器。
+## 保留当前任务服务拥有的总线订阅，按原始作用域注销。
 ## [br]
 ## @api private
-var _event_handlers: Dictionary = {}
+var _event_bridge: _EVENT_BRIDGE = _EVENT_BRIDGE.new()
 
 ## 最新已注册定义；已接取状态另外持有冻结版本。
 ## [br]
@@ -537,11 +542,46 @@ func get_quest_tree_report(root_quest_id: StringName) -> Dictionary:
 ## [br]
 ## @param amount: 本次增加的进度值。
 func emit_quest_event(event_id: StringName, amount: int) -> void:
-	var arch: GFArchitecture = _get_arch()
-	if arch != null:
-		arch.send_simple_event(event_id, amount)
-	else:
-		_on_quest_event_triggered(amount, event_id)
+	if not _event_bridge.publish_for_framework(
+		_get_architecture_or_null(),
+		event_id,
+		amount
+	):
+		apply_event(event_id, amount)
+
+
+## 直接推进订阅此事件的活动任务，适用于回放、无总线会话及其他事件来源。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param event_id: 任务定义所监听的事件标识。
+## [br]
+## @param amount: 进度增量，负值由各任务规则决定。
+func apply_event(event_id: StringName, amount: int) -> void:
+	if _disposed or not _event_to_quests.has(event_id):
+		return
+	var list: Array = _get_event_quest_list(event_id).duplicate()
+	var epoch: int = _epoch
+	for quest_id_variant: Variant in list:
+		if epoch != _epoch:
+			return
+		var data: _QuestData = _get_quest_data(GFVariantData.to_string_name(quest_id_variant))
+		if (
+			not _is_current_active_quest(data)
+			or (
+				amount < 0
+				and not data._definition.allows_negative()
+			)
+		):
+			continue
+		data._current_count = mini(
+			_add_int_saturated(data._current_count, amount),
+			data._target_count
+		)
+		data._metric_available = true
+		_publish_progress(data)
 
 
 ## 查询任务是否已经完成。
@@ -834,7 +874,7 @@ func restore_snapshot(snapshot: Dictionary) -> bool:
 			data._acceptance_conditions = previous._acceptance_conditions.duplicate()
 			data._completion_blockers = previous._completion_blockers.duplicate()
 	_epoch += 1
-	_unregister_all_event_handlers()
+	_event_bridge.clear_for_framework()
 	_event_to_quests.clear()
 	_pending_progress.clear()
 	_query_to_quests.clear()
@@ -1036,7 +1076,7 @@ static func _data_validation_report(
 func _clear_runtime() -> void:
 	_epoch += 1
 	_pending_progress.clear()
-	_unregister_all_event_handlers()
+	_event_bridge.clear_for_framework()
 	_quests.clear()
 	_definitions.clear()
 	_event_to_quests.clear()
@@ -1256,57 +1296,6 @@ func _link_candidate_tree(candidates: Dictionary, record_paths: Dictionary) -> D
 	return _validation_report()
 
 
-## 为事件创建并注册一个绑定该事件 ID 的任务监听器。
-## [br]
-## @api private
-func _register_event_handler(event_id: StringName) -> void:
-	var arch: GFArchitecture = _get_arch()
-	if arch == null:
-		return
-
-	var event_handler: GFEventListener = GFEventListener.from_callable(
-		Callable(self, "_on_quest_event_triggered").bind(event_id),
-		1,
-		"quest_event"
-	)
-	_event_handlers[event_id] = event_handler
-	register_simple_event(event_id, event_handler)
-
-
-## 注销指定事件的监听器并从注册表移除。
-## [br]
-## @api private
-func _unregister_event_handler(event_id: StringName) -> void:
-	if not _event_handlers.has(event_id):
-		return
-
-	var arch: GFArchitecture = _get_arch()
-	if arch != null:
-		var event_handler: GFEventListener = _get_event_handler(event_id)
-		unregister_simple_event(event_id, event_handler)
-	_erase_dictionary_key(_event_handlers, event_id)
-
-
-## 注销已注册的全部事件监听器并清空监听器表。
-## [br]
-## @api private
-func _unregister_all_event_handlers() -> void:
-	var arch: GFArchitecture = _get_arch()
-	if arch != null:
-		for event_id: StringName in _event_handlers:
-			var event_handler: GFEventListener = _get_event_handler(event_id)
-			unregister_simple_event(event_id, event_handler)
-
-	_event_handlers.clear()
-
-
-## 返回工具当前关联的 GFArchitecture。
-## [br]
-## @api private
-func _get_arch() -> GFArchitecture:
-	return _get_architecture_or_null()
-
-
 ## 将两个整数相加，并在有符号 64 位边界处饱和。
 ## [br]
 ## @api private
@@ -1350,7 +1339,12 @@ func _attach_quest_to_event(data: _QuestData) -> void:
 	var should_register_handler: bool = not _event_to_quests.has(data._event_id)
 	var list: Array = _ensure_event_quest_list(data._event_id)
 	if should_register_handler:
-		_register_event_handler(data._event_id)
+		_event_bridge.subscribe_for_framework(
+			_get_architecture_or_null(),
+			self,
+			data._event_id,
+			apply_event
+		)
 	if not list.has(data._quest_id):
 		list.append(data._quest_id)
 
@@ -1374,7 +1368,7 @@ func _detach_quest_from_event(data: _QuestData) -> void:
 	list.erase(data._quest_id)
 	if list.is_empty():
 		_erase_dictionary_key(_event_to_quests, data._event_id)
-		_unregister_event_handler(data._event_id)
+		_event_bridge.unsubscribe_for_framework(data._event_id)
 
 
 ## 资格与阻塞条件均成立后提交唯一终态，回调重入不能完成旧记录。
@@ -1582,17 +1576,6 @@ func _is_current_active_quest(data: _QuestData) -> bool:
 	return _is_current_quest_in_status(data, STATUS_ACTIVE)
 
 
-## 从事件监听器表读取并收窄指定事件的 GFEventListener。
-## [br]
-## @api private
-func _get_event_handler(event_id: StringName) -> GFEventListener:
-	var value: Variant = GFVariantData.get_option_value(_event_handlers, event_id)
-	if value is GFEventListener:
-		var listener: GFEventListener = value
-		return listener
-	return null
-
-
 ## 获取指定事件的任务列表；映射缺失时返回空数组。
 ## [br]
 ## @api private
@@ -1645,43 +1628,6 @@ func _variant_to_quest_data(value: Variant) -> _QuestData:
 	if value is _QuestData:
 		return value
 	return null
-
-
-# --- 信号处理函数 ---
-
-## 累计事件仅接受 int 或单层 amount:int；非法 payload 不产生进度。
-## [br]
-## @api private
-func _on_quest_event_triggered(payload: Variant, event_id: StringName) -> void:
-	if not _event_to_quests.has(event_id):
-		return
-	var amount_value: Variant = payload
-	if payload is Dictionary:
-		var record: Dictionary = payload
-		amount_value = record.get("amount")
-	if not amount_value is int:
-		return
-	var amount: int = amount_value
-	var list: Array = _get_event_quest_list(event_id).duplicate()
-	var epoch: int = _epoch
-	for quest_id_variant: Variant in list:
-		if epoch != _epoch:
-			return
-		var data: _QuestData = _get_quest_data(GFVariantData.to_string_name(quest_id_variant))
-		if (
-			not _is_current_active_quest(data)
-			or (
-				amount < 0
-				and not data._definition.allows_negative()
-			)
-		):
-			continue
-		data._current_count = mini(
-			_add_int_saturated(data._current_count, amount),
-			data._target_count
-		)
-		data._metric_available = true
-		_publish_progress(data)
 
 
 # --- 内部类 ---

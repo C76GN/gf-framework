@@ -50,11 +50,11 @@ var _status: StringName = STATUS_FAILED
 ## [br]
 var _document: GFSaveDocument = null
 
-## 底层存储读取结果。
+## 存档读取观察。
 ## [br]
 ## @api private
 ## [br]
-var _storage_result: GFStorageReadResult = null
+var _storage_result: GFSaveStoreRead = null
 
 ## 本次读取关联的迁移结果。
 ## [br]
@@ -127,15 +127,15 @@ func get_document() -> GFSaveDocument:
 	return _document.duplicate_document() if _document != null else null
 
 
-## 获取底层存储读取结果副本。
+## 获取后端在本次读取时交付的存档观察。
 ## [br]
 ## @api public
 ## [br]
 ## @since 9.0.0
 ## [br]
 ## @return 底层结果；尚未进入存储读取时可为 null。
-func get_storage_result() -> GFStorageReadResult:
-	return _storage_result.duplicate_result() if _storage_result != null else null
+func get_storage_result() -> GFSaveStoreRead:
+	return _storage_result
 
 
 ## 获取迁移结果副本。
@@ -241,7 +241,7 @@ func duplicate_result() -> GFSaveDocumentReadResult:
 ## [br]
 ## @param document: 成功时保存副本的文档；失败时不暴露文档。
 ## [br]
-## @param storage_result: 可空的底层读取结果，存在时复制保存。
+## @param storage_result: 可空的后端读取观察，保留该次观察的身份。
 ## [br]
 ## @param migration_result: 可空的迁移结果，存在时复制保存。
 ## [br]
@@ -255,7 +255,7 @@ func duplicate_result() -> GFSaveDocumentReadResult:
 func _gf_configure(
 	status: StringName,
 	document: GFSaveDocument,
-	storage_result: GFStorageReadResult,
+	storage_result: GFSaveStoreRead,
 	migration_result: GFSaveMigrationResult,
 	validation_report: Dictionary,
 	error_code: Error,
@@ -263,7 +263,7 @@ func _gf_configure(
 ) -> void:
 	_status = status if status in [STATUS_LOADED, STATUS_MIGRATED] else STATUS_FAILED
 	_document = document.duplicate_document() if _status != STATUS_FAILED and document != null else null
-	_storage_result = storage_result.duplicate_result() if storage_result != null else null
+	_storage_result = storage_result
 	_migration_result = migration_result.duplicate_result() if migration_result != null else null
 	_validation_report = validation_report.duplicate(true)
 	_error_code = OK if _status != STATUS_FAILED else error_code

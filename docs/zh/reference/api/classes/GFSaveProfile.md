@@ -17,7 +17,7 @@
 |---|---|---|
 | 属性 | [`profile_id`](#member-gfsaveprofile-properties-profile_id) | `var profile_id: StringName = &""` |
 | 属性 | [`schema_id`](#member-gfsaveprofile-properties-schema_id) | `var schema_id: StringName = &""` |
-| 属性 | [`file_name`](#member-gfsaveprofile-properties-file_name) | `var file_name: String = ""` |
+| 属性 | [`storage_key`](#member-gfsaveprofile-properties-storage_key) | `var storage_key: String = ""` |
 | 属性 | [`schema_version`](#member-gfsaveprofile-properties-schema_version) | `var schema_version: int = 1` |
 | 属性 | [`providers`](#member-gfsaveprofile-properties-providers) | `var providers: Array[GFSaveSectionProvider] = []` |
 | 属性 | [`recovery_policy`](#member-gfsaveprofile-properties-recovery_policy) | `var recovery_policy: GFSaveRecoveryPolicy = GFSaveRecoveryPolicy.new()` |
@@ -60,19 +60,19 @@ var schema_id: StringName = &""
 
 稳定文档 schema ID；为空时使用 `profile_id`。 将它与运行时 ID 分离后，同一文档定义可用于多个槽位或存储目标。
 
-<a id="member-gfsaveprofile-properties-file_name"></a>
+<a id="member-gfsaveprofile-properties-storage_key"></a>
 
-### `file_name`
+### `storage_key`
 
 - API：`public`
-- 首次版本：`10.0.0`
+- 首次版本：`unreleased`
 
 ```gdscript
 @export
-var file_name: String = ""
+var storage_key: String = ""
 ```
 
-`GFStorageUtility` 管理的相对文件名。
+`GFSaveProfileStore` 解析的持久化标识，文件实现使用既有相对路径。
 
 <a id="member-gfsaveprofile-properties-schema_version"></a>
 

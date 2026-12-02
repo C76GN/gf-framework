@@ -141,9 +141,11 @@ func get_active_slot_id() -> StringName:
 	return get_slot_id_for_index(active_slot_index)
 
 
-## 获取当前 GFStorageUtility 整数槽位。
+## 获取当前存档后端的整数槽位。
 ## [br]
 ## @api public
+## [br]
+## @since 1.23.0
 ## [br]
 ## @return 整数槽位。
 func get_active_storage_slot_id() -> int:
@@ -325,7 +327,7 @@ func build_cards_for_indices(indices: Array, summaries: Array = []) -> Array[GFS
 	return result
 
 
-## 从 GFSaveSlotStorageAdapter 读取摘要并构建卡片。
+## 从 GFSaveSlotStore 读取摘要并构建卡片。
 ## [br]
 ## @api public
 ## [br]
@@ -338,7 +340,7 @@ func build_cards_for_indices(indices: Array, summaries: Array = []) -> Array[GFS
 ## @return 卡片列表。
 ## [br]
 ## @schema indices: Array，元素为可转换为 int 的槽位索引。
-func build_cards_from_slot_store(slot_store: GFSaveSlotStorageAdapter, indices: Array = []) -> Array[GFSaveSlotCard]:
+func build_cards_from_slot_store(slot_store: GFSaveSlotStore, indices: Array = []) -> Array[GFSaveSlotCard]:
 	if slot_store == null:
 		return []
 

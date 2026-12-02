@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFSaveSlotStorageAdapter" path="addons/gf/extensions/save/slots/gf_save_slot_storage_adapter.gd" module="extensions/save" extends="Resource" classDigest="8cda592c6fc4fc9c473627c57028b88d2ab053560b213e9348f270846fdfa17c">
-	<description>GFSaveSlotStorageAdapter: Save 扩展的通用槽位存储适配器。
+<class name="GFSaveSlotStorageAdapter" path="addons/gf/extensions/save/slots/gf_save_slot_storage_adapter.gd" module="extensions/save" extends="GFSaveSlotStore" classDigest="7d63016d57dc1c50e0052ec9f9d70544a09a75b24023794a1659a54388f1fc02">
+	<description>GFSaveSlotStorageAdapter: 使用 GFStorageUtility 的槽位文件适配器。
 把逻辑槽位索引映射到可配置的数据/元数据文件名，并通过 GFStorageUtility
 的通用字典事务 API 完成持久化。该类不定义项目存档字段，也不绑定 UI。</description>
 	<tags>
@@ -67,23 +67,18 @@
 				<tag name="since">8.0.0</tag>
 			</tags>
 		</member>
-		<member kind="method" name="set_clock">
-			<signature>func set_clock(clock: GFClock) -&gt; bool:</signature>
-			<description>设置缺省元数据时间戳使用的墙上时钟。</description>
+		<member kind="method" name="recover_slot_document">
+			<signature>func recover_slot_document( slot_index: int, target_schema: GFSaveDocumentSchema, migrations: GFSaveMigrationRegistry = null, context: Dictionary = {} ) -&gt; GFSaveDocumentReadResult:</signature>
+			<description>在摘要缺失或损坏时读取可恢复的正文。沿用 Storage 的事务恢复和目标 schema 校验，只返回文档。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="param">clock: 新时钟。</tag>
-				<tag name="return">时钟合法并完成设置时返回 true。</tag>
-				<tag name="since">9.0.0</tag>
-			</tags>
-		</member>
-		<member kind="method" name="get_clock">
-			<signature>func get_clock() -&gt; GFClock:</signature>
-			<description>获取缺省元数据时间戳使用的时钟。</description>
-			<tags>
-				<tag name="api">public</tag>
-				<tag name="return">当前时钟。</tag>
-				<tag name="since">9.0.0</tag>
+				<tag name="param">slot_index: 槽位索引。</tag>
+				<tag name="param">target_schema: 必须提供的项目目标 schema。</tag>
+				<tag name="param">migrations: 可选迁移注册表，迁移仅作用于返回的文档。</tag>
+				<tag name="param">context: 传给迁移步骤的临时上下文。</tag>
+				<tag name="return">正文的读取结果。其他存储错误和不受支持的版本保留原诊断。</tag>
+				<tag name="schema">context: Dictionary，由调用方定义。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="get_data_file_name">
@@ -118,72 +113,77 @@
 				<tag name="since">11.0.0</tag>
 			</tags>
 		</member>
-		<member kind="method" name="save_slot">
-			<signature>func save_slot( slot_index: int, document: GFSaveDocument, metadata: Dictionary = {} ) -&gt; Error:</signature>
-			<description>保存版本化槽位文档和元数据。</description>
+		<member kind="method" name="_accept_slot">
+			<signature>func _accept_slot(slot_index: int, operation: String) -&gt; bool:</signature>
+			<description>检查后端是否就绪并接受当前槽位。</description>
 			<tags>
-				<tag name="api">public</tag>
-				<tag name="param">slot_index: 槽位索引；必须大于等于 0。</tag>
-				<tag name="param">document: 项目聚合后的版本化存档文档。</tag>
-				<tag name="param">metadata: 槽位摘要元数据。</tag>
-				<tag name="return">Godot 的 `Error` 结果码。</tag>
-				<tag name="schema">metadata: Dictionary，通常来自 GFSaveSlotMetadata.to_dict()。</tag>
-				<tag name="since">8.0.0</tag>
-			</tags>
-		</member>
-		<member kind="method" name="load_slot">
-			<signature>func load_slot( slot_index: int, target_schema: GFSaveDocumentSchema = null, migrations: GFSaveMigrationRegistry = null, context: Dictionary = {} ) -&gt; GFSaveDocumentReadResult:</signature>
-			<description>读取、迁移并校验槽位文档。</description>
-			<tags>
-				<tag name="api">public</tag>
+				<tag name="api">protected</tag>
 				<tag name="param">slot_index: 槽位索引。</tag>
-				<tag name="param">target_schema: 可选目标 schema；提供后要求最终版本完全匹配。</tag>
-				<tag name="param">migrations: 可选迁移注册表；旧版本文档需要迁移时必须提供。</tag>
-				<tag name="param">context: 项目定义的迁移上下文。</tag>
-				<tag name="return">强类型读取结果。</tag>
-				<tag name="schema">context: Dictionary with caller-defined ephemeral migration data.</tag>
-				<tag name="since">8.0.0</tag>
+				<tag name="param">operation: 调用入口，用于诊断。</tag>
+				<tag name="return">是否可访问。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
-		<member kind="method" name="load_slot_metadata">
-			<signature>func load_slot_metadata(slot_index: int) -&gt; Dictionary:</signature>
-			<description>读取槽位元数据。</description>
+		<member kind="method" name="_commit_slot">
+			<signature>func _commit_slot( slot_index: int, document: GFSaveDocument, metadata: Dictionary ) -&gt; Error:</signature>
+			<description>以一次提交发布正文和摘要，失败时保留上一份完整记录。</description>
 			<tags>
-				<tag name="api">public</tag>
+				<tag name="api">protected</tag>
 				<tag name="param">slot_index: 槽位索引。</tag>
-				<tag name="return">槽位元数据；读取失败时为空字典。</tag>
-				<tag name="schema">return: Dictionary，通常兼容 GFSaveSlotMetadata.to_dict()。</tag>
-				<tag name="since">8.0.0</tag>
+				<tag name="param">document: 已验证的版本化正文。</tag>
+				<tag name="param">metadata: 已验证的摘要。</tag>
+				<tag name="return">提交结果。</tag>
+				<tag name="schema">metadata: 含槽位、模式和更新时间的摘要。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
-		<member kind="method" name="has_slot">
-			<signature>func has_slot(slot_index: int) -&gt; bool:</signature>
-			<description>检查槽位是否同时具备数据和元数据文件。</description>
+		<member kind="method" name="_read_document">
+			<signature>func _read_document(slot_index: int) -&gt; GFSaveStoreRead:</signature>
+			<description>读取槽位正文并报告缺失和损坏。</description>
 			<tags>
-				<tag name="api">public</tag>
+				<tag name="api">protected</tag>
 				<tag name="param">slot_index: 槽位索引。</tag>
-				<tag name="return">同时存在数据和元数据时返回 true。</tag>
-				<tag name="since">8.0.0</tag>
+				<tag name="return">读取观察。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
-		<member kind="method" name="delete_slot">
-			<signature>func delete_slot(slot_index: int) -&gt; Error:</signature>
-			<description>删除槽位数据和元数据文件。</description>
+		<member kind="method" name="_read_metadata">
+			<signature>func _read_metadata(slot_index: int) -&gt; GFSaveStoreRead:</signature>
+			<description>读取槽位摘要并报告缺失和损坏。</description>
 			<tags>
-				<tag name="api">public</tag>
+				<tag name="api">protected</tag>
 				<tag name="param">slot_index: 槽位索引。</tag>
-				<tag name="return">两个文件都成功删除时返回 OK；任一文件缺失时返回 ERR_FILE_NOT_FOUND。</tag>
-				<tag name="since">8.0.0</tag>
+				<tag name="return">读取观察。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
-		<member kind="method" name="list_slots">
-			<signature>func list_slots() -&gt; Array[Dictionary]:</signature>
-			<description>枚举现有槽位摘要。</description>
+		<member kind="method" name="_contains_slot">
+			<signature>func _contains_slot(slot_index: int) -&gt; bool:</signature>
+			<description>检查正文与摘要是否齐全。</description>
 			<tags>
-				<tag name="api">public</tag>
-				<tag name="return">槽位摘要数组。</tag>
-				<tag name="schema">return: Array[Dictionary]，每项包含 slot_index、slot_id、metadata，以及来自 metadata.updated_at_unix 的领域更新时间 modified_time: int；它不是文件系统 mtime。</tag>
-				<tag name="since">8.0.0</tag>
+				<tag name="api">protected</tag>
+				<tag name="param">slot_index: 槽位索引。</tag>
+				<tag name="return">完整记录存在时为 true。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="_remove_slot">
+			<signature>func _remove_slot(slot_index: int) -&gt; Error:</signature>
+			<description>删除完整记录，报告缺失或残缺的槽位。</description>
+			<tags>
+				<tag name="api">protected</tag>
+				<tag name="param">slot_index: 槽位索引。</tag>
+				<tag name="return">删除结果。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="_list_indices">
+			<signature>func _list_indices() -&gt; Array[int]:</signature>
+			<description>枚举正文和摘要均存在的槽位，每个索引只出现一次。</description>
+			<tags>
+				<tag name="api">protected</tag>
+				<tag name="return">完整槽位的索引。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 	</methods>

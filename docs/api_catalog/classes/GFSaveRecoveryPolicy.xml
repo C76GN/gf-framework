@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFSaveRecoveryPolicy" path="addons/gf/extensions/save/profile/gf_save_recovery_policy.gd" module="extensions/save" extends="Resource" classDigest="81ed1b0e5aabc1396cc6df4077ead5b43ca5dd9d5ddec10a072f8bceae75689c">
+<class name="GFSaveRecoveryPolicy" path="addons/gf/extensions/save/profile/gf_save_recovery_policy.gd" module="extensions/save" extends="Resource" classDigest="1d5a1601a150315cbe8b319534999a943f205666dbb5c8e8b70f0472d76d10d5">
 	<description>GFSaveRecoveryPolicy: Save Profile 的显式恢复与有界重试政策。
 缺失和损坏数据默认失败；项目必须显式选择保留当前内存状态。
 重试只接受列出的临时错误，并受有限延迟序列约束。</description>
@@ -73,9 +73,9 @@
 		</member>
 		<member kind="property" name="io_timeout_msec" decorators="@export_range(1, 2_147_483_647, 1)">
 			<signature>var io_timeout_msec: int = 30_000</signature>
-			<description>单次底层 IO 的最大等待时间，单位毫秒。
+			<description>单次底层 IO 的最大等待时间，也是新一代保存准备好后等待旧写入的上限，单位毫秒。
 超时后读取可安全失败；写入因无法取消而进入 outcome-unknown，策略仍可选择
-使用同一不可变文档重试。</description>
+使用同一不可变文档重试。等待旧写入超时的保存尚未提交，返回 busy 和 ERR_TIMEOUT。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="since">10.0.0</tag>

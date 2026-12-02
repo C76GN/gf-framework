@@ -34,6 +34,8 @@ quest.emit_quest_event(&"material_collected", 3)
 var progress: float = quest.get_quest_progress(&"collect_material")
 ```
 
+回放或其他事件源可以直接调用 `quest.apply_event(event_id, amount)` 推进当前服务中的任务。这个入口只接收整数增量。需要其他监听者也收到事件时使用 `emit_quest_event()`。
+
 注册到 Architecture 后也可用 `Gf.send_simple_event()` 输入累计进度。事件只接受 int 或单层 `{ "amount": int }`；浮点数、嵌套字典、缺少 amount 和其他载荷不产生进度，不再默认加一。`emit_quest_event()` 要求明确提供 amount。负增量默认忽略，需要时在定义中设置 `allow_negative: true`。累计加法在 int64 边界饱和，累计值最高保留到目标；公开进度比例始终在 0..1。
 
 定义 ID 和计数指标 ID 必须非空、无首尾空白且不超过256字符。目标是非负整数；零目标的累计自动任务接取后立即完成，查询任务仍需要可用样本。定义和接取信息只接受有界原生纯数据，不持有对象或回调。

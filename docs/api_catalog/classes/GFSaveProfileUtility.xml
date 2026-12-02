@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFSaveProfileUtility" path="addons/gf/extensions/save/profile/gf_save_profile_utility.gd" module="extensions/save" extends="GFUtility" classDigest="72dc60571d8eed2cc20d83853a24f6240b7522c444f72fee39664859582e65fd">
+<class name="GFSaveProfileUtility" path="addons/gf/extensions/save/profile/gf_save_profile_utility.gd" module="extensions/save" extends="GFUtility" classDigest="767dbbbb378a4b158139b3b6420eabc8bf11e0517fcb57f487677b48f0a67cd4">
 	<description>GFSaveProfileUtility: 多 section 存档的异步协调器。
 每个 profile 只串行推进一个当前 IO；超时后无法取消的写入会 detached 保留路径所有权。
 连续保存通过 generation 合并为最新后续写入；读取在保存屏障后执行，并在主线程完成迁移、校验和 provider 事务化应用。</description>
@@ -154,10 +154,10 @@
 			<signature>func get_required_utilities() -&gt; Array[Script]:</signature>
 			<description>声明架构模式下必须显式注册的 Storage 依赖。
 `setup()` 仍可用于 standalone 测试与非 Architecture 所有权场景；进入 Architecture
-生命周期时不会因此绕过 GFStorageUtility 的显式注册要求。</description>
+生命周期时不会因此绕过 GFSaveProfileStore 的显式注册要求。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="return">仅包含 GFStorageUtility 的依赖声明。</tag>
+				<tag name="return">仅包含 GFSaveProfileStore 的依赖声明。</tag>
 				<tag name="since">11.0.0</tag>
 			</tags>
 		</member>
@@ -201,11 +201,11 @@
 			</tags>
 		</member>
 		<member kind="method" name="setup">
-			<signature>func setup(storage: GFStorageUtility, clock: GFClock = null) -&gt; GFSaveProfileUtility:</signature>
+			<signature>func setup(storage: GFSaveProfileStore, clock: GFClock = null) -&gt; GFSaveProfileUtility:</signature>
 			<description>显式注入底层存储和可选时钟。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="param">storage: 底层事务存储工具。</tag>
+				<tag name="param">storage: 负责规范标识、读写与恢复授权的 Profile 存储后端。</tag>
 				<tag name="param">clock: 可选单调时钟；为空时保留当前时钟。</tag>
 				<tag name="return">当前 Utility；准入关闭、参数无效、已释放、处于不安全回调或已有 profile 时返回 null。</tag>
 				<tag name="since">10.0.0</tag>
@@ -218,8 +218,8 @@
 				<tag name="api">public</tag>
 				<tag name="param">profile: profile 声明和 section providers。</tag>
 				<tag name="param">migrations: 该 profile 的迁移注册表。</tag>
-				<tag name="return">包含 registered、规范文件名和全部校验问题的结构化报告。</tag>
-				<tag name="schema">return: GFValidationReportDictionary-compatible report with registered, profile_id, schema_id, canonical_file_name, issues, counts, summary, and next_actions.</tag>
+				<tag name="return">包含 registered、规范存储标识和全部校验问题的结构化报告。</tag>
+				<tag name="schema">return: GFValidationReportDictionary-compatible report with registered, profile_id, schema_id, canonical_storage_key, issues, counts, summary, and next_actions.</tag>
 				<tag name="since">10.0.0</tag>
 			</tags>
 		</member>
@@ -249,7 +249,7 @@
 		<member kind="method" name="load_profile">
 			<signature>func load_profile( profile_id: StringName, context: Dictionary = {}, metadata: Dictionary = {} ) -&gt; GFSaveProfileOperation:</signature>
 			<description>请求异步读取、迁移、校验并应用 profile。
-调用时捕获当前 generation 作为写入屏障；相关保存失败时读取不会静默读取旧文件。</description>
+捕获调用时的写入屏障。受管对账成功后从已采用的持久化状态读取，新的保存会建立下一道屏障。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">profile_id: profile ID。</tag>
@@ -263,7 +263,7 @@
 		</member>
 		<member kind="method" name="flush_profile">
 			<signature>func flush_profile(profile_id: StringName, metadata: Dictionary = {}) -&gt; GFSaveProfileOperation:</signature>
-			<description>等待调用时可见的最新 generation 持久化。</description>
+			<description>等待调用时的写入屏障。严格对账成功后，屏障回到最近确认写入的代次，原未知保存仍保留其终态。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">profile_id: profile ID。</tag>

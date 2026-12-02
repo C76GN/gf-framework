@@ -18,14 +18,14 @@
 | Data Batch | 8 | 60 | [Data Batch](#module-extensions-data_batch) |
 | Decision | 8 | 111 | [Decision](#module-extensions-decision) |
 | Dialogue | 5 | 75 | [Dialogue](#module-extensions-dialogue) |
-| Domain | 23 | 367 | [Domain](#module-extensions-domain) |
+| Domain | 23 | 368 | [Domain](#module-extensions-domain) |
 | Feedback | 8 | 141 | [Feedback](#module-extensions-feedback) |
 | Flow | 9 | 129 | [Flow](#module-extensions-flow) |
 | Interaction | 6 | 82 | [Interaction](#module-extensions-interaction) |
 | Extensions / Layered Sprite | 4 | 46 | [Extensions / Layered Sprite](#module-extensions-layered_sprite) |
 | Network | 41 | 641 | [Network](#module-extensions-network) |
 | Physics | 4 | 50 | [Physics](#module-extensions-physics) |
-| Save | 54 | 687 | [Save](#module-extensions-save) |
+| Save | 61 | 751 | [Save](#module-extensions-save) |
 | Turn Based | 5 | 50 | [Turn Based](#module-extensions-turn_based) |
 | Tools | 28 | 242 | [Tools](#module-tools) |
 
@@ -901,7 +901,7 @@
 | 类 | 类别 | 继承 | 成员 | 源文件 |
 |---|---|---|---:|---|
 | [`GFLevelUtility`](GFLevelUtility.md#gflevelutility) | 运行时服务 (`runtime_service`) | `GFUtility` | 29 | `addons/gf/extensions/domain/level/gf_level_utility.gd` |
-| [`GFQuestUtility`](GFQuestUtility.md#gfquestutility) | 运行时服务 (`runtime_service`) | `GFUtility` | 43 | `addons/gf/extensions/domain/quest/gf_quest_utility.gd` |
+| [`GFQuestUtility`](GFQuestUtility.md#gfquestutility) | 运行时服务 (`runtime_service`) | `GFUtility` | 44 | `addons/gf/extensions/domain/quest/gf_quest_utility.gd` |
 | [`GFDerivedAttributeRule`](GFDerivedAttributeRule.md#gfderivedattributerule) | 资源定义 (`resource_definition`) | `Resource` | 15 | `addons/gf/extensions/domain/attributes/gf_derived_attribute_rule.gd` |
 | [`GFEquipmentSlot`](GFEquipmentSlot.md#gfequipmentslot) | 资源定义 (`resource_definition`) | `Resource` | 8 | `addons/gf/extensions/domain/equipment/gf_equipment_slot.gd` |
 | [`GFInventoryItemDefinition`](GFInventoryItemDefinition.md#gfinventoryitemdefinition) | 资源定义 (`resource_definition`) | `Resource` | 20 | `addons/gf/extensions/domain/inventory/gf_inventory_item_definition.gd` |
@@ -1044,12 +1044,14 @@
 
 | 类 | 类别 | 继承 | 成员 | 源文件 |
 |---|---|---|---:|---|
+| [`GFFileSaveProfileStore`](GFFileSaveProfileStore.md#gffilesaveprofilestore) | 运行时服务 (`runtime_service`) | `GFSaveProfileStore` | 9 | `addons/gf/extensions/save/profile/gf_file_save_profile_store.gd` |
+| [`GFMemorySaveSlotStore`](GFMemorySaveSlotStore.md#gfmemorysaveslotstore) | 运行时服务 (`runtime_service`) | `GFSaveSlotStore` | 6 | `addons/gf/extensions/save/slots/gf_memory_save_slot_store.gd` |
 | [`GFNodeSerializerRegistry`](GFNodeSerializerRegistry.md#gfnodeserializerregistry) | 运行时服务 (`runtime_service`) | `RefCounted` | 7 | `addons/gf/extensions/save/serializers/gf_node_serializer_registry.gd` |
 | [`GFSaveGraphUtility`](GFSaveGraphUtility.md#gfsavegraphutility) | 运行时服务 (`runtime_service`) | `GFUtility` | 30 | `addons/gf/extensions/save/graph/gf_save_graph_utility.gd` |
 | [`GFSaveMigrationRegistry`](GFSaveMigrationRegistry.md#gfsavemigrationregistry) | 运行时服务 (`runtime_service`) | `RefCounted` | 7 | `addons/gf/extensions/save/document/gf_save_migration_registry.gd` |
 | [`GFSaveProfileTransactionCoordinator`](GFSaveProfileTransactionCoordinator.md#gfsaveprofiletransactioncoordinator) | 运行时服务 (`runtime_service`) | `GFUtility` | 27 | `addons/gf/extensions/save/profile/gf_save_profile_transaction_coordinator.gd` |
 | [`GFSaveProfileUtility`](GFSaveProfileUtility.md#gfsaveprofileutility) | 运行时服务 (`runtime_service`) | `GFUtility` | 28 | `addons/gf/extensions/save/profile/gf_save_profile_utility.gd` |
-| [`GFSaveSlotStorageAdapter`](GFSaveSlotStorageAdapter.md#gfsaveslotstorageadapter) | 运行时服务 (`runtime_service`) | `Resource` | 17 | `addons/gf/extensions/save/slots/gf_save_slot_storage_adapter.gd` |
+| [`GFSaveSlotStorageAdapter`](GFSaveSlotStorageAdapter.md#gfsaveslotstorageadapter) | 运行时服务 (`runtime_service`) | `GFSaveSlotStore` | 17 | `addons/gf/extensions/save/slots/gf_save_slot_storage_adapter.gd` |
 | [`GFSaveSyncUtility`](GFSaveSyncUtility.md#gfsavesyncutility) | 运行时服务 (`runtime_service`) | `GFUtility` | 11 | `addons/gf/extensions/save/sync/gf_save_sync_utility.gd` |
 | [`GFNodeSerializer`](GFNodeSerializer.md#gfnodeserializer) | 协议与扩展点 (`protocol`) | `Resource` | 16 | `addons/gf/extensions/save/serializers/gf_node_serializer.gd` |
 | [`GFPersistPropertiesSource`](GFPersistPropertiesSource.md#gfpersistpropertiessource) | 协议与扩展点 (`protocol`) | `GFSaveSource` | 6 | `addons/gf/extensions/save/core/gf_persist_properties_source.gd` |
@@ -1057,8 +1059,10 @@
 | [`GFSaveEntityFactory`](GFSaveEntityFactory.md#gfsaveentityfactory) | 协议与扩展点 (`protocol`) | `Resource` | 5 | `addons/gf/extensions/save/core/gf_save_entity_factory.gd` |
 | [`GFSaveMigrationStep`](GFSaveMigrationStep.md#gfsavemigrationstep) | 协议与扩展点 (`protocol`) | `Resource` | 10 | `addons/gf/extensions/save/document/gf_save_migration_step.gd` |
 | [`GFSavePipelineStep`](GFSavePipelineStep.md#gfsavepipelinestep) | 协议与扩展点 (`protocol`) | `Resource` | 6 | `addons/gf/extensions/save/pipeline/gf_save_pipeline_step.gd` |
+| [`GFSaveProfileStore`](GFSaveProfileStore.md#gfsaveprofilestore) | 协议与扩展点 (`protocol`) | `GFUtility` | 6 | `addons/gf/extensions/save/profile/gf_save_profile_store.gd` |
 | [`GFSaveScope`](GFSaveScope.md#gfsavescope) | 协议与扩展点 (`protocol`) | `Node` | 18 | `addons/gf/extensions/save/core/gf_save_scope.gd` |
 | [`GFSaveSectionProvider`](GFSaveSectionProvider.md#gfsavesectionprovider) | 协议与扩展点 (`protocol`) | `Resource` | 18 | `addons/gf/extensions/save/profile/gf_save_section_provider.gd` |
+| [`GFSaveSlotStore`](GFSaveSlotStore.md#gfsaveslotstore) | 协议与扩展点 (`protocol`) | `Resource` | 16 | `addons/gf/extensions/save/slots/gf_save_slot_store.gd` |
 | [`GFSaveSource`](GFSaveSource.md#gfsavesource) | 协议与扩展点 (`protocol`) | `Node` | 19 | `addons/gf/extensions/save/core/gf_save_source.gd` |
 | [`GFSaveSyncProjection`](GFSaveSyncProjection.md#gfsavesyncprojection) | 协议与扩展点 (`protocol`) | `RefCounted` | 4 | `addons/gf/extensions/save/sync/gf_save_sync_projection.gd` |
 | [`GFSaveTransactionParticipant`](GFSaveTransactionParticipant.md#gfsavetransactionparticipant) | 协议与扩展点 (`protocol`) | `Resource` | 8 | `addons/gf/extensions/save/pipeline/gf_save_transaction_participant.gd` |
@@ -1076,6 +1080,7 @@
 | [`GFSaveProfile`](GFSaveProfile.md#gfsaveprofile) | 资源定义 (`resource_definition`) | `Resource` | 14 | `addons/gf/extensions/save/profile/gf_save_profile.gd` |
 | [`GFSaveRecoveryPolicy`](GFSaveRecoveryPolicy.md#gfsaverecoverypolicy) | 资源定义 (`resource_definition`) | `Resource` | 10 | `addons/gf/extensions/save/profile/gf_save_recovery_policy.gd` |
 | [`GFSaveSlotWorkflow`](GFSaveSlotWorkflow.md#gfsaveslotworkflow) | 资源定义 (`resource_definition`) | `Resource` | 21 | `addons/gf/extensions/save/slots/gf_save_slot_workflow.gd` |
+| [`GFSavePersistenceOperation`](GFSavePersistenceOperation.md#gfsavepersistenceoperation) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 16 | `addons/gf/extensions/save/profile/gf_save_persistence_operation.gd` |
 | [`GFSaveProfileMutationRequest`](GFSaveProfileMutationRequest.md#gfsaveprofilemutationrequest) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 5 | `addons/gf/extensions/save/profile/gf_save_profile_mutation_request.gd` |
 | [`GFSaveProfileOperation`](GFSaveProfileOperation.md#gfsaveprofileoperation) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 12 | `addons/gf/extensions/save/profile/gf_save_profile_operation.gd` |
 | [`GFSaveProfileReconcileLease`](GFSaveProfileReconcileLease.md#gfsaveprofilereconcilelease) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 22 | `addons/gf/extensions/save/profile/gf_save_profile_reconcile_lease.gd` |
@@ -1083,6 +1088,7 @@
 | [`GFSaveProfileRecoveryLease`](GFSaveProfileRecoveryLease.md#gfsaveprofilerecoverylease) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 17 | `addons/gf/extensions/save/profile/gf_save_profile_recovery_lease.gd` |
 | [`GFSaveProfileRequest`](GFSaveProfileRequest.md#gfsaveprofilerequest) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 2 | `addons/gf/extensions/save/profile/gf_save_profile_request.gd` |
 | [`GFSaveProfileTransactionOperation`](GFSaveProfileTransactionOperation.md#gfsaveprofiletransactionoperation) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 18 | `addons/gf/extensions/save/profile/gf_save_profile_transaction_operation.gd` |
+| [`GFSaveProfileWrite`](GFSaveProfileWrite.md#gfsaveprofilewrite) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 3 | `addons/gf/extensions/save/profile/gf_save_profile_write.gd` |
 | [`GFSaveSectionMutation`](GFSaveSectionMutation.md#gfsavesectionmutation) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 8 | `addons/gf/extensions/save/profile/gf_save_section_mutation.gd` |
 | [`GFSaveSectionSnapshot`](GFSaveSectionSnapshot.md#gfsavesectionsnapshot) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 8 | `addons/gf/extensions/save/profile/gf_save_section_snapshot.gd` |
 | [`GFSaveSectionSnapshotOperation`](GFSaveSectionSnapshotOperation.md#gfsavesectionsnapshotoperation) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 20 | `addons/gf/extensions/save/profile/gf_save_section_snapshot_operation.gd` |
@@ -1096,6 +1102,7 @@
 | [`GFSaveSection`](GFSaveSection.md#gfsavesection) | 值对象 (`value_object`) | `RefCounted` | 9 | `addons/gf/extensions/save/document/gf_save_section.gd` |
 | [`GFSaveSlotCard`](GFSaveSlotCard.md#gfsaveslotcard) | 值对象 (`value_object`) | `Resource` | 14 | `addons/gf/extensions/save/slots/gf_save_slot_card.gd` |
 | [`GFSaveSlotMetadata`](GFSaveSlotMetadata.md#gfsaveslotmetadata) | 值对象 (`value_object`) | `Resource` | 19 | `addons/gf/extensions/save/slots/gf_save_slot_metadata.gd` |
+| [`GFSaveStoreRead`](GFSaveStoreRead.md#gfsavestoreread) | 值对象 (`value_object`) | `RefCounted` | 8 | `addons/gf/extensions/save/document/gf_save_store_read.gd` |
 | [`GFSaveIdentity`](GFSaveIdentity.md#gfsaveidentity) | 领域模型 (`domain_model`) | `Node` | 6 | `addons/gf/extensions/save/core/gf_save_identity.gd` |
 | [`GFSavePipelineEvent`](GFSavePipelineEvent.md#gfsavepipelineevent) | 事件契约 (`event_contract`) | `RefCounted` | 11 | `addons/gf/extensions/save/pipeline/gf_save_pipeline_event.gd` |
 

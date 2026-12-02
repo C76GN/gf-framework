@@ -1941,6 +1941,49 @@ func test_json_codec_preserves_business_dictionary_that_matches_reserved_marker_
 	)
 
 
+func test_native_json_quoted_markers_decode_one_layer_and_share_the_traversal_budget() -> void:
+	var source: Dictionary = GFVariantJsonCodec.variant_to_json_compatible(Vector2.ONE)
+	var first: Dictionary = GFVariantJsonCodec.encode_native_json_for_framework(source)
+	var second: Dictionary = GFVariantJsonCodec.encode_native_json_for_framework(first["value"])
+	var wire: Variant = JSON.parse_string(JSON.stringify(second["value"]))
+	var outer: Dictionary = GFVariantJsonCodec.json_compatible_to_variant_result(wire)
+	assert_true(GFResultDictionary.is_ok(outer))
+	assert_eq(
+		_as_dictionary(outer.get("value")),
+		_as_dictionary(JSON.parse_string(JSON.stringify(first["value"])))
+	)
+	var inner: Dictionary = GFVariantJsonCodec.json_compatible_to_variant_result(outer.get("value"))
+	assert_eq(
+		_as_dictionary(inner.get("value")),
+		_as_dictionary(JSON.parse_string(JSON.stringify(source)))
+	)
+	var limited: Dictionary = GFVariantJsonCodec.json_compatible_to_variant_result(
+		wire,
+		{ "max_nodes": 2 }
+	)
+	assert_false(GFResultDictionary.is_ok(limited))
+	assert_eq(
+		GFVariantData.get_option_string(limited, "error"),
+		"max_nodes"
+	)
+	var integer: Variant = GFVariantJsonCodec.variant_to_json_compatible(GFVariantJsonCodec.JSON_SAFE_INTEGER_MAX + 1)
+	var quoted: Dictionary = GFVariantJsonCodec.encode_native_json_for_framework(integer)
+	for budget: int in [4, 5]:
+		var result: Dictionary = GFVariantJsonCodec.json_compatible_to_variant_result(
+			quoted["value"],
+			{ "max_collection_items": budget }
+		)
+		assert_eq(
+			GFResultDictionary.is_ok(result),
+			budget == 5
+		)
+		if budget == 4:
+			assert_eq(
+				GFVariantData.get_option_string(result, "error"),
+				"max_collection_items"
+			)
+
+
 func test_json_codec_decoder_handles_circular_in_memory_dictionary() -> void:
 	var source: Dictionary = {}
 	source["self"] = source

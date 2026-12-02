@@ -184,7 +184,10 @@ var _utility: GFSaveProfileUtility
 func before_each() -> void:
 	_clock = GFManualClock.new(1_000_000, 1_700_000_000_000)
 	_storage = CaptureStorage.new()
-	_utility = GFSaveProfileUtility.new().setup(_storage, _clock)
+	_utility = GFSaveProfileUtility.new().setup(
+		GFFileSaveProfileStore.new(_storage),
+		_clock
+	)
 	_utility.save_preparation_time_budget_usec = 0
 
 
@@ -803,7 +806,7 @@ func _make_provider(section_id: StringName, required_steps: int) -> ChunkedProvi
 func _make_profile(profile_id: StringName, provider: GFSaveSectionProvider) -> GFSaveProfile:
 	var profile: GFSaveProfile = GFSaveProfile.new()
 	profile.profile_id = profile_id
-	profile.file_name = "%s.json" % String(profile_id).replace(".", "_")
+	profile.storage_key = "%s.json" % String(profile_id).replace(".", "_")
 	profile.providers = [provider]
 	return profile
 

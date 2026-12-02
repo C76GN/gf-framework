@@ -155,7 +155,7 @@ Quiesce 是 Coordinator 的全局准入阶段，不伪装成额外 domain 状态
 | 写入永久失败 | `storage_failed` | 无自动恢复 | generation、错误码 |
 | 读取 IO 超时 | `storage_failed` | 可由上层重新读取 | request ID、尝试次数、超时 |
 | 写入超时或写入中释放 | `outcome_unknown` | 先重读/对账，再决定重试 | request ID、generation、超时/释放原因 |
-| 非 managed 普通读取文件不存在 | `missing` | 显式 `use_current_state` | 原始 `GFStorageReadResult` |
+| 非 managed 普通读取文件不存在 | `missing` | 显式 `use_current_state` | 后端的只读观察 `GFSaveStoreRead` |
 | 非 managed 普通读取文档损坏 | `corrupt` | 显式 `use_current_state`，不立即覆盖原文件 | 原始读取结果、恢复动作 |
 | Managed activate 文件不存在 | `recovery_required` | 只签发 Bootstrap Recovery Lease | profile/domain/generation、读取结果 |
 | Managed activate 文档损坏 | `recovery_required` | 只签发 Adopt Recovery Lease | profile/domain/generation、读取结果 |

@@ -35,7 +35,7 @@
 | 方法 | [`begin_quiesce`](#member-gfsaveprofileutility-methods-begin_quiesce) | `func begin_quiesce(scope: GFAsyncScope) -> GFAsyncCompletion:` |
 | 方法 | [`tick`](#member-gfsaveprofileutility-methods-tick) | `func tick(_delta: float) -> void:` |
 | 方法 | [`dispose`](#member-gfsaveprofileutility-methods-dispose) | `func dispose() -> void:` |
-| 方法 | [`setup`](#member-gfsaveprofileutility-methods-setup) | `func setup(storage: GFStorageUtility, clock: GFClock = null) -> GFSaveProfileUtility:` |
+| 方法 | [`setup`](#member-gfsaveprofileutility-methods-setup) | `func setup(storage: GFSaveProfileStore, clock: GFClock = null) -> GFSaveProfileUtility:` |
 | 方法 | [`register_profile`](#member-gfsaveprofileutility-methods-register_profile) | `func register_profile(profile: GFSaveProfile, migrations: GFSaveMigrationRegistry = null) -> Dictionary:` |
 | 方法 | [`unregister_profile`](#member-gfsaveprofileutility-methods-unregister_profile) | `func unregister_profile(profile_id: StringName) -> bool:` |
 | 方法 | [`save_profile`](#member-gfsaveprofileutility-methods-save_profile) | `func save_profile(profile_id: StringName, request: GFSaveProfileRequest = null) -> GFSaveProfileOperation:` |
@@ -291,9 +291,9 @@ func ready() -> void:
 func get_required_utilities() -> Array[Script]:
 ```
 
-声明架构模式下必须显式注册的 Storage 依赖。 `setup()` 仍可用于 standalone 测试与非 Architecture 所有权场景；进入 Architecture 生命周期时不会因此绕过 GFStorageUtility 的显式注册要求。
+声明架构模式下必须显式注册的 Storage 依赖。 `setup()` 仍可用于 standalone 测试与非 Architecture 所有权场景；进入 Architecture 生命周期时不会因此绕过 GFSaveProfileStore 的显式注册要求。
 
-返回：仅包含 GFStorageUtility 的依赖声明。
+返回：仅包含 GFSaveProfileStore 的依赖声明。
 
 <a id="member-gfsaveprofileutility-methods-begin_activation"></a>
 
@@ -377,7 +377,7 @@ func dispose() -> void:
 - 首次版本：`10.0.0`
 
 ```gdscript
-func setup(storage: GFStorageUtility, clock: GFClock = null) -> GFSaveProfileUtility:
+func setup(storage: GFSaveProfileStore, clock: GFClock = null) -> GFSaveProfileUtility:
 ```
 
 显式注入底层存储和可选时钟。
@@ -386,7 +386,7 @@ func setup(storage: GFStorageUtility, clock: GFClock = null) -> GFSaveProfileUti
 
 | 名称 | 说明 |
 |---|---|
-| `storage` | 底层事务存储工具。 |
+| `storage` | 负责规范标识、读写与恢复授权的 Profile 存储后端。 |
 | `clock` | 可选单调时钟；为空时保留当前时钟。 |
 
 返回：当前 Utility；准入关闭、参数无效、已释放、处于不安全回调或已有 profile 时返回 null。
@@ -411,11 +411,11 @@ func register_profile(profile: GFSaveProfile, migrations: GFSaveMigrationRegistr
 | `profile` | profile 声明和 section providers。 |
 | `migrations` | 该 profile 的迁移注册表。 |
 
-返回：包含 registered、规范文件名和全部校验问题的结构化报告。
+返回：包含 registered、规范存储标识和全部校验问题的结构化报告。
 
 结构：
 
-- `return`: GFValidationReportDictionary-compatible report with registered, profile_id, schema_id, canonical_file_name, issues, counts, summary, and next_actions.
+- `return`: GFValidationReportDictionary-compatible report with registered, profile_id, schema_id, canonical_storage_key, issues, counts, summary, and next_actions.
 
 <a id="member-gfsaveprofileutility-methods-unregister_profile"></a>
 
@@ -471,7 +471,7 @@ func save_profile(profile_id: StringName, request: GFSaveProfileRequest = null) 
 func load_profile( profile_id: StringName, context: Dictionary = {}, metadata: Dictionary = {} ) -> GFSaveProfileOperation:
 ```
 
-请求异步读取、迁移、校验并应用 profile。 调用时捕获当前 generation 作为写入屏障；相关保存失败时读取不会静默读取旧文件。
+请求异步读取、迁移、校验并应用 profile。 捕获调用时的写入屏障。受管对账成功后从已采用的持久化状态读取，新的保存会建立下一道屏障。
 
 参数：
 
@@ -499,7 +499,7 @@ func load_profile( profile_id: StringName, context: Dictionary = {}, metadata: D
 func flush_profile(profile_id: StringName, metadata: Dictionary = {}) -> GFSaveProfileOperation:
 ```
 
-等待调用时可见的最新 generation 持久化。
+等待调用时的写入屏障。严格对账成功后，屏障回到最近确认写入的代次，原未知保存仍保留其终态。
 
 参数：
 

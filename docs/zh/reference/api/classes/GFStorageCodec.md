@@ -504,7 +504,7 @@ func deserialize_dictionary(bytes: PackedByteArray, p_format: Format = Format.JS
 func calculate_checksum(data: Dictionary, p_format: Format = Format.JSON) -> String:
 ```
 
-计算当前数据按指定格式序列化后的 SHA-256。 JSON 格式会在 checksum 输入中规范化整数字面量，避免不同 Godot 版本解析 JSON 数字类型导致误判损坏。
+计算当前数据按指定格式序列化后的 SHA-256。 JSON 的摘要取自实际写入的 JSON 树，按键排序并归一化可精确表示的整数，保留类型标记并区分正负无穷。
 
 参数：
 

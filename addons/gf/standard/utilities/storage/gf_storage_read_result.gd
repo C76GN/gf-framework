@@ -143,6 +143,24 @@ var data_version: int = 0
 ## @since 9.0.0
 var migrated: bool = false
 
+## 标记已打开并读取的文件正文自身损坏，仅在同次读取的对象副本间传递。
+## [br]
+## @api framework_internal
+## [br]
+## @since unreleased
+var payload_corrupt_for_framework: bool = false
+
+## 本次实际合并的默认值。文件适配器用它核对交付内容，后续读取可以使用不同设置。
+## [br]
+## @api framework_internal
+## [br]
+## @since unreleased
+var applied_defaults_for_framework: Dictionary:
+	get:
+		return _projection_defaults.duplicate(true)
+	set(value):
+		_projection_defaults = value.duplicate(true)
+
 
 # --- 私有变量 ---
 
@@ -210,6 +228,16 @@ var _captured_revision: GFStorageRevisionResult
 ## [br]
 ## @api private
 var _json_projection: Variant = null
+
+## 仅为请求原始 JSON 的跨版本同步读取保留迁移前的原生输入，供逐分区核对。
+## [br]
+## @api private
+var _json_before_migration: GFStorageReadResult
+
+## 与原始输入配对的默认字段，读取与复制期间共享该快照。
+## [br]
+## @api private
+var _projection_defaults: Dictionary = {}
 
 
 # --- 公共方法 ---
@@ -357,8 +385,11 @@ func get_committed_revision() -> GFStorageRevisionResult:
 ## @return 新读取结果。
 func duplicate_result() -> GFStorageReadResult:
 	var copy: GFStorageReadResult = from_dict(_make_field_dictionary())
+	copy.payload_corrupt_for_framework = payload_corrupt_for_framework
 	copy._captured_revision = _captured_revision
 	copy._json_projection = _json_projection
+	copy._json_before_migration = _json_before_migration
+	copy._projection_defaults = _projection_defaults
 	if _origin_binding_is_current():
 		var _bound: bool = copy.bind_origin_for_framework(
 			_origin_utility_id,
@@ -475,6 +506,7 @@ static func from_dict(data: Dictionary) -> GFStorageReadResult:
 ## [br]
 ## @schema document: 原始 JSON scalar、Array、Dictionary 树；循环、不完整 marker 或遍历超限不保留。
 func capture_json_projection_for_framework(document: Variant) -> void:
+	_json_before_migration = null
 	_json_projection = null
 	if not ok or not is_integrity_accepted():
 		return
@@ -483,6 +515,34 @@ func capture_json_projection_for_framework(document: Variant) -> void:
 		return
 	_make_json_projection_read_only(document)
 	_json_projection = document
+
+
+## 在迁移回调之前保留已通过完整性检查的实际解码结果，原始 JSON 树继续只读共享。
+## [br]
+## @api framework_internal
+## [br]
+## @since unreleased
+func capture_json_input_before_migration_for_framework() -> void:
+	if _json_projection != null and _json_before_migration == null:
+		_json_before_migration = duplicate_result()
+
+
+## 返回迁移前的只读来源副本，供适配器验证哪些分区可以沿用原始编码。
+## [br]
+## @api framework_internal
+## [br]
+## @since unreleased
+## [br]
+## @return: 已验收的迁移读取返回原生输入副本，其他情况返回 null。
+func get_json_input_before_migration_for_framework() -> GFStorageReadResult:
+	if (
+		not migrated
+		or not ok
+		or not is_integrity_accepted()
+		or _json_before_migration == null
+	):
+		return null
+	return _json_before_migration.duplicate_result()
 
 
 ## 按原生键或数组索引定位同次 JSON 输入；中间 Dictionary 包装只解码键，叶子 marker 保持原编码。
@@ -518,7 +578,7 @@ func get_json_projection_value_for_framework(path: Array, project_dictionary: bo
 		):
 			return {}
 		if current is Dictionary:
-			var projected: Dictionary = _project_json_dictionary(current)
+			var projected: Dictionary = GFVariantJsonCodec.project_json_dictionary_for_framework(current)
 			if not GFResultDictionary.is_ok(projected):
 				return {}
 			var dictionary: Dictionary = GFVariantData.as_dictionary(projected.get("value"))
@@ -534,8 +594,35 @@ func get_json_projection_value_for_framework(path: Array, project_dictionary: bo
 		else:
 			return {}
 	if project_dictionary:
-		return _project_json_dictionary(current)
+		return GFVariantJsonCodec.project_json_dictionary_for_framework(current)
 	return { "ok": true, "value": current }
+
+
+## 为同次读取的值保留 JSON 编码，并加入交付时补入的字典默认字段。
+## [br]
+## @api framework_internal
+## [br]
+## @since unreleased
+## [br]
+## @param path: 已绑定输入的路径。
+## [br]
+## @schema path: Array，元素为 String、StringName 或 int。
+## [br]
+## @param delivered: 该位置经过同版本默认值合并后的值。
+## [br]
+## @schema delivered: Variant，来自同次读取的可持久化分区载荷。
+## [br]
+## @return: 可再次写入的值，沿用已验证的原始子树。
+## [br]
+## @schema return: Dictionary，成功时含 ok 与 value，来源失效或超限时返回失败。
+func get_json_write_projection_for_framework(path: Array, delivered: Variant) -> Dictionary:
+	var raw: Dictionary = get_json_projection_value_for_framework(path)
+	if not GFResultDictionary.is_ok(raw):
+		return raw
+	return _include_json_defaults(
+		raw.get("value"),
+		delivered
+	)
 
 
 ## 捕获实际物理读取源的不可变 revision；不扩展公开 Dictionary schema。
@@ -673,6 +760,66 @@ func get_origin_observation_token_for_framework(
 
 # --- 私有/辅助方法 ---
 
+## 同版本默认值只向字典递归补键，其他容器和已有的标量直接复用物理编码。
+## [br]
+## @api private
+func _include_json_defaults(raw: Variant, delivered: Variant) -> Dictionary:
+	if not raw is Dictionary or not delivered is Dictionary:
+		return { "ok": true, "value": raw }
+	var projected: Dictionary = GFVariantJsonCodec.project_json_dictionary_for_framework(raw)
+	if not GFResultDictionary.is_ok(projected):
+		return projected
+	var original: Dictionary = GFVariantData.as_dictionary(projected.get("value"))
+	var current: Dictionary = delivered
+	var updates: Dictionary = {}
+	var needs_typed_keys: bool = not is_same(original, raw)
+	for key: Variant in current:
+		if not original.has(key):
+			var addition: Dictionary = GFVariantJsonCodec.variant_to_json_compatible_result(
+				current[key],
+				{ "encode_dictionary_keys": true }
+			)
+			if not GFResultDictionary.is_ok(addition):
+				return addition
+			updates[key] = addition.get("value")
+			needs_typed_keys = needs_typed_keys or not key is String
+		elif current[key] is Dictionary:
+			var child: Dictionary = _include_json_defaults(
+				original[key],
+				current[key]
+			)
+			if not GFResultDictionary.is_ok(child):
+				return child
+			if not is_same(
+				child.get("value"),
+				original[key]
+			):
+				updates[key] = child.get("value")
+	if updates.is_empty():
+		return { "ok": true, "value": raw }
+	var fields: Dictionary = original.merged(updates, true)
+	if not needs_typed_keys:
+		return { "ok": true, "value": fields }
+	# 只编码键，保留值已有的类型与字面标记转义。
+	var keys: Array = fields.keys()
+	var placeholders: Dictionary = {}
+	for key: Variant in keys:
+		placeholders[key] = null
+	var encoded: Dictionary = GFVariantJsonCodec.variant_to_json_compatible_result(
+		placeholders,
+		{ "encode_dictionary_keys": true }
+	)
+	if not GFResultDictionary.is_ok(encoded):
+		return encoded
+	var wrapper: Dictionary = GFVariantData.as_dictionary(encoded.get("value"))
+	var marker: Dictionary = GFVariantData.as_dictionary(wrapper.get(GFVariantJsonCodec.JSON_MARKER_KEY))
+	var entries: Array = GFVariantData.as_array(marker.get(GFVariantJsonCodec.JSON_VALUE_KEY))
+	for index: int in range(keys.size()):
+		var entry: Dictionary = GFVariantData.as_dictionary(entries[index])
+		entry["value"] = fields[keys[index]]
+	return encoded
+
+
 ## 已完整验证的 JSON 树不含循环；封存现有容器而不深复制，使多个 Result 安全共享投影。
 ## [br]
 ## @api private
@@ -687,30 +834,6 @@ func _make_json_projection_read_only(value: Variant) -> void:
 		for child: Variant in array:
 			_make_json_projection_read_only(child)
 		array.make_read_only()
-
-
-## 仅展开 Dictionary 的一层键映射，绝不递归解释 value marker；普通 JSON object 沿用其文本键。
-## [br]
-## @api private
-func _project_json_dictionary(value: Variant) -> Dictionary:
-	if not value is Dictionary:
-		return {}
-	var dictionary: Dictionary = value
-	var marker: Dictionary = GFVariantData.as_dictionary(dictionary.get(GFVariantJsonCodec.JSON_MARKER_KEY))
-	if (
-		dictionary.size() == 1
-		and GFVariantData.get_option_string(marker, GFVariantJsonCodec.JSON_CODEC_KEY) == GFVariantJsonCodec.JSON_CODEC_ID
-		and GFVariantData.get_option_string(marker, GFVariantJsonCodec.JSON_TYPE_KEY) == "Dictionary"
-	):
-		var projected: Dictionary = {}
-		for entry_value: Variant in GFVariantData.as_array(marker.get(GFVariantJsonCodec.JSON_VALUE_KEY)):
-			var entry: Dictionary = GFVariantData.as_dictionary(entry_value)
-			var decoded_key: Dictionary = GFVariantJsonCodec.json_compatible_to_variant_result(entry.get("key"))
-			if not GFResultDictionary.is_ok(decoded_key):
-				return {}
-			projected[decoded_key.get("value")] = entry.get("value")
-		return { "ok": true, "value": projected }
-	return { "ok": true, "value": dictionary }
 
 
 ## 组装 to_dict/from_dict 使用的字段集合，不包含 opaque 来源和 captured revision。
@@ -739,6 +862,9 @@ func _make_field_dictionary() -> Dictionary:
 ## @api private
 ## [br]
 func _clear_origin_binding() -> void:
+	_json_before_migration = null
+	_projection_defaults = {}
+	payload_corrupt_for_framework = false
 	_origin_bound = false
 	_origin_utility_id = 0
 	_origin_logical_path = ""

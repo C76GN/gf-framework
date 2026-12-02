@@ -36,6 +36,102 @@ func test_section_capture_failure_cannot_be_restored_or_lost_by_duplication() ->
 	assert_true(section.to_dict().is_empty())
 
 
+func test_section_payload_matches_reordered_nested_dictionaries_and_preserves_array_order() -> void:
+	var stats: Dictionary[String, int] = { "hp": 10, "mp": 4 }
+	var reordered: Dictionary[String, int] = { "mp": 4, "hp": 10 }
+	var section: GFSaveSection = GFSaveSection.new().configure(
+		&"game",
+		1,
+		{
+			"stats": [stats, 2],
+			"name": &"hero",
+		}
+	)
+	var rebuilt: Dictionary = {
+		"name": &"hero",
+		"stats": [reordered, 2],
+	}
+	assert_true(section.matches_payload_for_framework(rebuilt))
+	for changed: Array in [
+		[2, reordered],
+		[reordered, 3],
+		[reordered, 2.0],
+	]:
+		rebuilt["stats"] = changed
+		assert_false(
+			section.matches_payload_for_framework(rebuilt),
+			str(changed)
+		)
+
+
+func test_section_payload_checks_stored_key_types_and_empty_container_declarations() -> void:
+	var numbers: Array[int] = []
+	var floats: Array[float] = []
+	var table: Dictionary[String, int] = {}
+	var fields: Dictionary = { &"hero": 1, 2: &"two" }
+	var section: GFSaveSection = GFSaveSection.new().configure(
+		&"game",
+		1,
+		fields
+	)
+	for changed: Dictionary in [
+		{ "hero": 1, 2: &"two" },
+		{ &"hero": 1, 2.0: &"two" },
+		{ &"hero": 1, 2: "two" },
+	]:
+		assert_false(
+			section.matches_payload_for_framework(changed),
+			str(changed)
+		)
+	section = GFSaveSection.new().configure(
+		&"game",
+		1,
+		[numbers, table]
+	)
+	assert_false(section.matches_payload_for_framework([floats, table]))
+	assert_false(section.matches_payload_for_framework([numbers, {}]))
+
+
+func test_section_payload_matches_each_reordered_container_key_and_value_once() -> void:
+	var xy: Dictionary = { "x": 1, "y": 2 }
+	var yx: Dictionary = { "y": 2, "x": 1 }
+	var section: GFSaveSection = GFSaveSection.new().configure(
+		&"game",
+		1,
+		{
+			[xy]: 1,
+			xy: 2,
+		}
+	)
+	assert_true(
+		section.matches_payload_for_framework(
+			{
+				[yx]: 1,
+				yx: 2,
+			}
+		)
+	)
+	assert_false(
+		section.matches_payload_for_framework(
+			{
+				[yx]: 2,
+				yx: 1,
+			}
+		)
+	)
+
+	# Godot 可按不同哈希分别存放逻辑等价的字典键；每个值都应匹配一次。
+	var pairs: Dictionary = { xy: "first", yx: "second" }
+	if pairs.size() == 2:
+		section = GFSaveSection.new().configure(
+			&"game",
+			1,
+			pairs
+		)
+		assert_true(section.matches_payload_for_framework({ xy: "second", yx: "first" }))
+		assert_false(section.matches_payload_for_framework({ xy: "second", yx: "second" }))
+
+
 func test_schema_rejected_configuration_preserves_fields_and_blocks_use_until_reconfigured() -> void:
 	var schema: GFSaveDocumentSchema = GFSaveDocumentSchema.new().configure(
 		&"game",

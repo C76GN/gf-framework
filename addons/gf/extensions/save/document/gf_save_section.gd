@@ -75,6 +75,11 @@ var _metadata_admission_failure: Dictionary = {}
 ## @api private
 var _storage_json_projection: Dictionary = {}
 
+## 原生槽位载荷已完成物理解码，再写 JSON 时须逐层保留字典键和字面标记。
+## [br]
+## @api private
+var _native_slot_payload: bool = false
+
 
 # --- 公共方法 ---
 
@@ -88,7 +93,7 @@ var _storage_json_projection: Dictionary = {}
 ## [br]
 ## @param schema_version: 分区 schema 版本，必须大于 0。
 ## [br]
-## @param payload: 项目定义且可持久化的分区载荷。
+## @param payload: 项目定义且可持久化的原生 Variant。JSON 槽位保留字典键与字面类型标记。
 ## [br]
 ## @param metadata: 项目定义且可持久化的分区元数据。
 ## [br]
@@ -104,6 +109,7 @@ func configure(
 	metadata: Dictionary = {}
 ) -> GFSaveSection:
 	_storage_json_projection = {}
+	_native_slot_payload = true
 	_section_id = section_id
 	_schema_version = schema_version
 	_payload_admission_failure = _get_persisted_admission_failure(payload)
@@ -261,6 +267,7 @@ func duplicate_section() -> GFSaveSection:
 		_metadata
 	)
 	copy._storage_json_projection = _storage_json_projection.duplicate()
+	copy._native_slot_payload = _native_slot_payload
 	if not _payload_admission_failure.is_empty():
 		copy._payload_admission_failure = _payload_admission_failure.duplicate(true)
 	if not _metadata_admission_failure.is_empty():
@@ -281,8 +288,15 @@ func duplicate_section() -> GFSaveSection:
 ## @param path: 从物理 Storage 文档到当前 section payload 的路径。
 ## [br]
 ## @schema path: Array，元素为 String、StringName 或 int；仅保存只读的小路径副本。
-func bind_storage_json_projection_for_framework(read_result: GFStorageReadResult, path: Array) -> void:
+## [br]
+## @param native: 原生槽位的物理 JSON 比属性片段多一层字典转义。
+func bind_storage_json_projection_for_framework(
+	read_result: GFStorageReadResult,
+	path: Array,
+	native: bool = false
+) -> void:
 	_storage_json_projection = {}
+	_native_slot_payload = native
 	if (
 		read_result == null
 		or not read_result.ok
@@ -295,7 +309,11 @@ func bind_storage_json_projection_for_framework(read_result: GFStorageReadResult
 		return
 	var immutable_path: Array = path.duplicate()
 	immutable_path.make_read_only()
-	_storage_json_projection = { "result": read_result, "path": immutable_path }
+	_storage_json_projection = {
+		"result": read_result,
+		"path": immutable_path,
+		"native": native,
+	}
 
 
 ## 提供只读来源的浅副本；框架消费者只能定位输入，不得修改 Result 或其来源。
@@ -306,9 +324,75 @@ func bind_storage_json_projection_for_framework(read_result: GFStorageReadResult
 ## [br]
 ## @return: 内部来源记录或无来源时的空字典；不复制共享的原始 JSON 树。
 ## [br]
-## @schema return: Dictionary，可包含 result: GFStorageReadResult、path: Array。
+## @schema return: Dictionary，可包含 result: GFStorageReadResult、path: Array 和 native: bool。
 func get_storage_json_projection_for_framework() -> Dictionary:
 	return _storage_json_projection.duplicate()
+
+
+## 判断槽位交付的原生载荷是否需要在 JSON 文件中保留完整字典表示。
+## [br]
+## @api framework_internal
+## [br]
+## @since unreleased
+## [br]
+## @return: 新建分区或文件来源声明使用原生表示时为 true。
+func has_native_slot_payload_for_framework() -> bool:
+	return _native_slot_payload
+
+
+## 标记本次采集或迁移交付的原生载荷。属性序列化器写入的片段已完成自己的编码。
+## [br]
+## @api framework_internal
+## [br]
+## @since unreleased
+func mark_native_slot_payload_for_framework() -> void:
+	_storage_json_projection = {}
+	_native_slot_payload = true
+
+
+## 比较持久化载荷的值和 Variant 类型，决定是否可以沿用已有分区的原始编码。
+## [br]
+## @api framework_internal
+## [br]
+## @since unreleased
+## [br]
+## @param value: 同次读取或搬运时的候选载荷。
+## [br]
+## @schema value: Variant，已经通过持久化验收的分区值。
+## [br]
+## @return: 值、容器和键类型均相同时为 true。
+func matches_payload_for_framework(value: Variant) -> bool:
+	if typeof(value) != typeof(_payload):
+		return false
+	if value == _payload and var_to_bytes(value) == var_to_bytes(_payload):
+		return true
+	return GFVariantJsonCodec.matches_json_delivery_for_framework(
+		_payload,
+		value,
+		false
+	)
+
+
+## 保留另一份同内容分区的只读来源，供槽位间搬运已解码数据。
+## [br]
+## @api framework_internal
+## [br]
+## @since unreleased
+## [br]
+## @param source: 原始分区。
+## [br]
+## @return: 成功保留来源时为 true。
+func inherit_matching_projection_for_framework(source: GFSaveSection) -> bool:
+	if source == null:
+		return false
+	if (source._storage_json_projection.is_empty() or not matches_payload_for_framework(source._payload)):
+		if source._native_slot_payload:
+			mark_native_slot_payload_for_framework()
+			return true
+		return false
+	_storage_json_projection = source._storage_json_projection
+	_native_slot_payload = source._native_slot_payload
+	return true
 
 
 ## 为受控 Storage 交接创建只读 section 记录。

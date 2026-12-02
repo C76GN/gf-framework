@@ -606,6 +606,11 @@ var _io_admission_open: bool = true
 ## @api private
 var _json_projection_requested: bool = false
 
+## 自定义 migrate_data 调用父实现时，将实际默认字段绑定到当前读取；嵌套读取单独持有自己的结果。
+## [br]
+## @api private
+var _migration_projection: GFStorageReadResult
+
 ## 当前待完成的静默等待结果；非 null 时表示已请求 quiesce。
 ## [br]
 ## @api private
@@ -1976,6 +1981,7 @@ func migrate_data(
 	_from_version: int,
 	_to_version: int
 ) -> Dictionary:
+	var projection: GFStorageReadResult = _migration_projection
 	var execution: Dictionary = _execute_registered_migrations(
 		data,
 		_from_version,
@@ -1999,7 +2005,12 @@ func migrate_data(
 		return data.duplicate(true)
 	var migrated: Dictionary = GFVariantData.get_option_dictionary(execution, "payload")
 	if not default_values_for_new_keys.is_empty():
-		migrated = _merge_default_values(migrated, default_values_for_new_keys)
+		migrated = _merge_default_values(
+			migrated,
+			default_values_for_new_keys,
+			{},
+			projection
+		)
 	return migrated
 
 
@@ -4430,8 +4441,11 @@ func _append_packed_string(target: PackedStringArray, value: String) -> void:
 func _merge_default_values(
 	target: Dictionary,
 	defaults: Dictionary,
-	delivery_validation: Dictionary = {}
+	delivery_validation: Dictionary = {},
+	projection: GFStorageReadResult = null
 ) -> Dictionary:
+	if projection != null:
+		projection.applied_defaults_for_framework = defaults
 	if delivery_validation.is_empty():
 		return GFVariantData.deep_merge_defaults(target, defaults)
 	# Borrow untouched values until the final bounded validation and delivery copy.
@@ -10573,6 +10587,7 @@ func _read_json(file_name: String, preserve_json_projection: bool = false) -> GF
 			ERR_FILE_CORRUPT,
 			GFStorageReadResult.FailureKind.CORRUPT
 		)
+		last_load_result.payload_corrupt_for_framework = true
 		_bind_read_result_origin(last_load_result, file_name)
 		return last_load_result.duplicate_result()
 	var bytes: PackedByteArray = file.get_buffer(expected_length)
@@ -10610,7 +10625,16 @@ func _read_json(file_name: String, preserve_json_projection: bool = false) -> GF
 	var active_codec: GFStorageCodec = _get_codec()
 	var codec_options: Dictionary = _get_codec_options()
 	var result: GFStorageReadResult = (active_codec.decode_with_json_projection_for_framework(bytes, codec_options) if preserve_json_projection else active_codec.decode(bytes, codec_options))
-	result = _apply_schema_migrations(file_name, result)
+	result.payload_corrupt_for_framework = not result.ok and result.failure_kind == GFStorageReadResult.FailureKind.CORRUPT
+	if preserve_json_projection and result.data_version < save_version:
+		result.capture_json_input_before_migration_for_framework()
+	result = _apply_schema_migrations(
+		file_name,
+		result,
+		true,
+		{},
+		preserve_json_projection
+	)
 	result.capture_revision_for_framework(revision)
 	_bind_read_result_origin(result, file_name)
 	last_load_result = result.duplicate_result()
@@ -10675,12 +10699,14 @@ func _apply_schema_migrations(
 	file_name: String,
 	result: GFStorageReadResult,
 	emit_migrated_signal: bool = true,
-	delivery_validation: Dictionary = {}
+	delivery_validation: Dictionary = {},
+	capture_projection_defaults: bool = false
 ) -> GFStorageReadResult:
 	if result == null or not result.ok:
 		return result
 	var from_version: int = result.data_version
 	var to_version: int = save_version
+	var projection: GFStorageReadResult = result if capture_projection_defaults else null
 	if from_version > to_version:
 		return _fail_future_storage_version(
 			result,
@@ -10692,7 +10718,8 @@ func _apply_schema_migrations(
 			result.payload = _merge_default_values(
 				result.payload,
 				default_values_for_new_keys,
-				delivery_validation
+				delivery_validation,
+				projection
 			)
 		return result
 
@@ -10712,11 +10739,14 @@ func _apply_schema_migrations(
 
 	var migrated_payload: Dictionary = {}
 	if _has_migrate_data_override():
+		var previous_projection: GFStorageReadResult = _migration_projection
+		_migration_projection = projection
 		migrated_payload = migrate_data(
 			result.payload,
 			from_version,
 			to_version
 		)
+		_migration_projection = previous_projection
 	else:
 		var execution: Dictionary = _execute_registered_migrations(
 			result.payload,
@@ -10745,7 +10775,8 @@ func _apply_schema_migrations(
 			migrated_payload = _merge_default_values(
 				migrated_payload,
 				default_values_for_new_keys,
-				delivery_validation
+				delivery_validation,
+				projection
 			)
 	var migrated_metadata: Dictionary = result.metadata.duplicate(true)
 	migrated_metadata[GFStorageCodec.VERSION_KEY] = to_version

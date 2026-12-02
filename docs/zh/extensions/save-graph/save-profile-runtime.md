@@ -2,8 +2,7 @@
 
 `GFSaveProfileUtility` 用于协调一个项目存档中的多个独立模块。每个模块只实现
 自己的 `GFSaveSectionProvider`，Profile 从 provider 清单派生当前文档 schema，
-Provider 在主线程协作式生成一次性 Snapshot，Storage 执行器继续负责载荷预检、
-物化、编码和物理 IO。
+Provider 在主线程协作式生成一次性 Snapshot。`GFSaveProfileStore` 接收准备完成的文档，默认文件实现在 Storage 执行器中完成物化、编码和物理 I/O。
 
 适合使用 Save Profile 的场景包括自动保存、账号进度、背包、任务和设置等多个
 长期维护边界需要共享一个版本化文档。只保存单个缓存字典时直接使用
@@ -82,14 +81,9 @@ Snapshot 与读取事务回滚分成两个清晰的一致性边界。
 
 ## 注册 Profile
 
-Save 扩展安装器会先复用架构中已有的 `GFStorageUtility`，或在缺失时注册一个共享
-Storage，再注册 `GFSaveGraphUtility` 与 `GFSaveProfileUtility`。Profile Utility 通过
-类型化依赖声明绑定这份 Storage；安装器路径不需要也不应额外调用 `setup()`。只有
-脱离 Architecture 独立使用 Profile Utility 时，调用方才通过 `setup(storage)` 显式
-交付自有 Storage。项目可以在自己的 Installer 中准备 Profile 定义，再由声明依赖
-该 Utility 的项目 System 在第三阶段 `ready()` 注册；如果 Profile 不参与启动
-bootstrap，也可以在架构 READY 后显式注册。同一个 Utility 内的 profile ID 和
-文件名都必须唯一。
+Save 扩展安装器注册共享的文件服务，并将默认的 `GFFileSaveProfileStore` 按 `GFSaveProfileStore` 契约注册。项目可以提前按同一契约注册自己的后端。独立创建文件版服务时，用 `GFSaveProfileUtility.new().setup(GFFileSaveProfileStore.new(storage))`。在同一 Utility 内，Profile ID 和规范化后的存储标识分别唯一。文件实现把标识解析为既有的相对文件名。
+
+自定义后端实现 `resolve_key()`、`prepare_write()` 和 `read_profile()`。一次准备对应同一代文档，重试使用该材料发起新的请求。在 Godot 主线程用 `GFSavePersistenceOperation.finish()` 发布一次最终结果。工作线程用 `finish.call_deferred(...)` 将结算交回主线程。写入超时但可能仍在执行时保持请求待定，稍后交付真实结算。后端已经停止本次写入、仍无法确认是否已提交时可明确返回 `OUTCOME_UNKNOWN`。读取以 `GFSaveStoreRead` 区分缺失、损坏、未来版本和迁移失败。需要清理损坏记录的后端通过 `authorize_recovery()`、`can_recover()` 和 `recover()` 将恢复绑定到先前读取的目标和版本。
 
 共享 Storage 默认使用 `GFStorageUtility.AsyncExecutionMode.AUTOMATIC`。带 `threads`
 能力的运行时会选择线程执行器；默认无线程 Web 导出会选择 cooperative 执行器，因此
@@ -105,7 +99,7 @@ Save 配置或 API。cooperative 请求不会在 `save_profile()` / `load_profil
 var profile := GFSaveProfile.new()
 profile.profile_id = &"project.player"
 profile.schema_id = &"project.player.document"
-profile.file_name = "player/profile.sav"
+profile.storage_key = "player/profile.sav"
 profile.schema_version = 3
 profile.providers = [progress_provider, inventory_provider, quest_provider]
 
@@ -122,7 +116,7 @@ if not GFVariantData.get_option_bool(registration, "registered"):
 恢复政策。之后修改 `GFSaveProfile` 不会改变运行时定义；provider 的身份和能力字段也
 会被永久锁定。需要变更契约时，应等待 profile 空闲后注销，并使用新的
 `GFSaveProfile` 与新的 Provider 实例重新注册，而不是复用或修改已锁定 Resource。
-注册报告保留完整校验问题以及最终 `canonical_file_name`，可直接写入诊断。
+注册报告保留完整校验问题以及最终 `canonical_storage_key`，可直接写入诊断。
 
 `GFSaveMigrationRegistry` 仍是唯一迁移引擎。Profile 不提供字段级兼容回退；文档或
 section 版本落后时必须存在完整迁移链，未来版本始终拒绝读取。
@@ -197,8 +191,9 @@ print("storage_ms=", result.get_storage_duration_msec())
 print("prepare_units=", result.get_preparation_work_units())
 ```
 
-准备完成后，Profile 把 section records 和文档头组装成一次性
-`GFStoragePayloadTransfer`。Storage 首次 claim 会冻结 Storage 实例、规范文件名、
+准备完成后，Profile 将文档交给后端的 `prepare_write()`。返回的 `GFSaveProfileWrite` 持有同一代快照，供该代的重试复用。
+
+默认文件后端把文档交给 `GFStoragePayloadTransfer`。Storage 首次 claim 会冻结 Storage 实例、规范文件名、
 canonical target file-family identity 与 codec options；写入超时后，同一 generation
 的新 attempt 可在旧 detached attempt 尚未结束时从同一个 transfer 取得只读 lease。
 所有 attempt 共享同一逻辑 Snapshot，最后一个 lease 结束且 Profile 调用 `release()`
@@ -214,8 +209,9 @@ canonical target file-family identity 与 codec options；写入超时后，同�
 result metadata，而不是依赖一份额外深复制的完整文档。Save Operation 只保留
 result metadata，不保留 document metadata 或 Provider context。
 
-`flush_profile()` 捕获调用时可见的 generation，只在该 generation 或更新 generation
-真实持久化后成功。`load_profile()` 同样捕获写入屏障；屏障写入失败时不会静默读取
+`flush_profile()` 和 `load_profile()` 都捕获调用时的写入屏障。保存会把屏障推进到新分配的 generation。
+受管 Profile 显式对账成功后，屏障回到最近确认写入的 generation。此后 flush 可以立即成功，
+原写入仍保留 `outcome_unknown`。普通读取遇到失败的写入屏障时不会静默读取
 旧文件。最老读取的屏障一旦满足，就会先获得一个调度轮次，避免持续自动保存让已就绪
 读取长期饥饿；如果仍有保存等待，服务一个读取后会把下一轮交给保存，避免大量读取反向
 饿死保存和 flush。尚未满足的读取仍等待能够覆盖其 generation 的保存。加载、迁移、应用
@@ -223,8 +219,7 @@ result metadata，不保留 document metadata 或 Provider context。
 状态变更回调中的重入请求会被拒绝；完成信号在状态稳定后发出，因此完成回调可以发起一个
 新的非递归操作。
 
-Profile 层使用 `GFStorageAsyncOperation` 的 request ID 观察自己的底层请求，不依赖
-“文件名相同”的全局完成信号。因此其他调用方同时读写同一文件也不会完成错误句柄。
+Profile 使用 `GFSavePersistenceOperation` 的实例和请求 ID 匹配完成通知。文件适配器负责将具体的 `GFStorageAsyncOperation` 转换成该操作。其他调用方对同一标识的操作独立结算。
 完成信号只在状态机恢复稳定状态后发出，回调可以安全查询快照或释放 Utility。
 
 普通和受管读取都会在进入文档应用及每次 Provider 回调后检查释放状态。在 `APPLYING`
@@ -250,7 +245,8 @@ profile.recovery_policy = policy
 schema ID 不匹配、迁移失败和 provider 应用失败不进入损坏恢复。读取超时可以安全失败；
 写入无法可靠取消，因此超时或写入期间释放会返回 `outcome_unknown`，调用方不得假定磁盘
 未发生提交。未知证据按 generation 保存，结果中的 `storage_request_ids` 可用于对账；
-超时请求迟到完成前，Profile 继续占有规范路径，注销和同路径重新注册都会被拒绝。
+同一存储标识已有超时写入仍在执行时，下一代可以准备正文，待旧写入结束后再提交。独立 Profile 通过后续覆盖保存成功清除未知状态。受管 Profile 可在该 Profile 的全部物理写入停止后，凭租约严格重读并应用后端记录。
+准备完成后，等待旧写入占用的时间上限同样为 `io_timeout_msec`。到期时，尚未提交的保存返回 `busy` 和 `ERR_TIMEOUT`，尝试数为 0，也没有底层请求 ID。没有更新的保存覆盖目标代次时，对应的 `flush_profile()` 返回相同的失败。旧请求仍持有存储标识，结算后可以重新发起保存。
 迟到的完成回调不会改变已经进入终态的操作句柄；如果同一逻辑保存仍在等待或执行重试，
 任一覆盖其 generation 的物理写入成功会立即完成该句柄并取消尚未启动的重试。已经启动的
 其他写请求继续由 Profile 保有路径直到物理终态，但其后续失败不会翻转已确认的保存成功。

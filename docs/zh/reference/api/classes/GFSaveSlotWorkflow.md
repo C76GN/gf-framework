@@ -35,7 +35,7 @@
 | 方法 | [`build_empty_card`](#member-gfsaveslotworkflow-methods-build_empty_card) | `func build_empty_card(index: int) -> GFSaveSlotCard:` |
 | 方法 | [`build_card_for_index`](#member-gfsaveslotworkflow-methods-build_card_for_index) | `func build_card_for_index( index: int, summary: Dictionary = {}, p_active_slot_index: int = -1 ) -> GFSaveSlotCard:` |
 | 方法 | [`build_cards_for_indices`](#member-gfsaveslotworkflow-methods-build_cards_for_indices) | `func build_cards_for_indices(indices: Array, summaries: Array = []) -> Array[GFSaveSlotCard]:` |
-| 方法 | [`build_cards_from_slot_store`](#member-gfsaveslotworkflow-methods-build_cards_from_slot_store) | `func build_cards_from_slot_store(slot_store: GFSaveSlotStorageAdapter, indices: Array = []) -> Array[GFSaveSlotCard]:` |
+| 方法 | [`build_cards_from_slot_store`](#member-gfsaveslotworkflow-methods-build_cards_from_slot_store) | `func build_cards_from_slot_store(slot_store: GFSaveSlotStore, indices: Array = []) -> Array[GFSaveSlotCard]:` |
 
 ## 属性
 
@@ -227,12 +227,13 @@ func get_active_slot_id() -> StringName:
 ### `get_active_storage_slot_id`
 
 - API：`public`
+- 首次版本：`1.23.0`
 
 ```gdscript
 func get_active_storage_slot_id() -> int:
 ```
 
-获取当前 GFStorageUtility 整数槽位。
+获取当前存档后端的整数槽位。
 
 返回：整数槽位。
 
@@ -409,10 +410,10 @@ func build_cards_for_indices(indices: Array, summaries: Array = []) -> Array[GFS
 - 首次版本：`8.0.0`
 
 ```gdscript
-func build_cards_from_slot_store(slot_store: GFSaveSlotStorageAdapter, indices: Array = []) -> Array[GFSaveSlotCard]:
+func build_cards_from_slot_store(slot_store: GFSaveSlotStore, indices: Array = []) -> Array[GFSaveSlotCard]:
 ```
 
-从 GFSaveSlotStorageAdapter 读取摘要并构建卡片。
+从 GFSaveSlotStore 读取摘要并构建卡片。
 
 参数：
 

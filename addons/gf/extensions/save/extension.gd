@@ -45,6 +45,14 @@ func install(architecture: GFArchitecture, _scope: GFAsyncScope) -> void:
 		var registered_storage: bool = await (architecture.register_utility_instance(_GF_STORAGE_UTILITY_SCRIPT.new()))
 		if not registered_storage:
 			push_error("[GFSaveExtension][save_extension.storage_registration_failed] GFStorageUtility registration failed.")
+	if architecture.get_local_utility(GFSaveProfileStore) == null:
+		var registered_store: bool = await architecture.register_utility_instance_as(
+			GFFileSaveProfileStore.new(),
+			GFSaveProfileStore
+		)
+		if not registered_store:
+			push_error("[GFSaveExtension][save_extension.store_registration_failed] Profile store registration failed.")
+			return
 	if architecture.get_local_utility(_GF_SAVE_GRAPH_UTILITY_SCRIPT) == null:
 		var registered_save_graph: bool = await (architecture.register_utility_instance(_GF_SAVE_GRAPH_UTILITY_SCRIPT.new()))
 		if not registered_save_graph:
