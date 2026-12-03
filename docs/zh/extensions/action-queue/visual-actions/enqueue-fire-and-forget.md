@@ -18,7 +18,7 @@ GF 在首次注入动作依赖前读取本次步骤的配置。拦截器提供�
 
 动作轮到执行时，若 `can_execute()` 返回 `false`，队列会记录跳过并处理后续步骤。竞速只在实际启动的分支间选取赢家。动作启动后报告的失败会按其真实结果处理。
 
-每个 `GFActionStep` 描述一个动作的编排策略。默认按游戏时间等待 30 秒，超时停止。每步可设置有限正数 `timeout_seconds`，用 `use_real_time` 选择实际时间。`STOP` 保留超时原因。`SKIP_AND_CONTINUE` 保留超时取消结论并放行后续步骤。`FALLBACK` 确认旧动作停写后执行一次兜底，只有兜底成功才能继续。
+每个 `GFActionStep` 描述一个动作的编排策略。默认按游戏时间等待 30 秒，超时停止。每步可设置有限正数 `timeout_seconds`，用 `use_real_time` 选择实际时间。`STOP` 保留超时原因。`SKIP_AND_CONTINUE` 等待旧动作交还写入权，再记录超时跳过并启动下一步。`FALLBACK` 确认旧动作停写后执行一次兜底，只有兜底成功才能继续。
 
 ```gdscript
 var step := GFActionStep.new(GFAction.fade_to(old_page, 0.0, 0.2))
@@ -26,11 +26,11 @@ step.timeout_seconds = 1.0
 step.use_real_time = true
 step.timeout_policy = GFActionStep.TimeoutPolicy.FALLBACK
 step.fallback_action = GFAction.set_property(old_page, ^"modulate:a", 0.0)
-step.fallback_timeout_seconds = 0.5
+step.recovery_timeout_seconds = 0.5
 queue.enqueue(step)
 ```
 
-从原动作超时开始，等待旧动作停写和执行兜底共用 `fallback_timeout_seconds`。上例中，若旧动作耗时 0.3 秒才停写，兜底只剩 0.2 秒。预算耗尽时，仍在等旧动作停写会记录 `writer_still_active`，旧动作已停写但恢复预算仍然耗尽时记录 `fallback_timeout`，包括兜底来不及启动的情况。步骤元数据同时保留原动作的超时结果。
+从原动作超时开始，跳过与兜底策略都有有限的交接预算。生产者在已无法继续修改目标时可调用 `confirm_writes_stopped()`，让后继步骤接手。剩余资源清理仍可继续。选择兜底时，等待旧动作停写和执行兜底共用 `recovery_timeout_seconds`。上例中，若旧动作耗时 0.3 秒才停写，兜底只剩 0.2 秒。预算耗尽时，仍在等旧动作停写会记录 `writer_still_active`，跳过策略收到逾期停写确认时记录 `writer_stop_timeout`。兜底策略恢复预算耗尽且旧动作已停写时记录 `fallback_timeout`，包括兜底来不及启动的情况。步骤元数据同时保留原动作的超时结果。
 
 ## 步骤失败后的恢复
 

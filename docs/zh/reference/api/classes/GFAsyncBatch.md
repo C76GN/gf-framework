@@ -9,7 +9,7 @@
 - 类别：运行时句柄 (`runtime_handle`)
 - 首次版本：`3.17.0`
 
-通用异步结果批处理器。 用于等待一组 [GFHttpResponse] 或手动标记的异步条目，并统一汇总成功、失败、 取消、超时和首个完成项。它不负责调度具体任务，只观察任务何时进入终态。
+通用异步结果批处理器。 通过 from_inputs 提交完整输入，或在动态登记 GFHttpResponse、GFAsyncCompletion 和手动条目后 seal。 结束登记时固定本轮策略。用 wait 读取本轮成功、失败、取消、超时和逐项结果。
 
 ## 成员概览
 
@@ -22,7 +22,10 @@
 | 枚举 | [`CompletionPolicy`](#member-gfasyncbatch-enums-completionpolicy) | `enum CompletionPolicy` |
 | 枚举 | [`ItemState`](#member-gfasyncbatch-enums-itemstate) | `enum ItemState` |
 | 属性 | [`completion_policy`](#member-gfasyncbatch-properties-completion_policy) | `var completion_policy: CompletionPolicy = CompletionPolicy.ALL:` |
-| 属性 | [`cancel_remaining_on_finish`](#member-gfasyncbatch-properties-cancel_remaining_on_finish) | `var cancel_remaining_on_finish: bool = false` |
+| 属性 | [`cancel_remaining_on_finish`](#member-gfasyncbatch-properties-cancel_remaining_on_finish) | `var cancel_remaining_on_finish: bool = false:` |
+| 方法 | [`from_inputs`](#member-gfasyncbatch-methods-from_inputs) | `static func from_inputs( inputs: Dictionary, policy: CompletionPolicy = CompletionPolicy.ALL, cancel_remaining: bool = false ) -> GFAsyncBatch:` |
+| 方法 | [`seal`](#member-gfasyncbatch-methods-seal) | `func seal() -> bool:` |
+| 方法 | [`wait`](#member-gfasyncbatch-methods-wait) | `func wait() -> Dictionary:` |
 | 方法 | [`add_item`](#member-gfasyncbatch-methods-add_item) | `func add_item(key: Variant, metadata: Dictionary = {}) -> bool:` |
 | 方法 | [`set_item_cancel_callback`](#member-gfasyncbatch-methods-set_item_cancel_callback) | `func set_item_cancel_callback(key: Variant, callback: Callable) -> bool:` |
 | 方法 | [`watch_response`](#member-gfasyncbatch-methods-watch_response) | `func watch_response(response: GFHttpResponse, key: Variant = null) -> bool:` |
@@ -212,12 +215,73 @@ var completion_policy: CompletionPolicy = CompletionPolicy.ALL:
 - 首次版本：`7.0.0`
 
 ```gdscript
-var cancel_remaining_on_finish: bool = false
+var cancel_remaining_on_finish: bool = false:
 ```
 
 批处理终态确定后是否取消仍在等待的条目。
 
 ## 方法
+
+<a id="member-gfasyncbatch-methods-from_inputs"></a>
+
+### `from_inputs`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+static func from_inputs( inputs: Dictionary, policy: CompletionPolicy = CompletionPolicy.ALL, cancel_remaining: bool = false ) -> GFAsyncBatch:
+```
+
+按完整输入集合创建已结束登记的批次。已完成的输入也计入本轮。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `inputs` | 条目标识到生产者的映射。 |
+| `policy` | 决定整批终态的策略。 |
+| `cancel_remaining` | 整批结算时是否请求取消尚在运行的条目。 |
+
+返回：已封口的批次。输入或策略无效时返回 null。
+
+结构：
+
+- `inputs`: Dictionary，非 null 键对应 GFAsyncCompletion 或 GFHttpResponse。
+
+<a id="member-gfasyncbatch-methods-seal"></a>
+
+### `seal`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func seal() -> bool:
+```
+
+结束本轮条目登记，并按完整集合评估是否可以结算。
+
+返回：本次成功关闭登记时为 true。
+
+<a id="member-gfasyncbatch-methods-wait"></a>
+
+### `wait`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func wait() -> Dictionary:
+```
+
+等待本次调用所属批次的报告。已结算时立即返回，活动批次被 clear 时返回原批次的 cleared 报告。
+
+返回：本轮隔离的结果报告。
+
+结构：
+
+- `return`: Dictionary，字段与 get_report 相同。
 
 <a id="member-gfasyncbatch-methods-add_item"></a>
 

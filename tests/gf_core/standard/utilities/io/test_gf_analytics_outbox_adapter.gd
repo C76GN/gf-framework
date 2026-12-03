@@ -210,7 +210,10 @@ func test_exhausted_pending_batch_is_not_reported_as_queued() -> void:
 	)
 	exhausted.mark_attempt()
 	assert_true(
-		outbox.enqueue(exhausted),
+		GFVariantData.get_option_bool(
+			outbox.enqueue(exhausted),
+			"ok"
+		),
 		"测试应能恢复尚未迁入 failed store 的耗尽 pending。"
 	)
 
@@ -316,7 +319,10 @@ func test_tampered_existing_request_identity_fails_idempotent_reuse() -> void:
 	)
 	existing.request_id = &"tampered_request_id"
 	assert_true(
-		outbox.enqueue(existing),
+		GFVariantData.get_option_bool(
+			outbox.enqueue(existing),
+			"ok"
+		),
 		"测试应写入幂等键相同但身份被篡改的请求。"
 	)
 
@@ -414,7 +420,10 @@ func test_full_outbox_rejects_without_removing_existing_request() -> void:
 	outbox.max_queue_size = 1
 	var seed_envelope: GFRequestEnvelope = GFRequestEnvelope.new(HTTPClient.METHOD_POST, "gf://other/request")
 	assert_true(
-		outbox.enqueue(seed_envelope),
+		GFVariantData.get_option_bool(
+			outbox.enqueue(seed_envelope),
+			"ok"
+		),
 		"测试前置请求应成功入队。"
 	)
 	var adapter: GFAnalyticsOutboxAdapter = GFAnalyticsOutboxAdapter.new().configure(outbox)

@@ -576,7 +576,7 @@ func queue_report(report: Dictionary, options: Dictionary = {}) -> Dictionary:
 			"support report envelope is invalid",
 			&"invalid_request"
 		)
-	var enqueue_report: Dictionary = request_outbox.enqueue_with_report(envelope, true)
+	var enqueue_report: Dictionary = request_outbox.enqueue(envelope, true)
 	if not GFVariantData.get_option_bool(enqueue_report, "ok"):
 		var enqueue_reason: String = GFVariantData.get_option_string(
 			enqueue_report,

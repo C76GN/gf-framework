@@ -65,7 +65,7 @@ var _cancel_requested: bool = false
 ## 生产者已撤销本次执行的写权限。
 ## [br]
 ## @api private
-var _writes_stopped: bool = false
+var _writes_stopped_usec: int = -1
 
 ## 编排结束后仍需确认已停止写入的子执行。
 ## [br]
@@ -275,7 +275,9 @@ func request_finish() -> void:
 ## [br]
 ## @since unreleased
 func confirm_writes_stopped() -> void:
-	_writes_stopped = true
+	if _writes_stopped_usec < 0:
+		var previous: int = get_writes_stopped_ticks_usec()
+		_writes_stopped_usec = previous if previous >= 0 else Time.get_ticks_usec()
 	_update_cleanup_hold()
 
 
@@ -287,16 +289,7 @@ func confirm_writes_stopped() -> void:
 ## [br]
 ## @return 已终结或生产者明确撤销写权限时返回 true。
 func has_stopped_writing() -> bool:
-	if _starting_writer:
-		return false
-	if _writes_stopped:
-		return true
-	if not is_completed():
-		return false
-	for writer: GFActionExecution in _writers:
-		if not writer.has_stopped_writing():
-			return false
-	return true
+	return get_writes_stopped_ticks_usec() >= 0
 
 
 ## 将本次原生写入的生命周期绑定到节点。节点离树时请求取消。
@@ -337,6 +330,29 @@ func get_tree_guard() -> Node:
 ## @return 已请求取消时返回 true。
 func is_cancellation_requested() -> bool:
 	return _cancel_requested
+
+
+## 读取本次执行及其子写入全部交还写权限的单调时刻。
+## [br]
+## @api layer_internal
+## [br]
+## @layer extensions/action_queue
+## [br]
+## @return 已停写时返回微秒时间戳，仍有写入权时返回 -1。
+func get_writes_stopped_ticks_usec() -> int:
+	if _starting_writer:
+		return -1
+	if _writes_stopped_usec >= 0:
+		return _writes_stopped_usec
+	if not is_completed():
+		return -1
+	var stopped: int = get_completed_ticks_usec()
+	for writer: GFActionExecution in _writers:
+		var child_stopped: int = writer.get_writes_stopped_ticks_usec()
+		if child_stopped < 0:
+			return -1
+		stopped = maxi(stopped, child_stopped)
+	return stopped
 
 
 ## 读取本次结果实际提交的时间，供外层步骤核对截止时间。
@@ -450,6 +466,8 @@ func begin_writer_start() -> void:
 func end_writer_start(writer: GFActionExecution) -> void:
 	track_writer(writer)
 	_starting_writer = false
+	if has_stopped_writing():
+		_writes_stopped_usec = Time.get_ticks_usec()
 	_update_cleanup_hold()
 
 

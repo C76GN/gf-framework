@@ -15,7 +15,6 @@
 
 | 类型 | 名称 | 签名 |
 |---|---|---|
-| 信号 | [`wait_completed`](#member-gfwaitaction-signals-wait_completed) | `signal wait_completed` |
 | 属性 | [`seconds`](#member-gfwaitaction-properties-seconds) | `var seconds: float:` |
 | 属性 | [`host_node`](#member-gfwaitaction-properties-host_node) | `var host_node: Node` |
 | 属性 | [`process_always`](#member-gfwaitaction-properties-process_always) | `var process_always: bool = true` |
@@ -27,20 +26,6 @@
 | 方法 | [`resume`](#member-gfwaitaction-methods-resume) | `func resume() -> void:` |
 | 方法 | [`finish`](#member-gfwaitaction-methods-finish) | `func finish() -> void:` |
 | 方法 | [`get_wait_guard_node`](#member-gfwaitaction-methods-get_wait_guard_node) | `func get_wait_guard_node() -> Node:` |
-
-## 信号
-
-<a id="member-gfwaitaction-signals-wait_completed"></a>
-
-### `wait_completed`
-
-- API：`public`
-
-```gdscript
-signal wait_completed
-```
-
-等待完成时发出。取消后的旧计时器不会触发该信号。
 
 ## 属性
 
@@ -165,12 +150,13 @@ func resume() -> void:
 ### `finish`
 
 - API：`public`
+- 首次版本：`2.1.0`
 
 ```gdscript
 func finish() -> void:
 ```
 
-立即完成当前等待并发出 wait_completed。
+将本次等待的执行句柄结算为成功。
 
 <a id="member-gfwaitaction-methods-get_wait_guard_node"></a>
 

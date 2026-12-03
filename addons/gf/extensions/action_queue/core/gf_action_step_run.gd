@@ -32,7 +32,7 @@ var _remaining: float
 ## 写入权移交和兜底的总时间预算。
 ## [br]
 ## @api private
-var _fallback_budget: float
+var _recovery_budget: float
 
 ## 实际时间或游戏时间的选择。
 ## [br]
@@ -93,6 +93,11 @@ var _last_usec: int
 ## [br]
 ## @api private
 var _exhausted_usec: int = -1
+
+## 一次长采样同时跨过主预算与恢复预算时，保留第二个截止时刻。
+## [br]
+## @api private
+var _recovery_exhausted_usec: int = -1
 
 
 # --- 层内方法 ---
@@ -176,7 +181,7 @@ func watch(
 	_real_time = step != null and step.use_real_time
 	_recovery = step.timeout_policy if step != null else GFActionStep.TimeoutPolicy.STOP
 	_fallback = step.fallback_action if step != null else null
-	_fallback_budget = step.fallback_timeout_seconds if step != null else 30.0
+	_recovery_budget = step.recovery_timeout_seconds if step != null else 30.0
 	output.track_writer(source)
 	_observe(source)
 	if output.is_pending():
@@ -282,38 +287,48 @@ func _stop_clock(_completion: GFAsyncCompletion) -> void:
 ## @api private
 func _expire(output: _WaitResult) -> void:
 	if _timed_out:
-
-		var reason: String = "fallback_timeout" if _in_fallback or _source.has_stopped_writing() else "writer_still_active"
-		var _failed: bool = output.fail(
-			reason,
-			{ "action": &"timed_out", "fallback": reason }
-		)
+		var reason: String = "writer_still_active"
+		var metadata: Dictionary = { "action": &"timed_out", "step": &"stopped" }
+		if _recovery == GFActionStep.TimeoutPolicy.FALLBACK:
+			if _in_fallback or _source.has_stopped_writing():
+				reason = "fallback_timeout"
+			metadata = { "action": &"timed_out", "fallback": reason }
+		elif _source.has_stopped_writing():
+			reason = "writer_stop_timeout"
+		var _failed: bool = output.fail(reason, metadata)
 		_source.retire(StringName(reason))
 		return
 	_timed_out = true
-	_exhausted_usec = -1
-	_remaining += _fallback_budget
-
+	_exhausted_usec = _recovery_exhausted_usec
+	_remaining += _recovery_budget
 	_source.retire(&"timeout")
-	if output.is_completed():
+	if output.is_completed() or output.is_cancellation_requested():
 		return
-	match _recovery:
-		GFActionStep.TimeoutPolicy.SKIP_AND_CONTINUE:
-			output._skipped = true
-			var _cancelled: bool = output.cancel(
-				&"timeout",
-				{ "action": &"timed_out", "step": &"skipped" }
-			)
-		GFActionStep.TimeoutPolicy.FALLBACK:
-			if _remaining <= 0.0:
-				_expire(output)
-			elif _source.has_stopped_writing():
-				_start_fallback(output)
-		_:
-			var _failed: bool = output.fail(
-				"timeout",
-				{ "action": &"timed_out", "step": &"stopped" }
-			)
+	if _recovery == GFActionStep.TimeoutPolicy.STOP:
+		var _failed: bool = output.fail(
+			"timeout",
+			{ "action": &"timed_out", "step": &"stopped" }
+		)
+		return
+	_charge_elapsed()
+	if _deadline_reached():
+		_expire(output)
+	elif not _paused and _source.has_stopped_writing():
+		_finish_handoff(output)
+
+
+## 旧生产者交还写权限后才允许跳过或启动兜底。
+## [br]
+## @api private
+func _finish_handoff(output: _WaitResult) -> void:
+	if _recovery == GFActionStep.TimeoutPolicy.SKIP_AND_CONTINUE:
+		output._skipped = true
+		var _cancelled: bool = output.cancel(
+			&"timeout",
+			{ "action": &"timed_out", "step": &"skipped" }
+		)
+	else:
+		_start_fallback(output)
 
 
 ## 控制回调返回后重新核验本轮编排。
@@ -382,16 +397,9 @@ func _start_fallback(output: _WaitResult) -> void:
 func _charge_elapsed() -> void:
 	if _clock == null:
 		return
-	var now_usec: int = Time.get_ticks_usec()
-	if (
-		not _launching
-		and (
-			not _timed_out
-			or _in_fallback
-		)
-		and _source.is_completed()
-	):
-		now_usec = _source.get_effective_completion_ticks_usec()
+	var now_usec: int = _stage_result_ticks_usec()
+	if now_usec < 0:
+		now_usec = Time.get_ticks_usec()
 	if now_usec <= _last_usec:
 		return
 	var interval_usec: int = now_usec - _last_usec
@@ -412,6 +420,10 @@ func _charge_elapsed() -> void:
 		):
 			return
 		elapsed *= _time.time_scale if _time != null else Engine.time_scale
+	if not _timed_out:
+		var total_remaining: float = _remaining + _recovery_budget
+		if total_remaining > 0.0 and elapsed >= total_remaining:
+			_recovery_exhausted_usec = now_usec - interval_usec + ceili(float(interval_usec) * (total_remaining / elapsed))
 	if _remaining > 0.0 and elapsed >= _remaining:
 		_exhausted_usec = now_usec - interval_usec + ceili(float(interval_usec) * (_remaining / elapsed))
 	_remaining -= elapsed
@@ -423,16 +435,21 @@ func _charge_elapsed() -> void:
 func _deadline_reached() -> bool:
 	if _remaining > 0.0:
 		return false
-	if (
-		_launching
-		or not _source.is_completed()
-		or (
-			_timed_out
-			and not _in_fallback
-		)
-	):
-		return true
-	return _source.get_effective_completion_ticks_usec() >= _exhausted_usec
+	var committed: int = _stage_result_ticks_usec()
+	return committed < 0 or committed >= _exhausted_usec
+
+
+## 主等待与兜底按执行终态计时，跳过交接按真实停写时刻计时。
+## [br]
+## @api private
+func _stage_result_ticks_usec() -> int:
+	if _launching:
+		return -1
+	if _timed_out and not _in_fallback:
+		if _recovery == GFActionStep.TimeoutPolicy.SKIP_AND_CONTINUE:
+			return _source.get_writes_stopped_ticks_usec()
+		return -1
+	return _source.get_effective_completion_ticks_usec() if _source.is_completed() else -1
 
 
 # --- 信号处理函数 ---
@@ -458,7 +475,7 @@ func _on_frame() -> void:
 		and not _in_fallback
 		and _source.has_stopped_writing()
 	):
-		_start_fallback(output)
+		_finish_handoff(output)
 
 
 ## 传递生产者的明确终态，超时后保留原动作与兜底的两个结果。

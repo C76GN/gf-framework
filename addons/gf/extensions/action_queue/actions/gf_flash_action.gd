@@ -214,7 +214,7 @@ func _clear_active_tween(restore_original: bool = false) -> void:
 ## [br]
 ## @api private
 func _get_color_property_value() -> Variant:
-	if not _has_target_property_path():
+	if not GFObjectPropertyTools.has_property_path(target, property_name):
 		push_warning("[GFFlashAction][flash_action.missing_property] Target property does not exist: %s." % String(property_name))
 		return null
 
@@ -224,34 +224,6 @@ func _get_color_property_value() -> Variant:
 
 	push_warning("[GFFlashAction][flash_action.invalid_color_property] Target property is not a Color: %s." % String(property_name))
 	return null
-
-
-## 通过目标属性列表确认 NodePath 的根属性名称存在。
-## [br]
-## @api private
-func _has_target_property_path() -> bool:
-	var base_name: String = _get_property_base_name(property_name)
-	if base_name.is_empty():
-		return false
-
-	for property: Dictionary in target.get_property_list():
-		if GFVariantData.get_option_string(property, "name") == base_name:
-			return true
-	return false
-
-
-## 优先取 NodePath 首个名称段；没有名称段时截取冒号前的属性文本。
-## [br]
-## @api private
-func _get_property_base_name(path: NodePath) -> String:
-	if path.get_name_count() > 0:
-		return String(path.get_name(0))
-
-	var text: String = String(path)
-	var separator_index: int = text.find(":")
-	if separator_index >= 0:
-		text = text.substr(0, separator_index)
-	return text
 
 
 ## 将 Variant 收窄为 Color；类型不符时使用白色。

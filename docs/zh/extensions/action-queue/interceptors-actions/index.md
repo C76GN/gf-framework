@@ -13,7 +13,7 @@ ActionQueue 不提供卡牌、Buff、剧情或回合规则。这些规则应留�
 
 ## 等待与取消语义
 
-`GFCallableAction` 用于把普通 `Callable` 插入队列。`GFWaitAction` 表达通用时间等待，取消后不会发出 `wait_completed`，且不会再由旧计时器触发二次完成。
+`GFCallableAction` 用于把普通 `Callable` 插入队列。`GFWaitAction` 表达通用时间等待，通过 `execute()` 返回的句柄查询和等待本次结果。取消、提前结束和零时长等待各自只结算一次。
 
 队列取消、清空或跳过当前动作时，会结束本轮消费并向执行句柄请求取消。`GFRepeatAction` 每轮调用工厂创建动作。工厂主动返回 `null` 时正常结束。工厂的宿主已销毁时，本轮报告 `invalid_action_factory`，后续编排可以独立执行。
 

@@ -222,7 +222,7 @@
       "record_id": "achievement-composition",
       "class_name": "GFRequestOutboxUtility",
       "members": [
-        "enqueue_with_report"
+        "enqueue"
       ]
     },
     {

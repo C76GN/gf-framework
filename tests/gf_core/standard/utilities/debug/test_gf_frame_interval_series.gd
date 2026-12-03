@@ -33,14 +33,17 @@ func test_archive_matches_streaming_without_changing_borrowed_columns() -> void:
 		var original_values: PackedInt64Array = values.duplicate()
 		var original_breaks: PackedByteArray = breaks.duplicate()
 		for width: int in [1, 30]:
+			var archived: Dictionary = GFFrameIntervalSeries.summarize_archived(
+				values,
+				breaks,
+				width,
+				33333,
+				missing
+			)
+			assert_true(archived.erase("max_window_start_row"))
+			assert_true(archived.erase("max_window_end_row"))
 			assert_eq(
-				GFFrameIntervalSeries.summarize_archived(
-					values,
-					breaks,
-					width,
-					33333,
-					missing
-				),
+				archived,
 				stream.summarize(width, 33333)
 			)
 		assert_eq(values, original_values)
@@ -61,8 +64,7 @@ func test_archives_locate_identical_peak_durations_in_different_raw_rows() -> vo
 			boundaries,
 			3,
 			33333,
-			0,
-			true
+			0
 		)
 		assert_eq(
 			[
@@ -112,8 +114,7 @@ func test_archive_window_rows_use_raw_slice_offsets_and_the_earliest_complete_ti
 		boundaries.slice(1),
 		3,
 		0,
-		0,
-		true
+		0
 	)
 	assert_eq(
 		[
@@ -148,8 +149,7 @@ func test_archive_window_rows_use_raw_slice_offsets_and_the_earliest_complete_ti
 		),
 		3,
 		0,
-		1,
-		true
+		1
 	)
 	assert_eq(
 		[
@@ -169,7 +169,10 @@ func test_archive_window_rows_use_raw_slice_offsets_and_the_earliest_complete_ti
 		3,
 		0
 	)
-	assert_false(ordinary.has("max_window_start_row"))
+	assert_eq(
+		[ordinary.max_window_start_row, ordinary.max_window_end_row],
+		[2, 4]
+	)
 
 
 func test_archive_boundaries_prevent_a_window_between_large_neighbors() -> void:

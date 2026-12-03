@@ -14,7 +14,7 @@
 - `GFAsyncChannel` 提供主线程内多逻辑生产者、单消费者的有界事件通道，可写入、异步读取、关闭和导出调试快照；`read_async()` 和 `wait_to_read_async()` 会透传等待器的生命周期结果。
 - `GFAsyncProgress` 统一 0 到 1 的进度值、消息和 metadata，并可按数值变化或时间间隔节流。
 - `GFAsyncProgressAggregator` 把多个带权重的子任务进度聚合成一个总进度，并复用 `GFAsyncProgress` 的节流信号。
-- `GFAsyncFlowTools` 在这些原语之上提供 `retry_async()`、`each_async()`、`fold_async()`、`wait_all_completions_async()` 和 `wait_any_completion_async()`，返回普通结果字典，不引入新的 Promise 类型；completion 组合输入有显式规模预算，内部通知通道按输入规模定容。需要 HTTP、手动条目或 all-settled 报告时，`GFAsyncBatch.watch_completion()` 可复用 ALL / ANY / EACH 批处理策略。
+- `GFAsyncFlowTools` 在这些原语之上提供 `retry_async()`、`each_async()`、`fold_async()`、`wait_all_completions_async()` 和 `wait_any_completion_async()`，返回普通结果字典，不引入新的 Promise 类型；completion 组合输入有显式规模预算，内部通知通道按输入规模定容。需要 HTTP、手动条目或 all-settled 报告时，`GFAsyncBatch.from_inputs()` 可使用 ALL / ANY / EACH 批处理策略。
 - `GFMainThreadDispatchQueue` 把后台线程、资源加载或外部回调的最终应用逻辑排回显式派发点，并提供有界 ingress、owner 失效跳过、取消和派发预算。
 - `GFDeferredMutationQueue` 有界收集延迟变更，并在主线程的显式 `playback()` 点按 phase、sort key 和记录顺序稳定应用。
 - `GFQuietWindowCoalescer` 按 key 收集连发消息，在静默窗口、最大窗口或数量上限到达时关闭有界批次；消息合并语义由项目回调提供。
@@ -159,12 +159,11 @@ var combined := await GFAsyncFlowTools.wait_all_completions_async({
 需要等待多个已经由回调或系统包装成 `GFAsyncCompletion` 的流程，并且还要混合 HTTP 响应、手动条目或 all-settled 明细时，使用 `GFAsyncBatch` 聚合终态：
 
 ```gdscript
-var batch := GFAsyncBatch.new()
-batch.completion_policy = GFAsyncBatch.CompletionPolicy.EACH
-batch.watch_completion(profile_completion, &"profile")
-batch.watch_completion(inventory_completion, &"inventory")
-
-var report := await GFAsyncWaitUtility.await_signal_payload(batch.settled)
+var batch := GFAsyncBatch.from_inputs({
+	&"profile": profile_completion,
+	&"inventory": inventory_completion,
+}, GFAsyncBatch.CompletionPolicy.EACH)
+var report := await batch.wait()
 ```
 
 后台任务完成后需要回到主线程应用结果时，可以把应用回调交给派发队列，再由系统或工具的 `tick()` 显式派发：

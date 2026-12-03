@@ -530,7 +530,7 @@ func enqueue_payload(payload: Dictionary) -> Dictionary:
 			OK
 		)
 
-	var enqueue_report: Dictionary = outbox.enqueue_with_report(envelope, true)
+	var enqueue_report: Dictionary = outbox.enqueue(envelope, true)
 	if not GFVariantData.get_option_bool(enqueue_report, "ok"):
 		var enqueue_reason: StringName = GFVariantData.get_option_string_name(
 			enqueue_report,

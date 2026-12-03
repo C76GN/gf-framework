@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "ee6063d22c7ca9a28d470bcbf8b181113756611785e48cb9150aebf8e98216a3",
+  "source_digest": "e0807b9e20c714ebd84aab7a433e2e0c11f3a47ebfa0ff9d124c680a12f80389",
   "class_count": 949,
   "autoload_count": 1,
   "package_count": 63,
@@ -1482,7 +1482,7 @@
         {
           "kind": "enum",
           "name": "TimeoutPolicy",
-          "signature": "enum TimeoutPolicy {\n\t## 终止正常链路并报告超时。\n\tSTOP,\n\t## 单独记录跳过并继续。\n\tSKIP_AND_CONTINUE,\n\t## 取得写入权后启动一次兜底动作。\n\tFALLBACK,\n}",
+          "signature": "enum TimeoutPolicy {\n\t## 终止正常链路并报告超时。\n\tSTOP,\n\t## 旧动作在恢复预算内交还写入权后，记录超时跳过并继续。\n\tSKIP_AND_CONTINUE,\n\t## 取得写入权后启动一次兜底动作。\n\tFALLBACK,\n}",
           "summary": "本步骤等待超时后的恢复方式。",
           "visibility": "public"
         },
@@ -1530,8 +1530,8 @@
         },
         {
           "kind": "var",
-          "name": "fallback_timeout_seconds",
-          "signature": "var fallback_timeout_seconds: float = 30.0",
+          "name": "recovery_timeout_seconds",
+          "signature": "var recovery_timeout_seconds: float = 30.0",
           "summary": "确认写权限移交与执行兜底共用的有限等待秒数。",
           "visibility": "public"
         },
@@ -5894,7 +5894,7 @@
       "module": "standard",
       "package_id": "gf.standard.assets",
       "path": "addons/gf/standard/utilities/io/gf_async_batch.gd",
-      "summary": "GFAsyncBatch: 通用异步结果批处理器。 用于等待一组 [GFHttpResponse] 或手动标记的异步条目，并统一汇总成功、失败、 取消、超时和首个完成项。它不负责调度具体任务，只观察任务何时进入终态。",
+      "summary": "GFAsyncBatch: 通用异步结果批处理器。 通过 from_inputs 提交完整输入，或在动态登记 GFHttpResponse、GFAsyncCompletion 和手动条目后 seal。 结束登记时固定本轮策略。用 wait 读取本轮成功、失败、取消、超时和逐项结果。",
       "visibility": "public",
       "category": "runtime_handle",
       "since": "3.17.0",
@@ -5953,6 +5953,27 @@
           "name": "cancel_remaining_on_finish",
           "signature": "var cancel_remaining_on_finish: bool = false",
           "summary": "批处理终态确定后是否取消仍在等待的条目。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "from_inputs",
+          "signature": "static func from_inputs( inputs: Dictionary, policy: CompletionPolicy = CompletionPolicy.ALL, cancel_remaining: bool = false ) -> GFAsyncBatch",
+          "summary": "按完整输入集合创建已结束登记的批次。已完成的输入也计入本轮。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "seal",
+          "signature": "func seal() -> bool",
+          "summary": "结束本轮条目登记，并按完整集合评估是否可以结算。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "wait",
+          "signature": "func wait() -> Dictionary",
+          "summary": "等待本次调用所属批次的报告。已结算时立即返回，活动批次被 clear 时返回原批次的 cleared 报告。",
           "visibility": "public"
         },
         {
@@ -37214,7 +37235,7 @@
         {
           "kind": "func",
           "name": "summarize_archived",
-          "signature": "static func summarize_archived( intervals_us: PackedInt64Array, boundaries: PackedByteArray, window_frames: int, budget_us: int, known_missing: int = 0, include_window_rows: bool = false ) -> Dictionary",
+          "signature": "static func summarize_archived( intervals_us: PackedInt64Array, boundaries: PackedByteArray, window_frames: int, budget_us: int, known_missing: int = 0 ) -> Dictionary",
           "summary": "同步汇总已采集的整数间隔。排序使用独立工作列，输入始终归调用方所有。",
           "visibility": "public"
         },
@@ -69905,22 +69926,15 @@
         {
           "kind": "func",
           "name": "enqueue_request",
-          "signature": "func enqueue_request( method: int, url: String, body: Dictionary = {}, headers: PackedStringArray = PackedStringArray(), metadata: Dictionary = {} ) -> GFRequestEnvelope",
+          "signature": "func enqueue_request( method: int, url: String, body: Dictionary = {}, headers: PackedStringArray = PackedStringArray(), metadata: Dictionary = {}, require_persistence: bool = false ) -> Dictionary",
           "summary": "创建并入队一个请求。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "enqueue",
-          "signature": "func enqueue(envelope: GFRequestEnvelope) -> bool",
-          "summary": "入队时捕获请求快照。调用方可以继续修改自己的信封，队列持有本次已接受的内容与交付约束。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "enqueue_with_report",
-          "signature": "func enqueue_with_report(envelope: GFRequestEnvelope, require_persistence: bool = false) -> Dictionary",
-          "summary": "以隔离快照入队请求，并返回内存与持久化结果。",
+          "signature": "func enqueue(envelope: GFRequestEnvelope, require_persistence: bool = false) -> Dictionary",
+          "summary": "校验并捕获有界的纯数据信封，身份分配在队列持有的副本上完成。内存入队和可靠入队使用相同的数据契约。",
           "visibility": "public"
         },
         {
@@ -105505,13 +105519,6 @@
       "since": "3.17.0",
       "members": [
         {
-          "kind": "signal",
-          "name": "wait_completed",
-          "signature": "signal wait_completed",
-          "summary": "等待完成时发出。取消后的旧计时器不会触发该信号。",
-          "visibility": "public"
-        },
-        {
           "kind": "var",
           "name": "seconds",
           "signature": "var seconds: float",
@@ -105578,7 +105585,7 @@
           "kind": "func",
           "name": "finish",
           "signature": "func finish() -> void",
-          "summary": "立即完成当前等待并发出 wait_completed。",
+          "summary": "将本次等待的执行句柄结算为成功。",
           "visibility": "public"
         },
         {

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFFrameIntervalSeries" path="addons/gf/standard/utilities/debug/gf_frame_interval_series.gd" module="standard" extends="RefCounted" classDigest="05d44579b2fc0bae49781fad5e94864520f90a605a713456c1544c0f1425357e">
+<class name="GFFrameIntervalSeries" path="addons/gf/standard/utilities/debug/gf_frame_interval_series.gd" module="standard" extends="RefCounted" classDigest="5730d9b3673e2d44db6c2a63767c3bf34f772600e43d6fe6e5b7e7564d1831c5">
 	<description>GFFrameIntervalSeries: 按采样顺序保存定长的正整数微秒帧间隔，按需统计分位数和连续慢帧窗口。
 调用方选定时钟、采样边界和预算，并在同一线程串行记录与读取。</description>
 	<tags>
@@ -48,7 +48,7 @@
 			</tags>
 		</member>
 		<member kind="method" name="summarize_archived">
-			<signature>static func summarize_archived( intervals_us: PackedInt64Array, boundaries: PackedByteArray, window_frames: int, budget_us: int, known_missing: int = 0, include_window_rows: bool = false ) -&gt; Dictionary:</signature>
+			<signature>static func summarize_archived( intervals_us: PackedInt64Array, boundaries: PackedByteArray, window_frames: int, budget_us: int, known_missing: int = 0 ) -&gt; Dictionary:</signature>
 			<description>同步汇总已采集的整数间隔。排序使用独立工作列，输入始终归调用方所有。</description>
 			<tags>
 				<tag name="api">public</tag>
@@ -57,9 +57,8 @@
 				<tag name="param">window_frames: 最慢连续窗口的正整数帧数。</tag>
 				<tag name="param">budget_us: 非负微秒预算。</tag>
 				<tag name="param">known_missing: 调用方根据时钟和帧编号确定的漏采总数，须非负。暂停和跳过本身不推算漏采数。</tag>
-				<tag name="param">include_window_rows: 在成功摘要中包含最慢完整窗口相对于输入列从零开始的首尾行号，两端均包含。并列时取最早窗口。</tag>
 				<tag name="return">与 summarize 相同的摘要。capacity 为原始行数与 1 的较大者，evicted_count 为零。</tag>
-				<tag name="schema">return: Dictionary。成功字段见 summarize。include_window_rows 为 true 时另含 max_window_start_row、max_window_end_row，均为 int，无完整窗口时均为 null。失败含 ok=false 和 error。长度、标记或漏采总数无效为 invalid_archive，查询无效为 invalid_query，工作列分配失败为 allocation_failed，总微秒溢出为 duration_overflow。</tag>
+				<tag name="schema">return: Dictionary。成功字段见 summarize。另含输入列从零起、两端包含的最慢窗口行号（并列取最早） max_window_start_row、max_window_end_row，均为 int，无完整窗口时均为 null。失败含 ok=false 和 error。长度、标记或漏采总数无效为 invalid_archive，查询无效为 invalid_query，工作列分配失败为 allocation_failed，总微秒溢出为 duration_overflow。</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>

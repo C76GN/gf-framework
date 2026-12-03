@@ -196,7 +196,7 @@ func _clear_active_tween() -> void:
 ## [br]
 ## @api private
 func _can_tween_target_property() -> bool:
-	if not _has_target_property_path():
+	if not GFObjectPropertyTools.has_property_path(target, property_name):
 		push_warning("[GFMoveTweenAction][move_tween_action.missing_property] Target property does not exist: %s." % String(property_name))
 		return false
 
@@ -233,34 +233,6 @@ func _values_are_tween_compatible(current_value: Variant, next_value: Variant) -
 ## @api private
 func _is_numeric_value(value: Variant) -> bool:
 	return typeof(value) == TYPE_INT or typeof(value) == TYPE_FLOAT
-
-
-## 通过目标属性列表确认 NodePath 根属性名称存在。
-## [br]
-## @api private
-func _has_target_property_path() -> bool:
-	var base_name: String = _get_property_base_name(property_name)
-	if base_name.is_empty():
-		return false
-
-	for property: Dictionary in target.get_property_list():
-		if GFVariantData.get_option_string(property, "name") == base_name:
-			return true
-	return false
-
-
-## 优先取 NodePath 首个名称段；没有名称段时截取冒号前的属性文本。
-## [br]
-## @api private
-func _get_property_base_name(path: NodePath) -> String:
-	if path.get_name_count() > 0:
-		return String(path.get_name(0))
-
-	var text: String = String(path)
-	var separator_index: int = text.find(":")
-	if separator_index >= 0:
-		text = text.substr(0, separator_index)
-	return text
 
 
 # --- 信号处理函数 ---

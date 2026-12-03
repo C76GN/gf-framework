@@ -414,11 +414,19 @@ class NonNodeDeadlockSignalAction:
 	func execute() -> GFActionExecution:
 		var execution: GFActionExecution = _begin_execution()
 		var _connected: Error = emitter.get_completed_signal().connect(
-			func() -> void:
-				var _done: bool = execution.succeed(),
+			execution.succeed,
 			CONNECT_ONE_SHOT as Object.ConnectFlags
 		) as Error
 		return execution
+
+
+	func cancel() -> void:
+		var execution: GFActionExecution = _current_execution()
+		if is_instance_valid(emitter) and execution != null:
+			var finished: Signal = emitter.get_completed_signal()
+			if finished.is_connected(execution.succeed):
+				finished.disconnect(execution.succeed)
+		_confirm_cancelled()
 
 
 class InvalidCompletedSignalAction:
@@ -3215,6 +3223,80 @@ func test_inapplicable_branch_cannot_win_a_race() -> void:
 		assert_true(empty_race.is_cancelled())
 
 
+func test_timeout_skip_waits_for_write_access_to_end_before_starting_the_tail() -> void:
+	var source: GFActionExecution = GFActionExecution.new()
+	var calls: Array = []
+	var step: GFActionStep = GFActionStep.new(_returning(source))
+	step.timeout_policy = GFActionStep.TimeoutPolicy.SKIP_AND_CONTINUE
+	step.timeout_seconds = 0.01
+	step.recovery_timeout_seconds = 2.0
+	step.use_real_time = true
+	_enqueue(_system, step)
+	_enqueue(
+		_system,
+		OrderAction.new(calls, "tail")
+	)
+	await get_tree().process_frame
+	OS.delay_msec(30)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_true(source.is_cancellation_requested())
+	assert_eq(calls, [])
+	source.confirm_writes_stopped()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_eq(
+		calls,
+		["tail"]
+	)
+	assert_true(source.is_pending())
+	assert_true(source.cancel())
+
+
+func test_skip_handoff_deadline_uses_write_ack_time_and_preserves_pending_writer() -> void:
+	for timing: String in [
+		"before",
+		"after",
+		"missing",
+	]:
+		var source: GFActionExecution = GFActionExecution.new()
+		var step: GFActionStep = GFActionStep.new(_returning(source))
+		step.timeout_seconds = 0.005
+		step.recovery_timeout_seconds = 0.10
+		step.use_real_time = true
+		step.timeout_policy = GFActionStep.TimeoutPolicy.SKIP_AND_CONTINUE
+		var result: GFActionExecution = GF_ACTION_PROTOCOL.start(step, null)
+		OS.delay_msec(15)
+		if timing == "before":
+			source.confirm_writes_stopped()
+		OS.delay_msec(130)
+		if timing == "after":
+			source.confirm_writes_stopped()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		assert_true(source.is_cancellation_requested())
+		assert_true(source.is_pending())
+		assert_eq(
+			GF_ACTION_PROTOCOL.allows_advance(result),
+			timing == "before"
+		)
+		match timing:
+			"before":
+				assert_true(result.is_cancelled())
+			"after":
+				assert_eq(
+					result.get_error(),
+					"writer_stop_timeout"
+				)
+			"missing":
+				assert_eq(
+					result.get_error(),
+					"writer_still_active"
+				)
+				assert_false(result.has_stopped_writing())
+		assert_true(source.cancel())
+
+
 func test_source_completion_before_next_frame_obeys_elapsed_deadlines() -> void:
 	for recovery: GFActionStep.TimeoutPolicy in [
 		GFActionStep.TimeoutPolicy.STOP,
@@ -3228,7 +3310,7 @@ func test_source_completion_before_next_frame_obeys_elapsed_deadlines() -> void:
 		step.timeout_seconds = 0.01
 		step.timeout_policy = recovery
 		step.fallback_action = OrderAction.new(calls, "recover")
-		step.fallback_timeout_seconds = 5.0
+		step.recovery_timeout_seconds = 5.0
 		var result: GFActionExecution = GF_ACTION_PROTOCOL.start(step, null)
 		OS.delay_msec(35)
 		var _late: bool = source.succeed()
@@ -3278,7 +3360,7 @@ func test_closed_race_owner_tracks_unconfirmed_writes_across_both_deadlines() ->
 	var step: GFActionStep = GFActionStep.new(_returning(source))
 	step.use_real_time = true
 	step.timeout_seconds = 0.06
-	step.fallback_timeout_seconds = 0.03
+	step.recovery_timeout_seconds = 0.03
 	step.timeout_policy = GFActionStep.TimeoutPolicy.FALLBACK
 	step.fallback_action = OrderAction.new(calls, "fallback")
 	var race: GFActionExecution = GFAction.race(
@@ -3366,7 +3448,7 @@ func test_stalled_frame_spends_both_primary_and_recovery_budgets() -> void:
 	var step: GFActionStep = GFActionStep.new(_returning(source))
 	step.use_real_time = true
 	step.timeout_seconds = 0.01
-	step.fallback_timeout_seconds = 0.01
+	step.recovery_timeout_seconds = 0.01
 	step.timeout_policy = GFActionStep.TimeoutPolicy.FALLBACK
 	step.fallback_action = OrderAction.new(calls, "too late")
 	var result: GFActionExecution = GF_ACTION_PROTOCOL.start(step, null)
@@ -3398,7 +3480,7 @@ func test_adopted_race_branch_can_recover_until_its_owner_closes() -> void:
 		step.use_real_time = true
 		step.timeout_seconds = 0.08
 		step.timeout_policy = GFActionStep.TimeoutPolicy.FALLBACK
-		step.fallback_timeout_seconds = 2.0
+		step.recovery_timeout_seconds = 2.0
 		step.fallback_action = fallback
 		var race: GFActionExecution = GFAction.race(
 			[step, _returning(GFActionExecution.success())],
@@ -3516,7 +3598,7 @@ func test_fallback_waits_for_write_revocation_and_preserves_both_outcomes() -> v
 	step.timeout_policy = GFActionStep.TimeoutPolicy.FALLBACK
 	step.use_real_time = true
 	step.timeout_seconds = 0.02
-	step.fallback_timeout_seconds = 1.0
+	step.recovery_timeout_seconds = 1.0
 	step.fallback_action = GFCallableAction.new(
 		func() -> GFActionExecution:
 			calls.append("recovery")
@@ -3612,7 +3694,7 @@ func test_async_finish_resumes_deadline_and_reaches_a_starting_fallback() -> voi
 		if mode != "paused":
 			primary.confirm_writes_stopped()
 			step.timeout_policy = GFActionStep.TimeoutPolicy.FALLBACK
-			step.fallback_timeout_seconds = 0.1
+			step.recovery_timeout_seconds = 0.1
 			fallback.result = GFActionExecution.new(second)
 			fallback.on_check = func() -> void:
 				if mode == "fallback_pause":
@@ -3698,7 +3780,7 @@ func test_fallback_shares_the_deadline_with_writer_handoff() -> void:
 	var step: GFActionStep = GFActionStep.new(_returning(source))
 	var starts: Array[int] = []
 	step.timeout_seconds = 0.01
-	step.fallback_timeout_seconds = 0.4
+	step.recovery_timeout_seconds = 0.4
 	step.timeout_policy = GFActionStep.TimeoutPolicy.FALLBACK
 	step.use_real_time = true
 	step.fallback_action = GFCallableAction.new(
@@ -3751,6 +3833,7 @@ func test_batch_cancellation_reaches_real_tween_and_delayed_writer() -> void:
 		batch.cancel_remaining_on_finish = true
 		assert_true(batch.watch_completion(execution, "move"))
 		assert_true(batch.add_item("winner"))
+		assert_true(batch.seal())
 		if early:
 			assert_true(batch.mark_completed("winner"))
 		else:
@@ -3787,7 +3870,7 @@ func test_fallback_error_or_second_deadline_stops_queue() -> void:
 		step.timeout_seconds = 0.02
 		step.use_real_time = true
 		step.timeout_policy = GFActionStep.TimeoutPolicy.FALLBACK
-		step.fallback_timeout_seconds = 0.05
+		step.recovery_timeout_seconds = 0.05
 		source.confirm_writes_stopped()
 		step.fallback_action = GFCallableAction.new(
 			func() -> GFActionExecution:

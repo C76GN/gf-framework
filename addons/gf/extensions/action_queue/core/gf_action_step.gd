@@ -32,7 +32,7 @@ enum AdvancePolicy {
 enum TimeoutPolicy {
 	## 终止正常链路并报告超时。
 	STOP,
-	## 单独记录跳过并继续。
+	## 旧动作在恢复预算内交还写入权后，记录超时跳过并继续。
 	SKIP_AND_CONTINUE,
 	## 取得写入权后启动一次兜底动作。
 	FALLBACK,
@@ -88,7 +88,7 @@ var fallback_action: Object
 ## @api public
 ## [br]
 ## @since unreleased
-var fallback_timeout_seconds: float = 30.0
+var recovery_timeout_seconds: float = 30.0
 
 ## 接管启动后仍在运行的执行的项目作用域。
 ## [br]

@@ -1652,24 +1652,45 @@ func test_wait_action_can_finish_early() -> void:
 	)
 
 
-func test_wait_action_cancel_suppresses_wait_completed() -> void:
+func test_wait_action_cancel_settles_only_its_execution_once() -> void:
 	var action: GFWaitAction = GFAction.wait(1.0, self)
 	var result: GFActionExecution = action.execute()
-	var completed: Array[bool] = []
-	var completion: Signal = action.wait_completed
-	var _connect_result_327: Variant = completion.connect(
-		func() -> void:
-			completed.append(true)
-	)
-
-	await get_tree().process_frame
+	watch_signals(result)
 	action.cancel()
+	action.finish()
 	assert_true(result.is_cancelled())
-	await get_tree().create_timer(0.03).timeout
+	assert_signal_emit_count(
+		result,
+		"completed",
+		1
+	)
+	assert_signal_not_emitted(result, "succeeded")
 
-	assert_true(
-		completed.is_empty(),
-		"取消等待动作不应发出等待完成信号。"
+
+func test_wait_action_reentry_keeps_each_completion_on_its_execution() -> void:
+	var action: GFWaitAction = GFAction.wait(1.0, self)
+	var first: GFActionExecution = action.execute()
+	var next: Array[GFActionExecution] = []
+	var _connection: int = first.completed.connect(
+		func(_execution: GFAsyncCompletion) -> void:
+			next.append(action.execute())
+	)
+	action.finish()
+	assert_true(first.is_successful())
+	assert_eq(
+		next.size(),
+		1
+	)
+	var second: GFActionExecution = next[0]
+	watch_signals(second)
+	assert_true(second.is_pending())
+	action.finish()
+	action.finish()
+	assert_true(second.is_successful())
+	assert_signal_emit_count(
+		second,
+		"completed",
+		1
 	)
 
 

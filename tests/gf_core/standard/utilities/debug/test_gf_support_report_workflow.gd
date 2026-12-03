@@ -912,7 +912,10 @@ func test_auto_wired_transport_rejects_unrelated_requests_without_project_dispat
 	)
 	unrelated.max_attempts = 2
 	assert_true(
-		outbox.enqueue(unrelated),
+		GFVariantData.get_option_bool(
+			outbox.enqueue(unrelated),
+			"ok"
+		),
 		"测试无关请求应进入共享 Outbox。"
 	)
 

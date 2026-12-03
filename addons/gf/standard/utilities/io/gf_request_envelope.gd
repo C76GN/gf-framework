@@ -250,7 +250,8 @@ func mark_success() -> void:
 ## @return 新请求描述。
 func duplicate_request() -> GFRequestEnvelope:
 	var duplicated: GFRequestEnvelope = _new_envelope_instance()
-	duplicated.apply_dict(to_dict())
+	borrow_fields(self, duplicated)
+	duplicated.detach_payload()
 	return duplicated
 
 
@@ -386,6 +387,42 @@ static func from_dict(data: Dictionary, json_compatible: bool = false) -> GFRequ
 	var envelope: GFRequestEnvelope = GFRequestEnvelope.new()
 	envelope.apply_dict(data, json_compatible)
 	return envelope
+
+
+# --- 框架内部方法 ---
+
+## 捕获标准字段，暂时借用三个容器，供准入先校验完整候选。
+## [br]
+## @api framework_internal
+## [br]
+## @param source: 提供字段的信封。
+## [br]
+## @param destination: 接收字段、在发布前负责隔离载荷的信封。
+static func borrow_fields(source: GFRequestEnvelope, destination: GFRequestEnvelope) -> void:
+	destination.request_id = source.request_id
+	destination.method = source.method
+	destination.url = source.url
+	destination.body = source.body
+	destination.headers = source.headers
+	destination.metadata = source.metadata
+	destination.idempotency_key = source.idempotency_key
+	destination.request_kind = source.request_kind
+	destination.delivery_purpose = source.delivery_purpose
+	destination.delivery_id = source.delivery_id
+	destination.created_at_unix = source.created_at_unix
+	destination.attempt_count = source.attempt_count
+	destination.max_attempts = source.max_attempts
+	destination.next_attempt_at_unix_msec = source.next_attempt_at_unix_msec
+	destination.last_error = source.last_error
+
+
+## 发布快照前隔离三个载荷容器。
+## [br]
+## @api framework_internal
+func detach_payload() -> void:
+	body = body.duplicate(true)
+	headers = headers.duplicate()
+	metadata = metadata.duplicate(true)
 
 
 # --- 私有/辅助方法 ---

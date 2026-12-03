@@ -33,7 +33,7 @@
 
 ### 🐛 Bug 修复 (Fixed)
 
-- 动作队列在暂停或启动回调中可结束当前步骤。批处理向生产者请求取消并报告尚未确认的条目。连续导航在旧轨道归还绑定后释放其使用的页面。配置化 Tween 的目标失效时报告取消，全部步骤无效时报告失败。批量日志关闭时跨帧送完回调追加的记录。UI 在旧写入者停写后交接属性，动作步骤在一次恢复预算内等待停写并执行兜底。[动作编排](extensions/action-queue/visual-actions/enqueue-fire-and-forget.md)
+- 动作队列在暂停或启动回调中可结束当前步骤。批处理向生产者请求取消并报告尚未确认的条目。连续导航在旧轨道归还绑定后释放其使用的页面。配置化 Tween 的目标失效时报告取消，全部步骤无效时报告失败。批量日志关闭时跨帧送完回调追加的记录。UI 在旧写入者停写后交接属性，超时跳过也等待旧动作停写。动作步骤在一次恢复预算内等待停写并执行兜底。[动作编排](extensions/action-queue/visual-actions/enqueue-fire-and-forget.md)
 - 自定义 MultiplayerPeer 同步嵌套发送时，各数据包保留各自的目标、通道和传输模式。会话轨迹撤权后停止投递并关闭由其托管的日志文件。
 
 - AI Developer Kit 将观测到的依赖环报告为成员集合。反馈草稿可显式区分提出新能力和违反现行契约，有演示步骤的功能建议可生成 `[Feature]` 标题。[项目开发工具](editor/tools/ai-developer.md)
@@ -64,7 +64,7 @@
 
 ### 🔧 API 变动说明 (API Changes)
 
-- 动作每次执行都返回可查询的 `GFActionExecution`。队列默认等待完成，可显式将已启动的动作交给所有者并继续。每步可独立设置超时、时钟与恢复策略。异步批次分别用 `ALL`、`ANY`、`EACH` 表达全部成功、首个成功和收集全部结果。整批终态监听统一迁到 `settled(report)`，按条目读取 `report.results`。[动作编排](extensions/action-queue/visual-actions/enqueue-fire-and-forget.md)
+- 动作每次执行都返回可查询的 `GFActionExecution`。队列默认等待完成，可显式将已启动的动作交给所有者并继续。每步可独立设置超时、时钟与恢复策略。异步批次分别用 `ALL`、`ANY`、`EACH` 表达全部成功、首个成功和收集全部结果。用 `from_inputs()` 提交完整集合，动态登记后调用 `seal()`。通过 `await batch.wait()` 读取本轮报告。[动作编排](extensions/action-queue/visual-actions/enqueue-fire-and-forget.md)
 - 诊断报告统一使用 `privacy` 表示严格脱敏。项目用 `GFReportDeliveryGrant` 指定接收方和用途。日志批次、会话记录和离线支持报告在实际交付时检查授权。[支持报告与授权](standard/utilities/runtime/debug-observability/support-notifications/support-report.md)
 - 事件调试支持一次修改指定字段。UI 路由按本次最终模式推导焦点与取消行为。网络包可独立覆盖通道的传输模式，脏字段可分别声明同步范围和优先级。[事件调试](kernel/messaging/events/dispatch-diagnostics.md) · [模态面板](standard/utilities/runtime/settings-ui-scene/ui-stack-routing/ui-stack-modal/modal-protocol.md) · [网络通道](extensions/network-turnbased/network-transport/channels-rate-limit.md) · [同步字段](extensions/network-turnbased/network-sync-coordinator.md)
 - Shader 全局参数的名称列表与存在性查询采用同一范围。搜索分档只需指定档宽。Project Layout 用源路径和目标路径分析同目录改名及跨目录移动。[搜索档宽](standard/foundation/data-validation/budget-collections-timeline/text-search-scorer.md) · [路径影响分析](editor/tools/project-layout.md)
@@ -86,7 +86,7 @@
 - 清理所有命名队列改用无参 `clear_all_named_queues()`。该调用停止并释放所有子队列。[命名队列](extensions/action-queue/queue-streams.md)
 - 将自定义动作改为每次返回一个新的执行结果。自定义子类和普通 Object 都须把已有的 `is_valid()` 迁到 `can_execute()`。省略 `can_execute()` 表示无条件执行。同步动作可以直接报告成功，异步动作在达到自己的终点时结算。需要继续播放的装饰动作应交给明确所有者。[自定义动作示例](extensions/action-queue/visual-actions/custom-action.md)
 - 将面板选项和路由默认选项中的 `{"modal": true}` 改为 `{"mode": GFUIUtility.PanelMode.MODAL}`。省略 `mode` 时按普通面板处理。[模态面板](standard/utilities/runtime/settings-ui-scene/ui-stack-routing/ui-stack-modal/panel-stack.md)
-- 使用严格脱敏的项目将 `public` 改为 `privacy`，并在绑定发送回调时提供项目授权。支持报告和请求 Outbox 的传输回调须用含布尔 `ok` 的字典确认交付。入队前在信封顶层声明路由和交付约束。队列持有独立快照。Outbox 仅读写 v3，其他版本返回 `ERR_FILE_UNRECOGNIZED` 并保留原文件。项目须为当前接收方重新授权。[支持报告示例](standard/utilities/runtime/debug-observability/support-notifications/support-report.md)
+- 使用严格脱敏的项目将 `public` 改为 `privacy`，并在绑定发送回调时提供项目授权。支持报告和请求 Outbox 的传输回调须用含布尔 `ok` 的字典确认交付。入队前在信封顶层声明路由和交付约束。所有入队入口先检查纯数据并返回同一种回执，从 `report.envelope` 读取已分配的身份。Outbox 仅读写 v3，其他版本返回 `ERR_FILE_UNRECOGNIZED` 并保留原文件。项目须为当前接收方重新授权。[支持报告示例](standard/utilities/runtime/debug-observability/support-notifications/support-report.md)
 - 输入序列将简单按键列表转为一条 `from_action_ids()` 分支。旧单波形抖动资源将参数转入首轨。旧索敌形状 `SINGLE` 转为圆形并保留原有半径、排序和数量上限。[输入序列](standard/input-flow/input-assist/input-modifiers-triggers.md) · [抖动资源字段映射](extensions/feedback/shake-sampling.md) · [索敌规则](extensions/combat/core-model/targeting-events.md)
 
 - 将 `GFBoundedJsonObjectReader.read_object(path, bytes, depth, strict)` 改为 `GFJsonDocumentReader.read_file(path, GFJsonDocumentReader.Root.OBJECT, {"max_bytes": bytes, "max_depth": depth, "reject_duplicate_members": strict})`。文本读取使用 `parse_text()`。使用默认预算时省略 options，传入的限额须为正整数。先检查 `ok` 再读取 `data`，失败时该字段为 `null`。

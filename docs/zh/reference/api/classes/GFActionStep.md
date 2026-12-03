@@ -23,7 +23,7 @@
 | 属性 | [`use_real_time`](#member-gfactionstep-properties-use_real_time) | `var use_real_time: bool = false` |
 | 属性 | [`timeout_policy`](#member-gfactionstep-properties-timeout_policy) | `var timeout_policy: TimeoutPolicy = TimeoutPolicy.STOP` |
 | 属性 | [`fallback_action`](#member-gfactionstep-properties-fallback_action) | `var fallback_action: Object` |
-| 属性 | [`fallback_timeout_seconds`](#member-gfactionstep-properties-fallback_timeout_seconds) | `var fallback_timeout_seconds: float = 30.0` |
+| 属性 | [`recovery_timeout_seconds`](#member-gfactionstep-properties-recovery_timeout_seconds) | `var recovery_timeout_seconds: float = 30.0` |
 | 属性 | [`owner`](#member-gfactionstep-properties-owner) | `var owner: GFActionExecutionOwner` |
 | 方法 | [`after_start`](#member-gfactionstep-methods-after_start) | `static func after_start(p_action: Object, p_owner: GFActionExecutionOwner) -> GFActionStep:` |
 
@@ -58,7 +58,7 @@ enum AdvancePolicy {
 enum TimeoutPolicy {
 	## 终止正常链路并报告超时。
 	STOP,
-	## 单独记录跳过并继续。
+	## 旧动作在恢复预算内交还写入权后，记录超时跳过并继续。
 	SKIP_AND_CONTINUE,
 	## 取得写入权后启动一次兜底动作。
 	FALLBACK,
@@ -147,15 +147,15 @@ var fallback_action: Object
 
 超时后用来落实项目终点的一次兜底动作。
 
-<a id="member-gfactionstep-properties-fallback_timeout_seconds"></a>
+<a id="member-gfactionstep-properties-recovery_timeout_seconds"></a>
 
-### `fallback_timeout_seconds`
+### `recovery_timeout_seconds`
 
 - API：`public`
 - 首次版本：`unreleased`
 
 ```gdscript
-var fallback_timeout_seconds: float = 30.0
+var recovery_timeout_seconds: float = 30.0
 ```
 
 确认写权限移交与执行兜底共用的有限等待秒数。

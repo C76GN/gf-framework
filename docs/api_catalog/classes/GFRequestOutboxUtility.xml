@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFRequestOutboxUtility" path="addons/gf/standard/utilities/io/gf_request_outbox_utility.gd" module="standard" extends="GFUtility" classDigest="89d1633c49b0c94f41d2cd08a34f709f8978b2449696e2711b54b59877b5513d">
+<class name="GFRequestOutboxUtility" path="addons/gf/standard/utilities/io/gf_request_outbox_utility.gd" module="standard" extends="GFUtility" classDigest="3c264c9ec87b29606b9caf869e1adaba4d76e9c0c8232c4a7d8310e99ea5797d">
 	<description>GFRequestOutboxUtility: 通用离线请求队列。
 负责把项目提交的请求描述持久化、按重试策略重放，并通过 transport_callback
 交给项目自己的网络、SDK 或工具链发送。它不内置任何账号、云服务或业务协议。</description>
@@ -197,7 +197,7 @@ envelope 是隔离副本，回调修改不会写回内部队列。</description>
 			</tags>
 		</member>
 		<member kind="method" name="enqueue_request">
-			<signature>func enqueue_request( method: int, url: String, body: Dictionary = {}, headers: PackedStringArray = PackedStringArray(), metadata: Dictionary = {} ) -&gt; GFRequestEnvelope:</signature>
+			<signature>func enqueue_request( method: int, url: String, body: Dictionary = {}, headers: PackedStringArray = PackedStringArray(), metadata: Dictionary = {}, require_persistence: bool = false ) -&gt; Dictionary:</signature>
 			<description>创建并入队一个请求。</description>
 			<tags>
 				<tag name="api">public</tag>
@@ -206,39 +206,25 @@ envelope 是隔离副本，回调修改不会写回内部队列。</description>
 				<tag name="param">body: 请求载荷。</tag>
 				<tag name="param">headers: 请求 Header。</tag>
 				<tag name="param">metadata: 项目自定义元数据。</tag>
-				<tag name="return">入队成功时返回请求描述；失败返回 null。</tag>
+				<tag name="param">require_persistence: 为 true 时，成功回执要求队列已可靠落盘。</tag>
+				<tag name="return">本次入队回执。</tag>
+				<tag name="schema">return: Dictionary，含 ok、status、reason、envelope、persisted 和 persistence_error。</tag>
 				<tag name="schema">body: Dictionary，项目传输层持有的请求载荷。</tag>
 				<tag name="schema">metadata: Dictionary，随请求持久化的项目侧元数据。</tag>
-			</tags>
-		</member>
-		<member kind="method" name="enqueue">
-			<signature>func enqueue(envelope: GFRequestEnvelope) -&gt; bool:</signature>
-			<description>入队时捕获请求快照。调用方可以继续修改自己的信封，队列持有本次已接受的内容与交付约束。</description>
-			<tags>
-				<tag name="api">public</tag>
-				<tag name="param">envelope: 请求描述。</tag>
-				<tag name="return">入队成功返回 true。</tag>
 				<tag name="since">2.6.0</tag>
 			</tags>
 		</member>
-		<member kind="method" name="enqueue_with_report">
-			<signature>func enqueue_with_report(envelope: GFRequestEnvelope, require_persistence: bool = false) -&gt; Dictionary:</signature>
-			<description>以隔离快照入队请求，并返回内存与持久化结果。
-该入口不会把调用方持有的 envelope 直接放入内部队列。require_persistence=true 时，
-会先验证 body 与 metadata 可由 GFVariantJsonCodec 无损往返；Object、Callable、
-Signal、RID、循环集合、超过固定结构安全预算和其他不支持值会在修改队列前被
-拒绝。保存失败会回滚本次入队；false 时保持普通 enqueue() 的内存接受语义。
-通知监听器返回后会复核精确请求仍由队列持有且可靠状态有效。本次事务固定使用
-调用开始时的 storage_path，同步通知中的路径改写不会改变事务目标；同步清空、
-移除、释放或重新加载导致交接失效时返回 ok=false、reason=enqueue_invalidated，
-并补偿保存当前队列状态。</description>
+		<member kind="method" name="enqueue">
+			<signature>func enqueue(envelope: GFRequestEnvelope, require_persistence: bool = false) -&gt; Dictionary:</signature>
+			<description>校验并捕获有界的纯数据信封，身份分配在队列持有的副本上完成。内存入队和可靠入队使用相同的数据契约。
+require_persistence 为 true 时先完成磁盘检查点，保存失败则回滚。同步通知撤销交接时返回 enqueue_invalidated。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">envelope: 请求描述；内部只保存它的深副本。</tag>
 				<tag name="param">require_persistence: 是否要求本次请求可靠写入 storage_path。</tag>
 				<tag name="return">入队报告。</tag>
 				<tag name="schema">return: Dictionary，包含 ok、status、reason、envelope、persisted 和 persistence_error。</tag>
-				<tag name="since">10.0.0</tag>
+				<tag name="since">2.6.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="replay">

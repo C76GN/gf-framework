@@ -412,6 +412,8 @@ func set_delivery_grant(
 ## [br]
 ## @api public
 ## [br]
+## @since 2.6.0
+## [br]
 ## @param method: HTTPClient.Method 数值。
 ## [br]
 ## @param url: 请求目标地址或项目自定义端点。
@@ -422,7 +424,11 @@ func set_delivery_grant(
 ## [br]
 ## @param metadata: 项目自定义元数据。
 ## [br]
-## @return 入队成功时返回请求描述；失败返回 null。
+## @param require_persistence: 为 true 时，成功回执要求队列已可靠落盘。
+## [br]
+## @return 本次入队回执。
+## [br]
+## @schema return: Dictionary，含 ok、status、reason、envelope、persisted 和 persistence_error。
 ## [br]
 ## @schema body: Dictionary，项目传输层持有的请求载荷。
 ## [br]
@@ -432,59 +438,23 @@ func enqueue_request(
 	url: String,
 	body: Dictionary = {},
 	headers: PackedStringArray = PackedStringArray(),
-	metadata: Dictionary = {}
-) -> GFRequestEnvelope:
-	var envelope: GFRequestEnvelope = GFRequestEnvelope.new(
-		method,
-		url,
-		body,
-		headers,
-		metadata
-	)
+	metadata: Dictionary = {},
+	require_persistence: bool = false
+) -> Dictionary:
+	var envelope: GFRequestEnvelope = GFRequestEnvelope.new(method, url)
+	envelope.body = body
+	envelope.headers = headers
+	envelope.metadata = metadata
 	envelope.max_attempts = default_max_attempts
-	return envelope if enqueue(envelope) else null
+	return enqueue(envelope, require_persistence)
 
 
-## 入队时捕获请求快照。调用方可以继续修改自己的信封，队列持有本次已接受的内容与交付约束。
+## 校验并捕获有界的纯数据信封，身份分配在队列持有的副本上完成。内存入队和可靠入队使用相同的数据契约。
+## require_persistence 为 true 时先完成磁盘检查点，保存失败则回滚。同步通知撤销交接时返回 enqueue_invalidated。
 ## [br]
 ## @api public
 ## [br]
 ## @since 2.6.0
-## [br]
-## @param envelope: 请求描述。
-## [br]
-## @return 入队成功返回 true。
-func enqueue(envelope: GFRequestEnvelope) -> bool:
-	if _disposed:
-		return false
-	if envelope == null or not envelope.is_valid():
-		return false
-	if max_queue_size > 0 and _queue.size() >= max_queue_size:
-		return false
-
-	_prepare_envelope_identity(envelope)
-	var queued: GFRequestEnvelope = envelope.duplicate_request()
-	_queue.append(queued)
-	request_enqueued.emit(queued.duplicate_request())
-	_persist_and_emit_changed()
-	return true
-
-
-## 以隔离快照入队请求，并返回内存与持久化结果。
-##
-## 该入口不会把调用方持有的 envelope 直接放入内部队列。require_persistence=true 时，
-## 会先验证 body 与 metadata 可由 GFVariantJsonCodec 无损往返；Object、Callable、
-## Signal、RID、循环集合、超过固定结构安全预算和其他不支持值会在修改队列前被
-## 拒绝。保存失败会回滚本次入队；false 时保持普通 enqueue() 的内存接受语义。
-## [br]
-## 通知监听器返回后会复核精确请求仍由队列持有且可靠状态有效。本次事务固定使用
-## 调用开始时的 storage_path，同步通知中的路径改写不会改变事务目标；同步清空、
-## 移除、释放或重新加载导致交接失效时返回 ok=false、reason=enqueue_invalidated，
-## 并补偿保存当前队列状态。
-## [br]
-## @api public
-## [br]
-## @since 10.0.0
 ## [br]
 ## @param envelope: 请求描述；内部只保存它的深副本。
 ## [br]
@@ -493,14 +463,14 @@ func enqueue(envelope: GFRequestEnvelope) -> bool:
 ## @return 入队报告。
 ## [br]
 ## @schema return: Dictionary，包含 ok、status、reason、envelope、persisted 和 persistence_error。
-func enqueue_with_report(envelope: GFRequestEnvelope, require_persistence: bool = false) -> Dictionary:
+func enqueue(envelope: GFRequestEnvelope, require_persistence: bool = false) -> Dictionary:
 	if _disposed:
 		return _make_enqueue_report(
 			false,
 			&"rejected",
 			&"disposed"
 		)
-	if envelope == null or not envelope.is_valid():
+	if envelope == null:
 		return _make_enqueue_report(
 			false,
 			&"rejected",
@@ -512,23 +482,27 @@ func enqueue_with_report(envelope: GFRequestEnvelope, require_persistence: bool 
 			&"rejected",
 			&"queue_full"
 		)
-	if (
-		require_persistence
-		and not _validate_persistable_envelope(
-			envelope,
-			_make_persistence_validation_state()
-		)
+	var queued_envelope: GFRequestEnvelope = GFRequestEnvelope.new()
+	GFRequestEnvelope.borrow_fields(envelope, queued_envelope)
+	_prepare_envelope_identity(queued_envelope)
+	if not _validate_persistable_envelope(
+		queued_envelope,
+		_make_persistence_validation_state()
 	):
 		return _make_enqueue_report(
 			false,
 			&"rejected",
 			&"non_persistable_envelope"
 		)
-
+	if not queued_envelope.is_valid():
+		return _make_enqueue_report(
+			false,
+			&"rejected",
+			&"invalid_envelope"
+		)
+	queued_envelope.detach_payload()
 	var receipt_storage_path: String = storage_path
 	var persist_on_enqueue: bool = require_persistence or auto_persist
-	var queued_envelope: GFRequestEnvelope = envelope.duplicate_request()
-	_prepare_envelope_identity(queued_envelope)
 	var previous_queue_revision: int = _queue_revision
 	var previous_persisted_revision: int = _persisted_revision
 	var previous_persisted_storage_path: String = _persisted_storage_path
@@ -536,6 +510,7 @@ func enqueue_with_report(envelope: GFRequestEnvelope, require_persistence: bool 
 	_queue.append(queued_envelope)
 	_mark_queue_changed()
 
+	var admission_revision: int = _queue_revision
 	var persistence_error: Error = OK
 	if require_persistence:
 		var previous_suppression: bool = _suppress_persistence_failure_signal
@@ -562,8 +537,15 @@ func enqueue_with_report(envelope: GFRequestEnvelope, require_persistence: bool 
 			persistence_error
 		)
 
-	request_enqueued.emit(queued_envelope.duplicate_request())
-	queue_changed.emit(get_debug_snapshot())
+	if (
+		not _disposed
+		and (
+			_queue_revision == admission_revision
+			or _find_queue_index(queued_envelope) >= 0
+		)
+	):
+		request_enqueued.emit(queued_envelope.duplicate_request())
+		queue_changed.emit(get_debug_snapshot())
 	if persist_on_enqueue and storage_path != receipt_storage_path:
 		storage_path = receipt_storage_path
 	if (
@@ -574,11 +556,10 @@ func enqueue_with_report(envelope: GFRequestEnvelope, require_persistence: bool 
 			and not _has_current_persistence_proof(receipt_storage_path)
 		)
 	):
-		var compensation_error: Error = OK
 		if persist_on_enqueue and persistence_error == OK:
-			compensation_error = _checkpoint_enqueue_state_at(receipt_storage_path)
+			persistence_error = _checkpoint_enqueue_state_at(receipt_storage_path)
 		if (
-			compensation_error == OK
+			persistence_error == OK
 			and not _disposed
 			and storage_path == receipt_storage_path
 			and _find_queue_index(queued_envelope) >= 0
@@ -599,7 +580,7 @@ func enqueue_with_report(envelope: GFRequestEnvelope, require_persistence: bool 
 			&"rejected",
 			&"enqueue_invalidated",
 			null,
-			compensation_error
+			persistence_error
 		)
 	return _make_enqueue_report(
 		true,
@@ -1313,7 +1294,7 @@ func _validate_persistable_value(
 			if is_dictionary_key:
 				return false
 			var array: Array = value
-			if array.size() > _PERSISTENCE_MAX_COLLECTION_ITEMS:
+			if array.get_typed_builtin() == TYPE_OBJECT or array.size() > _PERSISTENCE_MAX_COLLECTION_ITEMS:
 				return false
 			if _is_active_persistence_collection(array, state):
 				return false
@@ -1338,7 +1319,11 @@ func _validate_persistable_value(
 			if is_dictionary_key:
 				return false
 			var dictionary: Dictionary = value
-			if dictionary.size() > _PERSISTENCE_MAX_COLLECTION_ITEMS:
+			if (
+				dictionary.size() > _PERSISTENCE_MAX_COLLECTION_ITEMS
+				or dictionary.get_typed_key_builtin() == TYPE_OBJECT
+				or dictionary.get_typed_value_builtin() == TYPE_OBJECT
+			):
 				return false
 			if _is_active_persistence_collection(dictionary, state):
 				return false

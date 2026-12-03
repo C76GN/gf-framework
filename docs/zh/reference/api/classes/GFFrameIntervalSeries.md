@@ -18,7 +18,7 @@
 | 枚举 | [`Boundary`](#member-gfframeintervalseries-enums-boundary) | `enum Boundary` |
 | 常量 | [`MAX_CAPACITY`](#member-gfframeintervalseries-constants-max_capacity) | `const MAX_CAPACITY: int = 65536` |
 | 方法 | [`create`](#member-gfframeintervalseries-methods-create) | `static func create(capacity: int) -> GFFrameIntervalSeries:` |
-| 方法 | [`summarize_archived`](#member-gfframeintervalseries-methods-summarize_archived) | `static func summarize_archived( intervals_us: PackedInt64Array, boundaries: PackedByteArray, window_frames: int, budget_us: int, known_missing: int = 0, include_window_rows: bool = false ) -> Dictionary:` |
+| 方法 | [`summarize_archived`](#member-gfframeintervalseries-methods-summarize_archived) | `static func summarize_archived( intervals_us: PackedInt64Array, boundaries: PackedByteArray, window_frames: int, budget_us: int, known_missing: int = 0 ) -> Dictionary:` |
 | 方法 | [`record_interval_us`](#member-gfframeintervalseries-methods-record_interval_us) | `func record_interval_us(interval_us: int) -> bool:` |
 | 方法 | [`break_continuity`](#member-gfframeintervalseries-methods-break_continuity) | `func break_continuity(known_missing: int = 0) -> bool:` |
 | 方法 | [`summarize`](#member-gfframeintervalseries-methods-summarize) | `func summarize(window_frames: int, budget_us: int) -> Dictionary:` |
@@ -91,7 +91,7 @@ static func create(capacity: int) -> GFFrameIntervalSeries:
 - 首次版本：`unreleased`
 
 ```gdscript
-static func summarize_archived( intervals_us: PackedInt64Array, boundaries: PackedByteArray, window_frames: int, budget_us: int, known_missing: int = 0, include_window_rows: bool = false ) -> Dictionary:
+static func summarize_archived( intervals_us: PackedInt64Array, boundaries: PackedByteArray, window_frames: int, budget_us: int, known_missing: int = 0 ) -> Dictionary:
 ```
 
 同步汇总已采集的整数间隔。排序使用独立工作列，输入始终归调用方所有。
@@ -105,13 +105,12 @@ static func summarize_archived( intervals_us: PackedInt64Array, boundaries: Pack
 | `window_frames` | 最慢连续窗口的正整数帧数。 |
 | `budget_us` | 非负微秒预算。 |
 | `known_missing` | 调用方根据时钟和帧编号确定的漏采总数，须非负。暂停和跳过本身不推算漏采数。 |
-| `include_window_rows` | 在成功摘要中包含最慢完整窗口相对于输入列从零开始的首尾行号，两端均包含。并列时取最早窗口。 |
 
 返回：与 summarize 相同的摘要。capacity 为原始行数与 1 的较大者，evicted_count 为零。
 
 结构：
 
-- `return`: Dictionary。成功字段见 summarize。include_window_rows 为 true 时另含 max_window_start_row、max_window_end_row，均为 int，无完整窗口时均为 null。失败含 ok=false 和 error。长度、标记或漏采总数无效为 invalid_archive，查询无效为 invalid_query，工作列分配失败为 allocation_failed，总微秒溢出为 duration_overflow。
+- `return`: Dictionary。成功字段见 summarize。另含输入列从零起、两端包含的最慢窗口行号（并列取最早） max_window_start_row、max_window_end_row，均为 int，无完整窗口时均为 null。失败含 ok=false 和 error。长度、标记或漏采总数无效为 invalid_archive，查询无效为 invalid_query，工作列分配失败为 allocation_failed，总微秒溢出为 duration_overflow。
 
 <a id="member-gfframeintervalseries-methods-record_interval_us"></a>
 

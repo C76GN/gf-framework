@@ -111,6 +111,7 @@ func test_http_response_and_async_batch_complete_together() -> void:
 		batch.watch_response(response, &"main"),
 		"批处理应能监听响应对象。"
 	)
+	assert_true(batch.seal())
 	response.complete_success(
 		{
 			"status_code": 200,
@@ -233,6 +234,7 @@ func test_async_batch_clear_disconnects_watched_response() -> void:
 		batch.watch_response(response, &"main"),
 		"批处理应能监听响应对象。"
 	)
+	assert_true(batch.seal())
 	batch.clear()
 	response.complete_success({ "status_code": 200, "text": "late", })
 

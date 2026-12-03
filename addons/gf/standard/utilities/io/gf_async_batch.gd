@@ -1,7 +1,7 @@
 ## GFAsyncBatch: 通用异步结果批处理器。
 ##
-## 用于等待一组 [GFHttpResponse] 或手动标记的异步条目，并统一汇总成功、失败、
-## 取消、超时和首个完成项。它不负责调度具体任务，只观察任务何时进入终态。
+## 通过 from_inputs 提交完整输入，或在动态登记 GFHttpResponse、GFAsyncCompletion 和手动条目后 seal。
+## 结束登记时固定本轮策略。用 wait 读取本轮成功、失败、取消、超时和逐项结果。
 ## [br]
 ## @api public
 ## [br]
@@ -118,7 +118,7 @@ enum ItemState {
 ## @since 7.0.0
 var completion_policy: CompletionPolicy = CompletionPolicy.ALL:
 	set(value):
-		if not _completed and not _finalizing:
+		if _is_collecting_inputs():
 			completion_policy = value
 
 ## 批处理终态确定后是否取消仍在等待的条目。
@@ -126,7 +126,10 @@ var completion_policy: CompletionPolicy = CompletionPolicy.ALL:
 ## @api public
 ## [br]
 ## @since 7.0.0
-var cancel_remaining_on_finish: bool = false
+var cancel_remaining_on_finish: bool = false:
+	set(value):
+		if _is_collecting_inputs():
+			cancel_remaining_on_finish = value
 
 
 # --- 私有变量 ---
@@ -225,6 +228,16 @@ var _finalizing: bool = false
 ## @api private
 var _generation: int = 0
 
+## 登记结束后才能依据完整成员集合结算。
+## [br]
+## @api private
+var _sealed: bool = false
+
+## 仅在有等待者时保留本轮报告的接收句柄。
+## [br]
+## @api private
+var _waiter: GFAsyncCompletion
+
 ## 每轮终态提交时固定通知及其载荷。同步重用批处理时仍按轮次发出。
 ## [br]
 ## @api private
@@ -232,6 +245,89 @@ var _terminal_publications: Array[Array] = []
 
 
 # --- 公共方法 ---
+
+## 按完整输入集合创建已结束登记的批次。已完成的输入也计入本轮。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param inputs: 条目标识到生产者的映射。
+## [br]
+## @schema inputs: Dictionary，非 null 键对应 GFAsyncCompletion 或 GFHttpResponse。
+## [br]
+## @param policy: 决定整批终态的策略。
+## [br]
+## @param cancel_remaining: 整批结算时是否请求取消尚在运行的条目。
+## [br]
+## @return 已封口的批次。输入或策略无效时返回 null。
+static func from_inputs(
+	inputs: Dictionary,
+	policy: CompletionPolicy = CompletionPolicy.ALL,
+	cancel_remaining: bool = false
+) -> GFAsyncBatch:
+	if policy not in CompletionPolicy.values():
+		return null
+	var sources: Dictionary = {}
+	for key: Variant in inputs:
+		var value: Variant = inputs[key]
+		if (
+			key == null
+			or not (
+				value is GFAsyncCompletion
+				or value is GFHttpResponse
+			)
+		):
+			return null
+		sources[GFVariantData.duplicate_graph(key)] = value
+	var batch: GFAsyncBatch = GFAsyncBatch.new()
+	batch.completion_policy = policy
+	batch.cancel_remaining_on_finish = cancel_remaining
+	for key: Variant in sources:
+		var value: Variant = sources[key]
+		if value is GFAsyncCompletion:
+			var completion: GFAsyncCompletion = value
+			var _watched: bool = batch.watch_completion(completion, key)
+		else:
+			var response: GFHttpResponse = value
+			var _watched: bool = batch.watch_response(response, key)
+	var _sealed_inputs: bool = batch.seal()
+	return batch
+
+
+## 结束本轮条目登记，并按完整集合评估是否可以结算。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @return 本次成功关闭登记时为 true。
+func seal() -> bool:
+	if not _is_collecting_inputs():
+		return false
+	_sealed = true
+	_emit_completed_if_ready()
+	return true
+
+
+## 等待本次调用所属批次的报告。已结算时立即返回，活动批次被 clear 时返回原批次的 cleared 报告。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @return 本轮隔离的结果报告。
+## [br]
+## @schema return: Dictionary，字段与 get_report 相同。
+func wait() -> Dictionary:
+	if _completed:
+		return get_report()
+	if _waiter == null:
+		_waiter = GFAsyncCompletion.new()
+	var receipt: GFAsyncCompletion = _waiter
+	await receipt.completed
+	return GFVariantData.as_dictionary(receipt.get_result())
+
 
 ## 添加一个等待条目。
 ## [br]
@@ -249,21 +345,10 @@ var _terminal_publications: Array[Array] = []
 ## [br]
 ## @schema metadata: Dictionary，调用方持有并关联到该条目的元数据。
 func add_item(key: Variant, metadata: Dictionary = {}) -> bool:
-	if _items.has(key):
-		return false
-	if _completed or _finalizing:
-		return false
-
-	_items[key] = {
-		"state": ItemState.PENDING,
-		"done": false,
-		"result": null,
-		"error": "",
-		"cancel_reason": &"",
-		"metadata": metadata.duplicate(true),
-		"cancel_callback": Callable(),
-	}
-	return true
+	return _add_item(
+		GFVariantData.duplicate_graph(key),
+		metadata
+	)
 
 
 ## 为条目设置取消回调。
@@ -307,10 +392,10 @@ func watch_response(response: GFHttpResponse, key: Variant = null) -> bool:
 	if response == null:
 		return false
 
-	var item_key: Variant = key
+	var item_key: Variant = GFVariantData.duplicate_graph(key)
 	if item_key == null:
 		item_key = response.url
-	if not add_item(item_key, response.metadata):
+	if not _add_item(item_key, response.metadata):
 		return false
 
 	var _cancel_callback_result: bool = set_item_cancel_callback(
@@ -358,10 +443,10 @@ func watch_completion(
 	if completion == null:
 		return false
 
-	var item_key: Variant = key
+	var item_key: Variant = GFVariantData.duplicate_graph(key)
 	if item_key == null:
 		item_key = completion.get_instance_id()
-	if not add_item(item_key, metadata):
+	if not _add_item(item_key, metadata):
 		return false
 
 	var _cancel_callback_result: bool = set_item_cancel_callback(
@@ -673,7 +758,7 @@ func get_results() -> Dictionary:
 	var result: Dictionary = {}
 	for key: Variant in _items.keys():
 		var item: Dictionary = _get_item(key)
-		result[key] = _get_item_result(item)
+		result[GFVariantData.duplicate_graph(key)] = _get_item_result(item)
 	return result
 
 
@@ -702,7 +787,7 @@ func get_report() -> Dictionary:
 		"cancelled_count": get_cancelled_count(),
 		"results": get_results(),
 		"items": _get_items_report(),
-		"completion_order": _completion_order.duplicate(true),
+		"completion_order": GFVariantData.duplicate_graph(_completion_order),
 		"first_completed_key": GFVariantData.duplicate_graph(_first_completed_key),
 		"first_success_key": GFVariantData.duplicate_graph(_first_success_key),
 		"cancel_reason": _cancel_reason,
@@ -719,7 +804,22 @@ func clear() -> void:
 		_emit_terminal_notifications(_terminal_publications[-1])
 	if generation != _generation:
 		return
+	var waiter: GFAsyncCompletion = _waiter
+	var abandoned: Dictionary = {}
+	if waiter != null:
+		abandoned = get_report()
+		abandoned.merge(
+			{
+				"completed": true,
+				"success": false,
+				"cancelled": true,
+				"cancel_reason": &"cleared",
+			},
+			true
+		)
+	_waiter = null
 	_generation += 1
+	_sealed = false
 	_disconnect_all_watched_responses()
 	_disconnect_all_watched_completions()
 	_disconnect_cancel_token()
@@ -735,6 +835,8 @@ func clear() -> void:
 	_cancel_reason = &""
 	_cancel_metadata.clear()
 	_finalizing = false
+	if waiter != null:
+		var _released: bool = waiter.succeed(abandoned)
 
 
 ## 获取调试快照。
@@ -759,11 +861,41 @@ func get_debug_snapshot() -> Dictionary:
 		"policy_name": CompletionPolicy.keys()[completion_policy],
 		"cancelled": _cancelled,
 		"timed_out": _timed_out,
-		"keys": _items.keys(),
+		"keys": GFVariantData.duplicate_graph(_items.keys()),
 	}
 
 
 # --- 私有/辅助方法 ---
+
+## 当前代次仍允许添加输入或配置策略。
+## [br]
+## @api private
+func _is_collecting_inputs() -> bool:
+	return (
+		not _sealed
+		and not _completed
+		and not _finalizing
+	)
+
+
+## 登记已捕获的条目标识，监听与状态表共用本轮拥有的键。
+## [br]
+## @api private
+func _add_item(key: Variant, metadata: Dictionary) -> bool:
+	if not _is_collecting_inputs() or _items.has(key):
+		return false
+
+	_items[key] = {
+		"state": ItemState.PENDING,
+		"done": false,
+		"result": null,
+		"error": "",
+		"cancel_reason": &"",
+		"metadata": metadata.duplicate(true),
+		"cancel_callback": Callable(),
+	}
+	return true
+
 
 ## 只接受已登记且仍待处理的 key，更新状态、清理监听并发出条目终态通知。
 ## [br]
@@ -815,11 +947,14 @@ func _mark_item_terminal(
 		if generation != _generation:
 			return true
 	if state == ItemState.SUCCEEDED:
-		item_completed.emit(key, result)
+		item_completed.emit(
+			GFVariantData.duplicate_graph(key),
+			result
+		)
 		if generation != _generation:
 			return true
 	item_settled.emit(
-		key,
+		GFVariantData.duplicate_graph(key),
 		result,
 		_state_to_name(state)
 	)
@@ -833,9 +968,11 @@ func _mark_item_terminal(
 ## @api private
 ## [br]
 func _emit_completed_if_ready() -> void:
-	if _completed or _finalizing:
-		return
-	if _items.is_empty():
+	if (
+		not _sealed
+		or _completed
+		or _finalizing
+	):
 		return
 
 	var terminal_count: int = get_completed_count()
@@ -884,8 +1021,13 @@ func _publish_terminal() -> void:
 			cancelled.emit(reason, metadata)
 		notifications.append(publish_cancelled)
 	var report: Dictionary = get_report()
+	var waiter: GFAsyncCompletion = _waiter
+	_waiter = null
 	var publish_settled: Callable = func() -> void:
-		settled.emit(report)
+		var public_report: Dictionary = GFVariantData.duplicate_graph(report) if waiter != null else report
+		settled.emit(public_report)
+		if waiter != null:
+			var _delivered: bool = waiter.succeed(report)
 	notifications.append(publish_settled)
 	_terminal_publications.append(notifications)
 	if _terminal_publications.size() > 1:
@@ -1002,11 +1144,7 @@ func _compute_success() -> bool:
 		CompletionPolicy.ANY:
 			return _count_items_with_state(ItemState.SUCCEEDED) > 0
 		_:
-			return (
-				get_count() > 0
-				and get_completed_count() == get_count()
-				and not _has_failed_or_cancelled_item()
-			)
+			return (get_completed_count() == get_count() and not _has_failed_or_cancelled_item())
 
 
 ## 检查是否存在失败或取消状态的条目。
@@ -1039,12 +1177,12 @@ func _get_items_report() -> Dictionary:
 	for key: Variant in _items.keys():
 		var item: Dictionary = _get_item(key)
 		var state: ItemState = _get_item_state(item)
-		result[key] = {
+		result[GFVariantData.duplicate_graph(key)] = {
 			"state": state,
 			"state_name": _state_to_name(state),
 			"done": _is_item_done(item),
 			"success": state == ItemState.SUCCEEDED,
-			"result": GFVariantData.duplicate_graph(_get_item_result(item)),
+			"result": _get_item_result(item),
 			"error": GFVariantData.get_option_string(item, "error"),
 			"cancel_reason": GFVariantData.get_option_string_name(item, "cancel_reason"),
 			"metadata": GFVariantData.get_option_dictionary(item, "metadata"),
@@ -1156,7 +1294,10 @@ func _call_item_cancel_callback(key: Variant, reason: StringName) -> void:
 	if callback.is_valid():
 		item["cancel_callback"] = Callable()
 		_items[key] = item
-		callback.call(key, reason)
+		callback.call(
+			GFVariantData.duplicate_graph(key),
+			reason
+		)
 
 
 ## 从条目表读取并转换记录；key 不存在时返回空字典。

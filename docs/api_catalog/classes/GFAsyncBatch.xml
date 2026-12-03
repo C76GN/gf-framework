@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFAsyncBatch" path="addons/gf/standard/utilities/io/gf_async_batch.gd" module="standard" extends="RefCounted" classDigest="eb14d20df461798f4a346c1a82c02baa5e70489463ce6378979f03622a767340">
+<class name="GFAsyncBatch" path="addons/gf/standard/utilities/io/gf_async_batch.gd" module="standard" extends="RefCounted" classDigest="694c1a6564564ae486794d6f6e330e667e6ebd7b6df852f9ee2a78a1c56ab136">
 	<description>GFAsyncBatch: 通用异步结果批处理器。
-用于等待一组 [GFHttpResponse] 或手动标记的异步条目，并统一汇总成功、失败、
-取消、超时和首个完成项。它不负责调度具体任务，只观察任务何时进入终态。</description>
+通过 from_inputs 提交完整输入，或在动态登记 GFHttpResponse、GFAsyncCompletion 和手动条目后 seal。
+结束登记时固定本轮策略。用 wait 读取本轮成功、失败、取消、超时和逐项结果。</description>
 	<tags>
 		<tag name="api">public</tag>
 		<tag name="category">runtime_handle</tag>
@@ -101,7 +101,7 @@
 			</tags>
 		</member>
 		<member kind="property" name="cancel_remaining_on_finish">
-			<signature>var cancel_remaining_on_finish: bool = false</signature>
+			<signature>var cancel_remaining_on_finish: bool = false:</signature>
 			<description>批处理终态确定后是否取消仍在等待的条目。</description>
 			<tags>
 				<tag name="api">public</tag>
@@ -110,6 +110,38 @@
 		</member>
 	</properties>
 	<methods>
+		<member kind="method" name="from_inputs">
+			<signature>static func from_inputs( inputs: Dictionary, policy: CompletionPolicy = CompletionPolicy.ALL, cancel_remaining: bool = false ) -&gt; GFAsyncBatch:</signature>
+			<description>按完整输入集合创建已结束登记的批次。已完成的输入也计入本轮。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">inputs: 条目标识到生产者的映射。</tag>
+				<tag name="param">policy: 决定整批终态的策略。</tag>
+				<tag name="param">cancel_remaining: 整批结算时是否请求取消尚在运行的条目。</tag>
+				<tag name="return">已封口的批次。输入或策略无效时返回 null。</tag>
+				<tag name="schema">inputs: Dictionary，非 null 键对应 GFAsyncCompletion 或 GFHttpResponse。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="seal">
+			<signature>func seal() -&gt; bool:</signature>
+			<description>结束本轮条目登记，并按完整集合评估是否可以结算。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">本次成功关闭登记时为 true。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="wait">
+			<signature>func wait() -&gt; Dictionary:</signature>
+			<description>等待本次调用所属批次的报告。已结算时立即返回，活动批次被 clear 时返回原批次的 cleared 报告。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">本轮隔离的结果报告。</tag>
+				<tag name="schema">return: Dictionary，字段与 get_report 相同。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
 		<member kind="method" name="add_item">
 			<signature>func add_item(key: Variant, metadata: Dictionary = {}) -&gt; bool:</signature>
 			<description>添加一个等待条目。</description>

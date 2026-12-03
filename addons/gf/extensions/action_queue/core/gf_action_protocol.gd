@@ -99,7 +99,7 @@ static func capture_step(step: GFActionStep) -> GFActionStep:
 	captured.use_real_time = step.use_real_time
 	captured.timeout_policy = step.timeout_policy
 	captured.fallback_action = step.fallback_action
-	captured.fallback_timeout_seconds = step.fallback_timeout_seconds
+	captured.recovery_timeout_seconds = step.recovery_timeout_seconds
 	return captured
 
 
@@ -140,8 +140,9 @@ static func start(
 		if step.timeout_policy == GFActionStep.TimeoutPolicy.FALLBACK:
 			if not is_action_valid(step.fallback_action) or step.fallback_action is GFActionStep:
 				return GFActionExecution.failure("invalid_fallback")
-			if not is_finite(step.fallback_timeout_seconds) or step.fallback_timeout_seconds <= 0.0:
-				return GFActionExecution.failure("invalid_fallback_timeout")
+		if step.timeout_policy != GFActionStep.TimeoutPolicy.STOP:
+			if not is_finite(step.recovery_timeout_seconds) or step.recovery_timeout_seconds <= 0.0:
+				return GFActionExecution.failure("invalid_recovery_timeout")
 		if step.advance_policy == GFActionStep.AdvancePolicy.CONTINUE_AFTER_START:
 			destination = step.owner
 			if destination == null:

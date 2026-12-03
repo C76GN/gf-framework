@@ -29,6 +29,7 @@ func test_async_batch_any_policy_cancels_remaining_items() -> void:
 		batch.add_item(&"slow"),
 		"应能添加 slow 条目。"
 	)
+	assert_true(batch.seal())
 	assert_true(
 		batch.set_item_cancel_callback(
 			&"slow",
@@ -69,6 +70,249 @@ func test_async_batch_any_policy_cancels_remaining_items() -> void:
 	)
 
 
+func test_cached_inputs_are_all_registered_before_the_batch_settles() -> void:
+	var batch: GFAsyncBatch = GFAsyncBatch.new()
+	var cached: GFAsyncCompletion = GFAsyncCompletion.new()
+	var failed: GFAsyncCompletion = GFAsyncCompletion.new()
+	assert_true(cached.succeed("cache"))
+	assert_true(failed.fail("missing"))
+	assert_true(batch.watch_completion(cached, &"first"))
+	assert_false(batch.is_completed())
+	assert_true(batch.watch_completion(failed, &"second"))
+	assert_true(batch.seal())
+	assert_eq(
+		batch.get_count(),
+		2
+	)
+	assert_false(batch.is_successful())
+
+
+func test_complete_input_set_handles_cached_and_pending_sources_for_each_policy() -> void:
+	for policy: GFAsyncBatch.CompletionPolicy in [
+		GFAsyncBatch.CompletionPolicy.ALL,
+		GFAsyncBatch.CompletionPolicy.ANY,
+		GFAsyncBatch.CompletionPolicy.EACH,
+	]:
+		var cached: GFAsyncCompletion = GFAsyncCompletion.new()
+		var failed: GFHttpResponse = GFHttpResponse.new()
+		var unfinished: GFAsyncCompletion = GFAsyncCompletion.new()
+		assert_true(cached.succeed("cached"))
+		failed.cancel("offline")
+		var inputs: Dictionary = {
+			"cached": cached,
+			"failed": failed,
+			"pending": unfinished,
+		}
+		var batch: GFAsyncBatch = GFAsyncBatch.from_inputs(inputs, policy)
+		inputs.clear()
+		assert_eq(
+			batch.get_count(),
+			3
+		)
+		assert_false(batch.add_item("late"))
+		assert_false(batch.seal())
+		assert_eq(
+			batch.is_completed(),
+			policy != GFAsyncBatch.CompletionPolicy.EACH
+		)
+		assert_true(unfinished.succeed("async"))
+		var report: Dictionary = await batch.wait()
+		assert_eq(
+			GFVariantData.get_option_int(report, "count"),
+			3
+		)
+		assert_eq(
+			GFVariantData.get_option_bool(report, "success"),
+			policy == GFAsyncBatch.CompletionPolicy.ANY
+		)
+		assert_eq(
+			GFVariantData.get_option_int(report, "completed_count"),
+			3 if policy == GFAsyncBatch.CompletionPolicy.EACH else 2
+		)
+
+
+func test_empty_and_invalid_complete_input_sets() -> void:
+	for policy: GFAsyncBatch.CompletionPolicy in [
+		GFAsyncBatch.CompletionPolicy.ALL,
+		GFAsyncBatch.CompletionPolicy.ANY,
+		GFAsyncBatch.CompletionPolicy.EACH,
+	]:
+		var empty: GFAsyncBatch = GFAsyncBatch.from_inputs({}, policy)
+		var report: Dictionary = await empty.wait()
+		assert_true(GFVariantData.get_option_bool(report, "completed"))
+		assert_eq(
+			GFVariantData.get_option_bool(report, "success"),
+			policy != GFAsyncBatch.CompletionPolicy.ANY
+		)
+	var unfinished: GFAsyncCompletion = GFAsyncCompletion.new()
+	assert_null(GFAsyncBatch.from_inputs({ "valid": unfinished, "bad": 7 }))
+	assert_null(GFAsyncBatch.from_inputs({ null: unfinished }))
+	assert_true(unfinished.completed.get_connections().is_empty())
+
+
+func test_wait_keeps_generation_and_results_when_settled_listener_reuses_batch() -> void:
+	var batch: GFAsyncBatch = GFAsyncBatch.new()
+	assert_true(batch.add_item("old"))
+	assert_true(batch.seal())
+	var received: Array[Dictionary] = []
+	var collect: Callable = func() -> void:
+		var report: Dictionary = await batch.wait()
+		received.append(report)
+	collect.call()
+	var reuse: Callable = func(report: Dictionary) -> void:
+		var public_results: Dictionary = report["results"]
+		public_results.clear()
+		batch.clear()
+		assert_true(batch.add_item("new"))
+		assert_true(batch.seal())
+		assert_true(batch.mark_completed("new", 2))
+	var _connected: int = batch.settled.connect(
+		reuse,
+		CONNECT_ONE_SHOT as Object.ConnectFlags
+	)
+	assert_true(batch.mark_completed("old", 1))
+	assert_eq(
+		received.size(),
+		1
+	)
+	assert_eq(
+		GFVariantData.get_option_dictionary(
+			received[0],
+			"results"
+		),
+		{ "old": 1 }
+	)
+	var current: Dictionary = await batch.wait()
+	assert_eq(
+		GFVariantData.get_option_dictionary(current, "results"),
+		{ "new": 2 }
+	)
+
+
+func test_waiters_and_observers_receive_independent_reports_with_shared_children() -> void:
+	var batch: GFAsyncBatch = GFAsyncBatch.new()
+	assert_true(batch.add_item("task"))
+	assert_true(batch.seal())
+	var received: Array[Dictionary] = []
+	var collect: Callable = func() -> void:
+		var report: Dictionary = await batch.wait()
+		received.append(report)
+	collect.call()
+	var observe: Callable = func(report: Dictionary) -> void:
+		var result: Array = report.results["task"]
+		assert_true(
+			is_same(
+				result[0],
+				result[1]
+			)
+		)
+		var child: Array = result[0]
+		child.append("observer")
+	var _connected: int = batch.settled.connect(
+		observe,
+		CONNECT_ONE_SHOT as Object.ConnectFlags
+	)
+	var shared: Array = [1]
+	assert_true(
+		batch.mark_completed(
+			"task",
+			[shared, shared]
+		)
+	)
+	var waited_result: Array = received[0].results["task"]
+	assert_true(
+		is_same(
+			waited_result[0],
+			waited_result[1]
+		)
+	)
+	var waited_child: Array = waited_result[0]
+	assert_eq(
+		waited_child,
+		[1]
+	)
+	assert_eq(
+		shared,
+		[1]
+	)
+
+
+func test_batch_freezes_policy_and_owns_mutable_input_keys() -> void:
+	var key: Array = ["task"]
+	var source: GFAsyncCompletion = GFAsyncCompletion.new()
+	var cached: GFAsyncCompletion = GFAsyncCompletion.new()
+	assert_true(cached.succeed())
+	var batch: GFAsyncBatch = GFAsyncBatch.from_inputs(
+		{ key: source, "cached": cached },
+		GFAsyncBatch.CompletionPolicy.EACH
+	)
+	batch.completion_policy = GFAsyncBatch.CompletionPolicy.ANY
+	batch.cancel_remaining_on_finish = true
+	assert_eq(batch.completion_policy, GFAsyncBatch.CompletionPolicy.EACH)
+	assert_false(batch.cancel_remaining_on_finish)
+	key.append("caller")
+	var public_keys: Array = batch.get_debug_snapshot()["keys"]
+	var observed_key: Array = public_keys[0]
+	observed_key.append("debug")
+	var observer: Callable = func(item_key: Variant, _value: Variant) -> void:
+		var reported: Array = item_key
+		reported.append("signal")
+	var _connected: int = batch.item_completed.connect(observer)
+	assert_true(source.succeed("done"))
+	assert_true(batch.is_completed())
+	var results: Dictionary = batch.get_results()
+	var result_key: Array = results.keys()[0]
+	result_key.append("report")
+	assert_true(batch.get_results().has(["task"]))
+	batch.clear()
+	batch.completion_policy = GFAsyncBatch.CompletionPolicy.ANY
+	assert_eq(batch.completion_policy, GFAsyncBatch.CompletionPolicy.ANY)
+
+
+func test_clear_releases_only_previous_waiters_while_producers_can_finish() -> void:
+	var batch: GFAsyncBatch = GFAsyncBatch.new()
+	var source: GFAsyncCompletion = GFAsyncCompletion.new()
+	assert_true(batch.watch_completion(source, "old"))
+	var received: Array[Dictionary] = []
+	var collect: Callable = func() -> void:
+		var report: Dictionary = await batch.wait()
+		received.append(report)
+	collect.call()
+	batch.clear()
+	assert_eq(
+		received.size(),
+		1
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			received[0],
+			"cancelled"
+		)
+	)
+	assert_eq(
+		GFVariantData.get_option_string_name(
+			received[0],
+			"cancel_reason"
+		),
+		&"cleared"
+	)
+	assert_eq(
+		GFVariantData.get_option_int(
+			received[0],
+			"pending_count"
+		),
+		1
+	)
+	assert_true(source.succeed())
+	assert_true(batch.seal())
+	var empty: Dictionary = await batch.wait()
+	assert_true(GFVariantData.get_option_bool(empty, "success"))
+	assert_eq(
+		GFVariantData.get_option_int(empty, "count"),
+		0
+	)
+
+
 func test_async_batch_all_stops_on_failed_item() -> void:
 	var batch: GFAsyncBatch = GFAsyncBatch.new()
 	assert_true(
@@ -79,6 +323,7 @@ func test_async_batch_all_stops_on_failed_item() -> void:
 		batch.add_item("b"),
 		"应能添加 b。"
 	)
+	assert_true(batch.seal())
 
 	assert_true(
 		batch.mark_failed("a", "network"),
@@ -119,6 +364,7 @@ func test_async_batch_timeout_uses_cancel_token_path() -> void:
 		batch.add_item("slow"),
 		"应能添加慢条目。"
 	)
+	assert_true(batch.seal())
 	assert_true(
 		batch.set_timeout(
 			0.01,
@@ -162,6 +408,7 @@ func test_async_batch_timeout_keeps_existing_cancel_token() -> void:
 		batch.add_item("slow"),
 		"应能添加慢条目。"
 	)
+	assert_true(batch.seal())
 	assert_true(
 		batch.bind_cancel_token(source.get_token()),
 		"应能绑定外部取消 token。"
@@ -211,6 +458,7 @@ func test_async_batch_watch_completion_any_policy_cancels_remaining_completion()
 		batch.watch_completion(slow, &"slow"),
 		"应能监听 slow completion。"
 	)
+	assert_true(batch.seal())
 
 	var _fast_completed: bool = fast.succeed("ok")
 	var report: Dictionary = batch.get_report()
@@ -263,6 +511,7 @@ func test_async_batch_watch_completion_each_policy_preserves_terminal_metadata()
 		batch.watch_completion(failed, &"failed"),
 		"应能监听失败 completion。"
 	)
+	assert_true(batch.seal())
 
 	var _successful_completed: bool = successful.succeed(
 		"done",
@@ -323,6 +572,7 @@ func test_async_batch_watched_response_failure_marks_item_failed() -> void:
 		batch.watch_response(response, &"request"),
 		"批处理应能监听响应。"
 	)
+	assert_true(batch.seal())
 	response.complete_failure(
 		"HTTP 500",
 		{ "status_code": 500, }
@@ -358,6 +608,7 @@ func test_any_waits_for_success_and_freezes_the_published_report() -> void:
 	assert_true(batch.add_item("failed"))
 	assert_true(batch.add_item("winner"))
 	assert_true(batch.add_item("late"))
+	assert_true(batch.seal())
 	assert_true(batch.mark_failed("failed", "unavailable"))
 	assert_false(batch.is_completed())
 	assert_true(batch.mark_completed("winner"))
@@ -377,6 +628,7 @@ func test_reentrant_clear_publishes_each_generation_to_its_waiters() -> void:
 	for from_cancel: bool in [false, true]:
 		var batch: GFAsyncBatch = GFAsyncBatch.new()
 		assert_true(batch.add_item("old"))
+		assert_true(batch.seal())
 		var seen: Array = []
 		var old_done: Callable = func(report: Dictionary) -> void:
 			seen.append(GFVariantData.get_option_dictionary(report, "results").keys())
@@ -385,6 +637,7 @@ func test_reentrant_clear_publishes_each_generation_to_its_waiters() -> void:
 		var reuse: Callable = func() -> void:
 			batch.clear()
 			assert_true(batch.add_item("new"))
+			assert_true(batch.seal())
 			var _connected: Error = batch.settled.connect(
 				new_done,
 				CONNECT_ONE_SHOT as Object.ConnectFlags
@@ -438,6 +691,7 @@ func test_synchronous_producer_acknowledges_one_cancel_request() -> void:
 	var execution: GFAsyncCompletion = GFAsyncCompletion.new()
 	var calls: Array[StringName] = []
 	assert_true(batch.watch_completion(execution, "work"))
+	assert_true(batch.seal())
 	var request: Callable = func(_key: Variant, reason: StringName) -> void:
 		calls.append(reason)
 		execution.request_cancel(reason)
@@ -453,6 +707,7 @@ func test_synchronous_producer_acknowledges_one_cancel_request() -> void:
 func test_mutating_a_report_cannot_mutate_the_published_results() -> void:
 	var batch: GFAsyncBatch = GFAsyncBatch.new()
 	assert_true(batch.add_item("a"))
+	assert_true(batch.seal())
 	var change_report: Callable = func(report: Dictionary) -> void:
 		var results: Dictionary = report["results"]
 		var values: Array = results["a"]

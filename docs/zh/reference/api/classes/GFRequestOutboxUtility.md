@@ -35,9 +35,8 @@
 | 方法 | [`init`](#member-gfrequestoutboxutility-methods-init) | `func init() -> void:` |
 | 方法 | [`dispose`](#member-gfrequestoutboxutility-methods-dispose) | `func dispose() -> void:` |
 | 方法 | [`set_delivery_grant`](#member-gfrequestoutboxutility-methods-set_delivery_grant) | `func set_delivery_grant( purpose: StringName, grant: GFReportDeliveryGrant, receiver: Callable = Callable() ) -> void:` |
-| 方法 | [`enqueue_request`](#member-gfrequestoutboxutility-methods-enqueue_request) | `func enqueue_request( method: int, url: String, body: Dictionary = {}, headers: PackedStringArray = PackedStringArray(), metadata: Dictionary = {} ) -> GFRequestEnvelope:` |
-| 方法 | [`enqueue`](#member-gfrequestoutboxutility-methods-enqueue) | `func enqueue(envelope: GFRequestEnvelope) -> bool:` |
-| 方法 | [`enqueue_with_report`](#member-gfrequestoutboxutility-methods-enqueue_with_report) | `func enqueue_with_report(envelope: GFRequestEnvelope, require_persistence: bool = false) -> Dictionary:` |
+| 方法 | [`enqueue_request`](#member-gfrequestoutboxutility-methods-enqueue_request) | `func enqueue_request( method: int, url: String, body: Dictionary = {}, headers: PackedStringArray = PackedStringArray(), metadata: Dictionary = {}, require_persistence: bool = false ) -> Dictionary:` |
+| 方法 | [`enqueue`](#member-gfrequestoutboxutility-methods-enqueue) | `func enqueue(envelope: GFRequestEnvelope, require_persistence: bool = false) -> Dictionary:` |
 | 方法 | [`replay`](#member-gfrequestoutboxutility-methods-replay) | `func replay(max_count: int = 0) -> Dictionary:` |
 | 方法 | [`remove_request`](#member-gfrequestoutboxutility-methods-remove_request) | `func remove_request(request_id: StringName) -> bool:` |
 | 方法 | [`clear_queue`](#member-gfrequestoutboxutility-methods-clear_queue) | `func clear_queue() -> void:` |
@@ -381,9 +380,10 @@ func set_delivery_grant( purpose: StringName, grant: GFReportDeliveryGrant, rece
 ### `enqueue_request`
 
 - API：`public`
+- 首次版本：`2.6.0`
 
 ```gdscript
-func enqueue_request( method: int, url: String, body: Dictionary = {}, headers: PackedStringArray = PackedStringArray(), metadata: Dictionary = {} ) -> GFRequestEnvelope:
+func enqueue_request( method: int, url: String, body: Dictionary = {}, headers: PackedStringArray = PackedStringArray(), metadata: Dictionary = {}, require_persistence: bool = false ) -> Dictionary:
 ```
 
 创建并入队一个请求。
@@ -397,11 +397,13 @@ func enqueue_request( method: int, url: String, body: Dictionary = {}, headers: 
 | `body` | 请求载荷。 |
 | `headers` | 请求 Header。 |
 | `metadata` | 项目自定义元数据。 |
+| `require_persistence` | 为 true 时，成功回执要求队列已可靠落盘。 |
 
-返回：入队成功时返回请求描述；失败返回 null。
+返回：本次入队回执。
 
 结构：
 
+- `return`: Dictionary，含 ok、status、reason、envelope、persisted 和 persistence_error。
 - `body`: Dictionary，项目传输层持有的请求载荷。
 - `metadata`: Dictionary，随请求持久化的项目侧元数据。
 
@@ -413,31 +415,10 @@ func enqueue_request( method: int, url: String, body: Dictionary = {}, headers: 
 - 首次版本：`2.6.0`
 
 ```gdscript
-func enqueue(envelope: GFRequestEnvelope) -> bool:
+func enqueue(envelope: GFRequestEnvelope, require_persistence: bool = false) -> Dictionary:
 ```
 
-入队时捕获请求快照。调用方可以继续修改自己的信封，队列持有本次已接受的内容与交付约束。
-
-参数：
-
-| 名称 | 说明 |
-|---|---|
-| `envelope` | 请求描述。 |
-
-返回：入队成功返回 true。
-
-<a id="member-gfrequestoutboxutility-methods-enqueue_with_report"></a>
-
-### `enqueue_with_report`
-
-- API：`public`
-- 首次版本：`10.0.0`
-
-```gdscript
-func enqueue_with_report(envelope: GFRequestEnvelope, require_persistence: bool = false) -> Dictionary:
-```
-
-以隔离快照入队请求，并返回内存与持久化结果。 该入口不会把调用方持有的 envelope 直接放入内部队列。require_persistence=true 时， 会先验证 body 与 metadata 可由 GFVariantJsonCodec 无损往返；Object、Callable、 Signal、RID、循环集合、超过固定结构安全预算和其他不支持值会在修改队列前被 拒绝。保存失败会回滚本次入队；false 时保持普通 enqueue() 的内存接受语义。 通知监听器返回后会复核精确请求仍由队列持有且可靠状态有效。本次事务固定使用 调用开始时的 storage_path，同步通知中的路径改写不会改变事务目标；同步清空、 移除、释放或重新加载导致交接失效时返回 ok=false、reason=enqueue_invalidated， 并补偿保存当前队列状态。
+校验并捕获有界的纯数据信封，身份分配在队列持有的副本上完成。内存入队和可靠入队使用相同的数据契约。 require_persistence 为 true 时先完成磁盘检查点，保存失败则回滚。同步通知撤销交接时返回 enqueue_invalidated。
 
 参数：
 

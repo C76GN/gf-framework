@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFActionStep" path="addons/gf/extensions/action_queue/core/gf_action_step.gd" module="extensions/action_queue" extends="RefCounted" classDigest="48acf3ac87193c522fb2612c182a4835012b2884c072b171fbad1aab2269e470">
+<class name="GFActionStep" path="addons/gf/extensions/action_queue/core/gf_action_step.gd" module="extensions/action_queue" extends="RefCounted" classDigest="66e5c3508939f86b06bde9afb70d94003ca6b71d2b65db1adb279e554ce0c250">
 	<description>描述一次表现编排的等待条件、有限时限和恢复动作。</description>
 	<tags>
 		<tag name="api">public</tag>
@@ -25,7 +25,7 @@
 			<signature>enum TimeoutPolicy {
 	## 终止正常链路并报告超时。
 	STOP,
-	## 单独记录跳过并继续。
+	## 旧动作在恢复预算内交还写入权后，记录超时跳过并继续。
 	SKIP_AND_CONTINUE,
 	## 取得写入权后启动一次兜底动作。
 	FALLBACK,
@@ -87,8 +87,8 @@
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
-		<member kind="property" name="fallback_timeout_seconds">
-			<signature>var fallback_timeout_seconds: float = 30.0</signature>
+		<member kind="property" name="recovery_timeout_seconds">
+			<signature>var recovery_timeout_seconds: float = 30.0</signature>
 			<description>确认写权限移交与执行兜底共用的有限等待秒数。</description>
 			<tags>
 				<tag name="api">public</tag>

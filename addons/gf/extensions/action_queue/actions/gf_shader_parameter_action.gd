@@ -282,7 +282,7 @@ func _resolve_shader_material() -> ShaderMaterial:
 	if material_property.is_empty():
 		push_warning("[GFShaderParameterAction][shader_parameter_action.empty_material_property] Material property path is empty.")
 		return null
-	if not _has_target_property_path():
+	if not GFObjectPropertyTools.has_property_path(target, material_property):
 		push_warning("[GFShaderParameterAction][shader_parameter_action.missing_material_property] Target material property does not exist: %s." % String(material_property))
 		return null
 
@@ -402,34 +402,6 @@ func _get_tween_host() -> Node:
 		if target_node != null and target_node.is_inside_tree():
 			return target_node
 	return null
-
-
-## 通过目标对象属性列表确认材质 NodePath 根属性名称存在。
-## [br]
-## @api private
-func _has_target_property_path() -> bool:
-	var base_name: String = _get_property_base_name(material_property)
-	if base_name.is_empty():
-		return false
-
-	for property: Dictionary in target.get_property_list():
-		if GFVariantData.get_option_string(property, "name") == base_name:
-			return true
-	return false
-
-
-## 优先取 NodePath 首个名称段；没有名称段时截取冒号前的属性文本。
-## [br]
-## @api private
-func _get_property_base_name(path: NodePath) -> String:
-	if path.get_name_count() > 0:
-		return String(path.get_name(0))
-
-	var text: String = String(path)
-	var separator_index: int = text.find(":")
-	if separator_index >= 0:
-		text = text.substr(0, separator_index)
-	return text
 
 
 ## 接受整数与浮点数混合，或两端同为 Vector2、Vector3、Vector4 或 Color。

@@ -211,16 +211,6 @@ func _confirm_cancelled() -> void:
 
 # --- 私有/辅助方法 ---
 
-## 从当前架构读取 GFTimeUtility；架构或工具缺失时返回 null。
-## [br]
-## @api private
-func _get_time_utility() -> GFTimeUtility:
-	var architecture: GFArchitecture = _get_architecture_or_null()
-	if architecture == null:
-		return null
-	return _get_time_utility_value(architecture.get_utility(GFTimeUtility))
-
-
 ## 优先解析注入的架构弱引用，失效时回退到自动加载器的当前架构。
 ## [br]
 ## @api private
@@ -230,16 +220,6 @@ func _get_architecture_or_null() -> GFArchitecture:
 		if architecture != null:
 			return architecture
 	return GFAutoload.get_architecture_or_null()
-
-
-## 将 Variant 收窄为 GFTimeUtility；类型不符时返回 null。
-## [br]
-## @api private
-func _get_time_utility_value(value: Variant) -> GFTimeUtility:
-	if value is GFTimeUtility:
-		var utility: GFTimeUtility = value
-		return utility
-	return null
 
 
 ## 将 Variant 收窄为 GFArchitecture；类型不符时返回 null。

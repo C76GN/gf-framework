@@ -40,15 +40,37 @@ func after_each() -> void:
 
 # --- 测试方法 ---
 
+func test_memory_admission_rejects_runtime_references_before_notifying_observers() -> void:
+	watch_signals(_outbox)
+	for reference: Object in [RefCounted.new(), Resource.new()]:
+		var envelope: GFRequestEnvelope = GFRequestEnvelope.new(HTTPClient.METHOD_POST, "https://example.test/drafts")
+		if reference is Resource:
+			envelope.metadata = {
+				"notes": [reference],
+			}
+		else:
+			envelope.body = { "draft": reference }
+		var receipt: Dictionary = _outbox.enqueue(envelope)
+		assert_false(GFVariantData.get_option_bool(receipt, "ok"))
+		assert_eq(
+			_outbox.get_queue_size(),
+			0
+		)
+		assert_eq(envelope.request_id, &"")
+	assert_signal_not_emitted(_outbox, "request_enqueued")
+
+
 func test_replay_success_removes_request_from_queue() -> void:
 	var captured: Array[GFRequestEnvelope] = []
 	_outbox.transport_callback = func(envelope: GFRequestEnvelope) -> Dictionary:
 		captured.append(envelope)
 		return { "ok": true, "accepted": true }
-	var _enqueued: GFRequestEnvelope = _outbox.enqueue_request(
-		HTTPClient.METHOD_POST,
-		"https://example.test/events",
-		{ "value": 1 }
+	var _enqueued: GFRequestEnvelope = _accepted_envelope(
+		_outbox.enqueue_request(
+			HTTPClient.METHOD_POST,
+			"https://example.test/events",
+			{ "value": 1 }
+		)
 	)
 
 	var report: Dictionary = await _outbox.replay()
@@ -86,7 +108,12 @@ func test_replay_requires_an_explicit_boolean_acknowledgement() -> void:
 	]
 	var envelope: GFRequestEnvelope = GFRequestEnvelope.new(HTTPClient.METHOD_POST, "https://example.test/receipt")
 	envelope.max_attempts = receipts.size()
-	assert_true(_outbox.enqueue(envelope))
+	assert_true(
+		GFVariantData.get_option_bool(
+			_outbox.enqueue(envelope),
+			"ok"
+		)
+	)
 	_outbox.transport_callback = func(_request: GFRequestEnvelope) -> Variant:
 		return receipts.pop_front()
 	for _attempt: int in receipts.size():
@@ -112,7 +139,7 @@ func test_replay_requires_an_explicit_boolean_acknowledgement() -> void:
 
 
 func test_other_storage_versions_preserve_every_transaction_candidate_and_live_queue() -> void:
-	var live: GFRequestEnvelope = _outbox.enqueue_request(HTTPClient.METHOD_GET, "https://example.test/live")
+	var live: GFRequestEnvelope = _accepted_envelope(_outbox.enqueue_request(HTTPClient.METHOD_GET, "https://example.test/live"))
 	var paths: Array[String] = [
 		_storage_path,
 		_storage_path + ".tmp",
@@ -189,7 +216,7 @@ func test_unsupported_storage_survives_init_reentrant_save_enqueue_and_dispose()
 		errors,
 		[ERR_FILE_UNRECOGNIZED]
 	)
-	var _request: GFRequestEnvelope = _outbox.enqueue_request(HTTPClient.METHOD_GET, "https://example.test/new")
+	var _request: GFRequestEnvelope = _accepted_envelope(_outbox.enqueue_request(HTTPClient.METHOD_GET, "https://example.test/new"))
 	_outbox.dispose()
 	assert_gte(
 		errors.size(),
@@ -211,7 +238,12 @@ func test_project_delivery_purpose_is_rechecked_after_request_started() -> void:
 	envelope.delivery_id = "level-4"
 	envelope.request_kind = &"export"
 	envelope.metadata = { "report_id": "editor-note" }
-	assert_true(_outbox.enqueue(envelope))
+	assert_true(
+		GFVariantData.get_option_bool(
+			_outbox.enqueue(envelope),
+			"ok"
+		)
+	)
 	var calls: Array[String] = []
 	var receiver: Callable = func(request: GFRequestEnvelope) -> Dictionary:
 		calls.append(request.delivery_id)
@@ -265,7 +297,12 @@ func test_live_envelope_with_legacy_delivery_metadata_is_rejected_at_admission()
 		{ "delivery_purpose": "project_archive" },
 	]:
 		old.metadata = metadata
-		assert_false(_outbox.enqueue(old))
+		assert_false(
+			GFVariantData.get_option_bool(
+				_outbox.enqueue(old),
+				"ok"
+			)
+		)
 	assert_eq(
 		_outbox.get_queue_size(),
 		0
@@ -286,7 +323,12 @@ func test_admitted_purpose_and_content_survive_edits_to_the_callers_envelope() -
 		)
 		envelope.delivery_purpose = &"level"
 		envelope.delivery_id = content_id
-		assert_true(_outbox.enqueue(envelope))
+		assert_true(
+			GFVariantData.get_option_bool(
+				_outbox.enqueue(envelope),
+				"ok"
+			)
+		)
 		var grant: GFReportDeliveryGrant = GFReportDeliveryGrant.new(
 			sender,
 			&"level",
@@ -332,10 +374,12 @@ func test_admitted_purpose_and_content_survive_edits_to_the_callers_envelope() -
 func test_replay_waits_for_async_transport_signal() -> void:
 	var transport: AsyncTransport = AsyncTransport.new()
 	_outbox.transport_callback = Callable(transport, "send")
-	var _enqueued: GFRequestEnvelope = _outbox.enqueue_request(
-		HTTPClient.METHOD_POST,
-		"https://example.test/events",
-		{ "value": 1 }
+	var _enqueued: GFRequestEnvelope = _accepted_envelope(
+		_outbox.enqueue_request(
+			HTTPClient.METHOD_POST,
+			"https://example.test/events",
+			{ "value": 1 }
+		)
 	)
 
 	var report: Dictionary = await _outbox.replay()
@@ -360,8 +404,8 @@ func test_replay_waits_for_async_transport_signal() -> void:
 func test_replay_keeps_queue_consistent_when_current_request_is_removed_during_async_transport() -> void:
 	var transport: ManualTransport = ManualTransport.new()
 	_outbox.transport_callback = Callable(transport, "send")
-	var first: GFRequestEnvelope = _outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/first")
-	var second: GFRequestEnvelope = _outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/second")
+	var first: GFRequestEnvelope = _accepted_envelope(_outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/first"))
+	var second: GFRequestEnvelope = _accepted_envelope(_outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/second"))
 	var replay_state: ReplayState = ReplayState.new()
 
 	@warning_ignore("missing_await")
@@ -414,7 +458,7 @@ func test_replay_keeps_queue_consistent_when_current_request_is_removed_during_a
 func test_replay_rejects_concurrent_replay_while_transport_is_waiting() -> void:
 	var transport: ManualTransport = ManualTransport.new()
 	_outbox.transport_callback = Callable(transport, "send")
-	var _enqueued: GFRequestEnvelope = _outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/events")
+	var _enqueued: GFRequestEnvelope = _accepted_envelope(_outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/events"))
 	var first_state: ReplayState = ReplayState.new()
 	var second_state: ReplayState = ReplayState.new()
 
@@ -458,7 +502,7 @@ func test_dispose_during_async_replay_invalidates_late_transport_result() -> voi
 	var transport: ManualTransport = ManualTransport.new()
 	var completed_count: Array[int] = [0]
 	_outbox.transport_callback = Callable(transport, "send")
-	var _enqueued: GFRequestEnvelope = _outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/events")
+	var _enqueued: GFRequestEnvelope = _accepted_envelope(_outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/events"))
 	var _connect_result: Error = (
 		_outbox.request_completed.connect(
 			func(_envelope: GFRequestEnvelope, _result: Dictionary) -> void:
@@ -500,7 +544,12 @@ func test_replay_failure_retries_until_success() -> void:
 		return { "ok": attempts.count >= 2, "error": "offline" }
 	var envelope: GFRequestEnvelope = GFRequestEnvelope.new(HTTPClient.METHOD_POST, "https://example.test/retry")
 	envelope.max_attempts = 3
-	assert_true(_outbox.enqueue(envelope))
+	assert_true(
+		GFVariantData.get_option_bool(
+			_outbox.enqueue(envelope),
+			"ok"
+		)
+	)
 
 	var failed_report: Dictionary = await _outbox.replay()
 	assert_eq(
@@ -537,7 +586,12 @@ func test_exhausted_request_moves_to_failed_store() -> void:
 		return { "ok": false, "error": "denied" }
 	var envelope: GFRequestEnvelope = GFRequestEnvelope.new(HTTPClient.METHOD_DELETE, "https://example.test/delete")
 	envelope.max_attempts = 1
-	assert_true(_outbox.enqueue(envelope))
+	assert_true(
+		GFVariantData.get_option_bool(
+			_outbox.enqueue(envelope),
+			"ok"
+		)
+	)
 
 	await _outbox.replay()
 
@@ -558,7 +612,7 @@ func test_exhausted_request_moves_to_failed_store() -> void:
 	)
 
 
-func test_enqueue_with_report_uses_snapshot_and_can_force_persistence() -> void:
+func test_enqueue_uses_snapshot_and_can_force_persistence() -> void:
 	var source: GFRequestEnvelope = GFRequestEnvelope.new(
 		HTTPClient.METHOD_POST,
 		"https://example.test/atomic",
@@ -567,7 +621,7 @@ func test_enqueue_with_report_uses_snapshot_and_can_force_persistence() -> void:
 	source.idempotency_key = "atomic-operation"
 	source.max_attempts = 7
 
-	var enqueue_report: Dictionary = _outbox.enqueue_with_report(source, true)
+	var enqueue_report: Dictionary = _outbox.enqueue(source, true)
 	var queued: GFRequestEnvelope = _variant_to_request_envelope(GFVariantData.get_option_value(enqueue_report, "envelope"))
 	source.body["value"] = 99
 	source.idempotency_key = "mutated"
@@ -629,7 +683,7 @@ func test_enqueue_with_report_uses_snapshot_and_can_force_persistence() -> void:
 	loaded.dispose()
 
 
-func test_enqueue_with_report_rolls_back_when_required_persistence_fails() -> void:
+func test_enqueue_rolls_back_when_required_persistence_fails() -> void:
 	_outbox.storage_path = "res://gf_request_outbox_forbidden.json"
 	var queue_sizes_at_failure: Array[int] = []
 	var _failure_connected: Error = (
@@ -644,7 +698,7 @@ func test_enqueue_with_report_rolls_back_when_required_persistence_fails() -> vo
 	)
 	var source: GFRequestEnvelope = GFRequestEnvelope.new(HTTPClient.METHOD_POST, "https://example.test/atomic-failure")
 
-	var enqueue_report: Dictionary = _outbox.enqueue_with_report(source, true)
+	var enqueue_report: Dictionary = _outbox.enqueue(source, true)
 
 	assert_false(
 		GFVariantData.get_option_bool(enqueue_report, "ok"),
@@ -677,7 +731,10 @@ func test_required_enqueue_rolls_back_when_storage_byte_limit_is_exceeded() -> v
 	var seed_request: GFRequestEnvelope = GFRequestEnvelope.new(HTTPClient.METHOD_POST, "https://example.test/already-durable")
 	seed_request.request_id = &"already-durable"
 	assert_true(
-		_outbox.enqueue(seed_request),
+		GFVariantData.get_option_bool(
+			_outbox.enqueue(seed_request),
+			"ok"
+		),
 		"测试前置请求应进入内存队列。"
 	)
 	assert_eq(
@@ -693,7 +750,7 @@ func test_required_enqueue_rolls_back_when_storage_byte_limit_is_exceeded() -> v
 		{ "padding": "x".repeat(1024) }
 	)
 
-	var enqueue_report: Dictionary = _outbox.enqueue_with_report(source, true)
+	var enqueue_report: Dictionary = _outbox.enqueue(source, true)
 
 	assert_false(
 		GFVariantData.get_option_bool(enqueue_report, "ok"),
@@ -747,7 +804,7 @@ func test_required_enqueue_fails_when_request_signal_clears_queue() -> void:
 	)
 	var source: GFRequestEnvelope = GFRequestEnvelope.new(HTTPClient.METHOD_POST, "https://example.test/reentrant-clear")
 
-	var enqueue_report: Dictionary = _outbox.enqueue_with_report(source, true)
+	var enqueue_report: Dictionary = _outbox.enqueue(source, true)
 
 	assert_false(
 		GFVariantData.get_option_bool(enqueue_report, "ok"),
@@ -783,7 +840,7 @@ func test_required_enqueue_fails_when_queue_changed_listener_removes_request() -
 	)
 	var source: GFRequestEnvelope = GFRequestEnvelope.new(HTTPClient.METHOD_POST, "https://example.test/reentrant-remove")
 
-	var enqueue_report: Dictionary = _outbox.enqueue_with_report(source, true)
+	var enqueue_report: Dictionary = _outbox.enqueue(source, true)
 
 	assert_false(
 		GFVariantData.get_option_bool(enqueue_report, "ok"),
@@ -811,7 +868,7 @@ func test_required_enqueue_fails_when_request_signal_disposes_outbox() -> void:
 	)
 	var source: GFRequestEnvelope = GFRequestEnvelope.new(HTTPClient.METHOD_POST, "https://example.test/reentrant-dispose")
 
-	var enqueue_report: Dictionary = _outbox.enqueue_with_report(source, true)
+	var enqueue_report: Dictionary = _outbox.enqueue(source, true)
 
 	assert_false(
 		GFVariantData.get_option_bool(enqueue_report, "ok"),
@@ -840,7 +897,7 @@ func test_required_enqueue_pins_storage_path_across_synchronous_notifications() 
 	)
 	var source: GFRequestEnvelope = GFRequestEnvelope.new(HTTPClient.METHOD_POST, "https://example.test/reentrant-path")
 
-	var enqueue_report: Dictionary = _outbox.enqueue_with_report(source, true)
+	var enqueue_report: Dictionary = _outbox.enqueue(source, true)
 
 	assert_true(
 		GFVariantData.get_option_bool(enqueue_report, "ok"),
@@ -889,7 +946,7 @@ func test_required_enqueue_repersists_original_path_after_listener_saves_new_rev
 	seed_request.request_id = &"seed-request"
 	assert_true(
 		GFVariantData.get_option_bool(
-			_outbox.enqueue_with_report(seed_request, true),
+			_outbox.enqueue(seed_request, true),
 			"ok"
 		),
 		"测试前置请求应先可靠写入原路径。"
@@ -911,7 +968,7 @@ func test_required_enqueue_repersists_original_path_after_listener_saves_new_rev
 	var source: GFRequestEnvelope = GFRequestEnvelope.new(HTTPClient.METHOD_POST, "https://example.test/revision-pinned")
 	source.request_id = &"revision-pinned"
 
-	var enqueue_report: Dictionary = _outbox.enqueue_with_report(source, true)
+	var enqueue_report: Dictionary = _outbox.enqueue(source, true)
 
 	assert_eq(
 		listener_save_errors,
@@ -962,10 +1019,12 @@ func test_required_enqueue_repersists_original_path_after_listener_saves_new_rev
 
 
 func test_enqueue_request_returns_a_snapshot_independent_of_the_checkpoint() -> void:
-	var caller_snapshot: GFRequestEnvelope = _outbox.enqueue_request(
-		HTTPClient.METHOD_POST,
-		"https://example.test/legacy-alias",
-		{ "value": 1 }
+	var caller_snapshot: GFRequestEnvelope = _accepted_envelope(
+		_outbox.enqueue_request(
+			HTTPClient.METHOD_POST,
+			"https://example.test/legacy-alias",
+			{ "value": 1 }
+		)
 	)
 	assert_eq(
 		_outbox.save_queue(),
@@ -990,7 +1049,7 @@ func test_enqueue_request_returns_a_snapshot_independent_of_the_checkpoint() -> 
 		"调用方修改快照后，已保存的内部请求仍与磁盘一致。"
 	)
 	var reliable: GFRequestEnvelope = GFRequestEnvelope.new(HTTPClient.METHOD_POST, "https://example.test/reliable-after-alias")
-	var enqueue_report: Dictionary = _outbox.enqueue_with_report(reliable, true)
+	var enqueue_report: Dictionary = _outbox.enqueue(reliable, true)
 	assert_true(
 		GFVariantData.get_option_bool(enqueue_report, "ok"),
 		"可靠入口应保存两项独立的入队请求。"
@@ -1020,7 +1079,7 @@ func test_enqueue_request_returns_a_snapshot_independent_of_the_checkpoint() -> 
 	loaded.dispose()
 
 
-func test_enqueue_with_report_rejects_unsupported_and_circular_values() -> void:
+func test_enqueue_rejects_unsupported_and_circular_values() -> void:
 	var invalid_values: Array = [
 		RefCounted.new(),
 		func() -> void:
@@ -1031,7 +1090,7 @@ func test_enqueue_with_report_rejects_unsupported_and_circular_values() -> void:
 	for invalid_value: Variant in invalid_values:
 		var source: GFRequestEnvelope = GFRequestEnvelope.new(HTTPClient.METHOD_POST, "https://example.test/non-persistable")
 		source.body = { "value": invalid_value }
-		var report: Dictionary = _outbox.enqueue_with_report(source, true)
+		var report: Dictionary = _outbox.enqueue(source, true)
 		assert_false(
 			GFVariantData.get_option_bool(report, "ok"),
 			"不受 codec 支持的 Variant 必须在复制与保存前拒绝。"
@@ -1046,7 +1105,7 @@ func test_enqueue_with_report_rejects_unsupported_and_circular_values() -> void:
 	circular["self"] = circular
 	var circular_source: GFRequestEnvelope = GFRequestEnvelope.new(HTTPClient.METHOD_POST, "https://example.test/circular")
 	circular_source.body = circular
-	var circular_report: Dictionary = _outbox.enqueue_with_report(circular_source, true)
+	var circular_report: Dictionary = _outbox.enqueue(circular_source, true)
 
 	assert_false(
 		GFVariantData.get_option_bool(circular_report, "ok"),
@@ -1067,7 +1126,7 @@ func test_enqueue_with_report_rejects_unsupported_and_circular_values() -> void:
 func test_required_enqueue_rejects_persistence_structure_limits_before_encoding() -> void:
 	var long_text: GFRequestEnvelope = GFRequestEnvelope.new(HTTPClient.METHOD_POST, "https://example.test/long-text")
 	long_text.body = { "value": "x".repeat(65537) }
-	var long_text_report: Dictionary = _outbox.enqueue_with_report(long_text, true)
+	var long_text_report: Dictionary = _outbox.enqueue(long_text, true)
 
 	var packed: PackedByteArray = PackedByteArray()
 	var packed_resize_error: Error = packed.resize(65_537) as Error
@@ -1078,7 +1137,7 @@ func test_required_enqueue_rejects_persistence_structure_limits_before_encoding(
 	)
 	var large_collection: GFRequestEnvelope = GFRequestEnvelope.new(HTTPClient.METHOD_POST, "https://example.test/large-collection")
 	large_collection.body = { "value": packed }
-	var large_collection_report: Dictionary = _outbox.enqueue_with_report(large_collection, true)
+	var large_collection_report: Dictionary = _outbox.enqueue(large_collection, true)
 
 	var nested_root: Array = []
 	var nested_cursor: Array = nested_root
@@ -1088,7 +1147,7 @@ func test_required_enqueue_rejects_persistence_structure_limits_before_encoding(
 		nested_cursor = child
 	var deep: GFRequestEnvelope = GFRequestEnvelope.new(HTTPClient.METHOD_POST, "https://example.test/deep")
 	deep.body = { "value": nested_root }
-	var deep_report: Dictionary = _outbox.enqueue_with_report(deep, true)
+	var deep_report: Dictionary = _outbox.enqueue(deep, true)
 
 	for report: Dictionary in [
 		long_text_report,
@@ -1115,51 +1174,150 @@ func test_required_enqueue_rejects_persistence_structure_limits_before_encoding(
 	)
 
 
-func test_non_required_enqueue_preserves_memory_only_acceptance_for_unsupported_value() -> void:
-	var source: GFRequestEnvelope = GFRequestEnvelope.new(HTTPClient.METHOD_POST, "https://example.test/memory-only")
-	source.body = { "value": RefCounted.new() }
+func test_quick_and_explicit_admission_use_the_same_snapshot_limits_and_receipt() -> void:
+	for durable: bool in [false, true]:
+		var invalid: Array[Resource] = []
+		var refused: Dictionary = _outbox.enqueue_request(
+			HTTPClient.METHOD_POST,
+			"gf://draft",
+			{ "resources": invalid },
+			PackedStringArray(),
+			{},
+			durable
+		)
+		assert_false(GFVariantData.get_option_bool(refused, "ok"))
+		assert_eq(
+			GFVariantData.get_option_string_name(refused, "reason"),
+			&"non_persistable_envelope"
+		)
+		assert_eq(
+			_outbox.get_queue_size(),
+			0
+		)
+	var object_keys: Dictionary[Resource, int] = {}
+	var object_values: Dictionary[String, Resource] = {}
+	for metadata: Dictionary in [object_keys, object_values]:
+		var source: GFRequestEnvelope = GFRequestEnvelope.new(HTTPClient.METHOD_POST, "gf://typed")
+		source.metadata = metadata
+		var refused: Dictionary = _outbox.enqueue(source)
+		assert_eq(
+			GFVariantData.get_option_string_name(refused, "reason"),
+			&"non_persistable_envelope"
+		)
+	var leaf: PackedByteArray = PackedByteArray([1, 2])
+	var receipt: Dictionary = _outbox.enqueue_request(
+		HTTPClient.METHOD_POST,
+		"gf://draft",
+		{
+			"bytes": [leaf],
+		}
+	)
+	var accepted: GFRequestEnvelope = _accepted_envelope(receipt)
+	leaf[0] = 3
+	accepted.body["bytes"][0][1] = 9
+	var observed: GFRequestEnvelope = _outbox.get_pending_requests()[0]
+	var observed_bytes: PackedByteArray = observed.body["bytes"][0]
+	assert_eq(
+		observed_bytes,
+		PackedByteArray([1, 2])
+	)
 
-	var report: Dictionary = _outbox.enqueue_with_report(source, false)
 
+func test_memory_receipt_reports_optional_save_failure_and_synchronous_withdrawal() -> void:
+	_outbox.auto_persist = true
+	_outbox.storage_path = "res://gf_request_outbox_forbidden.json"
+	var source: GFRequestEnvelope = GFRequestEnvelope.new(HTTPClient.METHOD_POST, "gf://draft")
+	var receipt: Dictionary = _outbox.enqueue(source)
+	assert_true(GFVariantData.get_option_bool(receipt, "ok"))
+	assert_false(GFVariantData.get_option_bool(receipt, "persisted"))
+	assert_eq(
+		GFVariantData.get_option_int(receipt, "persistence_error"),
+		ERR_UNAUTHORIZED
+	)
+	assert_eq(source.request_id, &"")
+	assert_eq(source.idempotency_key, "")
+	assert_ne(
+		_accepted_envelope(receipt).request_id,
+		&""
+	)
+	_outbox.clear_queue()
+	var withdraw: Callable = func(_envelope: GFRequestEnvelope) -> void:
+		_outbox.clear_queue()
+	for attempt_save: bool in [false, true]:
+		_outbox.auto_persist = attempt_save
+		var _connected: int = _outbox.request_enqueued.connect(
+			withdraw,
+			CONNECT_ONE_SHOT as Object.ConnectFlags
+		)
+		receipt = _outbox.enqueue_request(HTTPClient.METHOD_POST, "gf://withdrawn")
+		assert_false(GFVariantData.get_option_bool(receipt, "ok"))
+		assert_eq(
+			GFVariantData.get_option_string_name(receipt, "reason"),
+			&"enqueue_invalidated"
+		)
+		assert_eq(
+			GFVariantData.get_option_int(receipt, "persistence_error"),
+			ERR_UNAUTHORIZED if attempt_save else OK
+		)
+		assert_eq(
+			_outbox.get_queue_size(),
+			0
+		)
+	_outbox.storage_path = _storage_path
+
+
+func test_withdrawal_during_optional_save_failure_precedes_admission_notice() -> void:
+	_outbox.auto_persist = true
+	_outbox.storage_path = "res://gf_request_outbox_forbidden.json"
+	watch_signals(_outbox)
+	var withdraw: Callable = func(
+		_op: StringName,
+		_error: Error,
+		_path: String
+	) -> void:
+		_outbox.clear_queue()
+	var _connected: int = _outbox.persistence_failed.connect(
+		withdraw,
+		CONNECT_ONE_SHOT as Object.ConnectFlags
+	)
+	var receipt: Dictionary = _outbox.enqueue_request(HTTPClient.METHOD_POST, "gf://withdrawn")
+	assert_eq(
+		GFVariantData.get_option_string_name(receipt, "reason"),
+		&"enqueue_invalidated"
+	)
+	assert_eq(
+		GFVariantData.get_option_int(receipt, "persistence_error"),
+		ERR_UNAUTHORIZED
+	)
+	assert_signal_not_emitted(_outbox, "request_enqueued")
+	_outbox.storage_path = _storage_path
+
+
+func test_final_identity_fields_count_towards_the_admission_budget() -> void:
+	var limited: SmallBudgetOutbox = SmallBudgetOutbox.new()
+	limited.storage_path = _storage_path
+	limited.auto_persist = false
+	var source: GFRequestEnvelope = GFRequestEnvelope.new(HTTPClient.METHOD_POST, "gf://bounded")
+	source.request_id = StringName("r".repeat(400))
+	for durable: bool in [false, true]:
+		var receipt: Dictionary = limited.enqueue(source, durable)
+		assert_eq(
+			GFVariantData.get_option_string_name(receipt, "reason"),
+			&"non_persistable_envelope"
+		)
+		assert_eq(
+			limited.get_queue_size(),
+			0
+		)
+	assert_eq(source.idempotency_key, "")
+	source.idempotency_key = "short"
 	assert_true(
-		GFVariantData.get_option_bool(report, "ok"),
-		"非可靠入口应保留仅内存接受语义。"
+		GFVariantData.get_option_bool(
+			limited.enqueue(source),
+			"ok"
+		)
 	)
-	assert_false(
-		GFVariantData.get_option_bool(report, "persisted"),
-		"不可持久化的仅内存请求不得伪装为已落盘。"
-	)
-	assert_eq(
-		_outbox.get_queue_size(),
-		1,
-		"仅内存请求应保留在等待队列中。"
-	)
-
-
-func test_save_queue_rejects_unsupported_legacy_envelope_without_rewriting_value() -> void:
-	var source: GFRequestEnvelope = GFRequestEnvelope.new(HTTPClient.METHOD_POST, "https://example.test/legacy-unsupported")
-	source.body = { "value": RefCounted.new() }
-	assert_true(
-		_outbox.enqueue(source),
-		"旧入口仍可保留其内存接受语义。"
-	)
-
-	var save_error: Error = _outbox.save_queue()
-
-	assert_eq(
-		save_error,
-		ERR_INVALID_DATA,
-		"显式保存不得把不支持的 Variant 静默改写为 null。"
-	)
-	assert_false(
-		FileAccess.file_exists(_storage_path),
-		"拒绝持久化时不应提交不等价的事务文件。"
-	)
-	assert_eq(
-		_outbox.get_queue_size(),
-		1,
-		"保存失败不应删除调用方已放入内存的旧入口请求。"
-	)
+	limited.dispose()
 
 
 func test_persistence_failure_signal_does_not_recurse_when_listener_saves_again() -> void:
@@ -1230,7 +1388,12 @@ func test_request_signals_filter_and_transport_receive_isolated_envelopes() -> v
 		{ "value": 1 }
 	)
 	source.max_attempts = 3
-	assert_true(_outbox.enqueue(source))
+	assert_true(
+		GFVariantData.get_option_bool(
+			_outbox.enqueue(source),
+			"ok"
+		)
+	)
 
 	await _outbox.replay(1)
 	var pending_requests: Array[GFRequestEnvelope] = _outbox.get_pending_requests()
@@ -1271,7 +1434,7 @@ func test_request_started_clear_invalidates_replay_before_transport() -> void:
 	_outbox.transport_callback = func(_envelope: GFRequestEnvelope) -> Dictionary:
 		transport_calls[0] += 1
 		return { "ok": true }
-	var _enqueued: GFRequestEnvelope = _outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/reentrant-clear")
+	var _enqueued: GFRequestEnvelope = _accepted_envelope(_outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/reentrant-clear"))
 
 	var report: Dictionary = await _outbox.replay()
 
@@ -1299,7 +1462,7 @@ func test_replay_filter_clear_invalidates_replay_before_transport() -> void:
 	_outbox.transport_callback = func(_envelope: GFRequestEnvelope) -> Dictionary:
 		transport_calls[0] += 1
 		return { "ok": true }
-	var _enqueued: GFRequestEnvelope = _outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/filter-clear")
+	var _enqueued: GFRequestEnvelope = _accepted_envelope(_outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/filter-clear"))
 
 	var report: Dictionary = await _outbox.replay()
 
@@ -1324,8 +1487,13 @@ func test_exhausted_failure_signal_cannot_remove_next_request_with_stale_index()
 		return { "ok": false, "error": "denied" }
 	var first: GFRequestEnvelope = GFRequestEnvelope.new(HTTPClient.METHOD_POST, "https://example.test/first")
 	first.max_attempts = 1
-	assert_true(_outbox.enqueue(first))
-	var second: GFRequestEnvelope = _outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/second")
+	assert_true(
+		GFVariantData.get_option_bool(
+			_outbox.enqueue(first),
+			"ok"
+		)
+	)
+	var second: GFRequestEnvelope = _accepted_envelope(_outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/second"))
 	var _failed_connected: Error = (
 		_outbox.request_failed.connect(
 			func(envelope: GFRequestEnvelope, _result: Dictionary) -> void:
@@ -1363,14 +1531,14 @@ func test_removed_async_failure_does_not_resurrect_in_failed_store() -> void:
 	_outbox.transport_callback = Callable(transport, "send")
 	var source: GFRequestEnvelope = GFRequestEnvelope.new(HTTPClient.METHOD_POST, "https://example.test/removed-failure")
 	source.max_attempts = 1
-	assert_true(_outbox.enqueue(source))
+	var accepted: GFRequestEnvelope = _accepted_envelope(_outbox.enqueue(source))
 	var replay_state: ReplayState = ReplayState.new()
 	@warning_ignore("missing_await")
 	_await_outbox_replay(replay_state, 1)
 	await get_tree().process_frame
 
 	assert_true(
-		_outbox.remove_request(source.request_id),
+		_outbox.remove_request(accepted.request_id),
 		"异步等待期间应能显式移除请求。"
 	)
 	transport.emit_failure()
@@ -1406,7 +1574,12 @@ func test_queue_persistence_round_trips_typed_body_values() -> void:
 	envelope.metadata = {
 		"tags": PackedStringArray(["state"]),
 	}
-	assert_true(_outbox.enqueue(envelope))
+	assert_true(
+		GFVariantData.get_option_bool(
+			_outbox.enqueue(envelope),
+			"ok"
+		)
+	)
 	assert_false(
 		GFVariantData.get_option_bool(
 			_outbox.get_debug_snapshot(),
@@ -1488,8 +1661,8 @@ func test_queue_persistence_keeps_restart_safe_retry_deadline_and_idempotency_ke
 		5000,
 		1_700_000_000_000
 	)
-	assert_true(_outbox.enqueue(envelope))
-	var stable_idempotency_key: String = envelope.idempotency_key
+	var accepted: GFRequestEnvelope = _accepted_envelope(_outbox.enqueue(envelope))
+	var stable_idempotency_key: String = accepted.idempotency_key
 	var save_error: Error = _outbox.save_queue()
 
 	var loaded: GFRequestOutboxUtility = GFRequestOutboxUtility.new()
@@ -1535,11 +1708,14 @@ func test_queue_persistence_keeps_restart_safe_retry_deadline_and_idempotency_ke
 
 
 func test_enqueue_uses_request_identity_as_default_idempotency_key_without_overwriting_explicit_key() -> void:
-	var generated: GFRequestEnvelope = _outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/generated-key")
+	var generated: GFRequestEnvelope = _accepted_envelope(_outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/generated-key"))
 	var explicit: GFRequestEnvelope = GFRequestEnvelope.new(HTTPClient.METHOD_POST, "https://example.test/explicit-key")
 	explicit.idempotency_key = "business-operation-42"
 	assert_true(
-		_outbox.enqueue(explicit),
+		GFVariantData.get_option_bool(
+			_outbox.enqueue(explicit),
+			"ok"
+		),
 		"带显式幂等键的请求应可入队。"
 	)
 
@@ -1560,7 +1736,7 @@ func test_enqueue_uses_request_identity_as_default_idempotency_key_without_overw
 
 
 func test_load_queue_recovers_committed_backup_after_interrupted_replace() -> void:
-	var envelope: GFRequestEnvelope = _outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/recover")
+	var envelope: GFRequestEnvelope = _accepted_envelope(_outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/recover"))
 	var save_error: Error = _outbox.save_queue()
 	var backup_path: String = _storage_path + ".bak"
 	var interrupt_error: Error = DirAccess.rename_absolute(_storage_path, backup_path)
@@ -1609,7 +1785,7 @@ func test_load_queue_recovers_committed_backup_after_interrupted_replace() -> vo
 
 
 func test_load_queue_promotes_valid_temp_when_final_is_missing() -> void:
-	var envelope: GFRequestEnvelope = _outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/recover-temp")
+	var envelope: GFRequestEnvelope = _accepted_envelope(_outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/recover-temp"))
 	assert_eq(
 		_outbox.save_queue(),
 		OK,
@@ -1656,7 +1832,7 @@ func test_load_queue_promotes_valid_temp_when_final_is_missing() -> void:
 
 
 func test_load_queue_uses_valid_backup_when_final_is_corrupt() -> void:
-	var envelope: GFRequestEnvelope = _outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/recover-corrupt-final")
+	var envelope: GFRequestEnvelope = _accepted_envelope(_outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/recover-corrupt-final"))
 	assert_eq(
 		_outbox.save_queue(),
 		OK,
@@ -1707,8 +1883,8 @@ func test_replay_checkpoints_each_terminal_transition_before_next_transport() ->
 	var transport: CheckpointTransport = CheckpointTransport.new()
 	_outbox.auto_persist = true
 	_outbox.transport_callback = Callable(transport, "send")
-	var first: GFRequestEnvelope = _outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/first")
-	var second: GFRequestEnvelope = _outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/second")
+	var first: GFRequestEnvelope = _accepted_envelope(_outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/first"))
+	var second: GFRequestEnvelope = _accepted_envelope(_outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/second"))
 	var replay_state: ReplayState = ReplayState.new()
 
 	@warning_ignore("missing_await")
@@ -1762,8 +1938,8 @@ func test_replay_checkpoints_retryable_failure_before_waiting_on_next_request() 
 	_outbox.transport_callback = Callable(transport, "send")
 	var first: GFRequestEnvelope = GFRequestEnvelope.new(HTTPClient.METHOD_POST, "https://example.test/retryable")
 	first.max_attempts = 3
-	assert_true(_outbox.enqueue(first))
-	var second: GFRequestEnvelope = _outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/waiting")
+	var accepted: GFRequestEnvelope = _accepted_envelope(_outbox.enqueue(first))
+	var second: GFRequestEnvelope = _accepted_envelope(_outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/waiting"))
 	var replay_state: ReplayState = ReplayState.new()
 
 	@warning_ignore("missing_await")
@@ -1780,7 +1956,7 @@ func test_replay_checkpoints_retryable_failure_before_waiting_on_next_request() 
 		"可重试失败检查点应保持可读取。"
 	)
 	var persisted: Array[GFRequestEnvelope] = loaded.get_pending_requests()
-	var persisted_first: GFRequestEnvelope = _find_request(persisted, first.request_id)
+	var persisted_first: GFRequestEnvelope = _find_request(persisted, accepted.request_id)
 
 	assert_eq(
 		transport.captured.size(),
@@ -1827,8 +2003,8 @@ func test_replay_checkpoints_exhausted_failure_before_waiting_on_next_request() 
 	_outbox.transport_callback = Callable(transport, "send")
 	var first: GFRequestEnvelope = GFRequestEnvelope.new(HTTPClient.METHOD_POST, "https://example.test/exhausted")
 	first.max_attempts = 1
-	assert_true(_outbox.enqueue(first))
-	var second: GFRequestEnvelope = _outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/waiting")
+	var accepted: GFRequestEnvelope = _accepted_envelope(_outbox.enqueue(first))
+	var second: GFRequestEnvelope = _accepted_envelope(_outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/waiting"))
 	var replay_state: ReplayState = ReplayState.new()
 
 	@warning_ignore("missing_await")
@@ -1864,7 +2040,7 @@ func test_replay_checkpoints_exhausted_failure_before_waiting_on_next_request() 
 	)
 	assert_eq(
 		failed[0].request_id,
-		first.request_id,
+		accepted.request_id,
 		"failed store 应保留耗尽请求身份。"
 	)
 
@@ -1879,7 +2055,12 @@ func test_replay_repairs_exhausted_pending_request_after_restart_without_resendi
 	var exhausted: GFRequestEnvelope = GFRequestEnvelope.new(HTTPClient.METHOD_POST, "https://example.test/restart-exhausted")
 	exhausted.max_attempts = 1
 	exhausted.mark_attempt()
-	assert_true(_outbox.enqueue(exhausted))
+	assert_true(
+		GFVariantData.get_option_bool(
+			_outbox.enqueue(exhausted),
+			"ok"
+		)
+	)
 	assert_eq(
 		_outbox.save_queue(),
 		OK,
@@ -1943,8 +2124,8 @@ func test_replay_stops_before_next_transport_when_terminal_checkpoint_fails() ->
 	_outbox.transport_callback = func(envelope: GFRequestEnvelope) -> Dictionary:
 		captured.append(envelope)
 		return { "ok": true }
-	var _first: GFRequestEnvelope = _outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/first")
-	var second: GFRequestEnvelope = _outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/second")
+	var _first: GFRequestEnvelope = _accepted_envelope(_outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/first"))
+	var second: GFRequestEnvelope = _accepted_envelope(_outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/second"))
 	var connect_error: Error = (
 		_outbox.persistence_failed.connect(
 			func(
@@ -2010,7 +2191,7 @@ func test_replay_stops_before_next_transport_when_terminal_checkpoint_fails() ->
 
 
 func test_queue_persistence_parse_failure_preserves_live_state() -> void:
-	var live_request: GFRequestEnvelope = _outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/live")
+	var live_request: GFRequestEnvelope = _accepted_envelope(_outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/live"))
 	var file: FileAccess = FileAccess.open(_storage_path, FileAccess.WRITE)
 	assert_not_null(file, "测试应能写入损坏的 outbox 文件。")
 	if file != null:
@@ -2038,7 +2219,7 @@ func test_queue_persistence_parse_failure_preserves_live_state() -> void:
 
 
 func test_queue_load_rejects_storage_over_byte_limit_and_preserves_live_state() -> void:
-	var live_request: GFRequestEnvelope = _outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/live-byte-limit")
+	var live_request: GFRequestEnvelope = _accepted_envelope(_outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/live-byte-limit"))
 	_outbox.max_storage_bytes = 32
 	var file: FileAccess = FileAccess.open(_storage_path, FileAccess.WRITE)
 	assert_not_null(file, "测试应能写入超限 outbox 文件。")
@@ -2067,7 +2248,7 @@ func test_queue_load_rejects_storage_over_byte_limit_and_preserves_live_state() 
 
 
 func test_queue_load_rejects_persistence_structure_limits_and_preserves_live_state() -> void:
-	var live_request: GFRequestEnvelope = _outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/live-structure-limit")
+	var live_request: GFRequestEnvelope = _accepted_envelope(_outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/live-structure-limit"))
 	var oversized_request: GFRequestEnvelope = _make_persisted_envelope(&"oversized-structure", "https://example.test/oversized-structure")
 	oversized_request.body = { "value": "x".repeat(65_537), }
 	_write_storage_document(
@@ -2096,7 +2277,7 @@ func test_queue_load_rejects_persistence_structure_limits_and_preserves_live_sta
 
 
 func test_queue_load_rejects_noncanonical_outer_and_envelope_fields() -> void:
-	var live_request: GFRequestEnvelope = _outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/live-exact-schema")
+	var live_request: GFRequestEnvelope = _accepted_envelope(_outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/live-exact-schema"))
 	var encoded_request: Dictionary = GFVariantJsonCodec.variant_to_json_compatible(_make_persisted_envelope(&"exact-schema", "https://example.test/exact-schema").to_dict(true))
 	var missing_method: Dictionary = encoded_request.duplicate(true)
 	var method_erased: bool = missing_method.erase("method")
@@ -2198,7 +2379,7 @@ func test_queue_load_rejects_noncanonical_outer_and_envelope_fields() -> void:
 
 
 func test_queue_load_rejects_oversized_raw_codec_marker_before_decode() -> void:
-	var live_request: GFRequestEnvelope = _outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/live-codec-marker-limit")
+	var live_request: GFRequestEnvelope = _accepted_envelope(_outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/live-codec-marker-limit"))
 	var encoded_request: Dictionary = GFVariantJsonCodec.variant_to_json_compatible(_make_persisted_envelope(&"oversized-codec-marker", "https://example.test/oversized-codec-marker").to_dict(true))
 	var oversized_marker_value: Array = []
 	var marker_resize_error: Error = oversized_marker_value.resize(65_537) as Error
@@ -2245,7 +2426,7 @@ func test_queue_load_rejects_oversized_raw_codec_marker_before_decode() -> void:
 
 
 func test_queue_load_rejects_malformed_typed_marker_without_normalizing_it() -> void:
-	var live_request: GFRequestEnvelope = _outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/live-malformed-marker")
+	var live_request: GFRequestEnvelope = _accepted_envelope(_outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/live-malformed-marker"))
 	var encoded_request: Dictionary = GFVariantJsonCodec.variant_to_json_compatible(_make_persisted_envelope(&"malformed-marker", "https://example.test/malformed-marker").to_dict(true))
 	encoded_request["body"] = {
 		"position": {
@@ -2286,7 +2467,7 @@ func test_queue_load_rejects_malformed_typed_marker_without_normalizing_it() -> 
 
 
 func test_queue_load_rejects_non_utf8_json_without_replacement_decoding() -> void:
-	var live_request: GFRequestEnvelope = _outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/live-invalid-utf8")
+	var live_request: GFRequestEnvelope = _accepted_envelope(_outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/live-invalid-utf8"))
 	var raw_bytes: PackedByteArray = ("{\"version\":2,\"pending\":[],\"failed\":[],\"ignored\":\"").to_utf8_buffer()
 	var _invalid_byte_appended: bool = raw_bytes.append(0xff)
 	raw_bytes.append_array("\"}".to_utf8_buffer())
@@ -2313,7 +2494,7 @@ func test_queue_load_rejects_non_utf8_json_without_replacement_decoding() -> voi
 
 
 func test_queue_load_rejects_excessive_pending_count_and_duplicate_request_ids() -> void:
-	var live_request: GFRequestEnvelope = _outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/live-count-limit")
+	var live_request: GFRequestEnvelope = _accepted_envelope(_outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/live-count-limit"))
 	var first: GFRequestEnvelope = _make_persisted_envelope(&"duplicate-id", "https://example.test/first")
 	var second: GFRequestEnvelope = _make_persisted_envelope(&"second-id", "https://example.test/second")
 	_outbox.max_queue_size = 1
@@ -2355,7 +2536,7 @@ func test_queue_load_rejects_excessive_pending_count_and_duplicate_request_ids()
 
 
 func test_queue_persistence_rejects_storage_paths_outside_user() -> void:
-	var _enqueued: GFRequestEnvelope = _outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/state")
+	var _enqueued: GFRequestEnvelope = _accepted_envelope(_outbox.enqueue_request(HTTPClient.METHOD_POST, "https://example.test/state"))
 	_outbox.storage_path = "res://gf_request_outbox_forbidden.json"
 
 	var save_error: Error = _outbox.save_queue()
@@ -2455,6 +2636,11 @@ func _write_raw_storage_bytes(value: PackedByteArray) -> void:
 		file.close()
 
 
+func _accepted_envelope(report: Dictionary) -> GFRequestEnvelope:
+	assert_true(GFVariantData.get_option_bool(report, "ok"))
+	return _variant_to_request_envelope(report.get("envelope"))
+
+
 func _variant_to_request_envelope(value: Variant) -> GFRequestEnvelope:
 	if value is GFRequestEnvelope:
 		var envelope: GFRequestEnvelope = value
@@ -2463,6 +2649,19 @@ func _variant_to_request_envelope(value: Variant) -> GFRequestEnvelope:
 
 
 # --- 辅助类 ---
+
+class SmallBudgetOutbox extends GFRequestOutboxUtility:
+	func _make_persistence_validation_state(
+		max_depth: int = _PERSISTENCE_MAX_DEPTH,
+		max_total_nodes: int = _PERSISTENCE_MAX_TOTAL_NODES,
+		max_estimated_bytes: int = _PERSISTENCE_MAX_ESTIMATED_BYTES
+	) -> Dictionary:
+		return super._make_persistence_validation_state(
+			max_depth,
+			max_total_nodes,
+			mini(max_estimated_bytes, 1000)
+		)
+
 
 class AsyncTransport:
 	extends RefCounted

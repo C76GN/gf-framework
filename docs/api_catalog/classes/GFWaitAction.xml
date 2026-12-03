@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFWaitAction" path="addons/gf/extensions/action_queue/actions/gf_wait_action.gd" module="extensions/action_queue" extends="GFVisualAction" classDigest="e45c1d06113a18d3fdb38e33cf8622232f85e8e19a0a826ff131d9711527bc2f">
+<class name="GFWaitAction" path="addons/gf/extensions/action_queue/actions/gf_wait_action.gd" module="extensions/action_queue" extends="GFVisualAction" classDigest="4d37ab89348bde94a6b125fe3e7a80506ff24dbba17f2d7ee26b4d9d50aabff2">
 	<description>GFWaitAction: 动作队列中的通用等待动作。
 通过可暂停的帧循环表达一段时间等待，不携带业务含义。</description>
 	<tags>
@@ -7,15 +7,7 @@
 		<tag name="category">runtime_handle</tag>
 		<tag name="since">3.17.0</tag>
 	</tags>
-	<signals>
-		<member kind="signal" name="wait_completed">
-			<signature>signal wait_completed</signature>
-			<description>等待完成时发出。取消后的旧计时器不会触发该信号。</description>
-			<tags>
-				<tag name="api">public</tag>
-			</tags>
-		</member>
-	</signals>
+	<signals />
 	<enums />
 	<constants />
 	<properties>
@@ -91,9 +83,10 @@
 		</member>
 		<member kind="method" name="finish">
 			<signature>func finish() -&gt; void:</signature>
-			<description>立即完成当前等待并发出 wait_completed。</description>
+			<description>将本次等待的执行句柄结算为成功。</description>
 			<tags>
 				<tag name="api">public</tag>
+				<tag name="since">2.1.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="get_wait_guard_node">

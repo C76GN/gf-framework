@@ -11,14 +11,6 @@ class_name GFWaitAction
 extends GFVisualAction
 
 
-# --- 信号 ---
-
-## 等待完成时发出。取消后的旧计时器不会触发该信号。
-## [br]
-## @api public
-signal wait_completed
-
-
 # --- 常量 ---
 
 ## 脱离当前调用栈运行异步等待循环的调用器。
@@ -117,8 +109,9 @@ func execute() -> GFActionExecution:
 	if is_instance_valid(host_node):
 		execution.cancel_on_tree_exit(host_node)
 	_GF_ASYNC_CALL_SCRIPT.run_detached(
-		Callable(self, &"_complete_after_delay_async"),
+		_complete_after_delay_async,
 		[
+			self,
 			tree,
 			_execution_serial,
 			execution,
@@ -155,15 +148,16 @@ func resume() -> void:
 	_paused = false
 
 
-## 立即完成当前等待并发出 wait_completed。
+## 将本次等待的执行句柄结算为成功。
 ## [br]
 ## @api public
+## [br]
+## @since 2.1.0
 func finish() -> void:
 	_execution_serial += 1
 	_remaining_seconds = 0.0
 	_paused = false
 	_confirm_success()
-	wait_completed.emit()
 
 
 ## 返回等待宿主节点，用于队列等待时绑定生命周期。
@@ -186,36 +180,37 @@ func get_wait_guard_node() -> Node:
 ## 倒计时遵守 pause、process_always、物理帧选择及 ignore_time_scale 配置。
 ## [br]
 ## @api private
-func _complete_after_delay_async(
+static func _complete_after_delay_async(
+	action: GFWaitAction,
 	tree: SceneTree,
 	serial: int,
 	execution: GFActionExecution
 ) -> void:
 	var last_msec: int = Time.get_ticks_msec()
-	while serial == _execution_serial and _remaining_seconds > 0.0:
+	while serial == action._execution_serial and action._remaining_seconds > 0.0:
 		if tree == null:
 			return
-		await _await_frame(tree)
-		if serial != _execution_serial:
+		var next_frame: Signal = tree.physics_frame if action.process_in_physics else tree.process_frame
+		await next_frame
+		if serial != action._execution_serial:
 			return
 		var current_msec: int = Time.get_ticks_msec()
 		var delta_seconds: float = float(current_msec - last_msec) / 1000.0
 		last_msec = current_msec
-		if _should_pause_countdown(tree):
+		if action._should_pause_countdown(tree):
 			continue
-		if not ignore_time_scale:
+		if not action.ignore_time_scale:
 			delta_seconds *= Engine.time_scale
-		_remaining_seconds = maxf(
-			_remaining_seconds - delta_seconds,
+		action._remaining_seconds = maxf(
+			action._remaining_seconds - delta_seconds,
 			0.0
 		)
 
-	if serial != _execution_serial:
+	if serial != action._execution_serial:
 		return
-	_remaining_seconds = 0.0
-	_paused = false
+	action._remaining_seconds = 0.0
+	action._paused = false
 	var _done: bool = execution.succeed()
-	wait_completed.emit()
 
 
 ## 显式宿主存在时仅使用其有效场景树；无宿主时从主循环解析 SceneTree。
@@ -237,16 +232,6 @@ func _get_scene_tree_value(value: Variant) -> SceneTree:
 		var tree: SceneTree = value
 		return tree
 	return null
-
-
-## 按配置等待物理帧或普通 process_frame。
-## [br]
-## @api private
-func _await_frame(tree: SceneTree) -> void:
-	if process_in_physics:
-		await tree.physics_frame
-		return
-	await tree.process_frame
 
 
 ## 显式暂停始终停止倒计时；否则仅在非 process_always 且场景树暂停时停止。
