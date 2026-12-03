@@ -82,7 +82,7 @@ func _before_execute(_action: Object, _queue: GFActionQueueSystem) -> GFActionIn
 func _after_execute( _action: Object, _queue: GFActionQueueSystem, _execute_result: GFActionExecution ) -> GFActionInterceptionResult:
 ```
 
-动作执行并完成等待后调用。
+步骤结算且允许队列继续时调用。前置条件未满足而跳过的步骤由 step_settled 通知。
 
 参数：
 
@@ -90,10 +90,6 @@ func _after_execute( _action: Object, _queue: GFActionQueueSystem, _execute_resu
 |---|---|
 | `_action` | 已执行的动作。 |
 | `_queue` | 当前动作队列。 |
-| `_execute_result` | 步骤完成后的实际执行结论。 |
+| `_execute_result` | 本次步骤的 GFActionExecution。启动后继续的步骤可在生产者仍运行时结算。 |
 
-返回：拦截结果；当前仅 STOP_QUEUE 会影响后续队列。
-
-结构：
-
-- `_execute_result`: GFActionExecution，由动作 execute() 返回的原始结果，可能是 Signal 或项目自定义值。
+返回：返回 STOP_QUEUE 时停止后续队列。

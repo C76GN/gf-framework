@@ -41,6 +41,6 @@ log_util.add_sink(batch_sink)
 
 自定义 sink 覆写 `write(entry, source_grant = null)`。来源先用 `allows(write, purpose, report_id)` 核准接收方、用途及报告。缓冲实现将原授权与条目一起保存，每次实际交付前用 `source_grant.remains_valid_for(write)` 复核。授权只在本地用于判断，发送载荷只包含日志和批次元数据。普通日志可直接调用 `write(entry)`。
 
-实现 `discard_pending(source_grant = null)` 时，传入授权只清除该来源的记录，省略参数清空队列。项目传给 `flush_pending(can_deliver)` 的检查适用于整次排空。`release_resources()` 负责关闭文件、解除订阅和释放回调。
+实现 `discard_pending(source_grant = null)` 时，传入授权只清除该来源的记录，省略参数清空队列。项目传给 `flush_pending(can_deliver)` 的检查适用于整次排空。发送失败或接收方确认零条时，排空停止。仍在队列中的记录在重试时继续验证当时的检查。之后写入的日志使用自己的来源授权和本次刷新的检查。`release_resources()` 负责关闭文件、解除订阅和释放回调。
 
 批量外发固定使用 privacy profile 清洗顶层 `trace_id`、`tag`、`message` 和 `context`，`text` 会从这些已清洗字段重新构建，避免格式化文本保留原始路径。框架提供这一通用报告边界；项目层仍负责用户同意、业务字段分类、采样率、速率限制、持久重试和服务端字段映射。

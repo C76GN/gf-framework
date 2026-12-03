@@ -262,6 +262,8 @@ func release_resources() -> void:
 	_flush_request = null
 	_sender = Callable()
 	_grant = null
+	for record: _PendingEntry in _queue.duplicate():
+		record._retry_guards.clear()
 
 
 ## 撤权后丢弃尚未发送的批次。
@@ -378,17 +380,19 @@ func _run_pending_flush(_keep_alive: GFBatchedLogSink = null) -> void:
 			request._batches - 1
 		)
 		budget -= 1
-		var accepted: int = _send_batch(request)
+		var progressed: bool = _send_batch(request)
 		if _flush_request != request:
 			break
 		if _queue.is_empty():
 			_finish_flush(request)
 			break
-		if accepted == 0:
-			request._batches = 0
-			request._drain = false
-			if request._closing:
-				_finish_flush(request)
+		if not progressed:
+			if not request._closing and not request._guards.is_empty():
+				for record: _PendingEntry in _queue:
+					for guard: Callable in request._guards:
+						if not record._retry_guards.has(guard):
+							record._retry_guards.append(guard)
+			_finish_flush(request)
 			break
 	_sending = false
 	if _flush_request != null and _flush_request._has_work():
@@ -434,10 +438,10 @@ func _can_deliver_request(request: _FlushRequest) -> bool:
 	return true
 
 
-## 提交一批并处理确认。返回本批实际接受条数，零表示本轮应停止。
+## 交付或清理一批记录。有确认或仅清除了失效记录时可继续，接收方失败或零确认时停止。
 ## [br]
 ## @api private
-func _send_batch(request: _FlushRequest) -> int:
+func _send_batch(request: _FlushRequest) -> bool:
 	var safe_metadata: Dictionary = GFVariantData.as_dictionary(
 		GFReportValueCodec.to_json_compatible(
 			metadata.duplicate(true),
@@ -445,21 +449,51 @@ func _send_batch(request: _FlushRequest) -> int:
 		)
 	)
 	if not _can_deliver_request(request):
-		return 0
+		return false
 	var batch: Array[_PendingEntry] = []
-	var logs: Array[Dictionary] = []
-	while not _queue.is_empty() and batch.size() < batch_size:
+	var remaining: int = _queue.size()
+	var retry_checks: Dictionary[Callable, bool] = {}
+	while (
+		remaining > 0
+		and not _queue.is_empty()
+		and batch.size() < batch_size
+	):
+		remaining -= 1
 		var record: _PendingEntry = _queue.pop_front()
-		if record._grant != null and not record._grant.remains_valid_for(write):
+		var allowed: bool = _can_deliver_record(
+			record,
+			request,
+			retry_checks
+		)
+		if _flush_request != request:
+			_dropped_count += batch.size() + 1
+			return false
+		if not allowed:
 			_dropped_count += 1
 			continue
 		batch.append(record)
-		logs.append(record._entry)
 
 	_last_flush_msec = Time.get_ticks_msec()
 	_elapsed_since_flush_msec = 0.0
+	if not retry_checks.is_empty():
+		if not _can_deliver_request(request):
+			_dropped_count += batch.size()
+			return false
+		# 重试检查可关闭先前已选中记录的来源。
+		for index: int in range(
+			batch.size() - 1,
+			-1,
+			-1
+		):
+			var grant: GFReportDeliveryGrant = batch[index]._grant
+			if grant != null and not grant.remains_valid_for(write):
+				batch.remove_at(index)
+				_dropped_count += 1
 	if batch.is_empty():
-		return 0
+		return true
+	var logs: Array[Dictionary] = []
+	for record: _PendingEntry in batch:
+		logs.append(record._entry)
 	var payload: Dictionary = {
 		"logs": logs,
 		"metadata": safe_metadata,
@@ -467,16 +501,16 @@ func _send_batch(request: _FlushRequest) -> int:
 	}
 	var send_result: Variant = _sender.call(payload.duplicate(true))
 	if not _can_deliver_request(request):
-		return 0
+		return false
 	if not (send_result is Dictionary):
 		_record_send_failure("sender_callback must return Dictionary")
-		_requeue_front(batch)
-		return 0
+		_requeue_front(request, batch)
+		return false
 	var send_dictionary: Dictionary = send_result
 	if not send_dictionary.has("ok") or not (send_dictionary["ok"] is bool):
 		_record_send_failure("sender_callback result requires ok: bool")
-		_requeue_front(batch)
-		return 0
+		_requeue_front(request, batch)
+		return false
 	if not GFVariantData.get_option_bool(send_dictionary, "ok"):
 		_record_send_failure(
 			GFVariantData.get_option_string(
@@ -485,12 +519,12 @@ func _send_batch(request: _FlushRequest) -> int:
 				"sender_callback reported failure"
 			)
 		)
-		_requeue_front(batch)
-		return 0
+		_requeue_front(request, batch)
+		return false
 	if send_dictionary.has("accepted") and not (send_dictionary["accepted"] is int):
 		_record_send_failure("sender_callback result requires accepted: int")
-		_requeue_front(batch)
-		return 0
+		_requeue_front(request, batch)
+		return false
 	var accepted_count: int = clampi(
 		GFVariantData.get_option_int(
 			send_dictionary,
@@ -501,9 +535,13 @@ func _send_batch(request: _FlushRequest) -> int:
 		batch.size()
 	)
 	if accepted_count < batch.size():
-		_requeue_front(batch, accepted_count)
+		_requeue_front(
+			request,
+			batch,
+			accepted_count
+		)
 	_last_error = ""
-	return accepted_count
+	return accepted_count > 0
 
 
 ## 在每次交付时使用当前接收方与用途验证项目授权。
@@ -527,18 +565,46 @@ func _trim_queue() -> void:
 ## [br]
 ## @api private
 ## [br]
-func _requeue_front(batch: Array[_PendingEntry], accepted: int = 0) -> void:
+func _requeue_front(
+	request: _FlushRequest,
+	batch: Array[_PendingEntry],
+	accepted: int = 0
+) -> void:
+	var retry_checks: Dictionary[Callable, bool] = {}
 	for index: int in range(
 		batch.size() - 1,
 		accepted - 1,
 		-1
 	):
 		var record: _PendingEntry = batch[index]
-		if record._grant != null and not record._grant.remains_valid_for(write):
+		var allowed: bool = _can_deliver_record(
+			record,
+			request,
+			retry_checks
+		)
+		if _flush_request != request:
+			return
+		if not allowed:
 			_dropped_count += 1
 			continue
 		_queue.push_front(record)
 	_trim_queue()
+
+
+## 每次尝试交付或重排未确认的记录时验证该记录的来源与历次排空条件。
+## [br]
+## @api private
+func _can_deliver_record(
+	record: _PendingEntry,
+	request: _FlushRequest,
+	retry_checks: Dictionary[Callable, bool]
+) -> bool:
+	for guard: Callable in record._retry_guards:
+		if not retry_checks.has(guard):
+			retry_checks[guard] = _can_flush(guard)
+		if not retry_checks[guard] or _flush_request != request:
+			return false
+	return record._grant == null or record._grant.remains_valid_for(write)
 
 
 ## 增加发送失败计数并保存最近的错误文本。
@@ -623,6 +689,11 @@ class _PendingEntry extends RefCounted:
 	## [br]
 	## @api private
 	var _grant: GFReportDeliveryGrant
+
+	## 此记录在停止取得进展的排空中尚未确认，重试时仍须满足当时的检查。
+	## [br]
+	## @api private
+	var _retry_guards: Array[Callable] = []
 
 
 	# --- Godot 生命周期方法 ---

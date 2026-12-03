@@ -1,6 +1,6 @@
 ## GFActionQueueSystem: 逻辑与表现解耦的动作队列系统。
-## 负责串行或并行消费动作对象，并在等待 Signal 时对发射源失效做防死锁保护。
-## 动作可继承 `GFVisualAction`，也可直接实现 execute()/can_execute()/cancel() 等同名协议方法。
+## 按步骤推进动作并发布本次执行结论。默认等待完成，超时按步骤配置处理。
+## 动作可继承 GFVisualAction，或直接实现返回 GFActionExecution 的 execute()，并按需提供 can_execute()。
 ## [br]
 ## @api public
 ## [br]
@@ -97,7 +97,7 @@ var _queue: Array[Object] = []
 ## @api private
 var _queue_head_index: int = 0
 
-# 当前处理轮次，用于取消正在等待 Signal 的旧消费协程。
+# 当前处理轮次使等待旧执行的消费协程在队列替换后退出。
 ## 使暂停、清空或结束操作前启动的消费协程失效。
 ## [br]
 ## @api private

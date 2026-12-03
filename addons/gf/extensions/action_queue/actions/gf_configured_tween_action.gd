@@ -995,7 +995,7 @@ func _end_run(
 	_notify_completion(generation)
 
 
-## 仅对当前代次且待通知状态发出一次动作完成信号。
+## 校验执行代次后结算本次 Tween 动作。
 ## [br]
 ## @api private
 func _notify_completion(generation: int) -> void:

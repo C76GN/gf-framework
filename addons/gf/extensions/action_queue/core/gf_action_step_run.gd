@@ -119,10 +119,17 @@ static func launch(
 		action.call("inject_dependencies", architecture)
 	if active.is_valid() and not GFVariantData.to_bool(active.call()):
 		return GFActionExecution.failure("replaced")
-	if action.has_method("can_execute") and not GFVariantData.to_bool(action.call("can_execute")):
-		return _Inapplicable.new()
+	if not is_instance_valid(action) or not action.has_method("execute"):
+		return GFActionExecution.failure("invalid_action")
+	if action.has_method("can_execute"):
+		if not GFVariantData.to_bool(action.call("can_execute")):
+			return _Inapplicable.new()
+	elif action.has_method("is_valid"):
+		return GFActionExecution.failure("missing_can_execute")
 	if active.is_valid() and not GFVariantData.to_bool(active.call()):
 		return GFActionExecution.failure("replaced")
+	if not is_instance_valid(action) or not action.has_method("execute"):
+		return GFActionExecution.failure("invalid_action")
 	var value: Variant = action.call("execute")
 	if value is GFActionExecution:
 		var execution: GFActionExecution = value

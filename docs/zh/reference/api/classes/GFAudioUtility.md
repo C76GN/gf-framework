@@ -1045,6 +1045,7 @@ func play_sfx(path: String) -> void:
 ### `play_sfx_handle`
 
 - API：`public`
+- 首次版本：`1.32.0`
 
 ```gdscript
 func play_sfx_handle(path: String) -> GFAudioEmitterHandle:
@@ -1058,7 +1059,7 @@ func play_sfx_handle(path: String) -> GFAudioEmitterHandle:
 |---|---|
 | `path` | 音频资源的路径。 |
 
-返回：控制句柄；路径为空时返回 null。
+返回：本次 SFX 句柄。路径为空时返回 null，启动失败的句柄可查询 get_start_error()。
 
 <a id="member-gfaudioutility-methods-play_sfx_clip"></a>
 
@@ -1083,6 +1084,7 @@ func play_sfx_clip(clip: GFAudioClip) -> void:
 ### `play_sfx_clip_handle`
 
 - API：`public`
+- 首次版本：`1.32.0`
 
 ```gdscript
 func play_sfx_clip_handle(clip: GFAudioClip) -> GFAudioEmitterHandle:
@@ -1096,7 +1098,7 @@ func play_sfx_clip_handle(clip: GFAudioClip) -> GFAudioEmitterHandle:
 |---|---|
 | `clip` | 音频片段配置。 |
 
-返回：控制句柄；片段无播放来源时返回 null。
+返回：本次 SFX 句柄。片段无播放来源时返回 null，启动失败的句柄可查询 get_start_error()。
 
 <a id="member-gfaudioutility-methods-play_sfx_from_bank"></a>
 
@@ -1122,6 +1124,7 @@ func play_sfx_from_bank(bank: GFAudioBank, clip_id: StringName) -> void:
 ### `play_sfx_from_bank_handle`
 
 - API：`public`
+- 首次版本：`1.32.0`
 
 ```gdscript
 func play_sfx_from_bank_handle(bank: GFAudioBank, clip_id: StringName) -> GFAudioEmitterHandle:
@@ -1136,7 +1139,7 @@ func play_sfx_from_bank_handle(bank: GFAudioBank, clip_id: StringName) -> GFAudi
 | `bank` | 音频集合。 |
 | `clip_id` | 片段标识。 |
 
-返回：控制句柄；无法播放时返回 null。
+返回：找不到可播放来源时返回 null。已创建的句柄可通过 get_start_error() 查询该次启动的拒绝原因。
 
 <a id="member-gfaudioutility-methods-play_sfx_event"></a>
 
@@ -1162,6 +1165,7 @@ func play_sfx_event(event_id: StringName, bank_id: StringName = &"") -> void:
 ### `play_sfx_event_handle`
 
 - API：`public`
+- 首次版本：`1.32.0`
 
 ```gdscript
 func play_sfx_event_handle(event_id: StringName, bank_id: StringName = &"") -> GFAudioEmitterHandle:
@@ -1176,7 +1180,7 @@ func play_sfx_event_handle(event_id: StringName, bank_id: StringName = &"") -> G
 | `event_id` | 音频事件标识。 |
 | `bank_id` | 音频集合标识；为空时搜索全部注册集合。 |
 
-返回：控制句柄；无法播放时返回 null。
+返回：找不到可播放来源时返回 null。已创建的句柄可通过 get_start_error() 查询该次启动的拒绝原因。
 
 <a id="member-gfaudioutility-methods-play_sfx_event_2d"></a>
 

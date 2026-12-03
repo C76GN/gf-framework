@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFAudioAction" path="addons/gf/extensions/action_queue/actions/gf_audio_action.gd" module="extensions/action_queue" extends="GFVisualAction" classDigest="92f3d2e5f0b0b52c51d8786820acbed0b10b26e97cfea359cb94b93cdce3fdcc">
+<class name="GFAudioAction" path="addons/gf/extensions/action_queue/actions/gf_audio_action.gd" module="extensions/action_queue" extends="GFVisualAction" classDigest="1d2a2cc2b99d20ec23f3650142af405d2e3792b398e82de00fcdf25599b3fa7a">
 	<description>GFAudioAction: 将一次 SFX 播放包装为视觉队列动作。
-音效通常不应该阻塞表现队列，因此默认使用 fire-and-forget 完成模式。</description>
+音频服务受理请求时动作即成功；播放和异步加载可在步骤结束后继续。</description>
 	<tags>
 		<tag name="api">public</tag>
 		<tag name="category">runtime_handle</tag>

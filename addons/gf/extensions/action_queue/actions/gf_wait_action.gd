@@ -174,7 +174,7 @@ func get_wait_guard_node() -> Node:
 
 # --- 私有/辅助方法 ---
 
-## 按帧累计耗时并递减剩余时间；每帧确认序号与宿主有效，结束时发出完成信号。
+## 按帧递减剩余时间并校验执行代次和宿主，倒计时结束时结算本次执行。
 ## 倒计时遵守 pause、process_always、物理帧选择及 ignore_time_scale 配置。
 ## [br]
 ## @api private

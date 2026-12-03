@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFActionQueueSystem" path="addons/gf/extensions/action_queue/core/gf_action_queue_system.gd" module="extensions/action_queue" extends="GFSystem" classDigest="5fa17f573f6cddf73c4affc8db826c24e3c25ca4f679fe24a1a1218d0c51c6d7">
+<class name="GFActionQueueSystem" path="addons/gf/extensions/action_queue/core/gf_action_queue_system.gd" module="extensions/action_queue" extends="GFSystem" classDigest="41f5ad527348ca0bf13a86fd4f8f52e385d4dc52721ab2aa94171cf59ff2cf37">
 	<description>GFActionQueueSystem: 逻辑与表现解耦的动作队列系统。
-负责串行或并行消费动作对象，并在等待 Signal 时对发射源失效做防死锁保护。
-动作可继承 `GFVisualAction`，也可直接实现 execute()/can_execute()/cancel() 等同名协议方法。</description>
+按步骤推进动作并发布本次执行结论。默认等待完成，超时按步骤配置处理。
+动作可继承 GFVisualAction，或直接实现返回 GFActionExecution 的 execute()，并按需提供 can_execute()。</description>
 	<tags>
 		<tag name="api">public</tag>
 		<tag name="category">runtime_service</tag>

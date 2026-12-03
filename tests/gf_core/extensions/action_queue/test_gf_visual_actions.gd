@@ -26,6 +26,53 @@ class AudioUtilityProbe:
 		return GFAudioEmitterHandle.new()
 
 
+class AdmissionBackend extends GFAudioBackend:
+	var plays: int = 0
+	var rejection: GFAudioPlaybackRegionResult
+
+	func can_handle_clip(
+		_clip: GFAudioClip,
+		channel: StringName,
+		_context: Dictionary = {}
+	) -> bool:
+		return channel == &"sfx"
+
+
+	func evaluate_playback_region(
+		_clip: GFAudioClip,
+		_channel: StringName,
+		_region: GFAudioPlaybackRegion,
+		_context: Dictionary = {}
+	) -> GFAudioPlaybackRegionResult:
+		rejection = GFAudioPlaybackRegionResult.new()
+		rejection.status = GFAudioPlaybackRegionResult.Status.INVALID
+		rejection.reason = &"backend_region_rejected"
+		return rejection
+
+
+	func play_sfx_clip(_clip: GFAudioClip, _options: Dictionary = {}) -> GFAudioEmitterHandle:
+		plays += 1
+		var handle: GFAudioEmitterHandle = GFAudioEmitterHandle.new()
+		handle.stop()
+		return handle
+
+
+class ControlledAudioAssets extends GFAssetUtility:
+	var pending: Callable
+	var immediate: bool = false
+
+	func _load_resource_async(
+		_path: String,
+		on_loaded: Callable,
+		_type_hint: String = "",
+		_options: Dictionary = {}
+	) -> void:
+		if immediate:
+			on_loaded.call(null, ERR_CANT_OPEN)
+		else:
+			pending = on_loaded
+
+
 class ManualTweenTarget extends Object:
 	var other: float = 0.0
 	var on_read: Callable
@@ -2792,7 +2839,7 @@ func test_shader_parameter_action_cancel_releases_waiters_and_restores() -> void
 	)
 
 
-func test_audio_action_is_fire_and_forget() -> void:
+func test_audio_action_completes_on_admission() -> void:
 	var arch: GFArchitecture = GFArchitecture.new()
 	Gf._architecture = arch
 
@@ -2813,6 +2860,86 @@ func test_audio_action_is_fire_and_forget() -> void:
 		["res://audio/hit.wav"],
 		"音效动作应委托给 GFAudioUtility。"
 	)
+
+
+func _init_audio_action_services(audio: GFAudioUtility, assets: GFAssetUtility = null) -> GFArchitecture:
+	var arch: GFArchitecture = GFArchitecture.new()
+	if assets != null:
+		await arch.register_utility_instance(assets)
+	await arch.register_utility_instance(audio)
+	await arch.init()
+	if AudioServer.get_bus_index(GFAudioUtility.BGM_BUS_NAME) < 0:
+		assert_push_warning("[GFAudioUtility][audio_utility.bus_fallback] Audio bus not found: BGM; fell back to Master.")
+	return arch
+
+
+func test_audio_action_reports_its_own_backend_rejection_and_accepts_instant_playback() -> void:
+	var audio: GFAudioUtility = GFAudioUtility.new()
+	var arch: GFArchitecture = await _init_audio_action_services(audio)
+	var backend: AdmissionBackend = AdmissionBackend.new()
+	backend.capabilities.supports_playback_region_contract = true
+	assert_true(audio.set_audio_backend(backend))
+	var clip: GFAudioClip = GFAudioClip.new()
+	clip.stream = AudioStreamGenerator.new()
+	clip.playback_region = GFAudioPlaybackRegion.new()
+	var nested: GFAudioClip = GFAudioClip.new()
+	nested.stream = clip.stream
+	nested.playback_region = GFAudioPlaybackRegion.new()
+	nested.playback_region.start_seconds = -1.0
+	var on_rejection: Callable = func(_channel: StringName, _reason: StringName) -> void:
+		backend.rejection.reason = &"changed_by_listener"
+		var _nested_handle: GFAudioEmitterHandle = audio.play_sfx_clip_handle(nested)
+	var _connected: Error = audio.playback_region_rejected.connect(on_rejection, CONNECT_ONE_SHOT) as Error
+	var action: GFAudioAction = GFAudioAction.new()
+	action.bank = GFAudioBank.new()
+	action.clip_id = &"click"
+	action.bank.set_clip(action.clip_id, clip)
+	action.inject_dependencies(arch)
+	var rejected: GFActionExecution = action.execute()
+	assert_true(rejected.is_failed())
+	assert_eq(
+		rejected.get_error(),
+		"backend_region_rejected"
+	)
+	assert_eq(backend.plays, 0)
+	assert_ne(
+		GFVariantData.get_option_string(
+			audio.get_last_playback_region_rejection(),
+			"reason"
+		),
+		"backend_region_rejected"
+	)
+	clip.playback_region = null
+	var accepted: GFActionExecution = action.execute()
+	assert_true(accepted.is_successful())
+	assert_eq(backend.plays, 1)
+	arch.dispose()
+	await get_tree().process_frame
+
+
+func test_audio_action_distinguishes_inline_load_failure_from_pending_admission() -> void:
+	var assets: ControlledAudioAssets = ControlledAudioAssets.new()
+	var audio: GFAudioUtility = GFAudioUtility.new()
+	var arch: GFArchitecture = await _init_audio_action_services(audio, assets)
+	var action: GFAudioAction = GFAudioAction.new("res://audio/pending.wav")
+	action.inject_dependencies(arch)
+	var admitted: GFActionExecution = action.execute()
+	assert_true(admitted.is_successful())
+	assert_true(assets.pending.is_valid())
+	if assets.pending.is_valid():
+		assets.pending.call(null, ERR_CANT_OPEN)
+	assets.pending = Callable()
+	assert_true(admitted.is_successful())
+	assets.immediate = true
+	action.path = "res://audio/inline.wav"
+	var refused: GFActionExecution = action.execute()
+	assert_true(refused.is_failed())
+	assert_eq(
+		refused.get_error(),
+		"stream_unavailable"
+	)
+	arch.dispose()
+	await get_tree().process_frame
 
 
 func test_audio_action_can_play_bank_clip() -> void:

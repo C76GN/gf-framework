@@ -115,6 +115,34 @@ class OrderAction:
 
 
 ## 执行前判定为无效的测试动作。
+class UnconditionalObjectAction extends RefCounted:
+	var executions: int = 0
+
+	func execute() -> GFActionExecution:
+		executions += 1
+		return GFActionExecution.success()
+
+
+class LegacyObjectAction extends UnconditionalObjectAction:
+	var checks: int = 0
+
+	func is_valid() -> bool:
+		checks += 1
+		return false
+
+
+class ConditionalObjectAction extends LegacyObjectAction:
+	var allowed: bool = false
+
+	func can_execute() -> bool:
+		return allowed
+
+
+class ScriptChangingObjectAction extends UnconditionalObjectAction:
+	func inject_dependencies(_architecture: GFArchitecture) -> void:
+		set_script(ConditionalObjectAction)
+
+
 class InvalidOrderAction:
 	extends OrderAction
 
@@ -142,7 +170,7 @@ class DeadlockSignalAction:
 		return execution
 
 
-## 返回 Signal 但可被显式标记为 fire-and-forget 的测试动作。
+## 返回进行中的执行，可由启动后继续的步骤交给所有者。
 class SignalOrderAction:
 	extends GFVisualAction
 
@@ -171,7 +199,7 @@ class SignalOrderAction:
 		return execution
 
 
-## 手动完成的 Signal 动作，用于测试队列取消。
+## 手动结算的动作，用于测试队列取消。
 class ManualSignalAction:
 	extends GFVisualAction
 
@@ -340,7 +368,7 @@ class ReentrantQueueControlAction:
 		_confirm_success()
 
 
-## 故意违反 duck-typed wait 协议：非 Signal 结果却声明需要等待。
+## 返回整数，验证自定义动作必须交回本次执行句柄。
 class InvalidWaitContractAction:
 	extends RefCounted
 
@@ -586,7 +614,7 @@ func test_clear_queue_can_stop_current_waiting_action() -> void:
 	await get_tree().process_frame
 	assert_true(
 		_is_queue_processing(_system),
-		"队列应正在等待当前 Signal 动作。"
+		"队列应正在等待当前动作结算。"
 	)
 
 	watch_signals(_system)
@@ -625,7 +653,7 @@ func test_clear_queue_propagates_cancel_to_group_children() -> void:
 	await get_tree().process_frame
 	assert_true(
 		_is_queue_processing(_system),
-		"动作组应正在等待子动作 Signal。"
+		"动作组应正在等待子动作结算。"
 	)
 
 	_clear_queue(_system, true)
@@ -643,7 +671,7 @@ func test_current_action_controls_delegate_to_running_action() -> void:
 	assert_eq(
 		_get_current_action(_system),
 		waiting_action,
-		"等待 Signal 时应可查询当前动作。"
+		"等待执行完成时应可查询当前动作。"
 	)
 
 	assert_true(
@@ -1270,7 +1298,7 @@ func test_wait_action_cancel_publishes_one_cancelled_result() -> void:
 	assert_true(execution.is_cancelled())
 
 
-## 验证显式 fire-and-forget 动作即使返回 Signal，也不会阻塞后续队列。
+## 验证启动后继续的步骤将运行中的执行交给所有者。
 func test_enqueue_after_start_transfers_pending_execution_to_owner() -> void:
 	var order: Array = []
 	var node: Node = Node.new()
@@ -1295,11 +1323,11 @@ func test_enqueue_after_start_transfers_pending_execution_to_owner() -> void:
 	assert_eq(
 		order,
 		["ASYNC_FAF", "NEXT"],
-		"fire-and-forget 动作不应阻塞后续动作。"
+		"启动后继续的步骤应放行后续动作。"
 	)
 	assert_false(
 		_is_queue_processing(_system),
-		"队列应在 fire-and-forget 后正常排空。"
+		"队列应在移交给所有者后正常排空。"
 	)
 
 
@@ -1322,6 +1350,53 @@ func test_action_queue_skips_invalid_action_before_execute() -> void:
 		["RUN"],
 		"执行前失效的动作应被跳过。"
 	)
+
+
+func test_object_action_precondition_migration_is_explicit_at_queue_entry() -> void:
+	var results: Array[GFActionExecution] = []
+	var _connected: Error = _system.connect(
+		&"step_settled",
+		func(_action: Object, result: GFActionExecution) -> void:
+			results.append(result)
+	) as Error
+	var legacy: LegacyObjectAction = LegacyObjectAction.new()
+	_enqueue(_system, legacy)
+	await get_tree().process_frame
+	assert_eq(legacy.executions, 0)
+	assert_eq(legacy.checks, 0)
+	assert_eq(
+		results[0].get_error(),
+		"missing_can_execute"
+	)
+	var skipped: ConditionalObjectAction = ConditionalObjectAction.new()
+	var allowed: ConditionalObjectAction = ConditionalObjectAction.new()
+	allowed.allowed = true
+	var unconditional: UnconditionalObjectAction = UnconditionalObjectAction.new()
+	_enqueue(_system, skipped)
+	_enqueue(_system, allowed)
+	_enqueue(_system, unconditional)
+	await get_tree().process_frame
+	assert_eq(skipped.executions, 0)
+	assert_eq(allowed.executions, 1)
+	assert_eq(allowed.checks, 0)
+	assert_eq(unconditional.executions, 1)
+	assert_eq(
+		results.size(),
+		4
+	)
+
+
+func test_sequence_reads_the_object_precondition_after_dependency_injection() -> void:
+	var changing: RefCounted = ScriptChangingObjectAction.new()
+	var tail: UnconditionalObjectAction = UnconditionalObjectAction.new()
+	var group: GFVisualActionGroup = GFAction.sequence([changing, tail])
+	var execution: GFActionExecution = group.execute()
+	var result: GFActionExecution = await execution.wait()
+	var current: ConditionalObjectAction = changing as ConditionalObjectAction
+	assert_not_null(current)
+	assert_eq(current.executions, 0)
+	assert_eq(tail.executions, 1)
+	assert_true(result.is_successful())
 
 
 func test_action_queue_injects_scoped_architecture_into_actions() -> void:
@@ -1652,18 +1727,18 @@ func test_signal_timeout_allows_queue_to_continue() -> void:
 			return not _is_queue_processing(_system),
 		1.0,
 		0.01,
-		"Signal 超时后队列应排空。"
+		"步骤超时后队列应排空。"
 	)
 	await get_tree().process_frame
 
 	assert_eq(
 		order,
 		["AFTER_TIMEOUT"],
-		"Signal 超时后队列应继续执行后续动作。"
+		"步骤超时后队列应继续执行后续动作。"
 	)
 	assert_false(
 		_is_queue_processing(_system),
-		"Signal 超时后队列不应继续卡在处理中。"
+		"步骤超时后队列不应继续卡在处理中。"
 	)
 	emitter.free()
 
@@ -1693,7 +1768,7 @@ func test_signal_timeout_respects_time_utility_pause() -> void:
 
 	assert_true(
 		_is_queue_processing(queue),
-		"GFTimeUtility 暂停时，Signal 超时计时不应继续推进。"
+		"GFTimeUtility 暂停时，步骤超时计时不应继续推进。"
 	)
 	assert_true(
 		order.is_empty(),
@@ -1706,14 +1781,14 @@ func test_signal_timeout_respects_time_utility_pause() -> void:
 			return not _is_queue_processing(queue),
 		1.0,
 		0.01,
-		"恢复时间后队列应在 Signal 超时后排空。"
+		"恢复时间后队列应在 步骤超时后排空。"
 	)
 	await get_tree().process_frame
 
 	assert_eq(
 		order,
 		["AFTER_TIMEOUT"],
-		"恢复时间后，Signal 超时应继续推进并执行后续动作。"
+		"恢复时间后，步骤超时应继续推进并执行后续动作。"
 	)
 	assert_false(
 		_is_queue_processing(queue),
@@ -1740,14 +1815,14 @@ func test_signal_timeout_is_frozen_while_current_action_is_paused() -> void:
 	await get_tree().process_frame
 	assert_true(
 		_pause_current_action(_system),
-		"当前 Signal 动作应可暂停。"
+		"当前动作应可暂停。"
 	)
 	await get_tree().create_timer(0.03).timeout
 	await get_tree().process_frame
 
 	assert_true(
 		_is_queue_processing(_system),
-		"当前动作暂停时 Signal timeout 不应推进队列。"
+		"当前动作暂停时 步骤超时 不应推进队列。"
 	)
 	assert_true(
 		order.is_empty(),
@@ -1763,14 +1838,14 @@ func test_signal_timeout_is_frozen_while_current_action_is_paused() -> void:
 			return not _is_queue_processing(_system),
 		1.0,
 		0.01,
-		"恢复后队列应允许 Signal timeout 排空。"
+		"恢复后队列应允许 步骤超时 排空。"
 	)
 	await get_tree().process_frame
 
 	assert_eq(
 		order,
 		["AFTER_TIMEOUT"],
-		"恢复后 Signal timeout 应继续执行后续动作。"
+		"恢复后 步骤超时 应继续执行后续动作。"
 	)
 	emitter.free()
 

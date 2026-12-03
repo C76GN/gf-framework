@@ -2444,9 +2444,11 @@ func play_sfx(path: String) -> void:
 ## [br]
 ## @api public
 ## [br]
+## @since 1.32.0
+## [br]
 ## @param path: 音频资源的路径。
 ## [br]
-## @return: 控制句柄；路径为空时返回 null。
+## @return: 本次 SFX 句柄。路径为空时返回 null，启动失败的句柄可查询 get_start_error()。
 func play_sfx_handle(path: String) -> GFAudioEmitterHandle:
 	if _is_backend_dispatch_in_progress():
 		return null
@@ -2509,9 +2511,11 @@ func play_sfx_clip(clip: GFAudioClip) -> void:
 ## [br]
 ## @api public
 ## [br]
+## @since 1.32.0
+## [br]
 ## @param clip: 音频片段配置。
 ## [br]
-## @return: 控制句柄；片段无播放来源时返回 null。
+## @return: 本次 SFX 句柄。片段无播放来源时返回 null，启动失败的句柄可查询 get_start_error()。
 func play_sfx_clip_handle(clip: GFAudioClip) -> GFAudioEmitterHandle:
 	return _play_sfx_clip_handle_for_channel(clip, &"sfx")
 
@@ -2531,11 +2535,13 @@ func play_sfx_from_bank(bank: GFAudioBank, clip_id: StringName) -> void:
 ## [br]
 ## @api public
 ## [br]
+## @since 1.32.0
+## [br]
 ## @param bank: 音频集合。
 ## [br]
 ## @param clip_id: 片段标识。
 ## [br]
-## @return: 控制句柄；无法播放时返回 null。
+## @return: 找不到可播放来源时返回 null。已创建的句柄可通过 get_start_error() 查询该次启动的拒绝原因。
 func play_sfx_from_bank_handle(bank: GFAudioBank, clip_id: StringName) -> GFAudioEmitterHandle:
 	if bank == null:
 		return null
@@ -2558,11 +2564,13 @@ func play_sfx_event(event_id: StringName, bank_id: StringName = &"") -> void:
 ## [br]
 ## @api public
 ## [br]
+## @since 1.32.0
+## [br]
 ## @param event_id: 音频事件标识。
 ## [br]
 ## @param bank_id: 音频集合标识；为空时搜索全部注册集合。
 ## [br]
-## @return: 控制句柄；无法播放时返回 null。
+## @return: 找不到可播放来源时返回 null。已创建的句柄可通过 get_start_error() 查询该次启动的拒绝原因。
 func play_sfx_event_handle(event_id: StringName, bank_id: StringName = &"") -> GFAudioEmitterHandle:
 	return play_sfx_clip_handle(_get_registered_clip(event_id, bank_id))
 
@@ -3714,14 +3722,19 @@ func _play_sfx_clip_handle_for_channel(clip: GFAudioClip, rejection_channel: Str
 		return null
 	if clip == null or not clip.has_source():
 		return null
+	var handle: GFAudioEmitterHandle = GFAudioEmitterHandle.new()
 	var playback_region: GFAudioPlaybackRegion = _snapshot_playback_region(clip.playback_region)
-	if not _validate_playback_region_request(playback_region, rejection_channel):
-		return null
+	if not _validate_playback_region_request(
+		playback_region,
+		rejection_channel,
+		handle
+	):
+		return handle
 	var request_clip: GFAudioClip = _snapshot_audio_clip(clip, playback_region)
 	if request_clip == null:
-		return null
+		handle.reject_start(&"clip_snapshot_unavailable")
+		return handle
 
-	var handle: GFAudioEmitterHandle = GFAudioEmitterHandle.new()
 	var request_serial: int = _sfx_lifecycle_serial
 	var bus_name: String = request_clip.resolve_bus(SFX_BUS_NAME)
 	var volume_db: float = _finite_or_default(request_clip.volume_db, 0.0)
@@ -3736,17 +3749,13 @@ func _play_sfx_clip_handle_for_channel(clip: GFAudioClip, rejection_channel: Str
 	}
 	if playback_region != null:
 		backend_options["playback_region"] = playback_region.duplicate_region()
-	var backend_result: Dictionary = _try_backend_play_sfx_clip(
+	var backend_handle: GFAudioEmitterHandle = _try_backend_play_sfx_clip(
 		request_clip,
 		backend_options,
-		rejection_channel
+		rejection_channel,
+		handle
 	)
-	if GFVariantData.get_option_bool(backend_result, "rejected"):
-		handle.stop(0.0)
-		return handle
-	var backend_handle_value: Variant = GFVariantData.get_option_value(backend_result, "handle")
-	if backend_handle_value is GFAudioEmitterHandle:
-		var backend_handle: GFAudioEmitterHandle = backend_handle_value
+	if backend_handle != null:
 		return backend_handle
 
 	if request_clip.stream != null:
@@ -5403,14 +5412,22 @@ func _seed_backend_snapshot_resource(
 ## [br]
 ## @api private
 ## [br]
-func _validate_playback_region_request(region: GFAudioPlaybackRegion, channel: StringName) -> bool:
+func _validate_playback_region_request(
+	region: GFAudioPlaybackRegion,
+	channel: StringName,
+	handle: GFAudioEmitterHandle = null
+) -> bool:
 	if region == null:
 		return true
 	var result: GFAudioPlaybackRegionResult = region.validate()
 	if result != null and result.is_success():
 		_apply_validated_playback_region(region, result)
 		return true
-	_reject_playback_region(channel, result)
+	_reject_playback_region(
+		channel,
+		result,
+		handle
+	)
 	return false
 
 
@@ -5421,7 +5438,8 @@ func _validate_playback_region_request(region: GFAudioPlaybackRegion, channel: S
 func _prepare_playback_region_stream(
 	stream: AudioStream,
 	region: GFAudioPlaybackRegion,
-	channel: StringName
+	channel: StringName,
+	handle: GFAudioEmitterHandle = null
 ) -> GFAudioPlaybackRegionResult:
 	if region == null:
 		return null
@@ -5435,7 +5453,11 @@ func _prepare_playback_region_stream(
 	var rejected_result: GFAudioPlaybackRegionResult = result
 	if result == null or result.is_success():
 		rejected_result = GFAudioPlaybackRegionResult.unsupported(&"local_result_not_prepared", "Local playback region preparation did not return a private stream.")
-	_reject_playback_region(channel, rejected_result)
+	_reject_playback_region(
+		channel,
+		rejected_result,
+		handle
+	)
 	return rejected_result
 
 
@@ -5482,7 +5504,11 @@ func _build_local_playback_execution_plan(
 ## [br]
 ## @api private
 ## [br]
-func _reject_playback_region(channel: StringName, result: GFAudioPlaybackRegionResult) -> void:
+func _reject_playback_region(
+	channel: StringName,
+	result: GFAudioPlaybackRegionResult,
+	handle: GFAudioEmitterHandle = null
+) -> void:
 	var status: int = GFAudioPlaybackRegionResult.Status.INVALID
 	var reason: StringName = &"invalid_result"
 	if result != null:
@@ -5493,6 +5519,8 @@ func _reject_playback_region(channel: StringName, result: GFAudioPlaybackRegionR
 		"status": String(GFAudioPlaybackRegionResult.status_to_string(status)),
 		"reason": String(reason),
 	}
+	if handle != null:
+		handle.reject_start(reason)
 	playback_region_rejected.emit(channel, reason)
 
 
@@ -7622,25 +7650,25 @@ func _try_backend_play_sfx_path(path: String, options: Dictionary) -> GFAudioEmi
 func _try_backend_play_sfx_clip(
 	clip: GFAudioClip,
 	options: Dictionary,
-	rejection_channel: StringName = &"sfx"
-) -> Dictionary:
-	var outcome: Dictionary = { "handle": null, "rejected": false, }
+	rejection_channel: StringName,
+	handle: GFAudioEmitterHandle
+) -> GFAudioEmitterHandle:
 	var expected_backend: GFAudioBackend = _audio_backend
 	var expected_lifecycle_serial: int = _sfx_lifecycle_serial
 	if expected_backend == null:
-		return outcome
+		return null
 	var probe_clip: GFAudioClip = _snapshot_audio_clip(
 		clip,
 		clip.playback_region,
 		true
 	)
 	if probe_clip == null:
-		outcome["rejected"] = true
-		return outcome
+		handle.reject_start(&"backend_snapshot_unavailable")
+		return handle
 	var probe_options_result: Dictionary = _try_snapshot_audio_options(options)
 	if not _backend_request_snapshot_succeeded(probe_options_result):
-		outcome["rejected"] = true
-		return outcome
+		handle.reject_start(&"backend_snapshot_unavailable")
+		return handle
 	var can_handle_result: Dictionary = _dispatch_backend_call(
 		&"can_handle_clip",
 		[
@@ -7655,7 +7683,7 @@ func _try_backend_play_sfx_clip(
 		or _audio_backend != expected_backend
 		or _sfx_lifecycle_serial != expected_lifecycle_serial
 	):
-		return outcome
+		return null
 	var region_result: GFAudioPlaybackRegionResult = _evaluate_backend_playback_region(
 		expected_backend,
 		clip,
@@ -7663,35 +7691,37 @@ func _try_backend_play_sfx_clip(
 		options
 	)
 	if _audio_backend != expected_backend or _sfx_lifecycle_serial != expected_lifecycle_serial:
-		return outcome
+		return null
 	if region_result != null:
 		if region_result.status == GFAudioPlaybackRegionResult.Status.INVALID:
-			_reject_playback_region(rejection_channel, region_result)
-			outcome["rejected"] = true
-			return outcome
+			_reject_playback_region(
+				rejection_channel,
+				region_result,
+				handle
+			)
+			return handle
 		if not region_result.is_success():
-			return outcome
+			return null
 	var execution_clip: GFAudioClip = _snapshot_audio_clip(
 		clip,
 		clip.playback_region,
 		true
 	)
 	if execution_clip == null:
-		outcome["rejected"] = true
-		return outcome
+		handle.reject_start(&"backend_snapshot_unavailable")
+		return handle
 	var execution_options_result: Dictionary = _try_snapshot_audio_options(options)
 	if not _backend_request_snapshot_succeeded(execution_options_result):
-		outcome["rejected"] = true
-		return outcome
+		handle.reject_start(&"backend_snapshot_unavailable")
+		return handle
 	var play_result: Dictionary = _dispatch_backend_call(
 		&"play_sfx_clip",
 		[execution_clip, _get_backend_request_snapshot_dictionary(execution_options_result),],
 		expected_backend
 	)
 	if (_audio_backend != expected_backend or _sfx_lifecycle_serial != expected_lifecycle_serial):
-		return outcome
-	outcome["handle"] = _backend_dispatch_handle(play_result)
-	return outcome
+		return null
+	return _backend_dispatch_handle(play_result)
 
 
 ## 尝试将空间 SFX 片段请求派发给当前 backend。
@@ -12326,19 +12356,19 @@ func _apply_sfx_request(
 ) -> void:
 	if request_serial != _sfx_lifecycle_serial:
 		if handle != null:
-			handle.stop(0.0)
+			handle.reject_start(&"playback_superseded")
 		return
 	if handle != null and handle.is_stop_requested():
 		return
 	if stream == null:
 		if handle != null:
-			handle.stop(0.0)
+			handle.reject_start(&"stream_unavailable")
 		return
 
 	var player: AudioStreamPlayer = _play_sfx_stream(stream)
 	if handle != null:
 		if player == null:
-			handle.stop(0.0)
+			handle.reject_start(&"player_unavailable")
 		else:
 			_attach_handle_to_playback_session(
 				handle,
@@ -12363,13 +12393,13 @@ func _apply_sfx_request_with_settings(
 ) -> void:
 	if request_serial != _sfx_lifecycle_serial:
 		if handle != null:
-			handle.stop(0.0)
+			handle.reject_start(&"playback_superseded")
 		return
 	if handle != null and handle.is_stop_requested():
 		return
 	if stream == null:
 		if handle != null:
-			handle.stop(0.0)
+			handle.reject_start(&"stream_unavailable")
 		return
 	var prepared_stream: AudioStream = stream
 	var start_seconds: float = 0.0
@@ -12377,11 +12407,10 @@ func _apply_sfx_request_with_settings(
 		var region_result: GFAudioPlaybackRegionResult = _prepare_playback_region_stream(
 			stream,
 			playback_region,
-			rejection_channel
+			rejection_channel,
+			handle
 		)
 		if region_result == null or not region_result.is_success():
-			if handle != null:
-				handle.stop(0.0)
 			return
 		prepared_stream = region_result.prepared_stream
 		start_seconds = region_result.start_seconds
@@ -12395,7 +12424,7 @@ func _apply_sfx_request_with_settings(
 	)
 	if handle != null:
 		if player == null:
-			handle.stop(0.0)
+			handle.reject_start(&"player_unavailable")
 		else:
 			_attach_handle_to_playback_session(
 				handle,
@@ -12710,7 +12739,7 @@ func _attach_handle_to_playback_session(
 		return
 	var playback_session_id: int = _get_playback_session_id(player)
 	if playback_session_id <= 0:
-		handle.stop(0.0)
+		handle.reject_start(&"playback_session_unavailable")
 		return
 	handle.set_release_callback(release_callback.bind(playback_session_id))
 	handle._set_playback_session(

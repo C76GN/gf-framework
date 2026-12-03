@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "449df50928111804c4bb3d8babb7cdec68eac1fef225f52b58bbf4822992b652",
+  "source_digest": "7f834e1f4610933808efb47eab7788498dde8b143c11ddcb42c7a2a0c0a16923",
   "class_count": 949,
   "autoload_count": 1,
   "package_count": 63,
@@ -1205,7 +1205,7 @@
           "kind": "func",
           "name": "_after_execute",
           "signature": "func _after_execute( _action: Object, _queue: GFActionQueueSystem, _execute_result: GFActionExecution ) -> GFActionInterceptionResult",
-          "summary": "动作执行并完成等待后调用。",
+          "summary": "步骤结算且允许队列继续时调用。前置条件未满足而跳过的步骤由 step_settled 通知。",
           "visibility": "protected"
         }
       ]
@@ -1216,7 +1216,7 @@
       "module": "extensions/action_queue",
       "package_id": "gf.extension.action_queue",
       "path": "addons/gf/extensions/action_queue/core/gf_action_queue_system.gd",
-      "summary": "GFActionQueueSystem: 逻辑与表现解耦的动作队列系统。 负责串行或并行消费动作对象，并在等待 Signal 时对发射源失效做防死锁保护。 动作可继承 `GFVisualAction`，也可直接实现 execute()/can_execute()/cancel() 等同名协议方法。",
+      "summary": "GFActionQueueSystem: 逻辑与表现解耦的动作队列系统。 按步骤推进动作并发布本次执行结论。默认等待完成，超时按步骤配置处理。 动作可继承 GFVisualAction，或直接实现返回 GFActionExecution 的 execute()，并按需提供 can_execute()。",
       "visibility": "public",
       "category": "runtime_service",
       "since": "3.17.0",
@@ -7870,7 +7870,7 @@
       "module": "extensions/action_queue",
       "package_id": "gf.extension.action_queue",
       "path": "addons/gf/extensions/action_queue/actions/gf_audio_action.gd",
-      "summary": "GFAudioAction: 将一次 SFX 播放包装为视觉队列动作。 音效通常不应该阻塞表现队列，因此默认使用 fire-and-forget 完成模式。",
+      "summary": "GFAudioAction: 将一次 SFX 播放包装为视觉队列动作。 音频服务受理请求时动作即成功；播放和异步加载可在步骤结束后继续。",
       "visibility": "public",
       "category": "runtime_handle",
       "since": "3.17.0",
@@ -9149,7 +9149,7 @@
       "module": "standard",
       "package_id": "gf.standard.audio",
       "path": "addons/gf/standard/utilities/audio/gf_audio_emitter_handle.gd",
-      "summary": "GFAudioEmitterHandle: 一次音频播放的轻量控制句柄。 句柄只包装底层 AudioStreamPlayer 节点的通用生命周期和播放属性， 不规定音频事件、混音策略或业务含义。",
+      "summary": "GFAudioEmitterHandle: 一次音频播放的轻量控制句柄。 可查询本次播放的启动错误、控制播放器属性，并在播放停止时接收通知。",
       "visibility": "public",
       "category": "runtime_handle",
       "since": "3.17.0",
@@ -9229,6 +9229,20 @@
           "name": "is_stop_requested",
           "signature": "func is_stop_requested() -> bool",
           "summary": "检查该句柄是否已经收到停止请求。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_start_error",
+          "signature": "func get_start_error() -> StringName",
+          "summary": "查询播放提供方为本次启动报告的失败原因。普通 SFX 的区域拒绝或资源加载失败会记录在此。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "reject_start",
+          "signature": "func reject_start(reason: StringName) -> void",
+          "summary": "由播放提供方在启动失败时记录原因，终结句柄并通知观察者。",
           "visibility": "public"
         },
         {

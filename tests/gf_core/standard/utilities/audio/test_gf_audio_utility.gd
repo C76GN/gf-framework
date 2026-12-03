@@ -5464,6 +5464,36 @@ func test_sfx_handle_stop_before_async_load_prevents_playback() -> void:
 	await get_tree().process_frame
 
 
+func test_emitter_start_error_belongs_to_failed_start_only() -> void:
+	var rejected: GFAudioEmitterHandle = GFAudioEmitterHandle.new()
+	var seen: Array[StringName] = []
+	var _connected: Error = rejected.stopped.connect(
+		func(handle: GFAudioEmitterHandle) -> void:
+			seen.append(handle.get_start_error())
+	) as Error
+	rejected.reject_start(&"offline")
+	rejected.reject_start(&"later")
+	assert_eq(
+		seen,
+		[&"offline"]
+	)
+	assert_eq(
+		rejected.get_start_error(),
+		&"offline"
+	)
+	var player: AudioStreamPlayer = AudioStreamPlayer.new()
+	add_child_autofree(player)
+	var started: GFAudioEmitterHandle = GFAudioEmitterHandle.new(player)
+	started.set_player(null)
+	started.reject_start(&"late_rejection")
+	assert_eq(
+		started.get_start_error(),
+		&""
+	)
+	assert_false(started.is_terminal())
+	started.stop()
+
+
 func test_sfx_handle_failed_async_load_emits_terminal_stop() -> void:
 	var mock_asset: MockAssetUtility = MockAssetUtility.new()
 	var audio: RecordingAudioUtility = RecordingAudioUtility.new(mock_asset)
@@ -5478,7 +5508,15 @@ func test_sfx_handle_failed_async_load_emits_terminal_stop() -> void:
 				stopped_count[0] += 1,
 		) as Error
 	)
+	assert_eq(
+		handle.get_start_error(),
+		&""
+	)
 	mock_asset.finish("res://audio/missing.ogg", null)
+	assert_eq(
+		handle.get_start_error(),
+		&"stream_unavailable"
+	)
 
 	assert_eq(
 		stopped_count[0],
@@ -5530,6 +5568,10 @@ func test_sfx_capacity_skip_marks_returned_handle_terminal() -> void:
 	var _first_handle: GFAudioEmitterHandle = _audio.play_sfx_clip_handle(first_clip)
 
 	var skipped_handle: GFAudioEmitterHandle = _audio.play_sfx_clip_handle(skipped_clip)
+	assert_eq(
+		skipped_handle.get_start_error(),
+		&"player_unavailable"
+	)
 	await get_tree().process_frame
 
 	assert_eq(

@@ -1,6 +1,6 @@
 ## GFAudioAction: 将一次 SFX 播放包装为视觉队列动作。
 ##
-## 音效通常不应该阻塞表现队列，因此默认使用 fire-and-forget 完成模式。
+## 音频服务受理请求时动作即成功；播放和异步加载可在步骤结束后继续。
 ## [br]
 ## @api public
 ## [br]
@@ -71,6 +71,9 @@ func execute() -> GFActionExecution:
 
 	if handle == null:
 		return GFActionExecution.failure("playback_rejected")
+	var reason: StringName = handle.get_start_error()
+	if reason != &"":
+		return GFActionExecution.failure(String(reason))
 	return GFActionExecution.success()
 
 
