@@ -12,6 +12,7 @@ var on_finish: Callable
 var on_release: Callable
 var on_bind: Callable
 var on_check: Callable
+var applicable: bool = true
 var on_pose_stop: Callable
 var auxiliary_input: bool = false
 var releases: Array[int] = []
@@ -39,6 +40,7 @@ func bind_target(target: Object, _inputs: Dictionary) -> GFUIMotionBinding:
 	else:
 		current = RecordedAction.new()
 	current.events = events
+	current.applicable = applicable
 	current.on_check = on_check
 	current.on_finish = on_finish
 	if delayed_stop:
@@ -54,6 +56,7 @@ func bind_target(target: Object, _inputs: Dictionary) -> GFUIMotionBinding:
 
 
 class RecordedAction extends GFVisualAction:
+	var applicable: bool = true
 	var on_check: Callable
 	var result: GFActionExecution
 	var target: Control
@@ -66,7 +69,7 @@ class RecordedAction extends GFVisualAction:
 	func can_execute() -> bool:
 		if on_check.is_valid():
 			on_check.call()
-		return true
+		return applicable
 
 
 	func execute() -> GFActionExecution:

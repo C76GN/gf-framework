@@ -90,7 +90,12 @@ var _unstarted: GFActionExecution
 ## 全部预定分支已完成启动。
 ## [br]
 ## @api private
-var _launched: bool = false
+var _launch_complete: bool = false
+
+## 当前同步批次仍可能返回更早提交的分支。
+## [br]
+## @api private
+var _registering_batch: bool = false
 
 ## 组合已锁定结论。
 ## [br]
@@ -220,7 +225,7 @@ func control_action_execution(
 		if _closed:
 			return
 		if (
-			_launched
+			not _registering_batch
 			and not _paused
 			and _race_candidate() != null
 		):
@@ -269,6 +274,7 @@ func _drive() -> void:
 	var tree: SceneTree = loop
 	var index: int = 0
 	var immediate: int = 0
+	_registering_batch = true
 	GFActionExecution.begin_result_propagation()
 	while (
 		_is_active()
@@ -278,9 +284,14 @@ func _drive() -> void:
 		)
 	):
 		if _paused or immediate >= _budget:
+			_registering_batch = false
+			_check_group()
 			GFActionExecution.end_result_propagation()
+			if not _is_active():
+				return
 			await tree.process_frame
 			GFActionExecution.begin_result_propagation()
+			_registering_batch = true
 			immediate = 0
 			continue
 		var action: Object
@@ -342,7 +353,8 @@ func _drive() -> void:
 			if not _PROTOCOL.allows_advance(child):
 				_end(child)
 				break
-	_launched = true
+	_registering_batch = false
+	_launch_complete = true
 	_check_group()
 	GFActionExecution.end_result_propagation()
 
@@ -353,14 +365,14 @@ func _drive() -> void:
 func _check_group() -> void:
 	if (
 		_closed
-		or not _launched
+		or _registering_batch
 		or _paused
 	):
 		return
 	var candidate: GFActionExecution = _race_candidate()
 	if candidate != null:
 		candidate.arbitrate_race(_finish_race)
-	elif _active.is_empty():
+	elif _launch_complete and _active.is_empty():
 		if (
 			_parallel
 			and _policy != GFVisualActionGroup.ParallelCompletionPolicy.WAIT_FOR_ALL

@@ -53,6 +53,11 @@ const _PRESENTATION_USERS = preload("res://addons/gf/standard/utilities/ui/gf_ui
 ## @api private
 const _ACTION_STEP_RUN = preload("res://addons/gf/extensions/action_queue/core/gf_action_step_run.gd")
 
+## 识别统一动作协议的未启动结果。
+## [br]
+## @api private
+const _ACTION_PROTOCOL = preload("res://addons/gf/extensions/action_queue/core/gf_action_protocol.gd")
+
 ## 每个实际目标共享一个弱引用替换作用域，空作用域随最后一个租约释放。
 ## [br]
 ## @api private
@@ -919,7 +924,8 @@ func _dispatch(seconds: float) -> void:
 					_can_start_action.bind(lane),
 					false
 				)
-				lane._execution = execution
+				if not _ACTION_PROTOCOL.was_inapplicable(execution):
+					lane._execution = execution
 				lane._starting = false
 				if lane._retired:
 					lane._control_release()
@@ -928,7 +934,7 @@ func _dispatch(seconds: float) -> void:
 					lane._action_running = true
 					lane._on_completion = _on_action_settled.bind(lane)
 					var _connected: Error = execution.completed.connect(lane._on_completion) as Error
-				if execution.is_failed() or execution.is_cancelled():
+				elif lane._execution != null and not execution.is_successful():
 					_cancel_pending = true
 				if _cancel_pending:
 					return
@@ -1509,7 +1515,7 @@ class _Lane extends RefCounted:
 		_on_completion = Callable()
 		_releasing = true
 		if _binding != null:
-			if is_instance_valid(_target) and _binding.release.is_valid():
+			if _binding.release.is_valid():
 				_binding.release.call(_release_reason)
 			_binding = null
 		if _scope != null:

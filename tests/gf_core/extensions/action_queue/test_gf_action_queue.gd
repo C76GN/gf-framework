@@ -1366,7 +1366,7 @@ func test_action_queue_skips_invalid_action_before_execute() -> void:
 	)
 
 
-func test_visual_precondition_migration_uses_the_explicit_override() -> void:
+func test_visual_action_uses_only_the_current_precondition() -> void:
 	var events: Array = []
 	assert_is(_system, GFActionQueueSystem)
 	if not _system is GFActionQueueSystem:
@@ -1374,15 +1374,12 @@ func test_visual_precondition_migration_uses_the_explicit_override() -> void:
 	var queue: GFActionQueueSystem = _system
 	queue.enqueue(OldVisualCondition.new(events, "old"))
 	await get_tree().process_frame
-	assert_eq(
-		queue.get_last_step_result().get_error(),
-		"missing_can_execute"
-	)
+	assert_true(queue.get_last_step_result().is_successful())
 	queue.enqueue(InheritedVisualCondition.new(events, "inherited"))
 	await get_tree().process_frame
 	assert_eq(
 		events,
-		["inherited"]
+		["old", "inherited"]
 	)
 	assert_true(queue.get_last_step_result().is_successful())
 
@@ -1434,7 +1431,7 @@ func test_settled_step_releases_control_before_listeners_choose_recovery() -> vo
 		)
 
 
-func test_object_action_precondition_migration_is_explicit_at_queue_entry() -> void:
+func test_object_action_uses_can_execute_as_its_only_precondition() -> void:
 	var results: Array[GFActionExecution] = []
 	var _connected: Error = _system.connect(
 		&"step_settled",
@@ -1444,12 +1441,9 @@ func test_object_action_precondition_migration_is_explicit_at_queue_entry() -> v
 	var legacy: LegacyObjectAction = LegacyObjectAction.new()
 	_enqueue(_system, legacy)
 	await get_tree().process_frame
-	assert_eq(legacy.executions, 0)
+	assert_eq(legacy.executions, 1)
 	assert_eq(legacy.checks, 0)
-	assert_eq(
-		results[0].get_error(),
-		"missing_can_execute"
-	)
+	assert_true(results[0].is_successful())
 	var skipped: ConditionalObjectAction = ConditionalObjectAction.new()
 	var allowed: ConditionalObjectAction = ConditionalObjectAction.new()
 	allowed.allowed = true
@@ -2894,6 +2888,137 @@ func test_step_uses_the_owner_from_before_injection() -> void:
 		action.on_inject = Callable()
 		action.stop_writing()
 		replacement.close()
+
+
+func test_race_settles_before_the_next_launch_batch_or_outer_deadline() -> void:
+	for policy: GFVisualActionGroup.ParallelCompletionPolicy in [GFVisualActionGroup.ParallelCompletionPolicy.FIRST_COMPLETED, GFVisualActionGroup.ParallelCompletionPolicy.FIRST_SUCCESS]:
+		var starts: Array = []
+		var branches: Array = []
+		if policy == GFVisualActionGroup.ParallelCompletionPolicy.FIRST_SUCCESS:
+			branches.append(_returning(GFActionExecution.failure("early failure")))
+		var start_winner: Callable = func() -> GFActionExecution:
+			var winner: GFActionExecution = GFActionExecution.new()
+			var _settled: bool = winner.succeed("winner")
+			return winner
+		branches.append(GFCallableAction.new(start_winner))
+		for index: int in 300:
+			branches.append(
+				OrderAction.new(
+					starts,
+					str(index)
+				)
+			)
+		var step: GFActionStep = GFActionStep.new(
+			GFAction.race(
+				branches,
+				null,
+				policy
+			)
+		)
+		step.timeout_seconds = 1.0
+		step.use_real_time = true
+		var result: GFActionExecution = GF_ACTION_PROTOCOL.start(step, null)
+		await get_tree().process_frame
+		assert_true(
+			result.is_successful(),
+			"首批赢家应在本帧交给外层步骤"
+		)
+		var started_before_yield: int = starts.size()
+		assert_lt(started_before_yield, 300)
+		await get_tree().process_frame
+		assert_eq(
+			starts.size(),
+			started_before_yield
+		)
+		assert_eq(
+			str(result.get_result()),
+			"winner"
+		)
+
+
+func test_race_settles_between_batches_and_first_success_can_reach_a_later_batch() -> void:
+	for between_frames: bool in [true, false]:
+		var first: GFActionExecution = GFActionExecution.new()
+		var branches: Array = [_returning(first)]
+		var miss: Callable = func() -> GFActionExecution:
+			return GFActionExecution.failure("miss")
+		for _i: int in 299:
+			branches.append(GFCallableAction.new(miss))
+		var tail: UnconditionalObjectAction = UnconditionalObjectAction.new()
+		branches.append(tail)
+		var race: GFActionExecution = GFAction.race(
+			branches,
+			null,
+			GFVisualActionGroup.ParallelCompletionPolicy.FIRST_SUCCESS
+		).execute()
+		await get_tree().process_frame
+		assert_true(race.is_pending())
+		if between_frames:
+			assert_true(first.succeed("between frames"))
+			assert_true(race.is_successful())
+		else:
+			assert_true(first.fail("miss"))
+			assert_true(race.is_pending())
+		await race.wait()
+		await get_tree().process_frame
+		assert_eq(
+			tail.executions,
+			0 if between_frames else 1
+		)
+		assert_true(race.is_successful())
+
+
+func test_race_winner_meets_outer_deadline_even_when_retiring_a_sibling_is_slow() -> void:
+	var winner: GFActionExecution = GFActionExecution.new()
+	var controller: ControlledWriter = ControlledWriter.new()
+	var loser: GFActionExecution = GFActionExecution.new(controller)
+	var race: GFActionExecution = GFAction.race([_returning(winner), _returning(loser)]).execute()
+	await get_tree().process_frame
+	var step: GFActionStep = GFActionStep.new(_returning(race))
+	step.timeout_seconds = 0.05
+	step.use_real_time = true
+	var result: GFActionExecution = GF_ACTION_PROTOCOL.start(step, null)
+	controller.on_control = func(operation: StringName) -> void:
+		if operation == &"cancel":
+			OS.delay_msec(80)
+			result.request_pause()
+			result.request_resume()
+	assert_true(winner.succeed("on time"))
+	assert_true(result.is_successful())
+	assert_eq(
+		str(result.get_result()),
+		"on time"
+	)
+	assert_eq(
+		race.get_effective_completion_ticks_usec(),
+		winner.get_completed_ticks_usec()
+	)
+	assert_eq(controller.cancel_count, 1)
+	assert_true(loser.cancel())
+
+
+func test_parallel_waits_for_branches_beyond_the_first_launch_batch() -> void:
+	var starts: Array = []
+	var branches: Array = []
+	for index: int in 300:
+		branches.append(
+			OrderAction.new(
+				starts,
+				str(index)
+			)
+		)
+	var result: GFActionExecution = GFAction.parallel(branches).execute()
+	assert_true(result.is_pending())
+	assert_lt(
+		starts.size(),
+		300
+	)
+	await result.wait()
+	assert_true(result.is_successful())
+	assert_eq(
+		starts.size(),
+		300
+	)
 
 
 func test_race_registers_commits_during_nested_and_fallback_start() -> void:

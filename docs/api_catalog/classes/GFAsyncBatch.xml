@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFAsyncBatch" path="addons/gf/standard/utilities/io/gf_async_batch.gd" module="standard" extends="RefCounted" classDigest="e6a4afe744f568cbaad6ab6d9a647bdbc9d1115b2df9e1a5f17d83a603c389a2">
+<class name="GFAsyncBatch" path="addons/gf/standard/utilities/io/gf_async_batch.gd" module="standard" extends="RefCounted" classDigest="eb14d20df461798f4a346c1a82c02baa5e70489463ce6378979f03622a767340">
 	<description>GFAsyncBatch: 通用异步结果批处理器。
 用于等待一组 [GFHttpResponse] 或手动标记的异步条目，并统一汇总成功、失败、
 取消、超时和首个完成项。它不负责调度具体任务，只观察任务何时进入终态。</description>
@@ -32,16 +32,6 @@
 				<tag name="schema">key: Variant，调用方持有的条目标识。</tag>
 				<tag name="schema">result: Variant，调用方定义的条目结果。</tag>
 				<tag name="since">7.0.0</tag>
-			</tags>
-		</member>
-		<member kind="signal" name="completed">
-			<signature>signal completed(results: Dictionary)</signature>
-			<description>全部或策略要求的条目完成后发出旧式结果字典。</description>
-			<tags>
-				<tag name="api">public</tag>
-				<tag name="param">results: 批处理结果字典。</tag>
-				<tag name="schema">results: Dictionary，将每个被等待的 key 映射到对应完成结果。</tag>
-				<tag name="since">3.17.0</tag>
 			</tags>
 		</member>
 		<member kind="signal" name="settled">

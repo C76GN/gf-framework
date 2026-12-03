@@ -376,13 +376,13 @@ func submit_report(description: String = "", options: Dictionary = {}) -> Dictio
 | 名称 | 说明 |
 |---|---|
 | `description` | 用户描述或问题摘要。 |
-| `options` | 提交选项，支持 transport、transport_options、queue_on_failure、queue_when_missing_transport、request_url、headers、request_metadata、max_attempts。 |
+| `options` | 提交选项。transport 与 delivery_grant 应绑定同一实际接收方。另支持 transport_options、queue_on_failure、queue_when_missing_transport、request_url、headers、request_metadata、max_attempts。 |
 
 返回：工作流结果。
 
 结构：
 
-- `options`: Dictionary，包含构建选项以及 transport、transport_options、queue_on_failure、queue_when_missing_transport、request_url、headers、request_metadata、max_attempts。
+- `options`: Dictionary，包含构建选项以及 transport: Callable、delivery_grant: GFReportDeliveryGrant、transport_options、queue_on_failure、queue_when_missing_transport、request_url、headers、request_metadata、max_attempts。
 - `return`: Dictionary，包含 ok、status、report、submit_result、queue_result、error；提交回调内生命周期变化时，status=stale、workflow_stale=true、workflow_commit_applied=false，submit_result 保留底层回执。
 
 <a id="member-gfsupportreportworkflow-methods-submit_built_report"></a>
@@ -403,14 +403,14 @@ func submit_built_report(report: Dictionary, options: Dictionary = {}) -> Dictio
 | 名称 | 说明 |
 |---|---|
 | `report` | 支持报告字典。 |
-| `options` | 提交选项，支持 transport、transport_options、queue_on_failure、queue_when_missing_transport、request_url、headers、request_metadata、max_attempts。 |
+| `options` | 提交选项。transport 与 delivery_grant 应绑定同一实际接收方。另支持 transport_options、queue_on_failure、queue_when_missing_transport、request_url、headers、request_metadata、max_attempts。 |
 
 返回：工作流结果。
 
 结构：
 
 - `report`: Dictionary，GFSupportReportUtility.build_report() 返回结构。
-- `options`: Dictionary，包含 transport、transport_options、queue_on_failure、queue_when_missing_transport、request_url、headers、request_metadata、max_attempts。
+- `options`: Dictionary，包含 transport: Callable、delivery_grant: GFReportDeliveryGrant、transport_options、queue_on_failure、queue_when_missing_transport、request_url、headers、request_metadata、max_attempts。
 - `return`: Dictionary，包含 ok、status、report、submit_result、queue_result、error；提交回调内生命周期变化时，status=stale、workflow_stale=true、workflow_commit_applied=false，submit_result 保留底层回执。
 
 <a id="member-gfsupportreportworkflow-methods-queue_report"></a>

@@ -111,95 +111,98 @@ func test_replay_requires_an_explicit_boolean_acknowledgement() -> void:
 	)
 
 
-func test_v2_recovery_preserves_delivery_constraints_and_upgrades_the_checkpoint() -> void:
-	var report: Dictionary = _make_v2_entry(&"report")
-	report["body"] = {
-		"report": { "report_id": "content-id" },
-	}
-	report["metadata"] = { "request_kind": "support_report", "report_id": "content-id" }
-	var failed: Dictionary = report.duplicate(true)
-	failed["request_id"] = "another-request"
-	failed["metadata"]["delivery_purpose"] = "outdated"
-	var generic: Dictionary = _make_v2_entry(&"generic")
-	generic["metadata"] = { "request_kind": "analytics_batch" }
+func test_other_storage_versions_preserve_every_transaction_candidate_and_live_queue() -> void:
+	var live: GFRequestEnvelope = _outbox.enqueue_request(HTTPClient.METHOD_GET, "https://example.test/live")
+	var paths: Array[String] = [
+		_storage_path,
+		_storage_path + ".tmp",
+		_storage_path + ".bak",
+	]
+	for foreign_path: String in paths:
+		var before: Dictionary[String, PackedByteArray] = {}
+		for path: String in paths:
+			var document: Dictionary = {
+				"version": 3,
+				"pending": [],
+				"failed": [],
+			}
+			if path == foreign_path:
+				document = {
+					"version": 2,
+					"pending": [],
+					"failed": [],
+				} if path == _storage_path else { "version": 10, "future_schema": true }
+				if path == _storage_path + ".bak":
+					document["version"] = 9_007_199_254_740_992
+			_write_raw_storage_value(document, path)
+			before[path] = FileAccess.get_file_as_bytes(path)
+		assert_eq(
+			_outbox.save_queue(),
+			ERR_FILE_UNRECOGNIZED
+		)
+		assert_eq(
+			_outbox.load_queue(),
+			ERR_FILE_UNRECOGNIZED
+		)
+		assert_eq(
+			_outbox.get_pending_requests()[0].request_id,
+			live.request_id
+		)
+		for path: String in paths:
+			assert_eq(
+				FileAccess.get_file_as_bytes(path),
+				before[path]
+			)
+		# 用户移走其他版本后，同一路径应能立即按当前版本保存。
+		assert_eq(
+			DirAccess.remove_absolute(foreign_path),
+			OK
+		)
+		assert_eq(
+			_outbox.save_queue(),
+			OK
+		)
+
+
+func test_unsupported_storage_survives_init_reentrant_save_enqueue_and_dispose() -> void:
 	_write_raw_storage_value(
 		{
 			"version": 2,
-			"pending": [report, generic],
-			"failed": [failed],
+			"pending": [],
+			"failed": [],
 		}
 	)
+	var original: PackedByteArray = FileAccess.get_file_as_bytes(_storage_path)
+	var errors: Array[int] = []
+	var _connected: Error = _outbox.persistence_failed.connect(
+		func(
+			_operation: StringName,
+			_error: Error,
+			_path: String
+		) -> void:
+			errors.append(_outbox.save_queue())
+	) as Error
+	_outbox.auto_load_on_init = true
+	_outbox.auto_persist = true
+	_outbox.init()
 	assert_eq(
-		DirAccess.rename_absolute(
-			_storage_path,
-			_storage_path + ".bak"
-		),
-		OK
+		errors,
+		[ERR_FILE_UNRECOGNIZED]
 	)
-	assert_eq(
-		_outbox.load_queue(),
-		OK
-	)
-	var calls: Array[StringName] = []
-	var receiver: Callable = func(envelope: GFRequestEnvelope) -> Dictionary:
-		calls.append(envelope.request_id)
-		return { "ok": true }
-	_outbox.transport_callback = receiver
-	var first: Dictionary = await _outbox.replay()
-	assert_eq(
-		GFVariantData.get_option_int(first, "skipped"),
-		1
-	)
-	assert_eq(
-		calls,
-		[&"generic"]
-	)
-	var recovered: GFRequestEnvelope = _outbox.get_failed_requests()[0]
-	assert_eq(recovered.delivery_purpose, &"support_report")
-	assert_eq(recovered.delivery_id, "content-id")
-	assert_eq(
-		_outbox.save_queue(),
-		OK
-	)
-	var disk: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(_storage_path))
-	assert_eq(
-		GFVariantData.get_option_int(disk, "version"),
+	var _request: GFRequestEnvelope = _outbox.enqueue_request(HTTPClient.METHOD_GET, "https://example.test/new")
+	_outbox.dispose()
+	assert_gte(
+		errors.size(),
 		3
 	)
+	for error: int in errors:
+		assert_eq(error, ERR_FILE_UNRECOGNIZED)
 	assert_eq(
-		_outbox.load_queue(),
-		OK
+		FileAccess.get_file_as_bytes(_storage_path),
+		original
 	)
-	_outbox.set_delivery_grant(
-		&"support_report",
-		GFReportDeliveryGrant.new(
-			receiver,
-			&"support_report",
-			"another-id"
-		)
-	)
-	var wrong: Dictionary = await _outbox.replay()
-	assert_eq(
-		GFVariantData.get_option_int(wrong, "skipped"),
-		1
-	)
-	_outbox.set_delivery_grant(
-		&"support_report",
-		GFReportDeliveryGrant.new(
-			receiver,
-			&"support_report",
-			"content-id"
-		)
-	)
-	var allowed: Dictionary = await _outbox.replay()
-	assert_eq(
-		GFVariantData.get_option_int(allowed, "succeeded"),
-		1
-	)
-	assert_eq(
-		calls,
-		[&"generic", &"report"]
-	)
+	assert_false(FileAccess.file_exists(_storage_path + ".tmp"))
+	assert_false(FileAccess.file_exists(_storage_path + ".bak"))
 
 
 func test_project_delivery_purpose_is_rechecked_after_request_started() -> void:
@@ -324,38 +327,6 @@ func test_admitted_purpose_and_content_survive_edits_to_the_callers_envelope() -
 		calls,
 		["original", "original"]
 	)
-
-
-func test_v2_mismatched_content_id_preserves_live_state() -> void:
-	var live: GFRequestEnvelope = _outbox.enqueue_request(HTTPClient.METHOD_GET, "https://example.test/live")
-	var report: Dictionary = _make_v2_entry(&"old")
-	report["body"] = {
-		"report": { "report_id": "one" },
-	}
-	report["metadata"] = { "request_kind": "support_report", "report_id": "two" }
-	_write_raw_storage_value(
-		{
-			"version": 2,
-			"pending": [report],
-			"failed": [],
-		}
-	)
-	assert_ne(
-		_outbox.load_queue(),
-		OK
-	)
-	assert_eq(
-		_outbox.get_pending_requests()[0].request_id,
-		live.request_id
-	)
-
-
-func _make_v2_entry(id: StringName) -> Dictionary:
-	var entry: Dictionary = _make_persisted_envelope(id, "https://example.test/request").to_dict(true)
-	var _kind: bool = entry.erase("request_kind")
-	var _purpose: bool = entry.erase("delivery_purpose")
-	var _id: bool = entry.erase("delivery_id")
-	return entry
 
 
 func test_replay_waits_for_async_transport_signal() -> void:
@@ -2465,8 +2436,11 @@ func _write_storage_document(pending_requests: Array[GFRequestEnvelope], failed:
 		file.close()
 
 
-func _write_raw_storage_value(value: Variant) -> void:
-	var file: FileAccess = FileAccess.open(_storage_path, FileAccess.WRITE)
+func _write_raw_storage_value(value: Variant, path: String = "") -> void:
+	var file: FileAccess = FileAccess.open(
+		_storage_path if path.is_empty() else path,
+		FileAccess.WRITE
+	)
 	assert_not_null(file, "测试应能写入原始 outbox 存储夹具。")
 	if file != null:
 		var _store_result: Variant = file.store_string(JSON.stringify(value))

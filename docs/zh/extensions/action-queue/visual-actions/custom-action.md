@@ -38,4 +38,4 @@ func execute() -> GFActionExecution:
 	return GFActionExecution.success()
 ```
 
-`GFVisualAction` 子类和直接实现协议的动作都使用 `can_execute()`。把旧动作的 `is_valid()` 改名为 `can_execute()`。只实现旧钩子时，步骤在启动前报告 `missing_can_execute`。
+`GFVisualAction` 子类和直接实现协议的动作都使用 `can_execute()`。省略前置条件表示可以执行。迁移项目时，用 `rg -n "func is_valid" -g "*.gd"` 查找旧定义，将动作的启动条件移到 `can_execute()`。

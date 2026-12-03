@@ -17,7 +17,6 @@
 |---|---|---|
 | 信号 | [`item_completed`](#member-gfasyncbatch-signals-item_completed) | `signal item_completed(key: Variant, result: Variant)` |
 | 信号 | [`item_settled`](#member-gfasyncbatch-signals-item_settled) | `signal item_settled( key: Variant, result: Variant, state: StringName )` |
-| 信号 | [`completed`](#member-gfasyncbatch-signals-completed) | `signal completed(results: Dictionary)` |
 | 信号 | [`settled`](#member-gfasyncbatch-signals-settled) | `signal settled(report: Dictionary)` |
 | 信号 | [`cancelled`](#member-gfasyncbatch-signals-cancelled) | `signal cancelled(reason: StringName, metadata: Dictionary)` |
 | 枚举 | [`CompletionPolicy`](#member-gfasyncbatch-enums-completionpolicy) | `enum CompletionPolicy` |
@@ -98,29 +97,6 @@ signal item_settled( key: Variant, result: Variant, state: StringName )
 
 - `key`: Variant，调用方持有的条目标识。
 - `result`: Variant，调用方定义的条目结果。
-
-<a id="member-gfasyncbatch-signals-completed"></a>
-
-### `completed`
-
-- API：`public`
-- 首次版本：`3.17.0`
-
-```gdscript
-signal completed(results: Dictionary)
-```
-
-全部或策略要求的条目完成后发出旧式结果字典。
-
-参数：
-
-| 名称 | 说明 |
-|---|---|
-| `results` | 批处理结果字典。 |
-
-结构：
-
-- `results`: Dictionary，将每个被等待的 key 映射到对应完成结果。
 
 <a id="member-gfasyncbatch-signals-settled"></a>
 

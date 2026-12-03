@@ -84,6 +84,64 @@ func test_workflow_queues_when_transport_is_missing_and_replays_later() -> void:
 
 
 ## 外部提交回执保留，但已释放工作流不能恢复计数或发布旧完成通知。
+func test_per_submission_grant_matches_the_actual_transport_and_leaves_the_default_available() -> void:
+	var calls: Array[String] = []
+	var original: Callable = func(_report: Dictionary, _options: Dictionary) -> Dictionary:
+		calls.append("original")
+		return { "ok": true }
+	var other: Callable = func(_report: Dictionary, _options: Dictionary) -> Dictionary:
+		calls.append("other")
+		return { "ok": true }
+	var workflow: GFSupportReportWorkflow = _authorize_transport(
+		GFSupportReportWorkflow.new(),
+		original
+	)
+	var options: Dictionary = {
+		"report_id": "one",
+		"transport": other,
+		"queue_on_failure": false,
+	}
+	var denied: Dictionary = workflow.submit_report("check", options)
+	assert_eq(
+		GFVariantData.get_option_string(denied, "error"),
+		"delivery_not_authorized"
+	)
+	assert_eq(calls, [])
+	options["delivery_grant"] = GFReportDeliveryGrant.new(
+		other,
+		&"support_report",
+		"one"
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			workflow.submit_report("check", options),
+			"ok"
+		)
+	)
+	var report: Dictionary = { "report_id": "one" }
+	assert_true(
+		GFVariantData.get_option_bool(
+			workflow.submit_built_report(report, options),
+			"ok"
+		)
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			workflow.submit_built_report(report),
+			"ok"
+		)
+	)
+	assert_eq(
+		calls,
+		[
+			"other",
+			"other",
+			"original",
+		]
+	)
+	workflow.dispose()
+
+
 func test_direct_transport_dispose_preserves_receipt_without_workflow_commit() -> void:
 	var workflow: GFSupportReportWorkflow = GFSupportReportWorkflow.new()
 	var _configured: GFSupportReportWorkflow = _authorize_transport(

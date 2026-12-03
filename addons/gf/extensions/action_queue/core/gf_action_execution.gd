@@ -47,6 +47,11 @@ static var _race_decisions: Dictionary[Callable, int] = {}
 ## @api private
 var _commit_order: int = 0
 
+## 透明转发时保留源终态的时间，用于等待截止裁决。
+## [br]
+## @api private
+var _inherited_ticks_usec: int = -1
+
 ## 本次执行的控制接收者，在句柄存活期间保留其生命周期。
 ## [br]
 ## @api private
@@ -334,6 +339,17 @@ func is_cancellation_requested() -> bool:
 	return _cancel_requested
 
 
+## 读取本次结果实际提交的时间，供外层步骤核对截止时间。
+## [br]
+## @api layer_internal
+## [br]
+## @layer extensions/action_queue
+## [br]
+## @return 自引擎启动以来的微秒数。
+func get_effective_completion_ticks_usec() -> int:
+	return _inherited_ticks_usec if _inherited_ticks_usec >= 0 else get_completed_ticks_usec()
+
+
 ## 判断实际终态是否早于目前的候选。
 ## [br]
 ## @api layer_internal
@@ -459,6 +475,7 @@ func settle_from(
 		return
 	if inherit_order:
 		_commit_order = source._commit_order
+		_inherited_ticks_usec = source.get_effective_completion_ticks_usec()
 	var details: Dictionary = source.get_metadata() if metadata.is_empty() else metadata
 	if source.is_successful():
 		var _done: bool = succeed(

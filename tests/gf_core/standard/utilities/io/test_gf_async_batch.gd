@@ -378,18 +378,14 @@ func test_reentrant_clear_publishes_each_generation_to_its_waiters() -> void:
 		var batch: GFAsyncBatch = GFAsyncBatch.new()
 		assert_true(batch.add_item("old"))
 		var seen: Array = []
-		var old_done: Callable = func(results: Dictionary) -> void:
-			seen.append(results.keys())
-		var new_done: Callable = func(results: Dictionary) -> void:
-			seen.append(results.keys())
-		var _old: Error = batch.completed.connect(
-			old_done,
-			CONNECT_ONE_SHOT as Object.ConnectFlags
-		) as Error
+		var old_done: Callable = func(report: Dictionary) -> void:
+			seen.append(GFVariantData.get_option_dictionary(report, "results").keys())
+		var new_done: Callable = func(report: Dictionary) -> void:
+			seen.append(GFVariantData.get_option_dictionary(report, "results").keys())
 		var reuse: Callable = func() -> void:
 			batch.clear()
 			assert_true(batch.add_item("new"))
-			var _connected: Error = batch.completed.connect(
+			var _connected: Error = batch.settled.connect(
 				new_done,
 				CONNECT_ONE_SHOT as Object.ConnectFlags
 			) as Error
@@ -404,12 +400,18 @@ func test_reentrant_clear_publishes_each_generation_to_its_waiters() -> void:
 				reuse.unbind(2),
 				CONNECT_ONE_SHOT as Object.ConnectFlags
 			) as Error
-			assert_true(batch.cancel())
 		else:
 			var _connected: Error = batch.settled.connect(
 				reuse.unbind(1),
 				CONNECT_ONE_SHOT as Object.ConnectFlags
 			) as Error
+		var _old: Error = batch.settled.connect(
+			old_done,
+			CONNECT_ONE_SHOT as Object.ConnectFlags
+		) as Error
+		if from_cancel:
+			assert_true(batch.cancel())
+		else:
 			assert_true(
 				batch.mark_completed(
 					"old",

@@ -98,8 +98,8 @@ func test_http_response_and_async_batch_complete_together() -> void:
 	response.url = "https://example.invalid/api"
 	var batch: GFAsyncBatch = GFAsyncBatch.new()
 	var completed_state: CompletionState = CompletionState.new()
-	var connect_error: int = batch.completed.connect(
-		func(_results: Dictionary) -> void:
+	var connect_error: int = batch.settled.connect(
+		func(_report: Dictionary) -> void:
 			completed_state.completed = true
 	)
 	assert_true(
@@ -220,8 +220,8 @@ func test_async_batch_clear_disconnects_watched_response() -> void:
 	response.url = "https://example.invalid/api"
 	var batch: GFAsyncBatch = GFAsyncBatch.new()
 	var completed_state: CompletionState = CompletionState.new()
-	var connect_error: int = batch.completed.connect(
-		func(_results: Dictionary) -> void:
+	var connect_error: int = batch.settled.connect(
+		func(_report: Dictionary) -> void:
 			completed_state.completed = true
 	)
 	assert_true(

@@ -596,7 +596,7 @@ func get_failed_requests() -> Array[GFRequestEnvelope]:
 func save_queue() -> Error:
 ```
 
-以同目录临时文件校验、旧文件备份和原子替换保存队列到 storage_path。 不可无损编码的值图返回 ERR_INVALID_DATA；超过 max_storage_bytes 返回 ERR_OUT_OF_MEMORY；两者都不会替换之前的有效事务。
+以同目录临时文件校验、旧文件备份和原子替换保存队列到 storage_path。 不可无损编码的值图返回 ERR_INVALID_DATA；超过 max_storage_bytes 返回 ERR_OUT_OF_MEMORY。事务文件如有其他格式版本，返回 ERR_FILE_UNRECOGNIZED 并保留原文件。
 
 返回：Godot 错误码。
 
@@ -611,7 +611,7 @@ func save_queue() -> Error:
 func load_queue() -> Error:
 ```
 
-从 storage_path 读取队列；正式文件缺失或损坏时会尝试有效临时文件与备份。 所有候选都受 max_storage_bytes 与不可关闭的原始输入上限限制；读取长度变化、 非规范 typed marker、解析或预算失败都不会替换当前内存状态。
+从 storage_path 读取队列；正式文件缺失或损坏时会尝试有效临时文件与备份。 所有候选都受 max_storage_bytes 与不可关闭的原始输入上限限制；读取长度变化、 非规范 typed marker、解析或预算失败都不会替换当前内存状态。任一事务文件使用其他版本时， 返回 ERR_FILE_UNRECOGNIZED，保留内存队列和磁盘上的全部候选。
 
 返回：Godot 错误码。
 

@@ -50,17 +50,6 @@ signal item_settled(
 	state: StringName
 )
 
-## 全部或策略要求的条目完成后发出旧式结果字典。
-## [br]
-## @api public
-## [br]
-## @since 3.17.0
-## [br]
-## @param results: 批处理结果字典。
-## [br]
-## @schema results: Dictionary，将每个被等待的 key 映射到对应完成结果。
-signal completed(results: Dictionary)
-
 ## 批处理进入终态后发出结构化报告。
 ## [br]
 ## @api public
@@ -858,7 +847,7 @@ func _emit_completed_if_ready() -> void:
 		_finalize_batch()
 
 
-## 只结束一次；可先取消剩余项，再断开外部监听并依次发出 settled、completed。
+## 只结束一次；可先取消剩余项，再断开外部监听并发布本轮 settled 报告。
 ## [br]
 ## @api private
 ## [br]
@@ -895,13 +884,9 @@ func _publish_terminal() -> void:
 			cancelled.emit(reason, metadata)
 		notifications.append(publish_cancelled)
 	var report: Dictionary = get_report()
-	var results: Dictionary = get_results()
 	var publish_settled: Callable = func() -> void:
 		settled.emit(report)
-	var publish_completed: Callable = func() -> void:
-		completed.emit(results)
 	notifications.append(publish_settled)
-	notifications.append(publish_completed)
 	_terminal_publications.append(notifications)
 	if _terminal_publications.size() > 1:
 		return

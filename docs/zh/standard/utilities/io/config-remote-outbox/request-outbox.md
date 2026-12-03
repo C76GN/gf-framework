@@ -32,9 +32,9 @@ await outbox.replay()
 
 Outbox 提供的是“至少一次尝试”边界，不可能在本地进程崩溃与远端提交之间制造分布式原子事务：服务器可能已经接受请求，但客户端还未来得及记录成功。稳定 `idempotency_key` 正是用于这个窗口。比如购买收据、云存档提交或成就解锁不能只因为请求 ID 不同就重复生效；项目 transport 应把该键传给服务端或 SDK，并让接收方按键去重。对于本身不可安全重放的操作，应由 `replay_filter` 拒绝，或使用项目自己的确认协议，而不是依赖重试次数猜测远端状态。
 
-信封的 `delivery_purpose` 声明发送所需的用途，`delivery_id` 可把授权绑定到一项具体内容。例如报告的内容 ID 可与请求编号不同。项目使用 `set_delivery_grant()` 给当前接收方配置授权，Outbox 在实际交付前核验。项目可另外设置 `request_kind` 供路由按业务分类。新信封在顶层设置这些字段。保留旧 `metadata.request_kind` 或 `metadata.delivery_purpose` 的调用会在入队时被拒绝，已有 v2 存档由加载器迁移。
+信封的 `delivery_purpose` 声明发送所需的用途，`delivery_id` 可把授权绑定到一项具体内容。例如报告的内容 ID 可与请求编号不同。项目使用 `set_delivery_grant()` 给当前接收方配置授权，Outbox 在实际交付前核验。项目可另外设置 `request_kind` 供路由按业务分类。新信封在顶层设置这些字段。保留旧 `metadata.request_kind` 或 `metadata.delivery_purpose` 的调用会在入队时被拒绝。
 
-`load_queue()` 会先完整读取、解析和校验持久化队列，再一次性替换内存状态。version 3 外层只接受精确的 `version`、`pending`、`failed` 字段，每个信封也必须具备精确字段集、原始类型、整数值和与 method 一致的 `method_name`；缺字段、额外字段、字符串数字、分数 method、错误 body/metadata/header 类型等损坏输入都不会被 getter 默认值静默归一化后重放。所有候选都损坏或 schema 不合法时，当前待发送队列与失败列表保持不变，不会因为一次失败恢复而丢失仍在内存中的请求。v2 文件在读取时迁移原有授权约束，下一次保存写为 v3。v1 的进程内时钟缺少跨重启含义，加载时拒绝。
+`load_queue()` 会先完整读取、解析和校验持久化队列，再一次性替换内存状态。version 3 外层只接受精确的 `version`、`pending`、`failed` 字段，每个信封也必须具备精确字段集、原始类型、整数值和与 method 一致的 `method_name`；缺字段、额外字段、字符串数字、分数 method、错误 body/metadata/header 类型等损坏输入都不会被 getter 默认值静默归一化后重放。所有候选都损坏或 schema 不合法时，当前待发送队列与失败列表保持不变，不会因为一次失败恢复而丢失仍在内存中的请求。Outbox 仅读写 v3。正式文件、`.tmp` 或 `.bak` 中出现其他整数版本时，加载和保存均返回 `ERR_FILE_UNRECOGNIZED`，原文件和内存队列得以保留。项目可切换到新的 `storage_path`，或单独处理旧数据后使用原路径。
 
 这个工具适合做“通用离线 outbox”边界，例如分析事件、自定义远程配置写入、轻量状态提交或编辑器工具请求。它不替项目决定哪些请求可重放、是否幂等、如何签名、如何脱敏、如何处理冲突；这些策略应放在项目自己的 `transport_callback`、`replay_filter` 或更高层同步系统中。
 

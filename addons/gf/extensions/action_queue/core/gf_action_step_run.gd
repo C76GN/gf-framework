@@ -89,6 +89,11 @@ var _clock: SceneTree
 ## @api private
 var _last_usec: int
 
+## 当前阶段用尽预算的单调时刻，供延迟传播的结果核对。
+## [br]
+## @api private
+var _exhausted_usec: int = -1
+
 
 # --- 层内方法 ---
 
@@ -121,8 +126,6 @@ static func launch(
 		return GFActionExecution.failure("replaced")
 	if not is_instance_valid(action) or not action.has_method("execute"):
 		return GFActionExecution.failure("invalid_action")
-	if action.has_method("is_valid") and not _has_explicit_condition(action):
-		return GFActionExecution.failure("missing_can_execute")
 	if action.has_method("can_execute"):
 		if not GFVariantData.to_bool(action.call("can_execute")):
 			return _Inapplicable.new()
@@ -242,25 +245,6 @@ func control_action_execution(
 
 # --- 私有/辅助方法 ---
 
-## 仅在发现旧钩子时检查显式前置条件，避免基类的无条件默认实现掩盖遗漏的迁移。
-## [br]
-## @api private
-static func _has_explicit_condition(action: Object) -> bool:
-	if not action is GFVisualAction:
-		return action.has_method("can_execute")
-	var value: Variant = action.get_script()
-	if not value is Script:
-		return false
-	var script: Script = value
-	var count: int = 0
-	for method: Dictionary in script.get_script_method_list():
-		if method.get("name") == &"can_execute":
-			count += 1
-			if count > 1:
-				return true
-	return false
-
-
 ## 读取本轮编排句柄。
 ## [br]
 ## @api private
@@ -307,6 +291,7 @@ func _expire(output: _WaitResult) -> void:
 		_source.retire(StringName(reason))
 		return
 	_timed_out = true
+	_exhausted_usec = -1
 	_remaining += _fallback_budget
 
 	_source.retire(&"timeout")
@@ -348,7 +333,7 @@ func _can_start_fallback() -> bool:
 	return (
 		output != null
 		and output.is_pending()
-		and _remaining > 0.0
+		and not _deadline_reached()
 		and not output.is_cancellation_requested()
 		and _owns_step()
 	)
@@ -406,10 +391,11 @@ func _charge_elapsed() -> void:
 		)
 		and _source.is_completed()
 	):
-		now_usec = _source.get_completed_ticks_usec()
+		now_usec = _source.get_effective_completion_ticks_usec()
 	if now_usec <= _last_usec:
 		return
-	var elapsed: float = float(now_usec - _last_usec) / 1000000.0
+	var interval_usec: int = now_usec - _last_usec
+	var elapsed: float = float(interval_usec) / 1000000.0
 	_last_usec = now_usec
 	if _paused:
 		return
@@ -426,7 +412,27 @@ func _charge_elapsed() -> void:
 		):
 			return
 		elapsed *= _time.time_scale if _time != null else Engine.time_scale
+	if _remaining > 0.0 and elapsed >= _remaining:
+		_exhausted_usec = now_usec - interval_usec + ceili(float(interval_usec) * (_remaining / elapsed))
 	_remaining -= elapsed
+
+
+## 耗尽预算后，以源结果真正提交的时刻区分准时完成和超时。
+## [br]
+## @api private
+func _deadline_reached() -> bool:
+	if _remaining > 0.0:
+		return false
+	if (
+		_launching
+		or not _source.is_completed()
+		or (
+			_timed_out
+			and not _in_fallback
+		)
+	):
+		return true
+	return _source.get_effective_completion_ticks_usec() >= _exhausted_usec
 
 
 # --- 信号处理函数 ---
@@ -445,7 +451,7 @@ func _on_frame() -> void:
 		return
 	if _paused:
 		return
-	if _remaining <= 0.0:
+	if _deadline_reached():
 		_expire(output)
 	elif (
 		_timed_out
@@ -474,7 +480,7 @@ func _on_source_completed(completion: GFAsyncCompletion) -> void:
 	if _timed_out and not _in_fallback:
 		return
 	_charge_elapsed()
-	if _remaining <= 0.0:
+	if _deadline_reached():
 		_expire(output)
 		return
 	var metadata: Dictionary = {}

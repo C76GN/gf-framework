@@ -858,7 +858,7 @@ func get_failed_requests() -> Array[GFRequestEnvelope]:
 
 ## 以同目录临时文件校验、旧文件备份和原子替换保存队列到 storage_path。
 ## 不可无损编码的值图返回 ERR_INVALID_DATA；超过 max_storage_bytes 返回
-## ERR_OUT_OF_MEMORY；两者都不会替换之前的有效事务。
+## ERR_OUT_OF_MEMORY。事务文件如有其他格式版本，返回 ERR_FILE_UNRECOGNIZED 并保留原文件。
 ## [br]
 ## @api public
 ## [br]
@@ -899,7 +899,8 @@ func save_queue() -> Error:
 
 ## 从 storage_path 读取队列；正式文件缺失或损坏时会尝试有效临时文件与备份。
 ## 所有候选都受 max_storage_bytes 与不可关闭的原始输入上限限制；读取长度变化、
-## 非规范 typed marker、解析或预算失败都不会替换当前内存状态。
+## 非规范 typed marker、解析或预算失败都不会替换当前内存状态。任一事务文件使用其他版本时，
+## 返回 ERR_FILE_UNRECOGNIZED，保留内存队列和磁盘上的全部候选。
 ## [br]
 ## @api public
 ## [br]
@@ -1623,35 +1624,25 @@ func _envelope_to_storage_dict(envelope: GFRequestEnvelope) -> Dictionary:
 	return result
 
 
-## 校验存储根字典的精确版本与字段，再解析两组请求并拒绝重复 ID 或超预算数据。
+## 校验当前版本的字段，解析两组请求并拒绝重复 ID 或超预算数据。
 ## [br]
 ## @api private
 ## [br]
 func _parse_storage_dict(data: Dictionary) -> Dictionary:
 	if (
 		data.size() != 3
-		or not data.has("version")
 		or not data.has("pending")
 		or not data.has("failed")
-		or not _is_exact_json_integer(data["version"])
 	):
-		return { "ok": false }
-	var version: int = GFVariantData.to_exact_int(
-		data["version"],
-		-1
-	)
-	if version != 2 and version != _STORAGE_VERSION:
 		return { "ok": false }
 	var pending_report: Dictionary = _parse_envelope_array(
 		data["pending"],
-		version,
 		max_queue_size if max_queue_size > 0 else -1
 	)
 	if not GFVariantData.get_option_bool(pending_report, "ok"):
 		return { "ok": false }
 	var failed_report: Dictionary = _parse_envelope_array(
 		data["failed"],
-		version,
 		maxi(max_failed_requests, 0)
 	)
 	if not GFVariantData.get_option_bool(failed_report, "ok"):
@@ -1673,11 +1664,7 @@ func _parse_storage_dict(data: Dictionary) -> Dictionary:
 ## [br]
 ## @api private
 ## [br]
-func _parse_envelope_array(
-	value: Variant,
-	version: int,
-	max_count: int
-) -> Dictionary:
+func _parse_envelope_array(value: Variant, max_count: int) -> Dictionary:
 	if not (value is Array):
 		return { "ok": false }
 	var entries: Array = value
@@ -1688,8 +1675,6 @@ func _parse_envelope_array(
 		if not (entry_value is Dictionary):
 			return { "ok": false }
 		var entry: Dictionary = entry_value
-		if version == 2 and not _migrate_v2_delivery(entry):
-			return { "ok": false }
 		if not _is_exact_stored_envelope(entry):
 			return { "ok": false }
 		var envelope: GFRequestEnvelope = GFRequestEnvelope.from_dict(entry)
@@ -1704,49 +1689,6 @@ func _parse_envelope_array(
 			return { "ok": false }
 		requests.append(envelope)
 	return { "ok": true, "requests": requests }
-
-
-## 仅在解码旧存档时，把 v2 已生效的交付约束迁移到独立字段。
-## [br]
-## @api private
-func _migrate_v2_delivery(entry: Dictionary) -> bool:
-	if (
-		entry.has("request_kind")
-		or entry.has("delivery_purpose")
-		or entry.has("delivery_id")
-		or not entry.get("metadata") is Dictionary
-	):
-		return false
-	var metadata: Dictionary = entry["metadata"]
-	var kind: Variant = metadata.get("request_kind", "")
-	if not (kind is String or kind is StringName):
-		return false
-	var purpose: Variant = metadata.get("delivery_purpose", "")
-	if not (purpose is String or purpose is StringName):
-		return false
-	var delivery_id: Variant = ""
-	if GFVariantData.to_text(kind) == "support_report":
-		purpose = "support_report"
-		var body: Dictionary = GFVariantData.get_option_dictionary(entry, "body")
-		var report: Dictionary = GFVariantData.get_option_dictionary(body, "report")
-		delivery_id = report.get("report_id")
-		if not (delivery_id is String or delivery_id is StringName):
-			return false
-		var old_id: Variant = metadata.get("report_id", delivery_id)
-		if not (old_id is String or old_id is StringName):
-			return false
-		if GFVariantData.to_text(delivery_id).is_empty() or GFVariantData.to_text(old_id) != GFVariantData.to_text(delivery_id):
-			return false
-	elif GFVariantData.to_text(purpose) != "":
-		delivery_id = metadata.get("report_id", "")
-		if not (delivery_id is String or delivery_id is StringName):
-			return false
-	entry["request_kind"] = GFVariantData.to_text(kind)
-	entry["delivery_purpose"] = GFVariantData.to_text(purpose)
-	entry["delivery_id"] = GFVariantData.to_text(delivery_id)
-	var _old_kind: bool = metadata.erase("request_kind")
-	var _old_purpose: bool = metadata.erase("delivery_purpose")
-	return true
 
 
 ## 要求请求字典字段集合和 JSON 类型完全匹配，并检查必填值及 Header 类型。
@@ -2053,6 +1995,13 @@ func _emit_persistence_failure(operation: StringName, error: Error) -> void:
 func _write_storage_transaction(text: String) -> Error:
 	var temp_path: String = storage_path + _TEMP_SUFFIX
 	var backup_path: String = storage_path + _BACKUP_SUFFIX
+	var inspection: Dictionary = _inspect_storage_transaction(false)
+	if not GFVariantData.get_option_bool(inspection, "ok"):
+		return GFVariantData.get_option_int(
+			inspection,
+			"error",
+			ERR_FILE_CORRUPT
+		) as Error
 	var temp_cleanup_error: Error = _remove_file_if_exists(temp_path)
 	if temp_cleanup_error != OK:
 		return temp_cleanup_error
@@ -2068,8 +2017,11 @@ func _write_storage_transaction(text: String) -> Error:
 		var _failed_temp_cleanup: Error = _remove_file_if_exists(temp_path)
 		return write_error
 
-	var validation_report: Dictionary = _parse_storage_path(temp_path)
-	if not GFVariantData.get_option_bool(validation_report, "ok"):
+	var document: Dictionary = _read_storage_document(temp_path)
+	if not GFVariantData.get_option_bool(
+		_decode_storage_document(document),
+		"ok"
+	):
 		var _invalid_temp_cleanup: Error = _remove_file_if_exists(temp_path)
 		return ERR_FILE_CORRUPT
 
@@ -2102,48 +2054,77 @@ func _write_storage_transaction(text: String) -> Error:
 ## @api private
 ## [br]
 func _load_storage_with_recovery() -> Dictionary:
-	var temp_path: String = storage_path + _TEMP_SUFFIX
-	var backup_path: String = storage_path + _BACKUP_SUFFIX
-	var candidates: PackedStringArray = PackedStringArray()
+	var selected: Dictionary = _inspect_storage_transaction(true)
+	if not GFVariantData.get_option_bool(selected, "ok") or not GFVariantData.get_option_bool(selected, "found"):
+		return selected
+	var path: String = GFVariantData.get_option_string(selected, "path")
+	if path != storage_path:
+		var error: Error = _promote_recovery_candidate(path)
+		if error != OK:
+			return {
+				"found": true,
+				"ok": false,
+				"error": error,
+			}
+	else:
+		var _temp_cleanup: Error = _remove_file_if_exists(storage_path + _TEMP_SUFFIX)
+		var _backup_cleanup: Error = _remove_file_if_exists(storage_path + _BACKUP_SUFFIX)
+	return selected
+
+
+## 修改事务文件前逐个检查版本。恢复时选择第一个有效的当前版本候选。
+## [br]
+## @api private
+func _inspect_storage_transaction(select_for_load: bool) -> Dictionary:
+	var found: bool = false
+	var selected: Dictionary = {}
 	for path: String in [
 		storage_path,
-		temp_path,
-		backup_path,
+		storage_path + _TEMP_SUFFIX,
+		storage_path + _BACKUP_SUFFIX,
 	]:
-		if FileAccess.file_exists(path):
-			var _appended: bool = candidates.append(path)
-	if candidates.is_empty():
-		return { "found": false, "ok": true }
-
-	for candidate_path: String in candidates:
-		var parse_report: Dictionary = _parse_storage_path(candidate_path)
-		if not GFVariantData.get_option_bool(parse_report, "ok"):
+		if not FileAccess.file_exists(path):
 			continue
-		if candidate_path != storage_path:
-			var recover_error: Error = _promote_recovery_candidate(candidate_path)
-			if recover_error != OK:
-				return {
-					"found": true,
-					"ok": false,
-					"error": recover_error,
-				}
-		else:
-			var _temp_cleanup: Error = _remove_file_if_exists(temp_path)
-			var _backup_cleanup: Error = _remove_file_if_exists(backup_path)
-		parse_report["found"] = true
-		return parse_report
-	return {
-		"found": true,
-		"ok": false,
-		"error": ERR_PARSE_ERROR,
-	}
+		found = true
+		var document: Dictionary = _read_storage_document(path)
+		if not GFVariantData.get_option_bool(document, "ok"):
+			var error: Error = GFVariantData.get_option_int(
+				document,
+				"error",
+				ERR_PARSE_ERROR
+			) as Error
+			if error == ERR_PARSE_ERROR:
+				continue
+			# 无法读取版本时也保留文件；加载沿用格式解析失败的错误码。
+			if select_for_load and error != ERR_FILE_UNRECOGNIZED:
+				error = ERR_PARSE_ERROR
+			return {
+				"found": true,
+				"ok": false,
+				"error": error,
+			}
+		if select_for_load and selected.is_empty():
+			var candidate: Dictionary = _decode_storage_document(document)
+			if GFVariantData.get_option_bool(candidate, "ok"):
+				selected = candidate
+				selected["path"] = path
+				selected["found"] = true
+	if not select_for_load or not found:
+		return { "ok": true, "found": found }
+	if selected.is_empty():
+		return {
+			"ok": false,
+			"found": true,
+			"error": ERR_PARSE_ERROR,
+		}
+	return selected
 
 
-## 按字节预算精确读取 UTF-8 JSON，校验结构预算与 codec 标记后解析请求状态。
+## 按预算读取 UTF-8 JSON，先识别事务版本，再交给当前版本的解码器。
 ## [br]
 ## @api private
 ## [br]
-func _parse_storage_path(path: String) -> Dictionary:
+func _read_storage_document(path: String) -> Dictionary:
 	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
 	if file == null:
 		return { "ok": false, "error": FileAccess.get_open_error() }
@@ -2165,22 +2146,41 @@ func _parse_storage_path(path: String) -> Dictionary:
 		return { "ok": false, "error": ERR_PARSE_ERROR }
 
 	var json: JSON = JSON.new()
-	if json.parse(text) != OK:
+	if json.parse(text) != OK or not json.data is Dictionary:
 		return { "ok": false, "error": ERR_PARSE_ERROR }
+	var root: Dictionary = json.data
+	var version: Variant = root.get("version")
+	if not (version is int or version is float):
+		return { "ok": false, "error": ERR_PARSE_ERROR }
+	var numeric_version: float = GFVariantData.to_float(version, NAN)
+	if numeric_version != floorf(numeric_version):
+		return { "ok": false, "error": ERR_PARSE_ERROR }
+	if numeric_version != _STORAGE_VERSION:
+		return { "ok": false, "error": ERR_FILE_UNRECOGNIZED }
+	return { "ok": true, "root": root }
+
+
+## 校验当前版本的结构预算与 codec 标记，再构造信封。
+## [br]
+## @api private
+func _decode_storage_document(document: Dictionary) -> Dictionary:
+	if not GFVariantData.get_option_bool(document, "ok"):
+		return document
+	var root: Dictionary = document["root"]
 	var json_validation_state: Dictionary = _make_persistence_validation_state(
 		_PERSISTENCE_JSON_MAX_DEPTH,
 		_PERSISTENCE_JSON_MAX_TOTAL_NODES,
 		_PERSISTENCE_JSON_MAX_ESTIMATED_BYTES
 	)
 	if not _validate_persistable_value(
-		json.data,
+		root,
 		0,
 		json_validation_state
 	):
 		return { "ok": false, "error": ERR_OUT_OF_MEMORY }
-	if not _validate_canonical_json_codec_markers(json.data):
+	if not _validate_canonical_json_codec_markers(root):
 		return { "ok": false, "error": ERR_PARSE_ERROR }
-	var data_value: Variant = GFVariantJsonCodec.json_compatible_to_variant(json.data)
+	var data_value: Variant = GFVariantJsonCodec.json_compatible_to_variant(root)
 	if not data_value is Dictionary:
 		return { "ok": false, "error": ERR_PARSE_ERROR }
 	var parse_report: Dictionary = _parse_storage_dict(GFVariantData.as_dictionary(data_value))

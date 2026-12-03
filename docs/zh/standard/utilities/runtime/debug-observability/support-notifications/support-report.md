@@ -61,23 +61,24 @@ workflow.setup(reports, request_outbox)
 workflow.set_session_metadata({
 	"session_id": session_id,
 })
-# transport 须同步完成有界交接；实际网络发送由项目异步队列承担。
-var receiver: Callable = submit_support_payload
-var grant := GFReportDeliveryGrant.new(receiver, &"support_report")
-workflow.set_transport(receiver, grant)
+# 默认使用项目为工作流配置的接收方与授权。
+workflow.set_transport(submit_support_payload, GFReportDeliveryGrant.new(submit_support_payload, &"support_report"))
 
-var result := workflow.submit_report("读档失败", {
-	"metadata": {
-		"screen": "load_game",
-	},
-	"transport_options": {
-		"priority": "normal",
-	},
+# 本次直接提交交给 QA。失败入队后，重放使用届时的路由和授权。
+var report := workflow.build_report("读档失败", { "metadata": { "screen": "load_game" } })
+var receiver: Callable = submit_to_qa
+var grant := GFReportDeliveryGrant.new(receiver, &"support_report", str(report["report_id"]))
+var result := workflow.submit_built_report(report, {
+	"transport": receiver,
+	"delivery_grant": grant,
+	"transport_options": { "priority": "normal" },
 })
 
 if result["status"] == &"queued":
 	print("报告已进入离线队列")
 ```
+
+`submit_report()` 和 `submit_built_report()` 的单次选项相同。直接交付使用本次实际接收方和对应的 `delivery_grant`。省略授权时使用工作流默认授权，接收方不匹配会得到 `delivery_not_authorized`。是否在失败后入队由 `queue_on_failure` 决定。重放时重新核验当前接收方的授权。
 
 `request_url` 只是 outbox 中的逻辑端点，默认不表示真实 HTTP 地址。`transport_callback` 必须是签名为 `func(report: Dictionary, options: Dictionary) -> Dictionary` 的受信同步交接 hook；项目可在里面调用不会阻塞的内存队列或测试替身，网络、平台 SDK 与文件 I/O 应由队列消费者异步完成。建议为 Support Report 使用独立的 `GFRequestOutboxUtility` 与 `storage_path`：Outbox 只有一个 transport/filter 入口，不同报告、Analytics、购买或云存档请求通常有不同隐私、许可和重放政策。
 

@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "3bb55e7a003838a8992ea0b58a286d87348881113e5f11e52d7508fa0a77b7e9",
+  "source_digest": "ee6063d22c7ca9a28d470bcbf8b181113756611785e48cb9150aebf8e98216a3",
   "class_count": 949,
   "autoload_count": 1,
   "package_count": 63,
@@ -5911,13 +5911,6 @@
           "name": "item_settled",
           "signature": "signal item_settled( key: Variant, result: Variant, state: StringName )",
           "summary": "单个条目进入任意终态后发出。",
-          "visibility": "public"
-        },
-        {
-          "kind": "signal",
-          "name": "completed",
-          "signature": "signal completed(results: Dictionary)",
-          "summary": "全部或策略要求的条目完成后发出旧式结果字典。",
           "visibility": "public"
         },
         {
@@ -99577,14 +99570,14 @@
           "kind": "var",
           "name": "release",
           "signature": "var release: Callable",
-          "summary": "可选结束钩子，接受 EndReason，释放本实例占有的资源。",
+          "summary": "接受 EndReason 的可选结束钩子。写入停止后调用一次，目标销毁后仍可释放外部资源。",
           "visibility": "public"
         },
         {
           "kind": "var",
           "name": "action",
           "signature": "var action: GFVisualAction",
-          "summary": "可选的实播动作。按轨道开始时执行一次，结束时释放；含实播动作的配方不接受拖动定位。",
+          "summary": "可选的实播动作。轨道开始时检查 can_execute()，前置条件未满足时跳过此动作。含实播动作的配方只支持实时播放。",
           "visibility": "public"
         }
       ]
