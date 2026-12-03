@@ -868,6 +868,111 @@ func test_queue_report_rejects_report_ids_that_cannot_be_replayed() -> void:
 	outbox.dispose()
 
 
+func test_queue_report_and_outbox_reject_each_legacy_metadata_field() -> void:
+	var outbox: GFRequestOutboxUtility = _make_outbox()
+	var workflow: GFSupportReportWorkflow = GFSupportReportWorkflow.new().setup(
+		GFSupportReportUtility.new(),
+		outbox
+	)
+	var report: Dictionary = { "report_id": "legacy-metadata" }
+	for field: String in ["request_kind", "delivery_purpose"]:
+		var metadata: Dictionary = { "project_tag": "preserve_me", "transport_options": {} }
+		metadata[field] = "legacy_value"
+		var direct: GFRequestEnvelope = GFRequestEnvelope.new(
+			HTTPClient.METHOD_POST,
+			workflow.request_url,
+			{ "report": report },
+			PackedStringArray(),
+			metadata
+		)
+		direct.request_kind = &"support_report"
+		direct.delivery_purpose = &"support_report"
+		direct.delivery_id = "legacy-metadata"
+		var rejected: Dictionary = outbox.enqueue(direct)
+		assert_false(
+			GFVariantData.get_option_bool(rejected, "ok"),
+			field
+		)
+		assert_eq(
+			GFVariantData.get_option_string_name(rejected, "reason"),
+			&"invalid_envelope",
+			field
+		)
+		assert_eq(
+			outbox.get_queue_size(),
+			0,
+			field
+		)
+
+		var result: Dictionary = workflow.queue_report(
+			report,
+			{ "request_metadata": metadata }
+		)
+		assert_false(
+			GFVariantData.get_option_bool(result, "ok"),
+			field
+		)
+		assert_eq(
+			GFVariantData.get_option_string_name(result, "reason"),
+			&"invalid_request",
+			field
+		)
+		assert_eq(
+			outbox.get_queue_size(),
+			0,
+			field
+		)
+	outbox.dispose()
+
+
+func test_queue_report_preserves_project_metadata_on_the_queued_envelope() -> void:
+	var outbox: GFRequestOutboxUtility = _make_outbox()
+	var workflow: GFSupportReportWorkflow = GFSupportReportWorkflow.new().setup(
+		GFSupportReportUtility.new(),
+		outbox
+	)
+	var metadata: Dictionary = {
+		"project_tag": "preserve_me",
+		"project_context": { "screen": "menu" },
+	}
+	var result: Dictionary = workflow.queue_report(
+		{ "report_id": "current-metadata" },
+		{
+			"request_metadata": metadata,
+			"transport_options": { "channel": "qa" },
+		}
+	)
+	assert_true(GFVariantData.get_option_bool(result, "ok"))
+	assert_true(GFVariantData.get_option_bool(result, "persisted"))
+	var queued: Array[GFRequestEnvelope] = outbox.get_pending_requests()
+	assert_eq(
+		queued.size(),
+		1
+	)
+	if queued.size() == 1:
+		assert_eq(
+			queued[0].metadata,
+			{
+				"project_tag": "preserve_me",
+				"project_context": { "screen": "menu" },
+				"transport_options": { "channel": "qa" },
+			}
+		)
+		assert_eq(
+			queued[0].request_kind,
+			&"support_report"
+		)
+		assert_eq(
+			queued[0].delivery_purpose,
+			&"support_report"
+		)
+		assert_eq(
+			queued[0].delivery_id,
+			"current-metadata"
+		)
+	outbox.dispose()
+
+
 func test_handles_request_matches_the_queue_report_protocol() -> void:
 	var outbox: GFRequestOutboxUtility = _make_outbox()
 	var workflow: GFSupportReportWorkflow = (

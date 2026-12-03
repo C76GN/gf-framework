@@ -539,8 +539,6 @@ func queue_report(report: Dictionary, options: Dictionary = {}) -> Dictionary:
 
 	_wire_outbox_transport()
 	var metadata: Dictionary = GFVariantData.get_option_dictionary(options, "request_metadata")
-	var _old_kind: bool = metadata.erase("request_kind")
-	var _removed_legacy_purpose: bool = metadata.erase("delivery_purpose")
 	metadata["transport_options"] = GFVariantData.get_option_dictionary(options, "transport_options")
 
 	var body: Dictionary = { "report": report.duplicate(true), }
