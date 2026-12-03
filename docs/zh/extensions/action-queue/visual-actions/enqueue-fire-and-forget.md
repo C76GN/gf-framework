@@ -30,8 +30,10 @@ step.recovery_timeout_seconds = 0.5
 queue.enqueue(step)
 ```
 
+普通等待步骤在启动动作前校验 `recovery_timeout_seconds` 是有限正数，包括使用 `STOP` 的步骤。省略配置时为 30 秒。非法值返回 `invalid_recovery_timeout`。竞速锁定结果后的安全交接也使用这项预算。
+
 从原动作超时开始，跳过与兜底策略都有有限的交接预算。生产者在已无法继续修改目标时可调用 `confirm_writes_stopped()`，让后继步骤接手。剩余资源清理仍可继续。选择兜底时，等待旧动作停写和执行兜底共用 `recovery_timeout_seconds`。上例中，若旧动作耗时 0.3 秒才停写，兜底只剩 0.2 秒。预算耗尽时，仍在等旧动作停写会记录 `writer_still_active`，跳过策略收到逾期停写确认时记录 `writer_stop_timeout`。兜底策略恢复预算耗尽且旧动作已停写时记录 `fallback_timeout`，包括兜底来不及启动的情况。步骤元数据同时保留原动作的超时结果。
 
 ## 步骤失败后的恢复
 
-`step_settled` 发出时可以查询该步的最终结果，当前动作已释放。在监听器里调用 `skip_current_action()` 对已结算步骤无效。普通失败会停止队列并清空原有尾部。如果项目要走恢复流程，可在失败监听器中订阅一次 `queue_drained`，然后把选定的恢复动作入队。`SKIP_AND_CONTINUE` 专门处理步骤超时。
+`step_settled` 发出时可以查询该步的最终结果，当前动作已释放。在监听器里调用 `skip_current_action()` 对已结算步骤无效。普通失败会停止队列并清空原有尾部。如果项目要走恢复流程，可在失败监听器中订阅一次 `queue_drained`，然后把选定的恢复动作入队。`SKIP_AND_CONTINUE` 专门处理步骤超时。如果失败原因为 `writer_still_active`，写回同一目标前还须等待原执行确认停写。

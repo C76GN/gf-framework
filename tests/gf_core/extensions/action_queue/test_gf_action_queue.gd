@@ -29,6 +29,18 @@ class ControlledWriter extends RefCounted:
 			on_control.call(operation)
 
 
+class SlowAdoptingOwner extends GFActionExecutionOwner:
+	var after_cancel: Callable
+
+	func adopt(execution: GFActionExecution) -> bool:
+		if not super.adopt(execution):
+			return false
+		execution.request_cancel()
+		after_cancel.call()
+		OS.delay_msec(90)
+		return true
+
+
 class DelayedCancellationAction extends GFVisualAction:
 	var starts: int = 0
 	var injections: int = 0
@@ -2976,6 +2988,55 @@ func test_race_settles_between_batches_and_first_success_can_reach_a_later_batch
 		assert_true(race.is_successful())
 
 
+func test_race_tail_waits_for_losing_tween_to_give_up_the_target() -> void:
+	var target: Node2D = add_child_autofree(Node2D.new())
+	var control: ControlledWriter = ControlledWriter.new()
+	var loser: GFActionExecution = GFActionExecution.new(control)
+	var winner: GFActionExecution = GFActionExecution.new()
+	var cleanup: Tween = target.create_tween()
+	cleanup.pause()
+	var _move: PropertyTweener = cleanup.tween_property(
+		target,
+		^"position:x",
+		42.0,
+		0.08
+	)
+	var _release: CallbackTweener = cleanup.tween_callback(loser.confirm_writes_stopped)
+	var observations: Array[bool] = []
+	_enqueue(
+		_system,
+		GFAction.race([_returning(loser), _returning(winner)])
+	)
+	var write_tail: Callable = func() -> void:
+		observations.append(loser.has_stopped_writing())
+		target.position.x = -999.0
+	_enqueue(
+		_system,
+		GFAction.callback(write_tail)
+	)
+	await get_tree().process_frame
+	assert_true(winner.succeed("winner"))
+	for frame: int in 3:
+		await get_tree().process_frame
+	assert_eq(control.cancel_count, 1)
+	assert_eq(observations, [])
+	cleanup.play()
+	await wait_until(loser.has_stopped_writing, 1.0)
+	await wait_until(
+		func() -> bool:
+			return not _is_queue_processing(_system),
+		1.0
+	)
+	assert_eq(control.cancel_count, 1)
+	assert_eq(
+		observations,
+		[true]
+	)
+	assert_eq(target.position.x, -999.0)
+	assert_true(loser.is_pending())
+	assert_true(loser.cancel())
+
+
 func test_race_winner_meets_outer_deadline_even_when_retiring_a_sibling_is_slow() -> void:
 	var winner: GFActionExecution = GFActionExecution.new()
 	var controller: ControlledWriter = ControlledWriter.new()
@@ -2992,6 +3053,10 @@ func test_race_winner_meets_outer_deadline_even_when_retiring_a_sibling_is_slow(
 			result.request_pause()
 			result.request_resume()
 	assert_true(winner.succeed("on time"))
+	assert_true(race.is_successful())
+	assert_true(result.is_pending())
+	loser.confirm_writes_stopped()
+	await result.wait()
 	assert_true(result.is_successful())
 	assert_eq(
 		str(result.get_result()),
@@ -3003,6 +3068,445 @@ func test_race_winner_meets_outer_deadline_even_when_retiring_a_sibling_is_slow(
 	)
 	assert_eq(controller.cancel_count, 1)
 	assert_true(loser.cancel())
+
+
+func test_race_handoff_deadline_uses_ack_time_and_never_runs_a_fallback_over_a_writer() -> void:
+	for timing: String in [
+		"before",
+		"after",
+		"missing",
+	]:
+		var writer: GFActionExecution = GFActionExecution.new()
+		var winner: GFActionExecution = GFActionExecution.new()
+		var race: GFActionExecution = GFAction.race([_returning(writer), _returning(winner)]).execute()
+		await get_tree().process_frame
+		var step: GFActionStep = GFActionStep.new(_returning(race))
+		step.use_real_time = true
+		step.timeout_seconds = 5.0
+		step.recovery_timeout_seconds = 0.06
+		step.timeout_policy = GFActionStep.TimeoutPolicy.FALLBACK
+		var calls: Array = []
+		step.fallback_action = OrderAction.new(calls, "fallback")
+		var result: GFActionExecution = GF_ACTION_PROTOCOL.start(step, null)
+		assert_true(winner.succeed("won"))
+		assert_true(race.is_successful())
+		assert_true(result.is_pending())
+		if timing == "before":
+			writer.confirm_writes_stopped()
+		OS.delay_msec(85)
+		if timing == "after":
+			writer.confirm_writes_stopped()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		assert_eq(calls, [])
+		assert_true(race.is_successful())
+		if timing == "before":
+			assert_true(result.is_successful())
+			assert_eq(
+				str(result.get_result()),
+				"won"
+			)
+		else:
+			assert_eq(
+				result.get_error(),
+				"writer_still_active" if timing == "missing" else "writer_stop_timeout"
+			)
+			assert_eq(
+				GFVariantData.get_option_string_name(
+					result.get_metadata(),
+					"handoff"
+				),
+				&"timed_out"
+			)
+			assert_false(GF_ACTION_PROTOCOL.allows_advance(result))
+		assert_true(writer.cancel())
+
+
+func test_race_serial_handoff_excludes_only_a_branch_its_owner_really_adopts() -> void:
+	for open: bool in [false, true]:
+		var branch_owner: GFActionExecutionOwner = GFActionExecutionOwner.new()
+		if not open:
+			branch_owner.close()
+		var loser: GFActionExecution = GFActionExecution.new()
+		var winner: GFActionExecution = GFActionExecution.new()
+		var raw: GFActionExecution = GFAction.race(
+			[_returning(loser), _returning(winner)],
+			branch_owner
+		).execute()
+		await get_tree().process_frame
+		var calls: Array = []
+		_enqueue(
+			_system,
+			_returning(raw)
+		)
+		_enqueue(
+			_system,
+			OrderAction.new(calls, "tail")
+		)
+		assert_true(winner.succeed())
+		for frame: int in 3:
+			await get_tree().process_frame
+		assert_true(raw.is_successful())
+		assert_false(raw.has_stopped_writing())
+		assert_eq(
+			loser.is_cancellation_requested(),
+			not open
+		)
+		assert_eq(
+			calls,
+			["tail"] if open else []
+		)
+		branch_owner.close()
+		loser.confirm_writes_stopped()
+		for frame: int in 3:
+			await get_tree().process_frame
+		assert_eq(
+			calls,
+			["tail"]
+		)
+		assert_true(loser.cancel())
+
+
+func test_nested_race_keeps_early_winner_and_waits_before_the_next_sequence_step() -> void:
+	var writer: GFActionExecution = GFActionExecution.new()
+	var winner: GFActionExecution = GFActionExecution.new()
+	var later: GFActionExecution = GFActionExecution.new()
+	var nested: GFVisualActionGroup = GFAction.race([_returning(writer), _returning(winner)])
+	var outer: GFActionExecution = GFAction.race([nested, _returning(later)]).execute()
+	var calls: Array = []
+	var sequence: GFActionExecution = GFAction.sequence([_returning(outer), OrderAction.new(calls, "tail")]).execute()
+	for frame: int in 3:
+		await get_tree().process_frame
+	assert_true(winner.succeed("earliest"))
+	assert_true(outer.is_successful())
+	assert_eq(
+		str(outer.get_result()),
+		"earliest"
+	)
+	assert_true(later.cancel())
+	for frame: int in 3:
+		await get_tree().process_frame
+	assert_true(sequence.is_pending())
+	assert_eq(calls, [])
+	writer.confirm_writes_stopped()
+	await wait_until(sequence.is_completed, 1.0)
+	assert_true(sequence.is_successful())
+	assert_eq(
+		calls,
+		["tail"]
+	)
+	assert_true(writer.cancel())
+
+
+func test_first_success_joins_writers_of_a_loser_that_already_reported_failure() -> void:
+	var writing: GFActionExecution = GFActionExecution.new()
+	var failed: GFActionExecution = GFActionExecution.new()
+	failed.track_writer(writing)
+	assert_true(failed.fail("branch_failed"))
+	var success: GFActionExecution = GFActionExecution.new()
+	var race: GFVisualActionGroup = GFAction.race(
+		[_returning(failed), _returning(success)],
+		null,
+		GFVisualActionGroup.ParallelCompletionPolicy.FIRST_SUCCESS
+	)
+	var calls: Array = []
+	_enqueue(_system, race)
+	_enqueue(
+		_system,
+		OrderAction.new(calls, "tail")
+	)
+	await get_tree().process_frame
+	assert_true(success.succeed())
+	for frame: int in 3:
+		await get_tree().process_frame
+	assert_eq(calls, [])
+	writing.confirm_writes_stopped()
+	await wait_until(
+		func() -> bool:
+			return not _is_queue_processing(_system),
+		1.0
+	)
+	assert_eq(
+		calls,
+		["tail"]
+	)
+	assert_true(writing.cancel())
+
+
+func test_failed_and_cancelled_races_hold_queue_drained_until_the_writer_stops() -> void:
+	var queue: GFActionQueueSystem = _system
+	for outcome: String in [
+		"failure",
+		"cancellation",
+		"all_failed",
+	]:
+		var writer: GFActionExecution = GFActionExecution.new()
+		var first: GFActionExecution = GFActionExecution.new()
+		var other: GFActionExecution = GFActionExecution.new()
+		var policy: GFVisualActionGroup.ParallelCompletionPolicy = GFVisualActionGroup.ParallelCompletionPolicy.FIRST_COMPLETED
+		if outcome == "all_failed":
+			policy = GFVisualActionGroup.ParallelCompletionPolicy.FIRST_SUCCESS
+			first.track_writer(writer)
+		else:
+			other = writer
+		var race: GFActionExecution = GFAction.race(
+			[_returning(first), _returning(other)],
+			null,
+			policy
+		).execute()
+		await get_tree().process_frame
+		var calls: Array = []
+		var on_drained: Callable = func() -> void:
+			calls.append("drained")
+		var _connected: int = queue.queue_drained.connect(on_drained, CONNECT_ONE_SHOT)
+		queue.enqueue(_returning(race))
+		queue.enqueue(OrderAction.new(calls, "tail"))
+		if outcome == "cancellation":
+			assert_true(first.cancel(&"withdrawn"))
+			assert_true(race.is_cancelled())
+		else:
+			assert_true(first.fail("branch_failed"))
+			if outcome == "all_failed":
+				assert_true(other.fail("other_failed"))
+			assert_true(race.is_failed())
+		for frame: int in 3:
+			await get_tree().process_frame
+		assert_eq(calls, [])
+		writer.confirm_writes_stopped()
+		var was_drained: Callable = func() -> bool:
+			return not calls.is_empty()
+		await wait_until(was_drained, 0.5)
+		assert_eq(
+			calls,
+			["drained"]
+		)
+		var result: GFActionExecution = queue.get_last_step_result()
+		if outcome == "cancellation":
+			assert_eq(
+				result.get_cancel_reason(),
+				race.get_cancel_reason()
+			)
+		else:
+			assert_eq(
+				result.get_error(),
+				race.get_error()
+			)
+		assert_true(writer.cancel())
+
+
+func test_early_physical_stop_counts_when_the_owner_returns_after_the_handoff_deadline() -> void:
+	var branch_owner: SlowAdoptingOwner = SlowAdoptingOwner.new()
+	var control: ControlledWriter = ControlledWriter.new()
+	var writer: GFActionExecution = GFActionExecution.new(control)
+	branch_owner.after_cancel = writer.confirm_writes_stopped
+	var winner: GFActionExecution = GFActionExecution.new()
+	var race: GFVisualActionGroup = GFAction.race(
+		[_returning(writer), _returning(winner)],
+		branch_owner
+	)
+	var step: GFActionStep = GFActionStep.new(race)
+	step.recovery_timeout_seconds = 0.05
+	step.use_real_time = true
+	var result: GFActionExecution = GF_ACTION_PROTOCOL.start(step, null)
+	await get_tree().process_frame
+	assert_true(winner.succeed("on time"))
+	await wait_until(result.is_completed, 0.5)
+	assert_true(result.is_successful())
+	assert_eq(
+		str(result.get_result()),
+		"on time"
+	)
+	assert_true(writer.has_stopped_writing())
+	assert_true(writer.cancel())
+	assert_eq(control.cancel_count, 1)
+
+
+func test_direct_race_cancellation_waits_for_registered_and_starting_writers() -> void:
+	for during_start: bool in [false, true]:
+		var writer: GFActionExecution = GFActionExecution.new()
+		var group: GFVisualActionGroup = GFAction.race([])
+		var start: Callable = func() -> GFActionExecution:
+			if during_start:
+				group.cancel()
+			return writer
+		group.actions = [GFCallableAction.new(start)]
+		var raw: GFActionExecution = group.execute()
+		var result: GFActionExecution = GF_ACTION_PROTOCOL.start(
+			GFActionStep.new(_returning(raw)),
+			null
+		)
+		await get_tree().process_frame
+		if not during_start:
+			group.cancel()
+		assert_true(raw.is_cancelled())
+		assert_true(writer.is_cancellation_requested())
+		assert_true(result.is_pending())
+		writer.confirm_writes_stopped()
+		await wait_until(result.is_completed, 0.5)
+		assert_true(result.is_cancelled())
+		assert_eq(
+			result.get_cancel_reason(),
+			raw.get_cancel_reason()
+		)
+		assert_true(writer.cancel())
+		group.actions.clear()
+
+
+func test_parallel_transmits_a_nested_race_handoff_to_the_next_serial_step() -> void:
+	var writer: GFActionExecution = GFActionExecution.new()
+	var winner: GFActionExecution = GFActionExecution.new()
+	var other: GFActionExecution = GFActionExecution.new()
+	var inner: GFVisualActionGroup = GFAction.race([_returning(writer), _returning(winner)])
+	var group: GFVisualActionGroup = GFAction.parallel([inner])
+	var outer: GFActionExecution = GFAction.race([group, _returning(other)]).execute()
+	var calls: Array = []
+	var sequence: GFActionExecution = GFAction.sequence([_returning(outer), OrderAction.new(calls, "tail")]).execute()
+	for frame: int in 3:
+		await get_tree().process_frame
+	assert_true(winner.succeed())
+	assert_true(outer.is_successful())
+	assert_true(other.is_cancellation_requested())
+	assert_true(other.cancel())
+	await get_tree().process_frame
+	assert_eq(calls, [])
+	writer.confirm_writes_stopped()
+	await wait_until(sequence.is_completed, 0.5)
+	assert_true(sequence.is_successful())
+	assert_eq(
+		calls,
+		["tail"]
+	)
+	assert_true(writer.cancel())
+
+
+func test_ordinary_wait_rejects_nonpositive_and_nonfinite_recovery_budgets_before_start() -> void:
+	var queue: GFActionQueueSystem = _system
+	var calls: Array = []
+	for budget: float in [
+		0.0,
+		-1.0,
+		INF,
+		NAN,
+	]:
+		var step: GFActionStep = GFActionStep.new(OrderAction.new(calls, "started"))
+		step.recovery_timeout_seconds = budget
+		queue.enqueue(step)
+		await get_tree().process_frame
+		assert_eq(
+			queue.get_last_step_result().get_error(),
+			"invalid_recovery_timeout"
+		)
+	assert_eq(calls, [])
+
+
+func test_joining_an_already_settled_race_starts_the_callers_own_handoff_budget() -> void:
+	var writer: GFActionExecution = GFActionExecution.new()
+	var winner: GFActionExecution = GFActionExecution.new()
+	var race: GFActionExecution = GFAction.race([_returning(writer), _returning(winner)]).execute()
+	await get_tree().process_frame
+	assert_true(winner.succeed("won"))
+	OS.delay_msec(50)
+	var step: GFActionStep = GFActionStep.new(_returning(race))
+	step.use_real_time = true
+	step.recovery_timeout_seconds = 0.03
+	var result: GFActionExecution = GF_ACTION_PROTOCOL.start(step, null)
+	assert_true(result.is_pending())
+	writer.confirm_writes_stopped()
+	await wait_until(result.is_completed, 0.5)
+	assert_true(result.is_successful())
+	assert_true(writer.cancel())
+
+
+func test_paused_race_handoff_resumes_with_its_remaining_budget() -> void:
+	var loser: GFActionExecution = GFActionExecution.new()
+	var winner: GFActionExecution = GFActionExecution.new()
+	var step: GFActionStep = GFActionStep.new(GFAction.race([_returning(loser), _returning(winner)]))
+	step.use_real_time = true
+	step.recovery_timeout_seconds = 0.05
+	var result: GFActionExecution = GF_ACTION_PROTOCOL.start(step, null)
+	await get_tree().process_frame
+	assert_true(winner.succeed())
+	result.request_pause()
+	OS.delay_msec(80)
+	loser.confirm_writes_stopped()
+	await get_tree().process_frame
+	assert_true(result.is_pending())
+	result.request_resume()
+	await wait_until(result.is_completed, 0.5)
+	assert_true(result.is_successful())
+	assert_true(loser.cancel())
+
+
+func test_late_race_winner_cannot_supply_the_handoff_of_an_unrelated_fallback() -> void:
+	var writer: GFActionExecution = GFActionExecution.new()
+	var winner: GFActionExecution = GFActionExecution.new()
+	var control: ControlledWriter = ControlledWriter.new()
+	var losing: GFActionExecution = GFActionExecution.new(control)
+	control.on_control = func(command: StringName) -> void:
+		if command == &"cancel":
+			var _done: bool = losing.cancel()
+	var race: GFActionExecution = GFAction.race([_returning(losing), _returning(winner)]).execute()
+	await get_tree().process_frame
+	var step: GFActionStep = GFActionStep.new(_returning(race))
+	step.use_real_time = true
+	step.timeout_seconds = 0.01
+	step.timeout_policy = GFActionStep.TimeoutPolicy.FALLBACK
+	step.recovery_timeout_seconds = 0.5
+	step.fallback_action = _returning(writer)
+	var result: GFActionExecution = GF_ACTION_PROTOCOL.start(step, null)
+	OS.delay_msec(30)
+	assert_true(winner.succeed("late winner"))
+	assert_true(writer.succeed("recovered"))
+	await wait_until(result.is_completed, 0.5)
+	assert_true(result.is_successful())
+	assert_eq(
+		str(result.get_result()),
+		"recovered"
+	)
+	assert_eq(
+		GFVariantData.get_option_string_name(
+			result.get_metadata(),
+			"action"
+		),
+		&"timed_out"
+	)
+	control.on_control = Callable()
+
+
+func test_fallback_races_handoff_spends_the_original_recovery_budget() -> void:
+	var original: GFActionExecution = GFActionExecution.new()
+	original.confirm_writes_stopped()
+	var writer: GFActionExecution = GFActionExecution.new()
+	var winner: GFActionExecution = GFActionExecution.new()
+	var step: GFActionStep = GFActionStep.new(_returning(original))
+	step.timeout_seconds = 0.01
+	step.use_real_time = true
+	step.timeout_policy = GFActionStep.TimeoutPolicy.FALLBACK
+	step.recovery_timeout_seconds = 0.15
+	step.fallback_action = GFAction.race([_returning(writer), _returning(winner)])
+	var result: GFActionExecution = GF_ACTION_PROTOCOL.start(step, null)
+	OS.delay_msec(30)
+	assert_true(original.cancel())
+	await get_tree().process_frame
+	OS.delay_msec(65)
+	assert_true(winner.succeed("won"))
+	OS.delay_msec(90)
+	writer.confirm_writes_stopped()
+	await wait_until(result.is_completed, 0.5)
+	assert_eq(
+		result.get_error(),
+		"writer_stop_timeout"
+	)
+	var details: Dictionary = result.get_metadata()
+	assert_eq(
+		GFVariantData.get_option_string_name(details, "action"),
+		&"timed_out"
+	)
+	assert_eq(
+		GFVariantData.get_option_string_name(details, "handoff"),
+		&"timed_out"
+	)
+	assert_true(writer.cancel())
 
 
 func test_parallel_waits_for_branches_beyond_the_first_launch_batch() -> void:

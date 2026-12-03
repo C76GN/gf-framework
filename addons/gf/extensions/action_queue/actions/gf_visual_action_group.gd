@@ -83,7 +83,7 @@ var parallel_completion_policy: ParallelCompletionPolicy = ParallelCompletionPol
 ## @since unreleased
 var no_eligible_branch_policy: NoEligibleBranchPolicy = NoEligibleBranchPolicy.SKIP
 
-## 显式接管竞速剩余分支的所有者。省略时组合请求取消剩余执行。
+## 显式接管竞速剩余分支的所有者。串行后继可与已接管的分支独立运行；其余落败分支收到取消请求并须交还写入权。
 ## [br]
 ## @api public
 ## [br]

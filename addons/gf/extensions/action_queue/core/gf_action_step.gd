@@ -83,7 +83,7 @@ var timeout_policy: TimeoutPolicy = TimeoutPolicy.STOP
 ## @since unreleased
 var fallback_action: Object
 
-## 确认写权限移交与执行兜底共用的有限等待秒数。
+## 普通等待步骤须使用有限正数，默认 30 秒。竞速锁定赢家后用于停写交接。主动作超时时，停写和执行兜底共用这份预算。
 ## [br]
 ## @api public
 ## [br]

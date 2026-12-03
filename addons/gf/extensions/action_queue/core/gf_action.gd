@@ -48,7 +48,7 @@ static func parallel(actions: Array) -> GFVisualActionGroup:
 ## [br]
 ## @param actions: 子动作列表。
 ## [br]
-## @param remaining_owner: 明确接管未完成分支的作用域，省略时请求取消。
+## @param remaining_owner: 明确接管未完成分支的作用域。普通等待步骤须等其余落败分支交还写入权，才启动后继动作。
 ## [br]
 ## @param policy: 等首个有效终态或首个成功的组级规则。
 ## [br]

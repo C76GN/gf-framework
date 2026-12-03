@@ -64,6 +64,16 @@ var _timed_out: bool = false
 ## @api private
 var _in_fallback: bool = false
 
+## 当前调用需要安全接管下一步的写入。
+## [br]
+## @api private
+var _wait_for_handoff: bool = true
+
+## 主动作的赢家已按时锁定，时钟现在跟踪停写确认。
+## [br]
+## @api private
+var _in_handoff: bool = false
+
 ## 正处于重入敏感的兜底启动调用中。
 ## [br]
 ## @api private
@@ -88,6 +98,11 @@ var _clock: SceneTree
 ## [br]
 ## @api private
 var _last_usec: int
+
+## 本步骤开始观察执行的时刻，已在运行的竞速从此处起承担交接预算。
+## [br]
+## @api private
+var _watch_started_usec: int
 
 ## 当前阶段用尽预算的单调时刻，供延迟传播的结果核对。
 ## [br]
@@ -161,18 +176,22 @@ static func launch(
 ## [br]
 ## @param active: 检查原编排是否仍允许启动回退。
 ## [br]
+## @param wait_for_handoff: 是否在发布步骤结果前等待竞速落败分支交还写入权。
+## [br]
 ## @return 本次执行的句柄，启动失败时含原因。
 func watch(
 	source: GFActionExecution,
 	step: GFActionStep,
 	architecture: GFArchitecture,
-	active: Callable
+	active: Callable,
+	wait_for_handoff: bool
 ) -> GFActionExecution:
 	var output: _WaitResult = _WaitResult.new(self)
 	_output_ref = weakref(output)
 	_source = source
 	output._active = active
 	_architecture = architecture
+	_wait_for_handoff = wait_for_handoff
 	if architecture != null:
 		var utility: Object = architecture.get_utility(GFTimeUtility)
 		if utility is GFTimeUtility:
@@ -183,12 +202,12 @@ func watch(
 	_fallback = step.fallback_action if step != null else null
 	_recovery_budget = step.recovery_timeout_seconds if step != null else 30.0
 	output.track_writer(source)
+	_clock = Engine.get_main_loop() as SceneTree
+	_watch_started_usec = Time.get_ticks_usec()
+	_last_usec = _watch_started_usec
 	_observe(source)
 	if output.is_pending():
-		var loop: MainLoop = Engine.get_main_loop()
-		if loop is SceneTree:
-			_clock = loop
-			_last_usec = Time.get_ticks_usec()
+		if _clock != null:
 			var _tick: Error = _clock.process_frame.connect(_on_frame) as Error
 			var _end: Error = output.completed.connect(
 				_stop_clock,
@@ -219,6 +238,8 @@ func control_action_execution(
 	match operation:
 		&"cancel":
 			_cancel_reason = reason
+			# 已放弃启动兜底的权利，仍可写入的生产者由 output.track_writer 跟踪。
+			output.confirm_writes_stopped()
 			_source.request_cancel(reason)
 			if (
 				not _launching
@@ -397,9 +418,32 @@ func _start_fallback(output: _WaitResult) -> void:
 func _charge_elapsed() -> void:
 	if _clock == null:
 		return
-	var now_usec: int = _stage_result_ticks_usec()
-	if now_usec < 0:
-		now_usec = Time.get_ticks_usec()
+	if (
+		_wait_for_handoff
+		and not _launching
+		and not _in_handoff
+		and (
+			not _timed_out
+			or _in_fallback
+		)
+	):
+		var handoff: GFActionExecution._RaceHandoff = _source._race_handoff
+		if handoff != null:
+			_charge_to(handoff._winner_ticks_usec)
+			if _remaining > 0.0 or handoff._winner_ticks_usec < _exhausted_usec:
+				_in_handoff = true
+				if not _in_fallback:
+					_remaining = _recovery_budget
+					_exhausted_usec = -1
+					_last_usec = maxi(handoff._locked_usec, _watch_started_usec)
+	var committed: int = _stage_result_ticks_usec()
+	_charge_to(committed if committed >= 0 else Time.get_ticks_usec())
+
+
+## 按步骤选择的时钟与暂停状态，将时限计至指定的单调时间戳。
+## [br]
+## @api private
+func _charge_to(now_usec: int) -> void:
 	if now_usec <= _last_usec:
 		return
 	var interval_usec: int = now_usec - _last_usec
@@ -420,7 +464,7 @@ func _charge_elapsed() -> void:
 		):
 			return
 		elapsed *= _time.time_scale if _time != null else Engine.time_scale
-	if not _timed_out:
+	if not _timed_out and not _in_handoff:
 		var total_remaining: float = _remaining + _recovery_budget
 		if total_remaining > 0.0 and elapsed >= total_remaining:
 			_recovery_exhausted_usec = now_usec - interval_usec + ceili(float(interval_usec) * (total_remaining / elapsed))
@@ -445,11 +489,51 @@ func _deadline_reached() -> bool:
 func _stage_result_ticks_usec() -> int:
 	if _launching:
 		return -1
+	if _in_handoff:
+		return _source._race_handoff._stopped_ticks_usec()
 	if _timed_out and not _in_fallback:
 		if _recovery == GFActionStep.TimeoutPolicy.SKIP_AND_CONTINUE:
 			return _source.get_writes_stopped_ticks_usec()
 		return -1
 	return _source.get_effective_completion_ticks_usec() if _source.is_completed() else -1
+
+
+## 主动作已经有赢家。停写预算耗尽时停止本步骤，并保留竞速的原始结果。
+## [br]
+## @api private
+func _check_race_handoff(output: _WaitResult) -> void:
+	if _paused:
+		return
+	var stopped: int = _source._race_handoff._stopped_ticks_usec()
+	if _deadline_reached():
+		var reason: String = "writer_still_active" if stopped < 0 else "writer_stop_timeout"
+		var winner: Dictionary = _source.get_debug_snapshot()
+		var details: Dictionary = {
+			"handoff": &"timed_out",
+			"step": &"stopped",
+			"winner": winner,
+		}
+		if _in_fallback:
+			details["action"] = &"timed_out"
+			details["fallback"] = winner
+		var _failed: bool = output.fail(reason, details)
+	elif stopped >= 0:
+		_forward_source(output)
+
+
+## 保留实际赢家的结果及提交次序，兜底另外记录主动作超时。
+## [br]
+## @api private
+func _forward_source(output: _WaitResult) -> void:
+	var metadata: Dictionary = {}
+	if _in_fallback:
+		metadata = { "action": &"timed_out", "fallback": _source.get_debug_snapshot() }
+	output.settle_from(
+		_source,
+		metadata,
+		true,
+		not _in_fallback
+	)
 
 
 # --- 信号处理函数 ---
@@ -468,7 +552,10 @@ func _on_frame() -> void:
 		return
 	if _paused:
 		return
-	if _deadline_reached():
+	if _in_handoff:
+		if _source.is_completed():
+			_check_race_handoff(output)
+	elif _deadline_reached():
 		_expire(output)
 	elif (
 		_timed_out
@@ -497,18 +584,13 @@ func _on_source_completed(completion: GFAsyncCompletion) -> void:
 	if _timed_out and not _in_fallback:
 		return
 	_charge_elapsed()
+	if _in_handoff:
+		_check_race_handoff(output)
+		return
 	if _deadline_reached():
 		_expire(output)
 		return
-	var metadata: Dictionary = {}
-	if _in_fallback:
-		metadata = { "action": &"timed_out", "fallback": completion.get_debug_snapshot() }
-	output.settle_from(
-		_source,
-		metadata,
-		true,
-		not _in_fallback
-	)
+	_forward_source(output)
 
 
 # --- 内部类 ---

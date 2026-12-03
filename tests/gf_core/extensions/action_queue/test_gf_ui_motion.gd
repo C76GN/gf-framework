@@ -2176,6 +2176,28 @@ func test_freeing_completed_outgoing_target_on_arrival_keeps_new_page_track() ->
 	assert_eq(page.position, Vector2.ZERO)
 
 
+func test_move_action_can_naturally_release_a_popped_panel() -> void:
+	var ui: GFUIUtility = GFUIUtility.new()
+	ui.init()
+	await get_tree().process_frame
+	var page: Control = Control.new()
+	ui.push_panel_instance(page, _ROUTE_LAYER)
+	var move: GFMoveTweenAction = GFMoveTweenAction.new(
+		page,
+		Vector2(100, 0),
+		0.05
+	)
+	var execution: GFActionExecution = move.execute()
+	GFUIUtility.retain_panel_for_presentation(page, execution)
+	ui.pop_panel(_ROUTE_LAYER, true)
+	assert_true(page.is_inside_tree())
+	await wait_until(execution.is_completed, 0.6)
+	assert_true(execution.is_successful())
+	await get_tree().process_frame
+	assert_false(is_instance_valid(page))
+	ui.dispose()
+
+
 func test_reopening_a_retained_panel_invalidates_its_pending_exit() -> void:
 	var ui: GFUIUtility = GFUIUtility.new()
 	var router: GFUIRouterUtility = GFUIRouterUtility.new()

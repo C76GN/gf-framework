@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFAction" path="addons/gf/extensions/action_queue/core/gf_action.gd" module="extensions/action_queue" extends="RefCounted" classDigest="fa883f22bef74af13f05d6106261e050f9e8ecb2861ac4643184426f9553f3a7">
+<class name="GFAction" path="addons/gf/extensions/action_queue/core/gf_action.gd" module="extensions/action_queue" extends="RefCounted" classDigest="3fe4d65a944cc1d3df6693cf1dcb62c4778d948a908967e298164a7817f0b78b">
 	<description>GFAction: 动作队列常用工厂。
 提供轻量、静态的动作创建入口，让项目用更少样板组合 ActionQueue。
 它只创建通用动作，不隐含任何项目业务流程。</description>
@@ -39,7 +39,7 @@
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">actions: 子动作列表。</tag>
-				<tag name="param">remaining_owner: 明确接管未完成分支的作用域，省略时请求取消。</tag>
+				<tag name="param">remaining_owner: 明确接管未完成分支的作用域。普通等待步骤须等其余落败分支交还写入权，才启动后继动作。</tag>
 				<tag name="param">policy: 等首个有效终态或首个成功的组级规则。</tag>
 				<tag name="param">no_eligible_branch_policy: 输入为空或所有分支都不适用时，默认跳过，可显式选择失败。</tag>
 				<tag name="return">并行动作组。</tag>

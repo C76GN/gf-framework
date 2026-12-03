@@ -766,7 +766,7 @@ func pop_panel(layer: int = Layer.POPUP, do_free: bool = true) -> void:
 static func retain_panel_for_presentation(panel: Control, released: GFAsyncCompletion) -> void:
 ```
 
-登记本次表现对页面的使用。逻辑导航可以继续，物理退场等待所有绑定归还。
+登记本次表现对页面的使用。逻辑导航可以继续，物理退场等待所有绑定归还。 页面退出逻辑栈后屏蔽输入，仍按原有处理模式运行绑定到页面的 Tween 和帧回调。
 
 参数：
 

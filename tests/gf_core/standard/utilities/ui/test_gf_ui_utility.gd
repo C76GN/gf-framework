@@ -198,6 +198,238 @@ func after_each() -> void:
 	await get_tree().process_frame
 
 
+func test_retained_panel_runs_its_bound_tween_and_releases_itself() -> void:
+	var panel: Control = Control.new()
+	var layer: int = GFUIUtility.Layer.POPUP
+	_ui_utility.push_panel_instance(panel, layer)
+	var released: GFAsyncCompletion = GFAsyncCompletion.new()
+	var tween: Tween = panel.create_tween()
+	var _move: PropertyTweener = tween.tween_property(
+		panel,
+		^"position:x",
+		100.0,
+		0.04
+	)
+	var _done: CallbackTweener = tween.tween_callback(released.succeed)
+	GFUIUtility.retain_panel_for_presentation(panel, released)
+	_ui_utility.pop_panel(layer, false)
+	assert_null(_ui_utility.get_top_panel(layer))
+	assert_true(panel.is_inside_tree())
+	assert_eq(
+		panel.get_mouse_filter_with_override(),
+		Control.MOUSE_FILTER_IGNORE
+	)
+	await wait_until(released.is_completed, 0.4)
+	assert_true(released.is_successful())
+	assert_eq(panel.position.x, 100.0)
+	assert_false(panel.is_inside_tree())
+	tween.kill()
+	if released.is_pending():
+		var _cleanup: bool = released.cancel()
+	panel.free()
+
+
+func test_retained_panel_blocks_existing_and_new_input_until_the_nodes_are_reused() -> void:
+	var layer: int = GFUIUtility.Layer.POPUP
+	var active: Control = Control.new()
+	var outgoing: Control = Control.new()
+	var raw: RetainedInputProbe = RetainedInputProbe.new()
+	raw.process_mode = Node.PROCESS_MODE_ALWAYS
+	var interposed: Node = Node.new()
+	var button: Button = Button.new()
+	button.focus_mode = Control.FOCUS_ALL
+	interposed.add_child(button)
+	outgoing.add_child(raw)
+	outgoing.add_child(interposed)
+	var pickable: Area2D = Area2D.new()
+	outgoing.add_child(pickable)
+	_ui_utility.push_panel_instance(active, layer)
+	_ui_utility.push_panel_instance(outgoing, layer)
+	raw.set_process_unhandled_input(false)
+	var released: GFAsyncCompletion = GFAsyncCompletion.new()
+	GFUIUtility.retain_panel_for_presentation(outgoing, released)
+	_ui_utility.pop_panel(layer, false)
+	var newcomer: RetainedInputProbe = RetainedInputProbe.new()
+	outgoing.add_child(newcomer)
+	var receiver: RetainedInputProbe = RetainedInputProbe.new()
+	active.add_child(receiver)
+	var event: InputEventKey = InputEventKey.new()
+	event.keycode = KEY_F9
+	event.pressed = true
+	active.get_viewport().push_input(event, true)
+	assert_gt(receiver.seen, 0)
+	assert_eq(raw.seen, 0)
+	assert_eq(newcomer.seen, 0)
+	assert_eq(raw.process_mode, Node.PROCESS_MODE_ALWAYS)
+	assert_true(raw.can_process())
+	assert_false(raw.is_processing_shortcut_input())
+	assert_false(newcomer.is_processing_unhandled_key_input())
+	assert_eq(
+		button.get_mouse_filter_with_override(),
+		Control.MOUSE_FILTER_IGNORE
+	)
+	assert_eq(
+		button.get_focus_mode_with_override(),
+		Control.FOCUS_NONE
+	)
+	assert_false(pickable.input_pickable)
+	newcomer.reparent(active)
+	active.get_viewport().push_input(event, true)
+	assert_gt(newcomer.seen, 0)
+	_ui_utility.push_panel_instance(outgoing, layer)
+	assert_true(raw.is_processing_input())
+	assert_true(raw.is_processing_shortcut_input())
+	assert_false(raw.is_processing_unhandled_input())
+	assert_true(raw.is_processing_unhandled_key_input())
+	assert_eq(
+		button.get_focus_mode_with_override(),
+		Control.FOCUS_ALL
+	)
+	assert_true(pickable.input_pickable)
+	assert_true(released.succeed())
+	assert_true(outgoing.is_inside_tree())
+
+
+func test_reopening_during_focus_exit_restores_the_retained_panels_input() -> void:
+	var layer: int = GFUIUtility.Layer.POPUP
+	var outgoing: Control = Control.new()
+	var button: Button = Button.new()
+	button.focus_mode = Control.FOCUS_ALL
+	outgoing.add_child(button)
+	var raw: RetainedInputProbe = RetainedInputProbe.new()
+	outgoing.add_child(raw)
+	_ui_utility.push_panel_instance(outgoing, layer)
+	button.grab_focus()
+	var released: GFAsyncCompletion = GFAsyncCompletion.new()
+	GFUIUtility.retain_panel_for_presentation(outgoing, released)
+	var closes: Array[Node] = []
+	var record_close: Callable = func(panel: Node, _layer: int) -> void:
+		closes.append(panel)
+	var _closed: int = _ui_utility.panel_closed.connect(record_close)
+	var options: Dictionary = {
+		"mode": GFUIUtility.PanelMode.MODAL,
+		"metadata": { "revision": 2 },
+	}
+	var reopen: Callable = _ui_utility.push_panel_instance_with_options.bind(
+		outgoing,
+		layer,
+		options
+	)
+	var _reopen: int = button.focus_exited.connect(reopen, CONNECT_ONE_SHOT)
+	_ui_utility.pop_panel(layer, false)
+	assert_same(
+		_ui_utility.get_top_panel(layer),
+		outgoing
+	)
+	assert_eq(
+		button.get_focus_mode_with_override(),
+		Control.FOCUS_ALL
+	)
+	assert_ne(
+		button.get_mouse_filter_with_override(),
+		Control.MOUSE_FILTER_IGNORE
+	)
+	assert_true(raw.is_processing_input())
+	assert_same(
+		outgoing.get_viewport().gui_get_focus_owner(),
+		button
+	)
+	assert_true(_ui_utility.is_panel_modal(outgoing))
+	var metadata: Dictionary = GFVariantData.get_option_dictionary(
+		_ui_utility.get_panel_options(outgoing),
+		"metadata"
+	)
+	assert_eq(
+		GFVariantData.get_option_int(metadata, "revision"),
+		2
+	)
+	assert_eq(closes, [])
+	assert_true(released.succeed())
+	assert_true(outgoing.is_inside_tree())
+
+
+func test_retained_buttons_keep_shortcuts_and_ready_focus_rules_on_reparent() -> void:
+	var active: Control = Control.new()
+	var outgoing: Control = Control.new()
+	_ui_utility.push_panel_instance(active)
+	_ui_utility.push_panel_instance(outgoing)
+	var released: GFAsyncCompletion = GFAsyncCompletion.new()
+	GFUIUtility.retain_panel_for_presentation(outgoing, released)
+	_ui_utility.pop_panel(GFUIUtility.Layer.POPUP, false)
+	var button: ReadyInputButton = ReadyInputButton.new()
+	outgoing.add_child(button)
+	var disabled: ReadyInputButton = ReadyInputButton.new()
+	disabled.enable_on_ready = false
+	disabled.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_ENABLED
+	disabled.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_ENABLED
+	disabled.set_process_input(true)
+	outgoing.add_child(disabled)
+	disabled.reparent(active)
+	assert_eq(disabled.focus_behavior_recursive, Control.FOCUS_BEHAVIOR_DISABLED)
+	assert_eq(disabled.mouse_behavior_recursive, Control.MOUSE_BEHAVIOR_DISABLED)
+	assert_false(disabled.is_processing_input())
+	var press: InputEventKey = InputEventKey.new()
+	press.keycode = KEY_F9
+	press.pressed = true
+	var release: InputEventKey = press.duplicate() as InputEventKey
+	release.pressed = false
+	var shortcut: Shortcut = Shortcut.new()
+	shortcut.events = [press]
+	button.shortcut = shortcut
+	watch_signals(button)
+	active.get_viewport().push_input(press, true)
+	active.get_viewport().push_input(release, true)
+	assert_signal_not_emitted(button, "pressed")
+	assert_eq(
+		button.get_focus_mode_with_override(),
+		Control.FOCUS_NONE
+	)
+	active.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
+	active.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
+	button.reparent(active)
+	assert_null(button.get_shortcut_context())
+	assert_eq(button.focus_behavior_recursive, Control.FOCUS_BEHAVIOR_ENABLED)
+	assert_eq(button.mouse_behavior_recursive, Control.MOUSE_BEHAVIOR_ENABLED)
+	active.get_viewport().push_input(press, true)
+	active.get_viewport().push_input(release, true)
+	assert_signal_emit_count(
+		button,
+		"pressed",
+		1
+	)
+	assert_true(released.succeed())
+	outgoing.free()
+
+
+class ReadyInputButton extends Button:
+	var enable_on_ready: bool = true
+
+	func _ready() -> void:
+		focus_behavior_recursive = Control.FOCUS_BEHAVIOR_ENABLED if enable_on_ready else Control.FOCUS_BEHAVIOR_DISABLED
+		mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_ENABLED if enable_on_ready else Control.MOUSE_BEHAVIOR_DISABLED
+		set_process_input(enable_on_ready)
+
+
+class RetainedInputProbe extends Node:
+	var seen: int = 0
+
+	func _input(event: InputEvent) -> void:
+		if event is InputEventKey:
+			seen += 1
+
+
+	func _shortcut_input(_event: InputEvent) -> void:
+		pass
+
+
+	func _unhandled_input(_event: InputEvent) -> void:
+		pass
+
+
+	func _unhandled_key_input(_event: InputEvent) -> void:
+		pass
+
+
 func test_other_ui_cannot_detach_panel_before_its_binding_returns() -> void:
 	var other: GFUIUtility = GFUIUtility.new()
 	other.init()

@@ -317,7 +317,9 @@ func _drive() -> void:
 		var child: GFActionExecution = _PROTOCOL.start(
 			action,
 			_architecture,
-			_is_active
+			_is_active,
+			false,
+			not _parallel
 		)
 		group_result.end_writer_start(child)
 		if not _is_active():
@@ -411,13 +413,20 @@ func _finish_race() -> void:
 		)
 
 
-## 先锁定结论再释放或移交未结束分支。
+## 锁定组结论和写入交接，再向其余分支移交或请求取消。
 ## [br]
 ## @api private
 func _end(winner: GFActionExecution, inherit_order: bool = false) -> void:
 	if _closed:
 		return
 	_closed = true
+	var output: GFActionExecution = _output()
+	if output != null and _parallel:
+		output.lock_parallel_handoff(
+			winner,
+			_policy != GFVisualActionGroup.ParallelCompletionPolicy.WAIT_FOR_ALL,
+			inherit_order
+		)
 	for child: GFActionExecution in _active.keys():
 		if child.completed.is_connected(_on_child_completed):
 			child.completed.disconnect(_on_child_completed)
@@ -425,7 +434,6 @@ func _end(winner: GFActionExecution, inherit_order: bool = false) -> void:
 			child.request_cancel(&"group_finished")
 	_active.clear()
 
-	var output: GFActionExecution = _output()
 	if output != null:
 		output.settle_from(
 			winner,

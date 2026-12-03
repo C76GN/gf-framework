@@ -108,7 +108,7 @@ static func race( actions: Array, remaining_owner: GFActionExecutionOwner = null
 | 名称 | 说明 |
 |---|---|
 | `actions` | 子动作列表。 |
-| `remaining_owner` | 明确接管未完成分支的作用域，省略时请求取消。 |
+| `remaining_owner` | 明确接管未完成分支的作用域。普通等待步骤须等其余落败分支交还写入权，才启动后继动作。 |
 | `policy` | 等首个有效终态或首个成功的组级规则。 |
 | `no_eligible_branch_policy` | 输入为空或所有分支都不适用时，默认跳过，可显式选择失败。 |
 

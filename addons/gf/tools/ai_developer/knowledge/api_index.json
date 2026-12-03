@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "34149e981e8ea6e63ce9a290d183ee4f5ce3ddb862dc21b5b4dcea2c30f1df0e",
+  "source_digest": "867314733c6cbbc3423aea418392a390a56b2797ea31f82793ad8bdddb3d9089",
   "class_count": 949,
   "autoload_count": 1,
   "package_count": 63,
@@ -1539,7 +1539,7 @@
           "kind": "var",
           "name": "recovery_timeout_seconds",
           "signature": "var recovery_timeout_seconds: float = 30.0",
-          "summary": "确认写权限移交与执行兜底共用的有限等待秒数。",
+          "summary": "普通等待步骤须使用有限正数，默认 30 秒。竞速锁定赢家后用于停写交接。主动作超时时，停写和执行兜底共用这份预算。",
           "visibility": "public"
         },
         {
@@ -105440,7 +105440,7 @@
           "kind": "var",
           "name": "remaining_owner",
           "signature": "var remaining_owner: GFActionExecutionOwner",
-          "summary": "显式接管竞速剩余分支的所有者。省略时组合请求取消剩余执行。",
+          "summary": "显式接管竞速剩余分支的所有者。串行后继可与已接管的分支独立运行；其余落败分支收到取消请求并须交还写入权。",
           "visibility": "public"
         },
         {

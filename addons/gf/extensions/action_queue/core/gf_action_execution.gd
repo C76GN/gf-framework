@@ -77,6 +77,16 @@ var _writes_stopped_usec: int = -1
 ## @api private
 var _writers: Array[GFActionExecution] = []
 
+## 本分支由显式所有者接管的时刻。物理停写检查仍包含已移交的写入者。
+## [br]
+## @api private
+var _transferred_usec: int = -1
+
+## 竞速赢家已经选定后，串行步骤使用的停写交接。
+## [br]
+## @api private
+var _race_handoff: _RaceHandoff
+
 ## 当前正在委托的控制操作，防止动作钩子反调同一操作。
 ## [br]
 ## @api private
@@ -378,21 +388,24 @@ func is_cancellation_requested() -> bool:
 ## [br]
 ## @layer extensions/action_queue
 ## [br]
-## @return 已停写时返回微秒时间戳，仍有写入权时返回 -1。
-func get_writes_stopped_ticks_usec() -> int:
+## @param owned_only: 计算竞速交接时允许已实际接管的分支独立继续。
+## [br]
+## @return 已停写或按要求完成交接时的微秒时间戳，仍有写入权时返回 -1。
+func get_writes_stopped_ticks_usec(owned_only: bool = false) -> int:
+	var transferred: int = _transferred_usec if owned_only else -1
 	if _starting_writer:
-		return -1
+		return transferred
 	var stopped: int = _writes_stopped_usec
 	if stopped < 0:
 		if not is_completed():
-			return -1
+			return transferred
 		stopped = get_completed_ticks_usec()
 	for writer: GFActionExecution in _writers:
-		var child_stopped: int = writer.get_writes_stopped_ticks_usec()
+		var child_stopped: int = writer.get_writes_stopped_ticks_usec(owned_only)
 		if child_stopped < 0:
-			return -1
+			return transferred
 		stopped = maxi(stopped, child_stopped)
-	return stopped
+	return mini(stopped, transferred) if transferred >= 0 else stopped
 
 
 ## 读取本次结果实际提交的时间，供外层步骤核对截止时间。
@@ -493,6 +506,10 @@ func begin_writer_start() -> void:
 ## @param writer: 刚刚从子动作启动入口返回的执行。
 func end_writer_start(writer: GFActionExecution) -> void:
 	track_writer(writer)
+	if _race_handoff != null and _race_handoff._start_returned_usec < 0:
+		if writer != null and writer.get_writes_stopped_ticks_usec(true) < 0:
+			_race_handoff._writers.append(writer)
+		_race_handoff._start_returned_usec = Time.get_ticks_usec()
 	_starting_writer = false
 	if has_stopped_writing():
 		_writes_stopped_usec = Time.get_ticks_usec()
@@ -526,6 +543,8 @@ func settle_from(
 		or not source.is_completed()
 	):
 		return
+	if _race_handoff == null:
+		_race_handoff = source._race_handoff
 	_inapplicable = forward_applicability and source.was_inapplicable()
 	if inherit_order:
 		_commit_order = source._commit_order
@@ -547,6 +566,55 @@ func settle_from(
 			source.get_error(),
 			details
 		)
+
+
+## 在并行组自然结算时捕获串行后继需要等待的写入。竞速保留落败分支，等待全部的组合汇集子竞速的交接。
+## [br]
+## @api layer_internal
+## [br]
+## @layer extensions/action_queue
+## [br]
+## @param outcome: 即将发布的组结果。
+## [br]
+## @param racing: 是否需要取消或移交落败分支。
+## [br]
+## @param inherit_order: 是否以获选分支的真实提交时间裁决主动作时限。
+func lock_parallel_handoff(
+	outcome: GFActionExecution,
+	racing: bool,
+	inherit_order: bool
+) -> void:
+	var handoff: _RaceHandoff = null
+	var locked: int = Time.get_ticks_usec()
+	if racing and _starting_writer:
+		handoff = _RaceHandoff.new()
+		handoff._start_returned_usec = -1
+	for writer: GFActionExecution in _writers:
+		if writer.get_writes_stopped_ticks_usec(true) >= 0:
+			continue
+		if (
+			racing
+			and (
+				writer != outcome
+				or not outcome.is_successful()
+			)
+		):
+			if handoff == null:
+				handoff = _RaceHandoff.new()
+			handoff._writers.append(writer)
+		elif not racing and writer._race_handoff != null:
+			if handoff == null:
+				handoff = _RaceHandoff.new()
+			handoff._nested.append(writer._race_handoff)
+	if outcome._race_handoff != null:
+		if handoff == null:
+			handoff = _RaceHandoff.new()
+		if not handoff._nested.has(outcome._race_handoff):
+			handoff._nested.append(outcome._race_handoff)
+	if handoff != null:
+		handoff._locked_usec = locked
+		handoff._winner_ticks_usec = outcome.get_effective_completion_ticks_usec() if inherit_order else locked
+		_race_handoff = handoff
 
 
 ## 将子执行的写入生命周期纳入本编排的接管检查。
@@ -682,3 +750,71 @@ func _control(operation: StringName, reason: StringName = &"") -> void:
 ## @api private
 func _on_tree_exiting() -> void:
 	request_cancel(&"target_left_tree")
+
+
+# --- 内部类 ---
+
+## 一次竞速的串行交接。赢家对外提交后，仍可独立核查最后一个落败写入者。
+## [br]
+## @api private
+class _RaceHandoff extends RefCounted:
+
+
+	# --- 私有变量 ---
+
+	## 向落败分支发出控制请求之前锁定赢家的时刻。
+	## [br]
+	## @api private
+	var _locked_usec: int
+
+	## 启动中取消时登记本次启动返回的时刻，负值表示尚未收到分支句柄。
+	## [br]
+	## @api private
+	var _start_returned_usec: int = 0
+
+	## 赢家原始提交时刻，用于主动作时限。
+	## [br]
+	## @api private
+	var _winner_ticks_usec: int
+
+	## 在组结算时仍须交还写入权的分支。
+	## [br]
+	## @api private
+	var _writers: Array[GFActionExecution] = []
+
+	## 并行结果可能包含多个仍待交接的子竞速。
+	## [br]
+	## @api private
+	var _nested: Array[_RaceHandoff] = []
+
+	## 所有未移交分支都停写后缓存最后一次确认时间。
+	## [br]
+	## @api private
+	var _stopped_usec: int = -1
+
+
+	# --- 私有/辅助方法 ---
+
+	## 查询实际停写或接管时刻，仍有任一分支可写时返回 -1。
+	## [br]
+	## @api private
+	func _stopped_ticks_usec() -> int:
+		if _stopped_usec >= 0:
+			return _stopped_usec
+		if _start_returned_usec < 0:
+			return -1
+		var stopped: int = maxi(_locked_usec, _start_returned_usec)
+		for handoff: _RaceHandoff in _nested:
+			var nested_stop: int = handoff._stopped_ticks_usec()
+			if nested_stop < 0:
+				return -1
+			stopped = maxi(stopped, nested_stop)
+		for writer: GFActionExecution in _writers:
+			var ack: int = writer.get_writes_stopped_ticks_usec(true)
+			if ack < 0:
+				return -1
+			stopped = maxi(stopped, ack)
+		_stopped_usec = stopped
+		_writers.clear()
+		_nested.clear()
+		return stopped

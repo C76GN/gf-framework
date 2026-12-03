@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFVisualActionGroup" path="addons/gf/extensions/action_queue/actions/gf_visual_action_group.gd" module="extensions/action_queue" extends="GFVisualAction" classDigest="8d768fd281ca186e0f71afab41993fa7cf69d259505e3c8cd9b9e602310752ed">
+<class name="GFVisualActionGroup" path="addons/gf/extensions/action_queue/actions/gf_visual_action_group.gd" module="extensions/action_queue" extends="GFVisualAction" classDigest="bd24fd3dc1c8696e989b0949a70512e7eba19988bf832d51d056ba7acea0465d">
 	<description>GFVisualActionGroup: 动作组复合节点 (Composite Pattern)
 继承自 GFVisualAction。允许将一组子动作打包，按并行（全部一起发出并按策略等待）
 或顺序（逐个执行并等待各自完成）两种模式执行。
@@ -78,7 +78,7 @@
 		</member>
 		<member kind="property" name="remaining_owner">
 			<signature>var remaining_owner: GFActionExecutionOwner</signature>
-			<description>显式接管竞速剩余分支的所有者。省略时组合请求取消剩余执行。</description>
+			<description>显式接管竞速剩余分支的所有者。串行后继可与已接管的分支独立运行；其余落败分支收到取消请求并须交还写入权。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="since">unreleased</tag>

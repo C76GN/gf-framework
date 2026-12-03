@@ -44,6 +44,8 @@ static func allows_advance(execution: GFActionExecution) -> bool:
 static func adopt_remaining(execution: GFActionExecution, owner: GFActionExecutionOwner) -> bool:
 	if owner == null or not owner.adopt(execution):
 		return false
+	if execution.is_pending():
+		execution._transferred_usec = Time.get_ticks_usec()
 	if execution is _STEP_RUN._WaitResult:
 		var wait_result: _STEP_RUN._WaitResult = execution
 		wait_result._active = owner.is_open
@@ -104,12 +106,15 @@ static func capture_step(step: GFActionStep) -> GFActionStep:
 ## [br]
 ## @param injected: 是否已经为该动作注入本轮架构。
 ## [br]
+## @param wait_for_handoff: 串行步骤等待未移交的落败分支停写；竞速分支立即参与裁决。
+## [br]
 ## @return 本次执行的句柄，启动失败时含原因。
 static func start(
 	definition: Object,
 	architecture: GFArchitecture,
 	active: Callable = Callable(),
-	injected: bool = false
+	injected: bool = false,
+	wait_for_handoff: bool = true
 ) -> GFActionExecution:
 	var step: GFActionStep = null
 	var action: Object = definition
@@ -127,7 +132,13 @@ static func start(
 		if step.timeout_policy == GFActionStep.TimeoutPolicy.FALLBACK:
 			if not is_action_valid(step.fallback_action) or step.fallback_action is GFActionStep:
 				return GFActionExecution.failure("invalid_fallback")
-		if step.timeout_policy != GFActionStep.TimeoutPolicy.STOP:
+		if (
+			step.timeout_policy != GFActionStep.TimeoutPolicy.STOP
+			or (
+				wait_for_handoff
+				and step.advance_policy == GFActionStep.AdvancePolicy.WAIT_FOR_COMPLETION
+			)
+		):
 			if not is_finite(step.recovery_timeout_seconds) or step.recovery_timeout_seconds <= 0.0:
 				return GFActionExecution.failure("invalid_recovery_timeout")
 		if step.advance_policy == GFActionStep.AdvancePolicy.CONTINUE_AFTER_START:
@@ -149,7 +160,14 @@ static func start(
 	if destination != null and not destination.is_open():
 		source.request_cancel(&"owner_closed")
 		return GFActionExecution.failure("owner_closed")
-	if source.is_completed():
+	if (
+		source.is_completed()
+		and (
+			destination != null
+			or not wait_for_handoff
+			or source._race_handoff == null
+		)
+	):
 		return source
 	if destination != null:
 		if not destination.adopt(source):
@@ -160,7 +178,8 @@ static func start(
 		source,
 		step,
 		architecture,
-		active
+		active,
+		wait_for_handoff
 	)
 
 
