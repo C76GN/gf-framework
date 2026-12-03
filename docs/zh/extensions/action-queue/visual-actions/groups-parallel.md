@@ -30,7 +30,26 @@ queue.enqueue(group)
 
 `GFAction.race([a, b])` 默认等首个终态，并请求取消剩余分支。若项目需要让这些分支继续，传入页面或服务持有的 `GFActionExecutionOwner`，例如 `GFAction.race([a, b], owner)`，在该生命周期结束时调用 `owner.close()`。
 
-动作组在 `execute()` 开始时冻结本轮动作列表；执行期间修改 `actions` 只影响下一轮。并行计划若包含同一个动作实例两次，会在任何子动作产生副作用前整体拒绝；需要两条并行分支时，应创建两个彼此独立的动作实例。
+## 无可执行分支
+
+候选列表为空，或所有候选都因前置条件被跳过时，由 `NoEligibleBranchPolicy` 决定竞速结果。
+
+| 策略 | 本次执行的结果 | 普通队列如何继续 |
+| --- | --- | --- |
+| `SKIP`（默认） | `was_inapplicable()` 为真，跳过原因为 `no_eligible_branch` | 执行后续步骤 |
+| `FAIL` | `is_failed()` 为真，错误为 `no_eligible_branch` | 停止并清空后续步骤 |
+
+例如页面至少需要播放一个入场动作时，可以要求竞速报告失败。
+
+```gdscript
+var entrance := GFAction.race([slide, fade])
+entrance.no_eligible_branch_policy = GFVisualActionGroup.NoEligibleBranchPolicy.FAIL
+queue.enqueue(entrance)
+```
+
+嵌套时，外层竞速忽略内层的 `SKIP`，继续等待有效分支。内层的 `FAIL` 是一个失败结果，外层 `FIRST_COMPLETED` 可以采用它，`FIRST_SUCCESS` 仍可等待其他分支成功。已启动动作发生的失败、取消或超时按各步骤的完成和恢复策略处理。顺序组和等待全部的并行组沿用原有完成规则。
+
+动作组在 `execute()` 开始时冻结本轮动作列表与策略。执行期间修改候选或策略只影响下一轮。并行计划若包含同一个动作实例两次，会在任何子动作产生副作用前整体拒绝；需要两条并行分支时，应创建两个彼此独立的动作实例。
 
 子动作的回调可以同步取消组或决定竞速结果。旧组结束后停止启动后续分支，也停止向剩余分支传播暂停、恢复和强制完成。已移交的分支由新所有者控制，已收到取消请求的分支可继续完成停写清理。
 

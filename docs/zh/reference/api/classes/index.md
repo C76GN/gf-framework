@@ -8,7 +8,7 @@
 |---|---:|---:|---|
 | Kernel | 80 | 1160 | [Kernel](#module-kernel) |
 | Standard | 520 | 7951 | [Standard](#module-standard) |
-| Action Queue | 33 | 333 | [Action Queue](#module-extensions-action_queue) |
+| Action Queue | 33 | 336 | [Action Queue](#module-extensions-action_queue) |
 | Asset Metadata | 4 | 33 | [Asset Metadata](#module-extensions-asset_metadata) |
 | Behavior Tree | 23 | 101 | [Behavior Tree](#module-extensions-behavior_tree) |
 | Camera | 8 | 138 | [Camera](#module-extensions-camera) |
@@ -667,7 +667,7 @@
 | [`GFUIMotionTrack`](GFUIMotionTrack.md#gfuimotiontrack) | 资源定义 (`resource_definition`) | `Resource` | 13 | `addons/gf/extensions/action_queue/ui_motion/gf_ui_motion_track.gd` |
 | [`GFUIPropertyMotion`](GFUIPropertyMotion.md#gfuipropertymotion) | 资源定义 (`resource_definition`) | `GFUIMotionEffect` | 8 | `addons/gf/extensions/action_queue/ui_motion/gf_ui_property_motion.gd` |
 | [`GFUITweenMotion`](GFUITweenMotion.md#gfuitweenmotion) | 资源定义 (`resource_definition`) | `GFUIMotionEffect` | 4 | `addons/gf/extensions/action_queue/ui_motion/gf_ui_tween_motion.gd` |
-| [`GFActionExecution`](GFActionExecution.md#gfactionexecution) | 运行时句柄 (`runtime_handle`) | `GFAsyncCompletion` | 13 | `addons/gf/extensions/action_queue/core/gf_action_execution.gd` |
+| [`GFActionExecution`](GFActionExecution.md#gfactionexecution) | 运行时句柄 (`runtime_handle`) | `GFAsyncCompletion` | 14 | `addons/gf/extensions/action_queue/core/gf_action_execution.gd` |
 | [`GFAudioAction`](GFAudioAction.md#gfaudioaction) | 运行时句柄 (`runtime_handle`) | `GFVisualAction` | 5 | `addons/gf/extensions/action_queue/actions/gf_audio_action.gd` |
 | [`GFCallableAction`](GFCallableAction.md#gfcallableaction) | 运行时句柄 (`runtime_handle`) | `GFVisualAction` | 3 | `addons/gf/extensions/action_queue/actions/gf_callable_action.gd` |
 | [`GFConfiguredTweenAction`](GFConfiguredTweenAction.md#gfconfiguredtweenaction) | 运行时句柄 (`runtime_handle`) | `GFVisualAction` | 17 | `addons/gf/extensions/action_queue/actions/gf_configured_tween_action.gd` |
@@ -678,7 +678,7 @@
 | [`GFTweenPreviewRegistration`](GFTweenPreviewRegistration.md#gftweenpreviewregistration) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 2 | `addons/gf/extensions/action_queue/editor/gf_tween_preview_registration.gd` |
 | [`GFTweenReplacementScope`](GFTweenReplacementScope.md#gftweenreplacementscope) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 3 | `addons/gf/extensions/action_queue/tween/gf_tween_replacement_scope.gd` |
 | [`GFUIMotionBinding`](GFUIMotionBinding.md#gfuimotionbinding) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 4 | `addons/gf/extensions/action_queue/ui_motion/gf_ui_motion_binding.gd` |
-| [`GFVisualActionGroup`](GFVisualActionGroup.md#gfvisualactiongroup) | 运行时句柄 (`runtime_handle`) | `GFVisualAction` | 11 | `addons/gf/extensions/action_queue/actions/gf_visual_action_group.gd` |
+| [`GFVisualActionGroup`](GFVisualActionGroup.md#gfvisualactiongroup) | 运行时句柄 (`runtime_handle`) | `GFVisualAction` | 13 | `addons/gf/extensions/action_queue/actions/gf_visual_action_group.gd` |
 | [`GFWaitAction`](GFWaitAction.md#gfwaitaction) | 运行时句柄 (`runtime_handle`) | `GFVisualAction` | 11 | `addons/gf/extensions/action_queue/actions/gf_wait_action.gd` |
 | [`GFActionInterceptionResult`](GFActionInterceptionResult.md#gfactioninterceptionresult) | 值对象 (`value_object`) | `RefCounted` | 12 | `addons/gf/extensions/action_queue/core/gf_action_interception_result.gd` |
 | [`GFActionStep`](GFActionStep.md#gfactionstep) | 值对象 (`value_object`) | `RefCounted` | 11 | `addons/gf/extensions/action_queue/core/gf_action_step.gd` |

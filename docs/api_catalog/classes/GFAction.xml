@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFAction" path="addons/gf/extensions/action_queue/core/gf_action.gd" module="extensions/action_queue" extends="RefCounted" classDigest="93adaf9c4d90d6bee540e7bdb43c5512fb6c9ccb61f5c36080947e06009ce9e9">
+<class name="GFAction" path="addons/gf/extensions/action_queue/core/gf_action.gd" module="extensions/action_queue" extends="RefCounted" classDigest="fa883f22bef74af13f05d6106261e050f9e8ecb2861ac4643184426f9553f3a7">
 	<description>GFAction: 动作队列常用工厂。
 提供轻量、静态的动作创建入口，让项目用更少样板组合 ActionQueue。
 它只创建通用动作，不隐含任何项目业务流程。</description>
@@ -34,13 +34,14 @@
 			</tags>
 		</member>
 		<member kind="method" name="race">
-			<signature>static func race( actions: Array, remaining_owner: GFActionExecutionOwner = null, policy: GFVisualActionGroup.ParallelCompletionPolicy = GFVisualActionGroup.ParallelCompletionPolicy.FIRST_COMPLETED ) -&gt; GFVisualActionGroup:</signature>
+			<signature>static func race( actions: Array, remaining_owner: GFActionExecutionOwner = null, policy: GFVisualActionGroup.ParallelCompletionPolicy = GFVisualActionGroup.ParallelCompletionPolicy.FIRST_COMPLETED, no_eligible_branch_policy: GFVisualActionGroup.NoEligibleBranchPolicy = GFVisualActionGroup.NoEligibleBranchPolicy.SKIP ) -&gt; GFVisualActionGroup:</signature>
 			<description>创建任一子动作完成即结束的并行动作组。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">actions: 子动作列表。</tag>
 				<tag name="param">remaining_owner: 明确接管未完成分支的作用域，省略时请求取消。</tag>
-				<tag name="param">policy: 等首个终态或首个成功的组级规则。</tag>
+				<tag name="param">policy: 等首个有效终态或首个成功的组级规则。</tag>
+				<tag name="param">no_eligible_branch_policy: 输入为空或所有分支都不适用时，默认跳过，可显式选择失败。</tag>
 				<tag name="return">并行动作组。</tag>
 				<tag name="schema">actions: Array，元素为 GFVisualAction 或实现 execute() 协议的动作对象。</tag>
 				<tag name="since">4.2.0</tag>

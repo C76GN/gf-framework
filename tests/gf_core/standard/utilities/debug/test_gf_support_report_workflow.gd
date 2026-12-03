@@ -84,6 +84,149 @@ func test_workflow_queues_when_transport_is_missing_and_replays_later() -> void:
 
 
 ## 外部提交回执保留，但已释放工作流不能恢复计数或发布旧完成通知。
+func test_offline_replay_selects_the_current_consent_for_each_report() -> void:
+	var outbox: GFRequestOutboxUtility = _make_outbox()
+	var workflow: GFSupportReportWorkflow = GFSupportReportWorkflow.new().setup(
+		GFSupportReportUtility.new(),
+		outbox
+	)
+	var received: Array[String] = []
+	var connection: Dictionary = { "online": false }
+	var receiver: Callable = func(report: Dictionary, _options: Dictionary) -> Dictionary:
+		if connection["online"]:
+			received.append(str(report["report_id"]))
+			return { "ok": true }
+		return { "ok": false, "error": "offline" }
+	var grants: Dictionary[String, GFReportDeliveryGrant] = {}
+	for report_id: String in ["save", "replay"]:
+		var grant: GFReportDeliveryGrant = GFReportDeliveryGrant.new(
+			receiver,
+			&"support_report",
+			report_id
+		)
+		grants[report_id] = grant
+		var queued: Dictionary = workflow.submit_report(
+			report_id,
+			{
+				"report_id": report_id,
+				"transport": receiver,
+				"delivery_grant": grant,
+			}
+		)
+		assert_eq(
+			GFVariantData.get_option_string_name(queued, "status"),
+			&"queued"
+		)
+	connection["online"] = true
+	var _bound: GFSupportReportWorkflow = workflow.set_transport(receiver)
+	var missing: Dictionary = await workflow.replay_queued()
+	assert_eq(
+		GFVariantData.get_option_int(
+			missing,
+			"processed",
+			-1
+		),
+		0
+	)
+	assert_eq(
+		GFVariantData.get_option_int(
+			missing,
+			"skipped",
+			-1
+		),
+		2
+	)
+	assert_eq(received, [])
+	var select_grant: Callable = func(envelope: GFRequestEnvelope) -> bool:
+		if not workflow.handles_request(envelope):
+			return false
+		var current: GFReportDeliveryGrant = grants.get(envelope.delivery_id)
+		if current == null or not current.allows(
+			receiver,
+			&"support_report",
+			envelope.delivery_id
+		):
+			return false
+		var _selected: GFSupportReportWorkflow = workflow.set_transport(receiver, current)
+		return true
+	outbox.replay_filter = select_grant
+	grants["save"].revoke()
+	var partial: Dictionary = await workflow.replay_queued()
+	assert_eq(
+		GFVariantData.get_option_int(
+			partial,
+			"succeeded",
+			-1
+		),
+		1
+	)
+	assert_eq(
+		GFVariantData.get_option_int(
+			partial,
+			"skipped",
+			-1
+		),
+		1
+	)
+	assert_eq(
+		received,
+		["replay"]
+	)
+	assert_eq(
+		outbox.get_queue_size(),
+		1
+	)
+	var retained: GFRequestEnvelope = outbox.get_pending_requests()[0]
+	assert_eq(retained.delivery_id, "save")
+	assert_eq(retained.attempt_count, 0)
+	# 项目取得新的同意后，下一轮同时处理各有精确授权的两份报告。
+	grants["save"] = GFReportDeliveryGrant.new(
+		receiver,
+		&"support_report",
+		"save"
+	)
+	assert_eq(
+		GFVariantData.get_option_string_name(
+			workflow.queue_report({ "report_id": "controls" }),
+			"status"
+		),
+		&"queued"
+	)
+	grants["controls"] = GFReportDeliveryGrant.new(
+		receiver,
+		&"support_report",
+		"controls"
+	)
+	var delivered: Dictionary = await workflow.replay_queued()
+	assert_eq(
+		GFVariantData.get_option_int(
+			delivered,
+			"succeeded",
+			-1
+		),
+		2
+	)
+	assert_eq(
+		GFVariantData.get_option_int(
+			delivered,
+			"pending",
+			-1
+		),
+		0
+	)
+	assert_eq(
+		received,
+		[
+			"replay",
+			"save",
+			"controls",
+		]
+	)
+	outbox.replay_filter = Callable()
+	workflow.dispose()
+	outbox.dispose()
+
+
 func test_per_submission_grant_matches_the_actual_transport_and_leaves_the_default_available() -> void:
 	var calls: Array[String] = []
 	var original: Callable = func(_report: Dictionary, _options: Dictionary) -> Dictionary:

@@ -1088,6 +1088,63 @@ func test_inapplicable_live_action_leaves_other_ui_tracks_running() -> void:
 	)
 
 
+func test_ui_tracks_observe_the_no_eligible_branch_policy_of_a_nested_race() -> void:
+	for policy: GFVisualActionGroup.NoEligibleBranchPolicy in [GFVisualActionGroup.NoEligibleBranchPolicy.SKIP, GFVisualActionGroup.NoEligibleBranchPolicy.FAIL]:
+		var player: GFUIMotionPlayer = add_child_autofree(GFUIMotionPlayer.new())
+		var page: Control = add_child_autofree(Control.new())
+		var optional: InapplicableRaceEffect = InapplicableRaceEffect.new()
+		optional.policy = policy
+		var live: GFUIMotionTrack = GFUIMotionTrack.new()
+		live.effect = optional
+		var slide: GFUIMotionTrack = _slide(
+			&"incoming",
+			Vector2(30, 0),
+			GFUIMotionTrack.Clock.ENTER
+		)
+		var recipe: GFUIMotionRecipe = GFUIMotionRecipe.new()
+		recipe.enter_seconds = 5.0
+		recipe.tracks = [live, slide]
+		watch_signals(player)
+		assert_eq(
+			player.play(
+				recipe,
+				{ &"incoming": page }
+			),
+			OK
+		)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		if policy == GFVisualActionGroup.NoEligibleBranchPolicy.SKIP:
+			assert_true(player.is_active())
+			player.finish()
+			assert_signal_emitted_with_parameters(
+				player,
+				"ended",
+				[GFUIMotionBinding.EndReason.FINISHED]
+			)
+		else:
+			assert_false(player.is_active())
+			assert_signal_emitted_with_parameters(
+				player,
+				"ended",
+				[GFUIMotionBinding.EndReason.CANCELLED]
+			)
+		assert_eq(page.position, Vector2.ZERO)
+		assert_eq(optional.events, [])
+
+
+class InapplicableRaceEffect extends _LIVE_EFFECT:
+	var policy: GFVisualActionGroup.NoEligibleBranchPolicy
+
+	func bind_target(target: Object, inputs: Dictionary) -> GFUIMotionBinding:
+		applicable = false
+		var binding: GFUIMotionBinding = super.bind_target(target, inputs)
+		var group: GFVisualActionGroup = GFAction.race([binding.action])
+		group.no_eligible_branch_policy = policy
+		binding.action = group
+		return binding
+
+
 func test_started_ui_action_cancelling_with_skip_reason_rolls_back_the_session() -> void:
 	var player: GFUIMotionPlayer = add_child_autofree(GFUIMotionPlayer.new())
 	var page: Control = add_child_autofree(Control.new())

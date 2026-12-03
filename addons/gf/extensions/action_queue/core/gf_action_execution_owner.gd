@@ -68,7 +68,7 @@ func adopt(execution: GFActionExecution) -> bool:
 func close(reason: StringName = &"owner_closed") -> void:
 	_closed = true
 	for execution: GFActionExecution in _executions.keys():
-		execution.retire(reason)
+		execution.request_cancel(reason)
 
 
 ## 查询仍由本作用域持有的执行数量。

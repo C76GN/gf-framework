@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "e0807b9e20c714ebd84aab7a433e2e0c11f3a47ebfa0ff9d124c680a12f80389",
+  "source_digest": "34149e981e8ea6e63ce9a290d183ee4f5ce3ddb862dc21b5b4dcea2c30f1df0e",
   "class_count": 949,
   "autoload_count": 1,
   "package_count": 63,
@@ -774,7 +774,7 @@
         {
           "kind": "func",
           "name": "race",
-          "signature": "static func race( actions: Array, remaining_owner: GFActionExecutionOwner = null, policy: GFVisualActionGroup.ParallelCompletionPolicy = GFVisualActionGroup.ParallelCompletionPolicy.FIRST_COMPLETED ) -> GFVisualActionGroup",
+          "signature": "static func race( actions: Array, remaining_owner: GFActionExecutionOwner = null, policy: GFVisualActionGroup.ParallelCompletionPolicy = GFVisualActionGroup.ParallelCompletionPolicy.FIRST_COMPLETED, no_eligible_branch_policy: GFVisualActionGroup.NoEligibleBranchPolicy = GFVisualActionGroup.NoEligibleBranchPolicy.SKIP ) -> GFVisualActionGroup",
           "summary": "创建任一子动作完成即结束的并行动作组。",
           "visibility": "public"
         },
@@ -968,6 +968,13 @@
         },
         {
           "kind": "func",
+          "name": "was_inapplicable",
+          "signature": "func was_inapplicable() -> bool",
+          "summary": "查询本次执行是否因前置条件或无可执行分支而跳过。执行中取消和超时有各自的结果。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "success",
           "signature": "static func success() -> GFActionExecution",
           "summary": "创建当场成功的执行结果。",
@@ -984,7 +991,7 @@
           "kind": "func",
           "name": "request_cancel",
           "signature": "func request_cancel(reason: StringName = &\"cancelled\", _request_metadata: Dictionary = {}) -> void",
-          "summary": "请求停止本次执行，生产者停止写入后应确认取消。",
+          "summary": "请求生产者停止本次执行。即使请求方已释放句柄，框架也会保管本次执行，直到它和已登记的子执行都已停写。",
           "visibility": "public"
         },
         {
@@ -1012,7 +1019,7 @@
           "kind": "func",
           "name": "confirm_writes_stopped",
           "signature": "func confirm_writes_stopped() -> void",
-          "summary": "生产者确认本次执行已永久放弃对目标的写权限。",
+          "summary": "生产者确认自己已永久放弃对目标的写权限。已登记的子执行须各自确认停写或提交终态。",
           "visibility": "public"
         },
         {
@@ -105395,6 +105402,13 @@
           "visibility": "public"
         },
         {
+          "kind": "enum",
+          "name": "NoEligibleBranchPolicy",
+          "signature": "enum NoEligibleBranchPolicy {\n\t## 以未参与执行的跳过结算，普通队列继续。\n\tSKIP,\n\t## 报告 no_eligible_branch 失败，交给外层编排处理。\n\tFAIL,\n}",
+          "summary": "竞速没有可执行分支时的结果，适用于 FIRST_COMPLETED 和 FIRST_SUCCESS。",
+          "visibility": "public"
+        },
+        {
           "kind": "var",
           "name": "actions",
           "signature": "var actions: Array[Object] = []",
@@ -105417,6 +105431,13 @@
         },
         {
           "kind": "var",
+          "name": "no_eligible_branch_policy",
+          "signature": "var no_eligible_branch_policy: NoEligibleBranchPolicy = NoEligibleBranchPolicy.SKIP",
+          "summary": "竞速输入为空或所有候选都不适用时的处理方式。本轮启动时捕获该设置。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
           "name": "remaining_owner",
           "signature": "var remaining_owner: GFActionExecutionOwner",
           "summary": "显式接管竞速剩余分支的所有者。省略时组合请求取消剩余执行。",
@@ -105426,7 +105447,7 @@
           "kind": "func",
           "name": "add",
           "signature": "func add(action: Object) -> void",
-          "summary": "添加一个子动作。",
+          "summary": "添加一个子动作。缺失的动作保留为无效分支，本轮执行时报告 invalid_action。",
           "visibility": "public"
         },
         {

@@ -3223,6 +3223,239 @@ func test_inapplicable_branch_cannot_win_a_race() -> void:
 		assert_true(empty_race.is_cancelled())
 
 
+func test_no_eligible_branch_policy_controls_the_already_queued_tail() -> void:
+	for required: bool in [false, true]:
+		for members: Array in [
+			[],
+			[InvalidOrderAction.new([], "unused")],
+		]:
+			var events: Array = []
+			var gate: ManualSignalAction = ManualSignalAction.new(events, "gate")
+			var race: GFVisualActionGroup = GFAction.race(members)
+			if required:
+				race.no_eligible_branch_policy = GFVisualActionGroup.NoEligibleBranchPolicy.FAIL
+			var results: Array[GFActionExecution] = []
+			var observe: Callable = func(action: Object, execution: GFActionExecution) -> void:
+				if action == race:
+					results.append(execution)
+			var _connection: Error = _system.connect(&"step_settled", observe)
+			_enqueue(_system, gate)
+			_enqueue(_system, race)
+			_enqueue(
+				_system,
+				OrderAction.new(events, "tail")
+			)
+			gate.complete()
+			await wait_until(
+				func() -> bool:
+					return not _is_queue_processing(_system),
+				1.0
+			)
+			_system.disconnect(&"step_settled", observe)
+			assert_eq(
+				results.size(),
+				1
+			)
+			var result: GFActionExecution = results[0]
+			if required:
+				assert_eq(
+					events,
+					["gate"]
+				)
+				assert_true(result.is_failed())
+				assert_false(result.was_inapplicable())
+				assert_eq(
+					result.get_error(),
+					"no_eligible_branch"
+				)
+			else:
+				assert_eq(
+					events,
+					["gate", "tail"]
+				)
+				assert_true(result.is_cancelled())
+				assert_true(result.was_inapplicable())
+				assert_eq(
+					result.get_cancel_reason(),
+					&"no_eligible_branch"
+				)
+
+
+func test_nested_inapplicable_race_cannot_win_or_cancel_an_eligible_sibling() -> void:
+	for policy: GFVisualActionGroup.ParallelCompletionPolicy in [GFVisualActionGroup.ParallelCompletionPolicy.FIRST_COMPLETED, GFVisualActionGroup.ParallelCompletionPolicy.FIRST_SUCCESS]:
+		var sibling: GFActionExecution = GFActionExecution.new()
+		var inner: GFVisualActionGroup = GFAction.race([InvalidOrderAction.new([], "unused")])
+		var outer: GFActionExecution = GFAction.race(
+			[inner, _returning(sibling)],
+			null,
+			policy
+		).execute()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		assert_true(outer.is_pending())
+		assert_false(sibling.is_cancellation_requested())
+		assert_true(sibling.succeed("winner"))
+		await outer.wait()
+		assert_true(outer.is_successful())
+		assert_eq(
+			str(outer.get_result()),
+			"winner"
+		)
+
+
+func test_no_eligible_branch_failure_obeys_the_outer_race_policy() -> void:
+	for policy: GFVisualActionGroup.ParallelCompletionPolicy in [GFVisualActionGroup.ParallelCompletionPolicy.FIRST_SUCCESS, GFVisualActionGroup.ParallelCompletionPolicy.FIRST_COMPLETED]:
+		var sibling: GFActionExecution = GFActionExecution.new()
+		var inner: GFVisualActionGroup = GFAction.race(
+			[],
+			null,
+			GFVisualActionGroup.ParallelCompletionPolicy.FIRST_SUCCESS,
+			GFVisualActionGroup.NoEligibleBranchPolicy.FAIL
+		)
+		var outer: GFActionExecution = GFAction.race(
+			[inner, _returning(sibling)],
+			null,
+			policy
+		).execute()
+		await get_tree().process_frame
+		if policy == GFVisualActionGroup.ParallelCompletionPolicy.FIRST_SUCCESS:
+			assert_true(outer.is_pending())
+			assert_false(sibling.is_cancellation_requested())
+			assert_true(sibling.succeed("winner"))
+			assert_eq(
+				str(outer.get_result()),
+				"winner"
+			)
+		else:
+			assert_eq(
+				outer.get_error(),
+				"no_eligible_branch"
+			)
+			assert_false(outer.was_inapplicable())
+			assert_true(sibling.cancel())
+
+
+func test_race_never_converts_started_outcomes_or_an_invalid_branch_to_inapplicable() -> void:
+	for policy: GFVisualActionGroup.NoEligibleBranchPolicy in [GFVisualActionGroup.NoEligibleBranchPolicy.SKIP, GFVisualActionGroup.NoEligibleBranchPolicy.FAIL]:
+		var source: GFActionExecution = GFActionExecution.new()
+		var skipped: InvalidOrderAction = InvalidOrderAction.new([], "unused")
+		var mixed: GFVisualActionGroup = GFAction.race([skipped, _returning(source)])
+		mixed.no_eligible_branch_policy = policy
+		var race: GFActionExecution = mixed.execute()
+		await get_tree().process_frame
+		assert_true(
+			source.cancel(
+				&"no_eligible_branch",
+				{ "step": &"skipped" }
+			)
+		)
+		await race.wait()
+		assert_true(race.is_cancelled())
+		assert_false(race.was_inapplicable())
+		assert_false(GF_ACTION_PROTOCOL.allows_advance(race))
+		for entry: Variant in [null, _returning(GFActionExecution.failure("start_failed"))]:
+			var group: GFVisualActionGroup = GFAction.race([entry, skipped])
+			group.no_eligible_branch_policy = policy
+			var result: GFActionExecution = await group.execute().wait()
+			assert_true(result.is_failed())
+			assert_eq(
+				result.get_error(),
+				"invalid_action" if entry == null else "start_failed"
+			)
+			assert_false(result.was_inapplicable())
+
+
+func test_adding_an_invalid_race_member_matches_declaring_it_in_the_list() -> void:
+	for policy: GFVisualActionGroup.NoEligibleBranchPolicy in [GFVisualActionGroup.NoEligibleBranchPolicy.SKIP, GFVisualActionGroup.NoEligibleBranchPolicy.FAIL]:
+		var appended: GFVisualActionGroup = GFAction.race([])
+		appended.add(null)
+		for group: GFVisualActionGroup in [
+			appended,
+			GFAction.race([null]),
+		]:
+			group.no_eligible_branch_policy = policy
+			var result: GFActionExecution = await group.execute().wait()
+			assert_true(result.is_failed())
+			assert_eq(
+				result.get_error(),
+				"invalid_action"
+			)
+			assert_false(result.was_inapplicable())
+
+
+func test_first_success_can_reach_a_valid_action_after_multiple_invalid_members() -> void:
+	for invalid: Array in [
+		[null, 7],
+		[GFActionStep.new(), GFActionStep.new()],
+	]:
+		var winner: GFActionExecution = GFActionExecution.success()
+		invalid.append(_returning(winner))
+		var group: GFVisualActionGroup = GFAction.race(
+			invalid,
+			null,
+			GFVisualActionGroup.ParallelCompletionPolicy.FIRST_SUCCESS
+		)
+		var result: GFActionExecution = await group.execute().wait()
+		assert_true(result.is_successful())
+		assert_false(result.was_inapplicable())
+
+
+func test_inapplicable_fallback_does_not_erase_primary_timeout_in_a_race() -> void:
+	var primary: GFActionExecution = GFActionExecution.new()
+	primary.confirm_writes_stopped()
+	var step: GFActionStep = GFActionStep.new(_returning(primary))
+	step.timeout_policy = GFActionStep.TimeoutPolicy.FALLBACK
+	step.timeout_seconds = 0.01
+	step.use_real_time = true
+	step.fallback_action = GFAction.race([])
+	var race: GFActionExecution = await GFAction.race([step]).execute().wait()
+	assert_true(race.is_cancelled())
+	assert_false(race.was_inapplicable())
+	assert_eq(
+		GFVariantData.get_option_string_name(
+			race.get_metadata(),
+			"action"
+		),
+		&"timed_out"
+	)
+	assert_false(GF_ACTION_PROTOCOL.allows_advance(race))
+	assert_true(primary.cancel())
+
+
+func test_repeat_stops_after_a_nested_race_reports_no_eligible_branch() -> void:
+	var starts: Array[bool] = []
+	var factory: Callable = func() -> GFVisualActionGroup:
+		starts.append(true)
+		return GFAction.race([InvalidOrderAction.new([], "unused")])
+	var result: GFActionExecution = await GFAction.repeat(factory, 3).execute().wait()
+	assert_true(result.is_successful())
+	assert_eq(
+		starts,
+		[true]
+	)
+
+
+func test_no_eligible_policy_is_frozen_at_start_and_applies_only_to_races() -> void:
+	var members: Array = [InvalidOrderAction.new([], "unused")]
+	var group: GFVisualActionGroup = GFAction.race(members)
+	var first: GFActionExecution = group.execute()
+	group.no_eligible_branch_policy = GFVisualActionGroup.NoEligibleBranchPolicy.FAIL
+	await first.wait()
+	assert_true(first.was_inapplicable())
+	var second: GFActionExecution = await group.execute().wait()
+	assert_eq(
+		second.get_error(),
+		"no_eligible_branch"
+	)
+	for actions: Array in [[], members]:
+		for parallel: bool in [true, false]:
+			var ordinary: GFVisualActionGroup = GFVisualActionGroup.new(actions, parallel)
+			ordinary.no_eligible_branch_policy = GFVisualActionGroup.NoEligibleBranchPolicy.FAIL
+			var result: GFActionExecution = await ordinary.execute().wait()
+			assert_true(result.is_successful())
+			assert_false(result.was_inapplicable())
+
+
 func test_timeout_skip_waits_for_write_access_to_end_before_starting_the_tail() -> void:
 	var source: GFActionExecution = GFActionExecution.new()
 	var calls: Array = []
@@ -3860,6 +4093,89 @@ func test_batch_cancellation_reaches_real_tween_and_delayed_writer() -> void:
 		1
 	)
 	var _ack: bool = delayed.cancel()
+
+
+func test_batch_cancellation_retains_the_only_execution_until_the_tween_stops_writing() -> void:
+	for cancel_batch: bool in [true, false]:
+		var target: Node2D = Node2D.new()
+		add_child_autofree(target)
+		var action: DelayedCancellationAction = DelayedCancellationAction.new()
+		var tweens: Array[Tween] = []
+		action.on_start = func() -> void:
+			var tween: Tween = target.create_tween()
+			tween.pause()
+			var _move: PropertyTweener = tween.tween_property(
+				target,
+				^"position:x",
+				100.0,
+				1.0
+			)
+			tweens.append(tween)
+		var winner: GFAsyncCompletion = GFAsyncCompletion.new()
+		var batch: GFAsyncBatch = GFAsyncBatch.from_inputs(
+			{ "move": action.execute(), "winner": winner },
+			GFAsyncBatch.CompletionPolicy.ANY,
+			true
+		)
+		var old: WeakRef = action.execution_ref
+		if cancel_batch:
+			assert_true(batch.cancel(&"page_closed"))
+		else:
+			assert_true(winner.succeed())
+		assert_true(batch.is_completed())
+		assert_eq(
+			batch.get_pending_count(),
+			1
+		)
+		batch.clear()
+		batch = null
+		await get_tree().process_frame
+		await get_tree().process_frame
+		assert_eq(action.cancellations, 1)
+		assert_true(tweens[0].custom_step(0.1))
+		assert_gt(target.position.x, 0.0)
+		assert_true(is_instance_valid(old.get_ref()))
+		var second: GFActionExecution = action.execute()
+		assert_eq(
+			second.get_error(),
+			"previous_execution_active"
+		)
+		assert_eq(action.starts, 1)
+		tweens[0].kill()
+		action.stop_writing(cancel_batch)
+		assert_false(is_instance_valid(old.get_ref()))
+		var next: GFActionExecution = action.execute()
+		assert_true(next.is_pending())
+		assert_eq(action.starts, 2)
+		for tween: Tween in tweens:
+			tween.kill()
+		assert_true(next.cancel())
+
+
+func test_cancelled_execution_remains_guarded_until_its_last_writer_stops() -> void:
+	var action: DelayedCancellationAction = DelayedCancellationAction.new()
+	var parent: GFActionExecution = action.execute()
+	var child: GFActionExecution = GFActionExecution.new()
+	parent.track_writer(child)
+	parent.request_cancel()
+	parent.confirm_writes_stopped()
+	parent.request_cancel()
+	var original: WeakRef = weakref(parent)
+	parent = null
+	await get_tree().process_frame
+	assert_true(is_instance_valid(original.get_ref()))
+	assert_eq(
+		action.execute().get_error(),
+		"previous_execution_active"
+	)
+	assert_eq(action.cancellations, 1)
+	child.confirm_writes_stopped()
+	assert_false(is_instance_valid(original.get_ref()))
+	var next: GFActionExecution = action.execute()
+	assert_true(next.is_pending())
+	assert_eq(action.starts, 2)
+	assert_true(next.cancel())
+	assert_true(child.cancel())
 
 
 func test_fallback_error_or_second_deadline_stops_queue() -> void:

@@ -814,7 +814,7 @@ func _process_queue() -> void:
 			true
 		)
 		if _is_disposed or current_serial != _processing_serial:
-			result.retire(&"replaced")
+			result.request_cancel(&"replaced")
 			return
 		_current_execution = result
 		if result.is_pending():
@@ -847,7 +847,7 @@ func _process_queue() -> void:
 		if not _ACTION_PROTOCOL.allows_advance(result):
 			_stop_processing_from_interceptor(false)
 			return
-		if not _ACTION_PROTOCOL.was_inapplicable(result):
+		if not result.was_inapplicable():
 			var after_result: GFActionInterceptionResult = _apply_after_interceptors(action, result)
 			if _is_disposed or current_serial != _processing_serial:
 				return
@@ -1071,7 +1071,7 @@ func _flush_deferred_action_cancellations() -> void:
 			_deferred_action_cancellations.remove_at(0)
 			continue
 		_current_action_control_in_progress = true
-		action.retire(&"queue_cancelled")
+		action.request_cancel(&"queue_cancelled")
 		_current_action_control_in_progress = false
 		_deferred_action_cancellations.remove_at(0)
 

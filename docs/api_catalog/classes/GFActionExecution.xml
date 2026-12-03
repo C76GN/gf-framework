@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFActionExecution" path="addons/gf/extensions/action_queue/core/gf_action_execution.gd" module="extensions/action_queue" extends="GFAsyncCompletion" classDigest="a24d32211d203cbd12463803e4f549cb56573a7d934f9ae23e73e30fd2763378">
+<class name="GFActionExecution" path="addons/gf/extensions/action_queue/core/gf_action_execution.gd" module="extensions/action_queue" extends="GFAsyncCompletion" classDigest="62f19682ac198d1af16757513ba43b8f3bd96949884cccb9805486e7ea33f10c">
 	<description>一次表现动作的执行句柄。取消请求和实际停写可分别确认。组合执行可通过 has_stopped_writing() 查询所有写入者。</description>
 	<tags>
 		<tag name="api">public</tag>
@@ -59,6 +59,15 @@
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
+		<member kind="method" name="was_inapplicable">
+			<signature>func was_inapplicable() -&gt; bool:</signature>
+			<description>查询本次执行是否因前置条件或无可执行分支而跳过。执行中取消和超时有各自的结果。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">本次执行或透明转发的结果未参与编排时为 true。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
 		<member kind="method" name="success">
 			<signature>static func success() -&gt; GFActionExecution:</signature>
 			<description>创建当场成功的执行结果。</description>
@@ -80,7 +89,7 @@
 		</member>
 		<member kind="method" name="request_cancel">
 			<signature>func request_cancel(reason: StringName = &amp;"cancelled", _request_metadata: Dictionary = {}) -&gt; void:</signature>
-			<description>请求停止本次执行，生产者停止写入后应确认取消。</description>
+			<description>请求生产者停止本次执行。即使请求方已释放句柄，框架也会保管本次执行，直到它和已登记的子执行都已停写。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">reason: 请求停止的原因，空值使用 cancelled。</tag>
@@ -115,7 +124,7 @@
 		</member>
 		<member kind="method" name="confirm_writes_stopped">
 			<signature>func confirm_writes_stopped() -&gt; void:</signature>
-			<description>生产者确认本次执行已永久放弃对目标的写权限。</description>
+			<description>生产者确认自己已永久放弃对目标的写权限。已登记的子执行须各自确认停写或提交终态。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="since">unreleased</tag>
@@ -126,7 +135,7 @@
 			<description>检查是否可以安全接管原执行写入的目标。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="return">已终结或生产者明确撤销写权限时返回 true。</tag>
+				<tag name="return">本次执行已终结或已明确停写，且所有已登记子执行均已停写时返回 true。</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>

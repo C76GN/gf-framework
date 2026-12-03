@@ -16,9 +16,11 @@
 | 类型 | 名称 | 签名 |
 |---|---|---|
 | 枚举 | [`ParallelCompletionPolicy`](#member-gfvisualactiongroup-enums-parallelcompletionpolicy) | `enum ParallelCompletionPolicy` |
+| 枚举 | [`NoEligibleBranchPolicy`](#member-gfvisualactiongroup-enums-noeligiblebranchpolicy) | `enum NoEligibleBranchPolicy` |
 | 属性 | [`actions`](#member-gfvisualactiongroup-properties-actions) | `var actions: Array[Object] = []` |
 | 属性 | [`is_parallel`](#member-gfvisualactiongroup-properties-is_parallel) | `var is_parallel: bool = true` |
 | 属性 | [`parallel_completion_policy`](#member-gfvisualactiongroup-properties-parallel_completion_policy) | `var parallel_completion_policy: ParallelCompletionPolicy = ParallelCompletionPolicy.WAIT_FOR_ALL` |
+| 属性 | [`no_eligible_branch_policy`](#member-gfvisualactiongroup-properties-no_eligible_branch_policy) | `var no_eligible_branch_policy: NoEligibleBranchPolicy = NoEligibleBranchPolicy.SKIP` |
 | 属性 | [`remaining_owner`](#member-gfvisualactiongroup-properties-remaining_owner) | `var remaining_owner: GFActionExecutionOwner` |
 | 方法 | [`add`](#member-gfvisualactiongroup-methods-add) | `func add(action: Object) -> void:` |
 | 方法 | [`execute`](#member-gfvisualactiongroup-methods-execute) | `func execute() -> GFActionExecution:` |
@@ -48,6 +50,24 @@ enum ParallelCompletionPolicy {
 ```
 
 并行动作组何时视为完成。
+
+<a id="member-gfvisualactiongroup-enums-noeligiblebranchpolicy"></a>
+
+### `NoEligibleBranchPolicy`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+enum NoEligibleBranchPolicy {
+	## 以未参与执行的跳过结算，普通队列继续。
+	SKIP,
+	## 报告 no_eligible_branch 失败，交给外层编排处理。
+	FAIL,
+}
+```
+
+竞速没有可执行分支时的结果，适用于 FIRST_COMPLETED 和 FIRST_SUCCESS。
 
 ## 属性
 
@@ -93,6 +113,19 @@ var parallel_completion_policy: ParallelCompletionPolicy = ParallelCompletionPol
 
 并行动作组完成策略。
 
+<a id="member-gfvisualactiongroup-properties-no_eligible_branch_policy"></a>
+
+### `no_eligible_branch_policy`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+var no_eligible_branch_policy: NoEligibleBranchPolicy = NoEligibleBranchPolicy.SKIP
+```
+
+竞速输入为空或所有候选都不适用时的处理方式。本轮启动时捕获该设置。
+
 <a id="member-gfvisualactiongroup-properties-remaining_owner"></a>
 
 ### `remaining_owner`
@@ -113,12 +146,13 @@ var remaining_owner: GFActionExecutionOwner
 ### `add`
 
 - API：`public`
+- 首次版本：`1.3.0`
 
 ```gdscript
 func add(action: Object) -> void:
 ```
 
-添加一个子动作。
+添加一个子动作。缺失的动作保留为无效分支，本轮执行时报告 invalid_action。
 
 参数：
 

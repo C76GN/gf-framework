@@ -47,6 +47,11 @@ static var _race_decisions: Dictionary[Callable, int] = {}
 ## @api private
 var _commit_order: int = 0
 
+## 本次结果来自不满足的前置条件或没有可执行候选的竞速。
+## [br]
+## @api private
+var _inapplicable: bool = false
+
 ## 透明转发时保留源终态的时间，用于等待截止裁决。
 ## [br]
 ## @api private
@@ -193,6 +198,17 @@ func wait() -> GFActionExecution:
 	return self
 
 
+## 查询本次执行是否因前置条件或无可执行分支而跳过。执行中取消和超时有各自的结果。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @return 本次执行或透明转发的结果未参与编排时为 true。
+func was_inapplicable() -> bool:
+	return _inapplicable
+
+
 ## 创建当场成功的执行结果。
 ## [br]
 ## @api public
@@ -221,7 +237,7 @@ static func failure(reason: String) -> GFActionExecution:
 	return execution
 
 
-## 请求停止本次执行，生产者停止写入后应确认取消。
+## 请求生产者停止本次执行。即使请求方已释放句柄，框架也会保管本次执行，直到它和已登记的子执行都已停写。
 ## [br]
 ## @api public
 ## [br]
@@ -233,9 +249,14 @@ static func failure(reason: String) -> GFActionExecution:
 ## [br]
 ## @schema _request_metadata: Dictionary，调用方定义的取消请求上下文。
 func request_cancel(reason: StringName = &"cancelled", _request_metadata: Dictionary = {}) -> void:
-	if _cancel_requested or not is_pending():
+	if not Thread.is_main_thread() or _cancel_requested:
+		return
+	if not is_pending():
+		if not has_stopped_writing():
+			_hold_active_writers()
 		return
 	_cancel_requested = true
+	_hold_active_writers()
 	_control(
 		&"cancel",
 		reason if reason != &"" else &"cancelled"
@@ -269,7 +290,7 @@ func request_finish() -> void:
 	_control(&"finish")
 
 
-## 生产者确认本次执行已永久放弃对目标的写权限。
+## 生产者确认自己已永久放弃对目标的写权限。已登记的子执行须各自确认停写或提交终态。
 ## [br]
 ## @api public
 ## [br]
@@ -287,7 +308,7 @@ func confirm_writes_stopped() -> void:
 ## [br]
 ## @since unreleased
 ## [br]
-## @return 已终结或生产者明确撤销写权限时返回 true。
+## @return 本次执行已终结或已明确停写，且所有已登记子执行均已停写时返回 true。
 func has_stopped_writing() -> bool:
 	return get_writes_stopped_ticks_usec() >= 0
 
@@ -307,6 +328,25 @@ func cancel_on_tree_exit(node: Node) -> void:
 
 
 # --- 层内方法 ---
+
+## 创建未参与执行的跳过结果。分类在终态通知前固定。
+## [br]
+## @api layer_internal
+## [br]
+## @layer extensions/action_queue
+## [br]
+## @param reason: 前置条件或无可执行候选的原因。
+## [br]
+## @return 已结算的跳过结果。
+static func inapplicable(reason: StringName = &"not_applicable") -> GFActionExecution:
+	var execution: GFActionExecution = GFActionExecution.new()
+	execution._inapplicable = true
+	var _settled: bool = execution.cancel(
+		reason,
+		{ "action": &"not_started", "step": &"skipped" }
+	)
+	return execution
+
 
 ## 返回本次执行已经绑定的场景宿主。
 ## [br]
@@ -342,11 +382,11 @@ func is_cancellation_requested() -> bool:
 func get_writes_stopped_ticks_usec() -> int:
 	if _starting_writer:
 		return -1
-	if _writes_stopped_usec >= 0:
-		return _writes_stopped_usec
-	if not is_completed():
-		return -1
-	var stopped: int = get_completed_ticks_usec()
+	var stopped: int = _writes_stopped_usec
+	if stopped < 0:
+		if not is_completed():
+			return -1
+		stopped = get_completed_ticks_usec()
 	for writer: GFActionExecution in _writers:
 		var child_stopped: int = writer.get_writes_stopped_ticks_usec()
 		if child_stopped < 0:
@@ -421,18 +461,6 @@ func arbitrate_race(decide: Callable) -> void:
 		_race_decisions[decide] = _commit_order
 
 
-## 编排放弃执行时请求取消，并保留仍在写入的本次身份。
-## [br]
-## @api layer_internal
-## [br]
-## @layer extensions/action_queue
-## [br]
-## @param reason: 交还控制时的取消原因。
-func retire(reason: StringName) -> void:
-	request_cancel(reason)
-	_hold_active_writers()
-
-
 ## 绑定到一次启动，拒绝重复使用同一执行身份。
 ## [br]
 ## @api layer_internal
@@ -483,14 +511,22 @@ func end_writer_start(writer: GFActionExecution) -> void:
 ## [br]
 ## @param inherit_order: 透明转发或采用竞速赢家时沿用源提交次序。
 ## [br]
+## @param forward_applicability: 转发源的未执行分类。已启动的主动作进入兜底时传 false。
+## [br]
 ## @schema metadata: Dictionary，步骤恢复详情或空字典。
 func settle_from(
 	source: GFActionExecution,
 	metadata: Dictionary = {},
-	inherit_order: bool = false
+	inherit_order: bool = false,
+	forward_applicability: bool = true
 ) -> void:
-	if not is_pending() or not source.is_completed():
+	if (
+		not Thread.is_main_thread()
+		or not is_pending()
+		or not source.is_completed()
+	):
 		return
+	_inapplicable = forward_applicability and source.was_inapplicable()
 	if inherit_order:
 		_commit_order = source._commit_order
 		_inherited_ticks_usec = source.get_effective_completion_ticks_usec()
@@ -591,7 +627,7 @@ func _update_cleanup_hold() -> void:
 			_cleanup_host = null
 		_writers_stopped.emit()
 		return
-	if not is_completed():
+	if not is_completed() and _writes_stopped_usec < 0:
 		return
 	for writer: GFActionExecution in _writers:
 		if not writer.has_stopped_writing() and not writer._writers_stopped.is_connected(_update_cleanup_hold):

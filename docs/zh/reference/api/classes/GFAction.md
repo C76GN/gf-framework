@@ -17,7 +17,7 @@
 |---|---|---|
 | 方法 | [`sequence`](#member-gfaction-methods-sequence) | `static func sequence(actions: Array) -> GFVisualActionGroup:` |
 | 方法 | [`parallel`](#member-gfaction-methods-parallel) | `static func parallel(actions: Array) -> GFVisualActionGroup:` |
-| 方法 | [`race`](#member-gfaction-methods-race) | `static func race( actions: Array, remaining_owner: GFActionExecutionOwner = null, policy: GFVisualActionGroup.ParallelCompletionPolicy = GFVisualActionGroup.ParallelCompletionPolicy.FIRST_COMPLETED ) -> GFVisualActionGroup:` |
+| 方法 | [`race`](#member-gfaction-methods-race) | `static func race( actions: Array, remaining_owner: GFActionExecutionOwner = null, policy: GFVisualActionGroup.ParallelCompletionPolicy = GFVisualActionGroup.ParallelCompletionPolicy.FIRST_COMPLETED, no_eligible_branch_policy: GFVisualActionGroup.NoEligibleBranchPolicy = GFVisualActionGroup.NoEligibleBranchPolicy.SKIP ) -> GFVisualActionGroup:` |
 | 方法 | [`wait`](#member-gfaction-methods-wait) | `static func wait(seconds: float, host_node: Node = null) -> GFWaitAction:` |
 | 方法 | [`callback`](#member-gfaction-methods-callback) | `static func callback(action_callback: Callable, args: Array = []) -> GFCallableAction:` |
 | 方法 | [`repeat`](#member-gfaction-methods-repeat) | `static func repeat(action_factory: Callable, count: int = 1) -> GFRepeatAction:` |
@@ -98,7 +98,7 @@ static func parallel(actions: Array) -> GFVisualActionGroup:
 - 首次版本：`4.2.0`
 
 ```gdscript
-static func race( actions: Array, remaining_owner: GFActionExecutionOwner = null, policy: GFVisualActionGroup.ParallelCompletionPolicy = GFVisualActionGroup.ParallelCompletionPolicy.FIRST_COMPLETED ) -> GFVisualActionGroup:
+static func race( actions: Array, remaining_owner: GFActionExecutionOwner = null, policy: GFVisualActionGroup.ParallelCompletionPolicy = GFVisualActionGroup.ParallelCompletionPolicy.FIRST_COMPLETED, no_eligible_branch_policy: GFVisualActionGroup.NoEligibleBranchPolicy = GFVisualActionGroup.NoEligibleBranchPolicy.SKIP ) -> GFVisualActionGroup:
 ```
 
 创建任一子动作完成即结束的并行动作组。
@@ -109,7 +109,8 @@ static func race( actions: Array, remaining_owner: GFActionExecutionOwner = null
 |---|---|
 | `actions` | 子动作列表。 |
 | `remaining_owner` | 明确接管未完成分支的作用域，省略时请求取消。 |
-| `policy` | 等首个终态或首个成功的组级规则。 |
+| `policy` | 等首个有效终态或首个成功的组级规则。 |
+| `no_eligible_branch_policy` | 输入为空或所有分支都不适用时，默认跳过，可显式选择失败。 |
 
 返回：并行动作组。
 

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<apiCatalog schemaVersion="3" name="GF Framework" sourceRoot="addons/gf" sourceDigest="7e820126375e1bb5c63ece1ec56404eeb1076625afe267310500faab012456a6" classCount="974" methodCount="8547" autoloadCount="1" autoloadMethodCount="65">
+<apiCatalog schemaVersion="3" name="GF Framework" sourceRoot="addons/gf" sourceDigest="36536661811154db6df7b7ad960dfbdf8fdfa5cee02f93a914a7358eb9e660bd" classCount="974" methodCount="8548" autoloadCount="1" autoloadMethodCount="65">
 	<module id="kernel" label="Kernel" classCount="80" methodCount="851" autoloadCount="1" autoloadMethodCount="65">
 		<class name="GFAccessGenerator" path="classes/GFAccessGenerator.xml" sourcePath="addons/gf/kernel/editor/gf_access_generator.gd" extends="RefCounted" />
 		<class name="GFArchitecture" path="classes/GFArchitecture.xml" sourcePath="addons/gf/kernel/core/gf_architecture.gd" extends="Object" />
@@ -605,7 +605,7 @@
 		<class name="GFWeightedEntry" path="classes/GFWeightedEntry.xml" sourcePath="addons/gf/standard/foundation/math/gf_weighted_entry.gd" extends="Resource" />
 		<class name="GFWeightedTable" path="classes/GFWeightedTable.xml" sourcePath="addons/gf/standard/foundation/math/gf_weighted_table.gd" extends="Resource" />
 	</module>
-	<module id="extensions/action_queue" label="Action Queue" classCount="33" methodCount="206" autoloadCount="0" autoloadMethodCount="0">
+	<module id="extensions/action_queue" label="Action Queue" classCount="33" methodCount="207" autoloadCount="0" autoloadMethodCount="0">
 		<class name="GFAction" path="classes/GFAction.xml" sourcePath="addons/gf/extensions/action_queue/core/gf_action.gd" extends="RefCounted" />
 		<class name="GFActionExecution" path="classes/GFActionExecution.xml" sourcePath="addons/gf/extensions/action_queue/core/gf_action_execution.gd" extends="GFAsyncCompletion" />
 		<class name="GFActionExecutionOwner" path="classes/GFActionExecutionOwner.xml" sourcePath="addons/gf/extensions/action_queue/core/gf_action_execution_owner.gd" extends="RefCounted" />

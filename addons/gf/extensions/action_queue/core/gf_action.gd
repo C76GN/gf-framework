@@ -50,7 +50,9 @@ static func parallel(actions: Array) -> GFVisualActionGroup:
 ## [br]
 ## @param remaining_owner: 明确接管未完成分支的作用域，省略时请求取消。
 ## [br]
-## @param policy: 等首个终态或首个成功的组级规则。
+## @param policy: 等首个有效终态或首个成功的组级规则。
+## [br]
+## @param no_eligible_branch_policy: 输入为空或所有分支都不适用时，默认跳过，可显式选择失败。
 ## [br]
 ## @return 并行动作组。
 ## [br]
@@ -58,7 +60,8 @@ static func parallel(actions: Array) -> GFVisualActionGroup:
 static func race(
 	actions: Array,
 	remaining_owner: GFActionExecutionOwner = null,
-	policy: GFVisualActionGroup.ParallelCompletionPolicy = GFVisualActionGroup.ParallelCompletionPolicy.FIRST_COMPLETED
+	policy: GFVisualActionGroup.ParallelCompletionPolicy = GFVisualActionGroup.ParallelCompletionPolicy.FIRST_COMPLETED,
+	no_eligible_branch_policy: GFVisualActionGroup.NoEligibleBranchPolicy = GFVisualActionGroup.NoEligibleBranchPolicy.SKIP
 ) -> GFVisualActionGroup:
 	var group: GFVisualActionGroup = GFVisualActionGroup.new(
 		actions,
@@ -66,6 +69,7 @@ static func race(
 		policy
 	)
 	group.remaining_owner = remaining_owner
+	group.no_eligible_branch_policy = no_eligible_branch_policy
 	return group
 
 

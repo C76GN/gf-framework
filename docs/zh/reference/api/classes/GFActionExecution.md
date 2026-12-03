@@ -19,6 +19,7 @@
 | 方法 | [`fail`](#member-gfactionexecution-methods-fail) | `func fail(error: String = "", metadata: Dictionary = {}) -> bool:` |
 | 方法 | [`cancel`](#member-gfactionexecution-methods-cancel) | `func cancel( reason: StringName = &"cancelled", metadata: Dictionary = {}, result: Variant = null ) -> bool:` |
 | 方法 | [`wait`](#member-gfactionexecution-methods-wait) | `func wait() -> GFActionExecution:` |
+| 方法 | [`was_inapplicable`](#member-gfactionexecution-methods-was_inapplicable) | `func was_inapplicable() -> bool:` |
 | 方法 | [`success`](#member-gfactionexecution-methods-success) | `static func success() -> GFActionExecution:` |
 | 方法 | [`failure`](#member-gfactionexecution-methods-failure) | `static func failure(reason: String) -> GFActionExecution:` |
 | 方法 | [`request_cancel`](#member-gfactionexecution-methods-request_cancel) | `func request_cancel(reason: StringName = &"cancelled", _request_metadata: Dictionary = {}) -> void:` |
@@ -127,6 +128,21 @@ func wait() -> GFActionExecution:
 
 返回：本次已结算的句柄。
 
+<a id="member-gfactionexecution-methods-was_inapplicable"></a>
+
+### `was_inapplicable`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func was_inapplicable() -> bool:
+```
+
+查询本次执行是否因前置条件或无可执行分支而跳过。执行中取消和超时有各自的结果。
+
+返回：本次执行或透明转发的结果未参与编排时为 true。
+
 <a id="member-gfactionexecution-methods-success"></a>
 
 ### `success`
@@ -174,7 +190,7 @@ static func failure(reason: String) -> GFActionExecution:
 func request_cancel(reason: StringName = &"cancelled", _request_metadata: Dictionary = {}) -> void:
 ```
 
-请求停止本次执行，生产者停止写入后应确认取消。
+请求生产者停止本次执行。即使请求方已释放句柄，框架也会保管本次执行，直到它和已登记的子执行都已停写。
 
 参数：
 
@@ -237,7 +253,7 @@ func request_finish() -> void:
 func confirm_writes_stopped() -> void:
 ```
 
-生产者确认本次执行已永久放弃对目标的写权限。
+生产者确认自己已永久放弃对目标的写权限。已登记的子执行须各自确认停写或提交终态。
 
 <a id="member-gfactionexecution-methods-has_stopped_writing"></a>
 
@@ -252,7 +268,7 @@ func has_stopped_writing() -> bool:
 
 检查是否可以安全接管原执行写入的目标。
 
-返回：已终结或生产者明确撤销写权限时返回 true。
+返回：本次执行已终结或已明确停写，且所有已登记子执行均已停写时返回 true。
 
 <a id="member-gfactionexecution-methods-cancel_on_tree_exit"></a>
 

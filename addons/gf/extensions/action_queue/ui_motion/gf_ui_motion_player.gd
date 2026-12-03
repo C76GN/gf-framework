@@ -53,11 +53,6 @@ const _PRESENTATION_USERS = preload("res://addons/gf/standard/utilities/ui/gf_ui
 ## @api private
 const _ACTION_STEP_RUN = preload("res://addons/gf/extensions/action_queue/core/gf_action_step_run.gd")
 
-## 识别统一动作协议的未启动结果。
-## [br]
-## @api private
-const _ACTION_PROTOCOL = preload("res://addons/gf/extensions/action_queue/core/gf_action_protocol.gd")
-
 ## 每个实际目标共享一个弱引用替换作用域，空作用域随最后一个租约释放。
 ## [br]
 ## @api private
@@ -924,7 +919,7 @@ func _dispatch(seconds: float) -> void:
 					_can_start_action.bind(lane),
 					false
 				)
-				if not _ACTION_PROTOCOL.was_inapplicable(execution):
+				if not execution.was_inapplicable():
 					lane._execution = execution
 				lane._starting = false
 				if lane._retired:
@@ -934,7 +929,7 @@ func _dispatch(seconds: float) -> void:
 					lane._action_running = true
 					lane._on_completion = _on_action_settled.bind(lane)
 					var _connected: Error = execution.completed.connect(lane._on_completion) as Error
-				elif lane._execution != null and not execution.is_successful():
+				elif lane._action_stops_motion():
 					_cancel_pending = true
 				if _cancel_pending:
 					return
@@ -992,13 +987,7 @@ func _advance_close(replacing: bool = false) -> void:
 		for lane: _Lane in _retirement._pending:
 			if not lane._needs_outcome():
 				continue
-			if (
-				lane._execution != null
-				and (
-					lane._execution.is_failed()
-					or lane._execution.is_cancelled()
-				)
-			):
+			if lane._action_stops_motion():
 				_cancel_pending = true
 				break
 			if not lane._ready_to_release():
@@ -1123,7 +1112,7 @@ func _on_action_settled(completion: GFAsyncCompletion, lane: _Lane) -> void:
 	if lane._execution != completion:
 		return
 	lane._action_running = false
-	if not completion.is_successful() and not lane._pose_stopping:
+	if lane._action_stops_motion() and not lane._pose_stopping:
 		if not lane._retired or lane._release_reason in [GFUIMotionBinding.EndReason.FINISHED, GFUIMotionBinding.EndReason.COMPLETED]:
 			cancel()
 
@@ -1481,6 +1470,18 @@ class _Lane extends RefCounted:
 		if _releasing or _released:
 			return false
 		return _release_reason in [GFUIMotionBinding.EndReason.FINISHED, GFUIMotionBinding.EndReason.COMPLETED]
+
+
+	## 检查该轨道的动作是否已提交导致动效停止的终态。
+	## [br]
+	## @api private
+	func _action_stops_motion() -> bool:
+		return (
+			_execution != null
+			and _execution.is_completed()
+			and not _execution.is_successful()
+			and not _execution.was_inapplicable()
+		)
 
 
 	## 判断动作是否已经交回写入权，并在成功结束时确认该动作的终态。

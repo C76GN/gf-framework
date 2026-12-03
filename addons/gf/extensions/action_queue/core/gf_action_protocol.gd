@@ -22,25 +22,12 @@ const _STEP_RUN = preload("res://addons/gf/extensions/action_queue/core/gf_actio
 ## [br]
 ## @return 成功、前置条件失效或已按超时策略跳过时为 true。
 static func allows_advance(execution: GFActionExecution) -> bool:
-	if execution.is_successful() or was_inapplicable(execution):
+	if execution.is_successful() or execution.was_inapplicable():
 		return true
 	if execution is _STEP_RUN._WaitResult:
 		var wait_result: _STEP_RUN._WaitResult = execution
 		return wait_result._skipped and wait_result.is_cancelled()
 	return false
-
-
-## 区分框架的前置条件跳过和生产者返回的终态。
-## [br]
-## @api layer_internal
-## [br]
-## @layer extensions/action_queue
-## [br]
-## @param execution: 本步启动获得的结果。
-## [br]
-## @return 框架因前置条件跳过执行时为 true。
-static func was_inapplicable(execution: GFActionExecution) -> bool:
-	return execution is _STEP_RUN._Inapplicable
 
 
 ## 将剩余分支以及它的后续恢复交给同一所有者。
@@ -157,16 +144,16 @@ static func start(
 		not injected
 	)
 	if not _is_active(active):
-		source.retire(&"replaced")
+		source.request_cancel(&"replaced")
 		return source
 	if destination != null and not destination.is_open():
-		source.retire(&"owner_closed")
+		source.request_cancel(&"owner_closed")
 		return GFActionExecution.failure("owner_closed")
 	if source.is_completed():
 		return source
 	if destination != null:
 		if not destination.adopt(source):
-			source.retire(&"owner_closed")
+			source.request_cancel(&"owner_closed")
 			return GFActionExecution.failure("owner_closed")
 		return GFActionExecution.success()
 	return _STEP_RUN.new().watch(

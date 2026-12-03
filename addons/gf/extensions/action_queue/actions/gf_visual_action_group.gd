@@ -30,6 +30,19 @@ enum ParallelCompletionPolicy {
 }
 
 
+## 竞速没有可执行分支时的结果，适用于 FIRST_COMPLETED 和 FIRST_SUCCESS。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+enum NoEligibleBranchPolicy {
+	## 以未参与执行的跳过结算，普通队列继续。
+	SKIP,
+	## 报告 no_eligible_branch 失败，交给外层编排处理。
+	FAIL,
+}
+
+
 # --- 常量 ---
 
 ## 为每次组合执行创建独立的控制状态。
@@ -63,6 +76,13 @@ var is_parallel: bool = true
 ## @since 3.24.0
 var parallel_completion_policy: ParallelCompletionPolicy = ParallelCompletionPolicy.WAIT_FOR_ALL
 
+## 竞速输入为空或所有候选都不适用时的处理方式。本轮启动时捕获该设置。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+var no_eligible_branch_policy: NoEligibleBranchPolicy = NoEligibleBranchPolicy.SKIP
+
 ## 显式接管竞速剩余分支的所有者。省略时组合请求取消剩余执行。
 ## [br]
 ## @api public
@@ -82,20 +102,23 @@ func _init(
 	for action: Variant in actions_list:
 		if action is Object:
 			actions.append(action)
+		else:
+			actions.append(null)
 	is_parallel = parallel
 	parallel_completion_policy = completion_policy
 
 
 # --- 公共方法 ---
 
-## 添加一个子动作。
+## 添加一个子动作。缺失的动作保留为无效分支，本轮执行时报告 invalid_action。
 ## [br]
 ## @api public
 ## [br]
+## @since 1.3.0
+## [br]
 ## @param action: 动作对象。
 func add(action: Object) -> void:
-	if is_instance_valid(action):
-		actions.append(action)
+	actions.append(action if is_instance_valid(action) else null)
 
 
 ## 启动本轮组合并返回其独立执行句柄。

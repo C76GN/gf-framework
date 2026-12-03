@@ -52,6 +52,11 @@ var _parallel: bool
 ## @api private
 var _policy: GFVisualActionGroup.ParallelCompletionPolicy
 
+## 本轮竞速在所有候选均未参与时发布的结果。
+## [br]
+## @api private
+var _no_eligible_branch_policy: GFVisualActionGroup.NoEligibleBranchPolicy
+
 ## 明确接管竞速后仍运行分支的外部作用域。
 ## [br]
 ## @api private
@@ -81,11 +86,6 @@ var _success: GFActionExecution
 ## [br]
 ## @api private
 var _unsuccessful: GFActionExecution
-
-## 没有任何分支具备启动条件时，用于结算竞速的跳过原因。
-## [br]
-## @api private
-var _unstarted: GFActionExecution
 
 ## 全部预定分支已完成启动。
 ## [br]
@@ -137,10 +137,12 @@ func begin_group(
 	_limit = _actions.size()
 	_parallel = group.is_parallel
 	_policy = group.parallel_completion_policy
+	_no_eligible_branch_policy = group.no_eligible_branch_policy
 	_remaining_owner = group.remaining_owner
 	_budget = 256
 	if _limit == 0:
-		_end(GFActionExecution.success())
+		_launch_complete = true
+		_check_group()
 		return
 	if _parallel:
 		var seen: Dictionary = {}
@@ -149,6 +151,8 @@ func begin_group(
 			if definition is GFActionStep:
 				var step: GFActionStep = definition
 				action = step.action
+			if not is_instance_valid(action):
+				continue
 			if seen.has(action):
 				_end(GFActionExecution.failure("duplicate_parallel_action"))
 				return
@@ -317,15 +321,10 @@ func _drive() -> void:
 		)
 		group_result.end_writer_start(child)
 		if not _is_active():
-			child.retire(&"replaced")
+			child.request_cancel(&"replaced")
 			break
 		index += 1
 		immediate += 1
-		if _PROTOCOL.was_inapplicable(child):
-			if _is_repeat:
-				break
-			_unstarted = child
-			continue
 		if child.is_pending():
 			_active[child] = true
 			var _connected: Error = child.completed.connect(
@@ -350,6 +349,8 @@ func _drive() -> void:
 				await tree.process_frame
 				GFActionExecution.begin_result_propagation()
 				immediate = 0
+			if _is_repeat and child.was_inapplicable():
+				break
 			if not _PROTOCOL.allows_advance(child):
 				_end(child)
 				break
@@ -377,9 +378,11 @@ func _check_group() -> void:
 			_parallel
 			and _policy != GFVisualActionGroup.ParallelCompletionPolicy.WAIT_FOR_ALL
 			and _first == null
-			and _unstarted != null
 		):
-			_end(_unstarted)
+			if _no_eligible_branch_policy == GFVisualActionGroup.NoEligibleBranchPolicy.SKIP:
+				_end(GFActionExecution.inapplicable(&"no_eligible_branch"))
+			else:
+				_end(GFActionExecution.failure("no_eligible_branch"))
 		else:
 			_end(_unsuccessful if _unsuccessful != null else GFActionExecution.success())
 
@@ -419,7 +422,7 @@ func _end(winner: GFActionExecution, inherit_order: bool = false) -> void:
 		if child.completed.is_connected(_on_child_completed):
 			child.completed.disconnect(_on_child_completed)
 		if not _PROTOCOL.adopt_remaining(child, _remaining_owner):
-			child.retire(&"group_finished")
+			child.request_cancel(&"group_finished")
 	_active.clear()
 
 	var output: GFActionExecution = _output()
@@ -441,6 +444,9 @@ func _on_child_completed(completion: GFAsyncCompletion) -> void:
 		return
 	var child: GFActionExecution = completion
 	var _removed: bool = _active.erase(child)
+	if child.was_inapplicable():
+		_check_group()
+		return
 	if child.precedes(_first):
 		_first = child
 	if child.is_successful():

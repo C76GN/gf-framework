@@ -33,6 +33,7 @@
 
 ### 🐛 Bug 修复 (Fixed)
 
+- 竞速没有可执行候选时默认跳过，普通队列继续，外层竞速可继续等待。需要候选的步骤可显式选 `NoEligibleBranchPolicy.FAIL`。批次取消后，执行身份保留到生产者及其子执行停写。[竞速与分支策略](extensions/action-queue/visual-actions/groups-parallel.md#无可执行分支)
 - 动作队列在暂停或启动回调中可结束当前步骤。批处理向生产者请求取消并报告尚未确认的条目。连续导航在旧轨道归还绑定后释放其使用的页面。配置化 Tween 的目标失效时报告取消，全部步骤无效时报告失败。批量日志关闭时跨帧送完回调追加的记录。UI 在旧写入者停写后交接属性，超时跳过也等待旧动作停写。动作步骤在一次恢复预算内等待停写并执行兜底。[动作编排](extensions/action-queue/visual-actions/enqueue-fire-and-forget.md)
 - 自定义 MultiplayerPeer 同步嵌套发送时，各数据包保留各自的目标、通道和传输模式。会话轨迹撤权后停止投递并关闭由其托管的日志文件。
 

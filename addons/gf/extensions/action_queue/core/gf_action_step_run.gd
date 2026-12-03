@@ -133,7 +133,7 @@ static func launch(
 		return GFActionExecution.failure("invalid_action")
 	if action.has_method("can_execute"):
 		if not GFVariantData.to_bool(action.call("can_execute")):
-			return _Inapplicable.new()
+			return GFActionExecution.inapplicable()
 	if active.is_valid() and not GFVariantData.to_bool(active.call()):
 		return GFActionExecution.failure("replaced")
 	if not is_instance_valid(action) or not action.has_method("execute"):
@@ -195,7 +195,7 @@ func watch(
 				CONNECT_ONE_SHOT as Object.ConnectFlags
 			) as Error
 		else:
-			_source.retire(&"missing_scene_tree")
+			_source.request_cancel(&"missing_scene_tree")
 			var _settled: bool = output.fail("missing_scene_tree")
 	return output
 
@@ -296,12 +296,12 @@ func _expire(output: _WaitResult) -> void:
 		elif _source.has_stopped_writing():
 			reason = "writer_stop_timeout"
 		var _failed: bool = output.fail(reason, metadata)
-		_source.retire(StringName(reason))
+		_source.request_cancel(StringName(reason))
 		return
 	_timed_out = true
 	_exhausted_usec = _recovery_exhausted_usec
 	_remaining += _recovery_budget
-	_source.retire(&"timeout")
+	_source.request_cancel(&"timeout")
 	if output.is_completed() or output.is_cancellation_requested():
 		return
 	if _recovery == GFActionStep.TimeoutPolicy.STOP:
@@ -381,7 +381,7 @@ func _start_fallback(output: _WaitResult) -> void:
 	_source = fallback
 	output.end_writer_start(fallback)
 	if not _can_start_fallback():
-		fallback.retire(_cancel_reason if output.is_cancellation_requested() else &"replaced")
+		fallback.request_cancel(_cancel_reason if output.is_cancellation_requested() else &"replaced")
 	elif _finish_when_started:
 		fallback.request_finish()
 	elif _paused:
@@ -506,26 +506,12 @@ func _on_source_completed(completion: GFAsyncCompletion) -> void:
 	output.settle_from(
 		_source,
 		metadata,
-		true
+		true,
+		not _in_fallback
 	)
 
 
 # --- 内部类 ---
-
-## 前置条件未满足，本次启动没有调用动作的 execute。
-## [br]
-## @api private
-class _Inapplicable extends GFActionExecution:
-
-
-	# --- Godot 生命周期方法 ---
-
-	func _init() -> void:
-		var _settled: bool = cancel(
-			&"not_applicable",
-			{ "action": &"not_started", "step": &"skipped" }
-		)
-
 
 ## 超时跳过的动作保留取消结论，允许编排进入下一步。
 ## [br]
