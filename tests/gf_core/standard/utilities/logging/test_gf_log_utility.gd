@@ -1847,6 +1847,52 @@ func test_source_cleanup_inside_sender_preserves_unconfirmed_batch_and_shutdown_
 	)
 
 
+func test_revocation_accounts_for_every_unacknowledged_inflight_record() -> void:
+	for receipt: Dictionary in [
+		{ "ok": true, "accepted": 0 },
+		{ "ok": true, "accepted": 1 },
+		{ "ok": true, "accepted": 3 },
+		{ "ok": false },
+		{ "ok": 1 },
+	]:
+		var sink: GFBatchedLogSink = GFBatchedLogSink.new()
+		sink.batch_size = 5
+		sink.flush_interval_msec = 0
+		var grants: Array[GFReportDeliveryGrant] = []
+		var receiver: Callable = func(payload: Dictionary) -> Dictionary:
+			assert_eq(
+				GFVariantData.get_option_array(payload, "logs").size(),
+				3
+			)
+			grants[0].revoke()
+			return receipt
+		grants.append(GFReportDeliveryGrant.new(receiver, &"log_batch"))
+		sink.set_sender(
+			receiver,
+			grants[0]
+		)
+		for index: int in 3:
+			sink.write({ "message": str(index) })
+		sink.flush()
+		assert_eq(
+			sink.get_pending_count(),
+			0
+		)
+		assert_eq(
+			sink.get_dropped_count(),
+			3 - GFVariantData.get_option_int(receipt, "accepted")
+		)
+		assert_eq(
+			GFVariantData.get_option_int(
+				sink.get_debug_snapshot(),
+				"failed_send_count"
+			),
+			0 if receipt.has("accepted") else 1
+		)
+		sink.release_resources()
+		grants.clear()
+
+
 func test_delayed_zero_ack_cannot_outlive_its_journal_grant() -> void:
 	var sink: GFBatchedLogSink = GFBatchedLogSink.new()
 	sink.batch_size = 10
@@ -1929,6 +1975,19 @@ func test_rebinding_the_same_receiver_ignores_the_previous_batch_ack() -> void:
 	assert_eq(
 		sink.get_pending_count(),
 		0
+	)
+	assert_eq(
+		sink.get_dropped_count(),
+		1
+	)
+	var snapshot: Dictionary = sink.get_debug_snapshot()
+	assert_eq(
+		GFVariantData.get_option_int(snapshot, "failed_send_count"),
+		1
+	)
+	assert_eq(
+		GFVariantData.get_option_string(snapshot, "last_error"),
+		""
 	)
 	sink.release_resources()
 	binding.clear()

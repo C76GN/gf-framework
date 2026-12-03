@@ -114,10 +114,15 @@ func execute() -> GFActionExecution:
 	_execution_serial += 1
 	_remaining_seconds = seconds
 	_paused = false
-	_connect_host_guard()
+	if is_instance_valid(host_node):
+		execution.cancel_on_tree_exit(host_node)
 	_GF_ASYNC_CALL_SCRIPT.run_detached(
 		Callable(self, &"_complete_after_delay_async"),
-		[tree, _execution_serial]
+		[
+			tree,
+			_execution_serial,
+			execution,
+		]
 	)
 	return execution
 
@@ -169,16 +174,23 @@ func finish() -> void:
 ## [br]
 ## @return 有效且仍在场景树内的宿主节点；没有宿主时返回 null。
 func get_wait_guard_node() -> Node:
+	var execution: GFActionExecution = _current_execution()
+	if execution != null and execution.is_pending():
+		return execution.get_tree_guard()
 	return host_node if is_instance_valid(host_node) and host_node.is_inside_tree() else null
 
 
 # --- 私有/辅助方法 ---
 
-## 按帧递减剩余时间并校验执行代次和宿主，倒计时结束时结算本次执行。
+## 按帧递减剩余时间并校验执行代次，倒计时结束时结算持有的执行。
 ## 倒计时遵守 pause、process_always、物理帧选择及 ignore_time_scale 配置。
 ## [br]
 ## @api private
-func _complete_after_delay_async(tree: SceneTree, serial: int) -> void:
+func _complete_after_delay_async(
+	tree: SceneTree,
+	serial: int,
+	execution: GFActionExecution
+) -> void:
 	var last_msec: int = Time.get_ticks_msec()
 	while serial == _execution_serial and _remaining_seconds > 0.0:
 		if tree == null:
@@ -186,13 +198,6 @@ func _complete_after_delay_async(tree: SceneTree, serial: int) -> void:
 		await _await_frame(tree)
 		if serial != _execution_serial:
 			return
-		if not _is_host_guard_alive():
-			_execution_serial += 1
-			_remaining_seconds = 0.0
-			_paused = false
-			_confirm_cancelled()
-			return
-
 		var current_msec: int = Time.get_ticks_msec()
 		var delta_seconds: float = float(current_msec - last_msec) / 1000.0
 		last_msec = current_msec
@@ -207,16 +212,9 @@ func _complete_after_delay_async(tree: SceneTree, serial: int) -> void:
 
 	if serial != _execution_serial:
 		return
-	if not _is_host_guard_alive():
-		_execution_serial += 1
-		_remaining_seconds = 0.0
-		_paused = false
-		_confirm_cancelled()
-		return
-
 	_remaining_seconds = 0.0
 	_paused = false
-	_confirm_success()
+	var _done: bool = execution.succeed()
 	wait_completed.emit()
 
 
@@ -241,30 +239,6 @@ func _get_scene_tree_value(value: Variant) -> SceneTree:
 	return null
 
 
-## 有效宿主存在时连接一次性 tree_exiting 回调，避免宿主退出后继续计时。
-## [br]
-## @api private
-func _connect_host_guard() -> void:
-	if host_node == null or not is_instance_valid(host_node):
-		return
-	var guard_callable: Callable = Callable(self, &"_on_host_node_tree_exiting")
-	if host_node.tree_exiting.is_connected(guard_callable):
-		return
-	var _connect_result: Error = host_node.tree_exiting.connect(
-		guard_callable,
-		CONNECT_ONE_SHOT as Object.ConnectFlags
-	) as Error
-
-
-## 没有显式宿主时返回 true；否则要求宿主仍有效且处于场景树中。
-## [br]
-## @api private
-func _is_host_guard_alive() -> bool:
-	if host_node == null:
-		return true
-	return is_instance_valid(host_node) and host_node.is_inside_tree()
-
-
 ## 按配置等待物理帧或普通 process_frame。
 ## [br]
 ## @api private
@@ -284,12 +258,3 @@ func _should_pause_countdown(tree: SceneTree) -> bool:
 	if process_always:
 		return false
 	return tree.paused
-
-
-# --- 信号处理函数 ---
-
-## 宿主退出场景树前取消等待并递增序号，使计时协程失效。
-## [br]
-## @api private
-func _on_host_node_tree_exiting() -> void:
-	cancel()

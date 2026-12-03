@@ -38,4 +38,4 @@ func execute() -> GFActionExecution:
 	return GFActionExecution.success()
 ```
 
-迁移直接实现协议的动作时，把原有 `is_valid()` 改名为 `can_execute()`。只保留旧方法会得到 `missing_can_execute`，队列在调用 `execute()` 前停止。继承 `GFVisualAction` 的动作已有 `can_execute()`，基类会调用其 `is_valid()`。
+`GFVisualAction` 子类和直接实现协议的动作都使用 `can_execute()`。把旧动作的 `is_valid()` 改名为 `can_execute()`。只实现旧钩子时，步骤在启动前报告 `missing_can_execute`。

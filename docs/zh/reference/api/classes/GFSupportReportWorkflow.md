@@ -175,7 +175,7 @@ var request_outbox: GFRequestOutboxUtility = null:
 var transport_callback: Callable = Callable():
 ```
 
-直接提交或重放时使用的传输回调，建议签名为 func(report: Dictionary, options: Dictionary) -> Variant。
+直接提交或重放时使用的传输回调，同步接收 report 和 options，以带布尔 ok 的 Dictionary 确认交付。
 
 <a id="member-gfsupportreportworkflow-properties-request_url"></a>
 
@@ -300,7 +300,7 @@ func set_transport(callback: Callable, grant: GFReportDeliveryGrant = null) -> G
 
 | 名称 | 说明 |
 |---|---|
-| `callback` | 传输回调，建议签名为 func(report: Dictionary, options: Dictionary) -> Variant。 |
+| `callback` | 传输回调，同步接收 report 和 options，以带布尔 ok 的 Dictionary 确认交付。 |
 | `grant` | 项目授予当前接收方的支持报告发送权限。 |
 
 返回：当前工作流。
@@ -485,7 +485,7 @@ func handles_request(envelope: GFRequestEnvelope) -> bool:
 |---|---|
 | `envelope` | 待检查请求信封。 |
 
-返回：method、请求状态、body 与 metadata 身份一致时返回 true。
+返回：方法、重试状态、路由分类和交付用途符合支持报告协议，且正文 report_id 与信封 delivery_id 一致时返回 true。
 
 <a id="member-gfsupportreportworkflow-methods-get_debug_snapshot"></a>
 

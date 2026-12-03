@@ -138,6 +138,20 @@ class ConditionalObjectAction extends LegacyObjectAction:
 		return allowed
 
 
+class OldVisualCondition extends OrderAction:
+	func is_valid() -> bool:
+		return false
+
+
+class MigratedVisualCondition extends OldVisualCondition:
+	func can_execute() -> bool:
+		return true
+
+
+class InheritedVisualCondition extends MigratedVisualCondition:
+	pass
+
+
 class ScriptChangingObjectAction extends UnconditionalObjectAction:
 	func inject_dependencies(_architecture: GFArchitecture) -> void:
 		set_script(ConditionalObjectAction)
@@ -146,7 +160,7 @@ class ScriptChangingObjectAction extends UnconditionalObjectAction:
 class InvalidOrderAction:
 	extends OrderAction
 
-	func is_valid() -> bool:
+	func can_execute() -> bool:
 		return false
 
 
@@ -1352,6 +1366,74 @@ func test_action_queue_skips_invalid_action_before_execute() -> void:
 	)
 
 
+func test_visual_precondition_migration_uses_the_explicit_override() -> void:
+	var events: Array = []
+	assert_is(_system, GFActionQueueSystem)
+	if not _system is GFActionQueueSystem:
+		return
+	var queue: GFActionQueueSystem = _system
+	queue.enqueue(OldVisualCondition.new(events, "old"))
+	await get_tree().process_frame
+	assert_eq(
+		queue.get_last_step_result().get_error(),
+		"missing_can_execute"
+	)
+	queue.enqueue(InheritedVisualCondition.new(events, "inherited"))
+	await get_tree().process_frame
+	assert_eq(
+		events,
+		["inherited"]
+	)
+	assert_true(queue.get_last_step_result().is_successful())
+
+
+func test_settled_step_releases_control_before_listeners_choose_recovery() -> void:
+	assert_is(_system, GFActionQueueSystem)
+	if not _system is GFActionQueueSystem:
+		return
+	var queue: GFActionQueueSystem = _system
+	for succeed: bool in [true, false]:
+		var gate: GFActionExecution = GFActionExecution.new()
+		var action: FallbackWithHook = FallbackWithHook.new()
+		action.result = gate
+		var events: Array = []
+		var outcomes: Array[GFActionExecution] = []
+		var observed: Callable = func(settled_action: Object, result: GFActionExecution) -> void:
+			if settled_action != action:
+				return
+			outcomes.append(result)
+			assert_null(queue.get_current_action())
+			queue.skip_current_action()
+			assert_same(
+				queue.get_last_step_result(),
+				result
+			)
+			if result.is_failed():
+				var _recovery: int = queue.queue_drained.connect(
+					func() -> void:
+						queue.enqueue(OrderAction.new(events, "recovered")),
+					CONNECT_ONE_SHOT as Object.ConnectFlags
+				)
+		var _connected: int = queue.step_settled.connect(observed)
+		queue.enqueue(action)
+		queue.enqueue(OrderAction.new(events, "tail"))
+		if succeed:
+			var _completed: bool = gate.succeed()
+		else:
+			var _failed: bool = gate.fail("failed")
+		for _frame: int in 4:
+			await get_tree().process_frame
+		queue.step_settled.disconnect(observed)
+		assert_eq(
+			outcomes.size(),
+			1
+		)
+		assert_eq(
+			events,
+			["tail"] if succeed else ["recovered"]
+		)
+
+
 func test_object_action_precondition_migration_is_explicit_at_queue_entry() -> void:
 	var results: Array[GFActionExecution] = []
 	var _connected: Error = _system.connect(
@@ -2049,7 +2131,7 @@ func test_clear_all_named_queues_disposes_owned_named_queues() -> void:
 		"命名子队列应进入等待状态。"
 	)
 
-	_clear_all_named_queues(_system, true)
+	var _cleared: Variant = _call_object(_system, &"clear_all_named_queues")
 	await get_tree().process_frame
 
 	assert_true(waiting_action.cancelled, "clear_all_named_queues 应取消命名子队列当前动作。")
@@ -2321,14 +2403,6 @@ func _clear_queue(queue: Object, stop_current: bool = false) -> void:
 	var _result: Variant = _call_object(
 		queue,
 		&"clear_queue",
-		[stop_current]
-	)
-
-
-func _clear_all_named_queues(queue: Object, stop_current: bool = false) -> void:
-	var _result: Variant = _call_object(
-		queue,
-		&"clear_all_named_queues",
 		[stop_current]
 	)
 

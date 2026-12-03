@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFVisualAction" path="addons/gf/extensions/action_queue/actions/gf_visual_action.gd" module="extensions/action_queue" extends="RefCounted" classDigest="ea8bc356ec2d2fffa36cb9fde4e3fbf38dc0a37012b0ed264d21204e4eaf7d2e">
+<class name="GFVisualAction" path="addons/gf/extensions/action_queue/actions/gf_visual_action.gd" module="extensions/action_queue" extends="RefCounted" classDigest="c7585192029890208714db13a076ecad5febb44202103e8c6ce9bfc1944e382b">
 	<description>GFVisualAction: 视觉表现动作的抽象基类。
 继承自 RefCounted，代表一个具体的、可 await 的表现动作单元，
 如移动动画、卡牌翻面、粒子爆炸等。
@@ -26,21 +26,13 @@
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
-		<member kind="method" name="is_valid">
-			<signature>func is_valid() -&gt; bool:</signature>
-			<description>判断动作在入队消费时是否仍然有效。
-子类可根据目标节点、战斗目标或运行时状态决定是否跳过。</description>
-			<tags>
-				<tag name="api">public</tag>
-				<tag name="return">有效返回 true。</tag>
-			</tags>
-		</member>
 		<member kind="method" name="can_execute">
 			<signature>func can_execute() -&gt; bool:</signature>
-			<description>判断动作是否可以执行。默认委托 is_valid()，便于子类覆盖更明确的语义。</description>
+			<description>判断本次动作是否适用。需要检查目标或业务条件的子类可覆写。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">可以执行返回 true。</tag>
+				<tag name="since">1.23.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="cancel">

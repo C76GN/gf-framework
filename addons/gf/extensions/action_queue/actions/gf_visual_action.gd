@@ -56,23 +56,15 @@ func execute() -> GFActionExecution:
 	return GFActionExecution.failure("unimplemented_action")
 
 
-## 判断动作在入队消费时是否仍然有效。
-## 子类可根据目标节点、战斗目标或运行时状态决定是否跳过。
+## 判断本次动作是否适用。需要检查目标或业务条件的子类可覆写。
 ## [br]
 ## @api public
 ## [br]
-## @return 有效返回 true。
-func is_valid() -> bool:
-	return true
-
-
-## 判断动作是否可以执行。默认委托 is_valid()，便于子类覆盖更明确的语义。
-## [br]
-## @api public
+## @since 1.23.0
 ## [br]
 ## @return 可以执行返回 true。
 func can_execute() -> bool:
-	return is_valid()
+	return true
 
 
 ## 注入当前动作执行所在的架构实例。

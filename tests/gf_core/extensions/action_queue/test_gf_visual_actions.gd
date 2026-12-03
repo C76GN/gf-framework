@@ -1964,6 +1964,40 @@ func test_sequence_group_reexecute_cancels_previous_run_and_releases_waiter() ->
 	await get_tree().process_frame
 
 
+class RepeatFactory extends Node:
+	var child_action: GFVisualAction
+
+	func make_action() -> GFVisualAction:
+		return child_action
+
+
+func test_repeat_factory_lifetime_does_not_affect_later_races() -> void:
+	for limit: int in [2, 0]:
+		var factory: RepeatFactory = RepeatFactory.new()
+		var wait_action: GFWaitAction = GFAction.wait(60.0, self)
+		factory.child_action = wait_action
+		var repeat: GFRepeatAction = GFAction.repeat(factory.make_action, limit)
+		var result: GFActionExecution = repeat.execute()
+		if limit == 0:
+			await get_tree().process_frame
+			await get_tree().process_frame
+		factory.free()
+		if limit == 0:
+			wait_action.finish()
+		for _frame: int in 3:
+			await get_tree().process_frame
+		assert_true(result.is_failed())
+		assert_eq(
+			result.get_error(),
+			"invalid_action_factory"
+		)
+		var race: GFVisualActionGroup = GFAction.race([GFAction.wait(0.0)])
+		var raced: GFActionExecution = race.execute()
+		for _frame: int in 3:
+			await get_tree().process_frame
+		assert_true(raced.is_successful())
+
+
 func test_repeat_action_creates_fresh_action_each_iteration() -> void:
 	var order: Array[int] = []
 	var repeat: GFRepeatAction = GFAction.repeat(
@@ -2506,6 +2540,51 @@ func test_flash_action_pause_freezes_tween_until_resume() -> void:
 		),
 		"恢复并完成后应恢复原始颜色。"
 	)
+
+
+func test_wait_action_subscribes_only_to_the_host_of_each_execution() -> void:
+	var first_host: Node = add_child_autofree(Node.new())
+	var second_host: Node = add_child_autofree(Node.new())
+	var action: GFWaitAction = GFAction.wait(60.0, first_host)
+	var first: GFActionExecution = action.execute()
+	first.request_finish()
+	assert_true(first.is_successful())
+	assert_eq(
+		first_host.tree_exiting.get_connections().size(),
+		0
+	)
+	action.host_node = second_host
+	var second: GFActionExecution = action.execute()
+	action.host_node = first_host
+	assert_same(
+		action.get_wait_guard_node(),
+		second_host
+	)
+	remove_child(first_host)
+	await get_tree().process_frame
+	assert_true(second.is_pending())
+	assert_same(
+		action.get_wait_guard_node(),
+		second_host
+	)
+	remove_child(second_host)
+	assert_true(second.is_cancelled())
+	assert_eq(
+		second.get_cancel_reason(),
+		&"target_left_tree"
+	)
+	assert_eq(
+		second_host.tree_exiting.get_connections().size(),
+		0
+	)
+	await get_tree().process_frame
+	action.host_node = null
+	var without_host: GFActionExecution = action.execute()
+	action.host_node = self
+	assert_null(action.get_wait_guard_node())
+	without_host.request_finish()
+	assert_true(without_host.is_successful())
+	await get_tree().process_frame
 
 
 func test_wait_action_host_node_exit_publishes_cancellation() -> void:

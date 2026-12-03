@@ -257,9 +257,9 @@ func test_support_report_exports_and_submits_with_transport_callback() -> void:
 		{ "include_diagnostics": false, "include_scene": false, }
 	)
 	var submitted_ids: Array[String] = []
-	var transport: Callable = func(next_report: Dictionary, _options: Dictionary) -> String:
+	var transport: Callable = func(next_report: Dictionary, _options: Dictionary) -> Dictionary:
 		submitted_ids.append(GFVariantData.get_option_string(next_report, "report_id"))
-		return "accepted"
+		return { "ok": true, "value": "accepted" }
 	var grant: GFReportDeliveryGrant = GFReportDeliveryGrant.new(transport, &"support_report")
 	var result: Dictionary = utility.submit_report(
 		report,
@@ -901,12 +901,12 @@ class BackupCleanupFailureSupportReportUtility:
 func test_identical_report_bytes_do_not_grant_permission_to_another_recipient() -> void:
 	var utility: GFSupportReportUtility = GFSupportReportUtility.new()
 	var calls: Array[String] = []
-	var receiver: Callable = func(_report: Dictionary, _options: Dictionary) -> bool:
+	var receiver: Callable = func(_report: Dictionary, _options: Dictionary) -> Dictionary:
 		calls.append("allowed")
-		return true
-	var other: Callable = func(_report: Dictionary, _options: Dictionary) -> bool:
+		return { "ok": true }
+	var other: Callable = func(_report: Dictionary, _options: Dictionary) -> Dictionary:
 		calls.append("other")
-		return true
+		return { "ok": true }
 	var report: Dictionary = { "report_id": "one" }
 	var grant: GFReportDeliveryGrant = GFReportDeliveryGrant.new(
 		receiver,

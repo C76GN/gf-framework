@@ -42,7 +42,7 @@ signal request_started(envelope: GFRequestEnvelope)
 ## [br]
 ## @param result: transport 返回结果的隔离副本；监听器修改不会写回内部状态。
 ## [br]
-## @schema result: Dictionary，由 transport_callback 返回；ok 或 success=true 表示完成。
+## @schema result: Dictionary，transport_callback 的回执含布尔 ok，true 表示已接受。
 signal request_completed(envelope: GFRequestEnvelope, result: Dictionary)
 
 ## 请求失败。
@@ -89,11 +89,16 @@ signal persistence_failed(
 
 # --- 常量 ---
 
+## 读取项目接收方的同步回执。
+## [br]
+## @api private
+const _TRANSPORT_RECEIPT = preload("res://addons/gf/standard/utilities/io/gf_transport_receipt.gd")
+
 ## 持久化队列文件使用的格式版本号。
 ## [br]
 ## @api private
 ## [br]
-const _STORAGE_VERSION: int = 2
+const _STORAGE_VERSION: int = 3
 
 ## 持久化写入临时文件使用的后缀。
 ## [br]
@@ -251,7 +256,7 @@ var max_failed_requests: int = 32
 ## @since 10.0.0
 var max_storage_bytes: int = _DEFAULT_MAX_STORAGE_BYTES
 
-## 传输回调，签名为 func(envelope: GFRequestEnvelope) -> Dictionary；也可返回会发出结果值的 Signal。
+## 传输回调取得信封，返回含布尔 ok 的 Dictionary，或发出该字典作为唯一参数的 Signal。
 ## envelope 是隔离副本，回调修改不会写回内部队列。
 ## [br]
 ## @api public
@@ -440,9 +445,11 @@ func enqueue_request(
 	return envelope if enqueue(envelope) else null
 
 
-## 入队已有请求描述。
+## 入队时捕获请求快照。调用方可以继续修改自己的信封，队列持有本次已接受的内容与交付约束。
 ## [br]
 ## @api public
+## [br]
+## @since 2.6.0
 ## [br]
 ## @param envelope: 请求描述。
 ## [br]
@@ -455,15 +462,10 @@ func enqueue(envelope: GFRequestEnvelope) -> bool:
 	if max_queue_size > 0 and _queue.size() >= max_queue_size:
 		return false
 
-	if envelope.request_id == &"":
-		envelope.request_id = StringName(_generate_request_id())
-	if envelope.idempotency_key.is_empty():
-		envelope.idempotency_key = String(envelope.request_id)
-	if envelope.created_at_unix <= 0:
-		envelope.created_at_unix = int(Time.get_unix_time_from_system())
-
-	_queue.append(envelope)
-	request_enqueued.emit(envelope.duplicate_request())
+	_prepare_envelope_identity(envelope)
+	var queued: GFRequestEnvelope = envelope.duplicate_request()
+	_queue.append(queued)
+	request_enqueued.emit(queued.duplicate_request())
 	_persist_and_emit_changed()
 	return true
 
@@ -699,7 +701,7 @@ func replay(max_count: int = 0) -> Dictionary:
 		if _is_replay_invalid(replay_generation):
 			return _make_interrupted_replay_report(report, replay_generation)
 		var queue_index: int = _find_queue_index(envelope)
-		if _is_success_result(result):
+		if GFVariantData.get_option_bool(result, "ok"):
 			envelope.mark_success()
 			if queue_index >= 0:
 				_queue.remove_at(queue_index)
@@ -1029,22 +1031,6 @@ func _increment_report_count(report: Dictionary, key: String) -> void:
 	report[key] = _get_report_count(report, key) + 1
 
 
-## 读取 transport 结果中的 ok 布尔字段。
-## [br]
-## @api private
-## [br]
-func _get_result_ok(result: Dictionary) -> bool:
-	return GFVariantData.get_option_bool(result, "ok")
-
-
-## 读取 transport 结果中的 success 布尔字段。
-## [br]
-## @api private
-## [br]
-func _get_result_success(result: Dictionary) -> bool:
-	return GFVariantData.get_option_bool(result, "success")
-
-
 ## 读取 error 文本；缺少时使用 reason，再缺少时使用 request_failed。
 ## [br]
 ## @api private
@@ -1078,11 +1064,9 @@ func _can_replay_envelope(envelope: GFRequestEnvelope, now_unix_msec: int) -> bo
 ## [br]
 ## @api private
 func _may_deliver(envelope: GFRequestEnvelope) -> bool:
-	if envelope == null:
+	if envelope == null or not envelope.is_valid():
 		return false
-	var purpose: StringName = GFVariantData.get_option_string_name(envelope.metadata, "delivery_purpose")
-	if GFVariantData.get_option_string(envelope.metadata, "request_kind") == "support_report":
-		purpose = &"support_report"
+	var purpose: StringName = envelope.delivery_purpose
 	if purpose == &"":
 		return true
 	var binding: Dictionary = GFVariantData.get_option_dictionary(_delivery_grants, purpose)
@@ -1099,7 +1083,7 @@ func _may_deliver(envelope: GFRequestEnvelope) -> bool:
 	return live_grant.allows(
 		destination,
 		purpose,
-		GFVariantData.get_option_string(envelope.metadata, "report_id")
+		envelope.delivery_id
 	)
 
 
@@ -1112,50 +1096,7 @@ func _call_transport(envelope: GFRequestEnvelope) -> Dictionary:
 	if value is Signal:
 		var transport_signal: Signal = value
 		value = await transport_signal
-	return _normalize_transport_result(value)
-
-
-## 将数组、字典、布尔值、错误码及其他 Variant 统一为结果字典。
-## 空数组转为失败；数组首项作为结果，后续参数保存在 signal_args。
-## [br]
-## @api private
-## [br]
-func _normalize_transport_result(value: Variant) -> Dictionary:
-	if value is Array:
-		var values: Array = GFVariantData.as_array(value)
-		if values.is_empty():
-			return { "ok": false, "error": "empty_transport_result" }
-		var result: Dictionary = _normalize_transport_result(values[0])
-		if values.size() > 1:
-			result["signal_args"] = GFVariantData.duplicate_graph(values)
-		return result
-	if value is Dictionary:
-		var result: Dictionary = GFVariantData.as_dictionary(GFVariantData.duplicate_graph(value))
-		if not result.has("ok") and result.has("success"):
-			result["ok"] = _get_result_success(result)
-		return result
-	if value is bool:
-		return { "ok": GFVariantData.to_bool(value) }
-	if value is int:
-		var error: int = GFVariantData.to_int(value)
-		return {
-			"ok": error == OK,
-			"error_code": error,
-			"error": error_string(error),
-		}
-	return { "ok": value != null }
-
-
-## 优先按 ok 判断，缺少 ok 时按 success 判断；两者都缺少则视为失败。
-## [br]
-## @api private
-## [br]
-func _is_success_result(result: Dictionary) -> bool:
-	if result.has("ok"):
-		return _get_result_ok(result)
-	if result.has("success"):
-		return _get_result_success(result)
-	return false
+	return _TRANSPORT_RECEIPT.read(value)
 
 
 ## 按对象身份查找队列中同一个请求实例，不按字段值匹配。
@@ -1286,6 +1227,9 @@ func _validate_persistable_envelope(envelope: GFRequestEnvelope, state: Dictiona
 		String(envelope.request_id),
 		envelope.url,
 		envelope.idempotency_key,
+		String(envelope.request_kind),
+		String(envelope.delivery_purpose),
+		envelope.delivery_id,
 		envelope.last_error,
 	]:
 		if not _validate_persistence_text(text, state):
@@ -1690,20 +1634,24 @@ func _parse_storage_dict(data: Dictionary) -> Dictionary:
 		or not data.has("pending")
 		or not data.has("failed")
 		or not _is_exact_json_integer(data["version"])
-		or GFVariantData.to_exact_int(
-			data["version"],
-			-1
-		) != _STORAGE_VERSION
 	):
+		return { "ok": false }
+	var version: int = GFVariantData.to_exact_int(
+		data["version"],
+		-1
+	)
+	if version != 2 and version != _STORAGE_VERSION:
 		return { "ok": false }
 	var pending_report: Dictionary = _parse_envelope_array(
 		data["pending"],
+		version,
 		max_queue_size if max_queue_size > 0 else -1
 	)
 	if not GFVariantData.get_option_bool(pending_report, "ok"):
 		return { "ok": false }
 	var failed_report: Dictionary = _parse_envelope_array(
 		data["failed"],
+		version,
 		maxi(max_failed_requests, 0)
 	)
 	if not GFVariantData.get_option_bool(failed_report, "ok"):
@@ -1725,7 +1673,11 @@ func _parse_storage_dict(data: Dictionary) -> Dictionary:
 ## [br]
 ## @api private
 ## [br]
-func _parse_envelope_array(value: Variant, max_count: int) -> Dictionary:
+func _parse_envelope_array(
+	value: Variant,
+	version: int,
+	max_count: int
+) -> Dictionary:
 	if not (value is Array):
 		return { "ok": false }
 	var entries: Array = value
@@ -1736,6 +1688,8 @@ func _parse_envelope_array(value: Variant, max_count: int) -> Dictionary:
 		if not (entry_value is Dictionary):
 			return { "ok": false }
 		var entry: Dictionary = entry_value
+		if version == 2 and not _migrate_v2_delivery(entry):
+			return { "ok": false }
 		if not _is_exact_stored_envelope(entry):
 			return { "ok": false }
 		var envelope: GFRequestEnvelope = GFRequestEnvelope.from_dict(entry)
@@ -1752,6 +1706,49 @@ func _parse_envelope_array(value: Variant, max_count: int) -> Dictionary:
 	return { "ok": true, "requests": requests }
 
 
+## 仅在解码旧存档时，把 v2 已生效的交付约束迁移到独立字段。
+## [br]
+## @api private
+func _migrate_v2_delivery(entry: Dictionary) -> bool:
+	if (
+		entry.has("request_kind")
+		or entry.has("delivery_purpose")
+		or entry.has("delivery_id")
+		or not entry.get("metadata") is Dictionary
+	):
+		return false
+	var metadata: Dictionary = entry["metadata"]
+	var kind: Variant = metadata.get("request_kind", "")
+	if not (kind is String or kind is StringName):
+		return false
+	var purpose: Variant = metadata.get("delivery_purpose", "")
+	if not (purpose is String or purpose is StringName):
+		return false
+	var delivery_id: Variant = ""
+	if GFVariantData.to_text(kind) == "support_report":
+		purpose = "support_report"
+		var body: Dictionary = GFVariantData.get_option_dictionary(entry, "body")
+		var report: Dictionary = GFVariantData.get_option_dictionary(body, "report")
+		delivery_id = report.get("report_id")
+		if not (delivery_id is String or delivery_id is StringName):
+			return false
+		var old_id: Variant = metadata.get("report_id", delivery_id)
+		if not (old_id is String or old_id is StringName):
+			return false
+		if GFVariantData.to_text(delivery_id).is_empty() or GFVariantData.to_text(old_id) != GFVariantData.to_text(delivery_id):
+			return false
+	elif GFVariantData.to_text(purpose) != "":
+		delivery_id = metadata.get("report_id", "")
+		if not (delivery_id is String or delivery_id is StringName):
+			return false
+	entry["request_kind"] = GFVariantData.to_text(kind)
+	entry["delivery_purpose"] = GFVariantData.to_text(purpose)
+	entry["delivery_id"] = GFVariantData.to_text(delivery_id)
+	var _old_kind: bool = metadata.erase("request_kind")
+	var _old_purpose: bool = metadata.erase("delivery_purpose")
+	return true
+
+
 ## 要求请求字典字段集合和 JSON 类型完全匹配，并检查必填值及 Header 类型。
 ## [br]
 ## @api private
@@ -1766,6 +1763,9 @@ func _is_exact_stored_envelope(data: Dictionary) -> bool:
 			"body",
 			"headers",
 			"idempotency_key",
+			"request_kind",
+			"delivery_purpose",
+			"delivery_id",
 			"created_at_unix",
 			"attempt_count",
 			"max_attempts",
@@ -1785,6 +1785,9 @@ func _is_exact_stored_envelope(data: Dictionary) -> bool:
 		or typeof(data["url"]) != TYPE_STRING
 		or not (data["body"] is Dictionary)
 		or not (data["headers"] is Array)
+		or typeof(data["request_kind"]) != TYPE_STRING
+		or typeof(data["delivery_purpose"]) != TYPE_STRING
+		or typeof(data["delivery_id"]) != TYPE_STRING
 		or typeof(data["idempotency_key"]) != TYPE_STRING
 		or typeof(data["last_error"]) != TYPE_STRING
 		or not (data["metadata"] is Dictionary)

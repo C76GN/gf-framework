@@ -40,7 +40,7 @@
 | 方法 | [`enqueue_parallel_to`](#member-gfactionqueuesystem-methods-enqueue_parallel_to) | `func enqueue_parallel_to(queue_name: StringName, actions: Array) -> void:` |
 | 方法 | [`push_front_to`](#member-gfactionqueuesystem-methods-push_front_to) | `func push_front_to(queue_name: StringName, action: Object) -> void:` |
 | 方法 | [`clear_named_queue`](#member-gfactionqueuesystem-methods-clear_named_queue) | `func clear_named_queue(queue_name: StringName, stop_current: bool = false) -> void:` |
-| 方法 | [`clear_all_named_queues`](#member-gfactionqueuesystem-methods-clear_all_named_queues) | `func clear_all_named_queues(stop_current: bool = false) -> void:` |
+| 方法 | [`clear_all_named_queues`](#member-gfactionqueuesystem-methods-clear_all_named_queues) | `func clear_all_named_queues() -> void:` |
 | 方法 | [`skip_current_action`](#member-gfactionqueuesystem-methods-skip_current_action) | `func skip_current_action() -> void:` |
 | 方法 | [`pause_current_action`](#member-gfactionqueuesystem-methods-pause_current_action) | `func pause_current_action() -> bool:` |
 | 方法 | [`resume_current_action`](#member-gfactionqueuesystem-methods-resume_current_action) | `func resume_current_action() -> bool:` |
@@ -492,16 +492,10 @@ func clear_named_queue(queue_name: StringName, stop_current: bool = false) -> vo
 - 首次版本：`8.0.0`
 
 ```gdscript
-func clear_all_named_queues(stop_current: bool = false) -> void:
+func clear_all_named_queues() -> void:
 ```
 
-清理所有命名队列。
-
-参数：
-
-| 名称 | 说明 |
-|---|---|
-| `stop_current` | 兼容参数；命名队列由父队列拥有，清理时总会释放子队列并停止其当前动作。 |
+停止并释放父队列持有的所有命名队列。
 
 <a id="member-gfactionqueuesystem-methods-skip_current_action"></a>
 

@@ -31,3 +31,7 @@ queue.enqueue(step)
 ```
 
 从原动作超时开始，等待旧动作停写和执行兜底共用 `fallback_timeout_seconds`。上例中，若旧动作耗时 0.3 秒才停写，兜底只剩 0.2 秒。预算耗尽时，仍在等旧动作停写会记录 `writer_still_active`，旧动作已停写但恢复预算仍然耗尽时记录 `fallback_timeout`，包括兜底来不及启动的情况。步骤元数据同时保留原动作的超时结果。
+
+## 步骤失败后的恢复
+
+`step_settled` 发出时可以查询该步的最终结果，当前动作已释放。在监听器里调用 `skip_current_action()` 对已结算步骤无效。普通失败会停止队列并清空原有尾部。如果项目要走恢复流程，可在失败监听器中订阅一次 `queue_drained`，然后把选定的恢复动作入队。`SKIP_AND_CONTINUE` 专门处理步骤超时。

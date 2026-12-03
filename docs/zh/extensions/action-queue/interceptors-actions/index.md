@@ -15,6 +15,6 @@ ActionQueue 不提供卡牌、Buff、剧情或回合规则。这些规则应留�
 
 `GFCallableAction` 用于把普通 `Callable` 插入队列。`GFWaitAction` 表达通用时间等待，取消后不会发出 `wait_completed`，且不会再由旧计时器触发二次完成。
 
-队列取消、清空或跳过当前动作时，会通过队列自身的取消令牌停止等待并继续收敛状态，而不是把取消伪装成正常完成。`GFRepeatAction` 会通过工厂每轮创建新动作，避免重复复用带 Tween、Timer 或节点引用的旧动作实例。
+队列取消、清空或跳过当前动作时，会结束本轮消费并向执行句柄请求取消。`GFRepeatAction` 每轮调用工厂创建动作。工厂主动返回 `null` 时正常结束。工厂的宿主已销毁时，本轮报告 `invalid_action_factory`，后续编排可以独立执行。
 
 顺序或并行 `GFVisualActionGroup` 被取消时，也会结束当前组的等待，不会让队列卡在已经被取消的子动作上。无限重复的瞬时动作会按 `max_immediate_iterations_per_frame` 分批让出主循环，避免把表现队列锁在同一帧。

@@ -642,7 +642,7 @@ func submit_report( report: Dictionary, transport: Callable, grant: GFReportDeli
 | 名称 | 说明 |
 |---|---|
 | `report` | 报告字典。 |
-| `transport` | 受信同步提交回调，必须接受 report/options 两个 Dictionary 并直接返回 Variant；不得阻塞或 await。 |
+| `transport` | 受信同步提交回调，接收 report/options 两个 Dictionary，同步返回含布尔 ok 的回执。 |
 | `grant` | 项目授予指定传输回调接收支持报告的权限。 |
 | `options` | 提交选项。 |
 

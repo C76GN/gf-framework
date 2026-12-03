@@ -16,7 +16,6 @@
 | 类型 | 名称 | 签名 |
 |---|---|---|
 | 方法 | [`execute`](#member-gfvisualaction-methods-execute) | `func execute() -> GFActionExecution:` |
-| 方法 | [`is_valid`](#member-gfvisualaction-methods-is_valid) | `func is_valid() -> bool:` |
 | 方法 | [`can_execute`](#member-gfvisualaction-methods-can_execute) | `func can_execute() -> bool:` |
 | 方法 | [`cancel`](#member-gfvisualaction-methods-cancel) | `func cancel() -> void:` |
 | 方法 | [`pause`](#member-gfvisualaction-methods-pause) | `func pause() -> void:` |
@@ -46,31 +45,18 @@ func execute() -> GFActionExecution:
 
 返回：只属于本次执行的句柄。执行可在返回前完成。
 
-<a id="member-gfvisualaction-methods-is_valid"></a>
-
-### `is_valid`
-
-- API：`public`
-
-```gdscript
-func is_valid() -> bool:
-```
-
-判断动作在入队消费时是否仍然有效。 子类可根据目标节点、战斗目标或运行时状态决定是否跳过。
-
-返回：有效返回 true。
-
 <a id="member-gfvisualaction-methods-can_execute"></a>
 
 ### `can_execute`
 
 - API：`public`
+- 首次版本：`1.23.0`
 
 ```gdscript
 func can_execute() -> bool:
 ```
 
-判断动作是否可以执行。默认委托 is_valid()，便于子类覆盖更明确的语义。
+判断本次动作是否适用。需要检查目标或业务条件的子类可覆写。
 
 返回：可以执行返回 true。
 

@@ -12,7 +12,7 @@
 | [运行时句柄](#category-runtime_handle) | 66 | 1030 | 683 |
 | [值对象](#category-value_object) | 73 | 1121 | 759 |
 | [领域模型](#category-domain_model) | 4 | 61 | 42 |
-| [事件契约](#category-event_contract) | 6 | 61 | 23 |
+| [事件契约](#category-event_contract) | 6 | 64 | 23 |
 | [编辑器 API](#category-editor_api) | 11 | 70 | 48 |
 | [工具 API](#category-tool_api) | 4 | 50 | 26 |
 

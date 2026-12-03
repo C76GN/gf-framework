@@ -112,7 +112,7 @@ signal request_completed(envelope: GFRequestEnvelope, result: Dictionary)
 
 结构：
 
-- `result`: Dictionary，由 transport_callback 返回；ok 或 success=true 表示完成。
+- `result`: Dictionary，transport_callback 的回执含布尔 ok，true 表示已接受。
 
 <a id="member-gfrequestoutboxutility-signals-request_failed"></a>
 
@@ -314,7 +314,7 @@ var max_storage_bytes: int = _DEFAULT_MAX_STORAGE_BYTES
 var transport_callback: Callable = Callable()
 ```
 
-传输回调，签名为 func(envelope: GFRequestEnvelope) -> Dictionary；也可返回会发出结果值的 Signal。 envelope 是隔离副本，回调修改不会写回内部队列。
+传输回调取得信封，返回含布尔 ok 的 Dictionary，或发出该字典作为唯一参数的 Signal。 envelope 是隔离副本，回调修改不会写回内部队列。
 
 <a id="member-gfrequestoutboxutility-properties-replay_filter"></a>
 
@@ -410,12 +410,13 @@ func enqueue_request( method: int, url: String, body: Dictionary = {}, headers: 
 ### `enqueue`
 
 - API：`public`
+- 首次版本：`2.6.0`
 
 ```gdscript
 func enqueue(envelope: GFRequestEnvelope) -> bool:
 ```
 
-入队已有请求描述。
+入队时捕获请求快照。调用方可以继续修改自己的信封，队列持有本次已接受的内容与交付约束。
 
 参数：
 

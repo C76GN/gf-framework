@@ -556,15 +556,12 @@ func clear_named_queue(queue_name: StringName, stop_current: bool = false) -> vo
 		queue.clear_queue(stop_current)
 
 
-## 清理所有命名队列。
+## 停止并释放父队列持有的所有命名队列。
 ## [br]
 ## @api public
 ## [br]
 ## @since 8.0.0
-## [br]
-## @param stop_current: 兼容参数；命名队列由父队列拥有，清理时总会释放子队列并停止其当前动作。
-func clear_all_named_queues(stop_current: bool = false) -> void:
-	var _stop_current_value: bool = stop_current
+func clear_all_named_queues() -> void:
 	_dispose_all_named_queues()
 	_publish_diagnostics_contribution()
 
@@ -574,6 +571,10 @@ func clear_all_named_queues(stop_current: bool = false) -> void:
 ## @api public
 func skip_current_action() -> void:
 	if _is_disposed or _current_action_control_in_progress:
+		return
+	if not is_instance_valid(_current_action):
+		return
+	if _current_execution != null and _current_execution.is_completed():
 		return
 	var skipped_action: Object = _current_action
 	_processing_serial += 1
@@ -838,6 +839,7 @@ func _process_queue() -> void:
 		if _is_disposed or current_serial != _processing_serial:
 			return
 		_current_execution = null
+		_current_action = null
 		_last_result = result
 		step_settled.emit(action, result)
 		if _is_disposed or current_serial != _processing_serial:
@@ -852,8 +854,6 @@ func _process_queue() -> void:
 			if after_result.is_stop_queue():
 				_stop_processing_from_interceptor(false)
 				return
-		if _current_action == action:
-			_current_action = null
 		_publish_diagnostics_contribution()
 
 	_current_action = null

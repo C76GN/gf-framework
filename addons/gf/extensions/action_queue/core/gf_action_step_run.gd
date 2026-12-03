@@ -121,11 +121,11 @@ static func launch(
 		return GFActionExecution.failure("replaced")
 	if not is_instance_valid(action) or not action.has_method("execute"):
 		return GFActionExecution.failure("invalid_action")
+	if action.has_method("is_valid") and not _has_explicit_condition(action):
+		return GFActionExecution.failure("missing_can_execute")
 	if action.has_method("can_execute"):
 		if not GFVariantData.to_bool(action.call("can_execute")):
 			return _Inapplicable.new()
-	elif action.has_method("is_valid"):
-		return GFActionExecution.failure("missing_can_execute")
 	if active.is_valid() and not GFVariantData.to_bool(active.call()):
 		return GFActionExecution.failure("replaced")
 	if not is_instance_valid(action) or not action.has_method("execute"):
@@ -241,6 +241,25 @@ func control_action_execution(
 
 
 # --- 私有/辅助方法 ---
+
+## 仅在发现旧钩子时检查显式前置条件，避免基类的无条件默认实现掩盖遗漏的迁移。
+## [br]
+## @api private
+static func _has_explicit_condition(action: Object) -> bool:
+	if not action is GFVisualAction:
+		return action.has_method("can_execute")
+	var value: Variant = action.get_script()
+	if not value is Script:
+		return false
+	var script: Script = value
+	var count: int = 0
+	for method: Dictionary in script.get_script_method_list():
+		if method.get("name") == &"can_execute":
+			count += 1
+			if count > 1:
+				return true
+	return false
+
 
 ## 读取本轮编排句柄。
 ## [br]

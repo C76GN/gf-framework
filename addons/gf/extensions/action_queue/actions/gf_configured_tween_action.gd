@@ -128,7 +128,7 @@ var _run_active: bool = false
 ## 标记本代执行已退出但完成通知尚待发出。
 ## [br]
 ## @api private
-var _pending_completion: bool = false
+var _pending_status: GFAsyncCompletion.Status = GFAsyncCompletion.Status.PENDING
 
 ## 已停止写入的本次执行的具体结算原因。
 ## [br]
@@ -264,9 +264,10 @@ func execute() -> GFActionExecution:
 		_end_run(
 			_generation,
 			_restore_on_cancel,
+			GFAsyncCompletion.Status.CANCELLED,
 			&"replaced"
 		)
-	elif _pending_completion:
+	elif _pending_status != GFAsyncCompletion.Status.PENDING:
 		_notify_completion(_generation)
 	if request != _execute_request:
 		return GFActionExecution.failure("cannot_start_tween")
@@ -318,7 +319,7 @@ func execute() -> GFActionExecution:
 		return execution
 	_terminal_reason = &""
 	_run_active = true
-	_pending_completion = false
+	_pending_status = GFAsyncCompletion.Status.PENDING
 	_run_target = requested_target
 	_run_host = tween_host
 	_run_scope = requested_scope
@@ -356,6 +357,7 @@ func execute() -> GFActionExecution:
 			_end_run(
 				generation,
 				false,
+				GFAsyncCompletion.Status.FAILED,
 				&"invalid_playback"
 			)
 			return execution
@@ -369,6 +371,7 @@ func execute() -> GFActionExecution:
 			_end_run(
 				generation,
 				false,
+				GFAsyncCompletion.Status.FAILED,
 				&"invalid_playback"
 			)
 			return execution
@@ -376,6 +379,7 @@ func execute() -> GFActionExecution:
 			_end_run(
 				generation,
 				false,
+				GFAsyncCompletion.Status.FAILED,
 				&"invalid_playback"
 			)
 			return execution
@@ -388,6 +392,7 @@ func execute() -> GFActionExecution:
 		_end_run(
 			generation,
 			false,
+			GFAsyncCompletion.Status.FAILED,
 			&"invalid_playback"
 		)
 		return execution
@@ -407,6 +412,7 @@ func execute() -> GFActionExecution:
 			_end_run(
 				generation,
 				false,
+				GFAsyncCompletion.Status.FAILED,
 				&"invalid_playback"
 			)
 		return execution
@@ -424,7 +430,8 @@ func cancel() -> void:
 	_end_run(
 		_generation,
 		_restore_on_cancel,
-		&"cancelled"
+		GFAsyncCompletion.Status.CANCELLED,
+		_requested_cancel_reason
 	)
 
 
@@ -478,6 +485,7 @@ func finish() -> void:
 			_end_run(
 				generation,
 				false,
+				GFAsyncCompletion.Status.FAILED,
 				&"endpoint_not_reached"
 			)
 			return
@@ -489,6 +497,7 @@ func finish() -> void:
 				_end_run(
 					generation,
 					false,
+					GFAsyncCompletion.Status.FAILED,
 					&"endpoint_not_reached"
 				)
 				return
@@ -496,6 +505,7 @@ func finish() -> void:
 			_end_run(
 				generation,
 				false,
+				GFAsyncCompletion.Status.FAILED,
 				&"finish_budget_exceeded"
 			)
 			push_warning("[GFConfiguredTweenAction][configured_tween_action.finish_budget_exceeded] finish exceeded the finite evaluation budget; playback stopped at the current pose.")
@@ -503,6 +513,7 @@ func finish() -> void:
 		_end_run(
 			generation,
 			false,
+			GFAsyncCompletion.Status.FAILED,
 			&"no_finite_endpoint"
 		)
 	if generation == _generation:
@@ -618,7 +629,7 @@ func detach_replacement(lease: int) -> int:
 	):
 		return 0
 	_run_active = false
-	_pending_completion = true
+	_pending_status = GFAsyncCompletion.Status.CANCELLED
 	_terminal_reason = &"replaced"
 	_lease = 0
 	_clear_active_tween()
@@ -697,6 +708,7 @@ func stop_at_current_pose() -> void:
 	_end_run(
 		_generation,
 		false,
+		GFAsyncCompletion.Status.CANCELLED,
 		&"replaced"
 	)
 
@@ -730,6 +742,7 @@ func _can_write(generation: int) -> bool:
 		_end_run(
 			generation,
 			false,
+			GFAsyncCompletion.Status.CANCELLED,
 			&"target_exited"
 		)
 		return false
@@ -828,6 +841,7 @@ func _start_native(captured_config: GFTweenActionConfig, generation: int) -> voi
 		_end_run(
 			generation,
 			false,
+			GFAsyncCompletion.Status.FAILED,
 			&"invalid_playback"
 		)
 		return
@@ -887,6 +901,7 @@ func _commit_sample(time_seconds: float, generation: int) -> bool:
 		_end_run(
 			generation,
 			false,
+			GFAsyncCompletion.Status.FAILED,
 			&"invalid_playback"
 		)
 		return false
@@ -955,14 +970,16 @@ func _clear_active_tween() -> void:
 func _end_run(
 	generation: int,
 	restore: bool,
+	status: GFAsyncCompletion.Status = GFAsyncCompletion.Status.SUCCEEDED,
 	reason: StringName = &""
 ) -> void:
 	if generation != _generation or not _run_active:
 		return
 	_run_active = false
-	_pending_completion = true
+	_pending_status = status
 	_terminal_reason = reason
-	if reason == &"" and not _has_live_target():
+	if _pending_status == GFAsyncCompletion.Status.SUCCEEDED and not _has_live_target():
+		_pending_status = GFAsyncCompletion.Status.CANCELLED
 		_terminal_reason = &"target_exited"
 		restore = false
 	_clear_active_tween()
@@ -990,7 +1007,8 @@ func _end_run(
 	_lease = 0
 	_finishing = false
 	_finish_requested = false
-	if _terminal_reason == &"" and not _has_live_target():
+	if _pending_status == GFAsyncCompletion.Status.SUCCEEDED and not _has_live_target():
+		_pending_status = GFAsyncCompletion.Status.CANCELLED
 		_terminal_reason = &"target_exited"
 	_notify_completion(generation)
 
@@ -999,22 +1017,20 @@ func _end_run(
 ## [br]
 ## @api private
 func _notify_completion(generation: int) -> void:
-	if generation != _generation or not _pending_completion:
+	if generation != _generation or _pending_status == GFAsyncCompletion.Status.PENDING:
 		return
-	_pending_completion = false
+	var status: GFAsyncCompletion.Status = _pending_status
+	_pending_status = GFAsyncCompletion.Status.PENDING
 	var execution: GFActionExecution = _current_execution()
 	if execution == null:
 		return
-	if _terminal_reason == &"":
-		var _success: bool = execution.succeed()
-	elif _terminal_reason in [
-		&"cancelled",
-		&"replaced",
-		&"target_exited",
-	]:
-		var _cancelled: bool = execution.cancel(_terminal_reason)
-	else:
-		var _failed: bool = execution.fail(String(_terminal_reason))
+	match status:
+		GFAsyncCompletion.Status.SUCCEEDED:
+			var _success: bool = execution.succeed()
+		GFAsyncCompletion.Status.CANCELLED:
+			var _cancelled: bool = execution.cancel(_terminal_reason)
+		GFAsyncCompletion.Status.FAILED:
+			var _failed: bool = execution.fail(String(_terminal_reason))
 
 
 ## 监听本次有效宿主和 Node 目标的 tree_exited，以结束对应代次执行。
@@ -1132,6 +1148,7 @@ func _on_guard_exited(generation: int) -> void:
 	_end_run(
 		generation,
 		false,
+		GFAsyncCompletion.Status.CANCELLED,
 		&"target_exited"
 	)
 

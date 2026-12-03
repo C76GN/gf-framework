@@ -500,48 +500,62 @@ func _send_batch(request: _FlushRequest) -> bool:
 		"dropped_count": _dropped_count,
 	}
 	var send_result: Variant = _sender.call(payload.duplicate(true))
+	var accepted: int = _acknowledged_count(
+		request,
+		send_result,
+		batch.size()
+	)
 	if not _can_deliver_request(request):
+		_dropped_count += batch.size() - accepted
 		return false
+	if accepted < batch.size():
+		_requeue_front(
+			request,
+			batch,
+			accepted
+		)
+	return accepted > 0
+
+
+## 对已经交付的原批次解释回执。接收方在回调中换绑也要归账。
+## [br]
+## @api private
+func _acknowledged_count(
+	request: _FlushRequest,
+	send_result: Variant,
+	batch_size_sent: int
+) -> int:
 	if not (send_result is Dictionary):
-		_record_send_failure("sender_callback must return Dictionary")
-		_requeue_front(request, batch)
-		return false
+		_record_send_failure(request, "sender_callback must return Dictionary")
+		return 0
 	var send_dictionary: Dictionary = send_result
 	if not send_dictionary.has("ok") or not (send_dictionary["ok"] is bool):
-		_record_send_failure("sender_callback result requires ok: bool")
-		_requeue_front(request, batch)
-		return false
+		_record_send_failure(request, "sender_callback result requires ok: bool")
+		return 0
 	if not GFVariantData.get_option_bool(send_dictionary, "ok"):
 		_record_send_failure(
+			request,
 			GFVariantData.get_option_string(
 				send_dictionary,
 				"error",
 				"sender_callback reported failure"
 			)
 		)
-		_requeue_front(request, batch)
-		return false
+		return 0
 	if send_dictionary.has("accepted") and not (send_dictionary["accepted"] is int):
-		_record_send_failure("sender_callback result requires accepted: int")
-		_requeue_front(request, batch)
-		return false
-	var accepted_count: int = clampi(
+		_record_send_failure(request, "sender_callback result requires accepted: int")
+		return 0
+	if _flush_request == request:
+		_last_error = ""
+	return clampi(
 		GFVariantData.get_option_int(
 			send_dictionary,
 			"accepted",
-			batch.size()
+			batch_size_sent
 		),
 		0,
-		batch.size()
+		batch_size_sent
 	)
-	if accepted_count < batch.size():
-		_requeue_front(
-			request,
-			batch,
-			accepted_count
-		)
-	_last_error = ""
-	return accepted_count > 0
 
 
 ## 在每次交付时使用当前接收方与用途验证项目授权。
@@ -568,7 +582,7 @@ func _trim_queue() -> void:
 func _requeue_front(
 	request: _FlushRequest,
 	batch: Array[_PendingEntry],
-	accepted: int = 0
+	accepted: int
 ) -> void:
 	var retry_checks: Dictionary[Callable, bool] = {}
 	for index: int in range(
@@ -583,6 +597,7 @@ func _requeue_front(
 			retry_checks
 		)
 		if _flush_request != request:
+			_dropped_count += index - accepted + 1
 			return
 		if not allowed:
 			_dropped_count += 1
@@ -611,9 +626,10 @@ func _can_deliver_record(
 ## [br]
 ## @api private
 ## [br]
-func _record_send_failure(message: String) -> void:
+func _record_send_failure(request: _FlushRequest, message: String) -> void:
 	_failed_send_count += 1
-	_last_error = message
+	if _flush_request == request:
+		_last_error = message
 
 
 ## 创建 privacy 脱敏配置，并限制深度、文本、集合、节点与字节预算。

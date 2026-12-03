@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFRequestOutboxUtility" path="addons/gf/standard/utilities/io/gf_request_outbox_utility.gd" module="standard" extends="GFUtility" classDigest="766f0d09ce0e878a3e0f2c3c665c7adec281aa3eabb827e856f0ba40b8c9983f">
+<class name="GFRequestOutboxUtility" path="addons/gf/standard/utilities/io/gf_request_outbox_utility.gd" module="standard" extends="GFUtility" classDigest="327027390f31de38278e77da882884ecacb5a327a1a18d6c4031fc202e9b84bf">
 	<description>GFRequestOutboxUtility: 通用离线请求队列。
 负责把项目提交的请求描述持久化、按重试策略重放，并通过 transport_callback
 交给项目自己的网络、SDK 或工具链发送。它不内置任何账号、云服务或业务协议。</description>
@@ -34,7 +34,7 @@
 				<tag name="api">public</tag>
 				<tag name="param">envelope: 请求描述的隔离副本；监听器修改不会写回内部队列。</tag>
 				<tag name="param">result: transport 返回结果的隔离副本；监听器修改不会写回内部状态。</tag>
-				<tag name="schema">result: Dictionary，由 transport_callback 返回；ok 或 success=true 表示完成。</tag>
+				<tag name="schema">result: Dictionary，transport_callback 的回执含布尔 ok，true 表示已接受。</tag>
 				<tag name="since">3.17.0</tag>
 			</tags>
 		</member>
@@ -153,7 +153,7 @@
 		</member>
 		<member kind="property" name="transport_callback">
 			<signature>var transport_callback: Callable = Callable()</signature>
-			<description>传输回调，签名为 func(envelope: GFRequestEnvelope) -&gt; Dictionary；也可返回会发出结果值的 Signal。
+			<description>传输回调取得信封，返回含布尔 ok 的 Dictionary，或发出该字典作为唯一参数的 Signal。
 envelope 是隔离副本，回调修改不会写回内部队列。</description>
 			<tags>
 				<tag name="api">public</tag>
@@ -213,11 +213,12 @@ envelope 是隔离副本，回调修改不会写回内部队列。</description>
 		</member>
 		<member kind="method" name="enqueue">
 			<signature>func enqueue(envelope: GFRequestEnvelope) -&gt; bool:</signature>
-			<description>入队已有请求描述。</description>
+			<description>入队时捕获请求快照。调用方可以继续修改自己的信封，队列持有本次已接受的内容与交付约束。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">envelope: 请求描述。</tag>
 				<tag name="return">入队成功返回 true。</tag>
+				<tag name="since">2.6.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="enqueue_with_report">

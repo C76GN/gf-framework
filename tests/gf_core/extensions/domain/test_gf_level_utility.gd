@@ -100,7 +100,7 @@ func before_each() -> void:
 		&"action_queue",
 		func() -> void:
 			_actions.clear_queue(true)
-			_actions.clear_all_named_queues(true)
+			_actions.clear_all_named_queues()
 	)
 	await Gf.set_architecture(_arch)
 

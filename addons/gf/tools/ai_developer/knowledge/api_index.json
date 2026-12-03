@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "7f834e1f4610933808efb47eab7788498dde8b143c11ddcb42c7a2a0c0a16923",
+  "source_digest": "3bb55e7a003838a8992ea0b58a286d87348881113e5f11e52d7508fa0a77b7e9",
   "class_count": 949,
   "autoload_count": 1,
   "package_count": 63,
@@ -1399,8 +1399,8 @@
         {
           "kind": "func",
           "name": "clear_all_named_queues",
-          "signature": "func clear_all_named_queues(stop_current: bool = false) -> void",
-          "summary": "清理所有命名队列。",
+          "signature": "func clear_all_named_queues() -> void",
+          "summary": "停止并释放父队列持有的所有命名队列。",
           "visibility": "public"
         },
         {
@@ -69409,6 +69409,27 @@
         },
         {
           "kind": "var",
+          "name": "request_kind",
+          "signature": "var request_kind: StringName = &\"\"",
+          "summary": "项目定义的路由分类，供消费者匹配信封。用途和授权由独立字段声明。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "delivery_purpose",
+          "signature": "var delivery_purpose: StringName = &\"\"",
+          "summary": "非空时，交付前必须核验此用途的接收方授权。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "delivery_id",
+          "signature": "var delivery_id: String = \"\"",
+          "summary": "授权所绑定内容的稳定标识。可与传输请求编号不同。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
           "name": "created_at_unix",
           "signature": "var created_at_unix: int = 0",
           "summary": "创建时间，Unix 秒。",
@@ -69460,7 +69481,7 @@
           "kind": "func",
           "name": "is_valid",
           "signature": "func is_valid() -> bool",
-          "summary": "检查请求是否具备最小有效信息。",
+          "summary": "核验 URL 和交付约束。指定 delivery_id 时需要声明 delivery_purpose，请把用途写入信封字段。",
           "visibility": "public"
         },
         {
@@ -69857,7 +69878,7 @@
           "kind": "var",
           "name": "transport_callback",
           "signature": "var transport_callback: Callable = Callable()",
-          "summary": "传输回调，签名为 func(envelope: GFRequestEnvelope) -> Dictionary；也可返回会发出结果值的 Signal。",
+          "summary": "传输回调取得信封，返回含布尔 ok 的 Dictionary，或发出该字典作为唯一参数的 Signal。",
           "visibility": "public"
         },
         {
@@ -69899,7 +69920,7 @@
           "kind": "func",
           "name": "enqueue",
           "signature": "func enqueue(envelope: GFRequestEnvelope) -> bool",
-          "summary": "入队已有请求描述。",
+          "summary": "入队时捕获请求快照。调用方可以继续修改自己的信封，队列持有本次已接受的内容与交付约束。",
           "visibility": "public"
         },
         {
@@ -92916,7 +92937,7 @@
           "kind": "var",
           "name": "transport_callback",
           "signature": "var transport_callback: Callable = Callable()",
-          "summary": "直接提交或重放时使用的传输回调，建议签名为 func(report: Dictionary, options: Dictionary) -> Variant。",
+          "summary": "直接提交或重放时使用的传输回调，同步接收 report 和 options，以带布尔 ok 的 Dictionary 确认交付。",
           "visibility": "public"
         },
         {
@@ -105271,16 +105292,9 @@
         },
         {
           "kind": "func",
-          "name": "is_valid",
-          "signature": "func is_valid() -> bool",
-          "summary": "判断动作在入队消费时是否仍然有效。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
           "name": "can_execute",
           "signature": "func can_execute() -> bool",
-          "summary": "判断动作是否可以执行。默认委托 is_valid()，便于子类覆盖更明确的语义。",
+          "summary": "判断本次动作是否适用。需要检查目标或业务条件的子类可覆写。",
           "visibility": "public"
         },
         {

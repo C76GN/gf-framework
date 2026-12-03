@@ -70,6 +70,11 @@ signal workflow_replay_completed(result: Dictionary)
 
 # --- 常量 ---
 
+## 读取项目接收方的同步回执。
+## [br]
+## @api private
+const _TRANSPORT_RECEIPT = preload("res://addons/gf/standard/utilities/io/gf_transport_receipt.gd")
+
 ## 请求信封允许配置的最大重试次数。
 ## [br]
 ## @api private
@@ -106,7 +111,7 @@ var request_outbox: GFRequestOutboxUtility = null:
 		_lifecycle_generation += 1
 		_wire_outbox_transport()
 
-## 直接提交或重放时使用的传输回调，建议签名为 func(report: Dictionary, options: Dictionary) -> Variant。
+## 直接提交或重放时使用的传输回调，同步接收 report 和 options，以带布尔 ok 的 Dictionary 确认交付。
 ## [br]
 ## @api public
 ## [br]
@@ -259,7 +264,7 @@ func setup(report_utility: GFSupportReportUtility = null, outbox: GFRequestOutbo
 ## [br]
 ## @since 8.0.0
 ## [br]
-## @param callback: 传输回调，建议签名为 func(report: Dictionary, options: Dictionary) -> Variant。
+## @param callback: 传输回调，同步接收 report 和 options，以带布尔 ok 的 Dictionary 确认交付。
 ## [br]
 ## @param grant: 项目授予当前接收方的支持报告发送权限。
 ## [br]
@@ -534,9 +539,8 @@ func queue_report(report: Dictionary, options: Dictionary = {}) -> Dictionary:
 
 	_wire_outbox_transport()
 	var metadata: Dictionary = GFVariantData.get_option_dictionary(options, "request_metadata")
-	metadata["request_kind"] = "support_report"
-	metadata["delivery_purpose"] = "support_report"
-	metadata["report_id"] = GFVariantData.get_option_string(report, "report_id")
+	var _old_kind: bool = metadata.erase("request_kind")
+	var _removed_legacy_purpose: bool = metadata.erase("delivery_purpose")
 	metadata["transport_options"] = GFVariantData.get_option_dictionary(options, "transport_options")
 
 	var body: Dictionary = { "report": report.duplicate(true), }
@@ -551,6 +555,9 @@ func queue_report(report: Dictionary, options: Dictionary = {}) -> Dictionary:
 		GFVariantData.get_option_packed_string_array(options, "headers"),
 		metadata
 	)
+	envelope.request_kind = &"support_report"
+	envelope.delivery_purpose = &"support_report"
+	envelope.delivery_id = GFVariantData.get_option_string(report, "report_id")
 	envelope.max_attempts = clampi(
 		GFVariantData.get_option_int(
 			options,
@@ -681,7 +688,7 @@ func replay_queued(max_count: int = 0) -> Dictionary:
 ## [br]
 ## @param envelope: 待检查请求信封。
 ## [br]
-## @return method、请求状态、body 与 metadata 身份一致时返回 true。
+## @return 方法、重试状态、路由分类和交付用途符合支持报告协议，且正文 report_id 与信封 delivery_id 一致时返回 true。
 func handles_request(envelope: GFRequestEnvelope) -> bool:
 	if envelope == null or not envelope.is_valid():
 		return false
@@ -703,21 +710,18 @@ func handles_request(envelope: GFRequestEnvelope) -> bool:
 	if report.is_empty():
 		return false
 	var report_id_value: Variant = GFVariantData.get_option_value(report, "report_id")
-	var metadata_report_id_value: Variant = GFVariantData.get_option_value(envelope.metadata, "report_id")
-	var request_kind_value: Variant = GFVariantData.get_option_value(envelope.metadata, "request_kind")
 	var transport_options_value: Variant = GFVariantData.get_option_value(envelope.metadata, "transport_options")
 	if (
 		not _is_text_value(report_id_value)
-		or not _is_text_value(metadata_report_id_value)
-		or not _is_text_value(request_kind_value)
+		or envelope.delivery_purpose != &"support_report"
 		or not (transport_options_value is Dictionary)
 	):
 		return false
 	var report_id: String = GFVariantData.to_text(report_id_value)
 	return (
 		_is_valid_report_id(report_id)
-		and GFVariantData.to_text(metadata_report_id_value) == report_id
-		and GFVariantData.to_text(request_kind_value) == "support_report"
+		and envelope.delivery_id == report_id
+		and envelope.request_kind == &"support_report"
 	)
 
 
@@ -827,7 +831,7 @@ func _unwire_outbox_transport() -> void:
 ## [br]
 ## @api private
 ## [br]
-func _send_outbox_envelope(envelope: GFRequestEnvelope) -> Variant:
+func _send_outbox_envelope(envelope: GFRequestEnvelope) -> Dictionary:
 	if not handles_request(envelope):
 		return { "ok": false, "error": "unsupported support report envelope", }
 	if not transport_callback.is_valid():
@@ -841,7 +845,7 @@ func _send_outbox_envelope(envelope: GFRequestEnvelope) -> Variant:
 		GFVariantData.get_option_string(report, "report_id")
 	):
 		return { "ok": false, "error": "delivery_not_authorized" }
-	return transport_callback.call(report, transport_options)
+	return _TRANSPORT_RECEIPT.read(transport_callback.call(report, transport_options))
 
 
 ## 判断值是否为 String 或 StringName。

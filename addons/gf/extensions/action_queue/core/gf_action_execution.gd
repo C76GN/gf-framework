@@ -310,6 +310,19 @@ func cancel_on_tree_exit(node: Node) -> void:
 
 # --- 层内方法 ---
 
+## 返回本次执行已经绑定的场景宿主。
+## [br]
+## @api layer_internal
+## [br]
+## @layer extensions/action_queue
+## [br]
+## @return 仍在场景树中的守卫节点，未绑定或已结算时返回 null。
+func get_tree_guard() -> Node:
+	if not is_pending() or not is_instance_valid(_guard):
+		return null
+	return _guard if _guard.is_inside_tree() else null
+
+
 ## 是否已请求生产者停止本次执行；等待层据此处理迟到的结果。
 ## [br]
 ## @api layer_internal

@@ -28,7 +28,7 @@ var actions := Gf.get_system(GFActionQueueSystem) as GFActionQueueSystem
 # 项目显式声明重开时需要清理的可选系统；Domain 不会自动探测表现队列。
 level.register_runtime_cleanup(&"action_queue", func() -> void:
 	actions.clear_queue(true)
-	actions.clear_all_named_queues(true)
+	actions.clear_all_named_queues()
 }, 100)
 ```
 

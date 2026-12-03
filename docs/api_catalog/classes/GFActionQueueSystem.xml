@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFActionQueueSystem" path="addons/gf/extensions/action_queue/core/gf_action_queue_system.gd" module="extensions/action_queue" extends="GFSystem" classDigest="41f5ad527348ca0bf13a86fd4f8f52e385d4dc52721ab2aa94171cf59ff2cf37">
+<class name="GFActionQueueSystem" path="addons/gf/extensions/action_queue/core/gf_action_queue_system.gd" module="extensions/action_queue" extends="GFSystem" classDigest="24f0328e2d11dd88824dfa27bceb259d99593f20e626661fbf0e374d7de4dcb4">
 	<description>GFActionQueueSystem: 逻辑与表现解耦的动作队列系统。
 按步骤推进动作并发布本次执行结论。默认等待完成，超时按步骤配置处理。
 动作可继承 GFVisualAction，或直接实现返回 GFActionExecution 的 execute()，并按需提供 can_execute()。</description>
@@ -225,11 +225,10 @@
 			</tags>
 		</member>
 		<member kind="method" name="clear_all_named_queues">
-			<signature>func clear_all_named_queues(stop_current: bool = false) -&gt; void:</signature>
-			<description>清理所有命名队列。</description>
+			<signature>func clear_all_named_queues() -&gt; void:</signature>
+			<description>停止并释放父队列持有的所有命名队列。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="param">stop_current: 兼容参数；命名队列由父队列拥有，清理时总会释放子队列并停止其当前动作。</tag>
 				<tag name="since">8.0.0</tag>
 			</tags>
 		</member>

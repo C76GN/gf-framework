@@ -22,6 +22,11 @@ var _output_ref: WeakRef
 ## @api private
 var _actions: Array[Object] = []
 
+## 本轮是否由重复工厂生成子动作。
+## [br]
+## @api private
+var _is_repeat: bool = false
+
 ## 本次重复的动作工厂。
 ## [br]
 ## @api private
@@ -164,6 +169,7 @@ func begin_repeat(
 ) -> void:
 	_output_ref = weakref(output)
 	_architecture = architecture
+	_is_repeat = true
 	_factory = action.action_factory
 	_limit = action.repeat_count
 	_budget = maxi(action.max_immediate_iterations_per_frame, 1)
@@ -201,7 +207,7 @@ func control_action_execution(
 		&"pause", &"resume":
 			_paused = operation == &"pause"
 		&"finish":
-			if _factory.is_valid() and _limit == 0:
+			if _is_repeat and _limit == 0:
 				_remaining_owner = null
 				_end(GFActionExecution.failure("no_finite_endpoint"))
 				return
@@ -278,7 +284,10 @@ func _drive() -> void:
 			immediate = 0
 			continue
 		var action: Object
-		if _factory.is_valid():
+		if _is_repeat:
+			if not _factory.is_valid():
+				_end(GFActionExecution.failure("invalid_action_factory"))
+				break
 			var created: Variant = _factory.call()
 			if created == null:
 				break
@@ -302,7 +311,7 @@ func _drive() -> void:
 		index += 1
 		immediate += 1
 		if _PROTOCOL.was_inapplicable(child):
-			if _factory.is_valid():
+			if _is_repeat:
 				break
 			_unstarted = child
 			continue

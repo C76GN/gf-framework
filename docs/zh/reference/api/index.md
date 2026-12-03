@@ -7,8 +7,8 @@
 - 源码根目录：`addons/gf`
 - 公开类：`974`
 - 公开 AutoLoad：`1`
-- 公开成员：`13498`
-- 公开方法：`8546`
+- 公开成员：`13500`
+- 公开方法：`8545`
 - AutoLoad 公开方法：`65`
 
 ## 模块
@@ -16,8 +16,8 @@
 | 模块 | 类 | AutoLoad | 成员 | 方法 | 页面 |
 |---|---:|---:|---:|---:|---|
 | Kernel | 80 | 1 | 1229 | 916 | [kernel.md](kernel.md) |
-| Standard | 520 | 0 | 7947 | 5141 | [standard.md](standard.md) |
-| Action Queue | 33 | 0 | 335 | 207 | [extensions-action-queue.md](extensions-action-queue.md) |
+| Standard | 520 | 0 | 7950 | 5141 | [standard.md](standard.md) |
+| Action Queue | 33 | 0 | 334 | 206 | [extensions-action-queue.md](extensions-action-queue.md) |
 | Asset Metadata | 4 | 0 | 33 | 24 | [extensions-asset-metadata.md](extensions-asset-metadata.md) |
 | Behavior Tree | 23 | 0 | 101 | 77 | [extensions-behavior-tree.md](extensions-behavior-tree.md) |
 | Camera | 8 | 0 | 138 | 46 | [extensions-camera.md](extensions-camera.md) |

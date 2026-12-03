@@ -6,6 +6,30 @@ var _runs: Dictionary[GFConfiguredTweenAction, GFActionExecution] = {}
 
 # --- 公共方法 ---
 
+func test_configured_tween_preserves_cancellation_kind_and_reason() -> void:
+	var target: Node2D = _make_target()
+	for config: GFTweenActionConfig in [GFTweenActionConfig.new(), _make_controlled_config()]:
+		_add_step(
+			config,
+			^"position:x",
+			10.0
+		)
+		var action: GFConfiguredTweenAction = GFConfiguredTweenAction.new(target, config)
+		for reason: StringName in [
+			&"owner_closed",
+			&"timeout",
+			&"invalid_playback",
+		]:
+			var execution: GFActionExecution = action.execute()
+			assert_true(execution.is_pending())
+			execution.request_cancel(reason)
+			assert_true(execution.is_cancelled())
+			assert_eq(
+				execution.get_cancel_reason(),
+				reason
+			)
+
+
 func test_move_finish_setter_can_start_a_new_execution() -> void:
 	var target: RestartingMoveTarget = add_child_autofree(RestartingMoveTarget.new())
 	var action: GFMoveTweenAction = GFMoveTweenAction.new(

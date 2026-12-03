@@ -7,8 +7,8 @@
 | 模块 | 类 | 成员 | 页面内索引 |
 |---|---:|---:|---|
 | Kernel | 80 | 1160 | [Kernel](#module-kernel) |
-| Standard | 520 | 7947 | [Standard](#module-standard) |
-| Action Queue | 33 | 335 | [Action Queue](#module-extensions-action_queue) |
+| Standard | 520 | 7950 | [Standard](#module-standard) |
+| Action Queue | 33 | 334 | [Action Queue](#module-extensions-action_queue) |
 | Asset Metadata | 4 | 33 | [Asset Metadata](#module-extensions-asset_metadata) |
 | Behavior Tree | 23 | 101 | [Behavior Tree](#module-extensions-behavior_tree) |
 | Camera | 8 | 138 | [Camera](#module-extensions-camera) |
@@ -628,7 +628,7 @@
 | [`GFAudioState`](GFAudioState.md#gfaudiostate) | 事件契约 (`event_contract`) | `Resource` | 4 | `addons/gf/standard/utilities/audio/gf_audio_state.gd` |
 | [`GFAudioSwitch`](GFAudioSwitch.md#gfaudioswitch) | 事件契约 (`event_contract`) | `Resource` | 5 | `addons/gf/standard/utilities/audio/gf_audio_switch.gd` |
 | [`GFPlatformActivationIntent`](GFPlatformActivationIntent.md#gfplatformactivationintent) | 事件契约 (`event_contract`) | `Resource` | 14 | `addons/gf/standard/foundation/platform/gf_platform_activation_intent.gd` |
-| [`GFRequestEnvelope`](GFRequestEnvelope.md#gfrequestenvelope) | 事件契约 (`event_contract`) | `RefCounted` | 24 | `addons/gf/standard/utilities/io/gf_request_envelope.gd` |
+| [`GFRequestEnvelope`](GFRequestEnvelope.md#gfrequestenvelope) | 事件契约 (`event_contract`) | `RefCounted` | 27 | `addons/gf/standard/utilities/io/gf_request_envelope.gd` |
 | [`GFBuildInfoExportPlugin`](GFBuildInfoExportPlugin.md#gfbuildinfoexportplugin) | 编辑器 API (`editor_api`) | `EditorExportPlugin` | 5 | `addons/gf/standard/utilities/debug/editor/gf_build_info_export_plugin.gd` |
 | [`GFConfigTableEditorTools`](GFConfigTableEditorTools.md#gfconfigtableeditortools) | 编辑器 API (`editor_api`) | `RefCounted` | 16 | `addons/gf/standard/utilities/config/gf_config_table_editor_tools.gd` |
 | [`GFDiagnosticsDock`](GFDiagnosticsDock.md#gfdiagnosticsdock) | 编辑器 API (`editor_api`) | `Control` | 3 | `addons/gf/standard/utilities/debug/editor/gf_diagnostics_dock.gd` |
@@ -658,7 +658,7 @@
 | [`GFActionInterceptor`](GFActionInterceptor.md#gfactioninterceptor) | 协议与扩展点 (`protocol`) | `RefCounted` | 4 | `addons/gf/extensions/action_queue/core/gf_action_interceptor.gd` |
 | [`GFTweenPreviewAdapter`](GFTweenPreviewAdapter.md#gftweenpreviewadapter) | 协议与扩展点 (`protocol`) | `RefCounted` | 2 | `addons/gf/extensions/action_queue/editor/gf_tween_preview_adapter.gd` |
 | [`GFUIMotionEffect`](GFUIMotionEffect.md#gfuimotioneffect) | 协议与扩展点 (`protocol`) | `Resource` | 4 | `addons/gf/extensions/action_queue/ui_motion/gf_ui_motion_effect.gd` |
-| [`GFVisualAction`](GFVisualAction.md#gfvisualaction) | 协议与扩展点 (`protocol`) | `RefCounted` | 13 | `addons/gf/extensions/action_queue/actions/gf_visual_action.gd` |
+| [`GFVisualAction`](GFVisualAction.md#gfvisualaction) | 协议与扩展点 (`protocol`) | `RefCounted` | 12 | `addons/gf/extensions/action_queue/actions/gf_visual_action.gd` |
 | [`GFTweenActionConfig`](GFTweenActionConfig.md#gftweenactionconfig) | 资源定义 (`resource_definition`) | `Resource` | 19 | `addons/gf/extensions/action_queue/tween/gf_tween_action_config.gd` |
 | [`GFTweenActionStep`](GFTweenActionStep.md#gftweenactionstep) | 资源定义 (`resource_definition`) | `Resource` | 16 | `addons/gf/extensions/action_queue/tween/gf_tween_action_step.gd` |
 | [`GFUILayoutMotion`](GFUILayoutMotion.md#gfuilayoutmotion) | 资源定义 (`resource_definition`) | `GFUIMotionEffect` | 6 | `addons/gf/extensions/action_queue/ui_motion/gf_ui_layout_motion.gd` |
