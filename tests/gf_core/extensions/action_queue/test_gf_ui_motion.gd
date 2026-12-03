@@ -2196,6 +2196,7 @@ func test_move_action_can_naturally_release_a_popped_panel() -> void:
 	await get_tree().process_frame
 	assert_false(is_instance_valid(page))
 	ui.dispose()
+	await get_tree().process_frame
 
 
 func test_reopening_a_retained_panel_invalidates_its_pending_exit() -> void:
