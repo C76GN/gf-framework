@@ -15,6 +15,16 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 直接读取内核诊断协议，支持工作区启动时生成报告。
+## [br]
+## @api private
+const _DIAGNOSTIC_MESSAGE_SCRIPT = preload("res://addons/gf/kernel/core/gf_diagnostic_message.gd")
+
+## 从纯内核读取报告中的类型化字段。
+## [br]
+## @api private
+const _GF_VARIANT_ACCESS_SCRIPT = preload("res://addons/gf/kernel/core/gf_variant_access.gd")
+
 ## 组合入口的目录索引。只读已安装包的文案文件，缺少可选包时跳过对应项。
 ## [br]
 ## @api private
@@ -279,7 +289,7 @@ static func report(
 	message: String,
 	diagnostic: Dictionary = {}
 ) -> String:
-	if GFDiagnosticMessage.is_record(diagnostic) and diagnostic["message"] == message:
+	if _DIAGNOSTIC_MESSAGE_SCRIPT.is_record(diagnostic) and diagnostic["message"] == message:
 		return present_diagnostic(diagnostic)
 	_lock.lock()
 	if _language.is_empty():
@@ -316,7 +326,7 @@ static func report_field(
 ) -> String:
 	if not data.has(field):
 		return fallback
-	var value: Variant = GFDiagnosticMessage.get_field(data, field)
+	var value: Variant = _DIAGNOSTIC_MESSAGE_SCRIPT.get_field(data, field)
 	if value is Dictionary:
 		var diagnostic: Dictionary = value
 		return present_diagnostic(diagnostic)
@@ -347,12 +357,12 @@ static func report_list(
 	field: String
 ) -> Array[String]:
 	var result: Array[String] = []
-	var bindings: Dictionary = GFVariantData.get_option_dictionary(
+	var bindings: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.get_option_dictionary(
 		data,
 		field + "_diagnostics"
 	)
-	for source: String in GFVariantData.get_option_string_array(data, field):
-		var record: Dictionary = GFVariantData.get_option_dictionary(
+	for source: String in _GF_VARIANT_ACCESS_SCRIPT.get_option_string_array(data, field):
+		var record: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.get_option_dictionary(
 			bindings,
 			str(result.size())
 		)
@@ -386,7 +396,7 @@ static func _read_tool_catalog(
 	)
 	if not read_result["ok"]:
 		issues.append(
-			GFDiagnosticMessage.create(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 				"editor.catalog.read_failed",
 				"Cannot read editor text catalog for %s at %s (%s).",
 				[
@@ -408,7 +418,7 @@ static func _read_tool_catalog(
 			or local_key.contains(":")
 		):
 			issues.append(
-				GFDiagnosticMessage.create(
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 					"editor.catalog.invalid_key",
 					"Invalid editor text key %s in %s for %s.",
 					[
@@ -421,7 +431,7 @@ static func _read_tool_catalog(
 			continue
 		if origins.has(key):
 			issues.append(
-				GFDiagnosticMessage.create(
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 					"editor.catalog.duplicate_key",
 					"Duplicate editor text key %s for %s in %s and %s.",
 					[
@@ -443,7 +453,7 @@ static func _read_tool_catalog(
 				defaults[key] = translations
 				continue
 		issues.append(
-			GFDiagnosticMessage.create(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 				"editor.catalog.missing_english",
 				"Missing English default for editor text key %s in %s for %s.",
 				[
@@ -640,17 +650,17 @@ static func _render_diagnostic(
 	locale: String,
 	depth: int
 ) -> String:
-	var raw: String = GFVariantData.get_option_string(diagnostic, "message")
+	var raw: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(diagnostic, "message")
 	if depth >= 8 or not diagnostic.get("arguments") is Array:
 		return raw
-	var key: String = GFVariantData.get_option_string(diagnostic, "id")
+	var key: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(diagnostic, "id")
 	var translated: String = _lookup(key, locale)
 	if translated.is_empty():
 		return raw
 	var arguments: Array = diagnostic["arguments"]
 	var values: Array = []
 	for argument: Variant in arguments:
-		if GFDiagnosticMessage.is_record(argument):
+		if _DIAGNOSTIC_MESSAGE_SCRIPT.is_record(argument):
 			var nested: Dictionary = argument
 			values.append(
 				_render_diagnostic(
@@ -693,13 +703,11 @@ static func _render_diagnostic(
 						return raw
 					value = int(number)
 					values[index] = value
-				var codepoint: bool = (
-					value is int
-					and int(value) >= 0
-					and int(value) <= 0x10ffff
-				)
-				var character: bool = value is String and str(value).length() == 1
-				if not codepoint and not character:
+				if value is int:
+					var codepoint: int = value
+					if codepoint < 0 or codepoint > 0x10ffff:
+						return raw
+				elif not value is String or str(value).length() != 1:
 					return raw
 			"v":
 				if typeof(value) not in [

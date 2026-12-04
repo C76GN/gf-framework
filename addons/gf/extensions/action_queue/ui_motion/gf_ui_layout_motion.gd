@@ -93,23 +93,6 @@ func binding_diagnostic(target: Object, inputs: Dictionary) -> Dictionary:
 	return _binding_diagnostic(target, inputs)
 
 
-## 使用一次检查的原始参数同时生成编辑器和日志结果。
-## [br]
-## @api private
-func _binding_diagnostic(target: Object, inputs: Dictionary) -> Dictionary:
-	if not target is Control:
-		return GFDiagnosticMessage.create("action_queue.layout_interpolation_requires_a_control", "布局插值需要 Control")
-	for key: StringName in [from_layout, to_layout]:
-		var rects: Dictionary = inputs[key]
-		if not rects.get(target) is Rect2:
-			return GFDiagnosticMessage.create(
-				"action_queue.layout_has_no_rect2_for_this_target",
-				"布局 %s 缺少该目标的 Rect2",
-				[key]
-			)
-	return {}
-
-
 ## 取得两个矩形后直接驱动专用表现节点。
 ## [br]
 ## @api public
@@ -136,3 +119,22 @@ func bind_target(target: Object, inputs: Dictionary) -> GFUIMotionBinding:
 			node.position = baseline.position
 			node.size = baseline.size
 	return GFUIMotionBinding.new(sample, release)
+
+
+# --- 私有/辅助方法 ---
+
+## 使用一次检查的原始参数同时生成编辑器和日志结果。
+## [br]
+## @api private
+func _binding_diagnostic(target: Object, inputs: Dictionary) -> Dictionary:
+	if not target is Control:
+		return GFDiagnosticMessage.create("action_queue.layout_interpolation_requires_a_control", "布局插值需要 Control")
+	for key: StringName in [from_layout, to_layout]:
+		var rects: Dictionary = inputs[key]
+		if not rects.get(target) is Rect2:
+			return GFDiagnosticMessage.create(
+				"action_queue.layout_has_no_rect2_for_this_target",
+				"布局 %s 缺少该目标的 Rect2",
+				[key]
+			)
+	return {}

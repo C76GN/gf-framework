@@ -6,6 +6,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 直接读取内核诊断协议，支持工作区启动时生成报告。
+## [br]
+## @api private
+const _DIAGNOSTIC_MESSAGE_SCRIPT = preload("res://addons/gf/kernel/core/gf_diagnostic_message.gd")
+
 ## 扩展导出过滤插件脚本路径。
 ## [br]
 ## @api framework_internal
@@ -138,7 +143,7 @@ func setup(
 ) -> void:
 	_setup_issues.clear()
 	if plugin == null:
-		_setup_issues.append(GFDiagnosticMessage.create("editor.apply.inspector_plugin_unavailable", "inspector:plugin_unavailable"))
+		_setup_issues.append(_DIAGNOSTIC_MESSAGE_SCRIPT.create("editor.apply.inspector_plugin_unavailable", "inspector:plugin_unavailable"))
 		return
 	cleanup(plugin)
 	_standard_inspector_records = _to_record_array(
@@ -229,7 +234,7 @@ func _add_project_settings_inspector_plugin(plugin: EditorPlugin) -> void:
 	if inspector_plugin == null:
 		return
 	if not inspector_plugin.has_method(&"configure"):
-		_setup_issues.append(GFDiagnosticMessage.create("editor.apply.inspector_configure_missing", "inspector:configure_missing"))
+		_setup_issues.append(_DIAGNOSTIC_MESSAGE_SCRIPT.create("editor.apply.inspector_configure_missing", "inspector:configure_missing"))
 		push_error("[GFPluginInspectorTools][plugin_inspector_tools.configure_missing] The ProjectSettings Inspector has no configure() method.")
 		return
 
@@ -249,7 +254,7 @@ func _add_project_settings_inspector_plugin(plugin: EditorPlugin) -> void:
 func _setup_project_settings_section_presenter() -> void:
 	var presenter_value: Variant = _GF_PROJECT_SETTINGS_SECTION_PRESENTER_SCRIPT.new()
 	if not presenter_value is RefCounted:
-		_setup_issues.append(GFDiagnosticMessage.create("editor.apply.inspector_section_presenter_instantiation_failed", "inspector:section_presenter_instantiation_failed"))
+		_setup_issues.append(_DIAGNOSTIC_MESSAGE_SCRIPT.create("editor.apply.inspector_section_presenter_instantiation_failed", "inspector:section_presenter_instantiation_failed"))
 		push_error("[GFPluginInspectorTools][plugin_inspector_tools.section_presenter_instantiation_failed] Could not instantiate the ProjectSettings section presenter.")
 		return
 	_project_settings_section_presenter = presenter_value
@@ -292,7 +297,7 @@ func _setup_extension_export_plugin(plugin: EditorPlugin) -> void:
 	var export_script: Script = _load_script(EXTENSION_EXPORT_PLUGIN_SCRIPT_PATH)
 	if export_script == null or not export_script.can_instantiate():
 		_setup_issues.append(
-			GFDiagnosticMessage.create(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 				"editor.apply.export_load_failed",
 				"export:load_failed:%s",
 				[EXTENSION_EXPORT_PLUGIN_SCRIPT_PATH]
@@ -304,7 +309,7 @@ func _setup_extension_export_plugin(plugin: EditorPlugin) -> void:
 	_extension_export_plugin = _instantiate_export_plugin(export_script)
 	if _extension_export_plugin == null:
 		_setup_issues.append(
-			GFDiagnosticMessage.create(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 				"editor.apply.export_instantiation_failed",
 				"export:instantiation_failed:%s",
 				[EXTENSION_EXPORT_PLUGIN_SCRIPT_PATH]
@@ -335,7 +340,7 @@ func _load_inspector_plugin(script_path: String, label: String) -> EditorInspect
 	var inspector_script: Script = _load_script(script_path)
 	if inspector_script == null or not inspector_script.can_instantiate():
 		_setup_issues.append(
-			GFDiagnosticMessage.create(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 				"editor.apply.inspector_load_failed",
 				"inspector:load_failed:%s",
 				[script_path]
@@ -348,7 +353,7 @@ func _load_inspector_plugin(script_path: String, label: String) -> EditorInspect
 	if inspector_plugin == null:
 		push_error("[GFPluginInspectorTools][plugin_inspector_tools.plugin_instantiation_failed] Could not instantiate the %s plugin." % label)
 		_setup_issues.append(
-			GFDiagnosticMessage.create(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 				"editor.apply.inspector_instantiation_failed",
 				"inspector:instantiation_failed:%s",
 				[script_path]
@@ -367,7 +372,7 @@ func _load_export_plugin(script_path: String, label: String) -> EditorExportPlug
 	if export_script == null or not export_script.can_instantiate():
 		push_error("[GFPluginInspectorTools][plugin_inspector_tools.export_plugin_load_failed] Could not load the %s export plugin script." % label)
 		_setup_issues.append(
-			GFDiagnosticMessage.create(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 				"editor.apply.export_load_failed",
 				"export:load_failed:%s",
 				[script_path]
@@ -379,7 +384,7 @@ func _load_export_plugin(script_path: String, label: String) -> EditorExportPlug
 	if export_plugin == null:
 		push_error("[GFPluginInspectorTools][plugin_inspector_tools.export_plugin_instantiation_failed] Could not instantiate the %s export plugin." % label)
 		_setup_issues.append(
-			GFDiagnosticMessage.create(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 				"editor.apply.export_instantiation_failed",
 				"export:instantiation_failed:%s",
 				[script_path]

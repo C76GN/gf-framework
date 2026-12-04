@@ -16,6 +16,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 直接读取内核诊断协议，支持工作区启动时生成报告。
+## [br]
+## @api private
+const _DIAGNOSTIC_MESSAGE_SCRIPT = preload("res://addons/gf/kernel/core/gf_diagnostic_message.gd")
+
 ## 启用选择完整有效。
 ## [br]
 ## @api public
@@ -909,7 +914,7 @@ static func _normalize_tool_contribution_resource_path(
 				source_path,
 				[],
 				[
-					GFDiagnosticMessage.create(
+					_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 						"editor.catalog.json_path",
 						"editor text catalog path must point to a JSON file: %s",
 						[normalized_path]
@@ -959,7 +964,7 @@ static func _make_tool_contribution_error_record(
 		var values: Array[String] = result["errors"]
 		var bindings: Dictionary = {}
 		for record: Dictionary in diagnostics:
-			GFDiagnosticMessage.append_record(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.append_record(
 				values,
 				bindings,
 				record

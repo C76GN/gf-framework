@@ -112,38 +112,6 @@ func binding_diagnostic(target: Object, inputs: Dictionary) -> Dictionary:
 	return _binding_diagnostic(target, inputs)
 
 
-## 使用一次检查的原始参数同时生成编辑器和日志结果。
-## [br]
-## @api private
-func _binding_diagnostic(target: Object, _inputs: Dictionary) -> Dictionary:
-	if (
-		not target is CanvasItem
-		or material == null
-		or material.shader == null
-	):
-		return GFDiagnosticMessage.create("action_queue.preview.compositing_material_required", "合成需要 CanvasItem 和有效 ShaderMaterial")
-	var uniforms: Dictionary = {}
-	for item: Dictionary in material.shader.get_shader_uniform_list():
-		var uniform_name: StringName = item.name
-		uniforms[uniform_name] = item
-	var progress_info: Dictionary = uniforms.get(progress_parameter, {})
-	if progress_info.get("type") != TYPE_FLOAT:
-		return GFDiagnosticMessage.create(
-			"action_queue.missing_float_uniform",
-			"缺少 float uniform %s",
-			[progress_parameter]
-		)
-	for uniform: StringName in textures:
-		var texture_info: Dictionary = uniforms.get(uniform, {})
-		if texture_info.get("hint_string") != "Texture2D":
-			return GFDiagnosticMessage.create(
-				"action_queue.missing_sampler2d_uniform",
-				"缺少 sampler2D uniform %s",
-				[uniform]
-			)
-	return {}
-
-
 ## 绑定纹理并持有本实例的材质，结束时恢复先前材质。
 ## [br]
 ## @api public
@@ -183,3 +151,37 @@ func bind_target(target: Object, inputs: Dictionary) -> GFUIMotionBinding:
 			canvas.material = previous
 			canvas.visible = was_visible if reason == GFUIMotionBinding.EndReason.CANCELLED else false
 	return GFUIMotionBinding.new(sample, release)
+
+
+# --- 私有/辅助方法 ---
+
+## 使用一次检查的原始参数同时生成编辑器和日志结果。
+## [br]
+## @api private
+func _binding_diagnostic(target: Object, _inputs: Dictionary) -> Dictionary:
+	if (
+		not target is CanvasItem
+		or material == null
+		or material.shader == null
+	):
+		return GFDiagnosticMessage.create("action_queue.preview.compositing_material_required", "合成需要 CanvasItem 和有效 ShaderMaterial")
+	var uniforms: Dictionary = {}
+	for item: Dictionary in material.shader.get_shader_uniform_list():
+		var uniform_name: StringName = item.name
+		uniforms[uniform_name] = item
+	var progress_info: Dictionary = uniforms.get(progress_parameter, {})
+	if progress_info.get("type") != TYPE_FLOAT:
+		return GFDiagnosticMessage.create(
+			"action_queue.missing_float_uniform",
+			"缺少 float uniform %s",
+			[progress_parameter]
+		)
+	for uniform: StringName in textures:
+		var texture_info: Dictionary = uniforms.get(uniform, {})
+		if texture_info.get("hint_string") != "Texture2D":
+			return GFDiagnosticMessage.create(
+				"action_queue.missing_sampler2d_uniform",
+				"缺少 sampler2D uniform %s",
+				[uniform]
+			)
+	return {}

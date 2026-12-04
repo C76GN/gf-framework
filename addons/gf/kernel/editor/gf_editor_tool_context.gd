@@ -18,6 +18,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 直接读取内核诊断协议，支持工作区启动时生成报告。
+## [br]
+## @api private
+const _DIAGNOSTIC_MESSAGE_SCRIPT = preload("res://addons/gf/kernel/core/gf_diagnostic_message.gd")
+
 ## 编辑器命令基类脚本。
 ## [br]
 ## @api framework_internal
@@ -295,7 +300,7 @@ func _call_contribution_refresh(method: StringName) -> Dictionary:
 		"status": "failed",
 		"generation": 0,
 		"issues": ["refresh_host_unavailable"],
-		"issues_diagnostics": { "0": GFDiagnosticMessage.create("editor.apply.refresh_host_unavailable", "refresh_host_unavailable") },
+		"issues_diagnostics": { "0": _DIAGNOSTIC_MESSAGE_SCRIPT.create("editor.apply.refresh_host_unavailable", "refresh_host_unavailable") },
 	}
 
 

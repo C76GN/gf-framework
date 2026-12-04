@@ -1077,7 +1077,7 @@ func _cell_label(row_number: int, column: int) -> String:
 ## @api private
 func _fail(
 	kind: String,
-	message: String,
+	message: Variant,
 	location: Dictionary = {},
 	path: Array = []
 ) -> bool:
@@ -1093,11 +1093,15 @@ func _fail(
 			"row_locations": [],
 			"source": _identity.get("source", ""),
 			"error_kind": kind,
-			"error": message,
 			"error_line": GFVariantData.get_option_int(location, "line"),
 			"error_column": GFVariantData.get_option_int(location, "column"),
 			"context": context,
 		}
+		GFDiagnosticMessage.set_field(
+			_failure,
+			"error",
+			message
+		)
 	return false
 
 

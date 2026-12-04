@@ -550,10 +550,13 @@ func to_dict(additional_fields: Dictionary = {}, options: Dictionary = {}) -> Di
 		get_warning_count(),
 		GFVariantData.get_option_string(options, "summary_subject_key")
 	)
+	var summary_value: Variant = summary
+	if diagnostic["message"] == summary:
+		summary_value = diagnostic
 	GFDiagnosticMessage.set_field(
 		result,
 		"summary",
-		diagnostic if diagnostic["message"] == summary else summary
+		summary_value
 	)
 	result["next_action"] = get_next_action(
 		next_actions,

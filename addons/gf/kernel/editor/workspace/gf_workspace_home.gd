@@ -167,7 +167,7 @@ func _rebuild() -> void:
 	var shown: Dictionary = {}
 	var unregistered: PackedStringArray = _favorites.duplicate()
 	for record: Dictionary in _tasks:
-		unregistered.erase(str(record.get("source_id", "")))
+		var _removed: bool = unregistered.erase(str(record.get("source_id", "")))
 	for section: String in [
 		"@gf:editor.workspace_home.favorites",
 		"@gf:editor.workspace_home.recently_used",

@@ -18,6 +18,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 直接读取内核诊断协议，支持工作区启动时生成报告。
+## [br]
+## @api private
+const _DIAGNOSTIC_MESSAGE_SCRIPT = preload("res://addons/gf/kernel/core/gf_diagnostic_message.gd")
+
 ## 目标文件不存在，本次产物是新增内容。
 ## [br]
 ## @api public
@@ -223,7 +228,7 @@ static func make_report(
 			{}
 		).duplicate(true),
 	}
-	GFDiagnosticMessage.set_field(
+	_DIAGNOSTIC_MESSAGE_SCRIPT.set_field(
 		report,
 		"error",
 		message

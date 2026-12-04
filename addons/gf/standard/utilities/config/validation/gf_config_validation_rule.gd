@@ -312,6 +312,8 @@ func _validate_table(
 ## [br]
 ## @param message: 面向工具或开发者的说明文本。
 ## [br]
+## @schema message: String or GFDiagnosticMessage record with the rule’s original arguments.
+## [br]
 ## @schema report: GFConfigValidationReport 兼容 Dictionary，会被当前辅助方法修改。
 ## [br]
 ## @schema context: Dictionary，可包含 table_name、row_key、field、source、line 和 column 字段。

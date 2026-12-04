@@ -18,7 +18,7 @@ const _MAX_METADATA_BYTES: int = 8 * 1024 * 1024
 ## Godot 二进制格式中以 real_t 为单位的定长值。
 ## [br]
 ## @api private
-const _REAL_COMPONENTS: Dictionary = {
+const _REAL_COMPONENTS: Dictionary[int, int] = {
 	4: 1,
 	10: 2,
 	11: 4,
@@ -36,7 +36,7 @@ const _REAL_COMPONENTS: Dictionary = {
 ## 与 real_t 精度无关的定长值，单位为字节。
 ## [br]
 ## @api private
-const _FIXED_BYTES: Dictionary = {
+const _FIXED_BYTES: Dictionary[int, int] = {
 	1: 0,
 	2: 4,
 	3: 4,
@@ -270,10 +270,10 @@ func _open_blocks() -> bool:
 ## @api private
 func _find_property(wanted: String) -> bool:
 	for _i: int in range(_count()):
-		var name: String = _name()
+		var property_name: String = _name()
 		if not _valid:
 			return false
-		if name == wanted:
+		if property_name == wanted:
 			return true
 		_skip_value(
 			_uint(4),
@@ -290,10 +290,10 @@ func _skip_value(tag: int, depth: int) -> void:
 		_valid = false
 		return
 	if _FIXED_BYTES.has(tag):
-		_skip(int(_FIXED_BYTES[tag]))
+		_skip(_FIXED_BYTES[tag])
 		return
 	if _REAL_COMPONENTS.has(tag):
-		_skip(int(_REAL_COMPONENTS[tag]) * _real_bytes)
+		_skip(_REAL_COMPONENTS[tag] * _real_bytes)
 		return
 	match tag:
 		5, 44:

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigValidationRule" path="addons/gf/standard/utilities/config/validation/gf_config_validation_rule.gd" module="standard" extends="Resource" classDigest="c0d4cfcb23d604060c92fb9aa9b64038a4a5f4a20b5ccde12851530404ced6cc">
+<class name="GFConfigValidationRule" path="addons/gf/standard/utilities/config/validation/gf_config_validation_rule.gd" module="standard" extends="Resource" classDigest="c7c679b60c471e2624c030d1d43ea938eb47c0a0a205289659aa1203c309ac1d">
 	<description>GFConfigValidationRule: 导表校验规则基类。
 用于把字段、记录或整表校验拆成可组合 Resource，便于项目按需声明范围、
 正则、资源路径或本地化 key 等规则，而不把业务表结构写进框架。</description>
@@ -189,6 +189,7 @@
 				<tag name="param">context: 校验上下文。</tag>
 				<tag name="param">kind: 稳定问题类型。</tag>
 				<tag name="param">message: 面向工具或开发者的说明文本。</tag>
+				<tag name="schema">message: String or GFDiagnosticMessage record with the rule’s original arguments.</tag>
 				<tag name="schema">report: GFConfigValidationReport 兼容 Dictionary，会被当前辅助方法修改。</tag>
 				<tag name="schema">context: Dictionary，可包含 table_name、row_key、field、source、line 和 column 字段。</tag>
 				<tag name="since">3.17.0</tag>

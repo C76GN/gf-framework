@@ -5,6 +5,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 从纯内核读取报告中的类型化字段。
+## [br]
+## @api private
+const _GF_VARIANT_ACCESS_SCRIPT = preload("res://addons/gf/kernel/core/gf_variant_access.gd")
+
 ## Godot 二进制资源的只读根属性索引。
 ## [br]
 ## @api private
@@ -152,7 +157,11 @@ static func matches(
 ## [br]
 ## @api private
 static func _script_path(descriptor: Dictionary, owner_path: String) -> String:
-	var uid: int = int(descriptor.get("uid", ResourceUID.INVALID_ID))
+	var uid: int = _GF_VARIANT_ACCESS_SCRIPT.get_option_int(
+		descriptor,
+		"uid",
+		ResourceUID.INVALID_ID
+	)
 	var path: String = str(descriptor.get("path", ""))
 	if path.begins_with("uid://"):
 		uid = ResourceUID.text_to_id(path)

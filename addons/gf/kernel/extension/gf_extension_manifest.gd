@@ -15,6 +15,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 直接读取内核诊断协议，支持工作区启动时生成报告。
+## [br]
+## @api private
+const _DIAGNOSTIC_MESSAGE_SCRIPT = preload("res://addons/gf/kernel/core/gf_diagnostic_message.gd")
+
 ## GF 扩展 manifest 文件名。
 ## [br]
 ## @api public
@@ -431,7 +436,7 @@ func is_valid() -> bool:
 ## [br]
 ## @return 错误消息列表。
 func get_validation_errors() -> Array[String]:
-	return GFDiagnosticMessage.messages(get_validation_diagnostics())
+	return _DIAGNOSTIC_MESSAGE_SCRIPT.messages(get_validation_diagnostics())
 
 
 ## 获取校验错误及产生该错误的字段、ID 或路径。
@@ -451,7 +456,7 @@ func get_validation_diagnostics() -> Array[Dictionary]:
 		errors.append(id_error)
 	if display_name.strip_edges().is_empty():
 		errors.append(
-			GFDiagnosticMessage.create(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 				"editor.manifest.required",
 				"%s is required",
 				["display_name"]
@@ -459,17 +464,17 @@ func get_validation_diagnostics() -> Array[Dictionary]:
 		)
 	if version.strip_edges().is_empty():
 		errors.append(
-			GFDiagnosticMessage.create(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 				"editor.manifest.required",
 				"%s is required",
 				["version"]
 			)
 		)
 	if not [KIND_STANDARD, KIND_EXTENSION].has(kind):
-		errors.append(GFDiagnosticMessage.create("editor.manifest.kind", "kind must be standard or extension"))
+		errors.append(_DIAGNOSTIC_MESSAGE_SCRIPT.create("editor.manifest.kind", "kind must be standard or extension"))
 	if root_path.strip_edges().is_empty():
 		errors.append(
-			GFDiagnosticMessage.create(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 				"editor.manifest.required",
 				"%s is required",
 				["root_path"]
@@ -551,7 +556,7 @@ static func _get_source_schema_errors(data: Dictionary) -> Array[Dictionary]:
 		var raw_value: Variant = _GF_VARIANT_ACCESS_SCRIPT.get_option_value(data, field_name)
 		if not (raw_value is String or raw_value is StringName):
 			errors.append(
-				GFDiagnosticMessage.create(
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 					"editor.manifest.string",
 					"manifest %s must be a string",
 					[field_name]
@@ -563,7 +568,7 @@ static func _get_source_schema_errors(data: Dictionary) -> Array[Dictionary]:
 		var raw_value: Variant = _GF_VARIANT_ACCESS_SCRIPT.get_option_value(data, field_name)
 		if not (raw_value is Array or raw_value is PackedStringArray):
 			errors.append(
-				GFDiagnosticMessage.create(
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 					"editor.manifest.strings",
 					"manifest %s must be an array of strings",
 					[field_name]
@@ -577,7 +582,7 @@ static func _get_source_schema_errors(data: Dictionary) -> Array[Dictionary]:
 					return not (item is String or item is StringName)
 			):
 				errors.append(
-					GFDiagnosticMessage.create(
+					_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 						"editor.manifest.only_strings",
 						"manifest %s must contain only strings",
 						[field_name]
@@ -586,11 +591,11 @@ static func _get_source_schema_errors(data: Dictionary) -> Array[Dictionary]:
 	if _has_dictionary_key(data, "editor_dock_order"):
 		var raw_order: Variant = _GF_VARIANT_ACCESS_SCRIPT.get_option_value(data, "editor_dock_order")
 		if not _is_integer_value(raw_order):
-			errors.append(GFDiagnosticMessage.create("editor.manifest.integer", "manifest editor_dock_order must be an integer"))
+			errors.append(_DIAGNOSTIC_MESSAGE_SCRIPT.create("editor.manifest.integer", "manifest editor_dock_order must be an integer"))
 	if _has_dictionary_key(data, "enabled_by_default"):
 		var raw_enabled: Variant = _GF_VARIANT_ACCESS_SCRIPT.get_option_value(data, "enabled_by_default")
 		if not raw_enabled is bool:
-			errors.append(GFDiagnosticMessage.create("editor.manifest.boolean", "manifest enabled_by_default must be a boolean"))
+			errors.append(_DIAGNOSTIC_MESSAGE_SCRIPT.create("editor.manifest.boolean", "manifest enabled_by_default must be a boolean"))
 	return errors
 
 
@@ -656,7 +661,7 @@ func _append_unsupported_field_errors(errors: Array[Dictionary]) -> void:
 	for field_name: String in _source_field_names:
 		if _MOVED_TO_TOOL_CONTRIBUTION_FIELDS.has(field_name):
 			errors.append(
-				GFDiagnosticMessage.create(
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 					"editor.manifest.moved",
 					"manifest field moved to editor/gf_tool_contribution.json: %s",
 					[field_name]
@@ -664,7 +669,7 @@ func _append_unsupported_field_errors(errors: Array[Dictionary]) -> void:
 			)
 		elif _FORBIDDEN_RELATION_FIELDS.has(field_name):
 			errors.append(
-				GFDiagnosticMessage.create(
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 					"editor.manifest.relation",
 					"unsupported manifest relation field: %s",
 					[field_name]
@@ -672,7 +677,7 @@ func _append_unsupported_field_errors(errors: Array[Dictionary]) -> void:
 			)
 		elif not _SUPPORTED_FIELDS.has(field_name):
 			errors.append(
-				GFDiagnosticMessage.create(
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 					"editor.manifest.field",
 					"unsupported manifest field: %s",
 					[field_name]
@@ -709,7 +714,7 @@ func _append_script_resource_path_errors(
 		var normalized_path: String = _GF_PATH_TOOLS.normalize_resource_path(path)
 		if normalized_path.is_empty():
 			errors.append(
-				GFDiagnosticMessage.create(
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 					"editor.manifest.empty_path",
 					"%s contains empty path",
 					[property_name]
@@ -718,7 +723,7 @@ func _append_script_resource_path_errors(
 			continue
 		if not normalized_path.begins_with("res://"):
 			errors.append(
-				GFDiagnosticMessage.create(
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 					"editor.manifest.resource_path",
 					"%s path must be res://: %s",
 					[property_name, normalized_path]
@@ -727,7 +732,7 @@ func _append_script_resource_path_errors(
 			continue
 		if not _path_is_under_root(normalized_path):
 			errors.append(
-				GFDiagnosticMessage.create(
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 					"editor.manifest.under_root",
 					"%s path must stay under root_path: %s",
 					[property_name, normalized_path]
@@ -736,7 +741,7 @@ func _append_script_resource_path_errors(
 			continue
 		if normalized_path.get_extension().to_lower() != "gd":
 			errors.append(
-				GFDiagnosticMessage.create(
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 					"editor.manifest.script",
 					"%s path must point to a GDScript resource: %s",
 					[property_name, normalized_path]
@@ -745,7 +750,7 @@ func _append_script_resource_path_errors(
 			continue
 		if not source_path.is_empty() and not ResourceLoader.exists(normalized_path, "Script"):
 			errors.append(
-				GFDiagnosticMessage.create(
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 					"editor.manifest.existing_script",
 					"%s path must point to an existing script resource: %s",
 					[property_name, normalized_path]

@@ -375,6 +375,7 @@ func _add_issue( report: Dictionary, context: Dictionary, kind: String, message:
 
 结构：
 
+- `message`: String or GFDiagnosticMessage record with the rule’s original arguments.
 - `report`: GFConfigValidationReport 兼容 Dictionary，会被当前辅助方法修改。
 - `context`: Dictionary，可包含 table_name、row_key、field、source、line 和 column 字段。
 

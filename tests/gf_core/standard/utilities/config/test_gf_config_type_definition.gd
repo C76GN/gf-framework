@@ -24,16 +24,16 @@ func test_struct_rules_keep_the_same_source_as_the_top_level_rule() -> void:
 	var direct_issue: Dictionary = _first_issue(direct, "range_below_minimum")
 	var nested_issue: Dictionary = _first_issue(nested, "range_below_minimum")
 	assert_eq(
-		nested_issue.get("rule_source"),
-		(rule.get_script() as Script).resource_path
+		GFVariantData.get_option_string(nested_issue, "rule_source"),
+		GFConfigRangeValidationRule.resource_path
 	)
 	assert_eq(
-		nested_issue.get("rule_source"),
-		direct_issue.get("rule_source")
+		GFVariantData.get_option_string(nested_issue, "rule_source"),
+		GFVariantData.get_option_string(direct_issue, "rule_source")
 	)
 	assert_eq(
-		nested_issue.get("message"),
-		direct_issue.get("message")
+		GFVariantData.get_option_string(nested_issue, "message"),
+		GFVariantData.get_option_string(direct_issue, "message")
 	)
 	assert_false(nested_issue.has("include_rule_source"))
 	var plain: Dictionary = definition.try_normalize(

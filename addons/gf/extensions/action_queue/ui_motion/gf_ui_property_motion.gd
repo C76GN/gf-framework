@@ -105,6 +105,63 @@ func binding_diagnostic(target: Object, inputs: Dictionary) -> Dictionary:
 	return _binding_diagnostic(target, inputs)
 
 
+## 冻结端点及基线，窗口改变时重新读取父区域大小。
+## [br]
+## @api public
+## [br]
+## @param target: 已确认兼容的对象。
+## [br]
+## @param _inputs: 保留给项目输入。
+## [br]
+## @schema _inputs: Dictionary，属性动作不读取此映射。
+## [br]
+## @return: 每次播放独立的属性写入与回滚操作。
+## [br]
+## @since unreleased
+func bind_target(target: Object, _inputs: Dictionary) -> GFUIMotionBinding:
+	var path: NodePath = property
+	var baseline: Variant = target.get_indexed(path)
+	var first: Variant = start_value
+	var last: Variant = end_value
+	if typeof(baseline) in [TYPE_INT, TYPE_FLOAT]:
+		var numeric_start: float = first
+		var numeric_end: float = last
+		first = numeric_start
+		last = numeric_end
+	var use_area: bool = in_parent_units
+	var offset: bool = relative
+	var sample: Callable = func(weight: float) -> void:
+		var value: Variant
+		if typeof(baseline) == TYPE_RECT2:
+			var first_rect: Rect2 = first
+			var last_rect: Rect2 = last
+			value = Rect2(
+				first_rect.position.lerp(last_rect.position, weight),
+				first_rect.size.lerp(last_rect.size, weight)
+			)
+		else:
+			value = lerp(
+				first,
+				last,
+				weight
+			)
+		if use_area:
+			var displacement: Vector2 = value
+			value = displacement * (target as Control).get_parent_area_size()
+		if offset:
+			value = baseline + value
+		if typeof(baseline) == TYPE_INT:
+			var numeric: float = value
+			value = roundi(numeric)
+		target.set_indexed(path, value)
+	var release: Callable = func(reason: int) -> void:
+		if reason == GFUIMotionBinding.EndReason.CANCELLED and is_instance_valid(target):
+			target.set_indexed(path, baseline)
+	return GFUIMotionBinding.new(sample, release)
+
+
+# --- 私有/辅助方法 ---
+
 ## 使用一次检查的原始参数同时生成编辑器和日志结果。
 ## [br]
 ## @api private
@@ -164,58 +221,3 @@ func _binding_diagnostic(target: Object, _inputs: Dictionary) -> Dictionary:
 	if relative and type == TYPE_RECT2:
 		return GFDiagnosticMessage.create("action_queue.rect2_supports_only_absolute_endpoints", "Rect2 仅支持绝对端点")
 	return {}
-
-
-## 冻结端点及基线，窗口改变时重新读取父区域大小。
-## [br]
-## @api public
-## [br]
-## @param target: 已确认兼容的对象。
-## [br]
-## @param _inputs: 保留给项目输入。
-## [br]
-## @schema _inputs: Dictionary，属性动作不读取此映射。
-## [br]
-## @return: 每次播放独立的属性写入与回滚操作。
-## [br]
-## @since unreleased
-func bind_target(target: Object, _inputs: Dictionary) -> GFUIMotionBinding:
-	var path: NodePath = property
-	var baseline: Variant = target.get_indexed(path)
-	var first: Variant = start_value
-	var last: Variant = end_value
-	if typeof(baseline) in [TYPE_INT, TYPE_FLOAT]:
-		var numeric_start: float = first
-		var numeric_end: float = last
-		first = numeric_start
-		last = numeric_end
-	var use_area: bool = in_parent_units
-	var offset: bool = relative
-	var sample: Callable = func(weight: float) -> void:
-		var value: Variant
-		if typeof(baseline) == TYPE_RECT2:
-			var first_rect: Rect2 = first
-			var last_rect: Rect2 = last
-			value = Rect2(
-				first_rect.position.lerp(last_rect.position, weight),
-				first_rect.size.lerp(last_rect.size, weight)
-			)
-		else:
-			value = lerp(
-				first,
-				last,
-				weight
-			)
-		if use_area:
-			var displacement: Vector2 = value
-			value = displacement * (target as Control).get_parent_area_size()
-		if offset:
-			value = baseline + value
-		if typeof(baseline) == TYPE_INT:
-			var numeric: float = value
-			value = roundi(numeric)
-		target.set_indexed(path, value)
-	var release: Callable = func(reason: int) -> void:
-		if reason == GFUIMotionBinding.EndReason.CANCELLED and is_instance_valid(target):
-			target.set_indexed(path, baseline)
-	return GFUIMotionBinding.new(sample, release)

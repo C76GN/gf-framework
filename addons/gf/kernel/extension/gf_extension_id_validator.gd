@@ -11,6 +11,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 直接读取内核诊断协议，支持工作区启动时生成报告。
+## [br]
+## @api private
+const _DIAGNOSTIC_MESSAGE_SCRIPT = preload("res://addons/gf/kernel/core/gf_diagnostic_message.gd")
+
 ## 扩展 ID 的正则语法：点分段且每段以小写字母开头。
 ## [br]
 ## @api private
@@ -82,7 +87,7 @@ static func get_extension_id_validation_error(extension_id: String, field_name: 
 static func get_id_diagnostic(extension_id: String, field_name: String = "id") -> Dictionary:
 	var normalized_id: String = extension_id.strip_edges()
 	if normalized_id.is_empty():
-		return GFDiagnosticMessage.create(
+		return _DIAGNOSTIC_MESSAGE_SCRIPT.create(
 			"editor.manifest.required",
 			"%s is required",
 			[field_name]
@@ -90,13 +95,13 @@ static func get_id_diagnostic(extension_id: String, field_name: String = "id") -
 
 	var regex: RegEx = _get_extension_id_regex()
 	if regex == null:
-		return GFDiagnosticMessage.create(
+		return _DIAGNOSTIC_MESSAGE_SCRIPT.create(
 			"editor.manifest.identifier_regex",
 			"%s validator failed to compile",
 			[field_name]
 		)
 	if regex.search(normalized_id) == null:
-		return GFDiagnosticMessage.create(
+		return _DIAGNOSTIC_MESSAGE_SCRIPT.create(
 			"editor.manifest.identifier_segments",
 			"%s must use lowercase dotted identifier segments: %s",
 			[field_name, normalized_id]

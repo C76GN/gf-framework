@@ -6,6 +6,11 @@ extends EditorProperty
 
 # --- 常量 ---
 
+## 直接读取内核诊断协议，支持工作区启动时生成报告。
+## [br]
+## @api private
+const _DIAGNOSTIC_MESSAGE_SCRIPT = preload("res://addons/gf/kernel/core/gf_diagnostic_message.gd")
+
 ## 默认资源基类名。
 ## [br]
 ## @api framework_internal
@@ -389,7 +394,7 @@ static func get_resource_path_status(path: String, base_type: String = DEFAULT_B
 				"",
 				false,
 				_STATUS_MISSING_OR_TYPE_MISMATCH,
-				GFDiagnosticMessage.create(
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 					"editor.resource_path_editor_property.resource_missing_or_type_mismatch",
 					"资源不存在或类型不匹配: %s",
 					[normalized_path]
@@ -411,7 +416,7 @@ static func get_resource_path_status(path: String, base_type: String = DEFAULT_B
 				"",
 				false,
 				_STATUS_INVALID_UID,
-				GFDiagnosticMessage.create(
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 					"editor.resource_path_editor_property.could_not_resolve_the_uid_resource_path",
 					"无法解析 UID 资源路径: %s",
 					[normalized_path]
@@ -425,7 +430,7 @@ static func get_resource_path_status(path: String, base_type: String = DEFAULT_B
 				resolved_path,
 				false,
 				_STATUS_MISSING_OR_TYPE_MISMATCH,
-				GFDiagnosticMessage.create(
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 					"editor.resource_path_editor_property.resource_missing_or_type_mismatch",
 					"资源不存在或类型不匹配: %s",
 					[normalized_path]
@@ -445,7 +450,7 @@ static func get_resource_path_status(path: String, base_type: String = DEFAULT_B
 		"",
 		false,
 		_STATUS_UNSUPPORTED_SCHEME,
-		GFDiagnosticMessage.create(
+		_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 			"editor.resource_path_editor_property.only_res_or_uid_resource_paths_are_supported",
 			"只支持 res:// 或 uid:// 资源路径: %s",
 			[normalized_path]
@@ -630,7 +635,7 @@ static func _make_resource_path_status(
 		"valid": valid,
 		"state": state,
 	}
-	GFDiagnosticMessage.set_field(
+	_DIAGNOSTIC_MESSAGE_SCRIPT.set_field(
 		report,
 		"message",
 		message

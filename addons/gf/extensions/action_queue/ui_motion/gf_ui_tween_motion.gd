@@ -80,26 +80,6 @@ func binding_diagnostic(target: Object, inputs: Dictionary) -> Dictionary:
 	return _binding_diagnostic(target, inputs)
 
 
-## 使用一次检查的原始参数同时生成编辑器和日志结果。
-## [br]
-## @api private
-func _binding_diagnostic(target: Object, _inputs: Dictionary) -> Dictionary:
-	if (
-		configuration == null
-		or not target is Node
-		or not (target as Node).is_inside_tree()
-		or configuration.is_empty()
-	):
-		return GFDiagnosticMessage.create("action_queue.an_existing_tween_requires_a_configuration_and_a", "已有 Tween 需要配置和树内节点")
-	var frozen: GFTweenActionConfig = configuration.duplicate_config()
-	if frozen == null:
-		return GFDiagnosticMessage.create("action_queue.could_not_duplicate_the_tween_configuration", "无法复制 Tween 配置")
-	frozen.enable_playback_control = true
-	if not frozen.get_validation_report(target).is_ok():
-		return GFDiagnosticMessage.create("action_queue.tween_steps_do_not_meet_the_target_or", "Tween 步骤不满足目标或受控播放要求")
-	return {}
-
-
 ## 使用 GF 受控动作的求值、取消及恢复语义。
 ## [br]
 ## @api public
@@ -144,3 +124,25 @@ func bind_target(target: Object, _inputs: Dictionary) -> GFUIMotionBinding:
 			action.finish()
 		running.clear()
 	return GFUIMotionBinding.new(sample, release)
+
+
+# --- 私有/辅助方法 ---
+
+## 使用一次检查的原始参数同时生成编辑器和日志结果。
+## [br]
+## @api private
+func _binding_diagnostic(target: Object, _inputs: Dictionary) -> Dictionary:
+	if (
+		configuration == null
+		or not target is Node
+		or not (target as Node).is_inside_tree()
+		or configuration.is_empty()
+	):
+		return GFDiagnosticMessage.create("action_queue.an_existing_tween_requires_a_configuration_and_a", "已有 Tween 需要配置和树内节点")
+	var frozen: GFTweenActionConfig = configuration.duplicate_config()
+	if frozen == null:
+		return GFDiagnosticMessage.create("action_queue.could_not_duplicate_the_tween_configuration", "无法复制 Tween 配置")
+	frozen.enable_playback_control = true
+	if not frozen.get_validation_report(target).is_ok():
+		return GFDiagnosticMessage.create("action_queue.tween_steps_do_not_meet_the_target_or", "Tween 步骤不满足目标或受控播放要求")
+	return {}

@@ -6,6 +6,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 直接读取内核诊断协议，支持工作区启动时生成报告。
+## [br]
+## @api private
+const _DIAGNOSTIC_MESSAGE_SCRIPT = preload("res://addons/gf/kernel/core/gf_diagnostic_message.gd")
+
 ## 扩展启用设置脚本。
 ## [br]
 ## @api framework_internal
@@ -52,7 +57,7 @@ func get_setup_issues() -> Array[Dictionary]:
 func setup(plugin: EditorPlugin) -> void:
 	_setup_issues.clear()
 	if plugin == null:
-		_setup_issues.append(GFDiagnosticMessage.create("editor.apply.import_plugin_unavailable", "import:plugin_unavailable"))
+		_setup_issues.append(_DIAGNOSTIC_MESSAGE_SCRIPT.create("editor.apply.import_plugin_unavailable", "import:plugin_unavailable"))
 		return
 
 	cleanup(plugin)
@@ -98,7 +103,7 @@ func _load_import_plugin(script_path: String) -> EditorImportPlugin:
 	var import_script: Script = _load_script(script_path)
 	if import_script == null or not import_script.can_instantiate():
 		_setup_issues.append(
-			GFDiagnosticMessage.create(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 				"editor.apply.import_load_failed",
 				"import:load_failed:%s",
 				[script_path]
@@ -111,7 +116,7 @@ func _load_import_plugin(script_path: String) -> EditorImportPlugin:
 	if import_plugin == null:
 		push_error("[GFPluginImportTools][plugin_import_tools.plugin_instantiation_failed] Could not instantiate the import plugin: %s." % script_path)
 		_setup_issues.append(
-			GFDiagnosticMessage.create(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 				"editor.apply.import_instantiation_failed",
 				"import:instantiation_failed:%s",
 				[script_path]

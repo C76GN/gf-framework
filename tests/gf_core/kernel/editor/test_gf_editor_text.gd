@@ -71,11 +71,11 @@ func test_character_arguments_survive_json_and_literal_percent_matches_the_log()
 	)
 	var percent: Dictionary = GFDiagnosticMessage.create("project.tools.progress", "100%%")
 	assert_eq(
-		percent["message"],
+		GFDiagnosticMessage.raw_text(percent),
 		"100%"
 	)
 	assert_eq(
-		GFDiagnosticMessage.create("", "100%%")["message"],
+		GFDiagnosticMessage.raw_text(GFDiagnosticMessage.create("", "100%%")),
 		"100%%"
 	)
 
@@ -85,14 +85,14 @@ func test_summary_keeps_a_project_override_and_localizes_only_framework_subjects
 	project_report.apply_dict(GFValidationReport.new().to_dict())
 	var snapshot: Dictionary = project_report.to_dict()
 	assert_eq(
-		snapshot["summary"],
+		str(snapshot["summary"]),
 		"My project text"
 	)
 	assert_false(snapshot.has("summary_diagnostic"))
 	var common: Dictionary = GFValidationReport.new().to_dict()
 	assert_eq(
 		GFEditorText.present_diagnostic(
-			common["summary_diagnostic"],
+			GFVariantData.get_option_dictionary(common, "summary_diagnostic"),
 			"zh_CN"
 		),
 		"校验报告 校验通过。"
@@ -782,11 +782,11 @@ func test_catalog_conflict_preserves_both_paths_in_the_extension_manager() -> vo
 	)
 	var issue: Dictionary = issues[0]
 	assert_eq(
-		issue["id"],
+		str(issue["id"]),
 		"editor.catalog.duplicate_key"
 	)
 	assert_eq(
-		issue["arguments"],
+		GFVariantData.get_option_array(issue, "arguments"),
 		[
 			"studio.star_map:test",
 			"studio.star_map",

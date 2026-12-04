@@ -23,6 +23,11 @@ signal editor_contributions_refresh_requested
 
 # --- 常量 ---
 
+## 直接读取内核诊断协议，支持工作区启动时生成报告。
+## [br]
+## @api private
+const _DIAGNOSTIC_MESSAGE_SCRIPT = preload("res://addons/gf/kernel/core/gf_diagnostic_message.gd")
+
 ## 读取菜单记录、依赖 provider 和扩展动作返回值中的类型化字段。
 ## [br]
 ## @api private
@@ -462,7 +467,7 @@ func _register_template_record(source_record: Dictionary) -> void:
 	)
 	if template_id.is_empty():
 		push_error("[GFPluginActions][plugin_actions.template_source_id_empty] Skipped a template with an empty source_id.")
-		_setup_issues.append(GFDiagnosticMessage.create("editor.apply.template_source_id_empty", "template:source_id_empty"))
+		_setup_issues.append(_DIAGNOSTIC_MESSAGE_SCRIPT.create("editor.apply.template_source_id_empty", "template:source_id_empty"))
 		return
 	var template_type: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(
 		source_record,
@@ -471,7 +476,7 @@ func _register_template_record(source_record: Dictionary) -> void:
 	).strip_edges()
 	if template_type.is_empty():
 		_setup_issues.append(
-			GFDiagnosticMessage.create(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 				"editor.apply.template_type_empty",
 				"template:type_empty:%s",
 				[template_id]
@@ -486,7 +491,7 @@ func _register_template_record(source_record: Dictionary) -> void:
 	if _template_records.has(template_id):
 		push_error("[GFPluginActions][plugin_actions.template_source_id_duplicate] Skipped a duplicate template source_id: %s." % template_id)
 		_setup_issues.append(
-			GFDiagnosticMessage.create(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 				"editor.apply.template_source_id_duplicate",
 				"template:source_id_duplicate:%s",
 				[template_id]
@@ -504,7 +509,7 @@ func _register_template_record(source_record: Dictionary) -> void:
 	if _menu_action_handlers.has(menu_id):
 		push_error("[GFPluginActions][plugin_actions.template_menu_id_duplicate] Skipped a duplicate template menu ID: %s." % menu_id)
 		_setup_issues.append(
-			GFDiagnosticMessage.create(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 				"editor.apply.template_menu_id_duplicate",
 				"template:menu_id_duplicate:%s",
 				[menu_id]
@@ -562,7 +567,7 @@ func _register_fixed_menu_action(
 	if _menu_action_handlers.has(menu_id):
 		push_error("[GFPluginActions][plugin_actions.fixed_menu_id_duplicate] Skipped a duplicate fixed menu ID: %s." % menu_id)
 		_setup_issues.append(
-			GFDiagnosticMessage.create(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 				"editor.apply.menu_fixed_id_duplicate",
 				"menu:fixed_id_duplicate:%s",
 				[menu_id]
@@ -697,7 +702,7 @@ func _create_extension_editor_action(script_path: String) -> RefCounted:
 	if script == null or not script.can_instantiate():
 		push_error("[GFPluginActions][plugin_actions.extension_action_load_failed] Could not load the extension editor action: %s." % script_path)
 		_setup_issues.append(
-			GFDiagnosticMessage.create(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 				"editor.apply.action_load_failed",
 				"action:load_failed:%s",
 				[script_path]
@@ -709,7 +714,7 @@ func _create_extension_editor_action(script_path: String) -> RefCounted:
 	if instance == null:
 		push_error("[GFPluginActions][plugin_actions.extension_action_instantiation_failed] Could not instantiate the extension editor action: %s." % script_path)
 		_setup_issues.append(
-			GFDiagnosticMessage.create(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 				"editor.apply.action_instantiation_failed",
 				"action:instantiation_failed:%s",
 				[script_path]
@@ -731,7 +736,7 @@ func _register_extension_template_records(action: RefCounted, script_path: Strin
 	if not (records_variant is Array):
 		push_error("[GFPluginActions][plugin_actions.extension_template_invalid] Invalid extension script template declaration: %s." % script_path)
 		_setup_issues.append(
-			GFDiagnosticMessage.create(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 				"editor.apply.template_invalid",
 				"template:invalid:%s",
 				[script_path]
@@ -745,7 +750,7 @@ func _register_extension_template_records(action: RefCounted, script_path: Strin
 			records.append(_GF_VARIANT_ACCESS_SCRIPT.to_dictionary(record_variant))
 		else:
 			_setup_issues.append(
-				GFDiagnosticMessage.create(
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 					"editor.apply.template_entry_invalid",
 					"template:entry_invalid:%s",
 					[script_path]
@@ -765,7 +770,7 @@ func _register_extension_project_setting_records(action: RefCounted, script_path
 	if not records_variant is Array:
 		push_error("[GFPluginActions][plugin_actions.extension_settings_invalid] Invalid extension project settings declaration: %s." % script_path)
 		_setup_issues.append(
-			GFDiagnosticMessage.create(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 				"editor.apply.settings_invalid",
 				"settings:invalid:%s",
 				[script_path]
@@ -776,7 +781,7 @@ func _register_extension_project_setting_records(action: RefCounted, script_path
 	for record_variant: Variant in records:
 		if not record_variant is Dictionary:
 			_setup_issues.append(
-				GFDiagnosticMessage.create(
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 					"editor.apply.settings_entry_invalid",
 					"settings:entry_invalid:%s",
 					[script_path]
@@ -787,7 +792,7 @@ func _register_extension_project_setting_records(action: RefCounted, script_path
 		var setting_name: String = (_GF_VARIANT_ACCESS_SCRIPT.get_option_string(record, "name").strip_edges())
 		if setting_name.is_empty():
 			_setup_issues.append(
-				GFDiagnosticMessage.create(
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 					"editor.apply.settings_name_empty",
 					"settings:name_empty:%s",
 					[script_path]
@@ -811,7 +816,7 @@ func _register_extension_project_setting_section_records(action: RefCounted, scr
 	if not records_variant is Array:
 		push_error("[GFPluginActions][plugin_actions.extension_settings_section_invalid] Invalid extension project settings section declaration: %s." % script_path)
 		_setup_issues.append(
-			GFDiagnosticMessage.create(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 				"editor.apply.settings_section_invalid",
 				"settings:section_invalid:%s",
 				[script_path]
@@ -822,7 +827,7 @@ func _register_extension_project_setting_section_records(action: RefCounted, scr
 	for record_variant: Variant in records:
 		if not record_variant is Dictionary:
 			_setup_issues.append(
-				GFDiagnosticMessage.create(
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 					"editor.apply.settings_section_entry_invalid",
 					"settings:section_entry_invalid:%s",
 					[script_path]
@@ -833,7 +838,7 @@ func _register_extension_project_setting_section_records(action: RefCounted, scr
 		var section_path: String = (_GF_VARIANT_ACCESS_SCRIPT.get_option_string(record, "path").strip_edges().trim_suffix("/"))
 		if section_path.is_empty():
 			_setup_issues.append(
-				GFDiagnosticMessage.create(
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 					"editor.apply.settings_section_path_empty",
 					"settings:section_path_empty:%s",
 					[script_path]
@@ -894,7 +899,7 @@ func _register_extension_action_entries(action: RefCounted, script_path: String)
 	if not (entries_variant is Array):
 		push_error("[GFPluginActions][plugin_actions.extension_action_menu_invalid] Invalid extension editor action menu declaration: %s." % script_path)
 		_setup_issues.append(
-			GFDiagnosticMessage.create(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 				"editor.apply.menu_invalid",
 				"menu:invalid:%s",
 				[script_path]
@@ -905,7 +910,7 @@ func _register_extension_action_entries(action: RefCounted, script_path: String)
 	for entry_variant: Variant in entries_variant:
 		if not (entry_variant is Dictionary):
 			_setup_issues.append(
-				GFDiagnosticMessage.create(
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 					"editor.apply.menu_entry_invalid",
 					"menu:entry_invalid:%s",
 					[script_path]
@@ -925,7 +930,7 @@ func _register_extension_action_entries(action: RefCounted, script_path: String)
 		).strip_edges()
 		if action_id == &"" or label.is_empty():
 			_setup_issues.append(
-				GFDiagnosticMessage.create(
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 					"editor.apply.menu_entry_invalid",
 					"menu:entry_invalid:%s",
 					[script_path]

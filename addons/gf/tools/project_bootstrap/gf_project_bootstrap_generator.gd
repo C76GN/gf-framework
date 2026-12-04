@@ -242,7 +242,9 @@ static func create(
 			and plan["signature"] != expected_signature
 		)
 	):
-		report["issues_diagnostics"] = GFVariantData.get_option_dictionary(plan, "issues_diagnostics").duplicate(true)
+		if plan.get("issues_diagnostics") is Dictionary:
+			var plan_bindings: Dictionary = plan["issues_diagnostics"]
+			report["issues_diagnostics"] = plan_bindings.duplicate(true)
 		_append_issues(
 			issues,
 			plan["issues"]
@@ -311,9 +313,10 @@ static func create(
 		if save_error == OK:
 			save_error = ProjectSettings.save()
 		if save_error != OK:
+			var bindings: Dictionary = report["issues_diagnostics"]
 			GFDiagnosticMessage.append_record(
 				issues,
-				report["issues_diagnostics"],
+				bindings,
 				GFDiagnosticMessage.create(
 					"project_bootstrap.could_not_save_project_settings",
 					"项目设置保存失败：%s",
@@ -646,9 +649,10 @@ static func _compensate_files(
 		var path: String = entry["target_path"]
 		var content: String = entry["text"]
 		if FileAccess.get_sha256(path) != content.sha256_text():
+			var bindings: Dictionary = report["issues_diagnostics"]
 			GFDiagnosticMessage.append_record(
 				issues,
-				report["issues_diagnostics"],
+				bindings,
 				GFDiagnosticMessage.create(
 					"project_bootstrap.another_operation_modified_a_file_all_generated_files",
 					"文件已被其他操作修改，保留全部生成文件：%s",

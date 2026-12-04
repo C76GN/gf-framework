@@ -1,3 +1,5 @@
+@tool
+
 extends GutTest
 
 const _AUTHORED: GFUIMotionRecipe = preload("res://tests/gf_core/extensions/action_queue/fixtures/independent_tracks.tres")
@@ -1721,11 +1723,11 @@ func test_inherited_builtin_binding_retains_the_property_argument() -> void:
 	add_child_autofree(target)
 	var issue: Dictionary = effect.binding_diagnostic(target, {})
 	assert_eq(
-		issue["id"],
+		str(issue["id"]),
 		"action_queue.the_target_has_no_property"
 	)
 	assert_eq(
-		issue["arguments"],
+		GFVariantData.get_option_array(issue, "arguments"),
 		["missing_property"]
 	)
 
@@ -1743,7 +1745,7 @@ func test_custom_binding_errors_with_the_same_raw_sentence_preserve_their_argume
 		var effect: CustomBindingError = CustomBindingError.new()
 		effect.reason = parts[1]
 		var track: GFUIMotionTrack = GFUIMotionTrack.new()
-		track.target = StringName(parts[0])
+		track.target = StringName(str(parts[0]))
 		track.effect = effect
 		var recipe: GFUIMotionRecipe = GFUIMotionRecipe.new()
 		recipe.tracks = [track]
@@ -1757,11 +1759,11 @@ func test_custom_binding_errors_with_the_same_raw_sentence_preserve_their_argume
 		var diagnostic: Dictionary = player.get_diagnostic_record()
 		var arguments: Array = diagnostic["arguments"]
 		assert_eq(
-			arguments[1],
+			str(arguments[1]),
 			str(track.target)
 		)
 		assert_eq(
-			arguments[2].message,
+			GFDiagnosticMessage.raw_text(arguments[2]),
 			effect.reason
 		)
 		assert_eq(
@@ -1770,12 +1772,18 @@ func test_custom_binding_errors_with_the_same_raw_sentence_preserve_their_argume
 		)
 		reasons.append(diagnostic)
 	assert_eq(
-		reasons[0].message,
-		reasons[1].message
+		GFDiagnosticMessage.raw_text(reasons[0]),
+		GFDiagnosticMessage.raw_text(reasons[1])
 	)
 	assert_ne(
-		reasons[0].arguments,
-		reasons[1].arguments
+		GFVariantData.get_option_array(
+			reasons[0],
+			"arguments"
+		),
+		GFVariantData.get_option_array(
+			reasons[1],
+			"arguments"
+		)
 	)
 
 

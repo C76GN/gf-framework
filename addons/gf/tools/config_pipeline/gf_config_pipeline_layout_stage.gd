@@ -785,13 +785,15 @@ func _read_xlsx_shared_strings(
 func _make_xlsx_shared_strings_result(
 	success: bool,
 	strings: PackedStringArray,
-	error: String = ""
+	error: Variant = ""
 ) -> Dictionary:
-	return {
-		"success": success,
-		"strings": strings.duplicate(),
-		"error": error,
-	}
+	var result: Dictionary = { "success": success, "strings": strings.duplicate() }
+	GFDiagnosticMessage.set_field(
+		result,
+		"error",
+		error
+	)
+	return result
 
 
 ## 读取工作簿及关系表，将非空关系目标归一后写入对应 sheet；缺失关系保留空路径，由后续工作表选择处理。

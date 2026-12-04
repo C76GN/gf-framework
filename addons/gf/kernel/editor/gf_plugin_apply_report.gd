@@ -4,6 +4,14 @@
 extends RefCounted
 
 
+# --- 常量 ---
+
+## 直接读取内核诊断协议，支持工作区启动时生成报告。
+## [br]
+## @api private
+const _DIAGNOSTIC_MESSAGE_SCRIPT = preload("res://addons/gf/kernel/core/gf_diagnostic_message.gd")
+
+
 # --- 私有变量 ---
 
 ## 最新请求或完成结果，所有对外读取返回深复制。
@@ -46,7 +54,7 @@ static func collect_discovery_issues(reports: Array[Dictionary]) -> Array[Dictio
 			or report.get("partial", false) == true
 			or report.get("state", "") == "degraded"
 		):
-			issues.append(GFDiagnosticMessage.create("editor.apply.contribution_records_incomplete", "contribution_records_incomplete"))
+			issues.append(_DIAGNOSTIC_MESSAGE_SCRIPT.create("editor.apply.contribution_records_incomplete", "contribution_records_incomplete"))
 	return issues
 
 
@@ -119,7 +127,7 @@ func complete(
 	var messages: Array[String] = []
 	var bindings: Dictionary = {}
 	for issue: Dictionary in issues:
-		GFDiagnosticMessage.append_record(
+		_DIAGNOSTIC_MESSAGE_SCRIPT.append_record(
 			messages,
 			bindings,
 			issue
@@ -143,7 +151,7 @@ func fail(generation: int, reason: String) -> void:
 	_report["status"] = "failed"
 	_report["issues"] = [reason]
 	_report["issues_diagnostics"] = {
-		"0": GFDiagnosticMessage.create(
+		"0": _DIAGNOSTIC_MESSAGE_SCRIPT.create(
 			"editor.apply." + reason,
 			reason
 		),
@@ -170,5 +178,5 @@ func get_report(settings: Dictionary) -> Dictionary:
 	if result["settings"] != settings:
 		result["status"] = "pending"
 		result["issues"] = ["settings_changed"]
-		result["issues_diagnostics"] = { "0": GFDiagnosticMessage.create("editor.apply.settings_changed", "settings_changed") }
+		result["issues_diagnostics"] = { "0": _DIAGNOSTIC_MESSAGE_SCRIPT.create("editor.apply.settings_changed", "settings_changed") }
 	return result

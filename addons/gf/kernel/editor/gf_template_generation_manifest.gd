@@ -19,6 +19,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 直接读取内核诊断协议，支持工作区启动时生成报告。
+## [br]
+## @api private
+const _DIAGNOSTIC_MESSAGE_SCRIPT = preload("res://addons/gf/kernel/core/gf_diagnostic_message.gd")
+
 ## 清单有效。
 ## [br]
 ## @api public
@@ -208,7 +213,7 @@ static func from_json_text(text: String, defaults: Dictionary = {}) -> Dictionar
 	):
 		return _make_invalid_manifest(
 			STATUS_PARSE_FAILED,
-			GFDiagnosticMessage.create(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 				"editor.template_generation_manifest.invalid_manifest_json",
 				"清单 JSON 无效：%s",
 				[(_GF_VARIANT_ACCESS_SCRIPT.get_option_string(parse_result, "error"))]
@@ -244,7 +249,7 @@ static func load_sidecar(sidecar_path: String, defaults: Dictionary = {}) -> Dic
 	if not FileAccess.file_exists(sidecar_path):
 		return _make_invalid_manifest(
 			STATUS_LOAD_FAILED,
-			GFDiagnosticMessage.create(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 				"editor.template_generation_manifest.sidecar_file_does_not_exist",
 				"sidecar 文件不存在：%s。",
 				[sidecar_path]
@@ -274,7 +279,7 @@ static func load_sidecar(sidecar_path: String, defaults: Dictionary = {}) -> Dic
 		)
 		return _make_invalid_manifest(
 			failure_status,
-			GFDiagnosticMessage.create(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 				"editor.template_generation_manifest.invalid_sidecar_file",
 				"sidecar 文件无效：%s",
 				[(_GF_VARIANT_ACCESS_SCRIPT.get_option_string(read_result, "error"))]
@@ -589,10 +594,10 @@ static func _append_manifest_path_errors(
 ) -> void:
 	var normalized: String = _normalize_manifest_path(path)
 	if not (normalized.begins_with("res://") or normalized.begins_with("user://")):
-		GFDiagnosticMessage.append_record(
+		_DIAGNOSTIC_MESSAGE_SCRIPT.append_record(
 			errors,
 			bindings,
-			GFDiagnosticMessage.create(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 				"editor.template_generation_manifest.must_use_a_res_or_user_path",
 				"%s 必须使用 res:// 或 user:// 路径。",
 				[field_name]
@@ -601,10 +606,10 @@ static func _append_manifest_path_errors(
 		return
 	var path_body: String = normalized.trim_prefix("res://").trim_prefix("user://")
 	if path_body.contains("://"):
-		GFDiagnosticMessage.append_record(
+		_DIAGNOSTIC_MESSAGE_SCRIPT.append_record(
 			errors,
 			bindings,
-			GFDiagnosticMessage.create(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 				"editor.template_generation_manifest.contains_an_unsupported_nested_path_scheme",
 				"%s 包含不支持的嵌套路径协议。",
 				[field_name]
@@ -612,10 +617,10 @@ static func _append_manifest_path_errors(
 		)
 		return
 	if path_body.contains(":\\") or path_body.contains(":/"):
-		GFDiagnosticMessage.append_record(
+		_DIAGNOSTIC_MESSAGE_SCRIPT.append_record(
 			errors,
 			bindings,
-			GFDiagnosticMessage.create(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 				"editor.template_generation_manifest.cannot_use_an_absolute_local_path",
 				"%s 不能使用本地绝对路径。",
 				[field_name]
@@ -623,10 +628,10 @@ static func _append_manifest_path_errors(
 		)
 		return
 	if _path_has_parent_segment(path_body):
-		GFDiagnosticMessage.append_record(
+		_DIAGNOSTIC_MESSAGE_SCRIPT.append_record(
 			errors,
 			bindings,
-			GFDiagnosticMessage.create(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 				"editor.template_generation_manifest.cannot_contain_a_path_component",
 				"%s 不能包含 .. 路径段。",
 				[field_name]
@@ -666,6 +671,6 @@ static func _make_invalid_manifest(
 	)
 	manifest["valid"] = false
 	manifest["status"] = status
-	manifest["errors"] = [GFDiagnosticMessage.raw_text(message)]
-	manifest["errors_diagnostics"] = { "0": message } if GFDiagnosticMessage.is_record(message) else {}
+	manifest["errors"] = [_DIAGNOSTIC_MESSAGE_SCRIPT.raw_text(message)]
+	manifest["errors_diagnostics"] = { "0": message } if _DIAGNOSTIC_MESSAGE_SCRIPT.is_record(message) else {}
 	return manifest

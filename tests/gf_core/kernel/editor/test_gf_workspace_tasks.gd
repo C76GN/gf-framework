@@ -546,17 +546,20 @@ func test_resource_actions_follow_the_root_script_without_executing_it() -> void
 		]:
 			var path: String = root.path_join(str(entry[0]) + "_" + str(format[0]))
 			created.append(path)
+			var resource: Resource = entry[1]
+			var flags: int = format[1]
+			var expected: bool = entry[2]
 			assert_eq(
 				ResourceSaver.save(
-					entry[1],
+					resource,
 					path,
-					format[1]
+					flags
 				),
 				OK
 			)
 			assert_eq(
 				_available(host.get_resource_actions(PackedStringArray([path]))[0]),
-				entry[2],
+				expected,
 				path
 			)
 	var marker: String = root.path_join("executed")

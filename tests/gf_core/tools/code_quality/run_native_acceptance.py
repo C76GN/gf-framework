@@ -82,7 +82,7 @@ def run_acceptance() -> dict[str, Any]:
 			target = host / source.relative_to(ROOT)
 			target.parent.mkdir(parents=True, exist_ok=True)
 			target.write_bytes(source.read_bytes())
-		for dependency in ("gf_json_document_reader.gd", "gf_path_tools.gd"):
+		for dependency in ("gf_json_document_reader.gd", "gf_path_tools.gd", "gf_diagnostic_message.gd"):
 			reader = Path("addons/gf/kernel/core") / dependency
 			(host / reader).parent.mkdir(parents=True, exist_ok=True)
 			(host / reader).write_bytes((ROOT / reader).read_bytes())

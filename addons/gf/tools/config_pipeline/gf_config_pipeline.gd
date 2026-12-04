@@ -1721,7 +1721,7 @@ func _build_database(sources: Array, options: Dictionary) -> Dictionary:
 			all_tables_succeeded = false
 		if not budget.is_ok() or GFVariantData.get_option_string(table_result, "error_kind").begins_with("config_work_"):
 			report_builder.finalize_report(report)
-			var message_report: Dictionary = {
+			var budget_failure: Dictionary = {
 				"success": false,
 				"database": null,
 				"ir": null,
@@ -1734,11 +1734,11 @@ func _build_database(sources: Array, options: Dictionary) -> Dictionary:
 				),
 			}
 			GFDiagnosticMessage.set_field(
-				message_report,
+				budget_failure,
 				"error",
 				GFDiagnosticMessage.get_field(table_result, "error")
 			)
-			return message_report
+			return budget_failure
 
 	if not all_tables_succeeded:
 		report_builder.finalize_report(report)
