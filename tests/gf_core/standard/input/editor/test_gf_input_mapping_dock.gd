@@ -3,6 +3,9 @@
 extends GutTest
 
 
+const _RESOURCE_IDENTITY_SCRIPT = preload("res://addons/gf/kernel/editor/workspace/gf_resource_script_identity.gd")
+
+
 class RefreshCountingInputMappingDock extends GFInputMappingDock:
 	var refresh_call_count: int = 0
 
@@ -616,10 +619,12 @@ func test_binary_input_context_opens_through_the_same_type_filter_as_the_menu() 
 
 
 func test_commented_text_resources_reopen_and_reach_the_input_panel() -> void:
-	var identity: Script = preload("res://addons/gf/kernel/editor/workspace/gf_resource_script_identity.gd")
 	var embedded: GDScript = GDScript.new()
 	embedded.source_code = "extends GFInputContext\nconst NOTE: String = \"semi; # [resource]\"\n"
-	assert_eq(embedded.reload(), OK)
+	assert_eq(
+		embedded.reload(),
+		OK
+	)
 	var dock: GFInputMappingDock = GFInputMappingDock.new()
 	var context_id: StringName = &"input;#id"
 	for use_embedded: bool in [false, true]:
@@ -627,7 +632,10 @@ func test_commented_text_resources_reopen_and_reach_the_input_panel() -> void:
 		context.context_id = context_id
 		context.resource_name = "A quoted \"name;#\""
 		var path: String = "user://gf_input_comments_%d.tres" % Time.get_ticks_usec()
-		assert_eq(ResourceSaver.save(context, path), OK)
+		assert_eq(
+			ResourceSaver.save(context, path),
+			OK
+		)
 		var lines: PackedStringArray = FileAccess.get_file_as_string(path).split("\n")
 		var script_section: String = "[sub_resource " if use_embedded else "[ext_resource "
 		assert_true("\n".join(lines).contains(script_section))
@@ -639,23 +647,45 @@ func test_commented_text_resources_reopen_and_reach_the_input_panel() -> void:
 				lines[index] = line.trim_suffix("]") + " ; last field\n ] ; section end"
 			elif line.begins_with("script = "):
 				var reference: String = line.trim_prefix("script = ")
-				reference = reference.insert(reference.find("(") + 1, " ; reference note\n")
+				reference = reference.insert(
+					reference.find("(") + 1,
+					" ; reference note\n"
+				)
 				lines[index] = "script ; property note\n = ; value note\n" + reference + " ; done"
 			elif (
 				line.begins_with("context_id =")
 				or line == "\""
-				or (line.begins_with("script/source =") and line.ends_with("\""))
+				or (
+					line.begins_with("script/source =")
+					and line.ends_with("\"")
+				)
 			):
 				lines[index] = line + " ; project note \" [resource]"
-		_write_text(path, "; File maintained by the project\n\n" + "\n".join(lines))
-		var reopened: Resource = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE_DEEP)
+		_write_text(
+			path,
+			"; File maintained by the project\n\n" + "\n".join(lines)
+		)
+		var reopened: Resource = ResourceLoader.load(
+			path,
+			"",
+			ResourceLoader.CACHE_MODE_IGNORE_DEEP
+		)
 		assert_is(reopened, GFInputContext)
 		if reopened is GFInputContext:
 			var reopened_context: GFInputContext = reopened
 			assert_eq(reopened_context.context_id, context_id)
 			assert_eq(reopened_context.resource_name, context.resource_name)
-		assert_true(identity.matches(path, "Resource", ["GFInputContext"]))
-		assert_eq(dock.load_context_path(path), OK)
+		assert_true(
+			_RESOURCE_IDENTITY_SCRIPT.matches(
+				path,
+				"Resource",
+				["GFInputContext"]
+			)
+		)
+		assert_eq(
+			dock.load_context_path(path),
+			OK
+		)
 		if dock._context != null:
 			assert_eq(dock._context.context_id, context_id)
 		_remove_file(path)

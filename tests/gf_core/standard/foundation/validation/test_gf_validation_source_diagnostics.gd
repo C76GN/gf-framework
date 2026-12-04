@@ -4,7 +4,11 @@ extends GutTest
 
 func test_report_owns_structured_diagnostic_and_rejects_invalid_records() -> void:
 	var report: GFValidationReport = GFValidationReport.new()
-	var diagnostic: Dictionary = GFDiagnosticMessage.create("studio.audio:bus", "Missing %s", ["Main"])
+	var diagnostic: Dictionary = GFDiagnosticMessage.create(
+		"studio.audio:bus",
+		"Missing %s",
+		["Main"]
+	)
 	var issue: GFValidationIssue = report.add_diagnostic(
 		GFValidationIssue.Severity.WARNING,
 		&"missing_bus",
@@ -13,16 +17,47 @@ func test_report_owns_structured_diagnostic_and_rejects_invalid_records() -> voi
 		"res://bank.tres"
 	)
 	assert_not_null(issue)
-	diagnostic["arguments"].clear()
-	var restored: GFValidationReport = GFValidationReport.from_dict(report.to_dict()) as GFValidationReport
+	var arguments: Array = diagnostic["arguments"]
+	arguments.clear()
+	var restored: RefCounted = GFValidationReport.from_dict(report.to_dict())
+	assert_true(restored is GFValidationReport)
 	var adapted: Array[Dictionary] = GFValidationDiagnosticAdapter.report_to_diagnostics(restored)
-	assert_eq(adapted[0]["message"], "Missing Main")
-	assert_eq(adapted[0]["message_diagnostic"]["arguments"], ["Main"])
-	assert_eq(adapted[0]["key"], &"click")
-	assert_eq(adapted[0]["path"], "res://bank.tres")
-	assert_null(report.add_diagnostic(GFValidationIssue.Severity.ERROR, &"invalid", {}))
-	assert_eq(report.get_warning_count(), 1)
-	assert_eq(report.get_error_count(), 0)
+	var record: Dictionary = adapted[0]["message_diagnostic"]
+	var key: StringName = adapted[0]["key"]
+	assert_eq(
+		GFVariantData.get_option_string(
+			adapted[0],
+			"message"
+		),
+		"Missing Main"
+	)
+	assert_eq(
+		GFVariantData.get_option_array(record, "arguments"),
+		["Main"]
+	)
+	assert_eq(key, &"click")
+	assert_eq(
+		GFVariantData.get_option_string(
+			adapted[0],
+			"path"
+		),
+		"res://bank.tres"
+	)
+	assert_null(
+		report.add_diagnostic(
+			GFValidationIssue.Severity.ERROR,
+			&"invalid",
+			{}
+		)
+	)
+	assert_eq(
+		report.get_warning_count(),
+		1
+	)
+	assert_eq(
+		report.get_error_count(),
+		0
+	)
 
 
 func test_writing_plain_issue_text_revokes_its_old_identity_even_when_text_is_identical() -> void:
@@ -30,16 +65,30 @@ func test_writing_plain_issue_text_revokes_its_old_identity_even_when_text_is_id
 	var text: String = "Audio clip id is empty."
 	var builtin: Dictionary = GFDiagnosticMessage.create("standard_audio.audio_clip_id_is_empty", text)
 	for reconfigure: bool in [true, false]:
-		var issue: GFValidationIssue = report.add_diagnostic(GFValidationIssue.Severity.ERROR, &"builtin", builtin)
+		var issue: GFValidationIssue = report.add_diagnostic(
+			GFValidationIssue.Severity.ERROR,
+			&"builtin",
+			builtin
+		)
 		issue.extra_fields["context"] = "retained"
 		if reconfigure:
-			var _configured: RefCounted = issue.configure(GFValidationIssue.Severity.WARNING, &"studio", text)
+			var _configured: RefCounted = issue.configure(
+				GFValidationIssue.Severity.WARNING,
+				&"studio",
+				text
+			)
 		else:
 			issue.message = text
 		var fields: Dictionary = issue.to_dict()
 		assert_false(fields.has("message_diagnostic"))
-		assert_eq(fields["context"], "retained")
-		assert_eq(fields["message"], text)
+		assert_eq(
+			GFVariantData.get_option_string(fields, "context"),
+			"retained"
+		)
+		assert_eq(
+			GFVariantData.get_option_string(fields, "message"),
+			text
+		)
 		assert_false(GFValidationDiagnosticAdapter.issue_to_diagnostic(issue).has("message_diagnostic"))
 
 
@@ -48,11 +97,28 @@ func test_appended_message_owns_its_identity_when_reusing_fields() -> void:
 	var text: String = "Audio clip id is empty."
 	var source: Dictionary = GFDiagnosticMessage.create("standard_audio.audio_clip_id_is_empty", text)
 	var fields: Dictionary = { "message_diagnostic": source, "key": "retained" }
-	for value: Variant in [text, GFDiagnosticMessage.create("", text), GFDiagnosticMessage.create("studio.audio:clip", text)]:
-		var issue: Dictionary = GFValidationReportDictionary.append_issue(report, "error", &"studio", value, fields)
-		assert_eq(GFDiagnosticMessage.get_field(issue, "message"), value)
-		assert_eq(issue["key"], "retained")
-	assert_eq(fields["message_diagnostic"], source)
+	for value: Variant in [
+		text,
+		GFDiagnosticMessage.create("", text),
+		GFDiagnosticMessage.create("studio.audio:clip", text),
+	]:
+		var issue: Dictionary = GFValidationReportDictionary.append_issue(
+			report,
+			"error",
+			&"studio",
+			value,
+			fields
+		)
+		var matches_input: bool = GFDiagnosticMessage.get_field(issue, "message") == value
+		assert_true(matches_input)
+		assert_eq(
+			GFVariantData.get_option_string(issue, "key"),
+			"retained"
+		)
+	assert_eq(
+		GFVariantData.get_option_dictionary(fields, "message_diagnostic"),
+		source
+	)
 
 
 func test_source_span_normalizes_source_alias_and_location() -> void:

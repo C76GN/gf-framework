@@ -361,10 +361,7 @@ static func validate_bank_playback(bank: GFAudioBank, options: Dictionary = {}) 
 		var _notice: GFValidationIssue = report.add_diagnostic(
 			GFValidationIssue.Severity.INFO,
 			&"editor_builtin_validation",
-			GFDiagnosticMessage.create(
-				"standard_audio.editor_builtin_validation",
-				"Checking the saved clip data. Mark the bank script @tool to run its own validation in the editor."
-			)
+			GFDiagnosticMessage.create("standard_audio.editor_builtin_validation", "Checking the saved clip data. Mark the bank script @tool to run its own validation in the editor.")
 		)
 	var check_resource_exists: bool = GFVariantData.get_option_bool(
 		options,

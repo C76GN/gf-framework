@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "ecd3df7b9a15b65f4b1099367d41834b6635cd2e09e1451abdc7300b740b8608",
+  "source_digest": "7a7b530de22540960c7e6e1fc1edfd32f2c9ae6362f48d40fa4344d7e0f687ed",
   "class_count": 951,
   "autoload_count": 1,
   "package_count": 63,
@@ -102284,7 +102284,7 @@
           "kind": "var",
           "name": "message",
           "signature": "var message: String = \"\"",
-          "summary": "面向开发者或工具 UI 的简短说明。",
+          "summary": "面向开发者或工具 UI 的简短说明。写入原文时清除前一条消息的词条绑定。",
           "visibility": "public"
         },
         {
@@ -102500,6 +102500,13 @@
           "name": "add_issue",
           "signature": "func add_issue(issue: Variant) -> RefCounted",
           "summary": "添加一个问题。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "add_diagnostic",
+          "signature": "func add_diagnostic( severity: GFValidationIssue.Severity, kind: StringName, diagnostic: Dictionary, key: Variant = null, path: String = \"\", issue_metadata: Dictionary = {} ) -> GFValidationIssue",
+          "summary": "添加带有生产者词条和参数的问题。原文可直接用于日志，报告复制与序列化时保留诊断记录。",
           "visibility": "public"
         },
         {

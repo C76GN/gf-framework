@@ -1052,15 +1052,40 @@ func test_builtin_manifest_accepts_only_v6_and_routes_its_declared_placements() 
 	_write_json(path, data)
 	var report: Dictionary = _READER_SCRIPT.load_manifest_report(path)
 	assert_true(_ok(report))
-	assert_eq(report["records"]["dock_records"][0]["presentation"], "window")
-	assert_eq(report["records"]["task_records"][0]["placements"], ["project_menu"])
-	for version: Variant in [4, 5, 7, 6.5, "6", true, null]:
+	var dock: Dictionary = report["records"]["dock_records"][0]
+	var action: Dictionary = report["records"]["task_records"][0]
+	assert_eq(
+		GFVariantData.get_option_string(dock, "presentation"),
+		"window"
+	)
+	assert_eq(
+		GFVariantData.get_option_array(action, "placements"),
+		["project_menu"]
+	)
+	for version: Variant in [
+		4,
+		5,
+		7,
+		6.5,
+		"6",
+		true,
+		null,
+	]:
 		data["schema_version"] = version
 		_write_json(path, data)
 		var invalid: Dictionary = _READER_SCRIPT.load_manifest_report(path)
-		assert_false(_ok(invalid), str(version))
-		assert_eq(invalid["issues"][0]["kind"], "unsupported_schema_version")
-		assert_eq(invalid["records"]["task_records"], [])
+		assert_false(
+			_ok(invalid),
+			str(version)
+		)
+		var issue: Dictionary = invalid["issues"][0]
+		var records: Dictionary = invalid["records"]
+		var tasks: Array = records["task_records"]
+		assert_eq(
+			GFVariantData.get_option_string(issue, "kind"),
+			"unsupported_schema_version"
+		)
+		assert_eq(tasks, [])
 	var _removed: Error = DirAccess.remove_absolute(path)
 
 

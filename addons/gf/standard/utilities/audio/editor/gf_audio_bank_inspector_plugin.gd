@@ -60,6 +60,7 @@ func _parse_begin(object: Object) -> void:
 	root.add_child(header)
 
 	var validate_button: Button = Button.new()
+	validate_button.name = "ValidatePlaybackSettings"
 	validate_button.text = GFEditorText.text("standard_audio.validate_playback_settings")
 	validate_button.tooltip_text = GFEditorText.text("standard_audio.check_audio_clips_resource_paths_and_audio_buses")
 	root.add_child(validate_button)
@@ -104,6 +105,7 @@ func _parse_begin(object: Object) -> void:
 	root.add_child(bus_input)
 
 	var import_button: Button = Button.new()
+	import_button.name = "ImportClips"
 	import_button.text = GFEditorText.text("standard_audio.scan_and_import")
 	import_button.tooltip_text = GFEditorText.text("standard_audio.add_the_audio_resources_in_the_directory_to")
 	var bank_script: Script = bank.get_script()

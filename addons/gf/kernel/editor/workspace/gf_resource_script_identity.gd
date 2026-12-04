@@ -18,7 +18,7 @@ const _BINARY = preload("res://addons/gf/kernel/editor/workspace/gf_binary_resou
 ## Godot 文本资源的只读根属性索引。
 ## [br]
 ## @api private
-const _TEXT = preload("res://addons/gf/kernel/editor/workspace/gf_text_resource_script.gd")
+const _TEXT = preload("res://addons/gf/kernel/core/gf_resource_text_reader.gd")
 
 
 # --- 框架内部方法 ---

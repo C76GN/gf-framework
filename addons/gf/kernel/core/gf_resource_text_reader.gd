@@ -1,5 +1,5 @@
 @tool
-# 读取 Godot 文本资源的根脚本引用，跳过其余属性，不实例化资源。
+# 只读 Godot 文本资源和场景的段标签、根脚本引用。
 extends RefCounted
 
 
@@ -13,7 +13,11 @@ const _MAX_TEXT_BYTES: int = 2 * 1024 * 1024
 ## 每种容器的结束符，供快速跳过数组、字典和构造器。
 ## [br]
 ## @api private
-const _CLOSING: Dictionary[String, String] = { "[": "]", "(": ")", "{": "}" }
+const _CLOSING: Dictionary[String, String] = {
+	"[": "]",
+	"(": ")",
+	"{": "}",
+}
 
 
 # --- 私有变量 ---
@@ -21,7 +25,7 @@ const _CLOSING: Dictionary[String, String] = { "[": "]", "(": ")", "{": "}" }
 ## 从上一个词元末尾继续，跳过空白及分号注释。带转义的字符串始终作为整体读取。
 ## [br]
 ## @api private
-static var _lexeme: RegEx = RegEx.create_from_string(r'\G(?:\s++|;[^\n]*+)*+("(?:[^"\\]++|\\[\s\S])*+"|[\[\](){}=,]|[^\s;"\[\](){}=,]++)')
+static var _lexeme: RegEx = RegEx.create_from_string(r'\G(?:\s++|;[^\n]*+)*+("(?:[^"\\]++|\\[\s\S])*+"|[\[\](){}=,]|[^\s;"\[\](){}=,]++|\z)')
 
 ## 跳过整个值时仅检查容器边界，字符串和注释中的括号均属于内容。
 ## [br]
@@ -50,7 +54,7 @@ var _token: String = ""
 ## [br]
 ## @api framework_internal
 ## [br]
-## @layer kernel/editor
+## @layer kernel/core
 ## [br]
 ## @param file: 当前选中的文本资源文件。
 ## [br]
@@ -61,14 +65,56 @@ func read_script(file: FileAccess) -> Dictionary:
 	var length: int = file.get_length()
 	var bytes: PackedByteArray = file.get_buffer(mini(length, _MAX_TEXT_BYTES))
 	if length > bytes.size():
-		bytes = bytes.slice(0, bytes.rfind(10) + 1)
-	_source = bytes.get_string_from_utf8().trim_prefix("\uFEFF")
+		bytes = bytes.slice(
+			0,
+			bytes.rfind(10) + 1
+		)
+	return _read_document(
+		bytes.get_string_from_utf8(),
+		"gd_resource",
+		true
+	)
+
+
+## 检查场景或资源标签的边界，同时确认是否声明了外部依赖。
+## [br]
+## @api framework_internal
+## [br]
+## @layer kernel/core
+## [br]
+## @param source: 调用方已在扫描预算内读取的资源文本。
+## [br]
+## @param header: 场景使用 gd_scene，资源使用 gd_resource。
+## [br]
+## @return 空字典表示无法读完文档结构。
+## [br]
+## @schema return: Dictionary containing has_external_resources for a complete document.
+func read_dependency_sections(source: String, header: String) -> Dictionary:
+	return _read_document(
+		source,
+		header,
+		false
+	)
+
+
+# --- 私有/辅助方法 ---
+
+## 遍历同一套资源语法。只查询根脚本时，可在读到对应引用后结束。
+## [br]
+## @api private
+func _read_document(
+	source: String,
+	header: String,
+	read_root_script: bool
+) -> Dictionary:
+	_source = source.trim_prefix("\uFEFF")
 	_offset = 0
 	_advance()
-	if _token != "[" or _read_tag().get("tag") != "gd_resource":
+	if _token != "[" or _read_tag().get("tag") != header:
 		return {}
 	var external: Dictionary = {}
 	var embedded: Dictionary = {}
+	var has_external_resources: bool = false
 	var section: String = ""
 	var script_id: String = ""
 	while not _token.is_empty():
@@ -80,12 +126,17 @@ func read_script(file: FileAccess) -> Dictionary:
 			var id: String = str(tag.get("id", ""))
 			script_id = ""
 			if section == "ext_resource":
+				has_external_resources = true
+				if not read_root_script:
+					continue
 				var uid: String = str(tag.get("uid", ""))
-				external[id] = {
-					"path": tag.get("path", ""),
-					"uid": ResourceUID.text_to_id(uid) if uid.begins_with("uid://") else ResourceUID.INVALID_ID,
-				}
-			elif section == "sub_resource" and tag.get("type") == "GDScript":
+				var resource_uid: int = ResourceUID.text_to_id(uid) if uid.begins_with("uid://") else ResourceUID.INVALID_ID
+				external[id] = { "path": tag.get("path", ""), "uid": resource_uid, }
+			elif (
+				read_root_script
+				and section == "sub_resource"
+				and tag.get("type") == "GDScript"
+			):
 				script_id = id
 			continue
 		var field: String = _text_value()
@@ -93,16 +144,24 @@ func read_script(file: FileAccess) -> Dictionary:
 		if _token != "=":
 			return {}
 		_advance()
-		if section == "resource" and field == "script":
+		if (
+			read_root_script
+			and section == "resource"
+			and field == "script"
+		):
 			return _read_binding(external, embedded)
-		if not script_id.is_empty() and field == "script/source" and _token.begins_with('"'):
+		if (
+			not script_id.is_empty()
+			and field == "script/source"
+			and _token.begins_with('"')
+		):
 			embedded[script_id] = { "source": _text_value() }
 		if not _skip_value():
 			return {}
-	return {}
+	if read_root_script or _offset != _source.length():
+		return {}
+	return { "has_external_resources": has_external_resources }
 
-
-# --- 私有/辅助方法 ---
 
 ## 读到标签结束符，只采集定位脚本所需的标量属性。
 ## [br]
@@ -117,7 +176,12 @@ func _read_tag() -> Dictionary:
 		if _token != "=":
 			return {}
 		_advance()
-		if field in ["type", "id", "path", "uid"]:
+		if field in [
+			"type",
+			"id",
+			"path",
+			"uid",
+		]:
 			tag[field] = _text_value()
 		if not _skip_value():
 			return {}
@@ -156,11 +220,22 @@ func _read_binding(external: Dictionary, embedded: Dictionary) -> Dictionary:
 func _skip_value() -> bool:
 	if _CLOSING.has(_token):
 		return _skip_group()
-	if _token in ["", "]", ")", "}", ",", "="]:
+	if _token in [
+		"",
+		"]",
+		")",
+		"}",
+		",",
+		"=",
+	]:
 		return false
 	var scalar: String = _token
 	_advance()
-	if scalar in ["&", "^", "@"] and _token.begins_with('"'):
+	if scalar in [
+		"&",
+		"^",
+		"@",
+	] and _token.begins_with('"'):
 		_advance()
 	elif scalar in ["Array", "Dictionary"] and _token == "[":
 		if not _skip_group():
@@ -199,7 +274,10 @@ func _skip_group() -> bool:
 ## @api private
 func _text_value() -> String:
 	if _token.begins_with('"'):
-		return _token.substr(1, _token.length() - 2).c_unescape()
+		return _token.substr(
+			1,
+			_token.length() - 2
+		).c_unescape()
 	return _token
 
 

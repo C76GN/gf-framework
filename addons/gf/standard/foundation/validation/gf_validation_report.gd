@@ -138,7 +138,7 @@ func add_diagnostic(
 	var issue: GFValidationIssue = _add_issue(
 		severity,
 		kind,
-		diagnostic["message"],
+		str(diagnostic["message"]),
 		key,
 		path,
 		issue_metadata

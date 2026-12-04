@@ -51,11 +51,24 @@ func test_manifest_validity_checks_records_and_project_validation() -> void:
 	project_manifest.display_name = "Tools"
 	project_manifest.version = "1.0"
 	project_manifest.root_path = "res://studio"
-	assert_eq(project_manifest.get_validation_diagnostics(), [])
+	assert_eq(
+		project_manifest.get_validation_diagnostics(),
+		[]
+	)
 	assert_false(project_manifest.is_valid())
 	var graph: Dictionary = GFExtensionSettings.get_manifest_graph_report([project_manifest])
-	assert_false(graph["ok"])
-	assert_eq(graph["invalid_manifests"][0]["errors"], ["Project requirement"])
+	assert_false(
+		GFVariantData.get_option_bool(
+			graph,
+			"ok",
+			true
+		)
+	)
+	var invalid: Dictionary = graph["invalid_manifests"][0]
+	assert_eq(
+		GFVariantData.get_option_array(invalid, "errors"),
+		["Project requirement"]
+	)
 	assert_false(ManifestWithUnrenderableError.new().is_valid())
 
 
@@ -72,20 +85,46 @@ func test_manifest_source_diagnostics_are_owned_by_each_snapshot_and_copy() -> v
 	)
 	var copy: GFExtensionManifest = manifest.duplicate_manifest()
 	var expected: Array[Dictionary] = manifest.get_validation_diagnostics().duplicate(true)
-	assert_eq(expected.size(), 2)
+	assert_eq(
+		expected.size(),
+		2
+	)
 	for subject: GFExtensionManifest in [manifest, copy]:
 		var diagnostics: Array[Dictionary] = subject.get_validation_diagnostics()
-		assert_eq(diagnostics[0]["arguments"], ["tags"])
-		diagnostics[0]["arguments"][0] = "changed"
+		var arguments: Array = diagnostics[0]["arguments"]
+		assert_eq(
+			arguments,
+			["tags"]
+		)
+		arguments[0] = "changed"
 		diagnostics[0]["message"] = "Changed in a consumer"
 		diagnostics[1].clear()
 		assert_false(subject.is_valid())
-		assert_eq(subject.get_validation_errors(), GFDiagnosticMessage.messages(expected))
-		assert_eq(subject.get_validation_diagnostics(), expected)
+		assert_eq(
+			subject.get_validation_errors(),
+			GFDiagnosticMessage.messages(expected)
+		)
+		assert_eq(
+			subject.get_validation_diagnostics(),
+			expected
+		)
 	# 两个对象的源记录也各自拥有嵌套数据，即使调用方始终通过快照读取。
-	assert_false(is_same(copy._source_schema_errors[0], manifest._source_schema_errors[0]))
-	assert_false(is_same(copy._source_schema_errors[0]["arguments"], manifest._source_schema_errors[0]["arguments"]))
-	assert_eq(manifest.get_validation_diagnostics(), copy.get_validation_diagnostics())
+	assert_false(
+		is_same(
+			copy._source_schema_errors[0],
+			manifest._source_schema_errors[0]
+		)
+	)
+	assert_false(
+		is_same(
+			copy._source_schema_errors[0]["arguments"],
+			manifest._source_schema_errors[0]["arguments"]
+		)
+	)
+	assert_eq(
+		manifest.get_validation_diagnostics(),
+		copy.get_validation_diagnostics()
+	)
 
 
 func test_manifest_and_preset_reject_noncanonical_raw_field_names() -> void:

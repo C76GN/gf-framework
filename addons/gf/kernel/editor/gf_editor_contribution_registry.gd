@@ -255,7 +255,8 @@ static func load_manifest_report(manifest_path: String) -> Dictionary:
 		)
 
 	var schema_version: Variant = data.get("schema_version")
-	if not (schema_version is int or schema_version is float) or schema_version != SCHEMA_VERSION:
+	var numeric_version: bool = schema_version is int or schema_version is float
+	if not numeric_version or schema_version != SCHEMA_VERSION:
 		issues.append(
 			_make_issue(
 				"unsupported_schema_version",

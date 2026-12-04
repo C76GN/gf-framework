@@ -584,7 +584,7 @@ func _verify_saved_audio_bank_inspector(plugin: EditorPlugin) -> bool:
 
 
 func _check_saved_audio_bank(plugin: EditorPlugin, plain_project_scripts: bool) -> bool:
-	var path: String = "user://smoke_audio_bank_%s.tres" % str(plain_project_scripts)
+	var path: String = "res://smoke_audio_bank_%s.tres" % str(plain_project_scripts)
 	var bank: GFAudioBank = GFAudioBank.new()
 	var clip: GFAudioClip = GFAudioClip.new()
 	if plain_project_scripts:
@@ -592,36 +592,64 @@ func _check_saved_audio_bank(plugin: EditorPlugin, plain_project_scripts: bool) 
 		bank_script.source_code = "extends GFAudioBank\n"
 		var clip_script: GDScript = GDScript.new()
 		clip_script.source_code = "extends GFAudioClip\nfunc has_source() -> bool:\n\treturn true\n"
-		if not _check(bank_script.reload() == OK and clip_script.reload() == OK, "Could not compile the non-tool bank and clip fixtures."):
+		if not _check(
+			bank_script.reload() == OK and clip_script.reload() == OK,
+			"Could not compile the non-tool bank and clip fixtures."
+		):
 			return false
 		bank.set_script(bank_script)
 		clip.set_script(clip_script)
 	bank.clips[&""] = GFAudioClip.new()
 	bank.clips[&"no_source"] = clip
-	if not _check(ResourceSaver.save(bank, path) == OK, "Could not save the audio bank fixture."):
+	if not _check(
+		ResourceSaver.save(bank, path) == OK,
+		"Could not save the audio bank fixture."
+	):
 		return false
-	var reopened: Resource = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE_DEEP)
-	if not _check(reopened is GFAudioBank, "The saved bank did not reopen in the editor."):
+	var reopened: Resource = ResourceLoader.load(
+		path,
+		"",
+		ResourceLoader.CACHE_MODE_IGNORE_DEEP
+	)
+	if not _check(
+		reopened is GFAudioBank,
+		"The saved bank did not reopen in the editor."
+	):
 		return false
-	EditorInterface.inspect_object(reopened)
 	var inspector: EditorInspector = EditorInterface.get_inspector()
-	var validate_title: String = GFEditorText.text("standard_audio.validate_playback_settings")
-	var import_title: String = GFEditorText.text("standard_audio.scan_and_import")
+	inspector.edit(reopened)
 	var validate: Button
 	var import_button: Button
 	for frame: int in range(60):
 		await plugin.get_tree().process_frame
-		for node: Node in inspector.find_children("*", "Button", true, false):
-			var button: Button = node as Button
-			if button.text == validate_title:
-				validate = button
-			elif button.text == import_title:
-				import_button = button
+		var panel: Node = inspector.find_child(
+			"GFAudioBankInspector",
+			true,
+			false
+		)
+		if panel != null and inspector.get_edited_object() == reopened:
+			validate = panel.find_child(
+				"ValidatePlaybackSettings",
+				true,
+				false
+			) as Button
+			import_button = panel.find_child(
+				"ImportClips",
+				true,
+				false
+			) as Button
 		if validate != null and import_button != null:
 			break
-	if not _check(validate != null and import_button != null, "The registered audio bank Inspector did not offer validation and import."):
+	if not _check(
+		validate != null and import_button != null,
+		"The registered audio bank Inspector did not offer validation and import for %s (inspected=%s)."
+		% [path, inspector.get_edited_object()]
+	):
 		return false
-	if not _check(import_button.disabled == plain_project_scripts, "The import button did not respect the saved bank's tool mode."):
+	if not _check(
+		import_button.disabled == plain_project_scripts,
+		"The import button did not respect the saved bank's tool mode."
+	):
 		return false
 	validate.pressed.emit()
 	await plugin.get_tree().process_frame
@@ -634,11 +662,13 @@ func _check_saved_audio_bank(plugin: EditorPlugin, plain_project_scripts: bool) 
 		if node is Label:
 			var label: Label = node
 			var lines: PackedStringArray = label.tooltip_text.split("\n")
-			if (lines.has("empty_clip_id: " + bank_message)
+			if (
+				lines.has("empty_clip_id: " + bank_message)
 				and lines.has("missing_audio_source: " + clip_message)
-				and lines.has("editor_builtin_validation: " + notice) == plain_project_scripts):
+				and lines.has("editor_builtin_validation: " + notice) == plain_project_scripts
+			):
 				displayed = true
-	EditorInterface.inspect_object(null)
+	inspector.edit(null)
 	await plugin.get_tree().process_frame
 	await plugin.get_tree().process_frame
 	return _check(displayed, "Validating the reopened bank did not display its bank and clip diagnostics.")

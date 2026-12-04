@@ -138,7 +138,11 @@ static func _validate_record(
 			not _COMMON_KEYS.has(key)
 			and not (
 				resource_actions
-				and key in ["resource_types", "resource_classes", "max_selection"]
+				and key in [
+					"resource_types",
+					"resource_classes",
+					"max_selection",
+				]
 			)
 		):
 			return "Unknown workspace field: %s" % key
