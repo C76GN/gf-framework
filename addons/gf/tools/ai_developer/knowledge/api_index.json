@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "27abee63726a4f6389ec2077fd5e16056a03f666959ab9bb67759b168d6ca8c5",
+  "source_digest": "ecd3df7b9a15b65f4b1099367d41834b6635cd2e09e1451abdc7300b740b8608",
   "class_count": 951,
   "autoload_count": 1,
   "package_count": 63,
@@ -99493,16 +99493,9 @@
         },
         {
           "kind": "func",
-          "name": "binding_error",
-          "signature": "func binding_error(target: Object, inputs: Dictionary) -> String",
-          "summary": "确认两次布局均包含同一目标。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
           "name": "binding_diagnostic",
           "signature": "func binding_diagnostic(target: Object, inputs: Dictionary) -> Dictionary",
-          "summary": "取得本次绑定检查的可展示原因。项目扩展提供的自由文字按原文保存。",
+          "summary": "确认两次布局均包含同一目标。",
           "visibility": "public"
         },
         {
@@ -99672,16 +99665,9 @@
         },
         {
           "kind": "func",
-          "name": "binding_error",
-          "signature": "func binding_error(target: Object, _inputs: Dictionary) -> String",
-          "summary": "验证材质进度及纹理 uniform 的实际类型。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
           "name": "binding_diagnostic",
-          "signature": "func binding_diagnostic(target: Object, inputs: Dictionary) -> Dictionary",
-          "summary": "取得本次绑定检查的可展示原因。项目扩展提供的自由文字按原文保存。",
+          "signature": "func binding_diagnostic(target: Object, _inputs: Dictionary) -> Dictionary",
+          "summary": "验证材质进度及纹理 uniform 的实际类型。",
           "visibility": "public"
         },
         {
@@ -99761,16 +99747,9 @@
         },
         {
           "kind": "func",
-          "name": "binding_error",
-          "signature": "func binding_error(_target: Object, _inputs: Dictionary) -> String",
-          "summary": "检查目标和输入的额外约束，无副作用。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
           "name": "binding_diagnostic",
-          "signature": "func binding_diagnostic(target: Object, inputs: Dictionary) -> Dictionary",
-          "summary": "取得本次绑定检查的可展示原因。项目扩展提供的自由文字按原文保存。",
+          "signature": "func binding_diagnostic(_target: Object, _inputs: Dictionary) -> Dictionary",
+          "summary": "覆写此方法检查目标和输入。绑定前调用，校验期间不得修改目标。",
           "visibility": "public"
         },
         {
@@ -100342,16 +100321,9 @@
         },
         {
           "kind": "func",
-          "name": "binding_error",
-          "signature": "func binding_error(target: Object, _inputs: Dictionary) -> String",
-          "summary": "检查属性存在、类型相容和布局坐标要求。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
           "name": "binding_diagnostic",
-          "signature": "func binding_diagnostic(target: Object, inputs: Dictionary) -> Dictionary",
-          "summary": "取得本次绑定检查的可展示原因。项目扩展提供的自由文字按原文保存。",
+          "signature": "func binding_diagnostic(target: Object, _inputs: Dictionary) -> Dictionary",
+          "summary": "检查属性存在、类型相容和布局坐标要求。",
           "visibility": "public"
         },
         {
@@ -101204,16 +101176,9 @@
         },
         {
           "kind": "func",
-          "name": "binding_error",
-          "signature": "func binding_error(target: Object, _inputs: Dictionary) -> String",
-          "summary": "按受控播放合同检查真实目标。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
           "name": "binding_diagnostic",
-          "signature": "func binding_diagnostic(target: Object, inputs: Dictionary) -> Dictionary",
-          "summary": "取得本次绑定检查的可展示原因。项目扩展提供的自由文字按原文保存。",
+          "signature": "func binding_diagnostic(target: Object, _inputs: Dictionary) -> Dictionary",
+          "summary": "按受控播放合同检查真实目标。",
           "visibility": "public"
         },
         {

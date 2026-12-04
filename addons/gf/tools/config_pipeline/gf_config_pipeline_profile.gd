@@ -196,14 +196,18 @@ const _BUILD_OPTION_KEYS: PackedStringArray = [
 ## [br]
 ## @return 解析结果；失败时不提供可执行选项。
 ## [br]
-## @schema return: 封闭 Dictionary，success:bool、target:GFConfigPipelineConsumerTarget/null、options:Dictionary、error:String；成功目标是声明的独立副本。
+## @schema return: 封闭 Dictionary，success:bool、target:GFConfigPipelineConsumerTarget/null、options:Dictionary、error:String，失败时包含 error_diagnostic:Dictionary；成功目标是声明的独立副本。
 func resolve_consumer(options: Dictionary = {}) -> Dictionary:
 	var failure: Dictionary = {
 		"success": false,
 		"target": null,
 		"options": {},
-		"error": "消费目标声明或选择无效。",
 	}
+	GFDiagnosticMessage.set_field(
+		failure,
+		"error",
+		GFDiagnosticMessage.create("config_pipeline.invalid_consumer_target_declaration_or_selection", "消费目标声明或选择无效。")
+	)
 	var selected: Variant = options.get("target", default_consumer_target)
 	if not selected is String and not selected is StringName:
 		return failure

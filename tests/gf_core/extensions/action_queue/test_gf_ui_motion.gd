@@ -1742,7 +1742,7 @@ func test_custom_binding_errors_with_the_same_raw_sentence_preserve_their_argume
 		["ship): shield", "custom"],
 		["ship", "shield): custom"],
 	]:
-		var effect: CustomBindingError = CustomBindingError.new()
+		var effect: CustomBindingDiagnostic = CustomBindingDiagnostic.new()
 		effect.reason = parts[1]
 		var track: GFUIMotionTrack = GFUIMotionTrack.new()
 		track.target = StringName(str(parts[0]))
@@ -1787,15 +1787,78 @@ func test_custom_binding_errors_with_the_same_raw_sentence_preserve_their_argume
 	)
 
 
+func test_project_binding_diagnostic_is_authoritative_and_precedes_binding() -> void:
+	var target: Control = add_child_autofree(Control.new())
+	var player: GFUIMotionPlayer = add_child_autofree(GFUIMotionPlayer.new())
+	var effect: RecordBindingEffect = RecordBindingEffect.new()
+	var track: GFUIMotionTrack = GFUIMotionTrack.new()
+	track.target = &"panel"
+	track.effect = effect
+	var recipe: GFUIMotionRecipe = GFUIMotionRecipe.new()
+	recipe.tracks = [track]
+	var project_record: Dictionary = GFDiagnosticMessage.create(
+		"studio.effects:gate",
+		"Blocked by %s",
+		["project"]
+	)
+	for invalid: Dictionary in [
+		project_record,
+		GFDiagnosticMessage.create("", ""),
+		{ "id": "malformed" },
+	]:
+		effect.record = invalid
+		assert_eq(
+			player.play(
+				recipe,
+				{ track.target: target }
+			),
+			ERR_INVALID_DATA
+		)
+		var diagnostic: Dictionary = JSON.parse_string(JSON.stringify(player.get_diagnostic_record()))
+		var reason: Dictionary = diagnostic.arguments[2]
+		if invalid.has("arguments"):
+			assert_eq(reason, invalid)
+		else:
+			assert_eq(
+				GFVariantData.get_option_string(reason, "id"),
+				"action_queue.invalid_binding_diagnostic"
+			)
+		assert_eq(effect.bind_count, 0)
+	effect.record = {}
+	effect.property = ^"rotation"
+	assert_eq(
+		player.play(
+			recipe,
+			{ track.target: target }
+		),
+		OK
+	)
+	assert_eq(effect.bind_count, 1)
+	player.cancel()
+
+
+class RecordBindingEffect extends GFUIPropertyMotion:
+	var record: Dictionary = {}
+	var bind_count: int = 0
+
+	func binding_diagnostic(_target: Object, _inputs: Dictionary) -> Dictionary:
+		return record
+
+
+	func bind_target(target: Object, inputs: Dictionary) -> GFUIMotionBinding:
+		bind_count += 1
+		return super.bind_target(target, inputs)
+
+
 class InheritedPropertyMotion extends GFUIPropertyMotion:
 	pass
 
 
-class CustomBindingError extends GFUIPropertyMotion:
+class CustomBindingDiagnostic extends GFUIPropertyMotion:
 	var reason: String
 
-	func binding_error(_target: Object, _inputs: Dictionary) -> String:
-		return reason
+	func binding_diagnostic(_target: Object, _inputs: Dictionary) -> Dictionary:
+		return GFDiagnosticMessage.create("", reason)
 
 
 func test_route_rejecting_a_new_effect_retains_only_the_page_used_as_input() -> void:

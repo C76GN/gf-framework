@@ -393,7 +393,7 @@ func _validate_table_resource_entries(report: Dictionary, options: Dictionary) -
 				&"",
 				index,
 				&"",
-				"配置数据库包含空表资源。",
+				GFDiagnosticMessage.create("config_pipeline.the_configuration_database_contains_an_empty_table_resource", "配置数据库包含空表资源。"),
 				{ "row_index": index }
 			)
 			continue
@@ -407,7 +407,7 @@ func _validate_table_resource_entries(report: Dictionary, options: Dictionary) -
 				&"",
 				index,
 				&"",
-				"配置数据库包含空表名资源。",
+				GFDiagnosticMessage.create("config_pipeline.the_configuration_database_contains_a_resource_with_an", "配置数据库包含空表名资源。"),
 				{ "row_index": index }
 			)
 			continue

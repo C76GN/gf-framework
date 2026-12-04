@@ -10,6 +10,11 @@ extends RefCounted
 ## @api private
 const _MAX_SCRIPT_BYTES: int = 1024 * 1024
 
+## 词法搜索共享的跳过分支，保留字符串内的转义、跨行文本和行注释。
+## [br]
+## @api private
+const _SKIP_NON_CODE: String = r"""(?:(?s:"{3}(?:\\.|(?!"{3})[^\\])*+(?:"{3}|\z)|'{3}(?:\\.|(?!'{3})[^\\])*+(?:'{3}|\z)|"(?:\\(?:\r\n|.)|[^"\\\r\n])*+"?|'(?:\\(?:\r\n|.)|[^'\\\r\n])*+'?)|#[^\r\n]*)(*SKIP)(*F)"""
+
 ## 一次查询最多解析的基类声明数，包括查找继承成员时访问的类。
 ## [br]
 ## @api private
@@ -17,6 +22,11 @@ const _MAX_BASES: int = 64
 
 
 # --- 私有变量 ---
+
+## 只在代码中合并反斜杠续行，使声明匹配器看到同一个逻辑行。
+## [br]
+## @api private
+static var _continuation: RegEx = RegEx.create_from_string(_SKIP_NON_CODE + r"|\\\r?\n")
 
 ## 已读取到完整声明时才提取名称、脚本路径和后续具名成员。
 ## [br]
@@ -31,7 +41,7 @@ static var _alias_target: RegEx = RegEx.create_from_string(r"""\G\h*(?::\h*[\w.]
 ## 按缩进区分类、常量与方法等成员。PCRE 在同一次搜索中跳过整段字面量和注释。
 ## [br]
 ## @api private
-static var _declaration: RegEx = RegEx.create_from_string(r"""(?m)^([ \t]*)(?:@abstract\h+)?(?:(?:class_name\h+\w+\h+)?extends\h+|class\h+(\w+)(?:\h+extends\h+|\h*(?=:))|const\h+(\w+)\b|((?:static\h+)?(?:func|var|enum|signal)\b|@))|(?:(?s:"{3}(?:\\.|(?!"{3})[^\\])*+(?:"{3}|\z)|'{3}(?:\\.|(?!'{3})[^\\])*+(?:'{3}|\z))|"(?:\\.|[^"\\\n])*+"?|'(?:\\.|[^'\\\n])*+'?|#[^\n]*)(*SKIP)(*F)""")
+static var _declaration: RegEx = RegEx.create_from_string(r"""(?m)^([ \t]*)(?:@abstract\h+)?(?:(?:class_name\h+\w+\h+)?extends\h+|class\h+(\w+)(?:\h+extends\h+|\h*(?=:))|const\h+(\w+)\b|((?:static\h+)?(?:func|var|enum|signal)\b|@))|""" + _SKIP_NON_CODE)
 
 ## 注册类与脚本路径只使用编辑器已有的索引。
 ## [br]
@@ -197,6 +207,15 @@ func _index_script(
 	source: String,
 	truncated: bool = false
 ) -> int:
+	if source.contains("\\\n") or source.contains("\\\r\n"):
+		source = _continuation.sub(
+			source,
+			" ",
+			true
+		)
+		if truncated and not source.ends_with("\n"):
+			# 前缀恰好以续行符结束时，退回上一个完整的逻辑行。
+			source = source.left(source.rfind("\n") + 1)
 	var root: int = _scopes.size()
 	_scopes.append(
 		_Scope.new(

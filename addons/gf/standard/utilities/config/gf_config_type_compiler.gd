@@ -155,7 +155,7 @@ func compile_type(
 	if definition == null:
 		_issue(
 			"missing_type_definition",
-			"缺少配置类型声明。",
+			GFDiagnosticMessage.create("config_pipeline.validation.missing_type_definition", "缺少配置类型声明。"),
 			segments
 		)
 		return {}
@@ -164,7 +164,7 @@ func compile_type(
 	if identity in _active:
 		_issue(
 			"cyclic_type_definition",
-			"配置类型声明存在循环。",
+			GFDiagnosticMessage.create("config_pipeline.validation.cyclic_type_definition", "配置类型声明存在循环。"),
 			segments
 		)
 		return {}
@@ -189,7 +189,7 @@ func compile_type(
 			if not _is_scalar_type(definition.scalar_type):
 				_issue(
 					"invalid_scalar_type",
-					"结构化标量必须使用明确的标量值类型。",
+					GFDiagnosticMessage.create("config_pipeline.validation.invalid_scalar_type", "结构化标量必须使用明确的标量值类型。"),
 					segments
 				)
 		GFConfigTypeDefinition.Kind.STRUCT:
@@ -214,7 +214,7 @@ func compile_type(
 			]:
 				_issue(
 					"invalid_map_key_type",
-					"映射键只支持 String、StringName 或 int。",
+					GFDiagnosticMessage.create("config_pipeline.validation.invalid_map_key_type", "映射键只支持 String、StringName 或 int。"),
 					segments
 				)
 			node["map_value_type"] = compile_type(
@@ -238,7 +238,7 @@ func compile_type(
 		_:
 			_issue(
 				"invalid_type_kind",
-				"未知配置类型形状。",
+				GFDiagnosticMessage.create("config_pipeline.validation.unknown_type_shape", "未知配置类型形状。"),
 				segments
 			)
 	_validate_unused_members(definition, segments)
@@ -280,7 +280,7 @@ func compile_column(
 	if column == null or column.field_name == &"":
 		_issue(
 			"invalid_struct_field",
-			"结构字段声明为空或没有字段名。",
+			GFDiagnosticMessage.create("config_pipeline.validation.invalid_struct_field", "结构字段声明为空或没有字段名。"),
 			segments
 		)
 		return {}
@@ -314,14 +314,14 @@ func compile_column(
 		if not column.element_validation_rules.is_empty():
 			_issue(
 				"structured_element_rules",
-				"结构化字段应在元素类型或结构字段上声明约束，不可混用旧逐元素规则。",
+				GFDiagnosticMessage.create("config_pipeline.validation.structured_element_rules", "结构化字段应在元素类型或结构字段上声明约束，不可混用旧逐元素规则。"),
 				segments
 			)
 	else:
 		var element_issue: Dictionary = GFConfigElementValidation.get_definition_issue(column.value_type, column.element_validation_rules)
 		if not element_issue.is_empty():
 			var issue_kind: String = element_issue["kind"]
-			var issue_message: String = element_issue["message"]
+			var issue_message: Variant = GFDiagnosticMessage.get_field(element_issue, "message")
 			_issue(
 				issue_kind,
 				issue_message,
@@ -330,7 +330,7 @@ func compile_column(
 		if column.value_type < GFConfigTableColumn.ValueType.ANY or column.value_type > GFConfigTableColumn.ValueType.ARRAY:
 			_issue(
 				"invalid_scalar_type",
-				"字段值类型超出已知枚举范围。",
+				GFDiagnosticMessage.create("config_pipeline.validation.unknown_field_value_type", "字段值类型超出已知枚举范围。"),
 				segments
 			)
 		node["type"] = {
@@ -470,7 +470,7 @@ func normalize_type(
 	if node.is_empty():
 		_issue(
 			"invalid_type_definition",
-			"配置类型未通过编译。",
+			GFDiagnosticMessage.create("config_pipeline.validation.uncompiled_type", "配置类型未通过编译。"),
 			segments
 		)
 	elif _admit_plain(value, segments):
@@ -522,7 +522,7 @@ func normalize_column(
 	if field.is_empty():
 		_issue(
 			"invalid_type_definition",
-			"配置字段未通过编译。",
+			GFDiagnosticMessage.create("config_pipeline.validation.uncompiled_field", "配置字段未通过编译。"),
 			segments
 		)
 	elif _admit_plain(value, segments):
@@ -648,7 +648,7 @@ func _compile_struct(
 		if definition.base_type.kind != GFConfigTypeDefinition.Kind.STRUCT:
 			_issue(
 				"invalid_base_type",
-				"结构只能继承另一结构。",
+				GFDiagnosticMessage.create("config_pipeline.validation.invalid_base_type", "结构只能继承另一结构。"),
 				segments
 			)
 		else:
@@ -669,7 +669,7 @@ func _compile_struct(
 		if column == null:
 			_issue(
 				"invalid_struct_field",
-				"结构字段声明为空。",
+				GFDiagnosticMessage.create("config_pipeline.validation.null_struct_field", "结构字段声明为空。"),
 				segments
 			)
 			continue
@@ -680,7 +680,7 @@ func _compile_struct(
 		if names.has(column.field_name):
 			_issue(
 				"duplicate_struct_field",
-				"结构字段重复或覆盖了继承字段。",
+				GFDiagnosticMessage.create("config_pipeline.validation.duplicate_struct_field", "结构字段重复或覆盖了继承字段。"),
 				field_segments
 			)
 			continue
@@ -711,7 +711,7 @@ func _compile_enum(
 	if definition.symbols.is_empty():
 		_issue(
 			"empty_enum",
-			"枚举至少需要一个符号。",
+			GFDiagnosticMessage.create("config_pipeline.validation.empty_enum", "枚举至少需要一个符号。"),
 			segments
 		)
 	for key: Variant in definition.symbols:
@@ -726,7 +726,7 @@ func _compile_enum(
 		):
 			_issue(
 				"invalid_enum_symbol",
-				"枚举符号必须是非空文本。",
+				GFDiagnosticMessage.create("config_pipeline.validation.invalid_enum_symbol", "枚举符号必须是非空文本。"),
 				segments
 			)
 			continue
@@ -738,7 +738,7 @@ func _compile_enum(
 		):
 			_issue(
 				"invalid_enum_value",
-				"枚举符号和整数值必须分别唯一。",
+				GFDiagnosticMessage.create("config_pipeline.validation.duplicate_enum_symbol_or_value", "枚举符号和整数值必须分别唯一。"),
 				segments
 			)
 			continue
@@ -762,7 +762,7 @@ func _compile_variants(
 	if definition.discriminator == &"" or definition.variants.is_empty():
 		_issue(
 			"invalid_polymorphic_type",
-			"多态类型需要判别字段和至少一个分支。",
+			GFDiagnosticMessage.create("config_pipeline.validation.invalid_polymorphic_type", "多态类型需要判别字段和至少一个分支。"),
 			segments
 		)
 	for resource: Resource in definition.variants:
@@ -774,7 +774,7 @@ func _compile_variants(
 		if not (resource is GFConfigTypeDefinition):
 			_issue(
 				"invalid_polymorphic_branch",
-				"多态分支必须是 GFConfigTypeDefinition 结构。",
+				GFDiagnosticMessage.create("config_pipeline.validation.invalid_branch_definition", "多态分支必须是 GFConfigTypeDefinition 结构。"),
 				segments
 			)
 			continue
@@ -782,14 +782,14 @@ func _compile_variants(
 		if variant.kind != GFConfigTypeDefinition.Kind.STRUCT:
 			_issue(
 				"invalid_polymorphic_branch",
-				"多态分支必须是结构。",
+				GFDiagnosticMessage.create("config_pipeline.validation.invalid_branch_type", "多态分支必须是结构。"),
 				segments
 			)
 			continue
 		if variant.type_name == &"" or names.has(variant.type_name):
 			_issue(
 				"invalid_polymorphic_name",
-				"多态分支名称必须非空且唯一。",
+				GFDiagnosticMessage.create("config_pipeline.validation.invalid_branch_name", "多态分支名称必须非空且唯一。"),
 				segments
 			)
 			continue
@@ -803,7 +803,7 @@ func _compile_variants(
 			if field["field_name"] == definition.discriminator:
 				_issue(
 					"discriminator_field_collision",
-					"判别字段不能与结构字段重名。",
+					GFDiagnosticMessage.create("config_pipeline.validation.discriminator_collision", "判别字段不能与结构字段重名。"),
 					segments
 				)
 		branches.append(branch)
@@ -823,31 +823,31 @@ func _validate_unused_members(definition: GFConfigTypeDefinition, segments: Arra
 	):
 		_issue(
 			"unused_type_member",
-			"只有结构可以声明 fields 或 base_type。",
+			GFDiagnosticMessage.create("config_pipeline.validation.unused_struct_member", "只有结构可以声明 fields 或 base_type。"),
 			segments
 		)
 	if definition.kind != GFConfigTypeDefinition.Kind.ARRAY and definition.element_type != null:
 		_issue(
 			"unused_type_member",
-			"只有数组可以声明 element_type。",
+			GFDiagnosticMessage.create("config_pipeline.validation.unused_array_member", "只有数组可以声明 element_type。"),
 			segments
 		)
 	if definition.kind != GFConfigTypeDefinition.Kind.MAP and definition.map_value_type != null:
 		_issue(
 			"unused_type_member",
-			"只有映射可以声明 map_value_type。",
+			GFDiagnosticMessage.create("config_pipeline.validation.unused_map_member", "只有映射可以声明 map_value_type。"),
 			segments
 		)
 	if definition.kind != GFConfigTypeDefinition.Kind.ENUM and not definition.symbols.is_empty():
 		_issue(
 			"unused_type_member",
-			"只有枚举可以声明 symbols。",
+			GFDiagnosticMessage.create("config_pipeline.validation.unused_enum_member", "只有枚举可以声明 symbols。"),
 			segments
 		)
 	if definition.kind != GFConfigTypeDefinition.Kind.POLYMORPHIC and not definition.variants.is_empty():
 		_issue(
 			"unused_type_member",
-			"只有多态类型可以声明 variants。",
+			GFDiagnosticMessage.create("config_pipeline.validation.unused_variants", "只有多态类型可以声明 variants。"),
 			segments
 		)
 
@@ -866,7 +866,7 @@ func _normalize_field(
 		if not field["allow_null"]:
 			_issue(
 				"null_value",
-				"字段不允许为空。",
+				GFDiagnosticMessage.create("config_pipeline.validation.null_field", "字段不允许为空。"),
 				segments
 			)
 		else:
@@ -920,7 +920,7 @@ func _normalize_node(
 		if not node["allow_null"]:
 			_issue(
 				"null_value",
-				"类型不允许为空。",
+				GFDiagnosticMessage.create("config_pipeline.validation.null_type", "类型不允许为空。"),
 				segments
 			)
 		return null
@@ -948,7 +948,7 @@ func _normalize_node(
 			):
 				_issue(
 					"invalid_enum_value",
-					"枚举值必须是整数或可转换的整数文本。",
+					GFDiagnosticMessage.create("config_pipeline.validation.invalid_enum_input", "枚举值必须是整数或可转换的整数文本。"),
 					segments
 				)
 				return null
@@ -962,7 +962,7 @@ func _normalize_node(
 			if not enum_symbols.values().has(converted):
 				_issue(
 					"unknown_enum_value",
-					"值不属于已声明枚举。",
+					GFDiagnosticMessage.create("config_pipeline.validation.unknown_enum_value", "值不属于已声明枚举。"),
 					segments
 				)
 			return converted
@@ -970,7 +970,7 @@ func _normalize_node(
 			if not (value is Array):
 				_issue(
 					"invalid_type",
-					"数组类型要求 Array。",
+					GFDiagnosticMessage.create("config_pipeline.validation.expected_array", "数组类型要求 Array。"),
 					segments
 				)
 				return null
@@ -1032,14 +1032,14 @@ func _normalize_scalar(
 		if not column.is_value_valid(value):
 			_issue(
 				"invalid_type",
-				"值不符合声明的标量类型。",
+				GFDiagnosticMessage.create("config_pipeline.validation.invalid_scalar_value", "值不符合声明的标量类型。"),
 				segments
 			)
 			return null
 		return GFVariantData.duplicate_graph(value)
 	var report: Dictionary = column.try_coerce_value(value)
 	if not report["ok"]:
-		var message: String = report["message"]
+		var message: Variant = GFDiagnosticMessage.get_field(report, "message")
 		_issue(
 			"coerce_failed",
 			message,
@@ -1062,7 +1062,7 @@ func _normalize_struct(
 	if not (value is Dictionary):
 		_issue(
 			"invalid_type",
-			"结构类型要求 Dictionary。",
+			GFDiagnosticMessage.create("config_pipeline.validation.expected_struct", "结构类型要求 Dictionary。"),
 			segments
 		)
 		return null
@@ -1085,7 +1085,7 @@ func _normalize_struct(
 			if field["required"]:
 				_issue(
 					"missing_required",
-					"缺少必填结构字段。",
+					GFDiagnosticMessage.create("config_pipeline.validation.missing_struct_field", "缺少必填结构字段。"),
 					field_segments
 				)
 			if field["default_value"] != null:
@@ -1119,7 +1119,7 @@ func _normalize_struct(
 		):
 			_issue(
 				"extra_field",
-				"存在未声明的结构字段。",
+				GFDiagnosticMessage.create("config_pipeline.validation.extra_struct_field", "存在未声明的结构字段。"),
 				_child(
 					segments,
 					str(key)
@@ -1141,7 +1141,7 @@ func _normalize_map(
 	if not (value is Dictionary):
 		_issue(
 			"invalid_type",
-			"映射类型要求 Dictionary。",
+			GFDiagnosticMessage.create("config_pipeline.validation.expected_map", "映射类型要求 Dictionary。"),
 			segments
 		)
 		return null
@@ -1170,7 +1170,7 @@ func _normalize_map(
 		if result.has(normalized_key):
 			_issue(
 				"duplicate_map_key",
-				"转换后出现重复的映射键。",
+				GFDiagnosticMessage.create("config_pipeline.validation.duplicate_map_key", "转换后出现重复的映射键。"),
 				child_segments
 			)
 			continue
@@ -1198,7 +1198,7 @@ func _normalize_variant(
 	if not (value is Dictionary):
 		_issue(
 			"invalid_type",
-			"多态类型要求 Dictionary。",
+			GFDiagnosticMessage.create("config_pipeline.validation.expected_polymorphic_dictionary", "多态类型要求 Dictionary。"),
 			segments
 		)
 		return null
@@ -1208,7 +1208,7 @@ func _normalize_variant(
 	if not (tag is String or tag is StringName):
 		_issue(
 			"missing_discriminator",
-			"多态判别字段缺失或不是文本。",
+			GFDiagnosticMessage.create("config_pipeline.validation.missing_discriminator", "多态判别字段缺失或不是文本。"),
 			_child(
 				segments,
 				str(discriminator)
@@ -1239,7 +1239,7 @@ func _normalize_variant(
 		return null
 	_issue(
 		"unknown_discriminator",
-		"没有匹配判别值的多态分支。",
+		GFDiagnosticMessage.create("config_pipeline.validation.unknown_discriminator", "没有匹配判别值的多态分支。"),
 		_child(
 			segments,
 			str(discriminator)
@@ -1259,7 +1259,7 @@ func _copy_rules(rules: Array[GFConfigValidationRule], segments: Array) -> Array
 		if rule == null:
 			_issue(
 				"null_validation_rule",
-				"字段校验规则为空。",
+				GFDiagnosticMessage.create("config_pipeline.validation.null_field_rule", "字段校验规则为空。"),
 				segments
 			)
 			continue
@@ -1273,7 +1273,7 @@ func _copy_rules(rules: Array[GFConfigValidationRule], segments: Array) -> Array
 		if duplicate_rule == null:
 			_issue(
 				"invalid_validation_rule",
-				"字段规则无法复制。",
+				GFDiagnosticMessage.create("config_pipeline.validation.invalid_field_rule", "字段规则无法复制。"),
 				segments
 			)
 			continue
@@ -1336,7 +1336,7 @@ func _run_element_rules(
 	):
 		_issue(
 			"element_validation_budget_exhausted",
-			"数组字段超过本次剩余元素或规则调用预算，未执行该字段的元素规则。",
+			GFDiagnosticMessage.create("config_pipeline.validation.element_budget_exhausted", "数组字段超过本次剩余元素或规则调用预算，未执行该字段的元素规则。"),
 			segments
 		)
 		_issues[-1]["expected_value"] = "remaining element and rule-call budgets"
@@ -1346,7 +1346,7 @@ func _run_element_rules(
 		if not GFConfigElementValidation.is_value_supported(elements[index]):
 			_issue(
 				"invalid_element_validation_value",
-				"元素必须为单层值，不接受集合、对象或可执行引用。",
+				GFDiagnosticMessage.create("config_pipeline.validation.invalid_element", "元素必须为单层值，不接受集合、对象或可执行引用。"),
 				child_segments
 			)
 			_issues[-1]["element_index"] = index
@@ -1469,7 +1469,7 @@ func _is_plain(value: Variant, segments: Array) -> bool:
 	]:
 		_issue(
 			"unsupported_structured_value",
-			"结构化配置不接受对象或运行时句柄。",
+			GFDiagnosticMessage.create("config_pipeline.validation.unsupported_structured_value", "结构化配置不接受对象或运行时句柄。"),
 			segments
 		)
 		return false
@@ -1565,7 +1565,7 @@ func _record_budget_failure(segments: Array) -> void:
 		segments = _segments(_options)
 	var report: Dictionary = _budget.get_report()
 	var error_kind: String = report["error_kind"]
-	var message: String = report["error"]
+	var message: Variant = GFDiagnosticMessage.get_field(report, "error")
 	_issue(
 		error_kind,
 		message,
@@ -1578,17 +1578,21 @@ func _record_budget_failure(segments: Array) -> void:
 ## @api private
 func _issue(
 	kind: String,
-	message: String,
+	message: Variant,
 	segments: Array
 ) -> void:
 	var issue: Dictionary = {
 		"severity": "error",
 		"kind": kind,
-		"message": message,
 		"field": StringName(str(segments[0])) if not segments.is_empty() else &"",
 		"field_path": _path_text(segments),
 		"field_segments": segments.duplicate(),
 	}
+	GFDiagnosticMessage.set_field(
+		issue,
+		"message",
+		message
+	)
 	for key: String in [
 		"table_name",
 		"row_key",
@@ -1624,7 +1628,7 @@ func _sanitize_issue(issue: Dictionary) -> Dictionary:
 		GFVariantData.get_option_string_name(issue, "table_name"),
 		issue.get("row_key"),
 		GFVariantData.get_option_string_name(issue, "field"),
-		GFVariantData.get_option_string(issue, "message"),
+		GFDiagnosticMessage.get_field(issue, "message"),
 		issue
 	)
 	var issues: Array = report["issues"]
@@ -1733,7 +1737,14 @@ func _value_report(start: int, output: Variant) -> Dictionary:
 	_record_budget_failure([])
 	var report: Dictionary = _report_since(start if _budget.is_ok() else 0)
 	report["value"] = output if report["ok"] else null
-	report["message"] = "" if report["ok"] else "结构化配置值无效。"
+	if not report["ok"]:
+		GFDiagnosticMessage.set_field(
+			report,
+			"message",
+			GFDiagnosticMessage.create("config_pipeline.validation.invalid_structured_value", "结构化配置值无效。")
+		)
+	else:
+		report["message"] = ""
 	return report
 
 

@@ -739,14 +739,14 @@ func _compile(
 			var lane: _Lane = _Lane.new()
 			if track.effect != null:
 				lane._paths = track.effect.written_properties()
-				var issue: Variant = _validate_target(
+				var issue: Dictionary = _validate_target(
 					track.effect,
 					object,
 					inputs,
 					claims,
 					lane._paths
 				)
-				if not GFDiagnosticMessage.raw_text(issue).is_empty():
+				if not issue.is_empty():
 					return GFDiagnosticMessage.create(
 						"action_queue.track",
 						"轨道 %d (%s): %s",
@@ -845,9 +845,11 @@ func _validate_target(
 	inputs: Dictionary,
 	claims: Dictionary,
 	writes: Array[NodePath]
-) -> Variant:
+) -> Dictionary:
 	var issue: Dictionary = effect.binding_diagnostic(target, inputs)
 	if not issue.is_empty():
+		if not GFDiagnosticMessage.is_record(issue):
+			return GFDiagnosticMessage.create("action_queue.invalid_binding_diagnostic", "动效绑定校验返回了无效的诊断记录。")
 		return issue
 	var paths: Array = claims.get(target, [])
 	for path: NodePath in writes:
@@ -863,7 +865,7 @@ func _validate_target(
 				)
 		paths.append(key)
 	claims[target] = paths
-	return ""
+	return {}
 
 
 ## 以时刻与声明序号构成稳定的全序。

@@ -1409,11 +1409,42 @@ func _verify_local_input_menus(
 				"Resource menus were not checked against a completed filesystem rescan."
 			):
 				return false
+		for form: String in [
+			"single",
+			"continued",
+			"crlf",
+			"plain_resource",
+		]:
+			for extension: String in ["tres", "res"]:
+				var sample_path: String = (
+					"res://input_sample_%s.%s"
+					% [form, extension]
+				)
+				var found: bool = false
+				for action: Dictionary in _context().get_resource_actions(PackedStringArray([sample_path])):
+					if action["action_id"] == "gf.standard.input.editor:input.action.open_input":
+						found = true
+						if not _check(
+							GFVariantData.get_option_bool(action, "available") == (form != "plain_resource"),
+							"Input action disagrees with Godot's type for " + sample_path
+						):
+							return false
+						break
+				if not _check(
+					found,
+					"Input action missing for " + sample_path
+				):
+					return false
 		for location: String in ["filesystem", "asset_browser"]:
 			if not await _wait_fresh(plugin, page):
 				return false
-			for path: String in [plain_path, input_path]:
-				var expected: bool = path == input_path
+			var continued_path: String = "res://input_sample_continued.tres" if attempt == 0 else "res://input_sample_continued.res"
+			for path: String in [
+				plain_path,
+				input_path,
+				continued_path,
+			]:
+				var expected: bool = path != plain_path
 				var popup: PopupMenu
 				var index: int = -1
 				if location == "filesystem":
@@ -1458,32 +1489,44 @@ func _verify_local_input_menus(
 					var item_id: int = popup.get_item_id(index)
 					popup.id_pressed.emit(item_id)
 				popup.hide()
-			var window: Window = _tools.get_tool_window(input_page)
-			if not _check(
-				window != null and window.visible,
-				location + " did not open the input panel."
-			):
-				return false
-			var active_page: Control = _find_page(
-				_workspace(window),
-				input_page
-			)
-			if not active_page is GFInputMappingDock:
-				return _check(
-					false,
-					location + " did not open the input mapping dock."
+				if not expected:
+					continue
+				var window: Window = _tools.get_tool_window(input_page)
+				if not _check(
+					window != null and window.visible,
+					location + " did not open the input panel."
+				):
+					return false
+				var active_page: Control = _find_page(
+					_workspace(window),
+					input_page
 				)
-			var panel: GFInputMappingDock = active_page
-			if not _check(
-				GFVariantData.get_option_string_name(
-					panel.get_last_report(),
-					"context_id"
-				) == &"local_input_sample",
-				location + " did not hand the saved context to the input panel."
-			):
-				return false
-			panel.set_input_context(null)
-			window.hide()
+				if not active_page is GFInputMappingDock:
+					return _check(
+						false,
+						location + " did not open the input mapping dock."
+					)
+				var panel: GFInputMappingDock = active_page
+				var report: Dictionary = panel.get_last_report()
+				var contexts: Array = GFVariantData.get_option_array(report, "contexts")
+				if not _check(
+					contexts.size() == 1,
+					location + " did not inspect a single input resource."
+				):
+					return false
+				var loaded: Dictionary = GFVariantData.as_dictionary(contexts[0])
+				if not _check(
+					GFVariantData.get_option_string(loaded, "resource_path") == path,
+					location + " did not open the selected file " + path
+				):
+					return false
+				if not _check(
+					GFVariantData.get_option_string_name(report, "context_id") == StringName(path.get_file().get_basename()),
+					location + " did not hand " + path + " to the input panel."
+				):
+					return false
+				panel.set_input_context(null)
+				window.hide()
 	search.text = old_search
 	search.text_changed.emit(search.text)
 	_report["workspace_local_input_context_menus_after_rescan"] = true

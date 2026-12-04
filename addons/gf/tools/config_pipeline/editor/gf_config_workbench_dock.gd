@@ -1568,25 +1568,6 @@ func _execute_saved() -> void:
 	_refresh_status()
 
 
-## 结构校验问题由框架生成；规则问题按此次实际执行的脚本识别，兼容缺少来源的历史记录。
-## [br]
-## @api private
-func _has_framework_message(issue: Dictionary) -> bool:
-	if not issue.has("rule_source"):
-		return not issue.has("rule_id")
-	var script_path: String = GFVariantData.get_option_string(issue, "rule_source")
-	return script_path in [
-		"res://addons/gf/standard/utilities/config/validation/gf_config_validation_rule.gd",
-		"res://addons/gf/standard/utilities/config/validation/gf_config_range_validation_rule.gd",
-		"res://addons/gf/standard/utilities/config/validation/gf_config_regex_validation_rule.gd",
-		"res://addons/gf/standard/utilities/config/validation/gf_config_set_validation_rule.gd",
-		"res://addons/gf/standard/utilities/config/validation/gf_config_size_validation_rule.gd",
-		"res://addons/gf/standard/utilities/config/validation/gf_config_not_default_validation_rule.gd",
-		"res://addons/gf/standard/utilities/config/validation/gf_config_localization_key_validation_rule.gd",
-		"res://addons/gf/standard/utilities/config/validation/gf_config_resource_path_validation_rule.gd",
-	]
-
-
 ## 在可复制的原始 JSON 前显示当前语言的失败原因。
 ## [br]
 ## @api private
@@ -1641,10 +1622,10 @@ func _show_result(result: Dictionary) -> void:
 				str(issue.get("field", "")),
 			]
 		)
-		var message: String = GFVariantData.get_option_string(issue, "message")
-		if _has_framework_message(issue):
-			message = GFEditorText.report_field("config_pipeline", issue)
-		item.set_text(2, message)
+		item.set_text(
+			2,
+			GFEditorText.report_field("", issue)
+		)
 		item.set_metadata(0, issue)
 	for key: String in [
 		"save_result",

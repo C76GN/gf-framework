@@ -733,6 +733,218 @@
     "zh_CN": "配置数据库 JSON 导出不支持包含 NaN 或 Inf 的 Vector3。",
     "source": "配置数据库 JSON 导出不支持包含 NaN 或 Inf 的 Vector3。"
   },
+  "config_pipeline.layout.a_column_binding_must_be_a_dictionary": {
+    "en": "A column binding must be a dictionary.",
+    "zh_CN": "列绑定必须是字典。"
+  },
+  "config_pipeline.layout.a_continuation_row_has_no_preceding_record": {
+    "en": "A continuation row has no preceding record.",
+    "zh_CN": "续行前没有可接续的记录。"
+  },
+  "config_pipeline.layout.a_declared_header_row_is_missing": {
+    "en": "A declared header row is missing.",
+    "zh_CN": "缺少已声明的表头行。"
+  },
+  "config_pipeline.layout.a_field_path_crosses_a_scalar_or_incompatible_container": {
+    "en": "A field path crosses a scalar or incompatible container.",
+    "zh_CN": "字段路径经过标量或不兼容的容器。"
+  },
+  "config_pipeline.layout.a_map_element_key_occurs_more_than_once": {
+    "en": "A map element key occurs more than once.",
+    "zh_CN": "映射元素的键重复。"
+  },
+  "config_pipeline.layout.a_map_element_requires_a_non_empty_key": {
+    "en": "A map element requires a non-empty key.",
+    "zh_CN": "映射元素需要非空键。"
+  },
+  "config_pipeline.layout.a_map_path_already_holds_another_value": {
+    "en": "A map path already holds another value.",
+    "zh_CN": "映射路径已包含其他值。"
+  },
+  "config_pipeline.layout.a_physical_cell_was_supplied_twice": {
+    "en": "A physical cell was supplied twice.",
+    "zh_CN": "同一单元格出现了两次。"
+  },
+  "config_pipeline.layout.a_record_key_reappeared_after_another_record": {
+    "en": "A record key reappeared after another record.",
+    "zh_CN": "切换到另一条记录后，先前的记录键再次出现。"
+  },
+  "config_pipeline.layout.an_array_path_already_holds_another_value": {
+    "en": "An array path already holds another value.",
+    "zh_CN": "数组路径已包含其他值。"
+  },
+  "config_pipeline.layout.array_bindings_must_populate_indices_without_holes": {
+    "en": "Array bindings must populate indices without holes.",
+    "zh_CN": "数组绑定必须连续填充索引。"
+  },
+  "config_pipeline.layout.array_collections_cannot_declare_key_column": {
+    "en": "Array collections cannot declare key_column.",
+    "zh_CN": "数组集合不能声明 key_column。"
+  },
+  "config_pipeline.layout.at_least_one_header_row_is_required": {
+    "en": "At least one header row is required.",
+    "zh_CN": "至少需要一行表头。"
+  },
+  "config_pipeline.layout.binding_option_keys_must_be_strings": {
+    "en": "Binding option keys must be strings.",
+    "zh_CN": "绑定选项的键必须是字符串。"
+  },
+  "config_pipeline.layout.bindings_cannot_share_or_contain_the_same_path": {
+    "en": "Bindings cannot share or contain the same path.",
+    "zh_CN": "绑定路径不能相同，也不能相互包含。"
+  },
+  "config_pipeline.layout.cells_require_non_negative_integer_columns_and_text_values": {
+    "en": "Cells require non-negative integer columns and text values.",
+    "zh_CN": "单元格列号必须是非负整数，值必须是文本。"
+  },
+  "config_pipeline.layout.collection_kind_must_be_array_or_map": {
+    "en": "Collection kind must be array or map.",
+    "zh_CN": "集合类型必须是 array 或 map。"
+  },
+  "config_pipeline.layout.collections_must_be_an_array": {
+    "en": "collections must be an array.",
+    "zh_CN": "collections 必须是数组。"
+  },
+  "config_pipeline.layout.collections_require_at_least_one_element_binding": {
+    "en": "Collections require at least one element binding.",
+    "zh_CN": "集合至少需要一个元素绑定。"
+  },
+  "config_pipeline.layout.column_is_outside_the_table_or_already_bound_d": {
+    "en": "Column is outside the table or already bound: %d.",
+    "zh_CN": "列号超出表格范围或已被绑定：%d。"
+  },
+  "config_pipeline.layout.column_numbers_must_be_positive_integers": {
+    "en": "Column numbers must be positive integers.",
+    "zh_CN": "列号必须是正整数。"
+  },
+  "config_pipeline.layout.columns_must_be_an_array_of_bindings": {
+    "en": "columns must be an array of bindings.",
+    "zh_CN": "columns 必须是列绑定数组。"
+  },
+  "config_pipeline.layout.continuation_rows_disagree_on_a_scalar_field": {
+    "en": "Continuation rows disagree on a scalar field.",
+    "zh_CN": "同一标量字段在续行中的取值不一致。"
+  },
+  "config_pipeline.layout.each_collection_must_be_a_dictionary": {
+    "en": "Each collection must be a dictionary.",
+    "zh_CN": "每个集合都必须是字典。"
+  },
+  "config_pipeline.layout.empty_data_rows_require_explicit_blank_rows_skip": {
+    "en": "Empty data rows require explicit blank_rows=skip.",
+    "zh_CN": "遇到空数据行时，需显式设置 blank_rows=skip。"
+  },
+  "config_pipeline.layout.empty_string_token_must_be_a_non_empty_string": {
+    "en": "empty_string_token must be a non-empty string.",
+    "zh_CN": "empty_string_token 必须是非空字符串。"
+  },
+  "config_pipeline.layout.every_unignored_column_requires_a_header_or_explicit_binding": {
+    "en": "Every unignored column requires a header or explicit binding.",
+    "zh_CN": "每个未忽略的列都需要表头或显式绑定。"
+  },
+  "config_pipeline.layout.header_rows_must_be_an_array_of_increasing_positive_integers": {
+    "en": "header_rows must be an array of increasing positive integers.",
+    "zh_CN": "header_rows 必须是由递增正整数组成的数组。"
+  },
+  "config_pipeline.layout.header_rows_must_be_strictly_increasing_and_positive": {
+    "en": "header_rows must be strictly increasing and positive.",
+    "zh_CN": "header_rows 中的行号必须为正数并严格递增。"
+  },
+  "config_pipeline.layout.header_rows_must_contain_integers": {
+    "en": "header_rows must contain integers.",
+    "zh_CN": "header_rows 只能包含整数。"
+  },
+  "config_pipeline.layout.ignored_columns_must_be_an_array": {
+    "en": "ignored_columns must be an array.",
+    "zh_CN": "ignored_columns 必须是数组。"
+  },
+  "config_pipeline.layout.invalid_merged_cell_range": {
+    "en": "Invalid merged cell range.",
+    "zh_CN": "合并单元格范围无效。"
+  },
+  "config_pipeline.layout.layout_blank_rows_must_be_reject_or_skip": {
+    "en": "Layout blank_rows must be reject or skip.",
+    "zh_CN": "布局的 blank_rows 必须是 reject 或 skip。"
+  },
+  "config_pipeline.layout.layout_option_keys_must_be_strings": {
+    "en": "Layout option keys must be strings.",
+    "zh_CN": "布局选项的键必须是字符串。"
+  },
+  "config_pipeline.layout.layout_orientation_must_be_rows_or_columns": {
+    "en": "Layout orientation must be rows or columns.",
+    "zh_CN": "布局方向必须是 rows 或 columns。"
+  },
+  "config_pipeline.layout.merged_cells_are_supported_only_inside_declared_header_rows": {
+    "en": "Merged cells are supported only inside declared header rows.",
+    "zh_CN": "只能合并已声明的表头行内的单元格。"
+  },
+  "config_pipeline.layout.merged_header_ranges_overlap": {
+    "en": "Merged header ranges overlap.",
+    "zh_CN": "合并的表头范围相互重叠。"
+  },
+  "config_pipeline.layout.merged_header_would_overwrite_a_non_empty_cell": {
+    "en": "Merged header would overwrite a non-empty cell.",
+    "zh_CN": "合并表头会覆盖已有内容的单元格。"
+  },
+  "config_pipeline.layout.merged_headers_require_a_non_empty_anchor": {
+    "en": "Merged headers require a non-empty anchor.",
+    "zh_CN": "合并表头的起始单元格必须有值。"
+  },
+  "config_pipeline.layout.non_empty_data_has_no_column_binding": {
+    "en": "Non-empty data has no column binding.",
+    "zh_CN": "非空数据没有对应的列绑定。"
+  },
+  "config_pipeline.layout.path_segments_must_be_non_empty_strings_or_non_negative_integers": {
+    "en": "Path segments must be non-empty strings or non-negative integers.",
+    "zh_CN": "路径段必须是非空字符串或非负整数。"
+  },
+  "config_pipeline.layout.paths_must_be_arrays_of_string_keys_or_non_negative_integer_indices": {
+    "en": "Paths must be arrays of string keys or non-negative integer indices.",
+    "zh_CN": "路径必须是由字符串键或非负整数索引组成的数组。"
+  },
+  "config_pipeline.layout.physical_row_numbers_must_be_positive_and_unique": {
+    "en": "Physical row numbers must be positive and unique.",
+    "zh_CN": "实际行号必须为正数且不能重复。"
+  },
+  "config_pipeline.layout.record_and_element_object_paths_must_begin_with_a_string_key": {
+    "en": "Record and element object paths must begin with a string key.",
+    "zh_CN": "记录路径和元素对象路径必须以字符串键开头。"
+  },
+  "config_pipeline.layout.record_key_column_is_outside_the_table": {
+    "en": "record_key_column is outside the table.",
+    "zh_CN": "record_key_column 超出表格范围。"
+  },
+  "config_pipeline.layout.record_key_column_must_be_a_positive_integer": {
+    "en": "record_key_column must be a positive integer.",
+    "zh_CN": "record_key_column 必须是正整数。"
+  },
+  "config_pipeline.layout.root_bindings_require_a_non_empty_object_path": {
+    "en": "Root bindings require a non-empty object path.",
+    "zh_CN": "根绑定需要非空对象路径。"
+  },
+  "config_pipeline.layout.scalar_collection_elements_require_a_value": {
+    "en": "Scalar collection elements require a value.",
+    "zh_CN": "标量集合元素必须有值。"
+  },
+  "config_pipeline.layout.structured_layout_could_not_be_completed": {
+    "en": "Structured layout could not be completed.",
+    "zh_CN": "无法完成结构化布局。"
+  },
+  "config_pipeline.layout.structured_layout_does_not_combine_with_s": {
+    "en": "Structured layout does not combine with %s.",
+    "zh_CN": "结构化布局不能与 %s 同时使用。"
+  },
+  "config_pipeline.layout.structured_table_headers_are_missing": {
+    "en": "Structured table headers are missing.",
+    "zh_CN": "缺少结构化表格的表头。"
+  },
+  "config_pipeline.layout.unknown_binding_option_s": {
+    "en": "Unknown binding option: %s.",
+    "zh_CN": "未知的绑定选项：%s。"
+  },
+  "config_pipeline.layout.unknown_structured_layout_option_s": {
+    "en": "Unknown structured layout option: %s.",
+    "zh_CN": "未知的结构化布局选项：%s。"
+  },
   "config_pipeline.manifest_artifact_owner_mismatch": {
     "en": "Manifest artifact_owner mismatch.",
     "zh_CN": "manifest artifact_owner 不匹配。",
@@ -1996,6 +2208,706 @@
   "config_pipeline.validate_the_current_saved_profile_successfully_first": {
     "en": "Validate the current saved profile successfully first.",
     "zh_CN": "请先成功校验当前已保存的 Profile。"
+  },
+  "config_pipeline.validation.ambiguous_sheet": {
+    "en": "A selected sheet is missing or ambiguous: %s.",
+    "zh_CN": "选中的工作表不存在或不唯一：%s。"
+  },
+  "config_pipeline.validation.array_reference_element": {
+    "en": "Invalid array reference element type at %s[%d].",
+    "zh_CN": "数组引用元素类型无效：%s[%d]。"
+  },
+  "config_pipeline.validation.array_reference_target": {
+    "en": "The array reference target does not exist at %s[%d].",
+    "zh_CN": "数组引用目标不存在：%s[%d]。"
+  },
+  "config_pipeline.validation.array_reference_type": {
+    "en": "The array reference source must be an Array: %s.",
+    "zh_CN": "数组引用来源必须为 Array：%s。"
+  },
+  "config_pipeline.validation.coerce_array": {
+    "en": "The value cannot be converted to Array.",
+    "zh_CN": "值无法转换为 Array。"
+  },
+  "config_pipeline.validation.coerce_bool": {
+    "en": "The value cannot be converted to bool.",
+    "zh_CN": "值无法转换为 bool。"
+  },
+  "config_pipeline.validation.coerce_color": {
+    "en": "The value cannot be converted to Color.",
+    "zh_CN": "值无法转换为 Color。"
+  },
+  "config_pipeline.validation.coerce_dictionary": {
+    "en": "The value cannot be converted to Dictionary.",
+    "zh_CN": "值无法转换为 Dictionary。"
+  },
+  "config_pipeline.validation.coerce_float": {
+    "en": "The value cannot be converted to float.",
+    "zh_CN": "值无法转换为 float。"
+  },
+  "config_pipeline.validation.coerce_int": {
+    "en": "The value cannot be converted to int.",
+    "zh_CN": "值无法转换为 int。"
+  },
+  "config_pipeline.validation.coerce_vector2": {
+    "en": "The value cannot be converted to Vector2.",
+    "zh_CN": "值无法转换为 Vector2。"
+  },
+  "config_pipeline.validation.coerce_vector2i": {
+    "en": "The value cannot be converted to Vector2i.",
+    "zh_CN": "值无法转换为 Vector2i。"
+  },
+  "config_pipeline.validation.coercion_failed": {
+    "en": "The field value could not be converted: %s.",
+    "zh_CN": "字段类型转换失败：%s。"
+  },
+  "config_pipeline.validation.copy_branch": {
+    "en": "A polymorphic variant must be a GFConfigTypeDefinition resource.",
+    "zh_CN": "多态分支必须是 GFConfigTypeDefinition 资源。"
+  },
+  "config_pipeline.validation.copy_cycle": {
+    "en": "A cyclic configuration type declaration cannot be copied.",
+    "zh_CN": "无法复制循环配置类型声明。"
+  },
+  "config_pipeline.validation.cyclic_container": {
+    "en": "Cyclic configuration container.",
+    "zh_CN": "配置容器存在循环引用。"
+  },
+  "config_pipeline.validation.cyclic_type_definition": {
+    "en": "The configuration type declarations contain a cycle.",
+    "zh_CN": "配置类型声明存在循环。"
+  },
+  "config_pipeline.validation.delete_missing_record": {
+    "en": "The deletion marker does not match an existing record.",
+    "zh_CN": "删除标记没有命中已有记录。"
+  },
+  "config_pipeline.validation.delete_not_allowed": {
+    "en": "The merge policy does not allow record deletion.",
+    "zh_CN": "当前合并策略不允许删除记录。"
+  },
+  "config_pipeline.validation.discriminator_collision": {
+    "en": "The discriminator name conflicts with a struct field.",
+    "zh_CN": "判别字段不能与结构字段重名。"
+  },
+  "config_pipeline.validation.duplicate_base_key": {
+    "en": "The base records contain a duplicate merge key.",
+    "zh_CN": "基础记录合并键重复。"
+  },
+  "config_pipeline.validation.duplicate_column": {
+    "en": "Duplicate field declaration: %s.",
+    "zh_CN": "字段声明重复：%s。"
+  },
+  "config_pipeline.validation.duplicate_enum_symbol_or_value": {
+    "en": "Enum symbols and integer values must each be unique.",
+    "zh_CN": "枚举符号和整数值必须分别唯一。"
+  },
+  "config_pipeline.validation.duplicate_index_id": {
+    "en": "Duplicate index ID: %s.",
+    "zh_CN": "索引 ID 重复：%s。"
+  },
+  "config_pipeline.validation.duplicate_map_key": {
+    "en": "Key conversion produced a duplicate map key.",
+    "zh_CN": "转换后出现重复的映射键。"
+  },
+  "config_pipeline.validation.duplicate_record_id": {
+    "en": "Duplicate record ID: %s.",
+    "zh_CN": "记录 ID 重复：%s。"
+  },
+  "config_pipeline.validation.duplicate_reference_id": {
+    "en": "Duplicate reference ID: %s.",
+    "zh_CN": "引用 ID 重复：%s。"
+  },
+  "config_pipeline.validation.duplicate_struct_field": {
+    "en": "The struct field is duplicated or overrides an inherited field.",
+    "zh_CN": "结构字段重复或覆盖了继承字段。"
+  },
+  "config_pipeline.validation.duplicate_unique_index": {
+    "en": "Duplicate unique index value: %s.",
+    "zh_CN": "唯一索引重复：%s。"
+  },
+  "config_pipeline.validation.element_budget_exhausted": {
+    "en": "The array exceeds the remaining element or rule invocation budget. Its element rules were skipped.",
+    "zh_CN": "数组字段超过本次剩余元素或规则调用预算，未执行该字段的元素规则。"
+  },
+  "config_pipeline.validation.element_rule_count": {
+    "en": "A column can declare at most 64 element rules.",
+    "zh_CN": "单列元素规则不能超过 64 条。"
+  },
+  "config_pipeline.validation.element_rules_array": {
+    "en": "Element rules can only be declared on Array fields.",
+    "zh_CN": "元素规则仅允许声明在 Array 字段上。"
+  },
+  "config_pipeline.validation.empty_enum": {
+    "en": "An enum needs at least one symbol.",
+    "zh_CN": "枚举至少需要一个符号。"
+  },
+  "config_pipeline.validation.empty_field": {
+    "en": "The field name is empty.",
+    "zh_CN": "字段名为空。"
+  },
+  "config_pipeline.validation.empty_sheet_selection": {
+    "en": "sheet_names cannot be empty.",
+    "zh_CN": "sheet_names 不能为空。"
+  },
+  "config_pipeline.validation.empty_worksheet": {
+    "en": "XLSX worksheet is empty: %s.",
+    "zh_CN": "XLSX 工作表为空：%s。"
+  },
+  "config_pipeline.validation.expected_array": {
+    "en": "An array type requires an Array.",
+    "zh_CN": "数组类型要求 Array。"
+  },
+  "config_pipeline.validation.expected_map": {
+    "en": "A map type requires a Dictionary.",
+    "zh_CN": "映射类型要求 Dictionary。"
+  },
+  "config_pipeline.validation.expected_polymorphic_dictionary": {
+    "en": "A polymorphic type requires a Dictionary.",
+    "zh_CN": "多态类型要求 Dictionary。"
+  },
+  "config_pipeline.validation.expected_struct": {
+    "en": "A struct type requires a Dictionary.",
+    "zh_CN": "结构类型要求 Dictionary。"
+  },
+  "config_pipeline.validation.export_csv_record": {
+    "en": "CSV record %d conversion failed.",
+    "zh_CN": "CSV 记录 %d 转换失败。"
+  },
+  "config_pipeline.validation.export_table_type": {
+    "en": "table_data must be Array[Dictionary] or Dictionary.",
+    "zh_CN": "table_data 必须是 Array[Dictionary] 或 Dictionary。"
+  },
+  "config_pipeline.validation.extra_struct_field": {
+    "en": "The struct contains an undeclared field.",
+    "zh_CN": "存在未声明的结构字段。"
+  },
+  "config_pipeline.validation.inconsistent_sheet_headers": {
+    "en": "Merged sheets must produce the same root fields.",
+    "zh_CN": "合并的工作表必须具有相同的根字段。"
+  },
+  "config_pipeline.validation.insert_not_allowed": {
+    "en": "The merge policy does not allow record insertion.",
+    "zh_CN": "当前合并策略不允许插入记录。"
+  },
+  "config_pipeline.validation.invalid_base_table": {
+    "en": "base_table must be an Array[Dictionary] or a Dictionary.",
+    "zh_CN": "base_table 必须是 Array[Dictionary] 或 Dictionary。"
+  },
+  "config_pipeline.validation.invalid_base_type": {
+    "en": "A struct can only inherit another struct.",
+    "zh_CN": "结构只能继承另一结构。"
+  },
+  "config_pipeline.validation.invalid_branch_definition": {
+    "en": "The polymorphic variant must be a GFConfigTypeDefinition struct.",
+    "zh_CN": "多态分支必须是 GFConfigTypeDefinition 结构。"
+  },
+  "config_pipeline.validation.invalid_branch_name": {
+    "en": "Variant names must be nonempty and unique.",
+    "zh_CN": "多态分支名称必须非空且唯一。"
+  },
+  "config_pipeline.validation.invalid_branch_type": {
+    "en": "The polymorphic variant must be a struct.",
+    "zh_CN": "多态分支必须是结构。"
+  },
+  "config_pipeline.validation.invalid_byte_amount": {
+    "en": "Byte amount must be nonnegative.",
+    "zh_CN": "字节数不能为负数。"
+  },
+  "config_pipeline.validation.invalid_cell_references": {
+    "en": "Structured XLSX requires unique cells with exact row and column references.",
+    "zh_CN": "结构化 XLSX 单元格必须唯一，并具有确切的行列引用。"
+  },
+  "config_pipeline.validation.invalid_element": {
+    "en": "An element must be a single value. Collections, objects and executable references are unsupported.",
+    "zh_CN": "元素必须为单层值，不接受集合、对象或可执行引用。"
+  },
+  "config_pipeline.validation.invalid_element_limits": {
+    "en": "The element count or rule invocation budget is outside the allowed range.",
+    "zh_CN": "元素数或元素规则调用预算超出允许范围。"
+  },
+  "config_pipeline.validation.invalid_enum_input": {
+    "en": "An enum value must be an integer or text that converts to an integer.",
+    "zh_CN": "枚举值必须是整数或可转换的整数文本。"
+  },
+  "config_pipeline.validation.invalid_enum_symbol": {
+    "en": "An enum symbol must be nonempty text.",
+    "zh_CN": "枚举符号必须是非空文本。"
+  },
+  "config_pipeline.validation.invalid_field_rule": {
+    "en": "The field rule could not be copied.",
+    "zh_CN": "字段规则无法复制。"
+  },
+  "config_pipeline.validation.invalid_field_type": {
+    "en": "Field type mismatch: %s.",
+    "zh_CN": "字段类型不匹配：%s。"
+  },
+  "config_pipeline.validation.invalid_index": {
+    "en": "Invalid index declaration.",
+    "zh_CN": "索引声明无效。"
+  },
+  "config_pipeline.validation.invalid_layout_dictionary": {
+    "en": "layout must be a dictionary.",
+    "zh_CN": "layout 必须是字典。"
+  },
+  "config_pipeline.validation.invalid_map_key_type": {
+    "en": "Map keys must be String, StringName or int.",
+    "zh_CN": "映射键只支持 String、StringName 或 int。"
+  },
+  "config_pipeline.validation.invalid_merge_data": {
+    "en": "A successful merge policy report must return a Dictionary in data.",
+    "zh_CN": "合并策略成功报告的 data 必须是 Dictionary。"
+  },
+  "config_pipeline.validation.invalid_merged_range": {
+    "en": "Invalid XLSX merged range: %s.",
+    "zh_CN": "XLSX 合并区域无效：%s。"
+  },
+  "config_pipeline.validation.invalid_patch_table": {
+    "en": "patch_table must be an Array[Dictionary] or a Dictionary.",
+    "zh_CN": "patch_table 必须是 Array[Dictionary] 或 Dictionary。"
+  },
+  "config_pipeline.validation.invalid_polymorphic_type": {
+    "en": "A polymorphic type needs a discriminator field and at least one variant.",
+    "zh_CN": "多态类型需要判别字段和至少一个分支。"
+  },
+  "config_pipeline.validation.invalid_reference_declaration": {
+    "en": "Invalid reference declaration.",
+    "zh_CN": "引用声明无效。"
+  },
+  "config_pipeline.validation.invalid_row": {
+    "en": "Row data must be a Dictionary.",
+    "zh_CN": "行数据必须是 Dictionary。"
+  },
+  "config_pipeline.validation.invalid_row_cells": {
+    "en": "Structured XLSX requires unique cells within the declared row and column limits.",
+    "zh_CN": "结构化 XLSX 的单元格必须唯一且位于声明的行列范围内。"
+  },
+  "config_pipeline.validation.invalid_scalar_type": {
+    "en": "A structured scalar must declare an explicit scalar value type.",
+    "zh_CN": "结构化标量必须使用明确的标量值类型。"
+  },
+  "config_pipeline.validation.invalid_scalar_value": {
+    "en": "The value does not match the declared scalar type.",
+    "zh_CN": "值不符合声明的标量类型。"
+  },
+  "config_pipeline.validation.invalid_sheet_names": {
+    "en": "sheet_names must contain unique non-empty strings.",
+    "zh_CN": "sheet_names 只能包含唯一的非空字符串。"
+  },
+  "config_pipeline.validation.invalid_sheet_row_reference": {
+    "en": "Structured XLSX requires explicit positive row references.",
+    "zh_CN": "结构化 XLSX 需要显式的正数行号。"
+  },
+  "config_pipeline.validation.invalid_sheet_selection": {
+    "en": "sheet_names must be an array and cannot combine with sheet_name or sheet_index.",
+    "zh_CN": "sheet_names 必须是数组，且不能与 sheet_name 或 sheet_index 同时使用。"
+  },
+  "config_pipeline.validation.invalid_struct_field": {
+    "en": "The struct field declaration is empty or has no field name.",
+    "zh_CN": "结构字段声明为空或没有字段名。"
+  },
+  "config_pipeline.validation.invalid_structured_layout_source": {
+    "en": "Structured layout requires CSV or XLSX cells.",
+    "zh_CN": "结构化布局需要 CSV 或 XLSX 单元格。"
+  },
+  "config_pipeline.validation.invalid_structured_value": {
+    "en": "Invalid structured configuration value.",
+    "zh_CN": "结构化配置值无效。"
+  },
+  "config_pipeline.validation.invalid_table": {
+    "en": "Table data must be an Array or a Dictionary.",
+    "zh_CN": "表数据必须是 Array 或 Dictionary。"
+  },
+  "config_pipeline.validation.invalid_type_definition": {
+    "en": "Invalid configuration type definition.",
+    "zh_CN": "配置类型定义无效。"
+  },
+  "config_pipeline.validation.invalid_work_amount": {
+    "en": "Work amount must be nonnegative.",
+    "zh_CN": "工作量不能为负数。"
+  },
+  "config_pipeline.validation.invalid_work_budget_option": {
+    "en": "work_budget must be a budget handle and cannot accompany work_limits.",
+    "zh_CN": "work_budget 必须是预算句柄，且不能与 work_limits 同时提供。"
+  },
+  "config_pipeline.validation.invalid_work_depth": {
+    "en": "Depth must be nonnegative.",
+    "zh_CN": "深度不能为负数。"
+  },
+  "config_pipeline.validation.invalid_work_limit_options": {
+    "en": "work_limits must be a Dictionary.",
+    "zh_CN": "work_limits 必须是 Dictionary。"
+  },
+  "config_pipeline.validation.invalid_work_limits": {
+    "en": "Configuration work limits must be positive integers.",
+    "zh_CN": "配置工作限额必须是正整数。"
+  },
+  "config_pipeline.validation.json_record_root": {
+    "en": "The root of a JSON record must be a Dictionary.",
+    "zh_CN": "JSON 记录根节点必须是 Dictionary。"
+  },
+  "config_pipeline.validation.maximum_work_depth": {
+    "en": "Configuration depth limit must not exceed 256.",
+    "zh_CN": "配置深度上限不能超过 256。"
+  },
+  "config_pipeline.validation.merge_rejected": {
+    "en": "The merge policy rejected the record update.",
+    "zh_CN": "合并策略拒绝更新记录。"
+  },
+  "config_pipeline.validation.missing_base_key": {
+    "en": "The base record has no merge key.",
+    "zh_CN": "基础记录缺少合并键。"
+  },
+  "config_pipeline.validation.missing_discriminator": {
+    "en": "The discriminator field is missing or is not text.",
+    "zh_CN": "多态判别字段缺失或不是文本。"
+  },
+  "config_pipeline.validation.missing_patch_key": {
+    "en": "The patch record has no merge key.",
+    "zh_CN": "补丁记录缺少合并键。"
+  },
+  "config_pipeline.validation.missing_reference_fields": {
+    "en": "The reference has no target fields: %s.",
+    "zh_CN": "引用缺少目标字段：%s。"
+  },
+  "config_pipeline.validation.missing_reference_source": {
+    "en": "The reference source field is missing: %s.",
+    "zh_CN": "引用来源字段缺失：%s。"
+  },
+  "config_pipeline.validation.missing_reference_table": {
+    "en": "The referenced table does not exist: %s.",
+    "zh_CN": "引用目标表不存在：%s。"
+  },
+  "config_pipeline.validation.missing_referenced_record": {
+    "en": "The reference target does not exist: %s.",
+    "zh_CN": "引用目标不存在：%s。"
+  },
+  "config_pipeline.validation.missing_required_field": {
+    "en": "Missing required field: %s.",
+    "zh_CN": "缺少必填字段：%s。"
+  },
+  "config_pipeline.validation.missing_schema": {
+    "en": "No schema was supplied.",
+    "zh_CN": "schema 为空。"
+  },
+  "config_pipeline.validation.missing_struct_field": {
+    "en": "A required struct field is missing.",
+    "zh_CN": "缺少必填结构字段。"
+  },
+  "config_pipeline.validation.missing_table_data": {
+    "en": "Missing table data: %s.",
+    "zh_CN": "缺少表数据：%s。"
+  },
+  "config_pipeline.validation.missing_type_definition": {
+    "en": "The configuration type declaration is missing.",
+    "zh_CN": "缺少配置类型声明。"
+  },
+  "config_pipeline.validation.missing_xlsx_sheet": {
+    "en": "XLSX sheet not found.",
+    "zh_CN": "找不到 XLSX 工作表。"
+  },
+  "config_pipeline.validation.null_column": {
+    "en": "The field declaration is empty.",
+    "zh_CN": "字段声明为空。"
+  },
+  "config_pipeline.validation.null_element_rule": {
+    "en": "The element validation rule is empty.",
+    "zh_CN": "元素校验规则为空。"
+  },
+  "config_pipeline.validation.null_field": {
+    "en": "The field cannot be null.",
+    "zh_CN": "字段不允许为空。"
+  },
+  "config_pipeline.validation.null_field_rule": {
+    "en": "The field validation rule is empty.",
+    "zh_CN": "字段校验规则为空。"
+  },
+  "config_pipeline.validation.null_field_value": {
+    "en": "The field cannot be null: %s.",
+    "zh_CN": "字段不允许为空：%s。"
+  },
+  "config_pipeline.validation.null_index": {
+    "en": "The index declaration is empty.",
+    "zh_CN": "索引声明为空。"
+  },
+  "config_pipeline.validation.null_record_rule": {
+    "en": "The record validation rule is empty.",
+    "zh_CN": "记录校验规则为空。"
+  },
+  "config_pipeline.validation.null_reference": {
+    "en": "The reference declaration is empty.",
+    "zh_CN": "引用声明为空。"
+  },
+  "config_pipeline.validation.null_struct_field": {
+    "en": "The struct field declaration is empty.",
+    "zh_CN": "结构字段声明为空。"
+  },
+  "config_pipeline.validation.null_table_rule": {
+    "en": "The table validation rule is empty.",
+    "zh_CN": "表校验规则为空。"
+  },
+  "config_pipeline.validation.null_type": {
+    "en": "The type does not allow null.",
+    "zh_CN": "类型不允许为空。"
+  },
+  "config_pipeline.validation.outer_key_collision": {
+    "en": "Another record already owns the outer key.",
+    "zh_CN": "外层键已属于另一条逻辑记录。"
+  },
+  "config_pipeline.validation.parse_config_file": {
+    "en": "ConfigFile parse failed: %s",
+    "zh_CN": "ConfigFile 解析失败：%s"
+  },
+  "config_pipeline.validation.parse_csv": {
+    "en": "CSV parse failed: %s",
+    "zh_CN": "CSV 解析失败：%s"
+  },
+  "config_pipeline.validation.parse_json": {
+    "en": "JSON parse failed: %s",
+    "zh_CN": "JSON 解析失败：%s"
+  },
+  "config_pipeline.validation.reference_budget": {
+    "en": "Reference validation exceeded its work budget.",
+    "zh_CN": "引用校验超出工作预算。"
+  },
+  "config_pipeline.validation.structured_element_rules": {
+    "en": "Declare constraints on the element type or struct field. A structured field cannot also use per-element rules.",
+    "zh_CN": "结构化字段应在元素类型或结构字段上声明约束，不可混用旧逐元素规则。"
+  },
+  "config_pipeline.validation.tabular_condition_end": {
+    "en": "%s parse failed: unexpected_condition_end",
+    "zh_CN": "%s 解析失败：意外的条件结束标记。"
+  },
+  "config_pipeline.validation.tabular_condition_unclosed": {
+    "en": "%s parse failed: missing_condition_end",
+    "zh_CN": "%s 解析失败：缺少条件结束标记。"
+  },
+  "config_pipeline.validation.tabular_duplicate_header": {
+    "en": "%s header has duplicate column: %s",
+    "zh_CN": "%s 表头存在重复列：%s"
+  },
+  "config_pipeline.validation.tabular_error": {
+    "en": "%s parse failed: %s",
+    "zh_CN": "%s 解析失败：%s"
+  },
+  "config_pipeline.validation.tabular_extra_cells": {
+    "en": "%s parse failed: row_has_extra_cells",
+    "zh_CN": "%s 解析失败：行内单元格超出表头范围。"
+  },
+  "config_pipeline.validation.tabular_header_empty": {
+    "en": "%s header row is empty.",
+    "zh_CN": "%s 表头行为空。"
+  },
+  "config_pipeline.validation.tabular_header_missing": {
+    "en": "%s header row is missing.",
+    "zh_CN": "%s 缺少表头行。"
+  },
+  "config_pipeline.validation.uncompiled_field": {
+    "en": "The configuration field did not compile.",
+    "zh_CN": "配置字段未通过编译。"
+  },
+  "config_pipeline.validation.uncompiled_type": {
+    "en": "The configuration type did not compile.",
+    "zh_CN": "配置类型未通过编译。"
+  },
+  "config_pipeline.validation.undeclared_field": {
+    "en": "Undeclared field: %s.",
+    "zh_CN": "存在未声明字段：%s。"
+  },
+  "config_pipeline.validation.unknown_discriminator": {
+    "en": "No polymorphic variant matches the discriminator.",
+    "zh_CN": "没有匹配判别值的多态分支。"
+  },
+  "config_pipeline.validation.unknown_enum_value": {
+    "en": "The value is not a member of the declared enum.",
+    "zh_CN": "值不属于已声明枚举。"
+  },
+  "config_pipeline.validation.unknown_field_value_type": {
+    "en": "The field value type is outside the known enumeration.",
+    "zh_CN": "字段值类型超出已知枚举范围。"
+  },
+  "config_pipeline.validation.unknown_index_field": {
+    "en": "Undeclared index field: %s.",
+    "zh_CN": "索引字段未声明：%s。"
+  },
+  "config_pipeline.validation.unknown_reference_field": {
+    "en": "Undeclared reference source field: %s.",
+    "zh_CN": "引用来源字段未声明：%s。"
+  },
+  "config_pipeline.validation.unknown_type_shape": {
+    "en": "Unknown configuration type shape.",
+    "zh_CN": "未知配置类型形状。"
+  },
+  "config_pipeline.validation.unknown_work_limit": {
+    "en": "Unknown configuration work limit.",
+    "zh_CN": "未知配置工作限额。"
+  },
+  "config_pipeline.validation.unsupported_structured_value": {
+    "en": "Structured configuration does not accept objects or runtime handles.",
+    "zh_CN": "结构化配置不接受对象或运行时句柄。"
+  },
+  "config_pipeline.validation.unsupported_work_value": {
+    "en": "Unsupported configuration value type.",
+    "zh_CN": "不支持此配置值类型。"
+  },
+  "config_pipeline.validation.unused_array_member": {
+    "en": "Only arrays can declare element_type.",
+    "zh_CN": "只有数组可以声明 element_type。"
+  },
+  "config_pipeline.validation.unused_enum_member": {
+    "en": "Only enums can declare symbols.",
+    "zh_CN": "只有枚举可以声明 symbols。"
+  },
+  "config_pipeline.validation.unused_map_member": {
+    "en": "Only maps can declare map_value_type.",
+    "zh_CN": "只有映射可以声明 map_value_type。"
+  },
+  "config_pipeline.validation.unused_struct_member": {
+    "en": "Only structs can declare fields or base_type.",
+    "zh_CN": "只有结构可以声明 fields 或 base_type。"
+  },
+  "config_pipeline.validation.unused_variants": {
+    "en": "Only polymorphic types can declare variants.",
+    "zh_CN": "只有多态类型可以声明 variants。"
+  },
+  "config_pipeline.validation.update_not_allowed": {
+    "en": "The merge policy does not allow record updates.",
+    "zh_CN": "当前合并策略不允许更新记录。"
+  },
+  "config_pipeline.validation.work_counter_limit": {
+    "en": "Configuration %s limit exceeded.",
+    "zh_CN": "配置 %s 超出上限。"
+  },
+  "config_pipeline.validation.work_depth_reached": {
+    "en": "Configuration nesting depth limit exceeded.",
+    "zh_CN": "配置嵌套深度超出上限。"
+  },
+  "config_pipeline.validation.work_limit_reached": {
+    "en": "Configuration work unit limit exceeded.",
+    "zh_CN": "配置工作量超出上限。"
+  },
+  "config_pipeline.validation.xlsx_cell_text_bytes": {
+    "en": "XLSX retained cell text exceeds resolved input bytes.",
+    "zh_CN": "XLSX 保留的单元格文本超出允许的输入字节数。"
+  },
+  "config_pipeline.validation.xlsx_cleanup": {
+    "en": "XLSX bounded ZIP session cleanup failed.",
+    "zh_CN": "XLSX ZIP 读取会话清理失败。"
+  },
+  "config_pipeline.validation.xlsx_column_count": {
+    "en": "XLSX column count exceeds max_xlsx_columns.",
+    "zh_CN": "XLSX 列数超过 max_xlsx_columns。"
+  },
+  "config_pipeline.validation.xlsx_entry_read": {
+    "en": "XLSX entry read failed: %s (%s)",
+    "zh_CN": "读取 XLSX 条目失败：%s（%s）"
+  },
+  "config_pipeline.validation.xlsx_file_size": {
+    "en": "XLSX file exceeds max_xlsx_file_bytes.",
+    "zh_CN": "XLSX 文件大小超过 max_xlsx_file_bytes。"
+  },
+  "config_pipeline.validation.xlsx_open_failed": {
+    "en": "XLSX open failed: %s",
+    "zh_CN": "无法打开 XLSX 文件：%s"
+  },
+  "config_pipeline.validation.xlsx_parse_part_failed": {
+    "en": "XLSX %s parse failed: %s.",
+    "zh_CN": "解析 XLSX 的 %s 失败：%s。"
+  },
+  "config_pipeline.validation.xlsx_parse_sheet_failed": {
+    "en": "XLSX worksheet parse failed: %s",
+    "zh_CN": "解析 XLSX 工作表失败：%s"
+  },
+  "config_pipeline.validation.xlsx_receipt_changed": {
+    "en": "XLSX source changed after Reader produced its compilation receipt.",
+    "zh_CN": "生成编译收据后 XLSX 来源发生了变化。"
+  },
+  "config_pipeline.validation.xlsx_relationship_xml": {
+    "en": "XLSX xl/_rels/workbook.xml.rels parse failed: %s.",
+    "zh_CN": "解析 XLSX 的 xl/_rels/workbook.xml.rels 失败：%s。"
+  },
+  "config_pipeline.validation.xlsx_row_count": {
+    "en": "XLSX row count exceeds max_xlsx_rows.",
+    "zh_CN": "XLSX 行数超过 max_xlsx_rows。"
+  },
+  "config_pipeline.validation.xlsx_shared_count": {
+    "en": "XLSX shared string count exceeds max_xlsx_shared_strings.",
+    "zh_CN": "XLSX 共享字符串数超过 max_xlsx_shared_strings。"
+  },
+  "config_pipeline.validation.xlsx_shared_parse": {
+    "en": "XLSX sharedStrings.xml parse failed: %s",
+    "zh_CN": "解析 XLSX 的 sharedStrings.xml 失败：%s"
+  },
+  "config_pipeline.validation.xlsx_shared_part": {
+    "en": "XLSX xl/sharedStrings.xml parse failed: %s.",
+    "zh_CN": "解析 XLSX 的 xl/sharedStrings.xml 失败：%s。"
+  },
+  "config_pipeline.validation.xlsx_string_index": {
+    "en": "XLSX shared string index is invalid: %s.",
+    "zh_CN": "XLSX 共享字符串索引无效：%s。"
+  },
+  "config_pipeline.validation.xlsx_string_range": {
+    "en": "XLSX shared string index is out of range: %d.",
+    "zh_CN": "XLSX 共享字符串索引越界：%d。"
+  },
+  "config_pipeline.validation.xlsx_workbook_xml": {
+    "en": "XLSX xl/workbook.xml parse failed: %s.",
+    "zh_CN": "解析 XLSX 的 xl/workbook.xml 失败：%s。"
+  },
+  "config_pipeline.validation.xlsx_xml_end_tag": {
+    "en": "XLSX %s parse failed: mismatched closing element %s.",
+    "zh_CN": "解析 XLSX 的 %s 失败：结束标签 %s 不匹配。"
+  },
+  "config_pipeline.validation.xlsx_xml_incomplete": {
+    "en": "XLSX %s parse failed: incomplete XML document.",
+    "zh_CN": "解析 XLSX 的 %s 失败：XML 文档不完整。"
+  },
+  "config_pipeline.validation.xlsx_xml_root_name": {
+    "en": "XLSX %s parse failed: expected root %s, got %s.",
+    "zh_CN": "解析 XLSX 的 %s 失败：预期根元素 %s，实际为 %s。"
+  },
+  "config_pipeline.validation.xlsx_xml_roots": {
+    "en": "XLSX %s parse failed: multiple root elements.",
+    "zh_CN": "解析 XLSX 的 %s 失败：存在多个根元素。"
+  },
+  "config_pipeline.validation.xlsx_xml_text": {
+    "en": "XLSX %s parse failed: text outside root element.",
+    "zh_CN": "解析 XLSX 的 %s 失败：根元素外存在文本。"
+  },
+  "config_pipeline.validation.xlsx_xml_trailing": {
+    "en": "XLSX %s parse failed: trailing or truncated XML content.",
+    "zh_CN": "解析 XLSX 的 %s 失败：XML 内容被截断或结尾有多余内容。"
+  },
+  "config_pipeline.validation.xlsx_zip_entries": {
+    "en": "XLSX archive exceeds max_xlsx_entry_count.",
+    "zh_CN": "XLSX 归档条目数超过 max_xlsx_entry_count。"
+  },
+  "config_pipeline.validation.xlsx_zip_entry_size": {
+    "en": "XLSX archive entry exceeds max_xlsx_entry_bytes.",
+    "zh_CN": "XLSX 归档条目大小超过 max_xlsx_entry_bytes。"
+  },
+  "config_pipeline.validation.xlsx_zip_path_depth": {
+    "en": "XLSX archive entry exceeds max_xlsx_path_depth.",
+    "zh_CN": "XLSX 归档条目路径深度超过 max_xlsx_path_depth。"
+  },
+  "config_pipeline.validation.xlsx_zip_path_length": {
+    "en": "XLSX archive entry exceeds max_xlsx_path_length.",
+    "zh_CN": "XLSX 归档条目路径长度超过 max_xlsx_path_length。"
+  },
+  "config_pipeline.validation.xlsx_zip_preflight": {
+    "en": "XLSX archive preflight failed.",
+    "zh_CN": "XLSX 归档预检失败。"
+  },
+  "config_pipeline.validation.xlsx_zip_preflight_reason": {
+    "en": "XLSX archive preflight failed: %s",
+    "zh_CN": "XLSX 归档预检失败：%s"
+  },
+  "config_pipeline.validation.xlsx_zip_ratio": {
+    "en": "XLSX archive exceeds max_xlsx_compression_ratio.",
+    "zh_CN": "XLSX 归档压缩比超过 max_xlsx_compression_ratio。"
+  },
+  "config_pipeline.validation.xlsx_zip_total_bytes": {
+    "en": "XLSX archive exceeds max_xlsx_total_uncompressed_bytes.",
+    "zh_CN": "XLSX 归档解压后的总大小超过 max_xlsx_total_uncompressed_bytes。"
   },
   "config_pipeline.validation_succeeded_without_normalized_records": {
     "en": "Validation succeeded without normalized records.",

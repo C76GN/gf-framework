@@ -140,11 +140,20 @@ static func create(
 ## @schema return: Dictionary，包含 success、error_code、error_kind 和 error。
 func validate_contract() -> Dictionary:
 	if _schema_copy_failed:
-		return _make_contract_failure("schema_copy_failed", "Table IR 无法复制显式 schema。")
+		return _make_contract_failure(
+			"schema_copy_failed",
+			GFDiagnosticMessage.create("config_pipeline.could_not_copy_the_explicit_schema_into_the", "Table IR 无法复制显式 schema。")
+		)
 	if _table_name == &"":
-		return _make_contract_failure("empty_table_name", "Table IR 的表名为空。")
+		return _make_contract_failure(
+			"empty_table_name",
+			GFDiagnosticMessage.create("config_pipeline.the_table_ir_has_no_table_name", "Table IR 的表名为空。")
+		)
 	if _source_format == &"":
-		return _make_contract_failure("empty_source_format", "Table IR 的来源格式为空。")
+		return _make_contract_failure(
+			"empty_source_format",
+			GFDiagnosticMessage.create("config_pipeline.the_table_ir_has_no_source_format", "Table IR 的来源格式为空。")
+		)
 	if (
 		_schema != null
 		and _schema.get_table_key() != &""

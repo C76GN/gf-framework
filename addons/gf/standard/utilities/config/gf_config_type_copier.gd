@@ -170,12 +170,9 @@ func copy_definition(definition: GFConfigTypeDefinition, depth: int = 0) -> GFCo
 			_fail_budget()
 			break
 		if branch != null and not (branch is GFConfigTypeDefinition):
-			_issues.append(
-				{
-					"severity": "error",
-					"kind": "invalid_polymorphic_branch",
-					"message": "多态分支必须是 GFConfigTypeDefinition 资源。",
-				}
+			_add_issue(
+				"invalid_polymorphic_branch",
+				GFDiagnosticMessage.create("config_pipeline.validation.copy_branch", "多态分支必须是 GFConfigTypeDefinition 资源。")
 			)
 			break
 		var branch_definition: GFConfigTypeDefinition = branch
@@ -265,12 +262,9 @@ func _enter(resource: Resource, depth: int) -> bool:
 		return false
 	var identity: int = resource.get_instance_id()
 	if _active.has(identity):
-		_issues.append(
-			{
-				"severity": "error",
-				"kind": "cyclic_type_definition",
-				"message": "无法复制循环配置类型声明。",
-			}
+		_add_issue(
+			"cyclic_type_definition",
+			GFDiagnosticMessage.create("config_pipeline.validation.copy_cycle", "无法复制循环配置类型声明。")
 		)
 		return false
 	var span: int = _depth_spans.get(identity, 0)
@@ -322,10 +316,20 @@ func _fail_budget() -> void:
 	if not _issues.is_empty():
 		return
 	var report: Dictionary = _budget.get_report()
-	_issues.append(
-		{
-			"severity": "error",
-			"kind": report["error_kind"],
-			"message": report["error"],
-		}
+	_add_issue(
+		str(report["error_kind"]),
+		GFDiagnosticMessage.get_field(report, "error")
 	)
+
+
+## 记录复制类型时产生的诊断。
+## [br]
+## @api private
+func _add_issue(kind: String, message: Variant) -> void:
+	var issue: Dictionary = { "severity": "error", "kind": kind }
+	GFDiagnosticMessage.set_field(
+		issue,
+		"message",
+		message
+	)
+	_issues.append(issue)

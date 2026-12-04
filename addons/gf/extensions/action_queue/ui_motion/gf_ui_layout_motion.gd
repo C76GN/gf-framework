@@ -58,24 +58,6 @@ func written_properties() -> Array[NodePath]:
 ## [br]
 ## @api public
 ## [br]
-## @param target: 位于同一父坐标空间的表现节点。
-## [br]
-## @param inputs: 捕获的前后布局。
-## [br]
-## @schema inputs: Dictionary，两个具名布局表分别从 Object 映射到 Rect2。
-## [br]
-## @return: 错误或空串。
-## [br]
-## @since unreleased
-func binding_error(target: Object, inputs: Dictionary) -> String:
-	var result: Dictionary = _binding_diagnostic(target, inputs)
-	return str(result.get("message", ""))
-
-
-## 取得本次绑定检查的可展示原因。项目扩展提供的自由文字按原文保存。
-## [br]
-## @api public
-## [br]
 ## @since unreleased
 ## [br]
 ## @param target: 待校验的目标。
@@ -84,13 +66,21 @@ func binding_error(target: Object, inputs: Dictionary) -> String:
 ## [br]
 ## @schema inputs: Dictionary of project input values.
 ## [br]
-## @return 成功时为空，失败时提供原文与可用的参数绑定。
+## @return 成功时返回空字典，失败时返回含原文的诊断记录。
 ## [br]
 ## @schema return: Empty Dictionary or GFDiagnosticMessage record.
 func binding_diagnostic(target: Object, inputs: Dictionary) -> Dictionary:
-	if _overrides_binding_error(GFUILayoutMotion):
-		return super.binding_diagnostic(target, inputs)
-	return _binding_diagnostic(target, inputs)
+	if not target is Control:
+		return GFDiagnosticMessage.create("action_queue.layout_interpolation_requires_a_control", "布局插值需要 Control")
+	for key: StringName in [from_layout, to_layout]:
+		var rects: Dictionary = inputs[key]
+		if not rects.get(target) is Rect2:
+			return GFDiagnosticMessage.create(
+				"action_queue.layout_has_no_rect2_for_this_target",
+				"布局 %s 缺少该目标的 Rect2",
+				[key]
+			)
+	return {}
 
 
 ## 取得两个矩形后直接驱动专用表现节点。
@@ -119,22 +109,3 @@ func bind_target(target: Object, inputs: Dictionary) -> GFUIMotionBinding:
 			node.position = baseline.position
 			node.size = baseline.size
 	return GFUIMotionBinding.new(sample, release)
-
-
-# --- 私有/辅助方法 ---
-
-## 使用一次检查的原始参数同时生成编辑器和日志结果。
-## [br]
-## @api private
-func _binding_diagnostic(target: Object, inputs: Dictionary) -> Dictionary:
-	if not target is Control:
-		return GFDiagnosticMessage.create("action_queue.layout_interpolation_requires_a_control", "布局插值需要 Control")
-	for key: StringName in [from_layout, to_layout]:
-		var rects: Dictionary = inputs[key]
-		if not rects.get(target) is Rect2:
-			return GFDiagnosticMessage.create(
-				"action_queue.layout_has_no_rect2_for_this_target",
-				"布局 %s 缺少该目标的 Rect2",
-				[key]
-			)
-	return {}

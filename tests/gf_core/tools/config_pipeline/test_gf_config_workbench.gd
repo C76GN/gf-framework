@@ -45,8 +45,32 @@ class LegacyLocationCopyStage extends GFConfigPipelineValidationStage:
 		return GFVariantData.as_array(GFVariantData.duplicate_graph(value))
 
 
-class ProjectRangeRule extends GFConfigRangeValidationRule:
+class ProjectRegexRule extends GFConfigRegexValidationRule:
 	pass
+
+
+class ProjectDiagnosticRule extends GFConfigValidationRule:
+	func _validate_value(
+		value: Variant,
+		context: Dictionary,
+		report: Dictionary
+	) -> void:
+		_add_issue(
+			report,
+			context,
+			"custom_limit",
+			GFDiagnosticMessage.create(
+				"studio.review:limit",
+				"Project limit: %s",
+				[value]
+			)
+		)
+		_add_issue(
+			report,
+			context,
+			"project_note",
+			"数值小于允许范围。"
+		)
 
 
 class MutatingContextRule extends GFConfigValidationRule:
@@ -151,62 +175,137 @@ func test_inspect_operation_uses_saved_profile_and_emits_no_output() -> void:
 
 
 ## 框架报告按编辑器语言展示，项目规则提供的说明与原始结果保留作者原文。
-func test_issue_rows_keep_project_rule_prose_and_localize_framework_messages() -> void:
+func test_issue_rows_preserve_project_text_and_translate_explicit_records_after_report_reload() -> void:
 	var dock: ActiveConfigDock = ActiveConfigDock.new()
 	add_child_autofree(dock)
-	var source: String = "Cannot read source: res://项目/été.csv"
-	var builtin: GFConfigRangeValidationRule = GFConfigRangeValidationRule.new()
-	var custom: ProjectRangeRule = ProjectRangeRule.new()
-	builtin.rule_id = &"balance_range"
-	custom.rule_id = builtin.rule_id
-	for rule: GFConfigRangeValidationRule in [builtin, custom]:
-		rule.has_minimum = true
-		rule.minimum = 5.0
-	var raw: Dictionary = builtin.validate_value(0)
-	var raw_issue: Dictionary = raw.issues[0]
-	assert_false(raw_issue.has("rule_source"))
+	var language: String = GFEditorText.get_language()
+	var catalog: String = _write(
+		"tool_text.json",
+		JSON.stringify(
+			{
+				"studio.review:limit": { "en": "Project limit is %s.", "zh_CN": "项目上限为 %s。" },
+			}
+		)
+	)
+	var catalog_issues: Array[Dictionary] = GFEditorText.replace_tool_catalogs(
+		[
+			{ "extension_id": "studio.review", "path": catalog },
+		]
+	)
+	assert_true(catalog_issues.is_empty())
+	var project: ProjectDiagnosticRule = ProjectDiagnosticRule.new()
 	var context: Dictionary = { "include_rule_source": true }
-	var project_issue: Dictionary = custom.validate_value(0, context).issues[0]
-	var builtin_issue: Dictionary = builtin.validate_value(0, context).issues[0]
-	var issues: Array = [
-		{ "message": source },
-		project_issue,
-		builtin_issue,
-	]
+	var report: Dictionary = project.validate_value("ABC", context)
+	var inherited: ProjectRegexRule = ProjectRegexRule.new()
+	inherited.pattern = "("
+	var inherited_report: Dictionary = inherited.validate_value("abc", context)
+	assert_engine_error("missing closing parenthesis")
+	var rule_script: Script = inherited.get_script()
+	var regex_issue: Dictionary = inherited_report.issues[0]
+	assert_eq(
+		GFVariantData.get_option_string(regex_issue, "kind"),
+		"regex_compile_failed"
+	)
+	assert_eq(
+		GFVariantData.get_option_string(regex_issue, "rule_source"),
+		rule_script.resource_path
+	)
+	var issues: Array = report["issues"]
+	var direct: Dictionary = issues[0]
+	var plain: Dictionary = issues[1]
+	assert_eq(
+		GFVariantData.get_option_string(direct, "message"),
+		"Project limit: ABC"
+	)
+	assert_false(plain.has("message_diagnostic"))
+	issues.append(regex_issue)
+	var saved: String = _write(
+		"validation.json",
+		JSON.stringify(report)
+	)
+	var reread: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(saved))
+	var detail: String = error_string(FAILED)
+	for value: Dictionary in [report, reread]:
+		var original: Dictionary = value.issues[0]
+		for locale: String in ["en", "zh_CN"]:
+			GFEditorText.reload_catalogs(locale)
+			dock.call(
+				"_show_result",
+				{
+					"runner_result": { "report": value },
+				}
+			)
+			var tree: Tree = dock.find_child(
+				"Issues",
+				true,
+				false
+			)
+			var row: TreeItem = tree.get_root().get_first_child()
+			assert_eq(
+				row.get_text(2),
+				"Project limit is ABC." if locale == "en" else "项目上限为 ABC。"
+			)
+			row = row.get_next()
+			assert_eq(
+				row.get_text(2),
+				"数值小于允许范围。"
+			)
+			row = row.get_next()
+			assert_eq(
+				row.get_text(2),
+				"The regular expression could not be compiled: %s." % detail if locale == "en" else "正则表达式无法编译：%s。" % detail
+			)
+			assert_eq(
+				GFVariantData.get_option_string(original, "message"),
+				"Project limit: ABC"
+			)
+	var _cleared: Array[Dictionary] = GFEditorText.replace_tool_catalogs([])
+	GFEditorText.reload_catalogs(language)
+
+
+func test_inspect_localizes_invalid_consumer_in_the_workbench_issue_tree() -> void:
+	var session: _SESSION_SCRIPT = _SESSION_SCRIPT.new()
+	session.create_profile(
+		_write("items.csv", "id:int!\n1\n"),
+		"items",
+		_root_path
+	)
+	session.get_profile().default_consumer_target = &"missing"
+	var path: String = _root_path.path_join("invalid_consumer.tres")
+	assert_true(
+		GFVariantData.get_option_bool(
+			session.save_profile(path),
+			"success"
+		)
+	)
+	var runner: GFConfigPipelineRunner = GFConfigPipelineRunner.new()
+	var result: Dictionary = runner.inspect_profile_path(path)
+	assert_false(GFVariantData.get_option_bool(result, "success"))
+	var issue: Dictionary = result.report.issues[0]
+	assert_eq(
+		GFVariantData.get_option_string(issue, "kind"),
+		"invalid_consumer_target"
+	)
+	assert_eq(
+		GFVariantData.get_option_string(issue, "message"),
+		"消费目标声明或选择无效。"
+	)
+	var dock: ActiveConfigDock = add_child_autofree(ActiveConfigDock.new())
 	var language: String = GFEditorText.get_language()
 	GFEditorText.reload_catalogs("en")
 	dock.call(
 		"_show_result",
-		{
-			"runner_result": {
-				"report": { "issues": issues },
-			},
-		}
+		{ "runner_result": result }
 	)
 	var tree: Tree = dock.find_child(
 		"Issues",
 		true,
 		false
 	)
-	var first: TreeItem = tree.get_root().get_first_child()
 	assert_eq(
-		first.get_text(2),
-		source
+		tree.get_root().get_first_child().get_text(2),
+		"Invalid consumer target declaration or selection."
 	)
-	assert_eq(
-		first.get_next().get_text(2),
-		"数值小于允许范围。"
-	)
-	assert_eq(
-		first.get_next().get_next().get_text(2),
-		GFEditorText.report("config_pipeline", "数值小于允许范围。")
-	)
-	assert_ne(
-		first.get_next().get_next().get_text(2),
-		first.get_next().get_text(2)
-	)
-	var raw_message: String = builtin_issue.message
-	assert_eq(raw_message, "数值小于允许范围。")
 	GFEditorText.reload_catalogs(language)
 
 

@@ -105,9 +105,19 @@ func _on_cue_reached(cue: StringName, target: Object) -> void:
 
 ## 接入项目效果
 
-已有控件只需开放一个浮点属性，即可由属性轨道驱动。自定义算法可在工作区选择 **创建项目效果资源**。选择一个新的脚本名后，会在旁边生成同名的 `.tres`。把这个资源拖到轨道的 effect，就能编辑并复用它。导出参数沿用原生 Inspector。运行时直接引用项目资源，无需登记全局类型或编辑器插件。采用选定资源导出时，将完整 GF 插件、入口场景和演出脚本列入导出预设。场景显式引用配方，配方再引用项目自定义效果。
+已有控件只需开放一个浮点属性，即可由属性轨道驱动。自定义算法可从 **项目 → 工具 → GF → 资源工具** 打开界面动效工作台，再选择 **创建项目效果资源**。选择一个新的脚本名后，会在旁边生成同名的 `.tres`。把这个资源拖到轨道的 effect，就能编辑并复用它。导出参数沿用原生 Inspector。运行时直接引用项目资源，无需登记全局类型或编辑器插件。采用选定资源导出时，将完整 GF 插件、入口场景和演出脚本列入导出预设。场景显式引用配方，配方再引用项目自定义效果。
 
-`GFUIMotionEffect.input_types()` 返回输入名与类型，支持内置 Variant 类型、原生类和项目 Script。`binding_error()` 可以检查目标、尺寸或项目数据。`bind_target()` 为每次播放创建新的 `GFUIMotionBinding`。在准备时读取基线，在采样时更新表现，即使目标已经销毁，写入停止后仍会调用有效的 `release` 一次。回调可清理外部资源，访问目标前须检查其有效性。在 release 中按 `GFUIMotionBinding.EndReason` 判断自然结束、立即完成或取消，并释放该次播放的临时资源。使用 `written_properties()` 声明会写入的属性，或提供一个专用表现节点。
+`GFUIMotionEffect.input_types()` 返回输入名与类型，支持内置 Variant 类型、原生类和项目 Script。`binding_diagnostic(target, inputs) -> Dictionary` 是校验目标、尺寸和项目数据的唯一覆写方法。通过时返回 `{}`，失败时返回 `GFDiagnosticMessage.create()` 构造的记录。播放、日志及编辑器共用这条记录。`bind_target()` 为每次播放创建新的 `GFUIMotionBinding`。在准备时读取基线，在采样时更新表现，即使目标已经销毁，写入停止后仍会调用有效的 `release` 一次。回调可清理外部资源，访问目标前须检查其有效性。在 release 中按 `GFUIMotionBinding.EndReason` 判断自然结束、立即完成或取消，并释放该次播放的临时资源。使用 `written_properties()` 声明会写入的属性，或提供一个专用表现节点。
+
+已有自定义效果应将 `binding_error()` 改为 `binding_diagnostic()`。原来返回空字符串的分支改为返回 `{}`，项目自由文字用 `GFDiagnosticMessage.create("", reason)` 保存原文。希望编辑器翻译时，把词条登记在项目或工具词表中，然后返回词条 ID、原文模板和参数。
+
+```gdscript
+func binding_diagnostic(target: Object, _inputs: Dictionary) -> Dictionary:
+	if target is Control:
+		return {}
+	return GFDiagnosticMessage.create("studio.effects:requires_control", "Expected Control, got %s.", [target.get_class()])
+```
+
 
 已有模拟可将新建的 `GFVisualAction` 放入绑定的 `action` 字段。轨道开始时检查 `can_execute()`。返回 `false` 时跳过这个动作，其余轨道继续。已启动动作发生失败或取消时，会话回滚。动作启动后按轨道有限区间接受暂停、恢复和结束。含这种动作的会话仅支持实播。若动作在运行时允许别的播放器接管属性，实现无参数的 `stop_at_current_pose()`，停止写入并保留当前画面。缺少该方法时，竞争播放返回 `ERR_BUSY`。能从相同输入和时间重建外观的效果提供 `sample`，即可用 `seek()` 定位。普通数值样机仍可使用[编辑器预览适配器](tween-numeric-preview.md)。
 

@@ -312,6 +312,10 @@
     "en": "Invalid easing_curve: %s",
     "zh_CN": "easing_curve 无效：%s"
   },
+  "action_queue.invalid_binding_diagnostic": {
+    "en": "The effect returned an invalid binding diagnostic.",
+    "zh_CN": "动效绑定校验返回了无效的诊断记录。"
+  },
   "action_queue.invalid_property_path": {
     "en": "Invalid property path %s",
     "zh_CN": "无效属性路径 %s",

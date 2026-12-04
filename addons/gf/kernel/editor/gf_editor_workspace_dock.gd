@@ -1164,38 +1164,12 @@ func _resolve_page_label(dock: Control) -> String:
 	return GFEditorText.text("editor.workspace.panel")
 
 
-## 优先使用贡献提供的短标题。兼容旧版内置贡献中按原始英文标题约定的简称。
+## 贡献可以指定简称，省略时标签沿用已解析的完整标题。
 ## [br]
 ## @api private
 func _resolve_short_page_label(record: Dictionary, label: String) -> String:
-	var explicit_label: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(record, "short_label").strip_edges()
-	if not explicit_label.is_empty():
-		return explicit_label
-	var path: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(record, "path")
-	if not path.begins_with(_PLUGIN_CONFIG_PATH.get_base_dir() + "/") or record.get("localized_label", false) == true:
-		return label
-	var legacy_label: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(record, "label").strip_edges()
-	if legacy_label.is_empty():
-		return label
-	var short_label: String = legacy_label.trim_prefix("GF ")
-	match short_label:
-		"State Tools":
-			return GFEditorText.text("editor.common.state")
-		"Input Mapping":
-			return GFEditorText.text("editor.workspace.input")
-		"Storage Viewer", "Save Viewer":
-			return GFEditorText.text("editor.workspace.storage")
-		"Signal Graph", "Signal Diagnostics":
-			return GFEditorText.text("editor.workspace.signal_diagnostics")
-		"Diagnostics":
-			return GFEditorText.text("editor.common.diagnostics")
-		"Extensions":
-			return GFEditorText.text("editor.common.extension")
-		"Flow", "Flow Tools":
-			return GFEditorText.text("editor.workspace.flow")
-		"Save":
-			return GFEditorText.text("editor.common.save")
-	return short_label
+	var short_label: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(record, "short_label").strip_edges()
+	return label if short_label.is_empty() else short_label
 
 
 ## 对每条 dock 记录执行深复制，隔离 setup 输入数组中的字典与嵌套数据。

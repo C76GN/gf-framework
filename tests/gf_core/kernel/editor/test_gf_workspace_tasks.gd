@@ -653,6 +653,18 @@ func test_resource_actions_follow_the_root_script_without_executing_it() -> void
 	assert_true(gd.store_string('@tool\nextends "graph_types.gd".Family.Child\n'))
 	gd.close()
 	assert_false(_available(host.get_resource_actions(PackedStringArray([text_path]))[0]))
+	class_file = FileAccess.open(classes_path, FileAccess.WRITE)
+	assert_true(class_file.store_string("extends RefCounted\nclass Family extends GFFlowGraph:\n\tclass Plain extends Resource: pass\n"))
+	class_file.close()
+	var partial: String = 'extends "graph_types.gd".Family ' + "\\\n"
+	var padding: String = "#" + "x".repeat(1024 * 1024 - partial.length() - 2) + "\n"
+	gd = FileAccess.open(script_path, FileAccess.WRITE)
+	assert_true(gd.store_string(padding + partial + "    .Plain\n"))
+	gd.close()
+	assert_false(
+		_available(host.get_resource_actions(PackedStringArray([text_path]))[0]),
+		"A truncated continuation must not admit its shorter base."
+	)
 	assert_false(FileAccess.file_exists(marker))
 	assert_true(navigator.paths.is_empty())
 	host.clear()

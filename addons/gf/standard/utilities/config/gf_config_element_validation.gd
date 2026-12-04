@@ -100,12 +100,21 @@ static func get_definition_issue(value_type: int, rules: Array[GFConfigValidatio
 	if rules.is_empty():
 		return {}
 	if value_type != GFConfigTableColumn.ValueType.ARRAY:
-		return { "kind": "element_rules_require_array", "message": "元素规则仅允许声明在 Array 字段上。" }
+		return _definition_issue(
+			"element_rules_require_array",
+			GFDiagnosticMessage.create("config_pipeline.validation.element_rules_array", "元素规则仅允许声明在 Array 字段上。")
+		)
 	if rules.size() > MAX_RULES_PER_COLUMN:
-		return { "kind": "element_validation_rule_limit_exceeded", "message": "单列元素规则不能超过 64 条。" }
+		return _definition_issue(
+			"element_validation_rule_limit_exceeded",
+			GFDiagnosticMessage.create("config_pipeline.validation.element_rule_count", "单列元素规则不能超过 64 条。")
+		)
 	for rule: GFConfigValidationRule in rules:
 		if rule == null:
-			return { "kind": "null_element_validation_rule", "message": "元素校验规则为空。" }
+			return _definition_issue(
+				"null_element_validation_rule",
+				GFDiagnosticMessage.create("config_pipeline.validation.null_element_rule", "元素校验规则为空。")
+			)
 	return {}
 
 
@@ -149,3 +158,16 @@ func reserve(element_count: int, rule_count: int) -> bool:
 	_remaining_elements -= element_count
 	_remaining_checks -= check_count
 	return true
+
+
+## 保留元素规则定义错误的原文和词条。
+## [br]
+## @api private
+static func _definition_issue(kind: String, diagnostic: Dictionary) -> Dictionary:
+	var issue: Dictionary = { "kind": kind }
+	GFDiagnosticMessage.set_field(
+		issue,
+		"message",
+		diagnostic
+	)
+	return issue

@@ -8,7 +8,7 @@
 |---|---:|---:|---|
 | Kernel | 82 | 1172 | [Kernel](#module-kernel) |
 | Standard | 520 | 7952 | [Standard](#module-standard) |
-| Action Queue | 33 | 343 | [Action Queue](#module-extensions-action_queue) |
+| Action Queue | 33 | 338 | [Action Queue](#module-extensions-action_queue) |
 | Asset Metadata | 4 | 33 | [Asset Metadata](#module-extensions-asset_metadata) |
 | Behavior Tree | 23 | 101 | [Behavior Tree](#module-extensions-behavior_tree) |
 | Camera | 8 | 138 | [Camera](#module-extensions-camera) |
@@ -659,16 +659,16 @@
 | [`GFUIMotionPlayer`](GFUIMotionPlayer.md#gfuimotionplayer) | 运行时服务 (`runtime_service`) | `Node` | 18 | `addons/gf/extensions/action_queue/ui_motion/gf_ui_motion_player.gd` |
 | [`GFActionInterceptor`](GFActionInterceptor.md#gfactioninterceptor) | 协议与扩展点 (`protocol`) | `RefCounted` | 4 | `addons/gf/extensions/action_queue/core/gf_action_interceptor.gd` |
 | [`GFTweenPreviewAdapter`](GFTweenPreviewAdapter.md#gftweenpreviewadapter) | 协议与扩展点 (`protocol`) | `RefCounted` | 2 | `addons/gf/extensions/action_queue/editor/gf_tween_preview_adapter.gd` |
-| [`GFUIMotionEffect`](GFUIMotionEffect.md#gfuimotioneffect) | 协议与扩展点 (`protocol`) | `Resource` | 5 | `addons/gf/extensions/action_queue/ui_motion/gf_ui_motion_effect.gd` |
+| [`GFUIMotionEffect`](GFUIMotionEffect.md#gfuimotioneffect) | 协议与扩展点 (`protocol`) | `Resource` | 4 | `addons/gf/extensions/action_queue/ui_motion/gf_ui_motion_effect.gd` |
 | [`GFVisualAction`](GFVisualAction.md#gfvisualaction) | 协议与扩展点 (`protocol`) | `RefCounted` | 12 | `addons/gf/extensions/action_queue/actions/gf_visual_action.gd` |
 | [`GFTweenActionConfig`](GFTweenActionConfig.md#gftweenactionconfig) | 资源定义 (`resource_definition`) | `Resource` | 19 | `addons/gf/extensions/action_queue/tween/gf_tween_action_config.gd` |
 | [`GFTweenActionStep`](GFTweenActionStep.md#gftweenactionstep) | 资源定义 (`resource_definition`) | `Resource` | 16 | `addons/gf/extensions/action_queue/tween/gf_tween_action_step.gd` |
-| [`GFUILayoutMotion`](GFUILayoutMotion.md#gfuilayoutmotion) | 资源定义 (`resource_definition`) | `GFUIMotionEffect` | 7 | `addons/gf/extensions/action_queue/ui_motion/gf_ui_layout_motion.gd` |
-| [`GFUIMaterialMotion`](GFUIMaterialMotion.md#gfuimaterialmotion) | 资源定义 (`resource_definition`) | `GFUIMotionEffect` | 9 | `addons/gf/extensions/action_queue/ui_motion/gf_ui_material_motion.gd` |
+| [`GFUILayoutMotion`](GFUILayoutMotion.md#gfuilayoutmotion) | 资源定义 (`resource_definition`) | `GFUIMotionEffect` | 6 | `addons/gf/extensions/action_queue/ui_motion/gf_ui_layout_motion.gd` |
+| [`GFUIMaterialMotion`](GFUIMaterialMotion.md#gfuimaterialmotion) | 资源定义 (`resource_definition`) | `GFUIMotionEffect` | 8 | `addons/gf/extensions/action_queue/ui_motion/gf_ui_material_motion.gd` |
 | [`GFUIMotionRecipe`](GFUIMotionRecipe.md#gfuimotionrecipe) | 资源定义 (`resource_definition`) | `Resource` | 6 | `addons/gf/extensions/action_queue/ui_motion/gf_ui_motion_recipe.gd` |
 | [`GFUIMotionTrack`](GFUIMotionTrack.md#gfuimotiontrack) | 资源定义 (`resource_definition`) | `Resource` | 13 | `addons/gf/extensions/action_queue/ui_motion/gf_ui_motion_track.gd` |
-| [`GFUIPropertyMotion`](GFUIPropertyMotion.md#gfuipropertymotion) | 资源定义 (`resource_definition`) | `GFUIMotionEffect` | 9 | `addons/gf/extensions/action_queue/ui_motion/gf_ui_property_motion.gd` |
-| [`GFUITweenMotion`](GFUITweenMotion.md#gfuitweenmotion) | 资源定义 (`resource_definition`) | `GFUIMotionEffect` | 5 | `addons/gf/extensions/action_queue/ui_motion/gf_ui_tween_motion.gd` |
+| [`GFUIPropertyMotion`](GFUIPropertyMotion.md#gfuipropertymotion) | 资源定义 (`resource_definition`) | `GFUIMotionEffect` | 8 | `addons/gf/extensions/action_queue/ui_motion/gf_ui_property_motion.gd` |
+| [`GFUITweenMotion`](GFUITweenMotion.md#gfuitweenmotion) | 资源定义 (`resource_definition`) | `GFUIMotionEffect` | 4 | `addons/gf/extensions/action_queue/ui_motion/gf_ui_tween_motion.gd` |
 | [`GFActionExecution`](GFActionExecution.md#gfactionexecution) | 运行时句柄 (`runtime_handle`) | `GFAsyncCompletion` | 14 | `addons/gf/extensions/action_queue/core/gf_action_execution.gd` |
 | [`GFAudioAction`](GFAudioAction.md#gfaudioaction) | 运行时句柄 (`runtime_handle`) | `GFVisualAction` | 5 | `addons/gf/extensions/action_queue/actions/gf_audio_action.gd` |
 | [`GFCallableAction`](GFCallableAction.md#gfcallableaction) | 运行时句柄 (`runtime_handle`) | `GFVisualAction` | 3 | `addons/gf/extensions/action_queue/actions/gf_callable_action.gd` |

@@ -59,7 +59,7 @@ func compile_table(
 		return _make_compile_failure(
 			&"",
 			"invalid_table_source",
-			"表来源声明为空。"
+			GFDiagnosticMessage.create("config_pipeline.the_table_source_declaration_is_empty", "表来源声明为空。")
 		)
 	var table_name: StringName = source.get_table_key()
 	var resolved_format: StringName = source.get_resolved_format()
@@ -90,7 +90,7 @@ func compile_table(
 		return _make_compile_failure(
 			&"",
 			"empty_table_name",
-			"无法确定配置表名。",
+			GFDiagnosticMessage.create("config_pipeline.could_not_determine_the_configuration_table_name", "无法确定配置表名。"),
 			source.source_path,
 			resolved_format
 		)
@@ -126,7 +126,7 @@ func compile_table(
 		return _make_compile_failure(
 			table_name,
 			"invalid_table_data",
-			"配置表数据必须是 Array[Dictionary] 或 Dictionary[String, Dictionary]。",
+			GFDiagnosticMessage.create("config_pipeline.configuration_table_data_must_be_array_or_dictionary", "配置表数据必须是 Array[Dictionary] 或 Dictionary[String, Dictionary]。"),
 			source.source_path,
 			resolved_format,
 			{
@@ -241,7 +241,7 @@ func compile_table(
 			return _make_compile_failure(
 				table_name,
 				"missing_normalized_data",
-				"校验成功但缺少规范化记录。",
+				GFDiagnosticMessage.create("config_pipeline.validation_succeeded_without_normalized_records", "校验成功但缺少规范化记录。"),
 				source.source_path,
 				resolved_format
 			)
@@ -547,7 +547,7 @@ func _validate_table_source(
 			table_name,
 			null,
 			&"",
-			"配置表来源没有 schema，已跳过结构校验。",
+			GFDiagnosticMessage.create("config_pipeline.the_configuration_table_source_has_no_schema_structure", "配置表来源没有 schema，已跳过结构校验。"),
 			{ "source": source.source_path }
 		)
 		report_builder.finalize_report(report)
@@ -783,7 +783,7 @@ func _collect_typed_header_type_row_field_names(parse_result: Dictionary, record
 	if records.is_empty():
 		return _make_typed_header_failure(
 			"missing_typed_header_type_row",
-			"启用了 typed_header_type_row，但配置表缺少类型行。",
+			GFDiagnosticMessage.create("config_pipeline.typed_header_type_row_is_enabled_but_the", "启用了 typed_header_type_row，但配置表缺少类型行。"),
 			&""
 		)
 
@@ -793,7 +793,7 @@ func _collect_typed_header_type_row_field_names(parse_result: Dictionary, record
 	if header_fields.is_empty():
 		return _make_typed_header_failure(
 			"missing_typed_header_fields",
-			"启用了 typed_header_type_row，但配置表缺少表头字段。",
+			GFDiagnosticMessage.create("config_pipeline.header.fields_required", "启用了 typed_header_type_row，但配置表缺少表头字段。"),
 			&""
 		)
 
@@ -924,7 +924,7 @@ func _parse_typed_header_column(raw_field_name: StringName) -> Dictionary:
 	if raw_text.is_empty():
 		return _make_typed_header_failure(
 			"empty_typed_header",
-			"类型化表头字段名为空。",
+			GFDiagnosticMessage.create("config_pipeline.a_typed_header_field_name_is_empty", "类型化表头字段名为空。"),
 			raw_field_name
 		)
 

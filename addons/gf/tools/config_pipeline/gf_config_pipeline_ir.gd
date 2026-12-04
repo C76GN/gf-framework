@@ -113,13 +113,13 @@ func add_table(table_ir: GFConfigPipelineTableIR) -> Dictionary:
 		return _make_add_failure(
 			&"",
 			"ir_sealed",
-			"数据库 IR 已封存，不能继续注册表。"
+			GFDiagnosticMessage.create("config_pipeline.the_database_ir_is_sealed_no_more_tables", "数据库 IR 已封存，不能继续注册表。")
 		)
 	if table_ir == null:
 		return _make_add_failure(
 			&"",
 			"invalid_table_ir",
-			"待注册的 Table IR 为空。"
+			GFDiagnosticMessage.create("config_pipeline.the_table_ir_to_register_is_empty", "待注册的 Table IR 为空。")
 		)
 	var contract: Dictionary = table_ir.validate_contract()
 	if not GFVariantData.get_option_bool(contract, "success"):
@@ -198,7 +198,7 @@ func validate_contract() -> Dictionary:
 		return _make_add_failure(
 			&"",
 			"unsealed_pipeline_ir",
-			"数据库 IR 尚未封存，不能交给 Target。"
+			GFDiagnosticMessage.create("config_pipeline.seal_the_database_ir_before_passing_it_to", "数据库 IR 尚未封存，不能交给 Target。")
 		)
 	return structure_result
 
@@ -325,7 +325,7 @@ func _validate_structure() -> Dictionary:
 			return _make_add_failure(
 				&"",
 				"invalid_table_ir",
-				"数据库 IR 包含空 Table IR。"
+				GFDiagnosticMessage.create("config_pipeline.the_database_ir_contains_an_empty_table_ir", "数据库 IR 包含空 Table IR。")
 			)
 		var table_name: StringName = table_ir.get_table_name()
 		if seen_tables.has(table_name):

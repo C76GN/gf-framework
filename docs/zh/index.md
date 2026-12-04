@@ -79,4 +79,4 @@ Extensions：
 - `GFInstaller`：项目或扩展的集中装配入口。
 - `GFNodeContext`：场景树中的局部架构上下文。
 - `GFAccessGenerator`：强类型访问器生成器。
-- `GF Workspace`：独立编辑器工作区，固定提供扩展管理、输入映射、信号诊断和诊断快照等基础页面；SaveGraph、Flow 等页面由对应可选扩展启用后贡献。
+- `GF Workspace`：独立编辑器工作区，常驻工具地图和扩展管理。输入、存储和诊断工具从资源或分组菜单打开。启用 Save、Flow 后，它们的入口也会出现在工具地图中。

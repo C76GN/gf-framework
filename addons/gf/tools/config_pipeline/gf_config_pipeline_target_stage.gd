@@ -120,7 +120,10 @@ const _ABSOLUTE_MAX_JSON_OUTPUT_BYTES: int = 256 * 1024 * 1024
 ## @schema return: Dictionary，包含 success、phase、table、ir、error_kind 和 error。
 func materialize_table(table_ir: GFConfigPipelineTableIR, options: Dictionary = {}) -> Dictionary:
 	if table_ir == null:
-		return _make_table_failure("invalid_table_ir", "待物化的 Table IR 为空。")
+		return _make_table_failure(
+			"invalid_table_ir",
+			GFDiagnosticMessage.create("config_pipeline.there_is_no_table_ir_to_materialize", "待物化的 Table IR 为空。")
+		)
 	var contract: Dictionary = table_ir.validate_contract()
 	if not GFVariantData.get_option_bool(contract, "success"):
 		return _make_table_failure(
@@ -168,7 +171,10 @@ func materialize_table(table_ir: GFConfigPipelineTableIR, options: Dictionary = 
 ## @schema return: Dictionary，包含 success、phase、database、report、ir、error_kind 和 error。ir为最终投影IR；不暴露未完成的部分投影。
 func materialize_database(compilation_ir: GFConfigPipelineIR, options: Dictionary = {}) -> Dictionary:
 	if compilation_ir == null:
-		return _make_database_failure("invalid_pipeline_ir", "待物化的数据库 IR 为空。")
+		return _make_database_failure(
+			"invalid_pipeline_ir",
+			GFDiagnosticMessage.create("config_pipeline.there_is_no_database_ir_to_materialize", "待物化的数据库 IR 为空。")
+		)
 	var contract: Dictionary = compilation_ir.validate_contract()
 	if not GFVariantData.get_option_bool(contract, "success"):
 		return _make_database_failure(
@@ -179,7 +185,10 @@ func materialize_database(compilation_ir: GFConfigPipelineIR, options: Dictionar
 	var raw_target: Variant = options.get("consumer_target")
 	if raw_target != null:
 		if not raw_target is GFConfigPipelineConsumerTarget:
-			return _make_database_failure("invalid_consumer_target", "consumer_target 必须是消费目标声明。")
+			return _make_database_failure(
+				"invalid_consumer_target",
+				GFDiagnosticMessage.create("config_pipeline.consumer_target_must_be_a_consumer_target_declaration", "consumer_target 必须是消费目标声明。")
+			)
 		var consumer_target: GFConfigPipelineConsumerTarget = raw_target
 		var projection: Dictionary = project_database(
 			compilation_ir,
@@ -193,7 +202,10 @@ func materialize_database(compilation_ir: GFConfigPipelineIR, options: Dictionar
 			)
 		var projected: Variant = projection.get("ir")
 		if not projected is GFConfigPipelineIR:
-			return _make_database_failure("consumer_projection_failed", "投影没有返回完整 IR。")
+			return _make_database_failure(
+				"consumer_projection_failed",
+				GFDiagnosticMessage.create("config_pipeline.the_projection_did_not_return_a_complete_ir", "投影没有返回完整 IR。")
+			)
 		compilation_ir = projected
 
 	var database: GFConfigDatabaseResource = GFConfigDatabaseResource.new()
@@ -217,7 +229,7 @@ func materialize_database(compilation_ir: GFConfigPipelineIR, options: Dictionar
 		if not (table_value is GFConfigTableResource):
 			return _make_database_failure(
 				"invalid_table_target",
-				"Target 没有返回 GFConfigTableResource。",
+				GFDiagnosticMessage.create("config_pipeline.the_target_did_not_return_a_gfconfigtableresource", "Target 没有返回 GFConfigTableResource。"),
 				compilation_ir,
 				database
 			)
@@ -297,7 +309,7 @@ func project_database(
 			"success"
 		)
 	):
-		return _projection_failure("投影需要封存 IR 和有效消费目标。")
+		return _projection_failure(GFDiagnosticMessage.create("config_pipeline.projection_requires_a_sealed_ir_and_a_valid", "投影需要封存 IR 和有效消费目标。"))
 	var captured: Dictionary = target.capture()
 	if not GFVariantData.get_option_bool(captured, "success"):
 		return _projection_failure(GFDiagnosticMessage.get_field(captured, "error"))
@@ -445,7 +457,7 @@ func project_database(
 			var projected_row: Dictionary = {}
 			for field: String in visible:
 				if not budget.consume_work(1, "target.project_cell"):
-					return _projection_failure("字段投影预算耗尽。")
+					return _projection_failure(GFDiagnosticMessage.create("config_pipeline.field_projection_reached_its_work_limit", "字段投影预算耗尽。"))
 				if row.has(field):
 					projected_row[field] = row[field]
 			rows.append(projected_row)
@@ -469,12 +481,12 @@ func project_database(
 			result.add_table(table),
 			"success"
 		):
-			return _projection_failure("无法建立消费目标 IR。")
+			return _projection_failure(GFDiagnosticMessage.create("config_pipeline.could_not_build_the_consumer_target_ir", "无法建立消费目标 IR。"))
 	if not GFVariantData.get_option_bool(
 		result.seal(),
 		"success"
 	):
-		return _projection_failure("消费目标 IR 无法封存。")
+		return _projection_failure(GFDiagnosticMessage.create("config_pipeline.could_not_seal_the_consumer_target_ir", "消费目标 IR 无法封存。"))
 	return {
 		"success": true,
 		"ir": result,
@@ -500,7 +512,7 @@ func project_database(
 ## @schema return: Dictionary，包含 success、data 和 error。
 func make_database_export(database: GFConfigDatabaseResource, options: Dictionary = {}) -> Dictionary:
 	if database == null:
-		return _make_export_failure("配置数据库资源为空。")
+		return _make_export_failure(GFDiagnosticMessage.create("config_pipeline.the_configuration_database_resource_is_empty", "配置数据库资源为空。"))
 
 	var state: Dictionary = _make_json_state(options)
 	var tables: Array[Dictionary] = []
@@ -953,7 +965,10 @@ func _to_json_compatible(
 		"max_depth",
 		256
 	):
-		return _fail_json_export(state, "配置数据库 JSON 导出结构超过 max_depth。")
+		return _fail_json_export(
+			state,
+			GFDiagnosticMessage.create("config_pipeline.the_configuration_database_json_structure_exceeds_max_depth", "配置数据库 JSON 导出结构超过 max_depth。")
+		)
 	if not _reserve_json_nodes(state, 1):
 		return null
 
@@ -969,7 +984,10 @@ func _to_json_compatible(
 		TYPE_FLOAT:
 			var float_value: float = value
 			if is_nan(float_value) or is_inf(float_value):
-				return _fail_json_export(state, "配置数据库 JSON 导出不支持 NaN 或 Inf。")
+				return _fail_json_export(
+					state,
+					GFDiagnosticMessage.create("config_pipeline.configuration_database_json_export_does_not_support_nan", "配置数据库 JSON 导出不支持 NaN 或 Inf。")
+				)
 			return float_value
 		TYPE_STRING:
 			var string_value: String = value
@@ -1000,7 +1018,10 @@ func _to_json_compatible(
 		TYPE_VECTOR2:
 			var vector_2: Vector2 = value
 			if not _are_finite_floats([vector_2.x, vector_2.y]):
-				return _fail_json_export(state, "配置数据库 JSON 导出不支持包含 NaN 或 Inf 的 Vector2。")
+				return _fail_json_export(
+					state,
+					GFDiagnosticMessage.create("config_pipeline.configuration_database_json_export_does_not_support_a", "配置数据库 JSON 导出不支持包含 NaN 或 Inf 的 Vector2。")
+				)
 			return _make_json_variant(
 				"Vector2",
 				[vector_2.x, vector_2.y]
@@ -1020,7 +1041,10 @@ func _to_json_compatible(
 					vector_3.z,
 				]
 			):
-				return _fail_json_export(state, "配置数据库 JSON 导出不支持包含 NaN 或 Inf 的 Vector3。")
+				return _fail_json_export(
+					state,
+					GFDiagnosticMessage.create("config_pipeline.json.vector3_nonfinite", "配置数据库 JSON 导出不支持包含 NaN 或 Inf 的 Vector3。")
+				)
 			return _make_json_variant(
 				"Vector3",
 				[
@@ -1049,7 +1073,10 @@ func _to_json_compatible(
 					color_value.a,
 				]
 			):
-				return _fail_json_export(state, "配置数据库 JSON 导出不支持包含 NaN 或 Inf 的 Color。")
+				return _fail_json_export(
+					state,
+					GFDiagnosticMessage.create("config_pipeline.json.color_nonfinite", "配置数据库 JSON 导出不支持包含 NaN 或 Inf 的 Color。")
+				)
 			return _make_json_variant(
 				"Color",
 				[
@@ -1279,7 +1306,10 @@ func _packed_float32_array_to_json(values: PackedFloat32Array, state: Dictionary
 		return result
 	for value: float in values:
 		if is_nan(value) or is_inf(value):
-			var _failed_non_finite: Variant = _fail_json_export(state, "配置数据库 JSON 导出不支持 NaN 或 Inf。")
+			var _failed_non_finite: Variant = _fail_json_export(
+				state,
+				GFDiagnosticMessage.create("config_pipeline.configuration_database_json_export_does_not_support_nan", "配置数据库 JSON 导出不支持 NaN 或 Inf。")
+			)
 			return []
 		result.append(value)
 	return result
@@ -1298,7 +1328,10 @@ func _packed_float64_array_to_json(values: PackedFloat64Array, state: Dictionary
 		return result
 	for value: float in values:
 		if is_nan(value) or is_inf(value):
-			var _failed_non_finite: Variant = _fail_json_export(state, "配置数据库 JSON 导出不支持 NaN 或 Inf。")
+			var _failed_non_finite: Variant = _fail_json_export(
+				state,
+				GFDiagnosticMessage.create("config_pipeline.configuration_database_json_export_does_not_support_nan", "配置数据库 JSON 导出不支持 NaN 或 Inf。")
+			)
 			return []
 		result.append(value)
 	return result
@@ -1354,7 +1387,10 @@ func _resolve_json_limit(
 ## [br]
 func _reserve_json_nodes(state: Dictionary, count: int) -> bool:
 	if count < 0:
-		var _invalid_count_failure: Variant = _fail_json_export(state, "配置数据库 JSON 导出节点预算计数无效。")
+		var _invalid_count_failure: Variant = _fail_json_export(
+			state,
+			GFDiagnosticMessage.create("config_pipeline.invalid_node_count_in_the_configuration_database_json", "配置数据库 JSON 导出节点预算计数无效。")
+		)
 		return false
 	var node_count: int = GFVariantData.get_option_int(state, "node_count")
 	var max_nodes: int = GFVariantData.get_option_int(
@@ -1363,7 +1399,10 @@ func _reserve_json_nodes(state: Dictionary, count: int) -> bool:
 		_DEFAULT_MAX_JSON_NODES
 	)
 	if count > max_nodes - node_count:
-		var _node_budget_failure: Variant = _fail_json_export(state, "配置数据库 JSON 导出结构超过 max_nodes。")
+		var _node_budget_failure: Variant = _fail_json_export(
+			state,
+			GFDiagnosticMessage.create("config_pipeline.the_configuration_database_json_structure_exceeds_max_nodes", "配置数据库 JSON 导出结构超过 max_nodes。")
+		)
 		return false
 	state["node_count"] = node_count + count
 	return true
@@ -1381,7 +1420,10 @@ func _reserve_json_bytes(state: Dictionary, count: int) -> bool:
 		_DEFAULT_MAX_JSON_OUTPUT_BYTES
 	)
 	if count < 0 or count > max_output_bytes - estimated_bytes:
-		var _byte_budget_failure: Variant = _fail_json_export(state, "配置数据库 JSON 导出结构超过 max_output_bytes。")
+		var _byte_budget_failure: Variant = _fail_json_export(
+			state,
+			GFDiagnosticMessage.create("config_pipeline.json.output_budget", "配置数据库 JSON 导出结构超过 max_output_bytes。")
+		)
 		return false
 	state["estimated_bytes"] = estimated_bytes + count
 	return true
@@ -1393,12 +1435,18 @@ func _reserve_json_bytes(state: Dictionary, count: int) -> bool:
 func _enter_json_container(container: Variant, state: Dictionary) -> bool:
 	var active_value: Variant = state.get("active_containers", [])
 	if not active_value is Array:
-		var _state_failure: Variant = _fail_json_export(state, "配置数据库 JSON 导出循环检测状态无效。")
+		var _state_failure: Variant = _fail_json_export(
+			state,
+			GFDiagnosticMessage.create("config_pipeline.invalid_cycle_detection_state_during_configuration_database", "配置数据库 JSON 导出循环检测状态无效。")
+		)
 		return false
 	var active_containers: Array = active_value
 	for active_container: Variant in active_containers:
 		if is_same(active_container, container):
-			var _cycle_failure: Variant = _fail_json_export(state, "配置数据库 JSON 导出不支持循环 Array/Dictionary。")
+			var _cycle_failure: Variant = _fail_json_export(
+				state,
+				GFDiagnosticMessage.create("config_pipeline.configuration_database_json_export_does_not_support_cyclic", "配置数据库 JSON 导出不支持循环 Array/Dictionary。")
+			)
 			return false
 	active_containers.append(container)
 	return true

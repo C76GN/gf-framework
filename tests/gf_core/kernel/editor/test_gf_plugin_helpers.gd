@@ -1321,7 +1321,6 @@ func test_builtin_tool_contribution_catalog_merges_valid_manifest_after_base_rec
 						"source_id": "dock.optional_fixture",
 						"path": "res://addons/gf/kernel/editor/gf_editor_workspace_dock.gd",
 						"label": "Optional Fixture",
-						"short_label": "可选",
 						"order": 90,
 					},
 				],
@@ -3796,11 +3795,31 @@ func test_workspace_draft_capacity_counts_active_opt_in_pages_and_readonly_orpha
 func test_editor_workspace_dock_groups_gf_panels() -> void:
 	var dock: Control = _new_control(GF_EDITOR_WORKSPACE_DOCK)
 	var records: Array[Dictionary] = [
-		{ "path": "res://addons/gf/standard/utilities/storage/editor/gf_storage_viewer_dock.gd", "label": "GF Storage Viewer", },
-		{ "path": "res://addons/gf/standard/input/editor/gf_input_mapping_dock.gd", "label": "GF Input Mapping", },
-		{ "path": "res://addons/gf/standard/utilities/debug/editor/gf_signal_graph_dock.gd", "label": "GF Signal Diagnostics", },
-		{ "path": "res://addons/gf/standard/utilities/debug/editor/gf_diagnostics_dock.gd", "label": "GF Diagnostics", },
-		{ "path": "res://addons/gf/kernel/editor/extension/gf_extension_manager_dock.gd", "label": "GF Extensions", },
+		{
+			"path": "res://addons/gf/standard/utilities/storage/editor/gf_storage_viewer_dock.gd",
+			"label": "GF Storage Viewer",
+			"short_label": "存储",
+		},
+		{
+			"path": "res://addons/gf/standard/input/editor/gf_input_mapping_dock.gd",
+			"label": "GF Input Mapping",
+			"short_label": "输入",
+		},
+		{
+			"path": "res://addons/gf/standard/utilities/debug/editor/gf_signal_graph_dock.gd",
+			"label": "GF Signal Diagnostics",
+			"short_label": "信号诊断",
+		},
+		{
+			"path": "res://addons/gf/standard/utilities/debug/editor/gf_diagnostics_dock.gd",
+			"label": "GF Diagnostics",
+			"short_label": "诊断",
+		},
+		{
+			"path": "res://addons/gf/kernel/editor/extension/gf_extension_manager_dock.gd",
+			"label": "GF Extensions",
+			"short_label": "扩展",
+		},
 	]
 	_call_void(
 		dock,
@@ -4145,8 +4164,8 @@ func test_editor_workspace_prefers_record_label_over_page_script_name() -> void:
 	)
 	assert_eq(
 		_call_packed_string_array(dock, &"get_page_button_titles"),
-		PackedStringArray(["保存"]),
-		"短标签应从产品化标题派生。"
+		PackedStringArray(["GF Save"]),
+		"省略简称时按钮应完整保留贡献标题。"
 	)
 
 	dock.free()

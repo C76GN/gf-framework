@@ -224,7 +224,7 @@ func to_record() -> Dictionary:
 ## @api private
 func _reconcile(assignments: Dictionary, options: Dictionary) -> Dictionary:
 	if _record.is_empty() or assignments.size() > 4096:
-		return _failure("登记簿或表数量无效。")
+		return _failure(GFDiagnosticMessage.create("config_pipeline.invalid_registry_or_table_count", "登记簿或表数量无效。"))
 	var measured: Dictionary = GFDeterministicVariantSerializer.measure_canonical(
 		assignments,
 		{
@@ -235,7 +235,7 @@ func _reconcile(assignments: Dictionary, options: Dictionary) -> Dictionary:
 		}
 	)
 	if not GFVariantData.get_option_bool(measured, "ok"):
-		return _failure("作者 ID 映射超过预算或不是原生数据。")
+		return _failure(GFDiagnosticMessage.create("config_pipeline.the_authoring_id_map_exceeds_the_work_limit", "作者 ID 映射超过预算或不是原生数据。"))
 	var option_error: String = _validate_reconciliation_options(assignments, options)
 	if not option_error.is_empty():
 		return _failure(option_error)
@@ -249,7 +249,7 @@ func _reconcile(assignments: Dictionary, options: Dictionary) -> Dictionary:
 	var changes: Array[Dictionary] = []
 	for table: Variant in assignments:
 		if not _valid_name(table) or not assignments[table] is Dictionary:
-			return _failure("作者 ID 映射必须使用合法表名和符号字典。")
+			return _failure(GFDiagnosticMessage.create("config_pipeline.the_authoring_id_map_requires_valid_table_names", "作者 ID 映射必须使用合法表名和符号字典。"))
 		var desired: Dictionary = assignments[table]
 		var entries: Dictionary = GFVariantData.get_option_dictionary(tables, table)
 		var occupied: Dictionary = {}
@@ -263,7 +263,7 @@ func _reconcile(assignments: Dictionary, options: Dictionary) -> Dictionary:
 				or desired[symbol] < 1
 				or desired[symbol] > 2147483647
 			):
-				return _failure("符号或 ID 无效；ID 必须是明确的正整数。")
+				return _failure(GFDiagnosticMessage.create("config_pipeline.invalid_symbol_or_id_an_id_must_be", "符号或 ID 无效；ID 必须是明确的正整数。"))
 			var id_text: String = str(desired[symbol])
 			if entries.has(symbol):
 				var existing: Dictionary = entries[symbol]
@@ -333,7 +333,7 @@ func _reconcile(assignments: Dictionary, options: Dictionary) -> Dictionary:
 					}
 				)
 	if from_record(candidate) == null:
-		return _failure("登记簿历史超过预算。")
+		return _failure(GFDiagnosticMessage.create("config_pipeline.registry_history_exceeds_the_work_limit", "登记簿历史超过预算。"))
 	var precedes: Callable = func(left: Dictionary, right: Dictionary) -> bool:
 		return (
 			left["table"] < right["table"]

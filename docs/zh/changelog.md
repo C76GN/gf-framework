@@ -8,6 +8,9 @@
 
 - GF 工作区集中显示工具地图与扩展管理。内置制作工具从场景、资源、视口或分组菜单打开，第三方工具可在 v5 清单中声明相同入口。场景对照支持滚动、查看原图和定位采样文件。[GF 工具地图](editor/tool-map.md)
 - 工具诊断随报告携带稳定词条键与原始参数。编辑器切换语言或覆盖译文时会保留诊断中的路径、名称、数值及项目自定义原因。[编辑器语言与文案](editor/editor-localization.md)
+- 自定义界面动效统一覆写 `binding_diagnostic()`，成功返回 `{}`，失败返回诊断记录。已有自定义效果的迁移示例见[界面动效](extensions/action-queue/ui-motion.md)。
+- 配置工作台按生产者提供的词条和参数翻译规则诊断，项目自由文字逐字显示。上下文入口可识别通过反斜杠续行声明基类的资源脚本。工作区页面省略简称时使用已解析的完整标题。
+
 
 
 - 存档槽位支持文件和内存两种后端，共用文档校验与版本迁移。Profile 后端可独立提供异步读写和基于读取版本的恢复。[槽位](extensions/save-graph/serializers-slots.md) · [Profile](extensions/save-graph/save-profile-runtime.md)

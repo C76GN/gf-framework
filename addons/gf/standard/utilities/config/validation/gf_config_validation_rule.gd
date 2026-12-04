@@ -111,7 +111,7 @@ func validate_value(value: Variant, context: Dictionary = {}) -> Dictionary:
 			report,
 			issue_context,
 			"null_value",
-			"值不允许为空。"
+			GFDiagnosticMessage.create("config_pipeline.the_value_cannot_be_empty", "值不允许为空。")
 		)
 		_finalize_report(report, context)
 		return report

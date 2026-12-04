@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFUIMotionEffect" path="addons/gf/extensions/action_queue/ui_motion/gf_ui_motion_effect.gd" module="extensions/action_queue" extends="Resource" classDigest="49d8529fb554ea6b15fb9ddbe7ba5e68ed7f7fc216691d3c36025c1eb6113a7e">
+<class name="GFUIMotionEffect" path="addons/gf/extensions/action_queue/ui_motion/gf_ui_motion_effect.gd" module="extensions/action_queue" extends="Resource" classDigest="f4e17c5956f2ad53b11c41e7b5084994b9d499b4be1c70fec423d94b7b3b39b1">
 	<description>GFUIMotionEffect: 可由项目资源实现的界面动效。配置资源共享，所有播放状态由 bind_target 返回的实例持有。</description>
 	<tags>
 		<tag name="api">public</tag>
@@ -30,27 +30,15 @@
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
-		<member kind="method" name="binding_error">
-			<signature>func binding_error(_target: Object, _inputs: Dictionary) -&gt; String:</signature>
-			<description>检查目标和输入的额外约束，无副作用。</description>
-			<tags>
-				<tag name="api">public</tag>
-				<tag name="param">_target: 绑定目标。</tag>
-				<tag name="param">_inputs: 调用方提供的输入。</tag>
-				<tag name="return">空串表示有效，其他值是诊断。</tag>
-				<tag name="schema">_inputs: Dictionary，以 StringName 映射到声明的运行时输入。</tag>
-				<tag name="since">unreleased</tag>
-			</tags>
-		</member>
 		<member kind="method" name="binding_diagnostic">
-			<signature>func binding_diagnostic(target: Object, inputs: Dictionary) -&gt; Dictionary:</signature>
-			<description>取得本次绑定检查的可展示原因。项目扩展提供的自由文字按原文保存。</description>
+			<signature>func binding_diagnostic(_target: Object, _inputs: Dictionary) -&gt; Dictionary:</signature>
+			<description>覆写此方法检查目标和输入。绑定前调用，校验期间不得修改目标。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="param">target: 待校验的目标。</tag>
-				<tag name="param">inputs: 本次播放的输入。</tag>
-				<tag name="return">成功时为空，失败时提供原文与可用的参数绑定。</tag>
-				<tag name="schema">inputs: Dictionary of project input values.</tag>
+				<tag name="param">_target: 待校验的目标。</tag>
+				<tag name="param">_inputs: 本次播放的输入。</tag>
+				<tag name="return">成功时返回空字典，失败时使用 GFDiagnosticMessage.create() 记录原因。空词条 ID 可保留项目原文。</tag>
+				<tag name="schema">_inputs: Dictionary of project input values.</tag>
 				<tag name="schema">return: Empty Dictionary or GFDiagnosticMessage record.</tag>
 				<tag name="since">unreleased</tag>
 			</tags>

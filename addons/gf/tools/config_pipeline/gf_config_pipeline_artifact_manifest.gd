@@ -413,7 +413,7 @@ func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 			_set_digest_budget_failure(
 				budget,
 				"author_input_unavailable",
-				"作者来源无法完整读取。"
+				GFDiagnosticMessage.create("config_pipeline.could_not_read_the_full_authoring_source", "作者来源无法完整读取。")
 			)
 	var registry_digest: String = ""
 	if not profile.stable_id_registry_path.is_empty() and _reserve_digest_entry(budget):
@@ -429,7 +429,7 @@ func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 			_set_digest_budget_failure(
 				budget,
 				"registry_input_unavailable",
-				"登记簿无法完整读取。"
+				GFDiagnosticMessage.create("config_pipeline.could_not_read_the_full_registry", "登记簿无法完整读取。")
 			)
 	var profile_digest: String = _sha256_input_value(
 		{ "profile": profile.describe(), "resources": resources },
@@ -480,7 +480,7 @@ func load_manifest(manifest_path: String) -> Dictionary:
 			manifest_path,
 			{},
 			ERR_INVALID_PARAMETER,
-			"manifest 路径为空。"
+			GFDiagnosticMessage.create("config_pipeline.the_manifest_path_is_empty", "manifest 路径为空。")
 		)
 	if not FileAccess.file_exists(manifest_path):
 		return _make_load_result(
@@ -561,7 +561,7 @@ func load_manifest(manifest_path: String) -> Dictionary:
 			manifest_path,
 			{},
 			ERR_INVALID_DATA,
-			"manifest 根节点必须是 Dictionary。"
+			GFDiagnosticMessage.create("config_pipeline.the_manifest_root_must_be_a_dictionary", "manifest 根节点必须是 Dictionary。")
 		)
 
 	var manifest: Dictionary = parsed_value
@@ -571,7 +571,7 @@ func load_manifest(manifest_path: String) -> Dictionary:
 			manifest_path,
 			manifest,
 			ERR_INVALID_DATA,
-			"manifest format 不匹配。"
+			GFDiagnosticMessage.create("config_pipeline.manifest_format_mismatch", "manifest format 不匹配。")
 		)
 	if GFVariantData.get_option_int(manifest, "format_version") != FORMAT_VERSION:
 		return _make_load_result(
@@ -579,7 +579,7 @@ func load_manifest(manifest_path: String) -> Dictionary:
 			manifest_path,
 			manifest,
 			ERR_INVALID_DATA,
-			"manifest format_version 不支持。"
+			GFDiagnosticMessage.create("config_pipeline.unsupported_manifest_format_version", "manifest format_version 不支持。")
 		)
 	if GFVariantData.get_option_string(manifest, _ARTIFACT_OWNER_FIELD) != _ARTIFACT_OWNER:
 		return _make_load_result(
@@ -587,7 +587,7 @@ func load_manifest(manifest_path: String) -> Dictionary:
 			manifest_path,
 			manifest,
 			ERR_UNAUTHORIZED,
-			"manifest artifact_owner 不匹配。"
+			GFDiagnosticMessage.create("config_pipeline.manifest_artifact_owner_mismatch", "manifest artifact_owner 不匹配。")
 		)
 	var has_compiler_fingerprint: bool = manifest.has("compiler_fingerprint")
 	var has_compiler_digest: bool = manifest.has("compiler_digest")
@@ -597,7 +597,7 @@ func load_manifest(manifest_path: String) -> Dictionary:
 			manifest_path,
 			manifest,
 			ERR_INVALID_DATA,
-			"manifest compiler fingerprint 字段不完整。"
+			GFDiagnosticMessage.create("config_pipeline.the_manifest_compiler_fingerprint_is_incomplete", "manifest compiler fingerprint 字段不完整。")
 		)
 	if has_compiler_fingerprint:
 		var compiler_fingerprint: Dictionary = _normalize_compiler_fingerprint(GFVariantData.get_option_dictionary(manifest, "compiler_fingerprint"))
@@ -608,7 +608,7 @@ func load_manifest(manifest_path: String) -> Dictionary:
 				manifest_path,
 				manifest,
 				ERR_INVALID_DATA,
-				"manifest compiler_digest 校验失败。"
+				GFDiagnosticMessage.create("config_pipeline.the_manifest_compiler_digest_failed_verification", "manifest compiler_digest 校验失败。")
 			)
 	var stored_digest: String = GFVariantData.get_option_string(manifest, "manifest_digest")
 	var expected_digest: String = _sha256_variant(_make_digest_projection(manifest))
@@ -618,7 +618,7 @@ func load_manifest(manifest_path: String) -> Dictionary:
 			manifest_path,
 			manifest,
 			ERR_INVALID_DATA,
-			"manifest_digest 校验失败。"
+			GFDiagnosticMessage.create("config_pipeline.manifest_digest_failed_verification", "manifest_digest 校验失败。")
 		)
 	return _make_load_result(
 		true,
@@ -903,7 +903,10 @@ func make_source_receipt_validation_report(
 	options: Dictionary = {}
 ) -> Dictionary:
 	if profile == null:
-		return _make_source_receipt_validation_failure("invalid_profile", "导表 Profile 为空，无法校验编译来源收据。")
+		return _make_source_receipt_validation_failure(
+			"invalid_profile",
+			GFDiagnosticMessage.create("config_pipeline.the_table_import_profile_is_empty_compilation_source", "导表 Profile 为空，无法校验编译来源收据。")
+		)
 	var receipt_budget_state: Dictionary = _make_digest_budget_state(options)
 	var receipt_result: Dictionary = _make_compilation_source_entries(
 		profile,
@@ -911,7 +914,10 @@ func make_source_receipt_validation_report(
 		receipt_budget_state
 	)
 	if not GFVariantData.get_option_bool(receipt_result, "available"):
-		return _make_source_receipt_validation_failure("compilation_receipt_unavailable", "构建结果没有可验证的编译来源收据。")
+		return _make_source_receipt_validation_failure(
+			"compilation_receipt_unavailable",
+			GFDiagnosticMessage.create("config_pipeline.the_build_result_has_no_verifiable_compilation_source", "构建结果没有可验证的编译来源收据。")
+		)
 	var receipt_scan_report: Dictionary = _make_digest_scan_report(receipt_budget_state)
 	if not GFVariantData.get_option_bool(receipt_scan_report, "success"):
 		return _make_source_receipt_validation_failure(
@@ -2272,7 +2278,7 @@ func _sha256_input_value(value: Variant, budget: Dictionary) -> String:
 		_set_digest_budget_failure(
 			budget,
 			"input_digest_unavailable",
-			"输入声明超出摘要预算或含有无法完整编码的值。"
+			GFDiagnosticMessage.create("config_pipeline.the_input_declaration_exceeds_the_digest_limit_or", "输入声明超出摘要预算或含有无法完整编码的值。")
 		)
 	return digest
 

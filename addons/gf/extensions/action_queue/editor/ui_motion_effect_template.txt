@@ -9,8 +9,8 @@ func written_properties() -> Array[NodePath]:
 	return [^"rotation"]
 
 
-func binding_error(target: Object, _inputs: Dictionary) -> String:
-	return "" if target is Control else "需要 Control"
+func binding_diagnostic(target: Object, _inputs: Dictionary) -> Dictionary:
+	return {} if target is Control else GFDiagnosticMessage.create("", "需要 Control")
 
 
 func bind_target(target: Object, _inputs: Dictionary) -> GFUIMotionBinding:

@@ -37,41 +37,23 @@ func written_properties() -> Array[NodePath]:
 	return []
 
 
-## 检查目标和输入的额外约束，无副作用。
-## [br]
-## @api public
-## [br]
-## @param _target: 绑定目标。
-## [br]
-## @param _inputs: 调用方提供的输入。
-## [br]
-## @schema _inputs: Dictionary，以 StringName 映射到声明的运行时输入。
-## [br]
-## @return: 空串表示有效，其他值是诊断。
-## [br]
-## @since unreleased
-func binding_error(_target: Object, _inputs: Dictionary) -> String:
-	return ""
-
-
-## 取得本次绑定检查的可展示原因。项目扩展提供的自由文字按原文保存。
+## 覆写此方法检查目标和输入。绑定前调用，校验期间不得修改目标。
 ## [br]
 ## @api public
 ## [br]
 ## @since unreleased
 ## [br]
-## @param target: 待校验的目标。
+## @param _target: 待校验的目标。
 ## [br]
-## @param inputs: 本次播放的输入。
+## @param _inputs: 本次播放的输入。
 ## [br]
-## @schema inputs: Dictionary of project input values.
+## @schema _inputs: Dictionary of project input values.
 ## [br]
-## @return 成功时为空，失败时提供原文与可用的参数绑定。
+## @return 成功时返回空字典，失败时使用 GFDiagnosticMessage.create() 记录原因。空词条 ID 可保留项目原文。
 ## [br]
 ## @schema return: Empty Dictionary or GFDiagnosticMessage record.
-func binding_diagnostic(target: Object, inputs: Dictionary) -> Dictionary:
-	var reason: String = binding_error(target, inputs)
-	return {} if reason.is_empty() else GFDiagnosticMessage.create("", reason)
+func binding_diagnostic(_target: Object, _inputs: Dictionary) -> Dictionary:
+	return {}
 
 
 ## 创建本次播放的操作。准备阶段只捕获基线，首次采样才向目标写入。
@@ -89,17 +71,3 @@ func binding_diagnostic(target: Object, inputs: Dictionary) -> Dictionary:
 ## @since unreleased
 func bind_target(_target: Object, _inputs: Dictionary) -> GFUIMotionBinding:
 	return null
-
-
-# --- 私有/辅助方法 ---
-
-## 沿实际脚本继承链检查项目是否提供自己的绑定错误回调。
-## [br]
-## @api private
-func _overrides_binding_error(builtin: Script) -> bool:
-	var current: Script = get_script()
-	while current != null and current != builtin:
-		if current.has_script_method(&"binding_error"):
-			return true
-		current = current.get_base_script()
-	return false

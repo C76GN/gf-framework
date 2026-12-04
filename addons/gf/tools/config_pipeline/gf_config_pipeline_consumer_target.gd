@@ -71,9 +71,9 @@ func capture() -> Dictionary:
 		or root_tables.is_empty()
 		or root_tables.size() > 4096
 	):
-		return _failure("消费目标需要合法 ID 及1至4096个根表。")
+		return _failure(GFDiagnosticMessage.create("config_pipeline.a_consumer_target_requires_a_valid_id_and", "消费目标需要合法 ID 及1至4096个根表。"))
 	if visible_fields.is_empty() or visible_fields.size() > 4096:
-		return _failure("消费目标需要1至4096个表的字段授权。")
+		return _failure(GFDiagnosticMessage.create("config_pipeline.a_consumer_target_requires_field_grants_for_1", "消费目标需要1至4096个表的字段授权。"))
 	var roots: PackedStringArray = []
 	for table: String in root_tables:
 		if (
@@ -94,10 +94,10 @@ func capture() -> Dictionary:
 	var field_count: int = 0
 	for key: Variant in visible_fields:
 		if not key is String:
-			return _failure("字段授权必须使用 String 表名。")
+			return _failure(GFDiagnosticMessage.create("config_pipeline.field_grants_require_string_table_names", "字段授权必须使用 String 表名。"))
 		var table_name: String = key
 		if not _valid_name(table_name):
-			return _failure("字段授权表名无效。")
+			return _failure(GFDiagnosticMessage.create("config_pipeline.a_field_grant_has_an_invalid_table_name", "字段授权表名无效。"))
 		var names: PackedStringArray = []
 		var raw: Variant = visible_fields[key]
 		if raw is PackedStringArray:
@@ -105,16 +105,16 @@ func capture() -> Dictionary:
 		elif raw is Array:
 			var values: Array = raw
 			if values.size() > 4096:
-				return _failure("每表字段数超过4096。")
+				return _failure(GFDiagnosticMessage.create("config_pipeline.the_table_exceeds_the_limit_of_4_096", "每表字段数超过4096。"))
 			for value: Variant in values:
 				if not value is String:
-					return _failure("字段名必须是 String。")
+					return _failure(GFDiagnosticMessage.create("config_pipeline.field_names_must_be_strings", "字段名必须是 String。"))
 				var captured_field_name: String = value
 				var _appended: bool = names.append(captured_field_name)
 		else:
-			return _failure("字段授权必须是 PackedStringArray 或 String 数组。")
+			return _failure(GFDiagnosticMessage.create("config_pipeline.a_field_grant_must_be_a_packedstringarray_or", "字段授权必须是 PackedStringArray 或 String 数组。"))
 		if names.is_empty() or names.size() > 4096:
-			return _failure("每表必须声明1至4096个字段。")
+			return _failure(GFDiagnosticMessage.create("config_pipeline.each_table_must_declare_1_to_4_096", "每表必须声明1至4096个字段。"))
 		var unique: Dictionary = {}
 		for field_name: String in names:
 			if not _valid_name(field_name) or unique.has(field_name):
@@ -128,7 +128,7 @@ func capture() -> Dictionary:
 			unique[field_name] = true
 		field_count += names.size()
 		if field_count > 65536:
-			return _failure("消费目标字段总数超过65536。")
+			return _failure(GFDiagnosticMessage.create("config_pipeline.the_consumer_target_exceeds_65_536_fields_in", "消费目标字段总数超过65536。"))
 		var ordered: PackedStringArray = names.duplicate()
 		ordered.sort()
 		fields[key] = ordered

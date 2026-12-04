@@ -72,7 +72,7 @@ static func merge_tables(
 			"error",
 			"invalid_base_table",
 			null,
-			"base_table 必须是 Array[Dictionary] 或 Dictionary。"
+			GFDiagnosticMessage.create("config_pipeline.validation.invalid_base_table", "base_table 必须是 Array[Dictionary] 或 Dictionary。")
 		)
 		_finalize_result(report, budget)
 		return report
@@ -82,7 +82,7 @@ static func merge_tables(
 			"error",
 			"invalid_patch_table",
 			null,
-			"patch_table 必须是 Array[Dictionary] 或 Dictionary。"
+			GFDiagnosticMessage.create("config_pipeline.validation.invalid_patch_table", "patch_table 必须是 Array[Dictionary] 或 Dictionary。")
 		)
 		_finalize_result(report, budget)
 		return report
@@ -220,7 +220,7 @@ static func _build_base_state(
 				"error",
 				"missing_base_key",
 				outer_key,
-				"基础记录缺少合并键。"
+				GFDiagnosticMessage.create("config_pipeline.validation.missing_base_key", "基础记录缺少合并键。")
 			)
 			continue
 		if records.has(key):
@@ -229,7 +229,7 @@ static func _build_base_state(
 				"error",
 				"duplicate_base_key",
 				outer_key,
-				"基础记录合并键重复。"
+				GFDiagnosticMessage.create("config_pipeline.validation.duplicate_base_key", "基础记录合并键重复。")
 			)
 			continue
 		order.append(key)
@@ -269,7 +269,7 @@ static func _apply_patch_rows(
 				"error",
 				"missing_patch_key",
 				outer_key,
-				"补丁记录缺少合并键。"
+				GFDiagnosticMessage.create("config_pipeline.validation.missing_patch_key", "补丁记录缺少合并键。")
 			)
 			continue
 		var is_delete: bool = policy.is_delete_record(
@@ -324,7 +324,7 @@ static func _apply_delete(
 			"error",
 			"delete_not_allowed",
 			row_key,
-			"当前合并策略不允许删除记录。"
+			GFDiagnosticMessage.create("config_pipeline.validation.delete_not_allowed", "当前合并策略不允许删除记录。")
 		)
 		return
 	var records: Dictionary = _get_state_dictionary(state, "records")
@@ -334,7 +334,7 @@ static func _apply_delete(
 			"warning",
 			"delete_missing_record",
 			row_key,
-			"删除标记没有命中已有记录。"
+			GFDiagnosticMessage.create("config_pipeline.validation.delete_missing_record", "删除标记没有命中已有记录。")
 		)
 		return
 	var _record_removed: bool = records.erase(key)
@@ -365,7 +365,7 @@ static func _apply_update(
 			"error",
 			"update_not_allowed",
 			row_key,
-			"当前合并策略不允许更新记录。"
+			GFDiagnosticMessage.create("config_pipeline.validation.update_not_allowed", "当前合并策略不允许更新记录。")
 		)
 		return
 	var records: Dictionary = _get_state_dictionary(state, "records")
@@ -384,7 +384,7 @@ static func _apply_update(
 			"error",
 			"merge_record_failed" if kind.is_empty() else kind,
 			row_key,
-			"合并策略拒绝更新记录。" if message.is_empty() else message,
+			GFDiagnosticMessage.create("config_pipeline.validation.merge_rejected", "合并策略拒绝更新记录。") if message.is_empty() else GFDiagnosticMessage.get_field(merged, "error"),
 			{ "source": GFVariantData.get_option_string(merged, "context") }
 		)
 		return
@@ -395,7 +395,7 @@ static func _apply_update(
 			"error",
 			"invalid_merge_record_result",
 			row_key,
-			"合并策略成功报告的 data 必须是 Dictionary。",
+			GFDiagnosticMessage.create("config_pipeline.validation.invalid_merge_data", "合并策略成功报告的 data 必须是 Dictionary。"),
 			{ "source": GFVariantData.get_option_string(merged, "context") }
 		)
 		return
@@ -421,7 +421,7 @@ static func _apply_insert(
 			"error",
 			"insert_not_allowed",
 			row_key,
-			"当前合并策略不允许插入记录。"
+			GFDiagnosticMessage.create("config_pipeline.validation.insert_not_allowed", "当前合并策略不允许插入记录。")
 		)
 		return
 	var outer_key_owners: Dictionary = _get_state_dictionary(state, "outer_key_owners")
@@ -433,7 +433,7 @@ static func _apply_insert(
 				"error",
 				"outer_key_collision",
 				row_key,
-				"外层键已属于另一条逻辑记录。"
+				GFDiagnosticMessage.create("config_pipeline.validation.outer_key_collision", "外层键已属于另一条逻辑记录。")
 			)
 			return
 	var order: Array = _get_state_array(state, "order")
@@ -534,7 +534,7 @@ static func _add_issue(
 	severity: String,
 	kind: String,
 	row_key: Variant,
-	message: String,
+	message: Variant,
 	context: Dictionary = {}
 ) -> void:
 	_CONFIG_VALIDATION_REPORT.new().add_issue(
@@ -558,7 +558,7 @@ static func _finalize_result(report: Dictionary, budget: GFConfigWorkBudget) -> 
 	report["budget_report"] = budget_report
 	if not budget.is_ok():
 		var error_kind: String = budget_report["error_kind"]
-		var error_message: String = budget_report["error"]
+		var error_message: Variant = GFDiagnosticMessage.get_field(budget_report, "error")
 		_add_issue(
 			report,
 			"error",

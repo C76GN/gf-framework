@@ -17,8 +17,7 @@
 |---|---|---|
 | 方法 | [`input_types`](#member-gfuimotioneffect-methods-input_types) | `func input_types() -> Dictionary:` |
 | 方法 | [`written_properties`](#member-gfuimotioneffect-methods-written_properties) | `func written_properties() -> Array[NodePath]:` |
-| 方法 | [`binding_error`](#member-gfuimotioneffect-methods-binding_error) | `func binding_error(_target: Object, _inputs: Dictionary) -> String:` |
-| 方法 | [`binding_diagnostic`](#member-gfuimotioneffect-methods-binding_diagnostic) | `func binding_diagnostic(target: Object, inputs: Dictionary) -> Dictionary:` |
+| 方法 | [`binding_diagnostic`](#member-gfuimotioneffect-methods-binding_diagnostic) | `func binding_diagnostic(_target: Object, _inputs: Dictionary) -> Dictionary:` |
 | 方法 | [`bind_target`](#member-gfuimotioneffect-methods-bind_target) | `func bind_target(_target: Object, _inputs: Dictionary) -> GFUIMotionBinding:` |
 
 ## 方法
@@ -57,32 +56,6 @@ func written_properties() -> Array[NodePath]:
 
 返回：相对目标的属性路径。
 
-<a id="member-gfuimotioneffect-methods-binding_error"></a>
-
-### `binding_error`
-
-- API：`public`
-- 首次版本：`unreleased`
-
-```gdscript
-func binding_error(_target: Object, _inputs: Dictionary) -> String:
-```
-
-检查目标和输入的额外约束，无副作用。
-
-参数：
-
-| 名称 | 说明 |
-|---|---|
-| `_target` | 绑定目标。 |
-| `_inputs` | 调用方提供的输入。 |
-
-返回：空串表示有效，其他值是诊断。
-
-结构：
-
-- `_inputs`: Dictionary，以 StringName 映射到声明的运行时输入。
-
 <a id="member-gfuimotioneffect-methods-binding_diagnostic"></a>
 
 ### `binding_diagnostic`
@@ -91,23 +64,23 @@ func binding_error(_target: Object, _inputs: Dictionary) -> String:
 - 首次版本：`unreleased`
 
 ```gdscript
-func binding_diagnostic(target: Object, inputs: Dictionary) -> Dictionary:
+func binding_diagnostic(_target: Object, _inputs: Dictionary) -> Dictionary:
 ```
 
-取得本次绑定检查的可展示原因。项目扩展提供的自由文字按原文保存。
+覆写此方法检查目标和输入。绑定前调用，校验期间不得修改目标。
 
 参数：
 
 | 名称 | 说明 |
 |---|---|
-| `target` | 待校验的目标。 |
-| `inputs` | 本次播放的输入。 |
+| `_target` | 待校验的目标。 |
+| `_inputs` | 本次播放的输入。 |
 
-返回：成功时为空，失败时提供原文与可用的参数绑定。
+返回：成功时返回空字典，失败时使用 GFDiagnosticMessage.create() 记录原因。空词条 ID 可保留项目原文。
 
 结构：
 
-- `inputs`: Dictionary of project input values.
+- `_inputs`: Dictionary of project input values.
 - `return`: Empty Dictionary or GFDiagnosticMessage record.
 
 <a id="member-gfuimotioneffect-methods-bind_target"></a>

@@ -71,7 +71,7 @@ func load_profile(profile_path: String, options: Dictionary = {}) -> Dictionary:
 		return _make_load_failure(
 			profile_path,
 			"missing_profile_path",
-			"导表 Profile 路径为空。",
+			GFDiagnosticMessage.create("config_pipeline.the_table_import_profile_path_is_empty", "导表 Profile 路径为空。"),
 			ERR_INVALID_PARAMETER
 		)
 	if not _is_godot_resource_path(profile_path):
@@ -128,7 +128,7 @@ func load_profile(profile_path: String, options: Dictionary = {}) -> Dictionary:
 		return _make_load_failure(
 			profile_path,
 			"invalid_pipeline_profile_resource",
-			"导表 Profile 资源必须是 GFConfigPipelineProfile。",
+			GFDiagnosticMessage.create("config_pipeline.the_table_import_profile_must_be_a_gfconfigpipelineprofile", "导表 Profile 资源必须是 GFConfigPipelineProfile。"),
 			ERR_INVALID_DATA
 		)
 

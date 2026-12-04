@@ -80,7 +80,7 @@ func read_source(source: GFConfigPipelineTableSource, options: Dictionary = {}) 
 			"",
 			"invalid_table_source",
 			ERR_INVALID_PARAMETER,
-			"表来源声明为空。"
+			GFDiagnosticMessage.create("config_pipeline.the_table_source_declaration_is_empty", "表来源声明为空。")
 		)
 	var table_name: StringName = source.get_table_key()
 	var source_path: String = source.source_path
@@ -91,7 +91,7 @@ func read_source(source: GFConfigPipelineTableSource, options: Dictionary = {}) 
 			source_path,
 			"empty_table_name",
 			ERR_INVALID_DATA,
-			"无法确定配置表名。",
+			GFDiagnosticMessage.create("config_pipeline.could_not_determine_the_configuration_table_name", "无法确定配置表名。"),
 			resolved_format
 		)
 	if source_path.is_empty():
@@ -100,7 +100,7 @@ func read_source(source: GFConfigPipelineTableSource, options: Dictionary = {}) 
 			source_path,
 			"missing_source_path",
 			ERR_FILE_NOT_FOUND,
-			"配置表来源路径为空。",
+			GFDiagnosticMessage.create("config_pipeline.the_configuration_table_source_path_is_empty", "配置表来源路径为空。"),
 			resolved_format
 		)
 	if not _is_supported_format(resolved_format):
@@ -194,7 +194,7 @@ func read_source(source: GFConfigPipelineTableSource, options: Dictionary = {}) 
 			source_path,
 			"source_read_failed",
 			ERR_FILE_CORRUPT if read_error == OK else read_error,
-			"读取配置表来源时文件发生变化或未完整读取。",
+			GFDiagnosticMessage.create("config_pipeline.the_source_changed_while_being_read_or_the", "读取配置表来源时文件发生变化或未完整读取。"),
 			resolved_format,
 			{
 				"error_code": read_error,
@@ -210,7 +210,7 @@ func read_source(source: GFConfigPipelineTableSource, options: Dictionary = {}) 
 			source_path,
 			"source_digest_failed",
 			ERR_CANT_CREATE,
-			"无法为配置表来源创建编译收据。",
+			GFDiagnosticMessage.create("config_pipeline.could_not_create_a_compilation_receipt_for_the", "无法为配置表来源创建编译收据。"),
 			resolved_format
 		)
 	var source_receipt: Dictionary = _make_source_receipt(

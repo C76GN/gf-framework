@@ -549,18 +549,6 @@ static func _collect_script_records(
 				)
 			)
 			continue
-		if record_key == "dock_records" and short_label.is_empty():
-			issues.append(
-				_make_issue(
-					"missing_short_label",
-					record_key,
-					"Dock record short_label is required.",
-					"short_label",
-					"",
-					source_id
-				)
-			)
-			continue
 		if record_key == "dock_records" and not raw_record.has("order"):
 			issues.append(
 				_make_issue(

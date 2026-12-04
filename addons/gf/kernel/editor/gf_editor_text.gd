@@ -275,7 +275,7 @@ static func present_record(record: Dictionary) -> Dictionary:
 ## [br]
 ## @layer kernel/editor
 ## [br]
-## @param owner: 静态词汇所属的目录。
+## @param owner: 静态词汇所属的目录。留空时只翻译显式诊断。
 ## [br]
 ## @param message: 原始文本。
 ## [br]
@@ -291,6 +291,8 @@ static func report(
 ) -> String:
 	if _DIAGNOSTIC_MESSAGE_SCRIPT.is_record(diagnostic) and diagnostic["message"] == message:
 		return present_diagnostic(diagnostic)
+	if owner.is_empty():
+		return message
 	_lock.lock()
 	if _language.is_empty():
 		_load_catalogs()
@@ -307,7 +309,7 @@ static func report(
 ## [br]
 ## @layer kernel/editor
 ## [br]
-## @param owner: 原文所属的框架词表。
+## @param owner: 原文所属的框架词表。可能包含项目自由文字时传入空字符串。
 ## [br]
 ## @param data: 包含消息的报告或问题。
 ## [br]

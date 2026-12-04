@@ -447,7 +447,7 @@ func _collect_enabled_extension_dock_records() -> Array[Dictionary]:
 					normalized_path,
 					_GF_VARIANT_ACCESS_SCRIPT.get_option_int(dock_counts_by_extension, extension_id)
 				),
-				"short_label": _get_extension_short_label(contribution_record),
+				"short_label": _extension_text(contribution_record, "editor_dock_short_label"),
 				"localized_label": _GF_VARIANT_ACCESS_SCRIPT.get_option_string(contribution_record, "display_name").begins_with("@gf:"),
 				"order": _GF_VARIANT_ACCESS_SCRIPT.get_option_int(
 					contribution_record,
@@ -577,22 +577,6 @@ func _get_extension_dock_label(
 		"%s %s"
 		% [extension_name, script_label]
 	)
-
-
-## 优先返回 editor_dock_short_label，否则取扩展显示名或 ID 并移除 `GF ` 前缀。
-## [br]
-## @api private
-func _get_extension_short_label(contribution_record: Dictionary) -> String:
-	var short_label: String = _extension_text(contribution_record, "editor_dock_short_label")
-	if not short_label.is_empty():
-		return short_label
-
-	var extension_name: String = _extension_text(contribution_record, "display_name")
-	if extension_name.is_empty():
-		extension_name = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(contribution_record, "extension_id")
-	if extension_name.begins_with("GF "):
-		extension_name = extension_name.substr(3)
-	return extension_name
 
 
 ## 先按 order，再按 label，最后按 path 进行升序比较。

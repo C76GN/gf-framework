@@ -84,7 +84,7 @@ static func validate_tables(
 			&"",
 			null,
 			&"",
-			"Reference validation exceeded its work budget."
+			GFDiagnosticMessage.create("config_pipeline.validation.reference_budget", "Reference validation exceeded its work budget.")
 		)
 		_finalize_report(report)
 		return report
@@ -108,7 +108,11 @@ static func validate_tables(
 				table_name,
 				null,
 				&"",
-				"缺少表数据：%s。" % String(table_name)
+				GFDiagnosticMessage.create(
+					"config_pipeline.validation.missing_table_data",
+					"缺少表数据：%s。",
+					[String(table_name)]
+				)
 			)
 			continue
 		if validate_schema:
@@ -253,7 +257,7 @@ static func _validate_schema_references(
 				schema.get_table_key(),
 				null,
 				&"",
-				"引用声明无效。"
+				GFDiagnosticMessage.create("config_pipeline.validation.invalid_reference_declaration", "引用声明无效。")
 			)
 			continue
 
@@ -267,7 +271,11 @@ static func _validate_schema_references(
 				schema.get_table_key(),
 				null,
 				&"",
-				"引用缺少目标字段：%s。" % String(reference_definition.get_reference_id())
+				GFDiagnosticMessage.create(
+					"config_pipeline.validation.missing_reference_fields",
+					"引用缺少目标字段：%s。",
+					[String(reference_definition.get_reference_id())]
+				)
 			)
 			continue
 
@@ -284,7 +292,11 @@ static func _validate_schema_references(
 				schema.get_table_key(),
 				null,
 				&"",
-				"引用目标表不存在：%s。" % String(reference_definition.target_table_name)
+				GFDiagnosticMessage.create(
+					"config_pipeline.validation.missing_reference_table",
+					"引用目标表不存在：%s。",
+					[String(reference_definition.target_table_name)]
+				)
 			)
 			continue
 
@@ -321,7 +333,11 @@ static func _validate_schema_references(
 						schema.get_table_key(),
 						_get_row_key(entry),
 						_first_field(reference_definition.source_fields),
-						"引用来源字段缺失：%s。" % String(reference_definition.get_reference_id()),
+						GFDiagnosticMessage.create(
+							"config_pipeline.validation.missing_reference_source",
+							"引用来源字段缺失：%s。",
+							[String(reference_definition.get_reference_id())]
+						),
 						{ "row_index": GFVariantData.get_option_int(entry, "row_index") }
 					)
 				continue
@@ -333,7 +349,11 @@ static func _validate_schema_references(
 					schema.get_table_key(),
 					_get_row_key(entry),
 					_first_field(reference_definition.source_fields),
-					"引用目标不存在：%s。" % String(reference_definition.get_reference_id()),
+					GFDiagnosticMessage.create(
+						"config_pipeline.validation.missing_referenced_record",
+						"引用目标不存在：%s。",
+						[String(reference_definition.get_reference_id())]
+					),
 					{ "row_index": GFVariantData.get_option_int(entry, "row_index") }
 				)
 
@@ -363,7 +383,11 @@ static func _validate_array_reference(
 				table_name,
 				row_key,
 				field_name,
-				"引用来源字段缺失：%s。" % reference_id,
+				GFDiagnosticMessage.create(
+					"config_pipeline.validation.missing_reference_source",
+					"引用来源字段缺失：%s。",
+					[reference_id]
+				),
 				{ "row_index": row_index }
 			)
 		return
@@ -376,7 +400,11 @@ static func _validate_array_reference(
 			table_name,
 			row_key,
 			field_name,
-			"数组引用来源必须为 Array：%s。" % reference_id,
+			GFDiagnosticMessage.create(
+				"config_pipeline.validation.array_reference_type",
+				"数组引用来源必须为 Array：%s。",
+				[reference_id]
+			),
 			{ "row_index": row_index }
 		)
 		return
@@ -396,8 +424,11 @@ static func _validate_array_reference(
 				table_name,
 				row_key,
 				field_name,
-				"数组引用元素类型无效：%s[%d]。"
-				% [reference_id, element_index],
+				GFDiagnosticMessage.create(
+					"config_pipeline.validation.array_reference_element",
+					"数组引用元素类型无效：%s[%d]。",
+					[reference_id, element_index]
+				),
 				context
 			)
 			continue
@@ -416,8 +447,11 @@ static func _validate_array_reference(
 				table_name,
 				row_key,
 				field_name,
-				"数组引用目标不存在：%s[%d]。"
-				% [reference_id, element_index],
+				GFDiagnosticMessage.create(
+					"config_pipeline.validation.array_reference_target",
+					"数组引用目标不存在：%s[%d]。",
+					[reference_id, element_index]
+				),
 				context
 			)
 
@@ -633,7 +667,7 @@ static func _add_issue(
 	table_name: StringName,
 	row_key: Variant,
 	field_name: StringName,
-	message: String,
+	message: Variant,
 	context: Dictionary = {}
 ) -> void:
 	GFConfigValidationReport.new().add_issue(

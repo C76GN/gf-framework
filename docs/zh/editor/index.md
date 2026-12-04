@@ -19,7 +19,7 @@ GF 的编辑器层只负责装配和生成，不承载可选扩展的运行时�
 
 - [ProjectSettings](project-settings.md)：GF 插件注册的项目设置和读取边界。
 - [编辑器语言与文案覆盖](editor-localization.md)说明如何选择个人语言、添加项目译文和查找公开文案键。
-- [GF Workspace](workspace.md)：独立工作区窗口、内置页面和 Extensions 页面。
+- [GF Workspace](workspace.md)：独立窗口、工具地图与扩展管理。
 - [菜单与脚本模板](menus-templates.md)：`工具 > GF` 菜单、脚本模板和生成入口。
 - [编辑器命令、动作与工具协议](tool-protocols.md)：`GFEditorCommand`、Action、Tool、Context、Option 和 Pick Operation。
 - [非破坏式实时调参预览](non-destructive-live-preview.md)：用临时资源副本、显式资产槽位、可取消渲染和命令会话分离预览与确认。

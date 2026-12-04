@@ -519,7 +519,7 @@ func _parse_arguments(arguments: PackedStringArray, base_options: Dictionary) ->
 			pretty_output,
 			usage_requested,
 			strict,
-			"缺少 --profile 参数。"
+			GFDiagnosticMessage.create("config_pipeline.missing_profile_argument", "缺少 --profile 参数。")
 		)
 	if not _is_supported_operation(operation):
 		return _make_parse_failure(

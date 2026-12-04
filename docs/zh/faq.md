@@ -127,4 +127,4 @@ var scene_snapshot: Dictionary = diagnostics.collect_scene_tree_snapshot(null, {
 })
 ```
 
-GF Workspace 的 Diagnostics 页面使用本地调试 profile，“复制快照”会保留路径，适合自己排查，不应未经检查直接粘贴到公开 Issue。对外前应使用 `GFReportValueCodec` 的 support 或 privacy profile 导出，或至少像上面一样让场景树采集开启 `redact_paths`；随后仍要人工检查节点名、group、日志和项目自定义诊断字段，因为这些业务文本可能包含账号、关卡代号或用户内容。只附最小复现场景、GF/Godot 版本、错误日志和受限快照，通常比复制整棵场景树更容易定位。详见 [快照与场景树诊断](standard/utilities/runtime/debug-observability/runtime-telemetry/build-diagnostics/diagnostics-commands/snapshot-scene.md)。
+从 **项目 → 工具 → GF → 诊断工具** 打开的诊断快照窗口使用本地调试 profile，“复制快照”会保留路径，适合自己排查，不应未经检查直接粘贴到公开 Issue。对外前应使用 `GFReportValueCodec` 的 support 或 privacy profile 导出，或至少像上面一样让场景树采集开启 `redact_paths`；随后仍要人工检查节点名、group、日志和项目自定义诊断字段，因为这些业务文本可能包含账号、关卡代号或用户内容。只附最小复现场景、GF/Godot 版本、错误日志和受限快照，通常比复制整棵场景树更容易定位。详见 [快照与场景树诊断](standard/utilities/runtime/debug-observability/runtime-telemetry/build-diagnostics/diagnostics-commands/snapshot-scene.md)。
