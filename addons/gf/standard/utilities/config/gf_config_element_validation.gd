@@ -160,6 +160,8 @@ func reserve(element_count: int, rule_count: int) -> bool:
 	return true
 
 
+# --- 私有/辅助方法 ---
+
 ## 保留元素规则定义错误的原文和词条。
 ## [br]
 ## @api private
