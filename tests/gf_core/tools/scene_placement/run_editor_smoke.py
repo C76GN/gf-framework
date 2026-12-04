@@ -23,6 +23,7 @@ import gf_process_supervisor as supervisor
 FIXTURES = Path("tests/gf_core/tools/scene_placement/fixtures")
 SUCCESS = "GF_SCENE_PLACEMENT_EDITOR_SMOKE_OK"
 FAILURE = "GF_SCENE_PLACEMENT_EDITOR_SMOKE_FAILED"
+XVFB_SWAP_WARNING = "WARNING: Could not set V-Sync mode, as changing V-Sync mode is not supported by the graphics driver."
 LOG_LIMIT = 4 * 1024 * 1024
 MAX_ENTRIES = 20000
 MAX_FILES = 16000
@@ -98,12 +99,9 @@ def write_project(project: Path, enabled: bool, *, review_capture: bool = False)
 	) if enabled else ""
 	if review_capture:
 		plugins = '"res://addons/ui_review_capture_smoke/plugin.cfg"'
-	# Xvfb provides Mesa EGL. Its GLX driver lacks the swap-control extensions used by Godot.
-	capture_driver = 'gl_compatibility/driver.linuxbsd="opengl3_es"\n' if review_capture else ''
 	(project / "project.godot").write_text(
 		'config_version=5\n\n[application]\nconfig/name="GF Scene Placement Smoke"\n\n'
-		'[rendering]\nrenderer/rendering_method="gl_compatibility"\n'
-		f'{capture_driver}\n'
+		'[rendering]\nrenderer/rendering_method="gl_compatibility"\n\n'
 		f"[editor_plugins]\nenabled=PackedStringArray({plugins})\n",
 		encoding="utf-8", newline="\n",
 	)
@@ -135,10 +133,22 @@ def run_phase(name: str, command: list[str], project: Path, environment: dict[st
 	combined = "\n".join((result.stdout, result.stderr, log_text))
 	if maintenance.has_godot_script_error(combined, "") or maintenance.has_gdscript_reload_warning(combined, ""):
 		issues.append("Godot reported a script error or reload warning.")
-	if any(token in combined for token in ("ERROR:", "WARNING:", FAILURE)):
+	fixture_report: dict[str, object] = {}
+	messages = [line.strip() for line in combined.splitlines() if "ERROR:" in line or "WARNING:" in line]
+	# A single frame still renders on Xvfb without GLX swap control. Keep the driver's notice
+	# in the report only when the child emitted the exact warning and its native source location.
+	if name == "review_capture" and sys.platform.startswith("linux") and XVFB_SWAP_WARNING not in log_text:
+		child_lines = (result.stdout + "\n" + result.stderr).splitlines()
+		if messages.count(XVFB_SWAP_WARNING) == 1 and any(
+			line.strip() == XVFB_SWAP_WARNING
+			and following.strip().startswith("at: set_use_vsync (platform/linuxbsd/x11/gl_manager_x11.cpp:")
+			for line, following in zip(child_lines, child_lines[1:])
+		):
+			messages.remove(XVFB_SWAP_WARNING)
+			fixture_report["graphics_driver_notice"] = XVFB_SWAP_WARNING
+	if messages or FAILURE in combined:
 		issues.append("Godot reported an error, lifecycle warning, or failed assertion.")
-		messages = dict.fromkeys(line.strip() for line in combined.splitlines() if "ERROR:" in line or "WARNING:" in line)
-		issues.extend(message[:1000] for message in list(messages)[:4])
+		issues.extend(message[:1000] for message in list(dict.fromkeys(messages))[:4])
 	# CI 可能只保留这个报告。保留首个失败断言即可定位问题，无需复制完整日志。
 	failed_assertion = next((line for line in combined.splitlines() if line.startswith(FAILURE + " ")), "")
 	if failed_assertion:
@@ -156,7 +166,6 @@ def run_phase(name: str, command: list[str], project: Path, environment: dict[st
 			issues.append("Expected exactly one smoke success marker in stdout and the required log.")
 	elif SUCCESS in combined:
 		issues.append("Smoke ran before explicit plugin activation.")
-	fixture_report: dict[str, object] = {}
 	if name == "editor" and not issues:
 		try:
 			stdout_marker = next(line for line in result.stdout.splitlines() if line.startswith(SUCCESS + " "))
