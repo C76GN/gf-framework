@@ -98,11 +98,12 @@ def write_project(project: Path, enabled: bool, *, review_capture: bool = False)
 	) if enabled else ""
 	if review_capture:
 		plugins = '"res://addons/ui_review_capture_smoke/plugin.cfg"'
-	display = '[display]\nwindow/vsync/vsync_mode=0\n\n' if review_capture else ''
+	# Xvfb provides Mesa EGL. Its GLX driver lacks the swap-control extensions used by Godot.
+	capture_driver = 'gl_compatibility/driver.linuxbsd="opengl3_es"\n' if review_capture else ''
 	(project / "project.godot").write_text(
 		'config_version=5\n\n[application]\nconfig/name="GF Scene Placement Smoke"\n\n'
-		f'{display}'
-		'[rendering]\nrenderer/rendering_method="gl_compatibility"\n\n'
+		'[rendering]\nrenderer/rendering_method="gl_compatibility"\n'
+		f'{capture_driver}\n'
 		f"[editor_plugins]\nenabled=PackedStringArray({plugins})\n",
 		encoding="utf-8", newline="\n",
 	)
