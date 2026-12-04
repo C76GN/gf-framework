@@ -63,7 +63,7 @@ GF 工作区常驻工具地图与扩展管理。地图按名称、用途和使�
 
 ## 贡献任务与资源动作
 
-内置编辑器贡献清单支持 schema 4 至 6。schema 5 加入任务与资源动作，schema 6 可为视图声明 `presentation`（`workspace`、`window` 或 `receiver`），并为动作声明 `placements`。扩展清单支持 v2 至 v5，v4 增加随包词表，v5 增加独立窗口、接收器和原生入口。[入口声明示例](tool-map.md#为项目工具指定入口)
+内置编辑器贡献清单支持 schema 4 至 6。schema 5 加入任务与资源动作，schema 6 可为视图声明 `presentation`（`workspace`、`window` 或 `receiver`），并为动作声明 `placements`。扩展使用 v5 工具贡献清单，按需声明随包词表、独立窗口、接收器和原生入口。[入口声明示例](tool-map.md#为项目工具指定入口)
 
 任务记录使用本地 `source_id`、`title`、`page_path`，可附加 `description`、`group`、字符串数组 `keywords` 和 `action_id`。目标必须是同一来源登记的常驻页面、独立工具窗口或接收器。宿主将来源 ID 加上所属模块前缀，避免不同工具重名。任务没有 `action_id` 时只打开页面；有值时调用该页面的 `run_workspace_task(action_id: String) -> Dictionary`。接收页面返回含 `ok` 和可读 `message` 的结果，也可提供机器可读的 `status`、`reason` 与业务数据。
 

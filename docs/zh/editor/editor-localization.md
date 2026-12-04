@@ -37,7 +37,7 @@ GF 提供英文和简体中文的编辑器文案。资源表、工作区、项�
 
 ```json
 {
-  "schema_version": 4,
+  "schema_version": 5,
   "extension_id": "studio.star_map",
   "editor_text_catalog_paths": ["editor/text.json"]
 }
@@ -83,5 +83,7 @@ GFDiagnosticMessage.set_field(issue, "message", diagnostic)
 ```
 
 工具词表为 `studio.star_map:missing_catalog` 提供各语言模板。编辑器使用 `GFEditorText.present_diagnostic(diagnostic)`，也可以显式传入语言。保留报告后切换语言，仍能用同一组参数重新显示。路径、项目名称和数值在产生问题时直接传入。底层原因本身带诊断记录时，可以把整条记录作为参数传给上层。来自项目规则的自由文字按字符串传入，译文只替换框架提供的模板。
+
+用 `GFDiagnosticMessage.create()` 构造记录时，整数参数会附带精确的十进制值。普通 JSON 文件与 GF 报告导出都能保留有符号 64 位数值，嵌套诊断同样适用。读取缺少精确信息的历史报告时，有歧义的那条诊断显示其原文。
 
 报告生产者与游戏运行时都可以使用 `GFDiagnosticMessage` 这一纯数据协议。编辑器语言、词表覆盖和模板选择属于 `GFEditorText`。日志和 CLI 读取原文字段，游戏内文本使用项目自己的本地化设置。

@@ -90,12 +90,14 @@ def copy_inventory(source: Path, destination: Path, expected: dict[str, str]) ->
 		raise RuntimeError("Source or captured inventory changed during smoke setup.")
 
 
-def write_project(project: Path, enabled: bool) -> None:
+def write_project(project: Path, enabled: bool, *, review_capture: bool = False) -> None:
 	"""在临时工程内写入可切换插件启用状态的项目配置。"""
 	plugins = (
 		'"res://addons/gf/tools/scene_placement/plugin.cfg", '
 		'"res://addons/scene_placement_smoke/plugin.cfg"'
 	) if enabled else ""
+	if review_capture:
+		plugins = '"res://addons/ui_review_capture_smoke/plugin.cfg"'
 	(project / "project.godot").write_text(
 		'config_version=5\n\n[application]\nconfig/name="GF Scene Placement Smoke"\n\n'
 		'[rendering]\nrenderer/rendering_method="gl_compatibility"\n\n'
@@ -136,6 +138,14 @@ def run_phase(name: str, command: list[str], project: Path, environment: dict[st
 	failed_assertion = next((line for line in combined.splitlines() if line.startswith(FAILURE + " ")), "")
 	if failed_assertion:
 		issues.append(failed_assertion[:2000])
+	if name == "review_capture":
+		marker = "GF_UI_REVIEW_CAPTURE_OK"
+		if result.stdout.count(marker) != 1 or log_text.count(marker) != 1:
+			issues.append("The editor did not confirm the captured PNG and worker metadata.")
+		for line in combined.splitlines():
+			if line.startswith("GF_UI_REVIEW_CAPTURE_FAILED "):
+				issues.append(line[:2000])
+				break
 	if name == "editor":
 		if result.stdout.count(SUCCESS) != 1 or log_text.count(SUCCESS) != 1:
 			issues.append("Expected exactly one smoke success marker in stdout and the required log.")
@@ -270,6 +280,27 @@ def main() -> int:
 					"--script", f"res://{FIXTURES.as_posix()}/save_local_input_contexts.gd",
 				], project, environment, logs)
 				phases.append(prepare)
+			if phases[-1]["ok"]:
+				review_plugin = project / "addons/ui_review_capture_smoke"
+				review_plugin.mkdir()
+				(review_plugin / "capture.gd").write_bytes(path_security.read_pinned_regular_file(
+					project / FIXTURES, "gf_ui_review_capture_smoke.gd", max_bytes=MAX_FILE_BYTES,
+				))
+				(review_plugin / "plugin.cfg").write_text(
+					'[plugin]\nname="UI Review Capture"\ndescription="Capture fixture"\nauthor="GF"\nversion="1"\nscript="capture.gd"\n', encoding="utf8",
+				)
+				write_project(project, enabled=False, review_capture=True)
+				command = [*common, "--headless", "--log-file", str(logs / "review_capture.godot.log")]
+				if sys.platform.startswith("linux"):
+					xvfb = maintenance.resolve_frozen_executable("xvfb-run", environment=environment, cwd=ROOT, platform_name="posix")
+					command = [xvfb, "-a", "-s", "-screen 0 1280x720x24", *command]
+				review_environment = dict(environment)
+				review_environment["GF_UI_REVIEW_SMOKE_EVIDENCE_DIR"] = str(logs) if keep_logs or args.rendered else ""
+				capture = run_phase("review_capture", command, project, review_environment, logs)
+				phases.append(capture)
+				if capture["ok"] and review_environment["GF_UI_REVIEW_SMOKE_EVIDENCE_DIR"]:
+					captured = path_security.read_pinned_regular_file(logs, "ui_review_worker.png", max_bytes=LOG_LIMIT)
+					report["review_worker_png"] = {"path": str(logs / "ui_review_worker.png"), "sha256": hashlib.sha256(captured).hexdigest()}
 			if phases[-1]["ok"]:
 				write_project(project, enabled=True)
 				display = "--minimized" if args.rendered else "--headless"

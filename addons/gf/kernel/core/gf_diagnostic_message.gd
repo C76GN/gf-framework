@@ -27,7 +27,7 @@ extends RefCounted
 ## [br]
 ## @return 独立的纯数据记录，message 可直接写入原始日志。
 ## [br]
-## @schema return: Dictionary with id:String, arguments:Array and message:String. A nested message uses the same record shape.
+## @schema return: Dictionary with id:String, arguments:Array and message:String. When integer arguments are present, integer_arguments maps their decimal array indices to their signed decimal values for lossless JSON transport. Nested records use the same shape.
 static func create(
 	id: String,
 	source: String,
@@ -35,9 +35,12 @@ static func create(
 ) -> Dictionary:
 	var values: Array = []
 	var stored: Array = []
+	var integer_arguments: Dictionary = {}
 	for argument: Variant in arguments:
 		if argument is NodePath or argument is StringName:
 			argument = str(argument)
+		if argument is int:
+			integer_arguments[str(stored.size())] = str(argument)
 		stored.append(argument)
 		if is_record(argument):
 			var nested: Dictionary = argument
@@ -49,11 +52,14 @@ static func create(
 		message = source % values
 	elif not id.is_empty():
 		message = source.replace("%%", "%")
-	return {
+	var diagnostic: Dictionary = {
 		"id": id,
 		"arguments": stored.duplicate(true),
 		"message": message,
 	}
+	if not integer_arguments.is_empty():
+		diagnostic["integer_arguments"] = integer_arguments
+	return diagnostic
 
 
 ## 从一组诊断导出原文，保留产生顺序与重复项。

@@ -61,5 +61,17 @@
   "project.tools.caption_b": {
     "en": "Identique",
     "fr": "Identique"
+  },
+  "project.tools.unit_id": {
+    "en": "Unit %d",
+    "zh_CN": "单位 %d"
+  },
+  "project.tools.unit_cause": {
+    "en": "Cause: %s",
+    "zh_CN": "原因：%s"
+  },
+  "project.tools.weight": {
+    "en": "Weight %.3f",
+    "zh_CN": "重量 %.3f"
   }
 }

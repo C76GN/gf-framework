@@ -82,4 +82,4 @@ static func present_diagnostic(diagnostic: Dictionary, locale: String = "") -> S
 
 结构：
 
-- `diagnostic`: Dictionary with id:String, arguments:Array and message:String. Only explicit nested records are translated.
+- `diagnostic`: Dictionary with id:String, arguments:Array and message:String. Optional integer_arguments maps argument indices to exact signed decimal values. Nested records follow the same schema.

@@ -259,11 +259,6 @@
     "zh_CN": "无法读取工具 %s 的词表 %s（%s）。",
     "source": "Cannot read editor text catalog for %s at %s (%s)."
   },
-  "editor.catalog.schema": {
-    "en": "Editor text catalogs require tool contribution schema version 4.",
-    "zh_CN": "编辑器词表需要工具贡献清单版本 4。",
-    "source": "editor text catalogs require tool contribution schema_version 4"
-  },
   "editor.command_registry.action_is_empty": {
     "en": "Action is empty.",
     "zh_CN": "动作为空。",

@@ -83,6 +83,168 @@ func test_character_arguments_survive_json_and_literal_percent_matches_the_log()
 	)
 
 
+func test_int64_diagnostics_keep_exact_values_in_nested_reports_after_json_file_round_trip() -> void:
+	var path: String = "user://gf_int64_report_%d.json" % Time.get_ticks_usec()
+	var numbers: Array[int] = [
+		9007199254740991,
+		9007199254740992,
+		9007199254740993,
+		-9007199254740993,
+		9223372036854775807,
+		-9223372036854775807 - 1,
+	]
+	for number: int in numbers:
+		var unit: Dictionary = GFDiagnosticMessage.create(
+			"project.tools.unit_id",
+			"Unit %d",
+			[number]
+		)
+		var cause: Dictionary = GFDiagnosticMessage.create(
+			"project.tools.unit_cause",
+			"Cause: %s",
+			[unit]
+		)
+		var raw: String = "Cause: Unit %d" % number
+		var translated: String = "原因：单位 %d" % number
+		assert_eq(
+			GFDiagnosticMessage.raw_text(cause),
+			raw
+		)
+		assert_eq(
+			GFEditorText.present_diagnostic(cause, "zh_CN"),
+			translated
+		)
+		for payload: String in [
+			JSON.stringify(cause),
+			JSON.stringify(
+				cause,
+				"",
+				true,
+				true
+			),
+			GFReportValueCodec.stringify_json_compatible(cause),
+		]:
+			var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+			assert_not_null(file)
+			if file == null:
+				return
+			assert_true(file.store_string(payload))
+			file.close()
+			var restored: Dictionary = GFVariantData.as_dictionary(JSON.parse_string(FileAccess.get_file_as_string(path)))
+			assert_eq(
+				GFDiagnosticMessage.raw_text(restored),
+				raw
+			)
+			assert_eq(
+				GFEditorText.present_diagnostic(restored, "en"),
+				raw
+			)
+			assert_eq(
+				GFEditorText.present_diagnostic(restored, "zh_CN"),
+				translated
+			)
+	assert_eq(
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path)),
+		OK
+	)
+
+
+func test_finite_large_float_keeps_its_translated_float_format() -> void:
+	var number: float = 1.0e18
+	var weight: Dictionary = GFDiagnosticMessage.create(
+		"project.tools.weight",
+		"Raw %.3f",
+		[number]
+	)
+	var restored: Dictionary = GFVariantData.as_dictionary(JSON.parse_string(JSON.stringify(weight)))
+	for record: Dictionary in [weight, restored]:
+		assert_eq(
+			GFEditorText.present_diagnostic(record, "en"),
+			"Weight %.3f" % number
+		)
+		assert_eq(
+			GFEditorText.present_diagnostic(record, "zh_CN"),
+			"重量 %.3f" % number
+		)
+
+
+func test_ambiguous_or_invalid_integer_preserves_affected_diagnostic_raw_text() -> void:
+	var unit: Dictionary = GFDiagnosticMessage.create(
+		"project.tools.unit_id",
+		"Unit %d",
+		[9007199254740993]
+	)
+	var raw: String = GFDiagnosticMessage.raw_text(unit)
+	var _removed: bool = unit.erase("integer_arguments")
+	var legacy: Dictionary = GFVariantData.as_dictionary(JSON.parse_string(JSON.stringify(unit)))
+	assert_eq(
+		GFEditorText.present_diagnostic(legacy, "zh_CN"),
+		raw
+	)
+	var cause: Dictionary = GFDiagnosticMessage.create(
+		"project.tools.unit_cause",
+		"Cause: %s",
+		[legacy]
+	)
+	assert_eq(
+		GFEditorText.present_diagnostic(cause, "zh_CN"),
+		"原因：" + raw
+	)
+	var exact_marker: Dictionary = {
+		"__gf_variant__": {
+			"version": 1,
+			"type": "Int64",
+			"value": "9007199254740993",
+		},
+	}
+	unit["arguments"] = [exact_marker]
+	assert_eq(
+		GFEditorText.present_diagnostic(unit, "zh_CN"),
+		"单位 9007199254740993"
+	)
+	for bad_marker: Dictionary in [
+		{
+			"__gf_variant__": {
+				"version": 1,
+				"type": "Int64",
+				"value": "9223372036854775808",
+			},
+		},
+		{
+			"__gf_variant__": {
+				"version": 1,
+				"type": "Int64",
+				"value": "-9223372036854775809",
+			},
+		},
+		{
+			"__gf_variant__": {
+				"version": 1,
+				"type": "Int64",
+				"value": "01",
+			},
+		},
+		{
+			"__gf_variant__": {
+				"version": 2,
+				"type": "Int64",
+				"value": "12",
+			},
+		},
+	]:
+		unit["arguments"] = [bad_marker]
+		assert_eq(
+			GFEditorText.present_diagnostic(unit, "zh_CN"),
+			raw
+		)
+	unit["arguments"] = [12]
+	unit["integer_arguments"] = { "0": "13" }
+	assert_eq(
+		GFEditorText.present_diagnostic(unit, "zh_CN"),
+		raw
+	)
+
+
 func test_summary_keeps_a_project_override_and_localizes_only_framework_subjects() -> void:
 	var project_report: ProjectSummary = ProjectSummary.new()
 	project_report.apply_dict(GFValidationReport.new().to_dict())

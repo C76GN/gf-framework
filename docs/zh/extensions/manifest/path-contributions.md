@@ -23,7 +23,7 @@ manifest 声明的 Installer 脚本路径必须位于扩展根目录内，避免
 
 ## 编辑器 Tool Contribution
 
-扩展在 `editor/gf_tool_contribution.json` 声明编辑器入口。schema v2 至 v5 均支持以下八类脚本路径。
+扩展在 `editor/gf_tool_contribution.json` 声明编辑器入口。清单版本为 v5，可以按需声明以下脚本路径。
 
 - `editor_action_paths`
 - `editor_dock_paths`
@@ -35,10 +35,14 @@ manifest 声明的 Installer 脚本路径必须位于扩展根目录内，避免
 - `access_generator_extension_paths`
 - `debugger_plugin_paths`
 
-schema v3 起支持 `task_records` 与 `resource_action_records`，目标页面须由同一扩展贡献。v4 还可通过 `editor_text_catalog_paths` 声明本扩展目录内的 JSON 词表。[Workspace 贡献规范](../../editor/workspace.md#贡献任务与资源动作) · [随包编辑器词表](../../editor/editor-localization.md#开发工具或扩展)
+清单支持 `task_records` 与 `resource_action_records`，目标页面须由同一扩展贡献。也可通过 `editor_text_catalog_paths` 声明本扩展目录内的 JSON 词表。[Workspace 贡献规范](../../editor/workspace.md#贡献任务与资源动作) · [随包编辑器词表](../../editor/editor-localization.md#开发工具或扩展)
 
 工具贡献路径必须位于所属扩展根目录内，并随完整 GF 插件一起分发。扩展启用后，有效路径才会进入根编辑器插件生命周期；禁用扩展时，对应编辑器贡献不会装载，导出过滤也可以排除其目录。`editor_dock_paths` 指向的页面继续使用运行时 manifest 中的 `editor_dock_order` 和 `editor_dock_short_label` 作为展示元数据。
 
 省略 `editor/gf_tool_contribution.json` 表示扩展没有工具贡献。文件存在但 schema、扩展 ID、路径边界或资源类型无效时，选择报告进入 `partial` 并隔离无效路径。运行时 manifest 图及其有效 `installer_paths` 仍可使用。工具路径统一写入编辑器贡献清单。
 
-旧版 v1 贡献清单需要升级。只声明脚本入口可使用 v2，需要工作区记录时可使用 v3，随包提供词表时可使用 v4，声明原生入口和独立工具窗口时使用 v5。
+## 升级到 v5
+
+把各扩展 `editor/gf_tool_contribution.json` 中的 `schema_version` 从 2、3 或 4 改为 5，保留 `extension_id`、脚本路径、词表路径和任务记录。其余可选字段可以省略，读取后各贡献字段都有对应数组。重新应用已启用扩展后，可在工具地图中核对原有入口。
+
+其他版本会产生清单版本错误。启用这类扩展时，编辑器将应用结果标记为 `partial`，运行时安装器和其他扩展的有效贡献仍可使用。

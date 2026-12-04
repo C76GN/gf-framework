@@ -15,6 +15,11 @@ const _MAX_SCRIPT_BYTES: int = 1024 * 1024
 ## @api private
 const _SKIP_NON_CODE: String = r"""(?:(?s:"{3}(?:\\.|(?!"{3})[^\\])*+(?:"{3}|\z)|'{3}(?:\\.|(?!'{3})[^\\])*+(?:'{3}|\z)|"(?:\\(?:\r\n|.)|[^"\\\r\n])*+"?|'(?:\\(?:\r\n|.)|[^'\\\r\n])*+'?)|#[^\r\n]*)(*SKIP)(*F)"""
 
+## 同行声明可带多个注解。引号内的括号和分号属于注解参数。
+## [br]
+## @api private
+const _ANNOTATIONS: String = r"""(?:@\w+(?:\h*\((?:[^()"'#\r\n]++|"(?:\\.|[^"\\])*+"|'(?:\\.|[^'\\])*+')*+\))?\h+)*+"""
+
 ## 一次查询最多解析的基类声明数，包括查找继承成员时访问的类。
 ## [br]
 ## @api private
@@ -28,20 +33,25 @@ const _MAX_BASES: int = 64
 ## @api private
 static var _continuation: RegEx = RegEx.create_from_string(_SKIP_NON_CODE + r"|\\\r?\n")
 
+## 成员声明可由分号分隔。行内方法、匿名函数和属性访问器的语句属于自身作用域。
+## [br]
+## @api private
+static var _statement_end: RegEx = RegEx.create_from_string(_SKIP_NON_CODE + r"|;|[\r\n]|\bfunc\b|:\h*(?:get|set)(?:\h*\([^()\r\n]*+\))?\h*:")
+
 ## 已读取到完整声明时才提取名称、脚本路径和后续具名成员。
 ## [br]
 ## @api private
-static var _target: RegEx = RegEx.create_from_string(r"""\G(?:"((?:\\.|[^"\\])*+)"|'((?:\\.|[^'\\])*+)'|(\w+))((?:\h*\.\h*\w+)*)\h*(?=[:#\r\n]|\z)""")
+static var _target: RegEx = RegEx.create_from_string(r"""\G(?:"((?:\\.|[^"\\])*+)"|'((?:\\.|[^'\\])*+)'|(\w+))((?:\h*\.\h*\w+)*)\h*(?=[:;#\r\n]|\z)""")
 
 ## 常量可直接标识类，或通过字面路径 preload 引用脚本；其他表达式仅占据声明名。
 ## [br]
 ## @api private
-static var _alias_target: RegEx = RegEx.create_from_string(r"""\G\h*(?::\h*[\w.]*\h*)?=\h*(?:preload\h*\((?:\s++|#[^\r\n]*+)*+(?:"((?:\\.|[^"\\])*+)"|'((?:\\.|[^'\\])*+)')(?:\s++|#[^\r\n]*+)*+\)|(\w+))((?:\h*\.\h*\w+)*)\h*(?=[#\r\n]|\z)""")
+static var _alias_target: RegEx = RegEx.create_from_string(r"""\G\h*(?::\h*[\w.]*\h*)?=\h*(?:preload\h*\((?:\s++|#[^\r\n]*+)*+(?:"((?:\\.|[^"\\])*+)"|'((?:\\.|[^'\\])*+)')(?:\s++|#[^\r\n]*+)*+\)|(\w+))((?:\h*\.\h*\w+)*)\h*(?=[;#\r\n]|\z)""")
 
 ## 按缩进区分类、常量与方法等成员。PCRE 在同一次搜索中跳过整段字面量和注释。
 ## [br]
 ## @api private
-static var _declaration: RegEx = RegEx.create_from_string(r"""(?m)^([ \t]*)(?:@abstract\h+)?(?:(?:class_name\h+\w+\h+)?extends\h+|class\h+(\w+)(?:\h+extends\h+|\h*(?=:))|const\h+(\w+)\b|((?:static\h+)?(?:func|var|enum|signal)\b|@))|""" + _SKIP_NON_CODE)
+static var _declaration: RegEx = RegEx.create_from_string(r"(?m)(?:^([ \t]*)|\G;\h*)" + _ANNOTATIONS + r"""(?:(?:class_name\h+\w+(?:\h*;\h*|\h+))?extends\h+|class\h+(\w+)(?:\h+extends\h+|\h*(?=:))|const\h+(\w+)\b|((?:static\h+)?(?:func|var|enum|signal|pass)\b|@))|""" + _SKIP_NON_CODE)
 
 ## 注册类与脚本路径只使用编辑器已有的索引。
 ## [br]
@@ -229,12 +239,23 @@ func _index_script(
 	var owner: int = root
 	var block_indent: int = -1
 	var cursor: int = 0
+	var has_separators: bool = source.contains(";")
+	var next_statement_indent: int = -1
 	while cursor < source.length():
+		if has_separators and next_statement_indent >= 0:
+			var separator: RegExMatch = _statement_end.search(source, cursor)
+			if separator != null and separator.get_string() == ";":
+				cursor = separator.get_start()
+			else:
+				next_statement_indent = -1
 		var declaration: RegExMatch = _declaration.search(source, cursor)
 		if declaration == null:
 			break
 		cursor = declaration.get_end()
-		var indent: int = declaration.get_string(1).length()
+		var indent: int = declaration.get_string(1).length() if declaration.get_start(1) >= 0 else next_statement_indent
+		next_statement_indent = -1
+		if indent < 0:
+			continue
 		if block_indent >= 0 and indent > block_indent:
 			continue
 		block_indent = -1
@@ -242,10 +263,13 @@ func _index_script(
 			owner = _scopes[owner]._outer
 		if declaration.get_start(4) >= 0:
 			block_indent = indent
+			if not declaration.get_string(4).ends_with("func"):
+				next_statement_indent = indent
 			continue
 		var member_name: String = declaration.get_string(2)
 		var is_alias: bool = declaration.get_start(3) >= 0
 		var entry_id: int = owner
+		next_statement_indent = indent
 		if is_alias or not member_name.is_empty():
 			if is_alias:
 				member_name = declaration.get_string(3)
@@ -263,6 +287,7 @@ func _index_script(
 				block_indent = indent
 			else:
 				owner = entry_id
+				next_statement_indent += 1
 		var pattern: RegEx = _alias_target if is_alias else _target
 		var target: RegExMatch = pattern.search(source, cursor)
 		if target != null:

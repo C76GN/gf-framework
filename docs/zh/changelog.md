@@ -16,7 +16,7 @@
 - 存档槽位支持文件和内存两种后端，共用文档校验与版本迁移。Profile 后端可独立提供异步读写和基于读取版本的恢复。[槽位](extensions/save-graph/serializers-slots.md) · [Profile](extensions/save-graph/save-profile-runtime.md)
 - 任务新增 `apply_event(event_id, amount)`，供回放或其他事件源直接提交整数进度。[任务进度](extensions/domain/quest-progress.md)
 
-- GF 编辑器的内置工具、Inspector、工作区和扩展面板提供中英文文案。外部 GF 工具也可用 v4 贡献清单分发自己的译文。项目可逐键覆盖，恢复项目设置后会回到 GF 和已启用工具提供的默认文案。[编辑器语言与文案覆盖](editor/editor-localization.md)
+- GF 编辑器的内置工具、Inspector、工作区和扩展面板提供中英文文案。外部 GF 工具可用 v5 贡献清单分发自己的译文。项目可逐键覆盖，恢复项目设置后会回到 GF 和已启用工具提供的默认文案。[编辑器语言与文案覆盖](editor/editor-localization.md)
 
 - 资源属性编辑器支持字符串枚举和具名整数位标志。资源表可一次为多行勾选或清除指定标志，保留每行的其他位，并可整批撤销。[多选属性编辑](editor/resource-table-editor.md#多选属性编辑)
 
@@ -43,6 +43,8 @@
 - 2D 空间画布可从指定视图计算滚轮缩放目标，供项目累积滚轮输入并驱动缩放动画。
 
 ### 🐛 Bug 修复 (Fixed)
+
+- 场景对照和实播可以从独立项目启动。资源动作识别同行注解、分号和同文件的继承别名。诊断报告经 JSON 保存后仍能精确呈现有符号 64 位整数。
 
 - 输入上下文等资源通过同文件内部类间接继承时，文件系统与素材浏览器现在都能识别并打开对应工具。菜单查询按词法作用域读取声明，保留项目脚本的执行时机。[GF 工具地图](editor/tool-map.md)
 - 手动跳过默认等待原动作及其子执行停写。允许动作并存时，可在该次调用传入 `SkipPolicy.ADVANCE_IMMEDIATELY`。退场保留的页面会关闭打开的子窗口和菜单，把输入交给当前页。[手动跳过](extensions/action-queue/queue-streams.md#队列控制) · [退场页面](extensions/action-queue/ui-motion.md)
@@ -82,6 +84,8 @@
 
 ### 🔧 API 变动说明 (API Changes)
 
+- 扩展的 `editor/gf_tool_contribution.json` 统一使用 v5。省略的路径和任务记录均返回空数组，v2、v3 和 v4 将产生版本错误。[工具贡献格式](extensions/manifest/path-contributions.md)
+
 - 动作每次执行都返回可查询的 `GFActionExecution`。队列默认等待完成，可显式将已启动的动作交给所有者并继续。每步可独立设置超时、时钟与恢复策略。异步批次分别用 `ALL`、`ANY`、`EACH` 表达全部成功、首个成功和收集全部结果。用 `from_inputs()` 提交完整集合，动态登记后调用 `seal()`。通过 `await batch.wait()` 读取本轮报告。[动作编排](extensions/action-queue/visual-actions/enqueue-fire-and-forget.md)
 - 诊断报告统一使用 `privacy` 表示严格脱敏。项目用 `GFReportDeliveryGrant` 指定接收方和用途。日志批次、会话记录和离线支持报告在实际交付时检查授权。[支持报告与授权](standard/utilities/runtime/debug-observability/support-notifications/support-report.md)
 - 事件调试支持一次修改指定字段。UI 路由按本次最终模式推导焦点与取消行为。网络包可独立覆盖通道的传输模式，脏字段可分别声明同步范围和优先级。[事件调试](kernel/messaging/events/dispatch-diagnostics.md) · [模态面板](standard/utilities/runtime/settings-ui-scene/ui-stack-routing/ui-stack-modal/modal-protocol.md) · [网络通道](extensions/network-turnbased/network-transport/channels-rate-limit.md) · [同步字段](extensions/network-turnbased/network-sync-coordinator.md)
@@ -98,6 +102,8 @@
 - `GFSpatialCanvas2D` 新增 `resolve_wheel_zoom_target()`，返回输入路由结果和受画布约束的缩放目标。
 
 ### 📘 升级指南 (Migration Guide)
+
+- 将已有扩展工具贡献清单的 `schema_version` 从 2、3 或 4 改为 5，保留已有合法字段，再重新应用已启用的扩展。[升级到 v5](extensions/manifest/path-contributions.md#升级到-v5)
 
 - 工作区内置页面使用 `.open` 任务 ID。原先收藏过旧入口的作者可在工具地图重新收藏。
 

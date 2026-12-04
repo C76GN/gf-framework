@@ -20,6 +20,11 @@ extends RefCounted
 ## @api private
 const _DIAGNOSTIC_MESSAGE_SCRIPT = preload("res://addons/gf/kernel/core/gf_diagnostic_message.gd")
 
+## 与正式报告导出共用严格的 JSON 整数恢复规则。
+## [br]
+## @api private
+const _REPORT_CODEC = preload("res://addons/gf/kernel/core/gf_report_value_codec.gd")
+
 ## 从纯内核读取报告中的类型化字段。
 ## [br]
 ## @api private
@@ -136,7 +141,7 @@ static func get_language() -> String:
 ## [br]
 ## @param diagnostic: GFDiagnosticMessage.create() 生成的记录，可来自同一操作的 JSON 报告。
 ## [br]
-## @schema diagnostic: Dictionary with id:String, arguments:Array and message:String. Only explicit nested records are translated.
+## @schema diagnostic: Dictionary with id:String, arguments:Array and message:String. Optional integer_arguments maps argument indices to exact signed decimal values. Nested records follow the same schema.
 ## [br]
 ## @param locale: 指定语言，留空使用编辑器偏好。
 ## [br]
@@ -660,19 +665,35 @@ static func _render_diagnostic(
 	if translated.is_empty():
 		return raw
 	var arguments: Array = diagnostic["arguments"]
+	var metadata: Variant = diagnostic.get("integer_arguments", {})
+	if not metadata is Dictionary:
+		return raw
+	var integers: Dictionary = metadata
 	var values: Array = []
-	for argument: Variant in arguments:
-		if _DIAGNOSTIC_MESSAGE_SCRIPT.is_record(argument):
-			var nested: Dictionary = argument
-			values.append(
-				_render_diagnostic(
-					nested,
-					locale,
-					depth + 1
-				)
+	for position: int in range(arguments.size()):
+		var argument: Variant = arguments[position]
+		var slot: String = str(position)
+		if integers.has(slot):
+			argument = _confirmed_integer(
+				argument,
+				integers[slot]
 			)
-		else:
-			values.append(argument)
+		elif _DIAGNOSTIC_MESSAGE_SCRIPT.is_record(argument):
+			var nested: Dictionary = argument
+			argument = _render_diagnostic(
+				nested,
+				locale,
+				depth + 1
+			)
+		elif argument is Dictionary:
+			argument = _REPORT_CODEC.restore_json_integer(argument)
+		elif argument is float:
+			var number: float = argument
+			if not is_finite(number):
+				return raw
+		if argument == null:
+			return raw
+		values.append(argument)
 	var signature: PackedStringArray = _signature(translated, _format)
 	var index: int = 0
 	for field: String in signature:
@@ -681,6 +702,10 @@ static func _render_diagnostic(
 		if index >= values.size():
 			return raw
 		var value: Variant = values[index]
+		if value is float and field != "f":
+			var number: float = value
+			if number == floorf(number) and _REPORT_CODEC.restore_json_integer(number) == null:
+				return raw
 		match field:
 			"*", "d", "o", "f", "x", "X":
 				if not (value is int or value is float):
@@ -727,3 +752,18 @@ static func _render_diagnostic(
 	if index != values.size():
 		return raw
 	return translated if signature.is_empty() else translated % values
+
+
+## 核对十进制副本与实际传输参数，拒绝过期或格式错误的数值记录。
+## [br]
+## @api private
+static func _confirmed_integer(argument: Variant, decimal: Variant) -> Variant:
+	if not decimal is String or argument is String:
+		return null
+	var restored: Variant = _REPORT_CODEC.restore_json_integer(decimal)
+	if not restored is int:
+		return null
+	var exact: int = restored
+	if argument is float:
+		return exact if argument == float(exact) else null
+	return exact if _REPORT_CODEC.restore_json_integer(argument) == exact else null

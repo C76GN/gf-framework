@@ -14,6 +14,9 @@ func _initialize() -> void:
 		"single",
 		"continued",
 		"crlf",
+		"semicolon",
+		"tool_inline",
+		"statement_tail",
 		"plain_resource",
 	]:
 		if not _save_continued_sample(form):
@@ -29,11 +32,19 @@ func _save_sample(kind: String) -> bool:
 		return false
 	var expected: bool = kind == "context"
 	var base: String = "GFInputContext" if expected else "Resource"
+	var parent: FileAccess = FileAccess.open(
+		directory.path_join("parent.gd"),
+		FileAccess.WRITE
+	)
+	if parent == null or not parent.store_string("@tool\nextends %s\n" % base):
+		return false
+	parent.close()
 	var types: FileAccess = FileAccess.open(
 		directory.path_join("context_types.gd"),
 		FileAccess.WRITE
 	)
-	if types == null or not types.store_string("@tool\nextends RefCounted\n\nclass ReviewBaseContext extends %s:\n\tpass\n\nclass ReviewDerivedContext extends ReviewBaseContext:\n\tpass\n" % base):
+	var family: String = '@tool\nextends RefCounted; const Parent = preload("parent.gd")\n\nclass ReviewBaseContext extends Parent:\n\tpass\n\nclass ReviewDerivedContext extends ReviewBaseContext:\n\tpass\n'
+	if types == null or not types.store_string(family):
 		return false
 	types.close()
 	var script_path: String = directory.path_join("context.gd")
@@ -44,15 +55,21 @@ func _save_sample(kind: String) -> bool:
 	return _save_checked(
 		script_path,
 		"res://input_sample_%s" % kind,
-		["tres"],
+		["tres", "res"],
 		expected
 	)
 
 
 func _save_continued_sample(form: String) -> bool:
-	var source: String = "@tool\n# The next declaration is outside this comment. \\\nextends \\\n    GFInputContext\n"
+	var source: String = "# The next declaration is outside this comment. \\\n@tool extends \\\n    GFInputContext; const VALUE = 1\n"
 	if form == "single":
 		source = "@tool\nextends GFInputContext\n"
+	elif form == "semicolon":
+		source = "extends GFInputContext;\n"
+	elif form == "tool_inline":
+		source = "@tool extends GFInputContext\n"
+	elif form == "statement_tail":
+		source = "extends GFInputContext; const VALUE = 1\n"
 	elif form == "plain_resource":
 		source = "@tool\nextends \\\n    Resource\nconst EXAMPLE = \"\"\"\nextends \\\n    GFInputContext\n\"\"\"\n"
 	elif form == "crlf":

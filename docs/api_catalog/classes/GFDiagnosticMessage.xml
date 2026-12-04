@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFDiagnosticMessage" path="addons/gf/kernel/core/gf_diagnostic_message.gd" module="kernel" extends="RefCounted" classDigest="963648e402638706ba46c3bed0723a98db7435895f38cb7ceb8666987364b712">
+<class name="GFDiagnosticMessage" path="addons/gf/kernel/core/gf_diagnostic_message.gd" module="kernel" extends="RefCounted" classDigest="32aec440052a4da01ce1845ee3b2522a4f9d54e219fa56c175be38b34b2f452e">
 	<description>一条可跨进程传递的 GF 诊断。生成者同时记录稳定标识、原始参数与供日志或 CLI 使用的消息。</description>
 	<tags>
 		<tag name="api">public</tag>
@@ -21,7 +21,7 @@
 				<tag name="param">arguments: 按模板顺序提供标量。子原因可显式传入另一条诊断记录。</tag>
 				<tag name="return">独立的纯数据记录，message 可直接写入原始日志。</tag>
 				<tag name="schema">arguments: Array of format arguments. Nested GFDiagnosticMessage records retain their own id, arguments and message.</tag>
-				<tag name="schema">return: Dictionary with id:String, arguments:Array and message:String. A nested message uses the same record shape.</tag>
+				<tag name="schema">return: Dictionary with id:String, arguments:Array and message:String. When integer arguments are present, integer_arguments maps their decimal array indices to their signed decimal values for lossless JSON transport. Nested records use the same shape.</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>

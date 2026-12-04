@@ -7033,36 +7033,25 @@ def _maintenance_self_test_body() -> dict[str, Any]:
 		),
 		"Legacy tool contribution schema versions must fail closed instead of entering a compatibility path.",
 	)
-	compatible_tool_contribution_record = dict(valid_tool_contribution_record)
-	compatible_tool_contribution_record["data"] = {
-		"schema_version": 2,
-		"extension_id": "gf.fixture",
-	}
-	record_result(
-		"dependency_boundary_preserves_tool_contribution_v2",
-		not audit_bundled_tool_contributions([compatible_tool_contribution_record]),
-		"Schema 2 remains supported when workspace fields are absent.",
-	)
-	compatible_tool_contribution_record["data"]["task_records"] = []
-	record_result(
-		"dependency_boundary_keeps_tool_contribution_v2_closed",
-		issue_exists(audit_bundled_tool_contributions([compatible_tool_contribution_record]), "unsupported_tool_contribution_field"),
-		"Workspace fields require schema 3 even when empty.",
-	)
+	for version in (2, 3, 4):
+		retired = {**valid_tool_contribution_record, "data": {"schema_version": version, "extension_id": "gf.fixture"}}
+		record_result(
+			f"dependency_boundary_rejects_retired_tool_contribution_v{version}",
+			issue_exists(audit_bundled_tool_contributions([retired]), "unsupported_tool_contribution_schema_version"),
+			"Every extension tool contribution uses the current schema, including a declaration with no paths.",
+		)
 	catalog_record = {
 		**valid_tool_contribution_record,
 		"root_path": "tests/gf_core/kernel/editor/fixtures/star_map_tool",
 		"extension_id": "studio.star_map",
-		"data": {"extension_id": "studio.star_map", "schema_version": 4, "editor_text_catalog_paths": ["editor/text.json"]},
+		"data": {"extension_id": "studio.star_map", "schema_version": GF_TOOL_CONTRIBUTION_SCHEMA_VERSION, "editor_text_catalog_paths": ["editor/text.json"]},
 	}
 	record_result(
 		"tool_catalog_accepts_owned_json",
 		not audit_bundled_tool_contributions([catalog_record]),
-		"Tool contribution v4 accepts the external star map catalog.",
+		"The current tool contribution schema accepts the external star map catalog.",
 	)
 	for case, change, expected_issue in (
-		("v2", {"schema_version": 2}, "unsupported_tool_contribution_field"),
-		("v3", {"schema_version": 3}, "unsupported_tool_contribution_field"),
 		("outside_root", {"editor_text_catalog_paths": ["../editor_text_override.json"]}, "tool_contribution_path_escape"),
 		("wrong_type", {"editor_text_catalog_paths": ["editor/page.gd"]}, "invalid_editor_text_catalog_path"),
 	):

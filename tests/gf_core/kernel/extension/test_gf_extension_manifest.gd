@@ -3176,21 +3176,12 @@ func test_extension_settings_collects_editor_tool_contribution_paths() -> void:
 	)
 
 
-func test_editor_text_catalogs_require_v4_and_keep_legacy_return_shapes() -> void:
+func test_current_tool_schema_accepts_bundled_catalogs_and_optional_records() -> void:
 	var declaration: Dictionary = {
+		"schema_version": 5,
 		"extension_id": "studio.star_map",
 		"editor_text_catalog_paths": ["editor/text.json"],
 	}
-	for version: int in [2, 3]:
-		declaration["schema_version"] = version
-		var legacy: Dictionary = GF_EXTENSION_TOOL_CONTRIBUTION_SCRIPT.parse_dictionary(declaration)
-		assert_false(GF_VARIANT_ACCESS.get_option_bool(legacy, "ok"))
-		var old_manifest: Dictionary = declaration.duplicate()
-		var _removed: bool = old_manifest.erase("editor_text_catalog_paths")
-		var parsed: Dictionary = GF_EXTENSION_TOOL_CONTRIBUTION_SCRIPT.parse_dictionary(old_manifest)
-		assert_true(GF_VARIANT_ACCESS.get_option_bool(parsed, "ok"))
-		assert_false(GF_VARIANT_ACCESS.get_option_dictionary(parsed, "data").has("editor_text_catalog_paths"))
-	declaration["schema_version"] = 4
 	var current: Dictionary = GF_EXTENSION_TOOL_CONTRIBUTION_SCRIPT.parse_dictionary(declaration)
 	assert_true(GF_VARIANT_ACCESS.get_option_bool(current, "ok"))
 	var data: Dictionary = GF_VARIANT_ACCESS.get_option_dictionary(current, "data")
@@ -3235,24 +3226,12 @@ func test_extension_tool_contribution_schema_normalizes_valid_paths() -> void:
 		)
 
 
-func test_extension_tool_contribution_return_shape_preserves_v2_and_normalizes_v3_records() -> void:
+func test_extension_tool_contribution_normalizes_optional_records() -> void:
 	var source_data: Dictionary = {
-		"schema_version": 2,
+		"schema_version": 5,
 		"extension_id": "author.feature",
 		"editor_dock_paths": ["editor/page.gd"],
 	}
-	var legacy: Dictionary = GF_EXTENSION_TOOL_CONTRIBUTION_SCRIPT.parse_dictionary(source_data)
-	var legacy_data: Dictionary = GF_VARIANT_ACCESS.get_option_dictionary(legacy, "data")
-	assert_true(GF_VARIANT_ACCESS.get_option_bool(legacy, "ok"))
-	assert_false(
-		legacy_data.has("task_records"),
-		"v2 结果不新增任务数组。"
-	)
-	assert_false(
-		legacy_data.has("resource_action_records"),
-		"v2 结果不新增资源动作数组。"
-	)
-	source_data["schema_version"] = 3
 	var empty: Dictionary = GF_EXTENSION_TOOL_CONTRIBUTION_SCRIPT.parse_dictionary(source_data)
 	var empty_data: Dictionary = GF_VARIANT_ACCESS.get_option_dictionary(empty, "data")
 	assert_true(empty_data.get("task_records") is Array)
@@ -3316,14 +3295,6 @@ func test_extension_tool_contribution_return_shape_preserves_v2_and_normalizes_v
 			},
 		]
 	)
-	source_data["schema_version"] = 2
-	assert_false(
-		GF_VARIANT_ACCESS.get_option_bool(
-			GF_EXTENSION_TOOL_CONTRIBUTION_SCRIPT.parse_dictionary(source_data),
-			"ok"
-		)
-	)
-	source_data["schema_version"] = 3
 	source_data["task_records"] = [
 		{
 			"source_id": "open",
@@ -3671,7 +3642,7 @@ func test_extension_selection_discovery_refreshes_when_tool_contribution_file_ch
 	)
 
 
-func test_invalid_tool_contribution_is_public_partial_status() -> void:
+func test_retired_tool_contribution_is_public_partial_status() -> void:
 	var root_path: String = "res://tests/gf_core/tmp_invalid_tool_contribution_status"
 	var extension_dir: String = root_path.path_join("feature")
 	var editor_dir: String = extension_dir.path_join("editor")
@@ -3696,7 +3667,7 @@ func test_invalid_tool_contribution_is_public_partial_status() -> void:
 	var _make_valid_dir_result: Error = DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(valid_editor_dir))
 	_write_text_file(
 		contribution_path,
-		JSON.stringify({ "schema_version": GF_EXTENSION_TOOL_CONTRIBUTION_SCRIPT.SCHEMA_VERSION + 1, "extension_id": "author.partial", })
+		JSON.stringify({ "schema_version": 4, "extension_id": "author.partial", })
 	)
 	_write_text_file(installer_path, "extends RefCounted\n")
 	_write_text_file(valid_action_path, "extends RefCounted\n")

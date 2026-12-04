@@ -1381,8 +1381,6 @@ func _verify_local_input_menus(
 		false
 	) as LineEdit
 	var filesystem: EditorFileSystem = EditorInterface.get_resource_filesystem()
-	var input_path: String = "res://input_sample_context.tres"
-	var plain_path: String = "res://input_sample_plain.tres"
 	var input_page: String = "res://addons/gf/standard/input/editor/gf_input_mapping_dock.gd"
 	var title: String = GFEditorText.text("editor.tool_map.open_input")
 	var old_search: String = search.text
@@ -1413,6 +1411,9 @@ func _verify_local_input_menus(
 			"single",
 			"continued",
 			"crlf",
+			"semicolon",
+			"tool_inline",
+			"statement_tail",
 			"plain_resource",
 		]:
 			for extension: String in ["tres", "res"]:
@@ -1435,10 +1436,13 @@ func _verify_local_input_menus(
 					"Input action missing for " + sample_path
 				):
 					return false
+		var sample_format: String = "tres" if attempt == 0 else "res"
+		var input_path: String = "res://input_sample_context." + sample_format
+		var plain_path: String = "res://input_sample_plain." + sample_format
+		var continued_path: String = "res://input_sample_continued." + sample_format
 		for location: String in ["filesystem", "asset_browser"]:
 			if not await _wait_fresh(plugin, page):
 				return false
-			var continued_path: String = "res://input_sample_continued.tres" if attempt == 0 else "res://input_sample_continued.res"
 			for path: String in [
 				plain_path,
 				input_path,

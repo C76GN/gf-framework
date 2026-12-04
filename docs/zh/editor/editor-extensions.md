@@ -46,7 +46,7 @@ var preload_scene_paths: PackedStringArray = []
 
 ## 扩展贡献
 
-GF 内置扩展或外部扩展的编辑器增强由各自的 `editor/gf_tool_contribution.json` 声明。schema v2 至 v5 均支持以下八类脚本路径。
+GF 内置扩展或外部扩展的编辑器增强由各自的 `editor/gf_tool_contribution.json` 声明。清单版本为 v5，可以按需声明以下脚本路径。
 
 - `editor_action_paths`：GF 菜单动作，也可贡献脚本模板记录。
 - `editor_dock_paths`：GF 工作区页面。
@@ -58,11 +58,11 @@ GF 内置扩展或外部扩展的编辑器增强由各自的 `editor/gf_tool_con
 - `access_generator_extension_paths`：访问器生成扩展。
 - `debugger_plugin_paths`：`EditorDebuggerPlugin`。
 
-schema v3 起可声明 `task_records` 与 `resource_action_records`，用于贡献工作区任务和资源动作。其字段与路由约束见 [Workspace 贡献规范](workspace.md#贡献任务与资源动作)。已有 v2 和 v3 清单可以继续使用。
+可声明 `task_records` 与 `resource_action_records`，用于贡献工作区任务和资源动作。其字段与路由约束见 [Workspace 贡献规范](workspace.md#贡献任务与资源动作)。旧清单按[升级到 v5](../extensions/manifest/path-contributions.md#升级到-v5)迁移。
 
-schema v4 还可声明 `editor_text_catalog_paths`。数组中的 JSON 文件随所属扩展启用或停用，工具默认译文支持项目逐键覆盖和恢复。见[开发工具或扩展](editor-localization.md#开发工具或扩展)。
+可通过清单声明 `editor_text_catalog_paths`。数组中的 JSON 文件随所属扩展启用或停用，工具默认译文支持项目逐键覆盖和恢复。见[开发工具或扩展](editor-localization.md#开发工具或扩展)。
 
-以上八类路径都不允许写入运行时 `gf_extension.json`。运行时 manifest 继续持有 `installer_paths`；工作区页面的 `editor_dock_order` 和 `editor_dock_short_label` 也继续作为 manifest 展示元数据，与 tool contribution 中的 `editor_dock_paths` 配合使用。
+以上工具贡献路径统一写入编辑器清单。运行时 `gf_extension.json` 持有 `installer_paths`，也通过 `editor_dock_order` 和 `editor_dock_short_label` 为 `editor_dock_paths` 声明的工作区页面提供展示元数据。
 
 核心插件只按启用状态装载这些入口，不在 `kernel` 中硬编码标准库或可选扩展脚本。Debugger 插件会在标准库记录之后追加、按路径去重，并与根插件生命周期一起注册和移除。这样可选扩展被禁用或删除时，核心和标准库仍应可加载；标准库增强存在与否也不会改变 `kernel` 的源码依赖边界。
 

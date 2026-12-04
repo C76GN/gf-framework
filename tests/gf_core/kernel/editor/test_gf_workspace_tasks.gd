@@ -579,7 +579,10 @@ func test_resource_actions_follow_the_root_script_without_executing_it() -> void
 	var class_file: FileAccess = FileAccess.open(classes_path, FileAccess.WRITE)
 	var declarations: String = "\n".join(
 		[
-			"extends RefCounted",
+			'extends RefCounted; const Example = "; const SemicolonBase = Resource"; const SemicolonBase = preload("res://addons/gf/extensions/flow/resources/gf_flow_graph.gd")',
+			"class SemicolonLeaf extends SemicolonBase: pass",
+			'var details: Dictionary = {"name": get("script")}; const DictionaryBase = SemicolonBase',
+			"class DictionaryLeaf extends DictionaryBase: pass",
 			"class GraphBase extends GFFlowGraph: pass",
 			"class GraphBranch extends GraphBase: pass",
 			"class GraphFamily:",
@@ -607,6 +610,8 @@ func test_resource_actions_follow_the_root_script_without_executing_it() -> void
 			"\t\tconst GraphBranch = Resource",
 			"\t\tpass",
 			"\tclass NoMethodShadow extends GraphBranch: pass",
+			"\tfunc local_alias() -> void: pass; const SemicolonBase = Resource",
+			"\tclass NoInlineMethodShadow extends SemicolonBase: pass",
 			"class QualifiedLeaf extends InheritedFamily.LocalBase: pass",
 			"static func _static_init() -> void:",
 			"\tFileAccess.open(\"%s\", FileAccess.WRITE).close()" % marker,
@@ -617,6 +622,9 @@ func test_resource_actions_follow_the_root_script_without_executing_it() -> void
 	created.append(classes_path)
 	var members: Dictionary[String, bool] = {
 		"GraphBase": true,
+		"SemicolonLeaf": true,
+		"DictionaryLeaf": true,
+		"AliasFamily.NoInlineMethodShadow": true,
 		"GraphBranch": true,
 		"GraphFamily.Holder.Leaf": true,
 		"OtherFamily.Leaf": false,
@@ -995,16 +1003,27 @@ func test_resource_actions_require_finite_native_types_and_selection_budget() ->
 	)
 
 
-func test_extension_v2_is_preserved_and_v3_is_closed() -> void:
+func test_extension_tool_contribution_accepts_only_the_current_schema() -> void:
 	var data: Dictionary = {
-		"schema_version": 2,
 		"extension_id": "author.fixture",
 		"editor_dock_paths": [_PAGE_PATH],
 	}
-	assert_true(_ok(_EXTENSION_SCRIPT.parse_dictionary(data)))
+	for version: Variant in [
+		2,
+		3,
+		4,
+		6,
+		5.5,
+		"5",
+		true,
+	]:
+		data["schema_version"] = version
+		assert_false(
+			_ok(_EXTENSION_SCRIPT.parse_dictionary(data)),
+			str(version)
+		)
+	data["schema_version"] = 5
 	data["task_records"] = [_local_task()]
-	assert_false(_ok(_EXTENSION_SCRIPT.parse_dictionary(data)))
-	data["schema_version"] = 3
 	assert_true(_ok(_EXTENSION_SCRIPT.parse_dictionary(data)))
 	data["arbitrary_loader"] = "script.gd"
 	assert_false(_ok(_EXTENSION_SCRIPT.parse_dictionary(data)))
@@ -1127,7 +1146,7 @@ func _make_budget_manifest(index: int, target_size: int) -> GFExtensionManifest:
 		OK
 	)
 	var data: Dictionary = {
-		"schema_version": 3,
+		"schema_version": 5,
 		"extension_id": manifest.id,
 		"editor_dock_paths": ["editor/page.gd"],
 		"task_records": [

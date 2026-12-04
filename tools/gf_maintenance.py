@@ -11542,14 +11542,7 @@ def audit_bundled_tool_contributions(records: list[dict[str, Any]]) -> list[dict
 
 		raw_schema_version = data.get("schema_version")
 		schema_version = exact_integral_number(raw_schema_version)
-		allowed_fields = GF_TOOL_CONTRIBUTION_ALLOWED_FIELDS
-		if schema_version not in {3, 4, 5}:
-			allowed_fields = allowed_fields - {"task_records", "resource_action_records"}
-		if schema_version != 5:
-			allowed_fields = allowed_fields - {"editor_window_paths", "editor_receiver_paths"}
-		if schema_version not in {4, 5}:
-			allowed_fields = allowed_fields - {"editor_text_catalog_paths"}
-		for field_name in sorted(set(data) - allowed_fields):
+		for field_name in sorted(set(data) - GF_TOOL_CONTRIBUTION_ALLOWED_FIELDS):
 			issues.append(make_boundary_issue(
 				"unsupported_tool_contribution_field",
 				path,
@@ -11557,11 +11550,11 @@ def audit_bundled_tool_contributions(records: list[dict[str, Any]]) -> list[dict
 				field=field_name,
 				extension_id=record["extension_id"],
 			))
-		if schema_version not in {2, 3, 4, GF_TOOL_CONTRIBUTION_SCHEMA_VERSION}:
+		if schema_version != GF_TOOL_CONTRIBUTION_SCHEMA_VERSION:
 			issues.append(make_boundary_issue(
 				"unsupported_tool_contribution_schema_version",
 				path,
-				"Tool contribution schema_version must be 2, 3, 4, or 5.",
+				f"Tool contribution schema_version must be {GF_TOOL_CONTRIBUTION_SCHEMA_VERSION}.",
 				field="schema_version",
 				expected_value=GF_TOOL_CONTRIBUTION_SCHEMA_VERSION,
 				actual_value=data.get("schema_version"),
@@ -11606,8 +11599,7 @@ def audit_bundled_tool_contributions(records: list[dict[str, Any]]) -> list[dict
 					field_name,
 					raw_path,
 				))
-		if schema_version in {3, 4, 5}:
-			issues.extend(audit_workspace_contribution_records(record))
+		issues.extend(audit_workspace_contribution_records(record))
 	return issues
 
 
@@ -11631,9 +11623,9 @@ def audit_workspace_contribution_records(record: dict[str, Any]) -> list[dict[st
 			if resolved in roles and roles[resolved] != field:
 				issues.append(make_boundary_issue("invalid_workspace_contribution_record", record["path"], "A tool view has multiple presentations.", field=field, extension_id=record["extension_id"]))
 			roles[resolved] = field
-	placed = exact_integral_number(data.get("schema_version")) == 5
 	identities: set[str] = set()
-	common = {"owner_package_id", "source_id", "title", "description", "keywords", "group", "page_path", "action_id"}
+	text_fields = {"owner_package_id", "source_id", "title", "description", "group", "page_path", "action_id"}
+	common = text_fields | {"keywords", "placements"}
 	resource_types = {"Resource", "PackedScene", "Texture2D", "AudioStream", "Font", "Material", "Mesh", "Script"}
 	for family in ("task_records", "resource_action_records"):
 		values = data.get(family, [])
@@ -11641,11 +11633,7 @@ def audit_workspace_contribution_records(record: dict[str, Any]) -> list[dict[st
 		if not isinstance(values, list) or len(values) > 1024:
 			errors.append("Workspace records must be an array of at most 1024 objects.")
 			values = []
-		allowed = common | ({"resource_types", "max_selection"} if family == "resource_action_records" else set())
-		if placed:
-			allowed = allowed | {"placements"}
-			if family == "resource_action_records":
-				allowed = allowed | {"resource_classes"}
+		allowed = common | ({"resource_types", "resource_classes", "max_selection"} if family == "resource_action_records" else set())
 		for value in values:
 			if not isinstance(value, dict) or set(value) - allowed:
 				errors.append("Workspace record contains unsupported fields or is not an object.")
@@ -11661,7 +11649,6 @@ def audit_workspace_contribution_records(record: dict[str, Any]) -> list[dict[st
 			classes = value.get("resource_classes", [])
 			if not isinstance(classes, list) or len(classes) > 16 or any(not isinstance(item, str) or len(item) > 128 or not item.isidentifier() for item in classes) or len(set(classes)) != len(classes):
 				errors.append("Invalid resource script classes.")
-			text_fields = common - {"keywords"}
 			if any(key in value and (not isinstance(value[key], str) or len(value[key]) > 4096) for key in text_fields):
 				errors.append("Workspace text fields must be bounded strings.")
 				continue
