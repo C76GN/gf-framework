@@ -396,14 +396,14 @@ static func _load_catalogs() -> void:
 		)
 	for key: Variant in overrides:
 		if key is String and not entries.has(key):
-			var name: String = key
-			if name.contains(":") and GFExtensionIdValidator.is_valid_extension_id(name.get_slice(":", 0)):
+			var catalog_key: String = key
+			if catalog_key.contains(":") and GFExtensionIdValidator.is_valid_extension_id(catalog_key.get_slice(":", 0)):
 				continue
 			var added: Variant = overrides[key]
 			if added is Dictionary:
 				var record: Dictionary = added
 				_register(
-					str(key),
+					catalog_key,
 					record,
 					null,
 					_format

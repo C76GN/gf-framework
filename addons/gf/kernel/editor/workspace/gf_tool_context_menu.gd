@@ -24,6 +24,8 @@ func _init(placement: String, host: RefCounted) -> void:
 	_host = host
 
 
+# --- Godot 回调方法 ---
+
 func _popup_menu(paths: PackedStringArray) -> void:
 	if _host == null or paths.is_empty():
 		return

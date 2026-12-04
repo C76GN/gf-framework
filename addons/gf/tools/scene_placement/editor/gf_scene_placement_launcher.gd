@@ -118,7 +118,7 @@ func receive_workspace_resources(action_id: String, paths: PackedStringArray) ->
 ## [br]
 ## @api framework_internal
 ## [br]
-## @layer tools/editor
+## @layer tools/scene_placement
 ## [br]
 ## @param action_id: open_panel 表示显示原生侧栏。
 ## [br]

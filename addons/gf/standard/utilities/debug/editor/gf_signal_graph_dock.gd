@@ -326,7 +326,7 @@ func get_debug_snapshot() -> Dictionary:
 ## [br]
 ## @api framework_internal
 ## [br]
-## @layer standard/editor
+## @layer standard/utilities/debug/editor
 ## [br]
 ## @param root: 本次执行时的编辑场景根，空值清除旧场景。
 func set_editor_scene_source(root: Node) -> void:

@@ -313,7 +313,7 @@ func _exit_tree() -> void:
 ## [br]
 ## @api framework_internal
 ## [br]
-## @layer tools/editor
+## @layer tools/ui_review
 ## [br]
 ## @param action_id: compare 对照选中的场景。
 ## [br]

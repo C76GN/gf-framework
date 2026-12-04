@@ -279,7 +279,7 @@ func _check_asset_workbench() -> void:
 		"Cannot create the isolated test-owned Catalog output directory."
 	):
 		return
-	if not _press_browser_button("新建共享目录"):
+	if not _press_browser_button("asset_browser.new_shared_catalog"):
 		return
 	var dialog: EditorFileDialog = null
 	for child: Node in _asset_workbench.get_children():
@@ -347,7 +347,7 @@ func _check_asset_workbench() -> void:
 		"Seeding the live shared Catalog must mark its actual editor draft dirty."
 	):
 		return
-	if not _press_browser_button("保存共享目录"):
+	if not _press_browser_button("asset_browser.save_shared_catalog"):
 		return
 	var saved_seed: Resource = ResourceLoader.load(
 		"res://tests/gf_core/generated_asset_browser/shared.tres",
@@ -403,7 +403,7 @@ func _check_asset_workbench() -> void:
 		"Freshly loaded Catalog and Entry instance methods must execute in the editor."
 	):
 		return
-	if not _press_browser_button("打开共享目录"):
+	if not _press_browser_button("asset_browser.open_shared_catalog"):
 		return
 	if not _require(
 		dialog.visible and dialog.file_mode == EditorFileDialog.FILE_MODE_OPEN_FILE,
@@ -455,14 +455,14 @@ func _check_asset_workbench() -> void:
 		return
 	var tags: LineEdit = tags_value
 	tags.text = "smoke, scene"
-	if not _press_browser_button("应用到所选"):
+	if not _press_browser_button("asset_browser.apply_to_selection"):
 		return
 	if not _require(
 		_asset_workbench.has_unsaved_workspace_changes(),
 		"Unsaved shared Catalog edits must request Workspace retention."
 	):
 		return
-	if not _press_browser_button("保存共享目录"):
+	if not _press_browser_button("asset_browser.save_shared_catalog"):
 		return
 	if not _require(
 		not _asset_workbench.has_unsaved_workspace_changes(),
@@ -511,7 +511,7 @@ func _check_asset_workbench() -> void:
 		catalog_history != _history,
 		"Shared Catalog edits entered the current scene history."
 	)
-	if not _press_browser_button("刷新"):
+	if not _press_browser_button("asset_browser.refresh"):
 		return
 	var _catalog_undone: bool = catalog_history.undo()
 	_record_asset_lifecycle(
@@ -592,7 +592,7 @@ func _check_asset_workbench() -> void:
 		await get_tree().process_frame
 	if _finished:
 		return
-	if not _select_browser_path(grid, _BROWSER_MATERIAL) or not _press_browser_button("表格编辑"):
+	if not _select_browser_path(grid, _BROWSER_MATERIAL) or not _press_browser_button("asset_browser.edit_in_table"):
 		return
 	var table: GFResourceTableEditor = null
 	for candidate: Node in _asset_workbench.find_children(
@@ -622,7 +622,7 @@ func _check_asset_workbench() -> void:
 		"The selected source resource did not accept an undoable table edit."
 	):
 		return
-	if not _press_browser_button("保存表格中的源资源"):
+	if not _press_browser_button("asset_browser.save_source_resources_in_the_table"):
 		return
 	var saved_material: Resource = ResourceLoader.load(
 		_BROWSER_MATERIAL,
@@ -654,13 +654,13 @@ func _check_asset_workbench() -> void:
 		"The revoke case requires an unsaved source edit."
 	):
 		return
-	if not _press_browser_button("新建共享目录"):
+	if not _press_browser_button("asset_browser.new_shared_catalog"):
 		return
 	dialog.hide()
 	var catalog_digest: String = FileAccess.get_sha256("res://tests/gf_core/generated_asset_browser/reopened.tres")
 	_results["asset_browser_project_source_catalog_table_and_receiver"] = true
 	_asset_workbench.set_editor_context(null)
-	if not _press_browser_button("保存表格中的源资源"):
+	if not _press_browser_button("asset_browser.save_source_resources_in_the_table"):
 		return
 	var after_revoke_value: Resource = ResourceLoader.load(
 		_BROWSER_MATERIAL,
@@ -686,7 +686,7 @@ func _check_asset_workbench() -> void:
 		),
 		"A late Catalog callback revived a revoked asset page."
 	)
-	if not _press_browser_button("保存共享目录"):
+	if not _press_browser_button("asset_browser.save_shared_catalog"):
 		return
 	_record_asset_lifecycle(
 		FileAccess.get_sha256("res://tests/gf_core/generated_asset_browser/reopened.tres") == catalog_digest,
@@ -775,7 +775,8 @@ func _record_asset_lifecycle(condition: bool, failure: String) -> void:
 		var _appended: bool = _asset_lifecycle_failures.append(failure)
 
 
-func _press_browser_button(caption: String) -> bool:
+func _press_browser_button(text_key: String) -> bool:
+	var caption: String = GFEditorText.text(text_key)
 	for candidate: Node in _asset_workbench.find_children(
 		"*",
 		"Button",
@@ -1744,8 +1745,8 @@ func _check_confirmation_failure_feedback() -> bool:
 	if status_node is Label:
 		var status: Label = status_node
 		if not _require(
-			status.text.contains("未能创建场景实例")
-			and status.text.contains("工具脚本")
+			status.text.contains(GFEditorText.text("scene_placement.could_not_create_a_scene_instance"))
+			and status.text.contains(GFEditorText.text("scene_placement.check_the_source_scene_and_its_tool_scripts"))
 			and status.text.contains("creation_failed"),
 			"Failed confirmation did not show its cause, suggested check, and diagnostic reason: " + status.text
 		):

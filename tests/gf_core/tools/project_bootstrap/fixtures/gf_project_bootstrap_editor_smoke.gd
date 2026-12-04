@@ -701,8 +701,9 @@ func _exercise_recovery_dock(failure_report: Dictionary) -> void:
 	)
 	preview.pressed.emit()
 	create_button.pressed.emit()
+	var recovery_instruction: String = GFEditorText.text("project_bootstrap.review_and_recovery_required_preserve_the_files_and")
 	_check(
-		details.text == preserved_text and details.text.contains("需要检查并恢复"),
+		details.text == preserved_text and details.text.contains(recovery_instruction),
 		"Queued callbacks must preserve recovery instructions."
 	)
 	_check(

@@ -375,8 +375,14 @@ func _verify_extension_reference_session(plugin: EditorPlugin, workspace: Contro
 	var dock: _EXTENSION_DOCK_SCRIPT = page
 	dock._set_all_enabled(true)
 	dock._on_extension_toggled(false, "gf.action_queue")
-	var scan: Button = _find_button_text(dock, "扫描引用")
-	var cancel: Button = _find_button_text(dock, "取消扫描")
+	var scan: Button = _find_button_text(
+		dock,
+		GFEditorText.text("editor.extension_manager.scan_references")
+	)
+	var cancel: Button = _find_button_text(
+		dock,
+		GFEditorText.text("editor.extension_manager.cancel_scan")
+	)
 	if not _check(
 		scan != null
 		and cancel != null
@@ -411,7 +417,7 @@ func _verify_extension_reference_session(plugin: EditorPlugin, workspace: Contro
 	if not _check(
 		not samples.is_empty()
 		and dock._usage_task != null
-		and dock._status_label.text.contains("进行中")
+		and dock._status_label.text.contains(dock._format_usage_progress(samples[0]))
 		and dock._usage_report.is_empty(),
 		"Native frames did not expose real audit progress before completion."
 	):
@@ -424,7 +430,7 @@ func _verify_extension_reference_session(plugin: EditorPlugin, workspace: Contro
 		and dock._usage_report.is_empty()
 		and cancel.disabled
 		and not scan.disabled
-		and dock._status_label.text.contains("已取消"),
+		and dock._status_label.text.contains(GFEditorText.text("editor.extension_manager.reference_audit_canceled_no_results_were_published_you")),
 		"Cancelling a native scan published a report or prevented rescan."
 	):
 		return false
@@ -439,6 +445,10 @@ func _verify_extension_reference_session(plugin: EditorPlugin, workspace: Contro
 			if samples.size() < 12:
 				samples.append(progress)
 		await plugin.get_tree().process_frame
+	var reference_count: int = GFVariantData.get_option_int(dock._usage_report, "reference_count")
+	var complete_status: String = GFEditorText.text("editor.extension_manager.reference_scan_complete_no_direct_references_to_disabled")
+	if reference_count > 0:
+		complete_status = GFEditorText.text("editor.extension_manager.reference_scan_complete_found_disabled_extension_references") % reference_count
 	var evidence_found: bool = false
 	for value: Variant in GFVariantData.get_option_array(dock._usage_report, "weak_references"):
 		if value is Dictionary:
@@ -451,7 +461,7 @@ func _verify_extension_reference_session(plugin: EditorPlugin, workspace: Contro
 		and not GFVariantData.get_option_bool(dock._usage_report, "partial_scan")
 		and evidence_found
 		and phases.size() >= 2
-		and dock._status_label.text.contains("扫描完成")
+		and dock._status_label.text.contains(complete_status)
 		and FileAccess.get_sha256("res://project.godot") == settings_digest,
 		"Native rescan did not finish with real fixture evidence and unchanged saved settings."
 	):

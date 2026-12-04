@@ -403,7 +403,7 @@ func get_last_report() -> Dictionary:
 ## [br]
 ## @api framework_internal
 ## [br]
-## @layer standard/editor
+## @layer standard/input
 ## [br]
 ## @param action_id: open_context 负责打开输入上下文。
 ## [br]
