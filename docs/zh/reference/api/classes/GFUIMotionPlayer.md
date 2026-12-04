@@ -31,6 +31,7 @@
 | 方法 | [`get_duration_seconds`](#member-gfuimotionplayer-methods-get_duration_seconds) | `func get_duration_seconds() -> float:` |
 | 方法 | [`get_time_seconds`](#member-gfuimotionplayer-methods-get_time_seconds) | `func get_time_seconds() -> float:` |
 | 方法 | [`get_diagnostic`](#member-gfuimotionplayer-methods-get_diagnostic) | `func get_diagnostic() -> String:` |
+| 方法 | [`get_diagnostic_record`](#member-gfuimotionplayer-methods-get_diagnostic_record) | `func get_diagnostic_record() -> Dictionary:` |
 | 方法 | [`get_track_intervals`](#member-gfuimotionplayer-methods-get_track_intervals) | `func get_track_intervals() -> Array[Dictionary]:` |
 
 ## 信号
@@ -311,6 +312,25 @@ func get_diagnostic() -> String:
 取得最近一次准备错误以定位轨道和输入。
 
 返回：成功时为空。
+
+<a id="member-gfuimotionplayer-methods-get_diagnostic_record"></a>
+
+### `get_diagnostic_record`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func get_diagnostic_record() -> Dictionary:
+```
+
+读取最近一次播放失败的参数绑定，调用方可在不同语言下重复展示。
+
+返回：有参数绑定时为独立记录。
+
+结构：
+
+- `return`: Empty Dictionary or GFDiagnosticMessage record.
 
 <a id="member-gfuimotionplayer-methods-get_track_intervals"></a>
 

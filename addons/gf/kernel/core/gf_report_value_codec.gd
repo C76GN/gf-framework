@@ -383,6 +383,63 @@ static func make_collection_summary(value: Variant, options: Dictionary = {}) ->
 	}
 
 
+# --- 框架内部方法 ---
+
+## 从精确的原生整数、JSON 安全整数、规范十进制文本或报告的 Int64 标记恢复有符号 64 位整数。
+## [br]
+## @api framework_internal
+## [br]
+## @layer kernel/core
+## [br]
+## @param value: 已知应表示整数的报告参数。
+## [br]
+## @schema value: Variant containing an int, a safe integral JSON number, canonical decimal text, or a typed Int64 marker.
+## [br]
+## @return 精确整数，格式错误、溢出或裸 JSON 数值存在歧义时返回 null。
+## [br]
+## @schema return: Variant containing int or null.
+static func restore_json_integer(value: Variant) -> Variant:
+	if value is int:
+		return value
+	if value is float:
+		var number: float = value
+		if not is_finite(number) or absf(number) > float(_JSON_SAFE_INTEGER_MAX):
+			return null
+		if number == floorf(number):
+			return int(number)
+		return null
+	if value is Dictionary:
+		var wrapper: Dictionary = value
+		if not _has_reserved_variant_marker_shape(wrapper):
+			return null
+		var marker: Dictionary = wrapper[_VARIANT_MARKER_KEY]
+		var version: Variant = marker.get("version")
+		if typeof(version) not in [TYPE_INT, TYPE_FLOAT] or version != _VARIANT_SCHEMA_VERSION:
+			return null
+		if marker.size() != 3 or marker.get("type") != "Int64":
+			return null
+		value = marker.get("value")
+	if not value is String:
+		return null
+	var decimal: String = value
+	if decimal.length() > 20 or not decimal.is_valid_int():
+		return null
+	var magnitude: String = decimal.trim_prefix("-")
+	var limit: String = "9223372036854775808" if decimal.begins_with("-") else "9223372036854775807"
+	if (
+		magnitude.length() > limit.length()
+		or (
+			magnitude.length() == limit.length()
+			and magnitude > limit
+		)
+	):
+		return null
+	var result: int = decimal.to_int()
+	if str(result) == decimal:
+		return result
+	return null
+
+
 # --- 私有/辅助方法 ---
 
 ## 先消耗深度、节点和工作字节预算，再递归清洗值；对象句柄脱敏、循环及截断使用 marker，字典键冲突风险转为条目列表。

@@ -257,7 +257,7 @@ func generate_with_report(
 			output_path,
 			_GENERATED_ARTIFACT_REPORT_SCRIPT.STATUS_FAILED,
 			ERR_INVALID_DATA,
-			GFVariantData.get_option_string(
+			GFDiagnosticMessage.get_field(
 				source_result,
 				"error",
 				"访问器 schema 不完整。"
@@ -300,22 +300,34 @@ func build_source_with_report(
 	provider_accessor: String = DEFAULT_PROVIDER_ACCESSOR,
 	options: Dictionary = {}
 ) -> Dictionary:
-	var issues: PackedStringArray = PackedStringArray()
+	var issues: Array[String] = []
+	var bindings: Dictionary = {}
 	var emitted_schema_count: int = 0
 	for schema_index: int in range(schemas.size()):
 		var table_name: String = _get_schema_table_name(schemas[schema_index])
 		if table_name.is_empty():
-			var _issue_appended: bool = issues.append("Schema %d 缺少非空 table_name/table_key。" % schema_index)
+			GFDiagnosticMessage.append_record(
+				issues,
+				bindings,
+				GFDiagnosticMessage.create(
+					"config_pipeline.schema_needs_a_nonempty_table_name_or_table",
+					"Schema %d 缺少非空 table_name/table_key。",
+					[schema_index]
+				)
+			)
 			continue
 		emitted_schema_count += 1
 	var generation_options: Dictionary = _normalize_generation_options(options)
 	var records: Array[Dictionary] = _collect_schema_records(schemas, generation_options)
 	var emitter: _STRUCTURED_ACCESS_EMITTER_SCRIPT = _STRUCTURED_ACCESS_EMITTER_SCRIPT.new()
 	var preparation: Dictionary = emitter.prepare(records, options)
-	for issue: String in GFVariantData.get_option_packed_string_array(preparation, "issues"):
-		var _structured_issue_appended: bool = issues.append(issue)
+	var prior_count: int = issues.size()
+	var other_bindings: Dictionary = GFVariantData.get_option_dictionary(preparation, "issues_diagnostics")
+	for index: String in other_bindings:
+		bindings[str(prior_count + int(index))] = other_bindings[index]
+	issues.append_array(GFVariantData.get_option_packed_string_array(preparation, "issues"))
 	var success: bool = issues.is_empty()
-	return {
+	var result: Dictionary = {
 		"success": success,
 		"source": (
 			_emit_source(
@@ -331,9 +343,21 @@ func build_source_with_report(
 		"input_schema_count": schemas.size(),
 		"emitted_schema_count": emitted_schema_count,
 		"skipped_schema_count": schemas.size() - emitted_schema_count,
-		"issues": issues,
+		"issues_diagnostics": bindings,
+		"issues": PackedStringArray(issues),
 		"error": "" if success else "; ".join(issues),
 	}
+	if (
+		not success
+		and issues.size() == 1
+		and bindings.has("0")
+	):
+		GFDiagnosticMessage.set_field(
+			result,
+			"error",
+			bindings["0"]
+		)
+	return result
 
 
 ## 根据 schema 列表生成访问器源码。
@@ -638,6 +662,7 @@ func _with_generation_counts(report: Dictionary, source_result: Dictionary) -> D
 	result["emitted_schema_count"] = GFVariantData.get_option_int(source_result, "emitted_schema_count")
 	result["skipped_schema_count"] = GFVariantData.get_option_int(source_result, "skipped_schema_count")
 	result["issues"] = GFVariantData.get_option_packed_string_array(source_result, "issues")
+	result["issues_diagnostics"] = GFVariantData.get_option_dictionary(source_result, "issues_diagnostics").duplicate(true)
 	return result
 
 

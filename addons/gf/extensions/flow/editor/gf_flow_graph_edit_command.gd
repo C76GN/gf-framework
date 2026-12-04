@@ -281,7 +281,7 @@ static func create_selection_paste(
 	graph: GFFlowGraph,
 	selection_package: Dictionary,
 	offset: Vector2 = Vector2(30, 30),
-	action_name: String = "粘贴 Flow 节点"
+	action_name: String = GFEditorText.text("flow.paste_flow_nodes")
 ) -> GFFlowGraphEditCommand:
 	var model: GFFlowGraphEditorModel = GFFlowGraphEditorModel.new()
 	var plan: Dictionary = model.build_selection_paste_plan(
@@ -397,7 +397,7 @@ static func create_template_insertion(
 			"start_node_id": copied.node_id if set_as_start else &"",
 		},
 		Vector2.ZERO,
-		"添加 Flow 节点模板"
+		GFEditorText.text("flow.add_flow_node_template")
 	)
 
 
@@ -458,7 +458,7 @@ static func create_connection_edit(
 				"new_value": candidate.connections,
 			},
 		],
-		"删除 Flow 连接" if remove else "添加 Flow 连接"
+		GFEditorText.text("flow.delete_flow_connection") if remove else GFEditorText.text("flow.add_flow_connection")
 	)
 
 
@@ -536,7 +536,7 @@ static func create_node_removal(graph: GFFlowGraph, node_ids: PackedStringArray)
 	return _create(
 		graph,
 		changes,
-		"删除 Flow 节点"
+		GFEditorText.text("flow.delete_flow_node")
 	)
 
 

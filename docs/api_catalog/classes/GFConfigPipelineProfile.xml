@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigPipelineProfile" path="addons/gf/tools/config_pipeline/gf_config_pipeline_profile.gd" module="tools" extends="Resource" classDigest="b2c301b1522dc1d06a03f5ad6be51bc7d3a0b0608a82097cfeefe808e4b80fec">
+<class name="GFConfigPipelineProfile" path="addons/gf/tools/config_pipeline/gf_config_pipeline_profile.gd" module="tools" extends="Resource" classDigest="2dbfac7010f6d0b6a00df6ed0bc805a24f9d67847b61b3d11c2e02ba3f91837b">
 	<description>GFConfigPipelineProfile: 配置导表工具的批量构建声明。
 描述一组表来源、数据库标识、输出路径和构建选项，供编辑器工具、CI 或项目脚本复用。
 该资源属于可选 tool package，只表达制作期或 CI 期通用导表任务，不规定项目目录结构、业务字段语义或发布流程。</description>
@@ -175,7 +175,7 @@
 				<tag name="param">options: 本次选项；target 选择目标，显式输出路径覆盖目标默认路径。</tag>
 				<tag name="return">解析结果；失败时不提供可执行选项。</tag>
 				<tag name="schema">options: Dictionary，可含 target:String/StringName、output_path:String 和 access_output_path:String；其他选项原样转交既有构建链。</tag>
-				<tag name="schema">return: 封闭 Dictionary，success:bool、target:GFConfigPipelineConsumerTarget/null、options:Dictionary、error:String；成功目标是声明的独立副本。</tag>
+				<tag name="schema">return: 封闭 Dictionary，success:bool、target:GFConfigPipelineConsumerTarget/null、options:Dictionary、error:String，失败时包含 error_diagnostic:Dictionary；成功目标是声明的独立副本。</tag>
 				<tag name="since">12.0.0</tag>
 			</tags>
 		</member>

@@ -1,3 +1,4 @@
+@tool
 # 测试 BGM 类型化启动 Operation、Result 与独立 Session Handle 契约。
 extends GutTest
 

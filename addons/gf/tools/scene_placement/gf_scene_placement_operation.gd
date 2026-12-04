@@ -134,7 +134,7 @@ func configure(
 	_root_ref = weakref(scene_root)
 	_options = parsed
 	operation_id = &"scene_placement"
-	label = "Place 3D Scene"
+	label = GFEditorText.text("scene_placement.history.place_scene")
 	return OK
 
 

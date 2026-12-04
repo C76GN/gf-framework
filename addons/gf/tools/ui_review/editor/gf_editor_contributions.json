@@ -1,30 +1,48 @@
 {
-  "schema_version": 5,
+  "schema_version": 6,
   "package_id": "gf.tool.ui_review",
   "dock_records": [
     {
       "owner_package_id": "gf.tool.ui_review",
       "source_id": "ui_review.dock.compare",
       "path": "res://addons/gf/tools/ui_review/editor/gf_ui_review_dock.gd",
-      "label": "GF 真实页面对照",
-      "short_label": "页面对照",
-      "order": 96
+      "label": "@gf:ui_review.dock.compare.label",
+      "short_label": "@gf:ui_review.dock.compare.short_label",
+      "order": 96,
+      "presentation": "window"
     }
   ],
   "task_records": [
     {
       "source_id": "ui_review.task.compare",
-      "title": "真实页面对照",
-      "description": "用多种窗口、语言和缩放采样同一项目场景。",
+      "title": "@gf:ui_review.task.compare.title",
+      "description": "@gf:ui_review.task.compare.description",
       "keywords": [
-        "页面",
-        "布局",
-        "对照",
-        "截图"
+        "@gf:ui_review.task.compare.keyword_1",
+        "@gf:ui_review.task.compare.keyword_2",
+        "@gf:ui_review.task.compare.keyword_3",
+        "@gf:ui_review.task.compare.keyword_4"
       ],
-      "group": "开始制作",
+      "group": "@gf:ui_review.task.compare.group",
       "page_path": "res://addons/gf/tools/ui_review/editor/gf_ui_review_dock.gd",
       "action_id": "compare"
+    }
+  ],
+  "resource_action_records": [
+    {
+      "owner_package_id": "gf.tool.ui_review",
+      "source_id": "ui_review.action.compare_scene",
+      "title": "@gf:editor.tool_map.compare_scene",
+      "page_path": "res://addons/gf/tools/ui_review/editor/gf_ui_review_dock.gd",
+      "action_id": "compare",
+      "resource_types": [
+        "PackedScene"
+      ],
+      "placements": [
+        "filesystem",
+        "scene_tabs",
+        "asset_browser"
+      ]
     }
   ]
 }

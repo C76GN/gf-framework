@@ -1,0 +1,462 @@
+{
+  "save.advanced_details": {
+    "en": "Advanced Details",
+    "zh_CN": "高级详情"
+  },
+  "save.apply_this_payload_to_the_matching_gfsavescope_or": {
+    "en": "Apply this payload to the matching GFSaveScope or migrate the payload scope key.",
+    "zh_CN": "将此载荷应用到匹配的 GFSaveScope，或迁移载荷的作用域键。",
+    "source": "Apply this payload to the matching GFSaveScope or migrate the payload scope key."
+  },
+  "save.apply_this_payload_to_the_matching_key_namespace": {
+    "en": "Apply this payload to the matching key namespace or migrate the payload descriptor.",
+    "zh_CN": "将此载荷应用到匹配的键命名空间，或迁移载荷描述。",
+    "source": "Apply this payload to the matching key namespace or migrate the payload descriptor."
+  },
+  "save.assign_a_stable_source_key_to_every_gfsavesource": {
+    "en": "Assign a stable source_key to every GFSaveSource.",
+    "zh_CN": "请为每个 GFSaveSource 设置稳定的 source_key。",
+    "source": "Assign a stable source_key to every GFSaveSource."
+  },
+  "save.child_scope_payload_must_be_a_dictionary": {
+    "en": "Child scope payload must be a Dictionary.",
+    "zh_CN": "子作用域载荷必须为 Dictionary。",
+    "source": "Child scope payload must be a Dictionary."
+  },
+  "save.clear": {
+    "en": "Clear",
+    "zh_CN": "清空"
+  },
+  "save.clear_the_list_of_selected_properties": {
+    "en": "Clear the list of selected properties.",
+    "zh_CN": "清空已选择的属性白名单。"
+  },
+  "save.collect_a_savegraph_preview_payload_for_the_current": {
+    "en": "Collect a SaveGraph preview payload for the current scope.",
+    "zh_CN": "采集当前 Scope 的 SaveGraph 预览载荷。"
+  },
+  "save.copy_report": {
+    "en": "Copy Report",
+    "zh_CN": "复制报告"
+  },
+  "save.copy_the_current_savegraph_report_as_json": {
+    "en": "Copy the current SaveGraph report as JSON.",
+    "zh_CN": "复制当前 SaveGraph 报告 JSON。"
+  },
+  "save.could_not_create_the_savegraph_tool": {
+    "en": "Could not create the SaveGraph tool.",
+    "zh_CN": "SaveGraph 工具无法创建。"
+  },
+  "save.description": {
+    "en": "Description",
+    "zh_CN": "说明"
+  },
+  "save.diagnostic.assign_serializer": {
+    "en": "Register a matching serializer or assign explicit serializers for this target node type.",
+    "zh_CN": "请为此目标节点类型注册匹配的序列化器，或显式指定序列化器。",
+    "source": "Register a matching serializer or assign explicit serializers for this target node type."
+  },
+  "save.disabled": {
+    "en": "Disabled",
+    "zh_CN": "禁用"
+  },
+  "save.duplicate_child_scope_key_in_the_same_scope": {
+    "en": "Duplicate child scope key in the same scope.",
+    "zh_CN": "同一作用域下有重复的子作用域键。",
+    "source": "Duplicate child scope key in the same scope."
+  },
+  "save.duplicate_save_source_key_in_the_same_scope": {
+    "en": "Duplicate save source key in the same scope.",
+    "zh_CN": "同一作用域下有重复的存档源键。",
+    "source": "Duplicate save source key in the same scope."
+  },
+  "save.filter_properties": {
+    "en": "Filter properties",
+    "zh_CN": "筛选属性"
+  },
+  "save.fix_each_source_data_payload_so_it_is": {
+    "en": "Fix each source data payload so it is a Dictionary.",
+    "zh_CN": "请将每个来源的数据载荷修正为 Dictionary。",
+    "source": "Fix each source data payload so it is a Dictionary."
+  },
+  "save.fix_each_source_descriptor_so_it_is_a": {
+    "en": "Fix each source descriptor so it is a Dictionary.",
+    "zh_CN": "请将每个来源的描述修正为 Dictionary。",
+    "source": "Fix each source descriptor so it is a Dictionary."
+  },
+  "save.fix_each_source_entry_so_it_is_a": {
+    "en": "Fix each source entry so it is a Dictionary with a Dictionary data payload.",
+    "zh_CN": "请将每个来源条目修正为 Dictionary，且其中的数据载荷也应为 Dictionary。",
+    "source": "Fix each source entry so it is a Dictionary with a Dictionary data payload."
+  },
+  "save.fix_the_gfsavesource_target_node_path_or_disable": {
+    "en": "Fix the GFSaveSource target_node_path or disable the source when the target is optional.",
+    "zh_CN": "请修复 GFSaveSource 的 target_node_path。如果目标可选，也可以停用该来源。",
+    "source": "Fix the GFSaveSource target_node_path or disable the source when the target is optional."
+  },
+  "save.fix_the_payload_scope_descriptor_before_applying_it": {
+    "en": "Fix the payload scope descriptor before applying it.",
+    "zh_CN": "应用载荷前，请修复作用域描述。",
+    "source": "Fix the payload scope descriptor before applying it."
+  },
+  "save.fix_the_payload_structure_before_applying_it_to": {
+    "en": "Fix the payload structure before applying it to the current scope tree.",
+    "zh_CN": "将载荷应用到当前作用域树前，请修复其结构。",
+    "source": "Fix the payload structure before applying it to the current scope tree."
+  },
+  "save.gf_save": {
+    "en": "GF Save",
+    "zh_CN": "GF 存档"
+  },
+  "save.gf_savegraph_health": {
+    "en": "GF SaveGraph Health",
+    "zh_CN": "GF 存档图健康检查"
+  },
+  "save.gfsavescope_not_found": {
+    "en": "GFSaveScope not found",
+    "zh_CN": "未找到 GFSaveScope"
+  },
+  "save.id": {
+    "en": "ID",
+    "zh_CN": "标识"
+  },
+  "save.include_the_pipeline_trace_when_collecting_the_preview": {
+    "en": "Include the pipeline trace when collecting the preview payload.",
+    "zh_CN": "采集预览载荷时包含 pipeline trace。"
+  },
+  "save.invalid_selection": {
+    "en": "Invalid selection.",
+    "zh_CN": "选择无效。"
+  },
+  "save.load": {
+    "en": "Load",
+    "zh_CN": "加载"
+  },
+  "save.load_or_gather_a_non_empty_gf_save": {
+    "en": "Load or gather a non-empty GF save graph payload before applying it.",
+    "zh_CN": "请先加载或采集非空的 GF 存档图载荷，再执行应用。",
+    "source": "Load or gather a non-empty GF save graph payload before applying it."
+  },
+  "save.locate_scope": {
+    "en": "Locate Scope",
+    "zh_CN": "定位作用域"
+  },
+  "save.next": {
+    "en": "Next: %s",
+    "zh_CN": "下一步：%s"
+  },
+  "save.nnext_step": {
+    "en": "%s\nNext step: %s",
+    "zh_CN": "%s\n下一步：%s"
+  },
+  "save.no_action_required": {
+    "en": "No action required.",
+    "zh_CN": "无需处理。",
+    "source": "No action required."
+  },
+  "save.no_configured_serializer_supports_the_target_node": {
+    "en": "No configured serializer supports the target node.",
+    "zh_CN": "已配置的序列化器均不支持目标节点。",
+    "source": "No configured serializer supports the target node."
+  },
+  "save.no_gfsavescope_found": {
+    "en": "No GFSaveScope found.",
+    "zh_CN": "未找到 GFSaveScope。"
+  },
+  "save.no_gfsavescope_was_found_in_the_current_scene": {
+    "en": "No GFSaveScope was found in the current scene.",
+    "zh_CN": "当前场景未找到 GFSaveScope。"
+  },
+  "save.no_matching_properties": {
+    "en": "No matching properties.",
+    "zh_CN": "没有匹配的属性。"
+  },
+  "save.no_properties_available_for_selection": {
+    "en": "No properties available for selection.",
+    "zh_CN": "没有可选择属性。"
+  },
+  "save.no_scene_is_open_for_editing": {
+    "en": "No scene is open for editing.",
+    "zh_CN": "当前没有正在编辑的场景。"
+  },
+  "save.no_serializer": {
+    "en": "No serializer",
+    "zh_CN": "无 serializer"
+  },
+  "save.not_found": {
+    "en": "%s (not found)",
+    "zh_CN": "%s（未找到）"
+  },
+  "save.payload": {
+    "en": "Payload",
+    "zh_CN": "载荷"
+  },
+  "save.payload_child_scope_does_not_exist_in_the": {
+    "en": "Payload child scope does not exist in the current scope.",
+    "zh_CN": "当前作用域中不存在载荷指定的子作用域。",
+    "source": "Payload child scope does not exist in the current scope."
+  },
+  "save.payload_format_does_not_match_gf_save_graph": {
+    "en": "Payload format does not match GF save graph.",
+    "zh_CN": "载荷格式与 GF 存档图不匹配。",
+    "source": "Payload format does not match GF save graph."
+  },
+  "save.payload_format_version_must_be_the_exact_current": {
+    "en": "Payload format version must be the exact current integer version.",
+    "zh_CN": "载荷的格式版本必须为当前版本的整数值。",
+    "source": "Payload format version must be the exact current integer version."
+  },
+  "save.payload_is_empty": {
+    "en": "Payload is empty.",
+    "zh_CN": "载荷为空。",
+    "source": "Payload is empty."
+  },
+  "save.payload_key_namespace_does_not_match_the_target": {
+    "en": "Payload key namespace does not match the target scope.",
+    "zh_CN": "载荷的键命名空间与目标作用域不匹配。",
+    "source": "Payload key namespace does not match the target scope."
+  },
+  "save.payload_scope_descriptor_must_be_a_dictionary": {
+    "en": "Payload scope descriptor must be a Dictionary.",
+    "zh_CN": "载荷的作用域描述必须为 Dictionary。",
+    "source": "Payload scope descriptor must be a Dictionary."
+  },
+  "save.payload_scope_key_does_not_match_the_target": {
+    "en": "Payload scope key does not match the target scope.",
+    "zh_CN": "载荷的作用域键与目标作用域不匹配。",
+    "source": "Payload scope key does not match the target scope."
+  },
+  "save.payload_scopes_must_be_a_dictionary": {
+    "en": "Payload scopes must be a Dictionary.",
+    "zh_CN": "载荷的 scopes 必须为 Dictionary。",
+    "source": "Payload scopes must be a Dictionary."
+  },
+  "save.payload_source_data_must_be_a_dictionary": {
+    "en": "Payload source data must be a Dictionary.",
+    "zh_CN": "载荷中的来源数据必须为 Dictionary。",
+    "source": "Payload source data must be a Dictionary."
+  },
+  "save.payload_source_descriptor_must_be_a_dictionary": {
+    "en": "Payload source descriptor must be a Dictionary.",
+    "zh_CN": "载荷中的来源描述必须为 Dictionary。",
+    "source": "Payload source descriptor must be a Dictionary."
+  },
+  "save.payload_source_does_not_exist_in_the_current": {
+    "en": "Payload source does not exist in the current scope.",
+    "zh_CN": "当前作用域中不存在载荷指定的来源。",
+    "source": "Payload source does not exist in the current scope."
+  },
+  "save.payload_source_entry_must_be_a_dictionary": {
+    "en": "Payload source entry must be a Dictionary.",
+    "zh_CN": "载荷中的来源条目必须为 Dictionary。",
+    "source": "Payload source entry must be a Dictionary."
+  },
+  "save.payload_sources_must_be_a_dictionary": {
+    "en": "Payload sources must be a Dictionary.",
+    "zh_CN": "载荷的 sources 必须为 Dictionary。",
+    "source": "Payload sources must be a Dictionary."
+  },
+  "save.payload_status": {
+    "en": "%s\nPayload: %s",
+    "zh_CN": "%s\n载荷：%s"
+  },
+  "save.preview_payload": {
+    "en": "Preview Payload",
+    "zh_CN": "预览载荷"
+  },
+  "save.refresh": {
+    "en": "Refresh",
+    "zh_CN": "刷新"
+  },
+  "save.rename_one_of_the_child_gfsavescope_scope_key": {
+    "en": "Rename one of the child GFSaveScope scope_key values under the same parent.",
+    "zh_CN": "请重新命名同一父作用域下某个子 GFSaveScope 的 scope_key。",
+    "source": "Rename one of the child GFSaveScope scope_key values under the same parent."
+  },
+  "save.rename_one_of_the_gfsavesource_source_key_values": {
+    "en": "Rename one of the GFSaveSource source_key values inside the same scope.",
+    "zh_CN": "请重新命名同一作用域中某个重复的 GFSaveSource.source_key。",
+    "source": "Rename one of the GFSaveSource source_key values inside the same scope."
+  },
+  "save.rescan_the_target_node_s_properties": {
+    "en": "Rescan the target node's properties.",
+    "zh_CN": "重新扫描目标节点属性。"
+  },
+  "save.restore_the_missing_gfsavescope_ignore_it_intentionally_or": {
+    "en": "Restore the missing GFSaveScope, ignore it intentionally, or provide a project migration path.",
+    "zh_CN": "请恢复缺失的 GFSaveScope、明确忽略它，或提供项目迁移路径。",
+    "source": "Restore the missing GFSaveScope, ignore it intentionally, or provide a project migration path."
+  },
+  "save.restore_the_missing_gfsavesource_ignore_it_intentionally_or": {
+    "en": "Restore the missing GFSaveSource, ignore it intentionally, or provide a project migration path.",
+    "zh_CN": "请恢复缺失的 GFSaveSource、明确忽略它，或提供项目迁移路径。",
+    "source": "Restore the missing GFSaveSource, ignore it intentionally, or provide a project migration path."
+  },
+  "save.review_the_first_reported_issue": {
+    "en": "Review the first reported issue.",
+    "zh_CN": "检查报告中的第一条问题。",
+    "source": "Review the first reported issue."
+  },
+  "save.review_the_first_reported_save_graph_issue_before": {
+    "en": "Review the first reported save graph issue before using this data.",
+    "zh_CN": "使用此数据前，请先处理存档图报告的第一个问题。",
+    "source": "Review the first reported save graph issue before using this data."
+  },
+  "save.root": {
+    "en": "Root",
+    "zh_CN": "根"
+  },
+  "save.save_and_restore_the_target_node_property": {
+    "en": "Save and restore the target node property: %s",
+    "zh_CN": "保存并恢复目标节点属性：%s"
+  },
+  "save.save_load": {
+    "en": "Save / Load",
+    "zh_CN": "保存/加载"
+  },
+  "save.save_payload": {
+    "en": "Save payload",
+    "zh_CN": "存档载荷",
+    "source": "Save payload"
+  },
+  "save.save_scope": {
+    "en": "Save scope",
+    "zh_CN": "存档作用域",
+    "source": "Save scope"
+  },
+  "save.save_source_key_is_empty": {
+    "en": "Save source key is empty.",
+    "zh_CN": "存档源键为空。",
+    "source": "Save source key is empty."
+  },
+  "save.save_source_target_node_is_missing": {
+    "en": "Save source target node is missing.",
+    "zh_CN": "未找到存档源的目标节点。",
+    "source": "Save source target node is missing."
+  },
+  "save.savegraph_report_copied": {
+    "en": "SaveGraph report copied.",
+    "zh_CN": "已复制 SaveGraph 报告。"
+  },
+  "save.scan_the_current_scene_for_gfsavescope_nodes": {
+    "en": "Scan the current scene for GFSaveScope nodes.",
+    "zh_CN": "扫描当前场景中的 GFSaveScope。"
+  },
+  "save.scene": {
+    "en": "Scene: %s",
+    "zh_CN": "场景：%s"
+  },
+  "save.scope": {
+    "en": "Scope",
+    "zh_CN": "作用域"
+  },
+  "save.scope_count": {
+    "en": "Scope count: %d",
+    "zh_CN": "作用域数量：%d"
+  },
+  "save.scope_is_null": {
+    "en": "Scope is null.",
+    "zh_CN": "作用域为空。",
+    "source": "Scope is null."
+  },
+  "save.select_a_gfsavescope": {
+    "en": "Select a GFSaveScope.",
+    "zh_CN": "选择一个 GFSaveScope。"
+  },
+  "save.select_or_pass_a_valid_gfsavescope_before_running": {
+    "en": "Select or pass a valid GFSaveScope before running save graph diagnostics.",
+    "zh_CN": "运行存档图诊断前，请选择或传入有效的 GFSaveScope。",
+    "source": "Select or pass a valid GFSaveScope before running save graph diagnostics."
+  },
+  "save.select_preview_payload_to_collect_the_current_gfsavescope": {
+    "en": "Select Preview Payload to collect the current GFSaveScope's SaveGraph payload.",
+    "zh_CN": "点击“预览载荷”采集当前 GFSaveScope 的 SaveGraph payload。"
+  },
+  "save.select_the_current_scope_in_the_editor_s": {
+    "en": "Select the current scope in the editor's scene tree.",
+    "zh_CN": "在编辑器场景树中选中当前 Scope。"
+  },
+  "save.source": {
+    "en": "Source",
+    "zh_CN": "来源"
+  },
+  "save.strict_payload_validation": {
+    "en": "Strict Payload Validation",
+    "zh_CN": "严格载荷"
+  },
+  "save.target_node": {
+    "en": "Target node: %s",
+    "zh_CN": "目标节点：%s"
+  },
+  "save.target_node_not_found": {
+    "en": "Target node: not found",
+    "zh_CN": "目标节点：未找到"
+  },
+  "save.task.inspect.description": {
+    "en": "Inspect save scopes, persistent nodes and a preview of the payload.",
+    "zh_CN": "查看保存作用域、持久化节点和载荷预览。"
+  },
+  "save.task.inspect.group": {
+    "en": "Inspect and Diagnose",
+    "zh_CN": "检查与诊断"
+  },
+  "save.task.inspect.keyword_1": {
+    "en": "Saved Game",
+    "zh_CN": "存档"
+  },
+  "save.task.inspect.keyword_2": {
+    "en": "Save",
+    "zh_CN": "保存"
+  },
+  "save.task.inspect.keyword_3": {
+    "en": "Persistence",
+    "zh_CN": "持久化"
+  },
+  "save.task.inspect.title": {
+    "en": "Inspect Scene Save Structure",
+    "zh_CN": "检查场景存档结构"
+  },
+  "save.the_current_scene_has_no_gfsavescope_open_a": {
+    "en": "The current scene has no GFSaveScope. Open a scene with a save scope or add one, then select Refresh.",
+    "zh_CN": "当前场景没有 GFSaveScope。打开或添加保存作用域后点击刷新。"
+  },
+  "save.the_preview_payload_is_empty": {
+    "en": "The preview payload is empty.",
+    "zh_CN": "预览载荷为空。"
+  },
+  "save.the_selected_gfsavescope_is_invalid_refresh_and_try": {
+    "en": "The selected GFSaveScope is invalid. Refresh and try again.",
+    "zh_CN": "当前 GFSaveScope 选择无效，请刷新后重试。"
+  },
+  "save.this_property_is_missing_from_the_current_target": {
+    "en": "This property is missing from the current target node.",
+    "zh_CN": "该属性当前不在目标节点上。"
+  },
+  "save.trace": {
+    "en": "Trace",
+    "zh_CN": "跟踪"
+  },
+  "save.treat_missing_sources_or_scopes_as_errors_when": {
+    "en": "Treat missing sources or scopes as errors when validating the preview payload.",
+    "zh_CN": "校验预览载荷时把缺失 Source/Scope 视为错误。"
+  },
+  "save.upgrade_gf_or_run_a_project_level_payload": {
+    "en": "Upgrade GF or run a project-level payload migration before applying this payload.",
+    "zh_CN": "应用此载荷前，请升级 GF 或执行项目级载荷迁移。",
+    "source": "Upgrade GF or run a project-level payload migration before applying this payload."
+  },
+  "save.use_a_payload_generated_by_gfsavegraphutility_or_migrate": {
+    "en": "Use a payload generated by GFSaveGraphUtility or migrate it before applying.",
+    "zh_CN": "请使用 GFSaveGraphUtility 生成的载荷，或先迁移再应用。",
+    "source": "Use a payload generated by GFSaveGraphUtility or migrate it before applying."
+  },
+  "save.validate_the_current_scene_s_savegraph": {
+    "en": "Validate the Current Scene's SaveGraph",
+    "zh_CN": "校验当前场景 SaveGraph"
+  },
+  "save.validation_report": {
+    "en": "Validation report",
+    "zh_CN": "校验报告",
+    "source": "Validation report"
+  }
+}

@@ -4,6 +4,8 @@
 
 `GFExtensionManifest` 负责读取和校验 manifest。
 
+`get_validation_diagnostics()` 返回独立的诊断记录，调用方可以整理文字或参数。`duplicate_manifest()` 复制清单声明的数据和读取时产生的诊断。项目向 `GFExtensionSettings.get_manifest_graph_report()` 传入自己的 Manifest 子类时，依赖图也会使用该实例的校验结果。
+
 `GFExtensionCatalog` 负责扫描 GF 内置扩展目录，以及项目在 `gf/extensions/external_roots` 中声明的额外扩展集合根目录。每个集合根目录下一层目录视为一个独立扩展，扩展目录内应放置 `gf_extension.json`。
 
 `GFExtensionSettings` 负责读取项目启用状态、查询扩展是否存在或启用、补齐依赖闭包、收集启用扩展的 Installer 路径和编辑器扩展路径，并提供按扩展 ID 解析扩展内资源或加载启用扩展脚本的统一入口。

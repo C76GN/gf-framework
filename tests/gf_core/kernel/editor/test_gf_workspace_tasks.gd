@@ -3,6 +3,7 @@ extends GutTest
 
 # --- 常量 ---
 
+const _IDENTITY = preload("res://addons/gf/kernel/editor/workspace/gf_resource_script_identity.gd")
 const _HOST_SCRIPT = preload("res://addons/gf/kernel/editor/workspace/gf_workspace_task_host.gd")
 const _RECORDS_SCRIPT = preload("res://addons/gf/kernel/extension/gf_workspace_contribution_records.gd")
 const _EXTENSION_SCRIPT = preload("res://addons/gf/kernel/extension/gf_extension_tool_contribution.gd")
@@ -49,6 +50,69 @@ class Navigator:
 
 
 # --- 测试用例 ---
+
+func test_tool_can_contribute_scene_entries_without_a_workspace_page() -> void:
+	var data: Dictionary = {
+		"extension_id": "sample.tools",
+		"schema_version": 5,
+		"editor_window_paths": ["editor/review.gd"],
+		"resource_action_records": [
+			{
+				"source_id": "compare",
+				"title": "Compare",
+				"page_path": "editor/review.gd",
+				"action_id": "compare",
+				"resource_types": ["PackedScene"],
+				"placements": ["filesystem", "scene_tabs"],
+			},
+		],
+	}
+	assert_true(_ok(_EXTENSION_SCRIPT.parse_dictionary(data)))
+	var actions: Array = data["resource_action_records"]
+	var action: Dictionary = actions[0]
+	data["editor_receiver_paths"] = ["res://third_party/sample/editor/review.gd"]
+	assert_false(
+		_ok(
+			_EXTENSION_SCRIPT.parse_dictionary(
+				data,
+				"sample.tools",
+				"res://third_party/sample"
+			)
+		)
+	)
+	var _removed: bool = data.erase("editor_receiver_paths")
+	action["placements"] = []
+	assert_false(_ok(_EXTENSION_SCRIPT.parse_dictionary(data)))
+	action["placements"] = ["project_menu"]
+	assert_false(_ok(_EXTENSION_SCRIPT.parse_dictionary(data)))
+	action["placements"] = ["filesystem", "filesystem"]
+	assert_false(_ok(_EXTENSION_SCRIPT.parse_dictionary(data)))
+	action["placements"] = ["filesystem"]
+	data["schema_version"] = 4
+	assert_false(_ok(_EXTENSION_SCRIPT.parse_dictionary(data)))
+
+
+func test_disabled_package_with_translated_name_has_readable_map_title() -> void:
+	var host: _HOST_SCRIPT = _HOST_SCRIPT.new()
+	var navigator: Navigator = Navigator.new()
+	var task: Dictionary = _normalized_task()
+	task["owner_package_id"] = "fixture"
+	task["extension_name"] = "@gf:fixture:name"
+	task["title"] = "@gf:fixture:tool"
+	host.configure(
+		[task],
+		[],
+		[],
+		navigator
+	)
+	var entry: Dictionary = host.get_tool_map()[0]
+	var label: String = str(entry["title"])
+	assert_eq(
+		label,
+		GFEditorText.text("editor.tool_map.extension_tools") % task["owner_package_id"]
+	)
+	host.clear()
+
 
 func test_receiver_reports_preserve_status_data_and_registry_authority() -> void:
 	var host: _HOST_SCRIPT = _HOST_SCRIPT.new()
@@ -422,6 +486,271 @@ func test_removed_generation_cannot_route_and_missing_host_is_unavailable() -> v
 	host.clear()
 
 
+func test_resource_actions_follow_the_root_script_without_executing_it() -> void:
+	var root: String = "res://ai_analysis/gf_root_type_%d" % Time.get_ticks_usec()
+	assert_eq(
+		DirAccess.make_dir_recursive_absolute(root),
+		OK
+	)
+	var host: IndexedTypeHost = IndexedTypeHost.new()
+	host.indexed_type = "Resource"
+	var navigator: Navigator = Navigator.new()
+	var page: TaskPage = TaskPage.new()
+	add_child_autofree(page)
+	navigator.page = page
+	var action: Dictionary = _normalized_task()
+	action["resource_types"] = ["Resource"]
+	action["resource_classes"] = ["GFFlowGraph"]
+	action["max_selection"] = 1
+	host.configure(
+		[],
+		[action],
+		[
+			{ "path": _PAGE_PATH },
+		],
+		navigator
+	)
+	var created: Array[String] = []
+	var graph: GFFlowGraph = GFFlowGraph.new()
+	var embedded: GDScript = GDScript.new()
+	embedded.source_code = "@tool\nextends GFFlowGraph\n"
+	assert_eq(
+		embedded.reload(),
+		OK
+	)
+	var child: Resource = Resource.new()
+	child.set_script(embedded)
+	var unrelated: Resource = Resource.new()
+	unrelated.set_meta(&"not_the_root_script", graph)
+	for entry: Array in [
+		[
+			"base",
+			graph,
+			true,
+		],
+		[
+			"anonymous",
+			child,
+			true,
+		],
+		[
+			"other",
+			unrelated,
+			false,
+		],
+	]:
+		for format: Array in [
+			["text.tres", 0],
+			["plain.res", 0],
+			["compressed.res", ResourceSaver.FLAG_COMPRESS],
+			["big.res", ResourceSaver.FLAG_SAVE_BIG_ENDIAN | ResourceSaver.FLAG_COMPRESS],
+		]:
+			var path: String = root.path_join(str(entry[0]) + "_" + str(format[0]))
+			created.append(path)
+			var resource: Resource = entry[1]
+			var flags: int = format[1]
+			var expected: bool = entry[2]
+			assert_eq(
+				ResourceSaver.save(
+					resource,
+					path,
+					flags
+				),
+				OK
+			)
+			assert_eq(
+				_available(host.get_resource_actions(PackedStringArray([path]))[0]),
+				expected,
+				path
+			)
+	var marker: String = root.path_join("executed")
+	var script_path: String = root.path_join("child.gd")
+	var gd: FileAccess = FileAccess.open(script_path, FileAccess.WRITE)
+	assert_true(gd.store_string("@tool\nextends GFFlowGraph\nstatic func _static_init() -> void:\n\tFileAccess.open(\"%s\", FileAccess.WRITE).close()\n" % marker))
+	gd.close()
+	created.append(script_path)
+	var text_path: String = root.path_join("external.tres")
+	var file: FileAccess = FileAccess.open(text_path, FileAccess.WRITE)
+	assert_true(file.store_string('[gd_resource type="Resource" format=3]\n[ext_resource type="Script" path="%s" id="s"]\n[resource]\nscript = ExtResource("s")\n' % script_path))
+	file.close()
+	created.append(text_path)
+	assert_true(_available(host.get_resource_actions(PackedStringArray([text_path]))[0]))
+	var classes_path: String = root.path_join("graph_types.gd")
+	var class_file: FileAccess = FileAccess.open(classes_path, FileAccess.WRITE)
+	var declarations: String = "\n".join(
+		[
+			'extends RefCounted; const Example = "; const SemicolonBase = Resource"; const SemicolonBase = preload("res://addons/gf/extensions/flow/resources/gf_flow_graph.gd")',
+			"class SemicolonLeaf extends SemicolonBase: pass",
+			'var details: Dictionary = {"name": get("script")}; const DictionaryBase = SemicolonBase',
+			"class DictionaryLeaf extends DictionaryBase: pass",
+			"class GraphBase extends GFFlowGraph: pass",
+			"class GraphBranch extends GraphBase: pass",
+			"class GraphFamily:",
+			"\tclass LocalBase extends GraphBranch: pass",
+			"\tclass Holder:",
+			"\t\tclass Leaf extends LocalBase: pass",
+			"class OtherFamily:",
+			"\tclass LocalBase extends Resource: pass",
+			"\tclass Leaf extends LocalBase: pass",
+			"class InheritedFamily extends GraphFamily:",
+			"\tclass InheritedLeaf extends LocalBase: pass",
+			"class AliasFamily:",
+			"\tconst GraphBase = Resource",
+			"\tconst GraphAlias = GraphFamily.LocalBase",
+			'\tconst ExternalGraph = preload("res://addons/gf/extensions/flow/resources/gf_flow_graph.gd")',
+			"\tclass LocalLeaf extends GraphBase: pass",
+			"\tclass AliasLeaf extends GraphAlias: pass",
+			"\tclass PreloadedLeaf extends ExternalGraph: pass",
+			"\tconst MultilineGraph = preload(",
+			"\t\t# A comment inside the argument list.",
+			'\t\t"res://addons/gf/extensions/flow/resources/gf_flow_graph.gd" # script',
+			"\t)",
+			"\tclass MultilineLeaf extends MultilineGraph: pass",
+			"\tfunc make_value() -> void:",
+			"\t\tconst GraphBranch = Resource",
+			"\t\tpass",
+			"\tclass NoMethodShadow extends GraphBranch: pass",
+			"\tfunc local_alias() -> void: pass; const SemicolonBase = Resource",
+			"\tclass NoInlineMethodShadow extends SemicolonBase: pass",
+			"class QualifiedLeaf extends InheritedFamily.LocalBase: pass",
+			"static func _static_init() -> void:",
+			"\tFileAccess.open(\"%s\", FileAccess.WRITE).close()" % marker,
+		]
+	)
+	assert_true(class_file.store_string(declarations))
+	class_file.close()
+	created.append(classes_path)
+	var members: Dictionary[String, bool] = {
+		"GraphBase": true,
+		"SemicolonLeaf": true,
+		"DictionaryLeaf": true,
+		"AliasFamily.NoInlineMethodShadow": true,
+		"GraphBranch": true,
+		"GraphFamily.Holder.Leaf": true,
+		"OtherFamily.Leaf": false,
+		"InheritedFamily.InheritedLeaf": true,
+		"AliasFamily.LocalLeaf": false,
+		"AliasFamily.AliasLeaf": true,
+		"AliasFamily.PreloadedLeaf": true,
+		"AliasFamily.MultilineLeaf": true,
+		"AliasFamily.NoMethodShadow": true,
+		"QualifiedLeaf": true,
+		"OtherFamily.Holder.Leaf": false,
+	}
+	for member: String in members:
+		gd = FileAccess.open(script_path, FileAccess.WRITE)
+		assert_true(gd.store_string('@tool\nextends "graph_types.gd".%s\n' % member))
+		gd.close()
+		assert_eq(
+			_available(host.get_resource_actions(PackedStringArray([text_path]))[0]),
+			members[member],
+			member
+		)
+	class_file = FileAccess.open(classes_path, FileAccess.WRITE)
+	assert_true(class_file.store_string("extends RefCounted\nclass First extends Second: pass\nclass Second extends First: pass\n"))
+	class_file.close()
+	gd = FileAccess.open(script_path, FileAccess.WRITE)
+	assert_true(gd.store_string('@tool\nextends "graph_types.gd".First\n'))
+	gd.close()
+	assert_false(_available(host.get_resource_actions(PackedStringArray([text_path]))[0]))
+	class_file = FileAccess.open(classes_path, FileAccess.WRITE)
+	var shadowed: String = ("extends RefCounted\nclass Candidate extends GFFlowGraph: pass\nclass Family:\n\tclass Child extends Candidate: pass\n\t#" + "x".repeat(1024 * 1024) + "\n\tclass Candidate extends Resource: pass\n")
+	assert_true(class_file.store_string(shadowed))
+	class_file.close()
+	gd = FileAccess.open(script_path, FileAccess.WRITE)
+	assert_true(gd.store_string('@tool\nextends "graph_types.gd".Family.Child\n'))
+	gd.close()
+	assert_false(_available(host.get_resource_actions(PackedStringArray([text_path]))[0]))
+	class_file = FileAccess.open(classes_path, FileAccess.WRITE)
+	assert_true(class_file.store_string("extends RefCounted\nclass Family extends GFFlowGraph:\n\tclass Plain extends Resource: pass\n"))
+	class_file.close()
+	var partial: String = 'extends "graph_types.gd".Family ' + "\\\n"
+	var padding: String = "#" + "x".repeat(1024 * 1024 - partial.length() - 2) + "\n"
+	gd = FileAccess.open(script_path, FileAccess.WRITE)
+	assert_true(gd.store_string(padding + partial + "    .Plain\n"))
+	gd.close()
+	assert_false(
+		_available(host.get_resource_actions(PackedStringArray([text_path]))[0]),
+		"A truncated continuation must not admit its shorter base."
+	)
+	assert_false(FileAccess.file_exists(marker))
+	assert_true(navigator.paths.is_empty())
+	host.clear()
+	for path: String in created:
+		assert_eq(
+			DirAccess.remove_absolute(path),
+			OK
+		)
+	if FileAccess.file_exists(marker):
+		var _removed: Error = DirAccess.remove_absolute(marker)
+	assert_eq(
+		DirAccess.remove_absolute(root),
+		OK
+	)
+
+
+func test_embedded_script_matches_only_declarations_within_the_utf8_byte_budget() -> void:
+	var root: String = "user://gf_script_budget_%d" % Time.get_ticks_usec()
+	var comment: String = "#" + "测".repeat(360000) + "\n"
+	var declaration: String = "extends GFFlowGraph\n"
+	for within_prefix: bool in [true, false]:
+		var script: GDScript = GDScript.new()
+		script.source_code = declaration + comment if within_prefix else comment + declaration
+		assert_eq(
+			script.reload(),
+			OK
+		)
+		var sample: Resource = script.new()
+		assert_true(sample is GFFlowGraph)
+		for extension: String in ["tres", "res"]:
+			var path: String = (
+				"%s_%s.%s"
+				% [
+					root,
+					str(within_prefix),
+					extension,
+				]
+			)
+			assert_eq(
+				ResourceSaver.save(sample, path),
+				OK
+			)
+			assert_eq(
+				_IDENTITY.matches(
+					path,
+					"Resource",
+					["GFFlowGraph"]
+				),
+				within_prefix,
+				path
+			)
+			assert_eq(
+				DirAccess.remove_absolute(path),
+				OK
+			)
+
+
+func test_previous_workspace_id_cannot_invoke_the_current_task() -> void:
+	var host: IndexedTypeHost = IndexedTypeHost.new()
+	var navigator: Navigator = Navigator.new()
+	var page: TaskPage = TaskPage.new()
+	add_child_autofree(page)
+	navigator.page = page
+	var task: Dictionary = _normalized_task()
+	task["source_id"] = "fixture.open"
+	host.configure(
+		[task],
+		[],
+		[
+			{ "path": _PAGE_PATH },
+		],
+		navigator
+	)
+	assert_false(_ok(host.request_workspace_task("fixture:open")))
+	assert_true(navigator.paths.is_empty())
+	host.clear()
+
+
 func test_global_resource_classes_match_native_action_types_without_loading_scripts() -> void:
 	var host: IndexedTypeHost = IndexedTypeHost.new()
 	var navigator: Navigator = Navigator.new()
@@ -526,6 +855,42 @@ func test_oversized_extension_contribution_does_not_starve_later_valid_records()
 		)
 	_remove_budget_manifest(oversized)
 	_remove_budget_manifest(valid)
+
+
+func test_only_an_omitted_extension_group_uses_the_editor_language() -> void:
+	var manifest: GFExtensionManifest = _make_budget_manifest(0, 0)
+	var path: String = manifest.root_path.path_join("editor/gf_tool_contribution.json")
+	var data: Dictionary = GFVariantData.as_dictionary(JSON.parse_string(FileAccess.get_file_as_string(path)))
+	var tasks: Array = data["task_records"]
+	var declared: Dictionary = GFVariantData.as_dictionary(tasks[0]).duplicate()
+	declared["source_id"] = "project"
+	declared["group"] = "常用"
+	tasks.append(declared)
+	_write_json(path, data)
+	var report: Dictionary = _HOST_SCRIPT.collect_extension_records([manifest])
+	_remove_budget_manifest(manifest)
+	var records: Array = report["task_records"]
+	assert_eq(
+		records.size(),
+		2
+	)
+	if records.size() == 2:
+		var implicit_group: String = GFVariantData.get_option_string(
+			GFVariantData.as_dictionary(records[0]),
+			"group"
+		)
+		var declared_group: String = GFVariantData.get_option_string(
+			GFVariantData.as_dictionary(records[1]),
+			"group"
+		)
+		assert_eq(
+			GFEditorText.display(implicit_group, "en"),
+			GFEditorText.text("editor.workspace_home.general", "en")
+		)
+		assert_eq(
+			GFEditorText.display(declared_group, "en"),
+			"常用"
+		)
 
 
 func test_extension_contribution_total_budget_stops_after_four_mebibytes() -> void:
@@ -638,24 +1003,35 @@ func test_resource_actions_require_finite_native_types_and_selection_budget() ->
 	)
 
 
-func test_extension_v2_is_preserved_and_v3_is_closed() -> void:
+func test_extension_tool_contribution_accepts_only_the_current_schema() -> void:
 	var data: Dictionary = {
-		"schema_version": 2,
 		"extension_id": "author.fixture",
 		"editor_dock_paths": [_PAGE_PATH],
 	}
-	assert_true(_ok(_EXTENSION_SCRIPT.parse_dictionary(data)))
+	for version: Variant in [
+		2,
+		3,
+		4,
+		6,
+		5.5,
+		"5",
+		true,
+	]:
+		data["schema_version"] = version
+		assert_false(
+			_ok(_EXTENSION_SCRIPT.parse_dictionary(data)),
+			str(version)
+		)
+	data["schema_version"] = 5
 	data["task_records"] = [_local_task()]
-	assert_false(_ok(_EXTENSION_SCRIPT.parse_dictionary(data)))
-	data["schema_version"] = 3
 	assert_true(_ok(_EXTENSION_SCRIPT.parse_dictionary(data)))
 	data["arbitrary_loader"] = "script.gd"
 	assert_false(_ok(_EXTENSION_SCRIPT.parse_dictionary(data)))
 
 
-func test_standard_v4_compatibility_and_v5_workspace_records() -> void:
+func test_builtin_manifest_accepts_only_v6_and_routes_its_declared_placements() -> void:
 	var data: Dictionary = {
-		"schema_version": 4,
+		"schema_version": 6,
 		"package_id": "fixture",
 		"dock_records": [
 			{
@@ -664,19 +1040,52 @@ func test_standard_v4_compatibility_and_v5_workspace_records() -> void:
 				"path": _PAGE_PATH,
 				"label": "Fixture",
 				"short_label": "Fixture",
+				"presentation": "window",
 				"order": 0,
 			},
 		],
 	}
 	var path: String = "user://gf_workspace_contribution_test.json"
+	var task: Dictionary = _local_task()
+	task["placements"] = ["project_menu"]
+	data["task_records"] = [task]
 	_write_json(path, data)
-	assert_true(_ok(_READER_SCRIPT.load_manifest_report(path)))
-	data["task_records"] = [_local_task()]
-	_write_json(path, data)
-	assert_false(_ok(_READER_SCRIPT.load_manifest_report(path)))
-	data["schema_version"] = 5
-	_write_json(path, data)
-	assert_true(_ok(_READER_SCRIPT.load_manifest_report(path)))
+	var report: Dictionary = _READER_SCRIPT.load_manifest_report(path)
+	assert_true(_ok(report))
+	var dock: Dictionary = report["records"]["dock_records"][0]
+	var action: Dictionary = report["records"]["task_records"][0]
+	assert_eq(
+		GFVariantData.get_option_string(dock, "presentation"),
+		"window"
+	)
+	assert_eq(
+		GFVariantData.get_option_array(action, "placements"),
+		["project_menu"]
+	)
+	for version: Variant in [
+		4,
+		5,
+		7,
+		6.5,
+		"6",
+		true,
+		null,
+	]:
+		data["schema_version"] = version
+		_write_json(path, data)
+		var invalid: Dictionary = _READER_SCRIPT.load_manifest_report(path)
+		assert_false(
+			_ok(invalid),
+			str(version)
+		)
+		var issue: Dictionary = invalid["issues"][0]
+		var records: Dictionary = invalid["records"]
+		var tasks: Array = records["task_records"]
+		assert_eq(
+			GFVariantData.get_option_string(issue, "kind"),
+			"unsupported_schema_version"
+		)
+		assert_eq(tasks, [])
 	var _removed: Error = DirAccess.remove_absolute(path)
 
 
@@ -770,7 +1179,7 @@ func _make_budget_manifest(index: int, target_size: int) -> GFExtensionManifest:
 		OK
 	)
 	var data: Dictionary = {
-		"schema_version": 3,
+		"schema_version": 5,
 		"extension_id": manifest.id,
 		"editor_dock_paths": ["editor/page.gd"],
 		"task_records": [

@@ -2,6 +2,14 @@
 extends SceneTree
 
 
+# --- 常量 ---
+
+## 调度进程以空白项目启动，通过本脚本的相对路径取得纯数据诊断实现。
+## [br]
+## @api private
+const _DIAGNOSTIC = preload("../../../kernel/core/gf_diagnostic_message.gd")
+
+
 # --- 私有变量 ---
 
 ## 由编辑器指定的批次目录。
@@ -154,9 +162,25 @@ func _poll() -> void:
 	var log_path: String = _folder.path_join("case_%03d.log" % _index)
 	var messages: String = FileAccess.get_file_as_string(log_path) if FileAccess.file_exists(log_path) else ""
 	if result.has("error"):
-		_results.append({ "index": _index, "error": result.error })
+		var failed: Dictionary = { "index": _index }
+		_DIAGNOSTIC.set_field(
+			failed,
+			"error",
+			_DIAGNOSTIC.get_field(result, "error")
+		)
+		_results.append(failed)
 	elif messages.contains("ERROR:"):
-		_results.append({ "index": _index, "error": "游戏运行报错，见 " + log_path })
+		var failed: Dictionary = { "index": _index }
+		_DIAGNOSTIC.set_field(
+			failed,
+			"error",
+			_DIAGNOSTIC.create(
+				"ui_review.the_game_reported_an_error_see",
+				"游戏运行报错，见 %s",
+				[log_path]
+			)
+		)
+		_results.append(failed)
 	elif _job.get("interactive", false):
 		if result.get("played", false):
 			_results.append({ "index": _index, "played": true })

@@ -2037,6 +2037,53 @@ func test_flow_graph_editor_model_auto_layout_uses_next_node_ids() -> void:
 
 
 ## 验证 Flow 工具面板复用编辑器模型展示结构报告。
+func test_default_port_caption_is_localized_only_in_the_dock() -> void:
+	var graph: GFFlowGraph = GFFlowGraph.new()
+	var node: GFFlowNode = GFFlowNode.new()
+	node.node_id = &"start"
+	var unnamed: GFFlowPort = GFFlowPort.new()
+	var named: GFFlowPort = GFFlowPort.new()
+	named.display_name = "Flow Port"
+	node.input_ports = [unnamed, named]
+	graph.nodes = [node]
+	var model: GFFlowGraphEditorModel = GFFlowGraphEditorModel.new()
+	var raw_ports: Array = model.build_editor_catalog(graph).nodes[0].ports.inputs
+	var view_ports: Array = model.build_view_model(graph).nodes[0].input_ports
+	var dock: GFFlowGraphDock = GFFlowGraphDock.new()
+	for raw: Dictionary in raw_ports:
+		assert_false(raw.has("display_name_key"))
+		assert_eq(
+			str(raw.display_name),
+			"Flow Port"
+		)
+	var fallback: Dictionary = view_ports[0]
+	var authored: Dictionary = view_ports[1]
+	assert_eq(
+		dock._get_port_label(fallback),
+		GFEditorText.text("flow.flow_port")
+	)
+	assert_eq(
+		dock._get_port_label(authored),
+		"Flow Port"
+	)
+	node.metadata["display_name_key"] = "authored"
+	dock.set_graph(graph)
+	var tree_details: Dictionary = dock._tree.get_root().get_child(0).get_metadata(0)
+	assert_false(tree_details.has("display_name_key"))
+	var tree_fallback: Dictionary = tree_details.input_ports[0]
+	assert_false(tree_fallback.has("display_name_key"))
+	var view_fallback: Dictionary = dock.get_last_view_model().nodes[0].input_ports[0]
+	assert_true(view_fallback.has("display_name_key"))
+	var canvas_node: GraphNode = dock._node_controls_by_id[&"start"]
+	dock._graph_edit.node_selected.emit(canvas_node)
+	assert_eq(
+		dock._details.text,
+		dock._safe_json(tree_details)
+	)
+	assert_string_contains(dock._details.text, "authored")
+	dock.free()
+
+
 func test_flow_graph_dock_builds_view_model_for_loaded_graph() -> void:
 	var graph: GFFlowGraph = GFFlowGraph.new()
 	var start: GFFlowNode = GFFlowNode.new()

@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFDiagnosticMessage" path="addons/gf/kernel/core/gf_diagnostic_message.gd" module="kernel" extends="RefCounted" classDigest="32aec440052a4da01ce1845ee3b2522a4f9d54e219fa56c175be38b34b2f452e">
+	<description>一条可跨进程传递的 GF 诊断。生成者同时记录稳定标识、原始参数与供日志或 CLI 使用的消息。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">value_object</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants />
+	<properties />
+	<methods>
+		<member kind="method" name="create">
+			<signature>static func create( id: String, source: String, arguments: Array = [] ) -&gt; Dictionary:</signature>
+			<description>以同一组参数生成原文和可本地化的记录。标识对应工具公开的词条键。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">id: 生产者命名空间中的诊断标识。</tag>
+				<tag name="param">source: 机器报告所使用的原文模板。</tag>
+				<tag name="param">arguments: 按模板顺序提供标量。子原因可显式传入另一条诊断记录。</tag>
+				<tag name="return">独立的纯数据记录，message 可直接写入原始日志。</tag>
+				<tag name="schema">arguments: Array of format arguments. Nested GFDiagnosticMessage records retain their own id, arguments and message.</tag>
+				<tag name="schema">return: Dictionary with id:String, arguments:Array and message:String. When integer arguments are present, integer_arguments maps their decimal array indices to their signed decimal values for lossless JSON transport. Nested records use the same shape.</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="messages">
+			<signature>static func messages(diagnostics: Array[Dictionary]) -&gt; Array[String]:</signature>
+			<description>从一组诊断导出原文，保留产生顺序与重复项。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">diagnostics: 同一次操作产生的诊断。</tag>
+				<tag name="return">对应的原始消息。</tag>
+				<tag name="schema">diagnostics: Array of GFDiagnosticMessage records.</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="is_record">
+			<signature>static func is_record(value: Variant) -&gt; bool:</signature>
+			<description>检查动态值是否符合诊断记录的最小协议。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">value: 待检查的原文或结构化记录。</tag>
+				<tag name="return">值包含类型正确的 id、arguments 和 message 时为 true。</tag>
+				<tag name="schema">value: Variant accepting any value.</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="raw_text">
+			<signature>static func raw_text(value: Variant) -&gt; String:</signature>
+			<description>读取日志使用的原文。项目提供的字符串按原值返回。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">value: 原文或结构化记录。</tag>
+				<tag name="return">生产者提供的原文。</tag>
+				<tag name="schema">value: Variant accepting String or a GFDiagnosticMessage record.</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="set_field">
+			<signature>static func set_field( report: Dictionary, field: String, value: Variant ) -&gt; void:</signature>
+			<description>为原有字符串字段同时写入原文和可选诊断。重新写入自由文字会清除旧的绑定。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">report: 拥有该消息字段的报告。</tag>
+				<tag name="param">field: 原始字符串字段名。</tag>
+				<tag name="param">value: 自由文字或由 create 生成的记录。</tag>
+				<tag name="schema">report: Dictionary mutated in place.</tag>
+				<tag name="schema">value: Variant accepting String or a GFDiagnosticMessage record.</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_field">
+			<signature>static func get_field( report: Dictionary, field: String, fallback: String = "" ) -&gt; Variant:</signature>
+			<description>取出可继续传给父报告的原始参数或不透明的自由文字。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">report: 含消息字段的报告。</tag>
+				<tag name="param">field: 原始字符串字段名。</tag>
+				<tag name="param">fallback: 缺少字段时返回的原文。</tag>
+				<tag name="return">有效且属于当前消息的记录，或原文。</tag>
+				<tag name="schema">report: Dictionary with an optional field-specific diagnostic.</tag>
+				<tag name="schema">return: Variant containing a GFDiagnosticMessage record or String.</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="append_record">
+			<signature>static func append_record( values: Array[String], bindings: Dictionary, record: Dictionary ) -&gt; void:</signature>
+			<description>按消息位置保存参数绑定，保留重复项和原有字符串列表的顺序。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">values: 原始消息列表。</tag>
+				<tag name="param">bindings: 此列表专用的参数绑定。</tag>
+				<tag name="param">record: 生产者生成的诊断。</tag>
+				<tag name="schema">bindings: Dictionary keyed by decimal list index. Values are GFDiagnosticMessage records.</tag>
+				<tag name="schema">record: GFDiagnosticMessage record.</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

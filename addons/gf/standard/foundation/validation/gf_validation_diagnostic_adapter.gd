@@ -96,6 +96,10 @@ static func issue_to_diagnostic(issue: Variant, options: Dictionary = {}) -> Dic
 		"source_span": source_span_dict,
 		"metadata": _read_dictionary(issue_data, "metadata"),
 	}
+	var message: Variant = GFDiagnosticMessage.get_field(issue_data, "message")
+	if message is Dictionary:
+		var record: Dictionary = message
+		diagnostic["message_diagnostic"] = record.duplicate(true)
 	diagnostic["display_text"] = make_display_text(diagnostic)
 	diagnostic["tooltip"] = make_tooltip(diagnostic)
 	return diagnostic

@@ -127,13 +127,18 @@ static func make_toolbar() -> HBoxContainer:
 ## [br]
 ## @param pressed: 按下回调。
 ## [br]
+## @param node_name: 可选的稳定控件名，用于跨语言定位按钮。
+## [br]
 ## @return 按钮。
 static func make_button(
 	text: String,
 	tooltip: String = "",
-	pressed: Callable = Callable()
+	pressed: Callable = Callable(),
+	node_name: StringName = &""
 ) -> Button:
 	var button: Button = Button.new()
+	if not node_name.is_empty():
+		button.name = node_name
 	button.text = text
 	button.tooltip_text = tooltip
 	if pressed.is_valid():
@@ -247,8 +252,8 @@ static func make_details_output(min_height: float = DEFAULT_DETAILS_MIN_HEIGHT) 
 static func make_details_toggle(details: Control, expanded: bool = false) -> CheckButton:
 	var toggle: CheckButton = CheckButton.new()
 	toggle.name = "AdvancedDetails"
-	toggle.text = "高级详情"
-	toggle.tooltip_text = "展开当前选择的完整数据；收起不丢失内容。"
+	toggle.text = GFEditorText.text("editor.workspace_ui.advanced_details")
+	toggle.tooltip_text = GFEditorText.text("editor.workspace_ui.expand_to_show_all_data_for_the_selection")
 	toggle.button_pressed = expanded
 	if details != null:
 		details.visible = expanded

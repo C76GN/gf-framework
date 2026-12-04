@@ -18,6 +18,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 直接读取内核诊断协议，支持工作区启动时生成报告。
+## [br]
+## @api private
+const _DIAGNOSTIC_MESSAGE_SCRIPT = preload("res://addons/gf/kernel/core/gf_diagnostic_message.gd")
+
 ## 目标文件不存在，本次产物是新增内容。
 ## [br]
 ## @api public
@@ -161,11 +166,13 @@ static var _test_temp_path_override: String = ""
 ## @return: 生成产物报告。success 只表示产物状态不是 failed；written 独立表示物理提交是否已经发生；skipped 可保留非 OK error_code 供调用方决定是否阻断。
 ## [br]
 ## @schema return: JSON-safe Dictionary，包含 success、path、status、error_code、error、written、changed、dry_run、conflict、size_bytes、artifact_owner、generator_id、source_id、content_sha256、previous_sha256、expected_previous_sha256、encoding 和 metadata。
+## [br]
+## @schema message: String or GFDiagnosticMessage record.
 static func make_report(
 	output_path: String,
 	status: StringName,
 	error_code: Error = OK,
-	message: String = "",
+	message: Variant = "",
 	options: Dictionary = {}
 ) -> Dictionary:
 	var report: Dictionary = {
@@ -179,7 +186,6 @@ static func make_report(
 		"path": output_path,
 		"status": status,
 		"error_code": error_code,
-		"error": message,
 		"written": _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
 			options,
 			"written",
@@ -222,6 +228,11 @@ static func make_report(
 			{}
 		).duplicate(true),
 	}
+	_DIAGNOSTIC_MESSAGE_SCRIPT.set_field(
+		report,
+		"error",
+		message
+	)
 	return _to_artifact_report_boundary(report)
 
 

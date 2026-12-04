@@ -102,8 +102,8 @@ func get_project_setting_records() -> Array[Dictionary]:
 			"hint": _GF_RESOURCE_PATH_HINT_SCRIPT.RESOURCE_PATH_ARRAY,
 			"hint_string": "GFNetworkContract",
 			"basic": true,
-			"editor_labels": { "en": "Network Contract Paths", "zh_CN": "网络契约路径", },
-			"editor_descriptions": { "en": "GFNetworkContract resources included when generating and auditing network contract accessors.", "zh_CN": "生成和审计网络契约访问器时使用的 GFNetworkContract 资源列表。", },
+			"editor_labels": { "en": "@gf:network.network_contract_paths", },
+			"editor_descriptions": { "en": "@gf:network.settings.contracts.description", },
 		},
 		{
 			"owner_package_id": "gf.tool.network.editor",
@@ -113,8 +113,8 @@ func get_project_setting_records() -> Array[Dictionary]:
 			"type": TYPE_STRING,
 			"hint": PROPERTY_HINT_DIR,
 			"basic": true,
-			"editor_labels": { "en": "Contract Output Directory", "zh_CN": "契约输出目录", },
-			"editor_descriptions": { "en": "Project directory where generated network contract accessor scripts are written.", "zh_CN": "网络契约访问器脚本的项目输出目录。", },
+			"editor_labels": { "en": "@gf:network.contract_output_directory", },
+			"editor_descriptions": { "en": "@gf:network.project_directory_where_generated_network_contract_accessor", },
 		},
 	]
 
@@ -132,8 +132,8 @@ func get_project_setting_section_records() -> Array[Dictionary]:
 			"owner_package_id": "gf.tool.network.editor",
 			"source_id": "network.project_setting_section.network",
 			"path": "gf/network",
-			"editor_labels": { "en": "Network", "zh_CN": "网络", },
-			"editor_descriptions": { "en": "Editor tooling for GF network contracts and generated accessors.", "zh_CN": "GF 网络契约与访问器生成工具的项目配置。", },
+			"editor_labels": { "en": "@gf:network.network", },
+			"editor_descriptions": { "en": "@gf:network.editor_tooling_for_gf_network_contracts_and_generated", },
 		},
 	]
 
@@ -149,13 +149,13 @@ func get_menu_entries() -> Array[Dictionary]:
 	return [
 		{
 			"id": _MENU_ACTION_GENERATE_CONTRACTS,
-			"label": "生成 Network Contract 访问器",
-			"section": "代码生成",
+			"label": "@gf:network.generate_network_contract_accessors",
+			"section": "@gf:network.code_generation",
 		},
 		{
 			"id": _MENU_ACTION_AUDIT_CONTRACTS,
-			"label": "审计 Network Contract",
-			"section": "诊断",
+			"label": "@gf:network.audit_network_contracts",
+			"section": "@gf:editor.common.diagnostics",
 		},
 	]
 
@@ -190,8 +190,8 @@ func _generate_contract_accessors() -> void:
 	var contract_paths: PackedStringArray = _read_contract_paths()
 	if contract_paths.is_empty():
 		_show_diagnostic_dialog(
-			"GF Network Contracts",
-			"未配置契约资源。请在 ProjectSettings.%s 中填入 GFNetworkContract 资源路径。" % _SETTING_CONTRACT_PATHS
+			GFEditorText.text("network.gf_network_contracts"),
+			GFEditorText.text("network.no_contract_resources_are_configured_add_paths_to") % _SETTING_CONTRACT_PATHS
 		)
 		return
 
@@ -202,7 +202,7 @@ func _generate_contract_accessors() -> void:
 	var generator: GFNetworkContractGenerator = _GF_NETWORK_CONTRACT_GENERATOR_SCRIPT.new()
 	var report: Dictionary = generator.generate_many(contract_paths, output_dir)
 	_show_diagnostic_dialog(
-		"GF Network Contracts",
+		GFEditorText.text("network.gf_network_contracts"),
 		_format_generation_report(report, output_dir)
 	)
 
@@ -213,17 +213,17 @@ func _generate_contract_accessors() -> void:
 func _format_generation_report(report: Dictionary, output_dir: String) -> String:
 	var artifact_summary: Dictionary = GFVariantData.get_option_dictionary(report, "artifact_summary")
 	var lines: PackedStringArray = PackedStringArray()
-	var _append_result_88: Variant = lines.append("Output: %s" % output_dir)
-	var _append_result_89: Variant = lines.append("Written: %d" % GFVariantData.get_option_int(artifact_summary, "written_count"))
-	var _append_result_90: Variant = lines.append("Skipped: %d" % GFVariantData.get_option_int(artifact_summary, "skipped_count"))
-	var _append_result_91: Variant = lines.append("Failed: %d" % GFVariantData.get_option_int(artifact_summary, "failed_count"))
+	var _append_result_88: Variant = lines.append(GFEditorText.text("network.output") % output_dir)
+	var _append_result_89: Variant = lines.append(GFEditorText.text("network.written") % GFVariantData.get_option_int(artifact_summary, "written_count"))
+	var _append_result_90: Variant = lines.append(GFEditorText.text("network.skipped") % GFVariantData.get_option_int(artifact_summary, "skipped_count"))
+	var _append_result_91: Variant = lines.append(GFEditorText.text("network.failed") % GFVariantData.get_option_int(artifact_summary, "failed_count"))
 	var _append_result_92: Variant = lines.append("")
 	for item_variant: Variant in GFVariantData.get_option_array(report, "generated"):
 		if not (item_variant is Dictionary):
 			continue
 		var item: Dictionary = GFVariantData.as_dictionary(item_variant)
 		var _append_result_98: Variant = lines.append(
-			"- %s -> %s (%s, %s, written=%s, changed=%s)"
+			GFEditorText.text("network.written_changed")
 			% [
 				GFVariantData.get_option_string(item, "contract_path"),
 				GFVariantData.get_option_string(item, "output_path"),
@@ -249,12 +249,20 @@ func _format_generation_report(report: Dictionary, output_dir: String) -> String
 			% [
 				GFVariantData.get_option_string(issue, "kind"),
 				location,
-				GFVariantData.get_option_string(issue, "message"),
+				GFEditorText.report_field(
+					"network",
+					issue,
+					"message"
+				),
 			]
 		)
-	var next_action: String = GFVariantData.get_option_string(report, "next_action")
+	var next_action: String = GFEditorText.report_field(
+		"network",
+		report,
+		"next_action"
+	)
 	if not next_action.is_empty():
-		var _action_appended: bool = lines.append("Next: %s" % next_action)
+		var _action_appended: bool = lines.append(GFEditorText.text("network.next") % next_action)
 	return "\n".join(lines)
 
 
@@ -266,17 +274,17 @@ func _audit_contracts() -> void:
 	var contract_paths: PackedStringArray = _read_contract_paths()
 	if contract_paths.is_empty():
 		_show_diagnostic_dialog(
-			"GF Network Contract Audit",
-			"未配置契约资源。请在 ProjectSettings.%s 中填入 GFNetworkContract 资源路径。" % _SETTING_CONTRACT_PATHS
+			GFEditorText.text("network.gf_network_contract_audit"),
+			GFEditorText.text("network.no_contract_resources_are_configured_add_paths_to") % _SETTING_CONTRACT_PATHS
 		)
 		return
 
 	var auditor: GFNetworkContractAudit = _GF_NETWORK_CONTRACT_AUDIT_SCRIPT.new()
 	var report: Dictionary = auditor.audit_paths(contract_paths)
 	var lines: PackedStringArray = PackedStringArray()
-	var _append_summary_result: Variant = lines.append("OK: %s" % str(GFVariantData.get_option_bool(report, "ok")))
-	var _append_count_result: Variant = lines.append("Issues: %d" % GFVariantData.get_option_int(report, "issue_count"))
-	var _append_contract_count_result: Variant = lines.append("Contracts: %d" % GFVariantData.get_option_int(report, "contract_count"))
+	var _append_summary_result: Variant = lines.append(GFEditorText.text("network.ok") % str(GFVariantData.get_option_bool(report, "ok")))
+	var _append_count_result: Variant = lines.append(GFEditorText.text("network.issues") % GFVariantData.get_option_int(report, "issue_count"))
+	var _append_contract_count_result: Variant = lines.append(GFEditorText.text("network.contracts") % GFVariantData.get_option_int(report, "contract_count"))
 	var _append_blank_result: Variant = lines.append("")
 	for issue_variant: Variant in GFVariantData.get_option_array(report, "issues"):
 		if not (issue_variant is Dictionary):
@@ -297,11 +305,15 @@ func _audit_contracts() -> void:
 			% [
 				GFVariantData.get_option_string(issue, "kind"),
 				location,
-				GFVariantData.get_option_string(issue, "message"),
+				GFEditorText.report_field(
+					"network",
+					issue,
+					"message"
+				),
 			]
 		)
 	_show_diagnostic_dialog(
-		"GF Network Contract Audit",
+		GFEditorText.text("network.gf_network_contract_audit"),
 		"\n".join(lines)
 	)
 

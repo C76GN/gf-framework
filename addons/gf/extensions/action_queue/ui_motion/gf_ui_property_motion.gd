@@ -70,24 +70,34 @@ func written_properties() -> Array[NodePath]:
 ## [br]
 ## @api public
 ## [br]
-## @param target: 目标对象。
-## [br]
-## @param _inputs: 保留给项目输入。
-## [br]
-## @schema _inputs: Dictionary，属性动作不需要额外输入。
-## [br]
-## @return: 失败原因或空串。
-## [br]
 ## @since unreleased
-func binding_error(target: Object, _inputs: Dictionary) -> String:
+## [br]
+## @param target: 待校验的目标。
+## [br]
+## @param _inputs: 本次播放的输入。
+## [br]
+## @schema _inputs: Dictionary of project input values.
+## [br]
+## @return 成功时返回空字典，失败时返回含原文的诊断记录。
+## [br]
+## @schema return: Empty Dictionary or GFDiagnosticMessage record.
+func binding_diagnostic(target: Object, _inputs: Dictionary) -> Dictionary:
 	if (
 		property.is_empty()
 		or property.is_absolute()
 		or property.get_name_count() != 1
 	):
-		return "无效属性路径 %s" % property
+		return GFDiagnosticMessage.create(
+			"action_queue.invalid_property_path",
+			"无效属性路径 %s",
+			[property]
+		)
 	if not property.get_name(0) in target:
-		return "目标缺少属性 %s" % property
+		return GFDiagnosticMessage.create(
+			"action_queue.the_target_has_no_property",
+			"目标缺少属性 %s",
+			[property]
+		)
 	var base: Variant = target.get_indexed(property)
 	var type: int = typeof(base)
 	if type not in [
@@ -98,7 +108,11 @@ func binding_error(target: Object, _inputs: Dictionary) -> String:
 		TYPE_RECT2,
 		TYPE_COLOR,
 	]:
-		return "无法插值属性 %s" % property
+		return GFDiagnosticMessage.create(
+			"action_queue.cannot_interpolate_property",
+			"无法插值属性 %s",
+			[property]
+		)
 	for endpoint: Variant in [start_value, end_value]:
 		if (
 			typeof(endpoint) != type
@@ -107,9 +121,10 @@ func binding_error(target: Object, _inputs: Dictionary) -> String:
 				and typeof(endpoint) in [TYPE_FLOAT, TYPE_INT]
 			)
 		):
-			return (
-				"属性 %s 端点类型与 %s 不符"
-				% [property, type_string(type)]
+			return GFDiagnosticMessage.create(
+				"action_queue.the_endpoint_type_for_property_does_not_match",
+				"属性 %s 端点类型与 %s 不符",
+				[property, type_string(type)]
 			)
 	if (
 		in_parent_units
@@ -118,10 +133,10 @@ func binding_error(target: Object, _inputs: Dictionary) -> String:
 			or not target is Control
 		)
 	):
-		return "父区域单位需要 Control 与 Vector2 属性"
+		return GFDiagnosticMessage.create("action_queue.parent_relative_units_require_a_control_and_a", "父区域单位需要 Control 与 Vector2 属性")
 	if relative and type == TYPE_RECT2:
-		return "Rect2 仅支持绝对端点"
-	return ""
+		return GFDiagnosticMessage.create("action_queue.rect2_supports_only_absolute_endpoints", "Rect2 仅支持绝对端点")
+	return {}
 
 
 ## 冻结端点及基线，窗口改变时重新读取父区域大小。

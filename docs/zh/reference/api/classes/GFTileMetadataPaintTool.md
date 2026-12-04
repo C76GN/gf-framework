@@ -19,7 +19,7 @@ Tile 元数据绘制工具辅助。 为 `GFTileMetadataLayer` 提供编辑器友
 | 方法 | [`make_paint_patch`](#member-gftilemetadatapainttool-methods-make_paint_patch) | `static func make_paint_patch( layer: GFTileMetadataLayer, target_cells: Array[Vector2i], key: StringName, value: Variant, erase: bool = false ) -> Dictionary:` |
 | 方法 | [`apply_paint_patch`](#member-gftilemetadatapainttool-methods-apply_paint_patch) | `static func apply_paint_patch(layer: GFTileMetadataLayer, patch: Dictionary) -> Dictionary:` |
 | 方法 | [`revert_paint_patch`](#member-gftilemetadatapainttool-methods-revert_paint_patch) | `static func revert_paint_patch(layer: GFTileMetadataLayer, patch: Dictionary) -> Dictionary:` |
-| 方法 | [`commit_paint_patch`](#member-gftilemetadatapainttool-methods-commit_paint_patch) | `static func commit_paint_patch( layer: GFTileMetadataLayer, patch: Dictionary, undo_manager: Object, action_name: String = "Paint Tile Metadata", execute_immediately: bool = true ) -> Error:` |
+| 方法 | [`commit_paint_patch`](#member-gftilemetadatapainttool-methods-commit_paint_patch) | `static func commit_paint_patch( layer: GFTileMetadataLayer, patch: Dictionary, undo_manager: Object, action_name: String = GFEditorText.text("standard_math.paint_tile_metadata"), execute_immediately: bool = true ) -> Error:` |
 | 方法 | [`get_schema_field_options`](#member-gftilemetadatapainttool-methods-get_schema_field_options) | `static func get_schema_field_options(layer: GFTileMetadataLayer) -> Array[Dictionary]:` |
 | 方法 | [`get_cell_overlay_segments`](#member-gftilemetadatapainttool-methods-get_cell_overlay_segments) | `static func get_cell_overlay_segments( layer: GFTileMetadataLayer, cell: Vector2i, options: Dictionary = {} ) -> Array[Dictionary]:` |
 
@@ -138,7 +138,7 @@ static func revert_paint_patch(layer: GFTileMetadataLayer, patch: Dictionary) ->
 - 首次版本：`7.0.0`
 
 ```gdscript
-static func commit_paint_patch( layer: GFTileMetadataLayer, patch: Dictionary, undo_manager: Object, action_name: String = "Paint Tile Metadata", execute_immediately: bool = true ) -> Error:
+static func commit_paint_patch( layer: GFTileMetadataLayer, patch: Dictionary, undo_manager: Object, action_name: String = GFEditorText.text("standard_math.paint_tile_metadata"), execute_immediately: bool = true ) -> Error:
 ```
 
 将 paint patch 写入 UndoRedo 兼容对象。

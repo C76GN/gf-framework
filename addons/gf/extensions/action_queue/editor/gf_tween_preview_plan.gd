@@ -328,7 +328,7 @@ static func validate_initial_value(
 	var initial_values: Dictionary = get_initial_values(kind)
 	var property_text: String = String(property_name)
 	if not initial_values.has(property_text):
-		return "不支持该预览初值属性。"
+		return GFEditorText.text("action_queue.this_property_is_unsupported_as_a_preview_default")
 	return _validate_value(
 		value,
 		initial_values[property_text]
@@ -345,7 +345,7 @@ static func _capture_properties(config: Resource, properties: Dictionary) -> GFT
 	if properties.is_empty():
 		return _reject(
 			plan,
-			"未知预览目标类型。",
+			GFEditorText.text("action_queue.unknown_preview_target_type"),
 			-1,
 			&"",
 			&"unsupported_target"
@@ -353,7 +353,7 @@ static func _capture_properties(config: Resource, properties: Dictionary) -> GFT
 	if not _has_exact_script(config, _CONFIG_SCRIPT):
 		return _reject(
 			plan,
-			"只支持使用 GFTweenActionConfig 原始脚本的配置资源。",
+			GFEditorText.text("action_queue.config.original_script_required"),
 			-1,
 			&"",
 			&"unsupported_config"
@@ -361,7 +361,10 @@ static func _capture_properties(config: Resource, properties: Dictionary) -> GFT
 	var ping_pong_value: Variant = config.get(&"ping_pong")
 	var control_value: Variant = config.get(&"enable_playback_control")
 	if not (ping_pong_value is bool) or not (control_value is bool):
-		return _reject(plan, "ping_pong 和 enable_playback_control 必须是布尔值。")
+		return _reject(
+			plan,
+			GFEditorText.text("action_queue.ping_pong_and_enable_playback_control_must_be")
+		)
 	var captured_ping_pong: bool = ping_pong_value
 	var playback_control: bool = control_value
 	plan.ping_pong = captured_ping_pong
@@ -371,7 +374,7 @@ static func _capture_properties(config: Resource, properties: Dictionary) -> GFT
 	if not (steps_value is Array):
 		return _reject(
 			plan,
-			"配置 steps 必须是数组。",
+			GFEditorText.text("action_queue.the_steps_property_must_be_an_array"),
 			-1,
 			&"steps",
 			&"invalid_steps"
@@ -380,7 +383,7 @@ static func _capture_properties(config: Resource, properties: Dictionary) -> GFT
 	if source_steps.is_empty() or source_steps.size() > _MAX_STEPS:
 		return _reject(
 			plan,
-			"预览需要 1 至 %d 个步骤。" % _MAX_STEPS,
+			GFEditorText.text("action_queue.a_preview_requires_1_to_steps") % _MAX_STEPS,
 			-1,
 			&"steps",
 			&"step_budget"
@@ -390,7 +393,7 @@ static func _capture_properties(config: Resource, properties: Dictionary) -> GFT
 	if not (loop_value is int):
 		return _reject(
 			plan,
-			"loop_count 必须是整数。",
+			GFEditorText.text("action_queue.loop_count_must_be_an_integer"),
 			-1,
 			&"loop_count",
 			&"invalid_loop_count"
@@ -399,7 +402,7 @@ static func _capture_properties(config: Resource, properties: Dictionary) -> GFT
 	if loops < 1 or loops > _MAX_LOOPS:
 		return _reject(
 			plan,
-			"预览只支持 1 至 %d 次有限循环。" % _MAX_LOOPS,
+			GFEditorText.text("action_queue.a_preview_supports_1_to_finite_loops") % _MAX_LOOPS,
 			-1,
 			&"loop_count",
 			&"invalid_loop_count"
@@ -411,14 +414,17 @@ static func _capture_properties(config: Resource, properties: Dictionary) -> GFT
 	if not is_finite(duration_scale) or duration_scale < 0.0:
 		return _reject(
 			plan,
-			"duration_scale 必须是有限非负数。",
+			GFEditorText.text("action_queue.duration_scale_must_be_a_finite_nonnegative_number"),
 			-1,
 			&"duration_scale",
 			&"invalid_duration_scale"
 		)
 	var restore_value: Variant = config.get(&"restore_initial_values_on_finish")
 	if not (restore_value is bool):
-		return _reject(plan, "restore_initial_values_on_finish 必须是布尔值。")
+		return _reject(
+			plan,
+			GFEditorText.text("action_queue.restore_initial_values_on_finish_must_be_a")
+		)
 	var restore_finish: bool = restore_value
 	plan.restore_on_finish = restore_finish
 
@@ -432,7 +438,7 @@ static func _capture_properties(config: Resource, properties: Dictionary) -> GFT
 		if not (step_value is Resource):
 			return _reject(
 				plan,
-				"步骤 %d 必须是非空 GFTweenActionStep 资源。" % (index + 1),
+				GFEditorText.text("action_queue.step_must_contain_a_gftweenactionstep_resource") % (index + 1),
 				index,
 				&"",
 				&"invalid_step"
@@ -448,7 +454,7 @@ static func _capture_properties(config: Resource, properties: Dictionary) -> GFT
 		if not step_error.is_empty():
 			return _reject(
 				plan,
-				"步骤 %d：%s"
+				GFEditorText.text("action_queue.step.summary")
 				% [index + 1, step_error]
 			)
 		var captured_step: Dictionary = plan.steps[plan.steps.size() - 1]
@@ -458,7 +464,7 @@ static func _capture_properties(config: Resource, properties: Dictionary) -> GFT
 		if curve_sample_count > _MAX_CURVE_SAMPLES or curve_point_count > _MAX_CURVE_POINTS:
 			return _reject(
 				plan,
-				"预览曲线累计不能超过 65536 个烘焙采样和 4096 个控制点。",
+				GFEditorText.text("action_queue.preview_curves_may_contain_at_most_65_536"),
 				index,
 				&"easing_curve",
 				&"curve_budget"
@@ -471,7 +477,7 @@ static func _capture_properties(config: Resource, properties: Dictionary) -> GFT
 		if (not is_finite(total_seconds) or total_seconds * float(loops) * (2.0 if plan.ping_pong else 1.0) > _MAX_SECONDS):
 			return _reject(
 				plan,
-				"全部步骤持续时间与延迟的保守累计值乘循环次数不能超过 120 秒。",
+				GFEditorText.text("action_queue.the_upper_bound_on_the_sum_of_all"),
 				-1,
 				&"duration_scale",
 				&"duration_budget"
@@ -563,7 +569,7 @@ static func _capture_step(
 			step_index,
 			&"",
 			&"unsupported_step",
-			"只支持使用 GFTweenActionStep 原始脚本的步骤资源。"
+			GFEditorText.text("action_queue.only_step_resources_that_use_the_original_gftweenactionstep")
 		)
 	var path_value: Variant = source.get(&"property_name")
 	if not (path_value is NodePath):
@@ -572,7 +578,7 @@ static func _capture_step(
 			step_index,
 			&"property_name",
 			&"invalid_property_path",
-			"property_name 必须是 NodePath。"
+			GFEditorText.text("action_queue.property_name_must_be_a_nodepath")
 		)
 	var property_path: NodePath = path_value
 	var baseline: Variant = _get_property_baseline(property_path, properties)
@@ -582,7 +588,7 @@ static func _capture_step(
 			step_index,
 			&"property_name",
 			&"unsupported_property",
-			"当前预览目标不支持属性 %s；请选择支持该属性的预览目标。" % String(property_path)
+			GFEditorText.text("action_queue.the_current_preview_target_does_not_support_select") % String(property_path)
 		)
 	var target_value: Variant = source.get(&"target_value")
 	var value_error: String = _validate_value(target_value, baseline)
@@ -609,7 +615,7 @@ static func _capture_step(
 			step_index,
 			time_field,
 			&"invalid_step_time",
-			"duration 和 delay 必须是有限非负数。"
+			GFEditorText.text("action_queue.duration_and_delay_must_be_finite_nonnegative_numbers")
 		)
 	var effective_duration: float = duration * duration_scale
 	var effective_delay: float = delay * duration_scale
@@ -619,7 +625,7 @@ static func _capture_step(
 			step_index,
 			&"duration",
 			&"invalid_scaled_time",
-			"缩放后的 duration 和 delay 必须是有限数。"
+			GFEditorText.text("action_queue.scaled_duration_and_delay_must_be_finite_numbers")
 		)
 
 	var relative_value: Variant = source.get(&"as_relative")
@@ -631,7 +637,7 @@ static func _capture_step(
 			step_index,
 			flag_field,
 			&"invalid_step_flag",
-			"as_relative 和 parallel 必须是布尔值。"
+			GFEditorText.text("action_queue.as_relative_and_parallel_must_be_booleans")
 		)
 	var relative: bool = relative_value
 	var parallel: bool = parallel_value
@@ -644,7 +650,7 @@ static func _capture_step(
 			step_index,
 			enum_field,
 			&"invalid_easing",
-			"transition_type 和 ease_type 必须是合法枚举整数。"
+			GFEditorText.text("action_queue.transition_type_and_ease_type_must_be_valid")
 		)
 	var transition: int = transition_value
 	var ease_kind: int = ease_value
@@ -654,7 +660,7 @@ static func _capture_step(
 			step_index,
 			&"transition_type",
 			&"invalid_transition",
-			"transition_type 超出合法枚举范围。"
+			GFEditorText.text("action_queue.transition_type_is_outside_its_enum_range")
 		)
 	if ease_kind < Tween.EASE_IN or ease_kind > Tween.EASE_OUT_IN:
 		return _reject_step(
@@ -662,7 +668,7 @@ static func _capture_step(
 			step_index,
 			&"ease_type",
 			&"invalid_ease",
-			"ease_type 超出合法枚举范围。"
+			GFEditorText.text("action_queue.ease_type_is_outside_its_enum_range")
 		)
 	var curve_value: Variant = source.get(&"easing_curve")
 	if curve_value != null and not (curve_value is Curve):
@@ -671,7 +677,7 @@ static func _capture_step(
 			step_index,
 			&"easing_curve",
 			&"invalid_curve",
-			"easing_curve 必须为原生 Curve 或 null。"
+			GFEditorText.text("action_queue.easing_curve_must_be_a_native_curve_or")
 		)
 	var source_curve: Curve = null
 	if curve_value is Curve:
@@ -684,7 +690,7 @@ static func _capture_step(
 			step_index,
 			&"easing_curve",
 			&"invalid_curve",
-			"Invalid easing_curve: %s" % curve_error
+			GFEditorText.text("action_queue.invalid_easing_curve") % curve_error
 		)
 	var curve_data: Dictionary = _VARIANT_ACCESS_SCRIPT.get_option_dictionary(curve_capture, "data")
 
@@ -755,11 +761,11 @@ static func _get_property_baseline(property_path: NodePath, properties: Dictiona
 static func _validate_value(value: Variant, baseline: Variant) -> String:
 	if baseline is float or baseline is int:
 		if not (value is int) and not (value is float):
-			return "目标值必须是与属性兼容的数值。"
+			return GFEditorText.text("action_queue.the_target_value_must_be_numeric_and_compatible")
 	elif typeof(value) != typeof(baseline):
-		return "目标值类型必须与预览属性一致。"
+		return GFEditorText.text("action_queue.the_target_value_must_have_the_same_type")
 	if not _is_bounded_value(value):
-		return "目标值必须有限，且各数值分量的绝对值不超过 1000000。"
+		return GFEditorText.text("action_queue.the_target_value_must_be_finite_each_numeric")
 	return ""
 
 

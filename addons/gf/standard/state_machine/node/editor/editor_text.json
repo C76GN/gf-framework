@@ -1,0 +1,207 @@
+{
+  "standard_node.check_state_names_the_initial_state_and_attached": {
+    "en": "Check state names, the initial state, and attached condition and behavior resources.",
+    "zh_CN": "检查状态名、初始状态和条件/行为资源挂接。"
+  },
+  "standard_node.condition_group_graph_contains_a_recursive_cycle": {
+    "en": "Condition group graph contains a recursive cycle.",
+    "zh_CN": "条件组存在循环引用。",
+    "source": "Condition group graph contains a recursive cycle."
+  },
+  "standard_node.condition_group_graph_exceeds_the_supported_nesting_depth": {
+    "en": "Condition group graph exceeds the supported nesting depth.",
+    "zh_CN": "条件组嵌套深度超过上限。",
+    "source": "Condition group graph exceeds the supported nesting depth."
+  },
+  "standard_node.description": {
+    "en": "Description",
+    "zh_CN": "说明"
+  },
+  "standard_node.gf_node_state_machine": {
+    "en": "GF Node State Machine",
+    "zh_CN": "GF 节点状态机"
+  },
+  "standard_node.gf_state_tools": {
+    "en": "GF State Tools",
+    "zh_CN": "GF 状态工具"
+  },
+  "standard_node.initial_state": {
+    "en": "Initial State",
+    "zh_CN": "初始状态"
+  },
+  "standard_node.initial_state_does_not_exist_in_this_state": {
+    "en": "Initial state does not exist in this state group.",
+    "zh_CN": "此状态组中不存在所指定的初始状态。",
+    "source": "Initial state does not exist in this state group."
+  },
+  "standard_node.locate": {
+    "en": "Locate",
+    "zh_CN": "定位"
+  },
+  "standard_node.locate_state_machine": {
+    "en": "Locate State Machine",
+    "zh_CN": "定位状态机"
+  },
+  "standard_node.nnext_step": {
+    "en": "%s\nNext step: %s",
+    "zh_CN": "%s\n下一步：%s"
+  },
+  "standard_node.no_action_required": {
+    "en": "No action required.",
+    "zh_CN": "无需处理。",
+    "source": "No action required."
+  },
+  "standard_node.no_message": {
+    "en": "No message.",
+    "zh_CN": "没有说明。",
+    "source": "No message."
+  },
+  "standard_node.no_state_machine_found": {
+    "en": "No State Machine Found",
+    "zh_CN": "未找到状态机"
+  },
+  "standard_node.no_structural_issues_were_found_in_the_current": {
+    "en": "No structural issues were found in the current state machine.",
+    "zh_CN": "当前状态机结构健康。"
+  },
+  "standard_node.not_found": {
+    "en": "%s (not found)",
+    "zh_CN": "%s（未找到）"
+  },
+  "standard_node.not_set": {
+    "en": "Not set",
+    "zh_CN": "未设置"
+  },
+  "standard_node.open_a_scene_add_a_gfnodestatemachine_and_child": {
+    "en": "Open a scene, add a GFNodeStateMachine and child states, set an initial state, then click Refresh. This page checks the declared structure. Transitions created at runtime cannot be determined in advance.",
+    "zh_CN": "打开场景并添加 GFNodeStateMachine 与子状态，设置初始状态后点击“刷新”。此页检查已声明结构；运行时动态转换保持未知。"
+  },
+  "standard_node.refresh": {
+    "en": "Refresh",
+    "zh_CN": "刷新"
+  },
+  "standard_node.require_an_initial_state_for_manually_started_state": {
+    "en": "Require an initial state for manually started state machines as well.",
+    "zh_CN": "启用后会把手动启动状态机也按必须设置初始状态来检查。"
+  },
+  "standard_node.require_initial_state": {
+    "en": "Require Initial State",
+    "zh_CN": "要求初始状态"
+  },
+  "standard_node.review_the_first_reported_issue": {
+    "en": "Review the first reported issue.",
+    "zh_CN": "检查报告中的第一条问题。",
+    "source": "Review the first reported issue."
+  },
+  "standard_node.scan_the_current_scene_for_gfnodestatemachine_nodes": {
+    "en": "Scan the current scene for GFNodeStateMachine nodes.",
+    "zh_CN": "扫描当前场景中的 GFNodeStateMachine。"
+  },
+  "standard_node.select_a_state_machine_found_in_the_scan": {
+    "en": "Select a state machine found in the scan.",
+    "zh_CN": "选择一个已扫描到的节点状态机。"
+  },
+  "standard_node.select_the_current_state_machine_in_the_editor": {
+    "en": "Select the current state machine in the editor scene tree.",
+    "zh_CN": "在编辑器场景树中选中当前状态机。"
+  },
+  "standard_node.select_the_internal_state_group_s_initial_state": {
+    "en": "Select the internal state group's initial state from its direct GFNodeState children.",
+    "zh_CN": "从直接子 GFNodeState 中选择内部状态组初始状态"
+  },
+  "standard_node.set_gf_initial_state": {
+    "en": "Set GF Initial State",
+    "zh_CN": "设置 GF 初始状态"
+  },
+  "standard_node.severity": {
+    "en": "Severity",
+    "zh_CN": "级别"
+  },
+  "standard_node.state_behavior_exposes_no_known_lifecycle_hook": {
+    "en": "State behavior exposes no known lifecycle hook.",
+    "zh_CN": "状态行为没有提供已知的生命周期钩子。",
+    "source": "State behavior exposes no known lifecycle hook."
+  },
+  "standard_node.state_behavior_slot_is_empty": {
+    "en": "State behavior slot is empty.",
+    "zh_CN": "状态行为槽为空。",
+    "source": "State behavior slot is empty."
+  },
+  "standard_node.state_entry_is_null": {
+    "en": "State entry is null.",
+    "zh_CN": "状态条目为空。",
+    "source": "State entry is null."
+  },
+  "standard_node.state_group_has_no_initial_state": {
+    "en": "State group has no initial state.",
+    "zh_CN": "状态组未设置初始状态。",
+    "source": "State group has no initial state."
+  },
+  "standard_node.state_group_has_no_states": {
+    "en": "State group has no states.",
+    "zh_CN": "状态组没有状态。",
+    "source": "State group has no states."
+  },
+  "standard_node.state_group_is_null": {
+    "en": "State group is null.",
+    "zh_CN": "状态组为空。",
+    "source": "State group is null."
+  },
+  "standard_node.state_group_name_is_duplicated": {
+    "en": "State group name is duplicated.",
+    "zh_CN": "状态组名称重复。",
+    "source": "State group name is duplicated."
+  },
+  "standard_node.state_machine_has_no_direct_states_or_state": {
+    "en": "State machine has no direct states or state groups.",
+    "zh_CN": "状态机没有直接子状态或状态组。",
+    "source": "State machine has no direct states or state groups."
+  },
+  "standard_node.state_machine_is_null": {
+    "en": "State machine is null.",
+    "zh_CN": "状态机为空。",
+    "source": "State machine is null."
+  },
+  "standard_node.state_name_is_duplicated_inside_the_group": {
+    "en": "State name is duplicated inside the group.",
+    "zh_CN": "组内状态名称重复。",
+    "source": "State name is duplicated inside the group."
+  },
+  "standard_node.state_name_is_empty": {
+    "en": "State name is empty.",
+    "zh_CN": "状态名称为空。",
+    "source": "State name is empty."
+  },
+  "standard_node.state_resource_does_not_expose_the_required_method": {
+    "en": "State resource does not expose the required method.",
+    "zh_CN": "状态资源缺少所需方法。",
+    "source": "State resource does not expose the required method."
+  },
+  "standard_node.state_resource_id_is_duplicated_inside_the_same": {
+    "en": "State resource id is duplicated inside the same resource list.",
+    "zh_CN": "同一资源列表中的状态资源 ID 重复。",
+    "source": "State resource id is duplicated inside the same resource list."
+  },
+  "standard_node.state_resource_slot_is_empty": {
+    "en": "State resource slot is empty.",
+    "zh_CN": "状态资源槽为空。",
+    "source": "State resource slot is empty."
+  },
+  "standard_node.the_current_scene_has_no_gfnodestatemachine": {
+    "en": "The current scene has no GFNodeStateMachine.",
+    "zh_CN": "当前场景没有 GFNodeStateMachine。"
+  },
+  "standard_node.the_current_selection_is_invalid": {
+    "en": "The current selection is invalid.",
+    "zh_CN": "当前选择无效。"
+  },
+  "standard_node.validate_state_machine": {
+    "en": "Validate State Machine",
+    "zh_CN": "验证状态机结构"
+  },
+  "standard_node.validation_report": {
+    "en": "Validation report",
+    "zh_CN": "校验报告",
+    "source": "Validation report"
+  }
+}

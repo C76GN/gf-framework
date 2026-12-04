@@ -204,7 +204,7 @@ func configure(config: Resource, kind: int = 0) -> void:
 	_error = ""
 	_restore_on_finish = false
 	if _initial_values.is_empty():
-		_fail("Unsupported preview target kind.")
+		_fail(GFEditorText.text("action_queue.unsupported_preview_target_kind"))
 		return
 	_build_sample()
 	_restore_initial_values()
@@ -243,7 +243,7 @@ func configure_adapter(
 	if generation != _generation:
 		return false
 	if entry.is_empty():
-		_fail_custom("Preview adapter is not registered.")
+		_fail_custom(GFEditorText.text("action_queue.preview_adapter_is_not_registered"))
 		return false
 	var descriptor: Dictionary = entry["descriptor"]
 	var properties: Array = descriptor["properties"]
@@ -277,7 +277,7 @@ func configure_adapter(
 			and not created.is_inside_tree()
 		):
 			created.queue_free()
-		_fail_custom("Adapters must return a new unparented Control with at most 128 nodes and 8 levels.")
+		_fail_custom(GFEditorText.text("action_queue.adapters_must_return_a_new_unparented_control_with"))
 		return false
 	var root: Control = Control.new()
 	root.position = -Vector2(size) * 0.5
@@ -313,7 +313,7 @@ func prepare() -> bool:
 	if _adapter_id != &"":
 		return _prepare_numeric()
 	if not _is_sample_available():
-		_fail("Preview must be inside the scene tree with an available configured sample.")
+		_fail(GFEditorText.text("action_queue.preview_must_be_inside_the_scene_tree_with"))
 		return false
 	_generation += 1
 	var generation: int = _generation
@@ -343,7 +343,7 @@ func prepare() -> bool:
 	if generation != _generation:
 		return false
 	if not _is_sample_available():
-		_fail("Preview sample is no longer available after restoring its initial values.")
+		_fail(GFEditorText.text("action_queue.preview_sample_is_no_longer_available_after_restoring"))
 		return false
 	if controlled != null:
 		_apply_controlled_sample(0.0)
@@ -377,7 +377,7 @@ func play() -> bool:
 	if _adapter_id != &"":
 		return _play_numeric()
 	if not _is_sample_available():
-		_fail("Preview must be inside the scene tree with an available configured sample.")
+		_fail(GFEditorText.text("action_queue.preview_must_be_inside_the_scene_tree_with"))
 		return false
 	if _state == &"paused" and _plan != null:
 		_generation += 1
@@ -396,7 +396,7 @@ func play() -> bool:
 			_finish_playback()
 			return paused_generation == _generation
 		if _controlled_plan == null and not is_instance_valid(_tween):
-			_fail("Paused playback is no longer available.")
+			_fail(GFEditorText.text("action_queue.paused_playback_is_no_longer_available"))
 			return false
 		_set_state(&"playing")
 		return paused_generation == _generation
@@ -420,7 +420,7 @@ func play() -> bool:
 		_finish_playback()
 		return generation == _generation and _plan == captured
 	if not is_instance_valid(_tween):
-		_fail("Prepared playback is no longer available.")
+		_fail(GFEditorText.text("action_queue.prepared_playback_is_no_longer_available"))
 		return false
 	_set_state(&"playing")
 	return generation == _generation and _plan == captured
@@ -474,7 +474,7 @@ func advance(delta: float) -> void:
 	if _state != &"playing":
 		return
 	if not is_finite(delta) or delta < 0.0:
-		_fail("Preview time delta must be finite and non-negative.")
+		_fail(GFEditorText.text("action_queue.preview_time_delta_must_be_finite_and_non"))
 		return
 	if (
 		not _is_sample_available()
@@ -483,7 +483,7 @@ func advance(delta: float) -> void:
 			and not is_instance_valid(_tween)
 		)
 	):
-		_fail("Preview sample or playback session is no longer available.")
+		_fail(GFEditorText.text("action_queue.preview_sample_or_playback_session_is_no_longer"))
 		return
 	var generation: int = _generation
 	if _controlled_plan != null:
@@ -543,7 +543,7 @@ func set_initial_value(property_name: StringName, value: Variant) -> bool:
 		_fail(validation_error)
 		return false
 	if not is_instance_valid(_target):
-		_fail("Preview sample is not configured.")
+		_fail(GFEditorText.text("action_queue.preview_sample_is_not_configured"))
 		return false
 	_generation += 1
 	var generation: int = _generation
@@ -632,16 +632,16 @@ func seek(time_seconds: float) -> bool:
 		var initial_generation: int = _generation
 		if not _is_numeric_available(initial_generation):
 			if initial_generation == _generation:
-				_invalidate_numeric("Numeric preview is no longer configured with an active owner and sample.")
+				_invalidate_numeric(GFEditorText.text("action_queue.numeric_preview_is_no_longer_configured_with_an"))
 			return false
 		if _numeric_timeline == null:
-			return _reject_seek("Prepare numeric preview before inspecting its captured session.")
+			return _reject_seek(GFEditorText.text("action_queue.preview.prepare_session"))
 		if (
 			not is_finite(time_seconds)
 			or time_seconds < 0.0
 			or time_seconds > get_duration_seconds()
 		):
-			return _reject_seek("Inspection time must be finite and within the captured timeline.")
+			return _reject_seek(GFEditorText.text("action_queue.inspection_time_must_be_finite_and_within_the"))
 		_generation += 1
 		var numeric_generation: int = _generation
 		if not _apply_numeric_values(
@@ -654,13 +654,13 @@ func seek(time_seconds: float) -> bool:
 		_set_state(&"paused")
 		return _accept_numeric_notification(numeric_generation)
 	if _plan == null or not _is_sample_available():
-		return _reject_seek("Prepare preview before inspecting a time in its captured session.")
+		return _reject_seek(GFEditorText.text("action_queue.prepare_preview_before_inspecting_a_time_in_its"))
 	if (
 		not is_finite(time_seconds)
 		or time_seconds < 0.0
 		or time_seconds > _plan.duration_seconds
 	):
-		return _reject_seek("Inspection time must be finite and within the captured timeline.")
+		return _reject_seek(GFEditorText.text("action_queue.inspection_time_must_be_finite_and_within_the"))
 	_generation += 1
 	var generation: int = _generation
 	if _controlled_plan != null:
@@ -717,10 +717,10 @@ func play_direction(backward: bool) -> bool:
 		var initial_generation: int = _generation
 		if not _is_numeric_available(initial_generation):
 			if initial_generation == _generation:
-				_invalidate_numeric("Numeric preview is no longer configured with an active owner and sample.")
+				_invalidate_numeric(GFEditorText.text("action_queue.numeric_preview_is_no_longer_configured_with_an"))
 			return false
 		if _numeric_timeline == null:
-			return _reject_seek("Prepare numeric preview before changing direction.")
+			return _reject_seek(GFEditorText.text("action_queue.prepare_numeric_preview_before_changing_direction"))
 		_generation += 1
 		var numeric_generation: int = _generation
 		_direction = -1.0 if backward else 1.0
@@ -728,7 +728,7 @@ func play_direction(backward: bool) -> bool:
 		_set_state(&"playing")
 		return _accept_numeric_notification(numeric_generation)
 	if _controlled_plan == null or not _is_sample_available():
-		return _reject_seek("反向检查需要先准备启用受控播放或往返的配置。")
+		return _reject_seek(GFEditorText.text("action_queue.to_inspect_reverse_playback_first_prepare_a_configuration"))
 	_generation += 1
 	var generation: int = _generation
 	_direction = -1.0 if backward else 1.0
@@ -851,7 +851,7 @@ func _accept_numeric_notification(generation: int) -> bool:
 		return false
 	if not _is_numeric_available(generation):
 		if generation == _generation:
-			_invalidate_numeric("Preview adapter owner, lease or sample expired during state notification.")
+			_invalidate_numeric(GFEditorText.text("action_queue.preview_adapter_owner_lease_or_sample_expired_during"))
 		return false
 	return true
 
@@ -889,10 +889,10 @@ func _is_bounded_sample(sample: Control) -> bool:
 func _apply_numeric_values(values: Dictionary, generation: int) -> bool:
 	if not _is_numeric_available(generation):
 		if generation == _generation:
-			_invalidate_numeric("Preview adapter owner, lease or sample is no longer available.")
+			_invalidate_numeric(GFEditorText.text("action_queue.preview_adapter_owner_lease_or_sample_is_no"))
 		return false
 	if values.is_empty():
-		_fail_custom("Numeric sampling returned no complete bounded values.")
+		_fail_custom(GFEditorText.text("action_queue.numeric_sampling_returned_no_complete_bounded_values"))
 		return false
 	var sample: Control = _adapter_sample
 	var adapter: GFTweenPreviewAdapter = _adapter
@@ -905,7 +905,7 @@ func _apply_numeric_values(values: Dictionary, generation: int) -> bool:
 		return false
 	if not _is_numeric_available(generation) or _adapter_sample != sample:
 		if generation == _generation:
-			_invalidate_numeric("Preview adapter invalidated its owned sample during submission.")
+			_invalidate_numeric(GFEditorText.text("action_queue.preview.sample_invalidated"))
 		return false
 	_request_render()
 	return true
@@ -918,7 +918,7 @@ func _prepare_numeric() -> bool:
 	var start_generation: int = _generation
 	if not _is_numeric_available(start_generation):
 		if start_generation == _generation:
-			_invalidate_numeric("Numeric preview is no longer configured with an active owner and sample.")
+			_invalidate_numeric(GFEditorText.text("action_queue.numeric_preview_is_no_longer_configured_with_an"))
 		return false
 	_generation += 1
 	var generation: int = _generation
@@ -952,7 +952,7 @@ func _prepare_numeric() -> bool:
 		return false
 	if not _is_numeric_available(generation):
 		if generation == _generation:
-			_invalidate_numeric("Preview adapter owner, lease or sample expired during preparation.")
+			_invalidate_numeric(GFEditorText.text("action_queue.preview.lease_expired"))
 		return false
 	return true
 
@@ -964,7 +964,7 @@ func _play_numeric() -> bool:
 	var start_generation: int = _generation
 	if not _is_numeric_available(start_generation):
 		if start_generation == _generation:
-			_invalidate_numeric("Numeric preview is no longer configured with an active owner and sample.")
+			_invalidate_numeric(GFEditorText.text("action_queue.numeric_preview_is_no_longer_configured_with_an"))
 		return false
 	if _state == &"paused" and _numeric_timeline != null:
 		_generation += 1
@@ -1005,7 +1005,7 @@ func _advance_numeric(delta: float) -> void:
 	var generation: int = _generation
 	if not _is_numeric_available(generation):
 		if generation == _generation:
-			_invalidate_numeric("Preview adapter owner, lease or sample expired.")
+			_invalidate_numeric(GFEditorText.text("action_queue.preview_adapter_owner_lease_or_sample_expired"))
 		return
 	if _state != &"playing":
 		return
@@ -1014,7 +1014,7 @@ func _advance_numeric(delta: float) -> void:
 		or delta < 0.0
 		or _numeric_timeline == null
 	):
-		_fail_custom("Numeric preview requires finite nonnegative time and a captured timeline.")
+		_fail_custom(GFEditorText.text("action_queue.numeric_preview_requires_finite_nonnegative_time_and_a"))
 		return
 	var next_time: float = clampf(
 		_elapsed_seconds + delta * _direction,
@@ -1064,7 +1064,7 @@ func _set_numeric_initial(property_name: StringName, value: Variant) -> bool:
 			found = true
 	var validation: String = _RECORDS_SCRIPT.validate_numeric(next_records)
 	if not found or not validation.is_empty():
-		return _reject_seek("Numeric initial value does not match its declared type and hard bounds.")
+		return _reject_seek(GFEditorText.text("action_queue.numeric_initial_value_does_not_match_its_declared"))
 	_generation += 1
 	var generation: int = _generation
 	_clear_session()
@@ -1226,7 +1226,7 @@ func _build_session_tween() -> bool:
 			_VARIANT_ACCESS_SCRIPT.get_option_dictionary(step, "easing_curve_data")
 		)
 		if tweener == null:
-			_fail("Unable to construct the validated preview step.")
+			_fail(GFEditorText.text("action_queue.unable_to_construct_the_validated_preview_step"))
 			return false
 	return true
 

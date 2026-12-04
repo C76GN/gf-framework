@@ -291,7 +291,11 @@ func _make_audit_budget_issue(
 	return _make_issue(
 		"error",
 		"audit_budget_exceeded",
-		"Network contract audit exceeded the %s budget." % budget_name,
+		GFDiagnosticMessage.create(
+			"network.network_contract_audit_exceeded_the_budget",
+			"Network contract audit exceeded the %s budget.",
+			[budget_name]
+		),
 		{
 			"budget": budget_name,
 			"expected_value": expected_value,
@@ -529,18 +533,19 @@ func _copy_issues(
 func _make_issue(
 	severity: String,
 	kind: String,
-	message: String,
+	message: Variant,
 	fields: Dictionary = {}
 ) -> Dictionary:
-	var issue: Dictionary = {
-		"severity": severity,
-		"kind": kind,
-		"message": message,
-	}
+	var issue: Dictionary = { "severity": severity, "kind": kind, }
 	var _merge_result: Dictionary = GFVariantData.merge_dictionary(
 		issue,
 		fields,
 		true
+	)
+	GFDiagnosticMessage.set_field(
+		issue,
+		"message",
+		message
 	)
 	return issue
 

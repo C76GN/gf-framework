@@ -89,7 +89,7 @@ func get_rule_id() -> StringName:
 ## [br]
 ## @param context: 可选上下文，支持 table_name、row_key、field、source、line、column、element_index、value、expected_value、actual_value 和 supported_values 等字段；element_index 为数组元素的零基下标，不改写 field。
 ## [br]
-## @return 校验报告字典。
+## @return 校验报告字典。上下文显式设定 include_rule_source 时，问题的 rule_source 记录实际规则脚本路径。
 ## [br]
 ## @schema value: Variant，来自配置表或项目导入器的字段值。
 ## [br]
@@ -111,9 +111,9 @@ func validate_value(value: Variant, context: Dictionary = {}) -> Dictionary:
 			report,
 			issue_context,
 			"null_value",
-			"值不允许为空。"
+			GFDiagnosticMessage.create("config_pipeline.the_value_cannot_be_empty", "值不允许为空。")
 		)
-		_finalize_report(report)
+		_finalize_report(report, context)
 		return report
 
 	_validate_value(
@@ -121,7 +121,7 @@ func validate_value(value: Variant, context: Dictionary = {}) -> Dictionary:
 		context,
 		report
 	)
-	_finalize_report(report)
+	_finalize_report(report, context)
 	return report
 
 
@@ -129,11 +129,13 @@ func validate_value(value: Variant, context: Dictionary = {}) -> Dictionary:
 ## [br]
 ## @api public
 ## [br]
+## @since 3.4.0
+## [br]
 ## @param record: 待校验记录。
 ## [br]
 ## @param context: 可选上下文，支持 table_name、row_key、source、line。
 ## [br]
-## @return 校验报告字典。
+## @return 校验报告字典。上下文显式设定 include_rule_source 时，问题的 rule_source 记录实际规则脚本路径。
 ## [br]
 ## @schema record: Dictionary，正在校验的配置记录。
 ## [br]
@@ -149,7 +151,7 @@ func validate_record(record: Dictionary, context: Dictionary = {}) -> Dictionary
 		context,
 		report
 	)
-	_finalize_report(report)
+	_finalize_report(report, context)
 	return report
 
 
@@ -157,11 +159,13 @@ func validate_record(record: Dictionary, context: Dictionary = {}) -> Dictionary
 ## [br]
 ## @api public
 ## [br]
+## @since 3.4.0
+## [br]
 ## @param rows: 规范化行列表，每项通常包含 row_key、record 和 row_index。
 ## [br]
 ## @param context: 可选上下文，支持 table_name、source。
 ## [br]
-## @return 校验报告字典。
+## @return 校验报告字典。上下文显式设定 include_rule_source 时，问题的 rule_source 记录实际规则脚本路径。
 ## [br]
 ## @schema rows: Array[Dictionary]，元素通常包含 row_key、record 和 row_index。
 ## [br]
@@ -177,7 +181,7 @@ func validate_table(rows: Array[Dictionary], context: Dictionary = {}) -> Dictio
 		context,
 		report
 	)
-	_finalize_report(report)
+	_finalize_report(report, context)
 	return report
 
 
@@ -308,6 +312,8 @@ func _validate_table(
 ## [br]
 ## @param message: 面向工具或开发者的说明文本。
 ## [br]
+## @schema message: String or GFDiagnosticMessage record with the rule’s original arguments.
+## [br]
 ## @schema report: GFConfigValidationReport 兼容 Dictionary，会被当前辅助方法修改。
 ## [br]
 ## @schema context: Dictionary，可包含 table_name、row_key、field、source、line 和 column 字段。
@@ -315,7 +321,7 @@ func _add_issue(
 	report: Dictionary,
 	context: Dictionary,
 	kind: String,
-	message: String
+	message: Variant
 ) -> void:
 	var issue_context: Dictionary = context.duplicate(true)
 	issue_context["rule_id"] = get_rule_id()
@@ -383,7 +389,12 @@ func _make_report(context: Dictionary) -> Dictionary:
 ## [br]
 ## @api private
 ## [br]
-func _finalize_report(report: Dictionary) -> void:
+func _finalize_report(report: Dictionary, context: Dictionary) -> void:
+	if GFVariantData.get_option_bool(context, "include_rule_source"):
+		var script: Script = get_script()
+		var source: String = script.resource_path if script != null else ""
+		for issue: Dictionary in GFVariantData.as_array(report.get("issues")):
+			issue["rule_source"] = source
 	_CONFIG_VALIDATION_REPORT.new().finalize_report(report)
 
 

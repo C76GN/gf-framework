@@ -26,6 +26,7 @@
 | 方法 | [`get_workspace_tasks`](#member-gfeditortoolcontext-methods-get_workspace_tasks) | `func get_workspace_tasks() -> Array[Dictionary]:` |
 | 方法 | [`request_workspace_task`](#member-gfeditortoolcontext-methods-request_workspace_task) | `func request_workspace_task(source_id: String) -> Dictionary:` |
 | 方法 | [`get_resource_actions`](#member-gfeditortoolcontext-methods-get_resource_actions) | `func get_resource_actions(paths: PackedStringArray) -> Array[Dictionary]:` |
+| 方法 | [`get_tool_map`](#member-gfeditortoolcontext-methods-get_tool_map) | `func get_tool_map() -> Array[Dictionary]:` |
 | 方法 | [`request_resource_action`](#member-gfeditortoolcontext-methods-request_resource_action) | `func request_resource_action(action_id: String, paths: PackedStringArray) -> Dictionary:` |
 | 方法 | [`to_dictionary`](#member-gfeditortoolcontext-methods-to_dictionary) | `func to_dictionary() -> Dictionary:` |
 
@@ -225,6 +226,25 @@ func get_resource_actions(paths: PackedStringArray) -> Array[Dictionary]:
 结构：
 
 - `return`: Array of Dictionary with action_id, title, available, and reason.
+
+<a id="member-gfeditortoolcontext-methods-get_tool_map"></a>
+
+### `get_tool_map`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func get_tool_map() -> Array[Dictionary]:
+```
+
+获取用于工具地图的任务与资源入口；读取时保持工具窗口按需创建。
+
+返回：当前宿主提供的工具地图，未绑定时为空。
+
+结构：
+
+- `return`: Array[Dictionary]；每项包含 source_id、title、available；placements 列出声明的入口，resource_entry 为 true 时必须在所选资源处执行。
 
 <a id="member-gfeditortoolcontext-methods-request_resource_action"></a>
 

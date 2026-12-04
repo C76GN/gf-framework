@@ -148,10 +148,10 @@ func _run() -> void:
 	)
 	_dock.set_editor_context(main_context)
 	_dock.set_graph(first)
-	var workspace_window: Window = _tools.get_workspace_window()
+	var workspace_window: Window = page.get_window()
 	_check(
 		workspace_window != null and workspace_window.visible,
-		"正式 GF Workspace 窗口可见"
+		"从工具入口打开的 Flow 独立窗口可见"
 	)
 	if workspace_window == null:
 		await _finish()

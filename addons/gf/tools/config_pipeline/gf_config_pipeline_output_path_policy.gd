@@ -41,15 +41,22 @@ static func resolve_output_path(
 	if raw_path.is_empty():
 		return _make_failure(
 			output_path,
-			"%s输出路径为空。" % artifact_label
+			GFDiagnosticMessage.create(
+				"config_pipeline.output_path_is_empty",
+				"%s输出路径为空。",
+				[artifact_label]
+			)
 		)
 
 	var scheme: StringName = _resolve_supported_scheme(raw_path)
 	if scheme == &"":
 		return _make_failure(
 			output_path,
-			"%s输出路径必须使用 res:// 或 user://：%s。"
-			% [artifact_label, output_path]
+			GFDiagnosticMessage.create(
+				"config_pipeline.output_path_must_use_res_or_user",
+				"%s输出路径必须使用 res:// 或 user://：%s。",
+				[artifact_label, output_path]
+			)
 		)
 	var scheme_prefix: String = "%s://" % String(scheme)
 	var body: String = raw_path.substr(scheme_prefix.length())
@@ -61,11 +68,14 @@ static func resolve_output_path(
 	):
 		return _make_failure(
 			output_path,
-			"%s输出路径必须是 res:// 或 user:// 下的文件 URI：%s。"
-			% [artifact_label, output_path]
+			GFDiagnosticMessage.create(
+				"config_pipeline.output_path_must_be_a_file_uri_under",
+				"%s输出路径必须是 res:// 或 user:// 下的文件 URI：%s。",
+				[artifact_label, output_path]
+			)
 		)
 
-	var parent_error: String = _validate_parent_segments(
+	var parent_error: Variant = _validate_parent_segments(
 		body,
 		GFVariantData.get_option_bool(
 			options,
@@ -75,7 +85,7 @@ static func resolve_output_path(
 		artifact_label,
 		output_path
 	)
-	if not parent_error.is_empty():
+	if not GFDiagnosticMessage.raw_text(parent_error).is_empty():
 		return _make_failure(output_path, parent_error)
 
 	var canonical_path: String = _GF_PATH_TOOLS.normalize_resource_path(raw_path)
@@ -83,8 +93,11 @@ static func resolve_output_path(
 	if canonical_body.is_empty():
 		return _make_failure(
 			output_path,
-			"%s输出路径规范化后必须仍指向 resource URI 根内的文件：%s。"
-			% [artifact_label, output_path]
+			GFDiagnosticMessage.create(
+				"config_pipeline.output_path_must_still_point_to_a_file",
+				"%s输出路径规范化后必须仍指向 resource URI 根内的文件：%s。",
+				[artifact_label, output_path]
+			)
 		)
 	if (
 		_is_gf_source_output_path(canonical_path)
@@ -96,8 +109,11 @@ static func resolve_output_path(
 	):
 		return _make_failure(
 			output_path,
-			"%s输出路径不能写入 GF 框架源码目录：%s。"
-			% [artifact_label, output_path]
+			GFDiagnosticMessage.create(
+				"config_pipeline.output_path_cannot_write_into_the_gf_framework",
+				"%s输出路径不能写入 GF 框架源码目录：%s。",
+				[artifact_label, output_path]
+			)
 		)
 	return {
 		"success": true,
@@ -131,7 +147,7 @@ static func _validate_parent_segments(
 	allow_parent_output_path: bool,
 	artifact_label: String,
 	output_path: String
-) -> String:
+) -> Variant:
 	var depth: int = 0
 	for part: String in body.split("/", true):
 		if part.is_empty() or part == ".":
@@ -140,14 +156,16 @@ static func _validate_parent_segments(
 			depth += 1
 			continue
 		if not allow_parent_output_path:
-			return (
-				"%s输出路径不能包含父级片段：%s。"
-				% [artifact_label, output_path]
+			return GFDiagnosticMessage.create(
+				"config_pipeline.output_path_cannot_contain_a_parent_path_component",
+				"%s输出路径不能包含父级片段：%s。",
+				[artifact_label, output_path]
 			)
 		if depth <= 0:
-			return (
-				"%s输出路径不能越过 resource URI 根目录：%s。"
-				% [artifact_label, output_path]
+			return GFDiagnosticMessage.create(
+				"config_pipeline.output_path_cannot_escape_its_resource_uri_root",
+				"%s输出路径不能越过 resource URI 根目录：%s。",
+				[artifact_label, output_path]
 			)
 		depth -= 1
 	return ""
@@ -167,12 +185,17 @@ static func _is_gf_source_output_path(path: String) -> bool:
 ## [br]
 ## @api private
 ## [br]
-static func _make_failure(output_path: String, message: String) -> Dictionary:
-	return {
+static func _make_failure(output_path: String, message: Variant) -> Dictionary:
+	var message_report: Dictionary = {
 		"success": false,
 		"path": "",
 		"input_path": output_path,
 		"scheme": &"",
 		"error_code": ERR_INVALID_PARAMETER,
-		"error": message,
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		message
+	)
+	return message_report

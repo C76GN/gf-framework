@@ -22,6 +22,6 @@
 
 ## 编辑器诊断
 
-插件菜单 `工具 > GF > 校验当前场景 SaveGraph` 与 `GF Workspace > Save` 页面会扫描当前编辑场景里的 `GFSaveScope` 并展示同一套健康报告。刷新健康报告不要求项目自定义 SaveScope/SaveSource 脚本声明 `@tool`。
+插件菜单 `工具 > GF > 校验当前场景 SaveGraph` 与 场景树右键的**检查场景存档结构**会扫描当前编辑场景里的 `GFSaveScope` 并展示同一套健康报告。刷新健康报告不要求项目自定义 SaveScope/SaveSource 脚本声明 `@tool`。
 
 工作区页面还可以按需采集预览 payload 和 pipeline trace。预览载荷会执行实际采集逻辑；如果项目希望在编辑器中运行自定义保存代码，应让对应脚本安全支持 `@tool`。

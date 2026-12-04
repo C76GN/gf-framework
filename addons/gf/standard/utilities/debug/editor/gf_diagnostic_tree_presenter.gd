@@ -64,13 +64,13 @@ static func get_value_kind(value: Variant) -> String:
 static func make_value_summary(value: Variant) -> String:
 	if value is Dictionary:
 		var dictionary: Dictionary = GFVariantData.as_dictionary(value)
-		return "%d keys" % dictionary.size()
+		return GFEditorText.text("standard_debug.keys") % dictionary.size()
 	if value is Array:
 		var array: Array = GFVariantData.as_array(value)
-		return "%d items" % array.size()
+		return GFEditorText.text("standard_debug.items") % array.size()
 	if value is PackedStringArray:
 		var packed_strings: PackedStringArray = value
-		return "%d items" % packed_strings.size()
+		return GFEditorText.text("standard_debug.items") % packed_strings.size()
 	var text: String = str(value)
 	return text.substr(0, 120) if text.length() > 120 else text
 

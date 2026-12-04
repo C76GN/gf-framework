@@ -168,7 +168,11 @@ func prepare_stable_ids(profile: GFConfigPipelineProfile, author_ir: GFConfigPip
 	var reconciliation_options: Dictionary = { "scope_tables": profile.stable_id_scope_tables, "restorations": profile.stable_id_restorations, }
 	var preview: Dictionary = registry.preview(assignments, reconciliation_options)
 	if not GFVariantData.get_option_bool(preview, "success"):
-		failure["error"] = GFVariantData.get_option_string(preview, "error")
+		GFDiagnosticMessage.set_field(
+			failure,
+			"error",
+			GFDiagnosticMessage.get_field(preview, "error")
+		)
 		return failure
 	var candidate: GFConfigStableIDRegistry = registry.with_assignments(assignments, reconciliation_options)
 	if candidate == null:

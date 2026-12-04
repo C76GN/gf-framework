@@ -1,0 +1,2010 @@
+{
+  "editor.action_definition.action_disabled": {
+    "en": "Action disabled.",
+    "zh_CN": "动作已禁用。",
+    "source": "动作已禁用。"
+  },
+  "editor.action_definition.the_action_has_no_valid_command_factory": {
+    "en": "The action has no valid command factory.",
+    "zh_CN": "动作缺少有效命令工厂。",
+    "source": "动作缺少有效命令工厂。"
+  },
+  "editor.action_definition.the_command_factory_did_not_return_a_valid": {
+    "en": "The command factory did not return a valid GFEditorCommand.",
+    "zh_CN": "命令工厂没有返回有效 GFEditorCommand。",
+    "source": "命令工厂没有返回有效 GFEditorCommand。"
+  },
+  "editor.action_definition.this_action_is_currently_unavailable": {
+    "en": "This action is currently unavailable.",
+    "zh_CN": "动作当前不可用。",
+    "source": "动作当前不可用。"
+  },
+  "editor.action_definition.this_command_cannot_run_now": {
+    "en": "This command cannot run now.",
+    "zh_CN": "命令当前不可执行。",
+    "source": "命令当前不可执行。"
+  },
+  "editor.apply.action_instantiation_failed": {
+    "en": "Action: could not create an instance: %s",
+    "zh_CN": "动作：无法创建实例，%s",
+    "source": "action:instantiation_failed:%s"
+  },
+  "editor.apply.action_load_failed": {
+    "en": "Action: script could not be loaded: %s",
+    "zh_CN": "动作：无法加载脚本，%s",
+    "source": "action:load_failed:%s"
+  },
+  "editor.apply.contribution_records_incomplete": {
+    "en": "Contribution discovery was incomplete",
+    "zh_CN": "贡献记录发现不完整",
+    "source": "contribution_records_incomplete"
+  },
+  "editor.apply.debugger_load_failed": {
+    "en": "Debugger: script could not be loaded: %s",
+    "zh_CN": "调试器：无法加载脚本，%s",
+    "source": "debugger:load_failed:%s"
+  },
+  "editor.apply.debugger_plugin_unavailable": {
+    "en": "Debugger: plugin unavailable",
+    "zh_CN": "调试器：插件不可用",
+    "source": "debugger:plugin_unavailable"
+  },
+  "editor.apply.export_instantiation_failed": {
+    "en": "Export: could not create an instance: %s",
+    "zh_CN": "导出：无法创建实例，%s",
+    "source": "export:instantiation_failed:%s"
+  },
+  "editor.apply.export_load_failed": {
+    "en": "Export: script could not be loaded: %s",
+    "zh_CN": "导出：无法加载脚本，%s",
+    "source": "export:load_failed:%s"
+  },
+  "editor.apply.extension_selection_incomplete": {
+    "en": "Extension selection was incomplete",
+    "zh_CN": "扩展选择不完整",
+    "source": "extension_selection_incomplete"
+  },
+  "editor.apply.filesystem_unavailable": {
+    "en": "Editor file system unavailable",
+    "zh_CN": "编辑器文件系统不可用",
+    "source": "filesystem_unavailable"
+  },
+  "editor.apply.gltf_instantiation_failed": {
+    "en": "glTF: could not create an instance: %s",
+    "zh_CN": "glTF：无法创建实例，%s",
+    "source": "gltf:instantiation_failed:%s"
+  },
+  "editor.apply.gltf_load_failed": {
+    "en": "glTF: script could not be loaded: %s",
+    "zh_CN": "glTF：无法加载脚本，%s",
+    "source": "gltf:load_failed:%s"
+  },
+  "editor.apply.import_instantiation_failed": {
+    "en": "Import: could not create an instance: %s",
+    "zh_CN": "导入：无法创建实例，%s",
+    "source": "import:instantiation_failed:%s"
+  },
+  "editor.apply.import_load_failed": {
+    "en": "Import: script could not be loaded: %s",
+    "zh_CN": "导入：无法加载脚本，%s",
+    "source": "import:load_failed:%s"
+  },
+  "editor.apply.import_plugin_unavailable": {
+    "en": "Import: plugin unavailable",
+    "zh_CN": "导入：插件不可用",
+    "source": "import:plugin_unavailable"
+  },
+  "editor.apply.inspector_configure_missing": {
+    "en": "Inspector: configuration method missing",
+    "zh_CN": "检查器：缺少配置方法",
+    "source": "inspector:configure_missing"
+  },
+  "editor.apply.inspector_instantiation_failed": {
+    "en": "Inspector: could not create an instance: %s",
+    "zh_CN": "检查器：无法创建实例，%s",
+    "source": "inspector:instantiation_failed:%s"
+  },
+  "editor.apply.inspector_load_failed": {
+    "en": "Inspector: script could not be loaded: %s",
+    "zh_CN": "检查器：无法加载脚本，%s",
+    "source": "inspector:load_failed:%s"
+  },
+  "editor.apply.inspector_plugin_unavailable": {
+    "en": "Inspector: plugin unavailable",
+    "zh_CN": "检查器：插件不可用",
+    "source": "inspector:plugin_unavailable"
+  },
+  "editor.apply.inspector_section_presenter_instantiation_failed": {
+    "en": "Inspector: could not create the section presenter",
+    "zh_CN": "检查器：无法创建分区呈现器",
+    "source": "inspector:section_presenter_instantiation_failed"
+  },
+  "editor.apply.invalid_state_action": {
+    "en": "Invalid refresh state transition",
+    "zh_CN": "刷新状态转换无效",
+    "source": "invalid_state_action"
+  },
+  "editor.apply.menu_entry_invalid": {
+    "en": "Menu: invalid entry: %s",
+    "zh_CN": "菜单：条目无效，%s",
+    "source": "menu:entry_invalid:%s"
+  },
+  "editor.apply.menu_fixed_id_duplicate": {
+    "en": "Menu: duplicate fixed ID: %s",
+    "zh_CN": "菜单：固定标识重复，%s",
+    "source": "menu:fixed_id_duplicate:%s"
+  },
+  "editor.apply.menu_invalid": {
+    "en": "Menu: invalid records: %s",
+    "zh_CN": "菜单：记录无效，%s",
+    "source": "menu:invalid:%s"
+  },
+  "editor.apply.poll_connect_failed": {
+    "en": "Could not connect to the scan timer",
+    "zh_CN": "无法连接扫描轮询信号",
+    "source": "poll_connect_failed"
+  },
+  "editor.apply.refresh_host_unavailable": {
+    "en": "The contribution refresh host is unavailable",
+    "zh_CN": "编辑器贡献刷新宿主不可用",
+    "source": "refresh_host_unavailable"
+  },
+  "editor.apply.registration_helper_unavailable": {
+    "en": "Registration helper unavailable",
+    "zh_CN": "注册辅助器不可用",
+    "source": "registration_helper_unavailable"
+  },
+  "editor.apply.scan_timeout": {
+    "en": "Scan timed out",
+    "zh_CN": "扫描超时",
+    "source": "scan_timeout"
+  },
+  "editor.apply.scene_tree_unavailable": {
+    "en": "Scene tree unavailable",
+    "zh_CN": "场景树不可用",
+    "source": "scene_tree_unavailable"
+  },
+  "editor.apply.settings_changed": {
+    "en": "Settings have changed",
+    "zh_CN": "设置已更改",
+    "source": "settings_changed"
+  },
+  "editor.apply.settings_changed_before_apply": {
+    "en": "Settings changed before they could be applied",
+    "zh_CN": "应用前设置已更改",
+    "source": "settings_changed_before_apply"
+  },
+  "editor.apply.settings_entry_invalid": {
+    "en": "Settings: invalid entry: %s",
+    "zh_CN": "设置：条目无效，%s",
+    "source": "settings:entry_invalid:%s"
+  },
+  "editor.apply.settings_invalid": {
+    "en": "Settings: invalid records: %s",
+    "zh_CN": "设置：记录无效，%s",
+    "source": "settings:invalid:%s"
+  },
+  "editor.apply.settings_name_empty": {
+    "en": "Settings: empty name: %s",
+    "zh_CN": "设置：名称为空，%s",
+    "source": "settings:name_empty:%s"
+  },
+  "editor.apply.settings_section_entry_invalid": {
+    "en": "Settings: invalid section entry: %s",
+    "zh_CN": "设置：分区条目无效，%s",
+    "source": "settings:section_entry_invalid:%s"
+  },
+  "editor.apply.settings_section_invalid": {
+    "en": "Settings: invalid sections: %s",
+    "zh_CN": "设置：分区无效，%s",
+    "source": "settings:section_invalid:%s"
+  },
+  "editor.apply.settings_section_path_empty": {
+    "en": "Settings: empty section path: %s",
+    "zh_CN": "设置：分区路径为空，%s",
+    "source": "settings:section_path_empty:%s"
+  },
+  "editor.apply.template_entry_invalid": {
+    "en": "Template: invalid entry: %s",
+    "zh_CN": "模板：条目无效，%s",
+    "source": "template:entry_invalid:%s"
+  },
+  "editor.apply.template_invalid": {
+    "en": "Template: invalid records: %s",
+    "zh_CN": "模板：记录无效，%s",
+    "source": "template:invalid:%s"
+  },
+  "editor.apply.template_menu_id_duplicate": {
+    "en": "Template: duplicate menu ID: %s",
+    "zh_CN": "模板：菜单标识重复，%s",
+    "source": "template:menu_id_duplicate:%s"
+  },
+  "editor.apply.template_source_id_duplicate": {
+    "en": "Template: duplicate source ID: %s",
+    "zh_CN": "模板：来源标识重复，%s",
+    "source": "template:source_id_duplicate:%s"
+  },
+  "editor.apply.template_source_id_empty": {
+    "en": "Template: source ID is empty",
+    "zh_CN": "模板：来源标识为空",
+    "source": "template:source_id_empty"
+  },
+  "editor.apply.template_type_empty": {
+    "en": "Template: template type is empty: %s",
+    "zh_CN": "模板：模板类型为空，%s",
+    "source": "template:type_empty:%s"
+  },
+  "editor.catalog.duplicate_key": {
+    "en": "Duplicate editor text key %s for %s in %s and %s.",
+    "zh_CN": "词条 %s 在工具 %s 的两个文件中重复声明：%s 和 %s。",
+    "source": "Duplicate editor text key %s for %s in %s and %s."
+  },
+  "editor.catalog.invalid_key": {
+    "en": "Invalid editor text key %s in %s for %s.",
+    "zh_CN": "词条 %s（文件 %s）必须使用所属工具 %s 的前缀和有效的本地键。",
+    "source": "Invalid editor text key %s in %s for %s."
+  },
+  "editor.catalog.json_path": {
+    "en": "The editor text catalog requires a JSON file: %s",
+    "zh_CN": "编辑器词表必须指向 JSON 文件：%s",
+    "source": "editor text catalog path must point to a JSON file: %s"
+  },
+  "editor.catalog.missing_english": {
+    "en": "Missing English default for editor text key %s in %s for %s.",
+    "zh_CN": "词条 %s（文件 %s，工具 %s）缺少英文默认译文。",
+    "source": "Missing English default for editor text key %s in %s for %s."
+  },
+  "editor.catalog.read_failed": {
+    "en": "Cannot read editor text catalog for %s at %s (%s).",
+    "zh_CN": "无法读取工具 %s 的词表 %s（%s）。",
+    "source": "Cannot read editor text catalog for %s at %s (%s)."
+  },
+  "editor.command_registry.action_is_empty": {
+    "en": "Action is empty.",
+    "zh_CN": "动作为空。",
+    "source": "动作为空。"
+  },
+  "editor.command_registry.action_not_found": {
+    "en": "Action not found.",
+    "zh_CN": "动作不存在。",
+    "source": "动作不存在。"
+  },
+  "editor.command_registry.the_action_is_missing_action_id": {
+    "en": "The action is missing action_id.",
+    "zh_CN": "动作缺少 action_id。",
+    "source": "动作缺少 action_id。"
+  },
+  "editor.command_registry.this_action_id_is_already_registered": {
+    "en": "This action ID is already registered.",
+    "zh_CN": "动作 ID 已存在。",
+    "source": "动作 ID 已存在。"
+  },
+  "editor.common.about": {
+    "en": "About",
+    "zh_CN": "关于"
+  },
+  "editor.common.add": {
+    "en": "Add",
+    "zh_CN": "添加"
+  },
+  "editor.common.apply": {
+    "en": "Apply",
+    "zh_CN": "应用"
+  },
+  "editor.common.cancel": {
+    "en": "Cancel",
+    "zh_CN": "取消"
+  },
+  "editor.common.default": {
+    "en": "Default",
+    "zh_CN": "默认"
+  },
+  "editor.common.diagnostics": {
+    "en": "Diagnostics",
+    "zh_CN": "诊断"
+  },
+  "editor.common.edit": {
+    "en": "Edit",
+    "zh_CN": "修改"
+  },
+  "editor.common.extension": {
+    "en": "Extension",
+    "zh_CN": "扩展"
+  },
+  "editor.common.invalid": {
+    "en": "Invalid",
+    "zh_CN": "无效"
+  },
+  "editor.common.issue": {
+    "en": "Issue",
+    "zh_CN": "问题"
+  },
+  "editor.common.list_separator": {
+    "en": ", ",
+    "zh_CN": "、"
+  },
+  "editor.common.move_down": {
+    "en": "Move Down",
+    "zh_CN": "下移"
+  },
+  "editor.common.move_up": {
+    "en": "Move Up",
+    "zh_CN": "上移"
+  },
+  "editor.common.no": {
+    "en": "No",
+    "zh_CN": "否"
+  },
+  "editor.common.none": {
+    "en": "None",
+    "zh_CN": "无"
+  },
+  "editor.common.ok": {
+    "en": "OK",
+    "zh_CN": "确定"
+  },
+  "editor.common.reload": {
+    "en": "Reload",
+    "zh_CN": "重新加载"
+  },
+  "editor.common.remove": {
+    "en": "Remove",
+    "zh_CN": "移除"
+  },
+  "editor.common.resources": {
+    "en": "Resources",
+    "zh_CN": "资源"
+  },
+  "editor.common.resume_editing": {
+    "en": "Resume Editing",
+    "zh_CN": "恢复编辑"
+  },
+  "editor.common.save": {
+    "en": "Save",
+    "zh_CN": "保存"
+  },
+  "editor.common.state": {
+    "en": "State",
+    "zh_CN": "状态"
+  },
+  "editor.common.tools": {
+    "en": "Tools",
+    "zh_CN": "工具"
+  },
+  "editor.common.type": {
+    "en": "Type",
+    "zh_CN": "类型"
+  },
+  "editor.common.valid": {
+    "en": "Valid",
+    "zh_CN": "有效"
+  },
+  "editor.common.workspace": {
+    "en": "Workspace",
+    "zh_CN": "工作区"
+  },
+  "editor.common.yes": {
+    "en": "Yes",
+    "zh_CN": "是"
+  },
+  "editor.extension_manager.access_to_this_page_was_revoked_restore_the": {
+    "en": "Access to this page was revoked. Restore the contribution to continue editing the retained preset draft.",
+    "zh_CN": "页面权限已撤销，组合草稿仍保留；恢复贡献后再操作。"
+  },
+  "editor.extension_manager.access_to_this_page_was_revoked_your_draft": {
+    "en": "Access to this page was revoked. Your draft is retained. Restore the contribution to save it.",
+    "zh_CN": "页面权限已撤销，草稿仍保留；恢复贡献后再保存。"
+  },
+  "editor.extension_manager.add_a_project_preset_json_file_to_the": {
+    "en": "Add a project preset JSON file to the list.",
+    "zh_CN": "把项目中的 preset JSON 文件加入扩展组合列表。"
+  },
+  "editor.extension_manager.add_preset_file": {
+    "en": "Add preset file",
+    "zh_CN": "添加组合文件"
+  },
+  "editor.extension_manager.additional_dependencies_in_scope": {
+    "en": "Additional dependencies in scope",
+    "zh_CN": "范围内补充依赖"
+  },
+  "editor.extension_manager.applied": {
+    "en": "Applied",
+    "zh_CN": "已应用"
+  },
+  "editor.extension_manager.apply_failed": {
+    "en": "Apply failed",
+    "zh_CN": "应用失败"
+  },
+  "editor.extension_manager.apply_preset": {
+    "en": "Apply preset",
+    "zh_CN": "应用组合"
+  },
+  "editor.extension_manager.built_in_extension_presets_cannot_be_removed": {
+    "en": "Built-in extension presets cannot be removed.",
+    "zh_CN": "内置动态扩展组合不能移除。"
+  },
+  "editor.extension_manager.cancel_scan": {
+    "en": "Cancel scan",
+    "zh_CN": "取消扫描"
+  },
+  "editor.extension_manager.cancel_the_reference_audit_and_discard_the_incomplete": {
+    "en": "Cancel the reference audit and discard the incomplete results.",
+    "zh_CN": "撤销当前引用审计，不发布未完成证据。"
+  },
+  "editor.extension_manager.check_project_files_for_direct_references_to_disabled": {
+    "en": "Check project files for direct references to disabled extensions.",
+    "zh_CN": "分步检查当前禁用扩展是否仍被项目文件直接引用。"
+  },
+  "editor.extension_manager.check_references_to_disabled_extensions": {
+    "en": "Check references to disabled extensions",
+    "zh_CN": "严格检查禁用扩展引用"
+  },
+  "editor.extension_manager.checking_extension_class_names": {
+    "en": "Checking extension class names",
+    "zh_CN": "预检扩展类名"
+  },
+  "editor.extension_manager.choose_a_built_in_preset_or_a_project": {
+    "en": "Choose a built-in preset or a project preset JSON file.",
+    "zh_CN": "从 GF 内置动态组合或项目 preset JSON 中选择扩展启用组合。"
+  },
+  "editor.extension_manager.clear_every_discovered_extension": {
+    "en": "Clear every discovered extension.",
+    "zh_CN": "取消勾选当前发现的所有扩展。"
+  },
+  "editor.extension_manager.collect_evidence": {
+    "en": "Collect evidence",
+    "zh_CN": "整理证据"
+  },
+  "editor.extension_manager.contribution_file": {
+    "en": "Editor contribution: editor/gf_tool_contribution.json (validated separately when present)",
+    "zh_CN": "编辑器工具贡献：editor/gf_tool_contribution.json（如存在则独立校验）"
+  },
+  "editor.extension_manager.could_not_open_the_extension_preset_file_picker": {
+    "en": "Could not open the extension preset file picker.",
+    "zh_CN": "无法打开扩展组合文件选择器。"
+  },
+  "editor.extension_manager.currently_enabled": {
+    "en": "Currently enabled: %s",
+    "zh_CN": "当前启用：%s"
+  },
+  "editor.extension_manager.default_selection_restored_save_it_then_refresh_gf": {
+    "en": "Default selection restored. Save it, then refresh GF editor contributions.",
+    "zh_CN": "已恢复默认选择，尚未保存；保存后需刷新 GF 编辑器贡献。"
+  },
+  "editor.extension_manager.dependencies": {
+    "en": "Dependencies: %s",
+    "zh_CN": "依赖：%s"
+  },
+  "editor.extension_manager.directories_skipped": {
+    "en": "Directories skipped",
+    "zh_CN": "实际跳过目录"
+  },
+  "editor.extension_manager.disable_all": {
+    "en": "Disable all",
+    "zh_CN": "禁用全部"
+  },
+  "editor.extension_manager.editor_contributions_context_unavailable": {
+    "en": "Editor contributions: context unavailable.",
+    "zh_CN": "编辑器贡献：上下文不可用。"
+  },
+  "editor.extension_manager.editor_contributions_generation": {
+    "en": "Editor contributions: %s (generation %d).%s",
+    "zh_CN": "编辑器贡献：%s（代次 %d）。%s"
+  },
+  "editor.extension_manager.editor_contributions_waiting_for_the_workspace": {
+    "en": "Editor contributions: waiting for the workspace.",
+    "zh_CN": "编辑器贡献：等待工作区连接。"
+  },
+  "editor.extension_manager.enable_all": {
+    "en": "Enable all",
+    "zh_CN": "启用全部"
+  },
+  "editor.extension_manager.enabled": {
+    "en": "Enabled",
+    "zh_CN": "启用"
+  },
+  "editor.extension_manager.enabled_by_default": {
+    "en": "Enabled by default: %s",
+    "zh_CN": "默认启用：%s"
+  },
+  "editor.extension_manager.exclude_disabled_extensions_from_exports": {
+    "en": "Exclude disabled extensions from exports",
+    "zh_CN": "导出时排除禁用扩展"
+  },
+  "editor.extension_manager.explicit": {
+    "en": "Explicit",
+    "zh_CN": "显式"
+  },
+  "editor.extension_manager.explicitly_included_files": {
+    "en": "Explicitly included files",
+    "zh_CN": "显式补充文件"
+  },
+  "editor.extension_manager.extension_preset": {
+    "en": "Extension preset",
+    "zh_CN": "扩展组合"
+  },
+  "editor.extension_manager.extension_preset_file_added_save_the_settings_then": {
+    "en": "Extension preset file added. Save the settings, then refresh GF editor contributions after choosing extensions.",
+    "zh_CN": "已添加扩展组合文件，请保存设置；选择扩展后需刷新 GF 编辑器贡献。"
+  },
+  "editor.extension_manager.extension_preset_file_removed_save_the_settings_then": {
+    "en": "Extension preset file removed. Save the settings, then refresh GF editor contributions after choosing extensions.",
+    "zh_CN": "已移除扩展组合文件，请保存设置；选择扩展后需刷新 GF 编辑器贡献。"
+  },
+  "editor.extension_manager.extension_preset_selected_save_it_then_refresh_gf": {
+    "en": "Extension preset \"%s\" selected. Save it, then refresh GF editor contributions.",
+    "zh_CN": "已选择扩展组合“%s”，尚未保存；保存后需刷新 GF 编辑器贡献。"
+  },
+  "editor.extension_manager.extension_settings_saved_choose_save_and_apply_or": {
+    "en": "Extension settings saved. Choose Save and apply or Project → Tools → GF → Refresh GF editor contributions to update the editor tools.",
+    "zh_CN": "扩展设置已保存。使用“保存并应用”或“项目 → 工具 → GF → 刷新 GF 编辑器贡献”更新编辑器工具。"
+  },
+  "editor.extension_manager.extension_version": {
+    "en": "Extension version",
+    "zh_CN": "扩展版本"
+  },
+  "editor.extension_manager.extension_version.extension_version": {
+    "en": "Extension version: %s",
+    "zh_CN": "扩展版本：%s"
+  },
+  "editor.extension_manager.id": {
+    "en": "ID：%s",
+    "zh_CN": "ID：%s"
+  },
+  "editor.extension_manager.ignore": {
+    "en": "ignore",
+    "zh_CN": "不按"
+  },
+  "editor.extension_manager.incomplete_reference_count": {
+    "en": "Reference scan incomplete. Found %d disabled extension references. Exclusion safety is still unknown.",
+    "zh_CN": "引用审计扫描不完整：已发现 %d 处禁用扩展引用，不能据此确认排除安全。"
+  },
+  "editor.extension_manager.installer": {
+    "en": "Installer：%s",
+    "zh_CN": "安装器：%s"
+  },
+  "editor.extension_manager.listing_project_files": {
+    "en": "Listing project files",
+    "zh_CN": "枚举项目文件"
+  },
+  "editor.extension_manager.match_references": {
+    "en": "Match references",
+    "zh_CN": "匹配引用"
+  },
+  "editor.extension_manager.mode_of_extensions_selected": {
+    "en": "%s mode: %d of %d extensions selected.",
+    "zh_CN": "%s模式：已选择 %d / %d 个扩展。"
+  },
+  "editor.extension_manager.more_items_not_shown": {
+    "en": "- %d more items not shown.",
+    "zh_CN": "- 还有 %d 项未显示。"
+  },
+  "editor.extension_manager.more_references_not_shown": {
+    "en": "- %d more references not shown.",
+    "zh_CN": "- 还有 %d 处未显示。"
+  },
+  "editor.extension_manager.name": {
+    "en": "Name: %s",
+    "zh_CN": "名称：%s"
+  },
+  "editor.extension_manager.no_extension_preset_is_available_to_apply": {
+    "en": "No extension preset is available to apply.",
+    "zh_CN": "没有可应用的扩展组合。"
+  },
+  "editor.extension_manager.no_extension_preset_is_available_to_remove": {
+    "en": "No extension preset is available to remove.",
+    "zh_CN": "没有可移除的扩展组合。"
+  },
+  "editor.extension_manager.no_gf_extensions_found": {
+    "en": "No GF extensions found.",
+    "zh_CN": "没有发现 GF 扩展。"
+  },
+  "editor.extension_manager.no_matching_extensions": {
+    "en": "No matching extensions.",
+    "zh_CN": "没有匹配的扩展。"
+  },
+  "editor.extension_manager.partially_applied": {
+    "en": "Partially applied",
+    "zh_CN": "部分应用"
+  },
+  "editor.extension_manager.pending": {
+    "en": "Pending",
+    "zh_CN": "待应用"
+  },
+  "editor.extension_manager.prepare": {
+    "en": "Prepare",
+    "zh_CN": "准备"
+  },
+  "editor.extension_manager.prepare_text": {
+    "en": "Prepare text",
+    "zh_CN": "准备文本"
+  },
+  "editor.extension_manager.read_dependencies": {
+    "en": "Read dependencies",
+    "zh_CN": "读取依赖"
+  },
+  "editor.extension_manager.read_files": {
+    "en": "Read files",
+    "zh_CN": "读取文件"
+  },
+  "editor.extension_manager.reason": {
+    "en": " Reason: %s",
+    "zh_CN": " 原因：%s"
+  },
+  "editor.extension_manager.reference_audit_canceled_no_results_were_published_you": {
+    "en": "Reference audit canceled. No results were published. You can scan again.",
+    "zh_CN": "引用审计已取消；本次没有发布结果，可重新扫描。"
+  },
+  "editor.extension_manager.reference_audit_entries_candidates_read_files_bytes_line": {
+    "en": "Reference audit: %s. Entries: %d. Candidates: %d. Read %d files / %d bytes. Line %d of %d.",
+    "zh_CN": "引用审计进行中：%s；枚举 %d 项，候选 %d，已读 %d 文件 / %d 字节；当前行 %d / %d"
+  },
+  "editor.extension_manager.reference_audit_is_stale_the_selection_settings_or": {
+    "en": "Reference audit is stale. The selection, settings or project files changed. Scan again.",
+    "zh_CN": "引用审计已失效；选择、设置或项目文件已变化，请重新扫描。"
+  },
+  "editor.extension_manager.reference_risk_project_references_still_point_directly_to": {
+    "en": "Reference risk: %d project references still point directly to this disabled extension.",
+    "zh_CN": "引用风险：发现 %d 处项目文件仍直接引用该禁用扩展。"
+  },
+  "editor.extension_manager.reference_scan_complete_found_disabled_extension_references": {
+    "en": "Reference scan complete. Found %d disabled extension references. Review the details.",
+    "zh_CN": "引用审计扫描完成：发现 %d 处禁用扩展引用，请检查详情。"
+  },
+  "editor.extension_manager.reference_scan_complete_no_direct_references_to_disabled": {
+    "en": "Reference scan complete. No direct references to disabled extensions were found within the scan scope.",
+    "zh_CN": "引用审计扫描完成：本次扫描范围内未发现禁用扩展的直接引用。"
+  },
+  "editor.extension_manager.references_have_not_been_scanned_choose_scan_references": {
+    "en": "References have not been scanned. Choose Scan references to check the current selection.",
+    "zh_CN": "引用审计未扫描；点击“扫描引用”检查当前选择。"
+  },
+  "editor.extension_manager.release": {
+    "en": "Release",
+    "zh_CN": "发行版"
+  },
+  "editor.extension_manager.release_version": {
+    "en": "Release version: %s",
+    "zh_CN": "发行版本：%s"
+  },
+  "editor.extension_manager.remove_preset_file": {
+    "en": "Remove preset file",
+    "zh_CN": "移除组合文件"
+  },
+  "editor.extension_manager.remove_the_selected_project_preset_file_built_in": {
+    "en": "Remove the selected project preset file. Built-in presets remain available.",
+    "zh_CN": "移除当前项目 preset JSON 路径；内置动态组合不会被移除。"
+  },
+  "editor.extension_manager.reread_all_gf_extension_json_manifests": {
+    "en": "Reread all gf_extension.json manifests.",
+    "zh_CN": "重新读取所有 gf_extension.json。"
+  },
+  "editor.extension_manager.respect": {
+    "en": "respect",
+    "zh_CN": "遵循"
+  },
+  "editor.extension_manager.restore_defaults": {
+    "en": "Restore defaults",
+    "zh_CN": "恢复默认"
+  },
+  "editor.extension_manager.restore_the_default_gf_extension_selection": {
+    "en": "Restore the default GF extension selection.",
+    "zh_CN": "恢复 GF 默认扩展选择。"
+  },
+  "editor.extension_manager.root_directory": {
+    "en": "Root directory: %s",
+    "zh_CN": "根目录：%s"
+  },
+  "editor.extension_manager.run_installer_paths_from_enabled_extension_manifests_when": {
+    "en": "Run installer_paths from enabled extension manifests when GF initializes.",
+    "zh_CN": "初始化 GF 时自动执行启用扩展 manifest 中声明的 installer_paths"
+  },
+  "editor.extension_manager.run_installers_for_enabled_extensions": {
+    "en": "Run installers for enabled extensions",
+    "zh_CN": "自动装配启用扩展 Installer"
+  },
+  "editor.extension_manager.save_and_apply": {
+    "en": "Save and apply",
+    "zh_CN": "保存并应用"
+  },
+  "editor.extension_manager.save_and_refresh_editor_contributions_results_appear_below": {
+    "en": "Save and refresh editor contributions. Results appear below. Running games keep their current architecture.",
+    "zh_CN": "保存后统一刷新编辑器贡献，结果显示在下方；不会重建已运行游戏中的架构。"
+  },
+  "editor.extension_manager.save_failed_the_in_memory_settings_have_not": {
+    "en": "Save failed (%s). The in-memory settings have not been written to project.godot. Try again.",
+    "zh_CN": "保存失败（%s），内存设置尚未写入 project.godot，请重试。"
+  },
+  "editor.extension_manager.save_settings": {
+    "en": "Save settings",
+    "zh_CN": "保存设置"
+  },
+  "editor.extension_manager.scan": {
+    "en": "Scan",
+    "zh_CN": "扫描"
+  },
+  "editor.extension_manager.scan_references": {
+    "en": "Scan references",
+    "zh_CN": "扫描引用"
+  },
+  "editor.extension_manager.scan_scope": {
+    "en": "Scan scope: %s directory .gdignore files. Explicitly excluded roots still apply.",
+    "zh_CN": "扫描范围：%s目录 .gdignore；显式排除根目录仍生效。"
+  },
+  "editor.extension_manager.search_by_name_id_or_tag": {
+    "en": "Search by name, ID or tag",
+    "zh_CN": "搜索名称、ID、标签"
+  },
+  "editor.extension_manager.select_a_gf_extension_preset_json_file": {
+    "en": "Select a GF extension preset JSON file",
+    "zh_CN": "选择 GF 扩展组合 JSON"
+  },
+  "editor.extension_manager.select_every_discovered_extension": {
+    "en": "Select every discovered extension.",
+    "zh_CN": "勾选当前发现的所有扩展。"
+  },
+  "editor.extension_manager.select_the_extensions_listed_in_this_preset": {
+    "en": "Select the extensions listed in this preset.",
+    "zh_CN": "把所选组合写入当前勾选状态。"
+  },
+  "editor.extension_manager.selection_updated_save_it_then_refresh_gf_editor": {
+    "en": "Selection updated. Save it, then refresh GF editor contributions.",
+    "zh_CN": "选择已更新，尚未保存；保存后需刷新 GF 编辑器贡献。"
+  },
+  "editor.extension_manager.skip_files_under_disabled_extension_roots_when_exporting": {
+    "en": "Skip files under disabled extension roots when exporting the project.",
+    "zh_CN": "项目导出阶段跳过禁用扩展根目录下的文件"
+  },
+  "editor.extension_manager.standard": {
+    "en": "Standard",
+    "zh_CN": "标准"
+  },
+  "editor.extension_manager.status": {
+    "en": "Status: %s",
+    "zh_CN": "状态：%s"
+  },
+  "editor.extension_manager.tags": {
+    "en": "Tags: %s",
+    "zh_CN": "标签：%s"
+  },
+  "editor.extension_manager.the_editor_context_is_unavailable_changes_cannot_be": {
+    "en": "The editor context is unavailable. Changes cannot be applied.",
+    "zh_CN": "编辑器上下文不可用，无法应用。"
+  },
+  "editor.extension_manager.the_extension_preset_file_path_does_not_exist": {
+    "en": "The extension preset file path does not exist.",
+    "zh_CN": "扩展组合文件路径不存在。"
+  },
+  "editor.extension_manager.the_extension_preset_is_missing_or_failed_validation": {
+    "en": "The extension preset is missing or failed validation.",
+    "zh_CN": "扩展组合不存在或未通过校验。"
+  },
+  "editor.extension_manager.this_extension_preset_file_is_invalid_or_already": {
+    "en": "This extension preset file is invalid or already listed.",
+    "zh_CN": "扩展组合文件无效或已存在。"
+  },
+  "editor.extension_manager.type": {
+    "en": "Type: %s",
+    "zh_CN": "类型：%s"
+  },
+  "editor.extension_manager.validation_issues": {
+    "en": "Validation issues:",
+    "zh_CN": "校验问题："
+  },
+  "editor.extension_manager.with_export_exclusions_enabled_gf_fails_the_check": {
+    "en": "With export exclusions enabled, GF fails the check if references exist or the scan is incomplete. Godot may still write an export. Inspect the result before publishing.",
+    "zh_CN": "启用导出排除后，确认存在引用或扫描不完整时，GF 检查失败。Godot 仍可能生成文件，发布前应检查结果。"
+  },
+  "editor.extension_manager.workspace_order": {
+    "en": "Workspace order: %d",
+    "zh_CN": "工作区排序：%d"
+  },
+  "editor.extension_manager.workspace_short_label": {
+    "en": "Workspace short label: %s",
+    "zh_CN": "工作区短标签：%s"
+  },
+  "editor.extension_manager.write_project_godot_editor_tools_can_be_refreshed": {
+    "en": "Write project.godot. Editor tools can be refreshed separately.",
+    "zh_CN": "写入 project.godot，暂不刷新编辑器工具。"
+  },
+  "editor.extensions.kernel": {
+    "en": "GF Kernel",
+    "zh_CN": "GF 内核"
+  },
+  "editor.extensions.standard": {
+    "en": "GF Standard",
+    "zh_CN": "GF 标准库"
+  },
+  "editor.file.gdscript": {
+    "en": "GDScript files",
+    "zh_CN": "GDScript 文件"
+  },
+  "editor.file.json_files": {
+    "en": "JSON files",
+    "zh_CN": "JSON 文件"
+  },
+  "editor.manifest.boolean": {
+    "en": "Manifest field enabled_by_default must be a boolean.",
+    "zh_CN": "清单字段 enabled_by_default 必须是布尔值。",
+    "source": "manifest enabled_by_default must be a boolean"
+  },
+  "editor.manifest.empty_path": {
+    "en": "%s contains an empty path.",
+    "zh_CN": "%s 包含空路径。",
+    "source": "%s contains empty path"
+  },
+  "editor.manifest.existing_script": {
+    "en": "%s requires an existing script resource: %s",
+    "zh_CN": "%s 必须指向已有脚本资源：%s",
+    "source": "%s path must point to an existing script resource: %s"
+  },
+  "editor.manifest.field": {
+    "en": "Unsupported manifest field: %s",
+    "zh_CN": "不支持的清单字段：%s",
+    "source": "unsupported manifest field: %s"
+  },
+  "editor.manifest.identifier_regex": {
+    "en": "Could not compile the validator for %s.",
+    "zh_CN": "无法编译 %s 的验证器。",
+    "source": "%s validator failed to compile"
+  },
+  "editor.manifest.identifier_segments": {
+    "en": "%s must use lowercase dot-separated identifiers: %s",
+    "zh_CN": "%s 必须使用小写点分标识符：%s",
+    "source": "%s must use lowercase dotted identifier segments: %s"
+  },
+  "editor.manifest.integer": {
+    "en": "Manifest field editor_dock_order must be an integer.",
+    "zh_CN": "清单字段 editor_dock_order 必须是整数。",
+    "source": "manifest editor_dock_order must be an integer"
+  },
+  "editor.manifest.kind": {
+    "en": "kind must be standard or extension.",
+    "zh_CN": "kind 必须为 standard 或 extension。",
+    "source": "kind must be standard or extension"
+  },
+  "editor.manifest.moved": {
+    "en": "Manifest field moved to editor/gf_tool_contribution.json: %s",
+    "zh_CN": "清单字段已迁至 editor/gf_tool_contribution.json：%s",
+    "source": "manifest field moved to editor/gf_tool_contribution.json: %s"
+  },
+  "editor.manifest.only_strings": {
+    "en": "Manifest field %s must contain only strings.",
+    "zh_CN": "清单字段 %s 只能包含字符串。",
+    "source": "manifest %s must contain only strings"
+  },
+  "editor.manifest.relation": {
+    "en": "Unsupported manifest relation field: %s",
+    "zh_CN": "不支持的清单关系字段：%s",
+    "source": "unsupported manifest relation field: %s"
+  },
+  "editor.manifest.required": {
+    "en": "%s is required.",
+    "zh_CN": "必须填写 %s。",
+    "source": "%s is required"
+  },
+  "editor.manifest.resource_path": {
+    "en": "%s requires a res:// path: %s",
+    "zh_CN": "%s 需要 res:// 路径：%s",
+    "source": "%s path must be res://: %s"
+  },
+  "editor.manifest.script": {
+    "en": "%s requires a GDScript resource: %s",
+    "zh_CN": "%s 必须指向 GDScript 资源：%s",
+    "source": "%s path must point to a GDScript resource: %s"
+  },
+  "editor.manifest.string": {
+    "en": "Manifest field %s must be a string.",
+    "zh_CN": "清单字段 %s 必须是字符串。",
+    "source": "manifest %s must be a string"
+  },
+  "editor.manifest.strings": {
+    "en": "Manifest field %s must be an array of strings.",
+    "zh_CN": "清单字段 %s 必须是字符串数组。",
+    "source": "manifest %s must be an array of strings"
+  },
+  "editor.manifest.under_root": {
+    "en": "%s requires a path under root_path: %s",
+    "zh_CN": "%s 的路径必须位于 root_path 下：%s",
+    "source": "%s path must stay under root_path: %s"
+  },
+  "editor.multi_property_field.mixed": {
+    "en": "Mixed",
+    "zh_CN": "混合"
+  },
+  "editor.multi_property_field.mixed_values_only_checked_values_or_components_will": {
+    "en": "Mixed values · Only checked values or components will be applied.",
+    "zh_CN": "混合值 · 仅应用勾选的值或分量。"
+  },
+  "editor.multi_property_field.select_resources_and_a_property": {
+    "en": "Select resources and a property.",
+    "zh_CN": "请选择资源和属性。"
+  },
+  "editor.multi_property_field.select_the_flags_to_set_or_clear": {
+    "en": "Select the flags to set or clear.",
+    "zh_CN": "请选择要设置或清除的标志位。"
+  },
+  "editor.multi_property_field.some_selected_targets_lack_this_property_editing_is": {
+    "en": "Some selected targets lack this property. Editing is unavailable.",
+    "zh_CN": "部分目标缺失此属性，无法编辑。"
+  },
+  "editor.multi_property_field.the_property_types_or_editor_hints_are_incompatible": {
+    "en": "The property types or editor hints are incompatible.",
+    "zh_CN": "属性类型或编辑提示不兼容，无法编辑。"
+  },
+  "editor.multi_property_field.the_selection_contains_an_invalid_target_editing_is": {
+    "en": "The selection contains an invalid target. Editing is unavailable.",
+    "zh_CN": "选择包含失效目标，无法编辑。"
+  },
+  "editor.multi_property_field.this_property_is_read_only": {
+    "en": "This property is read-only.",
+    "zh_CN": "属性只读，无法编辑。"
+  },
+  "editor.multi_property_field.this_type_is_display_only_multi_edit_supports": {
+    "en": "This type is display-only. Multi-edit supports scalar and vector values.",
+    "zh_CN": "此类型仅展示；多选编辑支持标量和向量。"
+  },
+  "editor.multi_property_field.uniform": {
+    "en": "Uniform",
+    "zh_CN": "一致"
+  },
+  "editor.multi_property_field.uniform_values_only_checked_values_or_components_will": {
+    "en": "Uniform values · Only checked values or components will be applied.",
+    "zh_CN": "一致值 · 仅应用勾选的值或分量。"
+  },
+  "editor.plugin_actions.code_generation": {
+    "en": "Code Generation",
+    "zh_CN": "代码生成"
+  },
+  "editor.plugin_actions.core_modules": {
+    "en": "Core modules",
+    "zh_CN": "核心模块"
+  },
+  "editor.plugin_actions.extension_templates": {
+    "en": "Extension Templates",
+    "zh_CN": "扩展模板"
+  },
+  "editor.plugin_actions.extension_tools": {
+    "en": "Extension tools",
+    "zh_CN": "扩展工具"
+  },
+  "editor.plugin_actions.generate": {
+    "en": "Generate ",
+    "zh_CN": "生成 "
+  },
+  "editor.plugin_actions.generate_command": {
+    "en": "Generate Command",
+    "zh_CN": "生成 Command"
+  },
+  "editor.plugin_actions.generate_gf": {
+    "en": "Generate GF ",
+    "zh_CN": "生成 GF "
+  },
+  "editor.plugin_actions.generate_gf_template": {
+    "en": "Generate GF %s",
+    "zh_CN": "生成 GF %s"
+  },
+  "editor.plugin_actions.generate_model": {
+    "en": "Generate Model",
+    "zh_CN": "生成 Model"
+  },
+  "editor.plugin_actions.generate_project_constant_accessors": {
+    "en": "Generate project constant accessors",
+    "zh_CN": "生成项目常量访问器"
+  },
+  "editor.plugin_actions.generate_system": {
+    "en": "Generate System",
+    "zh_CN": "生成 System"
+  },
+  "editor.plugin_actions.generate_template": {
+    "en": "Generate %s",
+    "zh_CN": "生成 %s"
+  },
+  "editor.plugin_actions.generate_typed_accessors": {
+    "en": "Generate typed accessors",
+    "zh_CN": "生成强类型访问器"
+  },
+  "editor.plugin_actions.generate_utility": {
+    "en": "Generate Utility",
+    "zh_CN": "生成 Utility"
+  },
+  "editor.plugin_actions.gf_framework": {
+    "en": "GF Framework",
+    "zh_CN": "GF Framework"
+  },
+  "editor.plugin_actions.open_gf_workspace": {
+    "en": "GF Tool Map",
+    "zh_CN": "GF 工具地图"
+  },
+  "editor.plugin_actions.refresh_gf_editor_contributions": {
+    "en": "Refresh GF editor contributions",
+    "zh_CN": "刷新 GF 编辑器贡献"
+  },
+  "editor.plugin_dock_tools.gf_extensions": {
+    "en": "GF Extensions",
+    "zh_CN": "GF 扩展"
+  },
+  "editor.plugin_dock_tools.gf_home": {
+    "en": "GF Tool Map",
+    "zh_CN": "GF 工具地图"
+  },
+  "editor.plugin_dock_tools.home": {
+    "en": "Tool map",
+    "zh_CN": "工具地图"
+  },
+  "editor.plugin_dock_tools.open_this_page_to_view_its_status_and": {
+    "en": "Open this page to view its status and use its tools.",
+    "zh_CN": "打开此页面，查看状态或执行对应工具操作。"
+  },
+  "editor.plugin_dock_tools.tool_page": {
+    "en": "Tool page",
+    "zh_CN": "工具页面"
+  },
+  "editor.presets.all_extensions": {
+    "en": "All extensions",
+    "zh_CN": "全部扩展",
+    "source": "全部扩展"
+  },
+  "editor.presets.default_selection": {
+    "en": "Default selection",
+    "zh_CN": "默认选择",
+    "source": "默认选择"
+  },
+  "editor.presets.disable_all": {
+    "en": "Disable all",
+    "zh_CN": "全部关闭",
+    "source": "全部关闭"
+  },
+  "editor.presets.disable_all_optional_gf_extensions_and_keep_the": {
+    "en": "Disable all optional GF extensions and keep the kernel and standard library.",
+    "zh_CN": "关闭所有可选 GF 扩展，只保留 kernel 与 standard 基础能力。",
+    "source": "关闭所有可选 GF 扩展，只保留 kernel 与 standard 基础能力。"
+  },
+  "editor.presets.enable_all_discovered_gf_extensions_for_local_evaluation": {
+    "en": "Enable all discovered GF extensions for local evaluation.",
+    "zh_CN": "启用当前可发现的全部 GF 扩展，适合本地评估而非默认发行策略。",
+    "source": "启用当前可发现的全部 GF 扩展，适合本地评估而非默认发行策略。"
+  },
+  "editor.presets.restore_the_current_default_gf_extension_selection": {
+    "en": "Restore the current default GF extension selection.",
+    "zh_CN": "恢复 GF 当前默认扩展选择。",
+    "source": "恢复 GF 当前默认扩展选择。"
+  },
+  "editor.property_batch_command.edit_object_properties": {
+    "en": "Edit Object Properties",
+    "zh_CN": "编辑对象属性"
+  },
+  "editor.resource_column_paste.check_the_highlighted_rows_in_the_preview": {
+    "en": "Check the highlighted rows in the preview.",
+    "zh_CN": "请检查预览中标出的行。"
+  },
+  "editor.resource_column_paste.multiple_rows_refer_to_the_same_resource": {
+    "en": "Multiple rows refer to the same resource.",
+    "zh_CN": "多行指向同一资源。"
+  },
+  "editor.resource_column_paste.select_resource_rows_and_a_property_first": {
+    "en": "Select resource rows and a property first.",
+    "zh_CN": "请先选择资源行和属性。"
+  },
+  "editor.resource_column_paste.selected_properties_have_different_types_or_editor_hints": {
+    "en": "Selected properties have different types or editor hints.",
+    "zh_CN": "所选属性的类型或编辑提示不同。"
+  },
+  "editor.resource_column_paste.the_input_does_not_match_the_property_type": {
+    "en": "The input does not match the property type, range or step, or this hint does not support column paste.",
+    "zh_CN": "输入与属性类型、范围或步长不符，或该提示不支持列粘贴。"
+  },
+  "editor.resource_column_paste.the_property_is_missing_or_read_only": {
+    "en": "The property is missing or read-only.",
+    "zh_CN": "属性缺失或只读。"
+  },
+  "editor.resource_column_paste.the_text_contains_a_tab_copy_a_single": {
+    "en": "The text contains a tab. Copy a single column.",
+    "zh_CN": "检测到制表符，请只复制一列。"
+  },
+  "editor.resource_column_paste.the_text_has_rows_you_selected_rows": {
+    "en": "The text has %d rows. You selected %d rows.",
+    "zh_CN": "文本有 %d 行，已选择 %d 行。"
+  },
+  "editor.resource_path.clear_glyph": {
+    "en": "×",
+    "zh_CN": "×"
+  },
+  "editor.resource_path_array_editor_property.add_resource_path": {
+    "en": "Add resource path",
+    "zh_CN": "添加资源路径"
+  },
+  "editor.resource_path_array_editor_property.move_this_resource_path_down": {
+    "en": "Move this resource path down",
+    "zh_CN": "下移该资源路径"
+  },
+  "editor.resource_path_array_editor_property.move_this_resource_path_up": {
+    "en": "Move this resource path up",
+    "zh_CN": "上移该资源路径"
+  },
+  "editor.resource_path_array_editor_property.remove_this_resource_path": {
+    "en": "Remove this resource path",
+    "zh_CN": "移除该资源路径"
+  },
+  "editor.resource_path_array_editor_property.resource_paths": {
+    "en": "Resource paths: %d",
+    "zh_CN": "%d 个资源路径"
+  },
+  "editor.resource_path_array_editor_property.resource_paths_invalid": {
+    "en": "Resource paths: %d. Invalid: %d.",
+    "zh_CN": "%d 个资源路径，%d 个无效"
+  },
+  "editor.resource_path_editor_property.could_not_resolve_the_uid_resource_path": {
+    "en": "Could not resolve the UID resource path: %s",
+    "zh_CN": "无法解析 UID 资源路径: %s",
+    "source": "无法解析 UID 资源路径: %s"
+  },
+  "editor.resource_path_editor_property.only_res_or_uid_resource_paths_are_supported": {
+    "en": "Only res:// or uid:// resource paths are supported: %s",
+    "zh_CN": "只支持 res:// 或 uid:// 资源路径: %s",
+    "source": "只支持 res:// 或 uid:// 资源路径: %s"
+  },
+  "editor.resource_path_editor_property.resource_missing_or_type_mismatch": {
+    "en": "Resource missing or type mismatch: %s",
+    "zh_CN": "资源不存在或类型不匹配: %s",
+    "source": "资源不存在或类型不匹配: %s"
+  },
+  "editor.resource_path_picker_control.browse_project_resources": {
+    "en": "Browse project resources",
+    "zh_CN": "浏览项目资源"
+  },
+  "editor.resource_path_picker_control.clear_resource_path": {
+    "en": "Clear resource path",
+    "zh_CN": "清除资源路径"
+  },
+  "editor.resource_path_picker_control.res_or_uid": {
+    "en": "res:// or uid://",
+    "zh_CN": "res:// 或 uid://"
+  },
+  "editor.resource_path_picker_control.select_a_project_resource": {
+    "en": "Select a project resource",
+    "zh_CN": "选择项目资源"
+  },
+  "editor.resource_table_editor.an_editor_context_with_an_undoredo_manager_is": {
+    "en": "An editor context with an UndoRedo manager is required to apply changes.",
+    "zh_CN": "请提供带 UndoRedo 管理器的编辑器上下文后应用。"
+  },
+  "editor.resource_table_editor.applied": {
+    "en": "Applied.",
+    "zh_CN": "已应用。"
+  },
+  "editor.resource_table_editor.draft_canceled": {
+    "en": "Draft canceled.",
+    "zh_CN": "已取消草稿。"
+  },
+  "editor.resource_table_editor.edit_resource_table_cells": {
+    "en": "Edit Resource Table Cells",
+    "zh_CN": "编辑资源表单元格"
+  },
+  "editor.resource_table_editor.edit_selected_resource_properties": {
+    "en": "Edit Selected Resource Properties",
+    "zh_CN": "编辑所选资源属性"
+  },
+  "editor.resource_table_editor.new_value": {
+    "en": "New value",
+    "zh_CN": "新值"
+  },
+  "editor.resource_table_editor.original_value": {
+    "en": "Original value",
+    "zh_CN": "原值"
+  },
+  "editor.resource_table_editor.paste_column": {
+    "en": "Paste column…",
+    "zh_CN": "粘贴一列…"
+  },
+  "editor.resource_table_editor.paste_column.paste_column": {
+    "en": "Paste column",
+    "zh_CN": "粘贴一列"
+  },
+  "editor.resource_table_editor.paste_resource_property_column": {
+    "en": "Paste Resource Property Column",
+    "zh_CN": "粘贴资源属性列"
+  },
+  "editor.resource_table_editor.property": {
+    "en": "Property %s  %s",
+    "zh_CN": "属性 %s　%s"
+  },
+  "editor.resource_table_editor.property_transaction_failed": {
+    "en": "Property transaction failed: %s (%s).",
+    "zh_CN": "属性事务失败：%s（%s）。"
+  },
+  "editor.resource_table_editor.resource": {
+    "en": "Resource %d",
+    "zh_CN": "资源 %d"
+  },
+  "editor.resource_table_editor.resource_property_transaction_failed": {
+    "en": "Resource property transaction failed.",
+    "zh_CN": "资源属性事务失败。"
+  },
+  "editor.resource_table_editor.restore_the_property_state_from_before_the_failed": {
+    "en": "Restore the property state from before the failed attempt to continue editing.",
+    "zh_CN": "恢复失败尝试前的属性状态，然后再继续编辑。"
+  },
+  "editor.resource_table_editor.restored_the_property_state_from_before_the_failed": {
+    "en": "Restored the property state from before the failed attempt.",
+    "zh_CN": "已恢复失败尝试前的属性状态。"
+  },
+  "editor.resource_table_editor.resume_editing_before_applying_another_change": {
+    "en": "Resume editing before applying another change.",
+    "zh_CN": "请先恢复编辑；新的应用已暂停。"
+  },
+  "editor.resource_table_editor.the_selected_properties_already_match_the_preview": {
+    "en": "The selected properties already match the preview.",
+    "zh_CN": "所选属性已经是预览值。"
+  },
+  "editor.resource_table_editor.undone": {
+    "en": "Undone.",
+    "zh_CN": "已撤销。"
+  },
+  "editor.scene_signal_audit.could_not_instantiate_the_scene_to_inspect_the": {
+    "en": "Could not instantiate the scene to inspect the connection target.",
+    "zh_CN": "无法实例化场景用于检查连接目标。",
+    "source": "无法实例化场景用于检查连接目标。"
+  },
+  "editor.scene_signal_audit.could_not_load_the_scene_resource": {
+    "en": "Could not load the scene resource.",
+    "zh_CN": "无法加载场景资源。",
+    "source": "无法加载场景资源。"
+  },
+  "editor.scene_signal_audit.could_not_read_the_scene_state": {
+    "en": "Could not read the scene state.",
+    "zh_CN": "无法读取场景状态。",
+    "source": "无法读取场景状态。"
+  },
+  "editor.scene_signal_audit.the_connection_s_source_node_does_not_exist": {
+    "en": "The connection's source node does not exist.",
+    "zh_CN": "连接源节点不存在。",
+    "source": "连接源节点不存在。"
+  },
+  "editor.scene_signal_audit.the_connection_s_target_node_does_not_exist": {
+    "en": "The connection's target node does not exist.",
+    "zh_CN": "连接目标节点不存在。",
+    "source": "连接目标节点不存在。"
+  },
+  "editor.scene_signal_audit.the_number_of_supplied_connection_arguments_does_not": {
+    "en": "The number of supplied connection arguments does not match the target method signature.",
+    "zh_CN": "连接传入参数数量与目标方法签名不匹配。",
+    "source": "连接传入参数数量与目标方法签名不匹配。"
+  },
+  "editor.scene_signal_audit.the_root_is_empty": {
+    "en": "The root is empty.",
+    "zh_CN": "root 为空。",
+    "source": "root 为空。"
+  },
+  "editor.scene_signal_audit.the_source_node_does_not_have_this_signal": {
+    "en": "The source node does not have this signal.",
+    "zh_CN": "连接源节点没有该信号。",
+    "source": "连接源节点没有该信号。"
+  },
+  "editor.scene_signal_audit.the_target_node_does_not_have_this_method": {
+    "en": "The target node does not have this method.",
+    "zh_CN": "连接目标节点没有该方法。",
+    "source": "连接目标节点没有该方法。"
+  },
+  "editor.selection.mixed_values": {
+    "en": "Multiple values",
+    "zh_CN": "多个值"
+  },
+  "editor.selection.partially_selected": {
+    "en": "%s (partially selected)",
+    "zh_CN": "%s（部分选中）"
+  },
+  "editor.selection.select_option": {
+    "en": "Select an option",
+    "zh_CN": "请选择"
+  },
+  "editor.selection.undeclared_bits": {
+    "en": "Undeclared bits %d",
+    "zh_CN": "未声明位 %d"
+  },
+  "editor.settings.abort_on_installer_error.description": {
+    "en": "Stops GF initialization and rolls back the active initialization scope when an Installer fails.",
+    "zh_CN": "任一 Installer 失败时中止 GF 初始化，并回滚当前初始化作用域。"
+  },
+  "editor.settings.abort_on_installer_error.label": {
+    "en": "Abort on Installer Error",
+    "zh_CN": "安装器失败时中止初始化"
+  },
+  "editor.settings.access_policies.description": {
+    "en": "Per-script accessor policies keyed by stable resource path; each record freezes scope, required, and require_ready into generated code.",
+    "zh_CN": "按稳定资源路径配置访问器策略；每条记录会把 scope、required 与 require_ready 冻结到生成代码中。"
+  },
+  "editor.settings.access_policies.label": {
+    "en": "Framework Access Policies",
+    "zh_CN": "框架访问策略"
+  },
+  "editor.settings.code_generation.description": {
+    "en": "Output locations and generation-time policies used by GF code generators.",
+    "zh_CN": "GF 代码生成器使用的输出位置与生成期策略。"
+  },
+  "editor.settings.code_generation.label": {
+    "en": "Code Generation",
+    "zh_CN": "代码生成"
+  },
+  "editor.settings.editor": {
+    "en": "Editor",
+    "zh_CN": "编辑器"
+  },
+  "editor.settings.editor_description": {
+    "en": "Presentation settings for GF editor tools.",
+    "zh_CN": "GF 工具的编辑器展示设置。"
+  },
+  "editor.settings.enabled_extensions.description": {
+    "en": "Extension IDs used only in Explicit Selection mode. GF resolves required dependencies when saving a selection.",
+    "zh_CN": "仅在“扩展选择模式”为“显式选择”时使用的扩展 ID 列表；GF 保存选择时会补齐必需依赖。"
+  },
+  "editor.settings.enabled_extensions.label": {
+    "en": "Explicitly Enabled Extensions",
+    "zh_CN": "显式启用的扩展"
+  },
+  "editor.settings.exclude_disabled.description": {
+    "en": "Skips files under disabled extension roots while building an export package.",
+    "zh_CN": "构建导出包时跳过禁用扩展根目录下的文件。"
+  },
+  "editor.settings.exclude_disabled.label": {
+    "en": "Exclude Disabled Extensions from Export",
+    "zh_CN": "导出时排除禁用扩展"
+  },
+  "editor.settings.explicit_selection.description": {
+    "en": "Use the IDs stored in Explicitly Enabled Extensions.",
+    "zh_CN": "使用“显式启用的扩展”中保存的扩展 ID。"
+  },
+  "editor.settings.explicit_selection.label": {
+    "en": "Explicit Selection",
+    "zh_CN": "显式选择"
+  },
+  "editor.settings.extension_presets.description": {
+    "en": "Project-owned extension preset JSON files available to the GF extension manager.",
+    "zh_CN": "提供给 GF 扩展管理器使用的项目侧扩展组合 JSON 文件路径。"
+  },
+  "editor.settings.extension_presets.label": {
+    "en": "Extension Preset Paths",
+    "zh_CN": "扩展组合文件路径"
+  },
+  "editor.settings.extension_roots.description": {
+    "en": "Additional directories scanned for extension folders. Each direct child is treated as one extension candidate.",
+    "zh_CN": "额外扫描的扩展集合目录；每个目录的直接子目录会被视为一个扩展候选。"
+  },
+  "editor.settings.extension_roots.label": {
+    "en": "External Extension Roots",
+    "zh_CN": "外部扩展根目录"
+  },
+  "editor.settings.extension_selection.description": {
+    "en": "Chooses whether enabled extensions follow each manifest default or the explicit extension ID list.",
+    "zh_CN": "决定启用扩展是跟随各扩展清单的默认声明，还是读取显式扩展 ID 列表。"
+  },
+  "editor.settings.extension_selection.label": {
+    "en": "Extension Selection Mode",
+    "zh_CN": "扩展选择模式"
+  },
+  "editor.settings.extensions.description": {
+    "en": "Discovery, selection, installation, and export behavior for GF extensions.",
+    "zh_CN": "GF 扩展的发现、选择、安装与导出行为。"
+  },
+  "editor.settings.framework_accessor.description": {
+    "en": "Output script path used when generating accessors for GF framework types.",
+    "zh_CN": "生成 GF 框架类型访问器时写入的脚本路径。"
+  },
+  "editor.settings.framework_accessor.label": {
+    "en": "Framework Accessor Output Path",
+    "zh_CN": "框架访问器输出路径"
+  },
+  "editor.settings.gf.description": {
+    "en": "Configuration owned by GF Framework and its installed packages.",
+    "zh_CN": "GF Framework 及其已安装包提供的项目配置。"
+  },
+  "editor.settings.gf.label": {
+    "en": "GF",
+    "zh_CN": "GF"
+  },
+  "editor.settings.installer_timeout.description": {
+    "en": "Maximum duration for one initialization Installer. Set to 0 to disable the timeout.",
+    "zh_CN": "单个初始化 Installer 的最长执行时间；设为 0 表示不启用超时。"
+  },
+  "editor.settings.installer_timeout.label": {
+    "en": "Installer Timeout (Seconds)",
+    "zh_CN": "安装器超时（秒）"
+  },
+  "editor.settings.manifest_defaults.description": {
+    "en": "Derive the selection from enabled_by_default in every discovered extension manifest.",
+    "zh_CN": "根据每个已发现扩展清单中的 enabled_by_default 自动派生启用列表。"
+  },
+  "editor.settings.manifest_defaults.label": {
+    "en": "Follow Manifest Defaults",
+    "zh_CN": "跟随清单默认值"
+  },
+  "editor.settings.project.description": {
+    "en": "GF project initialization and Installer behavior.",
+    "zh_CN": "GF 项目初始化与 Installer 执行行为。"
+  },
+  "editor.settings.project.label": {
+    "en": "Project",
+    "zh_CN": "项目"
+  },
+  "editor.settings.project_accessor.description": {
+    "en": "Output script path used when generating accessors for project-owned architecture types.",
+    "zh_CN": "生成项目侧架构类型访问器时写入的脚本路径。"
+  },
+  "editor.settings.project_accessor.label": {
+    "en": "Project Accessor Output Path",
+    "zh_CN": "项目访问器输出路径"
+  },
+  "editor.settings.run_extension_installers.description": {
+    "en": "Runs installer_paths declared by enabled extension manifests during GF initialization.",
+    "zh_CN": "GF 初始化期间自动运行已启用扩展清单中声明的 installer_paths。"
+  },
+  "editor.settings.run_extension_installers.label": {
+    "en": "Run Enabled Extension Installers",
+    "zh_CN": "运行启用扩展的安装器"
+  },
+  "editor.settings.section_tooltip": {
+    "en": "%s\n\nProject settings section: %s",
+    "zh_CN": "%s\n\n项目设置分区：%s"
+  },
+  "editor.settings.startup_installers.description": {
+    "en": "Installer script paths executed in order while the GF runtime initializes.",
+    "zh_CN": "GF 运行时初始化期间按顺序执行的 Installer 脚本路径列表。"
+  },
+  "editor.settings.startup_installers.label": {
+    "en": "Startup Installers",
+    "zh_CN": "启动安装器"
+  },
+  "editor.settings.strict_export_references.description": {
+    "en": "When disabled extensions are excluded from export, confirmed references or incomplete coverage fail the GF check. Godot may still write output.",
+    "zh_CN": "启用导出排除后，确认存在引用或扫描不完整时，GF 检查失败。Godot 仍可能生成文件。"
+  },
+  "editor.settings.strict_export_references.label": {
+    "en": "Strict Disabled Extension Reference Check",
+    "zh_CN": "严格检查禁用扩展引用"
+  },
+  "editor.settings.text_catalog": {
+    "en": "Editor text catalog override",
+    "zh_CN": "编辑器文案覆盖文件"
+  },
+  "editor.settings.text_catalog_description": {
+    "en": "Choose a project JSON file to override text or add languages. Revert this setting to restore the defaults from GF and enabled tools. Reopen the editor to apply changes.",
+    "zh_CN": "选择项目自己的 JSON 文件来覆盖文案或添加语言。恢复此设置的默认值后，将使用 GF 和已启用工具提供的原文。重新打开编辑器后生效。"
+  },
+  "editor.settings.tooltip": {
+    "en": "%s\n\nProject setting: %s",
+    "zh_CN": "%s\n\n项目设置：%s"
+  },
+  "editor.severity.error": {
+    "en": "Error",
+    "zh_CN": "错误",
+    "source": "error"
+  },
+  "editor.severity.hint": {
+    "en": "Hint",
+    "zh_CN": "提示",
+    "source": "hint"
+  },
+  "editor.severity.info": {
+    "en": "Info",
+    "zh_CN": "信息",
+    "source": "info"
+  },
+  "editor.severity.warning": {
+    "en": "Warning",
+    "zh_CN": "警告",
+    "source": "warning"
+  },
+  "editor.template_generation_manifest.cannot_contain_a_path_component": {
+    "en": "%s cannot contain a .. path component.",
+    "zh_CN": "%s 不能包含 .. 路径段。",
+    "source": "%s 不能包含 .. 路径段。"
+  },
+  "editor.template_generation_manifest.cannot_use_an_absolute_local_path": {
+    "en": "%s cannot use an absolute local path.",
+    "zh_CN": "%s 不能使用本地绝对路径。",
+    "source": "%s 不能使用本地绝对路径。"
+  },
+  "editor.template_generation_manifest.contains_an_unsupported_nested_path_scheme": {
+    "en": "%s contains an unsupported nested path scheme.",
+    "zh_CN": "%s 包含不支持的嵌套路径协议。",
+    "source": "%s 包含不支持的嵌套路径协议。"
+  },
+  "editor.template_generation_manifest.invalid_manifest_json": {
+    "en": "Invalid manifest JSON: %s",
+    "zh_CN": "清单 JSON 无效：%s",
+    "source": "清单 JSON 无效：%s"
+  },
+  "editor.template_generation_manifest.invalid_sidecar_file": {
+    "en": "Invalid sidecar file: %s",
+    "zh_CN": "sidecar 文件无效：%s",
+    "source": "sidecar 文件无效：%s"
+  },
+  "editor.template_generation_manifest.must_use_a_res_or_user_path": {
+    "en": "%s must use a res:// or user:// path.",
+    "zh_CN": "%s 必须使用 res:// 或 user:// 路径。",
+    "source": "%s 必须使用 res:// 或 user:// 路径。"
+  },
+  "editor.template_generation_manifest.output_path_is_required": {
+    "en": "output_path is required.",
+    "zh_CN": "output_path 不能为空。",
+    "source": "output_path 不能为空。"
+  },
+  "editor.template_generation_manifest.sidecar_file_does_not_exist": {
+    "en": "Sidecar file does not exist: %s.",
+    "zh_CN": "sidecar 文件不存在：%s。",
+    "source": "sidecar 文件不存在：%s。"
+  },
+  "editor.template_generation_manifest.template_id_is_required": {
+    "en": "template_id is required.",
+    "zh_CN": "template_id 不能为空。",
+    "source": "template_id 不能为空。"
+  },
+  "editor.template_generation_manifest.template_path_is_required": {
+    "en": "template_path is required.",
+    "zh_CN": "template_path 不能为空。",
+    "source": "template_path 不能为空。"
+  },
+  "editor.template_generation_manifest.the_sidecar_path_is_empty": {
+    "en": "The sidecar path is empty.",
+    "zh_CN": "sidecar 路径为空。",
+    "source": "sidecar 路径为空。"
+  },
+  "editor.tool_context.the_workspace_context_was_revoked_or_has_not": {
+    "en": "The workspace context was revoked or has not connected yet.",
+    "zh_CN": "工作区上下文已撤销或尚未连接。"
+  },
+  "editor.tool_map.action_unavailable": {
+    "en": "Tool unavailable",
+    "zh_CN": "工具暂不可用"
+  },
+  "editor.tool_map.compare_scene": {
+    "en": "Compare this scene…",
+    "zh_CN": "对照此场景…"
+  },
+  "editor.tool_map.debug_menu": {
+    "en": "Diagnostics",
+    "zh_CN": "诊断工具"
+  },
+  "editor.tool_map.extension_tools": {
+    "en": "Tools from %s",
+    "zh_CN": "%s 的工具"
+  },
+  "editor.tool_map.guide_debugger": {
+    "en": "Debugger · GF runtime sessions",
+    "zh_CN": "调试器 · GF 运行会话"
+  },
+  "editor.tool_map.guide_debugger_body": {
+    "en": "Run the project and open Debugger → GF Runtime for runtime observations.",
+    "zh_CN": "运行项目后，打开调试器 → GF 运行时，查看运行观察。"
+  },
+  "editor.tool_map.guide_inspector": {
+    "en": "Inspector · Inspect GF resources and nodes",
+    "zh_CN": "Inspector · 检查 GF 资源与节点"
+  },
+  "editor.tool_map.guide_inspector_body": {
+    "en": "Select an audio bank, 2D pattern, state machine, Tween, Flow graph, capability or persist property. Its inspector appears when the corresponding tool is enabled.",
+    "zh_CN": "选中音频库、二维图案、节点状态机、Tween、流程图、能力或持久化属性，在 Inspector 使用对应编辑器。扩展工具随扩展启用。"
+  },
+  "editor.tool_map.guide_menu": {
+    "en": "Script templates, accessors and project settings",
+    "zh_CN": "脚本模板、访问器与项目设置"
+  },
+  "editor.tool_map.guide_menu_body": {
+    "en": "Project → Tools → GF provides System, Model, Utility, Command and node state templates, typed accessors and project constants. Enabled extensions add capability templates, network contracts and save commands. Find GF settings under Project → Project Settings.",
+    "zh_CN": "项目 → 工具 → GF 提供 System、Model、Utility、Command、节点状态机模板、强类型访问器与项目常量。启用相应扩展后可创建能力模板、生成网络契约或使用存档命令。GF 配置位于项目 → 项目设置。"
+  },
+  "editor.tool_map.guide_pipeline": {
+    "en": "Import, export and automation",
+    "zh_CN": "导入、导出与自动化"
+  },
+  "editor.tool_map.guide_pipeline_body": {
+    "en": "Use Import for GF importers and glTF metadata, Export for export checks, and the project tools documentation for Dialogue Text, LSP WorkspaceEdit and AI Developer Kit.",
+    "zh_CN": "导入面板提供已启用的导入器与 glTF 元数据处理，导出时执行已配置的检查。对话文本、LSP WorkspaceEdit 和 AI 开发工具包的调用方式见工具地图文档。"
+  },
+  "editor.tool_map.open_input": {
+    "en": "Edit this input context…",
+    "zh_CN": "编辑此输入上下文…"
+  },
+  "editor.tool_map.project_menu": {
+    "en": "Project tools",
+    "zh_CN": "项目工具"
+  },
+  "editor.tool_map.resources_menu": {
+    "en": "Resource tools",
+    "zh_CN": "资源工具"
+  },
+  "editor.tool_map.route_asset_browser": {
+    "en": "GF Asset Browser → Select the resource → Send to tool",
+    "zh_CN": "GF 素材浏览器 → 选中资源 → 发送到工具"
+  },
+  "editor.tool_map.route_debug_menu": {
+    "en": "Project → Tools → GF → Diagnostics",
+    "zh_CN": "项目 → 工具 → GF → 诊断工具"
+  },
+  "editor.tool_map.route_filesystem": {
+    "en": "FileSystem → Right-click the resource",
+    "zh_CN": "文件系统 → 右键资源"
+  },
+  "editor.tool_map.route_map": {
+    "en": "Project → Tools → GF → GF Tool Map",
+    "zh_CN": "项目 → 工具 → GF → GF 工具地图"
+  },
+  "editor.tool_map.route_project_menu": {
+    "en": "Project → Tools → GF → Project tools",
+    "zh_CN": "项目 → 工具 → GF → 项目工具"
+  },
+  "editor.tool_map.route_resources_menu": {
+    "en": "Project → Tools → GF → Resource tools",
+    "zh_CN": "项目 → 工具 → GF → 资源工具"
+  },
+  "editor.tool_map.route_scene_tabs": {
+    "en": "Scene tabs → Right-click a saved scene",
+    "zh_CN": "场景标签 → 右键已保存的场景"
+  },
+  "editor.tool_map.route_scene_tree": {
+    "en": "Scene tree → Right-click a node in the edited scene",
+    "zh_CN": "场景树 → 右键当前场景的节点"
+  },
+  "editor.tool_map.route_spatial_toolbar": {
+    "en": "3D viewport → Toolbar",
+    "zh_CN": "3D 视口 → 工具栏"
+  },
+  "editor.tool_option_schema.incorrect_value_type_for_tool_option": {
+    "en": "Incorrect value type for tool option: %s.",
+    "zh_CN": "工具选项值类型不匹配：%s。",
+    "source": "工具选项值类型不匹配：%s。"
+  },
+  "editor.tool_option_schema.unknown_tool_option": {
+    "en": "Unknown tool option: %s.",
+    "zh_CN": "未知工具选项：%s。",
+    "source": "未知工具选项：%s。"
+  },
+  "editor.validation.subject": {
+    "en": "Validation report",
+    "zh_CN": "校验报告"
+  },
+  "editor.validation.summary_errors": {
+    "en": "%s has %d error(s) and %d warning(s).",
+    "zh_CN": "%s 有 %d 个错误和 %d 个警告。"
+  },
+  "editor.validation.summary_healthy": {
+    "en": "%s is healthy.",
+    "zh_CN": "%s 校验通过。"
+  },
+  "editor.validation.summary_warnings": {
+    "en": "%s has %d warning(s).",
+    "zh_CN": "%s 有 %d 个警告。"
+  },
+  "editor.value_field.current_value_no_longer_listed": {
+    "en": "Current value %s (no longer listed)",
+    "zh_CN": "当前值 %s（已不在选项中）"
+  },
+  "editor.value_field.expected_array_json": {
+    "en": "Expected Array JSON.",
+    "zh_CN": "请输入 JSON 数组。"
+  },
+  "editor.value_field.expected_dictionary_json": {
+    "en": "Expected Dictionary JSON.",
+    "zh_CN": "请输入 JSON 对象。"
+  },
+  "editor.workspace.a_lightweight_game_architecture_framework_for_godot_4": {
+    "en": "A lightweight game architecture framework for Godot 4.",
+    "zh_CN": "面向 Godot 4 的轻量级游戏架构框架。"
+  },
+  "editor.workspace.about_gf_framework": {
+    "en": "About GF Framework",
+    "zh_CN": "关于 GF Framework"
+  },
+  "editor.workspace.always_on_top": {
+    "en": "Always on top",
+    "zh_CN": "置顶"
+  },
+  "editor.workspace.check_for_updates": {
+    "en": "Check for updates",
+    "zh_CN": "检测最新版本"
+  },
+  "editor.workspace.checking_for_updates": {
+    "en": "Checking for updates…",
+    "zh_CN": "正在检测最新版本..."
+  },
+  "editor.workspace.checking_for_updates_please_wait": {
+    "en": "Checking for updates. Please wait.",
+    "zh_CN": "正在检测最新版本，请稍候。"
+  },
+  "editor.workspace.compare_the_installed_gf_framework_version_with_the": {
+    "en": "Compare the installed GF Framework version with the latest GitHub release.",
+    "zh_CN": "从 GitHub Releases 检测当前 GF Framework 是否为最新发布版本。"
+  },
+  "editor.workspace.contact": {
+    "en": "Contact",
+    "zh_CN": "联系方式："
+  },
+  "editor.workspace.could_not_create_the_update_request": {
+    "en": "Could not create the update request.",
+    "zh_CN": "无法创建版本检测请求。"
+  },
+  "editor.workspace.could_not_read_the_latest_release_version": {
+    "en": "Could not read the latest release version.",
+    "zh_CN": "未能读取最新发布版本。"
+  },
+  "editor.workspace.could_not_start_the_update_check": {
+    "en": "Could not start the update check: %s.",
+    "zh_CN": "无法发起版本检测：%s。"
+  },
+  "editor.workspace.current_version_check_for_the_latest_release_at": {
+    "en": "Current version: %s. Check for the latest release at any time.",
+    "zh_CN": "当前版本：%s。可手动检测最新发布版本。"
+  },
+  "editor.workspace.detach_the_workspace_window_to_use_always_on": {
+    "en": "Detach the workspace window to use Always on top.",
+    "zh_CN": "当前工作区没有运行在独立窗口中，无法置顶。"
+  },
+  "editor.workspace.documentation": {
+    "en": "Documentation: %s",
+    "zh_CN": "文档地址：%s"
+  },
+  "editor.workspace.documentation_link": {
+    "en": "Documentation",
+    "zh_CN": "文档"
+  },
+  "editor.workspace.e_mail": {
+    "en": "E-mail: %s",
+    "zh_CN": "电子邮箱：%s"
+  },
+  "editor.workspace.every_time": {
+    "en": "Every time",
+    "zh_CN": "每次打开"
+  },
+  "editor.workspace.flow": {
+    "en": "Flow",
+    "zh_CN": "流程"
+  },
+  "editor.workspace.gf_separates_data_logic_presentation_runtime_services_and": {
+    "en": "GF separates data, logic, presentation, runtime services and algorithms to give projects predictable lifecycles, clear dependencies and testable gameplay code.",
+    "zh_CN": "它把数据、逻辑、表现、运行时服务和纯算法基础件拆开管理，帮助项目保持可预测的生命周期、清晰的依赖边界和可测试的玩法代码。"
+  },
+  "editor.workspace.github_link": {
+    "en": "GitHub",
+    "zh_CN": "GitHub"
+  },
+  "editor.workspace.input": {
+    "en": "Input",
+    "zh_CN": "输入"
+  },
+  "editor.workspace.issues": {
+    "en": "Issues: %s",
+    "zh_CN": "问题：%s"
+  },
+  "editor.workspace.issues_button": {
+    "en": "Issues",
+    "zh_CN": "问题"
+  },
+  "editor.workspace.keep_the_detached_gf_workspace_window_above_other": {
+    "en": "Keep the detached GF Workspace window above other windows.",
+    "zh_CN": "让 GF Workspace 独立窗口保持在其他窗口上方。"
+  },
+  "editor.workspace.latest_release_the_installed_version_is_unknown": {
+    "en": "Latest release: %s. The installed version is unknown.",
+    "zh_CN": "最新发布版本：%s。当前版本未知。"
+  },
+  "editor.workspace.manually": {
+    "en": "Manually",
+    "zh_CN": "手动打开"
+  },
+  "editor.workspace.new_version_installed_version": {
+    "en": "New version: %s. Installed version: %s.",
+    "zh_CN": "发现新版本：%s。当前版本：%s。"
+  },
+  "editor.workspace.no_gf_editor_panels_are_available": {
+    "en": "No GF editor panels are available.",
+    "zh_CN": "没有可用的 GF 编辑器面板。"
+  },
+  "editor.workspace.on_first_use": {
+    "en": "On first use",
+    "zh_CN": "首次打开"
+  },
+  "editor.workspace.open_release_page": {
+    "en": "Open release page",
+    "zh_CN": "打开更新页面"
+  },
+  "editor.workspace.open_the_gf_framework_issues_page": {
+    "en": "Open the GF Framework Issues page.",
+    "zh_CN": "打开 GF Framework Issues 页面。"
+  },
+  "editor.workspace.open_the_gf_framework_releases_page": {
+    "en": "Open the GF Framework Releases page.",
+    "zh_CN": "打开 GF Framework Releases 页面。"
+  },
+  "editor.workspace.open_the_new_release_so_the_maintainer_can": {
+    "en": "Open the new release so the maintainer can decide when to update the project.",
+    "zh_CN": "打开检测到的新版本 Release 页面，由维护者按项目状态手动更新。"
+  },
+  "editor.workspace.overview": {
+    "en": "Overview",
+    "zh_CN": "概览"
+  },
+  "editor.workspace.pages_current": {
+    "en": "%d pages · Current: %s",
+    "zh_CN": "%d 个页面 · 当前：%s"
+  },
+  "editor.workspace.panel": {
+    "en": "Panel",
+    "zh_CN": "面板"
+  },
+  "editor.workspace.project": {
+    "en": "Project: %s",
+    "zh_CN": "项目地址：%s"
+  },
+  "editor.workspace.qq": {
+    "en": "QQ: %s",
+    "zh_CN": "QQ：%s"
+  },
+  "editor.workspace.releases": {
+    "en": "Releases: %s",
+    "zh_CN": "发行：%s"
+  },
+  "editor.workspace.releases.releases": {
+    "en": "Releases",
+    "zh_CN": "发行版本"
+  },
+  "editor.workspace.signal_diagnostics": {
+    "en": "Signal Diagnostics",
+    "zh_CN": "信号诊断"
+  },
+  "editor.workspace.storage": {
+    "en": "Storage",
+    "zh_CN": "存储"
+  },
+  "editor.workspace.switch_to": {
+    "en": "Switch to %s",
+    "zh_CN": "切换到 %s"
+  },
+  "editor.workspace.the_installed_version_is_newer_than_the_latest": {
+    "en": "The installed version %s is newer than the latest release %s.",
+    "zh_CN": "当前版本 %s 高于最新发布 %s。"
+  },
+  "editor.workspace.the_limit_of_16_draft_pages_has_been": {
+    "en": "The limit of 16 draft pages has been reached. Save or undo existing drafts, then refresh contributions and try again. Existing drafts are retained.",
+    "zh_CN": "已达到 16 个草稿页面容量。请先保存或 Undo 恢复已有草稿，再刷新贡献后重试；已有草稿未被丢弃。"
+  },
+  "editor.workspace.this_contribution_was_revoked_or_its_script_path": {
+    "en": "This contribution was revoked or its script path changed. Your unsaved draft is retained in memory and is read-only. Restore the contribution to save it, or undo the changes before refreshing contributions. Closing the plugin discards the retained draft.",
+    "zh_CN": "此贡献已撤销或脚本路径已变化。未保存草稿仍在内存中，当前只读；请恢复原贡献后保存，或使用 Undo 恢复后再刷新贡献。关闭插件会结束本次草稿保留。"
+  },
+  "editor.workspace.this_page_failed_to_load_check_the_godot": {
+    "en": "This page failed to load. Check the Godot error panel. After fixing the issue, reload the GF plugin.",
+    "zh_CN": "此页面加载失败，请检查 Godot 错误面板。修复后重新加载 GF 插件。"
+  },
+  "editor.workspace.update_check_failed_http": {
+    "en": "Update check failed: HTTP %d.",
+    "zh_CN": "无法检测最新版本：HTTP %d。"
+  },
+  "editor.workspace.update_check_failed_network_request_failed": {
+    "en": "Update check failed: network request failed.",
+    "zh_CN": "无法检测最新版本：网络请求失败。"
+  },
+  "editor.workspace.update_check_failed_the_response_is_not_a": {
+    "en": "Update check failed: the response is not a JSON object.",
+    "zh_CN": "无法检测最新版本：返回内容不是 JSON 对象。"
+  },
+  "editor.workspace.version": {
+    "en": "Version: %s",
+    "zh_CN": "版本：%s"
+  },
+  "editor.workspace.view_information_about_gf_framework_links_documentation_and": {
+    "en": "View information about GF Framework, links, documentation and version details.",
+    "zh_CN": "查看 GF Framework 介绍、项目链接、文档地址和版本信息。"
+  },
+  "editor.workspace.wechat": {
+    "en": "WeChat: %s",
+    "zh_CN": "微信：%s"
+  },
+  "editor.workspace.window_title": {
+    "en": "GF Workspace",
+    "zh_CN": "GF 工作区"
+  },
+  "editor.workspace.workspace_startup_mode_saved_in_your_personal_editor": {
+    "en": "Workspace startup mode, saved in your personal editor preferences for this project.",
+    "zh_CN": "工作区启动方式，仅保存在当前项目的个人编辑器偏好中。"
+  },
+  "editor.workspace.you_have_the_latest_version": {
+    "en": "You have the latest version: %s.",
+    "zh_CN": "当前已是最新版本：%s。"
+  },
+  "editor.workspace_home.add_or_remove_this_task_from_favorites": {
+    "en": "Add or remove this task from favorites",
+    "zh_CN": "收藏或取消收藏此任务"
+  },
+  "editor.workspace_home.all_tasks": {
+    "en": "All tasks",
+    "zh_CN": "全部任务"
+  },
+  "editor.workspace_home.clear_search": {
+    "en": "Clear search",
+    "zh_CN": "清空搜索"
+  },
+  "editor.workspace_home.clear_the_search_or_enable_the_required_tool": {
+    "en": "Clear the search or enable the required tool on the Extensions page.",
+    "zh_CN": "清空搜索，或通过扩展页面启用所需工具。"
+  },
+  "editor.workspace_home.enable_to_use": {
+    "en": " (enable to use)",
+    "zh_CN": "（需要启用）"
+  },
+  "editor.workspace_home.favorite_limit": {
+    "en": "You can save up to 32 favorites. Remove one to add another.",
+    "zh_CN": "最多可收藏 32 个入口。请先移除一个收藏。"
+  },
+  "editor.workspace_home.favorites": {
+    "en": "Favorites",
+    "zh_CN": "收藏"
+  },
+  "editor.workspace_home.general": {
+    "en": "General",
+    "zh_CN": "常用"
+  },
+  "editor.workspace_home.no_matching_tasks": {
+    "en": "No matching tasks",
+    "zh_CN": "没有匹配的任务"
+  },
+  "editor.workspace_home.recently_used": {
+    "en": "Recently used",
+    "zh_CN": "最近使用"
+  },
+  "editor.workspace_home.remove_unavailable_favorite": {
+    "en": "Remove unavailable favorite: %s",
+    "zh_CN": "移除当前不可用的收藏：%s"
+  },
+  "editor.workspace_home.search_tasks_tools_or_keywords_ctrl_k": {
+    "en": "Search tasks, tools or keywords (Ctrl+K)",
+    "zh_CN": "搜索任务、工具或关键词（Ctrl+K）"
+  },
+  "editor.workspace_home.start_with_a_task_pin_tasks_you_use": {
+    "en": "Find a tool or its editor entry point.",
+    "zh_CN": "查找工具，查看可以从哪里打开。"
+  },
+  "editor.workspace_route_command.open_workspace_task": {
+    "en": "Open workspace task",
+    "zh_CN": "打开工作区任务"
+  },
+  "editor.workspace_task_host.enable_this_tool_on_the_extensions_page_or": {
+    "en": "Enable this tool on the Extensions page or check its contribution status.",
+    "zh_CN": "请在扩展页面启用此工具，或检查贡献状态。"
+  },
+  "editor.workspace_task_host.explicitly_select_the_extensions_to_enable": {
+    "en": "Explicitly select the extensions to enable.",
+    "zh_CN": "请显式选择需要启用的扩展。"
+  },
+  "editor.workspace_task_host.only_standalone_project_resource_files_are_supported": {
+    "en": "Only standalone project resource files are supported.",
+    "zh_CN": "仅支持项目中的独立资源文件。"
+  },
+  "editor.workspace_task_host.select_1_to_resources": {
+    "en": "Select 1 to %d resources.",
+    "zh_CN": "请选择 1 至 %d 个资源。"
+  },
+  "editor.workspace_task_host.the_receiving_tool_is_currently_unavailable": {
+    "en": "The receiving tool is currently unavailable.",
+    "zh_CN": "接收工具当前不可用。"
+  },
+  "editor.workspace_task_host.the_selected_resource_types_do_not_support_this": {
+    "en": "The selected resource types do not support this action.",
+    "zh_CN": "所选资源类型不适用于此动作。"
+  },
+  "editor.workspace_task_host.this_resource_action_does_not_exist_or_has": {
+    "en": "This resource action does not exist or has been revoked.",
+    "zh_CN": "资源动作不存在或已撤销。"
+  },
+  "editor.workspace_task_host.this_task_does_not_exist_or_has_been": {
+    "en": "This task does not exist or has been revoked.",
+    "zh_CN": "任务不存在或已撤销。"
+  },
+  "editor.workspace_ui.advanced_details": {
+    "en": "Advanced Details",
+    "zh_CN": "高级详情"
+  },
+  "editor.workspace_ui.expand_to_show_all_data_for_the_selection": {
+    "en": "Expand to show all data for the selection. Collapsing keeps the data.",
+    "zh_CN": "展开当前选择的完整数据；收起不丢失内容。"
+  }
+}

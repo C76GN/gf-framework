@@ -45,12 +45,13 @@ func _parse_begin(object: Object) -> void:
 	var bank: GFAudioBank = object
 
 	var root: VBoxContainer = VBoxContainer.new()
+	root.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	root.name = "GFAudioBankInspector"
 	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_custom_control(root)
 
 	var header: Label = Label.new()
-	header.text = "GF Audio Bank"
+	header.text = GFEditorText.text("standard_audio.gf_audio_bank")
 	header.modulate = Color(
 		0.4,
 		0.8,
@@ -59,43 +60,58 @@ func _parse_begin(object: Object) -> void:
 	root.add_child(header)
 
 	var validate_button: Button = Button.new()
-	validate_button.text = "验证播放配置"
-	validate_button.tooltip_text = "检查音频片段、资源路径和音频总线。"
+	validate_button.name = "ValidatePlaybackSettings"
+	validate_button.text = GFEditorText.text("standard_audio.validate_playback_settings")
+	validate_button.tooltip_text = GFEditorText.text("standard_audio.check_audio_clips_resource_paths_and_audio_buses")
 	root.add_child(validate_button)
 
 	var scan_root_input: LineEdit = LineEdit.new()
 	scan_root_input.text = "res://audio"
-	scan_root_input.placeholder_text = "扫描目录，例如 res://audio"
+	scan_root_input.placeholder_text = GFEditorText.text("standard_audio.directory_to_scan_e_g_res_audio")
 	root.add_child(scan_root_input)
 
 	var import_options: HBoxContainer = HBoxContainer.new()
 	root.add_child(import_options)
 
 	var id_mode_option: OptionButton = OptionButton.new()
-	id_mode_option.tooltip_text = "选择导入后生成 clip_id 的方式。"
-	id_mode_option.add_item("文件名", _GF_AUDIO_BANK_TOOLS.ClipIdMode.BASENAME)
-	id_mode_option.add_item("相对路径", _GF_AUDIO_BANK_TOOLS.ClipIdMode.RELATIVE_PATH)
-	id_mode_option.add_item("完整路径", _GF_AUDIO_BANK_TOOLS.ClipIdMode.FULL_PATH)
+	id_mode_option.tooltip_text = GFEditorText.text("standard_audio.choose_how_to_generate_clip_id_during_import")
+	id_mode_option.add_item(
+		GFEditorText.text("standard_audio.file_name"),
+		_GF_AUDIO_BANK_TOOLS.ClipIdMode.BASENAME
+	)
+	id_mode_option.add_item(
+		GFEditorText.text("standard_audio.relative_path"),
+		_GF_AUDIO_BANK_TOOLS.ClipIdMode.RELATIVE_PATH
+	)
+	id_mode_option.add_item(
+		GFEditorText.text("standard_audio.full_path"),
+		_GF_AUDIO_BANK_TOOLS.ClipIdMode.FULL_PATH
+	)
 	id_mode_option.select(1)
 	import_options.add_child(id_mode_option)
 
 	var overwrite_check: CheckBox = CheckBox.new()
-	overwrite_check.text = "覆盖"
-	overwrite_check.tooltip_text = "开启后，同 ID 的现有片段会被扫描结果替换。"
+	overwrite_check.text = GFEditorText.text("standard_audio.overwrite")
+	overwrite_check.tooltip_text = GFEditorText.text("standard_audio.replace_existing_clips_whose_ids_match_the_scan")
 	import_options.add_child(overwrite_check)
 
 	var include_addons_check: CheckBox = CheckBox.new()
-	include_addons_check.text = "含 addons"
-	include_addons_check.tooltip_text = "默认跳过 addons，避免误导入插件资源。"
+	include_addons_check.text = GFEditorText.text("standard_audio.include_addons")
+	include_addons_check.tooltip_text = GFEditorText.text("standard_audio.the_scan_skips_addons_by_default_to_avoid")
 	import_options.add_child(include_addons_check)
 
 	var bus_input: LineEdit = LineEdit.new()
-	bus_input.placeholder_text = "默认 Bus，可空"
+	bus_input.placeholder_text = GFEditorText.text("standard_audio.default_bus_optional")
 	root.add_child(bus_input)
 
 	var import_button: Button = Button.new()
-	import_button.text = "扫描并导入"
-	import_button.tooltip_text = "把目录中的音频资源加入当前 GFAudioBank。"
+	import_button.name = "ImportClips"
+	import_button.text = GFEditorText.text("standard_audio.scan_and_import")
+	import_button.tooltip_text = GFEditorText.text("standard_audio.add_the_audio_resources_in_the_directory_to")
+	var bank_script: Script = bank.get_script()
+	if not bank_script.is_tool():
+		import_button.disabled = true
+		import_button.tooltip_text = GFEditorText.text("standard_audio.editor_import_requires_tool")
 	root.add_child(import_button)
 
 	var report_label: Label = Label.new()
@@ -142,7 +158,7 @@ static func format_report_tooltip(report: RefCounted) -> String:
 			"kind",
 			"unknown"
 		)
-		var message: String = GFVariantData.get_option_string(diagnostic, "message")
+		var message: String = GFEditorText.report_field("", diagnostic)
 		_append_packed_string(
 			lines,
 			"%s: %s"
@@ -168,7 +184,13 @@ func _update_validation_report(label: Label, bank: GFAudioBank) -> void:
 		bank,
 		{ "check_resource_exists": true, "check_bus_exists": true, }
 	)
-	label.text = report.make_summary("GFAudioBank")
+	label.text = GFEditorText.present_diagnostic(
+		GFValidationReport.summary_diagnostic(
+			"GFAudioBank",
+			report.get_error_count(),
+			report.get_warning_count()
+		)
+	)
 	label.tooltip_text = format_report_tooltip(report)
 	if report.get_error_count() > 0:
 		label.modulate = Color(
@@ -223,9 +245,15 @@ func _update_import_report(
 	)
 	bank.emit_changed()
 	label.text = (
-		"%s\n扫描: %d, 新增/覆盖: %d, 跳过: %d"
+		GFEditorText.text("standard_audio.nscanned_added_or_replaced_skipped")
 		% [
-			report.make_summary("GFAudioBank Import"),
+			GFEditorText.present_diagnostic(
+				GFValidationReport.summary_diagnostic(
+					GFEditorText.text("standard_audio.gfaudiobank_import"),
+					report.get_error_count(),
+					report.get_warning_count()
+				)
+			),
 			GFVariantData.get_option_int(
 				report.metadata,
 				"scanned_count",

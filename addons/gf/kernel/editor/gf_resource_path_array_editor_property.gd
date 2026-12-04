@@ -111,6 +111,7 @@ var _is_updating: bool = false
 ## [br]
 ## @api private
 func _init() -> void:
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_root = VBoxContainer.new()
 	_root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_child(_root)
@@ -126,8 +127,8 @@ func _init() -> void:
 	_toolbar.add_child(_summary_label)
 
 	_add_button = Button.new()
-	_add_button.text = "添加"
-	_add_button.tooltip_text = "添加资源路径"
+	_add_button.text = GFEditorText.text("editor.common.add")
+	_add_button.tooltip_text = GFEditorText.text("editor.resource_path_array_editor_property.add_resource_path")
 	var _add_pressed_connected: Error = _add_button.pressed.connect(_on_add_pressed) as Error
 	_toolbar.add_child(_add_button)
 
@@ -363,7 +364,11 @@ func _create_row(index: int) -> Control:
 		_paths[index],
 		_base_type
 	)
-	var message: String = _get_string_option(status, "message")
+	var message: String = GFEditorText.report_field(
+		"editor",
+		status,
+		"message"
+	)
 	picker.tooltip_text = message if not message.is_empty() else _paths[index]
 	var _path_changed_connected: Error = picker.connect(
 		&"path_changed",
@@ -372,22 +377,22 @@ func _create_row(index: int) -> Control:
 	row.add_child(picker)
 
 	var up_button: Button = Button.new()
-	up_button.text = "上移"
-	up_button.tooltip_text = "上移该资源路径"
+	up_button.text = GFEditorText.text("editor.common.move_up")
+	up_button.tooltip_text = GFEditorText.text("editor.resource_path_array_editor_property.move_this_resource_path_up")
 	up_button.disabled = index <= 0
 	var _up_pressed_connected: Error = up_button.pressed.connect(_on_move_pressed.bind(index, -1)) as Error
 	row.add_child(up_button)
 
 	var down_button: Button = Button.new()
-	down_button.text = "下移"
-	down_button.tooltip_text = "下移该资源路径"
+	down_button.text = GFEditorText.text("editor.common.move_down")
+	down_button.tooltip_text = GFEditorText.text("editor.resource_path_array_editor_property.move_this_resource_path_down")
 	down_button.disabled = index >= _paths.size() - 1
 	var _down_pressed_connected: Error = down_button.pressed.connect(_on_move_pressed.bind(index, 1)) as Error
 	row.add_child(down_button)
 
 	var remove_button: Button = Button.new()
-	remove_button.text = "移除"
-	remove_button.tooltip_text = "移除该资源路径"
+	remove_button.text = GFEditorText.text("editor.common.remove")
+	remove_button.tooltip_text = GFEditorText.text("editor.resource_path_array_editor_property.remove_this_resource_path")
 	var _remove_pressed_connected: Error = remove_button.pressed.connect(_on_remove_pressed.bind(index)) as Error
 	row.add_child(remove_button)
 
@@ -410,12 +415,12 @@ func _apply_summary() -> void:
 	var invalid_count: int = _count_invalid_paths()
 	if invalid_count > 0:
 		_summary_label.text = (
-			"%d 个资源路径，%d 个无效"
+			GFEditorText.text("editor.resource_path_array_editor_property.resource_paths_invalid")
 			% [_paths.size(), invalid_count]
 		)
 		_summary_label.modulate = _WARNING_TEXT_COLOR
 	else:
-		_summary_label.text = "%d 个资源路径" % _paths.size()
+		_summary_label.text = GFEditorText.text("editor.resource_path_array_editor_property.resource_paths") % _paths.size()
 		_summary_label.modulate = _INFO_TEXT_COLOR
 
 

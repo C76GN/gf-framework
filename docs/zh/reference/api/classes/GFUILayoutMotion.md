@@ -19,7 +19,7 @@
 | 属性 | [`to_layout`](#member-gfuilayoutmotion-properties-to_layout) | `var to_layout: StringName = &"to_rects"` |
 | 方法 | [`input_types`](#member-gfuilayoutmotion-methods-input_types) | `func input_types() -> Dictionary:` |
 | 方法 | [`written_properties`](#member-gfuilayoutmotion-methods-written_properties) | `func written_properties() -> Array[NodePath]:` |
-| 方法 | [`binding_error`](#member-gfuilayoutmotion-methods-binding_error) | `func binding_error(target: Object, inputs: Dictionary) -> String:` |
+| 方法 | [`binding_diagnostic`](#member-gfuilayoutmotion-methods-binding_diagnostic) | `func binding_diagnostic(target: Object, inputs: Dictionary) -> Dictionary:` |
 | 方法 | [`bind_target`](#member-gfuilayoutmotion-methods-bind_target) | `func bind_target(target: Object, inputs: Dictionary) -> GFUIMotionBinding:` |
 
 ## 属性
@@ -88,15 +88,15 @@ func written_properties() -> Array[NodePath]:
 
 返回：位置和尺寸。
 
-<a id="member-gfuilayoutmotion-methods-binding_error"></a>
+<a id="member-gfuilayoutmotion-methods-binding_diagnostic"></a>
 
-### `binding_error`
+### `binding_diagnostic`
 
 - API：`public`
 - 首次版本：`unreleased`
 
 ```gdscript
-func binding_error(target: Object, inputs: Dictionary) -> String:
+func binding_diagnostic(target: Object, inputs: Dictionary) -> Dictionary:
 ```
 
 确认两次布局均包含同一目标。
@@ -105,14 +105,15 @@ func binding_error(target: Object, inputs: Dictionary) -> String:
 
 | 名称 | 说明 |
 |---|---|
-| `target` | 位于同一父坐标空间的表现节点。 |
-| `inputs` | 捕获的前后布局。 |
+| `target` | 待校验的目标。 |
+| `inputs` | 本次播放的输入。 |
 
-返回：错误或空串。
+返回：成功时返回空字典，失败时返回含原文的诊断记录。
 
 结构：
 
-- `inputs`: Dictionary，两个具名布局表分别从 Object 映射到 Rect2。
+- `inputs`: Dictionary of project input values.
+- `return`: Empty Dictionary or GFDiagnosticMessage record.
 
 <a id="member-gfuilayoutmotion-methods-bind_target"></a>
 

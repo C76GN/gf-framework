@@ -117,7 +117,7 @@ func _validate_value(
 				"String or StringName"
 			),
 			"regex_invalid_type",
-			"正则校验只支持 String 或 StringName。"
+			GFDiagnosticMessage.create("config_pipeline.rule.regex_string_required", "正则校验只支持 String 或 StringName。")
 		)
 		return
 
@@ -133,7 +133,7 @@ func _validate_value(
 				"non_empty_pattern"
 			),
 			"regex_empty_pattern",
-			"正则表达式为空。"
+			GFDiagnosticMessage.create("config_pipeline.the_regular_expression_is_empty", "正则表达式为空。")
 		)
 		return
 
@@ -147,7 +147,11 @@ func _validate_value(
 				pattern
 			),
 			"regex_compile_failed",
-			"正则表达式无法编译：%s。" % error_string(_compile_error)
+			GFDiagnosticMessage.create(
+				"config_pipeline.the_regular_expression_could_not_be_compiled",
+				"正则表达式无法编译：%s。",
+				[error_string(_compile_error)]
+			)
 		)
 		return
 
@@ -161,7 +165,7 @@ func _validate_value(
 				pattern
 			),
 			"regex_mismatch",
-			"字符串不符合正则表达式。"
+			GFDiagnosticMessage.create("config_pipeline.the_string_does_not_match_the_regular_expression", "字符串不符合正则表达式。")
 		)
 		return
 	if (
@@ -179,7 +183,7 @@ func _validate_value(
 				pattern
 			),
 			"regex_mismatch",
-			"字符串不完整匹配正则表达式。"
+			GFDiagnosticMessage.create("config_pipeline.the_regular_expression_does_not_match_the_entire", "字符串不完整匹配正则表达式。")
 		)
 
 

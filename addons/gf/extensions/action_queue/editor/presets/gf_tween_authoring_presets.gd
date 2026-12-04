@@ -73,8 +73,8 @@ static func get_records(kind: int) -> Array[Dictionary]:
 	var records: Array[Dictionary] = [
 		_record(
 			"move_by",
-			"移动偏移",
-			"从当前姿态平移：2D/UI 为 80 像素，3D 为 1 单位。",
+			GFEditorText.text("action_queue.movement_offset"),
+			GFEditorText.text("action_queue.move_from_the_current_position_by_80_pixels"),
 			[
 				0,
 				1,
@@ -83,8 +83,8 @@ static func get_records(kind: int) -> Array[Dictionary]:
 		),
 		_record(
 			"scale_to",
-			"缩放到目标值",
-			"从当前缩放到各轴 1.2；目标值可继续调整。",
+			GFEditorText.text("action_queue.scale_to_target"),
+			GFEditorText.text("action_queue.scale_from_the_current_value_to_1_2"),
 			[
 				0,
 				1,
@@ -93,8 +93,8 @@ static func get_records(kind: int) -> Array[Dictionary]:
 		),
 		_record(
 			"rotate_by",
-			"旋转偏移",
-			"从当前角度偏移 45 度；3D 绕 Y 轴。",
+			GFEditorText.text("action_queue.rotation_offset"),
+			GFEditorText.text("action_queue.rotate_45_degrees_from_the_current_angle_in"),
 			[
 				0,
 				1,
@@ -106,16 +106,16 @@ static func get_records(kind: int) -> Array[Dictionary]:
 		records.append(
 			_record(
 				"opacity_to",
-				"淡出隐藏",
-				"alpha 从当前值到 0；保留颜色与节点布局。",
+				GFEditorText.text("action_queue.fade_out"),
+				GFEditorText.text("action_queue.fade_the_current_alpha_to_0_while_preserving"),
 				[0, 1]
 			)
 		)
 		records.append(
 			_record(
 				"fade_in",
-				"淡入显示",
-				"alpha 从当前值到 1。样机和运行前须显式设 alpha 为 0；保留项目颜色。",
+				GFEditorText.text("action_queue.fade_in"),
+				GFEditorText.text("action_queue.fade_the_current_alpha_to_1_while_preserving"),
 				[0, 1],
 				{
 					"modulate": Color(
@@ -133,8 +133,8 @@ static func get_records(kind: int) -> Array[Dictionary]:
 	records.append(
 		_record(
 			"emphasis",
-			"轻微强调",
-			"轻微收缩、放大后恢复单位缩放。样机和运行前须为单位缩放；其他基线请修改终点。",
+			GFEditorText.text("action_queue.subtle_emphasis"),
+			GFEditorText.text("action_queue.shrink_slightly_enlarge_then_restore_unit_scale_start"),
 			[
 				0,
 				1,
@@ -146,8 +146,8 @@ static func get_records(kind: int) -> Array[Dictionary]:
 	records.append(
 		_record(
 			"pulse",
-			"缩放脉冲",
-			"放大到 1.08 后恢复单位缩放。样机和运行前须为单位缩放；其他基线请修改终点。",
+			GFEditorText.text("action_queue.scale_pulse"),
+			GFEditorText.text("action_queue.scale_up_to_1_08_then_restore_unit"),
 			[
 				0,
 				1,

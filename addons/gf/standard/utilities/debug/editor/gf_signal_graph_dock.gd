@@ -16,6 +16,11 @@ extends Control
 
 # --- 常量 ---
 
+## 当前场景缺失时保存在原始报告中的消息。
+## [br]
+## @api private
+const _NO_ROOT_MESSAGE: String = "没有可用的场景根节点。"
+
 ## 面板和运行时探针各自保留的最近事件数量上限。
 ## [br]
 ## @api private
@@ -184,8 +189,13 @@ var _details: TextEdit = null
 
 # --- Godot 生命周期方法 ---
 
+func _init() -> void:
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	name = "GFSignalDiagnostics"
+	set_meta("gf_workspace_title_key", "standard_debug.gf_signal_diagnostics")
+
+
 func _ready() -> void:
-	name = "GF Signal Diagnostics"
 	_build_ui()
 	call_deferred("_refresh_deferred")
 
@@ -215,7 +225,7 @@ func refresh(root: Node = null) -> void:
 	_build_ui()
 	var target_root: Node = root if root != null else _resolve_root()
 	if target_root == null:
-		_last_graph = { "ok": false, "message": "没有可用的场景根节点。", }
+		_last_graph = { "ok": false, "message": _NO_ROOT_MESSAGE, }
 		_render_graph()
 		_restart_live_probe_if_enabled()
 		return
@@ -310,6 +320,19 @@ func get_debug_snapshot() -> Dictionary:
 	}
 
 
+# --- 框架内部方法 ---
+
+## 每次从场景入口打开时，按本次编辑场景刷新已有窗口。
+## [br]
+## @api framework_internal
+## [br]
+## @layer standard/utilities/debug/editor
+## [br]
+## @param root: 本次执行时的编辑场景根，空值清除旧场景。
+func set_editor_scene_source(root: Node) -> void:
+	set_graph_source(root)
+
+
 # --- 私有/辅助方法 ---
 
 ## 返回第一个子节点对应的 Control；没有子节点或类型不符时返回 null。
@@ -360,55 +383,55 @@ func _build_ui() -> void:
 
 	toolbar.add_child(
 		_EDITOR_WORKSPACE_UI.make_button(
-			"刷新",
-			"重新读取当前场景信号连接。",
+			GFEditorText.text("standard_debug.refresh"),
+			GFEditorText.text("standard_debug.read_signal_connections_from_the_current_scene_again"),
 			refresh
 		)
 	)
 
 	_persistent_only_check = CheckBox.new()
-	_persistent_only_check.text = "保存连接"
-	_persistent_only_check.tooltip_text = "只显示场景文件中保存的信号连接。"
+	_persistent_only_check.text = GFEditorText.text("standard_debug.saved_connections")
+	_persistent_only_check.tooltip_text = GFEditorText.text("standard_debug.show_only_signal_connections_saved_in_the_scene")
 	_persistent_only_check.button_pressed = true
 	_connect_signal(_persistent_only_check.toggled, _on_option_toggled)
 	toolbar.add_child(_persistent_only_check)
 
 	_include_empty_check = CheckBox.new()
-	_include_empty_check.text = "未连接信号"
-	_include_empty_check.tooltip_text = "没有连接目标的节点信号也显示出来。"
+	_include_empty_check.text = GFEditorText.text("standard_debug.unconnected_signals")
+	_include_empty_check.tooltip_text = GFEditorText.text("standard_debug.include_node_signals_with_no_connected_target")
 	_connect_signal(_include_empty_check.toggled, _on_option_toggled)
 	toolbar.add_child(_include_empty_check)
 
 	_live_check = CheckBox.new()
-	_live_check.text = "追踪发射"
-	_live_check.tooltip_text = "开启后记录连接页当前可见信号的发射。"
+	_live_check.text = GFEditorText.text("standard_debug.trace_emissions")
+	_live_check.tooltip_text = GFEditorText.text("standard_debug.record_emissions_from_the_signals_currently_visible_on")
 	_connect_signal(_live_check.toggled, _on_live_toggled)
 	toolbar.add_child(_live_check)
 
 	_clear_events_button = _EDITOR_WORKSPACE_UI.make_button(
-		"清空记录",
-		"清空信号发射记录。",
+		GFEditorText.text("standard_debug.clear_history"),
+		GFEditorText.text("standard_debug.clear_recorded_signal_emissions"),
 		_on_clear_events_pressed
 	)
 	_clear_events_button.disabled = true
 	toolbar.add_child(_clear_events_button)
 	toolbar.add_child(
 		_EDITOR_WORKSPACE_UI.make_button(
-			"定位来源",
-			"在当前编辑场景中选中此连接或发射记录的来源节点。",
+			GFEditorText.text("standard_debug.locate_source"),
+			GFEditorText.text("standard_debug.select_the_source_node_of_this_connection_or"),
 			_on_locate_source_pressed
 		)
 	)
 
 	_filter_edit = LineEdit.new()
-	_filter_edit.placeholder_text = "筛选节点、信号或方法"
+	_filter_edit.placeholder_text = GFEditorText.text("standard_debug.filter_by_node_signal_or_method")
 	_filter_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_connect_signal(_filter_edit.text_changed, _on_filter_text_changed)
 	toolbar.add_child(_filter_edit)
 
 	_details_toggle = CheckBox.new()
-	_details_toggle.text = "高级详情"
-	_details_toggle.tooltip_text = "展开选中连接或发射记录的完整数据；收起不丢失内容。"
+	_details_toggle.text = GFEditorText.text("standard_debug.advanced_details")
+	_details_toggle.tooltip_text = GFEditorText.text("standard_debug.expand_to_see_the_complete_data_for_the")
 	_connect_signal(_details_toggle.toggled, _on_details_toggled)
 	toolbar.add_child(_details_toggle)
 
@@ -416,7 +439,7 @@ func _build_ui() -> void:
 	root_box.add_child(_summary_label)
 
 	_hint_label = _EDITOR_WORKSPACE_UI.make_empty_label()
-	_hint_label.text = "连接页查看场景保存的信号连接；发射记录页查看开启“追踪发射”后的信号发射。只读。"
+	_hint_label.text = GFEditorText.text("standard_debug.the_connections_tab_shows_connections_saved_in_the")
 	root_box.add_child(_hint_label)
 
 	_tabs = TabContainer.new()
@@ -425,33 +448,41 @@ func _build_ui() -> void:
 	root_box.add_child(_tabs)
 
 	var connection_page: VBoxContainer = VBoxContainer.new()
-	connection_page.name = "连接"
+	connection_page.name = "Connections"
 	connection_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	connection_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_tabs.add_child(connection_page)
+	_tabs.set_tab_title(
+		connection_page.get_index(),
+		GFEditorText.text("standard_debug.connections")
+	)
 
 	_empty_state_label = _EDITOR_WORKSPACE_UI.make_empty_label()
-	_empty_state_label.text = "打开一个场景，或在场景树中选中节点后点击刷新。"
+	_empty_state_label.text = GFEditorText.text("standard_debug.open_a_scene_or_select_a_node_in")
 	_empty_state_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_empty_state_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	connection_page.add_child(_empty_state_label)
 
 	_tree = _make_tree(
 		[
-			"来源",
-			"信号",
-			"目标",
-			"方法",
+			GFEditorText.text("standard_debug.source"),
+			GFEditorText.text("standard_debug.signal"),
+			GFEditorText.text("standard_debug.target"),
+			GFEditorText.text("standard_debug.method"),
 		]
 	)
 	_connect_signal(_tree.item_selected, _on_tree_item_selected)
 	connection_page.add_child(_tree)
 
 	var event_page: VBoxContainer = VBoxContainer.new()
-	event_page.name = "发射记录"
+	event_page.name = "Emissions"
 	event_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	event_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_tabs.add_child(event_page)
+	_tabs.set_tab_title(
+		event_page.get_index(),
+		GFEditorText.text("standard_debug.emissions")
+	)
 
 	_event_empty_state_label = _EDITOR_WORKSPACE_UI.make_empty_label()
 	_event_empty_state_label.text = _get_event_empty_text()
@@ -459,10 +490,10 @@ func _build_ui() -> void:
 
 	_event_tree = _make_tree(
 		[
-			"时间",
-			"来源",
-			"信号",
-			"参数",
+			GFEditorText.text("standard_debug.time"),
+			GFEditorText.text("standard_debug.source"),
+			GFEditorText.text("standard_debug.signal"),
+			GFEditorText.text("standard_debug.arguments"),
 		]
 	)
 	_connect_signal(_event_tree.item_selected, _on_event_tree_item_selected)
@@ -534,18 +565,20 @@ func _render_graph() -> void:
 		"ok",
 		false
 	):
+		var message: String = GFVariantData.get_option_string(
+			_last_graph,
+			"message",
+			GFEditorText.text("standard_debug.the_signal_graph_is_unavailable")
+		)
+		var report_owner: String = "standard_debug" if message == _NO_ROOT_MESSAGE else "editor"
 		_EDITOR_WORKSPACE_UI.set_status(
 			_summary_label,
-			GFVariantData.get_option_string(
-				_last_graph,
-				"message",
-				"信号图不可用。"
-			),
+			GFEditorText.report(report_owner, message),
 			_EDITOR_WORKSPACE_UI.WARNING_TEXT_COLOR
 		)
 		_tree.visible = false
 		_empty_state_label.visible = true
-		_empty_state_label.text = "打开一个场景，或在场景树中选中节点后点击刷新。"
+		_empty_state_label.text = GFEditorText.text("standard_debug.open_a_scene_or_select_a_node_in")
 		_details.text = _summary_label.text
 		_render_events()
 		return
@@ -561,7 +594,7 @@ func _render_graph() -> void:
 		0
 	)
 	_summary_label.text = (
-		"节点：%d  信号：%d  连接：%d  发射记录：%d"
+		GFEditorText.text("standard_debug.nodes_signals_connections_emissions")
 		% [
 			GFVariantData.get_option_int(
 				_last_graph,
@@ -578,7 +611,7 @@ func _render_graph() -> void:
 		_summary_label.text,
 		_EDITOR_WORKSPACE_UI.OK_TEXT_COLOR
 	)
-	_details.text = "选中一条连接、信号或发射记录后查看详情。"
+	_details.text = GFEditorText.text("standard_debug.select_a_connection_signal_or_emission_to_view")
 
 	if connection_total == 0 and signal_total == 0:
 		_tree.visible = false
@@ -665,7 +698,7 @@ func _render_graph() -> void:
 	_tree.visible = visible_count > 0
 	_empty_state_label.visible = visible_count == 0
 	if visible_count == 0:
-		_empty_state_label.text = "没有匹配当前筛选条件的信号连接。可清空筛选、勾选“未连接信号”，或更换场景后刷新。"
+		_empty_state_label.text = GFEditorText.text("standard_debug.no_signal_connections_match_the_current_filter_clear")
 	_render_events()
 
 
@@ -730,7 +763,7 @@ func _render_events() -> void:
 	_event_tree.visible = visible_count > 0
 	_event_empty_state_label.visible = visible_count == 0
 	if visible_count == 0:
-		_event_empty_state_label.text = "没有匹配当前筛选条件的发射记录。" if not _last_events.is_empty() else _get_event_empty_text()
+		_event_empty_state_label.text = GFEditorText.text("standard_debug.no_recorded_emissions_match_the_current_filter") if not _last_events.is_empty() else _get_event_empty_text()
 
 
 ## 仅在编辑器中取首个选中 Node，并沿 owner 链上溯到场景根。
@@ -974,7 +1007,7 @@ static func _append_packed_string(target: PackedStringArray, value: String) -> v
 ## @api private
 ## [br]
 func _get_connection_empty_text() -> String:
-	return "当前场景没有可显示的保存连接。用 Godot 的“节点 > 信号”连接信号后点刷新；或勾选“未连接信号”查看节点声明过但还没连接目标的信号。"
+	return GFEditorText.text("standard_debug.there_are_no_saved_connections_to_display_in")
 
 
 ## 根据追踪开关、监视数量和信号名生成事件列表的引导或状态提示。
@@ -984,9 +1017,9 @@ func _get_connection_empty_text() -> String:
 func _get_event_empty_text() -> String:
 	if _live_check != null and _live_check.button_pressed:
 		if _live_signal_names.is_empty() or _live_watch_count <= 0:
-			return "追踪已开启，但当前筛选没有可追踪信号。先在连接页确认有保存连接，或勾选“未连接信号”后刷新。独立运行的游戏进程不会被自动抓取。"
-		return ("追踪已开启：%d 个信号正在监听。现在操作当前编辑场景，让按钮、Area、AnimationPlayer 或自定义脚本发出信号，新的发射记录会出现在这里。独立运行的游戏进程不会被自动抓取。" % _live_watch_count)
-	return "勾选“追踪发射”后，再操作当前编辑场景；之后发出的 pressed、area_entered、animation_finished 或自定义信号会记录在这里。"
+			return GFEditorText.text("standard_debug.tracing_is_enabled_but_no_signals_in_the")
+		return (GFEditorText.text("standard_debug.tracing_is_enabled_and_listening_to_signals_interact") % _live_watch_count)
+	return GFEditorText.text("standard_debug.enable_trace_emissions_and_interact_with_the_currently")
 
 
 ## 在延后调用中刷新当前信号图。
@@ -994,7 +1027,8 @@ func _get_event_empty_text() -> String:
 ## @api private
 ## [br]
 func _refresh_deferred() -> void:
-	refresh()
+	if _last_graph.is_empty():
+		refresh()
 
 
 # --- 信号处理函数 ---
@@ -1055,7 +1089,10 @@ func _on_locate_source_pressed() -> void:
 		return
 	var item: TreeItem = _event_tree.get_selected() if _tabs.current_tab == 1 else _tree.get_selected()
 	if item == null:
-		_EDITOR_WORKSPACE_UI.set_status(_summary_label, "先选择一条连接或发射记录。")
+		_EDITOR_WORKSPACE_UI.set_status(
+			_summary_label,
+			GFEditorText.text("standard_debug.select_a_connection_or_emission_first")
+		)
 		return
 	var metadata: Dictionary = GFVariantData.as_dictionary(item.get_metadata(0))
 	var path: String = GFVariantData.get_option_string(
@@ -1082,7 +1119,7 @@ func _on_locate_source_pressed() -> void:
 	):
 		_EDITOR_WORKSPACE_UI.set_status(
 			_summary_label,
-			"来源已不在当前编辑场景中，请刷新后重新选择。",
+			GFEditorText.text("standard_debug.the_source_is_no_longer_in_the_currently"),
 			_EDITOR_WORKSPACE_UI.WARNING_TEXT_COLOR
 		)
 		return

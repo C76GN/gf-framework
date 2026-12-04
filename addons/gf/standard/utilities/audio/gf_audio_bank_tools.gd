@@ -243,10 +243,10 @@ static func add_paths_to_bank(
 ) -> GFValidationReport:
 	var report: GFValidationReport = _make_report("GFAudioBankTools.add_paths_to_bank")
 	if bank == null:
-		_add_report_error(
-			report,
+		var _issue: GFValidationIssue = report.add_diagnostic(
+			GFValidationIssue.Severity.ERROR,
 			&"missing_audio_bank",
-			"Audio bank is null."
+			GFDiagnosticMessage.create("standard_audio.audio_bank_is_null", "Audio bank is null.")
 		)
 		return report
 
@@ -260,10 +260,10 @@ static func add_paths_to_bank(
 	var skipped_count: int = 0
 	for path: String in paths:
 		if not is_audio_path(path, extensions):
-			_add_report_warning(
-				report,
+			var _issue: GFValidationIssue = report.add_diagnostic(
+				GFValidationIssue.Severity.WARNING,
 				&"invalid_audio_path",
-				"Path is not a supported audio file.",
+				GFDiagnosticMessage.create("standard_audio.path_is_not_a_supported_audio_file", "Path is not a supported audio file."),
 				path,
 				path
 			)
@@ -272,10 +272,10 @@ static func add_paths_to_bank(
 
 		var clip_id: StringName = make_clip_id(path, options)
 		if clip_id == &"":
-			_add_report_warning(
-				report,
+			var _issue: GFValidationIssue = report.add_diagnostic(
+				GFValidationIssue.Severity.WARNING,
 				&"empty_audio_clip_id",
-				"Generated clip id is empty.",
+				GFDiagnosticMessage.create("standard_audio.generated_clip_id_is_empty", "Generated clip id is empty."),
 				path,
 				path
 			)
@@ -283,10 +283,10 @@ static func add_paths_to_bank(
 			continue
 
 		if bank.has_clip(clip_id) and not overwrite:
-			_add_report_warning(
-				report,
+			var _issue: GFValidationIssue = report.add_diagnostic(
+				GFValidationIssue.Severity.WARNING,
 				&"audio_clip_id_exists",
-				"Audio clip id already exists and overwrite is disabled.",
+				GFDiagnosticMessage.create("standard_audio.audio_clip_id_already_exists_and_overwrite_is", "Audio clip id already exists and overwrite is disabled."),
 				clip_id,
 				path
 			)
@@ -345,13 +345,24 @@ static func sync_bank_from_scan(
 static func validate_bank_playback(bank: GFAudioBank, options: Dictionary = {}) -> GFValidationReport:
 	var report: GFValidationReport = _make_report("GFAudioBankPlayback")
 	if bank == null:
-		_add_report_error(
-			report,
+		var _issue: GFValidationIssue = report.add_diagnostic(
+			GFValidationIssue.Severity.ERROR,
 			&"missing_audio_bank",
-			"Audio bank is null."
+			GFDiagnosticMessage.create("standard_audio.audio_bank_is_null", "Audio bank is null.")
 		)
 		return report
 
+	var validation_bank: GFAudioBank = bank
+	var bank_script: Script = bank.get_script()
+	if Engine.is_editor_hint() and not bank_script.is_tool():
+		# 占位资源暴露导出属性，Godot 只允许工具脚本执行项目校验。
+		validation_bank = GFAudioBank.new()
+		validation_bank.clips = bank.clips
+		var _notice: GFValidationIssue = report.add_diagnostic(
+			GFValidationIssue.Severity.INFO,
+			&"editor_builtin_validation",
+			GFDiagnosticMessage.create("standard_audio.editor_builtin_validation", "Checking the saved clip data. Mark the bank script @tool to run its own validation in the editor.")
+		)
 	var check_resource_exists: bool = GFVariantData.get_option_bool(
 		options,
 		"check_resource_exists",
@@ -359,7 +370,7 @@ static func validate_bank_playback(bank: GFAudioBank, options: Dictionary = {}) 
 	)
 	_merge_report(
 		report,
-		bank.validate_bank(check_resource_exists),
+		validation_bank.validate_bank(check_resource_exists),
 		true
 	)
 	var check_bus_exists: bool = GFVariantData.get_option_bool(
@@ -369,9 +380,9 @@ static func validate_bank_playback(bank: GFAudioBank, options: Dictionary = {}) 
 	)
 	var extensions: PackedStringArray = _get_extensions(options)
 	var clip_count: int = 0
-	for clip_id_text: String in bank.get_clip_ids():
+	for clip_id_text: String in validation_bank.get_clip_ids():
 		var clip_id: StringName = StringName(clip_id_text)
-		var clips: Array[GFAudioClip] = bank.get_clips(clip_id)
+		var clips: Array[GFAudioClip] = validation_bank.get_clips(clip_id)
 		clip_count += clips.size()
 		for index: int in range(clips.size()):
 			_validate_clip_playback(
@@ -545,10 +556,10 @@ static func _validate_clip_playback(
 
 	var metadata: Dictionary = { "clip_id": clip_id, "index": index, }
 	if not clip.path.is_empty() and not is_audio_path(clip.path, extensions):
-		_add_report_warning(
-			report,
+		var _issue: GFValidationIssue = report.add_diagnostic(
+			GFValidationIssue.Severity.WARNING,
 			&"unsupported_audio_extension",
-			"Audio clip path uses an unsupported extension.",
+			GFDiagnosticMessage.create("standard_audio.audio_clip_path_uses_an_unsupported_extension", "Audio clip path uses an unsupported extension."),
 			clip_id,
 			clip.path,
 			metadata
@@ -560,10 +571,10 @@ static func _validate_clip_playback(
 	):
 		var bus_metadata: Dictionary = GFVariantData.duplicate_metadata(metadata)
 		bus_metadata["bus_name"] = clip.bus_name
-		_add_report_warning(
-			report,
+		var _issue: GFValidationIssue = report.add_diagnostic(
+			GFValidationIssue.Severity.WARNING,
 			&"missing_audio_bus",
-			"Audio clip references an audio bus that does not exist.",
+			GFDiagnosticMessage.create("standard_audio.audio_clip_references_an_audio_bus_that_does", "Audio clip references an audio bus that does not exist."),
 			clip_id,
 			clip.path,
 			bus_metadata
@@ -878,48 +889,6 @@ static func _normalize_dir_path(path: String) -> String:
 ## [br]
 static func _is_excluded_path(path: String, excluded_paths: PackedStringArray) -> bool:
 	return _GF_PATH_TOOLS.is_path_excluded(path, excluded_paths)
-
-
-## 将警告及其关联键、路径和元数据转交给校验报告。
-## [br]
-## @api private
-## [br]
-static func _add_report_warning(
-	report: GFValidationReport,
-	kind: StringName,
-	message: String,
-	key: Variant = null,
-	path: String = "",
-	metadata: Dictionary = {}
-) -> void:
-	var _issue: RefCounted = report.add_warning(
-		kind,
-		message,
-		key,
-		path,
-		metadata
-	)
-
-
-## 将错误及其关联键、路径和元数据转交给校验报告。
-## [br]
-## @api private
-## [br]
-static func _add_report_error(
-	report: GFValidationReport,
-	kind: StringName,
-	message: String,
-	key: Variant = null,
-	path: String = "",
-	metadata: Dictionary = {}
-) -> void:
-	var _issue: RefCounted = report.add_error(
-		kind,
-		message,
-		key,
-		path,
-		metadata
-	)
 
 
 ## 将来源报告合并到目标报告，可选择包含来源元数据。

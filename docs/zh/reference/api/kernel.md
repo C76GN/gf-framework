@@ -14,11 +14,11 @@
 |---|---:|---:|---:|
 | [运行时服务](#category-runtime_service) | 16 | 336 | 254 |
 | [协议与扩展点](#category-protocol) | 20 | 219 | 194 |
-| [资源定义](#category-resource_definition) | 2 | 38 | 15 |
+| [资源定义](#category-resource_definition) | 2 | 39 | 16 |
 | [运行时句柄](#category-runtime_handle) | 10 | 91 | 75 |
-| [值对象](#category-value_object) | 4 | 46 | 40 |
+| [值对象](#category-value_object) | 5 | 53 | 47 |
 | [事件契约](#category-event_contract) | 1 | 10 | 10 |
-| [编辑器 API](#category-editor_api) | 27 | 420 | 263 |
+| [编辑器 API](#category-editor_api) | 28 | 424 | 267 |
 
 ## 类
 
@@ -108,6 +108,7 @@
 | [`GFBindingLifetimes`](classes/GFBindingLifetimes.md#gfbindinglifetimes) | `RefCounted` | `addons/gf/kernel/core/gf_binding_lifetimes.gd` |
 | [`GFBindingPlanResult`](classes/GFBindingPlanResult.md#gfbindingplanresult) | `RefCounted` | `addons/gf/kernel/core/gf_binding_plan_result.gd` |
 | [`GFContextCloseResult`](classes/GFContextCloseResult.md#gfcontextcloseresult) | `RefCounted` | `addons/gf/kernel/core/gf_context_close_result.gd` |
+| [`GFDiagnosticMessage`](classes/GFDiagnosticMessage.md#gfdiagnosticmessage) | `RefCounted` | `addons/gf/kernel/core/gf_diagnostic_message.gd` |
 
 <a id="category-event_contract"></a>
 
@@ -134,6 +135,7 @@
 | [`GFEditorPickOperation`](classes/GFEditorPickOperation.md#gfeditorpickoperation) | `RefCounted` | `addons/gf/kernel/editor/gf_editor_pick_operation.gd` |
 | [`GFEditorPropertyBatchCommand`](classes/GFEditorPropertyBatchCommand.md#gfeditorpropertybatchcommand) | `GFEditorCommand` | `addons/gf/kernel/editor/gf_editor_property_batch_command.gd` |
 | [`GFEditorSceneMetadataPatch`](classes/GFEditorSceneMetadataPatch.md#gfeditorscenemetadatapatch) | `GFEditorCommand` | `addons/gf/kernel/editor/gf_editor_scene_metadata_patch.gd` |
+| [`GFEditorText`](classes/GFEditorText.md#gfeditortext) | `RefCounted` | `addons/gf/kernel/editor/gf_editor_text.gd` |
 | [`GFEditorTool`](classes/GFEditorTool.md#gfeditortool) | `RefCounted` | `addons/gf/kernel/editor/gf_editor_tool.gd` |
 | [`GFEditorToolContext`](classes/GFEditorToolContext.md#gfeditortoolcontext) | `RefCounted` | `addons/gf/kernel/editor/gf_editor_tool_context.gd` |
 | [`GFEditorToolOption`](classes/GFEditorToolOption.md#gfeditortooloption) | `Resource` | `addons/gf/kernel/editor/gf_editor_tool_option.gd` |

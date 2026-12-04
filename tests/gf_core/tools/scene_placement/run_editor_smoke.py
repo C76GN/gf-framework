@@ -23,6 +23,7 @@ import gf_process_supervisor as supervisor
 FIXTURES = Path("tests/gf_core/tools/scene_placement/fixtures")
 SUCCESS = "GF_SCENE_PLACEMENT_EDITOR_SMOKE_OK"
 FAILURE = "GF_SCENE_PLACEMENT_EDITOR_SMOKE_FAILED"
+XVFB_SWAP_WARNING = "WARNING: Could not set V-Sync mode, as changing V-Sync mode is not supported by the graphics driver."
 LOG_LIMIT = 4 * 1024 * 1024
 MAX_ENTRIES = 20000
 MAX_FILES = 16000
@@ -90,12 +91,14 @@ def copy_inventory(source: Path, destination: Path, expected: dict[str, str]) ->
 		raise RuntimeError("Source or captured inventory changed during smoke setup.")
 
 
-def write_project(project: Path, enabled: bool) -> None:
+def write_project(project: Path, enabled: bool, *, review_capture: bool = False) -> None:
 	"""在临时工程内写入可切换插件启用状态的项目配置。"""
 	plugins = (
 		'"res://addons/gf/tools/scene_placement/plugin.cfg", '
 		'"res://addons/scene_placement_smoke/plugin.cfg"'
 	) if enabled else ""
+	if review_capture:
+		plugins = '"res://addons/ui_review_capture_smoke/plugin.cfg"'
 	(project / "project.godot").write_text(
 		'config_version=5\n\n[application]\nconfig/name="GF Scene Placement Smoke"\n\n'
 		'[rendering]\nrenderer/rendering_method="gl_compatibility"\n\n'
@@ -130,18 +133,39 @@ def run_phase(name: str, command: list[str], project: Path, environment: dict[st
 	combined = "\n".join((result.stdout, result.stderr, log_text))
 	if maintenance.has_godot_script_error(combined, "") or maintenance.has_gdscript_reload_warning(combined, ""):
 		issues.append("Godot reported a script error or reload warning.")
-	if any(token in combined for token in ("ERROR:", "WARNING:", FAILURE)):
+	fixture_report: dict[str, object] = {}
+	messages = [line.strip() for line in combined.splitlines() if "ERROR:" in line or "WARNING:" in line]
+	# A single frame still renders on Xvfb without GLX swap control. Keep the driver's notice
+	# in the report only when the child emitted the exact warning and its native source location.
+	if name == "review_capture" and sys.platform.startswith("linux") and XVFB_SWAP_WARNING not in log_text:
+		child_lines = (result.stdout + "\n" + result.stderr).splitlines()
+		if messages.count(XVFB_SWAP_WARNING) == 1 and any(
+			line.strip() == XVFB_SWAP_WARNING
+			and following.strip().startswith("at: set_use_vsync (platform/linuxbsd/x11/gl_manager_x11.cpp:")
+			for line, following in zip(child_lines, child_lines[1:])
+		):
+			messages.remove(XVFB_SWAP_WARNING)
+			fixture_report["graphics_driver_notice"] = XVFB_SWAP_WARNING
+	if messages or FAILURE in combined:
 		issues.append("Godot reported an error, lifecycle warning, or failed assertion.")
+		issues.extend(message[:1000] for message in list(dict.fromkeys(messages))[:4])
 	# CI 可能只保留这个报告。保留首个失败断言即可定位问题，无需复制完整日志。
 	failed_assertion = next((line for line in combined.splitlines() if line.startswith(FAILURE + " ")), "")
 	if failed_assertion:
 		issues.append(failed_assertion[:2000])
+	if name == "review_capture":
+		marker = "GF_UI_REVIEW_CAPTURE_OK"
+		if result.stdout.count(marker) != 1 or log_text.count(marker) != 1:
+			issues.append("The editor did not confirm the captured PNG and worker metadata.")
+		for line in combined.splitlines():
+			if line.startswith("GF_UI_REVIEW_CAPTURE_FAILED "):
+				issues.append(line[:2000])
+				break
 	if name == "editor":
 		if result.stdout.count(SUCCESS) != 1 or log_text.count(SUCCESS) != 1:
 			issues.append("Expected exactly one smoke success marker in stdout and the required log.")
 	elif SUCCESS in combined:
 		issues.append("Smoke ran before explicit plugin activation.")
-	fixture_report: dict[str, object] = {}
 	if name == "editor" and not issues:
 		try:
 			stdout_marker = next(line for line in result.stdout.splitlines() if line.startswith(SUCCESS + " "))
@@ -156,7 +180,11 @@ def run_phase(name: str, command: list[str], project: Path, environment: dict[st
 				"asset_browser_project_source_catalog_table_and_receiver",
 				"asset_browser_freshness_and_revocation",
 				"workspace_task_discovery_lazy",
+				"workspace_scene_entries_and_original_gallery",
+				"workspace_external_scene_entries_revoke",
 				"workspace_resource_action_handoff",
+				"workspace_local_input_context_menus_after_rescan",
+				"workspace_saved_audio_bank_inspector",
 				"workspace_native_ui",
 				"workspace_tween_task_dialog",
 				"workspace_onboarding_tasks",
@@ -225,6 +253,9 @@ def main() -> int:
 			report["temporary_project"] = str(project)
 			copy_inventory(ROOT / "addons/gf", project / "addons/gf", gf_hashes)
 			copy_inventory(ROOT / FIXTURES, project / FIXTURES, fixture_hashes)
+			external_tool = ROOT / "tests/gf_core/kernel/editor/fixtures/star_map_tool"
+			external_hashes = inventory(external_tool)
+			copy_inventory(external_tool, project / "third_party/star_map", external_hashes)
 			(project / "asset_browser_material_smoke.tres").write_bytes(path_security.read_pinned_regular_file(
 				project / FIXTURES, "asset_browser_material.tres", max_bytes=MAX_FILE_BYTES,
 			))
@@ -258,11 +289,39 @@ def main() -> int:
 			import_report = run_phase("import", [*common, "--headless", "--import", "--quit", "--log-file", str(logs / "import.godot.log")], project, environment, logs)
 			phases.append(import_report)
 			if import_report["ok"]:
+				prepare = run_phase("input_samples", [
+					str(executable), "--headless", "--path", str(project),
+					"--log-file", str(logs / "input_samples.godot.log"),
+					"--script", f"res://{FIXTURES.as_posix()}/save_local_input_contexts.gd",
+				], project, environment, logs)
+				phases.append(prepare)
+			if phases[-1]["ok"]:
+				review_plugin = project / "addons/ui_review_capture_smoke"
+				review_plugin.mkdir()
+				(review_plugin / "capture.gd").write_bytes(path_security.read_pinned_regular_file(
+					project / FIXTURES, "gf_ui_review_capture_smoke.gd", max_bytes=MAX_FILE_BYTES,
+				))
+				(review_plugin / "plugin.cfg").write_text(
+					'[plugin]\nname="UI Review Capture"\ndescription="Capture fixture"\nauthor="GF"\nversion="1"\nscript="capture.gd"\n', encoding="utf8",
+				)
+				write_project(project, enabled=False, review_capture=True)
+				command = [*common, "--headless", "--log-file", str(logs / "review_capture.godot.log")]
+				if sys.platform.startswith("linux"):
+					xvfb = maintenance.resolve_frozen_executable("xvfb-run", environment=environment, cwd=ROOT, platform_name="posix")
+					command = [xvfb, "-a", "-s", "-screen 0 1280x720x24", *command]
+				review_environment = dict(environment)
+				review_environment["GF_UI_REVIEW_SMOKE_EVIDENCE_DIR"] = str(logs) if keep_logs or args.rendered else ""
+				capture = run_phase("review_capture", command, project, review_environment, logs)
+				phases.append(capture)
+				if capture["ok"] and review_environment["GF_UI_REVIEW_SMOKE_EVIDENCE_DIR"]:
+					captured = path_security.read_pinned_regular_file(logs, "ui_review_worker.png", max_bytes=LOG_LIMIT)
+					report["review_worker_png"] = {"path": str(logs / "ui_review_worker.png"), "sha256": hashlib.sha256(captured).hexdigest()}
+			if phases[-1]["ok"]:
 				write_project(project, enabled=True)
 				display = "--minimized" if args.rendered else "--headless"
 				editor_report = run_phase("editor", [*common, display, "--log-file", str(logs / "editor.godot.log")], project, environment, logs)
 				phases.append(editor_report)
-				report["source_fixtures_unchanged"] = inventory(ROOT / FIXTURES) == fixture_hashes
+				report["source_fixtures_unchanged"] = inventory(ROOT / FIXTURES) == fixture_hashes and inventory(external_tool) == external_hashes
 				report["copied_fixtures_unchanged"] = all(
 					hashlib.sha256(path_security.read_pinned_regular_file(
 						project / FIXTURES, name, max_bytes=MAX_FILE_BYTES,
@@ -277,7 +336,7 @@ def main() -> int:
 					if len(image_bytes) <= 8 or image_bytes[:8] != b"\x89PNG\r\n\x1a\n":
 						raise RuntimeError("Rendered placement evidence is missing or is not a bounded PNG.")
 					report["rendered_preview_image"] = str(image)
-					for stem in ("workspace_home", "workspace_assets", "workspace_project_initialization"):
+					for stem in ("workspace_home", "workspace_assets", "workspace_project_initialization", "scene_review_results"):
 						workspace_image = logs / f"{stem}.png"
 						workspace_bytes = path_security.read_pinned_regular_file(logs, workspace_image.name, max_bytes=LOG_LIMIT)
 						if len(workspace_bytes) <= 8 or workspace_bytes[:8] != b"\x89PNG\r\n\x1a\n":

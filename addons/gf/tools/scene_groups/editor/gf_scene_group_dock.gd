@@ -179,6 +179,7 @@ var _location_deadline: int = 0
 ## [br]
 ## @api private
 func _init() -> void:
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	name = "GFSceneGroupDock"
 	_WORKSPACE_UI.apply_page_root(self)
 	_build_ui()
@@ -301,22 +302,22 @@ func _refresh_view(root_path: String) -> Error:
 ## @api private
 func _configure_view() -> void:
 	var scripts: bool = _view.selected != 0
-	_search.placeholder_text = "搜索组、方法或脚本路径" if scripts else "搜索组、场景或节点路径"
+	_search.placeholder_text = GFEditorText.text("scene_groups.search_groups_methods_or_script_paths") if scripts else GFEditorText.text("scene_groups.search_groups_scenes_or_node_paths")
 	_results.set_column_title(
 		0,
-		"用法状态" if _view.selected == 2 else "Group"
+		GFEditorText.text("scene_groups.usage_status") if _view.selected == 2 else GFEditorText.text("scene_groups.group")
 	)
 	_results.set_column_title(
 		1,
-		"方法" if scripts else "声明场景"
+		GFEditorText.text("scene_groups.method") if scripts else GFEditorText.text("scene_groups.scene_declaration")
 	)
 	_results.set_column_title(
 		2,
-		"脚本与行号" if scripts else "节点路径"
+		GFEditorText.text("scene_groups.script_and_line") if scripts else GFEditorText.text("scene_groups.node_path")
 	)
-	_open_button.text = "打开脚本" if scripts else "定位节点"
-	_open_button.tooltip_text = "打开所选结果，也可双击定位。"
-	_scan_root.tooltip_text = "扫描此目录的已保存 GDScript。" if scripts else "扫描此目录下的已保存场景。"
+	_open_button.text = GFEditorText.text("scene_groups.open_script") if scripts else GFEditorText.text("scene_groups.locate_node")
+	_open_button.tooltip_text = GFEditorText.text("scene_groups.open_the_selected_result_or_double_click_to")
+	_scan_root.tooltip_text = GFEditorText.text("scene_groups.scan_saved_gdscript_files_in_this_directory") if scripts else GFEditorText.text("scene_groups.scan_saved_scenes_in_this_directory")
 
 
 ## 查询当前页，两个脚本视图共享同一次扫描。
@@ -343,9 +344,9 @@ func _query_page() -> Dictionary:
 func _build_ui() -> void:
 	_view = OptionButton.new()
 	_view.name = "GroupView"
-	_view.add_item("场景声明")
-	_view.add_item("脚本用法")
-	_view.add_item("待确认的脚本调用")
+	_view.add_item(GFEditorText.text("scene_groups.scene_declarations"))
+	_view.add_item(GFEditorText.text("scene_groups.script_usage"))
+	_view.add_item(GFEditorText.text("scene_groups.script_calls_to_review"))
 	var _view_connected: int = _view.item_selected.connect(_on_view_selected)
 	add_child(_view)
 	var toolbar: HBoxContainer = _WORKSPACE_UI.make_toolbar()
@@ -353,28 +354,28 @@ func _build_ui() -> void:
 	_scan_root = LineEdit.new()
 	_scan_root.name = "ScanRoot"
 	_scan_root.text = "res://"
-	_scan_root.placeholder_text = "场景根目录，例如 res://scenes"
-	_scan_root.tooltip_text = "扫描此目录下的 .tscn 和 .scn；跳过隐藏目录及 .gdignore 目录。"
+	_scan_root.placeholder_text = GFEditorText.text("scene_groups.scene_root_directory_e_g_res_scenes")
+	_scan_root.tooltip_text = GFEditorText.text("scene_groups.scan_tscn_and_scn_files_in_this_directory")
 	_scan_root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	toolbar.add_child(_scan_root)
 	_refresh_button = _WORKSPACE_UI.make_button(
-		"刷新",
-		"重新读取磁盘中的场景",
+		GFEditorText.text("scene_groups.refresh"),
+		GFEditorText.text("scene_groups.reread_scenes_from_disk"),
 		_on_refresh_pressed
 	)
 	_refresh_button.name = "Refresh"
 	toolbar.add_child(_refresh_button)
 	_cancel_button = _WORKSPACE_UI.make_button(
-		"取消",
-		"停止后续扫描",
+		GFEditorText.text("editor.common.cancel"),
+		GFEditorText.text("scene_groups.stop_further_scanning"),
 		cancel_scan
 	)
 	_cancel_button.name = "Cancel"
 	toolbar.add_child(_cancel_button)
 	_search = LineEdit.new()
 	_search.name = "Search"
-	_search.placeholder_text = "搜索组、场景或节点路径"
-	_search.tooltip_text = "不区分大小写的文本搜索；组名本身仍保留大小写。"
+	_search.placeholder_text = GFEditorText.text("scene_groups.search_groups_scenes_or_node_paths")
+	_search.tooltip_text = GFEditorText.text("scene_groups.text_searches_ignore_case_group_names_retain_their")
 	var _search_result: int = _search.text_changed.connect(_on_search_text_changed)
 	add_child(_search)
 	_summary = _WORKSPACE_UI.make_summary_label()
@@ -386,9 +387,18 @@ func _build_ui() -> void:
 	_results.hide_root = true
 	_results.select_mode = Tree.SELECT_ROW
 	_results.column_titles_visible = true
-	_results.set_column_title(0, "Group")
-	_results.set_column_title(1, "声明场景")
-	_results.set_column_title(2, "节点路径")
+	_results.set_column_title(
+		0,
+		GFEditorText.text("scene_groups.group")
+	)
+	_results.set_column_title(
+		1,
+		GFEditorText.text("scene_groups.scene_declaration")
+	)
+	_results.set_column_title(
+		2,
+		GFEditorText.text("scene_groups.node_path")
+	)
 	_results.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_results.custom_minimum_size.y = 160.0
 	var _activate_result: int = _results.item_activated.connect(_on_location_requested)
@@ -396,7 +406,7 @@ func _build_ui() -> void:
 	var pagination: HBoxContainer = _WORKSPACE_UI.make_toolbar()
 	add_child(pagination)
 	_previous_button = _WORKSPACE_UI.make_button(
-		"上一页",
+		GFEditorText.text("scene_groups.previous_page"),
 		"",
 		_on_previous_pressed
 	)
@@ -407,15 +417,15 @@ func _build_ui() -> void:
 	_page_summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pagination.add_child(_page_summary)
 	_next_button = _WORKSPACE_UI.make_button(
-		"下一页",
+		GFEditorText.text("scene_groups.next_page"),
 		"",
 		_on_next_pressed
 	)
 	_next_button.name = "NextPage"
 	pagination.add_child(_next_button)
 	_open_button = _WORKSPACE_UI.make_button(
-		"定位节点",
-		"打开声明场景并选中节点，也可双击结果",
+		GFEditorText.text("scene_groups.locate_node"),
+		GFEditorText.text("scene_groups.open_the_scene_declaration_and_select_its_node"),
 		_on_location_requested
 	)
 	_open_button.name = "OpenLocation"
@@ -450,20 +460,20 @@ func _render_summary() -> void:
 		"status",
 		"idle"
 	)
-	var prefix: String = "尚未扫描。点击刷新读取磁盘文件。"
+	var prefix: String = GFEditorText.text("scene_groups.no_scan_yet_click_refresh_to_read_files")
 	match status:
 		"scanning":
-			prefix = "正在扫描…"
+			prefix = GFEditorText.text("scene_groups.scanning")
 		"complete":
-			prefix = "扫描完整。"
+			prefix = GFEditorText.text("scene_groups.scan_complete")
 		"partial":
-			prefix = "扫描不完整；以下结果仅覆盖已读取部分。"
+			prefix = GFEditorText.text("scene_groups.scan_incomplete_results_cover_only_the_files_read")
 		"cancelled":
-			prefix = "已取消；以下结果仅覆盖取消前已读取部分。"
+			prefix = GFEditorText.text("scene_groups.scan_canceled_results_cover_files_read_before_cancellation")
 		"failed":
-			prefix = "扫描失败；请检查根目录和问题详情。"
+			prefix = GFEditorText.text("scene_groups.scan_failed_check_the_root_directory_and_issue")
 	_summary.text = (
-		"%s 已检查 %d 个条目、处理 %d 个场景、收集 %d 条声明。"
+		GFEditorText.text("scene_groups.checked_entries_processed_scenes_and_collected_declarations")
 		% [
 			prefix,
 			_VARIANT_ACCESS_SCRIPT.get_option_int(
@@ -485,7 +495,7 @@ func _render_summary() -> void:
 	)
 	if _view.selected != 0:
 		_summary.text = (
-			"%s 已检查 %d 个条目、处理 %d 个脚本、收集 %d 处调用。"
+			GFEditorText.text("scene_groups.checked_entries_processed_scripts_and_collected_calls")
 			% [
 				prefix,
 				snapshot["entry_count"],
@@ -494,7 +504,7 @@ func _render_summary() -> void:
 			]
 		)
 	if status != "idle":
-		_summary.text += " 范围 %s" % _VARIANT_ACCESS_SCRIPT.get_option_string(snapshot, "root_path")
+		_summary.text += GFEditorText.text("scene_groups.scope") % _VARIANT_ACCESS_SCRIPT.get_option_string(snapshot, "root_path")
 	_view.disabled = _scanning
 	_refresh_button.disabled = _scanning
 	_cancel_button.disabled = not _scanning
@@ -519,11 +529,7 @@ func _render_summary() -> void:
 							"path",
 							""
 						),
-						_VARIANT_ACCESS_SCRIPT.get_option_string(
-							issue,
-							"message",
-							""
-						),
+						GFEditorText.report_field("scene_groups", issue),
 					]
 				)
 	var omitted: int = _VARIANT_ACCESS_SCRIPT.get_option_int(
@@ -532,7 +538,7 @@ func _render_summary() -> void:
 		0
 	)
 	if omitted > 0:
-		var _omission_added: bool = messages.append("另有 %d 条问题未展开。" % omitted)
+		var _omission_added: bool = messages.append(GFEditorText.text("scene_groups.more_issues_are_not_shown") % omitted)
 	_issues.text = "\n\n".join(messages)
 	_issues.visible = not messages.is_empty()
 
@@ -578,7 +584,7 @@ func _render_page() -> void:
 				else:
 					var description: String = _VARIANT_ACCESS_SCRIPT.get_option_string(row, "group")
 					if _view.selected == 2:
-						description = "动态组名" if row["resolution"] == "dynamic_group" else "接收对象待确认"
+						description = GFEditorText.text("scene_groups.dynamic_group_name") if row["resolution"] == "dynamic_group" else GFEditorText.text("scene_groups.receiver_needs_confirmation")
 					item.set_text(0, description)
 					item.set_text(
 						1,
@@ -595,7 +601,7 @@ func _render_page() -> void:
 				)
 				visible_count += 1
 	_page_summary.text = (
-		"%d–%d / %d 条匹配"
+		GFEditorText.text("scene_groups.matches_of")
 		% [
 			_offset + 1 if visible_count > 0 else 0,
 			_offset + visible_count,
@@ -603,7 +609,7 @@ func _render_page() -> void:
 		]
 	)
 	if total == 0:
-		_page_summary.text = "未发现匹配声明。" if _view.selected == 0 and _status() == "complete" else "暂无匹配结果。"
+		_page_summary.text = GFEditorText.text("scene_groups.no_matching_declarations") if _view.selected == 0 and _status() == "complete" else GFEditorText.text("scene_groups.no_matching_results")
 	_previous_button.disabled = _scanning or _offset == 0
 	_next_button.disabled = _scanning or _offset + visible_count >= total
 
@@ -620,7 +626,7 @@ func _advance_location() -> void:
 	var edited_root: Node = EditorInterface.get_edited_scene_root()
 	if edited_root == null or edited_root.scene_file_path != scene_path:
 		if Time.get_ticks_msec() >= _location_deadline:
-			_location_status.text = "未能打开声明场景，请确认资源仍可读取后刷新重试。"
+			_location_status.text = GFEditorText.text("scene_groups.could_not_open_the_scene_containing_this_declaration")
 			_pending_location.clear()
 		return
 	var node_path: String = _VARIANT_ACCESS_SCRIPT.get_option_string(
@@ -636,17 +642,17 @@ func _advance_location() -> void:
 	var target_node: Node = edited_root.get_node_or_null(NodePath(node_path))
 	_pending_location.clear()
 	if target_node == null or not target_node.is_in_group(StringName(group)):
-		_location_status.text = "声明位置已变化，或当前场景有未保存修改；请核对场景并刷新查询。"
+		_location_status.text = GFEditorText.text("scene_groups.the_declaration_moved_or_the_open_scene_has")
 		return
 	var selection: EditorSelection = EditorInterface.get_selection()
 	if selection == null:
-		_location_status.text = "编辑器选择服务不可用。"
+		_location_status.text = GFEditorText.text("scene_groups.editor_selection_is_unavailable")
 		return
 	selection.clear()
 	selection.add_node(target_node)
 	EditorInterface.edit_node(target_node)
 	_location_status.text = (
-		"已定位 %s :: %s"
+		GFEditorText.text("scene_groups.located")
 		% [scene_path, node_path]
 	)
 
@@ -657,7 +663,7 @@ func _advance_location() -> void:
 func _open_script_location(row: Dictionary) -> void:
 	var path: String = _VARIANT_ACCESS_SCRIPT.get_option_string(row, "path")
 	var digest: String = _VARIANT_ACCESS_SCRIPT.get_option_string(row, "digest")
-	_location_status.text = "脚本已更改或不可读，请保存后重新扫描。"
+	_location_status.text = GFEditorText.text("scene_groups.the_script_changed_or_is_unreadable_save_it")
 	if not _scripts.is_script_location_current(row):
 		return
 	var script: Script = ResourceLoader.load(path, "GDScript") as Script
@@ -748,11 +754,11 @@ func _on_next_pressed() -> void:
 func _on_location_requested() -> void:
 	_pending_location.clear()
 	if not Engine.is_editor_hint():
-		_location_status.text = "定位仅在 Godot 编辑器中可用。"
+		_location_status.text = GFEditorText.text("scene_groups.navigation_is_available_only_in_the_godot_editor")
 		return
 	var selected_item: TreeItem = _results.get_selected()
 	if selected_item == null:
-		_location_status.text = "请先选择一条结果。"
+		_location_status.text = GFEditorText.text("scene_groups.select_a_result_first")
 		return
 	var row_value: Variant = selected_item.get_metadata(0)
 	if not row_value is Dictionary:
@@ -767,10 +773,10 @@ func _on_location_requested() -> void:
 		""
 	)
 	if not FileAccess.file_exists(scene_path):
-		_location_status.text = "声明场景已移动或删除；请刷新查询。"
+		_location_status.text = GFEditorText.text("scene_groups.the_scene_containing_this_declaration_was_moved_or")
 		return
 	_pending_location = row.duplicate(true)
 	_location_deadline = Time.get_ticks_msec() + _LOCATION_TIMEOUT_MSEC
-	_location_status.text = "正在打开声明场景…"
+	_location_status.text = GFEditorText.text("scene_groups.opening_the_scene_containing_this_declaration")
 	EditorInterface.open_scene_from_path(scene_path)
 	set_process(true)

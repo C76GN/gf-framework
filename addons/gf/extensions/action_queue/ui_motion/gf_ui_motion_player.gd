@@ -144,7 +144,7 @@ var _retirement: _Retirement
 ## 保留最近一次调用的校验结果。
 ## [br]
 ## @api private
-var _diagnostic: String = ""
+var _diagnostic: Variant = ""
 
 
 # --- Godot 生命周期方法 ---
@@ -437,7 +437,23 @@ func get_time_seconds() -> float:
 ## [br]
 ## @since unreleased
 func get_diagnostic() -> String:
-	return _diagnostic
+	return GFDiagnosticMessage.raw_text(_diagnostic)
+
+
+## 读取最近一次播放失败的参数绑定，调用方可在不同语言下重复展示。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @return 有参数绑定时为独立记录。
+## [br]
+## @schema return: Empty Dictionary or GFDiagnosticMessage record.
+func get_diagnostic_record() -> Dictionary:
+	if _diagnostic is Dictionary:
+		var record: Dictionary = _diagnostic
+		return record.duplicate(true)
+	return {}
 
 
 ## 获取当前会话已绑定的各目标区间，按实际触发时刻排列。
@@ -493,7 +509,7 @@ func _play(
 	)
 	if _cancel_pending:
 		return _abort_preparation(ERR_BUSY)
-	if not _diagnostic.is_empty():
+	if not get_diagnostic().is_empty():
 		return _abort_preparation(ERR_INVALID_DATA)
 	for lane: _Lane in prepared:
 		if not _can_claim(lane) or _cancel_pending:
@@ -538,7 +554,11 @@ func _play(
 		)
 		for source: Variant in lane._nodes:
 			if not _available(source):
-				_diagnostic = "轨道 %d 的节点输入已退出场景" % lane._track_index
+				_diagnostic = GFDiagnosticMessage.create(
+					"action_queue.a_node_input_for_track_has_left_the",
+					"轨道 %d 的节点输入已退出场景",
+					[lane._track_index]
+				)
 				break
 			var node: Node = source
 			_guard(node, lane)
@@ -554,7 +574,7 @@ func _play(
 					_outgoing_end,
 					lane._start + lane._span
 				)
-		if not _diagnostic.is_empty():
+		if not get_diagnostic().is_empty():
 			break
 		if lane._uses_outgoing and lane._target is Node:
 			lane._restore_outgoing = lane._target == outgoing or outgoing.is_ancestor_of(lane._target as Node)
@@ -566,7 +586,11 @@ func _play(
 			bind_error = ERR_BUSY
 			break
 		if not lane._paths.is_empty() and lane._lease == 0:
-			_diagnostic = "轨道 %d 未取得属性写入权" % lane._track_index
+			_diagnostic = GFDiagnosticMessage.create(
+				"action_queue.track_could_not_acquire_write_access_to_its",
+				"轨道 %d 未取得属性写入权",
+				[lane._track_index]
+			)
 			break
 		if lane._effect == null:
 			continue
@@ -577,10 +601,14 @@ func _play(
 				and lane._binding.action == null
 			)
 		):
-			_diagnostic = "轨道 %d 未返回有效采样操作或动作" % lane._track_index
+			_diagnostic = GFDiagnosticMessage.create(
+				"action_queue.track_did_not_return_a_valid_sampling_operation",
+				"轨道 %d 未返回有效采样操作或动作",
+				[lane._track_index]
+			)
 			break
 	_busy = false
-	if not _diagnostic.is_empty() or _cancel_pending:
+	if not get_diagnostic().is_empty() or _cancel_pending:
 		cancel()
 		return bind_error
 	set_process(not paused)
@@ -610,7 +638,7 @@ func _compile(
 	targets: Dictionary,
 	inputs: Dictionary,
 	output: Array[_Lane]
-) -> String:
+) -> Variant:
 	if recipe == null:
 		return "缺少配方"
 	for seconds: float in [
@@ -631,7 +659,11 @@ func _compile(
 				and track.cue.is_empty()
 			)
 		):
-			return "轨道 %d 需要效果或标记" % index
+			return GFDiagnosticMessage.create(
+				"action_queue.track_requires_an_effect_or_a_marker",
+				"轨道 %d 需要效果或标记",
+				[index]
+			)
 		for seconds: float in [
 			track.at,
 			track.delay_seconds,
@@ -639,9 +671,17 @@ func _compile(
 			track.stagger_seconds,
 		]:
 			if not is_finite(seconds) or seconds < 0.0:
-				return "轨道 %d 的时间非法" % index
+				return GFDiagnosticMessage.create(
+					"action_queue.track_has_invalid_timing",
+					"轨道 %d 的时间非法",
+					[index]
+				)
 		if track.at > 1.0:
-			return "轨道 %d 的触发比例超出范围" % index
+			return GFDiagnosticMessage.create(
+				"action_queue.the_trigger_ratio_for_track_is_out_of",
+				"轨道 %d 的触发比例超出范围",
+				[index]
+			)
 		var types: Dictionary = track.effect.input_types() if track.effect != null else {}
 		for slot: Variant in types:
 			var spec: Variant = types[slot]
@@ -649,15 +689,17 @@ func _compile(
 			if typeof(spec) == TYPE_INT:
 				var kind: int = spec
 				if spec < 0 or spec >= TYPE_MAX:
-					return (
-						"轨道 %d 输入 %s 声明了无效的 Variant 类型"
-						% [index, slot]
+					return GFDiagnosticMessage.create(
+						"action_queue.track_input_declares_an_invalid_variant_type",
+						"轨道 %d 输入 %s 声明了无效的 Variant 类型",
+						[index, slot]
 					)
 				type_name = type_string(kind)
 			elif typeof(spec) != TYPE_OBJECT or not is_instance_valid(spec):
-				return (
-					"轨道 %d 输入 %s 需要 Variant、原生类或脚本类型"
-					% [index, slot]
+				return GFDiagnosticMessage.create(
+					"action_queue.track_input_requires_a_variant_native_class_or",
+					"轨道 %d 输入 %s 需要 Variant、原生类或脚本类型",
+					[index, slot]
 				)
 			var input: Variant = inputs.get(slot)
 			var available: bool = typeof(input) != TYPE_OBJECT or _available(input)
@@ -666,9 +708,10 @@ func _compile(
 				or not available
 				or not is_instance_of(input, spec)
 			):
-				return (
-					"轨道 %d 输入 %s 期望 %s，实际 %s"
-					% [
+				return GFDiagnosticMessage.create(
+					"action_queue.track_input_expects_but_received",
+					"轨道 %d 输入 %s 期望 %s，实际 %s",
+					[
 						index,
 						slot,
 						type_name,
@@ -687,15 +730,16 @@ func _compile(
 		for i: int in items.size():
 			var target: Variant = items[i]
 			if typeof(target) != TYPE_OBJECT or not _available(target):
-				return (
-					"轨道 %d 缺少有效目标 %s"
-					% [index, track.target]
+				return GFDiagnosticMessage.create(
+					"action_queue.track_has_no_valid_target",
+					"轨道 %d 缺少有效目标 %s",
+					[index, track.target]
 				)
 			var object: Object = target
 			var lane: _Lane = _Lane.new()
 			if track.effect != null:
 				lane._paths = track.effect.written_properties()
-				var issue: String = _validate_target(
+				var issue: Dictionary = _validate_target(
 					track.effect,
 					object,
 					inputs,
@@ -703,9 +747,10 @@ func _compile(
 					lane._paths
 				)
 				if not issue.is_empty():
-					return (
-						"轨道 %d (%s): %s"
-						% [
+					return GFDiagnosticMessage.create(
+						"action_queue.track",
+						"轨道 %d (%s): %s",
+						[
 							index,
 							track.target,
 							issue,
@@ -751,17 +796,29 @@ func _can_claim(lane: _Lane, prepare: bool = false) -> bool:
 			or owned._retired
 			or not is_instance_valid(owned._player)
 		):
-			_diagnostic = "轨道 %d 的旧写入尚未释放" % lane._track_index
+			_diagnostic = GFDiagnosticMessage.create(
+				"action_queue.previous_writer_pending",
+				"轨道 %d 的旧写入尚未释放",
+				[lane._track_index]
+			)
 			return false
 		if owned._player == self:
 			continue
 		if (not take_over_properties or owned._player._busy):
-			_diagnostic = "轨道 %d 的属性已由另一播放器占用" % lane._track_index
+			_diagnostic = GFDiagnosticMessage.create(
+				"action_queue.another_player_already_owns_the_property_for_track",
+				"轨道 %d 的属性已由另一播放器占用",
+				[lane._track_index]
+			)
 			return false
 		if owned._execution == null or owned._execution.has_stopped_writing():
 			continue
 		if not owned._pose_stop().is_valid():
-			_diagnostic = "轨道 %d 的实播动作不支持按当前姿态交接" % lane._track_index
+			_diagnostic = GFDiagnosticMessage.create(
+				"action_queue.the_live_action_on_track_cannot_take_over",
+				"轨道 %d 的实播动作不支持按当前姿态交接",
+				[lane._track_index]
+			)
 			return false
 
 		if prepare:
@@ -770,7 +827,11 @@ func _can_claim(lane: _Lane, prepare: bool = false) -> bool:
 			if _cancel_pending:
 				return false
 			if not owned._released:
-				_diagnostic = "轨道 %d 的旧动作正在停止写入" % lane._track_index
+				_diagnostic = GFDiagnosticMessage.create(
+					"action_queue.previous_action_stopping",
+					"轨道 %d 的旧动作正在停止写入",
+					[lane._track_index]
+				)
 				return false
 	return true
 
@@ -784,21 +845,27 @@ func _validate_target(
 	inputs: Dictionary,
 	claims: Dictionary,
 	writes: Array[NodePath]
-) -> String:
-	var issue: String = effect.binding_error(target, inputs)
+) -> Dictionary:
+	var issue: Dictionary = effect.binding_diagnostic(target, inputs)
 	if not issue.is_empty():
+		if not GFDiagnosticMessage.is_record(issue):
+			return GFDiagnosticMessage.create("action_queue.invalid_binding_diagnostic", "动效绑定校验返回了无效的诊断记录。")
 		return issue
 	var paths: Array = claims.get(target, [])
 	for path: NodePath in writes:
 		var key: String = GFTweenReplacementScope.normalized_property(target, path)
 		if key.is_empty():
-			return "属性路径为空"
+			return GFDiagnosticMessage.create("action_queue.the_property_path_is_empty", "属性路径为空")
 		for used: String in paths:
 			if GFTweenReplacementScope.paths_overlap(key, used):
-				return "重复写入 %s" % path
+				return GFDiagnosticMessage.create(
+					"action_queue.multiple_tracks_write_to",
+					"重复写入 %s",
+					[path]
+				)
 		paths.append(key)
 	claims[target] = paths
-	return ""
+	return {}
 
 
 ## 以时刻与声明序号构成稳定的全序。

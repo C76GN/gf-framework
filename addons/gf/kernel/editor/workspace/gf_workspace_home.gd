@@ -11,6 +11,11 @@ extends VBoxContainer
 ## @api private
 const _UI_SCRIPT = preload("res://addons/gf/kernel/editor/gf_editor_workspace_ui.gd")
 
+## 读取贡献清单提供的字符串或打包字符串数组。
+## [br]
+## @api private
+const _ACCESS_SCRIPT = preload("res://addons/gf/kernel/core/gf_variant_access.gd")
+
 ## 当前项目个人偏好。
 ## [br]
 ## @api private
@@ -61,14 +66,15 @@ var _recent: PackedStringArray = PackedStringArray()
 ## [br]
 ## @api private
 func _init() -> void:
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_UI_SCRIPT.apply_page_root(self)
 	var introduction: Label = Label.new()
-	introduction.text = "从一项任务开始。常用任务可收藏；需要更多控制时进入对应工具。"
+	introduction.text = GFEditorText.text("editor.workspace_home.start_with_a_task_pin_tasks_you_use")
 	introduction.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(introduction)
 	_search = LineEdit.new()
 	_search.name = "TaskSearch"
-	_search.placeholder_text = "搜索任务、工具或关键词（Ctrl+K）"
+	_search.placeholder_text = GFEditorText.text("editor.workspace_home.search_tasks_tools_or_keywords_ctrl_k")
 	_search.clear_button_enabled = true
 	var _search_connected: Error = _search.text_changed.connect(_on_search_changed) as Error
 	add_child(_search)
@@ -86,6 +92,10 @@ func _init() -> void:
 	_recent = _read_ids("recent_tasks")
 
 
+func _ready() -> void:
+	var _focused: Error = get_window().focus_entered.connect(_refresh_recent) as Error
+
+
 # --- 框架内部方法 ---
 
 ## 更新可用任务；撤销后清空入口，不保留旧回调。
@@ -99,7 +109,22 @@ func set_editor_context(context: GFEditorToolContext) -> void:
 	_context = context
 	_tasks.clear()
 	if context != null:
-		_tasks = context.get_workspace_tasks()
+		_tasks = context.get_tool_map()
+		for guide: String in [
+			"guide_inspector",
+			"guide_debugger",
+			"guide_menu",
+			"guide_pipeline",
+		]:
+			_tasks.append(
+				{
+					"source_id": guide,
+					"guide": true,
+					"available": true,
+					"title": GFEditorText.text("editor.tool_map." + guide),
+					"description": GFEditorText.text("editor.tool_map." + guide + "_body"),
+				}
+			)
 	_rebuild()
 
 
@@ -140,27 +165,31 @@ func _rebuild() -> void:
 		child.queue_free()
 	var filter: String = _search.text.strip_edges().to_lower()
 	var shown: Dictionary = {}
+	var unregistered: PackedStringArray = _favorites.duplicate()
+	for record: Dictionary in _tasks:
+		var _removed: bool = unregistered.erase(str(record.get("source_id", "")))
 	for section: String in [
-		"收藏",
-		"最近使用",
-		"全部任务",
+		"@gf:editor.workspace_home.favorites",
+		"@gf:editor.workspace_home.recently_used",
+		"@gf:editor.workspace_home.all_tasks",
 	]:
 		var entries: Array[Dictionary] = []
 		for record: Dictionary in _tasks:
 			var identity: String = str(record.get("source_id", ""))
 			if shown.has(identity):
 				continue
-			if section == "收藏" and not _favorites.has(identity):
+			if section == "@gf:editor.workspace_home.favorites" and not _favorites.has(identity):
 				continue
-			if section == "最近使用" and not _recent.has(identity):
+			if section == "@gf:editor.workspace_home.recently_used" and not _recent.has(identity):
 				continue
 			var search_text: String = (
-				"%s %s %s %s"
+				"%s %s %s %s %s"
 				% [
 					record.get("title", ""),
 					record.get("description", ""),
 					record.get("group", ""),
-					record.get("keywords", []),
+					" ".join(_ACCESS_SCRIPT.get_option_string_array(record, "keywords")),
+					_entry_locations(record),
 				]
 			)
 			if not filter.is_empty() and not search_text.to_lower().contains(filter):
@@ -169,19 +198,30 @@ func _rebuild() -> void:
 			shown[identity] = true
 		if entries.is_empty():
 			continue
-		if section == "最近使用":
+		if section == "@gf:editor.workspace_home.recently_used":
 			entries.sort_custom(_sort_recent_tasks)
 		var label: Label = Label.new()
-		label.text = section
+		label.text = GFEditorText.display(section)
 		_list.add_child(label)
 		for record: Dictionary in entries:
 			_add_task(record)
+	if _context != null:
+		for identity: String in unregistered:
+			if not filter.is_empty() and not identity.to_lower().contains(filter):
+				continue
+			var remove: Button = _UI_SCRIPT.make_button(
+				GFEditorText.text("editor.workspace_home.remove_unavailable_favorite") % identity,
+				"",
+				_toggle_favorite.bind(identity)
+			)
+			_list.add_child(remove)
+			shown[identity] = true
 	if shown.is_empty():
 		_list.add_child(
 			_UI_SCRIPT.make_empty_state(
-				"没有匹配的任务",
-				"清空搜索，或通过扩展页面启用所需工具。",
-				"清空搜索",
+				GFEditorText.text("editor.workspace_home.no_matching_tasks"),
+				GFEditorText.text("editor.workspace_home.clear_the_search_or_enable_the_required_tool"),
+				GFEditorText.text("editor.workspace_home.clear_search"),
 				_clear_search
 			)
 		)
@@ -196,7 +236,7 @@ func _add_task(record: Dictionary) -> void:
 	_list.add_child(row)
 	var favorite: Button = _UI_SCRIPT.make_button(
 		"★" if _favorites.has(identity) else "☆",
-		"收藏或取消收藏此任务",
+		GFEditorText.text("editor.workspace_home.add_or_remove_this_task_from_favorites"),
 		_toggle_favorite.bind(identity)
 	)
 	row.add_child(favorite)
@@ -206,24 +246,79 @@ func _add_task(record: Dictionary) -> void:
 	var available: bool = record.get("available", false) == true
 	var title: String = (
 		"%s · %s"
-		% [record.get("group", "常用"), record.get("title", "")]
+		% [
+			record.get(
+				"group",
+				GFEditorText.text("editor.workspace_home.general")
+			),
+			record.get("title", ""),
+		]
 	)
 	if not available:
-		title += "（需要启用）"
-	var button: Button = _UI_SCRIPT.make_button(
-		title,
-		str(record.get("reason", "")),
-		_open_task.bind(identity)
-	)
-	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	content.add_child(button)
+		title += GFEditorText.text("editor.workspace_home.enable_to_use")
+	if not available and record.get("resource_entry", false):
+		_add_open_button(
+			content,
+			title,
+			"gf.kernel.extensions.open",
+			GFEditorText.text("editor.workspace_task_host.explicitly_select_the_extensions_to_enable")
+		)
+	elif record.get("guide", false) or record.get("resource_entry", false):
+		var caption: Label = Label.new()
+		caption.text = str(record["title"]) if available else title
+		caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		content.add_child(caption)
+	else:
+		_add_open_button(
+			content,
+			title,
+			identity,
+			str(record.get("reason", ""))
+		)
 	var description: Label = Label.new()
-	description.text = str(record.get("description", ""))
+	var details: PackedStringArray = []
+	for part: String in [str(record.get("description", "")), _entry_locations(record)]:
+		if not part.is_empty():
+			var _added: bool = details.append(part)
+	description.text = "\n".join(details)
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	content.add_child(description)
 
 
-## 显式任务请求成功后记录有限最近任务。
+## 展示与可执行动作关联的所有实际入口。
+## [br]
+## @api private
+func _entry_locations(record: Dictionary) -> String:
+	if record.get("guide", false):
+		return ""
+	var labels: PackedStringArray = []
+	for place: String in _ACCESS_SCRIPT.get_option_string_array(record, "placements"):
+		var key: String = "editor.tool_map.route_" + place
+		var _added: bool = labels.append(GFEditorText.text(key))
+	if labels.is_empty():
+		var _added: bool = labels.append(GFEditorText.text("editor.tool_map.route_map"))
+	return "  ·  ".join(labels)
+
+
+## 可直接发起的任务才提供打开按钮。
+## [br]
+## @api private
+func _add_open_button(
+	content: Control,
+	title: String,
+	identity: String,
+	reason: String
+) -> void:
+	var button: Button = _UI_SCRIPT.make_button(
+		title,
+		reason,
+		_open_task.bind(identity)
+	)
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	content.add_child(button)
+
+
+## 从地图启动任务，并同步同一宿主记录的使用历史。
 ## [br]
 ## @api private
 func _open_task(identity: String) -> void:
@@ -231,13 +326,16 @@ func _open_task(identity: String) -> void:
 		return
 	var report: Dictionary = _context.request_workspace_task(identity)
 	_status.text = str(report.get("message", ""))
-	if report.get("ok", false) == true:
-		var index: int = _recent.find(identity)
-		if index >= 0:
-			_recent.remove_at(index)
-		var _inserted: int = _recent.insert(0, identity)
-		_recent = _recent.slice(0, 12)
-		_PREFERENCES_SCRIPT.set_value("recent_tasks", _recent)
+	_refresh_recent()
+
+
+## 从其他原生入口返回地图时，同步个人最近使用顺序。
+## [br]
+## @api private
+func _refresh_recent() -> void:
+	var recent: PackedStringArray = _read_ids("recent_tasks")
+	if _recent != recent:
+		_recent = recent
 		_rebuild()
 
 
@@ -248,8 +346,12 @@ func _toggle_favorite(identity: String) -> void:
 	var index: int = _favorites.find(identity)
 	if index >= 0:
 		_favorites.remove_at(index)
-	elif _favorites.size() < 32:
+	elif _favorites.size() >= 32:
+		_status.text = GFEditorText.text("editor.workspace_home.favorite_limit")
+		return
+	else:
 		var _appended: bool = _favorites.append(identity)
+	_status.text = ""
 	_PREFERENCES_SCRIPT.set_value("favorite_tasks", _favorites)
 	_rebuild()
 

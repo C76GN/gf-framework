@@ -1,10 +1,10 @@
 {
-  "schema_version": 3,
+  "schema_version": 5,
   "extension_id": "gf.action_queue",
   "editor_action_paths": [
     "res://addons/gf/extensions/action_queue/editor/gf_tween_editor_actions.gd"
   ],
-  "editor_dock_paths": [
+  "editor_window_paths": [
     "res://addons/gf/extensions/action_queue/editor/gf_tween_authoring_dock.gd"
   ],
   "editor_inspector_paths": [
@@ -13,21 +13,37 @@
   "task_records": [
     {
       "source_id": "tween.task.create",
-      "title": "创建 Tween 动效",
-      "description": "从预设创建可编辑的动效资源，调整步骤并预览。",
-      "keywords": ["Tween", "动画", "动效", "缓动"],
-      "group": "开始制作",
+      "title": "@gf:action_queue.tween.task.create.title",
+      "description": "@gf:action_queue.tween.task.create.description",
+      "keywords": [
+        "@gf:action_queue.tween.task.create.keyword_1",
+        "@gf:action_queue.tween.task.create.keyword_2",
+        "@gf:action_queue.tween.task.create.keyword_3",
+        "@gf:action_queue.tween.task.create.keyword_4"
+      ],
+      "group": "@gf:action_queue.tween.task.create.group",
       "page_path": "res://addons/gf/extensions/action_queue/editor/gf_tween_authoring_dock.gd",
-      "action_id": "new_resource"
+      "action_id": "new_resource",
+      "placements": [
+        "resources_menu"
+      ]
     },
     {
       "source_id": "tween.task.ui_motion",
-      "title": "界面动效",
-      "description": "组合双页和组件轨道，在样机上预览当前配方。",
-      "keywords": ["界面", "转场", "组件", "预览"],
-      "group": "开始制作",
+      "title": "@gf:action_queue.tween.task.ui_motion.title",
+      "description": "@gf:action_queue.tween.task.ui_motion.description",
+      "keywords": [
+        "@gf:action_queue.tween.task.ui_motion.keyword_1",
+        "@gf:action_queue.tween.task.ui_motion.keyword_2",
+        "@gf:action_queue.tween.task.ui_motion.keyword_3",
+        "@gf:action_queue.tween.task.ui_motion.keyword_4"
+      ],
+      "group": "@gf:action_queue.tween.task.ui_motion.group",
       "page_path": "res://addons/gf/extensions/action_queue/editor/gf_tween_authoring_dock.gd",
-      "action_id": "ui_motion"
+      "action_id": "ui_motion",
+      "placements": [
+        "resources_menu"
+      ]
     }
   ]
 }

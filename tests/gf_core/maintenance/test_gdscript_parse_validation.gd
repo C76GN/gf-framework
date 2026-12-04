@@ -75,6 +75,35 @@ func probe() -> void:
 	)
 
 
+func test_script_load_order_preserves_native_backend_base() -> void:
+	# 按路径依次加载，让 GUT 的进程退出检查也覆盖先加载基类的情况。
+	var base_script: Script = load("res://addons/gf/extensions/data_batch/runtime/gf_data_batch_backend.gd")
+	var native_script: Script = load("res://addons/gf/extensions/data_batch/runtime/gf_data_batch_native_backend.gd")
+	assert_not_null(base_script)
+	assert_not_null(native_script)
+	if native_script != null:
+		assert_same(
+			native_script.get_base_script(),
+			base_script
+		)
+
+
+func test_script_load_order_preserves_typed_motion_tracks() -> void:
+	var track_script: Script = load("res://addons/gf/extensions/action_queue/ui_motion/gf_ui_motion_track.gd")
+	var recipe_script: Script = load("res://addons/gf/extensions/action_queue/ui_motion/gf_ui_motion_recipe.gd")
+	assert_not_null(track_script)
+	assert_not_null(recipe_script)
+	if recipe_script == null:
+		return
+	var default_value: Variant = recipe_script.get_property_default_value(&"tracks")
+	assert_true(default_value is Array)
+	if default_value is Array:
+		var tracks: Array = default_value
+		assert_true(tracks.is_empty())
+		var has_track_type: bool = tracks.get_typed_script() == track_script
+		assert_true(has_track_type)
+
+
 func test_gf_source_scripts_load_without_parse_errors() -> void:
 	var script_paths: Array[String] = _collect_gdscript_files(SOURCE_ROOT)
 	var issues: Array[String] = []

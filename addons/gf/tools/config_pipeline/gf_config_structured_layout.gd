@@ -145,23 +145,39 @@ func _validate_options(options: Dictionary) -> bool:
 	]
 	for key: Variant in _layout:
 		if not key is String:
-			return _fail("invalid_layout_option", "Layout option keys must be strings.")
+			return _fail(
+				"invalid_layout_option",
+				GFDiagnosticMessage.create("config_pipeline.layout.layout_option_keys_must_be_strings", "Layout option keys must be strings.")
+			)
 		var option_key: String = key
 		if not allowed.has(option_key):
 			return _fail(
 				"invalid_layout_option",
-				"Unknown structured layout option: %s." % str(key)
+				GFDiagnosticMessage.create(
+					"config_pipeline.layout.unknown_structured_layout_option_s",
+					"Unknown structured layout option: %s.",
+					[str(key)]
+				)
 			)
 	var orientation: Variant = _layout.get("orientation", "rows")
 	if orientation != "rows" and orientation != "columns":
-		return _fail("invalid_layout_orientation", "Layout orientation must be rows or columns.")
+		return _fail(
+			"invalid_layout_orientation",
+			GFDiagnosticMessage.create("config_pipeline.layout.layout_orientation_must_be_rows_or_columns", "Layout orientation must be rows or columns.")
+		)
 	var blank_rows: Variant = _layout.get("blank_rows", "reject")
 	if blank_rows != "reject" and blank_rows != "skip":
-		return _fail("invalid_layout_blank_rows", "Layout blank_rows must be reject or skip.")
+		return _fail(
+			"invalid_layout_blank_rows",
+			GFDiagnosticMessage.create("config_pipeline.layout.layout_blank_rows_must_be_reject_or_skip", "Layout blank_rows must be reject or skip.")
+		)
 	if _layout.has("empty_string_token"):
 		var token: Variant = _layout["empty_string_token"]
 		if not token is String or token == "":
-			return _fail("invalid_layout_empty_string", "empty_string_token must be a non-empty string.")
+			return _fail(
+				"invalid_layout_empty_string",
+				GFDiagnosticMessage.create("config_pipeline.layout.empty_string_token_must_be_a_non_empty_string", "empty_string_token must be a non-empty string.")
+			)
 	for incompatible: String in [
 		"header_row",
 		"comment_prefixes",
@@ -173,18 +189,28 @@ func _validate_options(options: Dictionary) -> bool:
 		if options.has(incompatible):
 			return _fail(
 				"conflicting_layout_options",
-				"Structured layout does not combine with %s." % incompatible
+				GFDiagnosticMessage.create(
+					"config_pipeline.layout.structured_layout_does_not_combine_with_s",
+					"Structured layout does not combine with %s.",
+					[incompatible]
+				)
 			)
 	var header_value: Variant = _layout.get(
 		"header_rows",
 		[1]
 	)
 	if not header_value is Array:
-		return _fail("invalid_layout_headers", "header_rows must be an array of increasing positive integers.")
+		return _fail(
+			"invalid_layout_headers",
+			GFDiagnosticMessage.create("config_pipeline.layout.header_rows_must_be_an_array_of_increasing_positive_integers", "header_rows must be an array of increasing positive integers.")
+		)
 	var header_values: Array = header_value
 	for item: Variant in header_values:
 		if not item is int:
-			return _fail("invalid_layout_headers", "header_rows must contain integers.")
+			return _fail(
+				"invalid_layout_headers",
+				GFDiagnosticMessage.create("config_pipeline.layout.header_rows_must_contain_integers", "header_rows must contain integers.")
+			)
 		var row_number: int = item
 		if (
 			row_number <= 0
@@ -193,14 +219,23 @@ func _validate_options(options: Dictionary) -> bool:
 				and row_number <= _header_rows[_header_rows.size() - 1]
 			)
 		):
-			return _fail("invalid_layout_headers", "header_rows must be strictly increasing and positive.")
+			return _fail(
+				"invalid_layout_headers",
+				GFDiagnosticMessage.create("config_pipeline.layout.header_rows_must_be_strictly_increasing_and_positive", "header_rows must be strictly increasing and positive.")
+			)
 		_header_rows.append(row_number)
 	if _header_rows.is_empty():
-		return _fail("invalid_layout_headers", "At least one header row is required.")
+		return _fail(
+			"invalid_layout_headers",
+			GFDiagnosticMessage.create("config_pipeline.layout.at_least_one_header_row_is_required", "At least one header row is required.")
+		)
 	if _layout.has("record_key_column"):
 		var key_column: Variant = _layout["record_key_column"]
 		if not key_column is int or key_column <= 0:
-			return _fail("invalid_layout_record_key", "record_key_column must be a positive integer.")
+			return _fail(
+				"invalid_layout_record_key",
+				GFDiagnosticMessage.create("config_pipeline.layout.record_key_column_must_be_a_positive_integer", "record_key_column must be a positive integer.")
+			)
 	return _budget.is_ok()
 
 
@@ -220,7 +255,10 @@ func _collect_cells(rows: Array[Dictionary], options: Dictionary) -> bool:
 			return false
 		var physical_row: int = GFVariantData.get_option_int(row_info, "row_number")
 		if physical_row <= 0 or seen_rows.has(physical_row):
-			return _fail("invalid_layout_row", "Physical row numbers must be positive and unique.")
+			return _fail(
+				"invalid_layout_row",
+				GFDiagnosticMessage.create("config_pipeline.layout.physical_row_numbers_must_be_positive_and_unique", "Physical row numbers must be positive and unique.")
+			)
 		seen_rows[physical_row] = true
 		var grid_row: int = GFVariantData.get_option_int(
 			row_info,
@@ -239,7 +277,10 @@ func _collect_cells(rows: Array[Dictionary], options: Dictionary) -> bool:
 				or key < 0
 				or not cells[key] is String
 			):
-				return _fail("invalid_layout_cell", "Cells require non-negative integer columns and text values.")
+				return _fail(
+					"invalid_layout_cell",
+					GFDiagnosticMessage.create("config_pipeline.layout.cells_require_non_negative_integer_columns_and_text_values", "Cells require non-negative integer columns and text values.")
+				)
 			var physical_column: int = key + 1
 			var text: String = cells[key]
 			if trim_cells:
@@ -252,7 +293,10 @@ func _collect_cells(rows: Array[Dictionary], options: Dictionary) -> bool:
 			_height = maxi(_height, logical_row)
 			var logical_cells: Dictionary = _rows.get(logical_row, {})
 			if logical_cells.has(logical_column):
-				return _fail("duplicate_layout_cell", "A physical cell was supplied twice.")
+				return _fail(
+					"duplicate_layout_cell",
+					GFDiagnosticMessage.create("config_pipeline.layout.a_physical_cell_was_supplied_twice", "A physical cell was supplied twice.")
+				)
 			var location: Dictionary = _identity.duplicate()
 			location["line"] = physical_row
 			location["column"] = physical_column
@@ -261,7 +305,10 @@ func _collect_cells(rows: Array[Dictionary], options: Dictionary) -> bool:
 			logical_cells[logical_column] = { "text": text, "location": location }
 			_rows[logical_row] = logical_cells
 	if _width <= 0 or _height < _header_rows[_header_rows.size() - 1]:
-		return _fail("missing_layout_header", "Structured table headers are missing.")
+		return _fail(
+			"missing_layout_header",
+			GFDiagnosticMessage.create("config_pipeline.layout.structured_table_headers_are_missing", "Structured table headers are missing.")
+		)
 	if not _budget.consume_work(_width, "layout.structured.width") or not _budget.consume_work(_height, "layout.structured.height"):
 		return false
 	if not _budget.consume_work(
@@ -271,7 +318,10 @@ func _collect_cells(rows: Array[Dictionary], options: Dictionary) -> bool:
 		return false
 	for header_row: int in _header_rows:
 		if not _rows.has(header_row):
-			return _fail("missing_layout_header", "A declared header row is missing.")
+			return _fail(
+				"missing_layout_header",
+				GFDiagnosticMessage.create("config_pipeline.layout.a_declared_header_row_is_missing", "A declared header row is missing.")
+			)
 	return true
 
 
@@ -292,7 +342,10 @@ func _expand_merged_headers(ranges: Array[Dictionary]) -> bool:
 			or last_row < first_row
 			or last_column < first_column
 		):
-			return _fail("invalid_layout_merge", "Invalid merged cell range.")
+			return _fail(
+				"invalid_layout_merge",
+				GFDiagnosticMessage.create("config_pipeline.layout.invalid_merged_cell_range", "Invalid merged cell range.")
+			)
 		var row_start: int = first_column if transpose else first_row
 		var row_end: int = last_column if transpose else last_row
 		var column_start: int = first_row if transpose else first_column
@@ -308,7 +361,7 @@ func _expand_merged_headers(ranges: Array[Dictionary]) -> bool:
 		if GFVariantData.get_option_string(anchor, "text").is_empty():
 			return _fail(
 				"empty_layout_merge",
-				"Merged headers require a non-empty anchor.",
+				GFDiagnosticMessage.create("config_pipeline.layout.merged_headers_require_a_non_empty_anchor", "Merged headers require a non-empty anchor."),
 				_cell_location(row_start, column_start)
 			)
 		for row_number: int in range(
@@ -318,7 +371,7 @@ func _expand_merged_headers(ranges: Array[Dictionary]) -> bool:
 			if not _header_rows.has(row_number):
 				return _fail(
 					"layout_merge_outside_header",
-					"Merged cells are supported only inside declared header rows.",
+					GFDiagnosticMessage.create("config_pipeline.layout.merged_cells_are_supported_only_inside_declared_header_rows", "Merged cells are supported only inside declared header rows."),
 					_cell_location(row_start, column_start)
 				)
 			var cells: Dictionary = _rows.get(row_number, {})
@@ -330,14 +383,14 @@ func _expand_merged_headers(ranges: Array[Dictionary]) -> bool:
 				if covered.has(coordinate):
 					return _fail(
 						"overlapping_layout_merge",
-						"Merged header ranges overlap.",
+						GFDiagnosticMessage.create("config_pipeline.layout.merged_header_ranges_overlap", "Merged header ranges overlap."),
 						_cell_location(row_number, column_number)
 					)
 				covered[coordinate] = true
 				if coordinate != Vector2i(row_start, column_start) and not _text(row_number, column_number).is_empty():
 					return _fail(
 						"layout_merge_overwrite",
-						"Merged header would overwrite a non-empty cell.",
+						GFDiagnosticMessage.create("config_pipeline.layout.merged_header_would_overwrite_a_non_empty_cell", "Merged header would overwrite a non-empty cell."),
 						_cell_location(row_number, column_number)
 					)
 				cells[column_number] = anchor
@@ -358,7 +411,10 @@ func _expand_merged_headers(ranges: Array[Dictionary]) -> bool:
 func _compile_bindings() -> bool:
 	var ignored_value: Variant = _layout.get("ignored_columns", [])
 	if not ignored_value is Array:
-		return _fail("invalid_layout_columns", "ignored_columns must be an array.")
+		return _fail(
+			"invalid_layout_columns",
+			GFDiagnosticMessage.create("config_pipeline.layout.ignored_columns_must_be_an_array", "ignored_columns must be an array.")
+		)
 	var ignored: Array = ignored_value
 	for column: Variant in ignored:
 		if not _claim_column(column):
@@ -366,11 +422,17 @@ func _compile_bindings() -> bool:
 		_ignored_columns[column] = true
 	var collections_value: Variant = _layout.get("collections", [])
 	if not collections_value is Array:
-		return _fail("invalid_layout_collections", "collections must be an array.")
+		return _fail(
+			"invalid_layout_collections",
+			GFDiagnosticMessage.create("config_pipeline.layout.collections_must_be_an_array", "collections must be an array.")
+		)
 	var collections: Array = collections_value
 	for value: Variant in collections:
 		if not value is Dictionary:
-			return _fail("invalid_layout_collection", "Each collection must be a dictionary.")
+			return _fail(
+				"invalid_layout_collection",
+				GFDiagnosticMessage.create("config_pipeline.layout.each_collection_must_be_a_dictionary", "Each collection must be a dictionary.")
+			)
 		var group: Dictionary = value
 		if not _validate_keys(
 			group,
@@ -384,7 +446,10 @@ func _compile_bindings() -> bool:
 			return false
 		var kind: Variant = group.get("kind")
 		if kind != "array" and kind != "map":
-			return _fail("invalid_layout_collection", "Collection kind must be array or map.")
+			return _fail(
+				"invalid_layout_collection",
+				GFDiagnosticMessage.create("config_pipeline.layout.collection_kind_must_be_array_or_map", "Collection kind must be array or map.")
+			)
 		var path: Array = _validate_path(
 			group.get("path"),
 			false
@@ -395,13 +460,19 @@ func _compile_bindings() -> bool:
 			if not _claim_column(group.get("key_column")):
 				return false
 		elif group.has("key_column"):
-			return _fail("invalid_layout_collection", "Array collections cannot declare key_column.")
+			return _fail(
+				"invalid_layout_collection",
+				GFDiagnosticMessage.create("config_pipeline.layout.array_collections_cannot_declare_key_column", "Array collections cannot declare key_column.")
+			)
 		var members: Array[Dictionary] = _compile_columns(
 			group.get("columns"),
 			true
 		)
 		if not _failure.is_empty() or members.is_empty():
-			return _fail("invalid_layout_collection", "Collections require at least one element binding.")
+			return _fail(
+				"invalid_layout_collection",
+				GFDiagnosticMessage.create("config_pipeline.layout.collections_require_at_least_one_element_binding", "Collections require at least one element binding.")
+			)
 		_collections.append(
 			{
 				"kind": kind,
@@ -438,7 +509,7 @@ func _compile_bindings() -> bool:
 			if path.is_empty():
 				return _fail(
 					"empty_layout_header",
-					"Every unignored column requires a header or explicit binding.",
+					GFDiagnosticMessage.create("config_pipeline.layout.every_unignored_column_requires_a_header_or_explicit_binding", "Every unignored column requires a header or explicit binding."),
 					_cell_location(
 						_header_rows[_header_rows.size() - 1],
 						column_number
@@ -458,7 +529,10 @@ func _compile_bindings() -> bool:
 	if _layout.has("record_key_column"):
 		var key_column: int = GFVariantData.get_option_int(_layout, "record_key_column")
 		if key_column > _width:
-			return _fail("invalid_layout_record_key", "record_key_column is outside the table.")
+			return _fail(
+				"invalid_layout_record_key",
+				GFDiagnosticMessage.create("config_pipeline.layout.record_key_column_is_outside_the_table", "record_key_column is outside the table.")
+			)
 		_claimed_columns[key_column] = true
 	var paths: Array = []
 	for binding: Dictionary in _bindings:
@@ -474,13 +548,19 @@ func _compile_bindings() -> bool:
 func _compile_columns(value: Variant, allow_empty_path: bool) -> Array[Dictionary]:
 	var bindings: Array[Dictionary] = []
 	if not value is Array:
-		var _failed: bool = _fail("invalid_layout_columns", "columns must be an array of bindings.")
+		var _failed: bool = _fail(
+			"invalid_layout_columns",
+			GFDiagnosticMessage.create("config_pipeline.layout.columns_must_be_an_array_of_bindings", "columns must be an array of bindings.")
+		)
 		return bindings
 	var entries: Array = value
 	var paths: Array = []
 	for entry: Variant in entries:
 		if not entry is Dictionary:
-			var _failed: bool = _fail("invalid_layout_binding", "A column binding must be a dictionary.")
+			var _failed: bool = _fail(
+				"invalid_layout_binding",
+				GFDiagnosticMessage.create("config_pipeline.layout.a_column_binding_must_be_a_dictionary", "A column binding must be a dictionary.")
+			)
 			return []
 		var binding: Dictionary = entry
 		if not _validate_keys(
@@ -506,14 +586,23 @@ func _compile_columns(value: Variant, allow_empty_path: bool) -> Array[Dictionar
 ## @api private
 func _validate_path(value: Variant, allow_empty: bool) -> Array:
 	if not value is Array:
-		var _failed: bool = _fail("invalid_layout_path", "Paths must be arrays of string keys or non-negative integer indices.")
+		var _failed: bool = _fail(
+			"invalid_layout_path",
+			GFDiagnosticMessage.create("config_pipeline.layout.paths_must_be_arrays_of_string_keys_or_non_negative_integer_indices", "Paths must be arrays of string keys or non-negative integer indices.")
+		)
 		return []
 	var path: Array = value
 	if path.is_empty() and not allow_empty:
-		var _failed: bool = _fail("invalid_layout_path", "Root bindings require a non-empty object path.")
+		var _failed: bool = _fail(
+			"invalid_layout_path",
+			GFDiagnosticMessage.create("config_pipeline.layout.root_bindings_require_a_non_empty_object_path", "Root bindings require a non-empty object path.")
+		)
 		return []
 	if not path.is_empty() and not path[0] is String:
-		var _failed: bool = _fail("invalid_layout_path", "Record and element object paths must begin with a string key.")
+		var _failed: bool = _fail(
+			"invalid_layout_path",
+			GFDiagnosticMessage.create("config_pipeline.layout.record_and_element_object_paths_must_begin_with_a_string_key", "Record and element object paths must begin with a string key.")
+		)
 		return []
 	for segment: Variant in path:
 		if not (
@@ -526,7 +615,10 @@ func _validate_path(value: Variant, allow_empty: bool) -> Array:
 				and segment >= 0
 			)
 		):
-			var _failed: bool = _fail("invalid_layout_path", "Path segments must be non-empty strings or non-negative integers.")
+			var _failed: bool = _fail(
+				"invalid_layout_path",
+				GFDiagnosticMessage.create("config_pipeline.layout.path_segments_must_be_non_empty_strings_or_non_negative_integers", "Path segments must be non-empty strings or non-negative integers.")
+			)
 			return []
 	if not _budget.check_depth(
 		path.size(),
@@ -559,7 +651,10 @@ func _validate_distinct_paths(paths: Array) -> bool:
 					same_prefix = false
 					break
 			if same_prefix:
-				return _fail("conflicting_layout_paths", "Bindings cannot share or contain the same path.")
+				return _fail(
+					"conflicting_layout_paths",
+					GFDiagnosticMessage.create("config_pipeline.layout.bindings_cannot_share_or_contain_the_same_path", "Bindings cannot share or contain the same path.")
+				)
 	return true
 
 
@@ -568,7 +663,10 @@ func _validate_distinct_paths(paths: Array) -> bool:
 ## @api private
 func _claim_column(value: Variant) -> bool:
 	if not value is int:
-		return _fail("invalid_layout_column", "Column numbers must be positive integers.")
+		return _fail(
+			"invalid_layout_column",
+			GFDiagnosticMessage.create("config_pipeline.layout.column_numbers_must_be_positive_integers", "Column numbers must be positive integers.")
+		)
 	var column: int = value
 	if (
 		column <= 0
@@ -577,7 +675,11 @@ func _claim_column(value: Variant) -> bool:
 	):
 		return _fail(
 			"invalid_layout_column",
-			"Column is outside the table or already bound: %d." % column
+			GFDiagnosticMessage.create(
+				"config_pipeline.layout.column_is_outside_the_table_or_already_bound_d",
+				"Column is outside the table or already bound: %d.",
+				[column]
+			)
 		)
 	_claimed_columns[column] = true
 	return true
@@ -589,12 +691,19 @@ func _claim_column(value: Variant) -> bool:
 func _validate_keys(value: Dictionary, allowed: Array[String]) -> bool:
 	for key: Variant in value:
 		if not key is String:
-			return _fail("invalid_layout_binding", "Binding option keys must be strings.")
+			return _fail(
+				"invalid_layout_binding",
+				GFDiagnosticMessage.create("config_pipeline.layout.binding_option_keys_must_be_strings", "Binding option keys must be strings.")
+			)
 		var option_key: String = key
 		if not allowed.has(option_key):
 			return _fail(
 				"invalid_layout_binding",
-				"Unknown binding option: %s." % str(key)
+				GFDiagnosticMessage.create(
+					"config_pipeline.layout.unknown_binding_option_s",
+					"Unknown binding option: %s.",
+					[str(key)]
+				)
 			)
 	return true
 
@@ -624,7 +733,7 @@ func _collect_records() -> Dictionary:
 				if not _claimed_columns.has(column):
 					var _failed: bool = _fail(
 						"unmapped_layout_column",
-						"Non-empty data has no column binding.",
+						GFDiagnosticMessage.create("config_pipeline.layout.non_empty_data_has_no_column_binding", "Non-empty data has no column binding."),
 						_cell_location(row_number, column)
 					)
 					return _result_failure()
@@ -635,7 +744,7 @@ func _collect_records() -> Dictionary:
 				continue
 			var _failed: bool = _fail(
 				"empty_layout_row",
-				"Empty data rows require explicit blank_rows=skip.",
+				GFDiagnosticMessage.create("config_pipeline.layout.empty_data_rows_require_explicit_blank_rows_skip", "Empty data rows require explicit blank_rows=skip."),
 				_cell_location(row_number, 1)
 			)
 			return _result_failure()
@@ -651,7 +760,7 @@ func _collect_records() -> Dictionary:
 			if not key.is_empty() and seen_keys.has(key):
 				var _failed: bool = _fail(
 					"noncontiguous_layout_record",
-					"A record key reappeared after another record.",
+					GFDiagnosticMessage.create("config_pipeline.layout.a_record_key_reappeared_after_another_record", "A record key reappeared after another record."),
 					_cell_location(row_number, key_column)
 				)
 				return _result_failure()
@@ -668,7 +777,7 @@ func _collect_records() -> Dictionary:
 		elif not has_record:
 			var _failed: bool = _fail(
 				"orphan_layout_continuation",
-				"A continuation row has no preceding record.",
+				GFDiagnosticMessage.create("config_pipeline.layout.a_continuation_row_has_no_preceding_record", "A continuation row has no preceding record."),
 				_cell_location(row_number, key_column)
 			)
 			return _result_failure()
@@ -765,7 +874,7 @@ func _append_collection(
 	if map_group and key.is_empty():
 		return _fail(
 			"missing_layout_map_key",
-			"A map element requires a non-empty key.",
+			GFDiagnosticMessage.create("config_pipeline.layout.a_map_element_requires_a_non_empty_key", "A map element requires a non-empty key."),
 			_cell_location(row_number, key_column)
 		)
 	var collection: Variant = _get_path(record, path)
@@ -789,18 +898,24 @@ func _append_collection(
 			return false
 	if map_group:
 		if not collection is Dictionary:
-			return _fail("conflicting_layout_container", "A map path already holds another value.")
+			return _fail(
+				"conflicting_layout_container",
+				GFDiagnosticMessage.create("config_pipeline.layout.a_map_path_already_holds_another_value", "A map path already holds another value.")
+			)
 		var map_value: Dictionary = collection
 		if map_value.has(key):
 			return _fail(
 				"duplicate_layout_map_key",
-				"A map element key occurs more than once.",
+				GFDiagnosticMessage.create("config_pipeline.layout.a_map_element_key_occurs_more_than_once", "A map element key occurs more than once."),
 				_cell_location(row_number, key_column)
 			)
 		path.append(key)
 	else:
 		if not collection is Array:
-			return _fail("conflicting_layout_container", "An array path already holds another value.")
+			return _fail(
+				"conflicting_layout_container",
+				GFDiagnosticMessage.create("config_pipeline.layout.an_array_path_already_holds_another_value", "An array path already holds another value.")
+			)
 		var array_value: Array = collection
 		path.append(array_value.size())
 	var first_path: Array = GFVariantData.get_option_array(
@@ -815,7 +930,7 @@ func _append_collection(
 		if _text(row_number, column).is_empty():
 			return _fail(
 				"missing_layout_element",
-				"Scalar collection elements require a value.",
+				GFDiagnosticMessage.create("config_pipeline.layout.scalar_collection_elements_require_a_value", "Scalar collection elements require a value."),
 				_cell_location(row_number, column)
 			)
 	else:
@@ -880,7 +995,7 @@ func _set_path(
 			if offset > array.size():
 				return _fail(
 					"sparse_layout_array",
-					"Array bindings must populate indices without holes.",
+					GFDiagnosticMessage.create("config_pipeline.layout.array_bindings_must_populate_indices_without_holes", "Array bindings must populate indices without holes."),
 					location,
 					path
 				)
@@ -891,7 +1006,7 @@ func _set_path(
 		else:
 			return _fail(
 				"conflicting_layout_container",
-				"A field path crosses a scalar or incompatible container.",
+				GFDiagnosticMessage.create("config_pipeline.layout.a_field_path_crosses_a_scalar_or_incompatible_container", "A field path crosses a scalar or incompatible container."),
 				location,
 				path
 			)
@@ -899,7 +1014,7 @@ func _set_path(
 			if present and existing != value:
 				return _fail(
 					"conflicting_layout_value",
-					"Continuation rows disagree on a scalar field.",
+					GFDiagnosticMessage.create("config_pipeline.layout.continuation_rows_disagree_on_a_scalar_field", "Continuation rows disagree on a scalar field."),
 					location,
 					path
 				)
@@ -1077,7 +1192,7 @@ func _cell_label(row_number: int, column: int) -> String:
 ## @api private
 func _fail(
 	kind: String,
-	message: String,
+	message: Variant,
 	location: Dictionary = {},
 	path: Array = []
 ) -> bool:
@@ -1093,11 +1208,15 @@ func _fail(
 			"row_locations": [],
 			"source": _identity.get("source", ""),
 			"error_kind": kind,
-			"error": message,
 			"error_line": GFVariantData.get_option_int(location, "line"),
 			"error_column": GFVariantData.get_option_int(location, "column"),
 			"context": context,
 		}
+		GFDiagnosticMessage.set_field(
+			_failure,
+			"error",
+			message
+		)
 	return false
 
 
@@ -1110,9 +1229,12 @@ func _result_failure() -> Dictionary:
 		_failure = {}
 		var _failed: bool = _fail(
 			GFVariantData.get_option_string(report, "error_kind"),
-			GFVariantData.get_option_string(report, "error")
+			GFDiagnosticMessage.get_field(report, "error")
 		)
 		_failure["budget_report"] = report
 	if _failure.is_empty():
-		var _failed: bool = _fail("invalid_layout", "Structured layout could not be completed.")
+		var _failed: bool = _fail(
+			"invalid_layout",
+			GFDiagnosticMessage.create("config_pipeline.layout.structured_layout_could_not_be_completed", "Structured layout could not be completed.")
+		)
 	return _failure

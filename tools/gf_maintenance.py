@@ -359,13 +359,16 @@ GF_MANIFEST_ALLOWED_FIELDS = {
 	"tags",
 	"version",
 }
-GF_TOOL_CONTRIBUTION_SCHEMA_VERSION = 3
+GF_TOOL_CONTRIBUTION_SCHEMA_VERSION = 5
 GF_TOOL_CONTRIBUTION_PATH_FIELDS = {
 	"access_generator_extension_paths",
 	"debugger_plugin_paths",
 	"editor_action_paths",
 	"editor_dock_paths",
+	"editor_window_paths",
+	"editor_receiver_paths",
 	"editor_inspector_paths",
+	"editor_text_catalog_paths",
 	"export_plugin_paths",
 	"gltf_document_extension_paths",
 	"import_plugin_paths",
@@ -9894,6 +9897,8 @@ def prepare_core_plugin_bootstrap_smoke_project(project_root: Path, scenario_nam
 	gf_root.mkdir(parents=True, exist_ok=True)
 	shutil.copy2(ROOT / "addons/gf/plugin.gd", gf_root / "plugin.gd")
 	shutil.copy2(ROOT / "addons/gf/plugin.cfg", gf_root / "plugin.cfg")
+	for catalog in ("editor_text_catalogs.json", "editor_extension_text.json"):
+		shutil.copy2(ROOT / "addons/gf" / catalog, gf_root / catalog)
 	shutil.copytree(ROOT / "addons/gf/kernel", gf_root / "kernel", dirs_exist_ok=True)
 	write_core_plugin_bootstrap_smoke_project_file(project_root, scenario_name)
 
@@ -10153,13 +10158,15 @@ def validate_core_plugin_refresh_smoke_output(
 				raise ValueError("Refreshing must replace the context and revoke the old refresh authority.")
 			report = payload["report"]
 			if not isinstance(report, dict) or set(report) != {
-				"status", "generation", "settings", "installed_settings", "previous_status", "issues",
+				"status", "generation", "settings", "installed_settings", "previous_status", "issues", "issues_diagnostics",
 			}:
 				raise ValueError("The actual editor apply report has an invalid schema.")
 			if type(report["generation"]) is not int or report["generation"] != 100:
 				raise ValueError("The actual editor apply report is not for generation 100.")
 			if report["status"] != "applied" or report["previous_status"] != "applied" or report["issues"] != []:
 				raise ValueError("The editor contributions did not fully apply without issues.")
+			if report["issues_diagnostics"] != {}:
+				raise ValueError("A successful refresh with no issues must have an empty diagnostic map.")
 			if not isinstance(report["settings"], dict) or not isinstance(report["installed_settings"], dict):
 				raise ValueError("The apply report must retain requested and installed setting dictionaries.")
 			requested_settings = json.dumps(report["settings"], sort_keys=True, allow_nan=False)
@@ -11535,10 +11542,7 @@ def audit_bundled_tool_contributions(records: list[dict[str, Any]]) -> list[dict
 
 		raw_schema_version = data.get("schema_version")
 		schema_version = exact_integral_number(raw_schema_version)
-		allowed_fields = GF_TOOL_CONTRIBUTION_ALLOWED_FIELDS
-		if schema_version != 3:
-			allowed_fields = allowed_fields - {"task_records", "resource_action_records"}
-		for field_name in sorted(set(data) - allowed_fields):
+		for field_name in sorted(set(data) - GF_TOOL_CONTRIBUTION_ALLOWED_FIELDS):
 			issues.append(make_boundary_issue(
 				"unsupported_tool_contribution_field",
 				path,
@@ -11546,11 +11550,11 @@ def audit_bundled_tool_contributions(records: list[dict[str, Any]]) -> list[dict
 				field=field_name,
 				extension_id=record["extension_id"],
 			))
-		if schema_version not in {2, GF_TOOL_CONTRIBUTION_SCHEMA_VERSION}:
+		if schema_version != GF_TOOL_CONTRIBUTION_SCHEMA_VERSION:
 			issues.append(make_boundary_issue(
 				"unsupported_tool_contribution_schema_version",
 				path,
-				"Tool contribution schema_version must be 2 or 3.",
+				f"Tool contribution schema_version must be {GF_TOOL_CONTRIBUTION_SCHEMA_VERSION}.",
 				field="schema_version",
 				expected_value=GF_TOOL_CONTRIBUTION_SCHEMA_VERSION,
 				actual_value=data.get("schema_version"),
@@ -11595,8 +11599,7 @@ def audit_bundled_tool_contributions(records: list[dict[str, Any]]) -> list[dict
 					field_name,
 					raw_path,
 				))
-		if schema_version == 3:
-			issues.extend(audit_workspace_contribution_records(record))
+		issues.extend(audit_workspace_contribution_records(record))
 	return issues
 
 
@@ -11604,10 +11607,25 @@ def audit_workspace_contribution_records(record: dict[str, Any]) -> list[dict[st
 	"""按限定的数据协议核验工作区贡献记录，过程中无需加载工具脚本。"""
 	issues: list[dict[str, Any]] = []
 	data = record["data"]
-	page_values = data.get("editor_dock_paths", [])
-	pages = set(value.strip() for value in page_values if isinstance(value, str)) if isinstance(page_values, list) else set()
+	pages: set[str] = set()
+	roles: dict[Path, str] = {}
+	for field in ("editor_dock_paths", "editor_window_paths", "editor_receiver_paths"):
+		paths = data.get(field, [])
+		if not isinstance(paths, list):
+			continue
+		for path in paths:
+			if not isinstance(path, str):
+				continue
+			path = path.strip()
+			pages.add(path)
+			candidate = ROOT / path.removeprefix("res://") if path.startswith("res://") else ROOT / record["root_path"] / path
+			resolved = candidate.resolve()
+			if resolved in roles and roles[resolved] != field:
+				issues.append(make_boundary_issue("invalid_workspace_contribution_record", record["path"], "A tool view has multiple presentations.", field=field, extension_id=record["extension_id"]))
+			roles[resolved] = field
 	identities: set[str] = set()
-	common = {"owner_package_id", "source_id", "title", "description", "keywords", "group", "page_path", "action_id"}
+	text_fields = {"owner_package_id", "source_id", "title", "description", "group", "page_path", "action_id"}
+	common = text_fields | {"keywords", "placements"}
 	resource_types = {"Resource", "PackedScene", "Texture2D", "AudioStream", "Font", "Material", "Mesh", "Script"}
 	for family in ("task_records", "resource_action_records"):
 		values = data.get(family, [])
@@ -11615,12 +11633,22 @@ def audit_workspace_contribution_records(record: dict[str, Any]) -> list[dict[st
 		if not isinstance(values, list) or len(values) > 1024:
 			errors.append("Workspace records must be an array of at most 1024 objects.")
 			values = []
-		allowed = common | ({"resource_types", "max_selection"} if family == "resource_action_records" else set())
+		allowed = common | ({"resource_types", "resource_classes", "max_selection"} if family == "resource_action_records" else set())
 		for value in values:
 			if not isinstance(value, dict) or set(value) - allowed:
 				errors.append("Workspace record contains unsupported fields or is not an object.")
 				continue
-			text_fields = common - {"keywords"}
+			locations = {"filesystem", "scene_tabs", "asset_browser"} if family == "resource_action_records" else {"project_menu", "resources_menu", "debug_menu", "scene_tree", "spatial_toolbar"}
+			placements = value.get("placements", [])
+			if not isinstance(placements, list) or any(not isinstance(item, str) or item not in locations for item in placements) or len(set(placements)) != len(placements):
+				errors.append("Invalid or duplicate tool placements.")
+			elif family == "resource_action_records" and "placements" in value and not placements:
+				errors.append("Resource actions require at least one placement when declared.")
+			elif "scene_tabs" in placements and value.get("resource_types") != ["PackedScene"]:
+				errors.append("Scene tabs require PackedScene.")
+			classes = value.get("resource_classes", [])
+			if not isinstance(classes, list) or len(classes) > 16 or any(not isinstance(item, str) or len(item) > 128 or not item.isidentifier() for item in classes) or len(set(classes)) != len(classes):
+				errors.append("Invalid resource script classes.")
 			if any(key in value and (not isinstance(value[key], str) or len(value[key]) > 4096) for key in text_fields):
 				errors.append("Workspace text fields must be bounded strings.")
 				continue
@@ -11673,6 +11701,15 @@ def audit_tool_contribution_resource_path(
 			"tool_contribution_path_escape",
 			record["path"],
 			"Tool contribution paths must stay inside their owning extension root.",
+			field=field_name,
+			actual_value=raw_path,
+			extension_id=record["extension_id"],
+		)]
+	if field_name == "editor_text_catalog_paths" and candidate.suffix.lower() != ".json":
+		return [make_boundary_issue(
+			"invalid_editor_text_catalog_path",
+			record["path"],
+			"Editor text catalog paths must reference JSON files.",
 			field=field_name,
 			actual_value=raw_path,
 			extension_id=record["extension_id"],
@@ -12951,6 +12988,12 @@ def package_source_reference_allowed(
 	if (source_package_id, source_path) in PACKAGE_SOURCE_GENERATED_CATALOG_REFERENCES:
 		return True
 	if (source_package_id, source_path, target_path) in PACKAGE_SOURCE_OPTIONAL_REFERENCES:
+		return True
+	if (
+		source_package_id == "gf.kernel"
+		and source_path == "addons/gf/editor_text_catalogs.json"
+		and target_path.endswith("/editor/editor_text.json")
+	):
 		return True
 	return target_package_id in dependencies_by_id.get(source_package_id, set())
 

@@ -17,8 +17,8 @@
 |---|---|---|
 | 常量 | [`CONTEXT_FIELDS`](#member-gfconfigvalidationreport-constants-context_fields) | `const CONTEXT_FIELDS: Array[String] = [ 	"row_key", 	"field", 	"field_path", 	"field_segments", 	"source", 	"line", 	"column", 	"row_index", 	"column_index", 	"sheet_name", 	"sheet_path", 	"cell", 	"element_index", 	"rule_id", 	"value", 	"expected_value", 	"actual_value", 	"supported_values", 	"supported_values_count", 	"supported_values_sample", 	"supported_values_preview_hash", 	"supported_values_truncated", 	"supported_formats", 	"supported_content_types", ]` |
 | 方法 | [`make_report`](#member-gfconfigvalidationreport-methods-make_report) | `func make_report(table_name: StringName = &"", row_count: int = 0) -> Dictionary:` |
-| 方法 | [`make_error_report`](#member-gfconfigvalidationreport-methods-make_error_report) | `func make_error_report( table_name: StringName, kind: String, message: String, context: Dictionary = {} ) -> Dictionary:` |
-| 方法 | [`add_issue`](#member-gfconfigvalidationreport-methods-add_issue) | `func add_issue( report: Dictionary, severity: String, kind: String, table_name: StringName, row_key: Variant, field_name: StringName, message: String, context: Dictionary = {} ) -> void:` |
+| 方法 | [`make_error_report`](#member-gfconfigvalidationreport-methods-make_error_report) | `func make_error_report( table_name: StringName, kind: String, message: Variant, context: Dictionary = {} ) -> Dictionary:` |
+| 方法 | [`add_issue`](#member-gfconfigvalidationreport-methods-add_issue) | `func add_issue( report: Dictionary, severity: String, kind: String, table_name: StringName, row_key: Variant, field_name: StringName, message: Variant, context: Dictionary = {} ) -> void:` |
 | 方法 | [`merge_report`](#member-gfconfigvalidationreport-methods-merge_report) | `func merge_report( target: Dictionary, source: Dictionary, include_row_count: bool = false ) -> void:` |
 | 方法 | [`finalize_report`](#member-gfconfigvalidationreport-methods-finalize_report) | `func finalize_report(report: Dictionary) -> void:` |
 
@@ -97,7 +97,7 @@ func make_report(table_name: StringName = &"", row_count: int = 0) -> Dictionary
 - 首次版本：`3.17.0`
 
 ```gdscript
-func make_error_report( table_name: StringName, kind: String, message: String, context: Dictionary = {} ) -> Dictionary:
+func make_error_report( table_name: StringName, kind: String, message: Variant, context: Dictionary = {} ) -> Dictionary:
 ```
 
 创建单错误校验报告。
@@ -117,6 +117,7 @@ func make_error_report( table_name: StringName, kind: String, message: String, c
 
 - `context`: Dictionary，可包含 row_key、field、source、line、column、row_index、column_index、element_index、rule_id、value、expected_value、actual_value、supported_values、supported_formats 和 supported_content_types 字段；element_index 为从 0 开始的数组元素位置。
 - `return`: GFConfigValidationReport 兼容 Dictionary，包含一条 error issue。
+- `message`: String or GFDiagnosticMessage record.
 
 <a id="member-gfconfigvalidationreport-methods-add_issue"></a>
 
@@ -126,7 +127,7 @@ func make_error_report( table_name: StringName, kind: String, message: String, c
 - 首次版本：`3.17.0`
 
 ```gdscript
-func add_issue( report: Dictionary, severity: String, kind: String, table_name: StringName, row_key: Variant, field_name: StringName, message: String, context: Dictionary = {} ) -> void:
+func add_issue( report: Dictionary, severity: String, kind: String, table_name: StringName, row_key: Variant, field_name: StringName, message: Variant, context: Dictionary = {} ) -> void:
 ```
 
 向报告写入一条问题。
@@ -149,6 +150,7 @@ func add_issue( report: Dictionary, severity: String, kind: String, table_name: 
 - `report`: GFConfigValidationReport 兼容 Dictionary，会被当前方法修改。
 - `row_key`: Variant，经报告 codec 规范化为 JSON-safe 值后复制到 issue 中的行标识。
 - `context`: Dictionary，可包含 row_key、field、source、line、column、row_index、column_index、element_index、rule_id、value、expected_value、actual_value、supported_values、supported_formats 和 supported_content_types 字段；element_index 为从 0 开始的数组元素位置。
+- `message`: String or GFDiagnosticMessage record.
 
 <a id="member-gfconfigvalidationreport-methods-merge_report"></a>
 

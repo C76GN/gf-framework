@@ -3,6 +3,7 @@
 ## GFEditorValueField: 编辑器通用 Variant 值输入控件。
 ##
 ## 根据 Godot 属性信息创建基础输入控件，适合 Inspector、Dock 或批量资源表格复用。
+## 整数和字符串枚举保留声明之外的旧值，具名位标志只修改选项覆盖的位。
 ## 未声明范围的数值允许负值和大值；多行 String 提示使用保留换行的文本框。
 ## 支持调用方注册自定义控件工厂；自定义控件只需遵循 get_value、set_value、set_editable
 ## 和 value_changed 信号约定即可接入。
@@ -72,10 +73,10 @@ const _CUSTOM_EDITOR_META: StringName = &"gf_editor_value_field_custom"
 ## @api private
 const _VECTOR_EDITOR_META: StringName = &"gf_editor_value_field_vector"
 
-## 缓存枚举选项标签与整数值的控件 metadata 键。
+## 单值和多选属性编辑共用的具名位标志菜单。
 ## [br]
 ## @api private
-const _ENUM_ITEMS_META: StringName = &"gf_editor_value_field_enum_items"
+const _FLAGS_MENU_SCRIPT = preload("res://addons/gf/kernel/editor/gf_editor_flags_menu.gd")
 
 
 # --- 公共变量 ---
@@ -159,6 +160,8 @@ var _editor_factories: Dictionary = {}
 ## [br]
 ## @schema value: Variant initial editor value.
 func configure(property_info: Dictionary, value: Variant = null) -> void:
+	if _debounce_timer != null:
+		_debounce_timer.stop()
 	_property_info = property_info.duplicate(true)
 	_value = value
 	if label_text.is_empty():
@@ -178,6 +181,8 @@ func configure(property_info: Dictionary, value: Variant = null) -> void:
 ## [br]
 ## @schema value: Variant value assigned to the editor.
 func set_value(value: Variant) -> void:
+	if _debounce_timer != null:
+		_debounce_timer.stop()
 	_value = value
 	_sync_editor_from_value()
 
@@ -301,6 +306,25 @@ func get_registered_editor_types() -> PackedInt32Array:
 	return result
 
 
+# --- 层内方法 ---
+
+## 多选字段等待用户选定具体枚举值时显示占位文字。
+## [br]
+## @api layer_internal
+## [br]
+## @layer kernel/editor
+## [br]
+## @return 当前字段已显示混合枚举时为 true。
+func show_mixed_enum() -> bool:
+	var options: OptionButton = _get_option_button_editor()
+	if options == null or _is_custom_editor(options):
+		return false
+	_value = null
+	options.select(-1)
+	options.text = GFEditorText.text("editor.selection.mixed_values")
+	return true
+
+
 # --- 私有/辅助方法 ---
 
 ## 替换旧编辑器并按属性 Variant 类型创建控件，随后同步标签、可编辑状态和值。
@@ -347,6 +371,11 @@ func _create_editor_for_type(value_type: Variant.Type) -> Control:
 
 	if _is_enum_property(value_type):
 		return _create_enum_editor()
+
+	if value_type == TYPE_INT and _get_property_hint() == PROPERTY_HINT_FLAGS:
+		var menu: _FLAGS_MENU_SCRIPT = _FLAGS_MENU_SCRIPT.new(_get_property_hint_string())
+		var _connected: int = menu.flag_toggled.connect(_on_flag_toggled.bind(menu))
+		return menu
 
 	if value_type == TYPE_STRING and _get_property_hint() == PROPERTY_HINT_MULTILINE_TEXT:
 		var text_edit: TextEdit = TextEdit.new()
@@ -422,14 +451,15 @@ func _create_custom_editor(value_type: Variant.Type) -> Control:
 ## @api private
 func _create_enum_editor() -> OptionButton:
 	var option_button: OptionButton = OptionButton.new()
+	option_button.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	var enum_items: Array[Dictionary] = _parse_enum_items(_get_property_hint_string())
-	option_button.set_meta(_ENUM_ITEMS_META, enum_items)
 	for item: Dictionary in enum_items:
-		option_button.add_item(
-			_GF_VARIANT_ACCESS_SCRIPT.get_option_string(item, "label"),
-			_GF_VARIANT_ACCESS_SCRIPT.get_option_int(item, "value")
+		option_button.add_item(_GF_VARIANT_ACCESS_SCRIPT.get_option_string(item, "label"))
+		option_button.set_item_metadata(
+			option_button.item_count - 1,
+			item["value"]
 		)
-	var _connect_result_enum: Error = option_button.item_selected.connect(_on_enum_item_selected) as Error
+	var _connect_result_enum: int = option_button.item_selected.connect(_on_enum_item_selected.bind(option_button))
 	return option_button
 
 
@@ -482,6 +512,13 @@ func _sync_editor_from_value() -> void:
 		_is_updating = false
 		return
 
+	if _editor is _FLAGS_MENU_SCRIPT:
+		var menu: _FLAGS_MENU_SCRIPT = _editor
+		var mask: int = _GF_VARIANT_ACCESS_SCRIPT.to_int(_value)
+		menu.set_masks(mask, mask)
+		_is_updating = false
+		return
+
 	if _editor is TextEdit:
 		var text_edit: TextEdit = _editor
 		text_edit.text = _stringify_value(_value)
@@ -524,7 +561,12 @@ func _read_editor_value() -> Variant:
 	var value_type: Variant.Type = _get_property_type()
 	if _is_enum_property(value_type):
 		var option_button: OptionButton = _get_option_button_editor()
-		return option_button.get_selected_id() if option_button != null else _value
+		if option_button != null and option_button.selected >= 0:
+			return option_button.get_item_metadata(option_button.selected)
+		return _value
+
+	if _editor is _FLAGS_MENU_SCRIPT:
+		return _GF_VARIANT_ACCESS_SCRIPT.to_int(_value)
 
 	if _editor is TextEdit:
 		var text_edit: TextEdit = _editor
@@ -660,21 +702,24 @@ func _is_custom_editor(control: Control) -> bool:
 	return control != null and control.has_meta(_CUSTOM_EDITOR_META)
 
 
-## 仅将带 PROPERTY_HINT_ENUM 的整数属性识别为枚举输入。
+## 整数和字符串枚举共享选择控件，保留各自的实际存储类型。
 ## [br]
 ## @api private
 func _is_enum_property(value_type: Variant.Type) -> bool:
-	return value_type == TYPE_INT and _get_property_hint() == PROPERTY_HINT_ENUM
+	return value_type in [TYPE_INT, TYPE_STRING] and _get_property_hint() == PROPERTY_HINT_ENUM
 
 
-## 将逗号分隔的枚举 hint 拆成 label/value 字典；缺少或无效显式值时使用递增值。
-## 空白项跳过，下一默认值跟随最近加入项的值加一。
+## 字符串枚举保留声明中的原文。整数项接受显式数值，其余沿用前一项递增。
 ## [br]
 ## @api private
 func _parse_enum_items(hint_string: String) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	var next_value: int = 0
-	for raw_item: String in hint_string.split(",", false):
+	var string_enum: bool = _get_property_type() == TYPE_STRING
+	for raw_item: String in hint_string.split(",", string_enum):
+		if string_enum:
+			result.append({ "label": raw_item, "value": raw_item })
+			continue
 		var item_text: String = raw_item.strip_edges()
 		if item_text.is_empty():
 			continue
@@ -691,20 +736,37 @@ func _parse_enum_items(hint_string: String) -> Array[Dictionary]:
 	return result
 
 
-## 选中与当前整数值匹配的 OptionButton 项；没有匹配项时选择第一项。
+## 按实际存储值匹配选项，过期值以占位文字显示并保留原值。
 ## [br]
 ## @api private
 func _sync_enum_from_value() -> void:
 	var option_button: OptionButton = _get_option_button_editor()
 	if option_button == null:
 		return
-	var target_value: int = _GF_VARIANT_ACCESS_SCRIPT.to_int(_value)
+	var target_value: Variant = _value
+	if _value == null:
+		if _get_property_type() == TYPE_INT:
+			target_value = 0
+		else:
+			target_value = ""
 	for index: int in range(option_button.item_count):
-		if option_button.get_item_id(index) == target_value:
+		if option_button.get_item_metadata(index) == target_value:
 			option_button.select(index)
 			return
-	if option_button.item_count > 0:
+	if (
+		_value == null
+		and _get_property_type() == TYPE_INT
+		and option_button.item_count > 0
+	):
 		option_button.select(0)
+		return
+	option_button.select(-1)
+	if _value == null:
+		option_button.text = GFEditorText.text("editor.selection.select_option")
+		if _get_property_type() == TYPE_STRING:
+			_value = ""
+	else:
+		option_button.text = GFEditorText.text("editor.value_field.current_value_no_longer_listed") % var_to_str(_value)
 
 
 ## 将当前向量按声明类型展开，并依序写入对应 SpinBox 子控件。
@@ -1008,13 +1070,13 @@ func _try_parse_json_value(text: String, expected_type: Variant.Type = TYPE_NIL)
 		return {
 			"ok": false,
 			"value": _value,
-			"error": "Expected Array JSON.",
+			"error": GFEditorText.text("editor.value_field.expected_array_json"),
 		}
 	if expected_type == TYPE_DICTIONARY and not (json.data is Dictionary):
 		return {
 			"ok": false,
 			"value": _value,
-			"error": "Expected Dictionary JSON.",
+			"error": GFEditorText.text("editor.value_field.expected_dictionary_json"),
 		}
 	return {
 		"ok": true,
@@ -1030,8 +1092,10 @@ func _emit_value_changed(value: Variant) -> void:
 	if _is_updating:
 		return
 	_value = value
+	var source: Control = _editor
 	value_changed.emit(value)
-	_emit_or_schedule_debounced_value()
+	if source == _editor and is_same(_value, value):
+		_emit_or_schedule_debounced_value()
 
 
 ## debounce_seconds 非正时立即发出 debounced_value_changed，否则重启一次性 Timer。
@@ -1076,11 +1140,28 @@ func _on_number_changed(_value_float: float) -> void:
 	_emit_value_changed(_read_editor_value())
 
 
-## enum 项选择变化后读取当前 OptionButton 选中 ID 并发出。
+## 显式选择当前控件的选项时发出声明中的原始值。
 ## [br]
 ## @api private
-func _on_enum_item_selected(_index: int) -> void:
-	_emit_value_changed(_read_editor_value())
+func _on_enum_item_selected(index: int, source: OptionButton) -> void:
+	if source == _editor and _editable:
+		_emit_value_changed(source.get_item_metadata(index))
+
+
+## 只更新用户点到的位，保留当前整数的其他位。
+## [br]
+## @api private
+func _on_flag_toggled(
+	mask: int,
+	enabled: bool,
+	source: _FLAGS_MENU_SCRIPT
+) -> void:
+	if source != _editor or not _editable:
+		return
+	var current: int = _GF_VARIANT_ACCESS_SCRIPT.to_int(_value)
+	var updated: int = (current | mask) if enabled else (current & ~mask)
+	source.set_masks(updated, updated)
+	_emit_value_changed(updated)
 
 
 ## 任一向量分量变化后重读全部分量并发出完整向量值。

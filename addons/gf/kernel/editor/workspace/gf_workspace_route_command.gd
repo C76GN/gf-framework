@@ -79,4 +79,4 @@ func configure(
 	_generation = generation
 	_source_id = source_id
 	_paths = paths.duplicate()
-	command_name = "打开工作区任务"
+	command_name = GFEditorText.text("editor.workspace_route_command.open_workspace_task")

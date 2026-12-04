@@ -23,7 +23,7 @@
 | 常量 | [`OWNER_GENERATED`](#member-gfgeneratedartifactreport-constants-owner_generated) | `const OWNER_GENERATED: StringName = &"generated"` |
 | 常量 | [`OWNER_USER`](#member-gfgeneratedartifactreport-constants-owner_user) | `const OWNER_USER: StringName = &"user"` |
 | 常量 | [`OWNER_EXTERNAL`](#member-gfgeneratedartifactreport-constants-owner_external) | `const OWNER_EXTERNAL: StringName = &"external"` |
-| 方法 | [`make_report`](#member-gfgeneratedartifactreport-methods-make_report) | `static func make_report( output_path: String, status: StringName, error_code: Error = OK, message: String = "", options: Dictionary = {} ) -> Dictionary:` |
+| 方法 | [`make_report`](#member-gfgeneratedartifactreport-methods-make_report) | `static func make_report( output_path: String, status: StringName, error_code: Error = OK, message: Variant = "", options: Dictionary = {} ) -> Dictionary:` |
 | 方法 | [`summarize_reports`](#member-gfgeneratedartifactreport-methods-summarize_reports) | `static func summarize_reports( reports: Array[Dictionary], subject: String = "", options: Dictionary = {} ) -> Dictionary:` |
 | 方法 | [`save_text`](#member-gfgeneratedartifactreport-methods-save_text) | `static func save_text( output_path: String, text: String, options: Dictionary = {} ) -> Dictionary:` |
 | 方法 | [`get_error_code`](#member-gfgeneratedartifactreport-methods-get_error_code) | `static func get_error_code(report: Dictionary) -> Error:` |
@@ -144,7 +144,7 @@ const OWNER_EXTERNAL: StringName = &"external"
 - 首次版本：`6.0.0`
 
 ```gdscript
-static func make_report( output_path: String, status: StringName, error_code: Error = OK, message: String = "", options: Dictionary = {} ) -> Dictionary:
+static func make_report( output_path: String, status: StringName, error_code: Error = OK, message: Variant = "", options: Dictionary = {} ) -> Dictionary:
 ```
 
 创建统一生成产物报告。
@@ -165,6 +165,7 @@ static func make_report( output_path: String, status: StringName, error_code: Er
 
 - `options`: Dictionary，可包含 written、changed、dry_run、conflict、size_bytes、metadata、artifact_owner、generator_id、source_id、content_sha256、previous_sha256、expected_previous_sha256 和 encoding；metadata 允许任意 Variant，返回时会通过 GFReportValueCodec 收束。
 - `return`: JSON-safe Dictionary，包含 success、path、status、error_code、error、written、changed、dry_run、conflict、size_bytes、artifact_owner、generator_id、source_id、content_sha256、previous_sha256、expected_previous_sha256、encoding 和 metadata。
+- `message`: String or GFDiagnosticMessage record.
 
 <a id="member-gfgeneratedartifactreport-methods-summarize_reports"></a>
 

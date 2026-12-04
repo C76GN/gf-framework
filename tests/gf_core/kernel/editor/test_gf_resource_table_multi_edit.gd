@@ -80,6 +80,264 @@ func test_mixed_vector_edit_changes_only_the_edited_component_and_undoes_once() 
 	)
 
 
+func test_choice_fields_stage_flags_per_binding_and_undo_as_one_action() -> void:
+	var first: GFSpatialCanvasSelectionModeBinding = GFSpatialCanvasSelectionModeBinding.new()
+	var second: GFSpatialCanvasSelectionModeBinding = GFSpatialCanvasSelectionModeBinding.new()
+	first.modifier_mask = 17
+	second.modifier_mask = 34
+	var manager: RecordingUndoManager = RecordingUndoManager.new()
+	var table: GFResourceTableEditor = _make_table(
+		[first, second],
+		manager
+	)
+	if not _select_rows_and_property(table, &"modifier_mask"):
+		return
+	var menu: MenuButton = table.find_child(
+		"Component_value",
+		true,
+		false
+	) as MenuButton
+	assert_not_null(menu)
+	if menu == null:
+		return
+	var popup: PopupMenu = menu.get_popup()
+	assert_string_contains(
+		popup.get_item_text(0),
+		"部分"
+	)
+	assert_string_contains(
+		popup.get_item_text(1),
+		"部分"
+	)
+	assert_false(popup.is_item_checked(2))
+	popup.index_pressed.emit(2)
+	assert_true(popup.is_item_checked(2))
+	assert_eq(
+		[first.modifier_mask, second.modifier_mask],
+		[17, 34]
+	)
+	_press(table, "ApplyMultiEdit")
+	assert_eq(
+		[first.modifier_mask, second.modifier_mask],
+		[21, 38]
+	)
+	assert_eq(manager.action_count, 1)
+	if manager.command == null:
+		return
+	assert_eq(
+		manager.command.revert(),
+		OK
+	)
+	assert_eq(
+		[first.modifier_mask, second.modifier_mask],
+		[17, 34]
+	)
+	assert_eq(
+		manager.command.execute(),
+		OK
+	)
+	assert_eq(
+		[first.modifier_mask, second.modifier_mask],
+		[21, 38]
+	)
+
+
+func test_choice_fields_preserve_later_bits_and_skip_unchanged_flags() -> void:
+	var first: GFSpatialCanvasSelectionModeBinding = GFSpatialCanvasSelectionModeBinding.new()
+	var second: GFSpatialCanvasSelectionModeBinding = GFSpatialCanvasSelectionModeBinding.new()
+	first.modifier_mask = 1
+	second.modifier_mask = 2
+	var manager: RecordingUndoManager = RecordingUndoManager.new()
+	var table: GFResourceTableEditor = _make_table(
+		[first, second],
+		manager
+	)
+	if not _select_rows_and_property(table, &"modifier_mask"):
+		return
+	var menu: MenuButton = table.find_child(
+		"Component_value",
+		true,
+		false
+	) as MenuButton
+	assert_not_null(menu)
+	if menu == null:
+		return
+	menu.get_popup().index_pressed.emit(2)
+	menu.get_popup().index_pressed.emit(2)
+	var unchanged: Dictionary = table.apply_selected_property()
+	assert_eq(
+		_string_field(unchanged, "status"),
+		"unchanged"
+	)
+	assert_eq(manager.action_count, 0)
+	menu = table.find_child(
+		"Component_value",
+		true,
+		false
+	) as MenuButton
+	menu.get_popup().index_pressed.emit(0)
+	second.modifier_mask |= 1 << 56
+	_press(table, "ApplyMultiEdit")
+	assert_eq(first.modifier_mask, 1)
+	assert_eq(
+		second.modifier_mask,
+		(1 << 56) | 3
+	)
+	assert_eq(manager.action_count, 1)
+	if manager.command != null:
+		assert_eq(
+			manager.command.revert(),
+			OK
+		)
+		assert_eq(
+			second.modifier_mask,
+			(1 << 56) | 2
+		)
+
+
+func test_choice_fields_grouped_flags_revalidate_each_target_and_discard_stale_input() -> void:
+	var first: GroupedFlagsResource = GroupedFlagsResource.new()
+	var second: GroupedFlagsResource = GroupedFlagsResource.new()
+	first.flags = 20
+	second.flags = 40
+	var field: GFEditorMultiPropertyField = GFEditorMultiPropertyField.new()
+	add_child_autofree(field)
+	field.configure(
+		[first, second],
+		&"flags"
+	)
+	var menu: MenuButton = field.find_child(
+		"Component_value",
+		true,
+		false
+	) as MenuButton
+	assert_not_null(menu)
+	if menu == null:
+		return
+	var popup: PopupMenu = menu.get_popup()
+	assert_string_contains(
+		popup.get_item_text(2),
+		"部分"
+	)
+	popup.index_pressed.emit(2)
+	popup.index_pressed.emit(0)
+	var changes: Array[Dictionary] = field.prepare_changes()["changes"]
+	assert_eq(
+		changes.size(),
+		2
+	)
+	if changes.size() == 2:
+		assert_eq(
+			_int_field(
+				changes[0],
+				"new_value"
+			),
+			24
+		)
+		assert_eq(
+			_int_field(
+				changes[1],
+				"new_value"
+			),
+			40
+		)
+	field.cancel_edit()
+	popup.index_pressed.emit(2)
+	assert_false(
+		_bool_field(
+			field.get_snapshot(),
+			"dirty"
+		)
+	)
+	menu = field.find_child(
+		"Component_value",
+		true,
+		false
+	) as MenuButton
+	menu.get_popup().index_pressed.emit(2)
+	second.locked = true
+	var rejected: Dictionary = field.prepare_changes()
+	assert_false(_bool_field(rejected, "ok"))
+	assert_eq(
+		_string_field(rejected, "status"),
+		"readonly"
+	)
+	var rejected_changes: Array = rejected["changes"]
+	assert_true(rejected_changes.is_empty())
+	assert_eq(
+		[first.flags, second.flags],
+		[20, 40]
+	)
+
+
+func test_choice_fields_mixed_trace_profiles_require_a_concrete_selection() -> void:
+	var first: GFSessionTraceRecipe = GFSessionTraceRecipe.new()
+	var second: GFSessionTraceRecipe = GFSessionTraceRecipe.new()
+	second.redaction_profile = "retired"
+	var manager: RecordingUndoManager = RecordingUndoManager.new()
+	var table: GFResourceTableEditor = _make_table(
+		[first, second],
+		manager
+	)
+	if not _select_rows_and_property(table, &"redaction_profile"):
+		return
+	var field: Node = table.find_child(
+		"Component_value",
+		true,
+		false
+	)
+	var choices: Array[Node] = field.find_children(
+		"*",
+		"OptionButton",
+		false,
+		false
+	)
+	assert_eq(
+		choices.size(),
+		1
+	)
+	if choices.size() != 1:
+		return
+	var options: OptionButton = choices[0] as OptionButton
+	var edit: CheckBox = table.find_child(
+		"Edit_value",
+		true,
+		false
+	) as CheckBox
+	assert_eq(options.selected, -1)
+	assert_string_contains(options.text, "多个值")
+	assert_true(edit.disabled)
+	var support_index: int = -1
+	for index: int in range(options.item_count):
+		if options.get_item_metadata(index) == GFReportValueCodec.REDACTION_PROFILE_SUPPORT:
+			support_index = index
+			break
+	assert_ne(support_index, -1)
+	if support_index < 0:
+		return
+	options.select(support_index)
+	options.item_selected.emit(support_index)
+	assert_eq(
+		[first.redaction_profile, second.redaction_profile],
+		["privacy", "retired"]
+	)
+	_press(table, "ApplyMultiEdit")
+	assert_eq(
+		[first.redaction_profile, second.redaction_profile],
+		["support", "support"]
+	)
+	assert_eq(manager.action_count, 1)
+	if manager.command != null:
+		assert_eq(
+			manager.command.revert(),
+			OK
+		)
+		assert_eq(
+			[first.redaction_profile, second.redaction_profile],
+			["privacy", "retired"]
+		)
+
+
 func test_cancel_and_selection_change_discard_staged_values() -> void:
 	var first: VectorResource = VectorResource.new()
 	var second: VectorResource = VectorResource.new()
@@ -1079,7 +1337,10 @@ func test_column_paste_invalid_last_row_stale_baseline_and_no_op_leave_history_e
 		"1",
 		"1\n2\n3",
 	]:
+		var original_language: String = GFEditorText.get_language()
+		GFEditorText.reload_catalogs("zh_CN")
 		var preview: Dictionary = table.preview_column_paste(invalid)
+		GFEditorText.reload_catalogs("en")
 		assert_ne(
 			_string_field(preview, "error"),
 			""
@@ -1091,6 +1352,7 @@ func test_column_paste_invalid_last_row_stale_baseline_and_no_op_leave_history_e
 			),
 			"invalid_preview"
 		)
+		GFEditorText.reload_catalogs(original_language)
 	assert_eq(
 		[first.amount, second.amount],
 		[0, 0]
@@ -1431,6 +1693,16 @@ func _press(table: GFResourceTableEditor, button_name: String) -> void:
 
 
 # --- 内部类 ---
+
+class GroupedFlagsResource extends Resource:
+	@export_flags("Self:4", "Allies:8", "Both:12") var flags: int = 0
+	var locked: bool = false
+
+	func _validate_property(property: Dictionary) -> void:
+		if locked and property.get("name") == &"flags":
+			var usage: int = property["usage"]
+			property["usage"] = usage | PROPERTY_USAGE_READ_ONLY
+
 
 class PasteResource extends Resource:
 	@export var label: String = ""

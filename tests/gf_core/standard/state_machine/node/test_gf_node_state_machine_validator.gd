@@ -85,8 +85,15 @@ func test_state_machine_inspector_tooltip_formats_validation_issue_objects() -> 
 		"Inspector tooltip 应能读取 GFValidationIssue.kind。"
 	)
 	assert_true(
-		tooltip.contains("State name is duplicated inside the group."),
-		"Inspector tooltip 应能读取 GFValidationIssue.message。"
+		tooltip.contains(GFEditorText.text("standard_node.state_name_is_duplicated_inside_the_group")),
+		"Inspector 应显示当前语言的校验提示。"
+	)
+	assert_true(
+		report.issues.any(
+			func(issue: GFValidationIssue) -> bool:
+				return issue.message == "State name is duplicated inside the group.",
+		),
+		"读取 Inspector 后，原始报告应保留校验器的消息。"
 	)
 
 	machine.free()

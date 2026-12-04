@@ -1,5 +1,5 @@
 {
-  "schema_version": 4,
+  "schema_version": 6,
   "package_id": "gf.standard.editor",
   "inspector_plugin_records": [
     {
@@ -42,41 +42,46 @@
       "owner_package_id": "gf.standard.state_machine.editor",
       "source_id": "state_machine.dock.state_tools",
       "path": "res://addons/gf/standard/state_machine/node/editor/gf_node_state_machine_dock.gd",
-      "label": "GF State Tools",
-      "short_label": "状态",
-      "order": 110
+      "label": "@gf:standard.state_machine.dock.state_tools.label",
+      "short_label": "@gf:standard.state_machine.dock.state_tools.short_label",
+      "order": 110,
+      "presentation": "window"
     },
     {
       "owner_package_id": "gf.standard.input.editor",
       "source_id": "input.dock.input_mapping",
       "path": "res://addons/gf/standard/input/editor/gf_input_mapping_dock.gd",
-      "label": "GF Input Mapping",
-      "short_label": "输入",
-      "order": 120
+      "label": "@gf:standard.input.dock.input_mapping.label",
+      "short_label": "@gf:standard.input.dock.input_mapping.short_label",
+      "order": 120,
+      "presentation": "window"
     },
     {
       "owner_package_id": "gf.standard.storage.editor",
       "source_id": "storage.dock.storage_viewer",
       "path": "res://addons/gf/standard/utilities/storage/editor/gf_storage_viewer_dock.gd",
-      "label": "GF Storage Viewer",
-      "short_label": "存储",
-      "order": 150
+      "label": "@gf:standard.storage.dock.storage_viewer.label",
+      "short_label": "@gf:standard.storage.dock.storage_viewer.short_label",
+      "order": 150,
+      "presentation": "window"
     },
     {
       "owner_package_id": "gf.standard.debug.editor",
       "source_id": "debug.dock.signal_diagnostics",
       "path": "res://addons/gf/standard/utilities/debug/editor/gf_signal_graph_dock.gd",
-      "label": "GF Signal Diagnostics",
-      "short_label": "信号诊断",
-      "order": 160
+      "label": "@gf:standard.debug.dock.signal_diagnostics.label",
+      "short_label": "@gf:standard.debug.dock.signal_diagnostics.short_label",
+      "order": 160,
+      "presentation": "window"
     },
     {
       "owner_package_id": "gf.standard.debug.editor",
       "source_id": "debug.dock.diagnostics",
       "path": "res://addons/gf/standard/utilities/debug/editor/gf_diagnostics_dock.gd",
-      "label": "GF Diagnostics",
-      "short_label": "诊断",
-      "order": 170
+      "label": "@gf:standard.debug.dock.diagnostics.label",
+      "short_label": "@gf:standard.debug.dock.diagnostics.short_label",
+      "order": 170,
+      "presentation": "window"
     }
   ],
   "template_records": [
@@ -84,8 +89,8 @@
       "owner_package_id": "gf.standard.state_machine.editor",
       "source_id": "state_machine.template.node_state",
       "type": "NodeState",
-      "label": "生成 NodeState",
-      "section": "扩展模板",
+      "label": "@gf:standard.state_machine.template.node_state.label",
+      "section": "@gf:standard.state_machine.template.node_state.section",
       "base_class": "GFNodeState",
       "template_path": "res://addons/gf/standard/state_machine/node/editor/templates/node_state.gdtemplate"
     },
@@ -93,8 +98,8 @@
       "owner_package_id": "gf.standard.state_machine.editor",
       "source_id": "state_machine.template.node_state_machine",
       "type": "NodeStateMachine",
-      "label": "生成 NodeStateMachine",
-      "section": "扩展模板",
+      "label": "@gf:standard.state_machine.template.node_state_machine.label",
+      "section": "@gf:standard.state_machine.template.node_state_machine.section",
       "base_class": "GFNodeStateMachine",
       "template_path": "res://addons/gf/standard/state_machine/node/editor/templates/node_state_machine.gdtemplate"
     }
@@ -105,12 +110,10 @@
       "source_id": "debug.project_setting_section.build",
       "path": "gf/build",
       "editor_labels": {
-        "en": "Build",
-        "zh_CN": "构建"
+        "en": "@gf:standard.debug.settings.build.label"
       },
       "editor_descriptions": {
-        "en": "Build information generated or consumed by GF tooling.",
-        "zh_CN": "由 GF 工具生成或读取的构建信息。"
+        "en": "@gf:standard.debug.settings.build.description"
       }
     },
     {
@@ -118,12 +121,10 @@
       "source_id": "debug.project_setting_section.build_export",
       "path": "gf/build/export",
       "editor_labels": {
-        "en": "Export",
-        "zh_CN": "导出"
+        "en": "@gf:standard.debug.settings.build_export.label"
       },
       "editor_descriptions": {
-        "en": "Controls how GF build metadata is produced during export.",
-        "zh_CN": "控制导出期间如何生成 GF 构建元数据。"
+        "en": "@gf:standard.debug.settings.build_export.description"
       }
     }
   ],
@@ -136,12 +137,10 @@
       "type_name": "bool",
       "basic": true,
       "editor_labels": {
-        "en": "Write Build Metadata",
-        "zh_CN": "写入构建元数据"
+        "en": "@gf:standard.debug.settings.export_enabled.label"
       },
       "editor_descriptions": {
-        "en": "Writes the GF build information settings while an export is being prepared.",
-        "zh_CN": "准备导出时写入 GF 构建信息项目设置。"
+        "en": "@gf:standard.debug.settings.export_enabled.description"
       }
     },
     {
@@ -152,12 +151,10 @@
       "type_name": "bool",
       "basic": true,
       "editor_labels": {
-        "en": "Restore Previous Build Settings",
-        "zh_CN": "恢复原有构建设置"
+        "en": "@gf:standard.debug.settings.export_restore_previous.label"
       },
       "editor_descriptions": {
-        "en": "Restores project-owned build information values after the export completes.",
-        "zh_CN": "导出完成后恢复项目原有的构建信息设置值。"
+        "en": "@gf:standard.debug.settings.export_restore_previous.description"
       }
     },
     {
@@ -168,12 +165,10 @@
       "type_name": "bool",
       "basic": true,
       "editor_labels": {
-        "en": "Save Generated Build Settings",
-        "zh_CN": "保存生成的构建设置"
+        "en": "@gf:standard.debug.settings.export_save_project_settings.label"
       },
       "editor_descriptions": {
-        "en": "Persists generated build information to project.godot during export instead of keeping it transient.",
-        "zh_CN": "导出时把生成的构建信息持久化到 project.godot，而不是仅在本次导出中临时使用。"
+        "en": "@gf:standard.debug.settings.export_save_project_settings.description"
       }
     },
     {
@@ -184,12 +179,10 @@
       "type_name": "dictionary",
       "basic": true,
       "editor_labels": {
-        "en": "Build Metadata",
-        "zh_CN": "构建元数据"
+        "en": "@gf:standard.debug.settings.export_build_metadata.label"
       },
       "editor_descriptions": {
-        "en": "Structured metadata merged into the generated GF build information for each export.",
-        "zh_CN": "每次导出时合并到 GF 构建信息中的结构化元数据。"
+        "en": "@gf:standard.debug.settings.export_build_metadata.description"
       }
     },
     {
@@ -200,13 +193,78 @@
       "type_name": "dictionary",
       "basic": true,
       "editor_labels": {
-        "en": "Additional Export Metadata",
-        "zh_CN": "附加导出元数据"
+        "en": "@gf:standard.debug.settings.export_extra_metadata.label"
       },
       "editor_descriptions": {
-        "en": "Project-owned metadata appended to the exported GF build information.",
-        "zh_CN": "追加到导出 GF 构建信息中的项目侧自定义元数据。"
+        "en": "@gf:standard.debug.settings.export_extra_metadata.description"
       }
+    }
+  ],
+  "task_records": [
+    {
+      "owner_package_id": "gf.standard.state_machine.editor",
+      "source_id": "state_machine.dock.state_tools.open",
+      "title": "@gf:standard.state_machine.dock.state_tools.label",
+      "page_path": "res://addons/gf/standard/state_machine/node/editor/gf_node_state_machine_dock.gd",
+      "placements": [
+        "scene_tree"
+      ]
+    },
+    {
+      "owner_package_id": "gf.standard.input.editor",
+      "source_id": "input.dock.input_mapping.open",
+      "title": "@gf:standard.input.dock.input_mapping.label",
+      "page_path": "res://addons/gf/standard/input/editor/gf_input_mapping_dock.gd",
+      "placements": [
+        "resources_menu"
+      ]
+    },
+    {
+      "owner_package_id": "gf.standard.storage.editor",
+      "source_id": "storage.dock.storage_viewer.open",
+      "title": "@gf:standard.storage.dock.storage_viewer.label",
+      "page_path": "res://addons/gf/standard/utilities/storage/editor/gf_storage_viewer_dock.gd",
+      "placements": [
+        "debug_menu"
+      ]
+    },
+    {
+      "owner_package_id": "gf.standard.debug.editor",
+      "source_id": "debug.dock.signal_diagnostics.open",
+      "title": "@gf:standard.debug.dock.signal_diagnostics.label",
+      "page_path": "res://addons/gf/standard/utilities/debug/editor/gf_signal_graph_dock.gd",
+      "placements": [
+        "scene_tree",
+        "debug_menu"
+      ]
+    },
+    {
+      "owner_package_id": "gf.standard.debug.editor",
+      "source_id": "debug.dock.diagnostics.open",
+      "title": "@gf:standard.debug.dock.diagnostics.label",
+      "page_path": "res://addons/gf/standard/utilities/debug/editor/gf_diagnostics_dock.gd",
+      "placements": [
+        "debug_menu"
+      ]
+    }
+  ],
+  "resource_action_records": [
+    {
+      "owner_package_id": "gf.standard.input.editor",
+      "source_id": "input.action.open_input",
+      "title": "@gf:editor.tool_map.open_input",
+      "page_path": "res://addons/gf/standard/input/editor/gf_input_mapping_dock.gd",
+      "action_id": "open_context",
+      "resource_types": [
+        "Resource"
+      ],
+      "placements": [
+        "filesystem",
+        "asset_browser"
+      ],
+      "resource_classes": [
+        "GFInputContext"
+      ]
     }
   ]
 }

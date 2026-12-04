@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import sys
 import time
 import uuid
@@ -29,6 +30,9 @@ RUNNER = f"res://{TOOL}/cli/gf_code_quality_cli.gd"
 PREFIX = "GF_CODE_QUALITY_REPORT="
 PROGRESS_PREFIX = "GF_CODE_QUALITY_PROGRESS="
 FIXTURES = Path(__file__).with_name("fixtures")
+CLI_KERNEL_FILES = (
+	"core/gf_json_document_reader.gd", "core/gf_path_tools.gd", "core/gf_diagnostic_message.gd",
+)
 FAILURE_MARKERS = (
 	"SCRIPT ERROR", "Parse Error", "ERROR:", "WARNING:",
 	"ObjectDB instances leaked", "Resources still in use", "reload warning",
@@ -81,10 +85,10 @@ def run_acceptance() -> dict[str, Any]:
 			target = host / source.relative_to(ROOT)
 			target.parent.mkdir(parents=True, exist_ok=True)
 			target.write_bytes(source.read_bytes())
-		for dependency in ("gf_json_document_reader.gd", "gf_path_tools.gd"):
-			reader = Path("addons/gf/kernel/core") / dependency
-			(host / reader).parent.mkdir(parents=True, exist_ok=True)
-			(host / reader).write_bytes((ROOT / reader).read_bytes())
+		for dependency in CLI_KERNEL_FILES:
+			relative = Path("addons/gf/kernel") / dependency
+			(host / relative).parent.mkdir(parents=True, exist_ok=True)
+			(host / relative).write_bytes((ROOT / relative).read_bytes())
 		(host / "project.godot").write_text(
 			'config_version=5\n[application]\nconfig/name="GF Code Quality CLI"\n'
 			'[autoload]\nExecutionSentinel="*res://autoload.gd"\n'
@@ -222,15 +226,16 @@ def run_acceptance() -> dict[str, Any]:
 		# 另起真实编辑器验证两处 UI 输入，以及撤销发布后的行为。
 		editor_host = owned / "e"
 		editor_host.mkdir()
-		for source in (ROOT / TOOL).rglob("*.gd"):
-			target = editor_host / source.relative_to(ROOT)
-			target.parent.mkdir(parents=True, exist_ok=True)
-			target.write_bytes(source.read_bytes())
+		shutil.copytree(ROOT / TOOL, editor_host / TOOL)
+		index = Path("addons/gf/editor_text_catalogs.json")
+		shutil.copy2(ROOT / index, editor_host / index)
 		for dependency in (
-			"core/gf_json_document_reader.gd", "core/gf_path_tools.gd",
+			*CLI_KERNEL_FILES,
 			"core/gf_data_value_capture.gd", "core/gf_cancellation_token.gd",
-			"core/gf_variant_access.gd", "editor/gf_editor_workspace_ui.gd",
-			"editor/gf_editor_background_request_task.gd",
+			"core/gf_variant_access.gd", "core/gf_report_value_codec.gd",
+			"editor/gf_editor_workspace_ui.gd", "editor/gf_editor_background_request_task.gd",
+			"editor/gf_editor_text.gd", "editor/editor_text.json",
+			"extension/gf_extension_id_validator.gd",
 		):
 			relative = Path("addons/gf/kernel") / dependency
 			(editor_host / relative).parent.mkdir(parents=True, exist_ok=True)

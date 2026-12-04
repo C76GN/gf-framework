@@ -28,7 +28,7 @@
 | 属性 | [`end_column`](#member-gfvalidationissue-properties-end_column) | `var end_column: int = 0` |
 | 属性 | [`preview`](#member-gfvalidationissue-properties-preview) | `var preview: String = ""` |
 | 属性 | [`subject`](#member-gfvalidationissue-properties-subject) | `var subject: String = ""` |
-| 属性 | [`message`](#member-gfvalidationissue-properties-message) | `var message: String = ""` |
+| 属性 | [`message`](#member-gfvalidationissue-properties-message) | `var message: String = "":` |
 | 属性 | [`metadata`](#member-gfvalidationissue-properties-metadata) | `var metadata: Dictionary = {}` |
 | 属性 | [`extra_fields`](#member-gfvalidationissue-properties-extra_fields) | `var extra_fields: Dictionary = {}` |
 | 方法 | [`_init`](#member-gfvalidationissue-methods-_init) | `func _init( p_severity: Variant = Severity.ERROR, p_kind: StringName = &"", p_message: String = "", p_key: Variant = null, p_path: String = "", p_metadata: Dictionary = {} ) -> void:` |
@@ -226,10 +226,10 @@ var subject: String = ""
 - API：`public`
 
 ```gdscript
-var message: String = ""
+var message: String = "":
 ```
 
-面向开发者或工具 UI 的简短说明。
+面向开发者或工具 UI 的简短说明。写入原文时清除前一条消息的词条绑定。
 
 <a id="member-gfvalidationissue-properties-metadata"></a>
 

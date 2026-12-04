@@ -33,7 +33,99 @@ class BinaryReferenceResource:
 	@export var dependency: Resource
 
 
+class ProjectManifest extends GFExtensionManifest:
+	func get_validation_errors() -> Array[String]:
+		return ["Project requirement"]
+
+
+class ManifestWithUnrenderableError extends GFExtensionManifest:
+	func get_validation_diagnostics() -> Array[Dictionary]:
+		return [{}]
+
+
 # --- 测试方法 ---
+
+func test_manifest_validity_checks_records_and_project_validation() -> void:
+	var project_manifest: GFExtensionManifest = ProjectManifest.new()
+	project_manifest.id = "studio.tools"
+	project_manifest.display_name = "Tools"
+	project_manifest.version = "1.0"
+	project_manifest.root_path = "res://studio"
+	assert_eq(
+		project_manifest.get_validation_diagnostics(),
+		[]
+	)
+	assert_false(project_manifest.is_valid())
+	var graph: Dictionary = GFExtensionSettings.get_manifest_graph_report([project_manifest])
+	assert_false(
+		GFVariantData.get_option_bool(
+			graph,
+			"ok",
+			true
+		)
+	)
+	var invalid: Dictionary = graph["invalid_manifests"][0]
+	assert_eq(
+		GFVariantData.get_option_array(invalid, "errors"),
+		["Project requirement"]
+	)
+	assert_false(ManifestWithUnrenderableError.new().is_valid())
+
+
+func test_manifest_source_diagnostics_are_owned_by_each_snapshot_and_copy() -> void:
+	var manifest: GFExtensionManifest = GFExtensionManifest.from_dictionary(
+		{
+			"id": "studio.tools",
+			"display_name": "Tools",
+			"version": "1.0",
+			"tags": [17],
+			"enabled_by_default": "invalid",
+		},
+		"res://studio"
+	)
+	var copy: GFExtensionManifest = manifest.duplicate_manifest()
+	var expected: Array[Dictionary] = manifest.get_validation_diagnostics().duplicate(true)
+	assert_eq(
+		expected.size(),
+		2
+	)
+	for subject: GFExtensionManifest in [manifest, copy]:
+		var diagnostics: Array[Dictionary] = subject.get_validation_diagnostics()
+		var arguments: Array = diagnostics[0]["arguments"]
+		assert_eq(
+			arguments,
+			["tags"]
+		)
+		arguments[0] = "changed"
+		diagnostics[0]["message"] = "Changed in a consumer"
+		diagnostics[1].clear()
+		assert_false(subject.is_valid())
+		assert_eq(
+			subject.get_validation_errors(),
+			GFDiagnosticMessage.messages(expected)
+		)
+		assert_eq(
+			subject.get_validation_diagnostics(),
+			expected
+		)
+	# 两个对象的源记录也各自拥有嵌套数据，即使调用方始终通过快照读取。
+	assert_false(
+		is_same(
+			copy._source_schema_errors[0],
+			manifest._source_schema_errors[0]
+		)
+	)
+	assert_false(
+		is_same(
+			copy._source_schema_errors[0]["arguments"],
+			manifest._source_schema_errors[0]["arguments"]
+		)
+	)
+	assert_eq(
+		manifest.get_validation_diagnostics(),
+		copy.get_validation_diagnostics()
+	)
+
 
 func test_manifest_and_preset_reject_noncanonical_raw_field_names() -> void:
 	for field_name: String in [
@@ -2906,7 +2998,7 @@ func test_manifest_json_report_rejects_missing_declared_resource_paths() -> void
 	assert_null(manifest, "from_json_file 不应返回包含缺失脚本路径的 manifest。")
 
 
-func test_tool_contribution_discovery_rejects_non_script_declared_resources() -> void:
+func test_tool_contribution_discovery_checks_script_and_catalog_paths() -> void:
 	var root_path: String = "res://tests/gf_core/tmp_non_script_declared_resource"
 	var editor_root: String = root_path.path_join("editor")
 	var contribution_path: String = editor_root.path_join("gf_tool_contribution.json")
@@ -2924,6 +3016,11 @@ func test_tool_contribution_discovery_rejects_non_script_declared_resources() ->
 				"schema_version": GF_EXTENSION_TOOL_CONTRIBUTION_SCRIPT.SCHEMA_VERSION,
 				"extension_id": "author.non_script_resource",
 				"editor_action_paths": [resource_path],
+				"editor_text_catalog_paths": [
+					resource_path,
+					"../outside.json",
+					"editor/missing.json",
+				],
 			}
 		)
 	)
@@ -2951,8 +3048,8 @@ func test_tool_contribution_discovery_rejects_non_script_declared_resources() ->
 
 	assert_eq(
 		contribution_errors.size(),
-		1,
-		"非脚本 Tool Contribution 路径应产生可定位错误。"
+		4,
+		"脚本类型、词表类型、越界和缺失文件应分别产生来源错误。"
 	)
 	var first_error: Dictionary = GF_VARIANT_ACCESS.as_dictionary(contribution_errors[0])
 	assert_true(
@@ -2962,6 +3059,21 @@ func test_tool_contribution_discovery_rejects_non_script_declared_resources() ->
 		),
 		"错误应说明 Tool Contribution 入口必须是 GDScript。"
 	)
+	var messages: Array[String] = []
+	for issue: Dictionary in contribution_errors:
+		assert_eq(
+			GF_VARIANT_ACCESS.get_option_string(issue, "extension_id"),
+			"author.non_script_resource"
+		)
+		assert_eq(
+			GF_VARIANT_ACCESS.get_option_string(issue, "source_path"),
+			contribution_path
+		)
+		messages.append_array(GF_VARIANT_ACCESS.get_option_string_array(issue, "errors"))
+	var detail: String = "\n".join(messages)
+	assert_string_contains(detail, "must point to a JSON file")
+	assert_string_contains(detail, "escaped extension root")
+	assert_string_contains(detail, "path does not exist")
 
 
 func test_enabled_installer_paths_follow_extension_selection() -> void:
@@ -3045,7 +3157,7 @@ func test_extension_settings_can_query_manifest_and_enabled_state() -> void:
 	var save_scope_path: String = GFExtensionSettings.get_extension_resource_path("gf.save", "core/gf_save_scope.gd")
 	var save_scope_script: Script = GFExtensionSettings.load_enabled_extension_script("gf.save", "core/gf_save_scope.gd")
 	var save_action_paths: Array[String] = GFExtensionSettings.get_enabled_editor_action_paths()
-	var save_dock_paths: Array[String] = GFExtensionSettings.get_enabled_editor_dock_paths()
+	var save_windows: Array[Dictionary] = GFExtensionSettings.get_enabled_editor_contribution_records("editor_window_paths")
 	var save_inspector_paths: Array[String] = GFExtensionSettings.get_enabled_editor_inspector_paths()
 	var save_import_paths: Array[String] = GFExtensionSettings.get_enabled_import_plugin_paths()
 	var save_export_paths: Array[String] = GFExtensionSettings.get_enabled_export_plugin_paths()
@@ -3078,8 +3190,11 @@ func test_extension_settings_can_query_manifest_and_enabled_state() -> void:
 		"启用扩展的菜单动作路径应由统一查询入口返回。"
 	)
 	assert_true(
-		save_dock_paths.has("res://addons/gf/extensions/save/editor/gf_save_graph_dock.gd"),
-		"Save 扩展的工作区页面路径应由统一查询入口返回。"
+		save_windows.any(
+			func(record: Dictionary) -> bool:
+				return record.get("path") == "res://addons/gf/extensions/save/editor/gf_save_graph_dock.gd",
+		),
+		"Save 扩展的独立工具窗口应由统一查询入口返回。"
 	)
 	assert_true(
 		save_inspector_paths.has("res://addons/gf/extensions/save/editor/gf_persist_properties_inspector_plugin.gd"),
@@ -3153,6 +3268,22 @@ func test_extension_settings_collects_editor_tool_contribution_paths() -> void:
 	)
 
 
+func test_current_tool_schema_accepts_bundled_catalogs_and_optional_records() -> void:
+	var declaration: Dictionary = {
+		"schema_version": 5,
+		"extension_id": "studio.star_map",
+		"editor_text_catalog_paths": ["editor/text.json"],
+	}
+	var current: Dictionary = GF_EXTENSION_TOOL_CONTRIBUTION_SCRIPT.parse_dictionary(declaration)
+	assert_true(GF_VARIANT_ACCESS.get_option_bool(current, "ok"))
+	var data: Dictionary = GF_VARIANT_ACCESS.get_option_dictionary(current, "data")
+	assert_eq(
+		GF_VARIANT_ACCESS.get_option_array(data, "editor_text_catalog_paths"),
+		["editor/text.json"]
+	)
+	assert_true(data.has("task_records"))
+
+
 func test_extension_tool_contribution_schema_normalizes_valid_paths() -> void:
 	var source_data: Dictionary = { "schema_version": float(GF_EXTENSION_TOOL_CONTRIBUTION_SCRIPT.SCHEMA_VERSION), "extension_id": "author.feature", }
 	for field_name: String in GF_EXTENSION_TOOL_CONTRIBUTION_SCRIPT.PATH_FIELDS:
@@ -3187,24 +3318,12 @@ func test_extension_tool_contribution_schema_normalizes_valid_paths() -> void:
 		)
 
 
-func test_extension_tool_contribution_return_shape_preserves_v2_and_normalizes_v3_records() -> void:
+func test_extension_tool_contribution_normalizes_optional_records() -> void:
 	var source_data: Dictionary = {
-		"schema_version": 2,
+		"schema_version": 5,
 		"extension_id": "author.feature",
 		"editor_dock_paths": ["editor/page.gd"],
 	}
-	var legacy: Dictionary = GF_EXTENSION_TOOL_CONTRIBUTION_SCRIPT.parse_dictionary(source_data)
-	var legacy_data: Dictionary = GF_VARIANT_ACCESS.get_option_dictionary(legacy, "data")
-	assert_true(GF_VARIANT_ACCESS.get_option_bool(legacy, "ok"))
-	assert_false(
-		legacy_data.has("task_records"),
-		"v2 结果不新增任务数组。"
-	)
-	assert_false(
-		legacy_data.has("resource_action_records"),
-		"v2 结果不新增资源动作数组。"
-	)
-	source_data["schema_version"] = 3
 	var empty: Dictionary = GF_EXTENSION_TOOL_CONTRIBUTION_SCRIPT.parse_dictionary(source_data)
 	var empty_data: Dictionary = GF_VARIANT_ACCESS.get_option_dictionary(empty, "data")
 	assert_true(empty_data.get("task_records") is Array)
@@ -3268,14 +3387,6 @@ func test_extension_tool_contribution_return_shape_preserves_v2_and_normalizes_v
 			},
 		]
 	)
-	source_data["schema_version"] = 2
-	assert_false(
-		GF_VARIANT_ACCESS.get_option_bool(
-			GF_EXTENSION_TOOL_CONTRIBUTION_SCRIPT.parse_dictionary(source_data),
-			"ok"
-		)
-	)
-	source_data["schema_version"] = 3
 	source_data["task_records"] = [
 		{
 			"source_id": "open",
@@ -3623,7 +3734,7 @@ func test_extension_selection_discovery_refreshes_when_tool_contribution_file_ch
 	)
 
 
-func test_invalid_tool_contribution_is_public_partial_status() -> void:
+func test_retired_tool_contribution_is_public_partial_status() -> void:
 	var root_path: String = "res://tests/gf_core/tmp_invalid_tool_contribution_status"
 	var extension_dir: String = root_path.path_join("feature")
 	var editor_dir: String = extension_dir.path_join("editor")
@@ -3648,7 +3759,7 @@ func test_invalid_tool_contribution_is_public_partial_status() -> void:
 	var _make_valid_dir_result: Error = DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(valid_editor_dir))
 	_write_text_file(
 		contribution_path,
-		JSON.stringify({ "schema_version": GF_EXTENSION_TOOL_CONTRIBUTION_SCRIPT.SCHEMA_VERSION + 1, "extension_id": "author.partial", })
+		JSON.stringify({ "schema_version": 4, "extension_id": "author.partial", })
 	)
 	_write_text_file(installer_path, "extends RefCounted\n")
 	_write_text_file(valid_action_path, "extends RefCounted\n")

@@ -6,6 +6,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 直接读取内核诊断协议，支持工作区启动时生成报告。
+## [br]
+## @api private
+const _DIAGNOSTIC_MESSAGE_SCRIPT = preload("res://addons/gf/kernel/core/gf_diagnostic_message.gd")
+
 ## 扩展启用设置脚本。
 ## [br]
 ## @api framework_internal
@@ -19,7 +24,7 @@ const GFExtensionSettingsBase = preload("res://addons/gf/kernel/extension/gf_ext
 ## 最近一次安装中未能创建的贡献原因。
 ## [br]
 ## @api private
-var _setup_issues: Array[String] = []
+var _setup_issues: Array[Dictionary] = []
 
 ## 保留 setup() 成功注册的扩展实例，供 cleanup() 逐个注销。
 ## [br]
@@ -36,8 +41,10 @@ var _document_extensions: Array[GLTFDocumentExtension] = []
 ## @layer kernel/editor
 ## [br]
 ## @return: 安装失败原因副本。
-func get_setup_issues() -> Array[String]:
-	return _setup_issues.duplicate()
+## [br]
+## @schema return: Array of GFDiagnosticMessage records.
+func get_setup_issues() -> Array[Dictionary]:
+	return _setup_issues.duplicate(true)
 
 
 ## 注册当前启用扩展声明的 GLTFDocumentExtension。
@@ -73,13 +80,25 @@ func cleanup() -> void:
 func _register_document_extension(script_path: String) -> void:
 	var extension_script: Script = _load_script(script_path)
 	if extension_script == null or not extension_script.can_instantiate():
-		_setup_issues.append("gltf:load_failed:%s" % script_path)
+		_setup_issues.append(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+				"editor.apply.gltf_load_failed",
+				"gltf:load_failed:%s",
+				[script_path]
+			)
+		)
 		push_error("[GFPluginGltfDocumentTools][plugin_gltf_document_tools.extension_load_failed] Could not load the glTF document extension script: %s." % script_path)
 		return
 
 	var document_extension: GLTFDocumentExtension = _instantiate_document_extension(extension_script)
 	if document_extension == null:
-		_setup_issues.append("gltf:instantiation_failed:%s" % script_path)
+		_setup_issues.append(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+				"editor.apply.gltf_instantiation_failed",
+				"gltf:instantiation_failed:%s",
+				[script_path]
+			)
+		)
 		push_error("[GFPluginGltfDocumentTools][plugin_gltf_document_tools.extension_instantiation_failed] Could not instantiate the glTF document extension: %s." % script_path)
 		return
 

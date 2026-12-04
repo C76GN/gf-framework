@@ -1,0 +1,2078 @@
+{
+  "project_layout.a_complete_evaluation_requires_complete_input": {
+    "en": "A complete evaluation requires complete input.",
+    "zh_CN": "完整 evaluation 必须建立在完整 input 上。",
+    "source": "完整 evaluation 必须建立在完整 input 上。"
+  },
+  "project_layout.a_complete_graph_must_contain_exactly_one_root": {
+    "en": "A complete graph must contain exactly one root node.",
+    "zh_CN": "完整 graph 必须包含唯一根节点。",
+    "source": "完整 graph 必须包含唯一根节点。"
+  },
+  "project_layout.a_complete_graph_requires_an_authoritative_project_source": {
+    "en": "A complete graph requires an authoritative project_source scope.",
+    "zh_CN": "完整 graph 必须使用权威 project_source scope。",
+    "source": "完整 graph 必须使用权威 project_source scope。"
+  },
+  "project_layout.a_complete_snapshot_cannot_contain_capture_issues": {
+    "en": "A complete snapshot cannot contain capture issues.",
+    "zh_CN": "标记为 complete 的 snapshot 不能同时包含捕获 issue。",
+    "source": "标记为 complete 的 snapshot 不能同时包含捕获 issue。"
+  },
+  "project_layout.a_contains_edge_does_not_connect_to_its": {
+    "en": "A contains edge does not connect to its canonical parent directory.",
+    "zh_CN": "contains edge 未连接规范父目录。",
+    "source": "contains edge 未连接规范父目录。"
+  },
+  "project_layout.a_contains_edge_has_an_invalid_value_or": {
+    "en": "A contains edge has an invalid value or endpoint.",
+    "zh_CN": "contains edge 值或 endpoint 无效。",
+    "source": "contains edge 值或 endpoint 无效。"
+  },
+  "project_layout.a_directory_entry_s_spelling_differs_or_its": {
+    "en": "A directory entry's spelling differs or its identity enumeration exceeded the limit.",
+    "zh_CN": "实际目录条目拼写不匹配或身份枚举超过有限预算。",
+    "source": "实际目录条目拼写不匹配或身份枚举超过有限预算。"
+  },
+  "project_layout.a_finding_id_is_duplicated_or_was_not": {
+    "en": "A finding ID is duplicated or was not generated from its semantic identity.",
+    "zh_CN": "finding ID 未按语义身份稳定生成或发生重复。",
+    "source": "finding ID 未按语义身份稳定生成或发生重复。"
+  },
+  "project_layout.a_graph_node_is_missing_its_canonical_parent": {
+    "en": "A graph node is missing its canonical parent directory.",
+    "zh_CN": "graph node 缺少规范父目录。",
+    "source": "graph node 缺少规范父目录。"
+  },
+  "project_layout.a_graph_node_lies_under_an_excluded_path": {
+    "en": "A graph node lies under an excluded path.",
+    "zh_CN": "graph node 位于 scope 排除路径内。",
+    "source": "graph node 位于 scope 排除路径内。"
+  },
+  "project_layout.a_graph_node_s_canonical_parent_is_not": {
+    "en": "A graph node's canonical parent is not a directory.",
+    "zh_CN": "graph node 的规范父节点不是目录。",
+    "source": "graph node 的规范父节点不是目录。"
+  },
+  "project_layout.a_graph_whose_capture_has_not_started_cannot": {
+    "en": "A graph whose capture has not started cannot have an inventory boundary.",
+    "zh_CN": "未开始 graph 不能包含库存 boundary。",
+    "source": "未开始 graph 不能包含库存 boundary。"
+  },
+  "project_layout.a_node_references_missing_evidence": {
+    "en": "A node references missing evidence.",
+    "zh_CN": "node evidence 引用悬空。",
+    "source": "node evidence 引用悬空。"
+  },
+  "project_layout.a_not_started_graph_cannot_contain_edges": {
+    "en": "A not_started graph cannot contain edges.",
+    "zh_CN": "not_started graph 不能包含 edge。",
+    "source": "not_started graph 不能包含 edge。"
+  },
+  "project_layout.a_not_started_graph_cannot_contain_evidence": {
+    "en": "A not_started graph cannot contain evidence.",
+    "zh_CN": "not_started graph 不能包含 evidence。",
+    "source": "not_started graph 不能包含 evidence。"
+  },
+  "project_layout.a_not_started_graph_cannot_contain_inventory_nodes": {
+    "en": "A not_started graph cannot contain inventory nodes.",
+    "zh_CN": "not_started graph 不能包含库存节点。",
+    "source": "not_started graph 不能包含库存节点。"
+  },
+  "project_layout.a_not_started_snapshot_cannot_contain_inventory_paths": {
+    "en": "A not_started snapshot cannot contain inventory paths.",
+    "zh_CN": "not_started snapshot 不能包含库存路径。",
+    "source": "not_started snapshot 不能包含库存路径。"
+  },
+  "project_layout.a_partial_graph_must_contain_the_observed_root": {
+    "en": "A partial graph must contain the observed root node.",
+    "zh_CN": "partial graph 必须包含已观察根节点。",
+    "source": "partial graph 必须包含已观察根节点。"
+  },
+  "project_layout.a_partial_or_not_started_snapshot_must_retain": {
+    "en": "A partial or not_started snapshot must retain at least one valid capture reason.",
+    "zh_CN": "partial 或 not_started snapshot 必须保留至少一条合法捕获原因。",
+    "source": "partial 或 not_started snapshot 必须保留至少一条合法捕获原因。"
+  },
+  "project_layout.a_path_cannot_be_declared_as_both_a": {
+    "en": "A path cannot be declared as both a file and a directory.",
+    "zh_CN": "同一路径不能同时声明为文件和目录。",
+    "source": "同一路径不能同时声明为文件和目录。"
+  },
+  "project_layout.a_plain_data_profile_has_no_file_source": {
+    "en": "A plain-data profile has no file source declaration.",
+    "zh_CN": "纯数据 Profile 不声明文件来源。",
+    "source": "纯数据 Profile 不声明文件来源。"
+  },
+  "project_layout.a_project_layout_profile_field_is_missing_or": {
+    "en": "A project layout profile field is missing or has an invalid type or value.",
+    "zh_CN": "项目结构 profile 字段缺失、类型错误或值无效。",
+    "source": "项目结构 profile 字段缺失、类型错误或值无效。"
+  },
+  "project_layout.a_protected_source_path_is_invalid_or_has": {
+    "en": "A protected source path is invalid or has a case alias.",
+    "zh_CN": "保护来源路径无效或存在大小写 alias。",
+    "source": "保护来源路径无效或存在大小写 alias。"
+  },
+  "project_layout.a_protected_zone_must_be_a_compiled_dictionary": {
+    "en": "A protected zone must be a compiled dictionary.",
+    "zh_CN": "保护 zone 必须为已编译字典。",
+    "source": "保护 zone 必须为已编译字典。"
+  },
+  "project_layout.a_protected_zone_root_must_be_a_canonical": {
+    "en": "A protected zone root must be a canonical path.",
+    "zh_CN": "保护 zone 根必须为规范路径。",
+    "source": "保护 zone 根必须为规范路径。"
+  },
+  "project_layout.a_protection_rule_kind_must_be_a_string": {
+    "en": "A protection rule kind must be a String.",
+    "zh_CN": "保护 rule kind 必须为 String。",
+    "source": "保护 rule kind 必须为 String。"
+  },
+  "project_layout.a_protection_rule_must_be_a_compiled_dictionary": {
+    "en": "A protection rule must be a compiled dictionary.",
+    "zh_CN": "保护 rule 必须为已编译字典。",
+    "source": "保护 rule 必须为已编译字典。"
+  },
+  "project_layout.a_protection_rule_root_must_be_a_canonical": {
+    "en": "A protection rule root must be a canonical path.",
+    "zh_CN": "保护 rule 根必须为规范路径。",
+    "source": "保护 rule 根必须为规范路径。"
+  },
+  "project_layout.a_rule_registry_entry_contains_an_unknown_field": {
+    "en": "A rule_registry entry contains an unknown field.",
+    "zh_CN": "rule_registry entry 包含未知字段。",
+    "source": "rule_registry entry 包含未知字段。"
+  },
+  "project_layout.a_rule_registry_handler_must_be_a_callable": {
+    "en": "A rule_registry handler must be a Callable.",
+    "zh_CN": "rule_registry handler 必须是 Callable。",
+    "source": "rule_registry handler 必须是 Callable。"
+  },
+  "project_layout.a_snapshot_issue_contains_an_unknown_field": {
+    "en": "A snapshot issue contains an unknown field.",
+    "zh_CN": "snapshot issue 包含未知字段。",
+    "source": "snapshot issue 包含未知字段。"
+  },
+  "project_layout.a_snapshot_issue_lacks_a_valid_severity_kind": {
+    "en": "A snapshot issue lacks a valid severity, kind, or message.",
+    "zh_CN": "snapshot issue 缺少合法 severity、kind 或 message。",
+    "source": "snapshot issue 缺少合法 severity、kind 或 message。"
+  },
+  "project_layout.a_snapshot_issue_path_must_be_empty_or": {
+    "en": "A snapshot issue path must be empty or a canonical project-relative path.",
+    "zh_CN": "snapshot issue path 必须为空或规范项目相对路径。",
+    "source": "snapshot issue path 必须为空或规范项目相对路径。"
+  },
+  "project_layout.an_excluded_root_or_one_of_its_parent": {
+    "en": "An excluded root or one of its parent directories changed during capture.",
+    "zh_CN": "排除根或父链在捕获期间发生变化。",
+    "source": "排除根或父链在捕获期间发生变化。"
+  },
+  "project_layout.an_excluded_roots_entry_has_an_invalid_path": {
+    "en": "An excluded_roots entry has an invalid path or purpose.",
+    "zh_CN": "excluded_roots 路径或用途无效。",
+    "source": "excluded_roots 路径或用途无效。"
+  },
+  "project_layout.an_exclusion_root_intersects_a_required_source": {
+    "en": "An exclusion root intersects a required source: %s.",
+    "zh_CN": "排除根与必需来源相交：%s。",
+    "source": "排除根与必需来源相交：%s。"
+  },
+  "project_layout.an_exclusion_root_or_its_parent_chain_cannot": {
+    "en": "An exclusion root or its parent chain cannot cross a symbolic link or junction.",
+    "zh_CN": "排除根或父链不能穿过 link/junction。",
+    "source": "排除根或父链不能穿过 link/junction。"
+  },
+  "project_layout.an_incomplete_capture_cannot_report_a_complete_evaluation": {
+    "en": "An incomplete capture cannot report a complete evaluation.",
+    "zh_CN": "不完整捕获不能声明 complete 求值状态。",
+    "source": "不完整捕获不能声明 complete 求值状态。"
+  },
+  "project_layout.an_observed_graph_must_have_exactly_one_inventory": {
+    "en": "An observed graph must have exactly one inventory boundary.",
+    "zh_CN": "已观察 graph 必须恰有一条库存 boundary。",
+    "source": "已观察 graph 必须恰有一条库存 boundary。"
+  },
+  "project_layout.analysis.evaluation_cancelled": {
+    "en": "Analysis partially complete. Evaluation was canceled, so unfinished conclusions remain UNKNOWN.",
+    "zh_CN": "分析部分完成：评估过程已取消；未完成的结论保持 UNKNOWN。"
+  },
+  "project_layout.analysis.invalid_capability_fields": {
+    "en": "Analysis capabilities must contain exactly the required fields.",
+    "zh_CN": "analysis capabilities 字段必须精确闭合。",
+    "source": "analysis capabilities 字段必须精确闭合。"
+  },
+  "project_layout.analysis.inventory_incomplete": {
+    "en": "Analysis partially complete. The project inventory is incomplete, so unobserved items remain UNKNOWN.",
+    "zh_CN": "分析部分完成：项目库存输入不完整；未观察到的内容保持 UNKNOWN。"
+  },
+  "project_layout.analysis_capabilities_must_be_a_dictionary": {
+    "en": "Analysis capabilities must be a Dictionary.",
+    "zh_CN": "analysis capabilities 必须是 Dictionary。",
+    "source": "analysis capabilities 必须是 Dictionary。"
+  },
+  "project_layout.analysis_complete_files_directories_errors_warnings": {
+    "en": "Analysis complete: %d files, %d directories, %d errors, %d warnings.",
+    "zh_CN": "分析完成：%d 个文件，%d 个目录，%d 个错误，%d 个警告。"
+  },
+  "project_layout.analysis_counts_must_be_nonnegative_integers": {
+    "en": "Analysis counts must be nonnegative integers.",
+    "zh_CN": "analysis count 必须是非负整数。",
+    "source": "analysis count 必须是非负整数。"
+  },
+  "project_layout.analysis_directory_count_differs_from_the_graph": {
+    "en": "Analysis directory_count differs from the graph.",
+    "zh_CN": "analysis directory_count 与 graph 不一致。",
+    "source": "analysis directory_count 与 graph 不一致。"
+  },
+  "project_layout.analysis_effects_must_be_a_dictionary": {
+    "en": "Analysis effects must be a Dictionary.",
+    "zh_CN": "analysis effects 必须是 Dictionary。",
+    "source": "analysis effects 必须是 Dictionary。"
+  },
+  "project_layout.analysis_effects_must_declare_exactly_writes_project_false": {
+    "en": "Analysis effects must declare exactly writes_project=false.",
+    "zh_CN": "analysis effects 必须精确声明 writes_project=false。",
+    "source": "analysis effects 必须精确声明 writes_project=false。"
+  },
+  "project_layout.analysis_error_count_must_be_a_nonnegative_integer": {
+    "en": "Analysis error_count must be a nonnegative integer.",
+    "zh_CN": "analysis error_count 必须是非负整数。",
+    "source": "analysis error_count 必须是非负整数。"
+  },
+  "project_layout.analysis_file_count_differs_from_the_graph": {
+    "en": "Analysis file_count differs from the graph.",
+    "zh_CN": "analysis file_count 与 graph 不一致。",
+    "source": "analysis file_count 与 graph 不一致。"
+  },
+  "project_layout.analysis_findings_and_issues_must_be_arrays": {
+    "en": "Analysis findings and issues must be Arrays.",
+    "zh_CN": "analysis findings 与 issues 必须是 Array。",
+    "source": "analysis findings 与 issues 必须是 Array。"
+  },
+  "project_layout.analysis_findings_and_issues_must_have_the_same": {
+    "en": "Analysis findings and issues must have the same contents.",
+    "zh_CN": "analysis findings 必须与 issues 内容一致。",
+    "source": "analysis findings 必须与 issues 内容一致。"
+  },
+  "project_layout.analysis_graph_must_be_a_dictionary": {
+    "en": "analysis graph must be a Dictionary.",
+    "zh_CN": "analysis graph 必须是 Dictionary。",
+    "source": "analysis graph 必须是 Dictionary。"
+  },
+  "project_layout.analysis_input_complete_must_match_graph_complete": {
+    "en": "Analysis input_complete must match graph.complete.",
+    "zh_CN": "analysis input_complete 必须与 graph.complete 一致。",
+    "source": "analysis input_complete 必须与 graph.complete 一致。"
+  },
+  "project_layout.analysis_input_digest_does_not_match_the_scope": {
+    "en": "Analysis input_digest does not match the scope and sorted inventory.",
+    "zh_CN": "analysis input_digest 未绑定 scope 与排序库存。",
+    "source": "analysis input_digest 未绑定 scope 与排序库存。"
+  },
+  "project_layout.analysis_is_incomplete_no_plan_was_generated_because": {
+    "en": "Analysis is incomplete. No plan was generated because some findings remain UNKNOWN.",
+    "zh_CN": "分析不完整；为避免把 UNKNOWN 当事实，本次没有生成计划。"
+  },
+  "project_layout.analysis_partially_complete_see_evaluation_status_and_the": {
+    "en": "Analysis partially complete. See evaluation_status and the structured results.",
+    "zh_CN": "分析部分完成；请查看 evaluation_status 和结构化结果。"
+  },
+  "project_layout.analysis_partially_complete_the_finding_limit_was_reached": {
+    "en": "Analysis partially complete. The finding limit was reached. The report contains only the retained results.",
+    "zh_CN": "分析部分完成：已达到 finding 数量上限；报告仅保留有界结果。"
+  },
+  "project_layout.analysis_partially_complete_the_work_limit_was_reached": {
+    "en": "Analysis partially complete. The work limit was reached, so unfinished conclusions remain UNKNOWN.",
+    "zh_CN": "分析部分完成：已达到工作量上限；未完成的结论保持 UNKNOWN。"
+  },
+  "project_layout.analysis_profile_id_must_be_a_string": {
+    "en": "Analysis profile_id must be a String.",
+    "zh_CN": "analysis profile_id 必须是 String。",
+    "source": "analysis profile_id 必须是 String。"
+  },
+  "project_layout.analysis_root_path_must_be_a_canonical_res": {
+    "en": "analysis root_path must be a canonical res:// path or an absolute local root.",
+    "zh_CN": "analysis root_path 必须是规范 res:// 或绝对本地根。",
+    "source": "analysis root_path 必须是规范 res:// 或绝对本地根。"
+  },
+  "project_layout.analysis_success_must_depend_only_on_error_count": {
+    "en": "Analysis success must depend only on error_count.",
+    "zh_CN": "analysis success 必须仅由 error_count 决定。",
+    "source": "analysis success 必须仅由 error_count 决定。"
+  },
+  "project_layout.background_analysis_canceled": {
+    "en": "Background analysis canceled.",
+    "zh_CN": "后台分析已取消。"
+  },
+  "project_layout.background_analysis_could_not_produce_a_result_that": {
+    "en": "Background analysis could not produce a result that satisfies the contract.",
+    "zh_CN": "后台分析未能形成可信的闭合结果。",
+    "source": "后台分析未能形成可信的闭合结果。"
+  },
+  "project_layout.background_analysis_failed": {
+    "en": "Background analysis failed.",
+    "zh_CN": "后台分析失败。"
+  },
+  "project_layout.background_analysis_failed_see_the_structured_diagnostics": {
+    "en": "Background analysis failed. See the structured diagnostics.",
+    "zh_CN": "后台分析失败；请查看结构化诊断。"
+  },
+  "project_layout.background_impact_analysis_did_not_return_a_data": {
+    "en": "Background impact analysis did not return a data-only result that satisfies the contract.",
+    "zh_CN": "后台影响分析未返回闭合 data-only 结果。",
+    "source": "后台影响分析未返回闭合 data-only 结果。"
+  },
+  "project_layout.background_planning_could_not_produce_a_result_that": {
+    "en": "Background planning could not produce a result that satisfies the contract.",
+    "zh_CN": "后台规划未能形成可信的闭合结果。",
+    "source": "后台规划未能形成可信的闭合结果。"
+  },
+  "project_layout.background_planning_did_not_return_a_bounded_data": {
+    "en": "Background planning did not return a bounded, data-only Dictionary.",
+    "zh_CN": "后台规划未返回有界 data-only Dictionary。",
+    "source": "后台规划未返回有界 data-only Dictionary。"
+  },
+  "project_layout.background_planning_options_must_be_a_bounded_data": {
+    "en": "Background planning options must be a bounded, data-only Dictionary.",
+    "zh_CN": "后台规划选项必须是有界 data-only Dictionary。",
+    "source": "后台规划选项必须是有界 data-only Dictionary。"
+  },
+  "project_layout.cancel_the_active_capture_or_background_analysis": {
+    "en": "Cancel the active capture or background analysis.",
+    "zh_CN": "取消当前捕获或后台分析。"
+  },
+  "project_layout.cancellation_requested_stopping_the_background_analysis": {
+    "en": "Cancellation requested. Stopping the background analysis…",
+    "zh_CN": "已请求取消后台分析，正在安全停止……"
+  },
+  "project_layout.capture_scope_must_be_a_dictionary": {
+    "en": "capture_scope must be a dictionary.",
+    "zh_CN": "capture_scope 必须是字典。",
+    "source": "capture_scope 必须是字典。"
+  },
+  "project_layout.capture_scope_root_path_is_not_a_canonical": {
+    "en": "capture_scope.root_path is not a canonical logical directory.",
+    "zh_CN": "capture_scope.root_path 不是规范逻辑容器。",
+    "source": "capture_scope.root_path 不是规范逻辑容器。"
+  },
+  "project_layout.capture_scope_root_path_must_identify_a_logical": {
+    "en": "capture_scope.root_path must identify a logical res:// directory.",
+    "zh_CN": "capture_scope.root_path 必须是逻辑 res:// 容器。",
+    "source": "capture_scope.root_path 必须是逻辑 res:// 容器。"
+  },
+  "project_layout.capture_status_does_not_match_complete": {
+    "en": "capture_status does not match complete.",
+    "zh_CN": "capture_status 与 complete 不一致。",
+    "source": "capture_status 与 complete 不一致。"
+  },
+  "project_layout.capture_status_must_be_a_string": {
+    "en": "capture_status must be a string.",
+    "zh_CN": "capture_status 必须是字符串。",
+    "source": "capture_status 必须是字符串。"
+  },
+  "project_layout.capture_the_inventory_in_batches_and_run_a": {
+    "en": "Capture the inventory in batches and run a read-only analysis in the background.",
+    "zh_CN": "分批捕获库存并在后台生成只读分析。"
+  },
+  "project_layout.change_contains_an_unsupported_field": {
+    "en": "change contains an unsupported field.",
+    "zh_CN": "change 包含不受支持的字段。",
+    "source": "change 包含不受支持的字段。"
+  },
+  "project_layout.change_kind_must_be_delete_move_or_rename": {
+    "en": "change.kind must be delete or move.",
+    "zh_CN": "change.kind 必须是 delete 或 move。",
+    "source": "change.kind 必须是 delete 或 move。"
+  },
+  "project_layout.check_which_code_uses_how_the_path_is": {
+    "en": "Check which code uses %s, how the path is generated, and where it is shipped.",
+    "zh_CN": "检查路径 %s 的真实消费者、生成来源和发布范围。",
+    "source": "检查路径 %s 的真实消费者、生成来源和发布范围。"
+  },
+  "project_layout.choose_an_optional_profile_then_click_scan_project": {
+    "en": "Choose an optional profile, then click Scan project to start.",
+    "zh_CN": "选择可选 profile 后点击“扫描项目”。页面不会自动扫描。"
+  },
+  "project_layout.compilation.binding_invalid": {
+    "en": "Successful compilation must bind the canonical contract, content digest, and analyzer registry.",
+    "zh_CN": "成功 compilation 必须绑定 canonical contract、内容摘要与 Analyzer registry。",
+    "source": "成功 compilation 必须绑定 canonical contract、内容摘要与 Analyzer registry。"
+  },
+  "project_layout.compilation.normalized_profile_invalid": {
+    "en": "Successful compilation returned an invalid normalized profile.",
+    "zh_CN": "成功 compilation 的 normalized profile 无效。",
+    "source": "成功 compilation 的 normalized profile 无效。"
+  },
+  "project_layout.compilation_capabilities_are_not_bound_to_a_supported": {
+    "en": "Compilation capabilities are not bound to a supported executor registry.",
+    "zh_CN": "compilation capabilities 未绑定受支持 executor registry。",
+    "source": "compilation capabilities 未绑定受支持 executor registry。"
+  },
+  "project_layout.compilation_capabilities_are_not_bound_to_the_analyzer": {
+    "en": "Compilation capabilities are not bound to the analyzer registry.",
+    "zh_CN": "compilation capabilities 未绑定 Analyzer registry。",
+    "source": "compilation capabilities 未绑定 Analyzer registry。"
+  },
+  "project_layout.compilation_is_not_a_bounded_data_only_value": {
+    "en": "compilation is not a bounded, data-only value.",
+    "zh_CN": "compilation 不是有界 data-only 值。",
+    "source": "compilation 不是有界 data-only 值。"
+  },
+  "project_layout.compilation_success_does_not_match_the_diagnostic_counts": {
+    "en": "Compilation success does not match the diagnostic counts.",
+    "zh_CN": "compilation success 与诊断计数不一致。",
+    "source": "compilation success 与诊断计数不一致。"
+  },
+  "project_layout.copy_report": {
+    "en": "Copy Report",
+    "zh_CN": "复制报告"
+  },
+  "project_layout.copy_the_current_structured_report_to_the_clipboard": {
+    "en": "Copy the current structured report to the clipboard without writing project files.",
+    "zh_CN": "把当前 data-only 报告复制到剪贴板，不写入项目。"
+  },
+  "project_layout.could_not_compile_a_project_layout_profile_regular": {
+    "en": "Could not compile a project layout profile regular expression.",
+    "zh_CN": "项目结构 profile 正则无法编译。",
+    "source": "项目结构 profile 正则无法编译。"
+  },
+  "project_layout.could_not_compile_the_feature_id_regular_expression": {
+    "en": "Could not compile the feature ID regular expression.",
+    "zh_CN": "Feature ID 正则无法编译。",
+    "source": "Feature ID 正则无法编译。"
+  },
+  "project_layout.could_not_compile_the_path_naming_regular_expression": {
+    "en": "Could not compile the path naming regular expression.",
+    "zh_CN": "路径命名规则正则无法编译。",
+    "source": "路径命名规则正则无法编译。"
+  },
+  "project_layout.could_not_enumerate_a_directory_layout_validity_could": {
+    "en": "Could not enumerate a directory. Layout validity could not be established.",
+    "zh_CN": "目录无法枚举，无法证明项目结构有效。",
+    "source": "目录无法枚举，无法证明项目结构有效。"
+  },
+  "project_layout.could_not_enumerate_the_directory": {
+    "en": "Could not enumerate the directory.",
+    "zh_CN": "目录无法枚举。",
+    "source": "目录无法枚举。"
+  },
+  "project_layout.could_not_open_the_directory": {
+    "en": "Could not open the directory.",
+    "zh_CN": "目录无法打开。",
+    "source": "目录无法打开。"
+  },
+  "project_layout.could_not_open_the_profile_file_for_reading": {
+    "en": "Could not open the profile file for reading.",
+    "zh_CN": "Profile 文件无法只读打开。",
+    "source": "Profile 文件无法只读打开。"
+  },
+  "project_layout.could_not_read_the_example_profile": {
+    "en": "Could not read the example profile.",
+    "zh_CN": "示例 profile 无法读取。"
+  },
+  "project_layout.could_not_read_the_project_layout_profile": {
+    "en": "Could not read the project layout profile.",
+    "zh_CN": "项目结构 profile 读取失败。",
+    "source": "项目结构 profile 读取失败。"
+  },
+  "project_layout.could_not_read_the_project_layout_profile_contract": {
+    "en": "Could not read the project layout profile contract within the configured limit.",
+    "zh_CN": "项目结构 profile contract 无法在读取边界内取得。",
+    "source": "项目结构 profile contract 无法在读取边界内取得。"
+  },
+  "project_layout.could_not_scan_a_directory_layout_validity_could": {
+    "en": "Could not scan a directory. Layout validity could not be established.",
+    "zh_CN": "目录无法扫描，无法证明项目结构有效。",
+    "source": "目录无法扫描，无法证明项目结构有效。"
+  },
+  "project_layout.could_not_start_capturing_the_project_inventory": {
+    "en": "Could not start capturing the project inventory.",
+    "zh_CN": "无法开始项目库存捕获。"
+  },
+  "project_layout.could_not_start_the_background_analysis": {
+    "en": "Could not start the background analysis: %s.",
+    "zh_CN": "后台分析无法启动：%s。"
+  },
+  "project_layout.could_not_start_the_background_query": {
+    "en": "Could not start the background query: %s.",
+    "zh_CN": "后台查询无法启动：%s。"
+  },
+  "project_layout.delete": {
+    "en": "Delete",
+    "zh_CN": "删除"
+  },
+  "project_layout.dependency_capture.unavailable": {
+    "en": "Resource dependency capture is unavailable, stale, or incomplete. The report covers only evidence obtained.",
+    "zh_CN": "资源依赖捕获不可用、过期或不完整；报告只解释已取得的证据。",
+    "source": "资源依赖捕获不可用、过期或不完整；报告只解释已取得的证据。"
+  },
+  "project_layout.dependency_declarations_must_meet_the_path_ownership_and": {
+    "en": "Dependency declarations must meet the path, ownership, and source file limit requirements.",
+    "zh_CN": "依赖声明必须符合路径、所有权和源文件预算契约。",
+    "source": "依赖声明必须符合路径、所有权和源文件预算契约。"
+  },
+  "project_layout.dependency_evidence_does_not_meet_the_contract_for": {
+    "en": "Dependency evidence does not meet the contract for structure, scope binding, digest, or work limits.",
+    "zh_CN": "依赖证据的结构、范围绑定、摘要或预算不符合契约。",
+    "source": "依赖证据的结构、范围绑定、摘要或预算不符合契约。"
+  },
+  "project_layout.dependency_evidence_is_inconsistent_with_the_scope_digest": {
+    "en": "Dependency evidence is inconsistent with the scope, digest, or derived results.",
+    "zh_CN": "依赖证据与范围、摘要或推导结果不一致。",
+    "source": "依赖证据与范围、摘要或推导结果不一致。"
+  },
+  "project_layout.dependency_evidence_must_be_a_plain_data_dictionary": {
+    "en": "Dependency evidence must be a plain-data dictionary.",
+    "zh_CN": "依赖证据必须为纯数据字典。",
+    "source": "依赖证据必须为纯数据字典。"
+  },
+  "project_layout.destination_path_relative_to_the_project_move_or": {
+    "en": "Destination path relative to the project (move or rename)",
+    "zh_CN": "目标项目相对路径（移动/重命名）"
+  },
+  "project_layout.discarded_the_stale_background_result_you_can_start": {
+    "en": "Discarded the stale background result. You can start a new scan.",
+    "zh_CN": "已安全丢弃过期后台结果；可以开始新的扫描。"
+  },
+  "project_layout.dock.project_layout.label": {
+    "en": "GF Project Layout",
+    "zh_CN": "GF 项目结构"
+  },
+  "project_layout.dock.project_layout.short_label": {
+    "en": "Layout",
+    "zh_CN": "结构"
+  },
+  "project_layout.each_compilation_issue_must_be_a_dictionary": {
+    "en": "Each compilation issue must be a Dictionary.",
+    "zh_CN": "compilation issue 必须是 Dictionary。",
+    "source": "compilation issue 必须是 Dictionary。"
+  },
+  "project_layout.each_compilation_issue_must_match_the_required_fields": {
+    "en": "Each compilation issue must match the required fields and types.",
+    "zh_CN": "compilation issue 字段必须精确闭合且类型正确。",
+    "source": "compilation issue 字段必须精确闭合且类型正确。"
+  },
+  "project_layout.each_contains_edge_must_reference_exactly_the_child": {
+    "en": "Each contains edge must reference exactly the child node's inventory evidence.",
+    "zh_CN": "contains edge 必须精确引用子节点库存 evidence。",
+    "source": "contains edge 必须精确引用子节点库存 evidence。"
+  },
+  "project_layout.each_entry_in_the_profile_s_rules_must": {
+    "en": "Each entry in the profile's rules must be a Dictionary.",
+    "zh_CN": "项目结构 profile rules 条目必须是 Dictionary。",
+    "source": "项目结构 profile rules 条目必须是 Dictionary。"
+  },
+  "project_layout.each_entry_in_the_profile_s_zones_must": {
+    "en": "Each entry in the profile's zones must be a Dictionary.",
+    "zh_CN": "项目结构 profile zones 条目必须是 Dictionary。",
+    "source": "项目结构 profile zones 条目必须是 Dictionary。"
+  },
+  "project_layout.each_excluded_roots_entry_must_be_a_dictionary": {
+    "en": "Each excluded_roots entry must be a dictionary containing exactly the required fields.",
+    "zh_CN": "excluded_roots 条目必须是闭合字典。",
+    "source": "excluded_roots 条目必须是闭合字典。"
+  },
+  "project_layout.each_finding_must_be_a_dictionary": {
+    "en": "Each finding must be a Dictionary.",
+    "zh_CN": "finding 必须是 Dictionary。",
+    "source": "finding 必须是 Dictionary。"
+  },
+  "project_layout.each_finding_must_contain_exactly_the_required_fields": {
+    "en": "Each finding must contain exactly the required fields.",
+    "zh_CN": "finding 字段必须精确闭合。",
+    "source": "finding 字段必须精确闭合。"
+  },
+  "project_layout.each_graph_edge_must_be_a_dictionary": {
+    "en": "Each graph edge must be a Dictionary.",
+    "zh_CN": "graph edge 必须是 Dictionary。",
+    "source": "graph edge 必须是 Dictionary。"
+  },
+  "project_layout.each_graph_edge_must_contain_exactly_the_required": {
+    "en": "Each graph edge must contain exactly the required fields.",
+    "zh_CN": "graph edge 字段必须精确闭合。",
+    "source": "graph edge 字段必须精确闭合。"
+  },
+  "project_layout.each_graph_node_id_and_path_must_be": {
+    "en": "Each graph node ID and path must be unique.",
+    "zh_CN": "graph node ID 与路径必须唯一。",
+    "source": "graph node ID 与路径必须唯一。"
+  },
+  "project_layout.each_graph_node_must_be_a_dictionary": {
+    "en": "Each graph node must be a Dictionary.",
+    "zh_CN": "graph node 必须是 Dictionary。",
+    "source": "graph node 必须是 Dictionary。"
+  },
+  "project_layout.each_graph_node_must_contain_exactly_the_required": {
+    "en": "Each graph node must contain exactly the required fields.",
+    "zh_CN": "graph node 字段必须精确闭合。",
+    "source": "graph node 字段必须精确闭合。"
+  },
+  "project_layout.each_node_must_reference_exactly_its_own_inventory": {
+    "en": "Each node must reference exactly its own inventory evidence.",
+    "zh_CN": "node 必须精确引用自己的库存 evidence。",
+    "source": "node 必须精确引用自己的库存 evidence。"
+  },
+  "project_layout.each_non_root_node_must_have_exactly_one": {
+    "en": "Each non-root node must have exactly one contains edge from its canonical parent.",
+    "zh_CN": "每个非根节点必须恰有一条规范父 contains 边。",
+    "source": "每个非根节点必须恰有一条规范父 contains 边。"
+  },
+  "project_layout.each_rule_registry_entry_must_be_a_dictionary": {
+    "en": "Each rule_registry entry must be a Dictionary.",
+    "zh_CN": "rule_registry entry 必须是 Dictionary。",
+    "source": "rule_registry entry 必须是 Dictionary。"
+  },
+  "project_layout.each_rule_result_must_be_a_dictionary": {
+    "en": "Each rule result must be a Dictionary.",
+    "zh_CN": "rule result 必须是 Dictionary。",
+    "source": "rule result 必须是 Dictionary。"
+  },
+  "project_layout.each_rule_result_must_contain_exactly_the_required": {
+    "en": "Each rule result must contain exactly the required fields.",
+    "zh_CN": "rule result 字段必须精确闭合。",
+    "source": "rule result 字段必须精确闭合。"
+  },
+  "project_layout.each_scope_exclusion_prefix_must_be_a_canonical": {
+    "en": "Each scope exclusion prefix must be a canonical relative path.",
+    "zh_CN": "scope 排除前缀必须是规范相对路径。",
+    "source": "scope 排除前缀必须是规范相对路径。"
+  },
+  "project_layout.each_snapshot_issue_must_be_a_dictionary": {
+    "en": "Each snapshot issue must be a Dictionary.",
+    "zh_CN": "snapshot issue 必须是 Dictionary。",
+    "source": "snapshot issue 必须是 Dictionary。"
+  },
+  "project_layout.edge_ids_must_be_unique": {
+    "en": "Edge IDs must be unique.",
+    "zh_CN": "edge ID 必须唯一。",
+    "source": "edge ID 必须唯一。"
+  },
+  "project_layout.enter_a_project_relative_path_to_simulate_its": {
+    "en": "Enter a project-relative path to simulate its impact.",
+    "zh_CN": "输入项目相对路径后，可以模拟影响。"
+  },
+  "project_layout.evaluation_status_does_not_match_evaluation_complete": {
+    "en": "evaluation_status does not match evaluation_complete.",
+    "zh_CN": "evaluation_status 与 evaluation_complete 不一致。",
+    "source": "evaluation_status 与 evaluation_complete 不一致。"
+  },
+  "project_layout.every_exclusion_root_and_its_parents_must_be": {
+    "en": "Every exclusion root and its parents must be directories.",
+    "zh_CN": "排除根或父链必须是目录。",
+    "source": "排除根或父链必须是目录。"
+  },
+  "project_layout.evidence.unobserved_dependency": {
+    "en": "Dependency evidence contains an unobserved target or exceeds the project's declared limits.",
+    "zh_CN": "依赖证据存在未观察目标或超出项目声明预算。",
+    "source": "依赖证据存在未观察目标或超出项目声明预算。"
+  },
+  "project_layout.example.profile_contract_invalid": {
+    "en": "The example profile failed contract validation during compilation.",
+    "zh_CN": "示例 profile 无法通过闭合契约编译。"
+  },
+  "project_layout.exclusion_roots_overlap_repeat_or_cover_a_fixed": {
+    "en": "Exclusion roots overlap, repeat, or cover a fixed state root.",
+    "zh_CN": "排除根重复、重叠或覆盖固定状态根。",
+    "source": "排除根重复、重叠或覆盖固定状态根。"
+  },
+  "project_layout.feature_cohesive_example": {
+    "en": "Feature Cohesive example",
+    "zh_CN": "Feature Cohesive 示例"
+  },
+  "project_layout.feature_ids_may_contain_only_nonempty_strings": {
+    "en": "feature_ids may contain only nonempty strings.",
+    "zh_CN": "feature_ids 只能包含非空字符串。",
+    "source": "feature_ids 只能包含非空字符串。"
+  },
+  "project_layout.feature_ids_must_be_an_array_of_strings": {
+    "en": "feature_ids must be an array of strings.",
+    "zh_CN": "feature_ids 必须是字符串数组。",
+    "source": "feature_ids 必须是字符串数组。"
+  },
+  "project_layout.files_cannot_be_placed_directly_in_the_feature": {
+    "en": "Files cannot be placed directly in the feature module root: %s.",
+    "zh_CN": "Feature 模块根目录不应直接放置文件：%s。",
+    "source": "Feature 模块根目录不应直接放置文件：%s。"
+  },
+  "project_layout.finding_evidence_ids_must_be_strings": {
+    "en": "Finding evidence IDs must be strings.",
+    "zh_CN": "finding evidence ID 必须是字符串。",
+    "source": "finding evidence ID 必须是字符串。"
+  },
+  "project_layout.finding_evidence_references_must_be_unique_and_resolve": {
+    "en": "Finding evidence references must be unique and resolve to existing evidence.",
+    "zh_CN": "finding evidence 引用必须唯一且闭合。",
+    "source": "finding evidence 引用必须唯一且闭合。"
+  },
+  "project_layout.finding_id_must_not_be_empty": {
+    "en": "finding_id must not be empty.",
+    "zh_CN": "finding_id 不能为空。",
+    "source": "finding_id 不能为空。"
+  },
+  "project_layout.finding_severity_counts_differ_from_the_top_level": {
+    "en": "Finding severity counts differ from the top-level counts.",
+    "zh_CN": "finding severity count 与顶层计数不一致。",
+    "source": "finding severity count 与顶层计数不一致。"
+  },
+  "project_layout.findings_and_explanations": {
+    "en": "Findings and explanations",
+    "zh_CN": "问题与解释"
+  },
+  "project_layout.generate_a_read_only_impact_analysis_and_plan": {
+    "en": "Generate a read-only impact analysis and plan before changing the profile or project structure.",
+    "zh_CN": "在修改 profile 或项目结构前，先生成只读影响分析与计划。",
+    "source": "在修改 profile 或项目结构前，先生成只读影响分析与计划。"
+  },
+  "project_layout.gf_project_layout": {
+    "en": "GF Project Layout",
+    "zh_CN": "GF 项目结构"
+  },
+  "project_layout.graph_collection_fields_must_be_arrays": {
+    "en": "Graph collection fields must be Arrays.",
+    "zh_CN": "graph 集合字段必须是 Array。",
+    "source": "graph 集合字段必须是 Array。"
+  },
+  "project_layout.graph_complete_and_capture_status_are_inconsistent": {
+    "en": "Graph complete and capture_status are inconsistent.",
+    "zh_CN": "graph complete 与 capture_status 不一致。",
+    "source": "graph complete 与 capture_status 不一致。"
+  },
+  "project_layout.graph_evidence_ids_must_be_nonempty_and_unique": {
+    "en": "Graph evidence IDs must be nonempty and unique.",
+    "zh_CN": "graph evidence ID 必须非空且唯一。",
+    "source": "graph evidence ID 必须非空且唯一。"
+  },
+  "project_layout.graph_evidence_must_be_a_dictionary": {
+    "en": "Graph evidence must be a Dictionary.",
+    "zh_CN": "graph evidence 必须是 Dictionary。",
+    "source": "graph evidence 必须是 Dictionary。"
+  },
+  "project_layout.graph_evidence_must_consist_of_one_inventory_record": {
+    "en": "Graph evidence must consist of one inventory record per node and at most one boundary.",
+    "zh_CN": "graph evidence 必须由每节点一条库存证据和可选唯一 boundary 组成。",
+    "source": "graph evidence 必须由每节点一条库存证据和可选唯一 boundary 组成。"
+  },
+  "project_layout.graph_scope_must_be_a_dictionary": {
+    "en": "Graph scope must be a Dictionary.",
+    "zh_CN": "graph scope 必须是 Dictionary。",
+    "source": "graph scope 必须是 Dictionary。"
+  },
+  "project_layout.identify_potential_effects_and_blockers": {
+    "en": "Identify potential effects and blockers.",
+    "zh_CN": "只计算影响和 blocker。"
+  },
+  "project_layout.if_no_change_is_needed_retain_the_layout": {
+    "en": "If no change is needed, retain the layout or record an explicit exception in the profile.",
+    "zh_CN": "若无需调整，可保留现状或在 profile 中显式记录例外。",
+    "source": "若无需调整，可保留现状或在 profile 中显式记录例外。"
+  },
+  "project_layout.include_hidden_false_omits_hidden_source_paths_profile": {
+    "en": "include_hidden=false omits hidden source paths. Profile rules will not run.",
+    "zh_CN": "include_hidden=false 会遗漏隐藏源码路径；profile 规则不会执行。",
+    "source": "include_hidden=false 会遗漏隐藏源码路径；profile 规则不会执行。"
+  },
+  "project_layout.input_incomplete_is_only_valid_for_an_incomplete": {
+    "en": "input_incomplete is only valid for an incomplete inventory.",
+    "zh_CN": "input_incomplete 只能用于不完整库存。",
+    "source": "input_incomplete 只能用于不完整库存。"
+  },
+  "project_layout.internal_analysis_runtime_fields_must_match_the_required": {
+    "en": "Internal analysis runtime fields must match the required names and types.",
+    "zh_CN": "内部分析 runtime 字段必须精确闭合且类型正确。",
+    "source": "内部分析 runtime 字段必须精确闭合且类型正确。"
+  },
+  "project_layout.invalid_analysis_capability_value": {
+    "en": "Invalid analysis capability value.",
+    "zh_CN": "analysis capabilities 值无效。",
+    "source": "analysis capabilities 值无效。"
+  },
+  "project_layout.invalid_analysis_evaluation_status": {
+    "en": "Invalid analysis evaluation_status.",
+    "zh_CN": "analysis evaluation_status 无效。",
+    "source": "analysis evaluation_status 无效。"
+  },
+  "project_layout.invalid_analysis_schema_version_or_kind": {
+    "en": "Invalid analysis schema_version or kind.",
+    "zh_CN": "analysis schema_version 或 kind 无效。",
+    "source": "analysis schema_version 或 kind 无效。"
+  },
+  "project_layout.invalid_capture_scope_fields_or_version": {
+    "en": "Invalid capture_scope fields or version.",
+    "zh_CN": "capture_scope 字段或版本无效。",
+    "source": "capture_scope 字段或版本无效。"
+  },
+  "project_layout.invalid_compilation_contract_digest": {
+    "en": "Invalid compilation contract digest.",
+    "zh_CN": "compilation contract digest 无效。",
+    "source": "compilation contract digest 无效。"
+  },
+  "project_layout.invalid_compilation_contract_identity": {
+    "en": "Invalid compilation contract identity.",
+    "zh_CN": "compilation contract identity 无效。",
+    "source": "compilation contract identity 无效。"
+  },
+  "project_layout.invalid_compilation_issue_fields": {
+    "en": "Invalid compilation issue fields.",
+    "zh_CN": "compilation issue 字段无效。",
+    "source": "compilation issue 字段无效。"
+  },
+  "project_layout.invalid_compilation_issue_severity": {
+    "en": "Invalid compilation issue severity.",
+    "zh_CN": "compilation issue severity 无效。",
+    "source": "compilation issue severity 无效。"
+  },
+  "project_layout.invalid_excluded_roots_entry_fields": {
+    "en": "Invalid excluded_roots entry fields.",
+    "zh_CN": "excluded_roots 条目字段无效。",
+    "source": "excluded_roots 条目字段无效。"
+  },
+  "project_layout.invalid_finding_value": {
+    "en": "Invalid finding value.",
+    "zh_CN": "finding 值无效。",
+    "source": "finding 值无效。"
+  },
+  "project_layout.invalid_graph_capture_status": {
+    "en": "Invalid graph capture_status.",
+    "zh_CN": "graph capture_status 无效。",
+    "source": "graph capture_status 无效。"
+  },
+  "project_layout.invalid_graph_evidence_union_fields": {
+    "en": "Invalid graph evidence union fields.",
+    "zh_CN": "graph evidence union 字段无效。",
+    "source": "graph evidence union 字段无效。"
+  },
+  "project_layout.invalid_graph_identity_complete_flag_or_dependency_coverage": {
+    "en": "Invalid graph identity, complete flag, or dependency_coverage.",
+    "zh_CN": "graph 身份、complete 或 dependency_coverage 无效。",
+    "source": "graph 身份、complete 或 dependency_coverage 无效。"
+  },
+  "project_layout.invalid_graph_node_value": {
+    "en": "Invalid graph node value.",
+    "zh_CN": "graph node 值无效。",
+    "source": "graph node 值无效。"
+  },
+  "project_layout.invalid_internal_runtime_fields_or_cancellation_callback_in": {
+    "en": "Invalid internal runtime fields or cancellation callback in the Project Layout planner.",
+    "zh_CN": "Project Layout Planner 内部 runtime 字段或取消回调无效。",
+    "source": "Project Layout Planner 内部 runtime 字段或取消回调无效。"
+  },
+  "project_layout.invalid_project_layout_snapshot_kind": {
+    "en": "Invalid project layout snapshot kind.",
+    "zh_CN": "项目结构 snapshot kind 无效。",
+    "source": "项目结构 snapshot kind 无效。"
+  },
+  "project_layout.invalid_project_source_scope_identity": {
+    "en": "Invalid project_source scope identity.",
+    "zh_CN": "project_source scope 身份无效。",
+    "source": "project_source scope 身份无效。"
+  },
+  "project_layout.invalid_root_scope_or_authority_in_graph_evidence": {
+    "en": "Invalid root, scope, or authority in graph evidence.",
+    "zh_CN": "graph evidence 的 root、scope 或 authority 无效。",
+    "source": "graph evidence 的 root、scope 或 authority 无效。"
+  },
+  "project_layout.invalid_rule_registry_handler": {
+    "en": "Invalid rule_registry handler.",
+    "zh_CN": "rule_registry handler 无效。",
+    "source": "rule_registry handler 无效。"
+  },
+  "project_layout.invalid_rule_result_value": {
+    "en": "Invalid rule result value.",
+    "zh_CN": "rule result 值无效。",
+    "source": "rule result 值无效。"
+  },
+  "project_layout.invalid_scope_declaration_source_mapping_or_digest": {
+    "en": "Invalid scope declaration, source mapping, or digest.",
+    "zh_CN": "scope 声明、来源映射或摘要无效。",
+    "source": "scope 声明、来源映射或摘要无效。"
+  },
+  "project_layout.invalid_type_for_a_boolean_analysis_field": {
+    "en": "Invalid type for a boolean analysis field.",
+    "zh_CN": "analysis bool 字段类型无效。",
+    "source": "analysis bool 字段类型无效。"
+  },
+  "project_layout.invalid_type_for_a_top_level_compilation_field": {
+    "en": "Invalid type for a top-level compilation field.",
+    "zh_CN": "compilation 顶层字段类型无效。",
+    "source": "compilation 顶层字段类型无效。"
+  },
+  "project_layout.inventory.invalid_options": {
+    "en": "Inventory capture options contain unexpected fields or invalid types.",
+    "zh_CN": "库存捕获选项未通过闭合字段与类型准入。",
+    "source": "库存捕获选项未通过闭合字段与类型准入。"
+  },
+  "project_layout.inventory_can_establish_complete_coverage_of_the_declared": {
+    "en": "Inventory can establish complete coverage of the declared project_source only when it includes hidden paths and matches the accepted declaration, source mapping, and protected roots.",
+    "zh_CN": "只有包含隐藏路径并匹配已准入声明、来源映射与保护根的库存才能证明 declared project_source 完整。",
+    "source": "只有包含隐藏路径并匹配已准入声明、来源映射与保护根的库存才能证明 declared project_source 完整。"
+  },
+  "project_layout.inventory_capture_is_unavailable": {
+    "en": "Inventory capture is unavailable.",
+    "zh_CN": "库存捕获器不可用。"
+  },
+  "project_layout.inventory_capture_will_not_open_a_directory_reached": {
+    "en": "Inventory capture will not open a directory reached through a symbolic link or junction.",
+    "zh_CN": "项目库存不会打开穿过符号链接或目录联接的目录。",
+    "source": "项目库存不会打开穿过符号链接或目录联接的目录。"
+  },
+  "project_layout.inventory_evidence_is_not_bound_to_an_observed": {
+    "en": "Inventory evidence is not bound to an observed node.",
+    "zh_CN": "库存 evidence 未绑定已观察节点。",
+    "source": "库存 evidence 未绑定已观察节点。"
+  },
+  "project_layout.inventory_frozen_analyzing_in_the_background": {
+    "en": "Inventory frozen. Analyzing in the background…",
+    "zh_CN": "库存已冻结，正在后台分析……"
+  },
+  "project_layout.more_findings_are_not_shown": {
+    "en": "… %d more findings are not shown",
+    "zh_CN": "… 另有 %d 条 finding 未在列表中展开"
+  },
+  "project_layout.move": {
+    "en": "Move or rename",
+    "zh_CN": "移动或重命名"
+  },
+  "project_layout.must_be_a_bool": {
+    "en": "%s must be a bool.",
+    "zh_CN": "%s 必须是 bool。",
+    "source": "%s 必须是 bool。"
+  },
+  "project_layout.n_report_truncated_characters_total": {
+    "en": "%s\n… (report truncated; %d characters total)",
+    "zh_CN": "%s\n…（报告显示已截断，共 %d 字符）"
+  },
+  "project_layout.no_profile_selected_only_observations_are_available": {
+    "en": "No profile selected. Only observations are available.",
+    "zh_CN": "未选择 profile；当前只有观察结果。"
+  },
+  "project_layout.none_observe_only": {
+    "en": "None (observe only)",
+    "zh_CN": "无（只观察）"
+  },
+  "project_layout.none_of_the_declared_paths_exist": {
+    "en": "None of the declared paths exist.",
+    "zh_CN": "声明的路径均不存在。",
+    "source": "声明的路径均不存在。"
+  },
+  "project_layout.numeric_values_in_the_frozen_inventory_must_be": {
+    "en": "Numeric values in the frozen inventory must be safe, exact integers.",
+    "zh_CN": "冻结库存的数值必须为安全精确整数。",
+    "source": "冻结库存的数值必须为安全精确整数。"
+  },
+  "project_layout.operation_scope_contains_unknown_fields": {
+    "en": "operation_scope contains unknown fields.",
+    "zh_CN": "operation_scope 包含未知字段。",
+    "source": "operation_scope 包含未知字段。"
+  },
+  "project_layout.operation_scope_declares_a_zone_field_absent_from": {
+    "en": "operation_scope declares a zone field absent from the contract.",
+    "zh_CN": "operation_scope 声明了 contract 未定义的 zone 字段。",
+    "source": "operation_scope 声明了 contract 未定义的 zone 字段。"
+  },
+  "project_layout.operation_scope_lacks_a_valid_executor_operation_or": {
+    "en": "operation_scope lacks a valid executor, operation, or unsupported-field policy.",
+    "zh_CN": "operation_scope 缺少有效 executor、operation 或 unsupported policy。",
+    "source": "operation_scope 缺少有效 executor、operation 或 unsupported policy。"
+  },
+  "project_layout.operation_scope_rule_registry_must_be_a_dictionary": {
+    "en": "operation_scope rule_registry must be a Dictionary.",
+    "zh_CN": "operation_scope rule_registry 必须是 Dictionary。",
+    "source": "operation_scope rule_registry 必须是 Dictionary。"
+  },
+  "project_layout.operation_scope_zone_executed_fields_must_be_an": {
+    "en": "operation_scope zone_executed_fields must be an array of strings.",
+    "zh_CN": "operation_scope zone_executed_fields 必须是字符串数组。",
+    "source": "operation_scope zone_executed_fields 必须是字符串数组。"
+  },
+  "project_layout.options_capture_scope_differs_from_the_profile_declaration": {
+    "en": "options.capture_scope differs from the profile declaration.",
+    "zh_CN": "options.capture_scope 与 Profile 声明不一致。",
+    "source": "options.capture_scope 与 Profile 声明不一致。"
+  },
+  "project_layout.overview": {
+    "en": "Overview",
+    "zh_CN": "总览"
+  },
+  "project_layout.preparing_the_finding_explanation_in_the_background": {
+    "en": "Preparing the finding explanation in the background…",
+    "zh_CN": "正在后台生成 finding 解释……"
+  },
+  "project_layout.profile": {
+    "en": "Profile",
+    "zh_CN": "配置方案"
+  },
+  "project_layout.profile_json_exceeds_the_1_mib_limit": {
+    "en": "Profile JSON exceeds the 1 MiB limit.",
+    "zh_CN": "Profile JSON 超过 1 MiB 字节预算。",
+    "source": "Profile JSON 超过 1 MiB 字节预算。"
+  },
+  "project_layout.profile_source_path_must_be_a_source_path": {
+    "en": "profile_source_path must be a source path.",
+    "zh_CN": "profile_source_path 必须是来源路径。",
+    "source": "profile_source_path 必须是来源路径。"
+  },
+  "project_layout.profiles.duplicates": {
+    "en": "The project layout profile collection contains duplicates. The compiler keeps the first occurrence.",
+    "zh_CN": "项目结构 profile 集合包含重复值；compiler 保留首次出现项。",
+    "source": "项目结构 profile 集合包含重复值；compiler 保留首次出现项。"
+  },
+  "project_layout.profiles.invalid_contract_json": {
+    "en": "The project layout profile contract is not a valid, bounded JSON Dictionary: %s",
+    "zh_CN": "项目结构 profile contract 不是有效的有界 JSON Dictionary：%s",
+    "source": "项目结构 profile contract 不是有效的有界 JSON Dictionary：%s"
+  },
+  "project_layout.profiles.invalid_contract_structure": {
+    "en": "The project layout profile contract has an invalid structure or descriptor.",
+    "zh_CN": "项目结构 profile contract 结构或描述符无效。",
+    "source": "项目结构 profile contract 结构或描述符无效。"
+  },
+  "project_layout.profiles.invalid_project_path": {
+    "en": "The project layout profile path must be a canonical file path under res://.",
+    "zh_CN": "项目结构 profile 路径必须是规范 res:// 文件路径。",
+    "source": "项目结构 profile 路径必须是规范 res:// 文件路径。"
+  },
+  "project_layout.profiles_supply_optional_policies_projects_can_use_their": {
+    "en": "Profiles supply optional policies. Projects can use their own directory layouts.",
+    "zh_CN": "Profile 是可选策略，不会强迫项目采用统一目录模板。"
+  },
+  "project_layout.project_inventory_capture_canceled": {
+    "en": "Project inventory capture canceled.",
+    "zh_CN": "项目库存捕获已取消。"
+  },
+  "project_layout.project_inventory_capture_failed": {
+    "en": "Project inventory capture failed.",
+    "zh_CN": "项目库存捕获失败。"
+  },
+  "project_layout.project_layout_analysis_contract_validation_was_stopped_at": {
+    "en": "Project Layout analysis contract validation was stopped at a checkpoint.",
+    "zh_CN": "Project Layout analysis contract 验证已协作式中止。",
+    "source": "Project Layout analysis contract 验证已协作式中止。"
+  },
+  "project_layout.project_layout_analysis_input_contains_unexpected_fields_or": {
+    "en": "Project layout analysis input contains unexpected fields or invalid types.",
+    "zh_CN": "项目结构分析输入未通过闭合字段与类型准入。",
+    "source": "项目结构分析输入未通过闭合字段与类型准入。"
+  },
+  "project_layout.project_layout_analysis_reached_its_work_limit_results": {
+    "en": "Project layout analysis reached its work limit. Results are incomplete.",
+    "zh_CN": "项目结构分析达到工作量上限；结果保持不完整。",
+    "source": "项目结构分析达到工作量上限；结果保持不完整。"
+  },
+  "project_layout.project_layout_analysis_reached_the_finding_limit_results": {
+    "en": "Project layout analysis reached the finding limit. Results are incomplete.",
+    "zh_CN": "项目结构分析达到 finding 数量上限；结果保持不完整。",
+    "source": "项目结构分析达到 finding 数量上限；结果保持不完整。"
+  },
+  "project_layout.project_layout_analysis_stopped_in_response_to_cancellation": {
+    "en": "Project layout analysis stopped in response to cancellation.",
+    "zh_CN": "项目结构分析已按取消请求安全停止。",
+    "source": "项目结构分析已按取消请求安全停止。"
+  },
+  "project_layout.project_layout_explains_the_current_project_structure_it": {
+    "en": "Project Layout explains the current project structure. It never creates or reorganizes directories.",
+    "zh_CN": "Project Layout 只解释当前项目；没有 Apply，也不会自动创建或整理目录。"
+  },
+  "project_layout.project_layout_explanation_stopped_at_a_checkpoint": {
+    "en": "Project Layout explanation stopped at a checkpoint.",
+    "zh_CN": "Project Layout explanation 已在协作式工作检查处停止。",
+    "source": "Project Layout explanation 已在协作式工作检查处停止。"
+  },
+  "project_layout.project_layout_impact_analysis_stopped_at_a_checkpoint": {
+    "en": "Project Layout impact analysis stopped at a checkpoint.",
+    "zh_CN": "Project Layout impact 已在协作式工作检查处停止。",
+    "source": "Project Layout impact 已在协作式工作检查处停止。"
+  },
+  "project_layout.project_layout_input_exceeds_a_built_in_resource": {
+    "en": "Project layout input exceeds a built-in resource limit. Analysis did not start.",
+    "zh_CN": "项目结构分析输入超过固有资源边界；分析未开始。",
+    "source": "项目结构分析输入超过固有资源边界；分析未开始。"
+  },
+  "project_layout.project_layout_profile_compilation_failed": {
+    "en": "Project layout profile compilation failed.",
+    "zh_CN": "项目结构 profile 编译失败。",
+    "source": "项目结构 profile 编译失败。"
+  },
+  "project_layout.project_layout_scan_option_must_be_a_positive": {
+    "en": "Project layout scan option %s must be a positive integer.",
+    "zh_CN": "项目结构扫描选项 %s 必须是正整数。",
+    "source": "项目结构扫描选项 %s 必须是正整数。"
+  },
+  "project_layout.project_layout_snapshot_complete_must_be_a_bool": {
+    "en": "Project layout snapshot complete must be a bool.",
+    "zh_CN": "项目结构 snapshot complete 必须是 bool。",
+    "source": "项目结构 snapshot complete 必须是 bool。"
+  },
+  "project_layout.project_layout_snapshot_exceeds_the_limit_of_paths": {
+    "en": "Project layout snapshot %s exceeds the limit of %d paths.",
+    "zh_CN": "项目结构 snapshot %s 超过 %d 条路径上限。",
+    "source": "项目结构 snapshot %s 超过 %d 条路径上限。"
+  },
+  "project_layout.project_layout_snapshot_field_names_must_be_strings": {
+    "en": "Project layout snapshot field names must be strings.",
+    "zh_CN": "项目结构 snapshot 字段名必须是字符串。",
+    "source": "项目结构 snapshot 字段名必须是字符串。"
+  },
+  "project_layout.project_layout_snapshot_issues_must_be_an_array": {
+    "en": "Project layout snapshot issues must be an array.",
+    "zh_CN": "项目结构 snapshot issues 必须是数组。",
+    "source": "项目结构 snapshot issues 必须是数组。"
+  },
+  "project_layout.project_layout_snapshot_must_be_an_array_of": {
+    "en": "Project layout snapshot %s must be an array of strings.",
+    "zh_CN": "项目结构 snapshot %s 必须是字符串数组。",
+    "source": "项目结构 snapshot %s 必须是字符串数组。"
+  },
+  "project_layout.project_layout_snapshot_paths_must_be_canonical_project": {
+    "en": "Project layout snapshot paths must be canonical project-relative paths.",
+    "zh_CN": "项目结构 snapshot 路径必须是规范项目相对路径。",
+    "source": "项目结构 snapshot 路径必须是规范项目相对路径。"
+  },
+  "project_layout.project_layout_snapshot_paths_must_be_strings": {
+    "en": "Project layout snapshot paths must be strings.",
+    "zh_CN": "项目结构 snapshot 路径必须是字符串。",
+    "source": "项目结构 snapshot 路径必须是字符串。"
+  },
+  "project_layout.project_layout_snapshot_paths_must_be_unique": {
+    "en": "Project layout snapshot paths must be unique.",
+    "zh_CN": "项目结构 snapshot 路径不能重复。",
+    "source": "项目结构 snapshot 路径不能重复。"
+  },
+  "project_layout.project_layout_snapshot_root_path_must_be_a": {
+    "en": "Project layout snapshot root_path must be a canonical res:// path or an absolute local root.",
+    "zh_CN": "项目结构 snapshot root_path 必须是规范 res:// 或绝对本地根。",
+    "source": "项目结构 snapshot root_path 必须是规范 res:// 或绝对本地根。"
+  },
+  "project_layout.project_layout_snapshot_schema_version_must_be_2": {
+    "en": "Project layout snapshot schema_version must be 2.",
+    "zh_CN": "项目结构 snapshot schema_version 必须为 2。",
+    "source": "项目结构 snapshot schema_version 必须为 2。"
+  },
+  "project_layout.project_root_file_is_not_declared_in_the": {
+    "en": "Project root file is not declared in the profile: %s.",
+    "zh_CN": "项目根目录文件未被 profile 声明：%s。",
+    "source": "项目根目录文件未被 profile 声明：%s。"
+  },
+  "project_layout.project_source_scope_must_contain_exactly_the_required": {
+    "en": "project_source scope must contain exactly the required fields.",
+    "zh_CN": "project_source scope 字段必须精确闭合。",
+    "source": "project_source scope 字段必须精确闭合。"
+  },
+  "project_layout.read_failed": {
+    "en": "Read failed.",
+    "zh_CN": "读取失败。",
+    "source": "读取失败。"
+  },
+  "project_layout.read_only_plan": {
+    "en": "Read-only plan",
+    "zh_CN": "只读计划"
+  },
+  "project_layout.reading_inventory_files_directories": {
+    "en": "Reading inventory: %d files, %d directories.",
+    "zh_CN": "正在读取库存：%d 个文件，%d 个目录。"
+  },
+  "project_layout.reading_the_project_inventory_in_batches": {
+    "en": "Reading the project inventory in batches…",
+    "zh_CN": "正在分批读取项目库存……"
+  },
+  "project_layout.recorded_references_depend_on_this_path_review_how": {
+    "en": "Recorded references depend on this path. Review how they would be updated before moving or deleting it.",
+    "zh_CN": "已记录的引用依赖此路径；移动或删除前必须审查引用改写。",
+    "source": "已记录的引用依赖此路径；移动或删除前必须审查引用改写。"
+  },
+  "project_layout.report_copied_to_the_clipboard_no_project_files": {
+    "en": "Report copied to the clipboard. No project files were written.",
+    "zh_CN": "报告已复制到剪贴板；没有写入项目文件。"
+  },
+  "project_layout.request_canceled": {
+    "en": "Request canceled.",
+    "zh_CN": "当前请求已取消。"
+  },
+  "project_layout.request_canceled_you_can_start_a_new_scan": {
+    "en": "Request canceled. You can start a new scan.",
+    "zh_CN": "当前请求已取消；可以开始新的扫描。"
+  },
+  "project_layout.required_project_directory_missing": {
+    "en": "Required project directory missing: %s.",
+    "zh_CN": "项目结构缺少必需目录：%s。",
+    "source": "项目结构缺少必需目录：%s。"
+  },
+  "project_layout.required_roots_contains_an_invalid_or_duplicate_path": {
+    "en": "required_roots contains an invalid or duplicate path.",
+    "zh_CN": "required_roots 存在非法或重复路径。",
+    "source": "required_roots 存在非法或重复路径。"
+  },
+  "project_layout.required_roots_intersects_a_fixed_state_exclusion_root": {
+    "en": "required_roots intersects a fixed state exclusion root.",
+    "zh_CN": "required_roots 与固定状态排除根相交。",
+    "source": "required_roots 与固定状态排除根相交。"
+  },
+  "project_layout.required_roots_may_contain_literal_paths_only": {
+    "en": "required_roots may contain literal paths only.",
+    "zh_CN": "required_roots 只能包含 literal 路径。",
+    "source": "required_roots 只能包含 literal 路径。"
+  },
+  "project_layout.root_path_must_be_a_string": {
+    "en": "root_path must be a string.",
+    "zh_CN": "root_path 必须是字符串。",
+    "source": "root_path 必须是字符串。"
+  },
+  "project_layout.root_path_must_not_be_empty": {
+    "en": "root_path must not be empty.",
+    "zh_CN": "root_path 不能为空。",
+    "source": "root_path 不能为空。"
+  },
+  "project_layout.rule_coverage_must_reference_the_exact_included_scope": {
+    "en": "Rule coverage must reference the exact included scope in the capture declaration.",
+    "zh_CN": "规则覆盖必须精确回指捕获声明的 included scope。",
+    "source": "规则覆盖必须精确回指捕获声明的 included scope。"
+  },
+  "project_layout.rule_registry_declares_a_rule_field_absent_from": {
+    "en": "rule_registry declares a rule field absent from the contract.",
+    "zh_CN": "rule_registry 声明了 contract 未定义的 rule 字段。",
+    "source": "rule_registry 声明了 contract 未定义的 rule 字段。"
+  },
+  "project_layout.rule_registry_declares_a_rule_kind_absent_from": {
+    "en": "rule_registry declares a rule kind absent from the contract.",
+    "zh_CN": "rule_registry 声明了 contract 未定义的 rule kind。",
+    "source": "rule_registry 声明了 contract 未定义的 rule kind。"
+  },
+  "project_layout.rule_registry_executed_fields_must_be_an_array": {
+    "en": "rule_registry executed_fields must be an array of strings.",
+    "zh_CN": "rule_registry executed_fields 必须是字符串数组。",
+    "source": "rule_registry executed_fields 必须是字符串数组。"
+  },
+  "project_layout.rule_results_must_be_an_array": {
+    "en": "rule_results must be an Array.",
+    "zh_CN": "rule_results 必须是 Array。",
+    "source": "rule_results 必须是 Array。"
+  },
+  "project_layout.rule_status_must_agree_with_the_check_counts": {
+    "en": "Rule status must agree with the check counts and the capture declaration.",
+    "zh_CN": "规则状态必须与检查计数及捕获声明一致。",
+    "source": "规则状态必须与检查计数及捕获声明一致。"
+  },
+  "project_layout.scan_project": {
+    "en": "Scan project",
+    "zh_CN": "扫描项目"
+  },
+  "project_layout.scan_the_project_first": {
+    "en": "Scan the project first.",
+    "zh_CN": "请先扫描项目。"
+  },
+  "project_layout.scope_capture_limits_must_be_positive_integers": {
+    "en": "Scope capture limits must be positive integers.",
+    "zh_CN": "scope 捕获预算必须是正整数。",
+    "source": "scope 捕获预算必须是正整数。"
+  },
+  "project_layout.scope_capture_limits_must_fall_within_the_shared": {
+    "en": "Scope capture limits must fall within the shared inventory limits.",
+    "zh_CN": "scope 捕获预算必须落在共享 inventory envelope 内。",
+    "source": "scope 捕获预算必须落在共享 inventory envelope 内。"
+  },
+  "project_layout.scope_excluded_prefixes_must_be_an_array_of": {
+    "en": "scope.excluded_prefixes must be an array of strings.",
+    "zh_CN": "scope.excluded_prefixes 必须是字符串数组。",
+    "source": "scope.excluded_prefixes 必须是字符串数组。"
+  },
+  "project_layout.scope_exclusion_prefixes_must_be_strings": {
+    "en": "Scope exclusion prefixes must be strings.",
+    "zh_CN": "scope 排除前缀必须是字符串。",
+    "source": "scope 排除前缀必须是字符串。"
+  },
+  "project_layout.scope_exclusion_prefixes_must_be_unique": {
+    "en": "Scope exclusion prefixes must be unique.",
+    "zh_CN": "scope 排除前缀必须唯一。",
+    "source": "scope 排除前缀必须唯一。"
+  },
+  "project_layout.scope_exclusion_prefixes_must_be_unique_canonical_relative": {
+    "en": "Scope exclusion prefixes must be unique, canonical relative paths.",
+    "zh_CN": "scope 排除前缀必须是唯一的规范相对路径。",
+    "source": "scope 排除前缀必须是唯一的规范相对路径。"
+  },
+  "project_layout.scope_include_hidden_must_be_a_bool": {
+    "en": "scope.include_hidden must be a bool.",
+    "zh_CN": "scope.include_hidden 必须是 bool。",
+    "source": "scope.include_hidden 必须是 bool。"
+  },
+  "project_layout.select_a_finding_to_view_its_explanation_and": {
+    "en": "Select a finding to view its explanation and evidence.",
+    "zh_CN": "选择一条 finding 查看解释和证据。"
+  },
+  "project_layout.selected_files_must_be_under_the_declared_root": {
+    "en": "Selected files must be under the declared root.",
+    "zh_CN": "选中的文件必须位于声明根内。",
+    "source": "选中的文件必须位于声明根内。"
+  },
+  "project_layout.simulate_a_move_rename_or_deletion_limited_dependency": {
+    "en": "Preview the impact of moving (including renaming) or deleting a path. Limited dependency evidence produces an UNKNOWN result.",
+    "zh_CN": "仅预览移动（含重命名）或删除路径的影响。依赖证据不足时显示 UNKNOWN。"
+  },
+  "project_layout.simulate_impact": {
+    "en": "Simulate impact",
+    "zh_CN": "模拟影响"
+  },
+  "project_layout.simulate_impact.simulate_impact": {
+    "en": "Simulate impact",
+    "zh_CN": "影响模拟"
+  },
+  "project_layout.simulating_impact_in_the_background": {
+    "en": "Simulating impact in the background…",
+    "zh_CN": "正在后台模拟影响……"
+  },
+  "project_layout.snapshot_directory_depth_exceeds_the_scope_s_capture": {
+    "en": "Snapshot directory depth exceeds the scope's capture limit.",
+    "zh_CN": "snapshot 目录深度超过 scope 声明的捕获预算。",
+    "source": "snapshot 目录深度超过 scope 声明的捕获预算。"
+  },
+  "project_layout.snapshot_scope_kind_must_be_project_source": {
+    "en": "Snapshot scope kind must be project_source.",
+    "zh_CN": "snapshot scope kind 必须为 project_source。",
+    "source": "snapshot scope kind 必须为 project_source。"
+  },
+  "project_layout.snapshot_scope_must_be_a_dictionary": {
+    "en": "Snapshot scope must be a Dictionary.",
+    "zh_CN": "snapshot scope 必须是 Dictionary。",
+    "source": "snapshot scope 必须是 Dictionary。"
+  },
+  "project_layout.snapshot_scope_must_contain_exactly_the_required_fields": {
+    "en": "Snapshot scope must contain exactly the required fields.",
+    "zh_CN": "snapshot scope 字段必须精确闭合。",
+    "source": "snapshot scope 字段必须精确闭合。"
+  },
+  "project_layout.snapshot_scope_root_path_must_match_the_top": {
+    "en": "Snapshot scope root_path must match the top-level root_path.",
+    "zh_CN": "snapshot scope root_path 必须与顶层 root_path 一致。",
+    "source": "snapshot scope root_path 必须与顶层 root_path 一致。"
+  },
+  "project_layout.source_path_must_be_a_canonical_project_relative": {
+    "en": "source_path must be a canonical project-relative path.",
+    "zh_CN": "source_path 必须是规范项目相对路径。",
+    "source": "source_path 必须是规范项目相对路径。"
+  },
+  "project_layout.source_path_relative_to_the_project_e_g": {
+    "en": "Source path relative to the project, e.g. features/inventory",
+    "zh_CN": "源项目相对路径，例如 features/inventory"
+  },
+  "project_layout.source_root_must_be_a_canonical_source_root": {
+    "en": "source_root must be a canonical source root.",
+    "zh_CN": "source_root 必须是规范来源根。",
+    "source": "source_root 必须是规范来源根。"
+  },
+  "project_layout.stopping_the_previous_background_request_you_can_scan": {
+    "en": "Stopping the previous background request. You can scan again after it stops.",
+    "zh_CN": "正在停止上一条后台请求；停止完成后可再次扫描。"
+  },
+  "project_layout.successful_compilation_does_not_bind_a_valid_contract": {
+    "en": "Successful compilation does not bind a valid contract, capabilities, or normalized profile.",
+    "zh_CN": "成功 compilation 未绑定有效 contract、capabilities 或 normalized profile。",
+    "source": "成功 compilation 未绑定有效 contract、capabilities 或 normalized profile。"
+  },
+  "project_layout.target_path_must_be_a_canonical_project_relative": {
+    "en": "target_path must be a canonical project-relative path other than the root.",
+    "zh_CN": "target_path 必须是非根规范项目相对路径。",
+    "source": "target_path 必须是非根规范项目相对路径。"
+  },
+  "project_layout.the_actual_directory_identity_differs_for_an_exclusion": {
+    "en": "The actual directory identity differs for an exclusion root or its parent chain.",
+    "zh_CN": "排除根或父链实际目录 identity 不匹配。",
+    "source": "排除根或父链实际目录 identity 不匹配。"
+  },
+  "project_layout.the_analysis_input_or_evaluation_is_incomplete_impact": {
+    "en": "The analysis input or evaluation is incomplete. Impact remains unknown.",
+    "zh_CN": "分析输入或求值不完整；当前影响只能保持 unknown。",
+    "source": "分析输入或求值不完整；当前影响只能保持 unknown。"
+  },
+  "project_layout.the_analysis_snapshot_does_not_satisfy_the_project": {
+    "en": "The analysis snapshot does not satisfy the Project Layout analysis and graph contract.",
+    "zh_CN": "分析快照不符合闭合 Project Layout analysis/graph 契约。",
+    "source": "分析快照不符合闭合 Project Layout analysis/graph 契约。"
+  },
+  "project_layout.the_analysis_snapshot_is_incomplete_a_reliable_plan": {
+    "en": "The analysis snapshot is incomplete. A reliable plan cannot be generated.",
+    "zh_CN": "分析快照不完整，不能生成可信计划。",
+    "source": "分析快照不完整，不能生成可信计划。"
+  },
+  "project_layout.the_background_analysis_request_must_contain_exactly_the": {
+    "en": "The background analysis request must contain exactly the expected fields and types.",
+    "zh_CN": "后台分析请求字段必须精确闭合且类型正确。",
+    "source": "后台分析请求字段必须精确闭合且类型正确。"
+  },
+  "project_layout.the_background_analysis_returned_an_invalid_result": {
+    "en": "The background analysis returned an invalid result.",
+    "zh_CN": "后台分析返回了无效结果。"
+  },
+  "project_layout.the_background_analysis_snapshot_must_be_a_bounded": {
+    "en": "The background analysis snapshot must be a bounded, data-only Dictionary.",
+    "zh_CN": "后台分析 snapshot 必须是有界 data-only Dictionary。",
+    "source": "后台分析 snapshot 必须是有界 data-only Dictionary。"
+  },
+  "project_layout.the_background_explanation_did_not_return_a_data": {
+    "en": "The background explanation did not return a data-only result that satisfies the contract.",
+    "zh_CN": "后台解释未返回闭合 data-only 结果。",
+    "source": "后台解释未返回闭合 data-only 结果。"
+  },
+  "project_layout.the_background_explanation_returned_no_result": {
+    "en": "The background explanation returned no result.",
+    "zh_CN": "后台解释结果为空。"
+  },
+  "project_layout.the_background_impact_simulation_returned_no_result": {
+    "en": "The background impact simulation returned no result.",
+    "zh_CN": "后台影响结果为空。"
+  },
+  "project_layout.the_background_query_analysis_failed_contract_validation": {
+    "en": "The background query analysis failed contract validation.",
+    "zh_CN": "后台查询 analysis 未通过闭合契约校验。",
+    "source": "后台查询 analysis 未通过闭合契约校验。"
+  },
+  "project_layout.the_background_query_exceeded_the_hard_limit_on": {
+    "en": "The background query exceeded the hard limit on total work.",
+    "zh_CN": "后台查询超出不可关闭的总工作量边界。",
+    "source": "后台查询超出不可关闭的总工作量边界。"
+  },
+  "project_layout.the_background_query_request_must_contain_exactly_the": {
+    "en": "The background query request must contain exactly the expected fields and types.",
+    "zh_CN": "后台查询请求字段必须精确闭合且类型正确。",
+    "source": "后台查询请求字段必须精确闭合且类型正确。"
+  },
+  "project_layout.the_background_query_returned_a_result_that_failed": {
+    "en": "The background query returned a result that failed contract validation.",
+    "zh_CN": "后台查询返回了未闭合结果。"
+  },
+  "project_layout.the_background_query_returned_an_invalid_result": {
+    "en": "The background query returned an invalid result.",
+    "zh_CN": "后台查询返回了无效结果。"
+  },
+  "project_layout.the_background_query_s_generation_or_digest_differs": {
+    "en": "The background query's generation or digest differs from the frozen analysis.",
+    "zh_CN": "后台查询与冻结 analysis 的代际或摘要不匹配。",
+    "source": "后台查询与冻结 analysis 的代际或摘要不匹配。"
+  },
+  "project_layout.the_capture_identity_must_be_bound_to_a": {
+    "en": "The capture identity must be bound to a valid scope declaration.",
+    "zh_CN": "捕获身份必须绑定有效范围声明。",
+    "source": "捕获身份必须绑定有效范围声明。"
+  },
+  "project_layout.the_capture_scope_root_collection_exceeds_its_limit": {
+    "en": "The capture_scope root collection exceeds its limit.",
+    "zh_CN": "capture_scope 根集合超过有限预算。",
+    "source": "capture_scope 根集合超过有限预算。"
+  },
+  "project_layout.the_capture_scope_root_collection_must_be_an": {
+    "en": "The capture_scope root collection must be an array.",
+    "zh_CN": "capture_scope 根集合必须为数组。",
+    "source": "capture_scope 根集合必须为数组。"
+  },
+  "project_layout.the_collection_of_protected_sources_exceeds_its_limit": {
+    "en": "The collection of protected sources exceeds its limit.",
+    "zh_CN": "保护来源集合超过有限预算。",
+    "source": "保护来源集合超过有限预算。"
+  },
+  "project_layout.the_compiled_profile_for_background_analysis_must_be": {
+    "en": "The compiled profile for background analysis must be a bounded, data-only Dictionary.",
+    "zh_CN": "后台分析 profile compilation 必须是有界 data-only Dictionary。",
+    "source": "后台分析 profile compilation 必须是有界 data-only Dictionary。"
+  },
+  "project_layout.the_contains_tree_must_satisfy_e_v_1": {
+    "en": "The contains tree must satisfy E=V-1.",
+    "zh_CN": "contains 树必须满足 E=V-1。",
+    "source": "contains 树必须满足 E=V-1。"
+  },
+  "project_layout.the_current_godot_executor_accepts_this_schema_v1": {
+    "en": "The current Godot executor accepts this schema-v1 field but does not execute it.",
+    "zh_CN": "当前 Godot executor 接受但不执行该 schema-v1 字段。",
+    "source": "当前 Godot executor 接受但不执行该 schema-v1 字段。"
+  },
+  "project_layout.the_current_graph_does_not_establish_complete_dependency": {
+    "en": "The current graph does not establish complete dependency coverage.",
+    "zh_CN": "当前图未证明完整依赖覆盖。",
+    "source": "当前图未证明完整依赖覆盖。"
+  },
+  "project_layout.the_current_project_layout_executor_does_not_support": {
+    "en": "The current Project Layout executor does not support this rule type.",
+    "zh_CN": "当前项目结构 executor 不支持该规则类型。",
+    "source": "当前项目结构 executor 不支持该规则类型。"
+  },
+  "project_layout.the_declared_container_mapping_does_not_match_the": {
+    "en": "The declared container mapping does not match the requested capture root.",
+    "zh_CN": "声明容器映射与请求捕获根不一致。",
+    "source": "声明容器映射与请求捕获根不一致。"
+  },
+  "project_layout.the_declared_path_does_not_exist": {
+    "en": "The declared path does not exist.",
+    "zh_CN": "声明的路径不存在。",
+    "source": "声明的路径不存在。"
+  },
+  "project_layout.the_dependency_report_has_no_frozen_input": {
+    "en": "The dependency report has no frozen input.",
+    "zh_CN": "依赖报告缺少冻结输入。",
+    "source": "依赖报告缺少冻结输入。"
+  },
+  "project_layout.the_dependency_report_must_contain_only_the_expected": {
+    "en": "The dependency report must contain only the expected plain-data fields.",
+    "zh_CN": "依赖报告必须为封闭纯数据。",
+    "source": "依赖报告必须为封闭纯数据。"
+  },
+  "project_layout.the_destination_of_a_move_or_rename_cannot": {
+    "en": "The destination of a move or rename cannot be inside the source path.",
+    "zh_CN": "移动或重命名目标不能位于源路径内部。",
+    "source": "移动或重命名目标不能位于源路径内部。"
+  },
+  "project_layout.the_destination_or_one_of_its_ancestors_is": {
+    "en": "The destination or one of its ancestors is a file. A directory creation step cannot be planned.",
+    "zh_CN": "目标或祖先路径是文件，不能形成目录步骤。",
+    "source": "目标或祖先路径是文件，不能形成目录步骤。"
+  },
+  "project_layout.the_destination_path_already_exists": {
+    "en": "The destination path already exists.",
+    "zh_CN": "目标路径已存在。",
+    "source": "目标路径已存在。"
+  },
+  "project_layout.the_directory_exceeds_its_file_count_limit": {
+    "en": "The directory exceeds its file count limit: %d > %d.",
+    "zh_CN": "大桶目录文件数量超过上限：%d > %d。",
+    "source": "大桶目录文件数量超过上限：%d > %d。"
+  },
+  "project_layout.the_directory_s_path_chain_changed_after_opening": {
+    "en": "The directory's path chain changed after opening. Inventory enumeration was stopped.",
+    "zh_CN": "目录打开后路径链发生变化，项目库存拒绝开始枚举。",
+    "source": "目录打开后路径链发生变化，项目库存拒绝开始枚举。"
+  },
+  "project_layout.the_feature_directory_name_does_not_match_the": {
+    "en": "The feature directory name does not match the profile convention: %s.",
+    "zh_CN": "Feature 目录名不符合 profile 约定：%s。",
+    "source": "Feature 目录名不符合 profile 约定：%s。"
+  },
+  "project_layout.the_feature_id_does_not_match_the_profile": {
+    "en": "The feature ID does not match the profile convention: %s.",
+    "zh_CN": "Feature ID 不符合 profile 约定：%s。",
+    "source": "Feature ID 不符合 profile 约定：%s。"
+  },
+  "project_layout.the_feature_module_contains_an_undeclared_subdirectory": {
+    "en": "The feature module contains an undeclared subdirectory: %s.",
+    "zh_CN": "Feature 模块包含未声明子目录：%s。",
+    "source": "Feature 模块包含未声明子目录：%s。"
+  },
+  "project_layout.the_feature_module_is_missing_a_required_subdirectory": {
+    "en": "The feature module is missing a required subdirectory: %s.",
+    "zh_CN": "Feature 模块缺少必需子目录：%s。",
+    "source": "Feature 模块缺少必需子目录：%s。"
+  },
+  "project_layout.the_file_extension_violates_the_rule": {
+    "en": "The file extension violates the rule.",
+    "zh_CN": "文件扩展名违反规则。",
+    "source": "文件扩展名违反规则。"
+  },
+  "project_layout.the_finding_does_not_exist_in_this_analysis": {
+    "en": "The finding does not exist in this analysis report.",
+    "zh_CN": "分析报告中不存在该 finding。",
+    "source": "分析报告中不存在该 finding。"
+  },
+  "project_layout.the_frozen_inventory_must_be_a_strict_json": {
+    "en": "The frozen inventory must be a strict JSON object of at most 1 MiB.",
+    "zh_CN": "冻结库存必须为1MiB以内的严格JSON对象。",
+    "source": "冻结库存必须为1MiB以内的严格JSON对象。"
+  },
+  "project_layout.the_frozen_resource_root_does_not_match_the": {
+    "en": "The frozen resource root does not match the captured path suffix.",
+    "zh_CN": "冻结 resource 根与捕获路径后缀不一致。",
+    "source": "冻结 resource 根与捕获路径后缀不一致。"
+  },
+  "project_layout.the_frozen_scope_does_not_belong_to_the": {
+    "en": "The frozen scope does not belong to the current project capture root.",
+    "zh_CN": "冻结范围不属于当前项目捕获根。",
+    "source": "冻结范围不属于当前项目捕获根。"
+  },
+  "project_layout.the_frozen_source_root_must_be_the_absolute": {
+    "en": "The frozen source root must be the absolute path used at capture time.",
+    "zh_CN": "冻结来源根必须是捕获时的绝对路径。",
+    "source": "冻结来源根必须是捕获时的绝对路径。"
+  },
+  "project_layout.the_generated_output_must_be_under_a_generated": {
+    "en": "The generated output must be under a generated root declared in the profile: %s.",
+    "zh_CN": "生成物路径必须位于 profile 声明的 generated roots 中：%s。",
+    "source": "生成物路径必须位于 profile 声明的 generated roots 中：%s。"
+  },
+  "project_layout.the_graph_covers_captured_inventory_and_declared_or": {
+    "en": "The graph covers captured inventory and declared or observed evidence. Coverage of all dynamic dependencies is still unknown.",
+    "zh_CN": "当前图只证明已捕获的库存和声明/观测证据，尚不能证明所有动态依赖已覆盖。",
+    "source": "当前图只证明已捕获的库存和声明/观测证据，尚不能证明所有动态依赖已覆盖。"
+  },
+  "project_layout.the_graph_exceeds_the_scope_s_directory_limit": {
+    "en": "The graph exceeds the scope's directory limit.",
+    "zh_CN": "graph 目录数超过 scope 预算。",
+    "source": "graph 目录数超过 scope 预算。"
+  },
+  "project_layout.the_graph_exceeds_the_scope_s_file_limit": {
+    "en": "The graph exceeds the scope's file limit.",
+    "zh_CN": "graph 文件数超过 scope 预算。",
+    "source": "graph 文件数超过 scope 预算。"
+  },
+  "project_layout.the_graph_must_contain_exactly_the_required_fields": {
+    "en": "The graph must contain exactly the required fields.",
+    "zh_CN": "graph 字段必须精确闭合。",
+    "source": "graph 字段必须精确闭合。"
+  },
+  "project_layout.the_graph_root_cannot_have_incoming_contains_edges": {
+    "en": "The graph root cannot have incoming contains edges.",
+    "zh_CN": "graph 根节点不能有 contains 入边。",
+    "source": "graph 根节点不能有 contains 入边。"
+  },
+  "project_layout.the_graph_root_node_must_be_a_directory": {
+    "en": "The graph root node must be a directory.",
+    "zh_CN": "graph 根节点必须是 directory。",
+    "source": "graph 根节点必须是 directory。"
+  },
+  "project_layout.the_input_does_not_satisfy_the_project_layout": {
+    "en": "The input does not satisfy the Project Layout analysis and graph contract.",
+    "zh_CN": "输入不符合闭合 Project Layout analysis/graph 契约。",
+    "source": "输入不符合闭合 Project Layout analysis/graph 契约。"
+  },
+  "project_layout.the_internal_analysis_runtime_requires_a_zero_argument": {
+    "en": "The internal analysis runtime requires a zero-argument cancellation check and positive integer limits.",
+    "zh_CN": "内部分析 runtime 必须提供零参数取消检查和正整数边界。",
+    "source": "内部分析 runtime 必须提供零参数取消检查和正整数边界。"
+  },
+  "project_layout.the_inventory_boundary_does_not_match_the_root": {
+    "en": "The inventory boundary does not match the root, scope, status, counts, or digest.",
+    "zh_CN": "库存 boundary 未精确绑定 root、scope、status、counts 或 digest。",
+    "source": "库存 boundary 未精确绑定 root、scope、status、counts 或 digest。"
+  },
+  "project_layout.the_inventory_boundary_is_not_bound_to_the": {
+    "en": "The inventory boundary is not bound to the graph scope.",
+    "zh_CN": "库存 boundary 未绑定 graph scope。",
+    "source": "库存 boundary 未绑定 graph scope。"
+  },
+  "project_layout.the_inventory_input_exceeds_a_built_in_resource": {
+    "en": "The inventory input exceeds a built-in resource limit. Capture stopped.",
+    "zh_CN": "项目库存输入超过固有资源边界；捕获未继续。",
+    "source": "项目库存输入超过固有资源边界；捕获未继续。"
+  },
+  "project_layout.the_inventory_root_directory_does_not_exist": {
+    "en": "The inventory root directory does not exist.",
+    "zh_CN": "库存根目录不存在。",
+    "source": "库存根目录不存在。"
+  },
+  "project_layout.the_inventory_root_must_be_a_canonical_res": {
+    "en": "The inventory root must be a canonical res:// path or an absolute local path.",
+    "zh_CN": "库存根路径必须是规范 res:// 或绝对本地根。",
+    "source": "库存根路径必须是规范 res:// 或绝对本地根。"
+  },
+  "project_layout.the_inventory_root_path_cannot_cross_a_symbolic": {
+    "en": "The inventory root path cannot cross a symbolic link or directory junction.",
+    "zh_CN": "库存根路径不能穿过符号链接或目录联接。",
+    "source": "库存根路径不能穿过符号链接或目录联接。"
+  },
+  "project_layout.the_inventory_root_s_identity_changed_during_dependency": {
+    "en": "The inventory root's identity changed during dependency capture.",
+    "zh_CN": "依赖捕获期间库存根身份发生变化。",
+    "source": "依赖捕获期间库存根身份发生变化。"
+  },
+  "project_layout.the_node_is_inconsistent_with_its_inventory_evidence": {
+    "en": "The node is inconsistent with its inventory evidence.",
+    "zh_CN": "node 与库存 evidence 不一致。",
+    "source": "node 与库存 evidence 不一致。"
+  },
+  "project_layout.the_normalized_profile_contains_a_rule_missing_from": {
+    "en": "The normalized profile contains a rule missing from the analyzer registry.",
+    "zh_CN": "normalized profile 包含 Analyzer registry 未声明的规则。",
+    "source": "normalized profile 包含 Analyzer registry 未声明的规则。"
+  },
+  "project_layout.the_path_chain_changed_after_opening_a_directory": {
+    "en": "The path chain changed after opening a directory. Enumeration was stopped.",
+    "zh_CN": "目录打开后路径链发生变化，项目结构扫描拒绝开始枚举。",
+    "source": "目录打开后路径链发生变化，项目结构扫描拒绝开始枚举。"
+  },
+  "project_layout.the_profile_file_changed_while_being_read": {
+    "en": "The profile file changed while being read.",
+    "zh_CN": "Profile 文件读取期间发生变化。",
+    "source": "Profile 文件读取期间发生变化。"
+  },
+  "project_layout.the_profile_file_exceeds_the_1_mib_limit": {
+    "en": "The profile file exceeds the 1 MiB limit.",
+    "zh_CN": "Profile 文件超过 1 MiB 字节预算。",
+    "source": "Profile 文件超过 1 MiB 字节预算。"
+  },
+  "project_layout.the_profile_file_is_not_valid_utf_8": {
+    "en": "The profile file is not valid UTF-8.",
+    "zh_CN": "Profile 文件不是严格 UTF-8。",
+    "source": "Profile 文件不是严格 UTF-8。"
+  },
+  "project_layout.the_profile_file_must_contain_stable_strict_json": {
+    "en": "The profile file must contain stable, strict JSON and its original text must match the actual source.",
+    "zh_CN": "Profile 文件必须为稳定严格 JSON，原文必须匹配真实来源。",
+    "source": "Profile 文件必须为稳定严格 JSON，原文必须匹配真实来源。"
+  },
+  "project_layout.the_profile_file_path_is_not_canonical_or": {
+    "en": "The profile file path is not canonical or crosses a link.",
+    "zh_CN": "Profile 文件路径不规范或穿过链接。",
+    "source": "Profile 文件路径不规范或穿过链接。"
+  },
+  "project_layout.the_profile_must_use_strict_bounded_json_without": {
+    "en": "The profile must use strict, bounded JSON without duplicate keys, unpaired surrogates, or nonstandard syntax.",
+    "zh_CN": "Profile JSON 必须为严格有界 JSON；不接受重复键、孤立 surrogate 或宽松语法。",
+    "source": "Profile JSON 必须为严格有界 JSON；不接受重复键、孤立 surrogate 或宽松语法。"
+  },
+  "project_layout.the_profile_s_capture_scope_failed_validation": {
+    "en": "The profile's capture scope failed validation.",
+    "zh_CN": "Profile 捕获范围无法通过准入。"
+  },
+  "project_layout.the_profile_source_lies_outside_the_declared_root": {
+    "en": "The profile source lies outside the declared root, or the source fields are inconsistent.",
+    "zh_CN": "Profile 来源不属于声明来源根或来源字段不一致。",
+    "source": "Profile 来源不属于声明来源根或来源字段不一致。"
+  },
+  "project_layout.the_profile_source_must_be_a_canonical_regular": {
+    "en": "The profile source must be a canonical regular file within the source root.",
+    "zh_CN": "Profile 来源必须是根内规范真实文件。",
+    "source": "Profile 来源必须是根内规范真实文件。"
+  },
+  "project_layout.the_profile_source_path_is_not_canonical": {
+    "en": "The profile source path is not canonical.",
+    "zh_CN": "Profile 来源路径不规范。",
+    "source": "Profile 来源路径不规范。"
+  },
+  "project_layout.the_profile_source_root_is_not_canonical": {
+    "en": "The profile source root is not canonical.",
+    "zh_CN": "Profile 来源根不规范。",
+    "source": "Profile 来源根不规范。"
+  },
+  "project_layout.the_project_input_was_not_fully_captured_this": {
+    "en": "The project input was not fully captured. This finding cannot establish that a change is safe.",
+    "zh_CN": "项目输入未完整捕获；当前结论不能用于证明变更安全。",
+    "source": "项目输入未完整捕获；当前结论不能用于证明变更安全。"
+  },
+  "project_layout.the_project_inventory_does_not_follow_symbolic_links": {
+    "en": "The project inventory does not follow symbolic links or directory junctions.",
+    "zh_CN": "项目库存不会穿过符号链接或目录联接。",
+    "source": "项目库存不会穿过符号链接或目录联接。"
+  },
+  "project_layout.the_project_inventory_exceeds_the_directory_count_limit": {
+    "en": "The project inventory exceeds the directory count limit.",
+    "zh_CN": "项目库存超过目录数量上限。",
+    "source": "项目库存超过目录数量上限。"
+  },
+  "project_layout.the_project_inventory_exceeds_the_directory_depth_limit": {
+    "en": "The project inventory exceeds the directory depth limit.",
+    "zh_CN": "项目库存超过目录深度上限。",
+    "source": "项目库存超过目录深度上限。"
+  },
+  "project_layout.the_project_inventory_exceeds_the_file_count_limit": {
+    "en": "The project inventory exceeds the file count limit.",
+    "zh_CN": "项目库存超过文件数量上限。",
+    "source": "项目库存超过文件数量上限。"
+  },
+  "project_layout.the_project_layout_analysis_contract_checkpoint_must_accept": {
+    "en": "The Project Layout analysis contract checkpoint must accept a work_units argument.",
+    "zh_CN": "Project Layout analysis contract checkpoint 必须接收一个 work_units 参数。",
+    "source": "Project Layout analysis contract checkpoint 必须接收一个 work_units 参数。"
+  },
+  "project_layout.the_project_layout_analysis_contract_checkpoint_must_return": {
+    "en": "The Project Layout analysis contract checkpoint must return a bool.",
+    "zh_CN": "Project Layout analysis contract checkpoint 必须返回 bool。",
+    "source": "Project Layout analysis contract checkpoint 必须返回 bool。"
+  },
+  "project_layout.the_project_layout_analysis_exceeds_a_hard_resource": {
+    "en": "The Project Layout analysis exceeds a hard resource limit for contract validation.",
+    "zh_CN": "Project Layout analysis 超出不可关闭的契约校验资源边界。",
+    "source": "Project Layout analysis 超出不可关闭的契约校验资源边界。"
+  },
+  "project_layout.the_project_layout_explanation_input_exceeds_a_hard": {
+    "en": "The Project Layout explanation input exceeds a hard resource limit.",
+    "zh_CN": "Project Layout explanation 输入超出不可关闭的资源边界。",
+    "source": "Project Layout explanation 输入超出不可关闭的资源边界。"
+  },
+  "project_layout.the_project_layout_impact_input_exceeds_a_hard": {
+    "en": "The Project Layout impact input exceeds a hard resource limit.",
+    "zh_CN": "Project Layout impact 输入超出不可关闭的资源边界。",
+    "source": "Project Layout impact 输入超出不可关闭的资源边界。"
+  },
+  "project_layout.the_project_layout_planner_exceeds_a_hard_resource": {
+    "en": "The Project Layout planner exceeds a hard resource limit.",
+    "zh_CN": "Project Layout Planner 超出不可关闭的资源边界。",
+    "source": "Project Layout Planner 超出不可关闭的资源边界。"
+  },
+  "project_layout.the_project_layout_planner_received_unsupported_options": {
+    "en": "The Project Layout planner received unsupported options.",
+    "zh_CN": "项目结构 Planner 包含不受支持的选项。",
+    "source": "项目结构 Planner 包含不受支持的选项。"
+  },
+  "project_layout.the_project_layout_planner_stopped_at_a_cancellation": {
+    "en": "The Project Layout planner stopped at a cancellation checkpoint.",
+    "zh_CN": "Project Layout Planner 已协作式取消。",
+    "source": "Project Layout Planner 已协作式取消。"
+  },
+  "project_layout.the_project_layout_profile_contains_a_rule_type": {
+    "en": "The project layout profile contains a rule type absent from the contract.",
+    "zh_CN": "项目结构 profile 包含 contract 未定义的规则类型。",
+    "source": "项目结构 profile 包含 contract 未定义的规则类型。"
+  },
+  "project_layout.the_project_layout_profile_contains_an_invalid_or": {
+    "en": "The project layout profile contains an invalid or noncanonical relative path.",
+    "zh_CN": "项目结构 profile 包含非法或非规范相对路径。",
+    "source": "项目结构 profile 包含非法或非规范相对路径。"
+  },
+  "project_layout.the_project_layout_profile_contains_an_unsupported_field": {
+    "en": "The project layout profile contains an unsupported field.",
+    "zh_CN": "项目结构 profile 包含不受支持的字段。",
+    "source": "项目结构 profile 包含不受支持的字段。"
+  },
+  "project_layout.the_project_layout_profile_contains_duplicate_ids": {
+    "en": "The project layout profile contains duplicate IDs.",
+    "zh_CN": "项目结构 profile 包含重复 ID。",
+    "source": "项目结构 profile 包含重复 ID。"
+  },
+  "project_layout.the_project_layout_profile_contract_differs_from_the": {
+    "en": "The project layout profile contract differs from the canonical version identity.",
+    "zh_CN": "项目结构 profile contract 与规范版本身份不一致。",
+    "source": "项目结构 profile contract 与规范版本身份不一致。"
+  },
+  "project_layout.the_project_layout_profile_contract_has_an_invalid": {
+    "en": "The project layout profile contract has an invalid root.",
+    "zh_CN": "项目结构 profile contract 根节点无效。",
+    "source": "项目结构 profile contract 根节点无效。"
+  },
+  "project_layout.the_project_layout_profile_contract_is_not_a": {
+    "en": "The project layout profile contract is not a valid JSON Dictionary.",
+    "zh_CN": "项目结构 profile contract 不是有效 JSON Dictionary。",
+    "source": "项目结构 profile contract 不是有效 JSON Dictionary。"
+  },
+  "project_layout.the_project_layout_profile_contract_is_unavailable": {
+    "en": "The project layout profile contract is unavailable.",
+    "zh_CN": "项目结构 profile contract 不可用。",
+    "source": "项目结构 profile contract 不可用。"
+  },
+  "project_layout.the_project_layout_profile_exceeds_a_hard_compilation": {
+    "en": "The project layout profile exceeds a hard compilation resource limit.",
+    "zh_CN": "项目结构 profile 超出不可关闭的编译资源边界。",
+    "source": "项目结构 profile 超出不可关闭的编译资源边界。"
+  },
+  "project_layout.the_project_layout_profile_has_no_feature_module": {
+    "en": "The project layout profile has no feature_module_contract rule.",
+    "zh_CN": "项目结构 profile 没有 feature_module_contract 规则。",
+    "source": "项目结构 profile 没有 feature_module_contract 规则。"
+  },
+  "project_layout.the_project_layout_profile_must_be_a_dictionary": {
+    "en": "The project layout profile must be a Dictionary.",
+    "zh_CN": "项目结构 profile 必须是 Dictionary。",
+    "source": "项目结构 profile 必须是 Dictionary。"
+  },
+  "project_layout.the_project_layout_profile_path_must_be_a": {
+    "en": "The project layout profile path must be a canonical res:// file path.",
+    "zh_CN": "项目结构 profile 路径必须是规范的 res:// 文件路径。",
+    "source": "项目结构 profile 路径必须是规范的 res:// 文件路径。"
+  },
+  "project_layout.the_project_layout_profile_regular_expression_is_outside": {
+    "en": "The project layout profile regular expression is outside the portable-safe-v1 subset.",
+    "zh_CN": "项目结构 profile 正则不属于 portable-safe-v1 安全子集。",
+    "source": "项目结构 profile 正则不属于 portable-safe-v1 安全子集。"
+  },
+  "project_layout.the_project_layout_scan_cannot_open_directories_reached": {
+    "en": "The project layout scan cannot open directories reached through symbolic links or junctions.",
+    "zh_CN": "项目结构扫描不允许打开穿过符号链接或目录联接的目录。",
+    "source": "项目结构扫描不允许打开穿过符号链接或目录联接的目录。"
+  },
+  "project_layout.the_project_layout_scan_does_not_allow_symbolic": {
+    "en": "The project layout scan does not allow symbolic links or directory junctions.",
+    "zh_CN": "项目结构扫描不允许符号链接或目录联接。",
+    "source": "项目结构扫描不允许符号链接或目录联接。"
+  },
+  "project_layout.the_project_layout_scan_exceeded_its_directory_count": {
+    "en": "The project layout scan exceeded its directory count limit. Layout validity could not be established.",
+    "zh_CN": "项目结构扫描超过目录数量上限，无法证明项目结构有效。",
+    "source": "项目结构扫描超过目录数量上限，无法证明项目结构有效。"
+  },
+  "project_layout.the_project_layout_scan_exceeded_its_file_count": {
+    "en": "The project layout scan exceeded its file count limit. Layout validity could not be established.",
+    "zh_CN": "项目结构扫描超过文件数量上限，无法证明项目结构有效。",
+    "source": "项目结构扫描超过文件数量上限，无法证明项目结构有效。"
+  },
+  "project_layout.the_project_layout_scan_reached_its_directory_depth": {
+    "en": "The project layout scan reached its directory depth limit. Layout validity could not be established.",
+    "zh_CN": "项目结构扫描超过目录深度上限，无法证明项目结构有效。",
+    "source": "项目结构扫描超过目录深度上限，无法证明项目结构有效。"
+  },
+  "project_layout.the_project_layout_snapshot_contains_an_unsupported_field": {
+    "en": "The project layout snapshot contains an unsupported field.",
+    "zh_CN": "项目结构 snapshot 包含不受支持的字段。",
+    "source": "项目结构 snapshot 包含不受支持的字段。"
+  },
+  "project_layout.the_project_layout_snapshot_exceeds_the_issue_count": {
+    "en": "The project layout snapshot exceeds the issue count limit.",
+    "zh_CN": "项目结构 snapshot issues 超过数量上限。",
+    "source": "项目结构 snapshot issues 超过数量上限。"
+  },
+  "project_layout.the_project_layout_snapshot_must_declare_a_project": {
+    "en": "The project layout snapshot must declare a project_source scope with exactly the required fields.",
+    "zh_CN": "项目结构 snapshot 必须声明闭合的 project_source scope。",
+    "source": "项目结构 snapshot 必须声明闭合的 project_source scope。"
+  },
+  "project_layout.the_project_layout_snapshot_must_declare_a_terminal": {
+    "en": "The project layout snapshot must declare a terminal capture_status.",
+    "zh_CN": "项目结构 snapshot 必须声明 terminal capture_status。",
+    "source": "项目结构 snapshot 必须声明 terminal capture_status。"
+  },
+  "project_layout.the_project_layout_snapshot_must_explicitly_include_the": {
+    "en": "The project layout snapshot must explicitly include the parent directory for every path.",
+    "zh_CN": "项目结构 snapshot 必须显式包含每个路径的父目录。",
+    "source": "项目结构 snapshot 必须显式包含每个路径的父目录。"
+  },
+  "project_layout.the_project_layout_validator_received_unsupported_options": {
+    "en": "The project layout validator received unsupported options.",
+    "zh_CN": "项目结构 validator 包含不受支持的选项。",
+    "source": "项目结构 validator 包含不受支持的选项。"
+  },
+  "project_layout.the_project_path_does_not_match_the_naming": {
+    "en": "The project path does not match the naming convention: %s.",
+    "zh_CN": "项目路径不符合命名约定：%s。",
+    "source": "项目路径不符合命名约定：%s。"
+  },
+  "project_layout.the_project_root_directory_cannot_be_a_structural": {
+    "en": "The project root directory cannot be a structural change target.",
+    "zh_CN": "项目根目录不能作为结构变更目标。",
+    "source": "项目根目录不能作为结构变更目标。"
+  },
+  "project_layout.the_project_root_directory_does_not_exist": {
+    "en": "The project root directory does not exist.",
+    "zh_CN": "项目根目录不存在。",
+    "source": "项目根目录不存在。"
+  },
+  "project_layout.the_project_root_directory_does_not_exist_the": {
+    "en": "The project root directory does not exist. The inventory is incomplete and profile rules will not run.",
+    "zh_CN": "项目根目录不存在；库存保持不完整，profile 规则不会执行。",
+    "source": "项目根目录不存在；库存保持不完整，profile 规则不会执行。"
+  },
+  "project_layout.the_project_root_path_cannot_cross_a_symbolic": {
+    "en": "The project root path cannot cross a symbolic link or directory junction.",
+    "zh_CN": "项目根路径不能穿过符号链接或目录联接。",
+    "source": "项目根路径不能穿过符号链接或目录联接。"
+  },
+  "project_layout.the_project_source_root_must_be_a_canonical": {
+    "en": "The project source root must be a canonical res:// path or an absolute local root. user://, network paths, and path aliases are unsupported.",
+    "zh_CN": "项目源码根必须是规范 res:// 或绝对本地根，不能使用 user://、网络路径或路径 alias。",
+    "source": "项目源码根必须是规范 res:// 或绝对本地根，不能使用 user://、网络路径或路径 alias。"
+  },
+  "project_layout.the_report_exceeds_1_mib_a_valid_json": {
+    "en": "The report exceeds 1 MiB. A valid JSON summary was copied. The full result remains on this page.",
+    "zh_CN": "报告超过 1 MiB，已复制合法 JSON 摘要；完整结果仍只保留在当前页面内。"
+  },
+  "project_layout.the_rule_registry_handler_argument_count_differs_from": {
+    "en": "The rule_registry handler argument count differs from the operation protocol.",
+    "zh_CN": "rule_registry handler 参数数量与 operation 执行协议不一致。",
+    "source": "rule_registry handler 参数数量与 operation 执行协议不一致。"
+  },
+  "project_layout.the_scope_s_excluded_prefixes_must_be_an": {
+    "en": "The scope's excluded_prefixes must be an Array.",
+    "zh_CN": "scope excluded_prefixes 必须是 Array。",
+    "source": "scope excluded_prefixes 必须是 Array。"
+  },
+  "project_layout.the_session_has_no_complete_validated_policy_and": {
+    "en": "The session has no complete, validated policy and inventory.",
+    "zh_CN": "会话没有完整已验证策略与库存。",
+    "source": "会话没有完整已验证策略与库存。"
+  },
+  "project_layout.the_snapshot_contains_a_hidden_path_outside_the": {
+    "en": "The snapshot contains a hidden path outside the scope's declared coverage.",
+    "zh_CN": "snapshot 包含 scope 声明未捕获的隐藏路径。",
+    "source": "snapshot 包含 scope 声明未捕获的隐藏路径。"
+  },
+  "project_layout.the_snapshot_contains_a_path_excluded_by_the": {
+    "en": "The snapshot contains a path excluded by the scope.",
+    "zh_CN": "snapshot 包含 scope 声明已排除的路径。",
+    "source": "snapshot 包含 scope 声明已排除的路径。"
+  },
+  "project_layout.the_snapshot_exceeds_the_scope_s_directory_capture": {
+    "en": "The snapshot exceeds the scope's directory capture limit.",
+    "zh_CN": "snapshot 目录数超过 scope 声明的捕获预算。",
+    "source": "snapshot 目录数超过 scope 声明的捕获预算。"
+  },
+  "project_layout.the_snapshot_exceeds_the_scope_s_file_capture": {
+    "en": "The snapshot exceeds the scope's file capture limit.",
+    "zh_CN": "snapshot 文件数超过 scope 声明的捕获预算。",
+    "source": "snapshot 文件数超过 scope 声明的捕获预算。"
+  },
+  "project_layout.the_snapshot_s_scope_declaration_source_mapping_protected": {
+    "en": "The snapshot's scope declaration, source mapping, protected roots, or policy digest is inconsistent.",
+    "zh_CN": "snapshot 范围声明、来源映射、保护根或策略摘要不一致。",
+    "source": "snapshot 范围声明、来源映射、保护根或策略摘要不一致。"
+  },
+  "project_layout.the_source_path_is_absent_from_the_frozen": {
+    "en": "The source path is absent from the frozen inventory.",
+    "zh_CN": "源路径不在冻结库存中。",
+    "source": "源路径不在冻结库存中。"
+  },
+  "project_layout.the_source_root_or_requested_capture_root_is": {
+    "en": "The source root or requested capture root is not canonical.",
+    "zh_CN": "来源根或请求捕获根不规范。",
+    "source": "来源根或请求捕获根不规范。"
+  },
+  "project_layout.the_step_budget_must_be_a_positive_integer": {
+    "en": "The step budget must be a positive integer.",
+    "zh_CN": "step 预算必须是正整数。",
+    "source": "step 预算必须是正整数。"
+  },
+  "project_layout.the_top_level_of_analysis_must_contain_exactly": {
+    "en": "The top level of analysis must contain exactly the required fields.",
+    "zh_CN": "analysis 顶层字段必须精确闭合。",
+    "source": "analysis 顶层字段必须精确闭合。"
+  },
+  "project_layout.the_top_level_of_compilation_must_contain_exactly": {
+    "en": "The top level of compilation must contain exactly the required fields.",
+    "zh_CN": "compilation 顶层字段必须精确闭合。",
+    "source": "compilation 顶层字段必须精确闭合。"
+  },
+  "project_layout.the_zone_does_not_allow_this_file_extension": {
+    "en": "The zone does not allow this file extension.",
+    "zh_CN": "文件扩展名不在 zone 允许集合中。",
+    "source": "文件扩展名不在 zone 允许集合中。"
+  },
+  "project_layout.the_zone_prohibits_this_file_extension": {
+    "en": "The zone prohibits this file extension.",
+    "zh_CN": "文件扩展名被 zone 禁止。",
+    "source": "文件扩展名被 zone 禁止。"
+  },
+  "project_layout.this_analysis_has_no_input_digest_scan_the": {
+    "en": "This analysis has no input digest. Scan the project again.",
+    "zh_CN": "当前分析没有可绑定的 input digest；请重新扫描项目。"
+  },
+  "project_layout.this_finding_requires_review_before_any_directories_or": {
+    "en": "This finding requires review before any directories or files are changed.",
+    "zh_CN": "该问题需要人工复核，但不代表目录或文件可以自动修改。",
+    "source": "该问题需要人工复核，但不代表目录或文件可以自动修改。"
+  },
+  "project_layout.this_issue_blocks_compliance_with_the_selected_profile": {
+    "en": "This issue blocks compliance with the selected profile. Check the evidence and confirm that the profile applies.",
+    "zh_CN": "该问题阻止当前结构通过所选 profile；应先核对证据和 profile 权威。",
+    "source": "该问题阻止当前结构通过所选 profile；应先核对证据和 profile 权威。"
+  },
+  "project_layout.this_observation_describes_the_project_structure_no_fix": {
+    "en": "This observation describes the project structure. No fix is applied automatically.",
+    "zh_CN": "这是用于理解项目结构的观察信息，不会触发自动修复。",
+    "source": "这是用于理解项目结构的观察信息，不会触发自动修复。"
+  },
+  "project_layout.this_plan_lists_candidate_relative_paths_prerequisites_and": {
+    "en": "This plan lists candidate relative paths, prerequisites, and blockers. It contains no commands to execute.",
+    "zh_CN": "计划只描述候选相对路径、前置条件和 blocker；不包含命令或 Apply。"
+  },
+  "project_layout.top_level_compilation_fields_must_match_the_required": {
+    "en": "Top-level compilation fields must match the required names and types.",
+    "zh_CN": "compilation 顶层字段必须精确闭合且类型正确。",
+    "source": "compilation 顶层字段必须精确闭合且类型正确。"
+  },
+  "project_layout.unsupported_capture_status_value": {
+    "en": "Unsupported capture_status value.",
+    "zh_CN": "capture_status 不属于支持的状态闭集。",
+    "source": "capture_status 不属于支持的状态闭集。"
+  },
+  "project_layout.unsupported_project_layout_profile_schema_version": {
+    "en": "Unsupported project layout profile schema_version.",
+    "zh_CN": "项目结构 profile schema_version 不受支持。",
+    "source": "项目结构 profile schema_version 不受支持。"
+  },
+  "project_layout.verify_that_the_observed_evidence_and_the_selected": {
+    "en": "Verify that the observed evidence and the selected profile cover the same project scope.",
+    "zh_CN": "核对观察证据与所选 profile 是否属于同一项目范围。",
+    "source": "核对观察证据与所选 profile 是否属于同一项目范围。"
+  }
+}

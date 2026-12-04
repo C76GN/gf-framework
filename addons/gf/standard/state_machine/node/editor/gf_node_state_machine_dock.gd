@@ -106,7 +106,9 @@ var _details_toggle: CheckButton = null
 # --- Godot 生命周期方法 ---
 
 func _init() -> void:
-	name = "GF State Tools"
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	name = "GFStateTools"
+	set_meta("gf_workspace_title_key", "standard_node.gf_state_tools")
 	_GF_EDITOR_WORKSPACE_UI.apply_page_root(self)
 	_build_ui()
 	call_deferred("refresh")
@@ -160,6 +162,19 @@ func get_machine_count() -> int:
 	return _machines.size()
 
 
+# --- 框架内部方法 ---
+
+## 每次从场景入口打开时，按本次编辑场景刷新已有窗口。
+## [br]
+## @api framework_internal
+## [br]
+## @layer standard/state_machine/node
+## [br]
+## @param root: 本次执行时的编辑场景根，空值清除旧场景。
+func set_editor_scene_source(root: Node) -> void:
+	set_state_machine_source(root)
+
+
 # --- 私有/辅助方法 ---
 
 ## 首次创建工具栏、报告控件并连接其本地交互信号。
@@ -182,27 +197,27 @@ func _build_ui() -> void:
 
 	toolbar.add_child(
 		_GF_EDITOR_WORKSPACE_UI.make_button(
-			"刷新",
-			"扫描当前场景中的 GFNodeStateMachine。",
+			GFEditorText.text("standard_node.refresh"),
+			GFEditorText.text("standard_node.scan_the_current_scene_for_gfnodestatemachine_nodes"),
 			refresh
 		)
 	)
 
 	_machine_option = OptionButton.new()
 	_machine_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_machine_option.tooltip_text = "选择一个已扫描到的节点状态机。"
+	_machine_option.tooltip_text = GFEditorText.text("standard_node.select_a_state_machine_found_in_the_scan")
 	var _machine_selected_connected: int = _machine_option.item_selected.connect(_on_machine_selected)
 	toolbar.add_child(_machine_option)
 
 	_require_initial_check = CheckBox.new()
-	_require_initial_check.text = "要求初始状态"
-	_require_initial_check.tooltip_text = "启用后会把手动启动状态机也按必须设置初始状态来检查。"
+	_require_initial_check.text = GFEditorText.text("standard_node.require_initial_state")
+	_require_initial_check.tooltip_text = GFEditorText.text("standard_node.require_an_initial_state_for_manually_started_state")
 	var _option_toggled_connected: int = _require_initial_check.toggled.connect(_on_option_toggled)
 	toolbar.add_child(_require_initial_check)
 
 	_select_button = Button.new()
-	_select_button.text = "定位状态机"
-	_select_button.tooltip_text = "在编辑器场景树中选中当前状态机。"
+	_select_button.text = GFEditorText.text("standard_node.locate_state_machine")
+	_select_button.tooltip_text = GFEditorText.text("standard_node.select_the_current_state_machine_in_the_editor")
 	var _select_connected: int = _select_button.pressed.connect(_on_select_pressed)
 	toolbar.add_child(_select_button)
 
@@ -216,10 +231,22 @@ func _build_ui() -> void:
 	_tree.columns = 4
 	_tree.hide_root = true
 	_tree.column_titles_visible = true
-	_tree.set_column_title(0, "级别")
-	_tree.set_column_title(1, "类型")
-	_tree.set_column_title(2, "定位")
-	_tree.set_column_title(3, "说明")
+	_tree.set_column_title(
+		0,
+		GFEditorText.text("standard_node.severity")
+	)
+	_tree.set_column_title(
+		1,
+		GFEditorText.text("editor.common.type")
+	)
+	_tree.set_column_title(
+		2,
+		GFEditorText.text("standard_node.locate")
+	)
+	_tree.set_column_title(
+		3,
+		GFEditorText.text("standard_node.description")
+	)
 	_tree.set_column_expand(3, true)
 	_tree.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_tree.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -288,7 +315,10 @@ func _populate_machine_options() -> void:
 		_machine_option.set_item_metadata(index, index)
 
 	if _machines.is_empty():
-		_machine_option.add_item("未找到状态机", 0)
+		_machine_option.add_item(
+			GFEditorText.text("standard_node.no_state_machine_found"),
+			0
+		)
 		_machine_option.disabled = true
 		_select_button.disabled = true
 	else:
@@ -316,8 +346,11 @@ func _render_selected_machine() -> void:
 	_details.visible = false
 	if _machines.is_empty():
 		_last_report = {}
-		_GF_EDITOR_WORKSPACE_UI.set_status(_summary_label, "当前场景没有 GFNodeStateMachine。")
-		_empty_label.text = "打开场景并添加 GFNodeStateMachine 与子状态，设置初始状态后点击“刷新”。此页检查已声明结构；运行时动态转换保持未知。"
+		_GF_EDITOR_WORKSPACE_UI.set_status(
+			_summary_label,
+			GFEditorText.text("standard_node.the_current_scene_has_no_gfnodestatemachine")
+		)
+		_empty_label.text = GFEditorText.text("standard_node.open_a_scene_add_a_gfnodestatemachine_and_child")
 		_empty_label.visible = true
 		_tree.visible = false
 		return
@@ -327,7 +360,7 @@ func _render_selected_machine() -> void:
 		_last_report = {}
 		_GF_EDITOR_WORKSPACE_UI.set_status(
 			_summary_label,
-			"当前选择无效。",
+			GFEditorText.text("standard_node.the_current_selection_is_invalid"),
 			_GF_EDITOR_WORKSPACE_UI.WARNING_TEXT_COLOR
 		)
 		_empty_label.visible = true
@@ -343,8 +376,19 @@ func _render_selected_machine() -> void:
 		{ "include_metadata": true, "summary_subject": _get_node_path_text(machine), }
 	)
 	_summary_label.text = (
-		"%s\n下一步：%s"
-		% [GFVariantData.get_option_string(_last_report, "summary"), GFVariantData.get_option_string(_last_report, "next_action"),]
+		GFEditorText.text("standard_node.nnext_step")
+		% [
+			GFEditorText.report_field(
+				"standard_node",
+				_last_report,
+				"summary"
+			),
+			GFEditorText.report_field(
+				"standard_node",
+				_last_report,
+				"next_action"
+			),
+		]
 	)
 	_GF_EDITOR_WORKSPACE_UI.set_status(
 		_summary_label,
@@ -385,7 +429,11 @@ func _render_issues(issues: Array) -> void:
 		)
 		item.set_text(
 			3,
-			GFVariantData.get_option_string(issue, "message")
+			GFEditorText.report_field(
+				"standard_node",
+				issue,
+				"message"
+			)
 		)
 		item.set_metadata(
 			0,
@@ -395,7 +443,7 @@ func _render_issues(issues: Array) -> void:
 
 	_tree.visible = visible_count > 0
 	_empty_label.visible = visible_count == 0
-	_empty_label.text = "当前状态机结构健康。" if visible_count == 0 else ""
+	_empty_label.text = GFEditorText.text("standard_node.no_structural_issues_were_found_in_the_current") if visible_count == 0 else ""
 	_details.visible = visible_count > 0 and _details_toggle.button_pressed
 
 

@@ -275,7 +275,9 @@ var _apply_poll_elapsed: float = 0.0
 ## [br]
 ## @api private
 func _init() -> void:
-	name = "GF Extensions"
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	name = "GFExtensions"
+	set_meta("gf_workspace_title_key", "editor.plugin_dock_tools.gf_extensions")
 	GFEditorWorkspaceUI.apply_page_root(self)
 	_build_ui()
 	_connect_signal_checked(visibility_changed, _on_usage_visibility_changed)
@@ -419,94 +421,94 @@ func _build_ui() -> void:
 
 	toolbar.add_child(
 		GFEditorWorkspaceUI.make_button(
-			"重新加载",
-			"重新读取所有 gf_extension.json。",
+			GFEditorText.text("editor.common.reload"),
+			GFEditorText.text("editor.extension_manager.reread_all_gf_extension_json_manifests"),
 			_reload_extensions
 		)
 	)
 	_usage_scan_button = GFEditorWorkspaceUI.make_button(
-		"扫描引用",
-		"分步检查当前禁用扩展是否仍被项目文件直接引用。",
+		GFEditorText.text("editor.extension_manager.scan_references"),
+		GFEditorText.text("editor.extension_manager.check_project_files_for_direct_references_to_disabled"),
 		_scan_disabled_extension_references
 	)
 	toolbar.add_child(_usage_scan_button)
 	_usage_cancel_button = GFEditorWorkspaceUI.make_button(
-		"取消扫描",
-		"撤销当前引用审计，不发布未完成证据。",
+		GFEditorText.text("editor.extension_manager.cancel_scan"),
+		GFEditorText.text("editor.extension_manager.cancel_the_reference_audit_and_discard_the_incomplete"),
 		_cancel_usage_scan
 	)
 	_usage_cancel_button.disabled = true
 	toolbar.add_child(_usage_cancel_button)
 	toolbar.add_child(
 		GFEditorWorkspaceUI.make_button(
-			"恢复默认",
-			"恢复 GF 默认扩展选择。",
+			GFEditorText.text("editor.extension_manager.restore_defaults"),
+			GFEditorText.text("editor.extension_manager.restore_the_default_gf_extension_selection"),
 			_restore_default_selection
 		)
 	)
 	toolbar.add_child(
 		GFEditorWorkspaceUI.make_button(
-			"启用全部",
-			"勾选当前发现的所有扩展。",
+			GFEditorText.text("editor.extension_manager.enable_all"),
+			GFEditorText.text("editor.extension_manager.select_every_discovered_extension"),
 			_set_all_enabled.bind(true)
 		)
 	)
 	toolbar.add_child(
 		GFEditorWorkspaceUI.make_button(
-			"禁用全部",
-			"取消勾选当前发现的所有扩展。",
+			GFEditorText.text("editor.extension_manager.disable_all"),
+			GFEditorText.text("editor.extension_manager.clear_every_discovered_extension"),
 			_set_all_enabled.bind(false)
 		)
 	)
 	_save_button = GFEditorWorkspaceUI.make_button(
-		"保存设置",
-		"写入 project.godot，暂不刷新编辑器工具。",
+		GFEditorText.text("editor.extension_manager.save_settings"),
+		GFEditorText.text("editor.extension_manager.write_project_godot_editor_tools_can_be_refreshed"),
 		_apply_selection
 	)
 	toolbar.add_child(_save_button)
 	_save_apply_button = GFEditorWorkspaceUI.make_button(
-		"保存并应用",
-		"保存后统一刷新编辑器贡献，结果显示在下方；不会重建已运行游戏中的架构。",
+		GFEditorText.text("editor.extension_manager.save_and_apply"),
+		GFEditorText.text("editor.extension_manager.save_and_refresh_editor_contributions_results_appear_below"),
 		_save_and_apply
 	)
 	_save_apply_button.disabled = true
 	toolbar.add_child(_save_apply_button)
 	_apply_status_label = Label.new()
 	_apply_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_apply_status_label.text = "编辑器贡献：等待工作区连接。"
+	_apply_status_label.text = GFEditorText.text("editor.extension_manager.editor_contributions_waiting_for_the_workspace")
 	add_child(_apply_status_label)
 
 	var preset_row: HBoxContainer = GFEditorWorkspaceUI.make_toolbar()
 	add_child(preset_row)
 
 	var preset_label: Label = Label.new()
-	preset_label.text = "扩展组合"
+	preset_label.text = GFEditorText.text("editor.extension_manager.extension_preset")
 	preset_label.custom_minimum_size = Vector2(72.0, 0.0)
 	preset_row.add_child(preset_label)
 
 	_preset_option = OptionButton.new()
 	_preset_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_preset_option.tooltip_text = "从 GF 内置动态组合或项目 preset JSON 中选择扩展启用组合。"
+	_preset_option.tooltip_text = GFEditorText.text("editor.extension_manager.choose_a_built_in_preset_or_a_project")
 	preset_row.add_child(_preset_option)
 
 	preset_row.add_child(
 		GFEditorWorkspaceUI.make_button(
-			"应用组合",
-			"把所选组合写入当前勾选状态。",
+			GFEditorText.text("editor.extension_manager.apply_preset"),
+			GFEditorText.text("editor.extension_manager.select_the_extensions_listed_in_this_preset"),
 			_apply_selected_preset
 		)
 	)
 	preset_row.add_child(
 		GFEditorWorkspaceUI.make_button(
-			"添加组合文件",
-			"把项目中的 preset JSON 文件加入扩展组合列表。",
+			GFEditorText.text("editor.extension_manager.add_preset_file"),
+			GFEditorText.text("editor.extension_manager.add_a_project_preset_json_file_to_the"),
 			_open_preset_file_dialog
 		)
 	)
 	preset_row.add_child(
 		GFEditorWorkspaceUI.make_button(
-			"移除组合文件",
-			"移除当前项目 preset JSON 路径；内置动态组合不会被移除。",
+			GFEditorText.text("editor.extension_manager.remove_preset_file"),
+			GFEditorText.text("editor.extension_manager.remove_the_selected_project_preset_file_built_in"),
 			_remove_selected_preset_path
 		)
 	)
@@ -515,25 +517,25 @@ func _build_ui() -> void:
 	add_child(option_row)
 
 	_auto_install_check = CheckBox.new()
-	_auto_install_check.text = "自动装配启用扩展 Installer"
-	_auto_install_check.tooltip_text = "初始化 GF 时自动执行启用扩展 manifest 中声明的 installer_paths"
+	_auto_install_check.text = GFEditorText.text("editor.extension_manager.run_installers_for_enabled_extensions")
+	_auto_install_check.tooltip_text = GFEditorText.text("editor.extension_manager.run_installer_paths_from_enabled_extension_manifests_when")
 	option_row.add_child(_auto_install_check)
 
 	_export_exclude_check = CheckBox.new()
-	_export_exclude_check.text = "导出时排除禁用扩展"
-	_export_exclude_check.tooltip_text = "项目导出阶段跳过禁用扩展根目录下的文件"
+	_export_exclude_check.text = GFEditorText.text("editor.extension_manager.exclude_disabled_extensions_from_exports")
+	_export_exclude_check.tooltip_text = GFEditorText.text("editor.extension_manager.skip_files_under_disabled_extension_roots_when_exporting")
 	option_row.add_child(_export_exclude_check)
 
 	_export_fail_check = CheckBox.new()
-	_export_fail_check.text = "严格检查禁用扩展引用"
-	_export_fail_check.tooltip_text = "启用导出排除后，确认存在引用或扫描不完整时，GF 检查失败。Godot 仍可能生成文件，发布前应检查结果。"
+	_export_fail_check.text = GFEditorText.text("editor.extension_manager.check_references_to_disabled_extensions")
+	_export_fail_check.tooltip_text = GFEditorText.text("editor.extension_manager.with_export_exclusions_enabled_gf_fails_the_check")
 	option_row.add_child(_export_fail_check)
 
 	var filter_row: HBoxContainer = GFEditorWorkspaceUI.make_toolbar()
 	add_child(filter_row)
 
 	_search_field = LineEdit.new()
-	_search_field.placeholder_text = "搜索名称、ID、标签"
+	_search_field.placeholder_text = GFEditorText.text("editor.extension_manager.search_by_name_id_or_tag")
 	_search_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_connect_signal_checked(_search_field.text_changed, _on_search_changed)
 	filter_row.add_child(_search_field)
@@ -579,14 +581,42 @@ func _create_header_row() -> Control:
 	var row: HBoxContainer = HBoxContainer.new()
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
-	row.add_child(_create_header_label("启用", CHECK_COLUMN_WIDTH))
-	var name_label: Label = _create_header_label("扩展", 0.0)
+	row.add_child(
+		_create_header_label(
+			GFEditorText.text("editor.extension_manager.enabled"),
+			CHECK_COLUMN_WIDTH
+		)
+	)
+	var name_label: Label = _create_header_label(
+		GFEditorText.text("editor.common.extension"),
+		0.0
+	)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(name_label)
-	row.add_child(_create_header_label("类型", KIND_COLUMN_WIDTH))
-	row.add_child(_create_header_label("发行版", VERSION_COLUMN_WIDTH))
-	row.add_child(_create_header_label("扩展版本", EXTENSION_VERSION_COLUMN_WIDTH))
-	row.add_child(_create_header_label("状态", STATUS_COLUMN_WIDTH))
+	row.add_child(
+		_create_header_label(
+			GFEditorText.text("editor.common.type"),
+			KIND_COLUMN_WIDTH
+		)
+	)
+	row.add_child(
+		_create_header_label(
+			GFEditorText.text("editor.extension_manager.release"),
+			VERSION_COLUMN_WIDTH
+		)
+	)
+	row.add_child(
+		_create_header_label(
+			GFEditorText.text("editor.extension_manager.extension_version"),
+			EXTENSION_VERSION_COLUMN_WIDTH
+		)
+	)
+	row.add_child(
+		_create_header_label(
+			GFEditorText.text("editor.common.state"),
+			STATUS_COLUMN_WIDTH
+		)
+	)
 	return row
 
 
@@ -635,7 +665,7 @@ func _refresh_extensions() -> void:
 	if not _manifests.is_empty():
 		_show_manifest_details(_manifests[0])
 	else:
-		_details_output.text = "没有发现 GF 扩展。"
+		_details_output.text = GFEditorText.text("editor.extension_manager.no_gf_extensions_found")
 	_set_selection_status()
 	_saved_draft = _capture_draft()
 
@@ -672,7 +702,7 @@ func _refresh_visible_extension_rows() -> void:
 
 	if visible_manifests.is_empty():
 		var empty_label: Label = Label.new()
-		empty_label.text = "没有匹配的扩展。"
+		empty_label.text = GFEditorText.text("editor.extension_manager.no_matching_extensions")
 		empty_label.modulate = Color(
 			0.65,
 			0.65,
@@ -727,10 +757,10 @@ func _add_extension_row(manifest: GFExtensionManifest, enabled: bool) -> void:
 
 	var name_button: Button = Button.new()
 	name_button.flat = true
-	name_button.text = manifest.display_name
+	name_button.text = _manifest_text(manifest, manifest.display_name)
 	name_button.tooltip_text = (
 		"%s\n%s"
-		% [manifest.id, manifest.description]
+		% [manifest.id, _manifest_text(manifest, manifest.description)]
 	)
 	name_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_connect_signal_checked(
@@ -755,8 +785,8 @@ func _add_extension_row(manifest: GFExtensionManifest, enabled: bool) -> void:
 	row.add_child(extension_version_label)
 
 	var status_label: Label = Label.new()
-	status_label.text = "有效" if manifest.is_valid() else "无效"
-	status_label.tooltip_text = _join_strings(manifest.get_validation_errors())
+	status_label.text = GFEditorText.text("editor.common.valid") if manifest.is_valid() else GFEditorText.text("editor.common.invalid")
+	status_label.tooltip_text = _join_strings(_present_issues(manifest.get_validation_diagnostics()))
 	status_label.custom_minimum_size = Vector2(STATUS_COLUMN_WIDTH, 0.0)
 	row.add_child(status_label)
 
@@ -773,7 +803,7 @@ func _apply_selection() -> void:
 ## @api private
 func _save_and_apply() -> void:
 	if _editor_context == null:
-		_set_status("编辑器上下文不可用，无法应用。")
+		_set_status(GFEditorText.text("editor.extension_manager.the_editor_context_is_unavailable_changes_cannot_be"))
 		return
 	if not _save_selection():
 		return
@@ -786,15 +816,15 @@ func _save_and_apply() -> void:
 ## @api private
 func _save_selection() -> bool:
 	if _context_was_bound and _editor_context == null:
-		_set_status("页面权限已撤销，草稿仍保留；恢复贡献后再保存。")
+		_set_status(GFEditorText.text("editor.extension_manager.access_to_this_page_was_revoked_your_draft"))
 		return false
 	_write_selection_to_project_settings()
 	var save_error: Error = _save_project_settings()
 	if save_error != OK:
-		_set_status("保存失败（%s），内存设置尚未写入 project.godot，请重试。" % error_string(save_error))
+		_set_status(GFEditorText.text("editor.extension_manager.save_failed_the_in_memory_settings_have_not") % error_string(save_error))
 		return false
 	_refresh_extensions()
-	_set_status("扩展设置已保存。使用“保存并应用”或“工具 > GF > 刷新 GF 编辑器贡献”更新编辑器工具。")
+	_set_status(GFEditorText.text("editor.extension_manager.extension_settings_saved_choose_save_and_apply_or"))
 	_update_apply_status()
 	return true
 
@@ -820,7 +850,7 @@ func _update_apply_status() -> void:
 	if _apply_status_label == null:
 		return
 	if _editor_context == null:
-		_apply_status_label.text = "编辑器贡献：上下文不可用。"
+		_apply_status_label.text = GFEditorText.text("editor.extension_manager.editor_contributions_context_unavailable")
 		return
 	var report: Dictionary = _editor_context.get_editor_contribution_apply_report()
 	var status: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(
@@ -829,23 +859,27 @@ func _update_apply_status() -> void:
 		"failed"
 	)
 	var labels: Dictionary = {
-		"pending": "待应用",
-		"applied": "已应用",
-		"partial": "部分应用",
-		"failed": "应用失败",
+		"pending": GFEditorText.text("editor.extension_manager.pending"),
+		"applied": GFEditorText.text("editor.extension_manager.applied"),
+		"partial": GFEditorText.text("editor.extension_manager.partially_applied"),
+		"failed": GFEditorText.text("editor.extension_manager.apply_failed"),
 	}
 	var label: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(
 		labels,
 		status,
-		"应用失败"
+		GFEditorText.text("editor.extension_manager.apply_failed")
 	)
-	var issues: Array = _GF_VARIANT_ACCESS_SCRIPT.get_option_array(report, "issues")
+	var issues: Array[String] = GFEditorText.report_list(
+		"",
+		report,
+		"issues"
+	)
 	_apply_status_label.text = (
-		"编辑器贡献：%s（代次 %d）。%s"
+		GFEditorText.text("editor.extension_manager.editor_contributions_generation")
 		% [
 			label,
 			_GF_VARIANT_ACCESS_SCRIPT.get_option_int(report, "generation"),
-			" 原因：%s" % str(issues) if not issues.is_empty() else "",
+			GFEditorText.text("editor.extension_manager.reason") % _join_strings(issues) if not issues.is_empty() else "",
 		]
 	)
 
@@ -877,7 +911,7 @@ func _set_all_enabled(enabled: bool) -> void:
 	_invalidate_usage_report()
 	_refresh_visible_extension_rows()
 	_refresh_selected_manifest_details()
-	_set_status("选择已更新，尚未保存；保存后需刷新 GF 编辑器贡献。")
+	_set_status(GFEditorText.text("editor.extension_manager.selection_updated_save_it_then_refresh_gf_editor"))
 
 
 ## 将选择模式切回默认，并按默认启用 ID 更新当前清单选择。
@@ -891,7 +925,7 @@ func _restore_default_selection() -> void:
 	_invalidate_usage_report()
 	_refresh_visible_extension_rows()
 	_refresh_selected_manifest_details()
-	_set_status("已恢复默认选择，尚未保存；保存后需刷新 GF 编辑器贡献。")
+	_set_status(GFEditorText.text("editor.extension_manager.default_selection_restored_save_it_then_refresh_gf"))
 
 
 ## 重新填充组合下拉框的名称、ID 元数据与说明提示，并按条目数设置禁用状态。
@@ -910,12 +944,15 @@ func _refresh_preset_options() -> void:
 			_presets.append(discovered_preset)
 	for preset: GFExtensionPreset in _presets:
 		var item_index: int = _preset_option.item_count
-		_preset_option.add_item(preset.display_name)
+		_preset_option.add_item(_preset_text(preset, preset.display_name))
 		_preset_option.set_item_metadata(
 			item_index,
 			String(preset.id)
 		)
-		_preset_option.set_item_tooltip(item_index, preset.description)
+		_preset_option.set_item_tooltip(
+			item_index,
+			_preset_text(preset, preset.description)
+		)
 	_preset_option.disabled = _preset_option.item_count == 0
 
 
@@ -925,7 +962,7 @@ func _refresh_preset_options() -> void:
 func _apply_selected_preset() -> void:
 	var preset_id: StringName = _get_selected_preset_id()
 	if preset_id == &"":
-		_set_status("没有可应用的扩展组合。")
+		_set_status(GFEditorText.text("editor.extension_manager.no_extension_preset_is_available_to_apply"))
 		return
 
 	var _applied: bool = _apply_extension_preset_by_id(preset_id)
@@ -939,7 +976,7 @@ func _open_preset_file_dialog() -> void:
 		return
 	_ensure_preset_file_dialog()
 	if _preset_file_dialog == null:
-		_set_status("无法打开扩展组合文件选择器。")
+		_set_status(GFEditorText.text("editor.extension_manager.could_not_open_the_extension_preset_file_picker"))
 		return
 
 	_preset_file_dialog.popup_centered_ratio(0.5)
@@ -953,10 +990,10 @@ func _ensure_preset_file_dialog() -> void:
 		return
 
 	_preset_file_dialog = FileDialog.new()
-	_preset_file_dialog.title = "选择 GF 扩展组合 JSON"
+	_preset_file_dialog.title = GFEditorText.text("editor.extension_manager.select_a_gf_extension_preset_json_file")
 	_preset_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 	_preset_file_dialog.access = FileDialog.ACCESS_RESOURCES
-	_preset_file_dialog.filters = PackedStringArray(["*.json ; JSON 文件"])
+	_preset_file_dialog.filters = PackedStringArray(["*.json ; " + GFEditorText.text("editor.file.json_files")])
 	add_child(_preset_file_dialog)
 	_connect_signal_checked(_preset_file_dialog.file_selected, _on_preset_file_selected)
 
@@ -973,16 +1010,16 @@ func _add_extension_preset_path(path: String) -> bool:
 		or normalized_path.get_extension().to_lower() != "json"
 		or _preset_paths.has(normalized_path)
 	):
-		_set_status("扩展组合文件无效或已存在。")
+		_set_status(GFEditorText.text("editor.extension_manager.this_extension_preset_file_is_invalid_or_already"))
 		return false
 	var preset: GFExtensionPreset = GFExtensionPreset.from_json_file(normalized_path)
 	if preset == null or not preset.is_valid():
-		_set_status("扩展组合文件无效或已存在。")
+		_set_status(GFEditorText.text("editor.extension_manager.this_extension_preset_file_is_invalid_or_already"))
 		return false
 
 	_preset_paths.append(normalized_path)
 	_refresh_preset_options()
-	_set_status("已添加扩展组合文件，请保存设置；选择扩展后需刷新 GF 编辑器贡献。")
+	_set_status(GFEditorText.text("editor.extension_manager.extension_preset_file_added_save_the_settings_then"))
 	return true
 
 
@@ -994,21 +1031,21 @@ func _remove_selected_preset_path() -> bool:
 		return false
 	var preset_id: StringName = _get_selected_preset_id()
 	if preset_id == &"":
-		_set_status("没有可移除的扩展组合。")
+		_set_status(GFEditorText.text("editor.extension_manager.no_extension_preset_is_available_to_remove"))
 		return false
 
 	var preset: GFExtensionPreset = _get_draft_preset(preset_id)
 	if preset == null or preset.source_path.is_empty():
-		_set_status("内置动态扩展组合不能移除。")
+		_set_status(GFEditorText.text("editor.extension_manager.built_in_extension_presets_cannot_be_removed"))
 		return false
 
 	if not _preset_paths.has(preset.source_path):
-		_set_status("扩展组合文件路径不存在。")
+		_set_status(GFEditorText.text("editor.extension_manager.the_extension_preset_file_path_does_not_exist"))
 		return false
 
 	_preset_paths.erase(preset.source_path)
 	_refresh_preset_options()
-	_set_status("已移除扩展组合文件，请保存设置；选择扩展后需刷新 GF 编辑器贡献。")
+	_set_status(GFEditorText.text("editor.extension_manager.extension_preset_file_removed_save_the_settings_then"))
 	return true
 
 
@@ -1018,7 +1055,7 @@ func _remove_selected_preset_path() -> bool:
 func _apply_extension_preset_by_id(preset_id: StringName) -> bool:
 	var preset: GFExtensionPreset = _get_draft_preset(preset_id)
 	if preset == null:
-		_set_status("扩展组合不存在或未通过校验。")
+		_set_status(GFEditorText.text("editor.extension_manager.the_extension_preset_is_missing_or_failed_validation"))
 		return false
 
 	var enabled_ids: Array[String] = GFExtensionSettingsBase.resolve_extension_dependencies(preset.extension_ids, _manifests)
@@ -1028,7 +1065,7 @@ func _apply_extension_preset_by_id(preset_id: StringName) -> bool:
 	_invalidate_usage_report()
 	_refresh_visible_extension_rows()
 	_refresh_selected_manifest_details()
-	_set_status("已选择扩展组合“%s”，尚未保存；保存后需刷新 GF 编辑器贡献。" % preset.display_name)
+	_set_status(GFEditorText.text("editor.extension_manager.extension_preset_selected_save_it_then_refresh_gf") % _preset_text(preset, preset.display_name))
 	return true
 
 
@@ -1037,7 +1074,7 @@ func _apply_extension_preset_by_id(preset_id: StringName) -> bool:
 ## @api private
 func _can_edit_preset_paths() -> bool:
 	if _context_was_bound and _editor_context == null:
-		_set_status("页面权限已撤销，组合草稿仍保留；恢复贡献后再操作。")
+		_set_status(GFEditorText.text("editor.extension_manager.access_to_this_page_was_revoked_restore_the"))
 		return false
 	return true
 
@@ -1061,76 +1098,85 @@ func _show_manifest_details(manifest: GFExtensionManifest) -> void:
 	var lines: PackedStringArray = PackedStringArray()
 	_append_packed_string(
 		lines,
-		"名称：%s" % manifest.display_name
+		GFEditorText.text("editor.extension_manager.name") % _manifest_text(manifest, manifest.display_name)
 	)
 	_append_packed_string(
 		lines,
-		"ID：%s" % manifest.id
+		GFEditorText.text("editor.extension_manager.id") % manifest.id
 	)
 	_append_packed_string(
 		lines,
-		"发行版本：%s" % manifest.version
+		GFEditorText.text("editor.extension_manager.release_version") % manifest.version
 	)
 	_append_packed_string(
 		lines,
-		"扩展版本：%s" % (manifest.extension_version if not manifest.extension_version.is_empty() else "-")
+		GFEditorText.text("editor.extension_manager.extension_version.extension_version") % (manifest.extension_version if not manifest.extension_version.is_empty() else "-")
 	)
 	_append_packed_string(
 		lines,
-		"类型：%s" % _format_kind(manifest.kind)
+		GFEditorText.text("editor.extension_manager.type") % _format_kind(manifest.kind)
 	)
 	_append_packed_string(
 		lines,
-		"默认启用：%s" % ("是" if manifest.enabled_by_default else "否")
+		GFEditorText.text("editor.extension_manager.enabled_by_default") % (GFEditorText.text("editor.common.yes") if manifest.enabled_by_default else GFEditorText.text("editor.common.no"))
 	)
 	_append_packed_string(
 		lines,
-		"当前启用：%s" % (
-			"是" if _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
+		GFEditorText.text("editor.extension_manager.currently_enabled") % (
+			GFEditorText.text("editor.common.yes") if _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
 				_selection_by_id,
 				manifest.id,
 				false
-			) else "否"
+			) else GFEditorText.text("editor.common.no")
 		)
 	)
 	_append_packed_string(
 		lines,
-		"状态：%s" % ("有效" if manifest.is_valid() else "无效")
+		GFEditorText.text("editor.extension_manager.status") % (GFEditorText.text("editor.common.valid") if manifest.is_valid() else GFEditorText.text("editor.common.invalid"))
 	)
 	_append_packed_string(
 		lines,
-		"根目录：%s" % manifest.root_path
+		GFEditorText.text("editor.extension_manager.root_directory") % manifest.root_path
 	)
-	_append_packed_string(lines, "")
-	_append_packed_string(lines, manifest.description)
 	_append_packed_string(lines, "")
 	_append_packed_string(
 		lines,
-		"依赖：%s" % _format_dependencies(manifest.dependencies)
+		_manifest_text(manifest, manifest.description)
+	)
+	_append_packed_string(lines, "")
+	_append_packed_string(
+		lines,
+		GFEditorText.text("editor.extension_manager.dependencies") % _format_dependencies(manifest.dependencies)
 	)
 	_append_packed_string(
 		lines,
-		"Installer：%s" % _format_string_array(manifest.installer_paths)
+		GFEditorText.text("editor.extension_manager.installer") % _format_string_array(manifest.installer_paths)
 	)
 	_append_packed_string(
 		lines,
-		"工作区短标签：%s" % (manifest.editor_dock_short_label if not manifest.editor_dock_short_label.is_empty() else "-")
+		GFEditorText.text("editor.extension_manager.workspace_short_label") % (_manifest_text(manifest, manifest.editor_dock_short_label) if not manifest.editor_dock_short_label.is_empty() else "-")
 	)
 	_append_packed_string(
 		lines,
-		"工作区排序：%d" % manifest.editor_dock_order
+		GFEditorText.text("editor.extension_manager.workspace_order") % manifest.editor_dock_order
 	)
-	_append_packed_string(lines, "编辑器工具贡献：editor/gf_tool_contribution.json（如存在则独立校验）")
 	_append_packed_string(
 		lines,
-		"标签：%s" % _format_string_array(manifest.tags)
+		GFEditorText.text("editor.extension_manager.contribution_file")
+	)
+	_append_packed_string(
+		lines,
+		GFEditorText.text("editor.extension_manager.tags") % _format_string_array(manifest.tags)
 	)
 	_append_usage_warning_lines(lines, manifest)
 
-	var errors: Array[String] = manifest.get_validation_errors()
+	var errors: Array[String] = _present_issues(manifest.get_validation_diagnostics())
 	if not errors.is_empty():
 		_append_packed_string(lines, "")
-		_append_packed_string(lines, "校验问题：")
+		_append_packed_string(
+			lines,
+			GFEditorText.text("editor.extension_manager.validation_issues")
+		)
 		for error: String in errors:
 			_append_packed_string(
 				lines,
@@ -1138,6 +1184,29 @@ func _show_manifest_details(manifest: GFExtensionManifest) -> void:
 			)
 
 	_details_output.text = "\n".join(lines)
+
+
+## 仅内置清单使用 GF 提供的名称和说明，外部清单保留项目文案。
+## [br]
+## @api private
+func _manifest_text(manifest: GFExtensionManifest, value: String) -> String:
+	if value.begins_with("@gf:"):
+		return GFEditorText.display(value)
+	var extension_id: String = manifest.id.trim_prefix("gf.")
+	if manifest.source_path == GFExtensionCatalog.EXTENSIONS_PATH.path_join(extension_id).path_join("gf_extension.json"):
+		return GFEditorText.report(extension_id, value)
+	return value
+
+
+## 项目 preset 的名称与描述属于项目；动态内置 preset 使用内核的显示词条。
+## [br]
+## @api private
+func _preset_text(preset: GFExtensionPreset, value: String) -> String:
+	if value.begins_with("@gf:"):
+		return GFEditorText.display(value)
+	if preset.source_path.is_empty():
+		return GFEditorText.report("editor", value)
+	return value
 
 
 ## 返回通过当前搜索条件的清单子集，保持原清单顺序。
@@ -1166,9 +1235,9 @@ func _matches_search(manifest: GFExtensionManifest) -> bool:
 	var haystack: String = (
 		"%s %s %s %s %s"
 		% [
-			manifest.display_name,
+			_manifest_text(manifest, manifest.display_name),
 			manifest.id,
-			manifest.description,
+			_manifest_text(manifest, manifest.description),
 			manifest.kind,
 			_join_strings(manifest.tags),
 		]
@@ -1273,11 +1342,11 @@ func _format_usage_status() -> String:
 	if _usage_task != null:
 		return _format_usage_progress(_usage_task.get_progress())
 	if _usage_report_stale:
-		return "引用审计已失效；选择、设置或项目文件已变化，请重新扫描。"
+		return GFEditorText.text("editor.extension_manager.reference_audit_is_stale_the_selection_settings_or")
 	if _usage_cancelled:
-		return "引用审计已取消；本次没有发布结果，可重新扫描。"
+		return GFEditorText.text("editor.extension_manager.reference_audit_canceled_no_results_were_published_you")
 	if _usage_report.is_empty():
-		return "引用审计未扫描；点击“扫描引用”检查当前选择。"
+		return GFEditorText.text("editor.extension_manager.references_have_not_been_scanned_choose_scan_references")
 	var reference_count: int = _GF_VARIANT_ACCESS_SCRIPT.get_option_int(
 		_usage_report,
 		"reference_count",
@@ -1292,10 +1361,10 @@ func _format_usage_status() -> String:
 			and reference_count == 0
 		)
 	):
-		return "引用审计扫描不完整：已发现 %d 处禁用扩展引用，不能据此确认排除安全。" % reference_count
+		return GFEditorText.text("editor.extension_manager.incomplete_reference_count") % reference_count
 	if reference_count > 0:
-		return "引用审计扫描完成：发现 %d 处禁用扩展引用，请检查详情。" % reference_count
-	return "引用审计扫描完成：本次扫描范围内未发现禁用扩展的直接引用。"
+		return GFEditorText.text("editor.extension_manager.reference_scan_complete_found_disabled_extension_references") % reference_count
+	return GFEditorText.text("editor.extension_manager.reference_scan_complete_no_direct_references_to_disabled")
 
 
 ## 对禁用清单追加审计状态及其引用明细，最多列出前 8 条路径和行号。
@@ -1334,7 +1403,7 @@ func _append_usage_warning_lines(lines: PackedStringArray, manifest: GFExtension
 	_append_packed_string(lines, "")
 	_append_packed_string(
 		lines,
-		"引用风险：发现 %d 处项目文件仍直接引用该禁用扩展。" % _GF_VARIANT_ACCESS_SCRIPT.get_option_int(
+		GFEditorText.text("editor.extension_manager.reference_risk_project_references_still_point_directly_to") % _GF_VARIANT_ACCESS_SCRIPT.get_option_int(
 			extension_report,
 			"reference_count",
 			0
@@ -1375,7 +1444,7 @@ func _append_usage_warning_lines(lines: PackedStringArray, manifest: GFExtension
 	if references.size() > 8:
 		_append_packed_string(
 			lines,
-			"- 还有 %d 处未显示。" % (references.size() - 8)
+			GFEditorText.text("editor.extension_manager.more_references_not_shown") % (references.size() - 8)
 		)
 
 
@@ -1388,12 +1457,12 @@ func _append_usage_scope_lines(lines: PackedStringArray) -> void:
 		return
 	_append_packed_string(
 		lines,
-		"扫描范围：%s目录 .gdignore；显式排除根目录仍生效。" % ("遵循" if _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(scope, "respect_gdignore") else "不按")
+		GFEditorText.text("editor.extension_manager.scan_scope") % (GFEditorText.text("editor.extension_manager.respect") if _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(scope, "respect_gdignore") else GFEditorText.text("editor.extension_manager.ignore"))
 	)
 	var labels: Dictionary = {
-		"ignored_directories": "实际跳过目录",
-		"additional_scan_files": "显式补充文件",
-		"dependency_files": "范围内补充依赖",
+		"ignored_directories": GFEditorText.text("editor.extension_manager.directories_skipped"),
+		"additional_scan_files": GFEditorText.text("editor.extension_manager.explicitly_included_files"),
+		"dependency_files": GFEditorText.text("editor.extension_manager.additional_dependencies_in_scope"),
 	}
 	for key: String in labels:
 		var paths: Array[String] = _GF_VARIANT_ACCESS_SCRIPT.get_option_string_array(scope, key)
@@ -1415,7 +1484,7 @@ func _append_usage_scope_lines(lines: PackedStringArray) -> void:
 		if paths.size() > 8:
 			_append_packed_string(
 				lines,
-				"- 还有 %d 项未显示。" % (paths.size() - 8)
+				GFEditorText.text("editor.extension_manager.more_items_not_shown") % (paths.size() - 8)
 			)
 
 
@@ -1425,9 +1494,9 @@ func _append_usage_scope_lines(lines: PackedStringArray) -> void:
 func _format_kind(kind: String) -> String:
 	match kind:
 		GFExtensionManifest.KIND_EXTENSION:
-			return "扩展"
+			return GFEditorText.text("editor.common.extension")
 		GFExtensionManifest.KIND_STANDARD:
-			return "标准"
+			return GFEditorText.text("editor.extension_manager.standard")
 		_:
 			return kind
 
@@ -1437,15 +1506,21 @@ func _format_kind(kind: String) -> String:
 ## @api private
 func _format_dependencies(values: Array[String]) -> String:
 	if values.is_empty():
-		return "无"
+		return GFEditorText.text("editor.common.none")
 
 	var labels: PackedStringArray = PackedStringArray()
 	for value: String in values:
 		match value:
 			"gf.kernel":
-				_append_packed_string(labels, "GF Kernel")
+				_append_packed_string(
+					labels,
+					GFEditorText.text("editor.extensions.kernel")
+				)
 			"gf.standard":
-				_append_packed_string(labels, "GF Standard")
+				_append_packed_string(
+					labels,
+					GFEditorText.text("editor.extensions.standard")
+				)
 			_:
 				_append_packed_string(labels, value)
 	return ", ".join(labels)
@@ -1456,8 +1531,18 @@ func _format_dependencies(values: Array[String]) -> String:
 ## @api private
 func _format_string_array(values: Array[String]) -> String:
 	if values.is_empty():
-		return "无"
+		return GFEditorText.text("editor.common.none")
 	return _join_strings(values)
+
+
+## 将框架验证消息投影为当前语言，保留调用方提供的未知原因。
+## [br]
+## @api private
+func _present_issues(values: Array[Dictionary]) -> Array[String]:
+	var result: Array[String] = []
+	for value: Dictionary in values:
+		result.append(GFEditorText.present_diagnostic(value))
+	return result
 
 
 ## 复制字符串数组到 PackedStringArray 后以逗号和空格连接。
@@ -1475,9 +1560,9 @@ func _join_strings(values: Array[String]) -> String:
 ## @api private
 func _set_selection_status() -> void:
 	var enabled_count: int = _get_selected_enabled_ids().size()
-	var mode_label: String = "默认" if _selection_mode == GFExtensionSettingsBase.SELECTION_MODE_DEFAULT else "显式"
+	var mode_label: String = GFEditorText.text("editor.common.default") if _selection_mode == GFExtensionSettingsBase.SELECTION_MODE_DEFAULT else GFEditorText.text("editor.extension_manager.explicit")
 	_set_status(
-		"%s模式：已选择 %d / %d 个扩展。"
+		GFEditorText.text("editor.extension_manager.mode_of_extensions_selected")
 		% [
 			mode_label,
 			enabled_count,
@@ -1599,24 +1684,24 @@ func _usage_view_visible() -> bool:
 ## @api private
 func _format_usage_progress(progress: Dictionary) -> String:
 	var labels: Dictionary = {
-		"idle": "准备",
-		"class_names": "预检扩展类名",
-		"enumerate": "枚举项目文件",
-		"read": "读取文件",
-		"dependencies": "读取依赖",
-		"preprocess": "准备文本",
-		"match": "匹配引用",
-		"finalize": "整理证据",
-		"finished": "整理证据",
+		"idle": GFEditorText.text("editor.extension_manager.prepare"),
+		"class_names": GFEditorText.text("editor.extension_manager.checking_extension_class_names"),
+		"enumerate": GFEditorText.text("editor.extension_manager.listing_project_files"),
+		"read": GFEditorText.text("editor.extension_manager.read_files"),
+		"dependencies": GFEditorText.text("editor.extension_manager.read_dependencies"),
+		"preprocess": GFEditorText.text("editor.extension_manager.prepare_text"),
+		"match": GFEditorText.text("editor.extension_manager.match_references"),
+		"finalize": GFEditorText.text("editor.extension_manager.collect_evidence"),
+		"finished": GFEditorText.text("editor.extension_manager.collect_evidence"),
 	}
 	var phase: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(progress, "phase")
 	return (
-		"引用审计进行中：%s；枚举 %d 项，候选 %d，已读 %d 文件 / %d 字节；当前行 %d / %d"
+		GFEditorText.text("editor.extension_manager.reference_audit_entries_candidates_read_files_bytes_line")
 		% [
 			_GF_VARIANT_ACCESS_SCRIPT.get_option_string(
 				labels,
 				phase,
-				"扫描"
+				GFEditorText.text("editor.extension_manager.scan")
 			),
 			_GF_VARIANT_ACCESS_SCRIPT.get_option_int(progress, "entries"),
 			_GF_VARIANT_ACCESS_SCRIPT.get_option_int(progress, "candidate_files"),
@@ -1692,4 +1777,4 @@ func _on_extension_toggled(enabled: bool, extension_id: String) -> void:
 			if manifest.id == extension_id:
 				_show_manifest_details(manifest)
 				break
-	_set_status("选择已更新，尚未保存；保存后需刷新 GF 编辑器贡献。")
+	_set_status(GFEditorText.text("editor.extension_manager.selection_updated_save_it_then_refresh_gf_editor"))

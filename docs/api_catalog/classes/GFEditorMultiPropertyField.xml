@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFEditorMultiPropertyField" path="addons/gf/kernel/editor/gf_editor_multi_property_field.gd" module="kernel" extends="VBoxContainer" classDigest="84c4b508197617f74f66784cdbfc2bf2e8bb7ebc5d6afa19e0ef8478d006c50f">
+<class name="GFEditorMultiPropertyField" path="addons/gf/kernel/editor/gf_editor_multi_property_field.gd" module="kernel" extends="VBoxContainer" classDigest="009ab4744ba9b3db60e5ba97c323d547422b909807242bef7ac346db4f2b58ae">
 	<description>GFEditorMultiPropertyField: 编辑器中多个对象的单属性暂存输入。
-显示一致、混合、缺失与不兼容状态。标量整值编辑，Vector2/3/4 及其整数类型按分量编辑。
+显示一致、混合、缺失与不兼容状态。枚举按值、位标志按掩码、向量按分量编辑。
 输入不写对象；调用方将 prepare_changes 的结果交给 GFEditorPropertyBatchCommand。
 目标在暂存期间使用弱引用，取消、重新配置和离树均丢弃草稿。</description>
 	<tags>

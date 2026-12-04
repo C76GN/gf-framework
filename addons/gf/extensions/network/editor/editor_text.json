@@ -1,0 +1,251 @@
+{
+  "network.add_at_least_one_gfnetworkcontractmessage_to_the_contract": {
+    "en": "Add at least one GFNetworkContractMessage to the contract.",
+    "zh_CN": "请在契约中至少添加一条 GFNetworkContractMessage。",
+    "source": "Add at least one GFNetworkContractMessage to the contract."
+  },
+  "network.assign_a_gfnetworkcontract_before_running_the_audit": {
+    "en": "Assign a GFNetworkContract before running the audit.",
+    "zh_CN": "请先指定 GFNetworkContract，再运行审计。",
+    "source": "Assign a GFNetworkContract before running the audit."
+  },
+  "network.assign_a_stable_contract_id_so_peers_and": {
+    "en": "Assign a stable contract_id so peers and reports can identify the protocol.",
+    "zh_CN": "请分配稳定的 contract_id，以便对端和报告识别此协议。",
+    "source": "Assign a stable contract_id so peers and reports can identify the protocol."
+  },
+  "network.assign_channel_id_or_disable_require_channel_ids": {
+    "en": "Assign channel_id or disable require_channel_ids for this audit.",
+    "zh_CN": "请设置 channel_id，或对此次审计禁用 require_channel_ids。",
+    "source": "Assign channel_id or disable require_channel_ids for this audit."
+  },
+  "network.assign_contract_version_major_or_contract_version_minor": {
+    "en": "Assign contract_version_major or contract_version_minor before production use.",
+    "zh_CN": "用于生产环境前，请设置 contract_version_major 或 contract_version_minor。",
+    "source": "Assign contract_version_major or contract_version_minor before production use."
+  },
+  "network.audit_network_contracts": {
+    "en": "Audit Network Contracts",
+    "zh_CN": "审计 Network Contract"
+  },
+  "network.code_generation": {
+    "en": "Code Generation",
+    "zh_CN": "代码生成"
+  },
+  "network.confirm_the_message_is_intentionally_payload_free_or": {
+    "en": "Confirm the message is intentionally payload-free or add explicit fields.",
+    "zh_CN": "请确认此消息确实无需载荷，或显式添加字段。",
+    "source": "Confirm the message is intentionally payload-free or add explicit fields."
+  },
+  "network.contract_output_directory": {
+    "en": "Contract Output Directory",
+    "zh_CN": "契约输出目录"
+  },
+  "network.contracts": {
+    "en": "Contracts: %d",
+    "zh_CN": "契约：%d"
+  },
+  "network.diagnostic.collection_bounds": {
+    "en": "Network contract collection bounds require manual review because GF does not interpret project-owned field metadata.",
+    "zh_CN": "GF 不解析项目自定义的字段元数据，请手动审查网络契约的集合约束。",
+    "source": "Network contract collection bounds require manual review because GF does not interpret project-owned field metadata."
+  },
+  "network.diagnostic.concrete_field_type": {
+    "en": "Prefer a concrete GFNetworkContractField.ValueType over unrestricted Variant.",
+    "zh_CN": "请为该字段选择具体的 GFNetworkContractField.ValueType。",
+    "source": "Prefer a concrete GFNetworkContractField.ValueType over unrestricted Variant."
+  },
+  "network.document_and_enforce_collection_size_and_shape_limits": {
+    "en": "Document and enforce collection size and shape limits at an executable project boundary, or disable warn_collection_bounds_review only after an independent gate exists.",
+    "zh_CN": "请在项目处理数据的入口处记录并检查集合大小和结构。若要禁用 warn_collection_bounds_review，请先建立独立检查。",
+    "source": "Document and enforce collection size and shape limits at an executable project boundary, or disable warn_collection_bounds_review only after an independent gate exists."
+  },
+  "network.editor_tooling_for_gf_network_contracts_and_generated": {
+    "en": "Editor tooling for GF network contracts and generated accessors.",
+    "zh_CN": "GF 网络契约与访问器生成工具的项目配置。"
+  },
+  "network.failed": {
+    "en": "Failed: %d",
+    "zh_CN": "失败：%d"
+  },
+  "network.generate_network_contract_accessors": {
+    "en": "Generate Network Contract Accessors",
+    "zh_CN": "生成 Network Contract 访问器"
+  },
+  "network.gf_network_contract_audit": {
+    "en": "GF Network Contract Audit",
+    "zh_CN": "GF 网络契约审计"
+  },
+  "network.gf_network_contracts": {
+    "en": "GF Network Contracts",
+    "zh_CN": "GF 网络契约"
+  },
+  "network.issues": {
+    "en": "Issues: %d",
+    "zh_CN": "问题：%d"
+  },
+  "network.max_channel_id_length_must_be_a_positive": {
+    "en": "max_channel_id_length must be a positive integer.",
+    "zh_CN": "max_channel_id_length 必须是正整数。",
+    "source": "max_channel_id_length must be a positive integer."
+  },
+  "network.max_contract_paths_must_be_a_positive_integer": {
+    "en": "max_contract_paths must be a positive integer.",
+    "zh_CN": "max_contract_paths 必须是正整数。",
+    "source": "max_contract_paths must be a positive integer."
+  },
+  "network.max_known_channel_ids_must_be_a_positive": {
+    "en": "max_known_channel_ids must be a positive integer.",
+    "zh_CN": "max_known_channel_ids 必须是正整数。",
+    "source": "max_known_channel_ids must be a positive integer."
+  },
+  "network.network": {
+    "en": "Network",
+    "zh_CN": "网络"
+  },
+  "network.network_contract_audit": {
+    "en": "Network contract audit",
+    "zh_CN": "网络契约审计",
+    "source": "Network contract audit"
+  },
+  "network.network_contract_audit_exceeded_the_budget": {
+    "en": "Network contract audit exceeded the %s budget.",
+    "zh_CN": "网络契约审计超出 %s 限额。",
+    "source": "Network contract audit exceeded the %s budget."
+  },
+  "network.network_contract_audit_is_healthy": {
+    "en": "Network contract audit is healthy.",
+    "zh_CN": "网络契约审计通过。",
+    "source": "Network contract audit is healthy."
+  },
+  "network.network_contract_declares_more_messages_than_the_configured": {
+    "en": "Network contract declares more messages than the configured audit budget.",
+    "zh_CN": "网络契约声明的消息数超出审计限额。",
+    "source": "Network contract declares more messages than the configured audit budget."
+  },
+  "network.network_contract_does_not_declare_any_messages": {
+    "en": "Network contract does not declare any messages.",
+    "zh_CN": "网络契约未声明任何消息。",
+    "source": "Network contract does not declare any messages."
+  },
+  "network.network_contract_field_uses_unrestricted_variant": {
+    "en": "Network contract field uses unrestricted Variant.",
+    "zh_CN": "网络契约字段使用了不受约束的 Variant。",
+    "source": "Network contract field uses unrestricted Variant."
+  },
+  "network.network_contract_is_missing": {
+    "en": "Network contract is missing.",
+    "zh_CN": "缺少网络契约。",
+    "source": "Network contract is missing."
+  },
+  "network.network_contract_message_declares_more_fields_than_the": {
+    "en": "Network contract message declares more fields than the configured audit budget.",
+    "zh_CN": "网络契约消息声明的字段数超出审计限额。",
+    "source": "Network contract message declares more fields than the configured audit budget."
+  },
+  "network.network_contract_message_does_not_declare_a_default": {
+    "en": "Network contract message does not declare a default channel_id.",
+    "zh_CN": "网络契约消息未声明默认 channel_id。",
+    "source": "Network contract message does not declare a default channel_id."
+  },
+  "network.network_contract_message_has_no_payload_fields": {
+    "en": "Network contract message has no payload fields.",
+    "zh_CN": "网络契约消息没有载荷字段。",
+    "source": "Network contract message has no payload fields."
+  },
+  "network.network_contract_message_references_an_unknown_channel_id": {
+    "en": "Network contract message references an unknown channel_id.",
+    "zh_CN": "网络契约消息引用了未知的 channel_id。",
+    "source": "Network contract message references an unknown channel_id."
+  },
+  "network.network_contract_path_did_not_load_a_gfnetworkcontract": {
+    "en": "Network contract path did not load a GFNetworkContract resource.",
+    "zh_CN": "未能从网络契约路径加载 GFNetworkContract 资源。",
+    "source": "Network contract path did not load a GFNetworkContract resource."
+  },
+  "network.network_contract_paths": {
+    "en": "Network Contract Paths",
+    "zh_CN": "网络契约路径"
+  },
+  "network.network_contract_should_declare_a_non_zero_version": {
+    "en": "Network contract should declare a non-zero version before production use.",
+    "zh_CN": "用于生产环境前，网络契约应声明非零版本。",
+    "source": "Network contract should declare a non-zero version before production use."
+  },
+  "network.network_contract_should_declare_a_stable_contract_id": {
+    "en": "Network contract should declare a stable contract_id.",
+    "zh_CN": "网络契约应声明稳定的 contract_id。",
+    "source": "Network contract should declare a stable contract_id."
+  },
+  "network.next": {
+    "en": "Next: %s",
+    "zh_CN": "下一步：%s"
+  },
+  "network.no_contract_resources_are_configured_add_paths_to": {
+    "en": "No contract resources are configured. Add paths to GFNetworkContract resources in ProjectSettings.%s.",
+    "zh_CN": "未配置契约资源。请在 ProjectSettings.%s 中填入 GFNetworkContract 资源路径。"
+  },
+  "network.ok": {
+    "en": "OK: %s",
+    "zh_CN": "通过：%s"
+  },
+  "network.output": {
+    "en": "Output: %s",
+    "zh_CN": "输出：%s"
+  },
+  "network.project_directory_where_generated_network_contract_accessor": {
+    "en": "Project directory where generated network contract accessor scripts are written.",
+    "zh_CN": "网络契约访问器脚本的项目输出目录。"
+  },
+  "network.reduce_the_configured_contract_paths_or_known_channels": {
+    "en": "Reduce the configured contract paths or known channels before retrying the synchronous audit.",
+    "zh_CN": "请减少已配置的契约路径或已知通道，再重试同步审计。",
+    "source": "Reduce the configured contract paths or known channels before retrying the synchronous audit."
+  },
+  "network.register_the_channel_or_change_the_message_channel": {
+    "en": "Register the channel or change the message channel_id.",
+    "zh_CN": "请注册该通道，或修改消息的 channel_id。",
+    "source": "Register the channel or change the message channel_id."
+  },
+  "network.review_the_first_network_contract_audit_issue": {
+    "en": "Review the first network contract audit issue.",
+    "zh_CN": "请先处理网络契约审计报告的第一个问题。",
+    "source": "Review the first network contract audit issue."
+  },
+  "network.settings.contracts.description": {
+    "en": "GFNetworkContract resources included when generating and auditing network contract accessors.",
+    "zh_CN": "生成和审计网络契约访问器时使用的 GFNetworkContract 资源列表。"
+  },
+  "network.skipped": {
+    "en": "Skipped: %d",
+    "zh_CN": "已跳过：%d"
+  },
+  "network.split_or_review_the_contract_before_it_becomes": {
+    "en": "Split or review the contract before it becomes too broad for safe operation.",
+    "zh_CN": "请审查或拆分契约，使其规模保持在可处理的范围内。",
+    "source": "Split or review the contract before it becomes too broad for safe operation."
+  },
+  "network.split_the_message_or_raise_the_audit_budget": {
+    "en": "Split the message or raise the audit budget with evidence.",
+    "zh_CN": "请拆分消息；若有依据，也可以提高审计限额。",
+    "source": "Split the message or raise the audit budget with evidence."
+  },
+  "network.use_a_resource_path_that_points_to_a": {
+    "en": "Use a resource path that points to a GFNetworkContract.",
+    "zh_CN": "请使用指向 GFNetworkContract 的资源路径。",
+    "source": "Use a resource path that points to a GFNetworkContract."
+  },
+  "network.use_positive_integer_audit_budgets_caller_budgets_are": {
+    "en": "Use positive integer audit budgets; caller budgets are clamped to framework hard caps.",
+    "zh_CN": "审计限额必须是正整数。调用方设置的值受框架硬上限约束。",
+    "source": "Use positive integer audit budgets; caller budgets are clamped to framework hard caps."
+  },
+  "network.written": {
+    "en": "Written: %d",
+    "zh_CN": "已写入：%d"
+  },
+  "network.written_changed": {
+    "en": "- %s -> %s (%s, %s, written=%s, changed=%s)",
+    "zh_CN": "- %s → %s（%s，%s，已写入=%s，已改动=%s）"
+  }
+}

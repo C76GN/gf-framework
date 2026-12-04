@@ -4,6 +4,14 @@
 extends RefCounted
 
 
+# --- 常量 ---
+
+## 直接读取内核诊断协议，支持工作区启动时生成报告。
+## [br]
+## @api private
+const _DIAGNOSTIC_MESSAGE_SCRIPT = preload("res://addons/gf/kernel/core/gf_diagnostic_message.gd")
+
+
 # --- 私有变量 ---
 
 ## 最新请求或完成结果，所有对外读取返回深复制。
@@ -14,6 +22,7 @@ var _report: Dictionary = {
 	"generation": 0,
 	"settings": {},
 	"issues": [],
+	"issues_diagnostics": {},
 }
 
 ## 最近完整或部分安装的实际设置快照。
@@ -35,15 +44,17 @@ var _installed_settings: Dictionary = {}
 ## @schema reports: Array[Dictionary]，每项包含 ok、可选 partial 与 state。
 ## [br]
 ## @return: 每份不完整报告对应一个 contribution_records_incomplete 原因。
-static func collect_discovery_issues(reports: Array[Dictionary]) -> Array[String]:
-	var issues: Array[String] = []
+## [br]
+## @schema return: Array of GFDiagnosticMessage records.
+static func collect_discovery_issues(reports: Array[Dictionary]) -> Array[Dictionary]:
+	var issues: Array[Dictionary] = []
 	for report: Dictionary in reports:
 		if (
 			report.get("ok", false) != true
 			or report.get("partial", false) == true
 			or report.get("state", "") == "degraded"
 		):
-			issues.append("contribution_records_incomplete")
+			issues.append(_DIAGNOSTIC_MESSAGE_SCRIPT.create("editor.apply.contribution_records_incomplete", "contribution_records_incomplete"))
 	return issues
 
 
@@ -64,6 +75,7 @@ func request(generation: int, settings: Dictionary) -> void:
 		"generation": generation,
 		"settings": settings.duplicate(true),
 		"issues": [],
+		"issues_diagnostics": {},
 	}
 
 
@@ -100,17 +112,28 @@ func accepts(generation: int, settings: Dictionary) -> bool:
 ## [br]
 ## @param issues: 发现或安装阶段未能应用的原因。
 ## [br]
+## @schema issues: Array of GFDiagnosticMessage records.
+## [br]
 ## @schema settings: Dictionary of extension ProjectSettings names to values.
 func complete(
 	generation: int,
 	settings: Dictionary,
-	issues: Array[String]
+	issues: Array[Dictionary]
 ) -> void:
 	_installed_settings = settings.duplicate(true)
 	if not accepts(generation, settings):
 		return
 	_report["status"] = "applied" if issues.is_empty() else "partial"
-	_report["issues"] = issues.duplicate()
+	var messages: Array[String] = []
+	var bindings: Dictionary = {}
+	for issue: Dictionary in issues:
+		_DIAGNOSTIC_MESSAGE_SCRIPT.append_record(
+			messages,
+			bindings,
+			issue
+		)
+	_report["issues"] = messages
+	_report["issues_diagnostics"] = bindings
 
 
 ## 记录本次未能执行安装的原因，不宣称已恢复旧贡献。
@@ -127,6 +150,12 @@ func fail(generation: int, reason: String) -> void:
 		return
 	_report["status"] = "failed"
 	_report["issues"] = [reason]
+	_report["issues_diagnostics"] = {
+		"0": _DIAGNOSTIC_MESSAGE_SCRIPT.create(
+			"editor.apply." + reason,
+			reason
+		),
+	}
 
 
 ## 获取结果；设置已再次改变时显示待应用，保留上次结果供诊断。
@@ -141,7 +170,7 @@ func fail(generation: int, reason: String) -> void:
 ## [br]
 ## @return: 独立结果副本。
 ## [br]
-## @schema return: Dictionary with status (pending/applied/partial/failed), generation: int, settings: Dictionary, installed_settings: Dictionary, issues: Array, and previous_status: String.
+## @schema return: Dictionary with status (pending/applied/partial/failed), generation: int, settings: Dictionary, installed_settings: Dictionary, issues: Array[String], issues_diagnostics:Dictionary keyed by decimal list index, and previous_status:String.
 func get_report(settings: Dictionary) -> Dictionary:
 	var result: Dictionary = _report.duplicate(true)
 	result["installed_settings"] = _installed_settings.duplicate(true)
@@ -149,4 +178,5 @@ func get_report(settings: Dictionary) -> Dictionary:
 	if result["settings"] != settings:
 		result["status"] = "pending"
 		result["issues"] = ["settings_changed"]
+		result["issues_diagnostics"] = { "0": _DIAGNOSTIC_MESSAGE_SCRIPT.create("editor.apply.settings_changed", "settings_changed") }
 	return result

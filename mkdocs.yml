@@ -115,6 +115,8 @@ nav:
   - Editor:
       - 总览: editor/index.md
       - ProjectSettings: editor/project-settings.md
+      - 编辑器语言与文案覆盖: editor/editor-localization.md
+      - 工具地图: editor/tool-map.md
       - GF Workspace: editor/workspace.md
       - 菜单与脚本模板: editor/menus-templates.md
       - 编辑器命令、上下文与工具协议: editor/tool-protocols.md

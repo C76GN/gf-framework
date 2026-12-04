@@ -51,15 +51,16 @@ var _status: Label
 ## [br]
 ## @api private
 func _init() -> void:
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	name = "SchemaEditor"
 	var toolbar: HBoxContainer = HBoxContainer.new()
 	add_child(toolbar)
 	_kind = OptionButton.new()
 	_kind.name = "SchemaSection"
 	for label: String in [
-		"Fields / 字段",
-		"Indexes / 索引",
-		"References / 引用",
+		GFEditorText.text("config_pipeline.fields"),
+		GFEditorText.text("config_pipeline.indexes"),
+		GFEditorText.text("config_pipeline.references"),
 	]:
 		_kind.add_item(label)
 	toolbar.add_child(_kind)
@@ -70,19 +71,19 @@ func _init() -> void:
 	_button(
 		toolbar,
 		"CreateSchema",
-		"创建空 Schema",
+		GFEditorText.text("config_pipeline.create_empty_schema"),
 		_create_schema
 	)
 	_button(
 		toolbar,
 		"AddDefinition",
-		"新增",
+		GFEditorText.text("config_pipeline.add"),
 		_add_definition
 	)
 	_button(
 		toolbar,
 		"RemoveDefinition",
-		"删除选中",
+		GFEditorText.text("config_pipeline.delete_selected"),
 		_remove_definition
 	)
 	_status = Label.new()
@@ -144,9 +145,9 @@ func _refresh_list() -> void:
 		][_kind.selected]
 		var _list_index: int = _list.add_item(
 			"%d. %s"
-			% [index + 1, str(resource.get(property_name)) if resource != null else "空定义，请删除或替换"]
+			% [index + 1, str(resource.get(property_name)) if resource != null else GFEditorText.text("config_pipeline.empty_definition_delete_or_replace_it")]
 		)
-	_status.text = ("没有显式 Schema。先校验并复制推导结果，或创建空 Schema。" if _source == null or _source.schema == null else "显式 Schema 优先于推导；更改仅写入工作草稿。")
+	_status.text = (GFEditorText.text("config_pipeline.no_explicit_schema_validate_and_copy_the_inferred") if _source == null or _source.schema == null else GFEditorText.text("config_pipeline.the_explicit_schema_takes_precedence_over_the_inferred"))
 	if _source != null and _source.schema != null:
 		for property_name: String in [
 			"id_field",
@@ -183,7 +184,7 @@ func _show_definition(index: int) -> void:
 		return
 	var resource: Resource = definitions[index]
 	if resource == null:
-		_status.text = "当前声明为空，可删除后重新创建。"
+		_status.text = GFEditorText.text("config_pipeline.this_declaration_is_empty_delete_it_to_create")
 		return
 	if resource is GFConfigTableColumn:
 		var column: GFConfigTableColumn = resource
@@ -193,7 +194,7 @@ func _show_definition(index: int) -> void:
 		else:
 			var structured_notice: Label = Label.new()
 			structured_notice.name = "StructuredTypeNotice"
-			structured_notice.text = "使用结构化类型声明；可在 Profile Inspector 编辑。"
+			structured_notice.text = GFEditorText.text("config_pipeline.uses_a_structured_type_declaration_edit_it_in")
 			_form.add_child(structured_notice)
 		for property_name: String in ["required", "allow_null",]:
 			_add_property(resource, property_name)
@@ -201,7 +202,7 @@ func _show_definition(index: int) -> void:
 		_button(
 			_form,
 			"AddRangeRule",
-			"新增范围规则",
+			GFEditorText.text("config_pipeline.add_range_rule"),
 			func() -> void:
 				column.validation_rules.append(GFConfigRangeValidationRule.new())
 				changed.emit()
@@ -221,7 +222,7 @@ func _show_definition(index: int) -> void:
 					_add_property(rule, property_name)
 			else:
 				var rule_label: Label = Label.new()
-				rule_label.text = "保留自定义规则：%s（可在 Profile Inspector 编辑）" % (rule.get_class() if rule != null else "空规则")
+				rule_label.text = GFEditorText.text("config_pipeline.custom_rule_retained_editable_in_the_profile_inspector") % (rule.get_class() if rule != null else GFEditorText.text("config_pipeline.empty_rule"))
 				_form.add_child(rule_label)
 	elif resource is GFConfigTableIndexDefinition:
 		for property_name: String in [
@@ -257,12 +258,15 @@ func _add_property(resource: Resource, property_name: String) -> void:
 			continue
 		var field: GFEditorValueField = GFEditorValueField.new()
 		field.name = property_name.to_pascal_case()
+		var display_label: String = GFEditorText.text("config_pipeline.schema." + property_name)
+		field.set_label(display_label)
 		_form.add_child(field)
 		var initial: Variant = resource.get(property_name)
 		if initial is PackedStringArray:
 			var words: PackedStringArray = initial
+			field.set_label(display_label + GFEditorText.text("config_pipeline.comma_separated"))
 			field.configure(
-				{ "name": property_name + " (comma separated)", "type": TYPE_STRING },
+				{ "name": property_name, "type": TYPE_STRING },
 				",".join(words)
 			)
 			var _words_connection: int = field.value_changed.connect(
@@ -292,11 +296,11 @@ func _add_property(resource: Resource, property_name: String) -> void:
 ## @api private
 func _add_json_default(resource: Resource) -> void:
 	var label: Label = Label.new()
-	label.text = "默认值（JSON；Enter 应用到草稿）"
+	label.text = GFEditorText.text("config_pipeline.default_value_json_press_enter_to_update_the")
 	_form.add_child(label)
 	var field: LineEdit = LineEdit.new()
 	field.name = "DefaultValue"
-	field.placeholder_text = "default_value (JSON)"
+	field.placeholder_text = GFEditorText.text("config_pipeline.default_value_json")
 	field.text = JSON.stringify(resource.get("default_value"))
 	_form.add_child(field)
 	var _default_connection: int = field.text_submitted.connect(
@@ -305,13 +309,13 @@ func _add_json_default(resource: Resource) -> void:
 				return
 			var parser: JSON = JSON.new()
 			if parser.parse(text) != OK:
-				_status.text = "默认值不是有效 JSON，草稿保持旧值。"
+				_status.text = GFEditorText.text("config_pipeline.invalid_json_the_draft_keeps_the_previous_default")
 				return
 			resource.set("default_value", parser.data)
 			changed.emit()
-			_status.text = "默认值已应用到草稿。"
+			_status.text = GFEditorText.text("config_pipeline.default_value_applied_to_the_draft")
 	)
-	field.tooltip_text = "输入 JSON 并按 Enter 应用；null 表示空默认值。"
+	field.tooltip_text = GFEditorText.text("config_pipeline.enter_json_and_press_enter_to_apply_use")
 
 
 ## 从同一 Profile 的表及显式 Schema 提供引用目标建议；选中字段会替换为单字段目标，复合字段仍可手工编辑。
@@ -320,7 +324,7 @@ func _add_json_default(resource: Resource) -> void:
 func _add_target_picker(reference: GFConfigTableReference) -> void:
 	var picker: OptionButton = OptionButton.new()
 	picker.name = "TargetTable"
-	picker.add_item("选择目标表")
+	picker.add_item(GFEditorText.text("config_pipeline.choose_target_table"))
 	for source: GFConfigPipelineTableSource in _profile.sources:
 		if source == null:
 			continue
@@ -341,7 +345,7 @@ func _add_target_picker(reference: GFConfigTableReference) -> void:
 	)
 	var field_picker: OptionButton = OptionButton.new()
 	field_picker.name = "TargetFieldSuggestion"
-	field_picker.add_item("选择目标字段（复合字段可在下方编辑）")
+	field_picker.add_item(GFEditorText.text("config_pipeline.choose_target_field_edit_composite_fields_below"))
 	for source: GFConfigPipelineTableSource in _profile.sources:
 		if (
 			source != null

@@ -79,6 +79,7 @@ var _is_updating: bool = false
 # --- Godot 生命周期方法 ---
 
 func _init() -> void:
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_root = VBoxContainer.new()
 	_root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_child(_root)
@@ -97,20 +98,20 @@ func _init() -> void:
 	_root.add_child(toolbar)
 
 	_search_edit = LineEdit.new()
-	_search_edit.placeholder_text = "筛选属性"
+	_search_edit.placeholder_text = GFEditorText.text("save.filter_properties")
 	_search_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var _search_connected: int = _search_edit.text_changed.connect(_on_search_changed)
 	toolbar.add_child(_search_edit)
 
 	var refresh_button: Button = Button.new()
-	refresh_button.text = "刷新"
-	refresh_button.tooltip_text = "重新扫描目标节点属性。"
+	refresh_button.text = GFEditorText.text("save.refresh")
+	refresh_button.tooltip_text = GFEditorText.text("save.rescan_the_target_node_s_properties")
 	var _refresh_connected: int = refresh_button.pressed.connect(_on_refresh_pressed)
 	toolbar.add_child(refresh_button)
 
 	var clear_button: Button = Button.new()
-	clear_button.text = "清空"
-	clear_button.tooltip_text = "清空已选择的属性白名单。"
+	clear_button.text = GFEditorText.text("save.clear")
+	clear_button.tooltip_text = GFEditorText.text("save.clear_the_list_of_selected_properties")
 	var _clear_connected: int = clear_button.pressed.connect(_on_clear_pressed)
 	toolbar.add_child(clear_button)
 
@@ -239,7 +240,7 @@ func _read_current_properties(source: GFPersistPropertiesSource) -> PackedString
 ## [br]
 func _update_target_label(source: GFPersistPropertiesSource, target: Node) -> void:
 	if target == null:
-		_target_label.text = "目标节点：未找到"
+		_target_label.text = GFEditorText.text("save.target_node_not_found")
 		return
 
 	var target_text: String = String(target.name)
@@ -250,7 +251,7 @@ func _update_target_label(source: GFPersistPropertiesSource, target: Node) -> vo
 			target_text = String(source.get_path_to(target))
 		else:
 			target_text = String(target.name)
-	_target_label.text = "目标节点：%s" % target_text
+	_target_label.text = GFEditorText.text("save.target_node") % target_text
 
 
 ## 按筛选文本重建可用和当前已选属性的复选框列表。
@@ -292,7 +293,7 @@ func _rebuild_property_list() -> void:
 	_empty_label.visible = rendered_count == 0
 	_list_scroll.visible = rendered_count > 0
 	if rendered_count == 0:
-		_empty_label.text = "没有可选择属性。" if filter.is_empty() else "没有匹配的属性。"
+		_empty_label.text = GFEditorText.text("save.no_properties_available_for_selection") if filter.is_empty() else GFEditorText.text("save.no_matching_properties")
 
 
 ## 移除并释放当前列表中的子控件。
@@ -315,8 +316,8 @@ func _make_property_checkbox(
 	should_select: bool
 ) -> CheckBox:
 	var checkbox: CheckBox = CheckBox.new()
-	checkbox.text = property_name if available else "%s（未找到）" % property_name
-	checkbox.tooltip_text = "保存并恢复目标节点属性：%s" % property_name if available else "该属性当前不在目标节点上。"
+	checkbox.text = property_name if available else GFEditorText.text("save.not_found") % property_name
+	checkbox.tooltip_text = GFEditorText.text("save.save_and_restore_the_target_node_property") % property_name if available else GFEditorText.text("save.this_property_is_missing_from_the_current_target")
 	checkbox.button_pressed = should_select
 	checkbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if not available:

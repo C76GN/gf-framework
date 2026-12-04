@@ -1,0 +1,202 @@
+{
+  "action_queue.manifest.description": {
+    "en": "Presentation action queue primitives, interceptors, tween configs, and reusable visual actions.",
+    "zh_CN": "表现层动作队列、拦截器、Tween 配置与可复用的视觉动作。",
+    "source": "Presentation action queue primitives, interceptors, tween configs, and reusable visual actions."
+  },
+  "action_queue.manifest.display_name": {
+    "en": "GF Action Queue",
+    "zh_CN": "GF 动作队列",
+    "source": "GF Action Queue"
+  },
+  "asset_metadata.manifest.description": {
+    "en": "Generic imported asset metadata records, attribution reports, node-tree collection, and glTF extras bridging.",
+    "zh_CN": "记录导入素材的元数据、生成署名报告、收集节点树信息，并与 glTF extras 互通。",
+    "source": "Generic imported asset metadata records, attribution reports, node-tree collection, and glTF extras bridging."
+  },
+  "asset_metadata.manifest.display_name": {
+    "en": "GF Asset Metadata",
+    "zh_CN": "GF 素材元数据",
+    "source": "GF Asset Metadata"
+  },
+  "behavior_tree.manifest.description": {
+    "en": "Pure-code behavior tree primitives for AI decision flow.",
+    "zh_CN": "用代码构建行为树，控制 AI 决策流程。",
+    "source": "Pure-code behavior tree primitives for AI decision flow."
+  },
+  "behavior_tree.manifest.display_name": {
+    "en": "GF Behavior Tree",
+    "zh_CN": "GF 行为树",
+    "source": "GF Behavior Tree"
+  },
+  "camera.manifest.description": {
+    "en": "Generic camera rigs, directors, priorities, and blend resources.",
+    "zh_CN": "相机装置、调度器、优先级与混合过渡资源。",
+    "source": "Generic camera rigs, directors, priorities, and blend resources."
+  },
+  "camera.manifest.display_name": {
+    "en": "GF Camera",
+    "zh_CN": "GF 相机",
+    "source": "GF Camera"
+  },
+  "capability.manifest.description": {
+    "en": "Reusable object and node capability composition with recipes and editor inspection support.",
+    "zh_CN": "通过配方组合可复用的对象能力与节点能力，并在编辑器中检查。",
+    "source": "Reusable object and node capability composition with recipes and editor inspection support."
+  },
+  "capability.manifest.display_name": {
+    "en": "GF Capability",
+    "zh_CN": "GF 能力",
+    "source": "GF Capability"
+  },
+  "combat.manifest.description": {
+    "en": "Abstract combat attributes, modifiers, buffs, skills, gauges, and hit detection bridges.",
+    "zh_CN": "战斗属性、修饰器、增益效果、技能、量表及命中检测适配。",
+    "source": "Abstract combat attributes, modifiers, buffs, skills, gauges, and hit detection bridges."
+  },
+  "combat.manifest.display_name": {
+    "en": "GF Combat",
+    "zh_CN": "GF 战斗",
+    "source": "GF Combat"
+  },
+  "content_package.manifest.description": {
+    "en": "Generic content package manifests, owner-scoped discovery, deterministic queries, asset catalog adaptation, dependency diagnostics, and resource resolver registration.",
+    "zh_CN": "提供内容包清单、按所有者发现内容、确定性查询、素材目录适配、依赖诊断和资源解析器注册。",
+    "source": "Generic content package manifests, owner-scoped discovery, deterministic queries, asset catalog adaptation, dependency diagnostics, and resource resolver registration."
+  },
+  "content_package.manifest.display_name": {
+    "en": "GF Content Package",
+    "zh_CN": "GF 内容包",
+    "source": "GF Content Package"
+  },
+  "data_batch.manifest.description": {
+    "en": "Bounded numeric batch publication, stable-ID matching, membership filtering and ranked row selection.",
+    "zh_CN": "发布受限规模的数值批次，按稳定 ID 匹配，依成员关系筛选，以及按排名选取数据行。",
+    "source": "Bounded numeric batch publication, stable-ID matching, membership filtering and ranked row selection."
+  },
+  "data_batch.manifest.display_name": {
+    "en": "GF Data Batch",
+    "zh_CN": "GF 批量数据",
+    "source": "GF Data Batch"
+  },
+  "decision.manifest.description": {
+    "en": "Blackboard, context, and utility-scored decision primitives for non-LLM game AI and runtime orchestration.",
+    "zh_CN": "用黑板、上下文及效用评分构建非大语言模型游戏 AI 和运行时决策流程。",
+    "source": "Blackboard, context, and utility-scored decision primitives for non-LLM game AI and runtime orchestration."
+  },
+  "decision.manifest.display_name": {
+    "en": "GF Decision",
+    "zh_CN": "GF 决策",
+    "source": "GF Decision"
+  },
+  "dialogue.manifest.description": {
+    "en": "Generic dialogue resources, contexts, responses, and runners.",
+    "zh_CN": "通用对话资源、上下文、回应与运行器。",
+    "source": "Generic dialogue resources, contexts, responses, and runners."
+  },
+  "dialogue.manifest.display_name": {
+    "en": "GF Dialogue",
+    "zh_CN": "GF 对话",
+    "source": "GF Dialogue"
+  },
+  "domain.manifest.description": {
+    "en": "Generic gameplay domain models such as inventory, equipment, level progress, quests, attributes, and traits.",
+    "zh_CN": "通用玩法数据模型，包括背包、装备、等级进度、任务、属性和特性。",
+    "source": "Generic gameplay domain models such as inventory, equipment, level progress, quests, attributes, and traits."
+  },
+  "domain.manifest.display_name": {
+    "en": "GF Domain Models",
+    "zh_CN": "GF 玩法模型",
+    "source": "GF Domain Models"
+  },
+  "feedback.manifest.description": {
+    "en": "Reusable feedback sampling, shake receivers, and presets.",
+    "zh_CN": "可复用的反馈采样、震动接收器与预设。",
+    "source": "Reusable feedback sampling, shake receivers, and presets."
+  },
+  "feedback.manifest.display_name": {
+    "en": "GF Feedback",
+    "zh_CN": "GF 反馈",
+    "source": "GF Feedback"
+  },
+  "flow.manifest.description": {
+    "en": "Resourceized flow graph primitives with ports, runners, diagnostics, and editor view models.",
+    "zh_CN": "支持端口、运行器、诊断与编辑器视图模型的流程图资源。",
+    "source": "Resourceized flow graph primitives with ports, runners, diagnostics, and editor view models."
+  },
+  "flow.manifest.display_name": {
+    "en": "GF Flow",
+    "zh_CN": "GF 流程",
+    "source": "GF Flow"
+  },
+  "flow.manifest.editor_dock_short_label": {
+    "en": "Flow",
+    "zh_CN": "流程",
+    "source": "流程"
+  },
+  "interaction.manifest.description": {
+    "en": "Generic interaction contexts, flows, sender/receiver nodes, sensors, and 3D pointer bridges.",
+    "zh_CN": "通用交互上下文、流程、收发节点、传感器和三维指针适配。",
+    "source": "Generic interaction contexts, flows, sender/receiver nodes, sensors, and 3D pointer bridges."
+  },
+  "interaction.manifest.display_name": {
+    "en": "GF Interaction",
+    "zh_CN": "GF 交互",
+    "source": "GF Interaction"
+  },
+  "layered_sprite.manifest.description": {
+    "en": "Shared-timeline layered sprite definitions and runtime playback.",
+    "zh_CN": "基于共享时间轴定义分层精灵并在运行时播放。",
+    "source": "Shared-timeline layered sprite definitions and runtime playback."
+  },
+  "layered_sprite.manifest.display_name": {
+    "en": "GF Layered Sprite",
+    "zh_CN": "GF 分层精灵",
+    "source": "GF Layered Sprite"
+  },
+  "network.manifest.description": {
+    "en": "Pluggable transports, typed lobby operations, snapshots, fixed tick helpers, and bounded authoritative synchronization.",
+    "zh_CN": "可插拔传输、类型化大厅操作、快照、固定节拍辅助与有界的权威同步。",
+    "source": "Pluggable transports, typed lobby operations, snapshots, fixed tick helpers, and bounded authoritative synchronization."
+  },
+  "network.manifest.display_name": {
+    "en": "GF Network",
+    "zh_CN": "GF 网络",
+    "source": "GF Network"
+  },
+  "physics.manifest.description": {
+    "en": "Optional physics helpers for 3D gravity fields, buoyancy math, and fluid point sampling.",
+    "zh_CN": "可选的三维重力场工具、浮力计算与流体点采样。",
+    "source": "Optional physics helpers for 3D gravity fields, buoyancy math, and fluid point sampling."
+  },
+  "physics.manifest.display_name": {
+    "en": "GF Physics",
+    "zh_CN": "GF 物理",
+    "source": "GF Physics"
+  },
+  "save.manifest.description": {
+    "en": "Save profiles, versioned section orchestration, save graph composition, serializers, pipelines, scopes, sources, and slot workflows.",
+    "zh_CN": "存档配置、带版本的分区调度、存档图组合、序列化器、管线、作用域、数据源和存档槽工作流。",
+    "source": "Save profiles, versioned section orchestration, save graph composition, serializers, pipelines, scopes, sources, and slot workflows."
+  },
+  "save.manifest.display_name": {
+    "en": "GF Save",
+    "zh_CN": "GF 存档",
+    "source": "GF Save"
+  },
+  "save.manifest.editor_dock_short_label": {
+    "en": "Save",
+    "zh_CN": "保存",
+    "source": "保存"
+  },
+  "turn_based.manifest.description": {
+    "en": "Turn phases, turn actions, contexts, and turn flow system primitives.",
+    "zh_CN": "回合阶段、回合动作、上下文与回合流程系统。",
+    "source": "Turn phases, turn actions, contexts, and turn flow system primitives."
+  },
+  "turn_based.manifest.display_name": {
+    "en": "GF Turn Based",
+    "zh_CN": "GF 回合制",
+    "source": "GF Turn Based"
+  }
+}

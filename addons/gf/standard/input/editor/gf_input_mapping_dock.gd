@@ -16,6 +16,11 @@ extends Control
 
 # --- 常量 ---
 
+## 与文件系统入口共用的无实例化资源类型查询。
+## [br]
+## @api private
+const _RESOURCE_IDENTITY = preload("res://addons/gf/kernel/editor/workspace/gf_resource_script_identity.gd")
+
 ## 预载编辑器工作区 UI 辅助脚本，用于构建页面控件和状态显示。
 ## [br]
 ## @api private
@@ -225,7 +230,9 @@ var _observed_context_sources: Array[Resource] = []
 # --- Godot 生命周期方法 ---
 
 func _init() -> void:
-	name = "GF Input Mapping"
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	name = "GFInputMapping"
+	set_meta("gf_workspace_title_key", "standard_input.gf_input_mapping")
 	_GFEditorWorkspaceUI.apply_page_root(self)
 	_build_ui()
 	refresh()
@@ -308,13 +315,21 @@ func load_context_path(path: String) -> Error:
 	if not _is_supported_resource_extension(normalized_path):
 		return _render_load_failure(
 			"输入上下文路径无效。",
-			"仅支持可预检主资源类型的 .tres 资源：%s" % normalized_path,
+			GFDiagnosticMessage.create(
+				"standard_input.only_tres_resources_whose_main_type_can_be",
+				"支持的资源格式为 .tres 和 .res：%s",
+				[normalized_path]
+			),
 			ERR_INVALID_PARAMETER
 		)
 	if not FileAccess.file_exists(normalized_path):
 		return _render_load_failure(
 			"输入上下文不存在。",
-			"找不到资源：%s" % normalized_path,
+			GFDiagnosticMessage.create(
+				"standard_input.resource_not_found",
+				"找不到资源：%s",
+				[normalized_path]
+			),
 			ERR_FILE_NOT_FOUND
 		)
 
@@ -323,7 +338,11 @@ func load_context_path(path: String) -> Error:
 		var open_error: Error = FileAccess.get_open_error()
 		return _render_load_failure(
 			"输入上下文不可读。",
-			"无法读取资源：%s" % normalized_path,
+			GFDiagnosticMessage.create(
+				"standard_input.cannot_read_resource",
+				"无法读取资源：%s",
+				[normalized_path]
+			),
 			open_error
 		)
 	var resource_file_bytes: int = resource_file.get_length()
@@ -331,33 +350,46 @@ func load_context_path(path: String) -> Error:
 	if resource_file_bytes > _MAX_RESOURCE_FILE_BYTES:
 		return _render_load_failure(
 			"输入上下文超过大小预算。",
-			"资源大小 %d bytes，大小预算为 %d bytes：%s"
-			% [
-				resource_file_bytes,
-				_MAX_RESOURCE_FILE_BYTES,
-				normalized_path,
-			],
+			GFDiagnosticMessage.create(
+				"standard_input.resource_size_bytes_limit_bytes_path",
+				"资源大小 %d bytes，大小预算为 %d bytes：%s",
+				[
+					resource_file_bytes,
+					_MAX_RESOURCE_FILE_BYTES,
+					normalized_path,
+				]
+			),
 			ERR_OUT_OF_MEMORY
 		)
-	var declared_resource_type: String = _read_text_resource_declared_type(normalized_path)
-	if not _is_input_context_resource_type(declared_resource_type):
+	if not _RESOURCE_IDENTITY.matches(
+		normalized_path,
+		"Resource",
+		["GFInputContext"]
+	):
 		return _render_load_failure(
 			"输入上下文类型不匹配。",
-			"资源声明类型 %s 不是 GFInputContext：%s"
-			% [declared_resource_type if not declared_resource_type.is_empty() else "<unknown>", normalized_path,],
+			GFDiagnosticMessage.create(
+				"standard_input.the_declared_resource_type_is_not_gfinputcontext",
+				"资源根对象不是 GFInputContext：%s",
+				[normalized_path]
+			),
 			ERR_INVALID_DATA
 		)
 
 	var resource: Resource = ResourceLoader.load(
 		normalized_path,
-		"GFInputContext",
+		"Resource",
 		ResourceLoader.CACHE_MODE_IGNORE_DEEP
 	)
 	var context: GFInputContext = _get_input_context_value(resource)
 	if context == null:
 		return _render_load_failure(
 			"输入上下文加载失败。",
-			"资源不是 GFInputContext：%s" % normalized_path,
+			GFDiagnosticMessage.create(
+				"standard_input.the_resource_is_not_a_gfinputcontext",
+				"资源不是 GFInputContext：%s",
+				[normalized_path]
+			),
 			ERR_INVALID_DATA
 		)
 
@@ -395,6 +427,28 @@ func get_last_report() -> Dictionary:
 	return _last_report.duplicate(true)
 
 
+# --- 框架内部方法 ---
+
+## 接收文件系统或素材浏览器中选中的输入上下文。
+## [br]
+## @api framework_internal
+## [br]
+## @layer standard/input
+## [br]
+## @param action_id: open_context 负责打开输入上下文。
+## [br]
+## @param paths: 用户选择的单个工程内资源。
+## [br]
+## @return: 正常加载或当前失败原因。
+## [br]
+## @schema return: Dictionary，含 ok 和 message。
+func receive_workspace_resources(action_id: String, paths: PackedStringArray) -> Dictionary:
+	if action_id == "open_context" and paths.size() == 1:
+		var error: Error = load_context_path(paths[0])
+		return { "ok": error == OK, "message": paths[0] if error == OK else error_string(error) }
+	return { "ok": false, "message": GFEditorText.text("editor.tool_map.action_unavailable") }
+
+
 # --- 私有/辅助方法 ---
 
 ## 构建 UI；无上下文时清空报告并显示空态，否则生成报告并渲染。
@@ -405,7 +459,10 @@ func _refresh_current_context() -> void:
 	_build_ui()
 	if _context == null:
 		_last_report = {}
-		_render_empty("未加载输入上下文。", "选择或填写 GFInputContext 资源后点击加载。")
+		_render_empty(
+			GFEditorText.text("standard_input.no_input_context_is_loaded"),
+			GFEditorText.text("standard_input.select_or_enter_a_gfinputcontext_resource_then_click")
+		)
 		return
 
 	_last_report = _build_report(_context)
@@ -438,44 +495,44 @@ func _build_ui() -> void:
 
 	toolbar.add_child(
 		_GFEditorWorkspaceUI.make_button(
-			"选择资源…",
-			"选择输入上下文资源。",
+			GFEditorText.text("standard_input.select_resource"),
+			GFEditorText.text("standard_input.select_an_input_context_resource"),
 			_on_browse_pressed
 		)
 	)
 	toolbar.add_child(
 		_GFEditorWorkspaceUI.make_button(
-			"加载",
-			"载入当前路径中的输入上下文。",
+			GFEditorText.text("standard_input.load"),
+			GFEditorText.text("standard_input.load_the_input_context_at_the_current_path"),
 			_on_load_pressed
 		)
 	)
 	toolbar.add_child(
 		_GFEditorWorkspaceUI.make_button(
-			"刷新",
-			"重新分析当前输入上下文。",
+			GFEditorText.text("standard_input.refresh"),
+			GFEditorText.text("standard_input.analyze_the_current_input_context_again"),
 			refresh
 		)
 	)
 	toolbar.add_child(
 		_GFEditorWorkspaceUI.make_button(
-			"定位资源",
-			"在原生文件系统中定位已加载的输入上下文。",
+			GFEditorText.text("standard_input.locate_resource"),
+			GFEditorText.text("standard_input.reveal_the_loaded_input_context_in_the_filesystem"),
 			_on_locate_pressed
 		)
 	)
 
 	_include_non_remappable_check = CheckBox.new()
-	_include_non_remappable_check.text = "包含不可重绑"
+	_include_non_remappable_check.text = GFEditorText.text("standard_input.include_non_rebindable")
 	_include_non_remappable_check.button_pressed = true
-	_include_non_remappable_check.tooltip_text = "冲突分析是否包含不可重绑定的动作和绑定。"
+	_include_non_remappable_check.tooltip_text = GFEditorText.text("standard_input.include_actions_and_bindings_that_cannot_be_rebound")
 	var _option_toggled_connected: Error = _include_non_remappable_check.toggled.connect(_on_option_toggled) as Error
 	toolbar.add_child(_include_non_remappable_check)
 
 	toolbar.add_child(
 		_GFEditorWorkspaceUI.make_button(
-			"复制报告",
-			"复制当前输入映射诊断 JSON。",
+			GFEditorText.text("standard_input.copy_report"),
+			GFEditorText.text("standard_input.copy_the_current_input_mapping_diagnostics_as_json"),
 			_on_copy_pressed
 		)
 	)
@@ -495,10 +552,22 @@ func _build_ui() -> void:
 	_tree.columns = 4
 	_tree.hide_root = true
 	_tree.column_titles_visible = true
-	_tree.set_column_title(0, "类型")
-	_tree.set_column_title(1, "标识")
-	_tree.set_column_title(2, "绑定")
-	_tree.set_column_title(3, "说明")
+	_tree.set_column_title(
+		0,
+		GFEditorText.text("editor.common.type")
+	)
+	_tree.set_column_title(
+		1,
+		GFEditorText.text("standard_input.id")
+	)
+	_tree.set_column_title(
+		2,
+		GFEditorText.text("standard_input.binding")
+	)
+	_tree.set_column_title(
+		3,
+		GFEditorText.text("standard_input.description")
+	)
 	_tree.set_column_expand(3, true)
 	_tree.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_tree.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -514,7 +583,7 @@ func _build_ui() -> void:
 	_file_dialog = FileDialog.new()
 	_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 	_file_dialog.access = FileDialog.ACCESS_RESOURCES
-	_file_dialog.filters = PackedStringArray(["*.tres ; GFInputContext resources"])
+	_file_dialog.filters = PackedStringArray(["*.tres,*.res ; " + GFEditorText.text("standard_input.file.gfinputcontext_resources")])
 	var _file_selected_connected: Error = _file_dialog.file_selected.connect(_on_file_selected) as Error
 	add_child(_file_dialog)
 
@@ -547,8 +616,11 @@ func _get_context_budget_issue(context: GFInputContext, include_non_remappable: 
 		return _make_budget_issue(
 			"mapping_budget_exceeded",
 			"mappings",
-			"输入上下文包含 %d 个映射，超过编辑器诊断预算 %d。"
-			% [mapping_count, _MAX_MAPPING_COUNT],
+			GFDiagnosticMessage.create(
+				"standard_input.the_input_context_contains_mappings_exceeding_the_editor",
+				"输入上下文包含 %d 个映射，超过编辑器诊断预算 %d。",
+				[mapping_count, _MAX_MAPPING_COUNT]
+			),
 			mapping_count,
 			_MAX_MAPPING_COUNT
 		)
@@ -564,8 +636,11 @@ func _get_context_budget_issue(context: GFInputContext, include_non_remappable: 
 			return _make_budget_issue(
 				"binding_budget_exceeded",
 				"mappings/%d/bindings" % mapping_index,
-				"单个映射包含 %d 个绑定，超过编辑器诊断预算 %d。"
-				% [mapping_binding_count, _MAX_BINDINGS_PER_MAPPING,],
+				GFDiagnosticMessage.create(
+					"standard_input.diagnostic.mapping_binding_limit",
+					"单个映射包含 %d 个绑定，超过编辑器诊断预算 %d。",
+					[mapping_binding_count, _MAX_BINDINGS_PER_MAPPING,]
+				),
 				mapping_binding_count,
 				_MAX_BINDINGS_PER_MAPPING
 			)
@@ -574,8 +649,11 @@ func _get_context_budget_issue(context: GFInputContext, include_non_remappable: 
 			return _make_budget_issue(
 				"binding_budget_exceeded",
 				"mappings",
-				"输入上下文包含 %d 个绑定，超过编辑器诊断预算 %d。"
-				% [total_binding_count, _MAX_TOTAL_BINDINGS,],
+				GFDiagnosticMessage.create(
+					"standard_input.the_input_context_contains_bindings_exceeding_the_editor",
+					"输入上下文包含 %d 个绑定，超过编辑器诊断预算 %d。",
+					[total_binding_count, _MAX_TOTAL_BINDINGS,]
+				),
 				total_binding_count,
 				_MAX_TOTAL_BINDINGS
 			)
@@ -588,7 +666,11 @@ func _get_context_budget_issue(context: GFInputContext, include_non_remappable: 
 			return _make_budget_issue(
 				"diagnostic_item_budget_exceeded",
 				"mappings/%d" % mapping_index,
-				"输入上下文的嵌套诊断条目超过预算 %d。" % _MAX_NESTED_DIAGNOSTIC_ITEMS,
+				GFDiagnosticMessage.create(
+					"standard_input.the_input_context_exceeds_the_limit_of_nested",
+					"输入上下文的嵌套诊断条目超过预算 %d。",
+					[_MAX_NESTED_DIAGNOSTIC_ITEMS]
+				),
 				nested_item_count,
 				_MAX_NESTED_DIAGNOSTIC_ITEMS
 			)
@@ -612,7 +694,11 @@ func _get_context_budget_issue(context: GFInputContext, include_non_remappable: 
 			return _make_budget_issue(
 				"conflict_budget_exceeded",
 				"bindings",
-				"潜在绑定冲突数量超过编辑器诊断预算 %d。" % _MAX_CONFLICT_CANDIDATES,
+				GFDiagnosticMessage.create(
+					"standard_input.the_number_of_potential_binding_conflicts_exceeds_the",
+					"潜在绑定冲突数量超过编辑器诊断预算 %d。",
+					[_MAX_CONFLICT_CANDIDATES]
+				),
 				conflict_candidate_count,
 				_MAX_CONFLICT_CANDIDATES
 			)
@@ -627,7 +713,7 @@ func _get_context_budget_issue(context: GFInputContext, include_non_remappable: 
 func _make_budget_issue(
 	kind: String,
 	path: String,
-	message: String,
+	message: Variant,
 	observed_count: int,
 	max_count: int
 ) -> Dictionary:
@@ -670,6 +756,7 @@ func _make_budget_report(context: GFInputContext, issue: Dictionary) -> Dictiona
 		report,
 		"Input mapping",
 		{
+			"summary_subject_key": "standard_input.input_mapping",
 			"include_issue_count": true,
 			"next_actions": next_actions,
 			"fallback_action": "缩小输入上下文后重新诊断。",
@@ -700,7 +787,11 @@ func _bound_report_collections(report: Dictionary) -> Dictionary:
 					"warning",
 					"issue_budget_truncated",
 					"issues",
-					"问题列表已按编辑器显示预算截断；总数为 %d。" % original_count,
+					GFDiagnosticMessage.create(
+						"standard_input.the_issue_list_has_been_truncated_to_the",
+						"问题列表已按编辑器显示预算截断；总数为 %d。",
+						[original_count]
+					),
 					{ "reported_count": original_count, "displayed_count": _MAX_REPORT_COLLECTION_ITEMS, }
 				)
 			)
@@ -738,24 +829,23 @@ func _render_context() -> void:
 	_tree.visible = true
 	_rendered_tree_rows = 0
 	_tree_render_truncated = false
-	var resource_summary: String = GFVariantData.get_option_string(
-		_last_report,
-		"resource_summary",
-		""
-	)
 	_summary_label.text = (
-		"%s\n%s\n下一步：%s"
+		GFEditorText.text("standard_input.n_nnext_step")
 		% [
-			GFVariantData.get_option_string(
+			GFEditorText.report_field(
+				"standard_input",
 				_last_report,
-				"summary",
-				""
+				"summary"
 			),
-			resource_summary,
-			GFVariantData.get_option_string(
+			GFEditorText.report_field(
+				"standard_input",
 				_last_report,
-				"next_action",
-				""
+				"resource_summary"
+			),
+			GFEditorText.report_field(
+				"standard_input",
+				_last_report,
+				"next_action"
 			),
 		]
 	)
@@ -770,24 +860,32 @@ func _render_context() -> void:
 	if context_item == null:
 		_append_tree_truncation_item(root_item)
 		return
-	context_item.set_text(0, "上下文")
+	context_item.set_text(
+		0,
+		GFEditorText.text("standard_input.context")
+	)
 	context_item.set_text(
 		1,
 		String(_context.get_context_id())
 	)
 	context_item.set_text(
 		2,
-		"%d mappings" % _context.mappings.size()
+		GFEditorText.text("standard_input.mappings") % _context.mappings.size()
 	)
 	context_item.set_text(
 		3,
-		_context.get_display_name()
+		_get_context_label()
 	)
 	context_item.set_metadata(
 		0,
 		_make_context_details(_context)
 	)
 
+	var text_options: Dictionary = {
+		"unbound_text": GFEditorText.text("standard_input.unbound"),
+		"builtin_diagnostic_formatter": GFEditorText.present_diagnostic,
+		"builtin_text_formatter": _present_builtin_input,
+	}
 	var mapping_count: int = 0 if GFVariantData.get_option_bool(_last_report, "scan_stopped") else _context.mappings.size()
 	for mapping_index: int in range(mapping_count):
 		if _tree_render_truncated:
@@ -798,7 +896,10 @@ func _render_context() -> void:
 		var mapping_item: TreeItem = _create_bounded_tree_item(root_item)
 		if mapping_item == null:
 			break
-		mapping_item.set_text(0, "动作")
+		mapping_item.set_text(
+			0,
+			GFEditorText.text("standard_input.action")
+		)
 		mapping_item.set_text(
 			1,
 			String(mapping.get_action_id())
@@ -808,19 +909,24 @@ func _render_context() -> void:
 			GFInputFormatter.mapping_as_text(
 				mapping,
 				_context.get_context_id(),
-				_remap_config
+				_remap_config,
+				text_options
 			)
 		)
 		mapping_item.set_text(
 			3,
 			"%s · %s"
-			% [mapping.get_display_name(), _get_value_type_name(mapping.action.value_type) if mapping.action != null else "missing action",]
+			% [_get_mapping_label(mapping), _get_value_type_name(mapping.action.value_type, true) if mapping.action != null else GFEditorText.text("standard_input.missing_action"),]
 		)
 		mapping_item.set_metadata(
 			0,
 			_make_mapping_details(mapping, mapping_index)
 		)
-		_add_binding_items(mapping_item, mapping)
+		_add_binding_items(
+			mapping_item,
+			mapping,
+			text_options
+		)
 
 	if not _tree_render_truncated:
 		for issue_value: Variant in GFVariantData.get_option_array(_last_report, "issues"):
@@ -833,11 +939,54 @@ func _render_context() -> void:
 	_append_tree_truncation_item(root_item)
 
 
+## 资源名称、ID 和文件名均未提供标题时，显示可翻译的框架缺省名称。
+## [br]
+## @api private
+func _get_context_label() -> String:
+	if (
+		_context.get_script() == GFInputContext
+		and _context.display_name.is_empty()
+		and _context.context_id == &""
+		and _context.resource_path.is_empty()
+	):
+		return GFEditorText.text("standard_input.device.input_context")
+	return _context.get_display_name()
+
+
+## 保留资源作者或自定义脚本给出的动作名称，只在框架资源无显示名称和来源时使用通用标题。
+## [br]
+## @api private
+func _get_mapping_label(mapping: GFInputMapping) -> String:
+	if mapping.get_script() == GFInputMapping and mapping.display_name.is_empty():
+		var action: GFInputAction = mapping.action
+		if action == null:
+			return GFEditorText.text("standard_input.device.input_mapping")
+		if (
+			action.get_script() == GFInputAction
+			and action.display_name.is_empty()
+			and action.action_id == &""
+			and action.resource_path.is_empty()
+		):
+			return GFEditorText.text("standard_input.device.input_action")
+	return mapping.get_display_name()
+
+
+## 投影 GF 提供的默认输入标签，项目 provider 和自定义绑定名称由格式化器原样传递。
+## [br]
+## @api private
+func _present_builtin_input(source: String) -> String:
+	return GFEditorText.report("standard_input", source)
+
+
 ## 为映射逐个创建绑定树行，并展示 remap 后的有效事件及绑定属性。
 ## [br]
 ## @api private
 ## [br]
-func _add_binding_items(parent: TreeItem, mapping: GFInputMapping) -> void:
+func _add_binding_items(
+	parent: TreeItem,
+	mapping: GFInputMapping,
+	text_options: Dictionary
+) -> void:
 	for binding_index: int in range(mapping.bindings.size()):
 		if _tree_render_truncated:
 			return
@@ -849,8 +998,11 @@ func _add_binding_items(parent: TreeItem, mapping: GFInputMapping) -> void:
 			return
 		var binding_is_remapped: bool = _is_binding_remapped(mapping, binding_index)
 		var effective_event: InputEvent = _get_effective_binding_event(mapping, binding_index)
-		var effective_text: String = (GFInputFormatter.input_event_as_text(effective_event) if binding_is_remapped else GFInputFormatter.binding_as_text(binding))
-		item.set_text(0, "绑定")
+		var effective_text: String = (GFInputFormatter.input_event_as_text(effective_event, text_options) if binding_is_remapped else GFInputFormatter.binding_as_text(binding, text_options))
+		item.set_text(
+			0,
+			GFEditorText.text("standard_input.binding")
+		)
 		item.set_text(
 			1,
 			"%d" % binding_index
@@ -858,9 +1010,9 @@ func _add_binding_items(parent: TreeItem, mapping: GFInputMapping) -> void:
 		item.set_text(2, effective_text)
 		item.set_text(
 			3,
-			"%s · deadzone %.2f · scale %.2f"
+			GFEditorText.text("standard_input.deadzone_scale")
 			% [
-				_get_value_target_name(binding.value_target),
+				_get_value_target_name(binding.value_target, true),
 				binding.deadzone,
 				binding.scale,
 			]
@@ -912,10 +1064,10 @@ func _add_issue_item(parent: TreeItem, issue: Dictionary) -> void:
 	)
 	item.set_text(
 		3,
-		GFVariantData.get_option_string(
+		GFEditorText.report_field(
+			"standard_input",
 			issue,
-			"message",
-			""
+			"message"
 		)
 	)
 	item.set_metadata(
@@ -945,11 +1097,14 @@ func _append_tree_truncation_item(parent: TreeItem) -> void:
 		return
 	var item: TreeItem = _tree.create_item(parent)
 	_rendered_tree_rows += 1
-	item.set_text(0, "截断")
+	item.set_text(
+		0,
+		GFEditorText.text("standard_input.truncated")
+	)
 	item.set_text(1, "tree_row_budget")
 	item.set_text(
 		3,
-		"树视图已达到 %d 行显示预算。" % _MAX_TREE_ROWS
+		GFEditorText.text("standard_input.the_tree_has_reached_its_display_limit_of") % _MAX_TREE_ROWS
 	)
 	item.set_metadata(
 		0,
@@ -985,25 +1140,36 @@ func _render_empty(status: String, hint: String = "") -> void:
 ## [br]
 func _render_load_failure(
 	status: String,
-	hint: String,
+	hint: Variant,
 	error_code: Error
 ) -> Error:
 	_restore_committed_context_path()
 	_last_load_failure = {
 		"status": status,
-		"hint": hint,
 		"error_code": error_code,
 		"committed_context_path": _committed_context_path,
 	}
+	GFDiagnosticMessage.set_field(
+		_last_load_failure,
+		"hint",
+		hint
+	)
 	if _context != null and not _last_report.is_empty():
 		_render_context()
 		_details.text = _safe_json(_make_copy_payload())
 		_set_status(
-			"%s\n已保留上次成功载入的上下文与诊断。" % status,
+			GFEditorText.text("standard_input.nthe_last_context_loaded_successfully_and_its_diagnostics") % GFEditorText.report("standard_input", status),
 			_GFEditorWorkspaceUI.ERROR_TEXT_COLOR
 		)
 	else:
-		_render_empty(status, hint)
+		_render_empty(
+			GFEditorText.report("standard_input", status),
+			GFEditorText.report_field(
+				"standard_input",
+				_last_load_failure,
+				"hint"
+			)
+		)
 	return error_code
 
 
@@ -1167,15 +1333,19 @@ func _make_issue(
 	severity: String,
 	kind: String,
 	path: String,
-	message: String,
+	message: Variant,
 	metadata: Dictionary = {}
 ) -> Dictionary:
 	var issue: Dictionary = {
 		"severity": severity,
 		"kind": kind,
 		"path": path,
-		"message": message,
 	}
+	GFDiagnosticMessage.set_field(
+		issue,
+		"message",
+		message
+	)
 	if not metadata.is_empty():
 		issue["metadata"] = metadata.duplicate(true)
 	return issue
@@ -1197,56 +1367,60 @@ func _set_status(message: String, color: Color) -> void:
 ## [br]
 ## @api private
 ## [br]
-func _get_value_type_name(value_type: int) -> String:
+func _get_value_type_name(value_type: int, localized: bool = false) -> String:
+	var label: String
 	match value_type:
 		GFInputAction.ValueType.BOOL:
-			return "bool"
+			label = "bool"
 		GFInputAction.ValueType.AXIS_1D:
-			return "axis_1d"
+			label = "axis_1d"
 		GFInputAction.ValueType.AXIS_2D:
-			return "axis_2d"
+			label = "axis_2d"
 		GFInputAction.ValueType.AXIS_3D:
-			return "axis_3d"
+			label = "axis_3d"
 		_:
-			return "unknown(%d)" % value_type
+			return GFEditorText.text("standard_input.values.unknown") % value_type if localized else "unknown(%d)" % value_type
+	return GFEditorText.report("standard_input", label) if localized else label
 
 
 ## 把 GFInputBinding.ValueTarget 枚举映射为稳定文本，未知值带原整数。
 ## [br]
 ## @api private
 ## [br]
-func _get_value_target_name(value_target: int) -> String:
+func _get_value_target_name(value_target: int, localized: bool = false) -> String:
+	var label: String
 	match value_target:
 		GFInputBinding.ValueTarget.AUTO:
-			return "auto"
+			label = "auto"
 		GFInputBinding.ValueTarget.BOOL:
-			return "bool"
+			label = "bool"
 		GFInputBinding.ValueTarget.AXIS_1D_POSITIVE:
-			return "axis_1d_positive"
+			label = "axis_1d_positive"
 		GFInputBinding.ValueTarget.AXIS_1D_NEGATIVE:
-			return "axis_1d_negative"
+			label = "axis_1d_negative"
 		GFInputBinding.ValueTarget.AXIS_2D_X_POSITIVE:
-			return "axis_2d_x_positive"
+			label = "axis_2d_x_positive"
 		GFInputBinding.ValueTarget.AXIS_2D_X_NEGATIVE:
-			return "axis_2d_x_negative"
+			label = "axis_2d_x_negative"
 		GFInputBinding.ValueTarget.AXIS_2D_Y_POSITIVE:
-			return "axis_2d_y_positive"
+			label = "axis_2d_y_positive"
 		GFInputBinding.ValueTarget.AXIS_2D_Y_NEGATIVE:
-			return "axis_2d_y_negative"
+			label = "axis_2d_y_negative"
 		GFInputBinding.ValueTarget.AXIS_3D_X_POSITIVE:
-			return "axis_3d_x_positive"
+			label = "axis_3d_x_positive"
 		GFInputBinding.ValueTarget.AXIS_3D_X_NEGATIVE:
-			return "axis_3d_x_negative"
+			label = "axis_3d_x_negative"
 		GFInputBinding.ValueTarget.AXIS_3D_Y_POSITIVE:
-			return "axis_3d_y_positive"
+			label = "axis_3d_y_positive"
 		GFInputBinding.ValueTarget.AXIS_3D_Y_NEGATIVE:
-			return "axis_3d_y_negative"
+			label = "axis_3d_y_negative"
 		GFInputBinding.ValueTarget.AXIS_3D_Z_POSITIVE:
-			return "axis_3d_z_positive"
+			label = "axis_3d_z_positive"
 		GFInputBinding.ValueTarget.AXIS_3D_Z_NEGATIVE:
-			return "axis_3d_z_negative"
+			label = "axis_3d_z_negative"
 		_:
-			return "unknown(%d)" % value_target
+			return GFEditorText.text("standard_input.values.unknown") % value_target if localized else "unknown(%d)" % value_target
+	return GFEditorText.report("standard_input", label) if localized else label
 
 
 ## 使用 debug 脱敏选项和遍历预算序列化 JSON；超出详情字节预算时返回截断摘要。
@@ -1291,7 +1465,7 @@ func _safe_json(value: Variant) -> String:
 ## [br]
 func _is_supported_resource_extension(path: String) -> bool:
 	var extension: String = path.get_extension().to_lower()
-	return extension == "tres"
+	return extension in ["tres", "res"]
 
 
 ## 规范化并绝对化资源路径；Windows 按大小写不敏感方式比较。
@@ -1308,79 +1482,6 @@ func _resource_paths_share_identity(left: String, right: String) -> bool:
 	if OS.get_name() == "Windows":
 		return absolute_left.to_lower() == absolute_right.to_lower()
 	return absolute_left == absolute_right
-
-
-## 读取资源文件头首行，去除 BOM，并提取 script_class 或 type 声明。
-## [br]
-## @api private
-## [br]
-func _read_text_resource_declared_type(path: String) -> String:
-	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
-	if file == null:
-		return ""
-	var header_bytes: PackedByteArray = file.get_buffer(
-		mini(
-			file.get_length(),
-			4096
-		)
-	)
-	file.close()
-	var header: String = header_bytes.get_string_from_utf8().get_slice("\n", 0).strip_edges()
-	if header.begins_with(String.chr(0xFEFF)):
-		header = header.substr(1)
-	if not header.begins_with("[gd_resource ") or not header.ends_with("]"):
-		return ""
-	var script_class: String = _get_resource_header_attribute(header, "script_class")
-	if not script_class.is_empty():
-		return script_class
-	return _get_resource_header_attribute(header, "type")
-
-
-## 从资源头中读取指定 attribute 的双引号值，格式或属性缺失时返回空文本。
-## [br]
-## @api private
-## [br]
-func _get_resource_header_attribute(header: String, attribute: String) -> String:
-	var marker: String = "%s=\"" % attribute
-	var value_start: int = header.find(marker)
-	if value_start < 0:
-		return ""
-	value_start += marker.length()
-	var value_end: int = header.find("\"", value_start)
-	if value_end < value_start:
-		return ""
-	return header.substr(
-		value_start,
-		value_end - value_start
-	)
-
-
-## 沿 Godot 全局类的 base 链检查声明类型是否为 GFInputContext 或其派生类。
-## [br]
-## @api private
-## [br]
-func _is_input_context_resource_type(resource_type: String) -> bool:
-	if resource_type == "GFInputContext":
-		return true
-
-	var base_by_class: Dictionary = {}
-	for class_value: Variant in ProjectSettings.get_global_class_list():
-		if not (class_value is Dictionary):
-			continue
-		var class_record: Dictionary = GFVariantData.as_dictionary(class_value)
-		var class_name_value: String = GFVariantData.get_option_string(class_record, "class")
-		if class_name_value.is_empty():
-			continue
-		base_by_class[class_name_value] = GFVariantData.get_option_string(class_record, "base")
-
-	var visited: Dictionary = {}
-	var current_type: String = resource_type
-	while not current_type.is_empty() and not visited.has(current_type):
-		if current_type == "GFInputContext":
-			return true
-		visited[current_type] = true
-		current_type = GFVariantData.get_option_string(base_by_class, current_type)
-	return false
 
 
 ## 上下文对象变化时断开旧资源图并替换引用；随后的 refresh 连接新图。
@@ -1584,7 +1685,7 @@ func _flush_source_refresh() -> void:
 	_refresh_current_context()
 	var _preserved_error: Error = _render_load_failure(
 		GFVariantData.get_option_string(_last_load_failure, "status"),
-		GFVariantData.get_option_string(_last_load_failure, "hint"),
+		GFDiagnosticMessage.get_field(_last_load_failure, "hint"),
 		GFVariantData.get_option_int(_last_load_failure, "error_code") as Error
 	)
 	_refresh_in_progress = false
@@ -1641,7 +1742,10 @@ func _on_browse_pressed() -> void:
 ## @api private
 func _on_locate_pressed() -> void:
 	if _context == null or _context.resource_path.is_empty():
-		_set_status("先加载一个已保存的输入上下文资源。", _GFEditorWorkspaceUI.INFO_TEXT_COLOR)
+		_set_status(
+			GFEditorText.text("standard_input.load_a_saved_input_context_resource_first"),
+			_GFEditorWorkspaceUI.INFO_TEXT_COLOR
+		)
 		return
 	if Engine.is_editor_hint():
 		EditorInterface.get_file_system_dock().navigate_to_path(_context.resource_path)
@@ -1696,9 +1800,16 @@ func _on_copy_pressed() -> void:
 		return
 	DisplayServer.clipboard_set(_safe_json(payload))
 	if _last_load_failure.is_empty():
-		_set_status("已复制输入映射诊断报告。", _GFEditorWorkspaceUI.OK_TEXT_COLOR)
+		_set_status(
+			GFEditorText.text("standard_input.input_mapping_diagnostics_report_copied"),
+			_GFEditorWorkspaceUI.OK_TEXT_COLOR
+		)
 	else:
 		_set_status(
-			"%s\n已复制加载失败与上次成功诊断。" % (GFVariantData.get_option_string(_last_load_failure, "status")),
+			GFEditorText.text("standard_input.nthe_load_failure_and_the_last_successful_diagnostics") % GFEditorText.report_field(
+				"standard_input",
+				_last_load_failure,
+				"status"
+			),
 			_GFEditorWorkspaceUI.WARNING_TEXT_COLOR
 		)

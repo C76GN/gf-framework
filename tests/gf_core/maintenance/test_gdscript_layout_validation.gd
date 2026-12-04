@@ -74,6 +74,7 @@ const GODOT_CALLBACK_NAMES: Dictionary = {
 	"_parse_group": true,
 	"_parse_property": true,
 	"_physics_process": true,
+	"_popup_menu": true,
 	"_process": true,
 	"_property_can_revert": true,
 	"_property_get_revert": true,
@@ -332,6 +333,7 @@ func test_framework_internal_type_section_is_not_treated_as_inner_class() -> voi
 func test_editor_plugin_native_callbacks_use_callback_sections() -> void:
 	for method_name: String in [
 		"_forward_3d_gui_input",
+		"_popup_menu",
 		"_get_plugin_name",
 		"_make_custom_tooltip",
 		"_handles",

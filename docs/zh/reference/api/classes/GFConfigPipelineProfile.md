@@ -360,7 +360,7 @@ func resolve_consumer(options: Dictionary = {}) -> Dictionary:
 结构：
 
 - `options`: Dictionary，可含 target:String/StringName、output_path:String 和 access_output_path:String；其他选项原样转交既有构建链。
-- `return`: 封闭 Dictionary，success:bool、target:GFConfigPipelineConsumerTarget/null、options:Dictionary、error:String；成功目标是声明的独立副本。
+- `return`: 封闭 Dictionary，success:bool、target:GFConfigPipelineConsumerTarget/null、options:Dictionary、error:String，失败时包含 error_diagnostic:Dictionary；成功目标是声明的独立副本。
 
 <a id="member-gfconfigpipelineprofile-methods-make_build_options"></a>
 

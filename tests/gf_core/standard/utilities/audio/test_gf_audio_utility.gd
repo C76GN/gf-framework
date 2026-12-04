@@ -1,3 +1,4 @@
+@tool
 extends GutTest
 
 var _audio: GFAudioUtility

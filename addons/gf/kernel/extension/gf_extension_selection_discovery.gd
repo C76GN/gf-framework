@@ -16,6 +16,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 直接读取内核诊断协议，支持工作区启动时生成报告。
+## [br]
+## @api private
+const _DIAGNOSTIC_MESSAGE_SCRIPT = preload("res://addons/gf/kernel/core/gf_diagnostic_message.gd")
+
 ## 启用选择完整有效。
 ## [br]
 ## @api public
@@ -122,7 +127,7 @@ static var _cache_revision: int = 0
 ## [br]
 ## @return 扩展启用选择快照。
 ## [br]
-## @schema return: Dictionary，包含 ok、status、partial、paths_allowed、configured_ids、resolved_ids、unknown_enabled_ids、enabled_manifests、disabled_manifests、graph_report、manifest_paths、contribution_paths、paths、tool_contribution_errors、signature、signature_hash 和 revision；manifest_paths 只包含 installer_paths，contribution_paths 包含 access_generator_extension_paths、debugger_plugin_paths、editor_action_paths、editor_dock_paths、editor_inspector_paths、export_plugin_paths、gltf_document_extension_paths 和 import_plugin_paths，paths 为前两者的同字段稳定合并视图。
+## @schema return: Dictionary，包含 ok、status、partial、paths_allowed、configured_ids、resolved_ids、unknown_enabled_ids、enabled_manifests、disabled_manifests、graph_report、manifest_paths、contribution_paths、paths、tool_contribution_errors、signature、signature_hash 和 revision；manifest_paths 只包含 installer_paths，contribution_paths 包含 access_generator_extension_paths、debugger_plugin_paths、editor_action_paths、editor_dock_paths、editor_window_paths、editor_receiver_paths、editor_inspector_paths、editor_text_catalog_paths、export_plugin_paths、gltf_document_extension_paths 和 import_plugin_paths，paths 为前两者的同字段稳定合并视图。
 static func get_snapshot(
 	manifests: Array[GFExtensionManifest] = [],
 	configured_ids: Array[String] = [],
@@ -284,7 +289,6 @@ static func get_unknown_enabled_ids(
 ## [br]
 ## @schema return: Dictionary containing ok, extension_count, issue_count, duplicate_ids, invalid_manifests, manifest_load_errors, missing_dependencies, and dependency_cycles.
 static func make_manifest_graph_report(manifests: Array[GFExtensionManifest] = [], options: Dictionary = {}) -> Dictionary:
-	var source_manifests: Array[GFExtensionManifest] = _duplicate_manifest_array(manifests)
 	var builtin_ids: Array[String] = _get_builtin_extension_ids(options)
 	var manifest_by_id: Dictionary = {}
 	var seen_ids: Dictionary = {}
@@ -302,7 +306,7 @@ static func make_manifest_graph_report(manifests: Array[GFExtensionManifest] = [
 	for load_error: Dictionary in manifest_load_errors:
 		invalid_manifests.append(_manifest_load_error_to_invalid_manifest(load_error))
 
-	for manifest: GFExtensionManifest in source_manifests:
+	for manifest: GFExtensionManifest in manifests:
 		if manifest == null:
 			continue
 
@@ -313,7 +317,7 @@ static func make_manifest_graph_report(manifests: Array[GFExtensionManifest] = [
 					"stage": "validation",
 					"extension_id": manifest.id,
 					"source_path": manifest.source_path,
-					"errors": errors,
+					"errors": errors.duplicate(),
 				}
 			)
 
@@ -327,7 +331,7 @@ static func make_manifest_graph_report(manifests: Array[GFExtensionManifest] = [
 		seen_ids[manifest.id] = true
 		manifest_by_id[manifest.id] = manifest
 
-	for manifest: GFExtensionManifest in source_manifests:
+	for manifest: GFExtensionManifest in manifests:
 		if manifest == null:
 			continue
 		for dependency_id: String in manifest.dependencies:
@@ -695,7 +699,11 @@ static func _collect_tool_contribution_path_dictionary(
 			continue
 
 		var raw_data: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.get_option_dictionary(json_report, "data")
-		var schema_report: Dictionary = _GF_EXTENSION_TOOL_CONTRIBUTION_SCRIPT.parse_dictionary(raw_data, manifest.id)
+		var schema_report: Dictionary = _GF_EXTENSION_TOOL_CONTRIBUTION_SCRIPT.parse_dictionary(
+			raw_data,
+			manifest.id,
+			manifest.root_path
+		)
 		if not _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
 			schema_report,
 			"ok",
@@ -718,17 +726,20 @@ static func _collect_tool_contribution_path_dictionary(
 					manifest.root_path,
 					manifest.id,
 					contribution_path,
-					errors
+					errors,
+					property_name
 				)
 				if normalized_path.is_empty():
 					continue
 				var target_paths: Array = _GF_VARIANT_ACCESS_SCRIPT.get_option_array(result, property_name)
-				if target_paths.has(normalized_path):
-					continue
-				target_paths.append(normalized_path)
-				result[property_name] = target_paths
 				var target_records: Array = _GF_VARIANT_ACCESS_SCRIPT.get_option_array(records, property_name)
-				target_records.append({ "path": normalized_path, "extension_id": manifest.id, })
+				var source: Dictionary = { "path": normalized_path, "extension_id": manifest.id, }
+				if not target_paths.has(normalized_path):
+					target_paths.append(normalized_path)
+					result[property_name] = target_paths
+				elif property_name != "editor_text_catalog_paths" or target_records.has(source):
+					continue
+				target_records.append(source)
 				records[property_name] = target_records
 	return result
 
@@ -863,7 +874,7 @@ static func _get_tool_contribution_path(manifest: GFExtensionManifest) -> String
 	return _GF_PATH_TOOLS.normalize_resource_path(manifest.root_path.path_join("editor").path_join(_TOOL_CONTRIBUTION_FILE_NAME))
 
 
-## 将相对路径锚定扩展根，拒绝越出根、非 gd 或不可加载的脚本路径并追加来源错误；空路径直接忽略。
+## 将相对路径锚定扩展根，按字段验证 JSON 词表或 GDScript 入口的类型和存在性。
 ## [br]
 ## @api private
 static func _normalize_tool_contribution_resource_path(
@@ -871,7 +882,8 @@ static func _normalize_tool_contribution_resource_path(
 	root_path: String,
 	extension_id: String,
 	source_path: String,
-	errors: Array[Dictionary]
+	errors: Array[Dictionary],
+	property_name: String
 ) -> String:
 	var normalized_path: String = _GF_PATH_TOOLS.normalize_resource_path(raw_path.strip_edges())
 	if normalized_path.is_empty():
@@ -892,7 +904,25 @@ static func _normalize_tool_contribution_resource_path(
 			)
 		)
 		return ""
-	if normalized_path.get_extension().to_lower() != "gd":
+	var is_catalog: bool = property_name == "editor_text_catalog_paths"
+	var suffix: String = normalized_path.get_extension().to_lower()
+	if is_catalog and suffix != "json":
+		errors.append(
+			_make_tool_contribution_error_record(
+				extension_id,
+				source_path,
+				[],
+				[
+					_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+						"editor.catalog.json_path",
+						"editor text catalog path must point to a JSON file: %s",
+						[normalized_path]
+					),
+				]
+			)
+		)
+		return ""
+	if not is_catalog and suffix != "gd":
 		errors.append(
 			_make_tool_contribution_error_record(
 				extension_id,
@@ -901,7 +931,8 @@ static func _normalize_tool_contribution_resource_path(
 			)
 		)
 		return ""
-	if not ResourceLoader.exists(normalized_path, "Script"):
+	var exists: bool = FileAccess.file_exists(normalized_path) if is_catalog else ResourceLoader.exists(normalized_path, "Script")
+	if not exists:
 		errors.append(
 			_make_tool_contribution_error_record(
 				extension_id,
@@ -919,14 +950,26 @@ static func _normalize_tool_contribution_resource_path(
 static func _make_tool_contribution_error_record(
 	extension_id: String,
 	source_path: String,
-	errors: Array[String]
+	errors: Array[String],
+	diagnostics: Array[Dictionary] = []
 ) -> Dictionary:
-	return {
+	var result: Dictionary = {
 		"stage": "tool_contribution",
 		"extension_id": extension_id,
 		"source_path": source_path,
 		"errors": errors.duplicate(),
 	}
+	if not diagnostics.is_empty():
+		var values: Array[String] = result["errors"]
+		var bindings: Dictionary = {}
+		for record: Dictionary in diagnostics:
+			_DIAGNOSTIC_MESSAGE_SCRIPT.append_record(
+				values,
+				bindings,
+				record
+			)
+		result["errors_diagnostics"] = bindings
+	return result
 
 
 ## 深复制 JSON 读取选项，再以工具贡献文件专用错误文案覆盖读取器选项。

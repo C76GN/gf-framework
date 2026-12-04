@@ -21,7 +21,7 @@
 | 属性 | [`hide_on_end`](#member-gfuimaterialmotion-properties-hide_on_end) | `var hide_on_end: bool = true` |
 | 方法 | [`input_types`](#member-gfuimaterialmotion-methods-input_types) | `func input_types() -> Dictionary:` |
 | 方法 | [`written_properties`](#member-gfuimaterialmotion-methods-written_properties) | `func written_properties() -> Array[NodePath]:` |
-| 方法 | [`binding_error`](#member-gfuimaterialmotion-methods-binding_error) | `func binding_error(target: Object, _inputs: Dictionary) -> String:` |
+| 方法 | [`binding_diagnostic`](#member-gfuimaterialmotion-methods-binding_diagnostic) | `func binding_diagnostic(target: Object, _inputs: Dictionary) -> Dictionary:` |
 | 方法 | [`bind_target`](#member-gfuimaterialmotion-methods-bind_target) | `func bind_target(target: Object, inputs: Dictionary) -> GFUIMotionBinding:` |
 
 ## 属性
@@ -122,15 +122,15 @@ func written_properties() -> Array[NodePath]:
 
 返回：独占的材质和局部可见性属性。
 
-<a id="member-gfuimaterialmotion-methods-binding_error"></a>
+<a id="member-gfuimaterialmotion-methods-binding_diagnostic"></a>
 
-### `binding_error`
+### `binding_diagnostic`
 
 - API：`public`
 - 首次版本：`unreleased`
 
 ```gdscript
-func binding_error(target: Object, _inputs: Dictionary) -> String:
+func binding_diagnostic(target: Object, _inputs: Dictionary) -> Dictionary:
 ```
 
 验证材质进度及纹理 uniform 的实际类型。
@@ -139,14 +139,15 @@ func binding_error(target: Object, _inputs: Dictionary) -> String:
 
 | 名称 | 说明 |
 |---|---|
-| `target` | 材质的宿主。 |
-| `_inputs` | 项目纹理。 |
+| `target` | 待校验的目标。 |
+| `_inputs` | 本次播放的输入。 |
 
-返回：失败原因或空串。
+返回：成功时返回空字典，失败时返回含原文的诊断记录。
 
 结构：
 
-- `_inputs`: Dictionary，名称对应已验证的 Texture2D。
+- `_inputs`: Dictionary of project input values.
+- `return`: Empty Dictionary or GFDiagnosticMessage record.
 
 <a id="member-gfuimaterialmotion-methods-bind_target"></a>
 

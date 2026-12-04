@@ -88,7 +88,9 @@ var _details: TextEdit = null
 # --- Godot 生命周期方法 ---
 
 func _init() -> void:
-	name = "GF Diagnostics"
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	name = "GFDiagnostics"
+	set_meta("gf_workspace_title_key", "standard_debug.gf_diagnostics")
 	_EDITOR_WORKSPACE_UI.apply_page_root(self)
 	_diagnostics = GFDiagnosticsUtility.new()
 	_diagnostics.init()
@@ -110,7 +112,7 @@ func _exit_tree() -> void:
 func collect_snapshot() -> void:
 	_build_ui()
 	if _diagnostics == null:
-		_render_empty("诊断工具不可用。")
+		_render_empty(GFEditorText.text("standard_debug.diagnostics_tools_are_unavailable"))
 		return
 
 	_last_snapshot = _diagnostics.collect_snapshot(
@@ -180,41 +182,59 @@ func _build_ui() -> void:
 
 	toolbar.add_child(
 		_EDITOR_WORKSPACE_UI.make_button(
-			"采集快照",
-			"采集当前诊断快照。",
+			GFEditorText.text("standard_debug.capture_snapshot"),
+			GFEditorText.text("standard_debug.capture_the_current_diagnostics_snapshot"),
 			collect_snapshot
 		)
 	)
 
 	_preset_option = OptionButton.new()
-	_preset_option.tooltip_text = "选择诊断监控预设。"
-	_preset_option.add_item("全部监控", 0)
+	_preset_option.tooltip_text = GFEditorText.text("standard_debug.select_a_diagnostic_monitor_preset")
+	_preset_option.add_item(
+		GFEditorText.text("standard_debug.all_monitors"),
+		0
+	)
 	_preset_option.set_item_metadata(0, &"")
-	_add_monitor_preset_option(&"minimal", "Minimal")
-	_add_monitor_preset_option(&"performance", "Performance")
-	_add_monitor_preset_option(&"architecture", "Architecture")
-	_add_monitor_preset_option(&"tools", "Tools")
-	_add_monitor_preset_option(&"overlay", "Overlay")
+	_add_monitor_preset_option(
+		&"minimal",
+		GFEditorText.text("standard_debug.minimal")
+	)
+	_add_monitor_preset_option(
+		&"performance",
+		GFEditorText.text("standard_debug.performance")
+	)
+	_add_monitor_preset_option(
+		&"architecture",
+		GFEditorText.text("standard_debug.architecture")
+	)
+	_add_monitor_preset_option(
+		&"tools",
+		GFEditorText.text("editor.common.tools")
+	)
+	_add_monitor_preset_option(
+		&"overlay",
+		GFEditorText.text("standard_debug.overlay")
+	)
 	var _preset_connected: int = _preset_option.item_selected.connect(_on_option_selected)
 	toolbar.add_child(_preset_option)
 
 	_include_scene_tree_check = CheckBox.new()
-	_include_scene_tree_check.text = "场景树"
-	_include_scene_tree_check.tooltip_text = "采集只读场景树摘要。"
+	_include_scene_tree_check.text = GFEditorText.text("standard_debug.scene_tree")
+	_include_scene_tree_check.tooltip_text = GFEditorText.text("standard_debug.capture_a_read_only_summary_of_the_scene")
 	var _scene_tree_connected: int = _include_scene_tree_check.toggled.connect(_on_option_toggled)
 	toolbar.add_child(_include_scene_tree_check)
 
 	_include_logs_check = CheckBox.new()
-	_include_logs_check.text = "最近日志"
+	_include_logs_check.text = GFEditorText.text("standard_debug.recent_logs")
 	_include_logs_check.button_pressed = true
-	_include_logs_check.tooltip_text = "快照中包含最近内存日志条目。"
+	_include_logs_check.tooltip_text = GFEditorText.text("standard_debug.include_recent_in_memory_log_entries_in_the")
 	var _logs_connected: int = _include_logs_check.toggled.connect(_on_option_toggled)
 	toolbar.add_child(_include_logs_check)
 
 	toolbar.add_child(
 		_EDITOR_WORKSPACE_UI.make_button(
-			"复制快照",
-			"复制当前诊断快照 JSON。",
+			GFEditorText.text("standard_debug.copy_snapshot"),
+			GFEditorText.text("standard_debug.copy_the_current_diagnostics_snapshot_as_json"),
 			_on_copy_pressed
 		)
 	)
@@ -234,9 +254,18 @@ func _build_ui() -> void:
 	_tree.columns = 3
 	_tree.hide_root = true
 	_tree.column_titles_visible = true
-	_tree.set_column_title(0, "分区")
-	_tree.set_column_title(1, "项目")
-	_tree.set_column_title(2, "摘要")
+	_tree.set_column_title(
+		0,
+		GFEditorText.text("standard_debug.section")
+	)
+	_tree.set_column_title(
+		1,
+		GFEditorText.text("standard_debug.item")
+	)
+	_tree.set_column_title(
+		2,
+		GFEditorText.text("standard_debug.summary")
+	)
 	_tree.set_column_expand(2, true)
 	_tree.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_tree.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -293,7 +322,7 @@ func _render_empty(message: String) -> void:
 	if _details != null:
 		_details.text = ""
 	if _empty_label != null:
-		_empty_label.text = message + "\n选择监控范围后点击“采集快照”；选择条目查看摘要，需要原始数据时展开“高级详情”。"
+		_empty_label.text = message + GFEditorText.text("standard_debug.nchoose_which_monitors_to_include_and_click_capture")
 		_empty_label.visible = true
 	_EDITOR_WORKSPACE_UI.set_status(
 		_summary_label,
@@ -342,7 +371,7 @@ func _make_snapshot_summary(snapshot: Dictionary) -> String:
 		0
 	)
 	return (
-		"FPS：%.1f  Models：%d  Systems：%d  Utilities：%d  Monitors：%d"
+		GFEditorText.text("standard_debug.fps_models_systems_utilities_monitors")
 		% [
 			fps,
 			model_count,
@@ -426,6 +455,6 @@ func _on_copy_pressed() -> void:
 	DisplayServer.clipboard_set(_safe_json(_last_snapshot))
 	_EDITOR_WORKSPACE_UI.set_status(
 		_summary_label,
-		"已复制诊断快照。",
+		GFEditorText.text("standard_debug.diagnostics_snapshot_copied"),
 		_EDITOR_WORKSPACE_UI.OK_TEXT_COLOR
 	)

@@ -191,7 +191,7 @@ func configure(
 	_parent_ref = weakref(parent)
 	_root_ref = weakref(scene_root)
 	_world_transform = world_transform
-	command_name = "Place 3D Scene"
+	command_name = GFEditorText.text("scene_placement.history.place_scene")
 
 
 ## 获取已创建实例；确认失败或历史尚未执行时返回 null。

@@ -56,6 +56,7 @@ var _selected: int = -1
 ## [br]
 ## @api private
 func _ready() -> void:
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	focus_mode = Control.FOCUS_ALL
 	var _connected: int = gui_input.connect(_on_gui_input)
 
@@ -251,20 +252,20 @@ func _get_tooltip(at_position: Vector2) -> String:
 	var start: float = span["start"]
 	var duration: float = span["duration"]
 	var reverse: bool = span["reverse"]
-	var caption: String = "步骤 %d" % (index + 1)
+	var caption: String = GFEditorText.text("action_queue.step") % (index + 1)
 	if index < _names.size() and _names[index] != &"":
 		caption += " · " + _display_name(index, 40)
 	var property_text: String = String(property_name)
 	if property_text.length() > 64:
 		property_text = property_text.left(64) + "…"
 	var text: String = (
-		"%s\n%s · 组 %d · 循环 %d · %s\n%.3f–%.3f s（%.3f s）\n点击定位；来源仍一致时同步选中步骤。"
+		GFEditorText.text("action_queue.n_group_loop_n_s_s_nclick_to")
 		% [
 			caption,
 			property_text,
 			group,
 			loop_index,
-			"反向" if reverse else "正向",
+			GFEditorText.text("action_queue.reverse") if reverse else GFEditorText.text("action_queue.forward"),
 			start,
 			start + duration,
 			duration,

@@ -6,6 +6,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 直接读取内核诊断协议，支持工作区启动时生成报告。
+## [br]
+## @api private
+const _DIAGNOSTIC_MESSAGE_SCRIPT = preload("res://addons/gf/kernel/core/gf_diagnostic_message.gd")
+
 ## 从标准记录中读取类型化字段的工具脚本。
 ## [br]
 ## @api private
@@ -17,7 +22,7 @@ const _GF_VARIANT_ACCESS_SCRIPT = preload("res://addons/gf/kernel/core/gf_varian
 ## 最近一次安装中未能创建的贡献原因。
 ## [br]
 ## @api private
-var _setup_issues: Array[String] = []
+var _setup_issues: Array[Dictionary] = []
 
 ## 当前已安装到 EditorPlugin、需要在 cleanup 时移除的 Debugger 插件实例。
 ## [br]
@@ -34,8 +39,10 @@ var _debugger_plugins: Array[EditorDebuggerPlugin] = []
 ## @layer kernel/editor
 ## [br]
 ## @return: 安装失败原因副本。
-func get_setup_issues() -> Array[String]:
-	return _setup_issues.duplicate()
+## [br]
+## @schema return: Array of GFDiagnosticMessage records.
+func get_setup_issues() -> Array[Dictionary]:
+	return _setup_issues.duplicate(true)
 
 
 ## 安装 GF Debugger 插件。
@@ -58,7 +65,7 @@ func setup(
 ) -> void:
 	_setup_issues.clear()
 	if plugin == null:
-		_setup_issues.append("debugger:plugin_unavailable")
+		_setup_issues.append(_DIAGNOSTIC_MESSAGE_SCRIPT.create("editor.apply.debugger_plugin_unavailable", "debugger:plugin_unavailable"))
 		return
 	cleanup(plugin)
 	for record: Dictionary in _collect_debugger_records(standard_records, extension_paths):
@@ -131,7 +138,13 @@ func _add_debugger_plugin(
 ) -> void:
 	var debugger_plugin: EditorDebuggerPlugin = _load_debugger_plugin(script_path, label)
 	if debugger_plugin == null:
-		_setup_issues.append("debugger:load_failed:%s" % script_path)
+		_setup_issues.append(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+				"editor.apply.debugger_load_failed",
+				"debugger:load_failed:%s",
+				[script_path]
+			)
+		)
 		return
 	plugin.add_debugger_plugin(debugger_plugin)
 	_debugger_plugins.append(debugger_plugin)

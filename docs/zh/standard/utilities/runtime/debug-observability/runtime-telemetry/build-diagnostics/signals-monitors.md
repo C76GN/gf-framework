@@ -10,7 +10,7 @@
 
 编辑器侧的 `GFSceneSignalAudit.build_signal_graph()` / `index_signal_graph()` 可把运行中节点树的信号、连接、节点索引整理为结构化数据；需要隐藏根节点外的目标时可传入 `include_external_targets = false`，需要只返回参与当前信号图的节点时可传入 `participating_nodes_only = true`。
 
-`GFSignalGraphDock` 则把当前编辑场景渲染为 `GF Workspace > 信号诊断` 页面，默认查看保存连接、过滤编辑器外部目标，并让节点统计聚焦实际参与连接的节点，方便查看 source、signal、target 和 method。
+`GFSignalGraphDock` 则把当前编辑场景渲染为 **项目 → 工具 → GF → 诊断工具 → GF 信号诊断** 窗口，默认查看保存连接、过滤编辑器外部目标，并让节点统计聚焦实际参与连接的节点，方便查看 source、signal、target 和 method。
 
 `collect_signal_graph_snapshot()` 与内置命令 `diagnostics.signals` 会对当前场景根或传入根节点生成只读信号图；`collect_snapshot({ "include_signal_graph": true })` 可把它合并进完整诊断快照。它不会连接、断开或触发信号，只读取节点、信号和连接摘要。采集同时受 `max_nodes`、`max_signals`、`max_connections` 与 `max_bytes` 约束；任一预算耗尽都会在顶层返回 `truncated=true` 和稳定 `truncation_reason`，可选 index 也必须留在同一字节预算内。
 
@@ -18,7 +18,7 @@
 
 诊断监控项适合给 Overlay、编辑器面板或远程调试工具提供稳定采样入口。内置预设包括 `minimal`、`performance`、`architecture`、`tools` 与 `overlay`。
 
-编辑器中的 `GFDiagnosticsDock` 渲染 `GF Workspace > Diagnostics` 页面，可直接采集这些预设、通用性能数据、工具快照和可选场景树摘要，便于开发期只读排查。
+编辑器中的 `GFDiagnosticsDock` 渲染 **项目 → 工具 → GF → 诊断工具 → GF 诊断** 窗口，可直接采集这些预设、通用性能数据、工具快照和可选场景树摘要，便于开发期只读排查。
 
 项目也可以注册自己的监控元数据，在已有刷新点发布采样，并按预设导出 JSON、文本或 CSV：
 

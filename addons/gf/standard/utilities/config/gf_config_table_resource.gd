@@ -349,7 +349,11 @@ func validate_records(options: Dictionary = {}) -> Dictionary:
 			GFConfigValidationReport.new().make_error_report(
 				get_table_key(),
 				"missing_schema",
-				"配置表资源缺少 schema：%s。" % String(get_table_key())
+				GFDiagnosticMessage.create(
+					"config_pipeline.the_configuration_table_resource_is_missing_its_schema",
+					"配置表资源缺少 schema：%s。",
+					[String(get_table_key())]
+				)
 			)
 		)
 	return schema.validate_table(records, options)

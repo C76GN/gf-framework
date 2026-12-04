@@ -1,0 +1,466 @@
+@tool
+# 只读解析资源脚本的具名继承关系。索引只在一次菜单查询内有效。
+extends RefCounted
+
+
+# --- 常量 ---
+
+## 每个脚本最多检查的声明文本字节数。
+## [br]
+## @api private
+const _MAX_SCRIPT_BYTES: int = 1024 * 1024
+
+## 词法搜索共享的跳过分支，保留字符串内的转义、跨行文本和行注释。
+## [br]
+## @api private
+const _SKIP_NON_CODE: String = r"""(?:(?s:"{3}(?:\\.|(?!"{3})[^\\])*+(?:"{3}|\z)|'{3}(?:\\.|(?!'{3})[^\\])*+(?:'{3}|\z)|"(?:\\(?:\r\n|.)|[^"\\\r\n])*+"?|'(?:\\(?:\r\n|.)|[^'\\\r\n])*+'?)|#[^\r\n]*)(*SKIP)(*F)"""
+
+## 同行声明可带多个注解。引号内的括号和分号属于注解参数。
+## [br]
+## @api private
+const _ANNOTATIONS: String = r"""(?:@\w+(?:\h*\((?:[^()"'#\r\n]++|"(?:\\.|[^"\\])*+"|'(?:\\.|[^'\\])*+')*+\))?\h+)*+"""
+
+## 一次查询最多解析的基类声明数，包括查找继承成员时访问的类。
+## [br]
+## @api private
+const _MAX_BASES: int = 64
+
+
+# --- 私有变量 ---
+
+## 只在代码中合并反斜杠续行，使声明匹配器看到同一个逻辑行。
+## [br]
+## @api private
+static var _continuation: RegEx = RegEx.create_from_string(_SKIP_NON_CODE + r"|\\\r?\n")
+
+## 成员声明可由分号分隔。行内方法、匿名函数和属性访问器的语句属于自身作用域。
+## [br]
+## @api private
+static var _statement_end: RegEx = RegEx.create_from_string(_SKIP_NON_CODE + r"|;|[\r\n]|\bfunc\b|:\h*(?:get|set)(?:\h*\([^()\r\n]*+\))?\h*:")
+
+## 已读取到完整声明时才提取名称、脚本路径和后续具名成员。
+## [br]
+## @api private
+static var _target: RegEx = RegEx.create_from_string(r"""\G(?:"((?:\\.|[^"\\])*+)"|'((?:\\.|[^'\\])*+)'|(\w+))((?:\h*\.\h*\w+)*)\h*(?=[:;#\r\n]|\z)""")
+
+## 常量可直接标识类，或通过字面路径 preload 引用脚本；其他表达式仅占据声明名。
+## [br]
+## @api private
+static var _alias_target: RegEx = RegEx.create_from_string(r"""\G\h*(?::\h*[\w.]*\h*)?=\h*(?:preload\h*\((?:\s++|#[^\r\n]*+)*+(?:"((?:\\.|[^"\\])*+)"|'((?:\\.|[^'\\])*+)')(?:\s++|#[^\r\n]*+)*+\)|(\w+))((?:\h*\.\h*\w+)*)\h*(?=[;#\r\n]|\z)""")
+
+## 按缩进区分类、常量与方法等成员。PCRE 在同一次搜索中跳过整段字面量和注释。
+## [br]
+## @api private
+static var _declaration: RegEx = RegEx.create_from_string(r"(?m)(?:^([ \t]*)|\G;\h*)" + _ANNOTATIONS + r"""(?:(?:class_name\h+\w+(?:\h*;\h*|\h+))?extends\h+|class\h+(\w+)(?:\h+extends\h+|\h*(?=:))|const\h+(\w+)\b|((?:static\h+)?(?:func|var|enum|signal|pass)\b|@))|""" + _SKIP_NON_CODE)
+
+## 注册类与脚本路径只使用编辑器已有的索引。
+## [br]
+## @api private
+var _global_paths: Dictionary[String, String]
+
+## 全局脚本在文件系统中的规范名称。
+## [br]
+## @api private
+var _global_names: Dictionary[String, String]
+
+## 类之间使用整数索引，词法父子引用不会形成对象引用环。
+## [br]
+## @api private
+var _scopes: Array[_Scope] = []
+
+## 已读取的脚本文件及已遇到的原生类。
+## [br]
+## @api private
+var _roots: Dictionary[String, int] = {}
+
+## 同时限制外层类和限定名称查找所需的继承解析工作。
+## [br]
+## @api private
+var _remaining: int = _MAX_BASES
+
+## 更近的作用域或基类超出读取预算时，禁止改用外层同名声明。
+## [br]
+## @api private
+var _incomplete: bool = false
+
+
+# --- Godot 生命周期方法 ---
+
+## 固定本次检查使用的全局类索引。
+## [br]
+## @api private
+func _init(paths: Dictionary[String, String], names: Dictionary[String, String]) -> void:
+	_global_paths = paths
+	_global_names = names
+
+
+# --- 框架内部方法 ---
+
+## 沿实际根脚本的继承关系匹配已登记类型。
+## [br]
+## @api framework_internal
+## [br]
+## @layer kernel/editor
+## [br]
+## @param owner_path: 保存根资源的文件，负责解析嵌入脚本的相对路径。
+## [br]
+## @param descriptor: 根脚本引用或嵌入脚本原文。
+## [br]
+## @schema descriptor: Dictionary with path and optional uid, or source for an embedded script.
+## [br]
+## @param classes: 接受的注册脚本类或原生类。
+## [br]
+## @schema classes: Array of native or registered script class names.
+## [br]
+## @return 在同步读取预算内能确认继承目标时为 true。
+func matches(
+	owner_path: String,
+	descriptor: Dictionary,
+	classes: Array
+) -> bool:
+	var current: int = -1
+	if descriptor.has("source"):
+		var source: String = str(descriptor["source"])
+		var bytes: PackedByteArray = source.left(_MAX_SCRIPT_BYTES).to_utf8_buffer()
+		current = _index_bytes(
+			owner_path,
+			bytes,
+			source.length() > _MAX_SCRIPT_BYTES or bytes.size() > _MAX_SCRIPT_BYTES
+		)
+	else:
+		current = _file_root(_script_path(descriptor, owner_path))
+	var visited: Dictionary[int, bool] = {}
+	while (
+		current >= 0
+		and not _incomplete
+		and not visited.has(current)
+	):
+		var scope: _Scope = _scopes[current]
+		if scope._outer < 0 and scope._name in classes:
+			return true
+		visited[current] = true
+		current = _base_of(current)
+	return false
+
+
+# --- 私有/辅助方法 ---
+
+## 解析索引可用的 UID，否则按拥有该声明的文件解析路径。
+## [br]
+## @api private
+func _script_path(descriptor: Dictionary, owner_path: String) -> String:
+	var uid: int = descriptor.get("uid", ResourceUID.INVALID_ID)
+	var path: String = str(descriptor.get("path", ""))
+	if path.begins_with("uid://"):
+		uid = ResourceUID.text_to_id(path)
+	if uid != ResourceUID.INVALID_ID and ResourceUID.has_id(uid):
+		path = ResourceUID.get_id_path(uid)
+	if path.is_relative_path() and not path.is_empty():
+		path = owner_path.get_base_dir().path_join(path)
+	path = path.simplify_path()
+	return path if path.begins_with("res://") or path.begins_with("user://") else ""
+
+
+## 每个文件只在本次查询中读一次。截断的末行不能作为声明证据。
+## [br]
+## @api private
+func _file_root(path: String) -> int:
+	if _roots.has(path):
+		return _roots[path]
+	if path.get_extension().to_lower() != "gd":
+		return _index_script(path, "") if _global_names.has(path) else -1
+	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return -1
+	var bytes: PackedByteArray = file.get_buffer(
+		mini(
+			file.get_length(),
+			_MAX_SCRIPT_BYTES
+		)
+	)
+	return _index_bytes(
+		path,
+		bytes,
+		file.get_length() > bytes.size()
+	)
+
+
+## 外部脚本和嵌入脚本共享 UTF-8 字节预算，只解析前缀内完整的声明行。
+## [br]
+## @api private
+func _index_bytes(
+	path: String,
+	bytes: PackedByteArray,
+	truncated: bool
+) -> int:
+	if truncated:
+		var last_line: int = bytes.rfind(
+			10,
+			_MAX_SCRIPT_BYTES - 1
+		)
+		bytes = bytes.slice(
+			0,
+			last_line + 1
+		)
+	return _index_script(
+		path,
+		bytes.get_string_from_utf8(),
+		truncated
+	)
+
+
+## 建立当前文件内的类树，保留每个继承声明所属的词法作用域。
+## [br]
+## @api private
+func _index_script(
+	path: String,
+	source: String,
+	truncated: bool = false
+) -> int:
+	if source.contains("\\\n") or source.contains("\\\r\n"):
+		source = _continuation.sub(
+			source,
+			" ",
+			true
+		)
+		if truncated and not source.ends_with("\n"):
+			# 前缀恰好以续行符结束时，退回上一个完整的逻辑行。
+			source = source.left(source.rfind("\n") + 1)
+	var root: int = _scopes.size()
+	_scopes.append(
+		_Scope.new(
+			path,
+			str(_global_names.get(path, "")),
+			-1,
+			-1
+		)
+	)
+	_roots[path] = root
+	var owner: int = root
+	var block_indent: int = -1
+	var cursor: int = 0
+	var has_separators: bool = source.contains(";")
+	var next_statement_indent: int = -1
+	while cursor < source.length():
+		if has_separators and next_statement_indent >= 0:
+			var separator: RegExMatch = _statement_end.search(source, cursor)
+			if separator != null and separator.get_string() == ";":
+				cursor = separator.get_start()
+			else:
+				next_statement_indent = -1
+		var declaration: RegExMatch = _declaration.search(source, cursor)
+		if declaration == null:
+			break
+		cursor = declaration.get_end()
+		var indent: int = declaration.get_string(1).length() if declaration.get_start(1) >= 0 else next_statement_indent
+		next_statement_indent = -1
+		if indent < 0:
+			continue
+		if block_indent >= 0 and indent > block_indent:
+			continue
+		block_indent = -1
+		while _scopes[owner]._indent >= indent:
+			owner = _scopes[owner]._outer
+		if declaration.get_start(4) >= 0:
+			block_indent = indent
+			if not declaration.get_string(4).ends_with("func"):
+				next_statement_indent = indent
+			continue
+		var member_name: String = declaration.get_string(2)
+		var is_alias: bool = declaration.get_start(3) >= 0
+		var entry_id: int = owner
+		next_statement_indent = indent
+		if is_alias or not member_name.is_empty():
+			if is_alias:
+				member_name = declaration.get_string(3)
+			entry_id = _scopes.size()
+			_scopes[owner]._children[member_name] = entry_id
+			_scopes.append(
+				_Scope.new(
+					path,
+					member_name,
+					owner,
+					indent
+				)
+			)
+			if is_alias:
+				block_indent = indent
+			else:
+				owner = entry_id
+				next_statement_indent += 1
+		var pattern: RegEx = _alias_target if is_alias else _target
+		var target: RegExMatch = pattern.search(source, cursor)
+		if target != null:
+			var entry: _Scope = _scopes[entry_id]
+			entry._base_name = target.get_string(3)
+			entry._base_path = (target.get_string(1) + target.get_string(2)).c_unescape()
+			entry._members = target.get_string(4).strip_edges().split(".", false)
+			cursor = target.get_end()
+	if truncated:
+		while owner >= 0:
+			_scopes[owner]._truncated = true
+			owner = _scopes[owner]._outer
+	return root
+
+
+## 同一基类只解析一次。解析开始时先置为空结果，使循环依赖有限终止。
+## [br]
+## @api private
+func _base_of(index: int) -> int:
+	var scope: _Scope = _scopes[index]
+	if scope._resolved:
+		return scope._base
+	if _remaining <= 0:
+		_incomplete = true
+		return -1
+	_remaining -= 1
+	scope._resolved = true
+	var base_name: String = scope._base_name
+	if base_name.is_empty() and scope._base_path.is_empty():
+		return -1
+	var base: int = -1
+	if base_name.is_empty():
+		base = _file_root(
+			_script_path(
+				{ "path": scope._base_path },
+				scope._path
+			)
+		)
+	elif _global_paths.has(base_name):
+		base = _file_root(_global_paths[base_name])
+	elif ClassDB.class_exists(base_name):
+		if not _roots.has(base_name):
+			_roots[base_name] = _scopes.size()
+			_scopes.append(
+				_Scope.new(
+					"",
+					base_name,
+					-1,
+					-1
+				)
+			)
+		base = _roots[base_name]
+	else:
+		base = _lexical_class(index, base_name)
+	for part: String in scope._members:
+		base = _member(
+			base,
+			part.strip_edges()
+		)
+	scope._base = base
+	return base
+
+
+## 从当前类向外查找，较近作用域及其继承成员优先。
+## [br]
+## @api private
+func _lexical_class(owner: int, name: String) -> int:
+	while owner >= 0:
+		var scope: _Scope = _scopes[owner]
+		if scope._name == name:
+			return owner
+		var found: int = _member(owner, name)
+		if found >= 0:
+			return found
+		owner = scope._outer
+	return -1
+
+
+## 限定名称只能命中该类或其基类公开的内部类。
+## [br]
+## @api private
+func _member(owner: int, name: String) -> int:
+	var visited: Dictionary[int, bool] = {}
+	while owner >= 0 and not visited.has(owner):
+		var scope: _Scope = _scopes[owner]
+		if scope._children.has(name):
+			return scope._children[name]
+		if scope._truncated:
+			_incomplete = true
+			return -1
+		visited[owner] = true
+		owner = _base_of(owner)
+	return -1
+
+
+# --- 内部类 ---
+
+## 一个脚本类声明。词法外层与子类都以本次查询内的索引表示。
+## [br]
+## @api private
+class _Scope extends RefCounted:
+
+
+	# --- 私有变量 ---
+
+	## 外部脚本路径或嵌入脚本所在的资源，用于解析相对引用。
+	## [br]
+	## @api private
+	var _path: String
+
+	## 文件根保存注册名，内部类保存未限定的声明名。
+	## [br]
+	## @api private
+	var _name: String
+
+	## 直属外层的索引；文件根和原生类使用 -1。
+	## [br]
+	## @api private
+	var _outer: int
+
+	## 类声明的缩进深度，用于在扫描后续声明时返回外层。
+	## [br]
+	## @api private
+	var _indent: int
+
+	## 只登记该类直接声明的成员，继承成员在查询时查找。
+	## [br]
+	## @api private
+	var _children: Dictionary[String, int] = {}
+
+	## extends 首段为具名类型时的标识。
+	## [br]
+	## @api private
+	var _base_name: String = ""
+
+	## extends 首段为脚本路径时的字面值，由本声明所在文件解析。
+	## [br]
+	## @api private
+	var _base_path: String = ""
+
+	## 首段之后逐级查找的限定名称。
+	## [br]
+	## @api private
+	var _members: PackedStringArray = PackedStringArray()
+
+	## 文件截断时仍未闭合，后续声明可能遮蔽继承或外层名称。
+	## [br]
+	## @api private
+	var _truncated: bool = false
+
+	## 开始解析就置位，正在解析的回边返回当前空结果。
+	## [br]
+	## @api private
+	var _resolved: bool = false
+
+	## 解析出的直接基类索引，未确认时为 -1。
+	## [br]
+	## @api private
+	var _base: int = -1
+
+
+	# --- Godot 生命周期方法 ---
+
+	## 记录声明位置；文件内索引独立于 Godot 的脚本缓存。
+	## [br]
+	## @api private
+	func _init(
+		script_path: String,
+		class_id: String,
+		parent_index: int,
+		indentation: int
+	) -> void:
+		_path = script_path
+		_name = class_id
+		_outer = parent_index
+		_indent = indentation
