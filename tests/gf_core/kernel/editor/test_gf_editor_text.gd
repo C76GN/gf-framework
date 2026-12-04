@@ -576,50 +576,37 @@ func test_layout_details_translate_messages_and_keep_original_evidence_and_repor
 		"explain_finding"
 	)
 	var shown: Dictionary = JSON.parse_string(dock._finding_details.text)
-	assert_eq(shown.observation, "Required project directory missing: 演示/app.")
-	assert_eq(
-		shown.implication,
-		GFEditorText.report(
-			"project_layout",
-			str(original.implication)
-		)
+	var expected: Dictionary = original.duplicate()
+	expected["observation"] = "Required project directory missing: 演示/app."
+	expected["implication"] = GFEditorText.report(
+		"project_layout",
+		str(original.implication)
 	)
-	assert_eq(
-		shown.next_steps,
-		["Verify that the observed evidence and the selected profile cover the same project scope."]
-	)
-	assert_eq(shown.evidence, original.evidence)
+	expected["next_steps"] = ["Verify that the observed evidence and the selected profile cover the same project scope."]
+	assert_eq(shown, expected)
 	assert_eq(explanation, original)
 	var impact: Dictionary = {
 		"blockers": [
 			{ "path": step, "message": message },
 		],
 	}
+	var raw: Dictionary = impact.duplicate(true)
+	var expected_impact: Dictionary = impact.duplicate(true)
+	expected_impact.blockers[0].message = GFEditorText.report("project_layout", message)
 	dock._adopt_query_result(
 		{ "impact": impact },
 		"analyze_change_impact"
 	)
 	var displayed_impact: Dictionary = JSON.parse_string(dock._impact_output.text)
-	assert_eq(
-		displayed_impact.blockers[0].message,
-		GFEditorText.report("project_layout", message)
-	)
-	assert_eq(
-		displayed_impact.blockers[0].path,
-		step
-	)
-	assert_eq(
-		dock.get_last_result().impact.blockers[0].message,
-		message
-	)
+	var original_impact: Dictionary = dock.get_last_result().impact
+	assert_eq(displayed_impact, expected_impact)
+	assert_eq(original_impact, raw)
 	dock._last_plan = impact
 	dock._render_results()
 	var displayed_plan: Dictionary = JSON.parse_string(dock._plan_output.text)
-	assert_eq(displayed_plan, displayed_impact)
-	assert_eq(
-		dock.get_last_result().plan.blockers[0].message,
-		message
-	)
+	var original_plan: Dictionary = dock.get_last_result().plan
+	assert_eq(displayed_plan, expected_impact)
+	assert_eq(original_plan, raw)
 
 
 func test_validation_reports_remain_stable_and_failure_panels_render_the_active_language() -> void:

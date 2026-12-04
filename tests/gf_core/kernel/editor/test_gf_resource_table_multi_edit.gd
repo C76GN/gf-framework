@@ -307,8 +307,16 @@ func test_choice_fields_mixed_trace_profiles_require_a_concrete_selection() -> v
 	assert_eq(options.selected, -1)
 	assert_string_contains(options.text, "多个值")
 	assert_true(edit.disabled)
-	options.select(2)
-	options.item_selected.emit(2)
+	var support_index: int = -1
+	for index: int in range(options.item_count):
+		if options.get_item_metadata(index) == GFReportValueCodec.REDACTION_PROFILE_SUPPORT:
+			support_index = index
+			break
+	assert_ne(support_index, -1)
+	if support_index < 0:
+		return
+	options.select(support_index)
+	options.item_selected.emit(support_index)
 	assert_eq(
 		[first.redaction_profile, second.redaction_profile],
 		["privacy", "retired"]
