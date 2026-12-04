@@ -3,6 +3,7 @@ extends GutTest
 
 # --- 常量 ---
 
+const _IDENTITY = preload("res://addons/gf/kernel/editor/workspace/gf_resource_script_identity.gd")
 const _HOST_SCRIPT = preload("res://addons/gf/kernel/editor/workspace/gf_workspace_task_host.gd")
 const _RECORDS_SCRIPT = preload("res://addons/gf/kernel/extension/gf_workspace_contribution_records.gd")
 const _EXTENSION_SCRIPT = preload("res://addons/gf/kernel/extension/gf_extension_tool_contribution.gd")
@@ -576,13 +577,82 @@ func test_resource_actions_follow_the_root_script_without_executing_it() -> void
 	assert_true(_available(host.get_resource_actions(PackedStringArray([text_path]))[0]))
 	var classes_path: String = root.path_join("graph_types.gd")
 	var class_file: FileAccess = FileAccess.open(classes_path, FileAccess.WRITE)
-	assert_true(class_file.store_string("extends Resource\nclass GraphBase extends GFFlowGraph:\n\tpass\n"))
+	var declarations: String = "\n".join(
+		[
+			"extends RefCounted",
+			"class GraphBase extends GFFlowGraph: pass",
+			"class GraphBranch extends GraphBase: pass",
+			"class GraphFamily:",
+			"\tclass LocalBase extends GraphBranch: pass",
+			"\tclass Holder:",
+			"\t\tclass Leaf extends LocalBase: pass",
+			"class OtherFamily:",
+			"\tclass LocalBase extends Resource: pass",
+			"\tclass Leaf extends LocalBase: pass",
+			"class InheritedFamily extends GraphFamily:",
+			"\tclass InheritedLeaf extends LocalBase: pass",
+			"class AliasFamily:",
+			"\tconst GraphBase = Resource",
+			"\tconst GraphAlias = GraphFamily.LocalBase",
+			'\tconst ExternalGraph = preload("res://addons/gf/extensions/flow/resources/gf_flow_graph.gd")',
+			"\tclass LocalLeaf extends GraphBase: pass",
+			"\tclass AliasLeaf extends GraphAlias: pass",
+			"\tclass PreloadedLeaf extends ExternalGraph: pass",
+			"\tconst MultilineGraph = preload(",
+			"\t\t# A comment inside the argument list.",
+			'\t\t"res://addons/gf/extensions/flow/resources/gf_flow_graph.gd" # script',
+			"\t)",
+			"\tclass MultilineLeaf extends MultilineGraph: pass",
+			"\tfunc make_value() -> void:",
+			"\t\tconst GraphBranch = Resource",
+			"\t\tpass",
+			"\tclass NoMethodShadow extends GraphBranch: pass",
+			"class QualifiedLeaf extends InheritedFamily.LocalBase: pass",
+			"static func _static_init() -> void:",
+			"\tFileAccess.open(\"%s\", FileAccess.WRITE).close()" % marker,
+		]
+	)
+	assert_true(class_file.store_string(declarations))
 	class_file.close()
 	created.append(classes_path)
+	var members: Dictionary[String, bool] = {
+		"GraphBase": true,
+		"GraphBranch": true,
+		"GraphFamily.Holder.Leaf": true,
+		"OtherFamily.Leaf": false,
+		"InheritedFamily.InheritedLeaf": true,
+		"AliasFamily.LocalLeaf": false,
+		"AliasFamily.AliasLeaf": true,
+		"AliasFamily.PreloadedLeaf": true,
+		"AliasFamily.MultilineLeaf": true,
+		"AliasFamily.NoMethodShadow": true,
+		"QualifiedLeaf": true,
+		"OtherFamily.Holder.Leaf": false,
+	}
+	for member: String in members:
+		gd = FileAccess.open(script_path, FileAccess.WRITE)
+		assert_true(gd.store_string('@tool\nextends "graph_types.gd".%s\n' % member))
+		gd.close()
+		assert_eq(
+			_available(host.get_resource_actions(PackedStringArray([text_path]))[0]),
+			members[member],
+			member
+		)
+	class_file = FileAccess.open(classes_path, FileAccess.WRITE)
+	assert_true(class_file.store_string("extends RefCounted\nclass First extends Second: pass\nclass Second extends First: pass\n"))
+	class_file.close()
 	gd = FileAccess.open(script_path, FileAccess.WRITE)
-	assert_true(gd.store_string('@tool\nextends "graph_types.gd".GraphBase\n'))
+	assert_true(gd.store_string('@tool\nextends "graph_types.gd".First\n'))
 	gd.close()
-	assert_true(_available(host.get_resource_actions(PackedStringArray([text_path]))[0]))
+	assert_false(_available(host.get_resource_actions(PackedStringArray([text_path]))[0]))
+	class_file = FileAccess.open(classes_path, FileAccess.WRITE)
+	var shadowed: String = ("extends RefCounted\nclass Candidate extends GFFlowGraph: pass\nclass Family:\n\tclass Child extends Candidate: pass\n\t#" + "x".repeat(1024 * 1024) + "\n\tclass Candidate extends Resource: pass\n")
+	assert_true(class_file.store_string(shadowed))
+	class_file.close()
+	gd = FileAccess.open(script_path, FileAccess.WRITE)
+	assert_true(gd.store_string('@tool\nextends "graph_types.gd".Family.Child\n'))
+	gd.close()
+	assert_false(_available(host.get_resource_actions(PackedStringArray([text_path]))[0]))
 	assert_false(FileAccess.file_exists(marker))
 	assert_true(navigator.paths.is_empty())
 	host.clear()
@@ -597,6 +667,47 @@ func test_resource_actions_follow_the_root_script_without_executing_it() -> void
 		DirAccess.remove_absolute(root),
 		OK
 	)
+
+
+func test_embedded_script_matches_only_declarations_within_the_utf8_byte_budget() -> void:
+	var root: String = "user://gf_script_budget_%d" % Time.get_ticks_usec()
+	var comment: String = "#" + "测".repeat(360000) + "\n"
+	var declaration: String = "extends GFFlowGraph\n"
+	for within_prefix: bool in [true, false]:
+		var script: GDScript = GDScript.new()
+		script.source_code = declaration + comment if within_prefix else comment + declaration
+		assert_eq(
+			script.reload(),
+			OK
+		)
+		var sample: Resource = script.new()
+		assert_true(sample is GFFlowGraph)
+		for extension: String in ["tres", "res"]:
+			var path: String = (
+				"%s_%s.%s"
+				% [
+					root,
+					str(within_prefix),
+					extension,
+				]
+			)
+			assert_eq(
+				ResourceSaver.save(sample, path),
+				OK
+			)
+			assert_eq(
+				_IDENTITY.matches(
+					path,
+					"Resource",
+					["GFFlowGraph"]
+				),
+				within_prefix,
+				path
+			)
+			assert_eq(
+				DirAccess.remove_absolute(path),
+				OK
+			)
 
 
 func test_previous_workspace_id_cannot_invoke_the_current_task() -> void:

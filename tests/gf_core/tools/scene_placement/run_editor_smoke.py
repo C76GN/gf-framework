@@ -159,6 +159,7 @@ def run_phase(name: str, command: list[str], project: Path, environment: dict[st
 				"workspace_scene_entries_and_original_gallery",
 				"workspace_external_scene_entries_revoke",
 				"workspace_resource_action_handoff",
+				"workspace_local_input_context_menus_after_rescan",
 				"workspace_native_ui",
 				"workspace_tween_task_dialog",
 				"workspace_onboarding_tasks",
@@ -263,6 +264,13 @@ def main() -> int:
 			import_report = run_phase("import", [*common, "--headless", "--import", "--quit", "--log-file", str(logs / "import.godot.log")], project, environment, logs)
 			phases.append(import_report)
 			if import_report["ok"]:
+				prepare = run_phase("input_samples", [
+					str(executable), "--headless", "--path", str(project),
+					"--log-file", str(logs / "input_samples.godot.log"),
+					"--script", f"res://{FIXTURES.as_posix()}/save_local_input_contexts.gd",
+				], project, environment, logs)
+				phases.append(prepare)
+			if phases[-1]["ok"]:
 				write_project(project, enabled=True)
 				display = "--minimized" if args.rendered else "--headless"
 				editor_report = run_phase("editor", [*common, display, "--log-file", str(logs / "editor.godot.log")], project, environment, logs)

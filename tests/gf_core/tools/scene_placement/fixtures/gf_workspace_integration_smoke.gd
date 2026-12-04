@@ -177,6 +177,13 @@ func _run_cases(
 		return
 	var grid: ItemList = grid_node
 	var menu: MenuButton = menu_node
+	if not await _verify_local_input_menus(
+		plugin,
+		asset_page,
+		grid,
+		menu
+	):
+		return
 	if not await _verify_query_lifecycle(
 		plugin,
 		asset_page.get_window(),
@@ -1355,11 +1362,163 @@ func _select_path(grid: ItemList, path: String) -> bool:
 	return false
 
 
-func _action_index(popup: PopupMenu) -> int:
+func _action_index(popup: PopupMenu, action: String = _ACTION) -> int:
 	for index: int in range(popup.item_count):
-		if popup.get_item_metadata(index) == _ACTION:
+		if popup.get_item_metadata(index) == action:
 			return index
 	return -1
+
+
+func _verify_local_input_menus(
+	plugin: EditorPlugin,
+	page: Control,
+	grid: ItemList,
+	menu: MenuButton
+) -> bool:
+	var search: LineEdit = page.find_child(
+		"AssetSearch",
+		true,
+		false
+	) as LineEdit
+	var filesystem: EditorFileSystem = EditorInterface.get_resource_filesystem()
+	var input_path: String = "res://input_sample_context.tres"
+	var plain_path: String = "res://input_sample_plain.tres"
+	var input_page: String = "res://addons/gf/standard/input/editor/gf_input_mapping_dock.gd"
+	var title: String = GFEditorText.text("editor.tool_map.open_input")
+	var old_search: String = search.text
+	search.text = "input_sample"
+	search.text_changed.emit(search.text)
+	for attempt: int in range(2):
+		if attempt == 1:
+			var witness: String = "res://input_rescan_witness.tres"
+			var file: FileAccess = FileAccess.open(witness, FileAccess.WRITE)
+			if not _check(
+				file != null and file.store_string('[gd_resource type="Gradient" format=3]\n[resource]\n'),
+				"Cannot write the rescan witness."
+			):
+				return false
+			file.close()
+			filesystem.scan()
+			var deadline: int = Time.get_ticks_msec() + 10000
+			while Time.get_ticks_msec() < deadline:
+				if not filesystem.is_scanning() and filesystem.get_file_type(witness) == "Gradient":
+					break
+				await plugin.get_tree().process_frame
+			if not _check(
+				filesystem.get_file_type(witness) == "Gradient" and not filesystem.is_scanning(),
+				"Resource menus were not checked against a completed filesystem rescan."
+			):
+				return false
+		for location: String in ["filesystem", "asset_browser"]:
+			if not await _wait_fresh(plugin, page):
+				return false
+			for path: String in [plain_path, input_path]:
+				var expected: bool = path == input_path
+				var popup: PopupMenu
+				var index: int = -1
+				if location == "filesystem":
+					popup = await _filesystem_popup(plugin, path)
+					if not _check(
+						popup != null,
+						"Godot did not open the FileSystem context menu for " + path
+					):
+						return false
+					for item: int in range(popup.item_count):
+						if popup.get_item_text(item) == title:
+							index = item
+							break
+				else:
+					if not _check(
+						_select_path(grid, path),
+						"The Asset Browser grid omitted " + path
+					):
+						return false
+					menu.show_popup()
+					popup = menu.get_popup()
+					index = _action_index(popup, "gf.standard.input.editor:input.action.open_input")
+					if not _check(
+						index >= 0,
+						"The Asset Browser omitted its input action for " + path
+					):
+						return false
+				var correct_state: bool = index >= 0 and not popup.is_item_disabled(index)
+				if not expected:
+					correct_state = index < 0 if location == "filesystem" else popup.is_item_disabled(index)
+				if not _check(
+					correct_state,
+					"%s gave the wrong input action for %s (index %d)."
+					% [
+						location,
+						path,
+						index,
+					]
+				):
+					return false
+				if expected:
+					var item_id: int = popup.get_item_id(index)
+					popup.id_pressed.emit(item_id)
+				popup.hide()
+			var window: Window = _tools.get_tool_window(input_page)
+			if not _check(
+				window != null and window.visible,
+				location + " did not open the input panel."
+			):
+				return false
+			var panel: GFInputMappingDock = _find_page(
+				_workspace(window),
+				input_page
+			) as GFInputMappingDock
+			if not _check(
+				panel != null and panel.get_last_report().get("context_id") == &"local_input_sample",
+				location + " did not hand the saved context to the input panel."
+			):
+				return false
+			panel.set_input_context(null)
+			window.hide()
+	search.text = old_search
+	search.text_changed.emit(search.text)
+	_report["workspace_local_input_context_menus_after_rescan"] = true
+	return await _wait_fresh(plugin, page)
+
+
+func _filesystem_popup(plugin: EditorPlugin, path: String) -> PopupMenu:
+	var dock: FileSystemDock = EditorInterface.get_file_system_dock()
+	dock.navigate_to_path(path)
+	await plugin.get_tree().process_frame
+	for node: Node in dock.find_children(
+		"*",
+		"Tree",
+		true,
+		false
+	):
+		var tree: Tree = node as Tree
+		var selected: TreeItem = tree.get_selected()
+		if (
+			tree.is_visible_in_tree()
+			and selected != null
+			and selected.get_metadata(0) == path
+		):
+			tree.item_mouse_selected.emit(Vector2.ONE, MOUSE_BUTTON_RIGHT)
+			break
+	for node: Node in dock.find_children(
+		"*",
+		"ItemList",
+		true,
+		false
+	):
+		var files: ItemList = node as ItemList
+		for selected: int in files.get_selected_items():
+			if files.is_visible_in_tree() and files.get_item_metadata(selected) == path:
+				files.item_clicked.emit(
+					selected,
+					Vector2.ONE,
+					MOUSE_BUTTON_RIGHT
+				)
+				break
+	for node: Node in dock.get_children():
+		if node is PopupMenu and (node as PopupMenu).visible:
+			return node as PopupMenu
+	return null
 
 
 func _verify_query_lifecycle(

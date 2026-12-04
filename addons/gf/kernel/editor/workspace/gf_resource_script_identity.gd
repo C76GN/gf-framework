@@ -5,20 +5,15 @@ extends RefCounted
 
 # --- 常量 ---
 
-## 从纯内核读取报告中的类型化字段。
+## 一次查询中解析命名类和脚本的词法继承关系。
 ## [br]
 ## @api private
-const _GF_VARIANT_ACCESS_SCRIPT = preload("res://addons/gf/kernel/core/gf_variant_access.gd")
+const _HIERARCHY = preload("res://addons/gf/kernel/editor/workspace/gf_gdscript_resource_hierarchy.gd")
 
 ## Godot 二进制资源的只读根属性索引。
 ## [br]
 ## @api private
 const _BINARY = preload("res://addons/gf/kernel/editor/workspace/gf_binary_resource_script.gd")
-
-## 单个嵌入脚本或顶层类声明的读取上限。
-## [br]
-## @api private
-const _MAX_SCRIPT_BYTES: int = 1024 * 1024
 
 ## 菜单同步检查的文本资源前缀上限，字节预算独立于磁盘文件长度。
 ## [br]
@@ -42,21 +37,6 @@ static var _binding: RegEx = RegEx.create_from_string(r'^\s*script\s*=\s*(ExtRes
 ## [br]
 ## @api private
 static var _quotes: RegEx = RegEx.create_from_string(r'\\.|[";#]')
-
-## 跳过字符串与注释，只接受 GDScript 顶层的 extends 声明。
-## [br]
-## @api private
-static var _base: RegEx = RegEx.create_from_string(r"""(?m)^(?:class_name\h+\w+\h+)?extends\h+(?:"((?:\\.|[^"\\])*+)"|'((?:\\.|[^'\\])*+)'|(\w+))((?:\.\w+)*)\h*(?:#[^\n]*)?\r?$|(?s:"{3}(?:\\.|(?!"{3})[^\\])*+(?:"{3}|\z)|'{3}(?:\\.|(?!'{3})[^\\])*+(?:'{3}|\z))|"(?:\\.|[^"\\\n])*+"?|'(?:\\.|[^'\\\n])*+'?|#[^\n]*""")
-
-## 跳过字符串与注释，读取当前作用域中的内部类声明。
-## [br]
-## @api private
-static var _inner: RegEx = RegEx.create_from_string(r"""(?m)^class\h+(\w+)(?:\h+extends\h+([^\n]+?))?\h*:\h*(?:#[^\n]*)?\r?$|(?s:"{3}(?:\\.|(?!"{3})[^\\])*+(?:"{3}|\z)|'{3}(?:\\.|(?!'{3})[^\\])*+(?:'{3}|\z))|"(?:\\.|[^"\\\n])*+"?|'(?:\\.|[^'\\\n])*+'?|#[^\n]*""")
-
-## 类体结束于下一条顶格声明，跨行字符串里的顶格字符仍属于类体。
-## [br]
-## @api private
-static var _scope_end: RegEx = RegEx.create_from_string(r"""(?s:"{3}(?:\\.|(?!"{3})[^\\])*+(?:"{3}|\z)|'{3}(?:\\.|(?!'{3})[^\\])*+(?:'{3}|\z))|"(?:\\.|[^"\\\n])*+"?|'(?:\\.|[^'\\\n])*+'?|#[^\n]*|(?m:^([^ \t\r\n#]))""")
 
 
 # --- 框架内部方法 ---
@@ -111,115 +91,16 @@ static func matches(
 				descriptor = _BINARY.new().read_script(file)
 			_:
 				return false
-	var visited: Dictionary = {}
-	while not descriptor.is_empty() and visited.size() < 64:
-		var members: String = str(descriptor.get("members", ""))
-		var source: String = str(descriptor.get("source", ""))
-		if not descriptor.has("source"):
-			path = _script_path(descriptor, path)
-			var identity: String = path + "::" + members
-			if path.is_empty() or visited.has(identity):
-				return false
-			if (
-				members.is_empty()
-				and names.has(path)
-				and names[path] in classes
-			):
-				return true
-			if path.get_extension().to_lower() != "gd":
-				return false
-			visited[identity] = true
-			var script_file: FileAccess = FileAccess.open(path, FileAccess.READ)
-			if script_file == null:
-				return false
-			source = script_file.get_buffer(
-				mini(
-					_MAX_SCRIPT_BYTES,
-					script_file.get_length()
-				)
-			).get_string_from_utf8()
-		if not members.is_empty():
-			source = _inner_source(source, members)
-		descriptor = _declared_base(source)
-		if descriptor.has("class"):
-			var base: String = str(descriptor["class"])
-			if str(descriptor.get("members", "")).is_empty() and base in classes:
-				return true
-			if not paths.has(base):
-				return false
-			descriptor["path"] = paths[base]
-	return false
+	if descriptor.is_empty():
+		return false
+	return _HIERARCHY.new(paths, names).matches(
+		path,
+		descriptor,
+		classes
+	)
 
 
 # --- 私有/辅助方法 ---
-
-## 解析索引可用的 UID，否则按拥有该声明的文件解析路径。
-## [br]
-## @api private
-static func _script_path(descriptor: Dictionary, owner_path: String) -> String:
-	var uid: int = _GF_VARIANT_ACCESS_SCRIPT.get_option_int(
-		descriptor,
-		"uid",
-		ResourceUID.INVALID_ID
-	)
-	var path: String = str(descriptor.get("path", ""))
-	if path.begins_with("uid://"):
-		uid = ResourceUID.text_to_id(path)
-	if uid != ResourceUID.INVALID_ID and ResourceUID.has_id(uid):
-		path = ResourceUID.get_id_path(uid)
-	if path.is_relative_path() and not path.is_empty():
-		path = owner_path.get_base_dir().path_join(path)
-	path = path.simplify_path()
-	return path if path.begins_with("res://") or path.begins_with("user://") else ""
-
-
-## 只取顶层继承目标。引号路径继续由调用方按当前脚本目录解析。
-## [br]
-## @api private
-static func _declared_base(source: String) -> Dictionary:
-	var cursor: int = 0
-	while cursor < source.length():
-		var token: RegExMatch = _base.search(source, cursor)
-		if token == null:
-			break
-		if token.get_start(3) >= 0:
-			return { "class": token.get_string(3), "members": token.get_string(4) }
-		for group: int in [1, 2]:
-			if token.get_start(group) >= 0:
-				return { "path": token.get_string(group).c_unescape(), "members": token.get_string(4) }
-		cursor = token.get_end()
-	return {}
-
-
-## 仅在具名内部类的词法作用域内解析其继承声明。
-## [br]
-## @api private
-static func _inner_source(source: String, members: String) -> String:
-	for member: String in members.split(".", false):
-		var header: RegExMatch = _inner.search(source)
-		while header != null and header.get_string(1) != member:
-			header = _inner.search(
-				source,
-				header.get_end()
-			)
-		if header == null:
-			return ""
-		var start: int = header.get_end()
-		var boundary: RegExMatch = _scope_end.search(source, start)
-		while boundary != null and boundary.get_start(1) < 0:
-			boundary = _scope_end.search(
-				source,
-				boundary.get_end()
-			)
-		var end: int = boundary.get_start() if boundary != null else source.length()
-		source = source.substr(
-			start,
-			end - start
-		).dedent()
-		if not header.get_string(2).is_empty():
-			source = "extends " + header.get_string(2) + "\n" + source
-	return source
-
 
 ## 在实际的根 section 中定位 script，忽略其他属性提到的脚本。
 ## [br]
@@ -290,18 +171,14 @@ static func _text_script(file: FileAccess) -> Dictionary:
 			elif not sub_id.is_empty() and line.get_slice("=", 0).strip_edges() == "script/source":
 				source = line.substr(line.find("=") + 1).strip_edges()
 				reading_source = source.begins_with("\"")
-		if reading_source:
-			if source.length() > _MAX_SCRIPT_BYTES:
-				source = ""
-				reading_source = false
-			elif not in_string:
-				source = source.strip_edges()
-				if source.ends_with("\""):
-					embedded[sub_id] = {
-						"source": source.substr(
-							1,
-							source.length() - 2
-						).c_unescape(),
-					}
-				reading_source = false
+		if reading_source and not in_string:
+			source = source.strip_edges()
+			if source.ends_with("\""):
+				embedded[sub_id] = {
+					"source": source.substr(
+						1,
+						source.length() - 2
+					).c_unescape(),
+				}
+			reading_source = false
 	return {}
