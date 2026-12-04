@@ -328,7 +328,7 @@ func _exit_tree() -> void:
 ## [br]
 ## @return: 最新请求结果，pending 不表示已经应用。
 ## [br]
-## @schema return: Dictionary with status, generation, settings, installed_settings and issues.
+## @schema return: Dictionary with status, generation, settings, installed_settings, previous_status, issues and an issues_diagnostics dictionary keyed by decimal issue index.
 func request_editor_contribution_refresh() -> Dictionary:
 	_refresh_editor_contributions()
 	return get_editor_contribution_apply_report()
@@ -342,7 +342,7 @@ func request_editor_contribution_refresh() -> Dictionary:
 ## [br]
 ## @return: 独立应用结果副本。
 ## [br]
-## @schema return: Dictionary with status, generation, settings, installed_settings, previous_status and issues.
+## @schema return: Dictionary with status, generation, settings, installed_settings, previous_status, issues and an issues_diagnostics dictionary keyed by decimal issue index.
 func get_editor_contribution_apply_report() -> Dictionary:
 	return _apply_report.get_report(_capture_extension_settings())
 

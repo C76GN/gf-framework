@@ -464,6 +464,7 @@ class CodeQualityNativeAcceptanceTests(unittest.TestCase):
 				"addons/gf/tools/code_quality/fixture.gd",
 				"addons/gf/kernel/core/gf_json_document_reader.gd",
 				"addons/gf/kernel/core/gf_path_tools.gd",
+				"addons/gf/kernel/core/gf_diagnostic_message.gd",
 				"addons/gf/kernel/core/gf_data_value_capture.gd",
 				"addons/gf/kernel/core/gf_cancellation_token.gd",
 				"addons/gf/kernel/core/gf_variant_access.gd",
@@ -8734,7 +8735,7 @@ class CorePluginBootstrapSmokeTests(unittest.TestCase):
 			"context_replaced": True,
 			"old_context_revoked": True,
 			"report": {
-				"status": "applied", "generation": 100, "issues": [],
+				"status": "applied", "generation": 100, "issues": [], "issues_diagnostics": {},
 				"previous_status": "applied",
 				"settings": {"gf/extensions/selection_mode": "explicit"},
 				"installed_settings": {"gf/extensions/selection_mode": "explicit"},
@@ -8777,6 +8778,7 @@ class CorePluginBootstrapSmokeTests(unittest.TestCase):
 			("report.status", "pending"), ("report.status", "partial"), ("report.status", "failed"),
 			("report.generation", 99), ("report.generation", 100.0), ("report.generation", True),
 			("report.previous_status", "failed"), ("report.issues", ["registration_failed"]),
+			("report.issues_diagnostics", []), ("report.issues_diagnostics", {"0": {"id": "stale"}}),
 			("report.settings", []), ("report.installed_settings", {}),
 		]
 		for field_name, value in cases:

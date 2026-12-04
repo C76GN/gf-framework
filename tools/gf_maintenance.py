@@ -10158,13 +10158,15 @@ def validate_core_plugin_refresh_smoke_output(
 				raise ValueError("Refreshing must replace the context and revoke the old refresh authority.")
 			report = payload["report"]
 			if not isinstance(report, dict) or set(report) != {
-				"status", "generation", "settings", "installed_settings", "previous_status", "issues",
+				"status", "generation", "settings", "installed_settings", "previous_status", "issues", "issues_diagnostics",
 			}:
 				raise ValueError("The actual editor apply report has an invalid schema.")
 			if type(report["generation"]) is not int or report["generation"] != 100:
 				raise ValueError("The actual editor apply report is not for generation 100.")
 			if report["status"] != "applied" or report["previous_status"] != "applied" or report["issues"] != []:
 				raise ValueError("The editor contributions did not fully apply without issues.")
+			if report["issues_diagnostics"] != {}:
+				raise ValueError("A successful refresh with no issues must have an empty diagnostic map.")
 			if not isinstance(report["settings"], dict) or not isinstance(report["installed_settings"], dict):
 				raise ValueError("The apply report must retain requested and installed setting dictionaries.")
 			requested_settings = json.dumps(report["settings"], sort_keys=True, allow_nan=False)

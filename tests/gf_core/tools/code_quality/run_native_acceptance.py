@@ -30,6 +30,9 @@ RUNNER = f"res://{TOOL}/cli/gf_code_quality_cli.gd"
 PREFIX = "GF_CODE_QUALITY_REPORT="
 PROGRESS_PREFIX = "GF_CODE_QUALITY_PROGRESS="
 FIXTURES = Path(__file__).with_name("fixtures")
+CLI_KERNEL_FILES = (
+	"core/gf_json_document_reader.gd", "core/gf_path_tools.gd", "core/gf_diagnostic_message.gd",
+)
 FAILURE_MARKERS = (
 	"SCRIPT ERROR", "Parse Error", "ERROR:", "WARNING:",
 	"ObjectDB instances leaked", "Resources still in use", "reload warning",
@@ -82,10 +85,10 @@ def run_acceptance() -> dict[str, Any]:
 			target = host / source.relative_to(ROOT)
 			target.parent.mkdir(parents=True, exist_ok=True)
 			target.write_bytes(source.read_bytes())
-		for dependency in ("gf_json_document_reader.gd", "gf_path_tools.gd", "gf_diagnostic_message.gd"):
-			reader = Path("addons/gf/kernel/core") / dependency
-			(host / reader).parent.mkdir(parents=True, exist_ok=True)
-			(host / reader).write_bytes((ROOT / reader).read_bytes())
+		for dependency in CLI_KERNEL_FILES:
+			relative = Path("addons/gf/kernel") / dependency
+			(host / relative).parent.mkdir(parents=True, exist_ok=True)
+			(host / relative).write_bytes((ROOT / relative).read_bytes())
 		(host / "project.godot").write_text(
 			'config_version=5\n[application]\nconfig/name="GF Code Quality CLI"\n'
 			'[autoload]\nExecutionSentinel="*res://autoload.gd"\n'
@@ -227,7 +230,7 @@ def run_acceptance() -> dict[str, Any]:
 		index = Path("addons/gf/editor_text_catalogs.json")
 		shutil.copy2(ROOT / index, editor_host / index)
 		for dependency in (
-			"core/gf_json_document_reader.gd", "core/gf_path_tools.gd",
+			*CLI_KERNEL_FILES,
 			"core/gf_data_value_capture.gd", "core/gf_cancellation_token.gd",
 			"core/gf_variant_access.gd", "editor/gf_editor_workspace_ui.gd",
 			"editor/gf_editor_background_request_task.gd",

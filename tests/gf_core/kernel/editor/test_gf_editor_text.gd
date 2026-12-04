@@ -43,19 +43,22 @@ func test_full_favorites_allow_removing_one_unregistered_task_from_the_map() -> 
 	home.set_editor_context(GFEditorToolContext.new())
 	home._toggle_favorite("guide_menu")
 	assert_false(home._favorites.has("guide_menu"))
-	var removed: bool = false
+	var removed_button_id: int = 0
 	for child: Node in home._list.get_children():
 		if child is Button and (child as Button).text.contains("retired_0:open"):
+			removed_button_id = child.get_instance_id()
 			(child as Button).pressed.emit()
-			removed = true
 			break
-	assert_true(removed)
+	assert_ne(removed_button_id, 0)
 	home._toggle_favorite("guide_menu")
 	assert_true(home._favorites.has("guide_menu"))
 	assert_eq(
 		home._favorites.size(),
 		32
 	)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_false(is_instance_id_valid(removed_button_id))
 
 
 func test_character_arguments_survive_json_and_literal_percent_matches_the_log() -> void:

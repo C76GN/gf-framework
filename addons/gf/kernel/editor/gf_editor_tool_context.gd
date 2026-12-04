@@ -264,7 +264,7 @@ func bind_contribution_refresh_host(host: Object) -> void:
 ## [br]
 ## @return: 当前刷新结果；接纳不等于已应用。
 ## [br]
-## @schema return: Dictionary with status, generation, settings and issues; unavailable host returns status: failed.
+## @schema return: GF apply report with status, generation, issues and issues_diagnostics keyed by decimal issue index. An available host also returns settings, installed_settings and previous_status.
 func request_editor_contribution_refresh() -> Dictionary:
 	return _call_contribution_refresh(&"request_editor_contribution_refresh")
 
@@ -277,7 +277,7 @@ func request_editor_contribution_refresh() -> Dictionary:
 ## [br]
 ## @return: 当前刷新结果副本。
 ## [br]
-## @schema return: Dictionary with status, generation, settings, installed_settings and issues; unavailable host returns status: failed.
+## @schema return: GF apply report with status, generation, issues and issues_diagnostics keyed by decimal issue index. An available host also returns settings, installed_settings and previous_status.
 func get_editor_contribution_apply_report() -> Dictionary:
 	return _call_contribution_refresh(&"get_editor_contribution_apply_report")
 
