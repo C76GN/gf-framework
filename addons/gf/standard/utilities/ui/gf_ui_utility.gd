@@ -2380,8 +2380,12 @@ func _add_panel_instance(
 		"focus_on_open",
 		false
 	):
-		if reopening and hold._applying_input > 0:
-			hold._focus_after_restore = _focus_first_control_in_branch.bind(
+		if (
+			reopening
+			and hold._input != null
+			and hold._input._applying_input > 0
+		):
+			hold._input._focus_after_restore = _focus_first_control_in_branch.bind(
 				panel,
 				panel,
 				layer,
@@ -3006,7 +3010,7 @@ func _on_panel_tree_exited(panel: Node, layer: int) -> void:
 
 # --- 内部类 ---
 
-## 保存一个同步导航的物理面板及其原始输入策略。
+## 保存一次导航的退场身份、物理页面及其释放策略。
 ## [br]
 ## @api private
 class _Presentation extends RefCounted:
@@ -3039,10 +3043,60 @@ class _Presentation extends RefCounted:
 	## @api private
 	var _free_on_release: bool = false
 
-	## 已临时屏蔽旧页输入。
+	## 本页仍在使用的输入覆盖；重入导航可延续同一份原始配置。
 	## [br]
 	## @api private
-	var _disabled: bool = false
+	var _input: _PanelInput
+
+
+	# --- 私有/辅助方法 ---
+
+	## 输入按物理页面共享，实际退场仍按本次导航身份判定。
+	## [br]
+	## @api private
+	func _disable_input(panel: Control) -> void:
+		_input = _PanelInput._for_panel(panel)
+		_input._set_owner(get_instance_id())
+
+
+	## 只有当前持有者可以归还页面的交互权。
+	## [br]
+	## @api private
+	func _restore_input() -> void:
+		if _input != null and _input._owner_id == get_instance_id():
+			_input._set_owner(0)
+
+
+## 在输入设置和恢复的同步回调之间保留同一页面的原始输入配置。
+## [br]
+## @api private
+class _PanelInput extends RefCounted:
+
+
+	# --- 常量 ---
+
+	## 仅在页面仍被屏蔽或输入属性尚未恢复时保存控制对象。
+	## [br]
+	## @api private
+	const _PANEL_INPUT: StringName = &"_gf_ui_presentation_input"
+
+
+	# --- 私有变量 ---
+
+	## 应用这组覆盖的实际页面。
+	## [br]
+	## @api private
+	var _panel: WeakRef
+
+	## 当前应屏蔽输入的导航身份。零表示页面请求恢复交互。
+	## [br]
+	## @api private
+	var _owner_id: int = 0
+
+	## 应用设置期间如有新的归属请求，须在原生设置返回后再核对当前子树。
+	## [br]
+	## @api private
+	var _needs_sync: bool = false
 
 	## 按节点保存实际改写的输入开关，节点离开旧页时即可归还。
 	## [br]
@@ -3067,16 +3121,73 @@ class _Presentation extends RefCounted:
 
 	# --- 私有/辅助方法 ---
 
+	## 从页面取得正在应用或恢复的覆盖，避免把上一轮禁用值当成项目原值。
+	## [br]
+	## @api private
+	static func _for_panel(panel: Control) -> _PanelInput:
+		var state: _PanelInput
+		if panel.has_meta(_PANEL_INPUT):
+			state = panel.get_meta(_PANEL_INPUT)
+		if state == null or state._panel.get_ref() != panel:
+			state = _PanelInput.new()
+			state._panel = weakref(panel)
+			panel.set_meta(_PANEL_INPUT, state)
+		return state
+
+
+	## 记下最近的归属请求，即使同一导航在一次回调中归还后又重新接管。
+	## [br]
+	## @api private
+	func _set_owner(owner_id: int) -> void:
+		if _owner_id == owner_id:
+			return
+		_owner_id = owner_id
+		_needs_sync = true
+		if owner_id != 0:
+			_focus_after_restore = Callable()
+		_sync_input()
+
+
+	## 属性设置可能同步导航。等该次写入返回后，按最新持有者决定是否继续屏蔽或恢复。
+	## [br]
+	## @api private
+	func _sync_input() -> void:
+		if _applying_input > 0:
+			return
+		_applying_input += 1
+		var panel: Control = _panel.get_ref()
+		while _needs_sync:
+			_needs_sync = false
+			if _owner_id == 0:
+				for id: int in _input_overrides.keys():
+					if _owner_id != 0:
+						break
+					_restore_node(id, true)
+				if _owner_id == 0:
+					_stop_watching()
+			elif is_instance_valid(panel) and panel.is_inside_tree():
+				_block_panel(panel)
+			else:
+				_set_owner(0)
+		_applying_input -= 1
+		if _owner_id == 0:
+			if is_instance_valid(panel) and panel.has_meta(_PANEL_INPUT):
+				if panel.get_meta(_PANEL_INPUT) == self:
+					panel.remove_meta(_PANEL_INPUT)
+			var focus: Callable = _focus_after_restore
+			_focus_after_restore = Callable()
+			if is_instance_valid(panel) and focus.is_valid():
+				var _focused: Variant = focus.call()
+
+
 	## 保持页面原有处理模式，使绑定的 Tween、动画和帧回调能够自然完成。
 	## [br]
 	## @api private
-	func _disable_input(panel: Control) -> void:
-		if _disabled:
-			return
-		_disabled = true
-		_tree = panel.get_tree()
-		var _added: int = _tree.node_added.connect(_on_node_added)
-		var _removed_node: int = _tree.node_removed.connect(_on_node_removed)
+	func _block_panel(panel: Control) -> void:
+		if _tree == null:
+			_tree = panel.get_tree()
+			var _added: int = _tree.node_added.connect(_on_node_added)
+			var _removed_node: int = _tree.node_removed.connect(_on_node_removed)
 		var descendants: Array[Node] = panel.find_children(
 			"*",
 			"",
@@ -3085,7 +3196,7 @@ class _Presentation extends RefCounted:
 		)
 		_suspend_node(panel)
 		for node: Node in descendants:
-			if not _disabled or not is_instance_valid(panel):
+			if _owner_id == 0 or not is_instance_valid(panel):
 				break
 			if is_instance_valid(node) and panel.is_ancestor_of(node):
 				_suspend_node(node)
@@ -3179,20 +3290,30 @@ class _Presentation extends RefCounted:
 					window.gui_disable_input,
 					true
 				)
+				var restore_flags: Callable = _restore_window_flags.bind(id)
 				var changed_flags: Array[Window.Flags] = []
+				if saved.has(restore_flags):
+					changed_flags = saved[restore_flags]
 				for flag: Window.Flags in [Window.FLAG_NO_FOCUS, Window.FLAG_MOUSE_PASSTHROUGH]:
-					if not window.get_flag(flag):
+					if window.get_flag(flag):
+						continue
+					if not changed_flags.has(flag):
 						changed_flags.append(flag)
-				if not changed_flags.is_empty():
-					saved[_restore_window_flags.bind(id)] = changed_flags
-					for flag: Window.Flags in changed_flags:
-						window.set_flag(flag, true)
+						saved[restore_flags] = changed_flags
+					window.set_flag(flag, true)
 			_on_window_visibility_changed(window)
-		if saved.is_empty() and not node is Window:
+		if (
+			saved.is_empty()
+			and not node is Window
+			and is_same(
+				_input_overrides.get(id),
+				saved
+			)
+		):
 			var _empty: bool = _input_overrides.erase(id)
 		_applying_input -= 1
-		if not _disabled and _applying_input == 0:
-			_restore_all_nodes()
+		if _applying_input == 0:
+			_sync_input()
 
 
 	## 状态恢复或子窗移出后，已排期的关闭不能影响新一轮交互。
@@ -3200,7 +3321,7 @@ class _Presentation extends RefCounted:
 	## @api private
 	func _close_inactive_window(id: int) -> void:
 		if (
-			not _disabled
+			_owner_id == 0
 			or not _input_overrides.has(id)
 			or not is_instance_id_valid(id)
 		):
@@ -3229,56 +3350,51 @@ class _Presentation extends RefCounted:
 		original: Variant,
 		blocked: Variant
 	) -> void:
-		if original != blocked:
-			saved[setter] = original
+		if _owner_id != 0 and original != blocked:
+			if not saved.has(setter):
+				saved[setter] = original
 			var _applied: Variant = setter.call(blocked)
 
 
 	## 归还一个节点自己的输入状态。
 	## [br]
 	## @api private
-	func _restore_node(id: int) -> void:
+	func _restore_node(id: int, releasing_panel: bool = false) -> void:
 		var saved: Dictionary = _input_overrides.get(id, {})
-		var _removed_node: bool = _input_overrides.erase(id)
+		if not releasing_panel:
+			var _detached: bool = _input_overrides.erase(id)
 		if is_instance_id_valid(id):
 			var window: Window = instance_from_id(id) as Window
 			if window != null:
 				var close_window: Callable = _on_window_visibility_changed.bind(window)
 				if window.visibility_changed.is_connected(close_window):
 					window.visibility_changed.disconnect(close_window)
-		for setter: Callable in saved:
+		for setter: Callable in saved.keys():
+			if releasing_panel and _owner_id != 0:
+				return
+			if not saved.has(setter):
+				continue
+			var value: Variant = saved[setter]
+			var _restored_entry: bool = saved.erase(setter)
 			if setter.is_valid():
-				var value: Variant = saved[setter]
 				if typeof(value) == TYPE_OBJECT and not is_instance_valid(value):
 					value = null
 				var _restored: Variant = setter.call(value)
+		if releasing_panel and is_same(
+			_input_overrides.get(id),
+			saved
+		):
+			var _removed_node: bool = _input_overrides.erase(id)
 
 
-	## 脱离表现保留或重新入栈时归还剩余节点。
+	## 全部输入设置归还后解除场景树监视。
 	## [br]
 	## @api private
-	func _restore_all_nodes() -> void:
-		for id: int in _input_overrides.keys():
-			_restore_node(id)
-		var focus: Callable = _focus_after_restore
-		_focus_after_restore = Callable()
-		if focus.is_valid():
-			var _focused: Variant = focus.call()
-
-
-	## 历史面板或保留的实例重新获得原来的输入策略。
-	## [br]
-	## @api private
-	func _restore_input() -> void:
-		if not _disabled:
-			return
-		_disabled = false
+	func _stop_watching() -> void:
 		if is_instance_valid(_tree):
 			_tree.node_added.disconnect(_on_node_added)
 			_tree.node_removed.disconnect(_on_node_removed)
 		_tree = null
-		if _applying_input == 0:
-			_restore_all_nodes()
 
 
 	# --- 信号处理函数 ---
@@ -3311,7 +3427,7 @@ class _Presentation extends RefCounted:
 	func _on_descendant_ready(node: Node) -> void:
 		var panel: Control = _panel.get_ref()
 		if (
-			_disabled
+			_owner_id != 0
 			and is_instance_valid(panel)
 			and (
 				node == panel
@@ -3330,4 +3446,8 @@ class _Presentation extends RefCounted:
 			node.ready.disconnect(callback)
 		var id: int = node.get_instance_id()
 		if _input_overrides.has(id):
+			_applying_input += 1
 			_restore_node(id)
+			_applying_input -= 1
+			if _applying_input == 0:
+				_sync_input()

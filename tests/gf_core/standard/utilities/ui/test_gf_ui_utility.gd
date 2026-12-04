@@ -577,6 +577,218 @@ func test_reopening_during_focus_exit_restores_the_retained_panels_input() -> vo
 	assert_true(outgoing.is_inside_tree())
 
 
+func test_reclosed_retained_page_hands_real_clicks_to_the_active_page_and_restores_its_baseline() -> void:
+	# 让鼠标命中测试页面，GUT 的运行面板也在同一窗口中。
+	_ui_utility.get_layer_root(GFUIUtility.Layer.POPUP).layer = 200
+	for close_on_opened: bool in [false, true]:
+		var layer: int = GFUIUtility.Layer.POPUP
+		var active: Button = Button.new()
+		var outgoing: Control = Control.new()
+		var retired: Button = Button.new()
+		active.size = Vector2(48, 36)
+		outgoing.size = active.size
+		retired.size = active.size
+		outgoing.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_ENABLED
+		outgoing.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_ENABLED
+		outgoing.add_child(retired)
+		var raw: RetainedInputProbe = RetainedInputProbe.new()
+		outgoing.add_child(raw)
+		retired.set_shortcut_context(outgoing)
+		var clicks: Array[String] = []
+		var _active: int = active.pressed.connect(clicks.append.bind("active"))
+		var _retired: int = retired.pressed.connect(clicks.append.bind("retired"))
+		_ui_utility.push_panel_instance(active, layer)
+		await get_tree().process_frame
+		_click_at_control(active)
+		assert_eq(
+			clicks,
+			["active"]
+		)
+		clicks.clear()
+		_ui_utility.push_panel_instance(outgoing, layer)
+		raw.set_process_unhandled_key_input(false)
+		retired.grab_focus()
+		assert_true(retired.has_focus())
+		var released: GFAsyncCompletion = GFAsyncCompletion.new()
+		GFUIUtility.retain_panel_for_presentation(outgoing, released)
+		var reopened: Array[bool] = []
+		var late: RetainedInputProbe = RetainedInputProbe.new()
+		if close_on_opened:
+			active.add_child(late)
+		var close_again: Callable = func(panel: Node, _layer: int) -> void:
+			if panel == outgoing:
+				reopened.append(true)
+				if late.get_parent() == null:
+					outgoing.add_child(late)
+				else:
+					late.reparent(outgoing)
+				if close_on_opened:
+					_ui_utility.pop_panel(layer, false)
+		var _opened: int = _ui_utility.panel_opened.connect(close_again, CONNECT_ONE_SHOT)
+		var on_focus_exit: Callable = func() -> void:
+			_ui_utility.push_panel_instance(outgoing, layer)
+			if not close_on_opened:
+				_ui_utility.pop_panel(layer, false)
+		var _lost: int = retired.focus_exited.connect(on_focus_exit, CONNECT_ONE_SHOT)
+		_ui_utility.pop_panel(layer, false)
+		await get_tree().process_frame
+		assert_eq(
+			reopened,
+			[true]
+		)
+		assert_same(
+			_ui_utility.get_top_panel(layer),
+			active
+		)
+		assert_true(outgoing.is_inside_tree())
+		assert_false(raw.is_processing_input())
+		var key: InputEventKey = InputEventKey.new()
+		key.keycode = KEY_F9
+		key.pressed = true
+		active.get_viewport().push_input(key, true)
+		assert_eq(late.seen, 0)
+		assert_same(
+			retired.get_shortcut_context(),
+			retired
+		)
+		assert_eq(
+			retired.get_mouse_filter_with_override(),
+			Control.MOUSE_FILTER_IGNORE
+		)
+		assert_eq(
+			retired.get_focus_mode_with_override(),
+			Control.FOCUS_NONE
+		)
+		retired.grab_focus()
+		assert_engine_error("This control can't grab focus.")
+		assert_false(retired.has_focus())
+		_click_at_control(active)
+		assert_eq(
+			clicks,
+			["active"]
+		)
+		if close_on_opened:
+			assert_true(released.succeed())
+			assert_false(outgoing.is_inside_tree())
+		_ui_utility.push_panel_instance(outgoing, layer)
+		if not close_on_opened:
+			assert_true(released.succeed())
+		assert_true(outgoing.is_inside_tree())
+		assert_true(raw.is_processing_input())
+		assert_false(raw.is_processing_unhandled_key_input())
+		retired.get_viewport().push_input(key, true)
+		assert_gt(late.seen, 0)
+		assert_same(
+			retired.get_shortcut_context(),
+			outgoing
+		)
+		assert_eq(outgoing.mouse_behavior_recursive, Control.MOUSE_BEHAVIOR_ENABLED)
+		assert_eq(outgoing.focus_behavior_recursive, Control.FOCUS_BEHAVIOR_ENABLED)
+		retired.grab_focus()
+		assert_true(retired.has_focus())
+		_click_at_control(retired)
+		assert_eq(
+			clicks,
+			["active", "retired"]
+		)
+		_ui_utility.pop_panel(layer)
+		_ui_utility.pop_panel(layer)
+		await get_tree().process_frame
+
+
+func test_reclosed_retained_page_rescans_a_button_and_window_added_during_reopen() -> void:
+	var layer: int = GFUIUtility.Layer.POPUP
+	_ui_utility.get_layer_root(layer).layer = 200
+	var active: Button = Button.new()
+	var outgoing: Control = Control.new()
+	var focused: Button = Button.new()
+	focused.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_ENABLED
+	var existing_window: Window = Window.new()
+	existing_window.hide()
+	existing_window.force_native = DisplayServer.has_feature(DisplayServer.FEATURE_SUBWINDOWS)
+	outgoing.add_child(existing_window)
+	outgoing.add_child(focused)
+	active.size = Vector2(48, 36)
+	outgoing.size = active.size
+	var late_button: Button = Button.new()
+	late_button.size = active.size
+	late_button.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_ENABLED
+	var window: Window = Window.new()
+	window.hide()
+	window.force_native = DisplayServer.has_feature(DisplayServer.FEATURE_SUBWINDOWS)
+	var area: Rect2i = Rect2i(
+		4,
+		4,
+		24,
+		24
+	)
+	if window.force_native:
+		area.position += get_window().position
+	var clicks: Array[String] = []
+	var _active: int = active.pressed.connect(clicks.append.bind("active"))
+	var _late: int = late_button.pressed.connect(clicks.append.bind("late"))
+	_ui_utility.push_panel_instance(active, layer)
+	_ui_utility.push_panel_instance(outgoing, layer)
+	focused.grab_focus()
+	var released: GFAsyncCompletion = GFAsyncCompletion.new()
+	GFUIUtility.retain_panel_for_presentation(outgoing, released)
+	var reopen: Callable = func() -> void:
+		_ui_utility.push_panel_instance(outgoing, layer)
+		if existing_window.force_native:
+			assert_true(existing_window.mouse_passthrough)
+			assert_true(existing_window.unfocusable)
+			existing_window.unfocusable = false
+		outgoing.add_child(late_button)
+		outgoing.add_child(window)
+		_ui_utility.pop_panel(layer, false)
+	var _reopen: int = focused.focus_exited.connect(reopen, CONNECT_ONE_SHOT)
+	_ui_utility.pop_panel(layer, false)
+	assert_same(
+		_ui_utility.get_top_panel(layer),
+		active
+	)
+	window.popup(area)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_false(window.visible)
+	_click_at_control(late_button)
+	assert_eq(
+		clicks,
+		["active"]
+	)
+	_ui_utility.push_panel_instance(outgoing, layer)
+	assert_true(released.succeed())
+	if existing_window.force_native:
+		assert_false(existing_window.unfocusable)
+		assert_false(existing_window.mouse_passthrough)
+	assert_eq(late_button.mouse_behavior_recursive, Control.MOUSE_BEHAVIOR_ENABLED)
+	_click_at_control(late_button)
+	assert_eq(
+		clicks,
+		["active", "late"]
+	)
+	window.popup(area)
+	assert_true(window.visible)
+	window.hide()
+
+
+func _click_at_control(control: Control) -> void:
+	var viewport: Viewport = control.get_viewport()
+	var point: Vector2 = control.get_global_transform_with_canvas() * Vector2(12, 12)
+	var motion: InputEventMouseMotion = InputEventMouseMotion.new()
+	motion.position = point
+	motion.global_position = point
+	viewport.push_input(motion, true)
+	for pressed: bool in [true, false]:
+		var click: InputEventMouseButton = InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+		click.position = point
+		click.global_position = point
+		click.pressed = pressed
+		viewport.push_input(click, true)
+
+
 func test_retained_buttons_keep_shortcuts_and_ready_focus_rules_on_reparent() -> void:
 	var active: Control = Control.new()
 	var outgoing: Control = Control.new()
