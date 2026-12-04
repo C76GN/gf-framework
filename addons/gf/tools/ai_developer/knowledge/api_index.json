@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "867314733c6cbbc3423aea418392a390a56b2797ea31f82793ad8bdddb3d9089",
+  "source_digest": "0d38fcf16612caa58f3f7e9f83292e3ea3b5382d2d6803723efdd8e6b52adb0a",
   "class_count": 949,
   "autoload_count": 1,
   "package_count": 63,
@@ -1243,6 +1243,13 @@
           "visibility": "public"
         },
         {
+          "kind": "enum",
+          "name": "SkipPolicy",
+          "signature": "enum SkipPolicy {\n\t## 请求取消，等待本次执行及其登记的写入者停写后推进。\n\tWAIT_FOR_WRITES_STOPPED,\n\t## 请求取消后立即推进。项目负责协调仍与队尾并存的写入者。\n\tADVANCE_IMMEDIATELY,\n}",
+          "summary": "手动跳过当前动作时，选择队尾何时可以启动。",
+          "visibility": "public"
+        },
+        {
           "kind": "var",
           "name": "is_processing",
           "signature": "var is_processing: bool = false",
@@ -1413,8 +1420,8 @@
         {
           "kind": "func",
           "name": "skip_current_action",
-          "signature": "func skip_current_action() -> void",
-          "summary": "跳过当前动作并继续消费后续动作。",
+          "signature": "func skip_current_action(policy: SkipPolicy = SkipPolicy.WAIT_FOR_WRITES_STOPPED) -> void",
+          "summary": "请求取消当前动作。默认在该步骤的恢复预算内等待写入者停写，随后启动队尾。",
           "visibility": "public"
         },
         {
@@ -1539,7 +1546,7 @@
           "kind": "var",
           "name": "recovery_timeout_seconds",
           "signature": "var recovery_timeout_seconds: float = 30.0",
-          "summary": "普通等待步骤须使用有限正数，默认 30 秒。竞速锁定赢家后用于停写交接。主动作超时时，停写和执行兜底共用这份预算。",
+          "summary": "有限正数，默认 30 秒。竞速锁定赢家或手动跳过当前步骤时用于等待停写。主动作超时时，停写和执行兜底共用这份预算。",
           "visibility": "public"
         },
         {

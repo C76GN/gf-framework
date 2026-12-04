@@ -29,6 +29,13 @@ class ControlledWriter extends RefCounted:
 			on_control.call(operation)
 
 
+class NodeWriterAction extends Node:
+	var execution: GFActionExecution
+
+	func execute() -> GFActionExecution:
+		return execution
+
+
 class SlowAdoptingOwner extends GFActionExecutionOwner:
 	var after_cancel: Callable
 
@@ -2218,6 +2225,426 @@ func test_skip_current_action_continues_with_next_action() -> void:
 	)
 
 
+func test_manual_skip_waits_for_a_real_tween_to_release_the_target_before_the_tail() -> void:
+	var queue: GFActionQueueSystem = _system
+	var target: Node2D = add_child_autofree(Node2D.new())
+	var producer: GFActionExecution = GFActionExecution.new()
+	var old: GFCallableAction = _returning(producer)
+	var tween: Tween = target.create_tween()
+	tween.pause()
+	var _move: PropertyTweener = tween.tween_property(
+		target,
+		^"position:x",
+		42.0,
+		0.06
+	)
+	var _stop: CallbackTweener = tween.tween_callback(producer.confirm_writes_stopped)
+	var reports: Array[GFActionExecution] = []
+	var record: Callable = func(action: Object, result: GFActionExecution) -> void:
+		if action == old:
+			reports.append(result)
+	var _listening: int = queue.step_settled.connect(record)
+	queue.enqueue(old)
+	var stopped_at_tail: Array[bool] = []
+	var tail: Callable = func() -> void:
+		stopped_at_tail.append(producer.has_stopped_writing())
+		target.position.x = 999.0
+	queue.enqueue(GFAction.callback(tail))
+	queue.skip_current_action()
+	assert_true(producer.is_cancellation_requested())
+	for frame: int in 3:
+		await get_tree().process_frame
+	assert_true(queue.is_processing)
+	assert_eq(stopped_at_tail, [])
+	assert_eq(
+		reports.size(),
+		0
+	)
+	tween.play()
+	var drained: Callable = func() -> bool:
+		return not queue.is_processing
+	await wait_until(drained, 1.0)
+	assert_eq(
+		stopped_at_tail,
+		[true]
+	)
+	assert_eq(target.position.x, 999.0)
+	assert_eq(
+		reports.size(),
+		1
+	)
+	if reports.size() == 1:
+		assert_true(reports[0].is_cancelled())
+		assert_eq(
+			reports[0].get_cancel_reason(),
+			&"skipped"
+		)
+		assert_true(reports[0].has_stopped_writing())
+	assert_true(producer.is_pending())
+	assert_true(producer.cancel())
+
+
+func test_manual_skip_during_start_keeps_the_unknown_writer_until_it_returns_and_stops() -> void:
+	var queue: GFActionQueueSystem = _system
+	var writer: GFActionExecution = GFActionExecution.new()
+	var events: Array = []
+	var start: Callable = func() -> GFActionExecution:
+		queue.enqueue(OrderAction.new(events, "tail"))
+		queue.skip_current_action()
+		events.append("returned")
+		return writer
+	queue.enqueue(GFCallableAction.new(start))
+	assert_true(writer.is_cancellation_requested())
+	assert_eq(
+		events,
+		["returned"]
+	)
+	writer.confirm_writes_stopped()
+	var drained: Callable = func() -> bool:
+		return not queue.is_processing
+	await wait_until(drained, 0.5)
+	assert_eq(
+		events,
+		["returned", "tail"]
+	)
+	assert_true(writer.cancel())
+
+
+func test_manual_skip_immediate_reports_live_writers_and_advances_without_an_owner() -> void:
+	for during_start: bool in [false, true]:
+		var queue: GFActionQueueSystem = GFActionQueueSystem.new()
+		var action: DelayedCancellationAction = DelayedCancellationAction.new()
+		var child: GFActionExecution = GFActionExecution.new()
+		var reports: Array[GFActionExecution] = []
+		var stopped_at_publication: Array[bool] = []
+		var order: Array = []
+		var record: Callable = func(definition: Object, result: GFActionExecution) -> void:
+			if definition == action:
+				reports.append(result)
+				stopped_at_publication.append(result.has_stopped_writing())
+		var _observed: int = queue.step_settled.connect(record)
+		var skip: Callable = func() -> void:
+			queue.enqueue(OrderAction.new(order, "tail"))
+			queue.skip_current_action(GFActionQueueSystem.SkipPolicy.ADVANCE_IMMEDIATELY)
+			order.append("skip returned")
+		if during_start:
+			action.on_start = skip
+		queue.enqueue(action)
+		if not during_start:
+			skip.call()
+		action.on_start = Callable()
+		assert_eq(
+			order,
+			["tail", "skip returned"]
+		)
+		assert_eq(
+			stopped_at_publication,
+			[false]
+		)
+		assert_eq(action.cancellations, 1)
+		var original: WeakRef = action.execution_ref
+		queue.dispose()
+		await get_tree().process_frame
+		assert_true(is_instance_valid(original.get_ref()))
+		var source: GFActionExecution = original.get_ref()
+		source.track_writer(child)
+		source.confirm_writes_stopped()
+		assert_eq(
+			reports.size(),
+			1
+		)
+		if reports.size() == 1:
+			assert_eq(
+				reports[0].get_cancel_reason(),
+				&"skipped"
+			)
+			assert_false(reports[0].has_stopped_writing())
+			child.confirm_writes_stopped()
+			assert_true(reports[0].has_stopped_writing())
+			assert_true(source.is_pending())
+		assert_true(child.cancel())
+		assert_true(source.cancel())
+
+
+func test_manual_skip_cancels_a_live_writer_after_its_action_node_was_freed() -> void:
+	for immediate: bool in [false, true]:
+		var queue: GFActionQueueSystem = GFActionQueueSystem.new()
+		var node: NodeWriterAction = NodeWriterAction.new()
+		var source: GFActionExecution = GFActionExecution.new()
+		node.execution = source
+		queue.enqueue(node)
+		var results: Array[GFActionExecution] = []
+		var record: Callable = func(action: Object, result: GFActionExecution) -> void:
+			if action == null:
+				results.append(result)
+		var _observed: int = queue.step_settled.connect(record)
+		var tail: Array = []
+		queue.enqueue(OrderAction.new(tail, "tail"))
+		node.free()
+		if immediate:
+			queue.skip_current_action(GFActionQueueSystem.SkipPolicy.ADVANCE_IMMEDIATELY)
+		else:
+			queue.skip_current_action()
+		assert_true(source.is_cancellation_requested())
+		assert_eq(
+			tail,
+			["tail"] if immediate else []
+		)
+		source.confirm_writes_stopped()
+		var drained: Callable = func() -> bool:
+			return not queue.is_processing
+		await wait_until(drained, 0.6)
+		assert_eq(
+			results.size(),
+			1
+		)
+		assert_eq(
+			tail,
+			["tail"]
+		)
+		assert_true(source.cancel())
+		queue.dispose()
+
+
+func test_manual_skip_inside_owner_callbacks_keeps_the_real_producer() -> void:
+	for rejected: bool in [true, false]:
+		var queue: GFActionQueueSystem = GFActionQueueSystem.new()
+		var controller: ControlledWriter = ControlledWriter.new()
+		var source: GFActionExecution = GFActionExecution.new(controller)
+		var destination: GFActionExecutionOwner = GFActionExecutionOwner.new() if rejected else SlowAdoptingOwner.new()
+		var tail: Array = []
+		var start: Callable = func() -> GFActionExecution:
+			queue.enqueue(OrderAction.new(tail, "tail"))
+			if rejected:
+				destination.close()
+			return source
+		if rejected:
+			controller.on_control = func(operation: StringName) -> void:
+				if operation == &"cancel":
+					queue.skip_current_action()
+		else:
+			(destination as SlowAdoptingOwner).after_cancel = queue.skip_current_action
+		queue.enqueue(
+			GFActionStep.after_start(
+				GFCallableAction.new(start),
+				destination
+			)
+		)
+		assert_eq(controller.cancel_count, 1)
+		assert_eq(tail, [])
+		assert_true(queue.is_processing)
+		source.confirm_writes_stopped()
+		var drained: Callable = func() -> bool:
+			return not queue.is_processing
+		await wait_until(drained, 0.5)
+		assert_eq(
+			tail,
+			["tail"]
+		)
+		assert_true(source.cancel())
+		queue.dispose()
+
+
+func test_manual_skip_drains_before_an_idle_diagnostics_callback_can_start_new_work() -> void:
+	var arch: GFArchitecture = GFArchitecture.new()
+	var diagnostics: GFDiagnosticsUtility = GFDiagnosticsUtility.new()
+	var queue: GFActionQueueSystem = GFActionQueueSystem.new()
+	await arch.register_utility_instance(diagnostics)
+	await arch.register_system_instance(queue)
+	await arch.init()
+	var first: GFActionExecution = GFActionExecution.new()
+	var next: GFActionExecution = GFActionExecution.new()
+	queue.enqueue(_returning(first))
+	var idle_snapshots: Array[bool] = []
+	var drains: Array[bool] = []
+	var record_drain: Callable = func() -> void:
+		drains.append(queue.is_processing)
+	var restart: Callable = func(id: StringName, _sample: Dictionary) -> void:
+		if (
+			id == &"tools.action_queue"
+			and not queue.is_processing
+			and idle_snapshots.is_empty()
+		):
+			idle_snapshots.append(true)
+			queue.enqueue(_returning(next))
+	var _observed: int = queue.queue_drained.connect(record_drain)
+	var _subscribed: int = diagnostics.monitor_sampled.connect(restart)
+	queue.skip_current_action(GFActionQueueSystem.SkipPolicy.ADVANCE_IMMEDIATELY)
+	assert_eq(
+		idle_snapshots,
+		[true]
+	)
+	assert_eq(
+		drains,
+		[false]
+	)
+	assert_true(queue.is_processing)
+	diagnostics.monitor_sampled.disconnect(restart)
+	queue.queue_drained.disconnect(record_drain)
+	assert_true(first.cancel())
+	assert_true(next.succeed())
+	arch.dispose()
+
+
+func test_manual_skips_during_start_share_one_frame_budget() -> void:
+	var queue: GFActionQueueSystem = _system
+	queue.max_immediate_actions_per_slice = 3
+	var first: GFActionExecution = GFActionExecution.new()
+	queue.enqueue(_returning(first))
+	var frames: Array[int] = []
+	var skip: Callable = func() -> GFActionExecution:
+		frames.append(Engine.get_process_frames())
+		queue.skip_current_action(GFActionQueueSystem.SkipPolicy.ADVANCE_IMMEDIATELY)
+		return GFActionExecution.success()
+	for index: int in 12:
+		queue.enqueue(GFCallableAction.new(skip))
+	queue.skip_current_action(GFActionQueueSystem.SkipPolicy.ADVANCE_IMMEDIATELY)
+	assert_lte(
+		frames.size(),
+		3
+	)
+	var drained: Callable = func() -> bool:
+		return not queue.is_processing
+	await wait_until(drained, 0.8)
+	assert_eq(
+		frames.size(),
+		12
+	)
+	for frame: int in frames:
+		assert_lte(
+			frames.count(frame),
+			3
+		)
+	assert_true(first.cancel())
+
+
+func test_manual_skip_uses_the_captured_budget_and_true_stop_time_even_in_a_slow_cancel_hook() -> void:
+	for timing: String in [
+		"before",
+		"after",
+		"missing",
+	]:
+		var queue: GFActionQueueSystem = GFActionQueueSystem.new()
+		var controller: ControlledWriter = ControlledWriter.new()
+		var source: GFActionExecution = GFActionExecution.new(controller)
+		var order: Array = []
+		var step: GFActionStep = GFActionStep.new(_returning(source))
+		step.timeout_policy = GFActionStep.TimeoutPolicy.FALLBACK
+		step.fallback_action = OrderAction.new(order, "fallback")
+		step.timeout_seconds = 5.0
+		step.recovery_timeout_seconds = 0.06
+		step.use_real_time = true
+		var settled: Array[GFActionExecution] = []
+		var record: Callable = func(definition: Object, result: GFActionExecution) -> void:
+			if definition == step:
+				settled.append(result)
+		var _listening: int = queue.step_settled.connect(record)
+		controller.on_control = func(operation: StringName) -> void:
+			if operation == &"cancel":
+				if timing == "before":
+					source.confirm_writes_stopped()
+				OS.delay_msec(100)
+				if timing == "after":
+					source.confirm_writes_stopped()
+		queue.enqueue(step)
+		queue.enqueue(OrderAction.new(order, "tail"))
+		step.recovery_timeout_seconds = 5.0
+		queue.skip_current_action()
+		assert_eq(
+			settled.size(),
+			1
+		)
+		if settled.size() == 1:
+			var result: GFActionExecution = settled[0]
+			match timing:
+				"before":
+					assert_true(result.is_cancelled())
+					assert_eq(
+						order,
+						["tail"]
+					)
+				"after":
+					assert_eq(
+						result.get_error(),
+						"writer_stop_timeout"
+					)
+					assert_eq(order, [])
+				"missing":
+					assert_eq(
+						result.get_error(),
+						"writer_still_active"
+					)
+					assert_false(result.has_stopped_writing())
+					source.confirm_writes_stopped()
+					assert_true(result.has_stopped_writing())
+					assert_eq(order, [])
+		assert_eq(controller.cancel_count, 1)
+		controller.on_control = Callable()
+		assert_true(source.cancel())
+		queue.dispose()
+
+
+func test_manual_skip_obeys_the_steps_game_or_real_clock() -> void:
+	for real_clock: bool in [false, true]:
+		var queue: GFActionQueueSystem = GFActionQueueSystem.new()
+		var source: GFActionExecution = GFActionExecution.new()
+		var step: GFActionStep = GFActionStep.new(_returning(source))
+		step.use_real_time = real_clock
+		step.recovery_timeout_seconds = 0.05
+		queue.enqueue(step)
+		var previous_pause: bool = get_tree().paused
+		get_tree().paused = true
+		queue.skip_current_action()
+		OS.delay_msec(90)
+		source.confirm_writes_stopped()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		get_tree().paused = previous_pause
+		var result: GFActionExecution = queue.get_last_step_result()
+		assert_not_null(result)
+		if result != null:
+			if real_clock:
+				assert_eq(
+					result.get_error(),
+					"writer_stop_timeout"
+				)
+			else:
+				assert_eq(
+					result.get_cancel_reason(),
+					&"skipped"
+				)
+		assert_true(source.cancel())
+		queue.dispose()
+
+
+func test_manual_skip_wait_cannot_publish_over_a_replacement_queue() -> void:
+	var queue: GFActionQueueSystem = _system
+	var source: GFActionExecution = GFActionExecution.new()
+	var order: Array = []
+	var reports: Array[Object] = []
+	var record: Callable = func(definition: Object, _result: GFActionExecution) -> void:
+		reports.append(definition)
+	var _listening: int = queue.step_settled.connect(record)
+	var replacement: OrderAction = OrderAction.new(order, "replacement")
+	queue.enqueue(_returning(source))
+	queue.enqueue(OrderAction.new(order, "old tail"))
+	queue.skip_current_action()
+	queue.clear_queue(true)
+	queue.enqueue(replacement)
+	source.confirm_writes_stopped()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_eq(
+		reports,
+		[replacement]
+	)
+	assert_eq(
+		order,
+		["replacement"]
+	)
+	assert_true(source.cancel())
+
+
 func test_debug_snapshot_reports_queue_and_named_queue_state() -> void:
 	_set_queue_processing(_system, true)
 	_enqueue(
@@ -2711,6 +3138,7 @@ func test_detached_queue_retains_cancelled_writer_until_it_stops() -> void:
 	for operation: String in [
 		"clear",
 		"skip",
+		"skip_immediately",
 		"dispose",
 		"reinit",
 	]:
@@ -2724,6 +3152,8 @@ func test_detached_queue_retains_cancelled_writer_until_it_stops() -> void:
 				queue.clear_queue(true)
 			"skip":
 				queue.skip_current_action()
+			"skip_immediately":
+				queue.skip_current_action(GFActionQueueSystem.SkipPolicy.ADVANCE_IMMEDIATELY)
 			"dispose":
 				queue.dispose()
 				queue = null
@@ -2751,7 +3181,7 @@ func test_detached_queue_retains_cancelled_writer_until_it_stops() -> void:
 			1,
 			operation
 		)
-		action.stop_writing(operation == "skip")
+		action.stop_writing(operation.begins_with("skip"))
 		retry = null
 		await get_tree().process_frame
 		await get_tree().process_frame
@@ -3156,6 +3586,7 @@ func test_race_serial_handoff_excludes_only_a_branch_its_owner_really_adopts() -
 			calls,
 			["tail"] if open else []
 		)
+		var handoff_usec: int = raw.get_writes_stopped_ticks_usec(true)
 		branch_owner.close()
 		loser.confirm_writes_stopped()
 		for frame: int in 3:
@@ -3164,6 +3595,16 @@ func test_race_serial_handoff_excludes_only_a_branch_its_owner_really_adopts() -
 			calls,
 			["tail"]
 		)
+		if open:
+			assert_gte(handoff_usec, 0)
+			assert_eq(
+				raw.get_writes_stopped_ticks_usec(true),
+				handoff_usec
+			)
+			assert_gt(
+				raw.get_writes_stopped_ticks_usec(),
+				handoff_usec
+			)
 		assert_true(loser.cancel())
 
 
@@ -3482,15 +3923,15 @@ func test_fallback_races_handoff_spends_the_original_recovery_budget() -> void:
 	step.timeout_seconds = 0.01
 	step.use_real_time = true
 	step.timeout_policy = GFActionStep.TimeoutPolicy.FALLBACK
-	step.recovery_timeout_seconds = 0.15
+	step.recovery_timeout_seconds = 0.4
 	step.fallback_action = GFAction.race([_returning(writer), _returning(winner)])
 	var result: GFActionExecution = GF_ACTION_PROTOCOL.start(step, null)
 	OS.delay_msec(30)
 	assert_true(original.cancel())
 	await get_tree().process_frame
-	OS.delay_msec(65)
+	OS.delay_msec(180)
 	assert_true(winner.succeed("won"))
-	OS.delay_msec(90)
+	OS.delay_msec(235)
 	writer.confirm_writes_stopped()
 	await wait_until(result.is_completed, 0.5)
 	assert_eq(

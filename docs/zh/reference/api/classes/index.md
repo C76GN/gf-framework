@@ -8,7 +8,7 @@
 |---|---:|---:|---|
 | Kernel | 80 | 1160 | [Kernel](#module-kernel) |
 | Standard | 520 | 7951 | [Standard](#module-standard) |
-| Action Queue | 33 | 336 | [Action Queue](#module-extensions-action_queue) |
+| Action Queue | 33 | 337 | [Action Queue](#module-extensions-action_queue) |
 | Asset Metadata | 4 | 33 | [Asset Metadata](#module-extensions-asset_metadata) |
 | Behavior Tree | 23 | 101 | [Behavior Tree](#module-extensions-behavior_tree) |
 | Camera | 8 | 138 | [Camera](#module-extensions-camera) |
@@ -653,7 +653,7 @@
 |---|---|---|---:|---|
 | [`GFAction`](GFAction.md#gfaction) | 运行时服务 (`runtime_service`) | `RefCounted` | 24 | `addons/gf/extensions/action_queue/core/gf_action.gd` |
 | [`GFActionExecutionOwner`](GFActionExecutionOwner.md#gfactionexecutionowner) | 运行时服务 (`runtime_service`) | `RefCounted` | 4 | `addons/gf/extensions/action_queue/core/gf_action_execution_owner.gd` |
-| [`GFActionQueueSystem`](GFActionQueueSystem.md#gfactionqueuesystem) | 运行时服务 (`runtime_service`) | `GFSystem` | 34 | `addons/gf/extensions/action_queue/core/gf_action_queue_system.gd` |
+| [`GFActionQueueSystem`](GFActionQueueSystem.md#gfactionqueuesystem) | 运行时服务 (`runtime_service`) | `GFSystem` | 35 | `addons/gf/extensions/action_queue/core/gf_action_queue_system.gd` |
 | [`GFUIMotionPlayer`](GFUIMotionPlayer.md#gfuimotionplayer) | 运行时服务 (`runtime_service`) | `Node` | 17 | `addons/gf/extensions/action_queue/ui_motion/gf_ui_motion_player.gd` |
 | [`GFActionInterceptor`](GFActionInterceptor.md#gfactioninterceptor) | 协议与扩展点 (`protocol`) | `RefCounted` | 4 | `addons/gf/extensions/action_queue/core/gf_action_interceptor.gd` |
 | [`GFTweenPreviewAdapter`](GFTweenPreviewAdapter.md#gftweenpreviewadapter) | 协议与扩展点 (`protocol`) | `RefCounted` | 2 | `addons/gf/extensions/action_queue/editor/gf_tween_preview_adapter.gd` |

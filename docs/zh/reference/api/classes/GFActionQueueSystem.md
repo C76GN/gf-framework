@@ -17,6 +17,7 @@
 |---|---|---|
 | 信号 | [`queue_drained`](#member-gfactionqueuesystem-signals-queue_drained) | `signal queue_drained` |
 | 信号 | [`step_settled`](#member-gfactionqueuesystem-signals-step_settled) | `signal step_settled(action: Object, execution: GFActionExecution)` |
+| 枚举 | [`SkipPolicy`](#member-gfactionqueuesystem-enums-skippolicy) | `enum SkipPolicy` |
 | 属性 | [`is_processing`](#member-gfactionqueuesystem-properties-is_processing) | `var is_processing: bool = false` |
 | 属性 | [`max_immediate_actions_per_slice`](#member-gfactionqueuesystem-properties-max_immediate_actions_per_slice) | `var max_immediate_actions_per_slice: int:` |
 | 属性 | [`max_debug_named_queue_entries`](#member-gfactionqueuesystem-properties-max_debug_named_queue_entries) | `var max_debug_named_queue_entries: int:` |
@@ -41,7 +42,7 @@
 | 方法 | [`push_front_to`](#member-gfactionqueuesystem-methods-push_front_to) | `func push_front_to(queue_name: StringName, action: Object) -> void:` |
 | 方法 | [`clear_named_queue`](#member-gfactionqueuesystem-methods-clear_named_queue) | `func clear_named_queue(queue_name: StringName, stop_current: bool = false) -> void:` |
 | 方法 | [`clear_all_named_queues`](#member-gfactionqueuesystem-methods-clear_all_named_queues) | `func clear_all_named_queues() -> void:` |
-| 方法 | [`skip_current_action`](#member-gfactionqueuesystem-methods-skip_current_action) | `func skip_current_action() -> void:` |
+| 方法 | [`skip_current_action`](#member-gfactionqueuesystem-methods-skip_current_action) | `func skip_current_action(policy: SkipPolicy = SkipPolicy.WAIT_FOR_WRITES_STOPPED) -> void:` |
 | 方法 | [`pause_current_action`](#member-gfactionqueuesystem-methods-pause_current_action) | `func pause_current_action() -> bool:` |
 | 方法 | [`resume_current_action`](#member-gfactionqueuesystem-methods-resume_current_action) | `func resume_current_action() -> bool:` |
 | 方法 | [`finish_current_action`](#member-gfactionqueuesystem-methods-finish_current_action) | `func finish_current_action() -> void:` |
@@ -81,8 +82,28 @@ signal step_settled(action: Object, execution: GFActionExecution)
 
 | 名称 | 说明 |
 |---|---|
-| `action` | 本步骤的动作或步骤定义。 |
+| `action` | 本步骤的动作或步骤定义。定义对象在结算前已释放时为 null。 |
 | `execution` | 本次步骤的结果。 |
+
+## 枚举
+
+<a id="member-gfactionqueuesystem-enums-skippolicy"></a>
+
+### `SkipPolicy`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+enum SkipPolicy {
+	## 请求取消，等待本次执行及其登记的写入者停写后推进。
+	WAIT_FOR_WRITES_STOPPED,
+	## 请求取消后立即推进。项目负责协调仍与队尾并存的写入者。
+	ADVANCE_IMMEDIATELY,
+}
+```
+
+手动跳过当前动作时，选择队尾何时可以启动。
 
 ## 属性
 
@@ -502,12 +523,19 @@ func clear_all_named_queues() -> void:
 ### `skip_current_action`
 
 - API：`public`
+- 首次版本：`3.17.0`
 
 ```gdscript
-func skip_current_action() -> void:
+func skip_current_action(policy: SkipPolicy = SkipPolicy.WAIT_FOR_WRITES_STOPPED) -> void:
 ```
 
-跳过当前动作并继续消费后续动作。
+请求取消当前动作。默认在该步骤的恢复预算内等待写入者停写，随后启动队尾。 显式立即推进时，跳过结果仍通过 has_stopped_writing() 反映原执行的实际状态。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `policy` | 本次跳过的推进策略。默认等待停写，交接超时使步骤失败并清空队尾。 |
 
 <a id="member-gfactionqueuesystem-methods-pause_current_action"></a>
 

@@ -158,7 +158,7 @@ var fallback_action: Object
 var recovery_timeout_seconds: float = 30.0
 ```
 
-普通等待步骤须使用有限正数，默认 30 秒。竞速锁定赢家后用于停写交接。主动作超时时，停写和执行兜底共用这份预算。
+有限正数，默认 30 秒。竞速锁定赢家或手动跳过当前步骤时用于等待停写。主动作超时时，停写和执行兜底共用这份预算。
 
 <a id="member-gfactionstep-properties-owner"></a>
 

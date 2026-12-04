@@ -290,6 +290,235 @@ func test_retained_panel_blocks_existing_and_new_input_until_the_nodes_are_reuse
 	assert_true(outgoing.is_inside_tree())
 
 
+func test_retained_menu_hands_enter_to_the_active_page_and_can_open_again() -> void:
+	var layer: int = GFUIUtility.Layer.POPUP
+	var active: Button = Button.new()
+	var outgoing: Control = Control.new()
+	var menu: MenuButton = MenuButton.new()
+	outgoing.add_child(menu)
+	var popup: PopupMenu = menu.get_popup()
+	popup.add_item("Choose", 7)
+	var selected: Array[int] = []
+	var accepted: Array[bool] = []
+	var _selected: int = popup.id_pressed.connect(selected.append)
+	var _accepted: int = active.pressed.connect(accepted.append.bind(true))
+	_ui_utility.push_panel_instance(active, layer)
+	_ui_utility.push_panel_instance(outgoing, layer)
+	menu.show_popup()
+	popup.set_focused_item(0)
+	await _press_enter()
+	assert_eq(
+		selected,
+		[7]
+	)
+	menu.show_popup()
+	popup.set_focused_item(0)
+	assert_true(popup.visible)
+	var released: GFAsyncCompletion = GFAsyncCompletion.new()
+	GFUIUtility.retain_panel_for_presentation(outgoing, released)
+	_ui_utility.pop_panel(layer, false)
+	active.grab_focus()
+	assert_true(outgoing.is_inside_tree())
+	assert_false(popup.visible)
+	menu.show_popup()
+	await _press_enter()
+	assert_eq(
+		selected,
+		[7]
+	)
+	assert_eq(
+		accepted,
+		[true]
+	)
+	_ui_utility.push_panel_instance(outgoing, layer)
+	assert_false(popup.visible)
+	assert_true(released.succeed())
+	menu.show_popup()
+	popup.set_focused_item(0)
+	await _press_enter()
+	assert_eq(
+		selected,
+		[7, 7]
+	)
+
+
+func test_retained_page_closes_exclusive_and_new_windows_until_their_next_interaction() -> void:
+	var layer: int = GFUIUtility.Layer.POPUP
+	var active: Button = Button.new()
+	var outgoing: Control = Control.new()
+	var window: Window = Window.new()
+	window.transient = true
+	window.exclusive = true
+	window.hide()
+	outgoing.add_child(window)
+	_ui_utility.push_panel_instance(active, layer)
+	_ui_utility.push_panel_instance(outgoing, layer)
+	window.popup(
+		Rect2i(
+			4,
+			4,
+			24,
+			24
+		)
+	)
+	assert_true(window.visible)
+	var released: GFAsyncCompletion = GFAsyncCompletion.new()
+	GFUIUtility.retain_panel_for_presentation(outgoing, released)
+	_ui_utility.pop_panel(layer, false)
+	assert_false(window.visible)
+	var late: Window = Window.new()
+	outgoing.add_child(late)
+	late.show()
+	assert_false(late.visible)
+	var accepts: Array[bool] = []
+	var _connected: int = active.pressed.connect(accepts.append.bind(true))
+	active.grab_focus()
+	await _press_enter()
+	assert_eq(
+		accepts,
+		[true]
+	)
+	late.reparent(active)
+	late.show()
+	assert_true(late.visible)
+	late.hide()
+	assert_true(released.succeed())
+	_ui_utility.push_panel_instance(outgoing, layer)
+	assert_false(window.visible)
+	window.popup(
+		Rect2i(
+			4,
+			4,
+			24,
+			24
+		)
+	)
+	assert_true(window.visible)
+	window.hide()
+
+
+func test_navigation_releases_the_old_menu_without_reopening_it_behind_the_active_page() -> void:
+	var layer: int = GFUIUtility.Layer.POPUP
+	var old_page: MenuButton = MenuButton.new()
+	var active: Button = Button.new()
+	var popup: PopupMenu = old_page.get_popup()
+	popup.add_item("Select")
+	_ui_utility.push_panel_instance(old_page, layer)
+	old_page.show_popup()
+	assert_true(popup.visible)
+	var releases: Array[Callable] = []
+	var present: Callable = func(
+		_old: Control,
+		_active: Control,
+		release: Callable
+	) -> Error:
+		releases.append(release)
+		return OK
+	var push: Callable = _ui_utility.push_panel_instance.bind(active, layer)
+	assert_eq(
+		_ui_utility.navigate_with_presentation(
+			layer,
+			push,
+			present
+		),
+		OK
+	)
+	assert_false(popup.visible)
+	assert_eq(
+		releases.size(),
+		1
+	)
+	if releases.size() == 1:
+		releases[0].call()
+	assert_false(popup.visible)
+	var accepts: Array[bool] = []
+	var _connected: int = active.pressed.connect(accepts.append.bind(true))
+	active.grab_focus()
+	await _press_enter()
+	assert_eq(
+		accepts,
+		[true]
+	)
+	_ui_utility.pop_panel(layer)
+	assert_false(popup.visible)
+	old_page.show_popup()
+	assert_true(popup.visible)
+	popup.hide()
+	await get_tree().process_frame
+
+
+func test_retained_page_dismisses_reopened_native_window_after_popup_returns() -> void:
+	if not DisplayServer.has_feature(DisplayServer.FEATURE_SUBWINDOWS):
+		pass_test("当前显示后端仅支持嵌入子窗口；独立窗口路径在桌面显示后端执行。")
+		return
+	var outgoing: Control = Control.new()
+	var active: Button = Button.new()
+	var window: Window = Window.new()
+	window.hide()
+	window.force_native = true
+	outgoing.add_child(window)
+	var layer: int = GFUIUtility.Layer.POPUP
+	_ui_utility.push_panel_instance(active, layer)
+	_ui_utility.push_panel_instance(outgoing, layer)
+	var area: Rect2i = Rect2i(
+		get_window().position + Vector2i(8, 8),
+		Vector2i(32, 32)
+	)
+	window.popup(area)
+	assert_false(window.is_embedded())
+	var released: GFAsyncCompletion = GFAsyncCompletion.new()
+	GFUIUtility.retain_panel_for_presentation(outgoing, released)
+	_ui_utility.pop_panel(layer, false)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_false(window.visible)
+	window.popup(area)
+	assert_true(window.unfocusable)
+	assert_true(window.mouse_passthrough)
+	assert_true(window.gui_disable_input)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_false(window.visible)
+	window.popup(area)
+	_ui_utility.push_panel_instance(outgoing, layer)
+	assert_true(released.succeed())
+	window.show()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_true(window.visible)
+	assert_false(window.unfocusable)
+	assert_false(window.mouse_passthrough)
+	assert_false(window.gui_disable_input)
+	window.hide()
+	var last_use: GFAsyncCompletion = GFAsyncCompletion.new()
+	GFUIUtility.retain_panel_for_presentation(outgoing, last_use)
+	var pop_when_shown: Callable = func() -> void:
+		if window.visible:
+			_ui_utility.pop_panel(layer, false)
+	var _popping: int = window.visibility_changed.connect(pop_when_shown, CONNECT_ONE_SHOT)
+	window.popup(area)
+	assert_same(
+		_ui_utility.get_top_panel(layer),
+		active
+	)
+	assert_true(window.unfocusable)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_false(window.visible)
+	assert_true(last_use.succeed())
+	outgoing.free()
+
+
+func _press_enter() -> void:
+	for pressed: bool in [true, false]:
+		var event: InputEventKey = InputEventKey.new()
+		event.keycode = KEY_ENTER
+		event.pressed = pressed
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()
+		await get_tree().process_frame
+
+
 func test_reopening_during_focus_exit_restores_the_retained_panels_input() -> void:
 	var layer: int = GFUIUtility.Layer.POPUP
 	var outgoing: Control = Control.new()

@@ -3167,11 +3167,57 @@ class _Presentation extends RefCounted:
 				shape.input_ray_pickable,
 				false
 			)
-		if saved.is_empty():
+		elif node is Window:
+			var window: Window = node
+			var close_window: Callable = _on_window_visibility_changed.bind(window)
+			if not window.visibility_changed.is_connected(close_window):
+				var _watching: int = window.visibility_changed.connect(close_window)
+			if not window.is_embedded():
+				_override(
+					saved,
+					window.set_disable_input,
+					window.gui_disable_input,
+					true
+				)
+				var changed_flags: Array[Window.Flags] = []
+				for flag: Window.Flags in [Window.FLAG_NO_FOCUS, Window.FLAG_MOUSE_PASSTHROUGH]:
+					if not window.get_flag(flag):
+						changed_flags.append(flag)
+				if not changed_flags.is_empty():
+					saved[_restore_window_flags.bind(id)] = changed_flags
+					for flag: Window.Flags in changed_flags:
+						window.set_flag(flag, true)
+			_on_window_visibility_changed(window)
+		if saved.is_empty() and not node is Window:
 			var _empty: bool = _input_overrides.erase(id)
 		_applying_input -= 1
 		if not _disabled and _applying_input == 0:
 			_restore_all_nodes()
+
+
+	## 状态恢复或子窗移出后，已排期的关闭不能影响新一轮交互。
+	## [br]
+	## @api private
+	func _close_inactive_window(id: int) -> void:
+		if (
+			not _disabled
+			or not _input_overrides.has(id)
+			or not is_instance_id_valid(id)
+		):
+			return
+		var window: Window = instance_from_id(id) as Window
+		if window != null and window.visible:
+			window.hide()
+
+
+	## 独立窗口在下一次引擎派发前关闭。在此期间阻止焦点与鼠标输入，并保存项目原值。
+	## [br]
+	## @api private
+	func _restore_window_flags(flags: Array[Window.Flags], id: int) -> void:
+		if is_instance_id_valid(id):
+			var window: Window = instance_from_id(id) as Window
+			for flag: Window.Flags in flags:
+				window.set_flag(flag, false)
 
 
 	## 保存项目完成 ready 后的实际策略，归还节点时恢复。
@@ -3194,6 +3240,12 @@ class _Presentation extends RefCounted:
 	func _restore_node(id: int) -> void:
 		var saved: Dictionary = _input_overrides.get(id, {})
 		var _removed_node: bool = _input_overrides.erase(id)
+		if is_instance_id_valid(id):
+			var window: Window = instance_from_id(id) as Window
+			if window != null:
+				var close_window: Callable = _on_window_visibility_changed.bind(window)
+				if window.visibility_changed.is_connected(close_window):
+					window.visibility_changed.disconnect(close_window)
 		for setter: Callable in saved:
 			if setter.is_valid():
 				var value: Variant = saved[setter]
@@ -3230,6 +3282,19 @@ class _Presentation extends RefCounted:
 
 
 	# --- 信号处理函数 ---
+
+	## 在原生 popup() 读取完窗口 ID 后关闭；嵌入窗口可立即向宿主归还焦点。
+	## [br]
+	## @api private
+	func _on_window_visibility_changed(window: Window) -> void:
+		if not window.visible:
+			return
+		var id: int = window.get_instance_id()
+		if window.is_embedded():
+			_close_inactive_window(id)
+		else:
+			_close_inactive_window.call_deferred(id)
+
 
 	## 新入树的脚本在 ready 时可能自动启用输入回调。
 	## [br]

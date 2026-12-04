@@ -158,8 +158,7 @@ static func start(
 		source.request_cancel(&"replaced")
 		return source
 	if destination != null and not destination.is_open():
-		source.request_cancel(&"owner_closed")
-		return GFActionExecution.failure("owner_closed")
+		return _reject_owned_start(source)
 	if (
 		source.is_completed()
 		and (
@@ -170,9 +169,12 @@ static func start(
 	):
 		return source
 	if destination != null:
-		if not destination.adopt(source):
-			source.request_cancel(&"owner_closed")
-			return GFActionExecution.failure("owner_closed")
+		var adopted: bool = destination.adopt(source)
+		if not _is_active(active):
+			source.request_cancel(&"replaced")
+			return source
+		if not adopted:
+			return _reject_owned_start(source)
 		return GFActionExecution.success()
 	return _STEP_RUN.new().watch(
 		source,
@@ -184,6 +186,17 @@ static func start(
 
 
 # --- 私有/辅助方法 ---
+
+## 记录接管失败，并让失败回执持续反映已启动生产者的写入权限。
+## [br]
+## @api private
+static func _reject_owned_start(source: GFActionExecution) -> GFActionExecution:
+	var rejected: GFActionExecution = GFActionExecution.new()
+	rejected.track_writer(source)
+	source.request_cancel(&"owner_closed")
+	var _failed: bool = rejected.fail("owner_closed")
+	return rejected
+
 
 ## 项目钩子返回后同时复查编排代次和本次固定的接收者。
 ## [br]

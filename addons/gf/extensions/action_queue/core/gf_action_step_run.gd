@@ -192,17 +192,10 @@ func watch(
 	output._active = active
 	_architecture = architecture
 	_wait_for_handoff = wait_for_handoff
-	if architecture != null:
-		var utility: Object = architecture.get_utility(GFTimeUtility)
-		if utility is GFTimeUtility:
-			_time = utility
-	_remaining = step.timeout_seconds if step != null else 30.0
-	_real_time = step != null and step.use_real_time
+	_configure_clock(step, architecture)
 	_recovery = step.timeout_policy if step != null else GFActionStep.TimeoutPolicy.STOP
 	_fallback = step.fallback_action if step != null else null
-	_recovery_budget = step.recovery_timeout_seconds if step != null else 30.0
 	output.track_writer(source)
-	_clock = Engine.get_main_loop() as SceneTree
 	_watch_started_usec = Time.get_ticks_usec()
 	_last_usec = _watch_started_usec
 	_observe(source)
@@ -269,7 +262,63 @@ func control_action_execution(
 				_source.request_finish()
 
 
+## 以本步骤的恢复预算等待指定执行交还写入权，按实际确认时间裁决最后一帧。
+## [br]
+## @api layer_internal
+## [br]
+## @layer extensions/action_queue
+## [br]
+## @param writers: 关联原执行和启动中写入者的结果。
+## [br]
+## @param step: 本次执行捕获的步骤配置，空值使用默认预算。
+## [br]
+## @param architecture: 提供游戏时钟的架构。
+## [br]
+## @param requested_usec: 发出手动跳过请求时的单调时刻。
+## [br]
+## @param active: 判断调用方是否仍拥有该处理轮次。
+## [br]
+## @return 停写确认准时返回空值，其他情况返回原因。
+func wait_for_writers(
+	writers: GFActionExecution,
+	step: GFActionStep,
+	architecture: GFArchitecture,
+	requested_usec: int,
+	active: Callable
+) -> StringName:
+	_configure_clock(step, architecture)
+	_remaining = _recovery_budget
+	_last_usec = requested_usec
+	if not is_finite(_remaining) or _remaining <= 0.0:
+		return &"invalid_recovery_timeout"
+	while active.is_valid() and GFVariantData.to_bool(active.call()):
+		var stopped: int = writers.get_writes_stopped_ticks_usec()
+		if _clock == null:
+			return &"" if stopped >= 0 else &"missing_scene_tree"
+		_charge_to(stopped if stopped >= 0 else Time.get_ticks_usec())
+		if _remaining <= 0.0 and _missed_cutoff(stopped):
+			return &"writer_still_active" if stopped < 0 else &"writer_stop_timeout"
+		if stopped >= 0:
+			return &""
+		await _clock.process_frame
+	return &"replaced"
+
+
 # --- 私有/辅助方法 ---
+
+## 捕获一次步骤使用的处理时钟、主时限与恢复时限。
+## [br]
+## @api private
+func _configure_clock(step: GFActionStep, architecture: GFArchitecture) -> void:
+	_clock = Engine.get_main_loop() as SceneTree
+	if architecture != null:
+		var utility: Object = architecture.get_utility(GFTimeUtility)
+		if utility is GFTimeUtility:
+			_time = utility
+	_remaining = step.timeout_seconds if step != null else 30.0
+	_real_time = step != null and step.use_real_time
+	_recovery_budget = step.recovery_timeout_seconds if step != null else 30.0
+
 
 ## 读取本轮编排句柄。
 ## [br]
@@ -479,7 +528,13 @@ func _charge_to(now_usec: int) -> void:
 func _deadline_reached() -> bool:
 	if _remaining > 0.0:
 		return false
-	var committed: int = _stage_result_ticks_usec()
+	return _missed_cutoff(_stage_result_ticks_usec())
+
+
+## 预算耗尽后，确认先于截止才可推进；负值表示仍未交接。
+## [br]
+## @api private
+func _missed_cutoff(committed: int) -> bool:
 	return committed < 0 or committed >= _exhausted_usec
 
 

@@ -77,6 +77,16 @@ var _writes_stopped_usec: int = -1
 ## @api private
 var _writers: Array[GFActionExecution] = []
 
+## 已释放子执行中最晚的物理停写时刻。
+## [br]
+## @api private
+var _retired_writer_stop_usec: int = -1
+
+## 已释放子执行中最晚的串行交接时刻，包含显式移交。
+## [br]
+## @api private
+var _retired_owned_stop_usec: int = -1
+
 ## 本分支由显式所有者接管的时刻。物理停写检查仍包含已移交的写入者。
 ## [br]
 ## @api private
@@ -400,6 +410,10 @@ func get_writes_stopped_ticks_usec(owned_only: bool = false) -> int:
 		if not is_completed():
 			return transferred
 		stopped = get_completed_ticks_usec()
+	stopped = maxi(
+		stopped,
+		_retired_owned_stop_usec if owned_only else _retired_writer_stop_usec
+	)
 	for writer: GFActionExecution in _writers:
 		var child_stopped: int = writer.get_writes_stopped_ticks_usec(owned_only)
 		if child_stopped < 0:
@@ -630,9 +644,7 @@ func track_writer(writer: GFActionExecution) -> void:
 		and writer != self
 		and not writer.has_stopped_writing()
 	):
-		# 串行或无限重复只需保留仍能写入的前一轮。
-		while not _writers.is_empty() and _writers[-1].has_stopped_writing():
-			_writers.pop_back()
+		_release_stopped_writers()
 		_writers.append(writer)
 
 
@@ -667,6 +679,7 @@ func _finish_notification(settled: bool) -> bool:
 ## [br]
 ## @api private
 func _hold_active_writers() -> void:
+	_release_stopped_writers()
 	if _cleanup_host == null and not has_stopped_writing():
 		_cleanup_host = Engine.get_main_loop()
 		if _cleanup_host == null:
@@ -687,6 +700,7 @@ func _update_cleanup_hold() -> void:
 	if _starting_writer:
 		return
 	if has_stopped_writing():
+		_release_stopped_writers()
 		if _cleanup_host != null:
 			var executions: Dictionary = _cleanup_host.get_meta(_RETIREMENTS)
 			var _removed: bool = executions.erase(self)
@@ -704,6 +718,23 @@ func _update_cleanup_hold() -> void:
 				CONNECT_ONE_SHOT as Object.ConnectFlags
 			) as Error
 			writer._update_cleanup_hold()
+
+
+## 保存两种交接时刻后释放已停写的尾项。并行组仍有活跃分支时避免反复遍历全组。
+## [br]
+## @api private
+func _release_stopped_writers() -> void:
+	while not _writers.is_empty():
+		var writer: GFActionExecution = _writers[-1]
+		var stopped: int = writer.get_writes_stopped_ticks_usec()
+		if stopped < 0:
+			return
+		_retired_writer_stop_usec = maxi(_retired_writer_stop_usec, stopped)
+		_retired_owned_stop_usec = maxi(
+			_retired_owned_stop_usec,
+			writer.get_writes_stopped_ticks_usec(true)
+		)
+		_writers.pop_back()
 
 
 ## 撤销节点上的本次订阅。
