@@ -201,7 +201,7 @@ func _index_script(
 	_scopes.append(
 		_Scope.new(
 			path,
-			_global_names.get(path, ""),
+			str(_global_names.get(path, "")),
 			-1,
 			-1
 		)

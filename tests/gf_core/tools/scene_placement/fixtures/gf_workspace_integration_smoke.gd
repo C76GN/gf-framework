@@ -1469,7 +1469,10 @@ func _verify_local_input_menus(
 				input_page
 			) as GFInputMappingDock
 			if not _check(
-				panel != null and panel.get_last_report().get("context_id") == &"local_input_sample",
+				panel != null and GFVariantData.get_option_string_name(
+					panel.get_last_report(),
+					"context_id"
+				) == &"local_input_sample",
 				location + " did not hand the saved context to the input panel."
 			):
 				return false
