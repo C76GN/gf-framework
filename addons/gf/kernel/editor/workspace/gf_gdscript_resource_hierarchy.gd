@@ -224,18 +224,18 @@ func _index_script(
 		if declaration.get_start(4) >= 0:
 			block_indent = indent
 			continue
-		var name: String = declaration.get_string(2)
+		var member_name: String = declaration.get_string(2)
 		var is_alias: bool = declaration.get_start(3) >= 0
 		var entry_id: int = owner
-		if is_alias or not name.is_empty():
+		if is_alias or not member_name.is_empty():
 			if is_alias:
-				name = declaration.get_string(3)
+				member_name = declaration.get_string(3)
 			entry_id = _scopes.size()
-			_scopes[owner]._children[name] = entry_id
+			_scopes[owner]._children[member_name] = entry_id
 			_scopes.append(
 				_Scope.new(
 					path,
-					name,
+					member_name,
 					owner,
 					indent
 				)
@@ -271,33 +271,33 @@ func _base_of(index: int) -> int:
 		return -1
 	_remaining -= 1
 	scope._resolved = true
-	var name: String = scope._base_name
-	if name.is_empty() and scope._base_path.is_empty():
+	var base_name: String = scope._base_name
+	if base_name.is_empty() and scope._base_path.is_empty():
 		return -1
 	var base: int = -1
-	if name.is_empty():
+	if base_name.is_empty():
 		base = _file_root(
 			_script_path(
 				{ "path": scope._base_path },
 				scope._path
 			)
 		)
-	elif _global_paths.has(name):
-		base = _file_root(_global_paths[name])
-	elif ClassDB.class_exists(name):
-		if not _roots.has(name):
-			_roots[name] = _scopes.size()
+	elif _global_paths.has(base_name):
+		base = _file_root(_global_paths[base_name])
+	elif ClassDB.class_exists(base_name):
+		if not _roots.has(base_name):
+			_roots[base_name] = _scopes.size()
 			_scopes.append(
 				_Scope.new(
 					"",
-					name,
+					base_name,
 					-1,
 					-1
 				)
 			)
-		base = _roots[name]
+		base = _roots[base_name]
 	else:
-		base = _lexical_class(index, name)
+		base = _lexical_class(index, base_name)
 	for part: String in scope._members:
 		base = _member(
 			base,

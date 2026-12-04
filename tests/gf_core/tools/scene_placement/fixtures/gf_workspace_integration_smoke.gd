@@ -1464,12 +1464,18 @@ func _verify_local_input_menus(
 				location + " did not open the input panel."
 			):
 				return false
-			var panel: GFInputMappingDock = _find_page(
+			var active_page: Control = _find_page(
 				_workspace(window),
 				input_page
-			) as GFInputMappingDock
+			)
+			if not active_page is GFInputMappingDock:
+				return _check(
+					false,
+					location + " did not open the input mapping dock."
+				)
+			var panel: GFInputMappingDock = active_page
 			if not _check(
-				panel != null and GFVariantData.get_option_string_name(
+				GFVariantData.get_option_string_name(
 					panel.get_last_report(),
 					"context_id"
 				) == &"local_input_sample",
