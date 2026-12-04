@@ -184,7 +184,7 @@ def run_phase(name: str, command: list[str], project: Path, environment: dict[st
 				"workspace_external_scene_entries_revoke",
 				"workspace_resource_action_handoff",
 				"workspace_local_input_context_menus_after_rescan",
-				"saved_audio_bank_inspector",
+				"workspace_saved_audio_bank_inspector",
 				"workspace_native_ui",
 				"workspace_tween_task_dialog",
 				"workspace_onboarding_tasks",

@@ -575,11 +575,21 @@ func _verify_root_plugin_refresh(
 
 
 func _verify_saved_audio_bank_inspector(plugin: EditorPlugin) -> bool:
+	var ancestor: Node = EditorInterface.get_inspector()
+	while ancestor != null and not ancestor is EditorDock:
+		ancestor = ancestor.get_parent()
+	if not _check(
+		ancestor is EditorDock,
+		"The native Inspector has no dock."
+	):
+		return false
+	var inspector_dock: EditorDock = ancestor
+	inspector_dock.make_visible()
 	if not await _check_saved_audio_bank(plugin, false):
 		return false
 	if not await _check_saved_audio_bank(plugin, true):
 		return false
-	_report["saved_audio_bank_inspector"] = true
+	_report["workspace_saved_audio_bank_inspector"] = true
 	return true
 
 
@@ -588,19 +598,9 @@ func _check_saved_audio_bank(plugin: EditorPlugin, plain_project_scripts: bool) 
 	var bank: GFAudioBank = GFAudioBank.new()
 	var clip: GFAudioClip = GFAudioClip.new()
 	if plain_project_scripts:
-		var bank_script: GDScript = GDScript.new()
-		bank_script.source_code = "extends GFAudioBank\n"
-		var clip_script: GDScript = GDScript.new()
-		clip_script.source_code = "extends GFAudioClip\nfunc has_source() -> bool:\n\treturn true\n"
-		if not _check(
-			bank_script.reload() == OK and clip_script.reload() == OK,
-			"Could not compile the non-tool bank and clip fixtures."
-		):
-			return false
-		bank.set_script(bank_script)
-		clip.set_script(clip_script)
-	bank.clips[&""] = GFAudioClip.new()
-	bank.clips[&"no_source"] = clip
+		bank.set_script(preload("project_audio_bank.gd"))
+		clip.set_script(preload("project_audio_clip.gd"))
+	bank.clips = { &"": GFAudioClip.new(), &"no_source": clip }
 	if not _check(
 		ResourceSaver.save(bank, path) == OK,
 		"Could not save the audio bank fixture."
@@ -620,7 +620,8 @@ func _check_saved_audio_bank(plugin: EditorPlugin, plain_project_scripts: bool) 
 	inspector.edit(reopened)
 	var validate: Button
 	var import_button: Button
-	for frame: int in range(60):
+	var deadline: int = Time.get_ticks_msec() + 5000
+	while Time.get_ticks_msec() < deadline:
 		await plugin.get_tree().process_frame
 		var panel: Node = inspector.find_child(
 			"GFAudioBankInspector",
