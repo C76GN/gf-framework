@@ -171,7 +171,7 @@ func disconnect_peer(peer_id: int, connection_token: RefCounted) -> Error:
 func send_bytes( peer_id: int, bytes: PackedByteArray, options: Dictionary = {} ) -> Error:
 ```
 
-发送 bytes。 options 支持 reliable, transfer_mode, channel。
+发送 bytes。 options 支持 transfer_mode 和 channel。
 
 参数：
 
@@ -185,7 +185,7 @@ func send_bytes( peer_id: int, bytes: PackedByteArray, options: Dictionary = {} 
 
 结构：
 
-- `options`: Dictionary，支持 reliable、transfer_mode、channel。
+- `options`: Dictionary，支持 transfer_mode 和 channel。
 
 <a id="member-gfenetnetworkbackend-methods-poll"></a>
 

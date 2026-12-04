@@ -123,7 +123,7 @@ static func create(capacity: int) -> GFFrameIntervalSeries:
 ## [br]
 ## @return: 与 summarize 相同的摘要。capacity 为原始行数与 1 的较大者，evicted_count 为零。
 ## [br]
-## @schema return: Dictionary。成功字段见 summarize。失败含 ok=false 和 error。长度、边界标记或漏采总数无效为 invalid_archive，窗口或预算无效为 invalid_query，工作列分配失败为 allocation_failed，总微秒溢出为 duration_overflow。
+## @schema return: Dictionary。成功字段见 summarize。另含输入列从零起、两端包含的最慢窗口行号（并列取最早） max_window_start_row、max_window_end_row，均为 int，无完整窗口时均为 null。失败含 ok=false 和 error。长度、标记或漏采总数无效为 invalid_archive，查询无效为 invalid_query，工作列分配失败为 allocation_failed，总微秒溢出为 duration_overflow。
 static func summarize_archived(
 	intervals_us: PackedInt64Array,
 	boundaries: PackedByteArray,
@@ -212,7 +212,7 @@ func break_continuity(known_missing: int = 0) -> bool:
 func summarize(window_frames: int, budget_us: int) -> Dictionary:
 	if _intervals.is_empty():
 		return { "ok": false, "error": &"unprepared" }
-	return _summarize_columns(
+	var report: Dictionary = _summarize_columns(
 		_intervals,
 		_segment_starts,
 		_head,
@@ -223,6 +223,9 @@ func summarize(window_frames: int, budget_us: int) -> Dictionary:
 		_missing_count,
 		_rejected_count
 	)
+	var _removed_start: bool = report.erase("max_window_start_row")
+	var _removed_end: bool = report.erase("max_window_end_row")
+	return report
 
 
 # --- 私有/辅助方法 ---
@@ -256,6 +259,7 @@ static func _summarize_columns(
 	var window_us: int = 0
 	var window_count: int = 0
 	var max_window_us: int = 0
+	var max_window_end_row: int = -1
 	for index: int in range(count):
 		var slot: int = (head + index) % capacity
 		var marker: int = boundaries[slot]
@@ -281,17 +285,22 @@ static func _summarize_columns(
 		sorted[valid] = interval
 		valid += 1
 		window_us += interval
-		if window_count == window_frames:
-			max_window_us = maxi(max_window_us, window_us)
+		if window_count == window_frames and window_us > max_window_us:
+			max_window_us = window_us
+			max_window_end_row = index
 	if valid < count and sorted.resize(valid) != OK:
 		return { "ok": false, "error": &"allocation_failed" }
 	sorted.sort()
 	var mean_us: Variant = null
 	var complete_window_us: Variant = null
+	var start_row: Variant = null
+	var end_row: Variant = null
 	if valid > 0:
 		mean_us = float(total_us) / valid
-	if max_window_us > 0:
+	if max_window_end_row >= 0:
 		complete_window_us = max_window_us
+		start_row = max_window_end_row - window_frames + 1
+		end_row = max_window_end_row
 	return {
 		"ok": true,
 		"capacity": capacity,
@@ -302,6 +311,8 @@ static func _summarize_columns(
 		"p99_us": _nearest_rank(sorted, 99),
 		"over_budget_count": over_budget_count,
 		"max_window_us": complete_window_us,
+		"max_window_start_row": start_row,
+		"max_window_end_row": end_row,
 		"evicted_count": evicted,
 		"missing_count": missing,
 		"rejected_count": rejected,

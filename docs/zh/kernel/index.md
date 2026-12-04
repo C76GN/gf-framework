@@ -17,28 +17,32 @@ Kernel 是 GF 的运行内核，负责全局入口、架构容器、生命周期
 
 `GFPathTools` 提供纯字符串层面的路径规范化、根目录裁剪、路径集合去重、相对路径和排除路径匹配，不访问文件系统，也不解释资源业务语义。它用于让扩展发现、内容包、资源注册表、音频扫描和目录监听共享一致的路径边界判断。
 
-`GFBoundedJsonObjectReader` 为项目运行时、编辑器和 headless 工具提供 provider-neutral 的 JSON object 准入边界。`parse_object()` 接收文本，`read_object()` 接收 `FileAccess` 可读取的路径并先规范化路径；两个入口都只接受 object 根节点，在调用 `JSON.parse()` 前检查 UTF-8 字节数和对象/数组的词法嵌套深度。文件入口最多读取生效字节预算加一字节，并用同一份原始 bytes 完成大小、UTF-8、深度和解析校验。
+`GFJsonDocumentReader` 读取普通 JSON。项目为每种文件明确声明允许的根类型。`Root.OBJECT` 适合清单，`Root.ARRAY` 适合记录表，需要接受两种格式时使用 `Root.OBJECT_OR_ARRAY`。文件使用 `read_file()`，驻留文本使用 `parse_text()`。
 
 ```gdscript
-var report: Dictionary = GFBoundedJsonObjectReader.read_object(
-	"res://data/runtime_config.json",
-	256 * 1024,
-	32
+var report: Dictionary = GFJsonDocumentReader.read_file(
+	"res://data/levels.json",
+	GFJsonDocumentReader.Root.ARRAY,
+	{ "max_bytes": 16 * 1024 * 1024 }
 )
-if not report["ok"]:
-	push_error("%s: %s" % [report["error_kind"], report["error"]])
-	return
-
-var config: Dictionary = report["data"]
+if report.ok:
+	var levels: Array = report.data
 ```
 
-默认值和框架绝对上限都是 1 MiB、64 层。正数参数只能进一步收紧，非正值恢复默认值，超过绝对上限的值会被钳制。读取报告始终包含八个 JSON-safe 字段，分别为 `ok`、`data`、`source_path`、`size_bytes`、`error_kind`、`error`、`max_bytes` 和 `max_depth`。后两个字段记录实际生效预算。成功时 `error_kind` 和 `error` 为空。失败时 `data` 为空，`error_kind` 为 `open_failed`、`read_failed`、`payload_too_large`、`nesting_too_deep`、`parse_failed`、`invalid_root_type` 或 `duplicate_member`。文本入口的 `source_path` 为空，文件入口返回规范化路径。
+| 预算 | 默认上限 | 计量单位 |
+| --- | ---: | --- |
+| `max_bytes` | 1 MiB | 实际输入的 UTF-8 字节数 |
+| `max_depth` | 64 | 对象和数组的嵌套层数，根容器为 1 |
+| `max_nodes` | 131072 | 每个容器、标量值和对象成员名各计一个 |
+| `max_string_chars` | 1048576 | 每个键或字符串解码后的 Unicode 码点数，转义的代理对计一个 |
 
-默认情况下，同一对象重复声明成员时保留最后一个值。配置编辑器或清单工具可以向 `parse_object()` 或 `read_object()` 的第四个参数 `reject_duplicate_members` 传入 `true`。严格模式按同一对象内解码后的成员名判重，例如 `"label"` 和 `"\u006cabel"` 相同。大小写不同的成员名、兄弟对象和数组中不同对象的同名成员均可共存。发现重复时，`error_kind` 为 `duplicate_member`，`error` 给出第二次出现处从零开始的字符偏移。
+每项预算可单独指定正整数。上例将这个文件的字节上限提高到 16 MiB，节点上限仍为 131072。文件先检查长度，词法扫描在 Godot 构造对象树之前核对深度、节点数与字符串长度。读取和解析是同步操作，可放在项目的后台线程。进程峰值内存还包括解码文本和对象树的开销。内容字段、依赖关系与业务身份由导入器校验。
 
-读取器会在调用 Godot JSON 解析器前拒绝原始 NUL、解码为 U+0000 的字符串转义，以及会触发数值转换溢出或非有限结果的数字文本；这类输入以及解析后仍出现非有限数字的输入统一报告为 `parse_failed`，不会静默截断输入，也不会把 `INF` 或 `NaN` 暴露到 JSON-safe 报告中。数字预检保持线性扫描，不会因长指数产生二次方复制成本。
+压测使用 16 MiB 字节上限和 1048576 个节点上限，并开启重复键检查。在 Windows x86-64、Godot 4.7.2 headless、同期执行框架验证的环境下，读取 GF 的 API 索引（4,206,434 字节），三次独立进程的工作线程耗时中位数为 5.02 秒，进程工作集峰值最大约 143 MiB。将同一索引中的类记录重复组成顶层数组（16,776,966 字节）时，分别为 22.24 秒和 365 MiB。文件形状、引擎构建和设备都会影响结果。可用 `godot --headless --path . --script res://tools/benchmarks/json_document_import.gd -- <文件绝对路径>` 测量自己的文件。脚本输出线程耗时与 Godot 分配器计数，工作集取自系统进程计数器。
 
-该读取器只负责 JSON object 的解析前准入，不恢复 GF Variant typed marker，也不替代业务 schema 校验。需要恢复 marker 时，先确认报告成功，再把 `data` 交给 `GFVariantJsonCodec.json_compatible_to_variant()`，并继续为后续 Variant 遍历设置独立预算。
+报告包含 `ok`、`data`、`source_path`、`size_bytes`、`error_kind`、`error` 和四项实际预算。成功的 `data` 为项目允许的容器，失败为 `null`。无效策略返回 `invalid_options`，根不符返回 `invalid_root_type`，四种超限依次为 `payload_too_large`、`nesting_too_deep`、`too_many_nodes` 和 `string_too_long`。打开失败、读取或 UTF-8 失败、JSON 解析失败分别由 `open_failed`、`read_failed`、`parse_failed` 标识。
+
+默认采用同名成员最后一个值。设置 `reject_duplicate_members` 后，同一对象中的重复解码名会返回 `duplicate_member` 和第二处的字符偏移，包括由不同转义写成的相同键。设置 `include_content_sha256` 可取得本次完整原文的摘要，原文未读全时摘要为空。原始 NUL、解码成 U+0000 的字符串和非有限数值均被拒绝。GF Variant 标记的还原与后续遍历预算由上层 codec 负责。
 
 `GFDependencyGraphTools` 提供字符串 ID 依赖图的依赖优先排序、缺失依赖记录和循环路径诊断。依赖 ID 输入会过滤空值、裁剪空白并去重。扩展 manifest、内容包和项目工具可以复用同一套轻量机制，但具体节点类型、启用策略和版本约束仍留在调用方。
 

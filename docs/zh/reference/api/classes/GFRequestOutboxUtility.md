@@ -34,9 +34,9 @@
 | 属性 | [`replay_filter`](#member-gfrequestoutboxutility-properties-replay_filter) | `var replay_filter: Callable = Callable()` |
 | 方法 | [`init`](#member-gfrequestoutboxutility-methods-init) | `func init() -> void:` |
 | 方法 | [`dispose`](#member-gfrequestoutboxutility-methods-dispose) | `func dispose() -> void:` |
-| 方法 | [`enqueue_request`](#member-gfrequestoutboxutility-methods-enqueue_request) | `func enqueue_request( method: int, url: String, body: Dictionary = {}, headers: PackedStringArray = PackedStringArray(), metadata: Dictionary = {} ) -> GFRequestEnvelope:` |
-| 方法 | [`enqueue`](#member-gfrequestoutboxutility-methods-enqueue) | `func enqueue(envelope: GFRequestEnvelope) -> bool:` |
-| 方法 | [`enqueue_with_report`](#member-gfrequestoutboxutility-methods-enqueue_with_report) | `func enqueue_with_report(envelope: GFRequestEnvelope, require_persistence: bool = false) -> Dictionary:` |
+| 方法 | [`set_delivery_grant`](#member-gfrequestoutboxutility-methods-set_delivery_grant) | `func set_delivery_grant( purpose: StringName, grant: GFReportDeliveryGrant, receiver: Callable = Callable() ) -> void:` |
+| 方法 | [`enqueue_request`](#member-gfrequestoutboxutility-methods-enqueue_request) | `func enqueue_request( method: int, url: String, body: Dictionary = {}, headers: PackedStringArray = PackedStringArray(), metadata: Dictionary = {}, require_persistence: bool = false ) -> Dictionary:` |
+| 方法 | [`enqueue`](#member-gfrequestoutboxutility-methods-enqueue) | `func enqueue(envelope: GFRequestEnvelope, require_persistence: bool = false) -> Dictionary:` |
 | 方法 | [`replay`](#member-gfrequestoutboxutility-methods-replay) | `func replay(max_count: int = 0) -> Dictionary:` |
 | 方法 | [`remove_request`](#member-gfrequestoutboxutility-methods-remove_request) | `func remove_request(request_id: StringName) -> bool:` |
 | 方法 | [`clear_queue`](#member-gfrequestoutboxutility-methods-clear_queue) | `func clear_queue() -> void:` |
@@ -111,7 +111,7 @@ signal request_completed(envelope: GFRequestEnvelope, result: Dictionary)
 
 结构：
 
-- `result`: Dictionary，由 transport_callback 返回；ok 或 success=true 表示完成。
+- `result`: Dictionary，transport_callback 的回执含布尔 ok，true 表示已接受。
 
 <a id="member-gfrequestoutboxutility-signals-request_failed"></a>
 
@@ -313,7 +313,7 @@ var max_storage_bytes: int = _DEFAULT_MAX_STORAGE_BYTES
 var transport_callback: Callable = Callable()
 ```
 
-传输回调，签名为 func(envelope: GFRequestEnvelope) -> Dictionary；也可返回会发出结果值的 Signal。 envelope 是隔离副本，回调修改不会写回内部队列。
+传输回调取得信封，返回含布尔 ok 的 Dictionary，或发出该字典作为唯一参数的 Signal。 envelope 是隔离副本，回调修改不会写回内部队列。
 
 <a id="member-gfrequestoutboxutility-properties-replay_filter"></a>
 
@@ -354,14 +354,36 @@ func dispose() -> void:
 
 按配置保存队列并清理运行时状态。
 
+<a id="member-gfrequestoutboxutility-methods-set_delivery_grant"></a>
+
+### `set_delivery_grant`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func set_delivery_grant( purpose: StringName, grant: GFReportDeliveryGrant, receiver: Callable = Callable() ) -> void:
+```
+
+将指定用途的待发送信封绑定到当前传输和授权接收方。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `purpose` | 信封要求的发送用途。 |
+| `grant` | 项目签发的授权，传入 null 时解除绑定。 |
+| `receiver` | 当前传输转交的最终接收方，省略时使用传输回调本身。 |
+
 <a id="member-gfrequestoutboxutility-methods-enqueue_request"></a>
 
 ### `enqueue_request`
 
 - API：`public`
+- 首次版本：`2.6.0`
 
 ```gdscript
-func enqueue_request( method: int, url: String, body: Dictionary = {}, headers: PackedStringArray = PackedStringArray(), metadata: Dictionary = {} ) -> GFRequestEnvelope:
+func enqueue_request( method: int, url: String, body: Dictionary = {}, headers: PackedStringArray = PackedStringArray(), metadata: Dictionary = {}, require_persistence: bool = false ) -> Dictionary:
 ```
 
 创建并入队一个请求。
@@ -375,11 +397,13 @@ func enqueue_request( method: int, url: String, body: Dictionary = {}, headers: 
 | `body` | 请求载荷。 |
 | `headers` | 请求 Header。 |
 | `metadata` | 项目自定义元数据。 |
+| `require_persistence` | 为 true 时，成功回执要求队列已可靠落盘。 |
 
-返回：入队成功时返回请求描述；失败返回 null。
+返回：本次入队回执。
 
 结构：
 
+- `return`: Dictionary，含 ok、status、reason、envelope、persisted 和 persistence_error。
 - `body`: Dictionary，项目传输层持有的请求载荷。
 - `metadata`: Dictionary，随请求持久化的项目侧元数据。
 
@@ -388,33 +412,13 @@ func enqueue_request( method: int, url: String, body: Dictionary = {}, headers: 
 ### `enqueue`
 
 - API：`public`
+- 首次版本：`2.6.0`
 
 ```gdscript
-func enqueue(envelope: GFRequestEnvelope) -> bool:
+func enqueue(envelope: GFRequestEnvelope, require_persistence: bool = false) -> Dictionary:
 ```
 
-入队已有请求描述。
-
-参数：
-
-| 名称 | 说明 |
-|---|---|
-| `envelope` | 请求描述。 |
-
-返回：入队成功返回 true。
-
-<a id="member-gfrequestoutboxutility-methods-enqueue_with_report"></a>
-
-### `enqueue_with_report`
-
-- API：`public`
-- 首次版本：`10.0.0`
-
-```gdscript
-func enqueue_with_report(envelope: GFRequestEnvelope, require_persistence: bool = false) -> Dictionary:
-```
-
-以隔离快照入队请求，并返回内存与持久化结果。 该入口不会把调用方持有的 envelope 直接放入内部队列。require_persistence=true 时， 会先验证 body 与 metadata 可由 GFVariantJsonCodec 无损往返；Object、Callable、 Signal、RID、循环集合、超过固定结构安全预算和其他不支持值会在修改队列前被 拒绝。保存失败会回滚本次入队；false 时保持普通 enqueue() 的内存接受语义。 通知监听器返回后会复核精确请求仍由队列持有且可靠状态有效。本次事务固定使用 调用开始时的 storage_path，同步通知中的路径改写不会改变事务目标；同步清空、 移除、释放或重新加载导致交接失效时返回 ok=false、reason=enqueue_invalidated， 并补偿保存当前队列状态。
+校验并捕获有界的纯数据信封，身份分配在队列持有的副本上完成。内存入队和可靠入队使用相同的数据契约。 require_persistence 为 true 时先完成磁盘检查点，保存失败则回滚。同步通知撤销交接时返回 enqueue_invalidated。
 
 参数：
 
@@ -573,7 +577,7 @@ func get_failed_requests() -> Array[GFRequestEnvelope]:
 func save_queue() -> Error:
 ```
 
-以同目录临时文件校验、旧文件备份和原子替换保存队列到 storage_path。 不可无损编码的值图返回 ERR_INVALID_DATA；超过 max_storage_bytes 返回 ERR_OUT_OF_MEMORY；两者都不会替换之前的有效事务。
+以同目录临时文件校验、旧文件备份和原子替换保存队列到 storage_path。 不可无损编码的值图返回 ERR_INVALID_DATA；超过 max_storage_bytes 返回 ERR_OUT_OF_MEMORY。事务文件如有其他格式版本，返回 ERR_FILE_UNRECOGNIZED 并保留原文件。
 
 返回：Godot 错误码。
 
@@ -588,7 +592,7 @@ func save_queue() -> Error:
 func load_queue() -> Error:
 ```
 
-从 storage_path 读取队列；正式文件缺失或损坏时会尝试有效临时文件与备份。 所有候选都受 max_storage_bytes 与不可关闭的原始输入上限限制；读取长度变化、 非规范 typed marker、解析或预算失败都不会替换当前内存状态。
+从 storage_path 读取队列；正式文件缺失或损坏时会尝试有效临时文件与备份。 所有候选都受 max_storage_bytes 与不可关闭的原始输入上限限制；读取长度变化、 非规范 typed marker、解析或预算失败都不会替换当前内存状态。任一事务文件使用其他版本时， 返回 ERR_FILE_UNRECOGNIZED，保留内存队列和磁盘上的全部候选。
 
 返回：Godot 错误码。
 

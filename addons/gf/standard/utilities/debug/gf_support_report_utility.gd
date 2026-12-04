@@ -61,6 +61,11 @@ enum RuntimeDetail {
 
 # --- 常量 ---
 
+## 读取项目接收方的同步回执。
+## [br]
+## @api private
+const _TRANSPORT_RECEIPT = preload("res://addons/gf/standard/utilities/io/gf_transport_receipt.gd")
+
 ## 场景节点统计默认最大深度。
 ## [br]
 ## @api public
@@ -829,7 +834,9 @@ func build_and_save_report(
 ## [br]
 ## @param report: 报告字典。
 ## [br]
-## @param transport: 受信同步提交回调，必须接受 report/options 两个 Dictionary 并直接返回 Variant；不得阻塞或 await。
+## @param transport: 受信同步提交回调，接收 report/options 两个 Dictionary，同步返回含布尔 ok 的回执。
+## [br]
+## @param grant: 项目授予指定传输回调接收支持报告的权限。
 ## [br]
 ## @param options: 提交选项。
 ## [br]
@@ -843,6 +850,7 @@ func build_and_save_report(
 func submit_report(
 	report: Dictionary,
 	transport: Callable,
+	grant: GFReportDeliveryGrant = null,
 	options: Dictionary = {}
 ) -> Dictionary:
 	var result: Dictionary = {
@@ -853,7 +861,16 @@ func submit_report(
 	}
 	if not transport.is_valid():
 		result["error"] = "Transport callback is invalid."
-		report_submitted.emit(result)
+		report_submitted.emit(result.duplicate(true))
+		return result
+
+	if grant == null or not grant.allows(
+		transport,
+		&"support_report",
+		GFVariantData.get_option_string(report, "report_id")
+	):
+		result["error"] = "delivery_not_authorized"
+		report_submitted.emit(result.duplicate(true))
 		return result
 
 	var raw_result: Variant = transport.call(
@@ -864,7 +881,7 @@ func submit_report(
 	result["submitted_at_unix"] = Time.get_unix_time_from_system()
 	if GFVariantData.get_option_bool(result, "ok"):
 		_reports_submitted_count += 1
-	report_submitted.emit(result)
+	report_submitted.emit(result.duplicate(true))
 	return result
 
 
@@ -1717,29 +1734,21 @@ func _path_component_is_link(path: String) -> bool:
 	return directory.is_link(component_name)
 
 
-## 规范化含 ok 字段的字典结果；其他返回值包装为成功结果的 value。
+## 提取同步交付回执。缺少布尔 ok 时按协议错误处理。
 ## [br]
 ## @api private
 ## [br]
 func _normalize_submit_result(raw_result: Variant) -> Dictionary:
-	if raw_result is Dictionary:
-		var data: Dictionary = GFVariantData.as_dictionary(raw_result)
-		if data.has("ok"):
-			return {
-				"ok": GFVariantData.get_option_bool(data, "ok"),
-				"value": GFVariantData.get_option_value(
-					data,
-					"value",
-					GFVariantData.get_option_value(data, "data")
-				),
-				"error": GFVariantData.get_option_string(data, "error"),
-				"metadata": _get_dictionary_option(data, "metadata"),
-			}
+	var receipt: Dictionary = _TRANSPORT_RECEIPT.read(raw_result)
 	return {
-		"ok": true,
-		"value": raw_result,
-		"error": "",
-		"metadata": {},
+		"ok": receipt["ok"],
+		"value": GFVariantData.get_option_value(
+			receipt,
+			"value",
+			GFVariantData.get_option_value(receipt, "data")
+		),
+		"error": GFVariantData.get_option_string(receipt, "error"),
+		"metadata": _get_dictionary_option(receipt, "metadata"),
 	}
 
 

@@ -2,13 +2,13 @@
 
 ActionQueue 扩展负责表现动作的排队、并行、取消和横切拦截。它把“规则已经结算完成”和“表现仍在播放”分开，避免动画等待、音效播放、UI 过渡和粒子生命周期反向污染战斗、回合、剧情或教程系统。
 
-动作可以继承 `GFVisualAction`，也可以实现动作协议方法，例如 `execute()`、`can_execute()`、`cancel()` 和 `should_wait_for_result()`。
+动作可以继承 `GFVisualAction`，也可以实现动作协议方法，其 `execute()` 每次都交付可查询的 `GFActionExecution`。
 
 ## 阅读入口
 
 - [双页与组件动效](ui-motion.md)支持页面独立进出、局部时间点、遮罩揭示与项目自定义效果。
 
-- [视觉动作与入队](visual-actions/index.md)：`GFActionQueueSystem`、`GFVisualActionGroup`、自定义动作和 fire-and-forget。
+- [视觉动作与入队](visual-actions/index.md)：`GFActionQueueSystem`、`GFVisualActionGroup`、自定义动作和 启动后继续。
 - [命名队列与生命周期](queue-streams.md)：多条表现流、节点绑定队列、清空、跳过和运行时控制。
 - [拦截器与动作工厂](interceptors-actions/index.md)：`GFActionInterceptor`、内置动作、`GFAction` 工厂和等待语义。
 - [配置化 Tween 动作](tween-config.md)：步骤校验、曲线、运行时定位与往返、同属性替换和 Inspector 预览。

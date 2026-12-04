@@ -133,7 +133,7 @@
         "Register the exact GFAnalyticsEventSchema before producers call track_versioned, and treat missing or invalid versions as rejected events.",
         "Add a new explicit schema version for contract changes; do not silently migrate, reinterpret, or select the latest version.",
         "Create a dedicated GFRequestOutboxUtility with its own storage path, retention, replay filter, transport callback, and account or consent lifecycle.",
-        "Configure GFAnalyticsOutboxAdapter and attach enqueue_payload as the analytics transport callback; this adapter accepts a batch only after enqueue_with_report reports durable persistence.",
+        "Configure GFAnalyticsOutboxAdapter and attach enqueue_payload as the analytics transport callback; this adapter accepts a batch only after enqueue reports durable persistence.",
         "Treat delivery as at-least-once, forward the stable idempotency key, and require the server to validate schema, identity, authorization, size, and duplicates.",
         "Test invalid properties, unknown versions, persistence failure, restart recovery, duplicate delivery, account changes, consent withdrawal, and expired authentication."
       ],
@@ -731,7 +731,7 @@
         },
         {
           "class_name": "GFRequestOutboxUtility",
-          "members": ["enqueue_with_report"]
+          "members": ["enqueue"]
         }
       ],
       "steps": [

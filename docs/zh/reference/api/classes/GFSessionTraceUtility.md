@@ -56,7 +56,7 @@
 | 方法 | [`unregister_snapshot_provider`](#member-gfsessiontraceutility-methods-unregister_snapshot_provider) | `func unregister_snapshot_provider(provider_id: StringName) -> bool:` |
 | 方法 | [`capture_snapshot_provider`](#member-gfsessiontraceutility-methods-capture_snapshot_provider) | `func capture_snapshot_provider(provider_id: StringName, options: Dictionary = {}) -> Dictionary:` |
 | 方法 | [`get_snapshot_provider_catalog`](#member-gfsessiontraceutility-methods-get_snapshot_provider_catalog) | `func get_snapshot_provider_catalog() -> Dictionary:` |
-| 方法 | [`configure_journal_sink`](#member-gfsessiontraceutility-methods-configure_journal_sink) | `func configure_journal_sink(sink: GFLogSink, options: Dictionary = {}) -> bool:` |
+| 方法 | [`configure_journal_sink`](#member-gfsessiontraceutility-methods-configure_journal_sink) | `func configure_journal_sink( sink: GFLogSink, grant: GFReportDeliveryGrant = null, options: Dictionary = {} ) -> bool:` |
 | 方法 | [`flush_journal`](#member-gfsessiontraceutility-methods-flush_journal) | `func flush_journal() -> void:` |
 | 方法 | [`clear_journal_sink`](#member-gfsessiontraceutility-methods-clear_journal_sink) | `func clear_journal_sink(shutdown: bool = false) -> void:` |
 | 方法 | [`get_events`](#member-gfsessiontraceutility-methods-get_events) | `func get_events(limit: int = 0, filters: Dictionary = {}) -> Array[Dictionary]:` |
@@ -825,7 +825,7 @@ func get_snapshot_provider_catalog() -> Dictionary:
 - 首次版本：`10.0.0`
 
 ```gdscript
-func configure_journal_sink(sink: GFLogSink, options: Dictionary = {}) -> bool:
+func configure_journal_sink( sink: GFLogSink, grant: GFReportDeliveryGrant = null, options: Dictionary = {} ) -> bool:
 ```
 
 配置可选 journal sink。GF 不会默认创建文件或上传边界。 当前 redaction_profile 必须不弱于 sink 声明的输出 profile；运行期若被改弱，后续 journal 事件会 fail closed。 若使用专用 GFJsonLineLogSink，可通过 options.initialize 与 shutdown_on_dispose 让当前工具拥有其生命周期。
@@ -835,6 +835,7 @@ func configure_journal_sink(sink: GFLogSink, options: Dictionary = {}) -> bool:
 | 名称 | 说明 |
 |---|---|
 | `sink` | 接收已脱敏事件的 sink；传入 null 表示清除。 |
+| `grant` | 项目授予此 sink.write 接收 session_trace 的权限，清除时可省略。 |
 | `options` | journal 生命周期选项。 |
 
 返回：sink 的输出 profile 与当前轨迹 profile 兼容且配置成功，或已成功清除时返回 true。
@@ -873,7 +874,7 @@ func clear_journal_sink(shutdown: bool = false) -> void:
 
 | 名称 | 说明 |
 |---|---|
-| `shutdown` | 是否调用 sink.shutdown()。 |
+| `shutdown` | 是否排空已获授权的记录并释放接收器资源。 |
 
 <a id="member-gfsessiontraceutility-methods-get_events"></a>
 

@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFSummaryCatalog" path="addons/gf/standard/utilities/storage/gf_summary_catalog.gd" module="standard" extends="RefCounted" classDigest="56d9022941400510b119a3d66f24f94f8c174bd8fa3d63a18ef152b5e93dc1cf">
+	<description>GFSummaryCatalog: 在独立命名的记录上枚举、投影和缓存有界摘要。
+每个实例绑定一组来源和投影回调，所有目录调用在同一拥有线程上执行。回调可以挂起。
+新刷新使旧刷新失效，已经发出的来源操作可以结束，只有最新的完整结果会替换已发布快照。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">runtime_service</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants />
+	<properties />
+	<methods>
+		<member kind="method" name="create">
+			<signature>static func create( enumerate_keys: Callable, read_summary: Callable, max_rows: int = 256, max_summary_bytes: int = 1048576 ) -&gt; GFSummaryCatalog:</signature>
+			<description>为固定来源和投影创建目录。项目可以使用存储查询、普通文件或内存记录。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">enumerate_keys: 接受 GFSummaryCatalogListing 并返回 Error 的回调。成功空集合返回 OK。</tag>
+				<tag name="param">read_summary: 接受 key: String、remaining_bytes: int，返回成功摘要、非 OK 的 Error 或 null 表示预算不足。可在同一拥有线程恢复异步读取。</tag>
+				<tag name="param">max_rows: 每次刷新最多保留的记录数，必须为正整数。</tag>
+				<tag name="param">max_summary_bytes: 每次刷新最多保留的摘要载荷总字节数，必须为正整数。</tag>
+				<tag name="return">配置有效时返回新目录，否则返回 null。</tag>
+				<tag name="schema">read_summary: 成功返回含 summary: PackedByteArray 与可选 revision: String 的 Dictionary。revision 应来自实际读到的内容。编码和内容校验由项目决定。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="refresh">
+			<signature>func refresh() -&gt; Dictionary:</signature>
+			<description>刷新摘要，按照枚举顺序串行读取。相同的非空已核验版本复用缓存。
+即使来源为空或不完整，也区分枚举成功、失败和被更新的刷新替代。打开条目时项目仍应重读正文。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">当前调用的独立结果，来源可能挂起时调用方应 await。</tag>
+				<tag name="schema">return: Dictionary，含 status: String、error: int、summary_bytes: int、rows: Array[Dictionary]。status 为 complete、incomplete、failed、cancelled。行含 key: String、status: String (checked/cached/unreadable)、summary: PackedByteArray、revision: String、error: int。只有 complete 发布。failed 和 cancelled 的行为空。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="cancel_refresh">
+			<signature>func cancel_refresh() -&gt; bool:</signature>
+			<description>使活动刷新失效并释放暂存行。已经开始的来源读取在完成时收到 cancelled 结果。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">有刷新被取消时返回 true。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_snapshot">
+			<signature>func get_snapshot() -&gt; Dictionary:</signature>
+			<description>取得最近完整刷新发布的独立快照。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">首次发布前为 unavailable，成功发布空集合也会返回 complete。</tag>
+				<tag name="schema">return: Dictionary，含 status: String、error: int、summary_bytes: int 与 rows: Array[Dictionary]。行结构与 refresh 相同。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

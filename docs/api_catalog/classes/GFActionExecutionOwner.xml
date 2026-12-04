@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFActionExecutionOwner" path="addons/gf/extensions/action_queue/core/gf_action_execution_owner.gd" module="extensions/action_queue" extends="RefCounted" classDigest="9683cd39a40d96c21a12677bb6d332a88a18dd6f1654b0290980817971a5178d">
+	<description>保管启动后继续运行的表现动作，由项目在场景或所属服务结束时请求清理。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">runtime_service</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals>
+		<member kind="signal" name="execution_settled">
+			<signature>signal execution_settled(execution: GFActionExecution)</signature>
+			<description>所持有的异步执行已结算。项目可读取成功、失败或取消原因。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">execution: 已从所有者的待处理集合移出的本次执行。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</signals>
+	<enums />
+	<constants />
+	<properties />
+	<methods>
+		<member kind="method" name="adopt">
+			<signature>func adopt(execution: GFActionExecution) -&gt; bool:</signature>
+			<description>接管一个可查询的执行，结算后自动释放。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">execution: 需要接管的本次执行。</tag>
+				<tag name="return">所有者已接管或执行已经结束时返回 true。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="close">
+			<signature>func close(reason: StringName = &amp;"owner_closed") -&gt; void:</signature>
+			<description>请求停止所有由本作用域持有的执行，并关闭作用域。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">reason: 发送给每个执行的取消原因。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_pending_count">
+			<signature>func get_pending_count() -&gt; int:</signature>
+			<description>查询仍由本作用域持有的执行数量。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">尚未结算的执行数。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

@@ -47,8 +47,6 @@ enum Shape {
 	CIRCLE,
 	## 扇形范围。
 	SECTOR,
-	## 单体目标。
-	SINGLE,
 }
 ```
 

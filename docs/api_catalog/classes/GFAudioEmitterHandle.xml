@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFAudioEmitterHandle" path="addons/gf/standard/utilities/audio/gf_audio_emitter_handle.gd" module="standard" extends="RefCounted" classDigest="8ceeebf9a5c8494e714f4c09cab54b224b8b8be14c86a5d0ccd491d7547cc91d">
+<class name="GFAudioEmitterHandle" path="addons/gf/standard/utilities/audio/gf_audio_emitter_handle.gd" module="standard" extends="RefCounted" classDigest="260196a30249cc48c7192fefc6b01d5d83f9722d1188bb10cfa83d9ce2c508d5">
 	<description>GFAudioEmitterHandle: 一次音频播放的轻量控制句柄。
-句柄只包装底层 AudioStreamPlayer 节点的通用生命周期和播放属性，
-不规定音频事件、混音策略或业务含义。</description>
+可查询本次播放的启动错误、控制播放器属性，并在播放停止时接收通知。</description>
 	<tags>
 		<tag name="api">public</tag>
 		<tag name="category">runtime_handle</tag>
@@ -101,6 +100,24 @@
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">已请求停止时返回 true。</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_start_error">
+			<signature>func get_start_error() -&gt; StringName:</signature>
+			<description>查询播放提供方为本次启动报告的失败原因。普通 SFX 的区域拒绝或资源加载失败会记录在此。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">已报告的原因，尚无错误报告时为空。异步加载可在返回句柄后报告失败。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="reject_start">
+			<signature>func reject_start(reason: StringName) -&gt; void:</signature>
+			<description>由播放提供方在启动失败时记录原因，终结句柄并通知观察者。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">reason: 本次启动失败的原因，空标识使用 playback_rejected。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="is_terminal">

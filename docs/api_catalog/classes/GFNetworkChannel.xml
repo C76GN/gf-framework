@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFNetworkChannel" path="addons/gf/extensions/network/session/gf_network_channel.gd" module="extensions/network" extends="Resource" classDigest="02b3840056dff7097fad442e23fffe3cf9aa214918a38d569d281c05a1f20ba7">
+<class name="GFNetworkChannel" path="addons/gf/extensions/network/session/gf_network_channel.gd" module="extensions/network" extends="Resource" classDigest="ae8c3048cb287613437d395f43e41d8ef573ad7b697a6b9e7285c90fb167845b">
 	<description>GFNetworkChannel: 网络发送通道描述。
 描述一类消息的传输偏好，例如通道编号、可靠性和包体上限。</description>
 	<tags>
@@ -32,11 +32,12 @@
 				<tag name="api">public</tag>
 			</tags>
 		</member>
-		<member kind="property" name="reliable" decorators="@export">
-			<signature>var reliable: bool = true</signature>
-			<description>默认是否可靠传输。</description>
+		<member kind="property" name="transfer_mode" decorators="@export_enum(&quot;后端默认:-1&quot;, &quot;不可靠:0&quot;, &quot;有序不可靠:1&quot;, &quot;可靠:2&quot;)">
+			<signature>var transfer_mode: int = -1</signature>
+			<description>通道发送模式。默认继承后端，单次发送可以覆盖。</description>
 			<tags>
 				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="property" name="max_packet_size" decorators="@export">
@@ -71,8 +72,9 @@
 				<tag name="api">public</tag>
 				<tag name="param">overrides: 项目层额外发送选项。</tag>
 				<tag name="return">后端选项字典。</tag>
-				<tag name="schema">overrides: Dictionary，项目层发送选项；channel 和 reliable 缺失时由通道默认值补齐。</tag>
-				<tag name="schema">return: Dictionary，后端发送选项，至少包含 channel 和 reliable。</tag>
+				<tag name="schema">overrides: Dictionary，项目显式提供的选项优先于通道配置。</tag>
+				<tag name="schema">return: Dictionary，必含 channel。调用方或通道显式指定传输模式时包含 transfer_mode，省略时继承后端配置。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="describe">
@@ -81,7 +83,8 @@
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">描述字典。</tag>
-				<tag name="schema">return: Dictionary，包含 channel_id、display_name、transfer_channel、reliable、max_packet_size、metadata。</tag>
+				<tag name="schema">return: Dictionary，包含 channel_id、display_name、transfer_channel、transfer_mode、max_packet_size、metadata。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 	</methods>

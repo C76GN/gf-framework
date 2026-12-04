@@ -1,8 +1,61 @@
 # 验证配置化 Tween 的播放控制与原生 Tween 末态一致。
 extends GutTest
 
+var _runs: Dictionary[GFConfiguredTweenAction, GFActionExecution] = {}
+
 
 # --- 公共方法 ---
+
+func test_configured_tween_preserves_cancellation_kind_and_reason() -> void:
+	var target: Node2D = _make_target()
+	for config: GFTweenActionConfig in [GFTweenActionConfig.new(), _make_controlled_config()]:
+		_add_step(
+			config,
+			^"position:x",
+			10.0
+		)
+		var action: GFConfiguredTweenAction = GFConfiguredTweenAction.new(target, config)
+		for reason: StringName in [
+			&"owner_closed",
+			&"timeout",
+			&"invalid_playback",
+		]:
+			var execution: GFActionExecution = action.execute()
+			assert_true(execution.is_pending())
+			execution.request_cancel(reason)
+			assert_true(execution.is_cancelled())
+			assert_eq(
+				execution.get_cancel_reason(),
+				reason
+			)
+
+
+func test_move_finish_setter_can_start_a_new_execution() -> void:
+	var target: RestartingMoveTarget = add_child_autofree(RestartingMoveTarget.new())
+	var action: GFMoveTweenAction = GFMoveTweenAction.new(
+		target,
+		1.0,
+		1.0,
+		^"value"
+	)
+	var first: GFActionExecution = action.execute()
+	var starts: Array[GFActionExecution] = []
+	target.on_finish = func() -> void:
+		action.target_position = 5.0
+		starts.append(action.execute())
+	first.request_finish()
+	assert_true(first.is_completed())
+	assert_eq(
+		starts.size(),
+		1
+	)
+	if not starts.is_empty():
+		assert_true(starts[0].is_pending())
+		assert_false(starts[0].has_stopped_writing())
+		action.finish()
+		assert_true(starts[0].is_successful())
+		assert_eq(target.value, 5.0)
+
 
 func test_finish_relative_step_uses_run_start_instead_of_partial_value() -> void:
 	var target: Node2D = _make_target()
@@ -246,8 +299,8 @@ func test_finish_skips_pending_markers_and_completes_exactly_once() -> void:
 		0
 	)
 	assert_signal_emit_count(
-		action,
-		"_action_completed",
+		_runs[action],
+		"completed",
 		1
 	)
 	assert_almost_eq(
@@ -289,7 +342,7 @@ func test_finish_setter_restart_keeps_new_tween_and_stops_old_terminal_writes() 
 	var _advanced_original: bool = original.custom_step(0.5)
 	target.on_terminal = func() -> void:
 		action.config = replacement_config
-		var _result: Variant = action.execute()
+		var _result: GFActionExecution = _capture_run(action)
 		action.pause()
 
 	action.finish()
@@ -357,8 +410,8 @@ func test_finish_called_from_native_property_setter_settles_once_after_callback(
 		0.0001
 	)
 	assert_signal_emit_count(
-		action,
-		"_action_completed",
+		_runs[action],
+		"completed",
 		1
 	)
 	assert_false(tween.is_valid())
@@ -402,7 +455,7 @@ func test_finish_parallel_setter_restart_blocks_remaining_native_tweeners() -> v
 	)
 	target.on_terminal = func() -> void:
 		action.config = replacement_config
-		var _result: Variant = action.execute()
+		var _result: GFActionExecution = _capture_run(action)
 		action.pause()
 
 	action.finish()
@@ -515,8 +568,8 @@ func test_seek_pauses_without_markers_or_completion_even_at_endpoint() -> void:
 		0
 	)
 	assert_signal_emit_count(
-		action,
-		"_action_completed",
+		_runs[action],
+		"completed",
 		0
 	)
 
@@ -528,8 +581,8 @@ func test_seek_pauses_without_markers_or_completion_even_at_endpoint() -> void:
 		0
 	)
 	assert_signal_emit_count(
-		action,
-		"_action_completed",
+		_runs[action],
+		"completed",
 		1
 	)
 	_assert_controls_unavailable(action)
@@ -573,8 +626,8 @@ func test_reverse_progress_and_finish_use_the_start_boundary() -> void:
 		0.0001
 	)
 	assert_signal_emit_count(
-		action,
-		"_action_completed",
+		_runs[action],
+		"completed",
 		1
 	)
 	_assert_controls_unavailable(action)
@@ -596,8 +649,8 @@ func test_tiny_controlled_duration_remains_active_and_seekable() -> void:
 		return
 	assert_true(action.can_control_playback())
 	assert_signal_emit_count(
-		action,
-		"_action_completed",
+		_runs[action],
+		"completed",
 		0
 	)
 	assert_almost_eq(
@@ -619,8 +672,8 @@ func test_tiny_controlled_duration_remains_active_and_seekable() -> void:
 		0.000000000001
 	)
 	assert_signal_emit_count(
-		action,
-		"_action_completed",
+		_runs[action],
+		"completed",
 		0
 	)
 	action.finish()
@@ -630,8 +683,8 @@ func test_tiny_controlled_duration_remains_active_and_seekable() -> void:
 		0.0001
 	)
 	assert_signal_emit_count(
-		action,
-		"_action_completed",
+		_runs[action],
+		"completed",
 		1
 	)
 
@@ -956,9 +1009,9 @@ func test_scope_rejects_empty_replacement_without_stopping_current_run() -> void
 	)
 	rejected.replacement_scope = scope
 
-	var result: Variant = rejected.execute()
+	var result: GFActionExecution = _capture_run(rejected)
 
-	assert_true(result == null)
+	assert_true((result.is_failed() or result.is_cancelled()))
 	assert_true(current.can_control_playback())
 	assert_almost_eq(
 		current.get_time_seconds(),
@@ -999,9 +1052,9 @@ func test_scope_rejects_unbounded_replacement_before_retiring_current_run() -> v
 	var rejected: GFConfiguredTweenAction = GFConfiguredTweenAction.new(target, invalid_config)
 	rejected.replacement_scope = scope
 
-	var result: Variant = rejected.execute()
+	var result: GFActionExecution = _capture_run(rejected)
 
-	assert_true(result == null)
+	assert_true((result.is_failed() or result.is_cancelled()))
 	assert_push_warning_count(1)
 	assert_true(current.can_control_playback())
 	assert_true(current.seek(0.75))
@@ -1126,8 +1179,8 @@ func test_scope_dispose_stops_real_actions_without_restoring_captured_values() -
 		0.0001
 	)
 	assert_signal_emit_count(
-		action,
-		"_action_completed",
+		_runs[action],
+		"completed",
 		1
 	)
 	assert_eq(
@@ -1174,14 +1227,13 @@ func test_scope_later_claim_from_old_completion_wins_over_outer_replacement() ->
 	)
 	var later: GFConfiguredTweenAction = GFConfiguredTweenAction.new(target, later_config)
 	later.replacement_scope = scope
-	var _connected: Error = old_action.connect(
-		&"_action_completed",
-		func() -> void:
-			var _result: Variant = later.execute()
+	var _connected: Error = _runs[old_action].completed.connect(
+		func(_execution: GFAsyncCompletion) -> void:
+			var _result: GFActionExecution = _capture_run(later)
 			later.pause()
-	)
+	) as Error
 
-	var _outer_result: Variant = outer.execute()
+	var _outer_result: GFActionExecution = _capture_run(outer)
 
 	assert_true(later.can_control_playback())
 	_assert_controls_unavailable(outer)
@@ -1246,7 +1298,7 @@ func test_scope_takeover_from_setter_stops_remaining_old_root_writes() -> void:
 	)
 	replacement.replacement_scope = scope
 	target.on_terminal = func() -> void:
-		var _result: Variant = replacement.execute()
+		var _result: GFActionExecution = _capture_run(replacement)
 		replacement.pause()
 
 	assert_false(old_action.seek(1.0))
@@ -1294,8 +1346,8 @@ func test_scope_host_exit_releases_running_action_and_its_lease() -> void:
 		0
 	)
 	assert_signal_emit_count(
-		action,
-		"_action_completed",
+		_runs[action],
+		"completed",
 		1
 	)
 	_assert_controls_unavailable(action)
@@ -1471,11 +1523,11 @@ func test_cancel_in_pending_claim_completion_leaves_no_incoming_lease() -> void:
 	)
 	var incoming: GFConfiguredTweenAction = GFConfiguredTweenAction.new(target, incoming_config)
 	incoming.replacement_scope = scope
-	var _connected: Error = old_action.connect(&"_action_completed", incoming.cancel)
+	var _connected: Error = _runs[old_action].completed.connect(incoming.cancel.unbind(1)) as Error
 
-	var result: Variant = incoming.execute()
+	var result: GFActionExecution = _capture_run(incoming)
 
-	assert_true(result == null)
+	assert_true((result.is_failed() or result.is_cancelled()))
 	assert_eq(
 		scope.get_active_count(),
 		0
@@ -1522,15 +1574,14 @@ func test_host_exit_in_pending_claim_completion_rejects_without_creating_tween()
 		incoming_host
 	)
 	incoming.replacement_scope = scope
-	var _connected: Error = old_action.connect(
-		&"_action_completed",
-		func() -> void:
+	var _connected: Error = _runs[old_action].completed.connect(
+		func(_execution: GFAsyncCompletion) -> void:
 			remove_child(incoming_host)
-	)
+	) as Error
 
-	var result: Variant = incoming.execute()
+	var result: GFActionExecution = _capture_run(incoming)
 
-	assert_true(result == null)
+	assert_true((result.is_failed() or result.is_cancelled()))
 	assert_eq(
 		scope.get_active_count(),
 		0
@@ -1584,12 +1635,11 @@ func test_reentrant_cancel_completes_after_all_restores_without_overwriting_call
 		0.0001
 	)
 	var completion_states: Array[Vector2] = []
-	var _connected: Error = action.connect(
-		&"_action_completed",
-		func() -> void:
+	var _connected: Error = _runs[action].completed.connect(
+		func(_execution: GFAsyncCompletion) -> void:
 			completion_states.append(Vector2(target.first, target.second))
 			target.second = 99.0
-	)
+	) as Error
 	target.on_write = action.cancel
 
 	action.cancel()
@@ -1609,8 +1659,8 @@ func test_reentrant_cancel_completes_after_all_restores_without_overwriting_call
 		0.0001
 	)
 	assert_signal_emit_count(
-		action,
-		"_action_completed",
+		_runs[action],
+		"completed",
 		1
 	)
 	_assert_controls_unavailable(action)
@@ -1640,17 +1690,16 @@ func test_same_incoming_restart_during_pending_claim_preserves_new_run() -> void
 	var incoming: GFConfiguredTweenAction = GFConfiguredTweenAction.new(target, incoming_config)
 	incoming.replacement_scope = scope
 	var nested_results: Array[bool] = []
-	var _connected: Error = old_action.connect(
-		&"_action_completed",
-		func() -> void:
-			var nested_result: Variant = incoming.execute()
-			nested_results.append(nested_result is Signal)
+	var _connected: Error = _runs[old_action].completed.connect(
+		func(_execution: GFAsyncCompletion) -> void:
+			var nested_result: GFActionExecution = _capture_run(incoming)
+			nested_results.append(nested_result.is_pending())
 			incoming.pause()
-	)
+	) as Error
 
-	var outer_result: Variant = incoming.execute()
+	var outer_result: GFActionExecution = _capture_run(incoming)
 
-	assert_true(outer_result == null)
+	assert_true((outer_result.is_failed() or outer_result.is_cancelled()))
 	assert_eq(
 		nested_results,
 		[true]
@@ -1701,8 +1750,8 @@ func test_native_finish_over_expansion_budget_stops_at_current_value_and_complet
 		0.0001
 	)
 	assert_signal_emit_count(
-		action,
-		"_action_completed",
+		_runs[action],
+		"completed",
 		1
 	)
 	assert_false(tween.is_valid())
@@ -1765,9 +1814,16 @@ func _add_step(
 	step.transition_type = Tween.TRANS_LINEAR
 
 
+func _capture_run(action: GFConfiguredTweenAction) -> GFActionExecution:
+	var execution: GFActionExecution = action.execute()
+	_runs[action] = execution
+	watch_signals(execution)
+	return execution
+
+
 func _execute_paused(action: GFConfiguredTweenAction) -> Tween:
-	var result: Variant = action.execute()
-	assert_true(result is Signal)
+	var result: GFActionExecution = _capture_run(action)
+	assert_true(result.is_pending())
 	return _get_paused_tween(action)
 
 
@@ -1788,6 +1844,17 @@ func _get_active_tween(action: GFConfiguredTweenAction) -> Tween:
 
 
 # --- 内部类 ---
+
+class RestartingMoveTarget extends Node:
+	var on_finish: Callable
+	var value: float = 0.0:
+		set(next):
+			value = next
+			if on_finish.is_valid():
+				var callback: Callable = on_finish
+				on_finish = Callable()
+				callback.call()
+
 
 class ReentrantTweenTarget:
 	extends RefCounted

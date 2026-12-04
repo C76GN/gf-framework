@@ -246,7 +246,7 @@ func set_query( query_text: String, asset_ids: PackedStringArray = PackedStringA
 
 结构：
 
-- `sort_options`: Dictionary with optional sort_preset, band_width and include_unmatched.
+- `sort_options`: Dictionary with optional band_width and include_unmatched.
 - `return`: Dictionary with ok, changed, error, query_generation, query, and filter_count.
 
 <a id="member-gfassetbrowsermodel-methods-get_selected_asset_id"></a>

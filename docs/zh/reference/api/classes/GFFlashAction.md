@@ -19,7 +19,7 @@
 | 属性 | [`flash_color`](#member-gfflashaction-properties-flash_color) | `var flash_color: Color = Color.WHITE` |
 | 属性 | [`duration`](#member-gfflashaction-properties-duration) | `var duration: float:` |
 | 属性 | [`property_name`](#member-gfflashaction-properties-property_name) | `var property_name: NodePath = ^"modulate"` |
-| 方法 | [`execute`](#member-gfflashaction-methods-execute) | `func execute() -> Variant:` |
+| 方法 | [`execute`](#member-gfflashaction-methods-execute) | `func execute() -> GFActionExecution:` |
 | 方法 | [`cancel`](#member-gfflashaction-methods-cancel) | `func cancel() -> void:` |
 | 方法 | [`pause`](#member-gfflashaction-methods-pause) | `func pause() -> void:` |
 | 方法 | [`resume`](#member-gfflashaction-methods-resume) | `func resume() -> void:` |
@@ -84,18 +84,15 @@ var property_name: NodePath = ^"modulate"
 ### `execute`
 
 - API：`public`
+- 首次版本：`unreleased`
 
 ```gdscript
-func execute() -> Variant:
+func execute() -> GFActionExecution:
 ```
 
 执行闪色 Tween。
 
-返回：需要等待时返回内部完成 Signal；目标无效、属性无效或瞬时写入时返回 null。
-
-结构：
-
-- `return`: Variant，返回内部完成 Signal 或 null。
+返回：本次执行的独立句柄，启动失败时包含明确原因。
 
 <a id="member-gfflashaction-methods-cancel"></a>
 

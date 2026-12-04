@@ -229,7 +229,7 @@ static func score_candidate(
 ## [br]
 ## @param options: 可选项；include_unmatched 默认为 false，limit 小于等于 0 表示不限制，case_sensitive 默认为 false。
 ## [br]
-## @schema options: Dictionary，支持 fields、require_all_tokens、case_sensitive、duplicate_candidate、include_unmatched、limit、sort_preset（默认 relevance，可选 name_browse）及正有限 band_width。命中优先，分档内按名称和原始索引排序。
+## @schema options: Dictionary，支持 fields、require_all_tokens、case_sensitive、duplicate_candidate、include_unmatched、limit、band_width（有限正数分档，0 或省略时精确排序）。命中优先，分档内按名称和原始索引排序。
 ## [br]
 ## @return 排序后的匹配报告数组。
 ## [br]
@@ -283,7 +283,7 @@ static func rank_candidates(
 ## [br]
 ## @param options: 与 rank_candidates 相同的评分选项。
 ## [br]
-## @schema options: Dictionary with optional fields, require_all_tokens, case_sensitive, duplicate_candidate, sort_preset, band_width and include_unmatched.
+## @schema options: Dictionary with optional fields, require_all_tokens, case_sensitive, duplicate_candidate, band_width and include_unmatched.
 ## [br]
 ## @return 本次查询独占的上下文；调用方不得在评分中修改它。
 ## [br]
@@ -339,7 +339,7 @@ static func score_ranking_candidate(
 ## [br]
 ## @param options: 与 rank_candidates 相同的排序选项。
 ## [br]
-## @schema options: Dictionary with optional sort_preset and band_width.
+## @schema options: Dictionary with optional band_width.
 ## [br]
 ## @return 左侧应排在右侧之前时为 true。
 static func is_ranked_report_before(
@@ -374,7 +374,7 @@ static func is_ranked_report_before(
 ## [br]
 ## @param options: 与 rank_candidates 相同的排序选项。
 ## [br]
-## @schema options: Dictionary with optional sort_preset and band_width.
+## @schema options: Dictionary with optional band_width.
 static func sort_ranking_reports(reports: Array[Dictionary], options: Dictionary = {}) -> void:
 	var width: float = _ranking_width(options)
 	var scores: PackedFloat64Array = PackedFloat64Array()
@@ -417,16 +417,15 @@ static func sort_ranking_reports(reports: Array[Dictionary], options: Dictionary
 ## [br]
 ## @param options: 调用方提供的排序选项。
 ## [br]
-## @schema options: Dictionary with optional sort_preset, band_width and include_unmatched.
+## @schema options: Dictionary with optional band_width and include_unmatched.
 ## [br]
 ## @return 默认行为以空配置表示，仅保存影响排序或展示范围的选项。
 ## [br]
-## @schema return: Dictionary with optional sort_preset: String, band_width: float and include_unmatched: bool.
+## @schema return: Dictionary with optional band_width: float and include_unmatched: bool.
 static func normalize_ranking_options(options: Dictionary) -> Dictionary:
 	var result: Dictionary = {}
 	var width: float = _ranking_width(options)
 	if width > 0.0:
-		result["sort_preset"] = "name_browse"
 		result["band_width"] = width
 	if GFVariantData.get_option_bool(options, "include_unmatched"):
 		result["include_unmatched"] = true
@@ -942,14 +941,17 @@ static func _collect_tokens_in_query_order(tokens: PackedStringArray, matched_lo
 ## [br]
 ## @api private
 static func _ranking_width(options: Dictionary) -> float:
-	if GFVariantData.get_option_string(options, "sort_preset") != "name_browse":
-		return 0.0
-	var value: Variant = GFVariantData.get_option_value(options, "band_width")
+	var value: Variant = GFVariantData.get_option_value(
+		options,
+		"band_width",
+		0.0
+	)
 	if value is float or value is int:
-		var width: float = GFVariantData.to_float(value, -1.0)
-		if is_finite(width) and width > 0.0:
+		var width: float = GFVariantData.to_float(value)
+		if is_finite(width) and width >= 0.0:
 			return width
-	return NAME_BROWSE_BAND_WIDTH
+	push_warning("[GFTextSearchScorer][text_search_scorer.invalid_band_width] band_width requires a finite non-negative number.")
+	return 0.0
 
 
 ## 命中分数为有限非负数；未命中或损坏报告采用负哨兵，统一放在最后并按名称排序。

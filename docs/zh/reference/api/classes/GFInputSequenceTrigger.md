@@ -15,7 +15,6 @@
 
 | 类型 | 名称 | 签名 |
 |---|---|---|
-| 属性 | [`required_action_ids`](#member-gfinputsequencetrigger-properties-required_action_ids) | `var required_action_ids: Array[StringName] = []` |
 | 属性 | [`branches`](#member-gfinputsequencetrigger-properties-branches) | `var branches: Array[GFInputSequenceBranch] = []` |
 | 属性 | [`max_gap_seconds`](#member-gfinputsequencetrigger-properties-max_gap_seconds) | `var max_gap_seconds: float = 0.4:` |
 | 属性 | [`player_scoped`](#member-gfinputsequencetrigger-properties-player_scoped) | `var player_scoped: bool = true` |
@@ -25,35 +24,19 @@
 
 ## 属性
 
-<a id="member-gfinputsequencetrigger-properties-required_action_ids"></a>
-
-### `required_action_ids`
-
-- API：`public`
-
-```gdscript
-@export
-var required_action_ids: Array[StringName] = []
-```
-
-当前动作触发前必须依次开始的动作列表。
-
-结构：
-
-- `required_action_ids`: Array[StringName] of action ids that must start in order before this trigger can fire.
-
 <a id="member-gfinputsequencetrigger-properties-branches"></a>
 
 ### `branches`
 
 - API：`public`
+- 首次版本：`unreleased`
 
 ```gdscript
 @export
 var branches: Array[GFInputSequenceBranch] = []
 ```
 
-可选输入序列分支。非空时优先使用分支配置，required_action_ids 保持兼容旧资源。
+可替代的完整按键序列。留空表示无需前置按键，填写的分支必须包含有效步骤。
 
 <a id="member-gfinputsequencetrigger-properties-max_gap_seconds"></a>
 

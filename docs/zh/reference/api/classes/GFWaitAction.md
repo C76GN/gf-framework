@@ -15,32 +15,17 @@
 
 | 类型 | 名称 | 签名 |
 |---|---|---|
-| 信号 | [`wait_completed`](#member-gfwaitaction-signals-wait_completed) | `signal wait_completed` |
 | 属性 | [`seconds`](#member-gfwaitaction-properties-seconds) | `var seconds: float:` |
 | 属性 | [`host_node`](#member-gfwaitaction-properties-host_node) | `var host_node: Node` |
 | 属性 | [`process_always`](#member-gfwaitaction-properties-process_always) | `var process_always: bool = true` |
 | 属性 | [`process_in_physics`](#member-gfwaitaction-properties-process_in_physics) | `var process_in_physics: bool = false` |
 | 属性 | [`ignore_time_scale`](#member-gfwaitaction-properties-ignore_time_scale) | `var ignore_time_scale: bool = false` |
-| 方法 | [`execute`](#member-gfwaitaction-methods-execute) | `func execute() -> Variant:` |
+| 方法 | [`execute`](#member-gfwaitaction-methods-execute) | `func execute() -> GFActionExecution:` |
 | 方法 | [`cancel`](#member-gfwaitaction-methods-cancel) | `func cancel() -> void:` |
 | 方法 | [`pause`](#member-gfwaitaction-methods-pause) | `func pause() -> void:` |
 | 方法 | [`resume`](#member-gfwaitaction-methods-resume) | `func resume() -> void:` |
 | 方法 | [`finish`](#member-gfwaitaction-methods-finish) | `func finish() -> void:` |
 | 方法 | [`get_wait_guard_node`](#member-gfwaitaction-methods-get_wait_guard_node) | `func get_wait_guard_node() -> Node:` |
-
-## 信号
-
-<a id="member-gfwaitaction-signals-wait_completed"></a>
-
-### `wait_completed`
-
-- API：`public`
-
-```gdscript
-signal wait_completed
-```
-
-等待完成时发出。取消后的旧计时器不会触发该信号。
 
 ## 属性
 
@@ -112,18 +97,15 @@ var ignore_time_scale: bool = false
 ### `execute`
 
 - API：`public`
+- 首次版本：`unreleased`
 
 ```gdscript
-func execute() -> Variant:
+func execute() -> GFActionExecution:
 ```
 
 启动等待计时器。
 
-返回：需要等待时返回 wait_completed Signal；无需等待或无法获取 SceneTree 时返回 null。
-
-结构：
-
-- `return`: Variant，返回 wait_completed Signal 或 null。
+返回：本次执行的独立句柄，启动失败时包含明确原因。
 
 <a id="member-gfwaitaction-methods-cancel"></a>
 
@@ -168,12 +150,13 @@ func resume() -> void:
 ### `finish`
 
 - API：`public`
+- 首次版本：`2.1.0`
 
 ```gdscript
 func finish() -> void:
 ```
 
-立即完成当前等待并发出 wait_completed。
+将本次等待的执行句柄结算为成功。
 
 <a id="member-gfwaitaction-methods-get_wait_guard_node"></a>
 

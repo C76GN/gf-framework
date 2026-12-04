@@ -56,12 +56,13 @@ var max_gap_seconds: float = -1.0:
 ### `is_valid_branch`
 
 - API：`public`
+- 首次版本：`unreleased`
 
 ```gdscript
 func is_valid_branch() -> bool:
 ```
 
-检查分支是否至少包含一个有效动作步骤。
+检查分支是否非空，且每一步都有动作标识。
 
 返回：有效返回 true。
 

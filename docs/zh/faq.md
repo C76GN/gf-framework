@@ -62,7 +62,7 @@ GF 不替代 Godot 的 `Control` 和 `CanvasLayer`。全局 `GFUIUtility` 默认
 
 旧 Auth 页面没有自动清理也是预期的层隔离语义。`hide_under` 只隐藏同一逻辑层的下方 Panel，`replace_route()` 也只替换目标 Route 所属的那一层。Login、Auth、GameHome 若是互斥全屏页面，应全部放在同一逻辑层并用 `replace_route()`；若项目有意把 GameHome 放到独立层，则在业务流程中先调用 `clear_layer(old_layer)`。框架不能在跨层打开时自动清 HUD，否则常驻血条、聊天侧栏、弹窗和背包等需要并行存在的 UI 也会被误删。
 
-面板选项中，`mode` 使用 `GFUIUtility.PanelMode.NORMAL` / `MODAL`；`modal = true` 是未显式传 `mode` 时的布尔简写；`metadata` 只是项目自定义数据，框架会复制和透传，但不会用它排序、清层或执行玩法逻辑。详见 [面板栈与可扩展层级](standard/utilities/runtime/settings-ui-scene/ui-stack-routing/ui-stack-modal/panel-stack.md) 和 [UI 路由与导航历史](standard/utilities/runtime/settings-ui-scene/ui-stack-routing/ui-router.md)。
+面板选项默认采用 `GFUIUtility.PanelMode.NORMAL`。模态面板显式传入 `{"mode": GFUIUtility.PanelMode.MODAL}`。`metadata` 只是项目自定义数据，框架会复制和透传，但不会用它排序、清层或执行玩法逻辑。详见 [面板栈与可扩展层级](standard/utilities/runtime/settings-ui-scene/ui-stack-routing/ui-stack-modal/panel-stack.md) 和 [UI 路由与导航历史](standard/utilities/runtime/settings-ui-scene/ui-stack-routing/ui-router.md)。
 
 ## `GFUIRouterUtility` 查询为 `null` 是接口被删除了吗？
 
@@ -127,4 +127,4 @@ var scene_snapshot: Dictionary = diagnostics.collect_scene_tree_snapshot(null, {
 })
 ```
 
-GF Workspace 的 Diagnostics 页面使用本地调试 profile，“复制快照”会保留路径，适合自己排查，不应未经检查直接粘贴到公开 Issue。对外前应使用 `GFReportValueCodec` 的 support/public/privacy profile 导出，或至少像上面一样让场景树采集开启 `redact_paths`；随后仍要人工检查节点名、group、日志和项目自定义诊断字段，因为这些业务文本可能包含账号、关卡代号或用户内容。只附最小复现场景、GF/Godot 版本、错误日志和受限快照，通常比复制整棵场景树更容易定位。详见 [快照与场景树诊断](standard/utilities/runtime/debug-observability/runtime-telemetry/build-diagnostics/diagnostics-commands/snapshot-scene.md)。
+GF Workspace 的 Diagnostics 页面使用本地调试 profile，“复制快照”会保留路径，适合自己排查，不应未经检查直接粘贴到公开 Issue。对外前应使用 `GFReportValueCodec` 的 support 或 privacy profile 导出，或至少像上面一样让场景树采集开启 `redact_paths`；随后仍要人工检查节点名、group、日志和项目自定义诊断字段，因为这些业务文本可能包含账号、关卡代号或用户内容。只附最小复现场景、GF/Godot 版本、错误日志和受限快照，通常比复制整棵场景树更容易定位。详见 [快照与场景树诊断](standard/utilities/runtime/debug-observability/runtime-telemetry/build-diagnostics/diagnostics-commands/snapshot-scene.md)。

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFShaderParameterUtility" path="addons/gf/standard/utilities/display/gf_shader_parameter_utility.gd" module="standard" extends="GFUtility" classDigest="484357506f5bdb87f79936f07849111aaf8f621f4d1039eb9ef817d529e408f7">
+<class name="GFShaderParameterUtility" path="addons/gf/standard/utilities/display/gf_shader_parameter_utility.gd" module="standard" extends="GFUtility" classDigest="6e51cfda1fbdc08e7d6740639fbdf64430c039e9cec7f07b1290d7f9468ca7a1">
 	<description>GFShaderParameterUtility: 通用 ShaderMaterial 参数应用工具。
 将 `GFShaderParameterProfile` 或参数字典写入 ShaderMaterial，也可以从持有
 `material` 属性的节点解析材质。它只处理参数存在性校验、共享材质复制和批量写入，
@@ -194,12 +194,12 @@
 		</member>
 		<member kind="method" name="has_global_parameter">
 			<signature>func has_global_parameter(parameter_name: StringName) -&gt; bool:</signature>
-			<description>检查当前会话是否已通过本工具注册指定 live 全局 shader 参数。</description>
+			<description>查询参数是否位于全局参数名称列表中。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="param">parameter_name: 全局 shader uniform 参数名。</tag>
-				<tag name="return">live 参数存在时返回 true。</tag>
-				<tag name="since">8.0.0</tag>
+				<tag name="param">parameter_name: 全局着色器参数名。</tag>
+				<tag name="return">已在项目声明或当前会话注册时返回 true。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="has_global_parameter_live">

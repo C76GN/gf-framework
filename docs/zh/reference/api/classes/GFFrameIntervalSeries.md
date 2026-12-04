@@ -110,7 +110,7 @@ static func summarize_archived( intervals_us: PackedInt64Array, boundaries: Pack
 
 结构：
 
-- `return`: Dictionary。成功字段见 summarize。失败含 ok=false 和 error。长度、边界标记或漏采总数无效为 invalid_archive，窗口或预算无效为 invalid_query，工作列分配失败为 allocation_failed，总微秒溢出为 duration_overflow。
+- `return`: Dictionary。成功字段见 summarize。另含输入列从零起、两端包含的最慢窗口行号（并列取最早） max_window_start_row、max_window_end_row，均为 int，无完整窗口时均为 null。失败含 ok=false 和 error。长度、标记或漏采总数无效为 invalid_archive，查询无效为 invalid_query，工作列分配失败为 allocation_failed，总微秒溢出为 duration_overflow。
 
 <a id="member-gfframeintervalseries-methods-record_interval_us"></a>
 

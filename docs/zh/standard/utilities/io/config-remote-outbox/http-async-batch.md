@@ -60,4 +60,8 @@ response.completed.connect(_on_request_completed)
 
 `GFHttpResponse` 统一表达 pending、completed、failed 和 cancelled，并保留状态码、headers、文本、原始 bytes、解析数据、错误和 metadata。`get_header()` / `get_header_values()` 按大小写不敏感匹配；`get_headers_dictionary()` 保留重复响应头顺序。
 
-`GFAsyncBatch` 可以聚合多个 `GFHttpResponse`、`GFAsyncCompletion` 或手动条目。它支持 `ALL`、`ANY` 和 `EACH`；新代码优先监听 `settled(report)` 或读取 `get_report()`，以区分成功、失败、取消、超时和完成顺序。`bind_cancel_token()` 绑定外部取消，`set_timeout()` 设置批处理自己的超时。
+`GFAsyncBatch.from_inputs({key: source}, policy)` 一次登记完整集合，支持 `GFHttpResponse` 和 `GFAsyncCompletion`。动态收集时，先用 `watch_response()`、`watch_completion()` 或 `add_item()` 登记，再调用 `seal()`。批次持有登记时的键，结束登记后固定本轮策略。即使第一个任务已命中缓存，也会按完整集合结算。空集合在 `ALL` 和 `EACH` 下成功，在 `ANY` 下失败。
+
+用 `await batch.wait()` 读取本轮报告，任务同步完成时也能直接取得结果。`settled(report)` 供需要通知的观察者订阅。`clear()` 可重新登记下一批，旧批次还有等待者时会收到原批次的 `cleared` 取消报告。`bind_cancel_token()` 绑定外部取消，`set_timeout()` 设置批次超时。
+
+通过 `watch_completion()` 观察生产者时，批处理向执行句柄发出 `request_cancel()`。整批可以先结束，终态报告中仍标为 `pending` 的条目表示生产者尚未确认。项目需要确认写入已停时，应保留并查询原执行句柄。终态监听者可以调用 `clear()` 并开启下一批，每轮恰好发布一次 `settled(report)`。`report.results` 按条目键保存该轮结果。

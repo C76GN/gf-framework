@@ -1,24 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFBatchedLogSink" path="addons/gf/standard/utilities/logging/gf_batched_log_sink.gd" module="standard" extends="GFLogSink" classDigest="45711a8219a375fa572ad87c68ef3b40ac9659436de7ff49b11e65b81a838f5c">
+<class name="GFBatchedLogSink" path="addons/gf/standard/utilities/logging/gf_batched_log_sink.gd" module="standard" extends="GFLogSink" classDigest="f3665b6c9ce1bf664979e6021e31f995852c4df9f7092794bbfb5701c0e08fd7">
 	<description>GFBatchedLogSink: 结构化日志批量转发 sink。
-该 sink 只负责清洗、缓冲和分批，把实际传输交给 sender_callback 或 batch_ready 信号。
+该 sink 只负责清洗、缓冲和分批，把获准发送的批次交给项目指定的接收方。
 它不绑定任何远端服务、HTTP 协议或业务字段。</description>
 	<tags>
 		<tag name="api">public</tag>
 		<tag name="category">runtime_service</tag>
 		<tag name="since">3.17.0</tag>
 	</tags>
-	<signals>
-		<member kind="signal" name="batch_ready">
-			<signature>signal batch_ready(batch: Array[Dictionary])</signature>
-			<description>批次准备好时发出。</description>
-			<tags>
-				<tag name="api">public</tag>
-				<tag name="param">batch: 日志批次数组。</tag>
-				<tag name="schema">batch: Array[Dictionary] of sanitized log entries.</tag>
-			</tags>
-		</member>
-	</signals>
+	<signals />
 	<enums />
 	<constants />
 	<properties>
@@ -58,17 +48,19 @@
 				<tag name="schema">metadata: Dictionary[String, Variant] copied into each outgoing payload.</tag>
 			</tags>
 		</member>
-		<member kind="property" name="sender_callback">
-			<signature>var sender_callback: Callable = Callable()</signature>
-			<description>项目提供的发送回调，签名为 func(payload: Dictionary) -&gt; Dictionary。</description>
-			<tags>
-				<tag name="api">public</tag>
-				<tag name="schema">sender_callback: Callable 接收包含 logs、metadata 和 dropped_count 的 Dictionary，并返回包含必需 ok: bool、可选 accepted: int 与 error: String 的 Dictionary；缺失或类型错误时 fail-closed。</tag>
-				<tag name="since">3.17.0</tag>
-			</tags>
-		</member>
 	</properties>
 	<methods>
+		<member kind="method" name="set_sender">
+			<signature>func set_sender(receiver: Callable, grant: GFReportDeliveryGrant) -&gt; void:</signature>
+			<description>将批次交给获准的接收方。更换接收方或授权时丢弃旧批次。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">receiver: 接收脱敏日志批次的项目回调。</tag>
+				<tag name="param">grant: 项目为接收方和 log_batch 用途签发的授权，null 关闭交付。</tag>
+				<tag name="schema">receiver: Callable(payload: Dictionary) 返回含 ok: bool 和可选 accepted: int 的字典。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
 		<member kind="method" name="get_report_redaction_profile">
 			<signature>func get_report_redaction_profile() -&gt; String:</signature>
 			<description>使用外发批量日志所需的 privacy 脱敏 profile。</description>
@@ -88,17 +80,19 @@
 			</tags>
 		</member>
 		<member kind="method" name="write">
-			<signature>func write(entry: Dictionary) -&gt; void:</signature>
+			<signature>func write(entry: Dictionary, source_grant: GFReportDeliveryGrant = null) -&gt; void:</signature>
 			<description>写入一条结构化日志。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">entry: 日志条目字典。</tag>
+				<tag name="param">source_grant: 来源按用途核准的授权。缓冲、重试期间保留原授权，实际交付前复核。null 表示来源未附加授权条件。</tag>
 				<tag name="schema">entry: Dictionary log entry produced by GFLogUtility.</tag>
+				<tag name="since">3.17.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="tick">
 			<signature>func tick(delta: float) -&gt; void:</signature>
-			<description>推进自动 flush 计时；由持有该 sink 的 GFLogUtility 调用。</description>
+			<description>推进间隔计时和发送回调留下的刷新请求。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">delta: 本帧时间增量（秒）；非有限或非正数不会推进状态。</tag>
@@ -107,17 +101,43 @@
 		</member>
 		<member kind="method" name="flush">
 			<signature>func flush() -&gt; void:</signature>
-			<description>发送当前队列中的一批日志。</description>
+			<description>发送一批日志。回调中请求的后续刷新按有限批次处理，每批重新检查授权。</description>
 			<tags>
 				<tag name="api">public</tag>
 			</tags>
 		</member>
+		<member kind="method" name="flush_pending">
+			<signature>func flush_pending(can_deliver: Callable = Callable()) -&gt; void:</signature>
+			<description>在授权有效且同步发送持续取得进展时排空批次。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">can_deliver: 每个批次调用接收方前重新检查的授权。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
 		<member kind="method" name="shutdown">
 			<signature>func shutdown() -&gt; void:</signature>
-			<description>关闭 sink，并在同步发送持续取得进展时排空全部批次。</description>
+			<description>关闭当前发送绑定。持续有进展的批次跨帧排空后释放资源；失败或零确认会停止并保留待处理数量。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="since">11.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="release_resources">
+			<signature>func release_resources() -&gt; void:</signature>
+			<description>释放发送回调和授权，保留已授权排空失败后的待处理数量。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="discard_pending">
+			<signature>func discard_pending(source_grant: GFReportDeliveryGrant = null) -&gt; void:</signature>
+			<description>撤权后丢弃尚未发送的批次。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">source_grant: 只清除此授权下的待发记录。null 清空整个接收器。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="get_pending_count">
@@ -130,10 +150,11 @@
 		</member>
 		<member kind="method" name="get_dropped_count">
 			<signature>func get_dropped_count() -&gt; int:</signature>
-			<description>获取因队列上限丢弃的日志数量。</description>
+			<description>获取因队列容量、授权撤销或显式清理而丢弃的待发日志累计数。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">丢弃数量。</tag>
+				<tag name="since">3.17.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="get_debug_snapshot">

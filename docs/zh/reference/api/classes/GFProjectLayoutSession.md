@@ -227,7 +227,7 @@ func impact(change: Dictionary) -> Dictionary:
 
 结构：
 
-- `change`: Dictionary，精确包含 kind、source_path、target_path；kind 为 delete、move 或 rename。
+- `change`: Dictionary，精确包含 kind、source_path、target_path；kind 为 delete 或 move。
 - `return`: Dictionary，精确包含 schema_version、kind、complete、status、source_analysis_digest、change、affected_node_ids、blockers、evidence_ids、issues、effects。
 
 <a id="member-gfprojectlayoutsession-methods-close"></a>

@@ -444,6 +444,81 @@ func test_session_trace_snapshot_provider_is_explicit_and_bounded() -> void:
 	)
 
 
+func test_provider_event_uses_the_capture_profile_for_single_use_metadata() -> void:
+	var trace: GFSessionTraceUtility = GFSessionTraceUtility.new()
+	assert_true(
+		trace.register_channel(
+			&"state",
+			{
+				"metadata": { "priority": "channel" },
+			}
+		)
+	)
+	var _session: StringName = trace.start_session()
+	var location: String = "res://levels/example.tscn"
+	var provider_options: Dictionary = {
+		"metadata": { "stored": location, "priority": "provider" },
+	}
+	trace.redaction_profile = GFReportValueCodec.REDACTION_PROFILE_DEBUG
+	assert_true(
+		trace.register_snapshot_provider(
+			&"sample",
+			&"state",
+			func() -> String:
+				return location,
+			provider_options
+		)
+	)
+	var registered: Dictionary = trace.get_snapshot_provider_catalog()[&"sample"]["metadata"]
+	assert_eq(
+		GFVariantData.get_option_string(registered, "stored"),
+		"<redacted_path>"
+	)
+	for profile: String in [GFReportValueCodec.REDACTION_PROFILE_DEBUG, GFReportValueCodec.REDACTION_PROFILE_PRIVACY,]:
+		trace.redaction_profile = profile
+		var options: Dictionary = {
+			"metadata": {
+				"source": location,
+				"priority": "event",
+				"provider_id": "other",
+			},
+		}
+		var direct: Dictionary = trace.record_event(
+			&"state",
+			&"snapshot",
+			location,
+			options
+		)["event"]
+		var captured: Dictionary = trace.capture_snapshot_provider(&"sample", options)["event"]
+		var expected: String = location if profile == GFReportValueCodec.REDACTION_PROFILE_DEBUG else "<redacted_path>"
+		var event_metadata: Dictionary = captured["metadata"]
+		var direct_metadata: Dictionary = direct["metadata"]
+		assert_eq(
+			GFVariantData.get_option_string(direct_metadata, "source"),
+			expected
+		)
+		assert_eq(
+			GFVariantData.get_option_string(event_metadata, "source"),
+			expected
+		)
+		assert_eq(
+			GFVariantData.get_option_string(captured, "payload"),
+			expected
+		)
+		assert_eq(
+			GFVariantData.get_option_string(event_metadata, "stored"),
+			"<redacted_path>"
+		)
+		assert_eq(
+			GFVariantData.get_option_string(event_metadata, "priority"),
+			"event"
+		)
+		assert_eq(
+			GFVariantData.get_option_string(event_metadata, "provider_id"),
+			"sample"
+		)
+
+
 func test_session_trace_hidden_channels_require_explicit_snapshot_override() -> void:
 	var trace: GFSessionTraceUtility = GFSessionTraceUtility.new()
 	assert_true(
@@ -1194,6 +1269,7 @@ func test_session_trace_forwards_only_bounded_events_to_journal_sink() -> void:
 	assert_true(
 		trace.configure_journal_sink(
 			sink,
+			GFReportDeliveryGrant.new(sink.write, &"session_trace"),
 			{ "flush_after_write": true }
 		),
 		"内存 journal sink 应配置成功。"
@@ -1244,6 +1320,7 @@ func test_session_trace_reconfigures_same_journal_sink_without_shutdown() -> voi
 	assert_true(
 		trace.configure_journal_sink(
 			sink,
+			GFReportDeliveryGrant.new(sink.write, &"session_trace"),
 			{ "initialize": true, "shutdown_on_dispose": true, }
 		),
 		"有状态 journal sink 应完成首次配置。"
@@ -1251,6 +1328,7 @@ func test_session_trace_reconfigures_same_journal_sink_without_shutdown() -> voi
 	assert_true(
 		trace.configure_journal_sink(
 			sink,
+			GFReportDeliveryGrant.new(sink.write, &"session_trace"),
 			{ "shutdown_on_dispose": true, "flush_after_write": true, }
 		),
 		"同一 sink 应能原位更新生命周期选项。"
@@ -1426,6 +1504,7 @@ func test_session_trace_dispose_clears_context_and_owned_journal() -> void:
 	assert_true(
 		trace.configure_journal_sink(
 			sink,
+			GFReportDeliveryGrant.new(sink.write, &"session_trace"),
 			{ "shutdown_on_dispose": true }
 		),
 		"测试 journal 应配置成功。"
@@ -1459,7 +1538,10 @@ func test_session_trace_prevents_reentrant_journal_recursion() -> void:
 	var sink: ReentrantJournalSink = ReentrantJournalSink.new()
 	sink.trace = trace
 	assert_true(
-		trace.configure_journal_sink(sink),
+		trace.configure_journal_sink(
+			sink,
+			GFReportDeliveryGrant.new(sink.write, &"session_trace")
+		),
 		"重入测试 sink 应配置成功。"
 	)
 	assert_true(
@@ -1504,6 +1586,7 @@ func test_session_trace_guards_flush_and_deferred_sink_cleanup_reentry() -> void
 	assert_true(
 		trace.configure_journal_sink(
 			sink,
+			GFReportDeliveryGrant.new(sink.write, &"session_trace"),
 			{ "flush_after_write": true, "shutdown_on_dispose": true, }
 		),
 		"生命周期重入测试 sink 应配置成功。"
@@ -1569,6 +1652,7 @@ func test_session_trace_allows_reentrant_configure_null_journal_clear() -> void:
 	assert_true(
 		trace.configure_journal_sink(
 			sink,
+			GFReportDeliveryGrant.new(sink.write, &"session_trace"),
 			{ "shutdown_on_dispose": true }
 		),
 		"回调清除测试 sink 应配置成功。"
@@ -1602,13 +1686,19 @@ func test_session_trace_preserves_reentrant_clear_during_sink_replacement() -> v
 	var replacement_sink: MemoryJournalSink = MemoryJournalSink.new()
 	old_sink.trace = trace
 	assert_true(
-		trace.configure_journal_sink(old_sink),
+		trace.configure_journal_sink(
+			old_sink,
+			GFReportDeliveryGrant.new(old_sink.write, &"session_trace")
+		),
 		"旧 journal sink 应配置成功。"
 	)
 	old_sink.clear_on_flush = true
 
 	assert_false(
-		trace.configure_journal_sink(replacement_sink),
+		trace.configure_journal_sink(
+			replacement_sink,
+			GFReportDeliveryGrant.new(replacement_sink.write, &"session_trace")
+		),
 		"旧 sink 清理回调主动置空时，外层替换必须中止。"
 	)
 	assert_true(old_sink.configure_null_result, "旧 sink 的清理回调应能请求置空。")
@@ -1621,9 +1711,430 @@ func test_session_trace_preserves_reentrant_clear_during_sink_replacement() -> v
 		"清理回调的置空结果不应被外层替换覆盖。"
 	)
 	assert_true(
-		trace.configure_journal_sink(replacement_sink),
+		trace.configure_journal_sink(
+			replacement_sink,
+			GFReportDeliveryGrant.new(replacement_sink.write, &"session_trace")
+		),
 		"清理回调结束后应允许调用方显式重试替换。"
 	)
+
+
+func test_revoked_journal_closes_only_the_file_it_owns() -> void:
+	for owned: bool in [false, true]:
+		var trace: GFSessionTraceUtility = GFSessionTraceUtility.new()
+		var sink: GFJsonLineLogSink = GFJsonLineLogSink.new()
+		sink.file_path = (
+			"user://gf_revoked_journal_%d_%s.jsonl"
+			% [OS.get_process_id(), str(owned)]
+		)
+		var grant: GFReportDeliveryGrant = GFReportDeliveryGrant.new(sink.write, &"session_trace")
+		assert_true(
+			trace.configure_journal_sink(
+				sink,
+				grant,
+				{ "initialize": true, "shutdown_on_dispose": owned }
+			)
+		)
+		assert_true(
+			GFVariantData.get_option_bool(
+				sink.get_debug_snapshot(),
+				"is_open"
+			)
+		)
+		grant.revoke()
+		trace.dispose()
+		assert_eq(
+			GFVariantData.get_option_bool(
+				sink.get_debug_snapshot(),
+				"is_open"
+			),
+			not owned
+		)
+		sink.shutdown()
+		var _removed: Error = DirAccess.remove_absolute(ProjectSettings.globalize_path(sink.file_path))
+
+
+func test_each_journal_flush_checks_the_grant_before_each_batch() -> void:
+	for operation: String in [
+		"flush",
+		"write",
+		"borrowed",
+		"owned",
+		"stop",
+	]:
+		var trace: GFSessionTraceUtility = GFSessionTraceUtility.new()
+		var sink: DrainingJournalSink = DrainingJournalSink.new()
+		var grant: GFReportDeliveryGrant = GFReportDeliveryGrant.new(sink.write, &"session_trace")
+		sink.on_delivery = grant.revoke
+		assert_true(
+			trace.configure_journal_sink(
+				sink,
+				grant,
+				{ "flush_after_write": operation == "write" }
+			)
+		)
+		assert_true(trace.register_channel(&"state"))
+		var _session: StringName = trace.start_session()
+		sink.write({}, grant)
+		sink.write({}, grant)
+		match operation:
+			"flush":
+				trace.flush_journal()
+			"write":
+				var _event: Dictionary = trace.record_event(&"state", &"sample")
+			"stop":
+				var _stopped: Dictionary = trace.stop_session()
+			_:
+				trace.clear_journal_sink(operation == "owned")
+		assert_eq(
+			sink.delivered,
+			1,
+			operation
+		)
+		assert_eq(
+			sink.pending,
+			0,
+			operation
+		)
+		assert_eq(
+			sink.shutdown_count,
+			int(operation == "owned"),
+			operation
+		)
+		trace.clear_journal_sink(false)
+
+
+func test_new_grant_cannot_deliver_pending_records_from_a_revoked_grant() -> void:
+	for flush_before_replacing: bool in [false, true]:
+		var trace: GFSessionTraceUtility = GFSessionTraceUtility.new()
+		var sink: DrainingJournalSink = DrainingJournalSink.new()
+		var old: GFReportDeliveryGrant = GFReportDeliveryGrant.new(sink.write, &"session_trace")
+		assert_true(trace.configure_journal_sink(sink, old))
+		sink.write({}, old)
+		old.revoke()
+		if flush_before_replacing:
+			trace.flush_journal()
+			assert_eq(sink.pending, 0)
+		assert_true(
+			trace.configure_journal_sink(
+				sink,
+				GFReportDeliveryGrant.new(sink.write, &"session_trace")
+			)
+		)
+		trace.flush_journal()
+		assert_eq(sink.delivered, 0)
+		assert_eq(sink.pending, 0)
+		trace.clear_journal_sink(false)
+
+
+func test_shared_journal_delivers_only_current_sources_on_interval_threshold_and_detach() -> void:
+	for trigger: String in [
+		"interval",
+		"threshold",
+		"detach",
+		"rebind",
+	]:
+		var sink: GFBatchedLogSink = GFBatchedLogSink.new()
+		sink.flush_interval_msec = 0
+		var received: Array[String] = []
+		var sender: Callable = func(payload: Dictionary) -> Dictionary:
+			received.append_array(_journal_labels(payload))
+			return { "ok": true }
+		sink.set_sender(
+			sender,
+			GFReportDeliveryGrant.new(sender, &"log_batch")
+		)
+		var first: GFReportDeliveryGrant = GFReportDeliveryGrant.new(sink.write, &"session_trace")
+		var second: GFReportDeliveryGrant = GFReportDeliveryGrant.new(sink.write, &"session_trace")
+		var retired: GFSessionTraceUtility = _start_buffered_trace(sink, first)
+		var active: GFSessionTraceUtility = _start_buffered_trace(sink, second)
+		sink.write({ "message": "first" })
+		var _old: Dictionary = retired.record_event(&"state", &"old")
+		var _current: Dictionary = active.record_event(&"state", &"current")
+		first.revoke()
+		match trigger:
+			"interval":
+				sink.flush_interval_msec = 1000
+				sink.tick(1.0)
+			"threshold":
+				sink.batch_size = 4
+				sink.write({ "message": "threshold" })
+			"detach":
+				retired.clear_journal_sink(false)
+				assert_eq(
+					sink.get_pending_count(),
+					2
+				)
+				sink.flush()
+			"rebind":
+				assert_true(
+					retired.configure_journal_sink(
+						sink,
+						GFReportDeliveryGrant.new(sink.write, &"session_trace")
+					)
+				)
+				var _fresh: Dictionary = retired.record_event(&"state", &"rebound")
+				sink.flush()
+		var expected: Array[String] = ["first", "current"]
+		if trigger == "threshold":
+			expected.append("threshold")
+		elif trigger == "rebind":
+			expected.append("rebound")
+		assert_eq(
+			received,
+			expected,
+			trigger
+		)
+		assert_eq(
+			sink.get_pending_count(),
+			0,
+			trigger
+		)
+		assert_eq(
+			sink.get_dropped_count(),
+			1,
+			trigger
+		)
+		retired.dispose()
+		active.dispose()
+		sink.shutdown()
+
+
+func test_deferred_journal_drain_preserves_other_logs_across_frames() -> void:
+	var sink: GFBatchedLogSink = GFBatchedLogSink.new()
+	sink.flush_interval_msec = 0
+	var received: Array[String] = []
+	var sender: Callable = func(payload: Dictionary) -> Dictionary:
+		received.append_array(_journal_labels(payload))
+		if received.size() == 1:
+			sink.flush_pending()
+		return { "ok": true }
+	sink.set_sender(
+		sender,
+		GFReportDeliveryGrant.new(sender, &"log_batch")
+	)
+	var source: GFReportDeliveryGrant = GFReportDeliveryGrant.new(sink.write, &"session_trace")
+	var trace: GFSessionTraceUtility = _start_buffered_trace(sink, source)
+	for label: StringName in [
+		&"one",
+		&"two",
+		&"three",
+		&"four",
+	]:
+		var _event: Dictionary = trace.record_event(&"state", label)
+	sink.write({ "message": "ordinary" })
+	sink.batch_size = 1
+	var _trigger: Dictionary = trace.record_event(&"state", &"five")
+	assert_eq(
+		received,
+		["one", "two"]
+	)
+	assert_eq(
+		sink.get_pending_count(),
+		4
+	)
+	source.revoke()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_eq(
+		received,
+		[
+			"one",
+			"two",
+			"ordinary",
+		]
+	)
+	assert_eq(
+		sink.get_dropped_count(),
+		3
+	)
+	assert_eq(
+		sink.get_pending_count(),
+		0
+	)
+	trace.dispose()
+	sink.shutdown()
+
+
+func test_partial_acknowledgement_retries_each_record_under_its_original_grant() -> void:
+	for expire_in_callback: bool in [true, false]:
+		var sink: GFBatchedLogSink = GFBatchedLogSink.new()
+		sink.flush_interval_msec = 0
+		var received: Array = []
+		var source: GFReportDeliveryGrant = GFReportDeliveryGrant.new(sink.write, &"session_trace")
+		var sender: Callable = func(payload: Dictionary) -> Dictionary:
+			received.append(_journal_labels(payload))
+			if received.size() == 1:
+				if expire_in_callback:
+					source.revoke()
+				return { "ok": true, "accepted": 1 }
+			return { "ok": true }
+		sink.set_sender(
+			sender,
+			GFReportDeliveryGrant.new(sender, &"log_batch")
+		)
+		var trace: GFSessionTraceUtility = _start_buffered_trace(sink, source)
+		var expired: GFReportDeliveryGrant = GFReportDeliveryGrant.new(sink.write, &"session_trace")
+		var other: GFSessionTraceUtility = _start_buffered_trace(sink, expired)
+		var _prior: Dictionary = other.record_event(&"state", &"expired")
+		sink.write({ "message": "head" })
+		var _event: Dictionary = trace.record_event(&"state", &"candidate")
+		sink.write({ "message": "tail" })
+		expired.revoke()
+		sink.flush()
+		assert_eq(
+			received,
+			[
+				[
+					"head",
+					"candidate",
+					"tail",
+				],
+			]
+		)
+		if not expire_in_callback:
+			source.revoke()
+		sink.flush()
+		assert_eq(
+			received,
+			[
+				[
+					"head",
+					"candidate",
+					"tail",
+				],
+				["tail"],
+			]
+		)
+		assert_eq(
+			sink.get_pending_count(),
+			0
+		)
+		assert_eq(
+			sink.get_dropped_count(),
+			2
+		)
+		trace.dispose()
+		other.dispose()
+		sink.shutdown()
+
+
+func _start_buffered_trace(sink: GFLogSink, grant: GFReportDeliveryGrant) -> GFSessionTraceUtility:
+	var trace: GFSessionTraceUtility = GFSessionTraceUtility.new()
+	assert_true(trace.configure_journal_sink(sink, grant))
+	assert_true(trace.register_channel(&"state"))
+	var _session: StringName = trace.start_session()
+	return trace
+
+
+func _journal_labels(payload: Dictionary) -> Array[String]:
+	var labels: Array[String] = []
+	for entry: Dictionary in GFVariantData.get_option_array(payload, "logs"):
+		assert_false(entry.has("source_grant"))
+		var event: Dictionary = GFVariantData.get_option_dictionary(entry, "event")
+		if event.is_empty():
+			labels.append(GFVariantData.get_option_string(entry, "message"))
+		else:
+			var event_id: Dictionary = GFVariantData.get_option_dictionary(event, "event_id")
+			var encoded: Dictionary = GFVariantData.get_option_dictionary(event_id, "__gf_variant__")
+			labels.append(GFVariantData.get_option_string(encoded, "value"))
+	return labels
+
+
+func test_revoke_during_first_shutdown_batch_stops_further_delivery() -> void:
+	var trace: GFSessionTraceUtility = GFSessionTraceUtility.new()
+	var sink: GFBatchedLogSink = GFBatchedLogSink.new()
+	var grant: GFReportDeliveryGrant = GFReportDeliveryGrant.new(sink.write, &"session_trace")
+	var received: Array = []
+	var receiver: Callable = func(payload: Dictionary) -> Dictionary:
+		received.append(payload)
+		if received.size() == 1:
+			grant.revoke()
+			sink.flush()
+		return { "ok": true }
+	sink.set_sender(
+		receiver,
+		GFReportDeliveryGrant.new(receiver, &"log_batch")
+	)
+	sink.flush_interval_msec = 0
+	assert_true(
+		trace.configure_journal_sink(
+			sink,
+			grant,
+			{ "shutdown_on_dispose": true }
+		)
+	)
+	for i: int in 3:
+		sink.write(
+			{ "message": str(i) },
+			grant
+		)
+	sink.batch_size = 1
+	trace.dispose()
+	assert_eq(
+		received.size(),
+		1
+	)
+	assert_eq(
+		sink.get_pending_count(),
+		0
+	)
+	sink.write({ "message": "after shutdown" })
+	assert_eq(
+		received.size(),
+		1
+	)
+
+
+func test_non_boolean_delivery_guard_cannot_flush() -> void:
+	var memory: MemoryJournalSink = MemoryJournalSink.new()
+	var sink: GFBatchedLogSink = GFBatchedLogSink.new()
+	var received: Array = []
+	var sender: Callable = func(payload: Dictionary) -> Dictionary:
+		received.append(payload)
+		return { "ok": true }
+	sink.flush_interval_msec = 0
+	sink.set_sender(
+		sender,
+		GFReportDeliveryGrant.new(sender, &"log_batch")
+	)
+	sink.write({ "message": "pending" })
+	var error_result: Callable = func() -> Error:
+		return ERR_UNAVAILABLE
+	memory.flush_pending(error_result)
+	sink.flush_pending(error_result)
+	assert_eq(memory.flush_count, 0)
+	assert_true(received.is_empty())
+	assert_eq(
+		sink.get_pending_count(),
+		0
+	)
+	sink.release_resources()
+
+
+func test_strict_journal_requires_recipient_grant_at_each_delivery() -> void:
+	var trace: GFSessionTraceUtility = GFSessionTraceUtility.new()
+	var sink: MemoryJournalSink = MemoryJournalSink.new()
+	var other: MemoryJournalSink = MemoryJournalSink.new()
+	trace.redaction_profile = GFReportValueCodec.REDACTION_PROFILE_PRIVACY
+	var grant: GFReportDeliveryGrant = GFReportDeliveryGrant.new(sink.write, &"session_trace")
+	assert_false(trace.configure_journal_sink(sink))
+	assert_false(trace.configure_journal_sink(other, grant))
+	assert_true(trace.configure_journal_sink(sink, grant))
+	assert_true(trace.register_channel(&"state"))
+	var _session: StringName = trace.start_session(&"running")
+	var _first: Dictionary = trace.record_event(&"state", &"sample")
+	grant.revoke()
+	var _second: Dictionary = trace.record_event(&"state", &"sample")
+	trace.clear_journal_sink(true)
+	assert_eq(
+		sink.entries.size(),
+		1
+	)
+	assert_eq(sink.flush_count, 0)
+	assert_eq(sink.shutdown_count, 1)
+	assert_true(other.entries.is_empty())
+	trace.dispose()
 
 
 func test_session_trace_rejects_journal_profile_weaker_than_sink_boundary() -> void:
@@ -1631,7 +2142,10 @@ func test_session_trace_rejects_journal_profile_weaker_than_sink_boundary() -> v
 	var sink: PrivacyJournalSink = PrivacyJournalSink.new()
 	trace.redaction_profile = GFReportValueCodec.REDACTION_PROFILE_DEBUG
 	assert_false(
-		trace.configure_journal_sink(sink),
+		trace.configure_journal_sink(
+			sink,
+			GFReportDeliveryGrant.new(sink.write, &"session_trace")
+		),
 		"debug 轨迹不能连接到要求 privacy 的外发 sink。"
 	)
 	assert_false(
@@ -1645,7 +2159,10 @@ func test_session_trace_rejects_journal_profile_weaker_than_sink_boundary() -> v
 
 	trace.redaction_profile = GFReportValueCodec.REDACTION_PROFILE_PRIVACY
 	assert_true(
-		trace.configure_journal_sink(sink),
+		trace.configure_journal_sink(
+			sink,
+			GFReportDeliveryGrant.new(sink.write, &"session_trace")
+		),
 		"privacy 轨迹应满足 privacy sink 边界。"
 	)
 	assert_true(
@@ -1716,7 +2233,7 @@ class MemoryJournalSink extends GFLogSink:
 	var flush_count: int = 0
 	var shutdown_count: int = 0
 
-	func write(entry: Dictionary) -> void:
+	func write(entry: Dictionary, _source_grant: GFReportDeliveryGrant = null) -> void:
 		entries.append(entry.duplicate(true))
 
 
@@ -1724,8 +2241,42 @@ class MemoryJournalSink extends GFLogSink:
 		flush_count += 1
 
 
-	func shutdown() -> void:
+	func release_resources() -> void:
 		shutdown_count += 1
+
+
+class DrainingJournalSink extends MemoryJournalSink:
+	var delivered: int = 0
+	var sources: Array[GFReportDeliveryGrant] = []
+	var pending: int:
+		get:
+			return sources.size()
+	var on_delivery: Callable
+
+	func write(_entry: Dictionary, source_grant: GFReportDeliveryGrant = null) -> void:
+		sources.append(source_grant)
+
+
+	func flush() -> void:
+		flush_pending()
+
+
+	func flush_pending(can_deliver: Callable = Callable()) -> void:
+		while pending > 0 and _can_flush(can_deliver):
+			var source: GFReportDeliveryGrant = sources.pop_front()
+			if source != null and not source.remains_valid_for(write):
+				continue
+			delivered += 1
+			if on_delivery.is_valid():
+				on_delivery.call()
+
+
+	func discard_pending(source_grant: GFReportDeliveryGrant = null) -> void:
+		if source_grant == null:
+			sources.clear()
+		else:
+			while sources.has(source_grant):
+				sources.erase(source_grant)
 
 
 class StatefulJournalSink extends MemoryJournalSink:
@@ -1737,21 +2288,21 @@ class StatefulJournalSink extends MemoryJournalSink:
 		active = true
 
 
-	func write(entry: Dictionary) -> void:
+	func write(entry: Dictionary, source_grant: GFReportDeliveryGrant = null) -> void:
 		if active:
-			super.write(entry)
+			super.write(entry, source_grant)
 
 
-	func shutdown() -> void:
+	func release_resources() -> void:
 		active = false
-		super.shutdown()
+		super.release_resources()
 
 
 class ReentrantJournalSink extends GFLogSink:
 	var trace: GFSessionTraceUtility = null
 	var write_count: int = 0
 
-	func write(_entry: Dictionary) -> void:
+	func write(_entry: Dictionary, _source_grant: GFReportDeliveryGrant = null) -> void:
 		write_count += 1
 		var _nested: Dictionary = trace.record_event(&"route", &"journal_reentered")
 
@@ -1761,9 +2312,9 @@ class LifecycleReentrantJournalSink extends MemoryJournalSink:
 	var clear_on_write: bool = false
 	var write_count: int = 0
 
-	func write(entry: Dictionary) -> void:
+	func write(entry: Dictionary, source_grant: GFReportDeliveryGrant = null) -> void:
 		write_count += 1
-		super.write(entry)
+		super.write(entry, source_grant)
 		if clear_on_write:
 			trace.clear_journal_sink(true)
 
@@ -1778,8 +2329,8 @@ class ConfigureNullJournalSink extends MemoryJournalSink:
 	var trace: GFSessionTraceUtility = null
 	var configure_null_result: bool = false
 
-	func write(entry: Dictionary) -> void:
-		super.write(entry)
+	func write(entry: Dictionary, source_grant: GFReportDeliveryGrant = null) -> void:
+		super.write(entry, source_grant)
 		configure_null_result = trace.configure_journal_sink(null)
 
 

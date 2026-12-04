@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFActionInterceptor" path="addons/gf/extensions/action_queue/core/gf_action_interceptor.gd" module="extensions/action_queue" extends="RefCounted" classDigest="fbb777a11bcd51fba8f6cf95e5a8eda5dd8a6bebaf071d9512441e7b73a3ac22">
+<class name="GFActionInterceptor" path="addons/gf/extensions/action_queue/core/gf_action_interceptor.gd" module="extensions/action_queue" extends="RefCounted" classDigest="c888ef2e95d82d0f8a8a9c1cfdb92221012e77d0d9b79438b4d05a5893cf55b9">
 	<description>GFActionInterceptor: 动作队列的通用拦截器基类。
 拦截器可在表现动作执行前后做横切处理，例如跳过、替换、停止后续队列、
 记录诊断或根据运行时状态调整表现，不绑定任何具体玩法规则。</description>
@@ -42,15 +42,15 @@
 			</tags>
 		</member>
 		<member kind="method" name="_after_execute">
-			<signature>func _after_execute( _action: Object, _queue: GFActionQueueSystem, _execute_result: Variant ) -&gt; GFActionInterceptionResult:</signature>
-			<description>动作执行并完成等待后调用。</description>
+			<signature>func _after_execute( _action: Object, _queue: GFActionQueueSystem, _execute_result: GFActionExecution ) -&gt; GFActionInterceptionResult:</signature>
+			<description>步骤结算且允许队列继续时调用。前置条件未满足而跳过的步骤由 step_settled 通知。</description>
 			<tags>
 				<tag name="api">protected</tag>
 				<tag name="param">_action: 已执行的动作。</tag>
 				<tag name="param">_queue: 当前动作队列。</tag>
-				<tag name="param">_execute_result: 动作 execute() 的原始返回值。</tag>
-				<tag name="return">拦截结果；当前仅 STOP_QUEUE 会影响后续队列。</tag>
-				<tag name="schema">_execute_result: Variant，由动作 execute() 返回的原始结果，可能是 Signal 或项目自定义值。</tag>
+				<tag name="param">_execute_result: 本次步骤的 GFActionExecution。启动后继续的步骤可在生产者仍运行时结算。</tag>
+				<tag name="return">返回 STOP_QUEUE 时停止后续队列。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 	</methods>

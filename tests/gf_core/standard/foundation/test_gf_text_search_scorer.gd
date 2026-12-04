@@ -373,7 +373,7 @@ func test_rank_orders_near_scores_across_permutations_and_limits() -> void:
 			var ordered: Array[Dictionary] = candidates.duplicate()
 			if reversed_order:
 				ordered.reverse()
-			var _removed: bool = options.erase("sort_preset")
+			var _removed: bool = options.erase("band_width")
 			assert_eq(
 				_rank_titles(
 					"needle",
@@ -382,7 +382,7 @@ func test_rank_orders_near_scores_across_permutations_and_limits() -> void:
 				),
 				PackedStringArray(["c", "b"])
 			)
-			options["sort_preset"] = "name_browse"
+			options["band_width"] = GFTextSearchScorer.NAME_BROWSE_BAND_WIDTH
 			assert_eq(
 				_rank_titles(
 					"needle",
@@ -444,7 +444,7 @@ func test_bands_boundaries_unmatched_and_extreme_values() -> void:
 				"index": reports.size(),
 			}
 		)
-	var options: Dictionary = { "sort_preset": "name_browse", "band_width": 10.0 }
+	var options: Dictionary = { "band_width": 10.0 }
 	GFTextSearchScorerBase.sort_ranking_reports(reports, options)
 	assert_eq(
 		_report_titles(reports),
@@ -485,15 +485,17 @@ func test_bands_boundaries_unmatched_and_extreme_values() -> void:
 	]:
 		options["band_width"] = invalid_width
 		GFTextSearchScorerBase.sort_ranking_reports(reports, options)
+		if not (invalid_width is int and invalid_width == 0):
+			assert_push_warning("[GFTextSearchScorer][text_search_scorer.invalid_band_width] band_width requires a finite non-negative number.")
 		assert_eq(
 			_report_titles(reports),
 			PackedStringArray(
 				[
 					"Vast",
 					"Huge",
-					"Alpha",
 					"Beta",
 					"Zulu",
+					"Alpha",
 					"A missed",
 					"Broken",
 				]
@@ -508,8 +510,8 @@ func test_empty_query_and_name_fallback() -> void:
 		{ "title": "Alpha" },
 		{ "title": "ALPHA" },
 	]
-	for preset: String in ["relevance", "name_browse"]:
-		var options: Dictionary = { "sort_preset": preset }
+	for width: float in [0.0, GFTextSearchScorer.NAME_BROWSE_BAND_WIDTH]:
+		var options: Dictionary = { "band_width": width }
 		assert_true(
 			_rank_titles(
 				"",

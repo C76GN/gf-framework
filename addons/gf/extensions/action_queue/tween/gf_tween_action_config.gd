@@ -181,7 +181,7 @@ func has_timed_steps() -> bool:
 func apply_instant(target: Object) -> void:
 	for step: GFTweenActionStep in steps:
 		if step != null:
-			step.apply_instant(target)
+			var _applied: bool = step.apply_instant(target)
 
 
 ## 捕获所有有效步骤的初始属性值。

@@ -1,310 +1,214 @@
+# 动作协议只接收每次执行自己的类型化结果。
 extends RefCounted
 
 
 # --- 常量 ---
 
-## 动作组协议中 FIRE_AND_FORGET 完成模式的枚举值。
+## 创建有限、可控制的本次步骤等待。
 ## [br]
 ## @api private
-const _COMPLETION_MODE_FIRE_AND_FORGET: int = 2
-
-## 动作没有超时配置时采用的默认等待秒数。
-## [br]
-## @api private
-const _DEFAULT_SIGNAL_TIMEOUT_SECONDS: float = 30.0
-
-## 动作没有超时缩放配置时默认跟随时间缩放。
-## [br]
-## @api private
-const _DEFAULT_SIGNAL_TIMEOUT_RESPECTS_TIME_SCALE: bool = true
-
-## 等待动作完成 Signal 的安全等待实现。
-## [br]
-## @api private
-const _GF_ASYNC_WAIT_SUPPORT = preload("res://addons/gf/standard/common/gf_async_wait_support.gd")
-
-## 归一化动作超时时间的策略工具。
-## [br]
-## @api private
-const _ACTION_TIME_POLICY = preload("res://addons/gf/extensions/action_queue/core/gf_action_time_policy.gd")
+const _STEP_RUN = preload("res://addons/gf/extensions/action_queue/core/gf_action_step_run.gd")
 
 
 # --- 层内方法 ---
 
-## 判断对象是否符合动作队列所需的最小协议。
+## 由编排层判断是否进入下一步；项目动作只发布自己的执行结论。
 ## [br]
 ## @api layer_internal
 ## [br]
 ## @layer extensions/action_queue
 ## [br]
-## @param action: 待检查的动作对象。
+## @param execution: 本步启动获得的结果。
 ## [br]
-## @return 符合协议时返回 true。
-static func is_action_valid(action: Object) -> bool:
-	return is_instance_valid(action) and action.has_method("execute")
+## @return 成功、前置条件失效或已按超时策略跳过时为 true。
+static func allows_advance(execution: GFActionExecution) -> bool:
+	if execution.is_successful() or execution.was_inapplicable():
+		return true
+	if execution is _STEP_RUN._WaitResult:
+		var wait_result: _STEP_RUN._WaitResult = execution
+		return wait_result._skipped and wait_result.is_cancelled()
+	return false
 
 
-## 注入当前动作执行所在的架构。
+## 将剩余分支以及它的后续恢复交给同一所有者。
 ## [br]
 ## @api layer_internal
 ## [br]
 ## @layer extensions/action_queue
 ## [br]
-## @param action: 动作对象。
+## @param execution: 竞速结束时仍在运行的分支。
 ## [br]
-## @param architecture: 当前架构。
-static func inject_dependencies(action: Object, architecture: GFArchitecture) -> void:
-	if is_action_valid(action) and action.has_method("inject_dependencies"):
-		action.call("inject_dependencies", architecture)
-
-
-## 判断动作是否可以执行。
+## @param owner: 接手分支的生命周期所有者。
 ## [br]
-## @api layer_internal
-## [br]
-## @layer extensions/action_queue
-## [br]
-## @param action: 动作对象。
-## [br]
-## @return 可以执行返回 true。
-static func can_execute(action: Object) -> bool:
-	if not is_action_valid(action):
+## @return 所有者已接手时为 true。
+static func adopt_remaining(execution: GFActionExecution, owner: GFActionExecutionOwner) -> bool:
+	if owner == null or not owner.adopt(execution):
 		return false
-	if action.has_method("can_execute"):
-		return GFVariantData.to_bool(action.call("can_execute"))
-	if action.has_method("is_valid"):
-		return GFVariantData.to_bool(action.call("is_valid"))
+	if execution.is_pending():
+		execution._transferred_usec = Time.get_ticks_usec()
+	if execution is _STEP_RUN._WaitResult:
+		var wait_result: _STEP_RUN._WaitResult = execution
+		wait_result._active = owner.is_open
 	return true
 
 
-## 执行动作对象。
+## 识别普通动作或显式编排步骤。
 ## [br]
 ## @api layer_internal
 ## [br]
 ## @layer extensions/action_queue
 ## [br]
-## @param action: 动作对象。
+## @param action: 待启动的动作或重复动作定义。
 ## [br]
-## @return execute() 返回值。
-## [br]
-## @schema return: Variant，由动作 execute() 返回，可能是 Signal、null 或项目自定义值。
-static func execute(action: Object) -> Variant:
-	if not is_action_valid(action):
-		return null
-	return action.call("execute")
-
-
-## 将动作切换为发出即走模式。
-## [br]
-## @api layer_internal
-## [br]
-## @layer extensions/action_queue
-## [br]
-## @param action: 动作对象。
-static func set_fire_and_forget(action: Object) -> void:
-	if is_instance_valid(action) and _has_property(action, "completion_mode"):
-		action.set("completion_mode", _COMPLETION_MODE_FIRE_AND_FORGET)
-
-
-## 请求取消动作。
-## [br]
-## @api layer_internal
-## [br]
-## @layer extensions/action_queue
-## [br]
-## @param action: 动作对象。
-static func cancel(action: Object) -> void:
-	_call_optional(action, "cancel")
-
-
-## 请求暂停动作。
-## [br]
-## @api layer_internal
-## [br]
-## @layer extensions/action_queue
-## [br]
-## @param action: 动作对象。
-static func pause(action: Object) -> void:
-	_call_optional(action, "pause")
-
-
-## 请求恢复动作。
-## [br]
-## @api layer_internal
-## [br]
-## @layer extensions/action_queue
-## [br]
-## @param action: 动作对象。
-static func resume(action: Object) -> void:
-	_call_optional(action, "resume")
-
-
-## 请求立即完成动作。
-## [br]
-## @api layer_internal
-## [br]
-## @layer extensions/action_queue
-## [br]
-## @param action: 动作对象。
-static func finish(action: Object) -> void:
-	if is_instance_valid(action) and action.has_method("finish"):
-		action.call("finish")
-	else:
-		cancel(action)
-
-
-## 判断动作执行结果是否需要等待。
-## [br]
-## @api layer_internal
-## [br]
-## @layer extensions/action_queue
-## [br]
-## @param action: 动作对象。
-## [br]
-## @param result: execute() 返回值。
-## [br]
-## @return 需要等待返回 true。
-## [br]
-## @schema result: Variant，由动作 execute() 返回，可能是 Signal、null 或项目自定义值。
-static func should_wait_for_result(action: Object, result: Variant) -> bool:
-	if not is_action_valid(action):
-		return false
-	if action.has_method("should_wait_for_result"):
-		var should_wait: bool = GFVariantData.to_bool(action.call("should_wait_for_result", result))
-		if should_wait and not result is Signal:
-			push_error("[GFActionProtocol][action_protocol.missing_wait_signal] The action requests waiting, but execute() did not return a Signal.")
-			return false
-		return should_wait
-	if (_has_property(action, "completion_mode") and (GFVariantData.to_int(GFObjectPropertyTools.read_property(action, ^"completion_mode")) == _COMPLETION_MODE_FIRE_AND_FORGET)):
-		return false
-	return result is Signal
-
-
-## 安全等待动作返回的 Signal。
-## [br]
-## @api layer_internal
-## [br]
-## @layer extensions/action_queue
-## [br]
-## @param action: 动作对象。
-## [br]
-## @param result: execute() 返回值。
-## [br]
-## @param should_continue: 可选取消检查回调；返回 false 时停止等待。
-## [br]
-## @param should_pause_timeout: 可选超时暂停检查；返回 true 时暂停 timeout 计时。
-## [br]
-## @param architecture: 当前架构，用于读取时间缩放工具。
-## [br]
-## @schema result: Variant，由动作 execute() 返回，等待时必须是 Signal。
-static func await_result_safely(
-	action: Object,
-	result: Variant,
-	should_continue: Callable = Callable(),
-	should_pause_timeout: Callable = Callable(),
-	architecture: GFArchitecture = null
-) -> void:
-	if not should_wait_for_result(action, result):
-		return
-	if not result is Signal:
-		return
-
-	var signal_result: Signal = result
-	await (
-		_GF_ASYNC_WAIT_SUPPORT.await_signal_safely(
-			signal_result,
-			should_continue,
-			_get_time_utility(architecture),
-			_get_signal_timeout_seconds(action),
-			_get_signal_timeout_respects_time_scale(action),
-			"[GFActionQueueSystem][action_queue_system.action_signal_timeout] Waiting for the action Signal timed out; the queue will continue with subsequent actions.",
-			_get_wait_guard_node(action),
-			should_pause_timeout
+## @return 动作或步骤可被启动时为 true。
+static func is_action_valid(action: Object) -> bool:
+	return (
+		is_instance_valid(action)
+		and (
+			action is GFActionStep
+			or action.has_method("execute")
 		)
+	)
+
+
+## 在首次项目回调前固定本次步骤的动作、所有者和恢复策略。
+## [br]
+## @api layer_internal
+## [br]
+## @layer extensions/action_queue
+## [br]
+## @param step: 即将执行的步骤定义。
+## [br]
+## @return 本次运行使用的步骤配置。
+static func capture_step(step: GFActionStep) -> GFActionStep:
+	var captured: GFActionStep = GFActionStep.new(step.action)
+	captured.advance_policy = step.advance_policy
+	captured.owner = step.owner
+	captured.timeout_seconds = step.timeout_seconds
+	captured.use_real_time = step.use_real_time
+	captured.timeout_policy = step.timeout_policy
+	captured.fallback_action = step.fallback_action
+	captured.recovery_timeout_seconds = step.recovery_timeout_seconds
+	return captured
+
+
+## 启动生产者，先接住句柄再处理同步重入或所有权移交。
+## [br]
+## @api layer_internal
+## [br]
+## @layer extensions/action_queue
+## [br]
+## @param definition: 普通动作或含独立策略的步骤。
+## [br]
+## @param architecture: 本次动作注入的架构实例。
+## [br]
+## @param active: 返回当前代际是否还有效的回调。
+## [br]
+## @param injected: 是否已经为该动作注入本轮架构。
+## [br]
+## @param wait_for_handoff: 串行步骤等待未移交的落败分支停写；竞速分支立即参与裁决。
+## [br]
+## @return 本次执行的句柄，启动失败时含原因。
+static func start(
+	definition: Object,
+	architecture: GFArchitecture,
+	active: Callable = Callable(),
+	injected: bool = false,
+	wait_for_handoff: bool = true
+) -> GFActionExecution:
+	var step: GFActionStep = null
+	var action: Object = definition
+	var destination: GFActionExecutionOwner
+	var can_launch: Callable = active
+	if definition is GFActionStep:
+		step = definition
+		if not injected:
+			step = capture_step(step)
+		action = step.action
+		if step.advance_policy not in GFActionStep.AdvancePolicy.values() or step.timeout_policy not in GFActionStep.TimeoutPolicy.values():
+			return GFActionExecution.failure("invalid_step_policy")
+		if not is_finite(step.timeout_seconds) or step.timeout_seconds <= 0.0:
+			return GFActionExecution.failure("invalid_timeout")
+		if step.timeout_policy == GFActionStep.TimeoutPolicy.FALLBACK:
+			if not is_action_valid(step.fallback_action) or step.fallback_action is GFActionStep:
+				return GFActionExecution.failure("invalid_fallback")
+		if (
+			step.timeout_policy != GFActionStep.TimeoutPolicy.STOP
+			or (
+				wait_for_handoff
+				and step.advance_policy == GFActionStep.AdvancePolicy.WAIT_FOR_COMPLETION
+			)
+		):
+			if not is_finite(step.recovery_timeout_seconds) or step.recovery_timeout_seconds <= 0.0:
+				return GFActionExecution.failure("invalid_recovery_timeout")
+		if step.advance_policy == GFActionStep.AdvancePolicy.CONTINUE_AFTER_START:
+			destination = step.owner
+			if destination == null:
+				return GFActionExecution.failure("missing_execution_owner")
+			if not destination.is_open():
+				return GFActionExecution.failure("owner_closed")
+			can_launch = _allows_owned_start.bind(active, destination)
+	var source: GFActionExecution = _STEP_RUN.launch(
+		action,
+		architecture,
+		can_launch,
+		not injected
+	)
+	if not _is_active(active):
+		source.request_cancel(&"replaced")
+		return source
+	if destination != null and not destination.is_open():
+		return _reject_owned_start(source)
+	if (
+		source.is_completed()
+		and (
+			destination != null
+			or not wait_for_handoff
+			or source._race_handoff == null
+		)
+	):
+		return source
+	if destination != null:
+		var adopted: bool = destination.adopt(source)
+		if not _is_active(active):
+			source.request_cancel(&"replaced")
+			return source
+		if not adopted:
+			return _reject_owned_start(source)
+		return GFActionExecution.success()
+	return _STEP_RUN.new().watch(
+		source,
+		step,
+		architecture,
+		active,
+		wait_for_handoff
 	)
 
 
 # --- 私有/辅助方法 ---
 
-## 仅当动作对象有效且实现指定方法时调用该方法。
+## 记录接管失败，并让失败回执持续反映已启动生产者的写入权限。
 ## [br]
 ## @api private
-static func _call_optional(action: Object, method_name: StringName) -> void:
-	if is_instance_valid(action) and action.has_method(method_name):
-		action.call(method_name)
+static func _reject_owned_start(source: GFActionExecution) -> GFActionExecution:
+	var rejected: GFActionExecution = GFActionExecution.new()
+	rejected.track_writer(source)
+	source.request_cancel(&"owner_closed")
+	var _failed: bool = rejected.fail("owner_closed")
+	return rejected
 
 
-## 在有效对象的属性列表中查找指定 StringName 属性。
+## 项目钩子返回后同时复查编排代次和本次固定的接收者。
 ## [br]
 ## @api private
-static func _has_property(action: Object, property_name: StringName) -> bool:
-	if not is_instance_valid(action):
-		return false
-	for property_info: Dictionary in action.get_property_list():
-		if GFVariantData.get_option_string_name(property_info, "name") == property_name:
-			return true
-	return false
+static func _allows_owned_start(active: Callable, destination: GFActionExecutionOwner) -> bool:
+	return _is_active(active) and destination.is_open()
 
 
-## 调用可选 get_wait_guard_node 方法，并将返回值收窄为 Node。
+## 未配置代次回调时始终有效，已失效的回调终止启动。
 ## [br]
 ## @api private
-static func _get_wait_guard_node(action: Object) -> Node:
-	if is_instance_valid(action) and action.has_method("get_wait_guard_node"):
-		return _get_node_value(action.call("get_wait_guard_node"))
-	return null
-
-
-## 读取并归一化动作自定义超时；缺少属性时返回默认秒数。
-## [br]
-## @api private
-static func _get_signal_timeout_seconds(action: Object) -> float:
-	if _has_property(action, "signal_timeout_seconds"):
-		return _ACTION_TIME_POLICY.sanitize_non_negative_seconds(
-			GFVariantData.to_float(GFObjectPropertyTools.read_property(action, ^"signal_timeout_seconds")),
-			_DEFAULT_SIGNAL_TIMEOUT_SECONDS
-		)
-	return _DEFAULT_SIGNAL_TIMEOUT_SECONDS
-
-
-## 读取动作超时是否跟随时间缩放；缺少属性时返回默认 true。
-## [br]
-## @api private
-static func _get_signal_timeout_respects_time_scale(action: Object) -> bool:
-	if _has_property(action, "signal_timeout_respects_time_scale"):
-		return GFVariantData.to_bool(
-			GFObjectPropertyTools.read_property(action, ^"signal_timeout_respects_time_scale"),
-			_DEFAULT_SIGNAL_TIMEOUT_RESPECTS_TIME_SCALE
-		)
-	return _DEFAULT_SIGNAL_TIMEOUT_RESPECTS_TIME_SCALE
-
-
-## 从指定架构或自动加载器取得 GFTimeUtility。
-## [br]
-## @api private
-static func _get_time_utility(architecture: GFArchitecture) -> GFTimeUtility:
-	if architecture == null:
-		architecture = GFAutoload.get_architecture_or_null()
-	if architecture == null:
-		return null
-	return _get_time_utility_value(architecture.get_utility(GFTimeUtility))
-
-
-## 将 Variant 收窄为 Node；类型不符时返回 null。
-## [br]
-## @api private
-static func _get_node_value(value: Variant) -> Node:
-	if value is Node:
-		var node: Node = value
-		return node
-	return null
-
-
-## 将 Variant 收窄为 GFTimeUtility；类型不符时返回 null。
-## [br]
-## @api private
-static func _get_time_utility_value(value: Variant) -> GFTimeUtility:
-	if value is GFTimeUtility:
-		var utility: GFTimeUtility = value
-		return utility
-	return null
+static func _is_active(active: Callable) -> bool:
+	if active.is_null():
+		return true
+	return active.is_valid() and GFVariantData.to_bool(active.call())

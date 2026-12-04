@@ -130,10 +130,10 @@ var _metadata: Dictionary = {}
 ## @api private
 var _created_msec: int = Time.get_ticks_msec()
 
-## 完成源进入终态时读取的单调毫秒时间；尚未完成时为 0。
+## 完成源提交终态时读取的单调微秒时间，尚未完成时为 0。
 ## [br]
 ## @api private
-var _completed_msec: int = 0
+var _completed_usec: int = 0
 
 ## 当前绑定的取消 token。
 ## [br]
@@ -233,7 +233,22 @@ func cancel(
 	)
 
 
-## 绑定取消 token；token 取消时完成源进入 cancelled 终态。
+## 请求生产者取消工作。普通完成源当场确认，持有外部工作或写入权的子类负责停止后确认。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param reason: 请求取消的原因。
+## [br]
+## @param metadata: 取消请求的上下文。
+## [br]
+## @schema metadata: Dictionary，普通完成源复制到取消终态的元数据。
+func request_cancel(reason: StringName = &"cancelled", metadata: Dictionary = {}) -> void:
+	var _cancelled: bool = cancel(reason, metadata)
+
+
+## 绑定取消 token。令牌触发时向生产者请求取消。
 ## [br]
 ## @api public
 ## [br]
@@ -252,7 +267,7 @@ func bind_cancel_token(token: GFCancellationToken) -> bool:
 	_disconnect_cancel_token()
 	_cancel_token = token
 	if token.is_cancel_requested():
-		var _cancelled_now: bool = cancel(
+		request_cancel(
 			token.get_cancel_reason(),
 			token.get_cancel_metadata()
 		)
@@ -404,6 +419,17 @@ func get_metadata() -> Dictionary:
 	return _metadata.duplicate(true)
 
 
+## 获取生产者提交终态的单调微秒时刻，在通知监听者之前记录。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @return 使用 Time.get_ticks_usec() 时钟的终态时刻。进行中或非主线程查询时返回 0。
+func get_completed_ticks_usec() -> int:
+	return _completed_usec if Thread.is_main_thread() else 0
+
+
 ## 获取完成源状态快照。
 ## [br]
 ## @api public
@@ -416,10 +442,11 @@ func get_metadata() -> Dictionary:
 func get_debug_snapshot() -> Dictionary:
 	if not Thread.is_main_thread():
 		return { "status": Status.INVALID, "status_name": "INVALID", }
+	var completed_msec: int = floori(_completed_usec / 1000.0)
 	var duration_msec: int = 0
-	if _completed_msec > 0:
+	if completed_msec > 0:
 		duration_msec = maxi(
-			_completed_msec - _created_msec,
+			completed_msec - _created_msec,
 			0
 		)
 	return {
@@ -434,7 +461,7 @@ func get_debug_snapshot() -> Dictionary:
 		"cancel_reason": _cancel_reason,
 		"metadata": _metadata.duplicate(true),
 		"created_msec": _created_msec,
-		"completed_msec": _completed_msec,
+		"completed_msec": completed_msec,
 		"duration_msec": duration_msec,
 	}
 
@@ -462,7 +489,7 @@ func _complete(
 	_error = error
 	_cancel_reason = cancel_reason if status != Status.CANCELLED or cancel_reason != &"" else &"cancelled"
 	_metadata = metadata.duplicate(true)
-	_completed_msec = Time.get_ticks_msec()
+	_completed_usec = Time.get_ticks_usec()
 
 	match _status:
 		Status.SUCCEEDED:
@@ -497,7 +524,7 @@ func _apply_cancel_token_request(reason: StringName, token_ref: WeakRef) -> void
 	if token == null or token != _cancel_token:
 		return
 	var cancel_metadata: Dictionary = token.get_cancel_metadata()
-	var _cancelled_from_token: bool = cancel(reason, cancel_metadata)
+	request_cancel(reason, cancel_metadata)
 
 
 ## 当前位于主线程时返回 true，否则报告操作名并返回 false。

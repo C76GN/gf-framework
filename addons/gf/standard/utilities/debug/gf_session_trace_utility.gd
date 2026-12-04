@@ -186,17 +186,6 @@ const _MIN_EVENT_BYTES: int = 512
 ## [br]
 const _PAYLOAD_ENVELOPE_RESERVE_BYTES: int = 768
 
-## 隐私级别到比较序号的映射，序号用于检查日志接收器的兼容性。
-## [br]
-## @api private
-## [br]
-const _REDACTION_PROFILE_RANKS: Dictionary = {
-	GFReportValueCodec.REDACTION_PROFILE_DEBUG: 0,
-	GFReportValueCodec.REDACTION_PROFILE_SUPPORT: 1,
-	GFReportValueCodec.REDACTION_PROFILE_PUBLIC: 2,
-	GFReportValueCodec.REDACTION_PROFILE_PRIVACY: 3,
-}
-
 
 # --- 公共变量 ---
 
@@ -378,6 +367,16 @@ var _provider_capture_active: bool = false
 ## [br]
 var _journal_sink: GFLogSink = null
 
+## 项目对当前 journal 接收方和用途的授权。
+## [br]
+## @api private
+var _journal_grant: GFReportDeliveryGrant
+
+## 重入期间保留被替换接收方的原授权。
+## [br]
+## @api private
+var _pending_cleanup_grant: GFReportDeliveryGrant
+
 ## 释放日志接收器时是否同时调用其关闭方法。
 ## [br]
 ## @api private
@@ -466,7 +465,7 @@ var _trace_configuration_revision: int = 0
 ## @since 10.0.0
 func dispose() -> void:
 	if _active:
-		var _stop_summary: Dictionary = stop_session(&"disposed")
+		var _stop_summary: Dictionary = _stop_session(&"disposed", true)
 	clear_journal_sink(_journal_shutdown_on_dispose)
 	clear()
 	_channels.clear()
@@ -556,16 +555,7 @@ func start_session(
 ## [br]
 ## @schema return: Dictionary，包含 session_id、active、stop_reason、event_count、event_bytes、dropped_event_count、rejected_event_count、journal_event_count 和 journal_dropped_event_count。
 func stop_session(reason: StringName = &"completed") -> Dictionary:
-	if not _active:
-		return _make_summary()
-	_stop_reason = _normalize_id(reason)
-	if _stop_reason == &"":
-		_stop_reason = &"completed"
-	_active = false
-	flush_journal()
-	var summary: Dictionary = _make_summary()
-	session_stopped.emit(summary.duplicate(true))
-	return summary
+	return _stop_session(reason, false)
 
 
 ## 清空内存事件和计数，但保留通道、provider、journal 与当前会话配置。
@@ -1203,22 +1193,13 @@ func capture_snapshot_provider(provider_id: StringName, options: Dictionary = {}
 	_provider_capture_active = true
 	var payload: Variant = provider.call()
 	_provider_capture_active = false
-	var record_options: Dictionary = _duplicate_dictionary(options)
-	var _metadata_removed: bool = record_options.erase("metadata")
-	var _metadata_name_removed: bool = record_options.erase(&"metadata")
-	var metadata: Dictionary = GFVariantData.get_option_dictionary(provider_entry, "metadata").duplicate(true)
-	var capture_metadata: Dictionary = _sanitize_dictionary(
-		_get_dictionary(options, "metadata"),
-		mini(max_event_bytes, 4096)
-	)
-	var _metadata_merge_result: Variant = GFVariantData.merge_metadata(metadata, capture_metadata)
-	metadata["provider_id"] = String(normalized_provider_id)
 	return _record_event_internal(
 		channel_id,
 		event_id,
 		payload,
-		record_options,
-		metadata
+		options,
+		GFVariantData.get_option_dictionary(provider_entry, "metadata"),
+		normalized_provider_id
 	)
 
 
@@ -1259,16 +1240,26 @@ func get_snapshot_provider_catalog() -> Dictionary:
 ## [br]
 ## @param sink: 接收已脱敏事件的 sink；传入 null 表示清除。
 ## [br]
+## @param grant: 项目授予此 sink.write 接收 session_trace 的权限，清除时可省略。
+## [br]
 ## @param options: journal 生命周期选项。
 ## [br]
 ## @schema options: Dictionary，可包含 initialize、shutdown_on_dispose 和 flush_after_write。
 ## [br]
 ## @return sink 的输出 profile 与当前轨迹 profile 兼容且配置成功，或已成功清除时返回 true。
-func configure_journal_sink(sink: GFLogSink, options: Dictionary = {}) -> bool:
+func configure_journal_sink(
+	sink: GFLogSink,
+	grant: GFReportDeliveryGrant = null,
+	options: Dictionary = {}
+) -> bool:
 	if sink == null:
 		clear_journal_sink(_journal_shutdown_on_dispose)
 		return true
-	if _journal_callback_active:
+	if (
+		_journal_callback_active
+		or grant == null
+		or not grant.allows(sink.write, &"session_trace")
+	):
 		return false
 	var revision_before_profile: int = _journal_configuration_revision
 	_journal_callback_active = true
@@ -1276,7 +1267,10 @@ func configure_journal_sink(sink: GFLogSink, options: Dictionary = {}) -> bool:
 	_finish_journal_callback()
 	if _journal_configuration_revision != revision_before_profile:
 		return false
-	if sink_profile.is_empty() or not _is_journal_profile_compatible(sink_profile):
+	if not grant.allows(sink.write, &"session_trace") or not GFReportValueCodec.can_disclose_to(
+		_resolve_redaction_profile(),
+		sink_profile
+	):
 		return false
 
 	if _journal_sink != sink:
@@ -1284,7 +1278,16 @@ func configure_journal_sink(sink: GFLogSink, options: Dictionary = {}) -> bool:
 		clear_journal_sink(_journal_shutdown_on_dispose)
 		if _journal_configuration_revision != revision_before_clear + 1:
 			return false
+	elif _journal_grant != null and not _journal_grant.allows(sink.write, &"session_trace"):
+		_journal_callback_active = true
+		sink.discard_pending(_journal_grant)
+		_finish_journal_callback()
+		if _journal_configuration_revision != revision_before_profile:
+			return false
+	if not grant.allows(sink.write, &"session_trace"):
+		return false
 	_journal_sink = sink
+	_journal_grant = grant
 	_journal_shutdown_on_dispose = GFVariantData.get_option_bool(
 		options,
 		"shutdown_on_dispose",
@@ -1305,7 +1308,11 @@ func configure_journal_sink(sink: GFLogSink, options: Dictionary = {}) -> bool:
 		_journal_callback_active = true
 		_journal_sink.init(self)
 		_finish_journal_callback()
-	return _journal_sink == sink and _journal_configuration_revision == configured_revision
+	return (
+		_journal_sink == sink
+		and _journal_configuration_revision == configured_revision
+		and grant.allows(sink.write, &"session_trace")
+	)
 
 
 ## 刷新当前 journal sink。
@@ -1316,9 +1323,8 @@ func configure_journal_sink(sink: GFLogSink, options: Dictionary = {}) -> bool:
 func flush_journal() -> void:
 	if _journal_sink == null or _journal_callback_active:
 		return
-	var sink: GFLogSink = _journal_sink
 	_journal_callback_active = true
-	sink.flush()
+	_flush_journal_sink(_journal_sink, _journal_grant)
 	_finish_journal_callback()
 
 
@@ -1328,9 +1334,11 @@ func flush_journal() -> void:
 ## [br]
 ## @since 10.0.0
 ## [br]
-## @param shutdown: 是否调用 sink.shutdown()。
+## @param shutdown: 是否排空已获授权的记录并释放接收器资源。
 func clear_journal_sink(shutdown: bool = false) -> void:
 	var sink: GFLogSink = _journal_sink
+	var grant: GFReportDeliveryGrant = _journal_grant
+	_journal_grant = null
 	_journal_sink = null
 	_journal_shutdown_on_dispose = false
 	_journal_flush_after_write = false
@@ -1339,9 +1347,14 @@ func clear_journal_sink(shutdown: bool = false) -> void:
 		return
 	if _journal_callback_active:
 		_pending_journal_cleanup_sink = sink
+		_pending_cleanup_grant = grant
 		_pending_journal_cleanup_shutdown = _pending_journal_cleanup_shutdown or shutdown
 		return
-	_finalize_journal_sink(sink, shutdown)
+	_finalize_journal_sink(
+		sink,
+		shutdown,
+		grant
+	)
 
 
 ## 获取过滤后的事件副本。limit 保留最新 N 条并维持时间顺序。
@@ -1593,7 +1606,8 @@ func _record_event_internal(
 	event_id: StringName,
 	payload: Variant,
 	options: Dictionary,
-	presanitized_metadata: Dictionary = {}
+	provider_metadata: Dictionary = {},
+	provider_id: StringName = &""
 ) -> Dictionary:
 	var normalized_channel_id: StringName = _normalize_id(channel_id)
 	var normalized_event_id: StringName = _normalize_id(event_id)
@@ -1620,12 +1634,16 @@ func _record_event_internal(
 		0
 	)
 	var metadata: Dictionary = GFVariantData.get_option_dictionary(channel_options, "metadata").duplicate(true)
+	var capture_profile: String = _resolve_redaction_profile()
 	var option_metadata: Dictionary = _sanitize_dictionary(
 		_get_dictionary(options, "metadata"),
-		mini(payload_budget, 4096)
+		mini(payload_budget, 4096),
+		capture_profile
 	)
-	var _metadata_merge_result: Variant = GFVariantData.merge_metadata(metadata, option_metadata)
-	var _presanitized_merge_result: Variant = GFVariantData.merge_metadata(metadata, presanitized_metadata)
+	var _provider_merge: Variant = GFVariantData.merge_metadata(metadata, provider_metadata)
+	var _event_merge: Variant = GFVariantData.merge_metadata(metadata, option_metadata)
+	if provider_id != &"":
+		metadata["provider_id"] = String(provider_id)
 	var event: Dictionary = {
 		"schema_version": _EVENT_SCHEMA_VERSION,
 		"session_id": _session_id,
@@ -1646,7 +1664,11 @@ func _record_event_internal(
 			"include_in_snapshot",
 			true
 		),
-		"payload": _sanitize_value(payload, payload_budget),
+		"payload": _sanitize_value_with_profile(
+			payload,
+			payload_budget,
+			capture_profile
+		),
 		"metadata": metadata,
 	}
 	var event_size: int = JSON.stringify(event).to_utf8_buffer().size()
@@ -1670,7 +1692,7 @@ func _record_event_internal(
 	_event_sizes.append(event_size)
 	_total_event_bytes += event_size
 	_next_sequence += 1
-	_write_journal_event(event)
+	_write_journal_event(event, capture_profile)
 	event_recorded.emit(event.duplicate(true))
 	return {
 		"ok": true,
@@ -1734,8 +1756,16 @@ func _reject_event(
 ## [br]
 ## @api private
 ## [br]
-func _sanitize_dictionary(value: Dictionary, byte_budget: int) -> Dictionary:
-	var sanitized: Variant = _sanitize_value(value, byte_budget)
+func _sanitize_dictionary(
+	value: Dictionary,
+	byte_budget: int,
+	profile: String
+) -> Dictionary:
+	var sanitized: Variant = _sanitize_value_with_profile(
+		value,
+		byte_budget,
+		profile
+	)
 	if sanitized is Dictionary:
 		var dictionary_value: Dictionary = sanitized
 		return dictionary_value
@@ -1756,18 +1786,6 @@ func _sanitize_persistent_dictionary(value: Dictionary, byte_budget: int) -> Dic
 		var dictionary_value: Dictionary = sanitized
 		return dictionary_value
 	return {}
-
-
-## 按当前会话隐私级别清理值，并受给定字节预算限制。
-## [br]
-## @api private
-## [br]
-func _sanitize_value(value: Variant, byte_budget: int) -> Variant:
-	return _sanitize_value_with_profile(
-		value,
-		byte_budget,
-		_resolve_redaction_profile()
-	)
 
 
 ## 使用 ReportValueCodec 的深度、集合、节点和字节上限清理值。
@@ -1801,7 +1819,6 @@ func _resolve_redaction_profile() -> String:
 	if (
 		redaction_profile == GFReportValueCodec.REDACTION_PROFILE_DEBUG
 		or redaction_profile == GFReportValueCodec.REDACTION_PROFILE_SUPPORT
-		or redaction_profile == GFReportValueCodec.REDACTION_PROFILE_PUBLIC
 		or redaction_profile == GFReportValueCodec.REDACTION_PROFILE_PRIVACY
 	):
 		return redaction_profile
@@ -1941,7 +1958,7 @@ func _find_first_channel_event(channel_id: StringName) -> int:
 ## [br]
 ## @api private
 ## [br]
-func _write_journal_event(event: Dictionary) -> void:
+func _write_journal_event(event: Dictionary, capture_profile: String) -> void:
 	if _journal_callback_active:
 		_journal_dropped_event_count += 1
 		return
@@ -1955,8 +1972,9 @@ func _write_journal_event(event: Dictionary) -> void:
 	var sink_profile: String = _normalize_redaction_profile(sink.get_report_redaction_profile())
 	if (
 		_journal_sink != sink
-		or sink_profile.is_empty()
-		or not _is_journal_profile_compatible(sink_profile)
+		or _journal_grant == null
+		or not _journal_grant.allows(sink.write, &"session_trace")
+		or not GFReportValueCodec.can_disclose_to(capture_profile, sink_profile)
 	):
 		_journal_dropped_event_count += 1
 		_finish_journal_callback()
@@ -1967,10 +1985,11 @@ func _write_journal_event(event: Dictionary) -> void:
 			"schema_version": _EVENT_SCHEMA_VERSION,
 			"kind": &"session_trace_event",
 			"event": event.duplicate(true),
-		}
+		},
+		_journal_grant
 	)
 	if _journal_sink == sink and _journal_flush_after_write:
-		sink.flush()
+		_flush_journal_sink(sink, _journal_grant)
 	_finish_journal_callback()
 
 
@@ -1984,22 +2003,67 @@ func _finish_journal_callback() -> void:
 		return
 	var pending_sink: GFLogSink = _pending_journal_cleanup_sink
 	var pending_shutdown: bool = _pending_journal_cleanup_shutdown
+	var grant: GFReportDeliveryGrant = _pending_cleanup_grant
+	_pending_cleanup_grant = null
 	_pending_journal_cleanup_sink = null
 	_pending_journal_cleanup_shutdown = false
-	_finalize_journal_sink(pending_sink, pending_shutdown)
+	_finalize_journal_sink(
+		pending_sink,
+		pending_shutdown,
+		grant
+	)
+
+
+## 在停止事件发出前排空当前会话；销毁时由同一次关闭操作接管排空。
+## [br]
+## @api private
+func _stop_session(reason: StringName, disposing: bool) -> Dictionary:
+	if not _active:
+		return _make_summary()
+	_stop_reason = _normalize_id(reason)
+	if _stop_reason == &"":
+		_stop_reason = &"completed"
+	_active = false
+	if disposing:
+		clear_journal_sink(_journal_shutdown_on_dispose)
+	else:
+		flush_journal()
+	var summary: Dictionary = _make_summary()
+	session_stopped.emit(summary.duplicate(true))
+	return summary
+
+
+## 所有 journal 刷新都在每批交付前复查授权，并丢弃撤权后剩余的记录。
+## [br]
+## @api private
+func _flush_journal_sink(sink: GFLogSink, grant: GFReportDeliveryGrant) -> void:
+	if grant != null and grant.allows(sink.write, &"session_trace"):
+		sink.flush_pending()
+	if grant != null and not grant.allows(sink.write, &"session_trace"):
+		sink.discard_pending(grant)
 
 
 ## 刷新日志接收器，按要求关闭它，并完成回调清理流程。
 ## [br]
 ## @api private
 ## [br]
-func _finalize_journal_sink(sink: GFLogSink, shutdown: bool) -> void:
+func _finalize_journal_sink(
+	sink: GFLogSink,
+	shutdown: bool,
+	grant: GFReportDeliveryGrant
+) -> void:
 	if sink == null:
 		return
 	_journal_callback_active = true
-	sink.flush()
-	if shutdown:
+	if not shutdown:
+		_flush_journal_sink(sink, grant)
+	elif grant != null and grant.allows(sink.write, &"session_trace"):
 		sink.shutdown()
+		if not grant.allows(sink.write, &"session_trace"):
+			sink.discard_pending(grant)
+	else:
+		sink.discard_pending(grant)
+		sink.release_resources()
 	_finish_journal_callback()
 
 
@@ -2008,35 +2072,7 @@ func _finalize_journal_sink(sink: GFLogSink, shutdown: bool) -> void:
 ## @api private
 ## [br]
 func _normalize_redaction_profile(profile: String) -> String:
-	if _get_redaction_profile_rank(profile) < 0:
-		return ""
-	return profile
-
-
-## 从隐私级别映射中读取比较序号；未识别时返回 -1。
-## [br]
-## @api private
-## [br]
-func _get_redaction_profile_rank(profile: String) -> int:
-	return GFVariantData.get_option_int(
-		_REDACTION_PROFILE_RANKS,
-		profile,
-		-1
-	)
-
-
-## 确认当前采集隐私级别不低于日志接收器要求的级别。
-## [br]
-## @api private
-## [br]
-func _is_journal_profile_compatible(sink_profile: String) -> bool:
-	var trace_rank: int = _get_redaction_profile_rank(_resolve_redaction_profile())
-	var sink_rank: int = _get_redaction_profile_rank(sink_profile)
-	return (
-		trace_rank >= 0
-		and sink_rank >= 0
-		and trace_rank >= sink_rank
-	)
+	return profile if GFReportValueCodec.is_supported_redaction_profile(profile) else ""
 
 
 ## 按通道、事件、序列范围及快照可见性过滤事件。

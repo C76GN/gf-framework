@@ -14,7 +14,7 @@ const _ROUTE_COMMAND_SCRIPT = preload("res://addons/gf/kernel/editor/workspace/g
 ## 纯数据扩展贡献读取器；保留实际 size_bytes，以同份已读取数据核算总预算。
 ## [br]
 ## @api private
-const _JSON_READER_SCRIPT = preload("res://addons/gf/kernel/core/gf_bounded_json_object_reader.gd")
+const _JSON_READER_SCRIPT = preload("res://addons/gf/kernel/core/gf_json_document_reader.gd")
 
 ## 扩展贡献协议。
 ## [br]
@@ -298,10 +298,10 @@ static func collect_extension_records(manifests: Array[GFExtensionManifest]) -> 
 		if remaining_bytes <= 0 or declared_bytes > remaining_bytes:
 			break
 		# 预检与实际读取之间文件可能变化；剩余预算必须由 reader 同份 bytes 校验并计费。
-		var read: Dictionary = _JSON_READER_SCRIPT.read_object(
+		var read: Dictionary = _JSON_READER_SCRIPT.read_file(
 			path,
-			mini(1_048_576, remaining_bytes),
-			64
+			_JSON_READER_SCRIPT.Root.OBJECT,
+			{ "max_bytes": mini(1_048_576, remaining_bytes), "max_depth": 64 }
 		)
 		var observed_bytes: int = read.get("size_bytes", 0)
 		consumed_bytes += clampi(

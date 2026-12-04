@@ -17,8 +17,9 @@
 |---|---|---|
 | 常量 | [`REDACTION_PROFILE_DEBUG`](#member-gfreportvaluecodec-constants-redaction_profile_debug) | `const REDACTION_PROFILE_DEBUG: String = "debug"` |
 | 常量 | [`REDACTION_PROFILE_SUPPORT`](#member-gfreportvaluecodec-constants-redaction_profile_support) | `const REDACTION_PROFILE_SUPPORT: String = "support"` |
-| 常量 | [`REDACTION_PROFILE_PUBLIC`](#member-gfreportvaluecodec-constants-redaction_profile_public) | `const REDACTION_PROFILE_PUBLIC: String = "public"` |
 | 常量 | [`REDACTION_PROFILE_PRIVACY`](#member-gfreportvaluecodec-constants-redaction_profile_privacy) | `const REDACTION_PROFILE_PRIVACY: String = "privacy"` |
+| 方法 | [`is_supported_redaction_profile`](#member-gfreportvaluecodec-methods-is_supported_redaction_profile) | `static func is_supported_redaction_profile(profile: String) -> bool:` |
+| 方法 | [`can_disclose_to`](#member-gfreportvaluecodec-methods-can_disclose_to) | `static func can_disclose_to(source_profile: String, receiver_profile: String) -> bool:` |
 | 方法 | [`make_redaction_options`](#member-gfreportvaluecodec-methods-make_redaction_options) | `static func make_redaction_options(profile: String, overrides: Dictionary = {}) -> Dictionary:` |
 | 方法 | [`to_json_compatible`](#member-gfreportvaluecodec-methods-to_json_compatible) | `static func to_json_compatible(value: Variant, options: Dictionary = {}) -> Variant:` |
 | 方法 | [`to_report_dictionary`](#member-gfreportvaluecodec-methods-to_report_dictionary) | `static func to_report_dictionary(value: Variant, options: Dictionary = {}) -> Dictionary:` |
@@ -53,19 +54,6 @@ const REDACTION_PROFILE_SUPPORT: String = "support"
 
 支持排障报告配置，保留对象 id 和 Node 名称，但默认隐藏路径。
 
-<a id="member-gfreportvaluecodec-constants-redaction_profile_public"></a>
-
-### `REDACTION_PROFILE_PUBLIC`
-
-- API：`public`
-- 首次版本：`8.0.0`
-
-```gdscript
-const REDACTION_PROFILE_PUBLIC: String = "public"
-```
-
-对外报告配置，隐藏对象 id、Node 名称和路径，只保留类型和有效性。
-
 <a id="member-gfreportvaluecodec-constants-redaction_profile_privacy"></a>
 
 ### `REDACTION_PROFILE_PRIVACY`
@@ -80,6 +68,49 @@ const REDACTION_PROFILE_PRIVACY: String = "privacy"
 隐私优先报告配置，隐藏对象 id、Node 名称、路径和 Resource 路径。
 
 ## 方法
+
+<a id="member-gfreportvaluecodec-methods-is_supported_redaction_profile"></a>
+
+### `is_supported_redaction_profile`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+static func is_supported_redaction_profile(profile: String) -> bool:
+```
+
+检查接收方的披露策略是否有效。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `profile` | 接收方声明的策略名称。 |
+
+返回：已知策略返回 true。
+
+<a id="member-gfreportvaluecodec-methods-can_disclose_to"></a>
+
+### `can_disclose_to`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+static func can_disclose_to(source_profile: String, receiver_profile: String) -> bool:
+```
+
+判断生成记录时可能披露的信息是否均在接收方范围内。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `source_profile` | 生成记录时使用的策略。 |
+| `receiver_profile` | 接收方可接收的最大披露范围。 |
+
+返回：两个策略均有效且披露范围满足要求时返回 true。
 
 <a id="member-gfreportvaluecodec-methods-make_redaction_options"></a>
 

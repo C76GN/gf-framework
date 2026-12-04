@@ -38,7 +38,7 @@ extends Resource
 ## [br]
 ## @since 3.17.0
 ## [br]
-## @schema default_options: Dictionary，字段同 GFUIUtility 打开面板 options；mode 使用 GFUIUtility.PanelMode，modal 是未提供 mode 时的布尔简写，metadata 只由项目定义并由框架复制透传。
+## @schema default_options: Dictionary，字段同 GFUIUtility 打开面板 options；mode 使用 GFUIUtility.PanelMode。metadata 由项目定义，框架负责复制和透传。
 @export var default_options: Dictionary = {}
 
 ## 路由元数据。框架只复制和透传，不改变绘制、清层或 Modal 行为。

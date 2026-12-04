@@ -9,7 +9,7 @@
 - 类别：运行时句柄 (`runtime_handle`)
 - 首次版本：`3.17.0`
 
-一次音频播放的轻量控制句柄。 句柄只包装底层 AudioStreamPlayer 节点的通用生命周期和播放属性， 不规定音频事件、混音策略或业务含义。
+一次音频播放的轻量控制句柄。 可查询本次播放的启动错误、控制播放器属性，并在播放停止时接收通知。
 
 ## 成员概览
 
@@ -26,6 +26,8 @@
 | 方法 | [`get_player`](#member-gfaudioemitterhandle-methods-get_player) | `func get_player() -> Node:` |
 | 方法 | [`is_valid`](#member-gfaudioemitterhandle-methods-is_valid) | `func is_valid() -> bool:` |
 | 方法 | [`is_stop_requested`](#member-gfaudioemitterhandle-methods-is_stop_requested) | `func is_stop_requested() -> bool:` |
+| 方法 | [`get_start_error`](#member-gfaudioemitterhandle-methods-get_start_error) | `func get_start_error() -> StringName:` |
+| 方法 | [`reject_start`](#member-gfaudioemitterhandle-methods-reject_start) | `func reject_start(reason: StringName) -> void:` |
 | 方法 | [`is_terminal`](#member-gfaudioemitterhandle-methods-is_terminal) | `func is_terminal() -> bool:` |
 | 方法 | [`is_playing`](#member-gfaudioemitterhandle-methods-is_playing) | `func is_playing() -> bool:` |
 | 方法 | [`stop`](#member-gfaudioemitterhandle-methods-stop) | `func stop(fade_seconds: float = 0.0) -> void:` |
@@ -215,6 +217,40 @@ func is_stop_requested() -> bool:
 检查该句柄是否已经收到停止请求。
 
 返回：已请求停止时返回 true。
+
+<a id="member-gfaudioemitterhandle-methods-get_start_error"></a>
+
+### `get_start_error`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func get_start_error() -> StringName:
+```
+
+查询播放提供方为本次启动报告的失败原因。普通 SFX 的区域拒绝或资源加载失败会记录在此。
+
+返回：已报告的原因，尚无错误报告时为空。异步加载可在返回句柄后报告失败。
+
+<a id="member-gfaudioemitterhandle-methods-reject_start"></a>
+
+### `reject_start`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func reject_start(reason: StringName) -> void:
+```
+
+由播放提供方在启动失败时记录原因，终结句柄并通知观察者。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `reason` | 本次启动失败的原因，空标识使用 playback_rejected。 |
 
 <a id="member-gfaudioemitterhandle-methods-is_terminal"></a>
 

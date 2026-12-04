@@ -42,7 +42,7 @@ signal request_started(envelope: GFRequestEnvelope)
 ## [br]
 ## @param result: transport 返回结果的隔离副本；监听器修改不会写回内部状态。
 ## [br]
-## @schema result: Dictionary，由 transport_callback 返回；ok 或 success=true 表示完成。
+## @schema result: Dictionary，transport_callback 的回执含布尔 ok，true 表示已接受。
 signal request_completed(envelope: GFRequestEnvelope, result: Dictionary)
 
 ## 请求失败。
@@ -89,11 +89,16 @@ signal persistence_failed(
 
 # --- 常量 ---
 
+## 读取项目接收方的同步回执。
+## [br]
+## @api private
+const _TRANSPORT_RECEIPT = preload("res://addons/gf/standard/utilities/io/gf_transport_receipt.gd")
+
 ## 持久化队列文件使用的格式版本号。
 ## [br]
 ## @api private
 ## [br]
-const _STORAGE_VERSION: int = 2
+const _STORAGE_VERSION: int = 3
 
 ## 持久化写入临时文件使用的后缀。
 ## [br]
@@ -251,7 +256,7 @@ var max_failed_requests: int = 32
 ## @since 10.0.0
 var max_storage_bytes: int = _DEFAULT_MAX_STORAGE_BYTES
 
-## 传输回调，签名为 func(envelope: GFRequestEnvelope) -> Dictionary；也可返回会发出结果值的 Signal。
+## 传输回调取得信封，返回含布尔 ok 的 Dictionary，或发出该字典作为唯一参数的 Signal。
 ## envelope 是隔离副本，回调修改不会写回内部队列。
 ## [br]
 ## @api public
@@ -269,6 +274,11 @@ var replay_filter: Callable = Callable()
 
 
 # --- 私有变量 ---
+
+## 绑定当前传输回调与接收方的用途授权，仅在本次进程内有效。
+## [br]
+## @api private
+var _delivery_grants: Dictionary = {}
 
 ## 内存中的待重放请求列表。
 ## [br]
@@ -359,6 +369,7 @@ func init() -> void:
 ## [br]
 ## @api public
 func dispose() -> void:
+	_delivery_grants.clear()
 	_invalidate_replay()
 	_disposed = true
 	if auto_persist:
@@ -371,9 +382,37 @@ func dispose() -> void:
 
 # --- 公共方法 ---
 
+## 将指定用途的待发送信封绑定到当前传输和授权接收方。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param purpose: 信封要求的发送用途。
+## [br]
+## @param grant: 项目签发的授权，传入 null 时解除绑定。
+## [br]
+## @param receiver: 当前传输转交的最终接收方，省略时使用传输回调本身。
+func set_delivery_grant(
+	purpose: StringName,
+	grant: GFReportDeliveryGrant,
+	receiver: Callable = Callable()
+) -> void:
+	if grant == null:
+		var _removed: bool = _delivery_grants.erase(purpose)
+	else:
+		_delivery_grants[purpose] = {
+			"route": transport_callback,
+			"receiver": receiver if receiver.is_valid() else transport_callback,
+			"grant": grant,
+		}
+
+
 ## 创建并入队一个请求。
 ## [br]
 ## @api public
+## [br]
+## @since 2.6.0
 ## [br]
 ## @param method: HTTPClient.Method 数值。
 ## [br]
@@ -385,7 +424,11 @@ func dispose() -> void:
 ## [br]
 ## @param metadata: 项目自定义元数据。
 ## [br]
-## @return 入队成功时返回请求描述；失败返回 null。
+## @param require_persistence: 为 true 时，成功回执要求队列已可靠落盘。
+## [br]
+## @return 本次入队回执。
+## [br]
+## @schema return: Dictionary，含 ok、status、reason、envelope、persisted 和 persistence_error。
 ## [br]
 ## @schema body: Dictionary，项目传输层持有的请求载荷。
 ## [br]
@@ -395,62 +438,23 @@ func enqueue_request(
 	url: String,
 	body: Dictionary = {},
 	headers: PackedStringArray = PackedStringArray(),
-	metadata: Dictionary = {}
-) -> GFRequestEnvelope:
-	var envelope: GFRequestEnvelope = GFRequestEnvelope.new(
-		method,
-		url,
-		body,
-		headers,
-		metadata
-	)
+	metadata: Dictionary = {},
+	require_persistence: bool = false
+) -> Dictionary:
+	var envelope: GFRequestEnvelope = GFRequestEnvelope.new(method, url)
+	envelope.body = body
+	envelope.headers = headers
+	envelope.metadata = metadata
 	envelope.max_attempts = default_max_attempts
-	return envelope if enqueue(envelope) else null
+	return enqueue(envelope, require_persistence)
 
 
-## 入队已有请求描述。
+## 校验并捕获有界的纯数据信封，身份分配在队列持有的副本上完成。内存入队和可靠入队使用相同的数据契约。
+## require_persistence 为 true 时先完成磁盘检查点，保存失败则回滚。同步通知撤销交接时返回 enqueue_invalidated。
 ## [br]
 ## @api public
 ## [br]
-## @param envelope: 请求描述。
-## [br]
-## @return 入队成功返回 true。
-func enqueue(envelope: GFRequestEnvelope) -> bool:
-	if _disposed:
-		return false
-	if envelope == null or not envelope.is_valid():
-		return false
-	if max_queue_size > 0 and _queue.size() >= max_queue_size:
-		return false
-
-	if envelope.request_id == &"":
-		envelope.request_id = StringName(_generate_request_id())
-	if envelope.idempotency_key.is_empty():
-		envelope.idempotency_key = String(envelope.request_id)
-	if envelope.created_at_unix <= 0:
-		envelope.created_at_unix = int(Time.get_unix_time_from_system())
-
-	_queue.append(envelope)
-	request_enqueued.emit(envelope.duplicate_request())
-	_persist_and_emit_changed()
-	return true
-
-
-## 以隔离快照入队请求，并返回内存与持久化结果。
-##
-## 该入口不会把调用方持有的 envelope 直接放入内部队列。require_persistence=true 时，
-## 会先验证 body 与 metadata 可由 GFVariantJsonCodec 无损往返；Object、Callable、
-## Signal、RID、循环集合、超过固定结构安全预算和其他不支持值会在修改队列前被
-## 拒绝。保存失败会回滚本次入队；false 时保持普通 enqueue() 的内存接受语义。
-## [br]
-## 通知监听器返回后会复核精确请求仍由队列持有且可靠状态有效。本次事务固定使用
-## 调用开始时的 storage_path，同步通知中的路径改写不会改变事务目标；同步清空、
-## 移除、释放或重新加载导致交接失效时返回 ok=false、reason=enqueue_invalidated，
-## 并补偿保存当前队列状态。
-## [br]
-## @api public
-## [br]
-## @since 10.0.0
+## @since 2.6.0
 ## [br]
 ## @param envelope: 请求描述；内部只保存它的深副本。
 ## [br]
@@ -459,14 +463,14 @@ func enqueue(envelope: GFRequestEnvelope) -> bool:
 ## @return 入队报告。
 ## [br]
 ## @schema return: Dictionary，包含 ok、status、reason、envelope、persisted 和 persistence_error。
-func enqueue_with_report(envelope: GFRequestEnvelope, require_persistence: bool = false) -> Dictionary:
+func enqueue(envelope: GFRequestEnvelope, require_persistence: bool = false) -> Dictionary:
 	if _disposed:
 		return _make_enqueue_report(
 			false,
 			&"rejected",
 			&"disposed"
 		)
-	if envelope == null or not envelope.is_valid():
+	if envelope == null:
 		return _make_enqueue_report(
 			false,
 			&"rejected",
@@ -478,23 +482,27 @@ func enqueue_with_report(envelope: GFRequestEnvelope, require_persistence: bool 
 			&"rejected",
 			&"queue_full"
 		)
-	if (
-		require_persistence
-		and not _validate_persistable_envelope(
-			envelope,
-			_make_persistence_validation_state()
-		)
+	var queued_envelope: GFRequestEnvelope = GFRequestEnvelope.new()
+	GFRequestEnvelope.borrow_fields(envelope, queued_envelope)
+	_prepare_envelope_identity(queued_envelope)
+	if not _validate_persistable_envelope(
+		queued_envelope,
+		_make_persistence_validation_state()
 	):
 		return _make_enqueue_report(
 			false,
 			&"rejected",
 			&"non_persistable_envelope"
 		)
-
+	if not queued_envelope.is_valid():
+		return _make_enqueue_report(
+			false,
+			&"rejected",
+			&"invalid_envelope"
+		)
+	queued_envelope.detach_payload()
 	var receipt_storage_path: String = storage_path
 	var persist_on_enqueue: bool = require_persistence or auto_persist
-	var queued_envelope: GFRequestEnvelope = envelope.duplicate_request()
-	_prepare_envelope_identity(queued_envelope)
 	var previous_queue_revision: int = _queue_revision
 	var previous_persisted_revision: int = _persisted_revision
 	var previous_persisted_storage_path: String = _persisted_storage_path
@@ -502,6 +510,7 @@ func enqueue_with_report(envelope: GFRequestEnvelope, require_persistence: bool 
 	_queue.append(queued_envelope)
 	_mark_queue_changed()
 
+	var admission_revision: int = _queue_revision
 	var persistence_error: Error = OK
 	if require_persistence:
 		var previous_suppression: bool = _suppress_persistence_failure_signal
@@ -528,8 +537,15 @@ func enqueue_with_report(envelope: GFRequestEnvelope, require_persistence: bool 
 			persistence_error
 		)
 
-	request_enqueued.emit(queued_envelope.duplicate_request())
-	queue_changed.emit(get_debug_snapshot())
+	if (
+		not _disposed
+		and (
+			_queue_revision == admission_revision
+			or _find_queue_index(queued_envelope) >= 0
+		)
+	):
+		request_enqueued.emit(queued_envelope.duplicate_request())
+		queue_changed.emit(get_debug_snapshot())
 	if persist_on_enqueue and storage_path != receipt_storage_path:
 		storage_path = receipt_storage_path
 	if (
@@ -540,11 +556,10 @@ func enqueue_with_report(envelope: GFRequestEnvelope, require_persistence: bool 
 			and not _has_current_persistence_proof(receipt_storage_path)
 		)
 	):
-		var compensation_error: Error = OK
 		if persist_on_enqueue and persistence_error == OK:
-			compensation_error = _checkpoint_enqueue_state_at(receipt_storage_path)
+			persistence_error = _checkpoint_enqueue_state_at(receipt_storage_path)
 		if (
-			compensation_error == OK
+			persistence_error == OK
 			and not _disposed
 			and storage_path == receipt_storage_path
 			and _find_queue_index(queued_envelope) >= 0
@@ -565,7 +580,7 @@ func enqueue_with_report(envelope: GFRequestEnvelope, require_persistence: bool 
 			&"rejected",
 			&"enqueue_invalidated",
 			null,
-			compensation_error
+			persistence_error
 		)
 	return _make_enqueue_report(
 		true,
@@ -640,12 +655,11 @@ func replay(max_count: int = 0) -> Dictionary:
 				_queue.size()
 			)
 			continue
-		if not can_replay:
+		if not can_replay or not _may_deliver(envelope):
 			_increment_report_count(report, "skipped")
 			index = filtered_queue_index + 1
 			continue
 
-		_increment_report_count(report, "processed")
 		request_started.emit(envelope.duplicate_request())
 		if _is_replay_invalid(replay_generation):
 			return _make_interrupted_replay_report(report, replay_generation)
@@ -657,13 +671,18 @@ func replay(max_count: int = 0) -> Dictionary:
 			)
 			continue
 		index = started_queue_index
+		if not _may_deliver(envelope):
+			_increment_report_count(report, "skipped")
+			index += 1
+			continue
+		_increment_report_count(report, "processed")
 		envelope.mark_attempt()
 		_mark_queue_changed()
 		var result: Dictionary = await _call_transport(envelope)
 		if _is_replay_invalid(replay_generation):
 			return _make_interrupted_replay_report(report, replay_generation)
 		var queue_index: int = _find_queue_index(envelope)
-		if _is_success_result(result):
+		if GFVariantData.get_option_bool(result, "ok"):
 			envelope.mark_success()
 			if queue_index >= 0:
 				_queue.remove_at(queue_index)
@@ -820,7 +839,7 @@ func get_failed_requests() -> Array[GFRequestEnvelope]:
 
 ## 以同目录临时文件校验、旧文件备份和原子替换保存队列到 storage_path。
 ## 不可无损编码的值图返回 ERR_INVALID_DATA；超过 max_storage_bytes 返回
-## ERR_OUT_OF_MEMORY；两者都不会替换之前的有效事务。
+## ERR_OUT_OF_MEMORY。事务文件如有其他格式版本，返回 ERR_FILE_UNRECOGNIZED 并保留原文件。
 ## [br]
 ## @api public
 ## [br]
@@ -861,7 +880,8 @@ func save_queue() -> Error:
 
 ## 从 storage_path 读取队列；正式文件缺失或损坏时会尝试有效临时文件与备份。
 ## 所有候选都受 max_storage_bytes 与不可关闭的原始输入上限限制；读取长度变化、
-## 非规范 typed marker、解析或预算失败都不会替换当前内存状态。
+## 非规范 typed marker、解析或预算失败都不会替换当前内存状态。任一事务文件使用其他版本时，
+## 返回 ERR_FILE_UNRECOGNIZED，保留内存队列和磁盘上的全部候选。
 ## [br]
 ## @api public
 ## [br]
@@ -993,22 +1013,6 @@ func _increment_report_count(report: Dictionary, key: String) -> void:
 	report[key] = _get_report_count(report, key) + 1
 
 
-## 读取 transport 结果中的 ok 布尔字段。
-## [br]
-## @api private
-## [br]
-func _get_result_ok(result: Dictionary) -> bool:
-	return GFVariantData.get_option_bool(result, "ok")
-
-
-## 读取 transport 结果中的 success 布尔字段。
-## [br]
-## @api private
-## [br]
-func _get_result_success(result: Dictionary) -> bool:
-	return GFVariantData.get_option_bool(result, "success")
-
-
 ## 读取 error 文本；缺少时使用 reason，再缺少时使用 request_failed。
 ## [br]
 ## @api private
@@ -1038,6 +1042,33 @@ func _can_replay_envelope(envelope: GFRequestEnvelope, now_unix_msec: int) -> bo
 	return true
 
 
+## 读取信封要求的用途。授权来自当前项目，磁盘上仅保存用途和报告标识。
+## [br]
+## @api private
+func _may_deliver(envelope: GFRequestEnvelope) -> bool:
+	if envelope == null or not envelope.is_valid():
+		return false
+	var purpose: StringName = envelope.delivery_purpose
+	if purpose == &"":
+		return true
+	var binding: Dictionary = GFVariantData.get_option_dictionary(_delivery_grants, purpose)
+	var grant: Variant = binding.get("grant")
+	var receiver: Variant = binding.get("receiver")
+	if (
+		not grant is GFReportDeliveryGrant
+		or not receiver is Callable
+		or binding.get("route") != transport_callback
+	):
+		return false
+	var live_grant: GFReportDeliveryGrant = grant
+	var destination: Callable = receiver
+	return live_grant.allows(
+		destination,
+		purpose,
+		envelope.delivery_id
+	)
+
+
 ## 将请求副本交给 transport；返回 Signal 时等待其发出值，再统一规范化。
 ## [br]
 ## @api private
@@ -1047,50 +1078,7 @@ func _call_transport(envelope: GFRequestEnvelope) -> Dictionary:
 	if value is Signal:
 		var transport_signal: Signal = value
 		value = await transport_signal
-	return _normalize_transport_result(value)
-
-
-## 将数组、字典、布尔值、错误码及其他 Variant 统一为结果字典。
-## 空数组转为失败；数组首项作为结果，后续参数保存在 signal_args。
-## [br]
-## @api private
-## [br]
-func _normalize_transport_result(value: Variant) -> Dictionary:
-	if value is Array:
-		var values: Array = GFVariantData.as_array(value)
-		if values.is_empty():
-			return { "ok": false, "error": "empty_transport_result" }
-		var result: Dictionary = _normalize_transport_result(values[0])
-		if values.size() > 1:
-			result["signal_args"] = GFVariantData.duplicate_graph(values)
-		return result
-	if value is Dictionary:
-		var result: Dictionary = GFVariantData.as_dictionary(GFVariantData.duplicate_graph(value))
-		if not result.has("ok") and result.has("success"):
-			result["ok"] = _get_result_success(result)
-		return result
-	if value is bool:
-		return { "ok": GFVariantData.to_bool(value) }
-	if value is int:
-		var error: int = GFVariantData.to_int(value)
-		return {
-			"ok": error == OK,
-			"error_code": error,
-			"error": error_string(error),
-		}
-	return { "ok": value != null }
-
-
-## 优先按 ok 判断，缺少 ok 时按 success 判断；两者都缺少则视为失败。
-## [br]
-## @api private
-## [br]
-func _is_success_result(result: Dictionary) -> bool:
-	if result.has("ok"):
-		return _get_result_ok(result)
-	if result.has("success"):
-		return _get_result_success(result)
-	return false
+	return _TRANSPORT_RECEIPT.read(value)
 
 
 ## 按对象身份查找队列中同一个请求实例，不按字段值匹配。
@@ -1221,6 +1209,9 @@ func _validate_persistable_envelope(envelope: GFRequestEnvelope, state: Dictiona
 		String(envelope.request_id),
 		envelope.url,
 		envelope.idempotency_key,
+		String(envelope.request_kind),
+		String(envelope.delivery_purpose),
+		envelope.delivery_id,
 		envelope.last_error,
 	]:
 		if not _validate_persistence_text(text, state):
@@ -1303,7 +1294,7 @@ func _validate_persistable_value(
 			if is_dictionary_key:
 				return false
 			var array: Array = value
-			if array.size() > _PERSISTENCE_MAX_COLLECTION_ITEMS:
+			if array.get_typed_builtin() == TYPE_OBJECT or array.size() > _PERSISTENCE_MAX_COLLECTION_ITEMS:
 				return false
 			if _is_active_persistence_collection(array, state):
 				return false
@@ -1328,7 +1319,11 @@ func _validate_persistable_value(
 			if is_dictionary_key:
 				return false
 			var dictionary: Dictionary = value
-			if dictionary.size() > _PERSISTENCE_MAX_COLLECTION_ITEMS:
+			if (
+				dictionary.size() > _PERSISTENCE_MAX_COLLECTION_ITEMS
+				or dictionary.get_typed_key_builtin() == TYPE_OBJECT
+				or dictionary.get_typed_value_builtin() == TYPE_OBJECT
+			):
 				return false
 			if _is_active_persistence_collection(dictionary, state):
 				return false
@@ -1614,21 +1609,15 @@ func _envelope_to_storage_dict(envelope: GFRequestEnvelope) -> Dictionary:
 	return result
 
 
-## 校验存储根字典的精确版本与字段，再解析两组请求并拒绝重复 ID 或超预算数据。
+## 校验当前版本的字段，解析两组请求并拒绝重复 ID 或超预算数据。
 ## [br]
 ## @api private
 ## [br]
 func _parse_storage_dict(data: Dictionary) -> Dictionary:
 	if (
 		data.size() != 3
-		or not data.has("version")
 		or not data.has("pending")
 		or not data.has("failed")
-		or not _is_exact_json_integer(data["version"])
-		or GFVariantData.to_exact_int(
-			data["version"],
-			-1
-		) != _STORAGE_VERSION
 	):
 		return { "ok": false }
 	var pending_report: Dictionary = _parse_envelope_array(
@@ -1701,6 +1690,9 @@ func _is_exact_stored_envelope(data: Dictionary) -> bool:
 			"body",
 			"headers",
 			"idempotency_key",
+			"request_kind",
+			"delivery_purpose",
+			"delivery_id",
 			"created_at_unix",
 			"attempt_count",
 			"max_attempts",
@@ -1720,6 +1712,9 @@ func _is_exact_stored_envelope(data: Dictionary) -> bool:
 		or typeof(data["url"]) != TYPE_STRING
 		or not (data["body"] is Dictionary)
 		or not (data["headers"] is Array)
+		or typeof(data["request_kind"]) != TYPE_STRING
+		or typeof(data["delivery_purpose"]) != TYPE_STRING
+		or typeof(data["delivery_id"]) != TYPE_STRING
 		or typeof(data["idempotency_key"]) != TYPE_STRING
 		or typeof(data["last_error"]) != TYPE_STRING
 		or not (data["metadata"] is Dictionary)
@@ -1985,6 +1980,13 @@ func _emit_persistence_failure(operation: StringName, error: Error) -> void:
 func _write_storage_transaction(text: String) -> Error:
 	var temp_path: String = storage_path + _TEMP_SUFFIX
 	var backup_path: String = storage_path + _BACKUP_SUFFIX
+	var inspection: Dictionary = _inspect_storage_transaction(false)
+	if not GFVariantData.get_option_bool(inspection, "ok"):
+		return GFVariantData.get_option_int(
+			inspection,
+			"error",
+			ERR_FILE_CORRUPT
+		) as Error
 	var temp_cleanup_error: Error = _remove_file_if_exists(temp_path)
 	if temp_cleanup_error != OK:
 		return temp_cleanup_error
@@ -2000,8 +2002,11 @@ func _write_storage_transaction(text: String) -> Error:
 		var _failed_temp_cleanup: Error = _remove_file_if_exists(temp_path)
 		return write_error
 
-	var validation_report: Dictionary = _parse_storage_path(temp_path)
-	if not GFVariantData.get_option_bool(validation_report, "ok"):
+	var document: Dictionary = _read_storage_document(temp_path)
+	if not GFVariantData.get_option_bool(
+		_decode_storage_document(document),
+		"ok"
+	):
 		var _invalid_temp_cleanup: Error = _remove_file_if_exists(temp_path)
 		return ERR_FILE_CORRUPT
 
@@ -2034,48 +2039,77 @@ func _write_storage_transaction(text: String) -> Error:
 ## @api private
 ## [br]
 func _load_storage_with_recovery() -> Dictionary:
-	var temp_path: String = storage_path + _TEMP_SUFFIX
-	var backup_path: String = storage_path + _BACKUP_SUFFIX
-	var candidates: PackedStringArray = PackedStringArray()
+	var selected: Dictionary = _inspect_storage_transaction(true)
+	if not GFVariantData.get_option_bool(selected, "ok") or not GFVariantData.get_option_bool(selected, "found"):
+		return selected
+	var path: String = GFVariantData.get_option_string(selected, "path")
+	if path != storage_path:
+		var error: Error = _promote_recovery_candidate(path)
+		if error != OK:
+			return {
+				"found": true,
+				"ok": false,
+				"error": error,
+			}
+	else:
+		var _temp_cleanup: Error = _remove_file_if_exists(storage_path + _TEMP_SUFFIX)
+		var _backup_cleanup: Error = _remove_file_if_exists(storage_path + _BACKUP_SUFFIX)
+	return selected
+
+
+## 修改事务文件前逐个检查版本。恢复时选择第一个有效的当前版本候选。
+## [br]
+## @api private
+func _inspect_storage_transaction(select_for_load: bool) -> Dictionary:
+	var found: bool = false
+	var selected: Dictionary = {}
 	for path: String in [
 		storage_path,
-		temp_path,
-		backup_path,
+		storage_path + _TEMP_SUFFIX,
+		storage_path + _BACKUP_SUFFIX,
 	]:
-		if FileAccess.file_exists(path):
-			var _appended: bool = candidates.append(path)
-	if candidates.is_empty():
-		return { "found": false, "ok": true }
-
-	for candidate_path: String in candidates:
-		var parse_report: Dictionary = _parse_storage_path(candidate_path)
-		if not GFVariantData.get_option_bool(parse_report, "ok"):
+		if not FileAccess.file_exists(path):
 			continue
-		if candidate_path != storage_path:
-			var recover_error: Error = _promote_recovery_candidate(candidate_path)
-			if recover_error != OK:
-				return {
-					"found": true,
-					"ok": false,
-					"error": recover_error,
-				}
-		else:
-			var _temp_cleanup: Error = _remove_file_if_exists(temp_path)
-			var _backup_cleanup: Error = _remove_file_if_exists(backup_path)
-		parse_report["found"] = true
-		return parse_report
-	return {
-		"found": true,
-		"ok": false,
-		"error": ERR_PARSE_ERROR,
-	}
+		found = true
+		var document: Dictionary = _read_storage_document(path)
+		if not GFVariantData.get_option_bool(document, "ok"):
+			var error: Error = GFVariantData.get_option_int(
+				document,
+				"error",
+				ERR_PARSE_ERROR
+			) as Error
+			if error == ERR_PARSE_ERROR:
+				continue
+			# 无法读取版本时也保留文件；加载沿用格式解析失败的错误码。
+			if select_for_load and error != ERR_FILE_UNRECOGNIZED:
+				error = ERR_PARSE_ERROR
+			return {
+				"found": true,
+				"ok": false,
+				"error": error,
+			}
+		if select_for_load and selected.is_empty():
+			var candidate: Dictionary = _decode_storage_document(document)
+			if GFVariantData.get_option_bool(candidate, "ok"):
+				selected = candidate
+				selected["path"] = path
+				selected["found"] = true
+	if not select_for_load or not found:
+		return { "ok": true, "found": found }
+	if selected.is_empty():
+		return {
+			"ok": false,
+			"found": true,
+			"error": ERR_PARSE_ERROR,
+		}
+	return selected
 
 
-## 按字节预算精确读取 UTF-8 JSON，校验结构预算与 codec 标记后解析请求状态。
+## 按预算读取 UTF-8 JSON，先识别事务版本，再交给当前版本的解码器。
 ## [br]
 ## @api private
 ## [br]
-func _parse_storage_path(path: String) -> Dictionary:
+func _read_storage_document(path: String) -> Dictionary:
 	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
 	if file == null:
 		return { "ok": false, "error": FileAccess.get_open_error() }
@@ -2097,22 +2131,41 @@ func _parse_storage_path(path: String) -> Dictionary:
 		return { "ok": false, "error": ERR_PARSE_ERROR }
 
 	var json: JSON = JSON.new()
-	if json.parse(text) != OK:
+	if json.parse(text) != OK or not json.data is Dictionary:
 		return { "ok": false, "error": ERR_PARSE_ERROR }
+	var root: Dictionary = json.data
+	var version: Variant = root.get("version")
+	if not (version is int or version is float):
+		return { "ok": false, "error": ERR_PARSE_ERROR }
+	var numeric_version: float = GFVariantData.to_float(version, NAN)
+	if numeric_version != floorf(numeric_version):
+		return { "ok": false, "error": ERR_PARSE_ERROR }
+	if numeric_version != _STORAGE_VERSION:
+		return { "ok": false, "error": ERR_FILE_UNRECOGNIZED }
+	return { "ok": true, "root": root }
+
+
+## 校验当前版本的结构预算与 codec 标记，再构造信封。
+## [br]
+## @api private
+func _decode_storage_document(document: Dictionary) -> Dictionary:
+	if not GFVariantData.get_option_bool(document, "ok"):
+		return document
+	var root: Dictionary = document["root"]
 	var json_validation_state: Dictionary = _make_persistence_validation_state(
 		_PERSISTENCE_JSON_MAX_DEPTH,
 		_PERSISTENCE_JSON_MAX_TOTAL_NODES,
 		_PERSISTENCE_JSON_MAX_ESTIMATED_BYTES
 	)
 	if not _validate_persistable_value(
-		json.data,
+		root,
 		0,
 		json_validation_state
 	):
 		return { "ok": false, "error": ERR_OUT_OF_MEMORY }
-	if not _validate_canonical_json_codec_markers(json.data):
+	if not _validate_canonical_json_codec_markers(root):
 		return { "ok": false, "error": ERR_PARSE_ERROR }
-	var data_value: Variant = GFVariantJsonCodec.json_compatible_to_variant(json.data)
+	var data_value: Variant = GFVariantJsonCodec.json_compatible_to_variant(root)
 	if not data_value is Dictionary:
 		return { "ok": false, "error": ERR_PARSE_ERROR }
 	var parse_report: Dictionary = _parse_storage_dict(GFVariantData.as_dictionary(data_value))

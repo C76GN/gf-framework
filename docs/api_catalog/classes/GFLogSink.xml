@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFLogSink" path="addons/gf/standard/utilities/logging/gf_log_sink.gd" module="standard" extends="RefCounted" classDigest="f87f1f95627c964bcf94def3b1dff4b16eb2b71c00018e5904096779a3a735e7">
+<class name="GFLogSink" path="addons/gf/standard/utilities/logging/gf_log_sink.gd" module="standard" extends="RefCounted" classDigest="b0a1e18c8dc52d347bffaaf2433e6cf281283a1c14680fee64c144a7c4c8e117">
 	<description>GFLogSink: 日志输出 sink 基类。
 项目可以继承该类，把 GFLogUtility 的结构化日志条目写入 JSONL、
 远端采集、编辑器面板或其他自定义目标。Sink 不拥有日志工具生命周期，
-只响应 init/write/flush/shutdown 钩子。</description>
+通过 init、write、flush_pending 和 release_resources 管理接收和关闭。</description>
 	<tags>
 		<tag name="api">public</tag>
 		<tag name="category">protocol</tag>
@@ -17,7 +17,7 @@
 		<member kind="method" name="get_report_redaction_profile">
 			<signature>func get_report_redaction_profile() -&gt; String:</signature>
 			<description>获取该输出边界使用的报告脱敏 profile。
-未知 sink 默认采用 public；仅本地、受控的诊断 sink 应显式覆盖为 debug。</description>
+默认采用 privacy。本地受控的诊断 sink 可覆盖为 debug。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">GFReportValueCodec REDACTION_PROFILE_* 常量之一。</tag>
@@ -34,12 +34,14 @@
 			</tags>
 		</member>
 		<member kind="method" name="write">
-			<signature>func write(_entry: Dictionary) -&gt; void:</signature>
+			<signature>func write(_entry: Dictionary, _source_grant: GFReportDeliveryGrant = null) -&gt; void:</signature>
 			<description>写入一条结构化日志。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">_entry: 日志条目字典。</tag>
+				<tag name="param">_source_grant: 来源按用途核准的授权。缓冲、重试期间保留原授权，实际交付前复核。null 表示来源未附加授权条件。</tag>
 				<tag name="schema">_entry: Dictionary log entry produced by GFLogUtility.</tag>
+				<tag name="since">3.17.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="tick">
@@ -58,11 +60,47 @@
 				<tag name="api">public</tag>
 			</tags>
 		</member>
-		<member kind="method" name="shutdown">
-			<signature>func shutdown() -&gt; void:</signature>
-			<description>关闭 sink 并释放内部资源。</description>
+		<member kind="method" name="discard_pending">
+			<signature>func discard_pending(_source_grant: GFReportDeliveryGrant = null) -&gt; void:</signature>
+			<description>撤权时释放尚未交付的记录，不调用发送方。有缓冲的接收器应实现此操作。</description>
 			<tags>
 				<tag name="api">public</tag>
+				<tag name="param">_source_grant: 只清除此授权下的待发记录。null 清空整个接收器。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="flush_pending">
+			<signature>func flush_pending(can_deliver: Callable = Callable()) -&gt; void:</signature>
+			<description>排空可交付的数据。分批输出的实现必须在每次调用接收方前重新检查授权。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">can_deliver: 可选的无参数授权检查，返回 bool。空 Callable 使用接收器自身的授权。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="release_resources">
+			<signature>func release_resources() -&gt; void:</signature>
+			<description>释放由所有者托管的文件和回调。实现此钩子时不得向接收方投递数据。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="shutdown">
+			<signature>func shutdown() -&gt; void:</signature>
+			<description>排空待交付数据后释放内部资源。</description>
+			<tags>
+				<tag name="api">public</tag>
+			</tags>
+		</member>
+		<member kind="method" name="_can_flush">
+			<signature>func _can_flush(can_deliver: Callable) -&gt; bool:</signature>
+			<description>接收器排空前验证调用方提供的授权，只接受布尔真值。</description>
+			<tags>
+				<tag name="api">protected</tag>
+				<tag name="param">can_deliver: 返回 bool 的无参数授权回调。空 Callable 使用接收器自身授权。</tag>
+				<tag name="return">当前是否允许继续投递。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 	</methods>

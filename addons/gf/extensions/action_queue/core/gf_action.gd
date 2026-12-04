@@ -48,18 +48,28 @@ static func parallel(actions: Array) -> GFVisualActionGroup:
 ## [br]
 ## @param actions: 子动作列表。
 ## [br]
-## @param cancel_remaining: 完成后是否取消仍在等待的子动作。
+## @param remaining_owner: 明确接管未完成分支的作用域。普通等待步骤须等其余落败分支交还写入权，才启动后继动作。
+## [br]
+## @param policy: 等首个有效终态或首个成功的组级规则。
+## [br]
+## @param no_eligible_branch_policy: 输入为空或所有分支都不适用时，默认跳过，可显式选择失败。
 ## [br]
 ## @return 并行动作组。
 ## [br]
 ## @schema actions: Array，元素为 GFVisualAction 或实现 execute() 协议的动作对象。
-static func race(actions: Array, cancel_remaining: bool = true) -> GFVisualActionGroup:
+static func race(
+	actions: Array,
+	remaining_owner: GFActionExecutionOwner = null,
+	policy: GFVisualActionGroup.ParallelCompletionPolicy = GFVisualActionGroup.ParallelCompletionPolicy.FIRST_COMPLETED,
+	no_eligible_branch_policy: GFVisualActionGroup.NoEligibleBranchPolicy = GFVisualActionGroup.NoEligibleBranchPolicy.SKIP
+) -> GFVisualActionGroup:
 	var group: GFVisualActionGroup = GFVisualActionGroup.new(
 		actions,
 		true,
-		GFVisualActionGroup.ParallelCompletionPolicy.FIRST_COMPLETED
+		policy
 	)
-	group.cancel_remaining_on_first_completed = cancel_remaining
+	group.remaining_owner = remaining_owner
+	group.no_eligible_branch_policy = no_eligible_branch_policy
 	return group
 
 
@@ -88,7 +98,14 @@ static func wait(seconds: float, host_node: Node = null) -> GFWaitAction:
 ## [br]
 ## @schema args: Array，传给 action_callback.callv() 的参数列表。
 static func callback(action_callback: Callable, args: Array = []) -> GFCallableAction:
-	return GFCallableAction.new(action_callback, args)
+	var arguments: Array = args.duplicate()
+	return GFCallableAction.new(
+		func() -> GFActionExecution:
+			if not action_callback.is_valid():
+				return GFActionExecution.failure("invalid_callback")
+			var _value: Variant = action_callback.callv(arguments)
+			return GFActionExecution.success()
+	)
 
 
 ## 创建重复动作。
@@ -581,9 +598,15 @@ static func set_property(
 	value: Variant
 ) -> GFCallableAction:
 	return GFCallableAction.new(
-		func() -> void:
-			if is_instance_valid(target):
-				target.set_indexed(property_name, value)
+		func() -> GFActionExecution:
+			var write: Dictionary = GFObjectPropertyTools.write_property(
+				target,
+				property_name,
+				value
+			)
+			if not GFVariantData.get_option_bool(write, "ok"):
+				return GFActionExecution.failure(GFVariantData.get_option_string(write, "error"))
+			return GFActionExecution.success()
 	)
 
 
@@ -655,9 +678,11 @@ static func hide(target: Object, property_name: NodePath = ^"visible") -> GFCall
 ## @return 回调动作。
 static func remove_node(target: Node) -> GFCallableAction:
 	return GFCallableAction.new(
-		func() -> void:
-			if is_instance_valid(target):
-				target.queue_free()
+		func() -> GFActionExecution:
+			if not is_instance_valid(target):
+				return GFActionExecution.failure("missing_target")
+			target.queue_free()
+			return GFActionExecution.success()
 	)
 
 

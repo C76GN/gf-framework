@@ -24,10 +24,10 @@
 | 属性 | [`file_open_mode`](#member-gfjsonlinelogsink-properties-file_open_mode) | `var file_open_mode: FileOpenMode = FileOpenMode.TRUNCATE` |
 | 方法 | [`get_report_redaction_profile`](#member-gfjsonlinelogsink-methods-get_report_redaction_profile) | `func get_report_redaction_profile() -> String:` |
 | 方法 | [`init`](#member-gfjsonlinelogsink-methods-init) | `func init(owner: Object) -> void:` |
-| 方法 | [`write`](#member-gfjsonlinelogsink-methods-write) | `func write(entry: Dictionary) -> void:` |
+| 方法 | [`write`](#member-gfjsonlinelogsink-methods-write) | `func write(entry: Dictionary, source_grant: GFReportDeliveryGrant = null) -> void:` |
 | 方法 | [`tick`](#member-gfjsonlinelogsink-methods-tick) | `func tick(delta: float) -> void:` |
 | 方法 | [`flush`](#member-gfjsonlinelogsink-methods-flush) | `func flush() -> void:` |
-| 方法 | [`shutdown`](#member-gfjsonlinelogsink-methods-shutdown) | `func shutdown() -> void:` |
+| 方法 | [`release_resources`](#member-gfjsonlinelogsink-methods-release_resources) | `func release_resources() -> void:` |
 | 方法 | [`get_file_path`](#member-gfjsonlinelogsink-methods-get_file_path) | `func get_file_path() -> String:` |
 | 方法 | [`get_debug_snapshot`](#member-gfjsonlinelogsink-methods-get_debug_snapshot) | `func get_debug_snapshot() -> Dictionary:` |
 
@@ -179,9 +179,10 @@ func init(owner: Object) -> void:
 ### `write`
 
 - API：`public`
+- 首次版本：`3.17.0`
 
 ```gdscript
-func write(entry: Dictionary) -> void:
+func write(entry: Dictionary, source_grant: GFReportDeliveryGrant = null) -> void:
 ```
 
 写入一条结构化日志。
@@ -191,6 +192,7 @@ func write(entry: Dictionary) -> void:
 | 名称 | 说明 |
 |---|---|
 | `entry` | 日志条目字典。 |
+| `source_grant` | 来源按用途核准的授权。缓冲、重试期间保留原授权，实际交付前复核。null 表示来源未附加授权条件。 |
 
 结构：
 
@@ -227,17 +229,18 @@ func flush() -> void:
 
 刷新尚未写出的 JSONL 内容。
 
-<a id="member-gfjsonlinelogsink-methods-shutdown"></a>
+<a id="member-gfjsonlinelogsink-methods-release_resources"></a>
 
-### `shutdown`
+### `release_resources`
 
 - API：`public`
+- 首次版本：`unreleased`
 
 ```gdscript
-func shutdown() -> void:
+func release_resources() -> void:
 ```
 
-关闭文件句柄。
+关闭本地文件并移除活动文件登记。
 
 <a id="member-gfjsonlinelogsink-methods-get_file_path"></a>
 

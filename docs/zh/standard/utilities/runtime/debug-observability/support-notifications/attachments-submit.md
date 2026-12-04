@@ -21,6 +21,6 @@ var report := reports.build_report("设置界面打开后无法返回", {
 
 ## 提交流程
 
-如果需要上传或进入项目自己的客服/反馈管线，使用 `submit_report(report, transport, options)`。`transport` 会收到报告字典副本和提交选项。它是受信同步 hook：必须准确接受两个参数并直接返回，不能依赖 GF 抢占阻塞、捕获脚本错误或等待异步结果。推荐让它只把请求交给项目自己的有界队列；写文件、HTTP 和平台 SDK 工作由队列消费者执行。
+使用 `submit_report(report, transport, grant, options)` 将报告交给客服或反馈管线。`grant` 绑定接收方和 `support_report` 用途。`transport(report, options)` 收到报告与选项副本，须同步返回含布尔 `ok` 的字典。项目可以先将任务交给有界队列，成功入队后回执 `{ "ok": true }`，由消费者执行上传。
 
-提交返回值会归一化为 `ok`、`value`、`error`、`metadata` 和 `submitted_at_unix`，便于 UI 或日志统一处理。legacy 契约把任意不带显式 `ok = false` 的返回值（包括 `null`）视为成功值。面对玩家可见入口时，应在项目层过滤敏感字段、限制附件大小，并决定是否允许 `include_screenshot`。
+结果含 `ok`、`value`、`error`、`metadata`，调用过接收方时还含 `submitted_at_unix`。缺少布尔 `ok` 会返回 `invalid_transport_result`，可由工作流转为离线入队。玩家可见入口由项目决定披露字段、附件大小和截图许可。

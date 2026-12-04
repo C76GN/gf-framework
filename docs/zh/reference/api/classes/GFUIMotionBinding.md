@@ -70,7 +70,7 @@ var sample: Callable
 var release: Callable
 ```
 
-可选结束钩子，接受 EndReason，释放本实例占有的资源。
+接受 EndReason 的可选结束钩子。写入停止后调用一次，目标销毁后仍可释放外部资源。
 
 <a id="member-gfuimotionbinding-properties-action"></a>
 
@@ -83,4 +83,4 @@ var release: Callable
 var action: GFVisualAction
 ```
 
-可选的实播动作。按轨道开始时执行一次，结束时释放；含实播动作的配方不接受拖动定位。
+可选的实播动作。轨道开始时检查 can_execute()，前置条件未满足时跳过此动作。含实播动作的配方只支持实时播放。

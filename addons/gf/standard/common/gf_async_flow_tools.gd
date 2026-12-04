@@ -1078,7 +1078,7 @@ static func _cancel_remaining_completions_if_requested(entries: Dictionary, opti
 	for key: Variant in entries.keys():
 		var completion: GFAsyncCompletion = _get_completion_entry(entries, key)
 		if completion != null and completion.is_pending():
-			var _cancelled_completion: bool = completion.cancel(
+			completion.request_cancel(
 				&"flow_completed",
 				{ "key": GFVariantData.duplicate_graph(key), }
 			)

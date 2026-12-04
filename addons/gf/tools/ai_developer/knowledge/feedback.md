@@ -11,6 +11,8 @@ Project development can expose framework defects and reusable gaps, but most loc
 - **Adapter contract gap**: GF lacks a provider-neutral seam; provider-specific SDK code still belongs in a separate adapter.
 - **Uncertain**: evidence cannot yet distinguish the boundaries. Reproduce and minimize before drafting.
 
+For framework feedback, use `intent: proposed_capability` with `requested_change` for enhancements. Examples can be supplied as steps or `minimal_reproduction` evidence. Use `intent: contract_violation` for defects and cite the existing public documentation or tested guarantee in `contract_reference`. A defect also needs expected and actual behavior and a reproduction. Ambiguous candidates remain local until classified.
+
 ## Submission state machine
 
 `observed -> classified -> reproduced -> redacted -> drafted -> deduplicated -> approved -> submitted`

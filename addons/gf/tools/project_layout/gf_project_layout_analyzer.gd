@@ -748,7 +748,7 @@ func explain_finding(analysis: Dictionary, finding_id: String) -> Dictionary:
 	return explainer.explain_finding(analysis, finding_id)
 
 
-## 在冻结分析图上模拟 move、rename 或 delete 的影响。
+## 在冻结分析图上模拟 move 或 delete 的影响。
 ##
 ## 该方法只返回影响状态和 blocker，不执行变更。依赖覆盖不完整时必须返回 unknown，
 ## 不能把“没有观察到引用”解释成安全。
@@ -761,9 +761,9 @@ func explain_finding(analysis: Dictionary, finding_id: String) -> Dictionary:
 ## [br]
 ## @schema analysis: Dictionary，必须是本类型生成并通过闭合 analysis/graph contract 的完整 project_layout_analysis 报告，不能手工拼装字段子集。
 ## [br]
-## @param change: Dictionary，包含 kind、source_path，move/rename 还需 target_path。
+## @param change: Dictionary，包含 kind、source_path，move 还需 target_path。
 ## [br]
-## @schema change: Dictionary，字段闭集为 kind、source_path 和 target_path；kind 只能是 delete、move 或 rename。
+## @schema change: Dictionary，字段闭集为 kind、source_path 和 target_path；kind 只能是 delete 或 move。
 ## [br]
 ## @return: 只读影响报告，status 为 safe、unsafe 或 unknown。
 ## [br]

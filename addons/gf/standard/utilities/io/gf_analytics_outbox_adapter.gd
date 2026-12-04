@@ -396,7 +396,6 @@ func enqueue_payload(payload: Dictionary) -> Dictionary:
 		)
 
 	var metadata: Dictionary = {
-		"request_kind": "analytics_batch",
 		"schema_id": String(SCHEMA_ID),
 		"protocol_version": PROTOCOL_VERSION,
 		"batch_id": batch_id,
@@ -409,6 +408,7 @@ func enqueue_payload(payload: Dictionary) -> Dictionary:
 		PackedStringArray(),
 		metadata
 	)
+	envelope.request_kind = &"analytics_batch"
 	envelope.request_id = request_id
 	envelope.idempotency_key = idempotency_key
 	envelope.max_attempts = max_attempts
@@ -530,7 +530,7 @@ func enqueue_payload(payload: Dictionary) -> Dictionary:
 			OK
 		)
 
-	var enqueue_report: Dictionary = outbox.enqueue_with_report(envelope, true)
+	var enqueue_report: Dictionary = outbox.enqueue(envelope, true)
 	if not GFVariantData.get_option_bool(enqueue_report, "ok"):
 		var enqueue_reason: StringName = GFVariantData.get_option_string_name(
 			enqueue_report,
@@ -918,7 +918,6 @@ func _validate_envelope(envelope: GFRequestEnvelope) -> bool:
 		envelope.metadata,
 		PackedStringArray(
 			[
-				"request_kind",
 				"schema_id",
 				"protocol_version",
 				"batch_id",
@@ -930,7 +929,6 @@ func _validate_envelope(envelope: GFRequestEnvelope) -> bool:
 	var body_schema_id_value: Variant = envelope.body["schema_id"]
 	var body_protocol_version_value: Variant = envelope.body["protocol_version"]
 	var body_batch_id_value: Variant = envelope.body["batch_id"]
-	var metadata_request_kind_value: Variant = envelope.metadata["request_kind"]
 	var metadata_schema_id_value: Variant = envelope.metadata["schema_id"]
 	var metadata_protocol_version_value: Variant = envelope.metadata["protocol_version"]
 	var metadata_batch_id_value: Variant = envelope.metadata["batch_id"]
@@ -939,7 +937,6 @@ func _validate_envelope(envelope: GFRequestEnvelope) -> bool:
 		not _is_text_value(body_schema_id_value)
 		or not _is_integral_number(body_protocol_version_value)
 		or not _is_text_value(body_batch_id_value)
-		or not _is_text_value(metadata_request_kind_value)
 		or not _is_text_value(metadata_schema_id_value)
 		or not _is_integral_number(metadata_protocol_version_value)
 		or not _is_text_value(metadata_batch_id_value)
@@ -950,7 +947,7 @@ func _validate_envelope(envelope: GFRequestEnvelope) -> bool:
 		return false
 	if GFVariantData.get_option_int(envelope.body, "protocol_version") != PROTOCOL_VERSION:
 		return false
-	if GFVariantData.get_option_string(envelope.metadata, "request_kind") != "analytics_batch":
+	if envelope.request_kind != &"analytics_batch":
 		return false
 	if GFVariantData.get_option_string(envelope.metadata, "schema_id") != String(SCHEMA_ID):
 		return false
@@ -1060,6 +1057,9 @@ func _make_envelope_identity(envelope: GFRequestEnvelope) -> Dictionary:
 		"body": envelope.body.duplicate(true),
 		"headers": header_values,
 		"idempotency_key": envelope.idempotency_key,
+		"request_kind": String(envelope.request_kind),
+		"delivery_purpose": String(envelope.delivery_purpose),
+		"delivery_id": envelope.delivery_id,
 		"max_attempts": envelope.max_attempts,
 		"metadata": envelope.metadata.duplicate(true),
 	}

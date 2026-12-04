@@ -23,6 +23,7 @@
 | 方法 | [`succeed`](#member-gfasynccompletion-methods-succeed) | `func succeed(result: Variant = null, metadata: Dictionary = {}) -> bool:` |
 | 方法 | [`fail`](#member-gfasynccompletion-methods-fail) | `func fail(error: String = "", metadata: Dictionary = {}) -> bool:` |
 | 方法 | [`cancel`](#member-gfasynccompletion-methods-cancel) | `func cancel( reason: StringName = &"cancelled", metadata: Dictionary = {}, result: Variant = null ) -> bool:` |
+| 方法 | [`request_cancel`](#member-gfasynccompletion-methods-request_cancel) | `func request_cancel(reason: StringName = &"cancelled", metadata: Dictionary = {}) -> void:` |
 | 方法 | [`bind_cancel_token`](#member-gfasynccompletion-methods-bind_cancel_token) | `func bind_cancel_token(token: GFCancellationToken) -> bool:` |
 | 方法 | [`is_pending`](#member-gfasynccompletion-methods-is_pending) | `func is_pending() -> bool:` |
 | 方法 | [`is_completed`](#member-gfasynccompletion-methods-is_completed) | `func is_completed() -> bool:` |
@@ -34,6 +35,7 @@
 | 方法 | [`get_error`](#member-gfasynccompletion-methods-get_error) | `func get_error() -> String:` |
 | 方法 | [`get_cancel_reason`](#member-gfasynccompletion-methods-get_cancel_reason) | `func get_cancel_reason() -> StringName:` |
 | 方法 | [`get_metadata`](#member-gfasynccompletion-methods-get_metadata) | `func get_metadata() -> Dictionary:` |
+| 方法 | [`get_completed_ticks_usec`](#member-gfasynccompletion-methods-get_completed_ticks_usec) | `func get_completed_ticks_usec() -> int:` |
 | 方法 | [`get_debug_snapshot`](#member-gfasynccompletion-methods-get_debug_snapshot) | `func get_debug_snapshot() -> Dictionary:` |
 
 ## 信号
@@ -239,6 +241,30 @@ func cancel( reason: StringName = &"cancelled", metadata: Dictionary = {}, resul
 - `metadata`: Dictionary，调用方定义的终态元数据。
 - `result`: Variant，调用方定义的取消结果。
 
+<a id="member-gfasynccompletion-methods-request_cancel"></a>
+
+### `request_cancel`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func request_cancel(reason: StringName = &"cancelled", metadata: Dictionary = {}) -> void:
+```
+
+请求生产者取消工作。普通完成源当场确认，持有外部工作或写入权的子类负责停止后确认。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `reason` | 请求取消的原因。 |
+| `metadata` | 取消请求的上下文。 |
+
+结构：
+
+- `metadata`: Dictionary，普通完成源复制到取消终态的元数据。
+
 <a id="member-gfasynccompletion-methods-bind_cancel_token"></a>
 
 ### `bind_cancel_token`
@@ -250,7 +276,7 @@ func cancel( reason: StringName = &"cancelled", metadata: Dictionary = {}, resul
 func bind_cancel_token(token: GFCancellationToken) -> bool:
 ```
 
-绑定取消 token；token 取消时完成源进入 cancelled 终态。
+绑定取消 token。令牌触发时向生产者请求取消。
 
 参数：
 
@@ -417,6 +443,21 @@ func get_metadata() -> Dictionary:
 结构：
 
 - `return`: Dictionary，调用方定义的终态元数据。
+
+<a id="member-gfasynccompletion-methods-get_completed_ticks_usec"></a>
+
+### `get_completed_ticks_usec`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func get_completed_ticks_usec() -> int:
+```
+
+获取生产者提交终态的单调微秒时刻，在通知监听者之前记录。
+
+返回：使用 Time.get_ticks_usec() 时钟的终态时刻。进行中或非主线程查询时返回 0。
 
 <a id="member-gfasynccompletion-methods-get_debug_snapshot"></a>
 

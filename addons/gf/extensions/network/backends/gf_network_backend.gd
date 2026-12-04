@@ -305,6 +305,28 @@ func get_transport_metrics() -> GFNetworkTransportMetrics:
 
 # --- 可重写钩子 / 虚方法 ---
 
+## 验证发送方明确要求的 Godot 传输模式。未指定时沿用后端设置。
+## [br]
+## @api protected
+## [br]
+## @since unreleased
+## [br]
+## @param options: 本次发送的选项。
+## [br]
+## @schema options: Dictionary with an optional integer transfer_mode from MultiplayerPeer.TransferMode.
+## [br]
+## @return 省略或已指定受支持的枚举值时返回 true。
+func _has_valid_transfer_mode(options: Dictionary) -> bool:
+	if not options.has("transfer_mode"):
+		return true
+	var mode: Variant = options["transfer_mode"]
+	return mode is int and mode in [
+		MultiplayerPeer.TRANSFER_MODE_UNRELIABLE,
+		MultiplayerPeer.TRANSFER_MODE_UNRELIABLE_ORDERED,
+		MultiplayerPeer.TRANSFER_MODE_RELIABLE,
+	]
+
+
 ## 向基础指标快照写入后端特有指标。
 ##
 ## 实现必须保持同步、无副作用、有限时间和有限工作量，只读取已经在内存中的

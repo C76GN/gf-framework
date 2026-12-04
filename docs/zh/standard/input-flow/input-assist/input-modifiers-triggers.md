@@ -22,7 +22,7 @@ Binding 修饰器在匹配物理事件时处理该事件的数值贡献，可以
 
 **迁移自定义修饰器。** 基类的 `supports_runtime_state()` 默认返回 `false`。原来利用向量 getter 的调用次数移动光标或执行回调的项目，应让有状态修饰器声明运行状态、提供独立的 `duplicate_modifier()` 副本，并在需要时通过 `set_runtime_delta_seconds()` 接收步长。使用输入信号或采样后的项目逻辑触发副作用。若需要持续积分与多玩家独立位置，应把修饰器挂到 Mapping 上。
 
-简单序列可继续使用 `GFInputSequenceTrigger.required_action_ids`。需要多条可替代路径、单步最大间隔、按住时间或释放完成条件时，使用 `GFInputSequenceBranch` 和 `GFInputSequenceStep` 描述资源化序列：
+简单序列可写成 `trigger.branches = [GFInputSequenceBranch.from_action_ids([&"left", &"attack"])]`。多个分支表示可替代的按键路径。分支中的每个 `GFInputSequenceStep` 都要指定动作标识，也可设置最大间隔、按住时间或释放条件。
 
 ```gdscript
 var step := GFInputSequenceStep.new()

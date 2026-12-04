@@ -49,4 +49,6 @@ var pitch := GFAudioPitchAnalysisTools.analyze_mono_samples(samples, 44100.0, {
 
 `GFAudioEmitterHandle` 绑定的是一次播放 session，不直接拥有可复用播放器。`stop()` 即使在异步资源返回前调用，也会终结该 session；自然结束、加载失败、显式停止和 fade 完成都会以同一 session 身份收敛，旧 handle、完成回调或旧 tween 不能命中已经复用并播放新片段的 node。`stop_all_sfx()` 会停止普通 SFX 和 2D/3D 空间 SFX，并阻止尚未返回的异步 SFX 继续落地。`dispose()` 还会释放全部活动与空闲播放器。
 
+读取普通 SFX 句柄的 `get_start_error()` 可以区分本次启动失败、正常停止和等待加载。启动失败返回原因，后两种情况返回空标识。`GFAudioAction` 在服务返回时读取这项结果。已受理的异步加载稍后失败时，句柄可查询到原因，动作先前发布的成功结论保持有效。
+
 普通播放器在停止和再次播放前恢复框架基线：name、停止态、stream、autoplay、pause、max polyphony、bus、音量、pitch、mix target 和 playback type。复用不触发离树或重新挂载。项目通过 `GFAudioEmitterHandle.get_player()` 取得的是当前 session 的 live Godot player，适合只读诊断或当前播放内的高级配置；handle 终结后不得继续修改或控制该 Node。框架不会猜测并清除项目自行增加的 metadata、自定义 signal connection、脚本状态或未来 Godot 新属性，项目若写入这些状态必须在当前播放终结前自行对称撤销。写入音量、pitch、effect 和 tween 时间的公开入口会拒绝 `NaN` / `Inf`，避免非有限数进入 AudioServer 或 Tween 状态。

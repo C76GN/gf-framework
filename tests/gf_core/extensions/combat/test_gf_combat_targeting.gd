@@ -639,3 +639,37 @@ func test_skill_explicit_origin_cast_center_is_respected() -> void:
 		test_skill.last_targets[0],
 		origin_target
 	)
+
+
+func test_shape_and_target_limit_are_independent() -> void:
+	var utility: _GF_SKILL_TARGETING_UTILITY_2D_SCRIPT = _targeting_utility()
+	var rule: _GF_SKILL_TARGETING_RULE_2D_SCRIPT = _GF_SKILL_TARGETING_RULE_2D_SCRIPT.new()
+	var first: DummyEntity = DummyEntity.new()
+	var second: DummyEntity = DummyEntity.new()
+	first.global_position = Vector2.RIGHT
+	second.global_position = Vector2.RIGHT * 2.0
+	var candidates: Array[Object] = [first, second]
+	for shape: GFSkillTargetingRule2D.Shape in [
+		GFSkillTargetingRule2D.Shape.CIRCLE,
+		GFSkillTargetingRule2D.Shape.RECTANGLE,
+		GFSkillTargetingRule2D.Shape.SECTOR,
+	]:
+		rule.shape = shape
+		rule.max_count = 1
+		assert_eq(
+			utility.find_targets(
+				Vector2.ZERO,
+				rule,
+				candidates
+			).size(),
+			1
+		)
+		rule.max_count = 0
+		assert_eq(
+			utility.find_targets(
+				Vector2.ZERO,
+				rule,
+				candidates
+			).size(),
+			2
+		)

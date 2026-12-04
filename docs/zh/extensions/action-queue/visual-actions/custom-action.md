@@ -1,38 +1,41 @@
-# 自定义 Action
+# 自定义动作
 
-耗时动作应在 `execute()` 中返回可等待的 `Signal`；立即完成或 fire-and-forget 动作可以返回 `null`。
+动作的 `execute()` 每次都返回新的 `GFActionExecution`。动作作者定义成功条件。同步操作可直接返回 `GFActionExecution.success()`，启动失败返回 `GFActionExecution.failure("原因")`。进行中的动作返回句柄，调用方可以随时读状态，也可以 `await result.wait()`。
+
+## 继承 GFVisualAction
+
+这个动作在卡牌移动到目标位置时报告成功。
 
 ```gdscript
-## 播放卡牌位移的最小动作；这里只演示等待协议，取消清理需按正文另行实现。
 class_name PlayCardVisualAction
 extends GFVisualAction
 
-## 借用的项目卡牌节点；执行前由调用方保证目标仍有效。
-var target_card: CardNode
+var card: Node2D
+var destination: Vector2
 
-## 将项目表现接入动作队列；返回等待信号，让队列在本次表现完成后继续。
-func execute() -> Variant:
-	var tween := target_card.create_tween()
-	tween.tween_property(target_card, "position", Vector2(400, 300), 2.0)
-	return tween.finished
+func execute() -> GFActionExecution:
+	return GFAction.move_to(card, destination, 0.2).execute()
 ```
 
-自定义动作如果持有 Tween、Timer、临时信号连接或外部任务，应重写 `cancel()` 清理这些副作用，并释放正在等待该动作完成的调用点。
+内置位移动作会在取消或节点离树时停止 Tween 并结算。项目自行驱动动画时，可用 `_begin_execution()` 取得独立句柄，把它捕获到本轮回调里。真正到达终点时调用 `execution.succeed()`，出错调用 `execution.fail(reason)`。终态只发布一次。
 
-基础 `GFVisualAction.cancel()` 不知道项目动作内部资源，默认不做处理。
+`request_cancel(reason)` 会委托动作清理。动作作者应先停止计时器、Tween 或外部写入，再确认取消。若外部任务仍在清理，但已被隔离且无法再写原目标，可调用 `confirm_writes_stopped()` 允许兜底接管。暂停保留进行中状态，强制完成需要实际写入终点。战斗结算、存档等业务状态由项目独立维护。
 
-队列在委托 `cancel()`、`pause()`、`resume()` 或 `finish()` 时会阻止同一控制回调同步反调协调器，以保证一次控制转换有界。自定义 hook 仍应保持幂等，并避免把新的业务流程塞进控制回调；需要启动下一段流程时应在回调返回后调度。
+## 直接实现动作协议
 
-duck-typed 动作可以实现 `should_wait_for_result(result)`，但返回 `true` 时 `execute()` 的结果必须是 `Signal`。违反该契约会产生受控错误，当前结果按不可等待处理，队列不会把任意 `Variant` 强制转换成 `Signal`。
+直接实现协议的 `Object` 或 `RefCounted` 可以用可选的 `can_execute()` 声明前置条件。返回 `false` 时，队列跳过这一步并继续。省略前置条件表示动作可直接执行。例如，只有页面仍在场景树中时才隐藏它。
 
-等待 Signal 的动作默认有 30 秒超时，`with_signal_timeout(seconds, respect_time_scale)` 可调整超时时间，并默认跟随 `GFTimeUtility` 的暂停与 `time_scale`。有限且小于等于零的值会归零并禁用超时；`NaN` 和正负无穷不会覆盖已有设置。
+```gdscript
+extends RefCounted
 
-当前 timeout 只解除队列等待并继续后续动作，不会自动调用超时动作的 `cancel()`。因此仍可能运行的外部任务必须自行实现超时终止，或在调用方明确管理其 detached 生命周期。
+var page: Control
 
-Signal 可以带任意载荷参数，动作队列只把发射本身视为等待完成，不解释参数内容。
+func can_execute() -> bool:
+	return is_instance_valid(page) and page.is_inside_tree()
 
-## 结束等待与自然成功
+func execute() -> GFActionExecution:
+	page.hide()
+	return GFActionExecution.success()
+```
 
-表现动作的完成信号用于释放等待者。内置动作在取消、强制完成或被替换时，也可能发出这类通知；单凭信号不能判断动画是否自然播完。`GFWaitAction` 的取消则不发出 `wait_completed`，由动作组或队列结束自己的等待。业务成功应由项目的明确状态或事件表达，不应从表现完成信号推断。
-
-`GFAsyncWaitUtility` 的取消令牌只结束该次等待，不会停止被等待的 Tween、动作或外部任务。需要停止任务时，调用方还应使用任务自身的取消入口，并清理自己持有的连接。直接执行动作时，调用方负责这个生命周期；入队后则由所属队列管理当前动作。重播或页面退出前，先撤销旧回调，再取消旧动作，避免旧结束通知更新新一轮界面。
+`GFVisualAction` 子类和直接实现协议的动作都使用 `can_execute()`。省略前置条件表示可以执行。迁移项目时，用 `rg -n "func is_valid" -g "*.gd"` 查找旧定义，将动作的启动条件移到 `can_execute()`。

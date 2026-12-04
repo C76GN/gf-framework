@@ -9,13 +9,15 @@
 - 类别：运行时服务 (`runtime_service`)
 - 首次版本：`3.17.0`
 
-逻辑与表现解耦的动作队列系统。 负责串行或并行消费动作对象，并在等待 Signal 时对发射源失效做防死锁保护。 动作可继承 `GFVisualAction`，也可直接实现 execute()/can_execute()/cancel() 等同名协议方法。
+逻辑与表现解耦的动作队列系统。 按步骤推进动作并发布本次执行结论。默认等待完成，超时按步骤配置处理。 动作可继承 GFVisualAction，或直接实现返回 GFActionExecution 的 execute()，并按需提供 can_execute()。
 
 ## 成员概览
 
 | 类型 | 名称 | 签名 |
 |---|---|---|
 | 信号 | [`queue_drained`](#member-gfactionqueuesystem-signals-queue_drained) | `signal queue_drained` |
+| 信号 | [`step_settled`](#member-gfactionqueuesystem-signals-step_settled) | `signal step_settled(action: Object, execution: GFActionExecution)` |
+| 枚举 | [`SkipPolicy`](#member-gfactionqueuesystem-enums-skippolicy) | `enum SkipPolicy` |
 | 属性 | [`is_processing`](#member-gfactionqueuesystem-properties-is_processing) | `var is_processing: bool = false` |
 | 属性 | [`max_immediate_actions_per_slice`](#member-gfactionqueuesystem-properties-max_immediate_actions_per_slice) | `var max_immediate_actions_per_slice: int:` |
 | 属性 | [`max_debug_named_queue_entries`](#member-gfactionqueuesystem-properties-max_debug_named_queue_entries) | `var max_debug_named_queue_entries: int:` |
@@ -23,10 +25,8 @@
 | 方法 | [`ready`](#member-gfactionqueuesystem-methods-ready) | `func ready() -> void:` |
 | 方法 | [`dispose`](#member-gfactionqueuesystem-methods-dispose) | `func dispose() -> void:` |
 | 方法 | [`enqueue`](#member-gfactionqueuesystem-methods-enqueue) | `func enqueue(action: Object) -> void:` |
-| 方法 | [`enqueue_fire_and_forget`](#member-gfactionqueuesystem-methods-enqueue_fire_and_forget) | `func enqueue_fire_and_forget(action: Object) -> void:` |
 | 方法 | [`enqueue_parallel`](#member-gfactionqueuesystem-methods-enqueue_parallel) | `func enqueue_parallel(actions: Array) -> void:` |
 | 方法 | [`push_front`](#member-gfactionqueuesystem-methods-push_front) | `func push_front(action: Object) -> void:` |
-| 方法 | [`push_front_fire_and_forget`](#member-gfactionqueuesystem-methods-push_front_fire_and_forget) | `func push_front_fire_and_forget(action: Object) -> void:` |
 | 方法 | [`push_front_parallel`](#member-gfactionqueuesystem-methods-push_front_parallel) | `func push_front_parallel(actions: Array) -> void:` |
 | 方法 | [`clear_queue`](#member-gfactionqueuesystem-methods-clear_queue) | `func clear_queue(stop_current: bool = false) -> void:` |
 | 方法 | [`get_named_queue`](#member-gfactionqueuesystem-methods-get_named_queue) | `func get_named_queue(queue_name: StringName) -> GFActionQueueSystem:` |
@@ -38,16 +38,16 @@
 | 方法 | [`clear_interceptors`](#member-gfactionqueuesystem-methods-clear_interceptors) | `func clear_interceptors() -> void:` |
 | 方法 | [`get_interceptors`](#member-gfactionqueuesystem-methods-get_interceptors) | `func get_interceptors() -> Array[GFActionInterceptor]:` |
 | 方法 | [`enqueue_to`](#member-gfactionqueuesystem-methods-enqueue_to) | `func enqueue_to(queue_name: StringName, action: Object) -> void:` |
-| 方法 | [`enqueue_fire_and_forget_to`](#member-gfactionqueuesystem-methods-enqueue_fire_and_forget_to) | `func enqueue_fire_and_forget_to(queue_name: StringName, action: Object) -> void:` |
 | 方法 | [`enqueue_parallel_to`](#member-gfactionqueuesystem-methods-enqueue_parallel_to) | `func enqueue_parallel_to(queue_name: StringName, actions: Array) -> void:` |
 | 方法 | [`push_front_to`](#member-gfactionqueuesystem-methods-push_front_to) | `func push_front_to(queue_name: StringName, action: Object) -> void:` |
 | 方法 | [`clear_named_queue`](#member-gfactionqueuesystem-methods-clear_named_queue) | `func clear_named_queue(queue_name: StringName, stop_current: bool = false) -> void:` |
-| 方法 | [`clear_all_named_queues`](#member-gfactionqueuesystem-methods-clear_all_named_queues) | `func clear_all_named_queues(stop_current: bool = false) -> void:` |
-| 方法 | [`skip_current_action`](#member-gfactionqueuesystem-methods-skip_current_action) | `func skip_current_action() -> void:` |
+| 方法 | [`clear_all_named_queues`](#member-gfactionqueuesystem-methods-clear_all_named_queues) | `func clear_all_named_queues() -> void:` |
+| 方法 | [`skip_current_action`](#member-gfactionqueuesystem-methods-skip_current_action) | `func skip_current_action(policy: SkipPolicy = SkipPolicy.WAIT_FOR_WRITES_STOPPED) -> void:` |
 | 方法 | [`pause_current_action`](#member-gfactionqueuesystem-methods-pause_current_action) | `func pause_current_action() -> bool:` |
 | 方法 | [`resume_current_action`](#member-gfactionqueuesystem-methods-resume_current_action) | `func resume_current_action() -> bool:` |
 | 方法 | [`finish_current_action`](#member-gfactionqueuesystem-methods-finish_current_action) | `func finish_current_action() -> void:` |
 | 方法 | [`get_current_action`](#member-gfactionqueuesystem-methods-get_current_action) | `func get_current_action() -> Object:` |
+| 方法 | [`get_last_step_result`](#member-gfactionqueuesystem-methods-get_last_step_result) | `func get_last_step_result() -> GFActionExecution:` |
 | 方法 | [`get_debug_snapshot`](#member-gfactionqueuesystem-methods-get_debug_snapshot) | `func get_debug_snapshot() -> Dictionary:` |
 | 方法 | [`tick`](#member-gfactionqueuesystem-methods-tick) | `func tick(_delta: float) -> void:` |
 
@@ -64,6 +64,46 @@ signal queue_drained
 ```
 
 当队列从有内容变为全部执行完毕时发出。
+
+<a id="member-gfactionqueuesystem-signals-step_settled"></a>
+
+### `step_settled`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+signal step_settled(action: Object, execution: GFActionExecution)
+```
+
+步骤的编排结论已确定。句柄包含失败、取消或超时恢复的结果。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `action` | 本步骤的动作或步骤定义。定义对象在结算前已释放时为 null。 |
+| `execution` | 本次步骤的结果。 |
+
+## 枚举
+
+<a id="member-gfactionqueuesystem-enums-skippolicy"></a>
+
+### `SkipPolicy`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+enum SkipPolicy {
+	## 请求取消，等待本次执行及其登记的写入者停写后推进。
+	WAIT_FOR_WRITES_STOPPED,
+	## 请求取消后立即推进。项目负责协调仍与队尾并存的写入者。
+	ADVANCE_IMMEDIATELY,
+}
+```
+
+手动跳过当前动作时，选择队尾何时可以启动。
 
 ## 属性
 
@@ -161,24 +201,6 @@ func enqueue(action: Object) -> void:
 |---|---|
 | `action` | 要处理的动作对象。 |
 
-<a id="member-gfactionqueuesystem-methods-enqueue_fire_and_forget"></a>
-
-### `enqueue_fire_and_forget`
-
-- API：`public`
-
-```gdscript
-func enqueue_fire_and_forget(action: Object) -> void:
-```
-
-将一个动作以显式 fire-and-forget 模式加入队列。
-
-参数：
-
-| 名称 | 说明 |
-|---|---|
-| `action` | 要处理的动作对象。 |
-
 <a id="member-gfactionqueuesystem-methods-enqueue_parallel"></a>
 
 ### `enqueue_parallel`
@@ -219,24 +241,6 @@ func push_front(action: Object) -> void:
 |---|---|
 | `action` | 要处理的动作对象。 |
 
-<a id="member-gfactionqueuesystem-methods-push_front_fire_and_forget"></a>
-
-### `push_front_fire_and_forget`
-
-- API：`public`
-
-```gdscript
-func push_front_fire_and_forget(action: Object) -> void:
-```
-
-将一个动作以显式 fire-and-forget 模式插入队列头部。
-
-参数：
-
-| 名称 | 说明 |
-|---|---|
-| `action` | 要处理的动作对象。 |
-
 <a id="member-gfactionqueuesystem-methods-push_front_parallel"></a>
 
 ### `push_front_parallel`
@@ -264,6 +268,7 @@ func push_front_parallel(actions: Array) -> void:
 ### `clear_queue`
 
 - API：`public`
+- 首次版本：`unreleased`
 
 ```gdscript
 func clear_queue(stop_current: bool = false) -> void:
@@ -275,7 +280,7 @@ func clear_queue(stop_current: bool = false) -> void:
 
 | 名称 | 说明 |
 |---|---|
-| `stop_current` | 为 true 时同时取消当前正在等待 Signal 的动作队列消费。 |
+| `stop_current` | 为 true 时同时取消当前步骤和本轮队列消费。 |
 
 <a id="member-gfactionqueuesystem-methods-get_named_queue"></a>
 
@@ -439,25 +444,6 @@ func enqueue_to(queue_name: StringName, action: Object) -> void:
 | `queue_name` | 动作队列名称。 |
 | `action` | 要处理的动作对象。 |
 
-<a id="member-gfactionqueuesystem-methods-enqueue_fire_and_forget_to"></a>
-
-### `enqueue_fire_and_forget_to`
-
-- API：`public`
-
-```gdscript
-func enqueue_fire_and_forget_to(queue_name: StringName, action: Object) -> void:
-```
-
-将动作以 fire-and-forget 模式加入指定命名队列。
-
-参数：
-
-| 名称 | 说明 |
-|---|---|
-| `queue_name` | 动作队列名称。 |
-| `action` | 要处理的动作对象。 |
-
 <a id="member-gfactionqueuesystem-methods-enqueue_parallel_to"></a>
 
 ### `enqueue_parallel_to`
@@ -527,28 +513,29 @@ func clear_named_queue(queue_name: StringName, stop_current: bool = false) -> vo
 - 首次版本：`8.0.0`
 
 ```gdscript
-func clear_all_named_queues(stop_current: bool = false) -> void:
+func clear_all_named_queues() -> void:
 ```
 
-清理所有命名队列。
-
-参数：
-
-| 名称 | 说明 |
-|---|---|
-| `stop_current` | 兼容参数；命名队列由父队列拥有，清理时总会释放子队列并停止其当前动作。 |
+停止并释放父队列持有的所有命名队列。
 
 <a id="member-gfactionqueuesystem-methods-skip_current_action"></a>
 
 ### `skip_current_action`
 
 - API：`public`
+- 首次版本：`3.17.0`
 
 ```gdscript
-func skip_current_action() -> void:
+func skip_current_action(policy: SkipPolicy = SkipPolicy.WAIT_FOR_WRITES_STOPPED) -> void:
 ```
 
-跳过当前动作并继续消费后续动作。
+请求取消当前动作。默认在该步骤的恢复预算内等待写入者停写，随后启动队尾。 显式立即推进时，跳过结果仍通过 has_stopped_writing() 反映原执行的实际状态。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `policy` | 本次跳过的推进策略。默认等待停写，交接超时使步骤失败并清空队尾。 |
 
 <a id="member-gfactionqueuesystem-methods-pause_current_action"></a>
 
@@ -603,6 +590,21 @@ func get_current_action() -> Object:
 获取当前正在执行或等待的动作。
 
 返回：当前动作；没有动作时返回 null。
+
+<a id="member-gfactionqueuesystem-methods-get_last_step_result"></a>
+
+### `get_last_step_result`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func get_last_step_result() -> GFActionExecution:
+```
+
+获取最近一次步骤的编排结论。
+
+返回：最后一次结算的句柄，尚无结果时返回 null。
 
 <a id="member-gfactionqueuesystem-methods-get_debug_snapshot"></a>
 

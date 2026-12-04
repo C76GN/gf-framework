@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFCallableAction" path="addons/gf/extensions/action_queue/actions/gf_callable_action.gd" module="extensions/action_queue" extends="GFVisualAction" classDigest="f56f79f45c82f95fde02054ddabb124e35a0bdc3585b6a2e7a8b822e80d08b87">
+<class name="GFCallableAction" path="addons/gf/extensions/action_queue/actions/gf_callable_action.gd" module="extensions/action_queue" extends="GFVisualAction" classDigest="6330c97d81ac864e2bd2978e96831ae3e234f12d44084d05ec46d2e9e99a817c">
 	<description>GFCallableAction: 将 Callable 包装为队列动作。
 适合把轻量表现指令、日志、回调或项目自定义命令插入 GFActionQueueSystem。</description>
 	<tags>
@@ -29,12 +29,12 @@
 	</properties>
 	<methods>
 		<member kind="method" name="execute">
-			<signature>func execute() -&gt; Variant:</signature>
-			<description>执行回调并返回回调结果。</description>
+			<signature>func execute() -&gt; GFActionExecution:</signature>
+			<description>调用项目提供的执行工厂。工厂必须返回本次执行的句柄。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="return">callback.callv(args) 的返回值；回调无效时返回 null。</tag>
-				<tag name="schema">return: Variant，由 callback 返回，可能是 Signal、null 或项目自定义值。</tag>
+				<tag name="return">项目返回的执行，或明确的工厂契约错误。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 	</methods>

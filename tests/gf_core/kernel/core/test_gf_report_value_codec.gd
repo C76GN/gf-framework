@@ -74,7 +74,7 @@ func test_uses_explicit_redaction_profiles() -> void:
 	var public_encoded: Dictionary = _as_dictionary(
 		GFReportValueCodec.to_json_compatible(
 			{ "node": self, },
-			GFReportValueCodec.make_redaction_options(GFReportValueCodec.REDACTION_PROFILE_PUBLIC)
+			GFReportValueCodec.make_redaction_options(GFReportValueCodec.REDACTION_PROFILE_PRIVACY)
 		)
 	)
 	var support_marker: Dictionary = _as_dictionary(_as_dictionary(support_encoded["node"])["__gf_report_value__"])

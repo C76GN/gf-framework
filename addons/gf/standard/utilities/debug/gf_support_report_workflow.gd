@@ -70,6 +70,11 @@ signal workflow_replay_completed(result: Dictionary)
 
 # --- 常量 ---
 
+## 读取项目接收方的同步回执。
+## [br]
+## @api private
+const _TRANSPORT_RECEIPT = preload("res://addons/gf/standard/utilities/io/gf_transport_receipt.gd")
+
 ## 请求信封允许配置的最大重试次数。
 ## [br]
 ## @api private
@@ -106,7 +111,7 @@ var request_outbox: GFRequestOutboxUtility = null:
 		_lifecycle_generation += 1
 		_wire_outbox_transport()
 
-## 直接提交或重放时使用的传输回调，建议签名为 func(report: Dictionary, options: Dictionary) -> Variant。
+## 直接提交或重放时使用的传输回调，同步接收 report 和 options，以带布尔 ok 的 Dictionary 确认交付。
 ## [br]
 ## @api public
 ## [br]
@@ -168,6 +173,11 @@ var session_metadata: Dictionary = {}
 
 # --- 私有变量 ---
 
+## 与当前支持报告传输绑定的进程内授权。
+## [br]
+## @api private
+var _delivery_grant: GFReportDeliveryGrant
+
 ## 当前工作流实例构建的报告总数。
 ## [br]
 ## @api private
@@ -213,6 +223,7 @@ var _lifecycle_generation: int = 0
 ## [br]
 ## @since 8.0.0
 func dispose() -> void:
+	_delivery_grant = null
 	_lifecycle_generation += 1
 	_unwire_outbox_transport()
 	support_report_utility = null
@@ -253,10 +264,13 @@ func setup(report_utility: GFSupportReportUtility = null, outbox: GFRequestOutbo
 ## [br]
 ## @since 8.0.0
 ## [br]
-## @param callback: 传输回调，建议签名为 func(report: Dictionary, options: Dictionary) -> Variant。
+## @param callback: 传输回调，同步接收 report 和 options，以带布尔 ok 的 Dictionary 确认交付。
+## [br]
+## @param grant: 项目授予当前接收方的支持报告发送权限。
 ## [br]
 ## @return 当前工作流。
-func set_transport(callback: Callable) -> GFSupportReportWorkflow:
+func set_transport(callback: Callable, grant: GFReportDeliveryGrant = null) -> GFSupportReportWorkflow:
+	_delivery_grant = grant
 	transport_callback = callback
 	_wire_outbox_transport()
 	return self
@@ -324,11 +338,11 @@ func build_report(description: String = "", options: Dictionary = {}) -> Diction
 ## [br]
 ## @param description: 用户描述或问题摘要。
 ## [br]
-## @param options: 提交选项，支持 transport、transport_options、queue_on_failure、queue_when_missing_transport、request_url、headers、request_metadata、max_attempts。
+## @param options: 提交选项。transport 与 delivery_grant 应绑定同一实际接收方。另支持 transport_options、queue_on_failure、queue_when_missing_transport、request_url、headers、request_metadata、max_attempts。
 ## [br]
 ## @return 工作流结果。
 ## [br]
-## @schema options: Dictionary，包含构建选项以及 transport、transport_options、queue_on_failure、queue_when_missing_transport、request_url、headers、request_metadata、max_attempts。
+## @schema options: Dictionary，包含构建选项以及 transport: Callable、delivery_grant: GFReportDeliveryGrant、transport_options、queue_on_failure、queue_when_missing_transport、request_url、headers、request_metadata、max_attempts。
 ## [br]
 ## @schema return: Dictionary，包含 ok、status、report、submit_result、queue_result、error；提交回调内生命周期变化时，status=stale、workflow_stale=true、workflow_commit_applied=false，submit_result 保留底层回执。
 func submit_report(description: String = "", options: Dictionary = {}) -> Dictionary:
@@ -344,13 +358,13 @@ func submit_report(description: String = "", options: Dictionary = {}) -> Dictio
 ## [br]
 ## @param report: 支持报告字典。
 ## [br]
-## @param options: 提交选项，支持 transport、transport_options、queue_on_failure、queue_when_missing_transport、request_url、headers、request_metadata、max_attempts。
+## @param options: 提交选项。transport 与 delivery_grant 应绑定同一实际接收方。另支持 transport_options、queue_on_failure、queue_when_missing_transport、request_url、headers、request_metadata、max_attempts。
 ## [br]
 ## @return 工作流结果。
 ## [br]
 ## @schema report: Dictionary，GFSupportReportUtility.build_report() 返回结构。
 ## [br]
-## @schema options: Dictionary，包含 transport、transport_options、queue_on_failure、queue_when_missing_transport、request_url、headers、request_metadata、max_attempts。
+## @schema options: Dictionary，包含 transport: Callable、delivery_grant: GFReportDeliveryGrant、transport_options、queue_on_failure、queue_when_missing_transport、request_url、headers、request_metadata、max_attempts。
 ## [br]
 ## @schema return: Dictionary，包含 ok、status、report、submit_result、queue_result、error；提交回调内生命周期变化时，status=stale、workflow_stale=true、workflow_commit_applied=false，submit_result 保留底层回执。
 func submit_built_report(report: Dictionary, options: Dictionary = {}) -> Dictionary:
@@ -371,6 +385,7 @@ func submit_built_report(report: Dictionary, options: Dictionary = {}) -> Dictio
 			_get_support_report_utility().submit_report(
 				report,
 				transport,
+				_get_delivery_grant(options),
 				GFVariantData.get_option_dictionary(options, "transport_options")
 			)
 		)
@@ -524,8 +539,6 @@ func queue_report(report: Dictionary, options: Dictionary = {}) -> Dictionary:
 
 	_wire_outbox_transport()
 	var metadata: Dictionary = GFVariantData.get_option_dictionary(options, "request_metadata")
-	metadata["request_kind"] = "support_report"
-	metadata["report_id"] = GFVariantData.get_option_string(report, "report_id")
 	metadata["transport_options"] = GFVariantData.get_option_dictionary(options, "transport_options")
 
 	var body: Dictionary = { "report": report.duplicate(true), }
@@ -540,6 +553,9 @@ func queue_report(report: Dictionary, options: Dictionary = {}) -> Dictionary:
 		GFVariantData.get_option_packed_string_array(options, "headers"),
 		metadata
 	)
+	envelope.request_kind = &"support_report"
+	envelope.delivery_purpose = &"support_report"
+	envelope.delivery_id = GFVariantData.get_option_string(report, "report_id")
 	envelope.max_attempts = clampi(
 		GFVariantData.get_option_int(
 			options,
@@ -558,7 +574,7 @@ func queue_report(report: Dictionary, options: Dictionary = {}) -> Dictionary:
 			"support report envelope is invalid",
 			&"invalid_request"
 		)
-	var enqueue_report: Dictionary = request_outbox.enqueue_with_report(envelope, true)
+	var enqueue_report: Dictionary = request_outbox.enqueue(envelope, true)
 	if not GFVariantData.get_option_bool(enqueue_report, "ok"):
 		var enqueue_reason: String = GFVariantData.get_option_string(
 			enqueue_report,
@@ -670,7 +686,7 @@ func replay_queued(max_count: int = 0) -> Dictionary:
 ## [br]
 ## @param envelope: 待检查请求信封。
 ## [br]
-## @return method、请求状态、body 与 metadata 身份一致时返回 true。
+## @return 方法、重试状态、路由分类和交付用途符合支持报告协议，且正文 report_id 与信封 delivery_id 一致时返回 true。
 func handles_request(envelope: GFRequestEnvelope) -> bool:
 	if envelope == null or not envelope.is_valid():
 		return false
@@ -692,21 +708,18 @@ func handles_request(envelope: GFRequestEnvelope) -> bool:
 	if report.is_empty():
 		return false
 	var report_id_value: Variant = GFVariantData.get_option_value(report, "report_id")
-	var metadata_report_id_value: Variant = GFVariantData.get_option_value(envelope.metadata, "report_id")
-	var request_kind_value: Variant = GFVariantData.get_option_value(envelope.metadata, "request_kind")
 	var transport_options_value: Variant = GFVariantData.get_option_value(envelope.metadata, "transport_options")
 	if (
 		not _is_text_value(report_id_value)
-		or not _is_text_value(metadata_report_id_value)
-		or not _is_text_value(request_kind_value)
+		or envelope.delivery_purpose != &"support_report"
 		or not (transport_options_value is Dictionary)
 	):
 		return false
 	var report_id: String = GFVariantData.to_text(report_id_value)
 	return (
 		_is_valid_report_id(report_id)
-		and GFVariantData.to_text(metadata_report_id_value) == report_id
-		and GFVariantData.to_text(request_kind_value) == "support_report"
+		and envelope.delivery_id == report_id
+		and envelope.request_kind == &"support_report"
 	)
 
 
@@ -749,6 +762,16 @@ func _get_support_report_utility() -> GFSupportReportUtility:
 	return support_report_utility
 
 
+## 读取本次调用显式传入或当前工作流持有的授权。
+## [br]
+## @api private
+func _get_delivery_grant(options: Dictionary) -> GFReportDeliveryGrant:
+	var value: Variant = options.get("delivery_grant", _delivery_grant)
+	if value is GFReportDeliveryGrant:
+		return value
+	return null
+
+
 ## 从选项读取传输回调；不是 Callable 时返回空回调。
 ## [br]
 ## @api private
@@ -780,6 +803,11 @@ func _wire_outbox_transport() -> void:
 	if (request_outbox.transport_callback.is_valid() and request_outbox.transport_callback != workflow_transport):
 		return
 	request_outbox.transport_callback = workflow_transport
+	request_outbox.set_delivery_grant(
+		&"support_report",
+		_delivery_grant,
+		transport_callback
+	)
 	_wired_outbox = request_outbox
 
 
@@ -792,6 +820,7 @@ func _unwire_outbox_transport() -> void:
 		return
 	var workflow_transport: Callable = Callable(self, "_send_outbox_envelope")
 	if _wired_outbox.transport_callback == workflow_transport:
+		_wired_outbox.set_delivery_grant(&"support_report", null)
 		_wired_outbox.transport_callback = Callable()
 	_wired_outbox = null
 
@@ -800,7 +829,7 @@ func _unwire_outbox_transport() -> void:
 ## [br]
 ## @api private
 ## [br]
-func _send_outbox_envelope(envelope: GFRequestEnvelope) -> Variant:
+func _send_outbox_envelope(envelope: GFRequestEnvelope) -> Dictionary:
 	if not handles_request(envelope):
 		return { "ok": false, "error": "unsupported support report envelope", }
 	if not transport_callback.is_valid():
@@ -808,7 +837,13 @@ func _send_outbox_envelope(envelope: GFRequestEnvelope) -> Variant:
 
 	var report: Dictionary = GFVariantData.get_option_dictionary(envelope.body, "report")
 	var transport_options: Dictionary = GFVariantData.get_option_dictionary(envelope.metadata, "transport_options")
-	return transport_callback.call(report, transport_options)
+	if _delivery_grant == null or not _delivery_grant.allows(
+		transport_callback,
+		&"support_report",
+		GFVariantData.get_option_string(report, "report_id")
+	):
+		return { "ok": false, "error": "delivery_not_authorized" }
+	return _TRANSPORT_RECEIPT.read(transport_callback.call(report, transport_options))
 
 
 ## 判断值是否为 String 或 StringName。

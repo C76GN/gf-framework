@@ -171,5 +171,5 @@ static func rank_candidates( query: String, candidates: Array[Dictionary], optio
 结构：
 
 - `candidates`: Array[Dictionary]，每个候选字段由 options.fields 指定。
-- `options`: Dictionary，支持 fields、require_all_tokens、case_sensitive、duplicate_candidate、include_unmatched、limit、sort_preset（默认 relevance，可选 name_browse）及正有限 band_width。命中优先，分档内按名称和原始索引排序。
+- `options`: Dictionary，支持 fields、require_all_tokens、case_sensitive、duplicate_candidate、include_unmatched、limit、band_width（有限正数分档，0 或省略时精确排序）。命中优先，分档内按名称和原始索引排序。
 - `return`: Array[Dictionary]，每项包含 matched、score、matched_tokens、field_scores、candidate 和 index。

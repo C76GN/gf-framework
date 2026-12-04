@@ -2,8 +2,8 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "21b68fb80accf3cc27d91b1a04e4fe38d5cdab799c164bfb4c7a0a59bdade55c",
-  "class_count": 943,
+  "source_digest": "0d38fcf16612caa58f3f7e9f83292e3ea3b5382d2d6803723efdd8e6b52adb0a",
+  "class_count": 949,
   "autoload_count": 1,
   "package_count": 63,
   "packages": [
@@ -15,6 +15,7 @@
         "gf.standard.base",
         "gf.standard.audio",
         "gf.standard.display",
+        "gf.standard.ui",
         "gf.standard.diagnostics"
       ],
       "representative_path": "addons/gf/extensions/action_queue/actions/gf_audio_action.gd"
@@ -773,7 +774,7 @@
         {
           "kind": "func",
           "name": "race",
-          "signature": "static func race(actions: Array, cancel_remaining: bool = true) -> GFVisualActionGroup",
+          "signature": "static func race( actions: Array, remaining_owner: GFActionExecutionOwner = null, policy: GFVisualActionGroup.ParallelCompletionPolicy = GFVisualActionGroup.ParallelCompletionPolicy.FIRST_COMPLETED, no_eligible_branch_policy: GFVisualActionGroup.NoEligibleBranchPolicy = GFVisualActionGroup.NoEligibleBranchPolicy.SKIP ) -> GFVisualActionGroup",
           "summary": "创建任一子动作完成即结束的并行动作组。",
           "visibility": "public"
         },
@@ -926,6 +927,158 @@
         }
       ]
     },
+    "GFActionExecution": {
+      "owner_kind": "class",
+      "extends": "GFAsyncCompletion",
+      "module": "extensions/action_queue",
+      "package_id": "gf.extension.action_queue",
+      "path": "addons/gf/extensions/action_queue/core/gf_action_execution.gd",
+      "summary": "一次表现动作的执行句柄。取消请求和实际停写可分别确认。组合执行可通过 has_stopped_writing() 查询所有写入者。",
+      "visibility": "public",
+      "category": "runtime_handle",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "func",
+          "name": "succeed",
+          "signature": "func succeed(result: Variant = null, metadata: Dictionary = {}) -> bool",
+          "summary": "标记成功完成。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "fail",
+          "signature": "func fail(error: String = \"\", metadata: Dictionary = {}) -> bool",
+          "summary": "标记失败完成。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "cancel",
+          "signature": "func cancel( reason: StringName = &\"cancelled\", metadata: Dictionary = {}, result: Variant = null ) -> bool",
+          "summary": "标记取消完成。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "wait",
+          "signature": "func wait() -> GFActionExecution",
+          "summary": "等本次执行结束。已经结算时立即返回，便于先完成后等待。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "was_inapplicable",
+          "signature": "func was_inapplicable() -> bool",
+          "summary": "查询本次执行是否因前置条件或无可执行分支而跳过。执行中取消和超时有各自的结果。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "success",
+          "signature": "static func success() -> GFActionExecution",
+          "summary": "创建当场成功的执行结果。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "failure",
+          "signature": "static func failure(reason: String) -> GFActionExecution",
+          "summary": "创建带明确原因的启动失败结果。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "request_cancel",
+          "signature": "func request_cancel(reason: StringName = &\"cancelled\", _request_metadata: Dictionary = {}) -> void",
+          "summary": "请求生产者停止本次执行。即使请求方已释放句柄，框架也会保管本次执行，直到它和已登记的子执行都已停写。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "request_pause",
+          "signature": "func request_pause() -> void",
+          "summary": "暂停本次执行，保留运行状态。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "request_resume",
+          "signature": "func request_resume() -> void",
+          "summary": "继续本次执行。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "request_finish",
+          "signature": "func request_finish() -> void",
+          "summary": "请求生产者落实终点，成功或失败由生产者确认。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "confirm_writes_stopped",
+          "signature": "func confirm_writes_stopped() -> void",
+          "summary": "生产者确认自己已永久放弃对目标的写权限。已登记的子执行须各自确认停写或提交终态。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "has_stopped_writing",
+          "signature": "func has_stopped_writing() -> bool",
+          "summary": "检查是否可以安全接管原执行写入的目标。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "cancel_on_tree_exit",
+          "signature": "func cancel_on_tree_exit(node: Node) -> void",
+          "summary": "将本次原生写入的生命周期绑定到节点。节点离树时请求取消。",
+          "visibility": "public"
+        }
+      ]
+    },
+    "GFActionExecutionOwner": {
+      "owner_kind": "class",
+      "extends": "RefCounted",
+      "module": "extensions/action_queue",
+      "package_id": "gf.extension.action_queue",
+      "path": "addons/gf/extensions/action_queue/core/gf_action_execution_owner.gd",
+      "summary": "保管启动后继续运行的表现动作，由项目在场景或所属服务结束时请求清理。",
+      "visibility": "public",
+      "category": "runtime_service",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "signal",
+          "name": "execution_settled",
+          "signature": "signal execution_settled(execution: GFActionExecution)",
+          "summary": "所持有的异步执行已结算。项目可读取成功、失败或取消原因。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "adopt",
+          "signature": "func adopt(execution: GFActionExecution) -> bool",
+          "summary": "接管一个可查询的执行，结算后自动释放。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "close",
+          "signature": "func close(reason: StringName = &\"owner_closed\") -> void",
+          "summary": "请求停止所有由本作用域持有的执行，并关闭作用域。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_pending_count",
+          "signature": "func get_pending_count() -> int",
+          "summary": "查询仍由本作用域持有的执行数量。",
+          "visibility": "public"
+        }
+      ]
+    },
     "GFActionInterceptionResult": {
       "owner_kind": "class",
       "extends": "RefCounted",
@@ -1058,8 +1211,8 @@
         {
           "kind": "func",
           "name": "_after_execute",
-          "signature": "func _after_execute( _action: Object, _queue: GFActionQueueSystem, _execute_result: Variant ) -> GFActionInterceptionResult",
-          "summary": "动作执行并完成等待后调用。",
+          "signature": "func _after_execute( _action: Object, _queue: GFActionQueueSystem, _execute_result: GFActionExecution ) -> GFActionInterceptionResult",
+          "summary": "步骤结算且允许队列继续时调用。前置条件未满足而跳过的步骤由 step_settled 通知。",
           "visibility": "protected"
         }
       ]
@@ -1070,7 +1223,7 @@
       "module": "extensions/action_queue",
       "package_id": "gf.extension.action_queue",
       "path": "addons/gf/extensions/action_queue/core/gf_action_queue_system.gd",
-      "summary": "GFActionQueueSystem: 逻辑与表现解耦的动作队列系统。 负责串行或并行消费动作对象，并在等待 Signal 时对发射源失效做防死锁保护。 动作可继承 `GFVisualAction`，也可直接实现 execute()/can_execute()/cancel() 等同名协议方法。",
+      "summary": "GFActionQueueSystem: 逻辑与表现解耦的动作队列系统。 按步骤推进动作并发布本次执行结论。默认等待完成，超时按步骤配置处理。 动作可继承 GFVisualAction，或直接实现返回 GFActionExecution 的 execute()，并按需提供 can_execute()。",
       "visibility": "public",
       "category": "runtime_service",
       "since": "3.17.0",
@@ -1080,6 +1233,20 @@
           "name": "queue_drained",
           "signature": "signal queue_drained",
           "summary": "当队列从有内容变为全部执行完毕时发出。",
+          "visibility": "public"
+        },
+        {
+          "kind": "signal",
+          "name": "step_settled",
+          "signature": "signal step_settled(action: Object, execution: GFActionExecution)",
+          "summary": "步骤的编排结论已确定。句柄包含失败、取消或超时恢复的结果。",
+          "visibility": "public"
+        },
+        {
+          "kind": "enum",
+          "name": "SkipPolicy",
+          "signature": "enum SkipPolicy {\n\t## 请求取消，等待本次执行及其登记的写入者停写后推进。\n\tWAIT_FOR_WRITES_STOPPED,\n\t## 请求取消后立即推进。项目负责协调仍与队尾并存的写入者。\n\tADVANCE_IMMEDIATELY,\n}",
+          "summary": "手动跳过当前动作时，选择队尾何时可以启动。",
           "visibility": "public"
         },
         {
@@ -1133,13 +1300,6 @@
         },
         {
           "kind": "func",
-          "name": "enqueue_fire_and_forget",
-          "signature": "func enqueue_fire_and_forget(action: Object) -> void",
-          "summary": "将一个动作以显式 fire-and-forget 模式加入队列。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
           "name": "enqueue_parallel",
           "signature": "func enqueue_parallel(actions: Array) -> void",
           "summary": "将一批动作加入队列并并行执行。",
@@ -1150,13 +1310,6 @@
           "name": "push_front",
           "signature": "func push_front(action: Object) -> void",
           "summary": "将一个动作插入队列头部。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "push_front_fire_and_forget",
-          "signature": "func push_front_fire_and_forget(action: Object) -> void",
-          "summary": "将一个动作以显式 fire-and-forget 模式插入队列头部。",
           "visibility": "public"
         },
         {
@@ -1238,13 +1391,6 @@
         },
         {
           "kind": "func",
-          "name": "enqueue_fire_and_forget_to",
-          "signature": "func enqueue_fire_and_forget_to(queue_name: StringName, action: Object) -> void",
-          "summary": "将动作以 fire-and-forget 模式加入指定命名队列。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
           "name": "enqueue_parallel_to",
           "signature": "func enqueue_parallel_to(queue_name: StringName, actions: Array) -> void",
           "summary": "将一批动作加入指定命名队列并行执行。",
@@ -1267,15 +1413,15 @@
         {
           "kind": "func",
           "name": "clear_all_named_queues",
-          "signature": "func clear_all_named_queues(stop_current: bool = false) -> void",
-          "summary": "清理所有命名队列。",
+          "signature": "func clear_all_named_queues() -> void",
+          "summary": "停止并释放父队列持有的所有命名队列。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "skip_current_action",
-          "signature": "func skip_current_action() -> void",
-          "summary": "跳过当前动作并继续消费后续动作。",
+          "signature": "func skip_current_action(policy: SkipPolicy = SkipPolicy.WAIT_FOR_WRITES_STOPPED) -> void",
+          "summary": "请求取消当前动作。默认在该步骤的恢复预算内等待写入者停写，随后启动队尾。",
           "visibility": "public"
         },
         {
@@ -1308,6 +1454,13 @@
         },
         {
           "kind": "func",
+          "name": "get_last_step_result",
+          "signature": "func get_last_step_result() -> GFActionExecution",
+          "summary": "获取最近一次步骤的编排结论。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "get_debug_snapshot",
           "signature": "func get_debug_snapshot() -> Dictionary",
           "summary": "获取动作队列诊断快照。",
@@ -1318,6 +1471,96 @@
           "name": "tick",
           "signature": "func tick(_delta: float) -> void",
           "summary": "驱动命名队列的生命周期清理。",
+          "visibility": "public"
+        }
+      ]
+    },
+    "GFActionStep": {
+      "owner_kind": "class",
+      "extends": "RefCounted",
+      "module": "extensions/action_queue",
+      "package_id": "gf.extension.action_queue",
+      "path": "addons/gf/extensions/action_queue/core/gf_action_step.gd",
+      "summary": "描述一次表现编排的等待条件、有限时限和恢复动作。",
+      "visibility": "public",
+      "category": "value_object",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "enum",
+          "name": "AdvancePolicy",
+          "signature": "enum AdvancePolicy {\n\t## 动作成功完成后继续。\n\tWAIT_FOR_COMPLETION,\n\t## 启动成功后把仍在运行的执行交给指定所有者。\n\tCONTINUE_AFTER_START,\n}",
+          "summary": "允许编排进入下一步的条件。",
+          "visibility": "public"
+        },
+        {
+          "kind": "enum",
+          "name": "TimeoutPolicy",
+          "signature": "enum TimeoutPolicy {\n\t## 终止正常链路并报告超时。\n\tSTOP,\n\t## 旧动作在恢复预算内交还写入权后，记录超时跳过并继续。\n\tSKIP_AND_CONTINUE,\n\t## 取得写入权后启动一次兜底动作。\n\tFALLBACK,\n}",
+          "summary": "本步骤等待超时后的恢复方式。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "action",
+          "signature": "var action: Object",
+          "summary": "动作定义，每次启动必须返回 GFActionExecution。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "advance_policy",
+          "signature": "var advance_policy: AdvancePolicy = AdvancePolicy.WAIT_FOR_COMPLETION",
+          "summary": "进入下一步的条件。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "timeout_seconds",
+          "signature": "var timeout_seconds: float = 30.0",
+          "summary": "本次等待的有限超时秒数。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "use_real_time",
+          "signature": "var use_real_time: bool = false",
+          "summary": "启用时按实际时间计时，关闭时按游戏时间计时。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "timeout_policy",
+          "signature": "var timeout_policy: TimeoutPolicy = TimeoutPolicy.STOP",
+          "summary": "超时后的恢复方式。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "fallback_action",
+          "signature": "var fallback_action: Object",
+          "summary": "超时后用来落实项目终点的一次兜底动作。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "recovery_timeout_seconds",
+          "signature": "var recovery_timeout_seconds: float = 30.0",
+          "summary": "有限正数，默认 30 秒。竞速锁定赢家或手动跳过当前步骤时用于等待停写。主动作超时时，停写和执行兜底共用这份预算。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "owner",
+          "signature": "var owner: GFActionExecutionOwner",
+          "summary": "接管启动后仍在运行的执行的项目作用域。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "after_start",
+          "signature": "static func after_start(p_action: Object, p_owner: GFActionExecutionOwner) -> GFActionStep",
+          "summary": "创建由指定作用域接管的启动后继续步骤。",
           "visibility": "public"
         }
       ]
@@ -2499,8 +2742,8 @@
         {
           "kind": "func",
           "name": "configure_event_debugging",
-          "signature": "func configure_event_debugging( max_dispatch_depth: int = GFTypeEventSystem.DEFAULT_MAX_DISPATCH_DEPTH, trace_enabled: bool = false, max_trace_entries: int = 64 ) -> void",
-          "summary": "配置事件系统调试与保护选项。",
+          "signature": "func configure_event_debugging(options: Dictionary) -> bool",
+          "summary": "修改明确指定的事件调试选项，保留其他设置与追踪记录。",
           "visibility": "public"
         },
         {
@@ -5665,7 +5908,7 @@
       "module": "standard",
       "package_id": "gf.standard.assets",
       "path": "addons/gf/standard/utilities/io/gf_async_batch.gd",
-      "summary": "GFAsyncBatch: 通用异步结果批处理器。 用于等待一组 [GFHttpResponse] 或手动标记的异步条目，并统一汇总成功、失败、 取消、超时和首个完成项。它不负责调度具体任务，只观察任务何时进入终态。",
+      "summary": "GFAsyncBatch: 通用异步结果批处理器。 通过 from_inputs 提交完整输入，或在动态登记 GFHttpResponse、GFAsyncCompletion 和手动条目后 seal。 结束登记时固定本轮策略。用 wait 读取本轮成功、失败、取消、超时和逐项结果。",
       "visibility": "public",
       "category": "runtime_handle",
       "since": "3.17.0",
@@ -5686,13 +5929,6 @@
         },
         {
           "kind": "signal",
-          "name": "completed",
-          "signature": "signal completed(results: Dictionary)",
-          "summary": "全部或策略要求的条目完成后发出旧式结果字典。",
-          "visibility": "public"
-        },
-        {
-          "kind": "signal",
           "name": "settled",
           "signature": "signal settled(report: Dictionary)",
           "summary": "批处理进入终态后发出结构化报告。",
@@ -5708,7 +5944,7 @@
         {
           "kind": "enum",
           "name": "CompletionPolicy",
-          "signature": "enum CompletionPolicy {\n\t## 所有条目都成功时批处理成功；失败或取消可按 fail_fast 提前结束。\n\tALL,\n\t## 任一条目成功时批处理成功；所有条目都失败或取消时批处理失败。\n\tANY,\n\t## 等待每个条目进入任意终态，适合 all-settled 汇总。\n\tEACH,\n}",
+          "signature": "enum CompletionPolicy {\n\t## 所有条目都成功时批处理成功，出现失败或取消即结束。\n\tALL,\n\t## 任一条目成功时批处理成功；所有条目都失败或取消时批处理失败。\n\tANY,\n\t## 等待每个条目进入任意终态，适合 all-settled 汇总。\n\tEACH,\n}",
           "summary": "批处理完成策略。",
           "visibility": "public"
         },
@@ -5728,16 +5964,30 @@
         },
         {
           "kind": "var",
-          "name": "fail_fast",
-          "signature": "var fail_fast: bool = true",
-          "summary": "ALL / ANY 策略遇到失败或取消时是否提前结束。",
-          "visibility": "public"
-        },
-        {
-          "kind": "var",
           "name": "cancel_remaining_on_finish",
           "signature": "var cancel_remaining_on_finish: bool = false",
           "summary": "批处理终态确定后是否取消仍在等待的条目。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "from_inputs",
+          "signature": "static func from_inputs( inputs: Dictionary, policy: CompletionPolicy = CompletionPolicy.ALL, cancel_remaining: bool = false ) -> GFAsyncBatch",
+          "summary": "按完整输入集合创建已结束登记的批次。已完成的输入也计入本轮。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "seal",
+          "signature": "func seal() -> bool",
+          "summary": "结束本轮条目登记，并按完整集合评估是否可以结算。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "wait",
+          "signature": "func wait() -> Dictionary",
+          "summary": "等待本次调用所属批次的报告。已结算时立即返回，活动批次被 clear 时返回原批次的 cleared 报告。",
           "visibility": "public"
         },
         {
@@ -6202,9 +6452,16 @@
         },
         {
           "kind": "func",
+          "name": "request_cancel",
+          "signature": "func request_cancel(reason: StringName = &\"cancelled\", metadata: Dictionary = {}) -> void",
+          "summary": "请求生产者取消工作。普通完成源当场确认，持有外部工作或写入权的子类负责停止后确认。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "bind_cancel_token",
           "signature": "func bind_cancel_token(token: GFCancellationToken) -> bool",
-          "summary": "绑定取消 token；token 取消时完成源进入 cancelled 终态。",
+          "summary": "绑定取消 token。令牌触发时向生产者请求取消。",
           "visibility": "public"
         },
         {
@@ -6275,6 +6532,13 @@
           "name": "get_metadata",
           "signature": "func get_metadata() -> Dictionary",
           "summary": "获取终态元数据副本。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_completed_ticks_usec",
+          "signature": "func get_completed_ticks_usec() -> int",
+          "summary": "获取生产者提交终态的单调微秒时刻，在通知监听者之前记录。",
           "visibility": "public"
         },
         {
@@ -7634,7 +7898,7 @@
       "module": "extensions/action_queue",
       "package_id": "gf.extension.action_queue",
       "path": "addons/gf/extensions/action_queue/actions/gf_audio_action.gd",
-      "summary": "GFAudioAction: 将一次 SFX 播放包装为视觉队列动作。 音效通常不应该阻塞表现队列，因此默认使用 fire-and-forget 完成模式。",
+      "summary": "GFAudioAction: 将一次 SFX 播放包装为视觉队列动作。 音频服务受理请求时动作即成功；播放和异步加载可在步骤结束后继续。",
       "visibility": "public",
       "category": "runtime_handle",
       "since": "3.17.0",
@@ -7670,7 +7934,7 @@
         {
           "kind": "func",
           "name": "execute",
-          "signature": "func execute() -> Variant",
+          "signature": "func execute() -> GFActionExecution",
           "summary": "执行动作并通过 GFAudioUtility 播放一次 SFX。",
           "visibility": "public"
         }
@@ -8913,7 +9177,7 @@
       "module": "standard",
       "package_id": "gf.standard.audio",
       "path": "addons/gf/standard/utilities/audio/gf_audio_emitter_handle.gd",
-      "summary": "GFAudioEmitterHandle: 一次音频播放的轻量控制句柄。 句柄只包装底层 AudioStreamPlayer 节点的通用生命周期和播放属性， 不规定音频事件、混音策略或业务含义。",
+      "summary": "GFAudioEmitterHandle: 一次音频播放的轻量控制句柄。 可查询本次播放的启动错误、控制播放器属性，并在播放停止时接收通知。",
       "visibility": "public",
       "category": "runtime_handle",
       "since": "3.17.0",
@@ -8993,6 +9257,20 @@
           "name": "is_stop_requested",
           "signature": "func is_stop_requested() -> bool",
           "summary": "检查该句柄是否已经收到停止请求。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_start_error",
+          "signature": "func get_start_error() -> StringName",
+          "summary": "查询播放提供方为本次启动报告的失败原因。普通 SFX 的区域拒绝或资源加载失败会记录在此。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "reject_start",
+          "signature": "func reject_start(reason: StringName) -> void",
+          "summary": "由播放提供方在启动失败时记录原因，终结句柄并通知观察者。",
           "visibility": "public"
         },
         {
@@ -11095,18 +11373,11 @@
       "module": "standard",
       "package_id": "gf.standard.base",
       "path": "addons/gf/standard/utilities/logging/gf_batched_log_sink.gd",
-      "summary": "GFBatchedLogSink: 结构化日志批量转发 sink。 该 sink 只负责清洗、缓冲和分批，把实际传输交给 sender_callback 或 batch_ready 信号。 它不绑定任何远端服务、HTTP 协议或业务字段。",
+      "summary": "GFBatchedLogSink: 结构化日志批量转发 sink。 该 sink 只负责清洗、缓冲和分批，把获准发送的批次交给项目指定的接收方。 它不绑定任何远端服务、HTTP 协议或业务字段。",
       "visibility": "public",
       "category": "runtime_service",
       "since": "3.17.0",
       "members": [
-        {
-          "kind": "signal",
-          "name": "batch_ready",
-          "signature": "signal batch_ready(batch: Array[Dictionary])",
-          "summary": "批次准备好时发出。",
-          "visibility": "public"
-        },
         {
           "kind": "var",
           "name": "batch_size",
@@ -11143,10 +11414,10 @@
           "visibility": "public"
         },
         {
-          "kind": "var",
-          "name": "sender_callback",
-          "signature": "var sender_callback: Callable = Callable()",
-          "summary": "项目提供的发送回调，签名为 func(payload: Dictionary) -> Dictionary。",
+          "kind": "func",
+          "name": "set_sender",
+          "signature": "func set_sender(receiver: Callable, grant: GFReportDeliveryGrant) -> void",
+          "summary": "将批次交给获准的接收方。更换接收方或授权时丢弃旧批次。",
           "visibility": "public"
         },
         {
@@ -11166,7 +11437,7 @@
         {
           "kind": "func",
           "name": "write",
-          "signature": "func write(entry: Dictionary) -> void",
+          "signature": "func write(entry: Dictionary, source_grant: GFReportDeliveryGrant = null) -> void",
           "summary": "写入一条结构化日志。",
           "visibility": "public"
         },
@@ -11174,21 +11445,42 @@
           "kind": "func",
           "name": "tick",
           "signature": "func tick(delta: float) -> void",
-          "summary": "推进自动 flush 计时；由持有该 sink 的 GFLogUtility 调用。",
+          "summary": "推进间隔计时和发送回调留下的刷新请求。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "flush",
           "signature": "func flush() -> void",
-          "summary": "发送当前队列中的一批日志。",
+          "summary": "发送一批日志。回调中请求的后续刷新按有限批次处理，每批重新检查授权。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "flush_pending",
+          "signature": "func flush_pending(can_deliver: Callable = Callable()) -> void",
+          "summary": "在授权有效且同步发送持续取得进展时排空批次。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "shutdown",
           "signature": "func shutdown() -> void",
-          "summary": "关闭 sink，并在同步发送持续取得进展时排空全部批次。",
+          "summary": "关闭当前发送绑定。持续有进展的批次跨帧排空后释放资源；失败或零确认会停止并保留待处理数量。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "release_resources",
+          "signature": "func release_resources() -> void",
+          "summary": "释放发送回调和授权，保留已授权排空失败后的待处理数量。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "discard_pending",
+          "signature": "func discard_pending(source_grant: GFReportDeliveryGrant = null) -> void",
+          "summary": "撤权后丢弃尚未发送的批次。",
           "visibility": "public"
         },
         {
@@ -11202,7 +11494,7 @@
           "kind": "func",
           "name": "get_dropped_count",
           "signature": "func get_dropped_count() -> int",
-          "summary": "获取因队列上限丢弃的日志数量。",
+          "summary": "获取因队列容量、授权撤销或显式清理而丢弃的待发日志累计数。",
           "visibility": "public"
         },
         {
@@ -12534,61 +12826,6 @@
           "name": "describe",
           "signature": "func describe() -> Dictionary",
           "summary": "导出 schema 摘要。",
-          "visibility": "public"
-        }
-      ]
-    },
-    "GFBoundedJsonObjectReader": {
-      "owner_kind": "class",
-      "extends": "RefCounted",
-      "module": "kernel",
-      "package_id": "gf.kernel",
-      "path": "addons/gf/kernel/core/gf_bounded_json_object_reader.gd",
-      "summary": "GFBoundedJsonObjectReader: 有界 JSON object 读取器。 在调用 JSON.parse() 前限制 UTF-8 字节数与对象/数组词法嵌套深度， 适合项目运行时、编辑器工具和 headless 工具读取不可信 JSON object 输入。",
-      "visibility": "public",
-      "category": "runtime_service",
-      "since": "11.0.0",
-      "members": [
-        {
-          "kind": "const",
-          "name": "DEFAULT_MAX_BYTES",
-          "signature": "const DEFAULT_MAX_BYTES: int = 1024 * 1024",
-          "summary": "默认允许的 JSON UTF-8 字节数。",
-          "visibility": "public"
-        },
-        {
-          "kind": "const",
-          "name": "ABSOLUTE_MAX_BYTES",
-          "signature": "const ABSOLUTE_MAX_BYTES: int = 1024 * 1024",
-          "summary": "框架允许的 JSON UTF-8 字节数绝对上限。",
-          "visibility": "public"
-        },
-        {
-          "kind": "const",
-          "name": "DEFAULT_MAX_DEPTH",
-          "signature": "const DEFAULT_MAX_DEPTH: int = 64",
-          "summary": "默认允许的 JSON 对象/数组词法嵌套深度。",
-          "visibility": "public"
-        },
-        {
-          "kind": "const",
-          "name": "ABSOLUTE_MAX_DEPTH",
-          "signature": "const ABSOLUTE_MAX_DEPTH: int = 64",
-          "summary": "框架允许的 JSON 对象/数组词法嵌套深度绝对上限。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "parse_object",
-          "signature": "static func parse_object( text: String, max_bytes: int = DEFAULT_MAX_BYTES, max_depth: int = DEFAULT_MAX_DEPTH, reject_duplicate_members: bool = false ) -> Dictionary",
-          "summary": "解析有界 JSON object 文本。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "read_object",
-          "signature": "static func read_object( path: String, max_bytes: int = DEFAULT_MAX_BYTES, max_depth: int = DEFAULT_MAX_DEPTH, reject_duplicate_members: bool = false ) -> Dictionary",
-          "summary": "读取并解析有界 JSON object 文件。",
           "visibility": "public"
         }
       ]
@@ -14587,8 +14824,8 @@
         {
           "kind": "func",
           "name": "execute",
-          "signature": "func execute() -> Variant",
-          "summary": "执行回调并返回回调结果。",
+          "signature": "func execute() -> GFActionExecution",
+          "summary": "调用项目提供的执行工厂。工厂必须返回本次执行的句柄。",
           "visibility": "public"
         }
       ]
@@ -23188,7 +23425,7 @@
         {
           "kind": "func",
           "name": "execute",
-          "signature": "func execute() -> Variant",
+          "signature": "func execute() -> GFActionExecution",
           "summary": "开始新执行；先结束旧会话，再按当前配置捕获新会话。",
           "visibility": "public"
         },
@@ -35675,7 +35912,7 @@
         {
           "kind": "func",
           "name": "execute",
-          "signature": "func execute() -> Variant",
+          "signature": "func execute() -> GFActionExecution",
           "summary": "执行闪色 Tween。",
           "visibility": "public"
         },
@@ -45360,7 +45597,7 @@
           "kind": "func",
           "name": "is_valid_branch",
           "signature": "func is_valid_branch() -> bool",
-          "summary": "检查分支是否至少包含一个有效动作步骤。",
+          "summary": "检查分支是否非空，且每一步都有动作标识。",
           "visibility": "public"
         },
         {
@@ -45447,16 +45684,9 @@
       "members": [
         {
           "kind": "var",
-          "name": "required_action_ids",
-          "signature": "var required_action_ids: Array[StringName] = []",
-          "summary": "当前动作触发前必须依次开始的动作列表。",
-          "visibility": "public"
-        },
-        {
-          "kind": "var",
           "name": "branches",
           "signature": "var branches: Array[GFInputSequenceBranch] = []",
-          "summary": "可选输入序列分支。非空时优先使用分支配置，required_action_ids 保持兼容旧资源。",
+          "summary": "可替代的完整按键序列。留空表示无需前置按键，填写的分支必须包含有效步骤。",
           "visibility": "public"
         },
         {
@@ -47921,6 +48151,40 @@
         }
       ]
     },
+    "GFJsonDocumentReader": {
+      "owner_kind": "class",
+      "extends": "RefCounted",
+      "module": "kernel",
+      "package_id": "gf.kernel",
+      "path": "addons/gf/kernel/core/gf_json_document_reader.gd",
+      "summary": "GFJsonDocumentReader: 按调用方声明的根类型与工作预算读取普通 JSON 文档。 文件在分配读取缓冲前检查字节数。词法扫描在 Godot 创建对象树前限制容器深度、 节点数和单字符串长度。每次调用拥有独立状态，可在后台线程同步使用。",
+      "visibility": "public",
+      "category": "runtime_service",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "enum",
+          "name": "Root",
+          "signature": "enum Root {\n\t## 只接受对象。\n\tOBJECT,\n\t## 只接受数组。\n\tARRAY,\n\t## 接受对象或数组。\n\tOBJECT_OR_ARRAY,\n}",
+          "summary": "项目为该文件类型声明的合法顶层容器。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "parse_text",
+          "signature": "static func parse_text( text: String, roots: Root, options: Dictionary = {} ) -> Dictionary",
+          "summary": "解析已经驻留内存的文本。文件输入应使用 read_file 以在分配前限制读取量。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "read_file",
+          "signature": "static func read_file( path: String, roots: Root, options: Dictionary = {} ) -> Dictionary",
+          "summary": "在一次文件打开中取得原文、可选摘要与解析结果。文件长度变化或短读返回 read_failed。",
+          "visibility": "public"
+        }
+      ]
+    },
     "GFJsonLineLogSink": {
       "owner_kind": "class",
       "extends": "GFLogSink",
@@ -47998,7 +48262,7 @@
         {
           "kind": "func",
           "name": "write",
-          "signature": "func write(entry: Dictionary) -> void",
+          "signature": "func write(entry: Dictionary, source_grant: GFReportDeliveryGrant = null) -> void",
           "summary": "写入一条结构化日志。",
           "visibility": "public"
         },
@@ -48018,9 +48282,9 @@
         },
         {
           "kind": "func",
-          "name": "shutdown",
-          "signature": "func shutdown() -> void",
-          "summary": "关闭文件句柄。",
+          "name": "release_resources",
+          "signature": "func release_resources() -> void",
+          "summary": "关闭本地文件并移除活动文件登记。",
           "visibility": "public"
         },
         {
@@ -49147,7 +49411,7 @@
         {
           "kind": "func",
           "name": "write",
-          "signature": "func write(_entry: Dictionary) -> void",
+          "signature": "func write(_entry: Dictionary, _source_grant: GFReportDeliveryGrant = null) -> void",
           "summary": "写入一条结构化日志。",
           "visibility": "public"
         },
@@ -49167,10 +49431,38 @@
         },
         {
           "kind": "func",
+          "name": "discard_pending",
+          "signature": "func discard_pending(_source_grant: GFReportDeliveryGrant = null) -> void",
+          "summary": "撤权时释放尚未交付的记录，不调用发送方。有缓冲的接收器应实现此操作。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "flush_pending",
+          "signature": "func flush_pending(can_deliver: Callable = Callable()) -> void",
+          "summary": "排空可交付的数据。分批输出的实现必须在每次调用接收方前重新检查授权。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "release_resources",
+          "signature": "func release_resources() -> void",
+          "summary": "释放由所有者托管的文件和回调。实现此钩子时不得向接收方投递数据。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "shutdown",
           "signature": "func shutdown() -> void",
-          "summary": "关闭 sink 并释放内部资源。",
+          "summary": "排空待交付数据后释放内部资源。",
           "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "_can_flush",
+          "signature": "func _can_flush(can_deliver: Callable) -> bool",
+          "summary": "接收器排空前验证调用方提供的授权，只接受布尔真值。",
+          "visibility": "protected"
         }
       ]
     },
@@ -50958,7 +51250,7 @@
         {
           "kind": "func",
           "name": "execute",
-          "signature": "func execute() -> Variant",
+          "signature": "func execute() -> GFActionExecution",
           "summary": "执行移动 Tween。",
           "visibility": "public"
         },
@@ -51353,6 +51645,13 @@
         },
         {
           "kind": "func",
+          "name": "_has_valid_transfer_mode",
+          "signature": "func _has_valid_transfer_mode(options: Dictionary) -> bool",
+          "summary": "验证发送方明确要求的 Godot 传输模式。未指定时沿用后端设置。",
+          "visibility": "protected"
+        },
+        {
+          "kind": "func",
           "name": "_enrich_transport_metrics",
           "signature": "func _enrich_transport_metrics(_metrics: GFNetworkTransportMetrics, _budget: GFExecutionBudget) -> void",
           "summary": "向基础指标快照写入后端特有指标。",
@@ -51415,9 +51714,9 @@
         },
         {
           "kind": "var",
-          "name": "reliable",
-          "signature": "var reliable: bool = true",
-          "summary": "默认是否可靠传输。",
+          "name": "transfer_mode",
+          "signature": "var transfer_mode: int = -1",
+          "summary": "通道发送模式。默认继承后端，单次发送可以覆盖。",
           "visibility": "public"
         },
         {
@@ -51935,8 +52234,15 @@
         {
           "kind": "enum",
           "name": "Priority",
-          "signature": "enum Priority {\n\t## 高频、强实时字段。\n\tREALTIME,\n\t## 高优先级字段。\n\tHIGH,\n\t## 普通字段。\n\tNORMAL,\n\t## 低频字段。\n\tLOW,\n\t## 只适合出生或初始状态同步的字段。\n\tSPAWN_ONLY,\n\t## 只保留在本地的字段。\n\tLOCAL_ONLY,\n}",
+          "signature": "enum Priority {\n\t## 高频、强实时字段。\n\tREALTIME,\n\t## 高优先级字段。\n\tHIGH,\n\t## 普通字段。\n\tNORMAL,\n\t## 低频字段。\n\tLOW,\n}",
           "summary": "字段同步优先级。",
+          "visibility": "public"
+        },
+        {
+          "kind": "enum",
+          "name": "Scope",
+          "signature": "enum Scope {\n\t## 参加普通增量报告。\n\tNORMAL,\n\t## 只适合出生或初始状态同步的字段。\n\tSPAWN_ONLY,\n\t## 只保留在本地的字段。\n\tLOCAL_ONLY,\n}",
+          "summary": "字段所属同步范围。",
           "visibility": "public"
         },
         {
@@ -51965,6 +52271,20 @@
           "name": "get_field_priority",
           "signature": "func get_field_priority(field_id: StringName) -> Priority",
           "summary": "获取字段优先级。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "set_field_scope",
+          "signature": "func set_field_scope(field_id: StringName, scope: Scope) -> void",
+          "summary": "设置字段的同步范围，可与任意优先级组合。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_field_scope",
+          "signature": "func get_field_scope(field_id: StringName) -> Scope",
+          "summary": "查询字段的同步范围，未配置时参与普通报告。",
           "visibility": "public"
         },
         {
@@ -63313,7 +63633,7 @@
           "kind": "func",
           "name": "analyze_change_impact",
           "signature": "func analyze_change_impact(analysis: Dictionary, change: Dictionary) -> Dictionary",
-          "summary": "在冻结分析图上模拟 move、rename 或 delete 的影响。",
+          "summary": "在冻结分析图上模拟 move 或 delete 的影响。",
           "visibility": "public"
         }
       ]
@@ -68589,17 +68909,10 @@
       "since": "3.17.0",
       "members": [
         {
-          "kind": "signal",
-          "name": "repeat_completed",
-          "signature": "signal repeat_completed",
-          "summary": "重复流程结束时发出。",
-          "visibility": "public"
-        },
-        {
           "kind": "const",
           "name": "DEFAULT_MAX_IMMEDIATE_ITERATIONS_PER_FRAME",
           "signature": "const DEFAULT_MAX_IMMEDIATE_ITERATIONS_PER_FRAME: int = 256",
-          "summary": "单帧最多连续执行的瞬时重复次数，避免无限重复的瞬时动作锁住主线程。",
+          "summary": "连续即时迭代的默认单帧预算。",
           "visibility": "public"
         },
         {
@@ -68626,36 +68939,36 @@
         {
           "kind": "func",
           "name": "execute",
-          "signature": "func execute() -> Variant",
-          "summary": "启动重复执行流程。",
+          "signature": "func execute() -> GFActionExecution",
+          "summary": "启动本轮组合并返回其独立执行句柄。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "cancel",
           "signature": "func cancel() -> void",
-          "summary": "取消重复流程并取消当前动作。",
+          "summary": "请求取消当前组合。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "pause",
           "signature": "func pause() -> void",
-          "summary": "暂停重复流程和当前动作。",
+          "summary": "暂停当前组合。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "resume",
           "signature": "func resume() -> void",
-          "summary": "恢复重复流程和当前动作。",
+          "summary": "恢复当前组合。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "finish",
           "signature": "func finish() -> void",
-          "summary": "立即完成重复流程并释放等待者。",
+          "summary": "请求落实有限终点当前组合。",
           "visibility": "public"
         }
       ]
@@ -68952,6 +69265,40 @@
         }
       ]
     },
+    "GFReportDeliveryGrant": {
+      "owner_kind": "class",
+      "extends": "RefCounted",
+      "module": "kernel",
+      "package_id": "gf.kernel",
+      "path": "addons/gf/kernel/core/gf_report_delivery_grant.gd",
+      "summary": "项目授予一个具体接收方和用途的可撤回发送权限，可进一步限定单份报告。",
+      "visibility": "public",
+      "category": "runtime_handle",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "func",
+          "name": "allows",
+          "signature": "func allows( receiver: Callable, purpose: StringName, report_id: String = \"\" ) -> bool",
+          "summary": "核对项目授权的实际接收方、用途及报告标识。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "remains_valid_for",
+          "signature": "func remains_valid_for(receiver: Callable) -> bool",
+          "summary": "确认已按用途和报告标识验收的记录仍获准交给同一接收方。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "revoke",
+          "signature": "func revoke() -> void",
+          "summary": "撤回本次授权。再次发送需要由项目创建新的授权。",
+          "visibility": "public"
+        }
+      ]
+    },
     "GFReportValueCodec": {
       "owner_kind": "class",
       "extends": "RefCounted",
@@ -68979,16 +69326,23 @@
         },
         {
           "kind": "const",
-          "name": "REDACTION_PROFILE_PUBLIC",
-          "signature": "const REDACTION_PROFILE_PUBLIC: String = \"public\"",
-          "summary": "对外报告配置，隐藏对象 id、Node 名称和路径，只保留类型和有效性。",
-          "visibility": "public"
-        },
-        {
-          "kind": "const",
           "name": "REDACTION_PROFILE_PRIVACY",
           "signature": "const REDACTION_PROFILE_PRIVACY: String = \"privacy\"",
           "summary": "隐私优先报告配置，隐藏对象 id、Node 名称、路径和 Resource 路径。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "is_supported_redaction_profile",
+          "signature": "static func is_supported_redaction_profile(profile: String) -> bool",
+          "summary": "检查接收方的披露策略是否有效。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "can_disclose_to",
+          "signature": "static func can_disclose_to(source_profile: String, receiver_profile: String) -> bool",
+          "summary": "判断生成记录时可能披露的信息是否均在接收方范围内。",
           "visibility": "public"
         },
         {
@@ -69083,6 +69437,27 @@
         },
         {
           "kind": "var",
+          "name": "request_kind",
+          "signature": "var request_kind: StringName = &\"\"",
+          "summary": "项目定义的路由分类，供消费者匹配信封。用途和授权由独立字段声明。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "delivery_purpose",
+          "signature": "var delivery_purpose: StringName = &\"\"",
+          "summary": "非空时，交付前必须核验此用途的接收方授权。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "delivery_id",
+          "signature": "var delivery_id: String = \"\"",
+          "summary": "授权所绑定内容的稳定标识。可与传输请求编号不同。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
           "name": "created_at_unix",
           "signature": "var created_at_unix: int = 0",
           "summary": "创建时间，Unix 秒。",
@@ -69134,7 +69509,7 @@
           "kind": "func",
           "name": "is_valid",
           "signature": "func is_valid() -> bool",
-          "summary": "检查请求是否具备最小有效信息。",
+          "summary": "核验 URL 和交付约束。指定 delivery_id 时需要声明 delivery_purpose，请把用途写入信封字段。",
           "visibility": "public"
         },
         {
@@ -69531,7 +69906,7 @@
           "kind": "var",
           "name": "transport_callback",
           "signature": "var transport_callback: Callable = Callable()",
-          "summary": "传输回调，签名为 func(envelope: GFRequestEnvelope) -> Dictionary；也可返回会发出结果值的 Signal。",
+          "summary": "传输回调取得信封，返回含布尔 ok 的 Dictionary，或发出该字典作为唯一参数的 Signal。",
           "visibility": "public"
         },
         {
@@ -69557,23 +69932,23 @@
         },
         {
           "kind": "func",
+          "name": "set_delivery_grant",
+          "signature": "func set_delivery_grant( purpose: StringName, grant: GFReportDeliveryGrant, receiver: Callable = Callable() ) -> void",
+          "summary": "将指定用途的待发送信封绑定到当前传输和授权接收方。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "enqueue_request",
-          "signature": "func enqueue_request( method: int, url: String, body: Dictionary = {}, headers: PackedStringArray = PackedStringArray(), metadata: Dictionary = {} ) -> GFRequestEnvelope",
+          "signature": "func enqueue_request( method: int, url: String, body: Dictionary = {}, headers: PackedStringArray = PackedStringArray(), metadata: Dictionary = {}, require_persistence: bool = false ) -> Dictionary",
           "summary": "创建并入队一个请求。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "enqueue",
-          "signature": "func enqueue(envelope: GFRequestEnvelope) -> bool",
-          "summary": "入队已有请求描述。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "enqueue_with_report",
-          "signature": "func enqueue_with_report(envelope: GFRequestEnvelope, require_persistence: bool = false) -> Dictionary",
-          "summary": "以隔离快照入队请求，并返回内存与持久化结果。",
+          "signature": "func enqueue(envelope: GFRequestEnvelope, require_persistence: bool = false) -> Dictionary",
+          "summary": "校验并捕获有界的纯数据信封，身份分配在队列持有的副本上完成。内存入队和可靠入队使用相同的数据契约。",
           "visibility": "public"
         },
         {
@@ -82311,7 +82686,7 @@
         {
           "kind": "func",
           "name": "configure_journal_sink",
-          "signature": "func configure_journal_sink(sink: GFLogSink, options: Dictionary = {}) -> bool",
+          "signature": "func configure_journal_sink( sink: GFLogSink, grant: GFReportDeliveryGrant = null, options: Dictionary = {} ) -> bool",
           "summary": "配置可选 journal sink。GF 不会默认创建文件或上传边界。",
           "visibility": "public"
         },
@@ -83309,7 +83684,7 @@
         {
           "kind": "func",
           "name": "execute",
-          "signature": "func execute() -> Variant",
+          "signature": "func execute() -> GFActionExecution",
           "summary": "执行 Shader 参数写入或 Tween。",
           "visibility": "public"
         },
@@ -83699,7 +84074,7 @@
           "kind": "func",
           "name": "has_global_parameter",
           "signature": "func has_global_parameter(parameter_name: StringName) -> bool",
-          "summary": "检查当前会话是否已通过本工具注册指定 live 全局 shader 参数。",
+          "summary": "查询参数是否位于全局参数名称列表中。",
           "visibility": "public"
         },
         {
@@ -83730,13 +84105,6 @@
       "since": "3.17.0",
       "members": [
         {
-          "kind": "enum",
-          "name": "Waveform",
-          "signature": "enum Waveform {\n\t## 正弦波，适合可预期的摆动。\n\tSINE,\n\t## 逐步随机值，适合冲击感。\n\tRANDOM,\n\t## 平滑随机值，适合持续扰动。\n\tNOISE,\n\t## 使用 wave_curve 采样，曲线值 0.5 表示零偏移。\n\tCURVE,\n}",
-          "summary": "反馈采样波形。",
-          "visibility": "public"
-        },
-        {
           "kind": "var",
           "name": "duration_seconds",
           "signature": "var duration_seconds: float = 0.25",
@@ -83745,72 +84113,9 @@
         },
         {
           "kind": "var",
-          "name": "amplitude",
-          "signature": "var amplitude: float = 1.0",
-          "summary": "采样振幅倍率。",
-          "visibility": "public"
-        },
-        {
-          "kind": "var",
-          "name": "frequency",
-          "signature": "var frequency: float = 24.0",
-          "summary": "每秒采样频率。",
-          "visibility": "public"
-        },
-        {
-          "kind": "var",
-          "name": "waveform",
-          "signature": "var waveform: Waveform = Waveform.NOISE",
-          "summary": "波形类型。",
-          "visibility": "public"
-        },
-        {
-          "kind": "var",
-          "name": "position_axis",
-          "signature": "var position_axis: Vector3 = Vector3.ONE",
-          "summary": "位移轴权重。",
-          "visibility": "public"
-        },
-        {
-          "kind": "var",
-          "name": "rotation_axis_degrees",
-          "signature": "var rotation_axis_degrees: Vector3 = Vector3.ZERO",
-          "summary": "旋转轴权重，单位度。",
-          "visibility": "public"
-        },
-        {
-          "kind": "var",
-          "name": "scale_axis",
-          "signature": "var scale_axis: Vector3 = Vector3.ZERO",
-          "summary": "缩放偏移轴权重。返回值是叠加到基础 scale 上的偏移。",
-          "visibility": "public"
-        },
-        {
-          "kind": "var",
-          "name": "decay_curve",
-          "signature": "var decay_curve: Curve = null",
-          "summary": "包络曲线。为空时使用线性衰减；曲线值越高，当前采样越强。",
-          "visibility": "public"
-        },
-        {
-          "kind": "var",
-          "name": "wave_curve",
-          "signature": "var wave_curve: Curve = null",
-          "summary": "自定义波形曲线。仅在 waveform 为 CURVE 时使用，曲线值 0.5 表示零偏移。",
-          "visibility": "public"
-        },
-        {
-          "kind": "var",
-          "name": "sample_seed",
-          "signature": "var sample_seed: int = 1",
-          "summary": "确定性采样种子。",
-          "visibility": "public"
-        },
-        {
-          "kind": "var",
           "name": "tracks",
-          "signature": "var tracks: Array[GFShakeTrack] = []",
-          "summary": "可组合反馈轨道。数组非空即选择轨道模式；只有空数组才使用兼容的单波形字段。",
+          "signature": "var tracks: Array[GFShakeTrack] = [GFShakeTrack.new()]",
+          "summary": "按顺序合成反馈轨道。新预设带一条独立的基础轨，空数组产生零偏移。",
           "visibility": "public"
         },
         {
@@ -85480,7 +85785,7 @@
         {
           "kind": "enum",
           "name": "Shape",
-          "signature": "enum Shape {\n\t## 轴对齐矩形范围。\n\tRECTANGLE,\n\t## 圆形范围。\n\tCIRCLE,\n\t## 扇形范围。\n\tSECTOR,\n\t## 单体目标。\n\tSINGLE,\n}",
+          "signature": "enum Shape {\n\t## 轴对齐矩形范围。\n\tRECTANGLE,\n\t## 圆形范围。\n\tCIRCLE,\n\t## 扇形范围。\n\tSECTOR,\n}",
           "summary": "索敌形状。",
           "visibility": "public"
         },
@@ -92284,6 +92589,81 @@
         }
       ]
     },
+    "GFSummaryCatalog": {
+      "owner_kind": "class",
+      "extends": "RefCounted",
+      "module": "standard",
+      "package_id": "gf.standard.storage",
+      "path": "addons/gf/standard/utilities/storage/gf_summary_catalog.gd",
+      "summary": "GFSummaryCatalog: 在独立命名的记录上枚举、投影和缓存有界摘要。 每个实例绑定一组来源和投影回调，所有目录调用在同一拥有线程上执行。回调可以挂起。 新刷新使旧刷新失效，已经发出的来源操作可以结束，只有最新的完整结果会替换已发布快照。",
+      "visibility": "public",
+      "category": "runtime_service",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "func",
+          "name": "create",
+          "signature": "static func create( enumerate_keys: Callable, read_summary: Callable, max_rows: int = 256, max_summary_bytes: int = 1048576 ) -> GFSummaryCatalog",
+          "summary": "为固定来源和投影创建目录。项目可以使用存储查询、普通文件或内存记录。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "refresh",
+          "signature": "func refresh() -> Dictionary",
+          "summary": "刷新摘要，按照枚举顺序串行读取。相同的非空已核验版本复用缓存。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "cancel_refresh",
+          "signature": "func cancel_refresh() -> bool",
+          "summary": "使活动刷新失效并释放暂存行。已经开始的来源读取在完成时收到 cancelled 结果。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_snapshot",
+          "signature": "func get_snapshot() -> Dictionary",
+          "summary": "取得最近完整刷新发布的独立快照。",
+          "visibility": "public"
+        }
+      ]
+    },
+    "GFSummaryCatalogListing": {
+      "owner_kind": "class",
+      "extends": "RefCounted",
+      "module": "standard",
+      "package_id": "gf.standard.storage",
+      "path": "addons/gf/standard/utilities/storage/gf_summary_catalog_listing.gd",
+      "summary": "GFSummaryCatalogListing: 单次摘要目录枚举的有界收集器。 枚举回调按展示顺序写入项目拥有的稳定字符串键。可选 revision 是该键当前内容的版本凭据。 枚举结束或刷新被替代后，收集器停止接收条目。",
+      "visibility": "public",
+      "category": "runtime_handle",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "func",
+          "name": "get_limit",
+          "signature": "func get_limit() -> int",
+          "summary": "取得来源查询可用的行数上限。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "add",
+          "signature": "func add(key: String, revision: String = \"\") -> bool",
+          "summary": "添加一个稳定逻辑键，保留来源顺序。键的内容不作为文件路径解释。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "mark_incomplete",
+          "signature": "func mark_incomplete() -> void",
+          "summary": "来源省略了查询范围内的记录时显式声明截断，可用于分页或存储查询返回的完整性标志。",
+          "visibility": "public"
+        }
+      ]
+    },
     "GFSupportReportUtility": {
       "owner_kind": "class",
       "extends": "GFUtility",
@@ -92508,7 +92888,7 @@
         {
           "kind": "func",
           "name": "submit_report",
-          "signature": "func submit_report( report: Dictionary, transport: Callable, options: Dictionary = {} ) -> Dictionary",
+          "signature": "func submit_report( report: Dictionary, transport: Callable, grant: GFReportDeliveryGrant = null, options: Dictionary = {} ) -> Dictionary",
           "summary": "通过外部回调提交报告。",
           "visibility": "public"
         },
@@ -92578,7 +92958,7 @@
           "kind": "var",
           "name": "transport_callback",
           "signature": "var transport_callback: Callable = Callable()",
-          "summary": "直接提交或重放时使用的传输回调，建议签名为 func(report: Dictionary, options: Dictionary) -> Variant。",
+          "summary": "直接提交或重放时使用的传输回调，同步接收 report 和 options，以带布尔 ok 的 Dictionary 确认交付。",
           "visibility": "public"
         },
         {
@@ -92633,7 +93013,7 @@
         {
           "kind": "func",
           "name": "set_transport",
-          "signature": "func set_transport(callback: Callable) -> GFSupportReportWorkflow",
+          "signature": "func set_transport(callback: Callable, grant: GFReportDeliveryGrant = null) -> GFSupportReportWorkflow",
           "summary": "设置直接提交与离线重放使用的传输回调。",
           "visibility": "public"
         },
@@ -98383,7 +98763,7 @@
         {
           "kind": "func",
           "name": "apply_instant",
-          "signature": "func apply_instant(target: Object) -> void",
+          "signature": "func apply_instant(target: Object, can_write: Callable = Callable()) -> bool",
           "summary": "立即应用步骤目标值；仅校验属性，不采样或校验 easing_curve。",
           "visibility": "public"
         },
@@ -99218,14 +99598,14 @@
           "kind": "var",
           "name": "release",
           "signature": "var release: Callable",
-          "summary": "可选结束钩子，接受 EndReason，释放本实例占有的资源。",
+          "summary": "接受 EndReason 的可选结束钩子。写入停止后调用一次，目标销毁后仍可释放外部资源。",
           "visibility": "public"
         },
         {
           "kind": "var",
           "name": "action",
           "signature": "var action: GFVisualAction",
-          "summary": "可选的实播动作。按轨道开始时执行一次，结束时释放；含实播动作的配方不接受拖动定位。",
+          "summary": "可选的实播动作。轨道开始时检查 can_execute()，前置条件未满足时跳过此动作。含实播动作的配方只支持实时播放。",
           "visibility": "public"
         }
       ]
@@ -100926,6 +101306,13 @@
           "name": "pop_panel",
           "signature": "func pop_panel(layer: int = Layer.POPUP, do_free: bool = true) -> void",
           "summary": "弹出指定层级的顶部面板。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "retain_panel_for_presentation",
+          "signature": "static func retain_panel_for_presentation(panel: Control, released: GFAsyncCompletion) -> void",
+          "summary": "登记本次表现对页面的使用。逻辑导航可以继续，物理退场等待所有绑定归还。",
           "visibility": "public"
         },
         {
@@ -104918,66 +105305,17 @@
       "since": "3.17.0",
       "members": [
         {
-          "kind": "enum",
-          "name": "CompletionMode",
-          "signature": "enum CompletionMode {\n\t## 自动模式：返回 Signal 时等待，否则视为立即完成。\n\tAUTO,\n\t## 显式等待：语义上声明本动作需要等待返回的 Signal。\n\tWAIT_FOR_SIGNAL,\n\t## 发出即走：即使 execute() 返回 Signal，队列也不会等待。\n\tFIRE_AND_FORGET,\n}",
-          "summary": "队列如何处理 execute() 的返回值。",
-          "visibility": "public"
-        },
-        {
-          "kind": "var",
-          "name": "completion_mode",
-          "signature": "var completion_mode: CompletionMode = CompletionMode.AUTO",
-          "summary": "动作完成模式。默认自动等待 Signal，返回 null 则继续。",
-          "visibility": "public"
-        },
-        {
-          "kind": "var",
-          "name": "signal_timeout_seconds",
-          "signature": "var signal_timeout_seconds: float",
-          "summary": "等待 Signal 的超时时间（秒）。有限且小于等于 0 时归零并禁用超时；非有限值保留原设置。",
-          "visibility": "public"
-        },
-        {
-          "kind": "var",
-          "name": "signal_timeout_respects_time_scale",
-          "signature": "var signal_timeout_respects_time_scale: bool = true",
-          "summary": "Signal 超时计时是否跟随 GFTimeUtility 的暂停与 time_scale。",
-          "visibility": "public"
-        },
-        {
           "kind": "func",
           "name": "execute",
-          "signature": "func execute() -> Variant",
-          "summary": "执行此视觉动作。子类必须重写此方法。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "is_valid",
-          "signature": "func is_valid() -> bool",
-          "summary": "判断动作在入队消费时是否仍然有效。",
+          "signature": "func execute() -> GFActionExecution",
+          "summary": "启动一次执行，动作作者负责在终点确认成功、失败或取消。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "can_execute",
           "signature": "func can_execute() -> bool",
-          "summary": "判断动作是否可以执行。默认委托 is_valid()，便于子类覆盖更明确的语义。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "as_fire_and_forget",
-          "signature": "func as_fire_and_forget() -> GFVisualAction",
-          "summary": "将动作标记为显式 fire-and-forget，并返回自身以便链式调用。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "as_wait_for_signal",
-          "signature": "func as_wait_for_signal() -> GFVisualAction",
-          "summary": "将动作标记为显式等待 Signal，并返回自身以便链式调用。",
+          "summary": "判断本次动作是否适用。需要检查目标或业务条件的子类可覆写。",
           "visibility": "public"
         },
         {
@@ -105005,36 +105343,50 @@
           "kind": "func",
           "name": "finish",
           "signature": "func finish() -> void",
-          "summary": "请求立即完成动作。基础实现委托 cancel()；需要区分取消和完成的动作应重写。",
+          "summary": "请求立即完成动作。基础实现由动作作者定义终点；需要区分取消和完成的动作应重写。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "get_wait_guard_node",
           "signature": "func get_wait_guard_node() -> Node",
-          "summary": "返回用于保护 Signal 等待生命周期的节点。",
+          "summary": "返回实际承载本次动效的节点。",
           "visibility": "public"
         },
         {
           "kind": "func",
-          "name": "with_signal_timeout",
-          "signature": "func with_signal_timeout(seconds: float, respect_time_scale: bool = true) -> GFVisualAction",
-          "summary": "设置等待 Signal 的超时时间，并返回自身以便链式调用。",
+          "name": "control_action_execution",
+          "signature": "func control_action_execution( execution: GFActionExecution, operation: StringName, reason: StringName ) -> void",
+          "summary": "将控制请求限制在指定的这次执行。",
           "visibility": "public"
         },
         {
           "kind": "func",
-          "name": "should_wait_for_result",
-          "signature": "func should_wait_for_result(result: Variant) -> bool",
-          "summary": "根据当前完成模式判断队列是否应该等待 execute() 的返回值。",
-          "visibility": "public"
+          "name": "_begin_execution",
+          "signature": "func _begin_execution(controller: Object = null) -> GFActionExecution",
+          "summary": "建立本次执行的身份。复用同一动作时先请求上一次执行停止。",
+          "visibility": "protected"
         },
         {
           "kind": "func",
-          "name": "await_result_safely",
-          "signature": "func await_result_safely(result: Variant, should_continue: Callable = Callable()) -> void",
-          "summary": "安全等待 execute() 返回的 Signal。",
-          "visibility": "public"
+          "name": "_current_execution",
+          "signature": "func _current_execution() -> GFActionExecution",
+          "summary": "读取此定义当前所控制的执行。",
+          "visibility": "protected"
+        },
+        {
+          "kind": "func",
+          "name": "_confirm_success",
+          "signature": "func _confirm_success() -> void",
+          "summary": "在生产者已落实终点时结算本次执行。",
+          "visibility": "protected"
+        },
+        {
+          "kind": "func",
+          "name": "_confirm_cancelled",
+          "signature": "func _confirm_cancelled() -> void",
+          "summary": "在生产者已经停止写入后确认本次取消。",
+          "visibility": "protected"
         }
       ]
     },
@@ -105052,8 +105404,15 @@
         {
           "kind": "enum",
           "name": "ParallelCompletionPolicy",
-          "signature": "enum ParallelCompletionPolicy {\n\t## 等待所有需要等待的子动作完成。\n\tWAIT_FOR_ALL,\n\t## 任一子动作完成后就结束动作组。\n\tFIRST_COMPLETED,\n}",
+          "signature": "enum ParallelCompletionPolicy {\n\t## 等待所有需要等待的子动作完成。\n\tWAIT_FOR_ALL,\n\t## 任一子动作完成后就结束动作组。\n\tFIRST_COMPLETED,\n\t## 任一分支成功即结束，全部结束仍无成功才失败。\n\tFIRST_SUCCESS,\n}",
           "summary": "并行动作组何时视为完成。",
+          "visibility": "public"
+        },
+        {
+          "kind": "enum",
+          "name": "NoEligibleBranchPolicy",
+          "signature": "enum NoEligibleBranchPolicy {\n\t## 以未参与执行的跳过结算，普通队列继续。\n\tSKIP,\n\t## 报告 no_eligible_branch 失败，交给外层编排处理。\n\tFAIL,\n}",
+          "summary": "竞速没有可执行分支时的结果，适用于 FIRST_COMPLETED 和 FIRST_SUCCESS。",
           "visibility": "public"
         },
         {
@@ -105079,51 +105438,58 @@
         },
         {
           "kind": "var",
-          "name": "cancel_remaining_on_first_completed",
-          "signature": "var cancel_remaining_on_first_completed: bool = true",
-          "summary": "FIRST_COMPLETED 完成策略触发后，是否取消仍在等待的子动作。",
+          "name": "no_eligible_branch_policy",
+          "signature": "var no_eligible_branch_policy: NoEligibleBranchPolicy = NoEligibleBranchPolicy.SKIP",
+          "summary": "竞速输入为空或所有候选都不适用时的处理方式。本轮启动时捕获该设置。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "remaining_owner",
+          "signature": "var remaining_owner: GFActionExecutionOwner",
+          "summary": "显式接管竞速剩余分支的所有者。串行后继可与已接管的分支独立运行；其余落败分支收到取消请求并须交还写入权。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "add",
           "signature": "func add(action: Object) -> void",
-          "summary": "添加一个子动作。",
+          "summary": "添加一个子动作。缺失的动作保留为无效分支，本轮执行时报告 invalid_action。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "execute",
-          "signature": "func execute() -> Variant",
-          "summary": "执行动作组逻辑。根据 is_parallel 决定并发还是串行。",
+          "signature": "func execute() -> GFActionExecution",
+          "summary": "启动本轮组合并返回其独立执行句柄。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "cancel",
           "signature": "func cancel() -> void",
-          "summary": "请求取消当前动作组执行。",
+          "summary": "请求取消当前组合。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "pause",
           "signature": "func pause() -> void",
-          "summary": "暂停当前已启动子动作，并阻止后续子动作启动。",
+          "summary": "暂停当前组合。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "resume",
           "signature": "func resume() -> void",
-          "summary": "恢复当前已启动子动作，并允许后续子动作继续启动。",
+          "summary": "恢复当前组合。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "finish",
           "signature": "func finish() -> void",
-          "summary": "立即完成所有有效子动作并释放等待者。",
+          "summary": "请求落实有限终点当前组合。",
           "visibility": "public"
         }
       ]
@@ -105181,13 +105547,6 @@
       "since": "3.17.0",
       "members": [
         {
-          "kind": "signal",
-          "name": "wait_completed",
-          "signature": "signal wait_completed",
-          "summary": "等待完成时发出。取消后的旧计时器不会触发该信号。",
-          "visibility": "public"
-        },
-        {
           "kind": "var",
           "name": "seconds",
           "signature": "var seconds: float",
@@ -105225,7 +105584,7 @@
         {
           "kind": "func",
           "name": "execute",
-          "signature": "func execute() -> Variant",
+          "signature": "func execute() -> GFActionExecution",
           "summary": "启动等待计时器。",
           "visibility": "public"
         },
@@ -105254,7 +105613,7 @@
           "kind": "func",
           "name": "finish",
           "signature": "func finish() -> void",
-          "summary": "立即完成当前等待并发出 wait_completed。",
+          "summary": "将本次等待的执行句柄结算为成功。",
           "visibility": "public"
         },
         {
@@ -105683,7 +106042,7 @@
         {
           "kind": "func",
           "name": "send_bytes",
-          "signature": "func send_bytes( peer_id: int, bytes: PackedByteArray, _options: Dictionary = {} ) -> Error",
+          "signature": "func send_bytes( peer_id: int, bytes: PackedByteArray, options: Dictionary = {} ) -> Error",
           "summary": "发送 bytes。",
           "visibility": "public"
         },
@@ -106228,8 +106587,8 @@
         {
           "kind": "func",
           "name": "configure_event_debugging",
-          "signature": "func configure_event_debugging( max_dispatch_depth: int = GFTypeEventSystem.DEFAULT_MAX_DISPATCH_DEPTH, trace_enabled: bool = false, max_trace_entries: int = 64 ) -> void",
-          "summary": "配置事件系统调试与保护选项。",
+          "signature": "func configure_event_debugging(options: Dictionary) -> bool",
+          "summary": "修改明确指定的事件调试选项，保留其他设置与追踪记录。",
           "visibility": "public"
         },
         {

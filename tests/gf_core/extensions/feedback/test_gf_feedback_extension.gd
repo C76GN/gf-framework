@@ -239,9 +239,9 @@ func test_shake_utility_samples_and_finishes() -> void:
 
 	var preset: GFShakePreset = GFShakePreset.new()
 	preset.duration_seconds = 0.1
-	preset.frequency = 10.0
-	preset.waveform = GFShakePreset.Waveform.SINE
-	preset.position_axis = Vector3.RIGHT
+	preset.tracks[0].frequency = 10.0
+	preset.tracks[0].waveform = GFShakeTrack.Waveform.SINE
+	preset.tracks[0].position_axis = Vector3.RIGHT
 
 	var shake_id: int = utility.play_shake(&"camera", preset)
 	utility.tick(0.025)
@@ -273,9 +273,9 @@ func test_shake_utility_short_tick_keeps_one_sample_before_finishing() -> void:
 
 	var preset: GFShakePreset = GFShakePreset.new()
 	preset.duration_seconds = 0.01
-	preset.frequency = 50.0
-	preset.waveform = GFShakePreset.Waveform.SINE
-	preset.position_axis = Vector3.RIGHT
+	preset.tracks[0].frequency = 50.0
+	preset.tracks[0].waveform = GFShakeTrack.Waveform.SINE
+	preset.tracks[0].position_axis = Vector3.RIGHT
 
 	var shake_id: int = utility.play_shake(&"camera", preset)
 	utility.tick(0.1)
@@ -385,9 +385,9 @@ func test_shake_receiver_2d_applies_sample_to_target() -> void:
 
 	var preset: GFShakePreset = GFShakePreset.new()
 	preset.duration_seconds = 0.2
-	preset.frequency = 10.0
-	preset.waveform = GFShakePreset.Waveform.SINE
-	preset.position_axis = Vector3.RIGHT
+	preset.tracks[0].frequency = 10.0
+	preset.tracks[0].waveform = GFShakeTrack.Waveform.SINE
+	preset.tracks[0].position_axis = Vector3.RIGHT
 
 	var target: Node2D = Node2D.new()
 	var receiver: GFShakeReceiver2D = GFShakeReceiver2D.new()
@@ -493,9 +493,9 @@ func test_shake_receiver_2d_rebinds_target_path_and_resets_previous_target() -> 
 
 	var preset: GFShakePreset = GFShakePreset.new()
 	preset.duration_seconds = 0.2
-	preset.frequency = 10.0
-	preset.waveform = GFShakePreset.Waveform.SINE
-	preset.position_axis = Vector3.RIGHT
+	preset.tracks[0].frequency = 10.0
+	preset.tracks[0].waveform = GFShakeTrack.Waveform.SINE
+	preset.tracks[0].position_axis = Vector3.RIGHT
 
 	var root: Node2D = Node2D.new()
 	var first_target: Node2D = Node2D.new()
@@ -663,9 +663,9 @@ func test_shake_receiver_2d_preserves_external_motion_between_samples() -> void:
 
 	var preset: GFShakePreset = GFShakePreset.new()
 	preset.duration_seconds = 0.2
-	preset.frequency = 10.0
-	preset.waveform = GFShakePreset.Waveform.SINE
-	preset.position_axis = Vector3.RIGHT
+	preset.tracks[0].frequency = 10.0
+	preset.tracks[0].waveform = GFShakeTrack.Waveform.SINE
+	preset.tracks[0].position_axis = Vector3.RIGHT
 
 	var target: Node2D = Node2D.new()
 	var receiver: GFShakeReceiver2D = GFShakeReceiver2D.new()
@@ -973,7 +973,7 @@ func test_shake_sampling_preserves_fixed_seed_phase_and_local_progress_values() 
 	# Fixed public samples captured before sharing the sampling implementation.
 	var cases: Array[Array] = [
 		[
-			GFShakePreset.Waveform.SINE,
+			GFShakeTrack.Waveform.SINE,
 			1,
 			3.25,
 			0.125,
@@ -989,7 +989,7 @@ func test_shake_sampling_preserves_fixed_seed_phase_and_local_progress_values() 
 			),
 		],
 		[
-			GFShakePreset.Waveform.RANDOM,
+			GFShakeTrack.Waveform.RANDOM,
 			73,
 			0.0,
 			-0.125,
@@ -1005,7 +1005,7 @@ func test_shake_sampling_preserves_fixed_seed_phase_and_local_progress_values() 
 			),
 		],
 		[
-			GFShakePreset.Waveform.NOISE,
+			GFShakeTrack.Waveform.NOISE,
 			73,
 			3.25,
 			-0.125,
@@ -1021,7 +1021,7 @@ func test_shake_sampling_preserves_fixed_seed_phase_and_local_progress_values() 
 			),
 		],
 		[
-			GFShakePreset.Waveform.NOISE,
+			GFShakeTrack.Waveform.NOISE,
 			73,
 			3.25,
 			1.0e30,
@@ -1037,7 +1037,7 @@ func test_shake_sampling_preserves_fixed_seed_phase_and_local_progress_values() 
 			),
 		],
 		[
-			GFShakePreset.Waveform.CURVE,
+			GFShakeTrack.Waveform.CURVE,
 			1,
 			3.25,
 			0.125,
@@ -1072,16 +1072,16 @@ func test_shake_sampling_preserves_fixed_seed_phase_and_local_progress_values() 
 	for sample_case: Array in cases:
 		var preset: GFShakePreset = GFShakePreset.new()
 		var track: GFShakeTrack = GFShakeTrack.new()
-		preset.waveform = GFVariantData.to_int(sample_case[0]) as GFShakePreset.Waveform
+		preset.tracks[0].waveform = GFVariantData.to_int(sample_case[0]) as GFShakeTrack.Waveform
 		track.waveform = GFVariantData.to_int(sample_case[0]) as GFShakeTrack.Waveform
-		preset.sample_seed = GFVariantData.to_int(sample_case[1])
+		preset.tracks[0].sample_seed = GFVariantData.to_int(sample_case[1])
 		track.sample_seed = GFVariantData.to_int(sample_case[1])
-		preset.frequency = GFVariantData.to_float(sample_case[2])
+		preset.tracks[0].frequency = GFVariantData.to_float(sample_case[2])
 		track.frequency = GFVariantData.to_float(sample_case[2])
 		var curve: Curve = Curve.new()
 		var _curve_start: int = curve.add_point(Vector2.ZERO)
 		var _curve_end: int = curve.add_point(Vector2.ONE)
-		preset.wave_curve = curve
+		preset.tracks[0].wave_curve = curve
 		track.wave_curve = curve
 		track.start_progress = 0.2
 		track.end_progress = 0.8
@@ -1183,14 +1183,20 @@ func test_shake_preset_first_track_uses_track_sample_as_blend_seed() -> void:
 
 func test_shake_preset_nonempty_disabled_tracks_do_not_fall_back_to_legacy() -> void:
 	var preset: GFShakePreset = GFShakePreset.new()
-	preset.waveform = GFShakePreset.Waveform.CURVE
-	preset.position_axis = Vector3.RIGHT
-	preset.amplitude = 2.0
-	preset.wave_curve = Curve.new()
-	var _wave_start: int = preset.wave_curve.add_point(Vector2(0.0, 1.0))
-	var _wave_end: int = preset.wave_curve.add_point(Vector2(1.0, 1.0))
+	preset.tracks[0].waveform = GFShakeTrack.Waveform.CURVE
+	preset.tracks[0].position_axis = Vector3.RIGHT
+	preset.tracks[0].amplitude = 2.0
+	preset.tracks[0].wave_curve = Curve.new()
+	var _wave_start: int = preset.tracks[0].wave_curve.add_point(Vector2(0.0, 1.0))
+	var _wave_end: int = preset.tracks[0].wave_curve.add_point(Vector2(1.0, 1.0))
 	var disabled_track: GFShakeTrack = GFShakeTrack.new()
 	disabled_track.enabled = false
+	var base_sample: Dictionary = preset.sample_at_progress(0.25, 0.1)
+	assert_true(preset.add_track(disabled_track))
+	assert_eq(
+		preset.sample_at_progress(0.25, 0.1),
+		base_sample
+	)
 	preset.tracks = [disabled_track]
 
 	var sample: Dictionary = preset.sample_at_progress(0.5, 0.5)
@@ -1223,19 +1229,19 @@ func test_shake_preset_out_of_range_override_track_does_not_blend_zero() -> void
 func test_shake_sampling_sanitizes_non_finite_resource_and_call_values() -> void:
 	var preset: GFShakePreset = GFShakePreset.new()
 	preset.duration_seconds = NAN
-	preset.amplitude = INF
-	preset.frequency = NAN
-	preset.position_axis = Vector3(
+	preset.tracks[0].amplitude = INF
+	preset.tracks[0].frequency = NAN
+	preset.tracks[0].position_axis = Vector3(
 		NAN,
 		INF,
 		-INF
 	)
-	preset.rotation_axis_degrees = Vector3(
+	preset.tracks[0].rotation_axis_degrees = Vector3(
 		INF,
 		NAN,
 		1.0
 	)
-	preset.scale_axis = Vector3(
+	preset.tracks[0].scale_axis = Vector3(
 		1.0,
 		-INF,
 		NAN

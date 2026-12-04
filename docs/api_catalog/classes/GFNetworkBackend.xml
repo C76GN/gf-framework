@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFNetworkBackend" path="addons/gf/extensions/network/backends/gf_network_backend.gd" module="extensions/network" extends="RefCounted" classDigest="6e20d2092396606b9d7bd1bb2e9c67470bc2488780a1245cf7ff7912a27237bc">
+<class name="GFNetworkBackend" path="addons/gf/extensions/network/backends/gf_network_backend.gd" module="extensions/network" extends="RefCounted" classDigest="614cc15a450df5ae6a279452c53f8fc1d6f0253b28193c3233b6f9f1453982e9">
 	<description>GFNetworkBackend: 网络后端抽象基类。
 后端负责具体传输协议，框架层只依赖该统一接口与信号。</description>
 	<tags>
@@ -175,6 +175,17 @@
 				<tag name="api">public</tag>
 				<tag name="return">当前指标快照；未知指标不会出现在快照中。</tag>
 				<tag name="since">10.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="_has_valid_transfer_mode">
+			<signature>func _has_valid_transfer_mode(options: Dictionary) -&gt; bool:</signature>
+			<description>验证发送方明确要求的 Godot 传输模式。未指定时沿用后端设置。</description>
+			<tags>
+				<tag name="api">protected</tag>
+				<tag name="param">options: 本次发送的选项。</tag>
+				<tag name="return">省略或已指定受支持的枚举值时返回 true。</tag>
+				<tag name="schema">options: Dictionary with an optional integer transfer_mode from MultiplayerPeer.TransferMode.</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="_enrich_transport_metrics">

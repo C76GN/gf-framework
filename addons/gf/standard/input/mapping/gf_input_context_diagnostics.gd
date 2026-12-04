@@ -178,6 +178,7 @@ static func get_next_actions() -> Dictionary:
 		"invalid_threshold_order": "把 release_threshold 调整为不高于 activation_threshold。",
 		"empty_bindings": "按需补齐输入绑定，或确认该动作只由虚拟输入驱动。",
 		"null_mapping_modifier": "移除空映射修饰器槽位或补齐 GFInputModifier。",
+		"invalid_sequence_branch": "补齐分支中的每个按键步骤或移除整条分支。",
 		"null_trigger": "移除空触发器槽位或补齐 GFInputTrigger。",
 		"null_binding": "移除空绑定或补齐 GFInputBinding 资源。",
 		"empty_input_event": "为绑定设置 InputEvent，或移除该空绑定。",
@@ -309,6 +310,29 @@ static func _collect_mapping_issues(
 		"触发器为空。",
 		issues
 	)
+	for index: int in mapping.triggers.size():
+		var trigger: GFInputTrigger = mapping.triggers[index]
+		if trigger is GFInputSequenceTrigger:
+			var sequence: GFInputSequenceTrigger = trigger
+			for branch_index: int in sequence.branches.size():
+				var branch: GFInputSequenceBranch = sequence.branches[branch_index]
+				if branch == null or not branch.is_valid_branch():
+					var path: String = (
+						"%s/triggers/%d/branches/%d"
+						% [
+							mapping_path,
+							index,
+							branch_index,
+						]
+					)
+					issues.append(
+						_make_issue(
+							"error",
+							"invalid_sequence_branch",
+							path,
+							"分支为空或包含无效的按键步骤。"
+						)
+					)
 	for binding_index: int in range(mapping.bindings.size()):
 		var binding: GFInputBinding = mapping.bindings[binding_index]
 		var binding_path: String = (

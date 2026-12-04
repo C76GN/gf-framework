@@ -26,7 +26,7 @@
 | 属性 | [`easing_curve`](#member-gftweenactionstep-properties-easing_curve) | `var easing_curve: Curve = null` |
 | 属性 | [`marker_id`](#member-gftweenactionstep-properties-marker_id) | `var marker_id: StringName = &""` |
 | 方法 | [`append_to_tween`](#member-gftweenactionstep-methods-append_to_tween) | `func append_to_tween( tween: Tween, target: Object, duration_scale: float = 1.0 ) -> Variant:` |
-| 方法 | [`apply_instant`](#member-gftweenactionstep-methods-apply_instant) | `func apply_instant(target: Object) -> void:` |
+| 方法 | [`apply_instant`](#member-gftweenactionstep-methods-apply_instant) | `func apply_instant(target: Object, can_write: Callable = Callable()) -> bool:` |
 | 方法 | [`duplicate_step`](#member-gftweenactionstep-methods-duplicate_step) | `func duplicate_step() -> GFTweenActionStep:` |
 | 方法 | [`can_apply_to`](#member-gftweenactionstep-methods-can_apply_to) | `func can_apply_to(target: Object) -> bool:` |
 | 方法 | [`get_validation_error`](#member-gftweenactionstep-methods-get_validation_error) | `func get_validation_error(target: Object) -> String:` |
@@ -209,7 +209,7 @@ func append_to_tween( tween: Tween, target: Object, duration_scale: float = 1.0 
 - 首次版本：`3.17.0`
 
 ```gdscript
-func apply_instant(target: Object) -> void:
+func apply_instant(target: Object, can_write: Callable = Callable()) -> bool:
 ```
 
 立即应用步骤目标值；仅校验属性，不采样或校验 easing_curve。
@@ -219,6 +219,9 @@ func apply_instant(target: Object) -> void:
 | 名称 | 说明 |
 |---|---|
 | `target` | 目标对象。 |
+| `can_write` | 可选的无参数条件，在读取项目属性后、写入终值前复核本次执行的写权限。 |
+
+返回：是否写入了该步骤的终值。
 
 <a id="member-gftweenactionstep-methods-duplicate_step"></a>
 

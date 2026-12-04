@@ -1,102 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFVisualAction" path="addons/gf/extensions/action_queue/actions/gf_visual_action.gd" module="extensions/action_queue" extends="RefCounted" classDigest="d1a47aa70c8fa8a5c885149289c28c1d4b2e1266c4b44c498a6f7b76be25bf7d">
+<class name="GFVisualAction" path="addons/gf/extensions/action_queue/actions/gf_visual_action.gd" module="extensions/action_queue" extends="RefCounted" classDigest="c7585192029890208714db13a076ecad5febb44202103e8c6ce9bfc1944e382b">
 	<description>GFVisualAction: 视觉表现动作的抽象基类。
 继承自 RefCounted，代表一个具体的、可 await 的表现动作单元，
 如移动动画、卡牌翻面、粒子爆炸等。
 通过将每个视觉动作封装为独立对象，GFActionQueueSystem 可以严格按序
 或并行地消费它们，从而彻底隔离底层逻辑时序与 UI 表现时序。
-子类必须重写 execute() 以实现具体的视觉逻辑：
-- 若动作是瞬时的（无需等待），直接执行并返回 null。
-- 若动作需要等待（如 Tween/动画），返回一个 Signal，
-外部可 await 此 Signal 以知悉动作结束。</description>
+子类的 execute() 为每次执行返回独立的 GFActionExecution。
+立即完成的动作报告成功；异步动作在真正到达终点时结算。</description>
 	<tags>
 		<tag name="api">public</tag>
 		<tag name="category">protocol</tag>
 		<tag name="since">3.17.0</tag>
 	</tags>
 	<signals />
-	<enums>
-		<member kind="enum" name="CompletionMode">
-			<signature>enum CompletionMode {
-	## 自动模式：返回 Signal 时等待，否则视为立即完成。
-	AUTO,
-	## 显式等待：语义上声明本动作需要等待返回的 Signal。
-	WAIT_FOR_SIGNAL,
-	## 发出即走：即使 execute() 返回 Signal，队列也不会等待。
-	FIRE_AND_FORGET,
-}</signature>
-			<description>队列如何处理 execute() 的返回值。</description>
-			<tags>
-				<tag name="api">public</tag>
-			</tags>
-		</member>
-	</enums>
+	<enums />
 	<constants />
-	<properties>
-		<member kind="property" name="completion_mode">
-			<signature>var completion_mode: CompletionMode = CompletionMode.AUTO</signature>
-			<description>动作完成模式。默认自动等待 Signal，返回 null 则继续。</description>
-			<tags>
-				<tag name="api">public</tag>
-			</tags>
-		</member>
-		<member kind="property" name="signal_timeout_seconds">
-			<signature>var signal_timeout_seconds: float:</signature>
-			<description>等待 Signal 的超时时间（秒）。有限且小于等于 0 时归零并禁用超时；非有限值保留原设置。</description>
-			<tags>
-				<tag name="api">public</tag>
-				<tag name="since">3.17.0</tag>
-			</tags>
-		</member>
-		<member kind="property" name="signal_timeout_respects_time_scale">
-			<signature>var signal_timeout_respects_time_scale: bool = true</signature>
-			<description>Signal 超时计时是否跟随 GFTimeUtility 的暂停与 time_scale。</description>
-			<tags>
-				<tag name="api">public</tag>
-			</tags>
-		</member>
-	</properties>
+	<properties />
 	<methods>
 		<member kind="method" name="execute">
-			<signature>func execute() -&gt; Variant:</signature>
-			<description>执行此视觉动作。子类必须重写此方法。</description>
+			<signature>func execute() -&gt; GFActionExecution:</signature>
+			<description>启动一次执行，动作作者负责在终点确认成功、失败或取消。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="return">瞬时动作返回 null；需要等待的动作返回一个 Signal 供 await。</tag>
-				<tag name="schema">return: Variant，瞬时动作返回 null；需要等待的动作返回 Signal。</tag>
-			</tags>
-		</member>
-		<member kind="method" name="is_valid">
-			<signature>func is_valid() -&gt; bool:</signature>
-			<description>判断动作在入队消费时是否仍然有效。
-子类可根据目标节点、战斗目标或运行时状态决定是否跳过。</description>
-			<tags>
-				<tag name="api">public</tag>
-				<tag name="return">有效返回 true。</tag>
+				<tag name="return">只属于本次执行的句柄。执行可在返回前完成。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="can_execute">
 			<signature>func can_execute() -&gt; bool:</signature>
-			<description>判断动作是否可以执行。默认委托 is_valid()，便于子类覆盖更明确的语义。</description>
+			<description>判断本次动作是否适用。需要检查目标或业务条件的子类可覆写。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">可以执行返回 true。</tag>
-			</tags>
-		</member>
-		<member kind="method" name="as_fire_and_forget">
-			<signature>func as_fire_and_forget() -&gt; GFVisualAction:</signature>
-			<description>将动作标记为显式 fire-and-forget，并返回自身以便链式调用。</description>
-			<tags>
-				<tag name="api">public</tag>
-				<tag name="return">当前动作实例。</tag>
-			</tags>
-		</member>
-		<member kind="method" name="as_wait_for_signal">
-			<signature>func as_wait_for_signal() -&gt; GFVisualAction:</signature>
-			<description>将动作标记为显式等待 Signal，并返回自身以便链式调用。</description>
-			<tags>
-				<tag name="api">public</tag>
-				<tag name="return">当前动作实例。</tag>
+				<tag name="since">1.23.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="cancel">
@@ -122,50 +58,66 @@
 		</member>
 		<member kind="method" name="finish">
 			<signature>func finish() -&gt; void:</signature>
-			<description>请求立即完成动作。基础实现委托 cancel()；需要区分取消和完成的动作应重写。</description>
+			<description>请求立即完成动作。基础实现由动作作者定义终点；需要区分取消和完成的动作应重写。</description>
 			<tags>
 				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="get_wait_guard_node">
 			<signature>func get_wait_guard_node() -&gt; Node:</signature>
-			<description>返回用于保护 Signal 等待生命周期的节点。
-Tween 等非 Node 信号可通过该节点的 tree_exited 提前结束等待。</description>
+			<description>返回实际承载本次动效的节点。
+原生 Tween 在该节点离树时停止写入并确认取消。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">等待保护节点；没有时返回 null。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
-		<member kind="method" name="with_signal_timeout">
-			<signature>func with_signal_timeout(seconds: float, respect_time_scale: bool = true) -&gt; GFVisualAction:</signature>
-			<description>设置等待 Signal 的超时时间，并返回自身以便链式调用。</description>
+		<member kind="method" name="control_action_execution">
+			<signature>func control_action_execution( execution: GFActionExecution, operation: StringName, reason: StringName ) -&gt; void:</signature>
+			<description>将控制请求限制在指定的这次执行。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="param">seconds: 超时时间；有限且小于等于 0 时禁用超时，非有限值保留原设置。</tag>
-				<tag name="param">respect_time_scale: 是否跟随 GFTimeUtility 的暂停与 time_scale。</tag>
-				<tag name="return">当前动作实例。</tag>
-				<tag name="since">3.17.0</tag>
+				<tag name="param">execution: 要控制的执行。</tag>
+				<tag name="param">operation: cancel、pause、resume 或 finish。</tag>
+				<tag name="param">reason: 取消原因。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
-		<member kind="method" name="should_wait_for_result">
-			<signature>func should_wait_for_result(result: Variant) -&gt; bool:</signature>
-			<description>根据当前完成模式判断队列是否应该等待 execute() 的返回值。</description>
+		<member kind="method" name="_begin_execution">
+			<signature>func _begin_execution(controller: Object = null) -&gt; GFActionExecution:</signature>
+			<description>建立本次执行的身份。复用同一动作时先请求上一次执行停止。</description>
 			<tags>
-				<tag name="api">public</tag>
-				<tag name="param">result: execute() 返回值。</tag>
-				<tag name="return">应等待返回 true。</tag>
-				<tag name="schema">result: Variant，由 execute() 返回，通常为 Signal 或 null。</tag>
+				<tag name="api">protected</tag>
+				<tag name="param">controller: 为本轮管理组合子执行的控制器，省略时由动作本身控制。</tag>
+				<tag name="return">可启动的句柄，或上次执行仍持有目标时的失败结果。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
-		<member kind="method" name="await_result_safely">
-			<signature>func await_result_safely(result: Variant, should_continue: Callable = Callable()) -&gt; void:</signature>
-			<description>安全等待 execute() 返回的 Signal。
-当发射源失效或 Node 提前退出树时，会自动结束等待，避免队列永久卡死。</description>
+		<member kind="method" name="_current_execution">
+			<signature>func _current_execution() -&gt; GFActionExecution:</signature>
+			<description>读取此定义当前所控制的执行。</description>
 			<tags>
-				<tag name="api">public</tag>
-				<tag name="param">result: execute() 返回值。</tag>
-				<tag name="param">should_continue: 可选取消检查回调；返回 false 时立即停止等待。</tag>
-				<tag name="schema">result: Variant，由 execute() 返回，等待时必须是 Signal。</tag>
+				<tag name="api">protected</tag>
+				<tag name="return">当前执行，尚未启动或句柄已释放时返回 null。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="_confirm_success">
+			<signature>func _confirm_success() -&gt; void:</signature>
+			<description>在生产者已落实终点时结算本次执行。</description>
+			<tags>
+				<tag name="api">protected</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="_confirm_cancelled">
+			<signature>func _confirm_cancelled() -&gt; void:</signature>
+			<description>在生产者已经停止写入后确认本次取消。</description>
+			<tags>
+				<tag name="api">protected</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 	</methods>

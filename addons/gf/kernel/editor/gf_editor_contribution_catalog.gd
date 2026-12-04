@@ -31,7 +31,7 @@ const _MAX_MANIFEST_RECORD_COUNT: int = 128
 ## 有界 JSON object reader 脚本，用于读取受字节数和深度限制的 catalog。
 ## [br]
 ## @api private
-const _GF_BOUNDED_JSON_READER_SCRIPT = preload("res://addons/gf/kernel/editor/gf_bounded_json_reader.gd")
+const _JSON_READER_SCRIPT = preload("res://addons/gf/kernel/core/gf_json_document_reader.gd")
 
 ## manifest 校验及贡献记录结构的注册表脚本。
 ## [br]
@@ -288,10 +288,10 @@ static func load_catalog_report(catalog_path: String, base_records: Dictionary =
 ## [br]
 ## @api private
 static func _read_catalog_object(path: String, issues: Array[Dictionary]) -> Dictionary:
-	var read_result: Dictionary = _GF_BOUNDED_JSON_READER_SCRIPT.read_object(
+	var read_result: Dictionary = _JSON_READER_SCRIPT.read_file(
 		path,
-		_MAX_CATALOG_BYTES,
-		_MAX_JSON_DEPTH
+		_JSON_READER_SCRIPT.Root.OBJECT,
+		{ "max_bytes": _MAX_CATALOG_BYTES, "max_depth": _MAX_JSON_DEPTH }
 	)
 	if _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
 		read_result,

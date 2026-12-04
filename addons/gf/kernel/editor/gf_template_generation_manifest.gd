@@ -71,7 +71,7 @@ const GFGeneratedArtifactReportBase = preload("res://addons/gf/kernel/editor/gf_
 ## 提供带字节数和嵌套深度限制的 JSON sidecar 读取与解析。
 ## [br]
 ## @api private
-const _GF_BOUNDED_JSON_READER_SCRIPT = preload("res://addons/gf/kernel/editor/gf_bounded_json_reader.gd")
+const _JSON_READER_SCRIPT = preload("res://addons/gf/kernel/core/gf_json_document_reader.gd")
 
 ## 将摘要字段转换为 JSON-safe 报告值并应用支持报告脱敏规则。
 ## [br]
@@ -196,10 +196,10 @@ static func from_dictionary(data: Dictionary, defaults: Dictionary = {}) -> Dict
 ## [br]
 ## @schema return: Dictionary containing valid, status, fields, and errors.
 static func from_json_text(text: String, defaults: Dictionary = {}) -> Dictionary:
-	var parse_result: Dictionary = _GF_BOUNDED_JSON_READER_SCRIPT.parse_object(
+	var parse_result: Dictionary = _JSON_READER_SCRIPT.parse_text(
 		text,
-		MAX_JSON_BYTES,
-		MAX_JSON_DEPTH
+		_JSON_READER_SCRIPT.Root.OBJECT,
+		{ "max_bytes": MAX_JSON_BYTES, "max_depth": MAX_JSON_DEPTH }
 	)
 	if not _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
 		parse_result,
@@ -244,10 +244,10 @@ static func load_sidecar(sidecar_path: String, defaults: Dictionary = {}) -> Dic
 			defaults
 		)
 
-	var read_result: Dictionary = _GF_BOUNDED_JSON_READER_SCRIPT.read_object(
+	var read_result: Dictionary = _JSON_READER_SCRIPT.read_file(
 		sidecar_path,
-		MAX_JSON_BYTES,
-		MAX_JSON_DEPTH
+		_JSON_READER_SCRIPT.Root.OBJECT,
+		{ "max_bytes": MAX_JSON_BYTES, "max_depth": MAX_JSON_DEPTH }
 	)
 	if not _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
 		read_result,

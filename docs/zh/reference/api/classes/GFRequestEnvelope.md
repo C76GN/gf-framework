@@ -21,6 +21,9 @@
 | 属性 | [`body`](#member-gfrequestenvelope-properties-body) | `var body: Dictionary = {}` |
 | 属性 | [`headers`](#member-gfrequestenvelope-properties-headers) | `var headers: PackedStringArray = PackedStringArray()` |
 | 属性 | [`idempotency_key`](#member-gfrequestenvelope-properties-idempotency_key) | `var idempotency_key: String = ""` |
+| 属性 | [`request_kind`](#member-gfrequestenvelope-properties-request_kind) | `var request_kind: StringName = &""` |
+| 属性 | [`delivery_purpose`](#member-gfrequestenvelope-properties-delivery_purpose) | `var delivery_purpose: StringName = &""` |
+| 属性 | [`delivery_id`](#member-gfrequestenvelope-properties-delivery_id) | `var delivery_id: String = ""` |
 | 属性 | [`created_at_unix`](#member-gfrequestenvelope-properties-created_at_unix) | `var created_at_unix: int = 0` |
 | 属性 | [`attempt_count`](#member-gfrequestenvelope-properties-attempt_count) | `var attempt_count: int = 0` |
 | 属性 | [`max_attempts`](#member-gfrequestenvelope-properties-max_attempts) | `var max_attempts: int = 3` |
@@ -118,6 +121,45 @@ var idempotency_key: String = ""
 ```
 
 幂等键；直接创建时可为空，进入 GFRequestOutboxUtility 时会用 request_id 补齐。
+
+<a id="member-gfrequestenvelope-properties-request_kind"></a>
+
+### `request_kind`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+var request_kind: StringName = &""
+```
+
+项目定义的路由分类，供消费者匹配信封。用途和授权由独立字段声明。
+
+<a id="member-gfrequestenvelope-properties-delivery_purpose"></a>
+
+### `delivery_purpose`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+var delivery_purpose: StringName = &""
+```
+
+非空时，交付前必须核验此用途的接收方授权。
+
+<a id="member-gfrequestenvelope-properties-delivery_id"></a>
+
+### `delivery_id`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+var delivery_id: String = ""
+```
+
+授权所绑定内容的稳定标识。可与传输请求编号不同。
 
 <a id="member-gfrequestenvelope-properties-created_at_unix"></a>
 
@@ -232,12 +274,13 @@ func configure( p_method: int, p_url: String, p_body: Dictionary = {}, p_headers
 ### `is_valid`
 
 - API：`public`
+- 首次版本：`2.6.0`
 
 ```gdscript
 func is_valid() -> bool:
 ```
 
-检查请求是否具备最小有效信息。
+核验 URL 和交付约束。指定 delivery_id 时需要声明 delivery_purpose，请把用途写入信封字段。
 
 返回：有效时返回 true。
 
@@ -358,7 +401,7 @@ func to_dict(json_compatible: bool = false) -> Dictionary:
 
 结构：
 
-- `return`: Dictionary，包含 request_id、method、method_name、url、body、headers、idempotency_key、created_at_unix、attempt_count、max_attempts、next_attempt_at_unix_msec、last_error 和 metadata。
+- `return`: Dictionary，包含 request_id、method、method_name、url、body、headers、idempotency_key、request_kind、delivery_purpose、delivery_id、created_at_unix、attempt_count、max_attempts、next_attempt_at_unix_msec、last_error 和 metadata。
 
 <a id="member-gfrequestenvelope-methods-apply_dict"></a>
 
@@ -382,7 +425,7 @@ func apply_dict(data: Dictionary, json_compatible: bool = false) -> void:
 
 结构：
 
-- `data`: Dictionary，包含 request_id、method、url、body、headers、idempotency_key、created_at_unix、attempt_count、max_attempts、next_attempt_at_unix_msec、last_error 和 metadata。
+- `data`: Dictionary，包含 request_id、method、url、body、headers、idempotency_key、request_kind、delivery_purpose、delivery_id、created_at_unix、attempt_count、max_attempts、next_attempt_at_unix_msec、last_error 和 metadata。
 
 <a id="member-gfrequestenvelope-methods-get_method_name"></a>
 
@@ -422,4 +465,4 @@ static func from_dict(data: Dictionary, json_compatible: bool = false) -> GFRequ
 
 结构：
 
-- `data`: Dictionary，包含 request_id、method、url、body、headers、idempotency_key、created_at_unix、attempt_count、max_attempts、next_attempt_at_unix_msec、last_error 和 metadata。
+- `data`: Dictionary，包含 request_id、method、url、body、headers、idempotency_key、request_kind、delivery_purpose、delivery_id、created_at_unix、attempt_count、max_attempts、next_attempt_at_unix_msec、last_error 和 metadata。

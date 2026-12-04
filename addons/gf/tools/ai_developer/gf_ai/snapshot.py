@@ -728,7 +728,7 @@ def _module_dependency_drift_issues(
 			"error",
 			"observed_module_dependency_cycle",
 			"$.architecture.modules",
-			f"Observed project source contains a module dependency cycle: {' -> '.join(module_ids + module_ids[:1])}.",
+			f"Observed module dependency cycle members: {', '.join(module_ids)}.",
 		))
 
 	unowned_count = int(analysis.get("unowned_reference_count", 0))

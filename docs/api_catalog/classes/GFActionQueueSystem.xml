@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFActionQueueSystem" path="addons/gf/extensions/action_queue/core/gf_action_queue_system.gd" module="extensions/action_queue" extends="GFSystem" classDigest="e83207a165c1d56d41942986f88f4f1e60671c45c5878776510f62a4bb663b83">
+<class name="GFActionQueueSystem" path="addons/gf/extensions/action_queue/core/gf_action_queue_system.gd" module="extensions/action_queue" extends="GFSystem" classDigest="0292e3963d9d350e68027cfd2a6739124702eac4b0051b11c0ef54e26613463c">
 	<description>GFActionQueueSystem: 逻辑与表现解耦的动作队列系统。
-负责串行或并行消费动作对象，并在等待 Signal 时对发射源失效做防死锁保护。
-动作可继承 `GFVisualAction`，也可直接实现 execute()/can_execute()/cancel() 等同名协议方法。</description>
+按步骤推进动作并发布本次执行结论。默认等待完成，超时按步骤配置处理。
+动作可继承 GFVisualAction，或直接实现返回 GFActionExecution 的 execute()，并按需提供 can_execute()。</description>
 	<tags>
 		<tag name="api">public</tag>
 		<tag name="category">runtime_service</tag>
@@ -16,8 +16,32 @@
 				<tag name="api">public</tag>
 			</tags>
 		</member>
+		<member kind="signal" name="step_settled">
+			<signature>signal step_settled(action: Object, execution: GFActionExecution)</signature>
+			<description>步骤的编排结论已确定。句柄包含失败、取消或超时恢复的结果。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">action: 本步骤的动作或步骤定义。定义对象在结算前已释放时为 null。</tag>
+				<tag name="param">execution: 本次步骤的结果。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
 	</signals>
-	<enums />
+	<enums>
+		<member kind="enum" name="SkipPolicy">
+			<signature>enum SkipPolicy {
+	## 请求取消，等待本次执行及其登记的写入者停写后推进。
+	WAIT_FOR_WRITES_STOPPED,
+	## 请求取消后立即推进。项目负责协调仍与队尾并存的写入者。
+	ADVANCE_IMMEDIATELY,
+}</signature>
+			<description>手动跳过当前动作时，选择队尾何时可以启动。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</enums>
 	<constants />
 	<properties>
 		<member kind="property" name="is_processing">
@@ -74,14 +98,6 @@
 				<tag name="param">action: 要处理的动作对象。</tag>
 			</tags>
 		</member>
-		<member kind="method" name="enqueue_fire_and_forget">
-			<signature>func enqueue_fire_and_forget(action: Object) -&gt; void:</signature>
-			<description>将一个动作以显式 fire-and-forget 模式加入队列。</description>
-			<tags>
-				<tag name="api">public</tag>
-				<tag name="param">action: 要处理的动作对象。</tag>
-			</tags>
-		</member>
 		<member kind="method" name="enqueue_parallel">
 			<signature>func enqueue_parallel(actions: Array) -&gt; void:</signature>
 			<description>将一批动作加入队列并并行执行。</description>
@@ -94,14 +110,6 @@
 		<member kind="method" name="push_front">
 			<signature>func push_front(action: Object) -&gt; void:</signature>
 			<description>将一个动作插入队列头部。</description>
-			<tags>
-				<tag name="api">public</tag>
-				<tag name="param">action: 要处理的动作对象。</tag>
-			</tags>
-		</member>
-		<member kind="method" name="push_front_fire_and_forget">
-			<signature>func push_front_fire_and_forget(action: Object) -&gt; void:</signature>
-			<description>将一个动作以显式 fire-and-forget 模式插入队列头部。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">action: 要处理的动作对象。</tag>
@@ -121,7 +129,8 @@
 			<description>清空队列中尚未执行的动作。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="param">stop_current: 为 true 时同时取消当前正在等待 Signal 的动作队列消费。</tag>
+				<tag name="param">stop_current: 为 true 时同时取消当前步骤和本轮队列消费。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="get_named_queue">
@@ -201,15 +210,6 @@
 				<tag name="param">action: 要处理的动作对象。</tag>
 			</tags>
 		</member>
-		<member kind="method" name="enqueue_fire_and_forget_to">
-			<signature>func enqueue_fire_and_forget_to(queue_name: StringName, action: Object) -&gt; void:</signature>
-			<description>将动作以 fire-and-forget 模式加入指定命名队列。</description>
-			<tags>
-				<tag name="api">public</tag>
-				<tag name="param">queue_name: 动作队列名称。</tag>
-				<tag name="param">action: 要处理的动作对象。</tag>
-			</tags>
-		</member>
 		<member kind="method" name="enqueue_parallel_to">
 			<signature>func enqueue_parallel_to(queue_name: StringName, actions: Array) -&gt; void:</signature>
 			<description>将一批动作加入指定命名队列并行执行。</description>
@@ -239,19 +239,21 @@
 			</tags>
 		</member>
 		<member kind="method" name="clear_all_named_queues">
-			<signature>func clear_all_named_queues(stop_current: bool = false) -&gt; void:</signature>
-			<description>清理所有命名队列。</description>
+			<signature>func clear_all_named_queues() -&gt; void:</signature>
+			<description>停止并释放父队列持有的所有命名队列。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="param">stop_current: 兼容参数；命名队列由父队列拥有，清理时总会释放子队列并停止其当前动作。</tag>
 				<tag name="since">8.0.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="skip_current_action">
-			<signature>func skip_current_action() -&gt; void:</signature>
-			<description>跳过当前动作并继续消费后续动作。</description>
+			<signature>func skip_current_action(policy: SkipPolicy = SkipPolicy.WAIT_FOR_WRITES_STOPPED) -&gt; void:</signature>
+			<description>请求取消当前动作。默认在该步骤的恢复预算内等待写入者停写，随后启动队尾。
+显式立即推进时，跳过结果仍通过 has_stopped_writing() 反映原执行的实际状态。</description>
 			<tags>
 				<tag name="api">public</tag>
+				<tag name="param">policy: 本次跳过的推进策略。默认等待停写，交接超时使步骤失败并清空队尾。</tag>
+				<tag name="since">3.17.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="pause_current_action">
@@ -283,6 +285,15 @@
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">当前动作；没有动作时返回 null。</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_last_step_result">
+			<signature>func get_last_step_result() -&gt; GFActionExecution:</signature>
+			<description>获取最近一次步骤的编排结论。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">最后一次结算的句柄，尚无结果时返回 null。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="get_debug_snapshot">

@@ -37,3 +37,55 @@ catalog 成功只证明本次可观察的 catalog/owner 与 committed 文件存�
 隐藏物理条目也参与 catalog 枚举和归属校验。合法 catalog 的隐藏属性不会让对应 logical 文件消失；隐藏未知条目则与其他未知证据一样使查询失败，不会被静默跳过后声称列表完整。离线 revision 升级使用同一库存规则。
 
 显式 schema 2 存储沿用相同查询合同：查询先收敛已提交事务及其 revision，删除后留下的历史 state 不会让文件重新出现在列表中。列表结果不携带 token；摘要应绑定实际读取结果的 `get_committed_revision()`，避免把先前查询的版本与随后读到的新内容混配。详见[已提交版本与摘要缓存](committed-revisions.md)。
+
+## 按逻辑键浏览摘要 {#summary-catalog}
+
+`GFSummaryCatalog` 把同一来源的枚举、摘要读取与发布组织为一次刷新。每个实例固定绑定一个来源和一个投影，例如文件中的回放标题或内存中的历史成绩。项目拥有稳定字符串键、摘要编码、打开记录时的正文校验。已有普通文档可直接通过项目的枚举回调提供，无需额外的元数据文件。
+
+每次枚举会收到一个 `GFSummaryCatalogListing`。来源可用 `get_limit()` 取得行数上限，并按希望展示的顺序调用 `add()` 登记键。来源只返回部分记录时，调用 `mark_incomplete()`，浏览器就能区分完整列表和本次预览。
+
+```gdscript
+var catalog: GFSummaryCatalog = GFSummaryCatalog.create(enumerate_replays, read_title, 200, 65536)
+
+func enumerate_replays(listing: GFSummaryCatalogListing) -> Error:
+	var result: GFStorageCatalogResult = storage.query_catalog(
+		"replays", "json", false, {"max_file_count": listing.get_limit()}
+	)
+	if not result.is_successful():
+		return result.get_error_code()
+	for key: String in result.get_files():
+		if not listing.add(key):
+			break
+	if not result.is_complete():
+		listing.mark_incomplete()
+	return OK
+
+func read_title(key: String, remaining_bytes: int) -> Variant:
+	var record: GFStorageReadResult = storage.load_data(key)
+	if not record.ok:
+		return record.error_code
+	if not record.is_integrity_accepted():
+		return ERR_FILE_CORRUPT
+	var title: Variant = record.payload.get("title")
+	if not title is String:
+		return ERR_INVALID_DATA
+	var text: String = title
+	var summary: PackedByteArray = text.to_utf8_buffer()
+	if summary.size() > remaining_bytes:
+		return null
+	return {"summary": summary}
+
+func refresh_browser() -> void:
+	var result: Dictionary = await catalog.refresh()
+	match result.status:
+		"complete":
+			show_rows(result.rows)
+		"incomplete", "failed":
+			show_refresh_status(result.status, result.error)
+		"cancelled":
+			return
+```
+
+对需要重复刷新的浏览器，持有同一个目录实例。来源提供可信版本时用 `listing.add(key, revision)`；投影回调在成功结果中返回从**实际读取**获得的 `revision`。只有两次的非空版本相符才复用缓存。缺少版本时重新读取。条目含 `key`、`status`、`summary`、`revision` 和 `error`。`checked` 表示本次读取，`cached` 表示复用已核验版本，`unreadable` 保留键和读取错误。
+
+每份结果分别限制行数和摘要载荷字节总量。枚举截断、行数或字节超限返回带部分行的 `incomplete`。成功枚举且完成所有投影时才发布 `complete`，其中可含不可读行；完整空集合也是一次有效发布。枚举失败返回 `failed`。新刷新或 `cancel_refresh()` 使旧刷新返回 `cancelled`，已发出的读取可结束。`get_snapshot()` 只提供最近一次完整发布的副本。来源可以挂起并分批枚举，回调应在目录所属线程恢复。同步 `query_catalog()` 的条数限制只限定返回量，项目仍负责来源的扫描成本和帧调度。

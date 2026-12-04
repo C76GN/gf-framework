@@ -529,8 +529,8 @@ func test_controlled_rotation_degrees_prepare_uses_nonzero_2d_initial_pose() -> 
 		config,
 		target
 	)
-	var completion: Variant = action.execute()
-	assert_true(completion is Signal)
+	var completion: GFActionExecution = action.execute()
+	assert_true(completion.is_pending())
 	action.pause()
 	var viewport: GFTweenPreviewViewport = _viewport(config)
 	assert_true(
@@ -584,8 +584,8 @@ func test_controlled_rotation_degrees_component_preserves_nonzero_3d_initial_pos
 		config,
 		target
 	)
-	var completion: Variant = action.execute()
-	assert_true(completion is Signal)
+	var completion: GFActionExecution = action.execute()
+	assert_true(completion.is_pending())
 	action.pause()
 	var viewport: GFTweenPreviewViewport = _viewport(config, 2)
 	assert_true(viewport.set_initial_value(&"rotation", initial_rotation))

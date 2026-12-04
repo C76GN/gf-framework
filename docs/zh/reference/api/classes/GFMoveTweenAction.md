@@ -21,7 +21,7 @@
 | 属性 | [`property_name`](#member-gfmovetweenaction-properties-property_name) | `var property_name: NodePath = ^"position"` |
 | 属性 | [`transition_type`](#member-gfmovetweenaction-properties-transition_type) | `var transition_type: Tween.TransitionType = Tween.TRANS_CUBIC` |
 | 属性 | [`ease_type`](#member-gfmovetweenaction-properties-ease_type) | `var ease_type: Tween.EaseType = Tween.EASE_OUT` |
-| 方法 | [`execute`](#member-gfmovetweenaction-methods-execute) | `func execute() -> Variant:` |
+| 方法 | [`execute`](#member-gfmovetweenaction-methods-execute) | `func execute() -> GFActionExecution:` |
 | 方法 | [`cancel`](#member-gfmovetweenaction-methods-cancel) | `func cancel() -> void:` |
 | 方法 | [`pause`](#member-gfmovetweenaction-methods-pause) | `func pause() -> void:` |
 | 方法 | [`resume`](#member-gfmovetweenaction-methods-resume) | `func resume() -> void:` |
@@ -114,18 +114,15 @@ Tween 缓动类型。
 ### `execute`
 
 - API：`public`
+- 首次版本：`unreleased`
 
 ```gdscript
-func execute() -> Variant:
+func execute() -> GFActionExecution:
 ```
 
 执行移动 Tween。
 
-返回：需要等待时返回内部完成 Signal；目标无效、配置无效或瞬时写入时返回 null。
-
-结构：
-
-- `return`: Variant，返回内部完成 Signal 或 null。
+返回：本次执行的独立句柄，启动失败时包含明确原因。
 
 <a id="member-gfmovetweenaction-methods-cancel"></a>
 

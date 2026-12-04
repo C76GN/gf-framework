@@ -29,7 +29,7 @@
 | 属性 | [`session_metadata`](#member-gfsupportreportworkflow-properties-session_metadata) | `var session_metadata: Dictionary = {}` |
 | 方法 | [`dispose`](#member-gfsupportreportworkflow-methods-dispose) | `func dispose() -> void:` |
 | 方法 | [`setup`](#member-gfsupportreportworkflow-methods-setup) | `func setup(report_utility: GFSupportReportUtility = null, outbox: GFRequestOutboxUtility = null) -> GFSupportReportWorkflow:` |
-| 方法 | [`set_transport`](#member-gfsupportreportworkflow-methods-set_transport) | `func set_transport(callback: Callable) -> GFSupportReportWorkflow:` |
+| 方法 | [`set_transport`](#member-gfsupportreportworkflow-methods-set_transport) | `func set_transport(callback: Callable, grant: GFReportDeliveryGrant = null) -> GFSupportReportWorkflow:` |
 | 方法 | [`set_session_metadata`](#member-gfsupportreportworkflow-methods-set_session_metadata) | `func set_session_metadata(metadata: Dictionary, merge_existing: bool = false) -> GFSupportReportWorkflow:` |
 | 方法 | [`build_report`](#member-gfsupportreportworkflow-methods-build_report) | `func build_report(description: String = "", options: Dictionary = {}) -> Dictionary:` |
 | 方法 | [`submit_report`](#member-gfsupportreportworkflow-methods-submit_report) | `func submit_report(description: String = "", options: Dictionary = {}) -> Dictionary:` |
@@ -175,7 +175,7 @@ var request_outbox: GFRequestOutboxUtility = null:
 var transport_callback: Callable = Callable():
 ```
 
-直接提交或重放时使用的传输回调，建议签名为 func(report: Dictionary, options: Dictionary) -> Variant。
+直接提交或重放时使用的传输回调，同步接收 report 和 options，以带布尔 ok 的 Dictionary 确认交付。
 
 <a id="member-gfsupportreportworkflow-properties-request_url"></a>
 
@@ -291,7 +291,7 @@ func setup(report_utility: GFSupportReportUtility = null, outbox: GFRequestOutbo
 - 首次版本：`8.0.0`
 
 ```gdscript
-func set_transport(callback: Callable) -> GFSupportReportWorkflow:
+func set_transport(callback: Callable, grant: GFReportDeliveryGrant = null) -> GFSupportReportWorkflow:
 ```
 
 设置直接提交与离线重放使用的传输回调。
@@ -300,7 +300,8 @@ func set_transport(callback: Callable) -> GFSupportReportWorkflow:
 
 | 名称 | 说明 |
 |---|---|
-| `callback` | 传输回调，建议签名为 func(report: Dictionary, options: Dictionary) -> Variant。 |
+| `callback` | 传输回调，同步接收 report 和 options，以带布尔 ok 的 Dictionary 确认交付。 |
+| `grant` | 项目授予当前接收方的支持报告发送权限。 |
 
 返回：当前工作流。
 
@@ -375,13 +376,13 @@ func submit_report(description: String = "", options: Dictionary = {}) -> Dictio
 | 名称 | 说明 |
 |---|---|
 | `description` | 用户描述或问题摘要。 |
-| `options` | 提交选项，支持 transport、transport_options、queue_on_failure、queue_when_missing_transport、request_url、headers、request_metadata、max_attempts。 |
+| `options` | 提交选项。transport 与 delivery_grant 应绑定同一实际接收方。另支持 transport_options、queue_on_failure、queue_when_missing_transport、request_url、headers、request_metadata、max_attempts。 |
 
 返回：工作流结果。
 
 结构：
 
-- `options`: Dictionary，包含构建选项以及 transport、transport_options、queue_on_failure、queue_when_missing_transport、request_url、headers、request_metadata、max_attempts。
+- `options`: Dictionary，包含构建选项以及 transport: Callable、delivery_grant: GFReportDeliveryGrant、transport_options、queue_on_failure、queue_when_missing_transport、request_url、headers、request_metadata、max_attempts。
 - `return`: Dictionary，包含 ok、status、report、submit_result、queue_result、error；提交回调内生命周期变化时，status=stale、workflow_stale=true、workflow_commit_applied=false，submit_result 保留底层回执。
 
 <a id="member-gfsupportreportworkflow-methods-submit_built_report"></a>
@@ -402,14 +403,14 @@ func submit_built_report(report: Dictionary, options: Dictionary = {}) -> Dictio
 | 名称 | 说明 |
 |---|---|
 | `report` | 支持报告字典。 |
-| `options` | 提交选项，支持 transport、transport_options、queue_on_failure、queue_when_missing_transport、request_url、headers、request_metadata、max_attempts。 |
+| `options` | 提交选项。transport 与 delivery_grant 应绑定同一实际接收方。另支持 transport_options、queue_on_failure、queue_when_missing_transport、request_url、headers、request_metadata、max_attempts。 |
 
 返回：工作流结果。
 
 结构：
 
 - `report`: Dictionary，GFSupportReportUtility.build_report() 返回结构。
-- `options`: Dictionary，包含 transport、transport_options、queue_on_failure、queue_when_missing_transport、request_url、headers、request_metadata、max_attempts。
+- `options`: Dictionary，包含 transport: Callable、delivery_grant: GFReportDeliveryGrant、transport_options、queue_on_failure、queue_when_missing_transport、request_url、headers、request_metadata、max_attempts。
 - `return`: Dictionary，包含 ok、status、report、submit_result、queue_result、error；提交回调内生命周期变化时，status=stale、workflow_stale=true、workflow_commit_applied=false，submit_result 保留底层回执。
 
 <a id="member-gfsupportreportworkflow-methods-queue_report"></a>
@@ -484,7 +485,7 @@ func handles_request(envelope: GFRequestEnvelope) -> bool:
 |---|---|
 | `envelope` | 待检查请求信封。 |
 
-返回：method、请求状态、body 与 metadata 身份一致时返回 true。
+返回：方法、重试状态、路由分类和交付用途符合支持报告协议，且正文 report_id 与信封 delivery_id 一致时返回 true。
 
 <a id="member-gfsupportreportworkflow-methods-get_debug_snapshot"></a>
 

@@ -504,13 +504,400 @@ func test_live_only_action_capabilities_and_early_completion() -> void:
 		OK
 	)
 	player.call("_process", 0.24)
-	effect.current.completed.emit("early")
+	effect.current.complete()
 	player.finish()
 	assert_eq(
 		effect.events,
 		["start"]
 	)
-	assert_true(effect.current.completed.get_connections().is_empty())
+	assert_true(effect.current.result.completed.get_connections().is_empty())
+
+
+func test_motion_holds_binding_until_the_actual_writer_stops() -> void:
+	for operation: String in [
+		"finish",
+		"exit",
+		"start_cancel",
+		"takeover",
+		"takeover_exit",
+		"input_exit",
+	]:
+		var first: GFUIMotionPlayer = GFUIMotionPlayer.new()
+		add_child(first)
+		var other: GFUIMotionPlayer = add_child_autofree(GFUIMotionPlayer.new())
+		other.take_over_properties = true
+		var target: Control = add_child_autofree(Control.new())
+		var roles: Dictionary = { &"incoming": target }
+		var live: _LIVE_EFFECT = _LIVE_EFFECT.new()
+		live.properties = [^"position"]
+		live.delayed_stop = true
+		live.async_pose_stop = operation.begins_with("takeover")
+		var inputs: Dictionary = {}
+		var helper: Node = add_child_autofree(Node.new())
+		if operation == "takeover_exit":
+			live.on_pose_stop = func() -> void:
+				first.free()
+		if operation == "input_exit":
+			live.auxiliary_input = true
+			inputs[&"auxiliary"] = helper
+			live.on_start = remove_child.bind(helper)
+		if operation == "start_cancel":
+			live.on_start = first.cancel
+		var track: GFUIMotionTrack = GFUIMotionTrack.new()
+		track.effect = live
+		if operation == "input_exit":
+			track.duration = 0.0
+		var recipe: GFUIMotionRecipe = GFUIMotionRecipe.new()
+		recipe.tracks = [track]
+		var next_recipe: GFUIMotionRecipe = GFUIMotionRecipe.new()
+		next_recipe.tracks = [
+			_slide(
+				&"incoming",
+				Vector2.ZERO,
+				GFUIMotionTrack.Clock.ENTER
+			),
+		]
+		var endings: Array[GFUIMotionBinding.EndReason] = []
+		var observe_end: Callable = func(reason: GFUIMotionBinding.EndReason) -> void:
+			endings.append(reason)
+		var _observed: Error = first.ended.connect(observe_end) as Error
+		assert_eq(
+			first.play(
+				recipe,
+				roles,
+				inputs
+			),
+			OK
+		)
+		if operation.begins_with("takeover"):
+			assert_eq(
+				other.play(next_recipe, roles),
+				ERR_BUSY
+			)
+		elif operation == "exit":
+			first.free()
+		elif operation == "finish":
+			first.finish()
+			first.finish()
+		if is_instance_valid(first):
+			assert_true(first.is_active())
+			assert_true(endings.is_empty())
+			assert_eq(
+				first.play(next_recipe, roles),
+				ERR_BUSY
+			)
+		assert_eq(
+			other.play(next_recipe, roles),
+			ERR_BUSY
+		)
+		assert_true(live.releases.is_empty())
+		var expected_request: String = "cancel"
+		if operation == "finish":
+			expected_request = "finish"
+		elif operation.begins_with("takeover"):
+			expected_request = "pose_stop"
+		assert_eq(
+			live.events.count(expected_request),
+			1
+		)
+		var _still_owns: bool = live.current.writer.custom_step(0.25)
+		assert_gt(target.position.x, 0.0)
+		live.current.writer.kill()
+		if operation == "finish":
+			live.current.complete()
+		else:
+			live.current.result.confirm_writes_stopped()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		assert_eq(
+			live.releases.size(),
+			1
+		)
+		assert_eq(
+			other.play(next_recipe, roles),
+			OK
+		)
+		if is_instance_valid(first):
+			assert_false(first.is_active())
+			assert_eq(
+				endings.size(),
+				1
+			)
+			if operation == "takeover":
+				assert_eq(
+					endings[0],
+					GFUIMotionBinding.EndReason.REPLACED
+				)
+			first.free()
+		var _late: bool = live.current.result.cancel()
+		assert_true(other.is_active())
+		other.cancel()
+		if helper.get_parent() == null:
+			add_child(helper)
+
+
+func test_outgoing_page_handoff_survives_destruction_and_waits_for_child_writer() -> void:
+	var player: GFUIMotionPlayer = GFUIMotionPlayer.new()
+	add_child(player)
+	var outgoing: Control = add_child_autofree(Control.new())
+	var incoming: Control = add_child_autofree(Control.new())
+	var live: _LIVE_EFFECT = _LIVE_EFFECT.new()
+	live.properties = [^"position"]
+	live.delayed_stop = true
+	var track: GFUIMotionTrack = GFUIMotionTrack.new()
+	track.target = &"outgoing"
+	track.clock = GFUIMotionTrack.Clock.EXIT
+	track.effect = live
+	var recipe: GFUIMotionRecipe = GFUIMotionRecipe.new()
+	recipe.tracks = [track]
+	var handoffs: Array[bool] = []
+	var give_back: Callable = func() -> void:
+		handoffs.append(true)
+	var roles: Callable = func(old: Control, page: Control) -> Dictionary:
+		return { &"outgoing": old, &"incoming": page }
+	assert_eq(
+		player.play_transition(
+			outgoing,
+			incoming,
+			give_back,
+			recipe,
+			roles
+		),
+		OK
+	)
+	var child: GFActionExecution = GFActionExecution.new()
+	live.current.result.track_writer(child)
+	live.current.complete()
+	player.call(
+		"_process",
+		player.get_duration_seconds()
+	)
+	assert_true(player.is_active())
+	assert_true(handoffs.is_empty())
+	player.free()
+	assert_true(live.releases.is_empty())
+	var _still_writing: bool = live.current.writer.custom_step(0.25)
+	assert_gt(outgoing.position.x, 0.0)
+	live.current.writer.kill()
+	child.confirm_writes_stopped()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_eq(
+		handoffs,
+		[true]
+	)
+	assert_eq(
+		live.releases.size(),
+		1
+	)
+
+
+func test_finish_uses_one_release_outcome_across_synchronous_and_delayed_settlement() -> void:
+	for mode: StringName in [
+		&"success",
+		&"fail",
+		&"cancel",
+		&"later_fail",
+		&"player_cancel",
+	]:
+		for live_first: bool in [true, false]:
+			var player: GFUIMotionPlayer = add_child_autofree(GFUIMotionPlayer.new())
+			var live_target: Control = add_child_autofree(Control.new())
+			var sampled: Control = add_child_autofree(Control.new())
+			var initial: Vector2 = Vector2(10, 20)
+			var endpoint: Vector2 = Vector2(91, 72)
+			live_target.position = initial
+			sampled.position = initial
+			var effect: _LIVE_EFFECT = _LIVE_EFFECT.new()
+			effect.on_finish = func(execution: GFActionExecution) -> void:
+				match mode:
+					&"success":
+						var _done: bool = execution.succeed()
+					&"fail":
+						var _failed: bool = execution.fail("finish_failed")
+					&"cancel":
+						var _cancelled: bool = execution.cancel()
+					&"player_cancel":
+						player.cancel()
+						var _done: bool = execution.succeed()
+			effect.on_release = func(reason: GFUIMotionBinding.EndReason) -> void:
+				if reason == GFUIMotionBinding.EndReason.CANCELLED:
+					live_target.position = initial
+			var live: GFUIMotionTrack = GFUIMotionTrack.new()
+			live.target = &"live"
+			live.effect = effect
+			var property: GFUIMotionTrack = _slide(
+				&"sampled",
+				Vector2.ZERO,
+				GFUIMotionTrack.Clock.ENTER
+			)
+			assert_true(property.effect is GFUIPropertyMotion)
+			var motion: GFUIPropertyMotion = property.effect
+			motion.relative = false
+			motion.start_value = initial
+			motion.end_value = endpoint
+			var recipe: GFUIMotionRecipe = GFUIMotionRecipe.new()
+			recipe.enter_seconds = 1.0
+			recipe.tracks.assign([live, property] if live_first else [property, live])
+			var endings: Array[int] = []
+			var _observed: Error = player.ended.connect(
+				func(reason: GFUIMotionBinding.EndReason) -> void:
+					endings.append(reason)
+			) as Error
+			assert_eq(
+				player.play(
+					recipe,
+					{ &"live": live_target, &"sampled": sampled }
+				),
+				OK
+			)
+			live_target.position = endpoint
+			player.finish()
+			if mode == &"later_fail":
+				assert_true(player.is_active())
+				assert_true(effect.releases.is_empty())
+				var _failed: bool = effect.current.result.fail("finish_failed")
+			await get_tree().process_frame
+			var expected: GFUIMotionBinding.EndReason = GFUIMotionBinding.EndReason.FINISHED if mode == &"success" else GFUIMotionBinding.EndReason.CANCELLED
+			assert_eq(
+				endings,
+				[expected],
+				str(mode)
+			)
+			assert_eq(
+				effect.releases,
+				[expected],
+				str(mode)
+			)
+			assert_eq(
+				live_target.position,
+				endpoint if mode == &"success" else initial
+			)
+			assert_eq(
+				sampled.position,
+				endpoint if mode == &"success" else initial
+			)
+
+
+func test_early_page_release_waits_for_all_outgoing_writers_and_release_hooks() -> void:
+	for leave_tree: bool in [false, true]:
+		for delayed_writer: bool in [false, true]:
+			var player: GFUIMotionPlayer = add_child_autofree(GFUIMotionPlayer.new())
+			var old_page: Control = add_child_autofree(Control.new())
+			var next_page: Control = add_child_autofree(Control.new())
+			var recipe: GFUIMotionRecipe = GFUIMotionRecipe.new()
+			recipe.exit_seconds = 0.1
+			recipe.enter_seconds = 2.0
+			var calls: Array[String] = []
+			var first: _LIVE_EFFECT = _LIVE_EFFECT.new()
+			first.on_release = func(_reason: GFUIMotionBinding.EndReason) -> void:
+				if leave_tree:
+					player.get_parent().remove_child(player)
+				else:
+					player.cancel()
+				calls.append("release-returned")
+			var second: _LIVE_EFFECT = _LIVE_EFFECT.new()
+			second.delayed_stop = delayed_writer
+			for effect: _LIVE_EFFECT in [first, second]:
+				var track: GFUIMotionTrack = GFUIMotionTrack.new()
+				track.target = &"outgoing"
+				track.clock = GFUIMotionTrack.Clock.EXIT
+				track.effect = effect
+				recipe.tracks.append(track)
+			recipe.tracks.append(
+				_slide(
+					&"incoming",
+					Vector2.ZERO,
+					GFUIMotionTrack.Clock.ENTER
+				)
+			)
+			var _observed: Error = player.ended.connect(
+				func(reason: GFUIMotionBinding.EndReason) -> void:
+					assert_eq(reason, GFUIMotionBinding.EndReason.CANCELLED)
+					calls.append("ended")
+			) as Error
+			var handoff: Callable = func() -> void:
+				calls.append("handoff")
+			var roles: Callable = func(old: Control, next: Control) -> Dictionary:
+				return { &"outgoing": old, &"incoming": next }
+			assert_eq(
+				player.play_transition(
+					old_page,
+					next_page,
+					handoff,
+					recipe,
+					roles
+				),
+				OK
+			)
+			player.call("_process", 0.15)
+			if delayed_writer:
+				assert_eq(
+					calls,
+					["release-returned"]
+				)
+				assert_eq(
+					second.events.count("cancel"),
+					1
+				)
+				second.current.writer.kill()
+				second.current.result.confirm_writes_stopped()
+			await get_tree().process_frame
+			await get_tree().process_frame
+			assert_eq(
+				calls,
+				[
+					"release-returned",
+					"handoff",
+					"ended",
+				]
+			)
+			assert_eq(
+				first.releases.size(),
+				1
+			)
+			assert_false(player.is_active())
+			if delayed_writer:
+				var _finished_cleanup: bool = second.current.result.cancel()
+
+
+func test_release_hook_can_remove_player_after_the_session_decides_its_outcome() -> void:
+	var player: GFUIMotionPlayer = add_child_autofree(GFUIMotionPlayer.new())
+	var targets: Dictionary = {}
+	var recipe: GFUIMotionRecipe = GFUIMotionRecipe.new()
+	var calls: Array[String] = []
+	for role: StringName in [&"first", &"second"]:
+		targets[role] = add_child_autofree(Control.new())
+		var effect: _LIVE_EFFECT = _LIVE_EFFECT.new()
+		effect.on_finish = func(execution: GFActionExecution) -> void:
+			var _done: bool = execution.succeed()
+		effect.on_release = func(reason: GFUIMotionBinding.EndReason) -> void:
+			assert_eq(reason, GFUIMotionBinding.EndReason.FINISHED)
+			if player.is_inside_tree():
+				player.get_parent().remove_child(player)
+			calls.append(str(role))
+		var track: GFUIMotionTrack = GFUIMotionTrack.new()
+		track.target = role
+		track.effect = effect
+		recipe.tracks.append(track)
+	var _connected: Error = player.ended.connect(
+		func(reason: GFUIMotionBinding.EndReason) -> void:
+			assert_eq(reason, GFUIMotionBinding.EndReason.FINISHED)
+			calls.append("ended")
+	) as Error
+	assert_eq(
+		player.play(recipe, targets),
+		OK
+	)
+	player.finish()
+	assert_eq(
+		calls,
+		[
+			"second",
+			"first",
+			"ended",
+		]
+	)
 
 
 func test_live_action_takeover_requires_a_pose_preserving_stop() -> void:
@@ -569,6 +956,355 @@ func test_live_action_takeover_requires_a_pose_preserving_stop() -> void:
 	first.cancel()
 	next.cancel()
 	assert_eq(page.position, pose)
+
+
+func test_free_during_takeover_retires_sibling_writers_and_returns_outgoing_page() -> void:
+	var first: GFUIMotionPlayer = GFUIMotionPlayer.new()
+	add_child(first)
+	var other: GFUIMotionPlayer = add_child_autofree(GFUIMotionPlayer.new())
+	other.take_over_properties = true
+	var outgoing: Control = add_child_autofree(Control.new())
+	var incoming: Control = add_child_autofree(Control.new())
+	var takeover: _LIVE_EFFECT = _LIVE_EFFECT.new()
+	var sibling: _LIVE_EFFECT = _LIVE_EFFECT.new()
+	var recipe: GFUIMotionRecipe = GFUIMotionRecipe.new()
+	for effect: _LIVE_EFFECT in [takeover, sibling]:
+		effect.delayed_stop = true
+		effect.properties = [^"position"]
+		var track: GFUIMotionTrack = GFUIMotionTrack.new()
+		track.target = &"incoming" if effect == takeover else &"outgoing"
+		track.effect = effect
+		recipe.tracks.append(track)
+	takeover.async_pose_stop = true
+	takeover.on_pose_stop = first.free
+	var returned: Array[bool] = []
+	var release: Callable = func() -> void:
+		returned.append(true)
+	var bind_roles: Callable = func(old: Control, next: Control) -> Dictionary:
+		return { &"incoming": next, &"outgoing": old }
+	assert_eq(
+		first.play_transition(
+			outgoing,
+			incoming,
+			release,
+			recipe,
+			bind_roles
+		),
+		OK
+	)
+	var next_recipe: GFUIMotionRecipe = GFUIMotionRecipe.new()
+	next_recipe.tracks = [
+		_slide(
+			&"incoming",
+			Vector2.ZERO,
+			GFUIMotionTrack.Clock.ENTER
+		),
+	]
+	assert_eq(
+		other.play(
+			next_recipe,
+			{ &"incoming": incoming }
+		),
+		ERR_BUSY
+	)
+	assert_eq(
+		sibling.events.count("cancel"),
+		1
+	)
+	assert_true(returned.is_empty())
+	assert_eq(
+		other.play(
+			next_recipe,
+			{ &"incoming": outgoing }
+		),
+		ERR_BUSY
+	)
+	for effect: _LIVE_EFFECT in [takeover, sibling]:
+		effect.current.writer.kill()
+		effect.current.result.confirm_writes_stopped()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_eq(
+		takeover.releases.size(),
+		1
+	)
+	assert_eq(
+		sibling.releases.size(),
+		1
+	)
+	assert_eq(
+		returned,
+		[true]
+	)
+	assert_eq(
+		other.play(
+			next_recipe,
+			{ &"incoming": outgoing }
+		),
+		OK
+	)
+	other.cancel()
+	for effect: _LIVE_EFFECT in [takeover, sibling]:
+		var _late: bool = effect.current.result.cancel()
+
+
+func test_inapplicable_live_action_leaves_other_ui_tracks_running() -> void:
+	var player: GFUIMotionPlayer = add_child_autofree(GFUIMotionPlayer.new())
+	var page: Control = add_child_autofree(Control.new())
+	var optional: _LIVE_EFFECT = _LIVE_EFFECT.new()
+	optional.applicable = false
+	var live: GFUIMotionTrack = GFUIMotionTrack.new()
+	live.effect = optional
+	var slide: GFUIMotionTrack = _slide(
+		&"incoming",
+		Vector2(30, 0),
+		GFUIMotionTrack.Clock.ENTER
+	)
+	var recipe: GFUIMotionRecipe = GFUIMotionRecipe.new()
+	recipe.tracks = [live, slide]
+	var endings: Array[int] = []
+	var _observed: Error = player.ended.connect(
+		func(reason: GFUIMotionBinding.EndReason) -> void:
+			endings.append(reason)
+	) as Error
+	assert_eq(
+		player.play(
+			recipe,
+			{ &"incoming": page }
+		),
+		OK
+	)
+	assert_true(player.is_active())
+	assert_eq(
+		page.position,
+		Vector2(30, 0)
+	)
+	player.finish()
+	assert_eq(page.position, Vector2.ZERO)
+	assert_eq(optional.events, [])
+	assert_eq(
+		endings,
+		[GFUIMotionBinding.EndReason.FINISHED]
+	)
+
+
+func test_ui_tracks_observe_the_no_eligible_branch_policy_of_a_nested_race() -> void:
+	for policy: GFVisualActionGroup.NoEligibleBranchPolicy in [GFVisualActionGroup.NoEligibleBranchPolicy.SKIP, GFVisualActionGroup.NoEligibleBranchPolicy.FAIL]:
+		var player: GFUIMotionPlayer = add_child_autofree(GFUIMotionPlayer.new())
+		var page: Control = add_child_autofree(Control.new())
+		var optional: InapplicableRaceEffect = InapplicableRaceEffect.new()
+		optional.policy = policy
+		var live: GFUIMotionTrack = GFUIMotionTrack.new()
+		live.effect = optional
+		var slide: GFUIMotionTrack = _slide(
+			&"incoming",
+			Vector2(30, 0),
+			GFUIMotionTrack.Clock.ENTER
+		)
+		var recipe: GFUIMotionRecipe = GFUIMotionRecipe.new()
+		recipe.enter_seconds = 5.0
+		recipe.tracks = [live, slide]
+		watch_signals(player)
+		assert_eq(
+			player.play(
+				recipe,
+				{ &"incoming": page }
+			),
+			OK
+		)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		if policy == GFVisualActionGroup.NoEligibleBranchPolicy.SKIP:
+			assert_true(player.is_active())
+			player.finish()
+			assert_signal_emitted_with_parameters(
+				player,
+				"ended",
+				[GFUIMotionBinding.EndReason.FINISHED]
+			)
+		else:
+			assert_false(player.is_active())
+			assert_signal_emitted_with_parameters(
+				player,
+				"ended",
+				[GFUIMotionBinding.EndReason.CANCELLED]
+			)
+		assert_eq(page.position, Vector2.ZERO)
+		assert_eq(optional.events, [])
+
+
+class InapplicableRaceEffect extends _LIVE_EFFECT:
+	var policy: GFVisualActionGroup.NoEligibleBranchPolicy
+
+	func bind_target(target: Object, inputs: Dictionary) -> GFUIMotionBinding:
+		applicable = false
+		var binding: GFUIMotionBinding = super.bind_target(target, inputs)
+		var group: GFVisualActionGroup = GFAction.race([binding.action])
+		group.no_eligible_branch_policy = policy
+		binding.action = group
+		return binding
+
+
+func test_started_ui_action_cancelling_with_skip_reason_rolls_back_the_session() -> void:
+	var player: GFUIMotionPlayer = add_child_autofree(GFUIMotionPlayer.new())
+	var page: Control = add_child_autofree(Control.new())
+	var effect: _LIVE_EFFECT = _LIVE_EFFECT.new()
+	var live: GFUIMotionTrack = GFUIMotionTrack.new()
+	live.effect = effect
+	var slide: GFUIMotionTrack = _slide(
+		&"incoming",
+		Vector2(30, 0),
+		GFUIMotionTrack.Clock.ENTER
+	)
+	var recipe: GFUIMotionRecipe = GFUIMotionRecipe.new()
+	recipe.tracks = [live, slide]
+	watch_signals(player)
+	assert_eq(
+		player.play(
+			recipe,
+			{ &"incoming": page }
+		),
+		OK
+	)
+	assert_eq(
+		effect.events,
+		["start"]
+	)
+	assert_true(effect.current.result.cancel(&"not_applicable"))
+	assert_false(player.is_active())
+	assert_signal_emitted_with_parameters(
+		player,
+		"ended",
+		[GFUIMotionBinding.EndReason.CANCELLED]
+	)
+	assert_eq(page.position, Vector2.ZERO)
+
+
+func test_target_freed_before_writer_stops_still_releases_external_binding_once() -> void:
+	var player: GFUIMotionPlayer = add_child_autofree(GFUIMotionPlayer.new())
+	var target: Control = Control.new()
+	add_child(target)
+	var external: Control = add_child_autofree(Control.new())
+	var effect: _LIVE_EFFECT = _LIVE_EFFECT.new()
+	effect.delayed_stop = true
+	effect.on_release = func(_reason: GFUIMotionBinding.EndReason) -> void:
+		external.hide()
+		player.cancel()
+	var live: GFUIMotionTrack = GFUIMotionTrack.new()
+	live.effect = effect
+	var recipe: GFUIMotionRecipe = GFUIMotionRecipe.new()
+	recipe.tracks = [live]
+	assert_eq(
+		player.play(
+			recipe,
+			{ &"incoming": target }
+		),
+		OK
+	)
+	target.free()
+	await get_tree().process_frame
+	assert_eq(effect.releases, [])
+	assert_true(external.visible)
+	effect.current.result.confirm_writes_stopped()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_eq(
+		effect.releases,
+		[GFUIMotionBinding.EndReason.CANCELLED]
+	)
+	assert_false(external.visible)
+	assert_false(player.is_active())
+	var _late: bool = effect.current.result.cancel()
+	assert_eq(
+		effect.releases.size(),
+		1
+	)
+
+
+func test_project_hook_cancellation_stops_ui_action_start_and_retires_its_binding() -> void:
+	for exit_player: bool in [false, true]:
+		var player: GFUIMotionPlayer = add_child_autofree(GFUIMotionPlayer.new())
+		var page: Control = add_child_autofree(Control.new())
+		var effect: _LIVE_EFFECT = _LIVE_EFFECT.new()
+		effect.delayed_stop = true
+		var track: GFUIMotionTrack = GFUIMotionTrack.new()
+		track.effect = effect
+		var recipe: GFUIMotionRecipe = GFUIMotionRecipe.new()
+		recipe.tracks = [track]
+		if exit_player:
+			effect.on_bind = func() -> void:
+				player.get_parent().remove_child(player)
+		else:
+			effect.on_check = player.cancel
+		var status: Error = player.play(
+			recipe,
+			{ &"incoming": page }
+		)
+		if exit_player:
+			assert_ne(status, OK)
+			await get_tree().process_frame
+			await get_tree().process_frame
+		assert_false(player.is_active())
+		assert_eq(effect.events, [])
+		assert_eq(
+			effect.releases,
+			[GFUIMotionBinding.EndReason.CANCELLED]
+		)
+
+
+func test_previous_player_ended_can_cancel_the_incoming_takeover() -> void:
+	var first: GFUIMotionPlayer = add_child_autofree(GFUIMotionPlayer.new())
+	var incoming: GFUIMotionPlayer = add_child_autofree(GFUIMotionPlayer.new())
+	incoming.take_over_properties = true
+	var page: Control = add_child_autofree(Control.new())
+	var roles: Dictionary = { &"incoming": page }
+	var live: _LIVE_EFFECT = _LIVE_EFFECT.new()
+	live.properties = [^"position"]
+	live.config = GFTweenActionConfig.new()
+	live.config.restore_initial_values_on_cancel = true
+	var _step: GFTweenActionStep = live.config.add_property_step(
+		^"position",
+		Vector2(100, 0),
+		1.0
+	)
+	var track: GFUIMotionTrack = GFUIMotionTrack.new()
+	track.effect = live
+	var old_recipe: GFUIMotionRecipe = GFUIMotionRecipe.new()
+	old_recipe.tracks = [track]
+	var recipe: GFUIMotionRecipe = GFUIMotionRecipe.new()
+	recipe.tracks = [
+		_slide(
+			&"incoming",
+			Vector2(20, 0),
+			GFUIMotionTrack.Clock.ENTER
+		),
+	]
+	assert_eq(
+		first.play(old_recipe, roles),
+		OK
+	)
+	first.pause()
+	var pose: Vector2 = Vector2(30, 0)
+	page.position = pose
+	var _connected: Error = first.ended.connect(
+		func(_reason: GFUIMotionBinding.EndReason) -> void:
+			incoming.cancel(),
+		CONNECT_ONE_SHOT as Object.ConnectFlags
+	) as Error
+	assert_ne(
+		incoming.play(recipe, roles),
+		OK
+	)
+	assert_false(incoming.is_active())
+	assert_eq(page.position, pose)
+	await get_tree().process_frame
+	assert_eq(page.position, pose)
+	incoming.cancel()
+	assert_eq(
+		incoming.play(recipe, roles),
+		OK
+	)
+	incoming.cancel()
 
 
 func test_material_replacement_preserves_the_material_and_visibility_for_the_next_binding() -> void:
@@ -978,6 +1714,169 @@ func test_router_reuses_one_recipe_across_pushes_and_two_immediate_backs() -> vo
 	await get_tree().process_frame
 
 
+func test_route_rejecting_a_new_effect_retains_only_the_page_used_as_input() -> void:
+	var ui: GFUIUtility = GFUIUtility.new()
+	var router: GFUIRouterUtility = GFUIRouterUtility.new()
+	_setup_navigation(ui, router)
+	await get_tree().process_frame
+	var player: GFUIMotionPlayer = add_child_autofree(GFUIMotionPlayer.new())
+	var external: Control = add_child_autofree(Control.new())
+	var effect: _LIVE_EFFECT = _LIVE_EFFECT.new()
+	effect.auxiliary_input = true
+	effect.delayed_stop = true
+	var track: GFUIMotionTrack = GFUIMotionTrack.new()
+	track.target = &"external"
+	track.effect = effect
+	var recipe: GFUIMotionRecipe = GFUIMotionRecipe.new()
+	recipe.tracks = [track]
+	var roles: Callable = func(_old: Control, _incoming: Control) -> Dictionary:
+		return { &"external": external }
+	var present: Callable = func(
+		old: Control,
+		incoming: Control,
+		release: Callable
+	) -> Error:
+		return player.play_transition(
+			old,
+			incoming,
+			release,
+			recipe,
+			roles,
+			{ &"auxiliary": incoming.get_node("Title") }
+		)
+	var reject: Callable = func(
+		_old: Control,
+		_incoming: Control,
+		_release: Callable
+	) -> Error:
+		return ERR_CANT_CREATE
+	var _menu: Node = router.push_route(&"menu")
+	assert_eq(
+		ui.navigate_with_presentation(
+			_ROUTE_LAYER,
+			router.replace_route.bind(&"archive"),
+			present
+		),
+		OK
+	)
+	var archive: Control = ui.get_top_panel(_ROUTE_LAYER) as Control
+	assert_eq(
+		ui.navigate_with_presentation(
+			_ROUTE_LAYER,
+			router.replace_route.bind(&"settings"),
+			reject
+		),
+		ERR_CANT_CREATE
+	)
+	var settings: Control = ui.get_top_panel(_ROUTE_LAYER) as Control
+	assert_true(router.back(_ROUTE_LAYER))
+	assert_true(settings.is_queued_for_deletion())
+	await get_tree().process_frame
+	assert_true(is_instance_valid(archive))
+	player.cancel()
+	effect.current.writer.kill()
+	assert_true(effect.current.result.cancel())
+	for _frame: int in 3:
+		await get_tree().process_frame
+	assert_false(is_instance_valid(archive))
+	assert_eq(
+		effect.releases.size(),
+		1
+	)
+	router.dispose()
+	ui.dispose()
+	await get_tree().process_frame
+
+
+func test_rapid_navigation_keeps_previous_incoming_until_its_binding_returns() -> void:
+	for operation: StringName in [
+		&"replace",
+		&"last_back",
+		&"plain_back",
+	]:
+		var ui: GFUIUtility = GFUIUtility.new()
+		var router: GFUIRouterUtility = GFUIRouterUtility.new()
+		_setup_navigation(ui, router)
+		await get_tree().process_frame
+		var player: GFUIMotionPlayer = add_child_autofree(GFUIMotionPlayer.new())
+		var effect: _LIVE_EFFECT = _LIVE_EFFECT.new()
+		effect.delayed_stop = true
+		var track: GFUIMotionTrack = GFUIMotionTrack.new()
+		track.target = &"title"
+		track.effect = effect
+		var recipe: GFUIMotionRecipe = GFUIMotionRecipe.new()
+		recipe.tracks = [track]
+		var present: Callable = player.play_transition.bind(recipe, _route_roles)
+		var _menu: Node = router.push_route(&"menu")
+		assert_eq(
+			ui.navigate_with_presentation(
+				_ROUTE_LAYER,
+				router.replace_route.bind(&"archive"),
+				present
+			),
+			OK
+		)
+		var page: Control = ui.get_top_panel(_ROUTE_LAYER) as Control
+		var previous: WeakRef = weakref(page)
+		var exits: Array[bool] = []
+		var _observed: int = page.tree_exited.connect(
+			func() -> void:
+				exits.append(true)
+		)
+		if operation == &"replace":
+			assert_eq(
+				ui.navigate_with_presentation(
+					_ROUTE_LAYER,
+					router.replace_route.bind(&"settings"),
+					present
+				),
+				ERR_BUSY
+			)
+			assert_eq(
+				router.get_current_route_id(),
+				&"settings"
+			)
+		elif operation == &"last_back":
+			assert_eq(
+				ui.navigate_with_presentation(
+					_ROUTE_LAYER,
+					router.back.bind(_ROUTE_LAYER),
+					present
+				),
+				OK
+			)
+			player.cancel()
+		else:
+			assert_true(router.back(_ROUTE_LAYER))
+			player.cancel()
+		assert_true(page.is_inside_tree())
+		assert_false(page.is_queued_for_deletion())
+		assert_false(effect.current.result.has_stopped_writing())
+		await get_tree().process_frame
+		assert_true(is_instance_valid(previous.get_ref()))
+		assert_eq(
+			exits.size(),
+			0
+		)
+		effect.current.writer.kill()
+		effect.current.result.confirm_writes_stopped()
+		for _frame: int in 3:
+			await get_tree().process_frame
+		assert_eq(
+			effect.releases,
+			[GFUIMotionBinding.EndReason.CANCELLED]
+		)
+		assert_eq(
+			exits.size(),
+			1
+		)
+		assert_true(previous.get_ref() == null)
+		var _late: bool = effect.current.result.cancel()
+		router.dispose()
+		ui.dispose()
+		await get_tree().process_frame
+
+
 func test_replace_frees_old_panel_while_new_list_keeps_advancing() -> void:
 	var ui: GFUIUtility = GFUIUtility.new()
 	var router: GFUIRouterUtility = GFUIRouterUtility.new()
@@ -1275,6 +2174,29 @@ func test_freeing_completed_outgoing_target_on_arrival_keeps_new_page_track() ->
 	assert_gt(page.position.x, 0.0)
 	player.finish()
 	assert_eq(page.position, Vector2.ZERO)
+
+
+func test_move_action_can_naturally_release_a_popped_panel() -> void:
+	var ui: GFUIUtility = GFUIUtility.new()
+	ui.init()
+	await get_tree().process_frame
+	var page: Control = Control.new()
+	ui.push_panel_instance(page, _ROUTE_LAYER)
+	var move: GFMoveTweenAction = GFMoveTweenAction.new(
+		page,
+		Vector2(100, 0),
+		0.05
+	)
+	var execution: GFActionExecution = move.execute()
+	GFUIUtility.retain_panel_for_presentation(page, execution)
+	ui.pop_panel(_ROUTE_LAYER, true)
+	assert_true(page.is_inside_tree())
+	await wait_until(execution.is_completed, 0.6)
+	assert_true(execution.is_successful())
+	await get_tree().process_frame
+	assert_false(is_instance_valid(page))
+	ui.dispose()
+	await get_tree().process_frame
 
 
 func test_reopening_a_retained_panel_invalidates_its_pending_exit() -> void:

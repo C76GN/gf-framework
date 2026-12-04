@@ -84,30 +84,37 @@ func _init(
 ## [br]
 ## @api public
 ## [br]
-## @return 需要等待时返回内部完成 Signal；目标无效、属性无效或瞬时写入时返回 null。
+## @since unreleased
 ## [br]
-## @schema return: Variant，返回内部完成 Signal 或 null。
-func execute() -> Variant:
+## @return 本次执行的独立句柄，启动失败时包含明确原因。
+func execute() -> GFActionExecution:
+	var execution: GFActionExecution = _begin_execution()
+	if execution.is_completed():
+		return execution
 	if not is_instance_valid(target):
-		return null
+		var _failed: bool = execution.fail("invalid_target")
+		return execution
 
 	_clear_active_tween(true)
-	_reset_completion_state()
-	_has_original_color = false
 	var original_color_value: Variant = _get_color_property_value()
+	if execution.is_completed():
+		return execution
 	if not (original_color_value is Color):
-		return null
+		var _failed: bool = execution.fail("invalid_target")
+		return execution
 
 	_original_color = _get_color_value(original_color_value)
 	_has_original_color = true
 	if duration <= 0.0:
-		target.set_indexed(property_name, flash_color)
 		_clear_original_color()
-		return null
+		target.set_indexed(property_name, flash_color)
+		var _completed: bool = execution.succeed()
+		return execution
 	if not target.is_inside_tree():
 		push_warning("[GFFlashAction][flash_action.target_outside_tree] A timed action requires a target inside the scene tree.")
 		_clear_original_color()
-		return null
+		var _failed: bool = execution.fail("invalid_target")
+		return execution
 
 	_active_tween = target.create_tween()
 	var half_duration: float = duration * 0.5
@@ -127,15 +134,18 @@ func execute() -> Variant:
 		_on_active_tween_finished,
 		CONNECT_ONE_SHOT as Object.ConnectFlags
 	) as Error
-	return _action_completed
+	execution.cancel_on_tree_exit(get_wait_guard_node())
+	return execution
 
 
 ## 取消当前 Tween 并释放等待者。
 ## [br]
 ## @api public
 func cancel() -> void:
+	var execution: GFActionExecution = _current_execution()
 	_clear_active_tween(true)
-	_emit_completed_once()
+	if execution == _current_execution():
+		_confirm_cancelled()
 
 
 ## 暂停当前闪色 Tween。
@@ -164,8 +174,10 @@ func resume() -> void:
 ## [br]
 ## @since 6.0.0
 func finish() -> void:
+	var execution: GFActionExecution = _current_execution()
 	_clear_active_tween(true)
-	_emit_completed_once()
+	if execution != null and execution.is_pending():
+		var _finished: bool = execution.succeed()
 
 
 ## 获取用于保护等待生命周期的目标节点。
@@ -188,16 +200,21 @@ func _clear_active_tween(restore_original: bool = false) -> void:
 			_active_tween.finished.disconnect(_on_active_tween_finished)
 		_active_tween.kill()
 	_active_tween = null
-	if restore_original:
-		_restore_original_color()
+	var restore: bool = (
+		restore_original
+		and _has_original_color
+		and is_instance_valid(target)
+	)
 	_clear_original_color()
+	if restore:
+		target.set_indexed(property_name, _original_color)
 
 
 ## 检查目标颜色属性路径并读取值；路径缺失或值不是 Color 时发出警告并返回 null。
 ## [br]
 ## @api private
 func _get_color_property_value() -> Variant:
-	if not _has_target_property_path():
+	if not GFObjectPropertyTools.has_property_path(target, property_name):
 		push_warning("[GFFlashAction][flash_action.missing_property] Target property does not exist: %s." % String(property_name))
 		return null
 
@@ -209,34 +226,6 @@ func _get_color_property_value() -> Variant:
 	return null
 
 
-## 通过目标属性列表确认 NodePath 的根属性名称存在。
-## [br]
-## @api private
-func _has_target_property_path() -> bool:
-	var base_name: String = _get_property_base_name(property_name)
-	if base_name.is_empty():
-		return false
-
-	for property: Dictionary in target.get_property_list():
-		if GFVariantData.get_option_string(property, "name") == base_name:
-			return true
-	return false
-
-
-## 优先取 NodePath 首个名称段；没有名称段时截取冒号前的属性文本。
-## [br]
-## @api private
-func _get_property_base_name(path: NodePath) -> String:
-	if path.get_name_count() > 0:
-		return String(path.get_name(0))
-
-	var text: String = String(path)
-	var separator_index: int = text.find(":")
-	if separator_index >= 0:
-		text = text.substr(0, separator_index)
-	return text
-
-
 ## 将 Variant 收窄为 Color；类型不符时使用白色。
 ## [br]
 ## @api private
@@ -245,14 +234,6 @@ func _get_color_value(value: Variant) -> Color:
 		var color: Color = value
 		return color
 	return Color.WHITE
-
-
-## 仅在原色标记有效且目标仍存活时将原色写回指定属性。
-## [br]
-## @api private
-func _restore_original_color() -> void:
-	if _has_original_color and is_instance_valid(target):
-		target.set_indexed(property_name, _original_color)
 
 
 ## 清除保存原色的有效标记。
@@ -270,4 +251,4 @@ func _clear_original_color() -> void:
 func _on_active_tween_finished() -> void:
 	_active_tween = null
 	_clear_original_color()
-	_emit_completed_once()
+	_confirm_success()

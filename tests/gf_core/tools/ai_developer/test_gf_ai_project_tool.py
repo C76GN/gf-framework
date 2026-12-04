@@ -4760,6 +4760,25 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		self.assertEqual(analysis["ambiguous_class_name_count"], 1)
 		self.assertIn("ambiguous_project_class_name", {item["code"] for item in ambiguous_report["drift"]["issues"]})
 
+	def test_cycle_diagnostic_reports_members_without_implying_unobserved_edges(self) -> None:
+		self._set_modules([self._module(name) for name in ("a", "b", "c")])
+		for source, target in (("a", "c"), ("c", "b"), ("b", "a")):
+			(self.project_root / f"features/{source}/item.gd").write_text(
+				f'extends Node\nfunc sample():\n\treturn load("res://features/{target}/item.gd")\n', encoding="utf-8",
+			)
+		for cyclic in (True, False):
+			with self.subTest(cyclic=cyclic):
+				if not cyclic:
+					(self.project_root / "features/b/item.gd").write_text("extends Node\n", encoding="utf-8")
+				report = snapshot.build_snapshot(self.project_root)
+				graph = report["project"]["module_dependency_analysis"]
+				self.assertTrue(graph["complete"])
+				edges = {(edge["source_module"], edge["target_module"]) for edge in graph["edges"]}
+				self.assertEqual(edges, {("a", "c"), ("c", "b")} | ({("b", "a")} if cyclic else set()))
+				self.assertEqual(graph["cycles"], [["a", "b", "c"]] if cyclic else [])
+				messages = [item["message"] for item in report["drift"]["issues"] if item["code"] == "observed_module_dependency_cycle"]
+				self.assertEqual(messages, ["Observed module dependency cycle members: a, b, c."] if cyclic else [])
+
 	def test_issue_96_dependency_budget_truncation_is_partial(self) -> None:
 		self._set_modules([self._module("core"), self._module("shared")])
 		(self.project_root / "features/core/a.gd").write_text("extends Node\n", encoding="utf-8")
@@ -6412,6 +6431,44 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		self.assertFalse(install["ok"], install)
 		self.assertFalse(uninstall["ok"], uninstall)
 		self.assertEqual(target.read_bytes(), original)
+
+	def test_feedback_draft_uses_contract_intent_independently_of_example_location(self) -> None:
+		candidate = self._framework_bug_candidate()
+		candidate.update(
+			title="Expose source rows",
+			expected="Optional row indices.",
+			actual="The documented duration only.",
+			requested_change="Return source rows on request.",
+			intent="proposed_capability",
+			contract_reference="",
+		)
+		example = "Summarize two archives with different slowest rows."
+		for in_steps in (True, False):
+			candidate["reproduction_steps"] = [example] if in_steps else []
+			candidate["evidence"] = [] if in_steps else [{"kind": "minimal_reproduction", "text": example}]
+			draft = feedback.draft_feedback(self.project_root, candidate, write=False)
+			self.assertTrue(draft["ok"], draft)
+			self.assertEqual(draft["draft"]["payload"]["title"], "[Feature] Expose source rows")
+		del candidate["intent"]
+		self.assertEqual(feedback.analyze_candidate(self.project_root, candidate)["classification"], "uncertain")
+		candidate["intent"] = "contract_violation"
+		self.assertFalse(feedback.draft_feedback(self.project_root, candidate, write=False)["ok"])
+		candidate = self._framework_bug_candidate()
+		draft = feedback.draft_feedback(self.project_root, candidate, write=False)
+		self.assertEqual(draft["draft"]["payload"]["title"], "[Bug] Operation completes twice")
+		self.assertIn(candidate["contract_reference"], draft["draft"]["payload"]["body"])
+		candidate["reproduction_steps"] = []
+		candidate["evidence"] = [{"kind": "minimal_reproduction", "text": example}]
+		evidence_only = feedback.draft_feedback(self.project_root, candidate, write=False)
+		body = evidence_only["draft"]["payload"]["body"]
+		self.assertIn("## Reproduction\n\nSee the minimal reproduction", body)
+		self.assertIn(example, body)
+		for steps, evidence in [(["  "], []), ([], [{"kind": "minimal_reproduction", "text": "  "}])]:
+			candidate.update(reproduction_steps=steps, evidence=evidence)
+			self.assertEqual(feedback.analyze_candidate(self.project_root, candidate)["classification"], "uncertain")
+			self.assertFalse(feedback.draft_feedback(self.project_root, candidate, write=False)["ok"])
+		candidate["intent"] = "invalid"
+		self.assertEqual(feedback.analyze_candidate(self.project_root, candidate)["classification"], "invalid")
 
 	def test_feedback_complete_environment_needs_no_snapshot_or_metadata_reads(self) -> None:
 		candidate = self._framework_bug_candidate()
@@ -11583,6 +11640,8 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		return {
 			"schema_version": 1,
 			"title": "Operation completes twice",
+			"intent": "contract_violation",
+			"contract_reference": "The operation lifecycle guarantees one terminal callback.",
 			"summary": "A minimal project observes two terminal callbacks.",
 			"expected": "One terminal callback.",
 			"actual": "Two terminal callbacks.",

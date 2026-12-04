@@ -1,7 +1,6 @@
 ## GFAudioEmitterHandle: 一次音频播放的轻量控制句柄。
 ##
-## 句柄只包装底层 AudioStreamPlayer 节点的通用生命周期和播放属性，
-## 不规定音频事件、混音策略或业务含义。
+## 可查询本次播放的启动错误、控制播放器属性，并在播放停止时接收通知。
 ## [br]
 ## @api public
 ## [br]
@@ -74,6 +73,16 @@ var _release_callback: Callable = Callable()
 ## @api private
 ## [br]
 var _stop_requested: bool = false
+
+## 本次播放在启动前收到的拒绝原因。
+## [br]
+## @api private
+var _start_error: StringName = &""
+
+## 首次绑定播放器即完成启动，之后解绑仍保留该事实。
+## [br]
+## @api private
+var _started: bool = false
 
 ## 尚未绑定播放器时等待使用的规范化停止淡出时长。
 ## [br]
@@ -159,6 +168,7 @@ func set_player(player: Node) -> void:
 
 	_player_ref = weakref(player) if player != null else null
 	if player != null:
+		_started = true
 		player_attached.emit(self, player)
 	if _stop_requested:
 		stop(_pending_stop_fade_seconds)
@@ -230,6 +240,31 @@ func is_valid() -> bool:
 ## @return: 已请求停止时返回 true。
 func is_stop_requested() -> bool:
 	return _stop_requested
+
+
+## 查询播放提供方为本次启动报告的失败原因。普通 SFX 的区域拒绝或资源加载失败会记录在此。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @return 已报告的原因，尚无错误报告时为空。异步加载可在返回句柄后报告失败。
+func get_start_error() -> StringName:
+	return _start_error
+
+
+## 由播放提供方在启动失败时记录原因，终结句柄并通知观察者。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param reason: 本次启动失败的原因，空标识使用 playback_rejected。
+func reject_start(reason: StringName) -> void:
+	if _terminal or _started:
+		return
+	_start_error = reason if reason != &"" else &"playback_rejected"
+	stop()
 
 
 ## 检查播放会话是否已经进入终态。

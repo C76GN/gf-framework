@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFAudioUtility" path="addons/gf/standard/utilities/audio/gf_audio_utility.gd" module="standard" extends="GFUtility" classDigest="d775825bcc4d56e3e42548bcca32d18c0cb27279949135ba3082d7b12a809425">
+<class name="GFAudioUtility" path="addons/gf/standard/utilities/audio/gf_audio_utility.gd" module="standard" extends="GFUtility" classDigest="8382f805546ed138446d7c99cae505b6a605e4e424cab27665c0ab5c06cec75c">
 	<description>GFAudioUtility: 全局音频管理器。
 管理 BGM 和 SFX 的播放与音量。
 普通 SFX 播放器由本工具缓存复用，不依赖通用对象池。
@@ -514,7 +514,8 @@ backend-owned 会话会查询后端，并在稳定 identity 下提交自然结�
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">path: 音频资源的路径。</tag>
-				<tag name="return">控制句柄；路径为空时返回 null。</tag>
+				<tag name="return">本次 SFX 句柄。路径为空时返回 null，启动失败的句柄可查询 get_start_error()。</tag>
+				<tag name="since">1.32.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="play_sfx_clip">
@@ -531,7 +532,8 @@ backend-owned 会话会查询后端，并在稳定 identity 下提交自然结�
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">clip: 音频片段配置。</tag>
-				<tag name="return">控制句柄；片段无播放来源时返回 null。</tag>
+				<tag name="return">本次 SFX 句柄。片段无播放来源时返回 null，启动失败的句柄可查询 get_start_error()。</tag>
+				<tag name="since">1.32.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="play_sfx_from_bank">
@@ -550,7 +552,8 @@ backend-owned 会话会查询后端，并在稳定 identity 下提交自然结�
 				<tag name="api">public</tag>
 				<tag name="param">bank: 音频集合。</tag>
 				<tag name="param">clip_id: 片段标识。</tag>
-				<tag name="return">控制句柄；无法播放时返回 null。</tag>
+				<tag name="return">找不到可播放来源时返回 null。已创建的句柄可通过 get_start_error() 查询该次启动的拒绝原因。</tag>
+				<tag name="since">1.32.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="play_sfx_event">
@@ -569,7 +572,8 @@ backend-owned 会话会查询后端，并在稳定 identity 下提交自然结�
 				<tag name="api">public</tag>
 				<tag name="param">event_id: 音频事件标识。</tag>
 				<tag name="param">bank_id: 音频集合标识；为空时搜索全部注册集合。</tag>
-				<tag name="return">控制句柄；无法播放时返回 null。</tag>
+				<tag name="return">找不到可播放来源时返回 null。已创建的句柄可通过 get_start_error() 查询该次启动的拒绝原因。</tag>
+				<tag name="since">1.32.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="play_sfx_event_2d">

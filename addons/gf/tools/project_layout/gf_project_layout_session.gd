@@ -303,7 +303,7 @@ func explain(finding_id: String) -> Dictionary:
 ## [br]
 ## @param change: 有限变更声明。
 ## [br]
-## @schema change: Dictionary，精确包含 kind、source_path、target_path；kind 为 delete、move 或 rename。
+## @schema change: Dictionary，精确包含 kind、source_path、target_path；kind 为 delete 或 move。
 ## [br]
 ## @return 闭合只读影响报告。
 ## [br]

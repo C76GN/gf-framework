@@ -270,6 +270,24 @@ func test_async_request_owns_nested_inputs_and_preserves_output_isolation() -> v
 	)
 
 
+func test_route_mode_override_drives_defaults_and_keeps_explicit_focus() -> void:
+	var route: GFUIRoute = _make_route(&"settings", GFUIUtility.Layer.POPUP)
+	route.default_options = { "mode": GFUIUtility.PanelMode.MODAL, "focus_on_open": true }
+	assert_true(_router.register_route(route))
+	var panel: Node = _router.push_route(
+		&"settings",
+		{},
+		{ "mode": GFUIUtility.PanelMode.NORMAL }
+	)
+	var options: Dictionary = _ui_utility.get_panel_options(panel)
+	assert_eq(
+		GFVariantData.get_option_int(options, "mode"),
+		int(GFUIUtility.PanelMode.NORMAL)
+	)
+	assert_false(GFVariantData.get_option_bool(options, "dismiss_on_cancel"))
+	assert_true(GFVariantData.get_option_bool(options, "focus_on_open"))
+
+
 func test_push_route_records_history_and_options_metadata() -> void:
 	var route: GFUIRoute = _make_route(&"settings", GFUIUtility.Layer.POPUP)
 	route.metadata = { "section": "options" }

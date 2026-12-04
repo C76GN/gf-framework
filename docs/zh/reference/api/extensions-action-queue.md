@@ -6,11 +6,11 @@
 
 | 类别 | 类 | 成员 | 方法 |
 |---|---:|---:|---:|
-| [运行时服务](#category-runtime_service) | 3 | 76 | 68 |
-| [协议与扩展点](#category-protocol) | 4 | 27 | 21 |
+| [运行时服务](#category-runtime_service) | 4 | 80 | 69 |
+| [协议与扩展点](#category-protocol) | 4 | 22 | 20 |
 | [资源定义](#category-resource_definition) | 8 | 80 | 30 |
-| [运行时句柄](#category-runtime_handle) | 12 | 106 | 54 |
-| [值对象](#category-value_object) | 2 | 17 | 13 |
+| [运行时句柄](#category-runtime_handle) | 13 | 120 | 68 |
+| [值对象](#category-value_object) | 3 | 28 | 14 |
 | [编辑器 API](#category-editor_api) | 1 | 7 | 6 |
 
 ## 类
@@ -22,6 +22,7 @@
 | 类 | 继承 | 源文件 |
 |---|---|---|
 | [`GFAction`](classes/GFAction.md#gfaction) | `RefCounted` | `addons/gf/extensions/action_queue/core/gf_action.gd` |
+| [`GFActionExecutionOwner`](classes/GFActionExecutionOwner.md#gfactionexecutionowner) | `RefCounted` | `addons/gf/extensions/action_queue/core/gf_action_execution_owner.gd` |
 | [`GFActionQueueSystem`](classes/GFActionQueueSystem.md#gfactionqueuesystem) | `GFSystem` | `addons/gf/extensions/action_queue/core/gf_action_queue_system.gd` |
 | [`GFUIMotionPlayer`](classes/GFUIMotionPlayer.md#gfuimotionplayer) | `Node` | `addons/gf/extensions/action_queue/ui_motion/gf_ui_motion_player.gd` |
 
@@ -57,6 +58,7 @@
 
 | 类 | 继承 | 源文件 |
 |---|---|---|
+| [`GFActionExecution`](classes/GFActionExecution.md#gfactionexecution) | `GFAsyncCompletion` | `addons/gf/extensions/action_queue/core/gf_action_execution.gd` |
 | [`GFAudioAction`](classes/GFAudioAction.md#gfaudioaction) | `GFVisualAction` | `addons/gf/extensions/action_queue/actions/gf_audio_action.gd` |
 | [`GFCallableAction`](classes/GFCallableAction.md#gfcallableaction) | `GFVisualAction` | `addons/gf/extensions/action_queue/actions/gf_callable_action.gd` |
 | [`GFConfiguredTweenAction`](classes/GFConfiguredTweenAction.md#gfconfiguredtweenaction) | `GFVisualAction` | `addons/gf/extensions/action_queue/actions/gf_configured_tween_action.gd` |
@@ -77,6 +79,7 @@
 | 类 | 继承 | 源文件 |
 |---|---|---|
 | [`GFActionInterceptionResult`](classes/GFActionInterceptionResult.md#gfactioninterceptionresult) | `RefCounted` | `addons/gf/extensions/action_queue/core/gf_action_interception_result.gd` |
+| [`GFActionStep`](classes/GFActionStep.md#gfactionstep) | `RefCounted` | `addons/gf/extensions/action_queue/core/gf_action_step.gd` |
 | [`GFTweenNumericTimeline`](classes/GFTweenNumericTimeline.md#gftweennumerictimeline) | `RefCounted` | `addons/gf/extensions/action_queue/tween/gf_tween_numeric_timeline.gd` |
 
 <a id="category-editor_api"></a>

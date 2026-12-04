@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFMoveTweenAction" path="addons/gf/extensions/action_queue/actions/gf_move_tween_action.gd" module="extensions/action_queue" extends="GFVisualAction" classDigest="3a60deb4e753e49db9de0ec0452d43ca73c733b4287f03cd6801b45eea69312b">
+<class name="GFMoveTweenAction" path="addons/gf/extensions/action_queue/actions/gf_move_tween_action.gd" module="extensions/action_queue" extends="GFVisualAction" classDigest="5ae12701401d801b6fe646f577042145f60dfc1470c7ed15536ddf4f91433499">
 	<description>GFMoveTweenAction: 通用节点移动 Tween 动作。
 将目标节点的指定位置属性缓动到目标值，适合卡牌、棋子、UI 面板等
 常见表现动作。默认等待 Tween 完成后队列才会继续。</description>
@@ -59,12 +59,12 @@
 	</properties>
 	<methods>
 		<member kind="method" name="execute">
-			<signature>func execute() -&gt; Variant:</signature>
+			<signature>func execute() -&gt; GFActionExecution:</signature>
 			<description>执行移动 Tween。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="return">需要等待时返回内部完成 Signal；目标无效、配置无效或瞬时写入时返回 null。</tag>
-				<tag name="schema">return: Variant，返回内部完成 Signal 或 null。</tag>
+				<tag name="return">本次执行的独立句柄，启动失败时包含明确原因。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="cancel">

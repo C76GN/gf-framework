@@ -20,7 +20,7 @@
 | 属性 | [`config`](#member-gfconfiguredtweenaction-properties-config) | `var config: GFTweenActionConfig` |
 | 属性 | [`host_node`](#member-gfconfiguredtweenaction-properties-host_node) | `var host_node: Node` |
 | 属性 | [`replacement_scope`](#member-gfconfiguredtweenaction-properties-replacement_scope) | `var replacement_scope: GFTweenReplacementScope = null` |
-| 方法 | [`execute`](#member-gfconfiguredtweenaction-methods-execute) | `func execute() -> Variant:` |
+| 方法 | [`execute`](#member-gfconfiguredtweenaction-methods-execute) | `func execute() -> GFActionExecution:` |
 | 方法 | [`cancel`](#member-gfconfiguredtweenaction-methods-cancel) | `func cancel() -> void:` |
 | 方法 | [`pause`](#member-gfconfiguredtweenaction-methods-pause) | `func pause() -> void:` |
 | 方法 | [`resume`](#member-gfconfiguredtweenaction-methods-resume) | `func resume() -> void:` |
@@ -120,16 +120,12 @@ var replacement_scope: GFTweenReplacementScope = null
 - 首次版本：`3.6.0`
 
 ```gdscript
-func execute() -> Variant:
+func execute() -> GFActionExecution:
 ```
 
 开始新执行；先结束旧会话，再按当前配置捕获新会话。
 
-返回：需要等待时返回内部完成 Signal；拒绝、重入失权或瞬时执行时返回 null。
-
-结构：
-
-- `return`: Variant，内部完成 Signal 或 null。
+返回：本次执行的独立句柄，启动失败时包含明确原因。
 
 <a id="member-gfconfiguredtweenaction-methods-cancel"></a>
 

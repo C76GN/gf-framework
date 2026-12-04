@@ -91,7 +91,7 @@
       "res://tests/gf_core/extensions/turn_based/test_gf_turn_flow_system.gd"
     ],
     "gf.kernel": [
-      "res://tests/gf_core/kernel/core/test_gf_bounded_json_object_reader.gd",
+      "res://tests/gf_core/kernel/core/test_gf_json_document_reader.gd",
       "res://tests/gf_core/kernel/core/test_gf_binding_plan.gd",
       "res://tests/gf_core/kernel/core/test_gf_project_installer_cancellation.gd",
       "res://tests/gf_core/kernel/core/test_gf_report_value_codec.gd",
@@ -301,6 +301,7 @@
       "res://tests/gf_core/standard/utilities/storage/test_gf_storage_delete_operation.gd",
       "res://tests/gf_core/standard/utilities/storage/test_gf_storage_delete_result.gd",
       "res://tests/gf_core/standard/utilities/storage/test_gf_storage_catalog_result.gd",
+      "res://tests/gf_core/standard/utilities/storage/test_gf_summary_catalog.gd",
       "res://tests/gf_core/standard/utilities/storage/test_gf_storage_family_reset.gd",
       "res://tests/gf_core/standard/utilities/storage/test_gf_storage_family_store.gd",
       "res://tests/gf_core/standard/utilities/storage/test_gf_storage_payload_transfer.gd",

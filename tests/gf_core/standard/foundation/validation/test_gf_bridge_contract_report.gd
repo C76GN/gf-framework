@@ -296,7 +296,7 @@ func test_bridge_report_has_explicit_redacted_json_export() -> void:
 	)
 	var report: Dictionary = builder.get_json_compatible_report(
 		{},
-		GFReportValueCodec.make_redaction_options(GFReportValueCodec.REDACTION_PROFILE_PUBLIC)
+		GFReportValueCodec.make_redaction_options(GFReportValueCodec.REDACTION_PROFILE_PRIVACY)
 	)
 	var json_text: String = JSON.stringify(report)
 

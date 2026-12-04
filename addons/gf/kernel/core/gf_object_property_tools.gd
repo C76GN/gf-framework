@@ -268,6 +268,14 @@ static func write_property(
 	var old_value: Variant = _GF_VARIANT_ACCESS_SCRIPT.get_option_value(preparation, "old_value")
 	var value_to_write: Variant = _GF_VARIANT_ACCESS_SCRIPT.get_option_value(preparation, "new_value")
 	object.set_indexed(property_path, value_to_write)
+	if not is_instance_valid(object):
+		return _make_write_result(
+			false,
+			"Target released during property write",
+			root_property,
+			old_value,
+			null
+		)
 	var applied_value: Variant = object.get_indexed(property_path)
 	if not _GF_VARIANT_ACCESS_SCRIPT.values_equal(applied_value, value_to_write):
 		return _make_write_result(

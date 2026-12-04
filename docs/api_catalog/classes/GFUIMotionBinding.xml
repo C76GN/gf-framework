@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFUIMotionBinding" path="addons/gf/extensions/action_queue/ui_motion/gf_ui_motion_binding.gd" module="extensions/action_queue" extends="RefCounted" classDigest="dfd499b1714c5a55618ea2308310efb90e1a23c4b578b570e8f3dabde640e252">
+<class name="GFUIMotionBinding" path="addons/gf/extensions/action_queue/ui_motion/gf_ui_motion_binding.gd" module="extensions/action_queue" extends="RefCounted" classDigest="2d5f4fb43801aa9dad49c461b170240d47c240c73e48dd6d9306b285cc8a8030">
 	<description>GFUIMotionBinding: 一次目标绑定的采样和回收操作。每个目标及播放会话有独立实例。</description>
 	<tags>
 		<tag name="api">public</tag>
@@ -38,7 +38,7 @@
 		</member>
 		<member kind="property" name="release">
 			<signature>var release: Callable</signature>
-			<description>可选结束钩子，接受 EndReason，释放本实例占有的资源。</description>
+			<description>接受 EndReason 的可选结束钩子。写入停止后调用一次，目标销毁后仍可释放外部资源。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="since">unreleased</tag>
@@ -46,7 +46,7 @@
 		</member>
 		<member kind="property" name="action">
 			<signature>var action: GFVisualAction</signature>
-			<description>可选的实播动作。按轨道开始时执行一次，结束时释放；含实播动作的配方不接受拖动定位。</description>
+			<description>可选的实播动作。轨道开始时检查 can_execute()，前置条件未满足时跳过此动作。含实播动作的配方只支持实时播放。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="since">unreleased</tag>

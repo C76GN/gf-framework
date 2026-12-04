@@ -9,7 +9,7 @@
 - [远程文本与 JSON 缓存](remote-cache.md)：`GFRemoteCacheUtility`、TTL 缓存、失败回退、队列合并和调试快照。
 - [源码文本加载器](source-text-loader.md)：`GFSourceTextLoader` 的逻辑 key 解析、root 限制、内存文本和内容 hash。
 - [HTTP 请求构建与异步批处理](http-async-batch.md)：`GFHttpRequestBuilder`、`GFHttpResponse` 和 `GFAsyncBatch`。
-- [通用请求 Outbox](request-outbox.md)：`GFRequestEnvelope`、`GFRequestOutboxUtility.enqueue_with_report()`、持久化请求、at-least-once 重试、重放和 Analytics Adapter。
+- [通用请求 Outbox](request-outbox.md)：`GFRequestEnvelope`、`GFRequestOutboxUtility.enqueue()`、持久化请求、at-least-once 重试、重放和 Analytics Adapter。
 
 ## 使用边界
 

@@ -7,16 +7,16 @@ var shake := Gf.get_utility(GFShakeUtility) as GFShakeUtility
 
 var preset := GFShakePreset.new()
 preset.duration_seconds = 0.18
-preset.frequency = 18.0
-preset.sample_seed = 7
-preset.position_axis = Vector3(6.0, 4.0, 0.0)
-preset.rotation_axis_degrees = Vector3(0.0, 0.0, 1.2)
+preset.tracks[0].frequency = 18.0
+preset.tracks[0].sample_seed = 7
+preset.tracks[0].position_axis = Vector3(6.0, 4.0, 0.0)
+preset.tracks[0].rotation_axis_degrees = Vector3(0.0, 0.0, 1.2)
 
 shake.play_shake(&"camera", preset, 1.0, { "source": "impact" })
 var sample := shake.sample_channel(&"camera")
 ```
 
-简单反馈可直接使用 `GFShakePreset` 上的单波形字段；需要把多段位移、旋转、缩放或不同波形组合在一起时，可添加 `GFShakeTrack`。轨道支持独立进度区间、包络曲线、波形曲线和混合模式，仍然只输出通用偏移采样，不绑定相机、角色、UI 或某个事件系统。
+每个新预设自带一条独立轨道。简单反馈编辑 `tracks[0]`，多段反馈按需添加 `GFShakeTrack`。每条轨道可独立设置时间区间、包络和混合方式。
 
 ```gdscript
 var track := GFShakeTrack.new()
@@ -27,9 +27,13 @@ track.rotation_axis_degrees = Vector3.ZERO
 preset.add_track(track)
 ```
 
-`tracks` 非空时始终选择轨道模式；只有空数组才读取兼容的单波形字段。`disabled`、`null` 或当前进度位于区间外的轨道不参与本次合成，因此“全部禁用”会得到零采样，不会意外回退到 legacy 波形。已经参与的轨道即使采样值恰好为零，仍按其 `blend_mode` 参与，这让显式 `OVERRIDE` 零值与“未参与”保持不同语义。
+清空轨道、禁用所有轨道，或所有轨道都在当前进度之外时，合成结果为零。已经参与的轨道即使采样值恰好为零，仍按其 `blend_mode` 参与，这让显式 `OVERRIDE` 零值与“未参与”保持不同语义。
 
 播放中的 preset 是共享 Resource。若运行时把持续时间改为 0、负数或非有限值，`GFShakeUtility` 会在下一次 `tick()` 终止该实例，不把非法时长解释为无限反馈。
+
+## 迁移已有项目资源
+
+从升级前的资源副本读取数据，再保存到新格式。已有轨道的预设保留原轨道和顺序。旧预设的轨道列表为空时，建立一条完整时段的 ADD 轨道，将 `amplitude`、`frequency`、`waveform`、`position_axis`、`rotation_axis_degrees`、`scale_axis`、`wave_curve` 和 `sample_seed` 原值写入，`decay_curve` 对应 `envelope_curve`。时长仍在预设上。已转换的资源保留现有轨道。只有升级前的资源清单参加转换，这样新项目明确保存的空轨道仍代表零反馈。
 
 ## 场景接收器
 

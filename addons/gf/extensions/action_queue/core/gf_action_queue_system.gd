@@ -1,6 +1,6 @@
 ## GFActionQueueSystem: 逻辑与表现解耦的动作队列系统。
-## 负责串行或并行消费动作对象，并在等待 Signal 时对发射源失效做防死锁保护。
-## 动作可继承 `GFVisualAction`，也可直接实现 execute()/can_execute()/cancel() 等同名协议方法。
+## 按步骤推进动作并发布本次执行结论。默认等待完成，超时按步骤配置处理。
+## 动作可继承 GFVisualAction，或直接实现返回 GFActionExecution 的 execute()，并按需提供 can_execute()。
 ## [br]
 ## @api public
 ## [br]
@@ -18,10 +18,36 @@ extends GFSystem
 ## @api public
 signal queue_drained
 
+## 步骤的编排结论已确定。句柄包含失败、取消或超时恢复的结果。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param action: 本步骤的动作或步骤定义。定义对象在结算前已释放时为 null。
+## [br]
+## @param execution: 本次步骤的结果。
+signal step_settled(action: Object, execution: GFActionExecution)
+
 ## 唤醒等待中的队列协程，使其重新检查暂停状态。
 ## [br]
 ## @api private
 signal _pause_state_changed
+
+
+# --- 枚举 ---
+
+## 手动跳过当前动作时，选择队尾何时可以启动。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+enum SkipPolicy {
+	## 请求取消，等待本次执行及其登记的写入者停写后推进。
+	WAIT_FOR_WRITES_STOPPED,
+	## 请求取消后立即推进。项目负责协调仍与队尾并存的写入者。
+	ADVANCE_IMMEDIATELY,
+}
 
 
 # --- 常量 ---
@@ -30,6 +56,11 @@ signal _pause_state_changed
 ## [br]
 ## @api private
 const _ACTION_PROTOCOL = preload("res://addons/gf/extensions/action_queue/core/gf_action_protocol.gd")
+
+## 手动交接使用与普通步骤相同的恢复预算和时钟。
+## [br]
+## @api private
+const _STEP_RUN = preload("res://addons/gf/extensions/action_queue/core/gf_action_step_run.gd")
 
 ## 启动不阻塞当前调用栈的队列处理协程。
 ## [br]
@@ -86,7 +117,7 @@ var _queue: Array[Object] = []
 ## @api private
 var _queue_head_index: int = 0
 
-# 当前处理轮次，用于取消正在等待 Signal 的旧消费协程。
+# 当前处理轮次使等待旧执行的消费协程在队列替换后退出。
 ## 使暂停、清空或结束操作前启动的消费协程失效。
 ## [br]
 ## @api private
@@ -98,6 +129,31 @@ var _processing_serial: int = 0
 ## @api private
 var _current_action: Object = null
 
+## 正在等待的这一次执行。启动回调返回前可以为空。
+## [br]
+## @api private
+var _current_execution: GFActionExecution
+
+## 本次执行已捕获的步骤配置；普通动作使用协议默认值。
+## [br]
+## @api private
+var _current_step: GFActionStep
+
+## 启动回调内跳过时，按原处理轮次把随后返回的句柄交还给相应的跳过结果。
+## [br]
+## @api private
+var _skipped_starts: Dictionary[int, GFActionExecution] = {}
+
+## 当前动作发布后、启动返回前收到的完成请求。
+## [br]
+## @api private
+var _finish_on_start: bool = false
+
+## 最近一次步骤的可查询结果。
+## [br]
+## @api private
+var _last_result: GFActionExecution
+
 # 外部动作控制 hook 正在执行；阻止 hook 同步反调队列后重复控制同一动作。
 ## 标记 pause、resume、finish 或 cancel 回调执行期间的重入保护状态。
 ## [br]
@@ -108,7 +164,7 @@ var _current_action_control_in_progress: bool = false
 ## 暂存控制回调期间重入产生的取消请求，待回调返回后依序处理。
 ## [br]
 ## @api private
-var _deferred_action_cancellations: Array[Object] = []
+var _deferred_action_cancellations: Array[GFActionExecution] = []
 
 # 按名称分流的子队列。
 ## 保存由名称索引的子动作队列。
@@ -163,6 +219,21 @@ var _is_disposed: bool = false
 ## @api private
 var _max_immediate_actions_per_slice: int = 256
 
+## 同一队列在当前处理帧消费的动作数，手动交接继续使用本帧的额度。
+## [br]
+## @api private
+var _slice_actions: int = 0
+
+## 当前切片所属的引擎处理帧。
+## [br]
+## @api private
+var _slice_frame: int = -1
+
+## 队尾在一次手动跳过的调用栈内循环派发，避免嵌套跳过递归启动消费协程。
+## [br]
+## @api private
+var _dispatching_skip_tail: bool = false
+
 ## 保存诊断快照中最多展开的命名子队列数量。
 ## [br]
 ## @api private
@@ -184,6 +255,7 @@ func init() -> void:
 		clear_queue(true)
 		_dispose_all_named_queues()
 
+	_last_result = null
 	_is_disposed = false
 	_processing_serial += 1
 	_queue.clear()
@@ -215,6 +287,7 @@ func dispose() -> void:
 	_is_disposed = true
 	_unregister_diagnostics_contribution()
 	clear_queue(true)
+
 	_disconnect_linked_node()
 	_linked_node_ref = null
 	_dispose_all_named_queues()
@@ -251,21 +324,6 @@ func enqueue(action: Object) -> void:
 	_try_start_processing()
 
 
-## 将一个动作以显式 fire-and-forget 模式加入队列。
-## [br]
-## @api public
-## [br]
-## @param action: 要处理的动作对象。
-func enqueue_fire_and_forget(action: Object) -> void:
-	if _is_disposed:
-		return
-	if not is_instance_valid(action):
-		return
-
-	_ACTION_PROTOCOL.set_fire_and_forget(action)
-	enqueue(action)
-
-
 ## 将一批动作加入队列并并行执行。
 ## [br]
 ## @api public
@@ -299,21 +357,6 @@ func push_front(action: Object) -> void:
 	_try_start_processing()
 
 
-## 将一个动作以显式 fire-and-forget 模式插入队列头部。
-## [br]
-## @api public
-## [br]
-## @param action: 要处理的动作对象。
-func push_front_fire_and_forget(action: Object) -> void:
-	if _is_disposed:
-		return
-	if not is_instance_valid(action):
-		return
-
-	_ACTION_PROTOCOL.set_fire_and_forget(action)
-	push_front(action)
-
-
 ## 将一批并行动作插入队列头部。
 ## [br]
 ## @api public
@@ -336,7 +379,9 @@ func push_front_parallel(actions: Array) -> void:
 ## [br]
 ## @api public
 ## [br]
-## @param stop_current: 为 true 时同时取消当前正在等待 Signal 的动作队列消费。
+## @since unreleased
+## [br]
+## @param stop_current: 为 true 时同时取消当前步骤和本轮队列消费。
 func clear_queue(stop_current: bool = false) -> void:
 	var was_processing: bool = is_processing
 	_queue.clear()
@@ -515,19 +560,6 @@ func enqueue_to(queue_name: StringName, action: Object) -> void:
 		queue.enqueue(action)
 
 
-## 将动作以 fire-and-forget 模式加入指定命名队列。
-## [br]
-## @api public
-## [br]
-## @param queue_name: 动作队列名称。
-## [br]
-## @param action: 要处理的动作对象。
-func enqueue_fire_and_forget_to(queue_name: StringName, action: Object) -> void:
-	var queue: GFActionQueueSystem = get_named_queue(queue_name)
-	if queue != null:
-		queue.enqueue_fire_and_forget(action)
-
-
 ## 将一批动作加入指定命名队列并行执行。
 ## [br]
 ## @api public
@@ -569,30 +601,60 @@ func clear_named_queue(queue_name: StringName, stop_current: bool = false) -> vo
 		queue.clear_queue(stop_current)
 
 
-## 清理所有命名队列。
+## 停止并释放父队列持有的所有命名队列。
 ## [br]
 ## @api public
 ## [br]
 ## @since 8.0.0
-## [br]
-## @param stop_current: 兼容参数；命名队列由父队列拥有，清理时总会释放子队列并停止其当前动作。
-func clear_all_named_queues(stop_current: bool = false) -> void:
-	var _stop_current_value: bool = stop_current
+func clear_all_named_queues() -> void:
 	_dispose_all_named_queues()
 	_publish_diagnostics_contribution()
 
 
-## 跳过当前动作并继续消费后续动作。
+## 请求取消当前动作。默认在该步骤的恢复预算内等待写入者停写，随后启动队尾。
+## 显式立即推进时，跳过结果仍通过 has_stopped_writing() 反映原执行的实际状态。
 ## [br]
 ## @api public
-func skip_current_action() -> void:
+## [br]
+## @since 3.17.0
+## [br]
+## @param policy: 本次跳过的推进策略。默认等待停写，交接超时使步骤失败并清空队尾。
+func skip_current_action(policy: SkipPolicy = SkipPolicy.WAIT_FOR_WRITES_STOPPED) -> void:
 	if _is_disposed or _current_action_control_in_progress:
 		return
+	var action: Object = get_current_action()
+	if action == null and _current_execution == null:
+		return
+	if policy not in SkipPolicy.values():
+		return
+	if _current_execution != null and _current_execution.is_completed():
+		return
+	var requested_usec: int = Time.get_ticks_usec()
+	var step: GFActionStep = _current_step
+	var skipped: GFActionExecution = GFActionExecution.new()
+	if _current_execution == null:
+		skipped.begin_writer_start()
+		_skipped_starts[_processing_serial] = skipped
+	else:
+		skipped.track_writer(_current_execution)
+	skipped.confirm_writes_stopped()
 	_processing_serial += 1
-	_set_paused(false)
+	var serial: int = _processing_serial
 	_cancel_current_action()
-	is_processing = false
-	_try_start_processing()
+	if serial != _processing_serial:
+		return
+	_set_paused(false)
+	if serial == _processing_serial:
+		_GF_ASYNC_CALL_SCRIPT.run_detached(
+			_settle_manual_skip.bind(
+				action if is_instance_valid(action) else null,
+				skipped,
+				step,
+				policy,
+				requested_usec,
+				serial
+			)
+		)
 
 
 ## 暂停当前动作。
@@ -603,10 +665,11 @@ func skip_current_action() -> void:
 func pause_current_action() -> bool:
 	if _current_action_control_in_progress or not is_instance_valid(_current_action):
 		return false
-	var action: Object = _current_action
+	var execution: GFActionExecution = _current_execution
 	_set_paused(true)
 	_current_action_control_in_progress = true
-	_ACTION_PROTOCOL.pause(action)
+	if execution != null:
+		execution.request_pause()
 	_current_action_control_in_progress = false
 	_flush_deferred_action_cancellations()
 	return true
@@ -620,9 +683,10 @@ func pause_current_action() -> bool:
 func resume_current_action() -> bool:
 	if _current_action_control_in_progress or not is_instance_valid(_current_action):
 		return false
-	var action: Object = _current_action
+	var execution: GFActionExecution = _current_execution
 	_current_action_control_in_progress = true
-	_ACTION_PROTOCOL.resume(action)
+	if execution != null:
+		execution.request_resume()
 	_current_action_control_in_progress = false
 	_set_paused(false)
 	_flush_deferred_action_cancellations()
@@ -633,31 +697,19 @@ func resume_current_action() -> bool:
 ## [br]
 ## @api public
 func finish_current_action() -> void:
-	if _current_action_control_in_progress:
+	if _current_action_control_in_progress or not is_instance_valid(_current_action):
 		return
-	var was_processing: bool = is_processing
-	_processing_serial += 1
-	var finishing_serial: int = _processing_serial
-	_set_paused(false)
+	var serial: int = _processing_serial
 	var action: Object = _current_action
-	_current_action = null
-	_publish_diagnostics_contribution()
-	if is_instance_valid(action):
+	if _current_execution == null:
+		_finish_on_start = true
+	else:
 		_current_action_control_in_progress = true
-		_ACTION_PROTOCOL.finish(action)
+		_current_execution.request_finish()
 		_current_action_control_in_progress = false
-		_flush_deferred_action_cancellations()
-	# 回调可清空旧队列并启动新消费代；旧 finish 栈不能再结算它。
-	if finishing_serial != _processing_serial:
-		return
-	is_processing = false
-	if (
-		was_processing
-		and not _has_queued_actions()
-		and not _is_disposed
-	):
-		queue_drained.emit()
-	_try_start_processing()
+	if serial == _processing_serial and action == _current_action:
+		_set_paused(false)
+	_flush_deferred_action_cancellations()
 
 
 ## 获取当前正在执行或等待的动作。
@@ -667,6 +719,17 @@ func finish_current_action() -> void:
 ## @return 当前动作；没有动作时返回 null。
 func get_current_action() -> Object:
 	return _current_action if is_instance_valid(_current_action) else null
+
+
+## 获取最近一次步骤的编排结论。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @return 最后一次结算的句柄，尚无结果时返回 null。
+func get_last_step_result() -> GFActionExecution:
+	return _last_result
 
 
 ## 获取动作队列诊断快照。
@@ -764,95 +827,119 @@ func _process_queue() -> void:
 
 	is_processing = true
 	var current_serial: int = _processing_serial
-	var immediate_action_count: int = 0
 
 	while (
 		not _is_disposed
 		and current_serial == _processing_serial
 		and _has_queued_actions()
 	):
-		if immediate_action_count >= max_immediate_actions_per_slice:
+		var frame: int = Engine.get_process_frames()
+		if _slice_frame != frame:
+			_slice_frame = frame
+			_slice_actions = 0
+		if _slice_actions >= max_immediate_actions_per_slice:
 			var resumed: bool = await _wait_for_next_processing_slice(current_serial)
 			if not resumed:
 				if current_serial == _processing_serial:
 					is_processing = false
 				return
-			immediate_action_count = 0
+			_slice_frame = Engine.get_process_frames()
+			_slice_actions = 0
 		await _wait_until_resumed(current_serial)
 		if _is_disposed or current_serial != _processing_serial:
 			return
 
 		var action: Object = _dequeue_action()
-		immediate_action_count += 1
-		if not _ACTION_PROTOCOL.is_action_valid(action):
-			continue
-
-		_inject_action_dependencies(action)
+		_slice_actions += 1
+		var plan: Object = _prepare_action(action)
 		if _is_disposed or current_serial != _processing_serial:
 			return
-		var before_result: GFActionInterceptionResult = _apply_before_interceptors(action)
-		if _is_disposed or current_serial != _processing_serial:
-			return
-		if before_result.is_stop_queue():
-			_stop_processing_from_interceptor(false)
-			return
-		if before_result.is_skip():
-			continue
-		if before_result.is_replace():
-			action = before_result.replacement_action
-			_inject_action_dependencies(action)
+		var skip_step: bool = false
+		for interceptor: GFActionInterceptor in _get_enabled_interceptors():
+			var decision: GFActionInterceptionResult = _normalize_interception_result(interceptor._before_execute(action, self))
 			if _is_disposed or current_serial != _processing_serial:
 				return
-		if not is_instance_valid(action):
+			if decision.is_stop_queue():
+				_stop_processing_from_interceptor(false)
+				return
+			if decision.is_skip():
+				skip_step = true
+				break
+			if decision.is_replace() and decision.replacement_action != action:
+				action = decision.replacement_action
+				plan = _prepare_action(action)
+				if _is_disposed or current_serial != _processing_serial:
+					return
+		if skip_step or not is_instance_valid(action):
 			continue
 
+		_finish_on_start = false
 		_current_action = action
+		_current_step = null
+		if plan is GFActionStep:
+			_current_step = plan
 		_publish_diagnostics_contribution()
-		var can_execute: bool = _ACTION_PROTOCOL.can_execute(action)
+		var result: GFActionExecution = _ACTION_PROTOCOL.start(
+			plan,
+			_get_architecture_or_null(),
+			_is_processing_serial_current.bind(current_serial),
+			true
+		)
+		if _skipped_starts.has(current_serial):
+			var skipped: GFActionExecution = _skipped_starts[current_serial]
+			var _removed: bool = _skipped_starts.erase(current_serial)
+			skipped.end_writer_start(result)
 		if _is_disposed or current_serial != _processing_serial:
+			result.request_cancel(&"replaced")
 			return
-		if not can_execute:
-			_current_action = null
-			continue
-
-		var result: Variant = _ACTION_PROTOCOL.execute(action)
-		if _is_disposed or current_serial != _processing_serial:
-			return
-		var should_wait: bool = _ACTION_PROTOCOL.should_wait_for_result(action, result)
-		if _is_disposed or current_serial != _processing_serial:
-			return
-		if should_wait:
-			await (
-				_ACTION_PROTOCOL.await_result_safely(
-					action,
-					result,
-					_is_processing_serial_current.bind(current_serial),
-					_is_wait_timeout_paused.bind(current_serial),
-					_get_architecture_or_null()
-				)
-			)
-			immediate_action_count = 0
-
+		_current_execution = result
+		if result.is_pending():
+			if _finish_on_start:
+				_finish_on_start = false
+				finish_current_action()
+			elif _is_paused:
+				result.request_pause()
+			var loop: MainLoop = Engine.get_main_loop()
+			if loop is SceneTree:
+				var tree: SceneTree = loop
+				while (
+					result.is_pending()
+					and current_serial == _processing_serial
+					and not _is_disposed
+				):
+					await tree.process_frame
 		if _is_disposed or current_serial != _processing_serial:
 			return
 		await _wait_until_resumed(current_serial)
 		if _is_disposed or current_serial != _processing_serial:
 			return
-		var after_result: GFActionInterceptionResult = _apply_after_interceptors(action, result)
+		_current_execution = null
+		_current_action = null
+		_current_step = null
+		_last_result = result
+		step_settled.emit(
+			action if is_instance_valid(action) else null,
+			result
+		)
 		if _is_disposed or current_serial != _processing_serial:
 			return
-		if after_result.is_stop_queue():
+		if not _ACTION_PROTOCOL.allows_advance(result):
 			_stop_processing_from_interceptor(false)
 			return
-		if _current_action == action:
-			_current_action = null
+		if is_instance_valid(action) and not result.was_inapplicable():
+			var after_result: GFActionInterceptionResult = _apply_after_interceptors(action, result)
+			if _is_disposed or current_serial != _processing_serial:
+				return
+			if after_result.is_stop_queue():
+				_stop_processing_from_interceptor(false)
+				return
 		_publish_diagnostics_contribution()
 
 	_current_action = null
 	_set_paused(false)
 	is_processing = false
-	_publish_diagnostics_contribution()
 	queue_drained.emit()
+	_publish_diagnostics_contribution()
 
 
 ## 判断队头索引之后是否仍有待处理动作。
@@ -896,14 +983,25 @@ func _compact_queue_if_needed() -> void:
 	_queue_head_index = 0
 
 
-## 将当前架构依赖注入动作对象。
+## 在注入依赖前固定本次步骤配置，返回供队列启动的动作。
 ## [br]
 ## @api private
-func _inject_action_dependencies(action: Object) -> void:
-	_ACTION_PROTOCOL.inject_dependencies(
-		action,
-		_get_architecture_or_null()
-	)
+func _prepare_action(action: Object) -> Object:
+	var plan: Object = action
+	if action is GFActionStep:
+		var definition: GFActionStep = action
+		var step: GFActionStep = _ACTION_PROTOCOL.capture_step(definition)
+		plan = step
+		if step.advance_policy == GFActionStep.AdvancePolicy.CONTINUE_AFTER_START:
+			if step.owner == null or not step.owner.is_open():
+				return plan
+		action = step.action
+	if is_instance_valid(action) and action.has_method("inject_dependencies"):
+		action.call(
+			"inject_dependencies",
+			_get_architecture_or_null()
+		)
+	return plan
 
 
 ## 在拦截器支持依赖注入时传入当前架构。
@@ -933,32 +1031,10 @@ func _sort_interceptors() -> void:
 	)
 
 
-## 依序运行阶段快照中的前置拦截器；清理或释放改变消费代次后停止旧链，包括替换动作的注入回调。
-## [br]
-## @api private
-func _apply_before_interceptors(action: Object) -> GFActionInterceptionResult:
-	var current_serial: int = _processing_serial
-	var current_action: Object = action
-	for interceptor: GFActionInterceptor in _get_enabled_interceptors():
-		var result: GFActionInterceptionResult = interceptor._before_execute(current_action, self)
-		if _is_disposed or current_serial != _processing_serial:
-			return GFActionInterceptionResult.stop_queue()
-		result = _normalize_interception_result(result)
-		if result.is_replace():
-			current_action = result.replacement_action
-			_inject_action_dependencies(current_action)
-			if _is_disposed or current_serial != _processing_serial:
-				return GFActionInterceptionResult.stop_queue()
-			continue
-		if not result.is_continue():
-			return result
-	return (GFActionInterceptionResult.replace_with(current_action) if current_action != action else GFActionInterceptionResult.continue_action())
-
-
 ## 依序运行启用的后置拦截器，并在要求停止时返回该结果。
 ## [br]
 ## @api private
-func _apply_after_interceptors(action: Object, execute_result: Variant) -> GFActionInterceptionResult:
+func _apply_after_interceptors(action: Object, execute_result: GFActionExecution) -> GFActionInterceptionResult:
 	for interceptor: GFActionInterceptor in _get_enabled_interceptors():
 		var result: GFActionInterceptionResult = _normalize_interception_result(
 			interceptor._after_execute(
@@ -1008,13 +1084,6 @@ func _is_processing_serial_current(serial: int) -> bool:
 	return serial == _processing_serial
 
 
-## 判断指定轮次仍有效且队列处于暂停状态。
-## [br]
-## @api private
-func _is_wait_timeout_paused(serial: int) -> bool:
-	return serial == _processing_serial and _is_paused
-
-
 ## 在轮次有效且队列暂停时等待暂停状态变化信号。
 ## [br]
 ## @api private
@@ -1048,21 +1117,86 @@ func _set_paused(paused: bool) -> void:
 	_pause_state_changed.emit()
 
 
+## 等到本次跳过允许推进后发布一次结论。清空、替换或销毁队列会撤销旧轮次的发布权。
+## [br]
+## @api private
+func _settle_manual_skip(
+	action: Object,
+	skipped: GFActionExecution,
+	step: GFActionStep,
+	policy: SkipPolicy,
+	requested_usec: int,
+	serial: int
+) -> void:
+	var failure: StringName = &""
+	if policy == SkipPolicy.WAIT_FOR_WRITES_STOPPED:
+		var run: _STEP_RUN = _STEP_RUN.new()
+		failure = await run.wait_for_writers(
+			skipped,
+			step,
+			_get_architecture_or_null(),
+			requested_usec,
+			_is_processing_serial_current.bind(serial)
+		)
+	if serial != _processing_serial or _is_disposed:
+		return
+	if failure == &"":
+		var _skipped: bool = skipped.cancel(
+			&"skipped",
+			{ "step": &"skipped" }
+		)
+	else:
+		var _failed: bool = skipped.fail(
+			String(failure),
+			{ "action": &"skip_requested", "step": &"stopped" }
+		)
+	_last_result = skipped
+	step_settled.emit(
+		action if is_instance_valid(action) else null,
+		skipped
+	)
+	if serial != _processing_serial:
+		return
+	if skipped.is_failed():
+		_stop_processing_from_interceptor(false)
+		return
+	is_processing = false
+	if not _has_queued_actions():
+		queue_drained.emit()
+		_publish_diagnostics_contribution()
+		return
+	if _dispatching_skip_tail:
+		return
+	_dispatching_skip_tail = true
+	while (
+		not _is_disposed
+		and not is_processing
+		and _has_queued_actions()
+	):
+		var dispatched_serial: int = _processing_serial
+		_try_start_processing()
+		if dispatched_serial == _processing_serial:
+			break
+	_dispatching_skip_tail = false
+
+
 ## 清除当前动作并通过重入安全队列请求取消。
 ## [br]
 ## @api private
 func _cancel_current_action() -> void:
-	var action: Object = _current_action
+	var execution: GFActionExecution = _current_execution
 	_current_action = null
+	_current_execution = null
+	_current_step = null
 	_publish_diagnostics_contribution()
-	_queue_deferred_action_cancellation(action)
+	_queue_deferred_action_cancellation(execution)
 	_flush_deferred_action_cancellations()
 
 
 ## 暂存有效且尚未登记的动作取消请求。
 ## [br]
 ## @api private
-func _queue_deferred_action_cancellation(action: Object) -> void:
+func _queue_deferred_action_cancellation(action: GFActionExecution) -> void:
 	if not is_instance_valid(action) or _deferred_action_cancellations.has(action):
 		return
 	_deferred_action_cancellations.append(action)
@@ -1075,12 +1209,12 @@ func _flush_deferred_action_cancellations() -> void:
 	if _current_action_control_in_progress:
 		return
 	while not _deferred_action_cancellations.is_empty():
-		var action: Object = _deferred_action_cancellations[0]
+		var action: GFActionExecution = _deferred_action_cancellations[0]
 		if not is_instance_valid(action):
 			_deferred_action_cancellations.remove_at(0)
 			continue
 		_current_action_control_in_progress = true
-		_ACTION_PROTOCOL.cancel(action)
+		action.request_cancel(&"queue_cancelled")
 		_current_action_control_in_progress = false
 		_deferred_action_cancellations.remove_at(0)
 

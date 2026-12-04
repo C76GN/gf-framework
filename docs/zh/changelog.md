@@ -12,13 +12,14 @@
 - Data Batch 可在整数列上按成员位筛行、把命中行稳定地归入最早分组，并按各组配额选择排名靠前的行。支持脚本和可选 GF Native 后端。[数值选行](extensions/data-batch/index.md#numeric-row-selection)
 
 - 通知队列支持按 ID 更新等待或活动通知，保留队列位置、剩余时间和未指定的动作。展示器可订阅 `notification_updated`。[更新同一条通知](standard/utilities/runtime/debug-observability/support-notifications/notifications.md#更新同一条通知)
-- 有界 JSON 对象读取器可选择拒绝同一对象内解码后重复的成员名。默认继续保留最后一个值。[通用内核工具](kernel/index.md#通用内核工具)
+- `GFJsonDocumentReader` 可读取对象或数组根的普通 JSON，按文件类型声明根类型与可调预算，支持离线导入和严格重复键检查。[读取策略](kernel/index.md#通用内核工具)
+- `GFSummaryCatalog` 可按项目提供的字符串键枚举记录，显示已核验、缓存及不可读摘要，区分截断和被替代的刷新。[摘要目录](standard/utilities/io/storage-snapshot/catalog-query.md#summary-catalog)
 - 网络后端新增可选的房主单连接关闭接口。ENet 可立即释放指定远端的槽位，连接凭据能防止延迟关闭影响重连后的客户端。[关闭一条远端连接](extensions/network-turnbased/network-transport/backend-session.md#关闭一条远端连接)
 - Action Queue 支持组合旧页、新页与局部组件的动效，现有路由可交接旧页，多播放器可显式接管属性。[双页与组件动效](extensions/action-queue/ui-motion.md)
 - 新增可单独安装的界面动效素材包，提供原生网格翻片和信号失真材质，每个效果可独立取用和调参。[动效素材库](extensions/action-queue/ui-motion.md#ui-motion-assets)
 - GF 工作区新增独立的真实页面对照工具，可在多组尺寸、语言和缩放下比较项目保存的场景。[使用指南](editor/tools/ui-review.md)
 
-- 诊断标准库新增 `GFFrameIntervalSeries`，可用流式记录或已采集的微秒列统计分位数、超预算次数和最慢连续窗口。归档导入支持显式切段和漏采诊断。[帧间隔统计](standard/utilities/runtime/debug-observability/runtime-telemetry/build-diagnostics/operation-diagnostics.md#frame-interval-series)
+- 诊断标准库新增 `GFFrameIntervalSeries`，可用流式记录或已采集的微秒列统计分位数、超预算次数和最慢连续窗口。归档导入支持显式切段、漏采诊断，以及最慢完整窗口在原始输入中的首尾行号。[帧间隔统计](standard/utilities/runtime/debug-observability/runtime-telemetry/build-diagnostics/operation-diagnostics.md#frame-interval-series)
 - 空间标准库新增 `GFSegmentVisibility2D`，可按多层障碍查询两点间的视线，也可批量计算整份拓扑。GF Native 支持主线程和 Windows x64 工作线程批量加速，结果报告实际执行后端。[整数线段可见性](standard/input-flow/spatial-query.md#segment-visibility-masks)
 - Data Batch 新增 `GFDataBatchRowMatch.match_ids()`，可按稳定 ID 对齐两份批次，返回每个当前实体的旧行号。支持任意行序，并可自动使用 GF Native 加速。[对齐两份批次](extensions/data-batch/index.md#stable-id-row-matching)
 - 场景组查询新增已保存 GDScript 调用位置，可按组名跳转到脚本行，并单独查看动态组名和接收对象待确认的调用。
@@ -32,6 +33,13 @@
 
 ### 🐛 Bug 修复 (Fixed)
 
+- 手动跳过默认等待原动作及其子执行停写。允许动作并存时，可在该次调用传入 `SkipPolicy.ADVANCE_IMMEDIATELY`。退场保留的页面会关闭打开的子窗口和菜单，把输入交给当前页。[手动跳过](extensions/action-queue/queue-streams.md#队列控制) · [退场页面](extensions/action-queue/ui-motion.md)
+- 串行步骤在竞速选出赢家后，等待未移交的落败分支停止写入，再交接同一目标。保留的退场页面屏蔽输入，绑定到页面的 Tween 可自然完成并归还页面。[竞速交接](extensions/action-queue/visual-actions/groups-parallel.md#赢家与下一步的写入权) · [退场动效](extensions/action-queue/ui-motion.md)
+- 竞速没有可执行候选时默认跳过，普通队列继续，外层竞速可继续等待。需要候选的步骤可显式选 `NoEligibleBranchPolicy.FAIL`。批次取消后，执行身份保留到生产者及其子执行停写。[竞速与分支策略](extensions/action-queue/visual-actions/groups-parallel.md#无可执行分支)
+- 动作队列在暂停或启动回调中可结束当前步骤。批处理向生产者请求取消并报告尚未确认的条目。连续导航在旧轨道归还绑定后释放其使用的页面。配置化 Tween 的目标失效时报告取消，全部步骤无效时报告失败。批量日志关闭时跨帧送完回调追加的记录。UI 在旧写入者停写后交接属性，超时跳过也等待旧动作停写。动作步骤在一次恢复预算内等待停写并执行兜底。[动作编排](extensions/action-queue/visual-actions/enqueue-fire-and-forget.md)
+- 自定义 MultiplayerPeer 同步嵌套发送时，各数据包保留各自的目标、通道和传输模式。会话轨迹撤权后停止投递并关闭由其托管的日志文件。
+
+- AI Developer Kit 将观测到的依赖环报告为成员集合。反馈草稿可显式区分提出新能力和违反现行契约，有演示步骤的功能建议可生成 `[Feature]` 标题。[项目开发工具](editor/tools/ai-developer.md)
 - 受管 Profile 的写入全部停止后，即使后端无法确认最后一次写入是否提交，也可凭租约严格重读，恢复保存、切换和退出。[Profile 对账](extensions/save-graph/save-profile-transactions.md)
 - Storage 的 JSON 严格校验覆盖正文中的正负无穷值和小数，开启数值归一化后仍能读回带符号的无穷值。[存储完整性](standard/utilities/io/storage-snapshot/storage-utility.md)
 
@@ -59,6 +67,12 @@
 
 ### 🔧 API 变动说明 (API Changes)
 
+- 动作每次执行都返回可查询的 `GFActionExecution`。队列默认等待完成，可显式将已启动的动作交给所有者并继续。每步可独立设置超时、时钟与恢复策略。异步批次分别用 `ALL`、`ANY`、`EACH` 表达全部成功、首个成功和收集全部结果。用 `from_inputs()` 提交完整集合，动态登记后调用 `seal()`。通过 `await batch.wait()` 读取本轮报告。[动作编排](extensions/action-queue/visual-actions/enqueue-fire-and-forget.md)
+- 诊断报告统一使用 `privacy` 表示严格脱敏。项目用 `GFReportDeliveryGrant` 指定接收方和用途。日志批次、会话记录和离线支持报告在实际交付时检查授权。[支持报告与授权](standard/utilities/runtime/debug-observability/support-notifications/support-report.md)
+- 事件调试支持一次修改指定字段。UI 路由按本次最终模式推导焦点与取消行为。网络包可独立覆盖通道的传输模式，脏字段可分别声明同步范围和优先级。[事件调试](kernel/messaging/events/dispatch-diagnostics.md) · [模态面板](standard/utilities/runtime/settings-ui-scene/ui-stack-routing/ui-stack-modal/modal-protocol.md) · [网络通道](extensions/network-turnbased/network-transport/channels-rate-limit.md) · [同步字段](extensions/network-turnbased/network-sync-coordinator.md)
+- Shader 全局参数的名称列表与存在性查询采用同一范围。搜索分档只需指定档宽。Project Layout 用源路径和目标路径分析同目录改名及跨目录移动。[搜索档宽](standard/foundation/data-validation/budget-collections-timeline/text-search-scorer.md) · [路径影响分析](editor/tools/project-layout.md)
+
+- 普通 JSON 读取改为 `GFJsonDocumentReader.parse_text()` 和 `read_file()`。两者都要求声明允许的根类型，预算与重复键策略作为本次 options 传入。[接口与预算](kernel/index.md#通用内核工具)
 - Save 扩展升级至 `9.0.0`。Profile 使用 `storage_key` 和 `GFSaveProfileStore`，读取结果公开 `GFSaveStoreRead`。Domain 扩展升级至 `4.1.0`，增加直接提交任务事件的入口。
 
 - 投射物的运动策略按维度提供带类型的资源。2D 和 3D 可以独立使用绑定、发射和运动实现。场景能力容器通过 `GFCapabilityRegistry` 登记和注销子节点。[投射物](extensions/combat/projectiles.md) · [节点能力](extensions/capability/node-capabilities.md)
@@ -70,6 +84,15 @@
 
 ### 📘 升级指南 (Migration Guide)
 
+- 自定义日志接收器覆写 `write(entry, source_grant = null)` 和 `discard_pending(source_grant = null)`。缓冲和重试保留每条记录的来源授权，每次交付前复核。关闭文件、解除订阅等清理移到 `release_resources()`。参阅[日志接收器](standard/utilities/runtime/debug-observability/runtime-telemetry/log-utility/sinks.md)。
+
+- 清理所有命名队列改用无参 `clear_all_named_queues()`。该调用停止并释放所有子队列。[命名队列](extensions/action-queue/queue-streams.md)
+- 将自定义动作改为每次返回一个新的执行结果。自定义子类和普通 Object 都须把已有的 `is_valid()` 迁到 `can_execute()`。省略 `can_execute()` 表示无条件执行。同步动作可以直接报告成功，异步动作在达到自己的终点时结算。需要继续播放的装饰动作应交给明确所有者。[自定义动作示例](extensions/action-queue/visual-actions/custom-action.md)
+- 将面板选项和路由默认选项中的 `{"modal": true}` 改为 `{"mode": GFUIUtility.PanelMode.MODAL}`。省略 `mode` 时按普通面板处理。[模态面板](standard/utilities/runtime/settings-ui-scene/ui-stack-routing/ui-stack-modal/panel-stack.md)
+- 使用严格脱敏的项目将 `public` 改为 `privacy`，并在绑定发送回调时提供项目授权。支持报告和请求 Outbox 的传输回调须用含布尔 `ok` 的字典确认交付。入队前在信封顶层声明路由和交付约束。所有入队入口先检查纯数据并返回同一种回执，从 `report.envelope` 读取已分配的身份。Outbox 仅读写 v3，其他版本返回 `ERR_FILE_UNRECOGNIZED` 并保留原文件。项目须为当前接收方重新授权。[支持报告示例](standard/utilities/runtime/debug-observability/support-notifications/support-report.md)
+- 输入序列将简单按键列表转为一条 `from_action_ids()` 分支。旧单波形抖动资源将参数转入首轨。旧索敌形状 `SINGLE` 转为圆形并保留原有半径、排序和数量上限。[输入序列](standard/input-flow/input-assist/input-modifiers-triggers.md) · [抖动资源字段映射](extensions/feedback/shake-sampling.md) · [索敌规则](extensions/combat/core-model/targeting-events.md)
+
+- 将 `GFBoundedJsonObjectReader.read_object(path, bytes, depth, strict)` 改为 `GFJsonDocumentReader.read_file(path, GFJsonDocumentReader.Root.OBJECT, {"max_bytes": bytes, "max_depth": depth, "reject_duplicate_members": strict})`。文本读取使用 `parse_text()`。使用默认预算时省略 options，传入的限额须为正整数。先检查 `ok` 再读取 `data`，失败时该字段为 `null`。
 - 将 Profile 脚本中的 `file_name` 改为 `storage_key`。既有资源中的文件名在读取时映射到同一标识，文件后端沿用旧档路径。独立服务改用 `setup(GFFileSaveProfileStore.new(storage))`。读取诊断改从 `GFSaveStoreRead` 获取状态和错误码，注册报告使用 `canonical_storage_key`。[Profile 迁移](extensions/save-graph/save-profile-runtime.md)
 
 - 将直线和追踪资源的脚本分别换为对应维度的 `GFLinearProjectileMotion2D`、`GFLinearProjectileMotion3D`、`GFHomingProjectileMotion2D` 或 `GFHomingProjectileMotion3D`，将原来的 `direction_2d` 或 `direction_3d` 值复制到 `direction`。自定义策略继承 `GFProjectileMotion2D` 或 `GFProjectileMotion3D`，实现 `_create_state()` 和 `_compute_intent()`。跨维度共用的旧资源需要分别创建。[运动策略](extensions/combat/projectiles.md)

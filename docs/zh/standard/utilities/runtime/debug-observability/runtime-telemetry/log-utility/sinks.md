@@ -23,19 +23,24 @@ log_util.add_sink(jsonl_sink)
 
 ## 批量 Sink
 
-需要把日志交给远端服务、平台 SDK、编辑器桥接或测试采集器时，可以使用 `GFBatchedLogSink`。它只负责清洗、排队、按 `batch_size` 分批和触发 `sender_callback` / `batch_ready`，不内置 HTTP 端点、鉴权或服务端字段。
+项目用 `set_sender(receiver, grant)` 绑定接收方和 `log_batch` 用途的授权。写入、刷新和关闭时都使用当前授权。撤权后丢弃尚未交付的日志，更换接收方从新批次开始。
 
 ```gdscript
 var batch_sink := GFBatchedLogSink.new()
-batch_sink.batch_size = 20
-batch_sink.sender_callback = func(payload: Dictionary) -> Dictionary:
-	# 项目层自行发送 payload["logs"]。
-	return { "ok": true }
+var receiver: Callable = project_log_sender.send_batch
+var grant := GFReportDeliveryGrant.new(receiver, &"log_batch")
+batch_sink.set_sender(receiver, grant)
 log_util.add_sink(batch_sink)
 ```
 
-`sender_callback` 只有一个确认契约：必须返回包含 `ok: bool` 的 `Dictionary`，可选返回 `accepted: int` 和 `error: String`。缺少 `ok`、类型错误或 `ok == false` 都会 fail-closed，并把当前批次放回队列；不再接受 `success` 作为别名。
+接收方返回包含 `ok: bool` 的字典，可附 `accepted: int` 和 `error: String`。`accepted` 从本次实际收到的第一条记录开始计数。未确认的记录携带原来源授权按序放回队首。
 
-非零 `flush_interval_msec` 同样由 `GFLogUtility.tick(delta)` 推进，未满 `batch_size` 的最后一批不再依赖下一条日志触发。`shutdown()` 会在同步发送持续缩小队列时逐批排空；一旦 sender 失败、零确认或不再取得进展就立即停止，剩余条目仍保留在 sink 中，并可在释放最后引用前通过 `get_pending_count()` / `get_debug_snapshot()` 检查。该行为不等于耐久交付：需要退出后重放时，项目仍应实现持久队列和幂等接收。
+接收方在发送回调里写入日志或调用 `flush()` 时，sink 会记住刷新请求。当前批次得到确认后继续逐批验证授权。持续产生新日志时，剩余刷新会让到后续帧，关闭定时刷新也能送出。确认数为零或发送失败时停止，未确认的记录仍排在新日志之前。后续重试继续检查原批次的授权。
+
+非零 `flush_interval_msec` 由 `GFLogUtility.tick(delta)` 推进，低流量时最后一批也会刷新。`shutdown()` 在每批交付持续取得进展时排空队列，再释放发送回调和授权。发送回调追加的记录沿用同一排空请求，达到单帧预算后由场景树继续发送。使用自定义 MainLoop 时由项目持续调用 `tick(delta)` 直至排空。发送失败或确认数为零会结束排空，调用方仍可用 `get_pending_count()` 检查剩余数量。重复关闭和刷新会保留这项计数，显式丢弃或换绑才清除。项目需要在进程退出后重放时，应自行持久化队列并支持幂等接收。
+
+自定义 sink 覆写 `write(entry, source_grant = null)`。来源先用 `allows(write, purpose, report_id)` 核准接收方、用途及报告。缓冲实现将原授权与条目一起保存，每次实际交付前用 `source_grant.remains_valid_for(write)` 复核。授权只在本地用于判断，发送载荷只包含日志和批次元数据。普通日志可直接调用 `write(entry)`。
+
+实现 `discard_pending(source_grant = null)` 时，传入授权只清除该来源的记录，省略参数清空队列。项目传给 `flush_pending(can_deliver)` 的检查适用于整次排空。发送失败或接收方确认零条时，排空停止。仍在队列中的记录在重试时继续验证当时的检查。之后写入的日志使用自己的来源授权和本次刷新的检查。`release_resources()` 负责关闭文件、解除订阅和释放回调。
 
 批量外发固定使用 privacy profile 清洗顶层 `trace_id`、`tag`、`message` 和 `context`，`text` 会从这些已清洗字段重新构建，避免格式化文本保留原始路径。框架提供这一通用报告边界；项目层仍负责用户同意、业务字段分类、采样率、速率限制、持久重试和服务端字段映射。

@@ -1655,25 +1655,40 @@ func compact_event_listeners() -> int:
 	return _event_system.compact_released_owner_listeners()
 
 
-## 配置事件系统调试与保护选项。
+## 修改明确指定的事件调试选项，保留其他设置与追踪记录。
 ## [br]
 ## @api public
 ## [br]
-## @param max_dispatch_depth: 最大嵌套派发深度；小于等于 0 表示不限制。
+## @since unreleased
 ## [br]
-## @param trace_enabled: 是否记录派发追踪。
+## @param options: 本次需要修改的字段。
 ## [br]
-## @param max_trace_entries: 最多保留的追踪条目数。
-func configure_event_debugging(
-	max_dispatch_depth: int = GFTypeEventSystem.DEFAULT_MAX_DISPATCH_DEPTH,
-	trace_enabled: bool = false,
-	max_trace_entries: int = 64
-) -> void:
+## @schema options: Dictionary with optional integer max_dispatch_depth, boolean trace_enabled and non-negative integer max_trace_entries.
+## [br]
+## @return 全部选项均有效且已应用时返回 true。
+func configure_event_debugging(options: Dictionary) -> bool:
 	if not _can_mutate_runtime("configure_event_debugging"):
-		return
-	_event_system.max_dispatch_depth = max_dispatch_depth
-	_event_system.trace_enabled = trace_enabled
-	_event_system.max_trace_entries = max_trace_entries
+		return false
+	for key: Variant in options:
+		match key:
+			"max_dispatch_depth":
+				if not options[key] is int:
+					return false
+			"trace_enabled":
+				if not options[key] is bool:
+					return false
+			"max_trace_entries":
+				if not options[key] is int or _GF_VARIANT_ACCESS_SCRIPT.get_option_int(options, "max_trace_entries") < 0:
+					return false
+			_:
+				return false
+	if options.has("max_dispatch_depth"):
+		_event_system.max_dispatch_depth = _GF_VARIANT_ACCESS_SCRIPT.get_option_int(options, "max_dispatch_depth")
+	if options.has("trace_enabled"):
+		_event_system.trace_enabled = _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(options, "trace_enabled")
+	if options.has("max_trace_entries"):
+		_event_system.max_trace_entries = _GF_VARIANT_ACCESS_SCRIPT.get_option_int(options, "max_trace_entries")
+	return true
 
 
 ## 获取最近事件派发追踪条目。
@@ -6098,7 +6113,7 @@ func _await_lifecycle_completion(
 	var last_tick_msec: int = Time.get_ticks_msec()
 	while completion.is_pending():
 		if not _is_lifecycle_current(lifecycle_serial):
-			var _interrupted_completion: bool = completion.cancel(&"lifecycle_interrupted")
+			completion.request_cancel(&"lifecycle_interrupted")
 			return {
 				"succeeded": false,
 				"status": "interrupted",
@@ -6108,7 +6123,7 @@ func _await_lifecycle_completion(
 			var external_reason: StringName = cancellation_token.get_cancel_reason()
 			if scope != null:
 				var _cancelled_scope: bool = scope.cancel(String(external_reason))
-			var _cancelled_completion: bool = completion.cancel(external_reason)
+			completion.request_cancel(external_reason)
 			return {
 				"succeeded": false,
 				"status": "cancelled",
@@ -6116,7 +6131,7 @@ func _await_lifecycle_completion(
 			}
 		if scope != null and scope.is_cancel_requested():
 			var scope_reason: StringName = scope.get_cancel_reason()
-			var _cancelled_scoped_completion: bool = completion.cancel(scope_reason)
+			completion.request_cancel(scope_reason)
 			return {
 				"succeeded": false,
 				"status": "cancelled",
@@ -6126,14 +6141,14 @@ func _await_lifecycle_completion(
 		if deadline_msec >= 0 and now_msec >= deadline_msec:
 			if scope != null:
 				var _timed_out_scope: bool = scope.cancel("lifecycle_timeout")
-			var _timed_out_completion: bool = completion.cancel(&"lifecycle_timeout")
+			completion.request_cancel(&"lifecycle_timeout")
 			return {
 				"succeeded": false,
 				"status": "timed_out",
 				"reason": "Lifecycle deadline exceeded.",
 			}
 		if scene_tree == null:
-			var _unavailable_completion: bool = completion.fail("Pending lifecycle completion requires an active SceneTree.")
+			completion.request_cancel(&"missing_scene_tree")
 			return {
 				"succeeded": false,
 				"status": "failed",
@@ -6151,7 +6166,7 @@ func _await_lifecycle_completion(
 			continue
 		await scene_tree.process_frame
 	if not _is_lifecycle_current(lifecycle_serial):
-		var _interrupted_terminal_completion: bool = completion.cancel(&"lifecycle_interrupted")
+		completion.request_cancel(&"lifecycle_interrupted")
 		return {
 			"succeeded": false,
 			"status": "interrupted",
@@ -6161,7 +6176,7 @@ func _await_lifecycle_completion(
 		var terminal_external_reason: StringName = cancellation_token.get_cancel_reason()
 		if scope != null:
 			var _cancelled_terminal_scope: bool = scope.cancel(String(terminal_external_reason))
-		var _cancelled_terminal_completion: bool = completion.cancel(terminal_external_reason)
+		completion.request_cancel(terminal_external_reason)
 		return {
 			"succeeded": false,
 			"status": "cancelled",
@@ -6169,7 +6184,7 @@ func _await_lifecycle_completion(
 		}
 	if scope != null and scope.is_cancel_requested():
 		var terminal_scope_reason: StringName = scope.get_cancel_reason()
-		var _cancelled_terminal_scoped_completion: bool = completion.cancel(terminal_scope_reason)
+		completion.request_cancel(terminal_scope_reason)
 		return {
 			"succeeded": false,
 			"status": "cancelled",
@@ -6178,7 +6193,7 @@ func _await_lifecycle_completion(
 	if deadline_msec >= 0 and Time.get_ticks_msec() >= deadline_msec:
 		if scope != null:
 			var _timed_out_terminal_scope: bool = scope.cancel("lifecycle_timeout")
-		var _timed_out_terminal_completion: bool = completion.cancel(&"lifecycle_timeout")
+		completion.request_cancel(&"lifecycle_timeout")
 		return {
 			"succeeded": false,
 			"status": "timed_out",

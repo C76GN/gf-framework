@@ -752,7 +752,7 @@ func _build_findings_tab(tabs: TabContainer) -> void:
 	page.add_child(_finding_details)
 
 
-## 建立 move、rename、delete 模拟输入和输出区域，按钮只发起影响查询。
+## 建立 move、delete 模拟输入和输出区域，按钮只发起影响查询。
 ## [br]
 ## @api private
 func _build_impact_tab(tabs: TabContainer) -> void:
@@ -761,17 +761,15 @@ func _build_impact_tab(tabs: TabContainer) -> void:
 	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	tabs.add_child(page)
-	var note: Label = _WORKSPACE_UI.make_summary_label("这里只模拟 move / rename / delete。依赖证据不足时会显示 UNKNOWN，不会执行变更。")
+	var note: Label = _WORKSPACE_UI.make_summary_label("这里只模拟 移动或重命名、删除。依赖证据不足时会显示 UNKNOWN，不会执行变更。")
 	page.add_child(note)
 	var toolbar: HBoxContainer = _WORKSPACE_UI.make_toolbar()
 	page.add_child(toolbar)
 	_impact_kind_selector = OptionButton.new()
 	_impact_kind_selector.add_item("删除")
 	_impact_kind_selector.set_item_metadata(0, "delete")
-	_impact_kind_selector.add_item("移动")
+	_impact_kind_selector.add_item("移动或重命名")
 	_impact_kind_selector.set_item_metadata(1, "move")
-	_impact_kind_selector.add_item("重命名")
-	_impact_kind_selector.set_item_metadata(2, "rename")
 	toolbar.add_child(_impact_kind_selector)
 	_impact_source_edit = LineEdit.new()
 	_impact_source_edit.placeholder_text = "源项目相对路径，例如 features/inventory"

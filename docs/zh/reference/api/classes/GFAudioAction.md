@@ -9,7 +9,7 @@
 - 类别：运行时句柄 (`runtime_handle`)
 - 首次版本：`3.17.0`
 
-将一次 SFX 播放包装为视觉队列动作。 音效通常不应该阻塞表现队列，因此默认使用 fire-and-forget 完成模式。
+将一次 SFX 播放包装为视觉队列动作。 音频服务受理请求时动作即成功；播放和异步加载可在步骤结束后继续。
 
 ## 成员概览
 
@@ -19,7 +19,7 @@
 | 属性 | [`clip`](#member-gfaudioaction-properties-clip) | `var clip: GFAudioClip = null` |
 | 属性 | [`bank`](#member-gfaudioaction-properties-bank) | `var bank: GFAudioBank = null` |
 | 属性 | [`clip_id`](#member-gfaudioaction-properties-clip_id) | `var clip_id: StringName = &""` |
-| 方法 | [`execute`](#member-gfaudioaction-methods-execute) | `func execute() -> Variant:` |
+| 方法 | [`execute`](#member-gfaudioaction-methods-execute) | `func execute() -> GFActionExecution:` |
 
 ## 属性
 
@@ -78,15 +78,12 @@ var clip_id: StringName = &""
 ### `execute`
 
 - API：`public`
+- 首次版本：`unreleased`
 
 ```gdscript
-func execute() -> Variant:
+func execute() -> GFActionExecution:
 ```
 
 执行动作并通过 GFAudioUtility 播放一次 SFX。
 
-返回：始终返回 null，避免阻塞表现队列。
-
-结构：
-
-- `return`: Variant，始终为 null。
+返回：音频服务成功受理播放请求时成功，拒绝时包含原因。

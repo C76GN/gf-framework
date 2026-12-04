@@ -2490,7 +2490,7 @@ func test_player_scoped_chord_fails_closed_without_player_protocol() -> void:
 func test_player_scoped_sequence_fails_closed_on_partial_player_protocol() -> void:
 	var trigger: GFInputSequenceTrigger = GFInputSequenceTrigger.new()
 	var action_ids: Array[StringName] = [&"step"]
-	trigger.required_action_ids = action_ids
+	trigger.branches = [GFInputSequenceBranch.from_action_ids(action_ids)]
 	trigger.player_scoped = true
 	var state: Dictionary = {}
 	trigger.reset_trigger_state(state)
@@ -2558,10 +2558,10 @@ func test_sequence_trigger_supports_branch_alternatives() -> void:
 	)
 
 
-func test_sequence_trigger_required_action_cache_updates_when_ids_change() -> void:
+func test_sequence_trigger_updates_when_action_ids_change() -> void:
 	var sequence_trigger: GFInputSequenceTrigger = GFInputSequenceTrigger.new()
 	var left_ids: Array[StringName] = [&"left"]
-	sequence_trigger.required_action_ids = left_ids
+	sequence_trigger.branches = [GFInputSequenceBranch.from_action_ids(left_ids)]
 	var special_mapping: GFInputMapping = _make_mapping(
 		_make_action(&"special"),
 		[_make_key_binding(KEY_P),]
@@ -2588,18 +2588,18 @@ func test_sequence_trigger_required_action_cache_updates_when_ids_change() -> vo
 
 	assert_true(
 		_utility.is_action_active(&"special"),
-		"旧 required_action_ids 应按 left 触发。"
+		"原分支 应按 left 触发。"
 	)
 
 	_utility.clear_input_state()
 	var down_ids: Array[StringName] = [&"down"]
-	sequence_trigger.required_action_ids = down_ids
+	sequence_trigger.branches = [GFInputSequenceBranch.from_action_ids(down_ids)]
 	_utility.handle_input_event(_make_key_event(KEY_A, true))
 	_utility.handle_input_event(_make_key_event(KEY_P, true))
 
 	assert_false(
 		_utility.is_action_active(&"special"),
-		"修改 required_action_ids 后不应继续使用旧分支缓存。"
+		"替换分支 后不应继续使用旧分支缓存。"
 	)
 
 	_utility.clear_input_state()
@@ -2608,7 +2608,7 @@ func test_sequence_trigger_required_action_cache_updates_when_ids_change() -> vo
 
 	assert_true(
 		_utility.is_action_active(&"special"),
-		"新 required_action_ids 应按 down 触发。"
+		"新分支 应按 down 触发。"
 	)
 
 
@@ -5304,7 +5304,9 @@ func test_sequence_consumes_each_started_edge_once() -> void:
 		)
 	)
 	var trigger: GFInputSequenceTrigger = GFInputSequenceTrigger.new()
-	trigger.required_action_ids = [&"step", &"step"]
+	trigger.branches = [
+		GFInputSequenceBranch.from_action_ids([&"step", &"step"]),
+	]
 	var state: Dictionary = {}
 	trigger.reset_trigger_state(state)
 	trigger.prepare_runtime(
@@ -5378,7 +5380,9 @@ func test_sequence_rejects_reverse_cross_action_edges() -> void:
 		)
 	)
 	var trigger: GFInputSequenceTrigger = GFInputSequenceTrigger.new()
-	trigger.required_action_ids = [&"first", &"second"]
+	trigger.branches = [
+		GFInputSequenceBranch.from_action_ids([&"first", &"second"]),
+	]
 	var state: Dictionary = {}
 	trigger.reset_trigger_state(state)
 	trigger.prepare_runtime(
@@ -7796,3 +7800,29 @@ class CompositionPulse extends RefCounted:
 	var player_index: int = 0
 	var remaining_steps: int = 4
 	var expected_status: GFVirtualInputPulseOperation.Status = GFVirtualInputPulseOperation.Status.PENDING
+
+
+func test_configured_invalid_sequence_never_becomes_an_ordinary_press() -> void:
+	var trigger: GFInputSequenceTrigger = GFInputSequenceTrigger.new()
+	var state: Dictionary = {}
+	assert_eq(
+		trigger.update(
+			true,
+			null,
+			0.0,
+			state
+		),
+		GFInputTrigger.TriggerState.TRIGGERED
+	)
+	var branch: GFInputSequenceBranch = GFInputSequenceBranch.from_action_ids([&"attack", &""])
+	trigger.branches = [branch]
+	assert_false(branch.is_valid_branch())
+	assert_eq(
+		trigger.update(
+			true,
+			null,
+			0.0,
+			state
+		),
+		GFInputTrigger.TriggerState.INACTIVE
+	)

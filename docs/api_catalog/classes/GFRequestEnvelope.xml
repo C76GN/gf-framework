@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFRequestEnvelope" path="addons/gf/standard/utilities/io/gf_request_envelope.gd" module="standard" extends="RefCounted" classDigest="8bdc9ec9130fb3f3e6a933c20bc916f05e875132ced2b2b3462f3cc621067ed1">
+<class name="GFRequestEnvelope" path="addons/gf/standard/utilities/io/gf_request_envelope.gd" module="standard" extends="RefCounted" classDigest="e80694f1d73baefa04925d5c2998c6f7001f11040e8c0e2d2aa068d63bfb1668">
 	<description>GFRequestEnvelope: 通用可重放请求描述。
 只保存请求方法、地址、载荷、Header、重试与元数据，不绑定具体服务端、
 账号、鉴权或业务协议。</description>
@@ -54,6 +54,30 @@
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="since">3.17.0</tag>
+			</tags>
+		</member>
+		<member kind="property" name="request_kind">
+			<signature>var request_kind: StringName = &amp;""</signature>
+			<description>项目定义的路由分类，供消费者匹配信封。用途和授权由独立字段声明。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="property" name="delivery_purpose">
+			<signature>var delivery_purpose: StringName = &amp;""</signature>
+			<description>非空时，交付前必须核验此用途的接收方授权。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="property" name="delivery_id">
+			<signature>var delivery_id: String = ""</signature>
+			<description>授权所绑定内容的稳定标识。可与传输请求编号不同。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="property" name="created_at_unix">
@@ -119,10 +143,11 @@
 		</member>
 		<member kind="method" name="is_valid">
 			<signature>func is_valid() -&gt; bool:</signature>
-			<description>检查请求是否具备最小有效信息。</description>
+			<description>核验 URL 和交付约束。指定 delivery_id 时需要声明 delivery_purpose，请把用途写入信封字段。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">有效时返回 true。</tag>
+				<tag name="since">2.6.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="can_attempt">
@@ -183,7 +208,7 @@
 				<tag name="api">public</tag>
 				<tag name="param">json_compatible: 为 true 时会把载荷与元数据转换为 JSON 兼容值。</tag>
 				<tag name="return">请求字典。</tag>
-				<tag name="schema">return: Dictionary，包含 request_id、method、method_name、url、body、headers、idempotency_key、created_at_unix、attempt_count、max_attempts、next_attempt_at_unix_msec、last_error 和 metadata。</tag>
+				<tag name="schema">return: Dictionary，包含 request_id、method、method_name、url、body、headers、idempotency_key、request_kind、delivery_purpose、delivery_id、created_at_unix、attempt_count、max_attempts、next_attempt_at_unix_msec、last_error 和 metadata。</tag>
 				<tag name="since">3.17.0</tag>
 			</tags>
 		</member>
@@ -194,7 +219,7 @@
 				<tag name="api">public</tag>
 				<tag name="param">data: 请求字典。</tag>
 				<tag name="param">json_compatible: 为 true 时会先恢复类型化 JSON 值。</tag>
-				<tag name="schema">data: Dictionary，包含 request_id、method、url、body、headers、idempotency_key、created_at_unix、attempt_count、max_attempts、next_attempt_at_unix_msec、last_error 和 metadata。</tag>
+				<tag name="schema">data: Dictionary，包含 request_id、method、url、body、headers、idempotency_key、request_kind、delivery_purpose、delivery_id、created_at_unix、attempt_count、max_attempts、next_attempt_at_unix_msec、last_error 和 metadata。</tag>
 				<tag name="since">3.17.0</tag>
 			</tags>
 		</member>
@@ -214,7 +239,7 @@
 				<tag name="param">data: 请求字典。</tag>
 				<tag name="param">json_compatible: 为 true 时会先恢复类型化 JSON 值。</tag>
 				<tag name="return">请求描述。</tag>
-				<tag name="schema">data: Dictionary，包含 request_id、method、url、body、headers、idempotency_key、created_at_unix、attempt_count、max_attempts、next_attempt_at_unix_msec、last_error 和 metadata。</tag>
+				<tag name="schema">data: Dictionary，包含 request_id、method、url、body、headers、idempotency_key、request_kind、delivery_purpose、delivery_id、created_at_unix、attempt_count、max_attempts、next_attempt_at_unix_msec、last_error 和 metadata。</tag>
 				<tag name="since">3.17.0</tag>
 			</tags>
 		</member>

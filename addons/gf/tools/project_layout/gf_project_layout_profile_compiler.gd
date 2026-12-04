@@ -11,7 +11,7 @@ extends RefCounted
 ## [br]
 ## @api private
 ## [br]
-const _BOUNDED_JSON_OBJECT_READER_SCRIPT = preload("res://addons/gf/kernel/core/gf_bounded_json_object_reader.gd")
+const _JSON_READER_SCRIPT = preload("res://addons/gf/kernel/core/gf_json_document_reader.gd")
 
 ## 提供 profile 编译资源边界的 analysis contract 脚本。
 ## [br]
@@ -930,7 +930,11 @@ func _fail_profile_compile_limit(result: Dictionary, _limit_name: String) -> voi
 ## [br]
 ## @api private
 func _load_contract() -> Dictionary:
-	var read_result: Dictionary = _BOUNDED_JSON_OBJECT_READER_SCRIPT.read_object_with_content_sha256(_CONTRACT_PATH)
+	var read_result: Dictionary = _JSON_READER_SCRIPT.read_file(
+		_CONTRACT_PATH,
+		_JSON_READER_SCRIPT.Root.OBJECT,
+		{ "include_content_sha256": true }
+	)
 	if not _get_bool(read_result, "ok"):
 		return _contract_read_failure_result(read_result)
 	var contract_digest: String = _get_string(read_result, "content_sha256")

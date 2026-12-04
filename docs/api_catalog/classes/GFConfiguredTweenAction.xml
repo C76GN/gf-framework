@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfiguredTweenAction" path="addons/gf/extensions/action_queue/actions/gf_configured_tween_action.gd" module="extensions/action_queue" extends="GFVisualAction" classDigest="236fcfe7f3810691b1c41c395ef8963ce12da9a93559c36d93890be7867cf197">
+<class name="GFConfiguredTweenAction" path="addons/gf/extensions/action_queue/actions/gf_configured_tween_action.gd" module="extensions/action_queue" extends="GFVisualAction" classDigest="27f769ec16dda861c923efc4a458adac0ad4a91d344fca45e5900af96b9ed12e">
 	<description>GFConfiguredTweenAction: 配置驱动的 Tween 动作，支持可选冻结时间轴与属性替换。</description>
 	<tags>
 		<tag name="api">public</tag>
@@ -57,12 +57,11 @@
 	</properties>
 	<methods>
 		<member kind="method" name="execute">
-			<signature>func execute() -&gt; Variant:</signature>
+			<signature>func execute() -&gt; GFActionExecution:</signature>
 			<description>开始新执行；先结束旧会话，再按当前配置捕获新会话。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="return">需要等待时返回内部完成 Signal；拒绝、重入失权或瞬时执行时返回 null。</tag>
-				<tag name="schema">return: Variant，内部完成 Signal 或 null。</tag>
+				<tag name="return">本次执行的独立句柄，启动失败时包含明确原因。</tag>
 				<tag name="since">3.6.0</tag>
 			</tags>
 		</member>

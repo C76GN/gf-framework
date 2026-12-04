@@ -28,16 +28,18 @@ extends Resource
 
 # --- 公共方法 ---
 
-## 检查分支是否至少包含一个有效动作步骤。
+## 检查分支是否非空，且每一步都有动作标识。
 ## [br]
 ## @api public
+## [br]
+## @since unreleased
 ## [br]
 ## @return 有效返回 true。
 func is_valid_branch() -> bool:
 	for step: GFInputSequenceStep in steps:
-		if step != null and step.action_id != &"":
-			return true
-	return false
+		if step == null or step.action_id == &"":
+			return false
+	return not steps.is_empty()
 
 
 ## 创建当前分支的深拷贝。

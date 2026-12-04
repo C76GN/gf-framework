@@ -5,19 +5,19 @@
 ## 范围
 
 - 源码根目录：`addons/gf`
-- 公开类：`968`
+- 公开类：`974`
 - 公开 AutoLoad：`1`
-- 公开成员：`13464`
-- 公开方法：`8502`
+- 公开成员：`13504`
+- 公开方法：`8548`
 - AutoLoad 公开方法：`65`
 
 ## 模块
 
 | 模块 | 类 | AutoLoad | 成员 | 方法 | 页面 |
 |---|---:|---:|---:|---:|---|
-| Kernel | 79 | 1 | 1226 | 909 | [kernel.md](kernel.md) |
-| Standard | 518 | 0 | 7932 | 5122 | [standard.md](standard.md) |
-| Action Queue | 30 | 0 | 313 | 192 | [extensions-action-queue.md](extensions-action-queue.md) |
+| Kernel | 80 | 1 | 1229 | 916 | [kernel.md](kernel.md) |
+| Standard | 520 | 0 | 7951 | 5143 | [standard.md](standard.md) |
+| Action Queue | 33 | 0 | 337 | 207 | [extensions-action-queue.md](extensions-action-queue.md) |
 | Asset Metadata | 4 | 0 | 33 | 24 | [extensions-asset-metadata.md](extensions-asset-metadata.md) |
 | Behavior Tree | 23 | 0 | 101 | 77 | [extensions-behavior-tree.md](extensions-behavior-tree.md) |
 | Camera | 8 | 0 | 138 | 46 | [extensions-camera.md](extensions-camera.md) |
@@ -28,11 +28,11 @@
 | Decision | 8 | 0 | 111 | 62 | [extensions-decision.md](extensions-decision.md) |
 | Dialogue | 5 | 0 | 75 | 36 | [extensions-dialogue.md](extensions-dialogue.md) |
 | Domain | 23 | 0 | 368 | 243 | [extensions-domain.md](extensions-domain.md) |
-| Feedback | 8 | 0 | 141 | 65 | [extensions-feedback.md](extensions-feedback.md) |
+| Feedback | 8 | 0 | 131 | 65 | [extensions-feedback.md](extensions-feedback.md) |
 | Flow | 9 | 0 | 129 | 79 | [extensions-flow.md](extensions-flow.md) |
 | Interaction | 6 | 0 | 82 | 29 | [extensions-interaction.md](extensions-interaction.md) |
 | Extensions / Layered Sprite | 4 | 0 | 46 | 21 | [extensions-layered-sprite.md](extensions-layered-sprite.md) |
-| Network | 41 | 0 | 641 | 352 | [extensions-network.md](extensions-network.md) |
+| Network | 41 | 0 | 645 | 355 | [extensions-network.md](extensions-network.md) |
 | Physics | 4 | 0 | 50 | 23 | [extensions-physics.md](extensions-physics.md) |
 | Save | 61 | 0 | 751 | 503 | [extensions-save.md](extensions-save.md) |
 | Turn Based | 5 | 0 | 50 | 25 | [extensions-turn-based.md](extensions-turn-based.md) |

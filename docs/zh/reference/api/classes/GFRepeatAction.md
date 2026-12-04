@@ -15,30 +15,15 @@
 
 | 类型 | 名称 | 签名 |
 |---|---|---|
-| 信号 | [`repeat_completed`](#member-gfrepeataction-signals-repeat_completed) | `signal repeat_completed` |
 | 常量 | [`DEFAULT_MAX_IMMEDIATE_ITERATIONS_PER_FRAME`](#member-gfrepeataction-constants-default_max_immediate_iterations_per_frame) | `const DEFAULT_MAX_IMMEDIATE_ITERATIONS_PER_FRAME: int = 256` |
 | 属性 | [`action_factory`](#member-gfrepeataction-properties-action_factory) | `var action_factory: Callable` |
 | 属性 | [`repeat_count`](#member-gfrepeataction-properties-repeat_count) | `var repeat_count: int = 1` |
 | 属性 | [`max_immediate_iterations_per_frame`](#member-gfrepeataction-properties-max_immediate_iterations_per_frame) | `var max_immediate_iterations_per_frame: int = DEFAULT_MAX_IMMEDIATE_ITERATIONS_PER_FRAME` |
-| 方法 | [`execute`](#member-gfrepeataction-methods-execute) | `func execute() -> Variant:` |
+| 方法 | [`execute`](#member-gfrepeataction-methods-execute) | `func execute() -> GFActionExecution:` |
 | 方法 | [`cancel`](#member-gfrepeataction-methods-cancel) | `func cancel() -> void:` |
 | 方法 | [`pause`](#member-gfrepeataction-methods-pause) | `func pause() -> void:` |
 | 方法 | [`resume`](#member-gfrepeataction-methods-resume) | `func resume() -> void:` |
 | 方法 | [`finish`](#member-gfrepeataction-methods-finish) | `func finish() -> void:` |
-
-## 信号
-
-<a id="member-gfrepeataction-signals-repeat_completed"></a>
-
-### `repeat_completed`
-
-- API：`public`
-
-```gdscript
-signal repeat_completed
-```
-
-重复流程结束时发出。
 
 ## 常量
 
@@ -47,12 +32,13 @@ signal repeat_completed
 ### `DEFAULT_MAX_IMMEDIATE_ITERATIONS_PER_FRAME`
 
 - API：`public`
+- 首次版本：`11.0.0`
 
 ```gdscript
 const DEFAULT_MAX_IMMEDIATE_ITERATIONS_PER_FRAME: int = 256
 ```
 
-单帧最多连续执行的瞬时重复次数，避免无限重复的瞬时动作锁住主线程。
+连续即时迭代的默认单帧预算。
 
 ## 属性
 
@@ -99,63 +85,64 @@ var max_immediate_iterations_per_frame: int = DEFAULT_MAX_IMMEDIATE_ITERATIONS_P
 ### `execute`
 
 - API：`public`
+- 首次版本：`unreleased`
 
 ```gdscript
-func execute() -> Variant:
+func execute() -> GFActionExecution:
 ```
 
-启动重复执行流程。
+启动本轮组合并返回其独立执行句柄。
 
-返回：action_factory 有效时返回 repeat_completed Signal；无效时返回 null。
-
-结构：
-
-- `return`: Variant，返回 repeat_completed Signal 或 null。
+返回：可查询的组合执行结果。
 
 <a id="member-gfrepeataction-methods-cancel"></a>
 
 ### `cancel`
 
 - API：`public`
+- 首次版本：`unreleased`
 
 ```gdscript
 func cancel() -> void:
 ```
 
-取消重复流程并取消当前动作。
+请求取消当前组合。
 
 <a id="member-gfrepeataction-methods-pause"></a>
 
 ### `pause`
 
 - API：`public`
+- 首次版本：`unreleased`
 
 ```gdscript
 func pause() -> void:
 ```
 
-暂停重复流程和当前动作。
+暂停当前组合。
 
 <a id="member-gfrepeataction-methods-resume"></a>
 
 ### `resume`
 
 - API：`public`
+- 首次版本：`unreleased`
 
 ```gdscript
 func resume() -> void:
 ```
 
-恢复重复流程和当前动作。
+恢复当前组合。
 
 <a id="member-gfrepeataction-methods-finish"></a>
 
 ### `finish`
 
 - API：`public`
+- 首次版本：`unreleased`
 
 ```gdscript
 func finish() -> void:
 ```
 
-立即完成重复流程并释放等待者。
+请求落实有限终点当前组合。

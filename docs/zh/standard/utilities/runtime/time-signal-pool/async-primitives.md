@@ -9,12 +9,12 @@
 - `GFCancellationSource` 持有取消权，可由用户操作、上游 token、节点离树或超时触发；它位于 Kernel，可被生命周期、编辑器任务和标准层工具复用。状态变更和连接入口只允许在主线程调用，`cancel_when_node_exits()` 只接受当前已入树节点，`dispose()` 是不可逆终态。
 - `GFCancellationToken` 只读暴露 `is_cancel_requested()`、原因、metadata、取消时间和 `cancel_requested` 信号。
 - `GFTimeoutController` 把可复用超时计划建模为取消 token，可 `start_seconds()`、`stop()` 或 `reset()`。
-- `GFAsyncCompletion` 把主线程回调流程收敛到 succeeded、failed 或 cancelled 一次性终态；状态访问、终态提交和取消 token 绑定都属于主线程契约，等待它时使用 `GFAsyncWaitUtility.wait_completion_async()`。
+- `GFAsyncCompletion` 在主线程提交一次成功、失败或取消。状态查询和取消 token 绑定也在主线程执行。使用 `GFAsyncWaitUtility.wait_completion_async()` 等待结果，使用 `get_completed_ticks_usec()` 判断是否按时完成。该时刻在通知监听者前记录。
 - `GFAsyncWaitUtility` 以字典结果等待 Godot Signal、帧、延迟、条件或值变化，并支持超时、取消 token、保护节点和 payload 捕获。未提交或显式传入 `null` 时不启用 guard；非空 guard 必须仍然有效且位于场景树内。guard 在等待开始前已经释放、等待期间释放或离树时返回 `status = invalid`、`reason = guard_exited`；帧、延迟、条件和值变化等待只跨帧记录实例 ID，Signal 等待则监听 guard 离树。帧、延迟、条件和值变化等轮询等待的检查顺序保持为场景树、取消 token、guard、超时，已发生的取消会优先保留 token 的 reason 与 metadata。Signal 等待会保留已经完成的目标 Signal；在提交 target/guard invalid、timeout 或其他非 completed 终态前则重新仲裁 token，若 token 已请求取消便返回 `cancelled` 并保留其 reason 与 metadata。未实际取消的 token 不会覆盖 `should_continue_false` 或 `should_continue_invalid` 原因。
 - `GFAsyncChannel` 提供主线程内多逻辑生产者、单消费者的有界事件通道，可写入、异步读取、关闭和导出调试快照；`read_async()` 和 `wait_to_read_async()` 会透传等待器的生命周期结果。
 - `GFAsyncProgress` 统一 0 到 1 的进度值、消息和 metadata，并可按数值变化或时间间隔节流。
 - `GFAsyncProgressAggregator` 把多个带权重的子任务进度聚合成一个总进度，并复用 `GFAsyncProgress` 的节流信号。
-- `GFAsyncFlowTools` 在这些原语之上提供 `retry_async()`、`each_async()`、`fold_async()`、`wait_all_completions_async()` 和 `wait_any_completion_async()`，返回普通结果字典，不引入新的 Promise 类型；completion 组合输入有显式规模预算，内部通知通道按输入规模定容。需要 HTTP、手动条目或 all-settled 报告时，`GFAsyncBatch.watch_completion()` 可复用 ALL / ANY / EACH 批处理策略。
+- `GFAsyncFlowTools` 在这些原语之上提供 `retry_async()`、`each_async()`、`fold_async()`、`wait_all_completions_async()` 和 `wait_any_completion_async()`，返回普通结果字典，不引入新的 Promise 类型；completion 组合输入有显式规模预算，内部通知通道按输入规模定容。需要 HTTP、手动条目或 all-settled 报告时，`GFAsyncBatch.from_inputs()` 可使用 ALL / ANY / EACH 批处理策略。
 - `GFMainThreadDispatchQueue` 把后台线程、资源加载或外部回调的最终应用逻辑排回显式派发点，并提供有界 ingress、owner 失效跳过、取消和派发预算。
 - `GFDeferredMutationQueue` 有界收集延迟变更，并在主线程的显式 `playback()` 点按 phase、sort key 和记录顺序稳定应用。
 - `GFQuietWindowCoalescer` 按 key 收集连发消息，在静默窗口、最大窗口或数量上限到达时关闭有界批次；消息合并语义由项目回调提供。
@@ -159,12 +159,11 @@ var combined := await GFAsyncFlowTools.wait_all_completions_async({
 需要等待多个已经由回调或系统包装成 `GFAsyncCompletion` 的流程，并且还要混合 HTTP 响应、手动条目或 all-settled 明细时，使用 `GFAsyncBatch` 聚合终态：
 
 ```gdscript
-var batch := GFAsyncBatch.new()
-batch.completion_policy = GFAsyncBatch.CompletionPolicy.EACH
-batch.watch_completion(profile_completion, &"profile")
-batch.watch_completion(inventory_completion, &"inventory")
-
-var report := await GFAsyncWaitUtility.await_signal_payload(batch.settled)
+var batch := GFAsyncBatch.from_inputs({
+	&"profile": profile_completion,
+	&"inventory": inventory_completion,
+}, GFAsyncBatch.CompletionPolicy.EACH)
+var report := await batch.wait()
 ```
 
 后台任务完成后需要回到主线程应用结果时，可以把应用回调交给派发队列，再由系统或工具的 `tick()` 显式派发：

@@ -92,9 +92,13 @@ func bind_target(target: Object, _inputs: Dictionary) -> GFUIMotionBinding:
 	if not created is GFConfiguredTweenAction:
 		return null
 	var action: GFConfiguredTweenAction = created
+	var running: Array[GFActionExecution] = []
 	var sample: Callable = func(weight: float) -> void:
 		if not action.can_control_playback():
-			var _completion: Variant = action.execute()
+			var execution: GFActionExecution = action.execute()
+			running.assign([execution])
+			if execution.is_failed() or execution.is_cancelled():
+				return
 		var _positioned: bool = action.seek(
 			clampf(
 				weight,
@@ -109,4 +113,5 @@ func bind_target(target: Object, _inputs: Dictionary) -> GFUIMotionBinding:
 			action.stop_at_current_pose()
 		else:
 			action.finish()
+		running.clear()
 	return GFUIMotionBinding.new(sample, release)

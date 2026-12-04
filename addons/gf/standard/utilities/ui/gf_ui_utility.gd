@@ -149,6 +149,11 @@ enum AsyncPanelLoadStatus {
 ## @api private
 const _INSTANCE_GUARD: Script = preload("res://addons/gf/kernel/core/gf_instance_guard.gd")
 
+## 与表现层共享的页面绑定登记。
+## [br]
+## @api private
+const _PRESENTATION_USERS = preload("res://addons/gf/standard/utilities/ui/gf_ui_presentation_users.gd")
+
 ## HUD 逻辑层默认使用的 CanvasLayer.layer 值。
 ## [br]
 ## @api private
@@ -325,7 +330,7 @@ func dispose() -> void:
 	_is_active = false
 	_cancel_all_pending_async_panel_requests()
 	for presentation: _Presentation in _presentations.values():
-		_release_presentation(presentation)
+		_release_presentation(presentation, true)
 	for canvas: CanvasLayer in _layer_roots.values():
 		if is_instance_valid(canvas):
 			_detach_node_from_tree(canvas)
@@ -545,7 +550,7 @@ func push_panel_async(
 ## [br]
 ## @param layer: 目标层级。
 ## [br]
-## @param options: 面板策略，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。
+## @param options: 面板策略，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。
 ## [br]
 ## @param config_callback: 实例化后、入栈前的可选配置回调。
 ## [br]
@@ -553,7 +558,7 @@ func push_panel_async(
 ## [br]
 ## @return: 已接受请求的类型化句柄；同步回退可能返回已完成句柄，路径无效时返回 null。
 ## [br]
-## @schema options: Dictionary，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
+## @schema options: Dictionary，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
 func push_panel_async_with_options(
 	path: String,
 	layer: int = Layer.POPUP,
@@ -719,13 +724,13 @@ func push_panel(
 ## [br]
 ## @param layer: 目标层级。
 ## [br]
-## @param options: 面板策略，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。
+## @param options: 面板策略，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。
 ## [br]
 ## @param config_callback: 实例化后、入栈前的可选配置回调。
 ## [br]
 ## @return 成功时返回面板实例，失败时返回 `null`。
 ## [br]
-## @schema options: Dictionary，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
+## @schema options: Dictionary，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
 func push_panel_with_options(
 	path: String,
 	layer: int = Layer.POPUP,
@@ -776,13 +781,13 @@ func replace_layer(
 ## [br]
 ## @param layer: 目标层级。
 ## [br]
-## @param options: 面板策略，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。
+## @param options: 面板策略，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。
 ## [br]
 ## @param config_callback: 实例化后、入栈前的可选配置回调。
 ## [br]
 ## @return 成功时返回面板实例，失败时返回 `null`。
 ## [br]
-## @schema options: Dictionary，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
+## @schema options: Dictionary，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
 func replace_layer_with_options(
 	path: String,
 	layer: int = Layer.POPUP,
@@ -838,7 +843,7 @@ func replace_layer_async(
 ## [br]
 ## @param layer: 目标层级。
 ## [br]
-## @param options: 面板策略，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。
+## @param options: 面板策略，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。
 ## [br]
 ## @param config_callback: 实例化后、入栈前的可选配置回调。
 ## [br]
@@ -846,7 +851,7 @@ func replace_layer_async(
 ## [br]
 ## @return: 已接受请求的类型化句柄；同步回退可能返回已完成句柄，路径无效时返回 null。
 ## [br]
-## @schema options: Dictionary，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
+## @schema options: Dictionary，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
 func replace_layer_async_with_options(
 	path: String,
 	layer: int = Layer.POPUP,
@@ -997,11 +1002,11 @@ func push_panel_instance(
 ## [br]
 ## @param layer: 目标层级。
 ## [br]
-## @param options: 面板策略，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。
+## @param options: 面板策略，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。
 ## [br]
 ## @param config_callback: 入栈前的可选配置回调。
 ## [br]
-## @schema options: Dictionary，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
+## @schema options: Dictionary，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
 func push_panel_instance_with_options(
 	panel_instance: Node,
 	layer: int = Layer.POPUP,
@@ -1054,11 +1059,11 @@ func replace_layer_instance(
 ## [br]
 ## @param layer: 目标层级。
 ## [br]
-## @param options: 面板策略，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。
+## @param options: 面板策略，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。
 ## [br]
 ## @param config_callback: 入栈前的可选配置回调。
 ## [br]
-## @schema options: Dictionary，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
+## @schema options: Dictionary，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
 func replace_layer_instance_with_options(
 	panel_instance: Node,
 	layer: int = Layer.POPUP,
@@ -1096,13 +1101,30 @@ func pop_panel(layer: int = Layer.POPUP, do_free: bool = true) -> void:
 
 	var top_panel: Node = _get_valid_panel_from_variant(stack.pop_back())
 	if top_panel != null:
-		_remove_panel_presentation(top_panel, do_free)
+		_remove_panel_presentation(
+			top_panel,
+			do_free,
+			layer
+		)
 	_sync_layer_visibility(layer)
 	if top_panel != null:
-		_handle_panel_closed(top_panel)
-		panel_closed.emit(top_panel, layer)
+		_handle_panel_closed(top_panel, layer)
 
 	_emit_navigation_changed(layer)
+
+
+## 登记本次表现对页面的使用。逻辑导航可以继续，物理退场等待所有绑定归还。
+## 页面退出逻辑栈后屏蔽输入，仍按原有处理模式运行绑定到页面的 Tween 和帧回调。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param panel: 表现读取或写入的页面，包括它的子节点。
+## [br]
+## @param released: 该绑定停止使用页面并完成清理时结算的句柄。
+static func retain_panel_for_presentation(panel: Control, released: GFAsyncCompletion) -> void:
+	_PRESENTATION_USERS.retain(panel, released)
 
 
 ## 在当前层执行同步导航，把仍在树内的旧页、新页和一次性释放回调交给表现层。
@@ -1135,11 +1157,7 @@ func navigate_with_presentation(
 	if outgoing != null:
 		if _presentations.has(outgoing.get_instance_id()):
 			return ERR_BUSY
-		hold = _Presentation.new()
-		hold._panel = weakref(outgoing)
-		hold._layer = layer
-		hold._id = outgoing.get_instance_id()
-		_presentations[hold._id] = hold
+		hold = _hold_presentation(outgoing, layer)
 	var result: Variant = navigate.call()
 	var incoming: Node = get_top_panel(layer)
 	var failed: bool = result is bool and not result
@@ -1348,9 +1366,9 @@ func get_layer_root(layer: int) -> CanvasLayer:
 ## [br]
 ## @param panel: 面板实例。
 ## [br]
-## @param options: 面板策略，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。
+## @param options: 面板策略，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close、metadata。
 ## [br]
-## @schema options: Dictionary，支持 mode、modal、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
+## @schema options: Dictionary，支持 mode、hide_under、dismiss_on_cancel、focus_on_open、restore_focus_on_close 和 metadata。
 func set_panel_options(panel: Node, options: Dictionary) -> void:
 	if not is_instance_valid(panel):
 		return
@@ -1616,17 +1634,30 @@ func _clear_layer_without_invalidating_requests(layer: int, async_request_key: S
 			break
 		var panel: Node = _get_valid_panel_from_variant(stack.pop_back())
 		if panel != null:
-			_remove_panel_presentation(panel, true)
-			_handle_panel_closed(panel)
-			panel_closed.emit(panel, layer)
+			_remove_panel_presentation(
+				panel,
+				true,
+				layer
+			)
+			_handle_panel_closed(panel, layer)
 	_emit_navigation_changed(layer)
 
 
 ## 已交接的面板只退出逻辑栈，普通关闭仍立即移出场景树。
 ## [br]
 ## @api private
-func _remove_panel_presentation(panel: Node, do_free: bool) -> void:
+func _remove_panel_presentation(
+	panel: Node,
+	do_free: bool,
+	layer: int
+) -> void:
 	var hold: _Presentation = _presentations.get(panel.get_instance_id())
+	var release_after_removal: bool = hold == null and _PRESENTATION_USERS.has_users(panel)
+	if release_after_removal:
+		hold = _hold_presentation(
+			panel as Control,
+			layer
+		)
 	if hold == null:
 		_detach_node_from_tree(panel)
 		if do_free:
@@ -1635,16 +1666,40 @@ func _remove_panel_presentation(panel: Node, do_free: bool) -> void:
 	hold._removed = true
 	hold._free_on_release = do_free
 	hold._disable_input(panel as Control)
+	if release_after_removal:
+		_release_presentation(hold)
+
+
+## 登记当前导航对旧页的物理退场责任。
+## [br]
+## @api private
+func _hold_presentation(panel: Control, layer: int) -> _Presentation:
+	var hold: _Presentation = _Presentation.new()
+	hold._panel = weakref(panel)
+	hold._layer = layer
+	hold._id = panel.get_instance_id()
+	_presentations[hold._id] = hold
+	return hold
 
 
 ## 精确释放一次表现交接，恢复留在历史中的面板或完成推迟的移除。
 ## [br]
 ## @api private
-func _release_presentation(hold: _Presentation) -> void:
+func _release_presentation(hold: _Presentation, host_closing: bool = false) -> void:
 	if _presentations.get(hold._id) != hold:
 		return
-	var _removed: bool = _presentations.erase(hold._id)
 	var panel: Control = _get_live_control_from_ref(hold._panel)
+	if (
+		hold._removed
+		and panel != null
+		and not host_closing
+		and _PRESENTATION_USERS.defer_release(
+			panel,
+			_release_presentation.bind(hold)
+		)
+	):
+		return
+	var _removed: bool = _presentations.erase(hold._id)
 	if not is_instance_valid(panel):
 		hold._restore_input()
 		return
@@ -2271,11 +2326,13 @@ func _add_panel_instance(
 		return false
 	var previous_parent: Node = panel.get_parent()
 	var must_detach: bool = previous_parent != null and previous_parent != canvas
+	if must_detach and _PRESENTATION_USERS.has_users(panel):
+		return false
 	if reopening or must_detach:
 		if reopening:
-			# 先结束旧的物理退场，旧回调随该次打开身份失效。
-			_release_presentation(hold)
-		else:
+			var _removed: bool = _presentations.erase(hold._id)
+			hold._restore_input()
+		if must_detach:
 			previous_parent.remove_child(panel)
 		if (
 			not _is_panel_request_active(async_request_key)
@@ -2304,12 +2361,13 @@ func _add_panel_instance(
 	_next_panel_open_serial += 1
 	_panel_open_serials[panel.get_instance_id()] = open_serial
 	_panel_options[panel.get_instance_id()] = normalized_options
-	if previous_focus != null:
-		_previous_focus_by_panel_id[panel.get_instance_id()] = previous_focus
-	var _tree_exited_connected: Error = panel.tree_exited.connect(
-		_on_panel_tree_exited.bind(panel, layer),
-		CONNECT_ONE_SHOT as Object.ConnectFlags
-	) as Error
+	_previous_focus_by_panel_id[panel.get_instance_id()] = previous_focus
+	var on_exit: Callable = _on_panel_tree_exited.bind(panel, layer)
+	if not panel.tree_exited.is_connected(on_exit):
+		var _connected: int = panel.tree_exited.connect(
+			on_exit,
+			CONNECT_ONE_SHOT as Object.ConnectFlags
+		)
 	_sync_layer_visibility(layer)
 	if _get_valid_panel_from_variant(panel) == null or not _is_panel_open_current(
 		panel,
@@ -2317,7 +2375,24 @@ func _add_panel_instance(
 		open_serial
 	):
 		return false
-	_apply_open_focus_policy(panel, normalized_options)
+	if GFVariantData.get_option_bool(
+		normalized_options,
+		"focus_on_open",
+		false
+	):
+		if (
+			reopening
+			and hold._input != null
+			and hold._input._applying_input > 0
+		):
+			hold._input._focus_after_restore = _focus_first_control_in_branch.bind(
+				panel,
+				panel,
+				layer,
+				open_serial
+			)
+		else:
+			var _focused: bool = _focus_first_control(panel)
 	if _get_valid_panel_from_variant(panel) == null or not _is_panel_open_current(
 		panel,
 		layer,
@@ -2383,8 +2458,7 @@ func _prune_layer_stack(layer: int) -> void:
 	if removed_any:
 		_sync_layer_visibility(layer)
 	for panel: Node in queued_panels:
-		_handle_panel_closed(panel)
-		panel_closed.emit(panel, layer)
+		_handle_panel_closed(panel, layer)
 
 
 ## 检查面板实例是否已经出现在任一逻辑层栈中。
@@ -2486,15 +2560,10 @@ func _count_modals_in_layer(layer: int) -> int:
 ## [br]
 ## @api private
 func _normalize_panel_options(options: Dictionary, layer: int) -> Dictionary:
-	var is_modal: bool = GFVariantData.get_option_bool(
-		options,
-		"modal",
-		false
-	)
 	var mode: int = GFVariantData.get_option_int(
 		options,
 		"mode",
-		PanelMode.MODAL if is_modal else PanelMode.NORMAL
+		PanelMode.NORMAL
 	)
 	mode = clampi(
 		mode,
@@ -2543,45 +2612,29 @@ func _capture_previous_focus(options: Dictionary, viewport: Viewport) -> WeakRef
 	return weakref(focused) if focused != null else null
 
 
-## 选项启用 focus_on_open 时尝试聚焦面板内第一个可聚焦控件。
+## 关闭仍属于本次退栈的面板。先撤销身份，再恢复焦点，避免覆盖重入打开时的新选项。
 ## [br]
 ## @api private
-func _apply_open_focus_policy(panel: Node, options: Dictionary) -> void:
-	if GFVariantData.get_option_bool(
-		options,
-		"focus_on_open",
-		false
-	):
-		var _focused: bool = _focus_first_control(panel)
-
-
-## 清除面板打开身份和选项，并按策略恢复之前的焦点控件。
-## [br]
-## @api private
-func _handle_panel_closed(panel: Node) -> void:
+func _handle_panel_closed(panel: Node, layer: int) -> void:
+	if not is_instance_valid(panel) or _is_panel_in_any_stack(panel):
+		return
 	var panel_id: int = panel.get_instance_id()
-	var _serial_erased: bool = _panel_open_serials.erase(panel_id)
+	if not _panel_open_serials.erase(panel_id):
+		return
 	var options: Dictionary = _get_panel_options_for_id(panel_id)
+	var previous_ref: WeakRef = _get_weak_ref(_previous_focus_by_panel_id.get(panel_id))
+	var _options_erased: bool = _panel_options.erase(panel_id)
+	var _focus_erased: bool = _previous_focus_by_panel_id.erase(panel_id)
 	if GFVariantData.get_option_bool(
 		options,
 		"restore_focus_on_close",
 		false
-	):
-		_restore_previous_focus(panel_id)
-	var _options_erased: bool = _panel_options.erase(panel_id)
-	var _focus_erased: bool = _previous_focus_by_panel_id.erase(panel_id)
-
-
-## 从指定面板记录解析前序控件；控件仍在场景树中时调用 grab_focus。
-## [br]
-## @api private
-func _restore_previous_focus(panel_id: int) -> void:
-	var previous_ref: WeakRef = _get_weak_ref(GFVariantData.get_option_value(_previous_focus_by_panel_id, panel_id))
-	if previous_ref == null:
-		return
-	var previous: Control = _get_live_control_from_ref(previous_ref)
-	if _can_focus_control(previous):
-		previous.grab_focus()
+	) and previous_ref != null:
+		var previous: Control = _get_live_control_from_ref(previous_ref)
+		if _can_focus_control(previous):
+			previous.grab_focus()
+	if is_instance_valid(panel) and not _panel_open_serials.has(panel_id):
+		panel_closed.emit(panel, layer)
 
 
 ## 在仍打开的面板子树中按节点遍历顺序寻找并聚焦第一个可聚焦控件。
@@ -2951,14 +3004,13 @@ func _on_panel_tree_exited(panel: Node, layer: int) -> void:
 
 	stack.erase(panel)
 	_sync_layer_visibility(layer)
-	_handle_panel_closed(panel)
-	panel_closed.emit(panel, layer)
+	_handle_panel_closed(panel, layer)
 	_emit_navigation_changed(layer)
 
 
 # --- 内部类 ---
 
-## 保存一个同步导航的物理面板及其原始输入策略。
+## 保存一次导航的退场身份、物理页面及其释放策略。
 ## [br]
 ## @api private
 class _Presentation extends RefCounted:
@@ -2991,17 +3043,77 @@ class _Presentation extends RefCounted:
 	## @api private
 	var _free_on_release: bool = false
 
-	## 已临时屏蔽旧页输入。
+	## 本页仍在使用的输入覆盖；重入导航可延续同一份原始配置。
 	## [br]
 	## @api private
-	var _disabled: bool = false
+	var _input: _PanelInput
 
-	## 只记录需要临时改写的根节点或显式覆盖继承策略的后代，不延长节点寿命。
+
+	# --- 私有/辅助方法 ---
+
+	## 输入按物理页面共享，实际退场仍按本次导航身份判定。
+	## [br]
+	## @api private
+	func _disable_input(panel: Control) -> void:
+		_input = _PanelInput._for_panel(panel)
+		_input._set_owner(get_instance_id())
+
+
+	## 只有当前持有者可以归还页面的交互权。
+	## [br]
+	## @api private
+	func _restore_input() -> void:
+		if _input != null and _input._owner_id == get_instance_id():
+			_input._set_owner(0)
+
+
+## 在输入设置和恢复的同步回调之间保留同一页面的原始输入配置。
+## [br]
+## @api private
+class _PanelInput extends RefCounted:
+
+
+	# --- 常量 ---
+
+	## 仅在页面仍被屏蔽或输入属性尚未恢复时保存控制对象。
+	## [br]
+	## @api private
+	const _PANEL_INPUT: StringName = &"_gf_ui_presentation_input"
+
+
+	# --- 私有变量 ---
+
+	## 应用这组覆盖的实际页面。
+	## [br]
+	## @api private
+	var _panel: WeakRef
+
+	## 当前应屏蔽输入的导航身份。零表示页面请求恢复交互。
+	## [br]
+	## @api private
+	var _owner_id: int = 0
+
+	## 应用设置期间如有新的归属请求，须在原生设置返回后再核对当前子树。
+	## [br]
+	## @api private
+	var _needs_sync: bool = false
+
+	## 按节点保存实际改写的输入开关，节点离开旧页时即可归还。
 	## [br]
 	## @api private
 	var _input_overrides: Dictionary[int, Dictionary] = {}
 
-	## 仅在退场期间监听新入树的子控件。
+	## 焦点变化可以同步触发导航，在当前设置操作返回后归还输入。
+	## [br]
+	## @api private
+	var _applying_input: int = 0
+
+	## 焦点退出回调重新打开旧页时，在其输入策略恢复后执行新一轮聚焦。
+	## [br]
+	## @api private
+	var _focus_after_restore: Callable
+
+	## 仅在页面保留期间监听节点进出。
 	## [br]
 	## @api private
 	var _tree: SceneTree
@@ -3009,75 +3121,333 @@ class _Presentation extends RefCounted:
 
 	# --- 私有/辅助方法 ---
 
-	## 在路由捕获前序焦点后将旧页切为只显示。
+	## 从页面取得正在应用或恢复的覆盖，避免把上一轮禁用值当成项目原值。
 	## [br]
 	## @api private
-	func _disable_input(panel: Control) -> void:
-		if _disabled:
+	static func _for_panel(panel: Control) -> _PanelInput:
+		var state: _PanelInput
+		if panel.has_meta(_PANEL_INPUT):
+			state = panel.get_meta(_PANEL_INPUT)
+		if state == null or state._panel.get_ref() != panel:
+			state = _PanelInput.new()
+			state._panel = weakref(panel)
+			panel.set_meta(_PANEL_INPUT, state)
+		return state
+
+
+	## 记下最近的归属请求，即使同一导航在一次回调中归还后又重新接管。
+	## [br]
+	## @api private
+	func _set_owner(owner_id: int) -> void:
+		if _owner_id == owner_id:
 			return
-		_disabled = true
-		_tree = panel.get_tree()
-		var _connected: int = _tree.node_added.connect(_on_node_added)
-		_suspend_node(panel, true)
-		for node: Node in panel.find_children(
+		_owner_id = owner_id
+		_needs_sync = true
+		if owner_id != 0:
+			_focus_after_restore = Callable()
+		_sync_input()
+
+
+	## 属性设置可能同步导航。等该次写入返回后，按最新持有者决定是否继续屏蔽或恢复。
+	## [br]
+	## @api private
+	func _sync_input() -> void:
+		if _applying_input > 0:
+			return
+		_applying_input += 1
+		var panel: Control = _panel.get_ref()
+		while _needs_sync:
+			_needs_sync = false
+			if _owner_id == 0:
+				for id: int in _input_overrides.keys():
+					if _owner_id != 0:
+						break
+					_restore_node(id, true)
+				if _owner_id == 0:
+					_stop_watching()
+			elif is_instance_valid(panel) and panel.is_inside_tree():
+				_block_panel(panel)
+			else:
+				_set_owner(0)
+		_applying_input -= 1
+		if _owner_id == 0:
+			if is_instance_valid(panel) and panel.has_meta(_PANEL_INPUT):
+				if panel.get_meta(_PANEL_INPUT) == self:
+					panel.remove_meta(_PANEL_INPUT)
+			var focus: Callable = _focus_after_restore
+			_focus_after_restore = Callable()
+			if is_instance_valid(panel) and focus.is_valid():
+				var _focused: Variant = focus.call()
+
+
+	## 保持页面原有处理模式，使绑定的 Tween、动画和帧回调能够自然完成。
+	## [br]
+	## @api private
+	func _block_panel(panel: Control) -> void:
+		if _tree == null:
+			_tree = panel.get_tree()
+			var _added: int = _tree.node_added.connect(_on_node_added)
+			var _removed_node: int = _tree.node_removed.connect(_on_node_removed)
+		var descendants: Array[Node] = panel.find_children(
 			"*",
 			"",
 			true,
 			false
-		):
-			_suspend_node(node, false)
+		)
+		_suspend_node(panel)
+		for node: Node in descendants:
+			if _owner_id == 0 or not is_instance_valid(panel):
+				break
+			if is_instance_valid(node) and panel.is_ancestor_of(node):
+				_suspend_node(node)
 
 
-	## 显式启用输入的后代可覆盖父级限制，只为实际变化的属性保存原值。
+	## 保存启用的输入回调、GUI 路由及物理拾取。焦点退出可能同步重开页面。
 	## [br]
 	## @api private
-	func _suspend_node(node: Node, root: bool) -> void:
-		var saved: Dictionary = {}
-		var owns_process: bool = root or node.process_mode != Node.PROCESS_MODE_INHERIT
-		if owns_process and node.process_mode != Node.PROCESS_MODE_DISABLED:
-			saved[&"process_mode"] = node.process_mode
-			node.process_mode = Node.PROCESS_MODE_DISABLED
+	func _suspend_node(node: Node) -> void:
+		if not node.is_node_ready():
+			var callback: Callable = _on_descendant_ready.bind(node)
+			if not node.ready.is_connected(callback):
+				var _connected: int = node.ready.connect(callback, CONNECT_ONE_SHOT)
+			return
+		_applying_input += 1
+		var id: int = node.get_instance_id()
+		var saved: Dictionary = _input_overrides.get_or_add(id, {})
+		_override(
+			saved,
+			node.set_process_input,
+			node.is_processing_input(),
+			false
+		)
+		_override(
+			saved,
+			node.set_process_shortcut_input,
+			node.is_processing_shortcut_input(),
+			false
+		)
+		_override(
+			saved,
+			node.set_process_unhandled_input,
+			node.is_processing_unhandled_input(),
+			false
+		)
+		_override(
+			saved,
+			node.set_process_unhandled_key_input,
+			node.is_processing_unhandled_key_input(),
+			false
+		)
 		if node is Control:
 			var control: Control = node
-			if root or control.mouse_behavior_recursive == Control.MOUSE_BEHAVIOR_ENABLED:
-				saved[&"mouse_behavior_recursive"] = control.mouse_behavior_recursive
-				control.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
-			if root or control.focus_behavior_recursive == Control.FOCUS_BEHAVIOR_ENABLED:
-				saved[&"focus_behavior_recursive"] = control.focus_behavior_recursive
-				control.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
-		if not saved.is_empty():
-			_input_overrides[node.get_instance_id()] = saved
+			var boundary: bool = control == _panel.get_ref() or not control.get_parent() is Control
+			if boundary or control.mouse_behavior_recursive == Control.MOUSE_BEHAVIOR_ENABLED:
+				_override(
+					saved,
+					control.set_mouse_behavior_recursive,
+					control.mouse_behavior_recursive,
+					Control.MOUSE_BEHAVIOR_DISABLED
+				)
+			if node is BaseButton:
+				_override(
+					saved,
+					control.set_shortcut_context,
+					control.get_shortcut_context(),
+					control
+				)
+			if boundary or control.focus_behavior_recursive == Control.FOCUS_BEHAVIOR_ENABLED:
+				_override(
+					saved,
+					control.set_focus_behavior_recursive,
+					control.focus_behavior_recursive,
+					Control.FOCUS_BEHAVIOR_DISABLED
+				)
+		elif node is CollisionObject2D:
+			var shape: CollisionObject2D = node
+			_override(
+				saved,
+				shape.set_pickable,
+				shape.input_pickable,
+				false
+			)
+		elif node is CollisionObject3D:
+			var shape: CollisionObject3D = node
+			_override(
+				saved,
+				shape.set_ray_pickable,
+				shape.input_ray_pickable,
+				false
+			)
+		elif node is Window:
+			var window: Window = node
+			var close_window: Callable = _on_window_visibility_changed.bind(window)
+			if not window.visibility_changed.is_connected(close_window):
+				var _watching: int = window.visibility_changed.connect(close_window)
+			if not window.is_embedded():
+				_override(
+					saved,
+					window.set_disable_input,
+					window.gui_disable_input,
+					true
+				)
+				var restore_flags: Callable = _restore_window_flags.bind(id)
+				var changed_flags: Array[Window.Flags] = []
+				if saved.has(restore_flags):
+					changed_flags = saved[restore_flags]
+				for flag: Window.Flags in [Window.FLAG_NO_FOCUS, Window.FLAG_MOUSE_PASSTHROUGH]:
+					if window.get_flag(flag):
+						continue
+					if not changed_flags.has(flag):
+						changed_flags.append(flag)
+						saved[restore_flags] = changed_flags
+					window.set_flag(flag, true)
+			_on_window_visibility_changed(window)
+		if (
+			saved.is_empty()
+			and not node is Window
+			and is_same(
+				_input_overrides.get(id),
+				saved
+			)
+		):
+			var _empty: bool = _input_overrides.erase(id)
+		_applying_input -= 1
+		if _applying_input == 0:
+			_sync_input()
 
 
-	## 历史面板或保留的实例重新获得原来的输入策略。
+	## 状态恢复或子窗移出后，已排期的关闭不能影响新一轮交互。
 	## [br]
 	## @api private
-	func _restore_input() -> void:
-		if not _disabled:
+	func _close_inactive_window(id: int) -> void:
+		if (
+			_owner_id == 0
+			or not _input_overrides.has(id)
+			or not is_instance_id_valid(id)
+		):
 			return
-		_disabled = false
+		var window: Window = instance_from_id(id) as Window
+		if window != null and window.visible:
+			window.hide()
+
+
+	## 独立窗口在下一次引擎派发前关闭。在此期间阻止焦点与鼠标输入，并保存项目原值。
+	## [br]
+	## @api private
+	func _restore_window_flags(flags: Array[Window.Flags], id: int) -> void:
+		if is_instance_id_valid(id):
+			var window: Window = instance_from_id(id) as Window
+			for flag: Window.Flags in flags:
+				window.set_flag(flag, false)
+
+
+	## 保存项目完成 ready 后的实际策略，归还节点时恢复。
+	## [br]
+	## @api private
+	func _override(
+		saved: Dictionary,
+		setter: Callable,
+		original: Variant,
+		blocked: Variant
+	) -> void:
+		if _owner_id != 0 and original != blocked:
+			if not saved.has(setter):
+				saved[setter] = original
+			var _applied: Variant = setter.call(blocked)
+
+
+	## 归还一个节点自己的输入状态。
+	## [br]
+	## @api private
+	func _restore_node(id: int, releasing_panel: bool = false) -> void:
+		var saved: Dictionary = _input_overrides.get(id, {})
+		if not releasing_panel:
+			var _detached: bool = _input_overrides.erase(id)
+		if is_instance_id_valid(id):
+			var window: Window = instance_from_id(id) as Window
+			if window != null:
+				var close_window: Callable = _on_window_visibility_changed.bind(window)
+				if window.visibility_changed.is_connected(close_window):
+					window.visibility_changed.disconnect(close_window)
+		for setter: Callable in saved.keys():
+			if releasing_panel and _owner_id != 0:
+				return
+			if not saved.has(setter):
+				continue
+			var value: Variant = saved[setter]
+			var _restored_entry: bool = saved.erase(setter)
+			if setter.is_valid():
+				if typeof(value) == TYPE_OBJECT and not is_instance_valid(value):
+					value = null
+				var _restored: Variant = setter.call(value)
+		if releasing_panel and is_same(
+			_input_overrides.get(id),
+			saved
+		):
+			var _removed_node: bool = _input_overrides.erase(id)
+
+
+	## 全部输入设置归还后解除场景树监视。
+	## [br]
+	## @api private
+	func _stop_watching() -> void:
 		if is_instance_valid(_tree):
 			_tree.node_added.disconnect(_on_node_added)
+			_tree.node_removed.disconnect(_on_node_removed)
 		_tree = null
-		for id: int in _input_overrides:
-			if not is_instance_id_valid(id):
-				continue
-			var node: Object = instance_from_id(id)
-			var saved: Dictionary = _input_overrides[id]
-			for property: StringName in saved:
-				node.set(
-					property,
-					saved[property]
-				)
-		_input_overrides.clear()
 
 
 	# --- 信号处理函数 ---
 
-	## 处理交接后才创建、且在旧页内显式启用输入的控件。
+	## 在原生 popup() 读取完窗口 ID 后关闭；嵌入窗口可立即向宿主归还焦点。
+	## [br]
+	## @api private
+	func _on_window_visibility_changed(window: Window) -> void:
+		if not window.visible:
+			return
+		var id: int = window.get_instance_id()
+		if window.is_embedded():
+			_close_inactive_window(id)
+		else:
+			_close_inactive_window.call_deferred(id)
+
+
+	## 新入树的脚本在 ready 时可能自动启用输入回调。
 	## [br]
 	## @api private
 	func _on_node_added(node: Node) -> void:
 		var panel: Control = _panel.get_ref()
 		if is_instance_valid(panel) and panel.is_ancestor_of(node):
-			_suspend_node(node, false)
+			_suspend_node(node)
+
+
+	## 仅在节点仍归这次表现使用时重新屏蔽原生 ready 设置的输入开关。
+	## [br]
+	## @api private
+	func _on_descendant_ready(node: Node) -> void:
+		var panel: Control = _panel.get_ref()
+		if (
+			_owner_id != 0
+			and is_instance_valid(panel)
+			and (
+				node == panel
+				or panel.is_ancestor_of(node)
+			)
+		):
+			_suspend_node(node)
+
+
+	## 子节点重挂到新页面时随即恢复自身的输入。
+	## [br]
+	## @api private
+	func _on_node_removed(node: Node) -> void:
+		var callback: Callable = _on_descendant_ready.bind(node)
+		if node.ready.is_connected(callback):
+			node.ready.disconnect(callback)
+		var id: int = node.get_instance_id()
+		if _input_overrides.has(id):
+			_applying_input += 1
+			_restore_node(id)
+			_applying_input -= 1
+			if _applying_input == 0:
+				_sync_input()

@@ -134,9 +134,14 @@ func append_to_tween(
 	target: Object,
 	duration_scale: float = 1.0
 ) -> Variant:
+	if tween == null:
+		return null
+	var validation_error: String = get_property_validation_error(target)
+	if not validation_error.is_empty():
+		push_warning("[GFTweenActionStep][tween_action_step.invalid_tween_step] Skipped an invalid Tween step: %s." % validation_error)
+		return null
 	return _append_validated(
 		tween,
-		target,
 		duration_scale,
 		target,
 		property_name
@@ -150,18 +155,30 @@ func append_to_tween(
 ## @since 3.17.0
 ## [br]
 ## @param target: 目标对象。
-func apply_instant(target: Object) -> void:
+## [br]
+## @param can_write: 可选的无参数条件，在读取项目属性后、写入终值前复核本次执行的写权限。
+## [br]
+## @return 是否写入了该步骤的终值。
+func apply_instant(target: Object, can_write: Callable = Callable()) -> bool:
 	var validation_error: String = get_property_validation_error(target)
 	if not validation_error.is_empty():
 		push_warning("[GFTweenActionStep][tween_action_step.invalid_immediate_step] Skipped an invalid immediate step: %s." % validation_error)
-		return
-	if as_relative:
-		target.set_indexed(
-			property_name,
-			_resolve_relative_value(target)
+		return false
+	if not is_instance_valid(target):
+		return false
+	var endpoint: Variant = _resolve_relative_value(target) if as_relative else target_value
+	if (
+		not can_write.is_null()
+		and (
+			not can_write.is_valid()
+			or not GFVariantData.to_bool(can_write.call())
 		)
-	else:
-		target.set_indexed(property_name, target_value)
+	):
+		return false
+	if not is_instance_valid(target):
+		return false
+	target.set_indexed(property_name, endpoint)
+	return true
 
 
 ## 创建深拷贝；曲线只复制原生数据，不携带脚本或 metadata。
@@ -240,13 +257,11 @@ func capture_initial_value(target: Object) -> Variant:
 
 # --- 框架内部方法 ---
 
-## 通过执行世代代理追加原生属性步骤；属性和曲线仍以真实目标校验。
+## 动作校验真实目标并取得初值后，通过本次执行的属性代理追加原生步骤。
 ## [br]
 ## @api framework_internal
 ## [br]
 ## @param tween: 接收步骤的 Tween。
-## [br]
-## @param target: 属性校验目标。
 ## [br]
 ## @param duration_scale: 时长缩放。
 ## [br]
@@ -257,13 +272,11 @@ func capture_initial_value(target: Object) -> Variant:
 ## @schema return: Variant，PropertyTweener 或 null。
 func append_for_action(
 	tween: Tween,
-	target: Object,
 	duration_scale: float,
 	binding: GFTweenPropertyBinding
 ) -> Variant:
 	return _append_validated(
 		tween,
-		target,
 		duration_scale,
 		binding,
 		^"value"
@@ -374,22 +387,15 @@ static func append_property_tweener(
 
 # --- 私有/辅助方法 ---
 
-## 校验步骤与曲线、规范化缩放时长，再委托构建原生属性 Tweener。
+## 为已校验的属性捕获曲线与时长，再构建原生属性 Tweener。
 ## [br]
 ## @api private
 func _append_validated(
 	tween: Tween,
-	target: Object,
 	duration_scale: float,
 	write_target: Object,
 	write_property: NodePath
 ) -> Variant:
-	if tween == null:
-		return null
-	var validation_error: String = get_property_validation_error(target)
-	if not validation_error.is_empty():
-		push_warning("[GFTweenActionStep][tween_action_step.invalid_tween_step] Skipped an invalid Tween step: %s." % validation_error)
-		return null
 	var captured_curve: Dictionary = _EASING_CURVE_SCRIPT.capture(easing_curve)
 	var curve_error: String = GFVariantData.get_option_string(captured_curve, "error")
 	if not curve_error.is_empty():

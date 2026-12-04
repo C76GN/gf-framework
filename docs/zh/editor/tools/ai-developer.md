@@ -262,11 +262,9 @@ Kit 的 `templates/adapters/storage/` 提供项目侧 `GFStorageBackend`、强�
 
 ## 反馈状态机
 
-项目开发暴露的问题按以下状态推进：
+项目反馈依次经过 `observed → classified → reproduced → redacted → drafted → deduplicated → approved → submitted`。
 
-```text
-observed -> classified -> reproduced -> redacted -> drafted -> deduplicated -> approved -> submitted
-```
+框架能力建议可在候选中填写 `intent: proposed_capability` 与 `requested_change`，并附演示步骤。报告现行契约缺陷时使用 `intent: contract_violation`，在 `contract_reference` 引用公开文档或测试保证，提供期望、实测及复现证据。两种候选的示例都可以放在 `reproduction_steps` 或 `minimal_reproduction` 证据中。意图或契约依据不足时返回 `uncertain`，供项目继续补充。
 
 先从模板创建结构化候选，再起草反馈；`feedback-draft` 已包含完整的分析、契约校验和脱敏。仅需分类与诊断时，可单独使用 `feedback-analyze`。环境中的 `gf_version`、`godot_version`、`packages` 已填好时不会为反馈构建项目快照；缺失时只读取对应元数据，保留调用方已提供的值。元数据读取失败不会跳过候选、契约、隐私或提交审批检查：
 

@@ -26,8 +26,6 @@ enum Shape {
 	CIRCLE,
 	## 扇形范围。
 	SECTOR,
-	## 单体目标。
-	SINGLE,
 }
 
 
@@ -156,7 +154,7 @@ const _GF_COMBAT_FINITE_MATH = preload("res://addons/gf/extensions/combat/core/g
 ## [br]
 ## @since 8.0.0
 func is_configuration_valid() -> bool:
-	if shape < Shape.RECTANGLE or shape > Shape.SINGLE:
+	if shape < Shape.RECTANGLE or shape > Shape.SECTOR:
 		return false
 	if sort_rule < SortRule.DISTANCE_CLOSEST or sort_rule > SortRule.RANDOM:
 		return false
