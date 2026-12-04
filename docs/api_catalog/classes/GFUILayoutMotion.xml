@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFUILayoutMotion" path="addons/gf/extensions/action_queue/ui_motion/gf_ui_layout_motion.gd" module="extensions/action_queue" extends="GFUIMotionEffect" classDigest="abee744e72d66cf98875aab94c7b89c0b7282d86c3bb3156952cc0df0cf28e0e">
+<class name="GFUILayoutMotion" path="addons/gf/extensions/action_queue/ui_motion/gf_ui_layout_motion.gd" module="extensions/action_queue" extends="GFUIMotionEffect" classDigest="d98a5813f1540d149d721e3cb0ac7137615a353184c4e3e3ee11bb500c932b22">
 	<description>GFUILayoutMotion: 在项目提供的两份实测矩形之间移动和缩放表现节点，适用于共享元素及列表重排。</description>
 	<tags>
 		<tag name="api">public</tag>
@@ -56,6 +56,19 @@
 				<tag name="param">inputs: 捕获的前后布局。</tag>
 				<tag name="return">错误或空串。</tag>
 				<tag name="schema">inputs: Dictionary，两个具名布局表分别从 Object 映射到 Rect2。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="binding_diagnostic">
+			<signature>func binding_diagnostic(target: Object, inputs: Dictionary) -&gt; Dictionary:</signature>
+			<description>取得本次绑定检查的可展示原因。项目扩展提供的自由文字按原文保存。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">target: 待校验的目标。</tag>
+				<tag name="param">inputs: 本次播放的输入。</tag>
+				<tag name="return">成功时为空，失败时提供原文与可用的参数绑定。</tag>
+				<tag name="schema">inputs: Dictionary of project input values.</tag>
+				<tag name="schema">return: Empty Dictionary or GFDiagnosticMessage record.</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>

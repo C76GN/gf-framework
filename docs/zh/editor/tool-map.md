@@ -47,4 +47,4 @@
 | `task_records` | `project_menu`、`resources_menu`、`debug_menu`、`scene_tree`、`spatial_toolbar` | 无资源参数。`scene_tree` 针对当次编辑场景。窗口可实现 `set_editor_scene_source(root: Node)`，每次调用都会收到当时的场景根；`spatial_toolbar` 出现在 3D 编辑器。省略时可从地图打开。 |
 | `resource_action_records` | `filesystem`、`scene_tabs`、`asset_browser` | 传入触发入口时的资源路径。省略时沿用 GF 素材浏览器；场景标签限 `PackedScene`。可选的 `resource_classes` 按脚本类或其子类筛选。 |
 
-GF 在打开菜单时检查资源类型和数量，点击时再验证。启停和刷新统一更新入口。菜单标题可用随包词表翻译。[编辑器文案](editor-localization.md#开发工具或扩展) · [任务与资源动作](workspace.md#贡献任务与资源动作)
+GF 在打开菜单时检查资源类型和数量，点击时再验证。对于 `.tres` 和 `.res`，GF 检查根资源实际绑定的脚本，并沿声明的继承链识别匿名子类。菜单同步检查文本资源开头的 2 MiB、继承脚本开头的 1 MiB，最多跟随 64 个脚本。根脚本无法在这些范围内确认，或仅在其他属性中引用目标脚本时，相应动作保持隐藏。启停和刷新统一更新入口。菜单标题可用随包词表翻译。[编辑器文案](editor-localization.md#开发工具或扩展) · [任务与资源动作](workspace.md#贡献任务与资源动作)

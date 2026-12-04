@@ -1714,6 +1714,82 @@ func test_router_reuses_one_recipe_across_pushes_and_two_immediate_backs() -> vo
 	await get_tree().process_frame
 
 
+func test_inherited_builtin_binding_retains_the_property_argument() -> void:
+	var effect: InheritedPropertyMotion = InheritedPropertyMotion.new()
+	effect.property = NodePath("missing_property")
+	var target: Control = Control.new()
+	add_child_autofree(target)
+	var issue: Dictionary = effect.binding_diagnostic(target, {})
+	assert_eq(
+		issue["id"],
+		"action_queue.the_target_has_no_property"
+	)
+	assert_eq(
+		issue["arguments"],
+		["missing_property"]
+	)
+
+
+func test_custom_binding_errors_with_the_same_raw_sentence_preserve_their_argument_boundaries() -> void:
+	var player: GFUIMotionPlayer = GFUIMotionPlayer.new()
+	add_child_autofree(player)
+	var target: Control = Control.new()
+	add_child_autofree(target)
+	var reasons: Array[Dictionary] = []
+	for parts: Array in [
+		["ship): shield", "custom"],
+		["ship", "shield): custom"],
+	]:
+		var effect: CustomBindingError = CustomBindingError.new()
+		effect.reason = parts[1]
+		var track: GFUIMotionTrack = GFUIMotionTrack.new()
+		track.target = StringName(parts[0])
+		track.effect = effect
+		var recipe: GFUIMotionRecipe = GFUIMotionRecipe.new()
+		recipe.tracks = [track]
+		assert_eq(
+			player.play(
+				recipe,
+				{ track.target: target }
+			),
+			ERR_INVALID_DATA
+		)
+		var diagnostic: Dictionary = player.get_diagnostic_record()
+		var arguments: Array = diagnostic["arguments"]
+		assert_eq(
+			arguments[1],
+			str(track.target)
+		)
+		assert_eq(
+			arguments[2].message,
+			effect.reason
+		)
+		assert_eq(
+			GFEditorText.present_diagnostic(diagnostic, "en"),
+			"Track 0 (%s): %s" % parts
+		)
+		reasons.append(diagnostic)
+	assert_eq(
+		reasons[0].message,
+		reasons[1].message
+	)
+	assert_ne(
+		reasons[0].arguments,
+		reasons[1].arguments
+	)
+
+
+class InheritedPropertyMotion extends GFUIPropertyMotion:
+	pass
+
+
+class CustomBindingError extends GFUIPropertyMotion:
+	var reason: String
+
+	func binding_error(_target: Object, _inputs: Dictionary) -> String:
+		return reason
+
+
 func test_route_rejecting_a_new_effect_retains_only_the_page_used_as_input() -> void:
 	var ui: GFUIUtility = GFUIUtility.new()
 	var router: GFUIRouterUtility = GFUIRouterUtility.new()

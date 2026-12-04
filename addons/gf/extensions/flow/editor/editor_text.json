@@ -259,16 +259,6 @@
     "en": "GF Flow Tools",
     "zh_CN": "GF 流程工具"
   },
-  "flow.has_error_s_and_warning_s": {
-    "en": "%s has %d error(s) and %d warning(s).",
-    "zh_CN": "%s 有 %d 个错误和 %d 个警告。",
-    "source": "%s has %d error(s) and %d warning(s)."
-  },
-  "flow.has_warning_s": {
-    "en": "%s has %d warning(s).",
-    "zh_CN": "%s 有 %d 个警告。",
-    "source": "%s has %d warning(s)."
-  },
   "flow.history_was_cleared_but_it_changed_again_or": {
     "en": "History was cleared, but it changed again or its final state could not be confirmed. The graph retains its data. Flow editing is still paused. Confirm again.",
     "zh_CN": "已执行清除，但历史随后变化或结束态未确认；当前图未回退，Flow 仍暂停，请重新确认。"
@@ -292,11 +282,6 @@
   "flow.insertion_did_not_complete_check_the_transaction_report": {
     "en": "Insertion did not complete. Check the transaction report. Select Resume Editing first if recovery is needed.",
     "zh_CN": "插入未完成，请查看事务报告；需要恢复时先点击“恢复编辑”。"
-  },
-  "flow.is_healthy": {
-    "en": "%s is healthy.",
-    "zh_CN": "%s 校验通过。",
-    "source": "%s is healthy."
   },
   "flow.keep_the_current_graph_data_and_after_confirmation": {
     "en": "Keep the current graph data and, after confirmation, clear the undo and redo entries in the shared history.",

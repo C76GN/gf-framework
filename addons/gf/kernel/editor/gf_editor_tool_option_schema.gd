@@ -194,7 +194,11 @@ func validate_values(values: Dictionary) -> Dictionary:
 					"warning",
 					"unknown_option",
 					option_id,
-					"未知工具选项：%s。" % String(option_id)
+					GFDiagnosticMessage.create(
+						"editor.tool_option_schema.unknown_tool_option",
+						"未知工具选项：%s。",
+						[String(option_id)]
+					)
 				)
 			)
 			report["warning_count"] = _GF_VARIANT_ACCESS_SCRIPT.get_option_int(
@@ -209,7 +213,11 @@ func validate_values(values: Dictionary) -> Dictionary:
 					"error",
 					"invalid_option_value",
 					option_id,
-					"工具选项值类型不匹配：%s。" % String(option_id)
+					GFDiagnosticMessage.create(
+						"editor.tool_option_schema.incorrect_value_type_for_tool_option",
+						"工具选项值类型不匹配：%s。",
+						[String(option_id)]
+					)
 				)
 			)
 			report["error_count"] = _GF_VARIANT_ACCESS_SCRIPT.get_option_int(
@@ -258,11 +266,16 @@ func _make_issue(
 	severity: String,
 	kind: String,
 	option_id: StringName,
-	message: String
+	message: Variant
 ) -> Dictionary:
-	return {
+	var message_report: Dictionary = {
 		"severity": severity,
 		"kind": kind,
 		"option_id": option_id,
-		"message": message,
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"message",
+		message
+	)
+	return message_report

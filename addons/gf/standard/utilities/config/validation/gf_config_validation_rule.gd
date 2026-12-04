@@ -319,7 +319,7 @@ func _add_issue(
 	report: Dictionary,
 	context: Dictionary,
 	kind: String,
-	message: String
+	message: Variant
 ) -> void:
 	var issue_context: Dictionary = context.duplicate(true)
 	issue_context["rule_id"] = get_rule_id()

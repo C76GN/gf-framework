@@ -127,13 +127,18 @@ static func make_toolbar() -> HBoxContainer:
 ## [br]
 ## @param pressed: 按下回调。
 ## [br]
+## @param node_name: 可选的稳定控件名，用于跨语言定位按钮。
+## [br]
 ## @return 按钮。
 static func make_button(
 	text: String,
 	tooltip: String = "",
-	pressed: Callable = Callable()
+	pressed: Callable = Callable(),
+	node_name: StringName = &""
 ) -> Button:
 	var button: Button = Button.new()
+	if not node_name.is_empty():
+		button.name = node_name
 	button.text = text
 	button.tooltip_text = tooltip
 	if pressed.is_valid():

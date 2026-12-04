@@ -280,7 +280,13 @@ static func prepare(
 	for path: String in prefixes:
 		for protected_path: String in protected:
 			if paths_intersect(path, protected_path):
-				return _binding_failure("排除根与必需来源相交：%s。" % protected_path)
+				return _binding_failure(
+					GFDiagnosticMessage.create(
+						"project_layout.an_exclusion_root_intersects_a_required_source",
+						"排除根与必需来源相交：%s。",
+						[protected_path]
+					)
+				)
 	prefixes.sort()
 	var binding: Dictionary = {
 		"capture_scope": declaration,
@@ -773,19 +779,23 @@ static func _excluded_precedes(left: Dictionary, right: Dictionary) -> bool:
 ## [br]
 ## @api private
 static func _declaration_failure(error: String) -> Dictionary:
-	return {
-		"success": false,
-		"declaration": {},
-		"error": error,
-	}
+	var message_report: Dictionary = { "success": false, "declaration": {}, }
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		error
+	)
+	return message_report
 
 
 ## 来源准入失败不发布可执行捕获授权。
 ## [br]
 ## @api private
-static func _binding_failure(error: String) -> Dictionary:
-	return {
-		"success": false,
-		"binding": {},
-		"error": error,
-	}
+static func _binding_failure(error: Variant) -> Dictionary:
+	var message_report: Dictionary = { "success": false, "binding": {}, }
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		error
+	)
+	return message_report

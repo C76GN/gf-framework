@@ -113,6 +113,8 @@ static func report_from_dict(data: Dictionary) -> RefCounted:
 ## [br]
 ## @param message: 问题说明。
 ## [br]
+## @schema message: String or GFDiagnosticMessage record.
+## [br]
 ## @param fields: 附加字段，例如 key、path、row_key、metadata。
 ## [br]
 ## @schema fields: Dictionary additional issue fields.
@@ -124,14 +126,15 @@ static func append_issue(
 	report: Dictionary,
 	severity: Variant,
 	kind: StringName,
-	message: String,
+	message: Variant,
 	fields: Dictionary = {}
 ) -> Dictionary:
-	var issue: Dictionary = {
-		"severity": _severity_to_string(severity),
-		"kind": String(kind),
-		"message": message,
-	}
+	var issue: Dictionary = { "severity": _severity_to_string(severity), "kind": String(kind), }
+	GFDiagnosticMessage.set_field(
+		issue,
+		"message",
+		message
+	)
 	for field_key: Variant in fields.keys():
 		var field_name: String = GFVariantData.to_text(field_key)
 		if (
@@ -265,7 +268,7 @@ static func merge_report(
 ## [br]
 ## @param subject: 摘要主题；为空时使用 report.subject 或 Validation report。
 ## [br]
-## @param options: 可选控制，支持 next_actions、fallback_action、no_action、include_info_count、warnings_as_errors、promote_warning_kinds。
+## @param options: 可选控制，支持 summary_subject_key、next_actions、fallback_action、no_action、include_info_count、warnings_as_errors、promote_warning_kinds。
 ## [br]
 ## @schema options: Dictionary controlling report finalization.
 ## [br]
@@ -321,10 +324,15 @@ static func finalize_report(
 	var summary_subject: String = subject
 	if summary_subject.is_empty():
 		summary_subject = GFVariantData.get_option_string(report, "subject")
-	report[GFResultDictionary.KEY_SUMMARY] = make_summary(
-		summary_subject,
-		error_count,
-		warning_count
+	GFDiagnosticMessage.set_field(
+		report,
+		GFResultDictionary.KEY_SUMMARY,
+		GFValidationReport.summary_diagnostic(
+			summary_subject,
+			error_count,
+			warning_count,
+			GFVariantData.get_option_string(options, "summary_subject_key")
+		)
 	)
 
 	var next_actions: Dictionary = GFVariantData.get_option_dictionary(options, "next_actions")
@@ -366,24 +374,12 @@ static func make_summary(
 	error_count: int,
 	warning_count: int
 ) -> String:
-	var label: String = subject
-	if label.is_empty():
-		label = "Validation report"
-	if error_count > 0:
-		return (
-			"%s has %d error(s) and %d warning(s)."
-			% [
-				label,
-				error_count,
-				warning_count,
-			]
-		)
-	if warning_count > 0:
-		return (
-			"%s has %d warning(s)."
-			% [label, warning_count]
-		)
-	return "%s is healthy." % label
+	var diagnostic: Dictionary = GFValidationReport.summary_diagnostic(
+		subject,
+		error_count,
+		warning_count
+	)
+	return str(diagnostic["message"])
 
 
 ## 获取报告下一步建议。

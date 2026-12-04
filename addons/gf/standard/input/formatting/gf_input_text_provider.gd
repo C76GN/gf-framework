@@ -82,3 +82,32 @@ static func format_builtin_text(source: String, options: Dictionary) -> String:
 			if value is String:
 				return value
 	return source
+
+
+## 将带设备编号的内置标签传给调用方，保留原始整数与通用显示文本。
+## [br]
+## @api framework_internal
+## [br]
+## @layer standard/input
+## [br]
+## @param record: 内置设备标签的稳定标识及编号。
+## [br]
+## @schema record: GFDiagnosticMessage record.
+## [br]
+## @param options: 显示选项。
+## [br]
+## @schema options: Dictionary with optional builtin_diagnostic_formatter Callable accepting a record.
+## [br]
+## @return 投影结果或原有的通用文本。
+static func format_builtin_diagnostic(record: Dictionary, options: Dictionary) -> String:
+	var formatter: Variant = options.get("builtin_diagnostic_formatter")
+	if formatter is Callable:
+		var project_formatter: Callable = formatter
+		if project_formatter.is_valid():
+			var text: Variant = project_formatter.call(record)
+			if text is String:
+				return text
+	return format_builtin_text(
+		str(record["message"]),
+		options
+	)

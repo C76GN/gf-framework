@@ -2925,6 +2925,9 @@ func _validate_findings(
 			continue
 		var finding: Dictionary = finding_value
 		var expected_fields: PackedStringArray = (_FINDING_FIELDS_WITH_REASON if finding.has("reason_code") else _FINDING_FIELDS)
+		if finding.has("message_diagnostic"):
+			expected_fields = expected_fields.duplicate()
+			var _added: bool = expected_fields.append("message_diagnostic")
 		if not _validation_has_exact_fields(
 			finding,
 			expected_fields,
@@ -2944,6 +2947,10 @@ func _validate_findings(
 			or finding_id.is_empty()
 			or _string(finding, "kind").is_empty()
 			or _string(finding, "message").is_empty()
+			or (
+				finding.has("message_diagnostic")
+				and not GFDiagnosticMessage.get_field(finding, "message") is Dictionary
+			)
 			or not finding.get("path") is String
 			or not finding.get("context") is Dictionary
 			or _string(finding, "confidence").is_empty()

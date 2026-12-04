@@ -46,6 +46,9 @@ func _run() -> void:
 	if _failed:
 		get_tree().call_deferred(&"quit", 1)
 		return
+	var settings: EditorSettings = EditorInterface.get_editor_settings()
+	settings.set_setting("gf/editor/language", "en")
+	GFEditorText.reload_catalogs()
 	# 原生编辑器持续读取主场景键，保留存在的空值；缺失主场景键由普通 GUT 覆盖。
 	ProjectSettings.set_setting("gf/project/installers", null)
 	ProjectSettings.set_setting("application/run/main_scene", "")
@@ -183,7 +186,10 @@ func _run() -> void:
 	_exercise_retired_dock()
 	_exercise_create_only_and_stale_preview()
 	var failure: Dictionary = _exercise_save_failure()
-	_exercise_recovery_dock(failure)
+	for locale: String in ["zh_CN", "en"]:
+		settings.set_setting("gf/editor/language", locale)
+		GFEditorText.reload_catalogs()
+		_exercise_recovery_dock(failure, locale)
 	await _exercise_retained_sidecar_scan()
 	_exercise_installer_opt_out()
 	await _exercise_plugin_autoload_ownership()
@@ -640,7 +646,7 @@ func _exercise_save_failure() -> Dictionary:
 	return report
 
 
-func _exercise_recovery_dock(failure_report: Dictionary) -> void:
+func _exercise_recovery_dock(failure_report: Dictionary, locale: String) -> void:
 	var dock: _DOCK_SCRIPT = _new_dock()
 	_configure_existing(dock, "res://recovery_ui")
 	# 只注入 UI 恢复报告；真实保存失败与补偿已在前一段验证。
@@ -701,7 +707,7 @@ func _exercise_recovery_dock(failure_report: Dictionary) -> void:
 	)
 	preview.pressed.emit()
 	create_button.pressed.emit()
-	var recovery_instruction: String = GFEditorText.text("project_bootstrap.review_and_recovery_required_preserve_the_files_and")
+	var recovery_instruction: String = "需要检查并恢复" if locale == "zh_CN" else "Review and recovery required."
 	_check(
 		details.text == preserved_text and details.text.contains(recovery_instruction),
 		"Queued callbacks must preserve recovery instructions."

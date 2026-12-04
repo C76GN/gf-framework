@@ -420,7 +420,11 @@ func _validate_table_resource_entries(report: Dictionary, options: Dictionary) -
 				table_key,
 				index,
 				&"",
-				"配置数据库表名重复：%s。" % String(table_key),
+				GFDiagnosticMessage.create(
+					"config_pipeline.duplicate_table_name_in_the_configuration_database",
+					"配置数据库表名重复：%s。",
+					[String(table_key)]
+				),
 				{ "row_index": index }
 			)
 		seen_tables[table_key] = true
@@ -433,7 +437,11 @@ func _validate_table_resource_entries(report: Dictionary, options: Dictionary) -
 				table_key,
 				null,
 				&"",
-				"配置表资源缺少 schema：%s。" % String(table_key)
+				GFDiagnosticMessage.create(
+					"config_pipeline.the_configuration_table_resource_is_missing_its_schema",
+					"配置表资源缺少 schema：%s。",
+					[String(table_key)]
+				)
 			)
 			continue
 
@@ -446,8 +454,11 @@ func _validate_table_resource_entries(report: Dictionary, options: Dictionary) -
 				table_key,
 				null,
 				&"table_name",
-				"配置表资源 table_name 与 schema.table_name 不一致：%s != %s。"
-				% [String(table_key), String(schema_key)],
+				GFDiagnosticMessage.create(
+					"config_pipeline.the_table_resource_s_table_name_differs_from",
+					"配置表资源 table_name 与 schema.table_name 不一致：%s != %s。",
+					[String(table_key), String(schema_key)]
+				),
 				{ "expected_value": table_key, "actual_value": schema_key, }
 			)
 			continue

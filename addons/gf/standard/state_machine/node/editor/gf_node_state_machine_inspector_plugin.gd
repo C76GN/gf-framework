@@ -134,9 +134,10 @@ static func format_report_tooltip(report: RefCounted) -> String:
 			"kind",
 			"unknown"
 		)
-		var message: String = GFEditorText.report(
+		var message: String = GFEditorText.report_field(
 			"standard_node",
-			GFVariantData.get_option_string(diagnostic, "message")
+			diagnostic,
+			"message"
 		)
 		_append_packed_string(
 			lines,
@@ -256,9 +257,12 @@ func _update_validation_report(label: Label, target: Node) -> void:
 		return
 	var machine: GFNodeStateMachine = target
 	var report: GFValidationReport = _GF_NODE_STATE_MACHINE_VALIDATOR.validate_machine(machine)
-	label.text = GFEditorText.report(
-		"standard_node",
-		report.make_summary("GFNodeStateMachine")
+	label.text = GFEditorText.present_diagnostic(
+		GFValidationReport.summary_diagnostic(
+			"GFNodeStateMachine",
+			report.get_error_count(),
+			report.get_warning_count()
+		)
 	)
 	label.tooltip_text = format_report_tooltip(report)
 	if report.get_error_count() > 0:

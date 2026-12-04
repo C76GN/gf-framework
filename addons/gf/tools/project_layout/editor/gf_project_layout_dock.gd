@@ -181,24 +181,10 @@ const _QUERY_RESULT_FIELDS: PackedStringArray = [
 	"issues",
 ]
 
-## explanation 查询结果的闭合字段名集合。
+## 与后台查询共用解释结果的字段与诊断契约。
 ## [br]
 ## @api private
-## [br]
-const _EXPLANATION_RESULT_FIELDS: PackedStringArray = [
-	"schema_version",
-	"kind",
-	"complete",
-	"finding_id",
-	"headline",
-	"observation",
-	"implication",
-	"next_steps",
-	"certainty",
-	"evidence",
-	"issues",
-	"effects",
-]
+const _EXPLAINER_SCRIPT = preload("res://addons/gf/tools/project_layout/gf_project_layout_explainer.gd")
 
 ## impact 查询结果的闭合字段名集合。
 ## [br]
@@ -1103,13 +1089,11 @@ func _render_finding_batch() -> void:
 						"info"
 					)
 				),
-				GFEditorText.report(
+				GFEditorText.report_field(
 					"project_layout",
-					_get_string(
-						finding,
-						"message",
-						_get_string(finding, "kind")
-					)
+					finding,
+					"message",
+					_get_string(finding, "kind")
 				),
 			]
 		)
@@ -1157,9 +1141,10 @@ func _present_message_records(report: Dictionary, field: String) -> Array:
 			var original: Dictionary = issues[index]
 			if original.get("message") is String:
 				var issue: Dictionary = original.duplicate()
-				issue["message"] = GFEditorText.report(
+				issue["message"] = GFEditorText.report_field(
 					"project_layout",
-					_get_string(original, "message")
+					original,
+					"message"
 				)
 				issues[index] = issue
 	return issues
@@ -1179,15 +1164,17 @@ func _present_layout_details(report: Dictionary) -> Dictionary:
 		"error",
 	]:
 		if report.get(field) is String:
-			details[field] = GFEditorText.report(
+			details[field] = GFEditorText.report_field(
 				"project_layout",
-				_get_string(report, field)
+				report,
+				field
 			)
 	if report.has("next_steps"):
-		var steps: Array[String] = []
-		for step: String in _get_array(report, "next_steps"):
-			steps.append(GFEditorText.report("project_layout", step))
-		details["next_steps"] = steps
+		details["next_steps"] = GFEditorText.report_list(
+			"project_layout",
+			report,
+			"next_steps"
+		)
 	return details
 
 
@@ -1493,7 +1480,7 @@ func _query_result_is_well_formed(result: Dictionary) -> bool:
 ## @api private
 func _explanation_is_closed(explanation: Dictionary) -> bool:
 	return (
-		_has_exact_fields(explanation, _EXPLANATION_RESULT_FIELDS)
+		_EXPLAINER_SCRIPT.has_closed_fields(explanation)
 		and explanation.get("schema_version") == 2
 		and explanation.get("kind") == "project_layout_explanation"
 		and explanation.get("complete") is bool

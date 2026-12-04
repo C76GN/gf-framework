@@ -907,7 +907,14 @@ static func _normalize_tool_contribution_resource_path(
 			_make_tool_contribution_error_record(
 				extension_id,
 				source_path,
-				["editor text catalog path must point to a JSON file: %s" % normalized_path]
+				[],
+				[
+					GFDiagnosticMessage.create(
+						"editor.catalog.json_path",
+						"editor text catalog path must point to a JSON file: %s",
+						[normalized_path]
+					),
+				]
 			)
 		)
 		return ""
@@ -939,14 +946,26 @@ static func _normalize_tool_contribution_resource_path(
 static func _make_tool_contribution_error_record(
 	extension_id: String,
 	source_path: String,
-	errors: Array[String]
+	errors: Array[String],
+	diagnostics: Array[Dictionary] = []
 ) -> Dictionary:
-	return {
+	var result: Dictionary = {
 		"stage": "tool_contribution",
 		"extension_id": extension_id,
 		"source_path": source_path,
 		"errors": errors.duplicate(),
 	}
+	if not diagnostics.is_empty():
+		var values: Array[String] = result["errors"]
+		var bindings: Dictionary = {}
+		for record: Dictionary in diagnostics:
+			GFDiagnosticMessage.append_record(
+				values,
+				bindings,
+				record
+			)
+		result["errors_diagnostics"] = bindings
+	return result
 
 
 ## 深复制 JSON 读取选项，再以工具贡献文件专用错误文案覆盖读取器选项。

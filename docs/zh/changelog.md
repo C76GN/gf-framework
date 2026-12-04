@@ -7,6 +7,8 @@
 ### 🚀 新增特性 (Added)
 
 - GF 工作区集中显示工具地图与扩展管理。内置制作工具从场景、资源、视口或分组菜单打开，第三方工具可在 v5 清单中声明相同入口。场景对照支持滚动、查看原图和定位采样文件。[GF 工具地图](editor/tool-map.md)
+- 工具诊断随报告携带稳定词条键与原始参数。编辑器切换语言或覆盖译文时会保留诊断中的路径、名称、数值及项目自定义原因。[编辑器语言与文案](editor/editor-localization.md)
+
 
 - 存档槽位支持文件和内存两种后端，共用文档校验与版本迁移。Profile 后端可独立提供异步读写和基于读取版本的恢复。[槽位](extensions/save-graph/serializers-slots.md) · [Profile](extensions/save-graph/save-profile-runtime.md)
 - 任务新增 `apply_event(event_id, amount)`，供回放或其他事件源直接提交整数进度。[任务进度](extensions/domain/quest-progress.md)
@@ -92,6 +94,8 @@
 - `GFSpatialCanvas2D` 新增 `resolve_wheel_zoom_target()`，返回输入路由结果和受画布约束的缩放目标。
 
 ### 📘 升级指南 (Migration Guide)
+
+- 工作区内置页面使用 `.open` 任务 ID。原先收藏过旧入口的作者可在工具地图重新收藏。
 
 - 自定义日志接收器覆写 `write(entry, source_grant = null)` 和 `discard_pending(source_grant = null)`。缓冲和重试保留每条记录的来源授权，每次交付前复核。关闭文件、解除订阅等清理移到 `release_resources()`。参阅[日志接收器](standard/utilities/runtime/debug-observability/runtime-telemetry/log-utility/sinks.md)。
 

@@ -63,15 +63,15 @@ static var _lock: Mutex = Mutex.new()
 ## @api private
 static var _report_keys: Dictionary = {}
 
-## 含参数的报告模板按生产者保存，保留路径、项目名称和数字的原始内容。
-## [br]
-## @api private
-static var _report_patterns: Dictionary = {}
-
 ## printf 模板中用于参数和百分号的字段。
 ## [br]
 ## @api private
-static var _format: RegEx = RegEx.create_from_string("%[-+0-9.*]*[sdifoxXvc%]")
+static var _format: RegEx = RegEx.create_from_string(r"%(?:%|[-+]*0?(?:[0-9]+|\*)?(?:\.(?:[0-9]+|\*)?)?[sdofxXvc])")
+
+## 标记普通文字中的格式起始符；UI 中独立的百分比单位可直接显示。
+## [br]
+## @api private
+static var _invalid_field: RegEx = RegEx.create_from_string(r"%[-+0-9.*a-zA-Z]")
 
 
 # --- 公共方法 ---
@@ -118,6 +118,32 @@ static func get_language() -> String:
 	return language
 
 
+## 按诊断标识选择译文，并按顺序放入生成者记录的参数。未知标识使用记录中的原文。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param diagnostic: GFDiagnosticMessage.create() 生成的记录，可来自同一操作的 JSON 报告。
+## [br]
+## @schema diagnostic: Dictionary with id:String, arguments:Array and message:String. Only explicit nested records are translated.
+## [br]
+## @param locale: 指定语言，留空使用编辑器偏好。
+## [br]
+## @return 保留路径、名称和数值参数的显示消息。
+static func present_diagnostic(diagnostic: Dictionary, locale: String = "") -> String:
+	_lock.lock()
+	if _language.is_empty():
+		_load_catalogs()
+	var result: String = _render_diagnostic(
+		diagnostic,
+		_language if locale.is_empty() else locale,
+		0
+	)
+	_lock.unlock()
+	return result
+
+
 # --- 框架内部方法 ---
 
 ## 从启用清单构建新的随包词表，再一次性替换当前工具默认值并应用项目覆盖。
@@ -131,11 +157,13 @@ static func get_language() -> String:
 ## [br]
 ## @schema records: Array[Dictionary] with extension_id: String and path: String.
 ## [br]
-## @return 带扩展 ID 和词表来源的应用问题。
-static func replace_tool_catalogs(records: Array[Dictionary]) -> Array[String]:
+## @return 含扩展 ID 和词表路径原值的结构化诊断。
+## [br]
+## @schema return: Array of GFDiagnosticMessage records.
+static func replace_tool_catalogs(records: Array[Dictionary]) -> Array[Dictionary]:
 	var defaults: Dictionary[String, Dictionary] = {}
 	var origins: Dictionary[String, String] = {}
-	var issues: Array[String] = []
+	var issues: Array[Dictionary] = []
 	for record: Dictionary in records:
 		_read_tool_catalog(
 			record,
@@ -231,23 +259,110 @@ static func present_record(record: Dictionary) -> Dictionary:
 	return presented
 
 
-## 投影指定 GF 生产者的既有报告文案，仅在绘制可读结果时调用；未知句子原样显示。
+## 呈现已知生产者的静态词汇。动态消息使用发生时保存的诊断记录。
 ## [br]
 ## @api framework_internal
 ## [br]
 ## @layer kernel/editor
 ## [br]
-## @param owner: 报告生产模块的目录名。
+## @param owner: 静态词汇所属的目录。
 ## [br]
-## @param message: GF 生产的完整消息，格式参数已随原报告固定。
+## @param message: 原始文本。
 ## [br]
-## @return: 本次编辑会话的显示文字，路径和项目参数逐字保留。
-static func report(owner: String, message: String) -> String:
+## @param diagnostic: 生产者可选的结构化消息。
+## [br]
+## @schema diagnostic: GFDiagnosticMessage record, or an empty Dictionary for a static phrase.
+## [br]
+## @return 本地化的显示文字，未知原文逐字返回。
+static func report(
+	owner: String,
+	message: String,
+	diagnostic: Dictionary = {}
+) -> String:
+	if GFDiagnosticMessage.is_record(diagnostic) and diagnostic["message"] == message:
+		return present_diagnostic(diagnostic)
 	_lock.lock()
 	if _language.is_empty():
 		_load_catalogs()
-	var result: String = _present_message(owner, message)
+	var keys: Dictionary = _report_keys.get(owner, {})
+	var key: String = keys.get(message, "")
+	var result: String = message if key.is_empty() else _lookup(key, _language)
 	_lock.unlock()
+	return result
+
+
+## 从拥有原文的报告字段直接读取其参数绑定；静态的框架短语仍可按所属词表展示。
+## [br]
+## @api framework_internal
+## [br]
+## @layer kernel/editor
+## [br]
+## @param owner: 原文所属的框架词表。
+## [br]
+## @param data: 包含消息的报告或问题。
+## [br]
+## @schema data: Dictionary with a text field and an optional field_diagnostic record.
+## [br]
+## @param field: 原始字符串字段名。
+## [br]
+## @param fallback: 报告缺少字段时使用的显示文字。
+## [br]
+## @return 当前语言的消息。
+static func report_field(
+	owner: String,
+	data: Dictionary,
+	field: String = "message",
+	fallback: String = ""
+) -> String:
+	if not data.has(field):
+		return fallback
+	var value: Variant = GFDiagnosticMessage.get_field(data, field)
+	if value is Dictionary:
+		var diagnostic: Dictionary = value
+		return present_diagnostic(diagnostic)
+	return report(
+		owner,
+		str(value)
+	)
+
+
+## 按列表下标展示报告，重复的原文可以带有不同参数。
+## [br]
+## @api framework_internal
+## [br]
+## @layer kernel/editor
+## [br]
+## @param owner: 框架词表命名空间。
+## [br]
+## @param data: 拥有原始列表的报告。
+## [br]
+## @schema data: Dictionary with a string array and optional field_diagnostics map keyed by decimal index.
+## [br]
+## @param field: 原始列表字段名。
+## [br]
+## @return 当前语言的逐条消息。
+static func report_list(
+	owner: String,
+	data: Dictionary,
+	field: String
+) -> Array[String]:
+	var result: Array[String] = []
+	var bindings: Dictionary = GFVariantData.get_option_dictionary(
+		data,
+		field + "_diagnostics"
+	)
+	for source: String in GFVariantData.get_option_string_array(data, field):
+		var record: Dictionary = GFVariantData.get_option_dictionary(
+			bindings,
+			str(result.size())
+		)
+		result.append(
+			report(
+				owner,
+				source,
+				record
+			)
+		)
 	return result
 
 
@@ -260,7 +375,7 @@ static func _read_tool_catalog(
 	record: Dictionary,
 	defaults: Dictionary[String, Dictionary],
 	origins: Dictionary[String, String],
-	issues: Array[String]
+	issues: Array[Dictionary]
 ) -> void:
 	var owner: String = str(record["extension_id"])
 	var path: String = str(record["path"])
@@ -271,12 +386,15 @@ static func _read_tool_catalog(
 	)
 	if not read_result["ok"]:
 		issues.append(
-			"Cannot read editor text catalog for %s at %s (%s)."
-			% [
-				owner,
-				path,
-				read_result["error_kind"],
-			]
+			GFDiagnosticMessage.create(
+				"editor.catalog.read_failed",
+				"Cannot read editor text catalog for %s at %s (%s).",
+				[
+					owner,
+					path,
+					read_result["error_kind"],
+				]
+			)
 		)
 		return
 	var entries: Dictionary = read_result["data"]
@@ -290,23 +408,29 @@ static func _read_tool_catalog(
 			or local_key.contains(":")
 		):
 			issues.append(
-				"Invalid editor text key %s in %s for %s."
-				% [
-					key,
-					path,
-					owner,
-				]
+				GFDiagnosticMessage.create(
+					"editor.catalog.invalid_key",
+					"Invalid editor text key %s in %s for %s.",
+					[
+						key,
+						path,
+						owner,
+					]
+				)
 			)
 			continue
 		if origins.has(key):
 			issues.append(
-				"Duplicate editor text key %s for %s in %s and %s."
-				% [
-					key,
-					owner,
-					origins[key],
-					path,
-				]
+				GFDiagnosticMessage.create(
+					"editor.catalog.duplicate_key",
+					"Duplicate editor text key %s for %s in %s and %s.",
+					[
+						key,
+						owner,
+						origins[key],
+						path,
+					]
+				)
 			)
 			var _removed: bool = defaults.erase(key)
 			continue
@@ -319,12 +443,15 @@ static func _read_tool_catalog(
 				defaults[key] = translations
 				continue
 		issues.append(
-			"Missing English default for editor text key %s in %s for %s."
-			% [
-				key,
-				path,
-				owner,
-			]
+			GFDiagnosticMessage.create(
+				"editor.catalog.missing_english",
+				"Missing English default for editor text key %s in %s for %s.",
+				[
+					key,
+					path,
+					owner,
+				]
+			)
 		)
 
 
@@ -359,7 +486,6 @@ static func _load_catalogs() -> void:
 		_language = "en"
 	_translations.clear()
 	_report_keys.clear()
-	_report_patterns.clear()
 	var entries: Dictionary = {}
 	var index: Dictionary = _read_file(_INDEX)
 	for path: Variant in index.values():
@@ -378,15 +504,11 @@ static func _load_catalogs() -> void:
 				_format
 			)
 			var source: Variant = builtin.get("source")
-			if source is String:
-				var reason_argument: int = str(builtin.get("reason_argument", 0)).to_int()
-				_index_report(
-					key,
-					str(source),
-					reason_argument
-				)
-	for patterns: Array in _report_patterns.values():
-		patterns.sort_custom(_more_specific_report)
+			if source is String and not str(source).contains("%"):
+				var owner: String = key.get_slice(".", 0)
+				if not _report_keys.has(owner):
+					_report_keys[owner] = {}
+				_report_keys[owner][source] = key
 	for key: String in _tool_defaults:
 		_register(
 			key,
@@ -456,7 +578,7 @@ static func _register(
 			var value: String = raw_value
 			if value.strip_edges().is_empty():
 				continue
-			if _signature(value, format) != signature:
+			if "invalid" in signature or _signature(value, format) != signature:
 				continue
 			var language: String = TranslationServer.standardize_locale(str(code))
 			if not _translations.has(language):
@@ -476,13 +598,14 @@ static func _signature(value: String, format: RegEx) -> PackedStringArray:
 		for _star: int in range(field.count("*")):
 			var _signature_appended_1: bool = signature.append("*")
 		var _signature_appended_2: bool = signature.append(field.right(1))
-	if not signature.is_empty():
+	if value.contains("%"):
 		var unparsed: String = format.sub(
 			value,
 			"",
 			true
 		)
-		if unparsed.contains("%"):
+		var has_format: bool = not signature.is_empty() or _invalid_field.search(unparsed) != null
+		if unparsed.contains("%") and has_format:
 			var _signature_appended_3: bool = signature.append("invalid")
 	return signature
 
@@ -509,113 +632,88 @@ static func _lookup(key: String, locale: String) -> String:
 	return ""
 
 
-## 静态短语精确匹配；动态模板用转义后的字面分隔符匹配整个原始句子。
+## 通过可信的词条模板和原始参数生成显示文字。嵌套报告有深度限制，损坏或未知的记录保留原文。
 ## [br]
 ## @api private
-static func _index_report(
-	key: String,
-	source: String,
-	reason_argument: int
-) -> void:
-	var owner: String = key.get_slice(".", 0)
-	if not _report_keys.has(owner):
-		_report_keys[owner] = {}
-		_report_patterns[owner] = []
-	var exact: Dictionary = _report_keys[owner]
-	exact[source] = key
-	var fields: Array[RegExMatch] = _format.search_all(source)
-	if fields.is_empty():
-		return
-	var pattern: String = "(?s)\\A"
-	var offset: int = 0
-	for field: RegExMatch in fields:
-		pattern += "\\Q" + source.substr(
-			offset,
-			field.get_start() - offset
-		) + "\\E"
-		match field.get_string().right(1):
-			"%":
-				pattern += "%"
-			"d", "i":
-				pattern += "(-?[0-9]+)"
-			"f":
-				pattern += "([-+0-9.eE]+)"
-			_:
-				pattern += "(.*?)"
-		offset = field.get_end()
-	pattern += "\\Q" + source.substr(offset) + "\\E\\z"
-	var patterns: Array = _report_patterns[owner]
-	var literal_size: int = _format.sub(
-		source,
-		"",
-		true
-	).length()
-	patterns.append(
-		[
-			RegEx.create_from_string(pattern),
-			key,
-			literal_size,
-			reason_argument,
-		]
-	)
-
-
-## 匹配同一生产者的候选模板时优先使用固定文本最多的一条，避免宽泛模板抢先匹配。
-## [br]
-## @api private
-static func _more_specific_report(left: Array, right: Array) -> bool:
-	var left_size: int = left[2]
-	var right_size: int = right[2]
-	return left_size > right_size
-
-
-## 已格式化的报告参数按原顺序复用，不再对路径、标识或用户输入做二次翻译或格式化。
-## [br]
-## @api private
-static func _present_message(
-	owner: String,
-	message: String,
-	allow_reason: bool = true
+static func _render_diagnostic(
+	diagnostic: Dictionary,
+	locale: String,
+	depth: int
 ) -> String:
-	if not _report_keys.has(owner):
-		return message
-	var exact: Dictionary = _report_keys[owner]
-	if exact.has(message):
-		return _lookup(
-			str(exact[message]),
-			_language
-		)
-	var patterns: Array = _report_patterns[owner]
-	for entry: Array in patterns:
-		var regex: RegEx = entry[0]
-		var match_result: RegExMatch = regex.search(message)
-		if match_result == null:
-			continue
-		var translated: String = _lookup(
-			str(entry[1]),
-			_language
-		)
-		var result: String = ""
-		var offset: int = 0
-		var argument: int = 1
-		for field: RegExMatch in _format.search_all(translated):
-			result += translated.substr(
-				offset,
-				field.get_start() - offset
+	var raw: String = GFVariantData.get_option_string(diagnostic, "message")
+	if depth >= 8 or not diagnostic.get("arguments") is Array:
+		return raw
+	var key: String = GFVariantData.get_option_string(diagnostic, "id")
+	var translated: String = _lookup(key, locale)
+	if translated.is_empty():
+		return raw
+	var arguments: Array = diagnostic["arguments"]
+	var values: Array = []
+	for argument: Variant in arguments:
+		if GFDiagnosticMessage.is_record(argument):
+			var nested: Dictionary = argument
+			values.append(
+				_render_diagnostic(
+					nested,
+					locale,
+					depth + 1
+				)
 			)
-			if field.get_string() == "%%":
-				result += "%"
-			else:
-				var value: String = match_result.get_string(argument)
-				var reason_argument: int = entry[3]
-				if allow_reason and argument == reason_argument:
-					value = _present_message(
-						owner,
-						value,
-						false
-					)
-				result += value
-				argument += 1
-			offset = field.get_end()
-		return result + translated.substr(offset)
-	return message
+		else:
+			values.append(argument)
+	var signature: PackedStringArray = _signature(translated, _format)
+	var index: int = 0
+	for field: String in signature:
+		if field == "%":
+			continue
+		if index >= values.size():
+			return raw
+		var value: Variant = values[index]
+		match field:
+			"*", "d", "o", "f", "x", "X":
+				if not (value is int or value is float):
+					return raw
+			"s":
+				if typeof(value) not in [
+					TYPE_STRING,
+					TYPE_STRING_NAME,
+					TYPE_INT,
+					TYPE_FLOAT,
+					TYPE_BOOL,
+				]:
+					return raw
+			"c":
+				if value is float:
+					var number: float = value
+					if (
+						number < 0.0
+						or number > 0x10ffff
+						or number != floorf(number)
+					):
+						return raw
+					value = int(number)
+					values[index] = value
+				var codepoint: bool = (
+					value is int
+					and int(value) >= 0
+					and int(value) <= 0x10ffff
+				)
+				var character: bool = value is String and str(value).length() == 1
+				if not codepoint and not character:
+					return raw
+			"v":
+				if typeof(value) not in [
+					TYPE_VECTOR2,
+					TYPE_VECTOR2I,
+					TYPE_VECTOR3,
+					TYPE_VECTOR3I,
+					TYPE_VECTOR4,
+					TYPE_VECTOR4I,
+				]:
+					return raw
+			_:
+				return raw
+		index += 1
+	if index != values.size():
+		return raw
+	return translated if signature.is_empty() else translated % values

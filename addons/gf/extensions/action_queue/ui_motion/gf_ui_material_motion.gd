@@ -87,24 +87,61 @@ func written_properties() -> Array[NodePath]:
 ## [br]
 ## @since unreleased
 func binding_error(target: Object, _inputs: Dictionary) -> String:
+	var result: Dictionary = _binding_diagnostic(target, _inputs)
+	return str(result.get("message", ""))
+
+
+## 取得本次绑定检查的可展示原因。项目扩展提供的自由文字按原文保存。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param target: 待校验的目标。
+## [br]
+## @param inputs: 本次播放的输入。
+## [br]
+## @schema inputs: Dictionary of project input values.
+## [br]
+## @return 成功时为空，失败时提供原文与可用的参数绑定。
+## [br]
+## @schema return: Empty Dictionary or GFDiagnosticMessage record.
+func binding_diagnostic(target: Object, inputs: Dictionary) -> Dictionary:
+	if _overrides_binding_error(GFUIMaterialMotion):
+		return super.binding_diagnostic(target, inputs)
+	return _binding_diagnostic(target, inputs)
+
+
+## 使用一次检查的原始参数同时生成编辑器和日志结果。
+## [br]
+## @api private
+func _binding_diagnostic(target: Object, _inputs: Dictionary) -> Dictionary:
 	if (
 		not target is CanvasItem
 		or material == null
 		or material.shader == null
 	):
-		return "合成需要 CanvasItem 和有效 ShaderMaterial"
+		return GFDiagnosticMessage.create("action_queue.preview.compositing_material_required", "合成需要 CanvasItem 和有效 ShaderMaterial")
 	var uniforms: Dictionary = {}
 	for item: Dictionary in material.shader.get_shader_uniform_list():
 		var uniform_name: StringName = item.name
 		uniforms[uniform_name] = item
 	var progress_info: Dictionary = uniforms.get(progress_parameter, {})
 	if progress_info.get("type") != TYPE_FLOAT:
-		return "缺少 float uniform %s" % progress_parameter
+		return GFDiagnosticMessage.create(
+			"action_queue.missing_float_uniform",
+			"缺少 float uniform %s",
+			[progress_parameter]
+		)
 	for uniform: StringName in textures:
 		var texture_info: Dictionary = uniforms.get(uniform, {})
 		if texture_info.get("hint_string") != "Texture2D":
-			return "缺少 sampler2D uniform %s" % uniform
-	return ""
+			return GFDiagnosticMessage.create(
+				"action_queue.missing_sampler2d_uniform",
+				"缺少 sampler2D uniform %s",
+				[uniform]
+			)
+	return {}
 
 
 ## 绑定纹理并持有本实例的材质，结束时恢复先前材质。

@@ -475,7 +475,7 @@ func apply_dict(data: Dictionary) -> void:
 ## [br]
 ## @schema additional_fields: Dictionary of caller-defined serialized fields.
 ## [br]
-## @param options: 可选输出控制，支持 include_subject、include_metadata、include_info_count、include_issue_count、include_empty_issue_fields、summary_subject、next_actions、fallback_action、no_action。
+## @param options: 可选输出控制，支持 include_subject、include_metadata、include_info_count、include_issue_count、include_empty_issue_fields、summary_subject、summary_subject_key、next_actions、fallback_action、no_action。
 ## [br]
 ## @schema options: Dictionary controlling report serialization options.
 ## [br]
@@ -543,7 +543,18 @@ func to_dict(additional_fields: Dictionary = {}, options: Dictionary = {}) -> Di
 	if include_issue_count:
 		result["issue_count"] = issues.size()
 	result["issue_counts_by_kind"] = get_issue_counts_by_kind()
-	result["summary"] = make_summary(summary_subject)
+	var summary: String = make_summary(summary_subject)
+	var diagnostic: Dictionary = summary_diagnostic(
+		summary_subject if not summary_subject.is_empty() else subject,
+		get_error_count(),
+		get_warning_count(),
+		GFVariantData.get_option_string(options, "summary_subject_key")
+	)
+	GFDiagnosticMessage.set_field(
+		result,
+		"summary",
+		diagnostic if diagnostic["message"] == summary else summary
+	)
 	result["next_action"] = get_next_action(
 		next_actions,
 		fallback_action,
@@ -689,26 +700,63 @@ func get_issue_counts_by_kind() -> Dictionary:
 ## @return 摘要文本。
 func make_summary(subject_override: String = "") -> String:
 	var label: String = subject_override if not subject_override.is_empty() else subject
-	if label.is_empty():
-		label = "Validation report"
+	var diagnostic: Dictionary = summary_diagnostic(
+		label,
+		get_error_count(),
+		get_warning_count()
+	)
+	return str(diagnostic["message"])
 
-	var error_count: int = get_error_count()
-	var warning_count: int = get_warning_count()
-	if error_count > 0:
-		return (
-			"%s has %d error(s) and %d warning(s)."
-			% [
-				label,
-				error_count,
-				warning_count,
+
+## 用计数和主题生成可序列化的校验摘要。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param label: 项目或工具提供的主题。
+## [br]
+## @param errors: 错误数。
+## [br]
+## @param warnings: 警告数。
+## [br]
+## @param subject_key: 生产者为框架固定主题提供的词条键。项目自定义主题可省略。
+## [br]
+## @return 同时包含原文、稳定标识和数值参数的摘要。
+## [br]
+## @schema return: GFDiagnosticMessage record.
+static func summary_diagnostic(
+	label: String,
+	errors: int,
+	warnings: int,
+	subject_key: String = ""
+) -> Dictionary:
+	var subject_value: Variant = label
+	if label.is_empty():
+		subject_value = GFDiagnosticMessage.create("editor.validation.subject", "Validation report")
+	elif not subject_key.is_empty():
+		subject_value = GFDiagnosticMessage.create(subject_key, label)
+	if errors > 0:
+		return GFDiagnosticMessage.create(
+			"editor.validation.summary_errors",
+			"%s has %d error(s) and %d warning(s).",
+			[
+				subject_value,
+				errors,
+				warnings,
 			]
 		)
-	if warning_count > 0:
-		return (
-			"%s has %d warning(s)."
-			% [label, warning_count]
+	if warnings > 0:
+		return GFDiagnosticMessage.create(
+			"editor.validation.summary_warnings",
+			"%s has %d warning(s).",
+			[subject_value, warnings]
 		)
-	return "%s is healthy." % label
+	return GFDiagnosticMessage.create(
+		"editor.validation.summary_healthy",
+		"%s is healthy.",
+		[subject_value]
+	)
 
 
 ## 获取下一步建议。
@@ -872,5 +920,6 @@ static func _is_reserved_report_field(field_name: String) -> bool:
 		or field_name == "issue_count"
 		or field_name == "issue_counts_by_kind"
 		or field_name == "summary"
+		or field_name == "summary_diagnostic"
 		or field_name == "next_action"
 	)

@@ -2375,7 +2375,11 @@ func _validate_options(options: Dictionary, report: Dictionary) -> void:
 				"error",
 				"invalid_option_type",
 				field_name,
-				"%s 必须是 bool。" % field_name,
+				GFDiagnosticMessage.create(
+					"project_layout.must_be_a_bool",
+					"%s 必须是 bool。",
+					[field_name]
+				),
 				{ "actual": _describe_value(options[field_name]) }
 			)
 	for field_name: String in _VALIDATOR_INTEGER_OPTION_FIELDS:
@@ -2389,7 +2393,11 @@ func _validate_options(options: Dictionary, report: Dictionary) -> void:
 			"error",
 			"invalid_integer_option",
 			field_name,
-			"项目结构扫描选项 %s 必须是正整数。" % field_name,
+			GFDiagnosticMessage.create(
+				"project_layout.project_layout_scan_option_must_be_a_positive",
+				"项目结构扫描选项 %s 必须是正整数。",
+				[field_name]
+			),
 			{ "option": field_name, "actual": _describe_value(value) }
 		)
 
@@ -2730,7 +2738,11 @@ func _snapshot_path_list(
 			"error",
 			"invalid_snapshot_path_list",
 			field_name,
-			"项目结构 snapshot %s 必须是字符串数组。" % field_name
+			GFDiagnosticMessage.create(
+				"project_layout.project_layout_snapshot_must_be_an_array_of",
+				"项目结构 snapshot %s 必须是字符串数组。",
+				[field_name]
+			)
 		)
 		return result
 	var values: Array = []
@@ -2747,8 +2759,11 @@ func _snapshot_path_list(
 			"error",
 			"snapshot_path_limit_reached",
 			field_name,
-			"项目结构 snapshot %s 超过 %d 条路径上限。"
-			% [field_name, maximum_count,]
+			GFDiagnosticMessage.create(
+				"project_layout.project_layout_snapshot_exceeds_the_limit_of_paths",
+				"项目结构 snapshot %s 超过 %d 条路径上限。",
+				[field_name, maximum_count,]
+			)
 		)
 		return result
 	for index: int in values.size():
@@ -3846,7 +3861,11 @@ func _validate_zones(
 					severity,
 					"missing_required_zone_root",
 					relative_root,
-					"项目结构缺少必需目录：%s。" % relative_root,
+					GFDiagnosticMessage.create(
+						"project_layout.required_project_directory_missing",
+						"项目结构缺少必需目录：%s。",
+						[relative_root]
+					),
 					{ "zone_id": _get_string(zone, "id") }
 				)
 		var allow_extensions: PackedStringArray = _get_string_list(zone, "allow_extensions")
@@ -4186,7 +4205,11 @@ func _validate_forbid_root_files(
 				severity,
 				"forbidden_root_file",
 				file_path,
-				"项目根目录文件未被 profile 声明：%s。" % file_path
+				GFDiagnosticMessage.create(
+					"project_layout.project_root_file_is_not_declared_in_the",
+					"项目根目录文件未被 profile 声明：%s。",
+					[file_path]
+				)
 			)
 
 
@@ -4243,7 +4266,11 @@ func _validate_naming_convention(
 				severity,
 				"path_naming_mismatch",
 				relative_path,
-				"项目路径不符合命名约定：%s。" % relative_path,
+				GFDiagnosticMessage.create(
+					"project_layout.the_project_path_does_not_match_the_naming",
+					"项目路径不符合命名约定：%s。",
+					[relative_path]
+				),
 				{
 					"pattern": pattern,
 					"target": target,
@@ -4319,7 +4346,11 @@ func _validate_feature_module_contract(
 					severity,
 					"invalid_feature_id",
 					feature_root,
-					"Feature 目录名不符合 profile 约定：%s。" % feature_id,
+					GFDiagnosticMessage.create(
+						"project_layout.the_feature_directory_name_does_not_match_the",
+						"Feature 目录名不符合 profile 约定：%s。",
+						[feature_id]
+					),
 					{ "pattern": feature_id_pattern }
 				)
 			_validate_feature_subdirs(
@@ -4417,7 +4448,11 @@ func _validate_feature_subdirs(
 				severity,
 				"missing_feature_subdir",
 				required_path,
-				"Feature 模块缺少必需子目录：%s。" % required_path
+				GFDiagnosticMessage.create(
+					"project_layout.the_feature_module_is_missing_a_required_subdirectory",
+					"Feature 模块缺少必需子目录：%s。",
+					[required_path]
+				)
 			)
 
 	for child_dir: String in child_dirs:
@@ -4431,7 +4466,11 @@ func _validate_feature_subdirs(
 			severity,
 			"unsupported_feature_subdir",
 			feature_root.path_join(child_dir),
-			"Feature 模块包含未声明子目录：%s。" % child_dir,
+			GFDiagnosticMessage.create(
+				"project_layout.the_feature_module_contains_an_undeclared_subdirectory",
+				"Feature 模块包含未声明子目录：%s。",
+				[child_dir]
+			),
 			{ "rule_id": _get_string(rule, "id") }
 		)
 
@@ -4458,7 +4497,11 @@ func _validate_feature_root_files(
 			severity,
 			"feature_root_file",
 			file_path,
-			"Feature 模块根目录不应直接放置文件：%s。" % file_path
+			GFDiagnosticMessage.create(
+				"project_layout.files_cannot_be_placed_directly_in_the_feature",
+				"Feature 模块根目录不应直接放置文件：%s。",
+				[file_path]
+			)
 		)
 
 
@@ -4498,7 +4541,11 @@ func _validate_generated_boundary(
 				severity,
 				"generated_path_outside_roots",
 				relative_path,
-				"生成物路径必须位于 profile 声明的 generated roots 中：%s。" % relative_path
+				GFDiagnosticMessage.create(
+					"project_layout.the_generated_output_must_be_under_a_generated",
+					"生成物路径必须位于 profile 声明的 generated roots 中：%s。",
+					[relative_path]
+				)
 			)
 
 
@@ -4532,8 +4579,11 @@ func _validate_bucket_size(
 				severity,
 				"bucket_size_exceeded",
 				root,
-				"大桶目录文件数量超过上限：%d > %d。"
-				% [count, max_files],
+				GFDiagnosticMessage.create(
+					"project_layout.the_directory_exceeds_its_file_count_limit",
+					"大桶目录文件数量超过上限：%d > %d。",
+					[count, max_files]
+				),
 				{ "file_count": count, "max_files": max_files }
 			)
 
@@ -4588,7 +4638,7 @@ func _add_rule_issue(
 	severity: String,
 	kind: String,
 	path: String,
-	message: String,
+	message: Variant,
 	context: Dictionary = {}
 ) -> void:
 	var semantic_context: Dictionary = context.duplicate(true)
@@ -4612,7 +4662,7 @@ func _add_issue(
 	severity: String,
 	kind: String,
 	path: String,
-	message: String,
+	message: Variant,
 	context: Dictionary = {},
 	reason_code: String = ""
 ) -> void:
@@ -4635,7 +4685,7 @@ func _try_add_issue(
 	severity: String,
 	kind: String,
 	path: String,
-	message: String,
+	message: Variant,
 	context: Dictionary = {},
 	reason_code: String = ""
 ) -> bool:
@@ -4680,7 +4730,7 @@ func _append_issue_unchecked(
 	severity: String,
 	kind: String,
 	path: String,
-	message: String,
+	message: Variant,
 	context: Dictionary = {},
 	reason_code: String = ""
 ) -> void:
@@ -4690,11 +4740,15 @@ func _append_issue_unchecked(
 		"severity": severity,
 		"kind": kind,
 		"path": path,
-		"message": message,
 		"context": _sanitize_issue_context(context),
 		"confidence": "known",
 		"evidence_ids": [],
 	}
+	GFDiagnosticMessage.set_field(
+		issue,
+		"message",
+		message
+	)
 	if not reason_code.is_empty():
 		issue["reason_code"] = reason_code
 	var contract: _ANALYSIS_CONTRACT_SCRIPT = _ANALYSIS_CONTRACT_SCRIPT.new()
@@ -5437,7 +5491,11 @@ func _get_positive_integer_option(
 		"error",
 		"invalid_integer_option",
 		key,
-		"项目结构扫描选项 %s 必须是正整数。" % key,
+		GFDiagnosticMessage.create(
+			"project_layout.project_layout_scan_option_must_be_a_positive",
+			"项目结构扫描选项 %s 必须是正整数。",
+			[key]
+		),
 		{ "option": key, "actual_value": value }
 	)
 	return default_value

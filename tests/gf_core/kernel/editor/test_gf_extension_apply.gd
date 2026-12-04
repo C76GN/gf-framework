@@ -213,7 +213,13 @@ func test_late_completion_does_not_overwrite_new_request_and_result_is_detached(
 	report.complete(
 		2,
 		second,
-		["import:load_failed"]
+		[
+			GFDiagnosticMessage.create(
+				"editor.apply.import_load_failed",
+				"import:load_failed:%s",
+				["res://missing.gd"]
+			),
+		]
 	)
 	assert_eq(
 		GFVariantData.get_option_string(
@@ -282,7 +288,8 @@ func test_rejected_action_items_produce_partial_application_evidence() -> void:
 		provider,
 		"provider.gd"
 	)
-	var issues: Array[String] = actions.get_setup_issues()
+	var diagnostics: Array[Dictionary] = actions.get_setup_issues()
+	var issues: Array[String] = GFDiagnosticMessage.messages(diagnostics)
 	assert_eq(
 		issues.size(),
 		5,
@@ -293,7 +300,7 @@ func test_rejected_action_items_produce_partial_application_evidence() -> void:
 	report.complete(
 		1,
 		{},
-		issues
+		diagnostics
 	)
 	assert_eq(
 		GFVariantData.get_option_string(
@@ -310,7 +317,8 @@ func test_enabled_action_templates_with_missing_or_blank_type_report_partial_app
 	var dependencies: TemplateActionDependencies = TemplateActionDependencies.new()
 	dependencies.action_paths = [TEMPLATE_ACTION_PATH]
 	actions.setup([], dependencies)
-	var issues: Array[String] = actions.get_setup_issues()
+	var diagnostics: Array[Dictionary] = actions.get_setup_issues()
+	var issues: Array[String] = GFDiagnosticMessage.messages(diagnostics)
 	var expected_issues: Array[String] = [
 		"template:type_empty:gf.test.editor:template.type_missing",
 		"template:type_empty:gf.test.editor:template.type_empty",
@@ -337,7 +345,7 @@ func test_enabled_action_templates_with_missing_or_blank_type_report_partial_app
 	report.complete(
 		1,
 		{},
-		issues
+		diagnostics
 	)
 	var apply_result: Dictionary = report.get_report({})
 	assert_eq(
@@ -363,7 +371,8 @@ func test_valid_action_template_records_can_report_applied() -> void:
 		],
 		dependencies
 	)
-	var issues: Array[String] = actions.get_setup_issues()
+	var diagnostics: Array[Dictionary] = actions.get_setup_issues()
+	var issues: Array[String] = GFDiagnosticMessage.messages(diagnostics)
 	assert_true(
 		issues.is_empty(),
 		"合法模板不应被错误记录为部分失败。"
@@ -377,7 +386,7 @@ func test_valid_action_template_records_can_report_applied() -> void:
 	report.complete(
 		1,
 		{},
-		issues
+		diagnostics
 	)
 	assert_eq(
 		GFVariantData.get_option_string(

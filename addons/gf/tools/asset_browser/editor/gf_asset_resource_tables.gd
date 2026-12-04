@@ -48,6 +48,7 @@ func _init() -> void:
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(_status)
 	_save_button = Button.new()
+	_save_button.name = "SaveSourceResources"
 	_save_button.text = GFEditorText.text("asset_browser.save_source_resources_in_the_table")
 	_save_button.disabled = true
 	var _save_connection: int = _save_button.pressed.connect(_save_resources)

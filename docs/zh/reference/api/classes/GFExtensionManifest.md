@@ -41,6 +41,7 @@ GF 扩展元数据描述。 用于描述 GF 扩展的稳定 ID、版本、依赖
 | 方法 | [`duplicate_manifest`](#member-gfextensionmanifest-methods-duplicate_manifest) | `func duplicate_manifest() -> GFExtensionManifest:` |
 | 方法 | [`is_valid`](#member-gfextensionmanifest-methods-is_valid) | `func is_valid() -> bool:` |
 | 方法 | [`get_validation_errors`](#member-gfextensionmanifest-methods-get_validation_errors) | `func get_validation_errors() -> Array[String]:` |
+| 方法 | [`get_validation_diagnostics`](#member-gfextensionmanifest-methods-get_validation_diagnostics) | `func get_validation_diagnostics() -> Array[Dictionary]:` |
 
 ## 常量
 
@@ -427,3 +428,22 @@ func get_validation_errors() -> Array[String]:
 获取 manifest 规范错误。
 
 返回：错误消息列表。
+
+<a id="member-gfextensionmanifest-methods-get_validation_diagnostics"></a>
+
+### `get_validation_diagnostics`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func get_validation_diagnostics() -> Array[Dictionary]:
+```
+
+获取校验错误及产生该错误的字段、ID 或路径。
+
+返回：可用于日志和本地化展示的独立记录。
+
+结构：
+
+- `return`: Array of GFDiagnosticMessage records.

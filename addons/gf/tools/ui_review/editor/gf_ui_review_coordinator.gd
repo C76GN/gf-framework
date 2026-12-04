@@ -154,9 +154,25 @@ func _poll() -> void:
 	var log_path: String = _folder.path_join("case_%03d.log" % _index)
 	var messages: String = FileAccess.get_file_as_string(log_path) if FileAccess.file_exists(log_path) else ""
 	if result.has("error"):
-		_results.append({ "index": _index, "error": result.error })
+		var failed: Dictionary = { "index": _index }
+		GFDiagnosticMessage.set_field(
+			failed,
+			"error",
+			GFDiagnosticMessage.get_field(result, "error")
+		)
+		_results.append(failed)
 	elif messages.contains("ERROR:"):
-		_results.append({ "index": _index, "error": "游戏运行报错，见 " + log_path })
+		var failed: Dictionary = { "index": _index }
+		GFDiagnosticMessage.set_field(
+			failed,
+			"error",
+			GFDiagnosticMessage.create(
+				"ui_review.the_game_reported_an_error_see",
+				"游戏运行报错，见 %s",
+				[log_path]
+			)
+		)
+		_results.append(failed)
 	elif _job.get("interactive", false):
 		if result.get("played", false):
 			_results.append({ "index": _index, "played": true })

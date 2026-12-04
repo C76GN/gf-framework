@@ -147,7 +147,11 @@ func _validate_value(
 				pattern
 			),
 			"regex_compile_failed",
-			"正则表达式无法编译：%s。" % error_string(_compile_error)
+			GFDiagnosticMessage.create(
+				"config_pipeline.the_regular_expression_could_not_be_compiled",
+				"正则表达式无法编译：%s。",
+				[error_string(_compile_error)]
+			)
 		)
 		return
 

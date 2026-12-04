@@ -748,9 +748,10 @@ func _update_history_feedback() -> void:
 		return
 	var status: Dictionary = _history_state.get_status() if _history_state != null else {}
 	var blocked: bool = GFVariantData.get_option_bool(status, "blocked")
-	var text: String = GFEditorText.report(
+	var text: String = GFEditorText.report_field(
 		"flow",
-		GFVariantData.get_option_string(status, "summary")
+		status,
+		"summary"
 	) if blocked else _history_feedback
 	if (
 		_graph != null
@@ -1673,13 +1674,10 @@ func _render_graph() -> void:
 	_summary_label.text = (
 		GFEditorText.text("flow.nnodes_connections_next")
 		% [
-			GFEditorText.report(
+			GFEditorText.report_field(
 				"flow",
-				GFVariantData.get_option_string(
-					validation,
-					"summary",
-					""
-				)
+				validation,
+				"summary"
 			),
 			GFVariantData.get_option_int(
 				_last_view_model,
@@ -1691,13 +1689,10 @@ func _render_graph() -> void:
 				"connection_count",
 				0
 			),
-			GFEditorText.report(
+			GFEditorText.report_field(
 				"flow",
-				GFVariantData.get_option_string(
-					validation,
-					"next_action",
-					""
-				)
+				validation,
+				"next_action"
 			),
 		]
 	)
@@ -2073,13 +2068,10 @@ func _render_entries(view_model: Dictionary) -> void:
 		)
 		item.set_text(
 			3,
-			GFEditorText.report(
+			GFEditorText.report_field(
 				"flow",
-				GFVariantData.get_option_string(
-					issue,
-					"message",
-					""
-				)
+				issue,
+				"message"
 			)
 		)
 		item.set_metadata(

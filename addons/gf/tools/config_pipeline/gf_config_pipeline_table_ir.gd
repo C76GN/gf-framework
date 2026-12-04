@@ -152,8 +152,11 @@ func validate_contract() -> Dictionary:
 	):
 		return _make_contract_failure(
 			"schema_table_mismatch",
-			"Table IR 的 schema 表名与 IR 表名不一致：%s != %s。"
-			% [String(_schema.get_table_key()), String(_table_name),]
+			GFDiagnosticMessage.create(
+				"config_pipeline.the_schema_table_name_differs_from_the_ir",
+				"Table IR 的 schema 表名与 IR 表名不一致：%s != %s。",
+				[String(_schema.get_table_key()), String(_table_name),]
+			)
 		)
 	return {
 		"success": true,
@@ -309,10 +312,15 @@ static func _duplicate_records(records: Array[Dictionary]) -> Array[Dictionary]:
 ## [br]
 ## @api private
 ## [br]
-func _make_contract_failure(error_kind: String, message: String) -> Dictionary:
-	return {
+func _make_contract_failure(error_kind: String, message: Variant) -> Dictionary:
+	var message_report: Dictionary = {
 		"success": false,
 		"error_code": ERR_INVALID_DATA,
 		"error_kind": error_kind,
-		"error": message,
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		message
+	)
+	return message_report

@@ -283,24 +283,6 @@
     "zh_CN": "请在 required_capabilities 中保存 Array[Script]。",
     "source": "Store an Array[Script] in required_capabilities."
   },
-  "capability.summary.has_error_s_and_warning_s": {
-    "en": "%s has %d error(s) and %d warning(s).",
-    "zh_CN": "%s 有 %d 个错误和 %d 个警告。",
-    "source": "%s has %d error(s) and %d warning(s).",
-    "reason_argument": 1
-  },
-  "capability.summary.has_warning_s": {
-    "en": "%s has %d warning(s).",
-    "zh_CN": "%s 有 %d 个警告。",
-    "source": "%s has %d warning(s).",
-    "reason_argument": 1
-  },
-  "capability.summary.is_healthy": {
-    "en": "%s is healthy.",
-    "zh_CN": "%s 校验通过。",
-    "source": "%s is healthy.",
-    "reason_argument": 1
-  },
   "capability.target_contains_duplicate_capability_scripts": {
     "en": "Target contains duplicate capability scripts.",
     "zh_CN": "目标上有重复的能力脚本。",

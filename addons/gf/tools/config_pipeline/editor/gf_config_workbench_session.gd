@@ -163,9 +163,14 @@ func load_profile(path: String) -> bool:
 		_result = loaded
 		return false
 	var original: GFConfigPipelineProfile = value
-	var editor_error: String = _check_editor_resources(original)
-	if not editor_error.is_empty():
-		_result = { "success": false, "error": editor_error }
+	var editor_error: Variant = _check_editor_resources(original)
+	if not GFDiagnosticMessage.raw_text(editor_error).is_empty():
+		_result = { "success": false }
+		GFDiagnosticMessage.set_field(
+			_result,
+			"error",
+			editor_error
+		)
 		return false
 	var candidate: GFConfigPipelineProfile = original.duplicate_profile()
 	if candidate == null:
@@ -231,7 +236,7 @@ func save_profile(path: String = "") -> Dictionary:
 		"Profile "
 	)
 	if not GFVariantData.get_option_bool(resolved, "success"):
-		return { "success": false, "error": GFVariantData.get_option_string(resolved, "error") }
+		return resolved
 	target = GFVariantData.get_option_string(resolved, "path")
 	if target.begins_with("res://.godot/"):
 		return { "success": false, "error": "Save the Profile in a user-owned project directory." }
@@ -412,16 +417,32 @@ func get_admission_report() -> Dictionary:
 		return { "success": false, "error": "The workbench supports 1–16 sources. Use the CLI for larger batches." }
 	if GFVariantData.get_option_bool(_recovery_result, "recovery_required"):
 		return { "success": false, "error": "A file transaction requires recovery before another operation." }
-	var editor_error: String = _check_editor_resources(_profile)
-	if not editor_error.is_empty():
-		return { "success": false, "error": editor_error }
+	var editor_error: Variant = _check_editor_resources(_profile)
+	if not GFDiagnosticMessage.raw_text(editor_error).is_empty():
+		var rejected: Dictionary = { "success": false }
+		GFDiagnosticMessage.set_field(
+			rejected,
+			"error",
+			editor_error
+		)
+		return rejected
 	var total: int = 0
 	for source: GFConfigPipelineTableSource in _profile.sources:
 		if source == null:
 			return { "success": false, "error": "A table source is null." }
 		var file: FileAccess = FileAccess.open(source.source_path, FileAccess.READ)
 		if file == null:
-			return { "success": false, "error": "Cannot read source: " + source.source_path }
+			var rejected: Dictionary = { "success": false }
+			GFDiagnosticMessage.set_field(
+				rejected,
+				"error",
+				GFDiagnosticMessage.create(
+					"config_pipeline.cannot_read_source",
+					"Cannot read source: %s",
+					[source.source_path]
+				)
+			)
+			return rejected
 		var size: int = file.get_length()
 		file.close()
 		total += size
@@ -518,7 +539,7 @@ func _finalize_profile_save(
 ## 编辑器内检查 Profile、Schema 及校验规则的脚本是否支持 @tool；不支持时返回首个原因，引导改走 CLI。
 ## [br]
 ## @api private
-func _check_editor_resources(profile: GFConfigPipelineProfile) -> String:
+func _check_editor_resources(profile: GFConfigPipelineProfile) -> Variant:
 	if not _is_editor_context():
 		return ""
 	var resources: Array[Resource] = [profile]
@@ -549,7 +570,11 @@ func _check_editor_resources(profile: GFConfigPipelineProfile) -> String:
 		if script_value is Script:
 			var script: Script = script_value
 			if not script.is_tool():
-				return ("Editor execution requires @tool on configuration Resources and custom rules. Use the CLI for: " + script.resource_path)
+				return GFDiagnosticMessage.create(
+					"config_pipeline.editor.tool_required",
+					"Editor execution requires @tool on configuration Resources and custom rules. Use the CLI for: %s",
+					[script.resource_path]
+				)
 	return ""
 
 

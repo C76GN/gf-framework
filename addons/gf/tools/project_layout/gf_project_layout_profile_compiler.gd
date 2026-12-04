@@ -984,19 +984,27 @@ func _contract_read_failure_result(read_result: Dictionary) -> Dictionary:
 			"reason_code": _BOOTSTRAP_REASON_CONTRACT_UNAVAILABLE,
 			"message": "项目结构 profile contract 无法在读取边界内取得。",
 		}
-	return {
+	var message_report: Dictionary = {
 		"success": false,
 		"kind": "profile_contract_invalid",
 		"reason_code": _BOOTSTRAP_REASON_CONTRACT_INVALID,
-		"message": (
-			"项目结构 profile contract 不是有效的有界 JSON Dictionary：%s"
-			% _get_string(
-				read_result,
-				"error",
-				"读取失败。"
-			)
-		),
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"message",
+		GFDiagnosticMessage.create(
+			"project_layout.profiles.invalid_contract_json",
+			"项目结构 profile contract 不是有效的有界 JSON Dictionary：%s",
+			[
+				_get_string(
+					read_result,
+					"error",
+					"读取失败。"
+				),
+			]
+		)
+	)
+	return message_report
 
 
 ## 检查契约闭合字段、版本和固定 domain，再验证字段与规则描述符、唯一原因码及实现支持的语义设置。

@@ -41,6 +41,7 @@
 | 方法 | [`is_healthy`](#member-gfvalidationreport-methods-is_healthy) | `func is_healthy() -> bool:` |
 | 方法 | [`get_issue_counts_by_kind`](#member-gfvalidationreport-methods-get_issue_counts_by_kind) | `func get_issue_counts_by_kind() -> Dictionary:` |
 | 方法 | [`make_summary`](#member-gfvalidationreport-methods-make_summary) | `func make_summary(subject_override: String = "") -> String:` |
+| 方法 | [`summary_diagnostic`](#member-gfvalidationreport-methods-summary_diagnostic) | `static func summary_diagnostic( label: String, errors: int, warnings: int, subject_key: String = "" ) -> Dictionary:` |
 | 方法 | [`get_next_action`](#member-gfvalidationreport-methods-get_next_action) | `func get_next_action( action_map: Dictionary = {}, fallback_action: String = "Review the first reported issue.", no_action: String = "No action required." ) -> String:` |
 | 方法 | [`promote_warnings_to_errors`](#member-gfvalidationreport-methods-promote_warnings_to_errors) | `func promote_warnings_to_errors(kinds: PackedStringArray = PackedStringArray()) -> RefCounted:` |
 | 方法 | [`from_dict`](#member-gfvalidationreport-methods-from_dict) | `static func from_dict(data: Dictionary) -> RefCounted:` |
@@ -444,7 +445,7 @@ func to_dict(additional_fields: Dictionary = {}, options: Dictionary = {}) -> Di
 | 名称 | 说明 |
 |---|---|
 | `additional_fields` | 附加到输出中的调用方字段。 |
-| `options` | 可选输出控制，支持 include_subject、include_metadata、include_info_count、include_issue_count、include_empty_issue_fields、summary_subject、next_actions、fallback_action、no_action。 |
+| `options` | 可选输出控制，支持 include_subject、include_metadata、include_info_count、include_issue_count、include_empty_issue_fields、summary_subject、summary_subject_key、next_actions、fallback_action、no_action。 |
 
 返回：报告字典。
 
@@ -603,6 +604,34 @@ func make_summary(subject_override: String = "") -> String:
 | `subject_override` | 临时覆盖报告主题。 |
 
 返回：摘要文本。
+
+<a id="member-gfvalidationreport-methods-summary_diagnostic"></a>
+
+### `summary_diagnostic`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+static func summary_diagnostic( label: String, errors: int, warnings: int, subject_key: String = "" ) -> Dictionary:
+```
+
+用计数和主题生成可序列化的校验摘要。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `label` | 项目或工具提供的主题。 |
+| `errors` | 错误数。 |
+| `warnings` | 警告数。 |
+| `subject_key` | 生产者为框架固定主题提供的词条键。项目自定义主题可省略。 |
+
+返回：同时包含原文、稳定标识和数值参数的摘要。
+
+结构：
+
+- `return`: GFDiagnosticMessage record.
 
 <a id="member-gfvalidationreport-methods-get_next_action"></a>
 

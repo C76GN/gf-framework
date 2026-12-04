@@ -309,16 +309,6 @@
     "en": "GF Input Mapping",
     "zh_CN": "GF 输入映射"
   },
-  "standard_input.has_error_s_and_warning_s": {
-    "en": "%s has %d error(s) and %d warning(s).",
-    "zh_CN": "%s 有 %d 个错误和 %d 个警告。",
-    "source": "%s has %d error(s) and %d warning(s)."
-  },
-  "standard_input.has_warning_s": {
-    "en": "%s has %d warning(s).",
-    "zh_CN": "%s 有 %d 个警告。",
-    "source": "%s has %d warning(s)."
-  },
   "standard_input.id": {
     "en": "ID",
     "zh_CN": "标识"
@@ -349,11 +339,6 @@
   "standard_input.input_mapping_diagnostics_report_copied": {
     "en": "Input mapping diagnostics report copied.",
     "zh_CN": "已复制输入映射诊断报告。"
-  },
-  "standard_input.is_healthy": {
-    "en": "%s is healthy.",
-    "zh_CN": "%s 校验通过。",
-    "source": "%s is healthy."
   },
   "standard_input.load": {
     "en": "Load",
@@ -411,9 +396,9 @@
     "zh_CN": "%s\n已复制加载失败与上次成功诊断。"
   },
   "standard_input.only_tres_resources_whose_main_type_can_be": {
-    "en": "Only .tres resources whose main type can be checked before loading are supported: %s",
-    "zh_CN": "仅支持可预检主资源类型的 .tres 资源：%s",
-    "source": "仅支持可预检主资源类型的 .tres 资源：%s"
+    "en": "Supported resource formats are .tres and .res: %s",
+    "zh_CN": "支持的资源格式为 .tres 和 .res：%s",
+    "source": "支持的资源格式为 .tres 和 .res：%s"
   },
   "standard_input.reduce_nested_modifiers_and_triggers_or_split_the": {
     "en": "Reduce nested modifiers and triggers, or split the input context.",
@@ -596,9 +581,9 @@
     "source": "绑定 deadzone 超出 0.0 到 1.0：%.3f。"
   },
   "standard_input.the_declared_resource_type_is_not_gfinputcontext": {
-    "en": "The declared resource type %s is not GFInputContext: %s",
-    "zh_CN": "资源声明类型 %s 不是 GFInputContext：%s",
-    "source": "资源声明类型 %s 不是 GFInputContext：%s"
+    "en": "The root resource is not a GFInputContext: %s",
+    "zh_CN": "资源根对象不是 GFInputContext：%s",
+    "source": "资源根对象不是 GFInputContext：%s"
   },
   "standard_input.the_input_context_cannot_be_read": {
     "en": "The input context cannot be read.",

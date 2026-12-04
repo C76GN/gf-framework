@@ -201,9 +201,10 @@ func _process(_delta: float) -> void:
 		return
 	var report: Dictionary = parsed
 	var results: Array = report.results
-	var message: String = GFEditorText.report(
+	var message: String = GFEditorText.report_field(
 		"ui_review",
-		str(report.message)
+		report,
+		"message"
 	)
 	for result: Dictionary in results:
 		if result.has("error"):
@@ -211,9 +212,10 @@ func _process(_delta: float) -> void:
 				"%s  %s"
 				% [
 					message,
-					GFEditorText.report(
+					GFEditorText.report_field(
 						"ui_review",
-						str(result.error)
+						result,
+						"error"
 					),
 				]
 			).strip_edges()

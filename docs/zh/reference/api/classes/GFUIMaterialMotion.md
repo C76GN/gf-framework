@@ -22,6 +22,7 @@
 | 方法 | [`input_types`](#member-gfuimaterialmotion-methods-input_types) | `func input_types() -> Dictionary:` |
 | 方法 | [`written_properties`](#member-gfuimaterialmotion-methods-written_properties) | `func written_properties() -> Array[NodePath]:` |
 | 方法 | [`binding_error`](#member-gfuimaterialmotion-methods-binding_error) | `func binding_error(target: Object, _inputs: Dictionary) -> String:` |
+| 方法 | [`binding_diagnostic`](#member-gfuimaterialmotion-methods-binding_diagnostic) | `func binding_diagnostic(target: Object, inputs: Dictionary) -> Dictionary:` |
 | 方法 | [`bind_target`](#member-gfuimaterialmotion-methods-bind_target) | `func bind_target(target: Object, inputs: Dictionary) -> GFUIMotionBinding:` |
 
 ## 属性
@@ -147,6 +148,33 @@ func binding_error(target: Object, _inputs: Dictionary) -> String:
 结构：
 
 - `_inputs`: Dictionary，名称对应已验证的 Texture2D。
+
+<a id="member-gfuimaterialmotion-methods-binding_diagnostic"></a>
+
+### `binding_diagnostic`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func binding_diagnostic(target: Object, inputs: Dictionary) -> Dictionary:
+```
+
+取得本次绑定检查的可展示原因。项目扩展提供的自由文字按原文保存。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `target` | 待校验的目标。 |
+| `inputs` | 本次播放的输入。 |
+
+返回：成功时为空，失败时提供原文与可用的参数绑定。
+
+结构：
+
+- `inputs`: Dictionary of project input values.
+- `return`: Empty Dictionary or GFDiagnosticMessage record.
 
 <a id="member-gfuimaterialmotion-methods-bind_target"></a>
 

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFUIMotionPlayer" path="addons/gf/extensions/action_queue/ui_motion/gf_ui_motion_player.gd" module="extensions/action_queue" extends="Node" classDigest="021cbf9cc0c17fb01bdeacb6b4c6a21a846f2b81ce5349a56099a37219999ce5">
+<class name="GFUIMotionPlayer" path="addons/gf/extensions/action_queue/ui_motion/gf_ui_motion_player.gd" module="extensions/action_queue" extends="Node" classDigest="c89a48ca2502598cc4909403f7fff33f8a9e7b3421382cfeecb4ae7050dcdeac">
 	<description>GFUIMotionPlayer: 在一个宿主中播放双页与组件轨道，逐次绑定，并隔离各次运行、取消和定位。</description>
 	<tags>
 		<tag name="api">public</tag>
@@ -164,6 +164,16 @@
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">成功时为空。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_diagnostic_record">
+			<signature>func get_diagnostic_record() -&gt; Dictionary:</signature>
+			<description>读取最近一次播放失败的参数绑定，调用方可在不同语言下重复展示。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">有参数绑定时为独立记录。</tag>
+				<tag name="schema">return: Empty Dictionary or GFDiagnosticMessage record.</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>

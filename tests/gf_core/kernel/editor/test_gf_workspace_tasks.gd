@@ -485,6 +485,138 @@ func test_removed_generation_cannot_route_and_missing_host_is_unavailable() -> v
 	host.clear()
 
 
+func test_resource_actions_follow_the_root_script_without_executing_it() -> void:
+	var root: String = "res://ai_analysis/gf_root_type_%d" % Time.get_ticks_usec()
+	assert_eq(
+		DirAccess.make_dir_recursive_absolute(root),
+		OK
+	)
+	var host: IndexedTypeHost = IndexedTypeHost.new()
+	host.indexed_type = "Resource"
+	var navigator: Navigator = Navigator.new()
+	var page: TaskPage = TaskPage.new()
+	add_child_autofree(page)
+	navigator.page = page
+	var action: Dictionary = _normalized_task()
+	action["resource_types"] = ["Resource"]
+	action["resource_classes"] = ["GFFlowGraph"]
+	action["max_selection"] = 1
+	host.configure(
+		[],
+		[action],
+		[
+			{ "path": _PAGE_PATH },
+		],
+		navigator
+	)
+	var created: Array[String] = []
+	var graph: GFFlowGraph = GFFlowGraph.new()
+	var embedded: GDScript = GDScript.new()
+	embedded.source_code = "@tool\nextends GFFlowGraph\n"
+	assert_eq(
+		embedded.reload(),
+		OK
+	)
+	var child: Resource = Resource.new()
+	child.set_script(embedded)
+	var unrelated: Resource = Resource.new()
+	unrelated.set_meta(&"not_the_root_script", graph)
+	for entry: Array in [
+		[
+			"base",
+			graph,
+			true,
+		],
+		[
+			"anonymous",
+			child,
+			true,
+		],
+		[
+			"other",
+			unrelated,
+			false,
+		],
+	]:
+		for format: Array in [
+			["text.tres", 0],
+			["plain.res", 0],
+			["compressed.res", ResourceSaver.FLAG_COMPRESS],
+			["big.res", ResourceSaver.FLAG_SAVE_BIG_ENDIAN | ResourceSaver.FLAG_COMPRESS],
+		]:
+			var path: String = root.path_join(str(entry[0]) + "_" + str(format[0]))
+			created.append(path)
+			assert_eq(
+				ResourceSaver.save(
+					entry[1],
+					path,
+					format[1]
+				),
+				OK
+			)
+			assert_eq(
+				_available(host.get_resource_actions(PackedStringArray([path]))[0]),
+				entry[2],
+				path
+			)
+	var marker: String = root.path_join("executed")
+	var script_path: String = root.path_join("child.gd")
+	var gd: FileAccess = FileAccess.open(script_path, FileAccess.WRITE)
+	assert_true(gd.store_string("@tool\nextends GFFlowGraph\nstatic func _static_init() -> void:\n\tFileAccess.open(\"%s\", FileAccess.WRITE).close()\n" % marker))
+	gd.close()
+	created.append(script_path)
+	var text_path: String = root.path_join("external.tres")
+	var file: FileAccess = FileAccess.open(text_path, FileAccess.WRITE)
+	assert_true(file.store_string('[gd_resource type="Resource" format=3]\n[ext_resource type="Script" path="%s" id="s"]\n[resource]\nscript = ExtResource("s")\n' % script_path))
+	file.close()
+	created.append(text_path)
+	assert_true(_available(host.get_resource_actions(PackedStringArray([text_path]))[0]))
+	var classes_path: String = root.path_join("graph_types.gd")
+	var class_file: FileAccess = FileAccess.open(classes_path, FileAccess.WRITE)
+	assert_true(class_file.store_string("extends Resource\nclass GraphBase extends GFFlowGraph:\n\tpass\n"))
+	class_file.close()
+	created.append(classes_path)
+	gd = FileAccess.open(script_path, FileAccess.WRITE)
+	assert_true(gd.store_string('@tool\nextends "graph_types.gd".GraphBase\n'))
+	gd.close()
+	assert_true(_available(host.get_resource_actions(PackedStringArray([text_path]))[0]))
+	assert_false(FileAccess.file_exists(marker))
+	assert_true(navigator.paths.is_empty())
+	host.clear()
+	for path: String in created:
+		assert_eq(
+			DirAccess.remove_absolute(path),
+			OK
+		)
+	if FileAccess.file_exists(marker):
+		var _removed: Error = DirAccess.remove_absolute(marker)
+	assert_eq(
+		DirAccess.remove_absolute(root),
+		OK
+	)
+
+
+func test_previous_workspace_id_cannot_invoke_the_current_task() -> void:
+	var host: IndexedTypeHost = IndexedTypeHost.new()
+	var navigator: Navigator = Navigator.new()
+	var page: TaskPage = TaskPage.new()
+	add_child_autofree(page)
+	navigator.page = page
+	var task: Dictionary = _normalized_task()
+	task["source_id"] = "fixture.open"
+	host.configure(
+		[task],
+		[],
+		[
+			{ "path": _PAGE_PATH },
+		],
+		navigator
+	)
+	assert_false(_ok(host.request_workspace_task("fixture:open")))
+	assert_true(navigator.paths.is_empty())
+	host.clear()
+
+
 func test_global_resource_classes_match_native_action_types_without_loading_scripts() -> void:
 	var host: IndexedTypeHost = IndexedTypeHost.new()
 	var navigator: Navigator = Navigator.new()

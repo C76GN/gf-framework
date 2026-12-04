@@ -585,6 +585,14 @@
     "en": "Preview time delta must be finite and non-negative.",
     "zh_CN": "预览时间增量必须是有限非负数。"
   },
+  "action_queue.previous_action_stopping": {
+    "en": "The previous action for track %d is still stopping its writes.",
+    "zh_CN": "轨道 %d 的旧动作正在停止写入"
+  },
+  "action_queue.previous_writer_pending": {
+    "en": "Track %d is waiting for the previous writer to release its property.",
+    "zh_CN": "轨道 %d 的旧写入尚未释放"
+  },
   "action_queue.property_name_must_be_a_nodepath": {
     "en": "property_name must be a NodePath.",
     "zh_CN": "property_name 必须是 NodePath。"
@@ -1001,8 +1009,7 @@
   "action_queue.track": {
     "en": "Track %d (%s): %s",
     "zh_CN": "轨道 %d (%s): %s",
-    "source": "轨道 %d (%s): %s",
-    "reason_argument": 3
+    "source": "轨道 %d (%s): %s"
   },
   "action_queue.track_could_not_acquire_write_access_to_its": {
     "en": "Track %d could not acquire write access to its property",

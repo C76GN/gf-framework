@@ -116,16 +116,6 @@
     "en": "GFSaveScope not found",
     "zh_CN": "未找到 GFSaveScope"
   },
-  "save.has_error_s_and_warning_s": {
-    "en": "%s has %d error(s) and %d warning(s).",
-    "zh_CN": "%s 有 %d 个错误和 %d 个警告。",
-    "source": "%s has %d error(s) and %d warning(s)."
-  },
-  "save.has_warning_s": {
-    "en": "%s has %d warning(s).",
-    "zh_CN": "%s 有 %d 个警告。",
-    "source": "%s has %d warning(s)."
-  },
   "save.id": {
     "en": "ID",
     "zh_CN": "标识"
@@ -137,11 +127,6 @@
   "save.invalid_selection": {
     "en": "Invalid selection.",
     "zh_CN": "选择无效。"
-  },
-  "save.is_healthy": {
-    "en": "%s is healthy.",
-    "zh_CN": "%s 校验通过。",
-    "source": "%s is healthy."
   },
   "save.load": {
     "en": "Load",

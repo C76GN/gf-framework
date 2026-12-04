@@ -35,6 +35,79 @@ func after_each() -> void:
 	GFEditorText.reload_catalogs(_saved_language)
 
 
+func test_full_favorites_allow_removing_one_unregistered_task_from_the_map() -> void:
+	var home: HOME = HOME.new()
+	add_child_autofree(home)
+	for index: int in range(32):
+		var _added: bool = home._favorites.append("retired_%d:open" % index)
+	home.set_editor_context(GFEditorToolContext.new())
+	home._toggle_favorite("guide_menu")
+	assert_false(home._favorites.has("guide_menu"))
+	var removed: bool = false
+	for child: Node in home._list.get_children():
+		if child is Button and (child as Button).text.contains("retired_0:open"):
+			(child as Button).pressed.emit()
+			removed = true
+			break
+	assert_true(removed)
+	home._toggle_favorite("guide_menu")
+	assert_true(home._favorites.has("guide_menu"))
+	assert_eq(
+		home._favorites.size(),
+		32
+	)
+
+
+func test_character_arguments_survive_json_and_literal_percent_matches_the_log() -> void:
+	var original: Dictionary = GFDiagnosticMessage.create(
+		"project.tools.character",
+		"Key %c",
+		[65]
+	)
+	var restored: Dictionary = JSON.parse_string(JSON.stringify(original))
+	assert_eq(
+		GFEditorText.present_diagnostic(restored, "zh_CN"),
+		"按键 A"
+	)
+	var percent: Dictionary = GFDiagnosticMessage.create("project.tools.progress", "100%%")
+	assert_eq(
+		percent["message"],
+		"100%"
+	)
+	assert_eq(
+		GFDiagnosticMessage.create("", "100%%")["message"],
+		"100%%"
+	)
+
+
+func test_summary_keeps_a_project_override_and_localizes_only_framework_subjects() -> void:
+	var project_report: ProjectSummary = ProjectSummary.new()
+	project_report.apply_dict(GFValidationReport.new().to_dict())
+	var snapshot: Dictionary = project_report.to_dict()
+	assert_eq(
+		snapshot["summary"],
+		"My project text"
+	)
+	assert_false(snapshot.has("summary_diagnostic"))
+	var common: Dictionary = GFValidationReport.new().to_dict()
+	assert_eq(
+		GFEditorText.present_diagnostic(
+			common["summary_diagnostic"],
+			"zh_CN"
+		),
+		"校验报告 校验通过。"
+	)
+	var custom: Dictionary = GFValidationReport.summary_diagnostic(
+		"Validation report",
+		0,
+		0
+	)
+	assert_eq(
+		GFEditorText.present_diagnostic(custom, "zh_CN"),
+		"Validation report 校验通过。"
+	)
+
+
 func test_saved_catalog_can_revert_to_builtins_and_be_selected_again() -> void:
 	var saved_initial: Variant = ProjectSettings.property_get_revert(SETTING)
 	ProjectSettings.set_setting(SETTING, null)
@@ -126,7 +199,7 @@ func test_enabled_tool_catalog_can_be_overridden_reset_disabled_and_reenabled() 
 		GFEditorText.display("@gf:studio.star_map:validate", "en"),
 		"Check map"
 	)
-	var _cleared: Array[String] = GFEditorText.replace_tool_catalogs([])
+	var _cleared: Array[Dictionary] = GFEditorText.replace_tool_catalogs([])
 
 
 func test_tool_catalog_conflicts_identify_sources_and_keep_unrelated_keys() -> void:
@@ -134,7 +207,7 @@ func test_tool_catalog_conflicts_identify_sources_and_keep_unrelated_keys() -> v
 	var conflict: Dictionary = { "extension_id": "studio.star_map", "path": TOOL_ROOT.path_join("editor/conflicts.json"), }
 	var records: Array[Dictionary] = [base, conflict]
 	for _iteration: int in 2:
-		var issues: Array[String] = GFEditorText.replace_tool_catalogs(records)
+		var issues: Array[String] = GFDiagnosticMessage.messages(GFEditorText.replace_tool_catalogs(records))
 		assert_eq(
 			issues.size(),
 			3
@@ -161,7 +234,7 @@ func test_tool_catalog_conflicts_identify_sources_and_keep_unrelated_keys() -> v
 		)
 		records.reverse()
 	var other: Dictionary = { "extension_id": "studio.other", "path": conflict.path, }
-	var rejected: Array[String] = GFEditorText.replace_tool_catalogs([base, other])
+	var rejected: Array[String] = GFDiagnosticMessage.messages(GFEditorText.replace_tool_catalogs([base, other]))
 	assert_string_contains(
 		"\n".join(rejected),
 		"studio.star_map:validate in %s for studio.other" % str(other.path)
@@ -174,7 +247,7 @@ func test_tool_catalog_conflicts_identify_sources_and_keep_unrelated_keys() -> v
 		GFEditorText.text("studio.other:validate", "en"),
 		"Validate orbit"
 	)
-	var _cleared: Array[String] = GFEditorText.replace_tool_catalogs([])
+	var _cleared: Array[Dictionary] = GFEditorText.replace_tool_catalogs([])
 
 
 func test_duplicate_json_member_rejects_that_tool_catalog() -> void:
@@ -186,7 +259,7 @@ func test_duplicate_json_member_rejects_that_tool_catalog() -> void:
 	var _stored: bool = file.store_string('{"studio.star_map:validate":{"en":"First","en":"Second"}}')
 	file.close()
 	var record: Dictionary = { "extension_id": "studio.star_map", "path": path, }
-	var issues: Array[String] = GFEditorText.replace_tool_catalogs([record])
+	var issues: Array[String] = GFDiagnosticMessage.messages(GFEditorText.replace_tool_catalogs([record]))
 	var _removed: Error = DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	assert_eq(
 		issues,
@@ -349,7 +422,7 @@ func test_unknown_report_text_and_game_language_are_preserved() -> void:
 	)
 	assert_eq(
 		GFEditorText.report("editor", "清单 JSON 无效：res://项目/été.json"),
-		"Invalid manifest JSON: res://项目/été.json"
+		"清单 JSON 无效：res://项目/été.json"
 	)
 	assert_eq(
 		GFEditorText.report("editor", "/项目/unknown(999)"),
@@ -507,7 +580,7 @@ func test_overridden_menu_groups_and_implicit_tasks_do_not_interpret_rendered_te
 	)
 	var matched: Array = host.get_workspace_tasks().filter(
 		func(task: Dictionary) -> bool:
-			return task.get("source_id") == "test.page:open"
+			return task.get("source_id") == "test.page.open"
 	)
 	assert_eq(
 		matched.size(),
@@ -570,6 +643,15 @@ func test_layout_details_translate_messages_and_keep_original_evidence_and_repor
 			{ "path": step },
 		],
 	}
+	GFDiagnosticMessage.set_field(
+		explanation,
+		"observation",
+		GFDiagnosticMessage.create(
+			"project_layout.required_project_directory_missing",
+			"项目结构缺少必需目录：%s。",
+			["演示/app"]
+		)
+	)
 	var original: Dictionary = explanation.duplicate(true)
 	dock._adopt_query_result(
 		{ "explanation": explanation },
@@ -675,3 +757,97 @@ func test_validation_reports_remain_stable_and_failure_panels_render_the_active_
 			capture.make_snapshot(),
 			{}
 		)
+
+
+func test_catalog_conflict_preserves_both_paths_in_the_extension_manager() -> void:
+	var root: String = "user://gf_catalog_%d" % Time.get_ticks_usec()
+	var folder: String = root.path_join("tools and defaults")
+	assert_eq(
+		DirAccess.make_dir_recursive_absolute(folder),
+		OK
+	)
+	var left: String = folder.path_join("a.json")
+	var right: String = root.path_join("settings and names.json")
+	var records: Array[Dictionary] = []
+	for path: String in [left, right]:
+		var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+		assert_not_null(file)
+		assert_true(file.store_string('{"studio.star_map:test":{"en":"Test"}}'))
+		file.close()
+		records.append({ "extension_id": "studio.star_map", "path": path })
+	var issues: Array[Dictionary] = GFEditorText.replace_tool_catalogs(records)
+	assert_eq(
+		issues.size(),
+		1
+	)
+	var issue: Dictionary = issues[0]
+	assert_eq(
+		issue["id"],
+		"editor.catalog.duplicate_key"
+	)
+	assert_eq(
+		issue["arguments"],
+		[
+			"studio.star_map:test",
+			"studio.star_map",
+			left,
+			right,
+		]
+	)
+	var host: ApplyHost = ApplyHost.new()
+	host.result = {
+		"status": "partial",
+		"generation": 1,
+		"issues": GFDiagnosticMessage.messages(issues),
+		"issues_diagnostics": { "0": issue },
+	}
+	var context: GFEditorToolContext = GFEditorToolContext.new()
+	context.bind_contribution_refresh_host(host)
+	var manager: EXTENSIONS = EXTENSIONS.new()
+	add_child_autofree(manager)
+	for locale: String in ["zh_CN", "en"]:
+		GFEditorText.reload_catalogs(locale)
+		manager.set_editor_context(context)
+		var separator: String = " 和 " if locale == "zh_CN" else " and "
+		assert_string_contains(
+			manager._apply_status_label.text,
+			left + separator + right
+		)
+	assert_true(str(issue["message"]).contains(left + " and " + right))
+	var _cleared: Array[Dictionary] = GFEditorText.replace_tool_catalogs([])
+	for path: String in [
+		left,
+		right,
+		folder,
+		root,
+	]:
+		assert_eq(
+			DirAccess.remove_absolute(path),
+			OK
+		)
+
+
+func test_malformed_override_keeps_the_usable_settings_tooltip() -> void:
+	var catalog: PRESENTATION = PRESENTATION.new()
+	assert_eq(
+		catalog._make_tooltip(
+			"Help",
+			"gf/test",
+			"en"
+		),
+		"Help\n\nProject setting: gf/test"
+	)
+
+
+class ProjectSummary:
+	extends GFValidationReport
+
+	func make_summary(_subject_override: String = "") -> String:
+		return "My project text"
+
+
+class ApplyHost extends RefCounted:
+	var result: Dictionary
+
+	func get_editor_contribution_apply_report() -> Dictionary:
+		return result

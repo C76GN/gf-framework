@@ -81,7 +81,13 @@ func capture() -> Dictionary:
 			or table in roots
 			or not visible_fields.has(table)
 		):
-			return _failure("根表重复、名称无效或未声明字段：%s。" % table)
+			return _failure(
+				GFDiagnosticMessage.create(
+					"config_pipeline.a_root_table_is_duplicated_has_an_invalid",
+					"根表重复、名称无效或未声明字段：%s。",
+					[table]
+				)
+			)
 		var _appended: bool = roots.append(table)
 	roots.sort()
 	var fields: Dictionary = {}
@@ -112,7 +118,13 @@ func capture() -> Dictionary:
 		var unique: Dictionary = {}
 		for field_name: String in names:
 			if not _valid_name(field_name) or unique.has(field_name):
-				return _failure("字段名无效或重复：%s。" % field_name)
+				return _failure(
+					GFDiagnosticMessage.create(
+						"config_pipeline.invalid_or_duplicate_field_name",
+						"字段名无效或重复：%s。",
+						[field_name]
+					)
+				)
 			unique[field_name] = true
 		field_count += names.size()
 		if field_count > 65536:
@@ -174,9 +186,11 @@ static func _valid_name(value: String) -> bool:
 ## 返回无部分声明的失败结果。
 ## [br]
 ## @api private
-static func _failure(message: String) -> Dictionary:
-	return {
-		"success": false,
-		"target": {},
-		"error": message,
-	}
+static func _failure(message: Variant) -> Dictionary:
+	var message_report: Dictionary = { "success": false, "target": {}, }
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		message
+	)
+	return message_report

@@ -446,15 +446,20 @@ func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 	)
 	var scan: Dictionary = _make_digest_scan_report(budget)
 	var success: bool = GFVariantData.get_option_bool(scan, "success")
-	return {
+	var message_report: Dictionary = {
 		"success": success,
 		"digest": input_digest if success else "",
 		"profile_digest": profile_digest,
 		"source_digest": source_digest,
 		"registry_digest": registry_digest,
 		"scan_report": scan,
-		"error": GFVariantData.get_option_string(scan, "error"),
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		GFDiagnosticMessage.get_field(scan, "error")
+	)
+	return message_report
 
 
 ## 读取 manifest JSON 文件。
@@ -483,7 +488,11 @@ func load_manifest(manifest_path: String) -> Dictionary:
 			manifest_path,
 			{},
 			ERR_FILE_NOT_FOUND,
-			"manifest 文件不存在：%s。" % manifest_path
+			GFDiagnosticMessage.create(
+				"config_pipeline.manifest_file_not_found",
+				"manifest 文件不存在：%s。",
+				[manifest_path]
+			)
 		)
 
 	var file: FileAccess = FileAccess.open(manifest_path, FileAccess.READ)
@@ -494,7 +503,11 @@ func load_manifest(manifest_path: String) -> Dictionary:
 			manifest_path,
 			{},
 			open_error,
-			"无法读取 manifest：%s。" % manifest_path
+			GFDiagnosticMessage.create(
+				"config_pipeline.could_not_open_the_manifest",
+				"无法读取 manifest：%s。",
+				[manifest_path]
+			)
 		)
 
 	var manifest_size: int = file.get_length()
@@ -505,8 +518,11 @@ func load_manifest(manifest_path: String) -> Dictionary:
 			manifest_path,
 			{},
 			ERR_OUT_OF_MEMORY,
-			"manifest 超过最大读取预算：%d > %d。"
-			% [manifest_size, _DEFAULT_MAX_MANIFEST_BYTES]
+			GFDiagnosticMessage.create(
+				"config_pipeline.the_manifest_exceeds_the_read_limit",
+				"manifest 超过最大读取预算：%d > %d。",
+				[manifest_size, _DEFAULT_MAX_MANIFEST_BYTES]
+			)
 		)
 	var text: String = file.get_as_text()
 	var read_error: Error = file.get_error()
@@ -517,7 +533,11 @@ func load_manifest(manifest_path: String) -> Dictionary:
 			manifest_path,
 			{},
 			read_error,
-			"读取 manifest 失败：%s。" % error_string(read_error)
+			GFDiagnosticMessage.create(
+				"config_pipeline.could_not_read_the_manifest",
+				"读取 manifest 失败：%s。",
+				[error_string(read_error)]
+			)
 		)
 	var parser: JSON = JSON.new()
 	var parse_error: Error = parser.parse(text)
@@ -527,8 +547,11 @@ func load_manifest(manifest_path: String) -> Dictionary:
 			manifest_path,
 			{},
 			parse_error,
-			"manifest JSON 解析失败：%s:%d。"
-			% [parser.get_error_message(), parser.get_error_line()]
+			GFDiagnosticMessage.create(
+				"config_pipeline.could_not_parse_the_manifest_json_at",
+				"manifest JSON 解析失败：%s:%d。",
+				[parser.get_error_message(), parser.get_error_line()]
+			)
 		)
 
 	var parsed_value: Variant = parser.data
@@ -636,7 +659,7 @@ func save_manifest(
 		"manifest"
 	)
 	if not GFVariantData.get_option_bool(path_result, "success"):
-		var path_error: String = GFVariantData.get_option_string(path_result, "error")
+		var path_error: Variant = GFDiagnosticMessage.get_field(path_result, "error")
 		var failure_report: Dictionary = _GENERATED_ARTIFACT_REPORT_SCRIPT.make_report(
 			manifest_path,
 			_GENERATED_ARTIFACT_REPORT_SCRIPT.STATUS_FAILED,
@@ -667,7 +690,7 @@ func save_manifest(
 		"success",
 		false
 	):
-		var scan_error: String = GFVariantData.get_option_string(
+		var scan_error: Variant = GFDiagnosticMessage.get_field(
 			scan_report,
 			"error",
 			"manifest freshness 扫描失败。"
@@ -687,8 +710,8 @@ func save_manifest(
 			scan_failure_report
 		)
 
-	var ownership_error: String = _validate_existing_manifest_ownership(manifest_path, options)
-	if not ownership_error.is_empty():
+	var ownership_error: Variant = _validate_existing_manifest_ownership(manifest_path, options)
+	if not GFDiagnosticMessage.raw_text(ownership_error).is_empty():
 		var ownership_failure_report: Dictionary = _make_failure_artifact_report(
 			manifest_path,
 			ERR_UNAUTHORIZED,
@@ -734,7 +757,7 @@ func save_manifest(
 		save_error == OK,
 		manifest_path,
 		save_error,
-		GFVariantData.get_option_string(artifact_report, "error"),
+		GFDiagnosticMessage.get_field(artifact_report, "error"),
 		artifact_report
 	)
 
@@ -897,7 +920,7 @@ func make_source_receipt_validation_report(
 				"error_code",
 				"invalid_compilation_receipt"
 			),
-			GFVariantData.get_option_string(receipt_scan_report, "error"),
+			GFDiagnosticMessage.get_field(receipt_scan_report, "error"),
 			receipt_scan_report
 		)
 
@@ -911,7 +934,7 @@ func make_source_receipt_validation_report(
 				"error_code",
 				"source_receipt_scan_failed"
 			),
-			GFVariantData.get_option_string(scan_report, "error"),
+			GFDiagnosticMessage.get_field(scan_report, "error"),
 			scan_report
 		)
 	var receipt_entries: Array[Dictionary] = _get_dictionary_array_value(GFVariantData.get_option_value(receipt_result, "entries"))
@@ -1010,7 +1033,11 @@ func _make_profile_resource_entries(profile_path: String, budget_state: Dictiona
 			_set_digest_budget_failure(
 				budget_state,
 				"freshness_profile_dependency_unavailable",
-				"Profile 语义依赖不可用：%s。" % resource_path
+				GFDiagnosticMessage.create(
+					"config_pipeline.a_semantic_dependency_of_the_profile_is_unavailable",
+					"Profile 语义依赖不可用：%s。",
+					[resource_path]
+				)
 			)
 			break
 		if not _should_scan_resource_dependencies(resource_path) or not ResourceLoader.exists(resource_path):
@@ -1057,8 +1084,11 @@ func _make_compiler_fingerprint(
 		_set_digest_budget_failure(
 			budget_state,
 			"freshness_compiler_stage_contract_invalid",
-			"配置编译阶段描述数量无效：%d != %d。"
-			% [stage_descriptors.size(), _PIPELINE_STAGE_IDS.size(),]
+			GFDiagnosticMessage.create(
+				"config_pipeline.incorrect_number_of_compilation_stage_descriptors",
+				"配置编译阶段描述数量无效：%d != %d。",
+				[stage_descriptors.size(), _PIPELINE_STAGE_IDS.size(),]
+			)
 		)
 		valid_stage_descriptors = false
 	for definition: Dictionary in _COMPILER_STAGE_DEFINITIONS:
@@ -1111,7 +1141,11 @@ func _make_compiler_fingerprint(
 			_set_digest_budget_failure(
 				budget_state,
 				"freshness_compiler_stage_unavailable",
-				"配置编译阶段实现不可用：%s。" % stage_path
+				GFDiagnosticMessage.create(
+					"config_pipeline.stage.implementation_unavailable",
+					"配置编译阶段实现不可用：%s。",
+					[stage_path]
+				)
 			)
 			stage_entries.append(stage_entry)
 			break
@@ -1165,7 +1199,11 @@ func _make_compiler_dependency_entries(
 			_set_digest_budget_failure(
 				budget_state,
 				"freshness_compiler_dependency_invalid",
-				"编译器实现依赖必须使用 res:// 或 user://：%s。" % raw_path
+				GFDiagnosticMessage.create(
+					"config_pipeline.compiler_implementation_dependencies_must_use_res_or_user",
+					"编译器实现依赖必须使用 res:// 或 user://：%s。",
+					[raw_path]
+				)
 			)
 			return []
 		if (dependency_path == primary_path or normalized_paths.has(dependency_path)):
@@ -1203,7 +1241,11 @@ func _make_compiler_dependency_entries(
 			_set_digest_budget_failure(
 				budget_state,
 				"freshness_compiler_dependency_unavailable",
-				"配置编译阶段实现依赖不可用：%s。" % dependency_path
+				GFDiagnosticMessage.create(
+					"config_pipeline.a_configuration_compilation_stage_dependency_is_unavailable",
+					"配置编译阶段实现依赖不可用：%s。",
+					[dependency_path]
+				)
 			)
 			break
 	return entries
@@ -1225,8 +1267,11 @@ func _make_compilation_source_entries(
 		_set_digest_budget_failure(
 			budget_state,
 			"freshness_compilation_receipt_count_mismatch",
-			"编译来源收据数量与 Profile 来源数量不一致：%d != %d。"
-			% [table_results.size(), profile.sources.size(),]
+			GFDiagnosticMessage.create(
+				"config_pipeline.source_receipt_count_differs_from_the_number_of",
+				"编译来源收据数量与 Profile 来源数量不一致：%d != %d。",
+				[table_results.size(), profile.sources.size(),]
+			)
 		)
 		return { "available": true, "entries": entries }
 
@@ -1240,8 +1285,8 @@ func _make_compilation_source_entries(
 		var source: GFConfigPipelineTableSource = profile.sources[source_index]
 		var table_result: Dictionary = GFVariantData.as_dictionary(table_results[source_index])
 		var receipt: Dictionary = GFVariantData.get_option_dictionary(table_result, "source_receipt")
-		var receipt_error: String = _get_compilation_source_receipt_error(source, receipt)
-		if not receipt_error.is_empty():
+		var receipt_error: Variant = _get_compilation_source_receipt_error(source, receipt)
+		if not GFDiagnosticMessage.raw_text(receipt_error).is_empty():
 			_set_digest_budget_failure(
 				budget_state,
 				"freshness_compilation_receipt_invalid",
@@ -1275,34 +1320,70 @@ func _make_compilation_source_entries(
 ## 依次核对收据格式、版本、表名、规范路径、来源格式、非负精确整数字节数和 SHA-256 文本，返回首项错误而不验证当前磁盘内容。
 ## [br]
 ## @api private
-func _get_compilation_source_receipt_error(source: GFConfigPipelineTableSource, receipt: Dictionary) -> String:
+func _get_compilation_source_receipt_error(source: GFConfigPipelineTableSource, receipt: Dictionary) -> Variant:
 	if source == null:
 		return "Profile 包含空来源，无法绑定编译收据。"
 	if receipt.is_empty():
-		return "编译结果缺少来源收据：%s。" % source.source_path
+		return GFDiagnosticMessage.create(
+			"config_pipeline.missing_source_receipt_in_compilation_result",
+			"编译结果缺少来源收据：%s。",
+			[source.source_path]
+		)
 	if GFVariantData.get_option_string(receipt, "format") != _SOURCE_RECEIPT_FORMAT:
-		return "编译来源收据格式无效：%s。" % source.source_path
+		return GFDiagnosticMessage.create(
+			"config_pipeline.invalid_compilation_source_receipt_format",
+			"编译来源收据格式无效：%s。",
+			[source.source_path]
+		)
 	if GFVariantData.get_option_int(receipt, "format_version") != _SOURCE_RECEIPT_FORMAT_VERSION:
-		return "编译来源收据版本无效：%s。" % source.source_path
+		return GFDiagnosticMessage.create(
+			"config_pipeline.invalid_compilation_source_receipt_version",
+			"编译来源收据版本无效：%s。",
+			[source.source_path]
+		)
 	if GFVariantData.get_option_string(receipt, "table_name") != String(source.get_table_key()):
-		return "编译来源收据表名与 Profile 不一致：%s。" % source.source_path
+		return GFDiagnosticMessage.create(
+			"config_pipeline.compilation_receipt_table_name_differs_from_the_profile",
+			"编译来源收据表名与 Profile 不一致：%s。",
+			[source.source_path]
+		)
 	if (_normalize_output_path(GFVariantData.get_option_string(receipt, "source_path")) != _normalize_output_path(source.source_path)):
-		return "编译来源收据路径与 Profile 不一致：%s。" % source.source_path
+		return GFDiagnosticMessage.create(
+			"config_pipeline.compilation_receipt_source_path_differs_from_the_profile",
+			"编译来源收据路径与 Profile 不一致：%s。",
+			[source.source_path]
+		)
 	if GFVariantData.get_option_string(receipt, "source_format") != String(source.get_resolved_format()):
-		return "编译来源收据格式与 Profile 不一致：%s。" % source.source_path
+		return GFDiagnosticMessage.create(
+			"config_pipeline.compilation_receipt_source_format_differs_from_the_profile",
+			"编译来源收据格式与 Profile 不一致：%s。",
+			[source.source_path]
+		)
 	var size_value: Variant = GFVariantData.get_option_value(
 		receipt,
 		"size_bytes",
 		null
 	)
 	if not size_value is int:
-		return "编译来源收据 size_bytes 必须是非负精确整数：%s。" % source.source_path
+		return GFDiagnosticMessage.create(
+			"config_pipeline.compilation_receipt_size_bytes_must_be_an_exact",
+			"编译来源收据 size_bytes 必须是非负精确整数：%s。",
+			[source.source_path]
+		)
 	var exact_size_bytes: int = size_value
 	if exact_size_bytes < 0:
-		return "编译来源收据 size_bytes 必须是非负精确整数：%s。" % source.source_path
+		return GFDiagnosticMessage.create(
+			"config_pipeline.compilation_receipt_size_bytes_must_be_an_exact",
+			"编译来源收据 size_bytes 必须是非负精确整数：%s。",
+			[source.source_path]
+		)
 	var sha256: String = GFVariantData.get_option_string(receipt, "sha256").to_lower()
 	if not _is_lower_hex(sha256, 64):
-		return "编译来源收据 sha256 无效：%s。" % source.source_path
+		return GFDiagnosticMessage.create(
+			"config_pipeline.invalid_compilation_receipt_sha256",
+			"编译来源收据 sha256 无效：%s。",
+			[source.source_path]
+		)
 	return ""
 
 
@@ -1319,12 +1400,15 @@ func _reserve_receipt_bytes(
 		_set_digest_budget_failure(
 			budget_state,
 			"freshness_file_budget_exceeded",
-			"freshness 单文件预算超限：%s (%d > %d)。"
-			% [
-				source_path,
-				size_bytes,
-				max_file_bytes,
-			]
+			GFDiagnosticMessage.create(
+				"config_pipeline.freshness_scan_exceeds_the_per_file_limit",
+				"freshness 单文件预算超限：%s (%d > %d)。",
+				[
+					source_path,
+					size_bytes,
+					max_file_bytes,
+				]
+			)
 		)
 		return false
 	var hashed_bytes: int = GFVariantData.get_option_int(budget_state, "hashed_bytes")
@@ -1333,13 +1417,16 @@ func _reserve_receipt_bytes(
 		_set_digest_budget_failure(
 			budget_state,
 			"freshness_total_budget_exceeded",
-			"freshness 累计字节预算超限：%s (%d + %d > %d)。"
-			% [
-				source_path,
-				hashed_bytes,
-				size_bytes,
-				max_total_bytes,
-			]
+			GFDiagnosticMessage.create(
+				"config_pipeline.freshness_scan_exceeds_the_total_byte_limit",
+				"freshness 累计字节预算超限：%s (%d + %d > %d)。",
+				[
+					source_path,
+					hashed_bytes,
+					size_bytes,
+					max_total_bytes,
+				]
+			)
 		)
 		return false
 	budget_state["hashed_bytes"] = hashed_bytes + size_bytes
@@ -1498,16 +1585,21 @@ func _make_semantic_options(options: Dictionary) -> Dictionary:
 func _make_run_summary(run_result: Dictionary) -> Dictionary:
 	if run_result.is_empty():
 		return {}
-	return {
+	var message_report: Dictionary = {
 		"success": GFVariantData.get_option_bool(run_result, "success"),
 		"operation": String(GFVariantData.get_option_string_name(run_result, "operation")),
 		"profile_id": String(GFVariantData.get_option_string_name(run_result, "profile_id")),
 		"output_path": GFVariantData.get_option_string(run_result, "output_path"),
-		"error": GFVariantData.get_option_string(run_result, "error"),
 		"report": _make_report_summary(GFVariantData.get_option_dictionary(run_result, "report")),
 		"save_result": _make_artifact_result_summary(GFVariantData.get_option_dictionary(run_result, "save_result")),
 		"access_result": _make_artifact_result_summary(GFVariantData.get_option_dictionary(run_result, "access_result")),
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		GFDiagnosticMessage.get_field(run_result, "error")
+	)
+	return message_report
 
 
 ## 将验证报告投影为 ok、错误/警告/issue 数量；空报告返回空字典。
@@ -1552,13 +1644,18 @@ func _make_artifact_result_summary(result: Dictionary) -> Dictionary:
 ## [br]
 ## @api private
 func _make_digest_file_entry(path: String, file_report: Dictionary) -> Dictionary:
-	return {
+	var message_report: Dictionary = {
 		"path": path,
 		"exists": GFVariantData.get_option_bool(file_report, "exists"),
 		"size_bytes": GFVariantData.get_option_int(file_report, "size_bytes"),
 		"sha256": GFVariantData.get_option_string(file_report, "sha256"),
-		"error": GFVariantData.get_option_string(file_report, "error"),
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		GFDiagnosticMessage.get_field(file_report, "error")
+	)
+	return message_report
 
 
 ## 仅对 tres、res、tscn 和 scn 扩展名的资源路径扫描资源依赖。
@@ -1658,8 +1755,11 @@ func _reserve_digest_entry(budget_state: Dictionary) -> bool:
 		_set_digest_budget_failure(
 			budget_state,
 			"freshness_entry_budget_exceeded",
-			"freshness 条目预算超限：%d >= %d。"
-			% [entry_count, max_entries]
+			GFDiagnosticMessage.create(
+				"config_pipeline.freshness_scan_exceeds_the_entry_limit",
+				"freshness 条目预算超限：%d >= %d。",
+				[entry_count, max_entries]
+			)
 		)
 		return false
 	budget_state["entry_count"] = entry_count + 1
@@ -1672,7 +1772,7 @@ func _reserve_digest_entry(budget_state: Dictionary) -> bool:
 func _set_digest_budget_failure(
 	budget_state: Dictionary,
 	error_code: String,
-	message: String
+	message: Variant
 ) -> void:
 	if not GFVariantData.get_option_bool(
 		budget_state,
@@ -1682,27 +1782,36 @@ func _set_digest_budget_failure(
 		return
 	budget_state["success"] = false
 	budget_state["error_code"] = error_code
-	budget_state["error"] = message
+	GFDiagnosticMessage.set_field(
+		budget_state,
+		"error",
+		message
+	)
 
 
 ## 把共享预算状态投影为独立报告，保留首错、已预留条目和字节以及三类上限。
 ## [br]
 ## @api private
 func _make_digest_scan_report(budget_state: Dictionary) -> Dictionary:
-	return {
+	var message_report: Dictionary = {
 		"success": GFVariantData.get_option_bool(
 			budget_state,
 			"success",
 			true
 		),
 		"error_code": GFVariantData.get_option_string(budget_state, "error_code"),
-		"error": GFVariantData.get_option_string(budget_state, "error"),
 		"entry_count": GFVariantData.get_option_int(budget_state, "entry_count"),
 		"hashed_bytes": GFVariantData.get_option_int(budget_state, "hashed_bytes"),
 		"max_file_bytes": GFVariantData.get_option_int(budget_state, "max_file_bytes"),
 		"max_total_bytes": GFVariantData.get_option_int(budget_state, "max_total_bytes"),
 		"max_entries": GFVariantData.get_option_int(budget_state, "max_entries"),
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		GFDiagnosticMessage.get_field(budget_state, "error")
+	)
+	return message_report
 
 
 ## 打开文件并按当前长度预留字节预算后分块计算 SHA-256，所有打开后的退出路径关闭句柄；后续读取或哈希失败不退还已预留字节。
@@ -1740,12 +1849,15 @@ func _make_file_digest_report(path: String, budget_state: Dictionary) -> Diction
 		_set_digest_budget_failure(
 			budget_state,
 			"freshness_file_budget_exceeded",
-			"freshness 单文件预算超限：%s (%d > %d)。"
-			% [
-				path,
-				length,
-				max_file_bytes,
-			]
+			GFDiagnosticMessage.create(
+				"config_pipeline.freshness_scan_exceeds_the_per_file_limit",
+				"freshness 单文件预算超限：%s (%d > %d)。",
+				[
+					path,
+					length,
+					max_file_bytes,
+				]
+			)
 		)
 		return {
 			"exists": true,
@@ -1760,13 +1872,16 @@ func _make_file_digest_report(path: String, budget_state: Dictionary) -> Diction
 		_set_digest_budget_failure(
 			budget_state,
 			"freshness_total_budget_exceeded",
-			"freshness 累计字节预算超限：%s (%d + %d > %d)。"
-			% [
-				path,
-				hashed_bytes,
-				length,
-				max_total_bytes,
-			]
+			GFDiagnosticMessage.create(
+				"config_pipeline.freshness_scan_exceeds_the_total_byte_limit",
+				"freshness 累计字节预算超限：%s (%d + %d > %d)。",
+				[
+					path,
+					hashed_bytes,
+					length,
+					max_total_bytes,
+				]
+			)
 		)
 		return {
 			"exists": true,
@@ -1865,15 +1980,20 @@ func _make_load_result(
 	manifest_path: String,
 	manifest: Dictionary,
 	error_code: Error,
-	message: String
+	message: Variant
 ) -> Dictionary:
-	return {
+	var message_report: Dictionary = {
 		"success": success,
 		"path": manifest_path,
 		"manifest": manifest.duplicate(true),
 		"error_code": error_code,
-		"error": message,
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		message
+	)
+	return message_report
 
 
 ## 构造 manifest 保存结果，并投影产物报告状态和写入标志。
@@ -1884,20 +2004,25 @@ func _make_save_result(
 	success: bool,
 	manifest_path: String,
 	error_code: Error,
-	message: String,
+	message: Variant,
 	artifact_report: Dictionary
 ) -> Dictionary:
-	return {
+	var message_report: Dictionary = {
 		"success": success,
 		"path": manifest_path,
 		"error_code": error_code,
-		"error": message,
 		"artifact_report": artifact_report.duplicate(true),
 		"status": GFVariantData.get_option_string_name(artifact_report, "status"),
 		"written": GFVariantData.get_option_bool(artifact_report, "written"),
 		"changed": GFVariantData.get_option_bool(artifact_report, "changed"),
 		"dry_run": GFVariantData.get_option_bool(artifact_report, "dry_run"),
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		message
+	)
+	return message_report
 
 
 ## 构造 freshness 比较结果，并复制当前/存储清单及原因和差异数组。
@@ -1934,18 +2059,23 @@ func _make_freshness_result(
 ## [br]
 func _make_source_receipt_validation_failure(
 	error_code: String,
-	message: String,
+	message: Variant,
 	scan_report: Dictionary = {}
 ) -> Dictionary:
-	return {
+	var message_report: Dictionary = {
 		"success": false,
 		"stable": false,
 		"error_code": error_code,
-		"error": message,
 		"receipt_entries": [],
 		"current_entries": [],
 		"scan_report": scan_report.duplicate(true),
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		message
+	)
+	return message_report
 
 
 ## 按固定字段投影 manifest 的内容身份与校验摘要，排除展示元数据；只有原始字段存在时才纳入 Profile 依赖和编译器扩展字段。
@@ -2235,7 +2365,7 @@ func _make_report_codec_options() -> Dictionary:
 ## 已有文件需要覆盖且未显式允许非受管覆盖时，要求 manifest 可成功加载并带 GF owner；关闭覆盖时交由保存阶段决定跳过。
 ## [br]
 ## @api private
-func _validate_existing_manifest_ownership(manifest_path: String, options: Dictionary) -> String:
+func _validate_existing_manifest_ownership(manifest_path: String, options: Dictionary) -> Variant:
 	if not FileAccess.file_exists(manifest_path):
 		return ""
 	if not GFVariantData.get_option_bool(
@@ -2264,7 +2394,11 @@ func _validate_existing_manifest_ownership(manifest_path: String, options: Dicti
 		)
 	):
 		return ""
-	return "拒绝覆盖不属于 GF Config Pipeline 的已有 manifest：%s。若已人工确认所有权，请显式传入 allow_unowned_overwrite。" % manifest_path
+	return GFDiagnosticMessage.create(
+		"config_pipeline.refusing_to_overwrite_an_existing_manifest_not_owned",
+		"拒绝覆盖不属于 GF Config Pipeline 的已有 manifest：%s。若已人工确认所有权，请显式传入 allow_unowned_overwrite。",
+		[manifest_path]
+	)
 
 
 ## 使用失败状态和给定错误构造生成产物报告。
@@ -2274,7 +2408,7 @@ func _validate_existing_manifest_ownership(manifest_path: String, options: Dicti
 func _make_failure_artifact_report(
 	manifest_path: String,
 	error_code: Error,
-	message: String,
+	message: Variant,
 	options: Dictionary,
 	source_id: String
 ) -> Dictionary:

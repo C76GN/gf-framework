@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFUIPropertyMotion" path="addons/gf/extensions/action_queue/ui_motion/gf_ui_property_motion.gd" module="extensions/action_queue" extends="GFUIMotionEffect" classDigest="8f7ca709bd0a70597b2dccca51fdb16ca8fa9d303de28161d54cbdf6aba39255">
+<class name="GFUIPropertyMotion" path="addons/gf/extensions/action_queue/ui_motion/gf_ui_property_motion.gd" module="extensions/action_queue" extends="GFUIMotionEffect" classDigest="33a8f8697940ccba2886315d94077939e2b1f174a74841932027eb0bc1bccbce">
 	<description>GFUIPropertyMotion: 在绑定对象上插值一个属性，支持按父级布局大小计算的位移和相对初始姿态。</description>
 	<tags>
 		<tag name="api">public</tag>
@@ -72,6 +72,19 @@
 				<tag name="param">_inputs: 保留给项目输入。</tag>
 				<tag name="return">失败原因或空串。</tag>
 				<tag name="schema">_inputs: Dictionary，属性动作不需要额外输入。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="binding_diagnostic">
+			<signature>func binding_diagnostic(target: Object, inputs: Dictionary) -&gt; Dictionary:</signature>
+			<description>取得本次绑定检查的可展示原因。项目扩展提供的自由文字按原文保存。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">target: 待校验的目标。</tag>
+				<tag name="param">inputs: 本次播放的输入。</tag>
+				<tag name="return">成功时为空，失败时提供原文与可用的参数绑定。</tag>
+				<tag name="schema">inputs: Dictionary of project input values.</tag>
+				<tag name="schema">return: Empty Dictionary or GFDiagnosticMessage record.</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>

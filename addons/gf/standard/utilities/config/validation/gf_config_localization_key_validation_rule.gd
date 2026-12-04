@@ -148,7 +148,11 @@ func _validate_value(
 				"known localization key"
 			),
 			"localization_key_missing",
-			"文本 key 不存在：%s。" % key
+			GFDiagnosticMessage.create(
+				"config_pipeline.the_text_key_does_not_exist",
+				"文本 key 不存在：%s。",
+				[key]
+			)
 		)
 		return
 	if use_translation_server:
@@ -175,7 +179,11 @@ func _validate_value(
 			"known localization key"
 		),
 		"localization_key_missing",
-		"文本 key 不存在：%s。" % key
+		GFDiagnosticMessage.create(
+			"config_pipeline.the_text_key_does_not_exist",
+			"文本 key 不存在：%s。",
+			[key]
+		)
 	)
 
 

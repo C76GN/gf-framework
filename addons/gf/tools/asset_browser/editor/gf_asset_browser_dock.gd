@@ -597,7 +597,8 @@ func _build_ui() -> void:
 		_UI_SCRIPT.make_button(
 			GFEditorText.text("asset_browser.refresh"),
 			GFEditorText.text("asset_browser.read_the_existing_godot_resource_index"),
-			_refresh
+			_refresh,
+			&"RefreshAssets"
 		)
 	)
 	var query_row: HBoxContainer = _UI_SCRIPT.make_toolbar()
@@ -698,7 +699,8 @@ func _build_ui() -> void:
 		_UI_SCRIPT.make_button(
 			GFEditorText.text("asset_browser.edit_in_table"),
 			GFEditorText.text("asset_browser.edit_only_explicitly_selected_standalone_tres_or_res"),
-			_open_tables
+			_open_tables,
+			&"EditInTable"
 		)
 	)
 	action_row.add_child(
@@ -738,20 +740,23 @@ func _build_ui() -> void:
 		_UI_SCRIPT.make_button(
 			GFEditorText.text("asset_browser.new_shared_catalog"),
 			GFEditorText.text("asset_browser.choose_where_to_save_the_catalog"),
-			_create_catalog
+			_create_catalog,
+			&"NewSharedCatalog"
 		)
 	)
 	catalog_row.add_child(
 		_UI_SCRIPT.make_button(
 			GFEditorText.text("asset_browser.open_shared_catalog"),
 			GFEditorText.text("asset_browser.load_an_existing_gfassetcatalog"),
-			_open_catalog
+			_open_catalog,
+			&"OpenSharedCatalog"
 		)
 	)
 	_catalog_save_button = _UI_SCRIPT.make_button(
 		GFEditorText.text("asset_browser.save_shared_catalog"),
 		GFEditorText.text("asset_browser.save_catalog_entries_without_changing_source_assets_or"),
-		_save_catalog
+		_save_catalog,
+		&"SaveSharedCatalog"
 	)
 	_catalog_save_button.disabled = true
 	catalog_row.add_child(_catalog_save_button)
@@ -775,7 +780,8 @@ func _build_ui() -> void:
 		_UI_SCRIPT.make_button(
 			GFEditorText.text("asset_browser.apply_to_selection"),
 			GFEditorText.text("asset_browser.edit_the_selected_entries_with_godot_undo_support"),
-			_apply_shared_fields
+			_apply_shared_fields,
+			&"ApplySharedFields"
 		)
 	)
 

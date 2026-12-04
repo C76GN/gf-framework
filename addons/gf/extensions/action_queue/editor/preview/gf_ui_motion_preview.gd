@@ -184,7 +184,8 @@ func _show(paused: bool) -> void:
 	if error != OK:
 		_status.text = identity + "\n" + GFEditorText.report(
 			"action_queue",
-			_stage.player.get_diagnostic()
+			_stage.player.get_diagnostic(),
+			_stage.player.get_diagnostic_record()
 		) + GFEditorText.text("action_queue.run_project_specific_targets_in_the_actual_page")
 		_timeline.clear()
 		_time.editable = false

@@ -126,14 +126,18 @@ func add_table(table_ir: GFConfigPipelineTableIR) -> Dictionary:
 		return _make_add_failure(
 			table_ir.get_table_name(),
 			"invalid_table_ir",
-			GFVariantData.get_option_string(contract, "error")
+			GFDiagnosticMessage.get_field(contract, "error")
 		)
 	var table_name: StringName = table_ir.get_table_name()
 	if _table_lookup.has(table_name):
 		return _make_add_failure(
 			table_name,
 			"duplicate_table_ir",
-			"数据库 IR 中存在重复表：%s。" % String(table_name)
+			GFDiagnosticMessage.create(
+				"config_pipeline.duplicate_table_in_database_ir",
+				"数据库 IR 中存在重复表：%s。",
+				[String(table_name)]
+			)
 		)
 
 	_table_lookup[table_name] = table_ir
@@ -328,7 +332,11 @@ func _validate_structure() -> Dictionary:
 			return _make_add_failure(
 				table_name,
 				"duplicate_table_ir",
-				"数据库 IR 包含重复表：%s。" % String(table_name)
+				GFDiagnosticMessage.create(
+					"config_pipeline.the_database_ir_contains_a_duplicate_table",
+					"数据库 IR 包含重复表：%s。",
+					[String(table_name)]
+				)
 			)
 		seen_tables[table_name] = true
 		var contract: Dictionary = table_ir.validate_contract()
@@ -336,7 +344,7 @@ func _validate_structure() -> Dictionary:
 			return _make_add_failure(
 				table_name,
 				"invalid_table_ir",
-				GFVariantData.get_option_string(contract, "error")
+				GFDiagnosticMessage.get_field(contract, "error")
 			)
 	return {
 		"success": true,
@@ -354,12 +362,17 @@ func _validate_structure() -> Dictionary:
 func _make_add_failure(
 	table_name: StringName,
 	error_kind: String,
-	message: String
+	message: Variant
 ) -> Dictionary:
-	return {
+	var message_report: Dictionary = {
 		"success": false,
 		"error_code": ERR_INVALID_DATA,
 		"error_kind": error_kind,
-		"error": message,
 		"table_name": table_name,
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		message
+	)
+	return message_report

@@ -575,20 +575,44 @@ func test_input_mapping_dock_details_json_is_safe_for_nonfinite_and_circular_val
 	dock.free()
 
 
-func test_input_mapping_dock_file_dialog_only_offers_preflightable_text_resources() -> void:
+func test_input_mapping_dock_file_dialog_offers_both_native_resource_formats() -> void:
 	var dock: GFInputMappingDock = GFInputMappingDock.new()
 	var filters_text: String = "\n".join(Array(dock._file_dialog.filters))
 
 	assert_true(
 		filters_text.contains("*.tres"),
-		"资源选择器应只引导选择文本资源。"
+		"资源选择器应支持文本资源。"
 	)
-	assert_false(
+	assert_true(
 		filters_text.contains("*.res"),
-		"无法在实例化前确认主类型的二进制资源不应进入选择器。"
+		"资源选择器应支持可校验根脚本的二进制资源。"
 	)
 
 	dock.free()
+
+
+func test_binary_input_context_opens_through_the_same_type_filter_as_the_menu() -> void:
+	var path: String = "user://gf_input_context_%d.res" % Time.get_ticks_usec()
+	var context: GFInputContext = _make_context(false)
+	assert_eq(
+		ResourceSaver.save(
+			context,
+			path,
+			ResourceSaver.FLAG_COMPRESS
+		),
+		OK
+	)
+	var dock: GFInputMappingDock = GFInputMappingDock.new()
+	assert_eq(
+		dock.load_context_path(path),
+		OK
+	)
+	assert_eq(
+		dock._context.get_context_id(),
+		context.get_context_id()
+	)
+	dock.free()
+	_remove_file(path)
 
 
 func test_load_context_path_rejects_unsupported_extension_without_losing_context() -> void:
@@ -612,7 +636,7 @@ func test_load_context_path_rejects_unsupported_extension_without_losing_context
 		"失败的加载事务不应丢弃当前有效上下文。"
 	)
 	assert_true(
-		dock._details.text.contains("仅支持"),
+		dock._details.text.contains(".tres"),
 		"显式加载错误不应被初始化阶段的延迟刷新覆盖。"
 	)
 
@@ -660,7 +684,7 @@ func test_failed_file_selection_restores_committed_context_path() -> void:
 		"失败选择后输入框必须恢复已提交路径。"
 	)
 	assert_true(
-		dock._details.text.contains("仅支持"),
+		dock._details.text.contains(".tres"),
 		"恢复路径时仍应保留本次失败原因。"
 	)
 	assert_true(dock._content_split.visible, "失败尝试后仍应显示被保留的已提交诊断。")
@@ -677,7 +701,7 @@ func test_failed_file_selection_restores_committed_context_path() -> void:
 		"旧成功报告必须标明相对本次尝试已过时。"
 	)
 	assert_true(
-		GFVariantData.get_option_string(current_attempt, "hint").contains("仅支持"),
+		GFVariantData.get_option_string(current_attempt, "hint").contains(".tres"),
 		"复制内容必须包含当前可见失败原因。"
 	)
 	assert_eq(
@@ -844,7 +868,7 @@ func test_load_context_path_rejects_non_context_resource() -> void:
 		"类型声明不匹配的资源应在实例化前被拒绝。"
 	)
 	assert_true(
-		dock._details.text.contains("声明类型"),
+		dock._details.text.contains("GFInputContext") and dock._details.text.contains(path),
 		"类型预检失败应给出明确原因。"
 	)
 

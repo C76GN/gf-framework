@@ -67,10 +67,7 @@ static func input_event_as_text(input_event: InputEvent, options: Dictionary = {
 
 	var mouse_button_event: InputEventMouseButton = _INPUT_EVENT_TOOLS.get_mouse_button_event(input_event)
 	if mouse_button_event != null:
-		return GFInputTextProvider.format_builtin_text(
-			_mouse_button_as_text(mouse_button_event.button_index),
-			options
-		)
+		return _mouse_button_as_text(mouse_button_event.button_index, options)
 
 	if input_event is InputEventJoypadButton:
 		return GFInputDeviceTextProvider.format_joypad_event(input_event, options)
@@ -716,8 +713,12 @@ static func _key_event_as_text(event: InputEventKey, options: Dictionary) -> Str
 
 	var key_text: String = OS.get_keycode_string(keycode)
 	parts.append(
-		key_text if not key_text.is_empty() else GFInputTextProvider.format_builtin_text(
-			"Key %d" % int(keycode),
+		key_text if not key_text.is_empty() else GFInputTextProvider.format_builtin_diagnostic(
+			GFDiagnosticMessage.create(
+				"standard_input.device.key_d",
+				"Key %d",
+				[int(keycode)]
+			),
 			options
 		)
 	)
@@ -728,20 +729,27 @@ static func _key_event_as_text(event: InputEventKey, options: Dictionary) -> Str
 ## [br]
 ## @api private
 ## [br]
-static func _mouse_button_as_text(button: MouseButton) -> String:
+static func _mouse_button_as_text(button: MouseButton, options: Dictionary) -> String:
 	match button:
 		MOUSE_BUTTON_LEFT:
-			return "Mouse Left"
+			return GFInputTextProvider.format_builtin_text("Mouse Left", options)
 		MOUSE_BUTTON_RIGHT:
-			return "Mouse Right"
+			return GFInputTextProvider.format_builtin_text("Mouse Right", options)
 		MOUSE_BUTTON_MIDDLE:
-			return "Mouse Middle"
+			return GFInputTextProvider.format_builtin_text("Mouse Middle", options)
 		MOUSE_BUTTON_WHEEL_UP:
-			return "Mouse Wheel Up"
+			return GFInputTextProvider.format_builtin_text("Mouse Wheel Up", options)
 		MOUSE_BUTTON_WHEEL_DOWN:
-			return "Mouse Wheel Down"
+			return GFInputTextProvider.format_builtin_text("Mouse Wheel Down", options)
 		_:
-			return "Mouse Button %d" % int(button)
+			return GFInputTextProvider.format_builtin_diagnostic(
+				GFDiagnosticMessage.create(
+					"standard_input.device.mouse_button_d",
+					"Mouse Button %d",
+					[int(button)]
+				),
+				options
+			)
 
 
 ## 把方括号分别替换为 RichTextLabel 的 [lb] 与 [rb] 转义标记。

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFEditorText" path="addons/gf/kernel/editor/gf_editor_text.gd" module="kernel" extends="RefCounted" classDigest="bd8cbd17119772313dd60f6705f034ed91ab7e2e9880928497ff357feb259a4a">
+<class name="GFEditorText" path="addons/gf/kernel/editor/gf_editor_text.gd" module="kernel" extends="RefCounted" classDigest="899486ab6ac4136134caf91b2f426dfd0e3d74a0553f72edddc7609881b8352a">
 	<description>GF 编辑器文案目录。控件按稳定键读取当前作者语言下的译文，启用工具可随包提供默认词表，项目可逐键覆盖。</description>
 	<tags>
 		<tag name="api">public</tag>
@@ -32,6 +32,18 @@
 				<tag name="api">public</tag>
 				<tag name="category">editor_api</tag>
 				<tag name="return">规范化后的编辑器语言标识。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="present_diagnostic">
+			<signature>static func present_diagnostic(diagnostic: Dictionary, locale: String = "") -&gt; String:</signature>
+			<description>按诊断标识选择译文，并按顺序放入生成者记录的参数。未知标识使用记录中的原文。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">diagnostic: GFDiagnosticMessage.create() 生成的记录，可来自同一操作的 JSON 报告。</tag>
+				<tag name="param">locale: 指定语言，留空使用编辑器偏好。</tag>
+				<tag name="return">保留路径、名称和数值参数的显示消息。</tag>
+				<tag name="schema">diagnostic: Dictionary with id:String, arguments:Array and message:String. Only explicit nested records are translated.</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>

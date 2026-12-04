@@ -458,13 +458,15 @@ func _render_report(scope: GFSaveScope) -> void:
 	_summary_label.text = (
 		GFEditorText.text("save.nnext_step")
 		% [
-			GFEditorText.report(
+			GFEditorText.report_field(
 				"save",
-				_get_report_text("summary")
+				_last_scope_report,
+				"summary"
 			),
-			GFEditorText.report(
+			GFEditorText.report_field(
 				"save",
-				_get_report_text("next_action")
+				_last_scope_report,
+				"next_action"
 			),
 		]
 	)
@@ -605,9 +607,10 @@ func _add_issue_item(parent: TreeItem, issue: Dictionary) -> void:
 	)
 	item.set_text(
 		3,
-		GFEditorText.report(
+		GFEditorText.report_field(
 			"save",
-			_get_entry_text(issue, "message")
+			issue,
+			"message"
 		)
 	)
 	item.set_metadata(
@@ -702,13 +705,15 @@ func _preview_payload() -> void:
 		_summary_label,
 		GFEditorText.text("save.payload_status")
 		% [
-			GFEditorText.report(
+			GFEditorText.report_field(
 				"save",
-				_get_report_text("summary")
+				_last_scope_report,
+				"summary"
 			),
-			GFEditorText.report(
+			GFEditorText.report_field(
 				"save",
-				GFVariantData.get_option_string(_last_payload_report, "summary")
+				_last_payload_report,
+				"summary"
 			),
 		],
 		_GF_EDITOR_WORKSPACE_UI.get_report_color(_last_payload_report)

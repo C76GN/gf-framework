@@ -529,14 +529,7 @@ func _render_summary() -> void:
 							"path",
 							""
 						),
-						GFEditorText.report(
-							"scene_groups",
-							_VARIANT_ACCESS_SCRIPT.get_option_string(
-								issue,
-								"message",
-								""
-							)
-						),
+						GFEditorText.report_field("scene_groups", issue),
 					]
 				)
 	var omitted: int = _VARIANT_ACCESS_SCRIPT.get_option_int(

@@ -2,8 +2,8 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "c8cee6b415443ac092ea2b27147c89a7b0c138458ed3f880e5e1f1474a072c0e",
-  "class_count": 950,
+  "source_digest": "27abee63726a4f6389ec2077fd5e16056a03f666959ab9bb67759b168d6ca8c5",
+  "class_count": 951,
   "autoload_count": 1,
   "package_count": 63,
   "packages": [
@@ -23120,14 +23120,14 @@
         {
           "kind": "func",
           "name": "make_error_report",
-          "signature": "func make_error_report( table_name: StringName, kind: String, message: String, context: Dictionary = {} ) -> Dictionary",
+          "signature": "func make_error_report( table_name: StringName, kind: String, message: Variant, context: Dictionary = {} ) -> Dictionary",
           "summary": "创建单错误校验报告。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "add_issue",
-          "signature": "func add_issue( report: Dictionary, severity: String, kind: String, table_name: StringName, row_key: Variant, field_name: StringName, message: String, context: Dictionary = {} ) -> void",
+          "signature": "func add_issue( report: Dictionary, severity: String, kind: String, table_name: StringName, row_key: Variant, field_name: StringName, message: Variant, context: Dictionary = {} ) -> void",
           "summary": "向报告写入一条问题。",
           "visibility": "public"
         },
@@ -23273,7 +23273,7 @@
         {
           "kind": "func",
           "name": "_add_issue",
-          "signature": "func _add_issue( report: Dictionary, context: Dictionary, kind: String, message: String ) -> void",
+          "signature": "func _add_issue( report: Dictionary, context: Dictionary, kind: String, message: Variant ) -> void",
           "summary": "向当前报告追加一个带规则上下文的问题。",
           "visibility": "protected"
         },
@@ -28214,6 +28214,68 @@
         }
       ]
     },
+    "GFDiagnosticMessage": {
+      "owner_kind": "class",
+      "extends": "RefCounted",
+      "module": "kernel",
+      "package_id": "gf.kernel",
+      "path": "addons/gf/kernel/core/gf_diagnostic_message.gd",
+      "summary": "一条可跨进程传递的 GF 诊断。生成者同时记录稳定标识、原始参数与供日志或 CLI 使用的消息。",
+      "visibility": "public",
+      "category": "value_object",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "func",
+          "name": "create",
+          "signature": "static func create( id: String, source: String, arguments: Array = [] ) -> Dictionary",
+          "summary": "以同一组参数生成原文和可本地化的记录。标识对应工具公开的词条键。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "messages",
+          "signature": "static func messages(diagnostics: Array[Dictionary]) -> Array[String]",
+          "summary": "从一组诊断导出原文，保留产生顺序与重复项。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "is_record",
+          "signature": "static func is_record(value: Variant) -> bool",
+          "summary": "检查动态值是否符合诊断记录的最小协议。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "raw_text",
+          "signature": "static func raw_text(value: Variant) -> String",
+          "summary": "读取日志使用的原文。项目提供的字符串按原值返回。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "set_field",
+          "signature": "static func set_field( report: Dictionary, field: String, value: Variant ) -> void",
+          "summary": "为原有字符串字段同时写入原文和可选诊断。重新写入自由文字会清除旧的绑定。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_field",
+          "signature": "static func get_field( report: Dictionary, field: String, fallback: String = \"\" ) -> Variant",
+          "summary": "取出可继续传给父报告的原始参数或不透明的自由文字。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "append_record",
+          "signature": "static func append_record( values: Array[String], bindings: Dictionary, record: Dictionary ) -> void",
+          "summary": "按消息位置保存参数绑定，保留重复项和原有字符串列表的顺序。",
+          "visibility": "public"
+        }
+      ]
+    },
     "GFDiagnosticProviderResult": {
       "owner_kind": "class",
       "extends": "RefCounted",
@@ -32504,6 +32566,13 @@
           "signature": "static func get_language() -> String",
           "summary": "返回这次编辑会话使用的语言。项目的游戏语言由 Godot 独立管理。",
           "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "present_diagnostic",
+          "signature": "static func present_diagnostic(diagnostic: Dictionary, locale: String = \"\") -> String",
+          "summary": "按诊断标识选择译文，并按顺序放入生成者记录的参数。未知标识使用记录中的原文。",
+          "visibility": "public"
         }
       ]
     },
@@ -34246,6 +34315,13 @@
           "name": "get_validation_errors",
           "signature": "func get_validation_errors() -> Array[String]",
           "summary": "获取 manifest 规范错误。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_validation_diagnostics",
+          "signature": "func get_validation_diagnostics() -> Array[Dictionary]",
+          "summary": "获取校验错误及产生该错误的字段、ID 或路径。",
           "visibility": "public"
         }
       ]
@@ -37380,7 +37456,7 @@
         {
           "kind": "func",
           "name": "make_report",
-          "signature": "static func make_report( output_path: String, status: StringName, error_code: Error = OK, message: String = \"\", options: Dictionary = {} ) -> Dictionary",
+          "signature": "static func make_report( output_path: String, status: StringName, error_code: Error = OK, message: Variant = \"\", options: Dictionary = {} ) -> Dictionary",
           "summary": "创建统一生成产物报告。",
           "visibility": "public"
         },
@@ -99424,6 +99500,13 @@
         },
         {
           "kind": "func",
+          "name": "binding_diagnostic",
+          "signature": "func binding_diagnostic(target: Object, inputs: Dictionary) -> Dictionary",
+          "summary": "取得本次绑定检查的可展示原因。项目扩展提供的自由文字按原文保存。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "bind_target",
           "signature": "func bind_target(target: Object, inputs: Dictionary) -> GFUIMotionBinding",
           "summary": "取得两个矩形后直接驱动专用表现节点。",
@@ -99596,6 +99679,13 @@
         },
         {
           "kind": "func",
+          "name": "binding_diagnostic",
+          "signature": "func binding_diagnostic(target: Object, inputs: Dictionary) -> Dictionary",
+          "summary": "取得本次绑定检查的可展示原因。项目扩展提供的自由文字按原文保存。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "bind_target",
           "signature": "func bind_target(target: Object, inputs: Dictionary) -> GFUIMotionBinding",
           "summary": "绑定纹理并持有本实例的材质，结束时恢复先前材质。",
@@ -99674,6 +99764,13 @@
           "name": "binding_error",
           "signature": "func binding_error(_target: Object, _inputs: Dictionary) -> String",
           "summary": "检查目标和输入的额外约束，无副作用。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "binding_diagnostic",
+          "signature": "func binding_diagnostic(target: Object, inputs: Dictionary) -> Dictionary",
+          "summary": "取得本次绑定检查的可展示原因。项目扩展提供的自由文字按原文保存。",
           "visibility": "public"
         },
         {
@@ -99806,6 +99903,13 @@
           "name": "get_diagnostic",
           "signature": "func get_diagnostic() -> String",
           "summary": "取得最近一次准备错误以定位轨道和输入。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_diagnostic_record",
+          "signature": "func get_diagnostic_record() -> Dictionary",
+          "summary": "读取最近一次播放失败的参数绑定，调用方可在不同语言下重复展示。",
           "visibility": "public"
         },
         {
@@ -100241,6 +100345,13 @@
           "name": "binding_error",
           "signature": "func binding_error(target: Object, _inputs: Dictionary) -> String",
           "summary": "检查属性存在、类型相容和布局坐标要求。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "binding_diagnostic",
+          "signature": "func binding_diagnostic(target: Object, inputs: Dictionary) -> Dictionary",
+          "summary": "取得本次绑定检查的可展示原因。项目扩展提供的自由文字按原文保存。",
           "visibility": "public"
         },
         {
@@ -101096,6 +101207,13 @@
           "name": "binding_error",
           "signature": "func binding_error(target: Object, _inputs: Dictionary) -> String",
           "summary": "按受控播放合同检查真实目标。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "binding_diagnostic",
+          "signature": "func binding_diagnostic(target: Object, inputs: Dictionary) -> Dictionary",
+          "summary": "取得本次绑定检查的可展示原因。项目扩展提供的自由文字按原文保存。",
           "visibility": "public"
         },
         {
@@ -102554,6 +102672,13 @@
         },
         {
           "kind": "func",
+          "name": "summary_diagnostic",
+          "signature": "static func summary_diagnostic( label: String, errors: int, warnings: int, subject_key: String = \"\" ) -> Dictionary",
+          "summary": "用计数和主题生成可序列化的校验摘要。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "get_next_action",
           "signature": "func get_next_action( action_map: Dictionary = {}, fallback_action: String = \"Review the first reported issue.\", no_action: String = \"No action required.\" ) -> String",
           "summary": "获取下一步建议。",
@@ -102603,7 +102728,7 @@
         {
           "kind": "func",
           "name": "append_issue",
-          "signature": "static func append_issue( report: Dictionary, severity: Variant, kind: StringName, message: String, fields: Dictionary = {} ) -> Dictionary",
+          "signature": "static func append_issue( report: Dictionary, severity: Variant, kind: StringName, message: Variant, fields: Dictionary = {} ) -> Dictionary",
           "summary": "向字典报告追加问题。",
           "visibility": "public"
         },

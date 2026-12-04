@@ -321,21 +321,16 @@ func _collect_core_dock_records() -> Array[Dictionary]:
 	return records
 
 
-## 没有专用任务声明的旧页面继续提供通用打开入口。
+## 为没有专用任务的常驻页登记打开动作，以页面 ID 加 .open 作为任务身份。
 ## [br]
 ## @api private
 func _append_page_tasks(tasks: Array[Dictionary]) -> void:
 	var described_paths: Dictionary = {}
-	var by_id: Dictionary[String, Dictionary] = {}
 	for task: Dictionary in tasks:
 		described_paths[str(task.get("page_path", ""))] = true
-		by_id[str(task.get("source_id", ""))] = task
 	for page: Dictionary in _dock_records:
 		var path: String = str(page.get("path", ""))
 		var source_id: String = str(page.get("source_id", path))
-		var open_id: String = source_id + ".open"
-		if by_id.has(open_id) and by_id[open_id].get("page_path") == path:
-			by_id[open_id]["legacy_source_id"] = source_id + ":open"
 		if (
 			described_paths.has(path)
 			or source_id == "gf.kernel.home"
@@ -344,7 +339,7 @@ func _append_page_tasks(tasks: Array[Dictionary]) -> void:
 			continue
 		tasks.append(
 			{
-				"source_id": "%s:open" % source_id,
+				"source_id": source_id + ".open",
 				"group": "@gf:editor.plugin_dock_tools.tool_page",
 				"description": "@gf:editor.plugin_dock_tools.open_this_page_to_view_its_status_and",
 				"keywords": [],

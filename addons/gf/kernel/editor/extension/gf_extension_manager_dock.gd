@@ -786,7 +786,7 @@ func _add_extension_row(manifest: GFExtensionManifest, enabled: bool) -> void:
 
 	var status_label: Label = Label.new()
 	status_label.text = GFEditorText.text("editor.common.valid") if manifest.is_valid() else GFEditorText.text("editor.common.invalid")
-	status_label.tooltip_text = _join_strings(_present_issues(manifest.get_validation_errors()))
+	status_label.tooltip_text = _join_strings(_present_issues(manifest.get_validation_diagnostics()))
 	status_label.custom_minimum_size = Vector2(STATUS_COLUMN_WIDTH, 0.0)
 	row.add_child(status_label)
 
@@ -869,7 +869,11 @@ func _update_apply_status() -> void:
 		status,
 		GFEditorText.text("editor.extension_manager.apply_failed")
 	)
-	var issues: Array[String] = _present_issues(_GF_VARIANT_ACCESS_SCRIPT.get_option_string_array(report, "issues"))
+	var issues: Array[String] = GFEditorText.report_list(
+		"",
+		report,
+		"issues"
+	)
 	_apply_status_label.text = (
 		GFEditorText.text("editor.extension_manager.editor_contributions_generation")
 		% [
@@ -1166,7 +1170,7 @@ func _show_manifest_details(manifest: GFExtensionManifest) -> void:
 	)
 	_append_usage_warning_lines(lines, manifest)
 
-	var errors: Array[String] = _present_issues(manifest.get_validation_errors())
+	var errors: Array[String] = _present_issues(manifest.get_validation_diagnostics())
 	if not errors.is_empty():
 		_append_packed_string(lines, "")
 		_append_packed_string(
@@ -1534,10 +1538,10 @@ func _format_string_array(values: Array[String]) -> String:
 ## 将框架验证消息投影为当前语言，保留调用方提供的未知原因。
 ## [br]
 ## @api private
-func _present_issues(values: Array[String]) -> Array[String]:
+func _present_issues(values: Array[Dictionary]) -> Array[String]:
 	var result: Array[String] = []
-	for value: String in values:
-		result.append(GFEditorText.report("editor", value))
+	for value: Dictionary in values:
+		result.append(GFEditorText.present_diagnostic(value))
 	return result
 
 

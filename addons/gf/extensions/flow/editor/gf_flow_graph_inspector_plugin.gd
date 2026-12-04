@@ -221,13 +221,15 @@ func _update_summary(label: Label, graph: Resource) -> void:
 	label.text = (
 		GFEditorText.text("flow.summary_and_next")
 		% [
-			GFEditorText.report(
+			GFEditorText.report_field(
 				"flow",
-				GFVariantData.get_option_string(report, "summary")
+				report,
+				"summary"
 			),
-			GFEditorText.report(
+			GFEditorText.report_field(
 				"flow",
-				GFVariantData.get_option_string(report, "next_action")
+				report,
+				"next_action"
 			),
 		]
 	)

@@ -78,14 +78,22 @@ func load_profile(profile_path: String, options: Dictionary = {}) -> Dictionary:
 		return _make_load_failure(
 			profile_path,
 			"invalid_profile_path",
-			"导表 Profile 路径必须使用 res:// 或 user://：%s。" % profile_path,
+			GFDiagnosticMessage.create(
+				"config_pipeline.the_table_import_profile_path_must_use_res",
+				"导表 Profile 路径必须使用 res:// 或 user://：%s。",
+				[profile_path]
+			),
 			ERR_INVALID_PARAMETER
 		)
 	if not _resource_path_exists(profile_path):
 		return _make_load_failure(
 			profile_path,
 			"profile_path_not_found",
-			"导表 Profile 资源不存在：%s。" % profile_path,
+			GFDiagnosticMessage.create(
+				"config_pipeline.table_import_profile_resource_not_found",
+				"导表 Profile 资源不存在：%s。",
+				[profile_path]
+			),
 			ERR_FILE_NOT_FOUND
 		)
 
@@ -109,7 +117,11 @@ func load_profile(profile_path: String, options: Dictionary = {}) -> Dictionary:
 		return _make_load_failure(
 			profile_path,
 			"profile_load_failed",
-			"导表 Profile 资源加载失败：%s。" % profile_path,
+			GFDiagnosticMessage.create(
+				"config_pipeline.could_not_load_the_table_import_profile",
+				"导表 Profile 资源加载失败：%s。",
+				[profile_path]
+			),
 			ERR_CANT_OPEN
 		)
 	if not (resource is GFConfigPipelineProfile):
@@ -200,13 +212,13 @@ func inspect_profile_path(profile_path: String, options: Dictionary = {}) -> Dic
 	if success:
 		schema_report = _describe_validated_build(run_result)
 		success = not schema_report.is_empty()
-	var error_text: String = GFVariantData.get_option_string(run_result, "error")
-	if not success and error_text.is_empty():
+	var error_text: Variant = GFDiagnosticMessage.get_field(run_result, "error")
+	if not success and GFDiagnosticMessage.raw_text(error_text).is_empty():
 		error_text = "无法完整读取并描述已校验的配置结构。"
 	var error_code: int = GFVariantData.get_option_int(run_result, "error_code")
 	if not success and error_code == OK:
 		error_code = ERR_INVALID_DATA
-	return {
+	var message_report: Dictionary = {
 		"success": success,
 		"operation": _OPERATION_INSPECT,
 		"profile_path": profile_path,
@@ -214,8 +226,13 @@ func inspect_profile_path(profile_path: String, options: Dictionary = {}) -> Dic
 		"report": GFVariantData.get_option_dictionary(run_result, "report").duplicate(true),
 		"schema_report": schema_report,
 		"error_code": OK if success else error_code,
-		"error": error_text,
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		error_text
+	)
+	return message_report
 
 
 ## 从 Profile 路径构建并保存配置数据库资源。
@@ -391,26 +408,43 @@ func diff_profile_path(profile_path: String, options: Dictionary = {}) -> Dictio
 		return result
 	var load_result: Dictionary = load_profile(profile_path, options)
 	if not GFVariantData.get_option_bool(load_result, "success"):
-		result["error"] = GFVariantData.get_option_string(load_result, "error")
+		GFDiagnosticMessage.set_field(
+			result,
+			"error",
+			GFDiagnosticMessage.get_field(load_result, "error")
+		)
 		return result
 	var profile: GFConfigPipelineProfile = _get_profile_from_load_result(load_result)
 	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
 	var baseline_load: Dictionary = load_profile(baseline_path, options)
 	if not GFVariantData.get_option_bool(baseline_load, "success"):
-		result["error"] = GFVariantData.get_option_string(baseline_load, "error")
+		GFDiagnosticMessage.set_field(
+			result,
+			"error",
+			GFDiagnosticMessage.get_field(baseline_load, "error")
+		)
 		return result
 	var baseline_profile: GFConfigPipelineProfile = _get_profile_from_load_result(baseline_load)
 	var baseline_capture: Dictionary = helper.capture_inputs(baseline_profile, options)
 	var captured: Dictionary = helper.capture_inputs(profile, options)
 	if not GFVariantData.get_option_bool(captured, "success") or not GFVariantData.get_option_bool(baseline_capture, "success"):
-		result["error"] = GFVariantData.get_option_string(captured, "error")
+		GFDiagnosticMessage.set_field(
+			result,
+			"error",
+			GFDiagnosticMessage.get_field(captured, "error")
+		)
 		return result
 	var current: Dictionary = GFConfigPipeline.new().build_profile(profile, options)
 	var baseline: Dictionary = GFConfigPipeline.new().build_profile(baseline_profile, options)
 	if not GFVariantData.get_option_bool(current, "success") or not GFVariantData.get_option_bool(baseline, "success"):
-		result["error"] = (
-			"当前或基线 Profile 未通过完整构建：%s %s"
-			% [GFVariantData.get_option_string(current, "error"), GFVariantData.get_option_string(baseline, "error")]
+		GFDiagnosticMessage.set_field(
+			result,
+			"error",
+			GFDiagnosticMessage.create(
+				"config_pipeline.the_current_or_baseline_profile_failed_to_build",
+				"当前或基线 Profile 未通过完整构建：%s %s",
+				[GFDiagnosticMessage.get_field(current, "error"), GFDiagnosticMessage.get_field(baseline, "error")]
+			)
 		)
 		return result
 	var old_value: Variant = baseline.get("author_ir")
@@ -440,7 +474,11 @@ func diff_profile_path(profile_path: String, options: Dictionary = {}) -> Dictio
 	result["diff_report"] = difference
 	result["stable_id_changes"] = GFVariantData.get_option_array(id_plan, "changes")
 	result["input_capture"] = captured
-	result["error"] = GFVariantData.get_option_string(difference, "error")
+	GFDiagnosticMessage.set_field(
+		result,
+		"error",
+		GFDiagnosticMessage.get_field(difference, "error")
+	)
 	result["error_code"] = OK if result["success"] else ERR_INVALID_DATA
 	return result
 
@@ -527,7 +565,7 @@ func _is_schema_description_complete(schema: Dictionary) -> bool:
 func _make_load_failure(
 	profile_path: String,
 	kind: String,
-	message: String,
+	message: Variant,
 	error_code: Error
 ) -> Dictionary:
 	var report: Dictionary = (
@@ -538,7 +576,7 @@ func _make_load_failure(
 			{ "profile_path": profile_path, "error_code": error_code }
 		)
 	)
-	return {
+	var message_report: Dictionary = {
 		"success": false,
 		"operation": _OPERATION_LOAD,
 		"profile_path": profile_path,
@@ -546,8 +584,13 @@ func _make_load_failure(
 		"profile_id": &"",
 		"report": report,
 		"error_code": error_code,
-		"error": message,
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		message
+	)
+	return message_report
 
 
 ## 将加载失败转换为统一 Runner 失败结果，并排除嵌套 Profile 资源。
@@ -559,7 +602,7 @@ func _make_run_failure(
 	profile_path: String,
 	load_result: Dictionary
 ) -> Dictionary:
-	return {
+	var message_report: Dictionary = {
 		"success": false,
 		"operation": operation,
 		"profile_path": profile_path,
@@ -584,8 +627,13 @@ func _make_run_failure(
 			"error_code",
 			ERR_INVALID_PARAMETER
 		),
-		"error": GFVariantData.get_option_string(load_result, "error"),
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		GFDiagnosticMessage.get_field(load_result, "error")
+	)
+	return message_report
 
 
 ## 把构建阶段结果整理为包含来源加载结果和默认导出字段的 Runner 结果。
@@ -597,7 +645,7 @@ func _make_build_run_result(
 	load_result: Dictionary,
 	build_result: Dictionary
 ) -> Dictionary:
-	return {
+	var message_report: Dictionary = {
 		"success": GFVariantData.get_option_bool(build_result, "success"),
 		"operation": _OPERATION_BUILD,
 		"profile_path": profile_path,
@@ -618,8 +666,13 @@ func _make_build_run_result(
 		"skipped": false,
 		"changed_only": false,
 		"error_code": OK if GFVariantData.get_option_bool(build_result, "success") else ERR_INVALID_DATA,
-		"error": GFVariantData.get_option_string(build_result, "error"),
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		GFDiagnosticMessage.get_field(build_result, "error")
+	)
+	return message_report
 
 
 ## 把导出阶段结果整理为 Runner 结果，并保留构建、保存和访问器子结果。
@@ -631,7 +684,7 @@ func _make_export_run_result(
 	load_result: Dictionary,
 	export_result: Dictionary
 ) -> Dictionary:
-	return {
+	var message_report: Dictionary = {
 		"success": GFVariantData.get_option_bool(export_result, "success"),
 		"operation": _OPERATION_EXPORT,
 		"profile_path": profile_path,
@@ -652,8 +705,13 @@ func _make_export_run_result(
 		"skipped": false,
 		"changed_only": false,
 		"error_code": OK if GFVariantData.get_option_bool(export_result, "success") else ERR_INVALID_DATA,
-		"error": GFVariantData.get_option_string(export_result, "error"),
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		GFDiagnosticMessage.get_field(export_result, "error")
+	)
+	return message_report
 
 
 ## 为 freshness 判定后跳过的导出构造成功结果，并携带已存储 manifest 和 freshness 摘要。
@@ -713,12 +771,12 @@ func _make_freshness_scan_failure_run_result(
 ) -> Dictionary:
 	var profile_id: StringName = profile.profile_id if profile != null else &""
 	var output_path: String = profile.resolve_output_path(options) if profile != null else ""
-	var message: String = GFVariantData.get_option_string(
+	var message: Variant = GFDiagnosticMessage.get_field(
 		scan_report,
 		"error",
 		"freshness 扫描预算校验失败。"
 	)
-	return {
+	var message_report: Dictionary = {
 		"success": false,
 		"operation": _OPERATION_EXPORT,
 		"profile_path": profile_path,
@@ -750,8 +808,13 @@ func _make_freshness_scan_failure_run_result(
 		"skipped": false,
 		"changed_only": true,
 		"error_code": ERR_OUT_OF_MEMORY,
-		"error": message,
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		message
+	)
+	return message_report
 
 
 ## 将输出路径计划失败转换为 Runner 失败结果；manifest 路径失败时也请求一次 dry_run 保存结果。
@@ -769,7 +832,7 @@ func _make_output_path_failure_run_result(
 	var output_path: String = GFVariantData.get_option_string(path_plan, "output_path")
 	if output_path.is_empty() and profile != null:
 		output_path = profile.resolve_output_path(options)
-	var message: String = GFVariantData.get_option_string(path_plan, "error")
+	var message: Variant = GFDiagnosticMessage.get_field(path_plan, "error")
 	var artifact: String = GFVariantData.get_option_string(path_plan, "artifact")
 	var invalid_path: String = GFVariantData.get_option_string(path_plan, "input_path")
 	var manifest_result: Dictionary = {}
@@ -802,7 +865,11 @@ func _make_output_path_failure_run_result(
 	result["manifest_result"] = manifest_result
 	result["changed_only"] = GFVariantData.get_option_bool(options, "changed_only")
 	result["error_code"] = ERR_INVALID_PARAMETER
-	result["error"] = message
+	GFDiagnosticMessage.set_field(
+		result,
+		"error",
+		message
+	)
 	return result
 
 
@@ -844,7 +911,7 @@ func _make_export_output_path_plan(
 			"database",
 			output_path,
 			"",
-			GFVariantData.get_option_string(output_result, "error"),
+			GFDiagnosticMessage.get_field(output_result, "error"),
 			effective_options
 		)
 	output_path = GFVariantData.get_option_string(output_result, "path")
@@ -863,7 +930,7 @@ func _make_export_output_path_plan(
 				"access",
 				access_output_path,
 				"",
-				GFVariantData.get_option_string(access_result, "error"),
+				GFDiagnosticMessage.get_field(access_result, "error"),
 				effective_options,
 				output_path
 			)
@@ -892,7 +959,7 @@ func _make_export_output_path_plan(
 				"manifest",
 				manifest_path,
 				manifest_path,
-				GFVariantData.get_option_string(manifest_result, "error"),
+				GFDiagnosticMessage.get_field(manifest_result, "error"),
 				effective_options,
 				output_path,
 				access_output_path
@@ -933,12 +1000,12 @@ func _make_output_path_plan_failure(
 	artifact: String,
 	input_path: String,
 	manifest_path: String,
-	message: String,
+	message: Variant,
 	effective_options: Dictionary,
 	output_path: String = "",
 	access_output_path: String = ""
 ) -> Dictionary:
-	return {
+	var message_report: Dictionary = {
 		"success": false,
 		"options": effective_options.duplicate(true),
 		"output_path": output_path,
@@ -947,8 +1014,13 @@ func _make_output_path_plan_failure(
 		"artifact": artifact,
 		"input_path": input_path,
 		"error_code": ERR_INVALID_PARAMETER,
-		"error": message,
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		message
+	)
+	return message_report
 
 
 ## 仅当加载结果中的 profile 值为 GFConfigPipelineProfile 时返回该资源。

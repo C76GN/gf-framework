@@ -110,20 +110,6 @@ func set_editor_context(context: GFEditorToolContext) -> void:
 	_tasks.clear()
 	if context != null:
 		_tasks = context.get_tool_map()
-		var aliases: Dictionary[String, String] = {}
-		for task: Dictionary in _tasks:
-			if task.has("legacy_source_id"):
-				aliases[str(task["legacy_source_id"])] = str(task["source_id"])
-		_favorites = _migrate_ids(
-			"favorite_tasks",
-			_favorites,
-			aliases
-		)
-		_recent = _migrate_ids(
-			"recent_tasks",
-			_recent,
-			aliases
-		)
 		for guide: String in [
 			"guide_inspector",
 			"guide_debugger",
@@ -168,24 +154,6 @@ func _read_ids(key: String) -> PackedStringArray:
 	return PackedStringArray()
 
 
-## 把已登记的旧页面打开动作迁移到同一页面的新入口，保留个人排序。
-## [br]
-## @api private
-func _migrate_ids(
-	key: String,
-	ids: PackedStringArray,
-	aliases: Dictionary[String, String]
-) -> PackedStringArray:
-	var result: PackedStringArray = []
-	for id: String in ids:
-		var current: String = aliases.get(id, id)
-		if not result.has(current):
-			var _added: bool = result.append(current)
-	if result != ids:
-		_PREFERENCES_SCRIPT.set_value(key, result)
-	return result
-
-
 ## 展示收藏、最近使用和分组任务；每个任务只出现一次。
 ## [br]
 ## @api private
@@ -197,6 +165,9 @@ func _rebuild() -> void:
 		child.queue_free()
 	var filter: String = _search.text.strip_edges().to_lower()
 	var shown: Dictionary = {}
+	var unregistered: PackedStringArray = _favorites.duplicate()
+	for record: Dictionary in _tasks:
+		unregistered.erase(str(record.get("source_id", "")))
 	for section: String in [
 		"@gf:editor.workspace_home.favorites",
 		"@gf:editor.workspace_home.recently_used",
@@ -234,6 +205,17 @@ func _rebuild() -> void:
 		_list.add_child(label)
 		for record: Dictionary in entries:
 			_add_task(record)
+	if _context != null:
+		for identity: String in unregistered:
+			if not filter.is_empty() and not identity.to_lower().contains(filter):
+				continue
+			var remove: Button = _UI_SCRIPT.make_button(
+				GFEditorText.text("editor.workspace_home.remove_unavailable_favorite") % identity,
+				"",
+				_toggle_favorite.bind(identity)
+			)
+			_list.add_child(remove)
+			shown[identity] = true
 	if shown.is_empty():
 		_list.add_child(
 			_UI_SCRIPT.make_empty_state(
@@ -278,7 +260,7 @@ func _add_task(record: Dictionary) -> void:
 		_add_open_button(
 			content,
 			title,
-			"gf.kernel.extensions:open",
+			"gf.kernel.extensions.open",
 			GFEditorText.text("editor.workspace_task_host.explicitly_select_the_extensions_to_enable")
 		)
 	elif record.get("guide", false) or record.get("resource_entry", false):
@@ -364,8 +346,12 @@ func _toggle_favorite(identity: String) -> void:
 	var index: int = _favorites.find(identity)
 	if index >= 0:
 		_favorites.remove_at(index)
-	elif _favorites.size() < 32:
+	elif _favorites.size() >= 32:
+		_status.text = GFEditorText.text("editor.workspace_home.favorite_limit")
+		return
+	else:
 		var _appended: bool = _favorites.append(identity)
+	_status.text = ""
 	_PREFERENCES_SCRIPT.set_value("favorite_tasks", _favorites)
 	_rebuild()
 

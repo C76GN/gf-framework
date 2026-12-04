@@ -535,6 +535,10 @@
     "en": "Enter JSON and press Enter to apply. Use null for an empty default value.",
     "zh_CN": "输入 JSON 并按 Enter 应用；null 表示空默认值。"
   },
+  "config_pipeline.error_with_details": {
+    "en": "%s %s",
+    "zh_CN": "%s %s"
+  },
   "config_pipeline.example_created_click_export_then_run": {
     "en": "Example created. Click Export, then run: ",
     "zh_CN": "样例已创建。点击导出，再运行："

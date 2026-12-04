@@ -89,10 +89,12 @@ func make_report(table_name: StringName = &"", row_count: int = 0) -> Dictionary
 ## @schema context: Dictionary，可包含 row_key、field、source、line、column、row_index、column_index、element_index、rule_id、value、expected_value、actual_value、supported_values、supported_formats 和 supported_content_types 字段；element_index 为从 0 开始的数组元素位置。
 ## [br]
 ## @schema return: GFConfigValidationReport 兼容 Dictionary，包含一条 error issue。
+## [br]
+## @schema message: String or GFDiagnosticMessage record.
 func make_error_report(
 	table_name: StringName,
 	kind: String,
-	message: String,
+	message: Variant,
 	context: Dictionary = {}
 ) -> Dictionary:
 	var report: Dictionary = make_report(table_name)
@@ -137,6 +139,8 @@ func make_error_report(
 ## @schema row_key: Variant，经报告 codec 规范化为 JSON-safe 值后复制到 issue 中的行标识。
 ## [br]
 ## @schema context: Dictionary，可包含 row_key、field、source、line、column、row_index、column_index、element_index、rule_id、value、expected_value、actual_value、supported_values、supported_formats 和 supported_content_types 字段；element_index 为从 0 开始的数组元素位置。
+## [br]
+## @schema message: String or GFDiagnosticMessage record.
 func add_issue(
 	report: Dictionary,
 	severity: String,
@@ -144,7 +148,7 @@ func add_issue(
 	table_name: StringName,
 	row_key: Variant,
 	field_name: StringName,
-	message: String,
+	message: Variant,
 	context: Dictionary = {}
 ) -> void:
 	var issue: Dictionary = {
@@ -153,8 +157,12 @@ func add_issue(
 		"table_name": table_name,
 		"row_key": _sanitize_context_value(row_key),
 		"field": field_name,
-		"message": message,
 	}
+	GFDiagnosticMessage.set_field(
+		issue,
+		"message",
+		message
+	)
 	_apply_issue_context(issue, context)
 	var issues: Array = _get_issues(report)
 	issues.append(issue)

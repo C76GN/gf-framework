@@ -524,13 +524,10 @@ func _render_page() -> void:
 		)
 		item.set_text(
 			3,
-			GFEditorText.report(
+			GFEditorText.report_field(
 				"code_quality",
-				_ACCESS_SCRIPT.get_option_string(
-					diagnostic,
-					"message",
-					""
-				)
+				diagnostic,
+				"message"
 			)
 		)
 		item.set_metadata(
@@ -666,13 +663,10 @@ func _on_item_selected() -> void:
 				"rule",
 				""
 			),
-			GFEditorText.report(
+			GFEditorText.report_field(
 				"code_quality",
-				_ACCESS_SCRIPT.get_option_string(
-					diagnostic,
-					"message",
-					""
-				)
+				diagnostic,
+				"message"
 			),
 			GFEditorText.report(
 				"code_quality",

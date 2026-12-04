@@ -1584,7 +1584,11 @@ func _validate_options(options: Dictionary, plan: Dictionary) -> void:
 				"error",
 				"invalid_option_type",
 				field_name,
-				"%s 必须是 bool。" % field_name,
+				GFDiagnosticMessage.create(
+					"project_layout.must_be_a_bool",
+					"%s 必须是 bool。",
+					[field_name]
+				),
 				{ "actual": _describe_value(options[field_name]) }
 			)
 	_validate_feature_ids_option(options, plan)
@@ -1781,7 +1785,11 @@ func _validate_feature_planning_inputs(
 				"error",
 				"invalid_feature_id",
 				feature_id,
-				"Feature ID 不符合 profile 约定：%s。" % feature_id,
+				GFDiagnosticMessage.create(
+					"project_layout.the_feature_id_does_not_match_the_profile",
+					"Feature ID 不符合 profile 约定：%s。",
+					[feature_id]
+				),
 				{ "pattern": feature_id_pattern }
 			)
 
@@ -2111,7 +2119,7 @@ func _add_issue(
 	severity: String,
 	kind: String,
 	path: String,
-	message: String,
+	message: Variant,
 	context: Dictionary = {},
 	reason_code: String = ""
 ) -> void:
@@ -2127,9 +2135,13 @@ func _add_issue(
 		"severity": severity,
 		"kind": kind,
 		"path": path,
-		"message": message,
 		"context": _sanitize_issue_context(context),
 	}
+	GFDiagnosticMessage.set_field(
+		issue,
+		"message",
+		message
+	)
 	if not reason_code.is_empty():
 		issue["reason_code"] = reason_code
 	issues.append(issue)

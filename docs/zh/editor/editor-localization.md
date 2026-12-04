@@ -67,3 +67,21 @@ GF 提供英文和简体中文的编辑器文案。资源表、工作区、项�
 例如，输入映射中的默认“鼠标左键”可以按键覆盖。项目自定义绑定名称和输入文本 provider 的返回值按原文显示。项目布局和扩展验证也保留原始诊断，面板在展示问题时查询对应译文。
 
 GF 自绘的 Inspector 控件遵循同一套词表。Godot 原生 Inspector 按运行时脚本的静态声明绘制导出属性和 `@export_group` 标题，例如战斗目标规则的「空间设置」。这些标题由 Godot 显示脚本中声明的名字。开发新的 GF 自定义 Inspector 时，将自己绘制的分组标题登记到该工具的词表。
+
+## 在报告中保留可翻译的诊断
+
+工具在产生问题时调用 `GFDiagnosticMessage.create()`，同时记录稳定词条键、原始参数和用于日志的原文。用 `set_field()` 写入报告后，`message` 是可直接复制的原文，`message_diagnostic` 保存参数绑定。含多条消息的列表按下标保存绑定，两条相同的原文也能保留各自的参数。
+
+```gdscript
+var issue: Dictionary = {}
+var diagnostic: Dictionary = GFDiagnosticMessage.create(
+	"studio.star_map:missing_catalog",
+	"Catalog not found: %s",
+	[catalog_path]
+)
+GFDiagnosticMessage.set_field(issue, "message", diagnostic)
+```
+
+工具词表为 `studio.star_map:missing_catalog` 提供各语言模板。编辑器使用 `GFEditorText.present_diagnostic(diagnostic)`，也可以显式传入语言。保留报告后切换语言，仍能用同一组参数重新显示。路径、项目名称和数值在产生问题时直接传入。底层原因本身带诊断记录时，可以把整条记录作为参数传给上层。来自项目规则的自由文字按字符串传入，译文只替换框架提供的模板。
+
+报告生产者与游戏运行时都可以使用 `GFDiagnosticMessage` 这一纯数据协议。编辑器语言、词表覆盖和模板选择属于 `GFEditorText`。日志和 CLI 读取原文字段，游戏内文本使用项目自己的本地化设置。

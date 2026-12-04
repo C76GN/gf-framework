@@ -455,8 +455,12 @@ func _open_scene_path(path: String) -> void:
 func _show_plan(plan: Dictionary) -> void:
 	var lines: PackedStringArray = PackedStringArray()
 	var _title_added: bool = lines.append(GFEditorText.text("project_bootstrap.change_summary") if plan.get("ok") == true else GFEditorText.text("project_bootstrap.cannot_initialize_yet"))
-	for issue: String in plan["issues"]:
-		var _issue_added: bool = lines.append("• " + GFEditorText.report("project_bootstrap", issue))
+	for issue: String in GFEditorText.report_list(
+		"project_bootstrap",
+		plan,
+		"issues"
+	):
+		var _issue_added: bool = lines.append("• " + issue)
 	for path: String in plan["paths"]:
 		var _path_added: bool = lines.append(GFEditorText.text("project_bootstrap.create") + path)
 	var installer_path: String = _read_string(plan, "installer_path")
@@ -494,8 +498,12 @@ func _show_report(report: Dictionary) -> void:
 	var status: String = report["status"]
 	var success_message: String = (GFEditorText.text("project_bootstrap.project_entry_point_created_open_boot_and_press") if _read_string(report, "mode") == "new_project" else GFEditorText.text("project_bootstrap.integration.files_created"))
 	var _status_added: bool = lines.append(success_message if report.get("ok") == true else GFEditorText.text("project_bootstrap.initialization_incomplete") + status)
-	for issue: String in report["issues"]:
-		var _issue_added: bool = lines.append("• " + GFEditorText.report("project_bootstrap", issue))
+	for issue: String in GFEditorText.report_list(
+		"project_bootstrap",
+		report,
+		"issues"
+	):
+		var _issue_added: bool = lines.append("• " + issue)
 	if report.get("rolled_back") == true:
 		var _rollback_added: bool = lines.append(GFEditorText.text("project_bootstrap.files_from_this_run_were_rolled_back_empty"))
 	if report.get("files_created") == true:

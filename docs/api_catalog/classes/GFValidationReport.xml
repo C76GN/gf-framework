@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFValidationReport" path="addons/gf/standard/foundation/validation/gf_validation_report.gd" module="standard" extends="RefCounted" classDigest="4f9f23cd118ad6539f2a65e2388a62a8b8189abf157af3fe99fd68a5f7fe00ea">
+<class name="GFValidationReport" path="addons/gf/standard/foundation/validation/gf_validation_report.gd" module="standard" extends="RefCounted" classDigest="f43d31567308314dcedfbb0dd9cbf89e589803947688044de5fa44c15c5b4b8f">
 	<description>GFValidationReport: 通用校验报告数据结构。
 用于聚合 `GFValidationIssue`，提供错误/警告统计、健康状态、摘要、下一步建议
 和字典序列化。报告不绑定具体配置、存档、节点或编辑器业务语义。</description>
@@ -215,7 +215,7 @@ issues 合并视为幂等空操作；其他 metadata 仍按来源类型的正常
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">additional_fields: 附加到输出中的调用方字段。</tag>
-				<tag name="param">options: 可选输出控制，支持 include_subject、include_metadata、include_info_count、include_issue_count、include_empty_issue_fields、summary_subject、next_actions、fallback_action、no_action。</tag>
+				<tag name="param">options: 可选输出控制，支持 include_subject、include_metadata、include_info_count、include_issue_count、include_empty_issue_fields、summary_subject、summary_subject_key、next_actions、fallback_action、no_action。</tag>
 				<tag name="return">报告字典。</tag>
 				<tag name="schema">additional_fields: Dictionary of caller-defined serialized fields.</tag>
 				<tag name="schema">options: Dictionary controlling report serialization options.</tag>
@@ -300,6 +300,20 @@ issues 合并视为幂等空操作；其他 metadata 仍按来源类型的正常
 				<tag name="api">public</tag>
 				<tag name="param">subject_override: 临时覆盖报告主题。</tag>
 				<tag name="return">摘要文本。</tag>
+			</tags>
+		</member>
+		<member kind="method" name="summary_diagnostic">
+			<signature>static func summary_diagnostic( label: String, errors: int, warnings: int, subject_key: String = "" ) -&gt; Dictionary:</signature>
+			<description>用计数和主题生成可序列化的校验摘要。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">label: 项目或工具提供的主题。</tag>
+				<tag name="param">errors: 错误数。</tag>
+				<tag name="param">warnings: 警告数。</tag>
+				<tag name="param">subject_key: 生产者为框架固定主题提供的词条键。项目自定义主题可省略。</tag>
+				<tag name="return">同时包含原文、稳定标识和数值参数的摘要。</tag>
+				<tag name="schema">return: GFDiagnosticMessage record.</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="get_next_action">

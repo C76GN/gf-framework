@@ -107,7 +107,7 @@ func compile_table(
 				"error_kind",
 				"parse_failed"
 			),
-			GFVariantData.get_option_string(layout_result, "error"),
+			GFDiagnosticMessage.get_field(layout_result, "error"),
 			source.source_path,
 			resolved_format,
 			failure_context
@@ -157,7 +157,7 @@ func compile_table(
 				"kind",
 				"invalid_typed_header"
 			),
-			GFVariantData.get_option_string(typed_header_result, "error"),
+			GFDiagnosticMessage.get_field(typed_header_result, "error"),
 			source.source_path,
 			resolved_format,
 			typed_header_context
@@ -213,7 +213,7 @@ func compile_table(
 	if not budget.is_ok():
 		return _make_budget_failure(source, budget)
 	if not GFVariantData.get_option_bool(report, "ok"):
-		return {
+		var message_report: Dictionary = {
 			"success": false,
 			"phase": "validation",
 			"ir": null,
@@ -221,8 +221,17 @@ func compile_table(
 			"source_path": source.source_path,
 			"format": resolved_format,
 			"error_kind": "validation_failed",
-			"error": "配置表语义校验失败：%s。" % String(table_name),
 		}
+		GFDiagnosticMessage.set_field(
+			message_report,
+			"error",
+			GFDiagnosticMessage.create(
+				"config_pipeline.configuration_table_semantic_validation_failed",
+				"配置表语义校验失败：%s。",
+				[String(table_name)]
+			)
+		)
+		return message_report
 	if (
 		schema != null
 		and schema.coerce_values
@@ -256,7 +265,7 @@ func compile_table(
 		return _make_compile_failure(
 			table_name,
 			"invalid_table_ir",
-			GFVariantData.get_option_string(contract, "error"),
+			GFDiagnosticMessage.get_field(contract, "error"),
 			source.source_path,
 			resolved_format
 		)
@@ -441,7 +450,7 @@ func _make_budget_failure(source: GFConfigPipelineTableSource, budget: GFConfigW
 	var result: Dictionary = _make_compile_failure(
 		source.get_table_key(),
 		GFVariantData.get_option_string(report, "error_kind"),
-		GFVariantData.get_option_string(report, "error"),
+		GFDiagnosticMessage.get_field(report, "error"),
 		source.source_path,
 		source.get_resolved_format(),
 		{ "budget_report": report }
@@ -545,12 +554,12 @@ func _validate_table_source(
 		return report
 
 	var validation_options: Dictionary = source.parse_options.duplicate(true)
-	if GFVariantData.get_option_bool(options, "include_rule_source"):
-		validation_options["include_rule_source"] = true
 	var _merge_result: Dictionary = GFVariantData.merge_dictionary(
 		validation_options,
 		GFVariantData.get_option_dictionary(options, "parse_options")
 	)
+	if GFVariantData.get_option_bool(options, "include_rule_source"):
+		validation_options["include_rule_source"] = true
 	if not source.source_path.is_empty():
 		validation_options["source"] = source.source_path
 	if parse_result.has("row_locations"):
@@ -643,7 +652,11 @@ func _apply_typed_header_schema(
 			return _locate_header_failure(
 				_make_typed_header_failure(
 					"invalid_typed_header",
-					"类型化表头声明无效：%s。" % String(raw_field_name),
+					GFDiagnosticMessage.create(
+						"config_pipeline.invalid_typed_header_declaration",
+						"类型化表头声明无效：%s。",
+						[String(raw_field_name)]
+					),
 					raw_field_name
 				),
 				field_location
@@ -654,7 +667,11 @@ func _apply_typed_header_schema(
 			return _locate_header_failure(
 				_make_typed_header_failure(
 					"duplicate_typed_header_field",
-					"类型化表头声明了重复字段：%s。" % String(field_name),
+					GFDiagnosticMessage.create(
+						"config_pipeline.duplicate_field_in_the_typed_header",
+						"类型化表头声明了重复字段：%s。",
+						[String(field_name)]
+					),
 					raw_field_name
 				),
 				field_location
@@ -928,7 +945,11 @@ func _parse_typed_header_column(raw_field_name: StringName) -> Dictionary:
 	if field_text.is_empty():
 		return _make_typed_header_failure(
 			"empty_typed_header_field",
-			"类型化表头字段名为空：%s。" % raw_text,
+			GFDiagnosticMessage.create(
+				"config_pipeline.empty_typed_header_field_name",
+				"类型化表头字段名为空：%s。",
+				[raw_text]
+			),
 			raw_field_name
 		)
 
@@ -944,8 +965,11 @@ func _parse_typed_header_column(raw_field_name: StringName) -> Dictionary:
 	if not _assign_typed_header_value_type(column, type_text):
 		return _make_typed_header_failure(
 			"unsupported_typed_header_type",
-			"类型化表头字段 %s 使用了不支持的类型：%s。"
-			% [field_text, type_text],
+			GFDiagnosticMessage.create(
+				"config_pipeline.typed_header_field_uses_an_unsupported_type",
+				"类型化表头字段 %s 使用了不支持的类型：%s。",
+				[field_text, type_text]
+			),
 			raw_field_name
 		)
 
@@ -1095,13 +1119,12 @@ func _remap_parse_result_field_locations(parse_result: Dictionary, field_name_ma
 ## [br]
 func _make_typed_header_failure(
 	kind: String,
-	message: String,
+	message: Variant,
 	raw_field_name: StringName
 ) -> Dictionary:
-	return {
+	var message_report: Dictionary = {
 		"success": false,
 		"kind": kind,
-		"error": message,
 		"context": {
 			"field": raw_field_name,
 			"actual_value": String(raw_field_name),
@@ -1122,6 +1145,12 @@ func _make_typed_header_failure(
 			),
 		},
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		message
+	)
+	return message_report
 
 
 ## 从来源元数据的深拷贝构造表元数据，并写入来源路径与解析格式。
@@ -1188,7 +1217,7 @@ func _duplicate_row_locations(value: Variant) -> Array:
 func _make_compile_failure(
 	table_name: StringName,
 	kind: String,
-	message: String,
+	message: Variant,
 	source_path: String = "",
 	resolved_format: StringName = &"",
 	context: Dictionary = {}
@@ -1204,7 +1233,7 @@ func _make_compile_failure(
 			failure_context
 		)
 	)
-	return {
+	var message_report: Dictionary = {
 		"success": false,
 		"phase": "validation",
 		"ir": null,
@@ -1212,8 +1241,13 @@ func _make_compile_failure(
 		"source_path": source_path,
 		"format": resolved_format,
 		"error_kind": kind,
-		"error": message,
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		message
+	)
+	return message_report
 
 
 ## 返回记录载荷类型无效的结果，并以 type_string() 标出实际 Variant 类型。

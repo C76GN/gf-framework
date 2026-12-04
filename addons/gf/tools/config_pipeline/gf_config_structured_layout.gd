@@ -1110,7 +1110,7 @@ func _result_failure() -> Dictionary:
 		_failure = {}
 		var _failed: bool = _fail(
 			GFVariantData.get_option_string(report, "error_kind"),
-			GFVariantData.get_option_string(report, "error")
+			GFDiagnosticMessage.get_field(report, "error")
 		)
 		_failure["budget_report"] = report
 	if _failure.is_empty():

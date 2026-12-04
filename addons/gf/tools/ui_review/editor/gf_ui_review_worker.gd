@@ -43,7 +43,11 @@ func _capture() -> void:
 		_fail(
 			folder,
 			index,
-			"运行目录未隔离：" + user_dir
+			GFDiagnosticMessage.create(
+				"ui_review.the_run_directory_is_not_isolated",
+				"运行目录未隔离：%s",
+				[user_dir]
+			)
 		)
 		return
 	root.size = Vector2i(width, height)
@@ -56,7 +60,11 @@ func _capture() -> void:
 		_fail(
 			folder,
 			index,
-			"无法载入样例 " + scene_path
+			GFDiagnosticMessage.create(
+				"ui_review.could_not_load_the_sample",
+				"无法载入样例 %s",
+				[scene_path]
+			)
 		)
 		return
 	var fixture: Node = packed.instantiate()
@@ -124,7 +132,11 @@ func _capture() -> void:
 		_fail(
 			folder,
 			index,
-			"无法保存 " + filename
+			GFDiagnosticMessage.create(
+				"ui_review.could_not_save",
+				"无法保存 %s",
+				[filename]
+			)
 		)
 		return
 	var controls: Array[Dictionary] = []
@@ -193,11 +205,17 @@ static func _measure(
 func _fail(
 	folder: String,
 	index: int,
-	message: String
+	message: Variant
 ) -> void:
+	var result: Dictionary = {}
+	GFDiagnosticMessage.set_field(
+		result,
+		"error",
+		message
+	)
 	var written: bool = _write(
 		folder.path_join("case_%03d.json" % index),
-		{ "error": message }
+		result
 	)
 	quit(1 if written else 2)
 

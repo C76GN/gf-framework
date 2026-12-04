@@ -378,13 +378,15 @@ func _render_selected_machine() -> void:
 	_summary_label.text = (
 		GFEditorText.text("standard_node.nnext_step")
 		% [
-			GFEditorText.report(
+			GFEditorText.report_field(
 				"standard_node",
-				GFVariantData.get_option_string(_last_report, "summary")
+				_last_report,
+				"summary"
 			),
-			GFEditorText.report(
+			GFEditorText.report_field(
 				"standard_node",
-				GFVariantData.get_option_string(_last_report, "next_action")
+				_last_report,
+				"next_action"
 			),
 		]
 	)
@@ -427,9 +429,10 @@ func _render_issues(issues: Array) -> void:
 		)
 		item.set_text(
 			3,
-			GFEditorText.report(
+			GFEditorText.report_field(
 				"standard_node",
-				GFVariantData.get_option_string(issue, "message")
+				issue,
+				"message"
 			)
 		)
 		item.set_metadata(

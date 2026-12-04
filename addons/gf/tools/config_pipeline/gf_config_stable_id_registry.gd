@@ -269,15 +269,21 @@ func _reconcile(assignments: Dictionary, options: Dictionary) -> Dictionary:
 				var existing: Dictionary = entries[symbol]
 				if existing["id"] != id_text:
 					return _failure(
-						"不能改变已登记 ID：%s/%s。"
-						% [table, symbol]
+						GFDiagnosticMessage.create(
+							"config_pipeline.a_registered_id_cannot_be_changed",
+							"不能改变已登记 ID：%s/%s。",
+							[table, symbol]
+						)
 					)
 				if existing["state"] != "active":
 					var restored_symbols: Dictionary = GFVariantData.get_option_dictionary(restorations, table)
 					if not restored_symbols.has(symbol):
 						return _failure(
-							"已退役身份必须显式声明恢复：%s/%s。"
-							% [table, symbol]
+							GFDiagnosticMessage.create(
+								"config_pipeline.a_retired_identity_must_be_explicitly_restored",
+								"已退役身份必须显式声明恢复：%s/%s。",
+								[table, symbol]
+							)
 						)
 					existing["state"] = "active"
 					changes.append(
@@ -290,8 +296,11 @@ func _reconcile(assignments: Dictionary, options: Dictionary) -> Dictionary:
 					)
 			elif occupied.has(id_text):
 				return _failure(
-					"ID 已被活动符号或永久墓碑占用：%s/%s。"
-					% [table, id_text]
+					GFDiagnosticMessage.create(
+						"config_pipeline.an_active_symbol_or_permanent_tombstone_already_holds",
+						"ID 已被活动符号或永久墓碑占用：%s/%s。",
+						[table, id_text]
+					)
 				)
 			else:
 				entries[symbol] = { "id": id_text, "state": "active" }
@@ -430,10 +439,15 @@ static func _valid_name(raw: Variant) -> bool:
 ## 失败不交付部分登记变化。
 ## [br]
 ## @api private
-static func _failure(message: String) -> Dictionary:
-	return {
+static func _failure(message: Variant) -> Dictionary:
+	var message_report: Dictionary = {
 		"success": false,
 		"changes": [],
 		"record": {},
-		"error": message,
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		message
+	)
+	return message_report

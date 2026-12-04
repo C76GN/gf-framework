@@ -885,7 +885,7 @@ func _show_sample_dialog() -> void:
 				return
 			var result: Dictionary = _PRESET_SCRIPT.create_sample(root.text)
 			_session.adopt_recovery_report(result)
-			_report.text = JSON.stringify(result, "\t")
+			_report.text = _format_operation_report(result)
 			if GFVariantData.get_option_bool(result, "ok"):
 				_load_profile(GFVariantData.get_option_string(result, "profile_path"))
 				_status.text = GFEditorText.text("config_pipeline.example_created_click_export_then_run") + GFVariantData.get_option_string(result, "scene_path")
@@ -925,9 +925,11 @@ func _load_profile(path: String) -> void:
 		_selected_source = 0
 		_refresh_profile()
 	else:
-		_report.text = JSON.stringify(
-			_session.get_state()["result"],
-			"\t"
+		_report.text = _format_operation_report(
+			GFVariantData.get_option_dictionary(
+				_session.get_state(),
+				"result"
+			)
 		)
 
 
@@ -959,7 +961,7 @@ func _save_to(path: String) -> void:
 	if not _has_active_context():
 		return
 	var result: Dictionary = _session.save_profile(path)
-	_report.text = JSON.stringify(result, "\t")
+	_report.text = _format_operation_report(result)
 	_refresh_status()
 	var action: Callable = _after_save
 	_after_save = Callable()
@@ -1241,9 +1243,10 @@ func _start_preview() -> void:
 		return
 	var admission: Dictionary = _session.get_admission_report()
 	if not GFVariantData.get_option_bool(admission, "success"):
-		_preview_status.text = GFEditorText.report(
+		_preview_status.text = GFEditorText.report_field(
 			"config_pipeline",
-			GFVariantData.get_option_string(admission, "error")
+			admission,
+			"error"
 		)
 		return
 	var effective_parse: Dictionary = source.parse_options.duplicate(true)
@@ -1303,9 +1306,10 @@ func _show_preview(result: Dictionary) -> void:
 	_preview.clear()
 	_preview_receipt.clear()
 	if not GFVariantData.get_option_bool(result, "success"):
-		_preview_status.text = GFEditorText.report(
+		_preview_status.text = GFEditorText.report_field(
 			"config_pipeline",
-			GFVariantData.get_option_string(result, "error")
+			result,
+			"error"
 		)
 		return
 	var receipt: Dictionary = GFVariantData.get_option_dictionary(result, "source_receipt")
@@ -1491,7 +1495,7 @@ func _run_saved() -> void:
 		return
 	var admission: Dictionary = _session.get_admission_report()
 	if not GFVariantData.get_option_bool(admission, "success"):
-		_report.text = JSON.stringify(admission, "\t")
+		_report.text = _format_operation_report(admission)
 		return
 	var profile: GFConfigPipelineProfile = _session.get_profile()
 	var sources: Array[Dictionary] = []
@@ -1538,7 +1542,7 @@ func _finish_run_preflight(preflight: Dictionary) -> void:
 	if not _has_active_context():
 		return
 	if not GFVariantData.get_option_bool(preflight, "success"):
-		_report.text = JSON.stringify(preflight, "\t")
+		_report.text = _format_operation_report(preflight)
 		return
 	var receipts: Dictionary = GFVariantData.get_option_dictionary(preflight, "receipts")
 	for path: String in receipts:
@@ -1583,6 +1587,26 @@ func _has_framework_message(issue: Dictionary) -> bool:
 	]
 
 
+## 在可复制的原始 JSON 前显示当前语言的失败原因。
+## [br]
+## @api private
+func _format_operation_report(result: Dictionary) -> String:
+	var raw: String = JSON.stringify(result, "\t")
+	if GFVariantData.get_option_string(result, "error").is_empty():
+		return raw
+	var messages: Array[String] = GFEditorText.report_list(
+		"config_pipeline",
+		result,
+		"issues"
+	)
+	var reason: String = "\n".join(messages) if not messages.is_empty() else GFEditorText.report_field(
+		"config_pipeline",
+		result,
+		"error"
+	)
+	return reason + "\n" + raw
+
+
 ## 展示原报告的问题位置与产物状态；严格失败区分只读检查、未写产物与实际写出文件。
 ## [br]
 ## @api private
@@ -1619,7 +1643,7 @@ func _show_result(result: Dictionary) -> void:
 		)
 		var message: String = GFVariantData.get_option_string(issue, "message")
 		if _has_framework_message(issue):
-			message = GFEditorText.report("config_pipeline", message)
+			message = GFEditorText.report_field("config_pipeline", issue)
 		item.set_text(2, message)
 		item.set_metadata(0, issue)
 	for key: String in [

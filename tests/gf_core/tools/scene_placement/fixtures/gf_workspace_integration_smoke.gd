@@ -375,14 +375,8 @@ func _verify_extension_reference_session(plugin: EditorPlugin, workspace: Contro
 	var dock: _EXTENSION_DOCK_SCRIPT = page
 	dock._set_all_enabled(true)
 	dock._on_extension_toggled(false, "gf.action_queue")
-	var scan: Button = _find_button_text(
-		dock,
-		GFEditorText.text("editor.extension_manager.scan_references")
-	)
-	var cancel: Button = _find_button_text(
-		dock,
-		GFEditorText.text("editor.extension_manager.cancel_scan")
-	)
+	var scan: Button = dock._usage_scan_button
+	var cancel: Button = dock._usage_cancel_button
 	if not _check(
 		scan != null
 		and cancel != null
@@ -474,18 +468,6 @@ func _verify_extension_reference_session(plugin: EditorPlugin, workspace: Contro
 		_find_page(workspace, _DOCK_TOOLS_SCRIPT.EXTENSION_MANAGER_DOCK_SCRIPT_PATH) == dock,
 		"Audit replaced its native page unexpectedly."
 	)
-
-
-func _find_button_text(root: Node, text: String) -> Button:
-	for child: Node in root.get_children():
-		if child is Button:
-			var button: Button = child
-			if button.text == text:
-				return button
-		var nested: Button = _find_button_text(child, text)
-		if nested != null:
-			return nested
-	return null
 
 
 func _check_onboarding_tasks(context: GFEditorToolContext, workspace: Control) -> bool:

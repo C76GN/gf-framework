@@ -152,9 +152,10 @@ static func format_report_tooltip(report: RefCounted) -> String:
 			"kind",
 			"unknown"
 		)
-		var message: String = GFEditorText.report(
+		var message: String = GFEditorText.report_field(
 			"standard_audio",
-			GFVariantData.get_option_string(diagnostic, "message")
+			diagnostic,
+			"message"
 		)
 		_append_packed_string(
 			lines,
@@ -181,9 +182,12 @@ func _update_validation_report(label: Label, bank: GFAudioBank) -> void:
 		bank,
 		{ "check_resource_exists": true, "check_bus_exists": true, }
 	)
-	label.text = GFEditorText.report(
-		"standard_audio",
-		report.make_summary("GFAudioBank")
+	label.text = GFEditorText.present_diagnostic(
+		GFValidationReport.summary_diagnostic(
+			"GFAudioBank",
+			report.get_error_count(),
+			report.get_warning_count()
+		)
 	)
 	label.tooltip_text = format_report_tooltip(report)
 	if report.get_error_count() > 0:
@@ -241,9 +245,12 @@ func _update_import_report(
 	label.text = (
 		GFEditorText.text("standard_audio.nscanned_added_or_replaced_skipped")
 		% [
-			GFEditorText.report(
-				"standard_audio",
-				report.make_summary(GFEditorText.text("standard_audio.gfaudiobank_import"))
+			GFEditorText.present_diagnostic(
+				GFValidationReport.summary_diagnostic(
+					GFEditorText.text("standard_audio.gfaudiobank_import"),
+					report.get_error_count(),
+					report.get_warning_count()
+				)
 			),
 			GFVariantData.get_option_int(
 				report.metadata,

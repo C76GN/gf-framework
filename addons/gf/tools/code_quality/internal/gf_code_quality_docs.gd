@@ -759,7 +759,11 @@ static func _analyze_tags(
 				levels,
 				"doc_tags",
 				declaration,
-				"已有 @%s 标签必须唯一且非空。" % key
+				GFDiagnosticMessage.create(
+					"code_quality.the_tag_must_occur_only_once_and_have",
+					"已有 @%s 标签必须唯一且非空。",
+					[key]
+				)
 			)
 	var api: String = _first_tag(tags, "api")
 	if not api.is_empty() and not api in [
@@ -1048,7 +1052,7 @@ static func _add(
 	levels: Dictionary,
 	rule: String,
 	position: Dictionary,
-	message: String,
+	message: Variant,
 	suggestion: String = ""
 ) -> void:
 	if not _rule_enabled(levels, rule) or _budget_exhausted(findings):
@@ -1066,8 +1070,12 @@ static func _add(
 			"column",
 			1
 		),
-		"message": "文档诊断达到 10000 项上限，检查未完成。" if exhausted else message,
 	}
+	GFDiagnosticMessage.set_field(
+		finding,
+		"message",
+		"文档诊断达到 10000 项上限，检查未完成。" if exhausted else message
+	)
 	if not exhausted and not suggestion.is_empty():
 		finding["suggestion"] = suggestion
 	findings.append(finding)

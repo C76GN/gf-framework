@@ -119,16 +119,18 @@ func _validate_current_scene_save_graph() -> void:
 			"[%s] %s"
 			% [
 				String(scope.get_path()),
-				GFEditorText.report(
+				GFEditorText.report_field(
 					"save",
-					GFVariantData.get_option_string(report, "summary")
+					report,
+					"summary"
 				),
 			]
 		)
 		var _append_result_83: Variant = lines.append(
-			GFEditorText.text("save.next") % GFEditorText.report(
+			GFEditorText.text("save.next") % GFEditorText.report_field(
 				"save",
-				GFVariantData.get_option_string(report, "next_action")
+				report,
+				"next_action"
 			)
 		)
 		for issue_variant: Variant in GFVariantData.get_option_array(report, "issues"):
@@ -141,9 +143,10 @@ func _validate_current_scene_save_graph() -> void:
 					GFVariantData.get_option_string(issue, "severity"),
 					GFVariantData.get_option_string(issue, "kind"),
 					GFVariantData.get_option_string(issue, "path"),
-					GFEditorText.report(
+					GFEditorText.report_field(
 						"save",
-						GFVariantData.get_option_string(issue, "message")
+						issue,
+						"message"
 					),
 				]
 			)

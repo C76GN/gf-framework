@@ -55,20 +55,49 @@ func written_properties() -> Array[NodePath]:
 ## [br]
 ## @since unreleased
 func binding_error(target: Object, _inputs: Dictionary) -> String:
+	var result: Dictionary = _binding_diagnostic(target, _inputs)
+	return str(result.get("message", ""))
+
+
+## 取得本次绑定检查的可展示原因。项目扩展提供的自由文字按原文保存。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param target: 待校验的目标。
+## [br]
+## @param inputs: 本次播放的输入。
+## [br]
+## @schema inputs: Dictionary of project input values.
+## [br]
+## @return 成功时为空，失败时提供原文与可用的参数绑定。
+## [br]
+## @schema return: Empty Dictionary or GFDiagnosticMessage record.
+func binding_diagnostic(target: Object, inputs: Dictionary) -> Dictionary:
+	if _overrides_binding_error(GFUITweenMotion):
+		return super.binding_diagnostic(target, inputs)
+	return _binding_diagnostic(target, inputs)
+
+
+## 使用一次检查的原始参数同时生成编辑器和日志结果。
+## [br]
+## @api private
+func _binding_diagnostic(target: Object, _inputs: Dictionary) -> Dictionary:
 	if (
 		configuration == null
 		or not target is Node
 		or not (target as Node).is_inside_tree()
 		or configuration.is_empty()
 	):
-		return "已有 Tween 需要配置和树内节点"
+		return GFDiagnosticMessage.create("action_queue.an_existing_tween_requires_a_configuration_and_a", "已有 Tween 需要配置和树内节点")
 	var frozen: GFTweenActionConfig = configuration.duplicate_config()
 	if frozen == null:
-		return "无法复制 Tween 配置"
+		return GFDiagnosticMessage.create("action_queue.could_not_duplicate_the_tween_configuration", "无法复制 Tween 配置")
 	frozen.enable_playback_control = true
 	if not frozen.get_validation_report(target).is_ok():
-		return "Tween 步骤不满足目标或受控播放要求"
-	return ""
+		return GFDiagnosticMessage.create("action_queue.tween_steps_do_not_meet_the_target_or", "Tween 步骤不满足目标或受控播放要求")
+	return {}
 
 
 ## 使用 GF 受控动作的求值、取消及恢复语义。

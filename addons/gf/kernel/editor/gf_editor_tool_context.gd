@@ -295,6 +295,7 @@ func _call_contribution_refresh(method: StringName) -> Dictionary:
 		"status": "failed",
 		"generation": 0,
 		"issues": ["refresh_host_unavailable"],
+		"issues_diagnostics": { "0": GFDiagnosticMessage.create("editor.apply.refresh_host_unavailable", "refresh_host_unavailable") },
 	}
 
 

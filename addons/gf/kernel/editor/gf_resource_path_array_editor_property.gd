@@ -364,9 +364,10 @@ func _create_row(index: int) -> Control:
 		_paths[index],
 		_base_type
 	)
-	var message: String = GFEditorText.report(
+	var message: String = GFEditorText.report_field(
 		"editor",
-		_get_string_option(status, "message")
+		status,
+		"message"
 	)
 	picker.tooltip_text = message if not message.is_empty() else _paths[index]
 	var _path_changed_connected: Error = picker.connect(

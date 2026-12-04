@@ -208,7 +208,11 @@ static func from_json_text(text: String, defaults: Dictionary = {}) -> Dictionar
 	):
 		return _make_invalid_manifest(
 			STATUS_PARSE_FAILED,
-			"清单 JSON 无效：%s" % (_GF_VARIANT_ACCESS_SCRIPT.get_option_string(parse_result, "error")),
+			GFDiagnosticMessage.create(
+				"editor.template_generation_manifest.invalid_manifest_json",
+				"清单 JSON 无效：%s",
+				[(_GF_VARIANT_ACCESS_SCRIPT.get_option_string(parse_result, "error"))]
+			),
 			defaults
 		)
 	var data: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.get_option_dictionary(parse_result, "data")
@@ -240,7 +244,11 @@ static func load_sidecar(sidecar_path: String, defaults: Dictionary = {}) -> Dic
 	if not FileAccess.file_exists(sidecar_path):
 		return _make_invalid_manifest(
 			STATUS_LOAD_FAILED,
-			"sidecar 文件不存在：%s。" % sidecar_path,
+			GFDiagnosticMessage.create(
+				"editor.template_generation_manifest.sidecar_file_does_not_exist",
+				"sidecar 文件不存在：%s。",
+				[sidecar_path]
+			),
 			defaults
 		)
 
@@ -266,7 +274,11 @@ static func load_sidecar(sidecar_path: String, defaults: Dictionary = {}) -> Dic
 		)
 		return _make_invalid_manifest(
 			failure_status,
-			"sidecar 文件无效：%s" % (_GF_VARIANT_ACCESS_SCRIPT.get_option_string(read_result, "error")),
+			GFDiagnosticMessage.create(
+				"editor.template_generation_manifest.invalid_sidecar_file",
+				"sidecar 文件无效：%s",
+				[(_GF_VARIANT_ACCESS_SCRIPT.get_option_string(read_result, "error"))]
+			),
 			defaults
 		)
 	var manifest: Dictionary = from_dictionary(
@@ -293,6 +305,7 @@ static func load_sidecar(sidecar_path: String, defaults: Dictionary = {}) -> Dic
 static func validate_manifest(manifest: Dictionary) -> Dictionary:
 	var result: Dictionary = manifest.duplicate(true)
 	var errors: Array[String] = []
+	var bindings: Dictionary = {}
 	if _GF_VARIANT_ACCESS_SCRIPT.get_option_string_name(result, "template_id") == &"":
 		errors.append("template_id 不能为空。")
 	var template_path: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(result, "template_path")
@@ -303,7 +316,8 @@ static func validate_manifest(manifest: Dictionary) -> Dictionary:
 		_append_manifest_path_errors(
 			"template_path",
 			template_path,
-			errors
+			errors,
+			bindings
 		)
 		result["template_path"] = _normalize_manifest_path(template_path)
 	if output_path.strip_edges().is_empty():
@@ -312,11 +326,13 @@ static func validate_manifest(manifest: Dictionary) -> Dictionary:
 		_append_manifest_path_errors(
 			"output_path",
 			output_path,
-			errors
+			errors,
+			bindings
 		)
 		result["output_path"] = _normalize_manifest_path(output_path)
 
 	result["errors"] = errors
+	result["errors_diagnostics"] = bindings
 	result["valid"] = errors.is_empty()
 	result["status"] = STATUS_READY if errors.is_empty() else STATUS_INVALID
 	return result
@@ -568,21 +584,54 @@ static func _packed_to_array(values: PackedStringArray) -> Array:
 static func _append_manifest_path_errors(
 	field_name: String,
 	path: String,
-	errors: Array[String]
+	errors: Array[String],
+	bindings: Dictionary
 ) -> void:
 	var normalized: String = _normalize_manifest_path(path)
 	if not (normalized.begins_with("res://") or normalized.begins_with("user://")):
-		errors.append("%s 必须使用 res:// 或 user:// 路径。" % field_name)
+		GFDiagnosticMessage.append_record(
+			errors,
+			bindings,
+			GFDiagnosticMessage.create(
+				"editor.template_generation_manifest.must_use_a_res_or_user_path",
+				"%s 必须使用 res:// 或 user:// 路径。",
+				[field_name]
+			)
+		)
 		return
 	var path_body: String = normalized.trim_prefix("res://").trim_prefix("user://")
 	if path_body.contains("://"):
-		errors.append("%s 包含不支持的嵌套路径协议。" % field_name)
+		GFDiagnosticMessage.append_record(
+			errors,
+			bindings,
+			GFDiagnosticMessage.create(
+				"editor.template_generation_manifest.contains_an_unsupported_nested_path_scheme",
+				"%s 包含不支持的嵌套路径协议。",
+				[field_name]
+			)
+		)
 		return
 	if path_body.contains(":\\") or path_body.contains(":/"):
-		errors.append("%s 不能使用本地绝对路径。" % field_name)
+		GFDiagnosticMessage.append_record(
+			errors,
+			bindings,
+			GFDiagnosticMessage.create(
+				"editor.template_generation_manifest.cannot_use_an_absolute_local_path",
+				"%s 不能使用本地绝对路径。",
+				[field_name]
+			)
+		)
 		return
 	if _path_has_parent_segment(path_body):
-		errors.append("%s 不能包含 .. 路径段。" % field_name)
+		GFDiagnosticMessage.append_record(
+			errors,
+			bindings,
+			GFDiagnosticMessage.create(
+				"editor.template_generation_manifest.cannot_contain_a_path_component",
+				"%s 不能包含 .. 路径段。",
+				[field_name]
+			)
+		)
 
 
 ## 修剪路径首尾空白并将反斜线统一替换为正斜线。
@@ -607,7 +656,7 @@ static func _path_has_parent_segment(path: String) -> bool:
 ## @api private
 static func _make_invalid_manifest(
 	status: StringName,
-	message: String,
+	message: Variant,
 	defaults: Dictionary = {}
 ) -> Dictionary:
 	var manifest: Dictionary = from_dictionary(defaults) if not defaults.is_empty() else make_manifest(
@@ -617,5 +666,6 @@ static func _make_invalid_manifest(
 	)
 	manifest["valid"] = false
 	manifest["status"] = status
-	manifest["errors"] = [message]
+	manifest["errors"] = [GFDiagnosticMessage.raw_text(message)]
+	manifest["errors_diagnostics"] = { "0": message } if GFDiagnosticMessage.is_record(message) else {}
 	return manifest

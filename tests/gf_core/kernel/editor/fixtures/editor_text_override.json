@@ -18,6 +18,10 @@
     "zh_CN": "不兼容的参数 %s",
     "fr": "Largeur %*d"
   },
+  "project.tools.character": {
+    "en": "Key %c",
+    "zh_CN": "按键 %c"
+  },
   "project.tools.greeting": {
     "en": "Selected: %s",
     "fr": "Sélection : %s"
@@ -30,6 +34,9 @@
   },
   "editor.common.list_separator": {
     "fr": " · "
+  },
+  "editor.settings.tooltip": {
+    "en": "%..s / %s"
   },
   "editor.common.cancel": {
     "en": "Dismiss"

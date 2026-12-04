@@ -2227,6 +2227,7 @@ func _recipe_apply_report_to_dict(
 			"skipped_count": skipped.size(),
 		},
 		{
+			"summary_subject_key": "capability.capability_recipe_editor_apply",
 			"include_subject": false,
 			"include_metadata": false,
 			"include_info_count": false,
@@ -2272,7 +2273,7 @@ static func _build_editor_capability_report(target: Node) -> Dictionary:
 		return _report_to_dict(
 			report,
 			{},
-			{ "include_subject": false }
+			{ "include_subject": false, "summary_subject_key": "capability.capability_inspector" }
 		)
 
 	var capabilities: Array[Node] = _get_capability_nodes(target)
@@ -2354,6 +2355,7 @@ static func _build_editor_capability_report(target: Node) -> Dictionary:
 			"capabilities": capability_records,
 		},
 		{
+			"summary_subject_key": "capability.capability_inspector",
 			"include_subject": false,
 			"include_metadata": false,
 			"include_info_count": false,
@@ -2470,13 +2472,11 @@ func _format_editor_report(report: Dictionary) -> String:
 	var lines: PackedStringArray = PackedStringArray()
 	_append_packed_string(
 		lines,
-		GFEditorText.report(
+		GFEditorText.report_field(
 			"capability",
-			GFVariantData.get_option_string(
-				report,
-				"summary",
-				GFEditorText.text("capability.capability_report")
-			)
+			report,
+			"summary",
+			GFEditorText.text("capability.capability_report")
 		)
 	)
 	_append_packed_string(
@@ -2553,13 +2553,10 @@ func _format_editor_report(report: Dictionary) -> String:
 				"severity",
 				"error"
 			)
-			var message: String = GFEditorText.report(
+			var message: String = GFEditorText.report_field(
 				"capability",
-				GFVariantData.get_option_string(
-					issue,
-					"message",
-					""
-				)
+				issue,
+				"message"
 			)
 			var key: String = GFVariantData.get_option_string(
 				issue,
@@ -2590,13 +2587,11 @@ func _format_editor_report(report: Dictionary) -> String:
 	_append_packed_string(lines, "")
 	_append_packed_string(
 		lines,
-		GFEditorText.text("capability.next_action") % GFEditorText.report(
+		GFEditorText.text("capability.next_action") % GFEditorText.report_field(
 			"capability",
-			GFVariantData.get_option_string(
-				report,
-				"next_action",
-				GFEditorText.text("capability.no_action_required")
-			)
+			report,
+			"next_action",
+			GFEditorText.text("capability.no_action_required")
 		)
 	)
 	return "\n".join(lines)

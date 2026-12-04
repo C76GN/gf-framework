@@ -1372,6 +1372,8 @@ func _make_rule_context(segments: Array) -> Dictionary:
 			context[key] = GFVariantData.duplicate_graph(_options[key])
 	if _options.has("table_name"):
 		context["table_name"] = _options["table_name"]
+	if GFVariantData.get_option_bool(_options, "include_rule_source"):
+		context["include_rule_source"] = true
 	var path_session_key: StringName = &"__gf_config_resource_path_validation_session"
 	if _options.has(path_session_key):
 		context[path_session_key] = _options[path_session_key]

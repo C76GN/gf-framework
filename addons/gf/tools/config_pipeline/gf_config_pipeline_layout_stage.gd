@@ -143,7 +143,7 @@ func decode_source(
 				"error_kind",
 				"reader_failed"
 			),
-			GFVariantData.get_option_string(read_result, "error"),
+			GFDiagnosticMessage.get_field(read_result, "error"),
 			source_path,
 			resolved_format,
 			GFVariantData.get_option_int(
@@ -215,7 +215,11 @@ func decode_source(
 		else:
 			return _make_layout_failure(
 				"unsupported_source_format",
-				"不支持的配置表来源格式：%s。" % String(resolved_format),
+				GFDiagnosticMessage.create(
+					"config_pipeline.unsupported_configuration_table_source_format",
+					"不支持的配置表来源格式：%s。",
+					[String(resolved_format)]
+				),
 				source_path,
 				resolved_format,
 				ERR_FILE_UNRECOGNIZED
@@ -298,7 +302,7 @@ func _make_budget_failure(source: GFConfigPipelineTableSource, budget: GFConfigW
 	var report: Dictionary = budget.get_report()
 	var result: Dictionary = _make_layout_failure(
 		GFVariantData.get_option_string(report, "error_kind"),
-		GFVariantData.get_option_string(report, "error"),
+		GFDiagnosticMessage.get_field(report, "error"),
 		source.source_path,
 		source.get_resolved_format(),
 		ERR_OUT_OF_MEMORY,
@@ -429,7 +433,7 @@ func _parse_xlsx_file(
 		if _close_zip_session(archive_session) != OK:
 			return _make_xlsx_parse_failure("XLSX bounded ZIP session cleanup failed.", path)
 		return _make_xlsx_parse_failure(
-			GFVariantData.get_option_string(shared_strings_result, "error"),
+			GFDiagnosticMessage.get_field(shared_strings_result, "error"),
 			path
 		)
 	var shared_strings: PackedStringArray = _get_packed_string_array_value(GFVariantData.get_option_value(shared_strings_result, "strings"))
@@ -442,7 +446,7 @@ func _parse_xlsx_file(
 		if _close_zip_session(archive_session) != OK:
 			return _make_xlsx_parse_failure("XLSX bounded ZIP session cleanup failed.", path)
 		return _make_xlsx_parse_failure(
-			GFVariantData.get_option_string(workbook_result, "error"),
+			GFDiagnosticMessage.get_field(workbook_result, "error"),
 			path
 		)
 	var workbook_sheets: Array[Dictionary] = _get_dictionary_array_value(GFVariantData.get_option_value(workbook_result, "sheets"))
@@ -567,7 +571,7 @@ func _decode_xlsx_sheets(
 		)
 		if not GFVariantData.get_option_bool(worksheet_result, "success"):
 			return _make_xlsx_parse_failure(
-				GFVariantData.get_option_string(worksheet_result, "error"),
+				GFDiagnosticMessage.get_field(worksheet_result, "error"),
 				source_path
 			)
 		var bytes: PackedByteArray = _get_packed_byte_array_value(worksheet_result.get("bytes"))
@@ -663,7 +667,7 @@ func _read_xlsx_shared_strings(
 		return _make_xlsx_shared_strings_result(
 			false,
 			result,
-			GFVariantData.get_option_string(read_result, "error")
+			GFDiagnosticMessage.get_field(read_result, "error")
 		)
 	var bytes: PackedByteArray = _get_packed_byte_array_value(GFVariantData.get_option_value(read_result, "bytes"))
 	if bytes.size() == 0:
@@ -811,11 +815,13 @@ func _read_xlsx_workbook_sheets(
 		max_entry_bytes
 	)
 	if not GFVariantData.get_option_bool(workbook_result, "success"):
-		return {
-			"success": false,
-			"sheets": [],
-			"error": GFVariantData.get_option_string(workbook_result, "error"),
-		}
+		var message_report: Dictionary = { "success": false, "sheets": [], }
+		GFDiagnosticMessage.set_field(
+			message_report,
+			"error",
+			GFDiagnosticMessage.get_field(workbook_result, "error")
+		)
+		return message_report
 	var workbook_bytes: PackedByteArray = _get_packed_byte_array_value(GFVariantData.get_option_value(workbook_result, "bytes"))
 	if workbook_bytes.size() == 0:
 		return {
@@ -826,11 +832,13 @@ func _read_xlsx_workbook_sheets(
 
 	var sheets_result: Dictionary = _parse_xlsx_workbook_sheet_entries(workbook_bytes, budget)
 	if not GFVariantData.get_option_bool(sheets_result, "success"):
-		return {
-			"success": false,
-			"sheets": [],
-			"error": GFVariantData.get_option_string(sheets_result, "error"),
-		}
+		var message_report: Dictionary = { "success": false, "sheets": [], }
+		GFDiagnosticMessage.set_field(
+			message_report,
+			"error",
+			GFDiagnosticMessage.get_field(sheets_result, "error")
+		)
+		return message_report
 	var sheets: Array[Dictionary] = _get_dictionary_array_value(GFVariantData.get_option_value(sheets_result, "sheets"))
 	var relationships_result: Dictionary = _zip_read_bytes(
 		archive_session,
@@ -839,21 +847,25 @@ func _read_xlsx_workbook_sheets(
 		max_entry_bytes
 	)
 	if not GFVariantData.get_option_bool(relationships_result, "success"):
-		return {
-			"success": false,
-			"sheets": [],
-			"error": GFVariantData.get_option_string(relationships_result, "error"),
-		}
+		var message_report: Dictionary = { "success": false, "sheets": [], }
+		GFDiagnosticMessage.set_field(
+			message_report,
+			"error",
+			GFDiagnosticMessage.get_field(relationships_result, "error")
+		)
+		return message_report
 	var parsed_relationships: Dictionary = _parse_xlsx_workbook_relationships(
 		_get_packed_byte_array_value(GFVariantData.get_option_value(relationships_result, "bytes")),
 		budget
 	)
 	if not GFVariantData.get_option_bool(parsed_relationships, "success"):
-		return {
-			"success": false,
-			"sheets": [],
-			"error": GFVariantData.get_option_string(parsed_relationships, "error"),
-		}
+		var message_report: Dictionary = { "success": false, "sheets": [], }
+		GFDiagnosticMessage.set_field(
+			message_report,
+			"error",
+			GFDiagnosticMessage.get_field(parsed_relationships, "error")
+		)
+		return message_report
 	var relationships: Dictionary = GFVariantData.get_option_dictionary(parsed_relationships, "relationships")
 	for sheet: Dictionary in sheets:
 		var relation_id: String = GFVariantData.get_option_string(sheet, "relation_id")
@@ -1210,7 +1222,7 @@ func _parse_xlsx_sheet(
 					)
 					if not GFVariantData.get_option_bool(cell_result, "success"):
 						return _make_xlsx_parse_failure(
-							GFVariantData.get_option_string(cell_result, "error"),
+							GFDiagnosticMessage.get_field(cell_result, "error"),
 							GFVariantData.get_option_string(options, "source"),
 							current_row_number,
 							column_index + 1
@@ -1557,7 +1569,7 @@ func _zip_read_bytes(
 			"bytes": PackedByteArray(),
 			"error": (
 				"XLSX entry read failed: %s (%s)"
-				% [path, GFVariantData.get_option_string(read_result, "error"),]
+				% [path, GFDiagnosticMessage.get_field(read_result, "error"),]
 			),
 		}
 	return {
@@ -1742,20 +1754,25 @@ func _get_xlsx_xml_structure_error(
 ## @api private
 ## [br]
 func _make_xlsx_parse_failure(
-	message: String,
+	message: Variant,
 	source: String,
 	line: int = 0,
 	column: int = 0
 ) -> Dictionary:
-	return {
+	var message_report: Dictionary = {
 		"success": false,
 		"data": null,
 		"row_locations": [],
-		"error": message,
 		"error_line": line,
 		"error_column": column,
 		"source": source,
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		message
+	)
+	return message_report
 
 
 ## 读取 XLSX 整数限制选项；缺少键时用默认值，存在时将值钳制到非负范围。
@@ -1860,13 +1877,13 @@ func _get_dictionary_array_value(value: Variant) -> Array[Dictionary]:
 ## [br]
 func _make_layout_failure(
 	error_kind: String,
-	message: String,
+	message: Variant,
 	source_path: String = "",
 	resolved_format: StringName = &"",
 	error_code: int = ERR_INVALID_DATA,
 	context: Dictionary = {}
 ) -> Dictionary:
-	return {
+	var message_report: Dictionary = {
 		"success": false,
 		"phase": "layout",
 		"data": null,
@@ -1877,8 +1894,13 @@ func _make_layout_failure(
 		"format": resolved_format,
 		"error_kind": error_kind,
 		"error_code": error_code,
-		"error": message,
 		"error_line": 0,
 		"error_column": 0,
 		"context": context.duplicate(true),
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		message
+	)
+	return message_report

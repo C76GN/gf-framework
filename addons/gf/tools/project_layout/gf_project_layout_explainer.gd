@@ -12,6 +12,25 @@ extends RefCounted
 ## [br]
 const _ANALYSIS_CONTRACT_SCRIPT = preload("res://addons/gf/tools/project_layout/gf_project_layout_analysis_contract.gd")
 
+## explanation 查询结果的闭合字段名集合。
+## [br]
+## @api private
+## [br]
+const _EXPLANATION_RESULT_FIELDS: Array[String] = [
+	"schema_version",
+	"kind",
+	"complete",
+	"finding_id",
+	"headline",
+	"observation",
+	"implication",
+	"next_steps",
+	"certainty",
+	"evidence",
+	"issues",
+	"effects",
+]
+
 ## explanation 接口接受的 validation 字段名集合。
 ## [br]
 ## @api private
@@ -45,6 +64,50 @@ const _MAX_FINDING_ID_LENGTH: int = 256
 
 # --- 框架内部方法 ---
 
+## 校验解释的闭合字段，并确认每条可选翻译记录与原文及步骤位置对应。
+## [br]
+## @api framework_internal
+## [br]
+## @layer tools/project_layout
+## [br]
+## @param report: 后台解释或面板接收的查询报告。
+## [br]
+## @schema report: Project Layout explanation with optional observation_diagnostic and next_steps_diagnostics.
+## [br]
+## @return 字段与绑定匹配时为 true。
+static func has_closed_fields(report: Dictionary) -> bool:
+	if not report.has_all(_EXPLANATION_RESULT_FIELDS):
+		return false
+	var expected: int = _EXPLANATION_RESULT_FIELDS.size()
+	if report.has("observation_diagnostic"):
+		expected += 1
+		if not GFDiagnosticMessage.get_field(report, "observation") is Dictionary:
+			return false
+	if report.has("next_steps_diagnostics"):
+		expected += 1
+		if not report["next_steps_diagnostics"] is Dictionary or not report["next_steps"] is Array:
+			return false
+		var bindings: Dictionary = report["next_steps_diagnostics"]
+		var steps: Array = report["next_steps"]
+		if bindings.size() > steps.size():
+			return false
+		for key: Variant in bindings:
+			if not key is String:
+				return false
+			var index: int = str(key).to_int()
+			if (
+				str(index) != key
+				or index < 0
+				or index >= steps.size()
+				or not GFDiagnosticMessage.is_record(bindings[key])
+			):
+				return false
+			var record: Dictionary = bindings[key]
+			if record["message"] != steps[index]:
+				return false
+	return report.size() == expected
+
+
 ## 解释一条已冻结 finding 的观察、影响与人工下一步。
 ## [br]
 ## @api framework_internal
@@ -59,7 +122,7 @@ const _MAX_FINDING_ID_LENGTH: int = 256
 ## [br]
 ## @return: 不访问文件系统的只读解释。
 ## [br]
-## @schema return: Dictionary，精确包含 schema_version、kind、complete、finding_id、headline、observation、implication、next_steps、certainty、evidence、issues 和 effects；effects 精确包含 writes_project=false。
+## @schema return: Dictionary，包含 schema_version、kind、complete、finding_id、headline、observation、implication、next_steps、certainty、evidence、issues 和 effects，可包含 observation_diagnostic 和按步骤下标索引的 next_steps_diagnostics；effects 精确包含 writes_project=false。
 func explain_finding(analysis: Dictionary, finding_id: String) -> Dictionary:
 	if finding_id.length() > _MAX_FINDING_ID_LENGTH:
 		return _make_resource_limited_result()
@@ -95,7 +158,7 @@ func explain_finding(analysis: Dictionary, finding_id: String) -> Dictionary:
 ## [br]
 ## @return: 不访问文件系统且不泄漏 validation index 的只读解释。
 ## [br]
-## @schema return: Dictionary，精确包含 schema_version、kind、complete、finding_id、headline、observation、implication、next_steps、certainty、evidence、issues 和 effects；effects 精确包含 writes_project=false。
+## @schema return: Dictionary，包含 schema_version、kind、complete、finding_id、headline、observation、implication、next_steps、certainty、evidence、issues 和 effects，可包含 observation_diagnostic 和按步骤下标索引的 next_steps_diagnostics；effects 精确包含 writes_project=false。
 func explain_validated_analysis(
 	analysis: Dictionary,
 	validation: Dictionary,
@@ -142,12 +205,20 @@ func explain_validated_analysis(
 	)
 	var path: String = _get_string(finding, "path")
 	result["headline"] = _make_headline(finding, path)
-	result["observation"] = _get_string(finding, "message")
+	GFDiagnosticMessage.set_field(
+		result,
+		"observation",
+		GFDiagnosticMessage.get_field(finding, "message")
+	)
 	result["implication"] = _make_implication(
 		severity,
 		_get_bool(analysis, "input_complete")
 	)
-	result["next_steps"] = _make_next_steps(severity, path)
+	result["next_steps"] = _make_next_steps(
+		severity,
+		path,
+		result
+	)
 	result["certainty"] = _get_string(
 		finding,
 		"confidence",
@@ -279,10 +350,20 @@ func _make_implication(severity: String, input_complete: bool) -> String:
 ## 始终建议核对证据与 profile 范围，按路径补充消费者检查，并按严重程度区分先做只读计划或记录例外。
 ## [br]
 ## @api private
-func _make_next_steps(severity: String, path: String) -> Array[String]:
+func _make_next_steps(
+	severity: String,
+	path: String,
+	explanation: Dictionary
+) -> Array[String]:
 	var result: Array[String] = ["核对观察证据与所选 profile 是否属于同一项目范围。"]
 	if not path.is_empty():
-		result.append("检查路径 %s 的真实消费者、生成来源和发布范围。" % path)
+		var step: Dictionary = GFDiagnosticMessage.create(
+			"project_layout.check_which_code_uses_how_the_path_is",
+			"检查路径 %s 的真实消费者、生成来源和发布范围。",
+			[path]
+		)
+		explanation["next_steps_diagnostics"] = { str(result.size()): step }
+		result.append(str(step["message"]))
 	if severity == "error":
 		result.append("在修改 profile 或项目结构前，先生成只读影响分析与计划。")
 	else:

@@ -85,24 +85,9 @@
     "en": "GFAudioBank Import",
     "zh_CN": "导入 GFAudioBank"
   },
-  "standard_audio.has_error_s_and_warning_s": {
-    "en": "%s has %d error(s) and %d warning(s).",
-    "zh_CN": "%s 有 %d 个错误和 %d 个警告。",
-    "source": "%s has %d error(s) and %d warning(s)."
-  },
-  "standard_audio.has_warning_s": {
-    "en": "%s has %d warning(s).",
-    "zh_CN": "%s 有 %d 个警告。",
-    "source": "%s has %d warning(s)."
-  },
   "standard_audio.include_addons": {
     "en": "Include addons",
     "zh_CN": "含 addons"
-  },
-  "standard_audio.is_healthy": {
-    "en": "%s is healthy.",
-    "zh_CN": "%s 校验通过。",
-    "source": "%s is healthy."
   },
   "standard_audio.no_action_required": {
     "en": "No action required.",

@@ -109,7 +109,11 @@ func read_source(source: GFConfigPipelineTableSource, options: Dictionary = {}) 
 			source_path,
 			"unsupported_source_format",
 			ERR_FILE_UNRECOGNIZED,
-			"不支持的配置表来源格式：%s。" % String(resolved_format),
+			GFDiagnosticMessage.create(
+				"config_pipeline.unsupported_configuration_table_source_format",
+				"不支持的配置表来源格式：%s。",
+				[String(resolved_format)]
+			),
 			resolved_format,
 			{
 				"supported_formats": [
@@ -129,7 +133,11 @@ func read_source(source: GFConfigPipelineTableSource, options: Dictionary = {}) 
 			source_path,
 			"source_read_failed",
 			open_error,
-			"读取配置表来源失败：%s。" % error_string(open_error),
+			GFDiagnosticMessage.create(
+				"config_pipeline.could_not_read_the_configuration_table_source",
+				"读取配置表来源失败：%s。",
+				[error_string(open_error)]
+			),
 			resolved_format,
 			{ "error_code": open_error }
 		)
@@ -152,12 +160,15 @@ func read_source(source: GFConfigPipelineTableSource, options: Dictionary = {}) 
 			source_path,
 			"source_budget_exceeded",
 			ERR_OUT_OF_MEMORY,
-			"配置表来源超过 %s：%d > %d。"
-			% [
-				budget_key,
-				source_size,
-				source_budget,
-			],
+			GFDiagnosticMessage.create(
+				"config_pipeline.the_configuration_table_source_exceeds",
+				"配置表来源超过 %s：%d > %d。",
+				[
+					budget_key,
+					source_size,
+					source_budget,
+				]
+			),
 			resolved_format,
 			{
 				"actual_value": source_size,
@@ -272,7 +283,7 @@ func _make_budget_failure(source: GFConfigPipelineTableSource, budget: GFConfigW
 		source.source_path if source != null else "",
 		error_kind,
 		error_code,
-		GFVariantData.get_option_string(report, "error"),
+		GFDiagnosticMessage.get_field(report, "error"),
 		source.get_resolved_format() if source != null else &"",
 		{ "budget_report": report }
 	)
@@ -365,14 +376,14 @@ func _make_failure(
 	source_path: String,
 	error_kind: String,
 	error_code: Error,
-	message: String,
+	message: Variant,
 	resolved_format: StringName = &"",
 	context: Dictionary = {}
 ) -> Dictionary:
 	var failure_context: Dictionary = context.duplicate(true)
 	failure_context["table_name"] = table_name
 	failure_context["source"] = source_path
-	return {
+	var message_report: Dictionary = {
 		"success": false,
 		"phase": "reader",
 		"source_path": source_path,
@@ -383,6 +394,11 @@ func _make_failure(
 		"source_receipt": {},
 		"error_code": error_code,
 		"error_kind": error_kind,
-		"error": message,
 		"context": failure_context,
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		message
+	)
+	return message_report

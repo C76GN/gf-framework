@@ -6,6 +6,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 资源动作与实际打开操作共享的只读根类型查询。
+## [br]
+## @api private
+const _RESOURCE_IDENTITY = preload("res://addons/gf/kernel/editor/workspace/gf_resource_script_identity.gd")
+
 ## 当前项目的个人工具使用记录。
 ## [br]
 ## @api private
@@ -183,10 +188,6 @@ func get_tool_map() -> Array[Dictionary]:
 ## [br]
 ## @schema return: Dictionary；包含 ok: bool 和 message: String，可含 error_code、status、action_id、replaced、metadata。同代接收报告保存在 receiver_report，原注册表状态为 registry_status；文本 status 和 message/reason/status 原因可提升，执行字段仍由注册表决定。扩展选择导航的 status 为 selection_required。
 func request_workspace_task(source_id: String) -> Dictionary:
-	if not _tasks.has(source_id) and source_id.ends_with(":open"):
-		var renamed: String = source_id.trim_suffix(":open") + ".open"
-		if _get_record(renamed).get("legacy_source_id") == source_id:
-			source_id = renamed
 	if not _tasks.has(source_id):
 		return _failure(GFEditorText.text("editor.workspace_task_host.this_task_does_not_exist_or_has_been"))
 	var record: Dictionary = _get_record(source_id)
@@ -590,7 +591,7 @@ func _resource_reason(record: Dictionary, paths: PackedStringArray) -> String:
 		if type_name.is_empty():
 			return GFEditorText.text("editor.workspace_task_host.the_selected_resource_types_do_not_support_this")
 		var classes: Array = record.get("resource_classes", [])
-		if not classes.is_empty() and not _matches_resource_class(
+		if not classes.is_empty() and not _RESOURCE_IDENTITY.matches(
 			path,
 			indexed_type,
 			classes
@@ -604,44 +605,6 @@ func _resource_reason(record: Dictionary, paths: PackedStringArray) -> String:
 		if not accepted:
 			return GFEditorText.text("editor.workspace_task_host.the_selected_resource_types_do_not_support_this")
 	return ""
-
-
-## 首选编辑器索引；文本资源仅查看有界的声明行，不实例化资源或脚本。
-## [br]
-## @api private
-func _matches_resource_class(
-	path: String,
-	indexed_type: String,
-	classes: Array
-) -> bool:
-	var name: String = indexed_type
-	if ClassDB.class_exists(name) and path.get_extension().to_lower() == "tres":
-		var file: FileAccess = FileAccess.open(path, FileAccess.READ)
-		if file != null:
-			var prefix: PackedByteArray = file.get_buffer(
-				mini(
-					4096,
-					file.get_length()
-				)
-			)
-			var newline: int = prefix.find(10)
-			if newline < 0:
-				return false
-			var header: String = prefix.slice(0, newline).get_string_from_utf8().trim_prefix("\uFEFF")
-			var marker: String = " script_class=\""
-			var position: int = header.find(marker)
-			if header.begins_with("[gd_resource ") and position >= 0:
-				name = header.substr(position + marker.length()).get_slice("\"", 0)
-	var hierarchy: Dictionary = {}
-	for entry: Dictionary in ProjectSettings.get_global_class_list():
-		hierarchy[entry["class"]] = entry["base"]
-	while not name.is_empty():
-		if name in classes:
-			return true
-		var base: String = str(hierarchy.get(name, ""))
-		var _removed: bool = hierarchy.erase(name)
-		name = base
-	return false
 
 
 ## 只读取编辑器已有文件系统索引；类型查询不能加载所选资源或执行项目脚本。

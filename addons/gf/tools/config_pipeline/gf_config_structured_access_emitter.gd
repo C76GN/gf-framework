@@ -51,7 +51,8 @@ func prepare(records: Array[Dictionary], options: Dictionary) -> Dictionary:
 	_nodes.clear()
 	_by_description.clear()
 	_used_names = { _BASE_CLASS: true }
-	var issues: PackedStringArray = PackedStringArray()
+	var issues: Array[String] = []
+	var bindings: Dictionary = {}
 	var compiler: GFConfigTypeCompiler = GFConfigTypeCompiler.new(options)
 	var pending: Array[Dictionary] = []
 	for record: Dictionary in records:
@@ -70,7 +71,7 @@ func prepare(records: Array[Dictionary], options: Dictionary) -> Dictionary:
 				or not source_column is GFConfigTableColumn
 				or not definition is GFConfigTypeDefinition
 			):
-				var _admission_issue: bool = issues.append("结构化访问器仅接纳正式 Schema/Column/TypeDefinition Resource，不接受描述字典。")
+				issues.append("结构化访问器仅接纳正式 Schema/Column/TypeDefinition Resource，不接受描述字典。")
 				continue
 			var column: GFConfigTableColumn = source_column
 			var field: Dictionary = compiler.compile_column(column)
@@ -84,9 +85,21 @@ func prepare(records: Array[Dictionary], options: Dictionary) -> Dictionary:
 	compiler.validate_defaults()
 	var report: Dictionary = compiler.get_report()
 	if not GFVariantData.get_option_bool(report, "ok"):
-		var _compile_issue: bool = issues.append("结构化访问器类型编译失败：%s" % str(report.get("issues", [])))
+		GFDiagnosticMessage.append_record(
+			issues,
+			bindings,
+			GFDiagnosticMessage.create(
+				"config_pipeline.could_not_compile_the_structured_accessor_type",
+				"结构化访问器类型编译失败：%s",
+				[str(report.get("issues", []))]
+			)
+		)
 	if not issues.is_empty():
-		return { "ok": false, "issues": issues }
+		return {
+			"ok": false,
+			"issues_diagnostics": bindings,
+			"issues": PackedStringArray(issues),
+		}
 	for entry: Dictionary in pending:
 		var field: Dictionary = entry["field"]
 		var compiled_type: Dictionary = field["type"]
@@ -95,7 +108,7 @@ func prepare(records: Array[Dictionary], options: Dictionary) -> Dictionary:
 			compiler.get_report(),
 			"ok"
 		):
-			var _budget_issue: bool = issues.append("结构化访问器描述不完整或超出预算。")
+			issues.append("结构化访问器描述不完整或超出预算。")
 			break
 		var node: Dictionary = _plan_type(description)
 		var record: Dictionary = entry["record"]
@@ -107,11 +120,31 @@ func prepare(records: Array[Dictionary], options: Dictionary) -> Dictionary:
 				found = true
 				break
 		if not found:
-			var _missing_issue: bool = issues.append("结构化字段未能生成 getter：%s" % str(entry["field_name"]))
+			GFDiagnosticMessage.append_record(
+				issues,
+				bindings,
+				GFDiagnosticMessage.create(
+					"config_pipeline.could_not_generate_a_getter_for_the_structured",
+					"结构化字段未能生成 getter：%s",
+					[str(entry["field_name"])]
+				)
+			)
 	report = compiler.get_report()
 	if not GFVariantData.get_option_bool(report, "ok"):
-		var _description_issue: bool = issues.append("结构化访问器描述预算失败：%s" % str(report.get("issues", [])))
-	return { "ok": issues.is_empty(), "issues": issues }
+		GFDiagnosticMessage.append_record(
+			issues,
+			bindings,
+			GFDiagnosticMessage.create(
+				"config_pipeline.the_structured_accessor_description_exceeds_its_budget",
+				"结构化访问器描述预算失败：%s",
+				[str(report.get("issues", []))]
+			)
+		)
+	return {
+		"ok": issues.is_empty(),
+		"issues_diagnostics": bindings,
+		"issues": PackedStringArray(issues),
+	}
 
 
 ## 按依赖顺序输出包装类；调用者先输出共用记录基类。

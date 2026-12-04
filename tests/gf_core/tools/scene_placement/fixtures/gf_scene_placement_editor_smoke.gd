@@ -100,6 +100,25 @@ func _startup() -> void:
 		):
 			return
 	_results["native_private_directories_verified"] = true
+	var settings: EditorSettings = EditorInterface.get_editor_settings()
+	var captions: Dictionary[String, String] = { "zh_CN": "新建共享目录", "en": "New shared catalog" }
+	for locale: String in ["zh_CN", "en"]:
+		settings.set_setting("gf/editor/language", locale)
+		GFEditorText.reload_catalogs()
+		var localized: _ASSET_WORKBENCH_SCRIPT = _ASSET_WORKBENCH_SCRIPT.new()
+		var create: Button = localized.find_child(
+			"NewSharedCatalog",
+			true,
+			false
+		) as Button
+		var matches: bool = create != null and create.text == captions[locale]
+		localized.free()
+		if not _require(
+			matches,
+			"Incorrect NewSharedCatalog caption for " + locale
+		):
+			return
+	_results["asset_browser_locales"] = captions.keys()
 	for candidate: Node in get_tree().root.find_children(
 		"*",
 		"EditorPlugin",
@@ -279,7 +298,7 @@ func _check_asset_workbench() -> void:
 		"Cannot create the isolated test-owned Catalog output directory."
 	):
 		return
-	if not _press_browser_button("asset_browser.new_shared_catalog"):
+	if not _press_browser_button("NewSharedCatalog"):
 		return
 	var dialog: EditorFileDialog = null
 	for child: Node in _asset_workbench.get_children():
@@ -347,7 +366,7 @@ func _check_asset_workbench() -> void:
 		"Seeding the live shared Catalog must mark its actual editor draft dirty."
 	):
 		return
-	if not _press_browser_button("asset_browser.save_shared_catalog"):
+	if not _press_browser_button("SaveSharedCatalog"):
 		return
 	var saved_seed: Resource = ResourceLoader.load(
 		"res://tests/gf_core/generated_asset_browser/shared.tres",
@@ -403,7 +422,7 @@ func _check_asset_workbench() -> void:
 		"Freshly loaded Catalog and Entry instance methods must execute in the editor."
 	):
 		return
-	if not _press_browser_button("asset_browser.open_shared_catalog"):
+	if not _press_browser_button("OpenSharedCatalog"):
 		return
 	if not _require(
 		dialog.visible and dialog.file_mode == EditorFileDialog.FILE_MODE_OPEN_FILE,
@@ -455,14 +474,14 @@ func _check_asset_workbench() -> void:
 		return
 	var tags: LineEdit = tags_value
 	tags.text = "smoke, scene"
-	if not _press_browser_button("asset_browser.apply_to_selection"):
+	if not _press_browser_button("ApplySharedFields"):
 		return
 	if not _require(
 		_asset_workbench.has_unsaved_workspace_changes(),
 		"Unsaved shared Catalog edits must request Workspace retention."
 	):
 		return
-	if not _press_browser_button("asset_browser.save_shared_catalog"):
+	if not _press_browser_button("SaveSharedCatalog"):
 		return
 	if not _require(
 		not _asset_workbench.has_unsaved_workspace_changes(),
@@ -511,7 +530,7 @@ func _check_asset_workbench() -> void:
 		catalog_history != _history,
 		"Shared Catalog edits entered the current scene history."
 	)
-	if not _press_browser_button("asset_browser.refresh"):
+	if not _press_browser_button("RefreshAssets"):
 		return
 	var _catalog_undone: bool = catalog_history.undo()
 	_record_asset_lifecycle(
@@ -592,7 +611,7 @@ func _check_asset_workbench() -> void:
 		await get_tree().process_frame
 	if _finished:
 		return
-	if not _select_browser_path(grid, _BROWSER_MATERIAL) or not _press_browser_button("asset_browser.edit_in_table"):
+	if not _select_browser_path(grid, _BROWSER_MATERIAL) or not _press_browser_button("EditInTable"):
 		return
 	var table: GFResourceTableEditor = null
 	for candidate: Node in _asset_workbench.find_children(
@@ -622,7 +641,7 @@ func _check_asset_workbench() -> void:
 		"The selected source resource did not accept an undoable table edit."
 	):
 		return
-	if not _press_browser_button("asset_browser.save_source_resources_in_the_table"):
+	if not _press_browser_button("SaveSourceResources"):
 		return
 	var saved_material: Resource = ResourceLoader.load(
 		_BROWSER_MATERIAL,
@@ -654,13 +673,13 @@ func _check_asset_workbench() -> void:
 		"The revoke case requires an unsaved source edit."
 	):
 		return
-	if not _press_browser_button("asset_browser.new_shared_catalog"):
+	if not _press_browser_button("NewSharedCatalog"):
 		return
 	dialog.hide()
 	var catalog_digest: String = FileAccess.get_sha256("res://tests/gf_core/generated_asset_browser/reopened.tres")
 	_results["asset_browser_project_source_catalog_table_and_receiver"] = true
 	_asset_workbench.set_editor_context(null)
-	if not _press_browser_button("asset_browser.save_source_resources_in_the_table"):
+	if not _press_browser_button("SaveSourceResources"):
 		return
 	var after_revoke_value: Resource = ResourceLoader.load(
 		_BROWSER_MATERIAL,
@@ -686,7 +705,7 @@ func _check_asset_workbench() -> void:
 		),
 		"A late Catalog callback revived a revoked asset page."
 	)
-	if not _press_browser_button("asset_browser.save_shared_catalog"):
+	if not _press_browser_button("SaveSharedCatalog"):
 		return
 	_record_asset_lifecycle(
 		FileAccess.get_sha256("res://tests/gf_core/generated_asset_browser/reopened.tres") == catalog_digest,
@@ -775,23 +794,19 @@ func _record_asset_lifecycle(condition: bool, failure: String) -> void:
 		var _appended: bool = _asset_lifecycle_failures.append(failure)
 
 
-func _press_browser_button(text_key: String) -> bool:
-	var caption: String = GFEditorText.text(text_key)
-	for candidate: Node in _asset_workbench.find_children(
-		"*",
-		"Button",
+func _press_browser_button(node_name: String) -> bool:
+	var button: Button = _asset_workbench.find_child(
+		node_name,
 		true,
 		false
+	) as Button
+	if not _require(
+		button != null,
+		"Asset Browser action is missing: " + node_name
 	):
-		if candidate is Button:
-			var button: Button = candidate
-			if button.text == caption:
-				button.pressed.emit()
-				return true
-	return _require(
-		false,
-		"Asset Browser action is missing: " + caption
-	)
+		return false
+	button.pressed.emit()
+	return true
 
 
 func _run_native_operation_cases() -> void:

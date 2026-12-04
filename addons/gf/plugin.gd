@@ -205,7 +205,7 @@ var _editor_contribution_records: Dictionary = {}
 ## 随包词表本次安装的读取、归属与冲突问题，随同其他注册结果返回给扩展管理器。
 ## [br]
 ## @api private
-var _text_catalog_issues: Array[String] = []
+var _text_catalog_issues: Array[Dictionary] = []
 
 ## 标准库编辑器贡献刷新报告。
 ## [br]
@@ -364,8 +364,8 @@ func _capture_extension_settings() -> Dictionary:
 ## 合并发现与实际注册失败；延迟创建的工具页面不属于本次安装成功保证。
 ## [br]
 ## @api private
-func _collect_editor_apply_issues() -> Array[String]:
-	var issues: Array[String] = _GF_PLUGIN_APPLY_REPORT_SCRIPT.collect_discovery_issues([_standard_editor_contribution_report, _builtin_tool_editor_contribution_report])
+func _collect_editor_apply_issues() -> Array[Dictionary]:
+	var issues: Array[Dictionary] = _GF_PLUGIN_APPLY_REPORT_SCRIPT.collect_discovery_issues([_standard_editor_contribution_report, _builtin_tool_editor_contribution_report])
 	issues.append_array(_text_catalog_issues)
 	var selection_report: Dictionary = GFExtensionSettingsBase.get_extension_selection_report()
 	if (
@@ -380,7 +380,7 @@ func _collect_editor_apply_issues() -> Array[String]:
 			false
 		)
 	):
-		issues.append("extension_selection_incomplete")
+		issues.append(GFDiagnosticMessage.create("editor.apply.extension_selection_incomplete", "extension_selection_incomplete"))
 	for helper: RefCounted in [
 		_actions,
 		_inspector_tools,
@@ -389,10 +389,10 @@ func _collect_editor_apply_issues() -> Array[String]:
 		_gltf_document_tools,
 	]:
 		if helper == null:
-			issues.append("registration_helper_unavailable")
+			issues.append(GFDiagnosticMessage.create("editor.apply.registration_helper_unavailable", "registration_helper_unavailable"))
 			continue
 		var helper_issues: Variant = helper.call("get_setup_issues")
-		for issue: String in _GF_VARIANT_ACCESS_SCRIPT.as_array(helper_issues):
+		for issue: Dictionary in _GF_VARIANT_ACCESS_SCRIPT.as_array(helper_issues):
 			issues.append(issue)
 	return issues
 

@@ -17,6 +17,7 @@ GF 编辑器文案目录。控件按稳定键读取当前作者语言下的译�
 |---|---|---|
 | 方法 | [`text`](#member-gfeditortext-methods-text) | `static func text(key: String, locale: String = "") -> String:` |
 | 方法 | [`get_language`](#member-gfeditortext-methods-get_language) | `static func get_language() -> String:` |
+| 方法 | [`present_diagnostic`](#member-gfeditortext-methods-present_diagnostic) | `static func present_diagnostic(diagnostic: Dictionary, locale: String = "") -> String:` |
 
 ## 方法
 
@@ -56,3 +57,29 @@ static func get_language() -> String:
 返回这次编辑会话使用的语言。项目的游戏语言由 Godot 独立管理。
 
 返回：规范化后的编辑器语言标识。
+
+<a id="member-gfeditortext-methods-present_diagnostic"></a>
+
+### `present_diagnostic`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+static func present_diagnostic(diagnostic: Dictionary, locale: String = "") -> String:
+```
+
+按诊断标识选择译文，并按顺序放入生成者记录的参数。未知标识使用记录中的原文。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `diagnostic` | GFDiagnosticMessage.create() 生成的记录，可来自同一操作的 JSON 报告。 |
+| `locale` | 指定语言，留空使用编辑器偏好。 |
+
+返回：保留路径、名称和数值参数的显示消息。
+
+结构：
+
+- `diagnostic`: Dictionary with id:String, arguments:Array and message:String. Only explicit nested records are translated.

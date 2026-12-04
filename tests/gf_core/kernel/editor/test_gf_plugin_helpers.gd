@@ -1416,7 +1416,7 @@ func test_builtin_tool_contribution_catalog_rejects_present_manifest_package_mis
 
 	var report: Dictionary = GF_EDITOR_CONTRIBUTION_CATALOG_SCRIPT.load_catalog_report(catalog_path)
 	var apply_report: GF_PLUGIN_APPLY_REPORT_SCRIPT = GF_PLUGIN_APPLY_REPORT_SCRIPT.new()
-	var issues: Array[String] = GF_PLUGIN_APPLY_REPORT_SCRIPT.collect_discovery_issues([report])
+	var issues: Array[Dictionary] = GF_PLUGIN_APPLY_REPORT_SCRIPT.collect_discovery_issues([report])
 	apply_report.request(1, {})
 	apply_report.complete(
 		1,

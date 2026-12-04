@@ -25,16 +25,6 @@
     "en": "GF State Tools",
     "zh_CN": "GF 状态工具"
   },
-  "standard_node.has_error_s_and_warning_s": {
-    "en": "%s has %d error(s) and %d warning(s).",
-    "zh_CN": "%s 有 %d 个错误和 %d 个警告。",
-    "source": "%s has %d error(s) and %d warning(s)."
-  },
-  "standard_node.has_warning_s": {
-    "en": "%s has %d warning(s).",
-    "zh_CN": "%s 有 %d 个警告。",
-    "source": "%s has %d warning(s)."
-  },
   "standard_node.initial_state": {
     "en": "Initial State",
     "zh_CN": "初始状态"
@@ -43,11 +33,6 @@
     "en": "Initial state does not exist in this state group.",
     "zh_CN": "此状态组中不存在所指定的初始状态。",
     "source": "Initial state does not exist in this state group."
-  },
-  "standard_node.is_healthy": {
-    "en": "%s is healthy.",
-    "zh_CN": "%s 校验通过。",
-    "source": "%s is healthy."
   },
   "standard_node.locate": {
     "en": "Locate",

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFValidationReportDictionary" path="addons/gf/standard/foundation/validation/gf_validation_report_dictionary.gd" module="standard" extends="RefCounted" classDigest="96ccbe3e55c5f15422fcc2f5089a55dfee4deb405ce4199e2c12cd79003b9bd0">
+<class name="GFValidationReportDictionary" path="addons/gf/standard/foundation/validation/gf_validation_report_dictionary.gd" module="standard" extends="RefCounted" classDigest="9fa871160e74697694ebf401aa81dea7ffaacd3d58999fa8c99e61ea4847ecbb">
 	<description>GFValidationReportDictionary: 通用校验报告字典辅助。
 提供字典报告的追加、归一化、统计和严重级别提升工具，便于字典式报告
 接入 `GFValidationIssue` / `GFValidationReport` 使用的标准字段。</description>
@@ -36,7 +36,7 @@
 			</tags>
 		</member>
 		<member kind="method" name="append_issue">
-			<signature>static func append_issue( report: Dictionary, severity: Variant, kind: StringName, message: String, fields: Dictionary = {} ) -&gt; Dictionary:</signature>
+			<signature>static func append_issue( report: Dictionary, severity: Variant, kind: StringName, message: Variant, fields: Dictionary = {} ) -&gt; Dictionary:</signature>
 			<description>向字典报告追加问题。</description>
 			<tags>
 				<tag name="api">public</tag>
@@ -48,6 +48,7 @@
 				<tag name="return">追加的问题字典。</tag>
 				<tag name="schema">report: Dictionary report payload mutated in place.</tag>
 				<tag name="schema">severity: Variant accepting GFValidationIssue.Severity, int, String, or StringName.</tag>
+				<tag name="schema">message: String or GFDiagnosticMessage record.</tag>
 				<tag name="schema">fields: Dictionary additional issue fields.</tag>
 				<tag name="schema">return: Dictionary appended issue payload.</tag>
 			</tags>
@@ -95,7 +96,7 @@
 				<tag name="api">public</tag>
 				<tag name="param">report: 目标报告字典。</tag>
 				<tag name="param">subject: 摘要主题；为空时使用 report.subject 或 Validation report。</tag>
-				<tag name="param">options: 可选控制，支持 next_actions、fallback_action、no_action、include_info_count、warnings_as_errors、promote_warning_kinds。</tag>
+				<tag name="param">options: 可选控制，支持 summary_subject_key、next_actions、fallback_action、no_action、include_info_count、warnings_as_errors、promote_warning_kinds。</tag>
 				<tag name="return">同一个报告字典。</tag>
 				<tag name="schema">report: Dictionary report payload mutated in place.</tag>
 				<tag name="schema">options: Dictionary controlling report finalization.</tag>

@@ -169,7 +169,11 @@ func _validate_value(
 				"existing resource path"
 			),
 			"resource_path_missing",
-			"资源路径不存在：%s。" % path
+			GFDiagnosticMessage.create(
+				"config_pipeline.the_resource_path_does_not_exist",
+				"资源路径不存在：%s。",
+				[path]
+			)
 		)
 
 

@@ -249,15 +249,17 @@ func _format_generation_report(report: Dictionary, output_dir: String) -> String
 			% [
 				GFVariantData.get_option_string(issue, "kind"),
 				location,
-				GFEditorText.report(
+				GFEditorText.report_field(
 					"network",
-					GFVariantData.get_option_string(issue, "message")
+					issue,
+					"message"
 				),
 			]
 		)
-	var next_action: String = GFEditorText.report(
+	var next_action: String = GFEditorText.report_field(
 		"network",
-		GFVariantData.get_option_string(report, "next_action")
+		report,
+		"next_action"
 	)
 	if not next_action.is_empty():
 		var _action_appended: bool = lines.append(GFEditorText.text("network.next") % next_action)
@@ -303,9 +305,10 @@ func _audit_contracts() -> void:
 			% [
 				GFVariantData.get_option_string(issue, "kind"),
 				location,
-				GFEditorText.report(
+				GFEditorText.report_field(
 					"network",
-					GFVariantData.get_option_string(issue, "message")
+					issue,
+					"message"
 				),
 			]
 		)

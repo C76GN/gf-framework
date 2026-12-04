@@ -1664,6 +1664,22 @@
     "zh_CN": "未知工具选项：%s。",
     "source": "未知工具选项：%s。"
   },
+  "editor.validation.subject": {
+    "en": "Validation report",
+    "zh_CN": "校验报告"
+  },
+  "editor.validation.summary_errors": {
+    "en": "%s has %d error(s) and %d warning(s).",
+    "zh_CN": "%s 有 %d 个错误和 %d 个警告。"
+  },
+  "editor.validation.summary_healthy": {
+    "en": "%s is healthy.",
+    "zh_CN": "%s 校验通过。"
+  },
+  "editor.validation.summary_warnings": {
+    "en": "%s has %d warning(s).",
+    "zh_CN": "%s 有 %d 个警告。"
+  },
   "editor.value_field.current_value_no_longer_listed": {
     "en": "Current value %s (no longer listed)",
     "zh_CN": "当前值 %s（已不在选项中）"
@@ -1920,6 +1936,10 @@
     "en": " (enable to use)",
     "zh_CN": "（需要启用）"
   },
+  "editor.workspace_home.favorite_limit": {
+    "en": "You can save up to 32 favorites. Remove one to add another.",
+    "zh_CN": "最多可收藏 32 个入口。请先移除一个收藏。"
+  },
   "editor.workspace_home.favorites": {
     "en": "Favorites",
     "zh_CN": "收藏"
@@ -1935,6 +1955,10 @@
   "editor.workspace_home.recently_used": {
     "en": "Recently used",
     "zh_CN": "最近使用"
+  },
+  "editor.workspace_home.remove_unavailable_favorite": {
+    "en": "Remove unavailable favorite: %s",
+    "zh_CN": "移除当前不可用的收藏：%s"
   },
   "editor.workspace_home.search_tasks_tools_or_keywords_ctrl_k": {
     "en": "Search tasks, tools or keywords (Ctrl+K)",
