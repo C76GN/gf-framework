@@ -2,7 +2,7 @@
 extends EditorPlugin
 
 const _DOCK = preload("res://addons/gf/tools/ui_review/editor/gf_ui_review_dock.gd")
-const _SCENE = preload("res://tests/gf_core/tools/scene_placement/fixtures/review_colors.tscn")
+const _SCENE: PackedScene = preload("res://tests/gf_core/tools/scene_placement/fixtures/review_colors.tscn")
 var _dock: _DOCK
 
 

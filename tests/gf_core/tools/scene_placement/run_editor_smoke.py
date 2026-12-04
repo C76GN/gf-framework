@@ -98,8 +98,10 @@ def write_project(project: Path, enabled: bool, *, review_capture: bool = False)
 	) if enabled else ""
 	if review_capture:
 		plugins = '"res://addons/ui_review_capture_smoke/plugin.cfg"'
+	display = '[display]\nwindow/vsync/vsync_mode=0\n\n' if review_capture else ''
 	(project / "project.godot").write_text(
 		'config_version=5\n\n[application]\nconfig/name="GF Scene Placement Smoke"\n\n'
+		f'{display}'
 		'[rendering]\nrenderer/rendering_method="gl_compatibility"\n\n'
 		f"[editor_plugins]\nenabled=PackedStringArray({plugins})\n",
 		encoding="utf-8", newline="\n",
@@ -134,6 +136,8 @@ def run_phase(name: str, command: list[str], project: Path, environment: dict[st
 		issues.append("Godot reported a script error or reload warning.")
 	if any(token in combined for token in ("ERROR:", "WARNING:", FAILURE)):
 		issues.append("Godot reported an error, lifecycle warning, or failed assertion.")
+		messages = dict.fromkeys(line.strip() for line in combined.splitlines() if "ERROR:" in line or "WARNING:" in line)
+		issues.extend(message[:1000] for message in list(messages)[:4])
 	# CI 可能只保留这个报告。保留首个失败断言即可定位问题，无需复制完整日志。
 	failed_assertion = next((line for line in combined.splitlines() if line.startswith(FAILURE + " ")), "")
 	if failed_assertion:

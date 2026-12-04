@@ -126,17 +126,17 @@ static func parse_dictionary(
 		errors.append("tool contribution extension_id must be a string")
 	else:
 		var raw_extension_id_text: String = raw_extension_id
-		var extension_id: String = raw_extension_id_text.strip_edges()
-		if extension_id.is_empty():
+		var declared_id: String = raw_extension_id_text.strip_edges()
+		if declared_id.is_empty():
 			errors.append("tool contribution extension_id must not be empty")
 		else:
-			var id_error: String = _GF_EXTENSION_ID_VALIDATOR_SCRIPT.get_extension_id_validation_error(extension_id, "tool contribution extension_id")
+			var id_error: String = _GF_EXTENSION_ID_VALIDATOR_SCRIPT.get_extension_id_validation_error(declared_id, "tool contribution extension_id")
 			if not id_error.is_empty():
 				errors.append(id_error)
-			elif not expected_extension_id.is_empty() and extension_id != expected_extension_id:
+			elif not expected_extension_id.is_empty() and declared_id != expected_extension_id:
 				errors.append("tool contribution extension_id mismatch")
 			else:
-				normalized_data["extension_id"] = extension_id
+				normalized_data["extension_id"] = declared_id
 
 	for path_field: String in PATH_FIELDS:
 		normalized_data[path_field] = []

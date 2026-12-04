@@ -765,5 +765,8 @@ static func _confirmed_integer(argument: Variant, decimal: Variant) -> Variant:
 		return null
 	var exact: int = restored
 	if argument is float:
-		return exact if argument == float(exact) else null
-	return exact if _REPORT_CODEC.restore_json_integer(argument) == exact else null
+		if argument != float(exact):
+			return null
+	elif _REPORT_CODEC.restore_json_integer(argument) != exact:
+		return null
+	return exact

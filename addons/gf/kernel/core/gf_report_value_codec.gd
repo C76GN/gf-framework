@@ -405,7 +405,9 @@ static func restore_json_integer(value: Variant) -> Variant:
 		var number: float = value
 		if not is_finite(number) or absf(number) > float(_JSON_SAFE_INTEGER_MAX):
 			return null
-		return int(number) if number == floorf(number) else null
+		if number == floorf(number):
+			return int(number)
+		return null
 	if value is Dictionary:
 		var wrapper: Dictionary = value
 		if not _has_reserved_variant_marker_shape(wrapper):
@@ -433,7 +435,9 @@ static func restore_json_integer(value: Variant) -> Variant:
 	):
 		return null
 	var result: int = decimal.to_int()
-	return result if str(result) == decimal else null
+	if str(result) == decimal:
+		return result
+	return null
 
 
 # --- 私有/辅助方法 ---
