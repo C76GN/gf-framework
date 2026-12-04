@@ -58,3 +58,27 @@ func supports_event(_input_event: InputEvent, _options: Dictionary = {}) -> bool
 ## @return 文本；返回空字符串会回退到后续 provider 或默认格式化。
 func get_event_text(_input_event: InputEvent, _options: Dictionary = {}) -> String:
 	return ""
+
+
+## 仅在框架生成设备标签后调用调用方提供的文本投影。未设置回调时保留通用设备文本。
+## [br]
+## @api framework_internal
+## [br]
+## @layer standard/input
+## [br]
+## @param source: 框架内置的设备标签。
+## [br]
+## @param options: 格式化选项。
+## [br]
+## @schema options: Dictionary，可通过 builtin_text_formatter 提供接收和返回 String 的 Callable。
+## [br]
+## @return 显示文本。
+static func format_builtin_text(source: String, options: Dictionary) -> String:
+	var formatter: Variant = options.get("builtin_text_formatter")
+	if formatter is Callable:
+		var project_text: Callable = formatter
+		if project_text.is_valid():
+			var value: Variant = project_text.call(source)
+			if value is String:
+				return value
+	return source

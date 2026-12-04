@@ -216,6 +216,7 @@ var _last_tick_usec: int = 0
 ## [br]
 ## @api private
 func _ready() -> void:
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_build_controls()
 	if _context == null:
 		_context = GFTweenPreviewContext.new()
@@ -362,7 +363,7 @@ func _refresh_target_choices(target: Dictionary) -> void:
 	if choices != _choice_snapshot or _target_kind.item_count == 0:
 		_choice_snapshot = choices.duplicate(true)
 		_target_kind.clear()
-		_target_kind.add_item("选择预览目标…")
+		_target_kind.add_item(GFEditorText.text("action_queue.select_preview_target"))
 		_target_kind.set_item_metadata(0, &"")
 		_target_kind.set_item_disabled(0, true)
 		for choice: Dictionary in choices:
@@ -677,7 +678,7 @@ func _build_controls() -> void:
 	name = "TweenPreviewPanel"
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var title: Label = Label.new()
-	title.text = "Tween 预览"
+	title.text = GFEditorText.text("action_queue.tween_preview")
 	add_child(title)
 
 	_target_kind = OptionButton.new()
@@ -702,50 +703,50 @@ func _build_controls() -> void:
 	_play_button = _add_button(
 		controls,
 		"Play",
-		"播放",
+		GFEditorText.text("action_queue.play"),
 		_on_play_pressed
 	)
 	_pause_button = _add_button(
 		controls,
 		"Pause",
-		"暂停",
+		GFEditorText.text("action_queue.pause"),
 		_on_pause_pressed
 	)
 	var stop_button: Button = _add_button(
 		controls,
 		"Stop",
-		"停止",
+		GFEditorText.text("action_queue.stop"),
 		_on_stop_pressed
 	)
-	stop_button.tooltip_text = "停止并保留当前画面；再次播放从初值开始。"
+	stop_button.tooltip_text = GFEditorText.text("action_queue.stop_on_the_current_frame_playing_again_starts")
 	var reset_button: Button = _add_button(
 		controls,
 		"Reset",
-		"复位",
+		GFEditorText.text("action_queue.reset"),
 		_on_reset_pressed
 	)
-	reset_button.tooltip_text = "停止并恢复样机初值。"
+	reset_button.tooltip_text = GFEditorText.text("action_queue.stop_and_restore_the_preview_target_s_initial")
 	var direction_controls: HBoxContainer = HBoxContainer.new()
 	add_child(direction_controls)
 	_forward_button = _add_button(
 		direction_controls,
 		"Forward",
-		"正向",
+		GFEditorText.text("action_queue.forward"),
 		_on_direction_pressed.bind(false)
 	)
 	_backward_button = _add_button(
 		direction_controls,
 		"Backward",
-		"反向",
+		GFEditorText.text("action_queue.reverse"),
 		_on_direction_pressed.bind(true)
 	)
 	_prepare_button = _add_button(
 		direction_controls,
 		"Recapture",
-		"重新准备",
+		GFEditorText.text("action_queue.prepare_again"),
 		_on_recapture_pressed
 	)
-	_prepare_button.tooltip_text = "捕获当前配置与初值并恢复准备状态，不开始播放。"
+	_prepare_button.tooltip_text = GFEditorText.text("action_queue.capture_the_current_configuration_and_initial_values_and")
 	_stale_label = Label.new()
 	_stale_label.name = "PreviewFreshness"
 	_stale_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -765,21 +766,21 @@ func _build_controls() -> void:
 	var duration_row: HBoxContainer = HBoxContainer.new()
 	add_child(duration_row)
 	var duration_caption: Label = Label.new()
-	duration_caption.text = "完整总时长"
+	duration_caption.text = GFEditorText.text("action_queue.total_duration")
 	duration_row.add_child(duration_caption)
 	_target_seconds = SpinBox.new()
 	_target_seconds.name = "TargetDurationSeconds"
 	_target_seconds.min_value = 0.001
 	_target_seconds.max_value = 120.0
 	_target_seconds.step = 0.001
-	_target_seconds.suffix = "s"
+	_target_seconds.suffix = GFEditorText.text("action_queue.seconds_unit")
 	_target_seconds.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_target_seconds.tooltip_text = "包含延迟、串并行、循环和往返；通过一个 duration_scale 调整完整节奏。"
+	_target_seconds.tooltip_text = GFEditorText.text("action_queue.includes_delays_sequential_and_parallel_steps_loops_and")
 	duration_row.add_child(_target_seconds)
 	_apply_duration = _add_button(
 		duration_row,
 		"ApplyDuration",
-		"应用总时长",
+		GFEditorText.text("action_queue.apply_total_duration"),
 		_on_apply_duration_pressed
 	)
 	_duration_feedback = Label.new()
@@ -790,7 +791,7 @@ func _build_controls() -> void:
 	var _binding_button: Button = _add_button(
 		self,
 		"CopyBinding",
-		"复制运行时绑定示例",
+		GFEditorText.text("action_queue.copy_runtime_binding_example"),
 		_on_copy_binding_pressed
 	)
 
@@ -801,7 +802,7 @@ func _build_controls() -> void:
 	_error_location = _add_button(
 		self,
 		"LocateError",
-		"定位错误字段",
+		GFEditorText.text("action_queue.locate_invalid_field"),
 		_on_error_location_pressed
 	)
 	_values_label = Label.new()
@@ -810,14 +811,14 @@ func _build_controls() -> void:
 	_values_label.visible = false
 	var values_toggle: CheckButton = CheckButton.new()
 	values_toggle.name = "ShowValues"
-	values_toggle.text = "属性数值"
+	values_toggle.text = GFEditorText.text("action_queue.property_values")
 	var _values_connected: int = values_toggle.toggled.connect(_values_label.set_visible)
 	add_child(values_toggle)
 	add_child(_values_label)
 
 	var initial_toggle: CheckButton = CheckButton.new()
 	initial_toggle.name = "InitialValues"
-	initial_toggle.text = "样机初值"
+	initial_toggle.text = GFEditorText.text("action_queue.preview_defaults")
 	var _initial_connected: int = initial_toggle.toggled.connect(_on_initial_values_toggled)
 	add_child(initial_toggle)
 	_initial_fields = VBoxContainer.new()
@@ -825,8 +826,8 @@ func _build_controls() -> void:
 	add_child(_initial_fields)
 
 	var hint: Label = Label.new()
-	hint.text = "点击时间块定位并选中步骤；修改后重新准备。"
-	hint.tooltip_text = "选择目标后自动准备时间轴，可直接拖动或输入秒数定位。播放与定位使用同一冻结快照；配置修改不会打断播放，点击“重新准备”接纳新版本。步骤标记不发出通知。"
+	hint.text = GFEditorText.text("action_queue.click_a_timeline_block_to_seek_and_select")
+	hint.tooltip_text = GFEditorText.text("action_queue.selecting_a_target_prepares_its_timeline_drag_or")
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(hint)
 
@@ -880,7 +881,7 @@ func _rebuild_time_controls() -> void:
 	_time_slider.min_value = 0.0
 	_time_slider.step = 0.0
 	_time_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_time_slider.tooltip_text = "定位准备好的快照并暂停，不读取后续配置修改。"
+	_time_slider.tooltip_text = GFEditorText.text("action_queue.seek_within_the_prepared_snapshot_and_pause_later")
 	_time_controls.add_child(_time_slider)
 	var time_row: HBoxContainer = HBoxContainer.new()
 	_time_controls.add_child(time_row)
@@ -888,17 +889,17 @@ func _rebuild_time_controls() -> void:
 	_time_input.name = "PreviewTimeInput"
 	_time_input.min_value = 0.0
 	_time_input.step = 0.001
-	_time_input.suffix = "s"
+	_time_input.suffix = GFEditorText.text("action_queue.seconds_unit")
 	_time_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	time_row.add_child(_time_input)
 	_inspect_button = _add_button(
 		time_row,
 		"InspectTime",
-		"定位",
+		GFEditorText.text("action_queue.locate"),
 		_on_inspect_time_pressed.bind(_time_input)
 	)
 	_inspect_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_inspect_button.tooltip_text = "重复定位当前秒数；零时长配置也可检查其瞬时终值。"
+	_inspect_button.tooltip_text = GFEditorText.text("action_queue.seek_to_the_current_time_again_for_a")
 	_time_label = Label.new()
 	_time_label.name = "PreviewTimeReadout"
 	time_row.add_child(_time_label)
@@ -928,7 +929,7 @@ func _refresh_time_controls() -> void:
 	_time_input.editable = has_session
 	_time_input.set_block_signals(false)
 	_inspect_button.disabled = not has_session
-	_time_label.text = "/ %.3f s" % duration_seconds if has_session else "选择有效目标以准备时间轴"
+	_time_label.text = GFEditorText.text("action_queue.timeline.total_duration") % duration_seconds if has_session else GFEditorText.text("action_queue.select_a_valid_target_to_prepare_the_timeline")
 
 
 ## 根据视口的初始属性值重建编辑字段。
@@ -986,7 +987,7 @@ func _refresh_state() -> void:
 	if _status_label == null or _disposed:
 		return
 	var state: StringName = _viewport.get_state()
-	_play_button.text = "继续" if state == &"paused" else "播放"
+	_play_button.text = GFEditorText.text("action_queue.resume") if state == &"paused" else GFEditorText.text("action_queue.play")
 	var supported: bool = _target_supported()
 	_play_button.disabled = not _can_play()
 	_prepare_button.disabled = not supported or _configuration_generation == _binding_generation
@@ -995,26 +996,29 @@ func _refresh_state() -> void:
 	_backward_button.disabled = not _can_change_direction()
 	match state:
 		&"ready":
-			_status_label.text = "已准备，可播放或定位"
+			_status_label.text = GFEditorText.text("action_queue.ready_to_play_or_seek")
 		&"playing":
-			_status_label.text = "播放中"
+			_status_label.text = GFEditorText.text("action_queue.playing")
 		&"paused":
-			_status_label.text = "已暂停"
+			_status_label.text = GFEditorText.text("action_queue.paused")
 		&"finished":
-			_status_label.text = "播放完成"
+			_status_label.text = GFEditorText.text("action_queue.playback_complete")
 		&"error":
 			_status_label.text = _viewport.get_error()
 		_:
-			_status_label.text = "就绪"
+			_status_label.text = GFEditorText.text("action_queue.ready")
 	if not supported:
 		var target: Dictionary = _context.get_target() if _context != null else {}
-		var reason_value: Variant = target.get("reason", "请选择预览目标。")
+		var reason_value: Variant = target.get(
+			"reason",
+			GFEditorText.text("action_queue.select_a_preview_target")
+		)
 		if reason_value is String:
 			var reason: String = reason_value
 			if state == &"playing":
-				_status_label.text = "播放中（旧快照）\n" + reason
+				_status_label.text = GFEditorText.text("action_queue.playing_previous_snapshot_n") + reason
 			elif state == &"paused" and _viewport.has_session():
-				_status_label.text = "已暂停（旧快照）\n" + reason
+				_status_label.text = GFEditorText.text("action_queue.paused_previous_snapshot_n") + reason
 			else:
 				_status_label.text = reason
 	_refresh_values()
@@ -1059,14 +1063,14 @@ func _refresh_stale_state() -> void:
 	if _stale_label == null:
 		return
 	var stale: bool = _viewport.has_session() and _captured_source != _SNAPSHOT_SCRIPT.capture(_config)
-	_stale_label.text = "预览已过期：配置已修改；当前画面使用旧快照。点击“重新准备”更新。" if stale else ""
+	_stale_label.text = GFEditorText.text("action_queue.the_configuration_has_changed_this_preview_shows_the") if stale else ""
 	if (
 		not stale
 		and _viewport.has_session()
 		and _context != null
 		and not _context.is_navigation_current(_captured_navigation)
 	):
-		_stale_label.text = "来源步骤已替换或改名：时间块仍定位旧快照。重新准备后可联动当前步骤表单。"
+		_stale_label.text = GFEditorText.text("action_queue.the_source_step_was_replaced_or_renamed_timeline")
 	_refresh_authoring_actions()
 
 
@@ -1492,7 +1496,7 @@ func _on_apply_duration_pressed() -> void:
 	)
 	var accepted_value: Variant = result.get("ok")
 	if not accepted_value is bool or accepted_value != true:
-		_duration_feedback.text = "无法换算总时长；原配置未改动。"
+		_duration_feedback.text = GFEditorText.text("action_queue.the_total_duration_could_not_be_calculated_the")
 		var error_value: Variant = result.get("error")
 		if error_value is String:
 			var error_text: String = error_value
@@ -1508,16 +1512,16 @@ func _on_apply_duration_pressed() -> void:
 		var integer_scale: int = scale_value
 		next_scale = float(integer_scale)
 	if not is_finite(next_scale) or next_scale <= 0.0:
-		_duration_feedback.text = "换算结果的倍率无效；原配置未改动。"
+		_duration_feedback.text = GFEditorText.text("action_queue.the_calculated_scale_is_invalid_the_configuration_is")
 		_duration_feedback.show()
 		return
 	if not Engine.is_editor_hint():
-		_duration_feedback.text = "请在原生 Inspector 中提交总时长。"
+		_duration_feedback.text = GFEditorText.text("action_queue.apply_the_total_duration_in_the_native_inspector")
 		_duration_feedback.show()
 		return
 	var property: EditorProperty = _duration_property()
 	if property == null:
-		_duration_feedback.text = "当前 Inspector 的时长倍率字段不可用，原配置未改动。"
+		_duration_feedback.text = GFEditorText.text("action_queue.the_duration_scale_field_is_unavailable_in_this")
 		_duration_feedback.show()
 		return
 	var undo_manager: EditorUndoRedoManager = EditorInterface.get_editor_undo_redo()
@@ -1526,12 +1530,12 @@ func _on_apply_duration_pressed() -> void:
 		or undo_manager.is_committing_action()
 		or not _owns_binding(generation)
 	):
-		_duration_feedback.text = "请在原生 Inspector 中提交总时长；当前历史不可用。"
+		_duration_feedback.text = GFEditorText.text("action_queue.duration.undo_unavailable")
 		_duration_feedback.show()
 		return
 	var config: Resource = _config
 	undo_manager.create_action(
-		"调整 GF Tween 总时长",
+		GFEditorText.text("action_queue.adjust_gf_tween_total_duration"),
 		UndoRedo.MERGE_DISABLE,
 		config
 	)
@@ -1540,7 +1544,7 @@ func _on_apply_duration_pressed() -> void:
 	undo_manager.add_undo_method(config, &"emit_changed")
 	undo_manager.commit_action()
 	if is_instance_valid(self) and _owns_binding(generation):
-		_duration_feedback.text = "总时长已提交；播放中的旧快照仍保持冻结。"
+		_duration_feedback.text = GFEditorText.text("action_queue.total_duration_applied_active_playback_continues_to_use")
 		_refresh_authoring_actions()
 
 

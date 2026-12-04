@@ -166,12 +166,13 @@ var _undo_payload: Array = []
 ## [br]
 ## @api private
 func _init() -> void:
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_root = VBoxContainer.new()
 	_root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_child(_root)
 	set_bottom_editor(_root)
 	_confirmation = ConfirmationDialog.new()
-	_confirmation.title = "应用 Tween 预设"
+	_confirmation.title = GFEditorText.text("action_queue.apply_tween_preset")
 	add_child(_confirmation)
 	var _connected: int = _confirmation.confirmed.connect(_on_preset_confirmed)
 
@@ -335,7 +336,7 @@ func _rebuild() -> void:
 	_refresh_preview_target()
 	var presets: OptionButton = OptionButton.new()
 	presets.name = "TweenPresets"
-	presets.add_item("选择预设…")
+	presets.add_item(GFEditorText.text("action_queue.choose_preset"))
 	if _kind >= 0 and _kind <= 2:
 		for record: Dictionary in _PRESETS_SCRIPT.get_records(_kind):
 			var preset_label: String = record["label"]
@@ -350,25 +351,31 @@ func _rebuild() -> void:
 				description
 			)
 	presets.disabled = _read_only or _kind < 0
-	presets.tooltip_text = "原生预设沿用上方预览目标；项目属性使用目录选择或手动编辑。"
+	presets.tooltip_text = GFEditorText.text("action_queue.built_in_presets_use_the_preview_target_above")
 	toolbar.add_child(presets)
 	var _preset_connected: int = presets.item_selected.connect(_on_preset_selected.bind(presets, _generation))
 	_add_button(
 		toolbar,
-		"添加",
+		GFEditorText.text("editor.common.add"),
 		_on_add_step.bind(_generation),
 		_steps.size() >= _MAX_STEPS
 	)
 	var toggle: CheckButton = CheckButton.new()
-	toggle.text = "高级步骤字段"
+	toggle.text = GFEditorText.text("action_queue.advanced_step_fields")
 	toggle.button_pressed = _advanced
 	_root.add_child(toggle)
 	var _advanced_connected: int = toggle.toggled.connect(_on_advanced_toggled)
 	if _steps.is_empty():
-		_add_label(_root, "从预设开始，或添加一个步骤。循环和时间策略沿用下方原生配置字段。")
+		_add_label(
+			_root,
+			GFEditorText.text("action_queue.start_from_a_preset_or_add_a_step")
+		)
 		return
 	if _steps.size() > _MAX_STEPS:
-		_add_label(_root, "此创作界面最多编辑 128 个步骤；请使用原生资源或代码编辑。")
+		_add_label(
+			_root,
+			GFEditorText.text("action_queue.this_editor_supports_up_to_128_steps_use")
+		)
 		return
 	var picker: OptionButton = OptionButton.new()
 	picker.name = "StepPicker"
@@ -380,7 +387,7 @@ func _rebuild() -> void:
 		var step: GFTweenActionStep = _steps[index]
 		var step_label: String = (
 			"%d · %s"
-			% [index + 1, "空步骤" if step == null else "自定义步骤"]
+			% [index + 1, GFEditorText.text("action_queue.empty_step") if step == null else GFEditorText.text("action_queue.custom_step")]
 		)
 		if step != null and step.get_script() == _STEP_SCRIPT:
 			step_label = _step_caption(index)
@@ -399,46 +406,49 @@ func _rebuild() -> void:
 	_root.add_child(actions)
 	_add_button(
 		actions,
-		"上移",
+		GFEditorText.text("editor.common.move_up"),
 		_on_move.bind(-1, _generation),
 		_selected == 0
 	)
 	_add_button(
 		actions,
-		"下移",
+		GFEditorText.text("editor.common.move_down"),
 		_on_move.bind(1, _generation),
 		_selected == _steps.size() - 1
 	)
 	_add_button(
 		actions,
-		"复制",
+		GFEditorText.text("action_queue.copy"),
 		_on_duplicate.bind(_generation),
 		_steps.size() >= _MAX_STEPS or unsupported_step,
-		"只支持复制原生 GFTweenActionStep，且步骤数不能超过 128。"
+		GFEditorText.text("action_queue.only_native_gftweenactionstep_resources_can_be_copied_the")
 	)
 	_add_button(
 		actions,
-		"删除",
+		GFEditorText.text("action_queue.delete"),
 		_on_remove.bind(_generation)
 	)
 	if unsupported_step:
-		_add_label(_root, "该步骤为空或使用自定义脚本，无法在此复制；保留原值，可删除或在原生 Inspector 中编辑。原生编辑会影响共享此步骤的其他资源。")
+		_add_label(
+			_root,
+			GFEditorText.text("action_queue.this_step_is_empty_or_uses_a_custom")
+		)
 		if current != null:
 			_add_button(
 				_root,
-				"原生编辑共享步骤",
+				GFEditorText.text("action_queue.edit_shared_step_in_inspector"),
 				_on_inspect.bind(_generation)
 			)
 		return
 	if _displayed_navigation.is_empty():
 		_add_label(
 			_root,
-			"名称超过 256 字符时，时间块联动和连续合并暂停；可在当前名称字段输入较短名称，或打开原生共享步骤修复。",
+			GFEditorText.text("action_queue.names_longer_than_256_characters_disable_timeline_linking"),
 			"NameBudgetFeedback"
 		)
 		_add_button(
 			_root,
-			"原生编辑共享步骤",
+			GFEditorText.text("action_queue.edit_shared_step_in_inspector"),
 			_on_inspect.bind(_generation)
 		)
 	var provenance: Dictionary = _PRESETS_SCRIPT.get_provenance(current)
@@ -450,13 +460,13 @@ func _rebuild() -> void:
 			% [
 				provenance["preset_id"],
 				provenance["preset_version"],
-				"预设值" if overrides.is_empty() else "覆盖：" + ", ".join(overrides),
+				GFEditorText.text("action_queue.preset_value") if overrides.is_empty() else GFEditorText.text("action_queue.overrides") + ", ".join(overrides),
 			],
 			"PresetSource"
 		)
 		_add_button(
 			_root,
-			"恢复此步骤受管字段",
+			GFEditorText.text("action_queue.restore_managed_fields_for_this_step"),
 			_on_restore.bind(&"", _generation),
 			overrides.is_empty(),
 			"",
@@ -476,14 +486,17 @@ func _rebuild() -> void:
 			if not initial_values.is_empty():
 				_add_button(
 					_root,
-					"使用建议样机初值",
+					GFEditorText.text("action_queue.use_suggested_preview_defaults"),
 					_on_recipe_initial_pressed.bind(recipe_id, _generation),
 					false,
-					"仅调整隔离样机；真实运行目标仍由项目明确设置。不会清除资源声明中的未知字段。",
+					GFEditorText.text("action_queue.only_the_isolated_preview_target_is_adjusted_set"),
 					"ApplyRecipeInitial"
 				)
 	elif current.has_meta(&"_gf_tween_preset"):
-		_add_label(_root, "预设来源版本未知或记录无效；可继续编辑，恢复预设不可用。")
+		_add_label(
+			_root,
+			GFEditorText.text("action_queue.the_preset_version_is_unknown_or_its_record")
+		)
 	_add_label(
 		_root,
 		"",
@@ -510,10 +523,13 @@ func _rebuild() -> void:
 		_add_field(current, field)
 	_add_property_picker(current)
 	if _advanced:
-		_add_label(_root, "原生入口直接编辑当前步骤和 Curve，会影响共享引用。步骤表单的“复制”会生成独立步骤与曲线。修改曲线后重新预览。")
+		_add_label(
+			_root,
+			GFEditorText.text("action_queue.the_native_inspector_edits_the_shared_step_and")
+		)
 		_add_button(
 			_root,
-			"原生编辑共享步骤 / Curve",
+			GFEditorText.text("action_queue.edit_shared_step_curve_in_inspector"),
 			_on_inspect.bind(_generation),
 			false,
 			"",
@@ -528,11 +544,11 @@ func _step_caption(index: int) -> String:
 	var step: GFTweenActionStep = _steps[index]
 	var group: int = _step_group(index)
 	var caption: String = (
-		"%d · 组 %d"
+		GFEditorText.text("action_queue.group")
 		% [index + 1, group]
 	)
 	if group == 0:
-		caption = "%d · 分组待确认" % (index + 1)
+		caption = GFEditorText.text("action_queue.group_pending") % (index + 1)
 	if not step.resource_name.is_empty():
 		caption += " · " + _display_step_name(step)
 	return (
@@ -540,7 +556,7 @@ func _step_caption(index: int) -> String:
 		% [
 			caption,
 			String(step.property_name),
-			"并行" if index > 0 and step.parallel else "串行",
+			GFEditorText.text("action_queue.parallel") if index > 0 and step.parallel else GFEditorText.text("action_queue.sequential"),
 			step.duration,
 		]
 	)
@@ -576,7 +592,10 @@ func _add_group_overview() -> void:
 	_root.add_child(groups)
 	for step: GFTweenActionStep in _steps:
 		if step == null or step.get_script() != _STEP_SCRIPT:
-			_add_label(groups, "分组示意需要完整原生步骤；可在选择器中定位并修复空或自定义步骤。")
+			_add_label(
+				groups,
+				GFEditorText.text("action_queue.the_group_diagram_requires_native_steps_use_the")
+			)
 			return
 	var row: HFlowContainer = null
 	var group: int = 0
@@ -588,21 +607,21 @@ func _add_group_overview() -> void:
 			groups.add_child(row)
 			_add_label(
 				row,
-				"组 %d →" % group
+				GFEditorText.text("action_queue.group.group") % group
 			)
 		var step: GFTweenActionStep = _steps[index]
-		var caption: String = "步骤 %d" % (index + 1)
+		var caption: String = GFEditorText.text("action_queue.step") % (index + 1)
 		if step != null and step.get_script() == _STEP_SCRIPT:
 			if not step.resource_name.is_empty():
 				caption += " · " + step.resource_name.left(16) + ("…" if step.resource_name.length() > 16 else "")
 			if index > 0 and step.parallel:
-				caption += "（并行）"
+				caption += GFEditorText.text("action_queue.parallel.parallel")
 		_add_button(
 			row,
 			caption,
 			_on_group_step_selected.bind(index, _generation),
 			false,
-			"选择此步骤，不修改播放配置。",
+			GFEditorText.text("action_queue.select_this_step_without_changing_playback_settings"),
 			"GroupStep_%d" % index
 		)
 
@@ -630,8 +649,8 @@ func _add_field(step: GFTweenActionStep, field_name: StringName) -> void:
 	field.name = "Field_%s" % field_name
 	field.configure(info, value)
 	if field_name == &"resource_name":
-		field.set_label("步骤名称")
-		field.tooltip_text = "Resource.resource_name：供作者识别步骤，不参与播放或步骤标记。"
+		field.set_label(GFEditorText.text("action_queue.step_name"))
+		field.tooltip_text = GFEditorText.text("action_queue.resource_resource_name_identifies_this_step_in_the")
 		for child: Node in field.find_children(
 			"*",
 			"LineEdit",
@@ -648,7 +667,7 @@ func _add_field(step: GFTweenActionStep, field_name: StringName) -> void:
 	if field_name != &"resource_name" and not _PRESETS_SCRIPT.get_provenance(step).is_empty():
 		_add_button(
 			row,
-			"恢复",
+			GFEditorText.text("action_queue.restore"),
 			_on_restore.bind(field_name, _generation),
 			not _PRESETS_SCRIPT.get_overrides(step).has(field_name),
 			"",
@@ -662,7 +681,7 @@ func _add_field(step: GFTweenActionStep, field_name: StringName) -> void:
 func _add_property_picker(step: GFTweenActionStep) -> void:
 	var search: LineEdit = LineEdit.new()
 	search.name = "PropertySearch"
-	search.placeholder_text = "搜索可预览属性（保留上方手动路径）"
+	search.placeholder_text = GFEditorText.text("action_queue.search_previewable_properties_keeps_the_manual_path_above")
 	search.max_length = 128
 	search.editable = not _read_only
 	_root.add_child(search)
@@ -705,7 +724,7 @@ func _refresh_property_support(step: GFTweenActionStep) -> void:
 			supported = true
 			break
 	var support: Label = support_node
-	support.text = "当前路径在此有限目录中。" if supported else "当前路径不在此预览目录中；保留原值，可继续手动编辑并绑定真实运行时目标。"
+	support.text = GFEditorText.text("action_queue.the_current_path_is_included_in_this_list") if supported else GFEditorText.text("action_queue.the_current_path_is_outside_this_preview_list")
 
 
 ## 从已声明的原生或适配器记录搜索，绝不获取真实场景属性。
@@ -734,7 +753,7 @@ func _refresh_preview_target() -> void:
 	var target_text: String = ""
 	if label_value is String:
 		target_text = label_value
-	target_label.text = "预览目标：" + target_text if not target_text.is_empty() else "尚未选择预览目标；在上方选择后可搜索属性。"
+	target_label.text = GFEditorText.text("action_queue.preview_target") + target_text if not target_text.is_empty() else GFEditorText.text("action_queue.select_a_preview_target_above_to_search_its")
 
 
 ## 替换选项快照；metadata 仅持有独立纯值记录，不持有目标或来源资源。
@@ -743,7 +762,7 @@ func _refresh_preview_target() -> void:
 func _refresh_property_choices(query: String, choices: OptionButton) -> void:
 	choices.clear()
 	var records: Array[Dictionary] = _property_records(query)
-	choices.add_item("选择属性…" if not records.is_empty() else "无匹配属性")
+	choices.add_item(GFEditorText.text("action_queue.select_property") if not records.is_empty() else GFEditorText.text("action_queue.no_matching_properties"))
 	choices.set_item_disabled(0, true)
 	for record: Dictionary in records:
 		var property_name: String = record["name"]
@@ -861,7 +880,7 @@ func _submit(next_steps: Array[GFTweenActionStep], changing: bool = false) -> vo
 		_generation += 1
 	# 外层动作界定当前提交；Inspector 作为嵌套动作添加完整原生属性及刷新操作。
 	undo_manager.create_action(
-		"修改 GF Tween 步骤",
+		GFEditorText.text("action_queue.edit_gf_tween_step"),
 		merge_mode,
 		target
 	)
@@ -1143,11 +1162,11 @@ func _refresh_field_feedback(step: GFTweenActionStep) -> void:
 		var group_button: Button = group_node
 		var displayed_name: String = step.resource_name.left(16) + ("…" if step.resource_name.length() > 16 else "")
 		group_button.text = (
-			"步骤 %d%s%s"
+			GFEditorText.text("action_queue.step.step")
 			% [
 				_selected + 1,
 				" · " + displayed_name if not step.resource_name.is_empty() else "",
-				"（并行）" if _selected > 0 and step.parallel else "",
+				GFEditorText.text("action_queue.parallel.parallel") if _selected > 0 and step.parallel else "",
 			]
 		)
 		group_button.tooltip_text = _step_caption(_selected).left(256)
@@ -1166,7 +1185,7 @@ func _refresh_field_feedback(step: GFTweenActionStep) -> void:
 			% [
 				provenance["preset_id"],
 				provenance["preset_version"],
-				"预设值" if overrides.is_empty() else "覆盖：" + ", ".join(overrides),
+				GFEditorText.text("action_queue.preset_value") if overrides.is_empty() else GFEditorText.text("action_queue.overrides") + ", ".join(overrides),
 			]
 		)
 	var restore_all_node: Node = _root.find_child(
@@ -1409,7 +1428,7 @@ func _on_navigation_requested(request: Dictionary) -> void:
 	if field_node is GFEditorValueField:
 		var field: GFEditorValueField = field_node
 		field.tooltip_text = (
-			"已定位步骤 %d · %s"
+			GFEditorText.text("action_queue.selected_step")
 			% [index + 1, field_name]
 		)
 		for child: Node in field.find_children(
@@ -1449,7 +1468,7 @@ func _on_navigation_requested(request: Dictionary) -> void:
 	if feedback_node is Label:
 		var feedback: Label = feedback_node
 		feedback.text = (
-			"已定位步骤 %d%s"
+			GFEditorText.text("action_queue.selected_step.selected_step")
 			% [index + 1, " · " + String(field_name) if field_name != &"" else ""]
 		)
 	if is_instance_valid(focus_control) and is_instance_valid(target):
@@ -1481,7 +1500,7 @@ func _on_preset_selected(
 		return
 	_pending_preset = value
 	_pending_generation = generation
-	_confirmation.dialog_text = "将替换全部 %d 个步骤（含自定义 Curve）。循环和其他根配置字段保持当前值。此操作可撤销。" % _steps.size()
+	_confirmation.dialog_text = GFEditorText.text("action_queue.this_will_replace_all_steps_including_custom_curves") % _steps.size()
 	_confirmation.popup_centered()
 
 
@@ -1537,7 +1556,7 @@ func _on_recipe_initial_pressed(recipe_id: String, generation: int) -> void:
 		)
 		if feedback_node is Label and not accepted:
 			var feedback: Label = feedback_node
-			feedback.text = "建议初值未接纳；请检查当前场景及资源声明，原初值未改动。"
+			feedback.text = GFEditorText.text("action_queue.the_suggested_defaults_were_not_applied_check_the")
 		return
 
 

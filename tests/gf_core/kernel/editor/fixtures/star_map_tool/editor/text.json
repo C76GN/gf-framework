@@ -1,0 +1,10 @@
+{
+  "studio.star_map:validate": {
+    "en": "Validate star map",
+    "zh_CN": "校验星图"
+  },
+  "studio.star_map:stars": {
+    "en": "Stars: %d",
+    "zh_CN": "星体数 %d"
+  }
+}

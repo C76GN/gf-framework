@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFEditorText" path="addons/gf/kernel/editor/gf_editor_text.gd" module="kernel" extends="RefCounted" classDigest="bd8cbd17119772313dd60f6705f034ed91ab7e2e9880928497ff357feb259a4a">
+	<description>GF 编辑器文案目录。控件按稳定键读取当前作者语言下的译文，启用工具可随包提供默认词表，项目可逐键覆盖。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">editor_api</tag>
+		<tag name="layer">kernel/editor</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants />
+	<properties />
+	<methods>
+		<member kind="method" name="text">
+			<signature>static func text(key: String, locale: String = "") -&gt; String:</signature>
+			<description>查询一个公开键。语言留空时使用编辑器偏好，缺译依次查找父语言及英文。
+找不到键时返回键本身，便于定位缺失的目录项。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="category">editor_api</tag>
+				<tag name="param">key: GF 或项目的稳定文案键，或已启用工具的“扩展ID:本地键”。</tag>
+				<tag name="param">locale: 可选的 Godot 语言标识，如 zh_CN 或 en。</tag>
+				<tag name="return">未格式化的显示模板，可将原始路径、名称或数值填入占位符。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_language">
+			<signature>static func get_language() -&gt; String:</signature>
+			<description>返回这次编辑会话使用的语言。项目的游戏语言由 Godot 独立管理。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="category">editor_api</tag>
+				<tag name="return">规范化后的编辑器语言标识。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

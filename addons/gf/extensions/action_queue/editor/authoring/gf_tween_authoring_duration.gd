@@ -55,26 +55,26 @@ static func calculate(
 	target_seconds: float
 ) -> Dictionary:
 	if captured_signature.size() < 10 or captured_signature.size() > 9 + _MAX_STEPS:
-		return _reject("尚未捕获完整来源；请先准备有效预览。")
+		return _reject(GFEditorText.text("action_queue.prepare_a_valid_preview_to_capture_the_complete"))
 	if captured_signature != current_signature:
-		return _reject("来源已变化；请先重新准备，再调整总时长。")
+		return _reject(GFEditorText.text("action_queue.the_source_has_changed_prepare_the_preview_again"))
 	if not is_finite(current_scale) or current_scale <= 0.0:
-		return _reject("当前时长倍率必须是有限正数。")
+		return _reject(GFEditorText.text("action_queue.the_current_duration_scale_must_be_a_finite"))
 	if _number(captured_signature[0]) != current_scale:
-		return _reject("倍率与捕获来源不一致；请重新准备。")
+		return _reject(GFEditorText.text("action_queue.the_scale_does_not_match_the_captured_source"))
 	if (
 		plan == null
 		or not plan.error.is_empty()
 		or plan.steps.is_empty()
 		or plan.steps.size() > _MAX_STEPS
 	):
-		return _reject("当前计划无效；请先准备有效预览。")
+		return _reject(GFEditorText.text("action_queue.the_current_plan_is_invalid_prepare_a_valid"))
 	if plan.loop_count < 1 or plan.loop_count > _MAX_LOOPS:
-		return _reject("只支持 1 至 32 次有限循环。")
+		return _reject(GFEditorText.text("action_queue.only_finite_loops_are_supported_from_1_to"))
 	if not is_finite(plan.duration_seconds) or plan.duration_seconds <= 0.0:
-		return _reject("当前总时长必须大于零；瞬时计划不能换算倍率。")
+		return _reject(GFEditorText.text("action_queue.the_current_total_duration_must_be_greater_than"))
 	if not is_finite(target_seconds) or target_seconds <= 0.0:
-		return _reject("目标总时长必须是有限正数。")
+		return _reject(GFEditorText.text("action_queue.the_target_total_duration_must_be_a_finite"))
 	var ratio: float = target_seconds / plan.duration_seconds
 	var next_scale: float = current_scale * ratio
 	if (
@@ -83,7 +83,7 @@ static func calculate(
 		or not is_finite(next_scale)
 		or next_scale <= 0.0
 	):
-		return _reject("换算后的倍率必须是有限正数。")
+		return _reject(GFEditorText.text("action_queue.the_calculated_scale_must_be_a_finite_positive"))
 	var cumulative_seconds: float = 0.0
 	for step: Dictionary in plan.steps:
 		var duration: float = _number(step.get("duration"))
@@ -94,11 +94,11 @@ static func calculate(
 			or not is_finite(delay)
 			or delay < 0.0
 		):
-			return _reject("计划的时长与延迟必须是有限非负数。")
+			return _reject(GFEditorText.text("action_queue.plan_durations_and_delays_must_be_finite_nonnegative"))
 		cumulative_seconds += duration + delay
 		var budget_seconds: float = (cumulative_seconds * ratio * float(plan.loop_count) * (2.0 if plan.ping_pong else 1.0))
 		if not is_finite(budget_seconds) or budget_seconds > _MAX_SECONDS:
-			return _reject("调整后全部步骤时间与延迟的保守累计值乘循环和往返次数不能超过 120 秒。")
+			return _reject(GFEditorText.text("action_queue.after_scaling_the_upper_bound_on_the_sum"))
 	return {
 		"ok": true,
 		"error": "",

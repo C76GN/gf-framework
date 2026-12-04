@@ -1199,15 +1199,23 @@ func _build_node_entries(graph: Resource) -> Array[Dictionary]:
 		if node == null:
 			continue
 
-		var input_ports: Array[Dictionary] = _build_port_entries(_get_resource_array_property(node, &"input_ports"))
-		var output_ports: Array[Dictionary] = _build_port_entries(_get_resource_array_property(node, &"output_ports"))
+		var input_ports: Array[Dictionary] = _build_port_entries(
+			_get_resource_array_property(node, &"input_ports"),
+			true
+		)
+		var output_ports: Array[Dictionary] = _build_port_entries(
+			_get_resource_array_property(node, &"output_ports"),
+			true
+		)
 		var size: Vector2 = _get_vector2_property(node, &"editor_size")
 		if size == Vector2.ZERO:
 			size = default_node_size
+		var name_text: String = _get_node_display_name_for_editor(node, "")
 		result.append(
 			{
 				"node_id": _get_node_id_for_editor(node),
-				"display_name": _get_node_display_name_for_editor(node),
+				"display_name": "Flow Node" if name_text.is_empty() else name_text,
+				"display_name_key": "flow.flow_node" if name_text.is_empty() else "",
 				"category": _get_string_name_property(node, &"category"),
 				"position": _get_vector2_property(node, &"editor_position"),
 				"size": size,
@@ -1242,7 +1250,7 @@ func _build_node_lookup(node_entries: Array[Dictionary]) -> Dictionary:
 ## 构建端口条目。
 ## [br]
 ## @api private
-func _build_port_entries(ports: Array) -> Array[Dictionary]:
+func _build_port_entries(ports: Array, for_display: bool = false) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for port_index: int in range(ports.size()):
 		var port: Resource = _get_resource_value(ports[port_index])
@@ -1250,6 +1258,10 @@ func _build_port_entries(ports: Array) -> Array[Dictionary]:
 			continue
 
 		var description: Dictionary = _describe_port_for_editor(port)
+		if description["display_name"] == "":
+			description["display_name"] = "Flow Port"
+			if for_display:
+				description["display_name_key"] = "flow.flow_port"
 		description["index"] = result.size()
 		description["graph_slot_index"] = result.size() + 1
 		description["source_index"] = port_index
@@ -1634,7 +1646,7 @@ func _get_node_id_for_editor(node: Resource) -> StringName:
 ## 读取节点显示名称for编辑器。
 ## [br]
 ## @api private
-func _get_node_display_name_for_editor(node: Resource) -> String:
+func _get_node_display_name_for_editor(node: Resource, fallback: String = "Flow Node") -> String:
 	var display_name: String = _get_string_property(node, &"display_name")
 	if not display_name.is_empty():
 		return display_name
@@ -1642,7 +1654,7 @@ func _get_node_display_name_for_editor(node: Resource) -> String:
 	var node_id: StringName = _get_node_id_for_editor(node)
 	if node_id != &"":
 		return String(node_id)
-	return "Flow Node"
+	return fallback
 
 
 ## 读取端口IDfor编辑器。
@@ -1666,7 +1678,7 @@ func _get_port_display_name_for_editor(port: Resource, port_id: StringName) -> S
 		return String(port_id)
 	if port != null and not port.resource_path.is_empty():
 		return port.resource_path.get_file().get_basename().capitalize()
-	return "Flow Port"
+	return ""
 
 
 ## 校验节点端口for编辑器并记录发现的问题。

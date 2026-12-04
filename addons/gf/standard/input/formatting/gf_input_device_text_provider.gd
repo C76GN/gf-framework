@@ -121,6 +121,19 @@ static func create_standard(provider_priority: int = 0) -> GFInputDeviceTextProv
 ## @return 文本；非 Joypad 事件返回空字符串。
 static func format_joypad_event(input_event: InputEvent, options: Dictionary = {}) -> String:
 	var provider: GFInputDeviceTextProvider = create_standard()
+	if options.has("builtin_text_formatter"):
+		var button: InputEventJoypadButton = _INPUT_EVENT_TOOLS.get_joypad_button_event(input_event)
+		var motion: InputEventJoypadMotion = _INPUT_EVENT_TOOLS.get_joypad_motion_event(input_event)
+		if button != null and not options.has("joypad_button_labels"):
+			var label: String = provider._button_as_text(button.button_index, {})
+			provider.button_labels = { int(button.button_index): format_builtin_text(label, options) }
+		elif motion != null and not options.has("joypad_axis_labels"):
+			var label: String = provider._axis_as_text(
+				motion.axis,
+				0.0,
+				{}
+			)
+			provider.axis_labels = { int(motion.axis): format_builtin_text(label, options) }
 	return provider.get_event_text(input_event, options)
 
 

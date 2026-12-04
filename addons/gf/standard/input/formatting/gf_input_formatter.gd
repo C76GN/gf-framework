@@ -39,7 +39,7 @@ static var _default_registry: GFInputFormatterRegistry = null
 ## [br]
 ## @param options: 可选格式化参数。
 ## [br]
-## @schema options: Dictionary，可包含 unbound_text、formatter_registry 和 provider 特定格式化字段。
+## @schema options: Dictionary，可包含 unbound_text、formatter_registry、仅格式化内置设备名称的 builtin_text_formatter(String) -> String 和 provider 特定字段。
 ## [br]
 ## @return 可显示文本。
 static func input_event_as_text(input_event: InputEvent, options: Dictionary = {}) -> String:
@@ -63,11 +63,14 @@ static func input_event_as_text(input_event: InputEvent, options: Dictionary = {
 
 	var key_event: InputEventKey = _INPUT_EVENT_TOOLS.get_key_event(input_event)
 	if key_event != null:
-		return _key_event_as_text(key_event)
+		return _key_event_as_text(key_event, options)
 
 	var mouse_button_event: InputEventMouseButton = _INPUT_EVENT_TOOLS.get_mouse_button_event(input_event)
 	if mouse_button_event != null:
-		return _mouse_button_as_text(mouse_button_event.button_index)
+		return GFInputTextProvider.format_builtin_text(
+			_mouse_button_as_text(mouse_button_event.button_index),
+			options
+		)
 
 	if input_event is InputEventJoypadButton:
 		return GFInputDeviceTextProvider.format_joypad_event(input_event, options)
@@ -76,7 +79,7 @@ static func input_event_as_text(input_event: InputEvent, options: Dictionary = {
 		return GFInputDeviceTextProvider.format_joypad_event(input_event, options)
 
 	if input_event is InputEventScreenTouch:
-		return "Touch"
+		return GFInputTextProvider.format_builtin_text("Touch", options)
 
 	return input_event.as_text()
 
@@ -253,7 +256,7 @@ static func action_icon(action_name: StringName, options: Dictionary = {}) -> Te
 ## [br]
 ## @param options: 可选格式化参数。
 ## [br]
-## @schema options: Dictionary，可包含 unbound_text、formatter_registry 和 provider 特定格式化字段。
+## @schema options: Dictionary，可包含 unbound_text、formatter_registry、仅格式化内置设备名称的 builtin_text_formatter(String) -> String 和 provider 特定字段。
 ## [br]
 ## @return 可显示文本。
 static func binding_as_text(binding: GFInputBinding, options: Dictionary = {}) -> String:
@@ -309,7 +312,7 @@ static func binding_as_rich_text(binding: GFInputBinding, options: Dictionary = 
 ## [br]
 ## @param options: 可选格式化参数。
 ## [br]
-## @schema options: Dictionary，可包含 unbound_text、formatter_registry 和 provider 特定格式化字段。
+## @schema options: Dictionary，可包含 unbound_text、formatter_registry、仅格式化内置设备名称的 builtin_text_formatter(String) -> String 和 provider 特定字段。
 ## [br]
 ## @return 可显示文本。
 static func mapping_as_text(
@@ -696,23 +699,28 @@ static func _get_formatter_registry(options: Dictionary) -> GFInputFormatterRegi
 ## [br]
 ## @api private
 ## [br]
-static func _key_event_as_text(event: InputEventKey) -> String:
+static func _key_event_as_text(event: InputEventKey, options: Dictionary) -> String:
 	var parts: Array[String] = []
 	if event.ctrl_pressed:
-		parts.append("Ctrl")
+		parts.append(GFInputTextProvider.format_builtin_text("Ctrl", options))
 	if event.alt_pressed:
-		parts.append("Alt")
+		parts.append(GFInputTextProvider.format_builtin_text("Alt", options))
 	if event.shift_pressed:
-		parts.append("Shift")
+		parts.append(GFInputTextProvider.format_builtin_text("Shift", options))
 	if event.meta_pressed:
-		parts.append("Meta")
+		parts.append(GFInputTextProvider.format_builtin_text("Meta", options))
 
 	var keycode: Key = event.physical_keycode
 	if keycode == KEY_NONE:
 		keycode = event.keycode
 
 	var key_text: String = OS.get_keycode_string(keycode)
-	parts.append(key_text if not key_text.is_empty() else "Key %d" % int(keycode))
+	parts.append(
+		key_text if not key_text.is_empty() else GFInputTextProvider.format_builtin_text(
+			"Key %d" % int(keycode),
+			options
+		)
+	)
 	return " + ".join(parts)
 
 

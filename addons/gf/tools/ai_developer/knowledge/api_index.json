@@ -2,8 +2,8 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "0d38fcf16612caa58f3f7e9f83292e3ea3b5382d2d6803723efdd8e6b52adb0a",
-  "class_count": 949,
+  "source_digest": "c8cee6b415443ac092ea2b27147c89a7b0c138458ed3f880e5e1f1474a072c0e",
+  "class_count": 950,
   "autoload_count": 1,
   "package_count": 63,
   "packages": [
@@ -338,7 +338,7 @@
         "gf.standard.debug.editor",
         "gf.standard.spatial.editor"
       ],
-      "representative_path": "addons/gf/standard/editor/gf_editor_contributions.json"
+      "representative_path": "addons/gf/standard/editor/editor_text.json"
     },
     {
       "id": "gf.standard.input",
@@ -31938,7 +31938,7 @@
       "module": "kernel",
       "package_id": "gf.kernel",
       "path": "addons/gf/kernel/editor/gf_editor_multi_property_field.gd",
-      "summary": "GFEditorMultiPropertyField: 编辑器中多个对象的单属性暂存输入。 显示一致、混合、缺失与不兼容状态。标量整值编辑，Vector2/3/4 及其整数类型按分量编辑。 输入不写对象；调用方将 prepare_changes 的结果交给 GFEditorPropertyBatchCommand。",
+      "summary": "GFEditorMultiPropertyField: 编辑器中多个对象的单属性暂存输入。 显示一致、混合、缺失与不兼容状态。枚举按值、位标志按掩码、向量按分量编辑。 输入不写对象；调用方将 prepare_changes 的结果交给 GFEditorPropertyBatchCommand。",
       "visibility": "public",
       "category": "editor_api",
       "since": "12.0.0",
@@ -32480,6 +32480,33 @@
         }
       ]
     },
+    "GFEditorText": {
+      "owner_kind": "class",
+      "extends": "RefCounted",
+      "module": "kernel",
+      "package_id": "gf.kernel",
+      "path": "addons/gf/kernel/editor/gf_editor_text.gd",
+      "summary": "GF 编辑器文案目录。控件按稳定键读取当前作者语言下的译文，启用工具可随包提供默认词表，项目可逐键覆盖。",
+      "visibility": "public",
+      "category": "editor_api",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "func",
+          "name": "text",
+          "signature": "static func text(key: String, locale: String = \"\") -> String",
+          "summary": "查询一个公开键。语言留空时使用编辑器偏好，缺译依次查找父语言及英文。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_language",
+          "signature": "static func get_language() -> String",
+          "summary": "返回这次编辑会话使用的语言。项目的游戏语言由 Godot 独立管理。",
+          "visibility": "public"
+        }
+      ]
+    },
     "GFEditorTool": {
       "owner_kind": "class",
       "extends": "RefCounted",
@@ -32775,6 +32802,13 @@
           "name": "get_resource_actions",
           "signature": "func get_resource_actions(paths: PackedStringArray) -> Array[Dictionary]",
           "summary": "查询当前资源选择可交给哪些工具；不会加载资源或创建页面。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_tool_map",
+          "signature": "func get_tool_map() -> Array[Dictionary]",
+          "summary": "获取用于工具地图的任务与资源入口；读取时保持工具窗口按需创建。",
           "visibility": "public"
         },
         {
@@ -33118,7 +33152,7 @@
       "module": "kernel",
       "package_id": "gf.kernel",
       "path": "addons/gf/kernel/editor/gf_editor_value_field.gd",
-      "summary": "GFEditorValueField: 编辑器通用 Variant 值输入控件。 根据 Godot 属性信息创建基础输入控件，适合 Inspector、Dock 或批量资源表格复用。 未声明范围的数值允许负值和大值；多行 String 提示使用保留换行的文本框。",
+      "summary": "GFEditorValueField: 编辑器通用 Variant 值输入控件。 根据 Godot 属性信息创建基础输入控件，适合 Inspector、Dock 或批量资源表格复用。 整数和字符串枚举保留声明之外的旧值，具名位标志只修改选项覆盖的位。",
       "visibility": "public",
       "category": "editor_api",
       "since": "3.17.0",
@@ -34876,28 +34910,28 @@
         {
           "kind": "const",
           "name": "SCHEMA_VERSION",
-          "signature": "const SCHEMA_VERSION: int = 3",
+          "signature": "const SCHEMA_VERSION: int = 5",
           "summary": "当前支持的贡献文件 schema 版本。",
           "visibility": "public"
         },
         {
           "kind": "const",
           "name": "PATH_FIELDS",
-          "signature": "const PATH_FIELDS: Array[String] = [\n\t\"access_generator_extension_paths\",\n\t\"debugger_plugin_paths\",\n\t\"editor_action_paths\",\n\t\"editor_dock_paths\",\n\t\"editor_inspector_paths\",\n\t\"export_plugin_paths\",\n\t\"gltf_document_extension_paths\",\n\t\"import_plugin_paths\",\n]",
+          "signature": "const PATH_FIELDS: Array[String] = [\n\t\"access_generator_extension_paths\",\n\t\"debugger_plugin_paths\",\n\t\"editor_action_paths\",\n\t\"editor_dock_paths\",\n\t\"editor_window_paths\",\n\t\"editor_receiver_paths\",\n\t\"editor_inspector_paths\",\n\t\"editor_text_catalog_paths\",\n\t\"export_plugin_paths\",\n\t\"gltf_document_extension_paths\",\n\t\"import_plugin_paths\",\n]",
           "summary": "所有可声明的工具贡献路径字段。",
           "visibility": "public"
         },
         {
           "kind": "const",
           "name": "ALLOWED_FIELDS",
-          "signature": "const ALLOWED_FIELDS: Array[String] = [\n\t\"task_records\",\n\t\"resource_action_records\",\n\t\"schema_version\",\n\t\"extension_id\",\n\t\"access_generator_extension_paths\",\n\t\"debugger_plugin_paths\",\n\t\"editor_action_paths\",\n\t\"editor_dock_paths\",\n\t\"editor_inspector_paths\",\n\t\"export_plugin_paths\",\n\t\"gltf_document_extension_paths\",\n\t\"import_plugin_paths\",\n]",
+          "signature": "const ALLOWED_FIELDS: Array[String] = [\n\t\"task_records\",\n\t\"resource_action_records\",\n\t\"schema_version\",\n\t\"extension_id\",\n\t\"access_generator_extension_paths\",\n\t\"debugger_plugin_paths\",\n\t\"editor_action_paths\",\n\t\"editor_dock_paths\",\n\t\"editor_window_paths\",\n\t\"editor_receiver_paths\",\n\t\"editor_inspector_paths\",\n\t\"editor_text_catalog_paths\",\n\t\"export_plugin_paths\",\n\t\"gltf_document_extension_paths\",\n\t\"import_plugin_paths\",\n]",
           "summary": "工具贡献文件允许的全部顶层字段。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "parse_dictionary",
-          "signature": "static func parse_dictionary(data: Dictionary, expected_extension_id: String = \"\") -> Dictionary",
+          "signature": "static func parse_dictionary( data: Dictionary, expected_extension_id: String = \"\", extension_root: String = \"\" ) -> Dictionary",
           "summary": "校验并规范化一个工具贡献字典。",
           "visibility": "public"
         }
@@ -96616,7 +96650,7 @@
         {
           "kind": "func",
           "name": "commit_paint_patch",
-          "signature": "static func commit_paint_patch( layer: GFTileMetadataLayer, patch: Dictionary, undo_manager: Object, action_name: String = \"Paint Tile Metadata\", execute_immediately: bool = true ) -> Error",
+          "signature": "static func commit_paint_patch( layer: GFTileMetadataLayer, patch: Dictionary, undo_manager: Object, action_name: String = GFEditorText.text(\"standard_math.paint_tile_metadata\"), execute_immediately: bool = true ) -> Error",
           "summary": "将 paint patch 写入 UndoRedo 兼容对象。",
           "visibility": "public"
         },

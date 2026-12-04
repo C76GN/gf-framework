@@ -161,7 +161,7 @@ static func commit_paint_patch(
 	layer: GFTileMetadataLayer,
 	patch: Dictionary,
 	undo_manager: Object,
-	action_name: String = "Paint Tile Metadata",
+	action_name: String = GFEditorText.text("standard_math.paint_tile_metadata"),
 	execute_immediately: bool = true
 ) -> Error:
 	if layer == null or undo_manager == null:

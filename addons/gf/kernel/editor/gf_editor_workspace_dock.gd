@@ -18,6 +18,11 @@ const _GF_VARIANT_ACCESS_SCRIPT = preload("res://addons/gf/kernel/core/gf_varian
 ## @api private
 const _PREFERENCES_SCRIPT = preload("res://addons/gf/kernel/editor/state/gf_editor_preferences.gd")
 
+## 工作区所属插件的清单位置，用来读取版本及识别内置面板的路径。
+## [br]
+## @api private
+const _PLUGIN_CONFIG_PATH: String = "res://addons/gf/plugin.cfg"
+
 ## 为所有声明草稿保留协议的活动页面预留容量，包含已撤销但未清理的草稿。
 ## [br]
 ## @api private
@@ -63,7 +68,7 @@ const DOCUMENTATION_URL: String = "https://gf-framework.readthedocs.io/"
 ## @api framework_internal
 ## [br]
 ## @layer kernel/editor
-const EMPTY_MESSAGE: String = "没有可用的 GF 编辑器面板。"
+const EMPTY_MESSAGE: String = "editor.workspace.no_gf_editor_panels_are_available"
 
 ## 关于文本最大高度。
 ## [br]
@@ -256,6 +261,11 @@ var _page_operation_depth: int = 0
 ## @api private
 var _context_generation: int = 0
 
+## 独立工具窗口复用页面草稿管理，仅显示工具内容。
+## [br]
+## @api private
+var _standalone: bool = false
+
 ## 启动行为选择器。
 ## [br]
 ## @api private
@@ -267,7 +277,8 @@ var _startup_mode: OptionButton = null
 ## 设置工作区面板的尺寸与裁剪策略并建立内部界面。
 ## [br]
 ## @api private
-func _init() -> void:
+func _init(standalone: bool = false) -> void:
+	_standalone = standalone
 	name = "GF"
 	clip_contents = true
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -287,7 +298,7 @@ func _exit_tree() -> void:
 ## [br]
 ## @api private
 func _shortcut_input(event: InputEvent) -> void:
-	if not event is InputEventKey:
+	if _standalone or not event is InputEventKey:
 		return
 	var key: InputEventKey = event
 	if (
@@ -374,7 +385,8 @@ func get_page_titles() -> PackedStringArray:
 	if _tabs == null:
 		return result
 	for index: int in range(_tabs.get_child_count()):
-		var _title_appended: bool = result.append(String(_tabs.get_child(index).name))
+		var page: Node = _tabs.get_child(index)
+		var _title_appended: bool = result.append(str(page.get_meta("display_title", page.name)))
 	return result
 
 
@@ -416,7 +428,8 @@ func select_page(title: String) -> bool:
 	if _tabs == null:
 		return false
 	for index: int in range(_tabs.get_child_count()):
-		if _tabs.get_child(index).name == title:
+		var page: Node = _tabs.get_child(index)
+		if page.get_meta("display_title", page.name) == title or page.name == title:
 			_on_page_button_pressed(index)
 			return true
 	return false
@@ -546,9 +559,11 @@ func _build_ui() -> void:
 	margin.add_child(layout)
 
 	var header: HBoxContainer = HBoxContainer.new()
+	header.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_theme_constant_override("separation", 8)
 	layout.add_child(header)
+	header.visible = not _standalone
 
 	_page_selector = HFlowContainer.new()
 	_page_selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -567,10 +582,10 @@ func _build_ui() -> void:
 
 	_startup_mode = OptionButton.new()
 	_startup_mode.name = "StartupMode"
-	_startup_mode.tooltip_text = "工作区启动方式，仅保存在当前项目的个人编辑器偏好中。"
-	_startup_mode.add_item("首次打开")
-	_startup_mode.add_item("每次打开")
-	_startup_mode.add_item("手动打开")
+	_startup_mode.tooltip_text = GFEditorText.text("editor.workspace.workspace_startup_mode_saved_in_your_personal_editor")
+	_startup_mode.add_item(GFEditorText.text("editor.workspace.on_first_use"))
+	_startup_mode.add_item(GFEditorText.text("editor.workspace.every_time"))
+	_startup_mode.add_item(GFEditorText.text("editor.workspace.manually"))
 	var startup_modes: Array[String] = [
 		"first_use",
 		"always",
@@ -583,21 +598,22 @@ func _build_ui() -> void:
 	header.add_child(_startup_mode)
 
 	_about_button = Button.new()
-	_about_button.text = "关于"
-	_about_button.tooltip_text = "查看 GF Framework 介绍、项目链接、文档地址和版本信息。"
+	_about_button.text = GFEditorText.text("editor.common.about")
+	_about_button.tooltip_text = GFEditorText.text("editor.workspace.view_information_about_gf_framework_links_documentation_and")
 	var _about_pressed_connected: Error = _about_button.pressed.connect(_on_about_button_pressed) as Error
 	header.add_child(_about_button)
 
 	_always_on_top_button = Button.new()
-	_always_on_top_button.text = "置顶"
+	_always_on_top_button.text = GFEditorText.text("editor.workspace.always_on_top")
 	_always_on_top_button.toggle_mode = true
-	_always_on_top_button.tooltip_text = "让 GF Workspace 独立窗口保持在其他窗口上方。"
+	_always_on_top_button.tooltip_text = GFEditorText.text("editor.workspace.keep_the_detached_gf_workspace_window_above_other")
 	var _always_on_top_connected: Error = _always_on_top_button.toggled.connect(_on_always_on_top_toggled) as Error
 	header.add_child(_always_on_top_button)
 
 	_draft_notice = Label.new()
+	_draft_notice.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_draft_notice.name = "WorkspaceDraftNotice"
-	_draft_notice.text = "此贡献已撤销或脚本路径已变化。未保存草稿仍在内存中，当前只读；请恢复原贡献后保存，或使用 Undo 恢复后再刷新贡献。关闭插件会结束本次草稿保留。"
+	_draft_notice.text = GFEditorText.text("editor.workspace.this_contribution_was_revoked_or_its_script_path")
 	_draft_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_draft_notice.hide()
 	layout.add_child(_draft_notice)
@@ -623,7 +639,7 @@ func _rebuild_pages() -> void:
 	# 用户页面的上下文、入树和离树回调都可能重新 setup；等当前操作结束后只应用最新配置。
 	while _rebuild_pending:
 		var selected_page_id: String = get_selected_page_id()
-		if selected_page_id.is_empty():
+		if selected_page_id.is_empty() and not _standalone:
 			selected_page_id = str(_PREFERENCES_SCRIPT.get_value("selected_page", ""))
 		_rebuild_pending = false
 		_page_operation_depth += 1
@@ -673,7 +689,7 @@ func _rebuild_pages() -> void:
 					break
 			if page == null:
 				page = _make_page(record, script_path)
-				_tabs.add_child(page)
+				_tabs.add_child(page, true)
 				_page_records.append(record)
 				_page_load_attempted.append(false)
 			else:
@@ -691,15 +707,10 @@ func _rebuild_pages() -> void:
 				var content: Control = retained_contents[page]
 				_page_controls.append(content)
 				if same_path:
-					var label: String = _resolve_page_label(
-						content,
-						_GF_VARIANT_ACCESS_SCRIPT.get_option_string(
-							record,
-							"label",
-							""
-						)
-					)
-					page.name = label
+					var label: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(record, "label")
+					if label.is_empty():
+						label = _resolve_page_label(content) if content.has_meta("gf_workspace_title_key") else str(page.get_meta("default_title"))
+					page.set_meta("display_title", label)
 					page.set_meta(
 						"short_label",
 						_resolve_short_page_label(record, label)
@@ -774,7 +785,8 @@ func _make_page(record: Dictionary, script_path: String) -> Control:
 	if label.is_empty():
 		label = script_path.get_file().get_basename()
 	var page: Control = Control.new()
-	page.name = label
+	page.name = "WorkspacePage_" + _get_page_id(record).sha256_text()
+	page.set_meta("display_title", label)
 	page.set_meta(
 		"short_label",
 		_resolve_short_page_label(record, label)
@@ -837,26 +849,27 @@ func _create_page(index: int) -> void:
 		return
 	if dock == null:
 		var failure_label: Label = Label.new()
-		failure_label.text = ("已达到 16 个草稿页面容量。请先保存或 Undo 恢复已有草稿，再刷新贡献后重试；已有草稿未被丢弃。" if capacity_rejected else "此页面加载失败，请检查 Godot 错误面板。修复后重新加载 GF 插件。")
+		failure_label.text = (GFEditorText.text("editor.workspace.the_limit_of_16_draft_pages_has_been") if capacity_rejected else GFEditorText.text("editor.workspace.this_page_failed_to_load_check_the_godot"))
 		failure_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		page.add_child(failure_label)
 		failure_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		return
 
-	var label: String = _resolve_page_label(
-		dock,
-		_GF_VARIANT_ACCESS_SCRIPT.get_option_string(
-			record,
-			"label",
-			""
-		)
-	)
-	page.name = label
+	var default_title: String = _resolve_page_label(dock)
+	page.set_meta("default_title", default_title)
+	var label: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(record, "label")
+	if label.is_empty():
+		label = default_title
+	page.set_meta("display_title", label)
 	page.set_meta(
 		"short_label",
 		_resolve_short_page_label(record, label)
 	)
-	dock.name = "%s Content" % label
+	var script_path: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(record, "path")
+	if script_path.begins_with(_PLUGIN_CONFIG_PATH.get_base_dir() + "/") or record.get("localized_label", false) == true:
+		dock.name = "Content"
+	else:
+		dock.name = ("%s Content" % label).validate_node_name()
 	dock.clip_contents = true
 	dock.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	dock.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -866,7 +879,7 @@ func _create_page(index: int) -> void:
 	dock.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if index < _page_buttons.size():
 		_page_buttons[index].text = _resolve_short_page_label(record, label)
-		_page_buttons[index].tooltip_text = "切换到 %s" % page.name
+		_page_buttons[index].tooltip_text = GFEditorText.text("editor.workspace.switch_to") % label
 
 
 ## 加载贡献脚本并确认其可实例化且继承 Control，再调用 new 创建页面。
@@ -1124,69 +1137,65 @@ func _draft_page_count() -> int:
 ## @api private
 func _make_empty_page() -> Control:
 	var page: CenterContainer = CenterContainer.new()
-	page.name = "概览"
+	page.name = "Overview"
+	page.set_meta(
+		"display_title",
+		GFEditorText.text("editor.workspace.overview")
+	)
 	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 
 	var label: Label = Label.new()
-	label.text = EMPTY_MESSAGE
+	label.text = GFEditorText.text(EMPTY_MESSAGE)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	page.add_child(label)
 	return page
 
 
-## 优先使用非空 fallback_label，其次使用 dock.name，最后返回 `Panel`。
+## 优先通过页面的词条键获取标题，其次采用自定义节点名称，最后使用通用面板标题。
 ## [br]
 ## @api private
-func _resolve_page_label(dock: Control, fallback_label: String) -> String:
-	if not fallback_label.is_empty():
-		return fallback_label
-	if dock != null and not dock.name.is_empty():
+func _resolve_page_label(dock: Control) -> String:
+	if dock.has_meta("gf_workspace_title_key"):
+		return GFEditorText.text(str(dock.get_meta("gf_workspace_title_key")))
+	if not dock.name.is_empty():
 		return dock.name
-	return "Panel"
+	return GFEditorText.text("editor.workspace.panel")
 
 
-## 优先采用记录中的 short_label，否则移除 `GF ` 前缀并映射已知长标题。
-## 未命中映射时返回处理后的完整标题。
+## 优先使用贡献提供的短标题。兼容旧版内置贡献中按原始英文标题约定的简称。
 ## [br]
 ## @api private
 func _resolve_short_page_label(record: Dictionary, label: String) -> String:
-	var explicit_label: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(
-		record,
-		"short_label",
-		""
-	).strip_edges()
+	var explicit_label: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(record, "short_label").strip_edges()
 	if not explicit_label.is_empty():
 		return explicit_label
-
-	var result: String = label.strip_edges()
-	if result.begins_with("GF "):
-		result = result.substr(3)
-	match result:
+	var path: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(record, "path")
+	if not path.begins_with(_PLUGIN_CONFIG_PATH.get_base_dir() + "/") or record.get("localized_label", false) == true:
+		return label
+	var legacy_label: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(record, "label").strip_edges()
+	if legacy_label.is_empty():
+		return label
+	var short_label: String = legacy_label.trim_prefix("GF ")
+	match short_label:
 		"State Tools":
-			return "状态"
+			return GFEditorText.text("editor.common.state")
 		"Input Mapping":
-			return "输入"
-		"Storage Viewer":
-			return "存储"
-		"Save Viewer":
-			return "存储"
-		"Signal Graph":
-			return "信号诊断"
-		"Signal Diagnostics":
-			return "信号诊断"
+			return GFEditorText.text("editor.workspace.input")
+		"Storage Viewer", "Save Viewer":
+			return GFEditorText.text("editor.workspace.storage")
+		"Signal Graph", "Signal Diagnostics":
+			return GFEditorText.text("editor.workspace.signal_diagnostics")
 		"Diagnostics":
-			return "诊断"
+			return GFEditorText.text("editor.common.diagnostics")
 		"Extensions":
-			return "扩展"
-		"Flow":
-			return "流程"
+			return GFEditorText.text("editor.common.extension")
+		"Flow", "Flow Tools":
+			return GFEditorText.text("editor.workspace.flow")
 		"Save":
-			return "保存"
-		"Flow Tools":
-			return "流程"
-	return result
+			return GFEditorText.text("editor.common.save")
+	return short_label
 
 
 ## 对每条 dock 记录执行深复制，隔离 setup 输入数组中的字典与嵌套数据。
@@ -1226,9 +1235,9 @@ func _sync_always_on_top_button() -> void:
 	_always_on_top_button.disabled = not available
 	_always_on_top_button.set_pressed_no_signal(available and window.always_on_top)
 	if available:
-		_always_on_top_button.tooltip_text = "让 GF Workspace 独立窗口保持在其他窗口上方。"
+		_always_on_top_button.tooltip_text = GFEditorText.text("editor.workspace.keep_the_detached_gf_workspace_window_above_other")
 	else:
-		_always_on_top_button.tooltip_text = "当前工作区没有运行在独立窗口中，无法置顶。"
+		_always_on_top_button.tooltip_text = GFEditorText.text("editor.workspace.detach_the_workspace_window_to_use_always_on")
 
 
 ## 沿祖先链查找标题等于 WORKSPACE_TITLE 的 Window；未找到时返回 null。
@@ -1239,7 +1248,7 @@ func _get_workspace_window() -> Window:
 	while current != null:
 		if current is Window:
 			var window: Window = current
-			if window.title == WORKSPACE_TITLE:
+			if window.has_meta("gf_workspace_window") or window.title == WORKSPACE_TITLE:
 				return window
 		current = current.get_parent()
 	return null
@@ -1265,7 +1274,7 @@ func _rebuild_page_buttons() -> void:
 			String(page.name)
 		)
 		button.toggle_mode = true
-		button.tooltip_text = "切换到 %s" % page.name
+		button.tooltip_text = GFEditorText.text("editor.workspace.switch_to") % page.get_meta("display_title", page.name)
 		button.custom_minimum_size = Vector2(PAGE_BUTTON_MIN_WIDTH, 30.0)
 		button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		var _page_button_connected: Error = button.pressed.connect(_on_page_button_pressed.bind(index)) as Error
@@ -1296,12 +1305,13 @@ func _update_status() -> void:
 			and _revoked_pages.has(_tabs.get_tab_control(_tabs.current_tab))
 		)
 	if _tabs == null or _tabs.get_child_count() <= 0:
-		_set_status(EMPTY_MESSAGE)
+		_set_status(GFEditorText.text(EMPTY_MESSAGE))
 		return
 
-	var current_title: String = String(_tabs.get_child(_tabs.current_tab).name)
+	var page: Node = _tabs.get_child(_tabs.current_tab)
+	var current_title: String = str(page.get_meta("display_title", page.name))
 	_set_status(
-		"%d 个页面 · 当前：%s"
+		GFEditorText.text("editor.workspace.pages_current")
 		% [_tabs.get_child_count(), current_title]
 	)
 
@@ -1314,7 +1324,8 @@ func _ensure_about_dialog() -> void:
 		return
 
 	_about_dialog = AcceptDialog.new()
-	_about_dialog.title = "关于 GF Framework"
+	_about_dialog.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_about_dialog.title = GFEditorText.text("editor.workspace.about_gf_framework")
 	_about_dialog.min_size = ABOUT_DIALOG_SIZE
 	_about_dialog.max_size = ABOUT_DIALOG_SIZE
 	_about_dialog.unresizable = true
@@ -1331,20 +1342,20 @@ func _make_about_text() -> String:
 	return "\n".join(
 		[
 			"GF Framework",
-			"版本：%s" % _get_framework_version(),
+			GFEditorText.text("editor.workspace.version") % _get_framework_version(),
 			"",
-			"面向 Godot 4 的轻量级游戏架构框架。",
-			"它把数据、逻辑、表现、运行时服务和纯算法基础件拆开管理，帮助项目保持可预测的生命周期、清晰的依赖边界和可测试的玩法代码。",
+			GFEditorText.text("editor.workspace.a_lightweight_game_architecture_framework_for_godot_4"),
+			GFEditorText.text("editor.workspace.gf_separates_data_logic_presentation_runtime_services_and"),
 			"",
-			"项目地址：%s" % PROJECT_URL,
-			"文档地址：%s" % DOCUMENTATION_URL,
-			"Issues：%s" % ISSUE_URL,
-			"Releases：%s" % RELEASES_URL,
+			GFEditorText.text("editor.workspace.project") % PROJECT_URL,
+			GFEditorText.text("editor.workspace.documentation") % DOCUMENTATION_URL,
+			GFEditorText.text("editor.workspace.issues") % ISSUE_URL,
+			GFEditorText.text("editor.workspace.releases") % RELEASES_URL,
 			"",
-			"联系方式：",
-			"E-mail：%s" % CONTACT_EMAIL,
-			"WeChat：%s" % CONTACT_WECHAT,
-			"QQ：%s" % CONTACT_QQ,
+			GFEditorText.text("editor.workspace.contact"),
+			GFEditorText.text("editor.workspace.e_mail") % CONTACT_EMAIL,
+			GFEditorText.text("editor.workspace.wechat") % CONTACT_WECHAT,
+			GFEditorText.text("editor.workspace.qq") % CONTACT_QQ,
 		]
 	)
 
@@ -1397,29 +1408,29 @@ func _make_about_content() -> Control:
 
 	var issues_button: Button = Button.new()
 	issues_button.name = "AboutIssuesButton"
-	issues_button.text = "Issues"
-	issues_button.tooltip_text = "打开 GF Framework Issues 页面。"
+	issues_button.text = GFEditorText.text("editor.workspace.issues_button")
+	issues_button.tooltip_text = GFEditorText.text("editor.workspace.open_the_gf_framework_issues_page")
 	var _issues_connected: Error = issues_button.pressed.connect(_on_about_link_button_pressed.bind(ISSUE_URL)) as Error
 	action_row.add_child(issues_button)
 
 	var releases_button: Button = Button.new()
 	releases_button.name = "AboutReleasesButton"
-	releases_button.text = "Releases"
-	releases_button.tooltip_text = "打开 GF Framework Releases 页面。"
+	releases_button.text = GFEditorText.text("editor.workspace.releases.releases")
+	releases_button.tooltip_text = GFEditorText.text("editor.workspace.open_the_gf_framework_releases_page")
 	var _releases_connected: Error = releases_button.pressed.connect(_on_about_link_button_pressed.bind(RELEASES_URL)) as Error
 	action_row.add_child(releases_button)
 
 	_version_check_button = Button.new()
 	_version_check_button.name = "AboutVersionCheckButton"
-	_version_check_button.text = "检测最新版本"
-	_version_check_button.tooltip_text = "从 GitHub Releases 检测当前 GF Framework 是否为最新发布版本。"
+	_version_check_button.text = GFEditorText.text("editor.workspace.check_for_updates")
+	_version_check_button.tooltip_text = GFEditorText.text("editor.workspace.compare_the_installed_gf_framework_version_with_the")
 	var _version_check_connected: Error = _version_check_button.pressed.connect(_on_version_check_pressed) as Error
 	action_row.add_child(_version_check_button)
 
 	_update_release_button = Button.new()
 	_update_release_button.name = "AboutUpdateReleaseButton"
-	_update_release_button.text = "打开更新页面"
-	_update_release_button.tooltip_text = "打开检测到的新版本 Release 页面，由维护者按项目状态手动更新。"
+	_update_release_button.text = GFEditorText.text("editor.workspace.open_release_page")
+	_update_release_button.tooltip_text = GFEditorText.text("editor.workspace.open_the_new_release_so_the_maintainer_can")
 	_update_release_button.visible = false
 	var _update_release_connected: Error = _update_release_button.pressed.connect(_on_update_release_pressed) as Error
 	action_row.add_child(_update_release_button)
@@ -1435,7 +1446,7 @@ func _make_about_content() -> Control:
 		0.72,
 		0.72
 	)
-	_version_status_label.text = "当前版本：%s。可手动检测最新发布版本。" % _get_framework_version()
+	_version_status_label.text = GFEditorText.text("editor.workspace.current_version_check_for_the_latest_release_at") % _get_framework_version()
 	layout.add_child(_version_status_label)
 
 	var confirm_center: CenterContainer = CenterContainer.new()
@@ -1445,7 +1456,7 @@ func _make_about_content() -> Control:
 
 	var confirm_button: Button = Button.new()
 	confirm_button.name = "AboutConfirmButton"
-	confirm_button.text = "确定"
+	confirm_button.text = GFEditorText.text("editor.common.ok")
 	confirm_button.custom_minimum_size = Vector2(96.0, 0.0)
 	var _confirm_connected: Error = confirm_button.pressed.connect(_on_about_confirm_pressed) as Error
 	confirm_center.add_child(confirm_button)
@@ -1456,24 +1467,49 @@ func _make_about_content() -> Control:
 ## [br]
 ## @api private
 func _make_about_bbcode() -> String:
-	return "\n".join(
+	var links: PackedStringArray = [
+		_about_link(
+			PROJECT_URL,
+			GFEditorText.text("editor.workspace.github_link")
+		),
+		_about_link(
+			DOCUMENTATION_URL,
+			GFEditorText.text("editor.workspace.documentation_link")
+		),
+		_about_link(
+			ISSUE_URL,
+			GFEditorText.text("editor.workspace.issues_button")
+		),
+		_about_link(
+			RELEASES_URL,
+			GFEditorText.text("editor.workspace.releases.releases")
+		),
+	]
+	var version: String = GFEditorText.text("editor.workspace.version") % _get_framework_version()
+	var email: String = GFEditorText.text("editor.workspace.e_mail").replace("[", "[lb]") % _about_link(
+		"mailto:" + CONTACT_EMAIL,
+		CONTACT_EMAIL
+	)
+	var wechat: String = GFEditorText.text("editor.workspace.wechat") % CONTACT_WECHAT
+	var qq: String = GFEditorText.text("editor.workspace.qq") % CONTACT_QQ
+	return "[center]" + "\n".join(
 		[
-			"[center][b]GF Framework[/b] · 版本：%s" % _get_framework_version(),
-			"面向 Godot 4 的轻量级游戏架构框架。",
-			(
-				"[url=%s]GitHub[/url] · [url=%s]文档[/url] · [url=%s]Issues[/url] · [url=%s]Releases[/url]"
-				% [
-					PROJECT_URL,
-					DOCUMENTATION_URL,
-					ISSUE_URL,
-					RELEASES_URL,
-				]
-			),
-			"E-mail：[url=mailto:%s]%s[/url]"
-			% [CONTACT_EMAIL, CONTACT_EMAIL],
-			"WeChat：%s · QQ：%s[/center]"
-			% [CONTACT_WECHAT, CONTACT_QQ],
+			"[b]GF Framework[/b] · " + version.replace("[", "[lb]"),
+			GFEditorText.text("editor.workspace.a_lightweight_game_architecture_framework_for_godot_4").replace("[", "[lb]"),
+			" · ".join(links),
+			email,
+			(wechat + " · " + qq).replace("[", "[lb]"),
 		]
+	) + "[/center]"
+
+
+## 用固定目的地址和可替换的纯文本标题构建介绍页链接。
+## [br]
+## @api private
+func _about_link(url: String, caption: String) -> String:
+	return (
+		"[url=%s]%s[/url]"
+		% [url, caption.replace("[", "[lb]")]
 	)
 
 
@@ -1482,7 +1518,7 @@ func _make_about_bbcode() -> String:
 ## @api private
 func _get_framework_version() -> String:
 	var config: ConfigFile = ConfigFile.new()
-	var error: Error = config.load("res://addons/gf/plugin.cfg")
+	var error: Error = config.load(_PLUGIN_CONFIG_PATH)
 	if error != OK:
 		return "unknown"
 	return _GF_VARIANT_ACCESS_SCRIPT.to_text(
@@ -1520,7 +1556,7 @@ func _request_latest_version() -> void:
 	_ensure_latest_version_request()
 	if not is_instance_valid(_latest_version_request):
 		_set_version_status(
-			"无法创建版本检测请求。",
+			GFEditorText.text("editor.workspace.could_not_create_the_update_request"),
 			Color(
 				0.9,
 				0.56,
@@ -1532,10 +1568,10 @@ func _request_latest_version() -> void:
 
 	var status: HTTPClient.Status = _latest_version_request.get_http_client_status()
 	if status != HTTPClient.STATUS_DISCONNECTED:
-		_set_version_status("正在检测最新版本，请稍候。")
+		_set_version_status(GFEditorText.text("editor.workspace.checking_for_updates_please_wait"))
 		return
 
-	_set_version_status("正在检测最新版本...")
+	_set_version_status(GFEditorText.text("editor.workspace.checking_for_updates"))
 	_set_update_release_button(false)
 	if is_instance_valid(_version_check_button):
 		_version_check_button.disabled = true
@@ -1550,7 +1586,7 @@ func _request_latest_version() -> void:
 		if is_instance_valid(_version_check_button):
 			_version_check_button.disabled = false
 		_set_version_status(
-			"无法发起版本检测：%s。" % error_string(error),
+			GFEditorText.text("editor.workspace.could_not_start_the_update_check") % error_string(error),
 			Color(
 				0.9,
 				0.56,
@@ -1588,7 +1624,7 @@ func _make_latest_version_status(
 	var current: String = _normalize_version_tag(current_version)
 	if latest.is_empty():
 		return {
-			"message": "未能读取最新发布版本。",
+			"message": GFEditorText.text("editor.workspace.could_not_read_the_latest_release_version"),
 			"color": Color(
 				0.9,
 				0.56,
@@ -1599,7 +1635,7 @@ func _make_latest_version_status(
 		}
 	if current.is_empty() or current == "unknown":
 		return {
-			"message": "最新发布版本：%s。当前版本未知。" % latest,
+			"message": GFEditorText.text("editor.workspace.latest_release_the_installed_version_is_unknown") % latest,
 			"color": Color(
 				0.86,
 				0.74,
@@ -1612,7 +1648,7 @@ func _make_latest_version_status(
 	var compare: int = _compare_version_strings(latest, current)
 	if compare > 0:
 		return {
-			"message": "发现新版本：%s。当前版本：%s。"
+			"message": GFEditorText.text("editor.workspace.new_version_installed_version")
 			% [latest, current],
 			"color": Color(
 				0.86,
@@ -1624,7 +1660,7 @@ func _make_latest_version_status(
 		}
 	if compare < 0:
 		return {
-			"message": "当前版本 %s 高于最新发布 %s。"
+			"message": GFEditorText.text("editor.workspace.the_installed_version_is_newer_than_the_latest")
 			% [current, latest],
 			"color": Color(
 				0.86,
@@ -1635,7 +1671,7 @@ func _make_latest_version_status(
 			"release_url": _normalize_release_url(release_url),
 		}
 	return {
-		"message": "当前已是最新版本：%s。" % current,
+		"message": GFEditorText.text("editor.workspace.you_have_the_latest_version") % current,
 		"color": Color(
 			0.56,
 			0.82,
@@ -1819,7 +1855,11 @@ func _get_page_id(record: Dictionary) -> String:
 ## [br]
 ## @api private
 func _save_selected_page() -> void:
-	if _rebuilding_pages or _rebuild_pending:
+	if (
+		_standalone
+		or _rebuilding_pages
+		or _rebuild_pending
+	):
 		return
 	var page_id: String = get_selected_page_id()
 	if not page_id.is_empty():
@@ -1909,7 +1949,13 @@ func _on_startup_mode_selected(index: int) -> void:
 ## @api private
 func _on_about_link_clicked(meta: Variant) -> void:
 	var link: String = str(meta)
-	if not link.is_empty():
+	if link in [
+		PROJECT_URL,
+		DOCUMENTATION_URL,
+		ISSUE_URL,
+		RELEASES_URL,
+		"mailto:" + CONTACT_EMAIL,
+	]:
 		var _open_error: Error = OS.shell_open(link)
 
 
@@ -1951,7 +1997,7 @@ func _on_latest_version_request_completed(
 
 	if result != HTTPRequest.RESULT_SUCCESS:
 		_set_version_status(
-			"无法检测最新版本：网络请求失败。",
+			GFEditorText.text("editor.workspace.update_check_failed_network_request_failed"),
 			Color(
 				0.9,
 				0.56,
@@ -1962,7 +2008,7 @@ func _on_latest_version_request_completed(
 		return
 	if response_code < 200 or response_code >= 300:
 		_set_version_status(
-			"无法检测最新版本：HTTP %d。" % response_code,
+			GFEditorText.text("editor.workspace.update_check_failed_http") % response_code,
 			Color(
 				0.9,
 				0.56,
@@ -1975,7 +2021,7 @@ func _on_latest_version_request_completed(
 	var parsed: Variant = JSON.parse_string(body.get_string_from_utf8())
 	if not (parsed is Dictionary):
 		_set_version_status(
-			"无法检测最新版本：返回内容不是 JSON 对象。",
+			GFEditorText.text("editor.workspace.update_check_failed_the_response_is_not_a"),
 			Color(
 				0.9,
 				0.56,

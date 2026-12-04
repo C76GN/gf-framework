@@ -2,7 +2,7 @@
 
 ## GFEditorMultiPropertyField: 编辑器中多个对象的单属性暂存输入。
 ##
-## 显示一致、混合、缺失与不兼容状态。标量整值编辑，Vector2/3/4 及其整数类型按分量编辑。
+## 显示一致、混合、缺失与不兼容状态。枚举按值、位标志按掩码、向量按分量编辑。
 ## 输入不写对象；调用方将 prepare_changes 的结果交给 GFEditorPropertyBatchCommand。
 ## 目标在暂存期间使用弱引用，取消、重新配置和离树均丢弃草稿。
 ## [br]
@@ -38,6 +38,11 @@ const _PROPERTY_TOOLS_SCRIPT = preload("res://addons/gf/kernel/core/gf_object_pr
 ## [br]
 ## @api private
 const _VALUE_FIELD_SCRIPT = preload("res://addons/gf/kernel/editor/gf_editor_value_field.gd")
+
+## 显示各目标共有或部分设置的具名标志。
+## [br]
+## @api private
+const _FLAGS_MENU_SCRIPT = preload("res://addons/gf/kernel/editor/gf_editor_flags_menu.gd")
 
 ## 多分量向量按顺序读取和构造的属性名称。
 ## [br]
@@ -112,6 +117,21 @@ var _components: Dictionary = {}
 ## @api private
 var _draft: Dictionary = {}
 
+## 选择建立时全部目标都已设置的位，供菜单判断全选。
+## [br]
+## @api private
+var _common_flags: int = 0
+
+## 选择建立时至少一个目标已设置的位。
+## [br]
+## @api private
+var _any_flags: int = 0
+
+## 用户明确编辑过的位。草稿的 value 保存其中最后要求设置的位。
+## [br]
+## @api private
+var _edited_flags: int = 0
+
 ## 当前状态说明标签，控件重建时替换。
 ## [br]
 ## @api private
@@ -149,6 +169,7 @@ func _enter_tree() -> void:
 func _exit_tree() -> void:
 	_accepting_input = false
 	_draft.clear()
+	_edited_flags = 0
 	_reset_component_inputs()
 	draft_changed.emit()
 
@@ -187,12 +208,19 @@ func configure(targets: Array[Object], property: StringName) -> void:
 ## @since 12.0.0
 func cancel_edit() -> void:
 	_draft.clear()
+	_edited_flags = 0
 	_components.clear()
 	var selection: Dictionary = _inspect_selection()
 	_status = _string_field(selection, "status")
 	_property_info = _dictionary_field(selection, "property_info")
 	var values: Array = _array_field(selection, "values")
 	if _status == "uniform" or _status == "mixed":
+		if _uses_flags_menu():
+			_common_flags = -1
+			_any_flags = 0
+			for mask: int in values:
+				_common_flags &= mask
+				_any_flags |= mask
 		var first_components: Array = _split_value(values[0])
 		for index: int in range(first_components.size()):
 			var component: String = "value" if first_components.size() == 1 else _VECTOR_COMPONENTS[index]
@@ -257,7 +285,17 @@ func prepare_changes() -> Dictionary:
 			"changes": [],
 		}
 	var changes: Array[Dictionary] = []
-	for reference: WeakRef in _targets:
+	var values: Array = _array_field(selection, "values")
+	var choice: bool = (
+		_edited_flags != 0
+		or (
+			_int_field(info, "hint") == PROPERTY_HINT_ENUM
+			and _int_field(info, "type") in [TYPE_INT, TYPE_STRING]
+		)
+	)
+	var has_effect: bool = not choice
+	for index: int in range(_targets.size()):
+		var reference: WeakRef = _targets[index]
 		var target_value: Variant = reference.get_ref()
 		if not target_value is Object or not is_instance_valid(target_value):
 			return {
@@ -270,12 +308,20 @@ func prepare_changes() -> Dictionary:
 		for component: String in _components:
 			if not _draft.has(component):
 				continue
-			var change: Dictionary = { "target": target, "new_value": _draft[component] }
+			var new_value: Variant = _draft[component]
+			if _edited_flags != 0:
+				var current: int = values[index]
+				new_value = _apply_flag_draft(current)
+			if choice and values[index] != new_value:
+				has_effect = true
+			var change: Dictionary = { "target": target, "new_value": new_value }
 			if component == "value":
 				change["property_name"] = _property
 			else:
 				change["property_path"] = NodePath(String(_property) + ":" + component)
 			changes.append(change)
+	if not has_effect:
+		changes.clear()
 	return {
 		"ok": true,
 		"error": OK,
@@ -360,6 +406,20 @@ func _same_schema(first: Dictionary, second: Dictionary) -> bool:
 	return not first.is_empty() and not second.is_empty()
 
 
+## 普通整数位标志有独立的逐位草稿，其他整数提示沿用标量输入。
+## [br]
+## @api private
+func _uses_flags_menu() -> bool:
+	return _int_field(_property_info, "type") == TYPE_INT and _int_field(_property_info, "hint") == PROPERTY_HINT_FLAGS
+
+
+## 保留目标当前的未编辑位，将草稿内的设置与清除意图合并到该值中。
+## [br]
+## @api private
+func _apply_flag_draft(current: int) -> int:
+	return (current & ~_edited_flags) | _int_field(_draft, "value")
+
+
 ## 递增 UI 代次并重建状态标签与分量输入行，将每个控件信号绑定到本代次。
 ## 重建期间 `_updating` 保持开启，避免初始化值触发草稿更新。
 ## [br]
@@ -374,13 +434,25 @@ func _rebuild_controls() -> void:
 	_status_label.name = "MultiPropertyStatus"
 	_status_label.text = _status_text()
 	add_child(_status_label)
-	if _status in ["uniform", "mixed"]:
+	if _status in ["uniform", "mixed"] and _uses_flags_menu():
+		var row: HBoxContainer = HBoxContainer.new()
+		var label: Label = Label.new()
+		label.text = String(_property)
+		row.add_child(label)
+		var menu: _FLAGS_MENU_SCRIPT = _FLAGS_MENU_SCRIPT.new(_string_field(_property_info, "hint_string"))
+		menu.name = "Component_value"
+		menu.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		menu.set_masks(_common_flags, _any_flags)
+		row.add_child(menu)
+		add_child(row)
+		var _connected: int = menu.flag_toggled.connect(_on_flag_toggled.bind(menu, _ui_generation))
+	elif _status in ["uniform", "mixed"]:
 		for component: String in _components:
 			var entry: Dictionary = _dictionary_field(_components, component)
 			var row: HBoxContainer = HBoxContainer.new()
 			var enabled: CheckBox = CheckBox.new()
 			enabled.name = "Edit_" + component
-			enabled.text = "修改"
+			enabled.text = GFEditorText.text("editor.common.edit")
 			enabled.button_pressed = _draft.has(component)
 			row.add_child(enabled)
 			var field: GFEditorValueField = _VALUE_FIELD_SCRIPT.new()
@@ -393,10 +465,12 @@ func _rebuild_controls() -> void:
 				info,
 				_draft.get(component, component_value)
 			)
+			if entry.get("mixed") == true and not _draft.has(component):
+				enabled.disabled = field.show_mixed_enum()
 			field.set_label(component if component != "value" else String(_property))
 			row.add_child(field)
 			var label: Label = Label.new()
-			label.text = "混合" if entry.get("mixed") == true else "一致"
+			label.text = GFEditorText.text("editor.multi_property_field.mixed") if entry.get("mixed") == true else GFEditorText.text("editor.multi_property_field.uniform")
 			row.add_child(label)
 			add_child(row)
 			var _value_connection: int = field.value_changed.connect(
@@ -428,9 +502,15 @@ func _reset_component_inputs() -> void:
 			true,
 			false
 		)
+		var requires_choice: bool = false
 		if field_node is GFEditorValueField:
 			var field: GFEditorValueField = field_node
 			field.set_value(entry.get("value"))
+			if entry.get("mixed") == true:
+				requires_choice = field.show_mixed_enum()
+		elif field_node is _FLAGS_MENU_SCRIPT:
+			var menu: _FLAGS_MENU_SCRIPT = field_node
+			menu.set_masks(_common_flags, _any_flags)
 		var checkbox_node: Node = find_child(
 			"Edit_" + component,
 			true,
@@ -439,6 +519,7 @@ func _reset_component_inputs() -> void:
 		if checkbox_node is CheckBox:
 			var checkbox: CheckBox = checkbox_node
 			checkbox.set_pressed_no_signal(false)
+			checkbox.disabled = requires_choice
 	_updating = false
 
 
@@ -447,23 +528,25 @@ func _reset_component_inputs() -> void:
 ## [br]
 ## @api private
 func _status_text() -> String:
+	if _status in ["uniform", "mixed"] and _uses_flags_menu():
+		return GFEditorText.text("editor.multi_property_field.select_the_flags_to_set_or_clear")
 	match _status:
 		"empty":
-			return "请选择资源和属性。"
+			return GFEditorText.text("editor.multi_property_field.select_resources_and_a_property")
 		"invalid":
-			return "选择包含失效目标，无法编辑。"
+			return GFEditorText.text("editor.multi_property_field.the_selection_contains_an_invalid_target_editing_is")
 		"missing":
-			return "部分目标缺失此属性，无法编辑。"
+			return GFEditorText.text("editor.multi_property_field.some_selected_targets_lack_this_property_editing_is")
 		"incompatible":
-			return "属性类型或编辑提示不兼容，无法编辑。"
+			return GFEditorText.text("editor.multi_property_field.the_property_types_or_editor_hints_are_incompatible")
 		"readonly":
-			return "属性只读，无法编辑。"
+			return GFEditorText.text("editor.multi_property_field.this_property_is_read_only")
 		"unsupported":
-			return "此类型仅展示；多选编辑支持标量和向量。"
+			return GFEditorText.text("editor.multi_property_field.this_type_is_display_only_multi_edit_supports")
 		"mixed":
-			return "混合值 · 仅应用勾选的值或分量。"
+			return GFEditorText.text("editor.multi_property_field.mixed_values_only_checked_values_or_components_will")
 		_:
-			return "一致值 · 仅应用勾选的值或分量。"
+			return GFEditorText.text("editor.multi_property_field.uniform_values_only_checked_values_or_components_will")
 
 
 ## 将支持的 Vector2/3/4 整数或浮点向量展开为分量数组，其余值包装为单元素数组。
@@ -555,6 +638,31 @@ func _int_field(source: Dictionary, key: String) -> int:
 
 # --- 信号处理函数 ---
 
+## 后一次操作覆盖重叠位的先前意图，其余位仍由每个目标在提交前提供。
+## [br]
+## @api private
+func _on_flag_toggled(
+	mask: int,
+	enabled: bool,
+	menu: _FLAGS_MENU_SCRIPT,
+	generation: int
+) -> void:
+	if (
+		_updating
+		or not _accepting_input
+		or generation != _ui_generation
+	):
+		return
+	var set_bits: int = 0 if _edited_flags == 0 else _int_field(_draft, "value")
+	_edited_flags |= mask
+	_draft["value"] = (set_bits | mask) if enabled else (set_bits & ~mask)
+	menu.set_masks(
+		_apply_flag_draft(_common_flags),
+		_apply_flag_draft(_any_flags)
+	)
+	draft_changed.emit()
+
+
 ## 接受当前控件代次的值变化，将分量加入草稿并自动勾选其编辑框。
 ## 重建、离树或过期控件发出的信号会被忽略。
 ## [br]
@@ -572,6 +680,7 @@ func _on_component_value_changed(
 	):
 		return
 	_draft[component] = value
+	enabled.disabled = false
 	enabled.set_pressed_no_signal(true)
 	draft_changed.emit()
 
@@ -593,7 +702,10 @@ func _on_component_toggled(
 	):
 		return
 	if enabled:
-		_draft[component] = field.get_value()
+		var value: Variant = field.get_value()
+		if value == null:
+			return
+		_draft[component] = value
 	else:
 		var _erased: bool = _draft.erase(component)
 	draft_changed.emit()

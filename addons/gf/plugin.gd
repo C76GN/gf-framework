@@ -202,6 +202,11 @@ var _plugin_active: bool = false
 ## [br]
 var _editor_contribution_records: Dictionary = {}
 
+## 随包词表本次安装的读取、归属与冲突问题，随同其他注册结果返回给扩展管理器。
+## [br]
+## @api private
+var _text_catalog_issues: Array[String] = []
+
 ## 标准库编辑器贡献刷新报告。
 ## [br]
 ## @api private
@@ -235,7 +240,6 @@ func _enter_tree() -> void:
 	_plugin_active = true
 	GFPluginAutoload.ensure(self)
 	_reload_editor_contribution_reports()
-	GFPluginProjectSettings.ensure_all(_get_record_array(_editor_contribution_records, "project_setting_records"))
 	_setup_actions_and_menu()
 	var active_editor_records: Dictionary = _make_active_editor_records()
 	GFPluginProjectSettings.ensure_all(_get_record_array(active_editor_records, "project_setting_records"))
@@ -311,6 +315,7 @@ func _exit_tree() -> void:
 	_editor_contribution_records = {}
 	_standard_editor_contribution_report = {}
 	_builtin_tool_editor_contribution_report = {}
+	_text_catalog_issues = GFEditorText.replace_tool_catalogs([])
 
 
 # --- 框架内部方法 ---
@@ -361,6 +366,7 @@ func _capture_extension_settings() -> Dictionary:
 ## @api private
 func _collect_editor_apply_issues() -> Array[String]:
 	var issues: Array[String] = _GF_PLUGIN_APPLY_REPORT_SCRIPT.collect_discovery_issues([_standard_editor_contribution_report, _builtin_tool_editor_contribution_report])
+	issues.append_array(_text_catalog_issues)
 	var selection_report: Dictionary = GFExtensionSettingsBase.get_extension_selection_report()
 	if (
 		not _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
@@ -406,6 +412,8 @@ func _setup_dock_tools() -> void:
 		_get_record_array(_editor_contribution_records, "task_records"),
 		_get_record_array(_editor_contribution_records, "resource_action_records")
 	)
+	if _menu != null:
+		_menu.install_tool_entries(_dock_tools.get_entry_points())
 	if _refresh_state.get_requested_generation() == 0:
 		_apply_report.complete(
 			0,
@@ -566,7 +574,6 @@ func _apply_editor_contributions_refresh(generation: int) -> void:
 	var applied_settings: Dictionary = _capture_extension_settings()
 	GFExtensionSettingsBase.clear_manifest_cache()
 	_reload_editor_contribution_reports()
-	GFPluginProjectSettings.ensure_all(_get_record_array(_editor_contribution_records, "project_setting_records"))
 
 	if _inspector_tools != null:
 		_inspector_tools.cleanup(self)
@@ -670,7 +677,7 @@ func _cancel_editor_contribution_refresh() -> void:
 	_refresh_state.cancel()
 
 
-## 先加载 standard 记录，再以其为基础合并内置工具目录，保存有效记录并发布两个来源的有界诊断。
+## 合并标准库和内置工具记录，补齐扩展设置，在创建菜单和面板前安装启用工具的词表。
 ## [br]
 ## @api private
 func _reload_editor_contribution_reports() -> void:
@@ -688,6 +695,8 @@ func _reload_editor_contribution_reports() -> void:
 	)
 	_publish_standard_editor_contribution_diagnostic(_standard_editor_contribution_report)
 	_publish_builtin_tool_editor_contribution_diagnostic(_builtin_tool_editor_contribution_report)
+	GFPluginProjectSettings.ensure_all(_get_record_array(_editor_contribution_records, "project_setting_records"))
+	_text_catalog_issues = GFEditorText.replace_tool_catalogs(GFExtensionSettingsBase.get_enabled_editor_contribution_records("editor_text_catalog_paths"))
 
 
 ## 委托注册表读取 standard 编辑器贡献清单，保留加载状态及可用记录供后续合并与诊断。
@@ -896,7 +905,7 @@ func _get_record_array(records: Dictionary, key: String) -> Array[Dictionary]:
 ## @api private
 func _on_workspace_requested() -> void:
 	if _dock_tools != null:
-		_dock_tools.show_workspace()
+		var _map: Control = _dock_tools.open_workspace_page("res://addons/gf/kernel/editor/workspace/gf_workspace_home.gd")
 
 
 ## 将动作菜单的刷新信号交给统一刷新请求入口，沿用状态机的合并及超时处理。

@@ -451,7 +451,7 @@ static func build_signal_graph(root: Node, options: Dictionary = {}) -> Dictiona
 
 	return {
 		"ok": true,
-		"root_path": root.get_path(),
+		"root_path": root.get_path() if root.is_inside_tree() else NodePath("."),
 		"node_count": node_entries.size(),
 		"signal_count": signal_entries.size(),
 		"connection_count": connection_entries.size(),
@@ -841,7 +841,7 @@ static func _relative_node_path(root: Node, node: Node) -> String:
 		return "."
 	if root.is_ancestor_of(node):
 		return String(root.get_path_to(node))
-	return String(node.get_path())
+	return String(node.get_path()) if node.is_inside_tree() else ""
 
 
 ## 结合信号参数数、解绑数、绑定参数和方法默认参数/可变参数计算合法区间；信息不可得或参数数量匹配时返回空字典，否则附带各项计数诊断。

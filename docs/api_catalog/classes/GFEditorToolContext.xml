@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFEditorToolContext" path="addons/gf/kernel/editor/gf_editor_tool_context.gd" module="kernel" extends="RefCounted" classDigest="76710afe77f375f74acbe663f90c80adf754c98806459cc364abeb0b365c8aa0">
+<class name="GFEditorToolContext" path="addons/gf/kernel/editor/gf_editor_tool_context.gd" module="kernel" extends="RefCounted" classDigest="3759ee83d20bca736c270ceb0b89c307036fc654386ad89d4ad3bfbb4e42790e">
 	<description>GFEditorToolContext: 编辑器交互工具上下文。
 用于在工具、动作和命令之间传递 EditorPlugin、UndoRedo、选中节点和额外元数据。
 该对象只保存通用编辑器上下文，不假设具体工具会编辑哪类资源。</description>
@@ -110,6 +110,16 @@
 				<tag name="return">资源动作记录副本。</tag>
 				<tag name="schema">return: Array of Dictionary with action_id, title, available, and reason.</tag>
 				<tag name="since">12.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_tool_map">
+			<signature>func get_tool_map() -&gt; Array[Dictionary]:</signature>
+			<description>获取用于工具地图的任务与资源入口；读取时保持工具窗口按需创建。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">当前宿主提供的工具地图，未绑定时为空。</tag>
+				<tag name="schema">return: Array[Dictionary]；每项包含 source_id、title、available；placements 列出声明的入口，resource_entry 为 true 时必须在所选资源处执行。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="request_resource_action">

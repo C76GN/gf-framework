@@ -175,6 +175,19 @@ func get_resource_actions(paths: PackedStringArray) -> Array[Dictionary]:
 	)
 
 
+## 获取用于工具地图的任务与资源入口；读取时保持工具窗口按需创建。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @return: 当前宿主提供的工具地图，未绑定时为空。
+## [br]
+## @schema return: Array[Dictionary]；每项包含 source_id、title、available；placements 列出声明的入口，resource_entry 为 true 时必须在所选资源处执行。
+func get_tool_map() -> Array[Dictionary]:
+	return _record_array(_call_workspace("get_tool_map", []))
+
+
 ## 将资源交给声明的接收工具；实际修改仍由接收工具显式提交。
 ## [br]
 ## @api public
@@ -321,6 +334,6 @@ func _route_report(value: Variant) -> Dictionary:
 		return report.duplicate(true)
 	return {
 		"ok": false,
-		"message": "工作区上下文已撤销或尚未连接。",
+		"message": GFEditorText.text("editor.tool_context.the_workspace_context_was_revoked_or_has_not"),
 		"error_code": ERR_UNAVAILABLE,
 	}

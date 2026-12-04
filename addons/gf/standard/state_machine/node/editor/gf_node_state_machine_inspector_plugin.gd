@@ -43,12 +43,13 @@ func _parse_begin(object: Object) -> void:
 	var target: Node = object
 
 	var root: VBoxContainer = VBoxContainer.new()
+	root.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	root.name = "GFNodeStateMachineInspector"
 	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_custom_control(root)
 
 	var header: Label = Label.new()
-	header.text = "GF Node State Machine"
+	header.text = GFEditorText.text("standard_node.gf_node_state_machine")
 	header.modulate = Color(
 		0.4,
 		0.8,
@@ -61,13 +62,13 @@ func _parse_begin(object: Object) -> void:
 	root.add_child(row)
 
 	var label: Label = Label.new()
-	label.text = "初始状态"
+	label.text = GFEditorText.text("standard_node.initial_state")
 	label.custom_minimum_size = Vector2(86, 0)
 	row.add_child(label)
 
 	var option: OptionButton = OptionButton.new()
 	option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	option.tooltip_text = "从直接子 GFNodeState 中选择内部状态组初始状态"
+	option.tooltip_text = GFEditorText.text("standard_node.select_the_internal_state_group_s_initial_state")
 	row.add_child(option)
 	_populate_initial_state_options(option, target)
 	var _option_connected: int = option.item_selected.connect(
@@ -79,8 +80,8 @@ func _parse_begin(object: Object) -> void:
 	root.add_child(separator)
 
 	var validate_button: Button = Button.new()
-	validate_button.text = "验证状态机结构"
-	validate_button.tooltip_text = "检查状态名、初始状态和条件/行为资源挂接。"
+	validate_button.text = GFEditorText.text("standard_node.validate_state_machine")
+	validate_button.tooltip_text = GFEditorText.text("standard_node.check_state_names_the_initial_state_and_attached")
 	root.add_child(validate_button)
 
 	var report_label: Label = Label.new()
@@ -133,7 +134,10 @@ static func format_report_tooltip(report: RefCounted) -> String:
 			"kind",
 			"unknown"
 		)
-		var message: String = GFVariantData.get_option_string(diagnostic, "message")
+		var message: String = GFEditorText.report(
+			"standard_node",
+			GFVariantData.get_option_string(diagnostic, "message")
+		)
 		_append_packed_string(
 			lines,
 			"%s: %s"
@@ -155,7 +159,10 @@ func _populate_initial_state_options(option: OptionButton, target: Node) -> void
 	option.clear()
 
 	var current_initial_state: StringName = _get_initial_state(target)
-	option.add_item("未设置", 0)
+	option.add_item(
+		GFEditorText.text("standard_node.not_set"),
+		0
+	)
 	option.set_item_metadata(0, &"")
 	option.select(0)
 
@@ -176,7 +183,7 @@ func _populate_initial_state_options(option: OptionButton, target: Node) -> void
 	if current_initial_state != &"" and not states.has(current_initial_state):
 		var index: int = option.get_item_count()
 		option.add_item(
-			"%s（未找到）" % current_initial_state,
+			GFEditorText.text("standard_node.not_found") % current_initial_state,
 			index
 		)
 		option.set_item_metadata(index, current_initial_state)
@@ -223,7 +230,7 @@ func _set_initial_state(target: Node, state_name: StringName) -> void:
 		return
 
 	var undo_redo: EditorUndoRedoManager = EditorInterface.get_editor_undo_redo()
-	undo_redo.create_action("设置 GF 初始状态")
+	undo_redo.create_action(GFEditorText.text("standard_node.set_gf_initial_state"))
 	undo_redo.add_do_property(
 		property_owner,
 		property_name,
@@ -249,7 +256,10 @@ func _update_validation_report(label: Label, target: Node) -> void:
 		return
 	var machine: GFNodeStateMachine = target
 	var report: GFValidationReport = _GF_NODE_STATE_MACHINE_VALIDATOR.validate_machine(machine)
-	label.text = report.make_summary("GFNodeStateMachine")
+	label.text = GFEditorText.report(
+		"standard_node",
+		report.make_summary("GFNodeStateMachine")
+	)
 	label.tooltip_text = format_report_tooltip(report)
 	if report.get_error_count() > 0:
 		label.modulate = Color(

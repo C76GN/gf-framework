@@ -1084,6 +1084,13 @@ func test_audio_bank_inspector_tooltip_formats_validation_issue_objects() -> voi
 		"Inspector tooltip 应能读取 GFValidationIssue.kind。"
 	)
 	assert_true(
-		tooltip.contains("Audio clip path uses an unsupported extension."),
-		"Inspector tooltip 应能读取 GFValidationIssue.message。"
+		tooltip.contains(GFEditorText.text("standard_audio.audio_clip_path_uses_an_unsupported_extension")),
+		"Inspector 应显示当前语言的校验提示。"
+	)
+	assert_true(
+		report.issues.any(
+			func(issue: GFValidationIssue) -> bool:
+				return issue.message == "Audio clip path uses an unsupported extension.",
+		),
+		"读取 Inspector 后，原始报告应保留校验器的消息。"
 	)

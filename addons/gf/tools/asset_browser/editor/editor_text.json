@@ -1,0 +1,538 @@
+{
+  "asset_browser.all": {
+    "en": "All",
+    "zh_CN": "全部"
+  },
+  "asset_browser.all_types": {
+    "en": "All types",
+    "zh_CN": "全部类型"
+  },
+  "asset_browser.apply_to_selection": {
+    "en": "Apply to selection",
+    "zh_CN": "应用到所选"
+  },
+  "asset_browser.assets": {
+    "en": "Assets",
+    "zh_CN": "素材"
+  },
+  "asset_browser.audio": {
+    "en": "Audio",
+    "zh_CN": "音频"
+  },
+  "asset_browser.cancel_reference_check": {
+    "en": "Cancel reference check",
+    "zh_CN": "取消引用检查"
+  },
+  "asset_browser.cancel_this_batch_after_the_active_synchronous_scan": {
+    "en": "Cancel this batch after the active synchronous scan step finishes",
+    "zh_CN": "撤销当前批次，已开始的同步扫描阶段返回后停止"
+  },
+  "asset_browser.catalog.saved": {
+    "en": "Saved",
+    "zh_CN": "已保存"
+  },
+  "asset_browser.catalog.unsaved_changes": {
+    "en": "Unsaved changes",
+    "zh_CN": "未保存修改"
+  },
+  "asset_browser.check_selected_references": {
+    "en": "Check selected references",
+    "zh_CN": "检查所选引用"
+  },
+  "asset_browser.checking_direct_dependencies_and_incoming_references_within": {
+    "en": "Checking direct dependencies and incoming references within the current scope. Results are pending.",
+    "zh_CN": "正在检查所选资源的直接依赖与当前范围入站引用；本次结果尚未完成。"
+  },
+  "asset_browser.checking_references_direct_dependencies": {
+    "en": "Checking references: direct dependencies %d / %d",
+    "zh_CN": "引用检查：直接依赖 %d / %d"
+  },
+  "asset_browser.choose_a_directory_under_res_in_this_project": {
+    "en": "Choose a directory under res:// in this project.",
+    "zh_CN": "范围必须是项目内的 res:// 目录。"
+  },
+  "asset_browser.choose_an_action_provided_by_a_receiving_tool": {
+    "en": "Choose an action provided by a receiving tool, then continue with the selected resources there.",
+    "zh_CN": "接收工具声明可用动作；交接资源后继续在目标工具操作。"
+  },
+  "asset_browser.choose_where_to_save_the_catalog": {
+    "en": "Choose where to save the catalog",
+    "zh_CN": "显式选择保存位置"
+  },
+  "asset_browser.collect_evidence": {
+    "en": "Collect evidence",
+    "zh_CN": "整理证据"
+  },
+  "asset_browser.complete_snapshot_of_items": {
+    "en": "%s · Complete snapshot of %d items%s",
+    "zh_CN": "%s · %d 项完整快照%s"
+  },
+  "asset_browser.could_not_create_the_catalog": {
+    "en": "Could not create the catalog: ",
+    "zh_CN": "创建目录失败："
+  },
+  "asset_browser.could_not_index_assets_previous_results_are_out": {
+    "en": "Could not index assets. Previous results are out of date: ",
+    "zh_CN": "资源索引失败，旧结果已过期："
+  },
+  "asset_browser.could_not_publish_the_catalog_the_previous_results": {
+    "en": "Could not publish the catalog. The previous results are out of date: %s",
+    "zh_CN": "目录不可发布，旧结果已过期：%s"
+  },
+  "asset_browser.could_not_save_the_shared_catalog": {
+    "en": "Could not save the shared catalog: ",
+    "zh_CN": "共享目录保存失败："
+  },
+  "asset_browser.could_not_update_shared_fields": {
+    "en": "Could not update shared fields: ",
+    "zh_CN": "共享字段修改失败："
+  },
+  "asset_browser.create_or_open_a_shared_catalog_first": {
+    "en": "Create or open a shared catalog first.",
+    "zh_CN": "先新建或打开共享目录。"
+  },
+  "asset_browser.directory_under_res": {
+    "en": "Directory under res://",
+    "zh_CN": "res:// 范围目录"
+  },
+  "asset_browser.dock.assets.label": {
+    "en": "GF Asset Browser",
+    "zh_CN": "GF 资源浏览器"
+  },
+  "asset_browser.dock.assets.short_label": {
+    "en": "Resources",
+    "zh_CN": "资源"
+  },
+  "asset_browser.dynamic_paths_cannot_be_resolved_statically_coverage_is": {
+    "en": "Dynamic paths cannot be resolved statically. Coverage is limited to the configured scope, extensions, and scan budget.",
+    "zh_CN": "动态路径无法静态确定；只覆盖声明的范围、扩展名与预算。"
+  },
+  "asset_browser.edit_in_table": {
+    "en": "Edit in table",
+    "zh_CN": "表格编辑"
+  },
+  "asset_browser.edit_only_explicitly_selected_standalone_tres_or_res": {
+    "en": "Edit only explicitly selected standalone .tres or .res source files",
+    "zh_CN": "只编辑显式选择的独立源 tres/res"
+  },
+  "asset_browser.edit_shared_asset_catalog": {
+    "en": "Edit Shared Asset Catalog",
+    "zh_CN": "编辑共享资源目录"
+  },
+  "asset_browser.edit_the_selected_entries_with_godot_undo_support": {
+    "en": "Edit the selected entries with Godot Undo support. Save the catalog separately.",
+    "zh_CN": "修改所选条目；原生 Undo，另行保存目录"
+  },
+  "asset_browser.enumerate_files": {
+    "en": "Enumerate files",
+    "zh_CN": "枚举文件"
+  },
+  "asset_browser.favorites": {
+    "en": "Favorites",
+    "zh_CN": "个人收藏"
+  },
+  "asset_browser.favorites_saved_items_assets_with_uids_can_still": {
+    "en": "Favorites saved: %d items. Assets with UIDs can still be located after a move.",
+    "zh_CN": "个人收藏已保存：%d 项；UID 资源移动后按身份重新定位。"
+  },
+  "asset_browser.file.catalog": {
+    "en": "GF Asset Catalog",
+    "zh_CN": "GF 素材目录"
+  },
+  "asset_browser.godot_s_resource_index_changed_previews_and_reference": {
+    "en": "Godot's resource index changed. Previews and reference results are out of date.",
+    "zh_CN": "Godot 资源索引已改变；预览与引用结果过期。"
+  },
+  "asset_browser.group_items": {
+    "en": "Group %d · %d items",
+    "zh_CN": "组 %d · %d 项"
+  },
+  "asset_browser.images": {
+    "en": "Images",
+    "zh_CN": "图片"
+  },
+  "asset_browser.include_add_ons": {
+    "en": "Include add-ons",
+    "zh_CN": "包含插件"
+  },
+  "asset_browser.incomplete_coverage": {
+    "en": " | Incomplete coverage",
+    "zh_CN": " | 覆盖不完整"
+  },
+  "asset_browser.incomplete_coverage.incomplete_coverage": {
+    "en": " (incomplete coverage)",
+    "zh_CN": "（覆盖不完整）"
+  },
+  "asset_browser.invalid_catalog": {
+    "en": "Invalid catalog: ",
+    "zh_CN": "目录无效："
+  },
+  "asset_browser.invalid_search_criteria": {
+    "en": "Invalid search criteria.",
+    "zh_CN": "搜索条件无效。"
+  },
+  "asset_browser.load_an_existing_gfassetcatalog": {
+    "en": "Load an existing GFAssetCatalog",
+    "zh_CN": "读取已有 GFAssetCatalog"
+  },
+  "asset_browser.locate_file": {
+    "en": "Locate file",
+    "zh_CN": "定位文件"
+  },
+  "asset_browser.match_references": {
+    "en": "Match references",
+    "zh_CN": "匹配引用"
+  },
+  "asset_browser.materials": {
+    "en": "Materials",
+    "zh_CN": "材质"
+  },
+  "asset_browser.meshes": {
+    "en": "Meshes",
+    "zh_CN": "网格"
+  },
+  "asset_browser.missing_strong_references_resolved_uids_with_stale_paths": {
+    "en": "%s | %s | Missing strong references: %d | Resolved UIDs with stale paths: %d%s",
+    "zh_CN": "%s | %s | 强缺失 %d | UID 已解析但路径陈旧 %d%s"
+  },
+  "asset_browser.n_nstructured_evidence_up_to_256_kib_a": {
+    "en": "\n\nStructured evidence (up to 256 KiB; a marker indicates truncation):\n",
+    "zh_CN": "\n\n结构化证据（最多 256 KiB，超限会显示截断标记）：\n"
+  },
+  "asset_browser.new_shared_catalog": {
+    "en": "New shared catalog",
+    "zh_CN": "新建共享目录"
+  },
+  "asset_browser.next_page": {
+    "en": "Next page",
+    "zh_CN": "下一页"
+  },
+  "asset_browser.ngodot_has_no_preview_for_this_asset_showing": {
+    "en": "\nGodot has no preview for this asset. Showing its resource type icon.",
+    "zh_CN": "\nGodot 暂无原生预览，显示资源类型图标。"
+  },
+  "asset_browser.no_matching_assets_change_the_scope_or_filters": {
+    "en": ". No matching assets. Change the scope or filters, or open a shared catalog.",
+    "zh_CN": "；没有匹配资源。调整范围、筛选，或打开共享目录。"
+  },
+  "asset_browser.no_references_found": {
+    "en": "No references found",
+    "zh_CN": "未观察到引用"
+  },
+  "asset_browser.no_resource_selected": {
+    "en": "No resource selected.",
+    "zh_CN": "未选择资源。"
+  },
+  "asset_browser.no_shared_catalog_selected_favorites_are_personal": {
+    "en": "No shared catalog selected. Favorites are personal.",
+    "zh_CN": "未选择共享目录；收藏属于个人。"
+  },
+  "asset_browser.not_currently_a_writable_source_resource": {
+    "en": ": not currently a writable source resource",
+    "zh_CN": "：当前不是可保存源资源"
+  },
+  "asset_browser.nread_only_or_unsupported": {
+    "en": "\nRead-only or unsupported: ",
+    "zh_CN": "\n只读或不支持："
+  },
+  "asset_browser.of_source_resources_differ_from_their_last_read": {
+    "en": "%d of %d source resources differ from their last read or saved state. Save your changes explicitly. Each tab has independent Undo history.",
+    "zh_CN": "%d / %d 个源资源与本次读取或保存状态不同；请显式保存。不同页签独立 Undo。"
+  },
+  "asset_browser.only_weak_references_found": {
+    "en": "Only weak references found",
+    "zh_CN": "仅观察到弱引用"
+  },
+  "asset_browser.open": {
+    "en": "Open",
+    "zh_CN": "打开"
+  },
+  "asset_browser.open_or_create_a_shared_catalog": {
+    "en": "Open or create a shared catalog.",
+    "zh_CN": "请打开或新建共享目录。"
+  },
+  "asset_browser.open_scenes_in_the_scene_editor_and_other": {
+    "en": "Open scenes in the scene editor and other resources in the Inspector",
+    "zh_CN": "场景在原生编辑器打开，其他资源交给 Inspector"
+  },
+  "asset_browser.open_shared_catalog": {
+    "en": "Open shared catalog",
+    "zh_CN": "打开共享目录"
+  },
+  "asset_browser.page_of_items": {
+    "en": "Page %d of %d · %d items",
+    "zh_CN": "第 %d / %d 页 · %d 项"
+  },
+  "asset_browser.prepare": {
+    "en": "Prepare",
+    "zh_CN": "准备"
+  },
+  "asset_browser.prepare_text": {
+    "en": "Prepare text",
+    "zh_CN": "准备文本"
+  },
+  "asset_browser.preparing_the_asset_query": {
+    "en": "Preparing the asset query…",
+    "zh_CN": "正在准备资源查询…"
+  },
+  "asset_browser.previous_page": {
+    "en": "Previous page",
+    "zh_CN": "上一页"
+  },
+  "asset_browser.previous_results_are_out_of_date": {
+    "en": " (previous results are out of date)",
+    "zh_CN": "（旧结果已过期）"
+  },
+  "asset_browser.project_assets": {
+    "en": "Project assets",
+    "zh_CN": "项目资源"
+  },
+  "asset_browser.query_failed_try_again": {
+    "en": "Query failed. Try again: ",
+    "zh_CN": "查询失败，请重试："
+  },
+  "asset_browser.query_in_progress_resource_actions_will_be_available": {
+    "en": "Query in progress. Resource actions will be available when the selection is current.",
+    "zh_CN": "正在查询；完成前旧选择不可用于资源操作。"
+  },
+  "asset_browser.querying_assets": {
+    "en": "Querying assets: %d / %d",
+    "zh_CN": "正在查询资源：%d / %d"
+  },
+  "asset_browser.read_dependencies": {
+    "en": "Read dependencies",
+    "zh_CN": "读取依赖"
+  },
+  "asset_browser.read_files": {
+    "en": "Read files",
+    "zh_CN": "读取文件"
+  },
+  "asset_browser.read_the_existing_godot_resource_index": {
+    "en": "Read the existing Godot resource index",
+    "zh_CN": "读取 Godot 已有资源索引"
+  },
+  "asset_browser.reading_the_godot_index_the_previous_results_are": {
+    "en": "Reading the Godot index: %s. The previous results are unavailable for editing.",
+    "zh_CN": "正在读取 Godot 索引：%s；上次结果暂不可用于编辑。"
+  },
+  "asset_browser.reads_the_project_s_import_index_when_opened": {
+    "en": "Reads the project's import index when opened. You can browse without creating a catalog or provider.",
+    "zh_CN": "打开后读取项目导入索引；无需创建目录或 Provider。"
+  },
+  "asset_browser.recently_used": {
+    "en": "Recently used",
+    "zh_CN": "最近使用"
+  },
+  "asset_browser.reference_check_canceled_no_results_were_published": {
+    "en": "Reference check canceled. No results were published.",
+    "zh_CN": "本次引用检查已撤销，没有发布结果。"
+  },
+  "asset_browser.reference_check_canceled_you_can_change_the_selection": {
+    "en": "Reference check canceled. You can change the selection and check again.",
+    "zh_CN": "引用检查已取消；可重新选择后检查。"
+  },
+  "asset_browser.reference_check_complete_run_it_again_after_refreshing": {
+    "en": "Reference check complete%s. Run it again after refreshing or changing the selection or source files.",
+    "zh_CN": "引用检查完成%s；刷新、选择或源文件变化后请重新检查。"
+  },
+  "asset_browser.references.check_selection": {
+    "en": "Check direct dependencies and incoming references within the current scope for all selected resources. Results alone cannot establish that deletion is safe.",
+    "zh_CN": "批量检查所选资源的直接依赖和当前范围入站引用；不作为安全删除证明"
+  },
+  "asset_browser.references.coverage_hint": {
+    "en": "Direct dependencies and incoming references. Finding no references does not guarantee that deletion is safe.",
+    "zh_CN": "直接依赖证据与入站引用；未观察到引用不表示可安全删除。"
+  },
+  "asset_browser.references.scan_progress": {
+    "en": "Checking references: %s. Enumerated %d entries, found %d candidates, read %d files / %d bytes. Current line: %d / %d",
+    "zh_CN": "引用检查：%s；枚举 %d 项，候选 %d，已读 %d 文件 / %d 字节；当前行 %d / %d"
+  },
+  "asset_browser.refresh": {
+    "en": "Refresh",
+    "zh_CN": "刷新"
+  },
+  "asset_browser.resource_table": {
+    "en": "Resource table",
+    "zh_CN": "资源表格"
+  },
+  "asset_browser.resources": {
+    "en": "%d resources",
+    "zh_CN": "%d 个资源"
+  },
+  "asset_browser.save_catalog_entries_without_changing_source_assets_or": {
+    "en": "Save catalog entries without changing source assets or import results",
+    "zh_CN": "只保存目录，不修改源素材或导入结果"
+  },
+  "asset_browser.save_shared_catalog": {
+    "en": "Save shared catalog",
+    "zh_CN": "保存共享目录"
+  },
+  "asset_browser.save_source_resources_in_the_table": {
+    "en": "Save source resources in the table",
+    "zh_CN": "保存表格中的源资源"
+  },
+  "asset_browser.saved_in_your_personal_editor_preferences": {
+    "en": "Saved in your personal editor preferences",
+    "zh_CN": "仅保存个人编辑器偏好"
+  },
+  "asset_browser.saved_items_failed_to_save_undoing_property_changes": {
+    "en": "Saved %d items. Failed to save %d. Undoing property changes does not revert files on disk.",
+    "zh_CN": "已保存 %d 项；失败 %d 项。磁盘保存不随属性 Undo 自动撤销。"
+  },
+  "asset_browser.scan_incoming_references": {
+    "en": "Scan incoming references",
+    "zh_CN": "扫描入站引用"
+  },
+  "asset_browser.scenes": {
+    "en": "Scenes",
+    "zh_CN": "场景"
+  },
+  "asset_browser.search_names_paths_and_shared_tags": {
+    "en": "Search names, paths, and shared tags…",
+    "zh_CN": "搜索名称、路径、共享标签…"
+  },
+  "asset_browser.select_a_resource_to_check_its_references": {
+    "en": "Select a resource to check its references.",
+    "zh_CN": "请选择资源后检查引用。"
+  },
+  "asset_browser.select_a_shared_catalog_and_valid_assets_first": {
+    "en": "Select a shared catalog and valid assets first.",
+    "zh_CN": "请先选择共享目录和有效资源。"
+  },
+  "asset_browser.select_an_asset_to_view_its_identity_path": {
+    "en": "Select an asset to view its identity, path, type, and metadata.",
+    "zh_CN": "选择素材查看身份、路径、类型与元数据。"
+  },
+  "asset_browser.select_one_or_more_assets_in_a_valid": {
+    "en": "Select one or more assets in a valid snapshot.",
+    "zh_CN": "请在有效快照中选择一个或多个资源。"
+  },
+  "asset_browser.selected_resources_sent": {
+    "en": "Selected resources sent.",
+    "zh_CN": "已交接所选资源。"
+  },
+  "asset_browser.send_to_tool": {
+    "en": "Send to tool",
+    "zh_CN": "发送到工具"
+  },
+  "asset_browser.shared_catalog": {
+    "en": "Shared catalog",
+    "zh_CN": "共享目录"
+  },
+  "asset_browser.shared_catalog_saved": {
+    "en": "Shared catalog saved: ",
+    "zh_CN": "共享目录已保存："
+  },
+  "asset_browser.shared_notes": {
+    "en": "Shared notes",
+    "zh_CN": "共享备注"
+  },
+  "asset_browser.shared_tags_separated_by_commas": {
+    "en": "Shared tags, separated by commas",
+    "zh_CN": "共享标签，逗号分隔"
+  },
+  "asset_browser.show_in_godot_s_filesystem_dock": {
+    "en": "Show in Godot's FileSystem dock",
+    "zh_CN": "在 Godot FileSystem 中定位"
+  },
+  "asset_browser.source_resources_in_separate_undo_groups_skipped_entries": {
+    "en": "%d source resources in %d separate Undo groups. Skipped %d entries. Each group can be undone independently. Files are saved individually.",
+    "zh_CN": "%d 个源资源，%d 个独立 Undo 分组。跳过 %d 项；每组独立撤销，磁盘保存逐文件执行。"
+  },
+  "asset_browser.started_checking_references_for_selected_assets": {
+    "en": "Started checking references for %d selected assets.",
+    "zh_CN": "引用检查已开始：%d 个所选资源。"
+  },
+  "asset_browser.static_references_found": {
+    "en": "Static references found",
+    "zh_CN": "观察到静态引用"
+  },
+  "asset_browser.task.browse.description": {
+    "en": "Find, preview, and favorite project assets, then open them in the right tool.",
+    "zh_CN": "查找、预览、收藏项目素材，并交给所需工具。"
+  },
+  "asset_browser.task.browse.group": {
+    "en": "Resources and data",
+    "zh_CN": "资源与数据"
+  },
+  "asset_browser.task.browse.keyword_1": {
+    "en": "Resources",
+    "zh_CN": "资源"
+  },
+  "asset_browser.task.browse.keyword_2": {
+    "en": "Assets",
+    "zh_CN": "素材"
+  },
+  "asset_browser.task.browse.keyword_3": {
+    "en": "Favorites",
+    "zh_CN": "收藏"
+  },
+  "asset_browser.task.browse.keyword_4": {
+    "en": "Scenes",
+    "zh_CN": "场景"
+  },
+  "asset_browser.task.browse.keyword_5": {
+    "en": "Textures",
+    "zh_CN": "贴图"
+  },
+  "asset_browser.task.browse.title": {
+    "en": "Browse project assets",
+    "zh_CN": "浏览项目素材"
+  },
+  "asset_browser.the_editing_context_is_no_longer_active_source": {
+    "en": "The editing context is no longer active. Source resources cannot be saved.",
+    "zh_CN": "编辑上下文已撤销，无法保存源资源。"
+  },
+  "asset_browser.the_receiving_tool_did_not_finish_accepting_the": {
+    "en": "The receiving tool did not finish accepting the selection. Refresh and try again.",
+    "zh_CN": "接收工具未完成交接；请刷新后重试。"
+  },
+  "asset_browser.the_resource_has_changed_select_it_again_before": {
+    "en": "The resource has changed. Select it again before checking.",
+    "zh_CN": "资源已变化，请重新选择后检查。"
+  },
+  "asset_browser.the_scope_exceeds_10_000_assets_narrow_the": {
+    "en": "The scope exceeds 10,000 assets. Narrow the directory or type filter. Previous results are out of date.",
+    "zh_CN": "资源范围超过 10,000 项，请缩小目录或类型；旧结果已过期。"
+  },
+  "asset_browser.the_selected_resource_is_not_a_gfassetcatalog": {
+    "en": "The selected resource is not a GFAssetCatalog.",
+    "zh_CN": "所选资源不是 GFAssetCatalog。"
+  },
+  "asset_browser.the_shared_catalog_exceeds_10_000_entries_no": {
+    "en": "The shared catalog exceeds 10,000 entries. No changes were made.",
+    "zh_CN": "共享目录超过 10,000 项，未修改。"
+  },
+  "asset_browser.the_shared_catalog_has_unsaved_changes_save_it": {
+    "en": "The shared catalog has unsaved changes. Save it first, or use Godot Undo to revert the edits.",
+    "zh_CN": "共享目录有未保存修改，请先保存；原生 Undo 可恢复编辑。"
+  },
+  "asset_browser.the_shared_catalog_must_be_a_standalone_tres": {
+    "en": "The shared catalog must be a standalone .tres file in this project.",
+    "zh_CN": "共享目录必须是项目内独立 .tres 文件。"
+  },
+  "asset_browser.the_table_has_unsaved_changes_save_or_undo": {
+    "en": "The table has unsaved changes. Save or undo them before changing the selection.",
+    "zh_CN": "当前表格有未保存修改；请先保存或使用 Undo 恢复后再更换选择。"
+  },
+  "asset_browser.this_file_already_exists_open_the_catalog_or": {
+    "en": "This file already exists. Open the catalog or choose a new path.",
+    "zh_CN": "该文件已存在，请使用打开目录或选择新路径。"
+  },
+  "asset_browser.this_resource_no_longer_exists_refresh_the_index": {
+    "en": "This resource no longer exists. Refresh the index: ",
+    "zh_CN": "资源已不存在，请刷新："
+  },
+  "asset_browser.toggle_favorite": {
+    "en": "Toggle favorite",
+    "zh_CN": "收藏 / 取消"
+  },
+  "asset_browser.up_to_100_items_per_page": {
+    "en": "Up to 100 items per page",
+    "zh_CN": "每页最多 100 项"
+  },
+  "asset_browser.wait_for_a_valid_asset_snapshot": {
+    "en": "Wait for a valid asset snapshot.",
+    "zh_CN": "请等待有效资源快照。"
+  }
+}

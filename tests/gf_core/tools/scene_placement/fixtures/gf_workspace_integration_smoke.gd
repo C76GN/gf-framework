@@ -38,6 +38,7 @@ func run(
 	scene_path: String,
 	material_path: String
 ) -> Dictionary:
+	var old_roots: Variant = ProjectSettings.get_setting(_SETTINGS_SCRIPT.EXTERNAL_EXTENSION_ROOTS_SETTING, null)
 	var old_mode: Variant = ProjectSettings.get_setting(_SETTINGS_SCRIPT.EXTENSION_SELECTION_MODE_SETTING, null)
 	var old_enabled: Variant = ProjectSettings.get_setting(_SETTINGS_SCRIPT.ENABLED_EXTENSIONS_SETTING, null)
 	_SETTINGS_SCRIPT.set_enabled_extension_ids(["gf.action_queue"])
@@ -59,6 +60,7 @@ func run(
 	if _tools != null:
 		_tools.cleanup(plugin)
 	_tools = null
+	ProjectSettings.set_setting(_SETTINGS_SCRIPT.EXTERNAL_EXTENSION_ROOTS_SETTING, old_roots)
 	ProjectSettings.set_setting(_SETTINGS_SCRIPT.EXTENSION_SELECTION_MODE_SETTING, old_mode)
 	ProjectSettings.set_setting(_SETTINGS_SCRIPT.ENABLED_EXTENSIONS_SETTING, old_enabled)
 	_SETTINGS_SCRIPT.clear_manifest_cache()
@@ -104,14 +106,22 @@ func _run_cases(
 	):
 		return
 	_report["workspace_task_discovery_lazy"] = true
+	if not await _verify_scene_review(
+		plugin,
+		scene_path,
+		material_path
+	):
+		return
 	_tools.show_workspace()
 	var window: Window = _tools.get_workspace_window()
 	var workspace: Control = _workspace(window)
+	window.size = window.min_size
 	await plugin.get_tree().process_frame
 	await plugin.get_tree().process_frame
 	var home: Control = _find_page(workspace, _HOME)
 	if not _check(
 		home != null
+		and GFVariantData.to_int(workspace.call("get_page_count")) == 2
 		and _find_page(workspace, _ASSETS) == null
 		and _find_page(workspace, _PLACEMENT) == null
 		and _find_page(workspace, _TWEEN) == null
@@ -169,7 +179,7 @@ func _run_cases(
 	var menu: MenuButton = menu_node
 	if not await _verify_query_lifecycle(
 		plugin,
-		window,
+		asset_page.get_window(),
 		workspace,
 		asset_page,
 		grid,
@@ -198,7 +208,10 @@ func _run_cases(
 		"The Workspace index omitted the placement scene."
 	):
 		return
-	if not await _capture(window, "workspace_assets.png"):
+	if not await _capture(
+		asset_page.get_window(),
+		"workspace_assets.png"
+	):
 		return
 	var manager: EditorUndoRedoManager = plugin.get_undo_redo()
 	var edited_scene: Node = EditorInterface.get_edited_scene_root()
@@ -296,7 +309,10 @@ func _run_cases(
 	context = _context()
 	if not _check_onboarding_tasks(context, workspace):
 		return
-	if not await _capture(window, "workspace_project_initialization.png"):
+	if not await _capture(
+		_tools.get_tool_window(_BOOTSTRAP),
+		"workspace_project_initialization.png"
+	):
 		return
 	if not await _verify_extension_reference_session(plugin, workspace):
 		return
@@ -657,10 +673,7 @@ func _run_root_refresh_case(
 		return
 	var config_draft_retained: bool = (
 		config_reference.get_ref() != null
-		and config_reference.get_ref() == _find_page(
-			_workspace(_tools.get_workspace_window()),
-			_CONFIG
-		)
+		and config_reference.get_ref() == _find_page(page, _CONFIG)
 		and _config_draft_session.get_profile() == config_profile
 		and config_profile.version == "review-draft"
 	)
@@ -683,7 +696,7 @@ func _run_root_refresh_case(
 	var baseline_still_dirty: bool = tables.call("has_unsaved_changes") == true
 	if not _check(baseline_still_dirty, "Refresh replaced the dirty fingerprint with a new saved baseline."):
 		return
-	var workspace: Control = _workspace(_tools.get_workspace_window())
+	var workspace: Control = _workspace(page.get_window())
 	var remaining: Array[Dictionary] = []
 	var records_value: Variant = workspace.get("_dock_records")
 	if records_value is Array:
@@ -723,7 +736,7 @@ func _run_root_refresh_case(
 	if not _check(revoked_actions_denied, "A revoked draft saved or exposed actionable resources."):
 		return
 	if not await _capture(
-		_tools.get_workspace_window(),
+		page.get_window(),
 		"workspace_draft_readonly.png"
 	):
 		return
@@ -833,6 +846,11 @@ func _run_root_refresh_case(
 	_report["workspace_root_refresh_preserves_config_draft"] = true
 	_report["workspace_revoked_draft_readonly_and_restored"] = true
 	_report["workspace_root_refresh_preserves_tasks_and_actions"] = true
+	await _verify_external_entries(
+		plugin,
+		root_plugin,
+		scene_path
+	)
 
 
 func _edit_roughness(table: GFResourceTableEditor, value: float) -> Dictionary:
@@ -900,7 +918,398 @@ func _workspace(window: Window) -> Control:
 	return value if value is Control else null
 
 
+func _verify_external_entries(
+	plugin: EditorPlugin,
+	root_plugin: EditorPlugin,
+	scene_path: String
+) -> void:
+	const ID: String = "studio.star_map:inspect_scene"
+	const PATH: String = "res://third_party/star_map/editor/star_map.gd"
+	_SETTINGS_SCRIPT.set_external_extension_roots(["res://third_party"])
+	_SETTINGS_SCRIPT.set_enabled_extension_ids(
+		[
+			"gf.action_queue",
+			"studio.star_map",
+			"gf.save",
+		]
+	)
+	if not await _refresh_entries(plugin, root_plugin):
+		return
+	if not await _verify_scene_tree_targets(plugin, scene_path):
+		return
+	var positions: RefCounted = _tools.get_entry_points()
+	var selection: PackedStringArray = [scene_path]
+	for location: String in ["filesystem", "scene_tabs"]:
+		var choices: Array = positions.call(
+			"entries_at",
+			location,
+			selection
+		)
+		var title: String = GFEditorText.text("studio.star_map:validate")
+		if not _check(
+			title != "studio.star_map:validate" and choices.any(
+				func(row: Dictionary) -> bool:
+					return row["action_id"] == ID and row["title"] == title,
+			),
+			"External manifest did not install its localized scene action in " + location
+		):
+			return
+	var previous_workspace: Window = _tools.get_workspace_window()
+	var _invoked: Variant = positions.call(
+		"activate_entry",
+		"filesystem",
+		ID,
+		selection
+	)
+	var window: Window = _tools.get_tool_window(PATH)
+	if not _check(
+		window != null
+		and window.visible
+		and _tools.get_workspace_window() == previous_workspace,
+		"An external tool required a workspace page."
+	):
+		return
+	var content: Control = _find_page(
+		_workspace(window),
+		PATH
+	)
+	if not _check(
+		content != null and str(content.get_meta("inspected_scene", "")) == scene_path,
+		"External tool received a different scene."
+	):
+		return
+	_SETTINGS_SCRIPT.set_enabled_extension_ids(["gf.action_queue"])
+	if not await _refresh_entries(plugin, root_plugin):
+		return
+	for location: String in ["filesystem", "scene_tabs"]:
+		var choices: Array = _tools.get_entry_points().entries_at(location, selection)
+		if not _check(
+			not choices.any(
+				func(row: Dictionary) -> bool:
+					return row["action_id"] == ID,
+			),
+			"Disabled external action remained visible."
+		):
+			return
+	var inactive: Array[Dictionary] = _context().get_tool_map()
+	if not _check(
+		inactive.any(
+			func(row: Dictionary) -> bool:
+				return (
+					row["source_id"] == ID
+					and row["title"] == "Star Map"
+					and not row["available"]
+				),
+		),
+		"A disabled external tool exposed a raw translation key on the map."
+	):
+		return
+	var _stale: Variant = positions.call(
+		"activate_entry",
+		"scene_tabs",
+		ID,
+		selection
+	)
+	_report["workspace_external_scene_entries_revoke"] = _check(
+		_tools.get_tool_window(PATH) == null,
+		"A stale entry reopened the disabled tool."
+	)
+
+
+func _verify_scene_tree_targets(plugin: EditorPlugin, other_scene: String) -> bool:
+	var first: Node = EditorInterface.get_edited_scene_root()
+	var first_path: String = first.scene_file_path
+	var tasks: Array[Dictionary] = []
+	for record: Dictionary in _context().get_workspace_tasks():
+		var locations: Array = record.get("placements", [])
+		if record["available"] and locations.has("scene_tree"):
+			tasks.append(record)
+	if not _check(
+		tasks.size() == 3 and first_path != other_scene,
+		"The three scene inspectors require distinct targets."
+	):
+		return false
+	var windows: Dictionary[String, Window] = {}
+	for scene: String in [
+		first_path,
+		other_scene,
+		first_path,
+	]:
+		EditorInterface.open_scene_from_path(scene)
+		await plugin.get_tree().process_frame
+		var root: Node = EditorInterface.get_edited_scene_root()
+		if not _check(
+			root != null and root.scene_file_path == scene,
+			"The scene fixture did not switch targets."
+		):
+			return false
+		for task: Dictionary in tasks:
+			var path: String = str(task["page_path"])
+			_tools.get_entry_points().activate_entry(
+				"scene_tree",
+				str(task["source_id"])
+			)
+			var window: Window = _tools.get_tool_window(path)
+			var previous: Window = windows.get(path, window)
+			if not _check(
+				window != null and previous == window,
+				"The scene inspector lost its standalone window."
+			):
+				return false
+			windows[path] = window
+			var view: Control = _find_page(
+				_workspace(window),
+				path
+			)
+			var target: WeakRef = view.get("_root_ref")
+			var observed: Variant = target.get_ref() if target != null else null
+			if not _check(
+				is_same(observed, root),
+				"Reopening a scene inspector retained its previous scene: " + path
+			):
+				return false
+			window.hide()
+	return true
+
+
+func _refresh_entries(plugin: EditorPlugin, root_plugin: EditorPlugin) -> bool:
+	var old: GFEditorToolContext = _context()
+	var _requested: Variant = root_plugin.call("_on_editor_contributions_refresh_requested")
+	var deadline: int = Time.get_ticks_msec() + 15000
+	while old == _context() and Time.get_ticks_msec() < deadline:
+		await plugin.get_tree().process_frame
+	return _check(
+		old != _context(),
+		"Editor contribution refresh did not apply the external tool selection."
+	)
+
+
+func _verify_scene_review(
+	plugin: EditorPlugin,
+	scene_path: String,
+	material_path: String
+) -> bool:
+	var path: String = "res://addons/gf/tools/ui_review/editor/gf_ui_review_dock.gd"
+	var action: String = "gf.tool.ui_review:ui_review.action.compare_scene"
+	var native: RefCounted = _tools.get_entry_points()
+	var selection: PackedStringArray = [scene_path]
+	for location: String in ["filesystem", "scene_tabs"]:
+		var entries: Array = native.call(
+			"entries_at",
+			location,
+			selection
+		)
+		if not _check(
+			entries.any(
+				func(row: Dictionary) -> bool:
+					return row["action_id"] == action,
+			),
+			"Missing native scene entry: " + location
+		):
+			return false
+	var incompatible: Array = native.call(
+		"entries_at",
+		"filesystem",
+		PackedStringArray([material_path])
+	)
+	if not _check(
+		not incompatible.any(
+			func(row: Dictionary) -> bool:
+				return row["action_id"] == action,
+		),
+		"A material advertised a scene comparison."
+	):
+		return false
+	var edited: Node = EditorInterface.get_edited_scene_root()
+	var _activated: Variant = native.call(
+		"activate_entry",
+		"scene_tabs",
+		action,
+		selection
+	)
+	var window: Window = _tools.get_tool_window(path)
+	if not _check(
+		window != null
+		and window.visible
+		and _tools.get_workspace_window() == null,
+		"Scene comparison opened the workspace or failed to open its own window."
+	):
+		return false
+	var review: Control = _find_page(
+		_workspace(window),
+		path
+	)
+	var picker: EditorResourcePicker = review.get("_fixture")
+	if not _check(
+		edited != null
+		and edited.scene_file_path != scene_path
+		and picker.edited_resource.resource_path == scene_path
+		and GFVariantData.to_int(review.get("_pid")) <= 0,
+		"The clicked scene was replaced by the active scene or started a job."
+	):
+		return false
+	var folder: String = OS.get_user_data_dir().path_join("entry-review")
+	if not _check(
+		DirAccess.make_dir_recursive_absolute(folder) == OK,
+		"Could not create the fixture image directory."
+	):
+		return false
+	var sample: Image = Image.create_empty(
+		320,
+		180,
+		false,
+		Image.FORMAT_RGBA8
+	)
+	sample.fill(Color.DARK_BLUE)
+	if not _check(
+		sample.save_png(folder.path_join("original.png")) == OK,
+		"Could not save original PNG."
+	):
+		return false
+	var results: Array[Dictionary] = []
+	for index: int in 24:
+		results.append({ "image": "original.png", "index": index })
+		var metadata: FileAccess = FileAccess.open(
+			folder.path_join("case_%03d.json" % index),
+			FileAccess.WRITE
+		)
+		var _saved: bool = metadata.store_string(
+			JSON.stringify(
+				{
+					"case": {
+						"width": 320,
+						"height": 180,
+						"locale": "en",
+						"scale": 100 + index,
+					},
+				}
+			)
+		)
+		metadata.close()
+	var report: FileAccess = FileAccess.open(
+		folder.path_join("report.json"),
+		FileAccess.WRITE
+	)
+	var _written: bool = report.store_string(JSON.stringify({ "message": "", "results": results }))
+	report.close()
+	review.set("_folder", folder)
+	var _processed: Variant = review.call("_process", 0.0)
+	window.size = window.min_size
+	await plugin.get_tree().process_frame
+	await plugin.get_tree().process_frame
+	var scroll: ScrollContainer = review.find_child(
+		"ReviewScroll",
+		true,
+		false
+	) as ScrollContainer
+	var gallery: Control = review.find_child(
+		"ReviewResults",
+		true,
+		false
+	) as Control
+	var buttons: Array[Node] = gallery.find_children(
+		"*",
+		"TextureButton",
+		true,
+		false
+	)
+	if not _check(
+		buttons.size() == 24 and scroll.get_v_scroll_bar().max_value > scroll.get_v_scroll_bar().page,
+		"Twenty-four results must create a scrollable gallery."
+	):
+		return false
+	scroll.scroll_vertical = int(scroll.get_v_scroll_bar().max_value)
+	await plugin.get_tree().process_frame
+	var last: TextureButton = buttons.back()
+	if not _check(
+		scroll.get_global_rect().intersects(last.get_global_rect()) and scroll.scroll_vertical > 0,
+		"The last thumbnail cannot be reached."
+	):
+		return false
+	var offset: int = scroll.scroll_vertical
+	if not await _capture(window, "scene_review_results.png"):
+		return false
+	last.pressed.emit()
+	var viewer: AcceptDialog = review.find_child(
+		"ReviewOriginal",
+		true,
+		false
+	) as AcceptDialog
+	if not _check(
+		viewer != null and viewer.visible,
+		"A thumbnail did not open its original image."
+	):
+		return false
+	var picture: TextureRect = viewer.find_child(
+		"OriginalPixels",
+		true,
+		false
+	) as TextureRect
+	var actual: CheckButton = viewer.find_child(
+		"OriginalSize",
+		true,
+		false
+	) as CheckButton
+	if not _check(
+		picture.texture.get_size() == Vector2(320, 180) and picture.stretch_mode == TextureRect.STRETCH_KEEP_ASPECT_CENTERED,
+		"Fit preview must read the 320 x 180 original PNG, got %s." % picture.texture.get_size()
+	):
+		return false
+	actual.button_pressed = true
+	if not _check(
+		picture.stretch_mode == TextureRect.STRETCH_KEEP_CENTERED and picture.custom_minimum_size == Vector2(320, 180),
+		"One-to-one mode must preserve the original pixels, got %s." % picture.custom_minimum_size
+	):
+		return false
+	viewer.hide()
+	await plugin.get_tree().process_frame
+	if not _check(
+		scroll.scroll_vertical == offset,
+		"Closing the original lost the gallery scroll position."
+	):
+		return false
+	last.pressed.emit()
+	var previous_image: AcceptDialog = review.find_child(
+		"ReviewOriginal",
+		true,
+		false
+	) as AcceptDialog
+	var cases: Array[Dictionary] = [
+		{ "width": 320, "height": 180 },
+	]
+	var _prompt: Variant = review.call(
+		"_confirm_save",
+		scene_path,
+		cases,
+		false
+	)
+	var old_prompt: ConfirmationDialog = review.get("_save_confirmation")
+	var _redirect: Variant = native.call(
+		"activate_entry",
+		"filesystem",
+		action,
+		PackedStringArray([edited.scene_file_path])
+	)
+	old_prompt.confirmed.emit()
+	if not _check(
+		not old_prompt.visible
+		and not previous_image.visible
+		and picker.edited_resource.resource_path == edited.scene_file_path
+		and gallery.get_child_count() == 0
+		and str(review.get("_folder")).is_empty()
+		and GFVariantData.to_int(review.get("_pid")) <= 0,
+		"A new scene retained old results or authorized an old save confirmation."
+	):
+		return false
+	window.hide()
+	_report["workspace_scene_entries_and_original_gallery"] = true
+	return true
+
+
 func _find_page(workspace: Control, path: String) -> Control:
+	var tool_window: Window = _tools.get_tool_window(path)
+	if tool_window != null:
+		workspace = _workspace(tool_window)
 	for node: Node in workspace.find_children(
 		"*",
 		"Control",
@@ -1018,7 +1427,7 @@ func _verify_query_lifecycle(
 		"Hiding the actual Workspace Window did not cancel its resource query."
 	):
 		return false
-	_tools.show_workspace()
+	var _opened: Control = _tools.open_workspace_page(_ASSETS)
 	if not await _wait_fresh(plugin, page):
 		return false
 	if not _check(

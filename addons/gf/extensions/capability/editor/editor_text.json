@@ -1,0 +1,338 @@
+{
+  "capability.add_gf_node_capability": {
+    "en": "Add GF Node Capability",
+    "zh_CN": "添加 GF 节点能力"
+  },
+  "capability.add_the_required_capability_or_adjust_required_capabilities": {
+    "en": "Add the required capability or adjust required_capabilities.",
+    "zh_CN": "请添加必需的能力，或调整 required_capabilities。",
+    "source": "Add the required capability or adjust required_capabilities."
+  },
+  "capability.added_skipped": {
+    "en": "added: %d, skipped: %d",
+    "zh_CN": "已添加：%d，已跳过：%d"
+  },
+  "capability.apply_gf_capability_recipe": {
+    "en": "Apply GF Capability Recipe",
+    "zh_CN": "应用 GF Capability Recipe",
+    "source": "应用 GF Capability Recipe"
+  },
+  "capability.apply_node_capability_entries_from_gfcapabilityrecipe": {
+    "en": "Apply Node Capability Entries from GFCapabilityRecipe",
+    "zh_CN": "应用 GFCapabilityRecipe 中的节点能力条目"
+  },
+  "capability.assign_a_valid_gfcapabilityrecipe_resource": {
+    "en": "Assign a valid GFCapabilityRecipe resource.",
+    "zh_CN": "请指定有效的 GFCapabilityRecipe 资源。",
+    "source": "Assign a valid GFCapabilityRecipe resource."
+  },
+  "capability.attach_a_script_to_the_capability_node_or": {
+    "en": "Attach a script to the capability node or remove it.",
+    "zh_CN": "请为能力节点挂载脚本，或移除该节点。",
+    "source": "Attach a script to the capability node or remove it."
+  },
+  "capability.capabilities": {
+    "en": "capabilities: %d",
+    "zh_CN": "能力数：%d"
+  },
+  "capability.capability_inspector": {
+    "en": "Capability inspector",
+    "zh_CN": "节点能力检查器",
+    "source": "Capability inspector"
+  },
+  "capability.capability_is_missing_a_required_capability": {
+    "en": "Capability is missing a required capability.",
+    "zh_CN": "此能力缺少一项必需的能力。",
+    "source": "Capability is missing a required capability."
+  },
+  "capability.capability_node_has_no_script": {
+    "en": "Capability node has no script.",
+    "zh_CN": "能力节点未挂载脚本。",
+    "source": "Capability node has no script."
+  },
+  "capability.capability_recipe_editor_apply": {
+    "en": "Capability recipe editor apply",
+    "zh_CN": "在编辑器中应用能力配方",
+    "source": "Capability recipe editor apply"
+  },
+  "capability.capability_recipe_is_null": {
+    "en": "Capability recipe is null.",
+    "zh_CN": "能力配方为空。",
+    "source": "Capability recipe is null."
+  },
+  "capability.capability_report": {
+    "en": "Capability report",
+    "zh_CN": "能力报告"
+  },
+  "capability.capability_requirement_matches_multiple_implementations_use": {
+    "en": "Capability requirement matches multiple implementations; use a more specific type.",
+    "zh_CN": "该能力依赖匹配到多个实现。请使用更具体的类型。",
+    "source": "Capability requirement matches multiple implementations; use a more specific type."
+  },
+  "capability.change_gf_node_capability_enabled_state": {
+    "en": "Change GF Node Capability Enabled State",
+    "zh_CN": "设置 GF 节点能力启用状态"
+  },
+  "capability.check_node_capability_dependencies": {
+    "en": "Check Node Capability Dependencies",
+    "zh_CN": "检查节点能力依赖"
+  },
+  "capability.edit": {
+    "en": "Edit",
+    "zh_CN": "编辑"
+  },
+  "capability.edit_this_capability_in_the_inspector": {
+    "en": "Edit this capability in the Inspector",
+    "zh_CN": "在 Inspector 中编辑该能力"
+  },
+  "capability.enable_or_disable_this_capability": {
+    "en": "Enable or disable this capability",
+    "zh_CN": "启用或停用能力"
+  },
+  "capability.errors_warnings": {
+    "en": "errors: %d, warnings: %d",
+    "zh_CN": "错误：%d，警告：%d"
+  },
+  "capability.extension_templates": {
+    "en": "Extension Templates",
+    "zh_CN": "扩展模板"
+  },
+  "capability.generate_capability": {
+    "en": "Generate Capability",
+    "zh_CN": "生成 Capability"
+  },
+  "capability.generate_controlcapability": {
+    "en": "Generate ControlCapability",
+    "zh_CN": "生成 ControlCapability"
+  },
+  "capability.generate_node2dcapability": {
+    "en": "Generate Node2DCapability",
+    "zh_CN": "生成 Node2DCapability"
+  },
+  "capability.generate_node3dcapability": {
+    "en": "Generate Node3DCapability",
+    "zh_CN": "生成 Node3DCapability"
+  },
+  "capability.generate_nodecapability": {
+    "en": "Generate NodeCapability",
+    "zh_CN": "生成 NodeCapability"
+  },
+  "capability.gf_capabilities": {
+    "en": "GF Capabilities",
+    "zh_CN": "GF 节点能力"
+  },
+  "capability.gf_capability_recipe": {
+    "en": "GF Capability Recipe",
+    "zh_CN": "GF 能力配方"
+  },
+  "capability.gf_capability_validation": {
+    "en": "GF Capability Validation",
+    "zh_CN": "GF 能力校验"
+  },
+  "capability.gfcapabilityrecipe_was_not_found": {
+    "en": "GFCapabilityRecipe was not found",
+    "zh_CN": "未找到 GFCapabilityRecipe"
+  },
+  "capability.gfnodecapability_was_not_found": {
+    "en": "GFNodeCapability was not found",
+    "zh_CN": "未找到 GFNodeCapability"
+  },
+  "capability.issues": {
+    "en": "Issues:",
+    "zh_CN": "问题："
+  },
+  "capability.key_path": {
+    "en": "  key=%s path=%s",
+    "zh_CN": "  键=%s 路径=%s"
+  },
+  "capability.make_the_recipe_scene_root_script_inherit_or": {
+    "en": "Make the Recipe scene root script inherit or equal the declared capability_type.",
+    "zh_CN": "请让配方场景的根脚本使用声明的 capability_type 或其子类型。",
+    "source": "Make the Recipe scene root script inherit or equal the declared capability_type."
+  },
+  "capability.next_action": {
+    "en": "Next action: %s",
+    "zh_CN": "下一步：%s"
+  },
+  "capability.no_action_required": {
+    "en": "No action required.",
+    "zh_CN": "无需处理。",
+    "source": "No action required."
+  },
+  "capability.no_node_capabilities_attached": {
+    "en": "No node capabilities attached",
+    "zh_CN": "未挂载节点能力"
+  },
+  "capability.null": {
+    "en": "<null>",
+    "zh_CN": "<空>",
+    "source": "<null>"
+  },
+  "capability.ok": {
+    "en": "ok: %s",
+    "zh_CN": "通过：%s"
+  },
+  "capability.only_script_values_should_be_stored_in_required": {
+    "en": "Only Script values should be stored in required_capabilities.",
+    "zh_CN": "required_capabilities 应只包含 Script 值。",
+    "source": "Only Script values should be stored in required_capabilities."
+  },
+  "capability.recipe": {
+    "en": "Recipe",
+    "zh_CN": "配方"
+  },
+  "capability.recipe.supported_capability_types": {
+    "en": "Use a GFNodeCapability, GFNode2DCapability, GFNode3DCapability, or GFControlCapability entry.",
+    "zh_CN": "请使用 GFNodeCapability、GFNode2DCapability、GFNode3DCapability 或 GFControlCapability 条目。",
+    "source": "Use a GFNodeCapability, GFNode2DCapability, GFNode3DCapability, or GFControlCapability entry."
+  },
+  "capability.recipe_active_state_could_not_be_applied": {
+    "en": "Recipe active state could not be applied.",
+    "zh_CN": "未能应用配方的启用状态。",
+    "source": "Recipe active state could not be applied."
+  },
+  "capability.recipe_capability_script_cannot_be_instantiated": {
+    "en": "Recipe capability script cannot be instantiated.",
+    "zh_CN": "无法实例化配方的能力脚本。",
+    "source": "Recipe capability script cannot be instantiated."
+  },
+  "capability.recipe_capability_script_must_instantiate_a_node": {
+    "en": "Recipe capability script must instantiate a Node.",
+    "zh_CN": "配方中的能力脚本必须实例化为 Node。",
+    "source": "Recipe capability script must instantiate a Node."
+  },
+  "capability.recipe_contains_a_null_entry": {
+    "en": "Recipe contains a null entry.",
+    "zh_CN": "配方含有空条目。",
+    "source": "Recipe contains a null entry."
+  },
+  "capability.recipe_entry_is_not_a_gf_node_capability": {
+    "en": "Recipe entry is not a GF node capability.",
+    "zh_CN": "配方条目不是 GF 节点能力。",
+    "source": "Recipe entry is not a GF node capability."
+  },
+  "capability.recipe_entry_requires_capability_type_or_scene": {
+    "en": "Recipe entry requires capability_type or scene.",
+    "zh_CN": "配方条目必须设置 capability_type 或 scene。",
+    "source": "Recipe entry requires capability_type or scene."
+  },
+  "capability.recipe_scene_root_is_not_a_gf_node": {
+    "en": "Recipe scene root is not a GF node capability.",
+    "zh_CN": "配方场景的根节点不是 GF 节点能力。",
+    "source": "Recipe scene root is not a GF node capability."
+  },
+  "capability.recipe_scene_root_must_be_a_node": {
+    "en": "Recipe scene root must be a Node.",
+    "zh_CN": "配方场景的根节点必须是 Node。",
+    "source": "Recipe scene root must be a Node."
+  },
+  "capability.recipe_scene_root_script_must_inherit_or_equal": {
+    "en": "Recipe scene root script must inherit or equal the declared capability_type.",
+    "zh_CN": "配方场景的根脚本必须使用声明的 capability_type 或其子类型。",
+    "source": "Recipe scene root script must inherit or equal the declared capability_type."
+  },
+  "capability.remove_duplicate_capability_nodes_unless_they_intentionally": {
+    "en": "Remove duplicate capability nodes unless they intentionally use different registered types.",
+    "zh_CN": "如果重复的能力节点并非有意使用不同的注册类型，请将它们移除。",
+    "source": "Remove duplicate capability nodes unless they intentionally use different registered types."
+  },
+  "capability.remove_gf_node_capability": {
+    "en": "Remove GF Node Capability",
+    "zh_CN": "移除 GF 节点能力"
+  },
+  "capability.remove_the_null_recipe_entry_or_replace_it": {
+    "en": "Remove the null Recipe entry or replace it with a valid entry.",
+    "zh_CN": "删除空配方条目，或用有效条目替换它。",
+    "source": "Remove the null Recipe entry or replace it with a valid entry."
+  },
+  "capability.remove_this_capability_node": {
+    "en": "Remove this capability node",
+    "zh_CN": "移除该能力节点"
+  },
+  "capability.required_capabilities_contains_a_non_script_value": {
+    "en": "required_capabilities contains a non-Script value.",
+    "zh_CN": "required_capabilities 包含非 Script 值。",
+    "source": "required_capabilities contains a non-Script value."
+  },
+  "capability.required_capabilities_must_be_an_array_of_script": {
+    "en": "required_capabilities must be an Array of Script values.",
+    "zh_CN": "required_capabilities 必须是由 Script 值组成的数组。",
+    "source": "required_capabilities must be an Array of Script values."
+  },
+  "capability.review_the_first_reported_capability_editor_issue": {
+    "en": "Review the first reported capability editor issue.",
+    "zh_CN": "请先处理能力编辑器报告的第一个问题。",
+    "source": "Review the first reported capability editor issue."
+  },
+  "capability.scene": {
+    "en": "%s scene",
+    "zh_CN": "%s 场景"
+  },
+  "capability.select_a_valid_node_before_using_the_capability": {
+    "en": "Select a valid Node before using the capability inspector.",
+    "zh_CN": "请先选择有效的 Node，再使用能力检查器。",
+    "source": "Select a valid Node before using the capability inspector."
+  },
+  "capability.set_capability_type_or_scene_on_every_recipe": {
+    "en": "Set capability_type or scene on every Recipe entry.",
+    "zh_CN": "请为每个配方条目设置 capability_type 或 scene。",
+    "source": "Set capability_type or scene on every Recipe entry."
+  },
+  "capability.store_an_array_in_required_capabilities": {
+    "en": "Store an Array[Script] in required_capabilities.",
+    "zh_CN": "请在 required_capabilities 中保存 Array[Script]。",
+    "source": "Store an Array[Script] in required_capabilities."
+  },
+  "capability.summary.has_error_s_and_warning_s": {
+    "en": "%s has %d error(s) and %d warning(s).",
+    "zh_CN": "%s 有 %d 个错误和 %d 个警告。",
+    "source": "%s has %d error(s) and %d warning(s).",
+    "reason_argument": 1
+  },
+  "capability.summary.has_warning_s": {
+    "en": "%s has %d warning(s).",
+    "zh_CN": "%s 有 %d 个警告。",
+    "source": "%s has %d warning(s).",
+    "reason_argument": 1
+  },
+  "capability.summary.is_healthy": {
+    "en": "%s is healthy.",
+    "zh_CN": "%s 校验通过。",
+    "source": "%s is healthy.",
+    "reason_argument": 1
+  },
+  "capability.target_contains_duplicate_capability_scripts": {
+    "en": "Target contains duplicate capability scripts.",
+    "zh_CN": "目标上有重复的能力脚本。",
+    "source": "Target contains duplicate capability scripts."
+  },
+  "capability.target_node_is_invalid": {
+    "en": "Target node is invalid.",
+    "zh_CN": "目标节点无效。",
+    "source": "Target node is invalid."
+  },
+  "capability.use_a_more_specific_required_capability_type_or": {
+    "en": "Use a more specific required capability type or keep only one matching implementation.",
+    "zh_CN": "请指定更具体的必需能力类型，或只保留一个匹配的实现。",
+    "source": "Use a more specific required capability type or keep only one matching implementation."
+  },
+  "capability.use_a_scene_whose_root_is_a_node": {
+    "en": "Use a scene whose root is a Node.",
+    "zh_CN": "请使用以 Node 为根节点的场景。",
+    "source": "Use a scene whose root is a Node."
+  },
+  "capability.use_an_instantiable_capability_script_or_a_packedscene": {
+    "en": "Use an instantiable capability script or a PackedScene entry.",
+    "zh_CN": "请使用可实例化的能力脚本或 PackedScene 条目。",
+    "source": "Use an instantiable capability script or a PackedScene entry."
+  },
+  "capability.use_node_based_capabilities_in_the_editor_inspector": {
+    "en": "Use node-based capabilities in the editor inspector.",
+    "zh_CN": "请在编辑器检查器中使用节点型能力。",
+    "source": "Use node-based capabilities in the editor inspector."
+  },
+  "capability.validate": {
+    "en": "Validate",
+    "zh_CN": "校验"
+  }
+}

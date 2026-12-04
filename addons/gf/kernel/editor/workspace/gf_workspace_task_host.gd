@@ -6,6 +6,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 当前项目的个人工具使用记录。
+## [br]
+## @api private
+const _PREFERENCES = preload("res://addons/gf/kernel/editor/state/gf_editor_preferences.gd")
+
 ## 有限路由命令。
 ## [br]
 ## @api private
@@ -49,6 +54,11 @@ var _resource_actions: Array[String] = []
 ## @api private
 var _pages: Dictionary = {}
 
+## 已启用视图的归属，避免其他扩展利用重叠的根路径取得入口。
+## [br]
+## @api private
+var _owners: Dictionary = {}
+
 ## 负责窗口和页面生命周期的对象弱引用。
 ## [br]
 ## @api private
@@ -81,11 +91,11 @@ var _last_report: Dictionary = {}
 ## [br]
 ## @param navigator: 提供 open_workspace_page 的导航对象，仅保留弱引用。
 ## [br]
-## @schema tasks: Array[Dictionary]；每项包含 owner_package_id、全局 source_id、title、description、keywords、group、page_path、action_id。
+## @schema tasks: Array[Dictionary]；每项包含 owner_package_id、全局 source_id、description、keywords、group、page_path、action_id。显式任务提供 title，自动打开页面的任务采用已解析的页面标题。
 ## [br]
 ## @schema actions: Array[Dictionary]；任务记录字段加 resource_types: Array[String]、max_selection: int；action_id 非空。
 ## [br]
-## @schema pages: Array[Dictionary]；使用各项 path: String 建立当前可用页面集合，其他页面字段由导航宿主管理。
+## @schema pages: Array[Dictionary]；使用各项 path: String 和可选的已解析 label: String 建立当前可用页面集合。
 func configure(
 	tasks: Array[Dictionary],
 	actions: Array[Dictionary],
@@ -95,7 +105,9 @@ func configure(
 	clear()
 	_navigator = weakref(navigator)
 	for page: Dictionary in pages:
-		_pages[str(page.get("path", ""))] = true
+		var path: String = str(page.get("path", ""))
+		_pages[path] = str(page.get("label", ""))
+		_owners[path] = str(page.get("owner_package_id", ""))
 	_register_records(tasks, false)
 	_register_records(actions, true)
 
@@ -112,6 +124,7 @@ func clear() -> void:
 	_tasks.clear()
 	_resource_actions.clear()
 	_pages.clear()
+	_owners.clear()
 	_navigator = null
 	_last_report = {}
 
@@ -130,9 +143,32 @@ func get_workspace_tasks() -> Array[Dictionary]:
 	for source_id: String in _tasks:
 		var record: Dictionary = _get_record(source_id).duplicate(true)
 		record["available"] = _page_available(record)
-		record["reason"] = "" if record["available"] else "请在扩展页面启用此工具，或检查贡献状态。"
+		record["reason"] = "" if record["available"] else GFEditorText.text("editor.workspace_task_host.enable_this_tool_on_the_extensions_page_or")
 		result.append(record)
 	return result
+
+
+## 列出工具地图的任务与需要从实际选择发起的资源动作。
+## [br]
+## @api framework_internal
+## [br]
+## @layer kernel/editor
+## [br]
+## @return: 可独立修改的地图条目快照。
+## [br]
+## @schema return: Array[Dictionary]；任务字段同 get_workspace_tasks，资源条目额外含 resource_entry: true 和 placements: Array[String]。
+func get_tool_map() -> Array[Dictionary]:
+	var entries: Array[Dictionary] = get_workspace_tasks()
+	for source_id: String in _resource_actions:
+		var entry: Dictionary = _get_record(source_id).duplicate(true)
+		entry["resource_entry"] = true
+		entry["available"] = _page_available(entry)
+		entry["placements"] = entry.get(
+			"placements",
+			["asset_browser"]
+		)
+		entries.append(entry)
+	return entries
 
 
 ## 显式请求任务；未启用扩展只打开扩展选择页。
@@ -147,15 +183,19 @@ func get_workspace_tasks() -> Array[Dictionary]:
 ## [br]
 ## @schema return: Dictionary；包含 ok: bool 和 message: String，可含 error_code、status、action_id、replaced、metadata。同代接收报告保存在 receiver_report，原注册表状态为 registry_status；文本 status 和 message/reason/status 原因可提升，执行字段仍由注册表决定。扩展选择导航的 status 为 selection_required。
 func request_workspace_task(source_id: String) -> Dictionary:
+	if not _tasks.has(source_id) and source_id.ends_with(":open"):
+		var renamed: String = source_id.trim_suffix(":open") + ".open"
+		if _get_record(renamed).get("legacy_source_id") == source_id:
+			source_id = renamed
 	if not _tasks.has(source_id):
-		return _failure("任务不存在或已撤销。")
+		return _failure(GFEditorText.text("editor.workspace_task_host.this_task_does_not_exist_or_has_been"))
 	var record: Dictionary = _get_record(source_id)
 	if not _page_available(record):
 		var page: Control = _open_page("res://addons/gf/kernel/editor/extension/gf_extension_manager_dock.gd")
 		return {
 			"ok": page != null,
 			"status": "selection_required",
-			"message": "请显式选择需要启用的扩展。",
+			"message": GFEditorText.text("editor.workspace_task_host.explicitly_select_the_extensions_to_enable"),
 		}
 	return _invoke_registered(source_id)
 
@@ -168,13 +208,21 @@ func request_workspace_task(source_id: String) -> Dictionary:
 ## [br]
 ## @param paths: 当前选择的完整项目资源路径，仅通过原生文件系统类型信息检查。
 ## [br]
+## @param placement: 资源动作的入口位置，默认 GF 素材浏览器。
+## [br]
 ## @return: 按注册顺序返回动作可用性快照，查询不创建页面。
 ## [br]
 ## @schema return: Array[Dictionary]；每项包含 action_id: String（全局来源 ID）、title: String、available: bool、reason: String。
-func get_resource_actions(paths: PackedStringArray) -> Array[Dictionary]:
+func get_resource_actions(paths: PackedStringArray, placement: String = "asset_browser") -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for source_id: String in _resource_actions:
 		var record: Dictionary = _get_record(source_id)
+		var placements: Array = record.get(
+			"placements",
+			["asset_browser"]
+		)
+		if not placements.has(placement):
+			continue
 		var reason: String = _resource_reason(record, paths)
 		result.append(
 			{
@@ -202,7 +250,7 @@ func get_resource_actions(paths: PackedStringArray) -> Array[Dictionary]:
 ## @schema return: Dictionary；包含 ok: bool 和 message: String，可含 error_code、status、action_id、replaced、metadata。同代接收报告深复制为 receiver_report，原注册表状态为 registry_status；文本 status 和 message/reason/status 原因可提升，ok、error_code、action_id、replaced、metadata 仍由注册表决定。过期或非法路由不附带接收报告。
 func request_resource_action(action_id: String, paths: PackedStringArray) -> Dictionary:
 	if not _resource_actions.has(action_id):
-		return _failure("资源动作不存在或已撤销。")
+		return _failure(GFEditorText.text("editor.workspace_task_host.this_resource_action_does_not_exist_or_has"))
 	var reason: String = _resource_reason(
 		_get_record(action_id),
 		paths
@@ -240,9 +288,18 @@ func invoke_workspace_record(
 		return ERR_UNAVAILABLE
 	if _resource_actions.has(source_id) and not _resource_reason(record, paths).is_empty():
 		return ERR_INVALID_PARAMETER
+	var placements: Array = record.get("placements", [])
+	var has_scene_target: bool = placements.has("scene_tree") and Engine.is_editor_hint()
+	var root: Node = EditorInterface.get_edited_scene_root() if has_scene_target else null
 	var page: Control = _open_page(str(record.get("page_path", "")))
 	if generation != _generation or not _is_live_page(page):
 		return ERR_UNAVAILABLE
+	if has_scene_target and page.has_method("set_editor_scene_source"):
+		if root != EditorInterface.get_edited_scene_root():
+			return ERR_UNAVAILABLE
+		var _updated: Variant = page.call("set_editor_scene_source", root)
+		if generation != _generation or not _is_live_page(page):
+			return ERR_UNAVAILABLE
 	var action_id: String = str(record.get("action_id", ""))
 	if action_id.is_empty():
 		return OK
@@ -312,14 +369,20 @@ static func collect_extension_records(manifests: Array[GFExtensionManifest]) -> 
 		if read.get("ok", false) != true:
 			continue
 		var raw: Dictionary = read.get("data", {})
-		var parsed: Dictionary = _CONTRIBUTION_SCRIPT.parse_dictionary(raw, manifest.id)
+		var parsed: Dictionary = _CONTRIBUTION_SCRIPT.parse_dictionary(
+			raw,
+			manifest.id,
+			manifest.root_path
+		)
 		if parsed.get("ok", false) != true:
 			continue
 		var data: Dictionary = parsed.get("data", {})
 		for family: String in ["task_records", "resource_action_records"]:
 			var target: Array = result[family]
 			var incoming: Array = data.get(family, [])
-			for record: Dictionary in incoming:
+			var declarations: Array = raw.get(family, [])
+			for index: int in range(incoming.size()):
+				var record: Dictionary = incoming[index]
 				var page_path: String = str(record.get("page_path", ""))
 				if not page_path.begins_with("res://"):
 					page_path = manifest.root_path.path_join(page_path).simplify_path()
@@ -327,7 +390,12 @@ static func collect_extension_records(manifests: Array[GFExtensionManifest]) -> 
 					continue
 				if target.size() < 1024:
 					var normalized: Dictionary = record.duplicate(true)
+					# 校验成功后顺序与输入一致。仅框架补出的默认分组随语言切换。
+					var declaration: Dictionary = declarations[index]
+					if not declaration.has("group"):
+						normalized["group"] = "@gf:editor.workspace_home.general"
 					normalized["page_path"] = page_path
+					normalized["extension_name"] = manifest.display_name
 					target.append(normalized)
 	return result
 
@@ -342,12 +410,37 @@ func _register_records(records: Array[Dictionary], resource_actions: bool) -> vo
 		var source_id: String = str(record.get("source_id", ""))
 		if source_id.is_empty() or _records.has(source_id):
 			continue
+		var presented: Dictionary = GFEditorText.present_record(record)
+		if record.has("extension_name") and not _page_available(record):
+			for field: String in [
+				"title",
+				"description",
+				"group",
+			]:
+				var raw_text: String = str(record.get(field, ""))
+				if raw_text.begins_with("@gf:") and presented.get(field) == raw_text.trim_prefix("@gf:"):
+					match field:
+						"title":
+							var name_ref: String = str(record["extension_name"])
+							var name_text: String = GFEditorText.display(name_ref)
+							if name_ref.begins_with("@gf:") and name_text == name_ref.trim_prefix("@gf:"):
+								name_text = GFEditorText.text("editor.tool_map.extension_tools") % record["owner_package_id"]
+							presented[field] = name_text
+						"description":
+							presented[field] = GFEditorText.text("editor.workspace_task_host.explicitly_select_the_extensions_to_enable")
+						"group":
+							presented[field] = GFEditorText.text("editor.workspace_home.general")
+		if not presented.has("title"):
+			presented["title"] = _pages.get(
+				str(record.get("page_path", "")),
+				""
+			)
 		var action: GFEditorActionDefinition = GFEditorActionDefinition.new()
 		action.action_id = StringName(source_id)
 		action.source_id = StringName(source_id)
-		action.label = str(record.get("title", ""))
-		action.tooltip = str(record.get("description", ""))
-		action.group = StringName(str(record.get("group", "")))
+		action.label = str(presented.get("title", ""))
+		action.tooltip = str(presented.get("description", ""))
+		action.group = StringName(str(presented.get("group", "")))
 		action.enabled = _page_available(record)
 		action.command_factory = _make_route_command.bind(
 			weakref(self),
@@ -357,7 +450,7 @@ func _register_records(records: Array[Dictionary], resource_actions: bool) -> vo
 		var registered: Dictionary = _registry.register_action(action)
 		if registered.get("ok", false) != true:
 			continue
-		_records[source_id] = record.duplicate(true)
+		_records[source_id] = presented
 		if resource_actions:
 			_resource_actions.append(source_id)
 		else:
@@ -413,6 +506,24 @@ func _invoke_registered(source_id: String, context: Dictionary = {}) -> Dictiona
 	)
 	var receiver_report: Dictionary = _last_report
 	_last_report = previous_report
+	if (
+		generation == _generation
+		and report.get("ok", false) == true
+		and Engine.is_editor_hint()
+	):
+		var saved: Variant = _PREFERENCES.get_value(
+			"recent_tasks",
+			PackedStringArray()
+		)
+		var recent: PackedStringArray = saved if saved is PackedStringArray else PackedStringArray()
+		var index: int = recent.find(source_id)
+		if index >= 0:
+			recent.remove_at(index)
+		var _inserted: int = recent.insert(0, source_id)
+		_PREFERENCES.set_value(
+			"recent_tasks",
+			recent.slice(0, 12)
+		)
 	if generation != _generation or receiver_report.is_empty():
 		return report
 	var receiver_error: Error = OK if receiver_report.get("ok", false) == true else FAILED
@@ -447,7 +558,11 @@ func _receiver_text(report: Dictionary, field: String) -> String:
 ## [br]
 ## @api private
 func _page_available(record: Dictionary) -> bool:
-	if not _pages.has(str(record.get("page_path", ""))) or _navigator == null:
+	var path: String = str(record.get("page_path", ""))
+	var owner: String = str(_owners.get(path, ""))
+	if not owner.is_empty() and str(record.get("owner_package_id", owner)) != owner:
+		return false
+	if not _pages.has(path) or _navigator == null:
 		return false
 	var navigator: Variant = _navigator.get_ref()
 	return navigator is Object and is_instance_valid(navigator)
@@ -458,10 +573,10 @@ func _page_available(record: Dictionary) -> bool:
 ## @api private
 func _resource_reason(record: Dictionary, paths: PackedStringArray) -> String:
 	if not _page_available(record):
-		return "接收工具当前不可用。"
+		return GFEditorText.text("editor.workspace_task_host.the_receiving_tool_is_currently_unavailable")
 	var maximum: int = record.get("max_selection", 1)
 	if paths.is_empty() or paths.size() > maximum:
-		return "请选择 1 至 %d 个资源。" % maximum
+		return GFEditorText.text("editor.workspace_task_host.select_1_to_resources") % maximum
 	var types: Array = record.get("resource_types", [])
 	for path: String in paths:
 		if (
@@ -469,23 +584,71 @@ func _resource_reason(record: Dictionary, paths: PackedStringArray) -> String:
 			or path != path.simplify_path()
 			or path.contains("::")
 		):
-			return "仅支持项目中的独立资源文件。"
-		var type_name: String = _get_native_resource_type(_get_file_type(path))
+			return GFEditorText.text("editor.workspace_task_host.only_standalone_project_resource_files_are_supported")
+		var indexed_type: String = _get_file_type(path)
+		var type_name: String = _get_native_resource_type(indexed_type)
+		if type_name.is_empty():
+			return GFEditorText.text("editor.workspace_task_host.the_selected_resource_types_do_not_support_this")
+		var classes: Array = record.get("resource_classes", [])
+		if not classes.is_empty() and not _matches_resource_class(
+			path,
+			indexed_type,
+			classes
+		):
+			return GFEditorText.text("editor.workspace_task_host.the_selected_resource_types_do_not_support_this")
 		var accepted: bool = false
 		for accepted_type: String in types:
 			if type_name == accepted_type or ClassDB.is_parent_class(type_name, accepted_type):
 				accepted = true
 				break
 		if not accepted:
-			return "所选资源类型不适用于此动作。"
+			return GFEditorText.text("editor.workspace_task_host.the_selected_resource_types_do_not_support_this")
 	return ""
+
+
+## 首选编辑器索引；文本资源仅查看有界的声明行，不实例化资源或脚本。
+## [br]
+## @api private
+func _matches_resource_class(
+	path: String,
+	indexed_type: String,
+	classes: Array
+) -> bool:
+	var name: String = indexed_type
+	if ClassDB.class_exists(name) and path.get_extension().to_lower() == "tres":
+		var file: FileAccess = FileAccess.open(path, FileAccess.READ)
+		if file != null:
+			var prefix: PackedByteArray = file.get_buffer(
+				mini(
+					4096,
+					file.get_length()
+				)
+			)
+			var newline: int = prefix.find(10)
+			if newline < 0:
+				return false
+			var header: String = prefix.slice(0, newline).get_string_from_utf8().trim_prefix("\uFEFF")
+			var marker: String = " script_class=\""
+			var position: int = header.find(marker)
+			if header.begins_with("[gd_resource ") and position >= 0:
+				name = header.substr(position + marker.length()).get_slice("\"", 0)
+	var hierarchy: Dictionary = {}
+	for entry: Dictionary in ProjectSettings.get_global_class_list():
+		hierarchy[entry["class"]] = entry["base"]
+	while not name.is_empty():
+		if name in classes:
+			return true
+		var base: String = str(hierarchy.get(name, ""))
+		var _removed: bool = hierarchy.erase(name)
+		name = base
+	return false
 
 
 ## 只读取编辑器已有文件系统索引；类型查询不能加载所选资源或执行项目脚本。
 ## [br]
 ## @api private
 func _get_file_type(path: String) -> String:
-	if Engine.is_editor_hint():
+	if Engine.is_editor_hint() and FileAccess.file_exists(path):
 		var filesystem: EditorFileSystem = EditorInterface.get_resource_filesystem()
 		if filesystem != null:
 			return filesystem.get_file_type(path)

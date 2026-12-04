@@ -156,6 +156,8 @@ def run_phase(name: str, command: list[str], project: Path, environment: dict[st
 				"asset_browser_project_source_catalog_table_and_receiver",
 				"asset_browser_freshness_and_revocation",
 				"workspace_task_discovery_lazy",
+				"workspace_scene_entries_and_original_gallery",
+				"workspace_external_scene_entries_revoke",
 				"workspace_resource_action_handoff",
 				"workspace_native_ui",
 				"workspace_tween_task_dialog",
@@ -225,6 +227,9 @@ def main() -> int:
 			report["temporary_project"] = str(project)
 			copy_inventory(ROOT / "addons/gf", project / "addons/gf", gf_hashes)
 			copy_inventory(ROOT / FIXTURES, project / FIXTURES, fixture_hashes)
+			external_tool = ROOT / "tests/gf_core/kernel/editor/fixtures/star_map_tool"
+			external_hashes = inventory(external_tool)
+			copy_inventory(external_tool, project / "third_party/star_map", external_hashes)
 			(project / "asset_browser_material_smoke.tres").write_bytes(path_security.read_pinned_regular_file(
 				project / FIXTURES, "asset_browser_material.tres", max_bytes=MAX_FILE_BYTES,
 			))
@@ -262,7 +267,7 @@ def main() -> int:
 				display = "--minimized" if args.rendered else "--headless"
 				editor_report = run_phase("editor", [*common, display, "--log-file", str(logs / "editor.godot.log")], project, environment, logs)
 				phases.append(editor_report)
-				report["source_fixtures_unchanged"] = inventory(ROOT / FIXTURES) == fixture_hashes
+				report["source_fixtures_unchanged"] = inventory(ROOT / FIXTURES) == fixture_hashes and inventory(external_tool) == external_hashes
 				report["copied_fixtures_unchanged"] = all(
 					hashlib.sha256(path_security.read_pinned_regular_file(
 						project / FIXTURES, name, max_bytes=MAX_FILE_BYTES,
@@ -277,7 +282,7 @@ def main() -> int:
 					if len(image_bytes) <= 8 or image_bytes[:8] != b"\x89PNG\r\n\x1a\n":
 						raise RuntimeError("Rendered placement evidence is missing or is not a bounded PNG.")
 					report["rendered_preview_image"] = str(image)
-					for stem in ("workspace_home", "workspace_assets", "workspace_project_initialization"):
+					for stem in ("workspace_home", "workspace_assets", "workspace_project_initialization", "scene_review_results"):
 						workspace_image = logs / f"{stem}.png"
 						workspace_bytes = path_security.read_pinned_regular_file(logs, workspace_image.name, max_bytes=LOG_LIMIT)
 						if len(workspace_bytes) <= 8 or workspace_bytes[:8] != b"\x89PNG\r\n\x1a\n":

@@ -60,13 +60,14 @@ var _syncing: bool = false
 # --- Godot 生命周期方法 ---
 
 func _ready() -> void:
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	set_process(false)
 	var bar: HFlowContainer = HFlowContainer.new()
 	add_child(bar)
 	for entry: Array in [
-		["播放", _play],
-		["暂停", _pause],
-		["继续", _resume],
+		[GFEditorText.text("action_queue.play"), _play],
+		[GFEditorText.text("action_queue.pause"), _pause],
+		[GFEditorText.text("action_queue.resume"), _resume],
 	]:
 		var button: Button = Button.new()
 		button.text = str(entry[0])
@@ -78,11 +79,11 @@ func _ready() -> void:
 	_stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(_stage)
 	var order: OptionButton = OptionButton.new()
-	order.tooltip_text = "样机页面叠放"
+	order.tooltip_text = GFEditorText.text("action_queue.preview_page_stacking")
 	for label: String in [
-		"自动叠放",
-		"旧页在前",
-		"新页在前",
+		GFEditorText.text("action_queue.automatic_stacking"),
+		GFEditorText.text("action_queue.outgoing_page_in_front"),
+		GFEditorText.text("action_queue.incoming_page_in_front"),
 	]:
 		order.add_item(label)
 	bar.add_child(order)
@@ -93,7 +94,7 @@ func _ready() -> void:
 	var _seeked: int = _time.value_changed.connect(_seek)
 	_timeline = ItemList.new()
 	_timeline.custom_minimum_size.y = 76
-	_timeline.tooltip_text = "每个目标的起止时刻；双击可定位"
+	_timeline.tooltip_text = GFEditorText.text("action_queue.start_and_end_time_for_each_target_double")
 	add_child(_timeline)
 	var _selected: int = _timeline.item_activated.connect(_locate)
 	_status = Label.new()
@@ -149,12 +150,12 @@ func _refresh() -> void:
 ## @api private
 func _admitted() -> bool:
 	if recipe == null or recipe.tracks.is_empty():
-		_status.text = "添加轨道后可在样机上预览。"
+		_status.text = GFEditorText.text("action_queue.add_a_track_to_preview_it_on_the")
 		return false
 	if Engine.is_editor_hint():
 		var recipe_script: Script = recipe.get_script()
 		if recipe_script.resource_path != "res://addons/gf/extensions/action_queue/ui_motion/gf_ui_motion_recipe.gd":
-			_status.text = "项目配方请使用真实场景对照"
+			_status.text = GFEditorText.text("action_queue.compare_project_recipes_in_the_actual_scene")
 			return false
 		for track: GFUIMotionTrack in recipe.tracks:
 			if track != null:
@@ -165,7 +166,7 @@ func _admitted() -> bool:
 					var effect_script: Script = track.effect.get_script()
 					if effect_script.resource_path in _PREVIEW_EFFECTS:
 						continue
-			_status.text = "此配方需要项目场景与绑定，请使用真实场景对照"
+			_status.text = GFEditorText.text("action_queue.this_recipe_needs_a_project_scene_and_bindings")
 			return false
 	return true
 
@@ -175,13 +176,16 @@ func _admitted() -> bool:
 ## @api private
 func _show(paused: bool) -> void:
 	var error: Error = _stage.present(recipe, paused)
-	var source: String = recipe.resource_path if not recipe.resource_path.is_empty() else "尚未保存的配方"
+	var source: String = recipe.resource_path if not recipe.resource_path.is_empty() else GFEditorText.text("action_queue.unsaved_recipe")
 	var identity: String = (
-		"%s（当前编辑值）\n%s"
+		GFEditorText.text("action_queue.current_edits_n")
 		% [source, _stage.binding_summary]
 	)
 	if error != OK:
-		_status.text = identity + "\n" + _stage.player.get_diagnostic() + "。项目专用目标可在真实页面对照中运行。"
+		_status.text = identity + "\n" + GFEditorText.report(
+			"action_queue",
+			_stage.player.get_diagnostic()
+		) + GFEditorText.text("action_queue.run_project_specific_targets_in_the_actual_page")
 		_timeline.clear()
 		_time.editable = false
 		set_process(false)

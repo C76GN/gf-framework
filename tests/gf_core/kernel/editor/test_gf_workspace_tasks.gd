@@ -50,6 +50,69 @@ class Navigator:
 
 # --- 测试用例 ---
 
+func test_tool_can_contribute_scene_entries_without_a_workspace_page() -> void:
+	var data: Dictionary = {
+		"extension_id": "sample.tools",
+		"schema_version": 5,
+		"editor_window_paths": ["editor/review.gd"],
+		"resource_action_records": [
+			{
+				"source_id": "compare",
+				"title": "Compare",
+				"page_path": "editor/review.gd",
+				"action_id": "compare",
+				"resource_types": ["PackedScene"],
+				"placements": ["filesystem", "scene_tabs"],
+			},
+		],
+	}
+	assert_true(_ok(_EXTENSION_SCRIPT.parse_dictionary(data)))
+	var actions: Array = data["resource_action_records"]
+	var action: Dictionary = actions[0]
+	data["editor_receiver_paths"] = ["res://third_party/sample/editor/review.gd"]
+	assert_false(
+		_ok(
+			_EXTENSION_SCRIPT.parse_dictionary(
+				data,
+				"sample.tools",
+				"res://third_party/sample"
+			)
+		)
+	)
+	var _removed: bool = data.erase("editor_receiver_paths")
+	action["placements"] = []
+	assert_false(_ok(_EXTENSION_SCRIPT.parse_dictionary(data)))
+	action["placements"] = ["project_menu"]
+	assert_false(_ok(_EXTENSION_SCRIPT.parse_dictionary(data)))
+	action["placements"] = ["filesystem", "filesystem"]
+	assert_false(_ok(_EXTENSION_SCRIPT.parse_dictionary(data)))
+	action["placements"] = ["filesystem"]
+	data["schema_version"] = 4
+	assert_false(_ok(_EXTENSION_SCRIPT.parse_dictionary(data)))
+
+
+func test_disabled_package_with_translated_name_has_readable_map_title() -> void:
+	var host: _HOST_SCRIPT = _HOST_SCRIPT.new()
+	var navigator: Navigator = Navigator.new()
+	var task: Dictionary = _normalized_task()
+	task["owner_package_id"] = "fixture"
+	task["extension_name"] = "@gf:fixture:name"
+	task["title"] = "@gf:fixture:tool"
+	host.configure(
+		[task],
+		[],
+		[],
+		navigator
+	)
+	var entry: Dictionary = host.get_tool_map()[0]
+	var label: String = str(entry["title"])
+	assert_eq(
+		label,
+		GFEditorText.text("editor.tool_map.extension_tools") % task["owner_package_id"]
+	)
+	host.clear()
+
+
 func test_receiver_reports_preserve_status_data_and_registry_authority() -> void:
 	var host: _HOST_SCRIPT = _HOST_SCRIPT.new()
 	var navigator: Navigator = Navigator.new()
@@ -526,6 +589,42 @@ func test_oversized_extension_contribution_does_not_starve_later_valid_records()
 		)
 	_remove_budget_manifest(oversized)
 	_remove_budget_manifest(valid)
+
+
+func test_only_an_omitted_extension_group_uses_the_editor_language() -> void:
+	var manifest: GFExtensionManifest = _make_budget_manifest(0, 0)
+	var path: String = manifest.root_path.path_join("editor/gf_tool_contribution.json")
+	var data: Dictionary = GFVariantData.as_dictionary(JSON.parse_string(FileAccess.get_file_as_string(path)))
+	var tasks: Array = data["task_records"]
+	var declared: Dictionary = GFVariantData.as_dictionary(tasks[0]).duplicate()
+	declared["source_id"] = "project"
+	declared["group"] = "常用"
+	tasks.append(declared)
+	_write_json(path, data)
+	var report: Dictionary = _HOST_SCRIPT.collect_extension_records([manifest])
+	_remove_budget_manifest(manifest)
+	var records: Array = report["task_records"]
+	assert_eq(
+		records.size(),
+		2
+	)
+	if records.size() == 2:
+		var implicit_group: String = GFVariantData.get_option_string(
+			GFVariantData.as_dictionary(records[0]),
+			"group"
+		)
+		var declared_group: String = GFVariantData.get_option_string(
+			GFVariantData.as_dictionary(records[1]),
+			"group"
+		)
+		assert_eq(
+			GFEditorText.display(implicit_group, "en"),
+			GFEditorText.text("editor.workspace_home.general", "en")
+		)
+		assert_eq(
+			GFEditorText.display(declared_group, "en"),
+			"常用"
+		)
 
 
 func test_extension_contribution_total_budget_stops_after_four_mebibytes() -> void:

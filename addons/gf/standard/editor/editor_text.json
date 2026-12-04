@@ -1,0 +1,114 @@
+{
+  "standard.debug.dock.diagnostics.label": {
+    "en": "GF Diagnostics",
+    "zh_CN": "GF 诊断"
+  },
+  "standard.debug.dock.diagnostics.short_label": {
+    "en": "Diagnostics",
+    "zh_CN": "诊断"
+  },
+  "standard.debug.dock.signal_diagnostics.label": {
+    "en": "GF Signal Diagnostics",
+    "zh_CN": "GF 信号诊断"
+  },
+  "standard.debug.dock.signal_diagnostics.short_label": {
+    "en": "Signal Diagnostics",
+    "zh_CN": "信号诊断"
+  },
+  "standard.debug.settings.build.description": {
+    "en": "Build information generated or consumed by GF tooling.",
+    "zh_CN": "由 GF 工具生成或读取的构建信息。"
+  },
+  "standard.debug.settings.build.label": {
+    "en": "Build",
+    "zh_CN": "构建"
+  },
+  "standard.debug.settings.build_export.description": {
+    "en": "Controls how GF build metadata is produced during export.",
+    "zh_CN": "控制导出期间如何生成 GF 构建元数据。"
+  },
+  "standard.debug.settings.build_export.label": {
+    "en": "Export",
+    "zh_CN": "导出"
+  },
+  "standard.debug.settings.export_build_metadata.description": {
+    "en": "Structured metadata merged into the generated GF build information for each export.",
+    "zh_CN": "每次导出时合并到 GF 构建信息中的结构化元数据。"
+  },
+  "standard.debug.settings.export_build_metadata.label": {
+    "en": "Build Metadata",
+    "zh_CN": "构建元数据"
+  },
+  "standard.debug.settings.export_enabled.description": {
+    "en": "Writes the GF build information settings while an export is being prepared.",
+    "zh_CN": "准备导出时写入 GF 构建信息项目设置。"
+  },
+  "standard.debug.settings.export_enabled.label": {
+    "en": "Write Build Metadata",
+    "zh_CN": "写入构建元数据"
+  },
+  "standard.debug.settings.export_extra_metadata.description": {
+    "en": "Project-owned metadata appended to the exported GF build information.",
+    "zh_CN": "追加到导出 GF 构建信息中的项目侧自定义元数据。"
+  },
+  "standard.debug.settings.export_extra_metadata.label": {
+    "en": "Additional Export Metadata",
+    "zh_CN": "附加导出元数据"
+  },
+  "standard.debug.settings.export_restore_previous.description": {
+    "en": "Restores project-owned build information values after the export completes.",
+    "zh_CN": "导出完成后恢复项目原有的构建信息设置值。"
+  },
+  "standard.debug.settings.export_restore_previous.label": {
+    "en": "Restore Previous Build Settings",
+    "zh_CN": "恢复原有构建设置"
+  },
+  "standard.debug.settings.export_save_project_settings.description": {
+    "en": "Persists generated build information to project.godot during export instead of keeping it transient.",
+    "zh_CN": "导出时把生成的构建信息持久化到 project.godot，而不是仅在本次导出中临时使用。"
+  },
+  "standard.debug.settings.export_save_project_settings.label": {
+    "en": "Save Generated Build Settings",
+    "zh_CN": "保存生成的构建设置"
+  },
+  "standard.input.dock.input_mapping.label": {
+    "en": "GF Input Mapping",
+    "zh_CN": "GF 输入映射"
+  },
+  "standard.input.dock.input_mapping.short_label": {
+    "en": "Input",
+    "zh_CN": "输入"
+  },
+  "standard.state_machine.dock.state_tools.label": {
+    "en": "GF State Tools",
+    "zh_CN": "GF 状态工具"
+  },
+  "standard.state_machine.dock.state_tools.short_label": {
+    "en": "State",
+    "zh_CN": "状态"
+  },
+  "standard.state_machine.template.node_state.label": {
+    "en": "Generate NodeState",
+    "zh_CN": "生成 NodeState"
+  },
+  "standard.state_machine.template.node_state.section": {
+    "en": "Extension Templates",
+    "zh_CN": "扩展模板"
+  },
+  "standard.state_machine.template.node_state_machine.label": {
+    "en": "Generate NodeStateMachine",
+    "zh_CN": "生成 NodeStateMachine"
+  },
+  "standard.state_machine.template.node_state_machine.section": {
+    "en": "Extension Templates",
+    "zh_CN": "扩展模板"
+  },
+  "standard.storage.dock.storage_viewer.label": {
+    "en": "GF Storage Viewer",
+    "zh_CN": "GF 存档查看器"
+  },
+  "standard.storage.dock.storage_viewer.short_label": {
+    "en": "Storage",
+    "zh_CN": "存储"
+  }
+}

@@ -65,5 +65,5 @@ func configure_catalog(catalog: GFAssetCatalog, entries: Array[GFAssetCatalogEnt
 				"new_value": entries,
 			},
 		],
-		{ "command_name": "Edit Shared Asset Catalog" }
+		{ "command_name": GFEditorText.text("asset_browser.edit_shared_asset_catalog") }
 	)

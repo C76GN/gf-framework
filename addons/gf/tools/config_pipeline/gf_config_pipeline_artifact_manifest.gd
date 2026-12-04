@@ -1449,12 +1449,15 @@ func _make_output_entry(
 ## @api private
 func _make_tracked_options(profile: GFConfigPipelineProfile, options: Dictionary) -> Dictionary:
 	var semantic_options: Dictionary = _make_semantic_options(options)
+	var build_options: Dictionary = profile.make_build_options(semantic_options)
+	# 校验提示的来源仅供编辑器选词，工作台与 CLI 应共享同一份产物摘要。
+	var _removed_rule_source: bool = build_options.erase("include_rule_source")
 	return {
 		"output_path": profile.resolve_output_path(semantic_options),
 		"access_output_path": profile.resolve_access_output_path(semantic_options),
 		"access_class_name": profile.resolve_access_class_name(semantic_options),
 		"access_provider_accessor": profile.resolve_access_provider_accessor(semantic_options),
-		"build_options": profile.make_build_options(semantic_options),
+		"build_options": build_options,
 		"save_options": profile.make_save_options(semantic_options),
 		"access_options": profile.make_access_options(semantic_options),
 	}

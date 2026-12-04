@@ -536,10 +536,15 @@ var _plan_output: TextEdit = null
 ## [br]
 ## @api private
 func _init() -> void:
-	name = "GF Project Layout"
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	name = "GFProjectLayout"
+	set_meta("gf_workspace_title_key", "project_layout.gf_project_layout")
 	_WORKSPACE_UI.apply_page_root(self)
 	_build_ui()
-	_set_state(STATE_IDLE, "选择可选 profile 后点击“扫描项目”。页面不会自动扫描。")
+	_set_state(
+		STATE_IDLE,
+		GFEditorText.text("project_layout.choose_an_optional_profile_then_click_scan_project")
+	)
 	set_process(false)
 
 
@@ -589,7 +594,10 @@ func _exit_tree() -> void:
 func scan_project() -> void:
 	if _background_task != null:
 		_cancel_active_request(false)
-		_set_state(STATE_CANCELLED, "正在停止上一条后台请求；停止完成后可再次扫描。")
+		_set_state(
+			STATE_CANCELLED,
+			GFEditorText.text("project_layout.stopping_the_previous_background_request_you_can_scan")
+		)
 		return
 	_cancel_active_request(false)
 	_generation += 1
@@ -605,7 +613,10 @@ func scan_project() -> void:
 		capture_options
 	)
 	if not prepared["success"]:
-		_set_state(STATE_FAILED, "Profile 捕获范围无法通过准入。")
+		_set_state(
+			STATE_FAILED,
+			GFEditorText.text("project_layout.the_profile_s_capture_scope_failed_validation")
+		)
 		_overview_output.text = _format_json(prepared, _DETAIL_TEXT_LIMIT)
 		return
 	var binding: Dictionary = prepared["binding"]
@@ -615,11 +626,17 @@ func scan_project() -> void:
 		_ensure_dependency_capture_options(capture_options)
 	)
 	if begin_error != OK:
-		_set_state(STATE_FAILED, "无法开始项目库存捕获。")
-		_render_capture_failure(_snapshot_builder.make_snapshot())
+		_set_state(
+			STATE_FAILED,
+			GFEditorText.text("project_layout.could_not_start_capturing_the_project_inventory")
+		)
+		_render_capture_failure(_snapshot_builder.get_progress())
 		return
 	_clear_results()
-	_set_state(STATE_CAPTURING, "正在分批读取项目库存……")
+	_set_state(
+		STATE_CAPTURING,
+		GFEditorText.text("project_layout.reading_the_project_inventory_in_batches")
+	)
 	set_process(true)
 
 
@@ -678,29 +695,29 @@ func _build_ui() -> void:
 	var toolbar: HBoxContainer = _WORKSPACE_UI.make_toolbar()
 	add_child(toolbar)
 	var profile_label: Label = Label.new()
-	profile_label.text = "Profile"
+	profile_label.text = GFEditorText.text("project_layout.profile")
 	toolbar.add_child(profile_label)
 	_profile_selector = OptionButton.new()
-	_profile_selector.tooltip_text = "Profile 是可选策略，不会强迫项目采用统一目录模板。"
-	_profile_selector.add_item("无（只观察）")
-	_profile_selector.add_item("Feature Cohesive 示例")
+	_profile_selector.tooltip_text = GFEditorText.text("project_layout.profiles_supply_optional_policies_projects_can_use_their")
+	_profile_selector.add_item(GFEditorText.text("project_layout.none_observe_only"))
+	_profile_selector.add_item(GFEditorText.text("project_layout.feature_cohesive_example"))
 	_profile_selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	toolbar.add_child(_profile_selector)
 	_scan_button = _WORKSPACE_UI.make_button(
-		"扫描项目",
-		"分批捕获库存并在后台生成只读分析。",
+		GFEditorText.text("project_layout.scan_project"),
+		GFEditorText.text("project_layout.capture_the_inventory_in_batches_and_run_a"),
 		scan_project
 	)
 	toolbar.add_child(_scan_button)
 	_cancel_button = _WORKSPACE_UI.make_button(
-		"取消",
-		"取消当前捕获或后台分析。",
+		GFEditorText.text("editor.common.cancel"),
+		GFEditorText.text("project_layout.cancel_the_active_capture_or_background_analysis"),
 		cancel_scan
 	)
 	toolbar.add_child(_cancel_button)
 	_copy_button = _WORKSPACE_UI.make_button(
-		"复制报告",
-		"把当前 data-only 报告复制到剪贴板，不写入项目。",
+		GFEditorText.text("project_layout.copy_report"),
+		GFEditorText.text("project_layout.copy_the_current_structured_report_to_the_clipboard"),
 		_copy_report
 	)
 	toolbar.add_child(_copy_button)
@@ -723,11 +740,15 @@ func _build_ui() -> void:
 ## @api private
 func _build_overview_tab(tabs: TabContainer) -> void:
 	var page: VBoxContainer = VBoxContainer.new()
-	page.name = "总览"
+	page.name = "Overview"
 	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	tabs.add_child(page)
-	var note: Label = _WORKSPACE_UI.make_summary_label("Project Layout 只解释当前项目；没有 Apply，也不会自动创建或整理目录。")
+	tabs.set_tab_title(
+		page.get_index(),
+		GFEditorText.text("project_layout.overview")
+	)
+	var note: Label = _WORKSPACE_UI.make_summary_label(GFEditorText.text("project_layout.project_layout_explains_the_current_project_structure_it"))
 	page.add_child(note)
 	_overview_output = _WORKSPACE_UI.make_details_output(220.0)
 	_overview_output.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -739,10 +760,14 @@ func _build_overview_tab(tabs: TabContainer) -> void:
 ## @api private
 func _build_findings_tab(tabs: TabContainer) -> void:
 	var page: VBoxContainer = VBoxContainer.new()
-	page.name = "问题与解释"
+	page.name = "Findings"
 	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	tabs.add_child(page)
+	tabs.set_tab_title(
+		page.get_index(),
+		GFEditorText.text("project_layout.findings_and_explanations")
+	)
 	_finding_list = ItemList.new()
 	_finding_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_finding_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -757,31 +782,35 @@ func _build_findings_tab(tabs: TabContainer) -> void:
 ## @api private
 func _build_impact_tab(tabs: TabContainer) -> void:
 	var page: VBoxContainer = VBoxContainer.new()
-	page.name = "影响模拟"
+	page.name = "ImpactSimulation"
 	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	tabs.add_child(page)
-	var note: Label = _WORKSPACE_UI.make_summary_label("这里只模拟 移动或重命名、删除。依赖证据不足时会显示 UNKNOWN，不会执行变更。")
+	tabs.set_tab_title(
+		page.get_index(),
+		GFEditorText.text("project_layout.simulate_impact.simulate_impact")
+	)
+	var note: Label = _WORKSPACE_UI.make_summary_label(GFEditorText.text("project_layout.simulate_a_move_rename_or_deletion_limited_dependency"))
 	page.add_child(note)
 	var toolbar: HBoxContainer = _WORKSPACE_UI.make_toolbar()
 	page.add_child(toolbar)
 	_impact_kind_selector = OptionButton.new()
-	_impact_kind_selector.add_item("删除")
+	_impact_kind_selector.add_item(GFEditorText.text("project_layout.delete"))
 	_impact_kind_selector.set_item_metadata(0, "delete")
-	_impact_kind_selector.add_item("移动或重命名")
+	_impact_kind_selector.add_item(GFEditorText.text("project_layout.move"))
 	_impact_kind_selector.set_item_metadata(1, "move")
 	toolbar.add_child(_impact_kind_selector)
 	_impact_source_edit = LineEdit.new()
-	_impact_source_edit.placeholder_text = "源项目相对路径，例如 features/inventory"
+	_impact_source_edit.placeholder_text = GFEditorText.text("project_layout.source_path_relative_to_the_project_e_g")
 	_impact_source_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	toolbar.add_child(_impact_source_edit)
 	_impact_target_edit = LineEdit.new()
-	_impact_target_edit.placeholder_text = "目标项目相对路径（移动/重命名）"
+	_impact_target_edit.placeholder_text = GFEditorText.text("project_layout.destination_path_relative_to_the_project_move_or")
 	_impact_target_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	toolbar.add_child(_impact_target_edit)
 	var simulate_button: Button = _WORKSPACE_UI.make_button(
-		"模拟影响",
-		"只计算影响和 blocker。",
+		GFEditorText.text("project_layout.simulate_impact"),
+		GFEditorText.text("project_layout.identify_potential_effects_and_blockers"),
 		_simulate_impact
 	)
 	toolbar.add_child(simulate_button)
@@ -795,11 +824,15 @@ func _build_impact_tab(tabs: TabContainer) -> void:
 ## @api private
 func _build_plan_tab(tabs: TabContainer) -> void:
 	var page: VBoxContainer = VBoxContainer.new()
-	page.name = "只读计划"
+	page.name = "ReadOnlyPlan"
 	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	tabs.add_child(page)
-	var note: Label = _WORKSPACE_UI.make_summary_label("计划只描述候选相对路径、前置条件和 blocker；不包含命令或 Apply。")
+	tabs.set_tab_title(
+		page.get_index(),
+		GFEditorText.text("project_layout.read_only_plan")
+	)
+	var note: Label = _WORKSPACE_UI.make_summary_label(GFEditorText.text("project_layout.this_plan_lists_candidate_relative_paths_prerequisites_and"))
 	page.add_child(note)
 	_plan_output = _WORKSPACE_UI.make_details_output(250.0)
 	_plan_output.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -811,24 +844,33 @@ func _build_plan_tab(tabs: TabContainer) -> void:
 ## @api private
 func _process_capture() -> void:
 	if _snapshot_builder == null:
-		_set_state(STATE_FAILED, "库存捕获器不可用。")
+		_set_state(
+			STATE_FAILED,
+			GFEditorText.text("project_layout.inventory_capture_is_unavailable")
+		)
 		_refresh_process_state()
 		return
 	var progress: Dictionary = _snapshot_builder.step(_CAPTURE_ENTRIES_PER_FRAME)
 	_set_status_text(
-		"正在读取库存：%d 个文件，%d 个目录。"
+		GFEditorText.text("project_layout.reading_inventory_files_directories")
 		% [_get_int(progress, "file_count"), _get_int(progress, "directory_count"),]
 	)
 	var capture_status: String = _get_string(progress, "status")
 	if capture_status == "capturing":
 		return
 	if capture_status == "cancelled":
-		_set_state(STATE_CANCELLED, "项目库存捕获已取消。")
+		_set_state(
+			STATE_CANCELLED,
+			GFEditorText.text("project_layout.project_inventory_capture_canceled")
+		)
 		_refresh_process_state()
 		return
 	if capture_status == "failed":
-		_set_state(STATE_FAILED, "项目库存捕获失败。")
-		_render_capture_failure(_snapshot_builder.make_snapshot())
+		_set_state(
+			STATE_FAILED,
+			GFEditorText.text("project_layout.project_inventory_capture_failed")
+		)
+		_render_capture_failure(progress)
 		_refresh_process_state()
 		return
 	_start_background_analysis(_snapshot_builder.make_snapshot())
@@ -861,11 +903,14 @@ func _start_background_analysis(snapshot: Dictionary) -> void:
 		_background_task = null
 		_set_state(
 			STATE_FAILED,
-			"后台分析无法启动：%s。" % error_string(start_error)
+			GFEditorText.text("project_layout.could_not_start_the_background_analysis") % error_string(start_error)
 		)
 		_refresh_process_state()
 		return
-	_set_state(STATE_ANALYZING, "库存已冻结，正在后台分析……")
+	_set_state(
+		STATE_ANALYZING,
+		GFEditorText.text("project_layout.inventory_frozen_analyzing_in_the_background")
+	)
 	set_process(true)
 
 
@@ -880,7 +925,10 @@ func _freeze_active_profile_request() -> bool:
 	var reader: _BOUNDED_JSON_OBJECT_READER_SCRIPT = _BOUNDED_JSON_OBJECT_READER_SCRIPT.new()
 	var read_result: Dictionary = reader.read_path(_EXAMPLE_PROFILE_PATH)
 	if not _get_bool(read_result, "success"):
-		_set_state(STATE_FAILED, "示例 profile 无法读取。")
+		_set_state(
+			STATE_FAILED,
+			GFEditorText.text("project_layout.could_not_read_the_example_profile")
+		)
 		_overview_output.text = _format_json(read_result, _DETAIL_TEXT_LIMIT)
 		_refresh_process_state()
 		return false
@@ -889,7 +937,10 @@ func _freeze_active_profile_request() -> bool:
 	_active_profile_compilation = analyzer.compile_profile(profile)
 	if not _get_bool(_active_profile_compilation, "success"):
 		_active_profile_present = false
-		_set_state(STATE_FAILED, "示例 profile 无法通过闭合契约编译。")
+		_set_state(
+			STATE_FAILED,
+			GFEditorText.text("project_layout.example.profile_contract_invalid")
+		)
 		_overview_output.text = _format_json(_active_profile_compilation, _DETAIL_TEXT_LIMIT)
 		_refresh_process_state()
 		return false
@@ -906,7 +957,10 @@ func _process_background_result() -> void:
 	_background_task = null
 	if not result_value is Dictionary:
 		_clear_results()
-		_set_state(STATE_FAILED, "后台分析返回了无效结果。")
+		_set_state(
+			STATE_FAILED,
+			GFEditorText.text("project_layout.the_background_analysis_returned_an_invalid_result")
+		)
 		_refresh_process_state()
 		return
 	var result: Dictionary = result_value
@@ -916,17 +970,26 @@ func _process_background_result() -> void:
 		-1
 	) != _active_generation:
 		_clear_results()
-		_set_state(STATE_CANCELLED, "已安全丢弃过期后台结果；可以开始新的扫描。")
+		_set_state(
+			STATE_CANCELLED,
+			GFEditorText.text("project_layout.discarded_the_stale_background_result_you_can_start")
+		)
 		_refresh_process_state()
 		return
 	if _get_string(result, "status") == "cancelled":
 		_clear_results()
-		_set_state(STATE_CANCELLED, "后台分析已取消。")
+		_set_state(
+			STATE_CANCELLED,
+			GFEditorText.text("project_layout.background_analysis_canceled")
+		)
 		_refresh_process_state()
 		return
 	if _get_string(result, "status") == "failed":
 		_clear_results()
-		_set_state(STATE_FAILED, "后台分析失败；请查看结构化诊断。")
+		_set_state(
+			STATE_FAILED,
+			GFEditorText.text("project_layout.background_analysis_failed_see_the_structured_diagnostics")
+		)
 		_overview_output.text = _format_json(
 			{
 				"schema_version": 2,
@@ -958,7 +1021,10 @@ func _process_background_result() -> void:
 		)
 	else:
 		_clear_results()
-		_set_state(STATE_FAILED, "后台分析失败。")
+		_set_state(
+			STATE_FAILED,
+			GFEditorText.text("project_layout.background_analysis_failed")
+		)
 		_refresh_process_state()
 		return
 	_render_results()
@@ -975,7 +1041,10 @@ func _process_cancelled_background_task() -> void:
 	_background_task = null
 	_clear_results()
 	if _state == STATE_CANCELLED:
-		_set_state(STATE_CANCELLED, "当前请求已取消；可以开始新的扫描。")
+		_set_state(
+			STATE_CANCELLED,
+			GFEditorText.text("project_layout.request_canceled_you_can_start_a_new_scan")
+		)
 	_refresh_process_state()
 
 
@@ -989,15 +1058,15 @@ func _render_results() -> void:
 	)
 	_plan_output.text = (
 		(
-			"分析不完整；为避免把 UNKNOWN 当事实，本次没有生成计划。"
+			GFEditorText.text("project_layout.analysis_is_incomplete_no_plan_was_generated_because")
 			if _active_profile_present
-			else "未选择 profile；当前只有观察结果。"
+			else GFEditorText.text("project_layout.no_profile_selected_only_observations_are_available")
 		)
 		if _last_plan.is_empty()
 		else _format_json(_last_plan, _DETAIL_TEXT_LIMIT)
 	)
-	_impact_output.text = "输入项目相对路径后，可以模拟影响。"
-	_finding_details.text = "选择一条 finding 查看解释和证据。"
+	_impact_output.text = GFEditorText.text("project_layout.enter_a_project_relative_path_to_simulate_its")
+	_finding_details.text = GFEditorText.text("project_layout.select_a_finding_to_view_its_explanation_and")
 	_finding_list.clear()
 	_finding_render_source = _get_array(_last_analysis, "findings")
 	_finding_render_cursor = 0
@@ -1026,15 +1095,21 @@ func _render_finding_batch() -> void:
 		var label: String = (
 			"[%s] %s"
 			% [
-				_get_string(
-					finding,
-					"severity",
-					"info"
-				).to_upper(),
-				_get_string(
-					finding,
-					"message",
-					_get_string(finding, "kind")
+				GFEditorText.report(
+					"editor",
+					_get_string(
+						finding,
+						"severity",
+						"info"
+					)
+				),
+				GFEditorText.report(
+					"project_layout",
+					_get_string(
+						finding,
+						"message",
+						_get_string(finding, "kind")
+					)
 				),
 			]
 		)
@@ -1051,7 +1126,7 @@ func _render_finding_batch() -> void:
 		and not _finding_summary_added
 	):
 		var omitted_count: int = _finding_render_source.size() - render_limit
-		var summary_index: int = _finding_list.add_item("… 另有 %d 条 finding 未在列表中展开" % omitted_count)
+		var summary_index: int = _finding_list.add_item(GFEditorText.text("project_layout.more_findings_are_not_shown") % omitted_count)
 		_finding_list.set_item_disabled(summary_index, true)
 		_finding_summary_added = true
 	if not _has_pending_finding_render():
@@ -1072,11 +1147,55 @@ func _has_pending_finding_render() -> bool:
 	return _finding_render_source.size() > render_limit and not _finding_summary_added
 
 
-## 将失败库存快照格式化到总览区域，遵守详情显示字符上限。
+## 为界面复制问题或阻碍列表中的消息，保留路径、标识和证据原值。
 ## [br]
 ## @api private
-func _render_capture_failure(snapshot: Dictionary) -> void:
-	_overview_output.text = _format_json(snapshot, _DETAIL_TEXT_LIMIT)
+func _present_message_records(report: Dictionary, field: String) -> Array:
+	var issues: Array = _get_array(report, field).duplicate()
+	for index: int in range(issues.size()):
+		if issues[index] is Dictionary:
+			var original: Dictionary = issues[index]
+			if original.get("message") is String:
+				var issue: Dictionary = original.duplicate()
+				issue["message"] = GFEditorText.report(
+					"project_layout",
+					_get_string(original, "message")
+				)
+				issues[index] = issue
+	return issues
+
+
+## 在详情视图翻译框架说明及操作建议；后台结果、复制报告和项目证据继续使用原值。
+## [br]
+## @api private
+func _present_layout_details(report: Dictionary) -> Dictionary:
+	var details: Dictionary = report.duplicate()
+	for field: String in ["issues", "blockers"]:
+		if report.has(field):
+			details[field] = _present_message_records(report, field)
+	for field: String in [
+		"observation",
+		"implication",
+		"error",
+	]:
+		if report.get(field) is String:
+			details[field] = GFEditorText.report(
+				"project_layout",
+				_get_string(report, field)
+			)
+	if report.has("next_steps"):
+		var steps: Array[String] = []
+		for step: String in _get_array(report, "next_steps"):
+			steps.append(GFEditorText.report("project_layout", step))
+		details["next_steps"] = steps
+	return details
+
+
+## 将失败时的采集进度和实际错误显示在总览区域。
+## [br]
+## @api private
+func _render_capture_failure(progress: Dictionary) -> void:
+	_overview_output.text = _format_json(progress, _DETAIL_TEXT_LIMIT)
 
 
 ## 投影当前分析的数量、完成标记、摘要和页面状态，并声明只读及列表显示上限。
@@ -1104,7 +1223,7 @@ func _make_overview() -> Dictionary:
 ## @api private
 func _make_completion_summary() -> String:
 	return (
-		"分析完成：%d 个文件，%d 个目录，%d 个错误，%d 个警告。"
+		GFEditorText.text("project_layout.analysis_complete_files_directories_errors_warnings")
 		% [
 			_get_int(_last_analysis, "file_count"),
 			_get_int(_last_analysis, "directory_count"),
@@ -1121,15 +1240,15 @@ func _make_partial_summary() -> String:
 	var evaluation_status: String = _get_string(_last_analysis, "evaluation_status")
 	match evaluation_status:
 		"input_incomplete":
-			return "分析部分完成：项目库存输入不完整；未观察到的内容保持 UNKNOWN。"
+			return GFEditorText.text("project_layout.analysis.inventory_incomplete")
 		"evaluation_cancelled":
-			return "分析部分完成：评估过程已取消；未完成的结论保持 UNKNOWN。"
+			return GFEditorText.text("project_layout.analysis.evaluation_cancelled")
 		"evaluation_work_budget_exhausted":
-			return "分析部分完成：已达到工作量上限；未完成的结论保持 UNKNOWN。"
+			return GFEditorText.text("project_layout.analysis_partially_complete_the_work_limit_was_reached")
 		"evaluation_finding_budget_exhausted":
-			return "分析部分完成：已达到 finding 数量上限；报告仅保留有界结果。"
+			return GFEditorText.text("project_layout.analysis_partially_complete_the_finding_limit_was_reached")
 		_:
-			return "分析部分完成；请查看 evaluation_status 和结构化结果。"
+			return GFEditorText.text("project_layout.analysis_partially_complete_see_evaluation_status_and_the")
 
 
 ## 为最新查询生成新代次并绑定当前分析摘要，以新请求替换待办；先取消旧任务，待其回收后再启动新查询。
@@ -1140,7 +1259,10 @@ func _request_background_query(query_kind: String, query: Dictionary) -> void:
 		return
 	var analysis_digest: String = _get_string(_last_analysis, "input_digest")
 	if analysis_digest.is_empty():
-		_render_query_message(query_kind, "当前分析没有可绑定的 input digest；请重新扫描项目。")
+		_render_query_message(
+			query_kind,
+			GFEditorText.text("project_layout.this_analysis_has_no_input_digest_scan_the")
+		)
 		return
 	_generation += 1
 	_active_query_generation = _generation
@@ -1202,13 +1324,13 @@ func _start_pending_query() -> void:
 		_query_task = null
 		_render_query_message(
 			query_kind,
-			"后台查询无法启动：%s。" % error_string(start_error)
+			GFEditorText.text("project_layout.could_not_start_the_background_query") % error_string(start_error)
 		)
 		_refresh_process_state()
 		return
 	_render_query_message(
 		query_kind,
-		("正在后台生成 finding 解释……" if query_kind == "explain_finding" else "正在后台模拟影响……")
+		(GFEditorText.text("project_layout.preparing_the_finding_explanation_in_the_background") if query_kind == "explain_finding" else GFEditorText.text("project_layout.simulating_impact_in_the_background"))
 	)
 
 
@@ -1224,13 +1346,19 @@ func _process_query_result() -> void:
 	var result_value: Variant = _query_task.wait_to_finish()
 	_query_task = null
 	if not result_value is Dictionary:
-		_render_query_message(_active_query_kind, "后台查询返回了无效结果。")
+		_render_query_message(
+			_active_query_kind,
+			GFEditorText.text("project_layout.the_background_query_returned_an_invalid_result")
+		)
 		_start_pending_query()
 		_refresh_process_state()
 		return
 	var result: Dictionary = result_value
 	if not _query_result_is_well_formed(result):
-		_render_query_message(_active_query_kind, "后台查询返回了未闭合结果。")
+		_render_query_message(
+			_active_query_kind,
+			GFEditorText.text("project_layout.the_background_query_returned_a_result_that_failed")
+		)
 		_start_pending_query()
 		_refresh_process_state()
 		return
@@ -1276,13 +1404,19 @@ func _adopt_query_result(result: Dictionary, query_kind: String) -> void:
 	if query_kind == "explain_finding":
 		var explanation: Dictionary = _get_dictionary(result, "explanation")
 		if explanation.is_empty():
-			_render_query_message(query_kind, "后台解释结果为空。")
+			_render_query_message(
+				query_kind,
+				GFEditorText.text("project_layout.the_background_explanation_returned_no_result")
+			)
 			return
 		_finding_details.text = _format_json(explanation, _DETAIL_TEXT_LIMIT)
 	else:
 		var impact: Dictionary = _get_dictionary(result, "impact")
 		if impact.is_empty():
-			_render_query_message(query_kind, "后台影响结果为空。")
+			_render_query_message(
+				query_kind,
+				GFEditorText.text("project_layout.the_background_impact_simulation_returned_no_result")
+			)
 			return
 		_last_impact = impact
 		_impact_output.text = _format_json(_last_impact, _DETAIL_TEXT_LIMIT)
@@ -1703,7 +1837,7 @@ func _is_lower_sha256(value: String) -> bool:
 ## @api private
 func _simulate_impact() -> void:
 	if _last_analysis.is_empty():
-		_impact_output.text = "请先扫描项目。"
+		_impact_output.text = GFEditorText.text("project_layout.scan_the_project_first")
 		return
 	var selected_metadata: Variant = _impact_kind_selector.get_selected_metadata()
 	var change_kind: String = selected_metadata if selected_metadata is String else "delete"
@@ -1749,7 +1883,7 @@ func _copy_report() -> void:
 			false
 		)
 	DisplayServer.clipboard_set(report_text)
-	_set_status_text(("报告超过 1 MiB，已复制合法 JSON 摘要；完整结果仍只保留在当前页面内。" if copied_summary else "报告已复制到剪贴板；没有写入项目文件。"))
+	_set_status_text((GFEditorText.text("project_layout.the_report_exceeds_1_mib_a_valid_json") if copied_summary else GFEditorText.text("project_layout.report_copied_to_the_clipboard_no_project_files")))
 
 
 ## 推进分析代次并取消查询和捕获，后台任务保留到异步回收；按选项清空显示并标记取消。
@@ -1768,7 +1902,7 @@ func _cancel_active_request(update_state: bool) -> void:
 		_clear_results()
 		_set_state(
 			STATE_CANCELLED,
-			("已请求取消后台分析，正在安全停止……" if _background_task != null else "当前请求已取消。")
+			(GFEditorText.text("project_layout.cancellation_requested_stopping_the_background_analysis") if _background_task != null else GFEditorText.text("project_layout.request_canceled"))
 		)
 	if _background_task == null:
 		_refresh_process_state()
@@ -1861,16 +1995,16 @@ func _set_status_text(message: String) -> void:
 ## 先序列化完整值，再按字符上限截取显示文本并附总字符数；截断结果仅用于界面，不保证仍为 JSON。
 ## [br]
 ## @api private
-func _format_json(value: Variant, max_characters: int) -> String:
+func _format_json(report: Dictionary, max_characters: int) -> String:
 	var text: String = JSON.stringify(
-		value,
+		_present_layout_details(report),
 		"  ",
 		false
 	)
 	if text.length() <= max_characters:
 		return text
 	return (
-		"%s\n…（报告显示已截断，共 %d 字符）"
+		GFEditorText.text("project_layout.n_report_truncated_characters_total")
 		% [text.substr(0, max_characters), text.length(),]
 	)
 

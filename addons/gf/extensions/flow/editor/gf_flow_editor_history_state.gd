@@ -428,14 +428,14 @@ func _scope() -> StringName:
 ## @api private
 func _summary(supported: bool) -> String:
 	if not _recovery_commands.is_empty():
-		return "有未完成的属性补偿，请先恢复编辑；清除撤销历史不能恢复资源值。"
+		return GFEditorText.text("flow.some_properties_still_need_to_be_restored_use")
 	if not supported:
-		return "原生撤销历史已不可用，不能清除或重建该历史。"
+		return GFEditorText.text("flow.the_native_undo_history_is_no_longer_available")
 	if _resetting or _settling:
-		return "原生撤销操作尚在处理中，请稍后重新确认。"
+		return GFEditorText.text("flow.a_native_undo_operation_is_still_running_confirm")
 	if _desynchronized:
-		return "撤销历史与资源状态不一致，Flow 图写入已暂停；可保留当前值并明确重建实际共享历史。"
-	return "当前原生撤销历史可正常使用。"
+		return GFEditorText.text("flow.undo_history_no_longer_matches_the_resource_flow")
+	return GFEditorText.text("flow.the_native_undo_history_is_available")
 
 
 ## 保留清除的实际结果，不把原生同步回调失败冒充可回滚事务。

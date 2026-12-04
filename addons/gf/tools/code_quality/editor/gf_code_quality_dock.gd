@@ -49,17 +49,12 @@ const _PAGE_SIZE: int = 100
 ## 示例仅展示给项目作者，不会由页面保存到磁盘。
 ## [br]
 ## @api private
-const _CONFIG_EXAMPLE: String = """在项目中主动创建 .gf/code_quality.json，并按实际源码目录修改 include：
-
-{
+const _CONFIG_EXAMPLE: String = """{
   "schema_version": 1,
   "preset": "gf-game@1",
   "include": ["res://scripts"],
   "exclude": ["res://scripts/generated"]
-}
-
-gf-game@1 是可选预设。配置和文件读取失败会标记为不完整，未配置不会显示为检查通过。
-页面不会创建配置、补写注释或修改排版。"""
+}"""
 
 
 # --- 私有变量 ---
@@ -156,6 +151,7 @@ var _next_button: Button
 ## [br]
 ## @api private
 func _init() -> void:
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	name = "GFCodeQualityDock"
 	_UI_SCRIPT.apply_page_root(self)
 	_build_ui()
@@ -170,7 +166,7 @@ func _ready() -> void:
 	set_process(false)
 	var config: Dictionary = _load_config()
 	if not config.is_empty():
-		_summary.text = "已读取项目配置。请选择当前编辑缓冲或已保存项目开始检查。"
+		_summary.text = GFEditorText.text("code_quality.project_configuration_loaded_check_the_active_editor_buffer")
 
 
 ## 只有后台任务结束后才回收线程，并在配置及来源仍有效时发布未取消的结果。
@@ -185,17 +181,17 @@ func _process(_delta: float) -> void:
 	set_process(false)
 	_set_busy(false)
 	if was_cancelled or not is_visible_in_tree():
-		_summary.text = "检查已取消；本次结果未发布。"
+		_summary.text = GFEditorText.text("code_quality.check_canceled_no_results_were_published")
 	elif not _config_is_unchanged():
-		_summary.text = "项目规范配置已变化或不可用；本次结果未发布，请重新检查。"
+		_summary.text = GFEditorText.text("code_quality.the_project_s_code_quality_configuration_changed_or")
 	elif _source_kind == "buffer" and not _buffer_is_unchanged():
-		_summary.text = "脚本缓冲已修改或关闭，请重新检查。"
+		_summary.text = GFEditorText.text("code_quality.the_script_buffer_changed_or_was_closed_run")
 	elif result_value is Dictionary:
 		var result: Dictionary = result_value
 		_report = result.duplicate(true)
 		_render_report()
 	else:
-		_summary.text = "检查未能取得有效报告，请重新检查。"
+		_summary.text = GFEditorText.text("code_quality.the_check_did_not_produce_a_valid_report")
 	_buffer_source = ""
 	_buffer_editor_ref = null
 	_request_root = ""
@@ -223,38 +219,38 @@ func _exit_tree() -> void:
 ## [br]
 ## @api private
 func _build_ui() -> void:
-	add_child(_UI_SCRIPT.make_summary_label("按 .gf/code_quality.json 中显式选择的策略检查；当前脚本使用编辑缓冲，项目检查使用已保存文件。"))
+	add_child(_UI_SCRIPT.make_summary_label(GFEditorText.text("code_quality.checks_the_rules_selected_in_gf_code_quality")))
 	var toolbar: HBoxContainer = _UI_SCRIPT.make_toolbar()
 	add_child(toolbar)
 	_buffer_button = _UI_SCRIPT.make_button(
-		"检查当前脚本",
-		"读取当前 GDScript 编辑缓冲，包括尚未保存的文本",
+		GFEditorText.text("code_quality.check_current_script"),
+		GFEditorText.text("code_quality.read_the_current_gdscript_editor_buffer_including_unsaved"),
 		_on_check_buffer
 	)
 	_buffer_button.name = "CheckBuffer"
 	toolbar.add_child(_buffer_button)
 	_project_button = _UI_SCRIPT.make_button(
-		"检查已保存项目",
-		"只扫描配置声明的 include 范围，不包含未保存编辑",
+		GFEditorText.text("code_quality.check_saved_project"),
+		GFEditorText.text("code_quality.scan_saved_files_in_the_configured_include_paths"),
 		_on_check_project
 	)
 	_project_button.name = "CheckProject"
 	toolbar.add_child(_project_button)
 	_cancel_button = _UI_SCRIPT.make_button(
-		"取消",
-		"停止后续扫描并丢弃本次结果",
+		GFEditorText.text("editor.common.cancel"),
+		GFEditorText.text("code_quality.stop_scanning_and_discard_the_results_of_this"),
 		_on_cancel
 	)
 	_cancel_button.name = "Cancel"
 	_cancel_button.disabled = true
 	toolbar.add_child(_cancel_button)
 	var example_button: Button = _UI_SCRIPT.make_button(
-		"配置示例",
-		"只显示示例，不创建或保存项目配置",
+		GFEditorText.text("code_quality.configuration_example"),
+		GFEditorText.text("code_quality.view_an_example_without_creating_or_saving_a"),
 		_on_show_example
 	)
 	toolbar.add_child(example_button)
-	_summary = _UI_SCRIPT.make_summary_label("尚未检查。没有配置时会显示“未配置”，不会自动采用预设。")
+	_summary = _UI_SCRIPT.make_summary_label(GFEditorText.text("code_quality.no_checks_run_yet_with_no_configuration_the"))
 	_summary.name = "Summary"
 	add_child(_summary)
 	_results = Tree.new()
@@ -265,28 +261,40 @@ func _build_ui() -> void:
 	_results.column_titles_visible = true
 	_results.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_results.custom_minimum_size.y = 150.0
-	_results.set_column_title(0, "级别")
-	_results.set_column_title(1, "位置")
-	_results.set_column_title(2, "规则")
-	_results.set_column_title(3, "说明")
+	_results.set_column_title(
+		0,
+		GFEditorText.text("code_quality.severity")
+	)
+	_results.set_column_title(
+		1,
+		GFEditorText.text("code_quality.location")
+	)
+	_results.set_column_title(
+		2,
+		GFEditorText.text("code_quality.rule")
+	)
+	_results.set_column_title(
+		3,
+		GFEditorText.text("code_quality.description")
+	)
 	var _selection_connection: int = _results.item_selected.connect(_on_item_selected)
 	var _activation_connection: int = _results.item_activated.connect(_on_open_location)
 	add_child(_results)
 	var paging: HBoxContainer = _UI_SCRIPT.make_toolbar()
 	add_child(paging)
 	_previous_button = _UI_SCRIPT.make_button(
-		"上一页",
+		GFEditorText.text("code_quality.previous_page"),
 		"",
 		_on_previous
 	)
 	_previous_button.name = "PreviousPage"
 	paging.add_child(_previous_button)
-	_page_summary = _UI_SCRIPT.make_summary_label("暂无结果。")
+	_page_summary = _UI_SCRIPT.make_summary_label(GFEditorText.text("code_quality.no_results_yet"))
 	_page_summary.name = "PageSummary"
 	_page_summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	paging.add_child(_page_summary)
 	_next_button = _UI_SCRIPT.make_button(
-		"下一页",
+		GFEditorText.text("code_quality.next_page"),
 		"",
 		_on_next
 	)
@@ -294,8 +302,8 @@ func _build_ui() -> void:
 	paging.add_child(_next_button)
 	paging.add_child(
 		_UI_SCRIPT.make_button(
-			"定位源码",
-			"双击诊断也可打开对应文件和行",
+			GFEditorText.text("code_quality.show_source"),
+			GFEditorText.text("code_quality.double_click_a_diagnostic_to_open_the_corresponding"),
 			_on_open_location
 		)
 	)
@@ -324,14 +332,14 @@ func _load_config() -> Dictionary:
 			"incomplete"
 		)
 		if status == "unconfigured":
-			_summary.text = "未配置：请主动创建 .gf/code_quality.json 或查看配置示例。"
+			_summary.text = GFEditorText.text("code_quality.not_configured_create_gf_code_quality_json_or")
 		else:
 			var message: String = _ACCESS_SCRIPT.get_option_string(
 				loaded,
 				"error",
-				"无法读取有效配置。"
+				GFEditorText.text("code_quality.could_not_read_a_valid_configuration")
 			)
-			_summary.text = "配置不可用：%s" % message
+			_summary.text = GFEditorText.text("code_quality.configuration_unavailable") % GFEditorText.report("code_quality", message)
 		return {}
 	return _ACCESS_SCRIPT.get_option_dictionary(
 		loaded,
@@ -375,10 +383,10 @@ func _start_request(request: Dictionary) -> void:
 		_buffer_editor_ref = null
 		_request_root = ""
 		_request_config.clear()
-		_summary.text = "无法启动检查：%s。" % error_string(start_error)
+		_summary.text = GFEditorText.text("code_quality.could_not_start_the_check") % error_string(start_error)
 		return
 	_set_busy(true)
-	_summary.text = "正在检查编辑缓冲…" if _source_kind == "buffer" else "正在检查已保存项目…未保存编辑不在本次结果中。"
+	_summary.text = GFEditorText.text("code_quality.checking_the_editor_buffer") if _source_kind == "buffer" else GFEditorText.text("code_quality.checking_saved_project_files_unsaved_edits_are_excluded")
 	set_process(true)
 
 
@@ -432,17 +440,17 @@ func _render_report() -> void:
 		"status",
 		"incomplete"
 	)
-	var scope: String = "编辑缓冲" if _source_kind == "buffer" else "已保存文件"
-	var prefix: String = "检查不完整"
+	var scope: String = GFEditorText.text("code_quality.editor_buffer") if _source_kind == "buffer" else GFEditorText.text("code_quality.saved_files")
+	var prefix: String = GFEditorText.text("code_quality.check_incomplete")
 	match status:
 		"clean":
-			prefix = "检查完整，未发现已启用规则的问题"
+			prefix = GFEditorText.text("code_quality.check_complete_no_issues_found_for_the_enabled")
 		"violations":
-			prefix = "检查完整，发现规则问题"
+			prefix = GFEditorText.text("code_quality.check_complete_rule_violations_found")
 		"unconfigured":
-			prefix = "未配置，未执行规则检查"
+			prefix = GFEditorText.text("code_quality.not_configured_no_rules_were_checked")
 	_summary.text = (
-		"%s；来源：%s；已检查 %d 个文件，失败 %d 个。结果为本次读取快照。"
+		GFEditorText.text("code_quality.source_checked_files_with_failures_results_reflect_the")
 		% [
 			prefix,
 			scope,
@@ -489,10 +497,9 @@ func _render_page() -> void:
 		)
 		item.set_text(
 			0,
-			_ACCESS_SCRIPT.get_option_string(
-				diagnostic,
-				"severity",
-				""
+			GFEditorText.report(
+				"editor",
+				_ACCESS_SCRIPT.get_option_string(diagnostic, "severity")
 			)
 		)
 		item.set_text(
@@ -517,10 +524,13 @@ func _render_page() -> void:
 		)
 		item.set_text(
 			3,
-			_ACCESS_SCRIPT.get_option_string(
-				diagnostic,
-				"message",
-				""
+			GFEditorText.report(
+				"code_quality",
+				_ACCESS_SCRIPT.get_option_string(
+					diagnostic,
+					"message",
+					""
+				)
 			)
 		)
 		item.set_metadata(
@@ -528,7 +538,7 @@ func _render_page() -> void:
 			diagnostic.duplicate(true)
 		)
 	_page_summary.text = (
-		"%d–%d / %d 条诊断"
+		GFEditorText.text("code_quality.diagnostics_of")
 		% [
 			_offset + 1 if page_end > _offset else 0,
 			page_end,
@@ -558,11 +568,11 @@ func _on_check_buffer() -> void:
 		or editor == null
 		or not script.resource_path.ends_with(".gd")
 	):
-		_summary.text = "请先在脚本编辑器中打开一个项目 GDScript 文件。"
+		_summary.text = GFEditorText.text("code_quality.open_a_gdscript_file_from_this_project_in")
 		return
 	var base_editor: Control = editor.get_base_editor()
 	if not base_editor is TextEdit:
-		_summary.text = "当前编辑器未提供可读文本缓冲，请改用已保存项目检查。"
+		_summary.text = GFEditorText.text("code_quality.this_editor_has_no_readable_text_buffer_check")
 		return
 	var text_editor: TextEdit = base_editor
 	_buffer_source = text_editor.text
@@ -604,7 +614,7 @@ func _on_cancel() -> void:
 		return
 	_task.request_cancel()
 	_cancel_button.disabled = true
-	_summary.text = "正在取消检查…"
+	_summary.text = GFEditorText.text("code_quality.canceling_check")
 
 
 ## 隐藏页面或工作区时立即撤销在途结果，不在后台自动刷新。
@@ -619,7 +629,7 @@ func _on_visibility_changed() -> void:
 ## [br]
 ## @api private
 func _on_show_example() -> void:
-	_details.text = _CONFIG_EXAMPLE
+	_details.text = GFEditorText.text("code_quality.create_gf_code_quality_json_in_your_project") % _CONFIG_EXAMPLE
 
 
 ## 选择诊断后显示稳定规则、完整位置、原因和建议。
@@ -634,7 +644,7 @@ func _on_item_selected() -> void:
 		return
 	var diagnostic: Dictionary = metadata_value
 	_details.text = (
-		"%s:%d:%d\n%s\n%s\n\n建议：%s"
+		GFEditorText.text("code_quality.n_n_n_nsuggestion")
 		% [
 			_ACCESS_SCRIPT.get_option_string(
 				diagnostic,
@@ -656,15 +666,21 @@ func _on_item_selected() -> void:
 				"rule",
 				""
 			),
-			_ACCESS_SCRIPT.get_option_string(
-				diagnostic,
-				"message",
-				""
+			GFEditorText.report(
+				"code_quality",
+				_ACCESS_SCRIPT.get_option_string(
+					diagnostic,
+					"message",
+					""
+				)
 			),
-			_ACCESS_SCRIPT.get_option_string(
-				diagnostic,
-				"suggestion",
-				""
+			GFEditorText.report(
+				"code_quality",
+				_ACCESS_SCRIPT.get_option_string(
+					diagnostic,
+					"suggestion",
+					""
+				)
 			),
 		]
 	)
@@ -689,7 +705,7 @@ func _on_open_location() -> void:
 	if not path.begins_with("res://") or not path.ends_with(".gd"):
 		return
 	if not FileAccess.file_exists(path):
-		_details.text = "源文件已不存在，请重新检查。"
+		_details.text = GFEditorText.text("code_quality.the_source_file_no_longer_exists_run_the")
 		return
 	var resource: Resource = ResourceLoader.load(path)
 	if resource is Script:

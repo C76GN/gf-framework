@@ -157,6 +157,7 @@ var _is_updating: bool = false
 ## [br]
 ## @api private
 func _init() -> void:
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_root = VBoxContainer.new()
 	_root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_child(_root)
@@ -622,7 +623,10 @@ static func _make_resource_path_status(
 ## @api private
 func _apply_status(status: Dictionary) -> void:
 	var path: String = _get_string_option(status, "path")
-	var message: String = _get_string_option(status, "message")
+	var message: String = GFEditorText.report(
+		"editor",
+		_get_string_option(status, "message")
+	)
 	var valid: bool = _get_bool_option(status, "valid")
 
 	_picker.tooltip_text = message if not message.is_empty() else path

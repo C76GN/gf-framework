@@ -18,7 +18,7 @@
 | [运行时句柄](#category-runtime_handle) | 10 | 91 | 75 |
 | [值对象](#category-value_object) | 4 | 46 | 40 |
 | [事件契约](#category-event_contract) | 1 | 10 | 10 |
-| [编辑器 API](#category-editor_api) | 27 | 420 | 263 |
+| [编辑器 API](#category-editor_api) | 28 | 423 | 266 |
 
 ## 类
 
@@ -134,6 +134,7 @@
 | [`GFEditorPickOperation`](classes/GFEditorPickOperation.md#gfeditorpickoperation) | `RefCounted` | `addons/gf/kernel/editor/gf_editor_pick_operation.gd` |
 | [`GFEditorPropertyBatchCommand`](classes/GFEditorPropertyBatchCommand.md#gfeditorpropertybatchcommand) | `GFEditorCommand` | `addons/gf/kernel/editor/gf_editor_property_batch_command.gd` |
 | [`GFEditorSceneMetadataPatch`](classes/GFEditorSceneMetadataPatch.md#gfeditorscenemetadatapatch) | `GFEditorCommand` | `addons/gf/kernel/editor/gf_editor_scene_metadata_patch.gd` |
+| [`GFEditorText`](classes/GFEditorText.md#gfeditortext) | `RefCounted` | `addons/gf/kernel/editor/gf_editor_text.gd` |
 | [`GFEditorTool`](classes/GFEditorTool.md#gfeditortool) | `RefCounted` | `addons/gf/kernel/editor/gf_editor_tool.gd` |
 | [`GFEditorToolContext`](classes/GFEditorToolContext.md#gfeditortoolcontext) | `RefCounted` | `addons/gf/kernel/editor/gf_editor_tool_context.gd` |
 | [`GFEditorToolOption`](classes/GFEditorToolOption.md#gfeditortooloption) | `Resource` | `addons/gf/kernel/editor/gf_editor_tool_option.gd` |

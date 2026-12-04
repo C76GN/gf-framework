@@ -136,6 +136,17 @@ const GFExtensionSettingsBase = preload("res://addons/gf/kernel/extension/gf_ext
 ## [br]
 ## @schema project_setting_records: Array[Dictionary] with setting registration fields and optional editor_labels, editor_descriptions, editor_enum_labels, and editor_enum_descriptions presentation maps.
 static func ensure_all(project_setting_records: Array[Dictionary] = []) -> void:
+	var _catalog_ensured: bool = _GF_PROJECT_SETTINGS_TOOLS.ensure_setting(
+		"gf/editor/text_catalog",
+		"",
+		{
+			"hint": PROPERTY_HINT_FILE,
+			"hint_string": "*.json",
+			"basic": true,
+			"restart_if_changed": true,
+			"update_initial_value": true,
+		}
+	)
 	var _installers_ensured: bool = _ensure_default(INSTALLERS_SETTING, INSTALLERS_DEFAULT)
 	var _fail_policy_ensured: bool = _ensure_default(FAIL_ON_INSTALLER_ERROR_SETTING, FAIL_ON_INSTALLER_ERROR_DEFAULT)
 	var _timeout_ensured: bool = _ensure_default(INSTALLER_TIMEOUT_SETTING, INSTALLER_TIMEOUT_DEFAULT)

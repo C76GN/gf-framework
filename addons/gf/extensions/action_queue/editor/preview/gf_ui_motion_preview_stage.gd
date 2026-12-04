@@ -186,14 +186,15 @@ func present(recipe: GFUIMotionRecipe, paused: bool = false) -> Error:
 		if track != null and track.effect != null:
 			slots.merge(track.effect.input_types())
 	for slot: Variant in slots:
-		var label: String = "输入 " + str(slot)
+		var label: String = GFEditorText.text("action_queue.inputs") + str(slot)
 		if _inputs.has(slot):
 			bound.append(label)
 		else:
 			missing.append(label)
-	binding_summary = "已绑定 " + "、".join(PackedStringArray(bound))
+	var separator: String = GFEditorText.text("editor.common.list_separator")
+	binding_summary = GFEditorText.text("action_queue.bound") + separator.join(PackedStringArray(bound))
 	if not missing.is_empty():
-		binding_summary += "　缺少 " + "、".join(PackedStringArray(missing))
+		binding_summary += GFEditorText.text("action_queue.missing") + separator.join(PackedStringArray(missing))
 	_resize_views()
 	set_fixture_time(0.0)
 	var result: Error = player.play(
@@ -274,7 +275,7 @@ func _make_page(parent: Node, incoming: bool) -> Control:
 			0.83,
 			0.18
 		),
-		tr("入场页") if incoming else tr("退场页"),
+		GFEditorText.text("action_queue.incoming_page") if incoming else GFEditorText.text("action_queue.outgoing_page"),
 		27
 	)
 	var items: Array[Control] = []
@@ -298,7 +299,7 @@ func _make_page(parent: Node, incoming: bool) -> Control:
 				0.9,
 				1
 			),
-			tr("列表项 %d") % (index + 1),
+			GFEditorText.text("action_queue.list_item") % (index + 1),
 			17
 		)
 		items.append(row)

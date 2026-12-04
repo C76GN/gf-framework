@@ -160,7 +160,7 @@ func validate_value(value: Variant, context: Dictionary = {}) -> Dictionary:
 | `value` | 待校验值。 |
 | `context` | 可选上下文，支持 table_name、row_key、field、source、line、column、element_index、value、expected_value、actual_value 和 supported_values 等字段；element_index 为数组元素的零基下标，不改写 field。 |
 
-返回：校验报告字典。
+返回：校验报告字典。上下文显式设定 include_rule_source 时，问题的 rule_source 记录实际规则脚本路径。
 
 结构：
 
@@ -173,6 +173,7 @@ func validate_value(value: Variant, context: Dictionary = {}) -> Dictionary:
 ### `validate_record`
 
 - API：`public`
+- 首次版本：`3.4.0`
 
 ```gdscript
 func validate_record(record: Dictionary, context: Dictionary = {}) -> Dictionary:
@@ -187,7 +188,7 @@ func validate_record(record: Dictionary, context: Dictionary = {}) -> Dictionary
 | `record` | 待校验记录。 |
 | `context` | 可选上下文，支持 table_name、row_key、source、line。 |
 
-返回：校验报告字典。
+返回：校验报告字典。上下文显式设定 include_rule_source 时，问题的 rule_source 记录实际规则脚本路径。
 
 结构：
 
@@ -200,6 +201,7 @@ func validate_record(record: Dictionary, context: Dictionary = {}) -> Dictionary
 ### `validate_table`
 
 - API：`public`
+- 首次版本：`3.4.0`
 
 ```gdscript
 func validate_table(rows: Array[Dictionary], context: Dictionary = {}) -> Dictionary:
@@ -214,7 +216,7 @@ func validate_table(rows: Array[Dictionary], context: Dictionary = {}) -> Dictio
 | `rows` | 规范化行列表，每项通常包含 row_key、record 和 row_index。 |
 | `context` | 可选上下文，支持 table_name、source。 |
 
-返回：校验报告字典。
+返回：校验报告字典。上下文显式设定 include_rule_source 时，问题的 rule_source 记录实际规则脚本路径。
 
 结构：
 

@@ -6,8 +6,14 @@
 
 ### 🚀 新增特性 (Added)
 
+- GF 工作区集中显示工具地图与扩展管理。内置制作工具从场景、资源、视口或分组菜单打开，第三方工具可在 v5 清单中声明相同入口。场景对照支持滚动、查看原图和定位采样文件。[GF 工具地图](editor/tool-map.md)
+
 - 存档槽位支持文件和内存两种后端，共用文档校验与版本迁移。Profile 后端可独立提供异步读写和基于读取版本的恢复。[槽位](extensions/save-graph/serializers-slots.md) · [Profile](extensions/save-graph/save-profile-runtime.md)
 - 任务新增 `apply_event(event_id, amount)`，供回放或其他事件源直接提交整数进度。[任务进度](extensions/domain/quest-progress.md)
+
+- GF 编辑器的内置工具、Inspector、工作区和扩展面板提供中英文文案。外部 GF 工具也可用 v4 贡献清单分发自己的译文。项目可逐键覆盖，恢复项目设置后会回到 GF 和已启用工具提供的默认文案。[编辑器语言与文案覆盖](editor/editor-localization.md)
+
+- 资源属性编辑器支持字符串枚举和具名整数位标志。资源表可一次为多行勾选或清除指定标志，保留每行的其他位，并可整批撤销。[多选属性编辑](editor/resource-table-editor.md#多选属性编辑)
 
 - Data Batch 可在整数列上按成员位筛行、把命中行稳定地归入最早分组，并按各组配额选择排名靠前的行。支持脚本和可选 GF Native 后端。[数值选行](extensions/data-batch/index.md#numeric-row-selection)
 
@@ -17,7 +23,7 @@
 - 网络后端新增可选的房主单连接关闭接口。ENet 可立即释放指定远端的槽位，连接凭据能防止延迟关闭影响重连后的客户端。[关闭一条远端连接](extensions/network-turnbased/network-transport/backend-session.md#关闭一条远端连接)
 - Action Queue 支持组合旧页、新页与局部组件的动效，现有路由可交接旧页，多播放器可显式接管属性。[双页与组件动效](extensions/action-queue/ui-motion.md)
 - 新增可单独安装的界面动效素材包，提供原生网格翻片和信号失真材质，每个效果可独立取用和调参。[动效素材库](extensions/action-queue/ui-motion.md#ui-motion-assets)
-- GF 工作区新增独立的真实页面对照工具，可在多组尺寸、语言和缩放下比较项目保存的场景。[使用指南](editor/tools/ui-review.md)
+- GF 新增从场景右键打开的真实页面对照工具，可在多组尺寸、语言和缩放下比较项目保存的场景。[使用指南](editor/tools/ui-review.md)
 
 - 诊断标准库新增 `GFFrameIntervalSeries`，可用流式记录或已采集的微秒列统计分位数、超预算次数和最慢连续窗口。归档导入支持显式切段、漏采诊断，以及最慢完整窗口在原始输入中的首尾行号。[帧间隔统计](standard/utilities/runtime/debug-observability/runtime-telemetry/build-diagnostics/operation-diagnostics.md#frame-interval-series)
 - 空间标准库新增 `GFSegmentVisibility2D`，可按多层障碍查询两点间的视线，也可批量计算整份拓扑。GF Native 支持主线程和 Windows x64 工作线程批量加速，结果报告实际执行后端。[整数线段可见性](standard/input-flow/spatial-query.md#segment-visibility-masks)
@@ -48,6 +54,9 @@
 - JSON 槽位保存 Graph 属性中的字典与向量时，类型标记采用紧凑转义，普通规模的记录数组可在默认遍历预算内完整恢复。新建业务分区在内存、JSON 与 BINARY 槽位间转存时保留类型化键和字面标记。[槽位存档与恢复](extensions/save-graph/serializers-slots.md)
 - 修复旧 JSON 槽位在文档迁移仅调整字典键顺序后，读档成功但无法恢复节点属性的问题。作为键的嵌套字典也按内容匹配，经内存槽位中转仍能恢复原属性。[槽位存档与恢复](extensions/save-graph/serializers-slots.md)
 - JSON 和二进制槽位之间转存再应用场景时，属性保留类型化字典键、字面标记和真实引用，业务分区及元数据保留原生字典键。读取带有跨格式编码信息的新槽位需要更新文件适配器。文件槽位可通过 `recover_slot_document()` 从摘要缺失或损坏的槽位中取回通过目标 schema 校验的正文。[槽位存档与恢复](extensions/save-graph/serializers-slots.md)
+
+- 先加载 Data Batch 后端基类再加载原生适配器，或先加载界面动效轨道再加载配方时，Godot 退出后均可释放已加载的脚本资源。
+- 资源属性编辑器可显示并读回已退出声明的枚举值，直到作者明确选择替代项。[值字段控件](editor/resource-table-editor.md#值字段控件)
 
 - `GFCapabilityContainer` 在进树前后均支持按需发现子能力。没有架构或非严格作用域未声明登记服务时，由发起查询的 Utility 登记。跨作用域或原登记服务卸载后，容器仍能向原服务注销子能力。显式重新登记会更新凭证，容器扫描保留现有凭证。[节点能力](extensions/capability/node-capabilities.md)
 - 修复关闭 `auto_register_children` 时接收者重新入树后查询不到原场景子能力的问题。显式注销的能力仍会被按需查询跳过。

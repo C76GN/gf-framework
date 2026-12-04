@@ -23,6 +23,7 @@ var _assertions: int = 0
 # --- Godot 生命周期方法 ---
 
 func _enter_tree() -> void:
+	GFEditorText.reload_catalogs("zh_CN")
 	call_deferred("_run")
 
 
@@ -48,12 +49,21 @@ func _run() -> void:
 		return
 	_tools = _DOCK_TOOLS_SCRIPT.new()
 	_tools.setup(self, docks)
-	_tools.show_workspace()
-	await get_tree().process_frame
-	var window: Window = _tools.get_workspace_window()
-	var workspace: _WORKSPACE_SCRIPT = _find_workspace(window)
+	var tool: Control = _tools.open_workspace_page(str(docks[0]["path"]))
 	if not _check(
-		workspace != null and workspace.select_page("GF Config Workbench"),
+		tool != null,
+		"The configuration tool must open its own window."
+	):
+		return
+	await get_tree().process_frame
+	var window: Window = tool.get_window()
+	var workspace: _WORKSPACE_SCRIPT = _find_workspace(window)
+	var page_id: String = GFVariantData.get_option_string(
+		docks[0],
+		"source_id"
+	)
+	if not _check(
+		workspace != null and workspace.select_page_id(page_id),
 		"Native workspace must select the contributed page."
 	):
 		return
@@ -117,6 +127,8 @@ func _run() -> void:
 	):
 		return
 	var config_dock: _CONFIG_DOCK_SCRIPT = _find_config_dock(workspace)
+	if not _check_property_labels(config_dock):
+		return
 	if not _run_schema_copy_regressions(config_dock):
 		return
 	var session: RefCounted = config_dock.get("_session")
@@ -307,6 +319,32 @@ func _run_xlsx_wizard(workspace: Control, export_button: Button) -> bool:
 	):
 		return false
 	return true
+
+
+func _check_property_labels(dock: _CONFIG_DOCK_SCRIPT) -> bool:
+	var forms: Array[Node] = [dock._profile_form, dock._source_form]
+	var count: int = 0
+	for form: Node in forms:
+		for control: Node in form.get_children():
+			if control is GFEditorValueField:
+				var field: GFEditorValueField = control
+				var property_name: String = str(field.name).to_snake_case()
+				if not _check(
+					field.show_label
+					and not field.label_text.is_empty()
+					and not field.label_text.begins_with("config_pipeline.")
+					and field.label_text != property_name,
+					"Missing property caption: " + property_name
+				):
+					return false
+				count += 1
+	var path: GFEditorValueField = dock._source_form.get_node_or_null("SourcePath")
+	return _check(
+		count == 22
+		and path != null
+		and path.label_text == GFEditorText.text("config_pipeline.profile.source_path"),
+		"The 15 profile and 7 source fields must display catalog labels."
+	)
 
 
 func _run_schema_copy_regressions(dock: _CONFIG_DOCK_SCRIPT) -> bool:

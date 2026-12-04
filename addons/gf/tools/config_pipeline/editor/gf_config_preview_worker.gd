@@ -105,7 +105,7 @@ func _inspect_batch(request: Dictionary) -> Dictionary:
 			return {
 				"success": false,
 				"generation": request["generation"],
-				"error": "同步校验/提交上限为 4,000 个单元格；当前至少 %d。请复制等价 CLI，在独立终端按实际任务调整 --max-validation-cells 后执行。" % total_cells,
+				"error": GFEditorText.text("config_pipeline.synchronous_validation_and_commits_are_limited_to_4") % total_cells,
 			}
 		receipts[GFVariantData.get_option_string(source, "source_path")] = GFVariantData.get_option_dictionary(result, "source_receipt")
 	return {

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<apiCatalog schemaVersion="3" name="GF Framework" sourceRoot="addons/gf" sourceDigest="6fde1835e5f682563776f888ca5ebde0264e9e2a528581586a6d67d9cce9aeba" classCount="974" methodCount="8548" autoloadCount="1" autoloadMethodCount="65">
-	<module id="kernel" label="Kernel" classCount="80" methodCount="851" autoloadCount="1" autoloadMethodCount="65">
+<apiCatalog schemaVersion="3" name="GF Framework" sourceRoot="addons/gf" sourceDigest="3f3c8f430adf28d457cc8187aff0f912d9a1f389675fd162a3470f43da9abba1" classCount="975" methodCount="8551" autoloadCount="1" autoloadMethodCount="65">
+	<module id="kernel" label="Kernel" classCount="81" methodCount="854" autoloadCount="1" autoloadMethodCount="65">
 		<class name="GFAccessGenerator" path="classes/GFAccessGenerator.xml" sourcePath="addons/gf/kernel/editor/gf_access_generator.gd" extends="RefCounted" />
 		<class name="GFArchitecture" path="classes/GFArchitecture.xml" sourcePath="addons/gf/kernel/core/gf_architecture.gd" extends="Object" />
 		<class name="GFArchitectureShutdownResult" path="classes/GFArchitectureShutdownResult.xml" sourcePath="addons/gf/kernel/core/gf_architecture_shutdown_result.gd" extends="RefCounted" />
@@ -32,6 +32,7 @@
 		<class name="GFEditorPickOperation" path="classes/GFEditorPickOperation.xml" sourcePath="addons/gf/kernel/editor/gf_editor_pick_operation.gd" extends="RefCounted" />
 		<class name="GFEditorPropertyBatchCommand" path="classes/GFEditorPropertyBatchCommand.xml" sourcePath="addons/gf/kernel/editor/gf_editor_property_batch_command.gd" extends="GFEditorCommand" />
 		<class name="GFEditorSceneMetadataPatch" path="classes/GFEditorSceneMetadataPatch.xml" sourcePath="addons/gf/kernel/editor/gf_editor_scene_metadata_patch.gd" extends="GFEditorCommand" />
+		<class name="GFEditorText" path="classes/GFEditorText.xml" sourcePath="addons/gf/kernel/editor/gf_editor_text.gd" extends="RefCounted" />
 		<class name="GFEditorTool" path="classes/GFEditorTool.xml" sourcePath="addons/gf/kernel/editor/gf_editor_tool.gd" extends="RefCounted" />
 		<class name="GFEditorToolContext" path="classes/GFEditorToolContext.xml" sourcePath="addons/gf/kernel/editor/gf_editor_tool_context.gd" extends="RefCounted" />
 		<class name="GFEditorToolOption" path="classes/GFEditorToolOption.xml" sourcePath="addons/gf/kernel/editor/gf_editor_tool_option.gd" extends="Resource" />

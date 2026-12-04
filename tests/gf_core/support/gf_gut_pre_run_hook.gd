@@ -11,6 +11,8 @@ const EXIT_FAILURE: int = 1
 # --- 可重写钩子 / 虚方法 ---
 
 func run() -> void:
+	# 固定默认验收语言，避免作者个人的 Godot 设置影响控件断言。
+	GFEditorText.reload_catalogs("zh_CN")
 	GF_GUT_LIFECYCLE_STATE_SCRIPT.commit_orphan_baseline(_capture_orphan_ids())
 	if not GF_GUT_LIFECYCLE_STATE_SCRIPT.gut_observation_is_enabled():
 		return

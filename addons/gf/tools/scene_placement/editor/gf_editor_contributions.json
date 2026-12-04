@@ -1,25 +1,44 @@
 {
-  "schema_version": 5,
+  "schema_version": 6,
   "package_id": "gf.tool.scene_placement",
   "dock_records": [
     {
       "owner_package_id": "gf.tool.scene_placement",
       "source_id": "scene_placement.dock.launcher",
       "path": "res://addons/gf/tools/scene_placement/editor/gf_scene_placement_launcher.gd",
-      "label": "GF Scene Placement",
-      "short_label": "3D 摆放",
-      "order": 100
+      "label": "@gf:scene_placement.dock.launcher.label",
+      "short_label": "@gf:scene_placement.dock.launcher.short_label",
+      "order": 100,
+      "presentation": "receiver"
     }
   ],
   "resource_action_records": [
     {
       "source_id": "scene_placement.action.select_scene",
-      "title": "发送到 3D 摆放",
-      "description": "选择场景素材，再在原生 3D 视口确认摆放。",
+      "title": "@gf:scene_placement.action.select_scene.title",
+      "description": "@gf:scene_placement.action.select_scene.description",
       "page_path": "res://addons/gf/tools/scene_placement/editor/gf_scene_placement_launcher.gd",
       "action_id": "select_scene",
-      "resource_types": ["PackedScene"],
-      "max_selection": 1
+      "resource_types": [
+        "PackedScene"
+      ],
+      "max_selection": 1,
+      "placements": [
+        "filesystem",
+        "asset_browser"
+      ]
+    }
+  ],
+  "task_records": [
+    {
+      "owner_package_id": "gf.tool.scene_placement",
+      "source_id": "scene_placement.dock.launcher.open",
+      "title": "@gf:scene_placement.dock.launcher.label",
+      "page_path": "res://addons/gf/tools/scene_placement/editor/gf_scene_placement_launcher.gd",
+      "action_id": "open_panel",
+      "placements": [
+        "spatial_toolbar"
+      ]
     }
   ]
 }

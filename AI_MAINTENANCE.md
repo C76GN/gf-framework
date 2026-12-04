@@ -66,7 +66,7 @@ Project Layout 的唯一 GDScript 权威、隔离原生验收与维护传输预�
 
 ## 开发者诊断维护
 
-诊断内容遵循 `CODING_STYLE.md` 的“开发者诊断与显示语言”：框架自有模板使用固定英文和稳定 ID，运行时 Unicode 上下文及项目自由文本不受英文限制。修改时保留原生输出的严重级别、次数和调用栈；不要把框架诊断改接 `GFLogUtility`，不要用游戏本地化控制诊断语言。编辑器显示文字与诊断分别维护，现有工具 catalog 的 `en` / `zh_CN` 与英文回退不代表全部面板已双语化。
+诊断内容遵循 `CODING_STYLE.md` 的“开发者诊断与显示语言”。框架自有诊断使用固定英文和稳定 ID，保留原生输出的严重级别、次数和调用栈。GF 编辑器面板通过 `GFEditorText` 与按包登记的文案目录提供中英文、个人语言选择和项目覆盖。新增面板、贡献入口、提示及人读报告遵循同一规范，核对格式参数、稳定标识和项目自由文本，并运行编辑器文案回归。运行时 Unicode 上下文及项目原始数据保持原值。
 
 新增或调整原生诊断后运行 `python tools\gf_maintenance.py diagnostic-policy --json`；检查器变更还应运行 `python tests\gf_core\tools\test_gf_diagnostic_policy.py`。`diagnostic_policy` 与 `diagnostic_policy_tests` 已进入 `quick`、`framework-static`、`full` 和 `release` 的自动检查，不得跳过。词法门禁校验静态模板、可解析的格式占位符及同一 ID 的 owner、模板和严重级别一致性；它不构成完整的数据流证明，动态详情仍需沿生产者人工审查。
 

@@ -45,6 +45,10 @@ class LegacyLocationCopyStage extends GFConfigPipelineValidationStage:
 		return GFVariantData.as_array(GFVariantData.duplicate_graph(value))
 
 
+class ProjectRangeRule extends GFConfigRangeValidationRule:
+	pass
+
+
 class MutatingContextRule extends GFConfigValidationRule:
 	func _validate_value(
 		_value: Variant,
@@ -144,6 +148,66 @@ func test_inspect_operation_uses_saved_profile_and_emits_no_output() -> void:
 			"stale"
 		)
 	)
+
+
+## 框架报告按编辑器语言展示，项目规则提供的说明与原始结果保留作者原文。
+func test_issue_rows_keep_project_rule_prose_and_localize_framework_messages() -> void:
+	var dock: ActiveConfigDock = ActiveConfigDock.new()
+	add_child_autofree(dock)
+	var source: String = "Cannot read source: res://项目/été.csv"
+	var builtin: GFConfigRangeValidationRule = GFConfigRangeValidationRule.new()
+	var custom: ProjectRangeRule = ProjectRangeRule.new()
+	builtin.rule_id = &"balance_range"
+	custom.rule_id = builtin.rule_id
+	for rule: GFConfigRangeValidationRule in [builtin, custom]:
+		rule.has_minimum = true
+		rule.minimum = 5.0
+	var raw: Dictionary = builtin.validate_value(0)
+	var raw_issue: Dictionary = raw.issues[0]
+	assert_false(raw_issue.has("rule_source"))
+	var context: Dictionary = { "include_rule_source": true }
+	var project_issue: Dictionary = custom.validate_value(0, context).issues[0]
+	var builtin_issue: Dictionary = builtin.validate_value(0, context).issues[0]
+	var issues: Array = [
+		{ "message": source },
+		project_issue,
+		builtin_issue,
+	]
+	var language: String = GFEditorText.get_language()
+	GFEditorText.reload_catalogs("en")
+	dock.call(
+		"_show_result",
+		{
+			"runner_result": {
+				"report": { "issues": issues },
+			},
+		}
+	)
+	var tree: Tree = dock.find_child(
+		"Issues",
+		true,
+		false
+	)
+	var first: TreeItem = tree.get_root().get_first_child()
+	assert_eq(
+		first.get_text(2),
+		source
+	)
+	assert_eq(
+		first.get_next().get_text(2),
+		"数值小于允许范围。"
+	)
+	assert_eq(
+		first.get_next().get_next().get_text(2),
+		GFEditorText.report("config_pipeline", "数值小于允许范围。")
+	)
+	assert_ne(
+		first.get_next().get_next().get_text(2),
+		first.get_next().get_text(2)
+	)
+	var raw_message: String = builtin_issue.message
+	assert_eq(raw_message, "数值小于允许范围。")
+	GFEditorText.reload_catalogs(language)
 
 
 ## 真实 Inspect 按钮遇已保存的脏草稿只解释保存前置，不改磁盘或排队执行。
@@ -1208,6 +1272,13 @@ func test_inspect_strict_warning_reports_read_only_completion() -> void:
 	)
 	var runner: Dictionary = GFVariantData.get_option_dictionary(result, "runner_result")
 	var validation: Dictionary = GFVariantData.get_option_dictionary(runner, "report")
+	assert_eq(
+		GFVariantData.get_option_string(
+			_first_issue(runner),
+			"rule_source"
+		),
+		"res://addons/gf/standard/utilities/config/validation/gf_config_range_validation_rule.gd"
+	)
 	assert_false(GFVariantData.get_option_bool(result, "success"))
 	assert_eq(
 		GFVariantData.get_option_int(result, "exit_code"),

@@ -879,7 +879,7 @@ func test_extension_manager_reload_button_clears_manifest_cache() -> void:
 	)
 
 	assert_true(
-		build_ui_source.contains("GFEditorWorkspaceUI.make_button(\n\t\t\t\"重新加载\",\n\t\t\t\"重新读取所有 gf_extension.json。\",\n\t\t\t_reload_extensions\n\t\t)"),
+		build_ui_source.contains("GFEditorWorkspaceUI.make_button(\n\t\t\tGFEditorText.text(\"editor.common.reload\"),\n\t\t\tGFEditorText.text(\"editor.extension_manager.reread_all_gf_extension_json_manifests\"),\n\t\t\t_reload_extensions\n\t\t)"),
 		"扩展管理器重新加载按钮必须走清缓存入口。"
 	)
 	assert_true(
@@ -3130,13 +3130,16 @@ func test_plugin_dock_tools_discovers_enabled_extension_docks() -> void:
 	var restore: Dictionary = _set_enabled_extensions(["gf.flow", "gf.save"])
 	var tools: Object = _new_object(GF_PLUGIN_DOCK_TOOLS)
 	var extension_records: Array = _call_array(tools, &"_collect_enabled_extension_dock_records")
-	var contributed_paths: Array[String] = GF_EXTENSION_SETTINGS_BASE.get_enabled_editor_dock_paths()
+	var contributed_windows: Array[Dictionary] = GF_EXTENSION_SETTINGS_BASE.get_enabled_editor_contribution_records("editor_window_paths")
 	_restore_enabled_extensions(restore)
 
 	var flow_path: String = "res://addons/gf/extensions/flow/editor/gf_flow_graph_dock.gd"
 	var flow_record: Dictionary = _find_record_by_path(extension_records, flow_path)
 	assert_true(
-		contributed_paths.has(flow_path),
+		contributed_windows.any(
+			func(record: Dictionary) -> bool:
+				return record.get("path") == flow_path,
+		),
 		"Flow 工具面板路径应由 Flow 扩展 Tool Contribution 提供。"
 	)
 	assert_false(
@@ -3145,8 +3148,8 @@ func test_plugin_dock_tools_discovers_enabled_extension_docks() -> void:
 	)
 	assert_eq(
 		GF_VARIANT_ACCESS.get_option_string(flow_record, "label"),
-		"GF Flow",
-		"Flow Dock 应保留所属 manifest 的 display_name。"
+		"GF 流程",
+		"Flow Dock 应显示所属扩展的中文名称。"
 	)
 	assert_eq(
 		GF_VARIANT_ACCESS.get_option_string(flow_record, "short_label"),
@@ -3161,7 +3164,10 @@ func test_plugin_dock_tools_discovers_enabled_extension_docks() -> void:
 	var save_path: String = "res://addons/gf/extensions/save/editor/gf_save_graph_dock.gd"
 	var save_record: Dictionary = _find_record_by_path(extension_records, save_path)
 	assert_true(
-		contributed_paths.has(save_path),
+		contributed_windows.any(
+			func(record: Dictionary) -> bool:
+				return record.get("path") == save_path,
+		),
 		"Save Dock 路径应与 Flow 一起由 Tool Contribution 提供。"
 	)
 	assert_false(
@@ -3170,8 +3176,8 @@ func test_plugin_dock_tools_discovers_enabled_extension_docks() -> void:
 	)
 	assert_eq(
 		GF_VARIANT_ACCESS.get_option_string(save_record, "label"),
-		"GF Save",
-		"Save Dock 不应误用 Flow owner 元数据。"
+		"GF 存档",
+		"Save Dock 应显示所属扩展的中文名称。"
 	)
 	assert_eq(
 		GF_VARIANT_ACCESS.get_option_string(save_record, "short_label"),
@@ -3185,17 +3191,20 @@ func test_plugin_dock_tools_discovers_enabled_extension_docks() -> void:
 	)
 
 
-func test_plugin_dock_tools_discovers_save_extension_workspace_page() -> void:
+func test_plugin_dock_tools_discovers_save_extension_window() -> void:
 	var restore: Dictionary = _set_enabled_extensions(["gf.save"])
 	var tools: Object = _new_object(GF_PLUGIN_DOCK_TOOLS)
 	var extension_records: Array = _call_array(tools, &"_collect_enabled_extension_dock_records")
-	var contributed_paths: Array[String] = GF_EXTENSION_SETTINGS_BASE.get_enabled_editor_dock_paths()
+	var contributed_windows: Array[Dictionary] = GF_EXTENSION_SETTINGS_BASE.get_enabled_editor_contribution_records("editor_window_paths")
 	_restore_enabled_extensions(restore)
 
 	var save_path: String = "res://addons/gf/extensions/save/editor/gf_save_graph_dock.gd"
 	var save_record: Dictionary = _find_record_by_path(extension_records, save_path)
 	assert_true(
-		contributed_paths.has(save_path),
+		contributed_windows.any(
+			func(record: Dictionary) -> bool:
+				return record.get("path") == save_path,
+		),
 		"SaveGraph 工作区页面路径应由 Save 扩展 Tool Contribution 提供。"
 	)
 	assert_false(
@@ -3204,8 +3213,8 @@ func test_plugin_dock_tools_discovers_save_extension_workspace_page() -> void:
 	)
 	assert_eq(
 		GF_VARIANT_ACCESS.get_option_string(save_record, "label"),
-		"GF Save",
-		"Save Dock 应保留所属 manifest 的 display_name。"
+		"GF 存档",
+		"Save Dock 应显示存档扩展的中文名称。"
 	)
 	assert_eq(
 		GF_VARIANT_ACCESS.get_option_string(save_record, "short_label"),
@@ -3323,7 +3332,7 @@ func test_plugin_dock_tools_creates_workspace_lazily() -> void:
 		window_ref = weakref(window)
 		assert_eq(
 			window.title,
-			"GF Workspace",
+			GFEditorText.text("editor.workspace.window_title"),
 			"懒加载窗口应保持统一标题。"
 		)
 		assert_eq(
@@ -3928,38 +3937,38 @@ func test_editor_workspace_dock_groups_gf_panels() -> void:
 	assert_not_null(about_text, "关于弹窗应使用可点击链接文本。")
 	assert_false(about_text.fit_content, "关于正文不应使用 fit_content，避免参与过长最小高度计算。")
 	assert_true(
-		about_text.text.contains("[url=https://github.com/C76GN/gf-framework]GitHub[/url]"),
+		about_text.text.contains("[url=https://github.com/C76GN/gf-framework]%s[/url]" % GFEditorText.text("editor.workspace.github_link")),
 		"项目地址应作为短正文链接呈现。"
 	)
 	assert_true(
-		about_text.text.contains("[url=https://gf-framework.readthedocs.io/]文档[/url]"),
+		about_text.text.contains("[url=https://gf-framework.readthedocs.io/]%s[/url]" % GFEditorText.text("editor.workspace.documentation_link")),
 		"文档地址应作为短正文链接呈现。"
 	)
 	assert_true(
-		about_text.text.contains("[url=https://github.com/C76GN/gf-framework/issues]Issues[/url]"),
+		about_text.text.contains("[url=https://github.com/C76GN/gf-framework/issues]%s[/url]" % GFEditorText.text("editor.workspace.issues_button")),
 		"Issues 地址应作为短正文链接呈现。"
 	)
 	assert_true(
-		about_text.text.contains("[url=https://github.com/C76GN/gf-framework/releases]Releases[/url]"),
+		about_text.text.contains("[url=https://github.com/C76GN/gf-framework/releases]%s[/url]" % GFEditorText.text("editor.workspace.releases.releases")),
 		"Releases 地址应作为短正文链接呈现。"
 	)
 	assert_true(
-		about_text.text.contains("WeChat：C76_GN"),
+		about_text.get_parsed_text().contains(GFEditorText.text("editor.workspace.wechat") % "C76_GN"),
 		"关于弹窗应展示微信联系方式。"
 	)
 	assert_true(
-		about_text.text.contains("QQ：403150493"),
+		about_text.get_parsed_text().contains(GFEditorText.text("editor.workspace.qq") % "403150493"),
 		"关于弹窗应展示 QQ 联系方式。"
 	)
 	assert_not_null(about_actions, "关于弹窗应提供项目链接快捷按钮行。")
 	assert_eq(
 		about_issues.text,
-		"Issues",
+		GFEditorText.text("editor.workspace.issues_button"),
 		"关于弹窗应提供 Issues 快捷按钮。"
 	)
 	assert_eq(
 		about_releases.text,
-		"Releases",
+		GFEditorText.text("editor.workspace.releases.releases"),
 		"关于弹窗应提供 Releases 快捷按钮。"
 	)
 	assert_eq(
@@ -4158,13 +4167,13 @@ func test_editor_workspace_window_hosts_workspace_pages() -> void:
 
 	assert_eq(
 		window.title,
-		"GF Workspace",
+		GFEditorText.text("editor.workspace.window_title"),
 		"独立窗口应使用统一 GF 工作区标题。"
 	)
 	assert_eq(
 		window.min_size,
-		Vector2i(900, 560),
-		"独立窗口应提供足够的编辑器工作面积。"
+		Vector2i(640, 420),
+		"工具地图应允许紧凑窗口尺寸。"
 	)
 	assert_eq(
 		_call_int(window, &"get_page_count"),

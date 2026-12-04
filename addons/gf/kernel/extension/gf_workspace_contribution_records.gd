@@ -50,6 +50,10 @@ const _RESOURCE_TYPES: Array[String] = [
 ## [br]
 ## @param resource_actions: true 时额外校验资源类型、选择数量与非空 action_id。
 ## [br]
+## @param default_group: 省略分组时写入的值，编辑器清单可指定文案引用。
+## [br]
+## @param placed_entries: 本版清单是否允许原生入口和脚本类筛选。
+## [br]
 ## @return: 有效记录的规范化副本及校验错误；单项失败不丢弃其他有效项。
 ## [br]
 ## @schema value: Array[Dictionary]；每项必需 source_id、title、page_path，可含 owner_package_id、description、keywords、group、action_id；资源动作另需 resource_types，可含 max_selection（默认 1）。
@@ -61,7 +65,9 @@ static func parse_records(
 	value: Variant,
 	owner_id: String,
 	page_owners: Dictionary,
-	resource_actions: bool = false
+	resource_actions: bool = false,
+	default_group: String = "常用",
+	placed_entries: bool = false
 ) -> Dictionary:
 	var records: Array[Dictionary] = []
 	var errors: Array[String] = []
@@ -86,7 +92,8 @@ static func parse_records(
 			record,
 			owner_id,
 			page_owners,
-			resource_actions
+			resource_actions,
+			placed_entries
 		)
 		if not error.is_empty():
 			errors.append(error)
@@ -105,7 +112,7 @@ static func parse_records(
 		normalized["source_id"] = identity
 		normalized["title"] = str(record["title"]).strip_edges()
 		normalized["description"] = str(record.get("description", ""))
-		normalized["group"] = str(record.get("group", "常用"))
+		normalized["group"] = str(record.get("group", default_group))
 		var keywords: Array = record.get("keywords", [])
 		normalized["keywords"] = keywords.duplicate()
 		normalized["action_id"] = str(record.get("action_id", ""))
@@ -125,13 +132,23 @@ static func _validate_record(
 	record: Dictionary,
 	owner_id: String,
 	page_owners: Dictionary,
-	resource_actions: bool
+	resource_actions: bool,
+	placed_entries: bool
 ) -> String:
 	for key: Variant in record:
 		if not key is String:
 			return "Workspace field names must be strings."
 		if (
 			not _COMMON_KEYS.has(key)
+			and not (
+				placed_entries
+				and key == "placements"
+			)
+			and not (
+				placed_entries
+				and resource_actions
+				and key == "resource_classes"
+			)
 			and not (
 				resource_actions
 				and key in ["resource_types", "max_selection"]
@@ -170,6 +187,40 @@ static func _validate_record(
 	var page_path: String = str(record.get("page_path", ""))
 	if page_path.is_empty() or str(page_owners.get(page_path, "")) != owner:
 		return "Workspace target must be a page contributed by the same owner: %s" % page_path
+	if record.has("placements"):
+		var allowed: Array = [
+			"filesystem",
+			"scene_tabs",
+			"asset_browser",
+		] if resource_actions else [
+			"project_menu",
+			"resources_menu",
+			"debug_menu",
+			"scene_tree",
+			"spatial_toolbar",
+		]
+		var placements: Variant = record["placements"]
+		if not _is_text_array(
+			placements,
+			allowed.size()
+		):
+			return "Invalid tool placements."
+		var selected: Array = placements
+		if resource_actions and selected.is_empty():
+			return "Resource actions require at least one placement when declared."
+		for place: String in selected:
+			if not allowed.has(place) or selected.count(place) != 1:
+				return "Unknown or duplicate tool placement: %s" % place
+		if selected.has("scene_tabs") and record.get("resource_types", []) != ["PackedScene"]:
+			return "Scene tab actions must accept a single PackedScene type."
+	if record.has("resource_classes"):
+		var classes: Variant = record["resource_classes"]
+		if not _is_text_array(classes, 16):
+			return "Invalid resource script classes."
+		var names: Array = classes
+		for class_name_value: String in names:
+			if not class_name_value.is_valid_identifier() or names.count(class_name_value) != 1:
+				return "Invalid resource script class: %s" % class_name_value
 	var keywords: Variant = record.get("keywords", [])
 	if not _is_text_array(keywords, 32):
 		return "Workspace keywords must be a bounded string array."

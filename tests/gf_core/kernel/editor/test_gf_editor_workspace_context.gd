@@ -74,6 +74,37 @@ func test_stable_page_selection_survives_reordering_and_renaming() -> void:
 	)
 
 
+func test_translated_page_titles_do_not_change_content_paths() -> void:
+	var dock: _WORKSPACE_DOCK_SCRIPT = _new_dock()
+	add_child(dock)
+	var first: Dictionary = {
+		"source_id": "tools/a",
+		"path": "res://addons/gf/tools/project_layout/editor/gf_project_layout_dock.gd",
+		"label": "First",
+	}
+	var second: Dictionary = first.duplicate()
+	second["source_id"] = "tools:a"
+	dock.setup([first, second])
+	var first_path: NodePath = dock.get_path_to(dock.open_page("tools/a"))
+	var second_path: NodePath = dock.get_path_to(dock.open_page("tools:a"))
+	assert_ne(first_path, second_path)
+	first["label"] = "Audit / détails"
+	second["label"] = first["label"]
+	dock.setup([second, first])
+	assert_eq(
+		dock.get_path_to(dock.open_page("tools/a")),
+		first_path
+	)
+	assert_eq(
+		dock.get_path_to(dock.open_page("tools:a")),
+		second_path
+	)
+	assert_eq(
+		dock.get_page_titles(),
+		PackedStringArray(["Audit / détails", "Audit / détails"])
+	)
+
+
 func test_dock_injects_context_before_workspace_enters_tree() -> void:
 	var dock: _WORKSPACE_DOCK_SCRIPT = _new_dock()
 	var context: GFEditorToolContext = GFEditorToolContext.new()

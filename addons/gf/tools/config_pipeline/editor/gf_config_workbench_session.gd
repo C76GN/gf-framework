@@ -327,7 +327,12 @@ func run_operation(operation: String, options: Dictionary) -> Dictionary:
 		return _result
 	var before_inputs: Dictionary = _capture_inputs()
 	var start_usec: int = Time.get_ticks_usec()
-	_result = _COMMAND_SCRIPT.new().run(make_arguments(operation, options))
+	_result = _COMMAND_SCRIPT.new().run(
+		make_arguments(operation, options),
+		{
+			"build_options": { "include_rule_source": true },
+		}
+	)
 	_result["elapsed_msec"] = float(Time.get_ticks_usec() - start_usec) / 1000.0
 	var runner_result: Dictionary = GFVariantData.get_option_dictionary(_result, "runner_result")
 	_recovery_result = GFVariantData.get_option_dictionary(runner_result, "export_result")

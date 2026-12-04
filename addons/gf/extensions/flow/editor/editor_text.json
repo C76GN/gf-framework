@@ -1,0 +1,704 @@
+{
+  "flow.a_native_undo_operation_is_still_running_confirm": {
+    "en": "A native undo operation is still running. Confirm again after it finishes.",
+    "zh_CN": "原生撤销操作尚在处理中，请稍后重新确认。"
+  },
+  "flow.add_flow_connection": {
+    "en": "Add Flow Connection",
+    "zh_CN": "添加 Flow 连接"
+  },
+  "flow.add_flow_node_template": {
+    "en": "Add Flow Node Template",
+    "zh_CN": "添加 Flow 节点模板"
+  },
+  "flow.add_node_template": {
+    "en": "Add Node Template…",
+    "zh_CN": "添加节点模板…"
+  },
+  "flow.add_the_required_metadata_key_or_relax_the": {
+    "en": "Add the required metadata key or relax the metadata schema.",
+    "zh_CN": "请添加必需的元数据键，或放宽元数据约束。",
+    "source": "Add the required metadata key or relax the metadata schema."
+  },
+  "flow.assign_a_stable_node_id_to_every_flow": {
+    "en": "Assign a stable node_id to every flow node.",
+    "zh_CN": "请为每个流程节点设置稳定的 node_id。",
+    "source": "Assign a stable node_id to every flow node."
+  },
+  "flow.auto_layout": {
+    "en": "Auto Layout",
+    "zh_CN": "自动布局"
+  },
+  "flow.auto_layout_flow_nodes": {
+    "en": "Auto Layout Flow Nodes",
+    "zh_CN": "自动布局 Flow 节点"
+  },
+  "flow.cannot_copy_this_selection_check_the_node_ids": {
+    "en": "Cannot copy this selection. Check the node IDs, connections and selection size.",
+    "zh_CN": "无法复制当前选择，请检查节点标识、连接和复制范围。"
+  },
+  "flow.cannot_insert_nodes_the_node_bundle_or_ports": {
+    "en": "Cannot insert nodes. The node bundle or ports are invalid, or a limit was exceeded. The graph is unchanged.",
+    "zh_CN": "无法插入：节点包、端口或预算不满足要求；图未改变。"
+  },
+  "flow.choose_a_flowgraph_resource": {
+    "en": "Choose a FlowGraph resource.",
+    "zh_CN": "选择 FlowGraph 资源。"
+  },
+  "flow.clear_history_and_continue": {
+    "en": "Clear History and Continue",
+    "zh_CN": "清除历史并继续"
+  },
+  "flow.clipboard.nodes_copied_with_external_successors": {
+    "en": "Copied %d nodes and their internal connections. Successors outside the selection were excluded.",
+    "zh_CN": "已复制 %d 个节点及内部连接；选择外部的后继不包含在复制包中。"
+  },
+  "flow.confirmation_expired_no_entries_were_cleared_start_the": {
+    "en": "Confirmation expired. No entries were cleared. Start the reset again.",
+    "zh_CN": "确认已过期，未清除任何记录；请重新发起。"
+  },
+  "flow.connect_a_successor_disable_warn_terminal_nodes_or": {
+    "en": "Connect a successor, disable warn_terminal_nodes, or keep the node intentionally terminal.",
+    "zh_CN": "请连接一个后继节点、关闭 warn_terminal_nodes，或将此节点保留为终点。",
+    "source": "Connect a successor, disable warn_terminal_nodes, or keep the node intentionally terminal."
+  },
+  "flow.connect_the_node_from_start_node_id_or": {
+    "en": "Connect the node from start_node_id or remove it from this graph resource.",
+    "zh_CN": "请从 start_node_id 建立通往该节点的连接，或从图资源中移除该节点。",
+    "source": "Connect the node from start_node_id or remove it from this graph resource."
+  },
+  "flow.connection_category": {
+    "en": "Connection / Category",
+    "zh_CN": "连接/分类"
+  },
+  "flow.connection_port_does_not_exist": {
+    "en": "Connection %s port does not exist: %s",
+    "zh_CN": "连接的 %s 端口不存在：%s",
+    "source": "Connection %s port does not exist: %s"
+  },
+  "flow.connection_source_node_does_not_exist": {
+    "en": "Connection source node does not exist.",
+    "zh_CN": "连接的源节点不存在。",
+    "source": "Connection source node does not exist."
+  },
+  "flow.connection_target_node_does_not_exist": {
+    "en": "Connection target node does not exist.",
+    "zh_CN": "连接的目标节点不存在。",
+    "source": "Connection target node does not exist."
+  },
+  "flow.connections": {
+    "en": "Connections",
+    "zh_CN": "连接"
+  },
+  "flow.connections_require_an_output_port_and_an_input": {
+    "en": "Connections require an output port and an input port.",
+    "zh_CN": "连接必须包含一个输出端口和一个输入端口。",
+    "source": "Connections require an output port and an input port."
+  },
+  "flow.copy": {
+    "en": "Copy",
+    "zh_CN": "复制"
+  },
+  "flow.copy_and_remove_the_selected_nodes_ctrl_x": {
+    "en": "Copy and remove the selected nodes (Ctrl+X). A single undo restores the nodes, connections and start node.",
+    "zh_CN": "复制并删除选中节点（Ctrl+X）；一次撤销恢复节点、连接和起点。"
+  },
+  "flow.copy_the_selected_nodes_and_their_internal_connections": {
+    "en": "Copy the selected nodes and their internal connections (Ctrl+C). You can switch graphs in this workspace before pasting.",
+    "zh_CN": "复制选中节点及内部连接（Ctrl+C）；可在本工作区切换图后粘贴。"
+  },
+  "flow.create_the_connection_source_node_or_remove_the": {
+    "en": "Create the connection source node or remove the connection.",
+    "zh_CN": "请创建连接的源节点，或移除该连接。",
+    "source": "Create the connection source node or remove the connection."
+  },
+  "flow.create_the_connection_target_node_or_remove_the": {
+    "en": "Create the connection target node or remove the connection.",
+    "zh_CN": "请创建连接的目标节点，或移除该连接。",
+    "source": "Create the connection target node or remove the connection."
+  },
+  "flow.create_the_referenced_next_node_or_remove_it": {
+    "en": "Create the referenced next node or remove it from next_node_ids.",
+    "zh_CN": "请创建所引用的后继节点，或从 next_node_ids 中移除该引用。",
+    "source": "Create the referenced next node or remove it from next_node_ids."
+  },
+  "flow.cut": {
+    "en": "Cut",
+    "zh_CN": "剪切"
+  },
+  "flow.delete_flow_connection": {
+    "en": "Delete Flow Connection",
+    "zh_CN": "删除 Flow 连接"
+  },
+  "flow.delete_flow_node": {
+    "en": "Delete Flow Node",
+    "zh_CN": "删除 Flow 节点"
+  },
+  "flow.description": {
+    "en": "Description",
+    "zh_CN": "说明"
+  },
+  "flow.duplicate": {
+    "en": "Duplicate",
+    "zh_CN": "重复"
+  },
+  "flow.duplicate_flow_connection": {
+    "en": "Duplicate flow connection.",
+    "zh_CN": "流程连接重复。",
+    "source": "Duplicate flow connection."
+  },
+  "flow.duplicate_flow_node_id": {
+    "en": "Duplicate flow node id.",
+    "zh_CN": "流程节点 ID 重复。",
+    "source": "Duplicate flow node id."
+  },
+  "flow.duplicate_flow_nodes": {
+    "en": "Duplicate Flow Nodes",
+    "zh_CN": "重复 Flow 节点"
+  },
+  "flow.duplicate_port_id": {
+    "en": "Duplicate %s port id: %s",
+    "zh_CN": "%s 端口 ID 重复：%s",
+    "source": "Duplicate %s port id: %s"
+  },
+  "flow.duplicate_the_selected_nodes_with_a_small_position": {
+    "en": "Duplicate the selected nodes with a small position offset (Ctrl+D). This creates one resource history entry.",
+    "zh_CN": "原位偏移重复选中节点（Ctrl+D）；一笔资源历史。"
+  },
+  "flow.editing.restore_pending_changes": {
+    "en": "Restore any outstanding property changes before resuming editing.",
+    "zh_CN": "恢复未完整补偿的属性事务后再继续编辑。"
+  },
+  "flow.enable_allow_multiple_on_the_port_or_keep": {
+    "en": "Enable allow_multiple on the port or keep only one connection.",
+    "zh_CN": "请在端口上启用 allow_multiple，或只保留一条连接。",
+    "source": "Enable allow_multiple on the port or keep only one connection."
+  },
+  "flow.entries_for_other_resources_in_the_shared_global": {
+    "en": " Entries for other resources in the shared global history were also cleared.",
+    "zh_CN": " 共享全局历史中的其他资源记录也已清除。"
+  },
+  "flow.file.gfflownode_resource_templates": {
+    "en": "GFFlowNode Resource Templates",
+    "zh_CN": "GFFlowNode 资源模板"
+  },
+  "flow.file.godot_resources": {
+    "en": "Godot Resources",
+    "zh_CN": "Godot 资源"
+  },
+  "flow.fill_both_from_node_id_and_to_node": {
+    "en": "Fill both from_node_id and to_node_id for every flow connection.",
+    "zh_CN": "请为每条流程连接填写 from_node_id 和 to_node_id。",
+    "source": "Fill both from_node_id and to_node_id for every flow connection."
+  },
+  "flow.flow_connection_must_use_either_two_node_level": {
+    "en": "Flow connection must use either two node-level endpoints or two explicit ports.",
+    "zh_CN": "流程连接的两端必须都指向节点或都指定端口。",
+    "source": "Flow connection must use either two node-level endpoints or two explicit ports."
+  },
+  "flow.flow_connection_requires_from_node_id_and_to": {
+    "en": "Flow connection requires from_node_id and to_node_id.",
+    "zh_CN": "流程连接必须同时设置 from_node_id 和 to_node_id。",
+    "source": "Flow connection requires from_node_id and to_node_id."
+  },
+  "flow.flow_graph": {
+    "en": "Flow graph",
+    "zh_CN": "流程图",
+    "source": "Flow graph"
+  },
+  "flow.flow_graph_contains_a_cycle": {
+    "en": "Flow graph contains a cycle: %s",
+    "zh_CN": "流程图中存在环路：%s",
+    "source": "Flow graph contains a cycle: %s"
+  },
+  "flow.flow_graph_is_null": {
+    "en": "Flow graph is null.",
+    "zh_CN": "流程图为空。",
+    "source": "Flow graph is null."
+  },
+  "flow.flow_metadata": {
+    "en": "Flow metadata",
+    "zh_CN": "流程元数据",
+    "source": "Flow metadata"
+  },
+  "flow.flow_node": {
+    "en": "Flow Node",
+    "zh_CN": "流程节点",
+    "source": "Flow Node"
+  },
+  "flow.flow_node_contains_a_null_port": {
+    "en": "Flow node contains a null %s port.",
+    "zh_CN": "流程节点包含空的 %s 端口。",
+    "source": "Flow node contains a null %s port."
+  },
+  "flow.flow_node_contains_an_empty_port_id": {
+    "en": "Flow node contains an empty %s port id.",
+    "zh_CN": "流程节点的 %s 端口 ID 为空。",
+    "source": "Flow node contains an empty %s port id."
+  },
+  "flow.flow_node_id_is_empty": {
+    "en": "Flow node id is empty.",
+    "zh_CN": "流程节点 ID 为空。",
+    "source": "Flow node id is empty."
+  },
+  "flow.flow_port": {
+    "en": "Flow Port",
+    "zh_CN": "流程端口",
+    "source": "Flow Port"
+  },
+  "flow.flow_port_allows_only_one_connection": {
+    "en": "Flow port allows only one connection: %s",
+    "zh_CN": "该流程端口只允许一条连接：%s",
+    "source": "Flow port allows only one connection: %s"
+  },
+  "flow.gf_flow_graph": {
+    "en": "GF Flow Graph",
+    "zh_CN": "GF 流程图"
+  },
+  "flow.gf_flow_tools": {
+    "en": "GF Flow Tools",
+    "zh_CN": "GF 流程工具"
+  },
+  "flow.has_error_s_and_warning_s": {
+    "en": "%s has %d error(s) and %d warning(s).",
+    "zh_CN": "%s 有 %d 个错误和 %d 个警告。",
+    "source": "%s has %d error(s) and %d warning(s)."
+  },
+  "flow.has_warning_s": {
+    "en": "%s has %d warning(s).",
+    "zh_CN": "%s 有 %d 个警告。",
+    "source": "%s has %d warning(s)."
+  },
+  "flow.history_was_cleared_but_it_changed_again_or": {
+    "en": "History was cleared, but it changed again or its final state could not be confirmed. The graph retains its data. Flow editing is still paused. Confirm again.",
+    "zh_CN": "已执行清除，但历史随后变化或结束态未确认；当前图未回退，Flow 仍暂停，请重新确认。"
+  },
+  "flow.id": {
+    "en": "ID",
+    "zh_CN": "标识"
+  },
+  "flow.insert_an_independent_copy_of_a_saved_gfflownode": {
+    "en": "Insert an independent copy of a saved GFFlowNode resource.",
+    "zh_CN": "选择已保存的 GFFlowNode 资源，插入独立副本。"
+  },
+  "flow.insert_independent_copies_of_the_nodes_ctrl_v": {
+    "en": "Insert independent copies of the nodes (Ctrl+V). Only links between copied nodes are created. The existing start node is preserved.",
+    "zh_CN": "插入独立节点副本（Ctrl+V）；只连接包内节点，不接管已有起点。"
+  },
+  "flow.inserted_independent_nodes_you_can_undo_this_change": {
+    "en": "Inserted %d independent nodes. You can undo this change in the current resource's history.",
+    "zh_CN": "已插入 %d 个独立节点；可在当前资源历史中撤销。"
+  },
+  "flow.insertion_did_not_complete_check_the_transaction_report": {
+    "en": "Insertion did not complete. Check the transaction report. Select Resume Editing first if recovery is needed.",
+    "zh_CN": "插入未完成，请查看事务报告；需要恢复时先点击“恢复编辑”。"
+  },
+  "flow.is_healthy": {
+    "en": "%s is healthy.",
+    "zh_CN": "%s 校验通过。",
+    "source": "%s is healthy."
+  },
+  "flow.keep_the_current_graph_data_and_after_confirmation": {
+    "en": "Keep the current graph data and, after confirmation, clear the undo and redo entries in the shared history.",
+    "zh_CN": "保留当前图数据，经确认后清除实际共享历史中的撤销和重做记录。"
+  },
+  "flow.load_a_valid_gfflowgraph_resource_before_editing": {
+    "en": "Load a valid GFFlowGraph resource before editing.",
+    "zh_CN": "请先加载有效的 GFFlowGraph 资源，再进行编辑。",
+    "source": "Load a valid GFFlowGraph resource before editing."
+  },
+  "flow.locate_resource": {
+    "en": "Locate Resource",
+    "zh_CN": "定位资源"
+  },
+  "flow.metadata.class_mismatch": {
+    "en": "%s metadata class does not match schema: %s",
+    "zh_CN": "%s 的元数据对象类与定义不符：%s",
+    "source": "%s metadata class does not match schema: %s"
+  },
+  "flow.metadata.invalid_object": {
+    "en": "%s metadata references a freed object: %s",
+    "zh_CN": "%s 的元数据引用了已释放的对象：%s",
+    "source": "%s metadata references a freed object: %s"
+  },
+  "flow.metadata.invalid_rule": {
+    "en": "%s schema rule must be a Dictionary: %s",
+    "zh_CN": "%s 的规则必须为字典：%s",
+    "source": "%s schema rule must be a Dictionary: %s"
+  },
+  "flow.metadata.missing_required": {
+    "en": "%s is missing required metadata: %s",
+    "zh_CN": "%s 缺少必填的元数据：%s",
+    "source": "%s is missing required metadata: %s"
+  },
+  "flow.metadata.null_not_allowed": {
+    "en": "%s metadata does not allow null: %s",
+    "zh_CN": "%s 的元数据不允许空值：%s",
+    "source": "%s metadata does not allow null: %s"
+  },
+  "flow.metadata.type_mismatch": {
+    "en": "%s metadata type does not match schema: %s",
+    "zh_CN": "%s 的元数据类型与定义不符：%s",
+    "source": "%s metadata type does not match schema: %s"
+  },
+  "flow.metadata.value_not_allowed": {
+    "en": "%s metadata value is not allowed: %s",
+    "zh_CN": "%s 的元数据值不在允许范围内：%s",
+    "source": "%s metadata value is not allowed: %s"
+  },
+  "flow.move_flow_node": {
+    "en": "Move Flow Node",
+    "zh_CN": "移动 Flow 节点"
+  },
+  "flow.n_nthe_graph_keeps_its_current_in_memory": {
+    "en": "%s\n\nThe graph keeps its current in-memory data. No older version is restored and no file is saved. Clearing the history cannot be undone. Future edits start from the current data.",
+    "zh_CN": "%s\n\n当前图的内存数据保持不变，不回退旧版本，不保存文件。清除历史无法撤回；后续编辑从当前数据继续。"
+  },
+  "flow.next_node_does_not_exist": {
+    "en": "Next node does not exist: %s",
+    "zh_CN": "后继节点不存在：%s",
+    "source": "Next node does not exist: %s"
+  },
+  "flow.nnodes_connections_next": {
+    "en": "%s\nNodes: %d  Connections: %d  Next: %s",
+    "zh_CN": "%s\n节点：%d  连接：%d  下一步：%s"
+  },
+  "flow.no_action_required": {
+    "en": "No action required.",
+    "zh_CN": "无需处理。",
+    "source": "No action required."
+  },
+  "flow.no_flowgraph_loaded": {
+    "en": "No FlowGraph loaded.",
+    "zh_CN": "未加载 FlowGraph。"
+  },
+  "flow.node": {
+    "en": "Node",
+    "zh_CN": "节点"
+  },
+  "flow.node_at_index_is_null": {
+    "en": "Node at index %d is null.",
+    "zh_CN": "索引 %d 处的节点为空。",
+    "source": "Node at index %d is null."
+  },
+  "flow.node_has_no_outgoing_successor": {
+    "en": "Node has no outgoing successor: %s",
+    "zh_CN": "节点没有后继：%s",
+    "source": "Node has no outgoing successor: %s"
+  },
+  "flow.node_is_not_reachable_from_start_node_id": {
+    "en": "Node is not reachable from start_node_id: %s",
+    "zh_CN": "无法从 start_node_id 到达节点：%s",
+    "source": "Node is not reachable from start_node_id: %s"
+  },
+  "flow.not_set": {
+    "en": "Not set",
+    "zh_CN": "未设置"
+  },
+  "flow.on_an_empty_graph_use_the_new_template": {
+    "en": "On an empty graph, use the new template node as its start node. An existing start node is preserved.",
+    "zh_CN": "仅空图适用；勾选后把新模板节点设为起点，已有起点保持不变。"
+  },
+  "flow.paste": {
+    "en": "Paste",
+    "zh_CN": "粘贴"
+  },
+  "flow.paste_flow_nodes": {
+    "en": "Paste Flow Nodes",
+    "zh_CN": "粘贴 Flow 节点"
+  },
+  "flow.port_class_hints_are_not_compatible": {
+    "en": "Port class hints are not compatible.",
+    "zh_CN": "端口的类提示不兼容。",
+    "source": "Port class hints are not compatible."
+  },
+  "flow.port_value_types_are_not_compatible": {
+    "en": "Port value types are not compatible.",
+    "zh_CN": "端口的值类型不兼容。",
+    "source": "Port value types are not compatible."
+  },
+  "flow.property_recovery_completed_the_native_history_position_is": {
+    "en": "Property recovery completed. The native history position is unchanged.",
+    "zh_CN": "属性补偿已恢复；该操作不会修正原生历史位置。"
+  },
+  "flow.provide_a_non_null_metadata_value_or_allow": {
+    "en": "Provide a non-null metadata value or allow null in the schema.",
+    "zh_CN": "请提供非空元数据值，或在结构定义中允许 null。",
+    "source": "Provide a non-null metadata value or allow null in the schema."
+  },
+  "flow.refresh": {
+    "en": "Refresh",
+    "zh_CN": "刷新"
+  },
+  "flow.reload_and_validate_the_current_flowgraph": {
+    "en": "Reload and validate the current FlowGraph.",
+    "zh_CN": "重新加载并校验当前 FlowGraph。"
+  },
+  "flow.remove_the_duplicated_flow_connection": {
+    "en": "Remove the duplicated flow connection.",
+    "zh_CN": "请移除重复的流程连接。",
+    "source": "Remove the duplicated flow connection."
+  },
+  "flow.remove_the_freed_object_reference_or_provide_a": {
+    "en": "Remove the freed object reference or provide a live object value.",
+    "zh_CN": "请移除对已释放对象的引用，或提供有效对象。",
+    "source": "Remove the freed object reference or provide a live object value."
+  },
+  "flow.remove_the_null_entry_or_replace_it_with": {
+    "en": "Remove the null entry or replace it with a valid GFFlowNode resource.",
+    "zh_CN": "请移除空条目，或用有效的 GFFlowNode 资源替换它。",
+    "source": "Remove the null entry or replace it with a valid GFFlowNode resource."
+  },
+  "flow.rename_one_of_the_duplicated_flow_node_ids": {
+    "en": "Rename one of the duplicated flow node ids.",
+    "zh_CN": "请修改重复的流程节点 ID。",
+    "source": "Rename one of the duplicated flow node ids."
+  },
+  "flow.replace_the_metadata_schema_entry_with_a_dictionary": {
+    "en": "Replace the metadata schema entry with a Dictionary rule.",
+    "zh_CN": "请用 Dictionary 规则替换该元数据结构条目。",
+    "source": "Replace the metadata schema entry with a Dictionary rule."
+  },
+  "flow.reset_undo_history": {
+    "en": "Reset Undo History…",
+    "zh_CN": "重置撤销历史…"
+  },
+  "flow.reset_undo_history.reset_undo_history": {
+    "en": "Reset Undo History",
+    "zh_CN": "重置撤销历史"
+  },
+  "flow.review_the_first_reported_flow_graph_issue_before": {
+    "en": "Review the first reported flow graph issue before using this graph.",
+    "zh_CN": "请先处理报告的第一个流程图问题，再使用此图。",
+    "source": "Review the first reported flow graph issue before using this graph."
+  },
+  "flow.review_the_first_reported_issue": {
+    "en": "Review the first reported issue.",
+    "zh_CN": "检查报告中的第一条问题。",
+    "source": "Review the first reported issue."
+  },
+  "flow.review_the_reported_cycle_and_make_sure_the": {
+    "en": "Review the reported cycle and make sure the runner loop guard is intentional for this graph.",
+    "zh_CN": "请检查报告中的环路，并确认此图有意依赖运行器的循环保护。",
+    "source": "Review the reported cycle and make sure the runner loop guard is intentional for this graph."
+  },
+  "flow.review_the_reported_metadata_issue_before_saving_or": {
+    "en": "Review the reported metadata issue before saving or running this graph.",
+    "zh_CN": "请处理报告的元数据问题，再保存或运行此图。",
+    "source": "Review the reported metadata issue before saving or running this graph."
+  },
+  "flow.save_result": {
+    "en": "Save result: %s",
+    "zh_CN": "保存结果：%s"
+  },
+  "flow.save_the_current_flowgraph_resource": {
+    "en": "Save the current FlowGraph resource.",
+    "zh_CN": "保存当前 FlowGraph 资源。"
+  },
+  "flow.select_a_saved_flow_node_template": {
+    "en": "Select a Saved Flow Node Template",
+    "zh_CN": "选择已保存的 Flow 节点模板"
+  },
+  "flow.select_a_saved_flowgraph_resource_first": {
+    "en": "Select a saved FlowGraph resource first.",
+    "zh_CN": "先选择一个已保存的 FlowGraph 资源。"
+  },
+  "flow.select_choose_resource_to_open_a_gfflowgraph_or": {
+    "en": "Select Choose Resource… to open a GFFlowGraph, or create one in the FileSystem dock first. Once loaded, edit its nodes, connections and layout. Edits can be undone before saving.",
+    "zh_CN": "点击“选择资源…”打开 GFFlowGraph；也可在文件系统新建此类资源后选择。加载后可调整节点、连接与布局，保存前可撤销。"
+  },
+  "flow.select_nodes_to_copy_duplicate_or_cut_you": {
+    "en": "Select nodes to copy, duplicate or cut. You can copy up to 256 nodes at a time.",
+    "zh_CN": "选中节点后可复制、重复或剪切；复制包最多包含 256 个节点。"
+  },
+  "flow.select_resource": {
+    "en": "Select Resource…",
+    "zh_CN": "选择资源…"
+  },
+  "flow.select_start_node_id_from_the_current_flow": {
+    "en": "Select start_node_id from the current flow graph's nodes",
+    "zh_CN": "从当前流程图节点中选择 start_node_id"
+  },
+  "flow.set_as_start_node": {
+    "en": "Set as Start Node",
+    "zh_CN": "设为起始节点"
+  },
+  "flow.set_gf_flowgraph_start_node": {
+    "en": "Set GF FlowGraph Start Node",
+    "zh_CN": "设置 GF FlowGraph 起始节点"
+  },
+  "flow.set_start_node_id_to_an_existing_node": {
+    "en": "Set start_node_id to an existing node or leave it empty for manual runner selection.",
+    "zh_CN": "请将 start_node_id 设为已有节点，或留空以便运行器手动选择。",
+    "source": "Set start_node_id to an existing node or leave it empty for manual runner selection."
+  },
+  "flow.show_the_current_flow_graph_in_the_filesystem": {
+    "en": "Show the current flow graph in the FileSystem dock.",
+    "zh_CN": "在原生文件系统中定位当前流程图。"
+  },
+  "flow.some_properties_still_need_to_be_restored_use": {
+    "en": "Some properties still need to be restored. Use Resume Editing first. Clearing undo history cannot restore resource values.",
+    "zh_CN": "有未完成的属性补偿，请先恢复编辑；清除撤销历史不能恢复资源值。"
+  },
+  "flow.start_node": {
+    "en": "Start Node",
+    "zh_CN": "起始节点"
+  },
+  "flow.start_node_does_not_exist": {
+    "en": "Start node does not exist.",
+    "zh_CN": "起始节点不存在。",
+    "source": "Start node does not exist."
+  },
+  "flow.summary_and_next": {
+    "en": "%s\nNext: %s",
+    "zh_CN": "%s\n下一步：%s"
+  },
+  "flow.target_port_is_null": {
+    "en": "Target port is null.",
+    "zh_CN": "目标端口为空。",
+    "source": "Target port is null."
+  },
+  "flow.task.edit.description": {
+    "en": "Open a Flow resource to edit its structure and check for issues.",
+    "zh_CN": "打开 Flow 资源，编辑结构并检查问题。"
+  },
+  "flow.task.edit.group": {
+    "en": "Start creating",
+    "zh_CN": "开始制作"
+  },
+  "flow.task.edit.keyword_1": {
+    "en": "Flow",
+    "zh_CN": "流程"
+  },
+  "flow.task.edit.keyword_2": {
+    "en": "Flow",
+    "zh_CN": "流程"
+  },
+  "flow.task.edit.keyword_3": {
+    "en": "Graph",
+    "zh_CN": "图"
+  },
+  "flow.task.edit.title": {
+    "en": "Edit Flow Graph",
+    "zh_CN": "编辑流程图"
+  },
+  "flow.the_copied_nodes_are_ready_to_paste_into": {
+    "en": "The copied nodes are ready to paste into the current flow graph.",
+    "zh_CN": "已保留复制包，可粘贴到当前流程图。"
+  },
+  "flow.the_current_native_undo_history_could_not_be": {
+    "en": "The current native undo history could not be identified. Graph editing is paused and the history cannot be reset.",
+    "zh_CN": "无法确认当前原生撤销历史，图编辑已暂停；历史重置不可用。"
+  },
+  "flow.the_edit_did_not_complete_check_the_error": {
+    "en": "The edit did not complete. Check the error and property recovery report. Returning an error from a native history callback does not restore the history position.",
+    "zh_CN": "编辑操作未完成，请查看真实错误与属性补偿报告；原生历史回调的返回错误不会撤回历史位置。"
+  },
+  "flow.the_native_history_cannot_be_reset_right_now": {
+    "en": "The native history cannot be reset right now. Check the diagnostics and try again.",
+    "zh_CN": "当前原生历史暂不可重置，请查看诊断并重新发起。"
+  },
+  "flow.the_native_undo_history_is_available": {
+    "en": "The native undo history is available.",
+    "zh_CN": "当前原生撤销历史可正常使用。"
+  },
+  "flow.the_native_undo_history_is_no_longer_available": {
+    "en": "The native undo history is no longer available and cannot be cleared or rebuilt.",
+    "zh_CN": "原生撤销历史已不可用，不能清除或重建该历史。"
+  },
+  "flow.the_selected_file_does_not_contain_a_gfflownode": {
+    "en": "The selected file does not contain a GFFlowNode. Choose a saved node template.",
+    "zh_CN": "所选文件不是 GFFlowNode 节点资源；请选择已保存的节点模板。"
+  },
+  "flow.this_flowgraph_has_no_nodes_connections_or_validation": {
+    "en": "This FlowGraph has no nodes, connections or validation issues.",
+    "zh_CN": "当前 FlowGraph 没有节点、连接或校验问题。"
+  },
+  "flow.this_graph_has_no_nodes_add_a_saved": {
+    "en": "This graph has no nodes. Add a saved node template or paste nodes copied in this workspace.",
+    "zh_CN": "此图还没有节点。可添加已保存的节点模板，或粘贴本工作区已复制的节点。"
+  },
+  "flow.this_graph_uses_remote_object_history_continuing_clears": {
+    "en": "This graph uses remote object history. Continuing clears every undo and redo entry in that native history.",
+    "zh_CN": "当前图使用远程对象历史。继续将清除这一原生历史中的全部撤销和重做记录。"
+  },
+  "flow.this_graph_uses_scene_history_continuing_clears_every": {
+    "en": "This graph uses scene history. Continuing clears every undo and redo entry in that scene history, including changes to other objects in the scene.",
+    "zh_CN": "当前图使用场景历史。继续将清除该场景历史中的全部撤销和重做记录，包括关联的其他对象操作。"
+  },
+  "flow.this_graph_uses_the_editor_s_global_history": {
+    "en": "This graph uses the editor's global history, which also records changes to other external resources and ProjectSettings. Continuing clears every undo and redo entry in that history, including entries for other resources.",
+    "zh_CN": "当前图使用编辑器全局历史，与其他外部资源、ProjectSettings 等编辑记录共享。继续将清除这一共享历史中的全部撤销和重做记录，也会影响其他资源。"
+  },
+  "flow.undo_applied_see_the_transaction_report_for_details": {
+    "en": "Undo applied. See the transaction report for details.",
+    "zh_CN": "撤销已应用；结果见事务报告。"
+  },
+  "flow.undo_history_no_longer_matches_the_resource_flow": {
+    "en": "Undo history no longer matches the resource. Flow graph edits are paused. You can keep the current values and explicitly reset the shared history.",
+    "zh_CN": "撤销历史与资源状态不一致，Flow 图写入已暂停；可保留当前值并明确重建实际共享历史。"
+  },
+  "flow.undo_history_reset_the_graph_retains_its_data": {
+    "en": "Undo history reset. The graph retains its data and future edits start from the current state.",
+    "zh_CN": "撤销历史已重置，当前图数据保留；后续编辑从当前状态开始。"
+  },
+  "flow.undo_history_was_not_fully_reset_the_current": {
+    "en": "Undo history was not fully reset. The current graph retains its data. Check the diagnostics and confirm again.",
+    "zh_CN": "撤销历史重置未完成；当前图未回退，请查看诊断后重新确认。"
+  },
+  "flow.undo_was_not_applied_because_the_flow_graph": {
+    "en": "Undo was not applied because the flow graph was edited elsewhere. The resource kept its current values. Native undo still moved the history position, so this entry no longer matches the resource state.",
+    "zh_CN": "撤销未应用：流程图已有外部编辑，当前资源值保持不变。原生撤销仍会改变历史位置，历史记录与资源状态不同步；不能把该记录当作成功撤销。"
+  },
+  "flow.update_each_node_s_editor_position_using_a": {
+    "en": "Update each node's editor_position using a layered layout.",
+    "zh_CN": "按通用分层布局写入节点 editor_position。"
+  },
+  "flow.update_the_connected_port_value_types_or_disable": {
+    "en": "Update the connected port value types or disable strict compatibility validation for this graph.",
+    "zh_CN": "请调整相连端口的值类型，或关闭此图的严格兼容性校验。",
+    "source": "Update the connected port value types or disable strict compatibility validation for this graph."
+  },
+  "flow.update_the_connection_port_id_or_add_the": {
+    "en": "Update the connection port id or add the missing port to the node.",
+    "zh_CN": "请更新连接的端口 ID，或向节点添加缺失端口。",
+    "source": "Update the connection port id or add the missing port to the node."
+  },
+  "flow.update_the_metadata_object_class_or_the_schema": {
+    "en": "Update the metadata object class or the schema class_name hint.",
+    "zh_CN": "请更新元数据对象的类或结构定义中的 class_name 提示。",
+    "source": "Update the metadata object class or the schema class_name hint."
+  },
+  "flow.update_the_metadata_value_type_or_the_schema": {
+    "en": "Update the metadata value type or the schema type hint.",
+    "zh_CN": "请更新元数据值类型或结构定义中的类型提示。",
+    "source": "Update the metadata value type or the schema type hint."
+  },
+  "flow.use_either_a_node_level_connection_with_both": {
+    "en": "Use either a node-level connection with both port ids empty, or a port-level connection with both port ids set.",
+    "zh_CN": "节点级连接须清空两端的端口 ID。端口级连接须填写两端的端口 ID。",
+    "source": "Use either a node-level connection with both port ids empty, or a port-level connection with both port ids set."
+  },
+  "flow.use_one_of_the_schema_allowed_values_or": {
+    "en": "Use one of the schema allowed_values or remove the restriction.",
+    "zh_CN": "请使用结构定义中 allowed_values 允许的值，或移除此限制。",
+    "source": "Use one of the schema allowed_values or remove the restriction."
+  },
+  "flow.valid": {
+    "en": "valid=%s",
+    "zh_CN": "有效=%s"
+  },
+  "flow.validate": {
+    "en": "Validate",
+    "zh_CN": "校验"
+  },
+  "flow.validate_flow_graph_nodes_ports_and_connections": {
+    "en": "Validate flow graph nodes, ports and connections",
+    "zh_CN": "校验流程图节点、端口与连接"
+  },
+  "flow.validation_report": {
+    "en": "Validation report",
+    "zh_CN": "校验报告",
+    "source": "Validation report"
+  }
+}

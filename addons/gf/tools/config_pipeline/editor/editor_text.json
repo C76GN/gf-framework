@@ -1,0 +1,2022 @@
+{
+  "config_pipeline.a_configuration_compilation_stage_dependency_is_unavailable": {
+    "en": "A configuration compilation stage dependency is unavailable: %s.",
+    "zh_CN": "配置编译阶段实现依赖不可用：%s。",
+    "source": "配置编译阶段实现依赖不可用：%s。"
+  },
+  "config_pipeline.a_configuration_table_source_changed_after_compilation_and": {
+    "en": "A configuration table source changed after compilation and before the transaction finished.",
+    "zh_CN": "配置表来源在编译后、事务完成前发生变化。",
+    "source": "配置表来源在编译后、事务完成前发生变化。"
+  },
+  "config_pipeline.a_consumer_target_requires_a_valid_id_and": {
+    "en": "A consumer target requires a valid ID and 1 to 4,096 root tables.",
+    "zh_CN": "消费目标需要合法 ID 及1至4096个根表。",
+    "source": "消费目标需要合法 ID 及1至4096个根表。"
+  },
+  "config_pipeline.a_consumer_target_requires_field_grants_for_1": {
+    "en": "A consumer target requires field grants for 1 to 4,096 tables.",
+    "zh_CN": "消费目标需要1至4096个表的字段授权。",
+    "source": "消费目标需要1至4096个表的字段授权。"
+  },
+  "config_pipeline.a_field_grant_has_an_invalid_table_name": {
+    "en": "A field grant has an invalid table name.",
+    "zh_CN": "字段授权表名无效。",
+    "source": "字段授权表名无效。"
+  },
+  "config_pipeline.a_field_grant_must_be_a_packedstringarray_or": {
+    "en": "A field grant must be a PackedStringArray or an array of Strings.",
+    "zh_CN": "字段授权必须是 PackedStringArray 或 String 数组。",
+    "source": "字段授权必须是 PackedStringArray 或 String 数组。"
+  },
+  "config_pipeline.a_registered_id_cannot_be_changed": {
+    "en": "A registered ID cannot be changed: %s/%s.",
+    "zh_CN": "不能改变已登记 ID：%s/%s。",
+    "source": "不能改变已登记 ID：%s/%s。"
+  },
+  "config_pipeline.a_restore_declaration_cannot_change_a_historical_symbol": {
+    "en": "A restore declaration cannot change a historical symbol or ID and requires canonical decimal text.",
+    "zh_CN": "恢复声明不能改变历史符号或 ID，也不接受非规范数字文本。",
+    "source": "恢复声明不能改变历史符号或 ID，也不接受非规范数字文本。"
+  },
+  "config_pipeline.a_retired_identity_must_be_explicitly_restored": {
+    "en": "A retired identity must be explicitly restored: %s/%s.",
+    "zh_CN": "已退役身份必须显式声明恢复：%s/%s。",
+    "source": "已退役身份必须显式声明恢复：%s/%s。"
+  },
+  "config_pipeline.a_root_table_is_duplicated_has_an_invalid": {
+    "en": "A root table is duplicated, has an invalid name, or has no declared fields: %s.",
+    "zh_CN": "根表重复、名称无效或未声明字段：%s。",
+    "source": "根表重复、名称无效或未声明字段：%s。"
+  },
+  "config_pipeline.a_semantic_dependency_of_the_profile_is_unavailable": {
+    "en": "A semantic dependency of the profile is unavailable: %s.",
+    "zh_CN": "Profile 语义依赖不可用：%s。",
+    "source": "Profile 语义依赖不可用：%s。"
+  },
+  "config_pipeline.a_table_source_is_null": {
+    "en": "A table source is null.",
+    "zh_CN": "存在空的数据表来源。",
+    "source": "A table source is null."
+  },
+  "config_pipeline.a_typed_header_field_name_is_empty": {
+    "en": "A typed header field name is empty.",
+    "zh_CN": "类型化表头字段名为空。",
+    "source": "类型化表头字段名为空。"
+  },
+  "config_pipeline.a_valid_baseline_profile_is_required_to_preview": {
+    "en": "A valid baseline profile is required to preview differences.",
+    "zh_CN": "差异预览需要合法基线 Profile。",
+    "source": "差异预览需要合法基线 Profile。"
+  },
+  "config_pipeline.access_to_the_record_id_field_was_not": {
+    "en": "Access to the record ID field was not granted: %s.",
+    "zh_CN": "记录 ID 字段未授权：%s。",
+    "source": "记录 ID 字段未授权：%s。"
+  },
+  "config_pipeline.access_to_the_reference_target_table_was_not": {
+    "en": "Access to the reference target table was not granted: %s.",
+    "zh_CN": "引用目标表未授权：%s。",
+    "source": "引用目标表未授权：%s。"
+  },
+  "config_pipeline.access_to_the_referenced_table_was_not_granted": {
+    "en": "Access to the referenced table was not granted, or the projection reached its work limit: %s.",
+    "zh_CN": "引用表未授权或投影预算耗尽：%s。",
+    "source": "引用表未授权或投影预算耗尽：%s。"
+  },
+  "config_pipeline.accessor_generation_did_not_cover_all_schemas": {
+    "en": "Accessor generation did not cover all schemas.",
+    "zh_CN": "访问器生成未覆盖全部 schema。",
+    "source": "访问器生成未覆盖全部 schema。"
+  },
+  "config_pipeline.accessors.definitions_required": {
+    "en": "Structured accessors require schema, column, and type definition resources. Descriptor dictionaries are unsupported.",
+    "zh_CN": "结构化访问器仅接纳正式 Schema/Column/TypeDefinition Resource，不接受描述字典。",
+    "source": "结构化访问器仅接纳正式 Schema/Column/TypeDefinition Resource，不接受描述字典。"
+  },
+  "config_pipeline.accessors.description_invalid": {
+    "en": "The structured accessor description is incomplete or exceeds its budget.",
+    "zh_CN": "结构化访问器描述不完整或超出预算。",
+    "source": "结构化访问器描述不完整或超出预算。"
+  },
+  "config_pipeline.add": {
+    "en": "Add",
+    "zh_CN": "新增"
+  },
+  "config_pipeline.add_range_rule": {
+    "en": "Add range rule",
+    "zh_CN": "新增范围规则"
+  },
+  "config_pipeline.add_source": {
+    "en": "Add source",
+    "zh_CN": "添加来源"
+  },
+  "config_pipeline.an_active_symbol_or_permanent_tombstone_already_holds": {
+    "en": "An active symbol or permanent tombstone already holds this ID: %s/%s.",
+    "zh_CN": "ID 已被活动符号或永久墓碑占用：%s/%s。",
+    "source": "ID 已被活动符号或永久墓碑占用：%s/%s。"
+  },
+  "config_pipeline.an_empty_array_reconciles_the_entire_workbook_and": {
+    "en": "An empty array reconciles the entire workbook and retires previously registered tables that have no binding. A list of table names must exactly match stable_id_bindings. Tables outside the list are preserved. To retire an entire table in scope, bind an empty source table with a schema.",
+    "zh_CN": "空数组按整簿对账，未绑定的历史表会退役。填写表名数组时必须与 stable_id_bindings 完全一致，范围外表保持不变；范围内整表退役需绑定一张有 schema 的空作者表。"
+  },
+  "config_pipeline.apply_to_draft": {
+    "en": "Apply to draft",
+    "zh_CN": "应用到草稿"
+  },
+  "config_pipeline.authoring_input_changed_during_export_rolling_back_the": {
+    "en": "Authoring input changed during export. Rolling back the entire batch.",
+    "zh_CN": "作者输入在导出事务期间变化；回滚整批产物。",
+    "source": "作者输入在导出事务期间变化；回滚整批产物。"
+  },
+  "config_pipeline.authoring_input_changed_during_preview_preview_again": {
+    "en": "Authoring input changed during preview. Preview again.",
+    "zh_CN": "作者输入在预览期间变化；请重新预览。",
+    "source": "作者输入在预览期间变化；请重新预览。"
+  },
+  "config_pipeline.authoring_input_changed_during_the_build_no_output": {
+    "en": "Authoring input changed during the build. No output was written.",
+    "zh_CN": "作者输入在构建期间变化；未写入产物。",
+    "source": "作者输入在构建期间变化；未写入产物。"
+  },
+  "config_pipeline.authoring_input_changed_or_could_not_be_captured": {
+    "en": "Authoring input changed or could not be captured in full. Preview again.",
+    "zh_CN": "作者输入已变化或无法完整捕获；请重新预览。",
+    "source": "作者输入已变化或无法完整捕获；请重新预览。"
+  },
+  "config_pipeline.baseline_profile_for_comparison_res_or_user": {
+    "en": "Baseline profile for comparison (res:// or user://)",
+    "zh_CN": "差异基线 Profile（res:// 或 user://）"
+  },
+  "config_pipeline.cancel_preview_after_current_stage": {
+    "en": "Cancel preview after current stage",
+    "zh_CN": "取消预览（阶段边界）"
+  },
+  "config_pipeline.cannot_copy_the_profile_or_its_source_schemas": {
+    "en": "Cannot copy the Profile or its source schemas within the type graph limits.",
+    "zh_CN": "配置方案或其来源 Schema 超出类型图的复制限制。",
+    "source": "Cannot copy the Profile or its source schemas within the type graph limits."
+  },
+  "config_pipeline.cannot_read_source": {
+    "en": "Cannot read source: %s",
+    "zh_CN": "无法读取来源：%s",
+    "source": "Cannot read source: %s"
+  },
+  "config_pipeline.changes_only": {
+    "en": "Changes only",
+    "zh_CN": "仅变化"
+  },
+  "config_pipeline.checking_input_and_the_4_000_cell_limit": {
+    "en": "Checking input and the 4,000-cell limit in the background. You can cancel after the current stage.",
+    "zh_CN": "后台预检输入与 4,000 单元格执行预算；可在阶段边界取消。"
+  },
+  "config_pipeline.choose_target_field_edit_composite_fields_below": {
+    "en": "Choose target field (edit composite fields below)",
+    "zh_CN": "选择目标字段（复合字段可在下方编辑）"
+  },
+  "config_pipeline.choose_target_table": {
+    "en": "Choose target table",
+    "zh_CN": "选择目标表"
+  },
+  "config_pipeline.choose_the_consumer_for_this_run_its_profile": {
+    "en": "Choose the consumer for this run. Its profile declaration controls which fields it may access.",
+    "zh_CN": "选择本次消费目标；字段授权由 Profile 中的目标声明决定。"
+  },
+  "config_pipeline.cli_command_for_the_saved_profile_copied_with": {
+    "en": "CLI command for the saved profile copied with PowerShell single-quoted arguments.",
+    "zh_CN": "已复制已保存 Profile 的 CLI（PowerShell 单引号参数）。"
+  },
+  "config_pipeline.close_task": {
+    "en": "Close task",
+    "zh_CN": "关闭任务"
+  },
+  "config_pipeline.comma_separated": {
+    "en": " (comma separated)",
+    "zh_CN": "（以逗号分隔）"
+  },
+  "config_pipeline.compare_authoring_changes": {
+    "en": "Compare authoring changes",
+    "zh_CN": "比较作者变化"
+  },
+  "config_pipeline.compare_reapply_preset": {
+    "en": "Compare / reapply preset",
+    "zh_CN": "比较 / 重新应用预设"
+  },
+  "config_pipeline.comparison.input_changed": {
+    "en": "Current or baseline authoring input changed during comparison. Preview again.",
+    "zh_CN": "当前或基线作者输入在差异计算期间变化；请重新预览。",
+    "source": "当前或基线作者输入在差异计算期间变化；请重新预览。"
+  },
+  "config_pipeline.compilation_receipt_size_bytes_must_be_an_exact": {
+    "en": "Compilation receipt size_bytes must be an exact nonnegative integer: %s.",
+    "zh_CN": "编译来源收据 size_bytes 必须是非负精确整数：%s。",
+    "source": "编译来源收据 size_bytes 必须是非负精确整数：%s。"
+  },
+  "config_pipeline.compilation_receipt_source_format_differs_from_the_profile": {
+    "en": "Compilation receipt source format differs from the profile: %s.",
+    "zh_CN": "编译来源收据格式与 Profile 不一致：%s。",
+    "source": "编译来源收据格式与 Profile 不一致：%s。"
+  },
+  "config_pipeline.compilation_receipt_source_path_differs_from_the_profile": {
+    "en": "Compilation receipt source path differs from the profile: %s.",
+    "zh_CN": "编译来源收据路径与 Profile 不一致：%s。",
+    "source": "编译来源收据路径与 Profile 不一致：%s。"
+  },
+  "config_pipeline.compilation_receipt_table_name_differs_from_the_profile": {
+    "en": "Compilation receipt table name differs from the profile: %s.",
+    "zh_CN": "编译来源收据表名与 Profile 不一致：%s。",
+    "source": "编译来源收据表名与 Profile 不一致：%s。"
+  },
+  "config_pipeline.compiler_implementation_dependencies_must_use_res_or_user": {
+    "en": "Compiler implementation dependencies must use res:// or user://: %s.",
+    "zh_CN": "编译器实现依赖必须使用 res:// 或 user://：%s。",
+    "source": "编译器实现依赖必须使用 res:// 或 user://：%s。"
+  },
+  "config_pipeline.configuration_accessor": {
+    "en": "Configuration accessor",
+    "zh_CN": "配置访问器",
+    "source": "配置访问器"
+  },
+  "config_pipeline.configuration_database": {
+    "en": "Configuration database",
+    "zh_CN": "配置数据库",
+    "source": "配置数据库"
+  },
+  "config_pipeline.configuration_database_json_export_does_not_support_a": {
+    "en": "Configuration database JSON export does not support a Vector2 containing NaN or Inf.",
+    "zh_CN": "配置数据库 JSON 导出不支持包含 NaN 或 Inf 的 Vector2。",
+    "source": "配置数据库 JSON 导出不支持包含 NaN 或 Inf 的 Vector2。"
+  },
+  "config_pipeline.configuration_database_json_export_does_not_support_cyclic": {
+    "en": "Configuration database JSON export does not support cyclic arrays or dictionaries.",
+    "zh_CN": "配置数据库 JSON 导出不支持循环 Array/Dictionary。",
+    "source": "配置数据库 JSON 导出不支持循环 Array/Dictionary。"
+  },
+  "config_pipeline.configuration_database_json_export_does_not_support_nan": {
+    "en": "Configuration database JSON export does not support NaN or Inf.",
+    "zh_CN": "配置数据库 JSON 导出不支持 NaN 或 Inf。",
+    "source": "配置数据库 JSON 导出不支持 NaN 或 Inf。"
+  },
+  "config_pipeline.configuration_database_json_export_does_not_support_variant": {
+    "en": "Configuration database JSON export does not support Variant type %s.",
+    "zh_CN": "配置数据库 JSON 导出不支持 Variant 类型：%s。",
+    "source": "配置数据库 JSON 导出不支持 Variant 类型：%s。"
+  },
+  "config_pipeline.configuration_database_json_export_exceeds_max_output_bytes": {
+    "en": "Configuration database JSON export exceeds max_output_bytes: %d > %d.",
+    "zh_CN": "配置数据库 JSON 导出超过 max_output_bytes：%d > %d。",
+    "source": "配置数据库 JSON 导出超过 max_output_bytes：%d > %d。"
+  },
+  "config_pipeline.configuration_database_target_validation_failed": {
+    "en": "Configuration database target validation failed.",
+    "zh_CN": "配置数据库目标校验失败。",
+    "source": "配置数据库目标校验失败。"
+  },
+  "config_pipeline.configuration_table_data_must_be_array_or_dictionary": {
+    "en": "Configuration table data must be Array[Dictionary] or Dictionary[String, Dictionary].",
+    "zh_CN": "配置表数据必须是 Array[Dictionary] 或 Dictionary[String, Dictionary]。",
+    "source": "配置表数据必须是 Array[Dictionary] 或 Dictionary[String, Dictionary]。"
+  },
+  "config_pipeline.configuration_table_semantic_validation_failed": {
+    "en": "Configuration table semantic validation failed: %s.",
+    "zh_CN": "配置表语义校验失败：%s。",
+    "source": "配置表语义校验失败：%s。"
+  },
+  "config_pipeline.configuration_tables_exceed_the_combined_cell_limit_for": {
+    "en": "Configuration tables exceed the combined cell limit for this validation.",
+    "zh_CN": "配置表超过本次累计校验单元格预算。",
+    "source": "配置表超过本次累计校验单元格预算。"
+  },
+  "config_pipeline.consumer_target": {
+    "en": "Consumer target",
+    "zh_CN": "消费目标",
+    "source": "消费目标"
+  },
+  "config_pipeline.consumer_target_must_be_a_consumer_target_declaration": {
+    "en": "consumer_target must be a consumer target declaration.",
+    "zh_CN": "consumer_target 必须是消费目标声明。",
+    "source": "consumer_target 必须是消费目标声明。"
+  },
+  "config_pipeline.copy_equivalent_cli_command": {
+    "en": "Copy equivalent CLI command",
+    "zh_CN": "复制等价 CLI"
+  },
+  "config_pipeline.copy_schema_from_last_successful_validation": {
+    "en": "Copy schema from last successful validation",
+    "zh_CN": "从最近成功校验复制 Schema"
+  },
+  "config_pipeline.could_not_build_the_consumer_target_ir": {
+    "en": "Could not build the consumer target IR.",
+    "zh_CN": "无法建立消费目标 IR。",
+    "source": "无法建立消费目标 IR。"
+  },
+  "config_pipeline.could_not_compile_the_structured_accessor_type": {
+    "en": "Could not compile the structured accessor type: %s",
+    "zh_CN": "结构化访问器类型编译失败：%s",
+    "source": "结构化访问器类型编译失败：%s"
+  },
+  "config_pipeline.could_not_copy_the_configuration_database_with_its": {
+    "en": "Could not copy the configuration database with its ownership metadata.",
+    "zh_CN": "无法创建带所有权信息的配置数据库副本。",
+    "source": "无法创建带所有权信息的配置数据库副本。"
+  },
+  "config_pipeline.could_not_copy_the_configuration_type_declaration": {
+    "en": "Could not copy the configuration type declaration.",
+    "zh_CN": "无法复制配置类型声明。",
+    "source": "无法复制配置类型声明。"
+  },
+  "config_pipeline.could_not_copy_the_explicit_schema_into_the": {
+    "en": "Could not copy the explicit schema into the table IR.",
+    "zh_CN": "Table IR 无法复制显式 schema。",
+    "source": "Table IR 无法复制显式 schema。"
+  },
+  "config_pipeline.could_not_copy_the_schema_the_type_graph": {
+    "en": "Could not copy the schema. The type graph contains a cycle or exceeds the copy limit. Your draft has been kept.",
+    "zh_CN": "无法复制 Schema：类型图存在循环或超出复制预算；已保留原草稿。"
+  },
+  "config_pipeline.could_not_create_a_compilation_receipt_for_the": {
+    "en": "Could not create a compilation receipt for the configuration table source.",
+    "zh_CN": "无法为配置表来源创建编译收据。",
+    "source": "无法为配置表来源创建编译收据。"
+  },
+  "config_pipeline.could_not_create_the_output_directory_for_the": {
+    "en": "Could not create the output directory for the configuration database.",
+    "zh_CN": "无法创建配置数据库输出目录。",
+    "source": "无法创建配置数据库输出目录。"
+  },
+  "config_pipeline.could_not_determine_the_configuration_table_name": {
+    "en": "Could not determine the configuration table name.",
+    "zh_CN": "无法确定配置表名。",
+    "source": "无法确定配置表名。"
+  },
+  "config_pipeline.could_not_fully_read_and_describe_the_validated": {
+    "en": "Could not fully read and describe the validated configuration structure.",
+    "zh_CN": "无法完整读取并描述已校验的配置结构。",
+    "source": "无法完整读取并描述已校验的配置结构。"
+  },
+  "config_pipeline.could_not_generate_a_getter_for_the_structured": {
+    "en": "Could not generate a getter for the structured field: %s",
+    "zh_CN": "结构化字段未能生成 getter：%s",
+    "source": "结构化字段未能生成 getter：%s"
+  },
+  "config_pipeline.could_not_generate_the_configuration_accessor": {
+    "en": "Could not generate the configuration accessor: %s.",
+    "zh_CN": "生成配置访问器失败：%s。",
+    "source": "生成配置访问器失败：%s。"
+  },
+  "config_pipeline.could_not_load_the_table_import_profile": {
+    "en": "Could not load the table import profile: %s.",
+    "zh_CN": "导表 Profile 资源加载失败：%s。",
+    "source": "导表 Profile 资源加载失败：%s。"
+  },
+  "config_pipeline.could_not_open_the_manifest": {
+    "en": "Could not open the manifest: %s.",
+    "zh_CN": "无法读取 manifest：%s。",
+    "source": "无法读取 manifest：%s。"
+  },
+  "config_pipeline.could_not_parse_the_manifest_json_at": {
+    "en": "Could not parse the manifest JSON at %s:%d.",
+    "zh_CN": "manifest JSON 解析失败：%s:%d。",
+    "source": "manifest JSON 解析失败：%s:%d。"
+  },
+  "config_pipeline.could_not_read_the_configuration_table_source": {
+    "en": "Could not read the configuration table source: %s.",
+    "zh_CN": "读取配置表来源失败：%s。",
+    "source": "读取配置表来源失败：%s。"
+  },
+  "config_pipeline.could_not_read_the_full_authoring_source": {
+    "en": "Could not read the full authoring source.",
+    "zh_CN": "作者来源无法完整读取。",
+    "source": "作者来源无法完整读取。"
+  },
+  "config_pipeline.could_not_read_the_full_registry": {
+    "en": "Could not read the full registry.",
+    "zh_CN": "登记簿无法完整读取。",
+    "source": "登记簿无法完整读取。"
+  },
+  "config_pipeline.could_not_read_the_manifest": {
+    "en": "Could not read the manifest: %s.",
+    "zh_CN": "读取 manifest 失败：%s。",
+    "source": "读取 manifest 失败：%s。"
+  },
+  "config_pipeline.could_not_register_configuration_table": {
+    "en": "Could not register configuration table: %s.",
+    "zh_CN": "无法注册配置表：%s。",
+    "source": "无法注册配置表：%s。"
+  },
+  "config_pipeline.could_not_roll_back": {
+    "en": "Could not roll back %s: %s",
+    "zh_CN": "%s 回滚失败：%s",
+    "source": "%s 回滚失败：%s"
+  },
+  "config_pipeline.could_not_save_the_configuration_database": {
+    "en": "Could not save the configuration database: %s.",
+    "zh_CN": "保存配置数据库失败：%s。",
+    "source": "保存配置数据库失败：%s。"
+  },
+  "config_pipeline.could_not_seal_the_consumer_target_ir": {
+    "en": "Could not seal the consumer target IR.",
+    "zh_CN": "消费目标 IR 无法封存。",
+    "source": "消费目标 IR 无法封存。"
+  },
+  "config_pipeline.create_a_runnable_example_or_create_a_task": {
+    "en": "Create a runnable example, or create a task, save its profile, then validate or export. The workbench processes up to 4,000 cells. For larger tables, copy the CLI command and adjust the limit.",
+    "zh_CN": "从创建可运行示例开始，或新建任务 → 保存 Profile → 校验/导出。工作台执行最多 4,000 单元格；大表可复制 CLI 调整预算。"
+  },
+  "config_pipeline.create_empty_schema": {
+    "en": "Create empty schema",
+    "zh_CN": "创建空 Schema"
+  },
+  "config_pipeline.create_example_existing_files_are_preserved": {
+    "en": "Create example (existing files are preserved)",
+    "zh_CN": "创建样例（已有文件不会覆盖）"
+  },
+  "config_pipeline.create_runnable_example": {
+    "en": "Create runnable example",
+    "zh_CN": "创建可运行示例"
+  },
+  "config_pipeline.current_values_match_the_preset": {
+    "en": "Current values match the preset.",
+    "zh_CN": "当前值与预设一致。"
+  },
+  "config_pipeline.custom_rule_retained_editable_in_the_profile_inspector": {
+    "en": "Custom rule retained: %s (editable in the Profile Inspector)",
+    "zh_CN": "保留自定义规则：%s（可在 Profile Inspector 编辑）"
+  },
+  "config_pipeline.database.duplicate_table_source": {
+    "en": "The configuration database contains a duplicate table source: %s.",
+    "zh_CN": "配置数据库有重复表来源：%s。",
+    "source": "配置数据库有重复表来源：%s。"
+  },
+  "config_pipeline.database_name": {
+    "en": "Database name",
+    "zh_CN": "数据库名"
+  },
+  "config_pipeline.default_value_applied_to_the_draft": {
+    "en": "Default value applied to the draft.",
+    "zh_CN": "默认值已应用到草稿。"
+  },
+  "config_pipeline.default_value_json": {
+    "en": "default_value (JSON)",
+    "zh_CN": "默认值（JSON）"
+  },
+  "config_pipeline.default_value_json_press_enter_to_update_the": {
+    "en": "Default value (JSON; press Enter to update the draft)",
+    "zh_CN": "默认值（JSON；Enter 应用到草稿）"
+  },
+  "config_pipeline.delete_selected": {
+    "en": "Delete selected",
+    "zh_CN": "删除选中"
+  },
+  "config_pipeline.description": {
+    "en": "Description",
+    "zh_CN": "说明"
+  },
+  "config_pipeline.discard_and_continue": {
+    "en": "Discard and continue",
+    "zh_CN": "放弃并继续"
+  },
+  "config_pipeline.discard_and_reload": {
+    "en": "Discard and reload",
+    "zh_CN": "放弃并重载"
+  },
+  "config_pipeline.dock.workbench.label": {
+    "en": "GF Config Workbench",
+    "zh_CN": "GF 配置工作台"
+  },
+  "config_pipeline.dock.workbench.short_label": {
+    "en": "Configuration export",
+    "zh_CN": "配置导出"
+  },
+  "config_pipeline.duplicate_field_in_the_typed_header": {
+    "en": "Duplicate field in the typed header: %s.",
+    "zh_CN": "类型化表头声明了重复字段：%s。",
+    "source": "类型化表头声明了重复字段：%s。"
+  },
+  "config_pipeline.duplicate_key_in_configuration_database_json_export": {
+    "en": "Duplicate key in configuration database JSON export: %s.",
+    "zh_CN": "配置数据库 JSON 导出遇到重复 JSON key：%s。",
+    "source": "配置数据库 JSON 导出遇到重复 JSON key：%s。"
+  },
+  "config_pipeline.duplicate_table_in_database_ir": {
+    "en": "Duplicate table in database IR: %s.",
+    "zh_CN": "数据库 IR 中存在重复表：%s。",
+    "source": "数据库 IR 中存在重复表：%s。"
+  },
+  "config_pipeline.duplicate_table_name_in_the_configuration_database": {
+    "en": "Duplicate table name in the configuration database: %s.",
+    "zh_CN": "配置数据库表名重复：%s。",
+    "source": "配置数据库表名重复：%s。"
+  },
+  "config_pipeline.each_table_must_declare_1_to_4_096": {
+    "en": "Each table must declare 1 to 4,096 fields.",
+    "zh_CN": "每表必须声明1至4096个字段。",
+    "source": "每表必须声明1至4096个字段。"
+  },
+  "config_pipeline.editor.tool_required": {
+    "en": "Editor execution requires @tool on configuration Resources and custom rules. Use the CLI for: %s",
+    "zh_CN": "在编辑器中执行时，配置资源和自定义规则必须声明 @tool。请用 CLI 处理以下资源：%s",
+    "source": "Editor execution requires @tool on configuration Resources and custom rules. Use the CLI for: %s"
+  },
+  "config_pipeline.empty_definition_delete_or_replace_it": {
+    "en": "Empty definition. Delete or replace it.",
+    "zh_CN": "空定义，请删除或替换"
+  },
+  "config_pipeline.empty_rule": {
+    "en": "Empty rule",
+    "zh_CN": "空规则"
+  },
+  "config_pipeline.empty_typed_header_field_name": {
+    "en": "Empty typed header field name: %s.",
+    "zh_CN": "类型化表头字段名为空：%s。",
+    "source": "类型化表头字段名为空：%s。"
+  },
+  "config_pipeline.enter_json_and_press_enter_to_apply_use": {
+    "en": "Enter JSON and press Enter to apply. Use null for an empty default value.",
+    "zh_CN": "输入 JSON 并按 Enter 应用；null 表示空默认值。"
+  },
+  "config_pipeline.example_created_click_export_then_run": {
+    "en": "Example created. Click Export, then run: ",
+    "zh_CN": "样例已创建。点击导出，再运行："
+  },
+  "config_pipeline.example_root_directory": {
+    "en": "Example root directory",
+    "zh_CN": "样例根目录"
+  },
+  "config_pipeline.export": {
+    "en": "Export",
+    "zh_CN": "导出"
+  },
+  "config_pipeline.field_grants_require_string_table_names": {
+    "en": "Field grants require String table names.",
+    "zh_CN": "字段授权必须使用 String 表名。",
+    "source": "字段授权必须使用 String 表名。"
+  },
+  "config_pipeline.field_names_must_be_strings": {
+    "en": "Field names must be Strings.",
+    "zh_CN": "字段名必须是 String。",
+    "source": "字段名必须是 String。"
+  },
+  "config_pipeline.field_projection_reached_its_work_limit": {
+    "en": "Field projection reached its work limit.",
+    "zh_CN": "字段投影预算耗尽。",
+    "source": "字段投影预算耗尽。"
+  },
+  "config_pipeline.fields": {
+    "en": "Fields",
+    "zh_CN": "Fields / 字段"
+  },
+  "config_pipeline.file.profile": {
+    "en": "Profile",
+    "zh_CN": "配置方案"
+  },
+  "config_pipeline.file.source": {
+    "en": "Config source",
+    "zh_CN": "配置源文件"
+  },
+  "config_pipeline.file_located_source_position_row_column": {
+    "en": "File located. Source position: row %s, column %s.",
+    "zh_CN": "已定位文件；真实位置：%s 行 / %s 列。"
+  },
+  "config_pipeline.file_operations_complete_strict_quality_checks_failed_n": {
+    "en": "File operations complete. Strict quality checks failed.\n",
+    "zh_CN": "文件操作已完成；严格质量检查未通过。\n"
+  },
+  "config_pipeline.file_recovery_required": {
+    "en": "File recovery required",
+    "zh_CN": "需要文件恢复"
+  },
+  "config_pipeline.for_each_table_and_original_symbol_enter_the": {
+    "en": "For each table and original symbol, enter the original ID as a canonical decimal string, for example {\"items\":{\"potion\":\"1\"}}. IDs in source tables remain integers. The preview shows restore. Only “Register IDs and export” commits the change. Renumbering and reuse by a different identity are disallowed.",
+    "zh_CN": "按表名、原符号填写原 ID 的规范十进制字符串，例如 {\"items\":{\"potion\":\"1\"}}。作者表 ID 仍为整数。预览显示 restore，只有“登记 ID 并导出”才提交；不允许改号或其他身份复用。"
+  },
+  "config_pipeline.freshness_scan_exceeds_the_entry_limit": {
+    "en": "Freshness scan exceeds the entry limit: %d >= %d.",
+    "zh_CN": "freshness 条目预算超限：%d >= %d。",
+    "source": "freshness 条目预算超限：%d >= %d。"
+  },
+  "config_pipeline.freshness_scan_exceeds_the_per_file_limit": {
+    "en": "Freshness scan exceeds the per-file limit: %s (%d > %d).",
+    "zh_CN": "freshness 单文件预算超限：%s (%d > %d)。",
+    "source": "freshness 单文件预算超限：%s (%d > %d)。"
+  },
+  "config_pipeline.freshness_scan_exceeds_the_total_byte_limit": {
+    "en": "Freshness scan exceeds the total byte limit: %s (%d + %d > %d).",
+    "zh_CN": "freshness 累计字节预算超限：%s (%d + %d > %d)。",
+    "source": "freshness 累计字节预算超限：%s (%d + %d > %d)。"
+  },
+  "config_pipeline.header.fields_required": {
+    "en": "typed_header_type_row is enabled, but the configuration table has no header fields.",
+    "zh_CN": "启用了 typed_header_type_row，但配置表缺少表头字段。",
+    "source": "启用了 typed_header_type_row，但配置表缺少表头字段。"
+  },
+  "config_pipeline.header_row_in_the_source_file": {
+    "en": "Header row in the source file ",
+    "zh_CN": "物理表头行 "
+  },
+  "config_pipeline.id_reconciliation_scope": {
+    "en": "ID reconciliation scope",
+    "zh_CN": "ID 对账表范围"
+  },
+  "config_pipeline.incorrect_number_of_compilation_stage_descriptors": {
+    "en": "Incorrect number of compilation stage descriptors: %d != %d.",
+    "zh_CN": "配置编译阶段描述数量无效：%d != %d。",
+    "source": "配置编译阶段描述数量无效：%d != %d。"
+  },
+  "config_pipeline.indexes": {
+    "en": "Indexes",
+    "zh_CN": "Indexes / 索引"
+  },
+  "config_pipeline.invalid_compilation_receipt_sha256": {
+    "en": "Invalid compilation receipt sha256: %s.",
+    "zh_CN": "编译来源收据 sha256 无效：%s。",
+    "source": "编译来源收据 sha256 无效：%s。"
+  },
+  "config_pipeline.invalid_compilation_source_receipt_format": {
+    "en": "Invalid compilation source receipt format: %s.",
+    "zh_CN": "编译来源收据格式无效：%s。",
+    "source": "编译来源收据格式无效：%s。"
+  },
+  "config_pipeline.invalid_compilation_source_receipt_version": {
+    "en": "Invalid compilation source receipt version: %s.",
+    "zh_CN": "编译来源收据版本无效：%s。",
+    "source": "编译来源收据版本无效：%s。"
+  },
+  "config_pipeline.invalid_consumer_target_declaration": {
+    "en": "Invalid consumer target declaration.",
+    "zh_CN": "消费目标声明无效。",
+    "source": "消费目标声明无效。"
+  },
+  "config_pipeline.invalid_consumer_target_declaration_or_selection": {
+    "en": "Invalid consumer target declaration or selection.",
+    "zh_CN": "消费目标声明或选择无效。",
+    "source": "消费目标声明或选择无效。"
+  },
+  "config_pipeline.invalid_cycle_detection_state_during_configuration_database": {
+    "en": "Invalid cycle detection state during configuration database JSON export.",
+    "zh_CN": "配置数据库 JSON 导出循环检测状态无效。",
+    "source": "配置数据库 JSON 导出循环检测状态无效。"
+  },
+  "config_pipeline.invalid_json_the_draft_keeps_the_previous_default": {
+    "en": "Invalid JSON. The draft keeps the previous default value.",
+    "zh_CN": "默认值不是有效 JSON，草稿保持旧值。"
+  },
+  "config_pipeline.invalid_node_count_in_the_configuration_database_json": {
+    "en": "Invalid node count in the configuration database JSON export budget.",
+    "zh_CN": "配置数据库 JSON 导出节点预算计数无效。",
+    "source": "配置数据库 JSON 导出节点预算计数无效。"
+  },
+  "config_pipeline.invalid_or_duplicate_field_name": {
+    "en": "Invalid or duplicate field name: %s.",
+    "zh_CN": "字段名无效或重复：%s。",
+    "source": "字段名无效或重复：%s。"
+  },
+  "config_pipeline.invalid_reference_declaration": {
+    "en": "Invalid reference declaration: %s.",
+    "zh_CN": "无效引用声明：%s。",
+    "source": "无效引用声明：%s。"
+  },
+  "config_pipeline.invalid_registry_or_table_count": {
+    "en": "Invalid registry or table count.",
+    "zh_CN": "登记簿或表数量无效。",
+    "source": "登记簿或表数量无效。"
+  },
+  "config_pipeline.invalid_source": {
+    "en": "Invalid source",
+    "zh_CN": "来源无效"
+  },
+  "config_pipeline.invalid_stable_id_declaration_or_source": {
+    "en": "Invalid stable ID declaration or source.",
+    "zh_CN": "稳定 ID 声明或来源无效。",
+    "source": "稳定 ID 声明或来源无效。"
+  },
+  "config_pipeline.invalid_stable_id_registry_structure": {
+    "en": "Invalid stable ID registry structure.",
+    "zh_CN": "稳定 ID 登记簿结构无效。",
+    "source": "稳定 ID 登记簿结构无效。"
+  },
+  "config_pipeline.invalid_symbol_or_id_an_id_must_be": {
+    "en": "Invalid symbol or ID. An ID must be an explicit positive integer.",
+    "zh_CN": "符号或 ID 无效；ID 必须是明确的正整数。",
+    "source": "符号或 ID 无效；ID 必须是明确的正整数。"
+  },
+  "config_pipeline.invalid_typed_header_declaration": {
+    "en": "Invalid typed header declaration: %s.",
+    "zh_CN": "类型化表头声明无效：%s。",
+    "source": "类型化表头声明无效：%s。"
+  },
+  "config_pipeline.issues_and_outputs": {
+    "en": "Issues and outputs",
+    "zh_CN": "问题与产物"
+  },
+  "config_pipeline.json.color_nonfinite": {
+    "en": "Configuration database JSON export does not support a Color containing NaN or Inf.",
+    "zh_CN": "配置数据库 JSON 导出不支持包含 NaN 或 Inf 的 Color。",
+    "source": "配置数据库 JSON 导出不支持包含 NaN 或 Inf 的 Color。"
+  },
+  "config_pipeline.json.key_type_unsupported": {
+    "en": "Unsupported Dictionary key type in configuration database JSON export: %s.",
+    "zh_CN": "配置数据库 JSON 导出不支持 Dictionary key 类型：%s。",
+    "source": "配置数据库 JSON 导出不支持 Dictionary key 类型：%s。"
+  },
+  "config_pipeline.json.output_budget": {
+    "en": "The configuration database JSON structure exceeds max_output_bytes.",
+    "zh_CN": "配置数据库 JSON 导出结构超过 max_output_bytes。",
+    "source": "配置数据库 JSON 导出结构超过 max_output_bytes。"
+  },
+  "config_pipeline.json.vector3_nonfinite": {
+    "en": "Configuration database JSON export does not support a Vector3 containing NaN or Inf.",
+    "zh_CN": "配置数据库 JSON 导出不支持包含 NaN 或 Inf 的 Vector3。",
+    "source": "配置数据库 JSON 导出不支持包含 NaN 或 Inf 的 Vector3。"
+  },
+  "config_pipeline.manifest_artifact_owner_mismatch": {
+    "en": "Manifest artifact_owner mismatch.",
+    "zh_CN": "manifest artifact_owner 不匹配。",
+    "source": "manifest artifact_owner 不匹配。"
+  },
+  "config_pipeline.manifest_digest_failed_verification": {
+    "en": "manifest_digest failed verification.",
+    "zh_CN": "manifest_digest 校验失败。",
+    "source": "manifest_digest 校验失败。"
+  },
+  "config_pipeline.manifest_file_not_found": {
+    "en": "Manifest file not found: %s.",
+    "zh_CN": "manifest 文件不存在：%s。",
+    "source": "manifest 文件不存在：%s。"
+  },
+  "config_pipeline.manifest_format_mismatch": {
+    "en": "Manifest format mismatch.",
+    "zh_CN": "manifest format 不匹配。",
+    "source": "manifest format 不匹配。"
+  },
+  "config_pipeline.max_validation_cells_must_be_1_or_a": {
+    "en": "max_validation_cells must be -1 or a nonnegative integer.",
+    "zh_CN": "max_validation_cells 必须为 -1 或非负整数。",
+    "source": "max_validation_cells 必须为 -1 或非负整数。"
+  },
+  "config_pipeline.missing_profile_argument": {
+    "en": "Missing --profile argument.",
+    "zh_CN": "缺少 --profile 参数。",
+    "source": "缺少 --profile 参数。"
+  },
+  "config_pipeline.missing_source_receipt_in_compilation_result": {
+    "en": "Missing source receipt in compilation result: %s.",
+    "zh_CN": "编译结果缺少来源收据：%s。",
+    "source": "编译结果缺少来源收据：%s。"
+  },
+  "config_pipeline.new_table_import_task": {
+    "en": "New table import task",
+    "zh_CN": "新建导表任务"
+  },
+  "config_pipeline.new_task": {
+    "en": "New task",
+    "zh_CN": "新建任务"
+  },
+  "config_pipeline.no_explicit_schema_validate_and_copy_the_inferred": {
+    "en": "No explicit schema. Validate and copy the inferred schema, or create an empty schema.",
+    "zh_CN": "没有显式 Schema。先校验并复制推导结果，或创建空 Schema。"
+  },
+  "config_pipeline.no_pending_recovery": {
+    "en": "No pending recovery.",
+    "zh_CN": "没有待恢复的操作。",
+    "source": "No pending recovery."
+  },
+  "config_pipeline.no_preview_for_this_source_yet_xlsx_formulas": {
+    "en": "No preview for this source yet. XLSX formulas are not evaluated, but cached results may be read.",
+    "zh_CN": "当前来源尚未预览。XLSX 不计算公式，可能读取已有缓存值。"
+  },
+  "config_pipeline.not_applicable": {
+    "en": "Not applicable",
+    "zh_CN": "不适用"
+  },
+  "config_pipeline.one_or_more_tables_in_the_configuration_database": {
+    "en": "One or more tables in the configuration database failed to build.",
+    "zh_CN": "配置数据库有表构建失败。",
+    "source": "配置数据库有表构建失败。"
+  },
+  "config_pipeline.only_part_of_a_composite_reference_field_was": {
+    "en": "Only part of a composite reference field was granted: %s.",
+    "zh_CN": "复合引用字段仅部分授权：%s。",
+    "source": "复合引用字段仅部分授权：%s。"
+  },
+  "config_pipeline.only_the_preset_managed_values_below_will_change": {
+    "en": "Only the preset-managed values below will change. Paths, explicit schemas, indexes, references, and custom options keep their values.\nUse Discard and reload to undo this before saving.\n\n",
+    "zh_CN": "只更新下列预设管理值；路径、显式 Schema、索引、引用和自定义选项保持原值。\n保存前可用放弃并重载撤销。\n\n"
+  },
+  "config_pipeline.open_profile": {
+    "en": "Open profile",
+    "zh_CN": "打开 Profile"
+  },
+  "config_pipeline.output_directory": {
+    "en": "Output directory",
+    "zh_CN": "输出目录"
+  },
+  "config_pipeline.output_path_cannot_contain_a_parent_path_component": {
+    "en": "%soutput path cannot contain a parent path component: %s.",
+    "zh_CN": "%s输出路径不能包含父级片段：%s。",
+    "source": "%s输出路径不能包含父级片段：%s。"
+  },
+  "config_pipeline.output_path_cannot_escape_its_resource_uri_root": {
+    "en": "%soutput path cannot escape its resource URI root: %s.",
+    "zh_CN": "%s输出路径不能越过 resource URI 根目录：%s。",
+    "source": "%s输出路径不能越过 resource URI 根目录：%s。"
+  },
+  "config_pipeline.output_path_cannot_write_into_the_gf_framework": {
+    "en": "%soutput path cannot write into the GF framework source directory: %s.",
+    "zh_CN": "%s输出路径不能写入 GF 框架源码目录：%s。",
+    "source": "%s输出路径不能写入 GF 框架源码目录：%s。"
+  },
+  "config_pipeline.output_path_is_empty": {
+    "en": "%soutput path is empty.",
+    "zh_CN": "%s输出路径为空。",
+    "source": "%s输出路径为空。"
+  },
+  "config_pipeline.output_path_must_be_a_file_uri_under": {
+    "en": "%soutput path must be a file URI under res:// or user://: %s.",
+    "zh_CN": "%s输出路径必须是 res:// 或 user:// 下的文件 URI：%s。",
+    "source": "%s输出路径必须是 res:// 或 user:// 下的文件 URI：%s。"
+  },
+  "config_pipeline.output_path_must_still_point_to_a_file": {
+    "en": "%soutput path must still point to a file under its resource URI root after normalization: %s.",
+    "zh_CN": "%s输出路径规范化后必须仍指向 resource URI 根内的文件：%s。",
+    "source": "%s输出路径规范化后必须仍指向 resource URI 根内的文件：%s。"
+  },
+  "config_pipeline.output_path_must_use_res_or_user": {
+    "en": "%soutput path must use res:// or user://: %s.",
+    "zh_CN": "%s输出路径必须使用 res:// 或 user://：%s。",
+    "source": "%s输出路径必须使用 res:// 或 user://：%s。"
+  },
+  "config_pipeline.outputs_and_advanced_options": {
+    "en": "Outputs and advanced options",
+    "zh_CN": "产物与高级选项"
+  },
+  "config_pipeline.preset_gf_config_basic_v1": {
+    "en": "Preset gf.config.basic / v1",
+    "zh_CN": "预设 gf.config.basic / v1"
+  },
+  "config_pipeline.preview_export": {
+    "en": "Preview export",
+    "zh_CN": "预览导出"
+  },
+  "config_pipeline.preview_out_of_date_read_or_validate_again": {
+    "en": "Preview out of date. Read or validate again to see current values.",
+    "zh_CN": "预览已过期；重新读取或校验以查看当前值。"
+  },
+  "config_pipeline.profile": {
+    "en": "Profile ",
+    "zh_CN": "配置方案",
+    "source": "Profile "
+  },
+  "config_pipeline.profile.access_class_name": {
+    "en": "Accessor class name",
+    "zh_CN": "访问器类名"
+  },
+  "config_pipeline.profile.access_options": {
+    "en": "Accessor options",
+    "zh_CN": "访问器选项"
+  },
+  "config_pipeline.profile.access_output_path": {
+    "en": "Accessor script output path",
+    "zh_CN": "访问器脚本输出路径"
+  },
+  "config_pipeline.profile.access_provider_accessor": {
+    "en": "Provider accessor",
+    "zh_CN": "提供者访问方法"
+  },
+  "config_pipeline.profile.build_options": {
+    "en": "Build options",
+    "zh_CN": "构建选项"
+  },
+  "config_pipeline.profile.coerce_records": {
+    "en": "Coerce record values",
+    "zh_CN": "转换记录值类型"
+  },
+  "config_pipeline.profile.database_id": {
+    "en": "Database ID",
+    "zh_CN": "数据库 ID"
+  },
+  "config_pipeline.profile.default_consumer_target": {
+    "en": "Default consumer target",
+    "zh_CN": "默认使用方"
+  },
+  "config_pipeline.profile.infer_schema": {
+    "en": "Infer schema",
+    "zh_CN": "推断结构"
+  },
+  "config_pipeline.profile.output_path": {
+    "en": "Database output path",
+    "zh_CN": "数据库输出路径"
+  },
+  "config_pipeline.profile.parse_options": {
+    "en": "Parse options",
+    "zh_CN": "解析选项"
+  },
+  "config_pipeline.profile.profile_id": {
+    "en": "Profile ID",
+    "zh_CN": "配置方案 ID"
+  },
+  "config_pipeline.profile.save_options": {
+    "en": "Save options",
+    "zh_CN": "保存选项"
+  },
+  "config_pipeline.profile.schema_options": {
+    "en": "Schema options",
+    "zh_CN": "结构选项"
+  },
+  "config_pipeline.profile.source_format": {
+    "en": "Source format",
+    "zh_CN": "源文件格式"
+  },
+  "config_pipeline.profile.source_path": {
+    "en": "Source file path",
+    "zh_CN": "源文件路径"
+  },
+  "config_pipeline.profile.stable_id_bindings": {
+    "en": "Stable ID bindings",
+    "zh_CN": "稳定 ID 绑定"
+  },
+  "config_pipeline.profile.stable_id_registry_path": {
+    "en": "Stable ID registry path",
+    "zh_CN": "稳定 ID 注册表路径"
+  },
+  "config_pipeline.profile.table_name": {
+    "en": "Table name",
+    "zh_CN": "表名"
+  },
+  "config_pipeline.profile.version": {
+    "en": "Version",
+    "zh_CN": "版本"
+  },
+  "config_pipeline.profile_default_target": {
+    "en": "Profile default target",
+    "zh_CN": "Profile 默认目标"
+  },
+  "config_pipeline.profile_transaction_cleanup_requires_recovery": {
+    "en": "Profile transaction cleanup requires recovery.",
+    "zh_CN": "配置方案文件事务需要恢复后才能清理。",
+    "source": "Profile transaction cleanup requires recovery."
+  },
+  "config_pipeline.profile_transaction_could_not_begin": {
+    "en": "Profile transaction could not begin.",
+    "zh_CN": "无法开始配置方案文件事务。",
+    "source": "Profile transaction could not begin."
+  },
+  "config_pipeline.project_default_profile_saved": {
+    "en": "Project default profile saved.",
+    "zh_CN": "项目默认 Profile 已保存。"
+  },
+  "config_pipeline.projection_requires_a_sealed_ir_and_a_valid": {
+    "en": "Projection requires a sealed IR and a valid consumer target.",
+    "zh_CN": "投影需要封存 IR 和有效消费目标。",
+    "source": "投影需要封存 IR 和有效消费目标。"
+  },
+  "config_pipeline.provider_accessor_contains_a_disallowed_statement_character": {
+    "en": "provider_accessor contains a disallowed statement character: %s.",
+    "zh_CN": "provider_accessor 包含不允许的语句字符：%s。",
+    "source": "provider_accessor 包含不允许的语句字符：%s。"
+  },
+  "config_pipeline.provider_accessor_contains_an_unclosed_string_or_bracket": {
+    "en": "provider_accessor contains an unclosed string or bracket.",
+    "zh_CN": "provider_accessor 包含未闭合的字符串或括号。",
+    "source": "provider_accessor 包含未闭合的字符串或括号。"
+  },
+  "config_pipeline.provider_accessor_exceeds_the_maximum_length_of": {
+    "en": "provider_accessor exceeds the maximum length of %d.",
+    "zh_CN": "provider_accessor 超过最大长度 %d。",
+    "source": "provider_accessor 超过最大长度 %d。"
+  },
+  "config_pipeline.provider_accessor_has_mismatched_parentheses": {
+    "en": "provider_accessor has mismatched parentheses.",
+    "zh_CN": "provider_accessor 的括号不匹配。",
+    "source": "provider_accessor 的括号不匹配。"
+  },
+  "config_pipeline.provider_accessor_must_be_a_single_line_expression": {
+    "en": "provider_accessor must be a single-line expression.",
+    "zh_CN": "provider_accessor 必须是单行表达式。",
+    "source": "provider_accessor 必须是单行表达式。"
+  },
+  "config_pipeline.range_validation_requires_an_int_or_float": {
+    "en": "Range validation requires an int or float.",
+    "zh_CN": "范围校验只支持 int 或 float。",
+    "source": "范围校验只支持 int 或 float。"
+  },
+  "config_pipeline.read_preview": {
+    "en": "Read preview",
+    "zh_CN": "读取预览"
+  },
+  "config_pipeline.reading_and_parsing_in_the_background_cancellation_takes": {
+    "en": "Reading and parsing in the background. Cancellation takes effect after the current stage.",
+    "zh_CN": "正在后台读取与解析；取消在阶段边界生效。"
+  },
+  "config_pipeline.ready": {
+    "en": "Ready",
+    "zh_CN": "就绪"
+  },
+  "config_pipeline.reconciliation.exact_tables_required": {
+    "en": "Partial reconciliation requires unique, exact table names and a complete explicit mapping for each table.",
+    "zh_CN": "局部对账范围必须使用唯一精确表名，并显式提供每张表的完整映射。",
+    "source": "局部对账范围必须使用唯一精确表名，并显式提供每张表的完整映射。"
+  },
+  "config_pipeline.reference_impact_analysis_reached_its_work_limit": {
+    "en": "Reference impact analysis reached its work limit.",
+    "zh_CN": "引用影响分析预算耗尽。",
+    "source": "引用影响分析预算耗尽。"
+  },
+  "config_pipeline.references": {
+    "en": "References",
+    "zh_CN": "References / 引用"
+  },
+  "config_pipeline.refusing_to_overwrite_an_existing_manifest_not_owned": {
+    "en": "Refusing to overwrite an existing manifest not owned by GF Config Pipeline: %s. If you have confirmed ownership, set allow_unowned_overwrite explicitly.",
+    "zh_CN": "拒绝覆盖不属于 GF Config Pipeline 的已有 manifest：%s。若已人工确认所有权，请显式传入 allow_unowned_overwrite。",
+    "source": "拒绝覆盖不属于 GF Config Pipeline 的已有 manifest：%s。若已人工确认所有权，请显式传入 allow_unowned_overwrite。"
+  },
+  "config_pipeline.refusing_to_overwrite_an_existing_output_not_owned": {
+    "en": "Refusing to overwrite an existing output not owned by GF Config Pipeline: %s. If you have confirmed ownership, set allow_unowned_overwrite explicitly.",
+    "zh_CN": "拒绝覆盖不属于 GF Config Pipeline 的已有产物：%s。若已人工确认所有权，请显式传入 allow_unowned_overwrite。",
+    "source": "拒绝覆盖不属于 GF Config Pipeline 的已有产物：%s。若已人工确认所有权，请显式传入 allow_unowned_overwrite。"
+  },
+  "config_pipeline.register_ids_and_export": {
+    "en": "Register IDs and export",
+    "zh_CN": "登记 ID 并导出"
+  },
+  "config_pipeline.registry_history_exceeds_the_work_limit": {
+    "en": "Registry history exceeds the work limit.",
+    "zh_CN": "登记簿历史超过预算。",
+    "source": "登记簿历史超过预算。"
+  },
+  "config_pipeline.remove_source": {
+    "en": "Remove source",
+    "zh_CN": "删除来源"
+  },
+  "config_pipeline.requires_a_nonnegative_integer": {
+    "en": "%s requires a nonnegative integer.",
+    "zh_CN": "%s 需要非负整数。",
+    "source": "%s 需要非负整数。"
+  },
+  "config_pipeline.requires_an_argument": {
+    "en": "%s requires an argument.",
+    "zh_CN": "%s 缺少参数值。",
+    "source": "%s 缺少参数值。"
+  },
+  "config_pipeline.requires_an_argument_the_following_token_is_another": {
+    "en": "%s requires an argument. The following token is another option: %s.",
+    "zh_CN": "%s 缺少参数值；后续 token 是另一个 option：%s。",
+    "source": "%s 缺少参数值；后续 token 是另一个 option：%s。"
+  },
+  "config_pipeline.resolve_the_pending_file_transaction_first": {
+    "en": "Resolve the pending file transaction first.",
+    "zh_CN": "请先完成待恢复的文件事务。",
+    "source": "Resolve the pending file transaction first."
+  },
+  "config_pipeline.resource_existence_checks_exceeded_the_limit_for_this": {
+    "en": "Resource existence checks exceeded the limit for this validation.",
+    "zh_CN": "资源路径存在性探测超过本次配置校验预算。",
+    "source": "资源路径存在性探测超过本次配置校验预算。"
+  },
+  "config_pipeline.resource_path_validation_requires_a_string_or_stringname": {
+    "en": "Resource path validation requires a String or StringName.",
+    "zh_CN": "资源路径校验只支持 String 或 StringName。",
+    "source": "资源路径校验只支持 String 或 StringName。"
+  },
+  "config_pipeline.resourcesaver_does_not_recognize_the_extension_of_the": {
+    "en": "ResourceSaver does not recognize the extension of the configuration database output: %s.",
+    "zh_CN": "配置数据库资源输出路径的扩展名未被当前 ResourceSaver 识别：%s。",
+    "source": "配置数据库资源输出路径的扩展名未被当前 ResourceSaver 识别：%s。"
+  },
+  "config_pipeline.restore_draft_from_before_unload": {
+    "en": "Restore draft from before unload",
+    "zh_CN": "恢复卸载前草稿"
+  },
+  "config_pipeline.restore_original_ids": {
+    "en": "Restore original IDs",
+    "zh_CN": "ID 原身份恢复"
+  },
+  "config_pipeline.results_match_current_input": {
+    "en": "Results match current input",
+    "zh_CN": "结果对应当前输入"
+  },
+  "config_pipeline.results_out_of_date": {
+    "en": "Results out of date",
+    "zh_CN": "结果过期"
+  },
+  "config_pipeline.retry_the_recovery_action_from_the_report": {
+    "en": "Retry the recovery action from the report",
+    "zh_CN": "重试报告要求的恢复动作"
+  },
+  "config_pipeline.rows_total_showing_the_first_100_rows_and": {
+    "en": "%d rows total. Showing the first 100 rows and 32 columns. Sheet: %s. Read: %.1f ms. Parse: %.1f ms.",
+    "zh_CN": "共 %d 行；显示前 100 行 / 32 列。Sheet: %s；读取 %.1f ms，解析 %.1f ms。"
+  },
+  "config_pipeline.rule.regex_string_required": {
+    "en": "Regular expression validation requires a String or StringName.",
+    "zh_CN": "正则校验只支持 String 或 StringName。",
+    "source": "正则校验只支持 String 或 StringName。"
+  },
+  "config_pipeline.run_options_are_not_saved_to_the_profile": {
+    "en": "Run options are not saved to the profile. Strict mode may report a failure after writing files.",
+    "zh_CN": "本次执行选项不保存到 Profile；严格模式可能在文件写出后报告失败。"
+  },
+  "config_pipeline.running": {
+    "en": "Running",
+    "zh_CN": "执行中"
+  },
+  "config_pipeline.save_and": {
+    "en": "Save and ",
+    "zh_CN": "保存并"
+  },
+  "config_pipeline.save_and_continue": {
+    "en": "Save and continue",
+    "zh_CN": "保存并继续"
+  },
+  "config_pipeline.save_and_run": {
+    "en": "Save and %s",
+    "zh_CN": "保存并%s"
+  },
+  "config_pipeline.save_or_discard_this_draft_to_continue_cancel": {
+    "en": "Save or discard this draft to continue. Cancel to keep it.",
+    "zh_CN": "保存或放弃当前草稿后继续；取消会保留草稿。"
+  },
+  "config_pipeline.save_the_profile_before_copying_a_runnable_cli": {
+    "en": "Save the profile before copying a runnable CLI command.",
+    "zh_CN": "先保存 Profile，再复制可执行 CLI。"
+  },
+  "config_pipeline.save_the_profile_before_running": {
+    "en": "Save the Profile before running.",
+    "zh_CN": "请先保存配置方案再执行。",
+    "source": "Save the Profile before running."
+  },
+  "config_pipeline.save_the_profile_in_a_user_owned_project": {
+    "en": "Save the Profile in a user-owned project directory.",
+    "zh_CN": "请将配置方案保存到项目自己维护的目录。",
+    "source": "Save the Profile in a user-owned project directory."
+  },
+  "config_pipeline.save_the_profile_in_the_project_directory_first": {
+    "en": "Save the profile in the project directory first.",
+    "zh_CN": "先把 Profile 保存到项目目录。"
+  },
+  "config_pipeline.saved": {
+    "en": "Saved",
+    "zh_CN": "已保存"
+  },
+  "config_pipeline.schema.admission_budget": {
+    "en": "Configuration type resources exceed the editor admission budget. Use the CLI with explicit limits.",
+    "zh_CN": "配置类型资源已超出编辑器的处理上限。请通过 CLI 明确指定限制后执行。",
+    "source": "Configuration type resources exceed the editor admission budget. Use the CLI with explicit limits."
+  },
+  "config_pipeline.schema.allow_extra_fields": {
+    "en": "Allow extra fields",
+    "zh_CN": "允许额外字段"
+  },
+  "config_pipeline.schema.allow_null": {
+    "en": "Allow null",
+    "zh_CN": "允许空值"
+  },
+  "config_pipeline.schema.allow_null_values": {
+    "en": "Allow null values",
+    "zh_CN": "允许空值"
+  },
+  "config_pipeline.schema.coerce_values": {
+    "en": "Coerce values",
+    "zh_CN": "转换值类型"
+  },
+  "config_pipeline.schema.fail_on_coerce_error": {
+    "en": "Fail on coerce error",
+    "zh_CN": "转换出错时终止"
+  },
+  "config_pipeline.schema.field_name": {
+    "en": "Field name",
+    "zh_CN": "字段名"
+  },
+  "config_pipeline.schema.field_names": {
+    "en": "Field names",
+    "zh_CN": "字段名列表"
+  },
+  "config_pipeline.schema.has_maximum": {
+    "en": "Has maximum",
+    "zh_CN": "设置上限"
+  },
+  "config_pipeline.schema.has_minimum": {
+    "en": "Has minimum",
+    "zh_CN": "设置下限"
+  },
+  "config_pipeline.schema.id_field": {
+    "en": "ID field",
+    "zh_CN": "ID 字段"
+  },
+  "config_pipeline.schema.inclusive_maximum": {
+    "en": "Inclusive maximum",
+    "zh_CN": "包含上限"
+  },
+  "config_pipeline.schema.inclusive_minimum": {
+    "en": "Inclusive minimum",
+    "zh_CN": "包含下限"
+  },
+  "config_pipeline.schema.index_id": {
+    "en": "Index ID",
+    "zh_CN": "索引 ID"
+  },
+  "config_pipeline.schema.maximum": {
+    "en": "Maximum",
+    "zh_CN": "上限"
+  },
+  "config_pipeline.schema.minimum": {
+    "en": "Minimum",
+    "zh_CN": "下限"
+  },
+  "config_pipeline.schema.reference_id": {
+    "en": "Reference ID",
+    "zh_CN": "引用 ID"
+  },
+  "config_pipeline.schema.require_unique_id": {
+    "en": "Require unique ID",
+    "zh_CN": "要求唯一 ID"
+  },
+  "config_pipeline.schema.required": {
+    "en": "Required",
+    "zh_CN": "必填"
+  },
+  "config_pipeline.schema.source_fields": {
+    "en": "Source fields",
+    "zh_CN": "源字段"
+  },
+  "config_pipeline.schema.source_mode": {
+    "en": "Source mode",
+    "zh_CN": "源模式"
+  },
+  "config_pipeline.schema.target_fields": {
+    "en": "Target fields",
+    "zh_CN": "目标字段"
+  },
+  "config_pipeline.schema.unique": {
+    "en": "Unique",
+    "zh_CN": "唯一索引"
+  },
+  "config_pipeline.schema.value_type": {
+    "en": "Value type",
+    "zh_CN": "值类型"
+  },
+  "config_pipeline.schema_and_references": {
+    "en": "Schema and references",
+    "zh_CN": "Schema 与引用"
+  },
+  "config_pipeline.schema_needs_a_nonempty_table_name_or_table": {
+    "en": "Schema %d needs a nonempty table_name or table_key.",
+    "zh_CN": "Schema %d 缺少非空 table_name/table_key。",
+    "source": "Schema %d 缺少非空 table_name/table_key。"
+  },
+  "config_pipeline.seal_the_database_ir_before_passing_it_to": {
+    "en": "Seal the database IR before passing it to the target.",
+    "zh_CN": "数据库 IR 尚未封存，不能交给 Target。",
+    "source": "数据库 IR 尚未封存，不能交给 Target。"
+  },
+  "config_pipeline.select_a_gfconfigtableschema_your_draft_has_been_kept": {
+    "en": "Select a GFConfigTableSchema. Your draft has been kept.",
+    "zh_CN": "请选择 GFConfigTableSchema；已保留原草稿。"
+  },
+  "config_pipeline.select_a_tres_profile_path": {
+    "en": "Select a .tres Profile path.",
+    "zh_CN": "请选择 .tres 配置方案路径。",
+    "source": "Select a .tres Profile path."
+  },
+  "config_pipeline.set_as_project_default": {
+    "en": "Set as project default",
+    "zh_CN": "设为项目默认"
+  },
+  "config_pipeline.settings.default_profile.description": {
+    "en": "Saved Profile opened by the configuration workbench. Sources and outputs remain in the Profile.",
+    "zh_CN": "配置工作台默认打开的已保存 Profile。来源和产物设置仍保存在 Profile 中。"
+  },
+  "config_pipeline.settings.default_profile.label": {
+    "en": "Default Profile",
+    "zh_CN": "默认导表任务"
+  },
+  "config_pipeline.settings.section.description": {
+    "en": "Shared configuration authoring entry point.",
+    "zh_CN": "团队共享的配置制作入口。"
+  },
+  "config_pipeline.settings.section.label": {
+    "en": "Config Pipeline",
+    "zh_CN": "配置导出"
+  },
+  "config_pipeline.severity_id": {
+    "en": "Severity / ID",
+    "zh_CN": "级别 / 标识"
+  },
+  "config_pipeline.size_validation_requires_a_string_array_dictionary_or": {
+    "en": "Size validation requires a String, Array, Dictionary, or PackedArray.",
+    "zh_CN": "数量校验只支持 String、Array、Dictionary 或 PackedArray。",
+    "source": "数量校验只支持 String、Array、Dictionary 或 PackedArray。"
+  },
+  "config_pipeline.source.declaration_type_invalid": {
+    "en": "The table source declaration must be a GFConfigPipelineTableSource.",
+    "zh_CN": "表来源声明必须是 GFConfigPipelineTableSource。",
+    "source": "表来源声明必须是 GFConfigPipelineTableSource。"
+  },
+  "config_pipeline.source_field": {
+    "en": "Source / field",
+    "zh_CN": "来源 / 字段"
+  },
+  "config_pipeline.source_file": {
+    "en": "Source file",
+    "zh_CN": "来源文件"
+  },
+  "config_pipeline.source_receipt_count_differs_from_the_number_of": {
+    "en": "Source receipt count differs from the number of profile sources: %d != %d.",
+    "zh_CN": "编译来源收据数量与 Profile 来源数量不一致：%d != %d。",
+    "source": "编译来源收据数量与 Profile 来源数量不一致：%d != %d。"
+  },
+  "config_pipeline.sources_and_preview": {
+    "en": "Sources and preview",
+    "zh_CN": "来源与预览"
+  },
+  "config_pipeline.stable_id_reconciliation_options_contain_unknown_fields": {
+    "en": "Stable ID reconciliation options contain unknown fields.",
+    "zh_CN": "稳定 ID 对账选项含有未知字段。",
+    "source": "稳定 ID 对账选项含有未知字段。"
+  },
+  "config_pipeline.stable_id_reconciliation_options_exceed_the_table_count": {
+    "en": "Stable ID reconciliation options exceed the table count limit.",
+    "zh_CN": "稳定 ID 对账选项超过表数量限制。",
+    "source": "稳定 ID 对账选项超过表数量限制。"
+  },
+  "config_pipeline.stable_id_reconciliation_options_exceed_the_work_limit": {
+    "en": "Stable ID reconciliation options exceed the work limit or contain non-native data.",
+    "zh_CN": "稳定 ID 对账选项超过预算或不是原生数据。",
+    "source": "稳定 ID 对账选项超过预算或不是原生数据。"
+  },
+  "config_pipeline.stable_id_registry": {
+    "en": "Stable ID registry",
+    "zh_CN": "稳定 ID 登记簿",
+    "source": "稳定 ID 登记簿"
+  },
+  "config_pipeline.stage.implementation_unavailable": {
+    "en": "A configuration compilation stage implementation is unavailable: %s.",
+    "zh_CN": "配置编译阶段实现不可用：%s。",
+    "source": "配置编译阶段实现不可用：%s。"
+  },
+  "config_pipeline.strict_quality_checks_failed_no_files_were_written": {
+    "en": "Strict quality checks failed. No files were written.\n",
+    "zh_CN": "严格质量检查未通过；本次未写入文件。\n"
+  },
+  "config_pipeline.strict_results": {
+    "en": "Strict results",
+    "zh_CN": "严格结果"
+  },
+  "config_pipeline.strict_text_key_validation_requires_an_explicit_key": {
+    "en": "Strict text key validation requires an explicit key source.",
+    "zh_CN": "文本 key 严格校验需要显式 key 来源。",
+    "source": "文本 key 严格校验需要显式 key 来源。"
+  },
+  "config_pipeline.structure_checks_complete_strict_quality_checks_failed_no": {
+    "en": "Structure checks complete. Strict quality checks failed. No files were written.\n",
+    "zh_CN": "结构检查已完成；严格质量检查未通过，本次未写入文件。\n"
+  },
+  "config_pipeline.synchronous_validation_and_commits_are_limited_to_4": {
+    "en": "Synchronous validation and commits are limited to 4,000 cells. This input has at least %d. Copy the equivalent CLI command and adjust --max-validation-cells in a separate terminal.",
+    "zh_CN": "同步校验/提交上限为 4,000 个单元格；当前至少 %d。请复制等价 CLI，在独立终端按实际任务调整 --max-validation-cells 后执行。"
+  },
+  "config_pipeline.table_import_profile_resource_not_found": {
+    "en": "Table import profile resource not found: %s.",
+    "zh_CN": "导表 Profile 资源不存在：%s。",
+    "source": "导表 Profile 资源不存在：%s。"
+  },
+  "config_pipeline.table_named_in_field_grant_does_not_exist": {
+    "en": "Table named in field grant does not exist: %s.",
+    "zh_CN": "授权表不存在：%s。",
+    "source": "授权表不存在：%s。"
+  },
+  "config_pipeline.task.export.description": {
+    "en": "Create a task from a runnable example or existing tables, then validate and export the configuration and reader code.",
+    "zh_CN": "从可运行样例或已有表格创建任务，校验后导出配置与读取代码。"
+  },
+  "config_pipeline.task.export.group": {
+    "en": "Resources and data",
+    "zh_CN": "资源与数据"
+  },
+  "config_pipeline.task.export.keyword_1": {
+    "en": "Configuration",
+    "zh_CN": "配置"
+  },
+  "config_pipeline.task.export.keyword_2": {
+    "en": "Table import",
+    "zh_CN": "导表"
+  },
+  "config_pipeline.task.export.keyword_3": {
+    "en": "CSV",
+    "zh_CN": "CSV"
+  },
+  "config_pipeline.task.export.keyword_4": {
+    "en": "XLSX",
+    "zh_CN": "XLSX"
+  },
+  "config_pipeline.task.export.keyword_5": {
+    "en": "Schema",
+    "zh_CN": "Schema"
+  },
+  "config_pipeline.task.export.title": {
+    "en": "Export configuration tables",
+    "zh_CN": "导出配置表"
+  },
+  "config_pipeline.text_key_validation_is_missing_its_key_source": {
+    "en": "Text key validation is missing its key source.",
+    "zh_CN": "文本 key 校验缺少 key 来源。",
+    "source": "文本 key 校验缺少 key 来源。"
+  },
+  "config_pipeline.text_key_validation_requires_a_string_or_stringname": {
+    "en": "Text key validation requires a String or StringName.",
+    "zh_CN": "文本 key 校验只支持 String 或 StringName。",
+    "source": "文本 key 校验只支持 String 或 StringName。"
+  },
+  "config_pipeline.the_accessor_output_path_is_empty": {
+    "en": "The accessor output path is empty.",
+    "zh_CN": "访问器输出路径为空。",
+    "source": "访问器输出路径为空。"
+  },
+  "config_pipeline.the_accessor_schema_is_incomplete": {
+    "en": "The accessor schema is incomplete.",
+    "zh_CN": "访问器 schema 不完整。",
+    "source": "访问器 schema 不完整。"
+  },
+  "config_pipeline.the_authoring_id_map_exceeds_the_work_limit": {
+    "en": "The authoring ID map exceeds the work limit or contains non-native data.",
+    "zh_CN": "作者 ID 映射超过预算或不是原生数据。",
+    "source": "作者 ID 映射超过预算或不是原生数据。"
+  },
+  "config_pipeline.the_authoring_id_map_requires_valid_table_names": {
+    "en": "The authoring ID map requires valid table names and symbol dictionaries.",
+    "zh_CN": "作者 ID 映射必须使用合法表名和符号字典。",
+    "source": "作者 ID 映射必须使用合法表名和符号字典。"
+  },
+  "config_pipeline.the_authoring_map_must_exactly_match_the_partial": {
+    "en": "The authoring map must exactly match the partial scope. Tables outside that scope cannot be updated.",
+    "zh_CN": "作者映射必须精确匹配局部对账范围，范围外的表不能参与更新。",
+    "source": "作者映射必须精确匹配局部对账范围，范围外的表不能参与更新。"
+  },
+  "config_pipeline.the_build_result_has_no_verifiable_compilation_source": {
+    "en": "The build result has no verifiable compilation source receipts.",
+    "zh_CN": "构建结果没有可验证的编译来源收据。",
+    "source": "构建结果没有可验证的编译来源收据。"
+  },
+  "config_pipeline.the_comparison_exceeds_the_limit_of_4_096": {
+    "en": "The comparison exceeds the limit of 4,096 tables.",
+    "zh_CN": "差异表数量超过4096。",
+    "source": "差异表数量超过4096。"
+  },
+  "config_pipeline.the_comparison_reached_its_work_limit": {
+    "en": "The comparison reached its work limit.",
+    "zh_CN": "差异比较预算耗尽。",
+    "source": "差异比较预算耗尽。"
+  },
+  "config_pipeline.the_comparison_requires_a_complete_sealed_ir": {
+    "en": "The comparison requires a complete, sealed IR.",
+    "zh_CN": "差异比较需要完整封存的 IR。",
+    "source": "差异比较需要完整封存的 IR。"
+  },
+  "config_pipeline.the_configuration_database_contains_a_resource_with_an": {
+    "en": "The configuration database contains a resource with an empty table name.",
+    "zh_CN": "配置数据库包含空表名资源。",
+    "source": "配置数据库包含空表名资源。"
+  },
+  "config_pipeline.the_configuration_database_contains_an_empty_table_resource": {
+    "en": "The configuration database contains an empty table resource.",
+    "zh_CN": "配置数据库包含空表资源。",
+    "source": "配置数据库包含空表资源。"
+  },
+  "config_pipeline.the_configuration_database_contains_no_tables_from_which": {
+    "en": "The configuration database contains no tables from which to generate accessors.",
+    "zh_CN": "配置数据库没有可生成访问器的表。",
+    "source": "配置数据库没有可生成访问器的表。"
+  },
+  "config_pipeline.the_configuration_database_has_no_table_sources": {
+    "en": "The configuration database has no table sources.",
+    "zh_CN": "配置数据库没有表来源。",
+    "source": "配置数据库没有表来源。"
+  },
+  "config_pipeline.the_configuration_database_json_structure_exceeds_max_depth": {
+    "en": "The configuration database JSON structure exceeds max_depth.",
+    "zh_CN": "配置数据库 JSON 导出结构超过 max_depth。",
+    "source": "配置数据库 JSON 导出结构超过 max_depth。"
+  },
+  "config_pipeline.the_configuration_database_json_structure_exceeds_max_nodes": {
+    "en": "The configuration database JSON structure exceeds max_nodes.",
+    "zh_CN": "配置数据库 JSON 导出结构超过 max_nodes。",
+    "source": "配置数据库 JSON 导出结构超过 max_nodes。"
+  },
+  "config_pipeline.the_configuration_database_resource_is_empty": {
+    "en": "The configuration database resource is empty.",
+    "zh_CN": "配置数据库资源为空。",
+    "source": "配置数据库资源为空。"
+  },
+  "config_pipeline.the_configuration_table_resource_is_missing_its_schema": {
+    "en": "The configuration table resource is missing its schema: %s.",
+    "zh_CN": "配置表资源缺少 schema：%s。",
+    "source": "配置表资源缺少 schema：%s。"
+  },
+  "config_pipeline.the_configuration_table_source_changed_during_the_export": {
+    "en": "The configuration table source changed during the export transaction.",
+    "zh_CN": "配置表来源在导出事务期间发生变化。",
+    "source": "配置表来源在导出事务期间发生变化。"
+  },
+  "config_pipeline.the_configuration_table_source_exceeds": {
+    "en": "The configuration table source exceeds %s: %d > %d.",
+    "zh_CN": "配置表来源超过 %s：%d > %d。",
+    "source": "配置表来源超过 %s：%d > %d。"
+  },
+  "config_pipeline.the_configuration_table_source_has_no_schema_structure": {
+    "en": "The configuration table source has no schema. Structure validation was skipped.",
+    "zh_CN": "配置表来源没有 schema，已跳过结构校验。",
+    "source": "配置表来源没有 schema，已跳过结构校验。"
+  },
+  "config_pipeline.the_configuration_table_source_path_is_empty": {
+    "en": "The configuration table source path is empty.",
+    "zh_CN": "配置表来源路径为空。",
+    "source": "配置表来源路径为空。"
+  },
+  "config_pipeline.the_consumer_target_exceeds_65_536_fields_in": {
+    "en": "The consumer target exceeds 65,536 fields in total.",
+    "zh_CN": "消费目标字段总数超过65536。",
+    "source": "消费目标字段总数超过65536。"
+  },
+  "config_pipeline.the_consumer_target_requires_a_declared_schema": {
+    "en": "The consumer target requires a declared schema: %s.",
+    "zh_CN": "消费目标要求声明型 schema：%s。",
+    "source": "消费目标要求声明型 schema：%s。"
+  },
+  "config_pipeline.the_current_or_baseline_profile_failed_to_build": {
+    "en": "The current or baseline profile failed to build completely: %s %s",
+    "zh_CN": "当前或基线 Profile 未通过完整构建：%s %s",
+    "source": "当前或基线 Profile 未通过完整构建：%s %s"
+  },
+  "config_pipeline.the_database_ir_contains_a_duplicate_table": {
+    "en": "The database IR contains a duplicate table: %s.",
+    "zh_CN": "数据库 IR 包含重复表：%s。",
+    "source": "数据库 IR 包含重复表：%s。"
+  },
+  "config_pipeline.the_database_ir_contains_an_empty_table_ir": {
+    "en": "The database IR contains an empty table IR.",
+    "zh_CN": "数据库 IR 包含空 Table IR。",
+    "source": "数据库 IR 包含空 Table IR。"
+  },
+  "config_pipeline.the_database_ir_is_sealed_no_more_tables": {
+    "en": "The database IR is sealed. No more tables can be registered.",
+    "zh_CN": "数据库 IR 已封存，不能继续注册表。",
+    "source": "数据库 IR 已封存，不能继续注册表。"
+  },
+  "config_pipeline.the_effective_structure_is_read_from_the_saved": {
+    "en": "The effective structure is read from the saved profile. Save the current draft and try again.",
+    "zh_CN": "查看生效结构只读取已保存的 Profile。请先显式保存当前草稿，再重试。"
+  },
+  "config_pipeline.the_explicit_schema_takes_precedence_over_the_inferred": {
+    "en": "The explicit schema takes precedence over the inferred schema. Changes apply only to the working draft.",
+    "zh_CN": "显式 Schema 优先于推导；更改仅写入工作草稿。"
+  },
+  "config_pipeline.the_explicit_schema_takes_precedence_the_preset_leaves": {
+    "en": "%s: The explicit schema takes precedence. The preset leaves its fields and ID rules unchanged.",
+    "zh_CN": "%s: 显式 Schema 优先，预设不会修改其字段或 ID 规则。"
+  },
+  "config_pipeline.the_field_does_not_exist_or_the_projection": {
+    "en": "The field does not exist or the projection reached its work limit: %s.%s.",
+    "zh_CN": "字段不存在或投影预算耗尽：%s.%s。",
+    "source": "字段不存在或投影预算耗尽：%s.%s。"
+  },
+  "config_pipeline.the_freshness_scan_limits_failed_validation": {
+    "en": "The freshness scan limits failed validation.",
+    "zh_CN": "freshness 扫描预算校验失败。",
+    "source": "freshness 扫描预算校验失败。"
+  },
+  "config_pipeline.the_input_declaration_exceeds_the_digest_limit_or": {
+    "en": "The input declaration exceeds the digest limit or contains a value that cannot be fully encoded.",
+    "zh_CN": "输入声明超出摘要预算或含有无法完整编码的值。",
+    "source": "输入声明超出摘要预算或含有无法完整编码的值。"
+  },
+  "config_pipeline.the_manifest_compiler_digest_failed_verification": {
+    "en": "The manifest compiler_digest failed verification.",
+    "zh_CN": "manifest compiler_digest 校验失败。",
+    "source": "manifest compiler_digest 校验失败。"
+  },
+  "config_pipeline.the_manifest_compiler_fingerprint_is_incomplete": {
+    "en": "The manifest compiler fingerprint is incomplete.",
+    "zh_CN": "manifest compiler fingerprint 字段不完整。",
+    "source": "manifest compiler fingerprint 字段不完整。"
+  },
+  "config_pipeline.the_manifest_exceeds_the_read_limit": {
+    "en": "The manifest exceeds the read limit: %d > %d.",
+    "zh_CN": "manifest 超过最大读取预算：%d > %d。",
+    "source": "manifest 超过最大读取预算：%d > %d。"
+  },
+  "config_pipeline.the_manifest_freshness_scan_failed": {
+    "en": "The manifest freshness scan failed.",
+    "zh_CN": "manifest freshness 扫描失败。",
+    "source": "manifest freshness 扫描失败。"
+  },
+  "config_pipeline.the_manifest_path_is_empty": {
+    "en": "The manifest path is empty.",
+    "zh_CN": "manifest 路径为空。",
+    "source": "manifest 路径为空。"
+  },
+  "config_pipeline.the_manifest_root_must_be_a_dictionary": {
+    "en": "The manifest root must be a Dictionary.",
+    "zh_CN": "manifest 根节点必须是 Dictionary。",
+    "source": "manifest 根节点必须是 Dictionary。"
+  },
+  "config_pipeline.the_output_path_is_empty": {
+    "en": "The output path is empty.",
+    "zh_CN": "输出路径为空。",
+    "source": "输出路径为空。"
+  },
+  "config_pipeline.the_preview_accepts_plain_data_parser_options_only": {
+    "en": "The preview accepts plain-data parser options only. Use the CLI for custom objects.",
+    "zh_CN": "预览仅接受纯值解析选项；请使用 CLI 处理自定义对象。"
+  },
+  "config_pipeline.the_preview_shows_up_to_100_rows_of": {
+    "en": "The preview shows up to 100 rows of parsed values. Validation and export use all rows. XLSX formulas are not evaluated, but cached results may be read.",
+    "zh_CN": "预览为原始解析值，最多显示 100 行；校验/导出使用完整数据。XLSX 不计算公式，可能读取已有缓存值。"
+  },
+  "config_pipeline.the_profile_changed_on_disk_or_the_destination": {
+    "en": "The Profile changed on disk or the destination already exists. Reload or save to a new path.",
+    "zh_CN": "磁盘上的配置方案已更改，或目标文件已存在。请重新加载，或另存到新路径。",
+    "source": "The Profile changed on disk or the destination already exists. Reload or save to a new path."
+  },
+  "config_pipeline.the_profile_contains_an_empty_source_compilation_receipts": {
+    "en": "The profile contains an empty source. Compilation receipts cannot be matched.",
+    "zh_CN": "Profile 包含空来源，无法绑定编译收据。",
+    "source": "Profile 包含空来源，无法绑定编译收据。"
+  },
+  "config_pipeline.the_profile_is_empty": {
+    "en": "The profile is empty.",
+    "zh_CN": "Profile 为空。",
+    "source": "Profile 为空。"
+  },
+  "config_pipeline.the_projection_did_not_return_a_complete_ir": {
+    "en": "The projection did not return a complete IR.",
+    "zh_CN": "投影没有返回完整 IR。",
+    "source": "投影没有返回完整 IR。"
+  },
+  "config_pipeline.the_reconciliation_scope_must_be_an_array_of": {
+    "en": "The reconciliation scope must be an array of table names and the restore declaration must be a dictionary.",
+    "zh_CN": "对账范围必须是表名数组，恢复声明必须是字典。",
+    "source": "对账范围必须是表名数组，恢复声明必须是字典。"
+  },
+  "config_pipeline.the_reference_target_key_is_not_visible": {
+    "en": "The reference target key is not visible: %s.",
+    "zh_CN": "引用目标键不可见：%s。",
+    "source": "引用目标键不可见：%s。"
+  },
+  "config_pipeline.the_regular_expression_could_not_be_compiled": {
+    "en": "The regular expression could not be compiled: %s.",
+    "zh_CN": "正则表达式无法编译：%s。",
+    "source": "正则表达式无法编译：%s。"
+  },
+  "config_pipeline.the_regular_expression_does_not_match_the_entire": {
+    "en": "The regular expression does not match the entire string.",
+    "zh_CN": "字符串不完整匹配正则表达式。",
+    "source": "字符串不完整匹配正则表达式。"
+  },
+  "config_pipeline.the_regular_expression_is_empty": {
+    "en": "The regular expression is empty.",
+    "zh_CN": "正则表达式为空。",
+    "source": "正则表达式为空。"
+  },
+  "config_pipeline.the_resource_path_does_not_exist": {
+    "en": "The resource path does not exist: %s.",
+    "zh_CN": "资源路径不存在：%s。",
+    "source": "资源路径不存在：%s。"
+  },
+  "config_pipeline.the_resource_path_extension_is_not_allowed": {
+    "en": "The resource path extension is not allowed.",
+    "zh_CN": "资源路径扩展名不在允许范围内。",
+    "source": "资源路径扩展名不在允许范围内。"
+  },
+  "config_pipeline.the_resource_path_prefix_is_not_allowed": {
+    "en": "The resource path prefix is not allowed.",
+    "zh_CN": "资源路径前缀不在允许范围内。",
+    "source": "资源路径前缀不在允许范围内。"
+  },
+  "config_pipeline.the_restore_declaration_must_reference_a_historical_table": {
+    "en": "The restore declaration must reference a historical table in the current authoring map.",
+    "zh_CN": "恢复声明必须引用本次作者映射中的历史表。",
+    "source": "恢复声明必须引用本次作者映射中的历史表。"
+  },
+  "config_pipeline.the_runtime_example_reads_tres_res_databases_json": {
+    "en": "The runtime example reads .tres/.res databases. JSON exports are for project data exchange and need a project-specific reader.",
+    "zh_CN": "运行时读取示例支持 .tres/.res 数据库；JSON 导出用于项目数据交换，请在项目层读取并适配。"
+  },
+  "config_pipeline.the_saved_profile_changed_on_disk_reload_it": {
+    "en": "The saved Profile changed on disk. Reload it before running.",
+    "zh_CN": "磁盘上的配置方案已更改。请重新加载后再执行。",
+    "source": "The saved Profile changed on disk. Reload it before running."
+  },
+  "config_pipeline.the_schema_table_name_differs_from_the_ir": {
+    "en": "The schema table name differs from the IR table name: %s != %s.",
+    "zh_CN": "Table IR 的 schema 表名与 IR 表名不一致：%s != %s。",
+    "source": "Table IR 的 schema 表名与 IR 表名不一致：%s != %s。"
+  },
+  "config_pipeline.the_size_is_above_the_allowed_range": {
+    "en": "The size is above the allowed range.",
+    "zh_CN": "数量大于允许范围。",
+    "source": "数量大于允许范围。"
+  },
+  "config_pipeline.the_size_is_below_the_allowed_range": {
+    "en": "The size is below the allowed range.",
+    "zh_CN": "数量小于允许范围。",
+    "source": "数量小于允许范围。"
+  },
+  "config_pipeline.the_source_changed_after_preflight_run_the_operation": {
+    "en": "The source changed after preflight. Run the operation again.",
+    "zh_CN": "来源在预检后发生变化；请重新执行。"
+  },
+  "config_pipeline.the_source_changed_after_the_background_read_read": {
+    "en": "The source changed after the background read. Read it again to refresh the preview.",
+    "zh_CN": "来源在后台读取后已变化；预览已过期，请重新读取。"
+  },
+  "config_pipeline.the_source_changed_while_being_read_or_the": {
+    "en": "The source changed while being read, or the read was incomplete.",
+    "zh_CN": "读取配置表来源时文件发生变化或未完整读取。",
+    "source": "读取配置表来源时文件发生变化或未完整读取。"
+  },
+  "config_pipeline.the_source_has_changed_read_it_again_to": {
+    "en": "The source has changed. Read it again to refresh this preview.",
+    "zh_CN": "来源已变化；当前显示的预览已过期，请重新读取。"
+  },
+  "config_pipeline.the_stable_id_mapping_has_pending_changes_preview": {
+    "en": "The stable ID mapping has pending changes. Preview them, then run register-ids.",
+    "zh_CN": "稳定 ID 映射有待登记变化；请预览后使用 register-ids 操作。",
+    "source": "稳定 ID 映射有待登记变化；请预览后使用 register-ids 操作。"
+  },
+  "config_pipeline.the_stable_id_registry_and_generated_output_cannot": {
+    "en": "The stable ID registry and generated output cannot share a path.",
+    "zh_CN": "稳定 ID 登记簿不能与产物共用路径。",
+    "source": "稳定 ID 登记簿不能与产物共用路径。"
+  },
+  "config_pipeline.the_stable_id_registry_changed_or_could_not": {
+    "en": "The stable ID registry changed or could not be written.",
+    "zh_CN": "稳定 ID 登记簿已变化或写入失败。",
+    "source": "稳定 ID 登记簿已变化或写入失败。"
+  },
+  "config_pipeline.the_string_does_not_match_the_regular_expression": {
+    "en": "The string does not match the regular expression.",
+    "zh_CN": "字符串不符合正则表达式。",
+    "source": "字符串不符合正则表达式。"
+  },
+  "config_pipeline.the_structured_accessor_description_exceeds_its_budget": {
+    "en": "The structured accessor description exceeds its budget: %s",
+    "zh_CN": "结构化访问器描述预算失败：%s",
+    "source": "结构化访问器描述预算失败：%s"
+  },
+  "config_pipeline.the_table_exceeds_the_limit_of_4_096": {
+    "en": "The table exceeds the limit of 4,096 fields.",
+    "zh_CN": "每表字段数超过4096。",
+    "source": "每表字段数超过4096。"
+  },
+  "config_pipeline.the_table_import_profile_has_no_table_sources": {
+    "en": "The table import profile has no table sources.",
+    "zh_CN": "导表 Profile 没有配置表来源。",
+    "source": "导表 Profile 没有配置表来源。"
+  },
+  "config_pipeline.the_table_import_profile_is_empty": {
+    "en": "The table import profile is empty.",
+    "zh_CN": "导表 Profile 为空。",
+    "source": "导表 Profile 为空。"
+  },
+  "config_pipeline.the_table_import_profile_is_empty_a_freshness": {
+    "en": "The table import profile is empty. A freshness manifest cannot be generated.",
+    "zh_CN": "导表 Profile 为空，无法生成 freshness manifest。",
+    "source": "导表 Profile 为空，无法生成 freshness manifest。"
+  },
+  "config_pipeline.the_table_import_profile_is_empty_compilation_source": {
+    "en": "The table import profile is empty. Compilation source receipts cannot be verified.",
+    "zh_CN": "导表 Profile 为空，无法校验编译来源收据。",
+    "source": "导表 Profile 为空，无法校验编译来源收据。"
+  },
+  "config_pipeline.the_table_import_profile_must_be_a_gfconfigpipelineprofile": {
+    "en": "The table import profile must be a GFConfigPipelineProfile.",
+    "zh_CN": "导表 Profile 资源必须是 GFConfigPipelineProfile。",
+    "source": "导表 Profile 资源必须是 GFConfigPipelineProfile。"
+  },
+  "config_pipeline.the_table_import_profile_path_is_empty": {
+    "en": "The table import profile path is empty.",
+    "zh_CN": "导表 Profile 路径为空。",
+    "source": "导表 Profile 路径为空。"
+  },
+  "config_pipeline.the_table_import_profile_path_must_use_res": {
+    "en": "The table import profile path must use res:// or user://: %s.",
+    "zh_CN": "导表 Profile 路径必须使用 res:// 或 user://：%s。",
+    "source": "导表 Profile 路径必须使用 res:// 或 user://：%s。"
+  },
+  "config_pipeline.the_table_import_report_contains_warnings_under_strict": {
+    "en": "The table import report contains warnings under strict mode.",
+    "zh_CN": "严格模式下导表报告存在 warning。",
+    "source": "严格模式下导表报告存在 warning。"
+  },
+  "config_pipeline.the_table_ir_has_no_source_format": {
+    "en": "The table IR has no source format.",
+    "zh_CN": "Table IR 的来源格式为空。",
+    "source": "Table IR 的来源格式为空。"
+  },
+  "config_pipeline.the_table_ir_has_no_table_name": {
+    "en": "The table IR has no table name.",
+    "zh_CN": "Table IR 的表名为空。",
+    "source": "Table IR 的表名为空。"
+  },
+  "config_pipeline.the_table_ir_to_register_is_empty": {
+    "en": "The table IR to register is empty.",
+    "zh_CN": "待注册的 Table IR 为空。",
+    "source": "待注册的 Table IR 为空。"
+  },
+  "config_pipeline.the_table_resource_s_table_name_differs_from": {
+    "en": "The table resource's table_name differs from schema.table_name: %s != %s.",
+    "zh_CN": "配置表资源 table_name 与 schema.table_name 不一致：%s != %s。",
+    "source": "配置表资源 table_name 与 schema.table_name 不一致：%s != %s。"
+  },
+  "config_pipeline.the_table_source_declaration_is_empty": {
+    "en": "The table source declaration is empty.",
+    "zh_CN": "表来源声明为空。",
+    "source": "表来源声明为空。"
+  },
+  "config_pipeline.the_target_did_not_return_a_gfconfigtableresource": {
+    "en": "The target did not return a GFConfigTableResource.",
+    "zh_CN": "Target 没有返回 GFConfigTableResource。",
+    "source": "Target 没有返回 GFConfigTableResource。"
+  },
+  "config_pipeline.the_text_key_does_not_exist": {
+    "en": "The text key does not exist: %s.",
+    "zh_CN": "文本 key 不存在：%s。",
+    "source": "文本 key 不存在：%s。"
+  },
+  "config_pipeline.the_text_layout_requires_a_text_reader_payload": {
+    "en": "The text layout requires a text reader payload.",
+    "zh_CN": "文本 Layout 需要 text Reader 载荷。",
+    "source": "文本 Layout 需要 text Reader 载荷。"
+  },
+  "config_pipeline.the_validation_stage_succeeded_without_returning_table_ir": {
+    "en": "The validation stage succeeded without returning table IR.",
+    "zh_CN": "Validation 阶段成功但未返回 Table IR。",
+    "source": "Validation 阶段成功但未返回 Table IR。"
+  },
+  "config_pipeline.the_value_cannot_be_empty": {
+    "en": "The value cannot be empty.",
+    "zh_CN": "值不允许为空。",
+    "source": "值不允许为空。"
+  },
+  "config_pipeline.the_value_is_above_the_allowed_range": {
+    "en": "The value is above the allowed range.",
+    "zh_CN": "数值大于允许范围。",
+    "source": "数值大于允许范围。"
+  },
+  "config_pipeline.the_value_is_below_the_allowed_range": {
+    "en": "The value is below the allowed range.",
+    "zh_CN": "数值小于允许范围。",
+    "source": "数值小于允许范围。"
+  },
+  "config_pipeline.the_value_is_not_in_the_allowed_set": {
+    "en": "The value is not in the allowed set.",
+    "zh_CN": "值不在允许集合中。",
+    "source": "值不在允许集合中。"
+  },
+  "config_pipeline.the_value_must_be_finite": {
+    "en": "The value must be finite.",
+    "zh_CN": "数值必须是有限数字。",
+    "source": "数值必须是有限数字。"
+  },
+  "config_pipeline.the_value_must_differ_from_the_default": {
+    "en": "The value must differ from the default.",
+    "zh_CN": "值不能等于默认值。",
+    "source": "值不能等于默认值。"
+  },
+  "config_pipeline.the_workbench_preflight_supports_plain_data_parser_options": {
+    "en": "The workbench preflight supports plain-data parser options only. Use the equivalent CLI command for custom objects.",
+    "zh_CN": "工作台只预检纯值解析选项；自定义对象选项请使用等价 CLI。"
+  },
+  "config_pipeline.the_workbench_supports_1_16_sources_use_the": {
+    "en": "The workbench supports 1–16 sources. Use the CLI for larger batches.",
+    "zh_CN": "工作台支持 1 至 16 个来源，更大的批次请用 CLI 处理。",
+    "source": "The workbench supports 1–16 sources. Use the CLI for larger batches."
+  },
+  "config_pipeline.the_xlsx_layout_requires_a_file_reader_payload": {
+    "en": "The XLSX layout requires a file reader payload.",
+    "zh_CN": "XLSX Layout 需要 file Reader 载荷。",
+    "source": "XLSX Layout 需要 file Reader 载荷。"
+  },
+  "config_pipeline.there_is_no_database_ir_to_materialize": {
+    "en": "There is no database IR to materialize.",
+    "zh_CN": "待物化的数据库 IR 为空。",
+    "source": "待物化的数据库 IR 为空。"
+  },
+  "config_pipeline.there_is_no_table_ir_to_materialize": {
+    "en": "There is no table IR to materialize.",
+    "zh_CN": "待物化的 Table IR 为空。",
+    "source": "待物化的 Table IR 为空。"
+  },
+  "config_pipeline.this_declaration_is_empty_delete_it_to_create": {
+    "en": "This declaration is empty. Delete it to create a new one.",
+    "zh_CN": "当前声明为空，可删除后重新创建。"
+  },
+  "config_pipeline.to_restore_an_id_provide_the_original_symbol": {
+    "en": "To restore an ID, provide the original symbol and canonical decimal text ID and retain the same integer ID in the authoring table.",
+    "zh_CN": "恢复声明必须给出原符号及规范十进制文本 ID，并在作者表中保留同一整数 ID。",
+    "source": "恢复声明必须给出原符号及规范十进制文本 ID，并在作者表中保留同一整数 ID。"
+  },
+  "config_pipeline.transaction.recovery_required": {
+    "en": "A file transaction requires recovery before another operation.",
+    "zh_CN": "请先恢复文件事务，再执行其他操作。",
+    "source": "A file transaction requires recovery before another operation."
+  },
+  "config_pipeline.typed_header_field_uses_an_unsupported_type": {
+    "en": "Typed header field %s uses an unsupported type: %s.",
+    "zh_CN": "类型化表头字段 %s 使用了不支持的类型：%s。",
+    "source": "类型化表头字段 %s 使用了不支持的类型：%s。"
+  },
+  "config_pipeline.typed_header_type_row_is_enabled_but_the": {
+    "en": "typed_header_type_row is enabled, but the configuration table has no type row.",
+    "zh_CN": "启用了 typed_header_type_row，但配置表缺少类型行。",
+    "source": "启用了 typed_header_type_row，但配置表缺少类型行。"
+  },
+  "config_pipeline.unknown": {
+    "en": "Unknown",
+    "zh_CN": "未知"
+  },
+  "config_pipeline.unknown_table_import_command_argument": {
+    "en": "Unknown table import command argument: %s.",
+    "zh_CN": "未知导表命令参数：%s。",
+    "source": "未知导表命令参数：%s。"
+  },
+  "config_pipeline.unsaved_draft": {
+    "en": "Unsaved draft",
+    "zh_CN": "未保存草稿"
+  },
+  "config_pipeline.unsaved_profile_draft": {
+    "en": "Unsaved profile draft",
+    "zh_CN": "未保存的 Profile 草稿"
+  },
+  "config_pipeline.unsaved_task": {
+    "en": "Unsaved task",
+    "zh_CN": "未保存任务"
+  },
+  "config_pipeline.unsupported_configuration_database_output_format": {
+    "en": "Unsupported configuration database output format: %s.",
+    "zh_CN": "不支持的配置数据库输出格式：%s。",
+    "source": "不支持的配置数据库输出格式：%s。"
+  },
+  "config_pipeline.unsupported_configuration_table_source_format": {
+    "en": "Unsupported configuration table source format: %s.",
+    "zh_CN": "不支持的配置表来源格式：%s。",
+    "source": "不支持的配置表来源格式：%s。"
+  },
+  "config_pipeline.unsupported_manifest_format_version": {
+    "en": "Unsupported manifest format_version.",
+    "zh_CN": "manifest format_version 不支持。",
+    "source": "manifest format_version 不支持。"
+  },
+  "config_pipeline.unsupported_table_import_operation": {
+    "en": "Unsupported table import operation: %s.",
+    "zh_CN": "不支持的导表操作：%s。",
+    "source": "不支持的导表操作：%s。"
+  },
+  "config_pipeline.usage_example": {
+    "en": "Usage example",
+    "zh_CN": "读取示例"
+  },
+  "config_pipeline.usage_example_copied_attach_the_script_to_a": {
+    "en": "Usage example copied. Attach the script to a Label, export the configuration, and run it.",
+    "zh_CN": "读取示例已复制；把脚本附到 Label，导出配置后运行。"
+  },
+  "config_pipeline.uses_a_structured_type_declaration_edit_it_in": {
+    "en": "Uses a structured type declaration. Edit it in the Profile Inspector.",
+    "zh_CN": "使用结构化类型声明；可在 Profile Inspector 编辑。"
+  },
+  "config_pipeline.validate": {
+    "en": "Validate",
+    "zh_CN": "校验"
+  },
+  "config_pipeline.validate_the_current_saved_profile_successfully_first": {
+    "en": "Validate the current saved profile successfully first.",
+    "zh_CN": "请先成功校验当前已保存的 Profile。"
+  },
+  "config_pipeline.validation_succeeded_without_normalized_records": {
+    "en": "Validation succeeded without normalized records.",
+    "zh_CN": "校验成功但缺少规范化记录。",
+    "source": "校验成功但缺少规范化记录。"
+  },
+  "config_pipeline.view_effective_structure": {
+    "en": "View effective structure",
+    "zh_CN": "查看生效结构"
+  },
+  "config_pipeline.wait_for_the_current_operation_or_complete_file": {
+    "en": "Wait for the current operation or complete file recovery.",
+    "zh_CN": "请等待当前操作或完成文件恢复。"
+  },
+  "config_pipeline.workbench_limit_2_mib_per_file_8_mib": {
+    "en": "Workbench limit: 2 MiB per file, 8 MiB total. Use the CLI for larger inputs.",
+    "zh_CN": "工作台的读取上限为每个文件 2 MiB、合计 8 MiB。更大的输入请用 CLI 处理。",
+    "source": "Workbench limit: 2 MiB per file, 8 MiB total. Use the CLI for larger inputs."
+  },
+  "config_pipeline.write_manifest": {
+    "en": "Write manifest",
+    "zh_CN": "写 manifest"
+  },
+  "config_pipeline.xlsx_sheet_name_leave_empty_to_use_sheet": {
+    "en": "XLSX sheet name (leave empty to use sheet_index, which defaults to the first sheet)",
+    "zh_CN": "XLSX Sheet 名（空表示 sheet_index，默认首表）"
+  }
+}

@@ -120,28 +120,28 @@ const DIAGNOSTIC_DIALOG_MIN_SIZE: Vector2 = Vector2(720.0, 460.0)
 ## @api framework_internal
 ## [br]
 ## @layer kernel/editor
-const SECTION_CORE_TEMPLATES: String = "核心模块"
+const SECTION_CORE_TEMPLATES: String = "editor.plugin_actions.core_modules"
 
 ## 菜单分组：扩展模板。
 ## [br]
 ## @api framework_internal
 ## [br]
 ## @layer kernel/editor
-const SECTION_EXTENSION_TEMPLATES: String = "扩展模板"
+const SECTION_EXTENSION_TEMPLATES: String = "editor.plugin_actions.extension_templates"
 
 ## 菜单分组：代码生成。
 ## [br]
 ## @api framework_internal
 ## [br]
 ## @layer kernel/editor
-const SECTION_CODE_GENERATION: String = "代码生成"
+const SECTION_CODE_GENERATION: String = "editor.plugin_actions.code_generation"
 
 ## 菜单分组：扩展工具。
 ## [br]
 ## @api framework_internal
 ## [br]
 ## @layer kernel/editor
-const SECTION_EXTENSION_TOOLS: String = "扩展工具"
+const SECTION_EXTENSION_TOOLS: String = "editor.plugin_actions.extension_tools"
 
 
 # --- 私有变量 ---
@@ -237,7 +237,7 @@ func setup(template_records: Array = [], dependencies: RefCounted = null) -> voi
 	_file_dialog = FileDialog.new()
 	_file_dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
 	_file_dialog.access = FileDialog.ACCESS_RESOURCES
-	_file_dialog.filters = PackedStringArray(["*.gd ; GDScript Files"])
+	_file_dialog.filters = PackedStringArray(["*.gd ; " + GFEditorText.text("editor.file.gdscript")])
 	var _file_selected_connected: Error = _file_dialog.file_selected.connect(_on_file_selected) as Error
 
 	var base_control: Control = _get_editor_base_control()
@@ -280,7 +280,7 @@ func cleanup() -> void:
 ## [br]
 ## @return 菜单项字典列表，每项包含 `id`、`label`、`section`。
 ## [br]
-## @schema return: Array of Dictionary menu entries with id, label, and section.
+## @schema return: Array of Dictionary menu entries with id, label, section, and stable section_id.
 func get_menu_entries() -> Array[Dictionary]:
 	return _menu_entries.duplicate(true)
 
@@ -361,26 +361,26 @@ func _setup_menu_actions(template_records: Array = []) -> void:
 	_load_extension_editor_actions()
 	_register_fixed_menu_action(
 		MENU_OPEN_WORKSPACE,
-		"打开 GF 工作区",
-		"工作区",
+		"@gf:editor.plugin_actions.open_gf_workspace",
+		"@gf:editor.common.workspace",
 		&"open_workspace"
 	)
 	_register_fixed_menu_action(
 		MENU_REFRESH_EDITOR_CONTRIBUTIONS,
-		"刷新 GF 编辑器贡献",
-		"工作区",
+		"@gf:editor.plugin_actions.refresh_gf_editor_contributions",
+		"@gf:editor.common.workspace",
 		&"refresh_editor_contributions"
 	)
 	_register_fixed_menu_action(
 		MENU_GENERATE_ACCESSORS,
-		"生成强类型访问器",
-		SECTION_CODE_GENERATION,
+		"@gf:editor.plugin_actions.generate_typed_accessors",
+		"@gf:" + SECTION_CODE_GENERATION,
 		&"generate_accessors"
 	)
 	_register_fixed_menu_action(
 		MENU_GENERATE_PROJECT_ACCESSORS,
-		"生成项目常量访问器",
-		SECTION_CODE_GENERATION,
+		"@gf:editor.plugin_actions.generate_project_constant_accessors",
+		"@gf:" + SECTION_CODE_GENERATION,
 		&"generate_project_accessors"
 	)
 	_register_loaded_extension_action_entries()
@@ -406,32 +406,32 @@ func _get_core_template_records() -> Array[Dictionary]:
 			"source_id": "gf.kernel.editor:template.system",
 			"menu_id": MENU_GENERATE_SYSTEM,
 			"type": "System",
-			"label": "生成 System",
-			"section": SECTION_CORE_TEMPLATES,
+			"label": "@gf:editor.plugin_actions.generate_system",
+			"section": "@gf:" + SECTION_CORE_TEMPLATES,
 			"base_class": "GFSystem",
 		},
 		{
 			"source_id": "gf.kernel.editor:template.model",
 			"menu_id": MENU_GENERATE_MODEL,
 			"type": "Model",
-			"label": "生成 Model",
-			"section": SECTION_CORE_TEMPLATES,
+			"label": "@gf:editor.plugin_actions.generate_model",
+			"section": "@gf:" + SECTION_CORE_TEMPLATES,
 			"base_class": "GFModel",
 		},
 		{
 			"source_id": "gf.kernel.editor:template.utility",
 			"menu_id": MENU_GENERATE_UTILITY,
 			"type": "Utility",
-			"label": "生成 Utility",
-			"section": SECTION_CORE_TEMPLATES,
+			"label": "@gf:editor.plugin_actions.generate_utility",
+			"section": "@gf:" + SECTION_CORE_TEMPLATES,
 			"base_class": "GFUtility",
 		},
 		{
 			"source_id": "gf.kernel.editor:template.command",
 			"menu_id": MENU_GENERATE_COMMAND,
 			"type": "Command",
-			"label": "生成 Command",
-			"section": SECTION_CORE_TEMPLATES,
+			"label": "@gf:editor.plugin_actions.generate_command",
+			"section": "@gf:" + SECTION_CORE_TEMPLATES,
 			"base_class": "GFCommand",
 		},
 	]
@@ -496,27 +496,25 @@ func _register_template_record(source_record: Dictionary) -> void:
 		_GF_VARIANT_ACCESS_SCRIPT.get_option_string(
 			record,
 			"label",
-			"生成 " + template_type
+			""
 		).strip_edges()
 	)
-	if label.is_empty():
-		label = "生成 " + template_type
 	var section: String = (
 		_GF_VARIANT_ACCESS_SCRIPT.get_option_string(
 			record,
 			"section",
-			SECTION_EXTENSION_TEMPLATES
+			"@gf:" + SECTION_EXTENSION_TEMPLATES
 		).strip_edges()
 	)
 	if section.is_empty():
-		section = SECTION_EXTENSION_TEMPLATES
+		section = "@gf:" + SECTION_EXTENSION_TEMPLATES
 
 	record["source_id"] = template_id
 	_template_records[template_id] = record
 	_menu_action_handlers[menu_id] = { "kind": &"template", "template_id": template_id, }
 	_append_menu_entry(
 		menu_id,
-		label,
+		GFEditorText.text("editor.plugin_actions.generate_template") % template_type if label.is_empty() else GFEditorText.display(label),
 		section
 	)
 
@@ -549,7 +547,7 @@ func _register_fixed_menu_action(
 	_menu_action_handlers[menu_id] = { "kind": handler_kind, }
 	_append_menu_entry(
 		menu_id,
-		label,
+		GFEditorText.display(label),
 		section
 	)
 
@@ -566,7 +564,8 @@ func _append_menu_entry(
 		{
 			"id": menu_id,
 			"label": label,
-			"section": section,
+			"section": GFEditorText.display(section),
+			"section_id": section,
 		}
 	)
 
@@ -582,7 +581,7 @@ func _show_dialog(template_id: String) -> void:
 		return
 	var template_type: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(record, "type")
 	_current_template_id = template_id
-	_file_dialog.title = "生成 GF " + template_type
+	_file_dialog.title = GFEditorText.text("editor.plugin_actions.generate_gf_template") % template_type
 	_file_dialog.current_file = "new_" + template_type.to_lower() + ".gd"
 	_file_dialog.popup_centered_ratio(0.5)
 
@@ -836,11 +835,11 @@ func _register_extension_action_entries(action: RefCounted, script_path: String)
 			_GF_VARIANT_ACCESS_SCRIPT.get_option_string(
 				entry,
 				"section",
-				SECTION_EXTENSION_TOOLS
+				"@gf:" + SECTION_EXTENSION_TOOLS
 			).strip_edges()
 		)
 		if section.is_empty():
-			section = SECTION_EXTENSION_TOOLS
+			section = "@gf:" + SECTION_EXTENSION_TOOLS
 
 		_menu_action_handlers[menu_id] = {
 			"kind": &"extension_action",
@@ -849,7 +848,7 @@ func _register_extension_action_entries(action: RefCounted, script_path: String)
 		}
 		_append_menu_entry(
 			menu_id,
-			label,
+			GFEditorText.display(label),
 			section
 		)
 
@@ -1226,7 +1225,7 @@ func _on_file_selected(path: String) -> void:
 			"artifact_owner": _GF_GENERATED_ARTIFACT_REPORT_SCRIPT.OWNER_USER,
 			"generator_id": "GFPluginActions",
 			"source_id": _current_template_id,
-			"label": "GF Framework",
+			"label": GFEditorText.text("editor.plugin_actions.gf_framework"),
 		}
 	)
 	if (

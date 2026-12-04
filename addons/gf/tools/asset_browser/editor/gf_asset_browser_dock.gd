@@ -384,6 +384,7 @@ var _reference_cancel_button: Button = null
 ## [br]
 ## @api private
 func _init() -> void:
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	name = "GFAssetBrowser"
 	_UI_SCRIPT.apply_page_root(self)
 	_build_ui()
@@ -451,7 +452,7 @@ func _process(delta: float) -> void:
 		return
 	_query_progress = _page_query.get_progress()
 	_status.text = (
-		"正在查询资源：%d / %d"
+		GFEditorText.text("asset_browser.querying_assets")
 		% [GFVariantData.get_option_int(_query_progress, "scanned"), GFVariantData.get_option_int(_query_progress, "input_count"),]
 	)
 	if not finished:
@@ -461,7 +462,7 @@ func _process(delta: float) -> void:
 		_cancel_page_query()
 		var error: String = GFVariantData.get_option_string(_query_progress, "error")
 		if not error.is_empty():
-			_status.text = "查询失败，请重试：" + error
+			_status.text = GFEditorText.text("asset_browser.query_failed_try_again") + error
 		return
 	_page_query = null
 	_card_report = report
@@ -578,24 +579,24 @@ func _build_ui() -> void:
 	var source_row: HBoxContainer = _UI_SCRIPT.make_toolbar()
 	add_child(source_row)
 	_sources = OptionButton.new()
-	_sources.add_item("项目资源")
-	_sources.add_item("共享目录")
+	_sources.add_item(GFEditorText.text("asset_browser.project_assets"))
+	_sources.add_item(GFEditorText.text("asset_browser.shared_catalog"))
 	source_row.add_child(_sources)
 	var _sources_connection: int = _sources.item_selected.connect(_on_filter_selected)
 	_scope = LineEdit.new()
-	_scope.placeholder_text = "res:// 范围目录"
+	_scope.placeholder_text = GFEditorText.text("asset_browser.directory_under_res")
 	_scope.text = "res://"
 	_scope.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	source_row.add_child(_scope)
 	var _scope_connection: int = _scope.text_submitted.connect(_on_scope_submitted)
 	_addons = CheckBox.new()
-	_addons.text = "包含插件"
+	_addons.text = GFEditorText.text("asset_browser.include_add_ons")
 	source_row.add_child(_addons)
 	var _addons_connection: int = _addons.toggled.connect(_on_addons_toggled)
 	source_row.add_child(
 		_UI_SCRIPT.make_button(
-			"刷新",
-			"读取 Godot 已有资源索引",
+			GFEditorText.text("asset_browser.refresh"),
+			GFEditorText.text("asset_browser.read_the_existing_godot_resource_index"),
 			_refresh
 		)
 	)
@@ -604,40 +605,44 @@ func _build_ui() -> void:
 	_search = LineEdit.new()
 	_search.name = "AssetSearch"
 	_search.max_length = 512
-	_search.placeholder_text = "搜索名称、路径、共享标签…"
+	_search.placeholder_text = GFEditorText.text("asset_browser.search_names_paths_and_shared_tags")
 	_search.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	query_row.add_child(_search)
 	var _search_connection: int = _search.text_changed.connect(_on_search_changed)
 	_types = OptionButton.new()
 	for caption: String in [
-		"全部类型",
-		"场景",
-		"图片",
-		"音频",
-		"材质",
-		"网格",
-		"资源",
+		GFEditorText.text("asset_browser.all_types"),
+		GFEditorText.text("asset_browser.scenes"),
+		GFEditorText.text("asset_browser.images"),
+		GFEditorText.text("asset_browser.audio"),
+		GFEditorText.text("asset_browser.materials"),
+		GFEditorText.text("asset_browser.meshes"),
+		GFEditorText.text("editor.common.resources"),
 	]:
 		_types.add_item(caption)
 	query_row.add_child(_types)
 	var _types_connection: int = _types.item_selected.connect(_on_filter_selected)
 	_collection = OptionButton.new()
 	for caption: String in [
-		"全部",
-		"个人收藏",
-		"最近使用",
+		GFEditorText.text("asset_browser.all"),
+		GFEditorText.text("asset_browser.favorites"),
+		GFEditorText.text("asset_browser.recently_used"),
 	]:
 		_collection.add_item(caption)
 	query_row.add_child(_collection)
 	var _collection_connection: int = _collection.item_selected.connect(_on_collection_selected)
-	_status = _UI_SCRIPT.make_summary_label("打开后读取项目导入索引；无需创建目录或 Provider。")
+	_status = _UI_SCRIPT.make_summary_label(GFEditorText.text("asset_browser.reads_the_project_s_import_index_when_opened"))
 	add_child(_status)
 	_tabs = TabContainer.new()
 	_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(_tabs)
 	var browser: VBoxContainer = VBoxContainer.new()
-	browser.name = "素材"
+	browser.name = "Assets"
 	_tabs.add_child(browser)
+	_tabs.set_tab_title(
+		browser.get_index(),
+		GFEditorText.text("asset_browser.assets")
+	)
 	_grid.name = "AssetGrid"
 	_grid.select_mode = ItemList.SELECT_MULTI
 	_grid.icon_mode = ItemList.ICON_MODE_TOP
@@ -652,8 +657,8 @@ func _build_ui() -> void:
 	var page_row: HBoxContainer = _UI_SCRIPT.make_toolbar()
 	browser.add_child(page_row)
 	_previous_button = _UI_SCRIPT.make_button(
-		"上一页",
-		"每页最多 100 项",
+		GFEditorText.text("asset_browser.previous_page"),
+		GFEditorText.text("asset_browser.up_to_100_items_per_page"),
 		_previous_page
 	)
 	page_row.add_child(_previous_button)
@@ -661,8 +666,8 @@ func _build_ui() -> void:
 	_page_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	page_row.add_child(_page_label)
 	_next_button = _UI_SCRIPT.make_button(
-		"下一页",
-		"每页最多 100 项",
+		GFEditorText.text("asset_browser.next_page"),
+		GFEditorText.text("asset_browser.up_to_100_items_per_page"),
 		_next_page
 	)
 	page_row.add_child(_next_button)
@@ -670,50 +675,50 @@ func _build_ui() -> void:
 	browser.add_child(action_row)
 	action_row.add_child(
 		_UI_SCRIPT.make_button(
-			"打开",
-			"场景在原生编辑器打开，其他资源交给 Inspector",
+			GFEditorText.text("asset_browser.open"),
+			GFEditorText.text("asset_browser.open_scenes_in_the_scene_editor_and_other"),
 			_open_selected
 		)
 	)
 	action_row.add_child(
 		_UI_SCRIPT.make_button(
-			"定位文件",
-			"在 Godot FileSystem 中定位",
+			GFEditorText.text("asset_browser.locate_file"),
+			GFEditorText.text("asset_browser.show_in_godot_s_filesystem_dock"),
 			_locate_selected
 		)
 	)
 	action_row.add_child(
 		_UI_SCRIPT.make_button(
-			"收藏 / 取消",
-			"仅保存个人编辑器偏好",
+			GFEditorText.text("asset_browser.toggle_favorite"),
+			GFEditorText.text("asset_browser.saved_in_your_personal_editor_preferences"),
 			_toggle_favorites
 		)
 	)
 	action_row.add_child(
 		_UI_SCRIPT.make_button(
-			"表格编辑",
-			"只编辑显式选择的独立源 tres/res",
+			GFEditorText.text("asset_browser.edit_in_table"),
+			GFEditorText.text("asset_browser.edit_only_explicitly_selected_standalone_tres_or_res"),
 			_open_tables
 		)
 	)
 	action_row.add_child(
 		_UI_SCRIPT.make_button(
-			"检查所选引用",
-			"批量检查所选资源的直接依赖和当前范围入站引用；不作为安全删除证明",
+			GFEditorText.text("asset_browser.check_selected_references"),
+			GFEditorText.text("asset_browser.references.check_selection"),
 			_inspect_references
 		)
 	)
 	_reference_cancel_button = _UI_SCRIPT.make_button(
-		"取消引用检查",
-		"撤销当前批次，已开始的同步扫描阶段返回后停止",
+		GFEditorText.text("asset_browser.cancel_reference_check"),
+		GFEditorText.text("asset_browser.cancel_this_batch_after_the_active_synchronous_scan"),
 		_cancel_reference_inspection
 	)
 	_reference_cancel_button.disabled = true
 	action_row.add_child(_reference_cancel_button)
 	_resource_actions = MenuButton.new()
 	_resource_actions.name = "ResourceActions"
-	_resource_actions.text = "发送到工具"
-	_resource_actions.tooltip_text = "接收工具声明可用动作；交接资源后继续在目标工具操作。"
+	_resource_actions.text = GFEditorText.text("asset_browser.send_to_tool")
+	_resource_actions.tooltip_text = GFEditorText.text("asset_browser.choose_an_action_provided_by_a_receiving_tool")
 	_resource_actions.hide()
 	action_row.add_child(_resource_actions)
 	var action_popup: PopupMenu = _resource_actions.get_popup()
@@ -721,51 +726,55 @@ func _build_ui() -> void:
 	var _action_connection: int = action_popup.id_pressed.connect(_on_resource_action_pressed)
 	_details = _UI_SCRIPT.make_details_output(110.0)
 	browser.add_child(_details)
-	_tables.name = "资源表格"
+	_tables.name = "ResourceTables"
 	_tabs.add_child(_tables)
+	_tabs.set_tab_title(
+		_tables.get_index(),
+		GFEditorText.text("asset_browser.resource_table")
+	)
 	var catalog_row: HBoxContainer = _UI_SCRIPT.make_toolbar()
 	add_child(catalog_row)
 	catalog_row.add_child(
 		_UI_SCRIPT.make_button(
-			"新建共享目录",
-			"显式选择保存位置",
+			GFEditorText.text("asset_browser.new_shared_catalog"),
+			GFEditorText.text("asset_browser.choose_where_to_save_the_catalog"),
 			_create_catalog
 		)
 	)
 	catalog_row.add_child(
 		_UI_SCRIPT.make_button(
-			"打开共享目录",
-			"读取已有 GFAssetCatalog",
+			GFEditorText.text("asset_browser.open_shared_catalog"),
+			GFEditorText.text("asset_browser.load_an_existing_gfassetcatalog"),
 			_open_catalog
 		)
 	)
 	_catalog_save_button = _UI_SCRIPT.make_button(
-		"保存共享目录",
-		"只保存目录，不修改源素材或导入结果",
+		GFEditorText.text("asset_browser.save_shared_catalog"),
+		GFEditorText.text("asset_browser.save_catalog_entries_without_changing_source_assets_or"),
 		_save_catalog
 	)
 	_catalog_save_button.disabled = true
 	catalog_row.add_child(_catalog_save_button)
-	_catalog_label = _UI_SCRIPT.make_summary_label("未选择共享目录；收藏属于个人。")
+	_catalog_label = _UI_SCRIPT.make_summary_label(GFEditorText.text("asset_browser.no_shared_catalog_selected_favorites_are_personal"))
 	add_child(_catalog_label)
 	var tag_row: HBoxContainer = _UI_SCRIPT.make_toolbar()
 	add_child(tag_row)
 	_tags = LineEdit.new()
 	_tags.name = "SharedAssetTags"
-	_tags.placeholder_text = "共享标签，逗号分隔"
+	_tags.placeholder_text = GFEditorText.text("asset_browser.shared_tags_separated_by_commas")
 	_tags.max_length = 2048
 	_tags.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tag_row.add_child(_tags)
 	_notes = LineEdit.new()
 	_notes.name = "SharedAssetNotes"
-	_notes.placeholder_text = "共享备注"
+	_notes.placeholder_text = GFEditorText.text("asset_browser.shared_notes")
 	_notes.max_length = 4096
 	_notes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tag_row.add_child(_notes)
 	tag_row.add_child(
 		_UI_SCRIPT.make_button(
-			"应用到所选",
-			"修改所选条目；原生 Undo，另行保存目录",
+			GFEditorText.text("asset_browser.apply_to_selection"),
+			GFEditorText.text("asset_browser.edit_the_selected_entries_with_godot_undo_support"),
 			_apply_shared_fields
 		)
 	)
@@ -877,15 +886,15 @@ func _refresh() -> void:
 	_queue.invalidate()
 	var normalized_scope: String = _scope.text.strip_edges().simplify_path()
 	if not normalized_scope.begins_with("res://") or normalized_scope.contains(".."):
-		_status.text = "范围必须是项目内的 res:// 目录。"
+		_status.text = GFEditorText.text("asset_browser.choose_a_directory_under_res_in_this_project")
 		return
 	if _sources.selected == 1:
 		if _shared_catalog == null:
-			_status.text = "请打开或新建共享目录。"
+			_status.text = GFEditorText.text("asset_browser.open_or_create_a_shared_catalog")
 			return
 		_publish_catalog()
 		return
-	_status.text = "正在读取 Godot 索引：%s；上次结果暂不可用于编辑。" % _scope.text
+	_status.text = GFEditorText.text("asset_browser.reading_the_godot_index_the_previous_results_are") % _scope.text
 	_source.start_scan(
 		_scope.text,
 		_TYPE_FILTERS[_types.selected],
@@ -955,7 +964,7 @@ func _publish_catalog() -> void:
 	var report: Dictionary = _model.replace_catalog(next_catalog)
 	if not GFVariantData.get_option_bool(report, "ok"):
 		_set_stale(true)
-		_status.text = "目录不可发布，旧结果已过期：%s" % GFVariantData.get_option_string(report, "error")
+		_status.text = GFEditorText.text("asset_browser.could_not_publish_the_catalog_the_previous_results") % GFVariantData.get_option_string(report, "error")
 		return
 	_catalog = next_catalog
 	_set_stale(false)
@@ -976,8 +985,8 @@ func _render_page() -> void:
 	_previous_button.disabled = true
 	_next_button.disabled = true
 	_selected_id = &""
-	_details.text = "正在查询；完成前旧选择不可用于资源操作。"
-	_status.text = "正在准备资源查询…"
+	_details.text = GFEditorText.text("asset_browser.query_in_progress_resource_actions_will_be_available")
+	_status.text = GFEditorText.text("asset_browser.preparing_the_asset_query")
 
 
 ## 将搜索词和个人集合提交模型，再创建最多 100 项的页任务；空集合使用不存在的哨兵 ID，避免被当成全目录查询。
@@ -1001,7 +1010,7 @@ func _start_page_query() -> void:
 		return
 	if not GFVariantData.get_option_bool(query_report, "ok"):
 		_cancel_page_query()
-		_status.text = "搜索条件无效。"
+		_status.text = GFEditorText.text("asset_browser.invalid_search_criteria")
 		return
 	if not _can_update_view() or _query_context_generation != _context_generation:
 		_cancel_page_query()
@@ -1140,7 +1149,7 @@ func _finish_page_render() -> void:
 	_previous_button.disabled = _page <= 1
 	_next_button.disabled = _page >= _page_count
 	_page_label.text = (
-		"第 %d / %d 页 · %d 项"
+		GFEditorText.text("asset_browser.page_of_items")
 		% [
 			_page,
 			maxi(_page_count, 1),
@@ -1148,17 +1157,17 @@ func _finish_page_render() -> void:
 		]
 	)
 	_status.text = (
-		"%s · %d 项完整快照%s"
+		GFEditorText.text("asset_browser.complete_snapshot_of_items")
 		% [
 			_scope.text,
 			_catalog.entries.size(),
-			"（旧结果已过期）" if _stale else "",
+			GFEditorText.text("asset_browser.previous_results_are_out_of_date") if _stale else "",
 		]
 	)
 	if _grid.item_count == 0:
-		_status.text += "；没有匹配资源。调整范围、筛选，或打开共享目录。"
+		_status.text += GFEditorText.text("asset_browser.no_matching_assets_change_the_scope_or_filters")
 	_selected_id = &""
-	_details.text = "选择素材查看身份、路径、类型与元数据。"
+	_details.text = GFEditorText.text("asset_browser.select_an_asset_to_view_its_identity_path")
 	_clear_resource_actions()
 	_refresh_resource_actions()
 
@@ -1282,7 +1291,7 @@ func _open_selected() -> void:
 		return
 	var path: String = paths[0]
 	if not ResourceLoader.exists(path):
-		_status.text = "资源已不存在，请刷新：" + path
+		_status.text = GFEditorText.text("asset_browser.this_resource_no_longer_exists_refresh_the_index") + path
 		return
 	_record_recent()
 	var resource: Resource = ResourceLoader.load(path)
@@ -1316,7 +1325,7 @@ func _toggle_favorites() -> void:
 			var _appended: bool = favorites.append(identity)
 	_state["favorites"] = favorites
 	_store_view_state()
-	_status.text = "个人收藏已保存：%d 项；UID 资源移动后按身份重新定位。" % favorites.size()
+	_status.text = GFEditorText.text("asset_browser.favorites_saved_items_assets_with_uids_can_still") % favorites.size()
 	if _collection.selected == 1:
 		_render_page()
 
@@ -1326,7 +1335,7 @@ func _toggle_favorites() -> void:
 ## @api private
 func _open_tables() -> void:
 	if _stale or _context == null:
-		_status.text = "请等待有效资源快照。"
+		_status.text = GFEditorText.text("asset_browser.wait_for_a_valid_asset_snapshot")
 		return
 	var paths: PackedStringArray = get_selected_resource_paths()
 	if paths.is_empty():
@@ -1342,7 +1351,7 @@ func _open_tables() -> void:
 func _inspect_references() -> void:
 	var paths: PackedStringArray = get_selected_resource_paths()
 	if paths.is_empty() or _stale:
-		_status.text = "请在有效快照中选择一个或多个资源。"
+		_status.text = GFEditorText.text("asset_browser.select_one_or_more_assets_in_a_valid")
 		return
 	_cancel_reference_report()
 	paths.sort()
@@ -1355,8 +1364,8 @@ func _inspect_references() -> void:
 		{ "scope": _scope.text, "include_addons": _addons.button_pressed, }
 	)
 	_reference_cancel_button.disabled = false
-	_details.text = "正在检查所选资源的直接依赖与当前范围入站引用；本次结果尚未完成。"
-	_status.text = "引用检查已开始：%d 个所选资源。" % paths.size()
+	_details.text = GFEditorText.text("asset_browser.checking_direct_dependencies_and_incoming_references_within")
+	_status.text = GFEditorText.text("asset_browser.started_checking_references_for_selected_assets") % paths.size()
 
 
 ## 只在选择、范围、索引与上下文均未变化时推进和提交；原生依赖查询不能在调用中抢占。
@@ -1383,27 +1392,27 @@ func _step_reference_report() -> void:
 	_cancel_reference_report()
 	if report.is_empty():
 		return
-	var lines: PackedStringArray = PackedStringArray(["直接依赖证据与入站引用；未观察到引用不表示可安全删除。", "动态路径无法静态确定；只覆盖声明的范围、扩展名与预算。",])
+	var lines: PackedStringArray = PackedStringArray([GFEditorText.text("asset_browser.references.coverage_hint"), GFEditorText.text("asset_browser.dynamic_paths_cannot_be_resolved_statically_coverage_is"),])
 	for item: Variant in GFVariantData.get_option_array(report, "rows"):
 		if item is Dictionary:
 			var row: Dictionary = item
 			var inbound: String = GFVariantData.get_option_string(row, "inbound_status")
-			var label: String = "未观察到引用"
+			var label: String = GFEditorText.text("asset_browser.no_references_found")
 			if inbound == "observed_static":
-				label = "观察到静态引用"
+				label = GFEditorText.text("asset_browser.static_references_found")
 			elif inbound == "weak_only":
-				label = "仅观察到弱引用"
+				label = GFEditorText.text("asset_browser.only_weak_references_found")
 			var _appended: bool = lines.append(
-				"%s | %s | 强缺失 %d | UID 已解析但路径陈旧 %d%s"
+				GFEditorText.text("asset_browser.missing_strong_references_resolved_uids_with_stale_paths")
 				% [
 					GFVariantData.get_option_string(row, "path").left(180),
 					label,
 					GFVariantData.get_option_int(row, "missing_count"),
 					GFVariantData.get_option_int(row, "stale_path_count"),
-					" | 覆盖不完整" if GFVariantData.get_option_bool(row, "partial_scan") else "",
+					GFEditorText.text("asset_browser.incomplete_coverage") if GFVariantData.get_option_bool(row, "partial_scan") else "",
 				]
 			)
-	_details.text = "\n".join(lines) + "\n\n结构化证据（最多 256 KiB，超限会显示截断标记）：\n" + GFReportValueCodec.stringify_json_compatible(
+	_details.text = "\n".join(lines) + GFEditorText.text("asset_browser.n_nstructured_evidence_up_to_256_kib_a") + GFReportValueCodec.stringify_json_compatible(
 		report,
 		"  ",
 		true,
@@ -1416,7 +1425,7 @@ func _step_reference_report() -> void:
 			"max_total_bytes": 262_144,
 		}
 	)
-	_status.text = "引用检查完成%s；刷新、选择或源文件变化后请重新检查。" % ("（覆盖不完整）" if GFVariantData.get_option_bool(report, "partial_scan") else "")
+	_status.text = GFEditorText.text("asset_browser.reference_check_complete_run_it_again_after_refreshing") % (GFEditorText.text("asset_browser.incomplete_coverage.incomplete_coverage") if GFVariantData.get_option_bool(report, "partial_scan") else "")
 
 
 ## 将扫描器的真实工作阶段和累计计数显示为进度，不以仍在增长的候选数计算百分比。
@@ -1426,26 +1435,26 @@ func _format_reference_progress(progress: Dictionary) -> String:
 	var phase: String = GFVariantData.get_option_string(progress, "phase")
 	if phase == "selected_dependencies":
 		return (
-			"引用检查：直接依赖 %d / %d"
+			GFEditorText.text("asset_browser.checking_references_direct_dependencies")
 			% [progress["completed"], progress["total"]]
 		)
 	var labels: Dictionary = {
-		"idle": "准备",
-		"enumerate": "枚举文件",
-		"read": "读取文件",
-		"dependencies": "读取依赖",
-		"preprocess": "准备文本",
-		"match": "匹配引用",
-		"finalize": "整理证据",
-		"finished": "整理证据",
+		"idle": GFEditorText.text("asset_browser.prepare"),
+		"enumerate": GFEditorText.text("asset_browser.enumerate_files"),
+		"read": GFEditorText.text("asset_browser.read_files"),
+		"dependencies": GFEditorText.text("asset_browser.read_dependencies"),
+		"preprocess": GFEditorText.text("asset_browser.prepare_text"),
+		"match": GFEditorText.text("asset_browser.match_references"),
+		"finalize": GFEditorText.text("asset_browser.collect_evidence"),
+		"finished": GFEditorText.text("asset_browser.collect_evidence"),
 	}
 	var label: String = GFVariantData.get_option_string(
 		labels,
 		phase,
-		"扫描入站引用"
+		GFEditorText.text("asset_browser.scan_incoming_references")
 	)
 	return (
-		"引用检查：%s；枚举 %d 项，候选 %d，已读 %d 文件 / %d 字节；当前行 %d / %d"
+		GFEditorText.text("asset_browser.references.scan_progress")
 		% [
 			label,
 			GFVariantData.get_option_int(progress, "entries"),
@@ -1491,8 +1500,8 @@ func _cancel_reference_report() -> void:
 ## @api private
 func _cancel_reference_inspection() -> void:
 	_cancel_reference_report()
-	_status.text = "引用检查已取消；可重新选择后检查。"
-	_details.text = "本次引用检查已撤销，没有发布结果。"
+	_status.text = GFEditorText.text("asset_browser.reference_check_canceled_you_can_change_the_selection")
+	_details.text = GFEditorText.text("asset_browser.reference_check_canceled_no_results_were_published")
 
 
 ## 以创建模式打开共享目录路径选择，后续仅允许写入不存在的独立项目 .tres 文件。
@@ -1516,17 +1525,17 @@ func _show_catalog_dialog(create: bool) -> void:
 	if not _can_update_view():
 		return
 	if _shared_catalog != null and _catalog_fingerprint() != _shared_saved_fingerprint:
-		_status.text = "共享目录有未保存修改，请先保存；原生 Undo 可恢复编辑。"
+		_status.text = GFEditorText.text("asset_browser.the_shared_catalog_has_unsaved_changes_save_it")
 		return
 	if _catalog_dialog == null:
 		_catalog_dialog = EditorFileDialog.new()
 		_catalog_dialog.access = EditorFileDialog.ACCESS_RESOURCES
-		_catalog_dialog.filters = PackedStringArray(["*.tres ; GF Asset Catalog"])
+		_catalog_dialog.filters = PackedStringArray(["*.tres ; " + GFEditorText.text("asset_browser.file.catalog")])
 		add_child(_catalog_dialog)
 		var _selected_connection: int = _catalog_dialog.file_selected.connect(_on_catalog_path_selected.bind(_context_generation))
 	_dialog_create = create
 	_catalog_dialog.file_mode = EditorFileDialog.FILE_MODE_SAVE_FILE if create else EditorFileDialog.FILE_MODE_OPEN_FILE
-	_catalog_dialog.title = "新建共享目录" if create else "打开共享目录"
+	_catalog_dialog.title = GFEditorText.text("asset_browser.new_shared_catalog") if create else GFEditorText.text("asset_browser.open_shared_catalog")
 	_catalog_dialog.popup_centered_ratio(0.6)
 
 
@@ -1537,15 +1546,15 @@ func _save_catalog() -> void:
 	if not _can_update_view():
 		return
 	if _shared_catalog == null or _shared_path.is_empty():
-		_status.text = "先新建或打开共享目录。"
+		_status.text = GFEditorText.text("asset_browser.create_or_open_a_shared_catalog_first")
 		return
 	var error: Error = ResourceSaver.save(_shared_catalog, _shared_path)
 	if error != OK:
-		_status.text = "共享目录保存失败：" + error_string(error)
+		_status.text = GFEditorText.text("asset_browser.could_not_save_the_shared_catalog") + error_string(error)
 		return
 	_shared_saved_fingerprint = _catalog_fingerprint()
 	_update_catalog_label()
-	_status.text = "共享目录已保存：" + _shared_path
+	_status.text = GFEditorText.text("asset_browser.shared_catalog_saved") + _shared_path
 
 
 ## 复制共享目录完整条目，仅替换所选资产的标签与备注，并补入尚未共享的所选条目；超过容量时整次拒绝。
@@ -1558,7 +1567,7 @@ func _apply_shared_fields() -> void:
 		or _context == null
 		or _stale
 	):
-		_status.text = "请先选择共享目录和有效资源。"
+		_status.text = GFEditorText.text("asset_browser.select_a_shared_catalog_and_valid_assets_first")
 		return
 	var selected: Array[GFAssetCatalogEntry] = _selected_entries()
 	if selected.is_empty():
@@ -1592,13 +1601,13 @@ func _apply_shared_fields() -> void:
 		entry.source_id = &"shared_catalog"
 		entries.append(entry)
 	if entries.size() > 10_000:
-		_status.text = "共享目录超过 10,000 项，未修改。"
+		_status.text = GFEditorText.text("asset_browser.the_shared_catalog_exceeds_10_000_entries_no")
 		return
 	var command: _CATALOG_COMMAND_SCRIPT = _CATALOG_COMMAND_SCRIPT.new()
 	command.configure_catalog(_shared_catalog, entries)
 	var error: Error = _context.commit_command(command)
 	if error != OK:
-		_status.text = "共享字段修改失败：" + error_string(error)
+		_status.text = GFEditorText.text("asset_browser.could_not_update_shared_fields") + error_string(error)
 
 
 ## 断开当前共享目录的页面变更监听，供切换目录或退树使用；不释放目录引用、不保存或撤销修改。
@@ -1629,7 +1638,7 @@ func _catalog_fingerprint() -> int:
 func _update_catalog_label() -> void:
 	_catalog_label.text = (
 		"%s · %s"
-		% [_shared_path, "未保存修改" if _catalog_fingerprint() != _shared_saved_fingerprint else "已保存"]
+		% [_shared_path, GFEditorText.text("asset_browser.catalog.unsaved_changes") if _catalog_fingerprint() != _shared_saved_fingerprint else GFEditorText.text("asset_browser.catalog.saved")]
 	)
 
 
@@ -1691,7 +1700,7 @@ func _on_resource_action_pressed(item_id: int) -> void:
 		GFVariantData.get_option_string(
 			report,
 			"message",
-			"已交接所选资源。" if GFVariantData.get_option_bool(report, "ok") else "接收工具未完成交接；请刷新后重试。"
+			GFEditorText.text("asset_browser.selected_resources_sent") if GFVariantData.get_option_bool(report, "ok") else GFEditorText.text("asset_browser.the_receiving_tool_did_not_finish_accepting_the")
 		)
 	)
 
@@ -1706,7 +1715,7 @@ func _on_source_completed(catalog: GFAssetCatalog, report: Dictionary) -> void:
 		_project_snapshot_valid = false
 		_set_stale(true)
 		var status: String = GFVariantData.get_option_string(report, "status")
-		_status.text = ("资源范围超过 10,000 项，请缩小目录或类型；旧结果已过期。" if status == "capacity_exceeded" else "资源索引失败，旧结果已过期：" + status)
+		_status.text = (GFEditorText.text("asset_browser.the_scope_exceeds_10_000_assets_narrow_the") if status == "capacity_exceeded" else GFEditorText.text("asset_browser.could_not_index_assets_previous_results_are_out") + status)
 		return
 	_project_catalog = catalog
 	_project_snapshot_valid = true
@@ -1721,8 +1730,8 @@ func _on_source_invalidated() -> void:
 	_set_stale(true)
 	_queue.pause()
 	_queue.invalidate()
-	_status.text = "Godot 资源索引已改变；预览与引用结果过期。"
-	_details.text = "资源已变化，请重新选择后检查。"
+	_status.text = GFEditorText.text("asset_browser.godot_s_resource_index_changed_previews_and_reference")
+	_details.text = GFEditorText.text("asset_browser.the_resource_has_changed_select_it_again_before")
 	_schedule_refresh()
 
 
@@ -1748,7 +1757,7 @@ func _on_preview_ready(
 			else:
 				_grid.set_item_tooltip(
 					index,
-					_grid.get_item_tooltip(index) + "\nGodot 暂无原生预览，显示资源类型图标。"
+					_grid.get_item_tooltip(index) + GFEditorText.text("asset_browser.ngodot_has_no_preview_for_this_asset_showing")
 				)
 
 
@@ -1813,8 +1822,8 @@ func _on_grid_selected(_index: int, _selected: bool) -> void:
 	var entries: Array[GFAssetCatalogEntry] = _selected_entries()
 	if entries.is_empty():
 		_selected_id = &""
-		_details.text = "未选择资源。"
-		_status.text = "请选择资源后检查引用。"
+		_details.text = GFEditorText.text("asset_browser.no_resource_selected")
+		_status.text = GFEditorText.text("asset_browser.select_a_resource_to_check_its_references")
 		_tags.clear()
 		_notes.clear()
 		return
@@ -1849,12 +1858,12 @@ func _on_catalog_path_selected(path: String, generation: int) -> void:
 		or path.contains("::")
 		or path.get_extension().to_lower() != "tres"
 	):
-		_status.text = "共享目录必须是项目内独立 .tres 文件。"
+		_status.text = GFEditorText.text("asset_browser.the_shared_catalog_must_be_a_standalone_tres")
 		return
 	var catalog: GFAssetCatalog = null
 	if _dialog_create:
 		if FileAccess.file_exists(path):
-			_status.text = "该文件已存在，请使用打开目录或选择新路径。"
+			_status.text = GFEditorText.text("asset_browser.this_file_already_exists_open_the_catalog_or")
 			return
 		catalog = GFAssetCatalog.new()
 		var error: Error = ResourceSaver.save(
@@ -1863,7 +1872,7 @@ func _on_catalog_path_selected(path: String, generation: int) -> void:
 			ResourceSaver.FLAG_CHANGE_PATH
 		)
 		if error != OK:
-			_status.text = "创建目录失败：" + error_string(error)
+			_status.text = GFEditorText.text("asset_browser.could_not_create_the_catalog") + error_string(error)
 			return
 		catalog.take_over_path(path)
 	else:
@@ -1871,13 +1880,13 @@ func _on_catalog_path_selected(path: String, generation: int) -> void:
 		if resource is GFAssetCatalog:
 			catalog = resource
 	if catalog == null:
-		_status.text = "所选资源不是 GFAssetCatalog。"
+		_status.text = GFEditorText.text("asset_browser.the_selected_resource_is_not_a_gfassetcatalog")
 		return
 	var validation_model: GFAssetBrowserModel = GFAssetBrowserModel.new()
 	var report: Dictionary = validation_model.replace_catalog(catalog)
 	validation_model.dispose()
 	if not GFVariantData.get_option_bool(report, "ok"):
-		_status.text = "目录无效：" + GFVariantData.get_option_string(report, "error")
+		_status.text = GFEditorText.text("asset_browser.invalid_catalog") + GFVariantData.get_option_string(report, "error")
 		return
 	_disconnect_shared_catalog()
 	_shared_catalog = catalog

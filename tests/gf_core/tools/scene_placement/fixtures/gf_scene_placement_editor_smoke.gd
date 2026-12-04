@@ -1190,7 +1190,9 @@ func _after_cancel() -> void:
 	):
 		return
 	if not _require(
-		_history.undo() and _parent.get_child_count() == _parent_count,
+		_history.get_current_action_name() == GFEditorText.text("scene_placement.history.place_scene")
+		and _history.undo()
+		and _parent.get_child_count() == _parent_count,
 		"Pointer-created action was not routed to the current scene native history."
 	):
 		return
@@ -1321,7 +1323,9 @@ func _check_brush_placement() -> bool:
 	):
 		return false
 	if not _require(
-		_history.undo() and _parent.get_child_count() == before + 5,
+		_history.get_current_action_name() == GFEditorText.text("scene_placement.history.brush_scenes")
+		and _history.undo()
+		and _parent.get_child_count() == before + 5,
 		"Undo merged consecutive brush strokes."
 	):
 		return false

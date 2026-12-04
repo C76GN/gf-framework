@@ -2258,6 +2258,7 @@ func _make_value_context(
 ## [br]
 func _copy_context_fields(target: Dictionary, source: Dictionary) -> void:
 	for field_name: String in [
+		"include_rule_source",
 		"source",
 		"field_path",
 		"field_segments",

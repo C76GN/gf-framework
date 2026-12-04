@@ -42,6 +42,11 @@ const _PREFERENCES_SCRIPT = preload("res://addons/gf/kernel/editor/state/gf_edit
 ## @api private
 const _TASK_HOST_SCRIPT = preload("res://addons/gf/kernel/editor/workspace/gf_workspace_task_host.gd")
 
+## Godot 原生编辑器入口的生命周期管理。
+## [br]
+## @api private
+const _ENTRY_POINTS = preload("res://addons/gf/kernel/editor/workspace/gf_tool_entry_points.gd")
+
 
 # --- 私有变量 ---
 
@@ -65,6 +70,11 @@ var _editor_base_control: Control = null
 ## @api private
 var _workspace_window: GFEditorWorkspaceWindowBase = null
 
+## 按路径复用独立窗口，刷新时保留仍有效的未保存草稿。
+## [br]
+## @api private
+var _tool_windows: Dictionary[String, GFEditorWorkspaceWindowBase] = {}
+
 ## setup 为工作区页面生成并注入的编辑器上下文。
 ## [br]
 ## @api private
@@ -74,6 +84,11 @@ var _editor_context: GFEditorToolContext = null
 ## [br]
 ## @api private
 var _startup_handled: bool = false
+
+## 当前代 Godot 入口与回调。
+## [br]
+## @api private
+var _entries: _ENTRY_POINTS = _ENTRY_POINTS.new()
 
 ## 当前贡献代次的任务宿主。
 ## [br]
@@ -111,6 +126,7 @@ func setup(
 	if plugin == null:
 		return
 
+	_entries.clear()
 	_editor_base_control = EditorInterface.get_base_control()
 	if _editor_context != null:
 		_editor_context.bind_workspace_host(null)
@@ -121,7 +137,9 @@ func setup(
 	_dock_records = _collect_dock_records()
 	var tasks: Array[Dictionary] = _copy_records(task_records)
 	var actions: Array[Dictionary] = _copy_records(resource_action_records)
-	var extension_records: Dictionary = _TASK_HOST_SCRIPT.collect_extension_records(GFExtensionSettingsBase.get_all_manifests())
+	var manifests: Array[GFExtensionManifest] = GFExtensionSettingsBase.get_enabled_manifests()
+	manifests.append_array(GFExtensionSettingsBase.get_disabled_manifests())
+	var extension_records: Dictionary = _TASK_HOST_SCRIPT.collect_extension_records(manifests)
 	for record: Dictionary in _GF_VARIANT_ACCESS_SCRIPT.get_option_array(extension_records, "task_records"):
 		tasks.append(record)
 	for record: Dictionary in _GF_VARIANT_ACCESS_SCRIPT.get_option_array(extension_records, "resource_action_records"):
@@ -134,8 +152,14 @@ func setup(
 		self
 	)
 	_editor_context.bind_workspace_host(_task_host)
+	_entries = _ENTRY_POINTS.new()
+	_entries.setup(plugin, _task_host)
 	if is_instance_valid(_workspace_window):
-		_workspace_window.setup(_dock_records, _editor_context)
+		_workspace_window.setup(
+			_workspace_records(),
+			_editor_context
+		)
+	_refresh_tool_windows()
 	if not _startup_handled:
 		_startup_handled = true
 		var mode_value: Variant = _PREFERENCES_SCRIPT.get_value("startup_mode", "first_use")
@@ -161,6 +185,7 @@ func setup(
 ## [br]
 ## @param _plugin: 当前 EditorPlugin 实例。
 func cleanup(_plugin: EditorPlugin) -> void:
+	_entries.clear()
 	_task_host.clear()
 	if _editor_context != null:
 		_editor_context.bind_workspace_host(null)
@@ -169,6 +194,10 @@ func cleanup(_plugin: EditorPlugin) -> void:
 		_workspace_window.set_editor_context(null)
 		_workspace_window.queue_free()
 	_workspace_window = null
+	for window: GFEditorWorkspaceWindowBase in _tool_windows.values():
+		window.set_editor_context(null)
+		window.queue_free()
+	_tool_windows.clear()
 	_editor_base_control = null
 	_editor_context = null
 	_dock_records.clear()
@@ -198,6 +227,17 @@ func show_workspace() -> void:
 		_PREFERENCES_SCRIPT.set_value("has_opened", true)
 
 
+## 提供当前代的原生菜单与动作。
+## [br]
+## @api framework_internal
+## [br]
+## @layer kernel/editor
+## [br]
+## @return: 当前插件拥有的入口适配器。
+func get_entry_points() -> _ENTRY_POINTS:
+	return _entries
+
+
 ## 获取当前工作区窗口。
 ## [br]
 ## @api framework_internal
@@ -207,6 +247,19 @@ func show_workspace() -> void:
 ## @return 工作区窗口；未安装时返回 null。
 func get_workspace_window() -> Window:
 	return _workspace_window
+
+
+## 查询已经打开的工具宿主，查询时不会创建窗口。
+## [br]
+## @api framework_internal
+## [br]
+## @layer kernel/editor
+## [br]
+## @param path: 视图的完整贡献路径。
+## [br]
+## @return: 独立窗口或隐藏的接收器宿主；尚未创建时为空。
+func get_tool_window(path: String) -> Window:
+	return _tool_windows.get(path)
 
 
 ## 按已登记路径打开页面；工具间的交接只经过此宿主入口。
@@ -222,6 +275,8 @@ func open_workspace_page(page_path: String) -> Control:
 	for record: Dictionary in _dock_records:
 		if str(record.get("path", "")) != page_path:
 			continue
+		if record.get("presentation") in ["window", "receiver"]:
+			return _open_tool_window(record)
 		show_workspace()
 		if not is_instance_valid(_workspace_window):
 			return null
@@ -240,13 +295,17 @@ func open_workspace_page(page_path: String) -> Control:
 ## [br]
 ## @api private
 func _collect_core_dock_records() -> Array[Dictionary]:
-	var records: Array[Dictionary] = _copy_records(_standard_dock_records)
+	var records: Array[Dictionary] = []
+	for record: Dictionary in _standard_dock_records:
+		var presented: Dictionary = GFEditorText.present_record(record)
+		presented["localized_label"] = str(record.get("label", "")).begins_with("@gf:")
+		records.append(presented)
 	records.append(
 		{
 			"source_id": "gf.kernel.home",
 			"path": "res://addons/gf/kernel/editor/workspace/gf_workspace_home.gd",
-			"label": "GF Home",
-			"short_label": "首页",
+			"label": GFEditorText.text("editor.plugin_dock_tools.gf_home"),
+			"short_label": GFEditorText.text("editor.plugin_dock_tools.home"),
 			"order": -100,
 		}
 	)
@@ -254,8 +313,8 @@ func _collect_core_dock_records() -> Array[Dictionary]:
 		{
 			"source_id": "gf.kernel.extensions",
 			"path": EXTENSION_MANAGER_DOCK_SCRIPT_PATH,
-			"label": "GF Extensions",
-			"short_label": "扩展",
+			"label": GFEditorText.text("editor.plugin_dock_tools.gf_extensions"),
+			"short_label": GFEditorText.text("editor.common.extension"),
 			"order": 80,
 		}
 	)
@@ -267,19 +326,27 @@ func _collect_core_dock_records() -> Array[Dictionary]:
 ## @api private
 func _append_page_tasks(tasks: Array[Dictionary]) -> void:
 	var described_paths: Dictionary = {}
+	var by_id: Dictionary[String, Dictionary] = {}
 	for task: Dictionary in tasks:
 		described_paths[str(task.get("page_path", ""))] = true
+		by_id[str(task.get("source_id", ""))] = task
 	for page: Dictionary in _dock_records:
 		var path: String = str(page.get("path", ""))
 		var source_id: String = str(page.get("source_id", path))
-		if described_paths.has(path) or source_id == "gf.kernel.home":
+		var open_id: String = source_id + ".open"
+		if by_id.has(open_id) and by_id[open_id].get("page_path") == path:
+			by_id[open_id]["legacy_source_id"] = source_id + ":open"
+		if (
+			described_paths.has(path)
+			or source_id == "gf.kernel.home"
+			or page.get("presentation", "workspace") != "workspace"
+		):
 			continue
 		tasks.append(
 			{
 				"source_id": "%s:open" % source_id,
-				"title": str(page.get("label", "")),
-				"group": "工具页面",
-				"description": "打开此页面，查看状态或执行对应工具操作。",
+				"group": "@gf:editor.plugin_dock_tools.tool_page",
+				"description": "@gf:editor.plugin_dock_tools.open_this_page_to_view_its_status_and",
 				"keywords": [],
 				"page_path": path,
 				"action_id": "",
@@ -296,6 +363,20 @@ func _collect_dock_records() -> Array[Dictionary]:
 	records = _deduplicate_dock_records(records)
 	records.sort_custom(_sort_dock_records)
 	return records
+
+
+## 内置包的可见名称从该包的目录查询；外部工具的自定义名称按原值显示。
+## [br]
+## @api private
+func _extension_text(record: Dictionary, field: String) -> String:
+	var value: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(record, field)
+	if value.begins_with("@gf:"):
+		return GFEditorText.display(value)
+	var owner: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(record, "extension_id").trim_prefix("gf.")
+	var path: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(record, "path")
+	if path.begins_with(GFExtensionCatalog.EXTENSIONS_PATH.path_join(owner) + "/"):
+		return GFEditorText.report(owner, value)
+	return value
 
 
 ## 深复制 Dock 字典数组中的每条记录。
@@ -337,6 +418,16 @@ func _collect_enabled_extension_dock_records() -> Array[Dictionary]:
 	var records: Array[Dictionary] = []
 	var used_paths: Dictionary = {}
 	var contribution_records: Array[Dictionary] = GFExtensionSettingsBase.get_enabled_editor_contribution_records("editor_dock_paths")
+	var windows: Array[Dictionary] = GFExtensionSettingsBase.get_enabled_editor_contribution_records("editor_window_paths")
+	for window: Dictionary in windows:
+		var item: Dictionary = window.duplicate()
+		item["presentation"] = "window"
+		contribution_records.append(item)
+	var receivers: Array[Dictionary] = GFExtensionSettingsBase.get_enabled_editor_contribution_records("editor_receiver_paths")
+	for receiver: Dictionary in receivers:
+		var item: Dictionary = receiver.duplicate()
+		item["presentation"] = "receiver"
+		contribution_records.append(item)
 	var dock_counts_by_extension: Dictionary = {}
 	for contribution_record: Dictionary in contribution_records:
 		var extension_id: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(contribution_record, "extension_id")
@@ -354,12 +445,15 @@ func _collect_enabled_extension_dock_records() -> Array[Dictionary]:
 				"source_id": "%s:%s"
 				% [extension_id, normalized_path],
 				"path": normalized_path,
+				"presentation": contribution_record.get("presentation", "workspace"),
+				"owner_package_id": extension_id,
 				"label": _get_extension_dock_label(
 					contribution_record,
 					normalized_path,
 					_GF_VARIANT_ACCESS_SCRIPT.get_option_int(dock_counts_by_extension, extension_id)
 				),
 				"short_label": _get_extension_short_label(contribution_record),
+				"localized_label": _GF_VARIANT_ACCESS_SCRIPT.get_option_string(contribution_record, "display_name").begins_with("@gf:"),
 				"order": _GF_VARIANT_ACCESS_SCRIPT.get_option_int(
 					contribution_record,
 					"editor_dock_order",
@@ -370,6 +464,68 @@ func _collect_enabled_extension_dock_records() -> Array[Dictionary]:
 	return records
 
 
+## 只将显式常驻页面交给工作区。
+## [br]
+## @api private
+func _workspace_records() -> Array[Dictionary]:
+	var records: Array[Dictionary] = []
+	for record: Dictionary in _dock_records:
+		if record.get("presentation", "workspace") == "workspace":
+			records.append(record)
+	return records
+
+
+## 打开工具自己的窗口，并让原有页面宿主管理编辑上下文与草稿。
+## [br]
+## @api private
+func _open_tool_window(record: Dictionary) -> Control:
+	var path: String = str(record["path"])
+	var window: GFEditorWorkspaceWindowBase = _tool_windows.get(path)
+	if not is_instance_valid(window):
+		if not is_instance_valid(_editor_base_control):
+			return null
+		window = GFEditorWorkspaceWindowBase.new(str(record["label"]))
+		_tool_windows[path] = window
+		_editor_base_control.add_child(window)
+		window.setup(
+			[record],
+			_editor_context
+		)
+	if not is_instance_valid(window) or window.is_queued_for_deletion():
+		return null
+	if record.get("presentation") != "receiver":
+		window.popup_workspace()
+	var result: Variant = window.get_workspace().call(
+		"open_page",
+		str(record.get("source_id", path))
+	)
+	return result if result is Control else null
+
+
+## 撤销停用工具的上下文；原宿主按页面身份保留未保存的只读草稿。
+## [br]
+## @api private
+func _refresh_tool_windows() -> void:
+	var available: Dictionary = {}
+	for record: Dictionary in _dock_records:
+		if record.get("presentation") in ["window", "receiver"]:
+			available[record["path"]] = record
+	for path: String in _tool_windows.keys():
+		var window: GFEditorWorkspaceWindowBase = _tool_windows[path]
+		if available.has(path):
+			var record: Dictionary = available[path]
+			window.title = str(record["label"])
+			window.setup(
+				[record],
+				_editor_context
+			)
+		else:
+			window.setup([], null)
+			if str(window.get_workspace().call("get_selected_page_id")).is_empty():
+				var _removed: bool = _tool_windows.erase(path)
+				window.queue_free()
+
+
 ## 已有有效窗口时复用；否则必要时重收集页面记录并创建窗口。
 ## [br]
 ## @api private
@@ -378,7 +534,7 @@ func _ensure_workspace_window() -> bool:
 		return true
 	if _dock_records.is_empty():
 		_dock_records = _collect_dock_records()
-	return _add_workspace_window(_dock_records)
+	return _add_workspace_window(_workspace_records())
 
 
 ## 父级控件有效时创建窗口、先注入页面与上下文，再加入编辑器控件树。
@@ -403,7 +559,7 @@ func _get_extension_dock_label(
 	dock_path: String,
 	dock_count: int
 ) -> String:
-	var extension_name: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(contribution_record, "display_name")
+	var extension_name: String = _extension_text(contribution_record, "display_name")
 	if extension_name.is_empty():
 		extension_name = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(contribution_record, "extension_id")
 	if dock_count <= 1:
@@ -432,11 +588,11 @@ func _get_extension_dock_label(
 ## [br]
 ## @api private
 func _get_extension_short_label(contribution_record: Dictionary) -> String:
-	var short_label: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(contribution_record, "editor_dock_short_label")
+	var short_label: String = _extension_text(contribution_record, "editor_dock_short_label")
 	if not short_label.is_empty():
 		return short_label
 
-	var extension_name: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(contribution_record, "display_name")
+	var extension_name: String = _extension_text(contribution_record, "display_name")
 	if extension_name.is_empty():
 		extension_name = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(contribution_record, "extension_id")
 	if extension_name.begins_with("GF "):

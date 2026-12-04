@@ -545,6 +545,8 @@ func _validate_table_source(
 		return report
 
 	var validation_options: Dictionary = source.parse_options.duplicate(true)
+	if GFVariantData.get_option_bool(options, "include_rule_source"):
+		validation_options["include_rule_source"] = true
 	var _merge_result: Dictionary = GFVariantData.merge_dictionary(
 		validation_options,
 		GFVariantData.get_option_dictionary(options, "parse_options")

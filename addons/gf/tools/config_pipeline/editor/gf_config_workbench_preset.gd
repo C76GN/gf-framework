@@ -102,7 +102,7 @@ static func describe_changes(profile: GFConfigPipelineProfile) -> PackedStringAr
 					]
 				)
 		if source.schema != null:
-			var _appended: bool = changes.append("%s: 显式 Schema 优先，预设不会修改其字段或 ID 规则。" % source.get_table_key())
+			var _appended: bool = changes.append(GFEditorText.text("config_pipeline.the_explicit_schema_takes_precedence_the_preset_leaves") % source.get_table_key())
 	var access_options: Dictionary = GFVariantData.get_option_dictionary(preset, "access_options")
 	for key: String in access_options:
 		if profile.access_options.get(key) != access_options[key]:

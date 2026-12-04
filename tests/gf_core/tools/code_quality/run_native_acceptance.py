@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import sys
 import time
 import uuid
@@ -222,15 +223,16 @@ def run_acceptance() -> dict[str, Any]:
 		# 另起真实编辑器验证两处 UI 输入，以及撤销发布后的行为。
 		editor_host = owned / "e"
 		editor_host.mkdir()
-		for source in (ROOT / TOOL).rglob("*.gd"):
-			target = editor_host / source.relative_to(ROOT)
-			target.parent.mkdir(parents=True, exist_ok=True)
-			target.write_bytes(source.read_bytes())
+		shutil.copytree(ROOT / TOOL, editor_host / TOOL)
+		index = Path("addons/gf/editor_text_catalogs.json")
+		shutil.copy2(ROOT / index, editor_host / index)
 		for dependency in (
 			"core/gf_json_document_reader.gd", "core/gf_path_tools.gd",
 			"core/gf_data_value_capture.gd", "core/gf_cancellation_token.gd",
 			"core/gf_variant_access.gd", "editor/gf_editor_workspace_ui.gd",
 			"editor/gf_editor_background_request_task.gd",
+			"editor/gf_editor_text.gd", "editor/editor_text.json",
+			"extension/gf_extension_id_validator.gd",
 		):
 			relative = Path("addons/gf/kernel") / dependency
 			(editor_host / relative).parent.mkdir(parents=True, exist_ok=True)

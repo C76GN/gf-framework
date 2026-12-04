@@ -87,7 +87,9 @@ var _file_dialog: FileDialog
 # --- Godot 生命周期方法 ---
 
 func _init() -> void:
-	name = "GF Storage Viewer"
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	name = "GFStorageViewer"
+	set_meta("gf_workspace_title_key", "standard_storage.gf_storage_viewer")
 	_GFEditorWorkspaceUI.apply_page_root(self)
 	_build_ui()
 
@@ -102,27 +104,38 @@ func _build_ui() -> void:
 	add_child(path_row)
 
 	_path_edit = LineEdit.new()
-	_path_edit.placeholder_text = "user://saves/slot_1_data.sav 或本地绝对路径"
+	_path_edit.placeholder_text = GFEditorText.text("standard_storage.user_saves_slot_1_data_sav_or_an")
 	_path_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	path_row.add_child(_path_edit)
 
 	path_row.add_child(
 		_GFEditorWorkspaceUI.make_button(
-			"选择文件…",
-			"选择存档文件。",
+			GFEditorText.text("standard_storage.select_file"),
+			GFEditorText.text("standard_storage.select_a_save_file"),
 			_on_browse_pressed
 		)
 	)
 
 	_format_option = OptionButton.new()
-	_format_option.add_item("JSON", _SAVE_VIEWER_FORMAT_JSON)
-	_format_option.add_item("二进制", _SAVE_VIEWER_FORMAT_BINARY)
+	_format_option.add_item(
+		GFEditorText.text("standard_storage.format.json"),
+		_SAVE_VIEWER_FORMAT_JSON
+	)
+	_format_option.add_item(
+		GFEditorText.text("standard_storage.binary"),
+		_SAVE_VIEWER_FORMAT_BINARY
+	)
 	_format_option.selected = 0
-	add_child(_make_labeled_row("格式", _format_option))
+	add_child(
+		_make_labeled_row(
+			GFEditorText.text("standard_storage.format"),
+			_format_option
+		)
+	)
 	var advanced: VBoxContainer = VBoxContainer.new()
 	var advanced_toggle: CheckButton = _GFEditorWorkspaceUI.make_details_toggle(advanced)
-	advanced_toggle.text = "解码选项"
-	advanced_toggle.tooltip_text = "读取失败时，核对写入文件时使用的密钥、压缩与完整性选项。"
+	advanced_toggle.text = GFEditorText.text("standard_storage.decoding_options")
+	advanced_toggle.tooltip_text = GFEditorText.text("standard_storage.if_reading_fails_check_the_key_compression_and")
 	add_child(advanced_toggle)
 	add_child(advanced)
 
@@ -131,18 +144,23 @@ func _build_ui() -> void:
 	_obfuscation_key_spin.max_value = 255.0
 	_obfuscation_key_spin.step = 1.0
 	_obfuscation_key_spin.value = 42.0
-	advanced.add_child(_make_labeled_row("XOR 密钥", _obfuscation_key_spin))
+	advanced.add_child(
+		_make_labeled_row(
+			GFEditorText.text("standard_storage.xor_key"),
+			_obfuscation_key_spin
+		)
+	)
 
 	_compression_check = CheckBox.new()
-	_compression_check.text = "压缩"
+	_compression_check.text = GFEditorText.text("standard_storage.compression")
 	advanced.add_child(_compression_check)
 
 	_checksum_check = CheckBox.new()
-	_checksum_check.text = "校验 checksum"
+	_checksum_check.text = GFEditorText.text("standard_storage.verify_checksum")
 	advanced.add_child(_checksum_check)
 
 	_strict_check = CheckBox.new()
-	_strict_check.text = "严格完整性"
+	_strict_check.text = GFEditorText.text("standard_storage.strict_integrity")
 	_strict_check.button_pressed = true
 	advanced.add_child(_strict_check)
 
@@ -151,24 +169,24 @@ func _build_ui() -> void:
 
 	button_row.add_child(
 		_GFEditorWorkspaceUI.make_button(
-			"加载",
-			"读取并解码当前存档文件。",
+			GFEditorText.text("standard_storage.load"),
+			GFEditorText.text("standard_storage.read_and_decode_the_current_save_file"),
 			_on_load_pressed
 		)
 	)
 	button_row.add_child(
 		_GFEditorWorkspaceUI.make_button(
-			"复制",
-			"复制解码后的 JSON。",
+			GFEditorText.text("standard_storage.copy"),
+			GFEditorText.text("standard_storage.copy_the_decoded_json"),
 			_on_copy_pressed
 		)
 	)
 
-	_status_label = _GFEditorWorkspaceUI.make_summary_label("选择存档文件和匹配的 codec 选项。")
+	_status_label = _GFEditorWorkspaceUI.make_summary_label(GFEditorText.text("standard_storage.select_a_save_file_and_its_matching_codec"))
 	add_child(_status_label)
 
 	_output = _GFEditorWorkspaceUI.make_details_output()
-	_output.placeholder_text = "选择存档文件 → 核对格式与解码选项 → 加载。此页只读，原文件不会被修改。"
+	_output.placeholder_text = GFEditorText.text("standard_storage.select_a_save_file_check_the_format_and")
 	_output.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(_output)
 
@@ -265,14 +283,14 @@ func _on_load_pressed() -> void:
 	var path: String = _path_edit.text.strip_edges()
 	if path.is_empty():
 		_set_status(
-			"路径为空。",
+			GFEditorText.text("standard_storage.the_path_is_empty"),
 			true,
 			"[GFStorageViewerDock][storage_viewer_dock.path_empty] File path is empty."
 		)
 		return
 	if not FileAccess.file_exists(path):
 		_set_status(
-			"文件不存在：%s" % path,
+			GFEditorText.text("standard_storage.file_does_not_exist") % path,
 			true,
 			"[GFStorageViewerDock][storage_viewer_dock.file_missing] File does not exist: %s." % path
 		)
@@ -281,7 +299,7 @@ func _on_load_pressed() -> void:
 	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
 	if file == null:
 		_set_status(
-			"无法打开文件：%s" % error_string(FileAccess.get_open_error()),
+			GFEditorText.text("standard_storage.cannot_open_file") % error_string(FileAccess.get_open_error()),
 			true,
 			"[GFStorageViewerDock][storage_viewer_dock.file_open_failed] Cannot open file: %s." % error_string(FileAccess.get_open_error())
 		)
@@ -294,7 +312,7 @@ func _on_load_pressed() -> void:
 	if codec == null:
 		_output.text = ""
 		_set_status(
-			"Storage codec 不可用。",
+			GFEditorText.text("standard_storage.the_storage_codec_is_unavailable"),
 			true,
 			"[GFStorageViewerDock][storage_viewer_dock.codec_unavailable] Storage codec is unavailable."
 		)
@@ -314,7 +332,7 @@ func _on_load_pressed() -> void:
 	if not result.ok:
 		_output.text = ""
 		_set_status(
-			result.error if not result.error.is_empty() else "解码失败。",
+			result.error if not result.error.is_empty() else GFEditorText.text("standard_storage.decoding_failed"),
 			true,
 			"[GFStorageViewerDock][storage_viewer_dock.decode_failed] Cannot decode storage data: %s." % result.error
 		)
@@ -323,7 +341,7 @@ func _on_load_pressed() -> void:
 	var data: Dictionary = result.payload.duplicate(true)
 	_output.text = _format_decoded_data_for_display(data)
 	_set_status(
-		"已加载：%d bytes，%d 个顶层键，完整性=%s"
+		GFEditorText.text("standard_storage.loaded_bytes_top_level_keys_integrity")
 		% [
 			bytes.size(),
 			data.size(),
@@ -340,4 +358,7 @@ func _on_copy_pressed() -> void:
 	if _output == null or _output.text.is_empty():
 		return
 	DisplayServer.clipboard_set(_output.text)
-	_set_status("已复制 JSON 到剪贴板。", false)
+	_set_status(
+		GFEditorText.text("standard_storage.json_copied_to_the_clipboard"),
+		false
+	)

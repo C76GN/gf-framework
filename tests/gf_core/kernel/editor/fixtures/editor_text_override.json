@@ -1,0 +1,58 @@
+{
+  "studio.star_map:validate": {
+    "en": "Check map",
+    "zh_CN": "检查地图"
+  },
+  "studio.star_map:stars": {
+    "zh_CN": "格式不匹配 %s"
+  },
+  "editor.selection.mixed_values": {
+    "fr": "Valeurs du projet",
+    "sr_Latn": "Više vrednosti",
+    "zh_CN": "所选资源的值不同"
+  },
+  "editor.selection.partially_selected": {
+    "fr": "Sélection partielle · %s"
+  },
+  "editor.selection.undeclared_bits": {
+    "zh_CN": "不兼容的参数 %s",
+    "fr": "Largeur %*d"
+  },
+  "project.tools.greeting": {
+    "en": "Selected: %s",
+    "fr": "Sélection : %s"
+  },
+  "project_layout.overview": {
+    "fr": "Audit / détails"
+  },
+  "project_layout.findings_and_explanations": {
+    "fr": "Audit / détails"
+  },
+  "editor.common.list_separator": {
+    "fr": " · "
+  },
+  "editor.common.cancel": {
+    "en": "Dismiss"
+  },
+  "editor.workspace.e_mail": {
+    "fr": "Courriel [GF] %s"
+  },
+  "editor.workspace.wechat": {
+    "fr": "Messagerie / 微信 %s"
+  },
+  "editor.workspace.qq": {
+    "fr": "Compte QQ %s"
+  },
+  "project.tools.literal": {
+    "en": "@gf:editor.common.cancel",
+    "fr": "@gf:editor.common.cancel"
+  },
+  "project.tools.caption_a": {
+    "en": "Identique",
+    "fr": "Identique"
+  },
+  "project.tools.caption_b": {
+    "en": "Identique",
+    "fr": "Identique"
+  }
+}

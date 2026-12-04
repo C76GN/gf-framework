@@ -156,6 +156,7 @@ func _parse_begin(object: Object) -> void:
 		return
 
 	var root: VBoxContainer = VBoxContainer.new()
+	root.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	root.name = "GFCapabilityInspector"
 	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
@@ -163,13 +164,13 @@ func _parse_begin(object: Object) -> void:
 	root.add_child(header)
 
 	var title: Label = Label.new()
-	title.text = "GF Capabilities"
+	title.text = GFEditorText.text("capability.gf_capabilities")
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
 
 	var add_button: MenuButton = MenuButton.new()
-	add_button.text = "添加"
-	add_button.tooltip_text = "添加 GF 节点能力"
+	add_button.text = GFEditorText.text("editor.common.add")
+	add_button.tooltip_text = GFEditorText.text("capability.add_gf_node_capability")
 	header.add_child(add_button)
 	_populate_add_menu(
 		add_button.get_popup(),
@@ -177,8 +178,8 @@ func _parse_begin(object: Object) -> void:
 	)
 
 	var recipe_button: MenuButton = MenuButton.new()
-	recipe_button.text = "Recipe"
-	recipe_button.tooltip_text = "应用 GFCapabilityRecipe 中的节点能力条目"
+	recipe_button.text = GFEditorText.text("capability.recipe")
+	recipe_button.tooltip_text = GFEditorText.text("capability.apply_node_capability_entries_from_gfcapabilityrecipe")
 	header.add_child(recipe_button)
 	_populate_recipe_menu(
 		recipe_button.get_popup(),
@@ -186,8 +187,8 @@ func _parse_begin(object: Object) -> void:
 	)
 
 	var validate_button: Button = Button.new()
-	validate_button.text = "校验"
-	validate_button.tooltip_text = "检查节点能力依赖"
+	validate_button.text = GFEditorText.text("capability.validate")
+	validate_button.tooltip_text = GFEditorText.text("capability.check_node_capability_dependencies")
 	_connect_signal_checked(
 		validate_button.pressed,
 		_on_validate_capabilities_pressed.bind(target),
@@ -198,7 +199,7 @@ func _parse_begin(object: Object) -> void:
 	var capabilities: Array[Node] = _get_capability_nodes(target)
 	if capabilities.is_empty():
 		var empty_label: Label = Label.new()
-		empty_label.text = "未挂载节点能力"
+		empty_label.text = GFEditorText.text("capability.no_node_capabilities_attached")
 		empty_label.modulate = Color(
 			0.65,
 			0.65,
@@ -787,7 +788,7 @@ func _populate_add_menu(popup: PopupMenu, target: Node) -> void:
 
 	var candidates: Array[Dictionary] = _collect_node_capability_candidates()
 	if candidates.is_empty():
-		popup.add_item("未找到 GFNodeCapability")
+		popup.add_item(GFEditorText.text("capability.gfnodecapability_was_not_found"))
 		popup.set_item_disabled(0, true)
 		return
 
@@ -820,7 +821,7 @@ func _populate_recipe_menu(popup: PopupMenu, target: Node) -> void:
 
 	var candidates: Array[Dictionary] = _collect_recipe_candidates()
 	if candidates.is_empty():
-		popup.add_item("未找到 GFCapabilityRecipe")
+		popup.add_item(GFEditorText.text("capability.gfcapabilityrecipe_was_not_found"))
 		popup.set_item_disabled(0, true)
 		return
 
@@ -896,7 +897,7 @@ func _collect_node_capability_candidates() -> Array[Dictionary]:
 			candidates.append(
 				{
 					"kind": "scene",
-					"label": "%s 场景" % display_name,
+					"label": GFEditorText.text("capability.scene") % display_name,
 					"path": GFVariantData.get_option_string(
 						scene_record,
 						"path",
@@ -1274,7 +1275,7 @@ func _create_capability_row(target: Node, capability: Node) -> Control:
 
 	var active_check: CheckBox = CheckBox.new()
 	active_check.button_pressed = _read_editor_capability_active(capability)
-	active_check.tooltip_text = "启用或停用能力"
+	active_check.tooltip_text = GFEditorText.text("capability.enable_or_disable_this_capability")
 	_connect_signal_checked(
 		active_check.toggled,
 		_on_capability_active_toggled.bind(capability),
@@ -1289,8 +1290,8 @@ func _create_capability_row(target: Node, capability: Node) -> Control:
 	row.add_child(label)
 
 	var edit_button: Button = Button.new()
-	edit_button.text = "编辑"
-	edit_button.tooltip_text = "在 Inspector 中编辑该能力"
+	edit_button.text = GFEditorText.text("capability.edit")
+	edit_button.tooltip_text = GFEditorText.text("capability.edit_this_capability_in_the_inspector")
 	_connect_signal_checked(
 		edit_button.pressed,
 		_on_capability_edit_pressed.bind(capability),
@@ -1299,8 +1300,8 @@ func _create_capability_row(target: Node, capability: Node) -> Control:
 	row.add_child(edit_button)
 
 	var remove_button: Button = Button.new()
-	remove_button.text = "移除"
-	remove_button.tooltip_text = "移除该能力节点"
+	remove_button.text = GFEditorText.text("editor.common.remove")
+	remove_button.tooltip_text = GFEditorText.text("capability.remove_this_capability_node")
 	_connect_signal_checked(
 		remove_button.pressed,
 		_on_capability_remove_pressed.bind(target, capability),
@@ -1623,7 +1624,7 @@ func _add_capability_node(target: Node, candidate: Dictionary) -> void:
 		),
 	]
 	_commit_capability_add_plans(
-		"添加 GF 节点能力",
+		GFEditorText.text("capability.add_gf_node_capability"),
 		target,
 		plans,
 		node
@@ -2066,7 +2067,7 @@ func _apply_recipe_to_target(target: Node, recipe: Resource) -> Dictionary:
 
 	if not add_plans.is_empty():
 		_commit_capability_add_plans(
-			"应用 GF Capability Recipe",
+			GFEditorText.text("capability.apply_gf_capability_recipe"),
 			target,
 			add_plans,
 			target
@@ -2469,15 +2470,18 @@ func _format_editor_report(report: Dictionary) -> String:
 	var lines: PackedStringArray = PackedStringArray()
 	_append_packed_string(
 		lines,
-		GFVariantData.get_option_string(
-			report,
-			"summary",
-			"Capability report"
+		GFEditorText.report(
+			"capability",
+			GFVariantData.get_option_string(
+				report,
+				"summary",
+				GFEditorText.text("capability.capability_report")
+			)
 		)
 	)
 	_append_packed_string(
 		lines,
-		"ok: %s" % str(
+		GFEditorText.text("capability.ok") % str(
 			GFVariantData.get_option_bool(
 				report,
 				"ok",
@@ -2487,7 +2491,7 @@ func _format_editor_report(report: Dictionary) -> String:
 	)
 	_append_packed_string(
 		lines,
-		"errors: %d, warnings: %d"
+		GFEditorText.text("capability.errors_warnings")
 		% [
 			GFVariantData.get_option_int(
 				report,
@@ -2504,7 +2508,7 @@ func _format_editor_report(report: Dictionary) -> String:
 	if report.has("added_count"):
 		_append_packed_string(
 			lines,
-			"added: %d, skipped: %d"
+			GFEditorText.text("capability.added_skipped")
 			% [
 				GFVariantData.get_option_int(
 					report,
@@ -2521,7 +2525,7 @@ func _format_editor_report(report: Dictionary) -> String:
 	if report.has("capability_count"):
 		_append_packed_string(
 			lines,
-			"capabilities: %d" % GFVariantData.get_option_int(
+			GFEditorText.text("capability.capabilities") % GFVariantData.get_option_int(
 				report,
 				"capability_count",
 				0
@@ -2531,7 +2535,10 @@ func _format_editor_report(report: Dictionary) -> String:
 	var issues: Array = GFVariantData.get_option_array(report, "issues")
 	if not issues.is_empty():
 		_append_packed_string(lines, "")
-		_append_packed_string(lines, "Issues:")
+		_append_packed_string(
+			lines,
+			GFEditorText.text("capability.issues")
+		)
 		for issue_value: Variant in issues:
 			var issue: Dictionary = GFVariantData.as_dictionary(issue_value)
 			if issue.is_empty():
@@ -2546,10 +2553,13 @@ func _format_editor_report(report: Dictionary) -> String:
 				"severity",
 				"error"
 			)
-			var message: String = GFVariantData.get_option_string(
-				issue,
-				"message",
-				""
+			var message: String = GFEditorText.report(
+				"capability",
+				GFVariantData.get_option_string(
+					issue,
+					"message",
+					""
+				)
 			)
 			var key: String = GFVariantData.get_option_string(
 				issue,
@@ -2573,17 +2583,20 @@ func _format_editor_report(report: Dictionary) -> String:
 			if not key.is_empty() or not path.is_empty():
 				_append_packed_string(
 					lines,
-					"  key=%s path=%s"
+					GFEditorText.text("capability.key_path")
 					% [key, path]
 				)
 
 	_append_packed_string(lines, "")
 	_append_packed_string(
 		lines,
-		"Next action: %s" % GFVariantData.get_option_string(
-			report,
-			"next_action",
-			"No action required."
+		GFEditorText.text("capability.next_action") % GFEditorText.report(
+			"capability",
+			GFVariantData.get_option_string(
+				report,
+				"next_action",
+				GFEditorText.text("capability.no_action_required")
+			)
 		)
 	)
 	return "\n".join(lines)
@@ -2640,7 +2653,7 @@ func _remove_capability_node(target: Node, capability: Node) -> void:
 		_select_and_inspect_node(target)
 		return
 
-	undo_redo.create_action("移除 GF 节点能力")
+	undo_redo.create_action(GFEditorText.text("capability.remove_gf_node_capability"))
 	undo_redo.add_do_method(
 		self,
 		"_remove_child_if_parent",
@@ -2978,7 +2991,10 @@ func _on_recipe_menu_id_pressed(
 		)
 	)
 	var report: Dictionary = _apply_recipe_to_target(target, recipe)
-	_show_editor_report("GF Capability Recipe", report)
+	_show_editor_report(
+		GFEditorText.text("capability.gf_capability_recipe"),
+		report
+	)
 
 
 ## 构建并显示目标节点的能力依赖校验报告。
@@ -2986,7 +3002,7 @@ func _on_recipe_menu_id_pressed(
 ## @api private
 func _on_validate_capabilities_pressed(target: Node) -> void:
 	_show_editor_report(
-		"GF Capability Validation",
+		GFEditorText.text("capability.gf_capability_validation"),
 		_build_editor_capability_report(target)
 	)
 
@@ -3007,7 +3023,7 @@ func _on_capability_active_toggled(active: bool, capability: Node) -> void:
 		_set_editor_capability_active(capability, active)
 		return
 
-	undo_redo.create_action("设置 GF 节点能力启用状态")
+	undo_redo.create_action(GFEditorText.text("capability.change_gf_node_capability_enabled_state"))
 	undo_redo.add_do_method(
 		self,
 		"_set_editor_capability_active",

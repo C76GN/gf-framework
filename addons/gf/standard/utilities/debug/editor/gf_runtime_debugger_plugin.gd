@@ -73,6 +73,12 @@ func _setup_session(session_id: int) -> void:
 	tab.setup_session(session, session_id)
 	_tabs_by_session_id[session_id] = tab
 	session.add_session_tab(tab)
+	var tabs: TabContainer = tab.get_parent() as TabContainer
+	if tabs != null:
+		tabs.set_tab_title(
+			tabs.get_tab_idx_from_control(tab),
+			GFEditorText.text("standard_debug.gf_runtime")
+		)
 	# stopped 只表示远端进程断开；页签由 EditorDebuggerSession 持有并跨运行复用。
 
 

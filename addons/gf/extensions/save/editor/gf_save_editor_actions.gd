@@ -53,8 +53,8 @@ func get_menu_entries() -> Array[Dictionary]:
 	return [
 		{
 			"id": _MENU_ACTION_VALIDATE_SAVE_GRAPH,
-			"label": "校验当前场景 SaveGraph",
-			"section": "诊断",
+			"label": "@gf:save.validate_the_current_scene_s_savegraph",
+			"section": "@gf:editor.common.diagnostics",
 		},
 	]
 
@@ -86,31 +86,51 @@ func cleanup() -> void:
 func _validate_current_scene_save_graph() -> void:
 	var scene_root: Node = EditorInterface.get_edited_scene_root()
 	if scene_root == null:
-		_show_diagnostic_dialog("GF SaveGraph Health", "当前没有正在编辑的场景。")
+		_show_diagnostic_dialog(
+			GFEditorText.text("save.gf_savegraph_health"),
+			GFEditorText.text("save.no_scene_is_open_for_editing")
+		)
 		return
 
 	var scopes: Array[GFSaveScope] = []
 	_collect_save_scopes(scene_root, scopes)
 	if scopes.is_empty():
-		_show_diagnostic_dialog("GF SaveGraph Health", "当前场景未找到 GFSaveScope。")
+		_show_diagnostic_dialog(
+			GFEditorText.text("save.gf_savegraph_health"),
+			GFEditorText.text("save.no_gfsavescope_was_found_in_the_current_scene")
+		)
 		return
 
 	var utility: GFSaveGraphUtility = _make_save_graph_utility()
 	if utility == null:
-		_show_diagnostic_dialog("GF SaveGraph Health", "SaveGraph 工具无法创建。")
+		_show_diagnostic_dialog(
+			GFEditorText.text("save.gf_savegraph_health"),
+			GFEditorText.text("save.could_not_create_the_savegraph_tool")
+		)
 		return
 
 	var lines: PackedStringArray = PackedStringArray()
-	var _append_result_77: Variant = lines.append("Scene: %s" % scene_root.scene_file_path)
-	var _append_result_78: Variant = lines.append("Scope count: %d" % scopes.size())
+	var _append_result_77: Variant = lines.append(GFEditorText.text("save.scene") % scene_root.scene_file_path)
+	var _append_result_78: Variant = lines.append(GFEditorText.text("save.scope_count") % scopes.size())
 	var _append_result_79: Variant = lines.append("")
 	for scope: GFSaveScope in scopes:
 		var report: Dictionary = utility.inspect_scope(scope)
 		var _append_result_82: Variant = lines.append(
 			"[%s] %s"
-			% [String(scope.get_path()), GFVariantData.get_option_string(report, "summary")]
+			% [
+				String(scope.get_path()),
+				GFEditorText.report(
+					"save",
+					GFVariantData.get_option_string(report, "summary")
+				),
+			]
 		)
-		var _append_result_83: Variant = lines.append("Next: %s" % GFVariantData.get_option_string(report, "next_action"))
+		var _append_result_83: Variant = lines.append(
+			GFEditorText.text("save.next") % GFEditorText.report(
+				"save",
+				GFVariantData.get_option_string(report, "next_action")
+			)
+		)
 		for issue_variant: Variant in GFVariantData.get_option_array(report, "issues"):
 			var issue: Dictionary = GFVariantData.as_dictionary(issue_variant)
 			if issue.is_empty():
@@ -121,13 +141,16 @@ func _validate_current_scene_save_graph() -> void:
 					GFVariantData.get_option_string(issue, "severity"),
 					GFVariantData.get_option_string(issue, "kind"),
 					GFVariantData.get_option_string(issue, "path"),
-					GFVariantData.get_option_string(issue, "message"),
+					GFEditorText.report(
+						"save",
+						GFVariantData.get_option_string(issue, "message")
+					),
 				]
 			)
 		var _append_result_94: Variant = lines.append("")
 
 	_show_diagnostic_dialog(
-		"GF SaveGraph Health",
+		GFEditorText.text("save.gf_savegraph_health"),
 		"\n".join(lines)
 	)
 

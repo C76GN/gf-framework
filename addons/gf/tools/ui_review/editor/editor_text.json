@@ -1,0 +1,232 @@
+{
+  "ui_review.actual_size": {
+    "en": "Actual size (1:1)",
+    "zh_CN": "原始大小（1:1）"
+  },
+  "ui_review.canceled": {
+    "en": "Canceled",
+    "zh_CN": "已取消",
+    "source": "已取消"
+  },
+  "ui_review.capture_canceled_or_timed_out_after_90_seconds": {
+    "en": "Capture canceled or timed out after 90 seconds",
+    "zh_CN": "采样已取消或超过 90 秒",
+    "source": "采样已取消或超过 90 秒"
+  },
+  "ui_review.capture_time_seconds": {
+    "en": "Capture time (seconds)",
+    "zh_CN": "采样时刻（秒）"
+  },
+  "ui_review.captured_combinations": {
+    "en": "Captured %d/%d combinations. %s  %s",
+    "zh_CN": "%d/%d 组已采集。%s  %s"
+  },
+  "ui_review.capturing_combinations": {
+    "en": "Capturing %d combinations",
+    "zh_CN": "正在采集 %d 个组合"
+  },
+  "ui_review.choose_a_saved_scene_each_combination_runs_in": {
+    "en": "Choose a saved scene. Each combination runs in a separate game process.",
+    "zh_CN": "选择已保存的场景。每组条件在独立游戏进程中采样。"
+  },
+  "ui_review.could_not_create_an_isolated_directory_for_this": {
+    "en": "Could not create an isolated directory for this combination",
+    "zh_CN": "无法创建当前组合的隔离目录",
+    "source": "无法创建当前组合的隔离目录"
+  },
+  "ui_review.could_not_create_the_comparison_directory": {
+    "en": "Could not create the comparison directory",
+    "zh_CN": "无法创建对照目录"
+  },
+  "ui_review.could_not_create_the_isolated_project_file": {
+    "en": "Could not create the isolated project file",
+    "zh_CN": "无法创建隔离项目描述"
+  },
+  "ui_review.could_not_instantiate_the_sample": {
+    "en": "Could not instantiate the sample",
+    "zh_CN": "无法创建样例",
+    "source": "无法创建样例"
+  },
+  "ui_review.could_not_load_the_sample": {
+    "en": "Could not load the sample %s",
+    "zh_CN": "无法载入样例 %s",
+    "source": "无法载入样例 %s"
+  },
+  "ui_review.could_not_open_the_capture_configuration_for_writing": {
+    "en": "Could not open the capture configuration for writing",
+    "zh_CN": "无法写入采样配置"
+  },
+  "ui_review.could_not_read_comparison_result": {
+    "en": "Could not read comparison result ",
+    "zh_CN": "无法读取对照结果 "
+  },
+  "ui_review.could_not_save": {
+    "en": "Could not save %s",
+    "zh_CN": "无法保存 %s",
+    "source": "无法保存 %s"
+  },
+  "ui_review.could_not_start_the_game_process": {
+    "en": "Could not start the game process",
+    "zh_CN": "游戏进程启动失败",
+    "source": "游戏进程启动失败"
+  },
+  "ui_review.could_not_start_the_isolated_capture_process": {
+    "en": "Could not start the isolated capture process",
+    "zh_CN": "无法启动隔离采样进程"
+  },
+  "ui_review.could_not_write_the_capture_configuration": {
+    "en": "Could not write the capture configuration",
+    "zh_CN": "写入采样配置失败"
+  },
+  "ui_review.could_not_write_the_isolated_project_file": {
+    "en": "Could not write the isolated project file",
+    "zh_CN": "写入隔离项目描述失败"
+  },
+  "ui_review.dock.compare.label": {
+    "en": "GF Scene UI Comparison",
+    "zh_CN": "GF 真实页面对照"
+  },
+  "ui_review.dock.compare.short_label": {
+    "en": "UI comparison",
+    "zh_CN": "页面对照"
+  },
+  "ui_review.language": {
+    "en": "Language",
+    "zh_CN": "语言"
+  },
+  "ui_review.live_preview_ended": {
+    "en": "Live preview ended.",
+    "zh_CN": "实播已结束。"
+  },
+  "ui_review.live_preview_ended_before_the_scene_was_ready": {
+    "en": "Live preview ended before the scene was ready",
+    "zh_CN": "实播在场景就绪前结束",
+    "source": "实播在场景就绪前结束"
+  },
+  "ui_review.open_folder": {
+    "en": "Open results folder",
+    "zh_CN": "打开结果目录"
+  },
+  "ui_review.open_original": {
+    "en": "Open original · %s",
+    "zh_CN": "查看原图 · %s"
+  },
+  "ui_review.preview_selected_scene_live": {
+    "en": "Preview selected scene live",
+    "zh_CN": "实播所选场景"
+  },
+  "ui_review.project_scene_with_sample_state": {
+    "en": "Project scene with sample state",
+    "zh_CN": "含项目样例状态的真实场景"
+  },
+  "ui_review.run_comparison": {
+    "en": "Run comparison",
+    "zh_CN": "运行对照"
+  },
+  "ui_review.sample_state": {
+    "en": "Sample state",
+    "zh_CN": "样例状态"
+  },
+  "ui_review.save_compare": {
+    "en": "Save scene and continue",
+    "zh_CN": "保存此场景并继续"
+  },
+  "ui_review.save_failed": {
+    "en": "Could not save the selected scene: %s",
+    "zh_CN": "无法保存所选场景：%s"
+  },
+  "ui_review.save_prompt": {
+    "en": "This scene has unsaved changes. Save it before sampling?\n%s",
+    "zh_CN": "此场景有未保存的修改。保存后再采样？\n%s"
+  },
+  "ui_review.scene_ui_comparison_opened": {
+    "en": "Scene UI comparison opened",
+    "zh_CN": "已打开真实页面对照"
+  },
+  "ui_review.select_a_saved_scene_and_check_the_window": {
+    "en": "Select a saved scene and check the window size, language, and scale",
+    "zh_CN": "请选择已保存的场景并检查尺寸、语言和缩放"
+  },
+  "ui_review.solid": {
+    "en": "All thumbnails contain only a solid color. Check the sample state.",
+    "zh_CN": "所有缩略图均为纯色，可检查样例状态。"
+  },
+  "ui_review.stop_capture": {
+    "en": "Stop capture",
+    "zh_CN": "停止采样"
+  },
+  "ui_review.task.compare.description": {
+    "en": "Capture the same project scene at different window sizes, languages, and scales.",
+    "zh_CN": "用多种窗口、语言和缩放采样同一项目场景。"
+  },
+  "ui_review.task.compare.group": {
+    "en": "Start creating",
+    "zh_CN": "开始制作"
+  },
+  "ui_review.task.compare.keyword_1": {
+    "en": "Page",
+    "zh_CN": "页面"
+  },
+  "ui_review.task.compare.keyword_2": {
+    "en": "Layout",
+    "zh_CN": "布局"
+  },
+  "ui_review.task.compare.keyword_3": {
+    "en": "Compare",
+    "zh_CN": "对照"
+  },
+  "ui_review.task.compare.keyword_4": {
+    "en": "Screenshot",
+    "zh_CN": "截图"
+  },
+  "ui_review.task.compare.title": {
+    "en": "Compare scene UIs",
+    "zh_CN": "真实页面对照"
+  },
+  "ui_review.the_comparison_process_exited_early_see_the_logs": {
+    "en": "The comparison process exited early. See the logs in ",
+    "zh_CN": "对照进程提前退出。日志位于 "
+  },
+  "ui_review.the_current_graphics_backend_produced_no_frame": {
+    "en": "The current graphics backend produced no frame",
+    "zh_CN": "当前图形后端没有输出画面",
+    "source": "当前图形后端没有输出画面"
+  },
+  "ui_review.the_game_language_differs_from_the_requested_capture": {
+    "en": "The game language differs from the requested capture language",
+    "zh_CN": "实际游戏语言与要求的采样语言不同",
+    "source": "实际游戏语言与要求的采样语言不同"
+  },
+  "ui_review.the_game_reported_an_error_see": {
+    "en": "The game reported an error. See %s",
+    "zh_CN": "游戏运行报错，见 %s",
+    "source": "游戏运行报错，见 %s"
+  },
+  "ui_review.the_game_window_size_differs_from_the_requested": {
+    "en": "The game window size differs from the requested capture size",
+    "zh_CN": "游戏窗口与要求的采样尺寸不同",
+    "source": "游戏窗口与要求的采样尺寸不同"
+  },
+  "ui_review.the_run_directory_is_not_isolated": {
+    "en": "The run directory is not isolated: %s",
+    "zh_CN": "运行目录未隔离：%s",
+    "source": "运行目录未隔离：%s"
+  },
+  "ui_review.the_run_produced_no_screenshot": {
+    "en": "The run produced no screenshot",
+    "zh_CN": "运行无截图",
+    "source": "运行无截图"
+  },
+  "ui_review.ui_comparison_is_not_ready": {
+    "en": "UI comparison is not ready",
+    "zh_CN": "页面对照未就绪"
+  },
+  "ui_review.ui_scale": {
+    "en": "UI scale (%)",
+    "zh_CN": "UI 缩放（%）"
+  },
+  "ui_review.window_size": {
+    "en": "Window size",
+    "zh_CN": "窗口尺寸"
+  }
+}

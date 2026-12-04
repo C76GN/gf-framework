@@ -216,6 +216,7 @@ var _preview_receipt: Dictionary = {}
 ## [br]
 ## @api private
 func _init() -> void:
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	name = "ConfigWorkbench"
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -372,20 +373,20 @@ func _build_ui() -> void:
 	var _button_newprofile: Button = _button(
 		toolbar,
 		"NewProfile",
-		"新建任务",
+		GFEditorText.text("config_pipeline.new_task"),
 		func() -> void:
 			_request_replace(_show_new_dialog)
 	)
 	var _button_openprofile: Button = _button(
 		toolbar,
 		"OpenProfile",
-		"打开 Profile",
+		GFEditorText.text("config_pipeline.open_profile"),
 		func() -> void:
 			_request_replace(
 				func() -> void:
 					_choose_file(
 						FileDialog.FILE_MODE_OPEN_FILE,
-						"*.tres ; Profile",
+						"*.tres ; " + GFEditorText.text("config_pipeline.file.profile"),
 						_load_profile
 					)
 			)
@@ -393,13 +394,13 @@ func _build_ui() -> void:
 	_save_button = _button(
 		toolbar,
 		"SaveProfile",
-		"保存",
+		GFEditorText.text("editor.common.save"),
 		_save_profile
 	)
 	var _button_reloadprofile: Button = _button(
 		toolbar,
 		"ReloadProfile",
-		"放弃并重载",
+		GFEditorText.text("config_pipeline.discard_and_reload"),
 		func() -> void:
 			var path: String = GFVariantData.get_option_string(
 				_session.get_state(),
@@ -414,14 +415,14 @@ func _build_ui() -> void:
 	var _button_createsample: Button = _button(
 		toolbar,
 		"CreateSample",
-		"创建可运行示例",
+		GFEditorText.text("config_pipeline.create_runnable_example"),
 		func() -> void:
 			_request_replace(_show_sample_dialog)
 	)
 	var _button_recoverdraft: Button = _button(
 		toolbar,
 		"RecoverDraft",
-		"恢复卸载前草稿",
+		GFEditorText.text("config_pipeline.restore_draft_from_before_unload"),
 		func() -> void:
 			_request_replace(
 				func() -> void:
@@ -431,19 +432,19 @@ func _build_ui() -> void:
 	var _button_setprojectdefault: Button = _button(
 		toolbar,
 		"SetProjectDefault",
-		"设为项目默认",
+		GFEditorText.text("config_pipeline.set_as_project_default"),
 		_set_default
 	)
 	var _button_reapplypreset: Button = _button(
 		toolbar,
 		"ReapplyPreset",
-		"比较 / 重新应用预设",
+		GFEditorText.text("config_pipeline.compare_reapply_preset"),
 		_show_preset_dialog
 	)
 	var _button_close: Button = _button(
 		toolbar,
 		"CloseTask",
-		"关闭任务",
+		GFEditorText.text("config_pipeline.close_task"),
 		func() -> void:
 			_request_replace(
 				func() -> void:
@@ -452,7 +453,7 @@ func _build_ui() -> void:
 			)
 	)
 	var introduction: Label = Label.new()
-	introduction.text = "从创建可运行示例开始，或新建任务 → 保存 Profile → 校验/导出。工作台执行最多 4,000 单元格；大表可复制 CLI 调整预算。"
+	introduction.text = GFEditorText.text("config_pipeline.create_a_runnable_example_or_create_a_task")
 	introduction.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(introduction)
 	_status = Label.new()
@@ -462,31 +463,34 @@ func _build_ui() -> void:
 	var tabs: TabContainer = TabContainer.new()
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(tabs)
-	var sources_page: VBoxContainer = _page(tabs, "来源与预览")
+	var sources_page: VBoxContainer = _page(
+		tabs,
+		GFEditorText.text("config_pipeline.sources_and_preview")
+	)
 	var source_toolbar: HBoxContainer = HBoxContainer.new()
 	sources_page.add_child(source_toolbar)
 	var _button_addsource: Button = _button(
 		source_toolbar,
 		"AddSource",
-		"添加来源",
+		GFEditorText.text("config_pipeline.add_source"),
 		_add_source
 	)
 	var _button_removesource: Button = _button(
 		source_toolbar,
 		"RemoveSource",
-		"删除来源",
+		GFEditorText.text("config_pipeline.remove_source"),
 		_remove_source
 	)
 	var _button_previewsource: Button = _button(
 		source_toolbar,
 		"PreviewSource",
-		"读取预览",
+		GFEditorText.text("config_pipeline.read_preview"),
 		_start_preview
 	)
 	_cancel_button = _button(
 		source_toolbar,
 		"CancelPreview",
-		"取消预览（阶段边界）",
+		GFEditorText.text("config_pipeline.cancel_preview_after_current_stage"),
 		_cancel_preview
 	)
 	_cancel_button.disabled = true
@@ -504,7 +508,7 @@ func _build_ui() -> void:
 	_preview_status = Label.new()
 	_preview_status.name = "PreviewStatus"
 	_preview_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_preview_status.text = "预览为原始解析值，最多显示 100 行；校验/导出使用完整数据。XLSX 不计算公式，可能读取已有缓存值。"
+	_preview_status.text = GFEditorText.text("config_pipeline.the_preview_shows_up_to_100_rows_of")
 	sources_page.add_child(_preview_status)
 	_preview = Tree.new()
 	_preview.name = "DataPreview"
@@ -513,11 +517,14 @@ func _build_ui() -> void:
 	_preview.custom_minimum_size.y = 180
 	_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sources_page.add_child(_preview)
-	var schema_page: VBoxContainer = _page(tabs, "Schema 与引用")
+	var schema_page: VBoxContainer = _page(
+		tabs,
+		GFEditorText.text("config_pipeline.schema_and_references")
+	)
 	var _button_copyinferredschema: Button = _button(
 		schema_page,
 		"CopyInferredSchema",
-		"从最近成功校验复制 Schema",
+		GFEditorText.text("config_pipeline.copy_schema_from_last_successful_validation"),
 		_copy_schema
 	)
 	_schema_form = _SCHEMA_FORM_SCRIPT.new()
@@ -527,16 +534,31 @@ func _build_ui() -> void:
 			if _accept_callback(_schema_form, ui_generation):
 				_changed()
 	)
-	_profile_form = _page(tabs, "产物与高级选项")
-	var result_page: VBoxContainer = _page(tabs, "问题与产物")
+	_profile_form = _page(
+		tabs,
+		GFEditorText.text("config_pipeline.outputs_and_advanced_options")
+	)
+	var result_page: VBoxContainer = _page(
+		tabs,
+		GFEditorText.text("config_pipeline.issues_and_outputs")
+	)
 	_issues = Tree.new()
 	_issues.name = "Issues"
 	_issues.hide_root = true
 	_issues.columns = 3
 	_issues.column_titles_visible = true
-	_issues.set_column_title(0, "级别 / 标识")
-	_issues.set_column_title(1, "来源 / 字段")
-	_issues.set_column_title(2, "说明")
+	_issues.set_column_title(
+		0,
+		GFEditorText.text("config_pipeline.severity_id")
+	)
+	_issues.set_column_title(
+		1,
+		GFEditorText.text("config_pipeline.source_field")
+	)
+	_issues.set_column_title(
+		2,
+		GFEditorText.text("config_pipeline.description")
+	)
 	_issues.custom_minimum_size.y = 160
 	result_page.add_child(_issues)
 	var _issue_connection: int = _issues.item_activated.connect(
@@ -556,7 +578,7 @@ func _build_ui() -> void:
 	var _button_recovertransaction: Button = _button(
 		result_page,
 		"RecoverTransaction",
-		"重试报告要求的恢复动作",
+		GFEditorText.text("config_pipeline.retry_the_recovery_action_from_the_report"),
 		func() -> void:
 			_report.text = JSON.stringify(
 				_session.recover(),
@@ -574,17 +596,17 @@ func _build_ui() -> void:
 	add_child(run_row)
 	_consumer_select = OptionButton.new()
 	_consumer_select.name = "ConsumerTarget"
-	_consumer_select.tooltip_text = "选择本次消费目标；字段授权由 Profile 中的目标声明决定。"
+	_consumer_select.tooltip_text = GFEditorText.text("config_pipeline.choose_the_consumer_for_this_run_its_profile")
 	run_row.add_child(_consumer_select)
 	_baseline_profile = LineEdit.new()
 	_baseline_profile.name = "BaselineProfile"
-	_baseline_profile.placeholder_text = "差异基线 Profile（res:// 或 user://）"
+	_baseline_profile.placeholder_text = GFEditorText.text("config_pipeline.baseline_profile_for_comparison_res_or_user")
 	_baseline_profile.custom_minimum_size.x = 300
 	run_row.add_child(_baseline_profile)
 	for entry: Array in [
-		["strict", "严格结果"],
-		["changed_only", "仅变化"],
-		["write_manifest", "写 manifest"],
+		["strict", GFEditorText.text("config_pipeline.strict_results")],
+		["changed_only", GFEditorText.text("config_pipeline.changes_only")],
+		["write_manifest", GFEditorText.text("config_pipeline.write_manifest")],
 	]:
 		var checkbox: CheckBox = CheckBox.new()
 		checkbox.name = GFVariantData.to_text(entry[0]).to_pascal_case()
@@ -593,7 +615,7 @@ func _build_ui() -> void:
 		_checks[entry[0]] = checkbox
 		run_row.add_child(checkbox)
 	var execution_note: Label = Label.new()
-	execution_note.text = "本次执行选项不保存到 Profile；严格模式可能在文件写出后报告失败。"
+	execution_note.text = GFEditorText.text("config_pipeline.run_options_are_not_saved_to_the_profile")
 	add_child(execution_note)
 	var actions: HFlowContainer = HFlowContainer.new()
 	add_child(actions)
@@ -605,7 +627,7 @@ func _build_ui() -> void:
 		_button(
 			actions,
 			"Diff",
-			"比较作者变化",
+			GFEditorText.text("config_pipeline.compare_authoring_changes"),
 			compare
 		)
 	)
@@ -613,7 +635,7 @@ func _build_ui() -> void:
 		_button(
 			actions,
 			"RegisterIDs",
-			"登记 ID 并导出",
+			GFEditorText.text("config_pipeline.register_ids_and_export"),
 			register_ids
 		)
 	)
@@ -621,7 +643,7 @@ func _build_ui() -> void:
 		_button(
 			actions,
 			"Validate",
-			"校验",
+			GFEditorText.text("config_pipeline.validate"),
 			func() -> void:
 				_request_run("build", false),
 		)
@@ -630,7 +652,7 @@ func _build_ui() -> void:
 		_button(
 			actions,
 			"InspectSchema",
-			"查看生效结构",
+			GFEditorText.text("config_pipeline.view_effective_structure"),
 			func() -> void:
 				_request_run("inspect", false),
 		)
@@ -639,7 +661,7 @@ func _build_ui() -> void:
 		_button(
 			actions,
 			"DryRun",
-			"预览导出",
+			GFEditorText.text("config_pipeline.preview_export"),
 			func() -> void:
 				_request_run("export", true),
 		)
@@ -648,7 +670,7 @@ func _build_ui() -> void:
 		_button(
 			actions,
 			"Export",
-			"导出",
+			GFEditorText.text("config_pipeline.export"),
 			func() -> void:
 				_request_run("export", false),
 		)
@@ -656,21 +678,21 @@ func _build_ui() -> void:
 	var _button_copycli: Button = _button(
 		actions,
 		"CopyCli",
-		"复制等价 CLI",
+		GFEditorText.text("config_pipeline.copy_equivalent_cli_command"),
 		_copy_cli
 	)
 	var _button_readexample: Button = _button(
 		actions,
 		"ReadExample",
-		"读取示例",
+		GFEditorText.text("config_pipeline.usage_example"),
 		_show_read_example
 	)
 	_discard_dialog = ConfirmationDialog.new()
-	_discard_dialog.title = "未保存的 Profile 草稿"
-	_discard_dialog.dialog_text = "保存或放弃当前草稿后继续；取消会保留草稿。"
-	_discard_dialog.ok_button_text = "放弃并继续"
+	_discard_dialog.title = GFEditorText.text("config_pipeline.unsaved_profile_draft")
+	_discard_dialog.dialog_text = GFEditorText.text("config_pipeline.save_or_discard_this_draft_to_continue_cancel")
+	_discard_dialog.ok_button_text = GFEditorText.text("config_pipeline.discard_and_continue")
 	var _save_custom: Button = _discard_dialog.add_button(
-		"保存并继续",
+		GFEditorText.text("config_pipeline.save_and_continue"),
 		false,
 		"save"
 	)
@@ -724,8 +746,12 @@ func _build_ui() -> void:
 ## @api private
 func _page(tabs: TabContainer, title: String) -> VBoxContainer:
 	var scroll: ScrollContainer = ScrollContainer.new()
-	scroll.name = title
+	scroll.name = "Page%d" % tabs.get_child_count()
 	tabs.add_child(scroll)
+	tabs.set_tab_title(
+		scroll.get_index(),
+		title
+	)
 	var content: VBoxContainer = VBoxContainer.new()
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(content)
@@ -784,7 +810,7 @@ func _request_replace(action: Callable) -> void:
 			"recovery_required"
 		)
 	):
-		_status.text = "请等待当前操作或完成文件恢复。"
+		_status.text = GFEditorText.text("config_pipeline.wait_for_the_current_operation_or_complete_file")
 		return
 	if GFVariantData.get_option_bool(
 		_session.get_state(),
@@ -802,22 +828,22 @@ func _request_replace(action: Callable) -> void:
 func _show_new_dialog() -> void:
 	var generation: int = _context_generation
 	var dialog: ConfirmationDialog = ConfirmationDialog.new()
-	dialog.title = "新建导表任务"
+	dialog.title = GFEditorText.text("config_pipeline.new_table_import_task")
 	var form: VBoxContainer = VBoxContainer.new()
 	dialog.add_child(form)
 	var source: LineEdit = _line(
 		form,
-		"来源文件",
+		GFEditorText.text("config_pipeline.source_file"),
 		"res://data/config/items.csv"
 	)
 	var database: LineEdit = _line(
 		form,
-		"数据库名",
+		GFEditorText.text("config_pipeline.database_name"),
 		"main"
 	)
 	var output: LineEdit = _line(
 		form,
-		"输出目录",
+		GFEditorText.text("config_pipeline.output_directory"),
 		"res://generated"
 	)
 	add_child(dialog)
@@ -844,12 +870,12 @@ func _show_new_dialog() -> void:
 func _show_sample_dialog() -> void:
 	var generation: int = _context_generation
 	var dialog: ConfirmationDialog = ConfirmationDialog.new()
-	dialog.title = "创建样例（已有文件不会覆盖）"
+	dialog.title = GFEditorText.text("config_pipeline.create_example_existing_files_are_preserved")
 	var form: VBoxContainer = VBoxContainer.new()
 	dialog.add_child(form)
 	var root: LineEdit = _line(
 		form,
-		"样例根目录",
+		GFEditorText.text("config_pipeline.example_root_directory"),
 		"res://"
 	)
 	add_child(dialog)
@@ -862,7 +888,7 @@ func _show_sample_dialog() -> void:
 			_report.text = JSON.stringify(result, "\t")
 			if GFVariantData.get_option_bool(result, "ok"):
 				_load_profile(GFVariantData.get_option_string(result, "profile_path"))
-				_status.text = "样例已创建。点击导出，再运行：" + GFVariantData.get_option_string(result, "scene_path")
+				_status.text = GFEditorText.text("config_pipeline.example_created_click_export_then_run") + GFVariantData.get_option_string(result, "scene_path")
 			dialog.queue_free()
 	)
 	var _cancel_connection: int = dialog.canceled.connect(dialog.queue_free)
@@ -919,7 +945,7 @@ func _save_profile() -> void:
 		_file_dialog.current_path = "res://config/build/main.tres"
 		_choose_file(
 			FileDialog.FILE_MODE_SAVE_FILE,
-			"*.tres ; Profile",
+			"*.tres ; " + GFEditorText.text("config_pipeline.file.profile"),
 			_save_to
 		)
 	else:
@@ -953,7 +979,7 @@ func _refresh_profile() -> void:
 	_preview.clear()
 	var profile: GFConfigPipelineProfile = _session.get_profile()
 	_consumer_select.clear()
-	_consumer_select.add_item("Profile 默认目标")
+	_consumer_select.add_item(GFEditorText.text("config_pipeline.profile_default_target"))
 	_consumer_select.set_item_metadata(0, "")
 	if profile == null:
 		_refresh_status()
@@ -968,7 +994,7 @@ func _refresh_profile() -> void:
 	for source: GFConfigPipelineTableSource in profile.sources:
 		var _source_index: int = _sources.add_item(
 			"%s · %s"
-			% [source.get_table_key(), source.source_path] if source != null else "Invalid source"
+			% [source.get_table_key(), source.source_path] if source != null else GFEditorText.text("config_pipeline.invalid_source")
 		)
 	for property_name: String in [
 		"profile_id",
@@ -1010,7 +1036,7 @@ func _select_source(index: int) -> void:
 	var generation: int = _context_generation
 	_cancel_preview()
 	_preview.clear()
-	_preview_status.text = "当前来源尚未预览。XLSX 不计算公式，可能读取已有缓存值。"
+	_preview_status.text = GFEditorText.text("config_pipeline.no_preview_for_this_source_yet_xlsx_formulas")
 	_selected_source = index
 	_clear(_source_form)
 	var source: GFConfigPipelineTableSource = _current_source()
@@ -1029,7 +1055,7 @@ func _select_source(index: int) -> void:
 		)
 	var sheet: LineEdit = _line(
 		_source_form,
-		"XLSX Sheet 名（空表示 sheet_index，默认首表）",
+		GFEditorText.text("config_pipeline.xlsx_sheet_name_leave_empty_to_use_sheet"),
 		GFVariantData.get_option_string(source.parse_options, "sheet_name")
 	)
 	var _sheet_connection: int = sheet.text_changed.connect(
@@ -1043,7 +1069,7 @@ func _select_source(index: int) -> void:
 	header.name = "HeaderRow"
 	header.min_value = 1
 	header.max_value = 100000
-	header.prefix = "物理表头行 "
+	header.prefix = GFEditorText.text("config_pipeline.header_row_in_the_source_file")
 	header.value = GFVariantData.get_option_int(
 		source.parse_options,
 		"header_row",
@@ -1081,13 +1107,13 @@ func _select_source(index: int) -> void:
 			if resource != null:
 				if not (resource is GFConfigTableSchema):
 					picker.edited_resource = source.schema
-					_status.text = "请选择 GFConfigTableSchema；已保留原草稿。"
+					_status.text = GFEditorText.text("config_pipeline.select_a_gfconfigtableschema_your_draft_has_been_kept")
 					return
 				var selected_schema: GFConfigTableSchema = resource
 				copied_schema = selected_schema.duplicate_schema()
 				if copied_schema == null:
 					picker.edited_resource = source.schema
-					_status.text = "无法复制 Schema：类型图存在循环或超出复制预算；已保留原草稿。"
+					_status.text = GFEditorText.text("config_pipeline.could_not_copy_the_schema_the_type_graph")
 					return
 			source.schema = copied_schema
 			picker.edited_resource = copied_schema
@@ -1122,11 +1148,13 @@ func _bind_property(
 				resource.get(property_name)
 			)
 			if property_name == "stable_id_scope_tables":
-				field.set_label("ID 对账表范围")
-				field.tooltip_text = "空数组按整簿对账，未绑定的历史表会退役。填写表名数组时必须与 stable_id_bindings 完全一致，范围外表保持不变；范围内整表退役需绑定一张有 schema 的空作者表。"
+				field.set_label(GFEditorText.text("config_pipeline.id_reconciliation_scope"))
+				field.tooltip_text = GFEditorText.text("config_pipeline.an_empty_array_reconciles_the_entire_workbook_and")
 			elif property_name == "stable_id_restorations":
-				field.set_label("ID 原身份恢复")
-				field.tooltip_text = "按表名、原符号填写原 ID 的规范十进制字符串，例如 {\"items\":{\"potion\":\"1\"}}。作者表 ID 仍为整数。预览显示 restore，只有“登记 ID 并导出”才提交；不允许改号或其他身份复用。"
+				field.set_label(GFEditorText.text("config_pipeline.restore_original_ids"))
+				field.tooltip_text = GFEditorText.text("config_pipeline.for_each_table_and_original_symbol_enter_the")
+			else:
+				field.set_label(GFEditorText.text("config_pipeline.profile." + property_name))
 			var _connection: int = field.value_changed.connect(
 				func(value: Variant) -> void:
 					if not _accept_callback(field, generation):
@@ -1145,7 +1173,7 @@ func _changed() -> void:
 		return
 	_session.mark_changed()
 	_cancel_preview()
-	_preview_status.text = "预览已过期；重新读取或校验以查看当前值。"
+	_preview_status.text = GFEditorText.text("config_pipeline.preview_out_of_date_read_or_validate_again")
 	_refresh_status()
 
 
@@ -1172,7 +1200,7 @@ func _add_source() -> void:
 		return
 	_choose_file(
 		FileDialog.FILE_MODE_OPEN_FILE,
-		"*.csv,*.json,*.xlsx,*.cfg ; Config source",
+		"*.csv,*.json,*.xlsx,*.cfg ; " + GFEditorText.text("config_pipeline.file.source"),
 		func(path: String) -> void:
 			var source: GFConfigPipelineTableSource = _PRESET_SCRIPT.make_profile(path).sources[0]
 			profile.sources.append(source)
@@ -1213,7 +1241,10 @@ func _start_preview() -> void:
 		return
 	var admission: Dictionary = _session.get_admission_report()
 	if not GFVariantData.get_option_bool(admission, "success"):
-		_preview_status.text = GFVariantData.get_option_string(admission, "error")
+		_preview_status.text = GFEditorText.report(
+			"config_pipeline",
+			GFVariantData.get_option_string(admission, "error")
+		)
 		return
 	var effective_parse: Dictionary = source.parse_options.duplicate(true)
 	var _merged: Dictionary = GFVariantData.merge_dictionary(
@@ -1225,7 +1256,7 @@ func _start_preview() -> void:
 	)
 	# 只传 JSON 纯值。禁止共享 Resource/Callable 进入解析 worker。
 	if not _is_pure_value(effective_parse, 0):
-		_preview_status.text = "预览仅接受纯值解析选项；请使用 CLI 处理自定义对象。"
+		_preview_status.text = GFEditorText.text("config_pipeline.the_preview_accepts_plain_data_parser_options_only")
 		return
 	_generation += 1
 	_task = _TASK_SCRIPT.new()
@@ -1245,7 +1276,7 @@ func _start_preview() -> void:
 		_preview_status.text = error_string(start_error)
 		return
 	_cancel_button.disabled = false
-	_preview_status.text = "正在后台读取与解析；取消在阶段边界生效。"
+	_preview_status.text = GFEditorText.text("config_pipeline.reading_and_parsing_in_the_background_cancellation_takes")
 	_refresh_status()
 
 
@@ -1272,11 +1303,14 @@ func _show_preview(result: Dictionary) -> void:
 	_preview.clear()
 	_preview_receipt.clear()
 	if not GFVariantData.get_option_bool(result, "success"):
-		_preview_status.text = GFVariantData.get_option_string(result, "error")
+		_preview_status.text = GFEditorText.report(
+			"config_pipeline",
+			GFVariantData.get_option_string(result, "error")
+		)
 		return
 	var receipt: Dictionary = GFVariantData.get_option_dictionary(result, "source_receipt")
 	if not _receipt_matches_disk(receipt):
-		_preview_status.text = "来源在后台读取后已变化；预览已过期，请重新读取。"
+		_preview_status.text = GFEditorText.text("config_pipeline.the_source_changed_after_the_background_read_read")
 		return
 	_preview_receipt = receipt.duplicate(true)
 	var records: Array = GFVariantData.get_option_array(result, "data")
@@ -1318,13 +1352,13 @@ func _show_preview(result: Dictionary) -> void:
 				).left(240)
 			)
 	_preview_status.text = (
-		"共 %d 行；显示前 100 行 / 32 列。Sheet: %s；读取 %.1f ms，解析 %.1f ms。"
+		GFEditorText.text("config_pipeline.rows_total_showing_the_first_100_rows_and")
 		% [
 			GFVariantData.get_option_int(result, "record_count"),
 			GFVariantData.get_option_string(
 				result,
 				"sheet_name",
-				"不适用"
+				GFEditorText.text("config_pipeline.not_applicable")
 			),
 			GFVariantData.get_option_float(result, "read_msec"),
 			GFVariantData.get_option_float(result, "layout_msec"),
@@ -1338,7 +1372,7 @@ func _show_preview(result: Dictionary) -> void:
 func _refresh_preview_freshness() -> void:
 	if not _preview_receipt.is_empty() and not _receipt_matches_disk(_preview_receipt):
 		_preview_receipt.clear()
-		_preview_status.text = "来源已变化；当前显示的预览已过期，请重新读取。"
+		_preview_status.text = GFEditorText.text("config_pipeline.the_source_has_changed_read_it_again_to")
 
 
 ## 有界读取收据指向的当前文件并比较长度与 SHA-256；这是当次内容复核，不锁住后续文件写入。
@@ -1429,7 +1463,7 @@ func _request_run(operation: String, dry_run: bool) -> void:
 	var state: Dictionary = _session.get_state()
 	var requires_save: bool = (GFVariantData.get_option_bool(state, "dirty") or GFVariantData.get_option_string(state, "profile_path").is_empty())
 	if operation in ["inspect", "diff"] and requires_save:
-		_report.text = "查看生效结构只读取已保存的 Profile。请先显式保存当前草稿，再重试。"
+		_report.text = GFEditorText.text("config_pipeline.the_effective_structure_is_read_from_the_saved")
 		return
 	_last_operation = operation
 	_last_options = { "dry_run": dry_run }
@@ -1469,7 +1503,7 @@ func _run_saved() -> void:
 		var effective_parse: Dictionary = source.parse_options.duplicate(true)
 		var _merged: Dictionary = GFVariantData.merge_dictionary(effective_parse, common_parse)
 		if not _is_pure_value(effective_parse, 0):
-			_report.text = "工作台只预检纯值解析选项；自定义对象选项请使用等价 CLI。"
+			_report.text = GFEditorText.text("config_pipeline.the_workbench_preflight_supports_plain_data_parser_options")
 			return
 		sources.append(
 			{
@@ -1493,7 +1527,7 @@ func _run_saved() -> void:
 	_preparing_run = true
 	_busy = true
 	_cancel_button.disabled = false
-	_preview_status.text = "后台预检输入与 4,000 单元格执行预算；可在阶段边界取消。"
+	_preview_status.text = GFEditorText.text("config_pipeline.checking_input_and_the_4_000_cell_limit")
 	_refresh_status()
 
 
@@ -1510,7 +1544,7 @@ func _finish_run_preflight(preflight: Dictionary) -> void:
 	for path: String in receipts:
 		var receipt: Dictionary = GFVariantData.as_dictionary(receipts[path])
 		if not _receipt_matches_disk(receipt):
-			_report.text = "来源在预检后发生变化；请重新执行。"
+			_report.text = GFEditorText.text("config_pipeline.the_source_changed_after_preflight_run_the_operation")
 			return
 	_execute_saved()
 
@@ -1530,6 +1564,25 @@ func _execute_saved() -> void:
 	_refresh_status()
 
 
+## 结构校验问题由框架生成；规则问题按此次实际执行的脚本识别，兼容缺少来源的历史记录。
+## [br]
+## @api private
+func _has_framework_message(issue: Dictionary) -> bool:
+	if not issue.has("rule_source"):
+		return not issue.has("rule_id")
+	var script_path: String = GFVariantData.get_option_string(issue, "rule_source")
+	return script_path in [
+		"res://addons/gf/standard/utilities/config/validation/gf_config_validation_rule.gd",
+		"res://addons/gf/standard/utilities/config/validation/gf_config_range_validation_rule.gd",
+		"res://addons/gf/standard/utilities/config/validation/gf_config_regex_validation_rule.gd",
+		"res://addons/gf/standard/utilities/config/validation/gf_config_set_validation_rule.gd",
+		"res://addons/gf/standard/utilities/config/validation/gf_config_size_validation_rule.gd",
+		"res://addons/gf/standard/utilities/config/validation/gf_config_not_default_validation_rule.gd",
+		"res://addons/gf/standard/utilities/config/validation/gf_config_localization_key_validation_rule.gd",
+		"res://addons/gf/standard/utilities/config/validation/gf_config_resource_path_validation_rule.gd",
+	]
+
+
 ## 展示原报告的问题位置与产物状态；严格失败区分只读检查、未写产物与实际写出文件。
 ## [br]
 ## @api private
@@ -1546,7 +1599,13 @@ func _show_result(result: Dictionary) -> void:
 		item.set_text(
 			0,
 			"%s / %s"
-			% [GFVariantData.get_option_string(issue, "severity"), GFVariantData.get_option_string(issue, "kind"),]
+			% [
+				GFEditorText.report(
+					"editor",
+					GFVariantData.get_option_string(issue, "severity")
+				),
+				GFVariantData.get_option_string(issue, "kind"),
+			]
 		)
 		item.set_text(
 			1,
@@ -1558,10 +1617,10 @@ func _show_result(result: Dictionary) -> void:
 				str(issue.get("field", "")),
 			]
 		)
-		item.set_text(
-			2,
-			GFVariantData.get_option_string(issue, "message")
-		)
+		var message: String = GFVariantData.get_option_string(issue, "message")
+		if _has_framework_message(issue):
+			message = GFEditorText.report("config_pipeline", message)
+		item.set_text(2, message)
 		item.set_metadata(0, issue)
 	for key: String in [
 		"save_result",
@@ -1601,11 +1660,11 @@ func _show_result(result: Dictionary) -> void:
 			path
 		)
 	if not GFVariantData.get_option_bool(result, "success") and GFVariantData.get_option_bool(runner, "success"):
-		var strict_status: String = "严格质量检查未通过；本次未写入文件。\n"
+		var strict_status: String = GFEditorText.text("config_pipeline.strict_quality_checks_failed_no_files_were_written")
 		if GFVariantData.get_option_string(result, "operation") == "inspect":
-			strict_status = "结构检查已完成；严格质量检查未通过，本次未写入文件。\n"
+			strict_status = GFEditorText.text("config_pipeline.structure_checks_complete_strict_quality_checks_failed_no")
 		elif artifacts_written:
-			strict_status = "文件操作已完成；严格质量检查未通过。\n"
+			strict_status = GFEditorText.text("config_pipeline.file_operations_complete_strict_quality_checks_failed_n")
 		_report.text = strict_status + _report.text
 
 
@@ -1631,7 +1690,7 @@ func _copy_schema() -> void:
 		)
 		or not GFVariantData.get_option_bool(runner, "success")
 	):
-		_status.text = "请先成功校验当前已保存的 Profile。"
+		_status.text = GFEditorText.text("config_pipeline.validate_the_current_saved_profile_successfully_first")
 		return
 	var database: GFConfigDatabaseResource = value
 	var table: GFConfigTableResource = database.get_table_resource(
@@ -1641,7 +1700,7 @@ func _copy_schema() -> void:
 	if table != null and table.schema != null:
 		var copied_schema: GFConfigTableSchema = table.schema.duplicate_schema()
 		if copied_schema == null:
-			_status.text = "无法复制 Schema：类型图存在循环或超出复制预算；已保留原草稿。"
+			_status.text = GFEditorText.text("config_pipeline.could_not_copy_the_schema_the_type_graph")
 			return
 		source.schema = copied_schema
 		_changed()
@@ -1659,7 +1718,7 @@ func _copy_cli() -> void:
 		_session.get_state(),
 		"profile_path"
 	).is_empty():
-		_status.text = "先保存 Profile，再复制可执行 CLI。"
+		_status.text = GFEditorText.text("config_pipeline.save_the_profile_before_copying_a_runnable_cli")
 		return
 	var pieces: PackedStringArray = [
 		"godot",
@@ -1677,7 +1736,7 @@ func _copy_cli() -> void:
 	for argument: String in _session.make_arguments(_last_operation, options):
 		var _appended: bool = pieces.append("'" + argument.replace("'", "''") + "'")
 	DisplayServer.clipboard_set(" ".join(pieces))
-	_status.text = "已复制已保存 Profile 的 CLI（PowerShell 单引号参数）。"
+	_status.text = GFEditorText.text("config_pipeline.cli_command_for_the_saved_profile_copied_with")
 
 
 ## 为资源格式数据库生成并复制读取示例；JSON 交换产物只提示项目自行适配，不给出不适用的资源加载代码。
@@ -1687,11 +1746,11 @@ func _show_read_example() -> void:
 	var profile: GFConfigPipelineProfile = _session.get_profile()
 	if profile != null:
 		if profile.output_path.get_extension() not in ["tres", "res"]:
-			_report.text = "运行时读取示例支持 .tres/.res 数据库；JSON 导出用于项目数据交换，请在项目层读取并适配。"
+			_report.text = GFEditorText.text("config_pipeline.the_runtime_example_reads_tres_res_databases_json")
 			return
 		_report.text = _PRESET_SCRIPT.make_read_example(profile)
 		DisplayServer.clipboard_set(_report.text)
-		_status.text = "读取示例已复制；把脚本附到 Label，导出配置后运行。"
+		_status.text = GFEditorText.text("config_pipeline.usage_example_copied_attach_the_script_to_a")
 
 
 ## 将已选择的项目 Profile 路径显式保存为默认；设置保存失败时恢复内存中的旧值。
@@ -1705,14 +1764,14 @@ func _set_default() -> void:
 		"profile_path"
 	)
 	if path.is_empty() or path.begins_with("res://.godot/"):
-		_status.text = "先把 Profile 保存到项目目录。"
+		_status.text = GFEditorText.text("config_pipeline.save_the_profile_in_the_project_directory_first")
 		return
 	var previous: Variant = ProjectSettings.get_setting(_SETTING, null)
 	ProjectSettings.set_setting(_SETTING, path)
 	var result: Error = ProjectSettings.save()
 	if result != OK:
 		ProjectSettings.set_setting(_SETTING, previous)
-	_status.text = "项目默认 Profile 已保存。" if result == OK else error_string(result)
+	_status.text = GFEditorText.text("config_pipeline.project_default_profile_saved") if result == OK else error_string(result)
 
 
 ## 先展示预设管理字段的差异，确认后只更新当前草稿；同代有效对话框才可写回，不自动保存。
@@ -1729,9 +1788,9 @@ func _show_preset_dialog() -> void:
 		return
 	var changes: PackedStringArray = _PRESET_SCRIPT.describe_changes(profile)
 	var dialog: ConfirmationDialog = ConfirmationDialog.new()
-	dialog.title = "预设 gf.config.basic / v1"
-	dialog.dialog_text = ("只更新下列预设管理值；路径、显式 Schema、索引、引用和自定义选项保持原值。\n保存前可用放弃并重载撤销。\n\n" + ("当前值与预设一致。" if changes.is_empty() else "\n".join(changes)))
-	dialog.ok_button_text = "应用到草稿"
+	dialog.title = GFEditorText.text("config_pipeline.preset_gf_config_basic_v1")
+	dialog.dialog_text = (GFEditorText.text("config_pipeline.only_the_preset_managed_values_below_will_change") + (GFEditorText.text("config_pipeline.current_values_match_the_preset") if changes.is_empty() else "\n".join(changes)))
+	dialog.ok_button_text = GFEditorText.text("config_pipeline.apply_to_draft")
 	add_child(dialog)
 	var _confirmed: int = dialog.confirmed.connect(
 		func() -> void:
@@ -1758,8 +1817,21 @@ func _open_issue() -> void:
 	if path.begins_with("res://"):
 		EditorInterface.get_file_system_dock().navigate_to_path(path)
 		_status.text = (
-			"已定位文件；真实位置：%s 行 / %s 列。"
-			% [str(issue.get("line", "未知")), str(issue.get("column", "未知"))]
+			GFEditorText.text("config_pipeline.file_located_source_position_row_column")
+			% [
+				str(
+					issue.get(
+						"line",
+						GFEditorText.text("config_pipeline.unknown")
+					)
+				),
+				str(
+					issue.get(
+						"column",
+						GFEditorText.text("config_pipeline.unknown")
+					)
+				),
+			]
 		)
 
 
@@ -1783,16 +1855,16 @@ func _refresh_status() -> void:
 	_status.text = (
 		"%s · %s · %s · %s"
 		% [
-			profile_path if not profile_path.is_empty() else "未保存任务",
-			"未保存草稿" if dirty else "已保存",
-			"结果过期" if GFVariantData.get_option_bool(state, "stale") else "结果对应当前输入",
+			profile_path if not profile_path.is_empty() else GFEditorText.text("config_pipeline.unsaved_task"),
+			GFEditorText.text("config_pipeline.unsaved_draft") if dirty else GFEditorText.text("config_pipeline.saved"),
+			GFEditorText.text("config_pipeline.results_out_of_date") if GFVariantData.get_option_bool(state, "stale") else GFEditorText.text("config_pipeline.results_match_current_input"),
 			(
-				"需要文件恢复"
+				GFEditorText.text("config_pipeline.file_recovery_required")
 				if recovering
 				else (
-					"执行中"
+					GFEditorText.text("config_pipeline.running")
 					if _busy
-					else "就绪"
+					else GFEditorText.text("config_pipeline.ready")
 				)
 			),
 		]
@@ -1804,18 +1876,16 @@ func _refresh_status() -> void:
 		or recovering
 	)
 	var labels: Dictionary = {
-		"Validate": "校验",
-		"InspectSchema": "查看生效结构",
-		"DryRun": "预览导出",
-		"Export": "导出",
-		"Diff": "比较作者变化",
-		"RegisterIDs": "登记 ID 并导出",
+		"Validate": GFEditorText.text("config_pipeline.validate"),
+		"InspectSchema": GFEditorText.text("config_pipeline.view_effective_structure"),
+		"DryRun": GFEditorText.text("config_pipeline.preview_export"),
+		"Export": GFEditorText.text("config_pipeline.export"),
+		"Diff": GFEditorText.text("config_pipeline.compare_authoring_changes"),
+		"RegisterIDs": GFEditorText.text("config_pipeline.register_ids_and_export"),
 	}
 	for button: Button in _run_buttons:
-		var label_prefix: String = "保存并" if dirty else ""
-		if button.name in [&"InspectSchema", &"Diff"]:
-			label_prefix = ""
-		button.text = label_prefix + GFVariantData.get_option_string(labels, button.name)
+		var action_label: String = GFVariantData.get_option_string(labels, button.name)
+		button.text = GFEditorText.text("config_pipeline.save_and_run") % action_label if dirty and button.name not in [&"InspectSchema", &"Diff"] else action_label
 		button.disabled = (
 			not _has_active_context()
 			or _session.get_profile() == null

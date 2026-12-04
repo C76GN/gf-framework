@@ -469,10 +469,21 @@ class CodeQualityNativeAcceptanceTests(unittest.TestCase):
 				"addons/gf/kernel/core/gf_variant_access.gd",
 				"addons/gf/kernel/editor/gf_editor_workspace_ui.gd",
 				"addons/gf/kernel/editor/gf_editor_background_request_task.gd",
+				"addons/gf/kernel/editor/gf_editor_text.gd",
+				"addons/gf/kernel/extension/gf_extension_id_validator.gd",
 			):
 				source = root / relative
 				source.parent.mkdir(parents=True, exist_ok=True)
 				source.write_text("extends RefCounted\n", encoding="utf-8")
+			catalogs = (
+				"addons/gf/editor_text_catalogs.json",
+				"addons/gf/kernel/editor/editor_text.json",
+				"addons/gf/tools/code_quality/editor/editor_text.json",
+			)
+			for relative in catalogs:
+				source = root / relative
+				source.parent.mkdir(parents=True, exist_ok=True)
+				source.write_bytes((ROOT / relative).read_bytes())
 
 			@contextlib.contextmanager
 			def validation_directory(**kwargs):
@@ -536,6 +547,9 @@ class CodeQualityNativeAcceptanceTests(unittest.TestCase):
 				if name == "positive-control" and failure != "positive-control":
 					(project / "autoload_executed.flag").touch()
 					(project / "target_executed.flag").touch()
+				if name == "editor-import":
+					for relative in catalogs:
+						self.assertEqual((project / relative).read_bytes(), (root / relative).read_bytes())
 				if name == "editor-behavior":
 					(project / "ui_result.json").write_text(
 						json.dumps({"ok": failure != "editor"}), encoding="utf-8",

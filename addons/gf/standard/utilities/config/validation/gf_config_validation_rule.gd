@@ -89,7 +89,7 @@ func get_rule_id() -> StringName:
 ## [br]
 ## @param context: 可选上下文，支持 table_name、row_key、field、source、line、column、element_index、value、expected_value、actual_value 和 supported_values 等字段；element_index 为数组元素的零基下标，不改写 field。
 ## [br]
-## @return 校验报告字典。
+## @return 校验报告字典。上下文显式设定 include_rule_source 时，问题的 rule_source 记录实际规则脚本路径。
 ## [br]
 ## @schema value: Variant，来自配置表或项目导入器的字段值。
 ## [br]
@@ -113,7 +113,7 @@ func validate_value(value: Variant, context: Dictionary = {}) -> Dictionary:
 			"null_value",
 			"值不允许为空。"
 		)
-		_finalize_report(report)
+		_finalize_report(report, context)
 		return report
 
 	_validate_value(
@@ -121,7 +121,7 @@ func validate_value(value: Variant, context: Dictionary = {}) -> Dictionary:
 		context,
 		report
 	)
-	_finalize_report(report)
+	_finalize_report(report, context)
 	return report
 
 
@@ -129,11 +129,13 @@ func validate_value(value: Variant, context: Dictionary = {}) -> Dictionary:
 ## [br]
 ## @api public
 ## [br]
+## @since 3.4.0
+## [br]
 ## @param record: 待校验记录。
 ## [br]
 ## @param context: 可选上下文，支持 table_name、row_key、source、line。
 ## [br]
-## @return 校验报告字典。
+## @return 校验报告字典。上下文显式设定 include_rule_source 时，问题的 rule_source 记录实际规则脚本路径。
 ## [br]
 ## @schema record: Dictionary，正在校验的配置记录。
 ## [br]
@@ -149,7 +151,7 @@ func validate_record(record: Dictionary, context: Dictionary = {}) -> Dictionary
 		context,
 		report
 	)
-	_finalize_report(report)
+	_finalize_report(report, context)
 	return report
 
 
@@ -157,11 +159,13 @@ func validate_record(record: Dictionary, context: Dictionary = {}) -> Dictionary
 ## [br]
 ## @api public
 ## [br]
+## @since 3.4.0
+## [br]
 ## @param rows: 规范化行列表，每项通常包含 row_key、record 和 row_index。
 ## [br]
 ## @param context: 可选上下文，支持 table_name、source。
 ## [br]
-## @return 校验报告字典。
+## @return 校验报告字典。上下文显式设定 include_rule_source 时，问题的 rule_source 记录实际规则脚本路径。
 ## [br]
 ## @schema rows: Array[Dictionary]，元素通常包含 row_key、record 和 row_index。
 ## [br]
@@ -177,7 +181,7 @@ func validate_table(rows: Array[Dictionary], context: Dictionary = {}) -> Dictio
 		context,
 		report
 	)
-	_finalize_report(report)
+	_finalize_report(report, context)
 	return report
 
 
@@ -383,7 +387,12 @@ func _make_report(context: Dictionary) -> Dictionary:
 ## [br]
 ## @api private
 ## [br]
-func _finalize_report(report: Dictionary) -> void:
+func _finalize_report(report: Dictionary, context: Dictionary) -> void:
+	if GFVariantData.get_option_bool(context, "include_rule_source"):
+		var script: Script = get_script()
+		var source: String = script.resource_path if script != null else ""
+		for issue: Dictionary in GFVariantData.as_array(report.get("issues")):
+			issue["rule_source"] = source
 	_CONFIG_VALIDATION_REPORT.new().finalize_report(report)
 
 

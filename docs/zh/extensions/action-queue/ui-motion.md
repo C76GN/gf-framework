@@ -2,7 +2,7 @@
 
 固定场景里的位移、缩放、透明度与颜色可以直接在 Godot 的 Animation 面板分别打关键帧。运行时才知道偏移量、时长或目标时，原生 Tween 可以并行驱动这些属性。横飞与斜飞共用一个位移向量，叠加淡出只需再动画透明度。[Godot 动画轨道](https://docs.godotengine.org/en/stable/tutorials/animation/introduction.html) · [Godot Tween](https://docs.godotengine.org/en/stable/classes/class_tween.html)
 
-跨页面复用编排时，启用 `gf.action_queue`，打开 GF 工作区的 **开始制作 → 界面动效**。工作台从空配方开始，也可拖入自己的资源。点击 **添加属性轨道**，用原生 Inspector 设置目标、属性、起止值和时间。点击 **播放** 重新绑定当前参数，或拖动时间条检查姿态。**另存项目配方**将当前组合写入项目的 `.tres`。
+跨页面复用编排时，启用 `gf.action_queue`，选择 **项目 → 工具 → GF → 资源工具 → 界面动效**。工作台从空配方开始，也可拖入自己的资源。点击 **添加属性轨道**，用原生 Inspector 设置目标、属性、起止值和时间。点击 **播放** 重新绑定当前参数，或拖动时间条检查姿态。**另存项目配方**将当前组合写入项目的 `.tres`。
 
 例如让任意旧页向左上方飞出并淡出，可添加两条时钟均为 `EXIT`、目标均为 `outgoing` 的属性轨道。
 

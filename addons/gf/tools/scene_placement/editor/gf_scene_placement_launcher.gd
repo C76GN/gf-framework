@@ -65,19 +65,20 @@ var _editor_base_ref: WeakRef = null
 ## [br]
 ## @api private
 func _init() -> void:
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	name = "GFScenePlacementLauncher"
 	var description: Label = Label.new()
-	description.text = "3D 场景摆放\n\n打开独立侧栏后，选择 PackedScene 和父 Node3D，再通过 3D 视口摆放。\n线框预览不实例化源场景节点；确认支持原生 Undo / Redo。"
+	description.text = GFEditorText.text("scene_placement.3d_scene_placement_n_nopen_the_placement_dock")
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(description)
 	var open_button: Button = Button.new()
 	open_button.name = "OpenScenePlacement"
-	open_button.text = "打开 3D 摆放工具"
+	open_button.text = GFEditorText.text("scene_placement.open_3d_placement_tool")
 	add_child(open_button)
 	var _open_connected: int = open_button.pressed.connect(_on_open_pressed)
 	var close_button: Button = Button.new()
 	close_button.name = "CloseScenePlacement"
-	close_button.text = "关闭 3D 摆放工具"
+	close_button.text = GFEditorText.text("scene_placement.close_3d_placement_tool")
 	add_child(close_button)
 	var _close_connected: int = close_button.pressed.connect(_on_close_pressed)
 
@@ -108,9 +109,43 @@ func receive_workspace_resources(action_id: String, paths: PackedStringArray) ->
 		return {
 			"ok": false,
 			"status": "unsupported_action",
-			"message": "此页面不支持该资源动作；请刷新后重新选择接收工具。",
+			"message": GFEditorText.text("scene_placement.this_page_does_not_support_the_resource_action"),
 		}
 	return receive_resource_paths(paths)
+
+
+## 从 3D 工具栏或工具地图显示摆放侧栏。
+## [br]
+## @api framework_internal
+## [br]
+## @layer tools/editor
+## [br]
+## @param action_id: open_panel 表示显示原生侧栏。
+## [br]
+## @return: 已打开侧栏或不可用的原因。
+## [br]
+## @schema return: Dictionary，含 ok、status 和 message。
+func run_workspace_task(action_id: String) -> Dictionary:
+	if action_id == "open_panel" and _has_context:
+		_on_open_pressed()
+		var plugin: EditorPlugin = _resolve_plugin(_native_plugin_ref)
+		if plugin is GFScenePlacementPlugin:
+			var placement_plugin: GFScenePlacementPlugin = plugin
+			var panel: GFScenePlacementPanel = placement_plugin.get_panel()
+			if panel != null and panel.get_parent() is EditorDock:
+				var dock: EditorDock = panel.get_parent() as EditorDock
+				dock.make_visible()
+				panel.show()
+				return {
+					"ok": true,
+					"status": "opened",
+					"message": dock.title,
+				}
+	return {
+		"ok": false,
+		"status": "unavailable",
+		"message": GFEditorText.text("scene_placement.could_not_open_the_3d_placement_panel_check"),
+	}
 
 
 ## 打开本工具并把显式资源请求交给自身面板；不创建预览或修改场景。
@@ -127,12 +162,13 @@ func receive_resource_paths(paths: PackedStringArray) -> Dictionary:
 		return {
 			"ok": false,
 			"status": "editor_context_unavailable",
-			"message": "编辑上下文已撤销；请重新打开 3D 摆放页面。",
+			"message": GFEditorText.text("scene_placement.the_editing_context_is_no_longer_active_reopen"),
 		}
 	if (
 		paths.size() != 1
 		or not paths[0].begins_with("res://")
-		or paths[0].contains("..")
+		or paths[0] != paths[0].simplify_path()
+		or paths[0].contains("::")
 		or not ResourceLoader.exists(
 			paths[0],
 			"PackedScene"
@@ -141,13 +177,13 @@ func receive_resource_paths(paths: PackedStringArray) -> Dictionary:
 		return {
 			"ok": false,
 			"status": "select_one_project_scene",
-			"message": "请选中项目中的一个 PackedScene 场景后再发送。",
+			"message": GFEditorText.text("scene_placement.select_a_packedscene_in_the_project_before_sending"),
 		}
 	if EditorInterface.get_edited_scene_root() == null:
 		return {
 			"ok": false,
 			"status": "edited_scene_required",
-			"message": "请先在 Godot 中打开要摆放物体的目标场景。",
+			"message": GFEditorText.text("scene_placement.open_the_destination_scene_in_godot_before_placing"),
 		}
 	_on_open_pressed()
 	var plugin: EditorPlugin = _resolve_plugin(_native_plugin_ref)
@@ -155,12 +191,15 @@ func receive_resource_paths(paths: PackedStringArray) -> Dictionary:
 		var placement_plugin: GFScenePlacementPlugin = plugin
 		var panel: GFScenePlacementPanel = placement_plugin.get_panel()
 		if panel != null:
+			var dock: EditorDock = panel.get_parent() as EditorDock
+			if dock != null:
+				dock.make_visible()
 			panel.show()
 			return panel.receive_resource_paths(paths)
 	return {
 		"ok": false,
 		"status": "placement_plugin_unavailable",
-		"message": "3D 摆放面板未能打开；请检查插件状态并重新打开摆放页面。",
+		"message": GFEditorText.text("scene_placement.could_not_open_the_3d_placement_panel_check"),
 	}
 
 

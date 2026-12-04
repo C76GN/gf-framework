@@ -1,0 +1,155 @@
+{
+  "standard_audio.add_the_audio_resources_in_the_directory_to": {
+    "en": "Add the audio resources in the directory to the current GFAudioBank.",
+    "zh_CN": "把目录中的音频资源加入当前 GFAudioBank。"
+  },
+  "standard_audio.audio_bank_is_null": {
+    "en": "Audio bank is null.",
+    "zh_CN": "音频库为空。",
+    "source": "Audio bank is null."
+  },
+  "standard_audio.audio_clip_candidate_is_not_gfaudioclip": {
+    "en": "Audio clip candidate is not GFAudioClip.",
+    "zh_CN": "候选音频片段的类型不是 GFAudioClip。",
+    "source": "Audio clip candidate is not GFAudioClip."
+  },
+  "standard_audio.audio_clip_candidate_list_is_empty": {
+    "en": "Audio clip candidate list is empty.",
+    "zh_CN": "音频片段候选列表为空。",
+    "source": "Audio clip candidate list is empty."
+  },
+  "standard_audio.audio_clip_has_no_stream_or_path": {
+    "en": "Audio clip has no stream or path.",
+    "zh_CN": "音频片段缺少音频流或路径。",
+    "source": "Audio clip has no stream or path."
+  },
+  "standard_audio.audio_clip_id_already_exists_and_overwrite_is": {
+    "en": "Audio clip id already exists and overwrite is disabled.",
+    "zh_CN": "音频片段 ID 已存在，且未启用覆盖。",
+    "source": "Audio clip id already exists and overwrite is disabled."
+  },
+  "standard_audio.audio_clip_id_is_empty": {
+    "en": "Audio clip id is empty.",
+    "zh_CN": "音频片段 ID 为空。",
+    "source": "Audio clip id is empty."
+  },
+  "standard_audio.audio_clip_path_does_not_resolve_to_audiostream": {
+    "en": "Audio clip path does not resolve to AudioStream.",
+    "zh_CN": "音频片段路径未指向 AudioStream。",
+    "source": "Audio clip path does not resolve to AudioStream."
+  },
+  "standard_audio.audio_clip_path_uses_an_unsupported_extension": {
+    "en": "Audio clip path uses an unsupported extension.",
+    "zh_CN": "音频片段路径使用了不支持的扩展名。",
+    "source": "Audio clip path uses an unsupported extension."
+  },
+  "standard_audio.audio_clip_references_an_audio_bus_that_does": {
+    "en": "Audio clip references an audio bus that does not exist.",
+    "zh_CN": "音频片段引用的音频总线不存在。",
+    "source": "Audio clip references an audio bus that does not exist."
+  },
+  "standard_audio.check_audio_clips_resource_paths_and_audio_buses": {
+    "en": "Check audio clips, resource paths, and audio buses.",
+    "zh_CN": "检查音频片段、资源路径和音频总线。"
+  },
+  "standard_audio.choose_how_to_generate_clip_id_during_import": {
+    "en": "Choose how to generate clip_id during import.",
+    "zh_CN": "选择导入后生成 clip_id 的方式。"
+  },
+  "standard_audio.default_bus_optional": {
+    "en": "Default bus (optional)",
+    "zh_CN": "默认 Bus，可空"
+  },
+  "standard_audio.directory_to_scan_e_g_res_audio": {
+    "en": "Directory to scan, e.g. res://audio",
+    "zh_CN": "扫描目录，例如 res://audio"
+  },
+  "standard_audio.file_name": {
+    "en": "File Name",
+    "zh_CN": "文件名"
+  },
+  "standard_audio.full_path": {
+    "en": "Full Path",
+    "zh_CN": "完整路径"
+  },
+  "standard_audio.generated_clip_id_is_empty": {
+    "en": "Generated clip id is empty.",
+    "zh_CN": "生成的片段 ID 为空。",
+    "source": "Generated clip id is empty."
+  },
+  "standard_audio.gf_audio_bank": {
+    "en": "GF Audio Bank",
+    "zh_CN": "GF 音频库"
+  },
+  "standard_audio.gfaudiobank_import": {
+    "en": "GFAudioBank Import",
+    "zh_CN": "导入 GFAudioBank"
+  },
+  "standard_audio.has_error_s_and_warning_s": {
+    "en": "%s has %d error(s) and %d warning(s).",
+    "zh_CN": "%s 有 %d 个错误和 %d 个警告。",
+    "source": "%s has %d error(s) and %d warning(s)."
+  },
+  "standard_audio.has_warning_s": {
+    "en": "%s has %d warning(s).",
+    "zh_CN": "%s 有 %d 个警告。",
+    "source": "%s has %d warning(s)."
+  },
+  "standard_audio.include_addons": {
+    "en": "Include addons",
+    "zh_CN": "含 addons"
+  },
+  "standard_audio.is_healthy": {
+    "en": "%s is healthy.",
+    "zh_CN": "%s 校验通过。",
+    "source": "%s is healthy."
+  },
+  "standard_audio.no_action_required": {
+    "en": "No action required.",
+    "zh_CN": "无需处理。",
+    "source": "No action required."
+  },
+  "standard_audio.nscanned_added_or_replaced_skipped": {
+    "en": "%s\nScanned: %d, added or replaced: %d, skipped: %d",
+    "zh_CN": "%s\n扫描: %d, 新增/覆盖: %d, 跳过: %d"
+  },
+  "standard_audio.overwrite": {
+    "en": "Overwrite",
+    "zh_CN": "覆盖"
+  },
+  "standard_audio.path_is_not_a_supported_audio_file": {
+    "en": "Path is not a supported audio file.",
+    "zh_CN": "该路径没有指向支持的音频文件。",
+    "source": "Path is not a supported audio file."
+  },
+  "standard_audio.relative_path": {
+    "en": "Relative Path",
+    "zh_CN": "相对路径"
+  },
+  "standard_audio.replace_existing_clips_whose_ids_match_the_scan": {
+    "en": "Replace existing clips whose IDs match the scan results.",
+    "zh_CN": "开启后，同 ID 的现有片段会被扫描结果替换。"
+  },
+  "standard_audio.review_the_first_reported_issue": {
+    "en": "Review the first reported issue.",
+    "zh_CN": "检查报告中的第一条问题。",
+    "source": "Review the first reported issue."
+  },
+  "standard_audio.scan_and_import": {
+    "en": "Scan and Import",
+    "zh_CN": "扫描并导入"
+  },
+  "standard_audio.the_scan_skips_addons_by_default_to_avoid": {
+    "en": "The scan skips addons by default to avoid importing plugin resources.",
+    "zh_CN": "默认跳过 addons，避免误导入插件资源。"
+  },
+  "standard_audio.validate_playback_settings": {
+    "en": "Validate Playback Settings",
+    "zh_CN": "验证播放配置"
+  },
+  "standard_audio.validation_report": {
+    "en": "Validation report",
+    "zh_CN": "校验报告",
+    "source": "Validation report"
+  }
+}

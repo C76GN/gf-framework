@@ -43,11 +43,12 @@ var _save_button: Button = null
 ## [br]
 ## @api private
 func _init() -> void:
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_status = Label.new()
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(_status)
 	_save_button = Button.new()
-	_save_button.text = "保存表格中的源资源"
+	_save_button.text = GFEditorText.text("asset_browser.save_source_resources_in_the_table")
 	_save_button.disabled = true
 	var _save_connection: int = _save_button.pressed.connect(_save_resources)
 	add_child(_save_button)
@@ -78,7 +79,7 @@ func _exit_tree() -> void:
 ## @schema return: Dictionary with loaded_count, group_count and rejected_paths.
 func show_paths(paths: PackedStringArray, context: GFEditorToolContext) -> Dictionary:
 	if has_unsaved_changes():
-		_status.text = "当前表格有未保存修改；请先保存或使用 Undo 恢复后再更换选择。"
+		_status.text = GFEditorText.text("asset_browser.the_table_has_unsaved_changes_save_or_undo")
 		return {
 			"loaded_count": _resources.size(),
 			"group_count": _tabs.get_child_count(),
@@ -121,17 +122,22 @@ func show_paths(paths: PackedStringArray, context: GFEditorToolContext) -> Dicti
 		var group: Array[Resource] = []
 		group.assign(groups[group_key])
 		var table: GFResourceTableEditor = GFResourceTableEditor.new()
-		table.name = (
-			"组 %d · %d 项"
+		table.name = "Group%d" % (_tabs.get_child_count() + 1)
+		var tab_title: String = (
+			GFEditorText.text("asset_browser.group_items")
 			% [_tabs.get_child_count() + 1, group.size()]
 		)
 		table.set_editor_context(context)
 		table.auto_save_committed_resources = false
 		table.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		_tabs.add_child(table)
+		_tabs.set_tab_title(
+			table.get_index(),
+			tab_title
+		)
 		table.load_resources(group)
 	_status.text = (
-		"%d 个源资源，%d 个独立 Undo 分组。跳过 %d 项；每组独立撤销，磁盘保存逐文件执行。"
+		GFEditorText.text("asset_browser.source_resources_in_separate_undo_groups_skipped_entries")
 		% [
 			_resources.size(),
 			groups.size(),
@@ -139,7 +145,7 @@ func show_paths(paths: PackedStringArray, context: GFEditorToolContext) -> Dicti
 		]
 	)
 	if not rejected.is_empty():
-		_status.text += "\n只读或不支持：" + ", ".join(rejected)
+		_status.text += GFEditorText.text("asset_browser.nread_only_or_unsupported") + ", ".join(rejected)
 	return {
 		"loaded_count": _resources.size(),
 		"group_count": groups.size(),
@@ -227,7 +233,7 @@ func _fingerprint(resource: Resource) -> int:
 ## @api private
 func _save_resources() -> void:
 	if _context == null:
-		_status.text = "编辑上下文已撤销，无法保存源资源。"
+		_status.text = GFEditorText.text("asset_browser.the_editing_context_is_no_longer_active_source")
 		return
 	var failures: PackedStringArray = PackedStringArray()
 	var saved_count: int = 0
@@ -236,7 +242,7 @@ func _save_resources() -> void:
 			continue
 		var path: String = resource.resource_path
 		if not is_editable_source_path(path):
-			var _rejected: bool = failures.append(path + "：当前不是可保存源资源")
+			var _rejected: bool = failures.append(path + GFEditorText.text("asset_browser.not_currently_a_writable_source_resource"))
 			continue
 		var error: Error = ResourceSaver.save(resource, path)
 		if error != OK:
@@ -245,7 +251,7 @@ func _save_resources() -> void:
 			_saved_values[resource.get_instance_id()] = _fingerprint(resource)
 			saved_count += 1
 	_status.text = (
-		"已保存 %d 项；失败 %d 项。磁盘保存不随属性 Undo 自动撤销。"
+		GFEditorText.text("asset_browser.saved_items_failed_to_save_undoing_property_changes")
 		% [saved_count, failures.size()]
 	)
 	if not failures.is_empty():
@@ -263,6 +269,6 @@ func _on_resource_changed() -> void:
 		if _saved_values.get(resource.get_instance_id()) != _fingerprint(resource):
 			dirty_count += 1
 	_status.text = (
-		"%d / %d 个源资源与本次读取或保存状态不同；请显式保存。不同页签独立 Undo。"
+		GFEditorText.text("asset_browser.of_source_resources_differ_from_their_last_read")
 		% [dirty_count, _resources.size()]
 	)

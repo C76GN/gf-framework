@@ -285,6 +285,7 @@ var _refreshing: bool = false
 ## [br]
 ## @api private
 func _ready() -> void:
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_ensure_tree()
 
 
@@ -346,8 +347,13 @@ func apply_selected_property() -> Dictionary:
 				var change: Dictionary = entry
 				changes.append(change)
 	if changes.is_empty():
+		if _multi_property_field.get_snapshot().get("dirty") == true:
+			return _finish_multi_edit(OK, "unchanged")
 		return _finish_multi_edit(ERR_UNAVAILABLE, "empty_draft")
-	return _commit_multi_changes(changes, "Edit Selected Resource Properties")
+	return _commit_multi_changes(
+		changes,
+		GFEditorText.text("editor.resource_table_editor.edit_selected_resource_properties")
+	)
 
 
 ## 根据当前可见选择和属性预览一列文本。再次调用会关闭旧预览。提交需要同一有效撤销管理器。
@@ -371,7 +377,19 @@ func preview_column_paste(clipboard: String) -> Dictionary:
 		_selected_property,
 		clipboard
 	)
-	return _paste_preview.duplicate(true)
+	var presented: Dictionary = _paste_preview.duplicate(true)
+	var error_key: String = presented["error"]
+	if not error_key.is_empty():
+		var error_text: String = GFEditorText.text(error_key)
+		if presented.has("error_args"):
+			error_text = error_text % presented["error_args"]
+			var _args_removed: bool = presented.erase("error_args")
+		presented["error"] = error_text
+	for row: Dictionary in presented["rows"]:
+		var row_error: String = row["error"]
+		if not row_error.is_empty():
+			row["error"] = GFEditorText.text(row_error)
+	return presented
 
 
 ## 复核最近一次预览并提交一条可撤销命令。所有值相同返回 unchanged，已有恢复请求优先。
@@ -423,7 +441,10 @@ func apply_column_paste() -> Dictionary:
 			null,
 			false
 		)
-	return _commit_multi_changes(changes, "Paste Resource Property Column")
+	return _commit_multi_changes(
+		changes,
+		GFEditorText.text("editor.resource_table_editor.paste_resource_property_column")
+	)
 
 
 ## 恢复待处理事务最近一次失败尝试前的属性状态；不移动原生撤销历史的游标。
@@ -926,7 +947,10 @@ func refresh() -> void:
 	_rebuild_visible_row_indices()
 	_tree.clear()
 	_tree.columns = _columns.size() + 1
-	_tree.set_column_title(0, "Resource")
+	_tree.set_column_title(
+		0,
+		GFEditorText.text("editor.common.resources")
+	)
 	for column_index: int in range(_columns.size()):
 		var column: Dictionary = _columns[column_index]
 		_tree.set_column_title(
@@ -1035,18 +1059,18 @@ func _ensure_tree() -> void:
 	var buttons: HBoxContainer = HBoxContainer.new()
 	_multi_apply = Button.new()
 	_multi_apply.name = "ApplyMultiEdit"
-	_multi_apply.text = "应用"
+	_multi_apply.text = GFEditorText.text("editor.common.apply")
 	var _apply_connection: int = _multi_apply.pressed.connect(_on_multi_apply_pressed)
 	buttons.add_child(_multi_apply)
 	_paste_button = Button.new()
 	_paste_button.name = "PasteColumn"
-	_paste_button.text = "粘贴一列…"
+	_paste_button.text = GFEditorText.text("editor.resource_table_editor.paste_column")
 	var _paste_connection: int = _paste_button.pressed.connect(_on_paste_pressed)
 	buttons.add_child(_paste_button)
 	_paste_dialog = ConfirmationDialog.new()
 	_paste_dialog.name = "PasteColumnPreview"
-	_paste_dialog.title = "粘贴一列"
-	_paste_dialog.ok_button_text = "应用"
+	_paste_dialog.title = GFEditorText.text("editor.resource_table_editor.paste_column.paste_column")
+	_paste_dialog.ok_button_text = GFEditorText.text("editor.common.apply")
 	var _confirmed: int = _paste_dialog.confirmed.connect(_on_paste_confirmed)
 	var _cancelled: int = _paste_dialog.canceled.connect(_clear_column_paste)
 	add_child(_paste_dialog)
@@ -1056,10 +1080,10 @@ func _ensure_tree() -> void:
 	_paste_rows.column_titles_visible = true
 	_paste_rows.custom_minimum_size = Vector2(500, 220)
 	var titles: PackedStringArray = [
-		"资源",
-		"原值",
-		"新值",
-		"问题",
+		GFEditorText.text("editor.common.resources"),
+		GFEditorText.text("editor.resource_table_editor.original_value"),
+		GFEditorText.text("editor.resource_table_editor.new_value"),
+		GFEditorText.text("editor.common.issue"),
 	]
 	for column: int in range(titles.size()):
 		_paste_rows.set_column_title(
@@ -1069,13 +1093,13 @@ func _ensure_tree() -> void:
 	_paste_dialog.add_child(_paste_rows)
 	_multi_cancel = Button.new()
 	_multi_cancel.name = "CancelMultiEdit"
-	_multi_cancel.text = "取消"
+	_multi_cancel.text = GFEditorText.text("editor.common.cancel")
 	var _cancel_connection: int = _multi_cancel.pressed.connect(_on_multi_cancel_pressed)
 	buttons.add_child(_multi_cancel)
 	_multi_recover = Button.new()
 	_multi_recover.name = "RecoverMultiEdit"
-	_multi_recover.text = "恢复编辑"
-	_multi_recover.tooltip_text = "恢复失败尝试前的属性状态，然后再继续编辑。"
+	_multi_recover.text = GFEditorText.text("editor.common.resume_editing")
+	_multi_recover.tooltip_text = GFEditorText.text("editor.resource_table_editor.restore_the_property_state_from_before_the_failed")
 	_multi_recover.visible = false
 	var _recover_connection: int = _multi_recover.pressed.connect(_on_multi_recover_pressed)
 	buttons.add_child(_multi_recover)
@@ -1222,7 +1246,7 @@ func _reset_multi_edit_message() -> void:
 	if _multi_recovery_command != null:
 		_display_multi_edit_report()
 	else:
-		_multi_result.text = "" if _has_multi_edit_undo() else "请提供带 UndoRedo 管理器的编辑器上下文后应用。"
+		_multi_result.text = "" if _has_multi_edit_undo() else GFEditorText.text("editor.resource_table_editor.an_editor_context_with_an_undoredo_manager_is")
 
 
 ## 按最近报告更新状态文本；待恢复命令存在时追加暂停提示。
@@ -1233,22 +1257,22 @@ func _display_multi_edit_report() -> void:
 		var status: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(_last_multi_edit_report, "status")
 		match status:
 			"unchanged":
-				_multi_result.text = "所选属性已经是预览值。"
+				_multi_result.text = GFEditorText.text("editor.resource_table_editor.the_selected_properties_already_match_the_preview")
 			"reverted":
-				_multi_result.text = "已撤销。"
+				_multi_result.text = GFEditorText.text("editor.resource_table_editor.undone")
 			"recovered":
-				_multi_result.text = "已恢复失败尝试前的属性状态。"
+				_multi_result.text = GFEditorText.text("editor.resource_table_editor.restored_the_property_state_from_before_the_failed")
 			_:
-				_multi_result.text = "已应用。"
+				_multi_result.text = GFEditorText.text("editor.resource_table_editor.applied")
 	else:
 		var error: Error = _GF_VARIANT_ACCESS_SCRIPT.get_option_int(_last_multi_edit_report, "error") as Error
 		var status: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(_last_multi_edit_report, "status")
 		_multi_result.text = (
-			"属性事务失败：%s（%s）。"
+			GFEditorText.text("editor.resource_table_editor.property_transaction_failed")
 			% [status, error_string(error)]
 		)
 	if _multi_recovery_command != null:
-		_multi_result.text += "请先恢复编辑；新的应用已暂停。"
+		_multi_result.text += GFEditorText.text("editor.resource_table_editor.resume_editing_before_applying_another_change")
 
 
 ## 先验证全部行、属性和值，再构建一次属性批量命令执行；预检失败不修改资源，执行失败保留恢复所需命令，成功时发送变化通知并按设置保存资源。
@@ -1402,7 +1426,7 @@ func _commit_resource_cell_value_changes(changes: Array[Dictionary], use_visible
 	var _configured_command: GFEditorPropertyBatchCommand = command.configure(
 		command_changes,
 		{
-			"command_name": "Edit Resource Table Cells",
+			"command_name": GFEditorText.text("editor.resource_table_editor.edit_resource_table_cells"),
 			"metadata": { "source": &"GFResourceTableEditor", },
 		}
 	)
@@ -1421,7 +1445,7 @@ func _commit_resource_cell_value_changes(changes: Array[Dictionary], use_visible
 					&"transaction_failed",
 					-1,
 					&"",
-					{ "message": "Resource property transaction failed.", }
+					{ "message": GFEditorText.text("editor.resource_table_editor.resource_property_transaction_failed"), }
 				)
 			)
 		if _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(transaction_report, "recovery_required"):
@@ -1471,7 +1495,7 @@ func _make_resource_transaction_errors(transaction_report: Dictionary) -> Array[
 			"message": _GF_VARIANT_ACCESS_SCRIPT.get_option_string(
 				issue,
 				"message",
-				"Resource property transaction failed."
+				GFEditorText.text("editor.resource_table_editor.resource_property_transaction_failed")
 			),
 		}
 		if _has_option_key(issue_metadata, &"visible_row_index"):
@@ -2053,7 +2077,7 @@ func _save_resource_if_requested(resource: Resource) -> void:
 func _resource_label(resource: Resource, row_index: int) -> String:
 	if not resource.resource_path.is_empty():
 		return resource.resource_path
-	return "Resource %d" % row_index
+	return GFEditorText.text("editor.resource_table_editor.resource") % row_index
 
 
 ## Dictionary/Array 用带 debug 脱敏选项的兼容 JSON 序列化，其余值使用 str()。
@@ -2079,7 +2103,7 @@ func _on_paste_pressed() -> void:
 	var preview: Dictionary = preview_column_paste(DisplayServer.clipboard_get())
 	var error: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(preview, "error")
 	_paste_dialog.dialog_text = (
-		"属性 %s　%s"
+		GFEditorText.text("editor.resource_table_editor.property")
 		% [_selected_property, error]
 	)
 	_paste_dialog.get_ok_button().disabled = not error.is_empty()
@@ -2225,7 +2249,7 @@ func _on_multi_cancel_pressed() -> void:
 	if _multi_recovery_command != null:
 		_display_multi_edit_report()
 	else:
-		_multi_result.text = "已取消草稿。"
+		_multi_result.text = GFEditorText.text("editor.resource_table_editor.draft_canceled")
 
 
 ## 将恢复按钮操作转发给公开恢复入口。

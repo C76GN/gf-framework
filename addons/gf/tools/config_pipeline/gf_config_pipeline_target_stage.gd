@@ -236,15 +236,10 @@ func materialize_database(compilation_ir: GFConfigPipelineIR, options: Dictionar
 		"validate_database",
 		true
 	):
-		report = database.validate_database(
-			{
-				"validate_schema": GFVariantData.get_option_bool(
-					options,
-					"validate_schema",
-					false
-				),
-			}
-		)
+		var validation_options: Dictionary = { "validate_schema": GFVariantData.get_option_bool(options, "validate_schema") }
+		if GFVariantData.get_option_bool(options, "include_rule_source"):
+			validation_options["include_rule_source"] = true
+		report = database.validate_database(validation_options)
 		_enrich_issue_source_locations(report, compilation_ir)
 	else:
 		GFConfigValidationReport.new().finalize_report(report)

@@ -13,6 +13,85 @@ class RefreshCountingInputMappingDock extends GFInputMappingDock:
 
 # --- 测试方法 ---
 
+func test_input_tree_translates_only_builtin_device_labels_and_preserves_the_report() -> void:
+	var language: String = GFEditorText.get_language()
+	GFEditorText.reload_catalogs("zh_CN")
+	var dock: GFInputMappingDock = GFInputMappingDock.new()
+	var context: GFInputContext = _make_context(false)
+	var binding: GFInputBinding = context.mappings[0].bindings[0]
+	var button: InputEventMouseButton = InputEventMouseButton.new()
+	button.button_index = MOUSE_BUTTON_LEFT
+	binding.input_event = button
+	dock.set_input_context(context)
+	var mapping_item: TreeItem = dock._tree.get_root().get_child(1)
+	assert_eq(
+		mapping_item.get_text(2),
+		"鼠标左键"
+	)
+	assert_eq(
+		mapping_item.get_child(0).get_text(2),
+		"鼠标左键"
+	)
+	var raw: Dictionary = mapping_item.get_child(0).get_metadata(0)
+	assert_eq(
+		str(raw.get("input_event")),
+		"Mouse Left"
+	)
+	binding.display_name = "Mouse Left"
+	var motion: InputEventJoypadMotion = InputEventJoypadMotion.new()
+	motion.axis = JOY_AXIS_LEFT_X
+	motion.axis_value = -1.0
+	binding.input_event = motion
+	dock.set_input_context(context)
+	mapping_item = dock._tree.get_root().get_child(1)
+	assert_eq(
+		mapping_item.get_text(2),
+		"左摇杆 X 轴 -"
+	)
+	assert_eq(
+		mapping_item.get_child(0).get_text(2),
+		"Mouse Left"
+	)
+	assert_eq(
+		GFInputFormatter.input_event_as_text(motion),
+		"Left Stick X -"
+	)
+	var registry: GFInputFormatterRegistry = GFInputFormatterRegistry.new()
+	var provider: GFInputDeviceTextProvider = GFInputDeviceTextProvider.create_standard()
+	provider.axis_labels = { int(JOY_AXIS_LEFT_X): "Left Stick X" }
+	var lease: GFInputProviderRegistration = registry.register_text_provider(provider)
+	assert_eq(
+		GFInputFormatter.input_event_as_text(
+			motion,
+			{ "formatter_registry": registry, "builtin_text_formatter": dock._present_builtin_input }
+		),
+		"Left Stick X -"
+	)
+	assert_true(lease.release())
+	dock.free()
+	GFEditorText.reload_catalogs(language)
+
+
+func test_budget_report_is_independent_of_the_display_language() -> void:
+	var language: String = GFEditorText.get_language()
+	var dock: GFInputMappingDock = GFInputMappingDock.new()
+	var context: GFInputContext = _make_context(false)
+	var _resized: int = context.mappings.resize(513)
+	dock.set_input_context(context)
+	var raw: Dictionary = dock.get_last_report()
+	var chinese: String = dock._summary_label.text
+	GFEditorText.reload_catalogs("en")
+	dock.set_input_context(context)
+	assert_eq(
+		dock.get_last_report(),
+		raw
+	)
+	assert_ne(dock._summary_label.text, chinese)
+	assert_string_contains(dock._summary_label.text, "inspection limit")
+	dock.free()
+	GFEditorText.reload_catalogs(language)
+
+
 func test_budget_rejection_renders_only_overview_and_issue() -> void:
 	for oversized_bindings: bool in [false, true]:
 		var dock: GFInputMappingDock = GFInputMappingDock.new()
