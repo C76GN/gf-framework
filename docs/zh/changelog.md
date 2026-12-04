@@ -84,6 +84,7 @@
 
 ### 🔧 API 变动说明 (API Changes)
 
+- 内置 `gf_editor_contributions.json` 只接受 v6。`GFValidationReport.add_diagnostic()` 可将生产者词条、参数与原文一起写入校验问题。[工作区贡献](editor/workspace.md#贡献任务与资源动作) · [报告对象](standard/foundation/data-validation/validation-reporting/reports-diagnostics/report-objects.md)
 - 扩展的 `editor/gf_tool_contribution.json` 统一使用 v5。省略的路径和任务记录均返回空数组，v2、v3 和 v4 将产生版本错误。[工具贡献格式](extensions/manifest/path-contributions.md)
 
 - 动作每次执行都返回可查询的 `GFActionExecution`。队列默认等待完成，可显式将已启动的动作交给所有者并继续。每步可独立设置超时、时钟与恢复策略。异步批次分别用 `ALL`、`ANY`、`EACH` 表达全部成功、首个成功和收集全部结果。用 `from_inputs()` 提交完整集合，动态登记后调用 `seal()`。通过 `await batch.wait()` 读取本轮报告。[动作编排](extensions/action-queue/visual-actions/enqueue-fire-and-forget.md)
@@ -103,6 +104,7 @@
 
 ### 📘 升级指南 (Migration Guide)
 
+- 将内置编辑器贡献清单的 `schema_version` 从 4 或 5 改为 6，保留已有的页面和动作声明。[内置清单升级说明](editor/workspace.md#贡献任务与资源动作)
 - 将已有扩展工具贡献清单的 `schema_version` 从 2、3 或 4 改为 5，保留已有合法字段，再重新应用已启用的扩展。[升级到 v5](extensions/manifest/path-contributions.md#升级到-v5)
 
 - 工作区内置页面使用 `.open` 任务 ID。原先收藏过旧入口的作者可在工具地图重新收藏。

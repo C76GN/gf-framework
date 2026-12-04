@@ -64,6 +64,14 @@
     "en": "Directory to scan, e.g. res://audio",
     "zh_CN": "扫描目录，例如 res://audio"
   },
+  "standard_audio.editor_builtin_validation": {
+    "en": "Checking the saved clip data. Mark the bank script @tool to run its own validation in the editor.",
+    "zh_CN": "正在检查已保存的片段数据。要在编辑器中运行音频库脚本自定义的校验，请在该脚本顶部添加 @tool。"
+  },
+  "standard_audio.editor_import_requires_tool": {
+    "en": "Mark the bank script @tool to import clips with this bank in the editor.",
+    "zh_CN": "要在编辑器中使用此音频库脚本导入片段，请在该脚本顶部添加 @tool。"
+  },
   "standard_audio.file_name": {
     "en": "File Name",
     "zh_CN": "文件名"
@@ -88,6 +96,10 @@
   "standard_audio.include_addons": {
     "en": "Include addons",
     "zh_CN": "含 addons"
+  },
+  "standard_audio.invalid_clip_value": {
+    "en": "Audio clip value must be GFAudioClip or Array[GFAudioClip].",
+    "zh_CN": "音频片段值必须是 GFAudioClip 或 Array[GFAudioClip]。"
   },
   "standard_audio.no_action_required": {
     "en": "No action required.",

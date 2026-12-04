@@ -106,6 +106,10 @@ func _parse_begin(object: Object) -> void:
 	var import_button: Button = Button.new()
 	import_button.text = GFEditorText.text("standard_audio.scan_and_import")
 	import_button.tooltip_text = GFEditorText.text("standard_audio.add_the_audio_resources_in_the_directory_to")
+	var bank_script: Script = bank.get_script()
+	if not bank_script.is_tool():
+		import_button.disabled = true
+		import_button.tooltip_text = GFEditorText.text("standard_audio.editor_import_requires_tool")
 	root.add_child(import_button)
 
 	var report_label: Label = Label.new()
@@ -152,11 +156,7 @@ static func format_report_tooltip(report: RefCounted) -> String:
 			"kind",
 			"unknown"
 		)
-		var message: String = GFEditorText.report_field(
-			"standard_audio",
-			diagnostic,
-			"message"
-		)
+		var message: String = GFEditorText.report_field("", diagnostic)
 		_append_packed_string(
 			lines,
 			"%s: %s"

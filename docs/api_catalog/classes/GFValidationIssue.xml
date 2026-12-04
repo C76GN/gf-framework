@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFValidationIssue" path="addons/gf/standard/foundation/validation/gf_validation_issue.gd" module="standard" extends="RefCounted" classDigest="7b134887c14b67d631b8ffdab25973961537c0f7c94d418b5ea7a9ea7b2886f3">
+<class name="GFValidationIssue" path="addons/gf/standard/foundation/validation/gf_validation_issue.gd" module="standard" extends="RefCounted" classDigest="292691a642b0a35761ae301c4e6fdbef21bd72c26d144bb3a220b057ca54af0f">
 	<description>GFValidationIssue: 通用校验问题条目。
 用于描述配置、资源、节点树、存档载荷或编辑器工具中的单个问题。它只记录
 严重级别、问题类别、定位信息和附加字段，不决定项目如何展示或修复问题。</description>
@@ -113,8 +113,8 @@
 			</tags>
 		</member>
 		<member kind="property" name="message">
-			<signature>var message: String = ""</signature>
-			<description>面向开发者或工具 UI 的简短说明。</description>
+			<signature>var message: String = "":</signature>
+			<description>面向开发者或工具 UI 的简短说明。写入原文时清除前一条消息的词条绑定。</description>
 			<tags>
 				<tag name="api">public</tag>
 			</tags>

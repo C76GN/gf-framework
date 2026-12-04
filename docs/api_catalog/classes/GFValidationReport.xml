@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFValidationReport" path="addons/gf/standard/foundation/validation/gf_validation_report.gd" module="standard" extends="RefCounted" classDigest="f43d31567308314dcedfbb0dd9cbf89e589803947688044de5fa44c15c5b4b8f">
+<class name="GFValidationReport" path="addons/gf/standard/foundation/validation/gf_validation_report.gd" module="standard" extends="RefCounted" classDigest="826f57da347d65cb7c9f4de030432910ad74d34801d72d83fe92aeb35d56b5b7">
 	<description>GFValidationReport: 通用校验报告数据结构。
 用于聚合 `GFValidationIssue`，提供错误/警告统计、健康状态、摘要、下一步建议
 和字典序列化。报告不绑定具体配置、存档、节点或编辑器业务语义。</description>
@@ -70,6 +70,24 @@
 				<tag name="param">issue: GFValidationIssue 或问题字典。</tag>
 				<tag name="return">添加后的问题；输入无效时返回 null。</tag>
 				<tag name="schema">issue: Variant accepting GFValidationIssue or Dictionary issue payload.</tag>
+			</tags>
+		</member>
+		<member kind="method" name="add_diagnostic">
+			<signature>func add_diagnostic( severity: GFValidationIssue.Severity, kind: StringName, diagnostic: Dictionary, key: Variant = null, path: String = "", issue_metadata: Dictionary = {} ) -&gt; GFValidationIssue:</signature>
+			<description>添加带有生产者词条和参数的问题。原文可直接用于日志，报告复制与序列化时保留诊断记录。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">severity: 问题严重级别。</tag>
+				<tag name="param">kind: 问题类别。</tag>
+				<tag name="param">diagnostic: 由 GFDiagnosticMessage.create() 生成的诊断。</tag>
+				<tag name="param">key: 可选定位键。</tag>
+				<tag name="param">path: 可选路径。</tag>
+				<tag name="param">issue_metadata: 可选元数据。</tag>
+				<tag name="return">已加入报告的问题。诊断记录无效时返回 null。</tag>
+				<tag name="schema">diagnostic: GFDiagnosticMessage record with id, message and arguments.</tag>
+				<tag name="schema">key: Variant caller-defined location key.</tag>
+				<tag name="schema">issue_metadata: Dictionary of caller-defined issue metadata.</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="add_info">

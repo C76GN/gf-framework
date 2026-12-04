@@ -16,6 +16,7 @@ const _COMMON_KEYS: Array[String] = [
 	"group",
 	"page_path",
 	"action_id",
+	"placements",
 ]
 
 ## 资源动作只接受这些原生资源类别，避免发现阶段加载自定义脚本。
@@ -52,11 +53,9 @@ const _RESOURCE_TYPES: Array[String] = [
 ## [br]
 ## @param default_group: 省略分组时写入的值，编辑器清单可指定文案引用。
 ## [br]
-## @param placed_entries: 本版清单是否允许原生入口和脚本类筛选。
-## [br]
 ## @return: 有效记录的规范化副本及校验错误；单项失败不丢弃其他有效项。
 ## [br]
-## @schema value: Array[Dictionary]；每项必需 source_id、title、page_path，可含 owner_package_id、description、keywords、group、action_id；资源动作另需 resource_types，可含 max_selection（默认 1）。
+## @schema value: Array[Dictionary]；每项必需 source_id、title、page_path，可含 owner_package_id、description、keywords、group、action_id、placements；资源动作另需 resource_types，可含 resource_classes、max_selection（默认 1）。
 ## [br]
 ## @schema page_owners: Dictionary[String, String]；键为贡献中登记的页面路径，值为其 owner_package_id。
 ## [br]
@@ -66,8 +65,7 @@ static func parse_records(
 	owner_id: String,
 	page_owners: Dictionary,
 	resource_actions: bool = false,
-	default_group: String = "常用",
-	placed_entries: bool = false
+	default_group: String = "常用"
 ) -> Dictionary:
 	var records: Array[Dictionary] = []
 	var errors: Array[String] = []
@@ -92,8 +90,7 @@ static func parse_records(
 			record,
 			owner_id,
 			page_owners,
-			resource_actions,
-			placed_entries
+			resource_actions
 		)
 		if not error.is_empty():
 			errors.append(error)
@@ -132,8 +129,7 @@ static func _validate_record(
 	record: Dictionary,
 	owner_id: String,
 	page_owners: Dictionary,
-	resource_actions: bool,
-	placed_entries: bool
+	resource_actions: bool
 ) -> String:
 	for key: Variant in record:
 		if not key is String:
@@ -141,17 +137,8 @@ static func _validate_record(
 		if (
 			not _COMMON_KEYS.has(key)
 			and not (
-				placed_entries
-				and key == "placements"
-			)
-			and not (
-				placed_entries
-				and resource_actions
-				and key == "resource_classes"
-			)
-			and not (
 				resource_actions
-				and key in ["resource_types", "max_selection"]
+				and key in ["resource_types", "resource_classes", "max_selection"]
 			)
 		):
 			return "Unknown workspace field: %s" % key

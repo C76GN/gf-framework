@@ -8,6 +8,22 @@ const GFAudioBankInspectorPluginScript = preload("res://addons/gf/standard/utili
 const GFAudioLibraryToolsScript = preload("res://addons/gf/standard/utilities/audio/gf_audio_library_tools.gd")
 
 
+class StudioAudioBank extends GFAudioBank:
+	func validate_bank(check_resource_exists: bool = false) -> GFValidationReport:
+		var report: GFValidationReport = super.validate_bank(check_resource_exists)
+		var data: Dictionary = {}
+		var source: String = "Audio clip id is empty."
+		var _plain: RefCounted = report.add_error(&"studio_plain", source)
+		var _raw: Dictionary = GFValidationReportDictionary.append_issue(
+			data, "error", &"studio_raw", GFDiagnosticMessage.create("", source)
+		)
+		var _keyed: Dictionary = GFValidationReportDictionary.append_issue(
+			data, "error", &"studio_key", GFDiagnosticMessage.create("project.tools.character", "Raw %c", [65])
+		)
+		var _merged: RefCounted = report.merge(data)
+		return report
+
+
 # --- 私有/辅助方法 ---
 
 func _write_user_file(path: String, content: String) -> void:
@@ -1094,3 +1110,36 @@ func test_audio_bank_inspector_tooltip_formats_validation_issue_objects() -> voi
 		),
 		"读取 Inspector 后，原始报告应保留校验器的消息。"
 	)
+
+
+func test_audio_inspector_respects_each_producers_diagnostic_through_report_merge() -> void:
+	var setting: String = "gf/editor/text_catalog"
+	var previous_catalog: Variant = ProjectSettings.get_setting(setting)
+	var language: String = GFEditorText.get_language()
+	ProjectSettings.set_setting(setting, "res://tests/gf_core/kernel/editor/fixtures/editor_text_override.json")
+	var bank: GFAudioBank = StudioAudioBank.new()
+	bank.clips[&""] = GFAudioClip.new()
+	var report: GFValidationReport = GFAudioBankTools.validate_bank_playback(bank)
+	var saved: Dictionary = report.to_dict()
+	var issues: Array[Dictionary] = GFValidationDiagnosticAdapter.report_to_diagnostics(report)
+	assert_eq(issues.size(), 4)
+	assert_false(issues[1].has("message_diagnostic"))
+	assert_eq(issues[2]["message_diagnostic"]["id"], "")
+	assert_eq(issues[3]["message_diagnostic"]["id"], "project.tools.character")
+	issues[3]["message_diagnostic"]["arguments"].clear()
+	assert_eq(report.to_dict(), saved)
+	for locale: String in ["en", "zh_CN"]:
+		GFEditorText.reload_catalogs(locale)
+		var tooltip: String = GFAudioBankInspectorPluginScript.format_report_tooltip(report)
+		assert_has(tooltip.split("\n"), "empty_clip_id: " + GFEditorText.text("standard_audio.audio_clip_id_is_empty"))
+		assert_has(tooltip.split("\n"), "studio_plain: Audio clip id is empty.")
+		assert_has(tooltip.split("\n"), "studio_raw: Audio clip id is empty.")
+		assert_has(tooltip.split("\n"), "studio_key: " + ("按键 A" if locale == "zh_CN" else "Key A"))
+		assert_eq(report.to_dict(), saved)
+	var stale: Dictionary = saved["issues"][3].duplicate(true)
+	stale["message"] = "Project edited the original"
+	var adapted: Dictionary = GFValidationDiagnosticAdapter.issue_to_diagnostic(stale)
+	assert_false(adapted.has("message_diagnostic"))
+	assert_eq(adapted["message"], "Project edited the original")
+	ProjectSettings.set_setting(setting, previous_catalog)
+	GFEditorText.reload_catalogs(language)

@@ -66,6 +66,8 @@ var import_report := GFAudioBankTools.sync_bank_from_scan(bank, "res://audio", {
 
 选中 `GFAudioBank` 资源时，Inspector 的验证入口也会使用同一套工具检查音频路径、候选片段和 bus 名；同一面板还提供扫描目录、选择 ID 生成方式、是否覆盖和默认 bus 的轻量导入入口。
 
+项目继承 `GFAudioBank` 时，普通脚本保存的片段数据也可以在 Inspector 中校验。要让编辑器运行子类覆写的 `validate_bank()` 或使用该子类导入片段，请在子类脚本顶部添加 `@tool`。项目覆写 `GFAudioClip.has_source()` 时，也可用 `@tool` 启用编辑器中的自定义判断。普通片段脚本按已保存的 `stream` 和 `path` 检查。项目校验可以提供自己的词条 ID，或直接提供要原样显示的文字。
+
 ## 素材库候选与导入计划
 
 `GFAudioLibraryTools` 用于编辑器工具或构建脚本从素材库目录收集候选音频，按关键字过滤，再生成可检查的复制计划。它不会直接修改 `GFAudioBank`；复制完成后的目标路径可以继续交给 `GFAudioBankTools` 生成或同步 Bank。发布运行时构建时不需要调用这些制作期工具，保留生成好的 `GFAudioBank` / `GFAudioClip` 资源即可。

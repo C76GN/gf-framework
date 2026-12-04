@@ -289,7 +289,6 @@ static func get_unknown_enabled_ids(
 ## [br]
 ## @schema return: Dictionary containing ok, extension_count, issue_count, duplicate_ids, invalid_manifests, manifest_load_errors, missing_dependencies, and dependency_cycles.
 static func make_manifest_graph_report(manifests: Array[GFExtensionManifest] = [], options: Dictionary = {}) -> Dictionary:
-	var source_manifests: Array[GFExtensionManifest] = _duplicate_manifest_array(manifests)
 	var builtin_ids: Array[String] = _get_builtin_extension_ids(options)
 	var manifest_by_id: Dictionary = {}
 	var seen_ids: Dictionary = {}
@@ -307,7 +306,7 @@ static func make_manifest_graph_report(manifests: Array[GFExtensionManifest] = [
 	for load_error: Dictionary in manifest_load_errors:
 		invalid_manifests.append(_manifest_load_error_to_invalid_manifest(load_error))
 
-	for manifest: GFExtensionManifest in source_manifests:
+	for manifest: GFExtensionManifest in manifests:
 		if manifest == null:
 			continue
 
@@ -318,7 +317,7 @@ static func make_manifest_graph_report(manifests: Array[GFExtensionManifest] = [
 					"stage": "validation",
 					"extension_id": manifest.id,
 					"source_path": manifest.source_path,
-					"errors": errors,
+					"errors": errors.duplicate(),
 				}
 			)
 
@@ -332,7 +331,7 @@ static func make_manifest_graph_report(manifests: Array[GFExtensionManifest] = [
 		seen_ids[manifest.id] = true
 		manifest_by_id[manifest.id] = manifest
 
-	for manifest: GFExtensionManifest in source_manifests:
+	for manifest: GFExtensionManifest in manifests:
 		if manifest == null:
 			continue
 		for dependency_id: String in manifest.dependencies:

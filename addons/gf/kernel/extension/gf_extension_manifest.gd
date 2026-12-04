@@ -417,7 +417,7 @@ func duplicate_manifest() -> GFExtensionManifest:
 	manifest.enabled_by_default = enabled_by_default
 	manifest.source_path = source_path
 	manifest._source_field_names = _source_field_names.duplicate()
-	manifest._source_schema_errors = _source_schema_errors.duplicate()
+	manifest._source_schema_errors = _source_schema_errors.duplicate(true)
 	return manifest
 
 
@@ -427,6 +427,9 @@ func duplicate_manifest() -> GFExtensionManifest:
 ## [br]
 ## @return 满足规范时返回 true。
 func is_valid() -> bool:
+	if not get_validation_diagnostics().is_empty():
+		return false
+	# 项目也可以通过公开的文字校验方法报告自己的附加约束。
 	return get_validation_errors().is_empty()
 
 
@@ -449,7 +452,7 @@ func get_validation_errors() -> Array[String]:
 ## [br]
 ## @schema return: Array of GFDiagnosticMessage records.
 func get_validation_diagnostics() -> Array[Dictionary]:
-	var errors: Array[Dictionary] = _source_schema_errors.duplicate()
+	var errors: Array[Dictionary] = _source_schema_errors.duplicate(true)
 	_append_unsupported_field_errors(errors)
 	var id_error: Dictionary = _GF_EXTENSION_ID_VALIDATOR_SCRIPT.get_id_diagnostic(id)
 	if not id_error.is_empty():

@@ -141,6 +141,7 @@ static func append_issue(
 			field_name == "severity"
 			or field_name == "kind"
 			or field_name == "message"
+			or field_name == "message_diagnostic"
 		):
 			continue
 		issue[field_key] = GFVariantData.duplicate_graph(fields[field_key])

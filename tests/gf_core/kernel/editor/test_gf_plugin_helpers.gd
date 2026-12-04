@@ -1683,7 +1683,7 @@ func test_editor_contribution_registry_workspace_routes_keep_first_dock_owner() 
 			manifest_path,
 			JSON.stringify(
 				{
-					"schema_version": 5,
+					"schema_version": GF_EDITOR_CONTRIBUTION_REGISTRY.SCHEMA_VERSION,
 					"package_id": "gf.test.aggregate",
 					"dock_records": docks,
 					"task_records": tasks,
@@ -1743,7 +1743,7 @@ func test_editor_contribution_registry_removed_dock_cannot_authorize_workspace_r
 		manifest_path,
 		JSON.stringify(
 			{
-				"schema_version": 5,
+				"schema_version": GF_EDITOR_CONTRIBUTION_REGISTRY.SCHEMA_VERSION,
 				"package_id": "gf.test.aggregate",
 				"inspector_plugin_records": [
 					{

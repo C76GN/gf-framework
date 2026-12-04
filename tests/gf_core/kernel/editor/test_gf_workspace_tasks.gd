@@ -1029,9 +1029,9 @@ func test_extension_tool_contribution_accepts_only_the_current_schema() -> void:
 	assert_false(_ok(_EXTENSION_SCRIPT.parse_dictionary(data)))
 
 
-func test_standard_v4_compatibility_and_v5_workspace_records() -> void:
+func test_builtin_manifest_accepts_only_v6_and_routes_its_declared_placements() -> void:
 	var data: Dictionary = {
-		"schema_version": 4,
+		"schema_version": 6,
 		"package_id": "fixture",
 		"dock_records": [
 			{
@@ -1040,19 +1040,27 @@ func test_standard_v4_compatibility_and_v5_workspace_records() -> void:
 				"path": _PAGE_PATH,
 				"label": "Fixture",
 				"short_label": "Fixture",
+				"presentation": "window",
 				"order": 0,
 			},
 		],
 	}
 	var path: String = "user://gf_workspace_contribution_test.json"
+	var task: Dictionary = _local_task()
+	task["placements"] = ["project_menu"]
+	data["task_records"] = [task]
 	_write_json(path, data)
-	assert_true(_ok(_READER_SCRIPT.load_manifest_report(path)))
-	data["task_records"] = [_local_task()]
-	_write_json(path, data)
-	assert_false(_ok(_READER_SCRIPT.load_manifest_report(path)))
-	data["schema_version"] = 5
-	_write_json(path, data)
-	assert_true(_ok(_READER_SCRIPT.load_manifest_report(path)))
+	var report: Dictionary = _READER_SCRIPT.load_manifest_report(path)
+	assert_true(_ok(report))
+	assert_eq(report["records"]["dock_records"][0]["presentation"], "window")
+	assert_eq(report["records"]["task_records"][0]["placements"], ["project_menu"])
+	for version: Variant in [4, 5, 7, 6.5, "6", true, null]:
+		data["schema_version"] = version
+		_write_json(path, data)
+		var invalid: Dictionary = _READER_SCRIPT.load_manifest_report(path)
+		assert_false(_ok(invalid), str(version))
+		assert_eq(invalid["issues"][0]["kind"], "unsupported_schema_version")
+		assert_eq(invalid["records"]["task_records"], [])
 	var _removed: Error = DirAccess.remove_absolute(path)
 
 

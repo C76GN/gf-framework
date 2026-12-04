@@ -22,6 +22,7 @@
 | 方法 | [`configure`](#member-gfvalidationreport-methods-configure) | `func configure(p_subject: String = "", p_metadata: Dictionary = {}) -> RefCounted:` |
 | 方法 | [`clear`](#member-gfvalidationreport-methods-clear) | `func clear() -> void:` |
 | 方法 | [`add_issue`](#member-gfvalidationreport-methods-add_issue) | `func add_issue(issue: Variant) -> RefCounted:` |
+| 方法 | [`add_diagnostic`](#member-gfvalidationreport-methods-add_diagnostic) | `func add_diagnostic( severity: GFValidationIssue.Severity, kind: StringName, diagnostic: Dictionary, key: Variant = null, path: String = "", issue_metadata: Dictionary = {} ) -> GFValidationIssue:` |
 | 方法 | [`add_info`](#member-gfvalidationreport-methods-add_info) | `func add_info( kind: StringName, message: String, key: Variant = null, path: String = "", issue_metadata: Dictionary = {} ) -> RefCounted:` |
 | 方法 | [`add_warning`](#member-gfvalidationreport-methods-add_warning) | `func add_warning( kind: StringName, message: String, key: Variant = null, path: String = "", issue_metadata: Dictionary = {} ) -> RefCounted:` |
 | 方法 | [`add_error`](#member-gfvalidationreport-methods-add_error) | `func add_error( kind: StringName, message: String, key: Variant = null, path: String = "", issue_metadata: Dictionary = {} ) -> RefCounted:` |
@@ -166,6 +167,38 @@ func add_issue(issue: Variant) -> RefCounted:
 结构：
 
 - `issue`: Variant accepting GFValidationIssue or Dictionary issue payload.
+
+<a id="member-gfvalidationreport-methods-add_diagnostic"></a>
+
+### `add_diagnostic`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func add_diagnostic( severity: GFValidationIssue.Severity, kind: StringName, diagnostic: Dictionary, key: Variant = null, path: String = "", issue_metadata: Dictionary = {} ) -> GFValidationIssue:
+```
+
+添加带有生产者词条和参数的问题。原文可直接用于日志，报告复制与序列化时保留诊断记录。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `severity` | 问题严重级别。 |
+| `kind` | 问题类别。 |
+| `diagnostic` | 由 GFDiagnosticMessage.create() 生成的诊断。 |
+| `key` | 可选定位键。 |
+| `path` | 可选路径。 |
+| `issue_metadata` | 可选元数据。 |
+
+返回：已加入报告的问题。诊断记录无效时返回 null。
+
+结构：
+
+- `diagnostic`: GFDiagnosticMessage record with id, message and arguments.
+- `key`: Variant caller-defined location key.
+- `issue_metadata`: Dictionary of caller-defined issue metadata.
 
 <a id="member-gfvalidationreport-methods-add_info"></a>
 

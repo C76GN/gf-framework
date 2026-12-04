@@ -105,7 +105,17 @@ func _save_checked(
 		context.context_id = StringName(base_path.get_file())
 	for extension: String in formats:
 		var path: String = base_path + "." + extension
-		if ResourceSaver.save(resource, path) != OK or IDENTITY.matches(
+		if ResourceSaver.save(resource, path) != OK:
+			return false
+		if extension == "tres":
+			var saved: String = FileAccess.get_file_as_string(path)
+			if not saved.contains("[resource]\n"):
+				return false
+			var output: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+			if output == null or not output.store_string(saved.replace("[resource]\n", "[resource] ; input settings\n")):
+				return false
+			output.close()
+		if IDENTITY.matches(
 			path,
 			"Resource",
 			["GFInputContext"]

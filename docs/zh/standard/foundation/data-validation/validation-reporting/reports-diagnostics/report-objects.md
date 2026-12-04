@@ -17,6 +17,13 @@ print(data["ok"])
 print(data["summary"])
 ```
 
+需要多语言展示时，把生产者的词条与参数传给 `add_diagnostic()`。音频库等工具合并项目校验报告后，Inspector 可以按当前语言展示该词条。`add_error()` 和 `add_warning()` 收到的项目原文会原样显示。
+
+```gdscript
+var diagnostic := GFDiagnosticMessage.create("studio.audio:missing_bus", "Missing bus %s.", [bus_name])
+report.add_diagnostic(GFValidationIssue.Severity.WARNING, &"missing_bus", diagnostic)
+```
+
 需要把报告交给 JSON 文件、命令行、CI 或外部工具时，使用 `to_json_compatible_dict()`。它会通过 `GFReportValueCodec` 把 metadata、issue key 和附加字段中的 Godot 值转换成 JSON-safe 结构，并脱敏运行时对象：
 
 ```gdscript

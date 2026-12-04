@@ -83,6 +83,8 @@ const _MANIFEST_ALLOWED_KEYS: Array[String] = [
 	"template_records",
 	"project_setting_records",
 	"project_setting_section_records",
+	"task_records",
+	"resource_action_records",
 ]
 
 ## inspector、export 和 debugger 脚本记录可复制的字段名。
@@ -104,6 +106,7 @@ const _DOCK_RECORD_ALLOWED_KEYS: Array[String] = [
 	"path",
 	"label",
 	"short_label",
+	"presentation",
 	"order",
 ]
 
@@ -251,16 +254,8 @@ static func load_manifest_report(manifest_path: String) -> Dictionary:
 			skipped_records
 		)
 
-	var schema_version: int = _GF_VARIANT_ACCESS_SCRIPT.get_option_int(
-		data,
-		"schema_version",
-		-1
-	)
-	if schema_version not in [
-		4,
-		5,
-		SCHEMA_VERSION,
-	]:
+	var schema_version: Variant = data.get("schema_version")
+	if not (schema_version is int or schema_version is float) or schema_version != SCHEMA_VERSION:
 		issues.append(
 			_make_issue(
 				"unsupported_schema_version",
@@ -377,41 +372,39 @@ static func load_manifest_report(manifest_path: String) -> Dictionary:
 		package_id,
 		issues
 	)
-	if schema_version >= 5:
-		# 只发布脚本存在的页面动作；局部安装中已声明的缺失页面按原有降级状态处理。
-		_validate_record_identities(records, issues)
-		var page_owners: Dictionary = {}
-		for page: Dictionary in _GF_VARIANT_ACCESS_SCRIPT.get_option_array(records, "dock_records"):
-			page_owners[page["path"]] = page["owner_package_id"]
-		var active_pages: Dictionary = page_owners.duplicate()
-		for skipped: Dictionary in skipped_records:
-			if skipped.get("kind") == "missing_script" and skipped.get("path") == "dock_records":
-				var missing: String = str(skipped["actual_value"])
-				if not page_owners.has(missing):
-					page_owners[missing] = str(skipped["source_id"]).get_slice(":", 0)
-		for family: String in ["task_records", "resource_action_records"]:
-			var parsed: Dictionary = _WORKSPACE_RECORDS_SCRIPT.parse_records(
-				data.get(family, []),
-				package_id,
-				page_owners,
-				family == "resource_action_records",
-				"@gf:editor.workspace_home.general",
-				schema_version >= 6
-			)
-			var available: Array[Dictionary] = []
-			for action: Dictionary in _GF_VARIANT_ACCESS_SCRIPT.get_option_array(parsed, "records"):
-				if active_pages.has(action["page_path"]):
-					available.append(action)
-			records[family] = available
-			for message: String in _GF_VARIANT_ACCESS_SCRIPT.get_option_array(parsed, "errors"):
-				issues.append(
-					_make_issue(
-						"invalid_workspace_record",
-						normalized_path,
-						message,
-						family
-					)
+	# 只发布脚本存在的页面动作；局部安装中已声明的缺失页面按原有降级状态处理。
+	_validate_record_identities(records, issues)
+	var page_owners: Dictionary = {}
+	for page: Dictionary in _GF_VARIANT_ACCESS_SCRIPT.get_option_array(records, "dock_records"):
+		page_owners[page["path"]] = page["owner_package_id"]
+	var active_pages: Dictionary = page_owners.duplicate()
+	for skipped: Dictionary in skipped_records:
+		if skipped.get("kind") == "missing_script" and skipped.get("path") == "dock_records":
+			var missing: String = str(skipped["actual_value"])
+			if not page_owners.has(missing):
+				page_owners[missing] = str(skipped["source_id"]).get_slice(":", 0)
+	for family: String in ["task_records", "resource_action_records"]:
+		var parsed: Dictionary = _WORKSPACE_RECORDS_SCRIPT.parse_records(
+			data.get(family, []),
+			package_id,
+			page_owners,
+			family == "resource_action_records",
+			"@gf:editor.workspace_home.general"
+		)
+		var available: Array[Dictionary] = []
+		for action: Dictionary in _GF_VARIANT_ACCESS_SCRIPT.get_option_array(parsed, "records"):
+			if active_pages.has(action["page_path"]):
+				available.append(action)
+		records[family] = available
+		for message: String in _GF_VARIANT_ACCESS_SCRIPT.get_option_array(parsed, "errors"):
+			issues.append(
+				_make_issue(
+					"invalid_workspace_record",
+					normalized_path,
+					message,
+					family
 				)
+			)
 	_validate_record_identities(records, issues)
 	return _make_report(
 		issues.is_empty(),
@@ -475,9 +468,6 @@ static func _collect_script_records(
 	skipped_records: Array[Dictionary]
 ) -> Array[Dictionary]:
 	var records: Array[Dictionary] = []
-	if record_key == "dock_records" and _GF_VARIANT_ACCESS_SCRIPT.get_option_int(data, "schema_version") >= 6:
-		allowed_keys = allowed_keys.duplicate()
-		allowed_keys.append("presentation")
 	for raw_record: Dictionary in _get_record_dictionaries(
 		data,
 		record_key,
@@ -1342,15 +1332,7 @@ static func _manifest_uses_allowed_keys(
 ) -> bool:
 	for key_value: Variant in data.keys():
 		var key: String = _GF_VARIANT_ACCESS_SCRIPT.to_text(key_value)
-		var workspace_key: bool = key in ["task_records", "resource_action_records"]
-		var supports_workspace: bool = _GF_VARIANT_ACCESS_SCRIPT.get_option_int(data, "schema_version") >= 5
-		if (
-			not _MANIFEST_ALLOWED_KEYS.has(key)
-			and not (
-				supports_workspace
-				and workspace_key
-			)
-		):
+		if not _MANIFEST_ALLOWED_KEYS.has(key):
 			issues.append(
 				_make_issue(
 					"unknown_manifest_field",

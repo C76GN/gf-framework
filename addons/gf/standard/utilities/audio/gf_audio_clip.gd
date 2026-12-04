@@ -1,3 +1,5 @@
+@tool
+
 ## GFAudioClip: 可资源化的音频播放配置。
 ##
 ## 支持直接引用 `AudioStream`，也支持提供资源路径交给 `GFAudioUtility`

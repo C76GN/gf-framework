@@ -181,9 +181,7 @@ static func parse_dictionary(
 			data.get(family, []),
 			extension_id,
 			page_owners,
-			family == "resource_action_records",
-			"常用",
-			true
+			family == "resource_action_records"
 		)
 		normalized_data[family] = parsed["records"]
 		var family_errors: Array = parsed["errors"]

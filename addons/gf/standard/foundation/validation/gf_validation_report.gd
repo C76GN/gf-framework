@@ -100,6 +100,53 @@ func add_issue(issue: Variant) -> RefCounted:
 	return normalized_issue
 
 
+## 添加带有生产者词条和参数的问题。原文可直接用于日志，报告复制与序列化时保留诊断记录。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param severity: 问题严重级别。
+## [br]
+## @param kind: 问题类别。
+## [br]
+## @param diagnostic: 由 GFDiagnosticMessage.create() 生成的诊断。
+## [br]
+## @schema diagnostic: GFDiagnosticMessage record with id, message and arguments.
+## [br]
+## @param key: 可选定位键。
+## [br]
+## @schema key: Variant caller-defined location key.
+## [br]
+## @param path: 可选路径。
+## [br]
+## @param issue_metadata: 可选元数据。
+## [br]
+## @schema issue_metadata: Dictionary of caller-defined issue metadata.
+## [br]
+## @return 已加入报告的问题。诊断记录无效时返回 null。
+func add_diagnostic(
+	severity: GFValidationIssue.Severity,
+	kind: StringName,
+	diagnostic: Dictionary,
+	key: Variant = null,
+	path: String = "",
+	issue_metadata: Dictionary = {}
+) -> GFValidationIssue:
+	if not GFDiagnosticMessage.is_record(diagnostic):
+		return null
+	var issue: GFValidationIssue = _add_issue(
+		severity,
+		kind,
+		diagnostic["message"],
+		key,
+		path,
+		issue_metadata
+	)
+	issue.extra_fields["message_diagnostic"] = diagnostic.duplicate(true)
+	return issue
+
+
 ## 添加信息问题。
 ## [br]
 ## @api public
