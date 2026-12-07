@@ -69,8 +69,12 @@ func read_script(file: FileAccess) -> Dictionary:
 			0,
 			bytes.rfind(10) + 1
 		)
+	var source: Variant = _decode_utf8(bytes)
+	if not source is String:
+		return {}
+	var document_text: String = source
 	return _read_document(
-		bytes.get_string_from_utf8(),
+		document_text,
 		"gd_resource",
 		true,
 		length == bytes.size()
@@ -144,7 +148,9 @@ func _read_document(
 			):
 				script_id = id
 			continue
-		var field: String = _text_value()
+		var field: Variant = _text_value()
+		if field == null:
+			return {}
 		_advance()
 		if _token != "=":
 			return {}
@@ -163,7 +169,10 @@ func _read_document(
 			and field == "script/source"
 			and _token.begins_with('"')
 		):
-			embedded[script_id] = { "source": _text_value() }
+			var script_source: Variant = _text_value()
+			if script_source == null:
+				return {}
+			embedded[script_id] = { "source": script_source }
 		if not _skip_value():
 			return {}
 	if _offset != _source.length():
@@ -194,7 +203,10 @@ func _read_tag() -> Dictionary:
 			"path",
 			"uid",
 		]:
-			tag[field] = _text_value()
+			var value: Variant = _text_value()
+			if value == null:
+				return {}
+			tag[field] = value
 		if not _skip_value():
 			return {}
 	_advance()
@@ -212,7 +224,9 @@ func _read_binding(external: Dictionary, embedded: Dictionary) -> Dictionary:
 	_advance()
 	if not _token.begins_with('"') and not _token.is_valid_int():
 		return {}
-	var id: String = _text_value()
+	var id: Variant = _text_value()
+	if id == null:
+		return {}
 	_advance()
 	if _token != ")":
 		return {}
@@ -281,16 +295,44 @@ func _skip_group() -> bool:
 	return true
 
 
-## 解码资源属性名、字符串内容或数字 ID。
+## 仅向 Variant 解析器传入词法器已隔离的双引号字符串。返回 null 表示无法无损解码。
 ## [br]
 ## @api private
-func _text_value() -> String:
-	if _token.begins_with('"'):
+func _text_value() -> Variant:
+	if not _token.begins_with('"'):
+		return _token
+	if not _token.contains("\\"):
 		return _token.substr(
 			1,
 			_token.length() - 2
-		).c_unescape()
-	return _token
+		).trim_prefix("\uFEFF")
+	# 文本资源按文件字节解释转义，再将结果读为 UTF-8。str_to_var 的输入则是 Unicode 字符串。
+	var unicode_escape: bool = _token.contains("\\u") or _token.contains("\\U")
+	var literal: String = _token.to_utf8_buffer().get_string_from_ascii() if unicode_escape else _token
+	var decoded: Variant = str_to_var(literal)
+	if not decoded is String:
+		return null
+	var byte_text: String = decoded
+	if not unicode_escape:
+		return byte_text.trim_prefix("\uFEFF")
+	var bytes: PackedByteArray = PackedByteArray()
+	var _resized: int = bytes.resize(byte_text.length())
+	for index: int in range(byte_text.length()):
+		var value: int = byte_text.unicode_at(index)
+		if value > 0xff:
+			return null
+		bytes[index] = value
+	return _decode_utf8(bytes)
+
+
+## 接受文件解析器会跳过的 UTF-8 BOM；若解码丢失了其他字节则返回 null。
+## [br]
+## @api private
+func _decode_utf8(bytes: PackedByteArray) -> Variant:
+	var text: String = bytes.get_string_from_utf8()
+	if text.to_utf8_buffer() == bytes or ("\uFEFF" + text).to_utf8_buffer() == bytes:
+		return text
+	return null
 
 
 ## 读取下一个有效词元，注释中的引号不会改变字符串状态。

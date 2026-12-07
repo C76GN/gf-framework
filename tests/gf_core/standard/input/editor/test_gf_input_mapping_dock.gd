@@ -693,6 +693,130 @@ func test_commented_text_resources_reopen_and_reach_the_input_panel() -> void:
 	dock.free()
 
 
+func test_native_saved_context_with_escaped_script_name_and_reference_reopens() -> void:
+	var path: String = "user://gf_input_literal_%d.tres" % Time.get_ticks_usec()
+	var context: GFInputContext = GFInputContext.new()
+	context.context_id = &"escaped_context"
+	assert_eq(
+		ResourceSaver.save(context, path),
+		OK
+	)
+	var saved: String = FileAccess.get_file_as_string(path)
+	var root_reference: String = saved.get_slice("\nscript = ExtResource(", 1).get_slice(")", 0)
+	assert_true(root_reference.begins_with('"'))
+	var dock: GFInputMappingDock = GFInputMappingDock.new()
+	for property_name: String in [
+		"script",
+		r'"scr\u0069pt"',
+		r'"scr\U000069pt"',
+		r'"scr\ipt"',
+		r'"\u00ef\u00bb\u00bfscript"',
+	]:
+		_write_text(
+			path,
+			saved.replace(
+				"\nscript = ",
+				"\n" + property_name + " = "
+			)
+		)
+		_assert_context_reopens(
+			path,
+			dock,
+			context.context_id
+		)
+
+	# 文件中的两个字节转义与直接书写的 UTF-8 字符 é 指向同一个外部资源 ID。
+	var reference_text: String = saved.replace(root_reference, '"脚本é"')
+	for text: String in [
+		reference_text.replace('id="脚本é"', r'id="脚本\u00c3\u00a9"'),
+		reference_text.replace('ExtResource("脚本é")', r'ExtResource("脚本\u00c3\u00a9")'),
+		saved.replace("gf_input_context.gd", r"gf_input_cont\u0065xt.gd"),
+	]:
+		_write_text(path, text)
+		_assert_context_reopens(
+			path,
+			dock,
+			context.context_id
+		)
+
+	var embedded: GDScript = GDScript.new()
+	embedded.source_code = "extends GFInputContext\n"
+	assert_eq(
+		embedded.reload(),
+		OK
+	)
+	var embedded_context: GFInputContext = embedded.new()
+	embedded_context.context_id = &"escaped_embedded"
+	assert_eq(
+		ResourceSaver.save(embedded_context, path),
+		OK
+	)
+	var embedded_text: String = FileAccess.get_file_as_string(path)
+	assert_string_contains(embedded_text, 'script/source = "extends GFInputContext')
+	embedded_text = embedded_text.replace("script/source = ", r'"script/\u0073ource" = ')
+	_write_text(
+		path,
+		embedded_text.replace("extends GFInputContext", r"extends GFInput\u0043ontext")
+	)
+	_assert_context_reopens(
+		path,
+		dock,
+		embedded_context.context_id
+	)
+	dock.free()
+	_remove_file(path)
+
+
+func test_unreadable_script_identity_stays_unknown_and_literal_backslashes_stay_literal() -> void:
+	var path: String = "user://gf_input_unknown_literal_%d.tres" % Time.get_ticks_usec()
+	var saved: String = '[gd_resource type="Resource" script_class="GFInputContext" format=3]\n\n[ext_resource type="Script" path="res://addons/gf/standard/input/mapping/gf_input_context.gd" id="ctx"]\n\n[resource]\n'
+	for property_name: String in [
+		r'"scr\u00X9pt"',
+		r'"scr\ud800pt"',
+		r'"scr\u4e2dpt"',
+		r'"unfinished',
+	]:
+		_write_text(
+			path,
+			saved + property_name + ' = ExtResource("ctx")\n'
+		)
+		assert_eq(
+			_RESOURCE_IDENTITY_SCRIPT.classify(
+				path,
+				"Resource",
+				["GFInputContext"]
+			),
+			_RESOURCE_IDENTITY_SCRIPT.MatchResult.UNKNOWN,
+			property_name
+		)
+	_write_text(
+		path,
+		saved + r'"scr\\u0069pt"' + ' = ExtResource("ctx")\n'
+	)
+	var native: Resource = ResourceLoader.load(
+		path,
+		"",
+		ResourceLoader.CACHE_MODE_IGNORE_DEEP
+	)
+	assert_not_null(native)
+	assert_false(native is GFInputContext)
+	assert_eq(
+		_RESOURCE_IDENTITY_SCRIPT.classify(
+			path,
+			"Resource",
+			["GFInputContext"]
+		),
+		_RESOURCE_IDENTITY_SCRIPT.MatchResult.MISMATCH
+	)
+	var dock: GFInputMappingDock = GFInputMappingDock.new()
+	assert_eq(
+		dock.load_context_path(path),
+		ERR_INVALID_DATA
+	)
+	dock.free()
+	_remove_file(path)
+
+
 func test_load_context_path_rejects_unsupported_extension_without_losing_context() -> void:
 	var path: String = "user://gf_input_mapping_dock_invalid.txt"
 	_write_text(path, "not a resource")
@@ -1413,6 +1537,33 @@ func test_input_mapping_dock_bounds_issues_and_tree_rows() -> void:
 
 
 # --- 私有/辅助方法 ---
+
+func _assert_context_reopens(
+	path: String,
+	dock: GFInputMappingDock,
+	id: StringName
+) -> void:
+	var native: Resource = ResourceLoader.load(
+		path,
+		"",
+		ResourceLoader.CACHE_MODE_IGNORE_DEEP
+	)
+	assert_is(native, GFInputContext)
+	assert_eq(
+		_RESOURCE_IDENTITY_SCRIPT.classify(
+			path,
+			"Resource",
+			["GFInputContext"]
+		),
+		_RESOURCE_IDENTITY_SCRIPT.MatchResult.MATCH
+	)
+	assert_eq(
+		dock.load_context_path(path),
+		OK
+	)
+	if dock._context != null:
+		assert_eq(dock._context.context_id, id)
+
 
 func _make_context(with_conflict: bool) -> GFInputContext:
 	var context: GFInputContext = GFInputContext.new()

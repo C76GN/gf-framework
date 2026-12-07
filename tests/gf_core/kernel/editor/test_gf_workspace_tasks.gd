@@ -571,7 +571,7 @@ func test_resource_actions_follow_the_root_script_without_executing_it() -> void
 	created.append(script_path)
 	var text_path: String = root.path_join("external.tres")
 	var file: FileAccess = FileAccess.open(text_path, FileAccess.WRITE)
-	assert_true(file.store_string('[gd_resource type="Resource" format=3]\n[ext_resource type="Script" path="%s" id="s"]\n[resource]\nscript = ExtResource("s")\n' % script_path))
+	assert_true(file.store_string('[gd_resource type="Resource" format=3]\n[ext_resource type="Script" path="%s" id="s"]\n[resource]\n"scr\\u0069pt" = ExtResource("s")\n' % script_path))
 	file.close()
 	created.append(text_path)
 	assert_true(_available(host.get_resource_actions(PackedStringArray([text_path]))[0]))

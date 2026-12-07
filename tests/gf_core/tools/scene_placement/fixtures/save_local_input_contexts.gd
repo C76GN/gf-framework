@@ -115,7 +115,7 @@ func _save_checked(
 	formats: Array[String],
 	expected: bool,
 	passive: IDENTITY.MatchResult,
-	annotate_text_header: bool = true
+	rewrite_saved_text: bool = true
 ) -> bool:
 	var script: GDScript = ResourceLoader.load(script_path, "GDScript") as GDScript
 	if script == null or not script.can_instantiate():
@@ -131,15 +131,17 @@ func _save_checked(
 		if ResourceSaver.save(resource, path) != OK:
 			return false
 		if (
-			annotate_text_header
+			rewrite_saved_text
 			and extension == "tres"
 			and passive != IDENTITY.MatchResult.UNKNOWN
 		):
 			var saved: String = FileAccess.get_file_as_string(path)
-			if not saved.contains("[resource]\n"):
+			if not saved.contains("[resource]\n") or not saved.contains("\nscript = "):
 				return false
+			var rewritten: String = saved.replace("[resource]\n", "[resource] ; input settings\n")
+			rewritten = rewritten.replace("\nscript = ", '\n"scr\\u0069pt" = ')
 			var output: FileAccess = FileAccess.open(path, FileAccess.WRITE)
-			if output == null or not output.store_string(saved.replace("[resource]\n", "[resource] ; input settings\n")):
+			if output == null or not output.store_string(rewritten):
 				return false
 			output.close()
 		if IDENTITY.classify(
