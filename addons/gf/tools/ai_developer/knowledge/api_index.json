@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "a08452771d4232b3736afa9a65b6da58c0903027e0eabb7fde84e4773a77ddd3",
+  "source_digest": "7d53dfb479a349b7814e820c246551d7d29550b13f0e8485bf8809f9248ce407",
   "class_count": 951,
   "autoload_count": 1,
   "package_count": 63,
@@ -44481,7 +44481,7 @@
           "kind": "func",
           "name": "load_context_path",
           "signature": "func load_context_path(path: String) -> Error",
-          "summary": "从资源路径载入独立的只读磁盘快照，包含外部子资源；不覆写其他编辑器 owner 的缓存草稿。",
+          "summary": "显式打开资源时，静态未能确认的脚本由 Godot 加载并核验类型。成功后采用包含外部子资源的独立只读磁盘快照。",
           "visibility": "public"
         },
         {
