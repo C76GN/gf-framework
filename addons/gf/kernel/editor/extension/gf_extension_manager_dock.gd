@@ -785,8 +785,9 @@ func _add_extension_row(manifest: GFExtensionManifest, enabled: bool) -> void:
 	row.add_child(extension_version_label)
 
 	var status_label: Label = Label.new()
-	status_label.text = GFEditorText.text("editor.common.valid") if manifest.is_valid() else GFEditorText.text("editor.common.invalid")
-	status_label.tooltip_text = _join_strings(_present_issues(manifest.get_validation_diagnostics()))
+	var diagnostics: Array[Dictionary] = GFExtensionManifest.validate(manifest)
+	status_label.text = GFEditorText.text("editor.common.valid") if diagnostics.is_empty() else GFEditorText.text("editor.common.invalid")
+	status_label.tooltip_text = _join_strings(_present_issues(diagnostics))
 	status_label.custom_minimum_size = Vector2(STATUS_COLUMN_WIDTH, 0.0)
 	row.add_child(status_label)
 
@@ -1094,6 +1095,7 @@ func _get_draft_preset(preset_id: StringName) -> GFExtensionPreset:
 ## @api private
 func _show_manifest_details(manifest: GFExtensionManifest) -> void:
 	_selected_manifest_id = manifest.id
+	var diagnostics: Array[Dictionary] = GFExtensionManifest.validate(manifest)
 
 	var lines: PackedStringArray = PackedStringArray()
 	_append_packed_string(
@@ -1132,7 +1134,7 @@ func _show_manifest_details(manifest: GFExtensionManifest) -> void:
 	)
 	_append_packed_string(
 		lines,
-		GFEditorText.text("editor.extension_manager.status") % (GFEditorText.text("editor.common.valid") if manifest.is_valid() else GFEditorText.text("editor.common.invalid"))
+		GFEditorText.text("editor.extension_manager.status") % (GFEditorText.text("editor.common.valid") if diagnostics.is_empty() else GFEditorText.text("editor.common.invalid"))
 	)
 	_append_packed_string(
 		lines,
@@ -1170,7 +1172,7 @@ func _show_manifest_details(manifest: GFExtensionManifest) -> void:
 	)
 	_append_usage_warning_lines(lines, manifest)
 
-	var errors: Array[String] = _present_issues(manifest.get_validation_diagnostics())
+	var errors: Array[String] = _present_issues(diagnostics)
 	if not errors.is_empty():
 		_append_packed_string(lines, "")
 		_append_packed_string(

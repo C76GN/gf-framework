@@ -310,7 +310,7 @@ func _validate_table(
 ## [br]
 ## @param kind: 稳定问题类型。
 ## [br]
-## @param message: 面向工具或开发者的说明文本。
+## @param message: 自由文字或诊断记录。覆写时保留 Variant 参数，记录日志时可用 GFDiagnosticMessage.raw_text() 取原文。
 ## [br]
 ## @schema message: String or GFDiagnosticMessage record with the rule’s original arguments.
 ## [br]

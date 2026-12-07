@@ -15,10 +15,15 @@ const _MAX_SCRIPT_BYTES: int = 1024 * 1024
 ## @api private
 const _SKIP_NON_CODE: String = r"""(?:(?s:"{3}(?:\\.|(?!"{3})[^\\])*+(?:"{3}|\z)|'{3}(?:\\.|(?!'{3})[^\\])*+(?:'{3}|\z)|"(?:\\(?:\r\n|.)|[^"\\\r\n])*+"?|'(?:\\(?:\r\n|.)|[^'\\\r\n])*+'?)|#[^\r\n]*)(*SKIP)(*F)"""
 
+## GDScript 标识符的首字符与后续字符遵循不同的 Unicode 属性。
+## [br]
+## @api private
+const _IDENTIFIER: String = r"[_\p{XID_Start}]\p{XID_Continue}*+"
+
 ## 同行声明可带多个注解。引号内的括号和分号属于注解参数。
 ## [br]
 ## @api private
-const _ANNOTATIONS: String = r"""(?:@\w+(?:\h*\((?:[^()"'#\r\n]++|"(?:\\.|[^"\\])*+"|'(?:\\.|[^'\\])*+')*+\))?\h+)*+"""
+const _ANNOTATIONS: String = r"""(?:@{id}(?:\h*\((?:[^()"'#\r\n]++|"(?:\\.|[^"\\])*+"|'(?:\\.|[^'\\])*+')*+\))?\h+)*+"""
 
 ## 一次查询最多解析的基类声明数，包括查找继承成员时访问的类。
 ## [br]
@@ -36,22 +41,22 @@ static var _continuation: RegEx = RegEx.create_from_string(_SKIP_NON_CODE + r"|\
 ## 成员声明可由分号分隔。行内方法、匿名函数和属性访问器的语句属于自身作用域。
 ## [br]
 ## @api private
-static var _statement_end: RegEx = RegEx.create_from_string(_SKIP_NON_CODE + r"|;|[\r\n]|\bfunc\b|:\h*(?:get|set)(?:\h*\([^()\r\n]*+\))?\h*:")
+static var _statement_end: RegEx = RegEx.create_from_string(_SKIP_NON_CODE + r"|;|[\r\n]|(?<!\p{XID_Continue})func(?!\p{XID_Continue})|:\h*(?:get|set)(?:\h*\([^()\r\n]*+\))?\h*:")
 
 ## 已读取到完整声明时才提取名称、脚本路径和后续具名成员。
 ## [br]
 ## @api private
-static var _target: RegEx = RegEx.create_from_string(r"""\G(?:"((?:\\.|[^"\\])*+)"|'((?:\\.|[^'\\])*+)'|(\w+))((?:\h*\.\h*\w+)*)\h*(?=[:;#\r\n]|\z)""")
+static var _target: RegEx = RegEx.create_from_string(r"""\G(?:"((?:\\.|[^"\\])*+)"|'((?:\\.|[^'\\])*+)'|({id}))((?:\h*\.\h*{id})*)\h*(?=[:;#\r\n]|\z)""".replace("{id}", _IDENTIFIER))
 
 ## 常量可直接标识类，或通过字面路径 preload 引用脚本；其他表达式仅占据声明名。
 ## [br]
 ## @api private
-static var _alias_target: RegEx = RegEx.create_from_string(r"""\G\h*(?::\h*[\w.]*\h*)?=\h*(?:preload\h*\((?:\s++|#[^\r\n]*+)*+(?:"((?:\\.|[^"\\])*+)"|'((?:\\.|[^'\\])*+)')(?:\s++|#[^\r\n]*+)*+\)|(\w+))((?:\h*\.\h*\w+)*)\h*(?=[;#\r\n]|\z)""")
+static var _alias_target: RegEx = RegEx.create_from_string(r"""\G\h*(?::\h*(?:{id}(?:\h*\.\h*{id})*)?\h*)?=\h*(?:preload\h*\((?:\s++|#[^\r\n]*+)*+(?:"((?:\\.|[^"\\])*+)"|'((?:\\.|[^'\\])*+)')(?:\s++|#[^\r\n]*+)*+\)|({id}))((?:\h*\.\h*{id})*)\h*(?=[;#\r\n]|\z)""".replace("{id}", _IDENTIFIER))
 
 ## 按缩进区分类、常量与方法等成员。PCRE 在同一次搜索中跳过整段字面量和注释。
 ## [br]
 ## @api private
-static var _declaration: RegEx = RegEx.create_from_string(r"(?m)(?:^([ \t]*)|\G;\h*)" + _ANNOTATIONS + r"""(?:(?:class_name\h+\w+(?:\h*;\h*|\h+))?extends\h+|class\h+(\w+)(?:\h+extends\h+|\h*(?=:))|const\h+(\w+)\b|((?:static\h+)?(?:func|var|enum|signal|pass)\b|@))|""" + _SKIP_NON_CODE)
+static var _declaration: RegEx = RegEx.create_from_string((r"(?m)(?:^([ \t]*)|\G;\h*)" + _ANNOTATIONS + r"""(?:(?:class_name\h+{id}(?:\h*;\h*|\h+))?extends\h+|class\h+({id})(?:\h+extends\h+|\h*(?=:))|const\h+({id})|((?:static\h+)?(?:func|var|enum|signal|pass)(?!\p{XID_Continue})|@))|""").replace("{id}", _IDENTIFIER) + _SKIP_NON_CODE)
 
 ## 注册类与脚本路径只使用编辑器已有的索引。
 ## [br]

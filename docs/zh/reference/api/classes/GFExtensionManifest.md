@@ -41,7 +41,8 @@ GF 扩展元数据描述。 用于描述 GF 扩展的稳定 ID、版本、依赖
 | 方法 | [`duplicate_manifest`](#member-gfextensionmanifest-methods-duplicate_manifest) | `func duplicate_manifest() -> GFExtensionManifest:` |
 | 方法 | [`is_valid`](#member-gfextensionmanifest-methods-is_valid) | `func is_valid() -> bool:` |
 | 方法 | [`get_validation_errors`](#member-gfextensionmanifest-methods-get_validation_errors) | `func get_validation_errors() -> Array[String]:` |
-| 方法 | [`get_validation_diagnostics`](#member-gfextensionmanifest-methods-get_validation_diagnostics) | `func get_validation_diagnostics() -> Array[Dictionary]:` |
+| 方法 | [`validate`](#member-gfextensionmanifest-methods-validate) | `static func validate(manifest: GFExtensionManifest) -> Array[Dictionary]:` |
+| 方法 | [`_get_project_validation_diagnostics`](#member-gfextensionmanifest-methods-_get_project_validation_diagnostics) | `func _get_project_validation_diagnostics() -> Array[Dictionary]:` |
 
 ## 常量
 
@@ -406,12 +407,13 @@ func duplicate_manifest() -> GFExtensionManifest:
 ### `is_valid`
 
 - API：`public`
+- 首次版本：`3.17.0`
 
 ```gdscript
 func is_valid() -> bool:
 ```
 
-检查 manifest 是否满足基本规范。
+检查 manifest 的基础字段与项目追加的启用约束。
 
 返回：满足规范时返回 true。
 
@@ -420,29 +422,55 @@ func is_valid() -> bool:
 ### `get_validation_errors`
 
 - API：`public`
+- 首次版本：`3.17.0`
 
 ```gdscript
 func get_validation_errors() -> Array[String]:
 ```
 
-获取 manifest 规范错误。
+获取基础校验和项目约束的原文，供日志展示。
 
 返回：错误消息列表。
 
-<a id="member-gfextensionmanifest-methods-get_validation_diagnostics"></a>
+<a id="member-gfextensionmanifest-methods-validate"></a>
 
-### `get_validation_diagnostics`
+### `validate`
 
 - API：`public`
 - 首次版本：`unreleased`
 
 ```gdscript
-func get_validation_diagnostics() -> Array[Dictionary]:
+static func validate(manifest: GFExtensionManifest) -> Array[Dictionary]:
 ```
 
-获取校验错误及产生该错误的字段、ID 或路径。
+先检查 GF 字段和来源 schema，再合并项目返回的独立诊断。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `manifest` | 要检查的清单或项目子类实例。 |
 
 返回：可用于日志和本地化展示的独立记录。
+
+结构：
+
+- `return`: Array of GFDiagnosticMessage records.
+
+<a id="member-gfextensionmanifest-methods-_get_project_validation_diagnostics"></a>
+
+### `_get_project_validation_diagnostics`
+
+- API：`protected`
+- 首次版本：`unreleased`
+
+```gdscript
+func _get_project_validation_diagnostics() -> Array[Dictionary]:
+```
+
+返回项目追加的启用约束。每条诊断都会阻止启用，返回空数组表示项目检查通过。
+
+返回：供 GF 合并的项目诊断。
 
 结构：
 

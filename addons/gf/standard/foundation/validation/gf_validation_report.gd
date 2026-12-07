@@ -590,20 +590,13 @@ func to_dict(additional_fields: Dictionary = {}, options: Dictionary = {}) -> Di
 	if include_issue_count:
 		result["issue_count"] = issues.size()
 	result["issue_counts_by_kind"] = get_issue_counts_by_kind()
-	var summary: String = make_summary(summary_subject)
-	var diagnostic: Dictionary = summary_diagnostic(
-		summary_subject if not summary_subject.is_empty() else subject,
-		get_error_count(),
-		get_warning_count(),
-		GFVariantData.get_option_string(options, "summary_subject_key")
-	)
-	var summary_value: Variant = summary
-	if diagnostic["message"] == summary:
-		summary_value = diagnostic
 	GFDiagnosticMessage.set_field(
 		result,
 		"summary",
-		summary_value
+		_make_summary_value(
+			summary_subject,
+			GFVariantData.get_option_string(options, "summary_subject_key")
+		)
 	)
 	result["next_action"] = get_next_action(
 		next_actions,
@@ -749,13 +742,7 @@ func get_issue_counts_by_kind() -> Dictionary:
 ## [br]
 ## @return 摘要文本。
 func make_summary(subject_override: String = "") -> String:
-	var label: String = subject_override if not subject_override.is_empty() else subject
-	var diagnostic: Dictionary = summary_diagnostic(
-		label,
-		get_error_count(),
-		get_warning_count()
-	)
-	return str(diagnostic["message"])
+	return GFDiagnosticMessage.raw_text(_make_summary_value(subject_override, ""))
 
 
 ## 用计数和主题生成可序列化的校验摘要。
@@ -870,6 +857,30 @@ static func from_dict(data: Dictionary) -> RefCounted:
 	var report: GFValidationReport = GFValidationReport.new()
 	report.apply_dict(data)
 	return report
+
+
+# --- 可重写钩子 / 虚方法 ---
+
+## 为文字摘要和报告导出提供同一份原文或诊断记录。
+## [br]
+## @api protected
+## [br]
+## @since unreleased
+## [br]
+## @param subject_override: 临时覆盖的主题，空值使用报告主题。
+## [br]
+## @param subject_key: 调用方为固定主题指定的词条键。
+## [br]
+## @return 自由文字或带有词条与参数的诊断。
+## [br]
+## @schema return: String or GFDiagnosticMessage record.
+func _make_summary_value(subject_override: String, subject_key: String) -> Variant:
+	return summary_diagnostic(
+		subject_override if not subject_override.is_empty() else subject,
+		get_error_count(),
+		get_warning_count(),
+		subject_key
+	)
 
 
 # --- 私有/辅助方法 ---

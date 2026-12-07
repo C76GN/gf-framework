@@ -134,11 +134,14 @@ static func get_snapshot(
 	options: Dictionary = {}
 ) -> Dictionary:
 	var budget_state: Dictionary = _GF_EXTENSION_JSON_FILE_READER_SCRIPT.make_budget_state(options)
-	var signature: Dictionary = make_discovery_signature(
-		manifests,
+	var source_manifests: Array[GFExtensionManifest] = _duplicate_manifest_array(manifests)
+	var validation: Dictionary[GFExtensionManifest, Array] = _validate_manifests(source_manifests)
+	var signature: Dictionary = _make_discovery_signature(
+		source_manifests,
 		configured_ids,
 		options,
-		budget_state
+		budget_state,
+		validation
 	)
 	var force_refresh: bool = _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
 		options,
@@ -154,11 +157,12 @@ static func get_snapshot(
 
 	_store_snapshot(
 		_make_snapshot(
-			manifests,
+			source_manifests,
 			configured_ids,
 			options,
 			signature,
-			budget_state
+			budget_state,
+			validation
 		)
 	)
 	return _duplicate_snapshot(_snapshot_cache)
@@ -289,6 +293,70 @@ static func get_unknown_enabled_ids(
 ## [br]
 ## @schema return: Dictionary containing ok, extension_count, issue_count, duplicate_ids, invalid_manifests, manifest_load_errors, missing_dependencies, and dependency_cycles.
 static func make_manifest_graph_report(manifests: Array[GFExtensionManifest] = [], options: Dictionary = {}) -> Dictionary:
+	return _make_manifest_graph_report(
+		manifests,
+		options,
+		_validate_manifests(manifests)
+	)
+
+
+## 生成当前启用选择发现签名。
+## [br]
+## @api framework_internal
+## [br]
+## @layer kernel/extension
+## [br]
+## @param manifests: 当前可发现的扩展 manifest 列表。
+## [br]
+## @param configured_ids: 项目配置中的启用扩展 ID。
+## [br]
+## @param options: 签名选项。
+## [br]
+## @schema options: Dictionary，支持 builtin_extension_ids、manifest_load_errors、max_json_file_bytes、max_json_total_bytes 和 max_json_depth。
+## [br]
+## @param budget_state: 同一次发现操作共享的累计 JSON 预算。
+## [br]
+## @schema budget_state: Dictionary，由 GFExtensionJsonFileReader.make_budget_state() 创建并在签名与解析时原地更新。
+## [br]
+## @return 发现签名。
+## [br]
+## @schema return: Dictionary containing manifest_tokens, configured_ids, builtin_extension_ids, tool_contribution_files, manifest_load_errors, json_limits, and hash.
+static func make_discovery_signature(
+	manifests: Array[GFExtensionManifest] = [],
+	configured_ids: Array[String] = [],
+	options: Dictionary = {},
+	budget_state: Dictionary = {}
+) -> Dictionary:
+	return _make_discovery_signature(
+		manifests,
+		configured_ids,
+		options,
+		budget_state,
+		_validate_manifests(manifests)
+	)
+
+
+# --- 私有/辅助方法 ---
+
+## 对本次查询的每份清单只校验一次，签名和图报告共用同一组记录。
+## [br]
+## @api private
+static func _validate_manifests(manifests: Array[GFExtensionManifest]) -> Dictionary[GFExtensionManifest, Array]:
+	var result: Dictionary[GFExtensionManifest, Array] = {}
+	for manifest: GFExtensionManifest in manifests:
+		if manifest != null and not result.has(manifest):
+			result[manifest] = GFExtensionManifest.validate(manifest)
+	return result
+
+
+## 按同一份校验结果报告无效清单，并检查重复 ID、缺失依赖和依赖环。
+## [br]
+## @api private
+static func _make_manifest_graph_report(
+	manifests: Array[GFExtensionManifest],
+	options: Dictionary,
+	validation: Dictionary[GFExtensionManifest, Array]
+) -> Dictionary:
 	var builtin_ids: Array[String] = _get_builtin_extension_ids(options)
 	var manifest_by_id: Dictionary = {}
 	var seen_ids: Dictionary = {}
@@ -310,15 +378,16 @@ static func make_manifest_graph_report(manifests: Array[GFExtensionManifest] = [
 		if manifest == null:
 			continue
 
-		var errors: Array[String] = manifest.get_validation_errors()
-		if not errors.is_empty():
+		var diagnostics: Array[Dictionary] = validation[manifest]
+		if not diagnostics.is_empty():
 			invalid_manifests.append(
-				{
-					"stage": "validation",
-					"extension_id": manifest.id,
-					"source_path": manifest.source_path,
-					"errors": errors.duplicate(),
-				}
+				_make_issue_record(
+					"validation",
+					manifest.id,
+					manifest.source_path,
+					[],
+					diagnostics
+				)
 			)
 
 		if manifest.id.strip_edges().is_empty():
@@ -361,32 +430,15 @@ static func make_manifest_graph_report(manifests: Array[GFExtensionManifest] = [
 	}
 
 
-## 生成当前启用选择发现签名。
+## 将声明、校验记录和贡献文件内容写入本次启用选择的签名。
 ## [br]
-## @api framework_internal
-## [br]
-## @layer kernel/extension
-## [br]
-## @param manifests: 当前可发现的扩展 manifest 列表。
-## [br]
-## @param configured_ids: 项目配置中的启用扩展 ID。
-## [br]
-## @param options: 签名选项。
-## [br]
-## @schema options: Dictionary，支持 builtin_extension_ids、manifest_load_errors、max_json_file_bytes、max_json_total_bytes 和 max_json_depth。
-## [br]
-## @param budget_state: 同一次发现操作共享的累计 JSON 预算。
-## [br]
-## @schema budget_state: Dictionary，由 GFExtensionJsonFileReader.make_budget_state() 创建并在签名与解析时原地更新。
-## [br]
-## @return 发现签名。
-## [br]
-## @schema return: Dictionary containing manifest_tokens, configured_ids, builtin_extension_ids, tool_contribution_files, manifest_load_errors, json_limits, and hash.
-static func make_discovery_signature(
-	manifests: Array[GFExtensionManifest] = [],
-	configured_ids: Array[String] = [],
-	options: Dictionary = {},
-	budget_state: Dictionary = {}
+## @api private
+static func _make_discovery_signature(
+	manifests: Array[GFExtensionManifest],
+	configured_ids: Array[String],
+	options: Dictionary,
+	budget_state: Dictionary,
+	validation: Dictionary[GFExtensionManifest, Array]
 ) -> Dictionary:
 	if budget_state.is_empty():
 		budget_state.merge(
@@ -418,27 +470,18 @@ static func make_discovery_signature(
 	)
 	var json_limits: Dictionary = _GF_EXTENSION_JSON_FILE_READER_SCRIPT.get_limit_policy(options)
 	var signature_payload: Dictionary = {
-		"manifest_tokens": _make_manifest_tokens(manifests),
+		"manifest_tokens": _make_manifest_tokens(manifests, validation),
 		"configured_ids": _sorted_unique(configured_ids),
 		"builtin_extension_ids": builtin_extension_ids,
 		"tool_contribution_files": tool_contribution_files,
 		"manifest_load_errors": manifest_load_errors,
 		"json_limits": json_limits,
 	}
-	return {
-		"manifest_tokens": _make_manifest_tokens(manifests),
-		"configured_ids": _sorted_unique(configured_ids),
-		"builtin_extension_ids": builtin_extension_ids,
-		"tool_contribution_files": tool_contribution_files,
-		"manifest_load_errors": manifest_load_errors,
-		"json_limits": json_limits,
-		"hash": JSON.stringify(signature_payload).sha256_text(),
-	}
+	signature_payload["hash"] = JSON.stringify(signature_payload).sha256_text()
+	return signature_payload
 
 
-# --- 私有/辅助方法 ---
-
-## 复制 manifest 后按依赖优先解析请求 ID；无环时使用图排序，有环时可发警告并按 manifest 原顺序筛选已解析集合。
+## 按依赖优先解析请求 ID；无环时使用图排序，有环时可发警告并按 manifest 原顺序筛选已解析集合。
 ## [br]
 ## @api private
 static func _resolve_extension_dependencies(
@@ -447,9 +490,8 @@ static func _resolve_extension_dependencies(
 	options: Dictionary,
 	report_cycle_warnings: bool
 ) -> Array[String]:
-	var source_manifests: Array[GFExtensionManifest] = _duplicate_manifest_array(manifests)
 	var builtin_ids: Array[String] = _get_builtin_extension_ids(options)
-	var manifest_by_id: Dictionary = _build_manifest_map(source_manifests)
+	var manifest_by_id: Dictionary = _build_manifest_map(manifests)
 	var requested_ids: Array[String] = _sorted_unique(extension_ids)
 	var graph_report: Dictionary = _GF_DEPENDENCY_GRAPH_TOOLS.sort_dependency_first(
 		_array_to_packed_string_array(requested_ids),
@@ -468,8 +510,8 @@ static func _resolve_extension_dependencies(
 		return ordered
 
 	var resolved: Dictionary = _make_lookup_from_packed_string_array(resolved_order)
-	for manifest: GFExtensionManifest in source_manifests:
-		if resolved.has(manifest.id):
+	for manifest: GFExtensionManifest in manifests:
+		if manifest != null and resolved.has(manifest.id):
 			ordered.append(manifest.id)
 	return ordered
 
@@ -478,13 +520,13 @@ static func _resolve_extension_dependencies(
 ## [br]
 ## @api private
 static func _make_snapshot(
-	manifests: Array[GFExtensionManifest],
+	source_manifests: Array[GFExtensionManifest],
 	configured_ids: Array[String],
 	options: Dictionary,
 	signature: Dictionary,
-	budget_state: Dictionary
+	budget_state: Dictionary,
+	validation: Dictionary[GFExtensionManifest, Array]
 ) -> Dictionary:
-	var source_manifests: Array[GFExtensionManifest] = _duplicate_manifest_array(manifests)
 	var builtin_ids: Array[String] = _get_builtin_extension_ids(options)
 	var manifest_load_errors: Array[Dictionary] = _get_issue_records_from_value(
 		_GF_VARIANT_ACCESS_SCRIPT.get_option_value(
@@ -493,9 +535,10 @@ static func _make_snapshot(
 			[]
 		)
 	)
-	var graph_report: Dictionary = make_manifest_graph_report(
+	var graph_report: Dictionary = _make_manifest_graph_report(
 		source_manifests,
-		{ "builtin_extension_ids": builtin_ids, "manifest_load_errors": manifest_load_errors, }
+		{ "builtin_extension_ids": builtin_ids, "manifest_load_errors": manifest_load_errors, },
+		validation
 	)
 	var manifest_by_id: Dictionary = _build_manifest_map(source_manifests)
 	var normalized_configured_ids: Array[String] = _sorted_unique(configured_ids)
@@ -633,13 +676,6 @@ static func _duplicate_snapshot(snapshot: Dictionary) -> Dictionary:
 			snapshot,
 			"paths",
 			{}
-		)
-	)
-	result["tool_contribution_errors"] = _get_issue_records_from_value(
-		_GF_VARIANT_ACCESS_SCRIPT.get_option_value(
-			snapshot,
-			"tool_contribution_errors",
-			[]
 		)
 	)
 	result["signature"] = _GF_VARIANT_ACCESS_SCRIPT.get_option_dictionary(snapshot, "signature")
@@ -953,23 +989,13 @@ static func _make_tool_contribution_error_record(
 	errors: Array[String],
 	diagnostics: Array[Dictionary] = []
 ) -> Dictionary:
-	var result: Dictionary = {
-		"stage": "tool_contribution",
-		"extension_id": extension_id,
-		"source_path": source_path,
-		"errors": errors.duplicate(),
-	}
-	if not diagnostics.is_empty():
-		var values: Array[String] = result["errors"]
-		var bindings: Dictionary = {}
-		for record: Dictionary in diagnostics:
-			_DIAGNOSTIC_MESSAGE_SCRIPT.append_record(
-				values,
-				bindings,
-				record
-			)
-		result["errors_diagnostics"] = bindings
-	return result
+	return _make_issue_record(
+		"tool_contribution",
+		extension_id,
+		source_path,
+		errors,
+		diagnostics
+	)
 
 
 ## 深复制 JSON 读取选项，再以工具贡献文件专用错误文案覆盖读取器选项。
@@ -1020,7 +1046,7 @@ static func _make_tool_contribution_file_signatures(
 ## 将非 null manifest 的字典、根路径、来源路径及校验错误序列化为排序后的 token。
 ## [br]
 ## @api private
-static func _make_manifest_tokens(manifests: Array[GFExtensionManifest]) -> Array[String]:
+static func _make_manifest_tokens(manifests: Array[GFExtensionManifest], validation: Dictionary[GFExtensionManifest, Array]) -> Array[String]:
 	var tokens: Array[String] = []
 	for manifest: GFExtensionManifest in manifests:
 		if manifest == null:
@@ -1031,7 +1057,7 @@ static func _make_manifest_tokens(manifests: Array[GFExtensionManifest]) -> Arra
 					"data": manifest.to_dictionary(),
 					"root_path": manifest.root_path,
 					"source_path": manifest.source_path,
-					"validation_errors": manifest.get_validation_errors(),
+					"validation_diagnostics": validation[manifest],
 				}
 			)
 		)
@@ -1117,14 +1143,26 @@ static func _make_issue_record(
 	stage: String,
 	extension_id: String,
 	source_path: String,
-	errors: Array[String]
+	errors: Array[String],
+	diagnostics: Array[Dictionary] = []
 ) -> Dictionary:
-	return {
+	var result: Dictionary = {
 		"stage": stage,
 		"extension_id": extension_id,
 		"source_path": source_path,
 		"errors": errors.duplicate(),
 	}
+	if not diagnostics.is_empty():
+		var values: Array[String] = result["errors"]
+		var bindings: Dictionary = {}
+		for record: Dictionary in diagnostics:
+			_DIAGNOSTIC_MESSAGE_SCRIPT.append_record(
+				values,
+				bindings,
+				record
+			)
+		result["errors_diagnostics"] = bindings
+	return result
 
 
 ## 将 Variant 字典的键转为非空字符串，并读取对应的字符串数组值。

@@ -251,9 +251,42 @@ func test_summary_keeps_a_project_override_and_localizes_only_framework_subjects
 	var snapshot: Dictionary = project_report.to_dict()
 	assert_eq(
 		str(snapshot["summary"]),
-		"My project text"
+		"Validation report is healthy."
 	)
 	assert_false(snapshot.has("summary_diagnostic"))
+	assert_eq(
+		project_report.make_summary(),
+		snapshot["summary"]
+	)
+	var exported: Dictionary = project_report.to_json_compatible_dict()
+	for locale: String in ["en", "zh_CN"]:
+		GFEditorText.reload_catalogs(locale)
+		assert_eq(
+			GFEditorText.report_field(
+				"",
+				exported,
+				"summary"
+			),
+			"Validation report is healthy."
+		)
+	project_report.summary_value = "My project text"
+	assert_eq(
+		project_report.to_dict()["summary"],
+		"My project text"
+	)
+	project_report.summary_value = GFDiagnosticMessage.create(
+		"project.tools.unit_id",
+		"Unit %d",
+		[12]
+	)
+	var project_keyed: Dictionary = project_report.to_dict()
+	assert_eq(
+		GFEditorText.present_diagnostic(
+			project_keyed["summary_diagnostic"],
+			"zh_CN"
+		),
+		"单位 12"
+	)
 	var common: Dictionary = GFValidationReport.new().to_dict()
 	assert_eq(
 		GFEditorText.present_diagnostic(
@@ -1007,8 +1040,10 @@ func test_malformed_override_keeps_the_usable_settings_tooltip() -> void:
 class ProjectSummary:
 	extends GFValidationReport
 
-	func make_summary(_subject_override: String = "") -> String:
-		return "My project text"
+	var summary_value: Variant = "Validation report is healthy."
+
+	func _make_summary_value(_subject_override: String, _subject_key: String) -> Variant:
+		return summary_value
 
 
 class ApplyHost extends RefCounted:

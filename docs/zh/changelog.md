@@ -84,6 +84,9 @@
 
 ### 🔧 API 变动说明 (API Changes)
 
+- Manifest 通过 `GFExtensionManifest.validate(manifest)` 合并基础错误和项目约束。项目拒绝会阻止实际启用。[读取与校验](extensions/manifest/loading-validation.md)
+- 配置规则的 `_add_issue()` 现在接收普通字符串和结构化诊断。校验报告从摘要生产者取得词条身份，项目自由文字可与框架模板同文。[校验报告](standard/foundation/data-validation/validation-reporting/reports-diagnostics/report-objects.md)
+
 - 内置 `gf_editor_contributions.json` 只接受 v6。`GFValidationReport.add_diagnostic()` 可将生产者词条、参数与原文一起写入校验问题。[工作区贡献](editor/workspace.md#贡献任务与资源动作) · [报告对象](standard/foundation/data-validation/validation-reporting/reports-diagnostics/report-objects.md)
 - 扩展的 `editor/gf_tool_contribution.json` 统一使用 v5。省略的路径和任务记录均返回空数组，v2、v3 和 v4 将产生版本错误。[工具贡献格式](extensions/manifest/path-contributions.md)
 
@@ -103,6 +106,10 @@
 - `GFSpatialCanvas2D` 新增 `resolve_wheel_zoom_target()`，返回输入路由结果和受画布约束的缩放目标。
 
 ### 📘 升级指南 (Migration Guide)
+
+- Manifest 子类将原先覆写 `get_validation_errors()` 或 `get_validation_diagnostics()` 的准入规则迁入 `_get_project_validation_diagnostics()`。读取结构化结果的调用方改用 `GFExtensionManifest.validate(manifest)`。[项目约束与缓存](extensions/manifest/loading-validation.md)
+- 覆写 `GFConfigValidationRule._add_issue()` 时将 `message: String` 改为 `message: Variant`。显示原文时调用 `GFDiagnosticMessage.raw_text(message)`，向父类传递原始 `message`。[覆写示例](standard/utilities/io/config-remote-outbox/config-provider/validation-importer/validation-rules.md#使用边界)
+- 自定义 `GFValidationReport.make_summary()` 的子类将摘要实现迁入 `_make_summary_value(subject_override: String, subject_key: String) -> Variant`。读取文字摘要的调用方继续使用 `make_summary()`。[摘要导出](standard/foundation/data-validation/validation-reporting/reports-diagnostics/report-objects.md)
 
 - 将内置编辑器贡献清单的 `schema_version` 从 4 或 5 改为 6，保留已有的页面和动作声明。[内置清单升级说明](editor/workspace.md#贡献任务与资源动作)
 - 将已有扩展工具贡献清单的 `schema_version` 从 2、3 或 4 改为 5，保留已有合法字段，再重新应用已启用的扩展。[升级到 v5](extensions/manifest/path-contributions.md#升级到-v5)

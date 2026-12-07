@@ -33,6 +33,8 @@ var text := JSON.stringify(json_safe, "\t")
 
 `to_dict()` 仍适合 Godot 内部传递和测试断言；`to_json_compatible_dict()` 是跨进程、日志和文件边界的默认选择。
 
+项目自定义摘要时覆写 `_make_summary_value(subject_override: String, subject_key: String) -> Variant`。返回字符串可以逐字保留项目文案，返回 `GFDiagnosticMessage.create(...)` 可提供词条和参数。`make_summary()` 读取原文，`to_dict()` 与 JSON 导出使用同一份摘要。即便项目字符串与框架模板完全相同，也会按项目原文展示。
+
 需要在不同输出场景复用同一份报告时，可以把 `redaction_profile` 传给 `GFReportValueCodec`。常用 profile 包括开发调试用的 `debug`、默认支持诊断用的 `support`，以及严格脱敏用的 `privacy`。profile 只决定路径、对象摘要和敏感字段的导出强度，不改变原始报告对象；项目仍应在业务层决定哪些字段可以采集。
 
 ## Source Span

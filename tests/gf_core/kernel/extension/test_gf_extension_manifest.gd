@@ -34,42 +34,138 @@ class BinaryReferenceResource:
 
 
 class ProjectManifest extends GFExtensionManifest:
+	var project_errors: Array[Dictionary] = []
+	var checks: int = 0
+
+	func _get_project_validation_diagnostics() -> Array[Dictionary]:
+		checks += 1
+		return project_errors
+
+
+	# 模拟旧项目覆盖文字展示，确认准入只读取结构化校验。
 	func get_validation_errors() -> Array[String]:
-		return ["Project requirement"]
-
-
-class ManifestWithUnrenderableError extends GFExtensionManifest:
-	func get_validation_diagnostics() -> Array[Dictionary]:
-		return [{}]
+		return []
 
 
 # --- 测试方法 ---
 
-func test_manifest_validity_checks_records_and_project_validation() -> void:
-	var project_manifest: GFExtensionManifest = ProjectManifest.new()
-	project_manifest.id = "studio.tools"
-	project_manifest.display_name = "Tools"
-	project_manifest.version = "1.0"
-	project_manifest.root_path = "res://studio"
+func test_manifest_validity_graph_and_selection_share_project_constraints() -> void:
+	var manifest: ProjectManifest = ProjectManifest.new()
+	manifest.id = "studio.tools"
+	manifest.root_path = "res://studio"
+	manifest.installer_paths = ["res://studio/installer.gd"]
+	var manifests: Array[GFExtensionManifest] = [manifest]
+	var ids: Array[String] = [manifest.id]
+
+	for missing_fields: bool in [true, false]:
+		var expected: Array[String] = ["display_name is required", "version is required"]
+		if not missing_fields:
+			manifest.display_name = "Tools"
+			manifest.version = "1.0"
+			manifest.project_errors = [GFDiagnosticMessage.create("studio.policy", "Project requirement")]
+			expected = ["Project requirement"]
+		assert_eq(
+			GFDiagnosticMessage.messages(GFExtensionManifest.validate(manifest)),
+			expected
+		)
+		assert_false(manifest.is_valid())
+		var graph: Dictionary = GFExtensionSettings.get_manifest_graph_report(manifests)
+		assert_false(graph["ok"])
+		assert_eq(
+			graph["invalid_manifests"][0]["errors"],
+			expected
+		)
+		var previous_checks: int = manifest.checks
+		var denied: Dictionary = GF_EXTENSION_SELECTION_DISCOVERY_SCRIPT.get_snapshot(manifests, ids)
+		assert_eq(
+			manifest.checks,
+			previous_checks + 1
+		)
+		assert_eq(
+			denied["graph_report"],
+			graph
+		)
+		assert_false(denied["paths_allowed"])
+		assert_eq(
+			denied["paths"]["installer_paths"],
+			[]
+		)
+
+	var original: Dictionary = GF_EXTENSION_SELECTION_DISCOVERY_SCRIPT.get_snapshot(manifests, ids)
+	manifest.project_errors[0]["id"] = "studio.other_policy"
+	var changed: Dictionary = GF_EXTENSION_SELECTION_DISCOVERY_SCRIPT.get_snapshot(manifests, ids)
+	assert_gt(
+		changed["revision"],
+		original["revision"]
+	)
+	var issue: Dictionary = changed["graph_report"]["invalid_manifests"][0]
 	assert_eq(
-		project_manifest.get_validation_diagnostics(),
+		issue["errors_diagnostics"]["0"]["id"],
+		"studio.other_policy"
+	)
+	var cached: Dictionary = GF_EXTENSION_SELECTION_DISCOVERY_SCRIPT.get_snapshot(manifests, ids)
+	assert_eq(
+		cached["revision"],
+		changed["revision"]
+	)
+	manifest.project_errors.clear()
+	var allowed: Dictionary = GF_EXTENSION_SELECTION_DISCOVERY_SCRIPT.get_snapshot(manifests, ids)
+	assert_true(manifest.is_valid())
+	assert_true(allowed["graph_report"]["ok"])
+	assert_true(allowed["paths_allowed"])
+	assert_eq(
+		allowed["paths"]["installer_paths"],
+		manifest.installer_paths
+	)
+	assert_gt(
+		allowed["revision"],
+		cached["revision"]
+	)
+	manifest.project_errors = [{}]
+	var malformed: Dictionary = GF_EXTENSION_SELECTION_DISCOVERY_SCRIPT.get_snapshot(manifests, ids)
+	assert_false(manifest.is_valid())
+	assert_false(malformed["paths_allowed"])
+	assert_eq(
+		malformed["paths"]["installer_paths"],
 		[]
 	)
-	assert_false(project_manifest.is_valid())
-	var graph: Dictionary = GFExtensionSettings.get_manifest_graph_report([project_manifest])
-	assert_false(
-		GFVariantData.get_option_bool(
-			graph,
-			"ok",
-			true
-		)
+	GF_EXTENSION_SELECTION_DISCOVERY_SCRIPT.clear_cache()
+
+
+func test_manual_manifest_cache_publishes_project_policy_to_installer_getters() -> void:
+	var manifest: ProjectManifest = ProjectManifest.new()
+	manifest.id = "studio.tools"
+	manifest.display_name = "Tools"
+	manifest.version = "1.0"
+	manifest.root_path = "res://studio"
+	manifest.installer_paths = ["res://studio/installer.gd"]
+	manifest.project_errors = [GFDiagnosticMessage.create("", "Project requirement")]
+	var mode: Dictionary = _set_project_setting(GFExtensionSettings.EXTENSION_SELECTION_MODE_SETTING, "explicit")
+	var enabled: Dictionary = _set_project_setting(
+		GFExtensionSettings.ENABLED_EXTENSIONS_SETTING,
+		[manifest.id]
 	)
-	var invalid: Dictionary = graph["invalid_manifests"][0]
+	var auto_install: Dictionary = _set_project_setting(GFExtensionSettings.AUTO_INSTALL_ENABLED_INSTALLERS_SETTING, true)
+	GFExtensionSettings.set_cached_manifests([manifest])
+	manifest.project_errors.clear()
+	assert_false(GFExtensionSettings.get_manifest_graph_report()["ok"])
+	assert_false(GFExtensionSettings.get_extension_selection_report()["paths_allowed"])
 	assert_eq(
-		GFVariantData.get_option_array(invalid, "errors"),
-		["Project requirement"]
+		GFExtensionSettings.get_enabled_installer_paths(),
+		[]
 	)
-	assert_false(ManifestWithUnrenderableError.new().is_valid())
+	assert_push_warning("[GFExtensionSettings][extension_settings.manifest_graph_invalid] get_enabled_manifests blocked: invalid manifest studio.tools.")
+	GFExtensionSettings.set_cached_manifests([manifest])
+	assert_true(GFExtensionSettings.get_manifest_graph_report()["ok"])
+	assert_true(GFExtensionSettings.get_extension_selection_report()["paths_allowed"])
+	assert_eq(
+		GFExtensionSettings.get_enabled_installer_paths(),
+		manifest.installer_paths
+	)
+	GFExtensionSettings.clear_manifest_cache()
+	_restore_project_setting(GFExtensionSettings.AUTO_INSTALL_ENABLED_INSTALLERS_SETTING, auto_install)
+	_restore_project_setting(GFExtensionSettings.ENABLED_EXTENSIONS_SETTING, enabled)
+	_restore_project_setting(GFExtensionSettings.EXTENSION_SELECTION_MODE_SETTING, mode)
 
 
 func test_manifest_source_diagnostics_are_owned_by_each_snapshot_and_copy() -> void:
@@ -84,13 +180,13 @@ func test_manifest_source_diagnostics_are_owned_by_each_snapshot_and_copy() -> v
 		"res://studio"
 	)
 	var copy: GFExtensionManifest = manifest.duplicate_manifest()
-	var expected: Array[Dictionary] = manifest.get_validation_diagnostics().duplicate(true)
+	var expected: Array[Dictionary] = GFExtensionManifest.validate(manifest).duplicate(true)
 	assert_eq(
 		expected.size(),
 		2
 	)
 	for subject: GFExtensionManifest in [manifest, copy]:
-		var diagnostics: Array[Dictionary] = subject.get_validation_diagnostics()
+		var diagnostics: Array[Dictionary] = GFExtensionManifest.validate(subject)
 		var arguments: Array = diagnostics[0]["arguments"]
 		assert_eq(
 			arguments,
@@ -105,7 +201,7 @@ func test_manifest_source_diagnostics_are_owned_by_each_snapshot_and_copy() -> v
 			GFDiagnosticMessage.messages(expected)
 		)
 		assert_eq(
-			subject.get_validation_diagnostics(),
+			GFExtensionManifest.validate(subject),
 			expected
 		)
 	# 两个对象的源记录也各自拥有嵌套数据，即使调用方始终通过快照读取。
@@ -122,8 +218,8 @@ func test_manifest_source_diagnostics_are_owned_by_each_snapshot_and_copy() -> v
 		)
 	)
 	assert_eq(
-		manifest.get_validation_diagnostics(),
-		copy.get_validation_diagnostics()
+		GFExtensionManifest.validate(manifest),
+		GFExtensionManifest.validate(copy)
 	)
 
 
@@ -3040,6 +3136,62 @@ func test_tool_contribution_discovery_checks_script_and_catalog_paths() -> void:
 		{ "force_refresh": true }
 	)
 	var contribution_errors: Array = GF_VARIANT_ACCESS.get_option_array(snapshot, "tool_contribution_errors")
+
+	var cached: Dictionary = GF_EXTENSION_SELECTION_DISCOVERY_SCRIPT.get_snapshot(
+		[manifest],
+		[manifest.id]
+	)
+	assert_eq(
+		cached["revision"],
+		snapshot["revision"]
+	)
+	var language: String = GFEditorText.get_language()
+	for returned: Dictionary in [snapshot, cached]:
+		var keyed: int = 0
+		for issue: Dictionary in returned["tool_contribution_errors"]:
+			if not issue.has("errors_diagnostics"):
+				continue
+			keyed += 1
+			var record: Dictionary = issue["errors_diagnostics"]["0"]
+			assert_eq(
+				record["id"],
+				"editor.catalog.json_path"
+			)
+			assert_eq(
+				record["arguments"],
+				[resource_path]
+			)
+			assert_eq(
+				issue["errors"][0],
+				record["message"]
+			)
+			for locale: String in ["en", "zh_CN"]:
+				GFEditorText.reload_catalogs(locale)
+				var expected: String = "编辑器词表必须指向 JSON 文件：%s" if locale == "zh_CN" else "The editor text catalog requires a JSON file: %s"
+				assert_eq(
+					GFEditorText.report_list(
+						"",
+						issue,
+						"errors"
+					),
+					[expected % resource_path]
+				)
+			record["arguments"][0] = "edited"
+			issue["errors"][0] = "edited"
+		assert_eq(keyed, 1)
+	GFEditorText.reload_catalogs(language)
+	var fresh: Dictionary = GF_EXTENSION_SELECTION_DISCOVERY_SCRIPT.get_snapshot(
+		[manifest],
+		[manifest.id]
+	)
+	assert_eq(
+		fresh["revision"],
+		cached["revision"]
+	)
+	assert_eq(
+		fresh["tool_contribution_errors"],
+		contribution_errors
+	)
 
 	_remove_path_if_exists(contribution_path)
 	_remove_path_if_exists(resource_path)

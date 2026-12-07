@@ -46,6 +46,7 @@
 | 方法 | [`get_next_action`](#member-gfvalidationreport-methods-get_next_action) | `func get_next_action( action_map: Dictionary = {}, fallback_action: String = "Review the first reported issue.", no_action: String = "No action required." ) -> String:` |
 | 方法 | [`promote_warnings_to_errors`](#member-gfvalidationreport-methods-promote_warnings_to_errors) | `func promote_warnings_to_errors(kinds: PackedStringArray = PackedStringArray()) -> RefCounted:` |
 | 方法 | [`from_dict`](#member-gfvalidationreport-methods-from_dict) | `static func from_dict(data: Dictionary) -> RefCounted:` |
+| 方法 | [`_make_summary_value`](#member-gfvalidationreport-methods-_make_summary_value) | `func _make_summary_value(subject_override: String, subject_key: String) -> Variant:` |
 
 ## 属性
 
@@ -735,3 +736,29 @@ static func from_dict(data: Dictionary) -> RefCounted:
 结构：
 
 - `data`: Dictionary report payload.
+
+<a id="member-gfvalidationreport-methods-_make_summary_value"></a>
+
+### `_make_summary_value`
+
+- API：`protected`
+- 首次版本：`unreleased`
+
+```gdscript
+func _make_summary_value(subject_override: String, subject_key: String) -> Variant:
+```
+
+为文字摘要和报告导出提供同一份原文或诊断记录。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `subject_override` | 临时覆盖的主题，空值使用报告主题。 |
+| `subject_key` | 调用方为固定主题指定的词条键。 |
+
+返回：自由文字或带有词条与参数的诊断。
+
+结构：
+
+- `return`: String or GFDiagnosticMessage record.

@@ -371,7 +371,7 @@ func _add_issue( report: Dictionary, context: Dictionary, kind: String, message:
 | `report` | 当前校验报告。 |
 | `context` | 校验上下文。 |
 | `kind` | 稳定问题类型。 |
-| `message` | 面向工具或开发者的说明文本。 |
+| `message` | 自由文字或诊断记录。覆写时保留 Variant 参数，记录日志时可用 GFDiagnosticMessage.raw_text() 取原文。 |
 
 结构：
 

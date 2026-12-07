@@ -873,6 +873,11 @@
     "zh_CN": "清单字段 %s 只能包含字符串。",
     "source": "manifest %s must contain only strings"
   },
+  "editor.manifest.project_diagnostic": {
+    "en": "Project validation returned an invalid diagnostic record.",
+    "zh_CN": "项目校验返回了无效的诊断记录。",
+    "source": "Project validation returned an invalid diagnostic record."
+  },
   "editor.manifest.relation": {
     "en": "Unsupported manifest relation field: %s",
     "zh_CN": "不支持的清单关系字段：%s",

@@ -46,7 +46,21 @@ class LegacyLocationCopyStage extends GFConfigPipelineValidationStage:
 
 
 class ProjectRegexRule extends GFConfigRegexValidationRule:
-	pass
+	var last_message: String
+
+	func _add_issue(
+		report: Dictionary,
+		context: Dictionary,
+		kind: String,
+		message: Variant
+	) -> void:
+		last_message = GFDiagnosticMessage.raw_text(message)
+		super._add_issue(
+			report,
+			context,
+			kind,
+			message
+		)
 
 
 class ProjectDiagnosticRule extends GFConfigValidationRule:
@@ -202,6 +216,10 @@ func test_issue_rows_preserve_project_text_and_translate_explicit_records_after_
 	assert_engine_error("missing closing parenthesis")
 	var rule_script: Script = inherited.get_script()
 	var regex_issue: Dictionary = inherited_report.issues[0]
+	assert_eq(
+		inherited.last_message,
+		regex_issue["message"]
+	)
 	assert_eq(
 		GFVariantData.get_option_string(regex_issue, "kind"),
 		"regex_compile_failed"

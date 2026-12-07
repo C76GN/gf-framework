@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFExtensionManifest" path="addons/gf/kernel/extension/gf_extension_manifest.gd" module="kernel" extends="RefCounted" classDigest="d883455751b5f89ed6b6675ed08c0c9698ea224bac2dcbcceba07cdef6e4dc18">
+<class name="GFExtensionManifest" path="addons/gf/kernel/extension/gf_extension_manifest.gd" module="kernel" extends="RefCounted" classDigest="d06f32a75a024b34d5f474d3329f133cc2b0c5daa5a2392324c835af58fa3481">
 	<description>GFExtensionManifest: GF 扩展元数据描述。
 用于描述 GF 扩展的稳定 ID、版本、依赖、运行时安装入口和编辑器展示元数据。</description>
 	<tags>
@@ -210,26 +210,39 @@
 		</member>
 		<member kind="method" name="is_valid">
 			<signature>func is_valid() -&gt; bool:</signature>
-			<description>检查 manifest 是否满足基本规范。</description>
+			<description>检查 manifest 的基础字段与项目追加的启用约束。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">满足规范时返回 true。</tag>
+				<tag name="since">3.17.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="get_validation_errors">
 			<signature>func get_validation_errors() -&gt; Array[String]:</signature>
-			<description>获取 manifest 规范错误。</description>
+			<description>获取基础校验和项目约束的原文，供日志展示。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">错误消息列表。</tag>
+				<tag name="since">3.17.0</tag>
 			</tags>
 		</member>
-		<member kind="method" name="get_validation_diagnostics">
-			<signature>func get_validation_diagnostics() -&gt; Array[Dictionary]:</signature>
-			<description>获取校验错误及产生该错误的字段、ID 或路径。</description>
+		<member kind="method" name="validate">
+			<signature>static func validate(manifest: GFExtensionManifest) -&gt; Array[Dictionary]:</signature>
+			<description>先检查 GF 字段和来源 schema，再合并项目返回的独立诊断。</description>
 			<tags>
 				<tag name="api">public</tag>
+				<tag name="param">manifest: 要检查的清单或项目子类实例。</tag>
 				<tag name="return">可用于日志和本地化展示的独立记录。</tag>
+				<tag name="schema">return: Array of GFDiagnosticMessage records.</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="_get_project_validation_diagnostics">
+			<signature>func _get_project_validation_diagnostics() -&gt; Array[Dictionary]:</signature>
+			<description>返回项目追加的启用约束。每条诊断都会阻止启用，返回空数组表示项目检查通过。</description>
+			<tags>
+				<tag name="api">protected</tag>
+				<tag name="return">供 GF 合并的项目诊断。</tag>
 				<tag name="schema">return: Array of GFDiagnosticMessage records.</tag>
 				<tag name="since">unreleased</tag>
 			</tags>

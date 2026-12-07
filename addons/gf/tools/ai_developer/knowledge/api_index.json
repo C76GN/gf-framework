@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "7a7b530de22540960c7e6e1fc1edfd32f2c9ae6362f48d40fa4344d7e0f687ed",
+  "source_digest": "a08452771d4232b3736afa9a65b6da58c0903027e0eabb7fde84e4773a77ddd3",
   "class_count": 951,
   "autoload_count": 1,
   "package_count": 63,
@@ -34307,22 +34307,29 @@
           "kind": "func",
           "name": "is_valid",
           "signature": "func is_valid() -> bool",
-          "summary": "检查 manifest 是否满足基本规范。",
+          "summary": "检查 manifest 的基础字段与项目追加的启用约束。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "get_validation_errors",
           "signature": "func get_validation_errors() -> Array[String]",
-          "summary": "获取 manifest 规范错误。",
+          "summary": "获取基础校验和项目约束的原文，供日志展示。",
           "visibility": "public"
         },
         {
           "kind": "func",
-          "name": "get_validation_diagnostics",
-          "signature": "func get_validation_diagnostics() -> Array[Dictionary]",
-          "summary": "获取校验错误及产生该错误的字段、ID 或路径。",
+          "name": "validate",
+          "signature": "static func validate(manifest: GFExtensionManifest) -> Array[Dictionary]",
+          "summary": "先检查 GF 字段和来源 schema，再合并项目返回的独立诊断。",
           "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "_get_project_validation_diagnostics",
+          "signature": "func _get_project_validation_diagnostics() -> Array[Dictionary]",
+          "summary": "返回项目追加的启用约束。每条诊断都会阻止启用，返回空数组表示项目检查通过。",
+          "visibility": "protected"
         }
       ]
     },
@@ -102669,6 +102676,13 @@
           "signature": "static func from_dict(data: Dictionary) -> RefCounted",
           "summary": "从字典创建报告。",
           "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "_make_summary_value",
+          "signature": "func _make_summary_value(subject_override: String, subject_key: String) -> Variant",
+          "summary": "为文字摘要和报告导出提供同一份原文或诊断记录。",
+          "visibility": "protected"
         }
       ]
     },

@@ -31,7 +31,7 @@ func _save_sample(kind: String) -> bool:
 	if DirAccess.make_dir_recursive_absolute(directory) != OK:
 		return false
 	var expected: bool = kind == "context"
-	var base: String = "GFInputContext" if expected else "Resource"
+	var base: String = "输入样例基类" if expected else "普通样例基类"
 	var parent: FileAccess = FileAccess.open(
 		directory.path_join("parent.gd"),
 		FileAccess.WRITE
@@ -43,13 +43,13 @@ func _save_sample(kind: String) -> bool:
 		directory.path_join("context_types.gd"),
 		FileAccess.WRITE
 	)
-	var family: String = '@tool\nextends RefCounted; const Parent = preload("parent.gd")\n\nclass ReviewBaseContext extends Parent:\n\tpass\n\nclass ReviewDerivedContext extends ReviewBaseContext:\n\tpass\n'
+	var family: String = '@tool\nextends RefCounted; const 父类 = preload("parent.gd")\n\nclass ReviewBaseContext extends 父类:\n\tpass\n\nclass 派生类e\u0301 extends ReviewBaseContext:\n\tpass\n'
 	if types == null or not types.store_string(family):
 		return false
 	types.close()
 	var script_path: String = directory.path_join("context.gd")
 	var child: FileAccess = FileAccess.open(script_path, FileAccess.WRITE)
-	if child == null or not child.store_string('@tool\nextends "context_types.gd".ReviewDerivedContext\n'):
+	if child == null or not child.store_string('@tool\nextends "context_types.gd".派生类e\u0301\n'):
 		return false
 	child.close()
 	return _save_checked(

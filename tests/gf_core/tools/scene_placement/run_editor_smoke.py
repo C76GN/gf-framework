@@ -283,6 +283,9 @@ def main() -> int:
 				environment.pop("GF_SCENE_PLACEMENT_SMOKE_IMAGE_DIR", None)
 			executable = maintenance.resolve_godot_executable(environment=environment, cwd=ROOT)
 			common = [str(executable), "--editor", "--rendering-method", "gl_compatibility", "--audio-driver", "Dummy", "--path", str(project)]
+			# Godot registers global script classes on import, before the resource-saving process starts.
+			for name, base in (("输入样例基类", "GFInputContext"), ("普通样例基类", "Resource")):
+				(project / f"{base}_sample.gd").write_text(f"@tool\nclass_name {name} extends {base}\n", encoding="utf-8")
 			write_project(project, enabled=False)
 			phases: list[dict[str, object]] = []
 			report["phases"] = phases

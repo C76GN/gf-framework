@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFValidationReport" path="addons/gf/standard/foundation/validation/gf_validation_report.gd" module="standard" extends="RefCounted" classDigest="826f57da347d65cb7c9f4de030432910ad74d34801d72d83fe92aeb35d56b5b7">
+<class name="GFValidationReport" path="addons/gf/standard/foundation/validation/gf_validation_report.gd" module="standard" extends="RefCounted" classDigest="b11a40bc2fdc6f6cbfdfd374966c46fcd93915022cb023eac9f4bdaed71ee4a7">
 	<description>GFValidationReport: 通用校验报告数据结构。
 用于聚合 `GFValidationIssue`，提供错误/警告统计、健康状态、摘要、下一步建议
 和字典序列化。报告不绑定具体配置、存档、节点或编辑器业务语义。</description>
@@ -363,6 +363,18 @@ issues 合并视为幂等空操作；其他 metadata 仍按来源类型的正常
 				<tag name="param">data: 输入字典。</tag>
 				<tag name="return">新报告。</tag>
 				<tag name="schema">data: Dictionary report payload.</tag>
+			</tags>
+		</member>
+		<member kind="method" name="_make_summary_value">
+			<signature>func _make_summary_value(subject_override: String, subject_key: String) -&gt; Variant:</signature>
+			<description>为文字摘要和报告导出提供同一份原文或诊断记录。</description>
+			<tags>
+				<tag name="api">protected</tag>
+				<tag name="param">subject_override: 临时覆盖的主题，空值使用报告主题。</tag>
+				<tag name="param">subject_key: 调用方为固定主题指定的词条键。</tag>
+				<tag name="return">自由文字或带有词条与参数的诊断。</tag>
+				<tag name="schema">return: String or GFDiagnosticMessage record.</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 	</methods>
