@@ -46,7 +46,7 @@ static var _statement_end: RegEx = RegEx.create_from_string(_SKIP_NON_CODE + r"|
 ## 已读取到完整声明时才提取名称、脚本路径和后续具名成员。
 ## [br]
 ## @api private
-static var _target: RegEx = RegEx.create_from_string(r"""\G(?:"((?:\\.|[^"\\])*+)"|'((?:\\.|[^'\\])*+)'|({id}))((?:\h*\.\h*{id})*)\h*(?=[:;#\r\n]|\z)""".replace("{id}", _IDENTIFIER))
+static var _target: RegEx = RegEx.create_from_string(r"""\G(?:r?(?:"((?:\\.|[^"\\])*+)"|'((?:\\.|[^'\\])*+)')|({id}))((?:\h*\.\h*{id})*)\h*(?=[:;#\r\n]|\z)""".replace("{id}", _IDENTIFIER))
 
 ## 常量可直接标识类，或通过字面路径 preload 引用脚本；其他表达式仅占据声明名。
 ## [br]
@@ -299,7 +299,9 @@ func _index_script(
 		var entry: _Scope = _scopes[entry_id]
 		if target != null:
 			entry._base_name = target.get_string(3)
-			entry._base_path = (target.get_string(1) + target.get_string(2)).c_unescape()
+			var path_literal: String = target.get_string(1) + target.get_string(2)
+			var raw_path: bool = source.substr(cursor, 2) in ['r"', "r'"]
+			entry._base_path = path_literal if raw_path else path_literal.c_unescape()
 			entry._members = target.get_string(4).strip_edges().split(".", false)
 			cursor = target.get_end()
 		else:

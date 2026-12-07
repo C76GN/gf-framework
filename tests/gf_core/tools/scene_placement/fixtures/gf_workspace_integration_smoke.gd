@@ -1518,6 +1518,9 @@ func _verify_local_input_menus(
 			"tool_inline",
 			"statement_tail",
 			"plain_resource",
+			"path_quoted",
+			"path_raw",
+			"path_raw_backslash",
 		]:
 			for extension: String in ["tres", "res"]:
 				var sample_path: String = (
@@ -1542,7 +1545,13 @@ func _verify_local_input_menus(
 		var sample_format: String = "tres" if attempt == 0 else "res"
 		var input_path: String = "res://input_sample_context." + sample_format
 		var plain_path: String = "res://input_sample_plain." + sample_format
-		var continued_path: String = "res://input_sample_continued." + sample_format
+		var matching_paths: Array[String] = [
+			input_path,
+			"res://input_sample_continued." + sample_format,
+			"res://input_sample_path_quoted." + sample_format,
+			"res://input_sample_path_raw." + sample_format,
+			"res://input_sample_path_raw_backslash." + sample_format,
+		]
 		var indirect_path: String = "res://input_sample_indirect_context." + sample_format
 		var indirect_plain: String = "res://input_sample_indirect_plain." + sample_format
 		for location: String in ["filesystem", "asset_browser"]:
@@ -1552,10 +1561,8 @@ func _verify_local_input_menus(
 				plain_path,
 				indirect_path,
 				indirect_plain,
-				input_path,
-				continued_path,
-			]:
-				var expected: bool = path == input_path or path == continued_path
+			] + matching_paths:
+				var expected: bool = path in matching_paths
 				var popup: PopupMenu
 				var index: int = -1
 				if location == "filesystem":

@@ -165,7 +165,7 @@ static var _test_temp_path_override: String = ""
 ## [br]
 ## @return: 生成产物报告。success 只表示产物状态不是 failed；written 独立表示物理提交是否已经发生；skipped 可保留非 OK error_code 供调用方决定是否阻断。
 ## [br]
-## @schema return: JSON-safe Dictionary，包含 success、path、status、error_code、error、written、changed、dry_run、conflict、size_bytes、artifact_owner、generator_id、source_id、content_sha256、previous_sha256、expected_previous_sha256、encoding 和 metadata。
+## @schema return: JSON-safe Dictionary，包含 success、path、status、error_code、error、written、changed、dry_run、conflict、size_bytes、artifact_owner、generator_id、source_id、content_sha256、previous_sha256、expected_previous_sha256、encoding 和 metadata。error 保存原文；传入诊断时，error_diagnostic 保存对应的 GFDiagnosticMessage 记录。
 ## [br]
 ## @schema message: String or GFDiagnosticMessage record.
 static func make_report(
@@ -186,6 +186,7 @@ static func make_report(
 		"path": output_path,
 		"status": status,
 		"error_code": error_code,
+		"error": _DIAGNOSTIC_MESSAGE_SCRIPT.raw_text(message),
 		"written": _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
 			options,
 			"written",
@@ -228,11 +229,8 @@ static func make_report(
 			{}
 		).duplicate(true),
 	}
-	_DIAGNOSTIC_MESSAGE_SCRIPT.set_field(
-		report,
-		"error",
-		message
-	)
+	if _DIAGNOSTIC_MESSAGE_SCRIPT.is_record(message):
+		report["error_diagnostic"] = message
 	return _to_artifact_report_boundary(report)
 
 
@@ -257,7 +255,7 @@ static func make_report(
 ## [br]
 ## @return: 批量产物报告摘要。
 ## [br]
-## @schema return: JSON-safe Dictionary，包含 success、subject、artifact_count、status_counts、owner_counts、written_count、changed_count、dry_run_count、failed_count、skipped_count、paths、errors、metadata 和可选 reports。
+## @schema return: JSON-safe Dictionary，包含 success、subject、artifact_count、status_counts、owner_counts、written_count、changed_count、dry_run_count、failed_count、skipped_count、paths、errors、metadata 和可选 reports。errors 和 reports 中的条目均保留 error 原文，并独立复制与原文匹配的可选 error_diagnostic。
 static func summarize_reports(
 	reports: Array[Dictionary],
 	subject: String = "",
@@ -333,14 +331,14 @@ static func summarize_reports(
 			OK
 		)
 		if not error_text.is_empty() or error_code != OK:
-			errors.append(
-				{
-					"path": output_path,
-					"status": status_key,
-					"error_code": error_code,
-					"error": error_text,
-				}
-			)
+			var entry: Dictionary = {
+				"path": output_path,
+				"status": status_key,
+				"error_code": error_code,
+				"error": error_text,
+			}
+			_copy_error_diagnostic(report, entry)
+			errors.append(entry)
 
 	var result: Dictionary = {
 		"success": failed_count == 0,
@@ -1115,7 +1113,7 @@ static func _to_artifact_report_boundary(report: Dictionary) -> Dictionary:
 	)
 	if artifact_owner.is_empty():
 		artifact_owner = String(OWNER_GENERATED)
-	return {
+	var result: Dictionary = {
 		"success": _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
 			report,
 			"success",
@@ -1173,6 +1171,23 @@ static func _to_artifact_report_boundary(report: Dictionary) -> Dictionary:
 			)
 		),
 	}
+	_copy_error_diagnostic(report, result)
+	return result
+
+
+## 仅复制属于当前原文的诊断。JSON 值转换保留路径参数和精确数值绑定，并隔离嵌套容器。
+## [br]
+## @api private
+static func _copy_error_diagnostic(source: Dictionary, target: Dictionary) -> void:
+	var binding: Variant = source.get("error_diagnostic")
+	if not _DIAGNOSTIC_MESSAGE_SCRIPT.is_record(binding):
+		return
+	var record: Dictionary = binding
+	if record["message"] != target["error"]:
+		return
+	var normalized: Variant = _GF_VARIANT_ACCESS_SCRIPT.to_json_compatible(record)
+	if _DIAGNOSTIC_MESSAGE_SCRIPT.is_record(normalized):
+		target["error_diagnostic"] = normalized
 
 
 ## 将报告数组中的每项转换到统一产物报告边界结构。

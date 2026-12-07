@@ -398,6 +398,88 @@ func test_generate_with_report_fails_closed_when_schema_has_no_table_name() -> v
 	)
 
 
+func test_generated_and_summarized_errors_translate_after_json_roundtrip() -> void:
+	var generator: GFConfigAccessGenerator = GFConfigAccessGenerator.new()
+	var output_path: String = "user://gf_config_artifact_diagnostic_%d.gd" % Time.get_ticks_usec()
+	var artifact: Dictionary = generator.generate_with_report(
+		[{}],
+		output_path
+	)
+	var raw: String = "Schema 0 缺少非空 table_name/table_key。"
+	assert_eq(
+		GFVariantData.get_option_string(artifact, "error"),
+		raw
+	)
+	assert_eq(
+		GFGeneratedArtifactReport.get_error_code(artifact),
+		ERR_INVALID_DATA
+	)
+	assert_false(FileAccess.file_exists(output_path))
+	var project_report: Dictionary = GFGeneratedArtifactReport.make_report(
+		output_path,
+		GFGeneratedArtifactReport.STATUS_FAILED,
+		FAILED,
+		raw
+	)
+	var summary: Dictionary = GFGeneratedArtifactReport.summarize_reports(
+		[artifact, project_report],
+		"config",
+		{ "include_reports": true }
+	)
+	var saved_path: String = output_path.get_basename() + ".json"
+	var file: FileAccess = FileAccess.open(saved_path, FileAccess.WRITE)
+	assert_not_null(file)
+	if file == null:
+		return
+	assert_true(file.store_string(JSON.stringify({ "artifact": artifact, "summary": summary })))
+	file.close()
+	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(saved_path))
+	_GENERATOR_OUTPUT_TEST_SUPPORT.remove_generated_file(self, saved_path)
+	var saved_summary: Dictionary = saved["summary"]
+	var expected: Dictionary[String, String] = { "en": "Schema 0 needs a nonempty table_name or table_key.", "zh_CN": raw, }
+	var language: String = GFEditorText.get_language()
+	for locale: String in expected:
+		GFEditorText.reload_catalogs(locale)
+		for report: Dictionary in [
+			artifact,
+			saved["artifact"],
+			saved_summary["errors"][0],
+			saved_summary["reports"][0],
+		]:
+			var binding: Dictionary = GFVariantData.get_option_dictionary(report, "error_diagnostic")
+			assert_eq(
+				GFVariantData.get_option_string(binding, "id"),
+				"config_pipeline.schema_needs_a_nonempty_table_name_or_table"
+			)
+			assert_eq(
+				GFVariantData.get_option_string(report, "error"),
+				raw
+			)
+			assert_eq(
+				GFEditorText.report_field(
+					"config_pipeline",
+					report,
+					"error"
+				),
+				expected[locale]
+			)
+		for report: Dictionary in [
+			project_report,
+			saved_summary["errors"][1],
+			saved_summary["reports"][1],
+		]:
+			assert_false(report.has("error_diagnostic"))
+			assert_eq(
+				GFEditorText.report_field(
+					"config_pipeline",
+					report,
+					"error"
+				),
+				raw
+			)
+	GFEditorText.reload_catalogs(language)
+
+
 func test_build_source_accepts_dictionary_schemas() -> void:
 	var generator: GFConfigAccessGenerator = GFConfigAccessGenerator.new()
 

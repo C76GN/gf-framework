@@ -23,9 +23,12 @@ func _initialize() -> void:
 		"tool_inline",
 		"statement_tail",
 		"plain_resource",
+		"path_quoted",
+		"path_raw",
+		"path_raw_backslash",
 	]:
-		if not _save_continued_sample(form):
-			printerr("Failed to prepare continuation sample: " + form)
+		if not _save_declaration_sample(form):
+			printerr("Failed to prepare inheritance sample: " + form)
 			quit(1)
 			return
 	quit()
@@ -70,7 +73,7 @@ func _save_sample(kind: String) -> bool:
 	)
 
 
-func _save_continued_sample(form: String) -> bool:
+func _save_declaration_sample(form: String) -> bool:
 	var source: String = "# The next declaration is outside this comment. \\\n@tool extends \\\n    GFInputContext; const VALUE = 1\n"
 	if form == "single":
 		source = "@tool\nextends GFInputContext\n"
@@ -84,6 +87,12 @@ func _save_continued_sample(form: String) -> bool:
 		source = "@tool\nextends \\\n    Resource\nconst EXAMPLE = \"\"\"\nextends \\\n    GFInputContext\n\"\"\"\n"
 	elif form == "crlf":
 		source = source.replace("\n", "\r\n")
+	elif form == "path_quoted":
+		source = '@tool\nextends "res://addons/gf/standard/input/mapping/gf_input_context.gd"\n'
+	elif form == "path_raw":
+		source = '@tool\nextends r"res://addons/gf/standard/input/mapping/gf_input_context.gd"\n'
+	elif form == "path_raw_backslash":
+		source = "@tool\nextends r'.\\tool_inline.gd'\n"
 	var base_path: String = "res://local_input_sources/" + form
 	var script_path: String = base_path + ".gd"
 	var file: FileAccess = FileAccess.open(script_path, FileAccess.WRITE)
@@ -95,7 +104,8 @@ func _save_continued_sample(form: String) -> bool:
 		"res://input_sample_" + form,
 		["tres", "res"],
 		form != "plain_resource",
-		IDENTITY.MatchResult.MISMATCH if form == "plain_resource" else IDENTITY.MatchResult.MATCH
+		IDENTITY.MatchResult.MISMATCH if form == "plain_resource" else IDENTITY.MatchResult.MATCH,
+		not form.begins_with("path_")
 	)
 
 
@@ -104,7 +114,8 @@ func _save_checked(
 	base_path: String,
 	formats: Array[String],
 	expected: bool,
-	passive: IDENTITY.MatchResult
+	passive: IDENTITY.MatchResult,
+	annotate_text_header: bool = true
 ) -> bool:
 	var script: GDScript = ResourceLoader.load(script_path, "GDScript") as GDScript
 	if script == null or not script.can_instantiate():
@@ -119,7 +130,11 @@ func _save_checked(
 		var path: String = base_path + "." + extension
 		if ResourceSaver.save(resource, path) != OK:
 			return false
-		if extension == "tres" and passive != IDENTITY.MatchResult.UNKNOWN:
+		if (
+			annotate_text_header
+			and extension == "tres"
+			and passive != IDENTITY.MatchResult.UNKNOWN
+		):
 			var saved: String = FileAccess.get_file_as_string(path)
 			if not saved.contains("[resource]\n"):
 				return false

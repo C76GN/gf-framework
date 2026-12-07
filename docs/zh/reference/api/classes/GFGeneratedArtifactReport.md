@@ -164,7 +164,7 @@ static func make_report( output_path: String, status: StringName, error_code: Er
 结构：
 
 - `options`: Dictionary，可包含 written、changed、dry_run、conflict、size_bytes、metadata、artifact_owner、generator_id、source_id、content_sha256、previous_sha256、expected_previous_sha256 和 encoding；metadata 允许任意 Variant，返回时会通过 GFReportValueCodec 收束。
-- `return`: JSON-safe Dictionary，包含 success、path、status、error_code、error、written、changed、dry_run、conflict、size_bytes、artifact_owner、generator_id、source_id、content_sha256、previous_sha256、expected_previous_sha256、encoding 和 metadata。
+- `return`: JSON-safe Dictionary，包含 success、path、status、error_code、error、written、changed、dry_run、conflict、size_bytes、artifact_owner、generator_id、source_id、content_sha256、previous_sha256、expected_previous_sha256、encoding 和 metadata。error 保存原文；传入诊断时，error_diagnostic 保存对应的 GFDiagnosticMessage 记录。
 - `message`: String or GFDiagnosticMessage record.
 
 <a id="member-gfgeneratedartifactreport-methods-summarize_reports"></a>
@@ -194,7 +194,7 @@ static func summarize_reports( reports: Array[Dictionary], subject: String = "",
 
 - `reports`: Array of Dictionary artifact reports.
 - `options`: Dictionary，可包含 include_reports 和 metadata；metadata 允许任意 Variant，返回时会通过 GFReportValueCodec 收束。
-- `return`: JSON-safe Dictionary，包含 success、subject、artifact_count、status_counts、owner_counts、written_count、changed_count、dry_run_count、failed_count、skipped_count、paths、errors、metadata 和可选 reports。
+- `return`: JSON-safe Dictionary，包含 success、subject、artifact_count、status_counts、owner_counts、written_count、changed_count、dry_run_count、failed_count、skipped_count、paths、errors、metadata 和可选 reports。errors 和 reports 中的条目均保留 error 原文，并独立复制与原文匹配的可选 error_diagnostic。
 
 <a id="member-gfgeneratedartifactreport-methods-save_text"></a>
 

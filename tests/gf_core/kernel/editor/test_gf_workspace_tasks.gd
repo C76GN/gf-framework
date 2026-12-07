@@ -575,6 +575,11 @@ func test_resource_actions_follow_the_root_script_without_executing_it() -> void
 	file.close()
 	created.append(text_path)
 	assert_true(_available(host.get_resource_actions(PackedStringArray([text_path]))[0]))
+	gd = FileAccess.open(script_path, FileAccess.WRITE)
+	assert_true(gd.store_string('@tool\nextends r"res://addons/gf/extensions/flow/resources/gf_flow_graph.gd"\nstatic func _static_init() -> void:\n\tFileAccess.open("%s", FileAccess.WRITE).close()\n' % marker))
+	gd.close()
+	assert_true(_available(host.get_resource_actions(PackedStringArray([text_path]))[0]))
+	assert_false(FileAccess.file_exists(marker))
 	var classes_path: String = root.path_join("graph_types.gd")
 	var class_file: FileAccess = FileAccess.open(classes_path, FileAccess.WRITE)
 	var declarations: String = "\n".join(
