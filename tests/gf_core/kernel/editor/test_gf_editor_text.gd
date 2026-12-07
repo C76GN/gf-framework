@@ -168,6 +168,44 @@ func test_finite_large_float_keeps_its_translated_float_format() -> void:
 		)
 
 
+func test_missing_or_damaged_float_metadata_preserves_the_nested_raw_message() -> void:
+	var weight: Dictionary = GFDiagnosticMessage.create(
+		"project.tools.weight",
+		"Raw %.3f",
+		[0.0014999999999999996]
+	)
+	var restored: Dictionary = JSON.parse_string(JSON.stringify(weight))
+	var exact: Dictionary = restored["float_arguments"]
+	var _erased: bool = restored.erase("float_arguments")
+	assert_eq(
+		GFEditorText.present_diagnostic(restored, "zh_CN"),
+		"Raw 0.001"
+	)
+	for invalid: Variant in [
+		{ "0": "not a hex number" },
+		{ "0": "000000000000f07f" },
+		{ "0": "0000000000000040" },
+		{ "0": 0.0015 },
+		[],
+	]:
+		restored["float_arguments"] = invalid
+		var cause: Dictionary = GFDiagnosticMessage.create(
+			"project.tools.unit_cause",
+			"Cause: %s",
+			[restored]
+		)
+		assert_eq(
+			GFEditorText.present_diagnostic(cause, "zh_CN"),
+			"原因：Raw 0.001"
+		)
+	restored["float_arguments"] = exact
+	restored["arguments"] = [0.002]
+	assert_eq(
+		GFEditorText.present_diagnostic(restored, "zh_CN"),
+		"Raw 0.001"
+	)
+
+
 func test_ambiguous_or_invalid_integer_preserves_affected_diagnostic_raw_text() -> void:
 	var unit: Dictionary = GFDiagnosticMessage.create(
 		"project.tools.unit_id",

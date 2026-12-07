@@ -1543,15 +1543,19 @@ func _verify_local_input_menus(
 		var input_path: String = "res://input_sample_context." + sample_format
 		var plain_path: String = "res://input_sample_plain." + sample_format
 		var continued_path: String = "res://input_sample_continued." + sample_format
+		var indirect_path: String = "res://input_sample_indirect_context." + sample_format
+		var indirect_plain: String = "res://input_sample_indirect_plain." + sample_format
 		for location: String in ["filesystem", "asset_browser"]:
 			if not await _wait_fresh(plugin, page):
 				return false
 			for path: String in [
 				plain_path,
+				indirect_path,
+				indirect_plain,
 				input_path,
 				continued_path,
 			]:
-				var expected: bool = path != plain_path
+				var expected: bool = path == input_path or path == continued_path
 				var popup: PopupMenu
 				var index: int = -1
 				if location == "filesystem":
@@ -1632,6 +1636,25 @@ func _verify_local_input_menus(
 					location + " did not hand " + path + " to the input panel."
 				):
 					return false
+				if location == "asset_browser" and path == input_path:
+					if not _check(
+						panel.load_context_path(indirect_path) == OK,
+						"Explicit loading did not accept " + indirect_path
+					):
+						return false
+					if not _check(
+						panel.load_context_path(indirect_plain) == ERR_INVALID_DATA,
+						"Explicit loading accepted a resource of the wrong type: " + indirect_plain
+					):
+						return false
+					if not _check(
+						GFVariantData.get_option_string_name(
+							panel.get_last_report(),
+							"context_id"
+						) == &"input_sample_indirect_context",
+						"The input panel lost its last valid context."
+					):
+						return false
 				panel.set_input_context(null)
 				window.hide()
 	search.text = old_search

@@ -581,9 +581,14 @@ func test_resource_actions_follow_the_root_script_without_executing_it() -> void
 		[
 			'extends RefCounted; const Example = "; const SemicolonBase = Resource"; const SemicolonBase = preload("res://addons/gf/extensions/flow/resources/gf_flow_graph.gd")',
 			"class SemicolonLeaf extends SemicolonBase: pass",
+			'const SCRIPT_PATH = "res://addons/gf/extensions/flow/resources/gf_flow_graph.gd"',
+			"const IndirectBase = preload(SCRIPT_PATH)",
+			"class IndirectLeaf extends IndirectBase: pass",
 			'var details: Dictionary = {"name": get("script")}; const DictionaryBase = SemicolonBase',
 			"class DictionaryLeaf extends DictionaryBase: pass",
 			"class GraphBase extends GFFlowGraph: pass",
+			"class IndirectFamily extends IndirectBase:",
+			"\tclass Shadowed extends GraphBase: pass",
 			"class GraphBranch extends GraphBase: pass",
 			"class GraphFamily:",
 			"\tclass LocalBase extends GraphBranch: pass",
@@ -623,6 +628,8 @@ func test_resource_actions_follow_the_root_script_without_executing_it() -> void
 	var members: Dictionary[String, bool] = {
 		"GraphBase": true,
 		"SemicolonLeaf": true,
+		"IndirectLeaf": false,
+		"IndirectFamily.Shadowed": false,
 		"DictionaryLeaf": true,
 		"AliasFamily.NoInlineMethodShadow": true,
 		"GraphBranch": true,
@@ -716,12 +723,12 @@ func test_embedded_script_matches_only_declarations_within_the_utf8_byte_budget(
 				OK
 			)
 			assert_eq(
-				_IDENTITY.matches(
+				_IDENTITY.classify(
 					path,
 					"Resource",
 					["GFFlowGraph"]
 				),
-				within_prefix,
+				_IDENTITY.MatchResult.MATCH if within_prefix else _IDENTITY.MatchResult.UNKNOWN,
 				path
 			)
 			assert_eq(

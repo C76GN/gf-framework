@@ -44,9 +44,9 @@
 
 ### 🐛 Bug 修复 (Fixed)
 
-- 场景对照和实播可以从独立项目启动。资源动作识别同行注解、分号和同文件的继承别名。诊断报告经 JSON 保存后仍能精确呈现有符号 64 位整数。
+- 场景对照和实播可以从独立项目启动。资源动作识别同行注解、分号和同文件的继承别名。诊断报告经 JSON 保存后，切换语言仍能精确呈现有符号 64 位整数和有限浮点参数。
 
-- 输入上下文等资源通过同文件内部类间接继承时，文件系统与素材浏览器现在都能识别并打开对应工具。菜单查询按词法作用域读取声明，保留项目脚本的执行时机。[GF 工具地图](editor/tool-map.md)
+- 输入上下文等资源通过同文件内部类间接继承时，文件系统与素材浏览器现在都能识别并打开对应工具。菜单查询只读取声明。对无法静态确认的继承关系，可从输入映射面板明确加载，由 Godot 核验根对象类型。[GF 工具地图](editor/tool-map.md)
 - 手动跳过默认等待原动作及其子执行停写。允许动作并存时，可在该次调用传入 `SkipPolicy.ADVANCE_IMMEDIATELY`。退场保留的页面会关闭打开的子窗口和菜单，把输入交给当前页。[手动跳过](extensions/action-queue/queue-streams.md#队列控制) · [退场页面](extensions/action-queue/ui-motion.md)
 - 串行步骤在竞速选出赢家后，等待未移交的落败分支停止写入，再交接同一目标。保留的退场页面屏蔽输入，绑定到页面的 Tween 可自然完成并归还页面。[竞速交接](extensions/action-queue/visual-actions/groups-parallel.md#赢家与下一步的写入权) · [退场动效](extensions/action-queue/ui-motion.md)
 - 竞速没有可执行候选时默认跳过，普通队列继续，外层竞速可继续等待。需要候选的步骤可显式选 `NoEligibleBranchPolicy.FAIL`。批次取消后，执行身份保留到生产者及其子执行停写。[竞速与分支策略](extensions/action-queue/visual-actions/groups-parallel.md#无可执行分支)

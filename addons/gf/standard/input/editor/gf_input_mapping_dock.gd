@@ -289,7 +289,7 @@ func get_remap_config() -> GFInputRemapConfig:
 	return _remap_config
 
 
-## 从资源路径载入独立的只读磁盘快照，包含外部子资源；不覆写其他编辑器 owner 的缓存草稿。
+## 显式打开资源时，静态未能确认的脚本由 Godot 加载并核验类型。成功后采用包含外部子资源的独立只读磁盘快照。
 ## [br]
 ## @api public
 ## [br]
@@ -361,11 +361,11 @@ func load_context_path(path: String) -> Error:
 			),
 			ERR_OUT_OF_MEMORY
 		)
-	if not _RESOURCE_IDENTITY.matches(
+	if _RESOURCE_IDENTITY.classify(
 		normalized_path,
 		"Resource",
 		["GFInputContext"]
-	):
+	) == _RESOURCE_IDENTITY.MatchResult.MISMATCH:
 		return _render_load_failure(
 			"输入上下文类型不匹配。",
 			GFDiagnosticMessage.create(
@@ -381,6 +381,16 @@ func load_context_path(path: String) -> Error:
 		"Resource",
 		ResourceLoader.CACHE_MODE_IGNORE_DEEP
 	)
+	if resource == null:
+		return _render_load_failure(
+			"输入上下文加载失败。",
+			GFDiagnosticMessage.create(
+				"standard_input.cannot_read_resource",
+				"无法读取资源：%s",
+				[normalized_path]
+			),
+			ERR_INVALID_DATA
+		)
 	var context: GFInputContext = _get_input_context_value(resource)
 	if context == null:
 		return _render_load_failure(

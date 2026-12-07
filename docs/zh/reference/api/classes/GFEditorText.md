@@ -82,4 +82,4 @@ static func present_diagnostic(diagnostic: Dictionary, locale: String = "") -> S
 
 结构：
 
-- `diagnostic`: Dictionary with id:String, arguments:Array and message:String. Optional integer_arguments maps argument indices to exact signed decimal values. Nested records follow the same schema.
+- `diagnostic`: Dictionary with id:String, arguments:Array and message:String. Optional integer_arguments and float_arguments carry the exact values recorded by GFDiagnosticMessage.create(). Nested records follow the same schema.

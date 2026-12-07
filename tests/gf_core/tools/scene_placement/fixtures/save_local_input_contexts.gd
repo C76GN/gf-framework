@@ -5,7 +5,12 @@ const IDENTITY = preload("res://addons/gf/kernel/editor/workspace/gf_resource_sc
 
 
 func _initialize() -> void:
-	for kind: String in ["context", "plain"]:
+	for kind: String in [
+		"context",
+		"plain",
+		"indirect_context",
+		"indirect_plain",
+	]:
 		if not _save_sample(kind):
 			printerr("Failed to prepare local inheritance sample: " + kind)
 			quit(1)
@@ -30,7 +35,8 @@ func _save_sample(kind: String) -> bool:
 	var directory: String = "res://local_input_sources/" + kind
 	if DirAccess.make_dir_recursive_absolute(directory) != OK:
 		return false
-	var expected: bool = kind == "context"
+	var expected: bool = kind.ends_with("context")
+	var passive: IDENTITY.MatchResult = IDENTITY.MatchResult.MATCH if expected else IDENTITY.MatchResult.MISMATCH
 	var base: String = "输入样例基类" if expected else "普通样例基类"
 	var parent: FileAccess = FileAccess.open(
 		directory.path_join("parent.gd"),
@@ -44,6 +50,9 @@ func _save_sample(kind: String) -> bool:
 		FileAccess.WRITE
 	)
 	var family: String = '@tool\nextends RefCounted; const 父类 = preload("parent.gd")\n\nclass ReviewBaseContext extends 父类:\n\tpass\n\nclass 派生类e\u0301 extends ReviewBaseContext:\n\tpass\n'
+	if kind.begins_with("indirect_"):
+		family = family.replace('const 父类 = preload("parent.gd")', 'const SCRIPT_PATH = "parent.gd"\nconst 父类 = preload(SCRIPT_PATH)')
+		passive = IDENTITY.MatchResult.UNKNOWN
 	if types == null or not types.store_string(family):
 		return false
 	types.close()
@@ -56,7 +65,8 @@ func _save_sample(kind: String) -> bool:
 		script_path,
 		"res://input_sample_%s" % kind,
 		["tres", "res"],
-		expected
+		expected,
+		passive
 	)
 
 
@@ -84,7 +94,8 @@ func _save_continued_sample(form: String) -> bool:
 		script_path,
 		"res://input_sample_" + form,
 		["tres", "res"],
-		form != "plain_resource"
+		form != "plain_resource",
+		IDENTITY.MatchResult.MISMATCH if form == "plain_resource" else IDENTITY.MatchResult.MATCH
 	)
 
 
@@ -92,7 +103,8 @@ func _save_checked(
 	script_path: String,
 	base_path: String,
 	formats: Array[String],
-	expected: bool
+	expected: bool,
+	passive: IDENTITY.MatchResult
 ) -> bool:
 	var script: GDScript = ResourceLoader.load(script_path, "GDScript") as GDScript
 	if script == null or not script.can_instantiate():
@@ -107,7 +119,7 @@ func _save_checked(
 		var path: String = base_path + "." + extension
 		if ResourceSaver.save(resource, path) != OK:
 			return false
-		if extension == "tres":
+		if extension == "tres" and passive != IDENTITY.MatchResult.UNKNOWN:
 			var saved: String = FileAccess.get_file_as_string(path)
 			if not saved.contains("[resource]\n"):
 				return false
@@ -115,10 +127,10 @@ func _save_checked(
 			if output == null or not output.store_string(saved.replace("[resource]\n", "[resource] ; input settings\n")):
 				return false
 			output.close()
-		if IDENTITY.matches(
+		if IDENTITY.classify(
 			path,
 			"Resource",
 			["GFInputContext"]
-		) != expected:
+		) != passive:
 			return false
 	return true

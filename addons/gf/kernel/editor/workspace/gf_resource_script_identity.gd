@@ -3,6 +3,21 @@
 extends RefCounted
 
 
+# --- 枚举 ---
+
+## 被动查询可提供的根资源类型证据。
+## [br]
+## @api framework_internal
+enum MatchResult {
+	## 已确认原生类型或脚本继承链满足要求。
+	MATCH,
+	## 已确认根类型不满足要求。
+	MISMATCH,
+	## 当前索引、支持的声明语法或读取预算无法确认。
+	UNKNOWN,
+}
+
+
 # --- 常量 ---
 
 ## 一次查询中解析命名类和脚本的词法继承关系。
@@ -37,21 +52,14 @@ const _TEXT = preload("res://addons/gf/kernel/core/gf_resource_text_reader.gd")
 ## [br]
 ## @schema classes: Array of native or registered script class names.
 ## [br]
-## @return 实际根脚本或已确认原生类型符合要求时为 true。
-static func matches(
+## @return 类型匹配、不匹配或无法静态确认。
+static func classify(
 	path: String,
 	indexed_type: String,
 	classes: Array
-) -> bool:
-	if indexed_type in classes:
-		return true
-	for wanted: String in classes:
-		if (
-			ClassDB.class_exists(indexed_type)
-			and ClassDB.class_exists(wanted)
-			and ClassDB.is_parent_class(indexed_type, wanted)
-		):
-			return true
+) -> MatchResult:
+	if _matches_class(indexed_type, classes):
+		return MatchResult.MATCH
 	var paths: Dictionary[String, String] = {}
 	var names: Dictionary[String, String] = {}
 	for entry: Dictionary in ProjectSettings.get_global_class_list():
@@ -65,18 +73,42 @@ static func matches(
 	else:
 		var file: FileAccess = FileAccess.open(path, FileAccess.READ)
 		if file == null:
-			return false
+			return MatchResult.UNKNOWN
 		match path.get_extension().to_lower():
 			"tres":
 				descriptor = _TEXT.new().read_script(file)
 			"res":
 				descriptor = _BINARY.new().read_script(file)
 			_:
-				return false
+				return MatchResult.UNKNOWN
 	if descriptor.is_empty():
-		return false
-	return _HIERARCHY.new(paths, names).matches(
-		path,
-		descriptor,
-		classes
-	)
+		return MatchResult.UNKNOWN
+	var resolved: String
+	if descriptor.has("native_type"):
+		resolved = descriptor["native_type"]
+		if not ClassDB.class_exists(resolved):
+			return MatchResult.UNKNOWN
+	else:
+		resolved = _HIERARCHY.new(paths, names).resolve_class(
+			path,
+			descriptor,
+			classes
+		)
+	if resolved.is_empty():
+		return MatchResult.UNKNOWN
+	return MatchResult.MATCH if _matches_class(resolved, classes) else MatchResult.MISMATCH
+
+
+# --- 私有/辅助方法 ---
+
+## 注册脚本名按身份匹配，原生类型同时检查 ClassDB 的父类。
+## [br]
+## @api private
+static func _matches_class(type_name: String, classes: Array) -> bool:
+	if type_name in classes:
+		return true
+	if ClassDB.class_exists(type_name):
+		for wanted: String in classes:
+			if ClassDB.class_exists(wanted) and ClassDB.is_parent_class(type_name, wanted):
+				return true
+	return false

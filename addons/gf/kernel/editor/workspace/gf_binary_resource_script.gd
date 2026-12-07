@@ -141,9 +141,9 @@ var _cached_bytes: PackedByteArray = PackedByteArray()
 ## [br]
 ## @param file: 已打开、位于文件起点的原生二进制资源。
 ## [br]
-## @return 脚本描述；未绑定、损坏或未知格式时返回空字典。
+## @return 根脚本描述，或无脚本根对象的原生类型。无法确认时返回空字典。
 ## [br]
-## @schema return: Dictionary with path:String and optional uid:int, or source:String.
+## @schema return: Dictionary with path and optional uid, embedded source, or native_type for a root without a script.
 func read_script(file: FileAccess) -> Dictionary:
 	_file = file
 	_length = file.get_length()
@@ -197,9 +197,14 @@ func read_script(file: FileAccess) -> Dictionary:
 	if root < table_end or root >= _length:
 		return {}
 	_position = root
-	if _string() != native_type or not _find_property("script"):
+	if _string() != native_type:
 		return {}
-	if _uint(4) != 24:
+	if not _find_property("script"):
+		return { "native_type": native_type } if _valid else {}
+	var variant_type: int = _uint(4)
+	if variant_type == 1:
+		return { "native_type": native_type } if _valid else {}
+	if variant_type != 24:
 		return {}
 	match _uint(4):
 		1:

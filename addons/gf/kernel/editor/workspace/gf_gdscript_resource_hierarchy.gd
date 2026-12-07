@@ -101,7 +101,7 @@ func _init(paths: Dictionary[String, String], names: Dictionary[String, String])
 
 # --- 框架内部方法 ---
 
-## 沿实际根脚本的继承关系匹配已登记类型。
+## 沿根脚本的继承关系查找目标类，或确认继承链结束于哪个原生类。
 ## [br]
 ## @api framework_internal
 ## [br]
@@ -117,12 +117,12 @@ func _init(paths: Dictionary[String, String], names: Dictionary[String, String])
 ## [br]
 ## @schema classes: Array of native or registered script class names.
 ## [br]
-## @return 在同步读取预算内能确认继承目标时为 true。
-func matches(
+## @return 首个命中的目标类或最终的原生类。无法解析完整继承链时返回空字符串。
+func resolve_class(
 	owner_path: String,
 	descriptor: Dictionary,
 	classes: Array
-) -> bool:
+) -> String:
 	var current: int = -1
 	if descriptor.has("source"):
 		var source: String = str(descriptor["source"])
@@ -141,11 +141,12 @@ func matches(
 		and not visited.has(current)
 	):
 		var scope: _Scope = _scopes[current]
-		if scope._outer < 0 and scope._name in classes:
-			return true
+		var registered_match: bool = scope._outer < 0 and scope._name in classes
+		if registered_match or scope._path.is_empty():
+			return scope._name
 		visited[current] = true
 		current = _base_of(current)
-	return false
+	return ""
 
 
 # --- 私有/辅助方法 ---
@@ -295,12 +296,14 @@ func _index_script(
 				next_statement_indent += 1
 		var pattern: RegEx = _alias_target if is_alias else _target
 		var target: RegExMatch = pattern.search(source, cursor)
+		var entry: _Scope = _scopes[entry_id]
 		if target != null:
-			var entry: _Scope = _scopes[entry_id]
 			entry._base_name = target.get_string(3)
 			entry._base_path = (target.get_string(1) + target.get_string(2)).c_unescape()
 			entry._members = target.get_string(4).strip_edges().split(".", false)
 			cursor = target.get_end()
+		else:
+			entry._unknown_base = is_alias or source.substr(cursor, 1) != ":"
 	if truncated:
 		while owner >= 0:
 			_scopes[owner]._truncated = true
@@ -322,6 +325,8 @@ func _base_of(index: int) -> int:
 	scope._resolved = true
 	var base_name: String = scope._base_name
 	if base_name.is_empty() and scope._base_path.is_empty():
+		if scope._unknown_base:
+			_incomplete = true
 		return -1
 	var base: int = -1
 	if base_name.is_empty():
@@ -353,6 +358,8 @@ func _base_of(index: int) -> int:
 			part.strip_edges()
 		)
 	scope._base = base
+	if base < 0:
+		_incomplete = true
 	return base
 
 
@@ -365,7 +372,7 @@ func _lexical_class(owner: int, name: String) -> int:
 		if scope._name == name:
 			return owner
 		var found: int = _member(owner, name)
-		if found >= 0:
+		if found >= 0 or _incomplete:
 			return found
 		owner = scope._outer
 	return -1
@@ -432,6 +439,11 @@ class _Scope extends RefCounted:
 	## [br]
 	## @api private
 	var _base_path: String = ""
+
+	## 显式基类或常量表达式超出了可解析语法，其继承成员可能遮蔽外层同名声明。
+	## [br]
+	## @api private
+	var _unknown_base: bool = false
 
 	## 首段之后逐级查找的限定名称。
 	## [br]

@@ -248,6 +248,66 @@ func test_input_context_diagnostics_rejects_release_above_activation() -> void:
 	assert_false(GFVariantData.get_option_bool(report, "healthy"))
 
 
+func test_threshold_diagnostic_retains_its_value_after_json_file_round_trip() -> void:
+	var mapping: GFInputMapping = _make_valid_mapping(&"threshold_rounding")
+	mapping.action.value_type = GFInputAction.ValueType.AXIS_1D
+	mapping.action.activation_threshold = 0.0
+	mapping.action.release_threshold = (1.5 / 1000.0) * (1.0 - 0.000000000000000222)
+	var context: GFInputContext = GFInputContext.new()
+	context.context_id = &"threshold_rounding"
+	context.mappings = [mapping]
+	var report: Dictionary = _GFInputContextDiagnostics.build_context_report(context)
+	var path: String = "user://gf_threshold_report_%d.json" % Time.get_ticks_usec()
+	var english: String = "The action's release_threshold 0.001 exceeds its activation_threshold 0.000."
+	var chinese: String = "动作 release_threshold 0.001 高于 activation_threshold 0.000。"
+	var payloads: Dictionary[String, String] = {
+		"default": JSON.stringify(report),
+		"codec": GFReportValueCodec.stringify_json_compatible(report),
+		"full_precision": JSON.stringify(
+			report,
+			"",
+			true,
+			true
+		),
+	}
+	for format: String in payloads:
+		var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+		assert_not_null(file)
+		if file == null:
+			return
+		assert_true(file.store_string(payloads[format]))
+		file.close()
+		var restored: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+		var issues: Array = restored["issues"]
+		assert_eq(
+			issues.size(),
+			1
+		)
+		var issue: Dictionary = issues[0]
+		var kind: String = issue["kind"]
+		var message: String = issue["message"]
+		var diagnostic: Dictionary = issue["message_diagnostic"]
+		var received: float = diagnostic["arguments"][0]
+		assert_eq(kind, "invalid_threshold_order")
+		assert_eq(message, chinese)
+		assert_eq(
+			"%.3f" % received,
+			"0.001" if format == "full_precision" else "0.002"
+		)
+		assert_eq(
+			GFEditorText.present_diagnostic(diagnostic, "en"),
+			english
+		)
+		assert_eq(
+			GFEditorText.present_diagnostic(diagnostic, "zh_CN"),
+			chinese
+		)
+	assert_eq(
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path)),
+		OK
+	)
+
+
 func test_input_context_diagnostics_ignore_axis_thresholds_for_bool_action() -> void:
 	var mapping: GFInputMapping = _make_valid_mapping(&"confirm")
 	mapping.action.value_type = GFInputAction.ValueType.BOOL

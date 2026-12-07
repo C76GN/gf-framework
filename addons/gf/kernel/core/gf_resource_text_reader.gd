@@ -58,9 +58,9 @@ var _token: String = ""
 ## [br]
 ## @param file: 当前选中的文本资源文件。
 ## [br]
-## @return 未在预算内找到根脚本时返回空字典。
+## @return 根脚本描述，或无脚本根对象的原生类型。无法确认时返回空字典。
 ## [br]
-## @schema return: Dictionary with path and optional uid, or embedded source.
+## @schema return: Dictionary with path and optional uid, embedded source, or native_type for a root without a script.
 func read_script(file: FileAccess) -> Dictionary:
 	var length: int = file.get_length()
 	var bytes: PackedByteArray = file.get_buffer(mini(length, _MAX_TEXT_BYTES))
@@ -72,7 +72,8 @@ func read_script(file: FileAccess) -> Dictionary:
 	return _read_document(
 		bytes.get_string_from_utf8(),
 		"gd_resource",
-		true
+		true,
+		length == bytes.size()
 	)
 
 
@@ -105,12 +106,16 @@ func read_dependency_sections(source: String, header: String) -> Dictionary:
 func _read_document(
 	source: String,
 	header: String,
-	read_root_script: bool
+	read_root_script: bool,
+	complete: bool = true
 ) -> Dictionary:
 	_source = source.trim_prefix("\uFEFF")
 	_offset = 0
 	_advance()
-	if _token != "[" or _read_tag().get("tag") != header:
+	if _token != "[":
+		return {}
+	var document_header: Dictionary = _read_tag()
+	if document_header.get("tag") != header:
 		return {}
 	var external: Dictionary = {}
 	var embedded: Dictionary = {}
@@ -149,6 +154,9 @@ func _read_document(
 			and section == "resource"
 			and field == "script"
 		):
+			if _token == "null":
+				_advance()
+				continue
 			return _read_binding(external, embedded)
 		if (
 			not script_id.is_empty()
@@ -158,7 +166,11 @@ func _read_document(
 			embedded[script_id] = { "source": _text_value() }
 		if not _skip_value():
 			return {}
-	if read_root_script or _offset != _source.length():
+	if _offset != _source.length():
+		return {}
+	if read_root_script:
+		if complete and section == "resource":
+			return { "native_type": document_header.get("type", "") }
 		return {}
 	return { "has_external_resources": has_external_resources }
 

@@ -675,12 +675,13 @@ func test_commented_text_resources_reopen_and_reach_the_input_panel() -> void:
 			var reopened_context: GFInputContext = reopened
 			assert_eq(reopened_context.context_id, context_id)
 			assert_eq(reopened_context.resource_name, context.resource_name)
-		assert_true(
-			_RESOURCE_IDENTITY_SCRIPT.matches(
+		assert_eq(
+			_RESOURCE_IDENTITY_SCRIPT.classify(
 				path,
 				"Resource",
 				["GFInputContext"]
-			)
+			),
+			_RESOURCE_IDENTITY_SCRIPT.MatchResult.MATCH
 		)
 		assert_eq(
 			dock.load_context_path(path),
@@ -937,6 +938,14 @@ func test_load_context_path_rejects_non_context_resource() -> void:
 	)
 	var dock: GFInputMappingDock = GFInputMappingDock.new()
 
+	assert_eq(
+		_RESOURCE_IDENTITY_SCRIPT.classify(
+			path,
+			"Resource",
+			["GFInputContext"]
+		),
+		_RESOURCE_IDENTITY_SCRIPT.MatchResult.MISMATCH
+	)
 	var load_error: Error = dock.load_context_path(path)
 
 	assert_eq(

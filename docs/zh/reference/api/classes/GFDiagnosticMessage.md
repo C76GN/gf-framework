@@ -51,7 +51,7 @@ static func create( id: String, source: String, arguments: Array = [] ) -> Dicti
 结构：
 
 - `arguments`: Array of format arguments. Nested GFDiagnosticMessage records retain their own id, arguments and message.
-- `return`: Dictionary with id:String, arguments:Array and message:String. When integer arguments are present, integer_arguments maps their decimal array indices to their signed decimal values for lossless JSON transport. Nested records use the same shape.
+- `return`: Dictionary with id:String, arguments:Array and message:String. integer_arguments maps decimal indices to exact signed decimal integers. float_arguments maps decimal indices of finite floats to the 16 lowercase hex digits of their little-endian IEEE 754 binary64 bytes. Nested records use the same shape.
 
 <a id="member-gfdiagnosticmessage-methods-messages"></a>
 

@@ -27,7 +27,7 @@ extends RefCounted
 ## [br]
 ## @return 独立的纯数据记录，message 可直接写入原始日志。
 ## [br]
-## @schema return: Dictionary with id:String, arguments:Array and message:String. When integer arguments are present, integer_arguments maps their decimal array indices to their signed decimal values for lossless JSON transport. Nested records use the same shape.
+## @schema return: Dictionary with id:String, arguments:Array and message:String. integer_arguments maps decimal indices to exact signed decimal integers. float_arguments maps decimal indices of finite floats to the 16 lowercase hex digits of their little-endian IEEE 754 binary64 bytes. Nested records use the same shape.
 static func create(
 	id: String,
 	source: String,
@@ -36,11 +36,19 @@ static func create(
 	var values: Array = []
 	var stored: Array = []
 	var integer_arguments: Dictionary = {}
+	var float_arguments: Dictionary = {}
 	for argument: Variant in arguments:
 		if argument is NodePath or argument is StringName:
 			argument = str(argument)
 		if argument is int:
 			integer_arguments[str(stored.size())] = str(argument)
+		elif argument is float:
+			var number: float = argument
+			if is_finite(number):
+				var bytes: PackedByteArray = PackedByteArray()
+				var _resized: int = bytes.resize(8)
+				bytes.encode_double(0, number)
+				float_arguments[str(stored.size())] = bytes.hex_encode()
 		stored.append(argument)
 		if is_record(argument):
 			var nested: Dictionary = argument
@@ -59,6 +67,8 @@ static func create(
 	}
 	if not integer_arguments.is_empty():
 		diagnostic["integer_arguments"] = integer_arguments
+	if not float_arguments.is_empty():
+		diagnostic["float_arguments"] = float_arguments
 	return diagnostic
 
 

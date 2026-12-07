@@ -591,11 +591,11 @@ func _resource_reason(record: Dictionary, paths: PackedStringArray) -> String:
 		if type_name.is_empty():
 			return GFEditorText.text("editor.workspace_task_host.the_selected_resource_types_do_not_support_this")
 		var classes: Array = record.get("resource_classes", [])
-		if not classes.is_empty() and not _RESOURCE_IDENTITY.matches(
+		if not classes.is_empty() and _RESOURCE_IDENTITY.classify(
 			path,
 			indexed_type,
 			classes
-		):
+		) != _RESOURCE_IDENTITY.MatchResult.MATCH:
 			return GFEditorText.text("editor.workspace_task_host.the_selected_resource_types_do_not_support_this")
 		var accepted: bool = false
 		for accepted_type: String in types:

@@ -88,6 +88,11 @@ static var _format: RegEx = RegEx.create_from_string(r"%(?:%|[-+]*0?(?:[0-9]+|\*
 ## @api private
 static var _invalid_field: RegEx = RegEx.create_from_string(r"%[-+0-9.*a-zA-Z]")
 
+## 精确浮点副本由八个字节编码而成。
+## [br]
+## @api private
+static var _float_hex: RegEx = RegEx.create_from_string(r"\A[0-9a-f]{16}\z")
+
 
 # --- 公共方法 ---
 
@@ -141,7 +146,7 @@ static func get_language() -> String:
 ## [br]
 ## @param diagnostic: GFDiagnosticMessage.create() 生成的记录，可来自同一操作的 JSON 报告。
 ## [br]
-## @schema diagnostic: Dictionary with id:String, arguments:Array and message:String. Optional integer_arguments maps argument indices to exact signed decimal values. Nested records follow the same schema.
+## @schema diagnostic: Dictionary with id:String, arguments:Array and message:String. Optional integer_arguments and float_arguments carry the exact values recorded by GFDiagnosticMessage.create(). Nested records follow the same schema.
 ## [br]
 ## @param locale: 指定语言，留空使用编辑器偏好。
 ## [br]
@@ -666,17 +671,26 @@ static func _render_diagnostic(
 		return raw
 	var arguments: Array = diagnostic["arguments"]
 	var metadata: Variant = diagnostic.get("integer_arguments", {})
-	if not metadata is Dictionary:
+	var float_metadata: Variant = diagnostic.get("float_arguments", {})
+	if not metadata is Dictionary or not float_metadata is Dictionary:
 		return raw
 	var integers: Dictionary = metadata
+	var floats: Dictionary = float_metadata
 	var values: Array = []
 	for position: int in range(arguments.size()):
 		var argument: Variant = arguments[position]
 		var slot: String = str(position)
 		if integers.has(slot):
+			if floats.has(slot):
+				return raw
 			argument = _confirmed_integer(
 				argument,
 				integers[slot]
+			)
+		elif floats.has(slot):
+			argument = _confirmed_float(
+				argument,
+				floats[slot]
 			)
 		elif _DIAGNOSTIC_MESSAGE_SCRIPT.is_record(argument):
 			var nested: Dictionary = argument
@@ -688,9 +702,8 @@ static func _render_diagnostic(
 		elif argument is Dictionary:
 			argument = _REPORT_CODEC.restore_json_integer(argument)
 		elif argument is float:
-			var number: float = argument
-			if not is_finite(number):
-				return raw
+			# 历史记录只有 JSON 数字，已无法区分原值与舍入结果。
+			return raw
 		if argument == null:
 			return raw
 		values.append(argument)
@@ -770,3 +783,33 @@ static func _confirmed_integer(argument: Variant, decimal: Variant) -> Variant:
 	elif _REPORT_CODEC.restore_json_integer(argument) != exact:
 		return null
 	return exact
+
+
+## 核对在内存、默认 JSON 或完整精度 JSON 中可能收到的数值，然后恢复生产者的精确参数。
+## [br]
+## @api private
+static func _confirmed_float(argument: Variant, encoded: Variant) -> Variant:
+	if not argument is float or not encoded is String:
+		return null
+	var number: float = argument
+	var bits: String = encoded
+	if (
+		not is_finite(number)
+		or bits.length() != 16
+		or _float_hex.search(bits) == null
+	):
+		return null
+	var exact: float = bits.hex_decode().decode_double(0)
+	if not is_finite(exact):
+		return null
+	if number == exact or number == JSON.parse_string(JSON.stringify(exact)):
+		return exact
+	var precise_json: String = JSON.stringify(
+		exact,
+		"",
+		true,
+		true
+	)
+	if number == JSON.parse_string(precise_json):
+		return exact
+	return null
