@@ -249,14 +249,12 @@ func test_summary_keeps_a_project_override_and_localizes_only_framework_subjects
 	var project_report: ProjectSummary = ProjectSummary.new()
 	project_report.apply_dict(GFValidationReport.new().to_dict())
 	var snapshot: Dictionary = project_report.to_dict()
-	assert_eq(
-		str(snapshot["summary"]),
-		"Validation report is healthy."
-	)
+	var summary: String = snapshot["summary"]
+	assert_eq(summary, "Validation report is healthy.")
 	assert_false(snapshot.has("summary_diagnostic"))
 	assert_eq(
 		project_report.make_summary(),
-		snapshot["summary"]
+		summary
 	)
 	var exported: Dictionary = project_report.to_json_compatible_dict()
 	for locale: String in ["en", "zh_CN"]:
@@ -270,21 +268,17 @@ func test_summary_keeps_a_project_override_and_localizes_only_framework_subjects
 			"Validation report is healthy."
 		)
 	project_report.summary_value = "My project text"
-	assert_eq(
-		project_report.to_dict()["summary"],
-		"My project text"
-	)
+	var custom_summary: String = project_report.to_dict()["summary"]
+	assert_eq(custom_summary, "My project text")
 	project_report.summary_value = GFDiagnosticMessage.create(
 		"project.tools.unit_id",
 		"Unit %d",
 		[12]
 	)
 	var project_keyed: Dictionary = project_report.to_dict()
+	var project_diagnostic: Dictionary = project_keyed["summary_diagnostic"]
 	assert_eq(
-		GFEditorText.present_diagnostic(
-			project_keyed["summary_diagnostic"],
-			"zh_CN"
-		),
+		GFEditorText.present_diagnostic(project_diagnostic, "zh_CN"),
 		"单位 12"
 	)
 	var common: Dictionary = GFValidationReport.new().to_dict()

@@ -216,10 +216,8 @@ func test_issue_rows_preserve_project_text_and_translate_explicit_records_after_
 	assert_engine_error("missing closing parenthesis")
 	var rule_script: Script = inherited.get_script()
 	var regex_issue: Dictionary = inherited_report.issues[0]
-	assert_eq(
-		inherited.last_message,
-		regex_issue["message"]
-	)
+	var regex_message: String = regex_issue["message"]
+	assert_eq(inherited.last_message, regex_message)
 	assert_eq(
 		GFVariantData.get_option_string(regex_issue, "kind"),
 		"regex_compile_failed"
