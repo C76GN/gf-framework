@@ -199,7 +199,7 @@ func read_script(file: FileAccess) -> Dictionary:
 	_position = root
 	if _string() != native_type:
 		return {}
-	if not _find_property("script"):
+	if not _seek_last_property("script"):
 		return { "native_type": native_type } if _valid else {}
 	var variant_type: int = _uint(4)
 	if variant_type == 1:
@@ -222,7 +222,7 @@ func read_script(file: FileAccess) -> Dictionary:
 				or _string() != "GDScript"
 			):
 				return {}
-			if not _find_property("script/source") or _uint(4) != 5:
+			if not _seek_last_property("script/source") or _uint(4) != 5:
 				return {}
 			var source: String = _string()
 			return { "source": source } if _valid else {}
@@ -270,21 +270,25 @@ func _open_blocks() -> bool:
 	return true
 
 
-## 跳过不相关属性；只有精确的根属性可以确定脚本归属。
+## 同名属性按写入顺序覆盖。完整扫描后将游标移回最终值，预算不足时保留未知状态。
 ## [br]
 ## @api private
-func _find_property(wanted: String) -> bool:
+func _seek_last_property(wanted: String) -> bool:
+	var last_value: int = -1
 	for _i: int in range(_count()):
 		var property_name: String = _name()
 		if not _valid:
 			return false
 		if property_name == wanted:
-			return true
+			last_value = _position
 		_skip_value(
 			_uint(4),
 			0
 		)
-	return false
+	if not _valid or last_value < 0:
+		return false
+	_position = last_value
+	return true
 
 
 ## 跳过 Godot 4 二进制 Variant。对象引用只作为索引或路径读取。

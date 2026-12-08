@@ -7,6 +7,7 @@ extends RefCounted
 # --- 常量 ---
 
 const _DOCK_TOOLS_SCRIPT = preload("res://addons/gf/kernel/editor/gf_plugin_dock_tools.gd")
+const _RESOURCE_IDENTITY = preload("res://addons/gf/kernel/editor/workspace/gf_resource_script_identity.gd")
 const _REGISTRY_SCRIPT = preload("res://addons/gf/kernel/editor/gf_editor_contribution_registry.gd")
 const _CATALOG_SCRIPT = preload("res://addons/gf/kernel/editor/gf_editor_contribution_catalog.gd")
 const _SETTINGS_SCRIPT = preload("res://addons/gf/kernel/extension/gf_extension_settings.gd")
@@ -183,6 +184,8 @@ func _run_cases(
 		grid,
 		menu
 	):
+		return
+	if not _verify_binary_script_bindings():
 		return
 	if not await _verify_query_lifecycle(
 		plugin,
@@ -1470,6 +1473,60 @@ func _action_index(popup: PopupMenu, action: String = _ACTION) -> int:
 		if popup.get_item_metadata(index) == action:
 			return index
 	return -1
+
+
+func _verify_binary_script_bindings() -> bool:
+	for sample: String in [
+		"control",
+		"null_first",
+		"null_last",
+	]:
+		var path: String = "res://binary_script_%s.res" % sample
+		var expected: bool = sample != "null_last"
+		var native: Resource = ResourceLoader.load(
+			path,
+			"",
+			ResourceLoader.CACHE_MODE_IGNORE_DEEP
+		)
+		if not _check(
+			native != null and (native is GFInputContext) == expected,
+			"Unexpected native root type in " + path
+		):
+			return false
+		var classification: _RESOURCE_IDENTITY.MatchResult = _RESOURCE_IDENTITY.classify(
+			path,
+			"Resource",
+			["GFInputContext"]
+		)
+		if not _check(
+			classification == (_RESOURCE_IDENTITY.MatchResult.MATCH if expected else _RESOURCE_IDENTITY.MatchResult.MISMATCH),
+			"Passive root type disagrees with Godot in " + path
+		):
+			return false
+		var dock: GFInputMappingDock = GFInputMappingDock.new()
+		var error: Error = dock.load_context_path(path)
+		dock.free()
+		if not _check(
+			error == (OK if expected else ERR_INVALID_DATA),
+			"Input panel disagrees with Godot in " + path
+		):
+			return false
+		for location: String in ["filesystem", "asset_browser"]:
+			var actions: Array[Dictionary] = _tools.get_entry_points().entries_at(
+				location,
+				PackedStringArray([path])
+			)
+			var count: int = 0
+			for action: Dictionary in actions:
+				if action["action_id"] == "gf.standard.input.editor:input.action.open_input":
+					count += 1
+			if not _check(
+				count == int(expected),
+				location + " returned the wrong number of input actions for " + path
+			):
+				return false
+	_report["workspace_binary_script_bindings"] = true
+	return true
 
 
 func _verify_local_input_menus(

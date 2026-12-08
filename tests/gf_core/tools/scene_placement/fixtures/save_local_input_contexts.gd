@@ -33,6 +33,21 @@ func _initialize() -> void:
 			printerr("Failed to prepare inheritance sample: " + form)
 			quit(1)
 			return
+	for sample: String in [
+		"control",
+		"null_first",
+		"null_last",
+	]:
+		if not _save_checked(
+			"res://GFInputContext_sample.gd",
+			"res://binary_script_" + sample,
+			["res"],
+			true,
+			IDENTITY.MatchResult.MATCH
+		):
+			printerr("Failed to save binary script sample: " + sample)
+			quit(1)
+			return
 	quit()
 
 

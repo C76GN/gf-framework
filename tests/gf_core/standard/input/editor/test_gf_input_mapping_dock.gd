@@ -863,6 +863,39 @@ func test_native_saved_context_uses_the_last_root_script_within_the_read_budget(
 	_remove_file(path)
 
 
+func test_binary_context_uses_native_loading_when_trailing_properties_exceed_the_scan_budget() -> void:
+	var context: GFInputContext = GFInputContext.new()
+	context.context_id = &"binary_budget"
+	var values: Array = []
+	assert_eq(
+		values.resize(65537),
+		OK
+	)
+	context.set_meta(&"large_array", values)
+	var dock: GFInputMappingDock = GFInputMappingDock.new()
+	for flags: int in [0, ResourceSaver.FLAG_COMPRESS]:
+		var path: String = (
+			"user://gf_binary_budget_%d_%d.res"
+			% [Time.get_ticks_usec(), flags]
+		)
+		assert_eq(
+			ResourceSaver.save(
+				context,
+				path,
+				flags
+			),
+			OK
+		)
+		_assert_context_reopens(
+			path,
+			dock,
+			context.context_id,
+			_RESOURCE_IDENTITY_SCRIPT.MatchResult.UNKNOWN
+		)
+		_remove_file(path)
+	dock.free()
+
+
 func test_unreadable_script_identity_stays_unknown_and_literal_backslashes_stay_literal() -> void:
 	var path: String = "user://gf_input_unknown_literal_%d.tres" % Time.get_ticks_usec()
 	var saved: String = '[gd_resource type="Resource" script_class="GFInputContext" format=3]\n\n[ext_resource type="Script" path="res://addons/gf/standard/input/mapping/gf_input_context.gd" id="ctx"]\n\n[resource]\n'

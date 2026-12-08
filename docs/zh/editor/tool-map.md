@@ -47,7 +47,7 @@
 | `task_records` | `project_menu`、`resources_menu`、`debug_menu`、`scene_tree`、`spatial_toolbar` | 无资源参数。`scene_tree` 针对当次编辑场景。窗口可实现 `set_editor_scene_source(root: Node)`，每次调用都会收到当时的场景根；`spatial_toolbar` 出现在 3D 编辑器。省略时可从地图打开。 |
 | `resource_action_records` | `filesystem`、`scene_tabs`、`asset_browser` | 传入触发入口时的资源路径。省略时沿用 GF 素材浏览器；场景标签限 `PackedScene`。可选的 `resource_classes` 按脚本类或其子类筛选。 |
 
-GF 在打开菜单时检查资源类型和数量，点击时再验证。对于 `.tres` 和 `.res`，GF 检查根资源实际绑定的脚本，并沿声明的继承链识别匿名子类。文本资源多次设置根 `script` 时，以最后一次赋值为准。脚本可以继承同一文件当前或外层作用域中的具名内部类，也可以通过脚本路径指定内部类。`extends` 和 `const Base = preload(...)` 中的字面路径都支持普通字符串的 Unicode 转义和保留反斜杠的 raw 字符串。文件系统和素材浏览器按每次选择读取声明，打开输入面板时才加载选中的上下文。
+GF 在打开菜单时检查资源类型和数量，点击时再验证。对于 `.tres` 和 `.res`，GF 检查根资源实际绑定的脚本，并沿声明的继承链识别匿名子类。根对象多次设置 `script` 时，两种格式都以最后一次赋值为准。脚本可以继承同一文件当前或外层作用域中的具名内部类，也可以通过脚本路径指定内部类。`extends` 和 `const Base = preload(...)` 中的字面路径都支持普通字符串的 Unicode 转义和保留反斜杠的 raw 字符串。文件系统和素材浏览器按每次选择读取声明，打开输入面板时才加载选中的上下文。
 
 菜单同步检查的文本资源最大为 2 MiB，每个脚本最多读取开头的 1 MiB，一次查询最多解析 64 个基类声明。若在这些范围内无法确认根脚本的类型，或只有其他属性引用了目标脚本，文件系统右键菜单会隐藏相应动作，素材浏览器会将其禁用。工具启停或刷新时，两个入口会同步更新。菜单标题可用随包词表翻译。[编辑器文案](editor-localization.md#开发工具或扩展) · [任务与资源动作](workspace.md#贡献任务与资源动作)
 

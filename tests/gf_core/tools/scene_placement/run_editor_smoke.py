@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import stat
+import struct
 import sys
 import uuid
 
@@ -89,6 +90,22 @@ def copy_inventory(source: Path, destination: Path, expected: dict[str, str]) ->
 		target.write_bytes(content)
 	if inventory(source) != expected or inventory(destination) != expected:
 		raise RuntimeError("Source or captured inventory changed during smoke setup.")
+
+
+def insert_nil_script(project: Path, filename: str, *, first: bool) -> None:
+	"""在原生保存的单对象测试资源中重复根 script 属性，保留原始脚本引用和文件 UID。"""
+	data = path_security.read_pinned_regular_file(project, filename, max_bytes=64 * 1024)
+	root_type = struct.pack("<I", 9) + b"Resource\0"
+	if not data.startswith(b"RSRC\0\0\0\0") or not data.endswith(b"RSRC"):
+		raise ValueError(f"Expected an uncompressed little-endian resource in {filename}")
+	count_offset = data.rindex(root_type) + len(root_type)
+	count, script_name, variant_type, reference_type = struct.unpack_from("<4I", data, count_offset)
+	if count == 0 or (variant_type, reference_type) != (24, 3):
+		raise ValueError(f"Expected the external script as the first root property of {filename}")
+	properties = data[count_offset + 4:-4]
+	nil_script = struct.pack("<II", script_name, 1)
+	properties = nil_script + properties if first else properties + nil_script
+	(project / filename).write_bytes(data[:count_offset] + struct.pack("<I", count + 1) + properties + data[-4:])
 
 
 def write_project(project: Path, enabled: bool, *, review_capture: bool = False) -> None:
@@ -184,6 +201,7 @@ def run_phase(name: str, command: list[str], project: Path, environment: dict[st
 				"workspace_external_scene_entries_revoke",
 				"workspace_resource_action_handoff",
 				"workspace_local_input_context_menus_after_rescan",
+				"workspace_binary_script_bindings",
 				"workspace_saved_audio_bank_inspector",
 				"workspace_native_ui",
 				"workspace_tween_task_dialog",
@@ -299,6 +317,8 @@ def main() -> int:
 				], project, environment, logs)
 				phases.append(prepare)
 			if phases[-1]["ok"]:
+				insert_nil_script(project, "binary_script_null_first.res", first=True)
+				insert_nil_script(project, "binary_script_null_last.res", first=False)
 				review_plugin = project / "addons/ui_review_capture_smoke"
 				review_plugin.mkdir()
 				(review_plugin / "capture.gd").write_bytes(path_security.read_pinned_regular_file(
