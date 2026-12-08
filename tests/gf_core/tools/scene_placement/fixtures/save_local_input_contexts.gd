@@ -26,6 +26,8 @@ func _initialize() -> void:
 		"path_quoted",
 		"path_raw",
 		"path_raw_backslash",
+		"path_raw_preload",
+		"path_escaped",
 	]:
 		if not _save_declaration_sample(form):
 			printerr("Failed to prepare inheritance sample: " + form)
@@ -93,6 +95,10 @@ func _save_declaration_sample(form: String) -> bool:
 		source = '@tool\nextends r"res://addons/gf/standard/input/mapping/gf_input_context.gd"\n'
 	elif form == "path_raw_backslash":
 		source = "@tool\nextends r'.\\tool_inline.gd'\n"
+	elif form == "path_raw_preload":
+		source = "@tool\nextends Base\nconst Base = preload(r'.\\tool_inline.gd')\n"
+	elif form == "path_escaped":
+		source = '@tool\nextends "res://addons/gf/standard/input/mapping/gf_input_\\u0063ontext.gd"\n'
 	var base_path: String = "res://local_input_sources/" + form
 	var script_path: String = base_path + ".gd"
 	var file: FileAccess = FileAccess.open(script_path, FileAccess.WRITE)
@@ -140,6 +146,8 @@ func _save_checked(
 				return false
 			var rewritten: String = saved.replace("[resource]\n", "[resource] ; input settings\n")
 			rewritten = rewritten.replace("\nscript = ", '\n"scr\\u0069pt" = ')
+			if base_path == "res://input_sample_context":
+				rewritten = rewritten.replace("[resource] ; input settings\n", '[ext_resource type="Script" path="res://addons/gf/standard/input/mapping/gf_input_mapping.gd" id="earlier"]\n\n[resource] ; input settings\nscript = ExtResource("earlier")\n')
 			var output: FileAccess = FileAccess.open(path, FileAccess.WRITE)
 			if output == null or not output.store_string(rewritten):
 				return false

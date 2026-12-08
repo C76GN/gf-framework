@@ -767,6 +767,102 @@ func test_native_saved_context_with_escaped_script_name_and_reference_reopens() 
 	_remove_file(path)
 
 
+func test_native_saved_context_uses_the_last_root_script_within_the_read_budget() -> void:
+	var path: String = "user://gf_input_last_script_%d.tres" % Time.get_ticks_usec()
+	var context: GFInputContext = GFInputContext.new()
+	context.context_id = &"last_binding"
+	assert_eq(
+		ResourceSaver.save(context, path),
+		OK
+	)
+	var saved: String = FileAccess.get_file_as_string(path)
+	var root: String = "[resource]\n"
+	assert_string_contains(
+		saved,
+		root + "script = ExtResource("
+	)
+	var plain: String = 'script = ExtResource("plain")\n'
+	saved = saved.replace(
+		root,
+		'[ext_resource type="Script" path="res://addons/gf/standard/input/mapping/gf_input_mapping.gd" id="plain"]\n\n' + root
+	)
+	var dock: GFInputMappingDock = GFInputMappingDock.new()
+	for earlier: String in [
+		"",
+		plain,
+		"script = null\n",
+	]:
+		_write_text(
+			path,
+			saved.replace(
+				root,
+				root + earlier
+			)
+		)
+		_assert_context_reopens(
+			path,
+			dock,
+			context.context_id
+		)
+	for final_binding: String in [plain, "script = null\n"]:
+		_write_text(
+			path,
+			saved + "\n" + final_binding
+		)
+		var native: Resource = ResourceLoader.load(
+			path,
+			"",
+			ResourceLoader.CACHE_MODE_IGNORE_DEEP
+		)
+		assert_not_null(native)
+		assert_false(native is GFInputContext)
+		assert_eq(
+			_RESOURCE_IDENTITY_SCRIPT.classify(
+				path,
+				"Resource",
+				["GFInputContext"]
+			),
+			_RESOURCE_IDENTITY_SCRIPT.MatchResult.MISMATCH
+		)
+		assert_eq(
+			dock.load_context_path(path),
+			ERR_INVALID_DATA
+		)
+
+	var padding: String = ";" + "x".repeat(2 * 1024 * 1024) + "\n"
+	_write_text(
+		path,
+		saved.replace(
+			root,
+			root + plain + padding
+		)
+	)
+	_assert_context_reopens(
+		path,
+		dock,
+		context.context_id,
+		_RESOURCE_IDENTITY_SCRIPT.MatchResult.UNKNOWN
+	)
+	_write_text(
+		path,
+		saved + "\n" + padding + plain
+	)
+	assert_eq(
+		_RESOURCE_IDENTITY_SCRIPT.classify(
+			path,
+			"Resource",
+			["GFInputContext"]
+		),
+		_RESOURCE_IDENTITY_SCRIPT.MatchResult.UNKNOWN
+	)
+	assert_eq(
+		dock.load_context_path(path),
+		ERR_INVALID_DATA
+	)
+	dock.free()
+	_remove_file(path)
+
+
 func test_unreadable_script_identity_stays_unknown_and_literal_backslashes_stay_literal() -> void:
 	var path: String = "user://gf_input_unknown_literal_%d.tres" % Time.get_ticks_usec()
 	var saved: String = '[gd_resource type="Resource" script_class="GFInputContext" format=3]\n\n[ext_resource type="Script" path="res://addons/gf/standard/input/mapping/gf_input_context.gd" id="ctx"]\n\n[resource]\n'
@@ -1541,7 +1637,8 @@ func test_input_mapping_dock_bounds_issues_and_tree_rows() -> void:
 func _assert_context_reopens(
 	path: String,
 	dock: GFInputMappingDock,
-	id: StringName
+	id: StringName,
+	expected: _RESOURCE_IDENTITY_SCRIPT.MatchResult = _RESOURCE_IDENTITY_SCRIPT.MatchResult.MATCH
 ) -> void:
 	var native: Resource = ResourceLoader.load(
 		path,
@@ -1555,7 +1652,7 @@ func _assert_context_reopens(
 			"Resource",
 			["GFInputContext"]
 		),
-		_RESOURCE_IDENTITY_SCRIPT.MatchResult.MATCH
+		expected
 	)
 	assert_eq(
 		dock.load_context_path(path),

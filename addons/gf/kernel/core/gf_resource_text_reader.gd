@@ -5,7 +5,7 @@ extends RefCounted
 
 # --- 常量 ---
 
-## 同步菜单查询最多读取的资源前缀。
+## 同步菜单查询可完整检查的文本资源大小上限。
 ## [br]
 ## @api private
 const _MAX_TEXT_BYTES: int = 2 * 1024 * 1024
@@ -32,7 +32,7 @@ static var _lexeme: RegEx = RegEx.create_from_string(r'\G(?:\s++|;[^\n]*+)*+("(?
 ## @api private
 static var _boundary: RegEx = RegEx.create_from_string(r'"(?:[^"\\]++|\\[\s\S])*+"|;[^\n]*+|["\[\](){}]')
 
-## 已读取的完整 UTF-8 文本或截至完整行的有界前缀。
+## 已读取的完整 UTF-8 文本。
 ## [br]
 ## @api private
 var _source: String = ""
@@ -42,7 +42,7 @@ var _source: String = ""
 ## @api private
 var _offset: int = 0
 
-## 当前词元，空字符串表示前缀结束或无法继续解析。
+## 当前词元，空字符串表示文件结束或无法继续解析。
 ## [br]
 ## @api private
 var _token: String = ""
@@ -63,12 +63,11 @@ var _token: String = ""
 ## @schema return: Dictionary with path and optional uid, embedded source, or native_type for a root without a script.
 func read_script(file: FileAccess) -> Dictionary:
 	var length: int = file.get_length()
-	var bytes: PackedByteArray = file.get_buffer(mini(length, _MAX_TEXT_BYTES))
-	if length > bytes.size():
-		bytes = bytes.slice(
-			0,
-			bytes.rfind(10) + 1
-		)
+	if length > _MAX_TEXT_BYTES:
+		return {}
+	var bytes: PackedByteArray = file.get_buffer(length)
+	if bytes.size() != length or file.get_length() != length:
+		return {}
 	var source: Variant = _decode_utf8(bytes)
 	if not source is String:
 		return {}
@@ -76,8 +75,7 @@ func read_script(file: FileAccess) -> Dictionary:
 	return _read_document(
 		document_text,
 		"gd_resource",
-		true,
-		length == bytes.size()
+		true
 	)
 
 
@@ -104,14 +102,13 @@ func read_dependency_sections(source: String, header: String) -> Dictionary:
 
 # --- 私有/辅助方法 ---
 
-## 遍历同一套资源语法。只查询根脚本时，可在读到对应引用后结束。
+## 遍历完整文档。根脚本在同一节中可以多次赋值，最后一次决定资源类型。
 ## [br]
 ## @api private
 func _read_document(
 	source: String,
 	header: String,
-	read_root_script: bool,
-	complete: bool = true
+	read_root_script: bool
 ) -> Dictionary:
 	_source = source.trim_prefix("\uFEFF")
 	_offset = 0
@@ -126,6 +123,7 @@ func _read_document(
 	var has_external_resources: bool = false
 	var section: String = ""
 	var script_id: String = ""
+	var last_script_offset: int = -1
 	while not _token.is_empty():
 		if _token == "[":
 			var tag: Dictionary = _read_tag()
@@ -154,16 +152,13 @@ func _read_document(
 		_advance()
 		if _token != "=":
 			return {}
-		_advance()
 		if (
 			read_root_script
 			and section == "resource"
 			and field == "script"
 		):
-			if _token == "null":
-				_advance()
-				continue
-			return _read_binding(external, embedded)
+			last_script_offset = _offset
+		_advance()
 		if (
 			not script_id.is_empty()
 			and field == "script/source"
@@ -178,9 +173,14 @@ func _read_document(
 	if _offset != _source.length():
 		return {}
 	if read_root_script:
-		if complete and section == "resource":
-			return { "native_type": document_header.get("type", "") }
-		return {}
+		if section != "resource":
+			return {}
+		if last_script_offset >= 0:
+			_offset = last_script_offset
+			_advance()
+			if _token != "null":
+				return _read_binding(external, embedded)
+		return { "native_type": document_header.get("type", "") }
 	return { "has_external_resources": has_external_resources }
 
 

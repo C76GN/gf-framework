@@ -74,7 +74,7 @@ profile.stable_id_restorations = {
 
 成功预览列出 `kind = "restore"`。正常导出仍会拒绝待登记变化，必须通过 **登记 ID 并导出** 或 `--operation register-ids` 与产物同事务提交。重复保留同一恢复声明时，已经活动的原身份不再产生变化，便于重复构建；之后删除该作者行前，应移除相应恢复声明，否则声明与作者映射不一致会失败。
 
-直接调用 `GFConfigStableIDRegistry.preview(assignments, options)` 或 `with_assignments(assignments, options)` 时，`assignments` 的 ID 严格为整数，`options.restorations` 的 ID 严格为上述字符串；`options.scope_tables` 省略或为空都保留整簿语义。预览失败返回 `success = false` 且没有部分变化，构造失败返回 `null`，原登记簿不变。
+直接调用 `GFConfigStableIDRegistry.preview(assignments, options)` 或 `with_assignments(assignments, options)` 时，`assignments` 的 ID 严格为整数，`options.restorations` 的 ID 严格为上述字符串。`options.scope_tables` 省略或为空都保留整簿语义。预览失败返回 `success = false` 且没有部分变化。日志和 CLI 可读取 `error` 原文。改号等带词条的错误同时返回 `error_diagnostic`，工作台用其中的词条和参数按当前语言显示原因。构造失败返回 `null`，原登记簿不变。
 
 范围和恢复声明属于保存的 Profile，工作台、CLI 与 Runner 使用同一份配置；它们进入预览输入摘要和构建指纹。修改任一声明后，旧 `expected_input_digest` 不能用于提交，须重新预览。`to_record()` / `from_record()` 只负责记录导入导出，不替代带历史校验的恢复流程。
 

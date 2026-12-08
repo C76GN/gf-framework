@@ -154,14 +154,16 @@ static func from_json(text: String) -> GFConfigStableIDRegistry:
 ## [br]
 ## @return 差异或错误；失败不交付部分变化。
 ## [br]
-## @schema return: 封闭 Dictionary，success:bool、changes:Array[Dictionary]、error:String。变化仅含 table:String、symbol:String、id:int、kind:String（register/retire/restore），按table和symbol排序；预览不会修改原登记簿。
+## @schema return: 封闭 Dictionary，success:bool、changes:Array[Dictionary]、error:String。错误带有词条时附加 error_diagnostic:Dictionary（GFDiagnosticMessage 记录），error 保留日志原文。变化仅含 table:String、symbol:String、id:int、kind:String（register/retire/restore），按 table 和 symbol 排序。预览不会修改原登记簿。
 func preview(assignments: Dictionary, options: Dictionary = {}) -> Dictionary:
 	var plan: Dictionary = _reconcile(assignments, options)
-	return {
-		"success": plan["success"],
-		"changes": plan["changes"],
-		"error": plan["error"],
-	}
+	var result: Dictionary = { "success": plan["success"], "changes": plan["changes"], }
+	GFDiagnosticMessage.set_field(
+		result,
+		"error",
+		GFDiagnosticMessage.get_field(plan, "error")
+	)
+	return result
 
 
 ## 构造显式映射的下一代登记簿；调用者负责把它与产物放入同一文件事务。

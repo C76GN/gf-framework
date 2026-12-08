@@ -1521,6 +1521,8 @@ func _verify_local_input_menus(
 			"path_quoted",
 			"path_raw",
 			"path_raw_backslash",
+			"path_raw_preload",
+			"path_escaped",
 		]:
 			for extension: String in ["tres", "res"]:
 				var sample_path: String = (
@@ -1551,6 +1553,8 @@ func _verify_local_input_menus(
 			"res://input_sample_path_quoted." + sample_format,
 			"res://input_sample_path_raw." + sample_format,
 			"res://input_sample_path_raw_backslash." + sample_format,
+			"res://input_sample_path_raw_preload." + sample_format,
+			"res://input_sample_path_escaped." + sample_format,
 		]
 		var indirect_path: String = "res://input_sample_indirect_context." + sample_format
 		var indirect_plain: String = "res://input_sample_indirect_plain." + sample_format

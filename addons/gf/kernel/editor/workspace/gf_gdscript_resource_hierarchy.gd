@@ -20,6 +20,11 @@ const _SKIP_NON_CODE: String = r"""(?:(?s:"{3}(?:\\.|(?!"{3})[^\\])*+(?:"{3}|\z)
 ## @api private
 const _IDENTIFIER: String = r"[_\p{XID_Start}]\p{XID_Continue}*+"
 
+## extends 与 preload 共用同一个路径词元，包括原始字符串前缀和两侧引号。
+## [br]
+## @api private
+const _PATH_LITERAL: String = r"""(r?(?:"(?:\\(?:\r\n|[\s\S])|[^"\\]++)*+"|'(?:\\(?:\r\n|[\s\S])|[^'\\]++)*+'))"""
+
 ## 同行声明可带多个注解。引号内的括号和分号属于注解参数。
 ## [br]
 ## @api private
@@ -46,12 +51,17 @@ static var _statement_end: RegEx = RegEx.create_from_string(_SKIP_NON_CODE + r"|
 ## 已读取到完整声明时才提取名称、脚本路径和后续具名成员。
 ## [br]
 ## @api private
-static var _target: RegEx = RegEx.create_from_string(r"""\G(?:r?(?:"((?:\\.|[^"\\])*+)"|'((?:\\.|[^'\\])*+)')|({id}))((?:\h*\.\h*{id})*)\h*(?=[:;#\r\n]|\z)""".replace("{id}", _IDENTIFIER))
+static var _target: RegEx = RegEx.create_from_string(r"\G(?:{path}|({id}))((?:\h*\.\h*{id})*)\h*(?=[:;#\r\n]|\z)".replace("{path}", _PATH_LITERAL).replace("{id}", _IDENTIFIER))
 
 ## 常量可直接标识类，或通过字面路径 preload 引用脚本；其他表达式仅占据声明名。
 ## [br]
 ## @api private
-static var _alias_target: RegEx = RegEx.create_from_string(r"""\G\h*(?::\h*(?:{id}(?:\h*\.\h*{id})*)?\h*)?=\h*(?:preload\h*\((?:\s++|#[^\r\n]*+)*+(?:"((?:\\.|[^"\\])*+)"|'((?:\\.|[^'\\])*+)')(?:\s++|#[^\r\n]*+)*+\)|({id}))((?:\h*\.\h*{id})*)\h*(?=[;#\r\n]|\z)""".replace("{id}", _IDENTIFIER))
+static var _alias_target: RegEx = RegEx.create_from_string(r"\G\h*(?::\h*(?:{id}(?:\h*\.\h*{id})*)?\h*)?=\h*(?:preload\h*\((?:\s++|#[^\r\n]*+)*+{path}(?:\s++|#[^\r\n]*+)*+\)|({id}))((?:\h*\.\h*{id})*)\h*(?=[;#\r\n]|\z)".replace("{path}", _PATH_LITERAL).replace("{id}", _IDENTIFIER))
+
+## 按原顺序读取普通路径片段。相邻 Unicode 转义一起解码，以支持 UTF-16 代理对。
+## [br]
+## @api private
+static var _path_piece: RegEx = RegEx.create_from_string(r"""\G(?:([^\\]++)|((?:\\(?:u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{6}))++)|\\([abfnrtv'"\\])|\\\r?\n)""")
 
 ## 按缩进区分类、常量与方法等成员。PCRE 在同一次搜索中跳过整段字面量和注释。
 ## [br]
@@ -298,11 +308,11 @@ func _index_script(
 		var target: RegExMatch = pattern.search(source, cursor)
 		var entry: _Scope = _scopes[entry_id]
 		if target != null:
-			entry._base_name = target.get_string(3)
-			var path_literal: String = target.get_string(1) + target.get_string(2)
-			var raw_path: bool = source.substr(cursor, 2) in ['r"', "r'"]
-			entry._base_path = path_literal if raw_path else path_literal.c_unescape()
-			entry._members = target.get_string(4).strip_edges().split(".", false)
+			entry._base_name = target.get_string(2)
+			if target.get_start(1) >= 0:
+				entry._base_path = _decode_path(target.get_string(1))
+				entry._unknown_base = entry._base_path.is_empty()
+			entry._members = target.get_string(3).strip_edges().split(".", false)
 			cursor = target.get_end()
 		else:
 			entry._unknown_base = is_alias or source.substr(cursor, 1) != ":"
@@ -311,6 +321,41 @@ func _index_script(
 			_scopes[owner]._truncated = true
 			owner = _scopes[owner]._outer
 	return root
+
+
+## 只解码词法器截出的单个路径。原始字符串逐字保留，普通字符串按 GDScript 转义读取。
+## [br]
+## @api private
+static func _decode_path(literal: String) -> String:
+	if literal.begins_with("r"):
+		return literal.substr(
+			2,
+			literal.length() - 3
+		)
+	var path: String = literal.substr(
+		1,
+		literal.length() - 2
+	)
+	if not path.contains("\\"):
+		return path
+	var parts: Array[String] = []
+	var cursor: int = 0
+	while cursor < path.length():
+		var part: RegExMatch = _path_piece.search(path, cursor)
+		if part == null:
+			return ""
+		if part.get_start(2) >= 0:
+			var decoded: Variant = str_to_var('"' + part.get_string(2) + '"')
+			if not decoded is String:
+				return ""
+			var characters: String = decoded
+			parts.append(characters)
+		elif part.get_start(3) >= 0:
+			parts.append(part.get_string().c_unescape())
+		else:
+			parts.append(part.get_string(1))
+		cursor = part.get_end()
+	return "".join(parts)
 
 
 ## 同一基类只解析一次。解析开始时先置为空结果，使循环依赖有限终止。

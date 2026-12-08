@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigStableIDRegistry" path="addons/gf/tools/config_pipeline/gf_config_stable_id_registry.gd" module="tools" extends="RefCounted" classDigest="96e8b4f328ee6330955e265a5180e3c61dc404f66fc469fbe28c246b290efb61">
+<class name="GFConfigStableIDRegistry" path="addons/gf/tools/config_pipeline/gf_config_stable_id_registry.gd" module="tools" extends="RefCounted" classDigest="f20196a066f89ce37204397500e1460bcc1b8502e7ab31acd1e3c6b984f1e15a">
 	<description>GFConfigStableIDRegistry: 项目所有的不可变稳定 ID 登记簿。
 ID 由作者明确指定；本类型不自动分配、不修改来源表、不写文件。
 每张表独立登记符号和正整数 ID；删除产生永久墓碑，符号及 ID 均不可复用。</description>
@@ -53,7 +53,7 @@ ID 由作者明确指定；本类型不自动分配、不修改来源表、不�
 				<tag name="return">差异或错误；失败不交付部分变化。</tag>
 				<tag name="schema">assignments: Dictionary[String,Dictionary[String,int]]，table到symbol到显式正整数ID；ID范围1至2147483647，每表唯一；名称与数量预算同from_record。局部范围中的整表退役必须显式提供该表的空字典。</tag>
 				<tag name="schema">options: 封闭 Dictionary，可含 scope_tables:Array[String] 和 restorations:Dictionary[String,Dictionary[String,String]]。scope_tables为空时对账整簿；非空时最多4096个唯一精确表名，必须与assignments的表集合相同，范围外历史表保持不变。restorations以table/symbol到原ID的规范十进制String声明恢复，必须匹配历史记录及本次assignments中的int ID；已经active的同一声明幂等无变化。拒绝未知字段、其他身份、改号和非规范文本。</tag>
-				<tag name="schema">return: 封闭 Dictionary，success:bool、changes:Array[Dictionary]、error:String。变化仅含 table:String、symbol:String、id:int、kind:String（register/retire/restore），按table和symbol排序；预览不会修改原登记簿。</tag>
+				<tag name="schema">return: 封闭 Dictionary，success:bool、changes:Array[Dictionary]、error:String。错误带有词条时附加 error_diagnostic:Dictionary（GFDiagnosticMessage 记录），error 保留日志原文。变化仅含 table:String、symbol:String、id:int、kind:String（register/retire/restore），按 table 和 symbol 排序。预览不会修改原登记簿。</tag>
 				<tag name="since">12.0.0</tag>
 			</tags>
 		</member>
