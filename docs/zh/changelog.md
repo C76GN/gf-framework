@@ -6,8 +6,19 @@
 
 ### 🚀 新增特性 (Added)
 
+- GF 工作区集中显示工具地图与扩展管理。内置制作工具从场景、资源、视口或分组菜单打开，第三方工具可在 v5 清单中声明相同入口。场景对照支持滚动、查看原图和定位采样文件。[GF 工具地图](editor/tool-map.md)
+- 工具诊断随报告携带稳定词条键与原始参数。编辑器切换语言或覆盖译文时会保留诊断中的路径、名称、数值及项目自定义原因。[编辑器语言与文案](editor/editor-localization.md)
+- 自定义界面动效统一覆写 `binding_diagnostic()`，成功返回 `{}`，失败返回诊断记录。已有自定义效果的迁移示例见[界面动效](extensions/action-queue/ui-motion.md)。
+- 配置工作台按生产者提供的词条和参数翻译规则诊断，项目自由文字逐字显示。上下文入口可识别通过反斜杠续行声明基类的资源脚本。工作区页面省略简称时使用已解析的完整标题。
+
+
+
 - 存档槽位支持文件和内存两种后端，共用文档校验与版本迁移。Profile 后端可独立提供异步读写和基于读取版本的恢复。[槽位](extensions/save-graph/serializers-slots.md) · [Profile](extensions/save-graph/save-profile-runtime.md)
 - 任务新增 `apply_event(event_id, amount)`，供回放或其他事件源直接提交整数进度。[任务进度](extensions/domain/quest-progress.md)
+
+- GF 编辑器的内置工具、Inspector、工作区和扩展面板提供中英文文案。外部 GF 工具可用 v5 贡献清单分发自己的译文。项目可逐键覆盖，恢复项目设置后会回到 GF 和已启用工具提供的默认文案。[编辑器语言与文案覆盖](editor/editor-localization.md)
+
+- 资源属性编辑器支持字符串枚举和具名整数位标志。资源表可一次为多行勾选或清除指定标志，保留每行的其他位，并可整批撤销。[多选属性编辑](editor/resource-table-editor.md#多选属性编辑)
 
 - Data Batch 可在整数列上按成员位筛行、把命中行稳定地归入最早分组，并按各组配额选择排名靠前的行。支持脚本和可选 GF Native 后端。[数值选行](extensions/data-batch/index.md#numeric-row-selection)
 
@@ -17,7 +28,7 @@
 - 网络后端新增可选的房主单连接关闭接口。ENet 可立即释放指定远端的槽位，连接凭据能防止延迟关闭影响重连后的客户端。[关闭一条远端连接](extensions/network-turnbased/network-transport/backend-session.md#关闭一条远端连接)
 - Action Queue 支持组合旧页、新页与局部组件的动效，现有路由可交接旧页，多播放器可显式接管属性。[双页与组件动效](extensions/action-queue/ui-motion.md)
 - 新增可单独安装的界面动效素材包，提供原生网格翻片和信号失真材质，每个效果可独立取用和调参。[动效素材库](extensions/action-queue/ui-motion.md#ui-motion-assets)
-- GF 工作区新增独立的真实页面对照工具，可在多组尺寸、语言和缩放下比较项目保存的场景。[使用指南](editor/tools/ui-review.md)
+- GF 新增从场景右键打开的真实页面对照工具，可在多组尺寸、语言和缩放下比较项目保存的场景。[使用指南](editor/tools/ui-review.md)
 
 - 诊断标准库新增 `GFFrameIntervalSeries`，可用流式记录或已采集的微秒列统计分位数、超预算次数和最慢连续窗口。归档导入支持显式切段、漏采诊断，以及最慢完整窗口在原始输入中的首尾行号。[帧间隔统计](standard/utilities/runtime/debug-observability/runtime-telemetry/build-diagnostics/operation-diagnostics.md#frame-interval-series)
 - 空间标准库新增 `GFSegmentVisibility2D`，可按多层障碍查询两点间的视线，也可批量计算整份拓扑。GF Native 支持主线程和 Windows x64 工作线程批量加速，结果报告实际执行后端。[整数线段可见性](standard/input-flow/spatial-query.md#segment-visibility-masks)
@@ -33,6 +44,13 @@
 
 ### 🐛 Bug 修复 (Fixed)
 
+- 文本或二进制资源重复设置根脚本时，输入工具按最终绑定判断类型。通过 raw 路径的 preload 别名或含 Unicode 转义的路径继承输入上下文时，两处资源菜单都可打开面板。[资源工具入口](editor/tool-map.md)
+- 已登记的稳定 ID 被改号时，配置工作台按当前语言显示表名、符号和拒绝原因。预览结果同时保留日志原文与诊断绑定。[稳定 ID 登记簿](editor/tools/config-pipeline-targets.md)
+- 场景对照和实播可以从独立项目启动。资源动作识别同行注解、分号和同文件的继承别名。诊断报告经 JSON 保存后，切换语言仍能精确呈现有符号 64 位整数和有限浮点参数。
+- 生成器的单份产物报告和批量汇总现在都保留错误词条与参数，读回 JSON 后仍可切换诊断语言。通过 raw 字符串路径直接继承的输入资源也可从文件系统和素材浏览器打开。[生成器报告](editor/access-generator.md) · [资源工具入口](editor/tool-map.md)
+- 输入映射面板和资源菜单现在能识别在 `.tres` 中用转义字符书写的脚本属性、路径和引用 ID。生成器写出的 `"scr\u0069pt"` 和原生保存的 `script` 均可打开同一个输入上下文。[资源工具入口](editor/tool-map.md)
+
+- 输入上下文等资源通过同文件内部类间接继承时，文件系统与素材浏览器现在都能识别并打开对应工具。菜单查询只读取声明。对无法静态确认的继承关系，可从输入映射面板明确加载，由 Godot 核验根对象类型。[GF 工具地图](editor/tool-map.md)
 - 手动跳过默认等待原动作及其子执行停写。允许动作并存时，可在该次调用传入 `SkipPolicy.ADVANCE_IMMEDIATELY`。退场保留的页面会关闭打开的子窗口和菜单，把输入交给当前页。[手动跳过](extensions/action-queue/queue-streams.md#队列控制) · [退场页面](extensions/action-queue/ui-motion.md)
 - 串行步骤在竞速选出赢家后，等待未移交的落败分支停止写入，再交接同一目标。保留的退场页面屏蔽输入，绑定到页面的 Tween 可自然完成并归还页面。[竞速交接](extensions/action-queue/visual-actions/groups-parallel.md#赢家与下一步的写入权) · [退场动效](extensions/action-queue/ui-motion.md)
 - 竞速没有可执行候选时默认跳过，普通队列继续，外层竞速可继续等待。需要候选的步骤可显式选 `NoEligibleBranchPolicy.FAIL`。批次取消后，执行身份保留到生产者及其子执行停写。[竞速与分支策略](extensions/action-queue/visual-actions/groups-parallel.md#无可执行分支)
@@ -48,6 +66,9 @@
 - JSON 槽位保存 Graph 属性中的字典与向量时，类型标记采用紧凑转义，普通规模的记录数组可在默认遍历预算内完整恢复。新建业务分区在内存、JSON 与 BINARY 槽位间转存时保留类型化键和字面标记。[槽位存档与恢复](extensions/save-graph/serializers-slots.md)
 - 修复旧 JSON 槽位在文档迁移仅调整字典键顺序后，读档成功但无法恢复节点属性的问题。作为键的嵌套字典也按内容匹配，经内存槽位中转仍能恢复原属性。[槽位存档与恢复](extensions/save-graph/serializers-slots.md)
 - JSON 和二进制槽位之间转存再应用场景时，属性保留类型化字典键、字面标记和真实引用，业务分区及元数据保留原生字典键。读取带有跨格式编码信息的新槽位需要更新文件适配器。文件槽位可通过 `recover_slot_document()` 从摘要缺失或损坏的槽位中取回通过目标 schema 校验的正文。[槽位存档与恢复](extensions/save-graph/serializers-slots.md)
+
+- 先加载 Data Batch 后端基类再加载原生适配器，或先加载界面动效轨道再加载配方时，Godot 退出后均可释放已加载的脚本资源。
+- 资源属性编辑器可显示并读回已退出声明的枚举值，直到作者明确选择替代项。[值字段控件](editor/resource-table-editor.md#值字段控件)
 
 - `GFCapabilityContainer` 在进树前后均支持按需发现子能力。没有架构或非严格作用域未声明登记服务时，由发起查询的 Utility 登记。跨作用域或原登记服务卸载后，容器仍能向原服务注销子能力。显式重新登记会更新凭证，容器扫描保留现有凭证。[节点能力](extensions/capability/node-capabilities.md)
 - 修复关闭 `auto_register_children` 时接收者重新入树后查询不到原场景子能力的问题。显式注销的能力仍会被按需查询跳过。
@@ -67,6 +88,12 @@
 
 ### 🔧 API 变动说明 (API Changes)
 
+- Manifest 通过 `GFExtensionManifest.validate(manifest)` 合并基础错误和项目约束。项目拒绝会阻止实际启用。[读取与校验](extensions/manifest/loading-validation.md)
+- 配置规则的 `_add_issue()` 现在接收普通字符串和结构化诊断。校验报告从摘要生产者取得词条身份，项目自由文字可与框架模板同文。[校验报告](standard/foundation/data-validation/validation-reporting/reports-diagnostics/report-objects.md)
+
+- 内置 `gf_editor_contributions.json` 只接受 v6。`GFValidationReport.add_diagnostic()` 可将生产者词条、参数与原文一起写入校验问题。[工作区贡献](editor/workspace.md#贡献任务与资源动作) · [报告对象](standard/foundation/data-validation/validation-reporting/reports-diagnostics/report-objects.md)
+- 扩展的 `editor/gf_tool_contribution.json` 统一使用 v5。省略的路径和任务记录均返回空数组，v2、v3 和 v4 将产生版本错误。[工具贡献格式](extensions/manifest/path-contributions.md)
+
 - 动作每次执行都返回可查询的 `GFActionExecution`。队列默认等待完成，可显式将已启动的动作交给所有者并继续。每步可独立设置超时、时钟与恢复策略。异步批次分别用 `ALL`、`ANY`、`EACH` 表达全部成功、首个成功和收集全部结果。用 `from_inputs()` 提交完整集合，动态登记后调用 `seal()`。通过 `await batch.wait()` 读取本轮报告。[动作编排](extensions/action-queue/visual-actions/enqueue-fire-and-forget.md)
 - 诊断报告统一使用 `privacy` 表示严格脱敏。项目用 `GFReportDeliveryGrant` 指定接收方和用途。日志批次、会话记录和离线支持报告在实际交付时检查授权。[支持报告与授权](standard/utilities/runtime/debug-observability/support-notifications/support-report.md)
 - 事件调试支持一次修改指定字段。UI 路由按本次最终模式推导焦点与取消行为。网络包可独立覆盖通道的传输模式，脏字段可分别声明同步范围和优先级。[事件调试](kernel/messaging/events/dispatch-diagnostics.md) · [模态面板](standard/utilities/runtime/settings-ui-scene/ui-stack-routing/ui-stack-modal/modal-protocol.md) · [网络通道](extensions/network-turnbased/network-transport/channels-rate-limit.md) · [同步字段](extensions/network-turnbased/network-sync-coordinator.md)
@@ -83,6 +110,15 @@
 - `GFSpatialCanvas2D` 新增 `resolve_wheel_zoom_target()`，返回输入路由结果和受画布约束的缩放目标。
 
 ### 📘 升级指南 (Migration Guide)
+
+- Manifest 子类将原先覆写 `get_validation_errors()` 或 `get_validation_diagnostics()` 的准入规则迁入 `_get_project_validation_diagnostics()`。读取结构化结果的调用方改用 `GFExtensionManifest.validate(manifest)`。[项目约束与缓存](extensions/manifest/loading-validation.md)
+- 覆写 `GFConfigValidationRule._add_issue()` 时将 `message: String` 改为 `message: Variant`。显示原文时调用 `GFDiagnosticMessage.raw_text(message)`，向父类传递原始 `message`。[覆写示例](standard/utilities/io/config-remote-outbox/config-provider/validation-importer/validation-rules.md#使用边界)
+- 自定义 `GFValidationReport.make_summary()` 的子类将摘要实现迁入 `_make_summary_value(subject_override: String, subject_key: String) -> Variant`。读取文字摘要的调用方继续使用 `make_summary()`。[摘要导出](standard/foundation/data-validation/validation-reporting/reports-diagnostics/report-objects.md)
+
+- 将内置编辑器贡献清单的 `schema_version` 从 4 或 5 改为 6，保留已有的页面和动作声明。[内置清单升级说明](editor/workspace.md#贡献任务与资源动作)
+- 将已有扩展工具贡献清单的 `schema_version` 从 2、3 或 4 改为 5，保留已有合法字段，再重新应用已启用的扩展。[升级到 v5](extensions/manifest/path-contributions.md#升级到-v5)
+
+- 工作区内置页面使用 `.open` 任务 ID。原先收藏过旧入口的作者可在工具地图重新收藏。
 
 - 自定义日志接收器覆写 `write(entry, source_grant = null)` 和 `discard_pending(source_grant = null)`。缓冲和重试保留每条记录的来源授权，每次交付前复核。关闭文件、解除订阅等清理移到 `release_resources()`。参阅[日志接收器](standard/utilities/runtime/debug-observability/runtime-telemetry/log-utility/sinks.md)。
 

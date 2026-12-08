@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFTileMetadataPaintTool" path="addons/gf/standard/foundation/math/editor/gf_tile_metadata_paint_tool.gd" module="standard" extends="RefCounted" classDigest="3d17f3f99361c0caa66985d16cf102db8a008abd8beffd513c1b5affdb0e8deb">
+<class name="GFTileMetadataPaintTool" path="addons/gf/standard/foundation/math/editor/gf_tile_metadata_paint_tool.gd" module="standard" extends="RefCounted" classDigest="284f3685758414fb6af40662d87056820b2d62838e42544821a5390f5ba15adf">
 	<description>GFTileMetadataPaintTool: Tile 元数据绘制工具辅助。
 为 `GFTileMetadataLayer` 提供编辑器友好的 patch、UndoRedo 和 overlay 数据。
 它只处理通用格子元数据差异，不绑定 TileSet、TileMapLayer、寻路、地形或项目业务语义。</description>
@@ -71,7 +71,7 @@
 			</tags>
 		</member>
 		<member kind="method" name="commit_paint_patch">
-			<signature>static func commit_paint_patch( layer: GFTileMetadataLayer, patch: Dictionary, undo_manager: Object, action_name: String = "Paint Tile Metadata", execute_immediately: bool = true ) -&gt; Error:</signature>
+			<signature>static func commit_paint_patch( layer: GFTileMetadataLayer, patch: Dictionary, undo_manager: Object, action_name: String = GFEditorText.text("standard_math.paint_tile_metadata"), execute_immediately: bool = true ) -&gt; Error:</signature>
 			<description>将 paint patch 写入 UndoRedo 兼容对象。</description>
 			<tags>
 				<tag name="api">public</tag>

@@ -17,6 +17,23 @@ func after_each() -> void:
 
 # --- 测试 ---
 
+func test_missing_header_rows_carries_the_layout_diagnostic_through_csv() -> void:
+	var result: Dictionary = _csv(
+		"id\none\n",
+		{ "header_rows": [] }
+	)
+	assert_false(GFVariantData.get_option_bool(result, "success"))
+	assert_eq(
+		GFVariantData.get_option_string(result, "error"),
+		"At least one header row is required."
+	)
+	var record: Dictionary = GFVariantData.get_option_dictionary(result, "error_diagnostic")
+	assert_eq(
+		GFEditorText.present_diagnostic(record, "zh_CN"),
+		"至少需要一行表头。"
+	)
+
+
 func test_hierarchical_headers_build_nested_values_without_splitting_literal_dots() -> void:
 	var result: Dictionary = _csv(
 		"id,stats,stats,literal.dot\n,hp,mp,\none,12,7,kept\n",

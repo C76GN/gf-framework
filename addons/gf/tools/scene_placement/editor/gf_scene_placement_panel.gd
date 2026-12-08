@@ -125,6 +125,7 @@ var _fields: VBoxContainer = null
 ## [br]
 ## @api private
 func _init() -> void:
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	name = "GFScenePlacementPanel"
 	custom_minimum_size.x = 270.0
 	_build_ui()
@@ -146,7 +147,7 @@ func receive_resource_paths(paths: PackedStringArray) -> Dictionary:
 		return {
 			"ok": false,
 			"status": "select_one_scene",
-			"message": "请一次选择一个场景。",
+			"message": GFEditorText.text("scene_placement.select_one_scene_at_a_time"),
 			"path": "",
 		}
 	var path: String = paths[0]
@@ -159,7 +160,7 @@ func receive_resource_paths(paths: PackedStringArray) -> Dictionary:
 		return {
 			"ok": false,
 			"status": "invalid_scene_path",
-			"message": "场景路径已失效；请刷新资源列表并重新选择。",
+			"message": GFEditorText.text("scene_placement.this_scene_path_is_no_longer_valid_refresh"),
 			"path": path,
 		}
 	var resource: Resource = ResourceLoader.load(path)
@@ -167,16 +168,16 @@ func receive_resource_paths(paths: PackedStringArray) -> Dictionary:
 		return {
 			"ok": false,
 			"status": "not_packed_scene",
-			"message": "所选资源不是 PackedScene；请选择一个场景。",
+			"message": GFEditorText.text("scene_placement.the_selected_resource_is_not_a_packedscene_choose"),
 			"path": path,
 		}
 	var scene: PackedScene = resource
 	set_source_scene(scene)
-	show_status("已接收场景；选择父 Node3D 后点击开始摆放。")
+	show_status(GFEditorText.text("scene_placement.scene_received_select_a_parent_node3d_then_click"))
 	return {
 		"ok": true,
 		"status": "source_selected",
-		"message": "已接收场景；选择父 Node3D 后点击开始摆放。",
+		"message": GFEditorText.text("scene_placement.scene_received_select_a_parent_node3d_then_click"),
 		"path": path,
 	}
 
@@ -226,7 +227,7 @@ func set_source_scene(scene: PackedScene) -> void:
 	_source = scene
 	_source_path.text = scene.resource_path if scene != null else ""
 	if scene != null and scene.resource_path.is_empty():
-		_source_path.text = "[PackedScene]"
+		_source_path.text = GFEditorText.text("scene_placement.scene.embedded")
 	configuration_changed.emit()
 
 
@@ -377,48 +378,48 @@ func show_placement_failure(report: Dictionary) -> void:
 	elif reason_value is StringName:
 		var reason_name: StringName = reason_value
 		reason = String(reason_name)
-	var error_text: String = "未知"
+	var error_text: String = GFEditorText.text("scene_placement.unknown")
 	var error_value: Variant = report.get("error_code")
 	if error_value is int:
 		error_text = str(error_value)
-	var cause: String = "未能完成本次摆放。"
-	var suggestion: String = "请检查编辑器输出、源场景和目标状态，再重新开始。"
+	var cause: String = GFEditorText.text("scene_placement.could_not_complete_placement")
+	var suggestion: String = GFEditorText.text("scene_placement.check_the_editor_output_source_scene_and_target")
 	match reason:
 		"undo_manager_required":
-			cause = "缺少可用的编辑器撤销管理器。"
-			suggestion = "请检查编辑器插件状态，再重新打开 3D 摆放工具。"
+			cause = GFEditorText.text("scene_placement.no_editor_undo_manager_is_available")
+			suggestion = GFEditorText.text("scene_placement.check_the_editor_plugin_status_and_reopen_the")
 		"undo_manager_incompatible":
-			cause = "撤销管理器不支持本次操作。"
-			suggestion = "请检查编辑器插件与撤销管理器的兼容性。"
+			cause = GFEditorText.text("scene_placement.the_undo_manager_does_not_support_this_operation")
+			suggestion = GFEditorText.text("scene_placement.check_compatibility_between_the_editor_plugin_and_undo")
 		"destination_unavailable":
-			cause = "场景或父节点已失效。"
-			suggestion = "请在当前场景重新选择父 Node3D，再开始摆放。"
+			cause = GFEditorText.text("scene_placement.the_scene_or_parent_node_is_no_longer")
+			suggestion = GFEditorText.text("scene_placement.select_a_parent_node3d_in_the_current_scene")
 		"invalid_transform":
-			cause = "摆放变换无效。"
-			suggestion = "请检查父节点缩放与摆放参数是否有效，再重新开始。"
+			cause = GFEditorText.text("scene_placement.invalid_placement_transform")
+			suggestion = GFEditorText.text("scene_placement.check_the_parent_node_s_scale_and_the")
 		"creation_failed":
-			cause = "未能创建场景实例。"
-			suggestion = "请检查源场景及其工具脚本，并确认父节点仍可用。"
+			cause = GFEditorText.text("scene_placement.could_not_create_a_scene_instance")
+			suggestion = GFEditorText.text("scene_placement.check_the_source_scene_and_its_tool_scripts")
 		"operation_interrupted":
-			cause = "摆放在确认期间被中断。"
-			suggestion = "请确认当前场景和父节点，检查工具脚本是否取消了操作，再重新开始。"
+			cause = GFEditorText.text("scene_placement.placement_was_interrupted_during_confirmation")
+			suggestion = GFEditorText.text("scene_placement.verify_the_current_scene_and_parent_check_whether")
 		"history_rejected":
-			cause = "编辑器未接受本次撤销记录。"
-			suggestion = "请检查当前场景与编辑器输出，再重新开始摆放。"
-	var diagnostics: String = "错误码 %s" % error_text
+			cause = GFEditorText.text("scene_placement.the_editor_did_not_accept_this_undo_record")
+			suggestion = GFEditorText.text("scene_placement.check_the_current_scene_and_editor_output_then")
+	var diagnostics: String = GFEditorText.text("scene_placement.error_code") % error_text
 	if not reason.is_empty():
-		diagnostics += "；原因 %s" % reason
+		diagnostics += GFEditorText.text("scene_placement.reason") % reason
 	var index_value: Variant = report.get("failed_index")
 	if index_value is int and index_value >= 0:
 		var failed_index: int = index_value
-		diagnostics += "。第 %d 个笔刷实例" % (failed_index + 1)
+		diagnostics += GFEditorText.text("scene_placement.brush_instance") % (failed_index + 1)
 	var residual_value: Variant = report.get("residuals")
 	if residual_value is PackedStringArray:
 		var residuals: PackedStringArray = residual_value
 		if not residuals.is_empty():
-			diagnostics += "\n未恢复的实例\n" + "\n".join(residuals)
+			diagnostics += GFEditorText.text("scene_placement.ninstances_not_restored_n") + "\n".join(residuals)
 	show_status(
-		"摆放失败：%s\n建议：%s\n%s"
+		GFEditorText.text("scene_placement.placement_failed_nsuggestion_n")
 		% [
 			cause,
 			suggestion,
@@ -434,7 +435,7 @@ func show_placement_failure(report: Dictionary) -> void:
 ## @api private
 func _build_ui() -> void:
 	var title: Label = Label.new()
-	title.text = "3D 场景摆放"
+	title.text = GFEditorText.text("scene_placement.3d_scene_placement")
 	add_child(title)
 	var scroll: ScrollContainer = ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -444,7 +445,7 @@ func _build_ui() -> void:
 	_fields.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_fields)
 	_source_path = _add_path("SourceScenePath", "PackedScene")
-	_source_path.tooltip_text = "拖入项目中的场景资源，或使用文件选择按钮。"
+	_source_path.tooltip_text = GFEditorText.text("scene_placement.drag_a_scene_resource_from_the_project_or")
 	_source_path.set_drag_forwarding(
 		Callable(),
 		_can_drop_scene,
@@ -452,96 +453,99 @@ func _build_ui() -> void:
 	)
 	_add_button(
 		"ChooseScene",
-		"选择场景…",
+		GFEditorText.text("scene_placement.choose_scene"),
 		_on_choose_scene
 	)
-	_parent_path = _add_path("ParentNodePath", "父 Node3D")
+	_parent_path = _add_path(
+		"ParentNodePath",
+		GFEditorText.text("scene_placement.parent_node3d")
+	)
 	_add_button(
 		"UseSelectedParent",
-		"使用当前所选 Node3D",
+		GFEditorText.text("scene_placement.use_selected_node3d"),
 		parent_pick_requested.emit
 	)
 	_mode = OptionButton.new()
 	_mode.name = "PlacementMode"
-	_mode.add_item("平面")
-	_mode.add_item("碰撞表面")
+	_mode.add_item(GFEditorText.text("scene_placement.plane"))
+	_mode.add_item(GFEditorText.text("scene_placement.collision_surface"))
 	_fields.add_child(_mode)
 	var _mode_connected: int = _mode.item_selected.connect(_on_configuration_changed.unbind(1))
 	_add_vector(
 		&"PlaneNormal",
-		"平面法线",
+		GFEditorText.text("scene_placement.plane_normal"),
 		Vector3.UP
 	)
 	_add_vector(
 		&"PlaneOrigin",
-		"平面 / 网格原点",
+		GFEditorText.text("scene_placement.plane_grid_origin"),
 		Vector3.ZERO
 	)
 	_add_number(
 		&"GridStep",
-		"切向网格（0 关闭）",
+		GFEditorText.text("scene_placement.tangent_grid_spacing_0_to_disable"),
 		0.0,
 		0.0,
 		1000000.0
 	)
 	_align = CheckBox.new()
 	_align.name = "AlignNormal"
-	_align.text = "局部 Y 轴对齐命中法线"
+	_align.text = GFEditorText.text("scene_placement.align_local_y_axis_with_hit_normal")
 	_fields.add_child(_align)
 	var _align_connected: int = _align.toggled.connect(_on_configuration_changed.unbind(1))
 	_add_number(
 		&"YawDegrees",
-		"偏航（度）",
+		GFEditorText.text("scene_placement.yaw_degrees"),
 		0.0,
 		-1000000.0,
 		1000000.0
 	)
 	_add_vector(
 		&"PlacementScale",
-		"局部缩放倍数",
+		GFEditorText.text("scene_placement.local_scale_multiplier"),
 		Vector3.ONE
 	)
 	_add_vector(
 		&"LocalAnchor",
-		"源根本地锚点",
+		GFEditorText.text("scene_placement.source_root_s_local_anchor"),
 		Vector3.ZERO
 	)
 	_add_number(
 		&"SurfaceOffset",
-		"沿法线偏移",
+		GFEditorText.text("scene_placement.offset_along_normal"),
 		0.0,
 		-1000000.0,
 		1000000.0
 	)
 	_add_vector(
 		&"ProxySize",
-		"线框代理尺寸",
+		GFEditorText.text("scene_placement.wireframe_proxy_size"),
 		Vector3.ONE,
 		0.001
 	)
 	_add_number(
 		&"MaxDistance",
-		"最大拾取距离",
+		GFEditorText.text("scene_placement.maximum_picking_distance"),
 		10000.0,
 		0.001,
 		100000.0
 	)
 	_add_number(
 		&"CollisionMask",
-		"碰撞掩码",
+		GFEditorText.text("scene_placement.collision_mask"),
 		4294967295.0,
 		1.0,
 		4294967295.0,
 		1.0
 	)
 	var note: Label = Label.new()
-	note.text = "线框预览摆放尺寸。点击摆放时左键确认，笔刷摆放时按住左键拖动、松手提交。\nEsc / 右键取消。"
+	note.text = GFEditorText.text("scene_placement.the_wireframe_shows_the_placement_size_click_to")
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_fields.add_child(note)
 	_continuous = CheckBox.new()
 	_continuous.name = "ContinuousPlacement"
-	_continuous.text = "连续摆放"
-	_continuous.tooltip_text = "每次确认后继续拾取；每个实例可独立撤销。Esc / 右键结束。"
+	_continuous.text = GFEditorText.text("scene_placement.continuous_placement")
+	_continuous.tooltip_text = GFEditorText.text("scene_placement.keep_picking_after_each_placement_undo_each_instance")
 	var placement_modes: ButtonGroup = ButtonGroup.new()
 	placement_modes.allow_unpress = true
 	_continuous.button_group = placement_modes
@@ -549,13 +553,13 @@ func _build_ui() -> void:
 	var _continuous_connected: int = _continuous.toggled.connect(_on_configuration_changed.unbind(1))
 	_brush = CheckBox.new()
 	_brush.name = "BrushPlacement"
-	_brush.text = "笔刷摆放"
-	_brush.tooltip_text = "按住左键预览一笔，松手提交，一次撤销整笔。"
+	_brush.text = GFEditorText.text("scene_placement.brush_placement")
+	_brush.tooltip_text = GFEditorText.text("scene_placement.drag_with_the_left_button_to_preview_a")
 	_brush.button_group = placement_modes
 	_fields.add_child(_brush)
 	_add_number(
 		&"BrushSpacing",
-		"笔刷最小间距（世界单位）",
+		GFEditorText.text("scene_placement.minimum_brush_spacing_world_units"),
 		1.0,
 		0.001,
 		100000.0,
@@ -565,29 +569,29 @@ func _build_ui() -> void:
 	var _brush_connected: int = _brush.toggled.connect(_on_brush_toggled)
 	_add_button(
 		"StartPlacement",
-		"开始摆放",
+		GFEditorText.text("scene_placement.start_placement"),
 		placement_requested.emit
 	)
 	_add_button(
 		"CancelPlacement",
-		"取消预览",
+		GFEditorText.text("scene_placement.cancel_preview"),
 		cancel_requested.emit
 	)
 	_add_button(
 		"ClosePlacementPlugin",
-		"关闭摆放工具",
+		GFEditorText.text("scene_placement.close_placement_tool"),
 		close_requested.emit
 	)
 	_status = Label.new()
 	_status.name = "PlacementStatus"
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_status.text = "请选择源场景和当前场景中的父 Node3D。"
+	_status.text = GFEditorText.text("scene_placement.select_a_source_scene_and_a_parent_node3d")
 	add_child(_status)
 	_file_dialog = FileDialog.new()
 	_file_dialog.name = "SceneFileDialog"
 	_file_dialog.access = FileDialog.ACCESS_RESOURCES
 	_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
-	_file_dialog.filters = PackedStringArray(["*.tscn,*.scn ; PackedScene"])
+	_file_dialog.filters = PackedStringArray(["*.tscn,*.scn ; " + GFEditorText.text("scene_placement.file.scene")])
 	add_child(_file_dialog)
 	var _file_connected: int = _file_dialog.file_selected.connect(_on_scene_file_selected)
 
@@ -737,7 +741,7 @@ func _can_drop_scene(_position: Vector2, data: Variant) -> bool:
 func _drop_scene(_position: Vector2, data: Variant) -> void:
 	var report: Dictionary = receive_resource_paths(get_drag_resource_paths(data))
 	if report.get("ok") != true:
-		show_status("无法接收场景：%s" % str(report.get("status")))
+		show_status(GFEditorText.text("scene_placement.could_not_accept_the_scene") % str(report.get("message", "")))
 
 
 # --- 信号处理函数 ---
@@ -754,14 +758,14 @@ func _on_choose_scene() -> void:
 ## @api private
 func _on_scene_file_selected(path: String) -> void:
 	if not path.begins_with("res://") or not ResourceLoader.exists(path, "PackedScene"):
-		show_status("请选择项目内的 PackedScene。")
+		show_status(GFEditorText.text("scene_placement.select_a_packedscene_from_this_project"))
 		return
 	var resource: Resource = ResourceLoader.load(path, "PackedScene")
 	if resource is PackedScene:
 		var scene: PackedScene = resource
 		set_source_scene(scene)
 	else:
-		show_status("所选资源不是 PackedScene。")
+		show_status(GFEditorText.text("scene_placement.the_selected_resource_is_not_a_packedscene"))
 
 
 ## 把参数控件变化转发为统一配置变化信号，由插件取消已有预览。

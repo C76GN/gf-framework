@@ -58,37 +58,38 @@ var _status: Label
 # --- Godot 生命周期方法 ---
 
 func _ready() -> void:
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_picker = EditorResourcePicker.new()
 	_picker.base_type = "GFUIMotionRecipe"
-	_picker.tooltip_text = "创建或选择项目配方"
+	_picker.tooltip_text = GFEditorText.text("action_queue.create_or_select_a_project_recipe")
 	add_child(_picker)
 	var _picked: int = _picker.resource_changed.connect(_open)
 	var tools: HFlowContainer = HFlowContainer.new()
 	add_child(tools)
 	tools.add_child(
 		_WORKSPACE_UI.make_button(
-			"编辑配方",
+			GFEditorText.text("action_queue.edit_recipe"),
 			"",
 			_edit
 		)
 	)
 	tools.add_child(
 		_WORKSPACE_UI.make_button(
-			"添加属性轨道",
+			GFEditorText.text("action_queue.add_property_track"),
 			"",
 			_add_track
 		)
 	)
 	tools.add_child(
 		_WORKSPACE_UI.make_button(
-			"另存项目配方…",
+			GFEditorText.text("action_queue.save_project_recipe_as"),
 			"",
 			_save
 		)
 	)
 	tools.add_child(
 		_WORKSPACE_UI.make_button(
-			"创建项目效果资源…",
+			GFEditorText.text("action_queue.create_project_effect_resource"),
 			"",
 			_template
 		)
@@ -140,7 +141,7 @@ func _add_track() -> void:
 	tracks.append(track)
 	var history: EditorUndoRedoManager = EditorInterface.get_editor_undo_redo()
 	history.create_action(
-		"添加界面动效轨道",
+		GFEditorText.text("action_queue.add_ui_motion_track"),
 		UndoRedo.MERGE_DISABLE,
 		recipe
 	)
@@ -165,7 +166,7 @@ func _add_track() -> void:
 ## @api private
 func _save() -> void:
 	_template_mode = false
-	_dialog.filters = PackedStringArray(["*.tres ; Godot 动效配方"])
+	_dialog.filters = PackedStringArray(["*.tres ; " + GFEditorText.text("action_queue.file.godot_motion_recipe")])
 	_dialog.current_file = "page_motion.tres"
 	_dialog.popup_file_dialog()
 
@@ -175,7 +176,7 @@ func _save() -> void:
 ## @api private
 func _template() -> void:
 	_template_mode = true
-	_dialog.filters = PackedStringArray(["*.gd ; 项目动效脚本"])
+	_dialog.filters = PackedStringArray(["*.gd ; " + GFEditorText.text("action_queue.file.project_motion_script")])
 	_dialog.current_file = "my_ui_motion.gd"
 	_dialog.popup_file_dialog()
 
@@ -189,25 +190,25 @@ func _store(path: String) -> void:
 		or path.simplify_path().to_lower().begins_with(_PLUGIN_DESCRIPTOR.get_base_dir() + "/")
 		or FileAccess.file_exists(path)
 	):
-		_status.text = "请选择项目内尚未使用的文件名"
+		_status.text = GFEditorText.text("action_queue.choose_a_new_filename_inside_the_project")
 		return
 	if _template_mode:
 		var resource_path: String = path.get_basename() + ".tres"
 		if path.get_extension() != "gd" or FileAccess.file_exists(resource_path):
-			_status.text = "请选择未使用同名脚本或资源的 .gd 路径"
+			_status.text = GFEditorText.text("action_queue.choose_a_gd_path_with_no_existing_script")
 			return
 		var source: String = FileAccess.get_file_as_string(_TEMPLATE)
 		if source.is_empty():
-			_status.text = "效果模板为空"
+			_status.text = GFEditorText.text("action_queue.the_effect_template_is_empty")
 			return
 		var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
 		if file == null:
-			_status.text = "无法保存效果模板"
+			_status.text = GFEditorText.text("action_queue.could_not_save_the_effect_template")
 			return
 		if not file.store_string(source):
 			file.close()
 			var _removed: Error = DirAccess.remove_absolute(path)
-			_status.text = "效果脚本写入失败"
+			_status.text = GFEditorText.text("action_queue.could_not_write_the_effect_script")
 			return
 		file.close()
 		var script: GDScript = ResourceLoader.load(path) as GDScript
@@ -226,7 +227,7 @@ func _store(path: String) -> void:
 	else:
 		var copy: GFUIMotionRecipe = _preview.recipe.duplicate_recipe()
 		if copy == null:
-			_status.text = "无法复制当前配方"
+			_status.text = GFEditorText.text("action_queue.could_not_duplicate_the_current_recipe")
 			return
 		var error: Error = ResourceSaver.save(copy, path)
 		if error != OK:

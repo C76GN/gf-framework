@@ -1,0 +1,725 @@
+{
+  "standard_input.action": {
+    "en": "Action",
+    "zh_CN": "动作"
+  },
+  "standard_input.add_input_bindings_as_needed_or_confirm_that": {
+    "en": "Add input bindings as needed, or confirm that this action uses only virtual input.",
+    "zh_CN": "按需补齐输入绑定，或确认该动作只由虚拟输入驱动。",
+    "source": "按需补齐输入绑定，或确认该动作只由虚拟输入驱动。"
+  },
+  "standard_input.analyze_the_current_input_context_again": {
+    "en": "Analyze the current input context again.",
+    "zh_CN": "重新分析当前输入上下文。"
+  },
+  "standard_input.assign_a_gfinputaction_to_the_mapping": {
+    "en": "Assign a GFInputAction to the mapping.",
+    "zh_CN": "为映射补齐 GFInputAction。",
+    "source": "为映射补齐 GFInputAction。"
+  },
+  "standard_input.assign_a_godot_inputmap_action_name_to_the": {
+    "en": "Assign a Godot InputMap action name to the InputEventAction or use a specific InputEvent.",
+    "zh_CN": "为 InputEventAction 设置 Godot InputMap action 名称，或改用具体 InputEvent。",
+    "source": "为 InputEventAction 设置 Godot InputMap action 名称，或改用具体 InputEvent。"
+  },
+  "standard_input.assign_an_inputevent_to_the_binding_or_remove": {
+    "en": "Assign an InputEvent to the binding or remove the empty binding.",
+    "zh_CN": "为绑定设置 InputEvent，或移除该空绑定。",
+    "source": "为绑定设置 InputEvent，或移除该空绑定。"
+  },
+  "standard_input.binding": {
+    "en": "Binding",
+    "zh_CN": "绑定"
+  },
+  "standard_input.cannot_read_resource": {
+    "en": "Cannot read resource: %s",
+    "zh_CN": "无法读取资源：%s",
+    "source": "无法读取资源：%s"
+  },
+  "standard_input.context": {
+    "en": "Context",
+    "zh_CN": "上下文"
+  },
+  "standard_input.contexts_actions_bindings_conflicts_issues": {
+    "en": "Contexts: %d  Actions: %d  Bindings: %d  Conflicts: %d  Issues: %d",
+    "zh_CN": "上下文：%d  动作：%d  绑定：%d  冲突：%d  问题：%d",
+    "source": "上下文：%d  动作：%d  绑定：%d  冲突：%d  问题：%d"
+  },
+  "standard_input.copy_report": {
+    "en": "Copy Report",
+    "zh_CN": "复制报告"
+  },
+  "standard_input.copy_the_current_input_mapping_diagnostics_as_json": {
+    "en": "Copy the current input mapping diagnostics as JSON.",
+    "zh_CN": "复制当前输入映射诊断 JSON。"
+  },
+  "standard_input.create_the_action_in_project_settings_input_map": {
+    "en": "Create the action in Project Settings > Input Map or use a specific InputEvent.",
+    "zh_CN": "在 ProjectSettings/Input Map 中创建该 action，或改用具体 InputEvent。",
+    "source": "在 ProjectSettings/Input Map 中创建该 action，或改用具体 InputEvent。"
+  },
+  "standard_input.deadzone_scale": {
+    "en": "%s · deadzone %.2f · scale %.2f",
+    "zh_CN": "%s · 死区 %.2f · 缩放 %.2f"
+  },
+  "standard_input.description": {
+    "en": "Description",
+    "zh_CN": "说明"
+  },
+  "standard_input.device.alt": {
+    "en": "Alt",
+    "zh_CN": "Alt",
+    "source": "Alt"
+  },
+  "standard_input.device.back": {
+    "en": "Back",
+    "zh_CN": "返回键",
+    "source": "Back"
+  },
+  "standard_input.device.button_east": {
+    "en": "Button East",
+    "zh_CN": "手柄右方按键",
+    "source": "Button East"
+  },
+  "standard_input.device.button_north": {
+    "en": "Button North",
+    "zh_CN": "手柄上方按键",
+    "source": "Button North"
+  },
+  "standard_input.device.button_south": {
+    "en": "Button South",
+    "zh_CN": "手柄下方按键",
+    "source": "Button South"
+  },
+  "standard_input.device.button_west": {
+    "en": "Button West",
+    "zh_CN": "手柄左方按键",
+    "source": "Button West"
+  },
+  "standard_input.device.ctrl": {
+    "en": "Ctrl",
+    "zh_CN": "Ctrl",
+    "source": "Ctrl"
+  },
+  "standard_input.device.d_pad_down": {
+    "en": "D-Pad Down",
+    "zh_CN": "方向键下",
+    "source": "D-Pad Down"
+  },
+  "standard_input.device.d_pad_left": {
+    "en": "D-Pad Left",
+    "zh_CN": "方向键左",
+    "source": "D-Pad Left"
+  },
+  "standard_input.device.d_pad_right": {
+    "en": "D-Pad Right",
+    "zh_CN": "方向键右",
+    "source": "D-Pad Right"
+  },
+  "standard_input.device.d_pad_up": {
+    "en": "D-Pad Up",
+    "zh_CN": "方向键上",
+    "source": "D-Pad Up"
+  },
+  "standard_input.device.guide": {
+    "en": "Guide",
+    "zh_CN": "指南键",
+    "source": "Guide"
+  },
+  "standard_input.device.input_action": {
+    "en": "Input Action",
+    "zh_CN": "输入动作",
+    "source": "Input Action"
+  },
+  "standard_input.device.input_context": {
+    "en": "Input Context",
+    "zh_CN": "输入上下文",
+    "source": "Input Context"
+  },
+  "standard_input.device.input_mapping": {
+    "en": "Input Mapping",
+    "zh_CN": "输入映射",
+    "source": "Input Mapping"
+  },
+  "standard_input.device.joy_axis_d": {
+    "en": "Joy Axis %d",
+    "zh_CN": "手柄轴 %d",
+    "source": "Joy Axis %d"
+  },
+  "standard_input.device.joy_button_d": {
+    "en": "Joy Button %d",
+    "zh_CN": "手柄按键 %d",
+    "source": "Joy Button %d"
+  },
+  "standard_input.device.key_d": {
+    "en": "Key %d",
+    "zh_CN": "键 %d",
+    "source": "Key %d"
+  },
+  "standard_input.device.left_shoulder": {
+    "en": "Left Shoulder",
+    "zh_CN": "左肩键",
+    "source": "Left Shoulder"
+  },
+  "standard_input.device.left_stick": {
+    "en": "Left Stick",
+    "zh_CN": "左摇杆",
+    "source": "Left Stick"
+  },
+  "standard_input.device.left_stick_x": {
+    "en": "Left Stick X",
+    "zh_CN": "左摇杆 X 轴",
+    "source": "Left Stick X"
+  },
+  "standard_input.device.left_stick_y": {
+    "en": "Left Stick Y",
+    "zh_CN": "左摇杆 Y 轴",
+    "source": "Left Stick Y"
+  },
+  "standard_input.device.left_trigger": {
+    "en": "Left Trigger",
+    "zh_CN": "左扳机",
+    "source": "Left Trigger"
+  },
+  "standard_input.device.meta": {
+    "en": "Meta",
+    "zh_CN": "Meta",
+    "source": "Meta"
+  },
+  "standard_input.device.misc": {
+    "en": "Misc",
+    "zh_CN": "其他按键",
+    "source": "Misc"
+  },
+  "standard_input.device.mouse_button_d": {
+    "en": "Mouse Button %d",
+    "zh_CN": "鼠标按键 %d",
+    "source": "Mouse Button %d"
+  },
+  "standard_input.device.mouse_left": {
+    "en": "Mouse Left",
+    "zh_CN": "鼠标左键",
+    "source": "Mouse Left"
+  },
+  "standard_input.device.mouse_middle": {
+    "en": "Mouse Middle",
+    "zh_CN": "鼠标中键",
+    "source": "Mouse Middle"
+  },
+  "standard_input.device.mouse_right": {
+    "en": "Mouse Right",
+    "zh_CN": "鼠标右键",
+    "source": "Mouse Right"
+  },
+  "standard_input.device.mouse_wheel_down": {
+    "en": "Mouse Wheel Down",
+    "zh_CN": "滚轮向下",
+    "source": "Mouse Wheel Down"
+  },
+  "standard_input.device.mouse_wheel_up": {
+    "en": "Mouse Wheel Up",
+    "zh_CN": "滚轮向上",
+    "source": "Mouse Wheel Up"
+  },
+  "standard_input.device.paddle_1": {
+    "en": "Paddle 1",
+    "zh_CN": "背键 1",
+    "source": "Paddle 1"
+  },
+  "standard_input.device.paddle_2": {
+    "en": "Paddle 2",
+    "zh_CN": "背键 2",
+    "source": "Paddle 2"
+  },
+  "standard_input.device.paddle_3": {
+    "en": "Paddle 3",
+    "zh_CN": "背键 3",
+    "source": "Paddle 3"
+  },
+  "standard_input.device.paddle_4": {
+    "en": "Paddle 4",
+    "zh_CN": "背键 4",
+    "source": "Paddle 4"
+  },
+  "standard_input.device.right_shoulder": {
+    "en": "Right Shoulder",
+    "zh_CN": "右肩键",
+    "source": "Right Shoulder"
+  },
+  "standard_input.device.right_stick": {
+    "en": "Right Stick",
+    "zh_CN": "右摇杆",
+    "source": "Right Stick"
+  },
+  "standard_input.device.right_stick_x": {
+    "en": "Right Stick X",
+    "zh_CN": "右摇杆 X 轴",
+    "source": "Right Stick X"
+  },
+  "standard_input.device.right_stick_y": {
+    "en": "Right Stick Y",
+    "zh_CN": "右摇杆 Y 轴",
+    "source": "Right Stick Y"
+  },
+  "standard_input.device.right_trigger": {
+    "en": "Right Trigger",
+    "zh_CN": "右扳机",
+    "source": "Right Trigger"
+  },
+  "standard_input.device.shift": {
+    "en": "Shift",
+    "zh_CN": "Shift",
+    "source": "Shift"
+  },
+  "standard_input.device.start": {
+    "en": "Start",
+    "zh_CN": "开始键",
+    "source": "Start"
+  },
+  "standard_input.device.touch": {
+    "en": "Touch",
+    "zh_CN": "触摸",
+    "source": "Touch"
+  },
+  "standard_input.device.touchpad": {
+    "en": "Touchpad",
+    "zh_CN": "触摸板",
+    "source": "Touchpad"
+  },
+  "standard_input.diagnostic.mapping_binding_limit": {
+    "en": "One mapping contains %d bindings, exceeding the editor diagnostics limit of %d.",
+    "zh_CN": "单个映射包含 %d 个绑定，超过编辑器诊断预算 %d。",
+    "source": "单个映射包含 %d 个绑定，超过编辑器诊断预算 %d。"
+  },
+  "standard_input.duplicate_action_id": {
+    "en": "Duplicate action_id: %s.",
+    "zh_CN": "动作 action_id 重复：%s。",
+    "source": "动作 action_id 重复：%s。"
+  },
+  "standard_input.enter_the_path_to_a_gfinputcontext_resource_then": {
+    "en": "Enter the path to a GFInputContext resource, then load it.",
+    "zh_CN": "请填写 GFInputContext 资源路径后再加载。",
+    "source": "请填写 GFInputContext 资源路径后再加载。"
+  },
+  "standard_input.file.gfinputcontext_resources": {
+    "en": "GFInputContext resources",
+    "zh_CN": "GFInputContext 资源"
+  },
+  "standard_input.gf_input_mapping": {
+    "en": "GF Input Mapping",
+    "zh_CN": "GF 输入映射"
+  },
+  "standard_input.id": {
+    "en": "ID",
+    "zh_CN": "标识"
+  },
+  "standard_input.include_actions_and_bindings_that_cannot_be_rebound": {
+    "en": "Include actions and bindings that cannot be rebound in conflict analysis.",
+    "zh_CN": "冲突分析是否包含不可重绑定的动作和绑定。"
+  },
+  "standard_input.include_non_rebindable": {
+    "en": "Include Non-Rebindable",
+    "zh_CN": "包含不可重绑"
+  },
+  "standard_input.input_binding_conflict": {
+    "en": "Input binding conflict: %s",
+    "zh_CN": "输入绑定冲突：%s",
+    "source": "输入绑定冲突：%s"
+  },
+  "standard_input.input_context_diagnostics_stopped_at_the_inspection_limit": {
+    "en": "Input context diagnostics stopped at the inspection limit.",
+    "zh_CN": "上下文诊断已在安全预算边界停止。",
+    "source": "上下文诊断已在安全预算边界停止。"
+  },
+  "standard_input.input_mapping": {
+    "en": "Input mapping",
+    "zh_CN": "输入映射",
+    "source": "Input mapping"
+  },
+  "standard_input.input_mapping_diagnostics_report_copied": {
+    "en": "Input mapping diagnostics report copied.",
+    "zh_CN": "已复制输入映射诊断报告。"
+  },
+  "standard_input.load": {
+    "en": "Load",
+    "zh_CN": "加载"
+  },
+  "standard_input.load_a_saved_input_context_resource_first": {
+    "en": "Load a saved input context resource first.",
+    "zh_CN": "先加载一个已保存的输入上下文资源。"
+  },
+  "standard_input.load_the_input_context_at_the_current_path": {
+    "en": "Load the input context at the current path.",
+    "zh_CN": "载入当前路径中的输入上下文。"
+  },
+  "standard_input.locate_resource": {
+    "en": "Locate Resource",
+    "zh_CN": "定位资源"
+  },
+  "standard_input.mappings": {
+    "en": "%d mappings",
+    "zh_CN": "%d 个映射"
+  },
+  "standard_input.merge_mappings_with_duplicate_action_id_values_or": {
+    "en": "Merge mappings with duplicate action_id values or assign different stable IDs to their actions.",
+    "zh_CN": "合并重复 action_id 的映射，或为动作分配不同稳定标识。",
+    "source": "合并重复 action_id 的映射，或为动作分配不同稳定标识。"
+  },
+  "standard_input.missing_action": {
+    "en": "missing action",
+    "zh_CN": "缺少动作"
+  },
+  "standard_input.n_nnext_step": {
+    "en": "%s\n%s\nNext step: %s",
+    "zh_CN": "%s\n%s\n下一步：%s"
+  },
+  "standard_input.no_action_required": {
+    "en": "No action required.",
+    "zh_CN": "无需处理。",
+    "source": "No action required."
+  },
+  "standard_input.no_input_context_is_loaded": {
+    "en": "No input context is loaded.",
+    "zh_CN": "未加载输入上下文。"
+  },
+  "standard_input.no_structural_issues_were_found_in_the_current": {
+    "en": "No structural issues were found in the current input context.",
+    "zh_CN": "当前输入上下文结构健康。",
+    "source": "当前输入上下文结构健康。"
+  },
+  "standard_input.nthe_last_context_loaded_successfully_and_its_diagnostics": {
+    "en": "%s\nThe last context loaded successfully and its diagnostics are still available.",
+    "zh_CN": "%s\n已保留上次成功载入的上下文与诊断。"
+  },
+  "standard_input.nthe_load_failure_and_the_last_successful_diagnostics": {
+    "en": "%s\nThe load failure and the last successful diagnostics were copied.",
+    "zh_CN": "%s\n已复制加载失败与上次成功诊断。"
+  },
+  "standard_input.only_tres_resources_whose_main_type_can_be": {
+    "en": "Supported resource formats are .tres and .res: %s",
+    "zh_CN": "支持的资源格式为 .tres 和 .res：%s",
+    "source": "支持的资源格式为 .tres 和 .res：%s"
+  },
+  "standard_input.reduce_nested_modifiers_and_triggers_or_split_the": {
+    "en": "Reduce nested modifiers and triggers, or split the input context.",
+    "zh_CN": "减少嵌套修饰器与触发器，或拆分输入上下文。",
+    "source": "减少嵌套修饰器与触发器，或拆分输入上下文。"
+  },
+  "standard_input.reduce_the_size_of_the_input_context_and": {
+    "en": "Reduce the size of the input context and run diagnostics again.",
+    "zh_CN": "缩小输入上下文后重新诊断。",
+    "source": "缩小输入上下文后重新诊断。"
+  },
+  "standard_input.refresh": {
+    "en": "Refresh",
+    "zh_CN": "刷新"
+  },
+  "standard_input.remove_the_empty_binding_modifier_slot_or_assign": {
+    "en": "Remove the empty binding modifier slot or assign a GFInputModifier.",
+    "zh_CN": "移除空绑定修饰器槽位或补齐 GFInputModifier。",
+    "source": "移除空绑定修饰器槽位或补齐 GFInputModifier。"
+  },
+  "standard_input.remove_the_empty_binding_or_assign_a_gfinputbinding": {
+    "en": "Remove the empty binding or assign a GFInputBinding resource.",
+    "zh_CN": "移除空绑定或补齐 GFInputBinding 资源。",
+    "source": "移除空绑定或补齐 GFInputBinding 资源。"
+  },
+  "standard_input.remove_the_empty_context_or_assign_a_gfinputcontext": {
+    "en": "Remove the empty context or assign a GFInputContext resource.",
+    "zh_CN": "移除空上下文或补齐 GFInputContext 资源。",
+    "source": "移除空上下文或补齐 GFInputContext 资源。"
+  },
+  "standard_input.remove_the_empty_mapping_modifier_slot_or_assign": {
+    "en": "Remove the empty mapping modifier slot or assign a GFInputModifier.",
+    "zh_CN": "移除空映射修饰器槽位或补齐 GFInputModifier。",
+    "source": "移除空映射修饰器槽位或补齐 GFInputModifier。"
+  },
+  "standard_input.remove_the_empty_mapping_or_assign_a_gfinputmapping": {
+    "en": "Remove the empty mapping or assign a GFInputMapping resource.",
+    "zh_CN": "移除空映射或补齐 GFInputMapping 资源。",
+    "source": "移除空映射或补齐 GFInputMapping 资源。"
+  },
+  "standard_input.remove_the_empty_trigger_slot_or_assign_a": {
+    "en": "Remove the empty trigger slot or assign a GFInputTrigger.",
+    "zh_CN": "移除空触发器槽位或补齐 GFInputTrigger。",
+    "source": "移除空触发器槽位或补齐 GFInputTrigger。"
+  },
+  "standard_input.resource_not_found": {
+    "en": "Resource not found: %s",
+    "zh_CN": "找不到资源：%s",
+    "source": "找不到资源：%s"
+  },
+  "standard_input.resource_size_bytes_limit_bytes_path": {
+    "en": "Resource size: %d bytes. Limit: %d bytes. Path: %s",
+    "zh_CN": "资源大小 %d bytes，大小预算为 %d bytes：%s",
+    "source": "资源大小 %d bytes，大小预算为 %d bytes：%s"
+  },
+  "standard_input.reveal_the_loaded_input_context_in_the_filesystem": {
+    "en": "Reveal the loaded input context in the FileSystem dock.",
+    "zh_CN": "在原生文件系统中定位已加载的输入上下文。"
+  },
+  "standard_input.review_the_conflicting_input_bindings_and_decide_whether": {
+    "en": "Review the conflicting input bindings and decide whether to keep them, rebind them, or split their contexts.",
+    "zh_CN": "检查冲突输入绑定并决定是否保留、改键或拆分上下文。",
+    "source": "检查冲突输入绑定并决定是否保留、改键或拆分上下文。"
+  },
+  "standard_input.review_the_first_issue_in_input_mapping_diagnostics": {
+    "en": "Review the first issue in Input Mapping diagnostics.",
+    "zh_CN": "检查输入映射诊断中的第一条问题。",
+    "source": "检查输入映射诊断中的第一条问题。"
+  },
+  "standard_input.review_the_first_reported_issue": {
+    "en": "Review the first reported issue.",
+    "zh_CN": "检查报告中的第一条问题。",
+    "source": "Review the first reported issue."
+  },
+  "standard_input.select_an_input_context_resource": {
+    "en": "Select an input context resource.",
+    "zh_CN": "选择输入上下文资源。"
+  },
+  "standard_input.select_or_enter_a_gfinputcontext_resource_then_click": {
+    "en": "Select or enter a GFInputContext resource, then click Load.",
+    "zh_CN": "选择或填写 GFInputContext 资源后点击加载。"
+  },
+  "standard_input.select_resource": {
+    "en": "Select Resource…",
+    "zh_CN": "选择资源…"
+  },
+  "standard_input.set_a_stable_action_id_for_the_action": {
+    "en": "Set a stable action_id for the action.",
+    "zh_CN": "为动作设置稳定 action_id。",
+    "source": "为动作设置稳定 action_id。"
+  },
+  "standard_input.set_a_stable_context_id_for_the_input": {
+    "en": "Set a stable context_id for the input context.",
+    "zh_CN": "为输入上下文设置稳定 context_id。",
+    "source": "为输入上下文设置稳定 context_id。"
+  },
+  "standard_input.set_release_threshold_to_a_value_at_or": {
+    "en": "Set release_threshold to a value at or below activation_threshold.",
+    "zh_CN": "把 release_threshold 调整为不高于 activation_threshold。",
+    "source": "把 release_threshold 调整为不高于 activation_threshold。"
+  },
+  "standard_input.set_the_action_s_activation_threshold_to_a": {
+    "en": "Set the action's activation_threshold to a value from 0.0 to 1.0.",
+    "zh_CN": "把动作 activation_threshold 调整到 0.0 到 1.0。",
+    "source": "把动作 activation_threshold 调整到 0.0 到 1.0。"
+  },
+  "standard_input.set_the_action_s_release_threshold_to_a": {
+    "en": "Set the action's release_threshold to a value from 0.0 to 1.0.",
+    "zh_CN": "把动作 release_threshold 调整到 0.0 到 1.0。",
+    "source": "把动作 release_threshold 调整到 0.0 到 1.0。"
+  },
+  "standard_input.set_the_binding_s_deadzone_to_a_value": {
+    "en": "Set the binding's deadzone to a value from 0.0 to 1.0.",
+    "zh_CN": "把绑定 deadzone 调整到 0.0 到 1.0。",
+    "source": "把绑定 deadzone 调整到 0.0 到 1.0。"
+  },
+  "standard_input.split_the_input_context_or_its_mappings_to": {
+    "en": "Split the input context or its mappings to reduce the number of bindings analyzed at once.",
+    "zh_CN": "拆分输入上下文或映射，降低单次诊断的绑定数量。",
+    "source": "拆分输入上下文或映射，降低单次诊断的绑定数量。"
+  },
+  "standard_input.split_the_input_context_or_reduce_the_number": {
+    "en": "Split the input context or reduce the number of mappings analyzed at once.",
+    "zh_CN": "拆分输入上下文，或减少单次编辑器诊断包含的映射。",
+    "source": "拆分输入上下文，或减少单次编辑器诊断包含的映射。"
+  },
+  "standard_input.split_the_inputs_into_independent_conflict_groups_then": {
+    "en": "Split the inputs into independent conflict groups, then run input mapping diagnostics on each.",
+    "zh_CN": "先拆分冲突域，再分别运行输入映射诊断。",
+    "source": "先拆分冲突域，再分别运行输入映射诊断。"
+  },
+  "standard_input.the_action_does_not_exist_in_project_settings": {
+    "en": "The action does not exist in Project Settings > Input Map: %s.",
+    "zh_CN": "ProjectSettings/Input Map 中不存在 action：%s。",
+    "source": "ProjectSettings/Input Map 中不存在 action：%s。"
+  },
+  "standard_input.the_action_has_no_input_bindings": {
+    "en": "The action has no input bindings.",
+    "zh_CN": "动作没有任何输入绑定。",
+    "source": "动作没有任何输入绑定。"
+  },
+  "standard_input.the_action_is_missing_a_stable_action_id": {
+    "en": "The action is missing a stable action_id.",
+    "zh_CN": "动作缺少稳定 action_id。",
+    "source": "动作缺少稳定 action_id。"
+  },
+  "standard_input.the_action_s_activation_threshold_is_outside_0": {
+    "en": "The action's activation_threshold is outside 0.0 to 1.0: %.3f.",
+    "zh_CN": "动作 activation_threshold 超出 0.0 到 1.0：%.3f。",
+    "source": "动作 activation_threshold 超出 0.0 到 1.0：%.3f。"
+  },
+  "standard_input.the_action_s_release_threshold_exceeds_its_activation": {
+    "en": "The action's release_threshold %.3f exceeds its activation_threshold %.3f.",
+    "zh_CN": "动作 release_threshold %.3f 高于 activation_threshold %.3f。",
+    "source": "动作 release_threshold %.3f 高于 activation_threshold %.3f。"
+  },
+  "standard_input.the_action_s_release_threshold_is_outside_0": {
+    "en": "The action's release_threshold is outside 0.0 to 1.0: %.3f.",
+    "zh_CN": "动作 release_threshold 超出 0.0 到 1.0：%.3f。",
+    "source": "动作 release_threshold 超出 0.0 到 1.0：%.3f。"
+  },
+  "standard_input.the_binding_has_no_input_event": {
+    "en": "The binding has no input event.",
+    "zh_CN": "绑定没有输入事件。",
+    "source": "绑定没有输入事件。"
+  },
+  "standard_input.the_binding_is_empty": {
+    "en": "The binding is empty.",
+    "zh_CN": "绑定为空。",
+    "source": "绑定为空。"
+  },
+  "standard_input.the_binding_modifier_is_empty": {
+    "en": "The binding modifier is empty.",
+    "zh_CN": "绑定修饰器为空。",
+    "source": "绑定修饰器为空。"
+  },
+  "standard_input.the_binding_s_deadzone_is_outside_0_0": {
+    "en": "The binding's deadzone is outside 0.0 to 1.0: %.3f.",
+    "zh_CN": "绑定 deadzone 超出 0.0 到 1.0：%.3f。",
+    "source": "绑定 deadzone 超出 0.0 到 1.0：%.3f。"
+  },
+  "standard_input.the_declared_resource_type_is_not_gfinputcontext": {
+    "en": "The root resource is not a GFInputContext: %s",
+    "zh_CN": "资源根对象不是 GFInputContext：%s",
+    "source": "资源根对象不是 GFInputContext：%s"
+  },
+  "standard_input.the_input_context_cannot_be_read": {
+    "en": "The input context cannot be read.",
+    "zh_CN": "输入上下文不可读。",
+    "source": "输入上下文不可读。"
+  },
+  "standard_input.the_input_context_contains_bindings_exceeding_the_editor": {
+    "en": "The input context contains %d bindings, exceeding the editor diagnostics limit of %d.",
+    "zh_CN": "输入上下文包含 %d 个绑定，超过编辑器诊断预算 %d。",
+    "source": "输入上下文包含 %d 个绑定，超过编辑器诊断预算 %d。"
+  },
+  "standard_input.the_input_context_contains_mappings_exceeding_the_editor": {
+    "en": "The input context contains %d mappings, exceeding the editor diagnostics limit of %d.",
+    "zh_CN": "输入上下文包含 %d 个映射，超过编辑器诊断预算 %d。",
+    "source": "输入上下文包含 %d 个映射，超过编辑器诊断预算 %d。"
+  },
+  "standard_input.the_input_context_could_not_be_loaded": {
+    "en": "The input context could not be loaded.",
+    "zh_CN": "输入上下文加载失败。",
+    "source": "输入上下文加载失败。"
+  },
+  "standard_input.the_input_context_does_not_exist": {
+    "en": "The input context does not exist.",
+    "zh_CN": "输入上下文不存在。",
+    "source": "输入上下文不存在。"
+  },
+  "standard_input.the_input_context_exceeds_the_limit_of_nested": {
+    "en": "The input context exceeds the limit of %d nested diagnostic entries.",
+    "zh_CN": "输入上下文的嵌套诊断条目超过预算 %d。",
+    "source": "输入上下文的嵌套诊断条目超过预算 %d。"
+  },
+  "standard_input.the_input_context_exceeds_the_size_limit": {
+    "en": "The input context exceeds the size limit.",
+    "zh_CN": "输入上下文超过大小预算。",
+    "source": "输入上下文超过大小预算。"
+  },
+  "standard_input.the_input_context_has_the_wrong_type": {
+    "en": "The input context has the wrong type.",
+    "zh_CN": "输入上下文类型不匹配。",
+    "source": "输入上下文类型不匹配。"
+  },
+  "standard_input.the_input_context_is_empty": {
+    "en": "The input context is empty.",
+    "zh_CN": "输入上下文为空。",
+    "source": "输入上下文为空。"
+  },
+  "standard_input.the_input_context_is_missing_a_stable_context": {
+    "en": "The input context is missing a stable context_id.",
+    "zh_CN": "输入上下文缺少稳定 context_id。",
+    "source": "输入上下文缺少稳定 context_id。"
+  },
+  "standard_input.the_input_context_path_is_empty": {
+    "en": "The input context path is empty.",
+    "zh_CN": "输入上下文路径为空。",
+    "source": "输入上下文路径为空。"
+  },
+  "standard_input.the_input_context_path_is_invalid": {
+    "en": "The input context path is invalid.",
+    "zh_CN": "输入上下文路径无效。",
+    "source": "输入上下文路径无效。"
+  },
+  "standard_input.the_inputeventaction_is_missing_its_action_name": {
+    "en": "The InputEventAction is missing its action name.",
+    "zh_CN": "InputEventAction 缺少 action 名称。",
+    "source": "InputEventAction 缺少 action 名称。"
+  },
+  "standard_input.the_issue_list_has_been_truncated_to_the": {
+    "en": "The issue list has been truncated to the editor display limit. Total issues: %d.",
+    "zh_CN": "问题列表已按编辑器显示预算截断；总数为 %d。",
+    "source": "问题列表已按编辑器显示预算截断；总数为 %d。"
+  },
+  "standard_input.the_mapping_is_empty": {
+    "en": "The mapping is empty.",
+    "zh_CN": "映射为空。",
+    "source": "映射为空。"
+  },
+  "standard_input.the_mapping_is_missing_its_gfinputaction": {
+    "en": "The mapping is missing its GFInputAction.",
+    "zh_CN": "映射缺少 GFInputAction。",
+    "source": "映射缺少 GFInputAction。"
+  },
+  "standard_input.the_mapping_modifier_is_empty": {
+    "en": "The mapping modifier is empty.",
+    "zh_CN": "映射修饰器为空。",
+    "source": "映射修饰器为空。"
+  },
+  "standard_input.the_number_of_potential_binding_conflicts_exceeds_the": {
+    "en": "The number of potential binding conflicts exceeds the editor diagnostics limit of %d.",
+    "zh_CN": "潜在绑定冲突数量超过编辑器诊断预算 %d。",
+    "source": "潜在绑定冲突数量超过编辑器诊断预算 %d。"
+  },
+  "standard_input.the_resource_is_not_a_gfinputcontext": {
+    "en": "The resource is not a GFInputContext: %s",
+    "zh_CN": "资源不是 GFInputContext：%s",
+    "source": "资源不是 GFInputContext：%s"
+  },
+  "standard_input.the_tree_has_reached_its_display_limit_of": {
+    "en": "The tree has reached its display limit of %d rows.",
+    "zh_CN": "树视图已达到 %d 行显示预算。"
+  },
+  "standard_input.the_trigger_is_empty": {
+    "en": "The trigger is empty.",
+    "zh_CN": "触发器为空。",
+    "source": "触发器为空。"
+  },
+  "standard_input.truncated": {
+    "en": "Truncated",
+    "zh_CN": "截断"
+  },
+  "standard_input.unbound": {
+    "en": "Unbound",
+    "zh_CN": "未绑定",
+    "source": "Unbound"
+  },
+  "standard_input.unknown": {
+    "en": "<unknown>",
+    "zh_CN": "<未知>",
+    "source": "<unknown>"
+  },
+  "standard_input.unknown.unknown": {
+    "en": "unknown(%d)",
+    "zh_CN": "未知(%d)"
+  },
+  "standard_input.use_a_res_or_user_resource_path": {
+    "en": "Use a res:// or user:// resource path.",
+    "zh_CN": "仅支持 res:// 或 user:// 资源路径。",
+    "source": "仅支持 res:// 或 user:// 资源路径。"
+  },
+  "standard_input.validation_report": {
+    "en": "Validation report",
+    "zh_CN": "校验报告",
+    "source": "Validation report"
+  },
+  "standard_input.values.unknown": {
+    "en": "unknown(%d)",
+    "zh_CN": "未知(%d)",
+    "source": "unknown(%d)"
+  }
+}

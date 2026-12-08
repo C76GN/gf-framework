@@ -7,6 +7,42 @@ extends GutTest
 # --- 公共方法 ---
 
 ## 继承字段在前且通过同一列标量转换，默认值与结果均为副本。
+func test_struct_rules_keep_the_same_source_as_the_top_level_rule() -> void:
+	var rule: GFConfigRangeValidationRule = GFConfigRangeValidationRule.new()
+	rule.has_minimum = true
+	rule.minimum = 1.0
+	var field: GFConfigTableColumn = _column(&"amount", GFConfigTableColumn.ValueType.INT)
+	field.validation_rules.append(rule)
+	var definition: GFConfigTypeDefinition = _structure(&"Payload")
+	definition.fields = [field]
+	var options: Dictionary = { "include_rule_source": true, "field": &"payload" }
+	var direct: Dictionary = rule.validate_value(0, options)
+	var nested: Dictionary = definition.try_normalize(
+		{ "amount": 0 },
+		options
+	)
+	var direct_issue: Dictionary = _first_issue(direct, "range_below_minimum")
+	var nested_issue: Dictionary = _first_issue(nested, "range_below_minimum")
+	assert_eq(
+		GFVariantData.get_option_string(nested_issue, "rule_source"),
+		GFConfigRangeValidationRule.resource_path
+	)
+	assert_eq(
+		GFVariantData.get_option_string(nested_issue, "rule_source"),
+		GFVariantData.get_option_string(direct_issue, "rule_source")
+	)
+	assert_eq(
+		GFVariantData.get_option_string(nested_issue, "message"),
+		GFVariantData.get_option_string(direct_issue, "message")
+	)
+	assert_false(nested_issue.has("include_rule_source"))
+	var plain: Dictionary = definition.try_normalize(
+		{ "amount": 0 },
+		{ "field": &"payload" }
+	)
+	assert_false(_first_issue(plain, "range_below_minimum").has("rule_source"))
+
+
 func test_struct_inheritance_normalizes_fields_and_defaults() -> void:
 	var base: GFConfigTypeDefinition = _structure(&"Base")
 	base.fields.append(_column(&"id", GFConfigTableColumn.ValueType.INT))

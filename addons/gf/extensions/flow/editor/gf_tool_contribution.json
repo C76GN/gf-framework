@@ -1,7 +1,7 @@
 {
-  "schema_version": 3,
+  "schema_version": 5,
   "extension_id": "gf.flow",
-  "editor_dock_paths": [
+  "editor_window_paths": [
     "res://addons/gf/extensions/flow/editor/gf_flow_graph_dock.gd"
   ],
   "editor_inspector_paths": [
@@ -10,11 +10,36 @@
   "task_records": [
     {
       "source_id": "flow.task.edit",
-      "title": "编辑流程图",
-      "description": "打开 Flow 资源，编辑结构并检查问题。",
-      "keywords": ["流程", "Flow", "图"],
-      "group": "开始制作",
-      "page_path": "res://addons/gf/extensions/flow/editor/gf_flow_graph_dock.gd"
+      "title": "@gf:flow.task.edit.title",
+      "description": "@gf:flow.task.edit.description",
+      "keywords": [
+        "@gf:flow.task.edit.keyword_1",
+        "@gf:flow.task.edit.keyword_2",
+        "@gf:flow.task.edit.keyword_3"
+      ],
+      "group": "@gf:flow.task.edit.group",
+      "page_path": "res://addons/gf/extensions/flow/editor/gf_flow_graph_dock.gd",
+      "placements": [
+        "resources_menu"
+      ]
+    }
+  ],
+  "resource_action_records": [
+    {
+      "source_id": "flow.action.open_graph",
+      "title": "@gf:flow.task.edit.title",
+      "page_path": "res://addons/gf/extensions/flow/editor/gf_flow_graph_dock.gd",
+      "action_id": "open_graph",
+      "resource_types": [
+        "Resource"
+      ],
+      "resource_classes": [
+        "GFFlowGraph"
+      ],
+      "placements": [
+        "filesystem",
+        "asset_browser"
+      ]
     }
   ]
 }

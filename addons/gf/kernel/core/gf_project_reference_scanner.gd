@@ -29,6 +29,11 @@ const _GF_VARIANT_ACCESS_SCRIPT = preload("res://addons/gf/kernel/core/gf_varian
 ## @api private
 const _GF_PATH_TOOLS = preload("res://addons/gf/kernel/core/gf_path_tools.gd")
 
+## 按 Godot 文本资源语法核对段标签和外部依赖声明。
+## [br]
+## @api private
+const _RESOURCE_TEXT_READER_SCRIPT = preload("res://addons/gf/kernel/core/gf_resource_text_reader.gd")
+
 ## Godot 依赖图确认的资源引用。
 ## [br]
 ## @api public
@@ -1832,19 +1837,20 @@ static func _collect_resource_dependency_paths(
 	var result: PackedStringArray = PackedStringArray()
 	var follow_paths: PackedStringArray = PackedStringArray()
 	var follow_required: bool = _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(scan_state, "respect_gdignore")
-	if _is_loadable_text_resource_file(path) and not _resource_text_has_valid_header(path, source):
-		_mark_resource_dependencies_unavailable(path, scan_state)
-		return result
+	var has_external_resources: bool = false
+	if _is_loadable_text_resource_file(path):
+		var header: String = "gd_scene" if path.get_extension().to_lower() == "tscn" else "gd_resource"
+		var sections: Dictionary = _RESOURCE_TEXT_READER_SCRIPT.new().read_dependency_sections(source, header)
+		if sections.is_empty():
+			_mark_resource_dependencies_unavailable(path, scan_state)
+			return result
+		has_external_resources = sections["has_external_resources"]
 	if not ResourceLoader.exists(path):
 		if _is_loadable_resource_file(path):
 			_mark_resource_dependencies_unavailable(path, scan_state)
 		return result
 	var dependency_entries: PackedStringArray = ResourceLoader.get_dependencies(path)
-	if (
-		dependency_entries.is_empty()
-		and _is_loadable_text_resource_file(path)
-		and source.contains("[ext_resource")
-	):
+	if dependency_entries.is_empty() and has_external_resources:
 		_mark_resource_dependencies_unavailable(path, scan_state)
 		return result
 	for dependency_entry: String in dependency_entries:
@@ -2550,41 +2556,6 @@ static func _is_loadable_resource_file(path: String) -> bool:
 ## @api private
 static func _is_loadable_text_resource_file(path: String) -> bool:
 	return ["tres", "tscn"].has(path.get_extension().to_lower())
-
-
-## 检查 tscn/tres 的起始头及已识别段行是否闭合；允许 BOM 和外围空白，此预检不保证完整资源可解析。
-## [br]
-## @api private
-static func _resource_text_has_valid_header(path: String, source: String) -> bool:
-	var normalized_source: String = source.trim_prefix("\uFEFF").strip_edges()
-	match path.get_extension().to_lower():
-		"tscn":
-			if not normalized_source.begins_with("[gd_scene"):
-				return false
-		"tres":
-			if not normalized_source.begins_with("[gd_resource"):
-				return false
-	for raw_line: String in normalized_source.split("\n"):
-		var line: String = raw_line.strip_edges()
-		if _is_resource_section_prefix(line) and not line.ends_with("]"):
-			return false
-	return true
-
-
-## 判断去除首尾空白后的行是否以已识别的资源段标记开头。
-## [br]
-## @api private
-static func _is_resource_section_prefix(line: String) -> bool:
-	return (
-		line.begins_with("[gd_scene")
-		or line.begins_with("[gd_resource")
-		or line.begins_with("[ext_resource")
-		or line.begins_with("[sub_resource")
-		or line.begins_with("[resource")
-		or line.begins_with("[node")
-		or line.begins_with("[connection")
-		or line.begins_with("[editable")
-	)
 
 
 ## 判断扩展名是否属于包含资源路径字段的文本配置类型。

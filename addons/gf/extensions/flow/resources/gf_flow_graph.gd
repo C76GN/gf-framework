@@ -730,7 +730,11 @@ func validate_graph() -> Dictionary:
 				"warning",
 				"null_node",
 				"",
-				"Node at index %d is null." % index
+				GFDiagnosticMessage.create(
+					"flow.node_at_index_is_null",
+					"Node at index %d is null.",
+					[index]
+				)
 			)
 			continue
 
@@ -776,7 +780,11 @@ func validate_graph() -> Dictionary:
 					"error",
 					"missing_next_node",
 					String(node.node_id),
-					"Next node does not exist: %s" % next_id
+					GFDiagnosticMessage.create(
+						"flow.next_node_does_not_exist",
+						"Next node does not exist: %s",
+						[next_id]
+					)
 				)
 
 	_validate_connections(report, node_ids)
@@ -817,6 +825,7 @@ func build_editor_report() -> Dictionary:
 			"healthy",
 			false
 		),
+		"summary_diagnostic": GFVariantData.get_option_dictionary(validation, "summary_diagnostic"),
 		"summary": GFVariantData.get_option_string(
 			validation,
 			"summary",
@@ -1311,7 +1320,11 @@ func _validate_ports(
 				"warning",
 				"null_%s_port" % label,
 				String(node_id),
-				"Flow node contains a null %s port." % label
+				GFDiagnosticMessage.create(
+					"flow.flow_node_contains_a_null_port",
+					"Flow node contains a null %s port.",
+					[label]
+				)
 			)
 			continue
 
@@ -1322,7 +1335,11 @@ func _validate_ports(
 				"error",
 				"empty_%s_port_id" % label,
 				String(node_id),
-				"Flow node contains an empty %s port id." % label
+				GFDiagnosticMessage.create(
+					"flow.flow_node_contains_an_empty_port_id",
+					"Flow node contains an empty %s port id.",
+					[label]
+				)
 			)
 			continue
 		if port_ids.has(port_id):
@@ -1331,8 +1348,11 @@ func _validate_ports(
 				"error",
 				"duplicate_%s_port_id" % label,
 				String(node_id),
-				"Duplicate %s port id: %s"
-				% [label, String(port_id)]
+				GFDiagnosticMessage.create(
+					"flow.duplicate_port_id",
+					"Duplicate %s port id: %s",
+					[label, String(port_id)]
+				)
 			)
 		port_ids[port_id] = true
 
@@ -1485,7 +1505,11 @@ func _validate_unreachable_nodes(report: Dictionary, node_ids: Dictionary) -> vo
 				"warning",
 				"unreachable_node",
 				String(node_id),
-				"Node is not reachable from start_node_id: %s" % String(node_id)
+				GFDiagnosticMessage.create(
+					"flow.node_is_not_reachable_from_start_node_id",
+					"Node is not reachable from start_node_id: %s",
+					[String(node_id)]
+				)
 			)
 
 
@@ -1553,7 +1577,11 @@ func _visit_node_for_cycles_iterative(
 					"warning",
 					"cycle_detected",
 					cycle_key,
-					"Flow graph contains a cycle: %s" % cycle_key
+					GFDiagnosticMessage.create(
+						"flow.flow_graph_contains_a_cycle",
+						"Flow graph contains a cycle: %s",
+						[cycle_key]
+					)
 				)
 			continue
 		if successor_state == 0:
@@ -1574,7 +1602,11 @@ func _validate_terminal_nodes(report: Dictionary, node_ids: Dictionary) -> void:
 				"warning",
 				"terminal_node",
 				String(node_id),
-				"Node has no outgoing successor: %s" % String(node_id)
+				GFDiagnosticMessage.create(
+					"flow.node_has_no_outgoing_successor",
+					"Node has no outgoing successor: %s",
+					[String(node_id)]
+				)
 			)
 
 
@@ -1596,8 +1628,11 @@ func _validate_metadata_against_schema(
 				"warning",
 				"metadata_invalid_rule",
 				String(key),
-				"%s schema rule must be a Dictionary: %s"
-				% [label, String(key)]
+				GFDiagnosticMessage.create(
+					"flow.metadata.invalid_rule",
+					"%s schema rule must be a Dictionary: %s",
+					[label, String(key)]
+				)
 			)
 			continue
 
@@ -1624,8 +1659,11 @@ func _validate_metadata_against_schema(
 				"error",
 				"metadata_missing_required",
 				String(key),
-				"%s is missing required metadata: %s"
-				% [label, String(key)]
+				GFDiagnosticMessage.create(
+					"flow.metadata.missing_required",
+					"%s is missing required metadata: %s",
+					[label, String(key)]
+				)
 			)
 			continue
 		if not has_key:
@@ -1638,8 +1676,11 @@ func _validate_metadata_against_schema(
 				"error",
 				"metadata_invalid_object",
 				String(key),
-				"%s metadata references a freed object: %s"
-				% [label, String(key)]
+				GFDiagnosticMessage.create(
+					"flow.metadata.invalid_object",
+					"%s metadata references a freed object: %s",
+					[label, String(key)]
+				)
 			)
 			continue
 		if value == null:
@@ -1653,8 +1694,11 @@ func _validate_metadata_against_schema(
 					"error",
 					"metadata_null_not_allowed",
 					String(key),
-					"%s metadata does not allow null: %s"
-					% [label, String(key)]
+					GFDiagnosticMessage.create(
+						"flow.metadata.null_not_allowed",
+						"%s metadata does not allow null: %s",
+						[label, String(key)]
+					)
 				)
 			continue
 
@@ -1670,8 +1714,11 @@ func _validate_metadata_against_schema(
 					"error",
 					"metadata_type_mismatch",
 					String(key),
-					"%s metadata type does not match schema: %s"
-					% [label, String(key)]
+					GFDiagnosticMessage.create(
+						"flow.metadata.type_mismatch",
+						"%s metadata type does not match schema: %s",
+						[label, String(key)]
+					)
 				)
 
 		var expected_class: String = GFVariantData.get_option_string(
@@ -1686,8 +1733,11 @@ func _validate_metadata_against_schema(
 				"error",
 				"metadata_class_mismatch",
 				String(key),
-				"%s metadata class does not match schema: %s"
-				% [label, String(key)]
+				GFDiagnosticMessage.create(
+					"flow.metadata.class_mismatch",
+					"%s metadata class does not match schema: %s",
+					[label, String(key)]
+				)
 			)
 
 		var allowed_values: Array = GFVariantData.get_option_array(rule, "allowed_values")
@@ -1697,8 +1747,11 @@ func _validate_metadata_against_schema(
 				"error",
 				"metadata_value_not_allowed",
 				String(key),
-				"%s metadata value is not allowed: %s"
-				% [label, String(key)]
+				GFDiagnosticMessage.create(
+					"flow.metadata.value_not_allowed",
+					"%s metadata value is not allowed: %s",
+					[label, String(key)]
+				)
 			)
 
 
@@ -1843,8 +1896,11 @@ func _validate_connection_port(
 			"error",
 			kind,
 			String(node.node_id),
-			"Connection %s port does not exist: %s"
-			% [label, String(port_id)]
+			GFDiagnosticMessage.create(
+				"flow.connection_port_does_not_exist",
+				"Connection %s port does not exist: %s",
+				[label, String(port_id)]
+			)
 		)
 	return port
 
@@ -1882,7 +1938,11 @@ func _count_connection_port(
 		"error",
 		kind,
 		String(node_id),
-		"Flow port allows only one connection: %s" % String(port_id)
+		GFDiagnosticMessage.create(
+			"flow.flow_port_allows_only_one_connection",
+			"Flow port allows only one connection: %s",
+			[String(port_id)]
+		)
 	)
 
 
@@ -2063,7 +2123,7 @@ func _append_validation_issue(
 	severity: String,
 	kind: String,
 	key: String,
-	message: String
+	message: Variant
 ) -> void:
 	var issue: Dictionary = GFVariantData.as_dictionary(
 		_GF_VALIDATION_REPORT_DICTIONARY_SCRIPT.call(

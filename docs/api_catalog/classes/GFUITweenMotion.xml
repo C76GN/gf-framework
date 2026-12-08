@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFUITweenMotion" path="addons/gf/extensions/action_queue/ui_motion/gf_ui_tween_motion.gd" module="extensions/action_queue" extends="GFUIMotionEffect" classDigest="ff6d9eb345eae53400bb80a40818880b2fad6d0234d3451ac4ac58a009864469">
+<class name="GFUITweenMotion" path="addons/gf/extensions/action_queue/ui_motion/gf_ui_tween_motion.gd" module="extensions/action_queue" extends="GFUIMotionEffect" classDigest="6d72f51c4719e1193d6f4231394a541f05d6454ff3331b0d2aa6a5b38d23d536">
 	<description>GFUITweenMotion: 在页面或组件轨道中重用已有 GFTweenActionConfig，通过受控时间轴按局部进度采样。</description>
 	<tags>
 		<tag name="api">public</tag>
@@ -29,15 +29,16 @@
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
-		<member kind="method" name="binding_error">
-			<signature>func binding_error(target: Object, _inputs: Dictionary) -&gt; String:</signature>
+		<member kind="method" name="binding_diagnostic">
+			<signature>func binding_diagnostic(target: Object, _inputs: Dictionary) -&gt; Dictionary:</signature>
 			<description>按受控播放合同检查真实目标。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="param">target: 项目目标。</tag>
-				<tag name="param">_inputs: 额外输入。</tag>
-				<tag name="return">校验说明或空串。</tag>
-				<tag name="schema">_inputs: Dictionary，此效果只使用绑定目标。</tag>
+				<tag name="param">target: 待校验的目标。</tag>
+				<tag name="param">_inputs: 本次播放的输入。</tag>
+				<tag name="return">成功时返回空字典，失败时返回含原文的诊断记录。</tag>
+				<tag name="schema">_inputs: Dictionary of project input values.</tag>
+				<tag name="schema">return: Empty Dictionary or GFDiagnosticMessage record.</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>

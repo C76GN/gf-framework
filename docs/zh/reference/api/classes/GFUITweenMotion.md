@@ -17,7 +17,7 @@
 |---|---|---|
 | 属性 | [`configuration`](#member-gfuitweenmotion-properties-configuration) | `var configuration: GFTweenActionConfig` |
 | 方法 | [`written_properties`](#member-gfuitweenmotion-methods-written_properties) | `func written_properties() -> Array[NodePath]:` |
-| 方法 | [`binding_error`](#member-gfuitweenmotion-methods-binding_error) | `func binding_error(target: Object, _inputs: Dictionary) -> String:` |
+| 方法 | [`binding_diagnostic`](#member-gfuitweenmotion-methods-binding_diagnostic) | `func binding_diagnostic(target: Object, _inputs: Dictionary) -> Dictionary:` |
 | 方法 | [`bind_target`](#member-gfuitweenmotion-methods-bind_target) | `func bind_target(target: Object, _inputs: Dictionary) -> GFUIMotionBinding:` |
 
 ## 属性
@@ -53,15 +53,15 @@ func written_properties() -> Array[NodePath]:
 
 返回：去重后的属性路径。
 
-<a id="member-gfuitweenmotion-methods-binding_error"></a>
+<a id="member-gfuitweenmotion-methods-binding_diagnostic"></a>
 
-### `binding_error`
+### `binding_diagnostic`
 
 - API：`public`
 - 首次版本：`unreleased`
 
 ```gdscript
-func binding_error(target: Object, _inputs: Dictionary) -> String:
+func binding_diagnostic(target: Object, _inputs: Dictionary) -> Dictionary:
 ```
 
 按受控播放合同检查真实目标。
@@ -70,14 +70,15 @@ func binding_error(target: Object, _inputs: Dictionary) -> String:
 
 | 名称 | 说明 |
 |---|---|
-| `target` | 项目目标。 |
-| `_inputs` | 额外输入。 |
+| `target` | 待校验的目标。 |
+| `_inputs` | 本次播放的输入。 |
 
-返回：校验说明或空串。
+返回：成功时返回空字典，失败时返回含原文的诊断记录。
 
 结构：
 
-- `_inputs`: Dictionary，此效果只使用绑定目标。
+- `_inputs`: Dictionary of project input values.
+- `return`: Empty Dictionary or GFDiagnosticMessage record.
 
 <a id="member-gfuitweenmotion-methods-bind_target"></a>
 

@@ -109,7 +109,7 @@ func _init(
 	_parent_ref = weakref(parent)
 	_root_ref = weakref(root)
 	_spacing = spacing
-	command_name = "Brush 3D Scenes"
+	command_name = GFEditorText.text("scene_placement.history.brush_scenes")
 
 
 # --- 可重写钩子 / 虚方法 ---

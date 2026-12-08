@@ -48,7 +48,8 @@ static func create() -> GFDataBatchNativeBackend:
 	var version: Variant = native.call(&"protocol_version")
 	if not version is int or version != 1:
 		return null
-	var backend: GFDataBatchNativeBackend = GFDataBatchNativeBackend.new()
+	# 直接调用构造器，避免工厂额外引用自身脚本，影响先加载基类时的退出清理。
+	var backend: GFDataBatchNativeBackend = new()
 	backend._native = native
 	return backend
 

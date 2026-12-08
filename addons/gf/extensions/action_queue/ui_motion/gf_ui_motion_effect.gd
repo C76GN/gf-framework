@@ -37,21 +37,23 @@ func written_properties() -> Array[NodePath]:
 	return []
 
 
-## 检查目标和输入的额外约束，无副作用。
+## 覆写此方法检查目标和输入。绑定前调用，校验期间不得修改目标。
 ## [br]
 ## @api public
 ## [br]
-## @param _target: 绑定目标。
-## [br]
-## @param _inputs: 调用方提供的输入。
-## [br]
-## @schema _inputs: Dictionary，以 StringName 映射到声明的运行时输入。
-## [br]
-## @return: 空串表示有效，其他值是诊断。
-## [br]
 ## @since unreleased
-func binding_error(_target: Object, _inputs: Dictionary) -> String:
-	return ""
+## [br]
+## @param _target: 待校验的目标。
+## [br]
+## @param _inputs: 本次播放的输入。
+## [br]
+## @schema _inputs: Dictionary of project input values.
+## [br]
+## @return 成功时返回空字典，失败时使用 GFDiagnosticMessage.create() 记录原因。空词条 ID 可保留项目原文。
+## [br]
+## @schema return: Empty Dictionary or GFDiagnosticMessage record.
+func binding_diagnostic(_target: Object, _inputs: Dictionary) -> Dictionary:
+	return {}
 
 
 ## 创建本次播放的操作。准备阶段只捕获基线，首次采样才向目标写入。

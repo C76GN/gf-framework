@@ -90,6 +90,21 @@ Schema 为一次 `validate_record()` 或 `validate_table()` 设置独立预算�
 
 校验上下文会写入 `table_name`、`row_key`、`field`、`rule_id`，并在导入器提供来源信息时附带 `source`、`line`、`column`。自定义规则继承 `GFConfigValidationRule`，重写 `_validate_value()`、`_validate_record()` 或 `_validate_table()`，再通过 `_add_issue()` 写入稳定 `kind`；元素规则同样调用 `_validate_value()`，上下文另带 `element_index`。
 
+覆写 `_add_issue()` 的规则须将末参从 `message: String` 改为 `message: Variant`。下面的覆写把原文写入日志，并把收到的字符串或完整诊断交给父类。工作台随后可以用记录中的参数切换显示语言。
+
+```gdscript
+extends GFConfigRegexValidationRule
+
+func _add_issue(
+	report: Dictionary,
+	context: Dictionary,
+	kind: String,
+	message: Variant
+) -> void:
+	print(GFDiagnosticMessage.raw_text(message))
+	super._add_issue(report, context, kind, message)
+```
+
 资源路径规则默认允许 `uid://`。当设置了 `allowed_extensions` 时，规则会先把 UID 解析回实际资源路径，再检查扩展名；无法解析的 UID 会按缺失或扩展名不匹配报告。需要严格限制旧式 `res://` 配置时，可以关闭 `allow_uid_paths`。
 
 `GFConfigTableSchema.max_resource_path_checks_per_validation` 为一次记录或整表校验设置唯一资源路径探测硬预算，默认值为 1024。整值规则和元素规则共享该次校验的路径预算与缓存；相同路径和相同探测策略共享结果。不同校验操作不会复用缓存，因此文件变化不会被长期 stale cache 隐藏。预算耗尽时报告 `resource_path_check_budget_exhausted`，不会继续同步扫描剩余唯一路径。路径探测预算独立于元素数和元素规则调用预算。

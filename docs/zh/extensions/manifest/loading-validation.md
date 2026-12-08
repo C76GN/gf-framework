@@ -4,6 +4,21 @@
 
 `GFExtensionManifest` 负责读取和校验 manifest。
 
+`GFExtensionManifest.validate(manifest)` 返回基础字段、来源 schema 和项目约束产生的全部诊断。空数组表示通过。`is_valid()`、依赖图和启用快照采用同一判定。`get_validation_errors()` 供日志读取这些诊断的原文。
+
+项目通过 `_get_project_validation_diagnostics()` 追加启用条件。任一诊断都会使图无效，快照返回 `paths_allowed=false` 并清空 Installer 和工具路径。仅供作者参考的提示应放在项目的审查报告中。
+
+```gdscript
+extends GFExtensionManifest
+
+func _get_project_validation_diagnostics() -> Array[Dictionary]:
+	if installer_paths.size() > 1:
+		return [GFDiagnosticMessage.create("", "This project allows one installer per extension.")]
+	return []
+```
+
+直接将项目实例传给 `GFExtensionSelectionDiscovery.get_snapshot()` 时，每次查询都会重新采集项目诊断。诊断的词条、参数或原文变化都会改变缓存签名。`duplicate_manifest()` 保存复制时的项目判定。通过 `GFExtensionSettings.set_cached_manifests()` 手动发布清单后，项目策略发生变化时，应使用原始实例再次调用该方法，更新已发布的数据和启用路径。
+
 `GFExtensionCatalog` 负责扫描 GF 内置扩展目录，以及项目在 `gf/extensions/external_roots` 中声明的额外扩展集合根目录。每个集合根目录下一层目录视为一个独立扩展，扩展目录内应放置 `gf_extension.json`。
 
 `GFExtensionSettings` 负责读取项目启用状态、查询扩展是否存在或启用、补齐依赖闭包、收集启用扩展的 Installer 路径和编辑器扩展路径，并提供按扩展 ID 解析扩展内资源或加载启用扩展脚本的统一入口。

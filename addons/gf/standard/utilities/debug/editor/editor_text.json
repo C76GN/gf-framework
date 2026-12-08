@@ -1,0 +1,367 @@
+{
+  "standard_debug.advanced_details": {
+    "en": "Advanced Details",
+    "zh_CN": "高级详情"
+  },
+  "standard_debug.all": {
+    "en": "All",
+    "zh_CN": "全部"
+  },
+  "standard_debug.all_monitors": {
+    "en": "All Monitors",
+    "zh_CN": "全部监控"
+  },
+  "standard_debug.architecture": {
+    "en": "Architecture",
+    "zh_CN": "架构"
+  },
+  "standard_debug.arguments": {
+    "en": "Arguments",
+    "zh_CN": "参数"
+  },
+  "standard_debug.capture_a_read_only_summary_of_the_scene": {
+    "en": "Capture a read-only summary of the scene tree.",
+    "zh_CN": "采集只读场景树摘要。"
+  },
+  "standard_debug.capture_snapshot": {
+    "en": "Capture Snapshot",
+    "zh_CN": "采集快照"
+  },
+  "standard_debug.capture_the_current_diagnostics_snapshot": {
+    "en": "Capture the current diagnostics snapshot.",
+    "zh_CN": "采集当前诊断快照。"
+  },
+  "standard_debug.catalog": {
+    "en": "Catalog",
+    "zh_CN": "目录"
+  },
+  "standard_debug.catalog_commands_monitors": {
+    "en": "Catalog  Commands：%d  Monitors：%d",
+    "zh_CN": "目录  命令：%d  监控：%d"
+  },
+  "standard_debug.clear_history": {
+    "en": "Clear History",
+    "zh_CN": "清空记录"
+  },
+  "standard_debug.clear_recorded_signal_emissions": {
+    "en": "Clear recorded signal emissions.",
+    "zh_CN": "清空信号发射记录。"
+  },
+  "standard_debug.command": {
+    "en": "Command %s  %s",
+    "zh_CN": "命令 %s  %s"
+  },
+  "standard_debug.connections": {
+    "en": "Connections",
+    "zh_CN": "连接"
+  },
+  "standard_debug.copy": {
+    "en": "Copy",
+    "zh_CN": "复制"
+  },
+  "standard_debug.copy_snapshot": {
+    "en": "Copy Snapshot",
+    "zh_CN": "复制快照"
+  },
+  "standard_debug.copy_the_current_details_as_json": {
+    "en": "Copy the current details as JSON.",
+    "zh_CN": "复制当前详情 JSON。"
+  },
+  "standard_debug.copy_the_current_diagnostics_snapshot_as_json": {
+    "en": "Copy the current diagnostics snapshot as JSON.",
+    "zh_CN": "复制当前诊断快照 JSON。"
+  },
+  "standard_debug.current_details_copied": {
+    "en": "Current details copied.",
+    "zh_CN": "已复制当前详情。"
+  },
+  "standard_debug.diagnostics_snapshot_copied": {
+    "en": "Diagnostics snapshot copied.",
+    "zh_CN": "已复制诊断快照。"
+  },
+  "standard_debug.diagnostics_tools_are_unavailable": {
+    "en": "Diagnostics tools are unavailable.",
+    "zh_CN": "诊断工具不可用。"
+  },
+  "standard_debug.emissions": {
+    "en": "Emissions",
+    "zh_CN": "发射记录"
+  },
+  "standard_debug.enable_trace_emissions_and_interact_with_the_currently": {
+    "en": "Enable Trace Emissions and interact with the currently edited scene. Subsequent pressed, area_entered, animation_finished, and custom signals will appear here.",
+    "zh_CN": "勾选“追踪发射”后，再操作当前编辑场景；之后发出的 pressed、area_entered、animation_finished 或自定义信号会记录在这里。"
+  },
+  "standard_debug.enter_a_registered_diagnostic_command_name": {
+    "en": "Enter a registered diagnostic command name.",
+    "zh_CN": "输入已注册诊断命令名。"
+  },
+  "standard_debug.expand_to_see_the_complete_data_for_the": {
+    "en": "Expand to see the complete data for the selected connection or emission. Collapsing the view keeps the data.",
+    "zh_CN": "展开选中连接或发射记录的完整数据；收起不丢失内容。"
+  },
+  "standard_debug.failed": {
+    "en": "Failed",
+    "zh_CN": "失败"
+  },
+  "standard_debug.field": {
+    "en": "Field",
+    "zh_CN": "字段"
+  },
+  "standard_debug.fields": {
+    "en": "%s  %d fields",
+    "zh_CN": "%s  %d 个字段"
+  },
+  "standard_debug.filter_by_node_signal_or_method": {
+    "en": "Filter by node, signal, or method",
+    "zh_CN": "筛选节点、信号或方法"
+  },
+  "standard_debug.fps_models_systems_utilities_monitors": {
+    "en": "FPS：%.1f  Models：%d  Systems：%d  Utilities：%d  Monitors：%d",
+    "zh_CN": "帧率：%.1f  模型：%d  系统：%d  工具：%d  监控：%d"
+  },
+  "standard_debug.gf_diagnostics": {
+    "en": "GF Diagnostics",
+    "zh_CN": "GF 诊断"
+  },
+  "standard_debug.gf_runtime": {
+    "en": "GF Runtime",
+    "zh_CN": "GF 运行时"
+  },
+  "standard_debug.gf_signal_diagnostics": {
+    "en": "GF Signal Diagnostics",
+    "zh_CN": "GF 信号诊断"
+  },
+  "standard_debug.include_node_signals_with_no_connected_target": {
+    "en": "Include node signals with no connected target.",
+    "zh_CN": "没有连接目标的节点信号也显示出来。"
+  },
+  "standard_debug.include_recent_in_memory_log_entries_in_the": {
+    "en": "Include recent in-memory log entries in the snapshot.",
+    "zh_CN": "快照中包含最近内存日志条目。"
+  },
+  "standard_debug.item": {
+    "en": "Item",
+    "zh_CN": "项目"
+  },
+  "standard_debug.items": {
+    "en": "%d items",
+    "zh_CN": "%d 项"
+  },
+  "standard_debug.keys": {
+    "en": "%d keys",
+    "zh_CN": "%d 个键"
+  },
+  "standard_debug.locate_source": {
+    "en": "Locate Source",
+    "zh_CN": "定位来源"
+  },
+  "standard_debug.logs": {
+    "en": "Logs",
+    "zh_CN": "日志"
+  },
+  "standard_debug.method": {
+    "en": "Method",
+    "zh_CN": "方法"
+  },
+  "standard_debug.minimal": {
+    "en": "Minimal",
+    "zh_CN": "精简"
+  },
+  "standard_debug.nchoose_which_monitors_to_include_and_click_capture": {
+    "en": "\nChoose which monitors to include and click Capture Snapshot. Select an item for its summary, or expand Advanced Details for the raw data.",
+    "zh_CN": "\n选择监控范围后点击“采集快照”；选择条目查看摘要，需要原始数据时展开“高级详情”。"
+  },
+  "standard_debug.no_recorded_emissions_match_the_current_filter": {
+    "en": "No recorded emissions match the current filter.",
+    "zh_CN": "没有匹配当前筛选条件的发射记录。"
+  },
+  "standard_debug.no_runtime_debugging_session_is_available": {
+    "en": "No runtime debugging session is available.",
+    "zh_CN": "没有可用的运行时调试会话。"
+  },
+  "standard_debug.no_scene_root_is_available": {
+    "en": "No scene root is available.",
+    "zh_CN": "没有可用的场景根节点。",
+    "source": "没有可用的场景根节点。"
+  },
+  "standard_debug.no_signal_connections_match_the_current_filter_clear": {
+    "en": "No signal connections match the current filter. Clear the filter, enable Unconnected Signals, or switch scenes and refresh.",
+    "zh_CN": "没有匹配当前筛选条件的信号连接。可清空筛选、勾选“未连接信号”，或更换场景后刷新。"
+  },
+  "standard_debug.nodes_signals_connections_emissions": {
+    "en": "Nodes: %d  Signals: %d  Connections: %d  Emissions: %d",
+    "zh_CN": "节点：%d  信号：%d  连接：%d  发射记录：%d"
+  },
+  "standard_debug.ok": {
+    "en": "OK",
+    "zh_CN": "成功"
+  },
+  "standard_debug.open_a_scene_or_select_a_node_in": {
+    "en": "Open a scene, or select a node in the scene tree, then click Refresh.",
+    "zh_CN": "打开一个场景，或在场景树中选中节点后点击刷新。"
+  },
+  "standard_debug.overlay": {
+    "en": "Overlay",
+    "zh_CN": "叠加层"
+  },
+  "standard_debug.performance": {
+    "en": "Performance",
+    "zh_CN": "性能"
+  },
+  "standard_debug.read_signal_connections_from_the_current_scene_again": {
+    "en": "Read signal connections from the current scene again.",
+    "zh_CN": "重新读取当前场景信号连接。"
+  },
+  "standard_debug.recent_logs": {
+    "en": "Recent Logs",
+    "zh_CN": "最近日志"
+  },
+  "standard_debug.record_emissions_from_the_signals_currently_visible_on": {
+    "en": "Record emissions from the signals currently visible on the Connections tab.",
+    "zh_CN": "开启后记录连接页当前可见信号的发射。"
+  },
+  "standard_debug.refresh": {
+    "en": "Refresh",
+    "zh_CN": "刷新"
+  },
+  "standard_debug.request_a_gf_diagnostics_snapshot_from_the_running": {
+    "en": "Request a GF diagnostics snapshot from the running game.",
+    "zh_CN": "请求运行时 GF 诊断快照。"
+  },
+  "standard_debug.request_a_runtime_scene_tree_summary": {
+    "en": "Request a runtime scene tree summary.",
+    "zh_CN": "请求运行时场景树摘要。"
+  },
+  "standard_debug.request_recent_logs": {
+    "en": "Request recent logs.",
+    "zh_CN": "请求最近日志。"
+  },
+  "standard_debug.request_sent": {
+    "en": "Request sent: %s",
+    "zh_CN": "已发送请求：%s"
+  },
+  "standard_debug.request_the_runtime_catalog_of_diagnostic_commands_and": {
+    "en": "Request the runtime catalog of diagnostic commands and monitors.",
+    "zh_CN": "请求运行时诊断命令和监控目录。"
+  },
+  "standard_debug.run": {
+    "en": "Run",
+    "zh_CN": "执行"
+  },
+  "standard_debug.run_the_entered_diagnostic_command": {
+    "en": "Run the entered diagnostic command.",
+    "zh_CN": "执行输入的诊断命令。"
+  },
+  "standard_debug.run_the_game_then_click_snapshot_or_catalog": {
+    "en": "Run the game, then click Snapshot or Catalog. The project must enable and initialize GFDiagnosticsUtility.",
+    "zh_CN": "运行游戏后点击“快照”或“目录”。项目需要启用并初始化 GFDiagnosticsUtility。"
+  },
+  "standard_debug.saved_connections": {
+    "en": "Saved Connections",
+    "zh_CN": "保存连接"
+  },
+  "standard_debug.scene_tree": {
+    "en": "Scene Tree",
+    "zh_CN": "场景树"
+  },
+  "standard_debug.section": {
+    "en": "Section",
+    "zh_CN": "分区"
+  },
+  "standard_debug.select_a_connection_or_emission_first": {
+    "en": "Select a connection or emission first.",
+    "zh_CN": "先选择一条连接或发射记录。"
+  },
+  "standard_debug.select_a_connection_signal_or_emission_to_view": {
+    "en": "Select a connection, signal, or emission to view its details.",
+    "zh_CN": "选中一条连接、信号或发射记录后查看详情。"
+  },
+  "standard_debug.select_a_diagnostic_monitor_preset": {
+    "en": "Select a diagnostic monitor preset.",
+    "zh_CN": "选择诊断监控预设。"
+  },
+  "standard_debug.select_a_runtime_monitor_preset": {
+    "en": "Select a runtime monitor preset.",
+    "zh_CN": "选择运行时监控预设。"
+  },
+  "standard_debug.select_the_source_node_of_this_connection_or": {
+    "en": "Select the source node of this connection or emission in the currently edited scene.",
+    "zh_CN": "在当前编辑场景中选中此连接或发射记录的来源节点。"
+  },
+  "standard_debug.show_only_signal_connections_saved_in_the_scene": {
+    "en": "Show only signal connections saved in the scene file.",
+    "zh_CN": "只显示场景文件中保存的信号连接。"
+  },
+  "standard_debug.signal": {
+    "en": "Signal",
+    "zh_CN": "信号"
+  },
+  "standard_debug.snapshot": {
+    "en": "Snapshot",
+    "zh_CN": "快照"
+  },
+  "standard_debug.snapshot_fps_models_systems_utilities": {
+    "en": "Snapshot  FPS：%.1f  Models：%d  Systems：%d  Utilities：%d",
+    "zh_CN": "快照  帧率：%.1f  模型：%d  系统：%d  工具：%d"
+  },
+  "standard_debug.source": {
+    "en": "Source",
+    "zh_CN": "来源"
+  },
+  "standard_debug.summary": {
+    "en": "Summary",
+    "zh_CN": "摘要"
+  },
+  "standard_debug.target": {
+    "en": "Target",
+    "zh_CN": "目标"
+  },
+  "standard_debug.the_connections_tab_shows_connections_saved_in_the": {
+    "en": "The Connections tab shows connections saved in the scene. The Emissions tab records signals while Trace Emissions is enabled. Both views are read-only.",
+    "zh_CN": "连接页查看场景保存的信号连接；发射记录页查看开启“追踪发射”后的信号发射。只读。"
+  },
+  "standard_debug.the_diagnostic_command_is_empty": {
+    "en": "The diagnostic command is empty.",
+    "zh_CN": "诊断命令为空。"
+  },
+  "standard_debug.the_signal_graph_is_unavailable": {
+    "en": "The signal graph is unavailable.",
+    "zh_CN": "信号图不可用。"
+  },
+  "standard_debug.the_source_is_no_longer_in_the_currently": {
+    "en": "The source is no longer in the currently edited scene. Refresh and select it again.",
+    "zh_CN": "来源已不在当前编辑场景中，请刷新后重新选择。"
+  },
+  "standard_debug.there_are_no_saved_connections_to_display_in": {
+    "en": "There are no saved connections to display in this scene. Connect a signal under Node > Signals in Godot and click Refresh, or enable Unconnected Signals to see signals declared without a target.",
+    "zh_CN": "当前场景没有可显示的保存连接。用 Godot 的“节点 > 信号”连接信号后点刷新；或勾选“未连接信号”查看节点声明过但还没连接目标的信号。"
+  },
+  "standard_debug.time": {
+    "en": "Time",
+    "zh_CN": "时间"
+  },
+  "standard_debug.trace_emissions": {
+    "en": "Trace Emissions",
+    "zh_CN": "追踪发射"
+  },
+  "standard_debug.tracing_is_enabled_and_listening_to_signals_interact": {
+    "en": "Tracing is enabled and listening to %d signals. Interact with the currently edited scene to emit signals from buttons, Area nodes, AnimationPlayer, or custom scripts. New emissions appear here. Separate game processes are outside this trace.",
+    "zh_CN": "追踪已开启：%d 个信号正在监听。现在操作当前编辑场景，让按钮、Area、AnimationPlayer 或自定义脚本发出信号，新的发射记录会出现在这里。独立运行的游戏进程不会被自动抓取。"
+  },
+  "standard_debug.tracing_is_enabled_but_no_signals_in_the": {
+    "en": "Tracing is enabled, but no signals in the current filter can be traced. Check the Connections tab for saved connections, or enable Unconnected Signals and refresh. Separate game processes are outside this trace.",
+    "zh_CN": "追踪已开启，但当前筛选没有可追踪信号。先在连接页确认有保存连接，或勾选“未连接信号”后刷新。独立运行的游戏进程不会被自动抓取。"
+  },
+  "standard_debug.unconnected_signals": {
+    "en": "Unconnected Signals",
+    "zh_CN": "未连接信号"
+  },
+  "standard_debug.waiting_for_a_runtime_connection": {
+    "en": "Waiting for a runtime connection.",
+    "zh_CN": "等待运行时连接。"
+  },
+  "standard_debug.waiting_for_the_running_gfdiagnosticsutility_to_respond": {
+    "en": "Waiting for the running GFDiagnosticsUtility to respond.",
+    "zh_CN": "等待运行中的 GFDiagnosticsUtility 响应。"
+  }
+}

@@ -17,7 +17,7 @@
 |---|---|---|
 | 方法 | [`issue_to_dict`](#member-gfvalidationreportdictionary-methods-issue_to_dict) | `static func issue_to_dict(issue: Variant, include_empty_fields: bool = false) -> Dictionary:` |
 | 方法 | [`report_from_dict`](#member-gfvalidationreportdictionary-methods-report_from_dict) | `static func report_from_dict(data: Dictionary) -> RefCounted:` |
-| 方法 | [`append_issue`](#member-gfvalidationreportdictionary-methods-append_issue) | `static func append_issue( report: Dictionary, severity: Variant, kind: StringName, message: String, fields: Dictionary = {} ) -> Dictionary:` |
+| 方法 | [`append_issue`](#member-gfvalidationreportdictionary-methods-append_issue) | `static func append_issue( report: Dictionary, severity: Variant, kind: StringName, message: Variant, fields: Dictionary = {} ) -> Dictionary:` |
 | 方法 | [`append_source_issue`](#member-gfvalidationreportdictionary-methods-append_source_issue) | `static func append_source_issue( report: Dictionary, severity: Variant, kind: StringName, message: String, source_span: Variant, fields: Dictionary = {} ) -> Dictionary:` |
 | 方法 | [`merge_report`](#member-gfvalidationreportdictionary-methods-merge_report) | `static func merge_report( target: Dictionary, source: Dictionary, options: Dictionary = {} ) -> Dictionary:` |
 | 方法 | [`finalize_report`](#member-gfvalidationreportdictionary-methods-finalize_report) | `static func finalize_report( report: Dictionary, subject: String = "", options: Dictionary = {} ) -> Dictionary:` |
@@ -87,7 +87,7 @@ static func report_from_dict(data: Dictionary) -> RefCounted:
 - API：`public`
 
 ```gdscript
-static func append_issue( report: Dictionary, severity: Variant, kind: StringName, message: String, fields: Dictionary = {} ) -> Dictionary:
+static func append_issue( report: Dictionary, severity: Variant, kind: StringName, message: Variant, fields: Dictionary = {} ) -> Dictionary:
 ```
 
 向字典报告追加问题。
@@ -108,6 +108,7 @@ static func append_issue( report: Dictionary, severity: Variant, kind: StringNam
 
 - `report`: Dictionary report payload mutated in place.
 - `severity`: Variant accepting GFValidationIssue.Severity, int, String, or StringName.
+- `message`: String or GFDiagnosticMessage record.
 - `fields`: Dictionary additional issue fields.
 - `return`: Dictionary appended issue payload.
 
@@ -192,7 +193,7 @@ static func finalize_report( report: Dictionary, subject: String = "", options: 
 |---|---|
 | `report` | 目标报告字典。 |
 | `subject` | 摘要主题；为空时使用 report.subject 或 Validation report。 |
-| `options` | 可选控制，支持 next_actions、fallback_action、no_action、include_info_count、warnings_as_errors、promote_warning_kinds。 |
+| `options` | 可选控制，支持 summary_subject_key、next_actions、fallback_action、no_action、include_info_count、warnings_as_errors、promote_warning_kinds。 |
 
 返回：同一个报告字典。
 

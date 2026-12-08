@@ -24,7 +24,7 @@ func _get_drag_data(_at_position: Vector2) -> Variant:
 	if paths.is_empty():
 		return null
 	var label: Label = Label.new()
-	label.text = paths[0].get_file() if paths.size() == 1 else "%d 个资源" % paths.size()
+	label.text = paths[0].get_file() if paths.size() == 1 else GFEditorText.text("asset_browser.resources") % paths.size()
 	set_drag_preview(label)
 	return { "type": "files", "files": paths }
 

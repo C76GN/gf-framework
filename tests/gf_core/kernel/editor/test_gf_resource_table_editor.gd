@@ -880,18 +880,179 @@ func test_editor_value_field_supports_enum_values() -> void:
 	var option_button: OptionButton = _as_option_button(field._editor)
 
 	option_button.select(1)
-	field._on_enum_item_selected(1)
+	option_button.item_selected.emit(1)
 	var selected_mode: int = GF_VARIANT_ACCESS.to_int(field.get_value())
 
 	assert_eq(
 		selected_mode,
 		2,
-		"枚举字段应读取选中项 ID。"
+		"枚举字段应读取声明的整数值。"
 	)
 	assert_signal_emitted(
 		field,
 		"value_changed",
 		"枚举变化应发出 value_changed。"
+	)
+
+
+func test_choice_fields_preserve_legacy_enum_values_until_an_explicit_choice() -> void:
+	var field: GFEditorValueField = GFEditorValueField.new()
+	add_child_autofree(field)
+	watch_signals(field)
+	field.configure(
+		{
+			"type": TYPE_INT,
+			"hint": PROPERTY_HINT_ENUM,
+			"hint_string": "Low:10,High:20",
+		},
+		99
+	)
+	var options: OptionButton = field.get_child(0) as OptionButton
+	assert_not_null(options)
+	if options == null:
+		return
+	assert_eq(
+		_input_int(field.get_value()),
+		99
+	)
+	assert_string_contains(options.text, "99")
+	field.set_value(20)
+	assert_eq(options.text, "High")
+	field.set_value(99)
+	assert_eq(
+		_input_int(field.get_value()),
+		99
+	)
+	assert_signal_not_emitted(field, "value_changed")
+	options.select(0)
+	options.item_selected.emit(0)
+	assert_eq(
+		_input_int(field.get_value()),
+		10
+	)
+
+	field.configure(
+		{
+			"type": TYPE_STRING,
+			"hint": PROPERTY_HINT_ENUM,
+			"hint_string": "idle,01,support",
+		},
+		"retired"
+	)
+	options = field.get_child(0) as OptionButton
+	assert_not_null(options, "字符串枚举应提供选项。")
+	if options == null:
+		return
+	assert_eq(
+		_input_string(field.get_value()),
+		"retired"
+	)
+	assert_string_contains(options.text, "retired")
+	options.select(1)
+	options.item_selected.emit(1)
+	assert_eq(
+		_input_string(field.get_value()),
+		"01"
+	)
+	assert_signal_emitted_with_parameters(
+		field,
+		"debounced_value_changed",
+		["01"]
+	)
+	field.set_editable(false)
+	assert_true(options.disabled)
+
+
+func test_choice_fields_rebinding_discards_pending_enum_input() -> void:
+	var field: GFEditorValueField = GFEditorValueField.new()
+	add_child_autofree(field)
+	field.set_debounce_seconds(0.05)
+	var info: Dictionary = {
+		"type": TYPE_INT,
+		"hint": PROPERTY_HINT_ENUM,
+		"hint_string": "Back:-1,Large:1099511627776",
+	}
+	field.configure(info, -1)
+	var options: OptionButton = field.get_child(0) as OptionButton
+	assert_eq(options.text, "Back")
+	watch_signals(field)
+	options.select(1)
+	options.item_selected.emit(1)
+	assert_eq(
+		_input_int(field.get_value()),
+		1 << 40
+	)
+	field.set_value(53)
+	await get_tree().create_timer(0.1).timeout
+	assert_signal_not_emitted(field, "debounced_value_changed")
+	options.select(0)
+	options.item_selected.emit(0)
+	field.configure(
+		{
+			"type": TYPE_STRING,
+			"hint": PROPERTY_HINT_ENUM,
+			"hint_string": "idle,work",
+		}
+	)
+	options.item_selected.emit(1)
+	assert_eq(
+		_input_string(field.get_value()),
+		""
+	)
+	await get_tree().create_timer(0.1).timeout
+	assert_signal_not_emitted(field, "debounced_value_changed")
+
+
+func test_choice_fields_edit_composite_flags_and_preserve_undeclared_bits() -> void:
+	var field: GFEditorValueField = GFEditorValueField.new()
+	add_child_autofree(field)
+	watch_signals(field)
+	var legacy_bit: int = 1 << 56
+	field.configure(
+		{
+			"type": TYPE_INT,
+			"hint": PROPERTY_HINT_FLAGS,
+			"hint_string": "Self:4,Allies:8,Both:12,Foe:64,Other",
+		},
+		legacy_bit | 4
+	)
+	var menu: MenuButton = field.get_child(0) as MenuButton
+	assert_not_null(menu)
+	if menu == null:
+		return
+	var popup: PopupMenu = menu.get_popup()
+	assert_true(popup.is_item_checked(0))
+	assert_false(popup.is_item_checked(2))
+	assert_string_contains(
+		popup.get_item_text(2),
+		"部分"
+	)
+	assert_signal_not_emitted(field, "value_changed")
+	popup.index_pressed.emit(2)
+	assert_eq(
+		_input_int(field.get_value()),
+		legacy_bit | 12
+	)
+	assert_true(popup.is_item_checked(1))
+	assert_true(popup.is_item_checked(2))
+	popup.index_pressed.emit(0)
+	assert_eq(
+		_input_int(field.get_value()),
+		legacy_bit | 8
+	)
+	popup.index_pressed.emit(4)
+	assert_eq(
+		_input_int(field.get_value()),
+		legacy_bit | 8 | 16
+	)
+	field.set_value(legacy_bit)
+	assert_false(popup.is_item_checked(4))
+	field.set_editable(false)
+	assert_true(menu.disabled)
+	popup.index_pressed.emit(2)
+	assert_eq(
+		_input_int(field.get_value()),
+		legacy_bit
 	)
 
 
@@ -1665,6 +1826,14 @@ func _prepared_input_changes(prepared: Dictionary) -> Array[Dictionary]:
 				var change: Dictionary = raw_change
 				result.append(change)
 	return result
+
+
+func _input_int(value: Variant) -> int:
+	assert_true(value is int)
+	if value is int:
+		var number: int = value
+		return number
+	return 0
 
 
 func _input_string(value: Variant) -> String:

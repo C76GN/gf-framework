@@ -6,6 +6,11 @@ extends EditorProperty
 
 # --- 常量 ---
 
+## 直接读取内核诊断协议，支持工作区启动时生成报告。
+## [br]
+## @api private
+const _DIAGNOSTIC_MESSAGE_SCRIPT = preload("res://addons/gf/kernel/core/gf_diagnostic_message.gd")
+
 ## 默认资源基类名。
 ## [br]
 ## @api framework_internal
@@ -157,6 +162,7 @@ var _is_updating: bool = false
 ## [br]
 ## @api private
 func _init() -> void:
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_root = VBoxContainer.new()
 	_root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_child(_root)
@@ -388,7 +394,11 @@ static func get_resource_path_status(path: String, base_type: String = DEFAULT_B
 				"",
 				false,
 				_STATUS_MISSING_OR_TYPE_MISMATCH,
-				"资源不存在或类型不匹配: %s" % normalized_path
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+					"editor.resource_path_editor_property.resource_missing_or_type_mismatch",
+					"资源不存在或类型不匹配: %s",
+					[normalized_path]
+				)
 			)
 		return _make_resource_path_status(
 			normalized_path,
@@ -406,7 +416,11 @@ static func get_resource_path_status(path: String, base_type: String = DEFAULT_B
 				"",
 				false,
 				_STATUS_INVALID_UID,
-				"无法解析 UID 资源路径: %s" % normalized_path
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+					"editor.resource_path_editor_property.could_not_resolve_the_uid_resource_path",
+					"无法解析 UID 资源路径: %s",
+					[normalized_path]
+				)
 			)
 
 		var resolved_path: String = ResourceUID.get_id_path(uid)
@@ -416,7 +430,11 @@ static func get_resource_path_status(path: String, base_type: String = DEFAULT_B
 				resolved_path,
 				false,
 				_STATUS_MISSING_OR_TYPE_MISMATCH,
-				"资源不存在或类型不匹配: %s" % normalized_path
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+					"editor.resource_path_editor_property.resource_missing_or_type_mismatch",
+					"资源不存在或类型不匹配: %s",
+					[normalized_path]
+				)
 			)
 		return _make_resource_path_status(
 			normalized_path,
@@ -432,7 +450,11 @@ static func get_resource_path_status(path: String, base_type: String = DEFAULT_B
 		"",
 		false,
 		_STATUS_UNSUPPORTED_SCHEME,
-		"只支持 res:// 或 uid:// 资源路径: %s" % normalized_path
+		_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+			"editor.resource_path_editor_property.only_res_or_uid_resource_paths_are_supported",
+			"只支持 res:// 或 uid:// 资源路径: %s",
+			[normalized_path]
+		)
 	)
 
 
@@ -605,15 +627,20 @@ static func _make_resource_path_status(
 	resolved_path: String,
 	valid: bool,
 	state: String,
-	message: String
+	message: Variant
 ) -> Dictionary:
-	return {
+	var report: Dictionary = {
 		"path": path,
 		"resolved_path": resolved_path,
 		"valid": valid,
 		"state": state,
-		"message": message,
 	}
+	_DIAGNOSTIC_MESSAGE_SCRIPT.set_field(
+		report,
+		"message",
+		message
+	)
+	return report
 
 
 ## 将状态说明写入选择器和状态标签，并按 valid 值切换可见性与颜色。
@@ -622,7 +649,11 @@ static func _make_resource_path_status(
 ## @api private
 func _apply_status(status: Dictionary) -> void:
 	var path: String = _get_string_option(status, "path")
-	var message: String = _get_string_option(status, "message")
+	var message: String = GFEditorText.report_field(
+		"editor",
+		status,
+		"message"
+	)
 	var valid: bool = _get_bool_option(status, "valid")
 
 	_picker.tooltip_text = message if not message.is_empty() else path

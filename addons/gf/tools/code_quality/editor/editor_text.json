@@ -1,0 +1,442 @@
+{
+  "code_quality.a_standard_section_appears_out_of_order": {
+    "en": "A standard section appears out of order.",
+    "zh_CN": "已出现的通用章节发生顺序回退。",
+    "source": "已出现的通用章节发生顺序回退。"
+  },
+  "code_quality.add_a_comment_describing_its_purpose_and_constraints": {
+    "en": "Add a ## comment describing its purpose and constraints before the declaration and its annotations.",
+    "zh_CN": "在声明及其注解之前添加说明用途和约束的 ## 注释。",
+    "source": "在声明及其注解之前添加说明用途和约束的 ## 注释。"
+  },
+  "code_quality.canceling_check": {
+    "en": "Canceling check…",
+    "zh_CN": "正在取消检查…"
+  },
+  "code_quality.check_canceled": {
+    "en": "Check canceled.",
+    "zh_CN": "检查已取消。",
+    "source": "检查已取消。"
+  },
+  "code_quality.check_canceled_no_results_were_published": {
+    "en": "Check canceled. No results were published.",
+    "zh_CN": "检查已取消；本次结果未发布。"
+  },
+  "code_quality.check_complete_no_issues_found_for_the_enabled": {
+    "en": "Check complete. No issues found for the enabled rules.",
+    "zh_CN": "检查完整，未发现已启用规则的问题"
+  },
+  "code_quality.check_complete_rule_violations_found": {
+    "en": "Check complete. Rule violations found.",
+    "zh_CN": "检查完整，发现规则问题"
+  },
+  "code_quality.check_current_script": {
+    "en": "Check current script",
+    "zh_CN": "检查当前脚本"
+  },
+  "code_quality.check_incomplete": {
+    "en": "Check incomplete",
+    "zh_CN": "检查不完整"
+  },
+  "code_quality.check_saved_project": {
+    "en": "Check saved project",
+    "zh_CN": "检查已保存项目"
+  },
+  "code_quality.checking_saved_project_files_unsaved_edits_are_excluded": {
+    "en": "Checking saved project files. Unsaved edits are excluded.",
+    "zh_CN": "正在检查已保存项目…未保存编辑不在本次结果中。"
+  },
+  "code_quality.checking_the_editor_buffer": {
+    "en": "Checking the editor buffer…",
+    "zh_CN": "正在检查编辑缓冲…"
+  },
+  "code_quality.checks_the_rules_selected_in_gf_code_quality": {
+    "en": "Checks the rules selected in .gf/code_quality.json. Script checks read the editor buffer. Project checks read saved files.",
+    "zh_CN": "按 .gf/code_quality.json 中显式选择的策略检查；当前脚本使用编辑缓冲，项目检查使用已保存文件。"
+  },
+  "code_quality.choose_a_preset_or_enable_at_least_one": {
+    "en": "Choose a preset or enable at least one rule.",
+    "zh_CN": "请选择预设或至少启用一项规则。",
+    "source": "请选择预设或至少启用一项规则。"
+  },
+  "code_quality.code_quality_checks_have_not_been_configured": {
+    "en": "Code quality checks have not been configured.",
+    "zh_CN": "尚未配置代码规范检查。",
+    "source": "尚未配置代码规范检查。"
+  },
+  "code_quality.configuration_example": {
+    "en": "Configuration example",
+    "zh_CN": "配置示例"
+  },
+  "code_quality.configuration_unavailable": {
+    "en": "Configuration unavailable: %s",
+    "zh_CN": "配置不可用：%s"
+  },
+  "code_quality.could_not_open_the_input_file_for_reading": {
+    "en": "Could not open the input file for reading.",
+    "zh_CN": "无法只读打开输入文件。",
+    "source": "无法只读打开输入文件。"
+  },
+  "code_quality.could_not_read_a_valid_configuration": {
+    "en": "Could not read a valid configuration.",
+    "zh_CN": "无法读取有效配置。"
+  },
+  "code_quality.could_not_start_the_check": {
+    "en": "Could not start the check: %s.",
+    "zh_CN": "无法启动检查：%s。"
+  },
+  "code_quality.create_gf_code_quality_json_in_your_project": {
+    "en": "Create .gf/code_quality.json in your project and adjust include to match your source directories:\n\n%s\n\nThe gf-game@1 preset is optional. Failed configuration or file reads produce an incomplete result. An unconfigured project cannot pass the check.\nThis panel does not create configuration, add comments or reformat files.",
+    "zh_CN": "在项目中主动创建 .gf/code_quality.json，并按实际源码目录修改 include：\n\n%s\n\ngf-game@1 是可选预设。配置和文件读取失败会标记为不完整，未配置不会显示为检查通过。\n页面不会创建配置、补写注释或修改排版。"
+  },
+  "code_quality.declarations_without_a_return_value_should_omit_return": {
+    "en": "Declarations without a return value should omit @return.",
+    "zh_CN": "无返回值的声明不应包含 @return 标签。",
+    "source": "无返回值的声明不应包含 @return 标签。"
+  },
+  "code_quality.description": {
+    "en": "Description",
+    "zh_CN": "说明"
+  },
+  "code_quality.diagnostics_of": {
+    "en": "Diagnostics %d–%d of %d",
+    "zh_CN": "%d–%d / %d 条诊断"
+  },
+  "code_quality.directory_enumeration_exceeded_40_000_entries": {
+    "en": "Directory enumeration exceeded 40,000 entries.",
+    "zh_CN": "项目目录枚举超过 40000 项预算。",
+    "source": "项目目录枚举超过 40000 项预算。"
+  },
+  "code_quality.dock.code_quality.label": {
+    "en": "GF Code Quality",
+    "zh_CN": "GF 代码检查"
+  },
+  "code_quality.dock.code_quality.short_label": {
+    "en": "Code quality",
+    "zh_CN": "代码检查"
+  },
+  "code_quality.document_every_parameter_of_the_public_entry_point": {
+    "en": "Document every parameter of the public entry point in signature order.",
+    "zh_CN": "对外入口需要按签名完整说明参数。",
+    "source": "对外入口需要按签名完整说明参数。"
+  },
+  "code_quality.document_the_public_entry_point_s_return_value": {
+    "en": "Document the public entry point's return value and failure behavior.",
+    "zh_CN": "对外入口需要说明返回值及失败约定。",
+    "source": "对外入口需要说明返回值及失败约定。"
+  },
+  "code_quality.documentation.diagnostic_limit": {
+    "en": "The check stopped at the limit of 10,000 documentation diagnostics.",
+    "zh_CN": "文档诊断达到 10000 项上限，检查未完成。",
+    "source": "文档诊断达到 10000 项上限，检查未完成。"
+  },
+  "code_quality.double_click_a_diagnostic_to_open_the_corresponding": {
+    "en": "Double-click a diagnostic to open the corresponding file and line",
+    "zh_CN": "双击诊断也可打开对应文件和行"
+  },
+  "code_quality.each_param_must_name_a_distinct_parameter_in": {
+    "en": "Each @param must name a distinct parameter in signature order and include a description.",
+    "zh_CN": "@param 必须按签名顺序描述真实且不重复的参数，并提供非空说明。",
+    "source": "@param 必须按签名顺序描述真实且不重复的参数，并提供非空说明。"
+  },
+  "code_quality.editor_buffer": {
+    "en": "Editor buffer",
+    "zh_CN": "编辑缓冲"
+  },
+  "code_quality.file_selection_accepts_gd_files_only_directories_are": {
+    "en": "File selection accepts .gd files only. Directories are not supported.",
+    "zh_CN": "文件选择只接受 .gd 文件，不接受目录。",
+    "source": "文件选择只接受 .gd 文件，不接受目录。"
+  },
+  "code_quality.function_visibility_does_not_match_the_public_or": {
+    "en": "Function visibility does not match the public or private methods section.",
+    "zh_CN": "函数可见性与当前公共或私有方法章节不一致。",
+    "source": "函数可见性与当前公共或私有方法章节不一致。"
+  },
+  "code_quality.include_and_exclude_must_be_arrays_of_at": {
+    "en": "include and exclude must be arrays of at most 64 canonical res:// paths. include must contain at least one path.",
+    "zh_CN": "include/exclude 必须是最多 64 项的规范 res:// 路径数组；include 不能为空。",
+    "source": "include/exclude 必须是最多 64 项的规范 res:// 路径数组；include 不能为空。"
+  },
+  "code_quality.input_changed_while_being_read": {
+    "en": "Input changed while being read.",
+    "zh_CN": "输入在读取期间发生变化。",
+    "source": "输入在读取期间发生变化。"
+  },
+  "code_quality.input_exceeds_the_byte_limit": {
+    "en": "Input exceeds the byte limit.",
+    "zh_CN": "输入超过字节预算。",
+    "source": "输入超过字节预算。"
+  },
+  "code_quality.input_is_not_valid_utf_8_text": {
+    "en": "Input is not valid UTF-8 text.",
+    "zh_CN": "输入不是有效 UTF-8 文本。",
+    "source": "输入不是有效 UTF-8 文本。"
+  },
+  "code_quality.layout_contains_unknown_options": {
+    "en": "layout contains unknown options.",
+    "zh_CN": "layout 含未知结构参数。",
+    "source": "layout 含未知结构参数。"
+  },
+  "code_quality.layout_must_be_an_object_containing_layout_options": {
+    "en": "layout must be an object containing layout options.",
+    "zh_CN": "layout 必须是结构参数对象。",
+    "source": "layout 必须是结构参数对象。"
+  },
+  "code_quality.layout_options_must_be_integers": {
+    "en": "Layout options must be integers.",
+    "zh_CN": "结构参数必须是整数。",
+    "source": "结构参数必须是整数。"
+  },
+  "code_quality.layout_options_must_be_integers_from_0_to": {
+    "en": "Layout options must be integers from 0 to 8.",
+    "zh_CN": "结构参数必须是 0 至 8 的整数。",
+    "source": "结构参数必须是 0 至 8 的整数。"
+  },
+  "code_quality.location": {
+    "en": "Location",
+    "zh_CN": "位置"
+  },
+  "code_quality.max_inline_items_must_be_at_least_1": {
+    "en": "max_inline_items must be at least 1.",
+    "zh_CN": "max_inline_items 必须至少为 1。",
+    "source": "max_inline_items 必须至少为 1。"
+  },
+  "code_quality.n_n_n_nsuggestion": {
+    "en": "%s:%d:%d\n%s\n%s\n\nSuggestion: %s",
+    "zh_CN": "%s:%d:%d\n%s\n%s\n\n建议：%s"
+  },
+  "code_quality.next_page": {
+    "en": "Next page",
+    "zh_CN": "下一页"
+  },
+  "code_quality.no_checks_run_yet_with_no_configuration_the": {
+    "en": "No checks run yet. With no configuration, the status is “Not configured” and no preset is applied.",
+    "zh_CN": "尚未检查。没有配置时会显示“未配置”，不会自动采用预设。"
+  },
+  "code_quality.no_gf_code_quality_json_configuration_found": {
+    "en": "No .gf/code_quality.json configuration found.",
+    "zh_CN": "尚未配置 .gf/code_quality.json。",
+    "source": "尚未配置 .gf/code_quality.json。"
+  },
+  "code_quality.no_results_yet": {
+    "en": "No results yet.",
+    "zh_CN": "暂无结果。"
+  },
+  "code_quality.none_of_the_selected_files_are_within_the": {
+    "en": "None of the selected files are within the configured scope.",
+    "zh_CN": "文件选择与项目规范的有效范围没有交集。",
+    "source": "文件选择与项目规范的有效范围没有交集。"
+  },
+  "code_quality.not_configured_create_gf_code_quality_json_or": {
+    "en": "Not configured. Create .gf/code_quality.json or view the configuration example.",
+    "zh_CN": "未配置：请主动创建 .gf/code_quality.json 或查看配置示例。"
+  },
+  "code_quality.not_configured_no_rules_were_checked": {
+    "en": "Not configured. No rules were checked.",
+    "zh_CN": "未配置，未执行规则检查"
+  },
+  "code_quality.open_a_gdscript_file_from_this_project_in": {
+    "en": "Open a GDScript file from this project in the script editor first.",
+    "zh_CN": "请先在脚本编辑器中打开一个项目 GDScript 文件。"
+  },
+  "code_quality.parameter_and_return_tags_can_only_document_functions": {
+    "en": "Parameter and return tags can only document functions or signals.",
+    "zh_CN": "参数和返回标签只能绑定到函数或信号。",
+    "source": "参数和返回标签只能绑定到函数或信号。"
+  },
+  "code_quality.previous_page": {
+    "en": "Previous page",
+    "zh_CN": "上一页"
+  },
+  "code_quality.project_configuration_loaded_check_the_active_editor_buffer": {
+    "en": "Project configuration loaded. Check the active editor buffer or the saved project files.",
+    "zh_CN": "已读取项目配置。请选择当前编辑缓冲或已保存项目开始检查。"
+  },
+  "code_quality.project_source_exceeds_the_64_mib_limit": {
+    "en": "Project source exceeds the 64 MiB limit.",
+    "zh_CN": "项目源码超过 64 MiB 字节预算。",
+    "source": "项目源码超过 64 MiB 字节预算。"
+  },
+  "code_quality.provide_exactly_one_nonempty_return_description": {
+    "en": "Provide exactly one nonempty @return description.",
+    "zh_CN": "@return 说明必须唯一且非空。",
+    "source": "@return 说明必须唯一且非空。"
+  },
+  "code_quality.read_the_current_gdscript_editor_buffer_including_unsaved": {
+    "en": "Read the current GDScript editor buffer, including unsaved text",
+    "zh_CN": "读取当前 GDScript 编辑缓冲，包括尚未保存的文本"
+  },
+  "code_quality.rule": {
+    "en": "Rule",
+    "zh_CN": "规则"
+  },
+  "code_quality.rule_severity_must_be_off_warning_or_error": {
+    "en": "Rule severity must be off, warning, or error.",
+    "zh_CN": "规则级别必须为 off、warning 或 error。",
+    "source": "规则级别必须为 off、warning 或 error。"
+  },
+  "code_quality.rules_contains_an_unknown_rule_id": {
+    "en": "rules contains an unknown rule ID.",
+    "zh_CN": "rules 含未知规则 ID。",
+    "source": "rules 含未知规则 ID。"
+  },
+  "code_quality.rules_must_map_rule_ids_to_severity_levels": {
+    "en": "rules must map rule IDs to severity levels.",
+    "zh_CN": "rules 必须是规则 ID 到级别的对象。",
+    "source": "rules 必须是规则 ID 到级别的对象。"
+  },
+  "code_quality.saved_files": {
+    "en": "Saved files",
+    "zh_CN": "已保存文件"
+  },
+  "code_quality.scan_saved_files_in_the_configured_include_paths": {
+    "en": "Scan saved files in the configured include paths",
+    "zh_CN": "只扫描配置声明的 include 范围，不包含未保存编辑"
+  },
+  "code_quality.schema_version_must_be_1": {
+    "en": "schema_version must be 1.",
+    "zh_CN": "schema_version 必须为 1。",
+    "source": "schema_version 必须为 1。"
+  },
+  "code_quality.select_at_most_64_canonical_res_paths_to": {
+    "en": "Select at most 64 canonical res:// paths to .gd files.",
+    "zh_CN": "文件选择必须是最多 64 项的规范 res:// .gd 路径。",
+    "source": "文件选择必须是最多 64 项的规范 res:// .gd 路径。"
+  },
+  "code_quality.severity": {
+    "en": "Severity",
+    "zh_CN": "级别"
+  },
+  "code_quality.show_source": {
+    "en": "Show source",
+    "zh_CN": "定位源码"
+  },
+  "code_quality.source_checked_files_with_failures_results_reflect_the": {
+    "en": "%s. Source: %s. Checked %d files, with %d failures. Results reflect the snapshot read for this run.",
+    "zh_CN": "%s；来源：%s；已检查 %d 个文件，失败 %d 个。结果为本次读取快照。"
+  },
+  "code_quality.stop_scanning_and_discard_the_results_of_this": {
+    "en": "Stop scanning and discard the results of this run",
+    "zh_CN": "停止后续扫描并丢弃本次结果"
+  },
+  "code_quality.the_check_did_not_produce_a_valid_report": {
+    "en": "The check did not produce a valid report. Run it again.",
+    "zh_CN": "检查未能取得有效报告，请重新检查。"
+  },
+  "code_quality.the_check_stopped_at_the_limit_of_10": {
+    "en": "The check stopped at the limit of 10,000 diagnostics.",
+    "zh_CN": "诊断数量达到 10000 项上限，检查未完成。",
+    "source": "诊断数量达到 10000 项上限，检查未完成。"
+  },
+  "code_quality.the_code_quality_configuration_must_be_a_valid": {
+    "en": "The code quality configuration must be a valid JSON object.",
+    "zh_CN": "代码规范配置必须是有效的 JSON 对象。",
+    "source": "代码规范配置必须是有效的 JSON 对象。"
+  },
+  "code_quality.the_configuration_contains_unknown_fields": {
+    "en": "The configuration contains unknown fields.",
+    "zh_CN": "配置含未知字段。",
+    "source": "配置含未知字段。"
+  },
+  "code_quality.the_declaration_needs_a_brief_description_of_its": {
+    "en": "The declaration needs a brief description of its purpose.",
+    "zh_CN": "声明缺少简短职责说明。",
+    "source": "声明缺少简短职责说明。"
+  },
+  "code_quality.the_file_exceeds_the_4_mib_per_file": {
+    "en": "The file exceeds the 4 MiB per-file limit.",
+    "zh_CN": "单文件超过 4 MiB 字节预算。",
+    "source": "单文件超过 4 MiB 字节预算。"
+  },
+  "code_quality.the_input_path_is_unreadable_or_crosses_a": {
+    "en": "The input path is unreadable or crosses a link.",
+    "zh_CN": "输入路径不可读取或穿过链接。",
+    "source": "输入路径不可读取或穿过链接。"
+  },
+  "code_quality.the_list_of_source_files_changed_during_the": {
+    "en": "The list of source files changed during the check. Run it again.",
+    "zh_CN": "源码文件清单在检查期间发生变化，请重新检查。",
+    "source": "源码文件清单在检查期间发生变化，请重新检查。"
+  },
+  "code_quality.the_project_directory_is_unreadable_or_its_path": {
+    "en": "The project directory is unreadable or its path crosses a link.",
+    "zh_CN": "项目目录不可读取或穿过链接。",
+    "source": "项目目录不可读取或穿过链接。"
+  },
+  "code_quality.the_project_root_directory_is_inaccessible": {
+    "en": "The project root directory is inaccessible.",
+    "zh_CN": "项目根目录不可访问。",
+    "source": "项目根目录不可访问。"
+  },
+  "code_quality.the_project_s_code_quality_configuration_changed_during": {
+    "en": "The project's code quality configuration changed during the check. Run it again.",
+    "zh_CN": "项目规范配置在检查期间发生变化，请重新检查。",
+    "source": "项目规范配置在检查期间发生变化，请重新检查。"
+  },
+  "code_quality.the_project_s_code_quality_configuration_changed_or": {
+    "en": "The project's code quality configuration changed or became unavailable. Run the check again.",
+    "zh_CN": "项目规范配置已变化或不可用；本次结果未发布，请重新检查。"
+  },
+  "code_quality.the_script_buffer_changed_or_was_closed_run": {
+    "en": "The script buffer changed or was closed. Run the check again.",
+    "zh_CN": "脚本缓冲已修改或关闭，请重新检查。"
+  },
+  "code_quality.the_selected_directory_is_missing_or_cannot_be": {
+    "en": "The selected directory is missing or cannot be enumerated.",
+    "zh_CN": "所选目录不存在或不可枚举。",
+    "source": "所选目录不存在或不可枚举。"
+  },
+  "code_quality.the_selected_gd_file_is_missing_or_is": {
+    "en": "The selected .gd file is missing or is not a regular file. Directories are not scanned recursively.",
+    "zh_CN": "所选 .gd 文件不存在或不是普通文件，不会递归检查目录。",
+    "source": "所选 .gd 文件不存在或不是普通文件，不会递归检查目录。"
+  },
+  "code_quality.the_selected_path_is_unreadable_or_crosses_a": {
+    "en": "The selected path is unreadable or crosses a link.",
+    "zh_CN": "所选路径不可读取或穿过链接。",
+    "source": "所选路径不可读取或穿过链接。"
+  },
+  "code_quality.the_source_changed_during_the_check_run_it": {
+    "en": "The source changed during the check. Run it again.",
+    "zh_CN": "源码在检查期间发生变化，请重新检查。",
+    "source": "源码在检查期间发生变化，请重新检查。"
+  },
+  "code_quality.the_source_file_exceeds_the_4_mib_per": {
+    "en": "The source file exceeds the 4 MiB per-file limit.",
+    "zh_CN": "源码超过 4 MiB 单文件预算。",
+    "source": "源码超过 4 MiB 单文件预算。"
+  },
+  "code_quality.the_source_file_no_longer_exists_run_the": {
+    "en": "The source file no longer exists. Run the check again.",
+    "zh_CN": "源文件已不存在，请重新检查。"
+  },
+  "code_quality.the_tag_must_occur_only_once_and_have": {
+    "en": "The @%s tag must occur only once and have a description.",
+    "zh_CN": "已有 @%s 标签必须唯一且非空。",
+    "source": "已有 @%s 标签必须唯一且非空。"
+  },
+  "code_quality.this_editor_has_no_readable_text_buffer_check": {
+    "en": "This editor has no readable text buffer. Check the saved project instead.",
+    "zh_CN": "当前编辑器未提供可读文本缓冲，请改用已保存项目检查。"
+  },
+  "code_quality.unrecognized_api_visibility": {
+    "en": "Unrecognized @api visibility.",
+    "zh_CN": "@api 可见性值无法识别。",
+    "source": "@api 可见性值无法识别。"
+  },
+  "code_quality.unsupported_code_quality_preset": {
+    "en": "Unsupported code quality preset.",
+    "zh_CN": "不支持此代码规范预设。",
+    "source": "不支持此代码规范预设。"
+  },
+  "code_quality.variable_visibility_does_not_match_the_public_or": {
+    "en": "Variable visibility does not match the public or private variables section.",
+    "zh_CN": "变量可见性与当前公共或私有变量章节不一致。",
+    "source": "变量可见性与当前公共或私有变量章节不一致。"
+  },
+  "code_quality.view_an_example_without_creating_or_saving_a": {
+    "en": "View an example without creating or saving a project configuration",
+    "zh_CN": "只显示示例，不创建或保存项目配置"
+  }
+}

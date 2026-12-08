@@ -52,6 +52,7 @@ func _parse_begin(object: Object) -> void:
 		return
 
 	var root: VBoxContainer = VBoxContainer.new()
+	root.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	root.name = "GFFlowGraphInspector"
 	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_custom_control(root)
@@ -61,13 +62,13 @@ func _parse_begin(object: Object) -> void:
 	root.add_child(header)
 
 	var title: Label = Label.new()
-	title.text = "GF Flow Graph"
+	title.text = GFEditorText.text("flow.gf_flow_graph")
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
 
 	var validate_button: Button = Button.new()
-	validate_button.text = "校验"
-	validate_button.tooltip_text = "校验流程图节点、端口与连接"
+	validate_button.text = GFEditorText.text("flow.validate")
+	validate_button.tooltip_text = GFEditorText.text("flow.validate_flow_graph_nodes_ports_and_connections")
 	header.add_child(validate_button)
 
 	var start_row: HBoxContainer = HBoxContainer.new()
@@ -75,13 +76,13 @@ func _parse_begin(object: Object) -> void:
 	root.add_child(start_row)
 
 	var start_label: Label = Label.new()
-	start_label.text = "起始节点"
+	start_label.text = GFEditorText.text("flow.start_node")
 	start_label.custom_minimum_size = Vector2(72.0, 0.0)
 	start_row.add_child(start_label)
 
 	var start_option: OptionButton = OptionButton.new()
 	start_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	start_option.tooltip_text = "从当前流程图节点中选择 start_node_id"
+	start_option.tooltip_text = GFEditorText.text("flow.select_start_node_id_from_the_current_flow")
 	start_row.add_child(start_option)
 	_populate_start_options(start_option, graph)
 	_connect_signal(
@@ -108,7 +109,10 @@ func _parse_begin(object: Object) -> void:
 ## @api private
 func _populate_start_options(option: OptionButton, graph: Resource) -> void:
 	option.clear()
-	option.add_item("未设置", 0)
+	option.add_item(
+		GFEditorText.text("flow.not_set"),
+		0
+	)
 	option.set_item_metadata(0, &"")
 	option.select(0)
 
@@ -190,7 +194,7 @@ func _set_start_node(graph: Resource, node_id: StringName) -> void:
 		return
 
 	var undo_redo: EditorUndoRedoManager = EditorInterface.get_editor_undo_redo()
-	undo_redo.create_action("设置 GF FlowGraph 起始节点")
+	undo_redo.create_action(GFEditorText.text("flow.set_gf_flowgraph_start_node"))
 	undo_redo.add_do_property(
 		graph,
 		"start_node_id",
@@ -215,8 +219,19 @@ func _update_summary(label: Label, graph: Resource) -> void:
 	var report: Dictionary = editor_model.build_editor_report(graph)
 	var validation: Dictionary = GFVariantData.get_option_dictionary(report, "validation")
 	label.text = (
-		"%s\nNext: %s"
-		% [GFVariantData.get_option_string(report, "summary"), GFVariantData.get_option_string(report, "next_action"),]
+		GFEditorText.text("flow.summary_and_next")
+		% [
+			GFEditorText.report_field(
+				"flow",
+				report,
+				"summary"
+			),
+			GFEditorText.report_field(
+				"flow",
+				report,
+				"next_action"
+			),
+		]
 	)
 	if GFVariantData.get_option_int(validation, "error_count") > 0:
 		label.modulate = Color(

@@ -177,6 +177,16 @@ func test_collect_scene_paths_respects_path_limit() -> void:
 	assert_push_warning("[GFSceneSignalAudit][scene_signal_audit.scene_limit_reached] collect_scene_paths reached max_scene_paths=1; subsequent scenes were skipped.")
 
 
+func test_detached_scene_keeps_a_relative_graph_root() -> void:
+	var root: Node = autofree(Node.new())
+	var graph: Dictionary = GF_SCENE_SIGNAL_AUDIT.build_signal_graph(root)
+	var root_path: NodePath = graph["root_path"]
+	assert_eq(
+		root_path,
+		NodePath(".")
+	)
+
+
 func test_build_signal_graph_reports_runtime_connections() -> void:
 	var root: Node = Node.new()
 	var emitter: GraphEmitter = GraphEmitter.new()

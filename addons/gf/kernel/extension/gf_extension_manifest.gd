@@ -15,6 +15,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 直接读取内核诊断协议，支持工作区启动时生成报告。
+## [br]
+## @api private
+const _DIAGNOSTIC_MESSAGE_SCRIPT = preload("res://addons/gf/kernel/core/gf_diagnostic_message.gd")
+
 ## GF 扩展 manifest 文件名。
 ## [br]
 ## @api public
@@ -75,7 +80,10 @@ const _MOVED_TO_TOOL_CONTRIBUTION_FIELDS: Array[String] = [
 	"access_generator_extension_paths",
 	"editor_action_paths",
 	"editor_dock_paths",
+	"editor_window_paths",
+	"editor_receiver_paths",
 	"editor_inspector_paths",
+	"editor_text_catalog_paths",
 	"export_plugin_paths",
 	"gltf_document_extension_paths",
 	"import_plugin_paths",
@@ -213,7 +221,12 @@ var _source_field_names: Array[String] = []
 ## 从源字典值类型检查收集的 schema 错误。
 ## [br]
 ## @api private
-var _source_schema_errors: Array[String] = []
+var _source_schema_errors: Array[Dictionary] = []
+
+## 数据副本保留发布时的项目约束结果，供发现缓存和启用快照读取。
+## [br]
+## @api private
+var _captured_project_diagnostics: Array[Dictionary] = []
 
 
 # --- 公共方法 ---
@@ -409,49 +422,103 @@ func duplicate_manifest() -> GFExtensionManifest:
 	manifest.enabled_by_default = enabled_by_default
 	manifest.source_path = source_path
 	manifest._source_field_names = _source_field_names.duplicate()
-	manifest._source_schema_errors = _source_schema_errors.duplicate()
+	manifest._source_schema_errors = _source_schema_errors.duplicate(true)
+	manifest._captured_project_diagnostics = _get_project_validation_diagnostics().duplicate(true)
 	return manifest
 
 
-## 检查 manifest 是否满足基本规范。
+## 检查 manifest 的基础字段与项目追加的启用约束。
 ## [br]
 ## @api public
+## [br]
+## @since 3.17.0
 ## [br]
 ## @return 满足规范时返回 true。
 func is_valid() -> bool:
-	return get_validation_errors().is_empty()
+	return GFExtensionManifest.validate(self).is_empty()
 
 
-## 获取 manifest 规范错误。
+## 获取基础校验和项目约束的原文，供日志展示。
 ## [br]
 ## @api public
 ## [br]
+## @since 3.17.0
+## [br]
 ## @return 错误消息列表。
 func get_validation_errors() -> Array[String]:
-	var errors: Array[String] = _source_schema_errors.duplicate()
-	_append_unsupported_field_errors(errors)
-	var id_error: String = get_extension_id_validation_error(id)
+	return _DIAGNOSTIC_MESSAGE_SCRIPT.messages(GFExtensionManifest.validate(self))
+
+
+## 先检查 GF 字段和来源 schema，再合并项目返回的独立诊断。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param manifest: 要检查的清单或项目子类实例。
+## [br]
+## @return 可用于日志和本地化展示的独立记录。
+## [br]
+## @schema return: Array of GFDiagnosticMessage records.
+static func validate(manifest: GFExtensionManifest) -> Array[Dictionary]:
+	var errors: Array[Dictionary] = manifest._source_schema_errors.duplicate(true)
+	_append_unsupported_field_errors(errors, manifest._source_field_names)
+	var id_error: Dictionary = _GF_EXTENSION_ID_VALIDATOR_SCRIPT.get_id_diagnostic(manifest.id)
 	if not id_error.is_empty():
 		errors.append(id_error)
-	if display_name.strip_edges().is_empty():
-		errors.append("display_name is required")
-	if version.strip_edges().is_empty():
-		errors.append("version is required")
-	if not [KIND_STANDARD, KIND_EXTENSION].has(kind):
-		errors.append("kind must be standard or extension")
-	if root_path.strip_edges().is_empty():
-		errors.append("root_path is required")
+	if manifest.display_name.strip_edges().is_empty():
+		errors.append(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+				"editor.manifest.required",
+				"%s is required",
+				["display_name"]
+			)
+		)
+	if manifest.version.strip_edges().is_empty():
+		errors.append(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+				"editor.manifest.required",
+				"%s is required",
+				["version"]
+			)
+		)
+	if not [KIND_STANDARD, KIND_EXTENSION].has(manifest.kind):
+		errors.append(_DIAGNOSTIC_MESSAGE_SCRIPT.create("editor.manifest.kind", "kind must be standard or extension"))
+	if manifest.root_path.strip_edges().is_empty():
+		errors.append(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+				"editor.manifest.required",
+				"%s is required",
+				["root_path"]
+			)
+		)
 	_append_identifier_errors(
 		errors,
 		"dependencies",
-		dependencies
+		manifest.dependencies
 	)
-	_append_script_resource_path_errors(
-		errors,
-		"installer_paths",
-		installer_paths
-	)
+	_append_installer_path_errors(errors, manifest)
+	for record: Dictionary in manifest._get_project_validation_diagnostics():
+		if _DIAGNOSTIC_MESSAGE_SCRIPT.is_record(record):
+			errors.append(record.duplicate(true))
+		else:
+			errors.append(_DIAGNOSTIC_MESSAGE_SCRIPT.create("editor.manifest.project_diagnostic", "Project validation returned an invalid diagnostic record."))
 	return errors
+
+
+# --- 可重写钩子 / 虚方法 ---
+
+## 返回项目追加的启用约束。每条诊断都会阻止启用，返回空数组表示项目检查通过。
+## [br]
+## @api protected
+## [br]
+## @since unreleased
+## [br]
+## @return 供 GF 合并的项目诊断。
+## [br]
+## @schema return: Array of GFDiagnosticMessage records.
+func _get_project_validation_diagnostics() -> Array[Dictionary]:
+	return _captured_project_diagnostics
 
 
 # --- 私有/辅助方法 ---
@@ -490,7 +557,7 @@ static func _from_json_file_object_report(path: String) -> Dictionary:
 		normalized_path.get_base_dir(),
 		normalized_path
 	)
-	errors.append_array(manifest.get_validation_errors())
+	errors.append_array(_DIAGNOSTIC_MESSAGE_SCRIPT.messages(validate(manifest)))
 	return _make_json_file_report(
 		errors.is_empty(),
 		normalized_path,
@@ -509,20 +576,32 @@ static func _normalize_manifest_text(value: String) -> String:
 ## 按字段清单检查源字典的字符串、字符串数组、整数和布尔值类型。
 ## [br]
 ## @api private
-static func _get_source_schema_errors(data: Dictionary) -> Array[String]:
-	var errors: Array[String] = []
+static func _get_source_schema_errors(data: Dictionary) -> Array[Dictionary]:
+	var errors: Array[Dictionary] = []
 	for field_name: String in _STRING_FIELDS:
 		if not _has_dictionary_key(data, field_name):
 			continue
 		var raw_value: Variant = _GF_VARIANT_ACCESS_SCRIPT.get_option_value(data, field_name)
 		if not (raw_value is String or raw_value is StringName):
-			errors.append("manifest %s must be a string" % field_name)
+			errors.append(
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+					"editor.manifest.string",
+					"manifest %s must be a string",
+					[field_name]
+				)
+			)
 	for field_name: String in _STRING_ARRAY_FIELDS:
 		if not _has_dictionary_key(data, field_name):
 			continue
 		var raw_value: Variant = _GF_VARIANT_ACCESS_SCRIPT.get_option_value(data, field_name)
 		if not (raw_value is Array or raw_value is PackedStringArray):
-			errors.append("manifest %s must be an array of strings" % field_name)
+			errors.append(
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+					"editor.manifest.strings",
+					"manifest %s must be an array of strings",
+					[field_name]
+				)
+			)
 			continue
 		if raw_value is Array:
 			var raw_values: Array = raw_value
@@ -530,15 +609,21 @@ static func _get_source_schema_errors(data: Dictionary) -> Array[String]:
 				func(item: Variant) -> bool:
 					return not (item is String or item is StringName)
 			):
-				errors.append("manifest %s must contain only strings" % field_name)
+				errors.append(
+					_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+						"editor.manifest.only_strings",
+						"manifest %s must contain only strings",
+						[field_name]
+					)
+				)
 	if _has_dictionary_key(data, "editor_dock_order"):
 		var raw_order: Variant = _GF_VARIANT_ACCESS_SCRIPT.get_option_value(data, "editor_dock_order")
 		if not _is_integer_value(raw_order):
-			errors.append("manifest editor_dock_order must be an integer")
+			errors.append(_DIAGNOSTIC_MESSAGE_SCRIPT.create("editor.manifest.integer", "manifest editor_dock_order must be an integer"))
 	if _has_dictionary_key(data, "enabled_by_default"):
 		var raw_enabled: Variant = _GF_VARIANT_ACCESS_SCRIPT.get_option_value(data, "enabled_by_default")
 		if not raw_enabled is bool:
-			errors.append("manifest enabled_by_default must be a boolean")
+			errors.append(_DIAGNOSTIC_MESSAGE_SCRIPT.create("editor.manifest.boolean", "manifest enabled_by_default must be a boolean"))
 	return errors
 
 
@@ -600,14 +685,32 @@ static func _normalize_resource_path_list(values: Array[String]) -> Array[String
 ## 按字段列表将已迁移、禁止关系和其他未知字段分别追加为错误。
 ## [br]
 ## @api private
-func _append_unsupported_field_errors(errors: Array[String]) -> void:
-	for field_name: String in _source_field_names:
+static func _append_unsupported_field_errors(errors: Array[Dictionary], field_names: Array[String]) -> void:
+	for field_name: String in field_names:
 		if _MOVED_TO_TOOL_CONTRIBUTION_FIELDS.has(field_name):
-			errors.append("manifest field moved to editor/gf_tool_contribution.json: %s" % field_name)
+			errors.append(
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+					"editor.manifest.moved",
+					"manifest field moved to editor/gf_tool_contribution.json: %s",
+					[field_name]
+				)
+			)
 		elif _FORBIDDEN_RELATION_FIELDS.has(field_name):
-			errors.append("unsupported manifest relation field: %s" % field_name)
+			errors.append(
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+					"editor.manifest.relation",
+					"unsupported manifest relation field: %s",
+					[field_name]
+				)
+			)
 		elif not _SUPPORTED_FIELDS.has(field_name):
-			errors.append("unsupported manifest field: %s" % field_name)
+			errors.append(
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+					"editor.manifest.field",
+					"unsupported manifest field: %s",
+					[field_name]
+				)
+			)
 
 
 ## 组装 JSON 文件报告，并复制传入的 errors 数组。
@@ -630,62 +733,70 @@ static func _make_json_file_report(
 ## 检查资源路径的非空、res:// 前缀、扩展根边界、gd 后缀及来源文件下的脚本存在性。
 ## [br]
 ## @api private
-func _append_script_resource_path_errors(
-	errors: Array[String],
-	property_name: String,
-	paths: Array[String]
-) -> void:
-	for path: String in paths:
+static func _append_installer_path_errors(errors: Array[Dictionary], manifest: GFExtensionManifest) -> void:
+	const PROPERTY_NAME: String = "installer_paths"
+	for path: String in manifest.installer_paths:
 		var normalized_path: String = _GF_PATH_TOOLS.normalize_resource_path(path)
 		if normalized_path.is_empty():
-			errors.append("%s contains empty path" % property_name)
+			errors.append(
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+					"editor.manifest.empty_path",
+					"%s contains empty path",
+					[PROPERTY_NAME]
+				)
+			)
 			continue
 		if not normalized_path.begins_with("res://"):
 			errors.append(
-				"%s path must be res://: %s"
-				% [property_name, normalized_path]
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+					"editor.manifest.resource_path",
+					"%s path must be res://: %s",
+					[PROPERTY_NAME, normalized_path]
+				)
 			)
 			continue
-		if not _path_is_under_root(normalized_path):
+		if not _GF_PATH_TOOLS.is_path_under_root(
+			normalized_path,
+			manifest.root_path,
+			true,
+			true
+		):
 			errors.append(
-				"%s path must stay under root_path: %s"
-				% [property_name, normalized_path]
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+					"editor.manifest.under_root",
+					"%s path must stay under root_path: %s",
+					[PROPERTY_NAME, normalized_path]
+				)
 			)
 			continue
 		if normalized_path.get_extension().to_lower() != "gd":
 			errors.append(
-				"%s path must point to a GDScript resource: %s"
-				% [property_name, normalized_path]
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+					"editor.manifest.script",
+					"%s path must point to a GDScript resource: %s",
+					[PROPERTY_NAME, normalized_path]
+				)
 			)
 			continue
-		if not source_path.is_empty() and not ResourceLoader.exists(normalized_path, "Script"):
+		if not manifest.source_path.is_empty() and not ResourceLoader.exists(normalized_path, "Script"):
 			errors.append(
-				"%s path must point to an existing script resource: %s"
-				% [property_name, normalized_path]
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+					"editor.manifest.existing_script",
+					"%s path must point to an existing script resource: %s",
+					[PROPERTY_NAME, normalized_path]
+				)
 			)
 
 
 ## 校验每个标识符并将非空错误消息追加到 errors。
 ## [br]
 ## @api private
-func _append_identifier_errors(
-	errors: Array[String],
+static func _append_identifier_errors(
+	errors: Array[Dictionary],
 	property_name: String,
 	values: Array[String]
 ) -> void:
 	for value: String in values:
-		var id_error: String = get_extension_id_validation_error(value, property_name)
+		var id_error: Dictionary = _GF_EXTENSION_ID_VALIDATOR_SCRIPT.get_id_diagnostic(value, property_name)
 		if not id_error.is_empty():
 			errors.append(id_error)
-
-
-## 使用允许根目录相等且空根匹配的路径工具判断 path 是否位于 manifest 根目录。
-## [br]
-## @api private
-func _path_is_under_root(path: String) -> bool:
-	return _GF_PATH_TOOLS.is_path_under_root(
-		path,
-		root_path,
-		true,
-		true
-	)

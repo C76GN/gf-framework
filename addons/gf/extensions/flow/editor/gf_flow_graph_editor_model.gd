@@ -134,6 +134,7 @@ func build_editor_report(graph: Resource) -> Dictionary:
 		return {
 			"ok": false,
 			"healthy": false,
+			"summary_diagnostic": GFVariantData.get_option_dictionary(null_validation, "summary_diagnostic"),
 			"summary": GFVariantData.get_option_string(
 				null_validation,
 				"summary",
@@ -168,6 +169,7 @@ func build_editor_report(graph: Resource) -> Dictionary:
 			"healthy",
 			false
 		),
+		"summary_diagnostic": GFVariantData.get_option_dictionary(validation, "summary_diagnostic"),
 		"summary": GFVariantData.get_option_string(
 			validation,
 			"summary",
@@ -309,7 +311,11 @@ func validate_graph_for_editor(graph: Resource) -> Dictionary:
 				"warning",
 				"null_node",
 				"",
-				"Node at index %d is null." % index
+				GFDiagnosticMessage.create(
+					"flow.node_at_index_is_null",
+					"Node at index %d is null.",
+					[index]
+				)
 			)
 			continue
 
@@ -359,7 +365,11 @@ func validate_graph_for_editor(graph: Resource) -> Dictionary:
 					"error",
 					"missing_next_node",
 					String(node_id),
-					"Next node does not exist: %s" % next_id_text
+					GFDiagnosticMessage.create(
+						"flow.next_node_does_not_exist",
+						"Next node does not exist: %s",
+						[next_id_text]
+					)
 				)
 
 	_validate_connections_for_editor(
@@ -1199,15 +1209,23 @@ func _build_node_entries(graph: Resource) -> Array[Dictionary]:
 		if node == null:
 			continue
 
-		var input_ports: Array[Dictionary] = _build_port_entries(_get_resource_array_property(node, &"input_ports"))
-		var output_ports: Array[Dictionary] = _build_port_entries(_get_resource_array_property(node, &"output_ports"))
+		var input_ports: Array[Dictionary] = _build_port_entries(
+			_get_resource_array_property(node, &"input_ports"),
+			true
+		)
+		var output_ports: Array[Dictionary] = _build_port_entries(
+			_get_resource_array_property(node, &"output_ports"),
+			true
+		)
 		var size: Vector2 = _get_vector2_property(node, &"editor_size")
 		if size == Vector2.ZERO:
 			size = default_node_size
+		var name_text: String = _get_node_display_name_for_editor(node, "")
 		result.append(
 			{
 				"node_id": _get_node_id_for_editor(node),
-				"display_name": _get_node_display_name_for_editor(node),
+				"display_name": "Flow Node" if name_text.is_empty() else name_text,
+				"display_name_key": "flow.flow_node" if name_text.is_empty() else "",
 				"category": _get_string_name_property(node, &"category"),
 				"position": _get_vector2_property(node, &"editor_position"),
 				"size": size,
@@ -1242,7 +1260,7 @@ func _build_node_lookup(node_entries: Array[Dictionary]) -> Dictionary:
 ## 构建端口条目。
 ## [br]
 ## @api private
-func _build_port_entries(ports: Array) -> Array[Dictionary]:
+func _build_port_entries(ports: Array, for_display: bool = false) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for port_index: int in range(ports.size()):
 		var port: Resource = _get_resource_value(ports[port_index])
@@ -1250,6 +1268,10 @@ func _build_port_entries(ports: Array) -> Array[Dictionary]:
 			continue
 
 		var description: Dictionary = _describe_port_for_editor(port)
+		if description["display_name"] == "":
+			description["display_name"] = "Flow Port"
+			if for_display:
+				description["display_name_key"] = "flow.flow_port"
 		description["index"] = result.size()
 		description["graph_slot_index"] = result.size() + 1
 		description["source_index"] = port_index
@@ -1634,7 +1656,7 @@ func _get_node_id_for_editor(node: Resource) -> StringName:
 ## 读取节点显示名称for编辑器。
 ## [br]
 ## @api private
-func _get_node_display_name_for_editor(node: Resource) -> String:
+func _get_node_display_name_for_editor(node: Resource, fallback: String = "Flow Node") -> String:
 	var display_name: String = _get_string_property(node, &"display_name")
 	if not display_name.is_empty():
 		return display_name
@@ -1642,7 +1664,7 @@ func _get_node_display_name_for_editor(node: Resource) -> String:
 	var node_id: StringName = _get_node_id_for_editor(node)
 	if node_id != &"":
 		return String(node_id)
-	return "Flow Node"
+	return fallback
 
 
 ## 读取端口IDfor编辑器。
@@ -1666,7 +1688,7 @@ func _get_port_display_name_for_editor(port: Resource, port_id: StringName) -> S
 		return String(port_id)
 	if port != null and not port.resource_path.is_empty():
 		return port.resource_path.get_file().get_basename().capitalize()
-	return "Flow Port"
+	return ""
 
 
 ## 校验节点端口for编辑器并记录发现的问题。
@@ -1706,7 +1728,11 @@ func _validate_ports_for_editor(
 				"warning",
 				"null_%s_port" % label,
 				String(node_id),
-				"Flow node contains a null %s port." % label
+				GFDiagnosticMessage.create(
+					"flow.flow_node_contains_a_null_port",
+					"Flow node contains a null %s port.",
+					[label]
+				)
 			)
 			continue
 
@@ -1717,7 +1743,11 @@ func _validate_ports_for_editor(
 				"error",
 				"empty_%s_port_id" % label,
 				String(node_id),
-				"Flow node contains an empty %s port id." % label
+				GFDiagnosticMessage.create(
+					"flow.flow_node_contains_an_empty_port_id",
+					"Flow node contains an empty %s port id.",
+					[label]
+				)
 			)
 			continue
 		if port_ids.has(port_id):
@@ -1726,8 +1756,11 @@ func _validate_ports_for_editor(
 				"error",
 				"duplicate_%s_port_id" % label,
 				String(node_id),
-				"Duplicate %s port id: %s"
-				% [label, String(port_id)]
+				GFDiagnosticMessage.create(
+					"flow.duplicate_port_id",
+					"Duplicate %s port id: %s",
+					[label, String(port_id)]
+				)
 			)
 		port_ids[port_id] = true
 
@@ -1899,8 +1932,11 @@ func _validate_connection_port_for_editor(
 			"error",
 			kind,
 			String(_get_node_id_for_editor(node)),
-			"Connection %s port does not exist: %s"
-			% [label, String(port_id)]
+			GFDiagnosticMessage.create(
+				"flow.connection_port_does_not_exist",
+				"Connection %s port does not exist: %s",
+				[label, String(port_id)]
+			)
 		)
 	return port
 
@@ -1949,7 +1985,11 @@ func _count_connection_port_for_editor(
 		"error",
 		kind,
 		String(node_id),
-		"Flow port allows only one connection: %s" % String(port_id)
+		GFDiagnosticMessage.create(
+			"flow.flow_port_allows_only_one_connection",
+			"Flow port allows only one connection: %s",
+			[String(port_id)]
+		)
 	)
 
 
@@ -2127,7 +2167,11 @@ func _validate_unreachable_nodes_for_editor(
 				"warning",
 				"unreachable_node",
 				String(node_id),
-				"Node is not reachable from start_node_id: %s" % String(node_id)
+				GFDiagnosticMessage.create(
+					"flow.node_is_not_reachable_from_start_node_id",
+					"Node is not reachable from start_node_id: %s",
+					[String(node_id)]
+				)
 			)
 
 
@@ -2211,7 +2255,11 @@ func _visit_node_for_cycles_for_editor_iterative(
 					"warning",
 					"cycle_detected",
 					cycle_key,
-					"Flow graph contains a cycle: %s" % cycle_key
+					GFDiagnosticMessage.create(
+						"flow.flow_graph_contains_a_cycle",
+						"Flow graph contains a cycle: %s",
+						[cycle_key]
+					)
 				)
 			continue
 		if successor_state == 0:
@@ -2249,7 +2297,11 @@ func _validate_terminal_nodes_for_editor(
 				"warning",
 				"terminal_node",
 				String(node_id),
-				"Node has no outgoing successor: %s" % String(node_id)
+				GFDiagnosticMessage.create(
+					"flow.node_has_no_outgoing_successor",
+					"Node has no outgoing successor: %s",
+					[String(node_id)]
+				)
 			)
 
 
@@ -2365,8 +2417,11 @@ func _validate_metadata_against_schema(
 				"warning",
 				"metadata_invalid_rule",
 				String(key),
-				"%s schema rule must be a Dictionary: %s"
-				% [label, String(key)]
+				GFDiagnosticMessage.create(
+					"flow.metadata.invalid_rule",
+					"%s schema rule must be a Dictionary: %s",
+					[label, String(key)]
+				)
 			)
 			continue
 
@@ -2382,8 +2437,11 @@ func _validate_metadata_against_schema(
 				"error",
 				"metadata_missing_required",
 				String(key),
-				"%s is missing required metadata: %s"
-				% [label, String(key)]
+				GFDiagnosticMessage.create(
+					"flow.metadata.missing_required",
+					"%s is missing required metadata: %s",
+					[label, String(key)]
+				)
 			)
 			continue
 		if not has_key:
@@ -2396,8 +2454,11 @@ func _validate_metadata_against_schema(
 				"error",
 				"metadata_invalid_object",
 				String(key),
-				"%s metadata references a freed object: %s"
-				% [label, String(key)]
+				GFDiagnosticMessage.create(
+					"flow.metadata.invalid_object",
+					"%s metadata references a freed object: %s",
+					[label, String(key)]
+				)
 			)
 			continue
 		if value == null:
@@ -2411,8 +2472,11 @@ func _validate_metadata_against_schema(
 					"error",
 					"metadata_null_not_allowed",
 					String(key),
-					"%s metadata does not allow null: %s"
-					% [label, String(key)]
+					GFDiagnosticMessage.create(
+						"flow.metadata.null_not_allowed",
+						"%s metadata does not allow null: %s",
+						[label, String(key)]
+					)
 				)
 			continue
 
@@ -2428,8 +2492,11 @@ func _validate_metadata_against_schema(
 					"error",
 					"metadata_type_mismatch",
 					String(key),
-					"%s metadata type does not match schema: %s"
-					% [label, String(key)]
+					GFDiagnosticMessage.create(
+						"flow.metadata.type_mismatch",
+						"%s metadata type does not match schema: %s",
+						[label, String(key)]
+					)
 				)
 
 		var expected_class: String = GFVariantData.get_option_string(
@@ -2444,8 +2511,11 @@ func _validate_metadata_against_schema(
 				"error",
 				"metadata_class_mismatch",
 				String(key),
-				"%s metadata class does not match schema: %s"
-				% [label, String(key)]
+				GFDiagnosticMessage.create(
+					"flow.metadata.class_mismatch",
+					"%s metadata class does not match schema: %s",
+					[label, String(key)]
+				)
 			)
 
 		var allowed_values: Array = GFVariantData.get_option_array(rule, "allowed_values")
@@ -2455,8 +2525,11 @@ func _validate_metadata_against_schema(
 				"error",
 				"metadata_value_not_allowed",
 				String(key),
-				"%s metadata value is not allowed: %s"
-				% [label, String(key)]
+				GFDiagnosticMessage.create(
+					"flow.metadata.value_not_allowed",
+					"%s metadata value is not allowed: %s",
+					[label, String(key)]
+				)
 			)
 
 
@@ -2517,7 +2590,7 @@ func _append_validation_issue(
 	severity: String,
 	kind: String,
 	key: String,
-	message: String
+	message: Variant
 ) -> void:
 	var issue: Dictionary = GFVariantData.as_dictionary(
 		_GF_VALIDATION_REPORT_DICTIONARY_SCRIPT.call(

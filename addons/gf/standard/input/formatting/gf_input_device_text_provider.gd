@@ -121,6 +121,23 @@ static func create_standard(provider_priority: int = 0) -> GFInputDeviceTextProv
 ## @return 文本；非 Joypad 事件返回空字符串。
 static func format_joypad_event(input_event: InputEvent, options: Dictionary = {}) -> String:
 	var provider: GFInputDeviceTextProvider = create_standard()
+	if options.has("builtin_text_formatter"):
+		var button: InputEventJoypadButton = _INPUT_EVENT_TOOLS.get_joypad_button_event(input_event)
+		var motion: InputEventJoypadMotion = _INPUT_EVENT_TOOLS.get_joypad_motion_event(input_event)
+		if (
+			button != null
+			and not options.has("joypad_button_labels")
+			and provider.button_labels.has(int(button.button_index))
+		):
+			var label: String = str(provider.button_labels[int(button.button_index)])
+			provider.button_labels = { int(button.button_index): format_builtin_text(label, options) }
+		elif (
+			motion != null
+			and not options.has("joypad_axis_labels")
+			and provider.axis_labels.has(int(motion.axis))
+		):
+			var label: String = str(provider.axis_labels[int(motion.axis)])
+			provider.axis_labels = { int(motion.axis): format_builtin_text(label, options) }
 	return provider.get_event_text(input_event, options)
 
 
@@ -181,7 +198,14 @@ func _button_as_text(button: JoyButton, options: Dictionary) -> String:
 	)
 	if labels != null and labels.has(int(button)):
 		return GFVariantData.to_text(labels[int(button)])
-	return "Joy Button %d" % int(button)
+	return format_builtin_diagnostic(
+		GFDiagnosticMessage.create(
+			"standard_input.device.joy_button_d",
+			"Joy Button %d",
+			[int(button)]
+		),
+		options
+	)
 
 
 ## 读取轴标签并按配置死区抑制方向后缀，死区外追加正向或负向后缀。
@@ -204,7 +228,14 @@ func _axis_as_text(
 	if labels != null and labels.has(int(axis)):
 		base_text = GFVariantData.to_text(labels[int(axis)])
 	else:
-		base_text = "Joy Axis %d" % int(axis)
+		base_text = format_builtin_diagnostic(
+			GFDiagnosticMessage.create(
+				"standard_input.device.joy_axis_d",
+				"Joy Axis %d",
+				[int(axis)]
+			),
+			options
+		)
 
 	var deadzone: float = GFVariantData.get_option_float(
 		options,

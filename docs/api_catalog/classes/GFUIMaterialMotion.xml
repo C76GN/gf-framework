@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFUIMaterialMotion" path="addons/gf/extensions/action_queue/ui_motion/gf_ui_material_motion.gd" module="extensions/action_queue" extends="GFUIMotionEffect" classDigest="6d1bffd1bc4b19d59c8be960ff3eb515c387f63ee97da0166aa5370e8671c4bf">
+<class name="GFUIMaterialMotion" path="addons/gf/extensions/action_queue/ui_motion/gf_ui_material_motion.gd" module="extensions/action_queue" extends="GFUIMotionEffect" classDigest="d015ef9574df51a180f9881ec4abf5f7814e3d1e084d5d57797f6abd64d4d365">
 	<description>GFUIMaterialMotion: 将独立材质装到表现节点，显式绑定纹理输入并随轨道驱动一个 uniform。</description>
 	<tags>
 		<tag name="api">public</tag>
@@ -64,15 +64,16 @@
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
-		<member kind="method" name="binding_error">
-			<signature>func binding_error(target: Object, _inputs: Dictionary) -&gt; String:</signature>
+		<member kind="method" name="binding_diagnostic">
+			<signature>func binding_diagnostic(target: Object, _inputs: Dictionary) -&gt; Dictionary:</signature>
 			<description>验证材质进度及纹理 uniform 的实际类型。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="param">target: 材质的宿主。</tag>
-				<tag name="param">_inputs: 项目纹理。</tag>
-				<tag name="return">失败原因或空串。</tag>
-				<tag name="schema">_inputs: Dictionary，名称对应已验证的 Texture2D。</tag>
+				<tag name="param">target: 待校验的目标。</tag>
+				<tag name="param">_inputs: 本次播放的输入。</tag>
+				<tag name="return">成功时返回空字典，失败时返回含原文的诊断记录。</tag>
+				<tag name="schema">_inputs: Dictionary of project input values.</tag>
+				<tag name="schema">return: Empty Dictionary or GFDiagnosticMessage record.</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>

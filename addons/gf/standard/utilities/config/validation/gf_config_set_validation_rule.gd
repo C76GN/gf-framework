@@ -107,7 +107,7 @@ func _validate_value(
 			report,
 			_make_issue_context(context, value),
 			"set_value_not_allowed",
-			"值不在允许集合中。"
+			GFDiagnosticMessage.create("config_pipeline.the_value_is_not_in_the_allowed_set", "值不在允许集合中。")
 		)
 
 

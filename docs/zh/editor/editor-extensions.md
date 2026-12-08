@@ -2,15 +2,19 @@
 
 标准库自带编辑器增强集中声明在 `addons/gf/standard/editor/gf_editor_contributions.json` data-only manifest 中，脚本模板正文放在同目录的 `templates/` 下。根插件 `addons/gf/plugin.gd` 只通过 `GFEditorContributionRegistry` 收集这些记录，再传给 `kernel/editor` 辅助脚本；清单目标脚本缺失时会跳过对应记录，避免标准库部分安装或残留文件拖垮核心插件启动。
 
-## 标准库页面
+## 标准库工具入口
 
-这些通用页面会进入 `GF Workspace`：
+GF 工作区常驻工具地图和扩展管理。下列标准库工具分别打开独立窗口。
 
-- State Tools 页面，用于扫描当前场景中的节点状态机并展示结构校验报告。
-- Input Mapping 页面，用于读取 `GFInputContext` 资源，查看动作、绑定与重绑定冲突诊断。
-- Storage Viewer 页面，用于按 `GFStorageCodec` 选项查看本地存档文件内容。
-- Signal Diagnostics 页面，用于查看当前编辑场景的信号连接、未连接信号和显式开启后的发射记录。
-- Diagnostics 页面，用于采集通用性能、架构、工具监控与可选场景树快照。
+| 工具 | 从哪里打开 |
+|---|---|
+| 状态工具 | 在场景树右键节点，选择 **GF 状态工具**，检查当前场景的节点状态机。 |
+| 输入映射 | 在文件系统或 GF 素材浏览器选中 `GFInputContext` 资源，使用 **编辑此输入上下文…**。也可以从 **项目 → 工具 → GF → 资源工具** 打开输入映射窗口。 |
+| 存档查看器 | 从 **项目 → 工具 → GF → 诊断工具** 打开，按 `GFStorageCodec` 选项查看本地存档。 |
+| 信号诊断 | 在场景树右键节点，选择 **GF 信号诊断**，或从 **诊断工具** 打开，查看连接及发射记录。 |
+| 诊断快照 | 从 **诊断工具** 打开，采集性能、架构、工具监控及可选的场景树快照。 |
+
+其他工具的位置和所需选区见 [GF 工具地图](tool-map.md)。
 
 Input Mapping 拒绝超预算资源后只显示概览和错误，不继续展开映射及绑定明细。加载失败会保留到下一次显式加载或刷新；先前排队的自动刷新和资源变更通知不会覆盖这次失败信息。
 
@@ -42,10 +46,11 @@ var preload_scene_paths: PackedStringArray = []
 
 ## 扩展贡献
 
-GF 内置扩展或外部扩展的编辑器增强统一由各自的 `editor/gf_tool_contribution.json` 声明，schema v2 与 v3 都支持以下八类路径：
+GF 内置扩展或外部扩展的编辑器增强由各自的 `editor/gf_tool_contribution.json` 声明。清单版本为 v5，可以按需声明以下脚本路径。
 
 - `editor_action_paths`：GF 菜单动作，也可贡献脚本模板记录。
 - `editor_dock_paths`：GF 工作区页面。
+- v5 可用 `editor_window_paths` 登记按需打开的工具窗口、`editor_receiver_paths` 登记接收原生动作的隐藏控件。动作通过 `placements` 指定入口。[工具地图](tool-map.md#为项目工具指定入口)
 - `editor_inspector_paths`：`EditorInspectorPlugin`。
 - `import_plugin_paths`：`EditorImportPlugin`。
 - `export_plugin_paths`：扩展自己的导出插件。
@@ -53,9 +58,11 @@ GF 内置扩展或外部扩展的编辑器增强统一由各自的 `editor/gf_to
 - `access_generator_extension_paths`：访问器生成扩展。
 - `debugger_plugin_paths`：`EditorDebuggerPlugin`。
 
-只有 schema v3 允许声明 `task_records` 与 `resource_action_records`，用于贡献工作区任务和资源动作；其字段与路由约束见 [Workspace 贡献规范](workspace.md#贡献任务与资源动作)。只声明路径的现有 v2 文件可以继续使用，v2 中出现任务或资源动作数组会被拒绝。
+可声明 `task_records` 与 `resource_action_records`，用于贡献工作区任务和资源动作。其字段与路由约束见 [Workspace 贡献规范](workspace.md#贡献任务与资源动作)。旧清单按[升级到 v5](../extensions/manifest/path-contributions.md#升级到-v5)迁移。
 
-以上八类路径都不允许写入运行时 `gf_extension.json`。运行时 manifest 继续持有 `installer_paths`；工作区页面的 `editor_dock_order` 和 `editor_dock_short_label` 也继续作为 manifest 展示元数据，与 tool contribution 中的 `editor_dock_paths` 配合使用。
+可通过清单声明 `editor_text_catalog_paths`。数组中的 JSON 文件随所属扩展启用或停用，工具默认译文支持项目逐键覆盖和恢复。见[开发工具或扩展](editor-localization.md#开发工具或扩展)。
+
+以上工具贡献路径统一写入编辑器清单。运行时 `gf_extension.json` 持有 `installer_paths`，也通过 `editor_dock_order` 和 `editor_dock_short_label` 为 `editor_dock_paths` 声明的工作区页面提供展示元数据。
 
 核心插件只按启用状态装载这些入口，不在 `kernel` 中硬编码标准库或可选扩展脚本。Debugger 插件会在标准库记录之后追加、按路径去重，并与根插件生命周期一起注册和移除。这样可选扩展被禁用或删除时，核心和标准库仍应可加载；标准库增强存在与否也不会改变 `kernel` 的源码依赖边界。
 

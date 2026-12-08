@@ -113,7 +113,8 @@ var _details: TextEdit = null
 # --- Godot 生命周期方法 ---
 
 func _init() -> void:
-	name = "GF Runtime"
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	name = "GFRuntime"
 	_build_ui()
 
 
@@ -131,7 +132,10 @@ func _init() -> void:
 func setup_session(session: EditorDebuggerSession, session_id: int) -> void:
 	_session = session
 	_session_id = session_id
-	_set_status("等待运行中的 GFDiagnosticsUtility 响应。", _EDITOR_WORKSPACE_UI.INFO_TEXT_COLOR)
+	_set_status(
+		GFEditorText.text("standard_debug.waiting_for_the_running_gfdiagnosticsutility_to_respond"),
+		_EDITOR_WORKSPACE_UI.INFO_TEXT_COLOR
+	)
 
 
 ## 请求运行时诊断快照。
@@ -174,7 +178,10 @@ func request_catalog() -> bool:
 ## @schema args: Dictionary diagnostic command arguments.
 func execute_command(command_name: StringName, args: Dictionary = {}) -> bool:
 	if command_name == &"":
-		_set_status("诊断命令为空。", _EDITOR_WORKSPACE_UI.WARNING_TEXT_COLOR)
+		_set_status(
+			GFEditorText.text("standard_debug.the_diagnostic_command_is_empty"),
+			_EDITOR_WORKSPACE_UI.WARNING_TEXT_COLOR
+		)
 		return false
 	return _send_debugger_message(
 		GFDiagnosticsUtility.DEBUGGER_MESSAGE_EXECUTE_COMMAND,
@@ -275,64 +282,79 @@ func _build_ui() -> void:
 
 	toolbar.add_child(
 		_EDITOR_WORKSPACE_UI.make_button(
-			"快照",
-			"请求运行时 GF 诊断快照。",
+			GFEditorText.text("standard_debug.snapshot"),
+			GFEditorText.text("standard_debug.request_a_gf_diagnostics_snapshot_from_the_running"),
 			request_snapshot
 		)
 	)
 	toolbar.add_child(
 		_EDITOR_WORKSPACE_UI.make_button(
-			"目录",
-			"请求运行时诊断命令和监控目录。",
+			GFEditorText.text("standard_debug.catalog"),
+			GFEditorText.text("standard_debug.request_the_runtime_catalog_of_diagnostic_commands_and"),
 			request_catalog
 		)
 	)
 
 	_preset_option = OptionButton.new()
-	_preset_option.tooltip_text = "选择运行时监控预设。"
-	_preset_option.add_item("全部", 0)
+	_preset_option.tooltip_text = GFEditorText.text("standard_debug.select_a_runtime_monitor_preset")
+	_preset_option.add_item(
+		GFEditorText.text("standard_debug.all"),
+		0
+	)
 	_preset_option.set_item_metadata(0, &"")
-	_add_monitor_preset_option(&"minimal", "Minimal")
-	_add_monitor_preset_option(&"performance", "Performance")
-	_add_monitor_preset_option(&"architecture", "Architecture")
-	_add_monitor_preset_option(&"tools", "Tools")
+	_add_monitor_preset_option(
+		&"minimal",
+		GFEditorText.text("standard_debug.minimal")
+	)
+	_add_monitor_preset_option(
+		&"performance",
+		GFEditorText.text("standard_debug.performance")
+	)
+	_add_monitor_preset_option(
+		&"architecture",
+		GFEditorText.text("standard_debug.architecture")
+	)
+	_add_monitor_preset_option(
+		&"tools",
+		GFEditorText.text("editor.common.tools")
+	)
 	toolbar.add_child(_preset_option)
 
 	_include_scene_tree_check = CheckBox.new()
-	_include_scene_tree_check.text = "场景树"
-	_include_scene_tree_check.tooltip_text = "请求运行时场景树摘要。"
+	_include_scene_tree_check.text = GFEditorText.text("standard_debug.scene_tree")
+	_include_scene_tree_check.tooltip_text = GFEditorText.text("standard_debug.request_a_runtime_scene_tree_summary")
 	toolbar.add_child(_include_scene_tree_check)
 
 	_include_logs_check = CheckBox.new()
-	_include_logs_check.text = "日志"
+	_include_logs_check.text = GFEditorText.text("standard_debug.logs")
 	_include_logs_check.button_pressed = true
-	_include_logs_check.tooltip_text = "请求最近日志。"
+	_include_logs_check.tooltip_text = GFEditorText.text("standard_debug.request_recent_logs")
 	toolbar.add_child(_include_logs_check)
 
 	_command_edit = LineEdit.new()
 	_command_edit.placeholder_text = "diagnostics.performance"
-	_command_edit.tooltip_text = "输入已注册诊断命令名。"
+	_command_edit.tooltip_text = GFEditorText.text("standard_debug.enter_a_registered_diagnostic_command_name")
 	_command_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	toolbar.add_child(_command_edit)
 	toolbar.add_child(
 		_EDITOR_WORKSPACE_UI.make_button(
-			"执行",
-			"执行输入的诊断命令。",
+			GFEditorText.text("standard_debug.run"),
+			GFEditorText.text("standard_debug.run_the_entered_diagnostic_command"),
 			_on_execute_pressed
 		)
 	)
 	toolbar.add_child(
 		_EDITOR_WORKSPACE_UI.make_button(
-			"复制",
-			"复制当前详情 JSON。",
+			GFEditorText.text("standard_debug.copy"),
+			GFEditorText.text("standard_debug.copy_the_current_details_as_json"),
 			_on_copy_pressed
 		)
 	)
 
-	_summary_label = _EDITOR_WORKSPACE_UI.make_summary_label("等待运行时连接。")
+	_summary_label = _EDITOR_WORKSPACE_UI.make_summary_label(GFEditorText.text("standard_debug.waiting_for_a_runtime_connection"))
 	root_box.add_child(_summary_label)
 
-	_empty_label = _EDITOR_WORKSPACE_UI.make_empty_label("运行游戏后点击“快照”或“目录”。项目需要启用并初始化 GFDiagnosticsUtility。")
+	_empty_label = _EDITOR_WORKSPACE_UI.make_empty_label(GFEditorText.text("standard_debug.run_the_game_then_click_snapshot_or_catalog"))
 	root_box.add_child(_empty_label)
 
 	var split: HSplitContainer = HSplitContainer.new()
@@ -344,9 +366,18 @@ func _build_ui() -> void:
 	_tree.columns = 3
 	_tree.hide_root = true
 	_tree.column_titles_visible = true
-	_tree.set_column_title(0, "字段")
-	_tree.set_column_title(1, "类型")
-	_tree.set_column_title(2, "摘要")
+	_tree.set_column_title(
+		0,
+		GFEditorText.text("standard_debug.field")
+	)
+	_tree.set_column_title(
+		1,
+		GFEditorText.text("editor.common.type")
+	)
+	_tree.set_column_title(
+		2,
+		GFEditorText.text("standard_debug.summary")
+	)
 	_tree.set_column_expand(2, true)
 	_tree.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_tree.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -398,11 +429,14 @@ func _get_selected_preset_id() -> StringName:
 ## [br]
 func _send_debugger_message(message: String, data: Array) -> bool:
 	if _session == null or not _session.is_debuggable():
-		_set_status("没有可用的运行时调试会话。", _EDITOR_WORKSPACE_UI.WARNING_TEXT_COLOR)
+		_set_status(
+			GFEditorText.text("standard_debug.no_runtime_debugging_session_is_available"),
+			_EDITOR_WORKSPACE_UI.WARNING_TEXT_COLOR
+		)
 		return false
 	_session.send_message(message, data)
 	_set_status(
-		"已发送请求：%s" % message,
+		GFEditorText.text("standard_debug.request_sent") % message,
 		_EDITOR_WORKSPACE_UI.INFO_TEXT_COLOR
 	)
 	return true
@@ -435,7 +469,7 @@ func _make_summary(kind: String, payload: Dictionary) -> String:
 		var architecture: Dictionary = GFVariantData.get_option_dictionary(payload, "architecture")
 		var performance: Dictionary = GFVariantData.get_option_dictionary(payload, "performance")
 		return (
-			"Snapshot  FPS：%.1f  Models：%d  Systems：%d  Utilities：%d"
+			GFEditorText.text("standard_debug.snapshot_fps_models_systems_utilities")
 			% [
 				GFVariantData.get_option_float(
 					performance,
@@ -449,17 +483,17 @@ func _make_summary(kind: String, payload: Dictionary) -> String:
 		)
 	if kind == "catalog":
 		return (
-			"Catalog  Commands：%d  Monitors：%d"
+			GFEditorText.text("standard_debug.catalog_commands_monitors")
 			% [GFVariantData.get_option_dictionary(payload, "commands").size(), GFVariantData.get_option_dictionary(payload, "monitors").size(),]
 		)
 	if kind == "command":
 		var result: Dictionary = GFVariantData.get_option_dictionary(payload, "result")
 		return (
-			"Command %s  %s"
-			% [GFVariantData.get_option_string(payload, "command_name"), "OK" if GFVariantData.get_option_bool(result, "ok") else "Failed",]
+			GFEditorText.text("standard_debug.command")
+			% [GFVariantData.get_option_string(payload, "command_name"), GFEditorText.text("standard_debug.ok") if GFVariantData.get_option_bool(result, "ok") else GFEditorText.text("standard_debug.failed"),]
 		)
 	return (
-		"%s  %d fields"
+		GFEditorText.text("standard_debug.fields")
 		% [kind.capitalize(), payload.size()]
 	)
 
@@ -505,7 +539,10 @@ func _on_copy_pressed() -> void:
 	if _details == null or _details.text.is_empty():
 		return
 	DisplayServer.clipboard_set(_details.text)
-	_set_status("已复制当前详情。", _EDITOR_WORKSPACE_UI.OK_TEXT_COLOR)
+	_set_status(
+		GFEditorText.text("standard_debug.current_details_copied"),
+		_EDITOR_WORKSPACE_UI.OK_TEXT_COLOR
+	)
 
 
 ## 将选中树项的元数据编码为安全 JSON 并显示在详情控件。

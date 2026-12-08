@@ -30,7 +30,7 @@ const _ACCESS = preload("res://addons/gf/kernel/core/gf_variant_access.gd")
 ## [br]
 ## @return 预览或输入错误。
 ## [br]
-## @schema return: Dictionary 含 error:String、rows:Array[Dictionary]，每行含 target、property_name、schema、old_value、new_value、input 和 error。
+## @schema return: Dictionary 含 error:String（稳定错误键）、可选 error_args:Array 和 rows:Array[Dictionary]。行包含 target、property_name、schema、old_value、new_value、input 和 error 键。
 static func build(
 	targets: Array[Resource],
 	property: StringName,
@@ -39,18 +39,16 @@ static func build(
 	var rows: Array[Dictionary] = []
 	var result: Dictionary = { "error": "", "rows": rows }
 	if targets.is_empty() or property == &"":
-		result["error"] = "请先选择资源行和属性。"
+		result["error"] = "editor.resource_column_paste.select_resource_rows_and_a_property_first"
 		return result
 	var normalized: String = clipboard.replace("\r\n", "\n").replace("\r", "\n")
 	if normalized.contains("\t"):
-		result["error"] = "检测到制表符，请只复制一列。"
+		result["error"] = "editor.resource_column_paste.the_text_contains_a_tab_copy_a_single"
 		return result
 	var lines: PackedStringArray = normalized.trim_suffix("\n").split("\n", true)
 	if lines.size() != targets.size():
-		result["error"] = (
-			"文本有 %d 行，已选择 %d 行。"
-			% [lines.size(), targets.size()]
-		)
+		result["error"] = "editor.resource_column_paste.the_text_has_rows_you_selected_rows"
+		result["error_args"] = [lines.size(), targets.size()]
 		return result
 	var first_schema: Array = []
 	var seen: Dictionary = {}
@@ -87,11 +85,11 @@ static func build(
 		if index == 0:
 			first_schema = schema
 		if seen.has(target):
-			row["error"] = "多行指向同一资源。"
+			row["error"] = "editor.resource_column_paste.multiple_rows_refer_to_the_same_resource"
 		elif info.is_empty() or not _PROPERTIES.is_property_writable(info):
-			row["error"] = "属性缺失或只读。"
+			row["error"] = "editor.resource_column_paste.the_property_is_missing_or_read_only"
 		elif schema != first_schema or typeof(old_value) != type_id:
-			row["error"] = "所选属性的类型或编辑提示不同。"
+			row["error"] = "editor.resource_column_paste.selected_properties_have_different_types_or_editor_hints"
 		else:
 			row["new_value"] = _parse_value(
 				lines[index],
@@ -100,10 +98,10 @@ static func build(
 				hint_string
 			)
 			if row["new_value"] == null:
-				row["error"] = "输入与属性类型、范围或步长不符，或该提示不支持列粘贴。"
+				row["error"] = "editor.resource_column_paste.the_input_does_not_match_the_property_type"
 		seen[target] = true
 		if row["error"] != "":
-			result["error"] = "请检查预览中标出的行。"
+			result["error"] = "editor.resource_column_paste.check_the_highlighted_rows_in_the_preview"
 	return result
 
 

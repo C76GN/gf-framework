@@ -140,7 +140,9 @@ var _payload_output: TextEdit = null
 # --- Godot 生命周期方法 ---
 
 func _init() -> void:
-	name = "GF Save"
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	name = "GFSaveGraph"
+	set_meta("gf_workspace_title_key", "save.gf_save")
 	_GF_EDITOR_WORKSPACE_UI.apply_page_root(self)
 	_utility = _GF_SAVE_GRAPH_UTILITY_SCRIPT.new()
 	_build_ui()
@@ -197,6 +199,17 @@ func get_last_payload() -> Dictionary:
 	return _last_payload.duplicate(true)
 
 
+## 每次从场景入口打开时，按本次编辑场景刷新已有窗口。
+## [br]
+## @api framework_internal
+## [br]
+## @layer extensions/save/editor
+## [br]
+## @param root: 本次执行时的编辑场景根，空值清除旧场景。
+func set_editor_scene_source(root: Node) -> void:
+	set_save_graph_source(root)
+
+
 # --- 私有/辅助方法 ---
 
 ## 首次构造工具栏、Scope 树和详情页签；已构造时直接返回。
@@ -219,47 +232,47 @@ func _build_ui() -> void:
 
 	toolbar.add_child(
 		_GF_EDITOR_WORKSPACE_UI.make_button(
-			"刷新",
-			"扫描当前场景中的 GFSaveScope。",
+			GFEditorText.text("save.refresh"),
+			GFEditorText.text("save.scan_the_current_scene_for_gfsavescope_nodes"),
 			refresh
 		)
 	)
 
 	_scope_option = OptionButton.new()
 	_scope_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_scope_option.tooltip_text = "选择一个 GFSaveScope。"
+	_scope_option.tooltip_text = GFEditorText.text("save.select_a_gfsavescope")
 	var _scope_selected_connected: int = _scope_option.item_selected.connect(_on_scope_selected)
 	toolbar.add_child(_scope_option)
 
 	_strict_payload_check = CheckBox.new()
-	_strict_payload_check.text = "严格载荷"
-	_strict_payload_check.tooltip_text = "校验预览载荷时把缺失 Source/Scope 视为错误。"
+	_strict_payload_check.text = GFEditorText.text("save.strict_payload_validation")
+	_strict_payload_check.tooltip_text = GFEditorText.text("save.treat_missing_sources_or_scopes_as_errors_when")
 	var _strict_toggled_connected: int = _strict_payload_check.toggled.connect(_on_option_toggled)
 	toolbar.add_child(_strict_payload_check)
 
 	_include_trace_check = CheckBox.new()
-	_include_trace_check.text = "跟踪"
-	_include_trace_check.tooltip_text = "采集预览载荷时包含 pipeline trace。"
+	_include_trace_check.text = GFEditorText.text("save.trace")
+	_include_trace_check.tooltip_text = GFEditorText.text("save.include_the_pipeline_trace_when_collecting_the_preview")
 	toolbar.add_child(_include_trace_check)
 
 	_select_button = _GF_EDITOR_WORKSPACE_UI.make_button(
-		"定位作用域",
-		"在编辑器场景树中选中当前 Scope。",
+		GFEditorText.text("save.locate_scope"),
+		GFEditorText.text("save.select_the_current_scope_in_the_editor_s"),
 		_on_select_pressed
 	)
 	toolbar.add_child(_select_button)
 
 	toolbar.add_child(
 		_GF_EDITOR_WORKSPACE_UI.make_button(
-			"预览载荷",
-			"采集当前 Scope 的 SaveGraph 预览载荷。",
+			GFEditorText.text("save.preview_payload"),
+			GFEditorText.text("save.collect_a_savegraph_preview_payload_for_the_current"),
 			_on_preview_payload_pressed
 		)
 	)
 	toolbar.add_child(
 		_GF_EDITOR_WORKSPACE_UI.make_button(
-			"复制报告",
-			"复制当前 SaveGraph 报告 JSON。",
+			GFEditorText.text("save.copy_report"),
+			GFEditorText.text("save.copy_the_current_savegraph_report_as_json"),
 			_on_copy_report_pressed
 		)
 	)
@@ -279,10 +292,22 @@ func _build_ui() -> void:
 	_tree.columns = 4
 	_tree.hide_root = true
 	_tree.column_titles_visible = true
-	_tree.set_column_title(0, "类型")
-	_tree.set_column_title(1, "标识")
-	_tree.set_column_title(2, "状态")
-	_tree.set_column_title(3, "说明")
+	_tree.set_column_title(
+		0,
+		GFEditorText.text("editor.common.type")
+	)
+	_tree.set_column_title(
+		1,
+		GFEditorText.text("save.id")
+	)
+	_tree.set_column_title(
+		2,
+		GFEditorText.text("editor.common.state")
+	)
+	_tree.set_column_title(
+		3,
+		GFEditorText.text("save.description")
+	)
 	_tree.set_column_expand(3, true)
 	_tree.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_tree.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -297,16 +322,24 @@ func _build_ui() -> void:
 	toolbar.add_child(_details_toggle)
 
 	_details = _GF_EDITOR_WORKSPACE_UI.make_details_output()
-	_details.name = "高级详情"
+	_details.name = "AdvancedDetails"
 	_details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_details.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_tabs.add_child(_details)
+	_tabs.set_tab_title(
+		_details.get_index(),
+		GFEditorText.text("save.advanced_details")
+	)
 
 	_payload_output = _GF_EDITOR_WORKSPACE_UI.make_details_output()
-	_payload_output.name = "载荷"
+	_payload_output.name = "Payload"
 	_payload_output.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_payload_output.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_tabs.add_child(_payload_output)
+	_tabs.set_tab_title(
+		_payload_output.get_index(),
+		GFEditorText.text("save.payload")
+	)
 
 
 ## 依次尝试弱引用节点、编辑器场景根节点和 SceneTree 根节点。
@@ -361,7 +394,10 @@ func _populate_scope_options() -> void:
 		_scope_option.set_item_metadata(index, index)
 
 	if _scopes.is_empty():
-		_scope_option.add_item("未找到 GFSaveScope", 0)
+		_scope_option.add_item(
+			GFEditorText.text("save.gfsavescope_not_found"),
+			0
+		)
 		_scope_option.disabled = true
 		_select_button.disabled = true
 	else:
@@ -391,13 +427,19 @@ func _render_selected_scope() -> void:
 	_last_payload_report = {}
 	if _scopes.is_empty():
 		_last_scope_report = {}
-		_render_empty("未找到 GFSaveScope。", "当前场景没有 GFSaveScope。打开或添加保存作用域后点击刷新。")
+		_render_empty(
+			GFEditorText.text("save.no_gfsavescope_found"),
+			GFEditorText.text("save.the_current_scene_has_no_gfsavescope_open_a")
+		)
 		return
 
 	var scope: GFSaveScope = _get_selected_scope()
 	if scope == null:
 		_last_scope_report = {}
-		_render_empty("选择无效。", "当前 GFSaveScope 选择无效，请刷新后重试。")
+		_render_empty(
+			GFEditorText.text("save.invalid_selection"),
+			GFEditorText.text("save.the_selected_gfsavescope_is_invalid_refresh_and_try")
+		)
 		return
 
 	_last_scope_report = _utility.inspect_scope(scope)
@@ -412,10 +454,21 @@ func _render_report(scope: GFSaveScope) -> void:
 	_empty_label.visible = false
 	_content_split.visible = true
 	_tree.visible = true
-	_payload_output.text = "点击“预览载荷”采集当前 GFSaveScope 的 SaveGraph payload。"
+	_payload_output.text = GFEditorText.text("save.select_preview_payload_to_collect_the_current_gfsavescope")
 	_summary_label.text = (
-		"%s\n下一步：%s"
-		% [_get_report_text("summary"), _get_report_text("next_action"),]
+		GFEditorText.text("save.nnext_step")
+		% [
+			GFEditorText.report_field(
+				"save",
+				_last_scope_report,
+				"summary"
+			),
+			GFEditorText.report_field(
+				"save",
+				_last_scope_report,
+				"next_action"
+			),
+		]
 	)
 	_GF_EDITOR_WORKSPACE_UI.set_status(
 		_summary_label,
@@ -427,7 +480,10 @@ func _render_report(scope: GFSaveScope) -> void:
 	var root_item: TreeItem = _tree.create_item()
 	var root_scope_entry: Dictionary = _get_root_scope_entry()
 	var scope_item: TreeItem = _tree.create_item(root_item)
-	scope_item.set_text(0, "Root")
+	scope_item.set_text(
+		0,
+		GFEditorText.text("save.root")
+	)
 	scope_item.set_text(
 		1,
 		_get_entry_text(root_scope_entry, "key")
@@ -468,7 +524,10 @@ func _render_report(scope: GFSaveScope) -> void:
 ## [br]
 func _add_scope_item(parent: TreeItem, scope_entry: Dictionary) -> void:
 	var item: TreeItem = _tree.create_item(parent)
-	item.set_text(0, "Scope")
+	item.set_text(
+		0,
+		GFEditorText.text("save.scope")
+	)
 	item.set_text(
 		1,
 		_get_entry_text(scope_entry, "key")
@@ -496,9 +555,12 @@ func _add_scope_item(parent: TreeItem, scope_entry: Dictionary) -> void:
 ## [br]
 func _add_source_item(parent: TreeItem, source_entry: Dictionary) -> void:
 	var serializer_ids: PackedStringArray = _get_entry_packed_string_array(source_entry, "serializer_ids")
-	var serializer_text: String = ", ".join(serializer_ids) if not serializer_ids.is_empty() else "无 serializer"
+	var serializer_text: String = ", ".join(serializer_ids) if not serializer_ids.is_empty() else GFEditorText.text("save.no_serializer")
 	var item: TreeItem = _tree.create_item(parent)
-	item.set_text(0, "Source")
+	item.set_text(
+		0,
+		GFEditorText.text("save.source")
+	)
 	item.set_text(
 		1,
 		_get_entry_text(source_entry, "key")
@@ -545,7 +607,11 @@ func _add_issue_item(parent: TreeItem, issue: Dictionary) -> void:
 	)
 	item.set_text(
 		3,
-		_get_entry_text(issue, "message")
+		GFEditorText.report_field(
+			"save",
+			issue,
+			"message"
+		)
 	)
 	item.set_metadata(
 		0,
@@ -608,7 +674,10 @@ func _get_selected_scope() -> GFSaveScope:
 func _preview_payload() -> void:
 	var scope: GFSaveScope = _get_selected_scope()
 	if scope == null:
-		_render_empty("选择无效。", "当前 GFSaveScope 选择无效，请刷新后重试。")
+		_render_empty(
+			GFEditorText.text("save.invalid_selection"),
+			GFEditorText.text("save.the_selected_gfsavescope_is_invalid_refresh_and_try")
+		)
 		return
 
 	_last_payload = _utility.gather_scope(
@@ -619,7 +688,7 @@ func _preview_payload() -> void:
 		_payload_output.text = ""
 		_GF_EDITOR_WORKSPACE_UI.set_status(
 			_summary_label,
-			"预览载荷为空。",
+			GFEditorText.text("save.the_preview_payload_is_empty"),
 			_GF_EDITOR_WORKSPACE_UI.WARNING_TEXT_COLOR
 		)
 		return
@@ -634,8 +703,19 @@ func _preview_payload() -> void:
 	_details_toggle.button_pressed = true
 	_GF_EDITOR_WORKSPACE_UI.set_status(
 		_summary_label,
-		"%s\nPayload：%s"
-		% [_get_report_text("summary"), GFVariantData.get_option_string(_last_payload_report, "summary"),],
+		GFEditorText.text("save.payload_status")
+		% [
+			GFEditorText.report_field(
+				"save",
+				_last_scope_report,
+				"summary"
+			),
+			GFEditorText.report_field(
+				"save",
+				_last_payload_report,
+				"summary"
+			),
+		],
 		_GF_EDITOR_WORKSPACE_UI.get_report_color(_last_payload_report)
 	)
 
@@ -646,12 +726,12 @@ func _preview_payload() -> void:
 ## [br]
 func _get_save_load_state(can_save: bool, can_load: bool) -> String:
 	if can_save and can_load:
-		return "保存/加载"
+		return GFEditorText.text("save.save_load")
 	if can_save:
-		return "保存"
+		return GFEditorText.text("editor.common.save")
 	if can_load:
-		return "加载"
-	return "禁用"
+		return GFEditorText.text("save.load")
+	return GFEditorText.text("save.disabled")
 
 
 ## 获取节点路径文本；节点不在树中时使用节点名。
@@ -885,7 +965,7 @@ func _on_copy_report_pressed() -> void:
 	DisplayServer.clipboard_set(_safe_json(report))
 	_GF_EDITOR_WORKSPACE_UI.set_status(
 		_summary_label,
-		"已复制 SaveGraph 报告。",
+		GFEditorText.text("save.savegraph_report_copied"),
 		_GF_EDITOR_WORKSPACE_UI.OK_TEXT_COLOR
 	)
 

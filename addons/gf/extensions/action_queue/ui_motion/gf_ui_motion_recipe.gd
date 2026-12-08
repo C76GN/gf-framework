@@ -59,8 +59,24 @@ extends Resource
 ## [br]
 ## @since unreleased
 func duplicate_recipe() -> GFUIMotionRecipe:
-	var resource: Resource = duplicate_deep(Resource.DEEP_DUPLICATE_INTERNAL)
-	if resource is GFUIMotionRecipe:
-		var copy: GFUIMotionRecipe = resource
-		return copy
-	return null
+	return _RecipeCopy._duplicate(self)
+
+
+# --- 内部类 ---
+
+## 在配方脚本之外检查副本类型，避免 Godot 4.7 在退出时同时保留配方脚本和轨道的导出默认值。
+## [br]
+## @api private
+class _RecipeCopy extends RefCounted:
+
+
+	# --- 私有/辅助方法 ---
+
+	## 复制内嵌资源，保留外部引用；复制失败或结果脚本不匹配时返回 null。
+	## [br]
+	## @api private
+	static func _duplicate(source: Resource) -> GFUIMotionRecipe:
+		var copy: Resource = source.duplicate_deep(Resource.DEEP_DUPLICATE_INTERNAL)
+		if copy is GFUIMotionRecipe:
+			return copy
+		return null

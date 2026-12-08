@@ -98,7 +98,7 @@ func _validate_value(
 				-1
 			),
 			"size_invalid_type",
-			"数量校验只支持 String、Array、Dictionary 或 PackedArray。"
+			GFDiagnosticMessage.create("config_pipeline.size_validation_requires_a_string_array_dictionary_or", "数量校验只支持 String、Array、Dictionary 或 PackedArray。")
 		)
 		return
 	_validate_size(
@@ -164,7 +164,7 @@ func _validate_size(
 				size
 			),
 			kind,
-			"数量小于允许范围。"
+			GFDiagnosticMessage.create("config_pipeline.the_size_is_below_the_allowed_range", "数量小于允许范围。")
 		)
 	if has_maximum_size and size > maximum_size:
 		_add_issue(
@@ -176,7 +176,7 @@ func _validate_size(
 				size
 			),
 			kind,
-			"数量大于允许范围。"
+			GFDiagnosticMessage.create("config_pipeline.the_size_is_above_the_allowed_range", "数量大于允许范围。")
 		)
 
 

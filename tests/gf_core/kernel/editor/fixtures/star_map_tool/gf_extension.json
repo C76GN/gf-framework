@@ -1,0 +1,7 @@
+{
+  "id": "studio.star_map",
+  "display_name": "Star Map",
+  "kind": "extension",
+  "version": "1.0.0",
+  "enabled_by_default": false
+}

@@ -59,9 +59,9 @@ const _NATIVE_IDS: Array[StringName] = [
 ## [br]
 ## @api private
 const _NATIVE_LABELS: Array[String] = [
-	"2D 属性演示",
-	"UI 属性演示",
-	"3D 属性演示",
+	"@gf:action_queue.2d_property_demo",
+	"@gf:action_queue.ui_property_demo",
+	"@gf:action_queue.3d_property_demo",
 ]
 
 ## 作者表单可定位的字段；空字段只选择步骤，不推断本地化错误文本。
@@ -216,12 +216,12 @@ func refresh() -> void:
 	_diagnostics.clear()
 	_choices = _build_choices(config, descriptors)
 	if config == null or config.get_script() != _CONFIG_SCRIPT:
-		_target = _unavailable("请选择原生 Tween 配置资源。")
+		_target = _unavailable(GFEditorText.text("action_queue.select_a_native_tween_configuration_resource"))
 	else:
 		if _manual_id != &"":
 			_target = _find_target(_manual_id)
 			if _target["id"] == &"":
-				_target = _unavailable("选择的预览场景已不可用，请重新选择。")
+				_target = _unavailable(GFEditorText.text("action_queue.the_selected_preview_scene_is_unavailable_select_another"))
 			else:
 				var effective_overrides: Dictionary = _overrides.duplicate(true)
 				if not binding.is_empty() and binding["target_id"] == _manual_id:
@@ -237,7 +237,7 @@ func refresh() -> void:
 			var target_id: StringName = binding["target_id"]
 			_target = _find_target(target_id)
 			if _target["id"] == &"":
-				_target = _unavailable("资源声明的预览场景尚未注册：%s。" % String(target_id))
+				_target = _unavailable(GFEditorText.text("action_queue.the_preview_scene_declared_by_this_resource_has") % String(target_id))
 				_target["id"] = target_id
 				_target["adapter_id"] = target_id
 				_target["binding_lease"] = binding["lease"]
@@ -251,7 +251,7 @@ func refresh() -> void:
 		elif _automatic_id != &"":
 			_target = _find_target(_automatic_id)
 			if _target["id"] == &"":
-				_target = _unavailable("原预览场景已不可用，请重新选择用途。")
+				_target = _unavailable(GFEditorText.text("action_queue.the_previous_preview_scene_is_unavailable_select_a"))
 		else:
 			var compatible: Array[Dictionary] = []
 			for choice: Dictionary in _choices:
@@ -261,9 +261,9 @@ func refresh() -> void:
 				_target = compatible[0].duplicate(true)
 				_automatic_id = _target["id"]
 			elif compatible.is_empty():
-				_target = _unavailable("没有兼容的预览场景；请登记支持此配置的样机，或检查步骤与预览范围。")
+				_target = _unavailable(GFEditorText.text("action_queue.no_compatible_preview_scene_is_available_register_a"))
 			else:
-				_target = _unavailable("有多个兼容的预览场景，请选择用途；选择会在本次编辑器会话中保留。")
+				_target = _unavailable(GFEditorText.text("action_queue.several_preview_scenes_are_compatible_select_a_use"))
 	_refreshing = false
 	if _navigation_target_identity(previous) != _navigation_target_identity(_target):
 		_navigation_serial += 1
@@ -640,7 +640,7 @@ func _build_choices(config: Resource, descriptors: Array[Dictionary]) -> Array[D
 	for kind: int in range(3):
 		var choice: Dictionary = _unavailable("")
 		choice["id"] = _NATIVE_IDS[kind]
-		choice["label"] = _NATIVE_LABELS[kind]
+		choice["label"] = GFEditorText.display(_NATIVE_LABELS[kind])
 		choice["kind"] = kind
 		choice["initial_values"] = GFTweenPreviewPlan.get_initial_values(kind)
 		_check_target(choice, config)
@@ -675,7 +675,7 @@ func _find_target(target_id: StringName) -> Dictionary:
 	for choice: Dictionary in _choices:
 		if choice["id"] == target_id:
 			return choice.duplicate(true)
-	return _unavailable("预览场景未注册。")
+	return _unavailable(GFEditorText.text("action_queue.the_preview_scene_has_not_been_registered"))
 
 
 ## 闭合不可用结果，避免控件把缺失选择解释为内置二维样机。
@@ -705,7 +705,7 @@ func _apply_overrides(target: Dictionary, overrides: Dictionary) -> void:
 	for key: Variant in overrides:
 		if not key is String or not values.has(key):
 			target["supported"] = false
-			target["reason"] = "预览初值包含当前场景未声明的根属性。"
+			target["reason"] = GFEditorText.text("action_queue.the_preview_defaults_include_root_properties_that_the")
 			return
 		values[key] = overrides[key]
 	target["initial_values"] = values
@@ -731,7 +731,7 @@ func _check_target(target: Dictionary, config: Resource) -> void:
 				values[key],
 				kind
 			).is_empty():
-				error = "预览初值的类型或数值范围无效：%s。" % property_name
+				error = GFEditorText.text("action_queue.a_preview_default_has_an_invalid_type_or") % property_name
 				break
 		if error.is_empty():
 			plan = GFTweenPreviewPlan.capture(config, kind)
@@ -749,7 +749,7 @@ func _check_target(target: Dictionary, config: Resource) -> void:
 		var adapter_id: StringName = target["adapter_id"]
 		var entry: Dictionary = _registry._get_entry(adapter_id)
 		if entry.is_empty():
-			error = "预览场景已注销。"
+			error = GFEditorText.text("action_queue.the_preview_scene_has_been_unregistered")
 		else:
 			var descriptor: Dictionary = entry["descriptor"]
 			var raw_records: Array = descriptor["properties"]

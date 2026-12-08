@@ -1,0 +1,14 @@
+{
+  "schema_version": 5,
+  "extension_id": "studio.star_map",
+  "editor_text_catalog_paths": ["editor/text.json"],
+  "editor_window_paths": ["editor/star_map.gd"],
+  "resource_action_records": [{
+    "source_id": "inspect_scene",
+    "title": "@gf:studio.star_map:validate",
+    "page_path": "editor/star_map.gd",
+    "action_id": "inspect",
+    "resource_types": ["PackedScene"],
+    "placements": ["filesystem", "scene_tabs"]
+  }]
+}

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFInputFormatter" path="addons/gf/standard/input/formatting/gf_input_formatter.gd" module="standard" extends="RefCounted" classDigest="daa608cc418c0742aa966262377c644748cb007c80a6d60509dcd9e371902f9a">
+<class name="GFInputFormatter" path="addons/gf/standard/input/formatting/gf_input_formatter.gd" module="standard" extends="RefCounted" classDigest="59bd7a21df2c2cfbbb39a27f25268d755afaa751cd50afa9be31f1b480bdb351">
 	<description>GFInputFormatter: 输入事件与绑定的轻量文本格式化工具。</description>
 	<tags>
 		<tag name="api">public</tag>
@@ -19,7 +19,7 @@
 				<tag name="param">input_event: 输入事件。</tag>
 				<tag name="param">options: 可选格式化参数。</tag>
 				<tag name="return">可显示文本。</tag>
-				<tag name="schema">options: Dictionary，可包含 unbound_text、formatter_registry 和 provider 特定格式化字段。</tag>
+				<tag name="schema">options: Dictionary，可包含 unbound_text、formatter_registry、仅格式化内置设备名称的 builtin_text_formatter(String) -&gt; String 和 provider 特定字段。</tag>
 				<tag name="since">8.0.0</tag>
 			</tags>
 		</member>
@@ -91,7 +91,7 @@
 				<tag name="param">binding: 输入绑定。</tag>
 				<tag name="param">options: 可选格式化参数。</tag>
 				<tag name="return">可显示文本。</tag>
-				<tag name="schema">options: Dictionary，可包含 unbound_text、formatter_registry 和 provider 特定格式化字段。</tag>
+				<tag name="schema">options: Dictionary，可包含 unbound_text、formatter_registry、仅格式化内置设备名称的 builtin_text_formatter(String) -&gt; String 和 provider 特定字段。</tag>
 				<tag name="since">8.0.0</tag>
 			</tags>
 		</member>
@@ -117,7 +117,7 @@
 				<tag name="param">remap_config: 可选重映射配置。</tag>
 				<tag name="param">options: 可选格式化参数。</tag>
 				<tag name="return">可显示文本。</tag>
-				<tag name="schema">options: Dictionary，可包含 unbound_text、formatter_registry 和 provider 特定格式化字段。</tag>
+				<tag name="schema">options: Dictionary，可包含 unbound_text、formatter_registry、仅格式化内置设备名称的 builtin_text_formatter(String) -&gt; String 和 provider 特定字段。</tag>
 				<tag name="since">8.0.0</tag>
 			</tags>
 		</member>

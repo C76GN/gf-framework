@@ -3,6 +3,7 @@ extends GutTest
 
 
 const _SESSION_SCRIPT = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_workbench_session.gd")
+const _DOCK_SCRIPT = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_workbench_dock.gd")
 var _paths: PackedStringArray = []
 
 
@@ -20,6 +21,11 @@ func test_preview_is_read_only_and_ids_are_explicit_and_namespace_scoped() -> vo
 		"quests": { "first": 101 },
 	}
 	var preview: Dictionary = empty.preview(assignments)
+	assert_eq(
+		GFVariantData.get_option_string(preview, "error"),
+		""
+	)
+	assert_false(preview.has("error_diagnostic"))
 	assert_true(
 		GFVariantData.get_option_bool(preview, "success"),
 		str(preview)
@@ -717,6 +723,74 @@ func test_restoration_commit_failure_and_declaration_mutation_roll_back_artifact
 			FileAccess.get_sha256(profile.stable_id_registry_path),
 			old_registry
 		)
+
+
+func test_changed_stable_id_reaches_the_workbench_in_both_languages() -> void:
+	var registry: GFConfigStableIDRegistry = GFConfigStableIDRegistry.create_empty().with_assignments(
+		{
+			"items": { "potion": 1 },
+		}
+	)
+	var preview: Dictionary = registry.preview(
+		{
+			"items": { "potion": 2 },
+		}
+	)
+	var profile: GFConfigPipelineProfile = _profile()
+	_write(
+		profile.stable_id_registry_path,
+		JSON.stringify(registry.to_record())
+	)
+	_write(
+		profile.sources[0].source_path,
+		"id,symbol,label\n2,potion,Potion\n"
+	)
+	var path: String = profile.output_path + ".profile.tres"
+	var _tracked: bool = _paths.append(path)
+	assert_eq(
+		ResourceSaver.save(profile, path),
+		OK
+	)
+	var session: _SESSION_SCRIPT = _SESSION_SCRIPT.new()
+	assert_true(session.load_profile(path))
+	var result: Dictionary = session.run_operation("build", {})
+	for report: Dictionary in [preview, result]:
+		assert_false(GFVariantData.get_option_bool(report, "success"))
+		assert_eq(
+			GFVariantData.get_option_string(report, "error"),
+			"不能改变已登记 ID：items/potion。"
+		)
+		var diagnostic: Dictionary = GFVariantData.get_option_dictionary(report, "error_diagnostic")
+		assert_eq(
+			GFVariantData.get_option_string(diagnostic, "id"),
+			"config_pipeline.a_registered_id_cannot_be_changed"
+		)
+		assert_eq(
+			GFVariantData.get_option_array(diagnostic, "arguments"),
+			["items", "potion"]
+		)
+	assert_false(preview.has("record"))
+	assert_true(GFVariantData.get_option_array(preview, "changes").is_empty())
+	assert_false(FileAccess.file_exists(profile.output_path))
+	var language: String = GFEditorText.get_language()
+	var dock: _DOCK_SCRIPT = _DOCK_SCRIPT.new()
+	for locale: String in ["en", "zh_CN"]:
+		GFEditorText.reload_catalogs(locale)
+		var expected: String = "A registered ID cannot be changed: items/potion." if locale == "en" else "不能改变已登记 ID：items/potion。"
+		assert_eq(
+			GFEditorText.report_field(
+				"config_pipeline",
+				preview,
+				"error"
+			),
+			expected
+		)
+		assert_eq(
+			dock._format_operation_report(result).get_slice("\n", 0),
+			expected
+		)
+	GFEditorText.reload_catalogs(language)
+	dock.free()
 
 
 func test_saved_profile_restoration_reaches_workbench_command_runner_and_manifest() -> void:

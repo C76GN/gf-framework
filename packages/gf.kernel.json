@@ -8,6 +8,8 @@
     "addons/gf/plugin.gd",
     "addons/gf/plugin.gd.uid",
     "addons/gf/gf_builtin_tool_contributions.json",
+    "addons/gf/editor_text_catalogs.json",
+    "addons/gf/editor_extension_text.json",
     "addons/gf/icon.png",
     "addons/gf/LICENSE.md",
     "addons/gf/README.md",

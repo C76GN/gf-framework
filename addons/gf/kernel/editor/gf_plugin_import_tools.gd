@@ -6,6 +6,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 直接读取内核诊断协议，支持工作区启动时生成报告。
+## [br]
+## @api private
+const _DIAGNOSTIC_MESSAGE_SCRIPT = preload("res://addons/gf/kernel/core/gf_diagnostic_message.gd")
+
 ## 扩展启用设置脚本。
 ## [br]
 ## @api framework_internal
@@ -19,7 +24,7 @@ const GFExtensionSettingsBase = preload("res://addons/gf/kernel/extension/gf_ext
 ## 最近一次安装中未能创建的贡献原因。
 ## [br]
 ## @api private
-var _setup_issues: Array[String] = []
+var _setup_issues: Array[Dictionary] = []
 
 ## 保存已交给 EditorPlugin 注册的导入插件实例，供 cleanup(plugin) 移除。
 ## [br]
@@ -36,8 +41,10 @@ var _import_plugins: Array[EditorImportPlugin] = []
 ## @layer kernel/editor
 ## [br]
 ## @return: 安装失败原因副本。
-func get_setup_issues() -> Array[String]:
-	return _setup_issues.duplicate()
+## [br]
+## @schema return: Array of GFDiagnosticMessage records.
+func get_setup_issues() -> Array[Dictionary]:
+	return _setup_issues.duplicate(true)
 
 
 ## 注册当前启用扩展声明的 EditorImportPlugin。
@@ -50,7 +57,7 @@ func get_setup_issues() -> Array[String]:
 func setup(plugin: EditorPlugin) -> void:
 	_setup_issues.clear()
 	if plugin == null:
-		_setup_issues.append("import:plugin_unavailable")
+		_setup_issues.append(_DIAGNOSTIC_MESSAGE_SCRIPT.create("editor.apply.import_plugin_unavailable", "import:plugin_unavailable"))
 		return
 
 	cleanup(plugin)
@@ -95,14 +102,26 @@ func _add_import_plugin(plugin: EditorPlugin, script_path: String) -> void:
 func _load_import_plugin(script_path: String) -> EditorImportPlugin:
 	var import_script: Script = _load_script(script_path)
 	if import_script == null or not import_script.can_instantiate():
-		_setup_issues.append("import:load_failed:%s" % script_path)
+		_setup_issues.append(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+				"editor.apply.import_load_failed",
+				"import:load_failed:%s",
+				[script_path]
+			)
+		)
 		push_error("[GFPluginImportTools][plugin_import_tools.plugin_load_failed] Could not load the import plugin script: %s." % script_path)
 		return null
 
 	var import_plugin: EditorImportPlugin = _instantiate_import_plugin(import_script)
 	if import_plugin == null:
 		push_error("[GFPluginImportTools][plugin_import_tools.plugin_instantiation_failed] Could not instantiate the import plugin: %s." % script_path)
-		_setup_issues.append("import:instantiation_failed:%s" % script_path)
+		_setup_issues.append(
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+				"editor.apply.import_instantiation_failed",
+				"import:instantiation_failed:%s",
+				[script_path]
+			)
+		)
 		return null
 
 	return import_plugin

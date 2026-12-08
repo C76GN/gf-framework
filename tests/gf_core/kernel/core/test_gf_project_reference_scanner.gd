@@ -1553,13 +1553,63 @@ func test_unloadable_text_resource_dependencies_fail_closed_with_issue() -> void
 	)
 
 
+func test_dependency_scan_accepts_commented_sections_and_literal_section_names() -> void:
+	var directory: String = "user://gf_reference_commented_sections"
+	var path: String = directory.path_join("settings.tres")
+	var scene_path: String = directory.path_join("menu.tscn")
+	var _created: Error = DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(directory))
+	var resource: Resource = Resource.new()
+	resource.resource_name = 'literal [ext_resource; ignored bracket ]'
+	assert_eq(
+		ResourceSaver.save(resource, path),
+		OK
+	)
+	var saved: String = FileAccess.get_file_as_string(path)
+	_write_text_file(
+		path,
+		saved.replace("[resource]", "[resource ; quoted marker in a comment\n] ; section end")
+	)
+	_write_text_file(scene_path, '[gd_scene format=3] ; header\n[node name="Menu;root" type="Node"] ; body\n')
+	var reopened: Resource = ResourceLoader.load(
+		path,
+		"",
+		ResourceLoader.CACHE_MODE_IGNORE_DEEP
+	)
+	assert_not_null(reopened)
+	assert_eq(reopened.resource_name, resource.resource_name)
+	assert_true(
+		ResourceLoader.load(
+			scene_path,
+			"",
+			ResourceLoader.CACHE_MODE_IGNORE_DEEP
+		) is PackedScene
+	)
+	var report: Dictionary = GFProjectReferenceScanner.scan_references(
+		[
+			{ "id": "valid.target", "root_path": "res://addons/author/target" },
+		],
+		{
+			"scan_roots": [directory],
+			"ignored_roots": [],
+			"use_resource_dependencies": true,
+		}
+	)
+	assert_false(_option_bool(report, "partial_scan"))
+	assert_true(_option_bool(report, "ok"))
+	_remove_path_if_exists(path)
+	_remove_path_if_exists(scene_path)
+	_remove_path_if_exists(directory)
+
+
 func test_corrupted_resources_with_valid_headers_fail_closed() -> void:
 	var directory: String = "user://gf_project_reference_scanner_corrupted_resources"
 	var scene_path: String = directory.path_join("broken_body.tscn")
+	var unterminated_path: String = directory.path_join("unterminated_string.tscn")
 	var resource_path: String = directory.path_join("broken_body.tres")
 	var binary_path: String = directory.path_join("broken_body.res")
 	var _make_dir_result: Variant = DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(directory))
 	_write_text_file(scene_path, "[gd_scene format=3]\n\n[node name=\"Broken\" type=\"Node\"\n")
+	_write_text_file(unterminated_path, '[gd_scene format=3]\n[node name="Root" type="Node"]\n"unterminated\n[ext_resource')
 	_write_text_file(resource_path, "[gd_resource type=\"Resource\" format=3]\n\n[resource\n")
 	_write_text_file(binary_path, "RSRCcorrupted")
 
@@ -1579,6 +1629,7 @@ func test_corrupted_resources_with_valid_headers_fail_closed() -> void:
 	)
 
 	_remove_path_if_exists(scene_path)
+	_remove_path_if_exists(unterminated_path)
 	_remove_path_if_exists(resource_path)
 	_remove_path_if_exists(binary_path)
 	_remove_path_if_exists(directory)
@@ -1595,6 +1646,11 @@ func test_corrupted_resources_with_valid_headers_fail_closed() -> void:
 		_has_issue_code(report, "resource_dependencies_unavailable"),
 		"正文解析失败应提供稳定的 resource_dependencies_unavailable issue。"
 	)
+	var unreadable_paths: Array[String] = []
+	for issue: Dictionary in report["issues"]:
+		if issue["code"] == "resource_dependencies_unavailable":
+			unreadable_paths.append(str(issue["path"]))
+	assert_has(unreadable_paths, unterminated_path)
 
 
 func test_dependency_scan_does_not_instantiate_custom_resource_scripts() -> void:

@@ -91,10 +91,13 @@ var preview: String = ""
 ## @api public
 var subject: String = ""
 
-## 面向开发者或工具 UI 的简短说明。
+## 面向开发者或工具 UI 的简短说明。写入原文时清除前一条消息的词条绑定。
 ## [br]
 ## @api public
-var message: String = ""
+var message: String = "":
+	set(value):
+		message = value
+		var _removed: bool = extra_fields.erase("message_diagnostic")
 
 ## 可选元数据。框架不解释该字段。
 ## [br]

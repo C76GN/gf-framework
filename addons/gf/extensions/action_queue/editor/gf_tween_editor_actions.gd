@@ -43,8 +43,8 @@ func get_menu_entries() -> Array[Dictionary]:
 	return [
 		{
 			"id": &"create_tween_config",
-			"label": "创建 Tween 配置…",
-			"section": "创建",
+			"label": "@gf:action_queue.create_tween_configuration",
+			"section": "@gf:action_queue.create",
 		},
 	]
 
@@ -60,16 +60,19 @@ func handle_menu_action(action_id: StringName) -> void:
 	if not is_instance_valid(_dialog):
 		_dialog = EditorFileDialog.new()
 		_dialog.name = "GFTweenCreateDialog"
-		_dialog.title = "创建 Tween 配置（不覆盖已有文件）"
+		_dialog.title = GFEditorText.text("action_queue.create_tween_configuration_new_file")
 		_dialog.file_mode = EditorFileDialog.FILE_MODE_SAVE_FILE
 		_dialog.access = EditorFileDialog.ACCESS_RESOURCES
-		_dialog.add_filter("*.tres", "Tween 配置")
+		_dialog.add_filter(
+			"*.tres",
+			GFEditorText.text("action_queue.tween_configuration")
+		)
 		_dialog.current_file = "new_tween.tres"
 		_kind_picker = OptionButton.new()
 		for label: String in [
-			"2D 移动偏移",
-			"UI 移动偏移",
-			"3D 移动偏移",
+			GFEditorText.text("action_queue.2d_movement_offset"),
+			GFEditorText.text("action_queue.ui_movement_offset"),
+			GFEditorText.text("action_queue.3d_movement_offset"),
 		]:
 			_kind_picker.add_item(label)
 		_dialog.get_vbox().add_child(_kind_picker)
@@ -78,7 +81,7 @@ func handle_menu_action(action_id: StringName) -> void:
 		_dialog.get_vbox().add_child(_error_label)
 		var _connected: int = _dialog.file_selected.connect(_on_file_selected)
 		EditorInterface.get_base_control().add_child(_dialog)
-	_error_label.text = "新建后沿用所选样机，在 Inspector 调整步骤、定位时间条并保存。"
+	_error_label.text = GFEditorText.text("action_queue.the_new_configuration_uses_the_selected_preview_target")
 	_dialog.popup_centered_ratio(0.6)
 
 
@@ -160,7 +163,7 @@ func _on_file_selected(path: String) -> void:
 		or path.get_extension().to_lower() != "tres"
 		or FileAccess.file_exists(path)
 	):
-		_error_label.text = "请选择尚不存在的项目内 .tres 文件；已有文件未改动。"
+		_error_label.text = GFEditorText.text("action_queue.choose_a_new_tres_path_inside_the_project")
 		_dialog.popup_centered_ratio(0.6)
 		return
 	var config: GFTweenActionConfig = GFTweenActionConfig.new()
@@ -171,7 +174,7 @@ func _on_file_selected(path: String) -> void:
 		ResourceSaver.FLAG_CHANGE_PATH
 	)
 	if error != OK:
-		_error_label.text = "保存失败：%s" % error_string(error)
+		_error_label.text = GFEditorText.text("action_queue.save_failed") % error_string(error)
 		_dialog.popup_centered_ratio(0.6)
 		return
 	config.take_over_path(path)

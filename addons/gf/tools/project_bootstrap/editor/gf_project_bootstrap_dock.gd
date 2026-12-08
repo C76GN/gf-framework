@@ -111,17 +111,18 @@ var _context: GFEditorToolContext = null
 ## [br]
 ## @api private
 func _ready() -> void:
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_WORKSPACE_UI.apply_page_root(self)
-	add_child(_WORKSPACE_UI.make_summary_label("建立项目启动入口，或为现有项目准备接入内容。下方摘要只读检查，点击初始化后才写入。"))
+	add_child(_WORKSPACE_UI.make_summary_label(GFEditorText.text("project_bootstrap.set_up_a_startup_entry_point_or_prepare")))
 	_mode = OptionButton.new()
 	_mode.name = "InitializationMode"
-	_mode.add_item("初始化新项目")
-	_mode.add_item("接入现有项目")
+	_mode.add_item(GFEditorText.text("project_bootstrap.set_up_a_new_project"))
+	_mode.add_item(GFEditorText.text("project_bootstrap.connect_an_existing_project"))
 	add_child(_mode)
 	var _mode_connected: int = _mode.item_selected.connect(_on_mode_selected)
 	_mode_hint = _WORKSPACE_UI.make_summary_label()
 	add_child(_mode_hint)
-	add_child(_WORKSPACE_UI.make_summary_label("输出目录"))
+	add_child(_WORKSPACE_UI.make_summary_label(GFEditorText.text("project_bootstrap.output_directory")))
 	_directory = LineEdit.new()
 	_directory.name = "OutputDirectory"
 	_directory.text = "res://app"
@@ -130,41 +131,41 @@ func _ready() -> void:
 	var advanced: VBoxContainer = VBoxContainer.new()
 	advanced.name = "InitializationOptions"
 	var advanced_toggle: CheckButton = _WORKSPACE_UI.make_details_toggle(advanced)
-	advanced_toggle.text = "高级选项"
-	advanced_toggle.tooltip_text = "选择项目装配入口和说明文件；收起后保留选择。"
+	advanced_toggle.text = GFEditorText.text("project_bootstrap.advanced_options")
+	advanced_toggle.tooltip_text = GFEditorText.text("project_bootstrap.choose_the_project_installer_and_instructions_file_your")
 	add_child(advanced_toggle)
 	add_child(advanced)
 	_create_installer = CheckBox.new()
 	_create_installer.name = "CreateInstaller"
-	_create_installer.text = "创建并登记空的项目 Installer"
+	_create_installer.text = GFEditorText.text("project_bootstrap.create_and_register_an_empty_project_installer")
 	_create_installer.button_pressed = true
 	advanced.add_child(_create_installer)
 	var _installer_connected: int = _create_installer.toggled.connect(_on_option_toggled)
 	_include_readme = CheckBox.new()
 	_include_readme.name = "IncludeReadme"
-	_include_readme.text = "附带项目初始化说明 README.md"
+	_include_readme.text = GFEditorText.text("project_bootstrap.include_project_setup_instructions_in_readme_md")
 	advanced.add_child(_include_readme)
 	var _readme_connected: int = _include_readme.toggled.connect(_on_option_toggled)
 	var toolbar: HBoxContainer = _WORKSPACE_UI.make_toolbar()
 	add_child(toolbar)
 	_preview = _WORKSPACE_UI.make_button(
-		"刷新变更摘要",
-		"重新检查文件和项目设置，不写入项目。",
+		GFEditorText.text("project_bootstrap.refresh_change_summary"),
+		GFEditorText.text("project_bootstrap.check_files_and_project_settings_again_without_writing"),
 		_on_preview_pressed
 	)
 	_preview.name = "RefreshPlan"
 	toolbar.add_child(_preview)
 	_create = _WORKSPACE_UI.make_button(
-		"初始化项目",
-		"按摘要新建文件，并保存当前项目设置。",
+		GFEditorText.text("project_bootstrap.initialize_project"),
+		GFEditorText.text("project_bootstrap.create_the_files_listed_in_the_summary_and"),
 		_on_create_pressed
 	)
 	_create.name = "InitializeProject"
 	_create.disabled = true
 	toolbar.add_child(_create)
 	_copy_snippet = _WORKSPACE_UI.make_button(
-		"复制接入片段",
-		"复制当前接入方式的初始化代码，由项目决定放入哪个入口。",
+		GFEditorText.text("project_bootstrap.copy_integration_snippet"),
+		GFEditorText.text("project_bootstrap.copy_initialization_code_for_the_selected_setup_add"),
 		_on_copy_snippet_pressed
 	)
 	_copy_snippet.name = "CopyIntegrationSnippet"
@@ -172,22 +173,22 @@ func _ready() -> void:
 	var result_toolbar: HBoxContainer = _WORKSPACE_UI.make_toolbar()
 	add_child(result_toolbar)
 	_open_scene = _WORKSPACE_UI.make_button(
-		"打开 Boot",
-		"打开生成的启动场景；按 F6 验证初始化并进入 Main。",
+		GFEditorText.text("project_bootstrap.open_boot"),
+		GFEditorText.text("project_bootstrap.open_the_generated_startup_scene_press_f6_to"),
 		_on_open_scene_pressed
 	)
 	_open_scene.name = "OpenBoot"
 	result_toolbar.add_child(_open_scene)
 	_open_main = _WORKSPACE_UI.make_button(
-		"打开 Main",
-		"打开生成的空主场景或现有项目主场景。",
+		GFEditorText.text("project_bootstrap.open_main"),
+		GFEditorText.text("project_bootstrap.open_the_generated_empty_main_scene_or_the"),
 		_on_open_main_pressed
 	)
 	_open_main.name = "OpenMain"
 	result_toolbar.add_child(_open_main)
 	_open_installer = _WORKSPACE_UI.make_button(
-		"打开 Installer",
-		"打开本次创建的空项目装配脚本。",
+		GFEditorText.text("project_bootstrap.open_installer"),
+		GFEditorText.text("project_bootstrap.open_the_empty_project_installer_script_created_during"),
 		_on_open_installer_pressed
 	)
 	_open_installer.name = "OpenInstaller"
@@ -242,19 +243,19 @@ func run_workspace_task(action_id: String) -> Dictionary:
 		return {
 			"ok": false,
 			"status": "unknown_action",
-			"message": "无法识别项目初始化任务。",
+			"message": GFEditorText.text("project_bootstrap.unrecognized_project_setup_task"),
 		}
 	if not _is_context_active():
 		return {
 			"ok": false,
 			"status": "not_ready",
-			"message": "项目初始化页面当前不可用。",
+			"message": GFEditorText.text("project_bootstrap.the_project_setup_page_is_currently_unavailable"),
 		}
 	_directory.grab_focus()
 	return {
 		"ok": true,
 		"status": "wizard_opened",
-		"message": "已打开项目初始化；确认变更摘要后再执行。",
+		"message": GFEditorText.text("project_bootstrap.project_setup_opened_review_the_proposed_changes_before"),
 	}
 
 
@@ -300,7 +301,7 @@ func _queue_preview() -> void:
 		or _last_report.get("recovery_required") == true
 	):
 		return
-	_details.text = "正在更新变更摘要…"
+	_details.text = GFEditorText.text("project_bootstrap.updating_change_summary")
 	_refresh_plan.call_deferred(_generation)
 
 
@@ -341,7 +342,7 @@ func _get_options() -> Dictionary:
 ## [br]
 ## @api private
 func _update_mode_hint() -> void:
-	_mode_hint.text = ("保留已有主场景和 Installer。只新建所选文件，并提供可复制的初始化片段。" if _mode.selected == 1 else "创建 Boot 和空 Main，设置 Boot 为主场景；已有主场景或 Installer 时请选择接入现有项目。")
+	_mode_hint.text = (GFEditorText.text("project_bootstrap.keep_the_existing_main_scene_and_installers_create") if _mode.selected == 1 else GFEditorText.text("project_bootstrap.create_boot_and_an_empty_main_then_set"))
 
 
 ## 统一应用提交占用、上下文撤销与待恢复状态；纯说明计划始终禁用创建，但可保留适用的导航动作。
@@ -364,7 +365,7 @@ func _set_busy(active: bool) -> void:
 		or _plan.get("ok") != true
 		or _plan.get("guidance_only") == true
 	)
-	_create.tooltip_text = ("按摘要新建文件，并保存当前项目设置。" if _has_settings_changes(_plan) else "按摘要新建文件，不保存项目设置。")
+	_create.tooltip_text = (GFEditorText.text("project_bootstrap.create_the_files_listed_in_the_summary_and") if _has_settings_changes(_plan) else GFEditorText.text("project_bootstrap.create_the_files_listed_in_the_summary_without"))
 	_update_result_actions()
 
 
@@ -443,7 +444,7 @@ func _open_scene_path(path: String) -> void:
 	if path.is_empty():
 		return
 	if not ResourceLoader.exists(path, "PackedScene"):
-		_details.text += "\n无法定位场景：" + path + "。请确认资源存在并刷新变更摘要。"
+		_details.text += GFEditorText.text("project_bootstrap.ncould_not_locate_scene") + path + GFEditorText.text("project_bootstrap.check_that_the_resource_exists_then_refresh_the")
 		return
 	EditorInterface.open_scene_from_path(path)
 
@@ -453,28 +454,39 @@ func _open_scene_path(path: String) -> void:
 ## @api private
 func _show_plan(plan: Dictionary) -> void:
 	var lines: PackedStringArray = PackedStringArray()
-	var _title_added: bool = lines.append("变更摘要" if plan.get("ok") == true else "暂不能初始化")
-	for issue: String in plan["issues"]:
+	var _title_added: bool = lines.append(GFEditorText.text("project_bootstrap.change_summary") if plan.get("ok") == true else GFEditorText.text("project_bootstrap.cannot_initialize_yet"))
+	for issue: String in GFEditorText.report_list(
+		"project_bootstrap",
+		plan,
+		"issues"
+	):
 		var _issue_added: bool = lines.append("• " + issue)
 	for path: String in plan["paths"]:
-		var _path_added: bool = lines.append("新建：" + path)
+		var _path_added: bool = lines.append(GFEditorText.text("project_bootstrap.create") + path)
 	var installer_path: String = _read_string(plan, "installer_path")
 	if not installer_path.is_empty():
-		var _installer_added: bool = lines.append("追加 Installer：" + installer_path + "（保留现有顺序）")
+		var _installer_added: bool = lines.append(GFEditorText.text("project_bootstrap.append_installer") + installer_path + GFEditorText.text("project_bootstrap.keep_existing_order"))
 	else:
-		var _installers_preserved: bool = lines.append("保留现有 Installer 设置。")
+		var _installers_preserved: bool = lines.append(GFEditorText.text("project_bootstrap.keep_existing_installer_settings"))
 	if _read_string(plan, "mode") == "new_project":
-		var _main_added: bool = lines.append("设置主场景：" + _read_string(plan, "scene_path"))
+		var _main_added: bool = lines.append(GFEditorText.text("project_bootstrap.set_main_scene") + _read_string(plan, "scene_path"))
 	else:
-		var _main_preserved: bool = lines.append("保留当前主场景：" + str(ProjectSettings.get_setting("application/run/main_scene", "（未设置）")))
+		var _main_preserved: bool = lines.append(
+			GFEditorText.text("project_bootstrap.keep_current_main_scene") + str(
+				ProjectSettings.get_setting(
+					"application/run/main_scene",
+					GFEditorText.text("project_bootstrap.unset")
+				)
+			)
+		)
 		var snippet: String = _read_string(plan, "integration_snippet")
 		if not snippet.is_empty():
-			var _snippet_added: bool = lines.append("\n接入片段（复制后加入项目自己的启动入口）：\n" + snippet)
+			var _snippet_added: bool = lines.append(GFEditorText.text("project_bootstrap.nintegration_snippet_copy_it_into_your_project_s") + snippet)
 	if plan.get("guidance_only") == true:
-		var _guidance_added: bool = lines.append("\n当前仅提供接入说明，不创建文件、不保存设置；可复制片段或打开现有主场景。")
+		var _guidance_added: bool = lines.append(GFEditorText.text("project_bootstrap.integration.instructions_only"))
 	else:
-		var settings_note: String = ("本次有设置变更，初始化会保存当前项目设置。" if _has_settings_changes(plan) else "本次仅创建文件，不保存项目设置。")
-		var _note_added: bool = lines.append("\n生成文件属于项目。" + settings_note + "不提供编辑器撤销，不覆盖已有文件。")
+		var settings_note: String = (GFEditorText.text("project_bootstrap.initialization_will_change_settings_and_save_the_current") if _has_settings_changes(plan) else GFEditorText.text("project_bootstrap.this_setup_creates_files_without_saving_project_settings"))
+		var _note_added: bool = lines.append(GFEditorText.text("project_bootstrap.ngenerated_files_belong_to_the_project") + settings_note + GFEditorText.text("project_bootstrap.existing_files_are_preserved_editor_undo_is_unavailable"))
 	_details.text = "\n".join(lines)
 
 
@@ -484,20 +496,24 @@ func _show_plan(plan: Dictionary) -> void:
 func _show_report(report: Dictionary) -> void:
 	var lines: PackedStringArray = PackedStringArray()
 	var status: String = report["status"]
-	var success_message: String = ("项目入口已创建。打开 Boot 后按 F6，初始化成功后会进入空 Main。" if _read_string(report, "mode") == "new_project" else "接入文件已创建。复制初始化片段，按项目需要接入已有启动入口。")
-	var _status_added: bool = lines.append(success_message if report.get("ok") == true else "初始化未完成：" + status)
-	for issue: String in report["issues"]:
+	var success_message: String = (GFEditorText.text("project_bootstrap.project_entry_point_created_open_boot_and_press") if _read_string(report, "mode") == "new_project" else GFEditorText.text("project_bootstrap.integration.files_created"))
+	var _status_added: bool = lines.append(success_message if report.get("ok") == true else GFEditorText.text("project_bootstrap.initialization_incomplete") + status)
+	for issue: String in GFEditorText.report_list(
+		"project_bootstrap",
+		report,
+		"issues"
+	):
 		var _issue_added: bool = lines.append("• " + issue)
 	if report.get("rolled_back") == true:
-		var _rollback_added: bool = lines.append("本次文件已回滚；可能保留空目录。项目设置未保存。")
+		var _rollback_added: bool = lines.append(GFEditorText.text("project_bootstrap.files_from_this_run_were_rolled_back_empty"))
 	if report.get("files_created") == true:
 		for path: String in report["paths"]:
 			var _path_added: bool = lines.append(path)
 	if report.get("recovery_required") == true:
-		var _recovery_added: bool = lines.append("需要检查并恢复：请保留上述文件和项目设置，不要直接重试创建。")
+		var _recovery_added: bool = lines.append(GFEditorText.text("project_bootstrap.review_and_recovery_required_preserve_the_files_and"))
 	var snippet: String = _integration_snippet()
 	if not snippet.is_empty():
-		var _snippet_added: bool = lines.append("\n接入片段：\n" + snippet)
+		var _snippet_added: bool = lines.append(GFEditorText.text("project_bootstrap.nintegration_snippet_n") + snippet)
 	_details.text = "\n".join(lines)
 
 
@@ -625,7 +641,7 @@ func _on_open_installer_pressed() -> void:
 	):
 		var path: String = _read_string(_last_report, "installer_path")
 		if path.is_empty() or not ResourceLoader.exists(path, "Script"):
-			_details.text += "\n无法定位 Installer，请确认生成的脚本仍存在。"
+			_details.text += GFEditorText.text("project_bootstrap.ncould_not_locate_the_installer_check_that_its")
 			return
 		var resource: Resource = ResourceLoader.load(path, "Script")
 		if resource is Script:

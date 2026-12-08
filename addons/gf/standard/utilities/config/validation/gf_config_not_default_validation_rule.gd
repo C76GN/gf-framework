@@ -93,7 +93,7 @@ func _validate_value(
 				compared_default
 			),
 			"default_value_not_allowed",
-			"值不能等于默认值。"
+			GFDiagnosticMessage.create("config_pipeline.the_value_must_differ_from_the_default", "值不能等于默认值。")
 		)
 
 

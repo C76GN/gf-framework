@@ -112,7 +112,7 @@ func preview(assignments: Dictionary, options: Dictionary = {}) -> Dictionary:
 
 - `assignments`: Dictionary[String,Dictionary[String,int]]，table到symbol到显式正整数ID；ID范围1至2147483647，每表唯一；名称与数量预算同from_record。局部范围中的整表退役必须显式提供该表的空字典。
 - `options`: 封闭 Dictionary，可含 scope_tables:Array[String] 和 restorations:Dictionary[String,Dictionary[String,String]]。scope_tables为空时对账整簿；非空时最多4096个唯一精确表名，必须与assignments的表集合相同，范围外历史表保持不变。restorations以table/symbol到原ID的规范十进制String声明恢复，必须匹配历史记录及本次assignments中的int ID；已经active的同一声明幂等无变化。拒绝未知字段、其他身份、改号和非规范文本。
-- `return`: 封闭 Dictionary，success:bool、changes:Array[Dictionary]、error:String。变化仅含 table:String、symbol:String、id:int、kind:String（register/retire/restore），按table和symbol排序；预览不会修改原登记簿。
+- `return`: 封闭 Dictionary，success:bool、changes:Array[Dictionary]、error:String。错误带有词条时附加 error_diagnostic:Dictionary（GFDiagnosticMessage 记录），error 保留日志原文。变化仅含 table:String、symbol:String、id:int、kind:String（register/retire/restore），按 table 和 symbol 排序。预览不会修改原登记簿。
 
 <a id="member-gfconfigstableidregistry-methods-with_assignments"></a>
 

@@ -40,7 +40,11 @@ table.load_resources(resources)
 
 缺少有效 `undo_manager` 时可以查看和暂存输入，应用按钮保持禁用；原有 `commit_cell_value()` 等直接提交 API 的行为不变。通过编辑器工作区创建的面板可接收工作区传递的同一上下文，独立使用者显式调用 `set_editor_context()`。
 
-属性显示为一致或混合值，每个标量或向量分量旁都有“修改”勾选框。改变输入会自动勾选；也可以手动勾选，将显示的首个目标值明确应用到全部选择。未勾选的分量不会进入命令。例如两个资源分别为 `(1, 10)` 和 `(2, 20)`，只修改 `x = 8` 后得到 `(8, 10)` 和 `(8, 20)`。暂存期间其他代码修改未编辑的 `y` 时，应用也会保留其当前值。
+普通标量和向量分量显示为一致或混合值。改变输入会自动勾选“修改”，也可以手动勾选，将显示的首个目标值应用到全部选择。例如两个资源分别为 `(1, 10)` 和 `(2, 20)`，只修改 `x = 8` 后得到 `(8, 10)` 和 `(8, 20)`。暂存期间其他代码修改未编辑的 `y` 时，应用也会保留其当前值。
+
+整数和字符串枚举提供下拉选项。选中的资源取值不同时，下拉框显示“多个值”。选定具体项后，点击“应用”即可统一该属性。例如选中两个调试配方的 `redaction_profile`，选择 `support` 会为两者写入字符串 `"support"`。已有资源中退出声明的旧值会显示为当前值，查看、刷新及取消时均可保留。
+
+普通 `@export_flags` 的菜单按名称显示标志。部分目标已设置某项，或组合项只包含部分已设置的位时，该项标为“部分选中”。点一次可全部勾选，再点一次可全部清除。应用时，每个目标都保留其余位的当前值，包括声明之外的位。例如空间画布的两份修饰键绑定原值为 `17` 和 `34`，共同勾选 `Alt`（值为 `4`）后得到 `21` 和 `38`。一次撤销即可恢复各自的原值。枚举或位标志已全部符合草稿时，应用返回 `unchanged`，不增加撤销历史。
 
 “应用”调用 `apply_selected_property()`，把全部已勾选分量交给一条 `GFEditorPropertyBatchCommand`，由上下文管理器形成一次 Undo/Redo。只有事务成功并实际改变资源时，才发出 `Resource.changed`、`cell_value_committed` 并刷新表格；自动保存继续遵循上述可选、非磁盘事务规则。撤销和重做同样通知与保存，历史命令保活资源，弱引用面板；关闭面板后仍能重放资源修改。
 
@@ -68,7 +72,7 @@ table.load_resources(resources)
 
 ## 值字段控件
 
-`GFEditorValueField` 是表格和自定义 Inspector 可复用的单值输入控件。默认会按 Godot property info 创建 bool、int、float、enum、Vector2/3/4、Color、String、StringName、NodePath、Array 和 Dictionary 输入；Array / Dictionary 仍使用 JSON 文本输入，并在解析失败时保留旧值。
+`GFEditorValueField` 是表格和自定义 Inspector 可复用的单值输入控件。默认会按 Godot property info 创建 bool、int、float、枚举、整数位标志、Vector2/3/4、Color、String、StringName、NodePath、Array 和 Dictionary 输入。枚举项按声明类型返回，例如字符串选项 `"01"` 会保留前导零。位标志使用整数掩码，支持显式赋值和组合项。Array 和 Dictionary 使用 JSON 文本输入，解析失败时保留旧值。
 
 数值字段没有 `PROPERTY_HINT_RANGE` 时允许负值和大于默认控件上限的值；声明范围时继续使用属性提示中的上下限和步长。带 `PROPERTY_HINT_MULTILINE_TEXT` 的 String 使用多行文本框，保留空白行与首尾换行，支持同样的值同步、只读和防抖信号。这些行为也适用于多选属性编辑中的标量与向量分量输入。
 

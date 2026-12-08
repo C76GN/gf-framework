@@ -65,7 +65,7 @@ var prompt := GFInputFormatter.action_as_rich_text(&"jump", {
 
 `GFInputConflictAnalyzer` 可在保存重绑定前检查同一上下文或跨上下文的有效输入冲突，也可以通过 `build_rebind_report()` 一次性获取有效绑定条目和冲突列表。它只读取资源和重映射配置，不接管运行时输入逻辑。`GFInputContextDiagnostics` 在冲突报告之上补充输入上下文结构诊断，例如空上下文标识、空映射、缺失动作、重复 `action_id`、空绑定、无效死区、空修饰器/触发器槽位，以及 `InputEventAction` 是否缺少 ProjectSettings/Input Map action；`activation_threshold` 与 binding `deadzone` 的 `NaN` / Infinity 也会作为无效数值报告。
 
-编辑器中的 `GFInputMappingDock` 渲染 `GF Workspace > Input` 页面，并复用该诊断工具输出标准校验报告字段。默认只诊断 `GFInputContext` 的资源绑定；项目编辑器工具需要检查玩家或 profile 的有效重绑定时，可调用 `set_remap_config()` 注入 `GFInputRemapConfig`。预算预扫、正式冲突报告、动作行、绑定行和详情会共同使用该配置；`remap_configured` 说明本次报告是否包含覆盖。通过 `GFInputRemapConfig.set_binding()`、`unbind()`、`clear_binding()`、`set_custom_data()` 或成功的 `apply_dict()` 修改当前配置后，Dock 会观察 `Resource.changed`，并把同帧重复变化合并为一次刷新；显式 `refresh()` 仍同步执行。
+编辑器中的 `GFInputMappingDock` 渲染 **项目 → 工具 → GF → 资源工具 → GF 输入映射** 窗口，并复用该诊断工具输出标准校验报告字段。默认只诊断 `GFInputContext` 的资源绑定；项目编辑器工具需要检查玩家或 profile 的有效重绑定时，可调用 `set_remap_config()` 注入 `GFInputRemapConfig`。预算预扫、正式冲突报告、动作行、绑定行和详情会共同使用该配置；`remap_configured` 说明本次报告是否包含覆盖。通过 `GFInputRemapConfig.set_binding()`、`unbind()`、`clear_binding()`、`set_custom_data()` 或成功的 `apply_dict()` 修改当前配置后，Dock 会观察 `Resource.changed`，并把同帧重复变化合并为一次刷新；显式 `refresh()` 仍同步执行。
 
 路径加载只接受 `res://` / `user://` 下可在实例化前检查主类型的 `.tres`，并在缓存身份比较前折叠斜杠、`.` 与 `..` 别名。加载失败会保留并继续显示上次已提交上下文；复制内容同时包含当前失败和 `last_successful_report`，不会把不可见旧报告冒充为本次成功结果。页面仍然只读，不保存项目按键配置，也不规定输入设置界面布局。
 

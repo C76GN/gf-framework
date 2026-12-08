@@ -7033,22 +7033,31 @@ def _maintenance_self_test_body() -> dict[str, Any]:
 		),
 		"Legacy tool contribution schema versions must fail closed instead of entering a compatibility path.",
 	)
-	compatible_tool_contribution_record = dict(valid_tool_contribution_record)
-	compatible_tool_contribution_record["data"] = {
-		"schema_version": 2,
-		"extension_id": "gf.fixture",
+	for version in (2, 3, 4):
+		retired = {**valid_tool_contribution_record, "data": {"schema_version": version, "extension_id": "gf.fixture"}}
+		record_result(
+			f"dependency_boundary_rejects_retired_tool_contribution_v{version}",
+			issue_exists(audit_bundled_tool_contributions([retired]), "unsupported_tool_contribution_schema_version"),
+			"Every extension tool contribution uses the current schema, including a declaration with no paths.",
+		)
+	catalog_record = {
+		**valid_tool_contribution_record,
+		"root_path": "tests/gf_core/kernel/editor/fixtures/star_map_tool",
+		"extension_id": "studio.star_map",
+		"data": {"extension_id": "studio.star_map", "schema_version": GF_TOOL_CONTRIBUTION_SCHEMA_VERSION, "editor_text_catalog_paths": ["editor/text.json"]},
 	}
 	record_result(
-		"dependency_boundary_preserves_tool_contribution_v2",
-		not audit_bundled_tool_contributions([compatible_tool_contribution_record]),
-		"Schema 2 remains supported when workspace fields are absent.",
+		"tool_catalog_accepts_owned_json",
+		not audit_bundled_tool_contributions([catalog_record]),
+		"The current tool contribution schema accepts the external star map catalog.",
 	)
-	compatible_tool_contribution_record["data"]["task_records"] = []
-	record_result(
-		"dependency_boundary_keeps_tool_contribution_v2_closed",
-		issue_exists(audit_bundled_tool_contributions([compatible_tool_contribution_record]), "unsupported_tool_contribution_field"),
-		"Workspace fields require schema 3 even when empty.",
-	)
+	for case, change, expected_issue in (
+		("outside_root", {"editor_text_catalog_paths": ["../editor_text_override.json"]}, "tool_contribution_path_escape"),
+		("wrong_type", {"editor_text_catalog_paths": ["editor/page.gd"]}, "invalid_editor_text_catalog_path"),
+	):
+		candidate = {**catalog_record, "data": {**catalog_record["data"], **change}}
+		issues = audit_bundled_tool_contributions([candidate])
+		record_result(f"tool_catalog_rejects_{case}", issue_exists(issues, expected_issue), f"Expected {expected_issue} for {case}.")
 	float_tool_contribution_record = dict(valid_tool_contribution_record)
 	float_tool_contribution_record["data"] = {
 		"schema_version": float(GF_TOOL_CONTRIBUTION_SCHEMA_VERSION),
@@ -8911,6 +8920,7 @@ def _maintenance_self_test_body() -> dict[str, Any]:
 			"paths": [
 				"addons/gf/plugin.gd",
 				"addons/gf/gf_builtin_tool_contributions.json",
+				"addons/gf/editor_text_catalogs.json",
 				"addons/gf/kernel/**",
 			],
 			"issues": [],
@@ -8978,6 +8988,22 @@ def _maintenance_self_test_body() -> dict[str, Any]:
 		"package_source_boundary_allows_root_composed_optional_tool_catalog",
 		len(package_source_optional_issues) == 0,
 		f"narrow optional discovery references should pass: {package_source_optional_issues}",
+	)
+	text_index = "addons/gf/editor_text_catalogs.json"
+	text_target = "addons/gf/tools/project_layout/editor/editor_text.json"
+	script_target = "addons/gf/tools/project_layout/editor/panel.gd"
+	text_index_issues = audit_package_source_references(
+		package_source_optional_records, [text_index, "addons/gf/plugin.gd"], package_source_class_roots,
+		{
+			text_index: json.dumps([f"res://{text_target}", f"res://{script_target}"]),
+			"addons/gf/plugin.gd": f'const PATH = "res://{text_target}"',
+		},
+	)
+	record_result(
+		"package_source_boundary_limits_editor_text_index_to_optional_data",
+		{(issue["path"], issue.get("target")) for issue in text_index_issues}
+		== {(text_index, script_target), ("addons/gf/plugin.gd", text_target)},
+		f"only existing package-owned editor text in the root data index is optional: {text_index_issues}",
 	)
 	package_source_scene_group_direct_issues = audit_package_source_references(
 		package_source_optional_records,

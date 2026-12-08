@@ -233,6 +233,78 @@ func test_make_report_returns_json_safe_metadata_boundary() -> void:
 	)
 
 
+func test_error_diagnostic_copies_are_independent_and_follow_the_raw_field() -> void:
+	var nested: Dictionary = GFDiagnosticMessage.create(
+		"project.detail",
+		"%s %d %f",
+		[
+			"res://project/nested/config.tres",
+			9223372036854775807,
+			0.125,
+		]
+	)
+	var record: Dictionary = GFDiagnosticMessage.create(
+		"project.failure",
+		"Failed: %s",
+		[nested]
+	)
+	var report: Dictionary = GFGeneratedArtifactReport.make_report(
+		"user://out.gd",
+		GFGeneratedArtifactReport.STATUS_FAILED,
+		ERR_INVALID_DATA,
+		record
+	)
+	var summary: Dictionary = GFGeneratedArtifactReport.summarize_reports(
+		[report],
+		"",
+		{ "include_reports": true }
+	)
+	var entry: Dictionary = summary["errors"][0]
+	var included: Dictionary = summary["reports"][0]
+	for item: Dictionary in [
+		report,
+		entry,
+		included,
+	]:
+		assert_eq(
+			GF_VARIANT_ACCESS.get_option_dictionary(item, "error_diagnostic"),
+			record
+		)
+		if not item.has("error_diagnostic"):
+			return
+	var source_arguments: Array = record["arguments"]
+	source_arguments.clear()
+	var report_detail: Dictionary = report["error_diagnostic"]["arguments"][0]
+	var entry_detail: Dictionary = entry["error_diagnostic"]["arguments"][0]
+	var included_detail: Dictionary = included["error_diagnostic"]["arguments"][0]
+	var entry_integers: Dictionary = entry_detail["integer_arguments"]
+	var included_floats: Dictionary = included_detail["float_arguments"]
+	entry_integers.clear()
+	included_floats.clear()
+	assert_eq(report_detail, nested)
+	assert_eq(
+		GF_VARIANT_ACCESS.get_option_dictionary(entry_detail, "float_arguments"),
+		GF_VARIANT_ACCESS.get_option_dictionary(nested, "float_arguments")
+	)
+	assert_eq(
+		GF_VARIANT_ACCESS.get_option_dictionary(included_detail, "integer_arguments"),
+		GF_VARIANT_ACCESS.get_option_dictionary(nested, "integer_arguments")
+	)
+
+	report["error"] = "Project override"
+	var overridden: Dictionary = GFGeneratedArtifactReport.summarize_reports(
+		[report],
+		"",
+		{ "include_reports": true }
+	)
+	for item: Dictionary in [overridden["errors"][0], overridden["reports"][0]]:
+		assert_false(item.has("error_diagnostic"))
+		assert_eq(
+			GF_VARIANT_ACCESS.get_option_string(item, "error"),
+			"Project override"
+		)
+
+
 func test_save_text_replaces_existing_file_without_temp_artifacts() -> void:
 	var path: String = "user://gf_generated_artifact_report_atomic_%d.txt" % Time.get_ticks_usec()
 	var file_name: String = path.get_file()

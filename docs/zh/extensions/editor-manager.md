@@ -16,7 +16,7 @@
 
 发现快照中的 `manifest_load_errors` 只表示文件无法读取或 JSON 无法解析；`manifest_validation_errors` 表示 manifest 已读取但字段不满足 GF 扩展契约；`invalid_manifests` 会聚合这两类问题，便于面板、导出检查和项目工具统一展示。
 
-启用状态、依赖补齐、启用/禁用 manifest 分组和 contribution 路径由 `GFExtensionSelectionDiscovery` 生成选择快照。快照会把 manifest 声明的 `installer_paths`、`editor/gf_tool_contribution.json` schema v2 贡献的八类工具路径和读取错误分层保存；manifest、启用 ID 或 contribution 文件内容变化时会自动刷新。无效 tool contribution 只会形成 `partial` 并隔离对应工具路径，不会使运行时 manifest 图失效或阻断其有效 Installer。
+启用状态、依赖补齐、启用/禁用 manifest 分组和 contribution 路径由 `GFExtensionSelectionDiscovery` 生成选择快照。快照会把 manifest 声明的 `installer_paths`、`editor/gf_tool_contribution.json` v5 贡献的工具路径和读取错误分层保存；manifest、启用 ID 或 contribution 文件内容变化时会自动刷新。无效 tool contribution 只会形成 `partial` 并隔离对应工具路径，不会使运行时 manifest 图失效或阻断其有效 Installer。
 
 “扩展组合”下拉框读取 `GFExtensionSettings.get_extension_presets()`，底层由 `GFExtensionPresetDiscovery` 生成 preset 快照。GF 内置只提供动态基础组合，例如默认选择、全部关闭和全部可发现扩展；项目或外部插件可以通过 `gf/extensions/preset_paths` 提供业务组合 JSON，也可以在面板中通过“添加组合文件”选择项目内的 JSON 文件。点击“应用组合”只会更新当前勾选状态，仍需要点击“保存设置”持久化；“移除组合文件”只会移除项目 preset 路径，不能删除内置动态组合。
 

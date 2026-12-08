@@ -8,7 +8,7 @@
 
 `get_editor_catalog()` 会按分类输出节点、端口和编辑器元数据。`build_editor_report()` 会组合目录、校验摘要和 `next_action`，适合项目自己的 GraphEdit 面板或导出工具消费。
 
-这些编辑器结构报告只读取 `GFFlowGraph`、`GFFlowNode` 和 `GFFlowPort` 的导出属性，不调用项目自定义 `get_display_name()`、端口查找或描述方法，因此刷新 Inspector 或工作区不要求项目业务节点脚本支持 `@tool`。
+这些编辑器结构报告只读取 `GFFlowGraph`、`GFFlowNode` 和 `GFFlowPort` 的导出属性，不调用项目自定义 `get_display_name()`、端口查找或描述方法，因此刷新 Inspector 或流程图窗口不要求项目业务节点脚本支持 `@tool`。
 
 `GFFlowGraphEditorModel` 进一步把节点、端口索引、GraphEdit slot、连接端口索引、分组和校验结果整理成视图模型，并提供 `auto_layout()` 复用 `GFGraphLayoutUtility` 写入初始节点位置。
 
@@ -18,11 +18,11 @@
 
 ## 面板编辑与撤销
 
-启用 GF 插件后，选中 `GFFlowGraph` 资源时 Inspector 会提供起始节点选择和校验摘要。GF 工作区中的 `GFFlowGraphDock` 可以加载流程图资源，在独立 GF 工作区窗口中以 GraphEdit 查看节点、拖动位置、建立或移除通用连接、查看节点、连接和问题清单，并显式触发通用自动布局。
+启用 GF 插件后，选中 `GFFlowGraph` 资源时 Inspector 会提供起始节点选择和校验摘要。在文件系统或 GF 素材浏览器选中流程图并使用 **编辑流程图**，或从 **项目 → 工具 → GF → 资源工具** 打开流程图窗口。`GFFlowGraphDock` 使用 GraphEdit 查看节点、拖动位置、建立或移除通用连接、查看节点、连接和问题清单，并显式触发通用自动布局。
 
 这个面板操作通用图结构及编辑器元数据，不提供业务节点库，也不替项目决定流程含义。
 
-Flow 编辑页面由独立 GF Workspace 窗口承载，使用该宿主既有的最小窗口尺寸；它同时展示图画布和结构详情，不是为原生编辑器窄侧栏设计的插件 Dock。项目自建宿主时应提供足够的画布与详情空间。工具按钮会按可用宽度换行，摘要与操作反馈保留可见文本行。
+Flow 工具窗口同时展示图画布和结构详情。项目自建宿主时应提供足够的画布与详情空间。工具按钮会按可用宽度换行，摘要与操作反馈保留可见文本行。
 
 ### 复制、粘贴与节点模板
 
@@ -42,7 +42,7 @@ Flow 面板中的连接增删、节点删除、拖动和自动布局通过编辑
 
 ## 编辑上下文与资源生命周期
 
-GF 工作区会自动提供编辑器上下文。项目独立创建面板时，需要从自己的 `EditorPlugin` 注入上下文：
+GF 工具窗口会自动提供编辑器上下文。项目独立创建面板时，需要从自己的 `EditorPlugin` 注入上下文：
 
 ```gdscript
 var dock: GFFlowGraphDock = GFFlowGraphDock.new()

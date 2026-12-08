@@ -1,26 +1,26 @@
 # GF Workspace
 
-`GF Workspace` 是核心插件固定提供的独立编辑器窗口。它把 GF 自带的扩展管理、输入映射、信号诊断和诊断快照等基础面板收束到一个响应式工作区，避免多个 GF 面板挤占 Godot 底部栏。存档图、Flow 等业务型工具页面只在对应可选扩展显式启用后，通过 `editor/gf_tool_contribution.json` 贡献到同一个工作区。
+GF 工作区常驻工具地图与扩展管理。地图按名称、用途和使用位置检索工具，其他自带工具从资源、场景树、视口或分组菜单按需打开。[GF 工具地图](tool-map.md)
 
 窗口右上角的“置顶”开关可让独立工作区保持在其他窗口上方，便于一边操作编辑器或运行窗口一边观察调试页面。
 
 ## 打开与布局
 
-当前项目首次使用时，GF 会弹出工作区窗口；关闭窗口后，可从 `工具 > GF > 打开 GF 工作区` 再次打开。顶部启动方式可以选择“首次打开”“每次打开”或“手动打开”。启动方式、最近页面、关闭时的窗口位置与尺寸和置顶状态只保存到当前项目的个人编辑器偏好，不写入项目运行配置，也不需要加入版本控制。
+当前项目首次使用时，GF 会弹出工作区窗口；关闭窗口后，可从 `项目 → 工具 → GF → GF 工具地图` 再次打开。新用户的工具地图默认大小为 840×600，可以缩至 640×420。已有用户沿用个人窗口尺寸。顶部启动方式可以选择“首次打开”“每次打开”或“手动打开”。启动方式、最近页面、关闭时的窗口位置与尺寸和置顶状态只保存到当前项目的个人编辑器偏好，不写入项目运行配置，也不需要加入版本控制。
 
-内置页面都声明了 `label`，工作区首次打开只创建当前页面，其他页面在首次选中时加载。已访问页面会保留实例和编辑状态，切页、关闭后重新打开不会重复初始化。刷新 GF 编辑器贡献时，资源工作台、配置工作台和扩展管理器有未保存修改的页面会保留草稿并重新绑定上下文；其他页面重新创建。重新加载插件会结束当前页面生命周期，各工具按自己的恢复规则处理未保存内容。自定义页面应显式提供 `label`，使页面未加载时也能显示清晰的标题；没有 `label` 的旧页面仍会提前创建，以保留构造器设置的标题和按标题选页行为。初始化只处理本页必需内容，项目扫描等操作应由用户主动启动。
+内置页面都声明了 `label`，工作区首次打开只创建当前页面，其他页面在首次选中时加载。已访问页面会保留实例和编辑状态，切页、关闭后重新打开不会重复初始化。刷新 GF 编辑器贡献时，资源工作台、配置工作台和扩展管理器有未保存修改的页面会保留草稿并重新绑定上下文；其他页面重新创建。重新加载插件会结束当前页面生命周期，各工具按自己的恢复规则处理未保存内容。标准库页面在 `dock_records[].short_label` 声明简称。第三方扩展在自己的 `gf_extension.json` 中填写 `editor_dock_short_label`。省略简称时，页面按钮显示当前语言的完整标题。自定义页面应显式提供 `label`，使页面未加载时也能显示清晰的标题；没有 `label` 的旧页面仍会提前创建，以保留构造器设置的标题和按标题选页行为。初始化只处理本页必需内容，项目扫描等操作应由用户主动启动。
 
 页面使用贡献来源标识记住选择，改名和重新排序不会改变其身份；旧贡献以脚本路径作为兼容标识。最近页面被移除时回到首个可用页面。页面切换按钮、置顶和启动方式均可通过键盘焦点访问。
 
-工作区顶部提供自动换行的短页面入口，完整页面名保留在 tooltip；首页排在最前，其余基础页面按“状态、输入、存储、信号、诊断、扩展、保存、流程”的产品顺序展示，未启用扩展贡献的页面不会占位。标准库页面通过记录里的 `order` 和 `short_label` 声明顺序与短标签，扩展页面通过 manifest 的 `editor_dock_order` 和 `editor_dock_short_label` 声明对应信息，核心插件只按记录排序。
+顶部显示工具地图、扩展管理及第三方显式贡献的常驻页面。独立工具窗口按选中的目标打开，并可与工作区并排使用。
 
 内容区仍只显示当前页面，避免多个工具同时挤压。每个页面都会放进无最小高度的裁剪容器，页面内容不会把窗口撑坏。右上角的“关于”按钮会打开 GF Framework 简介，并提供项目地址、正式文档地址、Issues、Releases、维护者联系方式和手动最新版本检测入口。检测到 GitHub Releases 存在更高版本时，关于弹窗会显示“打开更新页面”按钮，跳转到对应 Release；GF 不会在编辑器运行中自动覆盖 `addons/gf`，以避免丢失本地修改或替换正在加载的插件脚本。
 
 内置页面共享 `GFEditorWorkspaceUI` 提供的页面根、工具栏、摘要、空状态和详情输出构建方式。新增页面应优先复用这些通用控件，再把真正的业务无关编辑逻辑放在页面自身脚本中，这样工作区的密度、状态颜色、空态文案和只读详情区会保持一致。
 
-制作期工具也可以贡献工作区页面。[Project Layout](tools/project-layout.md) 的“结构”页面用于检查项目目录，[GDScript 代码检查](tools/code-quality.md) 的“代码检查”页面按项目显式策略检查源码，[Scene Groups](tools/scene-groups.md) 的“组查询”页面用于查找已保存场景中的持久化 Group 声明。它们随完整插件提供，由用户主动启动扫描。
+项目初始化、配置导出、项目结构、代码检查、跨场景组查询位于 **项目 → 工具 → GF → 项目工具**；可从地图搜索同一动作。
 
-[3D 场景摆放](tools/scene-placement.md) 的“3D 摆放”页面负责打开或关闭原生 3D 编辑器侧栏；摆放参数、指针预览与确认在侧栏和 Godot 3D 视口中完成。
+3D 摆放由 3D 工具栏或场景资源右键调出原生侧栏，参数、预览和确认在侧栏和视口中完成。[场景摆放](tools/scene-placement.md)
 
 需要提交可撤销编辑的自定义页面可以实现 `set_editor_context(context: GFEditorToolContext) -> void`。工作区会在页面入树前传入由当前插件创建的上下文，页面重建、工作区离树或插件卸载时传入 `null`。没有这一方法的查看页面保持原有用法。页面应在上下文撤销后停用编辑入口，并清理待应用的输入；已经提交的命令由 Godot 的历史持有，不应强引用页面控件。上下文中的选中节点与场景根是创建时的快照，需要实时选择的工具应自行读取当前编辑器选择。
 
@@ -30,13 +30,13 @@
 
 贡献被撤销或脚本路径改变时，原页面保留为只读草稿，不接收新任务或资源。重新提供相同标识及路径后可恢复编辑；使用原生 Undo 恢复修改后，再刷新可释放已清理的草稿。每个工作区最多同时拥有 16 个声明这一钩子的页面实例；达到容量时会阻止创建新的这类页面并显示说明，保留已有修改。工具仍须在 `set_editor_context(null)` 后关闭旧确认和后台结果的写入资格。
 
-可选扩展的编辑器工具放在扩展自己的 `editor/` 目录中。`editor_action_paths`、`editor_dock_paths`、`editor_inspector_paths`、`import_plugin_paths`、`export_plugin_paths`、`gltf_document_extension_paths`、`access_generator_extension_paths` 和 `debugger_plugin_paths` 都只通过扩展目录下的 `editor/gf_tool_contribution.json` 贡献，不能写入运行时 `gf_extension.json`。贡献文件必须声明受支持的 schema 和与所属 manifest 一致的 `extension_id`，路径字段必须是非空字符串数组；schema v1、未来 schema、未知字段、错误扩展 ID 或越过扩展根的路径都会被拒绝并进入选择快照的 `tool_contribution_errors`。
+可选扩展的编辑器工具放在扩展自己的 `editor/` 目录中。`editor_action_paths`、`editor_dock_paths`、`editor_window_paths`、`editor_receiver_paths`、`editor_inspector_paths`、`import_plugin_paths`、`export_plugin_paths`、`gltf_document_extension_paths`、`access_generator_extension_paths` 和 `debugger_plugin_paths` 都只通过扩展目录下的 `editor/gf_tool_contribution.json` 贡献，不能写入运行时 `gf_extension.json`。贡献文件必须声明受支持的 schema 和与所属 manifest 一致的 `extension_id`，路径字段必须是非空字符串数组；schema v1、未来 schema、未知字段、错误扩展 ID 或越过扩展根的路径都会被拒绝并进入选择快照的 `tool_contribution_errors`。
 
 无效 tool contribution 只会使选择报告进入 `partial` 并隔离该文件的无效路径，不会使运行时 manifest 图失效，也不会阻断 manifest 中有效的 `installer_paths`。工作区页面的 `editor_dock_order` 与 `editor_dock_short_label` 仍保留在 manifest 中；扩展源码包含有效贡献且扩展启用后，根编辑器插件才会在标准库 Debugger 记录之后装载 `debugger_plugin_paths` 指向的 `EditorDebuggerPlugin` 脚本，重复路径只装载一次，并在插件刷新或卸载时由同一生命周期统一移除。
 
-## 任务首页
+## 工具地图
 
-首页按任务提供入口，支持按名称、说明、分组和关键词搜索。按 `Ctrl+K` 可从工作区其他页面返回搜索。收藏和最近使用只保存到个人编辑器偏好；已有页面没有专用任务声明时仍提供普通打开入口。
+工具地图按任务和操作对象提供入口，支持按名称、说明、分组和关键词搜索。按 `Ctrl+K` 可从工作区其他页面返回搜索。个人收藏和最近使用按任务 ID 保存。常驻页没有专用任务时，打开动作使用 `<页面 ID>.open`。从使用 `:open` 后缀的版本升级后，需要在地图中重新收藏相应工具，最近使用会在下次打开时记录。每个项目最多保留 32 个收藏；未登记的入口仍显示其 ID，可单独移除以腾出名额。独立窗口和原生工具接收器通过声明的动作公开入口。
 
 搜索和展示任务不会创建其工具页面。禁用扩展可以声明任务说明；点击这类入口会打开扩展选择页面，由用户明确启用需要的扩展。刷新贡献后，旧上下文和未执行的路由命令失效。
 
@@ -63,9 +63,11 @@
 
 ## 贡献任务与资源动作
 
-标准库和制作期工具的 `gf_editor_contributions.json` 支持 schema 4 与 5；schema 5 新增 `task_records` 和 `resource_action_records`。扩展的 `editor/gf_tool_contribution.json` 支持 schema 2 与 3；相应新记录需要 schema 3。各版本均拒绝未声明字段。
+GF 随框架分发的 `gf_editor_contributions.json` 只接受 `schema_version: 6`。从 v4 或 v5 升级时，把版本号改为 6，保留 `package_id`、页面、任务和资源动作声明。页面省略 `presentation` 时进入工作区。需要独立窗口或接收器时，分别填写 `window` 或 `receiver`。动作用 `placements` 声明入口。旧版本会返回 `unsupported_schema_version`，该清单中的记录不会发布。
 
-任务记录使用本地 `source_id`、`title`、`page_path`，可附加 `description`、`group`、字符串数组 `keywords` 和 `action_id`。目标必须是同一来源已贡献的页面。宿主将来源 ID 加上所属模块前缀，避免不同工具重名。任务没有 `action_id` 时只打开页面；有值时调用该页面的 `run_workspace_task(action_id: String) -> Dictionary`。接收页面返回含 `ok` 和可读 `message` 的结果，也可提供机器可读的 `status`、`reason` 与业务数据。
+项目和第三方扩展使用 v5 的 `editor/gf_tool_contribution.json`，可按需声明随包词表、独立窗口、接收器和原生入口。[入口声明示例](tool-map.md#为项目工具指定入口)
+
+任务记录使用本地 `source_id`、`title`、`page_path`，可附加 `description`、`group`、字符串数组 `keywords` 和 `action_id`。目标必须是同一来源登记的常驻页面、独立工具窗口或接收器。宿主将来源 ID 加上所属模块前缀，避免不同工具重名。任务没有 `action_id` 时只打开页面；有值时调用该页面的 `run_workspace_task(action_id: String) -> Dictionary`。接收页面返回含 `ok` 和可读 `message` 的结果，也可提供机器可读的 `status`、`reason` 与业务数据。
 
 资源动作额外声明原生 `resource_types` 和 `max_selection`（1–100，默认 1），并必须提供 `action_id`。当前支持 `Resource`、`PackedScene`、`Texture2D`、`AudioStream`、`Font`、`Material`、`Mesh` 和 `Script`；类型判断使用编辑器文件索引，不加载项目资源脚本。接收页面实现 `receive_workspace_resources(action_id: String, paths: PackedStringArray) -> Dictionary`。该方法只接收选择并准备下一步；涉及保存或场景修改的操作仍由工具明确执行。
 

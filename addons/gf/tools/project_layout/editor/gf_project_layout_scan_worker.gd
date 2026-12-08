@@ -97,25 +97,6 @@ const _IMPACT_QUERY_FIELDS: PackedStringArray = [
 	"target_path",
 ]
 
-## explanation 查询结果的闭合字段名集合。
-## [br]
-## @api private
-## [br]
-const _EXPLANATION_RESULT_FIELDS: PackedStringArray = [
-	"schema_version",
-	"kind",
-	"complete",
-	"finding_id",
-	"headline",
-	"observation",
-	"implication",
-	"next_steps",
-	"certainty",
-	"evidence",
-	"issues",
-	"effects",
-]
-
 ## impact 查询结果的闭合字段名集合。
 ## [br]
 ## @api private
@@ -862,7 +843,7 @@ func _query_report_is_valid(
 		return false
 	if query_kind == "explain_finding":
 		return (
-			_has_exact_fields(report, _EXPLANATION_RESULT_FIELDS)
+			_EXPLAINER_SCRIPT.has_closed_fields(report)
 			and report.get("schema_version") == 2
 			and report.get("kind") == "project_layout_explanation"
 			and report.get("complete") is bool
@@ -1395,16 +1376,16 @@ func _is_data_only(value: Variant, depth: int) -> bool:
 func _add_issue(
 	result: Dictionary,
 	kind: String,
-	message: String
+	message: Variant
 ) -> void:
 	var issues: Array = _get_array(result, "issues")
-	issues.append(
-		{
-			"severity": "error",
-			"kind": kind,
-			"message": message,
-		}
+	var issue: Dictionary = { "severity": "error", "kind": kind }
+	GFDiagnosticMessage.set_field(
+		issue,
+		"message",
+		message
 	)
+	issues.append(issue)
 
 
 ## 只转发报告中的首个 error 字典，缺失种类或消息使用回退值；无可转发错误时写入通用失败。
@@ -1429,11 +1410,7 @@ func _forward_first_error_issue(
 				"kind",
 				fallback_kind
 			),
-			_get_string(
-				issue,
-				"message",
-				fallback_message
-			)
+			GFDiagnosticMessage.get_field(issue, "message") if issue.has("message") else fallback_message
 		)
 		return
 	_add_issue(

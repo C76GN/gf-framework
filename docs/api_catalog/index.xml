@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<apiCatalog schemaVersion="3" name="GF Framework" sourceRoot="addons/gf" sourceDigest="6fde1835e5f682563776f888ca5ebde0264e9e2a528581586a6d67d9cce9aeba" classCount="974" methodCount="8548" autoloadCount="1" autoloadMethodCount="65">
-	<module id="kernel" label="Kernel" classCount="80" methodCount="851" autoloadCount="1" autoloadMethodCount="65">
+<apiCatalog schemaVersion="3" name="GF Framework" sourceRoot="addons/gf" sourceDigest="0bd34c1a3af29a6f8e8397f066ddb4e72f08129e0c8a95a6b19793beba4b4a75" classCount="976" methodCount="8565" autoloadCount="1" autoloadMethodCount="65">
+	<module id="kernel" label="Kernel" classCount="82" methodCount="864" autoloadCount="1" autoloadMethodCount="65">
 		<class name="GFAccessGenerator" path="classes/GFAccessGenerator.xml" sourcePath="addons/gf/kernel/editor/gf_access_generator.gd" extends="RefCounted" />
 		<class name="GFArchitecture" path="classes/GFArchitecture.xml" sourcePath="addons/gf/kernel/core/gf_architecture.gd" extends="Object" />
 		<class name="GFArchitectureShutdownResult" path="classes/GFArchitectureShutdownResult.xml" sourcePath="addons/gf/kernel/core/gf_architecture_shutdown_result.gd" extends="RefCounted" />
@@ -23,6 +23,7 @@
 		<class name="GFContextCloseResult" path="classes/GFContextCloseResult.xml" sourcePath="addons/gf/kernel/core/gf_context_close_result.gd" extends="RefCounted" />
 		<class name="GFController" path="classes/GFController.xml" sourcePath="addons/gf/kernel/base/gf_controller.gd" extends="Node" />
 		<class name="GFDependencyGraphTools" path="classes/GFDependencyGraphTools.xml" sourcePath="addons/gf/kernel/core/gf_dependency_graph_tools.gd" extends="RefCounted" />
+		<class name="GFDiagnosticMessage" path="classes/GFDiagnosticMessage.xml" sourcePath="addons/gf/kernel/core/gf_diagnostic_message.gd" extends="RefCounted" />
 		<class name="GFEditorActionDefinition" path="classes/GFEditorActionDefinition.xml" sourcePath="addons/gf/kernel/editor/gf_editor_action_definition.gd" extends="RefCounted" />
 		<class name="GFEditorCommand" path="classes/GFEditorCommand.xml" sourcePath="addons/gf/kernel/editor/gf_editor_command.gd" extends="RefCounted" />
 		<class name="GFEditorCommandRegistry" path="classes/GFEditorCommandRegistry.xml" sourcePath="addons/gf/kernel/editor/gf_editor_command_registry.gd" extends="RefCounted" />
@@ -32,6 +33,7 @@
 		<class name="GFEditorPickOperation" path="classes/GFEditorPickOperation.xml" sourcePath="addons/gf/kernel/editor/gf_editor_pick_operation.gd" extends="RefCounted" />
 		<class name="GFEditorPropertyBatchCommand" path="classes/GFEditorPropertyBatchCommand.xml" sourcePath="addons/gf/kernel/editor/gf_editor_property_batch_command.gd" extends="GFEditorCommand" />
 		<class name="GFEditorSceneMetadataPatch" path="classes/GFEditorSceneMetadataPatch.xml" sourcePath="addons/gf/kernel/editor/gf_editor_scene_metadata_patch.gd" extends="GFEditorCommand" />
+		<class name="GFEditorText" path="classes/GFEditorText.xml" sourcePath="addons/gf/kernel/editor/gf_editor_text.gd" extends="RefCounted" />
 		<class name="GFEditorTool" path="classes/GFEditorTool.xml" sourcePath="addons/gf/kernel/editor/gf_editor_tool.gd" extends="RefCounted" />
 		<class name="GFEditorToolContext" path="classes/GFEditorToolContext.xml" sourcePath="addons/gf/kernel/editor/gf_editor_tool_context.gd" extends="RefCounted" />
 		<class name="GFEditorToolOption" path="classes/GFEditorToolOption.xml" sourcePath="addons/gf/kernel/editor/gf_editor_tool_option.gd" extends="Resource" />
@@ -83,7 +85,7 @@
 		<class name="GFWeakMethodInvocation" path="classes/GFWeakMethodInvocation.xml" sourcePath="addons/gf/kernel/core/gf_weak_method_invocation.gd" extends="RefCounted" />
 		<autoload name="Gf" path="autoloads/Gf.xml" sourcePath="addons/gf/kernel/core/gf.gd" extends="Node" packageId="gf.kernel" />
 	</module>
-	<module id="standard" label="Standard" classCount="520" methodCount="5143" autoloadCount="0" autoloadMethodCount="0">
+	<module id="standard" label="Standard" classCount="520" methodCount="5146" autoloadCount="0" autoloadMethodCount="0">
 		<class name="GFActivationTransaction" path="classes/GFActivationTransaction.xml" sourcePath="addons/gf/standard/foundation/policy/gf_activation_transaction.gd" extends="RefCounted" />
 		<class name="GFAnalyticsConfig" path="classes/GFAnalyticsConfig.xml" sourcePath="addons/gf/standard/utilities/analytics/gf_analytics_config.gd" extends="Resource" />
 		<class name="GFAnalyticsEventSchema" path="classes/GFAnalyticsEventSchema.xml" sourcePath="addons/gf/standard/utilities/analytics/gf_analytics_event_schema.gd" extends="Resource" />
@@ -605,7 +607,7 @@
 		<class name="GFWeightedEntry" path="classes/GFWeightedEntry.xml" sourcePath="addons/gf/standard/foundation/math/gf_weighted_entry.gd" extends="Resource" />
 		<class name="GFWeightedTable" path="classes/GFWeightedTable.xml" sourcePath="addons/gf/standard/foundation/math/gf_weighted_table.gd" extends="Resource" />
 	</module>
-	<module id="extensions/action_queue" label="Action Queue" classCount="33" methodCount="207" autoloadCount="0" autoloadMethodCount="0">
+	<module id="extensions/action_queue" label="Action Queue" classCount="33" methodCount="208" autoloadCount="0" autoloadMethodCount="0">
 		<class name="GFAction" path="classes/GFAction.xml" sourcePath="addons/gf/extensions/action_queue/core/gf_action.gd" extends="RefCounted" />
 		<class name="GFActionExecution" path="classes/GFActionExecution.xml" sourcePath="addons/gf/extensions/action_queue/core/gf_action_execution.gd" extends="GFAsyncCompletion" />
 		<class name="GFActionExecutionOwner" path="classes/GFActionExecutionOwner.xml" sourcePath="addons/gf/extensions/action_queue/core/gf_action_execution_owner.gd" extends="RefCounted" />

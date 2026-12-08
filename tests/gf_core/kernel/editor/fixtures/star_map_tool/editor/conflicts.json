@@ -1,0 +1,6 @@
+{
+  "studio.star_map:validate": {"en": "Check stars"},
+  "studio.other:validate": {"en": "Validate orbit"},
+  "studio.star_map:missing": {"zh_CN": "缺少默认译文"},
+  "studio.star_map:preview": {"en": "Preview"}
+}

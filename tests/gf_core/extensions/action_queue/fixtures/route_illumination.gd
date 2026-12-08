@@ -11,7 +11,7 @@ func input_types() -> Dictionary:
 	return { &"routes": TYPE_PACKED_FLOAT32_ARRAY, &"source": TYPE_INT }
 
 
-func binding_error(target: Object, inputs: Dictionary) -> String:
+func binding_diagnostic(target: Object, inputs: Dictionary) -> Dictionary:
 	var graph: PackedFloat32Array = inputs[&"routes"]
 	var count: int = roundi(sqrt(graph.size()))
 	var origin: int = inputs[&"source"]
@@ -21,8 +21,8 @@ func binding_error(target: Object, inputs: Dictionary) -> String:
 		or origin < 0
 		or origin >= count
 	):
-		return "需要方形航线耗时矩阵、起始星球和 Node2D"
-	return ""
+		return GFDiagnosticMessage.create("", "需要方形航线耗时矩阵、起始星球和 Node2D")
+	return {}
 
 
 func bind_target(target: Object, inputs: Dictionary) -> GFUIMotionBinding:

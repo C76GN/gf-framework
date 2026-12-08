@@ -64,7 +64,7 @@ static func input_event_as_text(input_event: InputEvent, options: Dictionary = {
 
 结构：
 
-- `options`: Dictionary，可包含 unbound_text、formatter_registry 和 provider 特定格式化字段。
+- `options`: Dictionary，可包含 unbound_text、formatter_registry、仅格式化内置设备名称的 builtin_text_formatter(String) -> String 和 provider 特定字段。
 
 <a id="member-gfinputformatter-methods-input_event_as_rich_text"></a>
 
@@ -220,7 +220,7 @@ static func binding_as_text(binding: GFInputBinding, options: Dictionary = {}) -
 
 结构：
 
-- `options`: Dictionary，可包含 unbound_text、formatter_registry 和 provider 特定格式化字段。
+- `options`: Dictionary，可包含 unbound_text、formatter_registry、仅格式化内置设备名称的 builtin_text_formatter(String) -> String 和 provider 特定字段。
 
 <a id="member-gfinputformatter-methods-binding_as_rich_text"></a>
 
@@ -274,7 +274,7 @@ static func mapping_as_text( mapping: GFInputMapping, context_id: StringName = &
 
 结构：
 
-- `options`: Dictionary，可包含 unbound_text、formatter_registry 和 provider 特定格式化字段。
+- `options`: Dictionary，可包含 unbound_text、formatter_registry、仅格式化内置设备名称的 builtin_text_formatter(String) -> String 和 provider 特定字段。
 
 <a id="member-gfinputformatter-methods-mapping_as_rich_text"></a>
 

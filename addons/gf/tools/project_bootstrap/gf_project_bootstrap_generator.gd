@@ -64,16 +64,22 @@ static var _test_save_error: Error = OK
 ## [br]
 ## @return 文件、设置意图和绑定实际模板内容的预览签名。
 ## [br]
-## @schema return: Dictionary，包含 ok:bool、status:String（preflight_failed、planned 或 guidance_only）、issues:Array[String]、directory:String、mode:String、options:Dictionary（规范化的三个选项）、template_id:String、template_version:int、paths:PackedStringArray、scene_path:String（本次创建的 boot 场景，否则为空）、main_scene_path:String、installer_path:String（本次创建的 Installer，否则为空）、integration_snippet:String、guidance_only:bool、entries:Array[Dictionary]、settings_before:Dictionary、settings_after:Dictionary、project_sha256:String 和 signature:String。entries 符合 GFArtifactWriteTransaction 文本 entry；settings_before 的值为 {exists:bool,value:Variant}，绑定原始 AutoLoad、Installer 与主场景设置。AutoLoad 仅作只读前提，不能进入 settings_after 或设置补偿。
+## @schema return: Dictionary，包含 ok:bool、status:String（preflight_failed、planned 或 guidance_only）、issues:Array[String]、issues_diagnostics:Dictionary（按下标保存原始参数）、directory:String、mode:String、options:Dictionary（规范化的三个选项）、template_id:String、template_version:int、paths:PackedStringArray、scene_path:String（本次创建的 boot 场景，否则为空）、main_scene_path:String、installer_path:String（本次创建的 Installer，否则为空）、integration_snippet:String、guidance_only:bool、entries:Array[Dictionary]、settings_before:Dictionary、settings_after:Dictionary、project_sha256:String 和 signature:String。entries 符合 GFArtifactWriteTransaction 文本 entry；settings_before 的值为 {exists:bool,value:Variant}，绑定原始 AutoLoad、Installer 与主场景设置。AutoLoad 仅作只读前提，不能进入 settings_after 或设置补偿。
 static func get_plan(directory: String = _DEFAULT_DIRECTORY, options: Dictionary = {}) -> Dictionary:
 	var issues: Array[String] = []
-	var normalized: Dictionary = _normalize_options(options, issues)
+	var bindings: Dictionary = {}
+	var normalized: Dictionary = _normalize_options(
+		options,
+		issues,
+		bindings
+	)
 	var path: String = directory.strip_edges().trim_suffix("/")
 	var mode: String = normalized["mode"]
 	var plan: Dictionary = {
 		"ok": false,
 		"status": "preflight_failed",
 		"issues": issues,
+		"issues_diagnostics": bindings,
 		"directory": path,
 		"mode": mode,
 		"options": normalized,
@@ -149,7 +155,15 @@ static func get_plan(directory: String = _DEFAULT_DIRECTORY, options: Dictionary
 		var content: String = contents[file_name]
 		var _appended: bool = paths.append(target)
 		if FileAccess.file_exists(target) or DirAccess.dir_exists_absolute(target):
-			issues.append("目标已存在，不会覆盖：" + target)
+			GFDiagnosticMessage.append_record(
+				issues,
+				bindings,
+				GFDiagnosticMessage.create(
+					"project_bootstrap.the_destination_already_exists_and_will_not_be",
+					"目标已存在，不会覆盖：%s",
+					[target]
+				)
+			)
 		entries.append(GFArtifactWriteTransaction.make_text_entry(target, content))
 	plan["entries"] = entries
 	plan["paths"] = paths
@@ -228,6 +242,9 @@ static func create(
 			and plan["signature"] != expected_signature
 		)
 	):
+		if plan.get("issues_diagnostics") is Dictionary:
+			var plan_bindings: Dictionary = plan["issues_diagnostics"]
+			report["issues_diagnostics"] = plan_bindings.duplicate(true)
 		_append_issues(
 			issues,
 			plan["issues"]
@@ -296,7 +313,16 @@ static func create(
 		if save_error == OK:
 			save_error = ProjectSettings.save()
 		if save_error != OK:
-			issues.append("项目设置保存失败：" + error_string(save_error))
+			var bindings: Dictionary = report["issues_diagnostics"]
+			GFDiagnosticMessage.append_record(
+				issues,
+				bindings,
+				GFDiagnosticMessage.create(
+					"project_bootstrap.could_not_save_project_settings",
+					"项目设置保存失败：%s",
+					[error_string(save_error)]
+				)
+			)
 			var restored: bool = _restore_settings(before, after)
 			if restored and FileAccess.get_sha256("res://project.godot") == plan["project_sha256"]:
 				_compensate_files(
@@ -339,7 +365,11 @@ static func configure_test_save_error(error: Error) -> void:
 ## 只接受固定模式和两个布尔选项；无效输入保留默认值并追加错误，由上层拒绝整个计划。
 ## [br]
 ## @api private
-static func _normalize_options(options: Dictionary, issues: Array[String]) -> Dictionary:
+static func _normalize_options(
+	options: Dictionary,
+	issues: Array[String],
+	bindings: Dictionary
+) -> Dictionary:
 	var normalized: Dictionary = {
 		"mode": "new_project",
 		"create_installer": true,
@@ -347,7 +377,15 @@ static func _normalize_options(options: Dictionary, issues: Array[String]) -> Di
 	}
 	for key: Variant in options:
 		if not key is String or not normalized.has(key):
-			issues.append("初始化选项包含未知字段：" + str(key))
+			GFDiagnosticMessage.append_record(
+				issues,
+				bindings,
+				GFDiagnosticMessage.create(
+					"project_bootstrap.unknown_project_setup_option",
+					"初始化选项包含未知字段：%s",
+					[str(key)]
+				)
+			)
 			continue
 		var value: Variant = options[key]
 		if key == "mode":
@@ -355,7 +393,15 @@ static func _normalize_options(options: Dictionary, issues: Array[String]) -> Di
 				issues.append("mode 只接受 new_project 或 existing_project。")
 				continue
 		elif not value is bool:
-			issues.append(str(key) + " 必须是 bool。")
+			GFDiagnosticMessage.append_record(
+				issues,
+				bindings,
+				GFDiagnosticMessage.create(
+					"project_bootstrap.must_be_a_bool",
+					"%s 必须是 bool。",
+					[str(key)]
+				)
+			)
 			continue
 		normalized[key] = value
 	return normalized
@@ -542,6 +588,7 @@ static func _report() -> Dictionary:
 		"ok": false,
 		"status": "preflight_failed",
 		"issues": issues,
+		"issues_diagnostics": {},
 		"mode": "",
 		"paths": PackedStringArray(),
 		"scene_path": "",
@@ -602,7 +649,16 @@ static func _compensate_files(
 		var path: String = entry["target_path"]
 		var content: String = entry["text"]
 		if FileAccess.get_sha256(path) != content.sha256_text():
-			issues.append("文件已被其他操作修改，保留全部生成文件：" + path)
+			var bindings: Dictionary = report["issues_diagnostics"]
+			GFDiagnosticMessage.append_record(
+				issues,
+				bindings,
+				GFDiagnosticMessage.create(
+					"project_bootstrap.another_operation_modified_a_file_all_generated_files",
+					"文件已被其他操作修改，保留全部生成文件：%s",
+					[path]
+				)
+			)
 			_retain_files(transaction, report)
 			return
 	var rollback: Dictionary = GFArtifactWriteTransaction.rollback(transaction)

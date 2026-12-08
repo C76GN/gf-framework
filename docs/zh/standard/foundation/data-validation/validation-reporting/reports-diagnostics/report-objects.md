@@ -17,6 +17,13 @@ print(data["ok"])
 print(data["summary"])
 ```
 
+需要多语言展示时，把生产者的词条与参数传给 `add_diagnostic()`。音频库等工具合并项目校验报告后，Inspector 可以按当前语言展示该词条。`add_error()` 和 `add_warning()` 收到的项目原文会原样显示。
+
+```gdscript
+var diagnostic := GFDiagnosticMessage.create("studio.audio:missing_bus", "Missing bus %s.", [bus_name])
+report.add_diagnostic(GFValidationIssue.Severity.WARNING, &"missing_bus", diagnostic)
+```
+
 需要把报告交给 JSON 文件、命令行、CI 或外部工具时，使用 `to_json_compatible_dict()`。它会通过 `GFReportValueCodec` 把 metadata、issue key 和附加字段中的 Godot 值转换成 JSON-safe 结构，并脱敏运行时对象：
 
 ```gdscript
@@ -25,6 +32,8 @@ var text := JSON.stringify(json_safe, "\t")
 ```
 
 `to_dict()` 仍适合 Godot 内部传递和测试断言；`to_json_compatible_dict()` 是跨进程、日志和文件边界的默认选择。
+
+项目自定义摘要时覆写 `_make_summary_value(subject_override: String, subject_key: String) -> Variant`。返回字符串可以逐字保留项目文案，返回 `GFDiagnosticMessage.create(...)` 可提供词条和参数。`make_summary()` 读取原文，`to_dict()` 与 JSON 导出使用同一份摘要。即便项目字符串与框架模板完全相同，也会按项目原文展示。
 
 需要在不同输出场景复用同一份报告时，可以把 `redaction_profile` 传给 `GFReportValueCodec`。常用 profile 包括开发调试用的 `debug`、默认支持诊断用的 `support`，以及严格脱敏用的 `privacy`。profile 只决定路径、对象摘要和敏感字段的导出强度，不改变原始报告对象；项目仍应在业务层决定哪些字段可以采集。
 

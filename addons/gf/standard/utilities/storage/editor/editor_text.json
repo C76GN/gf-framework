@@ -1,0 +1,106 @@
+{
+  "standard_storage.binary": {
+    "en": "Binary",
+    "zh_CN": "二进制"
+  },
+  "standard_storage.cannot_open_file": {
+    "en": "Cannot open file: %s",
+    "zh_CN": "无法打开文件：%s"
+  },
+  "standard_storage.compression": {
+    "en": "Compression",
+    "zh_CN": "压缩"
+  },
+  "standard_storage.copy": {
+    "en": "Copy",
+    "zh_CN": "复制"
+  },
+  "standard_storage.copy_the_decoded_json": {
+    "en": "Copy the decoded JSON.",
+    "zh_CN": "复制解码后的 JSON。"
+  },
+  "standard_storage.decoding_failed": {
+    "en": "Decoding failed.",
+    "zh_CN": "解码失败。"
+  },
+  "standard_storage.decoding_options": {
+    "en": "Decoding Options",
+    "zh_CN": "解码选项"
+  },
+  "standard_storage.file_does_not_exist": {
+    "en": "File does not exist: %s",
+    "zh_CN": "文件不存在：%s"
+  },
+  "standard_storage.format": {
+    "en": "Format",
+    "zh_CN": "格式"
+  },
+  "standard_storage.format.json": {
+    "en": "JSON",
+    "zh_CN": "JSON"
+  },
+  "standard_storage.gf_storage_viewer": {
+    "en": "GF Storage Viewer",
+    "zh_CN": "GF 存档查看器"
+  },
+  "standard_storage.if_reading_fails_check_the_key_compression_and": {
+    "en": "If reading fails, check the key, compression, and integrity options used to write the file.",
+    "zh_CN": "读取失败时，核对写入文件时使用的密钥、压缩与完整性选项。"
+  },
+  "standard_storage.json_copied_to_the_clipboard": {
+    "en": "JSON copied to the clipboard.",
+    "zh_CN": "已复制 JSON 到剪贴板。"
+  },
+  "standard_storage.load": {
+    "en": "Load",
+    "zh_CN": "加载"
+  },
+  "standard_storage.loaded_bytes_top_level_keys_integrity": {
+    "en": "Loaded: %d bytes, %d top-level keys, integrity=%s",
+    "zh_CN": "已加载：%d bytes，%d 个顶层键，完整性=%s"
+  },
+  "standard_storage.read_and_decode_the_current_save_file": {
+    "en": "Read and decode the current save file.",
+    "zh_CN": "读取并解码当前存档文件。"
+  },
+  "standard_storage.select_a_save_file": {
+    "en": "Select a save file.",
+    "zh_CN": "选择存档文件。"
+  },
+  "standard_storage.select_a_save_file_and_its_matching_codec": {
+    "en": "Select a save file and its matching codec options.",
+    "zh_CN": "选择存档文件和匹配的 codec 选项。"
+  },
+  "standard_storage.select_a_save_file_check_the_format_and": {
+    "en": "Select a save file, check the format and decoding options, then click Load. This page opens the original file read-only.",
+    "zh_CN": "选择存档文件 → 核对格式与解码选项 → 加载。此页只读，原文件不会被修改。"
+  },
+  "standard_storage.select_file": {
+    "en": "Select File…",
+    "zh_CN": "选择文件…"
+  },
+  "standard_storage.strict_integrity": {
+    "en": "Strict Integrity",
+    "zh_CN": "严格完整性"
+  },
+  "standard_storage.the_path_is_empty": {
+    "en": "The path is empty.",
+    "zh_CN": "路径为空。"
+  },
+  "standard_storage.the_storage_codec_is_unavailable": {
+    "en": "The storage codec is unavailable.",
+    "zh_CN": "Storage codec 不可用。"
+  },
+  "standard_storage.user_saves_slot_1_data_sav_or_an": {
+    "en": "user://saves/slot_1_data.sav or an absolute local path",
+    "zh_CN": "user://saves/slot_1_data.sav 或本地绝对路径"
+  },
+  "standard_storage.verify_checksum": {
+    "en": "Verify Checksum",
+    "zh_CN": "校验 checksum"
+  },
+  "standard_storage.xor_key": {
+    "en": "XOR Key",
+    "zh_CN": "XOR 密钥"
+  }
+}

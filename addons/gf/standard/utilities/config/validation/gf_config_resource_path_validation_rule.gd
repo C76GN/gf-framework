@@ -121,7 +121,7 @@ func _validate_value(
 				"String or StringName"
 			),
 			"resource_path_invalid_type",
-			"资源路径校验只支持 String 或 StringName。"
+			GFDiagnosticMessage.create("config_pipeline.resource_path_validation_requires_a_string_or_stringname", "资源路径校验只支持 String 或 StringName。")
 		)
 		return
 
@@ -137,7 +137,7 @@ func _validate_value(
 				_describe_allowed_prefixes()
 			),
 			"resource_path_invalid_prefix",
-			"资源路径前缀不在允许范围内。"
+			GFDiagnosticMessage.create("config_pipeline.the_resource_path_prefix_is_not_allowed", "资源路径前缀不在允许范围内。")
 		)
 		return
 	if not _extension_allowed(path):
@@ -149,7 +149,7 @@ func _validate_value(
 				_describe_allowed_extensions()
 			),
 			"resource_path_extension_not_allowed",
-			"资源路径扩展名不在允许范围内。"
+			GFDiagnosticMessage.create("config_pipeline.the_resource_path_extension_is_not_allowed", "资源路径扩展名不在允许范围内。")
 		)
 		return
 	var existence: Dictionary = _resolve_path_existence(path, context)
@@ -169,7 +169,11 @@ func _validate_value(
 				"existing resource path"
 			),
 			"resource_path_missing",
-			"资源路径不存在：%s。" % path
+			GFDiagnosticMessage.create(
+				"config_pipeline.the_resource_path_does_not_exist",
+				"资源路径不存在：%s。",
+				[path]
+			)
 		)
 
 
@@ -298,7 +302,7 @@ func _add_budget_exhausted_issue(
 		report,
 		issue_context,
 		"resource_path_check_budget_exhausted",
-		"资源路径存在性探测超过本次配置校验预算。"
+		GFDiagnosticMessage.create("config_pipeline.resource_existence_checks_exceeded_the_limit_for_this", "资源路径存在性探测超过本次配置校验预算。")
 	)
 
 

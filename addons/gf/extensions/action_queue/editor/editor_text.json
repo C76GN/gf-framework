@@ -1,0 +1,1171 @@
+{
+  "action_queue.2d_movement_offset": {
+    "en": "2D Movement Offset",
+    "zh_CN": "2D 移动偏移"
+  },
+  "action_queue.2d_property_demo": {
+    "en": "2D Property Demo",
+    "zh_CN": "2D 属性演示"
+  },
+  "action_queue.3d_movement_offset": {
+    "en": "3D Movement Offset",
+    "zh_CN": "3D 移动偏移"
+  },
+  "action_queue.3d_property_demo": {
+    "en": "3D Property Demo",
+    "zh_CN": "3D 属性演示"
+  },
+  "action_queue.a_node_input_for_track_has_left_the": {
+    "en": "A node input for track %d has left the scene tree",
+    "zh_CN": "轨道 %d 的节点输入已退出场景",
+    "source": "轨道 %d 的节点输入已退出场景"
+  },
+  "action_queue.a_preview_default_has_an_invalid_type_or": {
+    "en": "A preview default has an invalid type or numeric range: %s.",
+    "zh_CN": "预览初值的类型或数值范围无效：%s。"
+  },
+  "action_queue.a_preview_requires_1_to_steps": {
+    "en": "A preview requires 1 to %d steps.",
+    "zh_CN": "预览需要 1 至 %d 个步骤。"
+  },
+  "action_queue.a_preview_supports_1_to_finite_loops": {
+    "en": "A preview supports 1 to %d finite loops.",
+    "zh_CN": "预览只支持 1 至 %d 次有限循环。"
+  },
+  "action_queue.adapters_must_return_a_new_unparented_control_with": {
+    "en": "Adapters must return a new unparented Control with at most 128 nodes and 8 levels.",
+    "zh_CN": "适配器必须返回一个新建且无父节点的 Control，最多包含 128 个节点和 8 层。"
+  },
+  "action_queue.add_a_track_to_preview_it_on_the": {
+    "en": "Add a track to preview it on the sample.",
+    "zh_CN": "添加轨道后可在样机上预览。"
+  },
+  "action_queue.add_property_track": {
+    "en": "Add Property Track",
+    "zh_CN": "添加属性轨道"
+  },
+  "action_queue.add_ui_motion_track": {
+    "en": "Add UI Motion Track",
+    "zh_CN": "添加界面动效轨道"
+  },
+  "action_queue.adjust_gf_tween_total_duration": {
+    "en": "Adjust GF Tween Total Duration",
+    "zh_CN": "调整 GF Tween 总时长"
+  },
+  "action_queue.advanced_step_fields": {
+    "en": "Advanced Step Fields",
+    "zh_CN": "高级步骤字段"
+  },
+  "action_queue.after_scaling_the_upper_bound_on_the_sum": {
+    "en": "After scaling, the upper bound on the sum of all step durations and delays, including loops and return trips, must be at most 120 seconds.",
+    "zh_CN": "调整后全部步骤时间与延迟的保守累计值乘循环和往返次数不能超过 120 秒。"
+  },
+  "action_queue.an_existing_tween_requires_a_configuration_and_a": {
+    "en": "An existing Tween requires a configuration and a node in the scene tree",
+    "zh_CN": "已有 Tween 需要配置和树内节点",
+    "source": "已有 Tween 需要配置和树内节点"
+  },
+  "action_queue.another_player_already_owns_the_property_for_track": {
+    "en": "Another player already owns the property for track %d",
+    "zh_CN": "轨道 %d 的属性已由另一播放器占用",
+    "source": "轨道 %d 的属性已由另一播放器占用"
+  },
+  "action_queue.apply_the_total_duration_in_the_native_inspector": {
+    "en": "Apply the total duration in the native Inspector.",
+    "zh_CN": "请在原生 Inspector 中提交总时长。"
+  },
+  "action_queue.apply_total_duration": {
+    "en": "Apply Total Duration",
+    "zh_CN": "应用总时长"
+  },
+  "action_queue.apply_tween_preset": {
+    "en": "Apply Tween Preset",
+    "zh_CN": "应用 Tween 预设"
+  },
+  "action_queue.as_relative_and_parallel_must_be_booleans": {
+    "en": "as_relative and parallel must be booleans.",
+    "zh_CN": "as_relative 和 parallel 必须是布尔值。"
+  },
+  "action_queue.automatic_stacking": {
+    "en": "Automatic Stacking",
+    "zh_CN": "自动叠放"
+  },
+  "action_queue.bound": {
+    "en": "Bound: ",
+    "zh_CN": "已绑定 "
+  },
+  "action_queue.built_in_presets_use_the_preview_target_above": {
+    "en": "Built-in presets use the preview target above. Select project properties from the list or enter them manually.",
+    "zh_CN": "原生预设沿用上方预览目标；项目属性使用目录选择或手动编辑。"
+  },
+  "action_queue.cannot_interpolate_property": {
+    "en": "Cannot interpolate property %s",
+    "zh_CN": "无法插值属性 %s",
+    "source": "无法插值属性 %s"
+  },
+  "action_queue.capture_the_current_configuration_and_initial_values_and": {
+    "en": "Capture the current configuration and initial values and return to the ready state without starting playback.",
+    "zh_CN": "捕获当前配置与初值并恢复准备状态，不开始播放。"
+  },
+  "action_queue.choose_a_gd_path_with_no_existing_script": {
+    "en": "Choose a .gd path with no existing script or resource of the same name",
+    "zh_CN": "请选择未使用同名脚本或资源的 .gd 路径"
+  },
+  "action_queue.choose_a_location_inside_the_project_then_edit": {
+    "en": "Choose a location inside the project, then edit the steps in the Inspector.",
+    "zh_CN": "选择项目内保存位置，然后在 Inspector 编辑步骤。"
+  },
+  "action_queue.choose_a_new_filename_inside_the_project": {
+    "en": "Choose a new filename inside the project",
+    "zh_CN": "请选择项目内尚未使用的文件名"
+  },
+  "action_queue.choose_a_new_tres_path_inside_the_project": {
+    "en": "Choose a new .tres path inside the project. Existing files are preserved.",
+    "zh_CN": "请选择尚不存在的项目内 .tres 文件；已有文件未改动。"
+  },
+  "action_queue.choose_preset": {
+    "en": "Choose preset…",
+    "zh_CN": "选择预设…"
+  },
+  "action_queue.click_a_timeline_block_to_seek_and_select": {
+    "en": "Click a timeline block to seek and select its step. Prepare the preview again after editing.",
+    "zh_CN": "点击时间块定位并选中步骤；修改后重新准备。"
+  },
+  "action_queue.compare_project_recipes_in_the_actual_scene": {
+    "en": "Compare project recipes in the actual scene",
+    "zh_CN": "项目配方请使用真实场景对照"
+  },
+  "action_queue.config.original_script_required": {
+    "en": "Only configuration resources that use the original GFTweenActionConfig script are supported.",
+    "zh_CN": "只支持使用 GFTweenActionConfig 原始脚本的配置资源。"
+  },
+  "action_queue.config.workspace_unavailable": {
+    "en": "Tween configuration creation is unavailable. Reopen the workspace and try again.",
+    "zh_CN": "Tween 创建入口当前不可用；请重新打开工作区后重试。"
+  },
+  "action_queue.copy": {
+    "en": "Copy",
+    "zh_CN": "复制"
+  },
+  "action_queue.copy_runtime_binding_example": {
+    "en": "Copy Runtime Binding Example",
+    "zh_CN": "复制运行时绑定示例"
+  },
+  "action_queue.could_not_duplicate_the_current_recipe": {
+    "en": "Could not duplicate the current recipe",
+    "zh_CN": "无法复制当前配方"
+  },
+  "action_queue.could_not_duplicate_the_tween_configuration": {
+    "en": "Could not duplicate the Tween configuration",
+    "zh_CN": "无法复制 Tween 配置",
+    "source": "无法复制 Tween 配置"
+  },
+  "action_queue.could_not_save_the_effect_template": {
+    "en": "Could not save the effect template",
+    "zh_CN": "无法保存效果模板"
+  },
+  "action_queue.could_not_write_the_effect_script": {
+    "en": "Could not write the effect script",
+    "zh_CN": "效果脚本写入失败"
+  },
+  "action_queue.create": {
+    "en": "Create",
+    "zh_CN": "创建"
+  },
+  "action_queue.create_or_select_a_project_recipe": {
+    "en": "Create or select a project recipe",
+    "zh_CN": "创建或选择项目配方"
+  },
+  "action_queue.create_or_select_a_tween_configuration_adjust_the": {
+    "en": "Create or select a Tween configuration → adjust the steps and preview target in the Inspector → save the resource → copy the binding example.\nPresets manage the steps. Set looping, ping-pong and timing in the resource fields.",
+    "zh_CN": "创建或选择 Tween 配置 → 在 Inspector 调整步骤与样机 → 保存资源 → 复制绑定示例。\n预设只管理步骤；循环、往返和时间策略使用资源原生字段。"
+  },
+  "action_queue.create_project_effect_resource": {
+    "en": "Create Project Effect Resource…",
+    "zh_CN": "创建项目效果资源…"
+  },
+  "action_queue.create_tween_configuration": {
+    "en": "Create Tween Configuration…",
+    "zh_CN": "创建 Tween 配置…"
+  },
+  "action_queue.create_tween_configuration_new_file": {
+    "en": "Create Tween Configuration (New File)",
+    "zh_CN": "创建 Tween 配置（不覆盖已有文件）"
+  },
+  "action_queue.current_edits_n": {
+    "en": "%s (current edits)\n%s",
+    "zh_CN": "%s（当前编辑值）\n%s"
+  },
+  "action_queue.custom_step": {
+    "en": "Custom Step",
+    "zh_CN": "自定义步骤"
+  },
+  "action_queue.delete": {
+    "en": "Delete",
+    "zh_CN": "删除"
+  },
+  "action_queue.duration.undo_unavailable": {
+    "en": "Apply the total duration in the native Inspector. The current undo history is unavailable.",
+    "zh_CN": "请在原生 Inspector 中提交总时长；当前历史不可用。"
+  },
+  "action_queue.duration_and_delay_must_be_finite_nonnegative_numbers": {
+    "en": "duration and delay must be finite nonnegative numbers.",
+    "zh_CN": "duration 和 delay 必须是有限非负数。"
+  },
+  "action_queue.duration_scale_must_be_a_finite_nonnegative_number": {
+    "en": "duration_scale must be a finite nonnegative number.",
+    "zh_CN": "duration_scale 必须是有限非负数。"
+  },
+  "action_queue.ease_type_is_outside_its_enum_range": {
+    "en": "ease_type is outside its enum range.",
+    "zh_CN": "ease_type 超出合法枚举范围。"
+  },
+  "action_queue.easing_curve_must_be_a_native_curve_or": {
+    "en": "easing_curve must be a native Curve or null.",
+    "zh_CN": "easing_curve 必须为原生 Curve 或 null。"
+  },
+  "action_queue.edit_gf_tween_step": {
+    "en": "Edit GF Tween Step",
+    "zh_CN": "修改 GF Tween 步骤"
+  },
+  "action_queue.edit_recipe": {
+    "en": "Edit Recipe",
+    "zh_CN": "编辑配方"
+  },
+  "action_queue.edit_shared_step_curve_in_inspector": {
+    "en": "Edit Shared Step / Curve in Inspector",
+    "zh_CN": "原生编辑共享步骤 / Curve"
+  },
+  "action_queue.edit_shared_step_in_inspector": {
+    "en": "Edit Shared Step in Inspector",
+    "zh_CN": "原生编辑共享步骤"
+  },
+  "action_queue.edit_two_page_transitions_and_local_tracks_then": {
+    "en": "Edit two-page transitions and local tracks, then preview the current recipe.",
+    "zh_CN": "编辑双页与局部轨道，预览当前配方"
+  },
+  "action_queue.empty_step": {
+    "en": "Empty Step",
+    "zh_CN": "空步骤"
+  },
+  "action_queue.fade_in": {
+    "en": "Fade In",
+    "zh_CN": "淡入显示"
+  },
+  "action_queue.fade_out": {
+    "en": "Fade Out",
+    "zh_CN": "淡出隐藏"
+  },
+  "action_queue.fade_the_current_alpha_to_0_while_preserving": {
+    "en": "Fade the current alpha to 0 while preserving color and node layout.",
+    "zh_CN": "alpha 从当前值到 0；保留颜色与节点布局。"
+  },
+  "action_queue.fade_the_current_alpha_to_1_while_preserving": {
+    "en": "Fade the current alpha to 1 while preserving the project color. Set alpha to 0 explicitly before preview and at runtime.",
+    "zh_CN": "alpha 从当前值到 1。样机和运行前须显式设 alpha 为 0；保留项目颜色。"
+  },
+  "action_queue.file.godot_motion_recipe": {
+    "en": "Godot Motion Recipe",
+    "zh_CN": "Godot 动效配方"
+  },
+  "action_queue.file.project_motion_script": {
+    "en": "Project Motion Script",
+    "zh_CN": "项目动效脚本"
+  },
+  "action_queue.forward": {
+    "en": "Forward",
+    "zh_CN": "正向"
+  },
+  "action_queue.group": {
+    "en": "%d · Group %d",
+    "zh_CN": "%d · 组 %d"
+  },
+  "action_queue.group.group": {
+    "en": "Group %d →",
+    "zh_CN": "组 %d →"
+  },
+  "action_queue.group_pending": {
+    "en": "%d · Group pending",
+    "zh_CN": "%d · 分组待确认"
+  },
+  "action_queue.includes_delays_sequential_and_parallel_steps_loops_and": {
+    "en": "Includes delays, sequential and parallel steps, loops and return trips. Adjust duration_scale to change the timing of the whole sequence.",
+    "zh_CN": "包含延迟、串并行、循环和往返；通过一个 duration_scale 调整完整节奏。"
+  },
+  "action_queue.incoming_page": {
+    "en": "Incoming Page",
+    "zh_CN": "入场页"
+  },
+  "action_queue.incoming_page_in_front": {
+    "en": "Incoming Page in Front",
+    "zh_CN": "新页在前"
+  },
+  "action_queue.inputs": {
+    "en": "Inputs: ",
+    "zh_CN": "输入 "
+  },
+  "action_queue.inspection_time_must_be_finite_and_within_the": {
+    "en": "Inspection time must be finite and within the captured timeline.",
+    "zh_CN": "检查时间必须是有限数，且位于已捕获的时间轴内。"
+  },
+  "action_queue.invalid_easing_curve": {
+    "en": "Invalid easing_curve: %s",
+    "zh_CN": "easing_curve 无效：%s"
+  },
+  "action_queue.invalid_binding_diagnostic": {
+    "en": "The effect returned an invalid binding diagnostic.",
+    "zh_CN": "动效绑定校验返回了无效的诊断记录。"
+  },
+  "action_queue.invalid_property_path": {
+    "en": "Invalid property path %s",
+    "zh_CN": "无效属性路径 %s",
+    "source": "无效属性路径 %s"
+  },
+  "action_queue.layout_has_no_rect2_for_this_target": {
+    "en": "Layout %s has no Rect2 for this target",
+    "zh_CN": "布局 %s 缺少该目标的 Rect2",
+    "source": "布局 %s 缺少该目标的 Rect2"
+  },
+  "action_queue.layout_interpolation_requires_a_control": {
+    "en": "Layout interpolation requires a Control",
+    "zh_CN": "布局插值需要 Control",
+    "source": "布局插值需要 Control"
+  },
+  "action_queue.list_item": {
+    "en": "List Item %d",
+    "zh_CN": "列表项 %d"
+  },
+  "action_queue.locate": {
+    "en": "Locate",
+    "zh_CN": "定位"
+  },
+  "action_queue.locate_invalid_field": {
+    "en": "Locate Invalid Field",
+    "zh_CN": "定位错误字段"
+  },
+  "action_queue.loop_count_must_be_an_integer": {
+    "en": "loop_count must be an integer.",
+    "zh_CN": "loop_count 必须是整数。"
+  },
+  "action_queue.missing": {
+    "en": "  Missing: ",
+    "zh_CN": "　缺少 "
+  },
+  "action_queue.missing_float_uniform": {
+    "en": "Missing float uniform %s",
+    "zh_CN": "缺少 float uniform %s",
+    "source": "缺少 float uniform %s"
+  },
+  "action_queue.missing_sampler2d_uniform": {
+    "en": "Missing sampler2D uniform %s",
+    "zh_CN": "缺少 sampler2D uniform %s",
+    "source": "缺少 sampler2D uniform %s"
+  },
+  "action_queue.move_from_the_current_position_by_80_pixels": {
+    "en": "Move from the current position by 80 pixels in 2D or UI, or by 1 unit in 3D.",
+    "zh_CN": "从当前姿态平移：2D/UI 为 80 像素，3D 为 1 单位。"
+  },
+  "action_queue.movement_offset": {
+    "en": "Movement Offset",
+    "zh_CN": "移动偏移"
+  },
+  "action_queue.multiple_tracks_write_to": {
+    "en": "Multiple tracks write to %s",
+    "zh_CN": "重复写入 %s",
+    "source": "重复写入 %s"
+  },
+  "action_queue.n_group_loop_n_s_s_nclick_to": {
+    "en": "%s\n%s · Group %d · Loop %d · %s\n%.3f–%.3f s (%.3f s)\nClick to seek. The step is also selected if its source is still current.",
+    "zh_CN": "%s\n%s · 组 %d · 循环 %d · %s\n%.3f–%.3f s（%.3f s）\n点击定位；来源仍一致时同步选中步骤。"
+  },
+  "action_queue.names_longer_than_256_characters_disable_timeline_linking": {
+    "en": "Names longer than 256 characters disable timeline linking and the merging of consecutive edits. Shorten the name here or open the shared step in the Inspector.",
+    "zh_CN": "名称超过 256 字符时，时间块联动和连续合并暂停；可在当前名称字段输入较短名称，或打开原生共享步骤修复。"
+  },
+  "action_queue.no_compatible_preview_scene_is_available_register_a": {
+    "en": "No compatible preview scene is available. Register a preview target that supports this configuration or check the steps and preview limits.",
+    "zh_CN": "没有兼容的预览场景；请登记支持此配置的样机，或检查步骤与预览范围。"
+  },
+  "action_queue.no_matching_properties": {
+    "en": "No matching properties",
+    "zh_CN": "无匹配属性"
+  },
+  "action_queue.numeric_initial_value_does_not_match_its_declared": {
+    "en": "Numeric initial value does not match its declared type and hard bounds.",
+    "zh_CN": "预览初值与声明类型或允许范围不符。"
+  },
+  "action_queue.numeric_preview_is_no_longer_configured_with_an": {
+    "en": "Numeric preview is no longer configured with an active owner and sample.",
+    "zh_CN": "数值预览缺少有效的所有者或样机。"
+  },
+  "action_queue.numeric_preview_requires_finite_nonnegative_time_and_a": {
+    "en": "Numeric preview requires finite nonnegative time and a captured timeline.",
+    "zh_CN": "数值预览需要有限的非负时间和已捕获的时间轴。"
+  },
+  "action_queue.numeric_sampling_returned_no_complete_bounded_values": {
+    "en": "Numeric sampling returned no complete bounded values.",
+    "zh_CN": "数值采样未返回完整且符合范围要求的数值。"
+  },
+  "action_queue.only_finite_loops_are_supported_from_1_to": {
+    "en": "Only finite loops are supported, from 1 to 32.",
+    "zh_CN": "只支持 1 至 32 次有限循环。"
+  },
+  "action_queue.only_native_gftweenactionstep_resources_can_be_copied_the": {
+    "en": "Only native GFTweenActionStep resources can be copied. The result must have at most 128 steps.",
+    "zh_CN": "只支持复制原生 GFTweenActionStep，且步骤数不能超过 128。"
+  },
+  "action_queue.only_step_resources_that_use_the_original_gftweenactionstep": {
+    "en": "Only step resources that use the original GFTweenActionStep script are supported.",
+    "zh_CN": "只支持使用 GFTweenActionStep 原始脚本的步骤资源。"
+  },
+  "action_queue.only_the_isolated_preview_target_is_adjusted_set": {
+    "en": "Only the isolated preview target is adjusted. Set the runtime target in your project. Unrecognized fields in the resource are preserved.",
+    "zh_CN": "仅调整隔离样机；真实运行目标仍由项目明确设置。不会清除资源声明中的未知字段。"
+  },
+  "action_queue.open_in_inspector": {
+    "en": "Open in Inspector",
+    "zh_CN": "在 Inspector 打开"
+  },
+  "action_queue.outgoing_page": {
+    "en": "Outgoing Page",
+    "zh_CN": "退场页"
+  },
+  "action_queue.outgoing_page_in_front": {
+    "en": "Outgoing Page in Front",
+    "zh_CN": "旧页在前"
+  },
+  "action_queue.overrides": {
+    "en": "Overrides: ",
+    "zh_CN": "覆盖："
+  },
+  "action_queue.page_duration_must_be_a_finite_nonnegative_value": {
+    "en": "Page duration must be a finite nonnegative value",
+    "zh_CN": "页面时长必须是有限非负值",
+    "source": "页面时长必须是有限非负值"
+  },
+  "action_queue.parallel": {
+    "en": "Parallel",
+    "zh_CN": "并行"
+  },
+  "action_queue.parallel.parallel": {
+    "en": " (parallel)",
+    "zh_CN": "（并行）"
+  },
+  "action_queue.parent_relative_units_require_a_control_and_a": {
+    "en": "Parent-relative units require a Control and a Vector2 property",
+    "zh_CN": "父区域单位需要 Control 与 Vector2 属性",
+    "source": "父区域单位需要 Control 与 Vector2 属性"
+  },
+  "action_queue.pause": {
+    "en": "Pause",
+    "zh_CN": "暂停"
+  },
+  "action_queue.paused": {
+    "en": "Paused",
+    "zh_CN": "已暂停"
+  },
+  "action_queue.paused_playback_is_no_longer_available": {
+    "en": "Paused playback is no longer available.",
+    "zh_CN": "暂停的播放会话已不可用。"
+  },
+  "action_queue.paused_previous_snapshot_n": {
+    "en": "Paused (previous snapshot)\n",
+    "zh_CN": "已暂停（旧快照）\n"
+  },
+  "action_queue.ping_pong_and_enable_playback_control_must_be": {
+    "en": "ping_pong and enable_playback_control must be booleans.",
+    "zh_CN": "ping_pong 和 enable_playback_control 必须是布尔值。"
+  },
+  "action_queue.plan_durations_and_delays_must_be_finite_nonnegative": {
+    "en": "Plan durations and delays must be finite nonnegative numbers.",
+    "zh_CN": "计划的时长与延迟必须是有限非负数。"
+  },
+  "action_queue.play": {
+    "en": "Play",
+    "zh_CN": "播放"
+  },
+  "action_queue.playback_complete": {
+    "en": "Playback complete",
+    "zh_CN": "播放完成"
+  },
+  "action_queue.playing": {
+    "en": "Playing",
+    "zh_CN": "播放中"
+  },
+  "action_queue.playing_previous_snapshot_n": {
+    "en": "Playing (previous snapshot)\n",
+    "zh_CN": "播放中（旧快照）\n"
+  },
+  "action_queue.prepare_a_valid_preview_to_capture_the_complete": {
+    "en": "Prepare a valid preview to capture the complete source.",
+    "zh_CN": "尚未捕获完整来源；请先准备有效预览。"
+  },
+  "action_queue.prepare_again": {
+    "en": "Prepare Again",
+    "zh_CN": "重新准备"
+  },
+  "action_queue.prepare_numeric_preview_before_changing_direction": {
+    "en": "Prepare numeric preview before changing direction.",
+    "zh_CN": "请先准备数值预览，再切换方向。"
+  },
+  "action_queue.prepare_preview_before_inspecting_a_time_in_its": {
+    "en": "Prepare preview before inspecting a time in its captured session.",
+    "zh_CN": "请先准备预览，再检查会话中的时间点。"
+  },
+  "action_queue.prepared_playback_is_no_longer_available": {
+    "en": "Prepared playback is no longer available.",
+    "zh_CN": "已准备的播放会话已不可用。"
+  },
+  "action_queue.preset_value": {
+    "en": "Preset Value",
+    "zh_CN": "预设值"
+  },
+  "action_queue.preview.compositing_material_required": {
+    "en": "Compositing requires a CanvasItem and a valid ShaderMaterial",
+    "zh_CN": "合成需要 CanvasItem 和有效 ShaderMaterial",
+    "source": "合成需要 CanvasItem 和有效 ShaderMaterial"
+  },
+  "action_queue.preview.lease_expired": {
+    "en": "Preview adapter owner, lease or sample expired during preparation.",
+    "zh_CN": "准备时，预览适配器的所有者、使用权或样机已失效。"
+  },
+  "action_queue.preview.prepare_session": {
+    "en": "Prepare numeric preview before inspecting its captured session.",
+    "zh_CN": "请先准备数值预览，再检查已捕获的会话。"
+  },
+  "action_queue.preview.sample_invalidated": {
+    "en": "Preview adapter invalidated its owned sample during submission.",
+    "zh_CN": "提交时，预览适配器使其持有的样机失效。"
+  },
+  "action_queue.preview_adapter_is_not_registered": {
+    "en": "Preview adapter is not registered.",
+    "zh_CN": "预览适配器尚未注册。"
+  },
+  "action_queue.preview_adapter_owner_lease_or_sample_expired": {
+    "en": "Preview adapter owner, lease or sample expired.",
+    "zh_CN": "预览适配器的所有者、使用权或样机已失效。"
+  },
+  "action_queue.preview_adapter_owner_lease_or_sample_expired_during": {
+    "en": "Preview adapter owner, lease or sample expired during state notification.",
+    "zh_CN": "通知状态时，预览适配器的所有者、使用权或样机已失效。"
+  },
+  "action_queue.preview_adapter_owner_lease_or_sample_is_no": {
+    "en": "Preview adapter owner, lease or sample is no longer available.",
+    "zh_CN": "预览适配器的所有者、使用权或样机已不可用。"
+  },
+  "action_queue.preview_curves_may_contain_at_most_65_536": {
+    "en": "Preview curves may contain at most 65,536 baked samples and 4,096 control points in total.",
+    "zh_CN": "预览曲线累计不能超过 65536 个烘焙采样和 4096 个控制点。"
+  },
+  "action_queue.preview_defaults": {
+    "en": "Preview Defaults",
+    "zh_CN": "样机初值"
+  },
+  "action_queue.preview_must_be_inside_the_scene_tree_with": {
+    "en": "Preview must be inside the scene tree with an available configured sample.",
+    "zh_CN": "请把预览加入场景树，并为其配置可用样机。"
+  },
+  "action_queue.preview_page_stacking": {
+    "en": "Preview Page Stacking",
+    "zh_CN": "样机页面叠放"
+  },
+  "action_queue.preview_sample_is_no_longer_available_after_restoring": {
+    "en": "Preview sample is no longer available after restoring its initial values.",
+    "zh_CN": "恢复初值后，预览样机已不可用。"
+  },
+  "action_queue.preview_sample_is_not_configured": {
+    "en": "Preview sample is not configured.",
+    "zh_CN": "尚未配置预览样机。"
+  },
+  "action_queue.preview_sample_or_playback_session_is_no_longer": {
+    "en": "Preview sample or playback session is no longer available.",
+    "zh_CN": "预览样机或播放会话已不可用。"
+  },
+  "action_queue.preview_target": {
+    "en": "Preview target: ",
+    "zh_CN": "预览目标："
+  },
+  "action_queue.preview_time_delta_must_be_finite_and_non": {
+    "en": "Preview time delta must be finite and non-negative.",
+    "zh_CN": "预览时间增量必须是有限非负数。"
+  },
+  "action_queue.previous_action_stopping": {
+    "en": "The previous action for track %d is still stopping its writes.",
+    "zh_CN": "轨道 %d 的旧动作正在停止写入"
+  },
+  "action_queue.previous_writer_pending": {
+    "en": "Track %d is waiting for the previous writer to release its property.",
+    "zh_CN": "轨道 %d 的旧写入尚未释放"
+  },
+  "action_queue.property_name_must_be_a_nodepath": {
+    "en": "property_name must be a NodePath.",
+    "zh_CN": "property_name 必须是 NodePath。"
+  },
+  "action_queue.property_values": {
+    "en": "Property Values",
+    "zh_CN": "属性数值"
+  },
+  "action_queue.ready": {
+    "en": "Ready",
+    "zh_CN": "就绪"
+  },
+  "action_queue.ready_to_play_or_seek": {
+    "en": "Ready to play or seek",
+    "zh_CN": "已准备，可播放或定位"
+  },
+  "action_queue.recipe_missing": {
+    "en": "Recipe missing",
+    "zh_CN": "缺少配方",
+    "source": "缺少配方"
+  },
+  "action_queue.rect2_supports_only_absolute_endpoints": {
+    "en": "Rect2 supports only absolute endpoints",
+    "zh_CN": "Rect2 仅支持绝对端点",
+    "source": "Rect2 仅支持绝对端点"
+  },
+  "action_queue.reset": {
+    "en": "Reset",
+    "zh_CN": "复位"
+  },
+  "action_queue.resource_resource_name_identifies_this_step_in_the": {
+    "en": "Resource.resource_name identifies this step in the editor. Playback and step markers use separate settings.",
+    "zh_CN": "Resource.resource_name：供作者识别步骤，不参与播放或步骤标记。"
+  },
+  "action_queue.restore": {
+    "en": "Restore",
+    "zh_CN": "恢复"
+  },
+  "action_queue.restore_initial_values_on_finish_must_be_a": {
+    "en": "restore_initial_values_on_finish must be a boolean.",
+    "zh_CN": "restore_initial_values_on_finish 必须是布尔值。"
+  },
+  "action_queue.restore_managed_fields_for_this_step": {
+    "en": "Restore Managed Fields for This Step",
+    "zh_CN": "恢复此步骤受管字段"
+  },
+  "action_queue.resume": {
+    "en": "Resume",
+    "zh_CN": "继续"
+  },
+  "action_queue.reverse": {
+    "en": "Reverse",
+    "zh_CN": "反向"
+  },
+  "action_queue.rotate_45_degrees_from_the_current_angle_in": {
+    "en": "Rotate 45 degrees from the current angle. In 3D, rotate about the Y axis.",
+    "zh_CN": "从当前角度偏移 45 度；3D 绕 Y 轴。"
+  },
+  "action_queue.rotation_offset": {
+    "en": "Rotation Offset",
+    "zh_CN": "旋转偏移"
+  },
+  "action_queue.run_project_specific_targets_in_the_actual_page": {
+    "en": ". Run project-specific targets in the actual page to compare the result.",
+    "zh_CN": "。项目专用目标可在真实页面对照中运行。"
+  },
+  "action_queue.save_failed": {
+    "en": "Save failed: %s",
+    "zh_CN": "保存失败：%s"
+  },
+  "action_queue.save_project_recipe_as": {
+    "en": "Save Project Recipe As…",
+    "zh_CN": "另存项目配方…"
+  },
+  "action_queue.scale_from_the_current_value_to_1_2": {
+    "en": "Scale from the current value to 1.2 on each axis. You can adjust the target value.",
+    "zh_CN": "从当前缩放到各轴 1.2；目标值可继续调整。"
+  },
+  "action_queue.scale_pulse": {
+    "en": "Scale Pulse",
+    "zh_CN": "缩放脉冲"
+  },
+  "action_queue.scale_to_target": {
+    "en": "Scale to Target",
+    "zh_CN": "缩放到目标值"
+  },
+  "action_queue.scale_up_to_1_08_then_restore_unit": {
+    "en": "Scale up to 1.08, then restore unit scale. Start from unit scale in preview and at runtime, or adjust the final value for a different starting scale.",
+    "zh_CN": "放大到 1.08 后恢复单位缩放。样机和运行前须为单位缩放；其他基线请修改终点。"
+  },
+  "action_queue.scaled_duration_and_delay_must_be_finite_numbers": {
+    "en": "Scaled duration and delay must be finite numbers.",
+    "zh_CN": "缩放后的 duration 和 delay 必须是有限数。"
+  },
+  "action_queue.search_previewable_properties_keeps_the_manual_path_above": {
+    "en": "Search previewable properties (keeps the manual path above)",
+    "zh_CN": "搜索可预览属性（保留上方手动路径）"
+  },
+  "action_queue.seconds_unit": {
+    "en": "s",
+    "zh_CN": "秒"
+  },
+  "action_queue.seek_to_the_current_time_again_for_a": {
+    "en": "Seek to the current time again. For a zero-duration configuration, inspect the instantaneous end value.",
+    "zh_CN": "重复定位当前秒数；零时长配置也可检查其瞬时终值。"
+  },
+  "action_queue.seek_within_the_prepared_snapshot_and_pause_later": {
+    "en": "Seek within the prepared snapshot and pause. Later configuration edits take effect when you prepare it again.",
+    "zh_CN": "定位准备好的快照并暂停，不读取后续配置修改。"
+  },
+  "action_queue.select_a_native_tween_configuration_resource": {
+    "en": "Select a native Tween configuration resource.",
+    "zh_CN": "请选择原生 Tween 配置资源。"
+  },
+  "action_queue.select_a_preview_target": {
+    "en": "Select a preview target.",
+    "zh_CN": "请选择预览目标。"
+  },
+  "action_queue.select_a_preview_target_above_to_search_its": {
+    "en": "Select a preview target above to search its properties.",
+    "zh_CN": "尚未选择预览目标；在上方选择后可搜索属性。"
+  },
+  "action_queue.select_a_saved_tween_configuration_or_create_a": {
+    "en": "Select a saved Tween configuration or create a new one first.",
+    "zh_CN": "先选择已保存的 Tween 配置，或创建新配置。"
+  },
+  "action_queue.select_a_valid_target_to_prepare_the_timeline": {
+    "en": "Select a valid target to prepare the timeline",
+    "zh_CN": "选择有效目标以准备时间轴"
+  },
+  "action_queue.select_preview_target": {
+    "en": "Select preview target…",
+    "zh_CN": "选择预览目标…"
+  },
+  "action_queue.select_property": {
+    "en": "Select property…",
+    "zh_CN": "选择属性…"
+  },
+  "action_queue.select_this_step_without_changing_playback_settings": {
+    "en": "Select this step without changing playback settings.",
+    "zh_CN": "选择此步骤，不修改播放配置。"
+  },
+  "action_queue.selected_step": {
+    "en": "Selected step %d · %s",
+    "zh_CN": "已定位步骤 %d · %s"
+  },
+  "action_queue.selected_step.selected_step": {
+    "en": "Selected step %d%s",
+    "zh_CN": "已定位步骤 %d%s"
+  },
+  "action_queue.selecting_a_target_prepares_its_timeline_drag_or": {
+    "en": "Selecting a target prepares its timeline. Drag or enter a time in seconds to seek. Playback and seeking use the same snapshot. Changes to the configuration do not interrupt playback. Select Prepare Again to use the latest changes. Step markers do not emit notifications.",
+    "zh_CN": "选择目标后自动准备时间轴，可直接拖动或输入秒数定位。播放与定位使用同一冻结快照；配置修改不会打断播放，点击“重新准备”接纳新版本。步骤标记不发出通知。"
+  },
+  "action_queue.sequential": {
+    "en": "Sequential",
+    "zh_CN": "串行"
+  },
+  "action_queue.several_preview_scenes_are_compatible_select_a_use": {
+    "en": "Several preview scenes are compatible. Select a use case. This selection is remembered for the current editor session.",
+    "zh_CN": "有多个兼容的预览场景，请选择用途；选择会在本次编辑器会话中保留。"
+  },
+  "action_queue.shrink_slightly_enlarge_then_restore_unit_scale_start": {
+    "en": "Shrink slightly, enlarge, then restore unit scale. Start from unit scale in preview and at runtime, or adjust the final value for a different starting scale.",
+    "zh_CN": "轻微收缩、放大后恢复单位缩放。样机和运行前须为单位缩放；其他基线请修改终点。"
+  },
+  "action_queue.start_and_end_time_for_each_target_double": {
+    "en": "Start and end time for each target. Double-click to seek.",
+    "zh_CN": "每个目标的起止时刻；双击可定位"
+  },
+  "action_queue.start_from_a_preset_or_add_a_step": {
+    "en": "Start from a preset or add a step. Use the native configuration fields below to set looping and timing.",
+    "zh_CN": "从预设开始，或添加一个步骤。循环和时间策略沿用下方原生配置字段。"
+  },
+  "action_queue.step": {
+    "en": "Step %d",
+    "zh_CN": "步骤 %d"
+  },
+  "action_queue.step.step": {
+    "en": "Step %d%s%s",
+    "zh_CN": "步骤 %d%s%s"
+  },
+  "action_queue.step.summary": {
+    "en": "Step %d: %s",
+    "zh_CN": "步骤 %d：%s"
+  },
+  "action_queue.step_must_contain_a_gftweenactionstep_resource": {
+    "en": "Step %d must contain a GFTweenActionStep resource.",
+    "zh_CN": "步骤 %d 必须是非空 GFTweenActionStep 资源。"
+  },
+  "action_queue.step_name": {
+    "en": "Step Name",
+    "zh_CN": "步骤名称"
+  },
+  "action_queue.stop": {
+    "en": "Stop",
+    "zh_CN": "停止"
+  },
+  "action_queue.stop_and_restore_the_preview_target_s_initial": {
+    "en": "Stop and restore the preview target's initial values.",
+    "zh_CN": "停止并恢复样机初值。"
+  },
+  "action_queue.stop_on_the_current_frame_playing_again_starts": {
+    "en": "Stop on the current frame. Playing again starts from the initial values.",
+    "zh_CN": "停止并保留当前画面；再次播放从初值开始。"
+  },
+  "action_queue.subtle_emphasis": {
+    "en": "Subtle Emphasis",
+    "zh_CN": "轻微强调"
+  },
+  "action_queue.the_calculated_scale_is_invalid_the_configuration_is": {
+    "en": "The calculated scale is invalid. The configuration is unchanged.",
+    "zh_CN": "换算结果的倍率无效；原配置未改动。"
+  },
+  "action_queue.the_calculated_scale_must_be_a_finite_positive": {
+    "en": "The calculated scale must be a finite positive number.",
+    "zh_CN": "换算后的倍率必须是有限正数。"
+  },
+  "action_queue.the_configuration_has_changed_this_preview_shows_the": {
+    "en": "The configuration has changed. This preview shows the previous snapshot. Select Prepare Again to update it.",
+    "zh_CN": "预览已过期：配置已修改；当前画面使用旧快照。点击“重新准备”更新。"
+  },
+  "action_queue.the_current_duration_scale_must_be_a_finite": {
+    "en": "The current duration scale must be a finite positive number.",
+    "zh_CN": "当前时长倍率必须是有限正数。"
+  },
+  "action_queue.the_current_path_is_included_in_this_list": {
+    "en": "The current path is included in this list.",
+    "zh_CN": "当前路径在此有限目录中。"
+  },
+  "action_queue.the_current_path_is_outside_this_preview_list": {
+    "en": "The current path is outside this preview list. Its value is preserved. You can edit it manually and bind it to the runtime target.",
+    "zh_CN": "当前路径不在此预览目录中；保留原值，可继续手动编辑并绑定真实运行时目标。"
+  },
+  "action_queue.the_current_plan_is_invalid_prepare_a_valid": {
+    "en": "The current plan is invalid. Prepare a valid preview first.",
+    "zh_CN": "当前计划无效；请先准备有效预览。"
+  },
+  "action_queue.the_current_preview_target_does_not_support_select": {
+    "en": "The current preview target does not support %s. Select a target that supports this property.",
+    "zh_CN": "当前预览目标不支持属性 %s；请选择支持该属性的预览目标。"
+  },
+  "action_queue.the_current_total_duration_must_be_greater_than": {
+    "en": "The current total duration must be greater than zero. An instantaneous plan cannot be rescaled.",
+    "zh_CN": "当前总时长必须大于零；瞬时计划不能换算倍率。"
+  },
+  "action_queue.the_duration_scale_field_is_unavailable_in_this": {
+    "en": "The duration scale field is unavailable in this Inspector. The configuration is unchanged.",
+    "zh_CN": "当前 Inspector 的时长倍率字段不可用，原配置未改动。"
+  },
+  "action_queue.the_effect_template_is_empty": {
+    "en": "The effect template is empty",
+    "zh_CN": "效果模板为空"
+  },
+  "action_queue.the_endpoint_type_for_property_does_not_match": {
+    "en": "The endpoint type for property %s does not match %s",
+    "zh_CN": "属性 %s 端点类型与 %s 不符",
+    "source": "属性 %s 端点类型与 %s 不符"
+  },
+  "action_queue.the_group_diagram_requires_native_steps_use_the": {
+    "en": "The group diagram requires native steps. Use the selector to find and repair empty or custom steps.",
+    "zh_CN": "分组示意需要完整原生步骤；可在选择器中定位并修复空或自定义步骤。"
+  },
+  "action_queue.the_live_action_on_track_cannot_take_over": {
+    "en": "The live action on track %d cannot take over from the current pose",
+    "zh_CN": "轨道 %d 的实播动作不支持按当前姿态交接",
+    "source": "轨道 %d 的实播动作不支持按当前姿态交接"
+  },
+  "action_queue.the_native_inspector_edits_the_shared_step_and": {
+    "en": "The native Inspector edits the shared step and Curve directly. Use Copy in the step form to create an independent step and curve. Refresh the preview after editing the curve.",
+    "zh_CN": "原生入口直接编辑当前步骤和 Curve，会影响共享引用。步骤表单的“复制”会生成独立步骤与曲线。修改曲线后重新预览。"
+  },
+  "action_queue.the_new_configuration_uses_the_selected_preview_target": {
+    "en": "The new configuration uses the selected preview target. Edit steps, seek on the timeline and save in the Inspector.",
+    "zh_CN": "新建后沿用所选样机，在 Inspector 调整步骤、定位时间条并保存。"
+  },
+  "action_queue.the_player_must_enter_the_scene_tree_first": {
+    "en": "The player must enter the scene tree first",
+    "zh_CN": "播放器需要先进入场景树",
+    "source": "播放器需要先进入场景树"
+  },
+  "action_queue.the_preset_version_is_unknown_or_its_record": {
+    "en": "The preset version is unknown or its record is invalid. You can continue editing, but the preset cannot be restored.",
+    "zh_CN": "预设来源版本未知或记录无效；可继续编辑，恢复预设不可用。"
+  },
+  "action_queue.the_preview_defaults_include_root_properties_that_the": {
+    "en": "The preview defaults include root properties that the current scene does not declare.",
+    "zh_CN": "预览初值包含当前场景未声明的根属性。"
+  },
+  "action_queue.the_preview_scene_declared_by_this_resource_has": {
+    "en": "The preview scene declared by this resource has not been registered: %s.",
+    "zh_CN": "资源声明的预览场景尚未注册：%s。"
+  },
+  "action_queue.the_preview_scene_has_been_unregistered": {
+    "en": "The preview scene has been unregistered.",
+    "zh_CN": "预览场景已注销。"
+  },
+  "action_queue.the_preview_scene_has_not_been_registered": {
+    "en": "The preview scene has not been registered.",
+    "zh_CN": "预览场景未注册。"
+  },
+  "action_queue.the_previous_preview_scene_is_unavailable_select_a": {
+    "en": "The previous preview scene is unavailable. Select a use case again.",
+    "zh_CN": "原预览场景已不可用，请重新选择用途。"
+  },
+  "action_queue.the_property_path_is_empty": {
+    "en": "The property path is empty",
+    "zh_CN": "属性路径为空",
+    "source": "属性路径为空"
+  },
+  "action_queue.the_scale_does_not_match_the_captured_source": {
+    "en": "The scale does not match the captured source. Prepare the preview again.",
+    "zh_CN": "倍率与捕获来源不一致；请重新准备。"
+  },
+  "action_queue.the_selected_preview_scene_is_unavailable_select_another": {
+    "en": "The selected preview scene is unavailable. Select another scene.",
+    "zh_CN": "选择的预览场景已不可用，请重新选择。"
+  },
+  "action_queue.the_source_has_changed_prepare_the_preview_again": {
+    "en": "The source has changed. Prepare the preview again before adjusting the total duration.",
+    "zh_CN": "来源已变化；请先重新准备，再调整总时长。"
+  },
+  "action_queue.the_source_step_was_replaced_or_renamed_timeline": {
+    "en": "The source step was replaced or renamed. Timeline blocks still seek within the previous snapshot. Prepare the preview again to link them to the current step form.",
+    "zh_CN": "来源步骤已替换或改名：时间块仍定位旧快照。重新准备后可联动当前步骤表单。"
+  },
+  "action_queue.the_steps_property_must_be_an_array": {
+    "en": "The steps property must be an array.",
+    "zh_CN": "配置 steps 必须是数组。"
+  },
+  "action_queue.the_suggested_defaults_were_not_applied_check_the": {
+    "en": "The suggested defaults were not applied. Check the current scene and resource declaration. The original values are intact.",
+    "zh_CN": "建议初值未接纳；请检查当前场景及资源声明，原初值未改动。"
+  },
+  "action_queue.the_target_has_no_property": {
+    "en": "The target has no property %s",
+    "zh_CN": "目标缺少属性 %s",
+    "source": "目标缺少属性 %s"
+  },
+  "action_queue.the_target_left_the_scene_tree_or_was": {
+    "en": "The target left the scene tree or was freed while binding",
+    "zh_CN": "绑定期间目标已退出场景或释放",
+    "source": "绑定期间目标已退出场景或释放"
+  },
+  "action_queue.the_target_total_duration_must_be_a_finite": {
+    "en": "The target total duration must be a finite positive number.",
+    "zh_CN": "目标总时长必须是有限正数。"
+  },
+  "action_queue.the_target_value_must_be_finite_each_numeric": {
+    "en": "The target value must be finite. Each numeric component must have an absolute value of at most 1,000,000.",
+    "zh_CN": "目标值必须有限，且各数值分量的绝对值不超过 1000000。"
+  },
+  "action_queue.the_target_value_must_be_numeric_and_compatible": {
+    "en": "The target value must be numeric and compatible with the property.",
+    "zh_CN": "目标值必须是与属性兼容的数值。"
+  },
+  "action_queue.the_target_value_must_have_the_same_type": {
+    "en": "The target value must have the same type as the preview property.",
+    "zh_CN": "目标值类型必须与预览属性一致。"
+  },
+  "action_queue.the_total_duration_could_not_be_calculated_the": {
+    "en": "The total duration could not be calculated. The configuration is unchanged.",
+    "zh_CN": "无法换算总时长；原配置未改动。"
+  },
+  "action_queue.the_trigger_ratio_for_track_is_out_of": {
+    "en": "The trigger ratio for track %d is out of range",
+    "zh_CN": "轨道 %d 的触发比例超出范围",
+    "source": "轨道 %d 的触发比例超出范围"
+  },
+  "action_queue.the_tween_configuration_dialog_is_open_choose_a": {
+    "en": "The Tween configuration dialog is open. Choose a save location to create it.",
+    "zh_CN": "已打开 Tween 配置创建窗口；确认保存位置后创建。"
+  },
+  "action_queue.the_upper_bound_on_the_sum_of_all": {
+    "en": "The upper bound on the sum of all step durations and delays, multiplied by the loop count, must be at most 120 seconds.",
+    "zh_CN": "全部步骤持续时间与延迟的保守累计值乘循环次数不能超过 120 秒。"
+  },
+  "action_queue.this_editor_supports_up_to_128_steps_use": {
+    "en": "This editor supports up to 128 steps. Use the native resource editor or edit the steps in code.",
+    "zh_CN": "此创作界面最多编辑 128 个步骤；请使用原生资源或代码编辑。"
+  },
+  "action_queue.this_property_is_unsupported_as_a_preview_default": {
+    "en": "This property is unsupported as a preview default.",
+    "zh_CN": "不支持该预览初值属性。"
+  },
+  "action_queue.this_recipe_needs_a_project_scene_and_bindings": {
+    "en": "This recipe needs a project scene and bindings. Compare it in the actual scene.",
+    "zh_CN": "此配方需要项目场景与绑定，请使用真实场景对照"
+  },
+  "action_queue.this_step_is_empty_or_uses_a_custom": {
+    "en": "This step is empty or uses a custom script. You can delete it or edit it in the native Inspector. Native edits affect all resources that share the step.",
+    "zh_CN": "该步骤为空或使用自定义脚本，无法在此复制；保留原值，可删除或在原生 Inspector 中编辑。原生编辑会影响共享此步骤的其他资源。"
+  },
+  "action_queue.this_will_replace_all_steps_including_custom_curves": {
+    "en": "This will replace all %d steps, including custom Curves. Loop settings and other root fields retain their current values. You can undo this action.",
+    "zh_CN": "将替换全部 %d 个步骤（含自定义 Curve）。循环和其他根配置字段保持当前值。此操作可撤销。"
+  },
+  "action_queue.timeline.total_duration": {
+    "en": "/ %.3f s",
+    "zh_CN": "/ %.3f 秒"
+  },
+  "action_queue.to_inspect_reverse_playback_first_prepare_a_configuration": {
+    "en": "To inspect reverse playback, first prepare a configuration with playback control or ping-pong enabled.",
+    "zh_CN": "反向检查需要先准备启用受控播放或往返的配置。"
+  },
+  "action_queue.total_duration": {
+    "en": "Total Duration",
+    "zh_CN": "完整总时长"
+  },
+  "action_queue.total_duration_applied_active_playback_continues_to_use": {
+    "en": "Total duration applied. Active playback continues to use the previous snapshot.",
+    "zh_CN": "总时长已提交；播放中的旧快照仍保持冻结。"
+  },
+  "action_queue.track": {
+    "en": "Track %d (%s): %s",
+    "zh_CN": "轨道 %d (%s): %s",
+    "source": "轨道 %d (%s): %s"
+  },
+  "action_queue.track_could_not_acquire_write_access_to_its": {
+    "en": "Track %d could not acquire write access to its property",
+    "zh_CN": "轨道 %d 未取得属性写入权",
+    "source": "轨道 %d 未取得属性写入权"
+  },
+  "action_queue.track_did_not_return_a_valid_sampling_operation": {
+    "en": "Track %d did not return a valid sampling operation or action",
+    "zh_CN": "轨道 %d 未返回有效采样操作或动作",
+    "source": "轨道 %d 未返回有效采样操作或动作"
+  },
+  "action_queue.track_has_invalid_timing": {
+    "en": "Track %d has invalid timing",
+    "zh_CN": "轨道 %d 的时间非法",
+    "source": "轨道 %d 的时间非法"
+  },
+  "action_queue.track_has_no_valid_target": {
+    "en": "Track %d has no valid target %s",
+    "zh_CN": "轨道 %d 缺少有效目标 %s",
+    "source": "轨道 %d 缺少有效目标 %s"
+  },
+  "action_queue.track_input_declares_an_invalid_variant_type": {
+    "en": "Track %d input %s declares an invalid Variant type",
+    "zh_CN": "轨道 %d 输入 %s 声明了无效的 Variant 类型",
+    "source": "轨道 %d 输入 %s 声明了无效的 Variant 类型"
+  },
+  "action_queue.track_input_expects_but_received": {
+    "en": "Track %d input %s expects %s but received %s",
+    "zh_CN": "轨道 %d 输入 %s 期望 %s，实际 %s",
+    "source": "轨道 %d 输入 %s 期望 %s，实际 %s"
+  },
+  "action_queue.track_input_requires_a_variant_native_class_or": {
+    "en": "Track %d input %s requires a Variant, native class or script type",
+    "zh_CN": "轨道 %d 输入 %s 需要 Variant、原生类或脚本类型",
+    "source": "轨道 %d 输入 %s 需要 Variant、原生类或脚本类型"
+  },
+  "action_queue.track_requires_an_effect_or_a_marker": {
+    "en": "Track %d requires an effect or a marker",
+    "zh_CN": "轨道 %d 需要效果或标记",
+    "source": "轨道 %d 需要效果或标记"
+  },
+  "action_queue.transition_type_and_ease_type_must_be_valid": {
+    "en": "transition_type and ease_type must be valid integer enum values.",
+    "zh_CN": "transition_type 和 ease_type 必须是合法枚举整数。"
+  },
+  "action_queue.transition_type_is_outside_its_enum_range": {
+    "en": "transition_type is outside its enum range.",
+    "zh_CN": "transition_type 超出合法枚举范围。"
+  },
+  "action_queue.tween.task.create.description": {
+    "en": "Create an editable motion resource from a preset, adjust its steps and preview it.",
+    "zh_CN": "从预设创建可编辑的动效资源，调整步骤并预览。"
+  },
+  "action_queue.tween.task.create.group": {
+    "en": "Start creating",
+    "zh_CN": "开始制作"
+  },
+  "action_queue.tween.task.create.keyword_1": {
+    "en": "Tween",
+    "zh_CN": "Tween"
+  },
+  "action_queue.tween.task.create.keyword_2": {
+    "en": "Animation",
+    "zh_CN": "动画"
+  },
+  "action_queue.tween.task.create.keyword_3": {
+    "en": "Motion",
+    "zh_CN": "动效"
+  },
+  "action_queue.tween.task.create.keyword_4": {
+    "en": "Tweening",
+    "zh_CN": "缓动"
+  },
+  "action_queue.tween.task.create.title": {
+    "en": "Create Tween Animation",
+    "zh_CN": "创建 Tween 动效"
+  },
+  "action_queue.tween.task.ui_motion.description": {
+    "en": "Combine tracks for two pages and their components, then preview the recipe on a sample.",
+    "zh_CN": "组合双页和组件轨道，在样机上预览当前配方。"
+  },
+  "action_queue.tween.task.ui_motion.group": {
+    "en": "Start creating",
+    "zh_CN": "开始制作"
+  },
+  "action_queue.tween.task.ui_motion.keyword_1": {
+    "en": "Interface",
+    "zh_CN": "界面"
+  },
+  "action_queue.tween.task.ui_motion.keyword_2": {
+    "en": "Transition",
+    "zh_CN": "转场"
+  },
+  "action_queue.tween.task.ui_motion.keyword_3": {
+    "en": "Component",
+    "zh_CN": "组件"
+  },
+  "action_queue.tween.task.ui_motion.keyword_4": {
+    "en": "Preview",
+    "zh_CN": "预览"
+  },
+  "action_queue.tween.task.ui_motion.title": {
+    "en": "UI Motion",
+    "zh_CN": "界面动效"
+  },
+  "action_queue.tween_configuration": {
+    "en": "Tween Configuration",
+    "zh_CN": "Tween 配置"
+  },
+  "action_queue.tween_preview": {
+    "en": "Tween Preview",
+    "zh_CN": "Tween 预览"
+  },
+  "action_queue.tween_steps_do_not_meet_the_target_or": {
+    "en": "Tween steps do not meet the target or controlled-playback requirements",
+    "zh_CN": "Tween 步骤不满足目标或受控播放要求",
+    "source": "Tween 步骤不满足目标或受控播放要求"
+  },
+  "action_queue.ui_motion": {
+    "en": "UI Motion",
+    "zh_CN": "界面动效"
+  },
+  "action_queue.ui_motion_is_open": {
+    "en": "UI Motion is open",
+    "zh_CN": "界面动效已打开"
+  },
+  "action_queue.ui_movement_offset": {
+    "en": "UI Movement Offset",
+    "zh_CN": "UI 移动偏移"
+  },
+  "action_queue.ui_property_demo": {
+    "en": "UI Property Demo",
+    "zh_CN": "UI 属性演示"
+  },
+  "action_queue.unable_to_construct_the_validated_preview_step": {
+    "en": "Unable to construct the validated preview step.",
+    "zh_CN": "无法构建已通过校验的预览步骤。"
+  },
+  "action_queue.unknown_preview_target_type": {
+    "en": "Unknown preview target type.",
+    "zh_CN": "未知预览目标类型。"
+  },
+  "action_queue.unsaved_recipe": {
+    "en": "Unsaved recipe",
+    "zh_CN": "尚未保存的配方"
+  },
+  "action_queue.unsupported_preview_target_kind": {
+    "en": "Unsupported preview target kind.",
+    "zh_CN": "预览目标类型不受支持。"
+  },
+  "action_queue.use_suggested_preview_defaults": {
+    "en": "Use Suggested Preview Defaults",
+    "zh_CN": "使用建议样机初值"
+  }
+}

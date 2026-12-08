@@ -87,7 +87,7 @@ func get_remap_config() -> GFInputRemapConfig:
 func load_context_path(path: String) -> Error:
 ```
 
-从资源路径载入独立的只读磁盘快照，包含外部子资源；不覆写其他编辑器 owner 的缓存草稿。
+显式打开资源时，静态未能确认的脚本由 Godot 加载并核验类型。成功后采用包含外部子资源的独立只读磁盘快照。
 
 参数：
 

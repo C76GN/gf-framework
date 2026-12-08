@@ -1,0 +1,341 @@
+{
+  "scene_groups.a_directory_disappeared_or_became_a_filesystem_link": {
+    "en": "A directory disappeared or became a filesystem link.",
+    "zh_CN": "目录路径已消失或成为文件系统链接。",
+    "source": "目录路径已消失或成为文件系统链接。"
+  },
+  "scene_groups.checked_entries_processed_scenes_and_collected_declarations": {
+    "en": "%s Checked %d entries, processed %d scenes, and collected %d declarations.",
+    "zh_CN": "%s 已检查 %d 个条目、处理 %d 个场景、收集 %d 条声明。"
+  },
+  "scene_groups.checked_entries_processed_scripts_and_collected_calls": {
+    "en": "%s Checked %d entries, processed %d scripts, and collected %d calls.",
+    "zh_CN": "%s 已检查 %d 个条目、处理 %d 个脚本、收集 %d 处调用。"
+  },
+  "scene_groups.could_not_enumerate_a_directory_found_during_the": {
+    "en": "Could not enumerate a directory found during the scan.",
+    "zh_CN": "无法枚举已发现的目录。",
+    "source": "无法枚举已发现的目录。"
+  },
+  "scene_groups.could_not_enumerate_the_scan_directory": {
+    "en": "Could not enumerate the scan directory.",
+    "zh_CN": "无法枚举扫描目录。",
+    "source": "无法枚举扫描目录。"
+  },
+  "scene_groups.could_not_inspect_the_parent_path_of_the": {
+    "en": "Could not inspect the parent path of the scan directory.",
+    "zh_CN": "无法检查扫描目录的父路径。",
+    "source": "无法检查扫描目录的父路径。"
+  },
+  "scene_groups.could_not_open_a_directory_found_during_the": {
+    "en": "Could not open a directory found during the scan.",
+    "zh_CN": "无法打开已发现的目录。",
+    "source": "无法打开已发现的目录。"
+  },
+  "scene_groups.could_not_open_a_scene_file_found_during": {
+    "en": "Could not open a scene file found during the scan.",
+    "zh_CN": "无法打开已发现的场景文件。",
+    "source": "无法打开已发现的场景文件。"
+  },
+  "scene_groups.could_not_open_a_script_found_during_the": {
+    "en": "Could not open a script found during the scan.",
+    "zh_CN": "无法打开已发现的脚本。",
+    "source": "无法打开已发现的脚本。"
+  },
+  "scene_groups.could_not_open_the_scan_directory": {
+    "en": "Could not open the scan directory.",
+    "zh_CN": "无法打开扫描目录。",
+    "source": "无法打开扫描目录。"
+  },
+  "scene_groups.could_not_open_the_scene_containing_this_declaration": {
+    "en": "Could not open the scene containing this declaration. Check that the resource is readable, then refresh and try again.",
+    "zh_CN": "未能打开声明场景，请确认资源仍可读取后刷新重试。"
+  },
+  "scene_groups.dock.scene_groups.label": {
+    "en": "GF Scene Groups",
+    "zh_CN": "GF 场景组"
+  },
+  "scene_groups.dock.scene_groups.short_label": {
+    "en": "Group search",
+    "zh_CN": "组查询"
+  },
+  "scene_groups.dynamic_group_name": {
+    "en": "Dynamic group name",
+    "zh_CN": "动态组名"
+  },
+  "scene_groups.editor_selection_is_unavailable": {
+    "en": "Editor selection is unavailable.",
+    "zh_CN": "编辑器选择服务不可用。"
+  },
+  "scene_groups.filesystem_links_are_skipped": {
+    "en": "Filesystem links are skipped.",
+    "zh_CN": "不扫描文件系统链接。",
+    "source": "不扫描文件系统链接。"
+  },
+  "scene_groups.godot_could_not_load_this_file_as_a": {
+    "en": "Godot could not load this file as a PackedScene.",
+    "zh_CN": "Godot 无法将文件读取为 PackedScene。",
+    "source": "Godot 无法将文件读取为 PackedScene。"
+  },
+  "scene_groups.group": {
+    "en": "Group",
+    "zh_CN": "组"
+  },
+  "scene_groups.locate_node": {
+    "en": "Locate node",
+    "zh_CN": "定位节点"
+  },
+  "scene_groups.located": {
+    "en": "Located %s :: %s",
+    "zh_CN": "已定位 %s :: %s"
+  },
+  "scene_groups.matches_of": {
+    "en": "Matches %d–%d of %d",
+    "zh_CN": "%d–%d / %d 条匹配"
+  },
+  "scene_groups.method": {
+    "en": "Method",
+    "zh_CN": "方法"
+  },
+  "scene_groups.more_issues_are_not_shown": {
+    "en": "%d more issues are not shown.",
+    "zh_CN": "另有 %d 条问题未展开。"
+  },
+  "scene_groups.navigation_is_available_only_in_the_godot_editor": {
+    "en": "Navigation is available only in the Godot editor.",
+    "zh_CN": "定位仅在 Godot 编辑器中可用。"
+  },
+  "scene_groups.next_page": {
+    "en": "Next page",
+    "zh_CN": "下一页"
+  },
+  "scene_groups.no_matching_declarations": {
+    "en": "No matching declarations.",
+    "zh_CN": "未发现匹配声明。"
+  },
+  "scene_groups.no_matching_results": {
+    "en": "No matching results.",
+    "zh_CN": "暂无匹配结果。"
+  },
+  "scene_groups.no_scan_yet_click_refresh_to_read_files": {
+    "en": "No scan yet. Click Refresh to read files from disk.",
+    "zh_CN": "尚未扫描。点击刷新读取磁盘文件。"
+  },
+  "scene_groups.node_path": {
+    "en": "Node path",
+    "zh_CN": "节点路径"
+  },
+  "scene_groups.open_script": {
+    "en": "Open script",
+    "zh_CN": "打开脚本"
+  },
+  "scene_groups.open_the_scene_declaration_and_select_its_node": {
+    "en": "Open the scene declaration and select its node, or double-click a result",
+    "zh_CN": "打开声明场景并选中节点，也可双击结果"
+  },
+  "scene_groups.open_the_selected_result_or_double_click_to": {
+    "en": "Open the selected result or double-click to go to it.",
+    "zh_CN": "打开所选结果，也可双击定位。"
+  },
+  "scene_groups.opening_the_scene_containing_this_declaration": {
+    "en": "Opening the scene containing this declaration…",
+    "zh_CN": "正在打开声明场景…"
+  },
+  "scene_groups.previous_page": {
+    "en": "Previous page",
+    "zh_CN": "上一页"
+  },
+  "scene_groups.receiver_needs_confirmation": {
+    "en": "Receiver needs confirmation",
+    "zh_CN": "接收对象待确认"
+  },
+  "scene_groups.refresh": {
+    "en": "Refresh",
+    "zh_CN": "刷新"
+  },
+  "scene_groups.reread_scenes_from_disk": {
+    "en": "Reread scenes from disk",
+    "zh_CN": "重新读取磁盘中的场景"
+  },
+  "scene_groups.scan_canceled_results_cover_files_read_before_cancellation": {
+    "en": "Scan canceled. Results cover files read before cancellation.",
+    "zh_CN": "已取消；以下结果仅覆盖取消前已读取部分。"
+  },
+  "scene_groups.scan_complete": {
+    "en": "Scan complete.",
+    "zh_CN": "扫描完整。"
+  },
+  "scene_groups.scan_failed_check_the_root_directory_and_issue": {
+    "en": "Scan failed. Check the root directory and issue details.",
+    "zh_CN": "扫描失败；请检查根目录和问题详情。"
+  },
+  "scene_groups.scan_incomplete_results_cover_only_the_files_read": {
+    "en": "Scan incomplete. Results cover only the files read.",
+    "zh_CN": "扫描不完整；以下结果仅覆盖已读取部分。"
+  },
+  "scene_groups.scan_saved_gdscript_files_in_this_directory": {
+    "en": "Scan saved GDScript files in this directory.",
+    "zh_CN": "扫描此目录的已保存 GDScript。"
+  },
+  "scene_groups.scan_saved_scenes_in_this_directory": {
+    "en": "Scan saved scenes in this directory.",
+    "zh_CN": "扫描此目录下的已保存场景。"
+  },
+  "scene_groups.scan_tscn_and_scn_files_in_this_directory": {
+    "en": "Scan .tscn and .scn files in this directory, skipping hidden directories and those marked with .gdignore.",
+    "zh_CN": "扫描此目录下的 .tscn 和 .scn；跳过隐藏目录及 .gdignore 目录。"
+  },
+  "scene_groups.scanning": {
+    "en": "Scanning…",
+    "zh_CN": "正在扫描…"
+  },
+  "scene_groups.scene_declaration": {
+    "en": "Scene declaration",
+    "zh_CN": "声明场景"
+  },
+  "scene_groups.scene_declarations": {
+    "en": "Scene declarations",
+    "zh_CN": "场景声明"
+  },
+  "scene_groups.scene_root_directory_e_g_res_scenes": {
+    "en": "Scene root directory, e.g. res://scenes",
+    "zh_CN": "场景根目录，例如 res://scenes"
+  },
+  "scene_groups.scope": {
+    "en": " Scope: %s",
+    "zh_CN": " 范围 %s"
+  },
+  "scene_groups.script_and_line": {
+    "en": "Script and line",
+    "zh_CN": "脚本与行号"
+  },
+  "scene_groups.script_calls_to_review": {
+    "en": "Script calls to review",
+    "zh_CN": "待确认的脚本调用"
+  },
+  "scene_groups.script_usage": {
+    "en": "Script usage",
+    "zh_CN": "脚本用法"
+  },
+  "scene_groups.search_groups_methods_or_script_paths": {
+    "en": "Search groups, methods, or script paths",
+    "zh_CN": "搜索组、方法或脚本路径"
+  },
+  "scene_groups.search_groups_scenes_or_node_paths": {
+    "en": "Search groups, scenes, or node paths",
+    "zh_CN": "搜索组、场景或节点路径"
+  },
+  "scene_groups.select_a_result_first": {
+    "en": "Select a result first.",
+    "zh_CN": "请先选择一条结果。"
+  },
+  "scene_groups.stop_further_scanning": {
+    "en": "Stop further scanning",
+    "zh_CN": "停止后续扫描"
+  },
+  "scene_groups.text_searches_ignore_case_group_names_retain_their": {
+    "en": "Text searches ignore case. Group names retain their original case.",
+    "zh_CN": "不区分大小写的文本搜索；组名本身仍保留大小写。"
+  },
+  "scene_groups.the_advance_budget_must_be_from_1_to": {
+    "en": "The advance budget must be from 1 to 4,096.",
+    "zh_CN": "推进预算必须为 1..4096。",
+    "source": "推进预算必须为 1..4096。"
+  },
+  "scene_groups.the_declaration_moved_or_the_open_scene_has": {
+    "en": "The declaration moved or the open scene has unsaved changes. Check the scene and refresh the search.",
+    "zh_CN": "声明位置已变化，或当前场景有未保存修改；请核对场景并刷新查询。"
+  },
+  "scene_groups.the_directory_entry_limit_was_reached_remaining_paths": {
+    "en": "The directory entry limit was reached. Remaining paths were not scanned.",
+    "zh_CN": "已达到目录条目上限，后续路径未扫描。",
+    "source": "已达到目录条目上限，后续路径未扫描。"
+  },
+  "scene_groups.the_group_declaration_count_limit_was_reached": {
+    "en": "The group declaration count limit was reached.",
+    "zh_CN": "已达到 Group 声明数量上限。",
+    "source": "已达到 Group 声明数量上限。"
+  },
+  "scene_groups.the_scan_directory_or_options_are_invalid": {
+    "en": "The scan directory or options are invalid.",
+    "zh_CN": "扫描目录或选项不符合约定。",
+    "source": "扫描目录或选项不符合约定。"
+  },
+  "scene_groups.the_scan_root_cannot_cross_a_filesystem_link": {
+    "en": "The scan root cannot cross a filesystem link.",
+    "zh_CN": "扫描根目录不能穿过文件系统链接。",
+    "source": "扫描根目录不能穿过文件系统链接。"
+  },
+  "scene_groups.the_scan_root_contains_gdignore_this_directory_is": {
+    "en": "The scan root contains .gdignore. This directory is skipped.",
+    "zh_CN": "扫描根目录包含 .gdignore，不读取该目录。",
+    "source": "扫描根目录包含 .gdignore，不读取该目录。"
+  },
+  "scene_groups.the_scan_root_is_inside_a_directory_tree": {
+    "en": "The scan root is inside a directory tree excluded by .gdignore.",
+    "zh_CN": "扫描根目录位于 .gdignore 子树内。",
+    "source": "扫描根目录位于 .gdignore 子树内。"
+  },
+  "scene_groups.the_scene_containing_this_declaration_was_moved_or": {
+    "en": "The scene containing this declaration was moved or deleted. Refresh the search.",
+    "zh_CN": "声明场景已移动或删除；请刷新查询。"
+  },
+  "scene_groups.the_scene_count_limit_was_reached_remaining_paths": {
+    "en": "The scene count limit was reached. Remaining paths were not scanned.",
+    "zh_CN": "已达到场景数量上限，后续路径未扫描。",
+    "source": "已达到场景数量上限，后续路径未扫描。"
+  },
+  "scene_groups.the_scene_disappeared_or_its_path_became_a": {
+    "en": "The scene disappeared or its path became a filesystem link.",
+    "zh_CN": "场景路径已消失或成为文件系统链接。",
+    "source": "场景路径已消失或成为文件系统链接。"
+  },
+  "scene_groups.the_scene_file_exceeds_the_per_file_size": {
+    "en": "The scene file exceeds the per-file size limit.",
+    "zh_CN": "场景文件超过单文件大小上限。",
+    "source": "场景文件超过单文件大小上限。"
+  },
+  "scene_groups.the_scene_has_no_readable_node_declarations": {
+    "en": "The scene has no readable node declarations.",
+    "zh_CN": "场景没有可读取的节点声明。",
+    "source": "场景没有可读取的节点声明。"
+  },
+  "scene_groups.the_script_changed_or_is_unreadable_save_it": {
+    "en": "The script changed or is unreadable. Save it and scan again.",
+    "zh_CN": "脚本已更改或不可读，请保存后重新扫描。"
+  },
+  "scene_groups.the_script_changed_while_being_read": {
+    "en": "The script changed while being read.",
+    "zh_CN": "读取期间脚本发生变化。",
+    "source": "读取期间脚本发生变化。"
+  },
+  "scene_groups.the_script_count_limit_was_reached": {
+    "en": "The script count limit was reached.",
+    "zh_CN": "已达到脚本数量上限。",
+    "source": "已达到脚本数量上限。"
+  },
+  "scene_groups.the_script_disappeared_or_its_path_became_a": {
+    "en": "The script disappeared or its path became a filesystem link.",
+    "zh_CN": "脚本路径已消失或成为文件系统链接。",
+    "source": "脚本路径已消失或成为文件系统链接。"
+  },
+  "scene_groups.the_script_exceeds_the_per_file_size_limit": {
+    "en": "The script exceeds the per-file size limit.",
+    "zh_CN": "脚本超过单文件大小上限。",
+    "source": "脚本超过单文件大小上限。"
+  },
+  "scene_groups.the_script_usage_count_limit_was_reached": {
+    "en": "The script usage count limit was reached.",
+    "zh_CN": "已达到脚本用法上限。",
+    "source": "已达到脚本用法上限。"
+  },
+  "scene_groups.this_directory_exceeds_the_scan_depth_limit_its": {
+    "en": "This directory exceeds the scan depth limit. Its contents were skipped.",
+    "zh_CN": "目录超过扫描深度，未读取其内容。",
+    "source": "目录超过扫描深度，未读取其内容。"
+  },
+  "scene_groups.usage_status": {
+    "en": "Usage status",
+    "zh_CN": "用法状态"
+  }
+}

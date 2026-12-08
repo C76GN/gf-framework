@@ -137,8 +137,8 @@ func test_network_generation_menu_displays_each_artifact_commit_fact() -> void:
 			},
 			"res://"
 		)
-		assert_true(text.contains("res://a.gd (failed, File corrupt, written=true, changed=true)"))
-		assert_true(text.contains("res://b.gd (failed, File corrupt, written=false, changed=false)"))
+		assert_true(text.contains("res://a.gd（failed，File corrupt，已写入=true，已改动=true）"))
+		assert_true(text.contains("res://b.gd（failed，File corrupt，已写入=false，已改动=false）"))
 		assert_true(text.contains("Review generated files."))
 	actions.cleanup()
 

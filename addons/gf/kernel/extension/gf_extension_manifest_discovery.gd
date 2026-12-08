@@ -464,15 +464,15 @@ static func _make_manifest_validation_issue_records(manifests: Array[GFExtension
 	for manifest: GFExtensionManifest in manifests:
 		if manifest == null:
 			continue
-		var errors: Array[String] = manifest.get_validation_errors()
-		if errors.is_empty():
+		var diagnostics: Array[Dictionary] = GFExtensionManifest.validate(manifest)
+		if diagnostics.is_empty():
 			continue
 		result.append(
 			_make_issue_record(
 				"validation",
 				manifest.id,
 				manifest.source_path,
-				errors
+				GFDiagnosticMessage.messages(diagnostics)
 			)
 		)
 	return result

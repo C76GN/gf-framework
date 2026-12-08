@@ -246,7 +246,7 @@ func build_table_from_text(
 		return _make_table_failure(
 			&"",
 			"invalid_table_source",
-			"表来源声明为空。"
+			GFDiagnosticMessage.create("config_pipeline.the_table_source_declaration_is_empty", "表来源声明为空。")
 		)
 	var source_failure: Dictionary = _admit_source_options(source, session_options)
 	if not source_failure.is_empty():
@@ -361,7 +361,7 @@ func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 				{},
 				profile.profile_id,
 				"",
-				GFVariantData.get_option_string(admission_failure, "error")
+				GFDiagnosticMessage.get_field(admission_failure, "error")
 			)
 	var input_helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
 	var input_capture: Dictionary = input_helper.capture_inputs(profile, options)
@@ -379,7 +379,7 @@ func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 		var input_failure: Dictionary = _make_profile_failure(
 			profile.profile_id,
 			"stale_authoring_inputs",
-			"作者输入已变化或无法完整捕获；请重新预览。"
+			GFDiagnosticMessage.create("config_pipeline.authoring_input_changed_or_could_not_be_captured", "作者输入已变化或无法完整捕获；请重新预览。")
 		)
 		return _make_profile_export_result(
 			false,
@@ -388,7 +388,7 @@ func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 			{},
 			profile.profile_id,
 			"",
-			"作者输入已变化或无法完整捕获；请重新预览。"
+			GFDiagnosticMessage.create("config_pipeline.authoring_input_changed_or_could_not_be_captured", "作者输入已变化或无法完整捕获；请重新预览。")
 		)
 	if profile != null:
 		var consumer: Dictionary = profile.resolve_consumer(options)
@@ -409,7 +409,7 @@ func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 			{},
 			profile_id,
 			output_path,
-			GFVariantData.get_option_string(build_result, "error")
+			GFDiagnosticMessage.get_field(build_result, "error")
 		)
 
 	var database: GFConfigDatabaseResource = _get_database_from_result(build_result)
@@ -454,7 +454,7 @@ func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 			{},
 			profile_id,
 			output_path,
-			GFVariantData.get_option_string(output_path_result, "error")
+			GFDiagnosticMessage.get_field(output_path_result, "error")
 		)
 	output_path = GFVariantData.get_option_string(output_path_result, "path")
 	build_result["output_path"] = output_path
@@ -481,7 +481,7 @@ func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 				access_path_failure,
 				profile_id,
 				output_path,
-				GFVariantData.get_option_string(access_path_result, "error")
+				GFDiagnosticMessage.get_field(access_path_result, "error")
 			)
 		access_output_path = GFVariantData.get_option_string(access_path_result, "path")
 		effective_options["access_output_path"] = access_output_path
@@ -513,7 +513,7 @@ func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 			{},
 			profile_id,
 			output_path,
-			"稳定 ID 映射有待登记变化；请预览后使用 register-ids 操作。"
+			GFDiagnosticMessage.create("config_pipeline.the_stable_id_mapping_has_pending_changes_preview", "稳定 ID 映射有待登记变化；请预览后使用 register-ids 操作。")
 		)
 	var manifest_result: Dictionary = {}
 	if should_write_manifest:
@@ -535,7 +535,7 @@ func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 				{},
 				profile_id,
 				output_path,
-				GFVariantData.get_option_string(manifest_path_result, "error"),
+				GFDiagnosticMessage.get_field(manifest_path_result, "error"),
 				manifest_path,
 				manifest_result
 			)
@@ -555,7 +555,7 @@ func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 			{},
 			profile_id,
 			output_path,
-			GFVariantData.get_option_string(save_preflight_result, "error")
+			GFDiagnosticMessage.get_field(save_preflight_result, "error")
 		)
 	var access_result: Dictionary = _make_access_result(
 		true,
@@ -586,7 +586,7 @@ func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 				access_preflight_result,
 				profile_id,
 				output_path,
-				GFVariantData.get_option_string(access_preflight_result, "error")
+				GFDiagnosticMessage.get_field(access_preflight_result, "error")
 			)
 		access_result = access_preflight_result
 
@@ -623,7 +623,7 @@ func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 				access_result,
 				profile_id,
 				output_path,
-				GFVariantData.get_option_string(manifest_result, "error"),
+				GFDiagnosticMessage.get_field(manifest_result, "error"),
 				manifest_path,
 				manifest_result,
 				manifest
@@ -639,7 +639,7 @@ func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 				{},
 				profile_id,
 				output_path,
-				"作者输入在预览期间变化；请重新预览。"
+				GFDiagnosticMessage.create("config_pipeline.authoring_input_changed_during_preview_preview_again", "作者输入在预览期间变化；请重新预览。")
 			)
 		return _make_profile_export_result(
 			true,
@@ -670,7 +670,7 @@ func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 					{},
 					profile_id,
 					output_path,
-					"稳定 ID 登记簿不能与产物共用路径。"
+					GFDiagnosticMessage.create("config_pipeline.the_stable_id_registry_and_generated_output_cannot", "稳定 ID 登记簿不能与产物共用路径。")
 				)
 		if id_changes:
 			var _registry_appended: bool = commit_paths.append(registry_path)
@@ -687,7 +687,7 @@ func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 			{},
 			profile_id,
 			output_path,
-			"作者输入在构建期间变化；未写入产物。"
+			GFDiagnosticMessage.create("config_pipeline.authoring_input_changed_during_the_build_no_output", "作者输入在构建期间变化；未写入产物。")
 		)
 	var transaction_snapshot: Dictionary = _commit_stage.begin(
 		commit_paths,
@@ -776,21 +776,21 @@ func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 			or GFVariantData.get_option_bool(manifest_result, "success")
 		)
 	)
-	var export_error: String = GFVariantData.get_option_string(save_result, "error")
-	if export_error.is_empty() and not registry_success:
+	var export_error: Variant = GFDiagnosticMessage.get_field(save_result, "error")
+	if GFDiagnosticMessage.raw_text(export_error).is_empty() and not registry_success:
 		export_error = "稳定 ID 登记簿已变化或写入失败。"
-	if export_error.is_empty() and not GFVariantData.get_option_bool(
+	if GFDiagnosticMessage.raw_text(export_error).is_empty() and not GFVariantData.get_option_bool(
 		access_result,
 		"success",
 		true
 	):
-		export_error = GFVariantData.get_option_string(access_result, "error")
+		export_error = GFDiagnosticMessage.get_field(access_result, "error")
 	if (
-		export_error.is_empty()
+		GFDiagnosticMessage.raw_text(export_error).is_empty()
 		and should_write_manifest
 		and not GFVariantData.get_option_bool(manifest_result, "success")
 	):
-		export_error = GFVariantData.get_option_string(manifest_result, "error")
+		export_error = GFDiagnosticMessage.get_field(manifest_result, "error")
 	var source_validation_report: Dictionary = {}
 	if export_success and should_write_manifest:
 		var validation_run_result: Dictionary = _make_profile_export_result(
@@ -812,7 +812,7 @@ func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 		)
 		if (not GFVariantData.get_option_bool(source_validation_report, "success") or not GFVariantData.get_option_bool(source_validation_report, "stable")):
 			export_success = false
-			export_error = GFVariantData.get_option_string(
+			export_error = GFDiagnosticMessage.get_field(
 				source_validation_report,
 				"error",
 				"配置表来源在导出事务期间发生变化。"
@@ -849,10 +849,11 @@ func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 	else:
 		transaction_result = _commit_stage.rollback(transaction_snapshot)
 		if not GFVariantData.get_option_bool(transaction_result, "ok"):
-			var rollback_error: String = _join_commit_error(transaction_result)
-			export_error = (
-				"%s 回滚失败：%s"
-				% [export_error, rollback_error]
+			var rollback_error: Variant = _join_commit_error(transaction_result)
+			export_error = GFDiagnosticMessage.create(
+				"config_pipeline.could_not_roll_back",
+				"%s 回滚失败：%s",
+				[export_error, rollback_error]
 			)
 	return _make_profile_export_result(
 		export_success,
@@ -920,7 +921,7 @@ func save_database(
 			output_path,
 			_OUTPUT_FORMAT_AUTO,
 			ERR_INVALID_PARAMETER,
-			"配置数据库资源为空。"
+			GFDiagnosticMessage.create("config_pipeline.the_configuration_database_resource_is_empty", "配置数据库资源为空。")
 		)
 	if output_path.is_empty():
 		return _make_save_result(
@@ -928,7 +929,7 @@ func save_database(
 			output_path,
 			_OUTPUT_FORMAT_AUTO,
 			ERR_INVALID_PARAMETER,
-			"输出路径为空。"
+			GFDiagnosticMessage.create("config_pipeline.the_output_path_is_empty", "输出路径为空。")
 		)
 
 	var output_format: StringName = _resolve_output_format(output_path, options)
@@ -938,7 +939,7 @@ func save_database(
 		"配置数据库"
 	)
 	if not GFVariantData.get_option_bool(output_path_result, "success"):
-		var output_path_error: String = GFVariantData.get_option_string(output_path_result, "error")
+		var output_path_error: Variant = GFDiagnosticMessage.get_field(output_path_result, "error")
 		var output_path_artifact_report: Dictionary = _make_resource_artifact_report(
 			output_path,
 			output_format,
@@ -971,10 +972,14 @@ func save_database(
 			output_path,
 			output_format,
 			ERR_UNAVAILABLE,
-			"不支持的配置数据库输出格式：%s。" % String(output_format)
+			GFDiagnosticMessage.create(
+				"config_pipeline.unsupported_configuration_database_output_format",
+				"不支持的配置数据库输出格式：%s。",
+				[String(output_format)]
+			)
 		)
-	var resource_extension_error: String = _validate_resource_output_extension(database, output_path)
-	if not resource_extension_error.is_empty():
+	var resource_extension_error: Variant = _validate_resource_output_extension(database, output_path)
+	if not GFDiagnosticMessage.raw_text(resource_extension_error).is_empty():
 		var extension_artifact_report: Dictionary = _make_resource_artifact_report(
 			output_path,
 			output_format,
@@ -993,12 +998,12 @@ func save_database(
 			resource_extension_error,
 			extension_artifact_report
 		)
-	var ownership_error: String = _validate_existing_artifact_ownership(
+	var ownership_error: Variant = _validate_existing_artifact_ownership(
 		output_path,
 		&"database_resource",
 		options
 	)
-	if not ownership_error.is_empty():
+	if not GFDiagnosticMessage.raw_text(ownership_error).is_empty():
 		var ownership_artifact_report: Dictionary = _make_resource_artifact_report(
 			output_path,
 			output_format,
@@ -1030,7 +1035,7 @@ func save_database(
 			output_path,
 			output_format,
 			pending_error,
-			GFVariantData.get_option_string(resource_artifact_report, "error"),
+			GFDiagnosticMessage.get_field(resource_artifact_report, "error"),
 			resource_artifact_report
 		)
 	if GFVariantData.get_option_bool(resource_artifact_report, "dry_run"):
@@ -1049,7 +1054,7 @@ func save_database(
 			output_format,
 			_GENERATED_ARTIFACT_REPORT_SCRIPT.STATUS_FAILED,
 			directory_error,
-			"无法创建配置数据库输出目录。",
+			GFDiagnosticMessage.create("config_pipeline.could_not_create_the_output_directory_for_the", "无法创建配置数据库输出目录。"),
 			options,
 			false,
 			GFVariantData.get_option_bool(resource_artifact_report, "changed")
@@ -1059,7 +1064,7 @@ func save_database(
 			output_path,
 			output_format,
 			directory_error,
-			"无法创建配置数据库输出目录。",
+			GFDiagnosticMessage.create("config_pipeline.could_not_create_the_output_directory_for_the", "无法创建配置数据库输出目录。"),
 			directory_failure_report
 		)
 
@@ -1070,7 +1075,7 @@ func save_database(
 			output_path,
 			output_format,
 			ERR_CANT_CREATE,
-			"无法创建带所有权信息的配置数据库副本。",
+			GFDiagnosticMessage.create("config_pipeline.could_not_copy_the_configuration_database_with_its", "无法创建带所有权信息的配置数据库副本。"),
 			resource_artifact_report
 		)
 	var owned_database: GFConfigDatabaseResource = owned_database_value
@@ -1082,7 +1087,11 @@ func save_database(
 			output_format,
 			_GENERATED_ARTIFACT_REPORT_SCRIPT.STATUS_FAILED,
 			save_error,
-			"保存配置数据库失败：%s。" % error_string(save_error),
+			GFDiagnosticMessage.create(
+				"config_pipeline.could_not_save_the_configuration_database",
+				"保存配置数据库失败：%s。",
+				[error_string(save_error)]
+			),
 			options,
 			false,
 			GFVariantData.get_option_bool(resource_artifact_report, "changed")
@@ -1092,7 +1101,11 @@ func save_database(
 			output_path,
 			output_format,
 			save_error,
-			"保存配置数据库失败：%s。" % error_string(save_error),
+			GFDiagnosticMessage.create(
+				"config_pipeline.could_not_save_the_configuration_database",
+				"保存配置数据库失败：%s。",
+				[error_string(save_error)]
+			),
 			failed_artifact_report
 		)
 	var saved_artifact_report: Dictionary = _make_resource_artifact_report(
@@ -1150,7 +1163,7 @@ func generate_access(
 			output_path,
 			class_name_value,
 			ERR_INVALID_PARAMETER,
-			"配置数据库资源为空。",
+			GFDiagnosticMessage.create("config_pipeline.the_configuration_database_resource_is_empty", "配置数据库资源为空。"),
 			false,
 			0
 		)
@@ -1160,7 +1173,7 @@ func generate_access(
 			output_path,
 			class_name_value,
 			ERR_INVALID_PARAMETER,
-			"访问器输出路径为空。",
+			GFDiagnosticMessage.create("config_pipeline.the_accessor_output_path_is_empty", "访问器输出路径为空。"),
 			false,
 			0
 		)
@@ -1170,7 +1183,7 @@ func generate_access(
 		"配置访问器"
 	)
 	if not GFVariantData.get_option_bool(output_path_result, "success"):
-		var output_path_error: String = GFVariantData.get_option_string(output_path_result, "error")
+		var output_path_error: Variant = GFDiagnosticMessage.get_field(output_path_result, "error")
 		var failure_artifact_report: Dictionary = _make_resource_artifact_report(
 			output_path,
 			&"gdscript",
@@ -1200,14 +1213,14 @@ func generate_access(
 			output_path,
 			class_name_value,
 			ERR_INVALID_DATA,
-			"配置数据库没有可生成访问器的表。",
+			GFDiagnosticMessage.create("config_pipeline.the_configuration_database_contains_no_tables_from_which", "配置数据库没有可生成访问器的表。"),
 			false,
 			0
 		)
 
 	var accessor: String = provider_accessor if not provider_accessor.is_empty() else "null"
-	var accessor_error: String = _validate_provider_accessor(accessor)
-	if not accessor_error.is_empty():
+	var accessor_error: Variant = _validate_provider_accessor(accessor)
+	if not GFDiagnosticMessage.raw_text(accessor_error).is_empty():
 		var accessor_artifact_report: Dictionary = _make_resource_artifact_report(
 			output_path,
 			&"gdscript",
@@ -1229,19 +1242,19 @@ func generate_access(
 			accessor_artifact_report,
 			schemas.size(),
 			schemas.size(),
-			PackedStringArray([accessor_error])
+			PackedStringArray([GFDiagnosticMessage.raw_text(accessor_error)])
 		)
 	var overwrite_existing: bool = GFVariantData.get_option_bool(
 		options,
 		"overwrite_existing",
 		true
 	)
-	var ownership_error: String = _validate_existing_artifact_ownership(
+	var ownership_error: Variant = _validate_existing_artifact_ownership(
 		output_path,
 		&"access",
 		options
 	)
-	if not ownership_error.is_empty():
+	if not GFDiagnosticMessage.raw_text(ownership_error).is_empty():
 		var ownership_artifact_report: Dictionary = _make_resource_artifact_report(
 			output_path,
 			&"gdscript",
@@ -1263,7 +1276,7 @@ func generate_access(
 			ownership_artifact_report,
 			schemas.size(),
 			schemas.size(),
-			PackedStringArray([ownership_error])
+			PackedStringArray([GFDiagnosticMessage.raw_text(ownership_error)])
 		)
 	var generation_options: Dictionary = options.duplicate(true)
 	generation_options["overwrite_existing"] = overwrite_existing
@@ -1281,7 +1294,7 @@ func generate_access(
 	var skipped_schema_count: int = GFVariantData.get_option_int(source_result, "skipped_schema_count")
 	var generation_issues: PackedStringArray = GFVariantData.get_option_packed_string_array(source_result, "issues")
 	if not GFVariantData.get_option_bool(source_result, "success"):
-		var source_error: String = GFVariantData.get_option_string(
+		var source_error: Variant = GFDiagnosticMessage.get_field(
 			source_result,
 			"error",
 			"访问器生成未覆盖全部 schema。"
@@ -1307,7 +1320,8 @@ func generate_access(
 			source_artifact_report,
 			input_schema_count,
 			skipped_schema_count,
-			generation_issues
+			generation_issues,
+			GFVariantData.get_option_dictionary(source_result, "issues_diagnostics")
 		)
 	var generated_source: String = (
 		"%s\n%s"
@@ -1326,13 +1340,18 @@ func generate_access(
 			output_path,
 			class_name_value,
 			generate_error,
-			"生成配置访问器失败：%s。" % error_string(generate_error),
+			GFDiagnosticMessage.create(
+				"config_pipeline.could_not_generate_the_configuration_accessor",
+				"生成配置访问器失败：%s。",
+				[error_string(generate_error)]
+			),
 			access_skipped,
 			emitted_schema_count,
 			artifact_report,
 			input_schema_count,
 			skipped_schema_count,
-			generation_issues
+			generation_issues,
+			GFVariantData.get_option_dictionary(source_result, "issues_diagnostics")
 		)
 	return _make_access_result(
 		true,
@@ -1345,7 +1364,8 @@ func generate_access(
 		artifact_report,
 		input_schema_count,
 		skipped_schema_count,
-		generation_issues
+		generation_issues,
+		GFVariantData.get_option_dictionary(source_result, "issues_diagnostics")
 	)
 
 
@@ -1407,7 +1427,7 @@ func _build_profile(
 		return _make_profile_failure(
 			&"",
 			"invalid_pipeline_profile",
-			"导表 Profile 为空。"
+			GFDiagnosticMessage.create("config_pipeline.the_table_import_profile_is_empty", "导表 Profile 为空。")
 		)
 	var profile_id: StringName = profile.profile_id
 	var consumer: Dictionary = profile.resolve_consumer(options)
@@ -1415,14 +1435,14 @@ func _build_profile(
 		return _make_profile_failure(
 			profile_id,
 			"invalid_consumer_target",
-			GFVariantData.get_option_string(consumer, "error")
+			GFDiagnosticMessage.get_field(consumer, "error")
 		)
 	var effective: Dictionary = consumer["options"]
 	if profile.sources.is_empty():
 		return _make_profile_failure(
 			profile_id,
 			"empty_pipeline_sources",
-			"导表 Profile 没有配置表来源。"
+			GFDiagnosticMessage.create("config_pipeline.the_table_import_profile_has_no_table_sources", "导表 Profile 没有配置表来源。")
 		)
 	var build_options: Dictionary = _make_profile_build_session(
 		profile,
@@ -1442,7 +1462,11 @@ func _build_profile(
 				build_result["success"] = false
 				build_result["database"] = null
 				build_result["ir"] = null
-				build_result["error"] = GFVariantData.get_option_string(id_plan, "error")
+				GFDiagnosticMessage.set_field(
+					build_result,
+					"error",
+					GFDiagnosticMessage.get_field(id_plan, "error")
+				)
 	build_result["profile_id"] = profile_id
 	build_result["output_path"] = profile.resolve_output_path(effective)
 	build_result["consumer_target"] = GFVariantData.get_option_string(effective, "target")
@@ -1521,7 +1545,7 @@ func _admit_source_options(source: GFConfigPipelineTableSource, options: Diction
 		return _make_table_failure(
 			&"",
 			"invalid_table_source",
-			"表来源声明为空。"
+			GFDiagnosticMessage.create("config_pipeline.the_table_source_declaration_is_empty", "表来源声明为空。")
 		)
 	if source.parse_options.has("work_limits") or source.parse_options.has("work_budget"):
 		return _make_work_failure(
@@ -1558,7 +1582,7 @@ func _make_work_failure(source: GFConfigPipelineTableSource, budget: GFConfigWor
 	var result: Dictionary = _make_table_failure(
 		source.get_table_key() if source != null else &"",
 		GFVariantData.get_option_string(budget_report, "error_kind"),
-		GFVariantData.get_option_string(budget_report, "error"),
+		GFDiagnosticMessage.get_field(budget_report, "error"),
 		{ "source": source.source_path if source != null else "", "budget_report": budget_report }
 	)
 	result["ir"] = null
@@ -1614,7 +1638,7 @@ func _build_database(sources: Array, options: Dictionary) -> Dictionary:
 			database.database_id,
 			null,
 			&"sources",
-			"配置数据库没有表来源。",
+			GFDiagnosticMessage.create("config_pipeline.the_configuration_database_has_no_table_sources", "配置数据库没有表来源。"),
 			{}
 		)
 		report_builder.finalize_report(report)
@@ -1632,7 +1656,7 @@ func _build_database(sources: Array, options: Dictionary) -> Dictionary:
 			var invalid_source_result: Dictionary = _make_table_failure(
 				&"",
 				"invalid_table_source",
-				"表来源声明必须是 GFConfigPipelineTableSource。"
+				GFDiagnosticMessage.create("config_pipeline.source.declaration_type_invalid", "表来源声明必须是 GFConfigPipelineTableSource。")
 			)
 			table_results.append(_duplicate_result_dictionary(invalid_source_result))
 			report_builder.merge_report(
@@ -1669,7 +1693,11 @@ func _build_database(sources: Array, options: Dictionary) -> Dictionary:
 					database.database_id,
 					null,
 					&"sources",
-					"配置数据库有重复表来源：%s。" % String(table_key),
+					GFDiagnosticMessage.create(
+						"config_pipeline.database.duplicate_table_source",
+						"配置数据库有重复表来源：%s。",
+						[String(table_key)]
+					),
 					{ "table_name": table_key }
 				)
 				all_tables_succeeded = false
@@ -1685,7 +1713,7 @@ func _build_database(sources: Array, options: Dictionary) -> Dictionary:
 					database.database_id,
 					null,
 					&"sources",
-					GFVariantData.get_option_string(add_result, "error"),
+					GFDiagnosticMessage.get_field(add_result, "error"),
 					{ "table_name": table_key }
 				)
 				all_tables_succeeded = false
@@ -1693,19 +1721,24 @@ func _build_database(sources: Array, options: Dictionary) -> Dictionary:
 			all_tables_succeeded = false
 		if not budget.is_ok() or GFVariantData.get_option_string(table_result, "error_kind").begins_with("config_work_"):
 			report_builder.finalize_report(report)
-			return {
+			var budget_failure: Dictionary = {
 				"success": false,
 				"database": null,
 				"ir": null,
 				"report": report,
 				"table_results": table_results,
 				"error_kind": GFVariantData.get_option_string(table_result, "error_kind"),
-				"error": GFVariantData.get_option_string(table_result, "error"),
 				"budget_report": table_result.get(
 					"budget_report",
 					budget.get_report()
 				),
 			}
+			GFDiagnosticMessage.set_field(
+				budget_failure,
+				"error",
+				GFDiagnosticMessage.get_field(table_result, "error")
+			)
+			return budget_failure
 
 	if not all_tables_succeeded:
 		report_builder.finalize_report(report)
@@ -1728,7 +1761,7 @@ func _build_database(sources: Array, options: Dictionary) -> Dictionary:
 			database.database_id,
 			null,
 			&"ir",
-			GFVariantData.get_option_string(seal_result, "error"),
+			GFDiagnosticMessage.get_field(seal_result, "error"),
 			{}
 		)
 		all_tables_succeeded = false
@@ -1749,16 +1782,21 @@ func _build_database(sources: Array, options: Dictionary) -> Dictionary:
 		all_tables_succeeded = false
 
 	report_builder.finalize_report(report)
-	return {
+	var message_report: Dictionary = {
 		"success": all_tables_succeeded and GFVariantData.get_option_bool(report, "ok"),
 		"database": database if all_tables_succeeded and GFVariantData.get_option_bool(report, "ok") else null,
 		"ir": target_result.get("ir") if all_tables_succeeded and GFVariantData.get_option_bool(report, "ok") else null,
 		"author_ir": compilation_ir if all_tables_succeeded and GFVariantData.get_option_bool(report, "ok") else null,
 		"report": report,
 		"table_results": table_results,
-		"error": GFVariantData.get_option_string(target_result, "error"),
 		"budget_report": budget.get_report(),
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		GFDiagnosticMessage.get_field(target_result, "error")
+	)
+	return message_report
 
 
 ## 通过 Reader 读取来源，再把原始读取结果交给统一的布局及校验链路，保持来源收据随编译结果传递。
@@ -1856,7 +1894,7 @@ func _check_validation_cell_budget(
 		return _make_table_failure(
 			source.get_table_key(),
 			"invalid_validation_cell_budget",
-			"max_validation_cells 必须为 -1 或非负整数。",
+			GFDiagnosticMessage.create("config_pipeline.max_validation_cells_must_be_1_or_a", "max_validation_cells 必须为 -1 或非负整数。"),
 			{ "source": source.source_path }
 		)
 	var limit: int = raw_limit
@@ -1881,7 +1919,7 @@ func _check_validation_cell_budget(
 			return _make_table_failure(
 				source.get_table_key(),
 				"validation_cell_budget_exceeded",
-				"配置表超过本次累计校验单元格预算。",
+				GFDiagnosticMessage.create("config_pipeline.configuration_tables_exceed_the_combined_cell_limit_for", "配置表超过本次累计校验单元格预算。"),
 				{
 					"source": source.source_path,
 					"max_validation_cells": limit,
@@ -1898,7 +1936,7 @@ func _check_validation_cell_budget(
 ## @api private
 func _materialize_table_compile_result(compile_result: Dictionary, options: Dictionary) -> Dictionary:
 	if not GFVariantData.get_option_bool(compile_result, "success"):
-		return {
+		var message_report: Dictionary = {
 			"success": false,
 			"table": null,
 			"ir": null,
@@ -1910,17 +1948,22 @@ func _materialize_table_compile_result(compile_result: Dictionary, options: Dict
 				_FORMAT_AUTO
 			),
 			"source_receipt": (GFVariantData.get_option_dictionary(compile_result, "source_receipt").duplicate(true)),
-			"error": GFVariantData.get_option_string(compile_result, "error"),
 			"error_kind": GFVariantData.get_option_string(compile_result, "error_kind"),
 			"budget_report": GFVariantData.get_option_dictionary(compile_result, "budget_report"),
 		}
+		GFDiagnosticMessage.set_field(
+			message_report,
+			"error",
+			GFDiagnosticMessage.get_field(compile_result, "error")
+		)
+		return message_report
 
 	var table_ir: GFConfigPipelineTableIR = _get_table_ir_from_result(compile_result)
 	if table_ir == null:
 		var missing_ir_result: Dictionary = _make_table_failure(
 			&"",
 			"missing_table_ir",
-			"Validation 阶段成功但未返回 Table IR。",
+			GFDiagnosticMessage.create("config_pipeline.the_validation_stage_succeeded_without_returning_table_ir", "Validation 阶段成功但未返回 Table IR。"),
 			{ "source": GFVariantData.get_option_string(compile_result, "source_path") }
 		)
 		missing_ir_result["source_receipt"] = (GFVariantData.get_option_dictionary(compile_result, "source_receipt").duplicate(true))
@@ -1934,7 +1977,7 @@ func _materialize_table_compile_result(compile_result: Dictionary, options: Dict
 				"error_kind",
 				"table_target_failed"
 			),
-			GFVariantData.get_option_string(target_result, "error"),
+			GFDiagnosticMessage.get_field(target_result, "error"),
 			{ "source": table_ir.get_source_path(), "actual_value": table_ir.get_source_format(), }
 		)
 		target_failure["source_receipt"] = (GFVariantData.get_option_dictionary(compile_result, "source_receipt").duplicate(true))
@@ -1963,17 +2006,18 @@ func _get_table_ir_from_result(result: Dictionary) -> GFConfigPipelineTableIR:
 ## [br]
 ## @api private
 ## [br]
-func _join_commit_error(result: Dictionary) -> String:
-	var message: String = GFVariantData.get_option_string(result, "error")
-	if message.is_empty():
+func _join_commit_error(result: Dictionary) -> Variant:
+	var message: Variant = GFDiagnosticMessage.get_field(result, "error")
+	if GFDiagnosticMessage.raw_text(message).is_empty():
 		message = GFVariantData.get_option_string(result, "status")
 	var issues_value: Variant = GFVariantData.get_option_value(result, "issues")
 	if issues_value is PackedStringArray:
 		var issues: PackedStringArray = issues_value
 		if not issues.is_empty():
-			return (
-				"%s %s"
-				% [message, "; ".join(issues)]
+			return GFDiagnosticMessage.create(
+				"config_pipeline.error_with_details",
+				"%s %s",
+				[message, "; ".join(issues)]
 			)
 	return message
 
@@ -1999,7 +2043,7 @@ func _collect_commit_roots(paths: PackedStringArray) -> PackedStringArray:
 func _make_table_failure(
 	table_name: StringName,
 	kind: String,
-	message: String,
+	message: Variant,
 	context: Dictionary = {}
 ) -> Dictionary:
 	var report: Dictionary = GFConfigValidationReport.new().make_error_report(
@@ -2008,7 +2052,7 @@ func _make_table_failure(
 		message,
 		context
 	)
-	return {
+	var message_report: Dictionary = {
 		"success": false,
 		"table": null,
 		"report": report,
@@ -2018,8 +2062,13 @@ func _make_table_failure(
 			"actual_value",
 			_FORMAT_AUTO
 		),
-		"error": message,
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		message
+	)
+	return message_report
 
 
 ## 构造保存结果，并从 artifact_report 投影状态、写入、变更和 dry-run 字段。
@@ -2031,21 +2080,26 @@ func _make_save_result(
 	output_path: String,
 	output_format: StringName,
 	error_code: Error,
-	message: String,
+	message: Variant,
 	artifact_report: Dictionary = {}
 ) -> Dictionary:
-	return {
+	var message_report: Dictionary = {
 		"success": success,
 		"path": output_path,
 		"format": output_format,
 		"error_code": error_code,
-		"error": message,
 		"artifact_report": artifact_report.duplicate(true),
 		"status": GFVariantData.get_option_string_name(artifact_report, "status"),
 		"written": GFVariantData.get_option_bool(artifact_report, "written"),
 		"changed": GFVariantData.get_option_bool(artifact_report, "changed"),
 		"dry_run": GFVariantData.get_option_bool(artifact_report, "dry_run"),
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		message
+	)
+	return message_report
 
 
 ## 构造 Profile 导出失败结果，数据库为空且 table_results 为空数组。
@@ -2055,7 +2109,7 @@ func _make_save_result(
 func _make_profile_failure(
 	profile_id: StringName,
 	kind: String,
-	message: String,
+	message: Variant,
 	context: Dictionary = {}
 ) -> Dictionary:
 	var report: Dictionary = GFConfigValidationReport.new().make_error_report(
@@ -2064,15 +2118,20 @@ func _make_profile_failure(
 		message,
 		context
 	)
-	return {
+	var message_report: Dictionary = {
 		"success": false,
 		"database": null,
 		"report": report,
 		"table_results": [],
 		"profile_id": profile_id,
 		"output_path": GFVariantData.get_option_string(context, "output_path"),
-		"error": message,
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		message
+	)
+	return message_report
 
 
 ## 汇集各阶段报告并复制报告容器；恢复要求、动作和恢复事务只取自事务结果，不把导出失败本身等同于可执行恢复。
@@ -2085,7 +2144,7 @@ func _make_profile_export_result(
 	access_result: Dictionary,
 	profile_id: StringName,
 	output_path: String,
-	message: String,
+	message: Variant,
 	manifest_path: String = "",
 	manifest_result: Dictionary = {},
 	manifest: Dictionary = {},
@@ -2093,7 +2152,7 @@ func _make_profile_export_result(
 	source_validation_report: Dictionary = {}
 ) -> Dictionary:
 	var recovery_required: bool = GFVariantData.get_option_bool(transaction_result, "recovery_required")
-	return {
+	var message_report: Dictionary = {
 		"success": success,
 		"database": _get_database_from_result(build_result),
 		"report": GFVariantData.get_option_dictionary(build_result, "report"),
@@ -2106,13 +2165,18 @@ func _make_profile_export_result(
 		"manifest_result": manifest_result.duplicate(true),
 		"profile_id": profile_id,
 		"output_path": output_path,
-		"error": message,
 		"transaction_result": transaction_result.duplicate(true),
 		"source_validation_report": source_validation_report.duplicate(true),
 		"recovery_required": recovery_required,
 		"recovery_action": ((GFVariantData.get_option_string_name(transaction_result, "recovery_action")) if recovery_required else &""),
 		"recovery_transaction": ((GFVariantData.get_option_dictionary(transaction_result, "recovery_transaction").duplicate(true)) if recovery_required else {}),
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		message
+	)
+	return message_report
 
 
 ## 显式 manifest_path 优先；否则由 profile 输出路径推导默认清单路径。
@@ -2185,16 +2249,17 @@ func _make_access_result(
 	output_path: String,
 	access_class_name: String,
 	error_code: Error,
-	message: String,
+	message: Variant,
 	skipped: bool,
 	schema_count: int,
 	artifact_report: Dictionary = {},
 	input_schema_count: int = -1,
 	skipped_schema_count: int = 0,
-	issues: PackedStringArray = PackedStringArray()
+	issues: PackedStringArray = PackedStringArray(),
+	bindings: Dictionary = {}
 ) -> Dictionary:
 	var resolved_input_schema_count: int = (schema_count if input_schema_count < 0 else input_schema_count)
-	return {
+	var message_report: Dictionary = {
 		"success": success,
 		"skipped": skipped,
 		"path": output_path,
@@ -2204,10 +2269,16 @@ func _make_access_result(
 		"emitted_schema_count": schema_count,
 		"skipped_schema_count": skipped_schema_count,
 		"issues": issues.duplicate(),
+		"issues_diagnostics": bindings.duplicate(true),
 		"error_code": error_code,
-		"error": message,
 		"artifact_report": artifact_report.duplicate(true),
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		message
+	)
+	return message_report
 
 
 ## 按数据库 table ID 顺序收集非空 schema；缺少 schema 时合成 table_name 记录。
@@ -2285,7 +2356,7 @@ func _validate_existing_artifact_ownership(
 	output_path: String,
 	artifact_kind: StringName,
 	options: Dictionary
-) -> String:
+) -> Variant:
 	if not FileAccess.file_exists(output_path):
 		return ""
 	if not GFVariantData.get_option_bool(
@@ -2302,7 +2373,11 @@ func _validate_existing_artifact_ownership(
 		return ""
 	if _is_owned_artifact(output_path, artifact_kind):
 		return ""
-	return "拒绝覆盖不属于 GF Config Pipeline 的已有产物：%s。若已人工确认所有权，请显式传入 allow_unowned_overwrite。" % output_path
+	return GFDiagnosticMessage.create(
+		"config_pipeline.refusing_to_overwrite_an_existing_output_not_owned",
+		"拒绝覆盖不属于 GF Config Pipeline 的已有产物：%s。若已人工确认所有权，请显式传入 allow_unowned_overwrite。",
+		[output_path]
+	)
 
 
 ## 按产物类型读取资源元数据或最多 64 KiB 文本标记判断所有权；资源路径会触发替换缓存模式加载，文本标记只作产物识别。
@@ -2347,9 +2422,13 @@ func _is_owned_artifact(output_path: String, artifact_kind: StringName) -> bool:
 ## 检查有界单行表达式的禁用字符、引号及括号配对；这是生成前的文本约束，不进行 GDScript 语法或执行安全证明。
 ## [br]
 ## @api private
-func _validate_provider_accessor(accessor: String) -> String:
+func _validate_provider_accessor(accessor: String) -> Variant:
 	if accessor.length() > _MAX_PROVIDER_ACCESSOR_LENGTH:
-		return "provider_accessor 超过最大长度 %d。" % _MAX_PROVIDER_ACCESSOR_LENGTH
+		return GFDiagnosticMessage.create(
+			"config_pipeline.provider_accessor_exceeds_the_maximum_length_of",
+			"provider_accessor 超过最大长度 %d。",
+			[_MAX_PROVIDER_ACCESSOR_LENGTH]
+		)
 	if accessor.contains("\n") or accessor.contains("\r"):
 		return "provider_accessor 必须是单行表达式。"
 	for forbidden: String in PackedStringArray(
@@ -2361,7 +2440,11 @@ func _validate_provider_accessor(accessor: String) -> String:
 		]
 	):
 		if accessor.contains(forbidden):
-			return "provider_accessor 包含不允许的语句字符：%s。" % forbidden
+			return GFDiagnosticMessage.create(
+				"config_pipeline.provider_accessor_contains_a_disallowed_statement_character",
+				"provider_accessor 包含不允许的语句字符：%s。",
+				[forbidden]
+			)
 	var expected_closings: PackedStringArray = PackedStringArray()
 	var quote: String = ""
 	var escaped: bool = false
@@ -2447,7 +2530,7 @@ func _make_resource_artifact_report(
 	output_format: StringName,
 	status: StringName,
 	error_code: Error,
-	message: String,
+	message: Variant,
 	options: Dictionary,
 	written: bool,
 	changed: bool
@@ -2539,12 +2622,16 @@ func _resolve_output_format(output_path: String, options: Dictionary) -> StringN
 ## [br]
 ## @api private
 ## [br]
-func _validate_resource_output_extension(database: GFConfigDatabaseResource, output_path: String) -> String:
+func _validate_resource_output_extension(database: GFConfigDatabaseResource, output_path: String) -> Variant:
 	var output_extension: String = output_path.get_extension()
 	for recognized_extension: String in ResourceSaver.get_recognized_extensions(database):
 		if output_extension.nocasecmp_to(recognized_extension) == 0:
 			return ""
-	return "配置数据库资源输出路径的扩展名未被当前 ResourceSaver 识别：%s。" % output_path
+	return GFDiagnosticMessage.create(
+		"config_pipeline.resourcesaver_does_not_recognize_the_extension_of_the",
+		"配置数据库资源输出路径的扩展名未被当前 ResourceSaver 识别：%s。",
+		[output_path]
+	)
 
 
 ## 先核对已有产物所有权，再完成数据库 JSON 投影，最后委托文本产物保存；各失败阶段保留其错误码与可用产物报告。
@@ -2555,12 +2642,12 @@ func _save_database_json(
 	output_path: String,
 	options: Dictionary
 ) -> Dictionary:
-	var ownership_error: String = _validate_existing_artifact_ownership(
+	var ownership_error: Variant = _validate_existing_artifact_ownership(
 		output_path,
 		&"database_json",
 		options
 	)
-	if not ownership_error.is_empty():
+	if not GFDiagnosticMessage.raw_text(ownership_error).is_empty():
 		var ownership_artifact_report: Dictionary = _make_resource_artifact_report(
 			output_path,
 			_OUTPUT_FORMAT_JSON,
@@ -2586,7 +2673,7 @@ func _save_database_json(
 			output_path,
 			_OUTPUT_FORMAT_JSON,
 			ERR_INVALID_DATA,
-			GFVariantData.get_option_string(export_result, "error")
+			GFDiagnosticMessage.get_field(export_result, "error")
 		)
 
 	var json_text: String = GFVariantData.get_option_string(export_result, "text")
@@ -2603,7 +2690,7 @@ func _save_database_json(
 			output_path,
 			_OUTPUT_FORMAT_JSON,
 			save_error,
-			GFVariantData.get_option_string(artifact_report, "error"),
+			GFDiagnosticMessage.get_field(artifact_report, "error"),
 			artifact_report
 		)
 	return _make_save_result(

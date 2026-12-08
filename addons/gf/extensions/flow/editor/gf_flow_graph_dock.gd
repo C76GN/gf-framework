@@ -339,7 +339,9 @@ var _history_feedback_state: Dictionary = {}
 # --- Godot 生命周期方法 ---
 
 func _init() -> void:
-	name = "GF Flow Tools"
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	name = "GFFlowTools"
+	set_meta("gf_workspace_title_key", "flow.gf_flow_tools")
 	_apply_page_root(self)
 	_build_ui()
 	refresh()
@@ -490,6 +492,31 @@ func get_last_view_model() -> Dictionary:
 
 # --- 框架内部方法 ---
 
+## 接收从文件系统或素材浏览器明确选择的流程图。
+## [br]
+## @api framework_internal
+## [br]
+## @layer extensions/flow/editor
+## [br]
+## @param action_id: open_graph 负责切换目标。
+## [br]
+## @param paths: 一个已保存的流程图路径。
+## [br]
+## @return: 成功切换或被草稿恢复状态拒绝的结果。
+## [br]
+## @schema return: Dictionary，含 ok 和 message。
+func receive_workspace_resources(action_id: String, paths: PackedStringArray) -> Dictionary:
+	if (
+		action_id == "open_graph"
+		and paths.size() == 1
+		and not _has_pending_recovery()
+	):
+		set_graph_path(paths[0])
+		if _graph != null and _graph_path == paths[0]:
+			return { "ok": true, "message": _graph_path }
+	return { "ok": false, "message": GFEditorText.text("editor.tool_map.action_unavailable") }
+
+
 ## 接收当前资源命令的结果；旧页面命令不能覆盖新资源状态。
 ## [br]
 ## @api framework_internal
@@ -509,13 +536,25 @@ func accept_flow_edit_result(command: GFFlowGraphEditCommand) -> void:
 		var operation: StringName = GFVariantData.get_option_string_name(_last_edit_report, "operation")
 		var reason: StringName = GFVariantData.get_option_string_name(_last_edit_report, "guard_reason")
 		if operation == &"revert" and reason == &"source_mismatch":
-			_set_status(_clipboard_status, "撤销未应用：流程图已有外部编辑，当前资源值保持不变。原生撤销仍会改变历史位置，历史记录与资源状态不同步；不能把该记录当作成功撤销。")
+			_set_status(
+				_clipboard_status,
+				GFEditorText.text("flow.undo_was_not_applied_because_the_flow_graph")
+			)
 		else:
-			_set_status(_clipboard_status, "编辑操作未完成，请查看真实错误与属性补偿报告；原生历史回调的返回错误不会撤回历史位置。")
+			_set_status(
+				_clipboard_status,
+				GFEditorText.text("flow.the_edit_did_not_complete_check_the_error")
+			)
 	elif GFVariantData.get_option_string_name(_last_edit_report, "operation") == &"revert":
-		_set_status(_clipboard_status, "撤销已应用；结果见事务报告。")
+		_set_status(
+			_clipboard_status,
+			GFEditorText.text("flow.undo_applied_see_the_transaction_report_for_details")
+		)
 	elif GFVariantData.get_option_string_name(_last_edit_report, "operation") == &"recover":
-		_set_status(_clipboard_status, "属性补偿已恢复；该操作不会修正原生历史位置。")
+		_set_status(
+			_clipboard_status,
+			GFEditorText.text("flow.property_recovery_completed_the_native_history_position_is")
+		)
 	_on_graph_changed()
 
 
@@ -709,7 +748,11 @@ func _update_history_feedback() -> void:
 		return
 	var status: Dictionary = _history_state.get_status() if _history_state != null else {}
 	var blocked: bool = GFVariantData.get_option_bool(status, "blocked")
-	var text: String = GFVariantData.get_option_string(status, "summary") if blocked else _history_feedback
+	var text: String = GFEditorText.report_field(
+		"flow",
+		status,
+		"summary"
+	) if blocked else _history_feedback
 	if (
 		_graph != null
 		and _editor_context != null
@@ -717,7 +760,7 @@ func _update_history_feedback() -> void:
 		and _editor_context.undo_manager is EditorUndoRedoManager
 		and not _history_binding_is_available()
 	):
-		text = "无法确认当前原生撤销历史，图编辑已暂停；历史重置不可用。"
+		text = GFEditorText.text("flow.the_current_native_undo_history_could_not_be")
 	elif blocked and not _history_feedback.is_empty():
 		text += "\n" + _history_feedback
 	_history_status.text = text
@@ -776,14 +819,14 @@ func _capture_history_feedback_state() -> Dictionary:
 func _make_history_reset_text(scope: StringName) -> String:
 	var scope_text: String = ""
 	if scope == &"global":
-		scope_text = "当前图使用编辑器全局历史，与其他外部资源、ProjectSettings 等编辑记录共享。继续将清除这一共享历史中的全部撤销和重做记录，也会影响其他资源。"
+		scope_text = GFEditorText.text("flow.this_graph_uses_the_editor_s_global_history")
 	elif scope == &"scene":
-		scope_text = "当前图使用场景历史。继续将清除该场景历史中的全部撤销和重做记录，包括关联的其他对象操作。"
+		scope_text = GFEditorText.text("flow.this_graph_uses_scene_history_continuing_clears_every")
 	elif scope == &"remote":
-		scope_text = "当前图使用远程对象历史。继续将清除这一原生历史中的全部撤销和重做记录。"
+		scope_text = GFEditorText.text("flow.this_graph_uses_remote_object_history_continuing_clears")
 	else:
 		return ""
-	return "%s\n\n当前图的内存数据保持不变，不回退旧版本，不保存文件。清除历史无法撤回；后续编辑从当前数据继续。" % scope_text
+	return GFEditorText.text("flow.n_nthe_graph_keeps_its_current_in_memory") % scope_text
 
 
 ## 只接受仍可见且没有写操作在途的当前图确认，原生历史 token 由共享 guard 再次验证。
@@ -937,7 +980,10 @@ func _commit_insert(
 	graph: GFFlowGraph
 ) -> void:
 	if command == null:
-		_set_status(_clipboard_status, "无法插入：节点包、端口或预算不满足要求；图未改变。")
+		_set_status(
+			_clipboard_status,
+			GFEditorText.text("flow.cannot_insert_nodes_the_node_bundle_or_ports")
+		)
 		return
 	if (
 		generation != _edit_generation
@@ -964,17 +1010,23 @@ func _commit_insert(
 		_select_node_ids(command.get_inserted_node_ids())
 		_set_status(
 			_clipboard_status,
-			"已插入 %d 个独立节点；可在当前资源历史中撤销。" % command.get_inserted_node_ids().size()
+			GFEditorText.text("flow.inserted_independent_nodes_you_can_undo_this_change") % command.get_inserted_node_ids().size()
 		)
 	else:
-		_set_status(_clipboard_status, "插入未完成，请查看事务报告；需要恢复时先点击“恢复编辑”。")
+		_set_status(
+			_clipboard_status,
+			GFEditorText.text("flow.insertion_did_not_complete_check_the_transaction_report")
+		)
 
 
 ## 显示复制失败的稳定错误报告，保留此前有效复制包。
 ## [br]
 ## @api private
 func _show_clipboard_failure(report: Dictionary) -> void:
-	_set_status(_clipboard_status, "无法复制当前选择，请检查节点标识、连接和复制范围。")
+	_set_status(
+		_clipboard_status,
+		GFEditorText.text("flow.cannot_copy_this_selection_check_the_node_ids")
+	)
 	_show_details(report)
 
 
@@ -982,7 +1034,7 @@ func _show_clipboard_failure(report: Dictionary) -> void:
 ## [br]
 ## @api private
 func _refresh_clipboard_feedback_for_graph() -> void:
-	var text: String = "已保留复制包，可粘贴到当前流程图。" if not _clipboard.is_empty() else "选中节点后可复制、重复或剪切；复制包最多包含 256 个节点。"
+	var text: String = GFEditorText.text("flow.the_copied_nodes_are_ready_to_paste_into") if not _clipboard.is_empty() else GFEditorText.text("flow.select_nodes_to_copy_duplicate_or_cut_you")
 	_set_status(_clipboard_status, text)
 
 
@@ -1347,47 +1399,47 @@ func _build_ui() -> void:
 
 	toolbar.add_child(
 		_make_workspace_button(
-			"选择资源…",
-			"选择 FlowGraph 资源。",
+			GFEditorText.text("flow.select_resource"),
+			GFEditorText.text("flow.choose_a_flowgraph_resource"),
 			_on_browse_pressed
 		)
 	)
 	toolbar.add_child(
 		_make_workspace_button(
-			"定位资源",
-			"在原生文件系统中定位当前流程图。",
+			GFEditorText.text("flow.locate_resource"),
+			GFEditorText.text("flow.show_the_current_flow_graph_in_the_filesystem"),
 			_on_locate_resource_pressed
 		)
 	)
 	toolbar.add_child(
 		_make_workspace_button(
-			"刷新",
-			"重新加载并校验当前 FlowGraph。",
+			GFEditorText.text("flow.refresh"),
+			GFEditorText.text("flow.reload_and_validate_the_current_flowgraph"),
 			_on_refresh_pressed
 		)
 	)
 	_auto_layout_button = _make_workspace_button(
-		"自动布局",
-		"按通用分层布局写入节点 editor_position。",
+		GFEditorText.text("flow.auto_layout"),
+		GFEditorText.text("flow.update_each_node_s_editor_position_using_a"),
 		_on_auto_layout_pressed
 	)
 	toolbar.add_child(_auto_layout_button)
 	_save_button = _make_workspace_button(
-		"保存",
-		"保存当前 FlowGraph 资源。",
+		GFEditorText.text("editor.common.save"),
+		GFEditorText.text("flow.save_the_current_flowgraph_resource"),
 		_on_save_pressed
 	)
 	toolbar.add_child(_save_button)
 	_recovery_button = _make_workspace_button(
-		"恢复编辑",
-		"恢复未完整补偿的属性事务后再继续编辑。",
+		GFEditorText.text("editor.common.resume_editing"),
+		GFEditorText.text("flow.editing.restore_pending_changes"),
 		_on_recover_pressed
 	)
 	_recovery_button.visible = false
 	toolbar.add_child(_recovery_button)
 	_history_reset_button = _make_workspace_button(
-		"重置撤销历史…",
-		"保留当前图数据，经确认后清除实际共享历史中的撤销和重做记录。",
+		GFEditorText.text("flow.reset_undo_history"),
+		GFEditorText.text("flow.keep_the_current_graph_data_and_after_confirmation"),
 		_on_history_reset_pressed
 	)
 	_history_reset_button.name = "HistoryResetButton"
@@ -1401,18 +1453,18 @@ func _build_ui() -> void:
 	root_box.add_child(edit_toolbar)
 	var labels: PackedStringArray = PackedStringArray(
 		[
-			"复制",
-			"剪切",
-			"粘贴",
-			"重复",
+			GFEditorText.text("flow.copy"),
+			GFEditorText.text("flow.cut"),
+			GFEditorText.text("flow.paste"),
+			GFEditorText.text("flow.duplicate"),
 		]
 	)
 	var hints: PackedStringArray = PackedStringArray(
 		[
-			"复制选中节点及内部连接（Ctrl+C）；可在本工作区切换图后粘贴。",
-			"复制并删除选中节点（Ctrl+X）；一次撤销恢复节点、连接和起点。",
-			"插入独立节点副本（Ctrl+V）；只连接包内节点，不接管已有起点。",
-			"原位偏移重复选中节点（Ctrl+D）；一笔资源历史。",
+			GFEditorText.text("flow.copy_the_selected_nodes_and_their_internal_connections"),
+			GFEditorText.text("flow.copy_and_remove_the_selected_nodes_ctrl_x"),
+			GFEditorText.text("flow.insert_independent_copies_of_the_nodes_ctrl_v"),
+			GFEditorText.text("flow.duplicate_the_selected_nodes_with_a_small_position"),
 		]
 	)
 	for operation: int in range(labels.size()):
@@ -1424,17 +1476,17 @@ func _build_ui() -> void:
 		_clipboard_buttons[operation] = button
 		edit_toolbar.add_child(button)
 	_template_button = _make_workspace_button(
-		"添加节点模板…",
-		"选择已保存的 GFFlowNode 资源，插入独立副本。",
+		GFEditorText.text("flow.add_node_template"),
+		GFEditorText.text("flow.insert_an_independent_copy_of_a_saved_gfflownode"),
 		_on_template_pressed
 	)
 	edit_toolbar.add_child(_template_button)
 	_template_start = CheckButton.new()
-	_template_start.text = "设为起始节点"
-	_template_start.tooltip_text = "仅空图适用；勾选后把新模板节点设为起点，已有起点保持不变。"
+	_template_start.text = GFEditorText.text("flow.set_as_start_node")
+	_template_start.tooltip_text = GFEditorText.text("flow.on_an_empty_graph_use_the_new_template")
 	edit_toolbar.add_child(_template_start)
 	_clipboard_status = _make_summary_label()
-	_clipboard_status.text = "选中节点后可复制、重复或剪切；复制包最多包含 256 个节点。"
+	_clipboard_status.text = GFEditorText.text("flow.select_nodes_to_copy_duplicate_or_cut_you")
 	root_box.add_child(_clipboard_status)
 
 	_summary_label = _make_summary_label()
@@ -1487,10 +1539,22 @@ func _build_ui() -> void:
 	_tree.columns = 4
 	_tree.hide_root = true
 	_tree.column_titles_visible = true
-	_tree.set_column_title(0, "类型")
-	_tree.set_column_title(1, "标识")
-	_tree.set_column_title(2, "连接/分类")
-	_tree.set_column_title(3, "说明")
+	_tree.set_column_title(
+		0,
+		GFEditorText.text("editor.common.type")
+	)
+	_tree.set_column_title(
+		1,
+		GFEditorText.text("flow.id")
+	)
+	_tree.set_column_title(
+		2,
+		GFEditorText.text("flow.connection_category")
+	)
+	_tree.set_column_title(
+		3,
+		GFEditorText.text("flow.description")
+	)
 	_tree.set_column_expand(3, true)
 	_tree.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_tree.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1509,7 +1573,7 @@ func _build_ui() -> void:
 	_file_dialog = FileDialog.new()
 	_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 	_file_dialog.access = FileDialog.ACCESS_RESOURCES
-	_file_dialog.filters = PackedStringArray(["*.tres, *.res ; Godot Resources"])
+	_file_dialog.filters = PackedStringArray(["*.tres, *.res ; " + GFEditorText.text("flow.file.godot_resources")])
 	var file_dialog_connect_error: int = _file_dialog.file_selected.connect(_on_file_selected)
 	if file_dialog_connect_error != OK:
 		return
@@ -1525,16 +1589,16 @@ func _build_ui() -> void:
 	_template_dialog = FileDialog.new()
 	_template_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 	_template_dialog.access = FileDialog.ACCESS_RESOURCES
-	_template_dialog.title = "选择已保存的 Flow 节点模板"
-	_template_dialog.filters = PackedStringArray(["*.tres, *.res ; GFFlowNode 资源模板"])
+	_template_dialog.title = GFEditorText.text("flow.select_a_saved_flow_node_template")
+	_template_dialog.filters = PackedStringArray(["*.tres, *.res ; " + GFEditorText.text("flow.file.gfflownode_resource_templates")])
 	var _template_connected: int = _template_dialog.file_selected.connect(_on_template_selected)
 	add_child(_template_dialog)
 	_history_reset_dialog = ConfirmationDialog.new()
 	_history_reset_dialog.name = "HistoryResetConfirmation"
-	_history_reset_dialog.title = "重置撤销历史"
+	_history_reset_dialog.title = GFEditorText.text("flow.reset_undo_history.reset_undo_history")
 	_history_reset_dialog.dialog_autowrap = true
-	_history_reset_dialog.get_ok_button().text = "清除历史并继续"
-	_history_reset_dialog.get_cancel_button().text = "取消"
+	_history_reset_dialog.get_ok_button().text = GFEditorText.text("flow.clear_history_and_continue")
+	_history_reset_dialog.get_cancel_button().text = GFEditorText.text("editor.common.cancel")
 	var _reset_confirmed_error: int = _history_reset_dialog.confirmed.connect(_on_history_reset_confirmed)
 	var _reset_canceled_error: int = _history_reset_dialog.canceled.connect(_on_history_reset_canceled)
 	add_child(_history_reset_dialog)
@@ -1592,25 +1656,28 @@ func _render_graph() -> void:
 	if _graph == null:
 		_selection_graph = null
 		_last_view_model = {}
-		_set_status(_summary_label, "未加载 FlowGraph。")
-		_empty_label.text = "点击“选择资源…”打开 GFFlowGraph；也可在文件系统新建此类资源后选择。加载后可调整节点、连接与布局，保存前可撤销。"
+		_set_status(
+			_summary_label,
+			GFEditorText.text("flow.no_flowgraph_loaded")
+		)
+		_empty_label.text = GFEditorText.text("flow.select_choose_resource_to_open_a_gfflowgraph_or")
 		_empty_label.visible = true
 		_tree.visible = false
 		_content_split.visible = false
 		return
 	_empty_label.visible = _graph.nodes.is_empty()
-	_empty_label.text = "此图还没有节点。可添加已保存的节点模板，或粘贴本工作区已复制的节点。"
+	_empty_label.text = GFEditorText.text("flow.this_graph_has_no_nodes_add_a_saved")
 
 	var editor_model: GFFlowGraphEditorModel = GFFlowGraphEditorModel.new()
 	_last_view_model = editor_model.build_view_model(_graph)
 	var validation: Dictionary = GFVariantData.get_option_dictionary(_last_view_model, "validation")
 	_summary_label.text = (
-		"%s\n节点：%d  连接：%d  下一步：%s"
+		GFEditorText.text("flow.nnodes_connections_next")
 		% [
-			GFVariantData.get_option_string(
+			GFEditorText.report_field(
+				"flow",
 				validation,
-				"summary",
-				""
+				"summary"
 			),
 			GFVariantData.get_option_int(
 				_last_view_model,
@@ -1622,10 +1689,10 @@ func _render_graph() -> void:
 				"connection_count",
 				0
 			),
-			GFVariantData.get_option_string(
+			GFEditorText.report_field(
+				"flow",
 				validation,
-				"next_action",
-				""
+				"next_action"
 			),
 		]
 	)
@@ -1684,11 +1751,7 @@ func _make_graph_node(node_entry: Dictionary, index: int) -> GraphNode:
 		"node_id",
 		&""
 	)
-	var display_name: String = GFVariantData.get_option_string(
-		node_entry,
-		"display_name",
-		""
-	)
+	var display_name: String = _get_view_display_name(node_entry)
 	graph_node.name = "FlowNode%d" % index
 	graph_node.title = (
 		"%s  [%s]"
@@ -1787,17 +1850,21 @@ func _make_slot_label(text: String, alignment: HorizontalAlignment) -> Label:
 	return label
 
 
+## 仅翻译视图模型明确标记的默认名称，保留名称字段、资源路径和标识符提供的文本。
+## [br]
+## @api private
+func _get_view_display_name(entry: Dictionary) -> String:
+	var key: String = GFVariantData.get_option_string(entry, "display_name_key")
+	return GFEditorText.text(key) if not key.is_empty() else GFVariantData.get_option_string(entry, "display_name")
+
+
 ## 读取端口标签。
 ## [br]
 ## @api private
 func _get_port_label(port_entry: Dictionary) -> String:
 	if port_entry == null or port_entry.is_empty():
 		return ""
-	var display_name: String = GFVariantData.get_option_string(
-		port_entry,
-		"display_name",
-		""
-	)
+	var display_name: String = _get_view_display_name(port_entry)
 	if not display_name.is_empty():
 		return display_name
 	return GFVariantData.get_option_string(
@@ -1894,7 +1961,10 @@ func _render_entries(view_model: Dictionary) -> void:
 		if node.is_empty():
 			continue
 		var item: TreeItem = _tree.create_item(root_item)
-		item.set_text(0, "节点")
+		item.set_text(
+			0,
+			GFEditorText.text("flow.node")
+		)
 		item.set_text(
 			1,
 			GFVariantData.get_option_string(
@@ -1915,11 +1985,7 @@ func _render_entries(view_model: Dictionary) -> void:
 			3,
 			"%s  @ %s"
 			% [
-				GFVariantData.get_option_string(
-					node,
-					"display_name",
-					""
-				),
+				_get_view_display_name(node),
 				str(
 					GFVariantData.get_option_value(
 						node,
@@ -1931,7 +1997,7 @@ func _render_entries(view_model: Dictionary) -> void:
 		)
 		item.set_metadata(
 			0,
-			node.duplicate(true)
+			_node_details(node)
 		)
 		visible_count += 1
 
@@ -1940,7 +2006,10 @@ func _render_entries(view_model: Dictionary) -> void:
 		if connection.is_empty():
 			continue
 		var item: TreeItem = _tree.create_item(root_item)
-		item.set_text(0, "连接")
+		item.set_text(
+			0,
+			GFEditorText.text("flow.connections")
+		)
 		item.set_text(
 			1,
 			"%s -> %s"
@@ -1953,7 +2022,7 @@ func _render_entries(view_model: Dictionary) -> void:
 		)
 		item.set_text(
 			3,
-			"valid=%s" % str(
+			GFEditorText.text("flow.valid") % str(
 				GFVariantData.get_option_bool(
 					connection,
 					"valid",
@@ -1999,10 +2068,10 @@ func _render_entries(view_model: Dictionary) -> void:
 		)
 		item.set_text(
 			3,
-			GFVariantData.get_option_string(
+			GFEditorText.report_field(
+				"flow",
 				issue,
-				"message",
-				""
+				"message"
 			)
 		)
 		item.set_metadata(
@@ -2013,7 +2082,7 @@ func _render_entries(view_model: Dictionary) -> void:
 
 	_tree.visible = visible_count > 0
 	_empty_label.visible = visible_count == 0
-	_empty_label.text = "当前 FlowGraph 没有节点、连接或校验问题。" if visible_count == 0 else ""
+	_empty_label.text = GFEditorText.text("flow.this_flowgraph_has_no_nodes_connections_or_validation") if visible_count == 0 else ""
 
 
 ## 将当前流程图保存到编辑路径或资源路径。
@@ -2110,6 +2179,19 @@ func _get_node_entry(node_id: StringName) -> Dictionary:
 ## @api private
 func _show_details(value: Variant) -> void:
 	_details.text = _safe_json(value)
+
+
+## 列表和画布展示相同的节点数据。只移除视图层添加的字段，保留资源作者的 metadata。
+## [br]
+## @api private
+func _node_details(node_entry: Dictionary) -> Dictionary:
+	var details: Dictionary = node_entry.duplicate(true)
+	var _node_key_removed: bool = details.erase("display_name_key")
+	for field: String in ["input_ports", "output_ports"]:
+		var ports: Array = GFVariantData.as_array(details.get(field))
+		for port: Dictionary in ports:
+			var _port_key_removed: bool = port.erase("display_name_key")
+	return details
 
 
 ## 以 JSON 兼容格式序列化值并隐藏完整路径。
@@ -2274,7 +2356,7 @@ func _on_history_reset_pressed() -> void:
 	):
 		return
 	if not GFVariantData.get_option_bool(token, "ok"):
-		_history_feedback = "当前原生历史暂不可重置，请查看诊断并重新发起。"
+		_history_feedback = GFEditorText.text("flow.the_native_history_cannot_be_reset_right_now")
 		_history_feedback_state = _capture_history_feedback_state()
 		_show_details(token)
 		_update_edit_availability()
@@ -2344,15 +2426,15 @@ func _on_history_reset_confirmed() -> void:
 	):
 		return
 	if GFVariantData.get_option_bool(result, "ok"):
-		_history_feedback = "撤销历史已重置，当前图数据保留；后续编辑从当前状态开始。"
+		_history_feedback = GFEditorText.text("flow.undo_history_reset_the_graph_retains_its_data")
 		if GFVariantData.get_option_string_name(result, "scope") == &"global":
-			_history_feedback += " 共享全局历史中的其他资源记录也已清除。"
+			_history_feedback += GFEditorText.text("flow.entries_for_other_resources_in_the_shared_global")
 	elif GFVariantData.get_option_string_name(result, "reason") == &"postcondition_failed" or GFVariantData.get_option_bool(result, "history_cleared"):
-		_history_feedback = "已执行清除，但历史随后变化或结束态未确认；当前图未回退，Flow 仍暂停，请重新确认。"
+		_history_feedback = GFEditorText.text("flow.history_was_cleared_but_it_changed_again_or")
 	elif GFVariantData.get_option_string_name(result, "reason") == &"confirmation_stale":
-		_history_feedback = "确认已过期，未清除任何记录；请重新发起。"
+		_history_feedback = GFEditorText.text("flow.confirmation_expired_no_entries_were_cleared_start_the")
 	else:
-		_history_feedback = "撤销历史重置未完成；当前图未回退，请查看诊断后重新确认。"
+		_history_feedback = GFEditorText.text("flow.undo_history_was_not_fully_reset_the_current")
 	_history_feedback_state = _capture_history_feedback_state()
 	_update_edit_availability()
 	_show_details(result)
@@ -2385,7 +2467,10 @@ func _on_browse_pressed() -> void:
 ## @api private
 func _on_locate_resource_pressed() -> void:
 	if _graph == null or _graph.resource_path.is_empty():
-		_set_status(_summary_label, "先选择一个已保存的 FlowGraph 资源。")
+		_set_status(
+			_summary_label,
+			GFEditorText.text("flow.select_a_saved_flowgraph_resource_first")
+		)
 		return
 	if Engine.is_editor_hint():
 		EditorInterface.get_file_system_dock().navigate_to_path(_graph.resource_path)
@@ -2418,7 +2503,7 @@ func _on_auto_layout_pressed() -> void:
 		GFFlowGraphEditCommand.create_layout_edit(
 			_graph,
 			positions,
-			"自动布局 Flow 节点"
+			GFEditorText.text("flow.auto_layout_flow_nodes")
 		)
 	)
 
@@ -2428,7 +2513,7 @@ func _on_auto_layout_pressed() -> void:
 ## @api private
 func _on_save_pressed() -> void:
 	var error: Error = _save_graph()
-	_details.text = "保存结果：%s" % error_string(error)
+	_details.text = GFEditorText.text("flow.save_result") % error_string(error)
 
 
 ## 处理 GraphEdit 连线请求并创建连接编辑命令。
@@ -2581,7 +2666,7 @@ func _on_node_selected(node: Node) -> void:
 	_update_edit_availability()
 	var node_entry: Dictionary = _get_node_entry(_selected_node_id)
 	if not node_entry.is_empty():
-		_show_details(node_entry)
+		_show_details(_node_details(node_entry))
 
 
 ## 取消选择后同步复制按钮；旧画布控件不能改变当前页面资格。
@@ -2635,7 +2720,7 @@ func _on_clipboard_action(operation: int, offset: Vector2 = Vector2(30, 30)) -> 
 				graph,
 				package,
 				offset,
-				"重复 Flow 节点"
+				GFEditorText.text("flow.duplicate_flow_nodes")
 			)
 			if is_instance_valid(self):
 				_commit_insert(
@@ -2668,7 +2753,7 @@ func _on_clipboard_action(operation: int, offset: Vector2 = Vector2(30, 30)) -> 
 	_update_edit_availability()
 	_set_status(
 		_clipboard_status,
-		"已复制 %d 个节点及内部连接；选择外部的后继不包含在复制包中。" % GFVariantData.get_option_int(package, "node_count")
+		GFEditorText.text("flow.clipboard.nodes_copied_with_external_successors") % GFVariantData.get_option_int(package, "node_count")
 	)
 
 
@@ -2751,7 +2836,10 @@ func _on_template_selected(path: String) -> void:
 	):
 		return
 	if not (resource is GFFlowNode):
-		_set_status(_clipboard_status, "所选文件不是 GFFlowNode 节点资源；请选择已保存的节点模板。")
+		_set_status(
+			_clipboard_status,
+			GFEditorText.text("flow.the_selected_file_does_not_contain_a_gfflownode")
+		)
 		return
 	var template: GFFlowNode = resource
 	var insertion_position: Vector2 = (_graph_edit.scroll_offset + _graph_edit.size * 0.5) / _graph_edit.zoom
@@ -2786,7 +2874,7 @@ func _on_end_node_move() -> void:
 		GFFlowGraphEditCommand.create_layout_edit(
 			_graph,
 			_get_canvas_positions(),
-			"移动 Flow 节点"
+			GFEditorText.text("flow.move_flow_node")
 		)
 	)
 

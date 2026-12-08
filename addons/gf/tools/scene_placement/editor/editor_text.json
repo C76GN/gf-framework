@@ -1,0 +1,366 @@
+{
+  "scene_placement.3d_scene_placement": {
+    "en": "3D scene placement",
+    "zh_CN": "3D 场景摆放"
+  },
+  "scene_placement.3d_scene_placement_n_nopen_the_placement_dock": {
+    "en": "3D scene placement\n\nOpen the placement dock, choose a PackedScene and a parent Node3D, then place the scene in the 3D viewport.\nThe wireframe preview does not instantiate the source nodes. Confirmed placements support editor Undo and Redo.",
+    "zh_CN": "3D 场景摆放\n\n打开独立侧栏后，选择 PackedScene 和父 Node3D，再通过 3D 视口摆放。\n线框预览不实例化源场景节点；确认支持原生 Undo / Redo。"
+  },
+  "scene_placement.action.select_scene.description": {
+    "en": "Select a scene asset, then confirm placement in the 3D viewport.",
+    "zh_CN": "选择场景素材，再在原生 3D 视口确认摆放。"
+  },
+  "scene_placement.action.select_scene.title": {
+    "en": "Send to 3D placement",
+    "zh_CN": "发送到 3D 摆放"
+  },
+  "scene_placement.align_local_y_axis_with_hit_normal": {
+    "en": "Align local Y axis with hit normal",
+    "zh_CN": "局部 Y 轴对齐命中法线"
+  },
+  "scene_placement.brush.drag_to_commit": {
+    "en": "Drag with the left button to preview a stroke. Release to commit.",
+    "zh_CN": "按住左键拖动预览一笔，松手提交。"
+  },
+  "scene_placement.brush.drag_to_commit_or_cancel": {
+    "en": "Drag with the left button to preview a stroke, then release to commit. Press Esc or right-click to cancel.",
+    "zh_CN": "按住左键拖动预览一笔，松手提交。Esc / 右键取消。"
+  },
+  "scene_placement.brush_instance": {
+    "en": ". Brush instance %d",
+    "zh_CN": "。第 %d 个笔刷实例"
+  },
+  "scene_placement.brush_placement": {
+    "en": "Brush placement",
+    "zh_CN": "笔刷摆放"
+  },
+  "scene_placement.cancel_preview": {
+    "en": "Cancel preview",
+    "zh_CN": "取消预览"
+  },
+  "scene_placement.check_compatibility_between_the_editor_plugin_and_undo": {
+    "en": "Check compatibility between the editor plugin and undo manager.",
+    "zh_CN": "请检查编辑器插件与撤销管理器的兼容性。"
+  },
+  "scene_placement.check_the_current_scene_and_editor_output_then": {
+    "en": "Check the current scene and editor output, then start placement again.",
+    "zh_CN": "请检查当前场景与编辑器输出，再重新开始摆放。"
+  },
+  "scene_placement.check_the_editor_output_source_scene_and_target": {
+    "en": "Check the editor output, source scene, and target before starting again.",
+    "zh_CN": "请检查编辑器输出、源场景和目标状态，再重新开始。"
+  },
+  "scene_placement.check_the_editor_plugin_status_and_reopen_the": {
+    "en": "Check the editor plugin status and reopen the 3D placement tool.",
+    "zh_CN": "请检查编辑器插件状态，再重新打开 3D 摆放工具。"
+  },
+  "scene_placement.check_the_parent_node_s_scale_and_the": {
+    "en": "Check the parent node's scale and the placement parameters, then start again.",
+    "zh_CN": "请检查父节点缩放与摆放参数是否有效，再重新开始。"
+  },
+  "scene_placement.check_the_source_scene_and_its_tool_scripts": {
+    "en": "Check the source scene and its tool scripts, and verify that the parent node is still available.",
+    "zh_CN": "请检查源场景及其工具脚本，并确认父节点仍可用。"
+  },
+  "scene_placement.choose_scene": {
+    "en": "Choose scene…",
+    "zh_CN": "选择场景…"
+  },
+  "scene_placement.click_or_press_enter_to_confirm_press_esc": {
+    "en": "Click or press Enter to confirm. Press Esc or right-click to cancel.",
+    "zh_CN": "左键 / Enter 确认；Esc / 右键取消。"
+  },
+  "scene_placement.close_3d_placement_tool": {
+    "en": "Close 3D placement tool",
+    "zh_CN": "关闭 3D 摆放工具"
+  },
+  "scene_placement.close_placement_tool": {
+    "en": "Close placement tool",
+    "zh_CN": "关闭摆放工具"
+  },
+  "scene_placement.collision_mask": {
+    "en": "Collision mask",
+    "zh_CN": "碰撞掩码"
+  },
+  "scene_placement.collision_surface": {
+    "en": "Collision surface",
+    "zh_CN": "碰撞表面"
+  },
+  "scene_placement.continuous_placement": {
+    "en": "Continuous placement",
+    "zh_CN": "连续摆放"
+  },
+  "scene_placement.could_not_accept_the_scene": {
+    "en": "Could not accept the scene: %s",
+    "zh_CN": "无法接收场景：%s"
+  },
+  "scene_placement.could_not_complete_placement": {
+    "en": "Could not complete placement.",
+    "zh_CN": "未能完成本次摆放。"
+  },
+  "scene_placement.could_not_create_a_scene_instance": {
+    "en": "Could not create a scene instance.",
+    "zh_CN": "未能创建场景实例。"
+  },
+  "scene_placement.could_not_open_the_3d_placement_panel_check": {
+    "en": "Could not open the 3D placement panel. Check the plugin status and reopen the placement page.",
+    "zh_CN": "3D 摆放面板未能打开；请检查插件状态并重新打开摆放页面。"
+  },
+  "scene_placement.could_not_start_picking": {
+    "en": "Could not start picking.",
+    "zh_CN": "无法开始拾取。"
+  },
+  "scene_placement.could_not_start_select_a_3d_scene_and": {
+    "en": "Could not start. Select a 3D scene and a valid parent in the current scene, then check the parameters.",
+    "zh_CN": "无法开始：请选择 3D 场景及当前场景中的有效父节点，并检查参数。"
+  },
+  "scene_placement.dock.launcher.label": {
+    "en": "GF Scene Placement",
+    "zh_CN": "GF 场景摆放"
+  },
+  "scene_placement.dock.launcher.short_label": {
+    "en": "3D placement",
+    "zh_CN": "3D 摆放"
+  },
+  "scene_placement.drag_a_scene_resource_from_the_project_or": {
+    "en": "Drag a scene resource from the project or use the file picker.",
+    "zh_CN": "拖入项目中的场景资源，或使用文件选择按钮。"
+  },
+  "scene_placement.drag_with_the_left_button_to_preview_a": {
+    "en": "Drag with the left button to preview a stroke, then release to commit. Undo removes the whole stroke.",
+    "zh_CN": "按住左键预览一笔，松手提交，一次撤销整笔。"
+  },
+  "scene_placement.error_code": {
+    "en": "Error code %s",
+    "zh_CN": "错误码 %s"
+  },
+  "scene_placement.file.scene": {
+    "en": "PackedScene",
+    "zh_CN": "场景资源"
+  },
+  "scene_placement.gf_scene_placement": {
+    "en": "GF Scene Placement",
+    "zh_CN": "GF 场景摆放"
+  },
+  "scene_placement.history.brush_scenes": {
+    "en": "Brush 3D Scenes",
+    "zh_CN": "批量刷放 3D 场景"
+  },
+  "scene_placement.history.place_scene": {
+    "en": "Place 3D Scene",
+    "zh_CN": "摆放 3D 场景"
+  },
+  "scene_placement.instance_placed_move_the_pointer_or_click_the": {
+    "en": "Instance placed. Move the pointer or click the next position to continue. Press Esc or right-click to finish. Each placement can be undone separately.",
+    "zh_CN": "已摆放一个实例。移动指针或点击下一位置继续；Esc / 右键结束。每次摆放可独立撤销。"
+  },
+  "scene_placement.instance_placed_use_editor_undo_and_redo_to": {
+    "en": "Instance placed. Use editor Undo and Redo to revert or repeat it.",
+    "zh_CN": "已摆放一个实例。使用编辑器 Undo / Redo 撤销或重做。"
+  },
+  "scene_placement.invalid_placement_transform": {
+    "en": "Invalid placement transform.",
+    "zh_CN": "摆放变换无效。"
+  },
+  "scene_placement.keep_picking_after_each_placement_undo_each_instance": {
+    "en": "Keep picking after each placement. Undo each instance individually. Press Esc or right-click to finish.",
+    "zh_CN": "每次确认后继续拾取；每个实例可独立撤销。Esc / 右键结束。"
+  },
+  "scene_placement.local_scale_multiplier": {
+    "en": "Local scale multiplier",
+    "zh_CN": "局部缩放倍数"
+  },
+  "scene_placement.maximum_picking_distance": {
+    "en": "Maximum picking distance",
+    "zh_CN": "最大拾取距离"
+  },
+  "scene_placement.minimum_brush_spacing_world_units": {
+    "en": "Minimum brush spacing (world units)",
+    "zh_CN": "笔刷最小间距（世界单位）"
+  },
+  "scene_placement.move_the_pointer_in_the_3d_viewport_to": {
+    "en": "Move the pointer in the 3D viewport to preview. Click to confirm, or press Esc or right-click to cancel.",
+    "zh_CN": "移动 3D 视口指针预览；左键确认，Esc / 右键取消。"
+  },
+  "scene_placement.ninstances_not_restored_n": {
+    "en": "\nInstances not restored\n",
+    "zh_CN": "\n未恢复的实例\n"
+  },
+  "scene_placement.no_editor_undo_manager_is_available": {
+    "en": "No editor undo manager is available.",
+    "zh_CN": "缺少可用的编辑器撤销管理器。"
+  },
+  "scene_placement.no_valid_hit_the_plane_must_be_in": {
+    "en": "No valid hit. The plane must be in front of the ray, and a surface needs a collider.",
+    "zh_CN": "没有有效命中；平面需在射线前方，表面需有碰撞体。"
+  },
+  "scene_placement.no_valid_positions_in_this_stroke_drag_to": {
+    "en": "No valid positions in this stroke. Drag to start another.",
+    "zh_CN": "本笔没有有效位置。拖动可重新开始。"
+  },
+  "scene_placement.offset_along_normal": {
+    "en": "Offset along normal",
+    "zh_CN": "沿法线偏移"
+  },
+  "scene_placement.open_3d_placement_tool": {
+    "en": "Open 3D placement tool",
+    "zh_CN": "打开 3D 摆放工具"
+  },
+  "scene_placement.open_the_destination_scene_in_godot_before_placing": {
+    "en": "Open the destination scene in Godot before placing objects.",
+    "zh_CN": "请先在 Godot 中打开要摆放物体的目标场景。"
+  },
+  "scene_placement.parent_node3d": {
+    "en": "Parent Node3D",
+    "zh_CN": "父 Node3D"
+  },
+  "scene_placement.placed_instances_in_one_undo_step_drag_with": {
+    "en": "Placed %d instances in one undo step. Drag with the left button to start the next stroke.",
+    "zh_CN": "已摆放 %d 个实例，可一次撤销。按住左键开始下一笔。"
+  },
+  "scene_placement.placement_failed_nsuggestion_n": {
+    "en": "Placement failed: %s\nSuggestion: %s\n%s",
+    "zh_CN": "摆放失败：%s\n建议：%s\n%s"
+  },
+  "scene_placement.placement_was_interrupted_during_confirmation": {
+    "en": "Placement was interrupted during confirmation.",
+    "zh_CN": "摆放在确认期间被中断。"
+  },
+  "scene_placement.plane": {
+    "en": "Plane",
+    "zh_CN": "平面"
+  },
+  "scene_placement.plane_grid_origin": {
+    "en": "Plane / grid origin",
+    "zh_CN": "平面 / 网格原点"
+  },
+  "scene_placement.plane_normal": {
+    "en": "Plane normal",
+    "zh_CN": "平面法线"
+  },
+  "scene_placement.positions_in_this_stroke_release_to_commit_or": {
+    "en": "%d positions in this stroke. Release to commit, or press Esc or right-click to cancel.",
+    "zh_CN": "本笔 %d 个位置。松手提交，Esc / 右键取消。"
+  },
+  "scene_placement.preview_stopped_adjust_the_parameters_to_start_again": {
+    "en": "Preview stopped. Adjust the parameters to start again.",
+    "zh_CN": "预览已停止。修改参数后可重新开始。"
+  },
+  "scene_placement.reached_the_limit_of_positions_per_stroke_release": {
+    "en": "Reached the limit of %d positions per stroke. Release to commit, then drag again to start another stroke.",
+    "zh_CN": "已达到单笔 %d 个位置。松手提交，再拖动可开始下一笔。"
+  },
+  "scene_placement.reason": {
+    "en": ", reason: %s",
+    "zh_CN": "；原因 %s"
+  },
+  "scene_placement.scene.embedded": {
+    "en": "[PackedScene]",
+    "zh_CN": "[内嵌场景]"
+  },
+  "scene_placement.scene_received_select_a_parent_node3d_then_click": {
+    "en": "Scene received. Select a parent Node3D, then click Start placement.",
+    "zh_CN": "已接收场景；选择父 Node3D 后点击开始摆放。"
+  },
+  "scene_placement.select_a_packedscene_from_this_project": {
+    "en": "Select a PackedScene from this project.",
+    "zh_CN": "请选择项目内的 PackedScene。"
+  },
+  "scene_placement.select_a_packedscene_in_the_project_before_sending": {
+    "en": "Select a PackedScene in the project before sending it.",
+    "zh_CN": "请选中项目中的一个 PackedScene 场景后再发送。"
+  },
+  "scene_placement.select_a_parent_node3d_in_the_current_scene": {
+    "en": "Select a parent Node3D in the current scene before restarting placement.",
+    "zh_CN": "请在当前场景重新选择父 Node3D，再开始摆放。"
+  },
+  "scene_placement.select_a_single_node3d_in_the_scene_tree": {
+    "en": "Select a single Node3D in the scene tree, then click this button.",
+    "zh_CN": "请在场景树中仅选择一个 Node3D，再点击此按钮。"
+  },
+  "scene_placement.select_a_source_scene_and_a_parent_node3d": {
+    "en": "Select a source scene and a parent Node3D in the current scene.",
+    "zh_CN": "请选择源场景和当前场景中的父 Node3D。"
+  },
+  "scene_placement.select_one_scene_at_a_time": {
+    "en": "Select one scene at a time.",
+    "zh_CN": "请一次选择一个场景。"
+  },
+  "scene_placement.source_root_s_local_anchor": {
+    "en": "Source root's local anchor",
+    "zh_CN": "源根本地锚点"
+  },
+  "scene_placement.start_placement": {
+    "en": "Start placement",
+    "zh_CN": "开始摆放"
+  },
+  "scene_placement.tangent_grid_spacing_0_to_disable": {
+    "en": "Tangent grid spacing (0 to disable)",
+    "zh_CN": "切向网格（0 关闭）"
+  },
+  "scene_placement.target.select_again": {
+    "en": "The scene or parent node is no longer valid. Select it again.",
+    "zh_CN": "场景或父节点已失效，请重新选择。"
+  },
+  "scene_placement.the_editing_context_is_no_longer_active_reopen": {
+    "en": "The editing context is no longer active. Reopen the 3D placement page.",
+    "zh_CN": "编辑上下文已撤销；请重新打开 3D 摆放页面。"
+  },
+  "scene_placement.the_editor_did_not_accept_this_undo_record": {
+    "en": "The editor did not accept this undo record.",
+    "zh_CN": "编辑器未接受本次撤销记录。"
+  },
+  "scene_placement.the_scene_changed_select_a_parent_node3d_again": {
+    "en": "The scene changed. Select a parent Node3D again.",
+    "zh_CN": "已切换场景，请重新选择父 Node3D。"
+  },
+  "scene_placement.the_scene_or_parent_node_is_no_longer": {
+    "en": "The scene or parent node is no longer valid.",
+    "zh_CN": "场景或父节点已失效。"
+  },
+  "scene_placement.the_selected_resource_is_not_a_packedscene": {
+    "en": "The selected resource is not a PackedScene.",
+    "zh_CN": "所选资源不是 PackedScene。"
+  },
+  "scene_placement.the_selected_resource_is_not_a_packedscene_choose": {
+    "en": "The selected resource is not a PackedScene. Choose a scene.",
+    "zh_CN": "所选资源不是 PackedScene；请选择一个场景。"
+  },
+  "scene_placement.the_undo_manager_does_not_support_this_operation": {
+    "en": "The undo manager does not support this operation.",
+    "zh_CN": "撤销管理器不支持本次操作。"
+  },
+  "scene_placement.the_wireframe_shows_the_placement_size_click_to": {
+    "en": "The wireframe shows the placement size. Click to place an instance, or drag with the left button and release to commit a brush stroke.\nPress Esc or right-click to cancel.",
+    "zh_CN": "线框预览摆放尺寸。点击摆放时左键确认，笔刷摆放时按住左键拖动、松手提交。\nEsc / 右键取消。"
+  },
+  "scene_placement.this_page_does_not_support_the_resource_action": {
+    "en": "This page does not support the resource action. Refresh and choose the receiving tool again.",
+    "zh_CN": "此页面不支持该资源动作；请刷新后重新选择接收工具。"
+  },
+  "scene_placement.this_scene_path_is_no_longer_valid_refresh": {
+    "en": "This scene path is no longer valid. Refresh the resource list and select the scene again.",
+    "zh_CN": "场景路径已失效；请刷新资源列表并重新选择。"
+  },
+  "scene_placement.unknown": {
+    "en": "Unknown",
+    "zh_CN": "未知"
+  },
+  "scene_placement.use_selected_node3d": {
+    "en": "Use selected Node3D",
+    "zh_CN": "使用当前所选 Node3D"
+  },
+  "scene_placement.verify_the_current_scene_and_parent_check_whether": {
+    "en": "Verify the current scene and parent, check whether a tool script canceled the operation, then start again.",
+    "zh_CN": "请确认当前场景和父节点，检查工具脚本是否取消了操作，再重新开始。"
+  },
+  "scene_placement.wireframe_proxy_size": {
+    "en": "Wireframe proxy size",
+    "zh_CN": "线框代理尺寸"
+  },
+  "scene_placement.yaw_degrees": {
+    "en": "Yaw (degrees)",
+    "zh_CN": "偏航（度）"
+  }
+}

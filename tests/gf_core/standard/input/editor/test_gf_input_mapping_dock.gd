@@ -3,6 +3,9 @@
 extends GutTest
 
 
+const _RESOURCE_IDENTITY_SCRIPT = preload("res://addons/gf/kernel/editor/workspace/gf_resource_script_identity.gd")
+
+
 class RefreshCountingInputMappingDock extends GFInputMappingDock:
 	var refresh_call_count: int = 0
 
@@ -12,6 +15,85 @@ class RefreshCountingInputMappingDock extends GFInputMappingDock:
 
 
 # --- 测试方法 ---
+
+func test_input_tree_translates_only_builtin_device_labels_and_preserves_the_report() -> void:
+	var language: String = GFEditorText.get_language()
+	GFEditorText.reload_catalogs("zh_CN")
+	var dock: GFInputMappingDock = GFInputMappingDock.new()
+	var context: GFInputContext = _make_context(false)
+	var binding: GFInputBinding = context.mappings[0].bindings[0]
+	var button: InputEventMouseButton = InputEventMouseButton.new()
+	button.button_index = MOUSE_BUTTON_LEFT
+	binding.input_event = button
+	dock.set_input_context(context)
+	var mapping_item: TreeItem = dock._tree.get_root().get_child(1)
+	assert_eq(
+		mapping_item.get_text(2),
+		"鼠标左键"
+	)
+	assert_eq(
+		mapping_item.get_child(0).get_text(2),
+		"鼠标左键"
+	)
+	var raw: Dictionary = mapping_item.get_child(0).get_metadata(0)
+	assert_eq(
+		str(raw.get("input_event")),
+		"Mouse Left"
+	)
+	binding.display_name = "Mouse Left"
+	var motion: InputEventJoypadMotion = InputEventJoypadMotion.new()
+	motion.axis = JOY_AXIS_LEFT_X
+	motion.axis_value = -1.0
+	binding.input_event = motion
+	dock.set_input_context(context)
+	mapping_item = dock._tree.get_root().get_child(1)
+	assert_eq(
+		mapping_item.get_text(2),
+		"左摇杆 X 轴 -"
+	)
+	assert_eq(
+		mapping_item.get_child(0).get_text(2),
+		"Mouse Left"
+	)
+	assert_eq(
+		GFInputFormatter.input_event_as_text(motion),
+		"Left Stick X -"
+	)
+	var registry: GFInputFormatterRegistry = GFInputFormatterRegistry.new()
+	var provider: GFInputDeviceTextProvider = GFInputDeviceTextProvider.create_standard()
+	provider.axis_labels = { int(JOY_AXIS_LEFT_X): "Left Stick X" }
+	var lease: GFInputProviderRegistration = registry.register_text_provider(provider)
+	assert_eq(
+		GFInputFormatter.input_event_as_text(
+			motion,
+			{ "formatter_registry": registry, "builtin_text_formatter": dock._present_builtin_input }
+		),
+		"Left Stick X -"
+	)
+	assert_true(lease.release())
+	dock.free()
+	GFEditorText.reload_catalogs(language)
+
+
+func test_budget_report_is_independent_of_the_display_language() -> void:
+	var language: String = GFEditorText.get_language()
+	var dock: GFInputMappingDock = GFInputMappingDock.new()
+	var context: GFInputContext = _make_context(false)
+	var _resized: int = context.mappings.resize(513)
+	dock.set_input_context(context)
+	var raw: Dictionary = dock.get_last_report()
+	var chinese: String = dock._summary_label.text
+	GFEditorText.reload_catalogs("en")
+	dock.set_input_context(context)
+	assert_eq(
+		dock.get_last_report(),
+		raw
+	)
+	assert_ne(dock._summary_label.text, chinese)
+	assert_string_contains(dock._summary_label.text, "inspection limit")
+	dock.free()
+	GFEditorText.reload_catalogs(language)
+
 
 func test_budget_rejection_renders_only_overview_and_issue() -> void:
 	for oversized_bindings: bool in [false, true]:
@@ -496,20 +578,372 @@ func test_input_mapping_dock_details_json_is_safe_for_nonfinite_and_circular_val
 	dock.free()
 
 
-func test_input_mapping_dock_file_dialog_only_offers_preflightable_text_resources() -> void:
+func test_input_mapping_dock_file_dialog_offers_both_native_resource_formats() -> void:
 	var dock: GFInputMappingDock = GFInputMappingDock.new()
 	var filters_text: String = "\n".join(Array(dock._file_dialog.filters))
 
 	assert_true(
 		filters_text.contains("*.tres"),
-		"资源选择器应只引导选择文本资源。"
+		"资源选择器应支持文本资源。"
 	)
-	assert_false(
+	assert_true(
 		filters_text.contains("*.res"),
-		"无法在实例化前确认主类型的二进制资源不应进入选择器。"
+		"资源选择器应支持可校验根脚本的二进制资源。"
 	)
 
 	dock.free()
+
+
+func test_binary_input_context_opens_through_the_same_type_filter_as_the_menu() -> void:
+	var path: String = "user://gf_input_context_%d.res" % Time.get_ticks_usec()
+	var context: GFInputContext = _make_context(false)
+	assert_eq(
+		ResourceSaver.save(
+			context,
+			path,
+			ResourceSaver.FLAG_COMPRESS
+		),
+		OK
+	)
+	var dock: GFInputMappingDock = GFInputMappingDock.new()
+	assert_eq(
+		dock.load_context_path(path),
+		OK
+	)
+	assert_eq(
+		dock._context.get_context_id(),
+		context.get_context_id()
+	)
+	dock.free()
+	_remove_file(path)
+
+
+func test_commented_text_resources_reopen_and_reach_the_input_panel() -> void:
+	var embedded: GDScript = GDScript.new()
+	embedded.source_code = "extends GFInputContext\nconst NOTE: String = \"semi; # [resource]\"\n"
+	assert_eq(
+		embedded.reload(),
+		OK
+	)
+	var dock: GFInputMappingDock = GFInputMappingDock.new()
+	var context_id: StringName = &"input;#id"
+	for use_embedded: bool in [false, true]:
+		var context: GFInputContext = embedded.new() if use_embedded else GFInputContext.new()
+		context.context_id = context_id
+		context.resource_name = "A quoted \"name;#\""
+		var path: String = "user://gf_input_comments_%d.tres" % Time.get_ticks_usec()
+		assert_eq(
+			ResourceSaver.save(context, path),
+			OK
+		)
+		var lines: PackedStringArray = FileAccess.get_file_as_string(path).split("\n")
+		var script_section: String = "[sub_resource " if use_embedded else "[ext_resource "
+		assert_true("\n".join(lines).contains(script_section))
+		for index: int in range(lines.size()):
+			var line: String = lines[index]
+			if line == "[resource]":
+				lines[index] = "[ resource ; section note\n ] ; project note \" [resource]"
+			elif line.begins_with("[") and line.ends_with("]"):
+				lines[index] = line.trim_suffix("]") + " ; last field\n ] ; section end"
+			elif line.begins_with("script = "):
+				var reference: String = line.trim_prefix("script = ")
+				reference = reference.insert(
+					reference.find("(") + 1,
+					" ; reference note\n"
+				)
+				lines[index] = "script ; property note\n = ; value note\n" + reference + " ; done"
+			elif (
+				line.begins_with("context_id =")
+				or line == "\""
+				or (
+					line.begins_with("script/source =")
+					and line.ends_with("\"")
+				)
+			):
+				lines[index] = line + " ; project note \" [resource]"
+		_write_text(
+			path,
+			"; File maintained by the project\n\n" + "\n".join(lines)
+		)
+		var reopened: Resource = ResourceLoader.load(
+			path,
+			"",
+			ResourceLoader.CACHE_MODE_IGNORE_DEEP
+		)
+		assert_is(reopened, GFInputContext)
+		if reopened is GFInputContext:
+			var reopened_context: GFInputContext = reopened
+			assert_eq(reopened_context.context_id, context_id)
+			assert_eq(reopened_context.resource_name, context.resource_name)
+		assert_eq(
+			_RESOURCE_IDENTITY_SCRIPT.classify(
+				path,
+				"Resource",
+				["GFInputContext"]
+			),
+			_RESOURCE_IDENTITY_SCRIPT.MatchResult.MATCH
+		)
+		assert_eq(
+			dock.load_context_path(path),
+			OK
+		)
+		if dock._context != null:
+			assert_eq(dock._context.context_id, context_id)
+		_remove_file(path)
+	dock.free()
+
+
+func test_native_saved_context_with_escaped_script_name_and_reference_reopens() -> void:
+	var path: String = "user://gf_input_literal_%d.tres" % Time.get_ticks_usec()
+	var context: GFInputContext = GFInputContext.new()
+	context.context_id = &"escaped_context"
+	assert_eq(
+		ResourceSaver.save(context, path),
+		OK
+	)
+	var saved: String = FileAccess.get_file_as_string(path)
+	var root_reference: String = saved.get_slice("\nscript = ExtResource(", 1).get_slice(")", 0)
+	assert_true(root_reference.begins_with('"'))
+	var dock: GFInputMappingDock = GFInputMappingDock.new()
+	for property_name: String in [
+		"script",
+		r'"scr\u0069pt"',
+		r'"scr\U000069pt"',
+		r'"scr\ipt"',
+		r'"\u00ef\u00bb\u00bfscript"',
+	]:
+		_write_text(
+			path,
+			saved.replace(
+				"\nscript = ",
+				"\n" + property_name + " = "
+			)
+		)
+		_assert_context_reopens(
+			path,
+			dock,
+			context.context_id
+		)
+
+	# 文件中的两个字节转义与直接书写的 UTF-8 字符 é 指向同一个外部资源 ID。
+	var reference_text: String = saved.replace(root_reference, '"脚本é"')
+	for text: String in [
+		reference_text.replace('id="脚本é"', r'id="脚本\u00c3\u00a9"'),
+		reference_text.replace('ExtResource("脚本é")', r'ExtResource("脚本\u00c3\u00a9")'),
+		saved.replace("gf_input_context.gd", r"gf_input_cont\u0065xt.gd"),
+	]:
+		_write_text(path, text)
+		_assert_context_reopens(
+			path,
+			dock,
+			context.context_id
+		)
+
+	var embedded: GDScript = GDScript.new()
+	embedded.source_code = "extends GFInputContext\n"
+	assert_eq(
+		embedded.reload(),
+		OK
+	)
+	var embedded_context: GFInputContext = embedded.new()
+	embedded_context.context_id = &"escaped_embedded"
+	assert_eq(
+		ResourceSaver.save(embedded_context, path),
+		OK
+	)
+	var embedded_text: String = FileAccess.get_file_as_string(path)
+	assert_string_contains(embedded_text, 'script/source = "extends GFInputContext')
+	embedded_text = embedded_text.replace("script/source = ", r'"script/\u0073ource" = ')
+	_write_text(
+		path,
+		embedded_text.replace("extends GFInputContext", r"extends GFInput\u0043ontext")
+	)
+	_assert_context_reopens(
+		path,
+		dock,
+		embedded_context.context_id
+	)
+	dock.free()
+	_remove_file(path)
+
+
+func test_native_saved_context_uses_the_last_root_script_within_the_read_budget() -> void:
+	var path: String = "user://gf_input_last_script_%d.tres" % Time.get_ticks_usec()
+	var context: GFInputContext = GFInputContext.new()
+	context.context_id = &"last_binding"
+	assert_eq(
+		ResourceSaver.save(context, path),
+		OK
+	)
+	var saved: String = FileAccess.get_file_as_string(path)
+	var root: String = "[resource]\n"
+	assert_string_contains(
+		saved,
+		root + "script = ExtResource("
+	)
+	var plain: String = 'script = ExtResource("plain")\n'
+	saved = saved.replace(
+		root,
+		'[ext_resource type="Script" path="res://addons/gf/standard/input/mapping/gf_input_mapping.gd" id="plain"]\n\n' + root
+	)
+	var dock: GFInputMappingDock = GFInputMappingDock.new()
+	for earlier: String in [
+		"",
+		plain,
+		"script = null\n",
+	]:
+		_write_text(
+			path,
+			saved.replace(
+				root,
+				root + earlier
+			)
+		)
+		_assert_context_reopens(
+			path,
+			dock,
+			context.context_id
+		)
+	for final_binding: String in [plain, "script = null\n"]:
+		_write_text(
+			path,
+			saved + "\n" + final_binding
+		)
+		var native: Resource = ResourceLoader.load(
+			path,
+			"",
+			ResourceLoader.CACHE_MODE_IGNORE_DEEP
+		)
+		assert_not_null(native)
+		assert_false(native is GFInputContext)
+		assert_eq(
+			_RESOURCE_IDENTITY_SCRIPT.classify(
+				path,
+				"Resource",
+				["GFInputContext"]
+			),
+			_RESOURCE_IDENTITY_SCRIPT.MatchResult.MISMATCH
+		)
+		assert_eq(
+			dock.load_context_path(path),
+			ERR_INVALID_DATA
+		)
+
+	var padding: String = ";" + "x".repeat(2 * 1024 * 1024) + "\n"
+	_write_text(
+		path,
+		saved.replace(
+			root,
+			root + plain + padding
+		)
+	)
+	_assert_context_reopens(
+		path,
+		dock,
+		context.context_id,
+		_RESOURCE_IDENTITY_SCRIPT.MatchResult.UNKNOWN
+	)
+	_write_text(
+		path,
+		saved + "\n" + padding + plain
+	)
+	assert_eq(
+		_RESOURCE_IDENTITY_SCRIPT.classify(
+			path,
+			"Resource",
+			["GFInputContext"]
+		),
+		_RESOURCE_IDENTITY_SCRIPT.MatchResult.UNKNOWN
+	)
+	assert_eq(
+		dock.load_context_path(path),
+		ERR_INVALID_DATA
+	)
+	dock.free()
+	_remove_file(path)
+
+
+func test_binary_context_uses_native_loading_when_trailing_properties_exceed_the_scan_budget() -> void:
+	var context: GFInputContext = GFInputContext.new()
+	context.context_id = &"binary_budget"
+	var values: Array = []
+	assert_eq(
+		values.resize(65537),
+		OK
+	)
+	context.set_meta(&"large_array", values)
+	var dock: GFInputMappingDock = GFInputMappingDock.new()
+	for flags: int in [0, ResourceSaver.FLAG_COMPRESS]:
+		var path: String = (
+			"user://gf_binary_budget_%d_%d.res"
+			% [Time.get_ticks_usec(), flags]
+		)
+		assert_eq(
+			ResourceSaver.save(
+				context,
+				path,
+				flags
+			),
+			OK
+		)
+		_assert_context_reopens(
+			path,
+			dock,
+			context.context_id,
+			_RESOURCE_IDENTITY_SCRIPT.MatchResult.UNKNOWN
+		)
+		_remove_file(path)
+	dock.free()
+
+
+func test_unreadable_script_identity_stays_unknown_and_literal_backslashes_stay_literal() -> void:
+	var path: String = "user://gf_input_unknown_literal_%d.tres" % Time.get_ticks_usec()
+	var saved: String = '[gd_resource type="Resource" script_class="GFInputContext" format=3]\n\n[ext_resource type="Script" path="res://addons/gf/standard/input/mapping/gf_input_context.gd" id="ctx"]\n\n[resource]\n'
+	for property_name: String in [
+		r'"scr\u00X9pt"',
+		r'"scr\ud800pt"',
+		r'"scr\u4e2dpt"',
+		r'"unfinished',
+	]:
+		_write_text(
+			path,
+			saved + property_name + ' = ExtResource("ctx")\n'
+		)
+		assert_eq(
+			_RESOURCE_IDENTITY_SCRIPT.classify(
+				path,
+				"Resource",
+				["GFInputContext"]
+			),
+			_RESOURCE_IDENTITY_SCRIPT.MatchResult.UNKNOWN,
+			property_name
+		)
+	_write_text(
+		path,
+		saved + r'"scr\\u0069pt"' + ' = ExtResource("ctx")\n'
+	)
+	var native: Resource = ResourceLoader.load(
+		path,
+		"",
+		ResourceLoader.CACHE_MODE_IGNORE_DEEP
+	)
+	assert_not_null(native)
+	assert_false(native is GFInputContext)
+	assert_eq(
+		_RESOURCE_IDENTITY_SCRIPT.classify(
+			path,
+			"Resource",
+			["GFInputContext"]
+		),
+		_RESOURCE_IDENTITY_SCRIPT.MatchResult.MISMATCH
+	)
+	var dock: GFInputMappingDock = GFInputMappingDock.new()
+	assert_eq(
+		dock.load_context_path(path),
+		ERR_INVALID_DATA
+	)
+	dock.free()
+	_remove_file(path)
 
 
 func test_load_context_path_rejects_unsupported_extension_without_losing_context() -> void:
@@ -533,7 +967,7 @@ func test_load_context_path_rejects_unsupported_extension_without_losing_context
 		"失败的加载事务不应丢弃当前有效上下文。"
 	)
 	assert_true(
-		dock._details.text.contains("仅支持"),
+		dock._details.text.contains(".tres"),
 		"显式加载错误不应被初始化阶段的延迟刷新覆盖。"
 	)
 
@@ -581,7 +1015,7 @@ func test_failed_file_selection_restores_committed_context_path() -> void:
 		"失败选择后输入框必须恢复已提交路径。"
 	)
 	assert_true(
-		dock._details.text.contains("仅支持"),
+		dock._details.text.contains(".tres"),
 		"恢复路径时仍应保留本次失败原因。"
 	)
 	assert_true(dock._content_split.visible, "失败尝试后仍应显示被保留的已提交诊断。")
@@ -598,7 +1032,7 @@ func test_failed_file_selection_restores_committed_context_path() -> void:
 		"旧成功报告必须标明相对本次尝试已过时。"
 	)
 	assert_true(
-		GFVariantData.get_option_string(current_attempt, "hint").contains("仅支持"),
+		GFVariantData.get_option_string(current_attempt, "hint").contains(".tres"),
 		"复制内容必须包含当前可见失败原因。"
 	)
 	assert_eq(
@@ -757,6 +1191,14 @@ func test_load_context_path_rejects_non_context_resource() -> void:
 	)
 	var dock: GFInputMappingDock = GFInputMappingDock.new()
 
+	assert_eq(
+		_RESOURCE_IDENTITY_SCRIPT.classify(
+			path,
+			"Resource",
+			["GFInputContext"]
+		),
+		_RESOURCE_IDENTITY_SCRIPT.MatchResult.MISMATCH
+	)
 	var load_error: Error = dock.load_context_path(path)
 
 	assert_eq(
@@ -765,7 +1207,7 @@ func test_load_context_path_rejects_non_context_resource() -> void:
 		"类型声明不匹配的资源应在实例化前被拒绝。"
 	)
 	assert_true(
-		dock._details.text.contains("声明类型"),
+		dock._details.text.contains("GFInputContext") and dock._details.text.contains(path),
 		"类型预检失败应给出明确原因。"
 	)
 
@@ -1224,6 +1666,34 @@ func test_input_mapping_dock_bounds_issues_and_tree_rows() -> void:
 
 
 # --- 私有/辅助方法 ---
+
+func _assert_context_reopens(
+	path: String,
+	dock: GFInputMappingDock,
+	id: StringName,
+	expected: _RESOURCE_IDENTITY_SCRIPT.MatchResult = _RESOURCE_IDENTITY_SCRIPT.MatchResult.MATCH
+) -> void:
+	var native: Resource = ResourceLoader.load(
+		path,
+		"",
+		ResourceLoader.CACHE_MODE_IGNORE_DEEP
+	)
+	assert_is(native, GFInputContext)
+	assert_eq(
+		_RESOURCE_IDENTITY_SCRIPT.classify(
+			path,
+			"Resource",
+			["GFInputContext"]
+		),
+		expected
+	)
+	assert_eq(
+		dock.load_context_path(path),
+		OK
+	)
+	if dock._context != null:
+		assert_eq(dock._context.context_id, id)
+
 
 func _make_context(with_conflict: bool) -> GFInputContext:
 	var context: GFInputContext = GFInputContext.new()

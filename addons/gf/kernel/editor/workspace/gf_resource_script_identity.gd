@@ -1,0 +1,114 @@
+@tool
+# 在菜单查询与打开操作之间共享根脚本身份判断。只读索引、资源和脚本声明。
+extends RefCounted
+
+
+# --- 枚举 ---
+
+## 被动查询可提供的根资源类型证据。
+## [br]
+## @api framework_internal
+enum MatchResult {
+	## 已确认原生类型或脚本继承链满足要求。
+	MATCH,
+	## 已确认根类型不满足要求。
+	MISMATCH,
+	## 当前索引、支持的声明语法或读取预算无法确认。
+	UNKNOWN,
+}
+
+
+# --- 常量 ---
+
+## 一次查询中解析命名类和脚本的词法继承关系。
+## [br]
+## @api private
+const _HIERARCHY = preload("res://addons/gf/kernel/editor/workspace/gf_gdscript_resource_hierarchy.gd")
+
+## Godot 二进制资源的只读根属性索引。
+## [br]
+## @api private
+const _BINARY = preload("res://addons/gf/kernel/editor/workspace/gf_binary_resource_script.gd")
+
+## Godot 文本资源的只读根属性索引。
+## [br]
+## @api private
+const _TEXT = preload("res://addons/gf/kernel/core/gf_resource_text_reader.gd")
+
+
+# --- 框架内部方法 ---
+
+## 判断脚本类、其名义子类或原生资源类型是否满足动作声明。
+## [br]
+## @api framework_internal
+## [br]
+## @layer kernel/editor
+## [br]
+## @param path: 选择的资源路径。
+## [br]
+## @param indexed_type: 编辑器索引已确认的资源类型。
+## [br]
+## @param classes: 允许的类名。
+## [br]
+## @schema classes: Array of native or registered script class names.
+## [br]
+## @return 类型匹配、不匹配或无法静态确认。
+static func classify(
+	path: String,
+	indexed_type: String,
+	classes: Array
+) -> MatchResult:
+	if _matches_class(indexed_type, classes):
+		return MatchResult.MATCH
+	var paths: Dictionary[String, String] = {}
+	var names: Dictionary[String, String] = {}
+	for entry: Dictionary in ProjectSettings.get_global_class_list():
+		var script_path: String = str(entry["path"])
+		var type_name: String = str(entry["class"])
+		paths[type_name] = script_path
+		names[script_path] = type_name
+	var descriptor: Dictionary = {}
+	if paths.has(indexed_type):
+		descriptor = { "path": paths[indexed_type] }
+	else:
+		var file: FileAccess = FileAccess.open(path, FileAccess.READ)
+		if file == null:
+			return MatchResult.UNKNOWN
+		match path.get_extension().to_lower():
+			"tres":
+				descriptor = _TEXT.new().read_script(file)
+			"res":
+				descriptor = _BINARY.new().read_script(file)
+			_:
+				return MatchResult.UNKNOWN
+	if descriptor.is_empty():
+		return MatchResult.UNKNOWN
+	var resolved: String
+	if descriptor.has("native_type"):
+		resolved = descriptor["native_type"]
+		if not ClassDB.class_exists(resolved):
+			return MatchResult.UNKNOWN
+	else:
+		resolved = _HIERARCHY.new(paths, names).resolve_class(
+			path,
+			descriptor,
+			classes
+		)
+	if resolved.is_empty():
+		return MatchResult.UNKNOWN
+	return MatchResult.MATCH if _matches_class(resolved, classes) else MatchResult.MISMATCH
+
+
+# --- 私有/辅助方法 ---
+
+## 注册脚本名按身份匹配，原生类型同时检查 ClassDB 的父类。
+## [br]
+## @api private
+static func _matches_class(type_name: String, classes: Array) -> bool:
+	if type_name in classes:
+		return true
+	if ClassDB.class_exists(type_name):
+		for wanted: String in classes:
+			if ClassDB.class_exists(wanted) and ClassDB.is_parent_class(type_name, wanted):
+				return true
+	return false

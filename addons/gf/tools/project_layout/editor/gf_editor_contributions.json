@@ -1,14 +1,26 @@
 {
-  "schema_version": 4,
+  "schema_version": 6,
   "package_id": "gf.tool.project_layout",
   "dock_records": [
     {
       "owner_package_id": "gf.tool.project_layout",
       "source_id": "project_layout.dock.project_layout",
       "path": "res://addons/gf/tools/project_layout/editor/gf_project_layout_dock.gd",
-      "label": "GF Project Layout",
-      "short_label": "结构",
-      "order": 90
+      "label": "@gf:project_layout.dock.project_layout.label",
+      "short_label": "@gf:project_layout.dock.project_layout.short_label",
+      "order": 90,
+      "presentation": "window"
+    }
+  ],
+  "task_records": [
+    {
+      "owner_package_id": "gf.tool.project_layout",
+      "source_id": "project_layout.dock.project_layout.open",
+      "title": "@gf:project_layout.dock.project_layout.label",
+      "page_path": "res://addons/gf/tools/project_layout/editor/gf_project_layout_dock.gd",
+      "placements": [
+        "project_menu"
+      ]
     }
   ]
 }

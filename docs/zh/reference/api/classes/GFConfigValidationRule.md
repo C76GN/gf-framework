@@ -31,7 +31,7 @@
 | 方法 | [`_validate_value`](#member-gfconfigvalidationrule-methods-_validate_value) | `func _validate_value( _value: Variant, _context: Dictionary, _report: Dictionary ) -> void:` |
 | 方法 | [`_validate_record`](#member-gfconfigvalidationrule-methods-_validate_record) | `func _validate_record( _record: Dictionary, _context: Dictionary, _report: Dictionary ) -> void:` |
 | 方法 | [`_validate_table`](#member-gfconfigvalidationrule-methods-_validate_table) | `func _validate_table( _rows: Array[Dictionary], _context: Dictionary, _report: Dictionary ) -> void:` |
-| 方法 | [`_add_issue`](#member-gfconfigvalidationrule-methods-_add_issue) | `func _add_issue( report: Dictionary, context: Dictionary, kind: String, message: String ) -> void:` |
+| 方法 | [`_add_issue`](#member-gfconfigvalidationrule-methods-_add_issue) | `func _add_issue( report: Dictionary, context: Dictionary, kind: String, message: Variant ) -> void:` |
 | 方法 | [`_make_variant_key`](#member-gfconfigvalidationrule-methods-_make_variant_key) | `func _make_variant_key(value: Variant) -> String:` |
 
 ## 枚举
@@ -160,7 +160,7 @@ func validate_value(value: Variant, context: Dictionary = {}) -> Dictionary:
 | `value` | 待校验值。 |
 | `context` | 可选上下文，支持 table_name、row_key、field、source、line、column、element_index、value、expected_value、actual_value 和 supported_values 等字段；element_index 为数组元素的零基下标，不改写 field。 |
 
-返回：校验报告字典。
+返回：校验报告字典。上下文显式设定 include_rule_source 时，问题的 rule_source 记录实际规则脚本路径。
 
 结构：
 
@@ -173,6 +173,7 @@ func validate_value(value: Variant, context: Dictionary = {}) -> Dictionary:
 ### `validate_record`
 
 - API：`public`
+- 首次版本：`3.4.0`
 
 ```gdscript
 func validate_record(record: Dictionary, context: Dictionary = {}) -> Dictionary:
@@ -187,7 +188,7 @@ func validate_record(record: Dictionary, context: Dictionary = {}) -> Dictionary
 | `record` | 待校验记录。 |
 | `context` | 可选上下文，支持 table_name、row_key、source、line。 |
 
-返回：校验报告字典。
+返回：校验报告字典。上下文显式设定 include_rule_source 时，问题的 rule_source 记录实际规则脚本路径。
 
 结构：
 
@@ -200,6 +201,7 @@ func validate_record(record: Dictionary, context: Dictionary = {}) -> Dictionary
 ### `validate_table`
 
 - API：`public`
+- 首次版本：`3.4.0`
 
 ```gdscript
 func validate_table(rows: Array[Dictionary], context: Dictionary = {}) -> Dictionary:
@@ -214,7 +216,7 @@ func validate_table(rows: Array[Dictionary], context: Dictionary = {}) -> Dictio
 | `rows` | 规范化行列表，每项通常包含 row_key、record 和 row_index。 |
 | `context` | 可选上下文，支持 table_name、source。 |
 
-返回：校验报告字典。
+返回：校验报告字典。上下文显式设定 include_rule_source 时，问题的 rule_source 记录实际规则脚本路径。
 
 结构：
 
@@ -357,7 +359,7 @@ func _validate_table( _rows: Array[Dictionary], _context: Dictionary, _report: D
 - 首次版本：`3.17.0`
 
 ```gdscript
-func _add_issue( report: Dictionary, context: Dictionary, kind: String, message: String ) -> void:
+func _add_issue( report: Dictionary, context: Dictionary, kind: String, message: Variant ) -> void:
 ```
 
 向当前报告追加一个带规则上下文的问题。
@@ -369,10 +371,11 @@ func _add_issue( report: Dictionary, context: Dictionary, kind: String, message:
 | `report` | 当前校验报告。 |
 | `context` | 校验上下文。 |
 | `kind` | 稳定问题类型。 |
-| `message` | 面向工具或开发者的说明文本。 |
+| `message` | 自由文字或诊断记录。覆写时保留 Variant 参数，记录日志时可用 GFDiagnosticMessage.raw_text() 取原文。 |
 
 结构：
 
+- `message`: String or GFDiagnosticMessage record with the rule’s original arguments.
 - `report`: GFConfigValidationReport 兼容 Dictionary，会被当前辅助方法修改。
 - `context`: Dictionary，可包含 table_name、row_key、field、source、line 和 column 字段。
 

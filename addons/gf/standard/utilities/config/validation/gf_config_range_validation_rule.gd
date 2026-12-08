@@ -108,7 +108,7 @@ func _validate_value(
 				"int or float"
 			),
 			"range_invalid_type",
-			"范围校验只支持 int 或 float。"
+			GFDiagnosticMessage.create("config_pipeline.range_validation_requires_an_int_or_float", "范围校验只支持 int 或 float。")
 		)
 		return
 
@@ -122,7 +122,7 @@ func _validate_value(
 				"finite_number"
 			),
 			"range_invalid_number",
-			"数值必须是有限数字。"
+			GFDiagnosticMessage.create("config_pipeline.the_value_must_be_finite", "数值必须是有限数字。")
 		)
 		return
 	if has_minimum and not _passes_minimum(number):
@@ -134,7 +134,7 @@ func _validate_value(
 				_describe_range()
 			),
 			"range_below_minimum",
-			"数值小于允许范围。"
+			GFDiagnosticMessage.create("config_pipeline.the_value_is_below_the_allowed_range", "数值小于允许范围。")
 		)
 	if has_maximum and not _passes_maximum(number):
 		_add_issue(
@@ -145,7 +145,7 @@ func _validate_value(
 				_describe_range()
 			),
 			"range_above_maximum",
-			"数值大于允许范围。"
+			GFDiagnosticMessage.create("config_pipeline.the_value_is_above_the_allowed_range", "数值大于允许范围。")
 		)
 
 

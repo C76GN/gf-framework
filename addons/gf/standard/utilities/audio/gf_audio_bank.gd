@@ -1,3 +1,5 @@
+@tool
+
 ## GFAudioBank: 音频片段配置集合。
 ##
 ## 用 StringName 管理一组 `GFAudioClip`，便于 UI、表现动作或项目配置
@@ -343,9 +345,10 @@ func validate_bank(check_resource_exists: bool = false) -> GFValidationReport:
 	for key: Variant in clips.keys():
 		var clip_id: StringName = GFVariantData.to_string_name(key)
 		if clip_id == &"":
-			var _add_error_result_280: Variant = report.add_error(
+			var _add_error_result_280: Variant = report.add_diagnostic(
+				GFValidationIssue.Severity.ERROR,
 				&"empty_clip_id",
-				"Audio clip id is empty.",
+				GFDiagnosticMessage.create("standard_audio.audio_clip_id_is_empty", "Audio clip id is empty."),
 				key
 			)
 			continue
@@ -361,17 +364,19 @@ func validate_bank(check_resource_exists: bool = false) -> GFValidationReport:
 		elif raw_value is Array:
 			var clip_list: Array = GFVariantData.as_array(raw_value)
 			if clip_list.is_empty():
-				var _add_warning_result_289: Variant = report.add_warning(
+				var _add_warning_result_289: Variant = report.add_diagnostic(
+					GFValidationIssue.Severity.WARNING,
 					&"empty_clip_list",
-					"Audio clip candidate list is empty.",
+					GFDiagnosticMessage.create("standard_audio.audio_clip_candidate_list_is_empty", "Audio clip candidate list is empty."),
 					clip_id
 				)
 			for index: int in range(clip_list.size()):
 				var clip: GFAudioClip = _variant_to_audio_clip(clip_list[index])
 				if clip == null:
-					var _add_error_result_293: Variant = report.add_error(
+					var _add_error_result_293: Variant = report.add_diagnostic(
+						GFValidationIssue.Severity.ERROR,
 						&"invalid_clip_candidate",
-						"Audio clip candidate is not GFAudioClip.",
+						GFDiagnosticMessage.create("standard_audio.audio_clip_candidate_is_not_gfaudioclip", "Audio clip candidate is not GFAudioClip."),
 						clip_id,
 						"",
 						{ "index": index, }
@@ -385,9 +390,10 @@ func validate_bank(check_resource_exists: bool = false) -> GFValidationReport:
 					index
 				)
 		else:
-			var _add_error_result_299: Variant = report.add_error(
+			var _add_error_result_299: Variant = report.add_diagnostic(
+				GFValidationIssue.Severity.ERROR,
 				&"invalid_clip_value",
-				"Audio clip value must be GFAudioClip or Array[GFAudioClip].",
+				GFDiagnosticMessage.create("standard_audio.invalid_clip_value", "Audio clip value must be GFAudioClip or Array[GFAudioClip]."),
 				clip_id
 			)
 	return report
@@ -431,10 +437,17 @@ func _validate_clip(
 	var metadata: Dictionary = {}
 	if index >= 0:
 		metadata["index"] = index
-	if not clip.has_source():
-		var _add_warning_result_334: Variant = report.add_warning(
+	var clip_script: Script = clip.get_script()
+	var has_source: bool
+	if Engine.is_editor_hint() and not clip_script.is_tool():
+		has_source = clip.stream != null or not clip.path.is_empty()
+	else:
+		has_source = clip.has_source()
+	if not has_source:
+		var _add_warning_result_334: Variant = report.add_diagnostic(
+			GFValidationIssue.Severity.WARNING,
 			&"missing_audio_source",
-			"Audio clip has no stream or path.",
+			GFDiagnosticMessage.create("standard_audio.audio_clip_has_no_stream_or_path", "Audio clip has no stream or path."),
 			clip_id,
 			"",
 			metadata
@@ -445,9 +458,10 @@ func _validate_clip(
 		and clip.stream == null
 		and not ResourceLoader.exists(clip.path, "AudioStream")
 	):
-		var _add_warning_result_337: Variant = report.add_warning(
+		var _add_warning_result_337: Variant = report.add_diagnostic(
+			GFValidationIssue.Severity.WARNING,
 			&"missing_audio_resource",
-			"Audio clip path does not resolve to AudioStream.",
+			GFDiagnosticMessage.create("standard_audio.audio_clip_path_does_not_resolve_to_audiostream", "Audio clip path does not resolve to AudioStream."),
 			clip_id,
 			clip.path,
 			metadata

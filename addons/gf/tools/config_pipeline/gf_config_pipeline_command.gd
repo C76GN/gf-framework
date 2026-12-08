@@ -88,7 +88,7 @@ func run(arguments: PackedStringArray = PackedStringArray(), base_options: Dicti
 			),
 			GFVariantData.get_option_bool(parse_result, "usage_requested"),
 			GFVariantData.get_option_bool(parse_result, "strict"),
-			GFVariantData.get_option_string(parse_result, "error")
+			GFDiagnosticMessage.get_field(parse_result, "error")
 		)
 
 	if GFVariantData.get_option_bool(parse_result, "usage_requested"):
@@ -129,7 +129,7 @@ func run(arguments: PackedStringArray = PackedStringArray(), base_options: Dicti
 		options
 	)
 	var command_success: bool = GFVariantData.get_option_bool(runner_result, "success")
-	var command_error: String = GFVariantData.get_option_string(runner_result, "error")
+	var command_error: Variant = GFDiagnosticMessage.get_field(runner_result, "error")
 	if (
 		command_success
 		and GFVariantData.get_option_bool(parse_result, "strict")
@@ -300,7 +300,7 @@ func _parse_arguments(arguments: PackedStringArray, base_options: Dictionary) ->
 					pretty_output,
 					usage_requested,
 					strict,
-					GFVariantData.get_option_string(value_result, "error")
+					GFDiagnosticMessage.get_field(value_result, "error")
 				)
 			options[option_name.trim_prefix("--").replace("-", "_")] = GFVariantData.get_option_string(value_result, "value")
 			index = GFVariantData.get_option_int(value_result, "next_index")
@@ -327,7 +327,11 @@ func _parse_arguments(arguments: PackedStringArray, base_options: Dictionary) ->
 					pretty_output,
 					usage_requested,
 					strict,
-					"%s 需要非负整数。" % option_name
+					GFDiagnosticMessage.create(
+						"config_pipeline.requires_a_nonnegative_integer",
+						"%s 需要非负整数。",
+						[option_name]
+					)
 				)
 			if option_name == "--max-validation-cells":
 				options["max_validation_cells"] = budget_text.to_int()
@@ -353,7 +357,7 @@ func _parse_arguments(arguments: PackedStringArray, base_options: Dictionary) ->
 					pretty_output,
 					usage_requested,
 					strict,
-					GFVariantData.get_option_string(value_result, "error")
+					GFDiagnosticMessage.get_field(value_result, "error")
 				)
 			profile_path = GFVariantData.get_option_string(value_result, "value")
 			index = GFVariantData.get_option_int(value_result, "next_index")
@@ -375,7 +379,7 @@ func _parse_arguments(arguments: PackedStringArray, base_options: Dictionary) ->
 					pretty_output,
 					usage_requested,
 					strict,
-					GFVariantData.get_option_string(value_result, "error")
+					GFDiagnosticMessage.get_field(value_result, "error")
 				)
 			operation = StringName(GFVariantData.get_option_string(value_result, "value").to_lower())
 			index = GFVariantData.get_option_int(value_result, "next_index")
@@ -397,7 +401,7 @@ func _parse_arguments(arguments: PackedStringArray, base_options: Dictionary) ->
 					pretty_output,
 					usage_requested,
 					strict,
-					GFVariantData.get_option_string(value_result, "error")
+					GFDiagnosticMessage.get_field(value_result, "error")
 				)
 			options["output_path"] = GFVariantData.get_option_string(value_result, "value")
 			index = GFVariantData.get_option_int(value_result, "next_index")
@@ -419,7 +423,7 @@ func _parse_arguments(arguments: PackedStringArray, base_options: Dictionary) ->
 					pretty_output,
 					usage_requested,
 					strict,
-					GFVariantData.get_option_string(value_result, "error")
+					GFDiagnosticMessage.get_field(value_result, "error")
 				)
 			options["access_output_path"] = GFVariantData.get_option_string(value_result, "value")
 			index = GFVariantData.get_option_int(value_result, "next_index")
@@ -441,7 +445,7 @@ func _parse_arguments(arguments: PackedStringArray, base_options: Dictionary) ->
 					pretty_output,
 					usage_requested,
 					strict,
-					GFVariantData.get_option_string(value_result, "error")
+					GFDiagnosticMessage.get_field(value_result, "error")
 				)
 			options["access_class_name"] = GFVariantData.get_option_string(value_result, "value")
 			index = GFVariantData.get_option_int(value_result, "next_index")
@@ -463,7 +467,7 @@ func _parse_arguments(arguments: PackedStringArray, base_options: Dictionary) ->
 					pretty_output,
 					usage_requested,
 					strict,
-					GFVariantData.get_option_string(value_result, "error")
+					GFDiagnosticMessage.get_field(value_result, "error")
 				)
 			options["access_provider_accessor"] = GFVariantData.get_option_string(value_result, "value")
 			index = GFVariantData.get_option_int(value_result, "next_index")
@@ -485,7 +489,7 @@ func _parse_arguments(arguments: PackedStringArray, base_options: Dictionary) ->
 					pretty_output,
 					usage_requested,
 					strict,
-					GFVariantData.get_option_string(value_result, "error")
+					GFDiagnosticMessage.get_field(value_result, "error")
 				)
 			options["manifest_path"] = GFVariantData.get_option_string(value_result, "value")
 			index = GFVariantData.get_option_int(value_result, "next_index")
@@ -499,7 +503,11 @@ func _parse_arguments(arguments: PackedStringArray, base_options: Dictionary) ->
 			pretty_output,
 			usage_requested,
 			strict,
-			"未知导表命令参数：%s。" % raw_token
+			GFDiagnosticMessage.create(
+				"config_pipeline.unknown_table_import_command_argument",
+				"未知导表命令参数：%s。",
+				[raw_token]
+			)
 		)
 
 	if not usage_requested and profile_path.is_empty():
@@ -511,7 +519,7 @@ func _parse_arguments(arguments: PackedStringArray, base_options: Dictionary) ->
 			pretty_output,
 			usage_requested,
 			strict,
-			"缺少 --profile 参数。"
+			GFDiagnosticMessage.create("config_pipeline.missing_profile_argument", "缺少 --profile 参数。")
 		)
 	if not _is_supported_operation(operation):
 		return _make_parse_failure(
@@ -522,7 +530,11 @@ func _parse_arguments(arguments: PackedStringArray, base_options: Dictionary) ->
 			pretty_output,
 			usage_requested,
 			strict,
-			"不支持的导表操作：%s。" % String(operation)
+			GFDiagnosticMessage.create(
+				"config_pipeline.unsupported_table_import_operation",
+				"不支持的导表操作：%s。",
+				[String(operation)]
+			)
 		)
 
 	return {
@@ -575,21 +587,38 @@ func _read_option_value(
 			"error": "",
 		}
 	if index + 1 >= arguments.size():
-		return {
+		var message_report: Dictionary = {
 			"success": false,
 			"value": "",
 			"next_index": index + 1,
-			"error": "%s 缺少参数值。" % option_name,
 		}
+		GFDiagnosticMessage.set_field(
+			message_report,
+			"error",
+			GFDiagnosticMessage.create(
+				"config_pipeline.requires_an_argument",
+				"%s 缺少参数值。",
+				[option_name]
+			)
+		)
+		return message_report
 	var next_token: String = arguments[index + 1]
 	if next_token.begins_with("-"):
-		return {
+		var message_report: Dictionary = {
 			"success": false,
 			"value": "",
 			"next_index": index + 1,
-			"error": "%s 缺少参数值；后续 token 是另一个 option：%s。"
-			% [option_name, next_token],
 		}
+		GFDiagnosticMessage.set_field(
+			message_report,
+			"error",
+			GFDiagnosticMessage.create(
+				"config_pipeline.requires_an_argument_the_following_token_is_another",
+				"%s 缺少参数值；后续 token 是另一个 option：%s。",
+				[option_name, next_token]
+			)
+		)
+		return message_report
 	return {
 		"success": true,
 		"value": next_token,
@@ -663,9 +692,9 @@ func _make_parse_failure(
 	pretty_output: bool,
 	usage_requested: bool,
 	strict: bool,
-	message: String
+	message: Variant
 ) -> Dictionary:
-	return {
+	var message_report: Dictionary = {
 		"success": false,
 		"exit_code": 2,
 		"operation": operation,
@@ -675,8 +704,13 @@ func _make_parse_failure(
 		"pretty_output": pretty_output,
 		"usage_requested": usage_requested,
 		"strict": strict,
-		"error": message,
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		message
+	)
+	return message_report
 
 
 ## 构造 CLI 最终结果，并附加 options、runner_result 与常用输出标志。
@@ -694,9 +728,9 @@ func _make_command_result(
 	pretty_output: bool,
 	usage_requested: bool,
 	strict: bool,
-	message: String
+	message: Variant
 ) -> Dictionary:
-	return {
+	var message_report: Dictionary = {
 		"success": success,
 		"exit_code": exit_code,
 		"operation": operation,
@@ -710,8 +744,13 @@ func _make_command_result(
 		"dry_run": GFVariantData.get_option_bool(options, "dry_run"),
 		"changed_only": GFVariantData.get_option_bool(options, "changed_only"),
 		"manifest_path": GFVariantData.get_option_string(options, "manifest_path"),
-		"error": message,
 	}
+	GFDiagnosticMessage.set_field(
+		message_report,
+		"error",
+		message
+	)
+	return message_report
 
 
 ## 生成人类可读的多行状态摘要，包含操作、Profile、退出码及可用清单/错误信息。

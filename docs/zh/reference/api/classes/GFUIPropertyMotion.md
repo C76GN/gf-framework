@@ -21,7 +21,7 @@
 | 属性 | [`relative`](#member-gfuipropertymotion-properties-relative) | `var relative: bool = false` |
 | 属性 | [`in_parent_units`](#member-gfuipropertymotion-properties-in_parent_units) | `var in_parent_units: bool = false` |
 | 方法 | [`written_properties`](#member-gfuipropertymotion-methods-written_properties) | `func written_properties() -> Array[NodePath]:` |
-| 方法 | [`binding_error`](#member-gfuipropertymotion-methods-binding_error) | `func binding_error(target: Object, _inputs: Dictionary) -> String:` |
+| 方法 | [`binding_diagnostic`](#member-gfuipropertymotion-methods-binding_diagnostic) | `func binding_diagnostic(target: Object, _inputs: Dictionary) -> Dictionary:` |
 | 方法 | [`bind_target`](#member-gfuipropertymotion-methods-bind_target) | `func bind_target(target: Object, _inputs: Dictionary) -> GFUIMotionBinding:` |
 
 ## 属性
@@ -121,15 +121,15 @@ func written_properties() -> Array[NodePath]:
 
 返回：用于冲突检查的单一属性。
 
-<a id="member-gfuipropertymotion-methods-binding_error"></a>
+<a id="member-gfuipropertymotion-methods-binding_diagnostic"></a>
 
-### `binding_error`
+### `binding_diagnostic`
 
 - API：`public`
 - 首次版本：`unreleased`
 
 ```gdscript
-func binding_error(target: Object, _inputs: Dictionary) -> String:
+func binding_diagnostic(target: Object, _inputs: Dictionary) -> Dictionary:
 ```
 
 检查属性存在、类型相容和布局坐标要求。
@@ -138,14 +138,15 @@ func binding_error(target: Object, _inputs: Dictionary) -> String:
 
 | 名称 | 说明 |
 |---|---|
-| `target` | 目标对象。 |
-| `_inputs` | 保留给项目输入。 |
+| `target` | 待校验的目标。 |
+| `_inputs` | 本次播放的输入。 |
 
-返回：失败原因或空串。
+返回：成功时返回空字典，失败时返回含原文的诊断记录。
 
 结构：
 
-- `_inputs`: Dictionary，属性动作不需要额外输入。
+- `_inputs`: Dictionary of project input values.
+- `return`: Empty Dictionary or GFDiagnosticMessage record.
 
 <a id="member-gfuipropertymotion-methods-bind_target"></a>
 

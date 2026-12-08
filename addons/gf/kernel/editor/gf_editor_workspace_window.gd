@@ -13,14 +13,24 @@ extends Window
 ## @api framework_internal
 ## [br]
 ## @layer kernel/editor
-const DEFAULT_WINDOW_SIZE: Vector2i = Vector2i(1180, 760)
+const DEFAULT_WINDOW_SIZE: Vector2i = Vector2i(840, 600)
 
 ## 最小窗口尺寸。
 ## [br]
 ## @api framework_internal
 ## [br]
 ## @layer kernel/editor
-const MIN_WINDOW_SIZE: Vector2i = Vector2i(900, 560)
+const MIN_WINDOW_SIZE: Vector2i = Vector2i(640, 420)
+
+## 制作工具所需的初始编辑面积。
+## [br]
+## @api private
+const _TOOL_SIZE: Vector2i = Vector2i(1180, 760)
+
+## 制作工具的最小布置面积。
+## [br]
+## @api private
+const _TOOL_MIN_SIZE: Vector2i = Vector2i(900, 560)
 
 ## 窗口标题。
 ## [br]
@@ -59,6 +69,11 @@ var _workspace: Control = null
 ## @api private
 var _dock_records: Array[Dictionary] = []
 
+## 独立工具使用单页内容与自身窗口标题。
+## [br]
+## @api private
+var _standalone: bool = false
+
 ## 仅在窗口实际显示后保存几何信息。
 ## [br]
 ## @api private
@@ -70,15 +85,18 @@ var _has_been_shown: bool = false
 ## 建立默认隐藏、非独占的独立工作区窗口，绑定关闭请求并构建内容。
 ## [br]
 ## @api private
-func _init() -> void:
-	title = WINDOW_TITLE
-	size = DEFAULT_WINDOW_SIZE
-	min_size = MIN_WINDOW_SIZE
+func _init(tool_title: String = "") -> void:
+	_standalone = not tool_title.is_empty()
+	title = tool_title if _standalone else GFEditorText.text("editor.workspace.window_title")
+	if not _standalone:
+		set_meta("gf_workspace_window", true)
+	size = _TOOL_SIZE if _standalone else DEFAULT_WINDOW_SIZE
+	min_size = _TOOL_MIN_SIZE if _standalone else MIN_WINDOW_SIZE
 	var saved_size: Variant = _PREFERENCES_SCRIPT.get_value("window_size", DEFAULT_WINDOW_SIZE)
-	if saved_size is Vector2i:
+	if not _standalone and saved_size is Vector2i:
 		var preferred_size: Vector2i = saved_size
 		size = preferred_size.max(MIN_WINDOW_SIZE)
-	always_on_top = _PREFERENCES_SCRIPT.get_value("always_on_top", false) == true
+	always_on_top = not _standalone and _PREFERENCES_SCRIPT.get_value("always_on_top", false) == true
 	transient = false
 	exclusive = false
 	wrap_controls = true
@@ -141,7 +159,7 @@ func popup_workspace() -> void:
 		grab_focus()
 		return
 	if size.x <= 0 or size.y <= 0:
-		size = DEFAULT_WINDOW_SIZE
+		size = _TOOL_SIZE if _standalone else DEFAULT_WINDOW_SIZE
 	var restore_always_on_top: bool = always_on_top
 	if restore_always_on_top:
 		always_on_top = false
@@ -237,7 +255,11 @@ func is_always_on_top_enabled() -> bool:
 ## [br]
 ## @api private
 func _save_geometry() -> void:
-	if _has_been_shown and mode == Window.MODE_WINDOWED:
+	if (
+		not _standalone
+		and _has_been_shown
+		and mode == Window.MODE_WINDOWED
+	):
 		_PREFERENCES_SCRIPT.set_value("window_size", size)
 		_PREFERENCES_SCRIPT.set_value("window_position", position)
 
@@ -251,8 +273,10 @@ func _restore_position() -> void:
 	var usable: Rect2i = DisplayServer.screen_get_usable_rect(current_screen)
 	if usable.size.x <= 0 or usable.size.y <= 0:
 		return
-	min_size = MIN_WINDOW_SIZE.min(usable.size)
+	min_size = (_TOOL_MIN_SIZE if _standalone else MIN_WINDOW_SIZE).min(usable.size)
 	size = size.min(usable.size).max(min_size)
+	if _standalone:
+		return
 	var saved: Variant = _PREFERENCES_SCRIPT.get_value("window_position", position)
 	if saved is Vector2i:
 		var preferred: Vector2i = saved
@@ -269,7 +293,7 @@ func _build_ui() -> void:
 	if _workspace != null:
 		return
 
-	_workspace = GFEditorWorkspaceDockBase.new()
+	_workspace = GFEditorWorkspaceDockBase.new(_standalone)
 	_workspace.name = "Workspace"
 	_workspace.clip_contents = true
 	_workspace.size_flags_horizontal = Control.SIZE_EXPAND_FILL
