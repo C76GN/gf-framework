@@ -184,3 +184,50 @@ func test_model_refresh_is_silent_then_user_edits_are_delivered() -> void:
 		"field_changed",
 		1
 	)
+
+
+func test_silent_button_group_refresh_preserves_exclusivity_and_later_edits() -> void:
+	var binder: GFFormBinder = _make_binder()
+	var group: ButtonGroup = ButtonGroup.new()
+	var a: CheckBox = CheckBox.new()
+	var b: CheckBox = CheckBox.new()
+	for button: CheckBox in [a, b]:
+		button.button_group = group
+		add_child(button)
+		_track_control(button)
+	b.button_pressed = true
+	binder.bind_field(&"a", a)
+	binder.bind_field(&"b", b)
+	watch_signals(binder)
+	watch_signals(group)
+	assert_true(binder.refresh_field(&"a", true))
+	assert_true(a.button_pressed)
+	assert_false(b.button_pressed)
+	assert_eq(
+		group.get_pressed_button(),
+		a
+	)
+	assert_eq(
+		binder.refresh_values({ "b": true }),
+		1
+	)
+	assert_false(a.button_pressed)
+	assert_true(b.button_pressed)
+	assert_signal_emit_count(
+		binder,
+		"field_changed",
+		0
+	)
+	assert_signal_emit_count(
+		group,
+		"pressed",
+		0
+	)
+	a.button_pressed = true
+	assert_false(b.button_pressed)
+	assert_true(a.button_pressed)
+	assert_signal_emit_count(
+		binder,
+		"field_changed",
+		2
+	)

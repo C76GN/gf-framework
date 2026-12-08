@@ -20,6 +20,7 @@
 | 属性 | [`contracts`](#member-gfmessageparametersvalidationrule-properties-contracts) | `var contracts: Dictionary = {}` |
 | 属性 | [`variable_prefix`](#member-gfmessageparametersvalidationrule-properties-variable_prefix) | `var variable_prefix: String = "{{"` |
 | 属性 | [`variable_suffix`](#member-gfmessageparametersvalidationrule-properties-variable_suffix) | `var variable_suffix: String = "}}"` |
+| 属性 | [`escape_policy`](#member-gfmessageparametersvalidationrule-properties-escape_policy) | `var escape_policy: GFTextPlaceholders.EscapePolicy = GFTextPlaceholders.EscapePolicy.NONE` |
 | 方法 | [`describe`](#member-gfmessageparametersvalidationrule-methods-describe) | `func describe() -> Dictionary:` |
 | 方法 | [`_get_default_rule_id`](#member-gfmessageparametersvalidationrule-methods-_get_default_rule_id) | `func _get_default_rule_id() -> StringName:` |
 | 方法 | [`_validate_record`](#member-gfmessageparametersvalidationrule-methods-_validate_record) | `func _validate_record( record: Dictionary, context: Dictionary, report: Dictionary ) -> void:` |
@@ -100,6 +101,20 @@ var variable_suffix: String = "}}"
 
 与显示端一致的结束分隔符。
 
+<a id="member-gfmessageparametersvalidationrule-properties-escape_policy"></a>
+
+### `escape_policy`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+@export
+var escape_policy: GFTextPlaceholders.EscapePolicy = GFTextPlaceholders.EscapePolicy.NONE
+```
+
+与显示端 escape_policy 相同的语法策略。
+
 ## 方法
 
 <a id="member-gfmessageparametersvalidationrule-methods-describe"></a>
@@ -119,7 +134,7 @@ func describe() -> Dictionary:
 
 结构：
 
-- `return`: 基础规则字段以及 key_field、locales、contracts、variable_prefix、variable_suffix。
+- `return`: 基础规则字段以及 key_field、locales、contracts、variable_prefix、variable_suffix、escape_policy。
 
 <a id="member-gfmessageparametersvalidationrule-methods-_get_default_rule_id"></a>
 

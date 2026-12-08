@@ -57,7 +57,7 @@ const _DEFAULT_OPERATION: StringName = _OPERATION_EXPORT
 ## [br]
 ## @param base_options: 调用方直接注入的默认选项，命令行参数会覆盖同名字段。
 ## [br]
-## @schema base_options: Dictionary，可包含 GFConfigPipelineRunner 选项，以及 max_validation_cells、max_source_file_bytes、max_xlsx_file_bytes、output_path、access_output_path、access_class_name、access_provider_accessor、dry_run、changed_only、manifest_path、write_manifest、manifest_options、max_freshness_file_bytes、max_freshness_total_bytes 和 max_freshness_entries；三个非空产物路径都必须位于 res:// 或 user://，各产物 options 可包含 allow_parent_output_path、allow_gf_source_output 和 allow_unowned_overwrite。另支持target:String、baseline_profile:String、expected_input_digest:String；operation新增diff（只读比较两个作者Profile）及register-ids（显式登记并事务导出）。
+## @schema base_options: Dictionary，可包含 GFConfigPipelineRunner 选项，以及 max_validation_cells、max_source_file_bytes、max_xlsx_file_bytes、output_path、access_output_path、access_class_name、access_provider_accessor、dry_run、changed_only、manifest_path、write_manifest、manifest_options、max_freshness_file_bytes、max_freshness_total_bytes 和 max_freshness_entries；三个非空产物路径都必须位于 res:// 或 user://，各产物 options 可包含 allow_parent_output_path、allow_gf_source_output 和 allow_unowned_overwrite。批次操作为 compile、preview、publish，可指定 targets、candidate_batch、expected_input_digest 和 expected_release_base。publish 可用 --register-ids 批准登记。diff 比较作者 Profile，register-ids 操作用于单目标直接导出。
 ## [br]
 ## @return: 命令报告。
 ## [br]
@@ -175,6 +175,15 @@ func make_output_text(result: Dictionary, pretty: bool = true) -> String:
 		return get_usage()
 	if GFVariantData.get_option_bool(result, "json_report"):
 		var indent: String = "\t" if pretty else ""
+		var runner: Dictionary = GFVariantData.get_option_dictionary(result, "runner_result")
+		if runner.has("release_action"):
+			const Protocol = preload("res://addons/gf/tools/config_pipeline/gf_config_job_protocol.gd")
+			return JSON.stringify(
+				Protocol.make_command_report(result),
+				indent,
+				true,
+				true
+			)
 		return GFReportValueCodec.stringify_json_compatible(
 			result,
 			indent,
@@ -200,10 +209,12 @@ func get_usage() -> String:
 	_append_line(lines, "")
 	_append_line(lines, "Options:")
 	_append_line(lines, "  --profile <path>             GFConfigPipelineProfile resource path.")
-	_append_line(lines, "  --operation <export|build|load|inspect>")
-	_append_line(lines, "              <diff|register-ids> diff is read-only; register-ids commits explicit ID changes with artifacts.")
+	_append_line(lines, "  --operation <compile|preview|publish|export|build|load|inspect>")
+	_append_line(lines, "              <diff|register-ids> register-ids applies to direct, single-output exports.")
+	_append_line(lines, "  --register-ids               Approve pending ID changes with --operation publish.")
 	_append_line(lines, "  --target <id>                Select a consumer for inspection or build.")
 	_append_line(lines, "  --targets <id,id,...>        Publish a complete batch for this target group (default: all).")
+	_append_line(lines, "  --candidate-batch <id>       Preview or publish the exact bytes of a compiled candidate.")
 	_append_line(lines, "  --expected-release-base <sha256|missing> Require the release preview baseline.")
 	_append_line(lines, "  --baseline-profile <path>    Author Profile used as the read-only diff baseline.")
 	_append_line(lines, "  --expected-input-digest <sha256>  Require the exact inputs captured by a preview.")
@@ -268,6 +279,10 @@ func _parse_arguments(arguments: PackedStringArray, base_options: Dictionary) ->
 			options["strict"] = true
 			index += 1
 			continue
+		if option_name == "--register-ids":
+			options["register_ids"] = true
+			index += 1
+			continue
 		if option_name == "--dry-run":
 			options["dry_run"] = true
 			index += 1
@@ -286,6 +301,7 @@ func _parse_arguments(arguments: PackedStringArray, base_options: Dictionary) ->
 			"--target",
 			"--targets",
 			"--expected-release-base",
+			"--candidate-batch",
 			"--baseline-profile",
 			"--expected-input-digest",
 		]:
@@ -644,9 +660,18 @@ func _run_operation(
 ) -> Dictionary:
 	if operation == &"diff":
 		return runner.diff_profile_path(profile_path, options)
+	if operation in [
+		&"compile",
+		&"preview",
+		&"publish",
+	]:
+		var release_options: Dictionary = options.duplicate()
+		release_options["release_action"] = operation
+		return runner.export_profile_path(profile_path, release_options)
 	if operation == &"register-ids":
 		var registration_options: Dictionary = options.duplicate(false)
 		registration_options["register_ids"] = true
+		registration_options["release_action"] = &"register-ids"
 		registration_options["changed_only"] = false
 		return runner.export_profile_path(profile_path, registration_options)
 	if operation == _OPERATION_LOAD:
@@ -669,7 +694,12 @@ func _is_supported_operation(operation: StringName) -> bool:
 		or operation == _OPERATION_LOAD
 		or operation == _OPERATION_INSPECT
 		or operation == &"diff"
-		or operation == &"register-ids"
+		or operation in [
+			&"register-ids",
+			&"compile",
+			&"preview",
+			&"publish",
+		]
 	)
 
 

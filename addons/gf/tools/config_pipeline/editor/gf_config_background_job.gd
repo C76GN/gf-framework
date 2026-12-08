@@ -3,6 +3,14 @@
 extends RefCounted
 
 
+# --- 常量 ---
+
+## 接收方核对作业身份和批次状态的协议。
+## [br]
+## @api private
+const _PROTOCOL = preload("../gf_config_job_protocol.gd")
+
+
 # --- 公共变量 ---
 
 ## 当前作业独有的进度、取消与结果目录。
@@ -57,24 +65,30 @@ func start(arguments: PackedStringArray) -> bool:
 ## @schema return: success、error 及命令的 runner_result，意外退出时带工作日志路径。
 func poll() -> Dictionary:
 	var result: String = directory.path_join("result.json")
+	if not FileAccess.file_exists(result) and OS.is_process_running(pid):
+		return {}
 	if FileAccess.file_exists(result):
 		var parsed: Dictionary = GFJsonDocumentReader.read_file(
 			result,
 			GFJsonDocumentReader.Root.OBJECT,
 			{
 				"exact_integers": true,
-				"max_bytes": 33554432,
-				"max_nodes": 2097152,
+				"max_bytes": 8388608,
+				"max_nodes": 262144,
 			}
 		)
-		return parsed.data if parsed.ok else { "success": false, "error": parsed.error }
-	if not OS.is_process_running(pid):
-		return {
-			"success": false,
-			"error": "headless_worker_exited",
-			"log": directory.path_join("worker.log"),
-		}
-	return {}
+		if parsed.ok and _PROTOCOL.is_valid(
+			GFVariantData.get_option_dictionary(parsed, "data"),
+			directory.get_file()
+		):
+			return parsed.data
+	return {
+		"success": false,
+		"published": null,
+		"exit_code": 2,
+		"error": "invalid_or_missing_worker_terminal",
+		"log": directory.path_join("worker.log"),
+	}
 
 
 ## 读取工作进程上报的当前阶段。

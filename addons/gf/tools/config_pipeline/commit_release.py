@@ -1,4 +1,4 @@
-"""Atomically publish a complete GF release under an OS-owned writer lock."""
+"""Switch all release selectors, target baselines and ID histories in one atomic replace."""
 import hashlib
 import json
 import os
@@ -6,17 +6,68 @@ from pathlib import Path
 import sys
 import time
 
-def publish(root, batch_id, expected, cancel_path=""):
+
+def _verified_file(directory, relative, expected):
+    directory = directory.resolve(strict=True)
+    file = (directory / relative).resolve(strict=True)
+    if not file.is_relative_to(directory):
+        raise ValueError("invalid artifact path")
+    digest = hashlib.sha256()
+    with file.open("rb") as source:
+        for block in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(block)
+    if digest.hexdigest() != expected:
+        raise ValueError("artifact digest mismatch")
+
+
+def _advance_catalog(catalog, manifest, manifest_hash):
+    """Construct the next catalog from verified immutable receipts under the writer lock."""
+    if catalog.get("format") != "gf.config.catalog.v2":
+        raise ValueError("invalid release catalog")
+    targets = manifest["targets"]
+    group = hashlib.sha256("\n".join(sorted(targets)).encode("utf-8")).hexdigest()
+    ref = {"batch_id": manifest["batch_id"], "sha256": manifest_hash}
+    catalog["groups"][group] = ref
+    if len(catalog["groups"]) > 4096:
+        raise ValueError("release group limit exceeded")
+    if manifest["full_selection"]:
+        catalog["default_group"] = group
+    for name in targets:
+        catalog["latest"][name] = ref
+    if "registry" in manifest:
+        catalog["registries"][manifest["registry_domain"]] = {**manifest["registry"], "batch_id": manifest["batch_id"]}
+    return json.dumps(catalog, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
+
+
+def publish(root, batch_id, expected, cancel_path="", candidate_digest=""):
     if len(batch_id) != 32 or any(c not in "0123456789abcdef" for c in batch_id):
         raise ValueError("invalid batch id")
     root = Path(root).resolve(strict=True)
-    candidate = (root / "batches" / batch_id / "manifest.json").resolve(strict=True)
-    if not candidate.is_relative_to(root / "batches"):
+    directory = root / "batches" / batch_id
+    candidate = (directory / "manifest.json").resolve(strict=True)
+    if candidate.parent != directory or directory.resolve(strict=True) != directory:
         raise ValueError("invalid candidate path")
     data = candidate.read_bytes()
+    manifest_hash = hashlib.sha256(data).hexdigest()
     manifest = json.loads(data)
-    if manifest["batch_id"] != batch_id:
+    if (candidate_digest and candidate_digest != manifest_hash) or manifest["batch_id"] != batch_id:
         raise ValueError("candidate identity changed")
+    if manifest.get("format") != "gf.config.release.v2" or manifest.get("baseline_sha256") != expected:
+        raise ValueError("stale or invalid candidate")
+    targets = manifest["targets"]
+    if not 0 < len(targets) <= 64:
+        raise ValueError("invalid target count")
+    for name, artifacts in targets.items():
+        folder = "t-" + hashlib.sha256(name.encode("utf-8")).hexdigest()[:16] + "/"
+        if "database" not in artifacts:
+            raise ValueError("missing database")
+        for role, receipt in artifacts.items():
+            filenames = ("access.gd",) if role == "accessor" else ("database.json", "database.res", "database.tres")
+            if role not in ("database", "accessor") or receipt["path"] not in [folder + file for file in filenames]:
+                raise ValueError("invalid artifact receipt")
+            _verified_file(directory, receipt["path"], receipt["sha256"])
+    if "registry" in manifest:
+        _verified_file(directory, "registry.json", manifest["registry"]["sha256"])
     current = root / "current.json"
     with (root / ".publish.lock").open("a+b") as lock:
         lock.seek(0)
@@ -26,19 +77,19 @@ def publish(root, batch_id, expected, cancel_path=""):
         else:
             import fcntl
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        actual = hashlib.sha256(current.read_bytes()).hexdigest() if current.exists() else "missing"
+        previous = current.read_bytes() if current.exists() else None
+        actual = hashlib.sha256(previous).hexdigest() if previous is not None else "missing"
         if actual != expected:
             raise ValueError("stale release baseline")
+        catalog = json.loads(previous) if previous is not None else {
+            "format": "gf.config.catalog.v2", "default_group": "", "groups": {}, "latest": {}, "registries": {}
+        }
         pointer = root / (".current-" + batch_id + ".tmp")
         try:
             with pointer.open("xb") as dst:
-                dst.write(data)
+                dst.write(_advance_catalog(catalog, manifest, manifest_hash))
                 dst.flush()
                 os.fsync(dst.fileno())
-            if cancel_path and Path(cancel_path).is_file():
-                raise ValueError("cancelled")
-            # Windows viewers may briefly hold a non-share-delete handle. A
-            # replacement either succeeds in one step or leaves current intact.
             deadline = time.monotonic() + 1.0
             while True:
                 if cancel_path and Path(cancel_path).is_file():
@@ -52,11 +103,12 @@ def publish(root, batch_id, expected, cancel_path=""):
                     time.sleep(0.005)
         finally:
             pointer.unlink(missing_ok=True)
-    return manifest["batch_id"]
+    return batch_id
+
 
 if __name__ == "__main__":
     try:
         print(publish(*sys.argv[1:]))
-    except (OSError, ValueError, KeyError) as exc:
+    except (OSError, ValueError, KeyError, TypeError) as exc:
         print(str(exc), file=sys.stderr)
         sys.exit(1)

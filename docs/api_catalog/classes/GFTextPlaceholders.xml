@@ -1,26 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFTextPlaceholders" path="addons/gf/standard/foundation/text/gf_text_placeholders.gd" module="standard" extends="RefCounted" classDigest="50d49ea29b50c7e93098b0d4fa5fe5e97e48510ec7b5af92258b6cd30dc27dc9">
-	<description>按显示端使用的分隔符扫描占位符。奇数个紧邻的反斜杠转义一次。</description>
+<class name="GFTextPlaceholders" path="addons/gf/standard/foundation/text/gf_text_placeholders.gd" module="standard" extends="RefCounted" classDigest="734f22e77af1f68f78ec81a0ef97dd3a97a8482d543ec14f4a7e2c106458aaf3">
+	<description>以项目选择的语法扫描原始模板，偏移和区间均以 Unicode 字符计数。</description>
 	<tags>
 		<tag name="api">public</tag>
 		<tag name="category">runtime_service</tag>
 		<tag name="since">unreleased</tag>
 	</tags>
 	<signals />
-	<enums />
+	<enums>
+		<member kind="enum" name="EscapePolicy">
+			<signature>enum EscapePolicy {
+	## 保留原文中的反斜杠。
+	NONE,
+	## 允许转义完整占位符与反斜杠。
+	BACKSLASH,
+}</signature>
+			<description>默认将反斜杠作为普通字符。BACKSLASH 允许转义完整占位符和反斜杠本身。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</enums>
 	<constants />
 	<properties />
 	<methods>
 		<member kind="method" name="next_segment">
-			<signature>static func next_segment( text: String, prefix: String, suffix: String, offset: int ) -&gt; Vector3i:</signature>
-			<description>从指定字符偏移查找一个完整片段。</description>
+			<signature>static func next_segment( text: String, prefix: String, suffix: String, offset: int, escape_policy: EscapePolicy = EscapePolicy.NONE ) -&gt; Vector3i:</signature>
+			<description>返回原文中下一个需要处理的半开区间。未匹配的分隔符和普通反斜杠保留原文。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">text: 原始文本。</tag>
 				<tag name="param">prefix: 起始分隔符。</tag>
 				<tag name="param">suffix: 结束分隔符。</tag>
-				<tag name="param">offset: 开始搜索的字符偏移。</tag>
-				<tag name="return">x 为起点、y 为结束后位置、z 为转义标记。找不到时 x 为 -1。</tag>
+				<tag name="param">offset: 开始扫描的字符偏移。</tag>
+				<tag name="param">escape_policy: 解析模板时使用的转义策略。</tag>
+				<tag name="return">x、y 为原文起点和结束后位置。z 为 0 时解析占位符，1 时去掉区间开头一个反斜杠并保留其余字面文本。结束时 x 为 -1。</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>

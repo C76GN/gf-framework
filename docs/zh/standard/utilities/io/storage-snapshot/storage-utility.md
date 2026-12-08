@@ -297,4 +297,4 @@ family 在线程执行器配额允许时可以并行；cooperative 执行器则�
 
 递归枚举默认限制 logical 深度和返回数量，可通过 `list_files(..., { "max_scan_depth": 64, "max_file_count": 20000 })` 调整。扩展名过滤器使用不带点号的 canonical lowercase token，例如 `"json"`；`.json` 会被拒绝。枚举结果可直接交给 `load_data()`、显式启用后的 `load_resource()` 或项目自己的 logical 读取流程。需要区分确认空集合、失败和数量截断时，使用 [catalog 查询状态与完整性](catalog-query.md)。
 
-跨进程使用同一存储根、Windows 路径长度和失败位置的读取示例见[进程交接与物理 I/O 诊断](storage-process-handoff.md)。
+同步 `load_data()` 会同时记录 `last_load_result`。发生物理读取错误时，两份结果都包含失败操作、文件成员及错误码，各自拥有独立的 `io_diagnostic` 字典。跨进程使用同一存储根、Windows 路径长度和失败位置的读取示例见[进程交接与物理 I/O 诊断](storage-process-handoff.md)。

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigPipeline" path="addons/gf/tools/config_pipeline/gf_config_pipeline.gd" module="tools" extends="RefCounted" classDigest="2b1f88d8cef6fbfdc44158d33b84d69c1133c3007bd3a766fe386e57bb6dc3a2">
+<class name="GFConfigPipeline" path="addons/gf/tools/config_pipeline/gf_config_pipeline.gd" module="tools" extends="RefCounted" classDigest="874f7b501bc49ebe31c262fb874f626ae19ddced01d78cf1924ea62bcb1bcaed">
 	<description>GFConfigPipeline: 配置导表工具的资源构建入口。
 负责把 CSV / JSON / ConfigFile / XLSX 文件来源构建为 GFConfigTableResource 与 GFConfigDatabaseResource。
 该工具只处理通用导入、校验、索引重建和 Resource 保存，不绑定任何项目业务表或发布流程。</description>
@@ -93,9 +93,48 @@
 				<tag name="since">12.0.0</tag>
 			</tags>
 		</member>
+		<member kind="method" name="compile_release">
+			<signature>func compile_release(profile: GFConfigPipelineProfile, options: Dictionary = {}) -&gt; Dictionary:</signature>
+			<description>编译所有选定目标并保留不可变候选目录。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">profile: 作者 Profile。</tag>
+				<tag name="param">options: 本次操作和目标选择。</tag>
+				<tag name="return">本次操作的结果与批次凭据。</tag>
+				<tag name="schema">options: targets、target、strict、register_ids、expected_input_digest、expected_release_base、candidate_batch 及编译预算。</tag>
+				<tag name="schema">return: success、error、published、candidate_path、manifest_path、manifest、release_diff、failed_target（目标失败时）和 report。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="preview_release">
+			<signature>func preview_release(profile: GFConfigPipelineProfile, options: Dictionary = {}) -&gt; Dictionary:</signature>
+			<description>暂时生成真实格式的目标产物，比较上次发布后回收预览目录。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">profile: 作者 Profile。</tag>
+				<tag name="param">options: 本次操作和目标选择。</tag>
+				<tag name="return">本次操作的结果与批次凭据。</tag>
+				<tag name="schema">options: targets、target、strict、register_ids、expected_input_digest、expected_release_base、candidate_batch 及编译预算。</tag>
+				<tag name="schema">return: success、error、published、candidate_path、manifest_path、manifest、release_diff、failed_target（目标失败时）和 report。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="publish_release">
+			<signature>func publish_release(profile: GFConfigPipelineProfile, options: Dictionary = {}) -&gt; Dictionary:</signature>
+			<description>验证所有选定目标并显式切换发布目录。可以直接发布先前编译的候选批次。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">profile: 作者 Profile。</tag>
+				<tag name="param">options: 本次操作和目标选择。</tag>
+				<tag name="return">本次操作的结果与批次凭据。</tag>
+				<tag name="schema">options: targets、target、strict、register_ids、expected_input_digest、expected_release_base、candidate_batch 及编译预算。</tag>
+				<tag name="schema">return: success、error、published、candidate_path、manifest_path、manifest、release_diff、failed_target（目标失败时）和 report。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
 		<member kind="method" name="export_profile">
 			<signature>func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -&gt; Dictionary:</signature>
-			<description>从导表 Profile 构建并保存配置数据库资源。</description>
+			<description>从 Profile 生成产物。批次 Profile 编译候选，dry_run 只预览，当前版本由 publish_release 显式切换。单目标直接导出写入声明路径。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">profile: 导表 Profile 资源。</tag>

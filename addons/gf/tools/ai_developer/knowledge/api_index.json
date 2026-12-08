@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "2193612ab34f9a9edaff4d4ebbd42d60fd39c86a812c729b7832cdb2516af39d",
+  "source_digest": "c1303c4c2f271af555eff01990a6025c1f36b6d6dd0948bc8ffd14364347e63f",
   "class_count": 957,
   "autoload_count": 1,
   "package_count": 64,
@@ -19898,9 +19898,30 @@
         },
         {
           "kind": "func",
+          "name": "compile_release",
+          "signature": "func compile_release(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary",
+          "summary": "编译所有选定目标并保留不可变候选目录。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "preview_release",
+          "signature": "func preview_release(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary",
+          "summary": "暂时生成真实格式的目标产物，比较上次发布后回收预览目录。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "publish_release",
+          "signature": "func publish_release(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary",
+          "summary": "验证所有选定目标并显式切换发布目录。可以直接发布先前编译的候选批次。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "export_profile",
           "signature": "func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary",
-          "summary": "从导表 Profile 构建并保存配置数据库资源。",
+          "summary": "从 Profile 生成产物。批次 Profile 编译候选，dry_run 只预览，当前版本由 publish_release 显式切换。单目标直接导出写入声明路径。",
           "visibility": "public"
         },
         {
@@ -20128,6 +20149,13 @@
           "name": "output_path",
           "signature": "var output_path: String = \"\"",
           "summary": "该目标数据库的输出 URI；选中目标后替代 Profile 的默认路径。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "output_format",
+          "signature": "var output_format: StringName = &\"\"",
+          "summary": "目标数据库格式。空值继承 Profile，auto 按目标输出扩展名选择。",
           "visibility": "public"
         },
         {
@@ -21322,8 +21350,8 @@
         {
           "kind": "func",
           "name": "pin",
-          "signature": "static func pin(current_path: String) -> GFConfigRelease",
-          "summary": "读取并固定一份已提交的清单。",
+          "signature": "static func pin(current_path: String, targets: PackedStringArray = []) -> GFConfigRelease",
+          "summary": "从一次原子读取的发布目录中固定一份已提交清单。",
           "visibility": "public"
         },
         {
@@ -50528,6 +50556,13 @@
           "name": "variable_suffix",
           "signature": "var variable_suffix: String = \"}}\"",
           "summary": "与显示端一致的结束分隔符。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "escape_policy",
+          "signature": "var escape_policy: GFTextPlaceholders.EscapePolicy = GFTextPlaceholders.EscapePolicy.NONE",
+          "summary": "与显示端 escape_policy 相同的语法策略。",
           "visibility": "public"
         },
         {
@@ -95930,16 +95965,23 @@
       "module": "standard",
       "package_id": "gf.standard.base",
       "path": "addons/gf/standard/foundation/text/gf_text_placeholders.gd",
-      "summary": "按显示端使用的分隔符扫描占位符。奇数个紧邻的反斜杠转义一次。",
+      "summary": "以项目选择的语法扫描原始模板，偏移和区间均以 Unicode 字符计数。",
       "visibility": "public",
       "category": "runtime_service",
       "since": "unreleased",
       "members": [
         {
+          "kind": "enum",
+          "name": "EscapePolicy",
+          "signature": "enum EscapePolicy {\n\t## 保留原文中的反斜杠。\n\tNONE,\n\t## 允许转义完整占位符与反斜杠。\n\tBACKSLASH,\n}",
+          "summary": "默认将反斜杠作为普通字符。BACKSLASH 允许转义完整占位符和反斜杠本身。",
+          "visibility": "public"
+        },
+        {
           "kind": "func",
           "name": "next_segment",
-          "signature": "static func next_segment( text: String, prefix: String, suffix: String, offset: int ) -> Vector3i",
-          "summary": "从指定字符偏移查找一个完整片段。",
+          "signature": "static func next_segment( text: String, prefix: String, suffix: String, offset: int, escape_policy: EscapePolicy = EscapePolicy.NONE ) -> Vector3i",
+          "summary": "返回原文中下一个需要处理的半开区间。未匹配的分隔符和普通反斜杠保留原文。",
           "visibility": "public"
         }
       ]

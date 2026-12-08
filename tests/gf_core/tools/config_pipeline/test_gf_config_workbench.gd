@@ -1826,6 +1826,9 @@ func test_dock_exposes_complete_workflow_without_writing_settings() -> void:
 		"Validate",
 		"DryRun",
 		"Export",
+		"Compile",
+		"ReleaseDiff",
+		"Publish",
 		"CopyCli",
 		"ReadExample",
 		"RecoverTransaction",
@@ -1837,6 +1840,20 @@ func test_dock_exposes_complete_workflow_without_writing_settings() -> void:
 				false
 			),
 			control_name
+		)
+	for button_name: String in [
+		"Compile",
+		"ReleaseDiff",
+		"Publish",
+	]:
+		var button: Button = dock.find_child(
+			button_name,
+			true,
+			false
+		) as Button
+		assert_false(
+			button.text.strip_edges().is_empty(),
+			button_name
 		)
 	var setting_unchanged: bool = ProjectSettings.get_setting("gf/config_pipeline/default_profile_path", null) == before
 	assert_true(setting_unchanged)
@@ -2317,3 +2334,51 @@ func _remove_tree(path: String) -> void:
 	for directory_name: String in directory.get_directories():
 		_remove_tree(path.path_join(directory_name))
 	var _remove_directory: Error = DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
+func test_workbench_publishes_the_reviewed_candidate_for_the_same_selection() -> void:
+	var session: _SESSION_SCRIPT = _SESSION_SCRIPT.new()
+	session.create_profile(
+		_write("items.csv", "id:int!,name:string\n1,Potion\n"),
+		"items",
+		_root_path.path_join("generated")
+	)
+	session.get_profile().release_root = _root_path.path_join("releases")
+	assert_true(
+		GFVariantData.get_option_bool(
+			session.save_profile(_root_path.path_join("batch.tres")),
+			"success"
+		)
+	)
+	var compiled: Dictionary = session.run_operation("compile", {})
+	assert_true(
+		GFVariantData.get_option_bool(compiled, "success"),
+		str(compiled.get("error"))
+	)
+	if not compiled.success:
+		return
+	var batch: String = compiled.runner_result.manifest.batch_id
+	var current: String = compiled.runner_result.manifest_path
+	assert_false(FileAccess.file_exists(current))
+	var args: PackedStringArray = session.make_arguments("publish", {})
+	assert_true("--candidate-batch" in args and batch in args)
+	session.adopt_release_result(
+		compiled,
+		session.capture_release_inputs()
+	)
+	assert_false(
+		"--candidate-batch" in session.make_arguments(
+			"publish",
+			{ "targets": "other" }
+		)
+	)
+	var published: Dictionary = session.run_operation("publish", {})
+	assert_true(
+		GFVariantData.get_option_bool(published, "success"),
+		str(published.get("error"))
+	)
+	if published.success:
+		assert_eq(
+			str(GFConfigRelease.pin(current).get_identity().batch_id),
+			batch
+		)

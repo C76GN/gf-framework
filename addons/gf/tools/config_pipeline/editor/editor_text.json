@@ -1,4 +1,39 @@
 {
+  "config_pipeline.compile_artifacts": {
+    "en": "Compile artifacts",
+    "zh_CN": "编译产物",
+    "source": "编译产物"
+  },
+  "config_pipeline.publish_batch": {
+    "en": "Publish batch",
+    "zh_CN": "发布批次",
+    "source": "发布批次"
+  },
+  "config_pipeline.release_no_baseline": {
+    "en": "%s · No published baseline",
+    "zh_CN": "%s · 尚无已发布基线",
+    "source": "%s · 尚无已发布基线"
+  },
+  "config_pipeline.release_unavailable": {
+    "en": "%s · Exact comparison unavailable (%s)",
+    "zh_CN": "%s · 无法精确比较（%s）",
+    "source": "%s · 无法精确比较（%s）"
+  },
+  "config_pipeline.release_artifact_precision": {
+    "en": " (includes table or artifact changes without a field count)",
+    "zh_CN": "（含只能按整表或产物确认的变化）",
+    "source": "（含只能按整表或产物确认的变化）"
+  },
+  "config_pipeline.release_target_changes": {
+    "en": "%s · %d changes",
+    "zh_CN": "%s · %d 处变化",
+    "source": "%s · %d 处变化"
+  },
+  "config_pipeline.release_detail_limit": {
+    "en": "Showing %d change details",
+    "zh_CN": "当前显示 %d 条差异明细",
+    "source": "当前显示 %d 条差异明细"
+  },
   "config_pipeline.batch_targets": {
     "en": "Release targets (comma-separated, empty for all)",
     "zh_CN": "发布目标（逗号分隔，留空为全部）",
@@ -1276,6 +1311,16 @@
     "en": "Refusing to overwrite an existing output not owned by GF Config Pipeline: %s. If you have confirmed ownership, set allow_unowned_overwrite explicitly.",
     "zh_CN": "拒绝覆盖不属于 GF Config Pipeline 的已有产物：%s。若已人工确认所有权，请显式传入 allow_unowned_overwrite。",
     "source": "拒绝覆盖不属于 GF Config Pipeline 的已有产物：%s。若已人工确认所有权，请显式传入 allow_unowned_overwrite。"
+  },
+  "config_pipeline.batch_id_approval_requires_publish": {
+    "en": "To approve batch ID changes, use --operation publish --register-ids.",
+    "zh_CN": "登记批次 ID 请使用 --operation publish --register-ids。",
+    "source": "登记批次 ID 请使用 --operation publish --register-ids。"
+  },
+  "config_pipeline.register_ids_and_publish": {
+    "en": "Register IDs and publish",
+    "zh_CN": "登记 ID 并发布",
+    "source": "登记 ID 并发布"
   },
   "config_pipeline.register_ids_and_export": {
     "en": "Register IDs and export",

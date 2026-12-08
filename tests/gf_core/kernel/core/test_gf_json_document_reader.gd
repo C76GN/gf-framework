@@ -1191,3 +1191,27 @@ func test_exact_integer_lexemes_and_overflow_location() -> void:
 			str(failure.pointer),
 			"/nested/0"
 		)
+
+
+func test_exact_integers_keeps_the_ordinary_document_float_domain() -> void:
+	for literal: String in [
+		"1e-308",
+		"-1e-308",
+		"1.25e-16",
+		"3e25",
+		"1.5",
+	]:
+		var text: String = "[" + literal + "]"
+		var ordinary: Dictionary = GFJsonDocumentReader.parse_text(text, GFJsonDocumentReader.Root.ARRAY)
+		var exact: Dictionary = GFJsonDocumentReader.parse_text(
+			text,
+			GFJsonDocumentReader.Root.ARRAY,
+			{ "exact_integers": true }
+		)
+		assert_true(GFVariantData.get_option_bool(ordinary, "ok"))
+		assert_true(GFVariantData.get_option_bool(exact, "ok"))
+		if ordinary.ok and exact.ok:
+			var expected: float = ordinary.data[0]
+			var value: float = exact.data[0]
+			assert_true(is_finite(value) and value != 0.0)
+			assert_eq(value, expected)

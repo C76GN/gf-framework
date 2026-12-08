@@ -6,7 +6,7 @@
 
 各目标的数据库和访问器路径共用写入器的 URI 规范化，并按忽略大小写的可移植身份检查冲突。首尾空白、点段或大小写别名不能形成独立产物；本次显式路径覆盖也不能占用其他目标或另一种产物的路径。
 
-Profile 的 `consumer_targets` 可声明最多64个 `GFConfigPipelineConsumerTarget`。每个目标给出唯一 `target_id`、根表 `root_tables`、每表可见字段 `visible_fields`，以及独立的数据库和可选访问器输出路径。声明目标后必须选择一个：工作台的消费目标下拉框、CLI 的 `--target`，或 Profile 的 `default_consumer_target`。没有声明消费目标的 Profile 继续构建完整数据库。
+Profile 的 `consumer_targets` 最多容纳 64 个 `GFConfigPipelineConsumerTarget`。每个目标声明唯一 `target_id`、根表 `root_tables`、每表可见字段 `visible_fields`，以及数据库和可选访问器的输出路径。构建单个目标可使用 `--target` 或 `default_consumer_target`。批次编译、预览和发布默认选中所有声明的目标，`--targets` 可指定子集。
 
 ```gdscript
 var client := GFConfigPipelineConsumerTarget.new()
@@ -43,7 +43,7 @@ profile.stable_id_bindings = {
 
 作者记录明确提供符号和1至2147483647的整数 ID；GF 不自动分配 ID，也不修改表格。表名形成独立登记命名空间。登记使用完整作者数据，不受当前消费目标隐藏 `symbol` 或其他表的影响；未启用登记的表仍可使用字符串等 ID。
 
-`build`、`inspect`、`diff` 和 `--dry-run` 只读，登记变化列在报告中。新增符号或删除符号后，普通导出会拒绝待登记变化；使用 `--operation register-ids` 或工作台 **登记 ID 并导出**，才把登记簿、数据库、访问器和 manifest 放入同一个既有文件事务。失败回滚整批产物；事务恢复要求仍以报告为准。
+`build`、`inspect`、`diff` 和预览均只读。编译可以保存带待登记项的候选。批次发布遇到新增、退役或恢复的身份，需要 `--operation publish --register-ids` 才会连同产物一起生效。单目标直接导出使用 `--operation register-ids` 将登记簿和输出文件放在同一个文件事务中。
 
 删除产生历史占号记录：原 ID 不能交给其他符号，已登记符号也不能改号。临时停止售卖时，可以保留作者行，用项目自己的可用状态控制业务；确实移除作者行后需要让原身份回归时，必须显式声明恢复。
 
@@ -72,7 +72,7 @@ profile.stable_id_restorations = {
 
 这明确表示“恢复历史上的 `items/potion/1`”，不是把 `1` 分给新内容。作者表必须重新提供 `symbol = "potion"` 和整数 `id = 1`；恢复声明中的 ID 则采用登记簿同样的**规范十进制字符串**。`"01"`、`"+1"`、`"1.0"`、数字 `1`、其他符号或不同 ID 都不能作为恢复声明。字符串形式也避免工作台 JSON 编辑把 ID 变成浮点数。
 
-成功预览列出 `kind = "restore"`。正常导出仍会拒绝待登记变化，必须通过 **登记 ID 并导出** 或 `--operation register-ids` 与产物同事务提交。重复保留同一恢复声明时，已经活动的原身份不再产生变化，便于重复构建；之后删除该作者行前，应移除相应恢复声明，否则声明与作者映射不一致会失败。
+成功预览列出 `kind = "restore"`。批次工作台选择 **登记 ID 并发布** 才会切换当前版本。重复保留同一恢复声明时，已经活动的原身份不会再次产生登记变化。之后删除该作者行前，应移除相应恢复声明。
 
 直接调用 `GFConfigStableIDRegistry.preview(assignments, options)` 或 `with_assignments(assignments, options)` 时，`assignments` 的 ID 严格为整数，`options.restorations` 的 ID 严格为上述字符串。`options.scope_tables` 省略或为空都保留整簿语义。预览失败返回 `success = false` 且没有部分变化。日志和 CLI 可读取 `error` 原文。改号等带词条的错误同时返回 `error_diagnostic`，工作台用其中的词条和参数按当前语言显示原因。构造失败返回 `null`，原登记簿不变。
 
@@ -90,29 +90,36 @@ profile.stable_id_restorations = {
 
 输入凭据完整编码内存声明，保留值类型且不因字典插入顺序改变；不会采用诊断报告的集合截断结果。每次声明摘要限制为深度 64、65536 个值和 4 MiB 规范编码字节；超限或包含无法编码的对象等值时，`capture_inputs()` 返回失败与空 `digest`，不能用于批准导出。更新到这一实现后，已有预览凭据需要重新生成。
 
-正式导出在构建前、文件事务前和事务完成前复核作者输入，登记簿自己的写入单独匹配候选摘要。输入变化导致拒绝或整批回滚。文件事务沿用现有工作区独占写入前提，不提供跨进程数据库锁；项目构建与外部编辑应避免同时写同一登记簿或产物。校验、摘要和差异处理是有预算的同步制作期操作，不承诺帧耗时。
+单目标直接导出在构建前、文件事务前和事务完成前复核作者输入，登记簿自己的写入单独匹配候选摘要。输入变化导致拒绝或整批回滚。文件事务沿用现有工作区独占写入前提，不提供跨进程数据库锁；项目构建与外部编辑应避免同时写同一登记簿或产物。校验、摘要和差异处理是有预算的同步制作期操作，不承诺帧耗时。
 
 
 ## 固定一个发布批次
 
-两个及以上消费目标一次导出全部目标。单目标可设置 Profile 的 `release_root` 使用同一协议。可以选 `user://config-releases` 或项目的 `res://.godot/config-releases`。清单的切换由制作机上的 Python 3 完成；设置 `GF_PYTHON` 可指定解释器。游戏通过 GFConfigRelease 读取本地产物。
+使用两个及以上消费目标，或显式设置 `release_root`，即可通过同一份发布目录选择完整批次或子集。根目录可选 `user://config-releases` 或项目的 `res://.godot/config-releases`。制作端提交需要 Python 3，可用 `GF_PYTHON` 指定解释器。游戏和分发工具通过 `GFConfigRelease` 读取已发布文件。
 
-工作台的预览和 CLI `--strict` 都会在写入之前结算 warning。一次发布使用一份作者 IR。每个目标按自己的字段授权重新校验引用并生成数据库和访问器。稳定 ID 有待登记变化时运行 `--operation register-ids`。登记簿随同一批次发布，下次编译以已提交的登记为基线。
+| 动作 | 产物与对当前版本的影响 |
+| --- | --- |
+| `--operation compile` | 从一份作者 IR 生成并校验所选目标，返回候选的 `manifest.batch_id` 和目录。当前版本保持原样。 |
+| `--operation preview` | 在临时目录生成实际格式的产物并比较，完成后回收临时文件。也可预览已编译的候选。 |
+| `--operation publish` | 重新编译当前输入，或用 `--candidate-batch <id>` 发布指定候选的原有字节。输入、目标、警告门禁、登记历史、产物摘要及发布基线须通过校验，随后原子切换当前版本。 |
+| `--operation publish --register-ids` | 在同一次显式发布中批准待生效的稳定 ID 登记、退役或恢复。 |
+
+对应脚本入口为 `GFConfigPipeline.compile_release()`、`preview_release()`、`publish_release()`。批次 Profile 的 `export_profile()` 和 CLI `export` 生成候选，`--dry-run` 执行预览。工作台分别提供编译、预览和发布按钮。在同一 Profile 和目标选择上，编译后直接发布会复用该候选。可以保存候选并在之后经过审核再发布。
+
+每个目标使用自己的字段授权和输出格式。目标的 `output_format` 留空会继承 Profile 保存设置，`auto` 按目的路径扩展名推断。显式 `json` 可写到 `.txt` 等分发路径，资源写出器可保存 `Rect2` 等 Godot 类型。只有投影到某个 JSON 目标的值超出该写出器的值域时，该目标才会失败。批次清单记录输入摘要、目标产物及各自的 SHA-256。作者表格的历史由项目在 Git 或表格对比工具中维护。
+
+发布差异按目标比较候选数据库、访问器和分发路径。每个目标的基线都是它最近一次成功发布的产物，即使那次只发布了一个子集。报告给出 `baseline_batch` 和比较精度。首次发布显示 `no_baseline`，读取失败或比较预算耗尽显示 `unavailable`，此时 `change_count` 为空。行身份唯一时可列出具体字段变化。合法重复 ID 的表使用表级变化，只有字节差异能确认时报告产物级变化。后台命令保留精确计数、批次身份和发布状态，界面明细最多展示 64 条。
+
+`current.json` 在同一次替换中记录完整批次、各子集、各目标最近发布以及该发布根内的稳定 ID 历史。目标顺序不影响子集身份。发布子集可更新该目标的下次比较基线，读取完整批次的游戏仍能固定此前的整批。任一目标失败、候选过期或并发发布率先完成时，本次操作保持原发布指针。
 
 ```gdscript
 var release := GFConfigRelease.pin("user://config-releases/current.json")
 if release == null:
-	return ERR_FILE_CORRUPT
+    return ERR_FILE_CORRUPT
 var asset := release.read_artifact(&"client", &"database")
 if not asset.ok:
-	return ERR_FILE_CANT_READ
-var receipt := release.get_identity()
-print(receipt.batch_id, receipt.input_digest, receipt.timestamp)
+    return ERR_FILE_CANT_READ
+print(release.get_identity().batch_id)
 ```
 
-构建程序为一次构建固定一份清单，选择自己有权分发的目标，将经摘要验证的字节写到准备好的构建目录中对应的 `destination`。作者快照和其他目标留在制作端。批次路径长期有效，所有者在读者释放后可回收旧批次。进程退出会释放提交锁，切换前中断的候选批次可以在停写维护时按清单引用清理。
-
-工作台在独立 headless 进程中执行批次预览、发布及登记。这些操作采用 Profile 和编译器的预算，可处理超过小表预览 4000 个单元格的输入。页面轮询文件时间和长度以提示来源变化，提交前由编译进程复核精确摘要。报告提供批次、阶段、表或目标、已处理数与总数。取消在表间和提交点检查。差异以当前已成功发布的作者快照为基线，含新增、删除、类型变更及逐字段旧值和新值。问题列表可以复制工作簿、Sheet 和单元格。在安装 Excel 的 Windows 制作机上双击 XLSX 来源可打开对应单元格。
-
-
-CLI 的 `--targets client,server` 与工作台的发布目标输入框可以指定一个目标集合。默认清单包含全部声明的目标。真子集写入同一根下按排序目标集合标识的独立清单，实际位置见报告中的 `manifest_path`。这样给工具发布一个子集也不会改变游戏读取的完整清单。
+已发布的子集可用 `GFConfigRelease.pin(path, ["client", "server"])` 固定。分发工具按每个目标凭据中的 `destination` 写入已验证的字节。调用方固定的旧批次在切换后仍可读取。回收时应保留当前目录引用、待审核的候选和仍有读者持有的批次。V2 目录与本次开发期间的 V1 清单格式不同，读取旧制作目录会明确报错。

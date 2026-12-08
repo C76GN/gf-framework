@@ -15,7 +15,7 @@
 
 | 类型 | 名称 | 签名 |
 |---|---|---|
-| 方法 | [`pin`](#member-gfconfigrelease-methods-pin) | `static func pin(current_path: String) -> GFConfigRelease:` |
+| 方法 | [`pin`](#member-gfconfigrelease-methods-pin) | `static func pin(current_path: String, targets: PackedStringArray = []) -> GFConfigRelease:` |
 | 方法 | [`get_identity`](#member-gfconfigrelease-methods-get_identity) | `func get_identity() -> Dictionary:` |
 | 方法 | [`read_artifact`](#member-gfconfigrelease-methods-read_artifact) | `func read_artifact( target: StringName, role: StringName = &"database", max_bytes: int = 67108864 ) -> Dictionary:` |
 
@@ -29,18 +29,19 @@
 - 首次版本：`unreleased`
 
 ```gdscript
-static func pin(current_path: String) -> GFConfigRelease:
+static func pin(current_path: String, targets: PackedStringArray = []) -> GFConfigRelease:
 ```
 
-读取并固定一份已提交的清单。
+从一次原子读取的发布目录中固定一份已提交清单。
 
 参数：
 
 | 名称 | 说明 |
 |---|---|
-| `current_path` | 发布根中的 current.json，可使用虚拟或绝对文件路径。 |
+| `current_path` | 发布根中的 current.json。 |
+| `targets` | 指定曾一起发布的目标集合；空数组选择最近一次完整发布。目标顺序无关。 |
 
-返回：固定的发布批次，失败为 null。
+返回：固定的不可变批次；所选集合尚未发布或凭据无效时返回 null。
 
 <a id="member-gfconfigrelease-methods-get_identity"></a>
 

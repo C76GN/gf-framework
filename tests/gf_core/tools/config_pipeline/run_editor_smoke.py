@@ -114,9 +114,16 @@ class ReleaseCommitTests(unittest.TestCase):
 		targets = {}
 		for target in ("client", "server"):
 			payload = f"{target}/{batch}".encode()
-			(folder / target).write_bytes(payload)
-			targets[target] = hashlib.sha256(payload).hexdigest()
-		(folder / "manifest.json").write_text(json.dumps({"batch_id": batch, "targets": targets}), encoding="utf-8")
+			relative = "t-" + hashlib.sha256(target.encode()).hexdigest()[:16] + "/database.json"
+			file = folder / relative
+			file.parent.mkdir()
+			file.write_bytes(payload)
+			targets[target] = {"database": {"path": relative, "sha256": hashlib.sha256(payload).hexdigest()}}
+		manifest = {
+			"format": "gf.config.release.v2", "batch_id": batch, "targets": targets, "full_selection": True,
+			"baseline_sha256": getattr(self, "baseline", "missing"),
+		}
+		(folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
 		return batch
 
 	def command(self, batch, base):
@@ -125,15 +132,21 @@ class ReleaseCommitTests(unittest.TestCase):
 	def checked_read(self):
 		for attempt in range(9):
 			try:
-				manifest = json.loads(self.current.read_bytes())
+				catalog = json.loads(self.current.read_bytes())
 				break
 			except PermissionError:
 				if attempt == 8:
 					raise
 				time.sleep(0.002)
-		folder = self.root / "batches" / manifest["batch_id"]
-		for target, expected in manifest["targets"].items():
-			self.assertEqual(hashlib.sha256((folder / target).read_bytes()).hexdigest(), expected)
+		ref = catalog["groups"][catalog["default_group"]]
+		folder = self.root / "batches" / ref["batch_id"]
+		data = (folder / "manifest.json").read_bytes()
+		self.assertEqual(hashlib.sha256(data).hexdigest(), ref["sha256"])
+		manifest = json.loads(data)
+		for name, artifacts in manifest["targets"].items():
+			self.assertEqual(catalog["latest"][name], ref)
+			receipt = artifacts["database"]
+			self.assertEqual(hashlib.sha256((folder / receipt["path"]).read_bytes()).hexdigest(), receipt["sha256"])
 		return manifest["batch_id"]
 
 	def test_competing_publishers_expose_only_complete_batches(self):

@@ -4284,6 +4284,7 @@ func test_strict_row_width_distinguishes_missing_columns_and_explicit_empty_valu
 func test_message_contract_uses_display_delimiters_and_reports_unknown_and_missing_parameters() -> void:
 	var rule: GFMessageParametersValidationRule = GFMessageParametersValidationRule.new()
 	rule.locales = ["en", "zh"]
+	rule.escape_policy = GFTextPlaceholders.EscapePolicy.BACKSLASH
 	rule.contracts = {
 		"move": {
 			"required": ["seat"],
@@ -4308,7 +4309,68 @@ func test_message_contract_uses_display_delimiters_and_reports_unknown_and_missi
 	assert_eq(
 		GFRichTextFormatter.replace_variables(
 			"\\{{literal}} {{seat}}",
-			{ "seat": 5 }
+			{ "seat": 5 },
+			Callable(),
+			{ "escape_policy": rule.escape_policy }
 		),
 		"{{literal}} 5"
+	)
+
+
+func test_message_rule_rejects_non_text_and_uses_the_selected_display_policy() -> void:
+	var rule: GFMessageParametersValidationRule = GFMessageParametersValidationRule.new()
+	rule.locales = ["en"]
+	rule.contracts = {
+		"line": {
+			"required": ["folder"],
+		},
+	}
+	var schema: GFConfigTableSchema = GFConfigTableSchema.new()
+	schema.record_validation_rules = [rule]
+	var row: Dictionary = { "id": "line", "en": "C:\\{{folder}}\\save.json" }
+	assert_true(
+		GFVariantData.get_option_bool(
+			rule.validate_record(row),
+			"ok"
+		)
+	)
+	for invalid: Variant in [
+		7,
+		true,
+		[],
+		{},
+	]:
+		row.en = invalid
+		assert_eq(
+			GFVariantData.get_option_int(
+				rule.validate_record(row),
+				"error_count"
+			),
+			1
+		)
+		assert_false(
+			GFVariantData.get_option_bool(
+				schema.validate_table([row]),
+				"ok"
+			)
+		)
+	rule.escape_policy = GFTextPlaceholders.EscapePolicy.BACKSLASH
+	rule.variable_prefix = "<%"
+	rule.variable_suffix = "%>"
+	row.en = "\\<%folder%>\\"
+	var missing: Dictionary = rule.validate_record(row)
+	assert_eq(
+		GFVariantData.get_option_int(missing, "error_count"),
+		1
+	)
+	assert_eq(
+		str(missing.issues[0].kind),
+		"message_parameter_missing"
+	)
+	row.en = "\\\\<%folder%>\\"
+	assert_true(
+		GFVariantData.get_option_bool(
+			rule.validate_record(row),
+			"ok"
+		)
 	)

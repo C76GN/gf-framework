@@ -2,6 +2,14 @@
 extends SceneTree
 
 
+# --- 常量 ---
+
+## 编解码作业终态的共享协议。
+## [br]
+## @api private
+const _PROTOCOL = preload("gf_config_job_protocol.gd")
+
+
 # --- Godot 生命周期方法 ---
 
 func _init() -> void:
@@ -38,9 +46,12 @@ func _init() -> void:
 	if file == null:
 		quit(2)
 		return
-	var serial: String = command.make_output_text(result, false)
-	if not result.has("json_report"):
-		serial = JSON.stringify(result)
+	var serial: String = JSON.stringify(
+		_PROTOCOL.make_terminal(
+			directory.get_file(),
+			result
+		)
+	)
 	var ok: bool = file.store_string(serial)
 	file.close()
 	if not ok or DirAccess.rename_absolute(

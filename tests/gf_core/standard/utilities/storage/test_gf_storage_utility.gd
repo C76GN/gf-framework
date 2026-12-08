@@ -34,6 +34,16 @@ class FaultyStorageUtility extends GFStorageUtility:
 		return super._write_prepared_bytes(file_name, bytes)
 
 
+class UnreadableFamilyStorage extends GFStorageUtility:
+	func _prepare_family_for_read_after_readiness(_file_name: String) -> Error:
+		const TRACE = preload("res://addons/gf/standard/utilities/storage/gf_storage_io_trace.gd")
+		var file: FileAccess = TRACE.open(
+			_get_save_base_path().path_join("missing-test-member"),
+			FileAccess.READ
+		)
+		return OK if file != null else FileAccess.get_open_error()
+
+
 func _write_legacy_visible_data_file(file_name: String, data: Dictionary) -> String:
 	var storage_root: String = _storage._get_save_base_path()
 	var path: String = storage_root.path_join(file_name)
@@ -4105,3 +4115,19 @@ func test_io_diagnostic_preserves_underlying_failure_and_never_exposes_a_physica
 	)
 	assert_true(GFVariantData.get_option_dictionary(saved, "io_diagnostic").is_empty())
 	var _removed: Error = DirAccess.remove_absolute(member)
+
+
+func test_last_load_captures_the_same_physical_diagnostic_as_the_return_value() -> void:
+	var storage: UnreadableFamilyStorage = UnreadableFamilyStorage.new()
+	storage.save_dir_name = _save_dir_name
+	storage.init()
+	var result: GFStorageReadResult = storage.load_data("slot.json")
+	assert_false(result.ok)
+	assert_eq(
+		str(result.io_diagnostic.get("operation")),
+		"open_read"
+	)
+	assert_eq(storage.last_load_result.io_diagnostic, result.io_diagnostic)
+	result.io_diagnostic.clear()
+	assert_false(storage.last_load_result.io_diagnostic.is_empty())
+	storage.dispose()

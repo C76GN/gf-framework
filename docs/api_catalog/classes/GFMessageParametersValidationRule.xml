@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFMessageParametersValidationRule" path="addons/gf/standard/utilities/config/validation/gf_message_parameters_validation_rule.gd" module="standard" extends="GFConfigValidationRule" classDigest="a8a00c8dc4a0bf4b05cc06a0d54cb203c80cfd806391d993cc9fc6281a684110">
+<class name="GFMessageParametersValidationRule" path="addons/gf/standard/utilities/config/validation/gf_message_parameters_validation_rule.gd" module="standard" extends="GFConfigValidationRule" classDigest="72f8b23e78f2318dbac18139e9629b78a59d1831be86b92f72d07bbc0e0163b3">
 	<description>逐行校验多语言消息声明，可挂在配置表 Schema 的 record_validation_rules。</description>
 	<tags>
 		<tag name="api">public</tag>
@@ -51,6 +51,14 @@
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
+		<member kind="property" name="escape_policy" decorators="@export">
+			<signature>var escape_policy: GFTextPlaceholders.EscapePolicy = GFTextPlaceholders.EscapePolicy.NONE</signature>
+			<description>与显示端 escape_policy 相同的语法策略。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
 	</properties>
 	<methods>
 		<member kind="method" name="describe">
@@ -59,7 +67,7 @@
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">规则描述。</tag>
-				<tag name="schema">return: 基础规则字段以及 key_field、locales、contracts、variable_prefix、variable_suffix。</tag>
+				<tag name="schema">return: 基础规则字段以及 key_field、locales、contracts、variable_prefix、variable_suffix、escape_policy。</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>

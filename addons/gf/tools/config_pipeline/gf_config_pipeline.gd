@@ -325,7 +325,76 @@ func build_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -
 	return _build_profile(profile, options)
 
 
-## 从导表 Profile 构建并保存配置数据库资源。
+## 编译所有选定目标并保留不可变候选目录。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param profile: 作者 Profile。
+## [br]
+## @param options: 本次操作和目标选择。
+## [br]
+## @schema options: targets、target、strict、register_ids、expected_input_digest、expected_release_base、candidate_batch 及编译预算。
+## [br]
+## @return: 本次操作的结果与批次凭据。
+## [br]
+## @schema return: success、error、published、candidate_path、manifest_path、manifest、release_diff、failed_target（目标失败时）和 report。
+func compile_release(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:
+	return _export_release(
+		profile,
+		options,
+		&"compile"
+	)
+
+
+## 暂时生成真实格式的目标产物，比较上次发布后回收预览目录。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param profile: 作者 Profile。
+## [br]
+## @param options: 本次操作和目标选择。
+## [br]
+## @schema options: targets、target、strict、register_ids、expected_input_digest、expected_release_base、candidate_batch 及编译预算。
+## [br]
+## @return: 本次操作的结果与批次凭据。
+## [br]
+## @schema return: success、error、published、candidate_path、manifest_path、manifest、release_diff、failed_target（目标失败时）和 report。
+func preview_release(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:
+	return _export_release(
+		profile,
+		options,
+		&"preview"
+	)
+
+
+## 验证所有选定目标并显式切换发布目录。可以直接发布先前编译的候选批次。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param profile: 作者 Profile。
+## [br]
+## @param options: 本次操作和目标选择。
+## [br]
+## @schema options: targets、target、strict、register_ids、expected_input_digest、expected_release_base、candidate_batch 及编译预算。
+## [br]
+## @return: 本次操作的结果与批次凭据。
+## [br]
+## @schema return: success、error、published、candidate_path、manifest_path、manifest、release_diff、failed_target（目标失败时）和 report。
+func publish_release(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:
+	return _export_release(
+		profile,
+		options,
+		&"publish"
+	)
+
+
+## 从 Profile 生成产物。批次 Profile 编译候选，dry_run 只预览，当前版本由 publish_release 显式切换。单目标直接导出写入声明路径。
 ## [br]
 ## @api public
 ## [br]
@@ -350,7 +419,7 @@ func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 			or profile.consumer_targets.size() > 1
 		)
 	):
-		return _export_release(profile, options)
+		return preview_release(profile, options) if GFVariantData.get_option_bool(options, "dry_run") else compile_release(profile, options)
 	var effective_options: Dictionary = options.duplicate(false)
 	if profile != null:
 		var admission_options: Dictionary = _make_profile_build_session(
@@ -1483,7 +1552,22 @@ func _build_profile(
 		var raw_author: Variant = build_result.get("author_ir")
 		if raw_author is GFConfigPipelineIR:
 			var author_ir: GFConfigPipelineIR = raw_author
-			var id_plan: Dictionary = _commit_stage.prepare_stable_ids(profile, author_ir)
+			var id_plan: Dictionary
+			if (
+				not profile.stable_id_registry_path.is_empty()
+				and (
+					not profile.release_root.is_empty()
+					or profile.consumer_targets.size() > 1
+				)
+			):
+				const Publisher = preload("res://addons/gf/tools/config_pipeline/gf_config_batch_publisher.gd")
+				id_plan = Publisher.new().inspect_stable_ids(
+					profile,
+					author_ir,
+					_commit_stage
+				)
+			else:
+				id_plan = _commit_stage.prepare_stable_ids(profile, author_ir)
 			build_result["stable_id_plan"] = id_plan
 			if not GFVariantData.get_option_bool(id_plan, "success"):
 				build_result["success"] = false
@@ -2759,16 +2843,29 @@ func _save_database_json(
 ## 使用流水线已装配的阶段编译且只读取一份作者 IR。
 ## [br]
 ## @api private
-func _export_release(profile: GFConfigPipelineProfile, options: Dictionary) -> Dictionary:
+func _export_release(
+	profile: GFConfigPipelineProfile,
+	options: Dictionary,
+	action: StringName
+) -> Dictionary:
+	if profile == null:
+		return {
+			"success": false,
+			"error": "invalid_release_profile",
+			"published": false,
+		}
+	var effective: Dictionary = options.duplicate()
+	effective["release_action"] = action
 	const Publisher = preload("res://addons/gf/tools/config_pipeline/gf_config_batch_publisher.gd")
 	var publisher: Publisher = Publisher.new()
 	return publisher.publish(
 		profile,
-		options,
+		effective,
 		_build_database,
 		_make_profile_build_session,
 		_target_stage,
 		_commit_stage,
 		save_database,
-		generate_access
+		generate_access,
+		_resolve_output_format
 	)

@@ -262,6 +262,11 @@ func resolve_consumer(options: Dictionary = {}) -> Dictionary:
 		return failure
 	var effective: Dictionary = options.duplicate()
 	effective["target"] = String(selected_id)
+	if target.output_format != &"":
+		var save_overrides: Dictionary = GFVariantData.get_option_dictionary(effective, "save_options").duplicate()
+		if not save_overrides.has("output_format"):
+			save_overrides["output_format"] = target.output_format
+		effective["save_options"] = save_overrides
 	if not effective.has("output_path"):
 		effective["output_path"] = target.output_path
 	if not effective.has("access_output_path"):

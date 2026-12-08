@@ -63,10 +63,16 @@ const _OUTPUT_PATH_POLICY_SCRIPT = preload("res://addons/gf/tools/config_pipelin
 ## [br]
 ## @param author_ir: 尚未消费目标裁剪的已验收 IR。
 ## [br]
+## @param published_registry: 已核对的当前批次登记簿路径。首次登记使用 Profile 声明的文件。
+## [br]
 ## @return 登记候选及对原文件的摘要约束。
 ## [br]
 ## @schema return: Dictionary，success:bool、path:String、digest:String（missing表示不存在）、changes:Array[Dictionary]（Registry.preview变化）、candidate:GFConfigStableIDRegistry/null、error:String。未启用时path为空且candidate为null。
-func prepare_stable_ids(profile: GFConfigPipelineProfile, author_ir: GFConfigPipelineIR) -> Dictionary:
+func prepare_stable_ids(
+	profile: GFConfigPipelineProfile,
+	author_ir: GFConfigPipelineIR,
+	published_registry: String = ""
+) -> Dictionary:
 	var failure: Dictionary = {
 		"success": false,
 		"path": "",
@@ -93,7 +99,7 @@ func prepare_stable_ids(profile: GFConfigPipelineProfile, author_ir: GFConfigPip
 			"error": "",
 		}
 	var path_result: Dictionary = _OUTPUT_PATH_POLICY_SCRIPT.resolve_output_path(
-		profile.stable_id_registry_path,
+		profile.stable_id_registry_path if published_registry.is_empty() else published_registry,
 		{},
 		"稳定 ID 登记簿"
 	)

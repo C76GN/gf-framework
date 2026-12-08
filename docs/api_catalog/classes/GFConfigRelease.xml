@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigRelease" path="addons/gf/standard/utilities/config/gf_config_release.gd" module="standard" extends="RefCounted" classDigest="5198e6eda2715bba2dc01e702c14e8dc1237f7bc88f14831a2551b0c6debdee8">
+<class name="GFConfigRelease" path="addons/gf/standard/utilities/config/gf_config_release.gd" module="standard" extends="RefCounted" classDigest="ba2d553f5a674a67fe8c5dfeafb107a018aa0eabde006f6e5923accbc24df9b6">
 	<description>一次固定当前配置发布清单。后续读取使用同一批次的相对路径、摘要和预算。</description>
 	<tags>
 		<tag name="api">public</tag>
@@ -12,12 +12,13 @@
 	<properties />
 	<methods>
 		<member kind="method" name="pin">
-			<signature>static func pin(current_path: String) -&gt; GFConfigRelease:</signature>
-			<description>读取并固定一份已提交的清单。</description>
+			<signature>static func pin(current_path: String, targets: PackedStringArray = []) -&gt; GFConfigRelease:</signature>
+			<description>从一次原子读取的发布目录中固定一份已提交清单。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="param">current_path: 发布根中的 current.json，可使用虚拟或绝对文件路径。</tag>
-				<tag name="return">固定的发布批次，失败为 null。</tag>
+				<tag name="param">current_path: 发布根中的 current.json。</tag>
+				<tag name="param">targets: 指定曾一起发布的目标集合；空数组选择最近一次完整发布。目标顺序无关。</tag>
+				<tag name="return">固定的不可变批次；所选集合尚未发布或凭据无效时返回 null。</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>

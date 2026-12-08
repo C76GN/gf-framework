@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFRichTextFormatter" path="addons/gf/standard/utilities/ui/gf_rich_text_formatter.gd" module="standard" extends="RefCounted" classDigest="1a555ecf6a595732fd325379956aaf0cb94330ceb3dc2a18ff30a650c6179a6a">
+<class name="GFRichTextFormatter" path="addons/gf/standard/utilities/ui/gf_rich_text_formatter.gd" module="standard" extends="RefCounted" classDigest="e6a040e659bc3ce580db1a30a659c9b7228a6c4a28de1e7f1f82f3ad92ebe69a">
 	<description>GFRichTextFormatter: 通用 RichTextLabel BBCode 格式化辅助。
 提供安全转义、Markdown 子集转 BBCode、变量占位符替换和可配置 token 替换。
 该类不加载任何资源，不规定文本来源、语言、本地化、图标集或 UI 展示规则。</description>
@@ -43,7 +43,8 @@
 				<tag name="param">text: 原始文本。</tag>
 				<tag name="param">options: 可选设置，支持 markup、variables、variable_resolver、variable_prefix、variable_suffix、token_resolver、token_prefix、token_suffix。</tag>
 				<tag name="return">BBCode 文本。</tag>
-				<tag name="schema">options: Dictionary，支持 markup、variables、variable_resolver、variable_prefix、variable_suffix、escape_variable_values、missing_variable_text、token_resolver、token_prefix、token_suffix、escape_token_values。</tag>
+				<tag name="schema">options: Dictionary，支持 markup、variables、variable_resolver、variable_prefix、variable_suffix、escape_variable_values、missing_variable_text、token_resolver、token_prefix、token_suffix、escape_token_values 和 escape_policy。</tag>
+				<tag name="since">2.2.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="markdown_to_bbcode">
@@ -63,10 +64,11 @@
 				<tag name="param">text: 输入文本。</tag>
 				<tag name="param">variables: 变量字典。</tag>
 				<tag name="param">resolver: 可选变量解析回调，签名为 func(name: String) -&gt; Variant。</tag>
-				<tag name="param">options: 可选设置，支持 variable_prefix、variable_suffix、escape_variable_values、missing_variable_text。</tag>
+				<tag name="param">options: 可选设置，支持 variable_prefix、variable_suffix、escape_variable_values、missing_variable_text 和 escape_policy。</tag>
 				<tag name="return">替换后的文本。</tag>
 				<tag name="schema">variables: Dictionary，key 为变量名 String，value 为会转成文本的任意值。</tag>
-				<tag name="schema">options: Dictionary，支持 variable_prefix、variable_suffix、escape_variable_values、missing_variable_text。</tag>
+				<tag name="schema">options: Dictionary，支持 variable_prefix、variable_suffix、escape_variable_values、missing_variable_text 和 escape_policy。</tag>
+				<tag name="since">2.2.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="replace_tokens">
@@ -76,9 +78,9 @@
 				<tag name="api">public</tag>
 				<tag name="param">text: 输入文本。</tag>
 				<tag name="param">resolver: token 解析回调，签名为 func(token: String) -&gt; String。</tag>
-				<tag name="param">options: 可选设置，支持 token_prefix、token_suffix、escape_token_values。</tag>
+				<tag name="param">options: 可选设置，支持 token_prefix、token_suffix、escape_token_values 和 escape_policy。</tag>
 				<tag name="return">替换后的文本。</tag>
-				<tag name="schema">options: Dictionary，支持 token_prefix、token_suffix、escape_token_values。</tag>
+				<tag name="schema">options: Dictionary，支持 token_prefix、token_suffix、escape_token_values 和 escape_policy。</tag>
 				<tag name="since">3.17.0</tag>
 			</tags>
 		</member>

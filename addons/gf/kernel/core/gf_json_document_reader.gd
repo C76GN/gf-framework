@@ -313,7 +313,8 @@ static func _parse_text(
 				"max_string_bytes": report.max_bytes,
 				"capture_spans": false,
 				"reject_duplicate_members": options.get("reject_duplicate_members", false),
-			}
+			},
+			_decode_document_float
 		)
 		if not parsed.ok:
 			var reason: String = str(parsed.error_kind)
@@ -733,6 +734,15 @@ static func _json_number_token_is_structurally_valid(token: String) -> bool:
 		if index == exponent_start:
 			return false
 	return index == token.length()
+
+
+## 沿用普通文档相同的归一化与浮点转换；精确保整只改变整数 token 的类型。
+## [br]
+## @api private
+static func _decode_document_float(token: String) -> Dictionary:
+	var normalized: String = _normalize_json_number_token(token)
+	var number: float = normalized.to_float()
+	return { "ok": not normalized.is_empty() and is_finite(number), "value": number }
 
 
 ## 对已通过语法检查的数字提取最多 18 位有效数字并转换必要的科学计数表示；仍触发解析器指数警告则拒绝，不保证超长数字的任意精度。

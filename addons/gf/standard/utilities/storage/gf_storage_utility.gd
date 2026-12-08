@@ -1664,6 +1664,7 @@ func load_data(file_name: String) -> GFStorageReadResult:
 	var result: GFStorageReadResult = _load_data(file_name)
 	result.io_diagnostic = _IO_TRACE.current(result.error_code)
 	_IO_TRACE.end()
+	last_load_result = result.duplicate_result()
 	return result
 
 

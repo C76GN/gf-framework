@@ -201,11 +201,24 @@ func refresh_field(key: StringName, value: Variant) -> bool:
 			or control is ColorPickerButton
 		)
 	):
-		(control as BaseButton).set_pressed_no_signal(GFVariantData.to_bool(value))
+		var button: BaseButton = control
+		var pressed: bool = GFVariantData.to_bool(value)
+		if (
+			pressed
+			and button.toggle_mode
+			and button.button_group != null
+		):
+			for peer: BaseButton in button.button_group.get_buttons():
+				if peer != button and peer.button_pressed:
+					peer.set_pressed_no_signal(false)
+		button.set_pressed_no_signal(pressed)
 	else:
 		written = GFControlValueAdapter.set_value(control, value)
 	if written and is_instance_valid(control):
-		info["projected_value"] = GFVariantData.duplicate_graph(GFControlValueAdapter.get_value(control))
+		if control is BaseButton and (control as BaseButton).button_group != null:
+			var _cleared: bool = info.erase("projected_value")
+		else:
+			info["projected_value"] = GFVariantData.duplicate_graph(GFControlValueAdapter.get_value(control))
 	info["refresh_depth"] = depth
 	return written
 

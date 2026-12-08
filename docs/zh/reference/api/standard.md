@@ -6,9 +6,9 @@
 
 | 类别 | 类 | 成员 | 方法 |
 |---|---:|---:|---:|
-| [运行时服务](#category-runtime_service) | 205 | 3581 | 2454 |
+| [运行时服务](#category-runtime_service) | 205 | 3582 | 2454 |
 | [协议与扩展点](#category-protocol) | 30 | 379 | 307 |
-| [资源定义](#category-resource_definition) | 124 | 1607 | 807 |
+| [资源定义](#category-resource_definition) | 124 | 1608 | 807 |
 | [运行时句柄](#category-runtime_handle) | 68 | 1038 | 692 |
 | [值对象](#category-value_object) | 73 | 1126 | 763 |
 | [领域模型](#category-domain_model) | 4 | 61 | 42 |

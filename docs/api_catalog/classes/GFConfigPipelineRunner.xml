@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigPipelineRunner" path="addons/gf/tools/config_pipeline/gf_config_pipeline_runner.gd" module="tools" extends="RefCounted" classDigest="8271d54712a1aaeec3b9d76e73295e121e011fcab238c9870d4b5d5372738b31">
+<class name="GFConfigPipelineRunner" path="addons/gf/tools/config_pipeline/gf_config_pipeline_runner.gd" module="tools" extends="RefCounted" classDigest="808f1f6c481ccb13e5b66eae8ef85cf0b71c4968438f7f34ce6a4b88d692c0fd">
 	<description>GFConfigPipelineRunner: 配置导表 Profile 的 Godot 原生运行入口。
 负责从 Godot 资源路径加载 GFConfigPipelineProfile，并调用 GFConfigPipeline 构建或导出。
 Runner 不处理命令行参数、编辑器 UI、外部进程、项目目录约定或发布策略。</description>
@@ -61,9 +61,9 @@ Runner 不处理命令行参数、编辑器 UI、外部进程、项目目录约�
 				<tag name="api">public</tag>
 				<tag name="param">profile_path: Profile 资源路径，通常为 .tres 或 .res。</tag>
 				<tag name="param">options: 加载、构建、保存、访问器生成和增量导出覆盖选项；output_path、非空 access_output_path 与使用中的 manifest_path 必须位于 res:// 或 user:// URI 域，并在 freshness 判断前完成规范化与校验。</tag>
-				<tag name="return">运行结果。</tag>
-				<tag name="schema">options: Dictionary，可包含 type_hint、cache_mode、output_path、build_options、save_options、access_output_path、access_options、access_class_name、access_provider_accessor、database_id、version、metadata、validate_database、validate_schema、parse_options、rebuild_indexes、changed_only、manifest_path、write_manifest、manifest_options、manifest_metadata、max_freshness_file_bytes、max_freshness_total_bytes 和 max_freshness_entries；各产物 options 可包含 allow_parent_output_path、allow_gf_source_output 和 allow_unowned_overwrite，其中 parent opt-in 不能越过 resource URI 根。可另含target:String/StringName、register_ids:bool及expected_input_digest:String，沿用GFConfigPipeline.export_profile的登记和输入凭据契约。</tag>
-				<tag name="schema">return: Dictionary，包含 success、operation、profile_path、profile_id、output_path、database、report、table_results、load_result、build_result、save_result、access_result、export_result、manifest_path、manifest、manifest_result、freshness_report、skipped、changed_only、error_code 和 error。</tag>
+				<tag name="return">执行结果及所选操作的凭据。</tag>
+				<tag name="schema">options: Dictionary，可包含 type_hint、cache_mode、output_path、build_options、save_options、access_output_path、access_options、access_class_name、access_provider_accessor、database_id、version、metadata、validate_database、validate_schema、parse_options、rebuild_indexes、changed_only、manifest_path、write_manifest、manifest_options、manifest_metadata、max_freshness_file_bytes、max_freshness_total_bytes 和 max_freshness_entries；各产物 options 可包含 allow_parent_output_path、allow_gf_source_output 和 allow_unowned_overwrite，其中 parent opt-in 不能越过 resource URI 根。批次操作支持 release_action（compile、preview、publish）、target、targets、candidate_batch、register_ids、expected_input_digest 和 expected_release_base。</tag>
+				<tag name="schema">return: Dictionary，包含 success、operation、profile_path、profile_id、output_path、database、report、table_results、load_result、build_result、save_result、access_result、export_result、manifest_path、manifest、manifest_result、freshness_report、skipped、changed_only、error_code 和 error。批次操作另返回 release_action、published、candidate_path、release_diff 及失败目标 failed_target。</tag>
 				<tag name="since">12.0.0</tag>
 			</tags>
 		</member>

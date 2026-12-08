@@ -24,48 +24,45 @@ var _manifest: Dictionary
 
 # --- 公共方法 ---
 
-## 读取并固定一份已提交的清单。
+## 从一次原子读取的发布目录中固定一份已提交清单。
 ## [br]
 ## @api public
 ## [br]
 ## @since unreleased
 ## [br]
-## @param current_path: 发布根中的 current.json，可使用虚拟或绝对文件路径。
+## @param current_path: 发布根中的 current.json。
 ## [br]
-## @return: 固定的发布批次，失败为 null。
-static func pin(current_path: String) -> GFConfigRelease:
-	var read: Dictionary = GFJsonDocumentReader.read_file(
-		current_path,
-		GFJsonDocumentReader.Root.OBJECT,
-		{ "exact_integers": true, "reject_duplicate_members": true }
-	)
+## @param targets: 指定曾一起发布的目标集合；空数组选择最近一次完整发布。目标顺序无关。
+## [br]
+## @return: 固定的不可变批次；所选集合尚未发布或凭据无效时返回 null。
+static func pin(current_path: String, targets: PackedStringArray = []) -> GFConfigRelease:
+	var read: Dictionary = _read_manifest(current_path)
 	if OS.get_name() == "Windows":
 		for attempt: int in 8:
 			if read.ok or not read.error_kind in ["open_failed", "read_failed"]:
 				break
 			OS.delay_msec(2)
-			read = GFJsonDocumentReader.read_file(
-				current_path,
-				GFJsonDocumentReader.Root.OBJECT,
-				{ "exact_integers": true, "reject_duplicate_members": true }
-			)
+			read = _read_manifest(current_path)
 	if not read.ok:
 		return null
-	var manifest: Dictionary = read.data
-	var id: String = GFVariantData.get_option_string(manifest, "batch_id")
-	if (
-		manifest.get("format") != "gf.config.release.v1"
-		or id.length() != 32
-		or not id.is_valid_hex_number()
-	):
+	var catalog: Dictionary = read.data
+	if catalog.get("format") != "gf.config.catalog.v2":
 		return null
-	var digest: String = GFVariantData.get_option_string(manifest, "input_digest")
-	if digest.length() != 64 or not digest.is_valid_hex_number():
-		return null
-	if not manifest.get("targets") is Dictionary or not manifest.get("timestamp") is int:
+	var group: String = GFVariantData.get_option_string(catalog, "default_group")
+	if not targets.is_empty():
+		var names: PackedStringArray = targets.duplicate()
+		names.sort()
+		group = "\n".join(names).sha256_text()
+	var receipt: Dictionary = GFVariantData.get_option_dictionary(
+		GFVariantData.get_option_dictionary(catalog, "groups"),
+		group
+	)
+	var root: String = current_path.get_base_dir()
+	var manifest: Dictionary = read_manifest_for_framework(root, receipt)
+	if manifest.is_empty():
 		return null
 	var release: GFConfigRelease = GFConfigRelease.new()
-	release._batch_root = current_path.get_base_dir().path_join("batches").path_join(id)
+	release._batch_root = root.path_join("batches").path_join(GFVariantData.get_option_string(manifest, "batch_id"))
 	release._manifest = manifest
 	return release
 
@@ -124,12 +121,18 @@ func read_artifact(
 	if (
 		parts.size() != 2
 		or parts[0] != "t-" + String(target).sha256_text().left(16)
-		or parts[1] not in [
-			"database.tres",
-			"database.res",
-			"database.json",
-			"access.gd",
-		]
+		or (
+			role == &"database"
+			and parts[1] not in [
+				"database.tres",
+				"database.res",
+				"database.json",
+			]
+		)
+		or (
+			role == &"accessor"
+			and parts[1] != "access.gd"
+		)
 		or digest.length() != 64
 	):
 		return { "ok": false, "error": "invalid_artifact" }
@@ -157,3 +160,62 @@ func read_artifact(
 		"destination": receipt.get("destination", ""),
 		"sha256": digest,
 	}
+
+
+# --- 框架内部方法 ---
+
+## 按目录中的摘要读取不可变清单，供运行时和制作端固定同一份内容。
+## [br]
+## @api framework_internal
+## [br]
+## @param root: 发布根。
+## [br]
+## @param receipt: 批次与清单摘要。
+## [br]
+## @schema receipt: batch_id 和 sha256。
+## [br]
+## @return: 有效批次清单，失败返回空字典。
+## [br]
+## @schema return: format、batch_id、timestamp、input_digest、targets 及候选发布凭据。
+static func read_manifest_for_framework(root: String, receipt: Dictionary) -> Dictionary:
+	var id: String = GFVariantData.get_option_string(receipt, "batch_id")
+	var expected: String = GFVariantData.get_option_string(receipt, "sha256")
+	if (
+		id.length() != 32
+		or not id.is_valid_hex_number()
+		or expected.length() != 64
+	):
+		return {}
+	var path: String = root.path_join("batches").path_join(id).path_join("manifest.json")
+	var read: Dictionary = _read_manifest(path)
+	if not read.ok or read.content_sha256 != expected:
+		return {}
+	var manifest: Dictionary = read.data
+	var digest: String = GFVariantData.get_option_string(manifest, "input_digest")
+	if (
+		manifest.get("format") != "gf.config.release.v2"
+		or manifest.get("batch_id") != id
+		or digest.length() != 64
+		or not digest.is_valid_hex_number()
+		or not manifest.get("timestamp") is int
+		or not manifest.get("targets") is Dictionary
+	):
+		return {}
+	return manifest
+
+
+# --- 私有/辅助方法 ---
+
+## 读取已知格式的有界 JSON 元数据并同时获得原始字节摘要。
+## [br]
+## @api private
+static func _read_manifest(path: String) -> Dictionary:
+	return GFJsonDocumentReader.read_file(
+		path,
+		GFJsonDocumentReader.Root.OBJECT,
+		{
+			"exact_integers": true,
+			"reject_duplicate_members": true,
+			"include_content_sha256": true,
+		}
+	)

@@ -49,6 +49,13 @@ extends GFConfigValidationRule
 ## @since unreleased
 @export var variable_suffix: String = "}}"
 
+## 与显示端 escape_policy 相同的语法策略。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+@export var escape_policy: GFTextPlaceholders.EscapePolicy = GFTextPlaceholders.EscapePolicy.NONE
+
 
 # --- 公共方法 ---
 
@@ -60,7 +67,7 @@ extends GFConfigValidationRule
 ## [br]
 ## @return: 规则描述。
 ## [br]
-## @schema return: 基础规则字段以及 key_field、locales、contracts、variable_prefix、variable_suffix。
+## @schema return: 基础规则字段以及 key_field、locales、contracts、variable_prefix、variable_suffix、escape_policy。
 func describe() -> Dictionary:
 	var result: Dictionary = super.describe()
 	result.merge(
@@ -70,6 +77,7 @@ func describe() -> Dictionary:
 			"contracts": contracts.duplicate(true),
 			"variable_prefix": variable_prefix,
 			"variable_suffix": variable_suffix,
+			"escape_policy": escape_policy,
 		}
 	)
 	return result
@@ -176,7 +184,16 @@ func _validate_record(
 			},
 			true
 		)
-		if value == null or value == "":
+		if value != null and not value is String:
+			_add_issue(
+				report,
+				location,
+				"message_translation_invalid",
+				"译文必须为文本。"
+			)
+			continue
+		var message: String = value if value != null else ""
+		if message.is_empty():
 			if not absent_locales.has(locale):
 				_add_issue(
 					report,
@@ -186,15 +203,6 @@ func _validate_record(
 					% [key, locale]
 				)
 			continue
-		if not value is String:
-			_add_issue(
-				report,
-				location,
-				"message_translation_invalid",
-				"译文必须为文本。"
-			)
-			continue
-		var message: String = value
 		var seen: Dictionary = {}
 		var cursor: int = 0
 		while cursor < message.length():
@@ -202,7 +210,8 @@ func _validate_record(
 				message,
 				variable_prefix,
 				variable_suffix,
-				cursor
+				cursor,
+				escape_policy
 			)
 			if span.x < 0:
 				break

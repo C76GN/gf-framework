@@ -21,6 +21,9 @@
 | 方法 | [`build_table_from_text`](#member-gfconfigpipeline-methods-build_table_from_text) | `func build_table_from_text( source: GFConfigPipelineTableSource, text: String, options: Dictionary = {} ) -> Dictionary:` |
 | 方法 | [`build_database`](#member-gfconfigpipeline-methods-build_database) | `func build_database(sources: Array, options: Dictionary = {}) -> Dictionary:` |
 | 方法 | [`build_profile`](#member-gfconfigpipeline-methods-build_profile) | `func build_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:` |
+| 方法 | [`compile_release`](#member-gfconfigpipeline-methods-compile_release) | `func compile_release(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:` |
+| 方法 | [`preview_release`](#member-gfconfigpipeline-methods-preview_release) | `func preview_release(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:` |
+| 方法 | [`publish_release`](#member-gfconfigpipeline-methods-publish_release) | `func publish_release(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:` |
 | 方法 | [`export_profile`](#member-gfconfigpipeline-methods-export_profile) | `func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:` |
 | 方法 | [`make_database_export`](#member-gfconfigpipeline-methods-make_database_export) | `func make_database_export(database: GFConfigDatabaseResource, options: Dictionary = {}) -> Dictionary:` |
 | 方法 | [`save_database`](#member-gfconfigpipeline-methods-save_database) | `func save_database( database: GFConfigDatabaseResource, output_path: String, options: Dictionary = {} ) -> Dictionary:` |
@@ -183,6 +186,87 @@ func build_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -
 - `options`: Dictionary，可包含 build_options、database_id、version、metadata、validate_database、validate_schema、parse_options、rebuild_indexes、work_limits、max_validation_cells、max_source_file_bytes 和 max_xlsx_file_bytes；每次 Profile 构建只有一个整批共享的新预算会话，不接受 work_budget。局部无限值不取消总预算。独立构建不准入或复制 save_options、access_options；这些选项由 export_profile 在同一构建预算中准入。可另含 target:String/StringName，按Profile消费目标及默认目标解析，目标声明在构建开始时隔离捕获。
 - `return`: Dictionary，包含 success、database、ir、report、table_results、profile_id、output_path、error 和 budget_report；失败不交付部分数据库或 IR，table_results 仅保留诊断与来源收据。另含 consumer_target:String、author_ir:GFConfigPipelineIR、stable_id_plan:Dictionary（GFConfigPipelineCommitStage.prepare_stable_ids结果）；只报告待登记变化，不写登记簿。
 
+<a id="member-gfconfigpipeline-methods-compile_release"></a>
+
+### `compile_release`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func compile_release(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:
+```
+
+编译所有选定目标并保留不可变候选目录。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `profile` | 作者 Profile。 |
+| `options` | 本次操作和目标选择。 |
+
+返回：本次操作的结果与批次凭据。
+
+结构：
+
+- `options`: targets、target、strict、register_ids、expected_input_digest、expected_release_base、candidate_batch 及编译预算。
+- `return`: success、error、published、candidate_path、manifest_path、manifest、release_diff、failed_target（目标失败时）和 report。
+
+<a id="member-gfconfigpipeline-methods-preview_release"></a>
+
+### `preview_release`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func preview_release(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:
+```
+
+暂时生成真实格式的目标产物，比较上次发布后回收预览目录。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `profile` | 作者 Profile。 |
+| `options` | 本次操作和目标选择。 |
+
+返回：本次操作的结果与批次凭据。
+
+结构：
+
+- `options`: targets、target、strict、register_ids、expected_input_digest、expected_release_base、candidate_batch 及编译预算。
+- `return`: success、error、published、candidate_path、manifest_path、manifest、release_diff、failed_target（目标失败时）和 report。
+
+<a id="member-gfconfigpipeline-methods-publish_release"></a>
+
+### `publish_release`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func publish_release(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:
+```
+
+验证所有选定目标并显式切换发布目录。可以直接发布先前编译的候选批次。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `profile` | 作者 Profile。 |
+| `options` | 本次操作和目标选择。 |
+
+返回：本次操作的结果与批次凭据。
+
+结构：
+
+- `options`: targets、target、strict、register_ids、expected_input_digest、expected_release_base、candidate_batch 及编译预算。
+- `return`: success、error、published、candidate_path、manifest_path、manifest、release_diff、failed_target（目标失败时）和 report。
+
 <a id="member-gfconfigpipeline-methods-export_profile"></a>
 
 ### `export_profile`
@@ -194,7 +278,7 @@ func build_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -
 func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:
 ```
 
-从导表 Profile 构建并保存配置数据库资源。
+从 Profile 生成产物。批次 Profile 编译候选，dry_run 只预览，当前版本由 publish_release 显式切换。单目标直接导出写入声明路径。
 
 参数：
 

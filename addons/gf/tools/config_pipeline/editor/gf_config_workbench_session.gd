@@ -359,7 +359,14 @@ func run_operation(operation: String, options: Dictionary) -> Dictionary:
 	_recovery_result = GFVariantData.get_option_dictionary(runner_result, "export_result")
 	_input_digests = before_inputs
 	_stale = before_inputs != _capture_inputs()
-	var writing: bool = operation in ["export", "register-ids"] and not GFVariantData.get_option_bool(options, "dry_run")
+	if runner_result.has("release_action"):
+		_remember_reviewed_batch(_result, runner_result)
+		return _result
+	var writing: bool = operation in [
+		"export",
+		"publish",
+		"register-ids",
+	] and not GFVariantData.get_option_bool(options, "dry_run")
 	if GFVariantData.get_option_bool(_result, "success"):
 		if writing:
 			_preview_input_digest = ""
@@ -403,6 +410,7 @@ func make_arguments(operation: String, options: Dictionary) -> PackedStringArray
 		)
 	for option: String in [
 		"dry_run",
+		"register_ids",
 		"changed_only",
 		"write_manifest",
 		"strict",
@@ -412,16 +420,48 @@ func make_arguments(operation: String, options: Dictionary) -> PackedStringArray
 	for option: String in [
 		"target",
 		"targets",
+		"candidate_batch",
 		"baseline_profile",
 	]:
 		var value: String = GFVariantData.get_option_string(options, option)
 		if not value.is_empty():
 			arguments.append_array(["--" + option.replace("_", "-"), value])
 	if (
-		operation in ["export", "register-ids"]
+		operation in [
+			"export",
+			"publish",
+			"register-ids",
+		]
 		and not GFVariantData.get_option_bool(options, "dry_run")
 		and not _preview_input_digest.is_empty()
 	):
+		var previous_run: Dictionary = GFVariantData.get_option_dictionary(_result, "runner_result")
+		if (
+			operation in ["publish", "register-ids"]
+			and not options.has("candidate_batch")
+			and previous_run.get("release_action") == "compile"
+			and _preview_release_path == _profile_path
+		):
+			var candidate: Dictionary = GFVariantData.get_option_dictionary(previous_run, "manifest")
+			var requested_targets: String = GFVariantData.get_option_string(
+				options,
+				"targets",
+				GFVariantData.get_option_string(options, "target")
+			)
+			var selected: PackedStringArray = requested_targets.split(",", false)
+			for index: int in selected.size():
+				selected[index] = selected[index].strip_edges()
+			selected.sort()
+			var compiled: PackedStringArray = PackedStringArray(GFVariantData.get_option_dictionary(candidate, "targets").keys())
+			compiled.sort()
+			if (
+				(
+					selected.is_empty()
+					and GFVariantData.get_option_bool(candidate, "full_selection")
+				)
+				or selected == compiled
+			):
+				arguments.append_array(["--candidate-batch", GFVariantData.get_option_string(candidate, "batch_id")])
 		arguments.append_array(["--expected-input-digest", _preview_input_digest])
 		if not _preview_release_base.is_empty() and _preview_release_path == _profile_path:
 			arguments.append_array(["--expected-release-base", _preview_release_base])
@@ -568,10 +608,7 @@ func adopt_release_result(result: Dictionary, captured_inputs: Dictionary) -> vo
 	_recovery_result = GFVariantData.get_option_dictionary(runner, "export_result")
 	_background_inputs = true
 	_input_digests = captured_inputs
-	var manifest: Dictionary = GFVariantData.get_option_dictionary(runner, "manifest")
-	_preview_input_digest = str(manifest.get("input_digest", "")) if result.get("success", false) and result.get("dry_run", false) else ""
-	_preview_release_base = str(manifest.get("baseline_sha256", "")) if not _preview_input_digest.is_empty() else ""
-	_preview_release_path = _profile_path
+	_remember_reviewed_batch(result, runner)
 	_stale = _dirty or captured_inputs != _capture_inputs(true)
 
 
@@ -587,6 +624,22 @@ func capture_release_inputs() -> Dictionary:
 
 
 # --- 私有/辅助方法 ---
+
+## 捕获编译或预览时见到的输入及发布基线，用于下次显式发布。
+## [br]
+## @api private
+func _remember_reviewed_batch(result: Dictionary, runner: Dictionary) -> void:
+	var manifest: Dictionary = GFVariantData.get_option_dictionary(runner, "manifest")
+	var reviewed: bool = GFVariantData.get_option_bool(result, "success") and str(
+		runner.get(
+			"release_action",
+			runner.get("operation", "")
+		)
+	) in ["compile", "preview"]
+	_preview_input_digest = GFVariantData.get_option_string(manifest, "input_digest") if reviewed else ""
+	_preview_release_base = str(manifest.get("baseline_sha256", "")) if not _preview_input_digest.is_empty() else ""
+	_preview_release_path = _profile_path
+
 
 ## 仅确认仍属于当前草稿的写入；编辑版本或磁盘内容已改变时保留脏状态，避免恢复旧事务覆盖新草稿状态。
 ## [br]

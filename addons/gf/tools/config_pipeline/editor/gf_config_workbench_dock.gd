@@ -673,7 +673,7 @@ func _build_ui() -> void:
 	var actions: HFlowContainer = HFlowContainer.new()
 	add_child(actions)
 	var release_preview: Callable = func() -> void:
-		_request_run("export", true)
+		_request_run("preview", true)
 	var compare: Callable = func() -> void:
 		_request_run("diff", false)
 	_run_buttons.append(
@@ -736,6 +736,24 @@ func _build_ui() -> void:
 			GFEditorText.text("config_pipeline.export"),
 			func() -> void:
 				_request_run("export", false),
+		)
+	)
+	_run_buttons.append(
+		_button(
+			actions,
+			"Compile",
+			GFEditorText.text("config_pipeline.compile_artifacts"),
+			func() -> void:
+				_request_run("compile", false),
+		)
+	)
+	_run_buttons.append(
+		_button(
+			actions,
+			"Publish",
+			GFEditorText.text("config_pipeline.publish_batch"),
+			func() -> void:
+				_request_run("publish", false),
 		)
 	)
 	var _button_copycli: Button = _button(
@@ -1534,15 +1552,37 @@ func _request_run(operation: String, dry_run: bool) -> void:
 	if operation in ["inspect", "diff"] and requires_save:
 		_report.text = GFEditorText.text("config_pipeline.the_effective_structure_is_read_from_the_saved")
 		return
-	_last_operation = operation
+	var profile: GFConfigPipelineProfile = _session.get_profile()
+	var batch_profile: bool = _uses_batch_profile(profile)
 	_last_options = { "dry_run": dry_run }
+	if operation == "register-ids" and batch_profile:
+		operation = "publish"
+		_last_options["register_ids"] = true
+	_last_operation = operation
 	var selected_target: Variant = _consumer_select.get_item_metadata(_consumer_select.selected) if _consumer_select.selected >= 0 else ""
-	if selected_target is String:
+	var batch_operation: bool = (
+		operation in [
+			"compile",
+			"preview",
+			"publish",
+		]
+		or (
+			batch_profile
+			and operation == "export"
+		)
+	)
+	if selected_target is String and not batch_operation:
 		var target_id: String = selected_target
 		if not target_id.is_empty():
 			_last_options["target"] = target_id
 	_last_options["baseline_profile"] = _baseline_profile.text.strip_edges()
-	if operation in ["export", "register-ids"] and not _batch_targets.text.strip_edges().is_empty():
+	if operation in [
+		"compile",
+		"preview",
+		"publish",
+		"export",
+		"register-ids",
+	] and not _batch_targets.text.strip_edges().is_empty():
 		_last_options["targets"] = _batch_targets.text.strip_edges()
 	for option: String in _checks:
 		var checkbox: CheckBox = _checks[option]
@@ -1564,10 +1604,19 @@ func _run_saved() -> void:
 	var background: bool = (
 		profile != null
 		and (
-			profile.consumer_targets.size() > 1
-			or not profile.release_root.is_empty()
+			_last_operation in [
+				"compile",
+				"preview",
+				"publish",
+			]
+			or (
+				(_last_operation in ["export", "register-ids"])
+				and (
+					profile.consumer_targets.size() > 1
+					or not profile.release_root.is_empty()
+				)
+			)
 		)
-		and _last_operation in ["export", "register-ids"]
 	)
 	_last_options["background"] = background
 	var admission: Dictionary = _session.get_admission_report(background)
@@ -1694,10 +1743,33 @@ func _show_result(result: Dictionary) -> void:
 	var report: Dictionary = GFVariantData.get_option_dictionary(runner, "report")
 	_release_changes.clear()
 	var diff: Dictionary = GFVariantData.get_option_dictionary(runner, "release_diff")
+	var summaries: Dictionary = GFVariantData.get_option_dictionary(diff, "targets")
+	for target: String in summaries:
+		var summary: Dictionary = summaries[target]
+		var label: String
+		match summary.get("status"):
+			"no_baseline":
+				label = GFEditorText.text("config_pipeline.release_no_baseline") % target
+			"unavailable":
+				label = (
+					GFEditorText.text("config_pipeline.release_unavailable")
+					% [target, summary.get("reason", "")]
+				)
+			_:
+				label = (
+					GFEditorText.text("config_pipeline.release_target_changes")
+					% [target, summary.get("change_count", 0)]
+				)
+		if summary.get("status") == "changed" and summary.get("precision") == "artifact":
+			label += GFEditorText.text("config_pipeline.release_artifact_precision")
+		var _summary_item: int = _release_changes.add_item(label)
+	if GFVariantData.get_option_bool(diff, "truncated"):
+		var _limit_item: int = _release_changes.add_item(GFEditorText.text("config_pipeline.release_detail_limit") % GFVariantData.get_option_array(diff, "changes").size())
 	for change: Dictionary in GFVariantData.get_option_array(diff, "changes"):
 		var label: String = (
-			"%s  %s  %s  %s"
+			"%s  %s  %s  %s  %s"
 			% [
+				change.get("target", ""),
 				change.get("kind", ""),
 				change.get("table", ""),
 				change.get("id", ""),
@@ -2033,10 +2105,18 @@ func _refresh_status() -> void:
 		"InspectSchema": GFEditorText.text("config_pipeline.view_effective_structure"),
 		"DryRun": GFEditorText.text("config_pipeline.preview_export"),
 		"Export": GFEditorText.text("config_pipeline.export"),
+		"Compile": GFEditorText.text("config_pipeline.compile_artifacts"),
+		"Publish": GFEditorText.text("config_pipeline.publish_batch"),
+		"ReleaseDiff": GFEditorText.text("config_pipeline.release_diff"),
 		"Diff": GFEditorText.text("config_pipeline.compare_authoring_changes"),
 		"RegisterIDs": GFEditorText.text("config_pipeline.register_ids_and_export"),
 	}
+	var batch_profile: bool = _uses_batch_profile(_session.get_profile())
+	if batch_profile:
+		labels["RegisterIDs"] = GFEditorText.text("config_pipeline.register_ids_and_publish")
 	for button: Button in _run_buttons:
+		if button.name in [&"Export", &"DryRun"]:
+			button.visible = not batch_profile
 		var action_label: String = GFVariantData.get_option_string(labels, button.name)
 		button.text = GFEditorText.text("config_pipeline.save_and_run") % action_label if dirty and button.name not in [&"InspectSchema", &"Diff"] else action_label
 		button.disabled = (
@@ -2046,6 +2126,19 @@ func _refresh_status() -> void:
 			or _task != null
 			or recovering
 		)
+
+
+## 按声明判断工作台采用批次或直接导出的入口。
+## [br]
+## @api private
+func _uses_batch_profile(profile: GFConfigPipelineProfile) -> bool:
+	return (
+		profile != null
+		and (
+			not profile.release_root.is_empty()
+			or profile.consumer_targets.size() > 1
+		)
+	)
 
 
 ## 先解除子控件的页面树归属再排队释放，使已捕获资源的旧回调立即失去写入资格。

@@ -17,6 +17,18 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 有限浮点规范化时保留的十进制有效数字上限。
+## [br]
+## @api private
+## [br]
+const _MAX_FLOAT_SIGNIFICANT_DIGITS: int = 768
+
+## 规范化指数为 308 时用于边界比较的十进制前缀。
+## [br]
+## @api private
+## [br]
+const _MAX_FLOAT_DECIMAL_PREFIX: String = "17976931348623157"
+
 ## 对话文本格式标识。
 ## [br]
 ## @api public
@@ -299,6 +311,118 @@ func build_runner_source(
 
 # --- 私有/辅助方法 ---
 
+## 将已通过词法检查的数字归一为有界科学计数文本，截断有效位时保留非零尾部标记；拒绝超出支持指数范围、非有限或非零变零的结果。
+## [br]
+## @api private
+func _convert_finite_float_token(token: String) -> Dictionary:
+	var negative: bool = token.begins_with("-")
+	var unsigned_token: String = token.substr(1) if token.begins_with("-") else token
+	var exponent_index: int = unsigned_token.find("e")
+	if exponent_index < 0:
+		exponent_index = unsigned_token.find("E")
+	var mantissa: String = unsigned_token
+	var explicit_exponent: int = 0
+	if exponent_index >= 0:
+		mantissa = unsigned_token.substr(0, exponent_index)
+		var exponent_text: String = unsigned_token.substr(exponent_index + 1)
+		var exponent_negative: bool = exponent_text.begins_with("-")
+		if exponent_text.begins_with("+") or exponent_negative:
+			exponent_text = exponent_text.substr(1)
+		explicit_exponent = _read_saturating_decimal_exponent(
+			exponent_text,
+			exponent_negative,
+			token.length() + 1024
+		)
+	var decimal_index: int = mantissa.find(".")
+	var digits_before_decimal: int = mantissa.length() if decimal_index < 0 else decimal_index
+	var digits: String = mantissa.replace(".", "")
+	var first_nonzero: int = _find_first_nonzero_digit(digits)
+	if first_nonzero < 0:
+		return { "ok": true, "value": -0.0 if negative else 0.0, }
+	var normalized_exponent: int = digits_before_decimal - first_nonzero - 1 + explicit_exponent
+	if normalized_exponent > 308 or normalized_exponent < -307:
+		return { "ok": false }
+	var significant_digits: String = digits.substr(first_nonzero)
+	if normalized_exponent == 308:
+		var comparable_prefix: String = significant_digits.substr(
+			0,
+			mini(
+				significant_digits.length(),
+				_MAX_FLOAT_DECIMAL_PREFIX.length()
+			)
+		)
+		while comparable_prefix.length() < _MAX_FLOAT_DECIMAL_PREFIX.length():
+			comparable_prefix += "0"
+		if comparable_prefix.casecmp_to(_MAX_FLOAT_DECIMAL_PREFIX) > 0:
+			return { "ok": false }
+	var canonical_digits: String = significant_digits.substr(
+		0,
+		mini(
+			significant_digits.length(),
+			_MAX_FLOAT_SIGNIFICANT_DIGITS
+		)
+	)
+	if (significant_digits.length() > _MAX_FLOAT_SIGNIFICANT_DIGITS and _contains_nonzero_digit(significant_digits, _MAX_FLOAT_SIGNIFICANT_DIGITS)):
+		canonical_digits += "1"
+	var canonical_token: String = "-" if negative else ""
+	canonical_token += canonical_digits.left(1)
+	canonical_token += "."
+	canonical_token += canonical_digits.substr(1) if canonical_digits.length() > 1 else "0"
+	canonical_token += "e%d" % normalized_exponent
+	var number: float = canonical_token.to_float()
+	if (
+		is_nan(number)
+		or is_inf(number)
+		or number == 0.0
+	):
+		return { "ok": false }
+	return { "ok": true, "value": number, }
+
+
+## 累加十进制指数，并在绝对值超过 saturation 后停止累加并返回带符号结果。
+## [br]
+## @api private
+## [br]
+func _read_saturating_decimal_exponent(
+	digits: String,
+	negative: bool,
+	saturation: int
+) -> int:
+	var value: int = 0
+	for index: int in range(digits.length()):
+		var digit: int = digits.unicode_at(index) - 48
+		value = value * 10 + digit
+		if value > saturation:
+			value = saturation + 1
+			break
+	return -value if negative else value
+
+
+## 返回十进制字符串中首个非零数字的索引；全为零时返回 -1。
+## [br]
+## @api private
+## [br]
+func _find_first_nonzero_digit(digits: String) -> int:
+	for index: int in range(digits.length()):
+		if digits.unicode_at(index) != 48:
+			return index
+	return -1
+
+
+## 检查从 start_index 开始的十进制字符串后缀是否含非零数字。
+## [br]
+## @api private
+## [br]
+func _contains_nonzero_digit(digits: String, start_index: int) -> bool:
+	for index: int in range(
+		start_index,
+		digits.length()
+	):
+		if digits.unicode_at(index) != 48:
+			return true
+	return false
+
+
 ## 验证内置 Runner 同样使用的默认完整身份边界；仅报告计数与路径，不复制身份内容进诊断。
 ## [br]
 ## @api private
@@ -380,7 +504,11 @@ func _compile_text(
 
 	var content_hash: String = text.sha256_text()
 	var source_parser: _JSON_SOURCE_PARSER_SCRIPT = _JSON_SOURCE_PARSER_SCRIPT.new()
-	var parse_result: Dictionary = source_parser.parse_text(text, limits)
+	var parse_result: Dictionary = source_parser.parse_text(
+		text,
+		limits,
+		_convert_finite_float_token
+	)
 	var provenance: Dictionary = _make_provenance(parse_result, limits)
 	if not GFVariantData.get_option_bool(parse_result, "ok"):
 		_add_error_at_explicit_span(

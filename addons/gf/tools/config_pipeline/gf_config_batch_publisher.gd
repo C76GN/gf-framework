@@ -16,7 +16,7 @@ const _JSON_OPTIONS: Dictionary = {
 	"max_nodes": 4194304,
 }
 
-## 按作者记录身份计算两次发布之间的差异。
+## 比较各目标实际生成的数据库和访问器。
 ## [br]
 ## @api private
 const _DIFF = preload("gf_config_release_diff.gd")
@@ -39,30 +39,51 @@ var _owns_stage: bool = false
 ## @api private
 var _current: String = ""
 
-## 预览时只计算发布结果。
+## 本次操作为 compile、preview 或 publish。
 ## [br]
 ## @api private
-var _dry: bool = false
+var _action: StringName = &"compile"
+
+## 仅在操作系统成功切换目录后置为真。
+## [br]
+## @api private
+var _published: bool = false
 
 ## 记录共同身份、目标及逐项凭据的批次清单。
 ## [br]
 ## @api private
 var _manifest: Dictionary = {}
 
+## 本调用编译或读取的候选清单的精确摘要，供提交程序核对。
+## [br]
+## @api private
+var _candidate_digest: String = ""
+
 ## 累计作者和消费方投影的验证结果。
 ## [br]
 ## @api private
 var _report: Dictionary = {}
 
-## 作者库可精确序列化的快照。
+## 本次运行开始时固定的发布目录，提供所有目标的上次发布和共享身份历史。
 ## [br]
 ## @api private
-var _snapshot: Dictionary = {}
+var _catalog: Dictionary = {}
 
-## 与上一次成功批次比较的变更报告。
+## 已按摘要核验的历史批次，避免同一批次被重复读取。
 ## [br]
 ## @api private
-var _diff: Dictionary = {}
+var _previous_manifests: Dictionary = {}
+
+## 按消费方汇总真实产物差异；基线不完整时总数为空。
+## [br]
+## @api private
+var _diff: Dictionary = {
+	"targets": {},
+	"changes": [],
+	"change_count": null,
+	"known_change_count": 0,
+	"truncated": false,
+}
 
 ## 本次执行所用 Profile 的逻辑标识。
 ## [br]
@@ -99,6 +120,8 @@ var _job: String = ""
 ## [br]
 ## @param accessor: 生成该消费方的类型化访问器。
 ## [br]
+## @param resolve_format: 使用流水线写出器同一套格式选择规则。
+## [br]
 ## @return: 发布结果及其版本凭据。
 ## [br]
 ## @schema return: success、error、report、manifest、manifest_path、release_diff 和写入状态。
@@ -110,33 +133,34 @@ func publish(
 	target_stage: GFConfigPipelineTargetStage,
 	commit_stage: GFConfigPipelineCommitStage,
 	writer: Callable,
-	accessor: Callable
+	accessor: Callable,
+	resolve_format: Callable
 ) -> Dictionary:
 	if not OS.has_feature("editor"):
 		return _failure("authoring_host_required")
 	_id = profile.profile_id
-	_dry = GFVariantData.get_option_bool(options, "dry_run")
+	_action = &"preview" if GFVariantData.get_option_bool(options, "dry_run") else GFVariantData.get_option_string_name(
+		options,
+		"release_action",
+		&"compile"
+	)
+	if _action not in [
+		&"compile",
+		&"preview",
+		&"publish",
+	]:
+		return _failure("invalid_release_action")
 	_job = GFVariantData.get_option_string(options, "job_directory")
-	var root: String = profile.release_root.trim_suffix("/")
-	if root.is_empty():
-		root = "user://gf-config/releases/" + (profile.resource_path + "|" + String(_id)).sha256_text().left(24)
-	if (
-		not (
-			root.begins_with("user://")
-			or root.begins_with("res://.godot/")
-		)
-		or ".." in root.split("/")
-		or root.contains("\\")
-		or root == "user:/"
-	):
-		return _failure("invalid_release_root")
 	var chosen: PackedStringArray = PackedStringArray()
-	if options.has("targets"):
+	if options.has("targets") or not GFVariantData.get_option_string(options, "target").is_empty():
 		var declared: Dictionary = {}
 		for target: GFConfigPipelineConsumerTarget in profile.consumer_targets:
 			if target != null:
 				declared[String(target.target_id)] = true
-		var selected: Variant = options.targets
+		var selected: Variant = options.get(
+			"targets",
+			[options.get("target")]
+		)
 		var names: Array
 		if selected is String:
 			var csv: String = selected
@@ -156,18 +180,10 @@ func publish(
 				return _failure("invalid_release_targets")
 			var _chosen_appended: bool = chosen.append(id)
 		chosen.sort()
-		if chosen.size() < declared.size():
-			root = root.path_join("g-" + JSON.stringify(Array(chosen)).sha256_text().left(20))
-	_current = root.path_join("current.json")
-	var baseline: Dictionary = {}
-	var previous: String = "missing"
-	if FileAccess.file_exists(_current):
-		var opened: Dictionary = _read(_current)
-		var manifest: Dictionary = GFVariantData.get_option_dictionary(opened, "data")
-		if not opened.ok or manifest.get("format") != "gf.config.release.v1":
-			return _failure("invalid_release_manifest")
-		baseline = manifest
-		previous = opened.content_sha256
+	var state: Dictionary = _open_catalog(profile)
+	if not state.success:
+		return _failure(state.error)
+	var previous: String = state.digest
 	if options.get("expected_release_base", previous) != previous:
 		return _failure("stale_release_baseline")
 	var author: GFConfigPipelineProfile = profile.duplicate_profile()
@@ -181,10 +197,22 @@ func publish(
 	var inputs: Dictionary = helper.capture_inputs(profile, options)
 	if not inputs.success or options.get("expected_input_digest", inputs.digest) != inputs.digest:
 		return _failure("stale_authoring_inputs")
+	var existing: String = GFVariantData.get_option_string(options, "candidate_batch")
+	if not existing.is_empty():
+		return _use_candidate(
+			profile,
+			options,
+			existing,
+			previous,
+			GFVariantData.get_option_string(inputs, "digest"),
+			chosen
+		)
 	var batch: String = Crypto.new().generate_random_bytes(16).hex_encode()
-	_stage = root.path_join("batches").path_join(batch)
+	_stage = _candidate_directory(batch)
 	_manifest = {
-		"format": "gf.config.release.v1",
+		"format": "gf.config.release.v2",
+		"full_selection": chosen.is_empty() or chosen.size() == profile.consumer_targets.size(),
+		"registry_domain": profile.stable_id_registry_path.simplify_path().sha256_text(),
 		"batch_id": batch,
 		"input_digest": inputs.digest,
 		"baseline_sha256": previous,
@@ -215,22 +243,17 @@ func publish(
 	if _strict_blocked(options):
 		return _failure("strict_warning")
 	var author_ir: GFConfigPipelineIR = built.get("author_ir")
-	var registry_receipt: Dictionary = baseline.get("registry", {})
-	if not registry_receipt.is_empty() and not author.stable_id_registry_path.is_empty():
-		var pinned: String = _pinned_file(
-			root,
-			baseline,
-			registry_receipt
-		)
-		if pinned.is_empty():
-			return _failure("invalid_registry_receipt")
-		author.stable_id_registry_path = pinned
-	var plan: Dictionary = commit_stage.prepare_stable_ids(author, author_ir)
+	var plan: Dictionary = _prepare_stable_ids(
+		author,
+		author_ir,
+		commit_stage
+	)
 	if not plan.success:
 		return _failure(plan.get("error", "stable_id_error"))
+	_manifest["registration_pending"] = not GFVariantData.get_option_array(plan, "changes").is_empty()
 	if (
-		not GFVariantData.get_option_array(plan, "changes").is_empty()
-		and not _dry
+		_action == &"publish"
+		and _manifest.registration_pending
 		and not GFVariantData.get_option_bool(options, "register_ids")
 	):
 		return _failure("stable_id_registration_required")
@@ -243,10 +266,9 @@ func publish(
 		targets = targets.filter(is_selected)
 	if targets.is_empty():
 		targets.append(null)
-	if not _dry:
-		if DirAccess.make_dir_recursive_absolute(root.path_join("batches")) != OK or DirAccess.make_dir_absolute(_stage) != OK:
-			return _failure("release_directory_unavailable")
-		_owns_stage = true
+	if DirAccess.make_dir_recursive_absolute(_stage.get_base_dir()) != OK or DirAccess.make_dir_absolute(_stage) != OK:
+		return _failure("release_directory_unavailable")
+	_owns_stage = true
 	for i: int in targets.size():
 		var target: GFConfigPipelineConsumerTarget = targets[i]
 		var id: String = String(target.target_id) if target != null else "default"
@@ -263,7 +285,7 @@ func publish(
 			selected["target"] = id
 		var resolved: Dictionary = author.resolve_consumer(selected)
 		if not resolved.success:
-			return _failure("invalid_consumer_target")
+			return _failure("invalid_consumer_target", id)
 		var projected: Dictionary = built
 		if target != null:
 			var projection_options: Dictionary = effective.duplicate()
@@ -276,7 +298,10 @@ func publish(
 			)
 			GFConfigValidationReport.new().finalize_report(_report)
 			if not projected.success or _strict_blocked(options):
-				return _failure("strict_warning" if projected.success else projected.get("error", "target_validation_failed"))
+				return _failure(
+					"strict_warning" if projected.success else projected.get("error", "target_validation_failed"),
+					id
+				)
 		var database: GFConfigDatabaseResource = projected.database
 		var written: Dictionary = _write_target(
 			author,
@@ -284,41 +309,21 @@ func publish(
 			GFVariantData.get_option_dictionary(resolved, "options"),
 			database,
 			writer,
-			accessor
+			accessor,
+			resolve_format
 		)
 		if not written.success:
-			return _failure(written.get("error", "target_write_failed"))
+			return _failure(
+				written.get("error", "target_write_failed"),
+				id
+			)
 		_manifest.targets[id] = written.artifacts
-	var author_database: GFConfigDatabaseResource = built.database
-	var snapshot: Dictionary = target_stage.make_database_export(author_database)
-	if not snapshot.success:
-		return _failure(snapshot.error)
-	_snapshot = snapshot.data
-	var old_snapshot: Dictionary = {}
-	if not baseline.is_empty():
-		var old_path: String = _pinned_file(
-			root,
-			baseline,
-			GFVariantData.get_option_dictionary(baseline, "author")
-		)
-		if old_path.is_empty():
-			return _failure("invalid_author_snapshot")
-		var opened: Dictionary = _read(old_path)
-		if not opened.ok:
-			return _failure("invalid_author_snapshot")
-		old_snapshot = opened.data
-	_diff = _DIFF.compare(
-		old_snapshot,
-		_snapshot,
-		GFConfigWorkBudget.from_options(effective)
-	)
-	if not _diff.success:
-		return _failure("release_diff_budget")
-	if not _dry:
-		var registry: GFConfigStableIDRegistry = plan.candidate
-		var staging_error: String = _write_manifest(registry)
-		if not staging_error.is_empty():
-			return _failure(staging_error)
+	_manifest["warning_count"] = GFVariantData.get_option_int(_report, "warning_count")
+	_compare_targets(GFConfigWorkBudget.from_options(effective))
+	var registry: GFConfigStableIDRegistry = plan.get("candidate")
+	var staging_error: String = _write_manifest(registry)
+	if not staging_error.is_empty():
+		return _failure(staging_error)
 	var validation: Dictionary = helper.make_source_receipt_validation_report(
 		profile,
 		built,
@@ -334,14 +339,207 @@ func publish(
 		return _failure("stale_authoring_inputs")
 	if _cancelled():
 		return _failure("cancelled")
-	if _dry:
+	if _action == &"preview":
+		_cleanup_candidate()
 		return _result(true, "")
+	if _action == &"compile":
+		_owns_stage = false
+		return _result(true, "")
+	return _commit(previous)
+
+
+## 为只读构建固定与任意目标发布相同的身份登记历史。
+## [br]
+## @api framework_internal
+## [br]
+## @param profile: 声明发布根与登记域的 Profile。
+## [br]
+## @param author_ir: 完整作者记录。
+## [br]
+## @param stage: 验证稳定 ID 的构建阶段。
+## [br]
+## @return: 登记计划或读取失败。
+## [br]
+## @schema return: success、changes、candidate、error，具体字段同 prepare_stable_ids。
+func inspect_stable_ids(
+	profile: GFConfigPipelineProfile,
+	author_ir: GFConfigPipelineIR,
+	stage: GFConfigPipelineCommitStage
+) -> Dictionary:
+	var state: Dictionary = _open_catalog(profile)
+	if not state.success:
+		return state
+	return _prepare_stable_ids(
+		profile,
+		author_ir,
+		stage
+	)
+
+
+# --- 私有/辅助方法 ---
+
+## 在一个操作中固定一次发布目录，同时取得各目标和登记簿的历史。
+## [br]
+## @api private
+func _open_catalog(profile: GFConfigPipelineProfile) -> Dictionary:
+	var root: String = profile.release_root.trim_suffix("/")
+	if root.is_empty():
+		root = "user://gf-config/releases/" + (profile.resource_path + "|" + String(profile.profile_id)).sha256_text().left(24)
+	if (
+		not (
+			root.begins_with("user://")
+			or root.begins_with("res://.godot/")
+		)
+		or ".." in root.split("/")
+		or root.contains("\\")
+		or root == "user:/"
+	):
+		return { "success": false, "error": "invalid_release_root" }
+	_current = root.path_join("current.json")
+	var previous: String = "missing"
+	if FileAccess.file_exists(_current):
+		var opened: Dictionary = _read(_current)
+		_catalog = GFVariantData.get_option_dictionary(opened, "data")
+		if (
+			not opened.ok
+			or not is_same(
+				_catalog.get("format"),
+				"gf.config.catalog.v2"
+			)
+			or not _catalog.get("groups") is Dictionary
+			or not _catalog.get("latest") is Dictionary
+			or not _catalog.get("registries") is Dictionary
+			or not _catalog.get("default_group") is String
+		):
+			return { "success": false, "error": "invalid_release_catalog" }
+		previous = opened.content_sha256
+	return { "success": true, "digest": previous }
+
+
+## 从已固定的目录选择同一身份域最新登记簿，首次发布使用作者声明的源。
+## [br]
+## @api private
+func _prepare_stable_ids(
+	profile: GFConfigPipelineProfile,
+	author_ir: GFConfigPipelineIR,
+	stage: GFConfigPipelineCommitStage
+) -> Dictionary:
+	var registries: Dictionary = GFVariantData.get_option_dictionary(_catalog, "registries")
+	var domain: String = profile.stable_id_registry_path.simplify_path().sha256_text()
+	var pinned: String = ""
+	if not profile.stable_id_registry_path.is_empty() and registries.has(domain):
+		pinned = _registry_path(
+			_current.get_base_dir(),
+			GFVariantData.get_option_dictionary(registries, domain)
+		)
+		if pinned.is_empty():
+			return { "success": false, "error": "invalid_registry_receipt" }
+	return stage.prepare_stable_ids(
+		profile,
+		author_ir,
+		pinned
+	)
+
+
+## 取得候选目录，预览放入独立临时根。
+## [br]
+## @api private
+func _candidate_directory(batch: String) -> String:
+	if _action == &"preview":
+		return "user://gf-config/previews".path_join(batch)
+	return _current.get_base_dir().path_join("batches").path_join(batch)
+
+
+## 在相同的输入凭据、发布基线与目标范围下使用已编译候选，复用其不可变字节。
+## [br]
+## @api private
+func _use_candidate(
+	profile: GFConfigPipelineProfile,
+	options: Dictionary,
+	id: String,
+	previous: String,
+	input_digest: String,
+	chosen: PackedStringArray
+) -> Dictionary:
+	if (
+		_action == &"compile"
+		or id.length() != 32
+		or not id.is_valid_hex_number()
+	):
+		return _failure("invalid_candidate_batch")
+	_stage = _current.get_base_dir().path_join("batches").path_join(id)
+	var path: String = _stage.path_join("manifest.json")
+	if not FileAccess.file_exists(path):
+		return _failure("invalid_candidate_batch")
+	var read: Dictionary = _read(path)
+	_manifest = GFVariantData.get_option_dictionary(read, "data")
+	if (
+		not read.ok
+		or _manifest.get("format") != "gf.config.release.v2"
+		or _manifest.get("batch_id") != id
+		or _manifest.get("profile_id") != String(profile.profile_id)
+	):
+		return _failure("invalid_candidate_batch")
+	if (
+		not _manifest.get("warning_count") is int
+		or not _manifest.get("registration_pending") is bool
+		or not _manifest.get("full_selection") is bool
+	):
+		return _failure("invalid_candidate_batch")
+	if _manifest.get("registry_domain") != profile.stable_id_registry_path.simplify_path().sha256_text() or GFVariantData.get_option_dictionary(_manifest, "targets").is_empty():
+		return _failure("invalid_candidate_batch")
+	_candidate_digest = read.content_sha256
+	if _manifest.get("input_digest") != input_digest or _manifest.get("baseline_sha256") != previous:
+		return _failure("stale_candidate")
+	var names: PackedStringArray = PackedStringArray(GFVariantData.get_option_dictionary(_manifest, "targets").keys())
+	names.sort()
+	if not chosen.is_empty() and chosen != names:
+		return _failure("candidate_targets_mismatch")
+	for name: String in names:
+		if not _DIFF.verify_target_files(
+			_stage,
+			name,
+			GFVariantData.get_option_dictionary(
+				GFVariantData.get_option_dictionary(_manifest, "targets"),
+				name
+			)
+		):
+			return _failure("invalid_candidate_artifact", name)
+	_report = {
+		"warning_count": _manifest.warning_count,
+		"error_count": 0,
+		"issues": [],
+	}
+	if _strict_blocked(options):
+		return _failure("strict_warning")
+	if (
+		_action == &"publish"
+		and _manifest.registration_pending
+		and not GFVariantData.get_option_bool(options, "register_ids")
+	):
+		return _failure("stable_id_registration_required")
+	_compare_targets(GFConfigWorkBudget.from_options(profile.make_build_options(options)))
+	var fresh: Dictionary = GFConfigPipelineArtifactManifest.new().capture_inputs(profile, options)
+	if not fresh.success or fresh.digest != input_digest:
+		return _failure("stale_authoring_inputs")
+	if _cancelled():
+		return _failure("cancelled")
+	return _commit(previous) if _action == &"publish" else _result(true, "")
+
+
+## 将各目标和登记簿在同一个目录指针下提交，提交前再次核对所有产物摘要。
+## [br]
+## @api private
+func _commit(previous: String) -> Dictionary:
+	var target_count: int = GFVariantData.get_option_dictionary(_manifest, "targets").size()
 	_progress(
 		"publish",
 		"",
-		targets.size(),
-		targets.size()
+		target_count,
+		target_count
 	)
+	var root: String = _current.get_base_dir()
+	var batch: String = _manifest.batch_id
 	var output: Array = []
 	var cancel_path: String = "" if _job.is_empty() else ProjectSettings.globalize_path(_job.path_join("cancel"))
 	var python: String = OS.get_environment("GF_PYTHON")
@@ -357,28 +555,21 @@ func publish(
 			batch,
 			previous,
 			cancel_path,
+			_candidate_digest,
 		],
 		output,
 		true
 	)
 	if exit_code != 0:
 		return _failure("release_commit_failed: " + str(output))
+	_published = true
 	return _result(true, "")
 
-
-# --- 私有/辅助方法 ---
 
 ## 在最后一次复核输入前写完全部候选文件。
 ## [br]
 ## @api private
 func _write_manifest(candidate: GFConfigStableIDRegistry) -> String:
-	var author_file: String = _stage.path_join("author.json")
-	if not _write_json(author_file, _snapshot):
-		return "author_snapshot_write_failed"
-	var author_receipt: Dictionary = _receipt("author.json")
-	if author_receipt.sha256 == "":
-		return "author_digest_unavailable"
-	_manifest["author"] = author_receipt
 	if candidate != null:
 		if not _write_json(
 			_stage.path_join("registry.json"),
@@ -394,7 +585,8 @@ func _write_manifest(candidate: GFConfigStableIDRegistry) -> String:
 		_manifest
 	):
 		return "manifest_write_failed"
-	return ""
+	_candidate_digest = FileAccess.get_sha256(_stage.path_join("manifest.json"))
+	return "manifest_digest_unavailable" if _candidate_digest.is_empty() else ""
 
 
 ## 生成一个消费方的数据库与可选访问器，并记录独立摘要。
@@ -406,19 +598,32 @@ func _write_target(
 	opts: Dictionary,
 	database: GFConfigDatabaseResource,
 	writer: Callable,
-	accessor: Callable
+	accessor: Callable,
+	resolve_format: Callable
 ) -> Dictionary:
 	var destination: String = profile.resolve_output_path(opts)
 	var folder: String = "t-" + id.sha256_text().left(16)
-	var file_name: String = folder + "/database." + destination.get_extension().to_lower()
-	if not _dry and DirAccess.make_dir_absolute(_stage.path_join(folder)) != OK:
-		return { "success": false, "error": "target_directory_unavailable" }
 	var flags: Dictionary = profile.make_save_options(opts)
+	var format: StringName = resolve_format.call(destination, flags)
+	var extension: String = destination.get_extension().to_lower()
+	if format == &"json":
+		extension = "json"
+	elif format == &"resource" and extension not in ["res", "tres"]:
+		if GFVariantData.get_option_string_name(
+			flags,
+			"output_format",
+			&"auto"
+		) != &"resource":
+			return { "success": false, "error": "invalid_resource_destination" }
+		extension = "tres"
+	if DirAccess.make_dir_absolute(_stage.path_join(folder)) != OK:
+		return { "success": false, "error": "target_directory_unavailable" }
+	var file_name: String = folder + "/database." + extension
 	flags.merge(
 		{
 			"scan_filesystem": false,
-			"dry_run": _dry,
-			"output_format": &"auto",
+			"dry_run": false,
+			"output_format": format,
 		},
 		true
 	)
@@ -430,14 +635,15 @@ func _write_target(
 	if not saved.success:
 		return saved
 	var database_receipt: Dictionary = _receipt(file_name, destination)
-	if not _dry and database_receipt.sha256 == "":
+	database_receipt["format"] = String(format)
+	if database_receipt.sha256 == "":
 		return { "success": false, "error": "database_digest_unavailable" }
 	var artifacts: Dictionary = { "database": database_receipt }
 	var access_path: String = profile.resolve_access_output_path(opts)
 	if not access_path.is_empty():
 		var access_flags: Dictionary = profile.make_access_options(opts)
 		access_flags.merge(
-			{ "scan_filesystem": false, "dry_run": _dry },
+			{ "scan_filesystem": false, "dry_run": false },
 			true
 		)
 		var access_name: String = folder + "/access.gd"
@@ -451,7 +657,7 @@ func _write_target(
 		if not generated.success:
 			return generated
 		var access_receipt: Dictionary = _receipt(access_name, access_path)
-		if not _dry and access_receipt.sha256 == "":
+		if access_receipt.sha256 == "":
 			return { "success": false, "error": "accessor_digest_unavailable" }
 		artifacts["accessor"] = access_receipt
 	return { "success": true, "artifacts": artifacts }
@@ -463,30 +669,74 @@ func _write_target(
 func _receipt(relative: String, destination: String = "") -> Dictionary:
 	return {
 		"path": relative,
-		"sha256": "" if _dry else FileAccess.get_sha256(_stage.path_join(relative)),
+		"sha256": FileAccess.get_sha256(_stage.path_join(relative)),
 		"destination": destination,
 	}
 
 
-## 验证已提交批次的作者或登记簿成员身份后取得其路径。
+## 按照单一发布目录选择同一声明身份域最新的登记簿。
 ## [br]
 ## @api private
-func _pinned_file(
-	root: String,
-	manifest: Dictionary,
-	entry: Dictionary
-) -> String:
-	var id: String = manifest.get("batch_id", "")
-	var relative: String = entry.get("path", "")
+func _registry_path(root: String, receipt: Dictionary) -> String:
+	var id: String = GFVariantData.get_option_string(receipt, "batch_id")
 	if (
 		id.length() != 32
 		or not id.is_valid_hex_number()
-		or relative not in ["author.json", "registry.json"]
+		or receipt.get("path") != "registry.json"
 	):
 		return ""
-	var path: String = root.path_join("batches").path_join(id).path_join(relative)
-	var digest: String = entry.get("sha256", "")
-	return path if digest.length() == 64 and FileAccess.get_sha256(path) == digest else ""
+	var path: String = root.path_join("batches").path_join(id).path_join("registry.json")
+	var digest: String = GFVariantData.get_option_string(receipt, "sha256")
+	return path if (
+		digest.length() == 64
+		and FileAccess.file_exists(path)
+		and FileAccess.get_sha256(path) == digest
+	) else ""
+
+
+## 每个目标分别固定其最近的成功发布，保留未知状态及有界明细。
+## [br]
+## @api private
+func _compare_targets(budget: GFConfigWorkBudget) -> void:
+	var root: String = _current.get_base_dir()
+	var latest: Dictionary = GFVariantData.get_option_dictionary(_catalog, "latest")
+	_diff.change_count = 0
+	var details: Array = _diff.changes
+	var targets: Dictionary = GFVariantData.get_option_dictionary(_manifest, "targets")
+	for id: String in targets:
+		var ref: Dictionary = GFVariantData.get_option_dictionary(latest, id)
+		var batch: String = GFVariantData.get_option_string(ref, "batch_id")
+		if not batch.is_empty() and not _previous_manifests.has(batch):
+			_previous_manifests[batch] = GFConfigRelease.read_manifest_for_framework(root, ref)
+		var comparison: Dictionary = _DIFF.compare_target(
+			root,
+			GFVariantData.get_option_dictionary(_previous_manifests, batch),
+			id,
+			GFVariantData.get_option_dictionary(targets, id),
+			_stage,
+			budget
+		)
+		if latest.has(id) and comparison.status == "no_baseline":
+			comparison.merge(
+				{ "status": "unavailable", "reason": "invalid_baseline_manifest" },
+				true
+			)
+		if comparison.change_count == null:
+			_diff.change_count = null
+		else:
+			_diff.known_change_count += GFVariantData.get_option_int(comparison, "change_count")
+			if _diff.change_count != null:
+				_diff.change_count = _diff.known_change_count
+		for change: Dictionary in comparison.changes:
+			if details.size() >= 2048:
+				_diff.truncated = true
+				break
+			change["target"] = id
+			details.append(change)
+		_diff.truncated = _diff.truncated or comparison.truncated
+		var _removed: bool = comparison.erase("changes")
+		comparison["baseline_batch"] = batch
+		_diff.targets[id] = comparison
 
 
 ## 检查累积诊断是否达到本次严格发布的拒绝条件。
@@ -499,10 +749,20 @@ func _strict_blocked(options: Dictionary) -> bool:
 ## 清理仍归本调用拥有的候选目录并返回失败报告。
 ## [br]
 ## @api private
-func _failure(error: Variant) -> Dictionary:
-	if _owns_stage and _stage == _current.get_base_dir().path_join("batches").path_join(GFVariantData.get_option_string(_manifest, "batch_id")):
+func _failure(error: Variant, target: String = "") -> Dictionary:
+	_cleanup_candidate()
+	var result: Dictionary = _result(false, error)
+	result["failed_target"] = target
+	return result
+
+
+## 仅回收本调用实际创建且尚未交付的候选目录。
+## [br]
+## @api private
+func _cleanup_candidate() -> void:
+	if _owns_stage and _stage == _candidate_directory(GFVariantData.get_option_string(_manifest, "batch_id")):
 		_remove_candidate(_stage)
-	return _result(false, error)
+		_owns_stage = false
 
 
 ## 清理本次候选批次的文件与子目录，跳过目录链接。
@@ -532,7 +792,10 @@ func _result(success: bool, error: Variant) -> Dictionary:
 		"output_path": _current,
 		"release_diff": _diff,
 		"strict_blocked": error == "strict_warning",
-		"save_result": { "written": success and not _dry },
+		"release_action": _action,
+		"published": _published,
+		"candidate_path": _stage if success and _action != &"preview" else "",
+		"save_result": { "written": success and _action != &"preview" },
 	}
 
 

@@ -119,3 +119,124 @@ func test_strip_bbcode_preserves_escaped_brackets() -> void:
 		"Hi [value]",
 		"strip_bbcode 应移除标签但保留 [lb]/[rb] 表达的字面量括号。"
 	)
+
+
+func test_template_escape_policy_preserves_paths_and_decodes_each_escape_once() -> void:
+	var variables: Dictionary = { "folder": "slot" }
+	assert_eq(
+		GFRichTextFormatter.replace_variables("C:\\{{folder}}\\save.json", variables),
+		"C:\\slot\\save.json"
+	)
+	var options: Dictionary = {
+		"variable_prefix": "<%",
+		"variable_suffix": "%>",
+		"escape_policy": GFTextPlaceholders.EscapePolicy.BACKSLASH,
+	}
+	assert_eq(
+		GFRichTextFormatter.to_bbcode("\\<%folder%> <%folder%>", options),
+		"<%folder%> <%folder%>"
+	)
+	assert_eq(
+		GFRichTextFormatter.to_bbcode(
+			"{{folder}}",
+			{ "variables": {} }
+		),
+		"{{folder}}"
+	)
+	var slash: String = "\\"
+	for count: int in range(6):
+		var text: String = slash.repeat(count) + "<%folder%>" + slash
+		var expected: String = slash.repeat(count >> 1) + ("slot" if count % 2 == 0 else "<%folder%>") + slash
+		assert_eq(
+			GFRichTextFormatter.replace_variables(
+				text,
+				variables,
+				Callable(),
+				options
+			),
+			expected
+		)
+	assert_eq(
+		GFRichTextFormatter.replace_variables(
+			"a\\\\b\\c\\",
+			variables,
+			Callable(),
+			options
+		),
+		"a\\b\\c\\"
+	)
+	var icon: Callable = func(token: String) -> String:
+		return token.to_upper()
+	options["variables"] = variables
+	options["token_resolver"] = icon
+	assert_eq(
+		GFRichTextFormatter.to_bbcode("\\<%folder%> \\\\:icon: \\:icon: <%folder%>\\", options),
+		"<%folder%> \\ICON :icon: slot\\"
+	)
+	assert_eq(
+		GFRichTextFormatter.replace_tokens("\\:icon:", icon),
+		"\\ICON"
+	)
+	assert_eq(
+		GFRichTextFormatter.replace_tokens(
+			"\\:icon:",
+			icon,
+			options
+		),
+		":icon:"
+	)
+
+
+func test_markup_modes_parse_original_delimiters_and_keep_escaped_text_literal() -> void:
+	var options: Dictionary = {
+		"variables": { "folder": "[slot]" },
+		"variable_prefix": "[[",
+		"variable_suffix": "]]",
+		"escape_policy": GFTextPlaceholders.EscapePolicy.BACKSLASH,
+	}
+	options["markup"] = GFRichTextFormatter.MARKUP_PLAIN
+	assert_eq(
+		GFRichTextFormatter.to_bbcode("**[[folder]]** \\[[folder]]", options),
+		"**[lb]slot[rb]** [lb][lb]folder[rb][rb]"
+	)
+	options["markup"] = GFRichTextFormatter.MARKUP_MARKDOWN
+	assert_eq(
+		GFRichTextFormatter.to_bbcode("**[[folder]]** \\[[folder]]", options),
+		"[b][lb]slot[rb][/b] [lb][lb]folder[rb][rb]"
+	)
+	var marker: String = "\uFDD0\uFDD1"
+	assert_eq(
+		GFRichTextFormatter.to_bbcode(
+			marker + " [label [[folder]]](url)",
+			options
+		),
+		marker + " [url=url]label [lb]slot[rb][/url]"
+	)
+	var tokens: Callable = func(token: String) -> String:
+		return token.to_upper()
+	options = {
+		"markup": GFRichTextFormatter.MARKUP_MARKDOWN,
+		"variables": { "key": "icon" },
+		"token_resolver": tokens,
+		"token_prefix": "[",
+		"token_suffix": "]",
+		"escape_policy": GFTextPlaceholders.EscapePolicy.BACKSLASH,
+	}
+	assert_eq(
+		GFRichTextFormatter.to_bbcode("**[{{key}}]** \\[icon]", options),
+		"[b]ICON[/b] [lb]icon[rb]"
+	)
+	options = {
+		"variable_prefix": "\\<",
+		"variable_suffix": ">",
+		"escape_policy": GFTextPlaceholders.EscapePolicy.BACKSLASH,
+	}
+	assert_eq(
+		GFRichTextFormatter.replace_variables(
+			"\\<v> / \\\\<v>",
+			{ "v": "value" },
+			Callable(),
+			options
+		),
+		"value / \\<v>"
+	)
