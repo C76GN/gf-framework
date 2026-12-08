@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFStorageUtility" path="addons/gf/standard/utilities/storage/gf_storage_utility.gd" module="standard" extends="GFUtility" classDigest="67a59fa96b8f984fb416a04cee1e251cf81dd3f09f8ddb2327880fda3e22325c">
+<class name="GFStorageUtility" path="addons/gf/standard/utilities/storage/gf_storage_utility.gd" module="standard" extends="GFUtility" classDigest="72b962de5f5875d8929f4554c9de944110db3392382dcbfd38e5c74070a48b3e">
 	<description>GFStorageUtility: 基于 `user://` 的轻量存档系统。
 支持槽位存档、元数据分离读取、`Resource` 存取，
 以及可配置 codec、完整性校验、版本迁移和简单混淆，适合通用本地持久化场景。
@@ -465,6 +465,19 @@ token 不检测框架之外的写入，不提供跨 provider 排序，也不表�
 				<tag name="param">options: 可选 caller owner、取消 token 与单调 deadline。</tag>
 				<tag name="return">请求专属句柄；终态通过 GFStorageAsyncResult.get_reset_result() 读取。</tag>
 				<tag name="since">11.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="save_data_result">
+			<signature>func save_data_result(file_name: String, data: Dictionary) -&gt; Dictionary:</signature>
+			<description>保存字典并返回本次操作实际失败的物理成员和路径长度。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">file_name: 逻辑文件名。</tag>
+				<tag name="param">data: 业务字典。</tag>
+				<tag name="return">保存结果。</tag>
+				<tag name="schema">data: 与 save_data 相同。</tag>
+				<tag name="schema">return: error_code 和 io_diagnostic。诊断含底层错误、操作、成员类别及物理根和实际路径的 UTF-16 长度。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="save_data">

@@ -28,6 +28,7 @@
 | 属性 | [`access_options`](#member-gfconfigpipelineprofile-properties-access_options) | `var access_options: Dictionary = {}` |
 | 属性 | [`metadata`](#member-gfconfigpipelineprofile-properties-metadata) | `var metadata: Dictionary = {}` |
 | 属性 | [`consumer_targets`](#member-gfconfigpipelineprofile-properties-consumer_targets) | `var consumer_targets: Array[GFConfigPipelineConsumerTarget] = []` |
+| 属性 | [`release_root`](#member-gfconfigpipelineprofile-properties-release_root) | `var release_root: String = ""` |
 | 属性 | [`default_consumer_target`](#member-gfconfigpipelineprofile-properties-default_consumer_target) | `var default_consumer_target: StringName = &""` |
 | 属性 | [`stable_id_registry_path`](#member-gfconfigpipelineprofile-properties-stable_id_registry_path) | `var stable_id_registry_path: String = ""` |
 | 属性 | [`stable_id_bindings`](#member-gfconfigpipelineprofile-properties-stable_id_bindings) | `var stable_id_bindings: Dictionary = {}` |
@@ -251,6 +252,20 @@ var consumer_targets: Array[GFConfigPipelineConsumerTarget] = []
 结构：
 
 - `consumer_targets`: Array[GFConfigPipelineConsumerTarget]，最多64项，ID唯一；每个目标需要独立的非空输出路径。
+
+<a id="member-gfconfigpipelineprofile-properties-release_root"></a>
+
+### `release_root`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+@export
+var release_root: String = ""
+```
+
+统一批次发布根。支持 user:// 和 res://.godot/；多目标未设置时按 Profile 使用独立默认根。
 
 <a id="member-gfconfigpipelineprofile-properties-default_consumer_target"></a>
 

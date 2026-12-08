@@ -96,5 +96,5 @@ static func read_file( path: String, roots: Root, options: Dictionary = {} ) -> 
 
 结构：
 
-- `options`: Dictionary，与 parse_text 使用相同的 max_bytes、max_depth、max_nodes、max_string_chars、reject_duplicate_members 和 include_content_sha256，默认预算相同。
+- `options`: Dictionary，与 parse_text 使用相同的 max_bytes、max_depth、max_nodes、max_string_chars、reject_duplicate_members、exact_integers 和 include_content_sha256，默认预算相同。
 - `return`: Dictionary，与 parse_text 相同。未取得完整原文时请求的 content_sha256 为空。打开失败为 open_failed，无效 UTF-8 或短读为 read_failed。语法或非有限数值为 parse_failed，根类型不符为 invalid_root_type，严格模式重复键为 duplicate_member。

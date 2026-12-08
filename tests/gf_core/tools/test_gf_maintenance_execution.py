@@ -463,6 +463,7 @@ class CodeQualityNativeAcceptanceTests(unittest.TestCase):
 			for relative in (
 				"addons/gf/tools/code_quality/fixture.gd",
 				"addons/gf/kernel/core/gf_json_document_reader.gd",
+				"addons/gf/kernel/core/gf_json_source_parser.gd",
 				"addons/gf/kernel/core/gf_path_tools.gd",
 				"addons/gf/kernel/core/gf_diagnostic_message.gd",
 				"addons/gf/kernel/core/gf_data_value_capture.gd",

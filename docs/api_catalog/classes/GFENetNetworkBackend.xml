@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFENetNetworkBackend" path="addons/gf/extensions/network/backends/gf_enet_network_backend.gd" module="extensions/network" extends="GFNetworkBackend" classDigest="367b67df29c69b123d9e0f14fd546b2af625a7c4070ae618ad6e07302758bc79">
+<class name="GFENetNetworkBackend" path="addons/gf/extensions/network/backends/gf_enet_network_backend.gd" module="extensions/network" extends="GFNetworkBackend" classDigest="e15abe179dbe75d403a761d697740eceaf62447b8e0e5f33dfbd1bd7e448710e">
 	<description>GFENetNetworkBackend: 基于 Godot ENetMultiplayerPeer 的网络后端。
 该后端只实现 GFNetworkBackend 的 bytes 传输边界，不定义房间、同步、
 RPC 或任何项目消息语义。需要更复杂协议时可以继续继承 GFNetworkBackend。</description>
@@ -32,12 +32,13 @@ RPC 或任何项目消息语义。需要更复杂协议时可以继续继承 GFN
 		<member kind="method" name="host">
 			<signature>func host(options: Dictionary = {}) -&gt; Error:</signature>
 			<description>启动 ENet 主机。
-支持 options: port, max_clients, max_channels, in_bandwidth, out_bandwidth。</description>
+bind_ip 缺省为通配地址，指定本机 IPv4 或 IPv6 时只在该地址监听。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">options: 操作选项字典。</tag>
 				<tag name="return">Godot 错误码。</tag>
-				<tag name="schema">options: Dictionary，支持 port、max_clients、max_channels、in_bandwidth、out_bandwidth。</tag>
+				<tag name="schema">options: Dictionary，支持 port、bind_ip、max_clients、max_channels、in_bandwidth、out_bandwidth。</tag>
+				<tag name="since">3.17.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="connect_to_endpoint">

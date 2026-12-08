@@ -1,0 +1,16 @@
+{
+  "id": "gf.archive",
+  "display_name": "GF Archive",
+  "version": "13.0.0-dev.0",
+  "extension_version": "1.0.0",
+  "kind": "extension",
+  "description": "Bounded read-only ZIP sessions over private snapshots.",
+  "dependencies": [],
+  "installer_paths": [],
+  "enabled_by_default": false,
+  "tags": [
+    "archive",
+    "zip",
+    "io"
+  ]
+}

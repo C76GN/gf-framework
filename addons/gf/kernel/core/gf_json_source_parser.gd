@@ -1,8 +1,4 @@
-# Dialogue Text 内部严格 JSON source parser。
-#
-# 该脚本没有 class_name，只供 gf.tool.dialogue_text 编译器预加载。它在构造
-# Variant 前执行 RFC JSON 词法、duplicate member、有限数值、Unicode 与结构预算
-# 校验，并保留 raw JSON Pointer 到 token span 的映射。
+# 有界 JSON 数字和结构解析。对话制作工具可同时采集 JSON Pointer 源位置。
 extends RefCounted
 
 
@@ -22,6 +18,16 @@ const _MAX_FLOAT_DECIMAL_PREFIX: String = "17976931348623157"
 
 
 # --- 私有变量 ---
+
+## 制作工具请求时记录每个键和值的位置，运行时仅保留失败位置。
+## [br]
+## @api private
+var _capture_spans: bool = true
+
+## 调用方控制重复成员是否构成错误。
+## [br]
+## @api private
+var _reject_duplicates: bool = true
 
 ## 当前 strict JSON 文本输入。
 ## [br]
@@ -132,6 +138,8 @@ func parse_text(text: String, limits: Dictionary) -> Dictionary:
 	_line = 1
 	_column = 1
 	_previous_was_cr = false
+	_capture_spans = limits.get("capture_spans", true)
+	_reject_duplicates = limits.get("reject_duplicate_members", true)
 	_max_depth = _read_positive_limit(limits, "max_depth")
 	_max_nodes = _read_positive_limit(limits, "max_nodes")
 	_max_string_bytes = _read_positive_limit(limits, "max_string_bytes")
@@ -238,7 +246,7 @@ func _parse_value(pointer: String, depth: int) -> Variant:
 					pointer,
 					_make_current_span()
 				)
-	if not _has_error():
+	if _capture_spans and not _has_error():
 		_value_spans[pointer] = _make_span(
 			start_index,
 			start_line,
@@ -292,8 +300,8 @@ func _parse_object(pointer: String, depth: int) -> Dictionary:
 			_line,
 			_column
 		)
-		if result.has(key):
-			var first_span: Dictionary = GFVariantData.get_option_dictionary(_key_spans, member_pointer)
+		if _reject_duplicates and result.has(key):
+			var first_span: Dictionary = _key_spans.get(member_pointer, {})
 			_set_error(
 				&"duplicate_field",
 				"Strict JSON object member names must be unique.",
@@ -305,7 +313,8 @@ func _parse_object(pointer: String, depth: int) -> Dictionary:
 				}
 			)
 			break
-		_key_spans[member_pointer] = key_span
+		if _capture_spans:
+			_key_spans[member_pointer] = key_span
 		_skip_whitespace()
 		if _peek() != 58:
 			_set_error(
@@ -644,7 +653,7 @@ func _parse_number(pointer: String) -> Variant:
 			return null
 		return token.to_int()
 	var float_result: Dictionary = _convert_finite_float_token(token)
-	if not GFVariantData.get_option_bool(float_result, "ok"):
+	if not float_result.ok:
 		_set_error(
 			&"non_finite_number",
 			"JSON number is outside the supported finite float domain.",
@@ -659,7 +668,7 @@ func _parse_number(pointer: String) -> Variant:
 			)
 		)
 		return null
-	return GFVariantData.get_option_float(float_result, "value")
+	return float_result.value
 
 
 ## 判断已通过整数词法分析的 token 是否落在有符号 64 位整数范围内。
@@ -975,19 +984,11 @@ func _make_failure_result() -> Dictionary:
 		"key_spans": _key_spans.duplicate(true),
 		"node_count": _node_count,
 		"string_byte_count": _string_byte_count,
-		"error_kind": GFVariantData.get_option_string_name(
-			_error,
-			"error_kind",
-			&"invalid_json"
-		),
-		"error": GFVariantData.get_option_string(
-			_error,
-			"error",
-			"Strict JSON parsing failed."
-		),
-		"pointer": GFVariantData.get_option_string(_error, "pointer"),
-		"span": GFVariantData.get_option_dictionary(_error, "span"),
-		"metadata": GFVariantData.get_option_dictionary(_error, "metadata"),
+		"error_kind": _error.error_kind,
+		"error": _error.error,
+		"pointer": _error.pointer,
+		"span": _error.span,
+		"metadata": _error.metadata,
 	}
 
 
@@ -1032,14 +1033,11 @@ func _make_span(
 ## @api private
 ## [br]
 func _read_positive_limit(limits: Dictionary, key: String) -> int:
-	return maxi(
-		GFVariantData.get_option_int(
-			limits,
-			key,
-			1
-		),
-		1
-	)
+	var limit: Variant = limits.get(key)
+	if limit is int:
+		var count: int = limit
+		return maxi(1, count)
+	return 1
 
 
 ## 判断首个错误字典是否已被设置。

@@ -202,7 +202,9 @@ func get_usage() -> String:
 	_append_line(lines, "  --profile <path>             GFConfigPipelineProfile resource path.")
 	_append_line(lines, "  --operation <export|build|load|inspect>")
 	_append_line(lines, "              <diff|register-ids> diff is read-only; register-ids commits explicit ID changes with artifacts.")
-	_append_line(lines, "  --target <id>                Select a declared consumer target.")
+	_append_line(lines, "  --target <id>                Select a consumer for inspection or build.")
+	_append_line(lines, "  --targets <id,id,...>        Publish a complete batch for this target group (default: all).")
+	_append_line(lines, "  --expected-release-base <sha256|missing> Require the release preview baseline.")
 	_append_line(lines, "  --baseline-profile <path>    Author Profile used as the read-only diff baseline.")
 	_append_line(lines, "  --expected-input-digest <sha256>  Require the exact inputs captured by a preview.")
 	_append_line(lines, "  inspect validates all inputs and reports effective schemas without writing artifacts.")
@@ -234,7 +236,7 @@ func _parse_arguments(arguments: PackedStringArray, base_options: Dictionary) ->
 	var options: Dictionary = base_options.duplicate(true)
 	var json_report: bool = false
 	var pretty_output: bool = true
-	var strict: bool = false
+	var strict: bool = GFVariantData.get_option_bool(options, "strict")
 	var usage_requested: bool = false
 	var index: int = 0
 
@@ -263,6 +265,7 @@ func _parse_arguments(arguments: PackedStringArray, base_options: Dictionary) ->
 			continue
 		if option_name == "--strict":
 			strict = true
+			options["strict"] = true
 			index += 1
 			continue
 		if option_name == "--dry-run":
@@ -281,6 +284,8 @@ func _parse_arguments(arguments: PackedStringArray, base_options: Dictionary) ->
 		var value_result: Dictionary = {}
 		if option_name in [
 			"--target",
+			"--targets",
+			"--expected-release-base",
 			"--baseline-profile",
 			"--expected-input-digest",
 		]:

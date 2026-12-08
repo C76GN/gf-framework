@@ -7,8 +7,9 @@
 | 模块 | 类 | 成员 | 页面内索引 |
 |---|---:|---:|---|
 | Kernel | 82 | 1173 | [Kernel](#module-kernel) |
-| Standard | 520 | 7954 | [Standard](#module-standard) |
+| Standard | 525 | 7976 | [Standard](#module-standard) |
 | Action Queue | 33 | 338 | [Action Queue](#module-extensions-action_queue) |
+| Extensions / Archive | 1 | 5 | [Extensions / Archive](#module-extensions-archive) |
 | Asset Metadata | 4 | 33 | [Asset Metadata](#module-extensions-asset_metadata) |
 | Behavior Tree | 23 | 101 | [Behavior Tree](#module-extensions-behavior_tree) |
 | Camera | 8 | 138 | [Camera](#module-extensions-camera) |
@@ -27,7 +28,7 @@
 | Physics | 4 | 50 | [Physics](#module-extensions-physics) |
 | Save | 61 | 751 | [Save](#module-extensions-save) |
 | Turn Based | 5 | 50 | [Turn Based](#module-extensions-turn_based) |
-| Tools | 28 | 242 | [Tools](#module-tools) |
+| Tools | 28 | 243 | [Tools](#module-tools) |
 
 ## 模块索引
 
@@ -227,6 +228,7 @@
 | [`GFPhysicsQueryUtility`](GFPhysicsQueryUtility.md#gfphysicsqueryutility) | 运行时服务 (`runtime_service`) | `GFUtility` | 3 | `addons/gf/standard/utilities/spatial/gf_physics_query_utility.gd` |
 | [`GFPlacementSequenceMath`](GFPlacementSequenceMath.md#gfplacementsequencemath) | 运行时服务 (`runtime_service`) | `RefCounted` | 7 | `addons/gf/standard/foundation/math/gf_placement_sequence_math.gd` |
 | [`GFPlatformRuntime`](GFPlatformRuntime.md#gfplatformruntime) | 运行时服务 (`runtime_service`) | `GFUtility` | 32 | `addons/gf/standard/platform/gf_platform_runtime.gd` |
+| [`GFPngPreview`](GFPngPreview.md#gfpngpreview) | 运行时服务 (`runtime_service`) | `RefCounted` | 1 | `addons/gf/standard/utilities/assets/gf_png_preview.gd` |
 | [`GFPointerActivityUtility`](GFPointerActivityUtility.md#gfpointeractivityutility) | 运行时服务 (`runtime_service`) | `GFUtility` | 25 | `addons/gf/standard/input/runtime/gf_pointer_activity_utility.gd` |
 | [`GFPointerGestureUtility`](GFPointerGestureUtility.md#gfpointergestureutility) | 运行时服务 (`runtime_service`) | `GFUtility` | 14 | `addons/gf/standard/input/runtime/gf_pointer_gesture_utility.gd` |
 | [`GFPoissonDisc2D`](GFPoissonDisc2D.md#gfpoissondisc2d) | 运行时服务 (`runtime_service`) | `RefCounted` | 5 | `addons/gf/standard/foundation/math/gf_poisson_disc_2d.gd` |
@@ -276,7 +278,7 @@
 | [`GFSnapshotHistoryUtility`](GFSnapshotHistoryUtility.md#gfsnapshothistoryutility) | 运行时服务 (`runtime_service`) | `GFUtility` | 21 | `addons/gf/standard/utilities/history/gf_snapshot_history_utility.gd` |
 | [`GFSourceTextLoader`](GFSourceTextLoader.md#gfsourcetextloader) | 运行时服务 (`runtime_service`) | `RefCounted` | 20 | `addons/gf/standard/utilities/io/gf_source_text_loader.gd` |
 | [`GFSourceTextPatchTools`](GFSourceTextPatchTools.md#gfsourcetextpatchtools) | 运行时服务 (`runtime_service`) | `RefCounted` | 8 | `addons/gf/standard/foundation/text/gf_source_text_patch_tools.gd` |
-| [`GFSpatialCanvas2D`](GFSpatialCanvas2D.md#gfspatialcanvas2d) | 运行时服务 (`runtime_service`) | `Control` | 63 | `addons/gf/standard/utilities/spatial_canvas/gf_spatial_canvas_2d.gd` |
+| [`GFSpatialCanvas2D`](GFSpatialCanvas2D.md#gfspatialcanvas2d) | 运行时服务 (`runtime_service`) | `Control` | 66 | `addons/gf/standard/utilities/spatial_canvas/gf_spatial_canvas_2d.gd` |
 | [`GFSpatialHash3D`](GFSpatialHash3D.md#gfspatialhash3d) | 运行时服务 (`runtime_service`) | `RefCounted` | 18 | `addons/gf/standard/foundation/math/gf_spatial_hash_3d.gd` |
 | [`GFSpatialQueryIndex2D`](GFSpatialQueryIndex2D.md#gfspatialqueryindex2d) | 运行时服务 (`runtime_service`) | `RefCounted` | 29 | `addons/gf/standard/utilities/spatial/gf_spatial_query_index_2d.gd` |
 | [`GFSpatialQueryIndex3D`](GFSpatialQueryIndex3D.md#gfspatialqueryindex3d) | 运行时服务 (`runtime_service`) | `RefCounted` | 24 | `addons/gf/standard/utilities/spatial/gf_spatial_query_index_3d.gd` |
@@ -287,7 +289,7 @@
 | [`GFStorageSettingsStoreUtility`](GFStorageSettingsStoreUtility.md#gfstoragesettingsstoreutility) | 运行时服务 (`runtime_service`) | `GFSettingsStoreUtility` | 6 | `addons/gf/standard/utilities/settings_storage/gf_storage_settings_store_utility.gd` |
 | [`GFStorageSyncUtility`](GFStorageSyncUtility.md#gfstoragesyncutility) | 运行时服务 (`runtime_service`) | `GFUtility` | 9 | `addons/gf/standard/utilities/storage/gf_storage_sync_utility.gd` |
 | [`GFStorageTransfer`](GFStorageTransfer.md#gfstoragetransfer) | 运行时服务 (`runtime_service`) | `GFUtility` | 11 | `addons/gf/standard/utilities/storage/gf_storage_transfer.gd` |
-| [`GFStorageUtility`](GFStorageUtility.md#gfstorageutility) | 运行时服务 (`runtime_service`) | `GFUtility` | 63 | `addons/gf/standard/utilities/storage/gf_storage_utility.gd` |
+| [`GFStorageUtility`](GFStorageUtility.md#gfstorageutility) | 运行时服务 (`runtime_service`) | `GFUtility` | 64 | `addons/gf/standard/utilities/storage/gf_storage_utility.gd` |
 | [`GFSummaryCatalog`](GFSummaryCatalog.md#gfsummarycatalog) | 运行时服务 (`runtime_service`) | `RefCounted` | 4 | `addons/gf/standard/utilities/storage/gf_summary_catalog.gd` |
 | [`GFSupportReportUtility`](GFSupportReportUtility.md#gfsupportreportutility) | 运行时服务 (`runtime_service`) | `GFUtility` | 32 | `addons/gf/standard/utilities/debug/gf_support_report_utility.gd` |
 | [`GFSupportReportWorkflow`](GFSupportReportWorkflow.md#gfsupportreportworkflow) | 运行时服务 (`runtime_service`) | `GFUtility` | 23 | `addons/gf/standard/utilities/debug/gf_support_report_workflow.gd` |
@@ -298,6 +300,7 @@
 | [`GFTagSourceAdapter`](GFTagSourceAdapter.md#gftagsourceadapter) | 运行时服务 (`runtime_service`) | `RefCounted` | 9 | `addons/gf/standard/foundation/tags/gf_tag_source_adapter.gd` |
 | [`GFTextAutoFit`](GFTextAutoFit.md#gftextautofit) | 运行时服务 (`runtime_service`) | `Node` | 14 | `addons/gf/standard/utilities/ui/gf_text_auto_fit.gd` |
 | [`GFTextFitter`](GFTextFitter.md#gftextfitter) | 运行时服务 (`runtime_service`) | `RefCounted` | 8 | `addons/gf/standard/utilities/ui/gf_text_fitter.gd` |
+| [`GFTextPlaceholders`](GFTextPlaceholders.md#gftextplaceholders) | 运行时服务 (`runtime_service`) | `RefCounted` | 1 | `addons/gf/standard/foundation/text/gf_text_placeholders.gd` |
 | [`GFTextSearchScorer`](GFTextSearchScorer.md#gftextsearchscorer) | 运行时服务 (`runtime_service`) | `RefCounted` | 6 | `addons/gf/standard/foundation/collections/gf_text_search_scorer.gd` |
 | [`GFTextureSetClassifier`](GFTextureSetClassifier.md#gftexturesetclassifier) | 运行时服务 (`runtime_service`) | `RefCounted` | 11 | `addons/gf/standard/utilities/assets/gf_texture_set_classifier.gd` |
 | [`GFTimeUtility`](GFTimeUtility.md#gftimeutility) | 运行时服务 (`runtime_service`) | `GFTimeProvider` | 15 | `addons/gf/standard/utilities/time/gf_time_utility.gd` |
@@ -422,6 +425,7 @@
 | [`GFInputSwizzleModifier`](GFInputSwizzleModifier.md#gfinputswizzlemodifier) | 资源定义 (`resource_definition`) | `GFInputModifier` | 4 | `addons/gf/standard/input/modifiers/gf_input_swizzle_modifier.gd` |
 | [`GFInputTapTrigger`](GFInputTapTrigger.md#gfinputtaptrigger) | 资源定义 (`resource_definition`) | `GFInputTrigger` | 4 | `addons/gf/standard/input/triggers/gf_input_tap_trigger.gd` |
 | [`GFInputVirtualCursorModifier`](GFInputVirtualCursorModifier.md#gfinputvirtualcursormodifier) | 资源定义 (`resource_definition`) | `GFInputModifier` | 23 | `addons/gf/standard/input/modifiers/gf_input_virtual_cursor_modifier.gd` |
+| [`GFMessageParametersValidationRule`](GFMessageParametersValidationRule.md#gfmessageparametersvalidationrule) | 资源定义 (`resource_definition`) | `GFConfigValidationRule` | 8 | `addons/gf/standard/utilities/config/validation/gf_message_parameters_validation_rule.gd` |
 | [`GFModalAction`](GFModalAction.md#gfmodalaction) | 资源定义 (`resource_definition`) | `Resource` | 9 | `addons/gf/standard/utilities/ui/gf_modal_action.gd` |
 | [`GFModalConfig`](GFModalConfig.md#gfmodalconfig) | 资源定义 (`resource_definition`) | `Resource` | 11 | `addons/gf/standard/utilities/ui/gf_modal_config.gd` |
 | [`GFNodeStateActiveCondition`](GFNodeStateActiveCondition.md#gfnodestateactivecondition) | 资源定义 (`resource_definition`) | `GFNodeStateCondition` | 5 | `addons/gf/standard/state_machine/node/gf_node_state_active_condition.gd` |
@@ -502,6 +506,7 @@
 | [`GFBgmSessionHandle`](GFBgmSessionHandle.md#gfbgmsessionhandle) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 11 | `addons/gf/standard/utilities/audio/gf_bgm_session_handle.gd` |
 | [`GFBgmStartOperation`](GFBgmStartOperation.md#gfbgmstartoperation) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 7 | `addons/gf/standard/utilities/audio/gf_bgm_start_operation.gd` |
 | [`GFCallableRuntimeTask`](GFCallableRuntimeTask.md#gfcallableruntimetask) | 运行时句柄 (`runtime_handle`) | `GFRuntimeTask` | 13 | `addons/gf/standard/sequence/gf_callable_runtime_task.gd` |
+| [`GFConfigRelease`](GFConfigRelease.md#gfconfigrelease) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 3 | `addons/gf/standard/utilities/config/gf_config_release.gd` |
 | [`GFConfigTableQuery`](GFConfigTableQuery.md#gfconfigtablequery) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 27 | `addons/gf/standard/utilities/config/gf_config_table_query.gd` |
 | [`GFConfigWorkBudget`](GFConfigWorkBudget.md#gfconfigworkbudget) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 11 | `addons/gf/standard/utilities/config/gf_config_work_budget.gd` |
 | [`GFControlEditSession`](GFControlEditSession.md#gfcontroleditsession) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 8 | `addons/gf/standard/utilities/ui/gf_control_edit_session.gd` |
@@ -511,7 +516,7 @@
 | [`GFDownloadTask`](GFDownloadTask.md#gfdownloadtask) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 23 | `addons/gf/standard/utilities/io/gf_download_task.gd` |
 | [`GFDragSession`](GFDragSession.md#gfdragsession) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 12 | `addons/gf/standard/input/drag_drop/gf_drag_session.gd` |
 | [`GFExecutionBudget`](GFExecutionBudget.md#gfexecutionbudget) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 25 | `addons/gf/standard/common/gf_execution_budget.gd` |
-| [`GFFormBinder`](GFFormBinder.md#gfformbinder) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 9 | `addons/gf/standard/utilities/ui/gf_form_binder.gd` |
+| [`GFFormBinder`](GFFormBinder.md#gfformbinder) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 11 | `addons/gf/standard/utilities/ui/gf_form_binder.gd` |
 | [`GFGraphPathSearchState`](GFGraphPathSearchState.md#gfgraphpathsearchstate) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 14 | `addons/gf/standard/foundation/math/gf_graph_path_search_state.gd` |
 | [`GFHttpRequestBuilder`](GFHttpRequestBuilder.md#gfhttprequestbuilder) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 26 | `addons/gf/standard/utilities/io/gf_http_request_builder.gd` |
 | [`GFHttpResponse`](GFHttpResponse.md#gfhttpresponse) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 23 | `addons/gf/standard/utilities/io/gf_http_response.gd` |
@@ -533,6 +538,7 @@
 | [`GFShaderParameterBinder`](GFShaderParameterBinder.md#gfshaderparameterbinder) | 运行时句柄 (`runtime_handle`) | `Node` | 14 | `addons/gf/standard/utilities/display/gf_shader_parameter_binder.gd` |
 | [`GFSignalBridgeBinding`](GFSignalBridgeBinding.md#gfsignalbridgebinding) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 5 | `addons/gf/standard/utilities/signals/bridge/gf_signal_bridge_binding.gd` |
 | [`GFSignalConnection`](GFSignalConnection.md#gfsignalconnection) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 18 | `addons/gf/standard/utilities/signals/gf_signal_connection.gd` |
+| [`GFSpatialCanvasRectCursor`](GFSpatialCanvasRectCursor.md#gfspatialcanvasrectcursor) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 1 | `addons/gf/standard/utilities/spatial_canvas/gf_spatial_canvas_rect_cursor.gd` |
 | [`GFStorageAsyncOperation`](GFStorageAsyncOperation.md#gfstorageasyncoperation) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 21 | `addons/gf/standard/utilities/storage/gf_storage_async_operation.gd` |
 | [`GFStorageFamilyResetAuthorization`](GFStorageFamilyResetAuthorization.md#gfstoragefamilyresetauthorization) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 11 | `addons/gf/standard/utilities/storage/gf_storage_family_reset_authorization.gd` |
 | [`GFStorageOwnedRead`](GFStorageOwnedRead.md#gfstorageownedread) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 14 | `addons/gf/standard/utilities/storage/gf_storage_owned_read.gd` |
@@ -596,14 +602,14 @@
 | [`GFSteeringAgent`](GFSteeringAgent.md#gfsteeringagent) | 值对象 (`value_object`) | `RefCounted` | 12 | `addons/gf/standard/foundation/math/gf_steering_agent.gd` |
 | [`GFStorageAsyncCallerResult`](GFStorageAsyncCallerResult.md#gfstorageasynccallerresult) | 值对象 (`value_object`) | `RefCounted` | 16 | `addons/gf/standard/utilities/storage/gf_storage_async_caller_result.gd` |
 | [`GFStorageAsyncRequestOptions`](GFStorageAsyncRequestOptions.md#gfstorageasyncrequestoptions) | 值对象 (`value_object`) | `RefCounted` | 2 | `addons/gf/standard/utilities/storage/gf_storage_async_request_options.gd` |
-| [`GFStorageAsyncResult`](GFStorageAsyncResult.md#gfstorageasyncresult) | 值对象 (`value_object`) | `RefCounted` | 16 | `addons/gf/standard/utilities/storage/gf_storage_async_result.gd` |
+| [`GFStorageAsyncResult`](GFStorageAsyncResult.md#gfstorageasyncresult) | 值对象 (`value_object`) | `RefCounted` | 17 | `addons/gf/standard/utilities/storage/gf_storage_async_result.gd` |
 | [`GFStorageCatalogResult`](GFStorageCatalogResult.md#gfstoragecatalogresult) | 值对象 (`value_object`) | `RefCounted` | 7 | `addons/gf/standard/utilities/storage/gf_storage_catalog_result.gd` |
 | [`GFStorageConflictReport`](GFStorageConflictReport.md#gfstorageconflictreport) | 值对象 (`value_object`) | `RefCounted` | 15 | `addons/gf/standard/utilities/storage/gf_storage_conflict_report.gd` |
 | [`GFStorageDeleteResult`](GFStorageDeleteResult.md#gfstoragedeleteresult) | 值对象 (`value_object`) | `RefCounted` | 11 | `addons/gf/standard/utilities/storage/gf_storage_delete_result.gd` |
 | [`GFStorageFamilyResetResult`](GFStorageFamilyResetResult.md#gfstoragefamilyresetresult) | 值对象 (`value_object`) | `RefCounted` | 15 | `addons/gf/standard/utilities/storage/gf_storage_family_reset_result.gd` |
 | [`GFStorageOwnedReadReceipt`](GFStorageOwnedReadReceipt.md#gfstorageownedreadreceipt) | 值对象 (`value_object`) | `RefCounted` | 17 | `addons/gf/standard/utilities/storage/gf_storage_owned_read_receipt.gd` |
 | [`GFStorageOwnedReadTakeResult`](GFStorageOwnedReadTakeResult.md#gfstorageownedreadtakeresult) | 值对象 (`value_object`) | `RefCounted` | 4 | `addons/gf/standard/utilities/storage/gf_storage_owned_read_take_result.gd` |
-| [`GFStorageReadResult`](GFStorageReadResult.md#gfstoragereadresult) | 值对象 (`value_object`) | `RefCounted` | 21 | `addons/gf/standard/utilities/storage/gf_storage_read_result.gd` |
+| [`GFStorageReadResult`](GFStorageReadResult.md#gfstoragereadresult) | 值对象 (`value_object`) | `RefCounted` | 22 | `addons/gf/standard/utilities/storage/gf_storage_read_result.gd` |
 | [`GFStorageResourceReadResult`](GFStorageResourceReadResult.md#gfstorageresourcereadresult) | 值对象 (`value_object`) | `RefCounted` | 6 | `addons/gf/standard/utilities/storage/gf_storage_resource_read_result.gd` |
 | [`GFStorageRevisionResult`](GFStorageRevisionResult.md#gfstoragerevisionresult) | 值对象 (`value_object`) | `RefCounted` | 8 | `addons/gf/standard/utilities/storage/gf_storage_revision_result.gd` |
 | [`GFStorageSectionCache`](GFStorageSectionCache.md#gfstoragesectioncache) | 值对象 (`value_object`) | `RefCounted` | 14 | `addons/gf/standard/utilities/storage/gf_storage_section_cache.gd` |
@@ -686,6 +692,14 @@
 | [`GFActionStep`](GFActionStep.md#gfactionstep) | 值对象 (`value_object`) | `RefCounted` | 11 | `addons/gf/extensions/action_queue/core/gf_action_step.gd` |
 | [`GFTweenNumericTimeline`](GFTweenNumericTimeline.md#gftweennumerictimeline) | 值对象 (`value_object`) | `RefCounted` | 5 | `addons/gf/extensions/action_queue/tween/gf_tween_numeric_timeline.gd` |
 | [`GFTweenPreviewRegistry`](GFTweenPreviewRegistry.md#gftweenpreviewregistry) | 编辑器 API (`editor_api`) | `RefCounted` | 7 | `addons/gf/extensions/action_queue/editor/gf_tween_preview_registry.gd` |
+
+<a id="module-extensions-archive"></a>
+
+### Extensions / Archive
+
+| 类 | 类别 | 继承 | 成员 | 源文件 |
+|---|---|---|---:|---|
+| [`GFZipSession`](GFZipSession.md#gfzipsession) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 5 | `addons/gf/extensions/archive/runtime/gf_zip_session.gd` |
 
 <a id="module-extensions-asset_metadata"></a>
 
@@ -1145,7 +1159,7 @@
 | [`GFConfigPipelineConsumerTarget`](GFConfigPipelineConsumerTarget.md#gfconfigpipelineconsumertarget) | 工具 API (`tool_api`) | `Resource` | 7 | `addons/gf/tools/config_pipeline/gf_config_pipeline_consumer_target.gd` |
 | [`GFConfigPipelineIR`](GFConfigPipelineIR.md#gfconfigpipelineir) | 工具 API (`tool_api`) | `RefCounted` | 14 | `addons/gf/tools/config_pipeline/gf_config_pipeline_ir.gd` |
 | [`GFConfigPipelineLayoutStage`](GFConfigPipelineLayoutStage.md#gfconfigpipelinelayoutstage) | 工具 API (`tool_api`) | `RefCounted` | 4 | `addons/gf/tools/config_pipeline/gf_config_pipeline_layout_stage.gd` |
-| [`GFConfigPipelineProfile`](GFConfigPipelineProfile.md#gfconfigpipelineprofile) | 工具 API (`tool_api`) | `Resource` | 28 | `addons/gf/tools/config_pipeline/gf_config_pipeline_profile.gd` |
+| [`GFConfigPipelineProfile`](GFConfigPipelineProfile.md#gfconfigpipelineprofile) | 工具 API (`tool_api`) | `Resource` | 29 | `addons/gf/tools/config_pipeline/gf_config_pipeline_profile.gd` |
 | [`GFConfigPipelineReaderStage`](GFConfigPipelineReaderStage.md#gfconfigpipelinereaderstage) | 工具 API (`tool_api`) | `RefCounted` | 4 | `addons/gf/tools/config_pipeline/gf_config_pipeline_reader_stage.gd` |
 | [`GFConfigPipelineRunner`](GFConfigPipelineRunner.md#gfconfigpipelinerunner) | 工具 API (`tool_api`) | `RefCounted` | 5 | `addons/gf/tools/config_pipeline/gf_config_pipeline_runner.gd` |
 | [`GFConfigPipelineTableIR`](GFConfigPipelineTableIR.md#gfconfigpipelinetableir) | 工具 API (`tool_api`) | `RefCounted` | 13 | `addons/gf/tools/config_pipeline/gf_config_pipeline_table_ir.gd` |

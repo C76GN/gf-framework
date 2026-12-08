@@ -37,3 +37,10 @@ var snapshot := state.to_dictionary()
 ## 使用边界
 
 `GFAssetUtility` 管理 `ResourceLoader` 请求、消费者终态、scope 句柄与内存缓存；不负责实例化节点或远程下载。请求终态和物理 drain 分离；scope 关闭撤销 GF 资格，但不销毁外部保存的原始 Resource 引用。
+
+
+## 大图预览
+
+`GFPngPreview.load_preview(path, 768, {"max_source_pixels": 16777216, "allow_full_decode": false})` 返回 `status`。成功时包含源尺寸、实际尺寸、独立的 RGBA8 字节及所用后端。可在工作线程生成预览，在展示线程检查请求仍然有效后创建纹理。可用 `cancellation_token` 撤销结果。
+
+Windows x86-64 的 GF Native 对 8 位非交错 RGB/RGBA PNG 按行解码；透明色标记、调色板等格式由可移植后端处理。可移植完整解码受 `max_full_decode_bytes`、输入大小和源像素上限约束。缓存淘汰、细节升级和纹理上传由项目负责。

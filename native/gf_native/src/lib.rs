@@ -2,6 +2,8 @@
 use godot::prelude::*;
 
 mod packed_gather;
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+mod png_preview;
 mod row_match;
 mod row_query;
 mod segment_visibility;

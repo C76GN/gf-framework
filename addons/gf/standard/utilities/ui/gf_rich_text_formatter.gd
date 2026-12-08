@@ -401,39 +401,47 @@ static func _replace_wrapped_segments(
 	suffix: String,
 	resolver: Callable
 ) -> String:
-	if (
-		prefix.is_empty()
-		or suffix.is_empty()
-		or not resolver.is_valid()
-	):
+	if not resolver.is_valid():
 		return text
-
-	var result: String = ""
+	var parts: PackedStringArray = PackedStringArray()
 	var cursor: int = 0
 	while cursor < text.length():
-		var start: int = text.find(prefix, cursor)
-		if start < 0:
-			result += text.substr(cursor)
-			break
-
-		var token_start: int = start + prefix.length()
-		var end: int = text.find(suffix, token_start)
-		if end < 0:
-			result += text.substr(cursor)
-			break
-
-		result += text.substr(
-			cursor,
-			start - cursor
+		var span: Vector3i = GFTextPlaceholders.next_segment(
+			text,
+			prefix,
+			suffix,
+			cursor
 		)
-		var token: String = text.substr(
-			token_start,
-			end - token_start
-		)
-		result += GFVariantData.to_text(resolver.call(token))
-		cursor = end + suffix.length()
-
-	return result
+		if span.x < 0:
+			break
+		if span.z == 1:
+			var _parts_appended: bool = parts.append(
+				text.substr(
+					cursor,
+					span.x - 1 - cursor
+				)
+			)
+			var _parts_appended_2: bool = parts.append(
+				text.substr(
+					span.x,
+					span.y - span.x
+				)
+			)
+		else:
+			var _parts_appended_3: bool = parts.append(
+				text.substr(
+					cursor,
+					span.x - cursor
+				)
+			)
+			var token: String = text.substr(
+				span.x + prefix.length(),
+				span.y - span.x - prefix.length() - suffix.length()
+			)
+			var _parts_appended_4: bool = parts.append(GFVariantData.to_text(resolver.call(token)))
+		cursor = span.y
+	var _parts_appended_5: bool = parts.append(text.substr(cursor))
+	return "".join(parts)
 
 
 ## 仅当 token 非空且每个字符都由 _is_safe_token_character() 接受时返回 true。

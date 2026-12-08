@@ -21,7 +21,12 @@ const _PRESET_SCRIPT = preload("res://addons/gf/tools/config_pipeline/editor/gf_
 ## @api private
 const _SCHEMA_FORM_SCRIPT = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_schema_form.gd")
 
-## 每次预览或批量预检新建的解析 worker；只接收纯值来源描述。
+## 监督独立发布进程。
+## [br]
+## @api private
+const _BACKGROUND_JOB_SCRIPT = preload("gf_config_background_job.gd")
+
+## 每次预览或批量预检新建的解析 worker，只接收纯值来源描述。
 ## [br]
 ## @api private
 const _WORKER_SCRIPT = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_preview_worker.gd")
@@ -124,7 +129,37 @@ var _baseline_profile: LineEdit
 ## @api private
 var _save_button: Button
 
-## 只请求阶段边界取消的按钮；禁用不代表后台任务已退出。
+## 监督正在运行的发布进程。
+## [br]
+## @api private
+var _release_job: _BACKGROUND_JOB_SCRIPT
+
+## 启动时的 Profile 路径。
+## [br]
+## @api private
+var _job_profile_path: String = ""
+
+## 启动时保存的 Profile 摘要。
+## [br]
+## @api private
+var _job_profile_digest: String = ""
+
+## 用于界面新鲜度提示的来源文件状态。
+## [br]
+## @api private
+var _job_inputs: Dictionary = {}
+
+## 选择本次共同发布的目标集合。
+## [br]
+## @api private
+var _batch_targets: LineEdit
+
+## 显示上次发布与候选批次的差异。
+## [br]
+## @api private
+var _release_changes: ItemList
+
+## 请求在阶段边界取消当前任务。
 ## [br]
 ## @api private
 var _cancel_button: Button
@@ -238,6 +273,8 @@ func _ready() -> void:
 ## [br]
 ## @api private
 func _process(delta: float) -> void:
+	if _release_job != null:
+		_poll_release()
 	if _task != null and not _task.is_running():
 		var result: Dictionary = GFVariantData.as_dictionary(_task.wait_to_finish())
 		_task = null
@@ -566,6 +603,17 @@ func _build_ui() -> void:
 			if _accept_callback(_issues, ui_generation):
 				_open_issue()
 	)
+	var _copy_location: Button = _button(
+		result_page,
+		"CopyCellLocation",
+		GFEditorText.text("config_pipeline.copy_cell_location"),
+		_copy_issue_location
+	)
+	_release_changes = ItemList.new()
+	_release_changes.name = "ReleaseChanges"
+	_release_changes.custom_minimum_size.y = 130
+	_release_changes.hide()
+	result_page.add_child(_release_changes)
 	_artifacts = ItemList.new()
 	_artifacts.name = "Artifacts"
 	_artifacts.custom_minimum_size.y = 85
@@ -598,6 +646,11 @@ func _build_ui() -> void:
 	_consumer_select.name = "ConsumerTarget"
 	_consumer_select.tooltip_text = GFEditorText.text("config_pipeline.choose_the_consumer_for_this_run_its_profile")
 	run_row.add_child(_consumer_select)
+	_batch_targets = LineEdit.new()
+	_batch_targets.name = "ReleaseTargets"
+	_batch_targets.placeholder_text = GFEditorText.text("config_pipeline.batch_targets")
+	_batch_targets.custom_minimum_size.x = 220
+	run_row.add_child(_batch_targets)
 	_baseline_profile = LineEdit.new()
 	_baseline_profile.name = "BaselineProfile"
 	_baseline_profile.placeholder_text = GFEditorText.text("config_pipeline.baseline_profile_for_comparison_res_or_user")
@@ -619,8 +672,18 @@ func _build_ui() -> void:
 	add_child(execution_note)
 	var actions: HFlowContainer = HFlowContainer.new()
 	add_child(actions)
+	var release_preview: Callable = func() -> void:
+		_request_run("export", true)
 	var compare: Callable = func() -> void:
 		_request_run("diff", false)
+	_run_buttons.append(
+		_button(
+			actions,
+			"ReleaseDiff",
+			GFEditorText.text("config_pipeline.release_diff"),
+			release_preview
+		)
+	)
 	var register_ids: Callable = func() -> void:
 		_request_run("register-ids", false)
 	_run_buttons.append(
@@ -1288,6 +1351,8 @@ func _start_preview() -> void:
 ## [br]
 ## @api private
 func _cancel_preview() -> void:
+	if _release_job != null:
+		_release_job.cancel()
 	_generation += 1
 	_preview_receipt.clear()
 	if _preparing_run:
@@ -1477,6 +1542,8 @@ func _request_run(operation: String, dry_run: bool) -> void:
 		if not target_id.is_empty():
 			_last_options["target"] = target_id
 	_last_options["baseline_profile"] = _baseline_profile.text.strip_edges()
+	if operation in ["export", "register-ids"] and not _batch_targets.text.strip_edges().is_empty():
+		_last_options["targets"] = _batch_targets.text.strip_edges()
 	for option: String in _checks:
 		var checkbox: CheckBox = _checks[option]
 		_last_options[option] = checkbox.button_pressed
@@ -1493,11 +1560,23 @@ func _request_run(operation: String, dry_run: bool) -> void:
 func _run_saved() -> void:
 	if not _has_active_context():
 		return
-	var admission: Dictionary = _session.get_admission_report()
+	var profile: GFConfigPipelineProfile = _session.get_profile()
+	var background: bool = (
+		profile != null
+		and (
+			profile.consumer_targets.size() > 1
+			or not profile.release_root.is_empty()
+		)
+		and _last_operation in ["export", "register-ids"]
+	)
+	_last_options["background"] = background
+	var admission: Dictionary = _session.get_admission_report(background)
 	if not GFVariantData.get_option_bool(admission, "success"):
 		_report.text = _format_operation_report(admission)
 		return
-	var profile: GFConfigPipelineProfile = _session.get_profile()
+	if background:
+		_execute_saved()
+		return
 	var sources: Array[Dictionary] = []
 	var common_parse: Dictionary = GFVariantData.get_option_dictionary(
 		profile.make_build_options(),
@@ -1561,6 +1640,22 @@ func _execute_saved() -> void:
 		return
 	_busy = true
 	_refresh_status()
+	if GFVariantData.get_option_bool(_last_options, "background"):
+		var job: _BACKGROUND_JOB_SCRIPT = _BACKGROUND_JOB_SCRIPT.new()
+		_job_profile_path = GFVariantData.get_option_string(
+			_session.get_state(),
+			"profile_path"
+		)
+		_job_profile_digest = FileAccess.get_sha256(_job_profile_path)
+		_job_inputs = _session.capture_release_inputs()
+		if job.start(_session.make_arguments(_last_operation, _last_options)):
+			_release_job = job
+			_cancel_button.disabled = false
+			return
+		_busy = false
+		_report.text = GFEditorText.text("config_pipeline.headless_worker_start_failed")
+		_refresh_status()
+		return
 	var result: Dictionary = _session.run_operation(_last_operation, _last_options)
 	_busy = false
 	_report.text = _COMMAND_SCRIPT.new().make_output_text(result)
@@ -1597,6 +1692,25 @@ func _show_result(result: Dictionary) -> void:
 	var root: TreeItem = _issues.create_item()
 	var runner: Dictionary = GFVariantData.get_option_dictionary(result, "runner_result")
 	var report: Dictionary = GFVariantData.get_option_dictionary(runner, "report")
+	_release_changes.clear()
+	var diff: Dictionary = GFVariantData.get_option_dictionary(runner, "release_diff")
+	for change: Dictionary in GFVariantData.get_option_array(diff, "changes"):
+		var label: String = (
+			"%s  %s  %s  %s"
+			% [
+				change.get("kind", ""),
+				change.get("table", ""),
+				change.get("id", ""),
+				change.get("field", ""),
+			]
+		)
+		if change.has("old") or change.has("new"):
+			label += (
+				"   %s → %s"
+				% [str(change.get("old", "")), str(change.get("new", ""))]
+			)
+		var _index: int = _release_changes.add_item(label)
+	_release_changes.visible = _release_changes.item_count > 0
 	var artifacts_written: bool = false
 	for value: Variant in GFVariantData.get_option_array(report, "issues"):
 		var issue: Dictionary = GFVariantData.as_dictionary(value)
@@ -1664,7 +1778,17 @@ func _show_result(result: Dictionary) -> void:
 			_artifacts.item_count - 1,
 			path
 		)
-	if not GFVariantData.get_option_bool(result, "success") and GFVariantData.get_option_bool(runner, "success"):
+	var strict_blocked: bool = GFVariantData.get_option_bool(
+		GFVariantData.get_option_dictionary(runner, "export_result"),
+		"strict_blocked"
+	)
+	if (
+		not GFVariantData.get_option_bool(result, "success")
+		and (
+			strict_blocked
+			or GFVariantData.get_option_bool(runner, "success")
+		)
+	):
 		var strict_status: String = GFEditorText.text("config_pipeline.strict_quality_checks_failed_no_files_were_written")
 		if GFVariantData.get_option_string(result, "operation") == "inspect":
 			strict_status = GFEditorText.text("config_pipeline.structure_checks_complete_strict_quality_checks_failed_no")
@@ -1819,6 +1943,30 @@ func _open_issue() -> void:
 		return
 	var issue: Dictionary = GFVariantData.as_dictionary(selected.get_metadata(0))
 	var path: String = GFVariantData.get_option_string(issue, "source")
+	var sheet: String = GFVariantData.get_option_string(issue, "sheet_name")
+	var cell: String = GFVariantData.get_option_string(issue, "cell")
+	if (
+		path.get_extension().to_lower() == "xlsx"
+		and not sheet.is_empty()
+		and not cell.is_empty()
+		and OS.get_name() == "Windows"
+	):
+		var opened: int = OS.create_process(
+			"powershell.exe",
+			[
+				"-NoProfile",
+				"-WindowStyle",
+				"Hidden",
+				"-File",
+				ProjectSettings.globalize_path("res://addons/gf/tools/config_pipeline/editor/open_excel_cell.ps1"),
+				ProjectSettings.globalize_path(path),
+				sheet,
+				cell,
+			]
+		)
+		if opened > 0:
+			_copy_issue_location()
+			return
 	if path.begins_with("res://"):
 		EditorInterface.get_file_system_dock().navigate_to_path(path)
 		_status.text = (
@@ -1907,3 +2055,57 @@ func _clear(container: Node) -> void:
 	for child: Node in container.get_children():
 		container.remove_child(child)
 		child.queue_free()
+
+
+## 更新当前批次的进度，只将匹配已保存 Profile 的完成报告交给页面。
+## [br]
+## @api private
+func _poll_release() -> void:
+	var result: Dictionary = _release_job.poll()
+	if result.is_empty():
+		var progress: Dictionary = _release_job.progress()
+		if not progress.is_empty():
+			_status.text = (
+				"%s  %s  %s  %d/%d"
+				% [
+					progress.get("batch_id", ""),
+					progress.get("stage", ""),
+					progress.get(
+						"table",
+						progress.get("target", "")
+					),
+					progress.get("completed", 0),
+					progress.get("total", 0),
+				]
+			)
+		return
+	_release_job = null
+	_busy = false
+	_cancel_button.disabled = true
+	if _session.get_state().profile_path == _job_profile_path and FileAccess.get_sha256(_job_profile_path) == _job_profile_digest:
+		_session.adopt_release_result(result, _job_inputs)
+		_report.text = _format_operation_report(result)
+		_show_result(result)
+	_refresh_status()
+
+
+## 把所选问题的来源、工作表与单元格复制到剪贴板。
+## [br]
+## @api private
+func _copy_issue_location() -> void:
+	var selected: TreeItem = _issues.get_selected()
+	if selected == null:
+		return
+	var issue: Dictionary = GFVariantData.as_dictionary(selected.get_metadata(0))
+	var location: String = str(issue.get("source", ""))
+	if not str(issue.get("sheet_name", "")).is_empty():
+		location += " / " + str(issue.sheet_name)
+	if not str(issue.get("cell", "")).is_empty():
+		location += " / " + str(issue.cell)
+	elif issue.has("line"):
+		location += (
+			" / %s,%s"
+			% [issue.line, issue.get("column", "")]
+		)
+	DisplayServer.clipboard_set(location)
+	_status.text = location

@@ -44,3 +44,24 @@ if not result["ok"]:
 提交或回滚前会复验对应 `Callable` 是否仍有效。提交回调失效会作为 `invalid_callable` 失败并按 `stop_on_error` 保留待处理项；回滚回调失效会作为失败保留在 committed 栈中，不会被当成“没有配置 rollback”的跳过项。
 
 同一个 batch 的 commit/rollback 是显式单一 transition。operation 或同步批次信号中重入 `commit()` / `rollback_committed()` 会返回 `error="transition_in_progress"`，不会再次执行当前 Callable；同一窗口内 `add_operation()` 返回 `-1`，`clear()` 不执行。需要串联下一批操作时，应等当前调用返回后再开始。
+
+
+## 业务拒绝与整批发布
+
+只在结果字典里明确返回 `ok = false` 才表示业务拒绝。返回普通布尔值 `false` 的操作会成功提交，载荷为 `false`。下面的第一步已提交并立即发出一次 `operation_committed`。
+
+```gdscript
+var value := {"stock": 10}
+var batch := GFMutationBatch.new()
+batch.add_operation(
+	func(): value.stock -= 3,
+	func(): value.stock += 3
+)
+batch.add_operation(func(): return {"ok": false, "error": "reservation_denied"})
+var result := batch.commit()
+assert(not result.ok and result.committed_count == 1 and value.stock == 7)
+var undo := batch.rollback_committed()
+assert(undo.ok and value.stock == 10)
+```
+
+补偿结束后，观察者仍然收到过第一步的通知。需要整批可见的导入器先把新值和待发消息放入私有候选；在 `result.ok` 且 `result.pending_count == 0` 时替换活动状态并发送消息。默认遇错停止后失败项仍待处理。

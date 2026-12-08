@@ -1137,3 +1137,57 @@ func _option_string_array(options: Dictionary, key: String) -> Array[String]:
 			var value: String = raw_value
 			result.append(value)
 	return result
+
+
+func test_exact_integer_lexemes_and_overflow_location() -> void:
+	var options: Dictionary = { "exact_integers": true, "reject_duplicate_members": true }
+	var reader: Dictionary = GFJsonDocumentReader.parse_text(
+		"[2,2.0,2e0,9007199254740992,9007199254740993,-9223372036854775808,9223372036854775807]",
+		GFJsonDocumentReader.Root.ARRAY,
+		options
+	)
+	var accepted: bool = reader.ok
+	assert_true(accepted)
+	assert_eq(
+		typeof(reader.data[0]),
+		TYPE_INT
+	)
+	assert_eq(
+		typeof(reader.data[1]),
+		TYPE_FLOAT
+	)
+	assert_eq(
+		typeof(reader.data[2]),
+		TYPE_FLOAT
+	)
+	var large: int = reader.data[3]
+	var large_next: int = reader.data[4]
+	assert_eq(
+		large_next - large,
+		1
+	)
+	assert_eq(
+		str(reader.data[5]),
+		"-9223372036854775808"
+	)
+	assert_eq(
+		str(reader.data[6]),
+		"9223372036854775807"
+	)
+	for literal: String in ["9223372036854775808", "-9223372036854775809"]:
+		var failure: Dictionary = GFJsonDocumentReader.parse_text(
+			'{"nested":[' + literal + ']}',
+			GFJsonDocumentReader.Root.OBJECT,
+			options
+		)
+		var accepted_overflow: bool = failure.ok
+		assert_false(accepted_overflow)
+		assert_true(failure.has("data") and failure.data == null)
+		assert_eq(
+			str(failure.error_kind),
+			"number_out_of_range"
+		)
+		assert_eq(
+			str(failure.pointer),
+			"/nested/0"
+		)

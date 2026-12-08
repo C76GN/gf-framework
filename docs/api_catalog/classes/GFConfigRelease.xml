@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFConfigRelease" path="addons/gf/standard/utilities/config/gf_config_release.gd" module="standard" extends="RefCounted" classDigest="5198e6eda2715bba2dc01e702c14e8dc1237f7bc88f14831a2551b0c6debdee8">
+	<description>一次固定当前配置发布清单。后续读取使用同一批次的相对路径、摘要和预算。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">runtime_handle</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants />
+	<properties />
+	<methods>
+		<member kind="method" name="pin">
+			<signature>static func pin(current_path: String) -&gt; GFConfigRelease:</signature>
+			<description>读取并固定一份已提交的清单。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">current_path: 发布根中的 current.json，可使用虚拟或绝对文件路径。</tag>
+				<tag name="return">固定的发布批次，失败为 null。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_identity">
+			<signature>func get_identity() -&gt; Dictionary:</signature>
+			<description>返回已固定的批次、输入摘要与生成时间。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">本次读取身份。</tag>
+				<tag name="schema">return: batch_id、input_digest、timestamp。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="read_artifact">
+			<signature>func read_artifact( target: StringName, role: StringName = &amp;"database", max_bytes: int = 67108864 ) -&gt; Dictionary:</signature>
+			<description>按固定批次读取并校验一个产物。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">target: 消费方名称。</tag>
+				<tag name="param">role: database 或 accessor。</tag>
+				<tag name="param">max_bytes: 单产物最大字节数。</tag>
+				<tag name="return">读取结果。</tag>
+				<tag name="schema">return: ok、error 或 bytes、destination、sha256。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

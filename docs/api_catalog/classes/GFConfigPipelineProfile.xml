@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigPipelineProfile" path="addons/gf/tools/config_pipeline/gf_config_pipeline_profile.gd" module="tools" extends="Resource" classDigest="2dbfac7010f6d0b6a00df6ed0bc805a24f9d67847b61b3d11c2e02ba3f91837b">
+<class name="GFConfigPipelineProfile" path="addons/gf/tools/config_pipeline/gf_config_pipeline_profile.gd" module="tools" extends="Resource" classDigest="b435211375783edc858816f09a2e46e6cfc887ef90a9d8bc3f7edd50d513e7bc">
 	<description>GFConfigPipelineProfile: 配置导表工具的批量构建声明。
 描述一组表来源、数据库标识、输出路径和构建选项，供编辑器工具、CI 或项目脚本复用。
 该资源属于可选 tool package，只表达制作期或 CI 期通用导表任务，不规定项目目录结构、业务字段语义或发布流程。</description>
@@ -120,6 +120,14 @@
 				<tag name="api">public</tag>
 				<tag name="schema">consumer_targets: Array[GFConfigPipelineConsumerTarget]，最多64项，ID唯一；每个目标需要独立的非空输出路径。</tag>
 				<tag name="since">12.0.0</tag>
+			</tags>
+		</member>
+		<member kind="property" name="release_root" decorators="@export">
+			<signature>var release_root: String = ""</signature>
+			<description>统一批次发布根。支持 user:// 和 res://.godot/；多目标未设置时按 Profile 使用独立默认根。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="property" name="default_consumer_target" decorators="@export">

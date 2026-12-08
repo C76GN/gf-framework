@@ -17,6 +17,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 记录当前操作遇到的底层文件或目录错误。
+## [br]
+## @api private
+const _IO_TRACE = preload("res://addons/gf/standard/utilities/storage/gf_storage_io_trace.gd")
+
 ## Storage 私有数据目录名。
 ## [br]
 ## @api private
@@ -1010,7 +1015,7 @@ func claim_family_for_framework(descriptor: Dictionary) -> Error:
 	if owner_write_error != OK:
 		var _staging_cleanup_error: Error = _remove_claim_staging(staging_path)
 		return owner_write_error
-	var install_error: Error = DirAccess.rename_absolute(staging_path, family_path)
+	var install_error: Error = _IO_TRACE.rename(staging_path, family_path)
 	if install_error != OK:
 		var _staging_cleanup_error_after_race: Error = _remove_claim_staging(staging_path)
 		if not DirAccess.dir_exists_absolute(family_path):
@@ -1684,7 +1689,7 @@ func _reconcile_claim_staging(descriptor: Dictionary) -> Error:
 	var family_parent: String = family_path.get_base_dir()
 	var prefix: String = family_path.get_file() + _CLAIM_STAGING_SEPARATOR
 	var staging_paths: Array[String] = []
-	var family_directory: DirAccess = DirAccess.open(family_parent)
+	var family_directory: DirAccess = _IO_TRACE.open_directory(family_parent)
 	if family_directory == null:
 		return ERR_FILE_CANT_OPEN
 	var begin_error: Error = family_directory.list_dir_begin()
@@ -1724,7 +1729,7 @@ func _reconcile_claim_staging(descriptor: Dictionary) -> Error:
 		valid_staging_paths.append(staging_path)
 	if not _path_leaf_exists(family_path) and not valid_staging_paths.is_empty():
 		var promoted_path: String = valid_staging_paths[0]
-		var promote_error: Error = DirAccess.rename_absolute(promoted_path, family_path)
+		var promote_error: Error = _IO_TRACE.rename(promoted_path, family_path)
 		if promote_error != OK and not _path_leaf_exists(family_path):
 			return promote_error
 	for staging_path: String in valid_staging_paths:
@@ -2073,7 +2078,7 @@ func _publish_json_if_absent(path: String, data: Dictionary) -> Error:
 	):
 		var _invalid_pending_cleanup: Error = _remove_file_if_exists(pending_path)
 		return ERR_FILE_CORRUPT
-	var publish_error: Error = DirAccess.rename_absolute(pending_path, path)
+	var publish_error: Error = _IO_TRACE.rename(pending_path, path)
 	if publish_error != OK:
 		var _pending_cleanup_after_race: Error = _remove_file_if_exists(pending_path)
 		if not FileAccess.file_exists(path):
@@ -2099,7 +2104,7 @@ func _reconcile_publish_pending_files(path: String, expected: Dictionary) -> Err
 	var target_leaf: String = path.get_file()
 	var prefix: String = target_leaf + _PUBLISH_PENDING_SEPARATOR
 	var candidate_paths: Array[String] = []
-	var parent_directory: DirAccess = DirAccess.open(parent_path)
+	var parent_directory: DirAccess = _IO_TRACE.open_directory(parent_path)
 	if parent_directory == null:
 		return ERR_FILE_CANT_OPEN
 	parent_directory.include_hidden = true
@@ -2170,7 +2175,7 @@ func _reconcile_publish_pending_files(path: String, expected: Dictionary) -> Err
 	if pending_paths.is_empty():
 		return OK
 	var promoted_path: String = pending_paths[0]
-	var promote_error: Error = DirAccess.rename_absolute(promoted_path, path)
+	var promote_error: Error = _IO_TRACE.rename(promoted_path, path)
 	if promote_error != OK and not FileAccess.file_exists(path):
 		return promote_error
 	var published: Dictionary = _read_json_dictionary(path)
@@ -2198,7 +2203,7 @@ func _reconcile_publish_pending_files(path: String, expected: Dictionary) -> Err
 static func _write_json_direct(path: String, data: Dictionary) -> Error:
 	if path.is_empty():
 		return ERR_INVALID_PARAMETER
-	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	var file: FileAccess = _IO_TRACE.open(path, FileAccess.WRITE)
 	if file == null:
 		return FileAccess.get_open_error()
 	var _stored: bool = file.store_string(JSON.stringify(data, "\t")) != null
@@ -2219,7 +2224,7 @@ static func _read_json_dictionary(path: String) -> Dictionary:
 			"error": ERR_FILE_NOT_FOUND,
 			"data": {},
 		}
-	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
+	var file: FileAccess = _IO_TRACE.open(path, FileAccess.READ)
 	if file == null:
 		return {
 			"ok": false,
@@ -2274,7 +2279,7 @@ static func _ensure_directory(path: String) -> Error:
 		return ERR_INVALID_PARAMETER
 	if DirAccess.dir_exists_absolute(path):
 		return OK
-	return DirAccess.make_dir_recursive_absolute(path)
+	return _IO_TRACE.mkdir(path)
 
 
 ## 文件不存在时返回 OK；存在时调用 DirAccess.remove_absolute。
@@ -2316,7 +2321,7 @@ static func _remove_claim_staging(staging_path: String) -> Error:
 ## @api private
 ## [br]
 static func _read_directory_entries(path: String) -> Dictionary:
-	var dir: DirAccess = DirAccess.open(path)
+	var dir: DirAccess = _IO_TRACE.open_directory(path)
 	if dir == null:
 		return { "error": ERR_FILE_CANT_OPEN, "names": [] }
 	# Catalog 库存必须包含全部物理证据，再由调用方校验形状和归属。
@@ -2341,7 +2346,7 @@ static func _read_directory_entries(path: String) -> Dictionary:
 static func _read_directory_entries_bounded(path: String, max_entries: int) -> Dictionary:
 	if max_entries <= 0:
 		return { "error": ERR_INVALID_PARAMETER, "names": [] }
-	var dir: DirAccess = DirAccess.open(path)
+	var dir: DirAccess = _IO_TRACE.open_directory(path)
 	if dir == null:
 		return { "error": ERR_FILE_CANT_OPEN, "names": [] }
 	# 隐藏条目同样属于物理证据，必须参与布局白名单和数量上限检查。
@@ -2371,7 +2376,7 @@ static func _path_leaf_is_link(path: String) -> bool:
 	var leaf_name: String = path.get_file()
 	if parent_path.is_empty() or leaf_name.is_empty():
 		return false
-	var parent: DirAccess = DirAccess.open(parent_path)
+	var parent: DirAccess = _IO_TRACE.open_directory(parent_path)
 	return parent != null and parent.is_link(leaf_name)
 
 

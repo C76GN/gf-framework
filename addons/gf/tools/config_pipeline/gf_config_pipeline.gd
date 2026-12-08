@@ -343,6 +343,14 @@ func build_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -
 ## [br]
 ## @schema return: Dictionary，包含 success、database、report、table_results、build_result、save_result、access_result、manifest_path、manifest、manifest_result、source_validation_report、profile_id、output_path、error、transaction_result、recovery_required、recovery_action 和 recovery_transaction；写 manifest 时会在事务完成前复核 source_receipt，来源变化会回滚整批产物；recovery_required 为 true 时调用方必须按 recovery_action 使用 recovery_transaction 完成结果要求的终态动作。build_result另含input_capture:Dictionary（GFConfigPipelineArtifactManifest.capture_inputs结果）和stable_id_plan；登记簿写入归同一文件事务，所有导出均复核输入，来源变化则拒绝或回滚。
 func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:
+	if (
+		profile != null
+		and (
+			not profile.release_root.is_empty()
+			or profile.consumer_targets.size() > 1
+		)
+	):
+		return _export_release(profile, options)
 	var effective_options: Dictionary = options.duplicate(false)
 	if profile != null:
 		var admission_options: Dictionary = _make_profile_build_session(
@@ -412,6 +420,25 @@ func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 			GFDiagnosticMessage.get_field(build_result, "error")
 		)
 
+	var report: Dictionary = GFVariantData.get_option_dictionary(build_result, "report")
+	if (
+		GFVariantData.get_option_bool(effective_options, "strict")
+		and (
+			GFVariantData.get_option_int(report, "warning_count") > 0
+			or not GFVariantData.get_option_array(report, "warnings").is_empty()
+		)
+	):
+		var blocked: Dictionary = _make_profile_export_result(
+			false,
+			build_result,
+			{},
+			{},
+			profile_id,
+			output_path,
+			GFDiagnosticMessage.create("config_pipeline.the_table_import_report_contains_warnings_under_strict", "严格模式下导表报告存在 warning。")
+		)
+		blocked["strict_blocked"] = true
+		return blocked
 	var database: GFConfigDatabaseResource = _get_database_from_result(build_result)
 	build_result["input_capture"] = input_capture
 	var id_plan: Dictionary = GFVariantData.get_option_dictionary(build_result, "stable_id_plan")
@@ -1668,6 +1695,32 @@ func _build_database(sources: Array, options: Dictionary) -> Dictionary:
 			continue
 
 		var source: GFConfigPipelineTableSource = source_value
+		var progress: Dictionary = GFVariantData.get_option_dictionary(options, "release_progress")
+		if not progress.is_empty():
+			var job_dir: String = GFVariantData.get_option_string(progress, "directory")
+			if FileAccess.file_exists(job_dir.path_join("cancel")):
+				return {
+					"success": false,
+					"error": "cancelled",
+					"report": report,
+				}
+			var progress_file: FileAccess = FileAccess.open(
+				job_dir.path_join("progress.json"),
+				FileAccess.WRITE
+			)
+			if progress_file != null:
+				var _stored: bool = progress_file.store_string(
+					JSON.stringify(
+						{
+							"stage": "compile",
+							"batch_id": progress.get("batch_id"),
+							"table": source.table_name,
+							"completed": table_results.size(),
+							"total": sources.size(),
+						}
+					)
+				)
+				progress_file.close()
 		var table_result: Dictionary = _compile_table(
 			source,
 			options,
@@ -2700,4 +2753,22 @@ func _save_database_json(
 		OK,
 		"",
 		artifact_report
+	)
+
+
+## 使用流水线已装配的阶段编译且只读取一份作者 IR。
+## [br]
+## @api private
+func _export_release(profile: GFConfigPipelineProfile, options: Dictionary) -> Dictionary:
+	const Publisher = preload("res://addons/gf/tools/config_pipeline/gf_config_batch_publisher.gd")
+	var publisher: Publisher = Publisher.new()
+	return publisher.publish(
+		profile,
+		options,
+		_build_database,
+		_make_profile_build_session,
+		_target_stage,
+		_commit_stage,
+		save_database,
+		generate_access
 	)

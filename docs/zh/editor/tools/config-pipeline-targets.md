@@ -91,3 +91,28 @@ profile.stable_id_restorations = {
 输入凭据完整编码内存声明，保留值类型且不因字典插入顺序改变；不会采用诊断报告的集合截断结果。每次声明摘要限制为深度 64、65536 个值和 4 MiB 规范编码字节；超限或包含无法编码的对象等值时，`capture_inputs()` 返回失败与空 `digest`，不能用于批准导出。更新到这一实现后，已有预览凭据需要重新生成。
 
 正式导出在构建前、文件事务前和事务完成前复核作者输入，登记簿自己的写入单独匹配候选摘要。输入变化导致拒绝或整批回滚。文件事务沿用现有工作区独占写入前提，不提供跨进程数据库锁；项目构建与外部编辑应避免同时写同一登记簿或产物。校验、摘要和差异处理是有预算的同步制作期操作，不承诺帧耗时。
+
+
+## 固定一个发布批次
+
+两个及以上消费目标一次导出全部目标。单目标可设置 Profile 的 `release_root` 使用同一协议。可以选 `user://config-releases` 或项目的 `res://.godot/config-releases`。清单的切换由制作机上的 Python 3 完成；设置 `GF_PYTHON` 可指定解释器。游戏通过 GFConfigRelease 读取本地产物。
+
+工作台的预览和 CLI `--strict` 都会在写入之前结算 warning。一次发布使用一份作者 IR。每个目标按自己的字段授权重新校验引用并生成数据库和访问器。稳定 ID 有待登记变化时运行 `--operation register-ids`。登记簿随同一批次发布，下次编译以已提交的登记为基线。
+
+```gdscript
+var release := GFConfigRelease.pin("user://config-releases/current.json")
+if release == null:
+	return ERR_FILE_CORRUPT
+var asset := release.read_artifact(&"client", &"database")
+if not asset.ok:
+	return ERR_FILE_CANT_READ
+var receipt := release.get_identity()
+print(receipt.batch_id, receipt.input_digest, receipt.timestamp)
+```
+
+构建程序为一次构建固定一份清单，选择自己有权分发的目标，将经摘要验证的字节写到准备好的构建目录中对应的 `destination`。作者快照和其他目标留在制作端。批次路径长期有效，所有者在读者释放后可回收旧批次。进程退出会释放提交锁，切换前中断的候选批次可以在停写维护时按清单引用清理。
+
+工作台在独立 headless 进程中执行批次预览、发布及登记。这些操作采用 Profile 和编译器的预算，可处理超过小表预览 4000 个单元格的输入。页面轮询文件时间和长度以提示来源变化，提交前由编译进程复核精确摘要。报告提供批次、阶段、表或目标、已处理数与总数。取消在表间和提交点检查。差异以当前已成功发布的作者快照为基线，含新增、删除、类型变更及逐字段旧值和新值。问题列表可以复制工作簿、Sheet 和单元格。在安装 Excel 的 Windows 制作机上双击 XLSX 来源可打开对应单元格。
+
+
+CLI 的 `--targets client,server` 与工作台的发布目标输入框可以指定一个目标集合。默认清单包含全部声明的目标。真子集写入同一根下按排序目标集合标识的独立清单，实际位置见报告中的 `manifest_path`。这样给工具发布一个子集也不会改变游戏读取的完整清单。

@@ -74,3 +74,25 @@ var parsed := GFConfigTableImporter.parse_config_file_table(text, {
 校验报告固定包含 `ok`、`row_count`、`error_count`、`warning_count` 和 `issues`。
 
 项目工具可以直接把 `issues` 渲染成表格或控制台输出；项目自定义导入工具或校验规则若需要创建同形状报告，可以复用 `GFConfigValidationReport`。`add_issue()` 会在 issue 创建时把 positional `row_key` 与受支持的 context 字段统一规范化为 JSON-safe 值；Object、非有限浮点数和 Godot 结构类型会变成带类型信息的稳定 marker，而不是保留活对象或等到 `JSON.stringify()` 时退化。
+
+
+## 校验物理行宽
+
+CSV 和二维文本数组都接受 `{"strict_row_width": true}`。表头为 `key,source,target` 时，`goal,Hold` 在第 2 行第 3 列报缺列，`goal,Hold,` 表示明确清空 target。错误结果不含部分记录。关闭此选项时短行仍补空。检查使用过滤注释列前的表头宽度，跳过空白行、注释行及未启用的条件段。
+
+
+## 精确整数与多语言参数
+
+普通文档可调用 `GFJsonDocumentReader.read_file(path, GFJsonDocumentReader.Root.OBJECT, {"exact_integers": true, "reject_duplicate_members": true})`。整数 token 保留 int64，带小数点或指数的 token 使用 float。越界整数产生带位置的失败报告。需要原文摘要时加入 `include_content_sha256`。
+
+在多语言表的 Schema 的 `record_validation_rules` 中添加 `GFMessageParametersValidationRule`，把 `key_field` 指向词条 ID，将 `locales` 设置为各译文列。下例允许英文缺少称呼，并允许繁体中文暂缺译文。
+
+```gdscript
+rule.locales = ["en", "zh_Hant"]
+rule.contracts = {"move": {"required": ["seat"], "optional": ["name"], "allow_missing_locales": ["zh_Hant"]}}
+```
+
+`{{seat}}` 可以出现多次或调整语序。`\{{seat}}` 表示字面文本。自定义单花括号时，校验规则与格式化器使用相同的 `variable_prefix`、`variable_suffix`。构建、CLI 和发布均消费同一份校验报告，未知参数附有它在译文中的字符偏移。
+
+
+项目自定义制作工具可用 `GFTextPlaceholders.next_segment()` 获取与显示端一致的字符区间和转义标记。

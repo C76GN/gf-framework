@@ -31,6 +31,11 @@ enum Root {
 
 # --- 常量 ---
 
+## 精确整数及源码定位由制作工具和文档入口共用。
+## [br]
+## @api private
+const _SOURCE_PARSER = preload("res://addons/gf/kernel/core/gf_json_source_parser.gd")
+
 ## 供无全局类缓存的命令行宿主加载路径规范化工具。
 ## [br]
 ## @api private
@@ -108,7 +113,7 @@ static func parse_text(
 ## [br]
 ## @param options: 本次读取的预算、重复成员名与原文摘要策略。
 ## [br]
-## @schema options: Dictionary，与 parse_text 使用相同的 max_bytes、max_depth、max_nodes、max_string_chars、reject_duplicate_members 和 include_content_sha256，默认预算相同。
+## @schema options: Dictionary，与 parse_text 使用相同的 max_bytes、max_depth、max_nodes、max_string_chars、reject_duplicate_members、exact_integers 和 include_content_sha256，默认预算相同。
 ## [br]
 ## @return: 带规范化来源路径、实际字节数和错误分类的读取结果。
 ## [br]
@@ -247,7 +252,11 @@ static func _new_report(
 					"Expected a positive integer for %s." % key
 				)
 			report[key] = value
-		elif key == "include_content_sha256" or key == "reject_duplicate_members":
+		elif key in [
+			"include_content_sha256",
+			"reject_duplicate_members",
+			"exact_integers",
+		]:
 			if not value is bool:
 				return _fail(
 					report,
@@ -293,16 +302,43 @@ static func _parse_text(
 	var admitted: String = _scan_text(text, report)
 	if report.error_kind != "":
 		return report
-	var parser: JSON = JSON.new()
-	if parser.parse(admitted) != OK:
-		return _fail(
-			report,
-			"parse_failed",
-			"parse_failed",
-			"Line %d: %s."
-			% [parser.get_error_line(), parser.get_error_message()]
+	var value: Variant
+	var exact: bool = options.get("exact_integers", false)
+	if exact:
+		var parsed: Dictionary = _SOURCE_PARSER.new().parse_text(
+			text,
+			{
+				"max_depth": report.max_depth,
+				"max_nodes": report.max_nodes,
+				"max_string_bytes": report.max_bytes,
+				"capture_spans": false,
+				"reject_duplicate_members": options.get("reject_duplicate_members", false),
+			}
 		)
-	var value: Variant = parser.data
+		if not parsed.ok:
+			var reason: String = str(parsed.error_kind)
+			if reason == "duplicate_field":
+				reason = "duplicate_member"
+			report["pointer"] = parsed.pointer
+			report["span"] = parsed.span
+			return _fail(
+				report,
+				reason,
+				reason,
+				str(parsed.error)
+			)
+		value = parsed.value
+	else:
+		var parser: JSON = JSON.new()
+		if parser.parse(admitted) != OK:
+			return _fail(
+				report,
+				"parse_failed",
+				"parse_failed",
+				"Line %d: %s."
+				% [parser.get_error_line(), parser.get_error_message()]
+			)
+		value = parser.data
 	var object_allowed: bool = value is Dictionary and roots != Root.ARRAY
 	var array_allowed: bool = value is Array and roots != Root.OBJECT
 	if not (object_allowed or array_allowed):
@@ -313,7 +349,7 @@ static func _parse_text(
 			"Expected %s, received %s."
 			% [Root.keys()[roots], type_string(typeof(value))]
 		)
-	if options.get("reject_duplicate_members", false):
+	if not exact and options.get("reject_duplicate_members", false):
 		var offset: int = _find_duplicate_member(text)
 		if offset >= 0:
 			return _fail(

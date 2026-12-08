@@ -1,6 +1,6 @@
 @tool
 
-# GF Config Pipeline 有界 ZIP 支持：为可信消费方提供同一私有快照上的中央目录预检与受控读取。
+# GF Archive 有界 ZIP 支持：为可信消费方提供同一私有快照上的中央目录预检与受控读取。
 #
 # 这里只验证 ZIP 格式、portable 路径和资源预算，不解释 XLSX
 # 布局或目标目录策略，也不提供通用解包入口或向调用方目标目录写入。快照
@@ -323,7 +323,7 @@ static var _snapshot_mutex: Mutex = Mutex.new()
 ## [br]
 ## @api framework_internal
 ## [br]
-## @layer tools/config_pipeline
+## @layer extensions/archive
 ## [br]
 ## @param archive_path: ZIP 文件路径。
 ## [br]
@@ -366,7 +366,7 @@ static func open_archive(
 ## [br]
 ## @api framework_internal
 ## [br]
-## @layer tools/config_pipeline
+## @layer extensions/archive
 ## [br]
 ## @return 任何会话均不能越过的归档压缩字节数。
 static func get_absolute_max_archive_bytes() -> int:
@@ -377,7 +377,7 @@ static func get_absolute_max_archive_bytes() -> int:
 ## [br]
 ## @api framework_internal
 ## [br]
-## @layer tools/config_pipeline
+## @layer extensions/archive
 ## [br]
 ## @return 任何会话均不能越过的累计解压字节数。
 static func get_absolute_max_total_uncompressed_bytes() -> int:
@@ -393,7 +393,7 @@ static func get_absolute_max_total_uncompressed_bytes() -> int:
 ## [br]
 ## @api framework_internal
 ## [br]
-## @layer tools/config_pipeline
+## @layer extensions/archive
 ## [br]
 ## @param archive_path: ZIP 文件路径。
 ## [br]
@@ -431,7 +431,7 @@ static func inspect_archive(
 ## [br]
 ## @api framework_internal
 ## [br]
-## @layer tools/config_pipeline
+## @layer extensions/archive
 ## [br]
 ## @param session: open_archive() 返回的 opaque session。
 ## [br]
@@ -476,7 +476,7 @@ static func get_inspection(session: Dictionary) -> Dictionary:
 ## [br]
 ## @api framework_internal
 ## [br]
-## @layer tools/config_pipeline
+## @layer extensions/archive
 ## [br]
 ## @param session: open_archive() 返回的 opaque session。
 ## [br]
@@ -500,7 +500,7 @@ static func get_files(session: Dictionary) -> PackedStringArray:
 ## [br]
 ## @api framework_internal
 ## [br]
-## @layer tools/config_pipeline
+## @layer extensions/archive
 ## [br]
 ## @param session: open_archive() 返回的 opaque session。
 ## [br]
@@ -703,7 +703,7 @@ static func read_entry(
 ## [br]
 ## @api framework_internal
 ## [br]
-## @layer tools/config_pipeline
+## @layer extensions/archive
 ## [br]
 ## @param session: open_archive() 返回的 opaque session。
 ## [br]

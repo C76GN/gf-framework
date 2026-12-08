@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
 import stat
+import subprocess
 import sys
+import tempfile
+import threading
+import time
+import unittest
 import uuid
 
 ROOT = next(parent for parent in Path(__file__).resolve().parents if (parent / "tools/gf_maintenance.py").is_file())
@@ -20,6 +26,7 @@ FIXTURES = Path("tests/gf_core/tools/config_pipeline/fixtures")
 SUCCESS = "GF_CONFIG_WORKBENCH_EDITOR_SMOKE_OK"
 FAILURE = "GF_CONFIG_WORKBENCH_EDITOR_SMOKE_FAILED"
 MAX_FILE_BYTES = 32 * 1024 * 1024
+PUBLISHER = ROOT / "addons/gf/tools/config_pipeline/commit_release.py"
 
 
 def inventory(source: Path) -> dict[str, str]:
@@ -87,6 +94,129 @@ def run_phase(name: str, command: list[str], project: Path, environment: dict[st
 	return {"ok": not issues, "name": name, "return_code": result.return_code, "issues": issues, "notes": list(result.notes)}
 
 
+class ReleaseCommitTests(unittest.TestCase):
+	"""在独立宿主进程中验证同一配置发布根的竞争、退出与读取一致性。"""
+	def setUp(self):
+		temp = tempfile.TemporaryDirectory()
+		self.addCleanup(temp.cleanup)
+		self.root = Path(temp.name)
+		self.publisher = self.root / "commit_release.py"
+		self.publisher.write_bytes(PUBLISHER.read_bytes())
+		self.current = self.root / "current.json"
+		self.first = self.make_batch()
+		subprocess.run(self.command(self.first, "missing"), check=True, capture_output=True, timeout=15)
+		self.baseline = hashlib.sha256(self.current.read_bytes()).hexdigest()
+
+	def make_batch(self):
+		batch = uuid.uuid4().hex
+		folder = self.root / "batches" / batch
+		folder.mkdir(parents=True)
+		targets = {}
+		for target in ("client", "server"):
+			payload = f"{target}/{batch}".encode()
+			(folder / target).write_bytes(payload)
+			targets[target] = hashlib.sha256(payload).hexdigest()
+		(folder / "manifest.json").write_text(json.dumps({"batch_id": batch, "targets": targets}), encoding="utf-8")
+		return batch
+
+	def command(self, batch, base):
+		return [sys.executable, str(self.publisher), str(self.root), batch, base]
+
+	def checked_read(self):
+		for attempt in range(9):
+			try:
+				manifest = json.loads(self.current.read_bytes())
+				break
+			except PermissionError:
+				if attempt == 8:
+					raise
+				time.sleep(0.002)
+		folder = self.root / "batches" / manifest["batch_id"]
+		for target, expected in manifest["targets"].items():
+			self.assertEqual(hashlib.sha256((folder / target).read_bytes()).hexdigest(), expected)
+		return manifest["batch_id"]
+
+	def test_competing_publishers_expose_only_complete_batches(self):
+		batches = [self.make_batch() for _ in range(4)]
+		stop = threading.Event()
+		ready = threading.Event()
+		observed = set()
+		failures = []
+
+		def observe():
+			try:
+				while not stop.is_set():
+					observed.add(self.checked_read())
+					ready.set()
+			except Exception as error:
+				failures.append(error)
+
+		reader = threading.Thread(target=observe)
+		reader.start()
+		try:
+			self.assertTrue(ready.wait(5))
+			writers = []
+			try:
+				for batch in batches:
+					writers.append(subprocess.Popen(
+						self.command(batch, self.baseline), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+					))
+				codes = [writer.wait(timeout=15) for writer in writers]
+			finally:
+				for writer in writers:
+					if writer.poll() is None:
+						writer.kill()
+						writer.wait()
+		finally:
+			stop.set()
+			reader.join(5)
+		self.assertFalse(reader.is_alive())
+		self.assertEqual(failures, [])
+		self.assertEqual(codes.count(0), 1)
+		winner = batches[codes.index(0)]
+		self.assertEqual(self.checked_read(), winner)
+		self.assertLessEqual(observed, {self.first, winner})
+
+	def test_process_termination_before_switch_preserves_previous_batch(self):
+		ready = self.root / "ready"
+		hold_before_replace = """
+import importlib.util, sys, time
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("release", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+def hold(*args):
+    Path(sys.argv[5]).touch()
+    time.sleep(60)
+module.os.replace = hold
+module.publish(*sys.argv[2:5])
+"""
+		writer = subprocess.Popen([sys.executable, "-B", "-c", hold_before_replace, str(self.publisher),
+			str(self.root), self.make_batch(), self.baseline, str(ready)])
+		try:
+			deadline = time.monotonic() + 10
+			while not ready.exists() and writer.poll() is None and time.monotonic() < deadline:
+				time.sleep(0.01)
+			self.assertTrue(ready.exists())
+		finally:
+			if writer.poll() is None:
+				writer.kill()
+			writer.wait(timeout=5)
+		self.assertEqual(self.checked_read(), self.first)
+		following = self.make_batch()
+		subprocess.run(self.command(following, self.baseline), check=True, capture_output=True, timeout=15)
+		self.assertEqual(self.checked_read(), following)
+
+
+def run_release_commit_phase(logs: Path) -> dict[str, object]:
+	"""保存两个独立进程场景的测试结果，汇入配置工作台的集成报告。"""
+	output = io.StringIO()
+	suite = unittest.defaultTestLoader.loadTestsFromTestCase(ReleaseCommitTests)
+	result = unittest.TextTestRunner(stream=output, verbosity=2).run(suite)
+	(logs / "release-commit.log").write_text(output.getvalue(), encoding="utf-8")
+	return {"name": "release_commit", "tests_run": result.testsRun, "ok": result.testsRun > 0 and result.wasSuccessful()}
+
+
 def main() -> int:
 	"""在私有编辑器工程中分阶段验证配置工作台，并按各阶段结果返回退出状态。"""
 	logs = ROOT / "ai_analysis/godot_logs" / ("config-workbench-smoke-" + uuid.uuid4().hex)
@@ -110,7 +240,7 @@ def main() -> int:
 			common = [str(executable), "--headless", "--editor", "--audio-driver", "Dummy", "--path", str(project)]
 			project_text = 'config_version=5\n\n[application]\nconfig/name="GF Config Workbench Smoke"\n\n[editor_plugins]\nenabled=PackedStringArray(%s)\n'
 			(project / "project.godot").write_text(project_text % "", encoding="utf-8")
-			phases: list[dict[str, object]] = []
+			phases: list[dict[str, object]] = [run_release_commit_phase(logs)]
 			report["phases"] = phases
 			phase = run_phase("import", [*common, "--import", "--quit", "--log-file", str(logs / "import.godot.log")], project, environment, logs)
 			phases.append(phase)

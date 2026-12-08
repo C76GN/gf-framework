@@ -74,10 +74,25 @@ var _result: Dictionary = {}
 ## @api private
 var _preview_input_digest: String = ""
 
+## 上次批次预览采用的当前清单摘要。
+## [br]
+## @api private
+var _preview_release_base: String = ""
+
+## 上次批次预览对应的 Profile 路径。
+## [br]
+## @api private
+var _preview_release_path: String = ""
+
 ## 执行前捕获的 Profile、资源依赖和来源摘要，用于事后及定时新鲜度复核。
 ## [br]
 ## @api private
 var _input_digests: Dictionary = {}
+
+## 后台执行使用文件元数据提示过期，精确内容摘要由编译进程核对。
+## [br]
+## @api private
+var _background_inputs: bool = false
 
 ## 后端尚需恢复的事务报告；保留其原始句柄和终态动作，未解决前拒绝新的保存与执行。
 ## [br]
@@ -305,7 +320,7 @@ func save_profile(path: String = "") -> Dictionary:
 	}
 
 
-## 使用保存的 Profile 与显式执行参数调用既有 Command；严格失败可发生在文件提交之后。
+## 使用保存的 Profile 与显式执行参数调用既有 Command；严格模式先结算诊断再提交。
 ## [br]
 ## @api framework_internal
 ## [br]
@@ -330,6 +345,7 @@ func run_operation(operation: String, options: Dictionary) -> Dictionary:
 		_stale = true
 		_result = { "success": false, "error": "The saved Profile changed on disk. Reload it before running." }
 		return _result
+	_background_inputs = false
 	var before_inputs: Dictionary = _capture_inputs()
 	var start_usec: int = Time.get_ticks_usec()
 	_result = _COMMAND_SCRIPT.new().run(
@@ -375,11 +391,16 @@ func make_arguments(operation: String, options: Dictionary) -> PackedStringArray
 		"--operation",
 		operation,
 		"--json",
-		"--max-validation-cells",
-		"4000",
-		"--max-source-bytes",
-		str(_MAX_SOURCE_BYTES),
 	]
+	if not GFVariantData.get_option_bool(options, "background"):
+		arguments.append_array(
+			[
+				"--max-validation-cells",
+				"4000",
+				"--max-source-bytes",
+				str(_MAX_SOURCE_BYTES),
+			]
+		)
 	for option: String in [
 		"dry_run",
 		"changed_only",
@@ -388,7 +409,11 @@ func make_arguments(operation: String, options: Dictionary) -> PackedStringArray
 	]:
 		if GFVariantData.get_option_bool(options, option):
 			var _appended: bool = arguments.append("--" + option.replace("_", "-"))
-	for option: String in ["target", "baseline_profile"]:
+	for option: String in [
+		"target",
+		"targets",
+		"baseline_profile",
+	]:
 		var value: String = GFVariantData.get_option_string(options, option)
 		if not value.is_empty():
 			arguments.append_array(["--" + option.replace("_", "-"), value])
@@ -398,21 +423,28 @@ func make_arguments(operation: String, options: Dictionary) -> PackedStringArray
 		and not _preview_input_digest.is_empty()
 	):
 		arguments.append_array(["--expected-input-digest", _preview_input_digest])
+		if not _preview_release_base.is_empty() and _preview_release_path == _profile_path:
+			arguments.append_array(["--expected-release-base", _preview_release_base])
 	return arguments
 
 
-## 检查工作台小表支持范围；该字节预算不构成执行时长或内存保证。
+## 检查工作台来源和资源。后台批次由独立编译进程执行 Profile 的预算。
+## [br]
+## @param background: 是否执行已保存的后台批次。
 ## [br]
 ## @api framework_internal
 ## [br]
 ## @return: 有界来源准入报告。
 ## [br]
 ## @schema return: Dictionary，包含 success、error、source_count、total_bytes。
-func get_admission_report() -> Dictionary:
+func get_admission_report(background: bool = false) -> Dictionary:
 	if (
 		_profile == null
 		or _profile.sources.is_empty()
-		or _profile.sources.size() > _MAX_SOURCES
+		or (
+			not background
+			and _profile.sources.size() > _MAX_SOURCES
+		)
 	):
 		return { "success": false, "error": "The workbench supports 1–16 sources. Use the CLI for larger batches." }
 	if GFVariantData.get_option_bool(_recovery_result, "recovery_required"):
@@ -426,6 +458,14 @@ func get_admission_report() -> Dictionary:
 			editor_error
 		)
 		return rejected
+	if background:
+		if (
+			_dirty
+			or _profile_path.is_empty()
+			or _saved_digest != FileAccess.get_sha256(_profile_path)
+		):
+			return { "success": false, "error": "Save or reload the Profile before running." }
+		return { "success": true, "source_count": _profile.sources.size() }
 	var total: int = 0
 	for source: GFConfigPipelineTableSource in _profile.sources:
 		if source == null:
@@ -462,9 +502,9 @@ func refresh_freshness() -> void:
 	if _stale or _input_digests.is_empty():
 		return
 	if not GFVariantData.get_option_bool(
-		get_admission_report(),
+		get_admission_report(_background_inputs),
 		"success"
-	) or _capture_inputs() != _input_digests:
+	) or _capture_inputs(_background_inputs) != _input_digests:
 		_stale = true
 
 
@@ -509,6 +549,41 @@ func recover() -> Dictionary:
 		_pending_profile_save.clear()
 	_stale = true
 	return _recovery_result
+
+
+## 将独立工作进程完成的同一份报告交给工作台。
+## [br]
+## @api framework_internal
+## [br]
+## @param result: 命令的 JSON 结果。
+## [br]
+## @schema result: success、runner_result、dry_run 和 error。
+## [br]
+## @param captured_inputs: 启动工作进程时保存的文件状态。
+## [br]
+## @schema captured_inputs: 路径映射到修改时间、字节长度或缺失标记。
+func adopt_release_result(result: Dictionary, captured_inputs: Dictionary) -> void:
+	_result = result
+	var runner: Dictionary = GFVariantData.get_option_dictionary(result, "runner_result")
+	_recovery_result = GFVariantData.get_option_dictionary(runner, "export_result")
+	_background_inputs = true
+	_input_digests = captured_inputs
+	var manifest: Dictionary = GFVariantData.get_option_dictionary(runner, "manifest")
+	_preview_input_digest = str(manifest.get("input_digest", "")) if result.get("success", false) and result.get("dry_run", false) else ""
+	_preview_release_base = str(manifest.get("baseline_sha256", "")) if not _preview_input_digest.is_empty() else ""
+	_preview_release_path = _profile_path
+	_stale = _dirty or captured_inputs != _capture_inputs(true)
+
+
+## 返回交给后台发布进程前固定的来源身份。
+## [br]
+## @api framework_internal
+## [br]
+## @return: 输入路径与摘要。
+## [br]
+## @schema return: String 路径到修改时间与字节数、missing 或 unreadable 的映射。
+func capture_release_inputs() -> Dictionary:
+	return _capture_inputs(true)
 
 
 # --- 私有/辅助方法 ---
@@ -622,20 +697,45 @@ func _append_structured_editor_resources(resources: Array[Resource]) -> bool:
 ## 为当前已保存任务收集路径到文件摘要的映射，覆盖 Profile 依赖及各数据源；只用于结果新鲜度判断。
 ## [br]
 ## @api private
-func _capture_inputs() -> Dictionary:
-	var result: Dictionary = { _profile_path: FileAccess.get_sha256(_profile_path) }
-	_capture_resource_dependencies(_profile_path, result)
+func _capture_inputs(metadata_only: bool = false) -> Dictionary:
+	var result: Dictionary = { _profile_path: _file_identity(_profile_path, metadata_only) }
+	_capture_resource_dependencies(
+		_profile_path,
+		result,
+		metadata_only
+	)
 	for source: GFConfigPipelineTableSource in _profile.sources:
-		result[source.source_path] = FileAccess.get_sha256(source.source_path)
+		if source != null:
+			result[source.source_path] = _file_identity(source.source_path, metadata_only)
 	if not _profile.stable_id_registry_path.is_empty():
-		result[_profile.stable_id_registry_path] = FileAccess.get_sha256(_profile.stable_id_registry_path) if FileAccess.file_exists(_profile.stable_id_registry_path) else "missing"
+		result[_profile.stable_id_registry_path] = _file_identity(_profile.stable_id_registry_path, metadata_only)
 	return result
+
+
+## 选择轻量新鲜度提示或供同步操作使用的完整摘要。
+## [br]
+## @api private
+func _file_identity(path: String, metadata_only: bool) -> Variant:
+	if not FileAccess.file_exists(path):
+		return "missing"
+	if not metadata_only:
+		return FileAccess.get_sha256(path)
+	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return "unreadable"
+	var size: int = file.get_length()
+	file.close()
+	return [FileAccess.get_modified_time(path), size]
 
 
 ## 按 ResourceLoader 依赖信息递归记录 tres/res/gd 摘要；已记录路径终止递归，脚本只取摘要不继续展开。
 ## [br]
 ## @api private
-func _capture_resource_dependencies(path: String, result: Dictionary) -> void:
+func _capture_resource_dependencies(
+	path: String,
+	result: Dictionary,
+	metadata_only: bool
+) -> void:
 	for dependency: String in ResourceLoader.get_dependencies(path):
 		var dependency_path: String = dependency.get_slice(
 			"::",
@@ -647,6 +747,10 @@ func _capture_resource_dependencies(path: String, result: Dictionary) -> void:
 			"gd",
 		]:
 			continue
-		result[dependency_path] = FileAccess.get_sha256(dependency_path)
+		result[dependency_path] = _file_identity(dependency_path, metadata_only)
 		if dependency_path.get_extension() != "gd":
-			_capture_resource_dependencies(dependency_path, result)
+			_capture_resource_dependencies(
+				dependency_path,
+				result,
+				metadata_only
+			)

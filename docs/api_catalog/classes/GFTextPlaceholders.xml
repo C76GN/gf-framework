@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFTextPlaceholders" path="addons/gf/standard/foundation/text/gf_text_placeholders.gd" module="standard" extends="RefCounted" classDigest="50d49ea29b50c7e93098b0d4fa5fe5e97e48510ec7b5af92258b6cd30dc27dc9">
+	<description>按显示端使用的分隔符扫描占位符。奇数个紧邻的反斜杠转义一次。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">runtime_service</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants />
+	<properties />
+	<methods>
+		<member kind="method" name="next_segment">
+			<signature>static func next_segment( text: String, prefix: String, suffix: String, offset: int ) -&gt; Vector3i:</signature>
+			<description>从指定字符偏移查找一个完整片段。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">text: 原始文本。</tag>
+				<tag name="param">prefix: 起始分隔符。</tag>
+				<tag name="param">suffix: 结束分隔符。</tag>
+				<tag name="param">offset: 开始搜索的字符偏移。</tag>
+				<tag name="return">x 为起点、y 为结束后位置、z 为转义标记。找不到时 x 为 -1。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

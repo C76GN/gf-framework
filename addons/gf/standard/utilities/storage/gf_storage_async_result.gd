@@ -310,6 +310,21 @@ func to_dict() -> Dictionary:
 	}
 
 
+## 取得此请求失败处的物理 I/O 诊断。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @return: 诊断字典的副本。
+## [br]
+## @schema return: operation、member、error_code、root_utf16_units 和 path_utf16_units，未发生可定位的 I/O 失败时为空。
+func get_io_diagnostic() -> Dictionary:
+	if _read_result != null:
+		return _read_result.io_diagnostic.duplicate()
+	return GFVariantData.get_option_dictionary(_write_validation_report, "io_diagnostic").duplicate()
+
+
 # --- 框架内部方法 ---
 
 ## 为脱敏结算诊断读取分类，避免仅查询标量时复制完整读载荷。

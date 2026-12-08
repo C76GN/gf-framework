@@ -21,6 +21,7 @@ extends Resource
 ## @api private
 ## [br]
 const _BUILD_OPTION_KEYS: PackedStringArray = [
+	"strict",
 	"database_id",
 	"version",
 	"metadata",
@@ -139,6 +140,13 @@ const _BUILD_OPTION_KEYS: PackedStringArray = [
 ## [br]
 ## @schema consumer_targets: Array[GFConfigPipelineConsumerTarget]，最多64项，ID唯一；每个目标需要独立的非空输出路径。
 @export var consumer_targets: Array[GFConfigPipelineConsumerTarget] = []
+
+## 统一批次发布根。支持 user:// 和 res://.godot/；多目标未设置时按 Profile 使用独立默认根。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+@export var release_root: String = ""
 
 ## 没有显式 target 选项时使用的消费目标；不自动选中第一项。
 ## [br]
@@ -494,6 +502,7 @@ func describe() -> Dictionary:
 		"access_options": access_options.duplicate(true),
 		"metadata": metadata.duplicate(true),
 		"consumer_targets": _describe_consumers(),
+		"release_root": release_root,
 		"default_consumer_target": String(default_consumer_target),
 		"stable_id_registry_path": stable_id_registry_path,
 		"stable_id_bindings": stable_id_bindings.duplicate(true),

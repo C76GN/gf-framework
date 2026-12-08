@@ -167,7 +167,69 @@ func set_field_value(key: StringName, value: Variant) -> bool:
 	var control: Control = _get_control(key)
 	if control == null:
 		return false
+	var _removed: bool = _get_field_info(key).erase("projected_value")
 	return GFControlValueAdapter.set_value(control, value)
+
+
+## 将模型值投影到单个字段。抑制本绑定的 field_changed，原生控件信号遵循对应控件语义。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param key: 绑定字段名。
+## [br]
+## @param value: 要显示的模型值。
+## [br]
+## @schema value: 与 set_field_value 相同的控件值。
+## [br]
+## @return: 已写入有效控件时返回 true。
+func refresh_field(key: StringName, value: Variant) -> bool:
+	var control: Control = _get_control(key)
+	if control == null:
+		return false
+	var info: Dictionary = _get_field_info(key)
+	var depth: int = GFVariantData.get_option_int(info, "refresh_depth")
+	info["refresh_depth"] = depth + 1
+	var written: bool = true
+	if control is Range:
+		(control as Range).set_value_no_signal(GFVariantData.to_float(value))
+	elif (
+		control is BaseButton
+		and not (
+			control is OptionButton
+			or control is ColorPickerButton
+		)
+	):
+		(control as BaseButton).set_pressed_no_signal(GFVariantData.to_bool(value))
+	else:
+		written = GFControlValueAdapter.set_value(control, value)
+	if written and is_instance_valid(control):
+		info["projected_value"] = GFVariantData.duplicate_graph(GFControlValueAdapter.get_value(control))
+	info["refresh_depth"] = depth
+	return written
+
+
+## 静默投影一组已绑定字段，缺失键跳过，返回成功写入数。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param data: 字段到模型值的映射。
+## [br]
+## @schema data: Dictionary，键为字段名，值为对应控件的值。
+## [br]
+## @return: 成功刷新字段数。
+func refresh_values(data: Dictionary) -> int:
+	var written: int = 0
+	for key: Variant in data:
+		if refresh_field(
+			GFVariantData.to_string_name(key),
+			data[key]
+		):
+			written += 1
+	return written
 
 
 ## 读取全部字段值。
@@ -286,9 +348,21 @@ func _variant_to_callable(value: Variant) -> Callable:
 ## [br]
 ## @api private
 func _on_field_changed(key: StringName) -> void:
-	if not _fields.has(key):
+	var info: Dictionary = _get_field_info(key)
+	if info.is_empty() or GFVariantData.get_option_int(info, "refresh_depth") > 0:
 		return
-	field_changed.emit(
-		key,
-		get_field_value(key)
-	)
+	var current: Variant = get_field_value(key)
+	if info.has("projected_value"):
+		if (
+			is_same(
+				current,
+				info["projected_value"]
+			)
+			or (
+				typeof(current) == typeof(info["projected_value"])
+				and current == info["projected_value"]
+			)
+		):
+			return
+		var _removed: bool = info.erase("projected_value")
+	field_changed.emit(key, current)

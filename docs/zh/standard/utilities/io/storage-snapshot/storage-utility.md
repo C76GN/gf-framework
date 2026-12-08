@@ -296,3 +296,5 @@ family 在线程执行器配额允许时可以并行；cooperative 执行器则�
 这是一条 GF API 的词法身份、catalog ownership 与单 writer 边界，不是宿主文件系统安全沙箱：同进程代码仍可直接调用 `FileAccess` / `DirAccess`。family reset 会对自己将要修改的 private ancestry 执行 no-follow 预检，并在遇到 symlink、junction、wrong-type leaf 或等价重定向时失败关闭，但这不替代平台级隔离，也不阻止其他同进程代码绕过 GF API。涉及不可信宿主环境时，应由平台沙箱和文件系统权限提供实际隔离。需要任意本机路径的可信编辑器或离线工具，应在自己的能力边界内直接使用 Godot 文件 API，不能重新扩大 runtime Storage。
 
 递归枚举默认限制 logical 深度和返回数量，可通过 `list_files(..., { "max_scan_depth": 64, "max_file_count": 20000 })` 调整。扩展名过滤器使用不带点号的 canonical lowercase token，例如 `"json"`；`.json` 会被拒绝。枚举结果可直接交给 `load_data()`、显式启用后的 `load_resource()` 或项目自己的 logical 读取流程。需要区分确认空集合、失败和数量截断时，使用 [catalog 查询状态与完整性](catalog-query.md)。
+
+跨进程使用同一存储根、Windows 路径长度和失败位置的读取示例见[进程交接与物理 I/O 诊断](storage-process-handoff.md)。

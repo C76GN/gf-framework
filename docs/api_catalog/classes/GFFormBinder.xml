@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFFormBinder" path="addons/gf/standard/utilities/ui/gf_form_binder.gd" module="standard" extends="RefCounted" classDigest="03616ac2c299bd0b86020c008e2d03f7e5d4ad698b4fda829bc4cc967e3f9bc7">
+<class name="GFFormBinder" path="addons/gf/standard/utilities/ui/gf_form_binder.gd" module="standard" extends="RefCounted" classDigest="aacc6406fe16ddfbb9b5808e8a7d16c5c503da9500f106573b59eb64688bfa64">
 	<description>GFFormBinder: 轻量 Control 表单读写绑定器。
 将 StringName 字段映射到 Control 节点，提供批量 read/write 和变化信号。</description>
 	<tags>
@@ -79,6 +79,29 @@
 				<tag name="param">value: 字段值。</tag>
 				<tag name="return">成功写入时返回 true。</tag>
 				<tag name="schema">value: Variant，要写入绑定控件的字段值。</tag>
+			</tags>
+		</member>
+		<member kind="method" name="refresh_field">
+			<signature>func refresh_field(key: StringName, value: Variant) -&gt; bool:</signature>
+			<description>将模型值投影到单个字段。抑制本绑定的 field_changed，原生控件信号遵循对应控件语义。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">key: 绑定字段名。</tag>
+				<tag name="param">value: 要显示的模型值。</tag>
+				<tag name="return">已写入有效控件时返回 true。</tag>
+				<tag name="schema">value: 与 set_field_value 相同的控件值。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="refresh_values">
+			<signature>func refresh_values(data: Dictionary) -&gt; int:</signature>
+			<description>静默投影一组已绑定字段，缺失键跳过，返回成功写入数。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">data: 字段到模型值的映射。</tag>
+				<tag name="return">成功刷新字段数。</tag>
+				<tag name="schema">data: Dictionary，键为字段名，值为对应控件的值。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="read_values">

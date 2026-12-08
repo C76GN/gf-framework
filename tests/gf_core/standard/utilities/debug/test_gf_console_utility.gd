@@ -1451,16 +1451,15 @@ func test_console_is_debug_only_by_default() -> void:
 	assert_true(console.debug_only, "控制台默认应只在 debug 构建启用。")
 
 
-func test_dispose_detaches_console_gui_immediately() -> void:
+func test_dispose_stops_console_input_before_deferred_removal() -> void:
 	var gui: CanvasLayer = _console._console_gui
 
 	_console.dispose()
 	_console = null
 
-	assert_null(
-		gui.get_parent(),
-		"dispose 应立即从 SceneTree.root 移除控制台 GUI。"
-	)
+	assert_false(gui.visible)
+	assert_false(gui.is_processing_input())
+	assert_true(gui.is_queued_for_deletion())
 
 	await get_tree().process_frame
 	assert_false(

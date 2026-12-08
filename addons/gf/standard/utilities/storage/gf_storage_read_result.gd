@@ -143,6 +143,15 @@ var data_version: int = 0
 ## @since 9.0.0
 var migrated: bool = false
 
+## 物理 I/O 失败诊断，只包含操作、成员类别、底层错误以及路径长度。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @schema io_diagnostic: operation、member、error_code、root_utf16_units、path_utf16_units。
+var io_diagnostic: Dictionary = {}
+
 ## 标记已打开并读取的文件正文自身损坏，仅在同次读取的对象副本间传递。
 ## [br]
 ## @api framework_internal
@@ -411,11 +420,12 @@ func duplicate_result() -> GFStorageReadResult:
 ## [br]
 ## @return 读取结果字典。
 ## [br]
-## @schema return: Dictionary，包含 ok、payload、metadata、integrity_status、error_code、error、failure_kind、document_schema_version、source_data_version、data_version 和 migrated。
+## @schema return: Dictionary，包含 ok、payload、metadata、io_diagnostic、integrity_status、error_code、error、failure_kind、document_schema_version、source_data_version、data_version 和 migrated。
 func to_dict() -> Dictionary:
 	var data: Dictionary = _make_field_dictionary()
 	data["payload"] = payload.duplicate(true)
 	data["metadata"] = metadata.duplicate(true)
+	data["io_diagnostic"] = io_diagnostic.duplicate(true)
 	return data
 
 
@@ -429,6 +439,7 @@ func to_dict() -> Dictionary:
 ## [br]
 ## @schema data: Dictionary，GFStorageReadResult.to_dict() 输出。
 func apply_dict(data: Dictionary) -> void:
+	io_diagnostic = GFVariantData.get_option_dictionary(data, "io_diagnostic").duplicate(true)
 	_clear_origin_binding()
 	_captured_revision = null
 	_json_projection = null
@@ -846,6 +857,7 @@ func _make_field_dictionary() -> Dictionary:
 		"ok": ok,
 		"payload": payload,
 		"metadata": metadata,
+		"io_diagnostic": io_diagnostic,
 		"integrity_status": int(integrity_status),
 		"error_code": int(error_code),
 		"error": error,

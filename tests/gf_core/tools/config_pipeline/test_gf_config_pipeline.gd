@@ -7,7 +7,7 @@ extends GutTest
 # --- 常量 ---
 
 const GF_TRANSIENT_GDSCRIPT_TEST_SUPPORT = preload("res://tests/gf_core/support/gf_transient_gdscript_test_support.gd")
-const GF_BOUNDED_ZIP_SUPPORT_SCRIPT = preload("res://addons/gf/tools/config_pipeline/gf_bounded_zip_support.gd")
+const GF_BOUNDED_ZIP_SUPPORT_SCRIPT = preload("res://addons/gf/extensions/archive/runtime/gf_bounded_zip_support.gd")
 const GF_CONFIG_PIPELINE_COMMAND_SCRIPT = preload("res://addons/gf/tools/config_pipeline/gf_config_pipeline_command.gd")
 const GF_CONFIG_OUTPUT_PATH_POLICY_SCRIPT = preload("res://addons/gf/tools/config_pipeline/gf_config_pipeline_output_path_policy.gd")
 
@@ -6133,3 +6133,121 @@ class _BeginRecoveryReportingCommitStage extends GFConfigPipelineCommitStage:
 			"recovery_action": GFArtifactWriteTransaction.RECOVERY_ACTION_COMPLETE,
 			"recovery_transaction": recovery_transaction,
 		}
+
+
+func test_release_pins_all_projections_and_preserves_previous_batch_after_target_failure() -> void:
+	var source: GFConfigPipelineTableSource = _make_work_budget_source("items", "id,name,power\n1,Potion,2.5\n")
+	source.schema = _make_item_schema()
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.sources = [source]
+	profile.profile_id = &"batch"
+	profile.release_root = "user://gf-config/test-release-" + Crypto.new().generate_random_bytes(8).hex_encode()
+	var client: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
+	client.target_id = &"client"
+	client.root_tables = ["items"]
+	client.visible_fields = {
+		"items": ["id", "name"],
+	}
+	client.output_path = profile.release_root.path_join("client.json")
+	var server: GFConfigPipelineConsumerTarget = client.duplicate_target()
+	server.target_id = &"server"
+	server.visible_fields = {
+		"items": [
+			"id",
+			"name",
+			"power",
+		],
+	}
+	server.output_path = profile.release_root.path_join("server.tres")
+	profile.consumer_targets = [client, server]
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var preview: Dictionary = pipeline.export_profile(
+		profile,
+		{ "dry_run": true }
+	)
+	assert_true(
+		GFVariantData.get_option_bool(preview, "success"),
+		str(preview)
+	)
+	var current: String = profile.release_root.path_join("current.json")
+	assert_false(FileAccess.file_exists(current))
+	var first: Dictionary = pipeline.export_profile(profile)
+	assert_true(
+		GFVariantData.get_option_bool(first, "success"),
+		str(first)
+	)
+	if not first.success:
+		return
+	var pin: GFConfigRelease = GFConfigRelease.pin(current)
+	assert_not_null(pin)
+	if pin == null:
+		return
+	var bytes: PackedByteArray = pin.read_artifact(&"client").bytes
+	var m: Dictionary = first.manifest
+	var batch_id: String = m.batch_id
+	var base: String = profile.release_root.path_join("batches").path_join(batch_id)
+	var client_receipt: Dictionary = m.targets.client.database
+	var server_receipt: Dictionary = m.targets.server.database
+	var client_path: String = base.path_join(GFVariantData.get_option_string(client_receipt, "path"))
+	var server_path: String = base.path_join(GFVariantData.get_option_string(server_receipt, "path"))
+	assert_eq(
+		FileAccess.get_sha256(server_path),
+		GFVariantData.get_option_string(server_receipt, "sha256")
+	)
+	var client_data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(client_path))
+	var client_row: Dictionary = client_data.tables[0].records[0]
+	assert_false(client_row.has("power"))
+	var server_data: GFConfigDatabaseResource = ResourceLoader.load(server_path)
+	assert_eq(
+		GFVariantData.get_option_float(
+			server_data.get_table_resource(&"items").records[0],
+			"power"
+		),
+		2.5
+	)
+	var good: String = FileAccess.get_sha256(current)
+	server.output_path = profile.release_root.path_join("server.bad")
+	assert_false(
+		GFVariantData.get_option_bool(
+			pipeline.export_profile(profile),
+			"success"
+		)
+	)
+	assert_eq(
+		FileAccess.get_sha256(current),
+		good
+	)
+	server.output_path = profile.release_root.path_join("server.tres")
+	var _updated_source: String = _write_text(source.source_path, "id,name,power\n1,Elixir,2.5\n")
+	var next: Dictionary = pipeline.export_profile(profile)
+	assert_true(
+		GFVariantData.get_option_bool(next, "success"),
+		str(next)
+	)
+	if next.success:
+		var next_manifest: Dictionary = next.manifest
+		assert_ne(
+			GFVariantData.get_option_string(next_manifest, "batch_id"),
+			batch_id
+		)
+		var changes: Array = next.release_diff.changes
+		var is_name_change: Callable = func(change: Dictionary) -> bool:
+			return change.get("old") == "Potion" and change.get("new") == "Elixir"
+		assert_true(changes.any(is_name_change))
+	assert_eq(
+		FileAccess.get_sha256(client_path),
+		GFVariantData.get_option_string(client_receipt, "sha256")
+	)
+	var pinned_bytes: PackedByteArray = pin.read_artifact(&"client").bytes
+	assert_eq(pinned_bytes, bytes)
+	_remove_release_fixture(profile.release_root)
+
+
+func _remove_release_fixture(directory: String) -> void:
+	if not directory.begins_with("user://gf-config/test-release-") or directory.contains(".."):
+		return
+	for file: String in DirAccess.get_files_at(directory):
+		var _removed: Error = DirAccess.remove_absolute(directory.path_join(file))
+	for child: String in DirAccess.get_directories_at(directory):
+		_remove_release_fixture(directory.path_join(child))
+	var _removed_2: Error = DirAccess.remove_absolute(directory)

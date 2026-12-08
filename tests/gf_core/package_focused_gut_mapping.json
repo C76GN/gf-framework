@@ -13,6 +13,9 @@
       "res://tests/gf_core/extensions/asset_metadata/test_gf_asset_metadata_gltf_document_extension.gd",
       "res://tests/gf_core/extensions/asset_metadata/test_gf_asset_metadata_utility.gd"
     ],
+    "gf.extension.archive": [
+      "res://tests/gf_core/extensions/archive/test_gf_bounded_zip_support.gd"
+    ],
     "gf.extension.behavior_tree": [
       "res://tests/gf_core/extensions/behavior_tree/test_gf_behavior_tree.gd"
     ],
@@ -382,7 +385,6 @@
       "res://tests/gf_core/tools/config_pipeline/test_gf_config_stable_ids.gd",
       "res://tests/gf_core/tools/config_pipeline/test_gf_config_pipeline_diff.gd",
       "res://tests/gf_core/tools/config_pipeline/test_gf_config_workbench.gd",
-      "res://tests/gf_core/tools/config_pipeline/test_gf_bounded_zip_support.gd",
       "res://tests/gf_core/tools/config_pipeline/test_gf_config_pipeline.gd",
       "res://tests/gf_core/tools/config_pipeline/test_gf_config_pipeline_stages.gd",
       "res://tests/gf_core/tools/config_pipeline/test_gf_config_access_generator.gd",

@@ -174,7 +174,7 @@ func add_operation( operation: Callable, rollback: Callable = Callable(), metada
 
 | 名称 | 说明 |
 |---|---|
-| `operation` | 提交回调。 |
+| `operation` | 返回带 ok 的字典来表达接受或拒绝，其他值（包括 false）作为成功载荷。 |
 | `rollback` | 可选回滚回调。 |
 | `metadata` | 操作元数据。 |
 
@@ -189,12 +189,13 @@ func add_operation( operation: Callable, rollback: Callable = Callable(), metada
 ### `commit`
 
 - API：`public`
+- 首次版本：`3.17.0`
 
 ```gdscript
 func commit(max_operations: int = -1) -> Dictionary:
 ```
 
-提交待处理操作。
+提交待处理操作。每步成功后立即发出 operation_committed，整批失败和显式补偿均不会撤回已发送的通知。分段提交应同时检查 ok 和 pending_count 再对外发布整批结果。
 
 参数：
 

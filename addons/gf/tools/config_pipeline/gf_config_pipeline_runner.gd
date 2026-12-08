@@ -260,6 +260,16 @@ func export_profile_path(profile_path: String, options: Dictionary = {}) -> Dict
 		)
 
 	var profile: GFConfigPipelineProfile = _get_profile_from_load_result(load_result)
+	if not profile.release_root.is_empty() or profile.consumer_targets.size() > 1:
+		var release: Dictionary = GFConfigPipeline.new().export_profile(profile, options)
+		var run: Dictionary = _make_export_run_result(
+			profile_path,
+			load_result,
+			release
+		)
+		run["manifest_path"] = release.get("manifest_path", "")
+		run["release_diff"] = release.get("release_diff", {})
+		return run
 	var manifest_helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
 	var consumer: Dictionary = profile.resolve_consumer(options)
 	if not GFVariantData.get_option_bool(consumer, "success"):

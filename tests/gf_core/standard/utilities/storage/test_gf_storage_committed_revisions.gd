@@ -1072,7 +1072,7 @@ func test_json_async_read_pairs_actual_source_and_duplicate_preserves_but_dictio
 	)
 	assert_eq(
 		read.to_dict().size(),
-		11
+		12
 	)
 
 

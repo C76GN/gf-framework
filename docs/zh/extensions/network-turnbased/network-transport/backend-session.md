@@ -166,3 +166,8 @@ func _on_message_received(peer_id: int, message: GFNetworkMessage) -> void:
 ```
 
 推荐流程是：先用 `GFNetworkMessageValidator` / `GFNetworkContractMessage` 拒绝结构错误，再用项目自己的 owner、权限、冷却和数量范围规则拒绝越权请求，最后只把确认后的结果同步给应看到该结果的 peer。GF 只提供消息载体、传输 peer、结构校验和通道限制；“谁可以改什么”必须由项目侧显式表达。
+
+
+## ENet 本机监听
+
+`backend.host({"port": 7420, "bind_ip": "127.0.0.1"})` 适合本机编辑器和多客户端验证。省略 `bind_ip` 或传入 `"*"` 时监听可用接口。显式指定的 IPv4 或 IPv6 必须可用于本机绑定；无效参数或创建监听失败会返回错误，调用方应先检查返回码。成功后从 `get_debug_snapshot().endpoint` 查看端口和所选监听地址。

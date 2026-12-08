@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFPngPreview" path="addons/gf/standard/utilities/assets/gf_png_preview.gd" module="standard" extends="RefCounted" classDigest="aed67b61dea72a0b20d69a9f57ac79b3c90fd8156980e82625e1068fb1a6fc88">
+	<description>从本地 PNG 生成持有独立 RGBA8 字节的预览，可由项目 worker 调用。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">runtime_service</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants />
+	<properties />
+	<methods>
+		<member kind="method" name="load_preview">
+			<signature>static func load_preview( path: String, max_edge: int, options: Dictionary = {} ) -&gt; Dictionary:</signature>
+			<description>按最长边缩小，保持比例并限制解码内存。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">path: 本地 PNG 文件或可从 FileAccess 读取的项目资源。</tag>
+				<tag name="param">max_edge: 目标最长边，1 到 4096。</tag>
+				<tag name="param">options: 本次输入、解码和慢路径预算。</tag>
+				<tag name="return">预览或失败状态。</tag>
+				<tag name="schema">options: max_file_bytes、max_source_pixels、max_full_decode_bytes、allow_full_decode 和可选 cancellation_token: GFCancellationToken。</tag>
+				<tag name="schema">return: status 为 ok、io、invalid、unsupported、budget 或 cancelled。成功含 source_size、size、rgba8、backend。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

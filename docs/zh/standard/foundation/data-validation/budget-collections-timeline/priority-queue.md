@@ -55,3 +55,26 @@ base priority、aging step 和等待时间即使各自有限，直接乘加也�
 ## 使用边界
 
 `GFPriorityQueue` 与 `GFPriorityWorkQueue` 都不管理任务状态、线程安全、生命周期、去重策略或业务执行结果。前者适合算法或一次性批次中的静态顺序，后者适合持续消费且需要防饥饿的运行队列。需要两端队列时使用 `GFDeque`；需要字段查询时使用 `GFValueIndex`；需要后台线程、资源加载或主线程 apply 队列时使用对应 Utility。
+
+
+## 把待办保存到文件后继续入队
+
+`to_entry_array(true)` 记录当前条目的值、优先级和显式顺序。内存中的 `duplicate_priority_queue(true)` 还保留下一序号、头插和同键平局的状态。
+
+```gdscript
+var live := GFPriorityQueue.new()
+live.push("A", 1)
+live.push("B", 1)
+live.pop()
+var cloned = live.duplicate_priority_queue(true)
+var saved := live.to_entry_array(true)
+var restored := GFPriorityQueue.new()
+for item in saved:
+	restored.push_with_order(item.value, item.priority, item.order)
+for queue in [live, cloned, restored]:
+	queue.push("C", 1)
+assert(live.to_array() == ["B", "C"] and cloned.to_array() == ["B", "C"])
+assert(restored.to_array() == ["C", "B"])
+```
+
+仅使用普通 FIFO 入队时，可按导出顺序用普通 `push(item.value, item.priority)` 重建。拥有显式业务序号的调度器则同时持久化下一序号，恢复前后统一用 `push_with_order` 入队。已弹出条目的序号可能高于所有剩余条目。

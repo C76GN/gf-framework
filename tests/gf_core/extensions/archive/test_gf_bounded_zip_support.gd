@@ -3,7 +3,7 @@ extends GutTest
 
 # --- 常量 ---
 
-const GF_BOUNDED_ZIP_SUPPORT = preload("res://addons/gf/tools/config_pipeline/gf_bounded_zip_support.gd")
+const GF_BOUNDED_ZIP_SUPPORT = preload("res://addons/gf/extensions/archive/runtime/gf_bounded_zip_support.gd")
 const TEST_ROOT: String = "res://ai_analysis/tmp_config_pipeline_bounded_zip_support"
 
 
@@ -1403,3 +1403,69 @@ func _option_bytes(options: Dictionary, key: String) -> PackedByteArray:
 func _option_array(options: Dictionary, key: String) -> Array:
 	var value: Variant = options.get(key)
 	return value if value is Array else []
+
+
+func test_runtime_zip_session_reads_four_snapshot_entries_and_rejects_three_entry_budget() -> void:
+	var path: String = TEST_ROOT.path_join("runtime.zip")
+	_write_zip(
+		path,
+		{
+			"a": "A",
+			"b": "B",
+			"c": "C",
+			"d": "D",
+		}
+	)
+	var opened: Dictionary = GFZipSession.open(
+		path,
+		{ "max_entry_count": 4 }
+	)
+	assert_true(_option_bool(opened, "ok"))
+	if not opened.ok:
+		return
+	var session: GFZipSession = opened.session
+	_write_zip(
+		path,
+		{
+			"a": "other",
+			"b": "B",
+			"c": "C",
+			"d": "D",
+		}
+	)
+	assert_eq(
+		session.get_files().size(),
+		4
+	)
+	for entry_name: String in [
+		"a",
+		"b",
+		"c",
+		"d",
+	]:
+		var entry: Dictionary = session.read_entry(entry_name, 1)
+		assert_true(_option_bool(entry, "ok"))
+		var bytes: PackedByteArray = entry.bytes
+		assert_eq(
+			bytes.get_string_from_utf8(),
+			entry_name.to_upper()
+		)
+	assert_eq(
+		session.close(),
+		OK
+	)
+	assert_false(
+		_option_bool(
+			session.read_entry("a"),
+			"ok"
+		)
+	)
+	assert_false(
+		_option_bool(
+			GFZipSession.open(
+				path,
+				{ "max_entry_count": 3 }
+			),
+			"ok"
+		)
+	)

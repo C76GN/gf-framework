@@ -35,7 +35,7 @@ const SOURCE_SCHEMA_VERSION: int = 1
 ## [br]
 ## @api private
 ## [br]
-const _JSON_SOURCE_PARSER_SCRIPT = preload("res://addons/gf/tools/dialogue_text/gf_dialogue_json_source_parser.gd")
+const _JSON_SOURCE_PARSER_SCRIPT = preload("res://addons/gf/kernel/core/gf_json_source_parser.gd")
 
 ## 将诊断报告投影为受约束 JSON-safe 值的内部 codec 脚本。
 ## [br]

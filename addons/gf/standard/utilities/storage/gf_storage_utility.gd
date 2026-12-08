@@ -101,6 +101,11 @@ enum _AsyncTaskState {
 
 # --- 常量 ---
 
+## 记录当前操作遇到的底层文件或目录错误。
+## [br]
+## @api private
+const _IO_TRACE = preload("res://addons/gf/standard/utilities/storage/gf_storage_io_trace.gd")
+
 ## 预加载存储逻辑文件族帮助器脚本。
 ## [br]
 ## @api private
@@ -1398,6 +1403,29 @@ func reset_file_family_request_async(
 
 # --- 公共方法（纯数据存取） ---
 
+## 保存字典并返回本次操作实际失败的物理成员和路径长度。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param file_name: 逻辑文件名。
+## [br]
+## @param data: 业务字典。
+## [br]
+## @schema data: 与 save_data 相同。
+## [br]
+## @return: 保存结果。
+## [br]
+## @schema return: error_code 和 io_diagnostic。诊断含底层错误、操作、成员类别及物理根和实际路径的 UTF-16 长度。
+func save_data_result(file_name: String, data: Dictionary) -> Dictionary:
+	_IO_TRACE.begin(GFStorageFamilyStore.make_storage_root_path_for_framework(save_dir_name))
+	var code: Error = save_data(file_name, data)
+	var result: Dictionary = { "error_code": code, "io_diagnostic": _IO_TRACE.current(code) }
+	_IO_TRACE.end()
+	return result
+
+
 ## 保存纯字典数据。
 ## [br]
 ## @api public
@@ -1632,58 +1660,11 @@ func save_data_group(files: Dictionary) -> Error:
 ## [br]
 ## @return 强类型读取结果；调用方必须先检查 ok，再读取 payload。
 func load_data(file_name: String) -> GFStorageReadResult:
-	var preserve_json_projection: bool = _json_projection_requested
-	_json_projection_requested = false
-	if not _io_admission_open:
-		last_load_result = _make_load_failure(
-			"Storage I/O admission is closed.",
-			ERR_UNAVAILABLE,
-			GFStorageReadResult.FailureKind.UNAVAILABLE
-		)
-		_bind_read_result_origin(last_load_result, file_name)
-		return last_load_result.duplicate_result()
-	if not _validate_public_file_name(file_name, "load_data"):
-		last_load_result = _make_load_failure(
-			"Storage file name is invalid.",
-			ERR_INVALID_PARAMETER,
-			GFStorageReadResult.FailureKind.INVALID_REQUEST
-		)
-		return last_load_result.duplicate_result()
-
-	ignore_pause = true
-	var readiness_error: Error = _ensure_storage_ready()
-	if readiness_error != OK:
-		last_load_result = _make_readiness_load_failure_for_target(file_name, readiness_error)
-		return last_load_result.duplicate_result()
-	if not _wait_for_async_tasks_for_file(file_name):
-		last_load_result = _make_load_failure(
-			"Storage file is still settling an async result.",
-			ERR_BUSY,
-			GFStorageReadResult.FailureKind.UNAVAILABLE
-		)
-		return last_load_result.duplicate_result()
-	if not _is_sync_io_admission_current():
-		last_load_result = _make_load_failure(
-			"Storage I/O admission closed while waiting for async work.",
-			ERR_UNAVAILABLE,
-			GFStorageReadResult.FailureKind.UNAVAILABLE
-		)
-		return last_load_result.duplicate_result()
-	readiness_error = _ensure_storage_ready()
-	if readiness_error != OK:
-		last_load_result = _make_readiness_load_failure_for_target(file_name, readiness_error)
-		return last_load_result.duplicate_result()
-	var prepare_error: Error = _prepare_family_for_read_after_readiness(file_name)
-	if prepare_error != OK:
-		var failure_kind: GFStorageReadResult.FailureKind = _classify_load_failure(prepare_error)
-		last_load_result = _make_load_failure(
-			"File not found" if prepare_error == ERR_FILE_NOT_FOUND else "Storage family unavailable",
-			prepare_error,
-			failure_kind
-		)
-		_bind_read_result_origin(last_load_result, file_name)
-		return last_load_result.duplicate_result()
-	return _read_json(file_name, preserve_json_projection)
+	_IO_TRACE.begin(GFStorageFamilyStore.make_storage_root_path_for_framework(save_dir_name))
+	var result: GFStorageReadResult = _load_data(file_name)
+	result.io_diagnostic = _IO_TRACE.current(result.error_code)
+	_IO_TRACE.end()
+	return result
 
 
 ## 校验一个已经 canonical 的 portable logical 数据文件名。
@@ -2440,7 +2421,7 @@ func move_reset_family_member_for_framework(
 		return ERR_INVALID_PARAMETER
 	if not _absolute_storage_leaf_exists(source_path):
 		return ERR_FILE_NOT_FOUND
-	return DirAccess.rename_absolute(source_path, target_path)
+	return _IO_TRACE.rename(source_path, target_path)
 
 
 ## 删除一个 exact reset intent 或 retirement identity root。
@@ -2499,6 +2480,91 @@ func claim_reset_family_for_framework(family_store: GFStorageFamilyStore, descri
 
 
 # --- 私有/辅助方法 ---
+
+## 在当前调用的诊断作用域中读取逻辑存档与事务成员。
+## [br]
+## @api private
+func _load_data(file_name: String) -> GFStorageReadResult:
+	var preserve_json_projection: bool = _json_projection_requested
+	_json_projection_requested = false
+	if not _io_admission_open:
+		last_load_result = _make_load_failure(
+			"Storage I/O admission is closed.",
+			ERR_UNAVAILABLE,
+			GFStorageReadResult.FailureKind.UNAVAILABLE
+		)
+		_bind_read_result_origin(last_load_result, file_name)
+		return last_load_result.duplicate_result()
+	if not _validate_public_file_name(file_name, "load_data"):
+		last_load_result = _make_load_failure(
+			"Storage file name is invalid.",
+			ERR_INVALID_PARAMETER,
+			GFStorageReadResult.FailureKind.INVALID_REQUEST
+		)
+		return last_load_result.duplicate_result()
+
+	ignore_pause = true
+	var readiness_error: Error = _ensure_storage_ready()
+	if readiness_error != OK:
+		last_load_result = _make_readiness_load_failure_for_target(file_name, readiness_error)
+		return last_load_result.duplicate_result()
+	if not _wait_for_async_tasks_for_file(file_name):
+		last_load_result = _make_load_failure(
+			"Storage file is still settling an async result.",
+			ERR_BUSY,
+			GFStorageReadResult.FailureKind.UNAVAILABLE
+		)
+		return last_load_result.duplicate_result()
+	if not _is_sync_io_admission_current():
+		last_load_result = _make_load_failure(
+			"Storage I/O admission closed while waiting for async work.",
+			ERR_UNAVAILABLE,
+			GFStorageReadResult.FailureKind.UNAVAILABLE
+		)
+		return last_load_result.duplicate_result()
+	readiness_error = _ensure_storage_ready()
+	if readiness_error != OK:
+		last_load_result = _make_readiness_load_failure_for_target(file_name, readiness_error)
+		return last_load_result.duplicate_result()
+	var prepare_error: Error = _prepare_family_for_read_after_readiness(file_name)
+	if prepare_error != OK:
+		var failure_kind: GFStorageReadResult.FailureKind = _classify_load_failure(prepare_error)
+		last_load_result = _make_load_failure(
+			"File not found" if prepare_error == ERR_FILE_NOT_FOUND else "Storage family unavailable",
+			prepare_error,
+			failure_kind
+		)
+		_bind_read_result_origin(last_load_result, file_name)
+		return last_load_result.duplicate_result()
+	return _read_json(file_name, preserve_json_projection)
+
+
+## 在执行线程为一次操作建立独立诊断范围，返回前把失败详情附到该操作的结果。
+## [br]
+## @api private
+func _run_io_worker(callback: Callable, root: String) -> Variant:
+	_IO_TRACE.begin(root)
+	var value: Variant = callback.call()
+	if value is Dictionary:
+		var report: Dictionary = value
+		var error: Error = GFVariantData.get_option_int(
+			report,
+			"error",
+			GFVariantData.get_option_int(
+				report,
+				"error_code",
+				OK
+			)
+		) as Error
+		var detail: Dictionary = _IO_TRACE.current(error)
+		if not detail.is_empty():
+			report["io_diagnostic"] = detail
+	elif value is GFStorageReadResult:
+		var read: GFStorageReadResult = value
+		read.io_diagnostic = _IO_TRACE.current(read.error_code)
+	_IO_TRACE.end()
+	return value
+
 
 ## 验证目录查询参数、完成恢复后读取逻辑目录清单。
 ## [br]
@@ -2887,6 +2953,26 @@ func _enqueue_async_save(
 	operation: GFStorageAsyncOperation,
 	operation_name: String
 ) -> Error:
+	_IO_TRACE.begin(GFStorageFamilyStore.make_storage_root_path_for_framework(save_dir_name))
+	var code: Error = _enqueue_async_save_in_scope(
+		file_name,
+		data,
+		operation,
+		operation_name
+	)
+	_IO_TRACE.end()
+	return code
+
+
+## 接纳异步保存，并将文件系统失败归入当前操作。
+## [br]
+## @api private
+func _enqueue_async_save_in_scope(
+	file_name: String,
+	data: Dictionary,
+	operation: GFStorageAsyncOperation,
+	operation_name: String
+) -> Error:
 	if _is_disposing or not _io_admission_open:
 		_complete_async_operation(
 			operation,
@@ -2957,6 +3043,26 @@ func _enqueue_async_save(
 ## @api private
 ## [br]
 func _enqueue_async_payload_save(
+	file_name: String,
+	transfer: GFStoragePayloadTransfer,
+	operation: GFStorageAsyncOperation,
+	operation_name: String
+) -> Error:
+	_IO_TRACE.begin(GFStorageFamilyStore.make_storage_root_path_for_framework(save_dir_name))
+	var code: Error = _enqueue_async_payload_save_in_scope(
+		file_name,
+		transfer,
+		operation,
+		operation_name
+	)
+	_IO_TRACE.end()
+	return code
+
+
+## 收集预编码载荷保存期间的文件系统诊断。
+## [br]
+## @api private
+func _enqueue_async_payload_save_in_scope(
 	file_name: String,
 	transfer: GFStoragePayloadTransfer,
 	operation: GFStorageAsyncOperation,
@@ -3081,6 +3187,26 @@ func _enqueue_async_payload_save(
 ## @api private
 ## [br]
 func _enqueue_async_load(
+	file_name: String,
+	operation: GFStorageAsyncOperation,
+	operation_name: String,
+	owned_state: GFStorageAsyncRequestState = null
+) -> Error:
+	_IO_TRACE.begin(GFStorageFamilyStore.make_storage_root_path_for_framework(save_dir_name))
+	var code: Error = _enqueue_async_load_in_scope(
+		file_name,
+		operation,
+		operation_name,
+		owned_state
+	)
+	_IO_TRACE.end()
+	return code
+
+
+## 接纳异步读取并保留准入期间的失败原因。
+## [br]
+## @api private
+func _enqueue_async_load_in_scope(
 	file_name: String,
 	operation: GFStorageAsyncOperation,
 	operation_name: String,
@@ -3438,6 +3564,13 @@ func _complete_async_operation(
 	if operation == null or operation.is_completed():
 		return
 
+	var detail: Dictionary = _IO_TRACE.current(error_code)
+	if not detail.is_empty():
+		if read_result != null:
+			read_result.io_diagnostic = detail
+		elif operation.get_operation() == GFStorageAsyncOperation.OPERATION_SAVE:
+			write_validation_report = write_validation_report.duplicate()
+			write_validation_report["io_diagnostic"] = detail
 	var operation_kind: StringName = operation.get_operation()
 	match operation_kind:
 		GFStorageAsyncOperation.OPERATION_SAVE:
@@ -4147,7 +4280,7 @@ func _discover_pending_reset_logical_names(families_root: String) -> Dictionary:
 ## @api private
 ## [br]
 func _list_reset_recovery_shards(path: String, entry_budget: Array[int] = []) -> Dictionary:
-	var directory: DirAccess = DirAccess.open(path)
+	var directory: DirAccess = _IO_TRACE.open_directory(path)
 	if directory == null:
 		return { "error": int(ERR_FILE_CANT_OPEN), "entries": [] }
 	var begin_error: Error = directory.list_dir_begin()
@@ -4189,7 +4322,7 @@ func _discover_reset_intents_in_family_parent(
 ) -> Error:
 	if pending_intent_count.is_empty():
 		return ERR_INVALID_PARAMETER
-	var directory: DirAccess = DirAccess.open(family_parent)
+	var directory: DirAccess = _IO_TRACE.open_directory(family_parent)
 	if directory == null:
 		return ERR_FILE_CANT_OPEN
 	var begin_error: Error = directory.list_dir_begin()
@@ -4314,7 +4447,7 @@ func _ensure_directory_absolute(path: String) -> Error:
 		return ERR_INVALID_PARAMETER
 	if DirAccess.dir_exists_absolute(path):
 		return OK
-	return DirAccess.make_dir_recursive_absolute(path)
+	return _IO_TRACE.mkdir(path)
 
 
 ## 将底层错误码映射为读取失败类别。
@@ -5103,6 +5236,15 @@ func _find_startable_async_task_index() -> int:
 ## @api private
 ## [br]
 func _start_async_task(task: Dictionary) -> void:
+	_IO_TRACE.begin(_get_task_storage_root_path(task))
+	_start_async_task_in_scope(task)
+	_IO_TRACE.end()
+
+
+## 在当前操作内准备任务、分派执行并报告准入失败。
+## [br]
+## @api private
+func _start_async_task_in_scope(task: Dictionary) -> void:
 	var storage_file_name: String = _get_task_storage_file_name(task)
 	var task_type: StringName = _get_task_type(task)
 	var target_error: Error = _validate_frozen_async_target(task)
@@ -5193,6 +5335,11 @@ func _start_async_task(task: Dictionary) -> void:
 			_has_exact_active_task_ownership(task)
 		)
 		return
+	if task_type in [&"save", &"load"]:
+		callback = _run_io_worker.bind(
+			callback,
+			_get_task_storage_root_path(task)
+		)
 	if _get_task_execution_mode(task) == AsyncExecutionMode.COOPERATIVE:
 		_run_cooperative_async_task(task, callback)
 		return
@@ -5901,6 +6048,8 @@ func _complete_finished_async_task(task: Dictionary, result_variant: Variant) ->
 				)
 			)
 			validation_report = GFVariantData.get_option_dictionary(save_result, "validation_report")
+			if save_result.has("io_diagnostic"):
+				validation_report["io_diagnostic"] = save_result.io_diagnostic
 		_finish_payload_attempt(operation)
 		_complete_async_operation(
 			operation,
@@ -7563,7 +7712,7 @@ func _publish_reset_intent(path: String, intent: Dictionary) -> Error:
 	if parent_error != OK:
 		return parent_error
 	var pending_path: String = path + ".pending-" + GFUuid.generate_v4()
-	var file: FileAccess = FileAccess.open(pending_path, FileAccess.WRITE)
+	var file: FileAccess = _IO_TRACE.open(pending_path, FileAccess.WRITE)
 	if file == null:
 		return FileAccess.get_open_error()
 	var _stored: bool = file.store_string(JSON.stringify(intent, "\t")) != null
@@ -7579,7 +7728,7 @@ func _publish_reset_intent(path: String, intent: Dictionary) -> Error:
 	):
 		var _invalid_cleanup_error: Error = _remove_absolute_file(pending_path)
 		return ERR_FILE_CORRUPT
-	var publish_error: Error = DirAccess.rename_absolute(pending_path, path)
+	var publish_error: Error = _IO_TRACE.rename(pending_path, path)
 	if publish_error == OK:
 		return OK
 	if (
@@ -7603,7 +7752,7 @@ func _find_reset_intent(descriptor: Dictionary) -> Dictionary:
 	var family_parent: String = family_path.get_base_dir()
 	if not DirAccess.dir_exists_absolute(family_parent):
 		return { "error": int(OK), "exists": false }
-	var directory: DirAccess = DirAccess.open(family_parent)
+	var directory: DirAccess = _IO_TRACE.open_directory(family_parent)
 	if directory == null:
 		return { "error": int(ERR_FILE_CANT_OPEN), "exists": false }
 	var begin_error: Error = directory.list_dir_begin()
@@ -7708,7 +7857,7 @@ func _find_reset_intent(descriptor: Dictionary) -> Dictionary:
 	var intent_path: String = (exact_candidates[0] if not exact_candidates.is_empty() else GFVariantData.get_option_string(canonical_record, "exact_path"))
 	if exact_candidates.is_empty():
 		var source_pending_path: String = GFVariantData.get_option_string(canonical_record, "path")
-		var publish_error: Error = DirAccess.rename_absolute(source_pending_path, intent_path)
+		var publish_error: Error = _IO_TRACE.rename(source_pending_path, intent_path)
 		if publish_error != OK:
 			if (
 				not FileAccess.file_exists(intent_path)
@@ -7745,7 +7894,7 @@ func _find_reset_intent(descriptor: Dictionary) -> Dictionary:
 func _read_reset_intent(path: String) -> Dictionary:
 	if not FileAccess.file_exists(path):
 		return {}
-	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
+	var file: FileAccess = _IO_TRACE.open(path, FileAccess.READ)
 	if file == null:
 		return {}
 	var length: int = file.get_length()
@@ -7917,7 +8066,7 @@ func _count_reset_intent_artifacts(descriptor: Dictionary) -> int:
 	var family_parent: String = family_path.get_base_dir()
 	if not DirAccess.dir_exists_absolute(family_parent):
 		return 0
-	var directory: DirAccess = DirAccess.open(family_parent)
+	var directory: DirAccess = _IO_TRACE.open_directory(family_parent)
 	if directory == null or directory.list_dir_begin() != OK:
 		return 0
 	var prefix: String = family_path.get_file() + _RESET_STAGING_SEPARATOR
@@ -8047,7 +8196,7 @@ func _inspect_reverse_multi_member_reset_evidence(
 			):
 				return { "error": int(ERR_FILE_CORRUPT), "is_valid_multi": false }
 			var family_parent: String = second_root.path_join(second_name)
-			var family_directory: DirAccess = DirAccess.open(family_parent)
+			var family_directory: DirAccess = _IO_TRACE.open_directory(family_parent)
 			if family_directory == null:
 				return { "error": int(ERR_FILE_CANT_OPEN), "is_valid_multi": false }
 			var begin_error: Error = family_directory.list_dir_begin()
@@ -8127,7 +8276,7 @@ func _inspect_surviving_family_for_reset_target(
 		"transaction.commit.pending.json": true,
 		"transaction.commit.json": true,
 	}
-	var directory: DirAccess = DirAccess.open(family_path)
+	var directory: DirAccess = _IO_TRACE.open_directory(family_path)
 	if directory == null:
 		return { "error": int(ERR_FILE_CANT_OPEN), "is_valid_multi": false }
 	var begin_error: Error = directory.list_dir_begin()
@@ -8305,7 +8454,7 @@ func _remove_reset_tree(
 		return DirAccess.remove_absolute(path)
 	if not DirAccess.dir_exists_absolute(path):
 		return OK
-	var directory: DirAccess = DirAccess.open(path)
+	var directory: DirAccess = _IO_TRACE.open_directory(path)
 	if directory == null:
 		return ERR_FILE_CANT_OPEN
 	var begin_error: Error = directory.list_dir_begin()
@@ -8354,7 +8503,7 @@ static func _absolute_storage_path_is_link(path: String) -> bool:
 	var leaf_name: String = path.get_file()
 	if parent_path.is_empty() or leaf_name.is_empty():
 		return false
-	var parent: DirAccess = DirAccess.open(parent_path)
+	var parent: DirAccess = _IO_TRACE.open_directory(parent_path)
 	return parent != null and parent.is_link(leaf_name)
 
 
@@ -8538,7 +8687,7 @@ func _save_data_thread(
 		)
 
 	if had_final:
-		var backup_error: Error = DirAccess.rename_absolute(final_path, backup_path)
+		var backup_error: Error = _IO_TRACE.rename(final_path, backup_path)
 		if backup_error != OK:
 			var rollback_error: Error = _rollback_single_absolute_transaction(
 				final_path,
@@ -8556,7 +8705,7 @@ func _save_data_thread(
 				validation_report
 			)
 
-	var commit_error: Error = DirAccess.rename_absolute(temp_path, final_path)
+	var commit_error: Error = _IO_TRACE.rename(temp_path, final_path)
 	if commit_error != OK:
 		var rollback_error: Error = _rollback_single_absolute_transaction(
 			final_path,
@@ -9365,7 +9514,7 @@ func _load_data_thread(
 			GFStorageReadResult.FailureKind.NOT_FOUND
 		)
 
-	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
+	var file: FileAccess = _IO_TRACE.open(path, FileAccess.READ)
 	if file == null:
 		return _make_thread_load_failure(
 			"File open failed: %s" % error_string(FileAccess.get_open_error()),
@@ -9475,7 +9624,7 @@ func _write_buffer_absolute(path: String, bytes: PackedByteArray) -> Error:
 func _copy_file_bytes(source_path: String, target_path: String) -> Error:
 	if source_path.is_empty() or target_path.is_empty():
 		return ERR_INVALID_PARAMETER
-	var source_file: FileAccess = FileAccess.open(source_path, FileAccess.READ)
+	var source_file: FileAccess = _IO_TRACE.open(source_path, FileAccess.READ)
 	if source_file == null:
 		return FileAccess.get_open_error()
 
@@ -9554,7 +9703,7 @@ func _publish_single_transaction_record_absolute(
 		)
 		if written_match_error != OK:
 			return written_match_error
-	var publish_error: Error = DirAccess.rename_absolute(pending_path, path)
+	var publish_error: Error = _IO_TRACE.rename(pending_path, path)
 	if publish_error == OK:
 		return OK
 	if not FileAccess.file_exists(path):
@@ -9607,7 +9756,7 @@ static func _read_transaction_record_result_absolute(path: String) -> Dictionary
 		return { "error": int(ERR_INVALID_PARAMETER), "record": {} }
 	if not FileAccess.file_exists(path):
 		return { "error": int(ERR_FILE_NOT_FOUND), "record": {} }
-	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
+	var file: FileAccess = _IO_TRACE.open(path, FileAccess.READ)
 	if file == null:
 		return { "error": int(FileAccess.get_open_error()), "record": {} }
 	var expected_length: int = file.get_length()
@@ -9717,7 +9866,7 @@ func _rollback_single_absolute_transaction(
 			var remove_new_final: Error = _remove_absolute_file(final_path)
 			if remove_new_final != OK:
 				return remove_new_final
-			var restore_error: Error = DirAccess.rename_absolute(backup_path, final_path)
+			var restore_error: Error = _IO_TRACE.rename(backup_path, final_path)
 			if restore_error != OK:
 				return restore_error
 		elif not FileAccess.file_exists(final_path):
@@ -10037,7 +10186,7 @@ func _append_listed_files(
 		_warn_list_file_limit(max_file_count, scan_state)
 		return
 
-	var dir: DirAccess = DirAccess.open(directory_path)
+	var dir: DirAccess = _IO_TRACE.open_directory(directory_path)
 	if dir == null:
 		return
 
@@ -10555,7 +10704,7 @@ func _read_json(file_name: String, preserve_json_projection: bool = false) -> GF
 		_bind_read_result_origin(last_load_result, file_name)
 		return last_load_result.duplicate_result()
 
-	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
+	var file: FileAccess = _IO_TRACE.open(path, FileAccess.READ)
 	if file == null:
 		var open_error: Error = FileAccess.get_open_error()
 		push_error(
@@ -11542,7 +11691,7 @@ class _StorageFileOps:
 			return OK
 		if DirAccess.dir_exists_absolute(base_dir):
 			return OK
-		return DirAccess.make_dir_recursive_absolute(base_dir)
+		return _IO_TRACE.mkdir(base_dir)
 
 
 	## 确保写入父目录存在；创建失败记录路径与错误码并向上传递。
@@ -11557,7 +11706,7 @@ class _StorageFileOps:
 		if DirAccess.dir_exists_absolute(base_dir):
 			return OK
 
-		var error: Error = DirAccess.make_dir_recursive_absolute(base_dir)
+		var error: Error = _IO_TRACE.mkdir(base_dir)
 		if error != OK:
 			push_error(
 				"[GFStorageUtility][storage_utility.directory_create_failed] Cannot create directory: %s, error code: %s."
@@ -11572,7 +11721,7 @@ class _StorageFileOps:
 	func _write_buffer_absolute(path: String, bytes: PackedByteArray) -> Error:
 		if path.is_empty():
 			return ERR_INVALID_PARAMETER
-		var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+		var file: FileAccess = _IO_TRACE.open(path, FileAccess.WRITE)
 		if file == null:
 			return FileAccess.get_open_error()
 		_store_buffer_checked(file, bytes)
@@ -11587,7 +11736,7 @@ class _StorageFileOps:
 	func _write_plain_json_absolute(path: String, data: Dictionary) -> Error:
 		if path.is_empty():
 			return ERR_INVALID_PARAMETER
-		var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+		var file: FileAccess = _IO_TRACE.open(path, FileAccess.WRITE)
 		if file == null:
 			return FileAccess.get_open_error()
 		_store_string_checked(
@@ -11621,7 +11770,7 @@ class _StorageFileOps:
 			return ERR_INVALID_PARAMETER
 		if not FileAccess.file_exists(from_path):
 			return ERR_FILE_NOT_FOUND
-		return DirAccess.rename_absolute(from_path, to_path)
+		return _IO_TRACE.rename(from_path, to_path)
 
 
 	## 经当前编码器和两项预算预备字节后委托写入；预算或编码失败不打开目标。
@@ -11661,7 +11810,7 @@ class _StorageFileOps:
 		var dir_error: Error = _ensure_parent_directory(path)
 		if dir_error != OK:
 			return dir_error
-		var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+		var file: FileAccess = _IO_TRACE.open(path, FileAccess.WRITE)
 		if file == null:
 			push_error(
 				"[GFStorageUtility][storage_utility.file_open_write_failed] Cannot open file for writing: %s, error code: %s."
@@ -11690,7 +11839,7 @@ class _StorageFileOps:
 		var dir_error: Error = _ensure_parent_directory(path)
 		if dir_error != OK:
 			return dir_error
-		var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+		var file: FileAccess = _IO_TRACE.open(path, FileAccess.WRITE)
 		if file == null:
 			push_error(
 				"[GFStorageUtility][storage_utility.file_open_write_failed] Cannot open file for writing: %s, error code: %s."
@@ -12175,7 +12324,7 @@ class _StorageTransactionManager:
 				continue
 			if (committed and not (FileAccess.file_exists(_path_policy._get_full_path(_get_transaction_filename(file_name))))):
 				return ERR_FILE_CORRUPT
-			var promote_error: Error = DirAccess.rename_absolute(pending_path, final_path)
+			var promote_error: Error = _IO_TRACE.rename(pending_path, final_path)
 			if promote_error != OK:
 				if not FileAccess.file_exists(final_path):
 					return promote_error
@@ -12687,7 +12836,7 @@ class _StorageTransactionManager:
 			var written_match_error: Error = _match_transaction_record_at_path(record, pending_path)
 			if written_match_error != OK:
 				return written_match_error
-		var publish_error: Error = DirAccess.rename_absolute(pending_path, path)
+		var publish_error: Error = _IO_TRACE.rename(pending_path, path)
 		if publish_error == OK:
 			return OK
 		if not FileAccess.file_exists(path):

@@ -61,6 +61,7 @@
 | 方法 | [`create_family_reset_authorization`](#member-gfstorageutility-methods-create_family_reset_authorization) | `func create_family_reset_authorization(file_name: String, observed_result: GFStorageReadResult) -> GFStorageFamilyResetAuthorization:` |
 | 方法 | [`reset_file_family`](#member-gfstorageutility-methods-reset_file_family) | `func reset_file_family(file_name: String, authorization: GFStorageFamilyResetAuthorization) -> GFStorageFamilyResetResult:` |
 | 方法 | [`reset_file_family_request_async`](#member-gfstorageutility-methods-reset_file_family_request_async) | `func reset_file_family_request_async( file_name: String, authorization: GFStorageFamilyResetAuthorization, options: GFStorageAsyncRequestOptions = null ) -> GFStorageAsyncOperation:` |
+| 方法 | [`save_data_result`](#member-gfstorageutility-methods-save_data_result) | `func save_data_result(file_name: String, data: Dictionary) -> Dictionary:` |
 | 方法 | [`save_data`](#member-gfstorageutility-methods-save_data) | `func save_data(file_name: String, data: Dictionary) -> Error:` |
 | 方法 | [`save_data_group`](#member-gfstorageutility-methods-save_data_group) | `func save_data_group(files: Dictionary) -> Error:` |
 | 方法 | [`load_data`](#member-gfstorageutility-methods-load_data) | `func load_data(file_name: String) -> GFStorageReadResult:` |
@@ -852,6 +853,33 @@ func reset_file_family_request_async( file_name: String, authorization: GFStorag
 | `options` | 可选 caller owner、取消 token 与单调 deadline。 |
 
 返回：请求专属句柄；终态通过 GFStorageAsyncResult.get_reset_result() 读取。
+
+<a id="member-gfstorageutility-methods-save_data_result"></a>
+
+### `save_data_result`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func save_data_result(file_name: String, data: Dictionary) -> Dictionary:
+```
+
+保存字典并返回本次操作实际失败的物理成员和路径长度。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `file_name` | 逻辑文件名。 |
+| `data` | 业务字典。 |
+
+返回：保存结果。
+
+结构：
+
+- `data`: 与 save_data 相同。
+- `return`: error_code 和 io_diagnostic。诊断含底层错误、操作、成员类别及物理根和实际路径的 UTF-16 长度。
 
 <a id="member-gfstorageutility-methods-save_data"></a>
 

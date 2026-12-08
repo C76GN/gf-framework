@@ -123,7 +123,7 @@ var _transition_state: StringName = _TRANSITION_IDLE
 ## [br]
 ## @since 3.17.0
 ## [br]
-## @param operation: 提交回调。
+## @param operation: 返回带 ok 的字典来表达接受或拒绝，其他值（包括 false）作为成功载荷。
 ## [br]
 ## @param rollback: 可选回滚回调。
 ## [br]
@@ -154,7 +154,9 @@ func add_operation(
 	return operation_id
 
 
-## 提交待处理操作。
+## 提交待处理操作。每步成功后立即发出 operation_committed，整批失败和显式补偿均不会撤回已发送的通知。分段提交应同时检查 ok 和 pending_count 再对外发布整批结果。
+## [br]
+## @since 3.17.0
 ## [br]
 ## @api public
 ## [br]

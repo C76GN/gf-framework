@@ -518,3 +518,36 @@ func test_priority_work_queue_compares_overflowing_aging_without_emitting_infini
 		snapshot_text.contains("1e99999"),
 		"调试快照不得用 JSON 的无穷替代值泄漏派生 Infinity。"
 	)
+
+
+func test_snapshot_entries_and_live_copy_resume_equal_priorities_differently() -> void:
+	var queue: GFPriorityQueue = GFPriorityQueue.new()
+	var _queue_queued: bool = queue.push("A", 1)
+	var _queue_queued_2: bool = queue.push("B", 1)
+	assert_eq(
+		str(queue.pop()),
+		"A"
+	)
+	var live: GFPriorityQueue = queue.duplicate_priority_queue(true)
+	var rebuilt: GFPriorityQueue = GFPriorityQueue.new()
+	for entry: Dictionary in queue.to_entry_array(true):
+		var _restored: bool = rebuilt.push_with_order(
+			entry.value,
+			GFVariantData.get_option_float(entry, "priority"),
+			GFVariantData.get_option_int(entry, "order")
+		)
+	var _queue_queued_3: bool = queue.push("C", 1)
+	var _live_queued: bool = live.push("C", 1)
+	var _rebuilt_queued: bool = rebuilt.push("C", 1)
+	assert_eq(
+		queue.to_array(),
+		["B", "C"]
+	)
+	assert_eq(
+		live.to_array(),
+		queue.to_array()
+	)
+	assert_eq(
+		rebuilt.to_array(),
+		["C", "B"]
+	)

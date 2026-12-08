@@ -361,7 +361,8 @@
         "Translate eligible package records into owner-scoped asset catalog providers without leaking physical roots into gameplay code.",
         "Mount providers into GFAssetCatalogRuntime with explicit owner, priority, collision policy, and teardown.",
         "Resolve stable resource keys from the runtime catalog before acquiring assets through the normal asset ownership lifecycle.",
-        "Test missing content, duplicate keys, priority ties, provider removal, stale mounts, dependency cycles, and owner disposal."
+        "Test missing content, duplicate keys, priority ties, provider removal, stale mounts, dependency cycles, and owner disposal.",
+        "For author rules, verify the source, grant named inputs to an owner-scoped interpreter, enforce supported instruction and allocation budgets in its adapter, validate all candidate outputs and publish together. On failure retain the last committed state. Drain the session and release the interpreter on close."
       ],
       "avoid": ["Download URLs embedded in runtime content records", "Gameplay rules keyed to physical file paths", "Global mounts without a lifecycle owner"]
     },

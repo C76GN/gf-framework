@@ -4068,3 +4068,40 @@ class CatalogDrainStorageUtility extends GFStorageUtility:
 			dispose()
 			var completion: GFAsyncCompletion = begin_activation(null)
 			reactivated = completion.is_completed() and not completion.is_failed()
+
+
+func test_io_diagnostic_preserves_underlying_failure_and_never_exposes_a_physical_path() -> void:
+	const TRACE = preload("res://addons/gf/standard/utilities/storage/gf_storage_io_trace.gd")
+	var root: String = "user://" + _save_dir_name
+	var member: String = root.path_join("occupied")
+	var file: FileAccess = FileAccess.open(member, FileAccess.WRITE)
+	assert_not_null(file)
+	file.close()
+	TRACE.begin(root)
+	assert_null(TRACE.open_directory(member))
+	var detail: Dictionary = TRACE.current(ERR_FILE_CANT_OPEN)
+	TRACE.end()
+	assert_eq(
+		GFVariantData.get_option_string_name(detail, "operation"),
+		&"open_directory"
+	)
+	assert_ne(
+		GFVariantData.get_option_int(detail, "error_code"),
+		OK
+	)
+	assert_eq(
+		GFVariantData.get_option_int(detail, "path_utf16_units"),
+		ProjectSettings.globalize_path(member).to_utf16_buffer().size() >> 1
+	)
+	assert_false(str(detail).contains(_save_dir_name))
+	assert_true(TRACE.current(ERR_FILE_CANT_OPEN).is_empty())
+	var saved: Dictionary = _storage.save_data_result(
+		"versions/%s/slot.json" % "a".repeat(64),
+		{ "count": 1 }
+	)
+	assert_eq(
+		GFVariantData.get_option_int(saved, "error_code"),
+		OK
+	)
+	assert_true(GFVariantData.get_option_dictionary(saved, "io_diagnostic").is_empty())
+	var _removed: Error = DirAccess.remove_absolute(member)

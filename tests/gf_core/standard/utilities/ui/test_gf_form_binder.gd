@@ -126,3 +126,61 @@ func _make_binder() -> GFFormBinder:
 	var binder: GFFormBinder = GFFormBinder.new()
 	_binders.append(binder)
 	return binder
+
+
+func test_model_refresh_is_silent_then_user_edits_are_delivered() -> void:
+	var binder: GFFormBinder = _make_binder()
+	var range_control: HSlider = HSlider.new()
+	var check: CheckBox = CheckBox.new()
+	var option: OptionButton = OptionButton.new()
+	option.add_item("One")
+	option.add_item("Two")
+	for control: Control in [
+		range_control,
+		check,
+		option,
+	]:
+		add_child(control)
+		_track_control(control)
+	binder.bind_field(&"amount", range_control)
+	binder.bind_field(&"enabled", check)
+	binder.bind_field(&"page", option)
+	watch_signals(binder)
+	assert_eq(
+		binder.refresh_values(
+			{
+				"amount": 7,
+				"enabled": true,
+				"page": 1,
+			}
+		),
+		3
+	)
+	assert_eq(
+		binder.read_values(),
+		{
+			&"amount": 7.0,
+			&"enabled": true,
+			&"page": 1,
+		}
+	)
+	assert_signal_emit_count(
+		binder,
+		"field_changed",
+		0
+	)
+	range_control.value = 6
+	assert_signal_emit_count(
+		binder,
+		"field_changed",
+		1
+	)
+	var replacement: CheckBox = CheckBox.new()
+	_track_control(replacement)
+	binder.bind_field(&"enabled", replacement)
+	check.button_pressed = false
+	assert_signal_emit_count(
+		binder,
+		"field_changed",
+		1
+	)

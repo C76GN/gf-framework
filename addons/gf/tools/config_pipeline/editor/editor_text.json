@@ -1,4 +1,29 @@
 {
+  "config_pipeline.batch_targets": {
+    "en": "Release targets (comma-separated, empty for all)",
+    "zh_CN": "发布目标（逗号分隔，留空为全部）",
+    "source": "发布目标（逗号分隔，留空为全部）"
+  },
+  "config_pipeline.release_diff": {
+    "en": "Compare with the last published batch",
+    "zh_CN": "对比上次已发布批次",
+    "source": "对比上次已发布批次"
+  },
+  "config_pipeline.archive_reader_missing": {
+    "en": "XLSX requires the GF Archive reader.",
+    "zh_CN": "XLSX 需要 GF Archive 归档读取器。",
+    "source": "XLSX 需要 GF Archive 归档读取器。"
+  },
+  "config_pipeline.copy_cell_location": {
+    "en": "Copy source location",
+    "zh_CN": "复制来源位置",
+    "source": "复制来源位置"
+  },
+  "config_pipeline.headless_worker_start_failed": {
+    "en": "Could not start the headless configuration worker.",
+    "zh_CN": "无法启动 headless 配置发布进程。",
+    "source": "无法启动 headless 配置发布进程。"
+  },
   "config_pipeline.a_configuration_compilation_stage_dependency_is_unavailable": {
     "en": "A configuration compilation stage dependency is unavailable: %s.",
     "zh_CN": "配置编译阶段实现依赖不可用：%s。",
