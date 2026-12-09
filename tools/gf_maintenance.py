@@ -562,13 +562,6 @@ PACKAGE_EXTERNAL_COMMAND_AUDIT_ALLOWED_CALLS = (
 		"reason": "A user opening an XLSX issue can navigate to the named cell in the local Excel application.",
 	},
 	{
-		"path": "addons/gf/tools/config_pipeline/gf_config_batch_publisher.gd",
-		"package_id": "gf.tool.config_pipeline",
-		"api": "execute",
-		"command": "",
-		"reason": "An authoring host uses its Python runtime for an OS-owned writer lock and atomic file replacement.",
-	},
-	{
 		"path": "addons/gf/kernel/editor/gf_editor_workspace_dock.gd",
 		"package_id": "gf.kernel",
 		"api": "shell_open",

@@ -9,7 +9,7 @@
 | [运行时服务](#category-runtime_service) | 205 | 3583 | 2454 |
 | [协议与扩展点](#category-protocol) | 30 | 379 | 307 |
 | [资源定义](#category-resource_definition) | 124 | 1610 | 807 |
-| [运行时句柄](#category-runtime_handle) | 68 | 1038 | 692 |
+| [运行时句柄](#category-runtime_handle) | 67 | 1035 | 689 |
 | [值对象](#category-value_object) | 74 | 1133 | 769 |
 | [领域模型](#category-domain_model) | 4 | 61 | 42 |
 | [事件契约](#category-event_contract) | 6 | 64 | 23 |
@@ -424,7 +424,6 @@
 | [`GFBgmSessionHandle`](classes/GFBgmSessionHandle.md#gfbgmsessionhandle) | `RefCounted` | `addons/gf/standard/utilities/audio/gf_bgm_session_handle.gd` |
 | [`GFBgmStartOperation`](classes/GFBgmStartOperation.md#gfbgmstartoperation) | `RefCounted` | `addons/gf/standard/utilities/audio/gf_bgm_start_operation.gd` |
 | [`GFCallableRuntimeTask`](classes/GFCallableRuntimeTask.md#gfcallableruntimetask) | `GFRuntimeTask` | `addons/gf/standard/sequence/gf_callable_runtime_task.gd` |
-| [`GFConfigRelease`](classes/GFConfigRelease.md#gfconfigrelease) | `RefCounted` | `addons/gf/standard/utilities/config/gf_config_release.gd` |
 | [`GFConfigTableQuery`](classes/GFConfigTableQuery.md#gfconfigtablequery) | `RefCounted` | `addons/gf/standard/utilities/config/gf_config_table_query.gd` |
 | [`GFConfigWorkBudget`](classes/GFConfigWorkBudget.md#gfconfigworkbudget) | `RefCounted` | `addons/gf/standard/utilities/config/gf_config_work_budget.gd` |
 | [`GFControlEditSession`](classes/GFControlEditSession.md#gfcontroleditsession) | `RefCounted` | `addons/gf/standard/utilities/ui/gf_control_edit_session.gd` |

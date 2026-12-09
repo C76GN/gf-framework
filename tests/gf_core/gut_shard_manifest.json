@@ -390,7 +390,6 @@
         "res://tests/gf_core/standard/utilities/ui/test_gf_virtual_list_binder_reuse_keys.gd",
         "res://tests/gf_core/tools/config_pipeline/test_gf_config_pipeline_stages.gd",
         "res://tests/gf_core/tools/config_pipeline/test_gf_config_schema_inspection.gd",
-        "res://tests/gf_core/tools/config_pipeline/test_gf_config_stable_ids.gd",
         "res://tests/gf_core/tools/config_pipeline/test_gf_config_workbench.gd",
         "res://tests/gf_core/tools/project_bootstrap/test_gf_project_bootstrap.gd",
         "res://tests/gf_core/tools/scene_placement/test_gf_scene_placement.gd"

@@ -279,6 +279,7 @@ func configure_success(
 	_clear_origin_binding()
 	_captured_revision = null
 	_json_projection = null
+	io_diagnostic = {}
 	ok = true
 	payload = p_payload.duplicate(true)
 	metadata = p_metadata.duplicate(true)
@@ -332,6 +333,7 @@ func configure_failure(
 	_json_projection = null
 	_clear_origin_binding()
 	_captured_revision = null
+	io_diagnostic = {}
 	ok = false
 	payload.clear()
 	metadata = p_metadata.duplicate(true)

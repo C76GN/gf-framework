@@ -18,6 +18,7 @@
 | 常量 | [`DEFAULT_OUTPUT_PATH`](#member-gfconfigaccessgenerator-constants-default_output_path) | `const DEFAULT_OUTPUT_PATH: String = _GF_PROJECT_ARTIFACT_PATHS_SCRIPT.CONFIG_ACCESS_OUTPUT_PATH` |
 | 常量 | [`DEFAULT_CLASS_NAME`](#member-gfconfigaccessgenerator-constants-default_class_name) | `const DEFAULT_CLASS_NAME: String = "GFConfigAccess"` |
 | 常量 | [`DEFAULT_PROVIDER_ACCESSOR`](#member-gfconfigaccessgenerator-constants-default_provider_accessor) | `const DEFAULT_PROVIDER_ACCESSOR: String = "null"` |
+| 方法 | [`get_artifact_marker`](#member-gfconfigaccessgenerator-methods-get_artifact_marker) | `func get_artifact_marker(_output_path: String) -> String:` |
 | 方法 | [`get_capabilities`](#member-gfconfigaccessgenerator-methods-get_capabilities) | `static func get_capabilities() -> Dictionary:` |
 | 方法 | [`generate`](#member-gfconfigaccessgenerator-methods-generate) | `func generate( schemas: Array, output_path: String = DEFAULT_OUTPUT_PATH, overwrite_existing: bool = true, access_class_name: String = DEFAULT_CLASS_NAME, provider_accessor: String = DEFAULT_PROVIDER_ACCESSOR, options: Dictionary = {} ) -> Error:` |
 | 方法 | [`generate_with_report`](#member-gfconfigaccessgenerator-methods-generate_with_report) | `func generate_with_report( schemas: Array, output_path: String = DEFAULT_OUTPUT_PATH, access_class_name: String = DEFAULT_CLASS_NAME, provider_accessor: String = DEFAULT_PROVIDER_ACCESSOR, options: Dictionary = {} ) -> Dictionary:` |
@@ -68,6 +69,27 @@ const DEFAULT_PROVIDER_ACCESSOR: String = "null"
 默认 provider 获取表达式。
 
 ## 方法
+
+<a id="member-gfconfigaccessgenerator-methods-get_artifact_marker"></a>
+
+### `get_artifact_marker`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func get_artifact_marker(_output_path: String) -> String:
+```
+
+返回适合输出语言的单行生成文件标记。项目可按输出扩展名选择注释语法。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `_output_path` | 已规范化的访问器输出路径。 |
+
+返回：用于生成文件和识别既有文件的非空单行前缀。
 
 <a id="member-gfconfigaccessgenerator-methods-get_capabilities"></a>
 

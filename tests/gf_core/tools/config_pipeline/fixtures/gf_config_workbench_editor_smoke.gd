@@ -343,10 +343,10 @@ func _check_property_labels(dock: _CONFIG_DOCK_SCRIPT) -> bool:
 				count += 1
 	var path: GFEditorValueField = dock._source_form.get_node_or_null("SourcePath")
 	return _check(
-		count == 22
+		count == 18
 		and path != null
 		and path.label_text == GFEditorText.text("config_pipeline.profile.source_path"),
-		"The 15 profile and 7 source fields must display catalog labels."
+		"The 11 profile and 7 source fields must display catalog labels."
 	)
 
 
@@ -797,7 +797,6 @@ func _check_cleared_targets(dock: _CONFIG_DOCK_SCRIPT, with_baseline: bool) -> b
 		folder
 	)
 	var profile: GFConfigPipelineProfile = session.call("get_profile")
-	profile.release_root = folder.path_join("releases")
 	for id: String in ["client", "server"]:
 		var consumer: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
 		consumer.target_id = StringName(id)
@@ -817,10 +816,10 @@ func _check_cleared_targets(dock: _CONFIG_DOCK_SCRIPT, with_baseline: bool) -> b
 	):
 		return false
 	if with_baseline:
-		var previous: Dictionary = GFConfigPipeline.new().publish_release(profile)
+		var previous: Dictionary = GFConfigPipeline.new().export_profile(profile)
 		if not _check(
 			GFVariantData.get_option_bool(previous, "success"),
-			"Publish previous full selection"
+			"Export previous full selection"
 		):
 			return false
 	file = FileAccess.open(path, FileAccess.WRITE)
@@ -829,61 +828,48 @@ func _check_cleared_targets(dock: _CONFIG_DOCK_SCRIPT, with_baseline: bool) -> b
 	dock.call("_refresh_profile")
 	await get_tree().process_frame
 	var targets: LineEdit = dock.find_child(
-		"ReleaseTargets",
+		"ExportTargets",
 		true,
 		false
 	)
-	var compile_button: Button = dock.find_child(
-		"Compile",
+	var export_button: Button = dock.find_child(
+		"Export",
 		true,
 		false
-	)
-	var publish_button: Button = dock.find_child(
-		"Publish",
-		true,
-		false
-	)
+	) as Button
 	targets.text = "client"
-	compile_button.pressed.emit()
-	var compiled: Dictionary = await _selection_result(dock, session)
+	export_button.pressed.emit()
+	var subset: Dictionary = await _selection_result(dock, session)
 	if not _check(
-		GFVariantData.get_option_bool(compiled, "success"),
-		"Compile the client through the workbench"
+		GFVariantData.get_option_bool(subset, "success"),
+		"Export a selected consumer"
 	):
 		return false
 	targets.clear()
-	publish_button.pressed.emit()
-	var published: Dictionary = await _selection_result(dock, session)
+	export_button.pressed.emit()
+	var full: Dictionary = await _selection_result(dock, session)
 	if not _check(
-		GFVariantData.get_option_bool(published, "success"),
-		"Publish after clearing the target box"
+		GFVariantData.get_option_bool(full, "success"),
+		"Export all consumers after clearing the selection"
 	):
 		return false
-	var run: Dictionary = published.runner_result
-	var manifest: Dictionary = run.manifest
-	if not _check(
-		str(manifest.batch_id) != str(compiled.runner_result.manifest.batch_id) and GFVariantData.get_option_bool(manifest, "full_selection"),
-		"Clearing must publish a new complete batch"
-	):
-		return false
-	var pinned: GFConfigRelease = GFConfigRelease.pin(str(run.manifest_path))
-	if not _check(
-		pinned != null,
-		"The complete selection must be readable"
-	):
-		return false
-	for id: StringName in [&"client", &"server"]:
-		var receipt: Dictionary = pinned.read_artifact(id)
+	var artifacts: ItemList = dock.find_child(
+		"Artifacts",
+		true,
+		false
+	) as ItemList
+	var artifact_paths: Array[String] = []
+	for index: int in artifacts.item_count:
+		artifact_paths.append(GFVariantData.to_text(artifacts.get_item_metadata(index)))
+	for id: String in ["client", "server"]:
 		if not _check(
-			GFVariantData.get_option_bool(receipt, "ok"),
-			"Both target artifacts must exist"
+			artifact_paths.has(folder.path_join(id + ".json")),
+			"Show the exported path for " + id
 		):
 			return false
-		var bytes: PackedByteArray = receipt.bytes
-		var data: Dictionary = JSON.parse_string(bytes.get_string_from_utf8())
 		if not _check(
-			str(data.tables[0].records[0].name) == "Elixir",
-			"Both readers must see updated data"
+			FileAccess.get_file_as_string(folder.path_join(id + ".json")).contains("Elixir"),
+			"Read the latest exported data for " + id
 		):
 			return false
 	return true
@@ -893,7 +879,7 @@ func _selection_result(dock: _CONFIG_DOCK_SCRIPT, session: RefCounted) -> Dictio
 	var deadline: int = Time.get_ticks_msec() + 30000
 	while Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
-		if not GFVariantData.to_bool(dock.get("_busy")) and dock.get("_release_job") == null:
+		if not GFVariantData.to_bool(dock.get("_busy")) and dock.get("_export_job") == null:
 			var state: Dictionary = session.call("get_state")
 			return GFVariantData.get_option_dictionary(state, "result")
 	return {}

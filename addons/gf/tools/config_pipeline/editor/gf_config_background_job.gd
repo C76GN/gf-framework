@@ -5,7 +5,7 @@ extends RefCounted
 
 # --- 常量 ---
 
-## 接收方核对作业身份和批次状态的协议。
+## 接收方核对作业身份和导出状态的协议。
 ## [br]
 ## @api private
 const _PROTOCOL = preload("../gf_config_job_protocol.gd")
@@ -84,8 +84,6 @@ func poll() -> Dictionary:
 			return parsed.data
 	return {
 		"success": false,
-		"published": null,
-		"publication_status": "unknown",
 		"progress": progress(),
 		"exit_code": 2,
 		"error": "invalid_or_missing_worker_terminal",

@@ -74,16 +74,6 @@ var _result: Dictionary = {}
 ## @api private
 var _preview_input_digest: String = ""
 
-## 上次批次预览采用的当前清单摘要。
-## [br]
-## @api private
-var _preview_release_base: String = ""
-
-## 上次批次预览对应的 Profile 路径。
-## [br]
-## @api private
-var _preview_release_path: String = ""
-
 ## 执行前捕获的 Profile、资源依赖和来源摘要，用于事后及定时新鲜度复核。
 ## [br]
 ## @api private
@@ -357,16 +347,7 @@ func run_operation(operation: String, options: Dictionary) -> Dictionary:
 	_recovery_result = GFVariantData.get_option_dictionary(runner_result, "export_result")
 	_input_digests = before_inputs
 	_stale = before_inputs != _capture_inputs()
-	if runner_result.has("release_action"):
-		_remember_reviewed_batch(_result, runner_result)
-		return _result
-	_preview_release_base = ""
-	_preview_release_path = ""
-	var writing: bool = operation in [
-		"export",
-		"publish",
-		"register-ids",
-	] and not GFVariantData.get_option_bool(options, "dry_run")
+	var writing: bool = operation == "export" and not GFVariantData.get_option_bool(options, "dry_run")
 	if GFVariantData.get_option_bool(_result, "success"):
 		if writing:
 			_preview_input_digest = ""
@@ -401,7 +382,6 @@ func make_arguments(operation: String, options: Dictionary) -> PackedStringArray
 	]
 	for option: String in [
 		"dry_run",
-		"register_ids",
 		"changed_only",
 		"write_manifest",
 		"strict",
@@ -411,61 +391,18 @@ func make_arguments(operation: String, options: Dictionary) -> PackedStringArray
 	for option: String in [
 		"target",
 		"targets",
-		"candidate_batch",
 		"baseline_profile",
 	]:
 		var value: String = GFVariantData.get_option_string(options, option)
 		if not value.is_empty():
 			arguments.append_array(["--" + option.replace("_", "-"), value])
 	if (
-		operation in [
-			"export",
-			"publish",
-			"register-ids",
-		]
+		operation == "export"
 		and not GFVariantData.get_option_bool(options, "dry_run")
 		and not _preview_input_digest.is_empty()
-		and (
-			operation == "publish"
-			or _preview_release_path.is_empty()
-		)
 	):
-		var previous_run: Dictionary = GFVariantData.get_option_dictionary(_result, "runner_result")
-		if (
-			operation == "publish"
-			and not options.has("candidate_batch")
-			and previous_run.get("release_action") == "compile"
-			and _preview_release_path == _profile_path
-		):
-			var candidate: Dictionary = GFVariantData.get_option_dictionary(previous_run, "manifest")
-			var requested_targets: String = GFVariantData.get_option_string(
-				options,
-				"targets",
-				GFVariantData.get_option_string(options, "target")
-			)
-			var selected: PackedStringArray = requested_targets.split(",", false)
-			for index: int in selected.size():
-				selected[index] = selected[index].strip_edges()
-			selected.sort()
-			var compiled: PackedStringArray = PackedStringArray(GFVariantData.get_option_dictionary(candidate, "targets").keys())
-			compiled.sort()
-			if selected.is_empty():
-				for consumer: GFConfigPipelineConsumerTarget in _profile.consumer_targets:
-					if consumer != null:
-						var _added: bool = selected.append(String(consumer.target_id))
-				if selected.is_empty():
-					var _default_added: bool = selected.append("default")
-				selected.sort()
-			if selected == compiled:
-				arguments.append_array(["--candidate-batch", GFVariantData.get_option_string(candidate, "batch_id")])
 		arguments.append_array(["--expected-input-digest", _preview_input_digest])
-		if (
-			operation == "publish"
-			and not _preview_release_base.is_empty()
-			and _preview_release_path == _profile_path
-		):
-			arguments.append_array(["--expected-release-base", _preview_release_base])
-	if not GFVariantData.get_option_bool(options, "background") and not arguments.has("--candidate-batch"):
+	if not GFVariantData.get_option_bool(options, "background"):
 		arguments.append_array(
 			[
 				"--max-validation-cells",
@@ -477,9 +414,9 @@ func make_arguments(operation: String, options: Dictionary) -> PackedStringArray
 	return arguments
 
 
-## 检查工作台来源和资源。后台批次由独立编译进程执行 Profile 的预算。
+## 检查工作台来源和资源。后台导出结果由独立编译进程执行 Profile 的预算。
 ## [br]
-## @param background: 是否执行已保存的后台批次。
+## @param background: 是否执行已保存的后台导出结果。
 ## [br]
 ## @api framework_internal
 ## [br]
@@ -611,44 +548,28 @@ func recover() -> Dictionary:
 ## @param captured_inputs: 启动工作进程时保存的文件状态。
 ## [br]
 ## @schema captured_inputs: 路径映射到修改时间、字节长度或缺失标记。
-func adopt_release_result(result: Dictionary, captured_inputs: Dictionary) -> void:
+func adopt_export_result(result: Dictionary, captured_inputs: Dictionary) -> void:
 	_result = result
 	var runner: Dictionary = GFVariantData.get_option_dictionary(result, "runner_result")
 	_recovery_result = GFVariantData.get_option_dictionary(runner, "export_result")
+	_preview_input_digest = ""
 	_background_inputs = true
 	_input_digests = captured_inputs
-	_remember_reviewed_batch(result, runner)
 	_stale = _dirty or captured_inputs != _capture_inputs(true)
 
 
-## 返回交给后台发布进程前固定的来源身份。
+## 返回交给后台导出进程前固定的来源身份。
 ## [br]
 ## @api framework_internal
 ## [br]
 ## @return: 输入路径与摘要。
 ## [br]
 ## @schema return: String 路径到修改时间与字节数、missing 或 unreadable 的映射。
-func capture_release_inputs() -> Dictionary:
+func capture_export_inputs() -> Dictionary:
 	return _capture_inputs(true)
 
 
 # --- 私有/辅助方法 ---
-
-## 捕获编译或预览时见到的输入及发布基线，用于下次显式发布。
-## [br]
-## @api private
-func _remember_reviewed_batch(result: Dictionary, runner: Dictionary) -> void:
-	var manifest: Dictionary = GFVariantData.get_option_dictionary(runner, "manifest")
-	var reviewed: bool = GFVariantData.get_option_bool(result, "success") and str(
-		runner.get(
-			"release_action",
-			runner.get("operation", "")
-		)
-	) in ["compile", "preview"]
-	_preview_input_digest = GFVariantData.get_option_string(manifest, "input_digest") if reviewed else ""
-	_preview_release_base = str(manifest.get("baseline_sha256", "")) if not _preview_input_digest.is_empty() else ""
-	_preview_release_path = _profile_path
-
 
 ## 仅确认仍属于当前草稿的写入；编辑版本或磁盘内容已改变时保留脏状态，避免恢复旧事务覆盖新草稿状态。
 ## [br]
@@ -769,8 +690,6 @@ func _capture_inputs(metadata_only: bool = false) -> Dictionary:
 	for source: GFConfigPipelineTableSource in _profile.sources:
 		if source != null:
 			result[source.source_path] = _file_identity(source.source_path, metadata_only)
-	if not _profile.stable_id_registry_path.is_empty():
-		result[_profile.stable_id_registry_path] = _file_identity(_profile.stable_id_registry_path, metadata_only)
 	return result
 
 

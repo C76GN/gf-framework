@@ -14,8 +14,6 @@
     "addons/gf/standard/utilities/config/gf_config_database_resource.gd.uid",
     "addons/gf/standard/utilities/config/gf_config_element_validation.gd",
     "addons/gf/standard/utilities/config/gf_config_element_validation.gd.uid",
-    "addons/gf/standard/utilities/config/gf_config_release.gd",
-    "addons/gf/standard/utilities/config/gf_config_release.gd.uid",
     "addons/gf/standard/utilities/config/gf_config_provider.gd",
     "addons/gf/standard/utilities/config/gf_config_provider.gd.uid",
     "addons/gf/standard/utilities/config/gf_config_provider_adapter.gd",

@@ -8,7 +8,7 @@ extends RefCounted
 ## 进程间终态协议的格式身份。
 ## [br]
 ## @api private
-const _FORMAT: String = "gf.config.job.v2"
+const _FORMAT: String = "gf.config.export_job.v1"
 
 
 # --- 框架内部方法 ---
@@ -25,7 +25,7 @@ const _FORMAT: String = "gf.config.job.v2"
 ## [br]
 ## @return: 作业终态。
 ## [br]
-## @schema return: format、job_id、success、exit_code、published、operation、error 和 runner_result。
+## @schema return: format、job_id、success、exit_code、operation、error 和 runner_result。
 static func make_terminal(job_id: String, result: Dictionary) -> Dictionary:
 	var summary: Dictionary = make_command_report(result)
 	summary["format"] = _FORMAT
@@ -44,87 +44,56 @@ static func make_terminal(job_id: String, result: Dictionary) -> Dictionary:
 ## [br]
 ## @return: 可直接编码为 JSON 的命令结果。
 ## [br]
-## @schema return: success、exit_code、published、operation、error 和 runner_result。
+## @schema return: success、exit_code、operation、error 和 runner_result。
 static func make_command_report(result: Dictionary) -> Dictionary:
 	var run: Dictionary = GFVariantData.get_option_dictionary(result, "runner_result")
-	var manifest: Dictionary = GFVariantData.get_option_dictionary(run, "manifest")
-	var identity: Dictionary = {}
-	for key: String in [
-		"format",
-		"batch_id",
-		"profile_id",
-		"input_digest",
-		"timestamp",
-		"baseline_sha256",
-		"full_selection",
-		"compiler_sha256",
-		"target_options_sha256",
-		"targets",
-	]:
-		if manifest.has(key):
-			identity[key] = manifest[key]
-	var report: Dictionary = GFVariantData.get_option_dictionary(run, "report")
-	var diff: Dictionary = GFVariantData.get_option_dictionary(run, "release_diff").duplicate()
-	var rows: Array = GFVariantData.get_option_array(diff, "changes")
-	var displayed: Array[Dictionary] = _details(rows)
-	diff["changes"] = displayed
-	diff["truncated"] = GFVariantData.get_option_bool(diff, "truncated") or rows.size() > displayed.size()
+	var report: Dictionary = GFVariantData.get_option_dictionary(run, "report").duplicate(false)
 	var issues: Array = GFVariantData.get_option_array(report, "issues")
+	report["issue_count"] = issues.size()
+	report["issues"] = _details(issues)
 	var brief: Dictionary = {
-		"success": GFVariantData.get_option_bool(result, "success"),
-		"published": run.get("published", false),
-		"publication_status": run.get("publication_status", "not_committed"),
-		"commit_exit_code": run.get("commit_exit_code"),
-		"commit_diagnostic": run.get("commit_diagnostic", ""),
-		"candidate_sha256": run.get("candidate_sha256", ""),
-		"operation": str(
-			run.get(
-				"release_action",
-				result.get("operation", "")
-			)
-		),
-		"release_action": run.get("release_action", ""),
-		"manifest": identity,
-		"manifest_path": run.get("manifest_path", ""),
-		"candidate_path": run.get("candidate_path", ""),
+		"operation": str(result.get("operation", "export")),
+		"report": report,
+		"targets": GFVariantData.get_option_dictionary(run, "targets"),
 		"failed_target": run.get("failed_target", ""),
-		"save_result": {
-			"written": GFVariantData.get_option_bool(
-				GFVariantData.get_option_dictionary(run, "save_result"),
-				"written"
+		"export_result": {
+			"strict_blocked": GFVariantData.get_option_bool(
+				GFVariantData.get_option_dictionary(run, "export_result"),
+				"strict_blocked"
 			),
 		},
-		"report": {
-			"warning_count": report.get("warning_count", 0),
-			"error_count": report.get("error_count", 0),
-			"issues": _details(issues),
-			"truncated": issues.size() > 64,
-		},
-		"release_diff": diff,
 	}
+	for key: String in [
+		"save_result",
+		"access_result",
+		"manifest_result",
+	]:
+		var artifact: Dictionary = GFVariantData.get_option_dictionary(run, key)
+		if not artifact.is_empty():
+			brief[key] = {
+				"path": artifact.get("path", ""),
+				"output_path": artifact.get(
+					"output_path",
+					artifact.get("path", "")
+				),
+				"written": artifact.get("written", false),
+				"success": artifact.get("success", false),
+			}
 	return {
-		"operation": str(result.get("operation", brief.operation)),
-		"profile_path": GFVariantData.get_option_string(result, "profile_path"),
-		"manifest_path": brief.manifest_path,
-		"strict": GFVariantData.get_option_bool(result, "strict"),
-		"changed_only": GFVariantData.get_option_bool(result, "changed_only"),
-		"json_report": GFVariantData.get_option_bool(result, "json_report"),
-		"pretty_output": GFVariantData.get_option_bool(result, "pretty_output"),
-		"success": brief.success,
-		"published": brief.published,
-		"publication_status": brief.publication_status,
+		"success": GFVariantData.get_option_bool(result, "success"),
 		"exit_code": GFVariantData.get_option_int(
 			result,
 			"exit_code",
 			1
 		),
+		"operation": brief.operation,
 		"error": GFDiagnosticMessage.raw_text(GFDiagnosticMessage.get_field(result, "error")).left(4096),
-		"dry_run": brief.operation == "preview" or GFVariantData.get_option_bool(result, "dry_run"),
+		"dry_run": GFVariantData.get_option_bool(result, "dry_run"),
 		"runner_result": brief,
 	}
 
 
-## 核对终态的作业身份、提交状态和批次身份。
+## 核对终态的作业身份、退出码和导出结果。
 ## [br]
 ## @api framework_internal
 ## [br]
@@ -136,102 +105,15 @@ static func make_command_report(result: Dictionary) -> Dictionary:
 ## [br]
 ## @return: 终态可交给调用方时返回 true。
 static func is_valid(value: Dictionary, job_id: String) -> bool:
-	if (
-		not is_same(
-			value.get("format"),
-			_FORMAT
-		)
-		or not is_same(
-			value.get("job_id"),
-			job_id
-		)
-		or not value.get("runner_result") is Dictionary
-	):
-		return false
-	if (
-		not value.get("success") is bool
-		or not value.has("published")
-		or not value.get("publication_status") is String
-		or not value.get("exit_code") is int
-		or not value.get("error") is String
-		or not value.get("operation") is String
-	):
-		return false
-	var run: Dictionary = value.runner_result
-	if (
-		value.success != (value.exit_code == 0)
-		or not is_same(
-			run.get("success"),
-			value.success
-		)
-		or not run.has("published")
-		or not is_same(
-			run.get("publication_status"),
-			value.publication_status
-		)
-		or not is_same(
-			run.get("published"),
-			value.published
-		)
-		or not is_same(
-			run.get("operation"),
-			value.operation
-		)
-	):
-		return false
-	match value.publication_status:
-		"unknown":
-			var attempt: Dictionary = GFVariantData.get_option_dictionary(run, "manifest")
-			var batch: String = GFVariantData.get_option_string(attempt, "batch_id")
-			var sha: String = GFVariantData.get_option_string(run, "candidate_sha256")
-			return (
-				value.operation == "publish"
-				and not value.success
-				and value.published == null
-				and run.get("commit_exit_code") is int
-				and not GFVariantData.get_option_string(run, "candidate_path").is_empty()
-				and batch.length() == 32
-				and batch.is_valid_hex_number()
-				and sha.length() == 64
-				and sha.is_valid_hex_number()
-			)
-		"committed":
-			if (
-				not is_same(value.published, true)
-				or not value.success
-				or value.operation != "publish"
-			):
-				return false
-		"not_committed":
-			if not is_same(value.published, false):
-				return false
-		_:
-			return false
-	if value.success:
-		if value.operation not in [
-			"compile",
-			"preview",
-			"publish",
-		]:
-			return false
-		var manifest: Dictionary = GFVariantData.get_option_dictionary(run, "manifest")
-		var batch: String = GFVariantData.get_option_string(manifest, "batch_id")
-		var digest: String = GFVariantData.get_option_string(manifest, "input_digest")
-		var diff: Dictionary = GFVariantData.get_option_dictionary(run, "release_diff")
-		if (
-			not diff.get("targets") is Dictionary
-			or not diff.has("change_count")
-			or not diff.get("known_change_count") is int
-		):
-			return false
-		return (
-			batch.length() == 32
-			and batch.is_valid_hex_number()
-			and digest.length() == 64
-			and digest.is_valid_hex_number()
-			and value.published == (value.operation == "publish")
-		)
-	return true
+	return (
+		value.get("format") == _FORMAT
+		and value.get("job_id") == job_id
+		and value.get("operation") == "export"
+		and value.get("runner_result") is Dictionary
+		and value.get("success") is bool
+		and value.get("exit_code") is int
+		and value.success == (value.exit_code == 0)
+	)
 
 
 # --- 私有/辅助方法 ---

@@ -2,8 +2,8 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "4a6bb7e19fe079fdc9914a1a7c8cb94e1fde4584076e1e0889c67aa584ce1995",
-  "class_count": 958,
+  "source_digest": "61ad9d48b896ad0e49d9c2ef06b593d84c6b9153e897e5fdc2c79ddc2228b6e7",
+  "class_count": 956,
   "autoload_count": 1,
   "package_count": 64,
   "packages": [
@@ -19420,6 +19420,13 @@
         },
         {
           "kind": "func",
+          "name": "get_artifact_marker",
+          "signature": "func get_artifact_marker(_output_path: String) -> String",
+          "summary": "返回适合输出语言的单行生成文件标记。项目可按输出扩展名选择注释语法。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "get_capabilities",
           "signature": "static func get_capabilities() -> Dictionary",
           "summary": "返回此 GDScript 后端实际支持的源声明与生成表示。",
@@ -19857,7 +19864,7 @@
         {
           "kind": "func",
           "name": "configure_stages",
-          "signature": "func configure_stages( reader_stage: GFConfigPipelineReaderStage = null, layout_stage: GFConfigPipelineLayoutStage = null, validation_stage: GFConfigPipelineValidationStage = null, target_stage: GFConfigPipelineTargetStage = null, commit_stage: GFConfigPipelineCommitStage = null ) -> GFConfigPipeline",
+          "signature": "func configure_stages( reader_stage: GFConfigPipelineReaderStage = null, layout_stage: GFConfigPipelineLayoutStage = null, validation_stage: GFConfigPipelineValidationStage = null, target_stage: GFConfigPipelineTargetStage = null, commit_stage: GFConfigPipelineCommitStage = null, access_generator: GFConfigAccessGenerator = null ) -> GFConfigPipeline",
           "summary": "替换 Pipeline 使用的阶段实现。传入 null 的阶段保持当前实现不变。",
           "visibility": "public"
         },
@@ -19898,30 +19905,9 @@
         },
         {
           "kind": "func",
-          "name": "compile_release",
-          "signature": "func compile_release(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary",
-          "summary": "编译所有选定目标并保留不可变候选目录。此入口要求新编译，不能传入 candidate_batch。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "preview_release",
-          "signature": "func preview_release(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary",
-          "summary": "暂时生成真实格式的目标产物，比较上次发布后回收预览目录。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "publish_release",
-          "signature": "func publish_release(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary",
-          "summary": "验证所有选定目标并显式切换发布目录。可以直接发布先前编译的候选批次。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
           "name": "export_profile",
           "signature": "func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary",
-          "summary": "将所选消费目标直接导出到声明路径。dry_run 只预检本次文件写入；使用 publish_release 发布批次。",
+          "summary": "将所选消费目标直接导出到声明路径。dry_run 只预检本次文件写入；多目标导出使用同一份作者输入。",
           "visibility": "public"
         },
         {
@@ -19983,7 +19969,7 @@
           "kind": "func",
           "name": "capture_inputs",
           "signature": "func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary",
-          "summary": "捕获作者文件、Profile 依赖与登记簿的有界摘要，不读取或写入产物。",
+          "summary": "捕获作者文件、Profile 依赖的有界摘要，不读取或写入产物。",
           "visibility": "public"
         },
         {
@@ -20437,44 +20423,16 @@
         },
         {
           "kind": "var",
-          "name": "release_root",
-          "signature": "var release_root: String = \"\"",
-          "summary": "批次发布根。支持 user:// 和 res://.godot/。省略时按 Profile 的资源路径或稳定 profile_id 推导默认根。匿名内存 Profile 须显式设置此项才能执行批次操作。",
-          "visibility": "public"
-        },
-        {
-          "kind": "var",
           "name": "default_consumer_target",
           "signature": "var default_consumer_target: StringName = &\"\"",
           "summary": "没有显式 target 选项时使用的消费目标；不自动选中第一项。",
           "visibility": "public"
         },
         {
-          "kind": "var",
-          "name": "stable_id_registry_path",
-          "signature": "var stable_id_registry_path: String = \"\"",
-          "summary": "可选稳定 ID 登记簿 JSON URI。规范路径旁的归属记录指定唯一登记方，空值关闭登记。",
-          "visibility": "public"
-        },
-        {
-          "kind": "var",
-          "name": "stable_id_bindings",
-          "signature": "var stable_id_bindings: Dictionary = {}",
-          "summary": "明确选择需要数字 ID 稳定性检查的作者表；其他表的 ID 类型不受影响。",
-          "visibility": "public"
-        },
-        {
-          "kind": "var",
-          "name": "stable_id_scope_tables",
-          "signature": "var stable_id_scope_tables: Array[String] = []",
-          "summary": "显式限制本次稳定 ID 对账的表范围；空数组保留整簿对账，未绑定的历史表会退役。",
-          "visibility": "public"
-        },
-        {
-          "kind": "var",
-          "name": "stable_id_restorations",
-          "signature": "var stable_id_restorations: Dictionary = {}",
-          "summary": "明确允许原身份从退役状态恢复；不分配 ID、不改号，也不允许把历史 ID 交给其他符号。",
+          "kind": "func",
+          "name": "create_pipeline",
+          "signature": "func create_pipeline() -> GFConfigPipeline",
+          "summary": "创建该 Profile 的导表实例。项目可重写此方法安装读取、校验、投影和生成阶段。",
           "visibility": "public"
         },
         {
@@ -20633,7 +20591,7 @@
           "kind": "func",
           "name": "diff_profile_path",
           "signature": "func diff_profile_path(profile_path: String, options: Dictionary = {}) -> Dictionary",
-          "summary": "比较两个作者 Profile 的已验收 IR；不依赖产物格式，不写产物或登记簿。",
+          "summary": "比较两个作者 Profile 的已验收 IR；不依赖产物格式，不写产物。",
           "visibility": "public"
         }
       ]
@@ -20904,6 +20862,13 @@
           "name": "IMPLEMENTATION_VERSION",
           "signature": "const IMPLEMENTATION_VERSION: int = 5",
           "summary": "Target 阶段的实现版本；改变 Resource 或 JSON 物化语义时递增。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "write_custom_format",
+          "signature": "func write_custom_format( _database: GFConfigDatabaseResource, _output_path: String, output_format: StringName, _options: Dictionary ) -> Dictionary",
+          "summary": "项目输出格式的写入入口。内置资源和 JSON 在标准写入器处理。",
           "visibility": "public"
         },
         {
@@ -21336,40 +21301,6 @@
         }
       ]
     },
-    "GFConfigRelease": {
-      "owner_kind": "class",
-      "extends": "RefCounted",
-      "module": "standard",
-      "package_id": "gf.standard.config",
-      "path": "addons/gf/standard/utilities/config/gf_config_release.gd",
-      "summary": "一次固定当前配置发布清单。后续读取使用同一批次的相对路径、摘要和预算。",
-      "visibility": "public",
-      "category": "runtime_handle",
-      "since": "unreleased",
-      "members": [
-        {
-          "kind": "func",
-          "name": "pin",
-          "signature": "static func pin(current_path: String, targets: PackedStringArray = []) -> GFConfigRelease",
-          "summary": "从一次原子读取的发布目录中固定一份已提交清单。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "get_identity",
-          "signature": "func get_identity() -> Dictionary",
-          "summary": "返回已固定的批次、输入摘要与生成时间。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "read_artifact",
-          "signature": "func read_artifact( target: StringName, role: StringName = &\"database\", max_bytes: int = 67108864 ) -> Dictionary",
-          "summary": "按固定批次读取并校验一个产物。",
-          "visibility": "public"
-        }
-      ]
-    },
     "GFConfigResourcePathValidationRule": {
       "owner_kind": "class",
       "extends": "GFConfigValidationRule",
@@ -21684,68 +21615,6 @@
           "name": "get_index_record",
           "signature": "func get_index_record( table_name: StringName, index_id: StringName, index_key: String ) -> Variant",
           "summary": "取得索引首条记录副本，避免复制全部命中项。",
-          "visibility": "public"
-        }
-      ]
-    },
-    "GFConfigStableIDRegistry": {
-      "owner_kind": "class",
-      "extends": "RefCounted",
-      "module": "tools",
-      "package_id": "gf.tool.config_pipeline",
-      "path": "addons/gf/tools/config_pipeline/gf_config_stable_id_registry.gd",
-      "summary": "GFConfigStableIDRegistry: 项目所有的不可变稳定 ID 登记簿。 ID 由作者明确指定；本类型不自动分配、不修改来源表、不写文件。 每张表独立登记符号和正整数 ID；删除产生永久墓碑，符号及 ID 均不可复用。",
-      "visibility": "public",
-      "category": "tool_api",
-      "since": "12.0.0",
-      "members": [
-        {
-          "kind": "func",
-          "name": "create_empty",
-          "signature": "static func create_empty() -> GFConfigStableIDRegistry",
-          "summary": "创建尚无登记的空簿。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "from_record",
-          "signature": "static func from_record(record: Dictionary) -> GFConfigStableIDRegistry",
-          "summary": "验证完整历史记录；墓碑与活动条目共同占有 ID。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "from_json",
-          "signature": "static func from_json(text: String) -> GFConfigStableIDRegistry",
-          "summary": "从有界 JSON 文本读取登记簿；ID 使用文本避免 JSON 数值精度变化。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "preview",
-          "signature": "func preview(assignments: Dictionary, options: Dictionary = {}) -> Dictionary",
-          "summary": "只读比较当前作者映射；不分配 ID、不改变登记簿、不写入文件。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "with_assignments",
-          "signature": "func with_assignments(assignments: Dictionary, options: Dictionary = {}) -> GFConfigStableIDRegistry",
-          "summary": "构造显式映射的下一代登记簿；调用者负责把它与产物放入同一文件事务。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "get_id",
-          "signature": "func get_id(table: String, symbol: String) -> int",
-          "summary": "查询活动符号的稳定 ID。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "to_record",
-          "signature": "func to_record() -> Dictionary",
-          "summary": "获取完整历史的隔离副本。",
           "visibility": "public"
         }
       ]

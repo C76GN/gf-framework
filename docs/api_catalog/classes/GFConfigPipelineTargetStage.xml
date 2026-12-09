@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigPipelineTargetStage" path="addons/gf/tools/config_pipeline/gf_config_pipeline_target_stage.gd" module="tools" extends="RefCounted" classDigest="998ba946b23120ac14286953a18a6af276531b8e284f55d5e183bba8f54eb1f8">
+<class name="GFConfigPipelineTargetStage" path="addons/gf/tools/config_pipeline/gf_config_pipeline_target_stage.gd" module="tools" extends="RefCounted" classDigest="90f91d8b6c9240156b64db4eb863a4fdbd7ec341505da73fb5693e9d750f5660">
 	<description>GFConfigPipelineTargetStage: Config Pipeline 的内置目标物化阶段。
 只接受版本化 IR，并将其物化为 GFConfigTableResource、GFConfigDatabaseResource 或 JSON 兼容数据。
 Target 不读取来源，也不重新推导 schema 或解释项目业务语义。</description>
@@ -30,6 +30,21 @@ Target 不读取来源，也不重新推导 schema 或解释项目业务语义�
 	</constants>
 	<properties />
 	<methods>
+		<member kind="method" name="write_custom_format">
+			<signature>func write_custom_format( _database: GFConfigDatabaseResource, _output_path: String, output_format: StringName, _options: Dictionary ) -&gt; Dictionary:</signature>
+			<description>项目输出格式的写入入口。内置资源和 JSON 在标准写入器处理。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">_database: 已校验、按目标裁剪的数据库。</tag>
+				<tag name="param">_output_path: 通过输出路径策略的资源 URI。</tag>
+				<tag name="param">output_format: 目标声明的格式名称。</tag>
+				<tag name="param">_options: 本次文件写入选项。实现必须遵守 dry_run、覆盖策略和输出预算，只写声明路径。</tag>
+				<tag name="return">产物写入报告。</tag>
+				<tag name="schema">_options: Dictionary，可含 dry_run、allow_unowned_overwrite、overwrite_existing。</tag>
+				<tag name="schema">return: Dictionary，含 error_code、error、written、changed 和 dry_run；成功时 error_code 为 OK。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
 		<member kind="method" name="materialize_table">
 			<signature>func materialize_table(table_ir: GFConfigPipelineTableIR, options: Dictionary = {}) -&gt; Dictionary:</signature>
 			<description>将单表 IR 物化为 Godot Resource。</description>

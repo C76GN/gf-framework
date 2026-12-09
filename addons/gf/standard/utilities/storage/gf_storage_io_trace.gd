@@ -175,6 +175,7 @@ static func _record(
 				member = "family"
 				for prefix: String in [
 					"owner",
+					"committed-state",
 					"payload",
 					"candidate",
 					"backup",

@@ -313,13 +313,6 @@ func make_manifest(
 
 	var budget_state: Dictionary = _make_digest_budget_state(options)
 	var profile_entries: Array[Dictionary] = _make_profile_resource_entries(profile_path, budget_state)
-	if not profile.stable_id_registry_path.is_empty() and _reserve_digest_entry(budget_state):
-		profile_entries.append(
-			_make_digest_file_entry(
-				profile.stable_id_registry_path,
-				_make_file_digest_report(profile.stable_id_registry_path, budget_state)
-			)
-		)
 	var receipt_entries_result: Dictionary = _make_compilation_source_entries(
 		profile,
 		run_result,
@@ -361,7 +354,7 @@ func make_manifest(
 	return manifest
 
 
-## 捕获作者文件、Profile 依赖与登记簿的有界摘要，不读取或写入产物。
+## 捕获作者文件、Profile 依赖的有界摘要，不读取或写入产物。
 ## [br]
 ## @api public
 ## [br]
@@ -375,7 +368,7 @@ func make_manifest(
 ## [br]
 ## @return 用于预览后提交及事务内复核的输入凭据。
 ## [br]
-## @schema return: 封闭 Dictionary，success:bool、digest:String、profile_digest:String、source_digest:String、registry_digest:String、scan_report:Dictionary、error:String；失败digest为空。registry_digest为文件摘要或missing，未启用为空。
+## @schema return: 封闭 Dictionary，success:bool、digest:String、profile_digest:String、source_digest:String、scan_report:Dictionary、error:String；失败digest为空。registry_digest为文件摘要或missing，未启用为空。
 func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:
 	var admission: GFConfigWorkBudget = GFConfigWorkBudget.new()
 	if profile == null or not admission.admit_value(
@@ -385,9 +378,6 @@ func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 			profile.build_options,
 			profile.save_options,
 			profile.access_options,
-			profile.stable_id_bindings,
-			profile.stable_id_scope_tables,
-			profile.stable_id_restorations,
 		],
 		"manifest.capture"
 	):
@@ -396,7 +386,6 @@ func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 			"digest": "",
 			"profile_digest": "",
 			"source_digest": "",
-			"registry_digest": "",
 			"scan_report": {},
 			"error": "Profile 为空。",
 		}
@@ -415,33 +404,13 @@ func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 				"author_input_unavailable",
 				GFDiagnosticMessage.create("config_pipeline.could_not_read_the_full_authoring_source", "作者来源无法完整读取。")
 			)
-	var registry_digest: String = ""
-	if not profile.stable_id_registry_path.is_empty() and _reserve_digest_entry(budget):
-		var registry: Dictionary = _make_file_digest_report(profile.stable_id_registry_path, budget)
-		registry_digest = GFVariantData.get_option_string(registry, "sha256") if GFVariantData.get_option_bool(registry, "exists") else "missing"
-		if (
-			GFVariantData.get_option_bool(registry, "exists")
-			and (
-				not GFVariantData.get_option_string(registry, "error").is_empty()
-				or registry_digest.is_empty()
-			)
-		):
-			_set_digest_budget_failure(
-				budget,
-				"registry_input_unavailable",
-				GFDiagnosticMessage.create("config_pipeline.could_not_read_the_full_registry", "登记簿无法完整读取。")
-			)
 	var profile_digest: String = _sha256_input_value(
 		{ "profile": profile.describe(), "resources": resources },
 		budget
 	)
 	var source_digest: String = _sha256_input_value(sources, budget)
 	var input_digest: String = _sha256_input_value(
-		[
-			profile_digest,
-			source_digest,
-			registry_digest,
-		],
+		[profile_digest, source_digest,],
 		budget
 	)
 	var scan: Dictionary = _make_digest_scan_report(budget)
@@ -451,7 +420,6 @@ func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 		"digest": input_digest if success else "",
 		"profile_digest": profile_digest,
 		"source_digest": source_digest,
-		"registry_digest": registry_digest,
 		"scan_report": scan,
 	}
 	GFDiagnosticMessage.set_field(
@@ -865,64 +833,6 @@ func get_default_manifest_path(output_path: String) -> String:
 
 # --- 框架内部方法 ---
 
-## 记录实际编译阶段的实现和依赖摘要，并绑定每个消费目标最终采用的构建与写出选项。
-## [br]
-## @api framework_internal
-## [br]
-## @param profile: 编译所用的 Profile。
-## [br]
-## @param options: 制作期摘要预算。
-## [br]
-## @schema options: max_freshness_file_bytes、max_freshness_total_bytes、max_freshness_entries。
-## [br]
-## @param targets: 各消费目标解析后的选项。
-## [br]
-## @schema targets: Dictionary，目标名对应 resolve_consumer 返回的 options。
-## [br]
-## @param include_access: 本批是否生成访问器。
-## [br]
-## @return: 可以随候选清单保存的编译凭据。
-## [br]
-## @schema return: success、compiler_fingerprint、compiler_sha256、target_options_sha256 和 error。
-func capture_release_compilation_for_framework(
-	profile: GFConfigPipelineProfile,
-	options: Dictionary,
-	targets: Dictionary,
-	include_access: bool
-) -> Dictionary:
-	var budget: Dictionary = _make_digest_budget_state(options)
-	var fingerprint: Dictionary = _make_compiler_fingerprint(
-		profile,
-		options,
-		budget,
-		include_access
-	)
-	var compiler_digest: String = _sha256_input_value(fingerprint, budget)
-	var digests: Dictionary = {}
-	for id: String in targets:
-		if not GFVariantData.get_option_bool(
-			budget,
-			"success",
-			true
-		):
-			break
-		digests[id] = _sha256_input_value(
-			_make_tracked_options(
-				profile,
-				GFVariantData.get_option_dictionary(targets, id)
-			),
-			budget
-		)
-	var scan: Dictionary = _make_digest_scan_report(budget)
-	return {
-		"success": scan.success,
-		"error": scan.error,
-		"compiler_fingerprint": fingerprint,
-		"compiler_sha256": compiler_digest,
-		"target_options_sha256": digests,
-	}
-
-
 ## 配置本次产物实际使用的 Pipeline 阶段描述。
 ## [br]
 ## @api framework_internal
@@ -934,6 +844,41 @@ func configure_compiler_stages(stage_descriptors: Array[Dictionary]) -> void:
 	_compiler_stage_descriptors.clear()
 	for descriptor: Dictionary in stage_descriptors:
 		_compiler_stage_descriptors.append(descriptor.duplicate(true))
+
+
+## 判断产物及有效选项均未变化，且上一次导出没有任何待重验诊断。
+## [br]
+## @api framework_internal
+## [br]
+## @param freshness_report: 本次新鲜度检查结果。
+## [br]
+## @schema freshness_report: make_freshness_report 返回的 Dictionary。
+## [br]
+## @return 可安全跳过当前导出时为 true。
+func can_skip_export(freshness_report: Dictionary) -> bool:
+	var stored_manifest: Dictionary = GFVariantData.get_option_dictionary(freshness_report, "stored_manifest")
+	var run_summary: Dictionary = GFVariantData.get_option_dictionary(stored_manifest, "run_summary")
+	var stored_report: Dictionary = GFVariantData.get_option_dictionary(run_summary, "report")
+	return (
+		GFVariantData.get_option_bool(freshness_report, "fresh")
+		and GFVariantData.get_option_bool(run_summary, "success")
+		and GFVariantData.get_option_bool(stored_report, "ok")
+		and GFVariantData.get_option_int(
+			stored_report,
+			"issue_count",
+			-1
+		) == 0
+		and GFVariantData.get_option_int(
+			stored_report,
+			"warning_count",
+			-1
+		) == 0
+		and GFVariantData.get_option_int(
+			stored_report,
+			"error_count",
+			-1
+		) == 0
+	)
 
 
 ## 校验当前来源路径仍与本次编译实际读取的 source receipts 一致。
@@ -1136,14 +1081,8 @@ func _make_compiler_fingerprint(
 	var stage_descriptors: Array[Dictionary] = _compiler_stage_descriptors
 	var use_builtin_stages: bool = stage_descriptors.is_empty()
 	if use_builtin_stages:
-		# 默认检查与实际编译使用同一描述器，依赖清单不在 manifest 中维护副本。
-		stage_descriptors = [
-			GFConfigPipelineReaderStage.new().get_stage_descriptor(),
-			GFConfigPipelineLayoutStage.new().get_stage_descriptor(),
-			GFConfigPipelineValidationStage.new().get_stage_descriptor(),
-			GFConfigPipelineTargetStage.new().get_stage_descriptor(),
-			GFConfigPipelineCommitStage.new().get_stage_descriptor(),
-		]
+		var pipeline: GFConfigPipeline = profile.create_pipeline() if profile != null else GFConfigPipeline.new()
+		stage_descriptors = pipeline.get_stage_descriptors()
 	var valid_stage_descriptors: bool = true
 	if stage_descriptors.size() != _PIPELINE_STAGE_IDS.size():
 		_set_digest_budget_failure(
@@ -1164,7 +1103,7 @@ func _make_compiler_fingerprint(
 			var stage: Dictionary = {
 				"id": GFVariantData.get_option_string(descriptor, "stage_id"),
 				"implementation_version": GFVariantData.get_option_int(descriptor, "implementation_version"),
-				"path": GFVariantData.get_option_string(definition, "path") if use_builtin_stages else GFVariantData.get_option_string(descriptor, "implementation_path"),
+				"path": GFVariantData.get_option_string(descriptor, "implementation_path"),
 				"implementation_dependencies": GFVariantData.get_option_packed_string_array(descriptor, "implementation_dependencies"),
 			}
 			if descriptor.has("implementation_variant"):
@@ -1658,7 +1597,6 @@ func _make_semantic_options(options: Dictionary) -> Dictionary:
 			"usage_requested",
 			"write_manifest",
 			"expected_input_digest",
-			"register_ids",
 		]
 	)
 	for key: String in ignored_keys:

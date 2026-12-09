@@ -1,48 +1,8 @@
 {
-  "config_pipeline.compile_artifacts": {
-    "en": "Compile artifacts",
-    "zh_CN": "编译产物",
-    "source": "编译产物"
-  },
-  "config_pipeline.publish_batch": {
-    "en": "Publish batch",
-    "zh_CN": "发布批次",
-    "source": "发布批次"
-  },
-  "config_pipeline.release_no_baseline": {
-    "en": "%s · No published baseline",
-    "zh_CN": "%s · 尚无已发布基线",
-    "source": "%s · 尚无已发布基线"
-  },
-  "config_pipeline.release_unavailable": {
-    "en": "%s · Exact comparison unavailable (%s)",
-    "zh_CN": "%s · 无法精确比较（%s）",
-    "source": "%s · 无法精确比较（%s）"
-  },
-  "config_pipeline.release_artifact_precision": {
-    "en": " (includes table or artifact changes without a field count)",
-    "zh_CN": "（含只能按整表或产物确认的变化）",
-    "source": "（含只能按整表或产物确认的变化）"
-  },
-  "config_pipeline.release_target_changes": {
-    "en": "%s · %d changes",
-    "zh_CN": "%s · %d 处变化",
-    "source": "%s · %d 处变化"
-  },
-  "config_pipeline.release_detail_limit": {
-    "en": "Showing %d change details",
-    "zh_CN": "当前显示 %d 条差异明细",
-    "source": "当前显示 %d 条差异明细"
-  },
   "config_pipeline.batch_targets": {
-    "en": "Release targets (comma-separated, empty for all)",
-    "zh_CN": "发布目标（逗号分隔，留空为全部）",
-    "source": "发布目标（逗号分隔，留空为全部）"
-  },
-  "config_pipeline.release_diff": {
-    "en": "Compare with the last published batch",
-    "zh_CN": "对比上次已发布批次",
-    "source": "对比上次已发布批次"
+    "en": "Export targets (comma-separated, empty for the target selection)",
+    "zh_CN": "导出目标（逗号分隔，留空使用目标选择框）",
+    "source": "导出目标（逗号分隔，留空使用目标选择框）"
   },
   "config_pipeline.archive_reader_missing": {
     "en": "XLSX requires the GF Archive reader.",
@@ -88,21 +48,6 @@
     "en": "A field grant must be a PackedStringArray or an array of Strings.",
     "zh_CN": "字段授权必须是 PackedStringArray 或 String 数组。",
     "source": "字段授权必须是 PackedStringArray 或 String 数组。"
-  },
-  "config_pipeline.a_registered_id_cannot_be_changed": {
-    "en": "A registered ID cannot be changed: %s/%s.",
-    "zh_CN": "不能改变已登记 ID：%s/%s。",
-    "source": "不能改变已登记 ID：%s/%s。"
-  },
-  "config_pipeline.a_restore_declaration_cannot_change_a_historical_symbol": {
-    "en": "A restore declaration cannot change a historical symbol or ID and requires canonical decimal text.",
-    "zh_CN": "恢复声明不能改变历史符号或 ID，也不接受非规范数字文本。",
-    "source": "恢复声明不能改变历史符号或 ID，也不接受非规范数字文本。"
-  },
-  "config_pipeline.a_retired_identity_must_be_explicitly_restored": {
-    "en": "A retired identity must be explicitly restored: %s/%s.",
-    "zh_CN": "已退役身份必须显式声明恢复：%s/%s。",
-    "source": "已退役身份必须显式声明恢复：%s/%s。"
   },
   "config_pipeline.a_root_table_is_duplicated_has_an_invalid": {
     "en": "A root table is duplicated, has an invalid name, or has no declared fields: %s.",
@@ -170,15 +115,6 @@
   "config_pipeline.add_source": {
     "en": "Add source",
     "zh_CN": "添加来源"
-  },
-  "config_pipeline.an_active_symbol_or_permanent_tombstone_already_holds": {
-    "en": "An active symbol or permanent tombstone already holds this ID: %s/%s.",
-    "zh_CN": "ID 已被活动符号或永久墓碑占用：%s/%s。",
-    "source": "ID 已被活动符号或永久墓碑占用：%s/%s。"
-  },
-  "config_pipeline.an_empty_array_reconciles_the_entire_workbook_and": {
-    "en": "An empty array reconciles the entire workbook and retires previously registered tables that have no binding. A list of table names must exactly match stable_id_bindings. Tables outside the list are preserved. To retire an entire table in scope, bind an empty source table with a schema.",
-    "zh_CN": "空数组按整簿对账，未绑定的历史表会退役。填写表名数组时必须与 stable_id_bindings 完全一致，范围外表保持不变；范围内整表退役需绑定一张有 schema 的空作者表。"
   },
   "config_pipeline.apply_to_draft": {
     "en": "Apply to draft",
@@ -449,11 +385,6 @@
     "zh_CN": "作者来源无法完整读取。",
     "source": "作者来源无法完整读取。"
   },
-  "config_pipeline.could_not_read_the_full_registry": {
-    "en": "Could not read the full registry.",
-    "zh_CN": "登记簿无法完整读取。",
-    "source": "登记簿无法完整读取。"
-  },
   "config_pipeline.could_not_read_the_manifest": {
     "en": "Could not read the manifest: %s.",
     "zh_CN": "读取 manifest 失败：%s。",
@@ -650,10 +581,6 @@
     "en": "File recovery required",
     "zh_CN": "需要文件恢复"
   },
-  "config_pipeline.for_each_table_and_original_symbol_enter_the": {
-    "en": "For each table and original symbol, enter the original ID as a canonical decimal string, for example {\"items\":{\"potion\":\"1\"}}. IDs in source tables remain integers. The preview shows restore. Only “Register IDs and export” commits the change. Renumbering and reuse by a different identity are disallowed.",
-    "zh_CN": "按表名、原符号填写原 ID 的规范十进制字符串，例如 {\"items\":{\"potion\":\"1\"}}。作者表 ID 仍为整数。预览显示 restore，只有“登记 ID 并导出”才提交；不允许改号或其他身份复用。"
-  },
   "config_pipeline.freshness_scan_exceeds_the_entry_limit": {
     "en": "Freshness scan exceeds the entry limit: %d >= %d.",
     "zh_CN": "freshness 条目预算超限：%d >= %d。",
@@ -677,10 +604,6 @@
   "config_pipeline.header_row_in_the_source_file": {
     "en": "Header row in the source file ",
     "zh_CN": "物理表头行 "
-  },
-  "config_pipeline.id_reconciliation_scope": {
-    "en": "ID reconciliation scope",
-    "zh_CN": "ID 对账表范围"
   },
   "config_pipeline.incorrect_number_of_compilation_stage_descriptors": {
     "en": "Incorrect number of compilation stage descriptors: %d != %d.",
@@ -740,29 +663,9 @@
     "zh_CN": "无效引用声明：%s。",
     "source": "无效引用声明：%s。"
   },
-  "config_pipeline.invalid_registry_or_table_count": {
-    "en": "Invalid registry or table count.",
-    "zh_CN": "登记簿或表数量无效。",
-    "source": "登记簿或表数量无效。"
-  },
   "config_pipeline.invalid_source": {
     "en": "Invalid source",
     "zh_CN": "来源无效"
-  },
-  "config_pipeline.invalid_stable_id_declaration_or_source": {
-    "en": "Invalid stable ID declaration or source.",
-    "zh_CN": "稳定 ID 声明或来源无效。",
-    "source": "稳定 ID 声明或来源无效。"
-  },
-  "config_pipeline.invalid_stable_id_registry_structure": {
-    "en": "Invalid stable ID registry structure.",
-    "zh_CN": "稳定 ID 登记簿结构无效。",
-    "source": "稳定 ID 登记簿结构无效。"
-  },
-  "config_pipeline.invalid_symbol_or_id_an_id_must_be": {
-    "en": "Invalid symbol or ID. An ID must be an explicit positive integer.",
-    "zh_CN": "符号或 ID 无效；ID 必须是明确的正整数。",
-    "source": "符号或 ID 无效；ID 必须是明确的正整数。"
   },
   "config_pipeline.invalid_typed_header_declaration": {
     "en": "Invalid typed header declaration: %s.",
@@ -1207,14 +1110,6 @@
     "en": "Source file path",
     "zh_CN": "源文件路径"
   },
-  "config_pipeline.profile.stable_id_bindings": {
-    "en": "Stable ID bindings",
-    "zh_CN": "稳定 ID 绑定"
-  },
-  "config_pipeline.profile.stable_id_registry_path": {
-    "en": "Stable ID registry path",
-    "zh_CN": "稳定 ID 注册表路径"
-  },
   "config_pipeline.profile.table_name": {
     "en": "Table name",
     "zh_CN": "表名"
@@ -1312,25 +1207,6 @@
     "zh_CN": "拒绝覆盖不属于 GF Config Pipeline 的已有产物：%s。若已人工确认所有权，请显式传入 allow_unowned_overwrite。",
     "source": "拒绝覆盖不属于 GF Config Pipeline 的已有产物：%s。若已人工确认所有权，请显式传入 allow_unowned_overwrite。"
   },
-  "config_pipeline.batch_id_approval_requires_publish": {
-    "en": "To approve batch ID changes, use --operation publish --register-ids.",
-    "zh_CN": "登记批次 ID 请使用 --operation publish --register-ids。",
-    "source": "登记批次 ID 请使用 --operation publish --register-ids。"
-  },
-  "config_pipeline.register_ids_and_publish": {
-    "en": "Register IDs and publish",
-    "zh_CN": "登记 ID 并发布",
-    "source": "登记 ID 并发布"
-  },
-  "config_pipeline.register_ids_and_export": {
-    "en": "Register IDs and export",
-    "zh_CN": "登记 ID 并导出"
-  },
-  "config_pipeline.registry_history_exceeds_the_work_limit": {
-    "en": "Registry history exceeds the work limit.",
-    "zh_CN": "登记簿历史超过预算。",
-    "source": "登记簿历史超过预算。"
-  },
   "config_pipeline.remove_source": {
     "en": "Remove source",
     "zh_CN": "删除来源"
@@ -1373,10 +1249,6 @@
   "config_pipeline.restore_draft_from_before_unload": {
     "en": "Restore draft from before unload",
     "zh_CN": "恢复卸载前草稿"
-  },
-  "config_pipeline.restore_original_ids": {
-    "en": "Restore original IDs",
-    "zh_CN": "ID 原身份恢复"
   },
   "config_pipeline.results_match_current_input": {
     "en": "Results match current input",
@@ -1616,26 +1488,6 @@
     "en": "Sources and preview",
     "zh_CN": "来源与预览"
   },
-  "config_pipeline.stable_id_reconciliation_options_contain_unknown_fields": {
-    "en": "Stable ID reconciliation options contain unknown fields.",
-    "zh_CN": "稳定 ID 对账选项含有未知字段。",
-    "source": "稳定 ID 对账选项含有未知字段。"
-  },
-  "config_pipeline.stable_id_reconciliation_options_exceed_the_table_count": {
-    "en": "Stable ID reconciliation options exceed the table count limit.",
-    "zh_CN": "稳定 ID 对账选项超过表数量限制。",
-    "source": "稳定 ID 对账选项超过表数量限制。"
-  },
-  "config_pipeline.stable_id_reconciliation_options_exceed_the_work_limit": {
-    "en": "Stable ID reconciliation options exceed the work limit or contain non-native data.",
-    "zh_CN": "稳定 ID 对账选项超过预算或不是原生数据。",
-    "source": "稳定 ID 对账选项超过预算或不是原生数据。"
-  },
-  "config_pipeline.stable_id_registry": {
-    "en": "Stable ID registry",
-    "zh_CN": "稳定 ID 登记簿",
-    "source": "稳定 ID 登记簿"
-  },
   "config_pipeline.stage.implementation_unavailable": {
     "en": "A configuration compilation stage implementation is unavailable: %s.",
     "zh_CN": "配置编译阶段实现不可用：%s。",
@@ -1723,16 +1575,6 @@
     "en": "The accessor schema is incomplete.",
     "zh_CN": "访问器 schema 不完整。",
     "source": "访问器 schema 不完整。"
-  },
-  "config_pipeline.the_authoring_id_map_exceeds_the_work_limit": {
-    "en": "The authoring ID map exceeds the work limit or contains non-native data.",
-    "zh_CN": "作者 ID 映射超过预算或不是原生数据。",
-    "source": "作者 ID 映射超过预算或不是原生数据。"
-  },
-  "config_pipeline.the_authoring_id_map_requires_valid_table_names": {
-    "en": "The authoring ID map requires valid table names and symbol dictionaries.",
-    "zh_CN": "作者 ID 映射必须使用合法表名和符号字典。",
-    "source": "作者 ID 映射必须使用合法表名和符号字典。"
   },
   "config_pipeline.the_authoring_map_must_exactly_match_the_partial": {
     "en": "The authoring map must exactly match the partial scope. Tables outside that scope cannot be updated.",
@@ -1939,11 +1781,6 @@
     "zh_CN": "投影没有返回完整 IR。",
     "source": "投影没有返回完整 IR。"
   },
-  "config_pipeline.the_reconciliation_scope_must_be_an_array_of": {
-    "en": "The reconciliation scope must be an array of table names and the restore declaration must be a dictionary.",
-    "zh_CN": "对账范围必须是表名数组，恢复声明必须是字典。",
-    "source": "对账范围必须是表名数组，恢复声明必须是字典。"
-  },
   "config_pipeline.the_reference_target_key_is_not_visible": {
     "en": "The reference target key is not visible: %s.",
     "zh_CN": "引用目标键不可见：%s。",
@@ -1978,11 +1815,6 @@
     "en": "The resource path prefix is not allowed.",
     "zh_CN": "资源路径前缀不在允许范围内。",
     "source": "资源路径前缀不在允许范围内。"
-  },
-  "config_pipeline.the_restore_declaration_must_reference_a_historical_table": {
-    "en": "The restore declaration must reference a historical table in the current authoring map.",
-    "zh_CN": "恢复声明必须引用本次作者映射中的历史表。",
-    "source": "恢复声明必须引用本次作者映射中的历史表。"
   },
   "config_pipeline.the_runtime_example_reads_tres_res_databases_json": {
     "en": "The runtime example reads .tres/.res databases. JSON exports are for project data exchange and need a project-specific reader.",
@@ -2024,21 +1856,6 @@
   "config_pipeline.the_source_has_changed_read_it_again_to": {
     "en": "The source has changed. Read it again to refresh this preview.",
     "zh_CN": "来源已变化；当前显示的预览已过期，请重新读取。"
-  },
-  "config_pipeline.the_stable_id_mapping_has_pending_changes_preview": {
-    "en": "The stable ID mapping has pending changes. Preview them, then run register-ids.",
-    "zh_CN": "稳定 ID 映射有待登记变化；请预览后使用 register-ids 操作。",
-    "source": "稳定 ID 映射有待登记变化；请预览后使用 register-ids 操作。"
-  },
-  "config_pipeline.the_stable_id_registry_and_generated_output_cannot": {
-    "en": "The stable ID registry and generated output cannot share a path.",
-    "zh_CN": "稳定 ID 登记簿不能与产物共用路径。",
-    "source": "稳定 ID 登记簿不能与产物共用路径。"
-  },
-  "config_pipeline.the_stable_id_registry_changed_or_could_not": {
-    "en": "The stable ID registry changed or could not be written.",
-    "zh_CN": "稳定 ID 登记簿已变化或写入失败。",
-    "source": "稳定 ID 登记簿已变化或写入失败。"
   },
   "config_pipeline.the_string_does_not_match_the_regular_expression": {
     "en": "The string does not match the regular expression.",
@@ -2197,11 +2014,6 @@
   "config_pipeline.this_declaration_is_empty_delete_it_to_create": {
     "en": "This declaration is empty. Delete it to create a new one.",
     "zh_CN": "当前声明为空，可删除后重新创建。"
-  },
-  "config_pipeline.to_restore_an_id_provide_the_original_symbol": {
-    "en": "To restore an ID, provide the original symbol and canonical decimal text ID and retain the same integer ID in the authoring table.",
-    "zh_CN": "恢复声明必须给出原符号及规范十进制文本 ID，并在作者表中保留同一整数 ID。",
-    "source": "恢复声明必须给出原符号及规范十进制文本 ID，并在作者表中保留同一整数 ID。"
   },
   "config_pipeline.transaction.recovery_required": {
     "en": "A file transaction requires recovery before another operation.",

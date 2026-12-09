@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigPipelineProfile" path="addons/gf/tools/config_pipeline/gf_config_pipeline_profile.gd" module="tools" extends="Resource" classDigest="9be13737c28a532cf8dc48dd5fbb11f65506e09632ccf13fafc80eba5d161503">
+<class name="GFConfigPipelineProfile" path="addons/gf/tools/config_pipeline/gf_config_pipeline_profile.gd" module="tools" extends="Resource" classDigest="1343f58a41806356d8b61ec8ff98d8e4078e5e738b69f0e9a4ac55db0aff8b0a">
 	<description>GFConfigPipelineProfile: 配置导表工具的批量构建声明。
 描述一组表来源、数据库标识、输出路径和构建选项，供编辑器工具、CI 或项目脚本复用。
 该资源属于可选 tool package，只表达制作期或 CI 期通用导表任务，不规定项目目录结构、业务字段语义或发布流程。</description>
@@ -122,14 +122,6 @@
 				<tag name="since">12.0.0</tag>
 			</tags>
 		</member>
-		<member kind="property" name="release_root" decorators="@export">
-			<signature>var release_root: String = ""</signature>
-			<description>批次发布根。支持 user:// 和 res://.godot/。省略时按 Profile 的资源路径或稳定 profile_id 推导默认根。匿名内存 Profile 须显式设置此项才能执行批次操作。</description>
-			<tags>
-				<tag name="api">public</tag>
-				<tag name="since">unreleased</tag>
-			</tags>
-		</member>
 		<member kind="property" name="default_consumer_target" decorators="@export">
 			<signature>var default_consumer_target: StringName = &amp;""</signature>
 			<description>没有显式 target 选项时使用的消费目标；不自动选中第一项。</description>
@@ -138,43 +130,17 @@
 				<tag name="since">12.0.0</tag>
 			</tags>
 		</member>
-		<member kind="property" name="stable_id_registry_path" decorators="@export">
-			<signature>var stable_id_registry_path: String = "":</signature>
-			<description>可选稳定 ID 登记簿 JSON URI。规范路径旁的归属记录指定唯一登记方，空值关闭登记。</description>
-			<tags>
-				<tag name="api">public</tag>
-				<tag name="since">12.0.0</tag>
-			</tags>
-		</member>
-		<member kind="property" name="stable_id_bindings" decorators="@export">
-			<signature>var stable_id_bindings: Dictionary = {}</signature>
-			<description>明确选择需要数字 ID 稳定性检查的作者表；其他表的 ID 类型不受影响。</description>
-			<tags>
-				<tag name="api">public</tag>
-				<tag name="schema">stable_id_bindings: Dictionary[String,Dictionary]，每表仅包含 symbol_field:String、id_field:String；来源记录必须提供非空精确符号及1至2147483647的int ID。最多4096表、总计65536条记录；完整作者表参与登记，不受消费目标裁剪影响。</tag>
-				<tag name="since">12.0.0</tag>
-			</tags>
-		</member>
-		<member kind="property" name="stable_id_scope_tables" decorators="@export">
-			<signature>var stable_id_scope_tables: Array[String] = []</signature>
-			<description>显式限制本次稳定 ID 对账的表范围；空数组保留整簿对账，未绑定的历史表会退役。</description>
-			<tags>
-				<tag name="api">public</tag>
-				<tag name="schema">stable_id_scope_tables: Array[String]，最多4096个唯一精确表名；非空时必须与stable_id_bindings的表集合相同，范围外历史表保持不变。范围内需要整表退役时，绑定一张有schema但没有记录的作者表。</tag>
-				<tag name="since">12.0.0</tag>
-			</tags>
-		</member>
-		<member kind="property" name="stable_id_restorations" decorators="@export">
-			<signature>var stable_id_restorations: Dictionary = {}</signature>
-			<description>明确允许原身份从退役状态恢复；不分配 ID、不改号，也不允许把历史 ID 交给其他符号。</description>
-			<tags>
-				<tag name="api">public</tag>
-				<tag name="schema">stable_id_restorations: Dictionary[String,Dictionary[String,String]]，table到symbol到原ID的规范十进制文本，例如{"items":{"potion":"1"}}。作者表ID仍必须为int；表和符号必须同时存在于本次对账映射及历史登记中。已活动的同一声明幂等；声明随Profile进入预览摘要并通过register-ids事务提交。</tag>
-				<tag name="since">12.0.0</tag>
-			</tags>
-		</member>
 	</properties>
 	<methods>
+		<member kind="method" name="create_pipeline">
+			<signature>func create_pipeline() -&gt; GFConfigPipeline:</signature>
+			<description>创建该 Profile 的导表实例。项目可重写此方法安装读取、校验、投影和生成阶段。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">完成项目扩展注册的独立导表实例。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
 		<member kind="method" name="resolve_consumer">
 			<signature>func resolve_consumer(options: Dictionary = {}) -&gt; Dictionary:</signature>
 			<description>解析消费目标并冻结声明；无目标声明的 Profile 沿用完整数据库构建。</description>
@@ -283,7 +249,7 @@
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">Profile 摘要字典。</tag>
-				<tag name="schema">return: Dictionary，包含 profile_id、database_id、version、output_path、access_output_path、access_class_name、access_provider_accessor、source_count、sources、build_options、save_options、access_options 和 metadata。另含consumer_targets:Array[Dictionary]（各目标capture结果）、default_consumer_target:String、stable_id_registry_path:String、stable_id_bindings:Dictionary、stable_id_scope_tables:Array[String]和stable_id_restorations:Dictionary[String,Dictionary[String,String]]；对账范围和恢复声明均保留到输入摘要。</tag>
+				<tag name="schema">return: Dictionary，包含 profile_id、database_id、version、output_path、access_output_path、access_class_name、access_provider_accessor、source_count、sources、build_options、save_options、access_options 和 metadata。另含consumer_targets:Array[Dictionary]（各目标capture结果）、default_consumer_target:String。</tag>
 				<tag name="since">12.0.0</tag>
 			</tags>
 		</member>

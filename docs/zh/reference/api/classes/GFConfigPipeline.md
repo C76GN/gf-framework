@@ -15,15 +15,12 @@
 
 | 类型 | 名称 | 签名 |
 |---|---|---|
-| 方法 | [`configure_stages`](#member-gfconfigpipeline-methods-configure_stages) | `func configure_stages( reader_stage: GFConfigPipelineReaderStage = null, layout_stage: GFConfigPipelineLayoutStage = null, validation_stage: GFConfigPipelineValidationStage = null, target_stage: GFConfigPipelineTargetStage = null, commit_stage: GFConfigPipelineCommitStage = null ) -> GFConfigPipeline:` |
+| 方法 | [`configure_stages`](#member-gfconfigpipeline-methods-configure_stages) | `func configure_stages( reader_stage: GFConfigPipelineReaderStage = null, layout_stage: GFConfigPipelineLayoutStage = null, validation_stage: GFConfigPipelineValidationStage = null, target_stage: GFConfigPipelineTargetStage = null, commit_stage: GFConfigPipelineCommitStage = null, access_generator: GFConfigAccessGenerator = null ) -> GFConfigPipeline:` |
 | 方法 | [`get_stage_descriptors`](#member-gfconfigpipeline-methods-get_stage_descriptors) | `func get_stage_descriptors() -> Array[Dictionary]:` |
 | 方法 | [`build_table`](#member-gfconfigpipeline-methods-build_table) | `func build_table(source: GFConfigPipelineTableSource, options: Dictionary = {}) -> Dictionary:` |
 | 方法 | [`build_table_from_text`](#member-gfconfigpipeline-methods-build_table_from_text) | `func build_table_from_text( source: GFConfigPipelineTableSource, text: String, options: Dictionary = {} ) -> Dictionary:` |
 | 方法 | [`build_database`](#member-gfconfigpipeline-methods-build_database) | `func build_database(sources: Array, options: Dictionary = {}) -> Dictionary:` |
 | 方法 | [`build_profile`](#member-gfconfigpipeline-methods-build_profile) | `func build_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:` |
-| 方法 | [`compile_release`](#member-gfconfigpipeline-methods-compile_release) | `func compile_release(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:` |
-| 方法 | [`preview_release`](#member-gfconfigpipeline-methods-preview_release) | `func preview_release(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:` |
-| 方法 | [`publish_release`](#member-gfconfigpipeline-methods-publish_release) | `func publish_release(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:` |
 | 方法 | [`export_profile`](#member-gfconfigpipeline-methods-export_profile) | `func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:` |
 | 方法 | [`make_database_export`](#member-gfconfigpipeline-methods-make_database_export) | `func make_database_export(database: GFConfigDatabaseResource, options: Dictionary = {}) -> Dictionary:` |
 | 方法 | [`save_database`](#member-gfconfigpipeline-methods-save_database) | `func save_database( database: GFConfigDatabaseResource, output_path: String, options: Dictionary = {} ) -> Dictionary:` |
@@ -39,7 +36,7 @@
 - 首次版本：`9.0.0`
 
 ```gdscript
-func configure_stages( reader_stage: GFConfigPipelineReaderStage = null, layout_stage: GFConfigPipelineLayoutStage = null, validation_stage: GFConfigPipelineValidationStage = null, target_stage: GFConfigPipelineTargetStage = null, commit_stage: GFConfigPipelineCommitStage = null ) -> GFConfigPipeline:
+func configure_stages( reader_stage: GFConfigPipelineReaderStage = null, layout_stage: GFConfigPipelineLayoutStage = null, validation_stage: GFConfigPipelineValidationStage = null, target_stage: GFConfigPipelineTargetStage = null, commit_stage: GFConfigPipelineCommitStage = null, access_generator: GFConfigAccessGenerator = null ) -> GFConfigPipeline:
 ```
 
 替换 Pipeline 使用的阶段实现。传入 null 的阶段保持当前实现不变。 自定义实现应继承对应内置阶段并保持其输入、输出契约；Pipeline 只负责编排，不探测项目业务类型。
@@ -53,6 +50,7 @@ func configure_stages( reader_stage: GFConfigPipelineReaderStage = null, layout_
 | `validation_stage` | 可选语义校验阶段。 |
 | `target_stage` | 可选目标物化阶段。 |
 | `commit_stage` | 可选文件提交事务阶段。 |
+| `access_generator` | 可选的项目访问器代码生成器。 |
 
 返回：当前 Pipeline，便于链式配置。
 
@@ -184,88 +182,7 @@ func build_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -
 
 - `profile`: GFConfigPipelineProfile resource。
 - `options`: Dictionary，可包含 build_options、database_id、version、metadata、validate_database、validate_schema、parse_options、rebuild_indexes、work_limits、max_validation_cells、max_source_file_bytes 和 max_xlsx_file_bytes；每次 Profile 构建只有一个整批共享的新预算会话，不接受 work_budget。局部无限值不取消总预算。独立构建不准入或复制 save_options、access_options；这些选项由 export_profile 在同一构建预算中准入。可另含 target:String/StringName，按Profile消费目标及默认目标解析，目标声明在构建开始时隔离捕获。
-- `return`: Dictionary，包含 success、database、ir、report、table_results、profile_id、output_path、error 和 budget_report；失败不交付部分数据库或 IR，table_results 仅保留诊断与来源收据。另含 consumer_target:String、author_ir:GFConfigPipelineIR、stable_id_plan:Dictionary（GFConfigPipelineCommitStage.prepare_stable_ids结果）；只报告待登记变化，不写登记簿。
-
-<a id="member-gfconfigpipeline-methods-compile_release"></a>
-
-### `compile_release`
-
-- API：`public`
-- 首次版本：`unreleased`
-
-```gdscript
-func compile_release(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:
-```
-
-编译所有选定目标并保留不可变候选目录。此入口要求新编译，不能传入 candidate_batch。
-
-参数：
-
-| 名称 | 说明 |
-|---|---|
-| `profile` | 作者 Profile。 |
-| `options` | 本次操作和目标选择。 |
-
-返回：本次操作的结果与批次凭据。
-
-结构：
-
-- `options`: 新编译支持 target 或 targets、strict、register_ids、expected_input_digest、expected_release_base 及编译选项。预览或发布已有 candidate_batch 时只接受目标断言、发布门禁和授权。
-- `return`: success、error、publication_status（committed、not_committed 或 unknown）、published（未知为 null）、commit_exit_code、commit_diagnostic、candidate_sha256、candidate_path、manifest_path、manifest、release_diff、failed_target 和 report。
-
-<a id="member-gfconfigpipeline-methods-preview_release"></a>
-
-### `preview_release`
-
-- API：`public`
-- 首次版本：`unreleased`
-
-```gdscript
-func preview_release(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:
-```
-
-暂时生成真实格式的目标产物，比较上次发布后回收预览目录。
-
-参数：
-
-| 名称 | 说明 |
-|---|---|
-| `profile` | 作者 Profile。 |
-| `options` | 本次操作和目标选择。 |
-
-返回：本次操作的结果与批次凭据。
-
-结构：
-
-- `options`: 新编译支持 target 或 targets、strict、register_ids、expected_input_digest、expected_release_base 及编译选项。预览或发布已有 candidate_batch 时只接受目标断言、发布门禁和授权。
-- `return`: success、error、publication_status（committed、not_committed 或 unknown）、published（未知为 null）、commit_exit_code、commit_diagnostic、candidate_sha256、candidate_path、manifest_path、manifest、release_diff、failed_target 和 report。
-
-<a id="member-gfconfigpipeline-methods-publish_release"></a>
-
-### `publish_release`
-
-- API：`public`
-- 首次版本：`unreleased`
-
-```gdscript
-func publish_release(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:
-```
-
-验证所有选定目标并显式切换发布目录。可以直接发布先前编译的候选批次。
-
-参数：
-
-| 名称 | 说明 |
-|---|---|
-| `profile` | 作者 Profile。 |
-| `options` | 本次操作和目标选择。 |
-
-返回：本次操作的结果与批次凭据。
-
-结构：
-
-- `options`: 新编译支持 target 或 targets、strict、register_ids、expected_input_digest、expected_release_base 及编译选项。预览或发布已有 candidate_batch 时只接受目标断言、发布门禁和授权。
-- `return`: success、error、publication_status（committed、not_committed 或 unknown）、published（未知为 null）、commit_exit_code、commit_diagnostic、candidate_sha256、candidate_path、manifest_path、manifest、release_diff、failed_target 和 report。
+- `return`: Dictionary，包含 success、database、ir、report、table_results、profile_id、output_path、error 和 budget_report；失败不交付部分数据库或 IR，table_results 仅保留诊断与来源收据。另含 consumer_target:String、author_ir:GFConfigPipelineIR。
 
 <a id="member-gfconfigpipeline-methods-export_profile"></a>
 
@@ -278,7 +195,7 @@ func publish_release(profile: GFConfigPipelineProfile, options: Dictionary = {})
 func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:
 ```
 
-将所选消费目标直接导出到声明路径。dry_run 只预检本次文件写入；使用 publish_release 发布批次。
+将所选消费目标直接导出到声明路径。dry_run 只预检本次文件写入；多目标导出使用同一份作者输入。
 
 参数：
 
@@ -292,8 +209,8 @@ func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 结构：
 
 - `profile`: GFConfigPipelineProfile resource。
-- `options`: Dictionary，可包含 output_path、build_options、save_options、access_output_path、access_options、access_class_name、access_provider_accessor、database_id、version、metadata、validate_database、validate_schema、parse_options、rebuild_indexes、changed_only、manifest_path、write_manifest、manifest_options、manifest_metadata、scan_filesystem、max_freshness_file_bytes、max_freshness_total_bytes 和 max_freshness_entries；save_options、access_options 与 manifest_options 可分别包含 allow_parent_output_path、allow_gf_source_output 和 allow_unowned_overwrite。allow_parent_output_path 只允许在既有 resource URI 域内规范化，不能越过 URI 根。批量导出会强制所有 constituent 禁止 scan，并且仅在整批事务成功后按顶层 scan_filesystem 执行一次编辑器扫描。可另含 target:String/StringName、register_ids:bool（默认false）、expected_input_digest:String。待登记变化仅在显式register_ids时写入；dry_run只预览，expected_input_digest必须匹配capture_inputs的凭据。
-- `return`: Dictionary，包含 success、database、report、table_results、build_result、save_result、access_result、manifest_path、manifest、manifest_result、source_validation_report、profile_id、output_path、error、transaction_result、recovery_required、recovery_action 和 recovery_transaction；写 manifest 时会在事务完成前复核 source_receipt，来源变化会回滚整批产物；recovery_required 为 true 时调用方必须按 recovery_action 使用 recovery_transaction 完成结果要求的终态动作。build_result另含input_capture:Dictionary（GFConfigPipelineArtifactManifest.capture_inputs结果）和stable_id_plan；登记簿写入归同一文件事务，所有导出均复核输入，来源变化则拒绝或回滚。
+- `options`: Dictionary，可包含 output_path、build_options、save_options、access_output_path、access_options、access_class_name、access_provider_accessor、database_id、version、metadata、validate_database、validate_schema、parse_options、rebuild_indexes、changed_only、manifest_path、write_manifest、manifest_options、manifest_metadata、scan_filesystem、max_freshness_file_bytes、max_freshness_total_bytes 和 max_freshness_entries；save_options、access_options 与 manifest_options 可分别包含 allow_parent_output_path、allow_gf_source_output 和 allow_unowned_overwrite。allow_parent_output_path 只允许在既有 resource URI 域内规范化，不能越过 URI 根。targets 可指定一个或多个命名目标，不能和 target 同时使用。单目标的文件写入完成后，按 scan_filesystem 选项扫描。dry_run只预览，expected_input_digest必须匹配capture_inputs的凭据。
+- `return`: Dictionary，含 success、error、profile_id。单目标含 database、report、table_results、build_result、save_result、access_result、manifest_path、manifest、manifest_result、source_validation_report、output_path 和 transaction_result。多目标含 targets（各目标的 success 与产物路径）及 failed_target，共用作者表且逐目标完成文件事务。失败时已成功的目标可以留在暂存目录。来源变化会拒绝或回滚当前目标。recovery_required 为 true 时，同一进程按 recovery_action 使用 recovery_transaction 完成恢复。
 
 <a id="member-gfconfigpipeline-methods-make_database_export"></a>
 

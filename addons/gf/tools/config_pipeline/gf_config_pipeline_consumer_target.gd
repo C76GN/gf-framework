@@ -75,12 +75,10 @@ extends Resource
 func capture() -> Dictionary:
 	if (
 		not _valid_name(String(target_id))
-		or output_format not in [
-			&"",
-			&"auto",
-			&"resource",
-			&"json",
-		]
+		or (
+			not String(output_format).is_empty()
+			and not _valid_name(String(output_format))
+		)
 		or root_tables.is_empty()
 		or root_tables.size() > 4096
 	):

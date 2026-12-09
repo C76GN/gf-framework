@@ -45,7 +45,7 @@ func run(arguments: PackedStringArray = PackedStringArray(), base_options: Dicti
 
 结构：
 
-- `base_options`: Dictionary，可包含 GFConfigPipelineRunner 选项，以及 max_validation_cells、max_source_file_bytes、max_xlsx_file_bytes、output_path、access_output_path、access_class_name、access_provider_accessor、dry_run、changed_only、manifest_path、write_manifest、manifest_options、max_freshness_file_bytes、max_freshness_total_bytes 和 max_freshness_entries；三个非空产物路径都必须位于 res:// 或 user://，各产物 options 可包含 allow_parent_output_path、allow_gf_source_output 和 allow_unowned_overwrite。批次操作为 compile、preview、publish，可指定 targets、candidate_batch、expected_input_digest 和 expected_release_base。publish 可用 --register-ids 批准登记。diff 比较作者 Profile，register-ids 操作用于单目标直接导出。
+- `base_options`: Dictionary，可包含 GFConfigPipelineRunner 选项，以及 max_validation_cells、max_source_file_bytes、max_xlsx_file_bytes、output_path、access_output_path、access_class_name、access_provider_accessor、dry_run、changed_only、manifest_path、write_manifest、manifest_options、max_freshness_file_bytes、max_freshness_total_bytes 和 max_freshness_entries；三个非空产物路径都必须位于 res:// 或 user://，各产物 options 可包含 allow_parent_output_path、allow_gf_source_output 和 allow_unowned_overwrite。export 按 target 或 targets 选择目标，diff 比较两个作者 Profile。
 - `return`: Dictionary，包含 success、exit_code、operation、profile_path、options、runner_result、json_report、pretty_output、usage_requested、strict、dry_run、changed_only、manifest_path 和 error。
 
 <a id="member-gfconfigpipelinecommand-methods-make_output_text"></a>

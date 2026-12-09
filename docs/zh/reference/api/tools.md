@@ -8,7 +8,7 @@
 |---|---:|---:|---:|
 | [值对象](#category-value_object) | 1 | 4 | 4 |
 | [编辑器 API](#category-editor_api) | 2 | 14 | 7 |
-| [工具 API](#category-tool_api) | 25 | 229 | 157 |
+| [工具 API](#category-tool_api) | 24 | 217 | 150 |
 
 ## 类
 
@@ -52,7 +52,6 @@
 | [`GFConfigPipelineTableSource`](classes/GFConfigPipelineTableSource.md#gfconfigpipelinetablesource) | `Resource` | `addons/gf/tools/config_pipeline/gf_config_pipeline_table_source.gd` |
 | [`GFConfigPipelineTargetStage`](classes/GFConfigPipelineTargetStage.md#gfconfigpipelinetargetstage) | `RefCounted` | `addons/gf/tools/config_pipeline/gf_config_pipeline_target_stage.gd` |
 | [`GFConfigPipelineValidationStage`](classes/GFConfigPipelineValidationStage.md#gfconfigpipelinevalidationstage) | `RefCounted` | `addons/gf/tools/config_pipeline/gf_config_pipeline_validation_stage.gd` |
-| [`GFConfigStableIDRegistry`](classes/GFConfigStableIDRegistry.md#gfconfigstableidregistry) | `RefCounted` | `addons/gf/tools/config_pipeline/gf_config_stable_id_registry.gd` |
 | [`GFDialogueTextCompiler`](classes/GFDialogueTextCompiler.md#gfdialoguetextcompiler) | `RefCounted` | `addons/gf/tools/dialogue_text/gf_dialogue_text_compiler.gd` |
 | [`GFLspWorkspaceEditAdapter`](classes/GFLspWorkspaceEditAdapter.md#gflspworkspaceeditadapter) | `RefCounted` | `addons/gf/tools/lsp_workspace_edit/gf_lsp_workspace_edit_adapter.gd` |
 | [`GFProjectLayoutAnalyzer`](classes/GFProjectLayoutAnalyzer.md#gfprojectlayoutanalyzer) | `RefCounted` | `addons/gf/tools/project_layout/gf_project_layout_analyzer.gd` |

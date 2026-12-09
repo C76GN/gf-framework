@@ -138,6 +138,19 @@ const _VALUE_TYPE_ARRAY: String = "array"
 
 # --- 公共方法 ---
 
+## 返回适合输出语言的单行生成文件标记。项目可按输出扩展名选择注释语法。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param _output_path: 已规范化的访问器输出路径。
+## [br]
+## @return 用于生成文件和识别既有文件的非空单行前缀。
+func get_artifact_marker(_output_path: String) -> String:
+	return "# @generated_by gf.tool.config_pipeline"
+
+
 ## 返回此 GDScript 后端实际支持的源声明与生成表示。
 ##
 ## 结构包装是已接纳配置数据的类型投影，不代替运行时 schema 校验。
