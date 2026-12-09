@@ -246,7 +246,7 @@ func test_filled_values_stay_literal_through_godot_and_explicit_tokens_make_imag
 	var calls: Array[String] = []
 	var resolve: Callable = func(key: String) -> Variant:
 		calls.append(key)
-		return GFRichTextValue.image("res://icon.svg") if key == "icon" else null
+		return GFRichTextValue.image("res://tests/gf_core/standard/utilities/ui/fixtures/rich_text_icon.tres") if key == "icon" else null
 	var path: String = "\\\\server\\share"
 	var options: Dictionary = {
 		"variables": {
@@ -274,7 +274,7 @@ func test_filled_values_stay_literal_through_godot_and_explicit_tokens_make_imag
 	add_child_autofree(expected)
 	label.bbcode_enabled = true
 	label.append_text(GFRichTextFormatter.to_bbcode("{{plain}}|{{rich}}|[{{key}}]", options))
-	var icon: Texture2D = load("res://icon.svg")
+	var icon: Texture2D = load("res://tests/gf_core/standard/utilities/ui/fixtures/rich_text_icon.tres")
 	expected.add_text("[icon][b]name[/b]|")
 	expected.add_image(icon)
 	expected.add_text("|")
