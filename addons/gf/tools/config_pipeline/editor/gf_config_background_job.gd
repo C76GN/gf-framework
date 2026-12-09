@@ -85,6 +85,8 @@ func poll() -> Dictionary:
 	return {
 		"success": false,
 		"published": null,
+		"publication_status": "unknown",
+		"progress": progress(),
 		"exit_code": 2,
 		"error": "invalid_or_missing_worker_terminal",
 		"log": directory.path_join("worker.log"),

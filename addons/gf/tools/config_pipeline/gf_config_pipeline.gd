@@ -339,7 +339,7 @@ func build_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -
 ## [br]
 ## @return: 本次操作的结果与批次凭据。
 ## [br]
-## @schema return: success、error、published、candidate_path、manifest_path、manifest、release_diff、failed_target（目标失败时）和 report。
+## @schema return: success、error、publication_status（committed、not_committed 或 unknown）、published（未知为 null）、commit_exit_code、commit_diagnostic、candidate_sha256、candidate_path、manifest_path、manifest、release_diff、failed_target 和 report。
 func compile_release(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:
 	return _export_release(
 		profile,
@@ -362,7 +362,7 @@ func compile_release(profile: GFConfigPipelineProfile, options: Dictionary = {})
 ## [br]
 ## @return: 本次操作的结果与批次凭据。
 ## [br]
-## @schema return: success、error、published、candidate_path、manifest_path、manifest、release_diff、failed_target（目标失败时）和 report。
+## @schema return: success、error、publication_status（committed、not_committed 或 unknown）、published（未知为 null）、commit_exit_code、commit_diagnostic、candidate_sha256、candidate_path、manifest_path、manifest、release_diff、failed_target 和 report。
 func preview_release(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:
 	return _export_release(
 		profile,
@@ -385,7 +385,7 @@ func preview_release(profile: GFConfigPipelineProfile, options: Dictionary = {})
 ## [br]
 ## @return: 本次操作的结果与批次凭据。
 ## [br]
-## @schema return: success、error、published、candidate_path、manifest_path、manifest、release_diff、failed_target（目标失败时）和 report。
+## @schema return: success、error、publication_status（committed、not_committed 或 unknown）、published（未知为 null）、commit_exit_code、commit_diagnostic、candidate_sha256、candidate_path、manifest_path、manifest、release_diff、failed_target 和 report。
 func publish_release(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:
 	return _export_release(
 		profile,
@@ -394,7 +394,7 @@ func publish_release(profile: GFConfigPipelineProfile, options: Dictionary = {})
 	)
 
 
-## 从 Profile 生成产物。批次 Profile 编译候选，dry_run 只预览，当前版本由 publish_release 显式切换。单目标直接导出写入声明路径。
+## 将所选消费目标直接导出到声明路径。dry_run 只预检本次文件写入；使用 publish_release 发布批次。
 ## [br]
 ## @api public
 ## [br]
@@ -413,13 +413,19 @@ func publish_release(profile: GFConfigPipelineProfile, options: Dictionary = {})
 ## @schema return: Dictionary，包含 success、database、report、table_results、build_result、save_result、access_result、manifest_path、manifest、manifest_result、source_validation_report、profile_id、output_path、error、transaction_result、recovery_required、recovery_action 和 recovery_transaction；写 manifest 时会在事务完成前复核 source_receipt，来源变化会回滚整批产物；recovery_required 为 true 时调用方必须按 recovery_action 使用 recovery_transaction 完成结果要求的终态动作。build_result另含input_capture:Dictionary（GFConfigPipelineArtifactManifest.capture_inputs结果）和stable_id_plan；登记簿写入归同一文件事务，所有导出均复核输入，来源变化则拒绝或回滚。
 func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:
 	if (
-		profile != null
-		and (
-			not profile.release_root.is_empty()
-			or profile.consumer_targets.size() > 1
-		)
+		options.has("targets")
+		or options.has("candidate_batch")
+		or options.has("expected_release_base")
 	):
-		return preview_release(profile, options) if GFVariantData.get_option_bool(options, "dry_run") else compile_release(profile, options)
+		return _make_profile_export_result(
+			false,
+			{},
+			{},
+			{},
+			profile.profile_id if profile != null else &"",
+			"",
+			"direct_export_requires_single_target: use target for direct export or a batch operation for targets"
+		)
 	var effective_options: Dictionary = options.duplicate(false)
 	if profile != null:
 		var admission_options: Dictionary = _make_profile_build_session(
@@ -758,7 +764,7 @@ func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 	var registry_path: String = GFVariantData.get_option_string(id_plan, "path")
 	if not registry_path.is_empty():
 		for artifact_path: String in commit_paths:
-			if ProjectSettings.globalize_path(artifact_path).simplify_path() == ProjectSettings.globalize_path(registry_path).simplify_path():
+			if ProjectSettings.globalize_path(artifact_path).simplify_path() in [ProjectSettings.globalize_path(registry_path).simplify_path(), ProjectSettings.globalize_path(profile.stable_id_registry_path).simplify_path(),]:
 				return _make_profile_export_result(
 					false,
 					build_result,
@@ -769,6 +775,22 @@ func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 					GFDiagnosticMessage.create("config_pipeline.the_stable_id_registry_and_generated_output_cannot", "稳定 ID 登记簿不能与产物共用路径。")
 				)
 		if id_changes:
+			var authority: Dictionary = GFVariantData.get_option_dictionary(id_plan, "authority")
+			var owner_catalog: String = GFVariantData.get_option_string(authority, "catalog")
+			const Authority = preload("gf_config_registry_authority.gd")
+			var claim_error: String = "registry_owned_by_release: use publish --register-ids at " + owner_catalog
+			if owner_catalog.is_empty():
+				claim_error = Authority.claim(authority, "")
+			if not claim_error.is_empty():
+				return _make_profile_export_result(
+					false,
+					build_result,
+					{},
+					{},
+					profile_id,
+					output_path,
+					claim_error
+				)
 			var _registry_appended: bool = commit_paths.append(registry_path)
 	var before_commit: Dictionary = input_helper.capture_inputs(profile, effective_options)
 	if (
@@ -932,6 +954,10 @@ func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 		or after_inputs.get("profile_digest") != input_capture.get("profile_digest")
 		or after_inputs.get("source_digest") != input_capture.get("source_digest")
 		or after_inputs.get("registry_digest") != registry_expected
+		or (
+			not id_changes
+			and not _commit_stage.stable_ids_are_fresh(id_plan)
+		)
 	):
 		export_success = false
 		export_error = "作者输入在导出事务期间变化；回滚整批产物。"
@@ -1553,13 +1579,7 @@ func _build_profile(
 		if raw_author is GFConfigPipelineIR:
 			var author_ir: GFConfigPipelineIR = raw_author
 			var id_plan: Dictionary
-			if (
-				not profile.stable_id_registry_path.is_empty()
-				and (
-					not profile.release_root.is_empty()
-					or profile.consumer_targets.size() > 1
-				)
-			):
+			if not profile.stable_id_registry_path.is_empty():
 				const Publisher = preload("res://addons/gf/tools/config_pipeline/gf_config_batch_publisher.gd")
 				id_plan = Publisher.new().inspect_stable_ids(
 					profile,
@@ -2852,6 +2872,8 @@ func _export_release(
 		return {
 			"success": false,
 			"error": "invalid_release_profile",
+			"release_action": action,
+			"publication_status": "not_committed",
 			"published": false,
 		}
 	var effective: Dictionary = options.duplicate()

@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "c1303c4c2f271af555eff01990a6025c1f36b6d6dd0948bc8ffd14364347e63f",
+  "source_digest": "bfba39940a38ce5f932a5cc7f38de8f778c503005bb34dd4a3708a83b0b65b57",
   "class_count": 957,
   "autoload_count": 1,
   "package_count": 64,
@@ -19921,7 +19921,7 @@
           "kind": "func",
           "name": "export_profile",
           "signature": "func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary",
-          "summary": "从 Profile 生成产物。批次 Profile 编译候选，dry_run 只预览，当前版本由 publish_release 显式切换。单目标直接导出写入声明路径。",
+          "summary": "将所选消费目标直接导出到声明路径。dry_run 只预检本次文件写入；使用 publish_release 发布批次。",
           "visibility": "public"
         },
         {
@@ -20439,7 +20439,7 @@
           "kind": "var",
           "name": "release_root",
           "signature": "var release_root: String = \"\"",
-          "summary": "统一批次发布根。支持 user:// 和 res://.godot/；多目标未设置时按 Profile 使用独立默认根。",
+          "summary": "批次发布根。支持 user:// 和 res://.godot/。未设置时按 Profile 使用独立默认根。",
           "visibility": "public"
         },
         {
@@ -20453,7 +20453,7 @@
           "kind": "var",
           "name": "stable_id_registry_path",
           "signature": "var stable_id_registry_path: String = \"\"",
-          "summary": "可选项目所有的稳定 ID 登记簿 JSON URI；空值时不启用登记。",
+          "summary": "可选稳定 ID 登记簿 JSON URI。规范路径旁的归属记录指定唯一登记方，空值关闭登记。",
           "visibility": "public"
         },
         {

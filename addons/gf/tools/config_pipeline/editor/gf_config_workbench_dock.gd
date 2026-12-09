@@ -689,6 +689,19 @@ func _build_ui() -> void:
 	_run_buttons.append(
 		_button(
 			actions,
+			"PublishWithIDs",
+			GFEditorText.text("config_pipeline.register_ids_and_publish"),
+			func() -> void:
+				_request_run(
+					"publish",
+					false,
+					true
+				),
+		)
+	)
+	_run_buttons.append(
+		_button(
+			actions,
 			"Diff",
 			GFEditorText.text("config_pipeline.compare_authoring_changes"),
 			compare
@@ -1542,7 +1555,11 @@ func _is_pure_value(value: Variant, depth: int) -> bool:
 ## Inspect 要求用户先单独保存；其余操作冻结执行开关，必要时先保存再续接后台预检。
 ## [br]
 ## @api private
-func _request_run(operation: String, dry_run: bool) -> void:
+func _request_run(
+	operation: String,
+	dry_run: bool,
+	register_ids: bool = false
+) -> void:
 	if not _has_active_context():
 		return
 	if _busy or _task != null:
@@ -1552,37 +1569,20 @@ func _request_run(operation: String, dry_run: bool) -> void:
 	if operation in ["inspect", "diff"] and requires_save:
 		_report.text = GFEditorText.text("config_pipeline.the_effective_structure_is_read_from_the_saved")
 		return
-	var profile: GFConfigPipelineProfile = _session.get_profile()
-	var batch_profile: bool = _uses_batch_profile(profile)
-	_last_options = { "dry_run": dry_run }
-	if operation == "register-ids" and batch_profile:
-		operation = "publish"
-		_last_options["register_ids"] = true
+	_last_options = { "dry_run": dry_run, "register_ids": register_ids }
 	_last_operation = operation
 	var selected_target: Variant = _consumer_select.get_item_metadata(_consumer_select.selected) if _consumer_select.selected >= 0 else ""
-	var batch_operation: bool = (
-		operation in [
-			"compile",
-			"preview",
-			"publish",
-		]
-		or (
-			batch_profile
-			and operation == "export"
-		)
-	)
+	var batch_operation: bool = operation in [
+		"compile",
+		"preview",
+		"publish",
+	]
 	if selected_target is String and not batch_operation:
 		var target_id: String = selected_target
 		if not target_id.is_empty():
 			_last_options["target"] = target_id
 	_last_options["baseline_profile"] = _baseline_profile.text.strip_edges()
-	if operation in [
-		"compile",
-		"preview",
-		"publish",
-		"export",
-		"register-ids",
-	] and not _batch_targets.text.strip_edges().is_empty():
+	if batch_operation and not _batch_targets.text.strip_edges().is_empty():
 		_last_options["targets"] = _batch_targets.text.strip_edges()
 	for option: String in _checks:
 		var checkbox: CheckBox = _checks[option]
@@ -1601,23 +1601,11 @@ func _run_saved() -> void:
 	if not _has_active_context():
 		return
 	var profile: GFConfigPipelineProfile = _session.get_profile()
-	var background: bool = (
-		profile != null
-		and (
-			_last_operation in [
-				"compile",
-				"preview",
-				"publish",
-			]
-			or (
-				(_last_operation in ["export", "register-ids"])
-				and (
-					profile.consumer_targets.size() > 1
-					or not profile.release_root.is_empty()
-				)
-			)
-		)
-	)
+	var background: bool = _last_operation in [
+		"compile",
+		"preview",
+		"publish",
+	]
 	_last_options["background"] = background
 	var admission: Dictionary = _session.get_admission_report(background)
 	if not GFVariantData.get_option_bool(admission, "success"):
@@ -2110,13 +2098,9 @@ func _refresh_status() -> void:
 		"ReleaseDiff": GFEditorText.text("config_pipeline.release_diff"),
 		"Diff": GFEditorText.text("config_pipeline.compare_authoring_changes"),
 		"RegisterIDs": GFEditorText.text("config_pipeline.register_ids_and_export"),
+		"PublishWithIDs": GFEditorText.text("config_pipeline.register_ids_and_publish"),
 	}
-	var batch_profile: bool = _uses_batch_profile(_session.get_profile())
-	if batch_profile:
-		labels["RegisterIDs"] = GFEditorText.text("config_pipeline.register_ids_and_publish")
 	for button: Button in _run_buttons:
-		if button.name in [&"Export", &"DryRun"]:
-			button.visible = not batch_profile
 		var action_label: String = GFVariantData.get_option_string(labels, button.name)
 		button.text = GFEditorText.text("config_pipeline.save_and_run") % action_label if dirty and button.name not in [&"InspectSchema", &"Diff"] else action_label
 		button.disabled = (
@@ -2126,19 +2110,6 @@ func _refresh_status() -> void:
 			or _task != null
 			or recovering
 		)
-
-
-## 按声明判断工作台采用批次或直接导出的入口。
-## [br]
-## @api private
-func _uses_batch_profile(profile: GFConfigPipelineProfile) -> bool:
-	return (
-		profile != null
-		and (
-			not profile.release_root.is_empty()
-			or profile.consumer_targets.size() > 1
-		)
-	)
 
 
 ## 先解除子控件的页面树归属再排队释放，使已捕获资源的旧回调立即失去写入资格。

@@ -30,7 +30,7 @@
 | 属性 | [`consumer_targets`](#member-gfconfigpipelineprofile-properties-consumer_targets) | `var consumer_targets: Array[GFConfigPipelineConsumerTarget] = []` |
 | 属性 | [`release_root`](#member-gfconfigpipelineprofile-properties-release_root) | `var release_root: String = ""` |
 | 属性 | [`default_consumer_target`](#member-gfconfigpipelineprofile-properties-default_consumer_target) | `var default_consumer_target: StringName = &""` |
-| 属性 | [`stable_id_registry_path`](#member-gfconfigpipelineprofile-properties-stable_id_registry_path) | `var stable_id_registry_path: String = ""` |
+| 属性 | [`stable_id_registry_path`](#member-gfconfigpipelineprofile-properties-stable_id_registry_path) | `var stable_id_registry_path: String = "":` |
 | 属性 | [`stable_id_bindings`](#member-gfconfigpipelineprofile-properties-stable_id_bindings) | `var stable_id_bindings: Dictionary = {}` |
 | 属性 | [`stable_id_scope_tables`](#member-gfconfigpipelineprofile-properties-stable_id_scope_tables) | `var stable_id_scope_tables: Array[String] = []` |
 | 属性 | [`stable_id_restorations`](#member-gfconfigpipelineprofile-properties-stable_id_restorations) | `var stable_id_restorations: Dictionary = {}` |
@@ -265,7 +265,7 @@ var consumer_targets: Array[GFConfigPipelineConsumerTarget] = []
 var release_root: String = ""
 ```
 
-统一批次发布根。支持 user:// 和 res://.godot/；多目标未设置时按 Profile 使用独立默认根。
+批次发布根。支持 user:// 和 res://.godot/。未设置时按 Profile 使用独立默认根。
 
 <a id="member-gfconfigpipelineprofile-properties-default_consumer_target"></a>
 
@@ -290,10 +290,10 @@ var default_consumer_target: StringName = &""
 
 ```gdscript
 @export
-var stable_id_registry_path: String = ""
+var stable_id_registry_path: String = "":
 ```
 
-可选项目所有的稳定 ID 登记簿 JSON URI；空值时不启用登记。
+可选稳定 ID 登记簿 JSON URI。规范路径旁的归属记录指定唯一登记方，空值关闭登记。
 
 <a id="member-gfconfigpipelineprofile-properties-stable_id_bindings"></a>
 

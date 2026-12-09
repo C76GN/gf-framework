@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigPipeline" path="addons/gf/tools/config_pipeline/gf_config_pipeline.gd" module="tools" extends="RefCounted" classDigest="874f7b501bc49ebe31c262fb874f626ae19ddced01d78cf1924ea62bcb1bcaed">
+<class name="GFConfigPipeline" path="addons/gf/tools/config_pipeline/gf_config_pipeline.gd" module="tools" extends="RefCounted" classDigest="85b5fa1a1e02587d01f72a55d3c833cf85e983f4eb4a0510eb94309e336279c8">
 	<description>GFConfigPipeline: 配置导表工具的资源构建入口。
 负责把 CSV / JSON / ConfigFile / XLSX 文件来源构建为 GFConfigTableResource 与 GFConfigDatabaseResource。
 该工具只处理通用导入、校验、索引重建和 Resource 保存，不绑定任何项目业务表或发布流程。</description>
@@ -102,7 +102,7 @@
 				<tag name="param">options: 本次操作和目标选择。</tag>
 				<tag name="return">本次操作的结果与批次凭据。</tag>
 				<tag name="schema">options: targets、target、strict、register_ids、expected_input_digest、expected_release_base、candidate_batch 及编译预算。</tag>
-				<tag name="schema">return: success、error、published、candidate_path、manifest_path、manifest、release_diff、failed_target（目标失败时）和 report。</tag>
+				<tag name="schema">return: success、error、publication_status（committed、not_committed 或 unknown）、published（未知为 null）、commit_exit_code、commit_diagnostic、candidate_sha256、candidate_path、manifest_path、manifest、release_diff、failed_target 和 report。</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
@@ -115,7 +115,7 @@
 				<tag name="param">options: 本次操作和目标选择。</tag>
 				<tag name="return">本次操作的结果与批次凭据。</tag>
 				<tag name="schema">options: targets、target、strict、register_ids、expected_input_digest、expected_release_base、candidate_batch 及编译预算。</tag>
-				<tag name="schema">return: success、error、published、candidate_path、manifest_path、manifest、release_diff、failed_target（目标失败时）和 report。</tag>
+				<tag name="schema">return: success、error、publication_status（committed、not_committed 或 unknown）、published（未知为 null）、commit_exit_code、commit_diagnostic、candidate_sha256、candidate_path、manifest_path、manifest、release_diff、failed_target 和 report。</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
@@ -128,13 +128,13 @@
 				<tag name="param">options: 本次操作和目标选择。</tag>
 				<tag name="return">本次操作的结果与批次凭据。</tag>
 				<tag name="schema">options: targets、target、strict、register_ids、expected_input_digest、expected_release_base、candidate_batch 及编译预算。</tag>
-				<tag name="schema">return: success、error、published、candidate_path、manifest_path、manifest、release_diff、failed_target（目标失败时）和 report。</tag>
+				<tag name="schema">return: success、error、publication_status（committed、not_committed 或 unknown）、published（未知为 null）、commit_exit_code、commit_diagnostic、candidate_sha256、candidate_path、manifest_path、manifest、release_diff、failed_target 和 report。</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="export_profile">
 			<signature>func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -&gt; Dictionary:</signature>
-			<description>从 Profile 生成产物。批次 Profile 编译候选，dry_run 只预览，当前版本由 publish_release 显式切换。单目标直接导出写入声明路径。</description>
+			<description>将所选消费目标直接导出到声明路径。dry_run 只预检本次文件写入；使用 publish_release 发布批次。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">profile: 导表 Profile 资源。</tag>

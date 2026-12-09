@@ -220,9 +220,45 @@ module.publish(*sys.argv[2:5])
 		subprocess.run(self.command(following, self.baseline), check=True, capture_output=True, timeout=15)
 		self.assertEqual(self.checked_read(), following)
 
+	def test_terminated_writer_after_switch_leaves_its_verified_batch_readable(self):
+		batch = self.make_batch()
+		ready = self.root / "switched"
+		wait_to_acknowledge = """
+import runpy, sys, time
+from pathlib import Path
+publish = runpy.run_path(sys.argv[1])["publish"]
+publish(*sys.argv[2:5])
+Path(sys.argv[5]).touch()
+time.sleep(60)
+"""
+		writer = subprocess.Popen([sys.executable, "-B", "-c", wait_to_acknowledge, str(self.publisher),
+			str(self.root), batch, self.baseline, str(ready)])
+		try:
+			deadline = time.monotonic() + 10
+			while not ready.exists() and writer.poll() is None and time.monotonic() < deadline:
+				time.sleep(0.01)
+			self.assertTrue(ready.exists())
+			self.assertEqual(self.checked_read(), batch)
+		finally:
+			if writer.poll() is None:
+				writer.kill()
+			writer.wait(timeout=5)
+		self.assertEqual(self.checked_read(), batch)
+
+	def test_stale_writer_receipt_identifies_the_rejected_candidate(self):
+		batch = self.make_batch()
+		digest = hashlib.sha256((self.root / "batches" / batch / "manifest.json").read_bytes()).hexdigest()
+		result = subprocess.run([*self.command(batch, "missing"), "--manifest-sha256=" + digest],
+			capture_output=True, text=True, timeout=15)
+		self.assertNotEqual(result.returncode, 0)
+		self.assertTrue(result.stdout.startswith("GF_CONFIG_COMMIT="))
+		receipt = json.loads(result.stdout.removeprefix("GF_CONFIG_COMMIT="))
+		self.assertEqual((receipt["status"], receipt["batch_id"], receipt["sha256"]), ("not_committed", batch, digest))
+		self.assertEqual(self.checked_read(), self.first)
+
 
 def run_release_commit_phase(logs: Path) -> dict[str, object]:
-	"""保存两个独立进程场景的测试结果，汇入配置工作台的集成报告。"""
+	"""保存发布竞争与提交确认场景的测试结果，汇入配置工作台的集成报告。"""
 	output = io.StringIO()
 	suite = unittest.defaultTestLoader.loadTestsFromTestCase(ReleaseCommitTests)
 	result = unittest.TextTestRunner(stream=output, verbosity=2).run(suite)

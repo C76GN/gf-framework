@@ -211,7 +211,7 @@ func compile_release(profile: GFConfigPipelineProfile, options: Dictionary = {})
 结构：
 
 - `options`: targets、target、strict、register_ids、expected_input_digest、expected_release_base、candidate_batch 及编译预算。
-- `return`: success、error、published、candidate_path、manifest_path、manifest、release_diff、failed_target（目标失败时）和 report。
+- `return`: success、error、publication_status（committed、not_committed 或 unknown）、published（未知为 null）、commit_exit_code、commit_diagnostic、candidate_sha256、candidate_path、manifest_path、manifest、release_diff、failed_target 和 report。
 
 <a id="member-gfconfigpipeline-methods-preview_release"></a>
 
@@ -238,7 +238,7 @@ func preview_release(profile: GFConfigPipelineProfile, options: Dictionary = {})
 结构：
 
 - `options`: targets、target、strict、register_ids、expected_input_digest、expected_release_base、candidate_batch 及编译预算。
-- `return`: success、error、published、candidate_path、manifest_path、manifest、release_diff、failed_target（目标失败时）和 report。
+- `return`: success、error、publication_status（committed、not_committed 或 unknown）、published（未知为 null）、commit_exit_code、commit_diagnostic、candidate_sha256、candidate_path、manifest_path、manifest、release_diff、failed_target 和 report。
 
 <a id="member-gfconfigpipeline-methods-publish_release"></a>
 
@@ -265,7 +265,7 @@ func publish_release(profile: GFConfigPipelineProfile, options: Dictionary = {})
 结构：
 
 - `options`: targets、target、strict、register_ids、expected_input_digest、expected_release_base、candidate_batch 及编译预算。
-- `return`: success、error、published、candidate_path、manifest_path、manifest、release_diff、failed_target（目标失败时）和 report。
+- `return`: success、error、publication_status（committed、not_committed 或 unknown）、published（未知为 null）、commit_exit_code、commit_diagnostic、candidate_sha256、candidate_path、manifest_path、manifest、release_diff、failed_target 和 report。
 
 <a id="member-gfconfigpipeline-methods-export_profile"></a>
 
@@ -278,7 +278,7 @@ func publish_release(profile: GFConfigPipelineProfile, options: Dictionary = {})
 func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:
 ```
 
-从 Profile 生成产物。批次 Profile 编译候选，dry_run 只预览，当前版本由 publish_release 显式切换。单目标直接导出写入声明路径。
+将所选消费目标直接导出到声明路径。dry_run 只预检本次文件写入；使用 publish_release 发布批次。
 
 参数：
 

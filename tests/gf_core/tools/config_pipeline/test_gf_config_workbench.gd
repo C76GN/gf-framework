@@ -1826,6 +1826,8 @@ func test_dock_exposes_complete_workflow_without_writing_settings() -> void:
 		"Validate",
 		"DryRun",
 		"Export",
+		"RegisterIDs",
+		"PublishWithIDs",
 		"Compile",
 		"ReleaseDiff",
 		"Publish",

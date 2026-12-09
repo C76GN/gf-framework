@@ -198,7 +198,7 @@ godot --headless --path . -s res://addons/gf/tools/config_pipeline/gf_config_pip
 
 常用参数包括：
 
-- `--operation compile|preview|publish` 分别生成候选、预览差异、显式发布。`--candidate-batch <id>` 可指定已编译候选，`--targets client,server` 选择目标集合，`publish --register-ids` 批准待登记的 ID。批次 Profile 的默认 `export` 只生成候选，单目标直接导出仍保存声明的目标文件。`build`、`load` 和 `inspect` 分别构建、加载和检查 Profile。[多目标批次与门禁](config-pipeline-targets.md#固定一个发布批次)
+- `--operation compile|preview|publish` 分别生成候选、预览差异、显式发布。`--candidate-batch <id>` 可指定已编译候选，`--targets client,server` 选择目标集合，`publish --register-ids` 批准待登记的 ID。`export --target client` 直接写该目标的声明文件，其他目标的声明数量不影响导出。`build`、`load` 和 `inspect` 分别构建、加载和检查 Profile。[多目标批次与门禁](config-pipeline-targets.md#固定一个发布批次)
 - `--output <URI>`：以 `res://` 或 `user://` URI 覆盖 Profile 的 `output_path`。
 - `--access-output <URI>`、`--class-name <name>`、`--provider-accessor <expr>`：以 resource URI 覆盖访问器输出，并覆盖生成配置。
 - `--dry-run`：执行构建和产物预检，但不写入数据库或访问器文件。

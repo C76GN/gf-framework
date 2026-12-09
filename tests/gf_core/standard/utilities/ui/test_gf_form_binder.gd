@@ -231,3 +231,60 @@ func test_silent_button_group_refresh_preserves_exclusivity_and_later_edits() ->
 		"field_changed",
 		2
 	)
+
+
+func test_shared_ranges_forward_native_keyboard_edits_after_silent_refresh() -> void:
+	var binder: GFFormBinder = _make_binder()
+	var a: HSlider = HSlider.new()
+	var b: HSlider = HSlider.new()
+	for slider: HSlider in [a, b]:
+		add_child(slider)
+		_track_control(slider)
+	a.share(b)
+	binder.bind_field(&"a", a)
+	binder.bind_field(&"b", b)
+	var changes: Dictionary = {}
+	var record: Callable = func(field: StringName, value: Variant) -> void:
+		changes[field] = value
+	var _connected: int = binder.field_changed.connect(record)
+	watch_signals(a)
+	watch_signals(b)
+	assert_true(binder.refresh_field(&"b", 100))
+	assert_true(binder.refresh_field(&"a", 10))
+	assert_eq(b.value, 10.0)
+	assert_true(changes.is_empty())
+	assert_signal_emit_count(
+		a,
+		"value_changed",
+		0
+	)
+	assert_signal_emit_count(
+		b,
+		"value_changed",
+		0
+	)
+	b.grab_focus()
+	await get_tree().process_frame
+	var key: InputEventKey = InputEventKey.new()
+	key.keycode = KEY_END
+	key.physical_keycode = KEY_END
+	key.pressed = true
+	Input.parse_input_event(key)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_eq(
+		changes,
+		{ &"a": 100.0, &"b": 100.0 }
+	)
+	assert_signal_emit_count(
+		a,
+		"value_changed",
+		1
+	)
+	assert_signal_emit_count(
+		b,
+		"value_changed",
+		1
+	)
+	key.pressed = false
+	Input.parse_input_event(key)

@@ -167,7 +167,6 @@ func set_field_value(key: StringName, value: Variant) -> bool:
 	var control: Control = _get_control(key)
 	if control == null:
 		return false
-	var _removed: bool = _get_field_info(key).erase("projected_value")
 	return GFControlValueAdapter.set_value(control, value)
 
 
@@ -214,11 +213,6 @@ func refresh_field(key: StringName, value: Variant) -> bool:
 		button.set_pressed_no_signal(pressed)
 	else:
 		written = GFControlValueAdapter.set_value(control, value)
-	if written and is_instance_valid(control):
-		if control is BaseButton and (control as BaseButton).button_group != null:
-			var _cleared: bool = info.erase("projected_value")
-		else:
-			info["projected_value"] = GFVariantData.duplicate_graph(GFControlValueAdapter.get_value(control))
 	info["refresh_depth"] = depth
 	return written
 
@@ -364,18 +358,7 @@ func _on_field_changed(key: StringName) -> void:
 	var info: Dictionary = _get_field_info(key)
 	if info.is_empty() or GFVariantData.get_option_int(info, "refresh_depth") > 0:
 		return
-	var current: Variant = get_field_value(key)
-	if info.has("projected_value"):
-		if (
-			is_same(
-				current,
-				info["projected_value"]
-			)
-			or (
-				typeof(current) == typeof(info["projected_value"])
-				and current == info["projected_value"]
-			)
-		):
-			return
-		var _removed: bool = info.erase("projected_value")
-	field_changed.emit(key, current)
+	field_changed.emit(
+		key,
+		get_field_value(key)
+	)

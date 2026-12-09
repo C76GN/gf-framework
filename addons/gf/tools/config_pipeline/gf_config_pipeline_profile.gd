@@ -141,7 +141,7 @@ const _BUILD_OPTION_KEYS: PackedStringArray = [
 ## @schema consumer_targets: Array[GFConfigPipelineConsumerTarget]，最多64项，ID唯一；每个目标需要独立的非空输出路径。
 @export var consumer_targets: Array[GFConfigPipelineConsumerTarget] = []
 
-## 统一批次发布根。支持 user:// 和 res://.godot/；多目标未设置时按 Profile 使用独立默认根。
+## 批次发布根。支持 user:// 和 res://.godot/。未设置时按 Profile 使用独立默认根。
 ## [br]
 ## @api public
 ## [br]
@@ -155,12 +155,23 @@ const _BUILD_OPTION_KEYS: PackedStringArray = [
 ## @since 12.0.0
 @export var default_consumer_target: StringName = &""
 
-## 可选项目所有的稳定 ID 登记簿 JSON URI；空值时不启用登记。
+## 可选稳定 ID 登记簿 JSON URI。规范路径旁的归属记录指定唯一登记方，空值关闭登记。
 ## [br]
 ## @api public
 ## [br]
 ## @since 12.0.0
-@export var stable_id_registry_path: String = ""
+@export var stable_id_registry_path: String = "":
+	set(value):
+		if value.is_empty():
+			stable_id_registry_path = ""
+			return
+		const PathPolicy = preload("gf_config_pipeline_output_path_policy.gd")
+		var resolved: Dictionary = PathPolicy.resolve_output_path(
+			value,
+			{},
+			"稳定 ID 登记簿"
+		)
+		stable_id_registry_path = resolved.path if resolved.success else value
 
 ## 明确选择需要数字 ID 稳定性检查的作者表；其他表的 ID 类型不受影响。
 ## [br]

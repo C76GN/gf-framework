@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigPipelineProfile" path="addons/gf/tools/config_pipeline/gf_config_pipeline_profile.gd" module="tools" extends="Resource" classDigest="b435211375783edc858816f09a2e46e6cfc887ef90a9d8bc3f7edd50d513e7bc">
+<class name="GFConfigPipelineProfile" path="addons/gf/tools/config_pipeline/gf_config_pipeline_profile.gd" module="tools" extends="Resource" classDigest="18ed246295fe38a00086350ff9dfdfe448cd4fe2d5f5ac00789c1f3678bd0a05">
 	<description>GFConfigPipelineProfile: 配置导表工具的批量构建声明。
 描述一组表来源、数据库标识、输出路径和构建选项，供编辑器工具、CI 或项目脚本复用。
 该资源属于可选 tool package，只表达制作期或 CI 期通用导表任务，不规定项目目录结构、业务字段语义或发布流程。</description>
@@ -124,7 +124,7 @@
 		</member>
 		<member kind="property" name="release_root" decorators="@export">
 			<signature>var release_root: String = ""</signature>
-			<description>统一批次发布根。支持 user:// 和 res://.godot/；多目标未设置时按 Profile 使用独立默认根。</description>
+			<description>批次发布根。支持 user:// 和 res://.godot/。未设置时按 Profile 使用独立默认根。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="since">unreleased</tag>
@@ -139,8 +139,8 @@
 			</tags>
 		</member>
 		<member kind="property" name="stable_id_registry_path" decorators="@export">
-			<signature>var stable_id_registry_path: String = ""</signature>
-			<description>可选项目所有的稳定 ID 登记簿 JSON URI；空值时不启用登记。</description>
+			<signature>var stable_id_registry_path: String = "":</signature>
+			<description>可选稳定 ID 登记簿 JSON URI。规范路径旁的归属记录指定唯一登记方，空值关闭登记。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="since">12.0.0</tag>

@@ -6161,10 +6161,7 @@ func test_release_pins_all_projections_and_preserves_previous_batch_after_target
 	server.output_path = profile.release_root.path_join("server.tres")
 	profile.consumer_targets = [client, server]
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
-	var preview: Dictionary = pipeline.export_profile(
-		profile,
-		{ "dry_run": true }
-	)
+	var preview: Dictionary = pipeline.preview_release(profile)
 	assert_true(
 		GFVariantData.get_option_bool(preview, "success"),
 		str(preview)
@@ -6371,7 +6368,7 @@ func test_release_preserves_resource_values_and_checks_only_the_selected_writer(
 	server_fields.erase("bounds")
 	profile.consumer_targets[1].output_format = &""
 	profile.save_options = { "output_format": &"json" }
-	var compiled: Dictionary = pipe.export_profile(
+	var compiled: Dictionary = pipe.compile_release(
 		profile,
 		{
 			"targets": ["server"],
@@ -6770,15 +6767,6 @@ func test_batch_registry_approval_requires_an_explicit_publish_operation() -> vo
 		return
 	var current: String = compiled.runner_result.manifest_path
 	var candidate: String = compiled.runner_result.manifest.batch_id
-	var registration: Dictionary = command.run(
-		[
-			"--profile",
-			path,
-			"--operation",
-			"register-ids",
-		]
-	)
-	assert_false(GFVariantData.get_option_bool(registration, "success"))
 	assert_false(FileAccess.file_exists(current))
 	var args: PackedStringArray = [
 		"--profile",
@@ -6806,4 +6794,299 @@ func test_batch_registry_approval_requires_an_explicit_publish_operation() -> vo
 			str(GFConfigRelease.pin(current).get_identity().batch_id),
 			candidate
 		)
+		var direct: Dictionary = command.run(
+			[
+				"--profile",
+				path,
+				"--operation",
+				"register-ids",
+				"--target",
+				"client",
+			]
+		)
+		assert_true(
+			GFVariantData.get_option_bool(direct, "success"),
+			str(direct.error)
+		)
+		assert_true(FileAccess.file_exists(profile.consumer_targets[0].output_path))
+		assert_eq(
+			str(GFConfigRelease.pin(current).get_identity().batch_id),
+			candidate
+		)
+		var _extra: String = _write_text(
+			profile.sources[0].source_path,
+			"id,name,power\n1,Potion,2\n2,Extra,4\n"
+		)
+		var refused_registration: Dictionary = command.run(
+			[
+				"--profile",
+				path,
+				"--operation",
+				"register-ids",
+				"--target",
+				"client",
+			]
+		)
+		assert_false(GFVariantData.get_option_bool(refused_registration, "success"))
+		assert_string_contains(
+			str(refused_registration.error),
+			"registry_owned_by_release"
+		)
+	_remove_release_fixture(profile.release_root)
+
+
+func test_direct_export_keeps_its_destination_and_one_registry_through_target_edits() -> void:
+	var pipe: GFConfigPipeline = GFConfigPipeline.new()
+	var profile: GFConfigPipelineProfile = _review_release_profile()
+	var fixture: String = profile.release_root
+	var source: GFConfigPipelineTableSource = profile.sources[0]
+	profile.release_root = ""
+	profile.profile_id = StringName(fixture.get_file())
+	profile.stable_id_registry_path = fixture.path_join("ids.json")
+	profile.stable_id_bindings = {
+		"items": { "symbol_field": "name", "id_field": "id" },
+	}
+	profile.default_consumer_target = &"client"
+	var client: GFConfigPipelineConsumerTarget = profile.consumer_targets[0]
+	var server: GFConfigPipelineConsumerTarget = profile.consumer_targets[1]
+	profile.consumer_targets = [client]
+	var first: Dictionary = pipe.publish_release(
+		profile,
+		{ "register_ids": true }
+	)
+	assert_true(
+		GFVariantData.get_option_bool(first, "success"),
+		str(first.error)
+	)
+	if not first.success:
+		return
+	var original: String = FileAccess.get_sha256(GFVariantData.get_option_string(first, "manifest_path"))
+	profile.consumer_targets.append(server)
+	assert_true(
+		GFVariantData.get_option_bool(
+			pipe.export_profile(profile),
+			"success"
+		)
+	)
+	assert_true(FileAccess.file_exists(client.output_path))
+	assert_false(FileAccess.file_exists(server.output_path))
+	client.output_path = fixture.path_join("another.json")
+	var _next: String = _write_text(source.source_path, "id,name,power\n1,Potion,11\n")
+	client.visible_fields = {
+		"items": [
+			"id",
+			"name",
+			"power",
+		],
+	}
+	var changed: Dictionary = pipe.export_profile(
+		profile,
+		{ "target": "client" }
+	)
+	assert_true(
+		GFVariantData.get_option_bool(changed, "success"),
+		str(changed.error)
+	)
+	if changed.success:
+		var exported: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(client.output_path))
+		assert_eq(
+			GFVariantData.to_float(exported.tables[0].records[0].power),
+			11.0
+		)
+	profile.stable_id_registry_path = "  " + fixture.path_join("./ids.json").replace("/", "\\") + "  "
+	profile.consumer_targets = [client]
+	var _renumbered: String = _write_text(source.source_path, "id,name,power\n2,Potion,11\n")
+	assert_false(
+		GFVariantData.get_option_bool(
+			pipe.build_profile(profile),
+			"success"
+		)
+	)
+	assert_false(
+		GFVariantData.get_option_bool(
+			pipe.export_profile(
+				profile,
+				{ "register_ids": true }
+			),
+			"success"
+		)
+	)
+	assert_false(
+		GFVariantData.get_option_bool(
+			pipe.publish_release(
+				profile,
+				{ "register_ids": true }
+			),
+			"success"
+		)
+	)
+	assert_eq(
+		FileAccess.get_sha256(GFVariantData.get_option_string(first, "manifest_path")),
+		original
+	)
+	assert_eq(
+		str(GFConfigRelease.pin(GFVariantData.get_option_string(first, "manifest_path")).get_identity().batch_id),
+		str(first.manifest.batch_id)
+	)
+	_remove_release_fixture(str(GFVariantData.get_option_string(first, "manifest_path")).get_base_dir())
+	_remove_release_fixture(fixture)
+
+
+func test_direct_registry_is_shared_with_read_only_batch_and_roots_cannot_fork_it() -> void:
+	var pipe: GFConfigPipeline = GFConfigPipeline.new()
+	var profile: GFConfigPipelineProfile = _review_release_profile()
+	var fixture: String = profile.release_root
+	var source: GFConfigPipelineTableSource = profile.sources[0]
+	profile.stable_id_registry_path = fixture.path_join("ids.json")
+	profile.stable_id_bindings = {
+		"items": { "symbol_field": "name", "id_field": "id" },
+	}
+	profile.default_consumer_target = &"client"
+	var registered: Dictionary = pipe.export_profile(
+		profile,
+		{ "register_ids": true }
+	)
+	assert_true(
+		GFVariantData.get_option_bool(registered, "success"),
+		str(registered.error)
+	)
+	var first: Dictionary = pipe.publish_release(profile)
+	assert_true(
+		GFVariantData.get_option_bool(first, "success"),
+		str(first.error)
+	)
+	if not first.success:
+		return
+	var previous: String = FileAccess.get_sha256(GFVariantData.get_option_string(first, "manifest_path"))
+	var _added: String = _write_text(source.source_path, "id,name,power\n1,Potion,11\n2,Extra,3\n")
+	var refused: Dictionary = pipe.publish_release(
+		profile,
+		{ "register_ids": true }
+	)
+	assert_false(GFVariantData.get_option_bool(refused, "success"))
+	assert_string_contains(
+		str(refused.error),
+		"registry_owned_by_direct_export"
+	)
+	assert_eq(
+		FileAccess.get_sha256(GFVariantData.get_option_string(first, "manifest_path")),
+		previous
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			pipe.export_profile(
+				profile,
+				{ "register_ids": true }
+			),
+			"success"
+		)
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			pipe.publish_release(profile),
+			"success"
+		)
+	)
+	profile.release_root = fixture.path_join("other")
+	var _changed: String = _write_text(source.source_path, "id,name,power\n5,Potion,11\n")
+	assert_false(
+		GFVariantData.get_option_bool(
+			pipe.publish_release(
+				profile,
+				{ "register_ids": true }
+			),
+			"success"
+		)
+	)
+	_remove_release_fixture(fixture)
+
+
+func test_lost_commit_acknowledgement_retains_identity_through_cli_and_worker() -> void:
+	const Publisher = preload("res://addons/gf/tools/config_pipeline/gf_config_batch_publisher.gd")
+	const Protocol = preload("res://addons/gf/tools/config_pipeline/gf_config_job_protocol.gd")
+	var pipe: GFConfigPipeline = GFConfigPipeline.new()
+	var profile: GFConfigPipelineProfile = _review_release_profile()
+	var first: Dictionary = pipe.publish_release(profile)
+	assert_true(
+		GFVariantData.get_option_bool(first, "success"),
+		str(first.error)
+	)
+	if not first.success:
+		return
+	var checker: Publisher = Publisher.new()
+	checker._action = &"publish"
+	checker._current = GFVariantData.get_option_string(first, "manifest_path")
+	checker._manifest = first.manifest
+	checker._stage = first.candidate_path
+	checker._candidate_digest = first.candidate_sha256
+	var confirmed: Dictionary = checker._confirm_commit(9, [])
+	assert_true(GFVariantData.get_option_bool(confirmed, "success"))
+	assert_true(GFVariantData.get_option_bool(confirmed, "published"))
+	assert_eq(
+		str(confirmed.publication_status),
+		"committed"
+	)
+	assert_eq(
+		GFVariantData.get_option_int(confirmed, "commit_exit_code"),
+		9
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			pipe.publish_release(profile),
+			"success"
+		)
+	)
+	var unknown: Dictionary = checker._confirm_commit(9, [])
+	assert_false(GFVariantData.get_option_bool(unknown, "success"))
+	assert_true(is_same(unknown.published, null))
+	assert_eq(
+		str(unknown.publication_status),
+		"unknown"
+	)
+	assert_eq(
+		str(unknown.manifest.batch_id),
+		str(first.manifest.batch_id)
+	)
+	assert_eq(
+		str(unknown.candidate_path),
+		str(first.candidate_path)
+	)
+	var command: Dictionary = {
+		"operation": "publish",
+		"success": false,
+		"exit_code": 1,
+		"error": unknown.error,
+		"runner_result": unknown,
+		"json_report": true,
+	}
+	var terminal: Dictionary = Protocol.make_terminal("test-job", command)
+	assert_true(Protocol.is_valid(terminal, "test-job"))
+	var cli: Dictionary = JSON.parse_string(GFConfigPipelineCommand.new().make_output_text(command))
+	assert_true(is_same(cli.published, null))
+	assert_eq(
+		str(cli.runner_result.candidate_sha256),
+		str(first.candidate_sha256)
+	)
+	terminal.runner_result["candidate_sha256"] = ""
+	assert_false(Protocol.is_valid(terminal, "test-job"))
+	var proof: Dictionary = {
+		"status": "not_committed",
+		"batch_id": first.manifest.batch_id,
+		"sha256": first.candidate_sha256,
+		"error": "stale release baseline",
+	}
+	var rejected: Dictionary = checker._confirm_commit(
+		1,
+		["GF_CONFIG_COMMIT=" + JSON.stringify(proof)]
+	)
+	assert_false(GFVariantData.get_option_bool(rejected, "success"))
+	assert_false(GFVariantData.get_option_bool(rejected, "published"))
+	assert_eq(
+		str(rejected.publication_status),
+		"not_committed"
+	)
+	assert_eq(
+		str(rejected.manifest.batch_id),
+		str(first.manifest.batch_id)
+	)
 	_remove_release_fixture(profile.release_root)

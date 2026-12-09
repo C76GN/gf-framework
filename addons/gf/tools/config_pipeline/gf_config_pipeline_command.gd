@@ -210,9 +210,9 @@ func get_usage() -> String:
 	_append_line(lines, "Options:")
 	_append_line(lines, "  --profile <path>             GFConfigPipelineProfile resource path.")
 	_append_line(lines, "  --operation <compile|preview|publish|export|build|load|inspect>")
-	_append_line(lines, "              <diff|register-ids> register-ids applies to direct, single-output exports.")
+	_append_line(lines, "              <diff|register-ids> register-ids registers IDs with a direct export.")
 	_append_line(lines, "  --register-ids               Approve pending ID changes with --operation publish.")
-	_append_line(lines, "  --target <id>                Select a consumer for inspection or build.")
+	_append_line(lines, "  --target <id>                Select one target for direct export, inspection or build.")
 	_append_line(lines, "  --targets <id,id,...>        Publish a complete batch for this target group (default: all).")
 	_append_line(lines, "  --candidate-batch <id>       Preview or publish the exact bytes of a compiled candidate.")
 	_append_line(lines, "  --expected-release-base <sha256|missing> Require the release preview baseline.")
@@ -780,6 +780,10 @@ func _make_command_result(
 		"changed_only": GFVariantData.get_option_bool(options, "changed_only"),
 		"manifest_path": GFVariantData.get_option_string(options, "manifest_path"),
 	}
+	if runner_result.has("publication_status"):
+		message_report["publication_status"] = runner_result.publication_status
+		message_report["published"] = runner_result.get("published")
+		message_report["manifest_path"] = runner_result.get("manifest_path", "")
 	GFDiagnosticMessage.set_field(
 		message_report,
 		"error",
@@ -815,6 +819,22 @@ func _make_summary_text(result: Dictionary) -> String:
 	var runner_result: Dictionary = GFVariantData.get_option_dictionary(result, "runner_result")
 	if GFVariantData.get_option_bool(runner_result, "skipped"):
 		_append_line(lines, "skipped: true")
+	if runner_result.has("publication_status"):
+		_append_line(
+			lines,
+			"publication_status: %s" % runner_result.publication_status
+		)
+		var identity: Dictionary = GFVariantData.get_option_dictionary(runner_result, "manifest")
+		if identity.has("batch_id"):
+			_append_line(
+				lines,
+				"batch: %s" % identity.batch_id
+			)
+		if runner_result.get("commit_exit_code") != null:
+			_append_line(
+				lines,
+				"commit_exit_code: %s" % runner_result.commit_exit_code
+			)
 	var manifest_path: String = GFVariantData.get_option_string(runner_result, "manifest_path")
 	if not manifest_path.is_empty():
 		_append_line(

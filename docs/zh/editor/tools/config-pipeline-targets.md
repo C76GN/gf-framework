@@ -43,7 +43,11 @@ profile.stable_id_bindings = {
 
 作者记录明确提供符号和1至2147483647的整数 ID；GF 不自动分配 ID，也不修改表格。表名形成独立登记命名空间。登记使用完整作者数据，不受当前消费目标隐藏 `symbol` 或其他表的影响；未启用登记的表仍可使用字符串等 ID。
 
-`build`、`inspect`、`diff` 和预览均只读。编译可以保存带待登记项的候选。批次发布遇到新增、退役或恢复的身份，需要 `--operation publish --register-ids` 才会连同产物一起生效。单目标直接导出使用 `--operation register-ids` 将登记簿和输出文件放在同一个文件事务中。
+`build`、`inspect`、`diff` 和预览均只读。编译可以保存带待登记项的候选。批次发布遇到新增、退役或恢复的身份，需要 `--operation publish --register-ids` 才会连同产物一起生效。直接导出使用 `--operation register-ids --target client` 将登记簿和该目标文件放在同一个文件事务中。
+
+登记路径由输出路径策略规范化。首次实际登记或带登记簿的批次发布在原路径旁建立 `<登记文件>.gf-id-owner/owner.json`，固定唯一写入方。直接登记先建立归属时，批次读取该登记簿，新增或退役身份先用直接登记操作确认。批次先建立归属时，直接导出读取该目录的已发布登记历史，身份变更由该目录的 `publish --register-ids` 确认。两种方式都能交付已登记的数据。变更目标数量或顺序会沿用原归属。
+
+归属记录只指定写入位置，生效的 ID 由登记簿或发布目录记录。提交受到中断时归属记录可能已建立。备份或搬迁登记域时一并保留归属记录、权威登记簿及其退役记录；批次登记还要保留发布目录。如需切换写入方，先暂停制作写入，将权威登记簿的完整活动及退役记录复制到新的登记路径，由新的登记方首次确认后再切换各 Profile。
 
 删除产生历史占号记录：原 ID 不能交给其他符号，已登记符号也不能改号。临时停止售卖时，可以保留作者行，用项目自己的可用状态控制业务；确实移除作者行后需要让原身份回归时，必须显式声明恢复。
 
@@ -95,7 +99,7 @@ profile.stable_id_restorations = {
 
 ## 固定一个发布批次
 
-使用两个及以上消费目标，或显式设置 `release_root`，即可通过同一份发布目录选择完整批次或子集。根目录可选 `user://config-releases` 或项目的 `res://.godot/config-releases`。制作端提交需要 Python 3，可用 `GF_PYTHON` 指定解释器。游戏和分发工具通过 `GFConfigRelease` 读取已发布文件。
+调用批次入口即可通过同一份发布目录选择完整批次或子集。未设置 `release_root` 时，框架按 Profile 建立默认发布根。根目录可选 `user://config-releases` 或项目的 `res://.godot/config-releases`。制作端提交需要 Python 3，可用 `GF_PYTHON` 指定解释器。游戏和分发工具通过 `GFConfigRelease` 读取已发布文件。
 
 | 动作 | 产物与对当前版本的影响 |
 | --- | --- |
@@ -104,13 +108,15 @@ profile.stable_id_restorations = {
 | `--operation publish` | 重新编译当前输入，或用 `--candidate-batch <id>` 发布指定候选的原有字节。输入、目标、警告门禁、登记历史、产物摘要及发布基线须通过校验，随后原子切换当前版本。 |
 | `--operation publish --register-ids` | 在同一次显式发布中批准待生效的稳定 ID 登记、退役或恢复。 |
 
-对应脚本入口为 `GFConfigPipeline.compile_release()`、`preview_release()`、`publish_release()`。批次 Profile 的 `export_profile()` 和 CLI `export` 生成候选，`--dry-run` 执行预览。工作台分别提供编译、预览和发布按钮。在同一 Profile 和目标选择上，编译后直接发布会复用该候选。可以保存候选并在之后经过审核再发布。
+对应脚本入口为 `GFConfigPipeline.compile_release()`、`preview_release()`、`publish_release()`。`export_profile()` 和 CLI `export --target client` 始终把所选目标写到声明路径，`export --dry-run` 预检本次文件写入。增删备用目标不会改变交付方式。工作台分别提供直接导出、编译、批次预览和发布按钮。在同一 Profile 和目标选择上，编译后直接发布会复用该候选。可以保存候选并在之后经过审核再发布。
 
 每个目标使用自己的字段授权和输出格式。目标的 `output_format` 留空会继承 Profile 保存设置，`auto` 按目的路径扩展名推断。显式 `json` 可写到 `.txt` 等分发路径，资源写出器可保存 `Rect2` 等 Godot 类型。只有投影到某个 JSON 目标的值超出该写出器的值域时，该目标才会失败。批次清单记录输入摘要、目标产物及各自的 SHA-256。作者表格的历史由项目在 Git 或表格对比工具中维护。
 
 发布差异按目标比较候选数据库、访问器和分发路径。每个目标的基线都是它最近一次成功发布的产物，即使那次只发布了一个子集。报告给出 `baseline_batch` 和比较精度。首次发布显示 `no_baseline`，读取失败或比较预算耗尽显示 `unavailable`，此时 `change_count` 为空。行身份唯一时可列出具体字段变化。合法重复 ID 的表使用表级变化，只有字节差异能确认时报告产物级变化。后台命令保留精确计数、批次身份和发布状态，界面明细最多展示 64 条。
 
-`current.json` 在同一次替换中记录完整批次、各子集、各目标最近发布以及该发布根内的稳定 ID 历史。目标顺序不影响子集身份。发布子集可更新该目标的下次比较基线，读取完整批次的游戏仍能固定此前的整批。任一目标失败、候选过期或并发发布率先完成时，本次操作保持原发布指针。
+`current.json` 在同一次替换中记录完整批次、各子集、各目标最近发布以及该发布根内的稳定 ID 历史。目标顺序不影响子集身份。发布子集可更新该目标的下次比较基线，读取完整批次的游戏仍能固定此前的整批。任一目标未通过门禁或候选过期会在切换前拒绝。
+
+`publication_status` 区分 `committed`、`not_committed` 和 `unknown`。提交子进程失去确认时，框架会核对当前目标组中的批次 ID 和清单 SHA-256。匹配时仍报告已发布；后续批次已经覆盖指针时，结果可能保持未知，此时 `published` 为 `null`。API、CLI 和工作台保留尝试的批次、候选路径、摘要和子进程退出码，供项目协调核实。框架不会自动重试或回滚。
 
 ```gdscript
 var release := GFConfigRelease.pin("user://config-releases/current.json")

@@ -242,6 +242,14 @@ func stable_ids_are_fresh(plan: Dictionary) -> bool:
 	var path: String = GFVariantData.get_option_string(plan, "path")
 	if path.is_empty():
 		return true
+	var catalog: String = GFVariantData.get_option_string(plan, "catalog_path")
+	if not catalog.is_empty():
+		var actual: String = FileAccess.get_sha256(catalog) if FileAccess.file_exists(catalog) else "missing"
+		if not is_same(
+			actual,
+			plan.get("catalog_digest")
+		):
+			return false
 	var expected: String = GFVariantData.get_option_string(plan, "digest")
 	return not FileAccess.file_exists(path) if expected == "missing" else not expected.is_empty() and FileAccess.get_sha256(path) == expected
 

@@ -362,6 +362,8 @@ func run_operation(operation: String, options: Dictionary) -> Dictionary:
 	if runner_result.has("release_action"):
 		_remember_reviewed_batch(_result, runner_result)
 		return _result
+	_preview_release_base = ""
+	_preview_release_path = ""
 	var writing: bool = operation in [
 		"export",
 		"publish",
@@ -434,10 +436,14 @@ func make_arguments(operation: String, options: Dictionary) -> PackedStringArray
 		]
 		and not GFVariantData.get_option_bool(options, "dry_run")
 		and not _preview_input_digest.is_empty()
+		and (
+			operation == "publish"
+			or _preview_release_path.is_empty()
+		)
 	):
 		var previous_run: Dictionary = GFVariantData.get_option_dictionary(_result, "runner_result")
 		if (
-			operation in ["publish", "register-ids"]
+			operation == "publish"
 			and not options.has("candidate_batch")
 			and previous_run.get("release_action") == "compile"
 			and _preview_release_path == _profile_path
@@ -463,7 +469,11 @@ func make_arguments(operation: String, options: Dictionary) -> PackedStringArray
 			):
 				arguments.append_array(["--candidate-batch", GFVariantData.get_option_string(candidate, "batch_id")])
 		arguments.append_array(["--expected-input-digest", _preview_input_digest])
-		if not _preview_release_base.is_empty() and _preview_release_path == _profile_path:
+		if (
+			operation == "publish"
+			and not _preview_release_base.is_empty()
+			and _preview_release_path == _profile_path
+		):
 			arguments.append_array(["--expected-release-base", _preview_release_base])
 	return arguments
 

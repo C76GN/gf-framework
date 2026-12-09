@@ -1,4 +1,5 @@
 """Switch all release selectors, target baselines and ID histories in one atomic replace."""
+import argparse
 import hashlib
 import json
 import os
@@ -39,7 +40,9 @@ def _advance_catalog(catalog, manifest, manifest_hash):
     return json.dumps(catalog, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
 
 
-def publish(root, batch_id, expected, cancel_path="", candidate_digest=""):
+def publish(root, batch_id, expected, cancel_path="", candidate_digest="", registry_path="", registry_digest="", *, outcome=None):
+    if outcome is None:
+        outcome = {}
     if len(batch_id) != 32 or any(c not in "0123456789abcdef" for c in batch_id):
         raise ValueError("invalid batch id")
     root = Path(root).resolve(strict=True)
@@ -84,6 +87,13 @@ def publish(root, batch_id, expected, cancel_path="", candidate_digest=""):
         catalog = json.loads(previous) if previous is not None else {
             "format": "gf.config.catalog.v2", "default_group": "", "groups": {}, "latest": {}, "registries": {}
         }
+        if registry_path:
+            seed = Path(registry_path)
+            if registry_digest == "missing":
+                if seed.exists():
+                    raise ValueError("registry source appeared")
+            else:
+                _verified_file(seed.parent, seed.name, registry_digest)
         pointer = root / (".current-" + batch_id + ".tmp")
         try:
             with pointer.open("xb") as dst:
@@ -95,9 +105,12 @@ def publish(root, batch_id, expected, cancel_path="", candidate_digest=""):
                 if cancel_path and Path(cancel_path).is_file():
                     raise ValueError("cancelled")
                 try:
+                    outcome["status"] = "unknown"
                     os.replace(pointer, current)
+                    outcome["status"] = "committed"
                     break
                 except PermissionError:
+                    outcome["status"] = "not_committed"
                     if os.name != "nt" or time.monotonic() >= deadline:
                         raise
                     time.sleep(0.005)
@@ -107,8 +120,19 @@ def publish(root, batch_id, expected, cancel_path="", candidate_digest=""):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root")
+    parser.add_argument("batch_id")
+    parser.add_argument("expected")
+    parser.add_argument("--cancel-path", default="")
+    parser.add_argument("--manifest-sha256", dest="candidate_digest", default="")
+    parser.add_argument("--registry-path", default="")
+    parser.add_argument("--registry-sha256", dest="registry_digest", default="")
+    args = parser.parse_args()
+    receipt = {"batch_id": args.batch_id, "sha256": args.candidate_digest, "status": "not_committed"}
     try:
-        print(publish(*sys.argv[1:]))
+        publish(**vars(args), outcome=receipt)
     except (OSError, ValueError, KeyError, TypeError) as exc:
-        print(str(exc), file=sys.stderr)
-        sys.exit(1)
+        receipt["error"] = str(exc)
+    print("GF_CONFIG_COMMIT=" + json.dumps(receipt), flush=True)
+    sys.exit(0 if receipt["status"] == "committed" and "error" not in receipt else 1)

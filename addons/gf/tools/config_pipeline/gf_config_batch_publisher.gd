@@ -21,6 +21,11 @@ const _JSON_OPTIONS: Dictionary = {
 ## @api private
 const _DIFF = preload("gf_config_release_diff.gd")
 
+## 直接登记和批次登记使用同一份归属记录。
+## [br]
+## @api private
+const _AUTHORITY = preload("gf_config_registry_authority.gd")
+
 
 # --- 私有变量 ---
 
@@ -44,10 +49,20 @@ var _current: String = ""
 ## @api private
 var _action: StringName = &"compile"
 
-## 仅在操作系统成功切换目录后置为真。
+## 本次发布的可核实状态，与提交进程是否正常退出分别报告。
 ## [br]
 ## @api private
-var _published: bool = false
+var _publication_status: String = "not_committed"
+
+## 交付提交程序后的真实退出码；尚未调用时为空。
+## [br]
+## @api private
+var _commit_exit_code: Variant = null
+
+## 提交程序异常或失去确认时的诊断。
+## [br]
+## @api private
+var _commit_diagnostic: String = ""
 
 ## 记录共同身份、目标及逐项凭据的批次清单。
 ## [br]
@@ -68,6 +83,16 @@ var _report: Dictionary = {}
 ## [br]
 ## @api private
 var _catalog: Dictionary = {}
+
+## 与本次固定目录来自相同字节的摘要。
+## [br]
+## @api private
+var _catalog_digest: String = "missing"
+
+## 规范登记路径及具备写入资格的一方。
+## [br]
+## @api private
+var _authority: Dictionary = {}
 
 ## 已按摘要核验的历史批次，避免同一批次被重复读取。
 ## [br]
@@ -205,6 +230,7 @@ func publish(
 			existing,
 			previous,
 			GFVariantData.get_option_string(inputs, "digest"),
+			GFVariantData.get_option_string(inputs, "registry_digest"),
 			chosen
 		)
 	var batch: String = Crypto.new().generate_random_bytes(16).hex_encode()
@@ -212,7 +238,8 @@ func publish(
 	_manifest = {
 		"format": "gf.config.release.v2",
 		"full_selection": chosen.is_empty() or chosen.size() == profile.consumer_targets.size(),
-		"registry_domain": profile.stable_id_registry_path.simplify_path().sha256_text(),
+		"registry_domain": GFVariantData.get_option_string(_authority, "domain"),
+		"registry_input_sha256": inputs.registry_digest,
 		"batch_id": batch,
 		"input_digest": inputs.digest,
 		"baseline_sha256": previous,
@@ -366,7 +393,7 @@ func inspect_stable_ids(
 	author_ir: GFConfigPipelineIR,
 	stage: GFConfigPipelineCommitStage
 ) -> Dictionary:
-	var state: Dictionary = _open_catalog(profile)
+	var state: Dictionary = _open_catalog(profile, true)
 	if not state.success:
 		return state
 	return _prepare_stable_ids(
@@ -381,7 +408,7 @@ func inspect_stable_ids(
 ## 在一个操作中固定一次发布目录，同时取得各目标和登记簿的历史。
 ## [br]
 ## @api private
-func _open_catalog(profile: GFConfigPipelineProfile) -> Dictionary:
+func _open_catalog(profile: GFConfigPipelineProfile, direct: bool = false) -> Dictionary:
 	var root: String = profile.release_root.trim_suffix("/")
 	if root.is_empty():
 		root = "user://gf-config/releases/" + (profile.resource_path + "|" + String(profile.profile_id)).sha256_text().left(24)
@@ -395,7 +422,23 @@ func _open_catalog(profile: GFConfigPipelineProfile) -> Dictionary:
 		or root == "user:/"
 	):
 		return { "success": false, "error": "invalid_release_root" }
-	_current = root.path_join("current.json")
+	_current = root.simplify_path().path_join("current.json")
+	if not profile.stable_id_registry_path.is_empty():
+		const PathPolicy = preload("gf_config_pipeline_output_path_policy.gd")
+		var resolved: Dictionary = PathPolicy.resolve_output_path(
+			profile.stable_id_registry_path,
+			{},
+			"稳定 ID 登记簿"
+		)
+		if not resolved.success or profile.stable_id_registry_path.get_extension().to_lower() != "json":
+			return { "success": false, "error": "invalid_registry_path" }
+		_authority = _AUTHORITY.inspect(GFVariantData.get_option_string(resolved, "path"))
+		if not _authority.success:
+			return _authority
+		if _authority.claimed and not str(_authority.catalog).is_empty():
+			if not direct and not is_same(_authority.catalog, _current):
+				return { "success": false, "error": "registry_owned_by_release: " + str(_authority.catalog) }
+			_current = _authority.catalog
 	var previous: String = "missing"
 	if FileAccess.file_exists(_current):
 		var opened: Dictionary = _read(_current)
@@ -413,6 +456,13 @@ func _open_catalog(profile: GFConfigPipelineProfile) -> Dictionary:
 		):
 			return { "success": false, "error": "invalid_release_catalog" }
 		previous = opened.content_sha256
+		_catalog_digest = previous
+		if (
+			not _authority.is_empty()
+			and not _authority.claimed
+			and GFVariantData.get_option_dictionary(_catalog, "registries").has(_authority.domain)
+		):
+			_authority.catalog = _current
 	return { "success": true, "digest": previous }
 
 
@@ -425,20 +475,29 @@ func _prepare_stable_ids(
 	stage: GFConfigPipelineCommitStage
 ) -> Dictionary:
 	var registries: Dictionary = GFVariantData.get_option_dictionary(_catalog, "registries")
-	var domain: String = profile.stable_id_registry_path.simplify_path().sha256_text()
+	var domain: String = GFVariantData.get_option_string(_authority, "domain")
 	var pinned: String = ""
-	if not profile.stable_id_registry_path.is_empty() and registries.has(domain):
+	if (
+		not _authority.is_empty()
+		and _authority.catalog == _current
+		and registries.has(domain)
+	):
 		pinned = _registry_path(
 			_current.get_base_dir(),
 			GFVariantData.get_option_dictionary(registries, domain)
 		)
 		if pinned.is_empty():
 			return { "success": false, "error": "invalid_registry_receipt" }
-	return stage.prepare_stable_ids(
+	var plan: Dictionary = stage.prepare_stable_ids(
 		profile,
 		author_ir,
 		pinned
 	)
+	plan["authority"] = _authority
+	if not _authority.is_empty() and is_same(_authority.catalog, _current):
+		plan["catalog_path"] = _current
+		plan["catalog_digest"] = _catalog_digest
+	return plan
 
 
 ## 取得候选目录，预览放入独立临时根。
@@ -459,6 +518,7 @@ func _use_candidate(
 	id: String,
 	previous: String,
 	input_digest: String,
+	registry_digest: String,
 	chosen: PackedStringArray
 ) -> Dictionary:
 	if (
@@ -486,7 +546,14 @@ func _use_candidate(
 		or not _manifest.get("full_selection") is bool
 	):
 		return _failure("invalid_candidate_batch")
-	if _manifest.get("registry_domain") != profile.stable_id_registry_path.simplify_path().sha256_text() or GFVariantData.get_option_dictionary(_manifest, "targets").is_empty():
+	if (
+		not is_same(
+			_manifest.get("registry_input_sha256"),
+			registry_digest
+		)
+		or _manifest.get("registry_domain") != GFVariantData.get_option_string(_authority, "domain")
+		or GFVariantData.get_option_dictionary(_manifest, "targets").is_empty()
+	):
 		return _failure("invalid_candidate_batch")
 	_candidate_digest = read.content_sha256
 	if _manifest.get("input_digest") != input_digest or _manifest.get("baseline_sha256") != previous:
@@ -531,6 +598,15 @@ func _use_candidate(
 ## [br]
 ## @api private
 func _commit(previous: String) -> Dictionary:
+	if not _authority.is_empty():
+		var writer: String = _authority.catalog if _authority.claimed else _current
+		if writer.is_empty() and _manifest.registration_pending:
+			return _failure("registry_owned_by_direct_export: use register-ids with the direct export")
+		if writer.is_empty() and _manifest.has("registry"):
+			return _failure("stale_registry_authority")
+		var claim_error: String = _AUTHORITY.claim(_authority, writer)
+		if not claim_error.is_empty():
+			return _failure(claim_error)
 	var target_count: int = GFVariantData.get_option_dictionary(_manifest, "targets").size()
 	_progress(
 		"publish",
@@ -554,23 +630,91 @@ func _commit(previous: String) -> Dictionary:
 			ProjectSettings.globalize_path(root),
 			batch,
 			previous,
-			cancel_path,
-			_candidate_digest,
+			"--cancel-path=" + cancel_path,
+			"--manifest-sha256=" + _candidate_digest,
+			"--registry-path=" + (ProjectSettings.globalize_path(GFVariantData.get_option_string(_authority, "path")) if not _authority.is_empty() else ""),
+			"--registry-sha256=" + str(_manifest.registry_input_sha256),
 		],
 		output,
 		true
 	)
-	if exit_code != 0:
-		return _failure("release_commit_failed: " + str(output))
-	_published = true
+	return _confirm_commit(exit_code, output)
+
+
+## 将子进程的回执与尝试身份核对；回执丢失时只接受当前目录给出的正向证据。
+## [br]
+## @api private
+func _confirm_commit(exit_code: int, output: Array) -> Dictionary:
+	_commit_exit_code = exit_code
+	var message: String = "\n".join(output)
+	var receipt: Dictionary = {}
+	for line: String in message.split("\n", false):
+		if line.begins_with("GF_CONFIG_COMMIT="):
+			var parsed: Variant = JSON.parse_string(line.trim_prefix("GF_CONFIG_COMMIT="))
+			if parsed is Dictionary:
+				receipt = parsed
+	var matches: bool = is_same(
+		receipt.get("batch_id"),
+		_manifest.batch_id
+	) and is_same(
+		receipt.get("sha256"),
+		_candidate_digest
+	)
+	if exit_code != 0 or not matches:
+		_commit_diagnostic = message.left(4096) if not message.is_empty() else "commit_process_exit_%d" % exit_code
+	if matches and receipt.get("status") == "committed":
+		_publication_status = "committed"
+	elif _current_confirms_candidate():
+		_publication_status = "committed"
+	elif matches and receipt.get("status") == "not_committed":
+		_publication_status = "not_committed"
+		return _failure("release_commit_rejected: " + _commit_diagnostic)
+	else:
+		_publication_status = "unknown"
+		return _failure("release_commit_unconfirmed")
 	return _result(true, "")
+
+
+## 固定一次当前目录，核对本次选择的批次编号和清单摘要。
+## [br]
+## @api private
+func _current_confirms_candidate() -> bool:
+	if not FileAccess.file_exists(_current):
+		return false
+	var read: Dictionary = _read(_current)
+	var catalog: Dictionary = GFVariantData.get_option_dictionary(read, "data")
+	if not read.ok or not is_same(
+		catalog.get("format"),
+		"gf.config.catalog.v2"
+	):
+		return false
+	var names: PackedStringArray = PackedStringArray(GFVariantData.get_option_dictionary(_manifest, "targets").keys())
+	names.sort()
+	var group: String = "\n".join(names).sha256_text()
+	var receipt: Dictionary = GFVariantData.get_option_dictionary(
+		GFVariantData.get_option_dictionary(catalog, "groups"),
+		group
+	)
+	return is_same(
+		receipt.get("batch_id"),
+		_manifest.batch_id
+	) and is_same(
+		receipt.get("sha256"),
+		_candidate_digest
+	)
 
 
 ## 在最后一次复核输入前写完全部候选文件。
 ## [br]
 ## @api private
 func _write_manifest(candidate: GFConfigStableIDRegistry) -> String:
-	if candidate != null:
+	if (
+		candidate != null
+		and (
+			not _authority.claimed
+			or _authority.catalog == _current
+		)
+	):
 		if not _write_json(
 			_stage.path_join("registry.json"),
 			candidate.to_record()
@@ -782,19 +926,30 @@ func _remove_candidate(directory: String) -> void:
 ## [br]
 ## @api private
 func _result(success: bool, error: Variant) -> Dictionary:
+	var published: Variant = null
+	if _publication_status != "unknown":
+		published = _publication_status == "committed"
 	return {
 		"success": success,
 		"error": error,
 		"profile_id": _id,
 		"report": _report,
-		"manifest": _manifest if success else {},
+		"manifest": _manifest if success or _commit_exit_code != null else {},
 		"manifest_path": _current,
 		"output_path": _current,
 		"release_diff": _diff,
 		"strict_blocked": error == "strict_warning",
 		"release_action": _action,
-		"published": _published,
-		"candidate_path": _stage if success and _action != &"preview" else "",
+		"publication_status": _publication_status,
+		"published": published,
+		"commit_exit_code": _commit_exit_code,
+		"commit_diagnostic": _commit_diagnostic,
+		"candidate_sha256": _candidate_digest,
+		"candidate_path": _stage if (
+			success
+			and _action != &"preview"
+		)
+		or _commit_exit_code != null else "",
 		"save_result": { "written": success and _action != &"preview" },
 	}
 

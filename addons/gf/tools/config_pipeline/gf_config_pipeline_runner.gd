@@ -249,7 +249,7 @@ func inspect_profile_path(profile_path: String, options: Dictionary = {}) -> Dic
 ## [br]
 ## @return: 执行结果及所选操作的凭据。
 ## [br]
-## @schema return: Dictionary，包含 success、operation、profile_path、profile_id、output_path、database、report、table_results、load_result、build_result、save_result、access_result、export_result、manifest_path、manifest、manifest_result、freshness_report、skipped、changed_only、error_code 和 error。批次操作另返回 release_action、published、candidate_path、release_diff 及失败目标 failed_target。
+## @schema return: Dictionary，包含 success、operation、profile_path、profile_id、output_path、database、report、table_results、load_result、build_result、save_result、access_result、export_result、manifest_path、manifest、manifest_result、freshness_report、skipped、changed_only、error_code 和 error。批次操作另返回 release_action、publication_status、published（未知为 null）、commit_exit_code、commit_diagnostic、candidate_sha256、candidate_path、release_diff 及失败目标 failed_target。
 func export_profile_path(profile_path: String, options: Dictionary = {}) -> Dictionary:
 	var load_result: Dictionary = load_profile(profile_path, options)
 	if not GFVariantData.get_option_bool(load_result, "success"):
@@ -261,28 +261,17 @@ func export_profile_path(profile_path: String, options: Dictionary = {}) -> Dict
 
 	var profile: GFConfigPipelineProfile = _get_profile_from_load_result(load_result)
 	var action: StringName = GFVariantData.get_option_string_name(options, "release_action")
-	if (
-		action in [
-			&"compile",
-			&"preview",
-			&"publish",
-		]
-		or not profile.release_root.is_empty()
-		or profile.consumer_targets.size() > 1
-	):
+	if action in [
+		&"compile",
+		&"preview",
+		&"publish",
+	]:
 		var release_pipeline: GFConfigPipeline = GFConfigPipeline.new()
 		var release: Dictionary
 		if action == &"preview" or GFVariantData.get_option_bool(options, "dry_run"):
 			release = release_pipeline.preview_release(profile, options)
 		elif action == &"publish":
 			release = release_pipeline.publish_release(profile, options)
-		elif action == &"register-ids":
-			release = {
-				"success": false,
-				"published": false,
-				"release_action": action,
-				"error": GFDiagnosticMessage.create("config_pipeline.batch_id_approval_requires_publish", "登记批次 ID 请使用 --operation publish --register-ids。"),
-			}
 		else:
 			release = release_pipeline.compile_release(profile, options)
 		var run: Dictionary = _make_export_run_result(
@@ -293,6 +282,10 @@ func export_profile_path(profile_path: String, options: Dictionary = {}) -> Dict
 		for key: String in [
 			"release_action",
 			"published",
+			"publication_status",
+			"commit_exit_code",
+			"commit_diagnostic",
+			"candidate_sha256",
 			"manifest_path",
 			"candidate_path",
 			"release_diff",
@@ -304,7 +297,12 @@ func export_profile_path(profile_path: String, options: Dictionary = {}) -> Dict
 		return run
 	var manifest_helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
 	var consumer: Dictionary = profile.resolve_consumer(options)
-	if not GFVariantData.get_option_bool(consumer, "success"):
+	if (
+		not GFVariantData.get_option_bool(consumer, "success")
+		or options.has("targets")
+		or options.has("candidate_batch")
+		or options.has("expected_release_base")
+	):
 		var invalid_consumer: Dictionary = GFConfigPipeline.new().export_profile(profile, options)
 		return _make_export_run_result(
 			profile_path,
@@ -382,6 +380,17 @@ func export_profile_path(profile_path: String, options: Dictionary = {}) -> Dict
 				-1
 			) == 0
 		):
+			if not profile.stable_id_registry_path.is_empty():
+				var checked: Dictionary = GFConfigPipeline.new().build_profile(profile, consumer_options)
+				if not checked.success or not GFVariantData.get_option_array(
+					GFVariantData.get_option_dictionary(checked, "stable_id_plan"),
+					"changes"
+				).is_empty():
+					return _make_export_run_result(
+						profile_path,
+						load_result,
+						GFConfigPipeline.new().export_profile(profile, consumer_options)
+					)
 			return _make_skipped_export_run_result(
 				profile_path,
 				load_result,

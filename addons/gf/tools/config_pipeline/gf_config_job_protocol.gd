@@ -8,7 +8,7 @@ extends RefCounted
 ## 进程间终态协议的格式身份。
 ## [br]
 ## @api private
-const _FORMAT: String = "gf.config.job.v1"
+const _FORMAT: String = "gf.config.job.v2"
 
 
 # --- 框架内部方法 ---
@@ -70,7 +70,11 @@ static func make_command_report(result: Dictionary) -> Dictionary:
 	var issues: Array = GFVariantData.get_option_array(report, "issues")
 	var brief: Dictionary = {
 		"success": GFVariantData.get_option_bool(result, "success"),
-		"published": GFVariantData.get_option_bool(run, "published"),
+		"published": run.get("published", false),
+		"publication_status": run.get("publication_status", "not_committed"),
+		"commit_exit_code": run.get("commit_exit_code"),
+		"commit_diagnostic": run.get("commit_diagnostic", ""),
+		"candidate_sha256": run.get("candidate_sha256", ""),
 		"operation": str(
 			run.get(
 				"release_action",
@@ -106,6 +110,7 @@ static func make_command_report(result: Dictionary) -> Dictionary:
 		"pretty_output": GFVariantData.get_option_bool(result, "pretty_output"),
 		"success": brief.success,
 		"published": brief.published,
+		"publication_status": brief.publication_status,
 		"exit_code": GFVariantData.get_option_int(
 			result,
 			"exit_code",
@@ -143,7 +148,8 @@ static func is_valid(value: Dictionary, job_id: String) -> bool:
 		return false
 	if (
 		not value.get("success") is bool
-		or not value.get("published") is bool
+		or not value.has("published")
+		or not value.get("publication_status") is String
 		or not value.get("exit_code") is int
 		or not value.get("error") is String
 		or not value.get("operation") is String
@@ -156,6 +162,11 @@ static func is_valid(value: Dictionary, job_id: String) -> bool:
 			run.get("success"),
 			value.success
 		)
+		or not run.has("published")
+		or not is_same(
+			run.get("publication_status"),
+			value.publication_status
+		)
 		or not is_same(
 			run.get("published"),
 			value.published
@@ -166,14 +177,34 @@ static func is_valid(value: Dictionary, job_id: String) -> bool:
 		)
 	):
 		return false
-	if (
-		value.published
-		and (
-			not value.success
-			or value.operation != "publish"
-		)
-	):
-		return false
+	match value.publication_status:
+		"unknown":
+			var attempt: Dictionary = GFVariantData.get_option_dictionary(run, "manifest")
+			var batch: String = GFVariantData.get_option_string(attempt, "batch_id")
+			var sha: String = GFVariantData.get_option_string(run, "candidate_sha256")
+			return (
+				value.operation == "publish"
+				and not value.success
+				and value.published == null
+				and run.get("commit_exit_code") is int
+				and not GFVariantData.get_option_string(run, "candidate_path").is_empty()
+				and batch.length() == 32
+				and batch.is_valid_hex_number()
+				and sha.length() == 64
+				and sha.is_valid_hex_number()
+			)
+		"committed":
+			if (
+				not is_same(value.published, true)
+				or not value.success
+				or value.operation != "publish"
+			):
+				return false
+		"not_committed":
+			if not is_same(value.published, false):
+				return false
+		_:
+			return false
 	if value.success:
 		if value.operation not in [
 			"compile",
