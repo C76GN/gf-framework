@@ -26,85 +26,265 @@ enum EscapePolicy {
 
 # --- 公共方法 ---
 
-## 返回原文中下一个需要处理的半开区间。未匹配的分隔符和普通反斜杠保留原文。
+## 在原模板上识别文字、变量及标记。标记中的变量保留为独立子片段。
 ## [br]
 ## @api public
 ## [br]
 ## @since unreleased
 ## [br]
-## @param text: 原始文本。
+## @param text: 原模板。
 ## [br]
-## @param prefix: 起始分隔符。
+## @param options: 分隔符和转义策略。
 ## [br]
-## @param suffix: 结束分隔符。
+## @schema options: variable_prefix、variable_suffix、token_prefix、token_suffix 和 escape_policy。空分隔符关闭对应语法。
 ## [br]
-## @param offset: 开始扫描的字符偏移。
+## @return: 按原文顺序排列的片段。
 ## [br]
-## @param escape_policy: 解析模板时使用的转义策略。
-## [br]
-## @return: x、y 为原文起点和结束后位置。z 为 0 时解析占位符，1 时去掉区间开头一个反斜杠并保留其余字面文本。结束时 x 为 -1。
-static func next_segment(
-	text: String,
-	prefix: String,
-	suffix: String,
-	offset: int,
-	escape_policy: EscapePolicy = EscapePolicy.NONE
-) -> Vector3i:
-	if (
-		offset < 0
-		or prefix.is_empty()
-		or suffix.is_empty()
-	):
-		return Vector3i(
-			-1,
-			0,
-			0
-		)
-	var cursor: int = offset
-	while cursor < text.length():
-		var start: int = cursor
-		var escaped: bool = false
-		if escape_policy == EscapePolicy.BACKSLASH and text.unicode_at(cursor) == 92:
-			if text.substr(
-				cursor + 1,
-				prefix.length()
-			) == prefix:
-				escaped = true
-				start += 1
-			elif cursor + 1 < text.length() and text.unicode_at(cursor + 1) == 92:
-				return Vector3i(
-					cursor,
-					cursor + 2,
-					1
-				)
-		if text.substr(
-			start,
-			prefix.length()
-		) == prefix:
-			var end: int = text.find(
-				suffix,
-				start + prefix.length()
-			)
-			if end >= 0:
-				return Vector3i(
-					cursor,
-					end + suffix.length(),
-					int(escaped)
-				)
-			# 后面已无结束符，剩余文本中只有成对反斜杠还需处理。
-			var pair: int = text.find("\\\\", cursor) if escape_policy == EscapePolicy.BACKSLASH else -1
-			return Vector3i(
-				pair,
-				pair + 2,
-				1
-			) if pair >= 0 else Vector3i(
-				-1,
-				0,
-				0
-			)
-		cursor += 1
-	return Vector3i(
-		-1,
-		0,
-		0
+## @schema return: 每项含 kind（text、variable 或 token）、text 和 offset。转义文字另含 literal，标记另含 parts。
+static func parse(text: String, options: Dictionary = {}) -> Array[Dictionary]:
+	var vp: String = GFVariantData.get_option_string(
+		options,
+		"variable_prefix",
+		"{{"
 	)
+	var vs: String = GFVariantData.get_option_string(
+		options,
+		"variable_suffix",
+		"}}"
+	)
+	var tp: String = GFVariantData.get_option_string(
+		options,
+		"token_prefix",
+		":"
+	)
+	var ts: String = GFVariantData.get_option_string(
+		options,
+		"token_suffix",
+		":"
+	)
+	var escapes: bool = GFVariantData.get_option_int(options, "escape_policy") == EscapePolicy.BACKSLASH
+	var last_variable_end: int = text.rfind(vs) if not vs.is_empty() else -1
+	var last_token_end: int = text.rfind(ts) if not ts.is_empty() else -1
+	var rejected: Dictionary = {}
+	var result: Array[Dictionary] = []
+	var cursor: int = 0
+	var start: int = 0
+	while cursor < text.length():
+		var at: int = cursor
+		var escaped: bool = escapes and text.unicode_at(cursor) == 92
+		if escaped:
+			at += 1
+		var node: Dictionary = {}
+		var end: int = -1
+		for attempt: int in (2 if escaped else 1):
+			if (
+				at + vp.length() <= last_variable_end
+				and not vp.is_empty()
+				and text.substr(
+					at,
+					vp.length()
+				) == vp
+			):
+				end = text.find(
+					vs,
+					at + vp.length()
+				)
+				node = {
+					"kind": "variable",
+					"text": text.substr(
+						at + vp.length(),
+						end - at - vp.length()
+					),
+					"offset": at,
+				}
+				end += vs.length()
+			elif (
+				at + tp.length() <= last_token_end
+				and not tp.is_empty()
+				and text.substr(
+					at,
+					tp.length()
+				) == tp
+			):
+				node = _token(
+					text,
+					at,
+					tp,
+					ts,
+					vp,
+					vs,
+					last_variable_end,
+					rejected
+				)
+				end = GFVariantData.get_option_int(
+					node,
+					"end",
+					-1
+				)
+			if end >= 0:
+				if escaped:
+					node = {
+						"kind": "text",
+						"text": text.substr(
+							at,
+							end - at
+						),
+						"literal": true,
+						"offset": cursor,
+					}
+				break
+			if (
+				escaped
+				and at < text.length()
+				and text.unicode_at(at) == 92
+			):
+				end = at + 1
+				node = {
+					"kind": "text",
+					"text": "\\",
+					"literal": true,
+					"offset": cursor,
+				}
+				break
+			escaped = false
+			at = cursor
+		if end < 0:
+			cursor += 1
+			continue
+		if start < cursor:
+			result.append(
+				{
+					"kind": "text",
+					"text": text.substr(
+						start,
+						cursor - start
+					),
+					"offset": start,
+				}
+			)
+		result.append(node)
+		cursor = end
+		start = end
+	if start < text.length():
+		result.append(
+			{
+				"kind": "text",
+				"text": text.substr(start),
+				"offset": start,
+			}
+		)
+	return result
+
+
+# --- 私有/辅助方法 ---
+
+## 只在原文中识别标记名的常量字符与变量槽，变量值不会参与寻找结束符。
+## [br]
+## @api private
+static func _token(
+	text: String,
+	start: int,
+	tp: String,
+	ts: String,
+	vp: String,
+	vs: String,
+	last_variable_end: int,
+	rejected: Dictionary
+) -> Dictionary:
+	var cursor: int = start + tp.length()
+	var literal: int = cursor
+	var parts: Array[Dictionary] = []
+	var visited: PackedInt32Array = []
+	while cursor < text.length():
+		if text.substr(
+			cursor,
+			ts.length()
+		) == ts:
+			if cursor == start + tp.length():
+				return {}
+			if cursor > literal:
+				parts.append(
+					{
+						"kind": "text",
+						"text": text.substr(
+							literal,
+							cursor - literal
+						),
+						"offset": literal,
+					}
+				)
+			var end: int = cursor + ts.length()
+			return {
+				"kind": "token",
+				"text": text.substr(
+					start,
+					end - start
+				),
+				"parts": parts,
+				"offset": start,
+				"end": end,
+			}
+		if rejected.has(cursor):
+			break
+		var _tracked: bool = visited.append(cursor)
+		if (
+			not vp.is_empty()
+			and cursor + vp.length() <= last_variable_end
+			and text.substr(
+				cursor,
+				vp.length()
+			) == vp
+		):
+			if cursor > literal:
+				parts.append(
+					{
+						"kind": "text",
+						"text": text.substr(
+							literal,
+							cursor - literal
+						),
+						"offset": literal,
+					}
+				)
+			var close: int = text.find(
+				vs,
+				cursor + vp.length()
+			)
+			parts.append(
+				{
+					"kind": "variable",
+					"text": text.substr(
+						cursor + vp.length(),
+						close - cursor - vp.length()
+					),
+					"offset": cursor,
+				}
+			)
+			cursor = close + vs.length()
+			literal = cursor
+			continue
+		var ch: int = text.unicode_at(cursor)
+		if not (
+			(
+				ch >= 65
+				and ch <= 90
+			)
+			or (
+				ch >= 97
+				and ch <= 122
+			)
+			or (
+				ch >= 48
+				and ch <= 57
+			)
+			or ch in [
+				45,
+				46,
+				95,
+			]
+		):
+			break
+		cursor += 1
+	for position: int in visited:
+		rejected[position] = true
+	return {}

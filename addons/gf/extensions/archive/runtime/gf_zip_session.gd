@@ -96,7 +96,7 @@ func get_files() -> PackedStringArray:
 ## [br]
 ## @param path: 预检通过的归档内路径。
 ## [br]
-## @param max_bytes: 本次最大实际字节数，-1 使用会话限额。
+## @param max_bytes: 本次最大实际字节数。-1 使用会话限额，0 不启动读取，更小的负数无效。预算拒绝后可重试。
 ## [br]
 ## @return: 读取结果。
 ## [br]

@@ -7,7 +7,7 @@
 | 模块 | 类 | 成员 | 页面内索引 |
 |---|---:|---:|---|
 | Kernel | 82 | 1173 | [Kernel](#module-kernel) |
-| Standard | 525 | 7978 | [Standard](#module-standard) |
+| Standard | 526 | 7984 | [Standard](#module-standard) |
 | Action Queue | 33 | 338 | [Action Queue](#module-extensions-action_queue) |
 | Extensions / Archive | 1 | 5 | [Extensions / Archive](#module-extensions-archive) |
 | Asset Metadata | 4 | 33 | [Asset Metadata](#module-extensions-asset_metadata) |
@@ -425,7 +425,7 @@
 | [`GFInputSwizzleModifier`](GFInputSwizzleModifier.md#gfinputswizzlemodifier) | 资源定义 (`resource_definition`) | `GFInputModifier` | 4 | `addons/gf/standard/input/modifiers/gf_input_swizzle_modifier.gd` |
 | [`GFInputTapTrigger`](GFInputTapTrigger.md#gfinputtaptrigger) | 资源定义 (`resource_definition`) | `GFInputTrigger` | 4 | `addons/gf/standard/input/triggers/gf_input_tap_trigger.gd` |
 | [`GFInputVirtualCursorModifier`](GFInputVirtualCursorModifier.md#gfinputvirtualcursormodifier) | 资源定义 (`resource_definition`) | `GFInputModifier` | 23 | `addons/gf/standard/input/modifiers/gf_input_virtual_cursor_modifier.gd` |
-| [`GFMessageParametersValidationRule`](GFMessageParametersValidationRule.md#gfmessageparametersvalidationrule) | 资源定义 (`resource_definition`) | `GFConfigValidationRule` | 9 | `addons/gf/standard/utilities/config/validation/gf_message_parameters_validation_rule.gd` |
+| [`GFMessageParametersValidationRule`](GFMessageParametersValidationRule.md#gfmessageparametersvalidationrule) | 资源定义 (`resource_definition`) | `GFConfigValidationRule` | 11 | `addons/gf/standard/utilities/config/validation/gf_message_parameters_validation_rule.gd` |
 | [`GFModalAction`](GFModalAction.md#gfmodalaction) | 资源定义 (`resource_definition`) | `Resource` | 9 | `addons/gf/standard/utilities/ui/gf_modal_action.gd` |
 | [`GFModalConfig`](GFModalConfig.md#gfmodalconfig) | 资源定义 (`resource_definition`) | `Resource` | 11 | `addons/gf/standard/utilities/ui/gf_modal_config.gd` |
 | [`GFNodeStateActiveCondition`](GFNodeStateActiveCondition.md#gfnodestateactivecondition) | 资源定义 (`resource_definition`) | `GFNodeStateCondition` | 5 | `addons/gf/standard/state_machine/node/gf_node_state_active_condition.gd` |
@@ -593,6 +593,7 @@
 | [`GFResourceIdentity`](GFResourceIdentity.md#gfresourceidentity) | 值对象 (`value_object`) | `RefCounted` | 20 | `addons/gf/standard/utilities/assets/gf_resource_identity.gd` |
 | [`GFResourceLoadState`](GFResourceLoadState.md#gfresourceloadstate) | 值对象 (`value_object`) | `RefCounted` | 34 | `addons/gf/standard/utilities/assets/gf_resource_load_state.gd` |
 | [`GFResultDictionary`](GFResultDictionary.md#gfresultdictionary) | 值对象 (`value_object`) | `RefCounted` | 21 | `addons/gf/standard/foundation/validation/gf_result_dictionary.gd` |
+| [`GFRichTextValue`](GFRichTextValue.md#gfrichtextvalue) | 值对象 (`value_object`) | `RefCounted` | 4 | `addons/gf/standard/utilities/ui/gf_rich_text_value.gd` |
 | [`GFSceneOperationResult`](GFSceneOperationResult.md#gfsceneoperationresult) | 值对象 (`value_object`) | `RefCounted` | 29 | `addons/gf/standard/utilities/scene/gf_scene_operation_result.gd` |
 | [`GFSequenceContext`](GFSequenceContext.md#gfsequencecontext) | 值对象 (`value_object`) | `RefCounted` | 6 | `addons/gf/standard/sequence/gf_sequence_context.gd` |
 | [`GFSettingsLoadResult`](GFSettingsLoadResult.md#gfsettingsloadresult) | 值对象 (`value_object`) | `RefCounted` | 19 | `addons/gf/standard/utilities/settings/gf_settings_load_result.gd` |

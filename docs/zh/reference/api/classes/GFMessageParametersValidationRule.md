@@ -20,6 +20,8 @@
 | 属性 | [`contracts`](#member-gfmessageparametersvalidationrule-properties-contracts) | `var contracts: Dictionary = {}` |
 | 属性 | [`variable_prefix`](#member-gfmessageparametersvalidationrule-properties-variable_prefix) | `var variable_prefix: String = "{{"` |
 | 属性 | [`variable_suffix`](#member-gfmessageparametersvalidationrule-properties-variable_suffix) | `var variable_suffix: String = "}}"` |
+| 属性 | [`token_prefix`](#member-gfmessageparametersvalidationrule-properties-token_prefix) | `var token_prefix: String = ":"` |
+| 属性 | [`token_suffix`](#member-gfmessageparametersvalidationrule-properties-token_suffix) | `var token_suffix: String = ":"` |
 | 属性 | [`escape_policy`](#member-gfmessageparametersvalidationrule-properties-escape_policy) | `var escape_policy: GFTextPlaceholders.EscapePolicy = GFTextPlaceholders.EscapePolicy.NONE` |
 | 方法 | [`describe`](#member-gfmessageparametersvalidationrule-methods-describe) | `func describe() -> Dictionary:` |
 | 方法 | [`_get_default_rule_id`](#member-gfmessageparametersvalidationrule-methods-_get_default_rule_id) | `func _get_default_rule_id() -> StringName:` |
@@ -101,6 +103,34 @@ var variable_suffix: String = "}}"
 
 与显示端一致的结束分隔符。
 
+<a id="member-gfmessageparametersvalidationrule-properties-token_prefix"></a>
+
+### `token_prefix`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+@export
+var token_prefix: String = ":"
+```
+
+与显示端一致的标记起始分隔符。
+
+<a id="member-gfmessageparametersvalidationrule-properties-token_suffix"></a>
+
+### `token_suffix`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+@export
+var token_suffix: String = ":"
+```
+
+与显示端一致的标记结束分隔符。
+
 <a id="member-gfmessageparametersvalidationrule-properties-escape_policy"></a>
 
 ### `escape_policy`
@@ -134,7 +164,7 @@ func describe() -> Dictionary:
 
 结构：
 
-- `return`: 基础规则字段以及 key_field、locales、contracts、variable_prefix、variable_suffix、escape_policy。
+- `return`: 基础规则字段以及 key_field、locales、contracts、variable_prefix、variable_suffix、token_prefix、token_suffix 和 escape_policy。
 
 <a id="member-gfmessageparametersvalidationrule-methods-_get_default_rule_id"></a>
 

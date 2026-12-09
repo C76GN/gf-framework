@@ -506,7 +506,7 @@ static func get_files(session: Dictionary) -> PackedStringArray:
 ## [br]
 ## @param entry_path: 中央目录中的精确 entry 路径。
 ## [br]
-## @param max_actual_bytes: 调用方附加的单项实际字节上限；小于 1 时使用 session 上限。
+## @param max_actual_bytes: 调用方附加的单项实际字节上限；-1 使用 session 上限，0 不启动读取，也不会消费条目。
 ## [br]
 ## @return 读取结果；ok 为 true 时 bytes 可用。
 ## [br]
@@ -565,6 +565,20 @@ static func read_entry(
 	var consumed_actual_bytes: int = _option_int(state, "consumed_actual_bytes")
 	var session_actual_limit: int = _limit(limits, "max_total_uncompressed_bytes")
 	var remaining_session_bytes: int = session_actual_limit - consumed_actual_bytes
+	if max_actual_bytes < -1:
+		return _make_read_failure(
+			entry_path,
+			"Invalid per-read ZIP budget.",
+			ERR_INVALID_PARAMETER,
+			declared_size
+		)
+	if max_actual_bytes == 0:
+		return _make_read_failure(
+			entry_path,
+			"ZIP caller read budget is exhausted.",
+			ERR_OUT_OF_MEMORY,
+			declared_size
+		)
 	if max_actual_bytes > 0:
 		effective_limit = mini(effective_limit, max_actual_bytes)
 	effective_limit = mini(effective_limit, remaining_session_bytes)

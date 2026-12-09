@@ -14,12 +14,12 @@ extends RefCounted
 
 # --- 枚举 ---
 
-## 区分模板原文、替换值与显式转义文本的渲染规则。
+## 区分作者原文、显式构造的完整 BBCode 与字面数据。
 ## [br]
 ## @api private
 enum _FragmentOrigin {
 	SOURCE,
-	VALUE,
+	RICH,
 	LITERAL,
 }
 
@@ -66,36 +66,12 @@ const _STRIP_RIGHT_BRACKET_PLACEHOLDER: String = "__GF_ESCAPED_RIGHT_BRACKET__"
 ## [br]
 ## @return BBCode 文本。
 ## [br]
-## @schema options: Dictionary，支持 markup、variables、variable_resolver、variable_prefix、variable_suffix、escape_variable_values、missing_variable_text、token_resolver、token_prefix、token_suffix、escape_token_values 和 escape_policy。
+## @schema options: Dictionary，支持 markup、variables、variable_resolver、variable_prefix、variable_suffix、missing_variable_text、token_resolver、token_prefix、token_suffix 和 escape_policy。
 static func to_bbcode(text: String, options: Dictionary = {}) -> String:
-	var markup: StringName = _get_option_string_name(
+	return _format(
+		text,
 		options,
-		"markup",
-		MARKUP_BBCODE
-	)
-	var variables: Dictionary = GFVariantData.get_option_dictionary(options, "variables")
-	var variable_resolver: Callable = _get_callable_option(options, "variable_resolver")
-	var token_resolver: Callable = _get_callable_option(options, "token_resolver")
-	var resolve_values: bool = not variables.is_empty() or variable_resolver.is_valid()
-	var pieces: Array[_Fragment] = [_Fragment.new(text)]
-	if resolve_values or GFVariantData.get_option_int(options, "escape_policy") == GFTextPlaceholders.EscapePolicy.BACKSLASH:
-		pieces = _variables(
-			pieces,
-			variables,
-			variable_resolver,
-			options,
-			resolve_values
-		)
-	if token_resolver.is_valid():
-		pieces = _tokens(
-			pieces,
-			token_resolver,
-			options
-		)
-	return _render_fragments(
-		pieces,
-		markup,
-		text
+		false
 	)
 
 
@@ -143,27 +119,32 @@ static func markdown_to_bbcode(text: String) -> String:
 ## [br]
 ## @param resolver: 可选变量解析回调，签名为 func(name: String) -> Variant。
 ## [br]
-## @param options: 可选设置，支持 variable_prefix、variable_suffix、escape_variable_values、missing_variable_text 和 escape_policy。
+## @param options: 可选设置，支持 variable_prefix、variable_suffix、missing_variable_text 和 escape_policy。
 ## [br]
 ## @return 替换后的文本。
 ## [br]
-## @schema variables: Dictionary，key 为变量名 String，value 为会转成文本的任意值。
+## @schema variables: Dictionary，key 为变量名 String，普通 value 按文字显示，GFRichTextValue 可显式插入标记或图像。
 ## [br]
-## @schema options: Dictionary，支持 variable_prefix、variable_suffix、escape_variable_values、missing_variable_text 和 escape_policy。
+## @schema options: Dictionary，支持 variable_prefix、variable_suffix、missing_variable_text 和 escape_policy。
 static func replace_variables(
 	text: String,
 	variables: Dictionary = {},
 	resolver: Callable = Callable(),
 	options: Dictionary = {}
 ) -> String:
-	return _join_fragments(
-		_variables(
-			[_Fragment.new(text)],
-			variables,
-			resolver,
-			options,
-			true
-		)
+	var settings: Dictionary = options.duplicate()
+	settings.merge(
+		{
+			"variables": variables,
+			"variable_resolver": resolver,
+			"token_prefix": "",
+		},
+		true
+	)
+	return _format(
+		text,
+		settings,
+		true
 	)
 
 
@@ -175,25 +156,28 @@ static func replace_variables(
 ## [br]
 ## @param text: 输入文本。
 ## [br]
-## @param resolver: token 解析回调，签名为 func(token: String) -> String。
+## @param resolver: token 解析回调，签名为 func(token: String) -> Variant。返回普通文字或 GFRichTextValue。
 ## [br]
-## @param options: 可选设置，支持 token_prefix、token_suffix、escape_token_values 和 escape_policy。
+## @param options: 可选设置，支持 token_prefix、token_suffix 和 escape_policy。
 ## [br]
 ## @return 替换后的文本。
 ## [br]
-## @schema options: Dictionary，支持 token_prefix、token_suffix、escape_token_values 和 escape_policy。
+## @schema options: Dictionary，支持 token_prefix、token_suffix 和 escape_policy。
 static func replace_tokens(
 	text: String,
 	resolver: Callable,
 	options: Dictionary = {}
 ) -> String:
-	return _join_fragments(
-		_tokens(
-			[_Fragment.new(text)],
-			resolver,
-			options
-		)
-	) if resolver.is_valid() else text
+	var settings: Dictionary = options.duplicate()
+	settings.merge(
+		{ "token_resolver": resolver, "variable_prefix": "" },
+		true
+	)
+	return _format(
+		text,
+		settings,
+		false
+	)
 
 
 ## 转义 BBCode 控制字符。
@@ -274,22 +258,6 @@ static func _get_option_text(
 	)
 
 
-## 从 options 读取布尔选项，并在缺键时返回 fallback。
-## [br]
-## @api private
-static func _get_option_bool(
-	options: Dictionary,
-	key: String,
-	fallback: bool
-) -> bool:
-	if not options.has(key):
-		return fallback
-	return GFVariantData.to_bool(
-		options[key],
-		fallback
-	)
-
-
 ## 从 options 读取 StringName 选项，并在缺键时返回 fallback。
 ## [br]
 ## @api private
@@ -340,240 +308,227 @@ static func _replace_regex_matches(
 	return result
 
 
-## 解析变量后保留片段来源，稍后的 token 和标记处理可区分作者文本与解析结果。
+## 先冻结作者模板结构，再分别投影普通值和显式富文本值。
 ## [br]
 ## @api private
-static func _variables(
-	pieces: Array[_Fragment],
+static func _format(
+	text: String,
+	options: Dictionary,
+	force_variables: bool
+) -> String:
+	var nodes: Array[Dictionary] = GFTextPlaceholders.parse(text, options)
+	var variables: Dictionary = GFVariantData.get_option_dictionary(options, "variables")
+	var variable: Callable = _get_callable_option(options, "variable_resolver")
+	var token: Callable = _get_callable_option(options, "token_resolver")
+	var pieces: Array[_Fragment] = []
+	for node: Dictionary in nodes:
+		var content: String = node.text
+		if node.kind == "text":
+			pieces.append(
+				_Fragment.new(
+					content,
+					_FragmentOrigin.LITERAL if node.get("literal", false) else _FragmentOrigin.SOURCE
+				)
+			)
+		elif node.kind == "variable":
+			var value: Variant = _variable(
+				content,
+				variables,
+				variable,
+				options,
+				force_variables
+			)
+			pieces.append(
+				_value_piece(
+					value,
+					token,
+					options
+				)
+			)
+		else:
+			var names: Array[String] = []
+			var dynamic: bool = false
+			for part: Dictionary in GFVariantData.get_option_array(node, "parts"):
+				var name: String = part.text
+				if part.kind == "variable":
+					dynamic = true
+					names.append(
+						str(
+							_variable(
+								name,
+								variables,
+								variable,
+								options,
+								force_variables
+							)
+						)
+					)
+				else:
+					names.append(name)
+			var key: String = "".join(names)
+			var replacement: Variant = token.call(key) if token.is_valid() else null
+			if replacement != null:
+				pieces.append(
+					_value_piece(
+						replacement,
+						Callable(),
+						options
+					)
+				)
+			elif dynamic:
+				pieces.append(
+					_Fragment.new(
+						_token_spelling(key, options),
+						_FragmentOrigin.LITERAL
+					)
+				)
+			else:
+				pieces.append(_Fragment.new(content))
+	return _render_fragments(
+		_merge_source(pieces),
+		_get_option_string_name(
+			options,
+			"markup",
+			MARKUP_BBCODE
+		),
+		text
+	)
+
+
+## 读取变量数据。没有启用填值时保留变量原来的显示形式。
+## [br]
+## @api private
+static func _variable(
+	key: String,
 	variables: Dictionary,
 	resolver: Callable,
 	options: Dictionary,
-	resolve_values: bool
-) -> Array[_Fragment]:
-	var resolve: Callable = Callable()
-	if resolve_values:
-		var escape_values: bool = _get_option_bool(
-			options,
-			"escape_variable_values",
-			true
-		)
-		var missing: String = _get_option_text(
+	force: bool
+) -> Variant:
+	if resolver.is_valid():
+		var value: Variant = resolver.call(key)
+		if value != null:
+			return value
+	if variables.has(key):
+		return variables[key]
+	if (
+		force
+		or resolver.is_valid()
+		or not variables.is_empty()
+	):
+		return _get_option_text(
 			options,
 			"missing_variable_text",
 			""
 		)
-		resolve = func(key: String) -> String:
-			var value: Variant = resolver.call(key) if resolver.is_valid() else null
-			if value == null:
-				if not variables.has(key):
-					return missing
-				value = variables[key]
-			return escape_bbcode(str(value)) if escape_values else str(value)
-	return _substitute(
-		pieces,
-		_get_option_text(
-			options,
-			"variable_prefix",
-			"{{"
-		),
-		_get_option_text(
-			options,
-			"variable_suffix",
-			"}}"
-		),
+	return _get_option_text(
 		options,
-		resolve
+		"variable_prefix",
+		"{{"
+	) + key + _get_option_text(
+		options,
+		"variable_suffix",
+		"}}"
 	)
 
 
-## 解析安全 token，回调没有值时保留原片段。
+## 将一个标记名按当前分隔符显示为普通文字。
 ## [br]
 ## @api private
-static func _tokens(
-	pieces: Array[_Fragment],
-	resolver: Callable,
+static func _token_spelling(key: String, options: Dictionary) -> String:
+	return _get_option_text(
+		options,
+		"token_prefix",
+		":"
+	) + key + _get_option_text(
+		options,
+		"token_suffix",
+		":"
+	)
+
+
+## 普通结果成为字面文字。显式标记最多分派一次，图像由框架生成完整的标签对。
+## [br]
+## @api private
+static func _value_piece(
+	value: Variant,
+	token: Callable,
 	options: Dictionary
-) -> Array[_Fragment]:
-	var escape_values: bool = _get_option_bool(
-		options,
-		"escape_token_values",
-		false
-	)
-	var resolve: Callable = func(token: String) -> Variant:
-		if not _is_safe_token(token):
-			return null
-		var value: Variant = resolver.call(token)
-		if value == null:
-			return null
-		var resolved: String = GFVariantData.to_text(value)
-		if resolved.is_empty():
-			return null
-		return escape_bbcode(resolved) if escape_values else resolved
-	return _substitute(
-		pieces,
-		_get_option_text(
-			options,
-			"token_prefix",
-			":"
-		),
-		_get_option_text(
-			options,
-			"token_suffix",
-			":"
-		),
-		options,
-		resolve
-	)
-
-
-## 按同一转义策略扫描可解释的连续文本，隔开已转义的字面片段。
-## [br]
-## @api private
-static func _substitute(
-	pieces: Array[_Fragment],
-	prefix: String,
-	suffix: String,
-	options: Dictionary,
-	resolve: Callable
-) -> Array[_Fragment]:
-	var policy: GFTextPlaceholders.EscapePolicy = GFVariantData.get_option_int(options, "escape_policy") as GFTextPlaceholders.EscapePolicy
-	var output: Array[_Fragment] = []
-	var group: Array[_Fragment] = []
-	for piece: _Fragment in pieces:
-		if piece._origin == _FragmentOrigin.LITERAL:
-			_substitute_group(
-				group,
-				prefix,
-				suffix,
-				policy,
-				resolve,
-				output
-			)
-			group.clear()
-			output.append(piece)
-		else:
-			group.append(piece)
-	_substitute_group(
-		group,
-		prefix,
-		suffix,
-		policy,
-		resolve,
-		output
-	)
-	return output
-
-
-## 对连续原文和变量结果做一次线性扫描，使跨片段的 token 仍能正常匹配。
-## [br]
-## @api private
-static func _substitute_group(
-	group: Array[_Fragment],
-	prefix: String,
-	suffix: String,
-	policy: GFTextPlaceholders.EscapePolicy,
-	resolve: Callable,
-	output: Array[_Fragment]
-) -> void:
-	if group.is_empty():
-		return
-	var source: String = _join_fragments(group)
-	var offset: int = 0
-	var unchanged: int = 0
-	var position: Vector2i = Vector2i.ZERO
-	while offset < source.length():
-		var span: Vector3i = GFTextPlaceholders.next_segment(
-			source,
-			prefix,
-			suffix,
-			offset,
-			policy
-		)
-		if span.x < 0:
-			break
-		offset = span.y
-		var fragment: _Fragment
-		if span.z == 1:
-			fragment = _Fragment.new(
-				source.substr(
-					span.x + 1,
-					span.y - span.x - 1
-				),
-				_FragmentOrigin.LITERAL
-			)
-		elif resolve.is_valid():
-			var token: String = source.substr(
-				span.x + prefix.length(),
-				span.y - span.x - prefix.length() - suffix.length()
-			)
-			var value: Variant = resolve.call(token)
-			if value is String:
-				var resolved: String = value
-				fragment = _Fragment.new(resolved, _FragmentOrigin.VALUE)
-		if fragment != null:
-			position = _append_range(
-				group,
-				position,
-				unchanged,
-				span.x,
-				output
-			)
-			output.append(fragment)
-			unchanged = span.y
-	if unchanged == 0:
-		output.append_array(group)
-	else:
-		var _end: Vector2i = _append_range(
-			group,
-			position,
-			unchanged,
-			source.length(),
-			output
-		)
-
-
-## 复制未替换区间并保留各片段来源。位置包含片段序号和其在连续文本中的起点。
-## [br]
-## @api private
-static func _append_range(
-	group: Array[_Fragment],
-	position: Vector2i,
-	first: int,
-	end: int,
-	output: Array[_Fragment]
-) -> Vector2i:
-	while position.x < group.size() and position.y < end:
-		var piece: _Fragment = group[position.x]
-		var next: int = position.y + piece._text.length()
-		var start: int = maxi(first, position.y)
-		var stop: int = mini(end, next)
-		if start < stop:
-			output.append(
-				_Fragment.new(
-					piece._text.substr(
-						start - position.y,
-						stop - start
-					),
-					piece._origin
+) -> _Fragment:
+	if value is GFRichTextValue:
+		var rich: GFRichTextValue = value
+		var payload: String = rich.get_value()
+		if rich.is_image():
+			if (
+				not payload.is_empty()
+				and not payload.contains("[")
+				and not payload.contains("]")
+			):
+				return _Fragment.new(
+					"[img]" + payload + "[/img]",
+					_FragmentOrigin.RICH
 				)
-			)
-		if next > end:
-			break
-		position = Vector2i(
-			position.x + 1,
-			next
+			return _Fragment.new(payload, _FragmentOrigin.LITERAL)
+		if token.is_valid():
+			var replacement: Variant = token.call(payload)
+			if replacement != null:
+				return _value_piece(
+					replacement,
+					Callable(),
+					options
+				)
+		return _Fragment.new(
+			_token_spelling(payload, options),
+			_FragmentOrigin.LITERAL
 		)
-	return position
+	return _Fragment.new(
+		str(value),
+		_FragmentOrigin.LITERAL
+	)
 
 
-## 连接已处理片段并保留原始字符。
+## 合并相邻原文，保留跨未解析标记的原生 BBCode。数据片段始终形成边界。
 ## [br]
 ## @api private
-static func _join_fragments(pieces: Array[_Fragment]) -> String:
-	var text: Array[String] = []
+static func _merge_source(pieces: Array[_Fragment]) -> Array[_Fragment]:
+	var result: Array[_Fragment] = []
+	var source: Array[String] = []
 	for piece: _Fragment in pieces:
-		text.append(piece._text)
-	return "".join(text)
+		if piece._origin == _FragmentOrigin.SOURCE:
+			source.append(piece._text)
+			continue
+		if not source.is_empty():
+			result.append(_Fragment.new("".join(source)))
+			source.clear()
+		result.append(piece)
+	if not source.is_empty():
+		result.append(_Fragment.new("".join(source)))
+	return result
+
+
+## 避免不完整的作者标签跨越变量边界形成 Godot 指令。
+## [br]
+## @api private
+static func _closed_bbcode(source: String) -> String:
+	if not source.contains("["):
+		return source
+	var start: int = 0
+	var pieces: Array[String] = []
+	var close: int = source.find("]")
+	while close >= 0:
+		var group: String = source.substr(
+			start,
+			close - start
+		)
+		var opening: int = group.rfind("[")
+		if opening < 0:
+			pieces.append(group + "]")
+		else:
+			pieces.append(group.left(opening).replace("[", "[lb]") + group.substr(opening) + "]")
+		start = close + 1
+		close = source.find("]", start)
+	pieces.append(source.substr(start).replace("[", "[lb]"))
+	return "".join(pieces)
 
 
 ## 只对作者原文解释标记。Markdown 使用原文未占用的临时标识保留跨变量的加粗、链接等结构。
@@ -592,7 +547,12 @@ static func _render_fragments(
 			marker = "\uFDD0" + marker
 	for piece: _Fragment in pieces:
 		if piece._origin == _FragmentOrigin.SOURCE:
-			text.append(escape_bbcode(piece._text) if markup == MARKUP_PLAIN else piece._text)
+			if markup == MARKUP_PLAIN:
+				text.append(escape_bbcode(piece._text))
+			elif markup == MARKUP_BBCODE:
+				text.append(_closed_bbcode(piece._text))
+			else:
+				text.append(piece._text)
 			continue
 		var rendered: String = escape_bbcode(piece._text) if piece._origin == _FragmentOrigin.LITERAL else piece._text
 		if markup == MARKUP_MARKDOWN:
@@ -618,43 +578,6 @@ static func _render_fragments(
 		text.append(values[part.left(separator).to_int()])
 		text.append(part.substr(separator + 1))
 	return "".join(text)
-
-
-## 仅当 token 非空且每个字符都由 _is_safe_token_character() 接受时返回 true。
-## [br]
-## @api private
-static func _is_safe_token(token: String) -> bool:
-	if token.is_empty():
-		return false
-
-	for index: int in range(token.length()):
-		var character: String = token.substr(index, 1)
-		if not _is_safe_token_character(character):
-			return false
-	return true
-
-
-## 接受 ASCII 字母、数字、下划线、连字符和句点。
-## [br]
-## @api private
-static func _is_safe_token_character(character: String) -> bool:
-	return (
-		(
-			character >= "a"
-			and character <= "z"
-		)
-		or (
-			character >= "A"
-			and character <= "Z"
-		)
-		or (
-			character >= "0"
-			and character <= "9"
-		)
-		or character == "_"
-		or character == "-"
-		or character == "."
-	)
 
 
 # --- 内部类 ---

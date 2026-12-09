@@ -449,7 +449,14 @@ func make_arguments(operation: String, options: Dictionary) -> PackedStringArray
 			selected.sort()
 			var compiled: PackedStringArray = PackedStringArray(GFVariantData.get_option_dictionary(candidate, "targets").keys())
 			compiled.sort()
-			if (selected.is_empty() or selected == compiled):
+			if selected.is_empty():
+				for consumer: GFConfigPipelineConsumerTarget in _profile.consumer_targets:
+					if consumer != null:
+						var _added: bool = selected.append(String(consumer.target_id))
+				if selected.is_empty():
+					var _default_added: bool = selected.append("default")
+				selected.sort()
+			if selected == compiled:
 				arguments.append_array(["--candidate-batch", GFVariantData.get_option_string(candidate, "batch_id")])
 		arguments.append_array(["--expected-input-digest", _preview_input_digest])
 		if (

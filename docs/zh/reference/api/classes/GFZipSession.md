@@ -85,7 +85,7 @@ func read_entry(path: String, max_bytes: int = -1) -> Dictionary:
 | 名称 | 说明 |
 |---|---|
 | `path` | 预检通过的归档内路径。 |
-| `max_bytes` | 本次最大实际字节数，-1 使用会话限额。 |
+| `max_bytes` | 本次最大实际字节数。-1 使用会话限额，0 不启动读取，更小的负数无效。预算拒绝后可重试。 |
 
 返回：读取结果。
 

@@ -4374,3 +4374,46 @@ func test_message_rule_rejects_non_text_and_uses_the_selected_display_policy() -
 			"ok"
 		)
 	)
+
+
+func test_custom_rich_token_parameters_share_source_offsets_and_escape_rules() -> void:
+	var rule: GFMessageParametersValidationRule = GFMessageParametersValidationRule.new()
+	rule.locales = ["en"]
+	rule.contracts = {
+		"label": {
+			"required": ["id"],
+		},
+	}
+	rule.variable_prefix = "<%"
+	rule.variable_suffix = "%>"
+	rule.token_prefix = "<<"
+	rule.token_suffix = ">>"
+	rule.escape_policy = GFTextPlaceholders.EscapePolicy.BACKSLASH
+	var options: Dictionary = rule.describe()
+	options["variables"] = { "id": "coin" }
+	options["token_resolver"] = func(key: String) -> String:
+		return key.to_upper()
+	var original: String = "\\<<<%unused%>>> <<<%id%>>>"
+	assert_true(
+		GFVariantData.get_option_bool(
+			rule.validate_record({ "id": "label", "en": original }),
+			"ok"
+		)
+	)
+	assert_eq(
+		GFRichTextFormatter.to_bbcode(original, options),
+		"<<<%unused%>>> COIN"
+	)
+	var invalid: Dictionary = rule.validate_record({ "id": "label", "en": "奖<<<%other%>>>" })
+	assert_eq(
+		GFVariantData.get_option_int(invalid, "error_count"),
+		2
+	)
+	assert_eq(
+		GFVariantData.get_option_int(
+			GFVariantData.as_dictionary(invalid.issues[0]),
+			"offset",
+			-1
+		),
+		3
+	)

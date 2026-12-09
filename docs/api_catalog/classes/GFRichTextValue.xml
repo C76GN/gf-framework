@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFRichTextValue" path="addons/gf/standard/utilities/ui/gf_rich_text_value.gd" module="standard" extends="RefCounted" classDigest="3551fa34250de1098eab5c1eb748b4cf9cbdb33c35f52e56b47c3261c4ea0e56">
+	<description>可作为变量或标记解析结果传递的富文本值。普通字符串始终显示为文字。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">value_object</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants />
+	<properties />
+	<methods>
+		<member kind="method" name="token">
+			<signature>static func token(name: String) -&gt; GFRichTextValue:</signature>
+			<description>直接引用项目标记，无需拼接分隔符。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">name: 传给 token_resolver 的完整名称。</tag>
+				<tag name="return">显式富文本值。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="image">
+			<signature>static func image(path: String) -&gt; GFRichTextValue:</signature>
+			<description>插入一张独立的图像。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">path: Godot 图像路径。含方括号的路径无法用 BBCode 表示，将显示为文字。</tag>
+				<tag name="return">显式富文本值。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="is_image">
+			<signature>func is_image() -&gt; bool:</signature>
+			<description>判断该值是否为图像。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">图像返回 true，标记引用返回 false。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_value">
+			<signature>func get_value() -&gt; String:</signature>
+			<description>取得未经解释的标记名或图像路径。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">工厂方法接收的原始参数。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

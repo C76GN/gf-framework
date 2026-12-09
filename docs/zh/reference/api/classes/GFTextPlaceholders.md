@@ -16,7 +16,7 @@
 | 类型 | 名称 | 签名 |
 |---|---|---|
 | 枚举 | [`EscapePolicy`](#member-gftextplaceholders-enums-escapepolicy) | `enum EscapePolicy` |
-| 方法 | [`next_segment`](#member-gftextplaceholders-methods-next_segment) | `static func next_segment( text: String, prefix: String, suffix: String, offset: int, escape_policy: EscapePolicy = EscapePolicy.NONE ) -> Vector3i:` |
+| 方法 | [`parse`](#member-gftextplaceholders-methods-parse) | `static func parse(text: String, options: Dictionary = {}) -> Array[Dictionary]:` |
 
 ## 枚举
 
@@ -40,27 +40,29 @@ enum EscapePolicy {
 
 ## 方法
 
-<a id="member-gftextplaceholders-methods-next_segment"></a>
+<a id="member-gftextplaceholders-methods-parse"></a>
 
-### `next_segment`
+### `parse`
 
 - API：`public`
 - 首次版本：`unreleased`
 
 ```gdscript
-static func next_segment( text: String, prefix: String, suffix: String, offset: int, escape_policy: EscapePolicy = EscapePolicy.NONE ) -> Vector3i:
+static func parse(text: String, options: Dictionary = {}) -> Array[Dictionary]:
 ```
 
-返回原文中下一个需要处理的半开区间。未匹配的分隔符和普通反斜杠保留原文。
+在原模板上识别文字、变量及标记。标记中的变量保留为独立子片段。
 
 参数：
 
 | 名称 | 说明 |
 |---|---|
-| `text` | 原始文本。 |
-| `prefix` | 起始分隔符。 |
-| `suffix` | 结束分隔符。 |
-| `offset` | 开始扫描的字符偏移。 |
-| `escape_policy` | 解析模板时使用的转义策略。 |
+| `text` | 原模板。 |
+| `options` | 分隔符和转义策略。 |
 
-返回：x、y 为原文起点和结束后位置。z 为 0 时解析占位符，1 时去掉区间开头一个反斜杠并保留其余字面文本。结束时 x 为 -1。
+返回：按原文顺序排列的片段。
+
+结构：
+
+- `options`: variable_prefix、variable_suffix、token_prefix、token_suffix 和 escape_policy。空分隔符关闭对应语法。
+- `return`: 每项含 kind（text、variable 或 token）、text 和 offset。转义文字另含 literal，标记另含 parts。

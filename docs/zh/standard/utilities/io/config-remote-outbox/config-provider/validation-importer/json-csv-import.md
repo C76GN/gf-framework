@@ -94,6 +94,6 @@ rule.contracts = {"move": {"required": ["seat"], "optional": ["name"], "allow_mi
 
 参数可以重复出现或调整语序。默认的 `GFTextPlaceholders.EscapePolicy.NONE` 把反斜杠作为普通字符。例如模板 `C:\{{folder}}\save.json` 在 `folder = "slot"` 时显示 `C:\slot\save.json`。
 
-需要转义的项目可以在规则的 `escape_policy` 和传给格式化器的同名选项上同时使用 `GFTextPlaceholders.EscapePolicy.BACKSLASH`。此时 `\{{seat}}` 显示字面文本 `{{seat}}`，校验时不会计入已使用参数。连续两个反斜杠表示一个字面反斜杠，普通路径字符前或句尾的单个反斜杠原样保留。自定义 `variable_prefix` 和 `variable_suffix` 使用相同规则。校验和显示都通过 `GFTextPlaceholders.next_segment()` 扫描，错误提供原文字符偏移。非文本译文在规则、构建和发布报告中均为校验错误。
+需要转义的项目可以在规则的 `escape_policy` 和传给格式化器的同名选项上同时使用 `GFTextPlaceholders.EscapePolicy.BACKSLASH`。此时 `\{{seat}}` 显示字面文本 `{{seat}}`，校验时不会计入已使用参数。连续两个反斜杠表示一个字面反斜杠，普通路径字符前或句尾的单个反斜杠原样保留。在规则和显示端配置相同的 `variable_prefix`、`variable_suffix`、`token_prefix` 和 `token_suffix`。两者都调用 `GFTextPlaceholders.parse()` 解析原模板。标记内的变量计入校验，被整体转义的标记只算文字。错误报告中的 `offset` 是原模板字符偏移。非文本译文在规则、构建和发布报告中均为校验错误。
 
 普通 JSON 文档启用 `exact_integers` 后，整数保留 int64 精度，含小数点或指数的数值沿用普通读取的浮点范围，包括 `1e-308`。对话文本编译器单独校验其制作格式规定的数值范围。

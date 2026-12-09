@@ -8,9 +8,9 @@
 |---|---:|---:|---:|
 | [运行时服务](#category-runtime_service) | 205 | 3582 | 2454 |
 | [协议与扩展点](#category-protocol) | 30 | 379 | 307 |
-| [资源定义](#category-resource_definition) | 124 | 1608 | 807 |
+| [资源定义](#category-resource_definition) | 124 | 1610 | 807 |
 | [运行时句柄](#category-runtime_handle) | 68 | 1038 | 692 |
-| [值对象](#category-value_object) | 73 | 1126 | 763 |
+| [值对象](#category-value_object) | 74 | 1130 | 767 |
 | [领域模型](#category-domain_model) | 4 | 61 | 42 |
 | [事件契约](#category-event_contract) | 6 | 64 | 23 |
 | [编辑器 API](#category-editor_api) | 11 | 70 | 48 |
@@ -518,6 +518,7 @@
 | [`GFResourceIdentity`](classes/GFResourceIdentity.md#gfresourceidentity) | `RefCounted` | `addons/gf/standard/utilities/assets/gf_resource_identity.gd` |
 | [`GFResourceLoadState`](classes/GFResourceLoadState.md#gfresourceloadstate) | `RefCounted` | `addons/gf/standard/utilities/assets/gf_resource_load_state.gd` |
 | [`GFResultDictionary`](classes/GFResultDictionary.md#gfresultdictionary) | `RefCounted` | `addons/gf/standard/foundation/validation/gf_result_dictionary.gd` |
+| [`GFRichTextValue`](classes/GFRichTextValue.md#gfrichtextvalue) | `RefCounted` | `addons/gf/standard/utilities/ui/gf_rich_text_value.gd` |
 | [`GFSceneOperationResult`](classes/GFSceneOperationResult.md#gfsceneoperationresult) | `RefCounted` | `addons/gf/standard/utilities/scene/gf_scene_operation_result.gd` |
 | [`GFSequenceContext`](classes/GFSequenceContext.md#gfsequencecontext) | `RefCounted` | `addons/gf/standard/sequence/gf_sequence_context.gd` |
 | [`GFSettingsLoadResult`](classes/GFSettingsLoadResult.md#gfsettingsloadresult) | `RefCounted` | `addons/gf/standard/utilities/settings/gf_settings_load_result.gd` |

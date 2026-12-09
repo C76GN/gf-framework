@@ -2,8 +2,8 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "38ea333d2ba97cb3a8acb0538d25ec856db98d8a5cb7ec79f4d2158917bfdc7b",
-  "class_count": 957,
+  "source_digest": "1e2819f87eb02326def28b7cdfe2a16c7f536d04866458dd40a0078c3b847444",
+  "class_count": 958,
   "autoload_count": 1,
   "package_count": 64,
   "packages": [
@@ -23181,7 +23181,7 @@
         {
           "kind": "const",
           "name": "CONTEXT_FIELDS",
-          "signature": "const CONTEXT_FIELDS: Array[String] = [\n\t\"row_key\",\n\t\"field\",\n\t\"field_path\",\n\t\"field_segments\",\n\t\"source\",\n\t\"line\",\n\t\"column\",\n\t\"row_index\",\n\t\"column_index\",\n\t\"sheet_name\",\n\t\"sheet_path\",\n\t\"cell\",\n\t\"element_index\",\n\t\"rule_id\",\n\t\"value\",\n\t\"expected_value\",\n\t\"actual_value\",\n\t\"supported_values\",\n\t\"supported_values_count\",\n\t\"supported_values_sample\",\n\t\"supported_values_preview_hash\",\n\t\"supported_values_truncated\",\n\t\"supported_formats\",\n\t\"supported_content_types\",\n]",
+          "signature": "const CONTEXT_FIELDS: Array[String] = [\n\t\"row_key\",\n\t\"field\",\n\t\"field_path\",\n\t\"field_segments\",\n\t\"source\",\n\t\"line\",\n\t\"column\",\n\t\"row_index\",\n\t\"column_index\",\n\t\"sheet_name\",\n\t\"sheet_path\",\n\t\"cell\",\n\t\"element_index\",\n\t\"rule_id\",\n\t\"locale\",\n\t\"message_key\",\n\t\"parameter\",\n\t\"offset\",\n\t\"value\",\n\t\"expected_value\",\n\t\"actual_value\",\n\t\"supported_values\",\n\t\"supported_values_count\",\n\t\"supported_values_sample\",\n\t\"supported_values_preview_hash\",\n\t\"supported_values_truncated\",\n\t\"supported_formats\",\n\t\"supported_content_types\",\n]",
           "summary": "从校验上下文复制到单条 issue 的字段名。element_index 表示原始字段内从 0 开始的数组元素位置，不替换 field。",
           "visibility": "public"
         },
@@ -50560,6 +50560,20 @@
         },
         {
           "kind": "var",
+          "name": "token_prefix",
+          "signature": "var token_prefix: String = \":\"",
+          "summary": "与显示端一致的标记起始分隔符。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "token_suffix",
+          "signature": "var token_suffix: String = \":\"",
+          "summary": "与显示端一致的标记结束分隔符。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
           "name": "escape_policy",
           "signature": "var escape_policy: GFTextPlaceholders.EscapePolicy = GFTextPlaceholders.EscapePolicy.NONE",
           "summary": "与显示端 escape_policy 相同的语法策略。",
@@ -73121,6 +73135,47 @@
           "name": "strip_bbcode",
           "signature": "static func strip_bbcode(text: String) -> String",
           "summary": "移除 BBCode 标签。",
+          "visibility": "public"
+        }
+      ]
+    },
+    "GFRichTextValue": {
+      "owner_kind": "class",
+      "extends": "RefCounted",
+      "module": "standard",
+      "package_id": "gf.standard.ui",
+      "path": "addons/gf/standard/utilities/ui/gf_rich_text_value.gd",
+      "summary": "可作为变量或标记解析结果传递的富文本值。普通字符串始终显示为文字。",
+      "visibility": "public",
+      "category": "value_object",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "func",
+          "name": "token",
+          "signature": "static func token(name: String) -> GFRichTextValue",
+          "summary": "直接引用项目标记，无需拼接分隔符。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "image",
+          "signature": "static func image(path: String) -> GFRichTextValue",
+          "summary": "插入一张独立的图像。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "is_image",
+          "signature": "func is_image() -> bool",
+          "summary": "判断该值是否为图像。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_value",
+          "signature": "func get_value() -> String",
+          "summary": "取得未经解释的标记名或图像路径。",
           "visibility": "public"
         }
       ]
@@ -95979,9 +96034,9 @@
         },
         {
           "kind": "func",
-          "name": "next_segment",
-          "signature": "static func next_segment( text: String, prefix: String, suffix: String, offset: int, escape_policy: EscapePolicy = EscapePolicy.NONE ) -> Vector3i",
-          "summary": "返回原文中下一个需要处理的半开区间。未匹配的分隔符和普通反斜杠保留原文。",
+          "name": "parse",
+          "signature": "static func parse(text: String, options: Dictionary = {}) -> Array[Dictionary]",
+          "summary": "在原模板上识别文字、变量及标记。标记中的变量保留为独立子片段。",
           "visibility": "public"
         }
       ]

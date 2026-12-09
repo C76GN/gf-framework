@@ -108,7 +108,7 @@ profile.stable_id_restorations = {
 | `--operation publish` | 重新编译当前输入，或用 `--candidate-batch <id>` 发布指定候选的原有字节。输入、目标、警告门禁、登记历史、产物摘要及发布基线须通过校验，随后原子切换当前版本。 |
 | `--operation publish --register-ids` | 在同一次显式发布中批准待生效的稳定 ID 登记、退役或恢复。 |
 
-对应脚本入口为 `GFConfigPipeline.compile_release()`、`preview_release()`、`publish_release()`。`export_profile()` 和 CLI `export --target client` 始终把所选目标写到声明路径，`export --dry-run` 预检本次文件写入。增删备用目标不会改变交付方式。工作台分别提供直接导出、编译、批次预览和发布按钮。在同一 Profile 和目标选择上，编译后直接发布会复用该候选。可以保存候选并在之后经过审核再发布。
+对应脚本入口为 `GFConfigPipeline.compile_release()`、`preview_release()`、`publish_release()`。`export_profile()` 和 CLI `export --target client` 始终把所选目标写到声明路径，`export --dry-run` 预检本次文件写入。增删备用目标不会改变交付方式。工作台分别提供直接导出、编译、批次预览和发布按钮。工作台目标框留空表示当前 Profile 的全部目标。只有目标集合一致时才会复用刚编译的候选。从子集改为留空后会发布完整集合。可以保存候选并在之后经过审核再发布。
 
 候选 ID 指向完成编译时的目标、选项和产物。已有候选的 `target` 或 `targets` 是可选断言，集合不同会返回 `candidate_targets_mismatch`。候选模式可设置严格警告门禁、登记授权、预期输入和发布基线。传入 `version`、`save_options`、编译预算或未知参数会返回 `candidate_option_not_allowed` 并指出参数名。候选清单保存原编译阶段的实现路径、版本和内容摘要，以及各目标的选项摘要。终端报告保留 `compiler_sha256` 和完整清单的位置。项目更换编译阶段后，如需采用新规则，须重新编译并审核新候选。
 

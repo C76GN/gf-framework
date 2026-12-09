@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFZipSession" path="addons/gf/extensions/archive/runtime/gf_zip_session.gd" module="extensions/archive" extends="RefCounted" classDigest="b5afb8923407fa6b5840b2bb96dfd2986e8cf0efe25337583ccdfa35950d89a3">
+<class name="GFZipSession" path="addons/gf/extensions/archive/runtime/gf_zip_session.gd" module="extensions/archive" extends="RefCounted" classDigest="e4d8f3c4090780c095c32808232ae1c0993db777cb6c5b861c5c05c982c01555">
 	<description>绑定到创建线程的有界只读 ZIP 快照。读取结束后在同一线程显式关闭。</description>
 	<tags>
 		<tag name="api">public</tag>
@@ -41,7 +41,7 @@
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">path: 预检通过的归档内路径。</tag>
-				<tag name="param">max_bytes: 本次最大实际字节数，-1 使用会话限额。</tag>
+				<tag name="param">max_bytes: 本次最大实际字节数。-1 使用会话限额，0 不启动读取，更小的负数无效。预算拒绝后可重试。</tag>
 				<tag name="return">读取结果。</tag>
 				<tag name="schema">return: ok、bytes、declared_size_bytes、actual_size_bytes、error 和 error_code。</tag>
 				<tag name="since">unreleased</tag>

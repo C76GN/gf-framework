@@ -55,15 +55,17 @@ var bbcode := GFRichTextFormatter.to_bbcode("Hello {{name}} :confirm:", {
 	"variables": {
 		"name": player_name,
 	},
-	"token_resolver": func(token: String) -> String:
-		return "[img]res://ui/icons/%s.png[/img]" % token,
+	"token_resolver": func(token: String) -> Variant:
+		return GFRichTextValue.image("res://ui/icons/confirm.png") if token == "confirm" else null,
 })
 %RichTextLabel.text = bbcode
 ```
 
 `MARKUP_PLAIN` 会转义所有 BBCode 控制字符；`MARKUP_MARKDOWN` 只转换粗体、斜体、删除线、行内 code、链接和图片这组常见子集，其余文本仍会转义；`MARKUP_BBCODE` 则保留项目已经构造好的 BBCode。
 
-`replace_variables()` 默认转义变量值，适合用户文本、本地化参数和外部数据；`replace_tokens()` 默认允许 resolver 返回 `[img]...[/img]` 这类项目生成的 BBCode，但只会处理由字母、数字、下划线、短横线和点组成的安全 token。复杂排版、逐字播放、语言分词、图标资源存在性检查和 UI 交互仍应留在项目层。
+变量、缺失值和解析器返回的普通字符串都作为文字显示，包括其中的反斜杠、Markdown 和 BBCode。需要插入标记时传入 `GFRichTextValue.token("confirm")`，需要插图时返回 `GFRichTextValue.image(path)`。项目负责从已知标记名选择资源。图像路径含方括号时会显示为文字。
+
+例如，在 `token_prefix="["`、`token_suffix="]"` 时，`{{plain}} {{reward}} [{{key}}]` 可以同时显示字面字符串 `[confirm]`、显式标记 `GFRichTextValue.token("confirm")` 和由 `key="confirm"` 选中的图像。标记的边界在填值前已确定。动态名称作为一个完整参数传给回调。回调返回 `null` 时，动态标记按文字显示。
 
 
 变量和 token 在原模板上解析。普通文本和 Markdown 支持包含方括号的自定义分隔符，Markdown 的加粗或链接可以跨越替换值。模板默认原样保留反斜杠，Windows 路径中的变量仍然展开。项目选择 `GFTextPlaceholders.EscapePolicy.BACKSLASH` 时，在传给 `to_bbcode()`、`replace_variables()` 或 `replace_tokens()` 的选项中设置 `escape_policy`。一个反斜杠可转义完整占位符，两个反斜杠显示为一个。请为本地化校验配置同一策略和分隔符。[具名参数校验](../../../../io/config-remote-outbox/config-provider/validation-importer/json-csv-import.md)

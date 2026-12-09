@@ -49,6 +49,20 @@ extends GFConfigValidationRule
 ## @since unreleased
 @export var variable_suffix: String = "}}"
 
+## 与显示端一致的标记起始分隔符。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+@export var token_prefix: String = ":"
+
+## 与显示端一致的标记结束分隔符。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+@export var token_suffix: String = ":"
+
 ## 与显示端 escape_policy 相同的语法策略。
 ## [br]
 ## @api public
@@ -67,7 +81,7 @@ extends GFConfigValidationRule
 ## [br]
 ## @return: 规则描述。
 ## [br]
-## @schema return: 基础规则字段以及 key_field、locales、contracts、variable_prefix、variable_suffix、escape_policy。
+## @schema return: 基础规则字段以及 key_field、locales、contracts、variable_prefix、variable_suffix、token_prefix、token_suffix 和 escape_policy。
 func describe() -> Dictionary:
 	var result: Dictionary = super.describe()
 	result.merge(
@@ -77,6 +91,8 @@ func describe() -> Dictionary:
 			"contracts": contracts.duplicate(true),
 			"variable_prefix": variable_prefix,
 			"variable_suffix": variable_suffix,
+			"token_prefix": token_prefix,
+			"token_suffix": token_suffix,
 			"escape_policy": escape_policy,
 		}
 	)
@@ -204,28 +220,29 @@ func _validate_record(
 				)
 			continue
 		var seen: Dictionary = {}
-		var cursor: int = 0
-		while cursor < message.length():
-			var span: Vector3i = GFTextPlaceholders.next_segment(
-				message,
-				variable_prefix,
-				variable_suffix,
-				cursor,
-				escape_policy
-			)
-			if span.x < 0:
-				break
-			cursor = span.y
-			if span.z == 1:
-				continue
-			var name: String = message.substr(
-				span.x + variable_prefix.length(),
-				span.y - span.x - variable_prefix.length() - variable_suffix.length()
-			)
+		var parameters: Array[Dictionary] = []
+		for node: Dictionary in GFTextPlaceholders.parse(
+			message,
+			{
+				"variable_prefix": variable_prefix,
+				"variable_suffix": variable_suffix,
+				"token_prefix": token_prefix,
+				"token_suffix": token_suffix,
+				"escape_policy": escape_policy,
+			}
+		):
+			if node.kind == "variable":
+				parameters.append(node)
+			elif node.kind == "token":
+				for part: Dictionary in GFVariantData.get_option_array(node, "parts"):
+					if part.kind == "variable":
+						parameters.append(part)
+		for parameter: Dictionary in parameters:
+			var name: String = parameter.text
 			seen[name] = true
 			if not allowed.has(name):
 				location.merge(
-					{ "parameter": name, "offset": span.x },
+					{ "parameter": name, "offset": parameter.offset },
 					true
 				)
 				_add_issue(

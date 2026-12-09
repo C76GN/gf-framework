@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFTextPlaceholders" path="addons/gf/standard/foundation/text/gf_text_placeholders.gd" module="standard" extends="RefCounted" classDigest="734f22e77af1f68f78ec81a0ef97dd3a97a8482d543ec14f4a7e2c106458aaf3">
+<class name="GFTextPlaceholders" path="addons/gf/standard/foundation/text/gf_text_placeholders.gd" module="standard" extends="RefCounted" classDigest="22565e13144446ca125b39a1e77e79ae2e0ab61e23a81bc8561fafa28d474a74">
 	<description>以项目选择的语法扫描原始模板，偏移和区间均以 Unicode 字符计数。</description>
 	<tags>
 		<tag name="api">public</tag>
@@ -25,17 +25,16 @@
 	<constants />
 	<properties />
 	<methods>
-		<member kind="method" name="next_segment">
-			<signature>static func next_segment( text: String, prefix: String, suffix: String, offset: int, escape_policy: EscapePolicy = EscapePolicy.NONE ) -&gt; Vector3i:</signature>
-			<description>返回原文中下一个需要处理的半开区间。未匹配的分隔符和普通反斜杠保留原文。</description>
+		<member kind="method" name="parse">
+			<signature>static func parse(text: String, options: Dictionary = {}) -&gt; Array[Dictionary]:</signature>
+			<description>在原模板上识别文字、变量及标记。标记中的变量保留为独立子片段。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="param">text: 原始文本。</tag>
-				<tag name="param">prefix: 起始分隔符。</tag>
-				<tag name="param">suffix: 结束分隔符。</tag>
-				<tag name="param">offset: 开始扫描的字符偏移。</tag>
-				<tag name="param">escape_policy: 解析模板时使用的转义策略。</tag>
-				<tag name="return">x、y 为原文起点和结束后位置。z 为 0 时解析占位符，1 时去掉区间开头一个反斜杠并保留其余字面文本。结束时 x 为 -1。</tag>
+				<tag name="param">text: 原模板。</tag>
+				<tag name="param">options: 分隔符和转义策略。</tag>
+				<tag name="return">按原文顺序排列的片段。</tag>
+				<tag name="schema">options: variable_prefix、variable_suffix、token_prefix、token_suffix 和 escape_policy。空分隔符关闭对应语法。</tag>
+				<tag name="schema">return: 每项含 kind（text、variable 或 token）、text 和 offset。转义文字另含 literal，标记另含 parts。</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>

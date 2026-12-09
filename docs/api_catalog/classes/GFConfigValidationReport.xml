@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigValidationReport" path="addons/gf/standard/utilities/config/gf_config_validation_report.gd" module="standard" extends="RefCounted" classDigest="4b0c0e91dbe92c3a6f8f480b8db98cb1dea2e2da3efa565069855d1a4012c5a2">
+<class name="GFConfigValidationReport" path="addons/gf/standard/utilities/config/gf_config_validation_report.gd" module="standard" extends="RefCounted" classDigest="694aedab2353757d94c309ab34d9c9ac976a942b9f3ddd28fadf17cab0bdd036">
 	<description>GFConfigValidationReport: 配置表校验报告构建工具。
 统一创建、合并和补全配置表校验报告，保证 schema、导入器、引用解析和补丁合并使用相同问题结构。</description>
 	<tags>
@@ -26,6 +26,10 @@
 	"cell",
 	"element_index",
 	"rule_id",
+	"locale",
+	"message_key",
+	"parameter",
+	"offset",
 	"value",
 	"expected_value",
 	"actual_value",
@@ -67,7 +71,7 @@
 				<tag name="param">message: 问题描述。</tag>
 				<tag name="param">context: 可选上下文。</tag>
 				<tag name="return">校验报告字典。</tag>
-				<tag name="schema">context: Dictionary，可包含 row_key、field、source、line、column、row_index、column_index、element_index、rule_id、value、expected_value、actual_value、supported_values、supported_formats 和 supported_content_types 字段；element_index 为从 0 开始的数组元素位置。</tag>
+				<tag name="schema">context: Dictionary，可包含 row_key、field、source、line、column、row_index、column_index、element_index、rule_id、locale、message_key、parameter、offset、value、expected_value、actual_value、supported_values、supported_formats 和 supported_content_types 字段；element_index 为从 0 开始的数组元素位置。</tag>
 				<tag name="schema">return: GFConfigValidationReport 兼容 Dictionary，包含一条 error issue。</tag>
 				<tag name="schema">message: String or GFDiagnosticMessage record.</tag>
 				<tag name="since">3.17.0</tag>
@@ -88,7 +92,7 @@
 				<tag name="param">context: 可选上下文。</tag>
 				<tag name="schema">report: GFConfigValidationReport 兼容 Dictionary，会被当前方法修改。</tag>
 				<tag name="schema">row_key: Variant，经报告 codec 规范化为 JSON-safe 值后复制到 issue 中的行标识。</tag>
-				<tag name="schema">context: Dictionary，可包含 row_key、field、source、line、column、row_index、column_index、element_index、rule_id、value、expected_value、actual_value、supported_values、supported_formats 和 supported_content_types 字段；element_index 为从 0 开始的数组元素位置。</tag>
+				<tag name="schema">context: Dictionary，可包含 row_key、field、source、line、column、row_index、column_index、element_index、rule_id、locale、message_key、parameter、offset、value、expected_value、actual_value、supported_values、supported_formats 和 supported_content_types 字段；element_index 为从 0 开始的数组元素位置。</tag>
 				<tag name="schema">message: String or GFDiagnosticMessage record.</tag>
 				<tag name="since">3.17.0</tag>
 			</tags>

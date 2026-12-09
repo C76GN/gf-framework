@@ -1469,3 +1469,57 @@ func test_runtime_zip_session_reads_four_snapshot_entries_and_rejects_three_entr
 			"ok"
 		)
 	)
+
+
+func test_per_read_budget_rejections_leave_entry_available() -> void:
+	var path: String = TEST_ROOT.path_join("per-read.zip")
+	_write_zip(
+		path,
+		{
+			"first": "12345",
+			"second": "abcde",
+			"empty": "",
+		}
+	)
+	var opened: Dictionary = GFZipSession.open(
+		path,
+		{ "max_entry_uncompressed_bytes": 5, "max_total_uncompressed_bytes": 10 }
+	)
+	assert_true(_option_bool(opened, "ok"))
+	if not opened.ok:
+		return
+	var session: GFZipSession = opened.session
+	assert_true(
+		_option_bool(
+			session.read_entry("first", 5),
+			"ok"
+		)
+	)
+	for limit: int in [
+		0,
+		-2,
+		4,
+	]:
+		var refused: Dictionary = session.read_entry("second", limit)
+		assert_false(_option_bool(refused, "ok"))
+		assert_eq(
+			GFVariantData.get_option_int(refused, "error_code"),
+			ERR_INVALID_PARAMETER if limit < -1 else ERR_OUT_OF_MEMORY
+		)
+	assert_true(
+		_option_bool(
+			session.read_entry("second", -1),
+			"ok"
+		)
+	)
+	assert_eq(
+		GFVariantData.get_option_int(
+			session.read_entry("empty", 0),
+			"error_code"
+		),
+		ERR_OUT_OF_MEMORY
+	)
+	assert_eq(
+		session.close(),
+		OK
+	)

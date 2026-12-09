@@ -2375,13 +2375,17 @@ func test_workbench_publishes_the_reviewed_candidate_for_the_same_selection() ->
 	var batch: String = compiled.runner_result.manifest.batch_id
 	var current: String = compiled.runner_result.manifest_path
 	assert_false(FileAccess.file_exists(current))
-	var args: PackedStringArray = session.make_arguments("publish", {})
+	assert_false("--candidate-batch" in session.make_arguments("publish", {}))
+	var args: PackedStringArray = session.make_arguments(
+		"publish",
+		{ "targets": "client" }
+	)
 	assert_true("--candidate-batch" in args and batch in args)
 	assert_false("--max-validation-cells" in args)
 	assert_false("--max-source-bytes" in args)
 	var explicit: PackedStringArray = session.make_arguments(
 		"publish",
-		{ "write_manifest": true }
+		{ "write_manifest": true, "targets": "client" }
 	)
 	assert_true("--write-manifest" in explicit)
 	var invalid: Dictionary = GFConfigPipelineCommand.new().run(explicit)
@@ -2400,7 +2404,10 @@ func test_workbench_publishes_the_reviewed_candidate_for_the_same_selection() ->
 			{ "targets": "other" }
 		)
 	)
-	var published: Dictionary = session.run_operation("publish", {})
+	var published: Dictionary = session.run_operation(
+		"publish",
+		{ "targets": "client" }
+	)
 	assert_true(
 		GFVariantData.get_option_bool(published, "success"),
 		str(published.get("error"))

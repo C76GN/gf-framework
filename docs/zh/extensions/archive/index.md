@@ -19,3 +19,6 @@ var close_error := session.close()
 
 
 `GFZipSession` 持有快照的读取资格。关闭后重新读取会返回失败报告。
+
+
+`read_entry(path, max_bytes)` 的单次额度和会话剩余额度同时生效。`-1` 使用会话限额，`0` 禁止启动读取，即使是空条目也会返回 `ERR_OUT_OF_MEMORY`。小于 `-1` 返回 `ERR_INVALID_PARAMETER`。额度不足会保留条目，调整额度后可重试。

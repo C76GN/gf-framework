@@ -203,6 +203,9 @@ func _run() -> void:
 		return
 	if not await _run_xlsx_wizard(workspace, export_button):
 		return
+	for with_baseline: bool in [false, true]:
+		if not await _check_cleared_targets(config_dock, with_baseline):
+			return
 	if not await _run_lifecycle_regressions(workspace):
 		return
 	_tools.cleanup(self)
@@ -777,3 +780,120 @@ func _check(condition: bool, message: String) -> bool:
 		return false
 	_assertions += 1
 	return true
+
+
+func _check_cleared_targets(dock: _CONFIG_DOCK_SCRIPT, with_baseline: bool) -> bool:
+	var folder: String = "user://selection-" + str(with_baseline)
+	var _made: Error = DirAccess.make_dir_recursive_absolute(folder)
+	var path: String = folder.path_join("items.csv")
+	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	var _stored: bool = file.store_string("id:int!,name:string\n1,Potion\n")
+	file.close()
+	var session: RefCounted = dock.get("_session")
+	session.call(
+		"create_profile",
+		path,
+		"items",
+		folder
+	)
+	var profile: GFConfigPipelineProfile = session.call("get_profile")
+	profile.release_root = folder.path_join("releases")
+	for id: String in ["client", "server"]:
+		var consumer: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
+		consumer.target_id = StringName(id)
+		consumer.root_tables = ["items"]
+		consumer.visible_fields = {
+			"items": ["id", "name"],
+		}
+		consumer.output_path = folder.path_join(id + ".json")
+		profile.consumer_targets.append(consumer)
+	var saved: Dictionary = session.call(
+		"save_profile",
+		folder.path_join("batch.tres")
+	)
+	if not _check(
+		GFVariantData.get_option_bool(saved, "success"),
+		"Save selection test Profile"
+	):
+		return false
+	if with_baseline:
+		var previous: Dictionary = GFConfigPipeline.new().publish_release(profile)
+		if not _check(
+			GFVariantData.get_option_bool(previous, "success"),
+			"Publish previous full selection"
+		):
+			return false
+	file = FileAccess.open(path, FileAccess.WRITE)
+	_stored = file.store_string("id:int!,name:string\n1,Elixir\n")
+	file.close()
+	dock.call("_refresh_profile")
+	await get_tree().process_frame
+	var targets: LineEdit = dock.find_child(
+		"ReleaseTargets",
+		true,
+		false
+	)
+	var compile_button: Button = dock.find_child(
+		"Compile",
+		true,
+		false
+	)
+	var publish_button: Button = dock.find_child(
+		"Publish",
+		true,
+		false
+	)
+	targets.text = "client"
+	compile_button.pressed.emit()
+	var compiled: Dictionary = await _selection_result(dock, session)
+	if not _check(
+		GFVariantData.get_option_bool(compiled, "success"),
+		"Compile the client through the workbench"
+	):
+		return false
+	targets.clear()
+	publish_button.pressed.emit()
+	var published: Dictionary = await _selection_result(dock, session)
+	if not _check(
+		GFVariantData.get_option_bool(published, "success"),
+		"Publish after clearing the target box"
+	):
+		return false
+	var run: Dictionary = published.runner_result
+	var manifest: Dictionary = run.manifest
+	if not _check(
+		str(manifest.batch_id) != str(compiled.runner_result.manifest.batch_id) and GFVariantData.get_option_bool(manifest, "full_selection"),
+		"Clearing must publish a new complete batch"
+	):
+		return false
+	var pinned: GFConfigRelease = GFConfigRelease.pin(str(run.manifest_path))
+	if not _check(
+		pinned != null,
+		"The complete selection must be readable"
+	):
+		return false
+	for id: StringName in [&"client", &"server"]:
+		var receipt: Dictionary = pinned.read_artifact(id)
+		if not _check(
+			GFVariantData.get_option_bool(receipt, "ok"),
+			"Both target artifacts must exist"
+		):
+			return false
+		var bytes: PackedByteArray = receipt.bytes
+		var data: Dictionary = JSON.parse_string(bytes.get_string_from_utf8())
+		if not _check(
+			str(data.tables[0].records[0].name) == "Elixir",
+			"Both readers must see updated data"
+		):
+			return false
+	return true
+
+
+func _selection_result(dock: _CONFIG_DOCK_SCRIPT, session: RefCounted) -> Dictionary:
+	var deadline: int = Time.get_ticks_msec() + 30000
+	while Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+		if not GFVariantData.to_bool(dock.get("_busy")) and dock.get("_release_job") == null:
+			var state: Dictionary = session.call("get_state")
+			return GFVariantData.get_option_dictionary(state, "result")
+	return {}

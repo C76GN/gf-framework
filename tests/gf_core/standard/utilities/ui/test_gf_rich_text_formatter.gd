@@ -69,8 +69,8 @@ func test_replace_variables_uses_resolver_and_missing_text() -> void:
 
 ## 验证 token 替换只处理安全 token。
 func test_replace_tokens_ignores_unsafe_token_names() -> void:
-	var resolver: Callable = func(token: String) -> String:
-		return "[img]res://icons/%s.png[/img]" % token
+	var resolver: Callable = func(token: String) -> GFRichTextValue:
+		return GFRichTextValue.image("res://icons/%s.png" % token)
 
 	var result: String = GFRichTextFormatter.replace_tokens("Press :confirm: and :bad token:", resolver)
 
@@ -239,4 +239,88 @@ func test_markup_modes_parse_original_delimiters_and_keep_escaped_text_literal()
 			options
 		),
 		"value / \\<v>"
+	)
+
+
+func test_filled_values_stay_literal_through_godot_and_explicit_tokens_make_images() -> void:
+	var calls: Array[String] = []
+	var resolve: Callable = func(key: String) -> Variant:
+		calls.append(key)
+		return GFRichTextValue.image("res://icon.svg") if key == "icon" else null
+	var path: String = "\\\\server\\share"
+	var options: Dictionary = {
+		"variables": {
+			"path": path,
+			"plain": "[icon][b]name[/b]",
+			"rich": GFRichTextValue.token("icon"),
+			"key": "icon",
+		},
+		"token_prefix": "[",
+		"token_suffix": "]",
+		"escape_policy": GFTextPlaceholders.EscapePolicy.BACKSLASH,
+	}
+	assert_eq(
+		GFRichTextFormatter.to_bbcode("{{path}}", options),
+		path
+	)
+	options["token_resolver"] = resolve
+	assert_eq(
+		GFRichTextFormatter.to_bbcode("{{path}}", options),
+		path
+	)
+	var label: RichTextLabel = RichTextLabel.new()
+	var expected: RichTextLabel = RichTextLabel.new()
+	add_child_autofree(label)
+	add_child_autofree(expected)
+	label.bbcode_enabled = true
+	label.append_text(GFRichTextFormatter.to_bbcode("{{plain}}|{{rich}}|[{{key}}]", options))
+	var icon: Texture2D = load("res://icon.svg")
+	expected.add_text("[icon][b]name[/b]|")
+	expected.add_image(icon)
+	expected.add_text("|")
+	expected.add_image(icon)
+	assert_eq(
+		label.get_parsed_text(),
+		expected.get_parsed_text()
+	)
+	assert_eq(
+		label.get_total_character_count(),
+		expected.get_total_character_count()
+	)
+	assert_eq(
+		calls,
+		["icon", "icon"]
+	)
+	calls.clear()
+	options.variables.key = "bad][icon"
+	label.clear()
+	label.append_text(GFRichTextFormatter.to_bbcode("[{{key}}]", options))
+	assert_eq(
+		calls,
+		["bad][icon"]
+	)
+	assert_eq(
+		label.get_parsed_text(),
+		"[bad][icon]"
+	)
+	options.token_resolver = func(_key: String) -> String:
+		return "[b]resolver[/b]"
+	label.clear()
+	label.append_text(GFRichTextFormatter.to_bbcode("[icon]", options))
+	assert_eq(
+		label.get_parsed_text(),
+		"[b]resolver[/b]"
+	)
+	label.clear()
+	label.append_text(
+		GFRichTextFormatter.to_bbcode(
+			"[{{x}}]Hello[/b]",
+			{
+				"variables": { "x": "b" },
+			}
+		)
+	)
+	assert_string_contains(
+		label.get_parsed_text(),
+		"[b]Hello"
 	)

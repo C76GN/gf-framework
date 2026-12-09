@@ -33,6 +33,8 @@
     "addons/gf/standard/utilities/ui/gf_notification_utility.gd.uid",
     "addons/gf/standard/utilities/ui/gf_rich_text_formatter.gd",
     "addons/gf/standard/utilities/ui/gf_rich_text_formatter.gd.uid",
+    "addons/gf/standard/utilities/ui/gf_rich_text_value.gd",
+    "addons/gf/standard/utilities/ui/gf_rich_text_value.gd.uid",
     "addons/gf/standard/utilities/ui/gf_table_column_definition.gd",
     "addons/gf/standard/utilities/ui/gf_table_column_definition.gd.uid",
     "addons/gf/standard/utilities/ui/gf_table_data_view.gd",
