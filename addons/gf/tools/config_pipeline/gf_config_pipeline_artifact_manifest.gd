@@ -1624,6 +1624,8 @@ func _make_output_entry(
 func _make_tracked_options(profile: GFConfigPipelineProfile, options: Dictionary) -> Dictionary:
 	var semantic_options: Dictionary = _make_semantic_options(options)
 	var build_options: Dictionary = profile.make_build_options(semantic_options)
+	# 严格模式会改变表格解析；按 Profile 和调用方最终选用的策略计算摘要。
+	build_options["strict"] = GFVariantData.get_option_bool(build_options, "strict")
 	# 校验提示的来源仅供编辑器选词，工作台与 CLI 应共享同一份产物摘要。
 	var _removed_rule_source: bool = build_options.erase("include_rule_source")
 	return {
@@ -1652,7 +1654,6 @@ func _make_semantic_options(options: Dictionary) -> Dictionary:
 			"manifest_options",
 			"manifest_path",
 			"pretty_output",
-			"strict",
 			"type_hint",
 			"usage_requested",
 			"write_manifest",

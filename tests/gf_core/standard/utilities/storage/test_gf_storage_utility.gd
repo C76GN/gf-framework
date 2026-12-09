@@ -4131,3 +4131,124 @@ func test_last_load_captures_the_same_physical_diagnostic_as_the_return_value() 
 	result.io_diagnostic.clear()
 	assert_false(storage.last_load_result.io_diagnostic.is_empty())
 	storage.dispose()
+
+
+func test_async_load_admission_delivers_the_physical_error_before_any_result_copy() -> void:
+	_replace_storage(GFStorageUtility.new())
+	_storage.save_dir_name = _save_dir_name
+	_cleanup_known_test_artifacts()
+	var root: String = "user://" + _save_dir_name
+	assert_eq(
+		DirAccess.make_dir_recursive_absolute(root),
+		OK
+	)
+	var absolute_root: String = ProjectSettings.globalize_path(root)
+	var windows: bool = OS.get_name() == "Windows"
+	var permissions: int = FileAccess.get_unix_permissions(root) if not windows else 0
+	if windows:
+		assert_eq(
+			OS.execute(
+				"icacls",
+				[
+					absolute_root,
+					"/deny",
+					"*S-1-1-0:(AD)",
+				]
+			),
+			0
+		)
+	else:
+		assert_eq(
+			FileAccess.set_unix_permissions(
+				root,
+				FileAccess.UNIX_READ_OWNER | FileAccess.UNIX_EXECUTE_OWNER
+			),
+			OK
+		)
+	# An elevated Unix process may bypass the directory's permission bits.
+	var check: String = root.path_join("permission-check")
+	var writable: bool = DirAccess.make_dir_absolute(check) == OK
+	if writable:
+		assert_eq(
+			DirAccess.remove_absolute(check),
+			OK
+		)
+	else:
+		var expected: GFStorageReadResult = _storage.load_data("slot.json")
+		assert_engine_error("Method/function failed. Returning: err")
+		assert_false(expected.ok)
+		assert_eq(
+			GFVariantData.get_option_int(expected.io_diagnostic, "error_code"),
+			int(expected.error_code)
+		)
+		assert_eq(
+			GFVariantData.get_option_string(expected.io_diagnostic, "operation"),
+			"create_directory"
+		)
+		assert_eq(
+			GFVariantData.get_option_string(expected.io_diagnostic, "member"),
+			"layout"
+		)
+		var events: Array[GFStorageReadResult] = []
+		var observe: Callable = func(_file_name: String, result: GFStorageReadResult) -> void:
+			assert_eq(result.io_diagnostic, expected.io_diagnostic)
+			assert_eq(_storage.last_load_result.io_diagnostic, expected.io_diagnostic)
+			events.append(result)
+			result.io_diagnostic.clear()
+			assert_eq(_storage.last_load_result.io_diagnostic, expected.io_diagnostic)
+		var _connected: int = _storage.load_completed.connect(observe)
+		assert_eq(
+			_storage.load_data_async("slot.json"),
+			expected.error_code
+		)
+		assert_engine_error("Method/function failed. Returning: err")
+		assert_eq(
+			events.size(),
+			1
+		)
+		var operation: GFStorageAsyncOperation = _storage.load_data_request_async("slot.json")
+		assert_engine_error("Method/function failed. Returning: err")
+		assert_true(operation.is_completed())
+		assert_eq(
+			events.size(),
+			2
+		)
+		_storage.last_load_result.io_diagnostic.clear()
+		assert_eq(
+			operation.get_result().get_io_diagnostic(),
+			expected.io_diagnostic
+		)
+		_storage.load_completed.disconnect(observe)
+	if windows:
+		assert_eq(
+			OS.execute(
+				"icacls",
+				[
+					absolute_root,
+					"/remove:d",
+					"*S-1-1-0",
+				]
+			),
+			0
+		)
+	else:
+		assert_eq(
+			FileAccess.set_unix_permissions(root, permissions),
+			OK
+		)
+	if writable:
+		if windows:
+			fail_test("The test directory did not enforce its deny-create ACL.")
+		else:
+			pending("The current user can bypass Unix directory write permissions.")
+		return
+	assert_eq(
+		_storage.save_data(
+			"slot.json",
+			{ "value": 42 }
+		),
+		OK
+	)
+	var recovered: GFStorageReadResult = _storage.load_data("slot.json")
+	assert_true(recovered.ok)
+	assert_true(recovered.io_diagnostic.is_empty())

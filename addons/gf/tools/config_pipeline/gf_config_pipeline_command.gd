@@ -285,7 +285,7 @@ func _parse_arguments(arguments: PackedStringArray, base_options: Dictionary) ->
 			options["strict"] = true
 			index += 1
 			continue
-		if option_name == "--register-ids":
+		if raw_token == "--register-ids":
 			options["register_ids"] = true
 			index += 1
 			continue

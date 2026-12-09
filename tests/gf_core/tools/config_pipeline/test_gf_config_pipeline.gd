@@ -6793,6 +6793,26 @@ func test_batch_registry_approval_requires_an_explicit_publish_operation() -> vo
 		)
 	)
 	assert_false(FileAccess.file_exists(current))
+	var owner_path: String = profile.stable_id_registry_path + ".gf-id-owner"
+	for token: String in [
+		"--register-ids=false",
+		"--register-ids=true",
+		"--register-ids=",
+	]:
+		var malformed: PackedStringArray = args.duplicate()
+		var _added: bool = malformed.append(token)
+		var rejected: Dictionary = command.run(malformed)
+		assert_eq(
+			GFVariantData.get_option_int(rejected, "exit_code"),
+			2
+		)
+		assert_string_contains(
+			GFVariantData.get_option_string(rejected, "error"),
+			token
+		)
+		assert_false(FileAccess.file_exists(current))
+		assert_false(FileAccess.file_exists(profile.stable_id_registry_path))
+		assert_false(DirAccess.dir_exists_absolute(owner_path))
 	var _flag: bool = args.append("--register-ids")
 	var published: Dictionary = command.run(args)
 	assert_true(
@@ -7563,3 +7583,85 @@ func test_xlsx_release_fingerprints_the_selected_archive_reader() -> void:
 		4
 	)
 	_remove_release_fixture(profile.release_root)
+
+
+func test_changed_only_validates_the_effective_strict_row_width_policy() -> void:
+	var source: GFConfigPipelineTableSource = _make_work_budget_source("items", "id,name,note\n1,Sword\n")
+	source.schema = _make_item_schema()
+	var note: GFConfigTableColumn = GFConfigTableColumn.new()
+	note.field_name = &"note"
+	note.value_type = GFConfigTableColumn.ValueType.STRING
+	source.schema.columns[2] = note
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = &"strict_cache"
+	profile.sources = [source]
+	var prefix: String = "user://gf-strict-cache-" + GFUuid.generate_v4()
+	profile.output_path = _track_path(prefix + ".json")
+	var path: String = _track_path(prefix + ".tres")
+	assert_eq(
+		ResourceSaver.save(profile, path),
+		OK
+	)
+	var options: Dictionary = { "changed_only": true, "manifest_path": _track_path(prefix + ".manifest.json") }
+	var runner: GFConfigPipelineRunner = GFConfigPipelineRunner.new()
+	assert_true(
+		GFVariantData.get_option_bool(
+			runner.export_profile_path(path, options),
+			"success"
+		)
+	)
+	options["strict"] = true
+	var incremental: Dictionary = runner.export_profile_path(path, options)
+	var full: Dictionary = runner.export_profile_path(
+		path,
+		options.merged(
+			{ "changed_only": false },
+			true
+		)
+	)
+	for attempt: Dictionary in [incremental, full]:
+		assert_false(GFVariantData.get_option_bool(attempt, "success"))
+		assert_false(GFVariantData.get_option_bool(attempt, "skipped"))
+		var issues: Array = GFVariantData.get_option_array(
+			GFVariantData.get_option_dictionary(attempt, "report"),
+			"issues"
+		)
+		assert_eq(
+			issues.size(),
+			1
+		)
+		if issues.size() == 1:
+			var issue: Dictionary = issues[0]
+			assert_string_contains(
+				GFVariantData.get_option_string(issue, "message"),
+				"row_missing_cells"
+			)
+			assert_eq(
+				GFVariantData.get_option_int(issue, "line"),
+				2
+			)
+			assert_eq(
+				GFVariantData.get_option_int(issue, "column"),
+				3
+			)
+	options["parse_options"] = { "strict_row_width": false }
+	assert_true(
+		GFVariantData.get_option_bool(
+			runner.export_profile_path(path, options),
+			"success"
+		)
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			runner.export_profile_path(path, options),
+			"skipped"
+		)
+	)
+	options["strict"] = false
+	options["parse_options"] = { "strict_row_width": true }
+	assert_false(
+		GFVariantData.get_option_bool(
+			runner.export_profile_path(path, options),
+			"success"
+		)
+	)

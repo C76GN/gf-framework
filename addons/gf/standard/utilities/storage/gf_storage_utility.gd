@@ -3255,6 +3255,7 @@ func _enqueue_async_load_in_scope(
 	var readiness_error: Error = _ensure_storage_ready()
 	if readiness_error != OK:
 		var readiness_result: GFStorageReadResult = _make_readiness_load_failure_for_target(canonical_file_name, readiness_error)
+		readiness_result.io_diagnostic = _IO_TRACE.current(readiness_result.error_code)
 		_deliver_async_load_result(
 			file_name,
 			operation,
@@ -3565,16 +3566,13 @@ func _complete_async_operation(
 	if operation == null or operation.is_completed():
 		return
 
-	var detail: Dictionary = _IO_TRACE.current(error_code)
-	if not detail.is_empty():
-		if read_result != null:
-			read_result.io_diagnostic = detail
-		elif operation.get_operation() == GFStorageAsyncOperation.OPERATION_SAVE:
-			write_validation_report = write_validation_report.duplicate()
-			write_validation_report["io_diagnostic"] = detail
 	var operation_kind: StringName = operation.get_operation()
 	match operation_kind:
 		GFStorageAsyncOperation.OPERATION_SAVE:
+			var detail: Dictionary = _IO_TRACE.current(error_code)
+			if not detail.is_empty():
+				write_validation_report = write_validation_report.duplicate()
+				write_validation_report["io_diagnostic"] = detail
 			read_result = null
 			delete_result = null
 			reset_result = null
@@ -5948,6 +5946,7 @@ func _emit_async_start_failed(
 			error,
 			failure_kind
 		)
+		failed_result.io_diagnostic = _IO_TRACE.current(failed_result.error_code)
 		if load_has_target_provenance:
 			_bind_read_result_origin(
 				failed_result,

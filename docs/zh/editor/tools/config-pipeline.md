@@ -202,7 +202,7 @@ godot --headless --path . -s res://addons/gf/tools/config_pipeline/gf_config_pip
 - `--output <URI>`：以 `res://` 或 `user://` URI 覆盖 Profile 的 `output_path`。
 - `--access-output <URI>`、`--class-name <name>`、`--provider-accessor <expr>`：以 resource URI 覆盖访问器输出，并覆盖生成配置。
 - `--dry-run`：执行构建和产物预检，但不写入数据库或访问器文件。
-- `--changed-only`：manifest fresh 且上次校验没有任何 issue 时跳过导出；存在诊断时重新校验并保留完整定位信息，确保 `--strict` 每次都报告相同的 warning 失败。manifest 不存在或输入变化时正常导出。
+- `--changed-only`：manifest fresh 且上次校验没有任何 issue 时跳过导出；存在诊断时重新校验并保留完整定位信息，确保 `--strict` 每次都报告相同的 warning 失败。严格模式和 `parse_options` 都计入缓存身份。从宽松切换到严格会重新校验，显式的 `strict_row_width` 仍决定是否检查物理行宽。manifest 不存在或输入变化时正常导出。
 - `--manifest <URI>`：以 `res://` 或 `user://` URI 覆盖 artifact manifest 输出和读取路径。
 - `--write-manifest`：即使没有启用 `--changed-only`，成功导出后也写入 manifest。
 - `--strict`：把校验 warning 也视为命令失败，适合 CI。

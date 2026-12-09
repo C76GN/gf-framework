@@ -43,7 +43,7 @@ profile.stable_id_bindings = {
 
 作者记录明确提供符号和1至2147483647的整数 ID；GF 不自动分配 ID，也不修改表格。表名形成独立登记命名空间。登记使用完整作者数据，不受当前消费目标隐藏 `symbol` 或其他表的影响；未启用登记的表仍可使用字符串等 ID。
 
-`build`、`inspect`、`diff` 和预览均只读。编译可以保存带待登记项的候选。批次发布遇到新增、退役或恢复的身份，需要 `--operation publish --register-ids` 才会连同产物一起生效。直接导出使用 `--operation register-ids --target client` 将登记簿和该目标文件放在同一个文件事务中。
+`build`、`inspect`、`diff` 和预览均只读。编译可以保存带待登记项的候选。批次发布遇到新增、退役或恢复的身份，需要 `--operation publish --register-ids` 才会连同产物一起生效。`--register-ids` 只接受裸开关。`--register-ids=false`、`--register-ids=true` 和空赋值均会在执行发布前返回参数错误。直接导出使用 `--operation register-ids --target client` 将登记簿和该目标文件放在同一个文件事务中。
 
 登记路径由输出路径策略规范化。首次实际登记或带登记簿的批次发布在原路径旁建立 `<登记文件>.gf-id-owner/owner.json`，固定唯一写入方。直接登记先建立归属时，批次读取该登记簿，新增或退役身份先用直接登记操作确认。批次先建立归属时，直接导出读取该目录的已发布登记历史，身份变更由该目录的 `publish --register-ids` 确认。两种方式都能交付已登记的数据。变更目标数量或顺序会沿用原归属。
 
