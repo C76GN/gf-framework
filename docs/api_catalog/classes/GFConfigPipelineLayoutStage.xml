@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigPipelineLayoutStage" path="addons/gf/tools/config_pipeline/gf_config_pipeline_layout_stage.gd" module="tools" extends="RefCounted" classDigest="ab83024bef75b61ba7d0439ee4ed072b38bef546572cde67a2e02ac97df5dce9">
+<class name="GFConfigPipelineLayoutStage" path="addons/gf/tools/config_pipeline/gf_config_pipeline_layout_stage.gd" module="tools" extends="RefCounted" classDigest="a5f52cbc3e1d0c8f48d9d29dbe343065edd2db6100d3f25b75024f0a3d89a412">
 	<description>GFConfigPipelineLayoutStage: Config Pipeline 的内置布局解析阶段。
 把 Reader 原始载荷解码为记录、表头和来源位置，不推导 schema、不转换字段类型。
 内置实现支持 CSV、JSON、ConfigFile 与 XLSX，格式专属细节在此阶段内收敛。</description>
@@ -51,7 +51,7 @@
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">阶段描述。</tag>
-				<tag name="schema">return: Dictionary，包含 stage_id、implementation_version、implementation_dependencies、input_contract、output_contract 和 supported_formats。</tag>
+				<tag name="schema">return: Dictionary，包含 stage_id、implementation_version、implementation_dependencies、input_contract、output_contract 和 supported_formats。独立读取器文件列入依赖；内嵌或内存读取器另含 implementation_variant，用于标识所选子资源或源码摘要。</tag>
 				<tag name="since">9.0.0</tag>
 			</tags>
 		</member>

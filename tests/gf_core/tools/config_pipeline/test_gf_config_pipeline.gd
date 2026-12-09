@@ -7447,3 +7447,119 @@ func test_compiled_delivery_keeps_role_specific_source_output_permission() -> vo
 	)
 	assert_false(FileAccess.file_exists(profile.access_output_path))
 	_remove_release_fixture(profile.release_root)
+
+
+## 同一份 XLSX 分别由磁盘脚本和内存脚本实际打开，断言来源变化独立于数据库字节。
+func test_xlsx_release_fingerprints_the_selected_archive_reader() -> void:
+	var profile: GFConfigPipelineProfile = _review_release_profile()
+	profile.consumer_targets.clear()
+	profile.output_path = profile.release_root.path_join("items.json")
+	var source: GFConfigPipelineTableSource = profile.sources[0]
+	source.source_format = GFConfigPipelineTableSource.FORMAT_XLSX
+	source.parse_options = { "sheet_name": "items" }
+	source.source_path = _write_xlsx(
+		"user://gf_pipeline_reader_%d.xlsx" % Time.get_ticks_usec(),
+		"items",
+		[
+			PackedStringArray(
+				[
+					"id",
+					"name",
+					"power",
+				]
+			),
+			PackedStringArray(
+				[
+					"1",
+					"Potion",
+					"2",
+				]
+			),
+		]
+	)
+	var artifact_sha: String = ""
+	var compiler_digests: Dictionary = {}
+	for kind: String in [
+		"file_a",
+		"file_b",
+		"inline_a",
+		"inline_b",
+		"file_a",
+	]:
+		var implementation: String = ('extends "res://addons/gf/extensions/archive/runtime/gf_bounded_zip_support.gd"\n' + 'static var opened: String = ""\n' + 'static func open_archive(path: String, limits: Dictionary = {}, identity: Dictionary = {}) -> Dictionary:\n' + '\topened = "%s"\n' % kind + '\treturn super.open_archive(path, limits, identity)\n')
+		var reader: Script
+		var file_path: String = ""
+		if kind.begins_with("file"):
+			file_path = _write_text(
+				source.source_path.get_basename() + kind + ".gd",
+				implementation
+			)
+			reader = ResourceLoader.load(
+				file_path,
+				"Script",
+				ResourceLoader.CACHE_MODE_IGNORE
+			) as Script
+		else:
+			var transient: GDScript = GDScript.new()
+			transient.source_code = implementation
+			assert_eq(
+				transient.reload(),
+				OK
+			)
+			reader = transient
+		assert_not_null(reader)
+		if reader == null:
+			break
+		var layout: GFConfigPipelineLayoutStage = GFConfigPipelineLayoutStage.new(reader)
+		var pipe: GFConfigPipeline = GFConfigPipeline.new().configure_stages(null, layout)
+		var compiled: Dictionary = pipe.compile_release(profile)
+		assert_true(
+			GFVariantData.get_option_bool(compiled, "success"),
+			str(compiled.error)
+		)
+		if not compiled.success:
+			break
+		assert_eq(
+			str(reader.get("opened")),
+			kind
+		)
+		var manifest: Dictionary = compiled.manifest
+		var database: Dictionary = manifest.targets.default.database
+		var digest: String = database.sha256
+		if artifact_sha.is_empty():
+			artifact_sha = digest
+		assert_eq(digest, artifact_sha)
+		var compiler_sha: String = manifest.compiler_sha256
+		if compiler_digests.has(kind):
+			assert_eq(
+				compiler_sha,
+				str(compiler_digests[kind])
+			)
+		else:
+			assert_false(compiler_sha in compiler_digests.values())
+			compiler_digests[kind] = compiler_sha
+		var recorded_layout: Dictionary = {}
+		for stage: Dictionary in manifest.compiler_fingerprint.stage_entries:
+			if stage.id == GFConfigPipelineLayoutStage.STAGE_ID:
+				recorded_layout = stage
+		assert_false(recorded_layout.is_empty())
+		var dependencies: Array = GFVariantData.get_option_array(recorded_layout, "implementation_dependencies")
+		if file_path.is_empty():
+			assert_eq(
+				GFVariantData.get_option_string(recorded_layout, "implementation_variant"),
+				"sha256:" + implementation.sha256_text()
+			)
+		else:
+			var backend_digest: String = ""
+			for entry: Dictionary in dependencies:
+				if entry.path == file_path:
+					backend_digest = entry.sha256
+			assert_eq(
+				backend_digest,
+				FileAccess.get_sha256(file_path)
+			)
+	assert_eq(
+		compiler_digests.size(),
+		4
+	)
+	_remove_release_fixture(profile.release_root)

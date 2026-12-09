@@ -929,7 +929,7 @@ func capture_release_compilation_for_framework(
 ## [br]
 ## @param stage_descriptors: 按 Reader、Layout、Validation、Target、Commit 排列的阶段描述。
 ## [br]
-## @schema stage_descriptors: Array[Dictionary]，每项包含 stage_id、implementation_version、implementation_path 和可选 implementation_dependencies。
+## @schema stage_descriptors: Array[Dictionary]，每项包含 stage_id、implementation_version、implementation_path、可选 implementation_dependencies 与 implementation_variant。后者标识同一文件内的不同实现或无独立文件的源码版本。
 func configure_compiler_stages(stage_descriptors: Array[Dictionary]) -> void:
 	_compiler_stage_descriptors.clear()
 	for descriptor: Dictionary in stage_descriptors:
@@ -1161,14 +1161,15 @@ func _make_compiler_fingerprint(
 		var configured_index: int = _PIPELINE_STAGE_IDS.find(definition_id)
 		if valid_stage_descriptors and configured_index >= 0:
 			var descriptor: Dictionary = stage_descriptors[configured_index]
-			stage_definitions.append(
-				{
-					"id": GFVariantData.get_option_string(descriptor, "stage_id"),
-					"implementation_version": GFVariantData.get_option_int(descriptor, "implementation_version"),
-					"path": GFVariantData.get_option_string(definition, "path") if use_builtin_stages else GFVariantData.get_option_string(descriptor, "implementation_path"),
-					"implementation_dependencies": GFVariantData.get_option_packed_string_array(descriptor, "implementation_dependencies"),
-				}
-			)
+			var stage: Dictionary = {
+				"id": GFVariantData.get_option_string(descriptor, "stage_id"),
+				"implementation_version": GFVariantData.get_option_int(descriptor, "implementation_version"),
+				"path": GFVariantData.get_option_string(definition, "path") if use_builtin_stages else GFVariantData.get_option_string(descriptor, "implementation_path"),
+				"implementation_dependencies": GFVariantData.get_option_packed_string_array(descriptor, "implementation_dependencies"),
+			}
+			if descriptor.has("implementation_variant"):
+				stage["implementation_variant"] = descriptor["implementation_variant"]
+			stage_definitions.append(stage)
 		else:
 			stage_definitions.append(definition)
 	if (
@@ -1220,6 +1221,21 @@ func _make_compiler_fingerprint(
 			)
 			stage_entries.append(stage_entry)
 			break
+		if definition.has("implementation_variant"):
+			var variant_id: Variant = definition["implementation_variant"]
+			if not variant_id is String or str(variant_id).is_empty():
+				_set_digest_budget_failure(
+					budget_state,
+					"freshness_compiler_dependency_unavailable",
+					GFDiagnosticMessage.create(
+						"config_pipeline.a_configuration_compilation_stage_dependency_is_unavailable",
+						"配置编译阶段实现依赖不可用：%s。",
+						[stage_path + " (implementation_variant)"]
+					)
+				)
+				stage_entries.append(stage_entry)
+				break
+			stage_entry["implementation_variant"] = variant_id
 		stage_entry["implementation_dependencies"] = _make_compiler_dependency_entries(
 			definition,
 			stage_path,
@@ -2306,6 +2322,8 @@ func _normalize_compiler_fingerprint(fingerprint: Dictionary) -> Dictionary:
 		}
 		if (entry.has("implementation_dependencies") or entry.has(&"implementation_dependencies")):
 			normalized_entry["implementation_dependencies"] = dependency_entries
+		if entry.has("implementation_variant"):
+			normalized_entry["implementation_variant"] = entry["implementation_variant"]
 		stage_entries.append(normalized_entry)
 	return {
 		"contract_version": GFVariantData.get_option_int(fingerprint, "contract_version"),

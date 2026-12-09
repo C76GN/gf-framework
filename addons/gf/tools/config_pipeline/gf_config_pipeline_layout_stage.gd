@@ -263,14 +263,14 @@ func decode_source(
 ## [br]
 ## @return: 阶段描述。
 ## [br]
-## @schema return: Dictionary，包含 stage_id、implementation_version、implementation_dependencies、input_contract、output_contract 和 supported_formats。
+## @schema return: Dictionary，包含 stage_id、implementation_version、implementation_dependencies、input_contract、output_contract 和 supported_formats。独立读取器文件列入依赖；内嵌或内存读取器另含 implementation_variant，用于标识所选子资源或源码摘要。
 func get_stage_descriptor() -> Dictionary:
-	return {
+	var descriptor: Dictionary = {
 		"stage_id": STAGE_ID,
 		"implementation_version": IMPLEMENTATION_VERSION,
 		"input_contract": "gf.config_pipeline.reader_result@3",
 		"output_contract": "gf.config_pipeline.layout_result@3",
-		"implementation_dependencies": ([_ARCHIVE_READER_PATH] if ResourceLoader.exists(_ARCHIVE_READER_PATH) else []) + [
+		"implementation_dependencies": [
 			"res://addons/gf/tools/config_pipeline/gf_config_structured_layout.gd",
 			"res://addons/gf/tools/config_pipeline/gf_config_pipeline_table_source.gd",
 			"res://addons/gf/standard/utilities/config/gf_config_table_importer.gd",
@@ -285,6 +285,24 @@ func get_stage_descriptor() -> Dictionary:
 			"xlsx",
 		],
 	}
+	var dependencies: Array = descriptor.implementation_dependencies
+	if _archive_reader == null:
+		if ResourceLoader.exists(_ARCHIVE_READER_PATH):
+			dependencies.append(_ARCHIVE_READER_PATH)
+		return descriptor
+	var origin: String = _archive_reader.resource_path
+	if not origin.is_empty():
+		origin = ProjectSettings.localize_path(origin)
+	if origin.begins_with("res://") or origin.begins_with("user://"):
+		dependencies.append(origin.get_slice("::", 0))
+		if origin.contains("::"):
+			descriptor["implementation_variant"] = origin
+	elif _archive_reader.has_source_code():
+		descriptor["implementation_variant"] = "sha256:" + _archive_reader.source_code.sha256_text()
+	else:
+		# 允许内存导表。需要可追溯指纹的调用由收集器报告来源不可用。
+		descriptor["implementation_variant"] = ""
+	return descriptor
 
 
 # --- 私有/辅助方法 ---
