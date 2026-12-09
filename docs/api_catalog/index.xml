@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<apiCatalog schemaVersion="3" name="GF Framework" sourceRoot="addons/gf" sourceDigest="b5552eaf6cdcbb92afca09df8cf6fc97cba9c5e54eb9b707fc1ac6ee8ea0cf03" classCount="982" methodCount="8589" autoloadCount="1" autoloadMethodCount="65">
+<apiCatalog schemaVersion="3" name="GF Framework" sourceRoot="addons/gf" sourceDigest="8ee2a7c2088d75027485a88e0e7fc2747ef281c952423637f9a59f0795f2c068" classCount="982" methodCount="8589" autoloadCount="1" autoloadMethodCount="65">
 	<module id="kernel" label="Kernel" classCount="82" methodCount="864" autoloadCount="1" autoloadMethodCount="65">
 		<class name="GFAccessGenerator" path="classes/GFAccessGenerator.xml" sourcePath="addons/gf/kernel/editor/gf_access_generator.gd" extends="RefCounted" />
 		<class name="GFArchitecture" path="classes/GFArchitecture.xml" sourcePath="addons/gf/kernel/core/gf_architecture.gd" extends="Object" />

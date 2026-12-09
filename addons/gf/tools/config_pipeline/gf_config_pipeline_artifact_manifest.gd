@@ -865,6 +865,64 @@ func get_default_manifest_path(output_path: String) -> String:
 
 # --- 框架内部方法 ---
 
+## 记录实际编译阶段的实现和依赖摘要，并绑定每个消费目标最终采用的构建与写出选项。
+## [br]
+## @api framework_internal
+## [br]
+## @param profile: 编译所用的 Profile。
+## [br]
+## @param options: 制作期摘要预算。
+## [br]
+## @schema options: max_freshness_file_bytes、max_freshness_total_bytes、max_freshness_entries。
+## [br]
+## @param targets: 各消费目标解析后的选项。
+## [br]
+## @schema targets: Dictionary，目标名对应 resolve_consumer 返回的 options。
+## [br]
+## @param include_access: 本批是否生成访问器。
+## [br]
+## @return: 可以随候选清单保存的编译凭据。
+## [br]
+## @schema return: success、compiler_fingerprint、compiler_sha256、target_options_sha256 和 error。
+func capture_release_compilation_for_framework(
+	profile: GFConfigPipelineProfile,
+	options: Dictionary,
+	targets: Dictionary,
+	include_access: bool
+) -> Dictionary:
+	var budget: Dictionary = _make_digest_budget_state(options)
+	var fingerprint: Dictionary = _make_compiler_fingerprint(
+		profile,
+		options,
+		budget,
+		include_access
+	)
+	var compiler_digest: String = _sha256_input_value(fingerprint, budget)
+	var digests: Dictionary = {}
+	for id: String in targets:
+		if not GFVariantData.get_option_bool(
+			budget,
+			"success",
+			true
+		):
+			break
+		digests[id] = _sha256_input_value(
+			_make_tracked_options(
+				profile,
+				GFVariantData.get_option_dictionary(targets, id)
+			),
+			budget
+		)
+	var scan: Dictionary = _make_digest_scan_report(budget)
+	return {
+		"success": scan.success,
+		"error": scan.error,
+		"compiler_fingerprint": fingerprint,
+		"compiler_sha256": compiler_digest,
+		"target_options_sha256": digests,
+	}
+
+
 ## 配置本次产物实际使用的 Pipeline 阶段描述。
 ## [br]
 ## @api framework_internal
@@ -1071,7 +1129,8 @@ func _make_profile_resource_entries(profile_path: String, budget_state: Dictiona
 func _make_compiler_fingerprint(
 	profile: GFConfigPipelineProfile,
 	options: Dictionary,
-	budget_state: Dictionary
+	budget_state: Dictionary,
+	include_access: bool = false
 ) -> Dictionary:
 	var stage_definitions: Array[Dictionary] = []
 	var stage_descriptors: Array[Dictionary] = _compiler_stage_descriptors
@@ -1112,7 +1171,13 @@ func _make_compiler_fingerprint(
 			)
 		else:
 			stage_definitions.append(definition)
-	if profile != null and not profile.resolve_access_output_path(options).is_empty():
+	if (
+		include_access
+		or (
+			profile != null
+			and not profile.resolve_access_output_path(options).is_empty()
+		)
+	):
 		for definition: Dictionary in _ACCESS_COMPILER_STAGE_DEFINITIONS:
 			stage_definitions.append(definition)
 

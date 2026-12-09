@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import sys
@@ -21,7 +22,61 @@ def _verified_file(directory, relative, expected):
         raise ValueError("artifact digest mismatch")
 
 
-def _advance_catalog(catalog, manifest, manifest_hash):
+def _read_bounded(path, limits):
+    with path.open("rb") as source:
+        data = source.read(limits["max_bytes"] + 1)
+    if len(data) > limits["max_bytes"]:
+        raise ValueError("release metadata exceeds max_bytes")
+    return data
+
+
+def _unique_object(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate release metadata member")
+    return result
+
+
+def _validate_metadata(document, size, limits):
+    if size > limits["max_bytes"]:
+        raise ValueError("release metadata exceeds max_bytes")
+    if not isinstance(document, dict):
+        raise ValueError("release metadata must be an object")
+    nodes = 0
+
+    def visit(value, depth):
+        nonlocal nodes
+        nodes += 1
+        if nodes > limits["max_nodes"]:
+            raise ValueError("release metadata exceeds max_nodes")
+        if isinstance(value, str):
+            if len(value) > limits["max_string_chars"]:
+                raise ValueError("release metadata exceeds max_string_chars")
+        elif type(value) is int and not -(2**63) <= value < 2**63:
+            raise ValueError("release metadata integer outside int64")
+        elif isinstance(value, float) and not math.isfinite(value):
+            raise ValueError("non-finite release metadata number")
+        elif isinstance(value, (dict, list)):
+            if depth > limits["max_depth"]:
+                raise ValueError("release metadata exceeds max_depth")
+            if isinstance(value, dict):
+                for name, item in value.items():
+                    visit(name, depth + 1)
+                    visit(item, depth + 1)
+            else:
+                for item in value:
+                    visit(item, depth + 1)
+
+    visit(document, 1)
+
+
+def _decode_metadata(data, limits):
+    document = json.loads(data.decode("utf-8"), object_pairs_hook=_unique_object)
+    _validate_metadata(document, len(data), limits)
+    return document
+
+
+def _advance_catalog(catalog, manifest, manifest_hash, limits):
     """Construct the next catalog from verified immutable receipts under the writer lock."""
     if catalog.get("format") != "gf.config.catalog.v2":
         raise ValueError("invalid release catalog")
@@ -37,10 +92,12 @@ def _advance_catalog(catalog, manifest, manifest_hash):
         catalog["latest"][name] = ref
     if "registry" in manifest:
         catalog["registries"][manifest["registry_domain"]] = {**manifest["registry"], "batch_id": manifest["batch_id"]}
-    return json.dumps(catalog, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    payload = json.dumps(catalog, ensure_ascii=False, separators=(",", ":"), sort_keys=True, allow_nan=False).encode("utf-8")
+    _validate_metadata(catalog, len(payload), limits)
+    return payload
 
 
-def publish(root, batch_id, expected, cancel_path="", candidate_digest="", registry_path="", registry_digest="", *, outcome=None):
+def publish(root, batch_id, expected, cancel_path="", candidate_digest="", registry_path="", registry_digest="", *, limits, outcome=None):
     if outcome is None:
         outcome = {}
     if len(batch_id) != 32 or any(c not in "0123456789abcdef" for c in batch_id):
@@ -50,9 +107,9 @@ def publish(root, batch_id, expected, cancel_path="", candidate_digest="", regis
     candidate = (directory / "manifest.json").resolve(strict=True)
     if candidate.parent != directory or directory.resolve(strict=True) != directory:
         raise ValueError("invalid candidate path")
-    data = candidate.read_bytes()
+    data = _read_bounded(candidate, limits)
     manifest_hash = hashlib.sha256(data).hexdigest()
-    manifest = json.loads(data)
+    manifest = _decode_metadata(data, limits)
     if (candidate_digest and candidate_digest != manifest_hash) or manifest["batch_id"] != batch_id:
         raise ValueError("candidate identity changed")
     if manifest.get("format") != "gf.config.release.v2" or manifest.get("baseline_sha256") != expected:
@@ -80,11 +137,11 @@ def publish(root, batch_id, expected, cancel_path="", candidate_digest="", regis
         else:
             import fcntl
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        previous = current.read_bytes() if current.exists() else None
+        previous = _read_bounded(current, limits) if current.exists() else None
         actual = hashlib.sha256(previous).hexdigest() if previous is not None else "missing"
         if actual != expected:
             raise ValueError("stale release baseline")
-        catalog = json.loads(previous) if previous is not None else {
+        catalog = _decode_metadata(previous, limits) if previous is not None else {
             "format": "gf.config.catalog.v2", "default_group": "", "groups": {}, "latest": {}, "registries": {}
         }
         if registry_path:
@@ -97,7 +154,7 @@ def publish(root, batch_id, expected, cancel_path="", candidate_digest="", regis
         pointer = root / (".current-" + batch_id + ".tmp")
         try:
             with pointer.open("xb") as dst:
-                dst.write(_advance_catalog(catalog, manifest, manifest_hash))
+                dst.write(_advance_catalog(catalog, manifest, manifest_hash, limits))
                 dst.flush()
                 os.fsync(dst.fileno())
             deadline = time.monotonic() + 1.0
@@ -124,6 +181,9 @@ if __name__ == "__main__":
     parser.add_argument("root")
     parser.add_argument("batch_id")
     parser.add_argument("expected")
+    dimensions = ("max_bytes", "max_nodes", "max_depth", "max_string_chars")
+    for dimension in dimensions:
+        parser.add_argument("--" + dimension.replace("_", "-"), type=int, required=True)
     parser.add_argument("--cancel-path", default="")
     parser.add_argument("--manifest-sha256", dest="candidate_digest", default="")
     parser.add_argument("--registry-path", default="")
@@ -131,8 +191,12 @@ if __name__ == "__main__":
     args = parser.parse_args()
     receipt = {"batch_id": args.batch_id, "sha256": args.candidate_digest, "status": "not_committed"}
     try:
-        publish(**vars(args), outcome=receipt)
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+        options = vars(args).copy()
+        limits = {key: options.pop(key) for key in dimensions}
+        if any(value < 1 for value in limits.values()):
+            raise ValueError("invalid release metadata limits")
+        publish(**options, limits=limits, outcome=receipt)
+    except (OSError, ValueError, KeyError, TypeError, RecursionError) as exc:
         receipt["error"] = str(exc)
     print("GF_CONFIG_COMMIT=" + json.dumps(receipt), flush=True)
     sys.exit(0 if receipt["status"] == "committed" and "error" not in receipt else 1)

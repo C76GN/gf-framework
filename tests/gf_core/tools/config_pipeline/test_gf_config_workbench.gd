@@ -2345,14 +2345,27 @@ func test_workbench_publishes_the_reviewed_candidate_for_the_same_selection() ->
 		"items",
 		_root_path.path_join("generated")
 	)
-	session.get_profile().release_root = _root_path.path_join("releases")
+	var profile: GFConfigPipelineProfile = session.get_profile()
+	profile.release_root = _root_path.path_join("releases")
+	for consumer: String in ["client", "server"]:
+		var target: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
+		target.target_id = StringName(consumer)
+		target.root_tables = ["items"]
+		target.visible_fields = {
+			"items": ["id", "name"],
+		}
+		target.output_path = _root_path.path_join(consumer + ".json")
+		profile.consumer_targets.append(target)
 	assert_true(
 		GFVariantData.get_option_bool(
 			session.save_profile(_root_path.path_join("batch.tres")),
 			"success"
 		)
 	)
-	var compiled: Dictionary = session.run_operation("compile", {})
+	var compiled: Dictionary = session.run_operation(
+		"compile",
+		{ "targets": "client" }
+	)
 	assert_true(
 		GFVariantData.get_option_bool(compiled, "success"),
 		str(compiled.get("error"))
@@ -2364,6 +2377,19 @@ func test_workbench_publishes_the_reviewed_candidate_for_the_same_selection() ->
 	assert_false(FileAccess.file_exists(current))
 	var args: PackedStringArray = session.make_arguments("publish", {})
 	assert_true("--candidate-batch" in args and batch in args)
+	assert_false("--max-validation-cells" in args)
+	assert_false("--max-source-bytes" in args)
+	var explicit: PackedStringArray = session.make_arguments(
+		"publish",
+		{ "write_manifest": true }
+	)
+	assert_true("--write-manifest" in explicit)
+	var invalid: Dictionary = GFConfigPipelineCommand.new().run(explicit)
+	assert_false(GFVariantData.get_option_bool(invalid, "success"))
+	assert_string_contains(
+		str(invalid.error),
+		"candidate_option_not_allowed"
+	)
 	session.adopt_release_result(
 		compiled,
 		session.capture_release_inputs()
@@ -2381,6 +2407,11 @@ func test_workbench_publishes_the_reviewed_candidate_for_the_same_selection() ->
 	)
 	if published.success:
 		assert_eq(
-			str(GFConfigRelease.pin(current).get_identity().batch_id),
+			str(
+				GFConfigRelease.pin(
+					current,
+					["client"]
+				).get_identity().batch_id
+			),
 			batch
 		)

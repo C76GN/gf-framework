@@ -34,10 +34,7 @@ func _init() -> void:
 	else:
 		result = command.run(
 			args,
-			{
-				"job_directory": directory,
-				"build_options": { "include_rule_source": true },
-			}
+			{ "job_directory": directory, "report_rule_source": true, }
 		)
 	var file: FileAccess = FileAccess.open(
 		directory.path_join("result.tmp"),

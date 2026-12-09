@@ -6,7 +6,7 @@
 
 各目标的数据库和访问器路径共用写入器的 URI 规范化，并按忽略大小写的可移植身份检查冲突。首尾空白、点段或大小写别名不能形成独立产物；本次显式路径覆盖也不能占用其他目标或另一种产物的路径。
 
-Profile 的 `consumer_targets` 最多容纳 64 个 `GFConfigPipelineConsumerTarget`。每个目标声明唯一 `target_id`、根表 `root_tables`、每表可见字段 `visible_fields`，以及数据库和可选访问器的输出路径。构建单个目标可使用 `--target` 或 `default_consumer_target`。批次编译、预览和发布默认选中所有声明的目标，`--targets` 可指定子集。
+Profile 的 `consumer_targets` 最多容纳 64 个 `GFConfigPipelineConsumerTarget`。每个目标声明唯一 `target_id`、根表 `root_tables`、每表可见字段 `visible_fields`，以及数据库和可选访问器的输出路径。构建单个目标可使用 `--target` 或 `default_consumer_target`。新编译默认选中全部声明目标，`--targets` 可指定子集。预览或发布已有候选时，省略目标会沿用候选的目标集合。
 
 ```gdscript
 var client := GFConfigPipelineConsumerTarget.new()
@@ -99,7 +99,7 @@ profile.stable_id_restorations = {
 
 ## 固定一个发布批次
 
-调用批次入口即可通过同一份发布目录选择完整批次或子集。未设置 `release_root` 时，框架按 Profile 建立默认发布根。根目录可选 `user://config-releases` 或项目的 `res://.godot/config-releases`。制作端提交需要 Python 3，可用 `GF_PYTHON` 指定解释器。游戏和分发工具通过 `GFConfigRelease` 读取已发布文件。
+调用批次入口即可通过同一份发布目录选择完整批次或子集。省略 `release_root` 时，框架从已加载 Profile 的资源路径或项目分配的稳定 `profile_id` 推导默认根。内存中的 Profile 若两者都没有，编译、预览和发布均会在写文件前返回 `release_identity_required`。直接导出和直接登记 ID 可继续使用匿名 Profile。根目录可选 `user://config-releases` 或项目的 `res://.godot/config-releases`。制作端提交需要 Python 3，可用 `GF_PYTHON` 指定解释器。游戏和分发工具通过 `GFConfigRelease` 读取已发布文件。
 
 | 动作 | 产物与对当前版本的影响 |
 | --- | --- |
@@ -110,11 +110,17 @@ profile.stable_id_restorations = {
 
 对应脚本入口为 `GFConfigPipeline.compile_release()`、`preview_release()`、`publish_release()`。`export_profile()` 和 CLI `export --target client` 始终把所选目标写到声明路径，`export --dry-run` 预检本次文件写入。增删备用目标不会改变交付方式。工作台分别提供直接导出、编译、批次预览和发布按钮。在同一 Profile 和目标选择上，编译后直接发布会复用该候选。可以保存候选并在之后经过审核再发布。
 
+候选 ID 指向完成编译时的目标、选项和产物。已有候选的 `target` 或 `targets` 是可选断言，集合不同会返回 `candidate_targets_mismatch`。候选模式可设置严格警告门禁、登记授权、预期输入和发布基线。传入 `version`、`save_options`、编译预算或未知参数会返回 `candidate_option_not_allowed` 并指出参数名。候选清单保存原编译阶段的实现路径、版本和内容摘要，以及各目标的选项摘要。终端报告保留 `compiler_sha256` 和完整清单的位置。项目更换编译阶段后，如需采用新规则，须重新编译并审核新候选。
+
+例如，只编译了 `client` 的候选可通过 `publish_release(profile, {"candidate_batch": id})` 发布。读者使用 `GFConfigRelease.pin(current, ["client"])` 固定该批。若从未发布过完整批次，`pin(current)` 仍返回 `null`。
+
 每个目标使用自己的字段授权和输出格式。目标的 `output_format` 留空会继承 Profile 保存设置，`auto` 按目的路径扩展名推断。显式 `json` 可写到 `.txt` 等分发路径，资源写出器可保存 `Rect2` 等 Godot 类型。只有投影到某个 JSON 目标的值超出该写出器的值域时，该目标才会失败。批次清单记录输入摘要、目标产物及各自的 SHA-256。作者表格的历史由项目在 Git 或表格对比工具中维护。
 
 发布差异按目标比较候选数据库、访问器和分发路径。每个目标的基线都是它最近一次成功发布的产物，即使那次只发布了一个子集。报告给出 `baseline_batch` 和比较精度。首次发布显示 `no_baseline`，读取失败或比较预算耗尽显示 `unavailable`，此时 `change_count` 为空。行身份唯一时可列出具体字段变化。合法重复 ID 的表使用表级变化，只有字节差异能确认时报告产物级变化。后台命令保留精确计数、批次身份和发布状态，界面明细最多展示 64 条。
 
 `current.json` 在同一次替换中记录完整批次、各子集、各目标最近发布以及该发布根内的稳定 ID 历史。目标顺序不影响子集身份。发布子集可更新该目标的下次比较基线，读取完整批次的游戏仍能固定此前的整批。任一目标未通过门禁或候选过期会在切换前拒绝。
+
+候选清单与发布目录使用同一套运行时元数据预算。每个文件最多 1 MiB、131072 个节点和 64 层容器，每个键或字符串最多 1048576 个 Unicode 码点。键、容器和标量各算一个节点。提交程序在替换 `current.json` 前检查新目录实际编码后的字节和结构，超限即拒绝，上一批仍可读取。
 
 `publication_status` 区分 `committed`、`not_committed` 和 `unknown`。提交子进程失去确认时，框架会核对当前目标组中的批次 ID 和清单 SHA-256。匹配时仍报告已发布；后续批次已经覆盖指针时，结果可能保持未知，此时 `published` 为 `null`。API、CLI 和工作台保留尝试的批次、候选路径、摘要和子进程退出码，供项目协调核实。框架不会自动重试或回滚。
 

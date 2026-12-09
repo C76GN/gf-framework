@@ -197,7 +197,7 @@ func build_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -
 func compile_release(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:
 ```
 
-编译所有选定目标并保留不可变候选目录。
+编译所有选定目标并保留不可变候选目录。此入口要求新编译，不能传入 candidate_batch。
 
 参数：
 
@@ -210,7 +210,7 @@ func compile_release(profile: GFConfigPipelineProfile, options: Dictionary = {})
 
 结构：
 
-- `options`: targets、target、strict、register_ids、expected_input_digest、expected_release_base、candidate_batch 及编译预算。
+- `options`: 新编译支持 target 或 targets、strict、register_ids、expected_input_digest、expected_release_base 及编译选项。预览或发布已有 candidate_batch 时只接受目标断言、发布门禁和授权。
 - `return`: success、error、publication_status（committed、not_committed 或 unknown）、published（未知为 null）、commit_exit_code、commit_diagnostic、candidate_sha256、candidate_path、manifest_path、manifest、release_diff、failed_target 和 report。
 
 <a id="member-gfconfigpipeline-methods-preview_release"></a>
@@ -237,7 +237,7 @@ func preview_release(profile: GFConfigPipelineProfile, options: Dictionary = {})
 
 结构：
 
-- `options`: targets、target、strict、register_ids、expected_input_digest、expected_release_base、candidate_batch 及编译预算。
+- `options`: 新编译支持 target 或 targets、strict、register_ids、expected_input_digest、expected_release_base 及编译选项。预览或发布已有 candidate_batch 时只接受目标断言、发布门禁和授权。
 - `return`: success、error、publication_status（committed、not_committed 或 unknown）、published（未知为 null）、commit_exit_code、commit_diagnostic、candidate_sha256、candidate_path、manifest_path、manifest、release_diff、failed_target 和 report。
 
 <a id="member-gfconfigpipeline-methods-publish_release"></a>
@@ -264,7 +264,7 @@ func publish_release(profile: GFConfigPipelineProfile, options: Dictionary = {})
 
 结构：
 
-- `options`: targets、target、strict、register_ids、expected_input_digest、expected_release_base、candidate_batch 及编译预算。
+- `options`: 新编译支持 target 或 targets、strict、register_ids、expected_input_digest、expected_release_base 及编译选项。预览或发布已有 candidate_batch 时只接受目标断言、发布门禁和授权。
 - `return`: success、error、publication_status（committed、not_committed 或 unknown）、published（未知为 null）、commit_exit_code、commit_diagnostic、candidate_sha256、candidate_path、manifest_path、manifest、release_diff、failed_target 和 report。
 
 <a id="member-gfconfigpipeline-methods-export_profile"></a>

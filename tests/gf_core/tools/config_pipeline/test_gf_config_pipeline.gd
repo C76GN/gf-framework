@@ -6600,6 +6600,16 @@ func test_large_headless_publish_retains_its_terminal_identity_and_diff_count() 
 		profile.sources[0].source_path,
 		"\n".join(rows) + "\n"
 	)
+	var selection: Dictionary = runner.export_profile_path(
+		profile_path,
+		{ "release_action": "compile", "target": "server" }
+	)
+	assert_true(
+		GFVariantData.get_option_bool(selection, "success"),
+		str(selection.error)
+	)
+	if not selection.success:
+		return
 	var job: BackgroundJob = BackgroundJob.new()
 	var started: bool = job.start(
 		[
@@ -6607,8 +6617,8 @@ func test_large_headless_publish_retains_its_terminal_identity_and_diff_count() 
 			profile_path,
 			"--operation",
 			"publish",
-			"--targets",
-			"server",
+			"--candidate-batch",
+			str(selection.manifest.batch_id),
 			"--json",
 		]
 	)
@@ -7089,4 +7099,186 @@ func test_lost_commit_acknowledgement_retains_identity_through_cli_and_worker() 
 		str(rejected.manifest.batch_id),
 		str(first.manifest.batch_id)
 	)
+	_remove_release_fixture(profile.release_root)
+
+
+func test_anonymous_batch_requires_explicit_identity_before_writing() -> void:
+	var profile: GFConfigPipelineProfile = _review_release_profile()
+	var fixture: String = profile.release_root
+	profile.release_root = ""
+	profile.profile_id = &" "
+	profile.default_consumer_target = &"client"
+	var pipe: GFConfigPipeline = GFConfigPipeline.new()
+	for result: Dictionary in [
+		pipe.compile_release(profile),
+		pipe.preview_release(profile),
+		pipe.publish_release(profile),
+	]:
+		assert_false(GFVariantData.get_option_bool(result, "success"))
+		assert_string_contains(
+			str(result.error),
+			"release_identity_required"
+		)
+		assert_eq(
+			str(result.candidate_path),
+			""
+		)
+	assert_false(DirAccess.dir_exists_absolute(fixture))
+	profile.stable_id_registry_path = fixture.path_join("ids.json")
+	profile.stable_id_bindings = {
+		"items": { "symbol_field": "name", "id_field": "id" },
+	}
+	var direct: Dictionary = pipe.export_profile(
+		profile,
+		{ "register_ids": true }
+	)
+	assert_true(
+		GFVariantData.get_option_bool(direct, "success"),
+		str(direct.error)
+	)
+	assert_true(FileAccess.file_exists(profile.stable_id_registry_path))
+	profile.stable_id_registry_path = ""
+	profile.stable_id_bindings = {}
+	profile.release_root = fixture.path_join("explicit")
+	var explicit: Dictionary = pipe.publish_release(profile)
+	assert_true(
+		GFVariantData.get_option_bool(explicit, "success"),
+		str(explicit.error)
+	)
+	profile.release_root = ""
+	profile.profile_id = StringName("test-" + Crypto.new().generate_random_bytes(12).hex_encode())
+	var named: Dictionary = pipe.publish_release(profile)
+	assert_true(
+		GFVariantData.get_option_bool(named, "success"),
+		str(named.error)
+	)
+	profile.profile_id = &""
+	var saved_path: String = fixture.path_join("profile.tres")
+	assert_eq(
+		ResourceSaver.save(profile, saved_path),
+		OK
+	)
+	var saved: Dictionary = GFConfigPipelineRunner.new().export_profile_path(
+		saved_path,
+		{ "release_action": "publish" }
+	)
+	assert_true(
+		GFVariantData.get_option_bool(saved, "success"),
+		str(saved.error)
+	)
+	if named.success and saved.success:
+		assert_ne(
+			str(named.manifest_path),
+			str(saved.manifest_path)
+		)
+		assert_ne(
+			str(saved.manifest_path),
+			str(explicit.manifest_path)
+		)
+		_remove_release_fixture(str(named.manifest_path).get_base_dir())
+		_remove_release_fixture(str(saved.manifest_path).get_base_dir())
+	_remove_release_fixture(fixture)
+
+
+func test_candidate_keeps_original_options_stages_and_target_subset() -> void:
+	var profile: GFConfigPipelineProfile = _review_release_profile()
+	var client: GFConfigPipelineConsumerTarget = profile.consumer_targets[0]
+	client.output_path = profile.release_root.path_join("client.json")
+	var pipe: GFConfigPipeline = GFConfigPipeline.new()
+	var compiled: Dictionary = pipe.compile_release(
+		profile,
+		{
+			"target": "client",
+			"version": "A",
+			"save_options": { "include_schema": false },
+		}
+	)
+	assert_true(
+		GFVariantData.get_option_bool(compiled, "success"),
+		str(compiled.error)
+	)
+	if not compiled.success:
+		return
+	var manifest: Dictionary = compiled.manifest
+	assert_eq(
+		str(manifest.compiler_sha256).length(),
+		64
+	)
+	assert_eq(
+		str(manifest.target_options_sha256.client).length(),
+		64
+	)
+	var entries: Array = manifest.compiler_fingerprint.stage_entries
+	assert_false(entries.is_empty())
+	for entry: Dictionary in entries:
+		assert_true(
+			FileAccess.file_exists(str(entry.path)),
+			str(entry.path)
+		)
+		assert_eq(
+			FileAccess.get_sha256(str(entry.path)),
+			str(entry.sha256)
+		)
+	var promotion: Dictionary = { "candidate_batch": manifest.batch_id }
+	for key: String in [
+		"version",
+		"save_options",
+		"unknown_option",
+	]:
+		var overlay: Dictionary = promotion.duplicate()
+		overlay[key] = "B"
+		if key == "save_options":
+			overlay[key] = { "include_schema": true }
+		var refused: Dictionary = pipe.publish_release(profile, overlay)
+		assert_eq(
+			str(refused.error),
+			"candidate_option_not_allowed: " + key
+		)
+	assert_false(FileAccess.file_exists(str(compiled.manifest_path)))
+	var stage: _ReceiptMissingIrValidationStage = _ReceiptMissingIrValidationStage.new()
+	var _configured: GFConfigPipeline = pipe.configure_stages(
+		null,
+		null,
+		stage
+	)
+	var fresh: Dictionary = pipe.compile_release(profile)
+	assert_false(GFVariantData.get_option_bool(fresh, "success"))
+	assert_gt(stage.call_count, 0)
+	var calls: int = stage.call_count
+	var published: Dictionary = pipe.publish_release(profile, promotion)
+	assert_true(
+		GFVariantData.get_option_bool(published, "success"),
+		str(published.error)
+	)
+	assert_eq(stage.call_count, calls)
+	var committed: Dictionary = published.manifest
+	assert_eq(
+		str(committed.compiler_sha256),
+		str(manifest.compiler_sha256)
+	)
+	assert_eq(
+		GFVariantData.get_option_dictionary(committed, "targets"),
+		GFVariantData.get_option_dictionary(manifest, "targets")
+	)
+	var current: String = compiled.manifest_path
+	assert_null(GFConfigRelease.pin(current))
+	var pinned: GFConfigRelease = GFConfigRelease.pin(
+		current,
+		["client"]
+	)
+	assert_not_null(pinned)
+	if pinned != null:
+		var artifact: Dictionary = pinned.read_artifact(&"client")
+		assert_eq(
+			str(artifact.sha256),
+			str(manifest.targets.client.database.sha256)
+		)
+		var bytes: PackedByteArray = artifact.bytes
+		var data: Dictionary = JSON.parse_string(bytes.get_string_from_utf8())
+		assert_eq(
+			str(data.version),
+			"A"
+		)
+		var table: Dictionary = data.tables[0]
+		assert_false(table.has("schema"))
 	_remove_release_fixture(profile.release_root)

@@ -141,7 +141,7 @@ const _BUILD_OPTION_KEYS: PackedStringArray = [
 ## @schema consumer_targets: Array[GFConfigPipelineConsumerTarget]，最多64项，ID唯一；每个目标需要独立的非空输出路径。
 @export var consumer_targets: Array[GFConfigPipelineConsumerTarget] = []
 
-## 批次发布根。支持 user:// 和 res://.godot/。未设置时按 Profile 使用独立默认根。
+## 批次发布根。支持 user:// 和 res://.godot/。省略时按 Profile 的资源路径或稳定 profile_id 推导默认根。匿名内存 Profile 须显式设置此项才能执行批次操作。
 ## [br]
 ## @api public
 ## [br]

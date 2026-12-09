@@ -2,6 +2,27 @@
 extends GutTest
 
 
+class DeferredValueControl extends Control:
+	signal value_changed(value: int)
+	var _value: int = 0
+
+
+	func get_value() -> int:
+		return _value
+
+
+	func set_value(next: int) -> void:
+		_value = next
+		value_changed.emit.call_deferred(next)
+
+
+	func try_set_silently(next: Variant) -> bool:
+		if not next is int:
+			return false
+		_value = next
+		return true
+
+
 # --- 私有变量 ---
 
 var _controls: Array[Control] = []
@@ -126,6 +147,52 @@ func _make_binder() -> GFFormBinder:
 	var binder: GFFormBinder = GFFormBinder.new()
 	_binders.append(binder)
 	return binder
+
+
+func test_deferred_custom_control_only_refreshes_with_an_explicit_silent_writer() -> void:
+	var binder: GFFormBinder = _make_binder()
+	var control: DeferredValueControl = DeferredValueControl.new()
+	add_child(control)
+	_track_control(control)
+	binder.bind_field(&"custom", control)
+	watch_signals(binder)
+	assert_false(binder.refresh_field(&"custom", 7))
+	assert_eq(
+		control.get_value(),
+		0
+	)
+	binder.bind_field(
+		&"custom",
+		control,
+		null,
+		control.try_set_silently
+	)
+	assert_true(binder.refresh_field(&"custom", 7))
+	assert_false(binder.refresh_field(&"custom", "unsupported"))
+	assert_eq(
+		control.get_value(),
+		7
+	)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_signal_emit_count(
+		binder,
+		"field_changed",
+		0
+	)
+	assert_true(binder.set_field_value(&"custom", 7))
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_signal_emitted_with_parameters(
+		binder,
+		"field_changed",
+		[&"custom", 7]
+	)
+	assert_signal_emit_count(
+		binder,
+		"field_changed",
+		1
+	)
 
 
 func test_model_refresh_is_silent_then_user_edits_are_delivered() -> void:

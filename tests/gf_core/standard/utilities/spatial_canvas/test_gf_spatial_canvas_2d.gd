@@ -4258,6 +4258,35 @@ func test_debug_snapshot_is_json_safe_and_excludes_callbacks_and_project_payload
 
 # --- 私有/辅助方法 ---
 
+func test_system_pan_preserves_half_pixel_steps_at_large_world_centers() -> void:
+	var canvas: GFSpatialCanvas2D = _make_canvas()
+	var start: Vector2 = Vector2(1000000, 0)
+	assert_true(canvas.set_view(start, 8.0))
+	var origin: Vector2 = canvas.world_to_canvas(start)
+	watch_signals(canvas)
+	var pan: InputEventPanGesture = InputEventPanGesture.new()
+	pan.position = Vector2(401.25, 299.75)
+	pan.delta = Vector2(0.5, 0)
+	for index: int in 16:
+		assert_eq(
+			canvas.handle_input_event(pan),
+			GFSpatialCanvas2D.InputDisposition.CONSUMED
+		)
+	assert_eq(
+		canvas.get_world_center(),
+		start - Vector2.RIGHT
+	)
+	assert_eq(
+		canvas.world_to_canvas(start) - origin,
+		Vector2(8, 0)
+	)
+	assert_signal_emit_count(
+		canvas,
+		"view_changed",
+		16
+	)
+
+
 func _make_canvas(canvas_size: Vector2 = Vector2(800.0, 600.0)) -> GFSpatialCanvas2D:
 	var canvas: GFSpatialCanvas2D = GFSpatialCanvas2D.new()
 	add_child_autofree(canvas)

@@ -325,7 +325,7 @@ func build_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -
 	return _build_profile(profile, options)
 
 
-## 编译所有选定目标并保留不可变候选目录。
+## 编译所有选定目标并保留不可变候选目录。此入口要求新编译，不能传入 candidate_batch。
 ## [br]
 ## @api public
 ## [br]
@@ -335,7 +335,7 @@ func build_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -
 ## [br]
 ## @param options: 本次操作和目标选择。
 ## [br]
-## @schema options: targets、target、strict、register_ids、expected_input_digest、expected_release_base、candidate_batch 及编译预算。
+## @schema options: 新编译支持 target 或 targets、strict、register_ids、expected_input_digest、expected_release_base 及编译选项。预览或发布已有 candidate_batch 时只接受目标断言、发布门禁和授权。
 ## [br]
 ## @return: 本次操作的结果与批次凭据。
 ## [br]
@@ -358,7 +358,7 @@ func compile_release(profile: GFConfigPipelineProfile, options: Dictionary = {})
 ## [br]
 ## @param options: 本次操作和目标选择。
 ## [br]
-## @schema options: targets、target、strict、register_ids、expected_input_digest、expected_release_base、candidate_batch 及编译预算。
+## @schema options: 新编译支持 target 或 targets、strict、register_ids、expected_input_digest、expected_release_base 及编译选项。预览或发布已有 candidate_batch 时只接受目标断言、发布门禁和授权。
 ## [br]
 ## @return: 本次操作的结果与批次凭据。
 ## [br]
@@ -381,7 +381,7 @@ func preview_release(profile: GFConfigPipelineProfile, options: Dictionary = {})
 ## [br]
 ## @param options: 本次操作和目标选择。
 ## [br]
-## @schema options: targets、target、strict、register_ids、expected_input_digest、expected_release_base、candidate_batch 及编译预算。
+## @schema options: 新编译支持 target 或 targets、strict、register_ids、expected_input_digest、expected_release_base 及编译选项。预览或发布已有 candidate_batch 时只接受目标断言、发布门禁和授权。
 ## [br]
 ## @return: 本次操作的结果与批次凭据。
 ## [br]
@@ -2880,9 +2880,13 @@ func _export_release(
 	effective["release_action"] = action
 	const Publisher = preload("res://addons/gf/tools/config_pipeline/gf_config_batch_publisher.gd")
 	var publisher: Publisher = Publisher.new()
+	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
+	if not effective.has("candidate_batch"):
+		helper.configure_compiler_stages(get_stage_descriptors())
 	return publisher.publish(
 		profile,
 		effective,
+		helper,
 		_build_database,
 		_make_profile_build_session,
 		_target_stage,

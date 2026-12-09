@@ -245,7 +245,7 @@ func inspect_profile_path(profile_path: String, options: Dictionary = {}) -> Dic
 ## [br]
 ## @param options: 加载、构建、保存、访问器生成和增量导出覆盖选项；output_path、非空 access_output_path 与使用中的 manifest_path 必须位于 res:// 或 user:// URI 域，并在 freshness 判断前完成规范化与校验。
 ## [br]
-## @schema options: Dictionary，可包含 type_hint、cache_mode、output_path、build_options、save_options、access_output_path、access_options、access_class_name、access_provider_accessor、database_id、version、metadata、validate_database、validate_schema、parse_options、rebuild_indexes、changed_only、manifest_path、write_manifest、manifest_options、manifest_metadata、max_freshness_file_bytes、max_freshness_total_bytes 和 max_freshness_entries；各产物 options 可包含 allow_parent_output_path、allow_gf_source_output 和 allow_unowned_overwrite，其中 parent opt-in 不能越过 resource URI 根。批次操作支持 release_action（compile、preview、publish）、target、targets、candidate_batch、register_ids、expected_input_digest 和 expected_release_base。
+## @schema options: Dictionary，可包含 type_hint、cache_mode、output_path、build_options、save_options、access_output_path、access_options、access_class_name、access_provider_accessor、database_id、version、metadata、validate_database、validate_schema、parse_options、rebuild_indexes、changed_only、manifest_path、write_manifest、manifest_options、manifest_metadata、max_freshness_file_bytes、max_freshness_total_bytes 和 max_freshness_entries；各产物 options 可包含 allow_parent_output_path、allow_gf_source_output 和 allow_unowned_overwrite，其中 parent opt-in 不能越过 resource URI 根。批次操作支持 release_action（compile、preview、publish）、target、targets、candidate_batch、register_ids、expected_input_digest 和 expected_release_base。已有候选只接受目标断言、门禁和登记授权，加载参数仅用于加载 Profile。
 ## [br]
 ## @return: 执行结果及所选操作的凭据。
 ## [br]
@@ -267,6 +267,9 @@ func export_profile_path(profile_path: String, options: Dictionary = {}) -> Dict
 		&"publish",
 	]:
 		var release_pipeline: GFConfigPipeline = GFConfigPipeline.new()
+		options = options.duplicate()
+		var _type_removed: bool = options.erase("type_hint")
+		var _cache_removed: bool = options.erase("cache_mode")
 		var release: Dictionary
 		if action == &"preview" or GFVariantData.get_option_bool(options, "dry_run"):
 			release = release_pipeline.preview_release(profile, options)

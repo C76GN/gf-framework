@@ -121,6 +121,12 @@ func run(arguments: PackedStringArray = PackedStringArray(), base_options: Dicti
 	)
 	var profile_path: String = GFVariantData.get_option_string(parse_result, "profile_path")
 	var options: Dictionary = GFVariantData.get_option_dictionary(parse_result, "options").duplicate(true)
+	var include_source: bool = GFVariantData.get_option_bool(options, "report_rule_source")
+	var _removed: bool = options.erase("report_rule_source")
+	if include_source and not options.has("candidate_batch"):
+		var build: Dictionary = GFVariantData.get_option_dictionary(options, "build_options").duplicate()
+		build["include_rule_source"] = true
+		options["build_options"] = build
 	var runner: GFConfigPipelineRunner = GFConfigPipelineRunner.new()
 	var runner_result: Dictionary = _run_operation(
 		runner,

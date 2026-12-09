@@ -4136,9 +4136,13 @@ func _on_gesture_updated(snapshot: Dictionary, _event: InputEvent) -> void:
 		_min_zoom,
 		_max_zoom
 	)
-	var prior_anchor: Vector2 = canvas_to_world(center - pan_delta)
-	var next_center: Vector2 = prior_anchor - (center - size * 0.5) / next_zoom
-	var _applied: bool = set_view(next_center, next_zoom)
+	# 在画布局部合成位移，大世界中心只参与最后一次加法。
+	var focus_offset: Vector2 = center - size * 0.5
+	var world_delta: Vector2 = focus_offset * (1.0 / _zoom - 1.0 / next_zoom) - pan_delta / _zoom
+	var _applied: bool = set_view(
+		_world_center + world_delta,
+		next_zoom
+	)
 
 
 ## 清除手势活跃标志并释放 RAW_TOUCH 的输入占用，不释放其他输入来源的捕获。

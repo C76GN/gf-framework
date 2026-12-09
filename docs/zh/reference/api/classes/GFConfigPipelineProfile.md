@@ -265,7 +265,7 @@ var consumer_targets: Array[GFConfigPipelineConsumerTarget] = []
 var release_root: String = ""
 ```
 
-批次发布根。支持 user:// 和 res://.godot/。未设置时按 Profile 使用独立默认根。
+批次发布根。支持 user:// 和 res://.godot/。省略时按 Profile 的资源路径或稳定 profile_id 推导默认根。匿名内存 Profile 须显式设置此项才能执行批次操作。
 
 <a id="member-gfconfigpipelineprofile-properties-default_consumer_target"></a>
 

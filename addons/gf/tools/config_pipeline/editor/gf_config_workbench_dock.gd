@@ -1581,10 +1581,13 @@ func _request_run(
 		var target_id: String = selected_target
 		if not target_id.is_empty():
 			_last_options["target"] = target_id
-	_last_options["baseline_profile"] = _baseline_profile.text.strip_edges()
+	if operation == "diff":
+		_last_options["baseline_profile"] = _baseline_profile.text.strip_edges()
 	if batch_operation and not _batch_targets.text.strip_edges().is_empty():
 		_last_options["targets"] = _batch_targets.text.strip_edges()
 	for option: String in _checks:
+		if batch_operation and option in ["changed_only", "write_manifest"]:
+			continue
 		var checkbox: CheckBox = _checks[option]
 		_last_options[option] = checkbox.button_pressed
 	if requires_save:

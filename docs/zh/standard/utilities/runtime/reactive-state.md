@@ -123,3 +123,13 @@ binder.bind_control(store, "profile.name", %NameEdit, {
 
 
 对于 `ButtonGroup`，刷新某个按钮为按下时会静默取消组内其余按钮的按下状态。组的当前选择随之更新，下一次用户操作仍按控件正常的信号顺序通知。
+
+
+自定义控件的普通 setter 可以延迟或合并通知。要支持静默回显，在绑定时显式传入一个接收模型值并返回 `bool` 的方法。下面的控件提供了这个方法。
+
+```gdscript
+binder.bind_field(&"amount", amount_control, null, amount_control.try_set_silently)
+var displayed := binder.refresh_field(&"amount", 7)
+```
+
+静默写入方法返回 `true` 表示值已经更新，且没有发出或排队发送本次更新的值变化通知。无法处理传入值时，方法应在修改控件前返回 `false`。缺少该方法的自定义控件仍支持 `set_field_value()`，静默刷新会返回 `false` 并保留原值。之后的真实通知会正常转发，包括与上一次回显值相同的通知。

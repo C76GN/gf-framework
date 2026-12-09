@@ -350,9 +350,7 @@ func run_operation(operation: String, options: Dictionary) -> Dictionary:
 	var start_usec: int = Time.get_ticks_usec()
 	_result = _COMMAND_SCRIPT.new().run(
 		make_arguments(operation, options),
-		{
-			"build_options": { "include_rule_source": true },
-		}
+		{ "report_rule_source": true, }
 	)
 	_result["elapsed_msec"] = float(Time.get_ticks_usec() - start_usec) / 1000.0
 	var runner_result: Dictionary = GFVariantData.get_option_dictionary(_result, "runner_result")
@@ -401,15 +399,6 @@ func make_arguments(operation: String, options: Dictionary) -> PackedStringArray
 		operation,
 		"--json",
 	]
-	if not GFVariantData.get_option_bool(options, "background"):
-		arguments.append_array(
-			[
-				"--max-validation-cells",
-				"4000",
-				"--max-source-bytes",
-				str(_MAX_SOURCE_BYTES),
-			]
-		)
 	for option: String in [
 		"dry_run",
 		"register_ids",
@@ -460,13 +449,7 @@ func make_arguments(operation: String, options: Dictionary) -> PackedStringArray
 			selected.sort()
 			var compiled: PackedStringArray = PackedStringArray(GFVariantData.get_option_dictionary(candidate, "targets").keys())
 			compiled.sort()
-			if (
-				(
-					selected.is_empty()
-					and GFVariantData.get_option_bool(candidate, "full_selection")
-				)
-				or selected == compiled
-			):
+			if (selected.is_empty() or selected == compiled):
 				arguments.append_array(["--candidate-batch", GFVariantData.get_option_string(candidate, "batch_id")])
 		arguments.append_array(["--expected-input-digest", _preview_input_digest])
 		if (
@@ -475,6 +458,15 @@ func make_arguments(operation: String, options: Dictionary) -> PackedStringArray
 			and _preview_release_path == _profile_path
 		):
 			arguments.append_array(["--expected-release-base", _preview_release_base])
+	if not GFVariantData.get_option_bool(options, "background") and not arguments.has("--candidate-batch"):
+		arguments.append_array(
+			[
+				"--max-validation-cells",
+				"4000",
+				"--max-source-bytes",
+				str(_MAX_SOURCE_BYTES),
+			]
+		)
 	return arguments
 
 

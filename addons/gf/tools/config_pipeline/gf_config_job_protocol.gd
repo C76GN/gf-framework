@@ -57,6 +57,8 @@ static func make_command_report(result: Dictionary) -> Dictionary:
 		"timestamp",
 		"baseline_sha256",
 		"full_selection",
+		"compiler_sha256",
+		"target_options_sha256",
 		"targets",
 	]:
 		if manifest.has(key):

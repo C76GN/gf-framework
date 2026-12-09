@@ -41,7 +41,7 @@ static func pin(current_path: String, targets: PackedStringArray = []) -> GFConf
 | `current_path` | 发布根中的 current.json。 |
 | `targets` | 指定曾一起发布的目标集合；空数组选择最近一次完整发布。目标顺序无关。 |
 
-返回：固定的不可变批次；所选集合尚未发布或凭据无效时返回 null。
+返回：固定的不可变批次；所选集合尚未发布或凭据无效时返回 null。只发布过子集时，省略目标返回 null。
 
 <a id="member-gfconfigrelease-methods-get_identity"></a>
 

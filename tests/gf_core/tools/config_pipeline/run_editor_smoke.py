@@ -7,6 +7,7 @@ import io
 import json
 import os
 from pathlib import Path
+import runpy
 import stat
 import subprocess
 import sys
@@ -100,6 +101,7 @@ class ReleaseCommitTests(unittest.TestCase):
 		temp = tempfile.TemporaryDirectory()
 		self.addCleanup(temp.cleanup)
 		self.root = Path(temp.name)
+		self.limits = {"max_bytes": 16384, "max_nodes": 4096, "max_depth": 32, "max_string_chars": 4096}
 		self.publisher = self.root / "commit_release.py"
 		self.publisher.write_bytes(PUBLISHER.read_bytes())
 		self.current = self.root / "current.json"
@@ -107,12 +109,12 @@ class ReleaseCommitTests(unittest.TestCase):
 		subprocess.run(self.command(self.first, "missing"), check=True, capture_output=True, timeout=15)
 		self.baseline = hashlib.sha256(self.current.read_bytes()).hexdigest()
 
-	def make_batch(self):
+	def make_batch(self, names=("client", "server")):
 		batch = uuid.uuid4().hex
 		folder = self.root / "batches" / batch
 		folder.mkdir(parents=True)
 		targets = {}
-		for target in ("client", "server"):
+		for target in names:
 			payload = f"{target}/{batch}".encode()
 			relative = "t-" + hashlib.sha256(target.encode()).hexdigest()[:16] + "/database.json"
 			file = folder / relative
@@ -127,7 +129,8 @@ class ReleaseCommitTests(unittest.TestCase):
 		return batch
 
 	def command(self, batch, base):
-		return [sys.executable, str(self.publisher), str(self.root), batch, base]
+		return [sys.executable, str(self.publisher), str(self.root), batch, base,
+			*(f"--{name.replace('_', '-')}={value}" for name, value in self.limits.items())]
 
 	def checked_read(self):
 		for attempt in range(9):
@@ -148,6 +151,45 @@ class ReleaseCommitTests(unittest.TestCase):
 			receipt = artifacts["database"]
 			self.assertEqual(hashlib.sha256((folder / receipt["path"]).read_bytes()).hexdigest(), receipt["sha256"])
 		return manifest["batch_id"]
+
+	def test_catalog_byte_limit_precedes_switch_and_counts_encoded_bytes(self):
+		original = self.current.read_bytes()
+		names = ("手机", "工具")
+		batch = self.make_batch(names)
+		manifest = self.root / "batches" / batch / "manifest.json"
+		digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
+		ref = {"batch_id": batch, "sha256": digest}
+		catalog = json.loads(original)
+		group = hashlib.sha256("\n".join(sorted(names)).encode()).hexdigest()
+		catalog["groups"][group] = ref
+		catalog["default_group"] = group
+		catalog["latest"].update(dict.fromkeys(names, ref))
+		payload = json.dumps(catalog, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode()
+		self.assertLess(max(len(original), manifest.stat().st_size), len(payload) - 1)
+		for limit, status in ((len(payload) - 1, "not_committed"), (len(payload), "committed")):
+			self.limits["max_bytes"] = limit
+			cmd = [*self.command(batch, self.baseline), "--manifest-sha256=" + digest]
+			run = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+			receipt = json.loads(run.stdout.removeprefix("GF_CONFIG_COMMIT="))
+			self.assertEqual((receipt["batch_id"], receipt["sha256"], receipt["status"]), (batch, digest, status))
+			if status == "not_committed":
+				self.assertNotEqual(run.returncode, 0)
+				self.assertIn("max_bytes", receipt["error"])
+				self.assertEqual(self.current.read_bytes(), original)
+				self.assertEqual(self.checked_read(), self.first)
+			else:
+				self.assertEqual(run.returncode, 0)
+				self.assertEqual(self.current.read_bytes(), payload)
+				self.assertEqual(self.checked_read(), batch)
+
+	def test_metadata_shape_limits_count_containers_keys_and_unicode_codepoints(self):
+		validate = runpy.run_path(str(self.publisher))["_decode_metadata"]
+		data = '{"猫":[["🙂x"]]}'.encode()
+		exact = dict(max_bytes=len(data), max_nodes=5, max_depth=3, max_string_chars=2)
+		self.assertEqual(validate(data, exact), {"猫": [["🙂x"]]})
+		for key in exact:
+			with self.subTest(dimension=key), self.assertRaisesRegex(ValueError, key):
+				validate(data, {**exact, key: exact[key] - 1})
 
 	def test_competing_publishers_expose_only_complete_batches(self):
 		batches = [self.make_batch() for _ in range(4)]
@@ -193,7 +235,7 @@ class ReleaseCommitTests(unittest.TestCase):
 	def test_process_termination_before_switch_preserves_previous_batch(self):
 		ready = self.root / "ready"
 		hold_before_replace = """
-import importlib.util, sys, time
+import importlib.util, json, sys, time
 from pathlib import Path
 spec = importlib.util.spec_from_file_location("release", sys.argv[1])
 module = importlib.util.module_from_spec(spec)
@@ -202,10 +244,10 @@ def hold(*args):
     Path(sys.argv[5]).touch()
     time.sleep(60)
 module.os.replace = hold
-module.publish(*sys.argv[2:5])
+module.publish(*sys.argv[2:5], limits=json.loads(sys.argv[6]))
 """
 		writer = subprocess.Popen([sys.executable, "-B", "-c", hold_before_replace, str(self.publisher),
-			str(self.root), self.make_batch(), self.baseline, str(ready)])
+			str(self.root), self.make_batch(), self.baseline, str(ready), json.dumps(self.limits)])
 		try:
 			deadline = time.monotonic() + 10
 			while not ready.exists() and writer.poll() is None and time.monotonic() < deadline:
@@ -224,15 +266,15 @@ module.publish(*sys.argv[2:5])
 		batch = self.make_batch()
 		ready = self.root / "switched"
 		wait_to_acknowledge = """
-import runpy, sys, time
+import json, runpy, sys, time
 from pathlib import Path
 publish = runpy.run_path(sys.argv[1])["publish"]
-publish(*sys.argv[2:5])
+publish(*sys.argv[2:5], limits=json.loads(sys.argv[6]))
 Path(sys.argv[5]).touch()
 time.sleep(60)
 """
 		writer = subprocess.Popen([sys.executable, "-B", "-c", wait_to_acknowledge, str(self.publisher),
-			str(self.root), batch, self.baseline, str(ready)])
+			str(self.root), batch, self.baseline, str(ready), json.dumps(self.limits)])
 		try:
 			deadline = time.monotonic() + 10
 			while not ready.exists() and writer.poll() is None and time.monotonic() < deadline:

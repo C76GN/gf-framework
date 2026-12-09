@@ -34,15 +34,15 @@ var _manifest: Dictionary
 ## [br]
 ## @param targets: 指定曾一起发布的目标集合；空数组选择最近一次完整发布。目标顺序无关。
 ## [br]
-## @return: 固定的不可变批次；所选集合尚未发布或凭据无效时返回 null。
+## @return: 固定的不可变批次；所选集合尚未发布或凭据无效时返回 null。只发布过子集时，省略目标返回 null。
 static func pin(current_path: String, targets: PackedStringArray = []) -> GFConfigRelease:
-	var read: Dictionary = _read_manifest(current_path)
+	var read: Dictionary = read_metadata_for_framework(current_path)
 	if OS.get_name() == "Windows":
 		for attempt: int in 8:
 			if read.ok or not read.error_kind in ["open_failed", "read_failed"]:
 				break
 			OS.delay_msec(2)
-			read = _read_manifest(current_path)
+			read = read_metadata_for_framework(current_path)
 	if not read.ok:
 		return null
 	var catalog: Dictionary = read.data
@@ -187,7 +187,7 @@ static func read_manifest_for_framework(root: String, receipt: Dictionary) -> Di
 	):
 		return {}
 	var path: String = root.path_join("batches").path_join(id).path_join("manifest.json")
-	var read: Dictionary = _read_manifest(path)
+	var read: Dictionary = read_metadata_for_framework(path)
 	if not read.ok or read.content_sha256 != expected:
 		return {}
 	var manifest: Dictionary = read.data
@@ -204,18 +204,37 @@ static func read_manifest_for_framework(root: String, receipt: Dictionary) -> Di
 	return manifest
 
 
-# --- 私有/辅助方法 ---
-
-## 读取已知格式的有界 JSON 元数据并同时获得原始字节摘要。
+## 发布目录与批次清单共享的 JSON 协议预算，供制作端最终提交时使用。
 ## [br]
-## @api private
-static func _read_manifest(path: String) -> Dictionary:
+## @api framework_internal
+## [br]
+## @return: UTF-8 字节数、节点、容器深度及单个字符串的上限，以及严格解析开关。
+## [br]
+## @schema return: max_bytes、max_nodes、max_depth、max_string_chars、exact_integers、reject_duplicate_members、include_content_sha256。
+static func metadata_options_for_framework() -> Dictionary:
+	return {
+		"max_bytes": 1048576,
+		"max_nodes": 131072,
+		"max_depth": 64,
+		"max_string_chars": 1048576,
+		"exact_integers": true,
+		"reject_duplicate_members": true,
+		"include_content_sha256": true,
+	}
+
+
+## 按发布协议读取有界元数据，并对实际读取的字节计算摘要。
+## [br]
+## @api framework_internal
+## [br]
+## @param path: 发布目录或批次清单路径。
+## [br]
+## @return: JSON 文档读取结果。
+## [br]
+## @schema return: GFJsonDocumentReader 的 ok、data、error_kind、content_sha256 和预算报告。
+static func read_metadata_for_framework(path: String) -> Dictionary:
 	return GFJsonDocumentReader.read_file(
 		path,
 		GFJsonDocumentReader.Root.OBJECT,
-		{
-			"exact_integers": true,
-			"reject_duplicate_members": true,
-			"include_content_sha256": true,
-		}
+		metadata_options_for_framework()
 	)

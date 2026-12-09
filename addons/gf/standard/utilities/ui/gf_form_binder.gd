@@ -56,10 +56,13 @@ var _fields: Dictionary = {}
 ## @param default_value: 控件失效或读取失败时的默认值。
 ## [br]
 ## @schema default_value: Variant，控件失效或读取失败时返回的默认值。
+## [br]
+## @param silent_writer: 可选静默写入函数，接收一个值并返回 bool。成功时不得发送或排队发送值变化通知；无法写入时须保持原值并返回 false。
 func bind_field(
 	key: StringName,
 	control: Control,
-	default_value: Variant = null
+	default_value: Variant = null,
+	silent_writer: Callable = Callable()
 ) -> void:
 	if key == &"":
 		push_error("[GFFormBinder][form_binder.field_key_empty] Cannot bind_field: field key is empty.")
@@ -83,6 +86,7 @@ func bind_field(
 	_fields[key] = {
 		"control_ref": weakref(control),
 		"default_value": default_value,
+		"silent_writer": silent_writer,
 		"value_changed_connections": value_changed_connections,
 		"tree_exited_callable": tree_exited_callback,
 	}
@@ -182,7 +186,7 @@ func set_field_value(key: StringName, value: Variant) -> bool:
 ## [br]
 ## @schema value: 与 set_field_value 相同的控件值。
 ## [br]
-## @return: 已写入有效控件时返回 true。
+## @return: 已完成静默写入时返回 true。自定义控件缺少 silent_writer 或不支持该值时返回 false。
 func refresh_field(key: StringName, value: Variant) -> bool:
 	var control: Control = _get_control(key)
 	if control == null:
@@ -190,8 +194,16 @@ func refresh_field(key: StringName, value: Variant) -> bool:
 	var info: Dictionary = _get_field_info(key)
 	var depth: int = GFVariantData.get_option_int(info, "refresh_depth")
 	info["refresh_depth"] = depth + 1
-	var written: bool = true
-	if control is Range:
+	var written: bool = false
+	var writer: Callable = info["silent_writer"]
+	if not writer.is_null():
+		if writer.is_valid() and writer.get_argument_count() == 1:
+			written = is_same(
+				writer.call(value),
+				true
+			)
+	elif control is Range:
+		written = true
 		(control as Range).set_value_no_signal(GFVariantData.to_float(value))
 	elif (
 		control is BaseButton
@@ -211,7 +223,14 @@ func refresh_field(key: StringName, value: Variant) -> bool:
 				if peer != button and peer.button_pressed:
 					peer.set_pressed_no_signal(false)
 		button.set_pressed_no_signal(pressed)
-	else:
+		written = true
+	elif (
+		control is LineEdit
+		or control is TextEdit
+		or control is ItemList
+		or control is OptionButton
+		or control is ColorPickerButton
+	):
 		written = GFControlValueAdapter.set_value(control, value)
 	info["refresh_depth"] = depth
 	return written
