@@ -147,14 +147,14 @@ static func _is_closed(source: String) -> bool:
 			if stack.is_empty() or stack.pop_back() != tag.substr(1):
 				return false
 		else:
-			var name: String = tag.get_slice(" ", 0).get_slice("=", 0)
+			var tag_name: String = tag.get_slice(" ", 0).get_slice("=", 0)
 			var parent: String = stack.back() if not stack.is_empty() else ""
-			if (name == "cell") != (parent == "table"):
+			if (tag_name == "cell") != (parent == "table"):
 				return false
-			if not _valid_opener(tag, name):
+			if not _valid_opener(tag, tag_name):
 				return false
-			if not _is_singleton(name):
-				stack.append(name)
+			if not _is_singleton(tag_name):
+				stack.append(tag_name)
 		start = source.find(
 			"[",
 			end + 1
@@ -187,8 +187,8 @@ static func _tag_end(source: String, start: int) -> int:
 ## Godot 直接写入字符、换行或分隔线的标签不会压入样式栈。
 ## [br]
 ## @api private
-static func _is_singleton(name: String) -> bool:
-	return name in [
+static func _is_singleton(tag_name: String) -> bool:
+	return tag_name in [
 		"lb",
 		"rb",
 		"br",
@@ -217,21 +217,21 @@ static func _is_singleton(name: String) -> bool:
 ## 自定义效果使用 Godot 的「名称 + 空格分隔选项」形式。
 ## [br]
 ## @api private
-static func _valid_opener(tag: String, name: String) -> bool:
+static func _valid_opener(tag: String, tag_name: String) -> bool:
 	if (
-		name.is_empty()
-		or name.begins_with("/")
-		or name.contains('"')
-		or name.contains("'")
+		tag_name.is_empty()
+		or tag_name.begins_with("/")
+		or tag_name.contains('"')
+		or tag_name.contains("'")
 	):
 		return false
-	match name:
+	match tag_name:
 		"b", "i", "code", "center", "fill", "left", "right", "indent":
-			return tag == name
+			return tag == tag_name
 		"char", "table", "color", "bgcolor", "fgcolor", "lang", "hint", "outline_color", "outline_size", "font_size", "opentype_features", "otf":
-			return tag.begins_with(name + "=")
+			return tag.begins_with(tag_name + "=")
 		"ul":
-			return tag == name or tag.begins_with("ul bullet=")
+			return tag == tag_name or tag.begins_with("ul bullet=")
 		"ol":
 			return tag in [
 				"ol",
@@ -242,11 +242,11 @@ static func _valid_opener(tag: String, name: String) -> bool:
 				"ol type=I",
 			]
 		"u", "s", "p":
-			return tag == name or tag.begins_with(name + " ")
+			return tag == tag_name or tag.begins_with(tag_name + " ")
 		"url", "cell", "font", "dropcap", "img", "hr", "fade", "shake", "wave", "tornado", "rainbow", "pulse":
 			return true
-	if _is_singleton(name):
-		return tag == name
+	if _is_singleton(tag_name):
+		return tag == tag_name
 	# Godot 为这些原生标签保留了整个前缀，不能将其误认为同名的项目效果。
 	for prefix: String in [
 		"font",
@@ -254,12 +254,12 @@ static func _valid_opener(tag: String, name: String) -> bool:
 		"img",
 		"hr",
 	]:
-		if name.begins_with(prefix):
+		if tag_name.begins_with(prefix):
 			return false
 	return (
 		not tag.contains("[")
 		and (
-			tag == name
-			or tag.begins_with(name + " ")
+			tag == tag_name
+			or tag.begins_with(tag_name + " ")
 		)
 	)
