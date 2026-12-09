@@ -324,3 +324,199 @@ func test_filled_values_stay_literal_through_godot_and_explicit_tokens_make_imag
 		label.get_parsed_text(),
 		"[b]Hello"
 	)
+
+
+func test_replace_variables_unresolved_token_keeps_configured_delimiters() -> void:
+	var values: Dictionary = { "item": GFRichTextValue.token("missing") }
+	var label: RichTextLabel = RichTextLabel.new()
+	add_child_autofree(label)
+	label.bbcode_enabled = true
+	var calls: Array[String] = []
+	var missing: Callable = func(key: String) -> Variant:
+		calls.append(key)
+		return null
+	for delimiters: Array in [
+		[":", ":"],
+		["[", "]"],
+	]:
+		var prefix: String = delimiters[0]
+		var suffix: String = delimiters[1]
+		var options: Dictionary = { "token_prefix": prefix, "token_suffix": suffix }
+		for resolver: Callable in [Callable(), missing]:
+			calls.clear()
+			options.token_resolver = resolver
+			var source_token: String = prefix + "source" + suffix
+			var spelling: String = prefix + "missing" + suffix
+			var result: String = GFRichTextFormatter.replace_variables(
+				source_token + "|{{item}}",
+				values,
+				Callable(),
+				options
+			)
+			label.clear()
+			label.append_text(result)
+			assert_eq(
+				label.get_parsed_text(),
+				source_token + "|" + spelling
+			)
+			assert_eq(
+				calls,
+				["missing"] if resolver.is_valid() else []
+			)
+
+
+func test_explicit_bbcode_from_variable_and_token_is_native_and_never_rescanned() -> void:
+	var label: RichTextLabel = RichTextLabel.new()
+	add_child_autofree(label)
+	label.bbcode_enabled = true
+	var content: String = "[color=#ff0000][b]Sword[/b][/color]"
+	var fragment: GFRichTextValue = GFRichTextValue.bbcode(content)
+	var calls: Array[String] = []
+	var options: Dictionary = {
+		"variables": {
+			"item": fragment,
+			"literal": content,
+			"ref": GFRichTextValue.token("item"),
+		},
+		"token_resolver": func(key: String) -> Variant:
+			calls.append(key)
+			if key == "item":
+				return fragment
+			return content,
+	}
+	var template: String = "{{item}}|:item:|{{ref}}|{{literal}}|:plain:|售价 100"
+	for mode: StringName in [
+		GFRichTextFormatter.MARKUP_PLAIN,
+		GFRichTextFormatter.MARKUP_BBCODE,
+		GFRichTextFormatter.MARKUP_MARKDOWN,
+	]:
+		options.markup = mode
+		calls.clear()
+		var result: String = GFRichTextFormatter.to_bbcode(template, options)
+		var escaped: String = GFRichTextFormatter.escape_bbcode(content)
+		assert_eq(
+			result,
+			"|".join(
+				[
+					content,
+					content,
+					content,
+					escaped,
+					escaped,
+					"售价 100",
+				]
+			)
+		)
+		label.clear()
+		label.append_text(result)
+		assert_eq(
+			label.get_parsed_text(),
+			"Sword|Sword|Sword|" + content + "|" + content + "|售价 100"
+		)
+		assert_eq(
+			calls,
+			[
+				"item",
+				"item",
+				"plain",
+			]
+		)
+	var opaque: String = "[b]{{item}} :item: " + "\\\\" + "share[/b]"
+	options.variables.item = GFRichTextValue.bbcode(opaque)
+	options.escape_policy = GFTextPlaceholders.EscapePolicy.BACKSLASH
+	calls.clear()
+	assert_eq(
+		GFRichTextFormatter.to_bbcode("{{item}}", options),
+		opaque
+	)
+	assert_true(calls.is_empty())
+
+
+func test_bad_fragment_is_entirely_literal_even_inside_outer_native_style() -> void:
+	var label: RichTextLabel = RichTextLabel.new()
+	add_child_autofree(label)
+	label.bbcode_enabled = true
+	for source: String in [
+		"[color=red]Sword",
+		"[/b]",
+		"[b][i]Sword[/b][/i]",
+		"[b",
+		"[url=\"open]X[/url]",
+		"[b ignored]X[/b]",
+		"[color]X[/color]",
+		"[font_extra]X[/font_extra]",
+		"[cell]X[/cell]",
+	]:
+		var value: GFRichTextValue = GFRichTextValue.bbcode(source)
+		assert_eq(
+			value.get_kind(),
+			GFRichTextValue.Kind.LITERAL,
+			source
+		)
+		var result: String = GFRichTextFormatter.replace_variables(
+			"[b]before {{item}} after[/b] price",
+			{ "item": value }
+		)
+		label.clear()
+		label.append_text(result)
+		assert_eq(
+			label.get_parsed_text(),
+			"before " + source + " after price"
+		)
+		assert_eq(
+			result,
+			"[b]before " + GFRichTextFormatter.escape_bbcode(source) + " after[/b] price"
+		)
+
+
+func test_bbcode_fragment_preserves_native_parameters_custom_effects_and_literal_name() -> void:
+	var display_name: String = "Sword[/color] [b]Ada[/b]"
+	var color: Color = Color.RED
+	var source: String = (
+		"[color=#%s][b]%s[/b][/color]"
+		% [color.to_html(false), GFRichTextFormatter.escape_bbcode(display_name)]
+	)
+	var item: GFRichTextValue = GFRichTextValue.bbcode(source)
+	assert_eq(
+		item.get_kind(),
+		GFRichTextValue.Kind.BBCODE
+	)
+	var label: RichTextLabel = RichTextLabel.new()
+	add_child_autofree(label)
+	label.bbcode_enabled = true
+	label.append_text(
+		GFRichTextFormatter.replace_variables(
+			"{{item}} | price",
+			{ "item": item }
+		)
+	)
+	assert_eq(
+		label.get_parsed_text(),
+		display_name + " | price"
+	)
+	for valid: String in [
+		"[url href=\"a[b]\"]link[/url]",
+		"[project-fx intensity=7]effect[/project-fx]",
+		"[b][lb]X[rb][br][/b]",
+		"[table=1][cell]x[/cell][/table]",
+	]:
+		assert_eq(
+			GFRichTextValue.bbcode(valid).get_kind(),
+			GFRichTextValue.Kind.BBCODE,
+			valid
+		)
+	var rich: GFRichTextValue = GFRichTextValue.bbcode("[color=red]X[/color]")
+	var options: Dictionary = {
+		"markup": GFRichTextFormatter.MARKUP_MARKDOWN,
+		"variables": { "item": rich, "url": "https://example.com" },
+	}
+	assert_eq(
+		GFRichTextFormatter.to_bbcode("[{{item}}]({{url}})", options),
+		"[url=https://example.com][color=red]X[/color][/url]"
+	)
+	label.clear()
+	label.append_text(GFRichTextFormatter.to_bbcode("[link]({{item}}) next", options))
+	assert_eq(
+		label.get_parsed_text(),
+		"[link](X) next"
+	)

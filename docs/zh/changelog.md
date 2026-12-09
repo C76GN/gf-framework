@@ -6,7 +6,7 @@
 
 ### 🚀 新增特性 (Added)
 
-- 富文本校验与显示共享原模板解析。变量和回调返回的字符串按文字导出，使用 `GFRichTextValue.token()` 或 `image()` 插入显式标记或图片。工作台清空发布目标框会切换为全部目标。ZIP 单次读取预算为零时保留条目供重试。
+- 富文本校验与显示共享原模板解析。变量和回调返回的字符串按文字导出，使用 `GFRichTextValue.token()`、`image()` 或 `bbcode()` 插入显式标记、图片或可信的 Godot 样式片段。工作台清空发布目标框会切换为全部目标。ZIP 单次读取预算为零时保留条目供重试。
 
 - 配置流水线提供独立的编译、预览和发布入口，可按批次 ID 发布已审核的产物。候选保存编译阶段身份，发布时拒绝编译参数覆盖。无稳定身份的 Profile 必须指定发布根，目录将超过运行时读取上限时保留上一批。发布按目标格式写出并与该目标最近一次发布比较。直接导出写所选目标的声明路径，各入口按规范登记路径共享稳定 ID 历史。提交确认丢失时保留批次身份并报告可核实的发布状态。导入支持精确 int64、普通 JSON 浮点范围、CSV 物理行宽及可选反斜杠转义的多语言参数校验。[配置批次](editor/tools/config-pipeline-targets.md)
 - 空间画布支持原子编辑和有预算的可见集游标。远坐标微移与双指缩放均发布最终视图。系统平移手势在远坐标下保留半像素步进。[空间画布](standard/input-flow/spatial-canvas-2d.md)
@@ -95,6 +95,8 @@
 
 ### 🔧 API 变动说明 (API Changes)
 
+- `GFRichTextValue.bbcode()` 接收独立的可信 Godot 片段，可通过变量或 token 解析器插入。边界错误时整段按文字显示。`replace_variables()` 会保留未解析显式 token 的两侧分隔符。
+
 - Manifest 通过 `GFExtensionManifest.validate(manifest)` 合并基础错误和项目约束。项目拒绝会阻止实际启用。[读取与校验](extensions/manifest/loading-validation.md)
 - 配置规则的 `_add_issue()` 现在接收普通字符串和结构化诊断。校验报告从摘要生产者取得词条身份，项目自由文字可与框架模板同文。[校验报告](standard/foundation/data-validation/validation-reporting/reports-diagnostics/report-objects.md)
 
@@ -117,6 +119,8 @@
 - `GFSpatialCanvas2D` 新增 `resolve_wheel_zoom_target()`，返回输入路由结果和受画布约束的缩放目标。
 
 ### 📘 升级指南 (Migration Guide)
+
+- 移除 `escape_variable_values` 和 `escape_token_values`。需要样式的 resolver 改为返回 `GFRichTextValue.bbcode(...)`，其余字符串直接返回。原先插值颜色属性的模板改为插入完整 `{{item}}` 片段，用受控的 `Color` 构造属性，用 `escape_bbcode()` 转义名称。[装备名迁移示例](standard/utilities/runtime/settings-ui-scene/ui-stack-routing/viewport-text-node-tools/text-richtext.md#按稀有度显示装备名)
 
 - Manifest 子类将原先覆写 `get_validation_errors()` 或 `get_validation_diagnostics()` 的准入规则迁入 `_get_project_validation_diagnostics()`。读取结构化结果的调用方改用 `GFExtensionManifest.validate(manifest)`。[项目约束与缓存](extensions/manifest/loading-validation.md)
 - 覆写 `GFConfigValidationRule._add_issue()` 时将 `message: String` 改为 `message: Variant`。显示原文时调用 `GFDiagnosticMessage.raw_text(message)`，向父类传递原始 `message`。[覆写示例](standard/utilities/io/config-remote-outbox/config-provider/validation-importer/validation-rules.md#使用边界)

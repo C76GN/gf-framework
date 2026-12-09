@@ -71,7 +71,7 @@ static func to_bbcode(text: String, options: Dictionary = {}) -> String:
 	return _format(
 		text,
 		options,
-		false
+		GFTextPlaceholders.Scope.ALL
 	)
 
 
@@ -83,27 +83,10 @@ static func to_bbcode(text: String, options: Dictionary = {}) -> String:
 ## [br]
 ## @return BBCode 文本。
 static func markdown_to_bbcode(text: String) -> String:
-	var pattern: String = ("!\\[([^\\]]*)\\]\\(([^\\)]+)\\)" + "|\\[([^\\]]+)\\]\\(([^\\)]+)\\)" + "|`([^`]+)`" + "|\\*\\*([^\\*]+)\\*\\*" + "|\\*([^\\*]+)\\*" + "|~~([^~]+)~~")
-	return _replace_regex_matches(
+	return _markdown(
 		text,
-		pattern,
-		func(match_result: RegExMatch) -> String:
-			if not match_result.get_string(2).is_empty():
-				return "[img]%s[/img]" % escape_bbcode(match_result.get_string(2))
-			if not match_result.get_string(4).is_empty():
-				return (
-					"[url=%s]%s[/url]"
-					% [escape_bbcode(match_result.get_string(4)), escape_bbcode(match_result.get_string(3)),]
-				)
-			if not match_result.get_string(5).is_empty():
-				return "[code]%s[/code]" % escape_bbcode(match_result.get_string(5))
-			if not match_result.get_string(6).is_empty():
-				return "[b]%s[/b]" % escape_bbcode(match_result.get_string(6))
-			if not match_result.get_string(7).is_empty():
-				return "[i]%s[/i]" % escape_bbcode(match_result.get_string(7))
-			if not match_result.get_string(8).is_empty():
-				return "[s]%s[/s]" % escape_bbcode(match_result.get_string(8))
-			return escape_bbcode(match_result.get_string(0))
+		"",
+		[]
 	)
 
 
@@ -119,13 +102,13 @@ static func markdown_to_bbcode(text: String) -> String:
 ## [br]
 ## @param resolver: 可选变量解析回调，签名为 func(name: String) -> Variant。
 ## [br]
-## @param options: 可选设置，支持 variable_prefix、variable_suffix、missing_variable_text 和 escape_policy。
+## @param options: 模板只扫描变量，显式 token 按项目的 token_resolver 和分隔符解析或回显。
 ## [br]
 ## @return 替换后的文本。
 ## [br]
-## @schema variables: Dictionary，key 为变量名 String，普通 value 按文字显示，GFRichTextValue 可显式插入标记或图像。
+## @schema variables: Dictionary，key 为变量名 String，普通 value 按文字显示，GFRichTextValue 可显式插入标记、图像或可信 BBCode 片段。
 ## [br]
-## @schema options: Dictionary，支持 variable_prefix、variable_suffix、missing_variable_text 和 escape_policy。
+## @schema options: Dictionary，支持 variable_prefix、variable_suffix、missing_variable_text、token_resolver、token_prefix、token_suffix 和 escape_policy。
 static func replace_variables(
 	text: String,
 	variables: Dictionary = {},
@@ -134,17 +117,13 @@ static func replace_variables(
 ) -> String:
 	var settings: Dictionary = options.duplicate()
 	settings.merge(
-		{
-			"variables": variables,
-			"variable_resolver": resolver,
-			"token_prefix": "",
-		},
+		{ "variables": variables, "variable_resolver": resolver, },
 		true
 	)
 	return _format(
 		text,
 		settings,
-		true
+		GFTextPlaceholders.Scope.VARIABLES
 	)
 
 
@@ -170,13 +149,13 @@ static func replace_tokens(
 ) -> String:
 	var settings: Dictionary = options.duplicate()
 	settings.merge(
-		{ "token_resolver": resolver, "variable_prefix": "" },
+		{ "token_resolver": resolver },
 		true
 	)
 	return _format(
 		text,
 		settings,
-		false
+		GFTextPlaceholders.Scope.TOKENS
 	)
 
 
@@ -227,6 +206,44 @@ static func strip_bbcode(text: String) -> String:
 
 
 # --- 私有/辅助方法 ---
+
+## 生成 Markdown 的 Godot 标签。不能安全写入链接属性或图像路径的值保留在文字位置。
+## [br]
+## @api private
+static func _markdown(
+	text: String,
+	marker: String,
+	safe_destinations: Array[bool]
+) -> String:
+	var pattern: String = ("!\\[([^\\]]*)\\]\\(([^\\)]+)\\)" + "|\\[([^\\]]+)\\]\\(([^\\)]+)\\)" + "|`([^`]+)`" + "|\\*\\*([^\\*]+)\\*\\*" + "|\\*([^\\*]+)\\*" + "|~~([^~]+)~~")
+	return _replace_regex_matches(
+		text,
+		pattern,
+		func(match_result: RegExMatch) -> String:
+			var destination: String = match_result.get_string(2) + match_result.get_string(4)
+			if not marker.is_empty() and destination.contains(marker):
+				for part: String in destination.split(marker).slice(1):
+					var index: int = part.get_slice(";", 0).to_int()
+					if not safe_destinations[index]:
+						return escape_bbcode(match_result.get_string(0))
+			if not match_result.get_string(2).is_empty():
+				return "[img]%s[/img]" % escape_bbcode(match_result.get_string(2))
+			if not match_result.get_string(4).is_empty():
+				return (
+					"[url=%s]%s[/url]"
+					% [escape_bbcode(match_result.get_string(4)), escape_bbcode(match_result.get_string(3)),]
+				)
+			if not match_result.get_string(5).is_empty():
+				return "[code]%s[/code]" % escape_bbcode(match_result.get_string(5))
+			if not match_result.get_string(6).is_empty():
+				return "[b]%s[/b]" % escape_bbcode(match_result.get_string(6))
+			if not match_result.get_string(7).is_empty():
+				return "[i]%s[/i]" % escape_bbcode(match_result.get_string(7))
+			if not match_result.get_string(8).is_empty():
+				return "[s]%s[/s]" % escape_bbcode(match_result.get_string(8))
+			return escape_bbcode(match_result.get_string(0))
+	)
+
 
 ## 从 options 读取指定值；仅当值为 Callable 时返回，否则返回空回调。
 ## [br]
@@ -314,9 +331,14 @@ static func _replace_regex_matches(
 static func _format(
 	text: String,
 	options: Dictionary,
-	force_variables: bool
+	scope: GFTextPlaceholders.Scope
 ) -> String:
-	var nodes: Array[Dictionary] = GFTextPlaceholders.parse(text, options)
+	var force_variables: bool = scope == GFTextPlaceholders.Scope.VARIABLES
+	var nodes: Array[Dictionary] = GFTextPlaceholders.parse(
+		text,
+		options,
+		scope
+	)
 	var variables: Dictionary = GFVariantData.get_option_dictionary(options, "variables")
 	var variable: Callable = _get_callable_option(options, "variable_resolver")
 	var token: Callable = _get_callable_option(options, "token_resolver")
@@ -458,7 +480,11 @@ static func _value_piece(
 	if value is GFRichTextValue:
 		var rich: GFRichTextValue = value
 		var payload: String = rich.get_value()
-		if rich.is_image():
+		if rich.get_kind() == GFRichTextValue.Kind.BBCODE:
+			return _Fragment.new(payload, _FragmentOrigin.RICH)
+		if rich.get_kind() == GFRichTextValue.Kind.LITERAL:
+			return _Fragment.new(payload, _FragmentOrigin.LITERAL)
+		if rich.get_kind() == GFRichTextValue.Kind.IMAGE:
 			if (
 				not payload.is_empty()
 				and not payload.contains("[")
@@ -512,22 +538,40 @@ static func _merge_source(pieces: Array[_Fragment]) -> Array[_Fragment]:
 static func _closed_bbcode(source: String) -> String:
 	if not source.contains("["):
 		return source
-	var start: int = 0
 	var pieces: Array[String] = []
-	var close: int = source.find("]")
-	while close >= 0:
-		var group: String = source.substr(
-			start,
-			close - start
+	var start: int = 0
+	var open: int = -1
+	var quote: int = 0
+	for index: int in range(source.length()):
+		var ch: int = source.unicode_at(index)
+		if ch == 91:
+			if open >= 0:
+				pieces.append(
+					source.substr(
+						start,
+						open - start
+					) + "[lb]"
+				)
+				start = open + 1
+			open = index
+			quote = 0
+		elif open >= 0:
+			if quote != 0:
+				if ch == quote:
+					quote = 0
+			elif ch == 34 or ch == 39:
+				quote = ch
+			elif ch == 93:
+				open = -1
+	if open >= 0:
+		pieces.append(
+			source.substr(
+				start,
+				open - start
+			) + "[lb]"
 		)
-		var opening: int = group.rfind("[")
-		if opening < 0:
-			pieces.append(group + "]")
-		else:
-			pieces.append(group.left(opening).replace("[", "[lb]") + group.substr(opening) + "]")
-		start = close + 1
-		close = source.find("]", start)
-	pieces.append(source.substr(start).replace("[", "[lb]"))
+		start = open + 1
+	pieces.append(source.substr(start))
 	return "".join(pieces)
 
 
@@ -541,6 +585,7 @@ static func _render_fragments(
 ) -> String:
 	var text: Array[String] = []
 	var values: Array[String] = []
+	var safe_destinations: Array[bool] = []
 	var marker: String = "\uFDD0\uFDD1"
 	if markup == MARKUP_MARKDOWN:
 		while source.contains(marker):
@@ -558,12 +603,22 @@ static func _render_fragments(
 		if markup == MARKUP_MARKDOWN:
 			text.append(marker + str(values.size()) + ";")
 			values.append(rendered)
+			safe_destinations.append(
+				piece._origin == _FragmentOrigin.LITERAL
+				and not rendered.contains("[")
+				and not rendered.contains('"')
+				and not rendered.contains("'")
+			)
 		else:
 			text.append(rendered)
 	var result: String = "".join(text)
 	if markup != MARKUP_MARKDOWN:
 		return result
-	result = markdown_to_bbcode(result)
+	result = _markdown(
+		result,
+		marker,
+		safe_destinations
+	)
 	if values.is_empty():
 		return result
 	var parts: PackedStringArray = result.split(marker)

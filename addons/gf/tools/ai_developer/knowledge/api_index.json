@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "1e2819f87eb02326def28b7cdfe2a16c7f536d04866458dd40a0078c3b847444",
+  "source_digest": "4a6bb7e19fe079fdc9914a1a7c8cb94e1fde4584076e1e0889c67aa584ce1995",
   "class_count": 958,
   "autoload_count": 1,
   "package_count": 64,
@@ -73151,6 +73151,13 @@
       "since": "unreleased",
       "members": [
         {
+          "kind": "enum",
+          "name": "Kind",
+          "signature": "enum Kind {\n\t## 调用项目的 token 解析器。\n\tTOKEN,\n\t## 独立图像。\n\tIMAGE,\n\t## 交给 Godot 的完整 BBCode。\n\tBBCODE,\n\t## 边界无效，保留原文供字面显示。\n\tLITERAL,\n}",
+          "summary": "决定该值在格式化时如何投影到 Godot。",
+          "visibility": "public"
+        },
+        {
           "kind": "func",
           "name": "token",
           "signature": "static func token(name: String) -> GFRichTextValue",
@@ -73166,6 +73173,20 @@
         },
         {
           "kind": "func",
+          "name": "bbcode",
+          "signature": "static func bbcode(source: String) -> GFRichTextValue",
+          "summary": "把可信的 Godot BBCode 作为一个值插入。只检查片段边界，标签语义由 Godot 解释。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_kind",
+          "signature": "func get_kind() -> Kind",
+          "summary": "取得工厂检查后的值类型。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "is_image",
           "signature": "func is_image() -> bool",
           "summary": "判断该值是否为图像。",
@@ -73175,7 +73196,7 @@
           "kind": "func",
           "name": "get_value",
           "signature": "func get_value() -> String",
-          "summary": "取得未经解释的标记名或图像路径。",
+          "summary": "取得原始标记名、图像路径或 BBCode 片段。",
           "visibility": "public"
         }
       ]
@@ -96033,9 +96054,16 @@
           "visibility": "public"
         },
         {
+          "kind": "enum",
+          "name": "Scope",
+          "signature": "enum Scope {\n\t## 同时识别变量和标记。\n\tALL,\n\t## 只识别变量。\n\tVARIABLES,\n\t## 只识别标记。\n\tTOKENS,\n}",
+          "summary": "选择这次要识别的原模板语法，不改变项目配置的分隔符。",
+          "visibility": "public"
+        },
+        {
           "kind": "func",
           "name": "parse",
-          "signature": "static func parse(text: String, options: Dictionary = {}) -> Array[Dictionary]",
+          "signature": "static func parse( text: String, options: Dictionary = {}, scope: Scope = Scope.ALL ) -> Array[Dictionary]",
           "summary": "在原模板上识别文字、变量及标记。标记中的变量保留为独立子片段。",
           "visibility": "public"
         }

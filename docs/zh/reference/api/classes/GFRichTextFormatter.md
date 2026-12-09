@@ -131,14 +131,14 @@ static func replace_variables( text: String, variables: Dictionary = {}, resolve
 | `text` | 输入文本。 |
 | `variables` | 变量字典。 |
 | `resolver` | 可选变量解析回调，签名为 func(name: String) -> Variant。 |
-| `options` | 可选设置，支持 variable_prefix、variable_suffix、missing_variable_text 和 escape_policy。 |
+| `options` | 模板只扫描变量，显式 token 按项目的 token_resolver 和分隔符解析或回显。 |
 
 返回：替换后的文本。
 
 结构：
 
-- `variables`: Dictionary，key 为变量名 String，普通 value 按文字显示，GFRichTextValue 可显式插入标记或图像。
-- `options`: Dictionary，支持 variable_prefix、variable_suffix、missing_variable_text 和 escape_policy。
+- `variables`: Dictionary，key 为变量名 String，普通 value 按文字显示，GFRichTextValue 可显式插入标记、图像或可信 BBCode 片段。
+- `options`: Dictionary，支持 variable_prefix、variable_suffix、missing_variable_text、token_resolver、token_prefix、token_suffix 和 escape_policy。
 
 <a id="member-gfrichtextformatter-methods-replace_tokens"></a>
 

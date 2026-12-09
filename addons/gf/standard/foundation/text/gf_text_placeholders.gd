@@ -24,6 +24,21 @@ enum EscapePolicy {
 }
 
 
+## 选择这次要识别的原模板语法，不改变项目配置的分隔符。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+enum Scope {
+	## 同时识别变量和标记。
+	ALL,
+	## 只识别变量。
+	VARIABLES,
+	## 只识别标记。
+	TOKENS,
+}
+
+
 # --- 公共方法 ---
 
 ## 在原模板上识别文字、变量及标记。标记中的变量保留为独立子片段。
@@ -36,12 +51,18 @@ enum EscapePolicy {
 ## [br]
 ## @param options: 分隔符和转义策略。
 ## [br]
+## @param scope: 本次需要识别的模板结构。
+## [br]
 ## @schema options: variable_prefix、variable_suffix、token_prefix、token_suffix 和 escape_policy。空分隔符关闭对应语法。
 ## [br]
 ## @return: 按原文顺序排列的片段。
 ## [br]
 ## @schema return: 每项含 kind（text、variable 或 token）、text 和 offset。转义文字另含 literal，标记另含 parts。
-static func parse(text: String, options: Dictionary = {}) -> Array[Dictionary]:
+static func parse(
+	text: String,
+	options: Dictionary = {},
+	scope: Scope = Scope.ALL
+) -> Array[Dictionary]:
 	var vp: String = GFVariantData.get_option_string(
 		options,
 		"variable_prefix",
@@ -62,6 +83,10 @@ static func parse(text: String, options: Dictionary = {}) -> Array[Dictionary]:
 		"token_suffix",
 		":"
 	)
+	if scope == Scope.VARIABLES:
+		tp = ""
+	elif scope == Scope.TOKENS:
+		vp = ""
 	var escapes: bool = GFVariantData.get_option_int(options, "escape_policy") == EscapePolicy.BACKSLASH
 	var last_variable_end: int = text.rfind(vs) if not vs.is_empty() else -1
 	var last_token_end: int = text.rfind(ts) if not ts.is_empty() else -1

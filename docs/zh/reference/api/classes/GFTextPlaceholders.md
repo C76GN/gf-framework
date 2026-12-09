@@ -16,7 +16,8 @@
 | 类型 | 名称 | 签名 |
 |---|---|---|
 | 枚举 | [`EscapePolicy`](#member-gftextplaceholders-enums-escapepolicy) | `enum EscapePolicy` |
-| 方法 | [`parse`](#member-gftextplaceholders-methods-parse) | `static func parse(text: String, options: Dictionary = {}) -> Array[Dictionary]:` |
+| 枚举 | [`Scope`](#member-gftextplaceholders-enums-scope) | `enum Scope` |
+| 方法 | [`parse`](#member-gftextplaceholders-methods-parse) | `static func parse( text: String, options: Dictionary = {}, scope: Scope = Scope.ALL ) -> Array[Dictionary]:` |
 
 ## 枚举
 
@@ -38,6 +39,26 @@ enum EscapePolicy {
 
 默认将反斜杠作为普通字符。BACKSLASH 允许转义完整占位符和反斜杠本身。
 
+<a id="member-gftextplaceholders-enums-scope"></a>
+
+### `Scope`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+enum Scope {
+	## 同时识别变量和标记。
+	ALL,
+	## 只识别变量。
+	VARIABLES,
+	## 只识别标记。
+	TOKENS,
+}
+```
+
+选择这次要识别的原模板语法，不改变项目配置的分隔符。
+
 ## 方法
 
 <a id="member-gftextplaceholders-methods-parse"></a>
@@ -48,7 +69,7 @@ enum EscapePolicy {
 - 首次版本：`unreleased`
 
 ```gdscript
-static func parse(text: String, options: Dictionary = {}) -> Array[Dictionary]:
+static func parse( text: String, options: Dictionary = {}, scope: Scope = Scope.ALL ) -> Array[Dictionary]:
 ```
 
 在原模板上识别文字、变量及标记。标记中的变量保留为独立子片段。
@@ -59,6 +80,7 @@ static func parse(text: String, options: Dictionary = {}) -> Array[Dictionary]:
 |---|---|
 | `text` | 原模板。 |
 | `options` | 分隔符和转义策略。 |
+| `scope` | 本次需要识别的模板结构。 |
 
 返回：按原文顺序排列的片段。
 
