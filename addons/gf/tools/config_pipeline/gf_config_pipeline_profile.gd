@@ -424,10 +424,11 @@ func resolve_output_path(overrides: Dictionary = {}) -> String:
 ## [br]
 ## @return: 覆盖后的访问器输出路径；未配置时返回空字符串。
 func resolve_access_output_path(overrides: Dictionary = {}) -> String:
-	var override_path: String = GFVariantData.get_option_string(overrides, "access_output_path")
-	if not override_path.is_empty():
-		return override_path
-	return access_output_path
+	return GFVariantData.get_option_string(
+		overrides,
+		"access_output_path",
+		access_output_path
+	)
 
 
 ## 获取本次访问器生成的 class_name。

@@ -15,6 +15,11 @@ const _DIFF = preload("gf_config_release_diff.gd")
 ## @api private
 const _AUTHORITY = preload("gf_config_registry_authority.gd")
 
+## 配置保存、分发目的地与登记簿共用的资源 URI 策略。
+## [br]
+## @api private
+const _PATH_POLICY = preload("gf_config_pipeline_output_path_policy.gd")
+
 
 # --- 私有变量 ---
 
@@ -301,11 +306,28 @@ func publish(
 		targets = targets.filter(is_selected)
 	if targets.is_empty():
 		targets.append(null)
+	var plans: Dictionary = {}
+	var destinations: Dictionary = {}
+	var compiled_options: Dictionary = {}
+	var include_access: bool = false
+	for target: GFConfigPipelineConsumerTarget in targets:
+		var id: String = String(target.target_id) if target != null else "default"
+		var selected: Dictionary = options.duplicate()
+		if target != null:
+			selected["target"] = id
+		var plan_target: Dictionary = _plan_delivery(
+			author,
+			selected,
+			destinations
+		)
+		if not plan_target.success:
+			return _failure(plan_target.error, id)
+		plans[id] = plan_target
+		compiled_options[id] = plan_target.options
+		include_access = include_access or not GFVariantData.get_option_string(plan_target, "access_path").is_empty()
 	if DirAccess.make_dir_recursive_absolute(_stage.get_base_dir()) != OK or DirAccess.make_dir_absolute(_stage) != OK:
 		return _failure("release_directory_unavailable")
 	_owns_stage = true
-	var compiled_options: Dictionary = {}
-	var include_access: bool = false
 	for i: int in targets.size():
 		var target: GFConfigPipelineConsumerTarget = targets[i]
 		var id: String = String(target.target_id) if target != null else "default"
@@ -317,15 +339,6 @@ func publish(
 		)
 		if _cancelled():
 			return _failure("cancelled")
-		var selected: Dictionary = options.duplicate()
-		if target != null:
-			selected["target"] = id
-		var resolved: Dictionary = author.resolve_consumer(selected)
-		if not resolved.success:
-			return _failure("invalid_consumer_target", id)
-		var resolved_options: Dictionary = GFVariantData.get_option_dictionary(resolved, "options")
-		compiled_options[id] = resolved_options
-		include_access = include_access or not author.resolve_access_output_path(resolved_options).is_empty()
 		var projected: Dictionary = built
 		if target != null:
 			var projection_options: Dictionary = effective.duplicate()
@@ -346,7 +359,7 @@ func publish(
 		var written: Dictionary = _write_target(
 			author,
 			id,
-			resolved_options,
+			GFVariantData.get_option_dictionary(plans, id),
 			database,
 			writer,
 			accessor,
@@ -434,8 +447,7 @@ func inspect_stable_ids(
 ## @api private
 func _open_catalog(profile: GFConfigPipelineProfile, direct: bool = false) -> Dictionary:
 	if not profile.stable_id_registry_path.is_empty():
-		const PathPolicy = preload("gf_config_pipeline_output_path_policy.gd")
-		var resolved: Dictionary = PathPolicy.resolve_output_path(
+		var resolved: Dictionary = _PATH_POLICY.resolve_output_path(
 			profile.stable_id_registry_path,
 			{},
 			"稳定 ID 登记簿"
@@ -592,20 +604,38 @@ func _use_candidate(
 	_candidate_digest = read.content_sha256
 	if _manifest.get("input_digest") != input_digest or _manifest.get("baseline_sha256") != previous:
 		return _failure("stale_candidate")
-	var names: PackedStringArray = PackedStringArray(GFVariantData.get_option_dictionary(_manifest, "targets").keys())
+	var recorded_targets: Dictionary = GFVariantData.get_option_dictionary(_manifest, "targets")
+	var names: PackedStringArray = PackedStringArray(recorded_targets.keys())
 	names.sort()
 	if not chosen.is_empty() and chosen != names:
 		return _failure("candidate_targets_mismatch")
+	var destinations: Dictionary = {}
 	for name: String in names:
+		var artifacts: Dictionary = GFVariantData.get_option_dictionary(recorded_targets, name)
 		if not _DIFF.verify_target_files(
 			_stage,
 			name,
-			GFVariantData.get_option_dictionary(
-				GFVariantData.get_option_dictionary(_manifest, "targets"),
-				name
-			)
+			artifacts
 		):
 			return _failure("invalid_candidate_artifact", name)
+		for role: String in artifacts:
+			var receipt: Dictionary = GFVariantData.get_option_dictionary(artifacts, role)
+			var destination: String = GFVariantData.get_option_string(receipt, "destination")
+			var policy: Dictionary = {
+				"allow_gf_source_output": is_same(
+					receipt.get("allow_gf_source_output"),
+					true
+				),
+			}
+			var checked: Dictionary = _claim_destination(
+				destination,
+				policy,
+				destinations
+			)
+			if not checked.success:
+				return _failure(checked.error, name)
+			if checked.path != destination:
+				return _failure("invalid_delivery_destination", name)
 	_report = {
 		"warning_count": _manifest.warning_count,
 		"error_count": 0,
@@ -775,21 +805,67 @@ func _write_manifest(candidate: GFConfigStableIDRegistry) -> String:
 	return ""
 
 
+## 在创建暂存目录之前冻结真实交付路径，并检查本批次所有目标之间的冲突。
+## [br]
+## @api private
+func _plan_delivery(
+	profile: GFConfigPipelineProfile,
+	selected: Dictionary,
+	destinations: Dictionary
+) -> Dictionary:
+	var resolved: Dictionary = profile.resolve_consumer(selected)
+	if not resolved.success:
+		return { "success": false, "error": "invalid_consumer_target" }
+	var opts: Dictionary = GFVariantData.get_option_dictionary(resolved, "options")
+	var flags: Dictionary = profile.make_save_options(opts)
+	var database_path: Dictionary = _claim_destination(
+		profile.resolve_output_path(opts),
+		flags,
+		destinations
+	)
+	if not database_path.success:
+		return database_path
+	var destination: String = database_path.path
+	var access_path: String = profile.resolve_access_output_path(opts)
+	var access_flags: Dictionary = {}
+	if not access_path.is_empty():
+		access_flags = profile.make_access_options(opts)
+		var checked: Dictionary = _claim_destination(
+			access_path,
+			access_flags,
+			destinations
+		)
+		if not checked.success:
+			return checked
+		access_path = checked.path
+	return {
+		"success": true,
+		"options": opts,
+		"database_path": destination,
+		"access_path": access_path,
+		"save_options": flags,
+		"access_options": access_flags,
+	}
+
+
 ## 生成一个消费方的数据库与可选访问器，并记录独立摘要。
 ## [br]
 ## @api private
 func _write_target(
 	profile: GFConfigPipelineProfile,
 	id: String,
-	opts: Dictionary,
+	delivery: Dictionary,
 	database: GFConfigDatabaseResource,
 	writer: Callable,
 	accessor: Callable,
 	resolve_format: Callable
 ) -> Dictionary:
-	var destination: String = profile.resolve_output_path(opts)
 	var folder: String = "t-" + id.sha256_text().left(16)
-	var flags: Dictionary = profile.make_save_options(opts)
+	var opts: Dictionary = delivery.options
+	var destination: String = delivery.database_path
+	var access_path: String = delivery.access_path
+	var flags: Dictionary = delivery.save_options
+	var access_flags: Dictionary = delivery.access_options
 	var format: StringName = resolve_format.call(destination, flags)
 	var extension: String = destination.get_extension().to_lower()
 	if format == &"json":
@@ -820,14 +896,16 @@ func _write_target(
 	)
 	if not saved.success:
 		return saved
-	var database_receipt: Dictionary = _receipt(file_name, destination)
+	var database_receipt: Dictionary = _receipt(
+		file_name,
+		destination,
+		flags
+	)
 	database_receipt["format"] = String(format)
 	if database_receipt.sha256 == "":
 		return { "success": false, "error": "database_digest_unavailable" }
 	var artifacts: Dictionary = { "database": database_receipt }
-	var access_path: String = profile.resolve_access_output_path(opts)
 	if not access_path.is_empty():
-		var access_flags: Dictionary = profile.make_access_options(opts)
 		access_flags.merge(
 			{ "scan_filesystem": false, "dry_run": false },
 			true
@@ -842,7 +920,11 @@ func _write_target(
 		)
 		if not generated.success:
 			return generated
-		var access_receipt: Dictionary = _receipt(access_name, access_path)
+		var access_receipt: Dictionary = _receipt(
+			access_name,
+			access_path,
+			access_flags
+		)
 		if access_receipt.sha256 == "":
 			return { "success": false, "error": "accessor_digest_unavailable" }
 		artifacts["accessor"] = access_receipt
@@ -852,12 +934,45 @@ func _write_target(
 ## 为候选文件计算摘要并保留消费方的物化位置。
 ## [br]
 ## @api private
-func _receipt(relative: String, destination: String = "") -> Dictionary:
-	return {
+func _receipt(
+	relative: String,
+	destination: String = "",
+	options: Dictionary = {}
+) -> Dictionary:
+	var receipt: Dictionary = {
 		"path": relative,
 		"sha256": FileAccess.get_sha256(_stage.path_join(relative)),
 		"destination": destination,
 	}
+	if GFVariantData.get_option_bool(options, "allow_gf_source_output"):
+		receipt["allow_gf_source_output"] = true
+	return receipt
+
+
+## 按最终交付 URI 登记本批次的文件身份。暂存路径不参与这项检查。
+## [br]
+## @api private
+func _claim_destination(
+	path: String,
+	options: Dictionary,
+	destinations: Dictionary
+) -> Dictionary:
+	var resolved: Dictionary = _PATH_POLICY.resolve_output_path(
+		path,
+		options,
+		"交付产物"
+	)
+	if not resolved.success:
+		return { "success": false, "error": "invalid_delivery_destination" }
+	var canonical: String = resolved.path
+	var identity: String = canonical.to_lower()
+	if destinations.has(identity):
+		return { "success": false, "error": "duplicate_delivery_destination" }
+	for occupied: String in destinations:
+		if identity.begins_with(occupied + "/") or occupied.begins_with(identity + "/"):
+			return { "success": false, "error": "conflicting_delivery_destination" }
+	destinations[identity] = true
+	return resolved
 
 
 ## 按照单一发布目录选择同一声明身份域最新的登记簿。

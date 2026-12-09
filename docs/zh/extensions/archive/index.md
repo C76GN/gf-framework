@@ -7,13 +7,17 @@ var result := GFZipSession.open(path, {"max_entry_count": 4, "max_total_uncompre
 if not result.ok:
 	return
 var session: GFZipSession = result.session
-for entry in session.get_files():
-	var read := session.read_entry(entry, 16384)
+for entry: Dictionary in session.get_inspection().entries:
+	if entry.is_directory:
+		continue
+	var read := session.read_entry(entry.path, 16384)
 	if not read.ok:
 		break
-	consume_bytes(entry, read.bytes)
+	consume_bytes(entry.path, read.bytes)
 var close_error := session.close()
 ```
+
+`get_files()` 和 `get_inspection().entries` 都包含显式目录条目。目录没有可读取的文件内容。示例根据 `is_directory` 跳过目录，文件读取失败时仍结束循环并关闭会话。
 
 在创建线程读取和关闭。每个条目最多消费一次，单项及累计额度同时生效。项目负责解释内容、决定是否导入及何时发布。XLSX 制作工具按需装载同一读取器；可独立部署 CSV 和 JSON 工具。
 

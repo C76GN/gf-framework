@@ -7282,3 +7282,168 @@ func test_candidate_keeps_original_options_stages_and_target_subset() -> void:
 		var table: Dictionary = data.tables[0]
 		assert_false(table.has("schema"))
 	_remove_release_fixture(profile.release_root)
+
+
+func test_final_destinations_are_canonical_unique_and_independent_of_staging() -> void:
+	var profile: GFConfigPipelineProfile = _review_release_profile()
+	profile.consumer_targets.clear()
+	profile.output_path = profile.release_root.path_join("delivery/./db.json")
+	profile.access_output_path = profile.release_root.path_join("delivery/access.gd")
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var initial: Dictionary = pipeline.publish_release(profile)
+	assert_true(
+		GFVariantData.get_option_bool(initial, "success"),
+		str(initial.error)
+	)
+	if not initial.success:
+		return
+	var current: String = initial.manifest_path
+	var digest: String = FileAccess.get_sha256(current)
+	var pinned: GFConfigRelease = GFConfigRelease.pin(current)
+	assert_not_null(pinned)
+	if pinned == null:
+		return
+	assert_eq(
+		GFVariantData.get_option_string(
+			pinned.read_artifact(&"default"),
+			"destination"
+		),
+		profile.release_root.path_join("delivery/db.json")
+	)
+	assert_eq(
+		GFVariantData.get_option_string(
+			pinned.read_artifact(&"default", &"accessor"),
+			"destination"
+		),
+		profile.access_output_path
+	)
+	var expected_id: String = initial.manifest.batch_id
+	for invalid: Dictionary in [
+		{ "access_output_path": profile.output_path },
+		{ "access_output_path": profile.release_root.path_join("DELIVERY/DB.json") },
+		{ "access_output_path": profile.release_root.path_join("delivery/db.json/access.gd") },
+		{ "access_output_path": profile.release_root.path_join("delivery") },
+		{ "output_path": "database.json" },
+		{ "access_output_path": "access.gd" },
+	]:
+		for operation: Callable in [
+			pipeline.compile_release,
+			pipeline.preview_release,
+			pipeline.publish_release,
+		]:
+			var rejected: Dictionary = operation.call(profile, invalid)
+			assert_false(GFVariantData.get_option_bool(rejected, "success"))
+			assert_eq(
+				GFVariantData.get_option_string(rejected, "publication_status"),
+				"not_committed"
+			)
+			assert_eq(
+				FileAccess.get_sha256(current),
+				digest
+			)
+	assert_eq(
+		GFVariantData.get_option_string(
+			GFConfigRelease.pin(current).get_identity(),
+			"batch_id"
+		),
+		expected_id
+	)
+	_remove_release_fixture(profile.release_root)
+
+
+func test_compiled_candidate_delivery_receipts_are_checked_before_activation() -> void:
+	var profile: GFConfigPipelineProfile = _review_release_profile()
+	# 各命名目标均关闭访问器，不能隐式占用 Profile 默认访问器的路径。
+	profile.access_output_path = profile.release_root.path_join("fallback.gd")
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var healthy: Dictionary = pipeline.publish_release(profile)
+	assert_true(
+		GFVariantData.get_option_bool(healthy, "success"),
+		str(healthy.error)
+	)
+	if not healthy.success:
+		return
+	var client: Dictionary = healthy.manifest.targets.client
+	assert_false(client.has("accessor"))
+	var current: String = healthy.manifest_path
+	var digest: String = FileAccess.get_sha256(current)
+	var shared: String = profile.release_root.path_join("common.tres")
+	var collision: Dictionary = pipeline.publish_release(
+		profile,
+		{ "output_path": shared }
+	)
+	assert_eq(
+		GFVariantData.get_option_string(collision, "error"),
+		"duplicate_delivery_destination"
+	)
+	assert_eq(
+		FileAccess.get_sha256(current),
+		digest
+	)
+	var candidate: Dictionary = pipeline.compile_release(profile)
+	assert_true(
+		GFVariantData.get_option_bool(candidate, "success"),
+		str(candidate.error)
+	)
+	if not candidate.success:
+		return
+	var manifest: Dictionary = candidate.manifest
+	var selection: Dictionary = { "candidate_batch": manifest.batch_id }
+	var path: String = str(candidate.candidate_path).path_join("manifest.json")
+	for rejected_path: String in [manifest.targets.client.database.destination, "server.tres"]:
+		manifest.targets.server.database.destination = rejected_path
+		var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+		assert_true(file.store_string(JSON.stringify(manifest)))
+		file.close()
+		for operation: Callable in [pipeline.preview_release, pipeline.publish_release]:
+			var rejected: Dictionary = operation.call(profile, selection)
+			assert_false(GFVariantData.get_option_bool(rejected, "success"))
+			assert_true(
+				GFVariantData.get_option_string(rejected, "error") in ["invalid_delivery_destination", "duplicate_delivery_destination"],
+				str(rejected.error)
+			)
+			assert_eq(
+				FileAccess.get_sha256(current),
+				digest
+			)
+	_remove_release_fixture(profile.release_root)
+
+
+func test_compiled_delivery_keeps_role_specific_source_output_permission() -> void:
+	var profile: GFConfigPipelineProfile = _review_release_profile()
+	profile.consumer_targets.clear()
+	profile.output_path = profile.release_root.path_join("data.json")
+	profile.access_output_path = "res://addons/gf/compiled_access_%s.gd" % profile.release_root.get_file()
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var denied: Dictionary = pipeline.compile_release(
+		profile,
+		{
+			"save_options": { "allow_gf_source_output": true },
+		}
+	)
+	assert_eq(
+		GFVariantData.get_option_string(denied, "error"),
+		"invalid_delivery_destination"
+	)
+	var compiled: Dictionary = pipeline.compile_release(
+		profile,
+		{
+			"access_options": { "allow_gf_source_output": true },
+		}
+	)
+	assert_true(
+		GFVariantData.get_option_bool(compiled, "success"),
+		str(compiled.error)
+	)
+	if not compiled.success:
+		return
+	var published: Dictionary = pipeline.publish_release(
+		profile,
+		{ "candidate_batch": compiled.manifest.batch_id }
+	)
+	assert_true(
+		GFVariantData.get_option_bool(published, "success"),
+		str(published.error)
+	)
+	assert_false(FileAccess.file_exists(profile.access_output_path))
+	_remove_release_fixture(profile.release_root)

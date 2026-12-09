@@ -520,3 +520,60 @@ func test_bbcode_fragment_preserves_native_parameters_custom_effects_and_literal
 		label.get_parsed_text(),
 		"[link](X) next"
 	)
+
+
+func test_authored_quoted_brackets_preserve_godot_links_across_body_interpolation() -> void:
+	var actual: RichTextLabel = RichTextLabel.new()
+	var native: RichTextLabel = RichTextLabel.new()
+	add_child_autofree(actual)
+	add_child_autofree(native)
+	actual.bbcode_enabled = true
+	native.bbcode_enabled = true
+	for header: String in [
+		'[url href="https://[2001:db8::1]/path"]',
+		'[url href="a[b]"]',
+		"[url href='a[b]']",
+		'[url href="a]b["]',
+	]:
+		var expected: String = header + "link[/url] tail"
+		for body: String in ["link", "{{item}}"]:
+			var result: String = GFRichTextFormatter.to_bbcode(
+				header + body + "[/url] tail",
+				{
+					"variables": { "item": "link" },
+				}
+			)
+			assert_eq(result, expected)
+			native.clear()
+			actual.clear()
+			native.append_text(expected)
+			actual.append_text(result)
+			assert_eq(
+				actual.get_parsed_text(),
+				native.get_parsed_text()
+			)
+			assert_eq(
+				actual.get_parsed_text(),
+				"link tail"
+			)
+
+
+func test_unclosed_quoted_header_cannot_borrow_brackets_from_a_variable_or_later_source() -> void:
+	var label: RichTextLabel = RichTextLabel.new()
+	add_child_autofree(label)
+	label.bbcode_enabled = true
+	var options: Dictionary = {
+		"variables": { "value": "[b]text[/b]" },
+	}
+	for source: String in [
+		'[url href="a[color={{value}}] tail',
+		'[url href="a[b]" [color={{value}}] tail',
+		'[color={{value}}] tail',
+	]:
+		var result: String = GFRichTextFormatter.to_bbcode(source, options)
+		label.clear()
+		label.append_text(result)
+		assert_eq(
+			label.get_parsed_text(),
+			source.replace("{{value}}", "[b]text[/b]")
+		)

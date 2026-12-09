@@ -544,22 +544,28 @@ static func _closed_bbcode(source: String) -> String:
 	var quote: int = 0
 	for index: int in range(source.length()):
 		var ch: int = source.unicode_at(index)
+		if quote != 0:
+			if ch == quote:
+				quote = 0
+			continue
 		if ch == 91:
 			if open >= 0:
 				pieces.append(
 					source.substr(
 						start,
 						open - start
-					) + "[lb]"
+					)
 				)
-				start = open + 1
+				pieces.append(
+					source.substr(
+						open,
+						index - open
+					).replace("[", "[lb]")
+				)
+				start = index
 			open = index
-			quote = 0
 		elif open >= 0:
-			if quote != 0:
-				if ch == quote:
-					quote = 0
-			elif ch == 34 or ch == 39:
+			if ch == 34 or ch == 39:
 				quote = ch
 			elif ch == 93:
 				open = -1
@@ -568,10 +574,11 @@ static func _closed_bbcode(source: String) -> String:
 			source.substr(
 				start,
 				open - start
-			) + "[lb]"
+			)
 		)
-		start = open + 1
-	pieces.append(source.substr(start))
+		pieces.append(source.substr(open).replace("[", "[lb]"))
+	else:
+		pieces.append(source.substr(start))
 	return "".join(pieces)
 
 
