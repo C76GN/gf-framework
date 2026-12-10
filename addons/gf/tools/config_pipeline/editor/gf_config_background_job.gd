@@ -164,8 +164,8 @@ func cancel() -> void:
 ## @api private
 func _clear_files() -> void:
 	var root: String = directory.path_join("files")
-	for name: String in DirAccess.get_directories_at(root) if DirAccess.dir_exists_absolute(root) else PackedStringArray():
-		var folder: String = root.path_join(name)
+	for directory_name: String in DirAccess.get_directories_at(root) if DirAccess.dir_exists_absolute(root) else PackedStringArray():
+		var folder: String = root.path_join(directory_name)
 		for leaf: String in DirAccess.get_files_at(folder):
 			var _file_removed: Error = DirAccess.remove_absolute(folder.path_join(leaf))
 		var _removed: Error = DirAccess.remove_absolute(folder)
