@@ -10,6 +10,14 @@ class_name GFConfigStructuredLayout
 extends RefCounted
 
 
+# --- 常量 ---
+
+## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
+## [br]
+## @api private
+const _CONFIG_STRUCTURED_LAYOUT_UNIT: Array[StringName] = []
+
+
 # --- 私有变量 ---
 
 ## 本次解码共用的预算；任何失败后不再返回部分记录。
@@ -81,6 +89,15 @@ var _ignored_columns: Dictionary = {}
 ## [br]
 ## @api private
 var _physical_rows: Dictionary = {}
+
+
+# --- Godot 生命周期方法 ---
+
+## 记录本编译单元的执行来源，供制作工具按需核验。
+## [br]
+## @api private
+static func _static_init() -> void:
+	GFCompiledScriptSource.capture(_static_init, &"_CONFIG_STRUCTURED_LAYOUT_UNIT")
 
 
 # --- 框架内部方法 ---

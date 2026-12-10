@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<apiCatalog schemaVersion="3" name="GF Framework" sourceRoot="addons/gf" sourceDigest="fd8e68e5fd6ff170a1eaea92775f70676e2d698fb9b2bed8ae079634e5733c59" classCount="981" methodCount="8597" autoloadCount="1" autoloadMethodCount="65">
-	<module id="kernel" label="Kernel" classCount="82" methodCount="864" autoloadCount="1" autoloadMethodCount="65">
+<apiCatalog schemaVersion="3" name="GF Framework" sourceRoot="addons/gf" sourceDigest="e621ccff49ed9ab1656e75be25727465950d4de767e36e79521335cb9d2f991a" classCount="982" methodCount="8598" autoloadCount="1" autoloadMethodCount="65">
+	<module id="kernel" label="Kernel" classCount="83" methodCount="865" autoloadCount="1" autoloadMethodCount="65">
 		<class name="GFAccessGenerator" path="classes/GFAccessGenerator.xml" sourcePath="addons/gf/kernel/editor/gf_access_generator.gd" extends="RefCounted" />
 		<class name="GFArchitecture" path="classes/GFArchitecture.xml" sourcePath="addons/gf/kernel/core/gf_architecture.gd" extends="Object" />
 		<class name="GFArchitectureShutdownResult" path="classes/GFArchitectureShutdownResult.xml" sourcePath="addons/gf/kernel/core/gf_architecture_shutdown_result.gd" extends="RefCounted" />
@@ -18,6 +18,7 @@
 		<class name="GFCancellationToken" path="classes/GFCancellationToken.xml" sourcePath="addons/gf/kernel/core/gf_cancellation_token.gd" extends="RefCounted" />
 		<class name="GFClock" path="classes/GFClock.xml" sourcePath="addons/gf/kernel/base/gf_clock.gd" extends="RefCounted" />
 		<class name="GFCommand" path="classes/GFCommand.xml" sourcePath="addons/gf/kernel/base/gf_command.gd" extends="Object" />
+		<class name="GFCompiledScriptSource" path="classes/GFCompiledScriptSource.xml" sourcePath="addons/gf/kernel/core/gf_compiled_script_source.gd" extends="RefCounted" />
 		<class name="GFComputedProperty" path="classes/GFComputedProperty.xml" sourcePath="addons/gf/kernel/core/gf_computed_property.gd" extends="GFBindableProperty" />
 		<class name="GFConfig" path="classes/GFConfig.xml" sourcePath="addons/gf/kernel/base/gf_config.gd" extends="Resource" />
 		<class name="GFContextCloseResult" path="classes/GFContextCloseResult.xml" sourcePath="addons/gf/kernel/core/gf_context_close_result.gd" extends="RefCounted" />

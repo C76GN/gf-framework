@@ -5,6 +5,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
+## [br]
+## @api private
+const _CONFIG_DECLARATION_EVIDENCE_UNIT: Array[StringName] = []
+
 ## 限制展开前的声明节点和 Resource 数组边数，与语义摘要的节点上限配合。
 ## [br]
 ## @api private
@@ -47,6 +52,15 @@ var _scripts: Dictionary = {}
 ## [br]
 ## @api private
 var _files: Dictionary = {}
+
+
+# --- Godot 生命周期方法 ---
+
+## 记录本编译单元的执行来源，供制作工具按需核验。
+## [br]
+## @api private
+static func _static_init() -> void:
+	GFCompiledScriptSource.capture(_static_init, &"_CONFIG_DECLARATION_EVIDENCE_UNIT")
 
 
 # --- 框架内部方法 ---
@@ -197,10 +211,11 @@ func _rule_evidence(rule: GFConfigValidationRule) -> Dictionary:
 			return {}
 		paths[path] = true
 		if not _scripts.has(script):
-			if not script.has_source_code() or script.source_code.length() > 4 * 1024 * 1024:
+			var compiled: String = GFCompiledScriptSource._digest(script)
+			if compiled.is_empty():
 				_reusable = false
 				return {}
-			_scripts[script] = script.source_code.sha256_text()
+			_scripts[script] = compiled
 		implementations.append(GFVariantData.get_option_string(_scripts, script))
 		script = script.get_base_script()
 	_files.merge(paths)

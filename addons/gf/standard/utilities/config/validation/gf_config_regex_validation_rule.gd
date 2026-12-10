@@ -13,6 +13,14 @@ class_name GFConfigRegexValidationRule
 extends GFConfigValidationRule
 
 
+# --- 常量 ---
+
+## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
+## [br]
+## @api private
+const _CONFIG_REGEX_VALIDATION_RULE_UNIT: Array[StringName] = []
+
+
 # --- 导出变量 ---
 
 ## 正则表达式。
@@ -56,6 +64,15 @@ var _compile_error: Error = OK
 ## @api private
 ## [br]
 var _has_compiled_pattern: bool = false
+
+
+# --- Godot 生命周期方法 ---
+
+## 记录本编译单元的执行来源，供制作工具按需核验。
+## [br]
+## @api private
+static func _static_init() -> void:
+	GFCompiledScriptSource.capture(_static_init, &"_CONFIG_REGEX_VALIDATION_RULE_UNIT")
 
 
 # --- 公共方法 ---

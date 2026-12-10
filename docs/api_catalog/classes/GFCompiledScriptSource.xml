@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFCompiledScriptSource" path="addons/gf/kernel/core/gf_compiled_script_source.gd" module="kernel" extends="RefCounted" classDigest="aa0bbcdb919ea335ff77a43801dd8555e34e45ca00d287a33582e141ee1e0635">
+	<description>保留 GDScript 编译时的源文本，供制作工具核对实际执行的代码。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">tool_api</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants />
+	<properties />
+	<methods>
+		<member kind="method" name="capture">
+			<signature>static func capture(initializer: Callable, unit_constant: StringName) -&gt; void:</signature>
+			<description>在 GDScript 的 _static_init 中记录编译单元，供制作工具按需核验。保留写时复制的字符串，不在启动时计算哈希。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">initializer: 本单元的 _static_init 可调用对象。</tag>
+				<tag name="param">unit_constant: 本文件声明的只读数组常量名。数组可列出本文件的内部类名。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

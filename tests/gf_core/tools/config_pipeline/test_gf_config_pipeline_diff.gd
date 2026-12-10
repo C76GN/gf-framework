@@ -7,6 +7,23 @@ const SESSION_SCRIPT = preload("res://addons/gf/tools/config_pipeline/editor/gf_
 var _paths: PackedStringArray = []
 
 
+# --- 常量 ---
+
+## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
+## [br]
+## @api private
+const _TEST_GF_CONFIG_PIPELINE_DIFF_UNIT: Array[StringName] = [&"StampedPipeline", &"TrackedPipeline"]
+
+
+# --- Godot 生命周期方法 ---
+
+## 记录本编译单元的执行来源，供制作工具按需核验。
+## [br]
+## @api private
+static func _static_init() -> void:
+	GFCompiledScriptSource.capture(_static_init, &"_TEST_GF_CONFIG_PIPELINE_DIFF_UNIT")
+
+
 func after_each() -> void:
 	for path: String in _paths:
 		if FileAccess.file_exists(path):
@@ -334,7 +351,6 @@ func _session_export(session: SESSION_SCRIPT, options: Dictionary) -> Dictionary
 		return session.run_operation("export", options)
 	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
 	var job: Job = Job.new()
-	var before: Dictionary = session.capture_export_inputs()
 	if not job.start(session.make_arguments("export", options)):
 		fail_test("Worker did not start")
 		return {}
@@ -343,7 +359,7 @@ func _session_export(session: SESSION_SCRIPT, options: Dictionary) -> Dictionary
 		await get_tree().process_frame
 		var result: Dictionary = job.poll()
 		if not result.is_empty():
-			session.adopt_export_result(result, before)
+			session.adopt_export_result(result, job._delivery.input_receipt)
 			return result
 	job.cancel()
 	fail_test("Worker did not finish")

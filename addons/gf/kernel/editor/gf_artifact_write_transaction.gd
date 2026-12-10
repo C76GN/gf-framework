@@ -21,6 +21,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
+## [br]
+## @api private
+const _ARTIFACT_WRITE_TRANSACTION_UNIT: Array[StringName] = []
+
 ## 文本产物 entry 类型。
 ## [br]
 ## @api public
@@ -206,6 +211,15 @@ static var _test_bytes_failures_after_write: int = 0
 ## [br]
 ## @api private
 static var _test_owned_remove_failures: int = 0
+
+
+# --- Godot 生命周期方法 ---
+
+## 记录本编译单元的执行来源，供制作工具按需核验。
+## [br]
+## @api private
+static func _static_init() -> void:
+	GFCompiledScriptSource.capture(_static_init, &"_ARTIFACT_WRITE_TRANSACTION_UNIT")
 
 
 # --- 公共方法 ---

@@ -37,6 +37,14 @@ enum Kind {
 }
 
 
+# --- 常量 ---
+
+## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
+## [br]
+## @api private
+const _CONFIG_TYPE_DEFINITION_UNIT: Array[StringName] = []
+
+
 # --- 导出变量 ---
 
 ## 类型形状；只有对应形状的字段可以设置非默认值。
@@ -126,6 +134,15 @@ enum Kind {
 ## [br]
 ## @since 12.0.0
 @export var variants: Array[Resource] = []
+
+
+# --- Godot 生命周期方法 ---
+
+## 记录本编译单元的执行来源，供制作工具按需核验。
+## [br]
+## @api private
+static func _static_init() -> void:
+	GFCompiledScriptSource.capture(_static_init, &"_CONFIG_TYPE_DEFINITION_UNIT")
 
 
 # --- 公共方法 ---

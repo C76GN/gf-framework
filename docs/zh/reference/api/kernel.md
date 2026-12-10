@@ -19,6 +19,7 @@
 | [值对象](#category-value_object) | 5 | 53 | 47 |
 | [事件契约](#category-event_contract) | 1 | 10 | 10 |
 | [编辑器 API](#category-editor_api) | 28 | 424 | 267 |
+| [工具 API](#category-tool_api) | 1 | 1 | 1 |
 
 ## 类
 
@@ -152,3 +153,11 @@
 | [`GFTemplateGenerationManifest`](classes/GFTemplateGenerationManifest.md#gftemplategenerationmanifest) | `RefCounted` | `addons/gf/kernel/editor/gf_template_generation_manifest.gd` |
 | [`GFThumbnailRenderRequest`](classes/GFThumbnailRenderRequest.md#gfthumbnailrenderrequest) | `RefCounted` | `addons/gf/kernel/editor/gf_thumbnail_render_request.gd` |
 | [`GFThumbnailRenderer`](classes/GFThumbnailRenderer.md#gfthumbnailrenderer) | `Node` | `addons/gf/kernel/editor/gf_thumbnail_renderer.gd` |
+
+<a id="category-tool_api"></a>
+
+### 工具 API
+
+| 类 | 继承 | 源文件 |
+|---|---|---|
+| [`GFCompiledScriptSource`](classes/GFCompiledScriptSource.md#gfcompiledscriptsource) | `RefCounted` | `addons/gf/kernel/core/gf_compiled_script_source.gd` |

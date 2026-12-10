@@ -28,6 +28,14 @@ enum SourceMode {
 }
 
 
+# --- 常量 ---
+
+## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
+## [br]
+## @api private
+const _CONFIG_TABLE_REFERENCE_UNIT: Array[StringName] = []
+
+
 # --- 导出变量 ---
 
 ## 引用稳定标识。为空时会根据来源字段和目标表生成。
@@ -80,6 +88,15 @@ enum SourceMode {
 ## [br]
 ## @schema metadata: Dictionary，保存导入器、编辑器或项目层附加到当前引用的元数据。
 @export var metadata: Dictionary = {}
+
+
+# --- Godot 生命周期方法 ---
+
+## 记录本编译单元的执行来源，供制作工具按需核验。
+## [br]
+## @api private
+static func _static_init() -> void:
+	GFCompiledScriptSource.capture(_static_init, &"_CONFIG_TABLE_REFERENCE_UNIT")
 
 
 # --- 公共方法 ---

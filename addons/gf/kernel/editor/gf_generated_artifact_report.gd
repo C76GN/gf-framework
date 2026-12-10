@@ -18,6 +18,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
+## [br]
+## @api private
+const _GENERATED_ARTIFACT_REPORT_UNIT: Array[StringName] = []
+
 ## 直接读取内核诊断协议，支持工作区启动时生成报告。
 ## [br]
 ## @api private
@@ -141,6 +146,15 @@ static var _test_temp_write_failures_remaining: int = 0
 ## [br]
 ## @api private
 static var _test_temp_path_override: String = ""
+
+
+# --- Godot 生命周期方法 ---
+
+## 记录本编译单元的执行来源，供制作工具按需核验。
+## [br]
+## @api private
+static func _static_init() -> void:
+	GFCompiledScriptSource.capture(_static_init, &"_GENERATED_ARTIFACT_REPORT_UNIT")
 
 
 # --- 公共方法 ---

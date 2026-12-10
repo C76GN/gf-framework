@@ -1255,6 +1255,10 @@
     "en": "Restore draft from before unload",
     "zh_CN": "恢复卸载前草稿"
   },
+  "config_pipeline.checking_input_content": {
+    "en": "Checking input content",
+    "zh_CN": "正在核对输入内容"
+  },
   "config_pipeline.results_match_current_input": {
     "en": "Results match current input",
     "zh_CN": "结果对应当前输入"

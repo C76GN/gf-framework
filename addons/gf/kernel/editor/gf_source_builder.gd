@@ -16,6 +16,14 @@ class_name GFSourceBuilder
 extends RefCounted
 
 
+# --- 常量 ---
+
+## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
+## [br]
+## @api private
+const _SOURCE_BUILDER_UNIT: Array[StringName] = []
+
+
 # --- 私有变量 ---
 
 ## 按生成顺序累积的源码行；构建结果会以 LF 连接。
@@ -27,6 +35,15 @@ var _lines: PackedStringArray = PackedStringArray()
 ## [br]
 ## @api private
 var _indent_level: int = 0
+
+
+# --- Godot 生命周期方法 ---
+
+## 记录本编译单元的执行来源，供制作工具按需核验。
+## [br]
+## @api private
+static func _static_init() -> void:
+	GFCompiledScriptSource.capture(_static_init, &"_SOURCE_BUILDER_UNIT")
 
 
 # --- 公共方法 ---

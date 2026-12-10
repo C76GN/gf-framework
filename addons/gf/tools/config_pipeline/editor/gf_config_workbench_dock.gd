@@ -149,11 +149,6 @@ var _job_profile_path: String = ""
 ## @api private
 var _job_profile_digest: String = ""
 
-## 用于界面新鲜度提示的来源文件状态。
-## [br]
-## @api private
-var _job_inputs: Dictionary = {}
-
 ## 选择本次共同发布的目标集合。
 ## [br]
 ## @api private
@@ -273,6 +268,8 @@ func _ready() -> void:
 ## [br]
 ## @api private
 func _process(delta: float) -> void:
+	if _session.poll_freshness():
+		_refresh_status()
 	if _export_job != null:
 		_poll_export()
 	if _task != null and not _task.is_running():
@@ -1611,7 +1608,6 @@ func _execute_saved() -> void:
 			"profile_path"
 		)
 		_job_profile_digest = FileAccess.get_sha256(_job_profile_path)
-		_job_inputs = _session.capture_export_inputs()
 		if job.start(_session.make_arguments(_last_operation, _last_options)):
 			_export_job = job
 			_cancel_button.disabled = false
@@ -1979,12 +1975,18 @@ func _refresh_status() -> void:
 	var dirty: bool = GFVariantData.get_option_bool(state, "dirty")
 	var recovering: bool = GFVariantData.get_option_bool(state, "recovery_required")
 	var profile_path: String = GFVariantData.get_option_string(state, "profile_path")
+	var verification_text: String = GFEditorText.text("config_pipeline.results_out_of_date")
+	match state.input_verification:
+		"checking":
+			verification_text = GFEditorText.text("config_pipeline.checking_input_content")
+		"verified":
+			verification_text = GFEditorText.text("config_pipeline.results_match_current_input")
 	_status.text = (
 		"%s · %s · %s · %s"
 		% [
 			profile_path if not profile_path.is_empty() else GFEditorText.text("config_pipeline.unsaved_task"),
 			GFEditorText.text("config_pipeline.unsaved_draft") if dirty else GFEditorText.text("config_pipeline.saved"),
-			GFEditorText.text("config_pipeline.results_out_of_date") if GFVariantData.get_option_bool(state, "stale") else GFEditorText.text("config_pipeline.results_match_current_input"),
+			verification_text,
 			(
 				GFEditorText.text("config_pipeline.file_recovery_required")
 				if recovering
@@ -2059,6 +2061,7 @@ func _poll_export() -> void:
 				]
 			)
 		return
+	var input_receipt: Dictionary = _export_job._delivery.input_receipt
 	var commit_owner: GFConfigPipelineCommitStage = _export_job._delivery.owner
 	_export_job = null
 	_busy = false
@@ -2066,7 +2069,7 @@ func _poll_export() -> void:
 	if _session.get_state().profile_path == _job_profile_path and FileAccess.get_sha256(_job_profile_path) == _job_profile_digest:
 		_session.adopt_export_result(
 			result,
-			_job_inputs,
+			input_receipt,
 			commit_owner
 		)
 		_report.text = _format_operation_report(result)

@@ -16,6 +16,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
+## [br]
+## @api private
+const _CONFIG_PIPELINE_ARTIFACT_MANIFEST_UNIT: Array[StringName] = []
+
 ## manifest JSON 格式标识。
 ## [br]
 ## @api public
@@ -82,7 +87,7 @@ const _DIGEST_CHUNK_BYTES: int = 64 * 1024
 ## [br]
 ## @api private
 ## [br]
-const _COMPILER_CONTRACT_VERSION: int = 3
+const _COMPILER_CONTRACT_VERSION: int = 4
 
 ## source receipt 格式标识。
 ## [br]
@@ -162,7 +167,11 @@ const _COMPILER_STAGE_DEFINITIONS: Array[Dictionary] = [
 		"id": "artifact_manifest",
 		"implementation_version": 1,
 		"path": "res://addons/gf/tools/config_pipeline/gf_config_pipeline_artifact_manifest.gd",
-		"implementation_dependencies": ["res://addons/gf/tools/config_pipeline/gf_config_declaration_evidence.gd", "res://addons/gf/tools/config_pipeline/gf_config_pipeline_output_path_policy.gd",],
+		"implementation_dependencies": [
+			"res://addons/gf/kernel/core/gf_compiled_script_source.gd",
+			"res://addons/gf/tools/config_pipeline/gf_config_declaration_evidence.gd",
+			"res://addons/gf/tools/config_pipeline/gf_config_pipeline_output_path_policy.gd",
+		],
 	},
 	{
 		"id": "pipeline_runner",
@@ -289,6 +298,15 @@ var _compiled_fingerprint: Dictionary = {}
 var _compiled_budget: Dictionary = {}
 
 
+# --- Godot 生命周期方法 ---
+
+## 记录本编译单元的执行来源，供制作工具按需核验。
+## [br]
+## @api private
+static func _static_init() -> void:
+	GFCompiledScriptSource.capture(_static_init, &"_CONFIG_PIPELINE_ARTIFACT_MANIFEST_UNIT")
+
+
 # --- 公共方法 ---
 
 ## 根据 Profile 和本次选项生成 manifest 字典。
@@ -388,7 +406,7 @@ func make_manifest(
 ## [br]
 ## @return 用于预览后提交及事务内复核的输入凭据。
 ## [br]
-## @schema return: 封闭 Dictionary，success:bool、digest:String、profile_digest:String、source_digest:String、scan_report:Dictionary、error:String；失败时 digest 为空。
+## @schema return: 封闭 Dictionary，success:bool、digest:String、profile_digest:String、source_digest:String、files:Dictionary（路径到实际读取的 SHA-256）、scan_report:Dictionary、error:String；失败时 digest 为空。
 func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:
 	var admission: GFConfigWorkBudget = GFConfigWorkBudget.new()
 	if profile == null or not admission.admit_value(
@@ -405,6 +423,7 @@ func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 			"success": false,
 			"digest": "",
 			"profile_digest": "",
+			"files": {},
 			"source_digest": "",
 			"scan_report": {},
 			"error": "Profile 为空。",
@@ -436,7 +455,15 @@ func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 	)
 	var scan: Dictionary = _make_digest_scan_report(budget)
 	var success: bool = GFVariantData.get_option_bool(scan, "success")
+	var files: Dictionary = {}
+	if success:
+		files.merge(GFVariantData.get_option_dictionary(budget, "rule_files"))
+		for entry: Dictionary in resources:
+			files[entry.path] = entry.sha256
+		for entry: Dictionary in sources:
+			files[entry.source_path] = entry.sha256
 	var message_report: Dictionary = {
+		"files": files,
 		"success": success,
 		"digest": input_digest if success else "",
 		"profile_digest": profile_digest,
@@ -1066,12 +1093,26 @@ func _compiler_matches(
 	return GFVariantData.get_option_bool(budget, "success") and current == _compiled_fingerprint
 
 
+## 将命中判断用过的作者输入和编译文件一起交给宿主，不再重读磁盘。
+## [br]
+## @api private
+func _cached_receipt(freshness: Dictionary) -> Dictionary:
+	var manifest: Dictionary = GFVariantData.get_option_dictionary(freshness, "current_manifest")
+	return {
+		"inputs": _semantic_digest(
+			[manifest.profile_digest, manifest.input_digest],
+			{}
+		),
+		"compiler_files": _compiler_files(GFVariantData.get_option_dictionary(manifest, "compiler_fingerprint")),
+	}
+
+
 ## 将工作进程读到的编译文件标识交给宿主，不在编辑器中执行项目编译脚本。
 ## [br]
 ## @api private
-func _compiler_files() -> Dictionary:
+func _compiler_files(fingerprint: Dictionary = _compiled_fingerprint) -> Dictionary:
 	var files: Dictionary = {}
-	for stage: Dictionary in GFVariantData.get_option_array(_compiled_fingerprint, "stage_entries"):
+	for stage: Dictionary in GFVariantData.get_option_array(fingerprint, "stage_entries"):
 		var entries: Array = GFVariantData.get_option_array(stage, "implementation_dependencies").duplicate()
 		entries.append(stage)
 		for entry: Dictionary in entries:
@@ -1084,7 +1125,11 @@ func _compiler_files() -> Dictionary:
 ## 宿主按同一份读取预算复核暂存产物依赖的实际文件。
 ## [br]
 ## @api private
-func _compiler_files_match(files: Dictionary, options: Dictionary) -> bool:
+func _files_match(
+	files: Dictionary,
+	options: Dictionary,
+	author_paths: bool = false
+) -> bool:
 	var budget: Dictionary = _make_digest_budget_state(options)
 	if files.is_empty() or files.size() > GFVariantData.get_option_int(budget, "max_entries"):
 		return false
@@ -1096,6 +1141,10 @@ func _compiler_files_match(files: Dictionary, options: Dictionary) -> bool:
 			not (
 				path.begins_with("res://")
 				or path.begins_with("user://")
+				or (
+					author_paths
+					and path.is_absolute_path()
+				)
 			)
 			or path != path.simplify_path()
 			or not _reserve_digest_entry(budget)
@@ -1234,6 +1283,8 @@ func _configured_implementation(definition: Dictionary, identity: Dictionary) ->
 		stage["cacheable"] = false
 		return stage
 	stage["path"] = identity.implementation_path
+	stage["cacheable"] = GFVariantData.get_option_bool(identity, "cacheable")
+	stage["loaded_sources"] = GFVariantData.get_option_dictionary(identity, "loaded_sources")
 	for field: String in [
 		"implementation_version",
 		"implementation_variant",
@@ -1286,6 +1337,7 @@ func _make_compiler_fingerprint(
 				"implementation_dependencies": GFVariantData.get_option_packed_string_array(descriptor, "implementation_dependencies"),
 			}
 			stage["cacheable"] = GFVariantData.get_option_bool(descriptor, "cacheable")
+			stage["loaded_sources"] = GFVariantData.get_option_dictionary(descriptor, "loaded_sources")
 			for field: String in ["implementation_variant", "configuration_key"]:
 				if descriptor.get(field) is String:
 					stage[field] = descriptor[field]
@@ -1369,11 +1421,7 @@ func _make_compiler_fingerprint(
 		for key: String in ["cacheable", "configuration_key"]:
 			if definition.has(key):
 				stage_entry[key] = definition[key]
-		if definition.has("implementation_variant") and GFVariantData.get_option_bool(
-			definition,
-			"cacheable",
-			true
-		):
+		if definition.has("implementation_variant") and not str(definition.implementation_variant).is_empty():
 			var variant_id: Variant = definition["implementation_variant"]
 			if not variant_id is String or str(variant_id).is_empty():
 				_set_digest_budget_failure(
@@ -1393,6 +1441,16 @@ func _make_compiler_fingerprint(
 			stage_path,
 			budget_state
 		)
+		var inputs: Array = GFVariantData.get_option_array(stage_entry, "implementation_dependencies").duplicate()
+		inputs.append(stage_entry)
+		var loaded: Dictionary = GFVariantData.get_option_dictionary(definition, "loaded_sources")
+		for input: Dictionary in inputs:
+			if loaded.get(input.path, input.sha256) != input.sha256 or not GFCompiledScriptSource._matches(
+				GFVariantData.get_option_string(input, "path"),
+				GFVariantData.get_option_string(input, "sha256")
+			):
+				stage_entry["cacheable"] = false
+				break
 		stage_entries.append(stage_entry)
 		if not GFVariantData.get_option_bool(
 			budget_state,
@@ -2558,8 +2616,9 @@ func _profile_digest(
 		var entry: Dictionary = _make_file_digest_report(path, optional)
 		var sha: String = GFVariantData.get_option_string(entry, "sha256")
 		dependencies[path] = sha
-		if sha.is_empty():
+		if sha.is_empty() or not GFCompiledScriptSource._matches(path, sha):
 			reusable = false
+	budget["rule_files"] = dependencies
 	var rules: Dictionary = GFVariantData.get_option_dictionary(graph, "rules")
 	var validation_digest: String = ""
 	var settings_digest: String = ""

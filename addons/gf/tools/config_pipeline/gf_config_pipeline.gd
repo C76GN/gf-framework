@@ -14,6 +14,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
+## [br]
+## @api private
+const _CONFIG_PIPELINE_UNIT: Array[StringName] = []
+
 ## 同一制作宿主保留未终结的配置文件事务。
 ## [br]
 ## @api private
@@ -126,6 +131,15 @@ var _commit_stage: GFConfigPipelineCommitStage = GFConfigPipelineCommitStage.new
 ## [br]
 ## @api private
 var _access_generator: GFConfigAccessGenerator = GFConfigAccessGenerator.new()
+
+
+# --- Godot 生命周期方法 ---
+
+## 记录本编译单元的执行来源，供制作工具按需核验。
+## [br]
+## @api private
+static func _static_init() -> void:
+	GFCompiledScriptSource.capture(_static_init, &"_CONFIG_PIPELINE_UNIT")
 
 
 # --- 公共方法 ---
@@ -1585,7 +1599,8 @@ func _describe_stage(
 			result["implementation_variant"] = "builtin"
 		result["configuration_key"] = ""
 	var identity: Dictionary = _describe_implementation(stage, result)
-	result["cacheable"] = not identity.is_empty()
+	var _removed: bool = result.erase("implementation_scripts")
+	result["cacheable"] = GFVariantData.get_option_bool(identity, "cacheable")
 	if not identity.is_empty():
 		result.merge(identity, true)
 	return result
@@ -1637,8 +1652,35 @@ func _describe_implementation(
 			return {}
 		paths = declared.duplicate()
 	paths.append(source)
+	var loaded: Dictionary = {}
+	var instances: Variant = descriptor.get("implementation_scripts", [])
+	if not instances is Array:
+		return {}
+	var scripts: Array = instances
+	if scripts.size() > 256:
+		return {}
+	for instance: Variant in scripts:
+		if not instance is Script:
+			return {}
+		var dependency: Script = instance
+		while dependency != null:
+			var origin: String = dependency.resource_path.get_slice("::", 0)
+			var compiled: String = GFCompiledScriptSource._digest(dependency, origin)
+			if origin.is_empty() or loaded.get(origin, compiled) != compiled:
+				compiled = ""
+			loaded[origin] = compiled
+			if not origin.is_empty():
+				paths.append(origin)
+			dependency = dependency.get_base_script()
 	var script: Script = concrete
 	while script != null:
+		var execution_path: String = script.resource_path.get_slice("::", 0)
+		if execution_path.is_empty():
+			execution_path = str(source)
+		var digest: String = GFCompiledScriptSource._digest(script, execution_path)
+		if loaded.has(execution_path) and loaded[execution_path] != digest:
+			digest = ""
+		loaded[execution_path] = digest
 		if not script.resource_path.is_empty():
 			paths.append(script.resource_path.get_slice("::", 0))
 		script = script.get_base_script()
@@ -1661,6 +1703,8 @@ func _describe_implementation(
 		"implementation_path": source,
 		"implementation_version": implementation_version,
 		"implementation_variant": variant_id,
+		"cacheable": not loaded.values().has(""),
+		"loaded_sources": loaded,
 		"configuration_key": config,
 		"implementation_dependencies": dependencies,
 	}
@@ -3224,6 +3268,7 @@ func _export_targets(profile: GFConfigPipelineProfile, options: Dictionary) -> D
 	shared["expected_input_digest"] = digest
 	helper.configure_compiler_stages(get_stage_descriptors())
 	var cached: Dictionary = {}
+	var cached_files: Dictionary = {}
 	var plans: Dictionary = {}
 	var destinations: Array[String] = []
 	var global_classes: Dictionary = {}
@@ -3302,6 +3347,8 @@ func _export_targets(profile: GFConfigPipelineProfile, options: Dictionary) -> D
 				result.failed_target = target_id
 				return result
 			if helper.can_skip_export(freshness):
+				if _staging != null:
+					cached_files[target_id] = helper._cached_receipt(freshness)
 				cached[target_id] = {
 					"dry_run": is_export_preview(
 						effective,
@@ -3316,6 +3363,8 @@ func _export_targets(profile: GFConfigPipelineProfile, options: Dictionary) -> D
 					"manifest_path": manifest_path,
 				}
 	if cached.size() == ids.size():
+		if _staging != null:
+			_staging.cached_targets = cached_files
 		result.targets = cached
 		result.dry_run = _all_targets_preview(cached)
 		result.skipped = true
@@ -3372,6 +3421,8 @@ func _export_targets(profile: GFConfigPipelineProfile, options: Dictionary) -> D
 				profile,
 				effective
 			):
+				if _staging != null:
+					_staging.cached_targets[target_id] = helper._cached_receipt(current)
 				result.targets[target_id] = cached_delivery
 				continue
 		var projection: Dictionary = build_options.merged(

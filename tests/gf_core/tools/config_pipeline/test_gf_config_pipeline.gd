@@ -6,6 +6,16 @@ extends GutTest
 
 # --- 常量 ---
 
+## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
+## [br]
+## @api private
+const _TEST_GF_CONFIG_PIPELINE_UNIT: Array[StringName] = [
+	&"AccessA",
+	&"AccessB",
+	&"PartialAccess",
+	&"UntrackedAccess",
+]
+
 const GF_TRANSIENT_GDSCRIPT_TEST_SUPPORT = preload("res://tests/gf_core/support/gf_transient_gdscript_test_support.gd")
 const GF_BOUNDED_ZIP_SUPPORT_SCRIPT = preload("res://addons/gf/extensions/archive/runtime/gf_bounded_zip_support.gd")
 const GF_CONFIG_PIPELINE_COMMAND_SCRIPT = preload("res://addons/gf/tools/config_pipeline/gf_config_pipeline_command.gd")
@@ -18,6 +28,13 @@ var _temporary_paths: Array[String] = []
 
 
 # --- Godot 生命周期方法 ---
+
+## 记录本编译单元的执行来源，供制作工具按需核验。
+## [br]
+## @api private
+static func _static_init() -> void:
+	GFCompiledScriptSource.capture(_static_init, &"_TEST_GF_CONFIG_PIPELINE_UNIT")
+
 
 func before_each() -> void:
 	_temporary_paths.clear()
@@ -6804,7 +6821,7 @@ func test_background_job_delivers_and_recovers_in_its_host() -> void:
 	assert_true(session.load_profile(path))
 	session.adopt_export_result(
 		result,
-		session.capture_export_inputs(),
+		{},
 		job._delivery.owner
 	)
 	assert_true(

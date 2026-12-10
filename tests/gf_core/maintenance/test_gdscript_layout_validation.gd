@@ -64,6 +64,7 @@ const GODOT_CALLBACK_NAMES: Dictionary = {
 	"_handles": true,
 	"_has_capture": true,
 	"_init": true,
+	"_static_init": true,
 	"_initialize": true,
 	"_input": true,
 	"_make_custom_tooltip": true,

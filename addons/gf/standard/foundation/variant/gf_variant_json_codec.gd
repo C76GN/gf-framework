@@ -15,6 +15,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
+## [br]
+## @api private
+const _VARIANT_JSON_CODEC_UNIT: Array[StringName] = []
+
 ## 确定性文本使用独立写入器，不参与 canonical 二进制哈希。
 ## [br]
 ## @api private
@@ -132,6 +137,15 @@ const _DEFAULT_MAX_COLLECTION_ITEMS: int = 65_536
 ## @api private
 ## [br]
 const _FLOAT32_MAX: float = 3.4028234663852886e38
+
+
+# --- Godot 生命周期方法 ---
+
+## 记录本编译单元的执行来源，供制作工具按需核验。
+## [br]
+## @api private
+static func _static_init() -> void:
+	GFCompiledScriptSource.capture(_static_init, &"_VARIANT_JSON_CODEC_UNIT")
 
 
 # --- 公共方法 ---

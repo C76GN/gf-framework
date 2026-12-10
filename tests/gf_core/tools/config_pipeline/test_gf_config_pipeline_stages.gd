@@ -2,12 +2,32 @@
 extends GutTest
 
 
+# --- 常量 ---
+
+## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
+## [br]
+## @api private
+const _TEST_GF_CONFIG_PIPELINE_STAGES_UNIT: Array[StringName] = [
+	&"TrackedStageA",
+	&"TrackedStageB",
+	&"OtherStampStage",
+	&"StampStage",
+]
+
+
 # --- 私有变量 ---
 
 var _temporary_paths: Array[String] = []
 
 
 # --- Godot 生命周期方法 ---
+
+## 记录本编译单元的执行来源，供制作工具按需核验。
+## [br]
+## @api private
+static func _static_init() -> void:
+	GFCompiledScriptSource.capture(_static_init, &"_TEST_GF_CONFIG_PIPELINE_STAGES_UNIT")
+
 
 func before_each() -> void:
 	_temporary_paths.clear()
@@ -1353,6 +1373,363 @@ func test_host_rechecks_worker_compiler_files_before_installing_staged_outputs()
 		manifest,
 	]:
 		assert_false(FileAccess.file_exists(file))
+
+
+func test_script_reload_invalidates_previous_proof_even_after_editor_buffer_undo() -> void:
+	var path: String = "user://reload-proof-" + GFUuid.generate_v4() + ".gd"
+	var source: String = "extends RefCounted\nconst UNIT: Array[StringName] = []\nstatic func _static_init() -> void:\n\tGFCompiledScriptSource.capture(_static_init, &\"UNIT\")\nfunc value() -> String:\n\treturn \"A\"\n"
+	var _written: String = _write_text(path, source)
+	var script: GDScript = load(path) as GDScript
+	var instance: Object = script.new()
+	assert_eq(
+		GFCompiledScriptSource._digest(script),
+		source.sha256_text()
+	)
+	var changed: String = source.replace('return "A"', 'return "B"')
+	script.source_code = changed
+	assert_eq(
+		str(instance.call("value")),
+		"A"
+	)
+	assert_eq(
+		GFCompiledScriptSource._digest(script),
+		source.sha256_text()
+	)
+	assert_eq(
+		script.reload(true),
+		OK
+	)
+	assert_eq(
+		str(instance.call("value")),
+		"B"
+	)
+	assert_eq(
+		GFCompiledScriptSource._digest(script),
+		changed.sha256_text()
+	)
+	script.source_code = changed.replace('GFCompiledScriptSource.capture(_static_init, &"UNIT")', "pass")
+	assert_eq(
+		script.reload(true),
+		OK
+	)
+	script.source_code = source
+	assert_eq(
+		str(instance.call("value")),
+		"B"
+	)
+	assert_eq(
+		GFCompiledScriptSource._digest(script),
+		""
+	)
+	GFCompiledScriptSource.capture(
+		Callable(script, "_static_init"),
+		&"UNIT"
+	)
+	assert_eq(
+		GFCompiledScriptSource._digest(script),
+		""
+	)
+
+
+func test_loaded_generator_cannot_certify_output_for_a_different_implementation() -> void:
+	var profile: GFConfigPipelineProfile = preload("fixtures/loaded_generator_profile.gd").new()
+	_setup_consumer_profile(
+		profile,
+		["client"]
+	)
+	var target: GFConfigPipelineConsumerTarget = profile.consumer_targets[0]
+	target.access_output_path = _track_path(target.output_path + ".gd")
+	target.access_class_name = "LoadedImplementation"
+	var path: String = _track_path(target.output_path + ".profile.tres")
+	var manifest: String = _track_path(GFConfigPipelineArtifactManifest.new().get_default_manifest_path(target.output_path))
+	var generator: String = _track_path(path + ".generator.gd")
+	var template: String = "res://tests/gf_core/tools/config_pipeline/fixtures/compiler_template_generator.gd"
+	var source: String = FileAccess.get_file_as_string(template).replace(template, generator)
+	source = source.replace("FileAccess.get_file_as_string(template_path)", '"GENERATION_A"').replace("[template_path]", "[]")
+	var _written: String = _write_text(generator, source)
+	profile.set("generator_path", generator)
+	assert_eq(
+		ResourceSaver.save(profile, path),
+		OK
+	)
+	var log_path: String = _track_path(path + ".first.log")
+	assert_eq(
+		OS.execute(
+			OS.get_executable_path(),
+			[
+				"--headless",
+				"--path",
+				ProjectSettings.globalize_path("res://"),
+				"--log-file",
+				ProjectSettings.globalize_path(log_path),
+				"-s",
+				"res://tests/gf_core/tools/config_pipeline/fixtures/loaded_generator_export.gd",
+				"--",
+				generator,
+				path,
+			]
+		),
+		0,
+		FileAccess.get_file_as_string(log_path)
+	)
+	assert_string_contains(
+		FileAccess.get_file_as_string(target.access_output_path),
+		"GENERATION_A"
+	)
+	var previous: Dictionary = GFVariantData.as_dictionary(JSON.parse_string(FileAccess.get_file_as_string(manifest)))
+	var generator_proved: bool = true
+	for stage: Dictionary in GFVariantData.get_option_array(
+		GFVariantData.get_option_dictionary(previous, "compiler_fingerprint"),
+		"stage_entries"
+	):
+		if stage.id == "config_access_generator":
+			generator_proved = GFVariantData.get_option_bool(
+				stage,
+				"cacheable",
+				true
+			)
+	assert_false(generator_proved)
+	var rebuilt: Dictionary = _asset_cli(
+		path,
+		true,
+		0
+	)
+	assert_false(
+		GFVariantData.get_option_bool(
+			GFVariantData.get_option_dictionary(rebuilt, "runner_result"),
+			"skipped"
+		)
+	)
+	assert_string_contains(
+		FileAccess.get_file_as_string(target.access_output_path),
+		"GENERATION_B"
+	)
+	var incremental: PackedByteArray = FileAccess.get_file_as_bytes(target.access_output_path)
+	var forced: Dictionary = _asset_cli(
+		path,
+		false,
+		0
+	)
+	assert_true(GFVariantData.get_option_bool(forced, "success"))
+	assert_eq(
+		FileAccess.get_file_as_bytes(target.access_output_path),
+		incremental
+	)
+	var repeat: Dictionary = _asset_cli(
+		path,
+		true,
+		0
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			GFVariantData.get_option_dictionary(repeat, "runner_result"),
+			"skipped"
+		)
+	)
+
+
+func test_host_rechecks_cached_compiler_before_any_target_is_installed() -> void:
+	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
+	var profile: GFConfigPipelineProfile = preload("fixtures/compiler_template_profile.gd").new()
+	_setup_consumer_profile(
+		profile,
+		["client", "server"]
+	)
+	var client: GFConfigPipelineConsumerTarget = profile.consumer_targets[0]
+	var server: GFConfigPipelineConsumerTarget = profile.consumer_targets[1]
+	client.access_output_path = _track_path(client.output_path + ".gd")
+	client.access_class_name = "CachedClient"
+	var path: String = _track_path(client.output_path + ".profile.tres")
+	var _manifest: String = _track_path(GFConfigPipelineArtifactManifest.new().get_default_manifest_path(client.output_path))
+	var template: String = _write_text(
+		profile.sources[0].source_path + ".template",
+		"B"
+	)
+	assert_eq(
+		ResourceSaver.save(profile, path),
+		OK
+	)
+	var baseline: Dictionary = _asset_cli(
+		path,
+		true,
+		0
+	)
+	assert_true(GFVariantData.get_option_bool(baseline, "success"))
+	var original: String = FileAccess.get_sha256(client.access_output_path)
+	for selection: String in ["client,server", "client"]:
+		var _rewritten: String = _write_text(template, "B")
+		var job: Job = Job.new()
+		assert_true(
+			job.start(
+				[
+					"--profile",
+					path,
+					"--operation",
+					"export",
+					"--targets",
+					selection,
+					"--changed-only",
+					"--write-manifest",
+				]
+			)
+		)
+		var receipt_path: String = job.directory.path_join("result.json")
+		var deadline: int = Time.get_ticks_msec() + 30000
+		while (
+			not FileAccess.file_exists(receipt_path)
+			and Time.get_ticks_msec() < deadline
+			and OS.is_process_running(job.pid)
+		):
+			await get_tree().process_frame
+		var receipt: Dictionary = GFVariantData.as_dictionary(JSON.parse_string(FileAccess.get_file_as_string(receipt_path)))
+		assert_true(GFVariantData.get_option_bool(receipt, "success"))
+		assert_true(GFVariantData.get_option_dictionary(receipt, "cached_targets").has("client"))
+		assert_eq(
+			GFVariantData.get_option_array(receipt, "prepared_targets").size(),
+			1 if selection.contains("server") else 0
+		)
+		_rewritten = _write_text(template, "C")
+		var outcome: Dictionary = job.poll()
+		assert_false(GFVariantData.get_option_bool(outcome, "success"))
+		assert_eq(
+			GFVariantData.get_option_string(outcome, "error"),
+			"compiler_changed_during_export"
+		)
+		var run: Dictionary = GFVariantData.get_option_dictionary(outcome, "runner_result")
+		assert_eq(
+			GFVariantData.get_option_string(run, "failed_target"),
+			"client"
+		)
+		var targets: Dictionary = GFVariantData.get_option_dictionary(run, "targets")
+		assert_false(
+			GFVariantData.get_option_bool(
+				GFVariantData.get_option_dictionary(targets, "client"),
+				"success"
+			)
+		)
+		if selection.contains("server"):
+			assert_false(
+				GFVariantData.get_option_bool(
+					GFVariantData.get_option_dictionary(targets, "server"),
+					"success"
+				)
+			)
+		assert_false(FileAccess.file_exists(server.output_path))
+		assert_eq(
+			FileAccess.get_sha256(client.access_output_path),
+			original
+		)
+
+
+func test_adopted_worker_result_checks_content_when_size_and_timestamp_are_preserved() -> void:
+	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
+	const Session = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_workbench_session.gd")
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	_setup_consumer_profile(
+		profile,
+		["client"]
+	)
+	profile.sources[0].source_path = ProjectSettings.globalize_path(profile.sources[0].source_path)
+	var output: String = profile.consumer_targets[0].output_path
+	var path: String = _track_path(output + ".profile.tres")
+	var _manifest: String = _track_path(GFConfigPipelineArtifactManifest.new().get_default_manifest_path(output))
+	assert_eq(
+		ResourceSaver.save(profile, path),
+		OK
+	)
+	var session: Session = Session.new()
+	assert_true(session.load_profile(path))
+	var job: Job = Job.new()
+	assert_true(
+		job.start(
+			[
+				"--profile",
+				path,
+				"--operation",
+				"export",
+				"--targets",
+				"client",
+				"--write-manifest",
+			]
+		)
+	)
+	var result: Dictionary = {}
+	var deadline: int = Time.get_ticks_msec() + 30000
+	while result.is_empty() and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+		result = job.poll()
+	assert_true(GFVariantData.get_option_bool(result, "success"))
+	session.adopt_export_result(result, job._delivery.input_receipt)
+	assert_eq(
+		GFVariantData.get_option_string(
+			session.get_state(),
+			"input_verification"
+		),
+		"checking"
+	)
+	await _await_content_check(session)
+	assert_eq(
+		GFVariantData.get_option_string(
+			session.get_state(),
+			"input_verification"
+		),
+		"verified"
+	)
+	var csv: String = profile.sources[0].source_path
+	var modified: int = FileAccess.get_modified_time(csv)
+	var original: String = FileAccess.get_sha256(csv)
+	var edit: String = "import os,pathlib,sys; p=pathlib.Path(sys.argv[1]); st=p.stat(); p.write_bytes(p.read_bytes().replace(b'LongPotion', b'LongElixir')); os.utime(p, ns=(st.st_atime_ns,st.st_mtime_ns))"
+	assert_eq(
+		OS.execute(
+			"python" if OS.get_name() == "Windows" else "python3",
+			[
+				"-c",
+				edit,
+				ProjectSettings.globalize_path(csv),
+			]
+		),
+		0
+	)
+	assert_eq(
+		FileAccess.get_modified_time(csv),
+		modified
+	)
+	assert_ne(
+		FileAccess.get_sha256(csv),
+		original
+	)
+	session.refresh_freshness()
+	assert_eq(
+		GFVariantData.get_option_string(
+			session.get_state(),
+			"input_verification"
+		),
+		"checking"
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			session.get_state(),
+			"stale"
+		)
+	)
+	await _await_content_check(session)
+	assert_eq(
+		GFVariantData.get_option_string(
+			session.get_state(),
+			"input_verification"
+		),
+		"stale"
+	)
+	assert_string_contains(
+		FileAccess.get_file_as_string(output),
+		"LongPotion"
+	)
+
+
+func _await_content_check(session: RefCounted) -> void:
+	var deadline: int = Time.get_ticks_msec() + 10000
+	while not session.call("poll_freshness") and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
 
 
 func _asset_cli(

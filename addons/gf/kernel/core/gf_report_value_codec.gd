@@ -15,6 +15,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
+## [br]
+## @api private
+const _REPORT_VALUE_CODEC_UNIT: Array[StringName] = []
+
 ## 复用 Variant 字典访问与安全复制入口，统一报告选项的类型转换规则。
 ## [br]
 ## @api private
@@ -130,6 +135,15 @@ const REDACTION_PROFILE_SUPPORT: String = "support"
 ## [br]
 ## @since 8.0.0
 const REDACTION_PROFILE_PRIVACY: String = "privacy"
+
+
+# --- Godot 生命周期方法 ---
+
+## 记录本编译单元的执行来源，供制作工具按需核验。
+## [br]
+## @api private
+static func _static_init() -> void:
+	GFCompiledScriptSource.capture(_static_init, &"_REPORT_VALUE_CODEC_UNIT")
 
 
 # --- 公共方法 ---

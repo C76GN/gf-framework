@@ -16,6 +16,11 @@ extends GFConfigValidationRule
 
 # --- 常量 ---
 
+## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
+## [br]
+## @api private
+const _CONFIG_LOCALIZATION_KEY_VALIDATION_RULE_UNIT: Array[StringName] = []
+
 ## 验证报告可直接包含的受支持本地化 key 数量上限。
 ## [br]
 ## @api private
@@ -55,6 +60,15 @@ const _SUPPORTED_VALUES_INLINE_LIMIT: int = 32
 ## [br]
 ## @since 3.17.0
 @export var use_translation_server: bool = true
+
+
+# --- Godot 生命周期方法 ---
+
+## 记录本编译单元的执行来源，供制作工具按需核验。
+## [br]
+## @api private
+static func _static_init() -> void:
+	GFCompiledScriptSource.capture(_static_init, &"_CONFIG_LOCALIZATION_KEY_VALIDATION_RULE_UNIT")
 
 
 # --- 公共方法 ---

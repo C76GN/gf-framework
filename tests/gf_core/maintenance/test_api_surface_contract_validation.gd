@@ -4349,7 +4349,7 @@ func _collect_private_declaration_issues(declaration: Dictionary) -> Array[Strin
 	var allowed_sections: Array[String] = []
 	match kind:
 		"func":
-			if declaration_name == "_init":
+			if declaration_name in ["_init", "_static_init"]:
 				allowed_sections = ["Godot 生命周期方法"]
 			elif GODOT_CALLBACK_NAMES.has(declaration_name):
 				allowed_sections = ["Godot 生命周期方法", "Godot 回调方法"]

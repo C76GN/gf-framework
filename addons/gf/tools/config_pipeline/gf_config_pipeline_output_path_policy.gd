@@ -6,11 +6,25 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
+## [br]
+## @api private
+const _CONFIG_PIPELINE_OUTPUT_PATH_POLICY_UNIT: Array[StringName] = []
+
 ## 提供 resource URI 规范化实现的路径工具脚本。
 ## [br]
 ## @api private
 ## [br]
 const _GF_PATH_TOOLS = preload("res://addons/gf/kernel/core/gf_path_tools.gd")
+
+
+# --- Godot 生命周期方法 ---
+
+## 记录本编译单元的执行来源，供制作工具按需核验。
+## [br]
+## @api private
+static func _static_init() -> void:
+	GFCompiledScriptSource.capture(_static_init, &"_CONFIG_PIPELINE_OUTPUT_PATH_POLICY_UNIT")
 
 
 # --- 框架内部方法 ---

@@ -74,10 +74,27 @@ var _result: Dictionary = {}
 ## @api private
 var _input_digests: Dictionary = {}
 
-## 后台执行使用文件元数据提示过期，精确内容摘要由编译进程核对。
+## 本次执行所选的文件读取限额。
 ## [br]
 ## @api private
-var _background_inputs: bool = false
+## [br]
+## @schema _digest_options: Dictionary，核验只读取 max_freshness_file_bytes、max_freshness_total_bytes 和 max_freshness_entries。
+var _digest_options: Dictionary = {}
+
+## 只读取不可变文件凭据的核验线程，不访问草稿或编辑器对象。
+## [br]
+## @api private
+var _freshness_thread: Thread
+
+## 核验线程存续期间保留读者对象。
+## [br]
+## @api private
+var _verifier: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
+
+## 线程对应的输入字典。换任务或采用新结果后不再接收旧线程结论。
+## [br]
+## @api private
+var _checking_inputs: Dictionary = {}
 
 ## 后端尚需恢复的事务报告；保留其原始句柄和终态动作，未解决前拒绝新的保存与执行。
 ## [br]
@@ -105,6 +122,16 @@ var _edit_revision: int = 0
 var _pending_profile_save: Dictionary = {}
 
 
+# --- Godot 生命周期方法 ---
+
+## 销毁会话前回收尚在核对文件的线程。
+## [br]
+## @api private
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and _freshness_thread != null:
+		var _finished: Variant = _freshness_thread.wait_to_finish()
+
+
 # --- 框架内部方法 ---
 
 ## 获取仅属于本页面的工作草稿；调用方修改后必须调用 mark_changed。
@@ -122,13 +149,18 @@ func get_profile() -> GFConfigPipelineProfile:
 ## [br]
 ## @return: 当前快照。
 ## [br]
-## @schema return: Dictionary，包含 profile_path、dirty、stale、result、recovery_required。
+## @schema return: Dictionary，包含 profile_path、dirty、stale、input_verification（checking/verified/stale）、result、recovery_required。
 func get_state() -> Dictionary:
 	_refresh_recovery()
+	var checking: bool = not _stale and _freshness_thread != null
+	var verification: String = "stale" if _stale else "verified"
+	if checking:
+		verification = "checking"
 	return {
 		"profile_path": _profile_path,
 		"dirty": _dirty,
-		"stale": _stale,
+		"stale": _stale or checking,
+		"input_verification": verification,
 		"result": _result,
 		"recovery_required": GFVariantData.get_option_bool(_recovery_result, "recovery_required"),
 	}
@@ -218,7 +250,7 @@ func clear_profile() -> void:
 	_dirty = false
 	_stale = true
 	_result = {}
-	_input_digests.clear()
+	_input_digests = {}
 
 
 ## 显式保存草稿。原文件变化或新路径已存在时拒绝覆盖；Schema 以草稿副本嵌入。
@@ -338,7 +370,6 @@ func run_operation(operation: String, options: Dictionary) -> Dictionary:
 		_stale = true
 		_result = { "success": false, "error": "The saved Profile changed on disk. Reload it before running." }
 		return _result
-	_background_inputs = false
 	var before_inputs: Dictionary = _capture_inputs()
 	var start_usec: int = Time.get_ticks_usec()
 	_result = _COMMAND_SCRIPT.new().run(
@@ -348,6 +379,14 @@ func run_operation(operation: String, options: Dictionary) -> Dictionary:
 	_result["elapsed_msec"] = float(Time.get_ticks_usec() - start_usec) / 1000.0
 	var runner_result: Dictionary = GFVariantData.get_option_dictionary(_result, "runner_result")
 	_adopt_export_recovery(GFVariantData.get_option_dictionary(runner_result, "export_result"))
+	_digest_options = {}
+	for key: String in [
+		"max_freshness_file_bytes",
+		"max_freshness_total_bytes",
+		"max_freshness_entries",
+	]:
+		if options.has(key):
+			_digest_options[key] = options[key]
 	_input_digests = before_inputs
 	_stale = before_inputs != _capture_inputs()
 	return _result
@@ -481,11 +520,41 @@ func get_admission_report(background: bool = false) -> Dictionary:
 func refresh_freshness() -> void:
 	if _stale or _input_digests.is_empty():
 		return
-	if not GFVariantData.get_option_bool(
-		get_admission_report(_background_inputs),
-		"success"
-	) or _capture_inputs(_background_inputs) != _input_digests:
+	if _freshness_thread != null:
+		var _completed: bool = poll_freshness()
+		return
+	if _input_digests.values().has("missing") or _input_digests.values().has(""):
 		_stale = true
+		return
+	_checking_inputs = _input_digests
+	_freshness_thread = Thread.new()
+	if _freshness_thread.start(
+		_verifier._files_match.bind(
+			_checking_inputs,
+			_digest_options,
+			true
+		)
+	) != OK:
+		_freshness_thread = null
+		_stale = true
+
+
+## 仅回收已完成的核验；返回 true 时页面可刷新状态。
+## [br]
+## @api framework_internal
+## [br]
+## @return: 是否回收了一次核验。
+func poll_freshness() -> bool:
+	if _freshness_thread == null or _freshness_thread.is_alive():
+		return false
+	var matches: bool = _freshness_thread.wait_to_finish()
+	_freshness_thread = null
+	if not _stale:
+		if is_same(_checking_inputs, _input_digests):
+			_stale = not matches
+		else:
+			refresh_freshness()
+	return true
 
 
 ## 接管创建样例时尚未终结的事务报告，供同一恢复入口继续处理。
@@ -550,7 +619,7 @@ func recover() -> Dictionary:
 ## [br]
 ## @param captured_inputs: 启动工作进程时保存的文件状态。
 ## [br]
-## @schema captured_inputs: 路径映射到修改时间、字节长度或缺失标记。
+## @schema captured_inputs: files 映射作者文件路径到启动时核验的 SHA-256，limits 为本次读取上限。
 ## [br]
 ## @param commit_owner: 最终文件事务所属的宿主提交阶段。
 func adopt_export_result(
@@ -562,20 +631,10 @@ func adopt_export_result(
 	var runner: Dictionary = GFVariantData.get_option_dictionary(result, "runner_result")
 	_adopt_export_recovery(GFVariantData.get_option_dictionary(runner, "export_result"))
 	_recovery_owner = commit_owner if GFVariantData.get_option_bool(_recovery_result, "recovery_required") else null
-	_background_inputs = true
-	_input_digests = captured_inputs
-	_stale = _dirty or captured_inputs != _capture_inputs(true)
-
-
-## 返回交给后台导出进程前固定的来源身份。
-## [br]
-## @api framework_internal
-## [br]
-## @return: 输入路径与摘要。
-## [br]
-## @schema return: String 路径到修改时间与字节数、missing 或 unreadable 的映射。
-func capture_export_inputs() -> Dictionary:
-	return _capture_inputs(true)
+	_input_digests = GFVariantData.get_option_dictionary(captured_inputs, "files").duplicate()
+	_digest_options = GFVariantData.get_option_dictionary(captured_inputs, "limits").duplicate()
+	_stale = _dirty or _input_digests.is_empty()
+	refresh_freshness()
 
 
 # --- 私有/辅助方法 ---
@@ -720,43 +779,20 @@ func _append_structured_editor_resources(resources: Array[Resource]) -> bool:
 ## 为当前已保存任务收集路径到文件摘要的映射，覆盖 Profile 依赖及各数据源；只用于结果新鲜度判断。
 ## [br]
 ## @api private
-func _capture_inputs(metadata_only: bool = false) -> Dictionary:
-	var result: Dictionary = { _profile_path: _file_identity(_profile_path, metadata_only) }
-	_capture_resource_dependencies(
-		_profile_path,
-		result,
-		metadata_only
-	)
+func _capture_inputs() -> Dictionary:
+	var result: Dictionary = { _profile_path: _input_hash(_profile_path) }
+	_capture_resource_dependencies(_profile_path, result)
 	for source: GFConfigPipelineTableSource in _profile.sources:
 		if source != null:
-			result[source.source_path] = _file_identity(source.source_path, metadata_only)
+			var path: String = source.source_path.replace("\\", "/").simplify_path()
+			result[path] = _input_hash(path)
 	return result
-
-
-## 选择轻量新鲜度提示或供同步操作使用的完整摘要。
-## [br]
-## @api private
-func _file_identity(path: String, metadata_only: bool) -> Variant:
-	if not FileAccess.file_exists(path):
-		return "missing"
-	if not metadata_only:
-		return FileAccess.get_sha256(path)
-	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
-	if file == null:
-		return "unreadable"
-	var size: int = file.get_length()
-	file.close()
-	return [FileAccess.get_modified_time(path), size]
 
 
 ## 按 ResourceLoader 依赖信息递归记录 tres/res/gd 摘要；已记录路径终止递归，脚本只取摘要不继续展开。
 ## [br]
 ## @api private
-func _capture_resource_dependencies(
-	path: String,
-	result: Dictionary,
-	metadata_only: bool
-) -> void:
+func _capture_resource_dependencies(path: String, result: Dictionary) -> void:
 	for dependency: String in ResourceLoader.get_dependencies(path):
 		var dependency_path: String = dependency.get_slice(
 			"::",
@@ -768,10 +804,13 @@ func _capture_resource_dependencies(
 			"gd",
 		]:
 			continue
-		result[dependency_path] = _file_identity(dependency_path, metadata_only)
+		result[dependency_path] = _input_hash(dependency_path)
 		if dependency_path.get_extension() != "gd":
-			_capture_resource_dependencies(
-				dependency_path,
-				result,
-				metadata_only
-			)
+			_capture_resource_dependencies(dependency_path, result)
+
+
+## 同步路径保留缺失输入标记，避免对不存在的文件打开句柄。
+## [br]
+## @api private
+func _input_hash(path: String) -> String:
+	return FileAccess.get_sha256(path) if FileAccess.file_exists(path) else "missing"

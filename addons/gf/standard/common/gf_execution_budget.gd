@@ -12,6 +12,14 @@ class_name GFExecutionBudget
 extends RefCounted
 
 
+# --- 常量 ---
+
+## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
+## [br]
+## @api private
+const _EXECUTION_BUDGET_UNIT: Array[StringName] = []
+
+
 # --- 公共变量 ---
 
 ## 最大步数；小于等于 0 表示不限制。
@@ -103,6 +111,13 @@ var _violation_span: Variant = null
 
 
 # --- Godot 生命周期方法 ---
+
+## 记录本编译单元的执行来源，供制作工具按需核验。
+## [br]
+## @api private
+static func _static_init() -> void:
+	GFCompiledScriptSource.capture(_static_init, &"_EXECUTION_BUDGET_UNIT")
+
 
 ## 创建执行预算。
 ## [br]

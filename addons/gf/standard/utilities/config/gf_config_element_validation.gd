@@ -11,6 +11,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
+## [br]
+## @api private
+const _CONFIG_ELEMENT_VALIDATION_UNIT: Array[StringName] = []
+
 ## 内部选项中的共享会话键。
 ## [br]
 ## @api framework_internal
@@ -46,6 +51,13 @@ var _remaining_checks: int
 
 
 # --- Godot 生命周期方法 ---
+
+## 记录本编译单元的执行来源，供制作工具按需核验。
+## [br]
+## @api private
+static func _static_init() -> void:
+	GFCompiledScriptSource.capture(_static_init, &"_CONFIG_ELEMENT_VALIDATION_UNIT")
+
 
 ## 绑定调用方已验证的有限容量，不读取配置数据。
 ## [br]

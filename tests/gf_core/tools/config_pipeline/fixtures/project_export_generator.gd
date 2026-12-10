@@ -1,6 +1,24 @@
 @tool
 extends GFConfigAccessGenerator
 
+
+# --- 常量 ---
+
+## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
+## [br]
+## @api private
+const _PROJECT_EXPORT_GENERATOR_UNIT: Array[StringName] = []
+
+
+# --- Godot 生命周期方法 ---
+
+## 记录本编译单元的执行来源，供制作工具按需核验。
+## [br]
+## @api private
+static func _static_init() -> void:
+	GFCompiledScriptSource.capture(_static_init, &"_PROJECT_EXPORT_GENERATOR_UNIT")
+
+
 func get_stage_descriptor() -> Dictionary:
 	return {
 		"implementation_path": "res://tests/gf_core/tools/config_pipeline/fixtures/project_export_generator.gd",

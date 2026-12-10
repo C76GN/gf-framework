@@ -110,7 +110,7 @@ func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 结构：
 
 - `options`: Dictionary，可含 max_freshness_file_bytes、max_freshness_total_bytes、max_freshness_entries。
-- `return`: 封闭 Dictionary，success:bool、digest:String、profile_digest:String、source_digest:String、scan_report:Dictionary、error:String；失败时 digest 为空。
+- `return`: 封闭 Dictionary，success:bool、digest:String、profile_digest:String、source_digest:String、files:Dictionary（路径到实际读取的 SHA-256）、scan_report:Dictionary、error:String；失败时 digest 为空。
 
 <a id="member-gfconfigpipelineartifactmanifest-methods-load_manifest"></a>
 

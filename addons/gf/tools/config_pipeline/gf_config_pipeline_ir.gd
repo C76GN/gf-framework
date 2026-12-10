@@ -14,6 +14,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
+## [br]
+## @api private
+const _CONFIG_PIPELINE_IR_UNIT: Array[StringName] = []
+
 ## 数据库 IR 的稳定格式标识。
 ## [br]
 ## @api public
@@ -66,6 +71,15 @@ var _table_lookup: Dictionary = {}
 ## @api private
 ## [br]
 var _sealed: bool = false
+
+
+# --- Godot 生命周期方法 ---
+
+## 记录本编译单元的执行来源，供制作工具按需核验。
+## [br]
+## @api private
+static func _static_init() -> void:
+	GFCompiledScriptSource.capture(_static_init, &"_CONFIG_PIPELINE_IR_UNIT")
 
 
 # --- 公共方法 ---

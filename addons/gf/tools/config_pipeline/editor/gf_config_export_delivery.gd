@@ -23,6 +23,13 @@ const _STAGING = preload("../gf_config_export_staging.gd")
 ## @api framework_internal
 var owner: GFConfigPipelineCommitStage
 
+## 命令启动时对已保存 Profile 和作者来源的精确读取凭据。
+## [br]
+## @api framework_internal
+## [br]
+## @schema input_receipt: files 包含作者文件的路径和 SHA-256，limits 保留本次核验使用的读取上限。
+var input_receipt: Dictionary = {}
+
 
 # --- 私有变量 ---
 
@@ -83,10 +90,17 @@ func prepare(arguments: PackedStringArray, directory: String) -> void:
 	if _profile == null:
 		return
 	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
-	_digest = GFVariantData.get_option_string(
-		helper.capture_inputs(_profile, _options),
-		"digest"
-	)
+	var captured: Dictionary = helper.capture_inputs(_profile, _options)
+	_digest = GFVariantData.get_option_string(captured, "digest")
+	var limits: Dictionary = {}
+	for key: String in [
+		"max_freshness_file_bytes",
+		"max_freshness_total_bytes",
+		"max_freshness_entries",
+	]:
+		if _options.has(key):
+			limits[key] = _options[key]
+	input_receipt = { "files": GFVariantData.get_option_dictionary(captured, "files"), "limits": limits }
 	var ids: PackedStringArray = []
 	if _options.has("targets"):
 		ids = GFVariantData.get_option_string(_options, "targets").split(",")
@@ -169,9 +183,9 @@ func finish(terminal: Dictionary) -> Dictionary:
 ## @api private
 func _deliver(terminal: Dictionary) -> Dictionary:
 	var groups: Array = GFVariantData.get_option_array(terminal, "prepared_targets")
+	var cached: Dictionary = GFVariantData.get_option_dictionary(terminal, "cached_targets")
 	var _removed: bool = terminal.erase("prepared_targets")
-	if GFVariantData.get_option_bool(terminal, "dry_run"):
-		return terminal if groups.is_empty() else _fail(terminal, "unexpected_preview_staging")
+	_removed = terminal.erase("cached_targets")
 	var runner: Dictionary = terminal.runner_result
 	var deliveries: Dictionary = runner.targets
 	for id: String in deliveries:
@@ -180,6 +194,28 @@ func _deliver(terminal: Dictionary) -> Dictionary:
 			target["success"] = false
 	if not GFVariantData.get_option_bool(terminal, "success"):
 		return terminal
+	for id: String in cached:
+		var proof: Dictionary = GFVariantData.get_option_dictionary(cached, id)
+		var reason: String = ""
+		if (
+			not _targets.has(id)
+			or _digest.is_empty()
+			or proof.get("inputs") != _digest
+		):
+			reason = "stale_authoring_inputs"
+		elif not GFConfigPipelineArtifactManifest.new()._files_match(
+			GFVariantData.get_option_dictionary(proof, "compiler_files"),
+			_options
+		):
+			reason = "compiler_changed_during_export"
+		if not reason.is_empty():
+			runner["failed_target"] = id
+			if deliveries.has(id):
+				var target: Dictionary = deliveries[id]
+				target["success"] = false
+			return _fail(terminal, reason)
+	if GFVariantData.get_option_bool(terminal, "dry_run"):
+		return terminal if groups.is_empty() else _fail(terminal, "unexpected_preview_staging")
 	var conflict: Dictionary = pending_result()
 	if not conflict.is_empty():
 		return conflict
@@ -199,7 +235,7 @@ func _deliver(terminal: Dictionary) -> Dictionary:
 			or group.get("inputs") != _digest
 		):
 			return _fail(terminal, "invalid_staged_target")
-		if not GFConfigPipelineArtifactManifest.new()._compiler_files_match(
+		if not GFConfigPipelineArtifactManifest.new()._files_match(
 			GFVariantData.get_option_dictionary(group, "compiler_files"),
 			_options
 		):
@@ -225,6 +261,8 @@ func _deliver(terminal: Dictionary) -> Dictionary:
 				continue
 			if not GFVariantData.get_option_bool(target, "skipped") and not GFVariantData.get_option_bool(runner, "skipped"):
 				return _fail(terminal, "missing_staged_target")
+			if not cached.has(id):
+				return _fail(terminal, "compiler_changed_during_export")
 			var before: Dictionary = _targets[id]
 			for path: String in before:
 				if _identity(path) != before[path]:
@@ -333,7 +371,7 @@ func _install(
 			break
 		if path.begins_with("res://"):
 			changed_resource = true
-	if error.is_empty() and not GFConfigPipelineArtifactManifest.new()._compiler_files_match(compiler_files, _options):
+	if error.is_empty() and not GFConfigPipelineArtifactManifest.new()._files_match(compiler_files, _options):
 		error = "compiler_changed_during_export"
 	if error.is_empty() and _inputs_match():
 		var completed: Dictionary = owner.complete(transaction)

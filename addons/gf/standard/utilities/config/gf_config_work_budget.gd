@@ -14,6 +14,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
+## [br]
+## @api private
+const _CONFIG_WORK_BUDGET_UNIT: Array[StringName] = []
+
 ## 默认容量；工作单元按访问节点、调用方显式工作及每 1024 字符扫描块累计。
 ## [br]
 ## @api private
@@ -65,6 +70,13 @@ var _context: String = ""
 
 
 # --- Godot 生命周期方法 ---
+
+## 记录本编译单元的执行来源，供制作工具按需核验。
+## [br]
+## @api private
+static func _static_init() -> void:
+	GFCompiledScriptSource.capture(_static_init, &"_CONFIG_WORK_BUDGET_UNIT")
+
 
 ## 创建不可重置的操作预算；非法限额创建失败句柄。
 ## [br]

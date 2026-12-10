@@ -14,6 +14,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
+## [br]
+## @api private
+const _CONFIG_PIPELINE_READER_STAGE_UNIT: Array[StringName] = []
+
 ## Reader 阶段的稳定实现标识。
 ## [br]
 ## @api public
@@ -51,6 +56,15 @@ const _SOURCE_RECEIPT_FORMAT: String = "gf.config_pipeline.source_receipt"
 ## @api private
 ## [br]
 const _SOURCE_RECEIPT_FORMAT_VERSION: int = 1
+
+
+# --- Godot 生命周期方法 ---
+
+## 记录本编译单元的执行来源，供制作工具按需核验。
+## [br]
+## @api private
+static func _static_init() -> void:
+	GFCompiledScriptSource.capture(_static_init, &"_CONFIG_PIPELINE_READER_STAGE_UNIT")
 
 
 # --- 公共方法 ---

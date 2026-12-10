@@ -14,6 +14,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
+## [br]
+## @api private
+const _CONFIG_PIPELINE_LAYOUT_STAGE_UNIT: Array[StringName] = []
+
 ## Layout 阶段的稳定实现标识。
 ## [br]
 ## @api public
@@ -98,6 +103,13 @@ var _archive_reader: Script
 
 
 # --- Godot 生命周期方法 ---
+
+## 记录本编译单元的执行来源，供制作工具按需核验。
+## [br]
+## @api private
+static func _static_init() -> void:
+	GFCompiledScriptSource.capture(_static_init, &"_CONFIG_PIPELINE_LAYOUT_STAGE_UNIT")
+
 
 # 可注入与 GF 归档读取器契约相同的实现。默认按需装载已安装的归档扩展。
 func _init(archive_reader: Script = null) -> void:
@@ -291,6 +303,7 @@ func get_stage_descriptor() -> Dictionary:
 			dependencies.append(_ARCHIVE_READER_PATH)
 		return descriptor
 	var origin: String = _archive_reader.resource_path
+	descriptor["implementation_scripts"] = [_archive_reader]
 	if not origin.is_empty():
 		origin = ProjectSettings.localize_path(origin)
 	if origin.begins_with("res://") or origin.begins_with("user://"):

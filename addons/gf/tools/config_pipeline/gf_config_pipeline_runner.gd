@@ -14,6 +14,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
+## [br]
+## @api private
+const _CONFIG_PIPELINE_RUNNER_UNIT: Array[StringName] = []
+
 ## 同一制作宿主保留未终结的配置文件事务。
 ## [br]
 ## @api private
@@ -65,6 +70,15 @@ const _DIFF_SCRIPT = preload("res://addons/gf/tools/config_pipeline/gf_config_pi
 ## [br]
 ## @api private
 var _staging: _STAGING
+
+
+# --- Godot 生命周期方法 ---
+
+## 记录本编译单元的执行来源，供制作工具按需核验。
+## [br]
+## @api private
+static func _static_init() -> void:
+	GFCompiledScriptSource.capture(_static_init, &"_CONFIG_PIPELINE_RUNNER_UNIT")
 
 
 # --- 公共方法 ---
@@ -384,6 +398,8 @@ func export_profile_path(profile_path: String, options: Dictionary = {}) -> Dict
 				profile.make_access_options(effective_options),
 				manifest_path
 			)
+			if _staging != null:
+				_staging.cached_targets[GFVariantData.get_option_string(effective_options, "target")] = manifest_helper._cached_receipt(freshness_report)
 			return cached
 
 	var export_result: Dictionary = pipeline.export_profile(profile, effective_options)

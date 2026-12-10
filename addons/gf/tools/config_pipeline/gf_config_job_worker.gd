@@ -58,6 +58,7 @@ func _initialize() -> void:
 		result
 	)
 	terminal["prepared_targets"] = staging.groups
+	terminal["cached_targets"] = staging.cached_targets
 	var serial: String = JSON.stringify(terminal)
 	var ok: bool = file.store_string(serial)
 	file.close()

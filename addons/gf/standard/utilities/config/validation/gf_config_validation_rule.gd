@@ -29,6 +29,11 @@ enum IssueSeverity {
 
 # --- 常量 ---
 
+## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
+## [br]
+## @api private
+const _CONFIG_VALIDATION_RULE_UNIT: Array[StringName] = []
+
 ## 生成配置验证报告的类脚本引用。
 ## [br]
 ## @api private
@@ -64,6 +69,15 @@ const _CONFIG_VALIDATION_REPORT = preload("res://addons/gf/standard/utilities/co
 ## [br]
 ## @schema metadata: Dictionary，保存编辑器或项目层附加到当前规则的元数据。
 @export var metadata: Dictionary = {}
+
+
+# --- Godot 生命周期方法 ---
+
+## 记录本编译单元的执行来源，供制作工具按需核验。
+## [br]
+## @api private
+static func _static_init() -> void:
+	GFCompiledScriptSource.capture(_static_init, &"_CONFIG_VALIDATION_RULE_UNIT")
 
 
 # --- 公共方法 ---

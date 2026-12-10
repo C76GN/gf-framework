@@ -2,8 +2,8 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "ca26b2909940a846a51b4e8a88d5cc787d4605ad143ed53ba99cd44e179abba7",
-  "class_count": 956,
+  "source_digest": "b837e4f04bbc1968b74c35e3883db5e20dd39656f5e4e0f2d50442384e73c9d3",
+  "class_count": 957,
   "autoload_count": 1,
   "package_count": 64,
   "packages": [
@@ -19244,6 +19244,26 @@
           "name": "from_dict",
           "signature": "static func from_dict(data: Dictionary) -> GFCompatibilityProfile",
           "summary": "从字典创建 Profile。",
+          "visibility": "public"
+        }
+      ]
+    },
+    "GFCompiledScriptSource": {
+      "owner_kind": "class",
+      "extends": "RefCounted",
+      "module": "kernel",
+      "package_id": "gf.kernel",
+      "path": "addons/gf/kernel/core/gf_compiled_script_source.gd",
+      "summary": "保留 GDScript 编译时的源文本，供制作工具核对实际执行的代码。",
+      "visibility": "public",
+      "category": "tool_api",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "func",
+          "name": "capture",
+          "signature": "static func capture(initializer: Callable, unit_constant: StringName) -> void",
+          "summary": "在 GDScript 的 _static_init 中记录编译单元，供制作工具按需核验。保留写时复制的字符串，不在启动时计算哈希。",
           "visibility": "public"
         }
       ]
