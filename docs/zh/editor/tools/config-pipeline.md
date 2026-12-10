@@ -79,7 +79,7 @@ Windows / Godot 4.7.2 的一次本地整数表测量中，10×100×20 的 Valida
 
 `GFConfigPipelineTableIR` 与 `GFConfigPipelineIR` 都带稳定 `FORMAT` / `FORMAT_VERSION`。Table IR 创建时会深拷贝记录、schema、来源映射和元数据，读取接口始终返回可变载荷的副本；数据库 IR 对重复表名 fail closed，并且只有 `seal()` 成功后才能交给 Target，封存后继续注册表会失败。数据库 IR 返回的表数组容器也是副本，元素则是已封装可变载荷的 Table IR。这个所有权和生命周期边界保证自定义 Target、并行预览或后续缓存不会通过共享 `Dictionary` / `Resource` 引用反向污染编译结果。
 
-项目或独立工具插件确实需要替换来源或目标时，可以继承对应 Stage，并通过 `configure_stages()` 注入。自定义阶段必须保持内置输入输出契约，只替换稳定机制；远程表服务、业务字段解释、分端裁剪、热更新签名和发布审批仍应留在项目流水线。`get_stage_descriptors()` 会按实际执行顺序返回阶段 ID、实现版本、实现路径、`implementation_dependencies` 和契约，可用于诊断、编译指纹与工具展示。具名脚本会自动提供 `implementation_path`；阶段依赖的 schema、列、Importer 或其他辅助实现必须显式列入 `implementation_dependencies`。项目阶段参与本次复用时，具体脚本须覆盖 `get_stage_descriptor()`，提供区分实现的 `implementation_variant` 和稳定表示所有影响产物设置的 `configuration_key`（无设置时显式填空字符串）。内部类还要填写其外层源码的 URI。未声明完整身份的阶段仍能执行，每次导出均重新构建。
+项目或独立工具插件确实需要替换来源或目标时，可以继承对应 Stage，并通过 `configure_stages()` 注入。自定义阶段必须保持内置输入输出契约，只替换稳定机制；远程表服务、业务字段解释、分端裁剪、热更新签名和发布审批仍应留在项目流水线。`get_stage_descriptors()` 会按实际执行顺序返回阶段 ID、实现版本、实现路径、`implementation_dependencies` 和契约，可用于诊断、编译指纹与工具展示。具名脚本会自动提供 `implementation_path`；阶段依赖的 schema、列、Importer 或其他辅助实现必须显式列入 `implementation_dependencies`。项目阶段可在具体脚本中覆盖 `get_stage_descriptor()`，提供区分实现的 `implementation_variant` 和稳定表示所有影响产物设置的 `configuration_key`（无设置时显式填空字符串）。内部类使用外层源码的 URI。阶段描述用于记录本次构建来源。每次导出都会执行校验与生成。
 
 ## 构建工作预算
 
@@ -139,7 +139,7 @@ JSON 导出包含稳定格式标识、数据库 ID、版本、元数据、表名
 
 需要追溯导出的依据时，可以让 Runner 为本次成功导出写入产物清单。清单列出作者声明、编译时来源收据、实际目标和输出文件。
 
-当前 artifact manifest 格式为 v2，校验成功状态和 issue/error/warning 计数一起绑定到 manifest 摘要。v1 不再作为导出缓存使用。升级时先找到该 Profile 的 `output_path + ".manifest.json"`（配置了 `manifest_path` 则使用其精确路径），核对 JSON 中的 `format` 为 `gf.config_pipeline.artifact_manifest`、`format_version` 为 `1`，并确认 Profile 和输出记录属于本次任务；然后仅移除这个生成 manifest，正常导出重建。源 Profile、配置数据和数据库产物不属于此清理步骤。
+当前 artifact manifest 格式为 v2，校验成功状态和 issue/error/warning 计数一起绑定到 manifest 摘要。清单仅用于来源、产物及所有权核验。已有 v1 清单需要重新生成。升级时先找到该 Profile 的 `output_path + ".manifest.json"`（配置了 `manifest_path` 则使用其精确路径），核对 JSON 中的 `format` 为 `gf.config_pipeline.artifact_manifest`、`format_version` 为 `1`，并确认 Profile 和输出记录属于本次任务；然后仅移除这个生成 manifest，正常导出重建。源 Profile、配置数据和数据库产物不属于此清理步骤。
 
 每次导出都会重新校验当前输入并生成所选目标。可选清单记录作者声明、实际目标设置、编译器依赖和产物摘要，供项目追溯。表格、Profile 和依赖文件受既有单文件、总字节及条目数上限保护。
 
