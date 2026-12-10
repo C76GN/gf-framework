@@ -1710,7 +1710,7 @@ func _show_result(result: Dictionary) -> void:
 			"status",
 			GFVariantData.get_option_string(artifact_report, "status")
 		)
-		var _artifact_index: int = _artifacts.add_item(
+		var artifact_index: int = _artifacts.add_item(
 			"%s · %s · %s"
 			% [
 				key,
@@ -1718,21 +1718,18 @@ func _show_result(result: Dictionary) -> void:
 				path,
 			]
 		)
-		_artifacts.set_item_metadata(
-			_artifacts.item_count - 1,
-			path
-		)
+		_artifacts.set_item_metadata(artifact_index, path)
+		if status == "not_delivered":
+			_artifacts.set_item_disabled(artifact_index, true)
 	var targets: Dictionary = GFVariantData.get_option_dictionary(runner, "targets")
 	for id: Variant in targets:
 		var delivery: Dictionary = GFVariantData.as_dictionary(targets[id])
 		if not GFVariantData.get_option_bool(delivery, "success"):
 			continue
-		artifacts_written = (
-			artifacts_written
-			or (
-				not GFVariantData.get_option_bool(delivery, "dry_run")
-				and not GFVariantData.get_option_bool(delivery, "skipped")
-			)
+		artifacts_written = artifacts_written or GFVariantData.get_option_bool(
+			delivery,
+			"written",
+			not GFVariantData.get_option_bool(delivery, "dry_run")
 		)
 		for field: String in [
 			"output_path",

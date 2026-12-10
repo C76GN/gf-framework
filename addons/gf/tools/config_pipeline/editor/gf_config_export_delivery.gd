@@ -43,6 +43,16 @@ var input_receipt: Dictionary = {}
 ## @api private
 var _targets: Dictionary = {}
 
+## 本次各目标的产物类型及其最终路径。
+## [br]
+## @api private
+var _artifact_paths: Dictionary = {}
+
+## 单目标命令将产物放在 runner_result，批量命令放在各目标结果中。
+## [br]
+## @api private
+var _single: bool = false
+
 ## 已保存的项目导表声明。
 ## [br]
 ## @api private
@@ -109,6 +119,7 @@ func prepare(arguments: PackedStringArray, directory: String) -> void:
 		if _options.has(key):
 			limits[key] = _options[key]
 	input_receipt = { "files": GFVariantData.get_option_dictionary(captured, "files"), "limits": limits }
+	_single = _options.has("target") or (not _options.has("targets") and _profile.consumer_targets.is_empty())
 	var ids: PackedStringArray = []
 	if _options.has("targets"):
 		ids = GFVariantData.get_option_string(_options, "targets").split(",")
@@ -141,6 +152,12 @@ func prepare(arguments: PackedStringArray, directory: String) -> void:
 		for path: String in paths:
 			prior[path] = _identity(path)
 		_targets[id] = prior
+		var artifacts: Dictionary = { "save_result": plan.output_path }
+		if not GFVariantData.get_option_string(plan, "access_output_path").is_empty():
+			artifacts["access_result"] = plan.access_output_path
+		if not GFVariantData.get_option_string(GFVariantData.get_option_dictionary(plan, "options"), "manifest_path").is_empty():
+			artifacts["manifest_result"] = plan.manifest_path
+		_artifact_paths[id] = artifacts
 
 
 ## 对与未终结事务重叠的输出返回原拥有者及动作，不启动另一次写入。
@@ -194,17 +211,24 @@ func _deliver(terminal: Dictionary) -> Dictionary:
 	var _removed: bool = terminal.erase("prepared_targets")
 	var runner: Dictionary = terminal.runner_result
 	var deliveries: Dictionary = runner.targets
-	for id: String in deliveries:
-		var target: Dictionary = deliveries[id]
-		if not GFVariantData.get_option_bool(target, "dry_run"):
-			target["success"] = false
+	if _single:
+		for id: String in _artifact_paths:
+			if not GFVariantData.get_option_bool(runner, "dry_run"):
+				_describe_artifacts(runner, id, false, [])
+	else:
+		for id: String in deliveries:
+			var report: Dictionary = deliveries[id]
+			if not GFVariantData.get_option_bool(report, "dry_run"):
+				report["success"] = false
+				_describe_artifacts(report, id, false, [])
 	if not GFVariantData.get_option_bool(terminal, "success"):
 		return terminal
 	if GFVariantData.get_option_bool(terminal, "dry_run"):
 		return terminal if groups.is_empty() else _fail(terminal, "unexpected_preview_staging")
 	var conflict: Dictionary = pending_result()
 	if not conflict.is_empty():
-		return conflict
+		runner.merge(GFVariantData.get_option_dictionary(conflict, "runner_result"), true)
+		return _fail(terminal, "export_recovery_required")
 	var seen: Dictionary = {}
 	if not _inputs_match() or _targets.is_empty():
 		return _fail(terminal, "stale_authoring_inputs")
@@ -274,10 +298,34 @@ func _deliver(terminal: Dictionary) -> Dictionary:
 					"export_delivery_failed"
 				)
 			)
-		if deliveries.has(id):
-			var target: Dictionary = deliveries[id]
-			target["success"] = true
+		var report: Dictionary = runner if _single else deliveries.get(id, {})
+		var written: PackedStringArray = receipt.written_paths
+		_describe_artifacts(report, id, true, written)
+		if not _single:
+			report["success"] = true
 	return terminal
+
+
+## 按宿主批准的路径及事务内实际复制的文件生成终态；暂存成功不能算作交付。
+## [br]
+## @api private
+func _describe_artifacts(report: Dictionary, id: String, delivered: bool, written: PackedStringArray) -> void:
+	var paths: Dictionary = _artifact_paths.get(id, {})
+	report["written"] = not written.is_empty()
+	for key: String in paths:
+		var path: String = paths[key]
+		var copied: bool = written.has(path)
+		report[key] = {
+			"path": path,
+			"output_path": path,
+			"success": delivered,
+			"written": copied,
+			"status": ("written" if copied else "unchanged") if delivered else "not_delivered",
+		}
+	if not _single:
+		report["output_path"] = GFVariantData.get_option_string(paths, "save_result")
+		report["access_output_path"] = GFVariantData.get_option_string(paths, "access_result")
+		report["manifest_path"] = GFVariantData.get_option_string(paths, "manifest_result")
 
 
 ## 宿主终态至多请求一次资源发现。
@@ -316,6 +364,7 @@ func _install(
 	compiler_files: Dictionary
 ) -> Dictionary:
 	_scan_after_recovery = false
+	var written: PackedStringArray = []
 	var changed_resource: bool = false
 	var prior: Dictionary = _targets[id]
 	var paths: PackedStringArray = PackedStringArray(prior.keys())
@@ -345,6 +394,7 @@ func _install(
 		):
 			error = "staged_output_copy_failed"
 			break
+		var _added: bool = written.append(path)
 		if path.begins_with("res://"):
 			changed_resource = true
 	if error.is_empty() and not GFConfigPipelineArtifactManifest.new()._files_match(compiler_files, _options):
@@ -360,6 +410,8 @@ func _install(
 				_scan_after_delivery = true
 			elif GFVariantData.get_option_string(completed, "recovery_action") == "complete":
 				_scan_after_recovery = true
+		if GFVariantData.get_option_bool(completed, "ok"):
+			completed["written_paths"] = written
 		return completed
 	var rollback: Dictionary = owner.rollback(transaction)
 	if not GFVariantData.get_option_bool(rollback, "ok"):

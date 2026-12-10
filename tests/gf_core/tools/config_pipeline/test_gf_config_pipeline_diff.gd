@@ -1120,6 +1120,61 @@ func test_worker_reports_effective_preview_for_single_and_grouped_exports() -> v
 			assert_true(FileAccess.file_exists(profile.consumer_targets[1].output_path))
 
 
+func test_worker_artifacts_describe_only_final_delivery_for_both_selectors() -> void:
+	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
+	for selector: String in ["target", "targets"]:
+		var path: String = _profile_path("id,name\n1,first\n", true)
+		var profile: GFConfigPipelineProfile = _load_saved_profile(path)
+		var client: GFConfigPipelineConsumerTarget = profile.consumer_targets[0]
+		client.output_format = &"json"
+		client.output_path = path + ".json"
+		client.access_output_path = path + ".gd"
+		client.access_class_name = "DeliveryItems"
+		var paths: Dictionary = {
+			"save_result": client.output_path,
+			"access_result": client.access_output_path,
+			"manifest_result": client.output_path + ".manifest.json",
+		}
+		_paths.append_array(PackedStringArray(paths.values()))
+		assert_eq(ResourceSaver.save(profile, path), OK)
+		var session: SESSION_SCRIPT = SESSION_SCRIPT.new()
+		assert_true(session.load_profile(path))
+		var options: Dictionary = { "write_manifest": true, "background": true }
+		options[selector] = "client"
+		for mode: String in ["reject", "install", "repeat", "edit"]:
+			if mode == "edit":
+				_write(profile.sources[0].source_path, "id,name\n3,last\n")
+			var job: Job = Job.new()
+			assert_true(job.start(session.make_arguments("export", options)))
+			var deadline: int = Time.get_ticks_msec() + 30000
+			while not FileAccess.file_exists(job.directory.path_join("result.json")):
+				if Time.get_ticks_msec() >= deadline:
+					job.cancel()
+					fail_test("Missing worker result")
+					return
+				await get_tree().process_frame
+			if mode == "reject":
+				_write(profile.sources[0].source_path, "id,name\n2,next\n")
+			var result: Dictionary = job.poll()
+			var accepted: bool = mode != "reject"
+			assert_eq(GFVariantData.get_option_bool(result, "success", not accepted), accepted, selector + "/" + mode)
+			if not accepted:
+				assert_eq(GFVariantData.get_option_string(result, "error"), "stale_authoring_inputs")
+			var runner: Dictionary = GFVariantData.get_option_dictionary(result, "runner_result")
+			var report: Dictionary = runner if selector == "target" else GFVariantData.get_option_dictionary(GFVariantData.get_option_dictionary(runner, "targets"), "client")
+			if selector == "targets":
+				assert_eq(GFVariantData.get_option_bool(report, "success", not accepted), accepted)
+			for key: String in paths:
+				var destination: String = paths[key]
+				var artifact: Dictionary = GFVariantData.get_option_dictionary(report, key)
+				assert_eq(GFVariantData.get_option_string(artifact, "path"), destination, selector + "/" + mode + "/" + key)
+				assert_eq(GFVariantData.get_option_string(artifact, "output_path"), destination)
+				assert_eq(GFVariantData.get_option_bool(artifact, "success", not accepted), accepted)
+				var copied: bool = mode == "install" or (mode == "edit" and key != "access_result")
+				assert_eq(GFVariantData.get_option_bool(artifact, "written", not copied), copied)
+				assert_eq(FileAccess.file_exists(destination), accepted)
+
+
 func test_export_previews_keep_mode_and_ordinary_delivery_requires_staged_files() -> void:
 	const Delivery = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_export_delivery.gd")
 	var path: String = _profile_path("id,name\n1,healthy\n", true)

@@ -28,6 +28,11 @@ const _FORMAT: String = "gf.config.export_job.v3"
 ## @schema return: format、job_id、success、exit_code、operation、error 和 runner_result。
 static func make_terminal(job_id: String, result: Dictionary) -> Dictionary:
 	var summary: Dictionary = make_command_report(result)
+	# 工作进程只完成暂存。真实交付的产物路径与状态由宿主生成。
+	if not GFVariantData.get_option_bool(summary, "dry_run"):
+		var runner: Dictionary = summary.runner_result
+		for key: String in ["save_result", "access_result", "manifest_result"]:
+			var _removed: bool = runner.erase(key)
 	summary["format"] = _FORMAT
 	summary["job_id"] = job_id
 	summary["operation"] = summary.runner_result.operation
