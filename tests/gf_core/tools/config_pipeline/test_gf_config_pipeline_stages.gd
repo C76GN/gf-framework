@@ -1375,6 +1375,17 @@ func test_host_rechecks_worker_compiler_files_before_installing_staged_outputs()
 		assert_false(FileAccess.file_exists(file))
 
 
+func test_optional_archive_reports_its_compiled_source_without_a_kernel_registration() -> void:
+	var path: String = "res://addons/gf/extensions/archive/runtime/gf_bounded_zip_support.gd"
+	var backend: Script = load(path) as Script
+	assert_not_null(backend)
+	assert_false(backend.has_meta(&"_gf_compiled_source"))
+	assert_eq(
+		GFCompiledScriptSource._digest(backend, path),
+		FileAccess.get_sha256(path)
+	)
+
+
 func test_script_reload_invalidates_previous_proof_even_after_editor_buffer_undo() -> void:
 	var path: String = "user://reload-proof-" + GFUuid.generate_v4() + ".gd"
 	var source: String = "extends RefCounted\nconst UNIT: Array[StringName] = []\nstatic func _static_init() -> void:\n\tGFCompiledScriptSource.capture(_static_init, &\"UNIT\")\nfunc value() -> String:\n\treturn \"A\"\n"

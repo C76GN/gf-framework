@@ -87,9 +87,11 @@ static func capture(initializer: Callable, unit_constant: StringName) -> void:
 ## [br]
 ## @api private
 static func _digest(script: Script, declared_path: String = "") -> String:
-	if script == null or not script.has_meta(&"_gf_compiled_source"):
+	if script == null:
 		return ""
-	var value: Variant = script.get_meta(&"_gf_compiled_source")
+	# 独立包可以在 GDScript 静态初始化时直接提供相同的凭据，无需加载宿主内核。
+	var registered: bool = script.has_meta(&"_gf_compiled_source")
+	var value: Variant = script.get_meta(&"_gf_compiled_source") if registered else script.get(&"gf_compiled_source_receipt")
 	if not value is Dictionary:
 		return ""
 	var receipt: Dictionary = value
@@ -99,17 +101,35 @@ static func _digest(script: Script, declared_path: String = "") -> String:
 	var owner_ref: WeakRef = handle
 	var candidate: Object = owner_ref.get_ref()
 	var owner: Script = candidate as Script
-	var key: StringName = receipt.constant
-	if owner == null or not is_same(
+	var field: Variant = receipt.get("constant")
+	var token: Variant = receipt.get("generation")
+	if (
+		not field is StringName
+		or not token is Array
+		or owner == null
+		or (
+			not registered
+			and owner != script
+		)
+	):
+		return ""
+	var key: StringName = field
+	var generation: Array = token
+	if not generation.is_read_only() or not is_same(
 		owner.get(key),
-		receipt.generation
+		generation
 	):
 		return ""
 	if not declared_path.is_empty() and owner.resource_path != declared_path:
 		return ""
-	var source: String = receipt.source
+	var captured: Variant = receipt.get("source")
+	if not captured is String:
+		return ""
+	var source: String = captured
 	if source.is_empty() or source.length() > 4 * 1024 * 1024:
 		return ""
+	if not registered:
+		return source.sha256_text()
 	if receipt.sha256 == "":
 		receipt.sha256 = source.sha256_text()
 	return receipt.sha256

@@ -255,7 +255,31 @@ const _ZIP_FLAG_MASKED_HEADERS: int = 0x2000
 const _SUPPORTED_COMPRESSION_METHODS: Array[int] = [0, 8]
 
 
+# --- 公共变量 ---
+
+## 向制作工具提供脚本初始化时的来源副本，独立 ZIP 消费者无需访问该属性。
+## [br]
+## @api framework_internal
+## [br]
+## @schema gf_compiled_source_receipt: owner、constant、generation、source 分别表示脚本、编译单元常量名、代次和源文本。
+static var gf_compiled_source_receipt: Dictionary:
+	get:
+		return _gf_compiled_source.duplicate(false)
+
+
 # --- 私有变量 ---
+
+## 原生脚本在静态初始化时固定源码与编译代次。归档包可以独立使用，制作宿主按需核验这份数据。
+## [br]
+## @api private
+## [br]
+## @schema _gf_compiled_source: owner 是本 Script 的弱引用，constant 和 generation 锁定编译时只读数组，source 是当时的源码。
+static var _gf_compiled_source: Dictionary = {
+	"owner": weakref(open_archive.get_object()),
+	"constant": &"_BOUNDED_ZIP_SUPPORT_UNIT",
+	"generation": _BOUNDED_ZIP_SUPPORT_UNIT,
+	"source": (open_archive.get_object() as Script).source_code,
+}
 
 ## 进程内活动会话状态，以不透明 session ID 为键。
 ## [br]
@@ -316,15 +340,6 @@ static var _session_mutex: Mutex = Mutex.new()
 ## @api private
 ## [br]
 static var _snapshot_mutex: Mutex = Mutex.new()
-
-
-# --- Godot 生命周期方法 ---
-
-## 记录本编译单元的执行来源，供制作工具按需核验。
-## [br]
-## @api private
-static func _static_init() -> void:
-	GFCompiledScriptSource.capture(_static_init, &"_BOUNDED_ZIP_SUPPORT_UNIT")
 
 
 # --- 框架内部方法 ---

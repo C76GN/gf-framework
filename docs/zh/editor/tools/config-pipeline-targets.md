@@ -99,7 +99,7 @@ func get_stage_descriptor() -> Dictionary:
 
 `implementation_path` 指向可读取的实现源码。内部类填写外层脚本路径，并用不同的 `implementation_variant` 区分实现。无状态生成器可以将 `configuration_key` 设为空字符串；有状态生成器应按稳定顺序编码全部影响输出的设置。框架计算源码和依赖文件摘要。返回空描述、缺少具体身份或无法定位已声明文件时，仍然导出，但每次重新生成该目标。没有访问器的目标不需要生成器身份。
 
-需要跨进程复用的 GDScript 扩展在脚本初始化时固定执行来源。下面的声明放在项目生成器、阶段或可缓存校验器自己的脚本中，各个参与执行的 GDScript 基类和已载入的脚本依赖也遵循同一约定。
+需要跨进程复用的 GDScript 扩展通过 `GFCompiledScriptSource` 在脚本初始化时固定执行来源。下面的声明放在项目生成器、阶段或可缓存校验器自己的脚本中，各个参与执行的 GDScript 基类和已载入的脚本依赖也遵循同一约定。
 
 ```gdscript
 const _ITEM_GENERATOR_UNIT: Array[StringName] = []
