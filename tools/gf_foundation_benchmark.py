@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CRATE = ROOT / "native/gf_native"
 FIXTURE = ROOT / "tests/gf_core/benchmarks/foundation/foundation_probe.gd.fixture"
 SOURCE_DIRS = {
-    "kernel/core": ("cancellation_token", "compiled_script_source", "data_value_capture", "report_value_codec", "variant_access"),
+    "kernel/core": ("cancellation_token", "data_value_capture", "report_value_codec", "variant_access"),
     "standard/foundation/collections": ("priority_queue",),
     "standard/foundation/deterministic": ("deterministic_random",),
     "standard/foundation/variant": ("variant_data",),
