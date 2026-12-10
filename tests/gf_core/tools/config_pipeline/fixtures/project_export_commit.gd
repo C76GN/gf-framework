@@ -2,6 +2,7 @@
 extends GFConfigPipelineCommitStage
 
 
+static var obstruct_destination: String = ""
 static var fail_next_cleanup: bool = false
 static var last_completion_pid: int = 0
 var folder: String = ""
@@ -16,7 +17,16 @@ func get_stage_descriptor() -> Dictionary:
 
 func begin(paths: PackedStringArray, options: Dictionary = {}) -> Dictionary:
 	folder = paths[0].get_base_dir()
-	return super.begin(paths, options)
+	var snapshot: Dictionary = super.begin(paths, options)
+	if GFVariantData.get_option_bool(snapshot, "ok") and not obstruct_destination.is_empty():
+		var path: String = obstruct_destination
+		obstruct_destination = ""
+		if path in paths and DirAccess.rename_absolute(
+			path,
+			path + ".held"
+		) == OK:
+			var _obstructed: Error = DirAccess.make_dir_absolute(path)
+	return snapshot
 
 
 func complete(transaction: Dictionary) -> Dictionary:

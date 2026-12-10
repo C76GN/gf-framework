@@ -72,6 +72,7 @@ func capture(profile: GFConfigPipelineProfile) -> Dictionary:
 		var edges: Dictionary = {}
 		var node: Dictionary = {
 			"class": resource.get_class(),
+			"origin": resource.resource_path if script == null else "",
 			"script": script.resource_path if script != null else "",
 			"values": data,
 			"edges": edges,
@@ -94,7 +95,7 @@ func capture(profile: GFConfigPipelineProfile) -> Dictionary:
 			_reusable = false
 		for prop: Dictionary in resource.get_property_list():
 			var usage: int = GFVariantData.get_option_int(prop, "usage")
-			if not (usage & PROPERTY_USAGE_STORAGE and usage & PROPERTY_USAGE_SCRIPT_VARIABLE):
+			if not (usage & PROPERTY_USAGE_STORAGE) or GFVariantData.get_option_string_name(prop, "name") == &"script":
 				continue
 			_items += 1
 			if _items > _MAX_ITEMS:
@@ -119,7 +120,7 @@ func capture(profile: GFConfigPipelineProfile) -> Dictionary:
 						references.append(_id(linked))
 					else:
 						if child != null:
-							_reusable = false
+							return { "complete": false }
 						references.append(-1)
 				edges[key] = references
 			else:

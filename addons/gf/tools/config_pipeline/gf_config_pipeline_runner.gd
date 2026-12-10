@@ -14,6 +14,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 同一制作宿主保留未终结的配置文件事务。
+## [br]
+## @api private
+const _RECOVERY = preload("gf_config_export_recovery.gd")
+
 ## 制作作业的独立文件交接协议。
 ## [br]
 ## @api private
@@ -329,6 +334,24 @@ func export_profile_path(profile_path: String, options: Dictionary = {}) -> Dict
 	var manifest_path: String = GFVariantData.get_option_string(path_plan, "manifest_path")
 	var changed_only: bool = GFVariantData.get_option_bool(effective_options, "changed_only")
 	var freshness_report: Dictionary = {}
+	var paths: PackedStringArray = path_plan.paths
+	if not _RECOVERY.find(paths).is_empty() and not pipeline.is_export_preview(
+		effective_options,
+		profile.make_save_options(effective_options),
+		profile.make_access_options(effective_options),
+		manifest_path
+	):
+		return _make_export_run_result(
+			profile_path,
+			load_result,
+			{
+				"success": false,
+				"profile_id": profile.profile_id,
+				"output_path": path_plan.output_path,
+				"error": "export_recovery_required",
+				"error_code": ERR_BUSY,
+			}
+		)
 	if changed_only:
 		freshness_report = manifest_helper.make_freshness_report(
 			manifest_path,
@@ -719,7 +742,11 @@ func _make_export_run_result(
 		"freshness_report": {},
 		"skipped": false,
 		"changed_only": false,
-		"error_code": OK if GFVariantData.get_option_bool(export_result, "success") else ERR_INVALID_DATA,
+		"error_code": OK if GFVariantData.get_option_bool(export_result, "success") else GFVariantData.get_option_int(
+			export_result,
+			"error_code",
+			ERR_INVALID_DATA
+		),
 	}
 	if export_result.has("dry_run"):
 		message_report["dry_run"] = export_result["dry_run"]
@@ -984,7 +1011,13 @@ func _make_export_output_path_plan(
 		manifest_path = GFVariantData.get_option_string(manifest_result, "path")
 		effective_options["manifest_path"] = manifest_path
 
+	var paths: PackedStringArray = [output_path]
+	if not access_output_path.is_empty():
+		var _added_access: bool = paths.append(access_output_path)
+	if should_use_manifest:
+		var _added_manifest: bool = paths.append(manifest_path)
 	return {
+		"paths": paths,
 		"success": true,
 		"options": effective_options,
 		"output_path": output_path,

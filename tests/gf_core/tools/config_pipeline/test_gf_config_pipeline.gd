@@ -4368,6 +4368,18 @@ func test_pipeline_export_profile_propagates_transaction_recovery_contract() -> 
 		FileAccess.file_exists(output_path),
 		"cleanup 故障发生在产物提交之后，不得伪装成已经回滚。"
 	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			GFConfigPipeline.recover_export(recovery_transaction),
+			"ok"
+		)
+	)
+	assert_false(
+		GFVariantData.get_option_bool(
+			GFConfigPipeline.recover_export(recovery_transaction),
+			"ok"
+		)
+	)
 
 
 func test_pipeline_export_profile_propagates_begin_recovery_contract() -> void:
@@ -4411,6 +4423,13 @@ func test_pipeline_export_profile_propagates_begin_recovery_contract() -> void:
 		GFVariantData.get_option_dictionary(export_result, "recovery_transaction"),
 		GFVariantData.get_option_dictionary(transaction_result, "recovery_transaction"),
 		"begin failure 的 opaque recovery handle 不得在 Pipeline 丢失。"
+	)
+	var handle: Dictionary = GFVariantData.get_option_dictionary(export_result, "recovery_transaction")
+	assert_true(
+		GFVariantData.get_option_bool(
+			GFConfigPipeline.recover_export(handle),
+			"ok"
+		)
 	)
 
 
@@ -6096,6 +6115,9 @@ class _ScanCountingPipeline extends GFConfigPipeline:
 
 
 class _RecoveryReportingCommitStage extends GFConfigPipelineCommitStage:
+	var cleanup_failed: bool = false
+
+
 	func begin(_paths: PackedStringArray, _options: Dictionary = {}) -> Dictionary:
 		return {
 			"ok": true,
@@ -6106,6 +6128,9 @@ class _RecoveryReportingCommitStage extends GFConfigPipelineCommitStage:
 
 
 	func complete(transaction: Dictionary) -> Dictionary:
+		if cleanup_failed:
+			return { "ok": true }
+		cleanup_failed = true
 		return {
 			"ok": false,
 			"status": &"cleanup_failed",
@@ -6134,6 +6159,10 @@ class _BeginRecoveryReportingCommitStage extends GFConfigPipelineCommitStage:
 			"recovery_action": GFArtifactWriteTransaction.RECOVERY_ACTION_COMPLETE,
 			"recovery_transaction": recovery_transaction,
 		}
+
+
+	func complete(_transaction: Dictionary) -> Dictionary:
+		return { "ok": true }
 
 
 func test_xlsx_export_fingerprints_the_selected_archive_reader() -> void:
@@ -6746,6 +6775,22 @@ func test_background_job_delivers_and_recovers_in_its_host() -> void:
 		),
 		"export_recovery_required"
 	)
+	var foreground: Session = Session.new()
+	assert_true(foreground.load_profile(path))
+	var before_foreground: String = FileAccess.get_sha256(target.output_path)
+	var refused: Dictionary = foreground.run_operation(
+		"export",
+		{ "changed_only": true }
+	)
+	assert_false(GFVariantData.get_option_bool(refused, "success"))
+	assert_eq(
+		GFVariantData.get_option_string(refused, "error"),
+		"export_recovery_required"
+	)
+	assert_eq(
+		FileAccess.get_sha256(target.output_path),
+		before_foreground
+	)
 	var session: Session = Session.new()
 	assert_true(session.load_profile(path))
 	session.adopt_export_result(
@@ -6805,6 +6850,197 @@ func test_background_job_delivers_and_recovers_in_its_host() -> void:
 	]:
 		var _file_removed: Error = DirAccess.remove_absolute(file)
 	var _removed: Error = DirAccess.remove_absolute(folder)
+
+
+func test_rollback_blocks_overlapping_writers_until_original_host_recovers() -> void:
+	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
+	const Session = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_workbench_session.gd")
+	const Commit = preload("fixtures/project_export_commit.gd")
+	var folder: String = "user://config-recovery-" + GFUuid.generate_v4()
+	assert_eq(
+		DirAccess.make_dir_recursive_absolute(folder),
+		OK
+	)
+	var profile: GFConfigPipelineProfile = preload("fixtures/project_export_profile.gd").new()
+	var source: GFConfigPipelineTableSource = _make_work_budget_source("items", "id,name,power\n7,Sword,3\n")
+	source.schema = _make_item_schema()
+	profile.sources = [source]
+	var target: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
+	target.target_id = &"client"
+	target.root_tables = ["items"]
+	target.visible_fields = {
+		"items": ["id", "name"],
+	}
+	target.output_format = &"json"
+	target.output_path = _track_path(folder.path_join("client.json"))
+	profile.consumer_targets = [target]
+	var path: String = _track_path(folder.path_join("targets.tres"))
+	assert_eq(
+		ResourceSaver.save(profile, path),
+		OK
+	)
+	var plain: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	plain.sources = [source]
+	plain.output_path = folder.path_join("./client.json")
+	var plain_path: String = _track_path(folder.path_join("plain.tres"))
+	assert_eq(
+		ResourceSaver.save(plain, plain_path),
+		OK
+	)
+	var args: PackedStringArray = [
+		"--profile",
+		path,
+		"--operation",
+		"export",
+		"--write-manifest",
+	]
+	var manifest: String = _track_path(GFConfigPipelineArtifactManifest.new().get_default_manifest_path(target.output_path))
+	assert_true(
+		GFVariantData.get_option_bool(
+			_call_command(args),
+			"success"
+		)
+	)
+	assert_string_contains(
+		FileAccess.get_file_as_string(target.output_path),
+		"Sword"
+	)
+	var healthy: String = FileAccess.get_sha256(target.output_path)
+	var _axe: String = _write_text(source.source_path, "id,name,power\n7,Axe,4\n")
+	var job: Job = Job.new()
+	assert_true(job.start(args))
+	var deadline: int = Time.get_ticks_msec() + 30000
+	while (
+		not FileAccess.file_exists(job.directory.path_join("result.json"))
+		and OS.is_process_running(job.pid)
+		and Time.get_ticks_msec() < deadline
+	):
+		await get_tree().process_frame
+	Commit.obstruct_destination = target.output_path
+	var result: Dictionary = job.poll()
+	# 将路径替换成目录后，Godot 的实际复制操作会报告目标打开失败。
+	assert_engine_error("err != OK")
+	Commit.obstruct_destination = ""
+	var runner: Dictionary = GFVariantData.get_option_dictionary(result, "runner_result")
+	var recovery_report: Dictionary = GFVariantData.get_option_dictionary(runner, "export_result")
+	assert_true(
+		GFVariantData.get_option_bool(recovery_report, "recovery_required"),
+		str(result.get("error"))
+	)
+	assert_eq(
+		GFVariantData.get_option_string(recovery_report, "recovery_action"),
+		"rollback"
+	)
+	if not DirAccess.dir_exists_absolute(target.output_path):
+		return
+	var retry: Dictionary = GFConfigPipeline.recover_export(GFVariantData.get_option_dictionary(recovery_report, "recovery_transaction"))
+	assert_false(GFVariantData.get_option_bool(retry, "ok"))
+	assert_true(GFVariantData.get_option_bool(retry, "recovery_required"))
+	assert_eq(
+		DirAccess.remove_absolute(target.output_path),
+		OK
+	)
+	assert_eq(
+		DirAccess.rename_absolute(
+			target.output_path + ".held",
+			target.output_path
+		),
+		OK
+	)
+	var other_job: Job = Job.new()
+	assert_true(other_job.start(args))
+	assert_eq(other_job.pid, -1)
+	assert_eq(
+		GFVariantData.get_option_string(
+			other_job.poll(),
+			"error"
+		),
+		"export_recovery_required"
+	)
+	var _bow: String = _write_text(source.source_path, "id,name,power\n7,Bow,5\n")
+	var foreground: Session = Session.new()
+	assert_true(foreground.load_profile(plain_path))
+	var blocked: Dictionary = foreground.run_operation("export", {})
+	assert_false(GFVariantData.get_option_bool(blocked, "success"))
+	assert_eq(
+		GFVariantData.get_option_string(blocked, "error"),
+		"export_recovery_required"
+	)
+	var pipeline: GFConfigPipeline = plain.create_pipeline()
+	assert_eq(
+		GFVariantData.get_option_string(
+			pipeline.export_profile(plain),
+			"error"
+		),
+		"export_recovery_required"
+	)
+	assert_eq(
+		GFConfigAccessGenerator.new().save_source(manifest, "blocked"),
+		ERR_BUSY
+	)
+	var manifest_hash: String = FileAccess.get_sha256(manifest)
+	var manifest_write: Dictionary = GFConfigPipelineArtifactManifest.new().save_manifest(manifest, {})
+	assert_eq(
+		GFVariantData.get_option_int(manifest_write, "error_code"),
+		ERR_BUSY
+	)
+	assert_eq(
+		FileAccess.get_sha256(manifest),
+		manifest_hash
+	)
+	var other: String = _track_path(folder.path_join("independent.json"))
+	assert_true(
+		GFVariantData.get_option_bool(
+			pipeline.export_profile(
+				plain,
+				{ "output_path": other }
+			),
+			"success"
+		)
+	)
+	assert_string_contains(
+		FileAccess.get_file_as_string(other),
+		"Bow"
+	)
+	assert_eq(
+		FileAccess.get_sha256(target.output_path),
+		healthy
+	)
+	var origin: Session = Session.new()
+	assert_true(origin.load_profile(path))
+	origin.adopt_export_result(
+		result,
+		origin.capture_export_inputs(),
+		job._delivery.owner
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			origin.recover(),
+			"ok"
+		)
+	)
+	assert_eq(
+		FileAccess.get_sha256(target.output_path),
+		healthy
+	)
+	var allowed: Dictionary = foreground.run_operation("export", {})
+	assert_true(
+		GFVariantData.get_option_bool(allowed, "success"),
+		str(allowed.get("error"))
+	)
+	assert_string_contains(
+		FileAccess.get_file_as_string(target.output_path),
+		"Bow"
+	)
+	for file: String in [
+		other,
+		manifest,
+		plain_path,
+		path,
+		target.output_path,
+	]:
+		var _removed: Error = DirAccess.remove_absolute(file)
+	var _folder_removed: Error = DirAccess.remove_absolute(folder)
 
 
 class CountingExportDelivery extends "res://addons/gf/tools/config_pipeline/editor/gf_config_export_delivery.gd":

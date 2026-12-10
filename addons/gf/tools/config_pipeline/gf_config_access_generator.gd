@@ -532,6 +532,14 @@ func save_source_with_report(
 ) -> Dictionary:
 	var save_options: Dictionary = options.duplicate(true)
 	save_options["label"] = "GFConfigAccessGenerator"
+	if not GFVariantData.get_option_bool(options, "dry_run") and not preload("gf_config_export_recovery.gd").find([output_path]).is_empty():
+		return _GENERATED_ARTIFACT_REPORT_SCRIPT.make_report(
+			output_path,
+			_GENERATED_ARTIFACT_REPORT_SCRIPT.STATUS_FAILED,
+			ERR_BUSY,
+			"export_recovery_required",
+			save_options
+		)
 	return _GENERATED_ARTIFACT_REPORT_SCRIPT.save_text(
 		output_path,
 		source,

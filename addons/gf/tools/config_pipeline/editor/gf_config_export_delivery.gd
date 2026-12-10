@@ -5,6 +5,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 同一制作宿主保留未终结的配置文件事务。
+## [br]
+## @api private
+const _RECOVERY = preload("../gf_config_export_recovery.gd")
+
 ## 制作作业的独立文件交接协议。
 ## [br]
 ## @api private
@@ -20,11 +25,6 @@ var owner: GFConfigPipelineCommitStage
 
 
 # --- 私有变量 ---
-
-## 同一制作宿主中未终结的文件事务。关闭页面不会放开与之冲突的路径。
-## [br]
-## @api private
-static var _pending: Dictionary = {}
 
 ## 导出开始时按项目声明固定的写入范围和文件身份。
 ## [br]
@@ -114,15 +114,7 @@ func prepare(arguments: PackedStringArray, directory: String) -> void:
 		)
 		if not GFVariantData.get_option_bool(plan, "success"):
 			return
-		var paths: PackedStringArray = [plan.output_path]
-		if not GFVariantData.get_option_string(plan, "access_output_path").is_empty():
-			var _added: bool = paths.append(GFVariantData.get_option_string(plan, "access_output_path"))
-		if (
-			_options.has("manifest_path")
-			or GFVariantData.get_option_bool(_options, "write_manifest")
-			or GFVariantData.get_option_bool(_options, "changed_only")
-		):
-			var _added: bool = paths.append(GFVariantData.get_option_string(plan, "manifest_path"))
+		var paths: PackedStringArray = plan.paths
 		var prior: Dictionary = {}
 		for path: String in paths:
 			prior[path] = _identity(path)
@@ -139,45 +131,16 @@ func prepare(arguments: PackedStringArray, directory: String) -> void:
 func pending_result() -> Dictionary:
 	for id: String in _targets:
 		var prior: Dictionary = _targets[id]
-		for path: String in prior:
-			var identity: String = ProjectSettings.globalize_path(path).simplify_path().to_lower()
-			if _pending.has(identity):
-				var held: Dictionary = _pending[identity]
-				owner = held.owner
-				return {
-					"success": false,
-					"exit_code": 1,
-					"error": "export_recovery_required",
-					"runner_result": { "failed_target": id, "export_result": held.report },
-				}
+		var held: Dictionary = _RECOVERY.find(PackedStringArray(prior.keys()))
+		if not held.is_empty():
+			owner = held.owner
+			return {
+				"success": false,
+				"exit_code": 1,
+				"error": "export_recovery_required",
+				"runner_result": { "failed_target": id, "export_result": GFVariantData.get_option_dictionary(held, "report").duplicate(true) },
+			}
 	return {}
-
-
-## 更新一次恢复对应的全部路径登记，完成后立即释放。
-## [br]
-## @api framework_internal
-## [br]
-## @param handle: 重试之前的原事务句柄。
-## [br]
-## @schema handle: GFArtifactWriteTransaction 的恢复句柄。
-## [br]
-## @param outcome: 同一拥有者执行重试的结果。
-## [br]
-## @schema outcome: ok、recovery_required 及恢复动作。
-static func update_recovery(handle: Dictionary, outcome: Dictionary) -> void:
-	var scan: bool = false
-	for path: String in _pending.keys():
-		var held: Dictionary = _pending[path]
-		var report: Dictionary = held.report
-		if GFVariantData.get_option_dictionary(report, "recovery_transaction") != handle:
-			continue
-		if GFVariantData.get_option_bool(outcome, "ok"):
-			scan = scan or GFVariantData.get_option_bool(held, "scan_after_recovery")
-			var _removed: bool = _pending.erase(path)
-		elif GFVariantData.get_option_bool(outcome, "recovery_required"):
-			held.report = outcome
-	if scan:
-		preload("../gf_config_resource_scan.gd").request()
 
 
 ## 在宿主执行最终写入。待恢复时返回本进程拥有的句柄。
@@ -271,15 +234,13 @@ func _deliver(terminal: Dictionary) -> Dictionary:
 			GFVariantData.get_option_dictionary(group, "files")
 		)
 		if not GFVariantData.get_option_bool(receipt, "ok"):
-			if GFVariantData.get_option_bool(receipt, "recovery_required"):
-				var destinations: Dictionary = _targets[id]
-				for path: String in destinations:
-					var identity: String = ProjectSettings.globalize_path(path).simplify_path().to_lower()
-					_pending[identity] = {
-						"owner": owner,
-						"report": receipt,
-						"scan_after_recovery": _scan_after_recovery,
-					}
+			var destinations: Dictionary = _targets[id]
+			_RECOVERY.retain(
+				PackedStringArray(destinations.keys()),
+				owner,
+				receipt,
+				_scan_after_recovery
+			)
 			runner["export_result"] = receipt
 			runner["failed_target"] = id
 			return _fail(

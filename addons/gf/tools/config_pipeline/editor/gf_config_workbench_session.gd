@@ -6,6 +6,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 同一制作宿主保留未终结的配置文件事务。
+## [br]
+## @api private
+const _RECOVERY = preload("../gf_config_export_recovery.gd")
+
 ## 新草稿使用版本化预设；当前会话不在保存时重新覆盖用户编辑值。
 ## [br]
 ## @api private
@@ -15,11 +20,6 @@ const _PRESET_SCRIPT = preload("res://addons/gf/tools/config_pipeline/editor/gf_
 ## [br]
 ## @api private
 const _COMMAND_SCRIPT = preload("res://addons/gf/tools/config_pipeline/gf_config_pipeline_command.gd")
-
-## 保存 Profile 前解析目标路径，沿用导表管线的输出边界检查。
-## [br]
-## @api private
-const _OUTPUT_PATH_POLICY_SCRIPT = preload("res://addons/gf/tools/config_pipeline/gf_config_pipeline_output_path_policy.gd")
 
 ## 工作台同步执行的来源数量上限；更大批次交由独立 CLI 处理。
 ## [br]
@@ -232,7 +232,7 @@ func save_profile(path: String = "") -> Dictionary:
 		or not target.ends_with(".tres")
 	):
 		return { "success": false, "error": "Select a .tres Profile path." }
-	var resolved: Dictionary = _OUTPUT_PATH_POLICY_SCRIPT.resolve_output_path(
+	var resolved: Dictionary = _RECOVERY.resolve_write_path(
 		target,
 		{},
 		"Profile "
@@ -505,9 +505,11 @@ func recover() -> Dictionary:
 	var action: String = GFVariantData.get_option_string(_recovery_result, "recovery_action")
 	if transaction.is_empty() or action not in ["complete", "rollback"]:
 		return { "ok": false, "error": "No pending recovery." }
-	var stage: GFConfigPipelineCommitStage = _recovery_owner if _recovery_owner != null else GFConfigPipelineCommitStage.new()
-	_recovery_result = stage.complete(transaction) if action == "complete" else stage.rollback(transaction)
-	preload("gf_config_export_delivery.gd").update_recovery(transaction, _recovery_result)
+	if not _RECOVERY.transaction_for(transaction).is_empty():
+		_recovery_result = GFConfigPipeline.recover_export(transaction)
+	else:
+		var stage: GFConfigPipelineCommitStage = _recovery_owner if _recovery_owner != null else GFConfigPipelineCommitStage.new()
+		_recovery_result = stage.complete(transaction) if action == "complete" else stage.rollback(transaction)
 	if not GFVariantData.get_option_bool(_recovery_result, "recovery_required"):
 		_recovery_owner = null
 	if GFVariantData.get_option_bool(_recovery_result, "ok"):

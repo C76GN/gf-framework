@@ -107,12 +107,6 @@ const _PLUGIN_CONFIG_PATH: String = "res://addons/gf/plugin.cfg"
 ## @api private
 const _DECLARATION_EVIDENCE = preload("res://addons/gf/tools/config_pipeline/gf_config_declaration_evidence.gd")
 
-## 验证 manifest 输出路径的策略脚本。
-## [br]
-## @api private
-## [br]
-const _OUTPUT_PATH_POLICY_SCRIPT = preload("res://addons/gf/tools/config_pipeline/gf_config_pipeline_output_path_policy.gd")
-
 ## 构成 compiler fingerprint 的阶段定义表。
 ## [br]
 ## @api private
@@ -127,7 +121,7 @@ const _COMPILER_STAGE_DEFINITIONS: Array[Dictionary] = [
 		"id": "config_pipeline",
 		"implementation_version": 1,
 		"path": "res://addons/gf/tools/config_pipeline/gf_config_pipeline.gd",
-		"implementation_dependencies": ["res://addons/gf/tools/config_pipeline/gf_config_pipeline_output_path_policy.gd",],
+		"implementation_dependencies": ["res://addons/gf/tools/config_pipeline/gf_config_export_recovery.gd", "res://addons/gf/tools/config_pipeline/gf_config_pipeline_output_path_policy.gd",],
 	},
 	{
 		"id": GFConfigPipelineIR.FORMAT,
@@ -638,17 +632,18 @@ func save_manifest(
 	manifest: Dictionary,
 	options: Dictionary = {}
 ) -> Dictionary:
-	var path_result: Dictionary = _OUTPUT_PATH_POLICY_SCRIPT.resolve_output_path(
+	var path_result: Dictionary = preload("gf_config_export_recovery.gd").resolve_write_path(
 		manifest_path,
 		options,
 		"manifest"
 	)
 	if not GFVariantData.get_option_bool(path_result, "success"):
+		var path_code: Error = GFVariantData.get_option_int(path_result, "error_code") as Error
 		var path_error: Variant = GFDiagnosticMessage.get_field(path_result, "error")
 		var failure_report: Dictionary = _GENERATED_ARTIFACT_REPORT_SCRIPT.make_report(
 			manifest_path,
 			_GENERATED_ARTIFACT_REPORT_SCRIPT.STATUS_FAILED,
-			ERR_INVALID_PARAMETER,
+			path_code,
 			path_error,
 			{
 				"dry_run": GFVariantData.get_option_bool(
@@ -663,7 +658,7 @@ func save_manifest(
 		return _make_save_result(
 			false,
 			manifest_path,
-			ERR_INVALID_PARAMETER,
+			path_code,
 			path_error,
 			failure_report
 		)
@@ -2479,7 +2474,7 @@ func _profile_digest(
 	if not rules.is_empty():
 		settings_digest = _semantic_digest(
 			GFVariantData.get_option_dictionary(graph, "rule_settings"),
-			budget.duplicate(false)
+			budget
 		)
 		validation_digest = _semantic_digest(
 			{ "rules": rules, "files": dependencies },

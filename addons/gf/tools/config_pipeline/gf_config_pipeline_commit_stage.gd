@@ -15,6 +15,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 同一制作宿主保留未终结的配置文件事务。
+## [br]
+## @api private
+const _RECOVERY = preload("gf_config_export_recovery.gd")
+
 ## Commit 阶段的稳定实现标识。
 ## [br]
 ## @api public
@@ -88,7 +93,13 @@ func begin(paths: PackedStringArray, options: Dictionary = {}) -> Dictionary:
 ## [br]
 ## @schema return: Dictionary，包含 ok、status、restored_paths、failed_paths、issues、recovery_required、recovery_action 和 recovery_transaction。
 func rollback(transaction: Dictionary) -> Dictionary:
-	return _GF_ARTIFACT_WRITE_TRANSACTION_SCRIPT.rollback(transaction)
+	var report: Dictionary = _GF_ARTIFACT_WRITE_TRANSACTION_SCRIPT.rollback(transaction)
+	_RECOVERY.update_recovery(
+		self,
+		transaction,
+		report
+	)
+	return report
 
 
 ## 完成事务并删除全部回滚快照。
@@ -105,7 +116,13 @@ func rollback(transaction: Dictionary) -> Dictionary:
 ## [br]
 ## @schema return: Dictionary，包含 ok、status、restored_paths、failed_paths、issues、recovery_required、recovery_action 和 recovery_transaction。
 func complete(transaction: Dictionary) -> Dictionary:
-	return _GF_ARTIFACT_WRITE_TRANSACTION_SCRIPT.complete(transaction)
+	var report: Dictionary = _GF_ARTIFACT_WRITE_TRANSACTION_SCRIPT.complete(transaction)
+	_RECOVERY.update_recovery(
+		self,
+		transaction,
+		report
+	)
+	return report
 
 
 ## 返回阶段实现的稳定描述，用于流水线诊断和编译指纹。

@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "51d31b4cc78155de13790e243b2b138f28a78b14a671950dcad34366cd0d8103",
+  "source_digest": "ca26b2909940a846a51b4e8a88d5cc787d4605ad143ed53ba99cd44e179abba7",
   "class_count": 956,
   "autoload_count": 1,
   "package_count": 64,
@@ -19943,6 +19943,13 @@
           "name": "export_profile",
           "signature": "func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary",
           "summary": "将所选消费目标直接导出到声明路径。dry_run 只预检本次文件写入；多目标导出使用同一份作者输入。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "recover_export",
+          "signature": "static func recover_export(handle: Dictionary) -> Dictionary",
+          "summary": "在当前宿主重试配置导出事务。每次按最近的恢复报告调用原提交阶段。",
           "visibility": "public"
         },
         {

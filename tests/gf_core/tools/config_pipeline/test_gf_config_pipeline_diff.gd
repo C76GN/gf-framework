@@ -654,6 +654,94 @@ func test_worker_and_direct_dock_show_the_same_target_warning_location() -> void
 		assert_true(found, "Expected the client warning")
 
 
+func test_native_resource_default_changes_input_credential_and_preserves_prior_output() -> void:
+	var profile: GFConfigPipelineProfile = _input_profile()
+	var source: GFConfigPipelineTableSource = profile.sources[0]
+	_write(source.source_path, "id\n1\n")
+	var column: GFConfigTableColumn = source.schema.columns[1]
+	column.field_name = &"shape"
+	column.value_type = GFConfigTableColumn.ValueType.ANY
+	var shape: RectangleShape2D = RectangleShape2D.new()
+	shape.size = Vector2(3, 7)
+	column.default_value = shape
+	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
+	var before: Dictionary = helper.capture_inputs(profile)
+	assert_true(GFVariantData.get_option_bool(before, "success"))
+	var pipeline: GFConfigPipeline = profile.create_pipeline()
+	var options: Dictionary = { "expected_input_digest": before.get("digest") }
+	var preview: Dictionary = pipeline.export_profile(
+		profile,
+		options.merged({ "dry_run": true })
+	)
+	assert_true(GFVariantData.get_option_bool(preview, "success"))
+	var preview_database: GFConfigDatabaseResource = preview.get("database")
+	assert_not_null(preview_database)
+	if preview_database != null:
+		var preview_shape: RectangleShape2D = preview_database.get_table_resource(&"items").records[0].get("shape")
+		assert_eq(
+			preview_shape.size,
+			Vector2(3, 7)
+		)
+	assert_false(FileAccess.file_exists(profile.output_path))
+	assert_false(
+		GFVariantData.get_option_bool(
+			GFVariantData.get_option_dictionary(before, "scan_report"),
+			"rule_evidence_complete",
+			true
+		)
+	)
+	var first: Dictionary = pipeline.export_profile(profile, options)
+	assert_true(
+		GFVariantData.get_option_bool(first, "success"),
+		str(first.get("error"))
+	)
+	var healthy: String = FileAccess.get_sha256(profile.output_path)
+	shape.size = Vector2(300, 700)
+	var after: Dictionary = helper.capture_inputs(profile)
+	assert_true(GFVariantData.get_option_bool(after, "success"))
+	assert_ne(
+		GFVariantData.get_option_string(before, "digest"),
+		GFVariantData.get_option_string(after, "digest")
+	)
+	var stale: Dictionary = pipeline.export_profile(profile, options)
+	assert_false(GFVariantData.get_option_bool(stale, "success"))
+	assert_eq(
+		FileAccess.get_sha256(profile.output_path),
+		healthy
+	)
+	var current: Dictionary = pipeline.export_profile(
+		profile,
+		{ "expected_input_digest": after.get("digest") }
+	)
+	assert_true(
+		GFVariantData.get_option_bool(current, "success"),
+		str(current.get("error"))
+	)
+	var database: GFConfigDatabaseResource = _load_exported_database(profile.output_path)
+	var record: Dictionary = database.get_table_resource(&"items").records[0]
+	var saved: Variant = record.get("shape")
+	assert_true(saved is RectangleShape2D)
+	if saved is RectangleShape2D:
+		var exported_shape: RectangleShape2D = saved
+		assert_eq(exported_shape.size, shape.size)
+
+
+func test_native_resource_with_unencodable_stored_state_cannot_issue_input_credential() -> void:
+	var profile: GFConfigPipelineProfile = _input_profile()
+	var shape: RectangleShape2D = RectangleShape2D.new()
+	shape.set_meta(
+		"opaque",
+		Callable(self, "_input_profile")
+	)
+	profile.sources[0].schema.columns[1].default_value = shape
+	var capture: Dictionary = GFConfigPipelineArtifactManifest.new().capture_inputs(profile)
+	assert_false(GFVariantData.get_option_bool(capture, "success"))
+	assert_eq(
+		GFVariantData.get_option_string(capture, "digest"),
+		""
+	)
+
+
 func _input_profile() -> GFConfigPipelineProfile:
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()

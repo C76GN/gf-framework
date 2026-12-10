@@ -14,6 +14,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 同一制作宿主保留未终结的配置文件事务。
+## [br]
+## @api private
+const _RECOVERY = preload("gf_config_export_recovery.gd")
+
 ## 制作作业的独立文件交接协议。
 ## [br]
 ## @api private
@@ -470,7 +475,7 @@ func resolve_export_consumer(profile: GFConfigPipelineProfile, options: Dictiona
 ## [br]
 ## @return: 导出结果。
 ## [br]
-## @schema return: Dictionary，含 success、error、profile_id。完成预检或写入后，dry_run 表示实际执行模式。单目标含 database、report、table_results、build_result、save_result、access_result、manifest_path、manifest、manifest_result、source_validation_report、output_path 和 transaction_result。多目标含 targets（各目标的 success、dry_run 与产物路径）及 failed_target，report 按 target_id 标记各目标问题并仅统计一次共享作者问题，共用作者表且逐目标完成文件事务。失败时已成功的目标可以留在暂存目录。来源变化会拒绝或回滚当前目标。recovery_required 为 true 时，同一进程按 recovery_action 使用 recovery_transaction 完成恢复。
+## @schema return: Dictionary，含 success、error、profile_id。完成预检或写入后，dry_run 表示实际执行模式。单目标含 database、report、table_results、build_result、save_result、access_result、manifest_path、manifest、manifest_result、source_validation_report、output_path 和 transaction_result。多目标含 targets（各目标的 success、dry_run 与产物路径）及 failed_target，report 按 target_id 标记各目标问题并仅统计一次共享作者问题，共用作者表且逐目标完成文件事务。失败时已成功的目标可以留在暂存目录。来源变化会拒绝或回滚当前目标。recovery_required 为 true 时，在同一宿主调用 recover_export(recovery_transaction) 让原提交阶段重试。
 func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:
 	if (
 		profile != null
@@ -488,6 +493,39 @@ func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 		options,
 		{}
 	)
+
+
+## 在当前宿主重试配置导出事务。每次按最近的恢复报告调用原提交阶段。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param handle: 原样传入失败报告的 recovery_transaction。
+## [br]
+## @schema handle: Dictionary，配置导出返回的不透明恢复句柄。
+## [br]
+## @return 原提交阶段对本次恢复的报告。句柄未知或已终结时返回失败。
+## [br]
+## @schema return: Dictionary，包含 ok；重试失败时可能包含 recovery_required、recovery_transaction 和 recovery_action。
+static func recover_export(handle: Dictionary) -> Dictionary:
+	var held: Dictionary = _RECOVERY.transaction_for(handle)
+	if held.is_empty() or GFVariantData.get_option_bool(held, "retrying"):
+		return { "ok": false, "error": "no_pending_export_recovery" }
+	var owner: GFConfigPipelineCommitStage = held.owner
+	var prior: Dictionary = held.report
+	var action: String = GFVariantData.get_option_string(prior, "recovery_action")
+	if action not in ["complete", "rollback"]:
+		return { "ok": false, "error": "invalid_export_recovery_action" }
+	held["retrying"] = true
+	var outcome: Dictionary = owner.complete(handle) if action == "complete" else owner.rollback(handle)
+	held["retrying"] = false
+	_RECOVERY.update_recovery(
+		owner,
+		handle,
+		outcome
+	)
+	return outcome
 
 
 ## 创建可保存为 JSON 的配置数据库导出字典。
@@ -552,18 +590,19 @@ func save_database(
 		)
 
 	var output_format: StringName = _resolve_output_format(output_path, options)
-	var output_path_result: Dictionary = _OUTPUT_PATH_POLICY_SCRIPT.resolve_output_path(
+	var output_path_result: Dictionary = _RECOVERY.resolve_write_path(
 		output_path,
 		options,
 		"配置数据库"
 	)
 	if not GFVariantData.get_option_bool(output_path_result, "success"):
 		var output_path_error: Variant = GFDiagnosticMessage.get_field(output_path_result, "error")
+		var path_code: Error = GFVariantData.get_option_int(output_path_result, "error_code") as Error
 		var output_path_artifact_report: Dictionary = _make_resource_artifact_report(
 			output_path,
 			output_format,
 			_GENERATED_ARTIFACT_REPORT_SCRIPT.STATUS_FAILED,
-			ERR_INVALID_PARAMETER,
+			path_code,
 			output_path_error,
 			options,
 			false,
@@ -573,7 +612,7 @@ func save_database(
 			false,
 			output_path,
 			output_format,
-			ERR_INVALID_PARAMETER,
+			path_code,
 			output_path_error,
 			output_path_artifact_report
 		)
@@ -803,18 +842,19 @@ func generate_access(
 			false,
 			0
 		)
-	var output_path_result: Dictionary = _OUTPUT_PATH_POLICY_SCRIPT.resolve_output_path(
+	var output_path_result: Dictionary = _RECOVERY.resolve_write_path(
 		output_path,
 		options,
 		"配置访问器"
 	)
 	if not GFVariantData.get_option_bool(output_path_result, "success"):
 		var output_path_error: Variant = GFDiagnosticMessage.get_field(output_path_result, "error")
+		var path_code: Error = GFVariantData.get_option_int(output_path_result, "error_code") as Error
 		var failure_artifact_report: Dictionary = _make_resource_artifact_report(
 			output_path,
 			&"gdscript",
 			_GENERATED_ARTIFACT_REPORT_SCRIPT.STATUS_FAILED,
-			ERR_INVALID_PARAMETER,
+			path_code,
 			output_path_error,
 			options,
 			false,
@@ -824,7 +864,7 @@ func generate_access(
 			false,
 			output_path,
 			access_class_name,
-			ERR_INVALID_PARAMETER,
+			path_code,
 			output_path_error,
 			false,
 			0,
@@ -2707,6 +2747,21 @@ func _export_one(
 		manifest_path = GFVariantData.get_option_string(manifest_path_result, "path")
 		effective_options["manifest_path"] = manifest_path
 
+	var commit_paths: PackedStringArray = PackedStringArray([output_path])
+	if not access_output_path.is_empty():
+		var _access_path_appended: bool = commit_paths.append(access_output_path)
+	if should_write_manifest:
+		var _manifest_path_appended: bool = commit_paths.append(manifest_path)
+	if not dry_run and not _RECOVERY.find(commit_paths).is_empty():
+		return _make_profile_export_result(
+			false,
+			build_result,
+			{},
+			{},
+			profile_id,
+			output_path,
+			"export_recovery_required"
+		)
 	var save_preflight_result: Dictionary = save_database(
 		database,
 		output_path,
@@ -2819,11 +2874,6 @@ func _export_one(
 			manifest
 		)
 
-	var commit_paths: PackedStringArray = PackedStringArray([output_path])
-	if not access_output_path.is_empty():
-		var _access_path_appended: bool = commit_paths.append(access_output_path)
-	if should_write_manifest:
-		var _manifest_path_appended: bool = commit_paths.append(manifest_path)
 	var before_commit: Dictionary = input_helper.capture_inputs(profile, effective_options)
 	if (not GFVariantData.get_option_bool(before_commit, "success") or before_commit.get("digest") != input_capture.get("digest")):
 		return _make_profile_export_result(
@@ -2843,6 +2893,11 @@ func _export_one(
 		}
 	)
 	if _staging == null and not GFVariantData.get_option_bool(transaction_snapshot, "ok"):
+		_RECOVERY.retain(
+			commit_paths,
+			_commit_stage,
+			transaction_snapshot
+		)
 		return _make_profile_export_result(
 			false,
 			build_result,
@@ -3010,6 +3065,12 @@ func _export_one(
 				"%s 回滚失败：%s",
 				[export_error, rollback_error]
 			)
+	_RECOVERY.retain(
+		commit_paths,
+		_commit_stage,
+		transaction_result,
+		scan_filesystem and GFVariantData.get_option_string(transaction_result, "recovery_action") == "complete"
+	)
 	return _make_profile_export_result(
 		export_success,
 		build_result,
@@ -3156,6 +3217,15 @@ func _export_targets(profile: GFConfigPipelineProfile, options: Dictionary) -> D
 		)
 		if _should_write_manifest(effective, manifest_path):
 			paths.append(manifest_path)
+		if not _RECOVERY.find(PackedStringArray(paths)).is_empty() and not is_export_preview(
+			effective,
+			profile.make_save_options(effective),
+			profile.make_access_options(effective),
+			manifest_path
+		):
+			result.error = "export_recovery_required"
+			result.failed_target = target_id
+			return result
 		for path: String in paths:
 			if path.is_empty():
 				continue
