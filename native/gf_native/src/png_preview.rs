@@ -5,45 +5,47 @@ use png::{BitDepth, ColorType, Decoder, Limits};
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 
+pub(crate) mod binding;
+
 #[derive(GodotClass)]
-#[class(init, internal, singleton)]
+#[class(no_init, internal, base=RefCounted)]
 struct GfPngPreviewBackend {}
 
-#[godot_api]
-impl GfPngPreviewBackend {
-    #[func]
-    fn protocol_version(&self) -> i64 {
-        1
+// The caller supplies the admitted header dimensions. A file replacement cannot
+// cause a different image to be published with the earlier header.
+fn decode_file(
+    path: &str,
+    edge: i64,
+    file_limit: i64,
+    pixel_limit: i64,
+    width: i64,
+    height: i64,
+) -> Result<Vec<u8>, &'static str> {
+    if !(1..=4096).contains(&edge)
+        || !(1..=65536).contains(&width)
+        || !(1..=65536).contains(&height)
+        || width * height > pixel_limit.min(256 << 20)
+    {
+        return Err("budget");
     }
-
-    #[func]
-    fn decode(&self, path: GString, edge: i64, file_limit: i64, pixel_limit: i64) -> VarArray {
-        let result = (|| {
-            let file = File::open(path.to_string()).map_err(|_| "io")?;
-            let size = file.metadata().map_err(|_| "io")?.len();
-            if !(1..=4096).contains(&edge) || size > file_limit.max(0) as u64 {
-                return Err("budget");
-            }
-            decode_rows(
-                BufReader::new(BoundedFile {
-                    file,
-                    size,
-                    offset: 0,
-                }),
-                edge as usize,
-                pixel_limit.max(0) as u64,
-            )
-        })();
-        match result {
-            Ok((source, target, bytes)) => varray![
-                &"ok".to_variant(),
-                &source.to_variant(),
-                &target.to_variant(),
-                &PackedByteArray::from(bytes.as_slice()).to_variant()
-            ],
-            Err(reason) => varray![&reason.to_variant()],
-        }
+    let file = File::open(path).map_err(|_| "io")?;
+    let size = file.metadata().map_err(|_| "io")?.len();
+    if size > file_limit.clamp(0, 256 << 20) as u64 {
+        return Err("budget");
     }
+    let (source, _, pixels) = decode_rows(
+        BufReader::new(BoundedFile {
+            file,
+            size,
+            offset: 0,
+        }),
+        edge as usize,
+        pixel_limit.min(256 << 20) as u64,
+    )?;
+    if i64::from(source.x) != width || i64::from(source.y) != height {
+        return Err("invalid");
+    }
+    Ok(pixels)
 }
 
 // The decoder may seek and skip ancillary chunks. Keep a growing file bounded to

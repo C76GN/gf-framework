@@ -2633,7 +2633,13 @@ func test_png_preview_bilinear_pixels_alpha_and_budgets() -> void:
 		GFVariantData.get_option_string_name(budget, "status"),
 		&"budget"
 	)
-	if not Engine.has_singleton(&"GfPngPreviewBackend"):
+	if not (
+		ClassDB.class_exists(&"GfPngPreviewBackend") and ClassDB.class_has_method(
+			&"GfPngPreviewBackend",
+			&"decode_rgba8_rows_v1",
+			true
+		)
+	):
 		var unsupported: Dictionary = GFPngPreview.load_preview(
 			path,
 			3,
