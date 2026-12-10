@@ -655,11 +655,14 @@ static func read_entry(
 	if compression_method == 0:
 		bytes = compressed_bytes
 	elif compression_method == 8:
-		bytes = _decompress_zip_deflate(
+		var decoded: Dictionary = _decompress_zip_deflate(
 			compressed_bytes,
 			declared_size,
 			declared_crc32
 		)
+		if not decoded.ok:
+			return _make_read_failure(entry_path, "ZIP entry DEFLATE stream is invalid.", ERR_FILE_CORRUPT, declared_size)
+		bytes = decoded.bytes
 	else:
 		return _make_read_failure(
 			entry_path,
@@ -2793,7 +2796,7 @@ static func _decompress_zip_deflate(
 	compressed_bytes: PackedByteArray,
 	declared_size: int,
 	declared_crc32: int
-) -> PackedByteArray:
+) -> Dictionary:
 	# ZIP method 8 stores a raw DEFLATE stream. Godot intentionally exposes
 	# zlib/gzip wrappers rather than raw DEFLATE, so bind the already-declared
 	# CRC32 and size into a minimal gzip envelope before bounded decompression.
@@ -2814,7 +2817,19 @@ static func _decompress_zip_deflate(
 	wrapped.append_array(compressed_bytes)
 	_append_uint32_le(wrapped, declared_crc32)
 	_append_uint32_le(wrapped, declared_size)
-	return wrapped.decompress(declared_size, FileAccess.COMPRESSION_GZIP)
+	if declared_size == 0:
+		# 解码器需消费整个 gzip 包，且不能消费包尾以外的字节。两者都满足才确认到达流尾。
+		var decoder: StreamPeerGZIP = StreamPeerGZIP.new()
+		var valid: bool = decoder.start_decompression(false, 2048) == OK
+		if valid:
+			var read: Array = decoder.put_partial_data(wrapped)
+			valid = read[0] == OK and read[1] == wrapped.size() and decoder.get_available_bytes() == 0
+		if valid:
+			var end_probe: Array = decoder.put_partial_data(PackedByteArray([0xff]))
+			valid = end_probe[0] == OK and end_probe[1] == 0 and decoder.get_available_bytes() == 0
+		return { "ok": valid, "bytes": PackedByteArray() }
+	var data: PackedByteArray = wrapped.decompress(declared_size, FileAccess.COMPRESSION_GZIP)
+	return { "ok": not data.is_empty(), "bytes": data }
 
 
 ## 将 value 的低 32 位按小端顺序追加四个字节。

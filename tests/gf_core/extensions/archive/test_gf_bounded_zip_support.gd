@@ -696,6 +696,31 @@ func test_session_rejects_cross_thread_access_without_invalidating_owner() -> vo
 	assert_eq(close_error, OK)
 
 
+func test_public_read_distinguishes_valid_and_damaged_empty_deflate() -> void:
+	var path: String = TEST_ROOT.path_join("empty-deflate.zip")
+	for damaged: bool in [false, true]:
+		_write_zip(path, { "empty.txt": "" })
+		var archive: PackedByteArray = _read_bytes(path)
+		assert_eq(archive.decode_u16(8), 8, "Fixture uses DEFLATE")
+		if damaged:
+			var offset: int = 30 + archive.decode_u16(26) + archive.decode_u16(28)
+			archive[offset] = 0xff
+			_write_bytes(path, archive)
+		var opened: Dictionary = GFZipSession.open(path)
+		assert_true(_option_bool(opened, "ok"))
+		if not opened.ok:
+			return
+		var session: GFZipSession = opened.session
+		var result: Dictionary = session.read_entry("empty.txt")
+		if damaged:
+			assert_engine_error("err != 0 && err != 1")
+		assert_eq(GFVariantData.get_option_bool(result, "ok", damaged), not damaged)
+		assert_eq(GFVariantData.get_option_int(result, "error_code", -1), ERR_FILE_CORRUPT if damaged else OK)
+		assert_true(result.get("bytes") is PackedByteArray)
+		assert_eq(_option_bytes(result, "bytes"), PackedByteArray())
+		assert_eq(session.close(), OK)
+
+
 func test_controlled_read_rejects_crc_mismatch() -> void:
 	var archive_path: String = TEST_ROOT.path_join("crc.zip")
 	_write_zip(
