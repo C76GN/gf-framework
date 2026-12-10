@@ -84,7 +84,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: extension-export-diagnostics
-          path: ai_analysis/godot_logs/extension-export-*/
+          path: |
+            ai_analysis/godot_logs/extension-export-*/
+            ai_analysis/godot_logs/foundation_benchmark/
           if-no-files-found: ignore
           retention-days: 3
       - uses: actions/upload-artifact@v7
