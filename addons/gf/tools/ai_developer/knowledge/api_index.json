@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "2d14535029431666374bc71ac1de83fba792b1d8f22c4c22e792dfce5eb3eacb",
+  "source_digest": "51d31b4cc78155de13790e243b2b138f28a78b14a671950dcad34366cd0d8103",
   "class_count": 956,
   "autoload_count": 1,
   "package_count": 64,
@@ -19795,6 +19795,13 @@
         },
         {
           "kind": "func",
+          "name": "get_cache_evidence",
+          "signature": "func get_cache_evidence() -> Dictionary",
+          "summary": "为此具体规则声明可复用的配置和文件依赖。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "describe",
           "signature": "func describe() -> Dictionary",
           "summary": "导出规则摘要。",
@@ -19839,6 +19846,13 @@
           "name": "default_value",
           "signature": "var default_value: Variant = null",
           "summary": "use_type_default 为 false 时使用的默认值。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_cache_evidence",
+          "signature": "func get_cache_evidence() -> Dictionary",
+          "summary": "为此具体规则声明可复用的配置和文件依赖。",
           "visibility": "public"
         },
         {
@@ -21219,6 +21233,13 @@
         },
         {
           "kind": "func",
+          "name": "get_cache_evidence",
+          "signature": "func get_cache_evidence() -> Dictionary",
+          "summary": "为此具体规则声明可复用的配置和文件依赖。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "describe",
           "signature": "func describe() -> Dictionary",
           "summary": "导出规则摘要。",
@@ -21304,6 +21325,13 @@
           "name": "allow_empty",
           "signature": "var allow_empty: bool = true",
           "summary": "空字符串是否直接视为通过。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_cache_evidence",
+          "signature": "func get_cache_evidence() -> Dictionary",
+          "summary": "为此具体规则声明可复用的配置和文件依赖。",
           "visibility": "public"
         },
         {
@@ -21432,6 +21460,13 @@
         },
         {
           "kind": "func",
+          "name": "get_cache_evidence",
+          "signature": "func get_cache_evidence() -> Dictionary",
+          "summary": "为此具体规则声明可复用的配置和文件依赖。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "describe",
           "signature": "func describe() -> Dictionary",
           "summary": "导出规则摘要。",
@@ -21490,6 +21525,13 @@
           "name": "maximum_size",
           "signature": "var maximum_size: int = 0",
           "summary": "最大数量。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_cache_evidence",
+          "signature": "func get_cache_evidence() -> Dictionary",
+          "summary": "为此具体规则声明可复用的配置和文件依赖。",
           "visibility": "public"
         },
         {
@@ -23205,6 +23247,13 @@
           "name": "duplicate_rule",
           "signature": "func duplicate_rule() -> GFConfigValidationRule",
           "summary": "创建同内容拷贝。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_cache_evidence",
+          "signature": "func get_cache_evidence() -> Dictionary",
+          "summary": "声明本规则可重复验证所需的全部附加证据。默认要求每次执行规则。",
           "visibility": "public"
         },
         {
@@ -50474,6 +50523,13 @@
           "name": "escape_policy",
           "signature": "var escape_policy: GFTextPlaceholders.EscapePolicy = GFTextPlaceholders.EscapePolicy.NONE",
           "summary": "与显示端 escape_policy 相同的语法策略。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_cache_evidence",
+          "signature": "func get_cache_evidence() -> Dictionary",
+          "summary": "为此具体规则声明可复用的配置和文件依赖。",
           "visibility": "public"
         },
         {

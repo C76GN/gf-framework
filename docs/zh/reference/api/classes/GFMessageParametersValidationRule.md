@@ -23,6 +23,7 @@
 | 属性 | [`token_prefix`](#member-gfmessageparametersvalidationrule-properties-token_prefix) | `var token_prefix: String = ":"` |
 | 属性 | [`token_suffix`](#member-gfmessageparametersvalidationrule-properties-token_suffix) | `var token_suffix: String = ":"` |
 | 属性 | [`escape_policy`](#member-gfmessageparametersvalidationrule-properties-escape_policy) | `var escape_policy: GFTextPlaceholders.EscapePolicy = GFTextPlaceholders.EscapePolicy.NONE` |
+| 方法 | [`get_cache_evidence`](#member-gfmessageparametersvalidationrule-methods-get_cache_evidence) | `func get_cache_evidence() -> Dictionary:` |
 | 方法 | [`describe`](#member-gfmessageparametersvalidationrule-methods-describe) | `func describe() -> Dictionary:` |
 | 方法 | [`_get_default_rule_id`](#member-gfmessageparametersvalidationrule-methods-_get_default_rule_id) | `func _get_default_rule_id() -> StringName:` |
 | 方法 | [`_validate_record`](#member-gfmessageparametersvalidationrule-methods-_validate_record) | `func _validate_record( record: Dictionary, context: Dictionary, report: Dictionary ) -> void:` |
@@ -146,6 +147,25 @@ var escape_policy: GFTextPlaceholders.EscapePolicy = GFTextPlaceholders.EscapePo
 与显示端 escape_policy 相同的语法策略。
 
 ## 方法
+
+<a id="member-gfmessageparametersvalidationrule-methods-get_cache_evidence"></a>
+
+### `get_cache_evidence`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func get_cache_evidence() -> Dictionary:
+```
+
+为此具体规则声明可复用的配置和文件依赖。
+
+返回：本实现的缓存证据。
+
+结构：
+
+- `return`: GFConfigValidationRule.get_cache_evidence() 声明的 Dictionary。
 
 <a id="member-gfmessageparametersvalidationrule-methods-describe"></a>
 

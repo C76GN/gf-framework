@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigNotDefaultValidationRule" path="addons/gf/standard/utilities/config/validation/gf_config_not_default_validation_rule.gd" module="standard" extends="GFConfigValidationRule" classDigest="445909a7989555a6e80ba2cf78ea4ce51910293f325bf0a5dc914dae8a54aea5">
+<class name="GFConfigNotDefaultValidationRule" path="addons/gf/standard/utilities/config/validation/gf_config_not_default_validation_rule.gd" module="standard" extends="GFConfigValidationRule" classDigest="f39f413898dc5960866994de1f057fd3890c0e8246b2390e3998a126fe2eb3e2">
 	<description>GFConfigNotDefaultValidationRule: 非默认值校验规则。
 用于要求字段显式填写有效值。默认值可以按类型推导，也可以由项目指定。</description>
 	<tags>
@@ -28,6 +28,16 @@
 		</member>
 	</properties>
 	<methods>
+		<member kind="method" name="get_cache_evidence">
+			<signature>func get_cache_evidence() -&gt; Dictionary:</signature>
+			<description>为此具体规则声明可复用的配置和文件依赖。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">本实现的缓存证据。</tag>
+				<tag name="schema">return: GFConfigValidationRule.get_cache_evidence() 声明的 Dictionary。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
 		<member kind="method" name="describe">
 			<signature>func describe() -&gt; Dictionary:</signature>
 			<description>导出规则摘要。</description>

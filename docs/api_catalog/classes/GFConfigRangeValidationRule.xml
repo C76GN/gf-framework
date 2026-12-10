@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigRangeValidationRule" path="addons/gf/standard/utilities/config/validation/gf_config_range_validation_rule.gd" module="standard" extends="GFConfigValidationRule" classDigest="43c453eaf21dcaa702ddcc3d1739d5bf6f4ffb88fc42585019251e8fa5571f5e">
+<class name="GFConfigRangeValidationRule" path="addons/gf/standard/utilities/config/validation/gf_config_range_validation_rule.gd" module="standard" extends="GFConfigValidationRule" classDigest="387fbcf7a7633edf2db56034bda68ec8e9712b7af597554b9c951d0193cc11c0">
 	<description>GFConfigRangeValidationRule: 数值范围校验规则。
 用于声明字段数值上下限。上下限可以单独启用，比较方式可选择是否包含边界。</description>
 	<tags>
@@ -55,6 +55,16 @@
 		</member>
 	</properties>
 	<methods>
+		<member kind="method" name="get_cache_evidence">
+			<signature>func get_cache_evidence() -&gt; Dictionary:</signature>
+			<description>为此具体规则声明可复用的配置和文件依赖。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">本实现的缓存证据。</tag>
+				<tag name="schema">return: GFConfigValidationRule.get_cache_evidence() 声明的 Dictionary。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
 		<member kind="method" name="describe">
 			<signature>func describe() -&gt; Dictionary:</signature>
 			<description>导出规则摘要。</description>

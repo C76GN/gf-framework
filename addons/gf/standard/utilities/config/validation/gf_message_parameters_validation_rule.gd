@@ -73,6 +73,23 @@ extends GFConfigValidationRule
 
 # --- 公共方法 ---
 
+## 为此具体规则声明可复用的配置和文件依赖。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @return 本实现的缓存证据。
+## [br]
+## @schema return: GFConfigValidationRule.get_cache_evidence() 声明的 Dictionary。
+func get_cache_evidence() -> Dictionary:
+	return {
+		"implementation": GFMessageParametersValidationRule,
+		"configuration_key": "",
+		"files": PackedStringArray(["res://addons/gf/standard/foundation/text/gf_text_placeholders.gd"]),
+	}
+
+
 ## 返回使当前消息契约能够参与输入摘要的完整声明。
 ## [br]
 ## @api public

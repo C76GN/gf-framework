@@ -19,6 +19,7 @@
 | 属性 | [`minimum_size`](#member-gfconfigsizevalidationrule-properties-minimum_size) | `var minimum_size: int = 0` |
 | 属性 | [`has_maximum_size`](#member-gfconfigsizevalidationrule-properties-has_maximum_size) | `var has_maximum_size: bool = false` |
 | 属性 | [`maximum_size`](#member-gfconfigsizevalidationrule-properties-maximum_size) | `var maximum_size: int = 0` |
+| 方法 | [`get_cache_evidence`](#member-gfconfigsizevalidationrule-methods-get_cache_evidence) | `func get_cache_evidence() -> Dictionary:` |
 | 方法 | [`describe`](#member-gfconfigsizevalidationrule-methods-describe) | `func describe() -> Dictionary:` |
 | 方法 | [`_get_default_rule_id`](#member-gfconfigsizevalidationrule-methods-_get_default_rule_id) | `func _get_default_rule_id() -> StringName:` |
 | 方法 | [`_validate_value`](#member-gfconfigsizevalidationrule-methods-_validate_value) | `func _validate_value( value: Variant, context: Dictionary, report: Dictionary ) -> void:` |
@@ -79,6 +80,25 @@ var maximum_size: int = 0
 最大数量。
 
 ## 方法
+
+<a id="member-gfconfigsizevalidationrule-methods-get_cache_evidence"></a>
+
+### `get_cache_evidence`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func get_cache_evidence() -> Dictionary:
+```
+
+为此具体规则声明可复用的配置和文件依赖。
+
+返回：本实现的缓存证据。
+
+结构：
+
+- `return`: GFConfigValidationRule.get_cache_evidence() 声明的 Dictionary。
 
 <a id="member-gfconfigsizevalidationrule-methods-describe"></a>
 

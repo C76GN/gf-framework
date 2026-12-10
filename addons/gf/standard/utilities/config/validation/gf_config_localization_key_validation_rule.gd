@@ -59,6 +59,25 @@ const _SUPPORTED_VALUES_INLINE_LIMIT: int = 32
 
 # --- 公共方法 ---
 
+## 为此具体规则声明可复用的配置和文件依赖。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @return 本实现的缓存证据。
+## [br]
+## @schema return: GFConfigValidationRule.get_cache_evidence() 声明的 Dictionary。
+func get_cache_evidence() -> Dictionary:
+	if use_translation_server and not require_explicit_key_source:
+		return {}
+	return {
+		"implementation": GFConfigLocalizationKeyValidationRule,
+		"configuration_key": "",
+		"files": PackedStringArray(),
+	}
+
+
 ## 导出规则摘要。
 ## [br]
 ## @api public

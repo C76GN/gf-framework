@@ -17,6 +17,7 @@
 |---|---|---|
 | 属性 | [`allowed_values`](#member-gfconfigsetvalidationrule-properties-allowed_values) | `var allowed_values: Array = []` |
 | 属性 | [`case_sensitive`](#member-gfconfigsetvalidationrule-properties-case_sensitive) | `var case_sensitive: bool = true` |
+| 方法 | [`get_cache_evidence`](#member-gfconfigsetvalidationrule-methods-get_cache_evidence) | `func get_cache_evidence() -> Dictionary:` |
 | 方法 | [`describe`](#member-gfconfigsetvalidationrule-methods-describe) | `func describe() -> Dictionary:` |
 | 方法 | [`_get_default_rule_id`](#member-gfconfigsetvalidationrule-methods-_get_default_rule_id) | `func _get_default_rule_id() -> StringName:` |
 | 方法 | [`_validate_value`](#member-gfconfigsetvalidationrule-methods-_validate_value) | `func _validate_value( value: Variant, context: Dictionary, report: Dictionary ) -> void:` |
@@ -54,6 +55,25 @@ var case_sensitive: bool = true
 字符串比较是否区分大小写。
 
 ## 方法
+
+<a id="member-gfconfigsetvalidationrule-methods-get_cache_evidence"></a>
+
+### `get_cache_evidence`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func get_cache_evidence() -> Dictionary:
+```
+
+为此具体规则声明可复用的配置和文件依赖。
+
+返回：本实现的缓存证据。
+
+结构：
+
+- `return`: GFConfigValidationRule.get_cache_evidence() 声明的 Dictionary。
 
 <a id="member-gfconfigsetvalidationrule-methods-describe"></a>
 

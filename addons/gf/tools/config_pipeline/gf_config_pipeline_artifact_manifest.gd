@@ -102,6 +102,11 @@ const _SOURCE_RECEIPT_FORMAT_VERSION: int = 1
 ## [br]
 const _PLUGIN_CONFIG_PATH: String = "res://addons/gf/plugin.cfg"
 
+## 独立捕获原始作者声明与校验规则的缓存证据。
+## [br]
+## @api private
+const _DECLARATION_EVIDENCE = preload("res://addons/gf/tools/config_pipeline/gf_config_declaration_evidence.gd")
+
 ## 验证 manifest 输出路径的策略脚本。
 ## [br]
 ## @api private
@@ -163,7 +168,7 @@ const _COMPILER_STAGE_DEFINITIONS: Array[Dictionary] = [
 		"id": "artifact_manifest",
 		"implementation_version": 1,
 		"path": "res://addons/gf/tools/config_pipeline/gf_config_pipeline_artifact_manifest.gd",
-		"implementation_dependencies": ["res://addons/gf/tools/config_pipeline/gf_config_pipeline_output_path_policy.gd",],
+		"implementation_dependencies": ["res://addons/gf/tools/config_pipeline/gf_config_declaration_evidence.gd", "res://addons/gf/tools/config_pipeline/gf_config_pipeline_output_path_policy.gd",],
 	},
 	{
 		"id": "pipeline_runner",
@@ -843,6 +848,8 @@ func make_freshness_report(
 	var changed_fields: PackedStringArray = _compare_manifest_fields(stored_manifest, current_manifest)
 	var missing_outputs: PackedStringArray = _find_missing_outputs(stored_manifest)
 	var reasons: PackedStringArray = PackedStringArray()
+	if not GFVariantData.get_option_bool(scan_report, "rule_evidence_complete"):
+		var _added: bool = reasons.append("validation_evidence_unavailable")
 	var fingerprint: Dictionary = GFVariantData.get_option_dictionary(current_manifest, "compiler_fingerprint")
 	for entry: Dictionary in GFVariantData.get_option_array(fingerprint, "stage_entries"):
 		if not GFVariantData.get_option_bool(
@@ -1978,6 +1985,11 @@ func _make_digest_scan_report(budget_state: Dictionary) -> Dictionary:
 		"error_code": GFVariantData.get_option_string(budget_state, "error_code"),
 		"entry_count": GFVariantData.get_option_int(budget_state, "entry_count"),
 		"hashed_bytes": GFVariantData.get_option_int(budget_state, "hashed_bytes"),
+		"rule_evidence_complete": GFVariantData.get_option_bool(
+			budget_state,
+			"rule_evidence_complete",
+			true
+		),
 		"max_file_bytes": GFVariantData.get_option_int(budget_state, "max_file_bytes"),
 		"max_total_bytes": GFVariantData.get_option_int(budget_state, "max_total_bytes"),
 		"max_entries": GFVariantData.get_option_int(budget_state, "max_entries"),
@@ -2440,8 +2452,52 @@ func _profile_digest(
 	resources: Array[Dictionary],
 	budget: Dictionary
 ) -> String:
+	var graph: Dictionary = _DECLARATION_EVIDENCE.new().capture(profile)
+	if not GFVariantData.get_option_bool(graph, "complete"):
+		_set_digest_budget_failure(
+			budget,
+			"input_digest_unavailable",
+			GFDiagnosticMessage.create("config_pipeline.the_input_declaration_exceeds_the_digest_limit_or", "输入声明超出摘要预算或含有无法完整编码的值。")
+		)
+		return ""
+	var reusable: bool = GFVariantData.get_option_bool(graph, "reusable")
+	var dependencies: Dictionary = {}
+	# 可选校验证据耗尽剩余扫描预算时，仍允许普通编译与校验继续。
+	var optional: Dictionary = budget.duplicate(false)
+	for path: String in GFVariantData.get_option_array(graph, "files"):
+		if not _reserve_digest_entry(optional):
+			reusable = false
+			break
+		var entry: Dictionary = _make_file_digest_report(path, optional)
+		var sha: String = GFVariantData.get_option_string(entry, "sha256")
+		dependencies[path] = sha
+		if sha.is_empty():
+			reusable = false
+	var rules: Dictionary = GFVariantData.get_option_dictionary(graph, "rules")
+	var validation_digest: String = ""
+	var settings_digest: String = ""
+	if not rules.is_empty():
+		settings_digest = _semantic_digest(
+			GFVariantData.get_option_dictionary(graph, "rule_settings"),
+			budget.duplicate(false)
+		)
+		validation_digest = _semantic_digest(
+			{ "rules": rules, "files": dependencies },
+			optional
+		)
+		if validation_digest.is_empty() or settings_digest.is_empty():
+			reusable = false
+	budget["entry_count"] = GFVariantData.get_option_int(optional, "entry_count")
+	budget["hashed_bytes"] = GFVariantData.get_option_int(optional, "hashed_bytes")
+	budget["rule_evidence_complete"] = reusable
 	return _semantic_digest(
-		{ "profile": profile.describe(), "resources": resources },
+		{
+			"declaration": graph.nodes,
+			"resources": resources,
+			"rule_settings_digest": settings_digest,
+			"validation_digest": validation_digest,
+			"validation_reusable": reusable,
+		},
 		budget
 	)
 

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigLocalizationKeyValidationRule" path="addons/gf/standard/utilities/config/validation/gf_config_localization_key_validation_rule.gd" module="standard" extends="GFConfigValidationRule" classDigest="216680983e9318d8055f179ce5d8c44b457d0cedb3cc376c1eb4dc62f10091a7">
+<class name="GFConfigLocalizationKeyValidationRule" path="addons/gf/standard/utilities/config/validation/gf_config_localization_key_validation_rule.gd" module="standard" extends="GFConfigValidationRule" classDigest="4eee68b9ac1ea0fe1716e4f3dcd23268aa7805ed5c4579914f50ba8f59d1791d">
 	<description>GFConfigLocalizationKeyValidationRule: 文本 key 校验规则。
 用于检查配置字段中的本地化 key 是否存在于显式 key 列表或字典中。
 非严格模式可把 Godot TranslationServer 作为弱 fallback，但不能替代显式 key catalog。</description>
@@ -52,6 +52,16 @@
 		</member>
 	</properties>
 	<methods>
+		<member kind="method" name="get_cache_evidence">
+			<signature>func get_cache_evidence() -&gt; Dictionary:</signature>
+			<description>为此具体规则声明可复用的配置和文件依赖。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">本实现的缓存证据。</tag>
+				<tag name="schema">return: GFConfigValidationRule.get_cache_evidence() 声明的 Dictionary。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
 		<member kind="method" name="describe">
 			<signature>func describe() -&gt; Dictionary:</signature>
 			<description>导出规则摘要。</description>

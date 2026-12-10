@@ -47,6 +47,30 @@ godot --headless --path . -s res://addons/gf/tools/config_pipeline/gf_config_pip
 
 生成目录应与运行中服务的配置目录分开。单个目标的数据库、访问器和可选增量清单沿用文件事务。某个目标生成失败时，之前成功目标的文件可能已写入制作目录，例如 client 已写入新文件，而 server 仍是旧文件。需要两端同步启用时，项目应为每次导出创建独立暂存目录。所有目标成功并通过验收后再部署，失败时丢弃本轮暂存结果。普通的产物清单只用于导出新鲜度检查，游戏无需读取。
 
+## 项目校验规则与增量导出
+
+只有当前声明、消费目标、编译器和所有参与校验的规则都具备完整证据时，`changed_only` 才能复用上次无诊断的成功结果。管线直接读取声明资源的存储字段，保留列、索引、引用和规则的位置，包括空槽。常规的 `describe()` 仍可用于显示。
+
+项目规则默认每次执行。需要跳过未变化的编译时，可覆盖 `GFConfigValidationRule.get_cache_evidence()`。下面的规则从项目维护的文件读取退役 ID。
+
+```gdscript
+class_name ProjectRetiredItemRule
+extends GFConfigValidationRule
+
+@export var retired_ids_path: String = "res://config/retired_ids.json"
+
+func get_cache_evidence() -> Dictionary:
+    return {
+        "implementation": ProjectRetiredItemRule,
+        "configuration_key": "",
+        "files": PackedStringArray([retired_ids_path]),
+    }
+```
+
+- `implementation` 填写具体规则的脚本。子类改变了行为，需要声明自己的证据。管线检查可定位的脚本及其基类、已加载的实现和依赖文件。
+- `configuration_key` 记录影响校验的非导出设置。所有配置都来自导出字段时可填空字符串。`files` 列出额外代码和数据的完整文件路径，无依赖时传空的 `PackedStringArray`。规则钩子须只读，同一次导出可能调用多次。
+- 规则依赖时间、服务、数据行里动态选出的文件，或无法给出完整证据时，返回空字典。文件缺失、不可读或可选证据超出预算也会回到当次编译与校验。内置资源路径规则每次重新检查来源中的路径。允许查询 `TranslationServer` 的本地化规则也会重验。
+
 ## 扩展导表
 
 - 自定义业务规则可继承 `GFConfigValidationRule`，将资源放入 Schema 的字段、记录或整表校验规则。记录规则通过 `_add_issue(report, context, kind, message)` 报错，保留表格定位。
