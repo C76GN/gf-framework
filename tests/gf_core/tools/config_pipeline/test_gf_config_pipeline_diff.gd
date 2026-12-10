@@ -289,7 +289,7 @@ func test_changed_only_does_not_bypass_preview_credential() -> void:
 func test_preview_then_edit_exports_current_inputs_in_session_and_worker() -> void:
 	for background: bool in [false, true]:
 		var path: String = _profile_path("id,name\n1,old\n", true)
-		var profile: GFConfigPipelineProfile = load(path) as GFConfigPipelineProfile
+		var profile: GFConfigPipelineProfile = _load_saved_profile(path)
 		var input: Dictionary = GFConfigPipelineArtifactManifest.new().capture_inputs(profile)
 		var session: SESSION_SCRIPT = SESSION_SCRIPT.new()
 		assert_true(session.load_profile(path))
@@ -322,11 +322,7 @@ func test_preview_then_edit_exports_current_inputs_in_session_and_worker() -> vo
 			str(exported.get("error"))
 		)
 		if FileAccess.file_exists(profile.output_path):
-			var database: GFConfigDatabaseResource = ResourceLoader.load(
-				profile.output_path,
-				"",
-				ResourceLoader.CACHE_MODE_IGNORE
-			) as GFConfigDatabaseResource
+			var database: GFConfigDatabaseResource = _load_exported_database(profile.output_path)
 			assert_true(database.get_table_resource(&"items").has_record(2))
 			assert_false(database.get_table_resource(&"items").has_record(1))
 		else:
@@ -535,6 +531,26 @@ func _profile_path(
 	return path
 
 
+func _load_saved_profile(path: String) -> GFConfigPipelineProfile:
+	var resource: Resource = ResourceLoader.load(path)
+	if resource is GFConfigPipelineProfile:
+		return resource
+	fail_test("Expected a saved Profile at " + path)
+	return null
+
+
+func _load_exported_database(path: String) -> GFConfigDatabaseResource:
+	var resource: Resource = ResourceLoader.load(
+		path,
+		"",
+		ResourceLoader.CACHE_MODE_IGNORE
+	)
+	if resource is GFConfigDatabaseResource:
+		return resource
+	fail_test("Expected an exported database at " + path)
+	return null
+
+
 func _write(path: String, content: String) -> void:
 	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
 	assert_not_null(file)
@@ -576,7 +592,7 @@ class TrackedPipeline extends StampedPipeline:
 
 func test_incremental_export_checks_actual_pipeline_before_reusing_database() -> void:
 	var path: String = _profile_path("id,name\n1,first\n", true)
-	var profile: GFConfigPipelineProfile = load(path) as GFConfigPipelineProfile
+	var profile: GFConfigPipelineProfile = _load_saved_profile(path)
 	var manifest: String = path + ".manifest.json"
 	var _added: bool = _paths.append(manifest)
 	var options: Dictionary = {
@@ -607,11 +623,7 @@ func test_incremental_export_checks_actual_pipeline_before_reusing_database() ->
 			GFVariantData.get_option_bool(result, "skipped"),
 			i == 4
 		)
-		var database: GFConfigDatabaseResource = ResourceLoader.load(
-			profile.output_path,
-			"",
-			ResourceLoader.CACHE_MODE_IGNORE
-		) as GFConfigDatabaseResource
+		var database: GFConfigDatabaseResource = _load_exported_database(profile.output_path)
 		assert_not_null(database)
 		if database != null:
 			assert_eq(
@@ -646,10 +658,10 @@ class AnonymousAccess extends GFConfigAccessGenerator:
 
 func test_generator_can_declare_anonymous_or_fixed_symbols_per_output() -> void:
 	var path: String = _profile_path("id,name\n1,first\n", true)
-	var profile: GFConfigPipelineProfile = load(path) as GFConfigPipelineProfile
+	var profile: GFConfigPipelineProfile = _load_saved_profile(path)
 	var client: GFConfigPipelineConsumerTarget = profile.consumer_targets[0]
 	client.access_output_path = path + ".gd"
-	var server: GFConfigPipelineConsumerTarget = client.duplicate() as GFConfigPipelineConsumerTarget
+	var server: GFConfigPipelineConsumerTarget = client.duplicate_target()
 	server.target_id = &"server"
 	server.access_output_path = path + ".server.gd"
 	server.output_path = path + ".server.tres"
@@ -748,7 +760,7 @@ func test_worker_reports_effective_preview_for_single_and_grouped_exports() -> v
 		elif mode == "access":
 			profile.access_options["dry_run"] = true
 		elif mode == "mixed":
-			var server: GFConfigPipelineConsumerTarget = client.duplicate() as GFConfigPipelineConsumerTarget
+			var server: GFConfigPipelineConsumerTarget = client.duplicate_target()
 			server.target_id = &"server"
 			server.output_path = path + ".server.tres"
 			profile.consumer_targets.append(server)

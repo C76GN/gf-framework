@@ -369,6 +369,45 @@ func build_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -
 	return _build_profile(profile, options)
 
 
+## 根据实际写入阶段的合成选项判断预检模式，供执行和增量命中共用。
+## [br]
+## @api framework_internal
+## [br]
+## @param options: 本次导出的顶层选项。
+## [br]
+## @schema options: Dictionary，包含 dry_run、changed_only、write_manifest、manifest_path、manifest_options。
+## [br]
+## @param save_options: Profile 合成后的数据库选项。
+## [br]
+## @schema save_options: Dictionary，可包含 dry_run。
+## [br]
+## @param access_options: Profile 合成后的访问器选项。
+## [br]
+## @schema access_options: Dictionary，可包含 dry_run。
+## [br]
+## @param manifest_path: 本次导出解析后的清单路径。
+## [br]
+## @return 任一生效的预检开关打开时为 true。
+func is_export_preview(
+	options: Dictionary,
+	save_options: Dictionary,
+	access_options: Dictionary,
+	manifest_path: String
+) -> bool:
+	return (
+		GFVariantData.get_option_bool(options, "dry_run")
+		or GFVariantData.get_option_bool(save_options, "dry_run")
+		or GFVariantData.get_option_bool(access_options, "dry_run")
+		or (
+			_should_write_manifest(options, manifest_path)
+			and GFVariantData.get_option_bool(
+				GFVariantData.get_option_dictionary(options, "manifest_options"),
+				"dry_run"
+			)
+		)
+	)
+
+
 ## 使用本次生成器声明的全局符号检查消费目标。
 ## [br]
 ## @api framework_internal
@@ -1940,45 +1979,6 @@ func _should_write_manifest(options: Dictionary, manifest_path: String) -> bool:
 		GFVariantData.get_option_bool(options, "changed_only")
 		or GFVariantData.get_option_bool(options, "write_manifest")
 		or not GFVariantData.get_option_string(options, "manifest_path").is_empty()
-	)
-
-
-## 根据实际写入阶段的合成选项判断预检模式，供执行和增量命中共用。
-## [br]
-## @api framework_internal
-## [br]
-## @param options: 本次导出的顶层选项。
-## [br]
-## @schema options: Dictionary，包含 dry_run、changed_only、write_manifest、manifest_path、manifest_options。
-## [br]
-## @param save_options: Profile 合成后的数据库选项。
-## [br]
-## @schema save_options: Dictionary，可包含 dry_run。
-## [br]
-## @param access_options: Profile 合成后的访问器选项。
-## [br]
-## @schema access_options: Dictionary，可包含 dry_run。
-## [br]
-## @param manifest_path: 本次导出解析后的清单路径。
-## [br]
-## @return 任一生效的预检开关打开时为 true。
-func is_export_preview(
-	options: Dictionary,
-	save_options: Dictionary,
-	access_options: Dictionary,
-	manifest_path: String
-) -> bool:
-	return (
-		GFVariantData.get_option_bool(options, "dry_run")
-		or GFVariantData.get_option_bool(save_options, "dry_run")
-		or GFVariantData.get_option_bool(access_options, "dry_run")
-		or (
-			_should_write_manifest(options, manifest_path)
-			and GFVariantData.get_option_bool(
-				GFVariantData.get_option_dictionary(options, "manifest_options"),
-				"dry_run"
-			)
-		)
 	)
 
 
