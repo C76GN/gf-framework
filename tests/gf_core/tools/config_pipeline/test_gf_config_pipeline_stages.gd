@@ -1431,6 +1431,67 @@ func test_script_reload_invalidates_previous_proof_even_after_editor_buffer_undo
 	)
 
 
+func test_lazy_unproven_script_still_exports_and_never_grants_a_cache_hit() -> void:
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	_setup_consumer_profile(
+		profile,
+		["client"]
+	)
+	var client: GFConfigPipelineConsumerTarget = profile.consumer_targets[0]
+	client.access_output_path = _track_path(client.output_path + ".gd")
+	client.access_class_name = "LazyAccessor"
+	var manifest_path: String = _track_path(GFConfigPipelineArtifactManifest.new().get_default_manifest_path(client.output_path))
+	var dependency: String = _write_text(
+		client.output_path + ".helper.gd",
+		"extends RefCounted\n"
+	)
+	var path: String = _track_path(client.output_path + ".generator.gd")
+	var fixture: String = "res://tests/gf_core/tools/config_pipeline/fixtures/compiler_template_generator.gd"
+	var source: String = FileAccess.get_file_as_string(fixture).replace(fixture, path)
+	source = source.replace('var template_path: String = ""', 'var retained: Script\nvar template_path: String = ""')
+	source = source.replace("var value: String = FileAccess.get_file_as_string(template_path)", 'if not GFVariantData.get_option_bool(options, "dry_run"):\n\t\tretained = load(template_path) as Script\n\tvar value: String = "lazy"')
+	var _written: String = _write_text(path, source)
+	var script: GDScript = load(path) as GDScript
+	var generator: GFConfigAccessGenerator = script.new()
+	generator.set("template_path", dependency)
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(
+		null,
+		null,
+		null,
+		null,
+		null,
+		generator
+	)
+	for attempt: int in 2:
+		var result: Dictionary = pipeline.export_profile(
+			profile,
+			{
+				"targets": ["client"],
+				"changed_only": true,
+			}
+		)
+		assert_true(
+			GFVariantData.get_option_bool(result, "success"),
+			str(result.get("error"))
+		)
+		assert_false(GFVariantData.get_option_bool(result, "skipped"))
+		assert_string_contains(
+			FileAccess.get_file_as_string(client.access_output_path),
+			'const TEMPLATE_VALUE = "lazy"'
+		)
+		var manifest: Dictionary = GFVariantData.as_dictionary(JSON.parse_string(FileAccess.get_file_as_string(manifest_path)))
+		var proof: Dictionary = GFVariantData.get_option_dictionary(manifest, "compiler_fingerprint")
+		var unproven: bool = false
+		for stage: Dictionary in GFVariantData.get_option_array(proof, "stage_entries"):
+			if stage.id == "config_access_generator":
+				unproven = not GFVariantData.get_option_bool(
+					stage,
+					"cacheable",
+					true
+				)
+		assert_true(unproven)
+
+
 func test_loaded_generator_cannot_certify_output_for_a_different_implementation() -> void:
 	var profile: GFConfigPipelineProfile = preload("fixtures/loaded_generator_profile.gd").new()
 	_setup_consumer_profile(

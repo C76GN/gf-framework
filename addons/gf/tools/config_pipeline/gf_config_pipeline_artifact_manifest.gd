@@ -1090,7 +1090,52 @@ func _compiler_matches(
 		options,
 		budget
 	)
-	return GFVariantData.get_option_bool(budget, "success") and current == _compiled_fingerprint
+	if not GFVariantData.get_option_bool(budget, "success"):
+		return false
+	# 一次生成失去缓存资格后，即使依赖已卸载也不重新发放资格。
+	var stages: Array = current.stage_entries
+	var pinned: Array = _compiled_fingerprint.stage_entries
+	if stages.size() != pinned.size():
+		return false
+	for index: int in stages.size():
+		var previous: Dictionary = pinned[index]
+		var observed: Dictionary = stages[index]
+		if not GFVariantData.get_option_bool(
+			previous,
+			"cacheable",
+			true
+		):
+			observed["cacheable"] = false
+	return current == _compiled_fingerprint
+
+
+## 生成器可以按需装载辅助脚本。未能证明其执行来源时，保留文件凭据并撤销本次产物的缓存资格。
+## [br]
+## @api private
+func _observe_loaded_scripts() -> void:
+	var entries: Array = _compiled_fingerprint.stage_entries
+	for stage: Dictionary in entries:
+		_observe_stage_scripts(stage, {})
+
+
+## 检查已经读取的文件摘要与实际驻留的脚本，不进行第二次文件读取。
+## [br]
+## @api private
+func _observe_stage_scripts(stage: Dictionary, loaded: Dictionary) -> void:
+	if not GFVariantData.get_option_bool(
+		stage,
+		"cacheable",
+		true
+	):
+		return
+	var inputs: Array = GFVariantData.get_option_array(stage, "implementation_dependencies").duplicate()
+	inputs.append(stage)
+	for input: Dictionary in inputs:
+		var path: String = GFVariantData.get_option_string(input, "path")
+		var digest: String = GFVariantData.get_option_string(input, "sha256")
+		if loaded.get(path, digest) != digest or not GFCompiledScriptSource._matches(path, digest):
+			stage["cacheable"] = false
+			return
 
 
 ## 将命中判断用过的作者输入和编译文件一起交给宿主，不再重读磁盘。
@@ -1441,16 +1486,10 @@ func _make_compiler_fingerprint(
 			stage_path,
 			budget_state
 		)
-		var inputs: Array = GFVariantData.get_option_array(stage_entry, "implementation_dependencies").duplicate()
-		inputs.append(stage_entry)
-		var loaded: Dictionary = GFVariantData.get_option_dictionary(definition, "loaded_sources")
-		for input: Dictionary in inputs:
-			if loaded.get(input.path, input.sha256) != input.sha256 or not GFCompiledScriptSource._matches(
-				GFVariantData.get_option_string(input, "path"),
-				GFVariantData.get_option_string(input, "sha256")
-			):
-				stage_entry["cacheable"] = false
-				break
+		_observe_stage_scripts(
+			stage_entry,
+			GFVariantData.get_option_dictionary(definition, "loaded_sources")
+		)
 		stage_entries.append(stage_entry)
 		if not GFVariantData.get_option_bool(
 			budget_state,

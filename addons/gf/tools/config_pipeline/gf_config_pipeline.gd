@@ -2875,6 +2875,7 @@ func _export_one(
 			)
 		access_result = access_preflight_result
 
+	manifest_helper._observe_loaded_scripts()
 	var manifest: Dictionary = {}
 	if should_write_manifest:
 		var preflight_run_result: Dictionary = _make_profile_export_result(
@@ -3039,6 +3040,8 @@ func _export_one(
 	if _staging != null:
 		save_result["path"] = output_path
 		access_result["output_path"] = access_output_path
+	if artifacts_success:
+		manifest_helper._observe_loaded_scripts()
 	if artifacts_success and should_write_manifest:
 		var committed_run_result: Dictionary = _make_profile_export_result(
 			true,

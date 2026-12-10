@@ -100,6 +100,7 @@ def source_digest(deadline: float) -> str:
              ROOT / 'addons/gf/standard/foundation/deterministic/gf_deterministic_random.gd',
              ROOT / 'addons/gf/standard/foundation/variant/gf_variant_data.gd',
              ROOT / 'addons/gf/kernel/core/gf_variant_access.gd',
+             ROOT / 'addons/gf/kernel/core/gf_compiled_script_source.gd',
              *CRATE.glob('src/**/*.rs'), *ROOT.glob('addons/gf/extensions/data_batch/runtime/*.gd'),
              *ROOT.glob('tests/native/**/*.gd'),
              *ROOT.glob('tests/native/test_*.py'), ROOT / 'LICENSE.md',
