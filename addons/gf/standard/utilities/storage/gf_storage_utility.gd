@@ -7715,9 +7715,10 @@ func _publish_reset_intent(path: String, intent: Dictionary) -> Error:
 	var file: FileAccess = _IO_TRACE.open(pending_path, FileAccess.WRITE)
 	if file == null:
 		return FileAccess.get_open_error()
-	var _stored: bool = file.store_string(JSON.stringify(intent, "\t")) != null
-	file.flush()
-	var write_error: Error = file.get_error()
+	var write_error: Error = _IO_TRACE.write_string(
+		file,
+		JSON.stringify(intent, "\t")
+	)
 	file.close()
 	if write_error != OK:
 		var _pending_cleanup_error: Error = _remove_absolute_file(pending_path)
@@ -11644,24 +11645,6 @@ class _StorageFileOps:
 		return {}
 
 
-	## 调用 store_buffer 并消费其可变返回值；写入错误由调用方读取 get_error。
-	## [br]
-	## @api private
-	func _store_buffer_checked(file: FileAccess, bytes: PackedByteArray) -> void:
-		var store_result: Variant = file.store_buffer(bytes)
-		if store_result != null:
-			return
-
-
-	## 调用 store_string 并消费其可变返回值，不以返回值判断写入成功。
-	## [br]
-	## @api private
-	func _store_string_checked(file: FileAccess, value: String) -> void:
-		var store_result: Variant = file.store_string(value)
-		if store_result != null:
-			return
-
-
 	## 尽力删除文件，失败仅警告；需传播错误的事务步骤使用返回 Error 的版本。
 	## [br]
 	## @api private
@@ -11724,8 +11707,7 @@ class _StorageFileOps:
 		var file: FileAccess = _IO_TRACE.open(path, FileAccess.WRITE)
 		if file == null:
 			return FileAccess.get_open_error()
-		_store_buffer_checked(file, bytes)
-		var error: Error = file.get_error()
+		var error: Error = _IO_TRACE.write_buffer(file, bytes)
 		file.close()
 		return error
 
@@ -11739,11 +11721,10 @@ class _StorageFileOps:
 		var file: FileAccess = _IO_TRACE.open(path, FileAccess.WRITE)
 		if file == null:
 			return FileAccess.get_open_error()
-		_store_string_checked(
+		var error: Error = _IO_TRACE.write_string(
 			file,
 			JSON.stringify(data, "\t")
 		)
-		var error: Error = file.get_error()
 		file.close()
 		return error
 
@@ -11818,8 +11799,7 @@ class _StorageFileOps:
 			)
 			return FileAccess.get_open_error()
 
-		_store_buffer_checked(file, bytes)
-		var write_error: Error = file.get_error()
+		var write_error: Error = _IO_TRACE.write_buffer(file, bytes)
 		file.close()
 		if write_error != OK:
 			push_error(
@@ -11847,11 +11827,10 @@ class _StorageFileOps:
 			)
 			return FileAccess.get_open_error()
 
-		_store_string_checked(
+		var write_error: Error = _IO_TRACE.write_string(
 			file,
 			JSON.stringify(data, "\t")
 		)
-		var write_error: Error = file.get_error()
 		file.close()
 		if write_error != OK:
 			push_error(

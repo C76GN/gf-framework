@@ -89,6 +89,38 @@ static func open(path: String, mode: FileAccess.ModeFlags) -> FileAccess:
 	return file
 
 
+## 写入字节并刷新，在下一次文件操作前捕获失败步骤的错误。
+## [br]
+## @api framework_internal
+## [br]
+## @param file: 已成功打开的存储文件，关闭仍由调用者负责。
+## [br]
+## @param bytes: 本次写入的字节。
+## [br]
+## @return: 成功时为 OK，否则为写入或刷新错误。
+static func write_buffer(file: FileAccess, bytes: PackedByteArray) -> Error:
+	return _finish_write(
+		file,
+		file.store_buffer(bytes)
+	)
+
+
+## 写入文本并刷新，与字节写入共用错误归因。
+## [br]
+## @api framework_internal
+## [br]
+## @param file: 已成功打开的存储文件。
+## [br]
+## @param value: 本次写入的文本。
+## [br]
+## @return: 成功时为 OK，否则为写入或刷新错误。
+static func write_string(file: FileAccess, value: String) -> Error:
+	return _finish_write(
+		file,
+		file.store_string(value)
+	)
+
+
 ## 打开目录，并保留底层目录错误。
 ## [br]
 ## @api framework_internal
@@ -147,6 +179,31 @@ static func rename(source: String, destination: String) -> Error:
 
 
 # --- 私有/辅助方法 ---
+
+## 分别检查 store 和 flush，保留先发生的失败及成员身份。
+## [br]
+## @api private
+static func _finish_write(file: FileAccess, stored: bool) -> Error:
+	var error: Error = file.get_error()
+	if not stored or error != OK:
+		if error == OK:
+			error = ERR_FILE_CANT_WRITE
+		_record(
+			file.get_path_absolute(),
+			&"write",
+			error
+		)
+		return error
+	file.flush()
+	error = file.get_error()
+	if error != OK:
+		_record(
+			file.get_path_absolute(),
+			&"flush",
+			error
+		)
+	return error
+
 
 ## 将底层错误与对外返回码关联，仅保存成员类别和物理长度。
 ## [br]

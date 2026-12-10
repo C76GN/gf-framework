@@ -82,4 +82,6 @@ storage.dispose()
 ```
 
 
-同步保存可用 `save_data_result()` 取得本次返回码和 `io_diagnostic`。读取结果的同名字段及异步完成结果的 `get_io_diagnostic()` 提供相同的位置说明。文件系统失败会记录 `operation`、`member`、`error_code`、`root_utf16_units` 和 `path_utf16_units`。Godot 只返回通用文件错误时，结合路径长度和同位置的权限进行排查。报告中没有绝对路径。
+同步保存可用 `save_data_result()` 取得本次返回码和 `io_diagnostic`。读取结果的同名字段及异步完成结果的 `get_io_diagnostic()` 提供相同的位置说明。在存储操作的诊断作用域内，GF 跟踪文件打开（`open_read`、`open_write`）、目录打开与创建（`open_directory`、`create_directory`）、重命名替换（`replace`），以及成功打开后的写入（`write`）和显式刷新（`flush`）。这些步骤失败时记录 `operation`、`member`、`error_code`、`root_utf16_units` 和 `path_utf16_units`。Godot 只返回通用文件错误时，结合路径长度和同位置的权限进行排查。报告中没有绝对路径。
+
+写入与刷新分别检查 Godot 的文件错误。写入返回 false 却没有更具体的错误码时，返回通用的 `ERR_FILE_CANT_WRITE`。空诊断只表示未取得与本次返回码匹配的位置说明。读取正文、关闭、删除、编码或校验等步骤未承诺提供该诊断。以操作的返回码判断成败，仅凭错误码或路径长度无法判定磁盘配额、权限或平台限制。

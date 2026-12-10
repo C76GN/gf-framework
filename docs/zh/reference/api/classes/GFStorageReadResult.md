@@ -262,7 +262,7 @@ var io_diagnostic: Dictionary = {}
 
 结构：
 
-- `io_diagnostic`: operation、member、error_code、root_utf16_units、path_utf16_units。
+- `io_diagnostic`: operation、member、error_code、root_utf16_units、path_utf16_units。空字典表示本次没有可用的位置诊断。
 
 ## 方法
 

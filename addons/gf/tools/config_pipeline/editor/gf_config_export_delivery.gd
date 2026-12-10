@@ -51,6 +51,16 @@ var _staging: _STAGING
 ## @api private
 var _options: Dictionary = {}
 
+## 本次终态中已有已提交且实际变化的 res:// 文件。
+## [br]
+## @api private
+var _scan_after_delivery: bool = false
+
+## 当前目标只待完成事务清理时，恢复后才请求资源发现。
+## [br]
+## @api private
+var _scan_after_recovery: bool = false
+
 
 # --- 框架内部方法 ---
 
@@ -155,15 +165,19 @@ func pending_result() -> Dictionary:
 ## [br]
 ## @schema outcome: ok、recovery_required 及恢复动作。
 static func update_recovery(handle: Dictionary, outcome: Dictionary) -> void:
+	var scan: bool = false
 	for path: String in _pending.keys():
 		var held: Dictionary = _pending[path]
 		var report: Dictionary = held.report
 		if GFVariantData.get_option_dictionary(report, "recovery_transaction") != handle:
 			continue
 		if GFVariantData.get_option_bool(outcome, "ok"):
+			scan = scan or GFVariantData.get_option_bool(held, "scan_after_recovery")
 			var _removed: bool = _pending.erase(path)
 		elif GFVariantData.get_option_bool(outcome, "recovery_required"):
 			held.report = outcome
+	if scan:
+		preload("../gf_config_resource_scan.gd").request()
 
 
 ## 在宿主执行最终写入。待恢复时返回本进程拥有的句柄。
@@ -178,6 +192,19 @@ static func update_recovery(handle: Dictionary, outcome: Dictionary) -> void:
 ## [br]
 ## @schema return: success、exit_code、error 和 runner_result。
 func finish(terminal: Dictionary) -> Dictionary:
+	var result: Dictionary = _deliver(terminal)
+	if _scan_after_delivery:
+		_scan_after_delivery = false
+		_request_resource_scan()
+	return result
+
+
+# --- 私有/辅助方法 ---
+
+## 核对整组暂存结果，依次提交每个选中的目标。
+## [br]
+## @api private
+func _deliver(terminal: Dictionary) -> Dictionary:
 	var groups: Array = GFVariantData.get_option_array(terminal, "prepared_targets")
 	var _removed: bool = terminal.erase("prepared_targets")
 	if GFVariantData.get_option_bool(terminal, "dry_run"):
@@ -245,7 +272,11 @@ func finish(terminal: Dictionary) -> Dictionary:
 				var destinations: Dictionary = _targets[id]
 				for path: String in destinations:
 					var identity: String = ProjectSettings.globalize_path(path).simplify_path().to_lower()
-					_pending[identity] = { "owner": owner, "report": receipt }
+					_pending[identity] = {
+						"owner": owner,
+						"report": receipt,
+						"scan_after_recovery": _scan_after_recovery,
+					}
 			runner["export_result"] = receipt
 			runner["failed_target"] = id
 			return _fail(
@@ -262,7 +293,12 @@ func finish(terminal: Dictionary) -> Dictionary:
 	return terminal
 
 
-# --- 私有/辅助方法 ---
+## 宿主终态至多请求一次资源发现。
+## [br]
+## @api private
+func _request_resource_scan() -> void:
+	preload("../gf_config_resource_scan.gd").request()
+
 
 ## 仅允许实际声明的提交阶段接管宿主事务。
 ## [br]
@@ -291,6 +327,8 @@ func _resolve_owner(expected: String) -> bool:
 ## [br]
 ## @api private
 func _install(id: String, files: Dictionary) -> Dictionary:
+	_scan_after_recovery = false
+	var changed_resource: bool = false
 	var prior: Dictionary = _targets[id]
 	var paths: PackedStringArray = PackedStringArray(prior.keys())
 	var roots: PackedStringArray = []
@@ -319,8 +357,20 @@ func _install(id: String, files: Dictionary) -> Dictionary:
 		):
 			error = "staged_output_copy_failed"
 			break
+		if path.begins_with("res://"):
+			changed_resource = true
 	if error.is_empty() and _inputs_match():
-		return owner.complete(transaction)
+		var completed: Dictionary = owner.complete(transaction)
+		if changed_resource and GFVariantData.get_option_bool(
+			_options,
+			"scan_filesystem",
+			true
+		):
+			if GFVariantData.get_option_bool(completed, "ok"):
+				_scan_after_delivery = true
+			elif GFVariantData.get_option_string(completed, "recovery_action") == "complete":
+				_scan_after_recovery = true
+		return completed
 	var rollback: Dictionary = owner.rollback(transaction)
 	if not GFVariantData.get_option_bool(rollback, "ok"):
 		return rollback

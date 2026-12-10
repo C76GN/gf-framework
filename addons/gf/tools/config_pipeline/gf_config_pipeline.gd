@@ -1797,11 +1797,8 @@ func _resolve_manifest_path(
 ## @api private
 ## [br]
 func _scan_filesystem_if_needed(scan_filesystem: bool) -> void:
-	if not scan_filesystem or not Engine.is_editor_hint():
-		return
-	var filesystem: EditorFileSystem = EditorInterface.get_resource_filesystem()
-	if filesystem != null:
-		filesystem.scan()
+	if scan_filesystem:
+		preload("gf_config_resource_scan.gd").request()
 
 
 ## manifest 路径非空且 changed_only、write_manifest 或显式路径至少一项成立时返回 true。

@@ -1608,6 +1608,7 @@ func _make_semantic_options(options: Dictionary) -> Dictionary:
 			"type_hint",
 			"usage_requested",
 			"write_manifest",
+			"scan_filesystem",
 			"expected_input_digest",
 		]
 	)

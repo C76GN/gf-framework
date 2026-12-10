@@ -6804,3 +6804,82 @@ func test_background_job_delivers_and_recovers_in_its_host() -> void:
 	]:
 		var _file_removed: Error = DirAccess.remove_absolute(file)
 	var _removed: Error = DirAccess.remove_absolute(folder)
+
+
+class CountingExportDelivery extends "res://addons/gf/tools/config_pipeline/editor/gf_config_export_delivery.gd":
+	var requests: int = 0
+
+
+	func _request_resource_scan() -> void:
+		requests += 1
+
+
+func test_background_poll_only_scans_changed_project_files_when_enabled() -> void:
+	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	var source: GFConfigPipelineTableSource = _make_work_budget_source("items", "id,name,power\n7,Sword,3\n")
+	source.schema = _make_item_schema()
+	profile.sources = [source]
+	var folder: String = "res://tests/gf_core/generated/scan-" + GFUuid.generate_v4()
+	var target: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
+	target.target_id = &"client"
+	target.root_tables = ["items"]
+	target.visible_fields = {
+		"items": ["id", "name"],
+	}
+	target.output_path = _track_path(folder.path_join("client.json"))
+	profile.consumer_targets = [target]
+	var profile_path: String = _track_path("user://scan-profile-" + GFUuid.generate_v4() + ".tres")
+	assert_eq(
+		ResourceSaver.save(profile, profile_path),
+		OK
+	)
+	for phase: String in [
+		"preview",
+		"disabled",
+		"changed",
+		"unchanged",
+	]:
+		var arguments: PackedStringArray = [
+			"--profile",
+			profile_path,
+			"--operation",
+			"export",
+		]
+		if phase == "preview":
+			var _added: bool = arguments.append("--dry-run")
+		elif phase == "disabled":
+			var _added: bool = arguments.append("--no-scan-filesystem")
+		elif phase == "changed":
+			var _rewritten: String = _write_text(source.source_path, "id,name,power\n7,Axe,4\n")
+		var job: Job = Job.new()
+		var delivery: CountingExportDelivery = CountingExportDelivery.new()
+		job._delivery = delivery
+		assert_true(job.start(arguments))
+		var result: Dictionary = {}
+		var deadline: int = Time.get_ticks_msec() + 30000
+		while result.is_empty() and Time.get_ticks_msec() < deadline:
+			await get_tree().process_frame
+			result = job.poll()
+		assert_true(
+			GFVariantData.get_option_bool(result, "success"),
+			phase + str(result.get("error", ""))
+		)
+		assert_eq(
+			delivery.requests,
+			1 if phase == "changed" else 0,
+			phase
+		)
+		assert_true(
+			GFVariantData.get_option_bool(
+				job.poll(),
+				"success"
+			)
+		)
+		assert_eq(
+			delivery.requests,
+			1 if phase == "changed" else 0,
+			phase + " repeated poll"
+		)
+	var _removed_file: Error = DirAccess.remove_absolute(target.output_path)
+	var _removed_folder: Error = DirAccess.remove_absolute(folder)

@@ -206,6 +206,8 @@ func _run() -> void:
 	for with_baseline: bool in [false, true]:
 		if not await _check_cleared_targets(config_dock, with_baseline):
 			return
+	if not await _check_discovered_export(config_dock):
+		return
 	if not await _run_lifecycle_regressions(workspace):
 		return
 	_tools.cleanup(self)
@@ -908,3 +910,68 @@ func _selection_result(dock: _CONFIG_DOCK_SCRIPT, session: RefCounted) -> Dictio
 			var state: Dictionary = session.call("get_state")
 			return GFVariantData.get_option_dictionary(state, "result")
 	return {}
+
+
+func _check_discovered_export(dock: _CONFIG_DOCK_SCRIPT) -> bool:
+	var session: RefCounted = dock.get("_session")
+	var source: String = "user://selection-false/items.csv"
+	session.call(
+		"create_profile",
+		source,
+		"items",
+		"user://"
+	)
+	var profile: GFConfigPipelineProfile = session.call("get_profile")
+	var target: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
+	target.target_id = &"client"
+	target.root_tables = ["items"]
+	target.visible_fields = {
+		"items": ["id", "name"],
+	}
+	var folder: String = "res://generated/workbench-discovery"
+	target.output_path = folder.path_join("client.tres")
+	target.output_format = &"resource"
+	target.access_output_path = folder.path_join("access.gd")
+	profile.consumer_targets = [target]
+	profile.access_class_name = "GFWorkbenchDiscoveredAccess"
+	var saved: Dictionary = session.call("save_profile", "user://selection-false/discovery.tres")
+	if not _check(
+		GFVariantData.get_option_bool(saved, "success"),
+		"Save new discovery Profile"
+	):
+		return false
+	dock.call("_refresh_profile")
+	await get_tree().process_frame
+	var filesystem: EditorFileSystem = EditorInterface.get_resource_filesystem()
+	if not _check(
+		not DirAccess.dir_exists_absolute(folder) and filesystem.get_filesystem_path(folder) == null,
+		"Discovery fixture starts with a new directory"
+	):
+		return false
+	var button: Button = dock.find_child(
+		"Export",
+		true,
+		false
+	) as Button
+	button.pressed.emit()
+	var result: Dictionary = await _selection_result(dock, session)
+	if not _check(
+		GFVariantData.get_option_bool(result, "success"),
+		"Workbench delivers new client resource and script"
+	):
+		return false
+	var deadline: int = Time.get_ticks_msec() + 20000
+	while Time.get_ticks_msec() < deadline:
+		if (
+			not filesystem.is_scanning()
+			and filesystem.get_filesystem_path(folder) != null
+			and not filesystem.get_file_type(target.output_path).is_empty()
+		):
+			for entry: Dictionary in ProjectSettings.get_global_class_list():
+				if entry.get("class") == profile.access_class_name and entry.get("path") == target.access_output_path:
+					return _check(
+						filesystem.get_file_type(target.access_output_path) == "GDScript",
+						"Discover directory, database resource type and generated class without a manual scan"
+					)
+		await get_tree().process_frame
+	return _check(false, "Timed out waiting for workbench resource discovery")

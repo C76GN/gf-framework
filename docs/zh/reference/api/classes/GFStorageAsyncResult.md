@@ -320,4 +320,4 @@ func get_io_diagnostic() -> Dictionary:
 
 结构：
 
-- `return`: operation、member、error_code、root_utf16_units 和 path_utf16_units，未发生可定位的 I/O 失败时为空。
+- `return`: operation、member、error_code、root_utf16_units 和 path_utf16_units，未取得与本次返回码匹配的位置诊断时为空；仍须检查操作返回码。

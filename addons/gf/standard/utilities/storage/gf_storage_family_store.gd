@@ -2206,9 +2206,10 @@ static func _write_json_direct(path: String, data: Dictionary) -> Error:
 	var file: FileAccess = _IO_TRACE.open(path, FileAccess.WRITE)
 	if file == null:
 		return FileAccess.get_open_error()
-	var _stored: bool = file.store_string(JSON.stringify(data, "\t")) != null
-	file.flush()
-	var write_error: Error = file.get_error()
+	var write_error: Error = _IO_TRACE.write_string(
+		file,
+		JSON.stringify(data, "\t")
+	)
 	file.close()
 	return write_error
 

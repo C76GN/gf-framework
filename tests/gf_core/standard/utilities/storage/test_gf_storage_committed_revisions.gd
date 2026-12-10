@@ -42,6 +42,43 @@ func after_each() -> void:
 
 # --- 公共方法 ---
 
+func test_linux_file_size_limit_reports_write_failure_for_all_save_modes() -> void:
+	if OS.get_name() != "Linux":
+		pass_test("RLIMIT_FSIZE is exercised in the Linux runner.")
+		return
+	var launcher: String = ProjectSettings.globalize_path("res://tests/gf_core/fixtures/storage/run_write_quota_probe.py")
+	var output: Array = []
+	var code: int = OS.execute(
+		"python3",
+		[
+			launcher,
+			OS.get_executable_path(),
+			ProjectSettings.globalize_path("res://"),
+		],
+		output,
+		true
+	)
+	var transcript: String = "\n".join(PackedStringArray(output))
+	for line: String in transcript.split("\n", false):
+		if line.begins_with("QUOTA_RESULT ") or line.begins_with("QUOTA_BUFFERED "):
+			print(line)
+	assert_eq(
+		code,
+		0,
+		transcript.right(4096)
+	)
+	assert_string_contains(transcript, "GF_STORAGE_WRITE_QUOTA=")
+	for mode: int in [
+		-1,
+		GFStorageUtility.AsyncExecutionMode.COOPERATIVE,
+		GFStorageUtility.AsyncExecutionMode.THREADED,
+	]:
+		assert_string_contains(
+			transcript,
+			"QUOTA_RESULT mode=" + str(mode)
+		)
+
+
 func test_revision_api_preserves_schema1_default_and_read_behavior() -> void:
 	assert_eq(
 		_storage.save_data(

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFStorageAsyncResult" path="addons/gf/standard/utilities/storage/gf_storage_async_result.gd" module="standard" extends="RefCounted" classDigest="cb4576cfaddcda63a9e90334db4030972f2fda8ed712821488925e6cdc4c4fbe">
+<class name="GFStorageAsyncResult" path="addons/gf/standard/utilities/storage/gf_storage_async_result.gd" module="standard" extends="RefCounted" classDigest="97c53c11d6fa73766212b7830b10c8870bf4b753f1f0ea96b3ee2e044835f67e">
 	<description>GFStorageAsyncResult: 单次异步存储请求的不可变终态。
 结果通过请求 ID 与具体句柄绑定；读取结果保留 `GFStorageReadResult` 的类型化
 失败分类；写入结果额外暴露稳定写入失败分类与隔离的 payload 预检报告；
@@ -189,7 +189,7 @@ save/load/delete/reset 的领域失败结果。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">诊断字典的副本。</tag>
-				<tag name="schema">return: operation、member、error_code、root_utf16_units 和 path_utf16_units，未发生可定位的 I/O 失败时为空。</tag>
+				<tag name="schema">return: operation、member、error_code、root_utf16_units 和 path_utf16_units，未取得与本次返回码匹配的位置诊断时为空；仍须检查操作返回码。</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>

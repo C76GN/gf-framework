@@ -231,6 +231,7 @@ func get_usage() -> String:
 	_append_line(lines, "  --class-name <name>          Override generated access class_name.")
 	_append_line(lines, "  --provider-accessor <expr>   Override generated access provider expression.")
 	_append_line(lines, "  --dry-run                    Preflight without writing generated artifacts.")
+	_append_line(lines, "  --no-scan-filesystem         Skip editor resource discovery after delivery.")
 	_append_line(lines, "  --changed-only               Skip export when the artifact manifest is fresh.")
 	_append_line(lines, "  --manifest <URI>             Override res:// or user:// manifest URI.")
 	_append_line(lines, "  --write-manifest             Write a manifest after export even without --changed-only.")
@@ -288,6 +289,10 @@ func _parse_arguments(arguments: PackedStringArray, base_options: Dictionary) ->
 			continue
 		if option_name == "--dry-run":
 			options["dry_run"] = true
+			index += 1
+			continue
+		if option_name == "--no-scan-filesystem" and not has_inline_value:
+			options["scan_filesystem"] = false
 			index += 1
 			continue
 		if option_name == "--changed-only":

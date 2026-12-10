@@ -149,7 +149,7 @@ var migrated: bool = false
 ## [br]
 ## @since unreleased
 ## [br]
-## @schema io_diagnostic: operation、member、error_code、root_utf16_units、path_utf16_units。
+## @schema io_diagnostic: operation、member、error_code、root_utf16_units、path_utf16_units。空字典表示本次没有可用的位置诊断。
 var io_diagnostic: Dictionary = {}
 
 ## 标记已打开并读取的文件正文自身损坏，仅在同次读取的对象副本间传递。

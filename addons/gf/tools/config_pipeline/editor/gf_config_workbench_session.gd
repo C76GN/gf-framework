@@ -385,6 +385,12 @@ func make_arguments(operation: String, options: Dictionary) -> PackedStringArray
 		operation,
 		"--json",
 	]
+	if not GFVariantData.get_option_bool(
+		options,
+		"scan_filesystem",
+		true
+	):
+		var _disabled: bool = arguments.append("--no-scan-filesystem")
 	for option: String in [
 		"dry_run",
 		"changed_only",
