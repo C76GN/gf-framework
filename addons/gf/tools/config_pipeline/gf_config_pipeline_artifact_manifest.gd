@@ -374,88 +374,6 @@ func make_manifest(
 	return manifest
 
 
-## 在读取首张作者表之前固定当前实例实际使用的编译输入。
-## [br]
-## @api private
-func _pin_compiler(
-	pipeline: GFConfigPipeline,
-	profile: GFConfigPipelineProfile,
-	options: Dictionary
-) -> Dictionary:
-	configure_compiler_stages(pipeline.get_stage_descriptors())
-	_compiled_budget = _make_digest_budget_state(options)
-	_compiled_fingerprint = _make_compiler_fingerprint(
-		profile,
-		options,
-		_compiled_budget
-	)
-	return _make_digest_scan_report(_compiled_budget)
-
-
-## 在交付前重新查询原实例的阶段设置和文件摘要，只与生成开始时的证据比较。
-## [br]
-## @api private
-func _compiler_matches(
-	pipeline: GFConfigPipeline,
-	profile: GFConfigPipelineProfile,
-	options: Dictionary
-) -> bool:
-	configure_compiler_stages(pipeline.get_stage_descriptors())
-	var budget: Dictionary = _make_digest_budget_state(options)
-	var current: Dictionary = _make_compiler_fingerprint(
-		profile,
-		options,
-		budget
-	)
-	return GFVariantData.get_option_bool(budget, "success") and current == _compiled_fingerprint
-
-
-## 将工作进程读到的编译文件标识交给宿主，不在编辑器中执行项目编译脚本。
-## [br]
-## @api private
-func _compiler_files() -> Dictionary:
-	var files: Dictionary = {}
-	for stage: Dictionary in GFVariantData.get_option_array(_compiled_fingerprint, "stage_entries"):
-		var entries: Array = GFVariantData.get_option_array(stage, "implementation_dependencies").duplicate()
-		entries.append(stage)
-		for entry: Dictionary in entries:
-			var path: String = GFVariantData.get_option_string(entry, "path")
-			if not path.is_empty():
-				files[path] = GFVariantData.get_option_string(entry, "sha256") if GFVariantData.get_option_bool(entry, "exists") else "missing"
-	return files
-
-
-## 宿主按同一份读取预算复核暂存产物依赖的实际文件。
-## [br]
-## @api private
-func _compiler_files_match(files: Dictionary, options: Dictionary) -> bool:
-	var budget: Dictionary = _make_digest_budget_state(options)
-	if files.is_empty() or files.size() > GFVariantData.get_option_int(budget, "max_entries"):
-		return false
-	for key: Variant in files:
-		if not key is String:
-			return false
-		var path: String = key
-		if (
-			not (
-				path.begins_with("res://")
-				or path.begins_with("user://")
-			)
-			or path != path.simplify_path()
-			or not _reserve_digest_entry(budget)
-		):
-			return false
-		var entry: Dictionary = _make_file_digest_report(path, budget)
-		var identity: String = GFVariantData.get_option_string(entry, "sha256") if GFVariantData.get_option_bool(entry, "exists") else "missing"
-		if (
-			identity.is_empty()
-			or files[path] != identity
-			or not GFVariantData.get_option_bool(budget, "success")
-		):
-			return false
-	return true
-
-
 ## 捕获作者文件、Profile 依赖的有界摘要，不读取或写入产物。
 ## [br]
 ## @api public
@@ -1111,6 +1029,88 @@ func make_source_receipt_validation_report(
 
 
 # --- 私有/辅助方法 ---
+
+## 在读取首张作者表之前固定当前实例实际使用的编译输入。
+## [br]
+## @api private
+func _pin_compiler(
+	pipeline: GFConfigPipeline,
+	profile: GFConfigPipelineProfile,
+	options: Dictionary
+) -> Dictionary:
+	configure_compiler_stages(pipeline.get_stage_descriptors())
+	_compiled_budget = _make_digest_budget_state(options)
+	_compiled_fingerprint = _make_compiler_fingerprint(
+		profile,
+		options,
+		_compiled_budget
+	)
+	return _make_digest_scan_report(_compiled_budget)
+
+
+## 在交付前重新查询原实例的阶段设置和文件摘要，只与生成开始时的证据比较。
+## [br]
+## @api private
+func _compiler_matches(
+	pipeline: GFConfigPipeline,
+	profile: GFConfigPipelineProfile,
+	options: Dictionary
+) -> bool:
+	configure_compiler_stages(pipeline.get_stage_descriptors())
+	var budget: Dictionary = _make_digest_budget_state(options)
+	var current: Dictionary = _make_compiler_fingerprint(
+		profile,
+		options,
+		budget
+	)
+	return GFVariantData.get_option_bool(budget, "success") and current == _compiled_fingerprint
+
+
+## 将工作进程读到的编译文件标识交给宿主，不在编辑器中执行项目编译脚本。
+## [br]
+## @api private
+func _compiler_files() -> Dictionary:
+	var files: Dictionary = {}
+	for stage: Dictionary in GFVariantData.get_option_array(_compiled_fingerprint, "stage_entries"):
+		var entries: Array = GFVariantData.get_option_array(stage, "implementation_dependencies").duplicate()
+		entries.append(stage)
+		for entry: Dictionary in entries:
+			var path: String = GFVariantData.get_option_string(entry, "path")
+			if not path.is_empty():
+				files[path] = GFVariantData.get_option_string(entry, "sha256") if GFVariantData.get_option_bool(entry, "exists") else "missing"
+	return files
+
+
+## 宿主按同一份读取预算复核暂存产物依赖的实际文件。
+## [br]
+## @api private
+func _compiler_files_match(files: Dictionary, options: Dictionary) -> bool:
+	var budget: Dictionary = _make_digest_budget_state(options)
+	if files.is_empty() or files.size() > GFVariantData.get_option_int(budget, "max_entries"):
+		return false
+	for key: Variant in files:
+		if not key is String:
+			return false
+		var path: String = key
+		if (
+			not (
+				path.begins_with("res://")
+				or path.begins_with("user://")
+			)
+			or path != path.simplify_path()
+			or not _reserve_digest_entry(budget)
+		):
+			return false
+		var entry: Dictionary = _make_file_digest_report(path, budget)
+		var identity: String = GFVariantData.get_option_string(entry, "sha256") if GFVariantData.get_option_bool(entry, "exists") else "missing"
+		if (
+			identity.is_empty()
+			or files[path] != identity
+			or not GFVariantData.get_option_bool(budget, "success")
+		):
+			return false
+	return true
+
 
 ## 为缺失 Profile 构造版本化失败 manifest，保留选项、编译器指纹和运行摘要并计算投影摘要；空输入、输出摘要不表示一次有效扫描。
 ## [br]
