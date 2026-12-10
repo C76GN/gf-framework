@@ -50,7 +50,7 @@ static func make_command_report(result: Dictionary) -> Dictionary:
 	var report: Dictionary = GFVariantData.get_option_dictionary(run, "report").duplicate(false)
 	var issues: Array = GFVariantData.get_option_array(report, "issues")
 	report["issue_count"] = issues.size()
-	report["issues"] = _details(issues)
+	report["issues"] = _issue_details(issues)
 	var brief: Dictionary = {
 		"operation": str(result.get("operation", "export")),
 		"report": report,
@@ -120,10 +120,10 @@ static func is_valid(value: Dictionary, job_id: String) -> bool:
 
 # --- 私有/辅助方法 ---
 
-## 单独限制每条诊断或差异的展示开销，控制字段和精确计数不参加脱敏。
+## 单独限制每条诊断的展示开销，控制字段和精确计数不参加脱敏。
 ## [br]
 ## @api private
-static func _details(values: Array) -> Array[Dictionary]:
+static func _issue_details(values: Array) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	var options: Dictionary = GFReportValueCodec.make_redaction_options(
 		GFReportValueCodec.REDACTION_PROFILE_DEBUG,
@@ -140,10 +140,23 @@ static func _details(values: Array) -> Array[Dictionary]:
 		values.size(),
 		64
 	):
-		result.append(
-			GFReportValueCodec.to_report_dictionary(
-				values[i],
-				options
-			)
-		)
+		var issue: Dictionary = GFVariantData.as_dictionary(values[i]).duplicate(false)
+		# 标识符按 JSON 字符串传递，row_key、值和结构化消息参数沿用报告编码。
+		for key: String in [
+			"table_name",
+			"field",
+			"target_id",
+			"field_path",
+			"source",
+			"sheet_name",
+			"sheet_path",
+			"cell",
+			"rule_id",
+			"locale",
+			"message_key",
+			"parameter",
+		]:
+			if issue.get(key) is StringName:
+				issue[key] = str(issue[key])
+		result.append(GFReportValueCodec.to_report_dictionary(issue, options))
 	return result

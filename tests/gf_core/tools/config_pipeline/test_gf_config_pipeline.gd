@@ -5876,9 +5876,9 @@ func _resign_artifact_manifest_for_test(manifest: Dictionary, include_compiler: 
 		var compiler_fingerprint: Dictionary = GFVariantData.get_option_dictionary(manifest, "compiler_fingerprint")
 		var normalized_fingerprint: Dictionary = GFVariantData.as_dictionary(helper.call(&"_normalize_compiler_fingerprint", compiler_fingerprint))
 		manifest["compiler_fingerprint"] = normalized_fingerprint
-		manifest["compiler_digest"] = GFVariantData.to_text(helper.call(&"_sha256_variant", normalized_fingerprint))
+		manifest["compiler_digest"] = GFVariantData.to_text(helper.call(&"_manifest_fields_digest", normalized_fingerprint))
 	var digest_projection: Variant = helper.call(&"_make_digest_projection", manifest)
-	manifest["manifest_digest"] = GFVariantData.to_text(helper.call(&"_sha256_variant", digest_projection))
+	manifest["manifest_digest"] = GFVariantData.to_text(helper.call(&"_manifest_fields_digest", digest_projection))
 
 
 func _has_issue_kind(issues: Array, kind: String) -> bool:

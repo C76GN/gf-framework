@@ -417,6 +417,243 @@ func test_input_capture_rejects_declarations_exceeding_digest_budget() -> void:
 	)
 
 
+func test_default_incremental_json_tracks_the_last_schema_default() -> void:
+	for size: int in [4096, 4097]:
+		var profile: GFConfigPipelineProfile = _input_profile()
+		var source: GFConfigPipelineTableSource = profile.sources[0]
+		_write(source.source_path, "id\n1\n")
+		var column: GFConfigTableColumn = source.schema.columns[1]
+		column.field_name = &"values"
+		column.value_type = GFConfigTableColumn.ValueType.ARRAY
+		column.default_value = range(size)
+		var target: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
+		target.target_id = &"client"
+		target.root_tables = ["items"]
+		target.visible_fields = {
+			"items": ["id", "values"],
+		}
+		target.output_path = source.source_path + ".json"
+		target.output_format = &"json"
+		profile.consumer_targets = [target]
+		profile.default_consumer_target = target.target_id
+		_paths.append_array([target.output_path, target.output_path + ".manifest.json"])
+		var pipeline: GFConfigPipeline = profile.create_pipeline()
+		var options: Dictionary = { "changed_only": true }
+		var first: Dictionary = pipeline.export_profile(profile, options)
+		assert_true(
+			GFVariantData.get_option_bool(first, "success"),
+			str(first.get("error"))
+		)
+		assert_eq(
+			_json_tail(target.output_path),
+			size - 1
+		)
+		column.default_value[size - 1] = -1
+		var updated: Dictionary = pipeline.export_profile(profile, options)
+		assert_true(
+			GFVariantData.get_option_bool(updated, "success"),
+			str(updated.get("error"))
+		)
+		assert_false(
+			GFVariantData.get_option_bool(updated, "skipped"),
+			"Tail changed at size %d" % size
+		)
+		assert_eq(
+			_json_tail(target.output_path),
+			-1
+		)
+		var incremental_sha: String = FileAccess.get_sha256(target.output_path)
+		var repeat_export: Dictionary = pipeline.export_profile(profile, options)
+		assert_true(
+			GFVariantData.get_option_bool(repeat_export, "skipped"),
+			"Unchanged inputs should hit"
+		)
+		var forced: Dictionary = pipeline.export_profile(profile)
+		assert_true(
+			GFVariantData.get_option_bool(forced, "success"),
+			str(forced.get("error"))
+		)
+		assert_eq(
+			FileAccess.get_sha256(target.output_path),
+			incremental_sha
+		)
+
+
+func _json_tail(path: String) -> int:
+	if not FileAccess.file_exists(path):
+		fail_test("Missing output at " + path)
+		return -2
+	var data: Dictionary = GFVariantData.as_dictionary(JSON.parse_string(FileAccess.get_file_as_string(path)))
+	var tables: Array = GFVariantData.get_option_array(data, "tables")
+	if not tables.is_empty():
+		var rows: Array = GFVariantData.get_option_array(
+			GFVariantData.as_dictionary(tables[0]),
+			"records"
+		)
+		if not rows.is_empty():
+			var values: Array = GFVariantData.get_option_array(
+				GFVariantData.as_dictionary(rows[0]),
+				"values"
+			)
+			if not values.is_empty():
+				return GFVariantData.to_exact_int(
+					values.back(),
+					-2
+				)
+	fail_test("No exported values at " + path)
+	return -2
+
+
+func test_manifest_identity_covers_effective_option_tails_and_rejects_partial_digests() -> void:
+	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
+	var profile: GFConfigPipelineProfile = _input_profile()
+	var values: Array = range(4097)
+	var options: Dictionary = {
+		"metadata": { "values": values },
+	}
+	var original: Dictionary = helper.make_manifest(
+		"",
+		profile,
+		options
+	)
+	values[4096] = -1
+	var updated: Dictionary = helper.make_manifest(
+		"",
+		profile,
+		options
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			GFVariantData.get_option_dictionary(original, "scan_report"),
+			"success"
+		)
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			GFVariantData.get_option_dictionary(updated, "scan_report"),
+			"success"
+		)
+	)
+	assert_ne(
+		GFVariantData.get_option_string(original, "options_digest"),
+		GFVariantData.get_option_string(updated, "options_digest")
+	)
+	assert_eq(
+		GFVariantData.get_option_string(original, "profile_digest"),
+		GFVariantData.get_option_string(updated, "profile_digest")
+	)
+	var path: String = profile.output_path + ".manifest.json"
+	var _added: bool = _paths.append(path)
+	assert_true(
+		GFVariantData.get_option_bool(
+			helper.save_manifest(path, updated),
+			"success"
+		)
+	)
+	var healthy_sha: String = FileAccess.get_sha256(path)
+	options["metadata"]["values"] = "x".repeat(4 * 1024 * 1024)
+	var refused: Dictionary = helper.make_manifest(
+		"",
+		profile,
+		options
+	)
+	assert_false(
+		GFVariantData.get_option_bool(
+			GFVariantData.get_option_dictionary(refused, "scan_report"),
+			"success"
+		)
+	)
+	assert_eq(
+		GFVariantData.get_option_string(refused, "options_digest"),
+		""
+	)
+	assert_false(
+		GFVariantData.get_option_bool(
+			helper.make_freshness_report(
+				path,
+				"",
+				profile,
+				options
+			),
+			"fresh"
+		)
+	)
+	assert_false(
+		GFVariantData.get_option_bool(
+			helper.save_manifest(path, refused),
+			"success"
+		)
+	)
+	assert_eq(
+		FileAccess.get_sha256(path),
+		healthy_sha
+	)
+
+
+func test_worker_and_direct_dock_show_the_same_target_warning_location() -> void:
+	var profile: GFConfigPipelineProfile = preload("fixtures/target_warning_profile.gd").new()
+	var path: String = _profile_path(
+		"id,name\n1,LongPotion\n",
+		true,
+		profile
+	)
+	profile.consumer_targets[0].visible_fields = {
+		"items": ["id", "name"],
+	}
+	assert_eq(
+		ResourceSaver.save(profile, path),
+		OK
+	)
+	var session: SESSION_SCRIPT = SESSION_SCRIPT.new()
+	assert_true(session.load_profile(path))
+	const Dock = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_workbench_dock.gd")
+	var dock: Dock = add_child_autofree(Dock.new())
+	var tree: Tree = dock.find_child(
+		"Issues",
+		true,
+		false
+	)
+	for background: bool in [false, true]:
+		var result: Dictionary = await _session_export(
+			session,
+			{ "targets": "client", "background": background }
+		)
+		assert_true(
+			GFVariantData.get_option_bool(result, "success"),
+			str(result.get("error"))
+		)
+		dock.call("_show_result", result)
+		var item: TreeItem = tree.get_root().get_first_child()
+		var found: bool = false
+		while item != null:
+			var issue: Dictionary = GFVariantData.as_dictionary(item.get_metadata(0))
+			if GFVariantData.get_option_string(issue, "kind") == "consumer_name":
+				found = true
+				assert_eq(
+					str(issue.get("table_name")),
+					"items"
+				)
+				assert_eq(
+					item.get_text(1),
+					profile.sources[0].source_path + ":2:2 · name"
+				)
+				assert_eq(
+					item.get_text(2),
+					"Name exceeds 6 characters"
+				)
+				var message: Dictionary = GFVariantData.get_option_dictionary(issue, "message_diagnostic")
+				assert_eq(
+					GFVariantData.get_option_string(message, "id"),
+					"test.name_budget"
+				)
+				assert_eq(
+					GFVariantData.get_option_dictionary(message, "integer_arguments"),
+					{ "0": "6" }
+				)
+			item = item.get_next()
+		assert_true(found, "Expected the client warning")
+
+
 func _input_profile() -> GFConfigPipelineProfile:
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()

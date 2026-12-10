@@ -913,6 +913,11 @@
     "zh_CN": "manifest artifact_owner 不匹配。",
     "source": "manifest artifact_owner 不匹配。"
   },
+  "config_pipeline.manifest_fields_exceed_digest_budget": {
+    "en": "The complete manifest fields could not be encoded within the digest budget.",
+    "zh_CN": "无法在摘要预算内完整编码清单字段。",
+    "source": "无法在摘要预算内完整编码清单字段。"
+  },
   "config_pipeline.manifest_digest_failed_verification": {
     "en": "manifest_digest failed verification.",
     "zh_CN": "manifest_digest 校验失败。",

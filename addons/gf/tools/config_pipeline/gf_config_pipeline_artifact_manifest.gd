@@ -334,7 +334,6 @@ func make_manifest(
 		options,
 		budget_state
 	)
-	var profile_summary: Dictionary = { "profile": profile.describe(), "resource_entries": profile_entries, }
 	var tracked_options: Dictionary = _make_tracked_options(profile, options)
 	var manifest: Dictionary = {
 		"format": FORMAT,
@@ -342,20 +341,27 @@ func make_manifest(
 		"artifact_owner": _ARTIFACT_OWNER,
 		"profile_path": profile_path,
 		"profile_id": String(profile.profile_id),
-		"profile_digest": _sha256_variant(profile_summary),
-		"input_digest": _sha256_variant(source_entries),
-		"output_digest": _sha256_variant(output_entries),
-		"options_digest": _sha256_variant(tracked_options),
-		"compiler_digest": _sha256_variant(compiler_fingerprint),
+		"profile_digest": _profile_digest(
+			profile,
+			profile_entries,
+			budget_state
+		),
+		"input_digest": _semantic_digest(source_entries, budget_state),
+		"output_digest": _semantic_digest(output_entries, budget_state),
+		"options_digest": _semantic_digest(tracked_options, budget_state),
+		"compiler_digest": _manifest_fields_digest(compiler_fingerprint, budget_state),
 		"compiler_fingerprint": compiler_fingerprint,
 		"profile_entries": profile_entries,
 		"source_entries": source_entries,
 		"output_entries": output_entries,
-		"scan_report": _make_digest_scan_report(budget_state),
 		"metadata": GFVariantData.get_option_dictionary(options, "manifest_metadata").duplicate(true),
 		"run_summary": _make_run_summary(run_result),
 	}
-	manifest["manifest_digest"] = _sha256_variant(_make_digest_projection(manifest))
+	manifest["manifest_digest"] = _manifest_fields_digest(
+		_make_digest_projection(manifest),
+		budget_state
+	)
+	manifest["scan_report"] = _make_digest_scan_report(budget_state)
 	return manifest
 
 
@@ -409,12 +415,13 @@ func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 				"author_input_unavailable",
 				GFDiagnosticMessage.create("config_pipeline.could_not_read_the_full_authoring_source", "作者来源无法完整读取。")
 			)
-	var profile_digest: String = _sha256_input_value(
-		{ "profile": profile.describe(), "resources": resources },
+	var profile_digest: String = _profile_digest(
+		profile,
+		resources,
 		budget
 	)
-	var source_digest: String = _sha256_input_value(sources, budget)
-	var input_digest: String = _sha256_input_value(
+	var source_digest: String = _semantic_digest(sources, budget)
+	var input_digest: String = _semantic_digest(
 		[profile_digest, source_digest,],
 		budget
 	)
@@ -575,7 +582,7 @@ func load_manifest(manifest_path: String) -> Dictionary:
 	if has_compiler_fingerprint:
 		var compiler_fingerprint: Dictionary = _normalize_compiler_fingerprint(GFVariantData.get_option_dictionary(manifest, "compiler_fingerprint"))
 		var stored_compiler_digest: String = GFVariantData.get_option_string(manifest, "compiler_digest")
-		if stored_compiler_digest.is_empty() or stored_compiler_digest != _sha256_variant(compiler_fingerprint):
+		if stored_compiler_digest.is_empty() or stored_compiler_digest != _manifest_fields_digest(compiler_fingerprint):
 			return _make_load_result(
 				false,
 				manifest_path,
@@ -584,7 +591,7 @@ func load_manifest(manifest_path: String) -> Dictionary:
 				GFDiagnosticMessage.create("config_pipeline.the_manifest_compiler_digest_failed_verification", "manifest compiler_digest 校验失败。")
 			)
 	var stored_digest: String = GFVariantData.get_option_string(manifest, "manifest_digest")
-	var expected_digest: String = _sha256_variant(_make_digest_projection(manifest))
+	var expected_digest: String = _manifest_fields_digest(_make_digest_projection(manifest))
 	if stored_digest.is_empty() or stored_digest != expected_digest:
 		return _make_load_result(
 			false,
@@ -710,12 +717,44 @@ func save_manifest(
 		"sort_keys",
 		true
 	)
-	var text: String = GFReportValueCodec.stringify_json_compatible(
-		manifest,
-		indent,
-		sort_keys,
-		_make_report_codec_options()
+	var wire: Dictionary = manifest.duplicate(false)
+	var report_options: Dictionary = _make_report_codec_options()
+	wire["metadata"] = GFReportValueCodec.to_json_compatible(
+		manifest.get("metadata", {}),
+		report_options
 	)
+	var summary: Dictionary = GFVariantData.get_option_dictionary(manifest, "run_summary").duplicate(false)
+	if summary.has("error_diagnostic"):
+		summary["error_diagnostic"] = GFReportValueCodec.to_json_compatible(
+			summary["error_diagnostic"],
+			report_options
+		)
+	wire["run_summary"] = summary
+	var text: String = JSON.stringify(
+		wire,
+		indent,
+		sort_keys
+	)
+	var byte_count: int = text.to_utf8_buffer().size()
+	if byte_count > _DEFAULT_MAX_MANIFEST_BYTES:
+		var size_error: Dictionary = GFDiagnosticMessage.create(
+			"config_pipeline.the_manifest_exceeds_the_read_limit",
+			"manifest 超过最大读取预算：%d > %d。",
+			[byte_count, _DEFAULT_MAX_MANIFEST_BYTES]
+		)
+		return _make_save_result(
+			false,
+			manifest_path,
+			ERR_OUT_OF_MEMORY,
+			size_error,
+			_make_failure_artifact_report(
+				manifest_path,
+				ERR_OUT_OF_MEMORY,
+				size_error,
+				options,
+				GFVariantData.get_option_string(manifest, "profile_path")
+			)
+		)
 	var artifact_options: Dictionary = options.duplicate(true)
 	artifact_options["label"] = "GFConfigPipelineArtifactManifest"
 	artifact_options["generator_id"] = "gf.tool.config_pipeline"
@@ -1002,8 +1041,11 @@ func _make_empty_manifest(
 		"profile_digest": "",
 		"input_digest": "",
 		"output_digest": "",
-		"options_digest": _sha256_variant(_make_semantic_options(options)),
-		"compiler_digest": _sha256_variant(compiler_fingerprint),
+		"options_digest": _semantic_digest(
+			_make_semantic_options(options),
+			budget_state
+		),
+		"compiler_digest": _manifest_fields_digest(compiler_fingerprint, budget_state),
 		"compiler_fingerprint": compiler_fingerprint,
 		"profile_entries": [],
 		"source_entries": [],
@@ -1018,7 +1060,10 @@ func _make_empty_manifest(
 		"metadata": GFVariantData.get_option_dictionary(options, "manifest_metadata").duplicate(true),
 		"run_summary": _make_run_summary(run_result),
 	}
-	manifest["manifest_digest"] = _sha256_variant(_make_digest_projection(manifest))
+	manifest["manifest_digest"] = _manifest_fields_digest(
+		_make_digest_projection(manifest),
+		budget_state
+	)
 	return manifest
 
 
@@ -2387,24 +2432,34 @@ func _normalize_compiler_fingerprint(fingerprint: Dictionary) -> Dictionary:
 	}
 
 
-## 为输入凭据完整编码声明；超限或不支持的值锁存失败，禁止用截断的报告投影批准提交。
+## 作者输入凭据和增量复用使用同一份完整的 Profile 声明与资源依赖。
 ## [br]
 ## @api private
-func _sha256_input_value(value: Variant, budget: Dictionary) -> String:
+func _profile_digest(
+	profile: GFConfigPipelineProfile,
+	resources: Array[Dictionary],
+	budget: Dictionary
+) -> String:
+	return _semantic_digest(
+		{ "profile": profile.describe(), "resources": resources },
+		budget
+	)
+
+
+## 完整编码声明、有效选项或文件记录，不能形成摘要时锁存失败。
+## [br]
+## @api private
+func _semantic_digest(value: Variant, budget: Dictionary) -> String:
 	if not GFVariantData.get_option_bool(
 		budget,
 		"success",
 		true
 	):
 		return ""
-	var options: Dictionary = {
-		"allow_floats": true,
-		"max_depth": 64,
-		"max_items": _DEFAULT_MAX_FRESHNESS_ENTRIES * 16,
-		"max_string_length": _DEFAULT_MAX_MANIFEST_BYTES,
-		"max_output_bytes": _DEFAULT_MAX_MANIFEST_BYTES,
-	}
-	var encoded: Dictionary = GFDeterministicVariantSerializer.hash_result(value, options)
+	var encoded: Dictionary = GFDeterministicVariantSerializer.hash_result(
+		value,
+		_digest_limits()
+	)
 	var digest: String = GFVariantData.get_option_string(encoded, "hash")
 	if digest.is_empty():
 		_set_digest_budget_failure(
@@ -2415,17 +2470,49 @@ func _sha256_input_value(value: Variant, budget: Dictionary) -> String:
 	return digest
 
 
-## 用当前报告编码配置生成紧凑、排序键的 JSON 兼容文本，再对 UTF-8 字节计算 SHA-256；摘要对象是编码投影而非原始 Variant。
+## 对 v2 清单固定结构的 JSON 字段使用排序键的紧凑表示，原样覆盖所有条目。
 ## [br]
 ## @api private
-func _sha256_variant(value: Variant) -> String:
-	var text: String = GFReportValueCodec.stringify_json_compatible(
-		value,
-		"",
-		true,
-		_make_report_codec_options()
+func _manifest_fields_digest(fields: Dictionary, budget: Dictionary = {}) -> String:
+	if not GFVariantData.get_option_bool(
+		budget,
+		"success",
+		true
+	):
+		return ""
+	var measured: Dictionary = GFDeterministicVariantSerializer.measure_canonical(
+		fields,
+		_digest_limits()
 	)
-	return _sha256_bytes(text.to_utf8_buffer())
+	if GFVariantData.get_option_bool(measured, "ok"):
+		var bytes: PackedByteArray = JSON.stringify(
+			fields,
+			"",
+			true
+		).to_utf8_buffer()
+		if bytes.size() <= _DEFAULT_MAX_MANIFEST_BYTES:
+			var digest: String = _sha256_bytes(bytes)
+			if not digest.is_empty():
+				return digest
+	_set_digest_budget_failure(
+		budget,
+		"manifest_digest_unavailable",
+		GFDiagnosticMessage.create("config_pipeline.manifest_fields_exceed_digest_budget", "无法在摘要预算内完整编码清单字段。")
+	)
+	return ""
+
+
+## 完整语义摘要及清单字段共同使用的有限编码预算。
+## [br]
+## @api private
+func _digest_limits() -> Dictionary:
+	return {
+		"allow_floats": true,
+		"max_depth": 64,
+		"max_items": _DEFAULT_MAX_FRESHNESS_ENTRIES * 16,
+		"max_string_length": _DEFAULT_MAX_MANIFEST_BYTES,
+		"max_output_bytes": _DEFAULT_MAX_MANIFEST_BYTES,
+	}
 
 
 ## 计算 PackedByteArray 的 SHA-256 小写十六进制值；HashingContext 失败时返回空串。

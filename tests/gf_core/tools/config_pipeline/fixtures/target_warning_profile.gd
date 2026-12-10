@@ -32,8 +32,22 @@ class NameBudget extends GFConfigPipelineTargetStage:
 			and consumer.target_id == &"server"
 			and reject_server
 		)
-		for row: Dictionary in database.get_table_resource(&"items").records:
+		var rows: Array[Dictionary] = database.get_table_resource(&"items").records
+		var source_map: Dictionary = compilation_ir.get_table(&"items").get_source_map()
+		for index: int in rows.size():
+			var row: Dictionary = rows[index]
 			if GFVariantData.get_option_string(row, "name").length() > 6:
+				var location: Dictionary = { "source": compilation_ir.get_table(&"items").get_source_path() }
+				var row_locations: Array = GFVariantData.get_option_array(source_map, "row_locations")
+				if index < row_locations.size():
+					var fields: Dictionary = GFVariantData.get_option_dictionary(
+						GFVariantData.as_dictionary(row_locations[index]),
+						"fields"
+					)
+					location.merge(
+						GFVariantData.get_option_dictionary(fields, "name"),
+						true
+					)
 				reporter.add_issue(
 					report,
 					"error" if blocked else "warning",
@@ -41,7 +55,12 @@ class NameBudget extends GFConfigPipelineTargetStage:
 					&"items",
 					row.id,
 					&"name",
-					"Name exceeds six characters"
+					GFDiagnosticMessage.create(
+						"test.name_budget",
+						"Name exceeds %d characters",
+						[6]
+					),
+					location
 				)
 		reporter.finalize_report(report)
 		if not GFVariantData.get_option_bool(report, "ok"):
