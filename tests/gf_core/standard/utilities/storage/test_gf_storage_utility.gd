@@ -1,6 +1,7 @@
 ## 测试 GFStorageUtility 的读写、加密与失败回滚行为。
 extends GutTest
 
+const CountingReadCodec = preload("fixtures/counted_storage_read_codec.gd")
 const _OWNED_TEST_TREE_SUPPORT = preload("res://tests/gf_core/support/gf_owned_test_tree_support.gd")
 const _GF_STORAGE_FAMILY_STORE_SCRIPT = preload("res://addons/gf/standard/utilities/storage/gf_storage_family_store.gd")
 var _storage: GFStorageUtility
@@ -3176,6 +3177,111 @@ func test_transaction_commit_deduplicates_file_names() -> void:
 		"去重后的事务提交应产生正式文件。"
 	)
 	_assert_transaction_records_absent(file_name)
+
+
+func test_sync_load_takes_one_isolated_snapshot_of_nested_binary_payload() -> void:
+	var counting_codec: CountingReadCodec = CountingReadCodec.new()
+	_storage.codec = counting_codec
+	_storage.file_format = GFStorageCodec.Format.BINARY
+	_storage.use_compression = false
+	var rows: Array[Dictionary] = []
+	for index: int in range(100):
+		rows.append(
+			{
+				"id": index,
+				"nested": [
+					index,
+					{ "value": index + 1 },
+				],
+			}
+		)
+	assert_eq(
+		_storage.save_data(
+			"nested.bin",
+			{ "rows": rows }
+		),
+		OK
+	)
+	watch_signals(_storage)
+	var loaded: GFStorageReadResult = _storage.load_data("nested.bin")
+	assert_not_null(counting_codec.last_decoded)
+	if counting_codec.last_decoded == null:
+		return
+	assert_true(loaded.ok)
+	assert_eq(counting_codec.last_decoded.snapshot_count, 1)
+	assert_signal_not_emitted(_storage, "data_integrity_failed")
+	assert_eq(
+		GFVariantData.get_option_array(loaded.payload, "rows"),
+		rows
+	)
+	var cached: GFStorageReadResult = _storage.last_load_result
+	loaded.payload.rows[0].nested[1].value = -5
+	assert_eq(
+		GFVariantData.to_int(cached.payload.rows[0].nested[1].value),
+		1
+	)
+	cached.payload.rows[1].nested[1].value = -7
+	assert_eq(
+		GFVariantData.to_int(loaded.payload.rows[1].nested[1].value),
+		2
+	)
+
+
+func test_sync_integrity_listener_sees_isolated_result_across_nested_load() -> void:
+	_storage.encrypt_key = 0
+	_storage.use_integrity_checksum = true
+	_storage.strict_integrity = true
+	var file_name: String = "integrity_outer.json"
+	assert_eq(
+		_storage.save_data(
+			"integrity_inner.json",
+			{ "value": 42 }
+		),
+		OK
+	)
+	assert_eq(
+		_storage.save_data(
+			file_name,
+			{ "value": 1 }
+		),
+		OK
+	)
+	var path: String = _storage._get_full_path(file_name)
+	var document: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	document[GFStorageCodec.PAYLOAD_KEY]["value"] = 2
+	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	var _stored: bool = file.store_string(JSON.stringify(document))
+	file.close()
+	var observed: Array[GFStorageReadResult] = []
+	var listener: Callable = func(slot: String, reason: String) -> void:
+		assert_eq(slot, file_name)
+		var during: GFStorageReadResult = _storage.last_load_result
+		observed.append(during)
+		assert_false(during.ok)
+		assert_eq(during.error, reason)
+		during.metadata["listener"] = true
+		during.io_diagnostic["listener"] = true
+		var nested: GFStorageReadResult = _storage.load_data("integrity_inner.json")
+		assert_true(nested.ok)
+		assert_true(_storage.last_load_result.ok)
+		assert_eq(
+			GFVariantData.get_option_int(nested.payload, "value"),
+			42
+		)
+	var _connected: int = _storage.data_integrity_failed.connect(listener, CONNECT_ONE_SHOT)
+	var outer: GFStorageReadResult = _storage.load_data(file_name)
+	assert_eq(
+		observed.size(),
+		1
+	)
+	assert_false(outer.ok)
+	assert_false(_storage.last_load_result.ok)
+	assert_eq(_storage.last_load_result.error, outer.error)
+	assert_false(outer.metadata.has("listener"))
+	assert_false(_storage.last_load_result.metadata.has("listener"))
+	assert_true(outer.io_diagnostic.is_empty())
+	assert_true(_storage.last_load_result.io_diagnostic.is_empty())
+	assert_push_warning("[GFStorageUtility][storage_utility.data_integrity_failed] Cannot read data: %s, reason: Integrity checksum mismatch." % path)
 
 
 func test_integrity_checksum_rejects_tampered_data() -> void:

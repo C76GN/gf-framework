@@ -1662,9 +1662,7 @@ func save_data_group(files: Dictionary) -> Error:
 func load_data(file_name: String) -> GFStorageReadResult:
 	_IO_TRACE.begin(GFStorageFamilyStore.make_storage_root_path_for_framework(save_dir_name))
 	var result: GFStorageReadResult = _load_data(file_name)
-	result.io_diagnostic = _IO_TRACE.current(result.error_code)
 	_IO_TRACE.end()
-	last_load_result = result.duplicate_result()
 	return result
 
 
@@ -2489,55 +2487,96 @@ func _load_data(file_name: String) -> GFStorageReadResult:
 	var preserve_json_projection: bool = _json_projection_requested
 	_json_projection_requested = false
 	if not _io_admission_open:
-		last_load_result = _make_load_failure(
+		var failure: GFStorageReadResult = _make_load_failure(
 			"Storage I/O admission is closed.",
 			ERR_UNAVAILABLE,
 			GFStorageReadResult.FailureKind.UNAVAILABLE
 		)
-		_bind_read_result_origin(last_load_result, file_name)
-		return last_load_result.duplicate_result()
+		_bind_read_result_origin(failure, file_name)
+		return _finish_sync_read(failure)
 	if not _validate_public_file_name(file_name, "load_data"):
-		last_load_result = _make_load_failure(
+		var failure: GFStorageReadResult = _make_load_failure(
 			"Storage file name is invalid.",
 			ERR_INVALID_PARAMETER,
 			GFStorageReadResult.FailureKind.INVALID_REQUEST
 		)
-		return last_load_result.duplicate_result()
+		return _finish_sync_read(failure)
 
 	ignore_pause = true
 	var readiness_error: Error = _ensure_storage_ready()
 	if readiness_error != OK:
-		last_load_result = _make_readiness_load_failure_for_target(file_name, readiness_error)
-		return last_load_result.duplicate_result()
+		var failure: GFStorageReadResult = _make_readiness_load_failure_for_target(file_name, readiness_error)
+		return _finish_sync_read(failure)
 	if not _wait_for_async_tasks_for_file(file_name):
-		last_load_result = _make_load_failure(
+		var failure: GFStorageReadResult = _make_load_failure(
 			"Storage file is still settling an async result.",
 			ERR_BUSY,
 			GFStorageReadResult.FailureKind.UNAVAILABLE
 		)
-		return last_load_result.duplicate_result()
+		return _finish_sync_read(failure)
 	if not _is_sync_io_admission_current():
-		last_load_result = _make_load_failure(
+		var failure: GFStorageReadResult = _make_load_failure(
 			"Storage I/O admission closed while waiting for async work.",
 			ERR_UNAVAILABLE,
 			GFStorageReadResult.FailureKind.UNAVAILABLE
 		)
-		return last_load_result.duplicate_result()
+		return _finish_sync_read(failure)
 	readiness_error = _ensure_storage_ready()
 	if readiness_error != OK:
-		last_load_result = _make_readiness_load_failure_for_target(file_name, readiness_error)
-		return last_load_result.duplicate_result()
+		var failure: GFStorageReadResult = _make_readiness_load_failure_for_target(file_name, readiness_error)
+		return _finish_sync_read(failure)
 	var prepare_error: Error = _prepare_family_for_read_after_readiness(file_name)
 	if prepare_error != OK:
 		var failure_kind: GFStorageReadResult.FailureKind = _classify_load_failure(prepare_error)
-		last_load_result = _make_load_failure(
+		var failure: GFStorageReadResult = _make_load_failure(
 			"File not found" if prepare_error == ERR_FILE_NOT_FOUND else "Storage family unavailable",
 			prepare_error,
 			failure_kind
 		)
-		_bind_read_result_origin(last_load_result, file_name)
-		return last_load_result.duplicate_result()
+		_bind_read_result_origin(failure, file_name)
+		return _finish_sync_read(failure)
 	return _read_json(file_name, preserve_json_projection)
+
+
+## 附上本次 I/O 诊断并发布隔离快照。仅已解码的结果沿用原有的完整性通知与日志。
+## [br]
+## @api private
+func _finish_sync_read(
+	result: GFStorageReadResult,
+	file_name: String = "",
+	decoded_path: String = ""
+) -> GFStorageReadResult:
+	result.io_diagnostic = _IO_TRACE.current(result.error_code)
+	if not decoded_path.is_empty():
+		var report_error: bool = not result.ok and result.failure_kind != GFStorageReadResult.FailureKind.LIMIT_EXCEEDED
+		var notify: bool = _should_emit_load_integrity_failed(result) if not result.ok else result.integrity_status == GFStorageReadResult.IntegrityStatus.INVALID
+		# 信号和日志回调可修改当前快照或重入读取；最终快照仍从本次结果生成。
+		if (
+			report_error
+			or (
+				notify
+				and data_integrity_failed.has_connections()
+			)
+		):
+			last_load_result = result.duplicate_result()
+		if notify:
+			data_integrity_failed.emit(
+				file_name,
+				result.error if not result.ok else "Integrity checksum mismatch"
+			)
+		if report_error:
+			if not result.is_integrity_accepted():
+				push_warning(
+					"[GFStorageUtility][storage_utility.data_integrity_failed] Cannot read data: %s, reason: %s."
+					% [decoded_path, result.error]
+				)
+			else:
+				push_error(
+					"[GFStorageUtility][storage_utility.data_read_failed] Cannot read data: %s, reason: %s."
+					% [decoded_path, result.error]
+				)
+	last_load_result = result.duplicate_result()
+	return result
 
 
 ## 在执行线程为一次操作建立独立诊断范围，返回前把失败详情附到该操作的结果。
@@ -10697,13 +10736,13 @@ func _ensure_parent_directory(path: String) -> Error:
 func _read_json(file_name: String, preserve_json_projection: bool = false) -> GFStorageReadResult:
 	var path: String = _get_full_path(file_name)
 	if not FileAccess.file_exists(path):
-		last_load_result = _make_load_failure(
+		var failure: GFStorageReadResult = _make_load_failure(
 			"File not found",
 			ERR_FILE_NOT_FOUND,
 			GFStorageReadResult.FailureKind.NOT_FOUND
 		)
-		_bind_read_result_origin(last_load_result, file_name)
-		return last_load_result.duplicate_result()
+		_bind_read_result_origin(failure, file_name)
+		return _finish_sync_read(failure)
 
 	var file: FileAccess = _IO_TRACE.open(path, FileAccess.READ)
 	if file == null:
@@ -10712,34 +10751,34 @@ func _read_json(file_name: String, preserve_json_projection: bool = false) -> GF
 			"[GFStorageUtility][storage_utility.file_open_read_failed] Cannot read file: %s, error code: %s."
 			% [path, open_error]
 		)
-		last_load_result = _make_load_failure(
+		var failure: GFStorageReadResult = _make_load_failure(
 			"File open failed: %s" % error_string(open_error),
 			open_error,
 			GFStorageReadResult.FailureKind.IO_FAILED
 		)
-		_bind_read_result_origin(last_load_result, file_name)
-		return last_load_result.duplicate_result()
+		_bind_read_result_origin(failure, file_name)
+		return _finish_sync_read(failure)
 
 	var expected_length: int = file.get_length()
 	if expected_length > max_read_bytes:
 		file.close()
-		last_load_result = _make_load_failure(
+		var failure: GFStorageReadResult = _make_load_failure(
 			"File exceeds max_read_bytes",
 			ERR_OUT_OF_MEMORY,
 			GFStorageReadResult.FailureKind.LIMIT_EXCEEDED
 		)
-		_bind_read_result_origin(last_load_result, file_name)
-		return last_load_result.duplicate_result()
+		_bind_read_result_origin(failure, file_name)
+		return _finish_sync_read(failure)
 	if expected_length <= 0:
 		file.close()
-		last_load_result = _make_load_failure(
+		var failure: GFStorageReadResult = _make_load_failure(
 			"File is empty",
 			ERR_FILE_CORRUPT,
 			GFStorageReadResult.FailureKind.CORRUPT
 		)
-		last_load_result.payload_corrupt_for_framework = true
-		_bind_read_result_origin(last_load_result, file_name)
-		return last_load_result.duplicate_result()
+		failure.payload_corrupt_for_framework = true
+		_bind_read_result_origin(failure, file_name)
+		return _finish_sync_read(failure)
 	var bytes: PackedByteArray = file.get_buffer(expected_length)
 	var read_error: Error = file.get_error()
 	file.close()
@@ -10755,23 +10794,23 @@ func _read_json(file_name: String, preserve_json_projection: bool = false) -> GF
 			"[GFStorageUtility][storage_utility.file_read_incomplete] Cannot read the complete file: %s, error code: %s."
 			% [path, reported_read_error]
 		)
-		last_load_result = _make_load_failure(
+		var failure: GFStorageReadResult = _make_load_failure(
 			"File read failed: %s" % error_string(reported_read_error),
 			reported_read_error,
 			GFStorageReadResult.FailureKind.IO_FAILED
 		)
-		_bind_read_result_origin(last_load_result, file_name)
-		return last_load_result.duplicate_result()
+		_bind_read_result_origin(failure, file_name)
+		return _finish_sync_read(failure)
 
 	var revision: GFStorageRevisionResult = GFStorageRevisionStore.read_for_framework(_make_revision_context(file_name))
 	if (revision.get_status() not in [GFStorageRevisionResult.Status.AVAILABLE, GFStorageRevisionResult.Status.UNSUPPORTED]):
-		last_load_result = _make_load_failure(
+		var failure: GFStorageReadResult = _make_load_failure(
 			"Committed revision could not be read",
 			revision.get_error_code(),
 			_classify_load_failure(revision.get_error_code())
 		)
-		_bind_read_result_origin(last_load_result, file_name)
-		return last_load_result.duplicate_result()
+		_bind_read_result_origin(failure, file_name)
+		return _finish_sync_read(failure)
 	var active_codec: GFStorageCodec = _get_codec()
 	var codec_options: Dictionary = _get_codec_options()
 	var result: GFStorageReadResult = (active_codec.decode_with_json_projection_for_framework(bytes, codec_options) if preserve_json_projection else active_codec.decode(bytes, codec_options))
@@ -10787,27 +10826,11 @@ func _read_json(file_name: String, preserve_json_projection: bool = false) -> GF
 	)
 	result.capture_revision_for_framework(revision)
 	_bind_read_result_origin(result, file_name)
-	last_load_result = result.duplicate_result()
-	if not result.ok:
-		if result.failure_kind == GFStorageReadResult.FailureKind.LIMIT_EXCEEDED:
-			return result
-		if _should_emit_load_integrity_failed(result):
-			data_integrity_failed.emit(file_name, result.error)
-		if not result.is_integrity_accepted():
-			push_warning(
-				"[GFStorageUtility][storage_utility.data_integrity_failed] Cannot read data: %s, reason: %s."
-				% [path, result.error]
-			)
-		else:
-			push_error(
-				"[GFStorageUtility][storage_utility.data_read_failed] Cannot read data: %s, reason: %s."
-				% [path, result.error]
-			)
-		return result
-
-	if result.integrity_status == GFStorageReadResult.IntegrityStatus.INVALID:
-		data_integrity_failed.emit(file_name, "Integrity checksum mismatch")
-	return result
+	return _finish_sync_read(
+		result,
+		file_name,
+		path
+	)
 
 
 ## 返回当前 codec；codec 字段为空时创建默认实例。
