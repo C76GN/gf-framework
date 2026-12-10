@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigPipelineProfile" path="addons/gf/tools/config_pipeline/gf_config_pipeline_profile.gd" module="tools" extends="Resource" classDigest="c1ab930b2474a8c78046153a8563165a2d6751731c79a704903c937a6eff6e14">
+<class name="GFConfigPipelineProfile" path="addons/gf/tools/config_pipeline/gf_config_pipeline_profile.gd" module="tools" extends="Resource" classDigest="8c0d768b8ff3056463ec42e6f4b62c98cc6bd223d0fd932afeb462e0c58bfb86">
 	<description>GFConfigPipelineProfile: 配置导表工具的批量构建声明。
 描述一组表来源、数据库标识、输出路径和构建选项，供编辑器工具、CI 或项目脚本复用。
 该资源属于可选 tool package，只表达制作期或 CI 期通用导表任务，不规定项目目录结构、业务字段语义或发布流程。</description>
@@ -217,7 +217,7 @@
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">overrides: 本次访问器生成的覆盖选项。</tag>
-				<tag name="return">覆盖后的访问器 class_name。</tag>
+				<tag name="return">调用覆盖优先，其次是目标声明。具名 GDScript 目标未声明时为空；未分目标时使用 Profile 默认值。</tag>
 				<tag name="schema">overrides: Dictionary，可包含 access_class_name。</tag>
 				<tag name="since">5.2.0</tag>
 			</tags>

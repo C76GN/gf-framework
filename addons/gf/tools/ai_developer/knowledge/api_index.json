@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "61ad9d48b896ad0e49d9c2ef06b593d84c6b9153e897e5fdc2c79ddc2228b6e7",
+  "source_digest": "d8411115b466e3b485f0a84c987a1442c72b64f07973f7ec07392df7a8d3a490",
   "class_count": 956,
   "autoload_count": 1,
   "package_count": 64,
@@ -19420,6 +19420,13 @@
         },
         {
           "kind": "func",
+          "name": "get_stage_descriptor",
+          "signature": "func get_stage_descriptor() -> Dictionary",
+          "summary": "声明用于增量导出的具体生成器、源码和实例配置。项目实现须覆盖此方法才能复用访问器。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "get_artifact_marker",
           "signature": "func get_artifact_marker(_output_path: String) -> String",
           "summary": "返回适合输出语言的单行生成文件标记。项目可按输出扩展名选择注释语法。",
@@ -20149,6 +20156,13 @@
           "name": "access_output_path",
           "signature": "var access_output_path: String = \"\"",
           "summary": "该目标的可选访问器输出 URI；空值表示不生成访问器。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "access_class_name",
+          "signature": "var access_class_name: String = \"\"",
+          "summary": "生成访问器的代码类型名。具名目标写入 GDScript 时必须明确指定。",
           "visibility": "public"
         },
         {

@@ -118,6 +118,10 @@ def main() -> int:
 			if phase["ok"]:
 				(project / "project.godot").write_text(project_text % '"res://addons/config_smoke/plugin.cfg"', encoding="utf-8")
 				phases.append(run_phase("editor", [*common, "--log-file", str(logs / "editor.godot.log")], project, environment, logs))
+				if phases[-1]["ok"]:
+					for label, filename in (("parse_client", "access.gd"), ("parse_server", "server_access.gd")):
+						command = [str(executable), "--headless", "--path", str(project), "--log-file", str(logs / f"{label}.godot.log"), "--check-only", "-s", f"res://generated/workbench-discovery/{filename}"]
+						phases.append(run_phase(label, command, project, environment, logs))
 				report["source_unchanged"] = inventory(ROOT / "addons/gf") == framework and inventory(ROOT / FIXTURES) == fixtures
 				report["ok"] = report["source_unchanged"] and all(phase["ok"] for phase in phases)
 	except Exception as error:

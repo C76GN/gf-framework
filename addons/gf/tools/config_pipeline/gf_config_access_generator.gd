@@ -138,6 +138,57 @@ const _VALUE_TYPE_ARRAY: String = "array"
 
 # --- 公共方法 ---
 
+## 检查显式 GDScript 全局类型名可原样用于生成的 class_name 声明。
+## [br]
+## @api framework_internal
+## [br]
+## @param value: 项目指定的代码类型名。
+## [br]
+## @return 名称符合生成器标识符规则且未占用引擎内置类型名时为 true。
+static func is_valid_global_class_name(value: String) -> bool:
+	if (
+		not _is_valid_identifier(value)
+		or _is_gdscript_reserved_word(value)
+		or ClassDB.class_exists(value)
+		or Engine.has_singleton(value)
+	):
+		return false
+	for type_id: int in range(TYPE_MAX):
+		if type_string(type_id) == value:
+			return false
+	return value not in [
+		"Variant",
+		"when",
+		"namespace",
+		"trait",
+		"PI",
+		"TAU",
+		"INF",
+		"NAN",
+	]
+
+
+## 声明用于增量导出的具体生成器、源码和实例配置。项目实现须覆盖此方法才能复用访问器。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @return 完整描述允许比较两次生成；返回空字典会重新生成。
+## [br]
+## @schema return: Dictionary。implementation_path:String 为独立源码或内部类的外层源码 URI；implementation_variant:String 区分同文件实现；implementation_version:int 为正整数；configuration_key:String 稳定表示影响输出的全部实例设置，无配置时为空；implementation_dependencies:Array[String] 或 PackedStringArray 列出额外输入文件。
+func get_stage_descriptor() -> Dictionary:
+	if get_script() != GFConfigAccessGenerator:
+		return {}
+	return {
+		"implementation_path": "res://addons/gf/tools/config_pipeline/gf_config_access_generator.gd",
+		"implementation_variant": "gdscript",
+		"implementation_version": 2,
+		"configuration_key": "",
+		"implementation_dependencies": [],
+	}
+
+
 ## 返回适合输出语言的单行生成文件标记。项目可按输出扩展名选择注释语法。
 ## [br]
 ## @api public
@@ -1837,7 +1888,7 @@ func _is_identifier_part(character: String) -> bool:
 ## [br]
 ## @api private
 ## [br]
-func _is_valid_identifier(value: String) -> bool:
+static func _is_valid_identifier(value: String) -> bool:
 	if value.is_empty():
 		return false
 
@@ -1863,7 +1914,7 @@ func _is_valid_identifier(value: String) -> bool:
 ## [br]
 ## @api private
 ## [br]
-func _is_gdscript_reserved_word(value: String) -> bool:
+static func _is_gdscript_reserved_word(value: String) -> bool:
 	match value.to_lower():
 		"and", \
 		"as", \

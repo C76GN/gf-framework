@@ -54,6 +54,25 @@ godot --headless --path . -s res://addons/gf/tools/config_pipeline/gf_config_pip
 - 在工厂内用 `configure_stages()` 安装读取器、布局解析器、校验阶段、目标阶段或访问器生成器。新格式在目标阶段重写 `write_custom_format()`，接收已经裁剪的数据库和通过路径检查的输出 URI。写入器需遵守 dry-run、覆盖和大小限制，返回写入结果；项目代码生成器可继承 `GFConfigAccessGenerator`，用 `get_artifact_marker()` 为输出语言提供合法注释。扩展使用的额外输入和实现依赖应纳入阶段描述，无法追踪的外部输入应禁用增量跳过。
 - 仓库的配置流水线测试含一个项目示例。它通过保存的 Profile 加载自定义读取器、退役道具规则和文本写入器，客户端直接读文本和生成的 JavaScript 表名，服务端直接加载资源。两端均无需配置工作台或发布目录。
 
+### 访问器的类名和增量导出
+
+具名目标生成 `.gd` 访问器时，在目标资源的 Inspector 中填写 `access_class_name`，例如 client 填 `GameClientItems`，server 填 `GameServerItems`。两个目标可同时导入同一 Godot 工程。该名称独立于目标 ID 和文件名；批次内重复会在写入前报错。单次调用可覆盖类名。没有具名目标的 Profile 继续使用自己的访问器类名。
+
+自定义代码生成器要参加 `changed_only`，可覆盖 `get_stage_descriptor()`。例如同一个脚本中的客户端生成器可返回以下描述：
+
+```gdscript
+func get_stage_descriptor() -> Dictionary:
+    return {
+        "implementation_path": "res://tools/item_generators.gd",
+        "implementation_variant": "client_items",
+        "implementation_version": 1,
+        "configuration_key": JSON.stringify([namespace_name, emit_types]),
+        "implementation_dependencies": ["res://tools/templates/items.txt"],
+    }
+```
+
+`implementation_path` 指向可读取的实现源码。内部类填写外层脚本路径，并用不同的 `implementation_variant` 区分实现。无状态生成器可以将 `configuration_key` 设为空字符串；有状态生成器应按稳定顺序编码全部影响输出的设置。框架计算源码和依赖文件摘要。返回空描述、缺少具体身份或无法定位已声明文件时，仍然导出，但每次重新生成该目标。没有访问器的目标不需要生成器身份。
+
 ## 工作台的后台导出
 
 CLI 和工作台子进程在启动游戏 Autoload 之前移除本进程内的自动加载设置，项目文件保持原样。工作进程使用 Profile 声明的读取器、规则、写入器及生成器。自定义 writer 要写入传入的暂存路径；需要把最终路径编码进产物时，从 options 的 `logical_output_path` 读取。代码生成器的 `get_artifact_marker(output_path)` 和正文生成选项 `output_path` 都使用规范化后的最终交付路径。重新导出时，工作台用这个路径核对已有访问器的来源标记。

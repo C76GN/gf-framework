@@ -5094,6 +5094,7 @@ func test_pipeline_profile_admits_export_options_only_when_exporting() -> void:
 			}
 			target.output_path = output_path
 			target.access_output_path = _track_path(output_path.get_basename() + ".gd")
+			target.access_class_name = "BudgetClientAccess"
 			var cycle: Dictionary = {}
 			cycle["self"] = cycle
 			var options: Dictionary = {}
@@ -7040,3 +7041,189 @@ func test_background_accessor_marker_and_source_keep_the_final_path_across_jobs(
 				DirAccess.remove_absolute(target.access_output_path),
 				OK
 			)
+
+
+func test_named_accessor_batch_rejects_duplicate_classes_before_writing() -> void:
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	var source: GFConfigPipelineTableSource = _make_work_budget_source("items", "id,name,power\n7,Sword,3\n")
+	source.schema = _make_item_schema()
+	profile.sources = [source]
+	var prefix: String = "user://class-plan-" + GFUuid.generate_v4()
+	for id: String in ["client", "server"]:
+		var target: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
+		target.target_id = StringName(id)
+		target.root_tables = ["items"]
+		target.visible_fields = {
+			"items": ["id", "name"],
+		}
+		target.output_path = _track_path(prefix + id + ".json")
+		target.access_output_path = _track_path(prefix + id + ".gd")
+		target.access_class_name = "CommonAccess"
+		profile.consumer_targets.append(target)
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var receipt: Dictionary = pipeline.export_profile(
+		profile,
+		{ "changed_only": true }
+	)
+	assert_false(GFVariantData.get_option_bool(receipt, "success"))
+	assert_string_contains(
+		GFVariantData.get_option_string(receipt, "error"),
+		"duplicate_access_class_name"
+	)
+	for target: GFConfigPipelineConsumerTarget in profile.consumer_targets:
+		assert_false(FileAccess.file_exists(target.output_path))
+		assert_false(FileAccess.file_exists(target.access_output_path))
+		assert_false(FileAccess.file_exists(target.output_path + ".manifest.json"))
+	for invalid: String in [
+		"",
+		"bad name",
+		"Node",
+		"class",
+	]:
+		profile.consumer_targets[1].access_class_name = invalid
+		assert_false(
+			GFVariantData.get_option_bool(
+				profile.resolve_consumer({ "target": "server" }),
+				"success"
+			),
+			invalid
+		)
+
+
+class UntrackedAccess extends GFConfigAccessGenerator:
+	var setting: String = "red"
+	var template_path: String
+
+	func build_source_with_report(
+		schemas: Array,
+		access_class_name: String = DEFAULT_CLASS_NAME,
+		provider_accessor: String = DEFAULT_PROVIDER_ACCESSOR,
+		options: Dictionary = {}
+	) -> Dictionary:
+		var result: Dictionary = super.build_source_with_report(
+			schemas,
+			access_class_name,
+			provider_accessor,
+			options
+		)
+		result.source += (
+			"# implementation=%s flavor=%s template=%s\n"
+			% [
+				get_stage_descriptor().get("implementation_variant", "unknown"),
+				setting,
+				FileAccess.get_file_as_string(template_path),
+			]
+		)
+		return result
+
+
+	func evidence(variant_id: String) -> Dictionary:
+		return {
+			"implementation_path": "res://tests/gf_core/tools/config_pipeline/test_gf_config_pipeline.gd",
+			"implementation_version": 1,
+			"implementation_variant": variant_id,
+			"configuration_key": setting,
+			"implementation_dependencies": [template_path],
+		}
+
+
+class AccessA extends UntrackedAccess:
+	func get_stage_descriptor() -> Dictionary:
+		return evidence("A")
+
+
+class AccessB extends UntrackedAccess:
+	func get_stage_descriptor() -> Dictionary:
+		return evidence("B")
+
+
+class PartialAccess extends UntrackedAccess:
+	func get_stage_descriptor() -> Dictionary:
+		var descriptor: Dictionary = evidence("partial")
+		var _removed: bool = descriptor.erase("configuration_key")
+		return descriptor
+
+
+func test_changed_only_checks_generator_implementation_input_and_instance_configuration() -> void:
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	var source: GFConfigPipelineTableSource = _make_work_budget_source("items", "id,name,power\n7,Sword,3\n")
+	source.schema = _make_item_schema()
+	profile.sources = [source]
+	var prefix: String = "user://generator-proof-" + GFUuid.generate_v4()
+	var target: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
+	target.target_id = &"client"
+	target.root_tables = ["items"]
+	target.visible_fields = {
+		"items": ["id", "name"],
+	}
+	target.output_path = _track_path(prefix + ".json")
+	target.access_output_path = _track_path(prefix + ".gd")
+	target.access_class_name = "ProofClientAccess"
+	profile.consumer_targets = [target]
+	var template_path: String = _write_text(
+		prefix + ".txt",
+		"one"
+	)
+	var options: Dictionary = {
+		"targets": ["client"],
+		"changed_only": true,
+		"manifest_path": _track_path(prefix + ".manifest.json"),
+	}
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var generator: UntrackedAccess = AccessA.new()
+	for step: String in [
+		"first",
+		"repeat",
+		"implementation",
+		"setting",
+		"dependency",
+		"untracked",
+		"untracked_repeat",
+		"partial",
+		"partial_repeat",
+	]:
+		if step == "implementation":
+			generator = AccessB.new()
+		elif step == "setting":
+			generator.setting = "blue"
+		elif step == "dependency":
+			var _rewritten: String = _write_text(template_path, "two")
+		elif step == "untracked":
+			generator = UntrackedAccess.new()
+		elif step == "partial":
+			generator = PartialAccess.new()
+		generator.template_path = template_path
+		var _configured: GFConfigPipeline = pipeline.configure_stages(
+			null,
+			null,
+			null,
+			null,
+			null,
+			generator
+		)
+		var result: Dictionary = pipeline.export_profile(profile, options)
+		assert_true(
+			GFVariantData.get_option_bool(result, "success"),
+			step + str(result.get("error"))
+		)
+		assert_eq(
+			GFVariantData.get_option_bool(result, "skipped"),
+			step == "repeat",
+			step
+		)
+		var expected_implementation: String = "unknown"
+		if generator is AccessA:
+			expected_implementation = "A"
+		elif generator is AccessB:
+			expected_implementation = "B"
+		elif generator is PartialAccess:
+			expected_implementation = "partial"
+		assert_string_contains(
+			FileAccess.get_file_as_string(target.access_output_path),
+			"# implementation=%s flavor=%s template=%s"
+			% [
+				expected_implementation,
+				generator.setting,
+				FileAccess.get_file_as_string(template_path),
+			]
+		)

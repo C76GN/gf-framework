@@ -1024,6 +1024,11 @@ func _refresh_profile() -> void:
 	for target: GFConfigPipelineConsumerTarget in profile.consumer_targets:
 		if target != null:
 			_consumer_select.add_item(String(target.target_id))
+			if not target.access_class_name.is_empty():
+				_consumer_select.get_popup().set_item_tooltip(
+					_consumer_select.item_count - 1,
+					target.access_class_name + " · " + target.access_output_path
+				)
 			_consumer_select.set_item_metadata(
 				_consumer_select.item_count - 1,
 				String(target.target_id)

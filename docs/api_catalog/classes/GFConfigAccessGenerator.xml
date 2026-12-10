@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigAccessGenerator" path="addons/gf/tools/config_pipeline/gf_config_access_generator.gd" module="tools" extends="RefCounted" classDigest="0aa863d9673ed06ba7339f6a9c162651cc8b3733d083ef30997fab4b05081bd2">
+<class name="GFConfigAccessGenerator" path="addons/gf/tools/config_pipeline/gf_config_access_generator.gd" module="tools" extends="RefCounted" classDigest="3dd4bcb888005288be02ddd2e74bbe1d4fc871970269bb65cd1b55023cd0db21">
 	<description>GFConfigAccessGenerator: 生成静态导表访问器脚本。
 默认生成结果只封装 provider 的 `get_record()` / `get_table()` 调用，
 也可按 schema 字段声明生成可选记录包装类；生成器本身不规定项目表结构语义。
@@ -40,6 +40,16 @@ Dictionary 或自定义 Object 声明仅支持既有非结构化列，不能导�
 	</constants>
 	<properties />
 	<methods>
+		<member kind="method" name="get_stage_descriptor">
+			<signature>func get_stage_descriptor() -&gt; Dictionary:</signature>
+			<description>声明用于增量导出的具体生成器、源码和实例配置。项目实现须覆盖此方法才能复用访问器。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">完整描述允许比较两次生成；返回空字典会重新生成。</tag>
+				<tag name="schema">return: Dictionary。implementation_path:String 为独立源码或内部类的外层源码 URI；implementation_variant:String 区分同文件实现；implementation_version:int 为正整数；configuration_key:String 稳定表示影响输出的全部实例设置，无配置时为空；implementation_dependencies:Array[String] 或 PackedStringArray 列出额外输入文件。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
 		<member kind="method" name="get_artifact_marker">
 			<signature>func get_artifact_marker(_output_path: String) -&gt; String:</signature>
 			<description>返回适合输出语言的单行生成文件标记。项目可按输出扩展名选择注释语法。</description>

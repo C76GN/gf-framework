@@ -60,6 +60,13 @@ extends Resource
 ## @since 12.0.0
 @export var access_output_path: String = ""
 
+## 生成访问器的代码类型名。具名目标写入 GDScript 时必须明确指定。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+@export var access_class_name: String = ""
+
 
 # --- 公共方法 ---
 
@@ -71,7 +78,7 @@ extends Resource
 ## [br]
 ## @return 声明快照或失败原因；输出 URI 由既有输出路径策略在导出前校验。
 ## [br]
-## @schema return: 封闭 Dictionary，success:bool、target:Dictionary、error:String。成功 target 含 target_id:String、root_tables:PackedStringArray（排序）、visible_fields:Dictionary[String,PackedStringArray]（字段排序）、output_path:String、output_format:String、access_output_path:String；失败 target 为空。
+## @schema return: 封闭 Dictionary，success:bool、target:Dictionary、error:String。成功 target 含 target_id:String、root_tables:PackedStringArray（排序）、visible_fields:Dictionary[String,PackedStringArray]（字段排序）、output_path:String、output_format:String、access_output_path:String、access_class_name:String；失败 target 为空。
 func capture() -> Dictionary:
 	if (
 		not _valid_name(String(target_id))
@@ -152,6 +159,7 @@ func capture() -> Dictionary:
 			"output_path": output_path,
 			"output_format": String(output_format),
 			"access_output_path": access_output_path,
+			"access_class_name": access_class_name,
 		},
 		"error": "",
 	}
@@ -175,6 +183,7 @@ func duplicate_target() -> GFConfigPipelineConsumerTarget:
 	result.output_path = output_path
 	result.output_format = output_format
 	result.access_output_path = access_output_path
+	result.access_class_name = access_class_name
 	return result
 
 

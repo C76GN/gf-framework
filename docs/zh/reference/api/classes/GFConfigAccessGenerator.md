@@ -18,6 +18,7 @@
 | 常量 | [`DEFAULT_OUTPUT_PATH`](#member-gfconfigaccessgenerator-constants-default_output_path) | `const DEFAULT_OUTPUT_PATH: String = _GF_PROJECT_ARTIFACT_PATHS_SCRIPT.CONFIG_ACCESS_OUTPUT_PATH` |
 | 常量 | [`DEFAULT_CLASS_NAME`](#member-gfconfigaccessgenerator-constants-default_class_name) | `const DEFAULT_CLASS_NAME: String = "GFConfigAccess"` |
 | 常量 | [`DEFAULT_PROVIDER_ACCESSOR`](#member-gfconfigaccessgenerator-constants-default_provider_accessor) | `const DEFAULT_PROVIDER_ACCESSOR: String = "null"` |
+| 方法 | [`get_stage_descriptor`](#member-gfconfigaccessgenerator-methods-get_stage_descriptor) | `func get_stage_descriptor() -> Dictionary:` |
 | 方法 | [`get_artifact_marker`](#member-gfconfigaccessgenerator-methods-get_artifact_marker) | `func get_artifact_marker(_output_path: String) -> String:` |
 | 方法 | [`get_capabilities`](#member-gfconfigaccessgenerator-methods-get_capabilities) | `static func get_capabilities() -> Dictionary:` |
 | 方法 | [`generate`](#member-gfconfigaccessgenerator-methods-generate) | `func generate( schemas: Array, output_path: String = DEFAULT_OUTPUT_PATH, overwrite_existing: bool = true, access_class_name: String = DEFAULT_CLASS_NAME, provider_accessor: String = DEFAULT_PROVIDER_ACCESSOR, options: Dictionary = {} ) -> Error:` |
@@ -69,6 +70,25 @@ const DEFAULT_PROVIDER_ACCESSOR: String = "null"
 默认 provider 获取表达式。
 
 ## 方法
+
+<a id="member-gfconfigaccessgenerator-methods-get_stage_descriptor"></a>
+
+### `get_stage_descriptor`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func get_stage_descriptor() -> Dictionary:
+```
+
+声明用于增量导出的具体生成器、源码和实例配置。项目实现须覆盖此方法才能复用访问器。
+
+返回：完整描述允许比较两次生成；返回空字典会重新生成。
+
+结构：
+
+- `return`: Dictionary。implementation_path:String 为独立源码或内部类的外层源码 URI；implementation_variant:String 区分同文件实现；implementation_version:int 为正整数；configuration_key:String 稳定表示影响输出的全部实例设置，无配置时为空；implementation_dependencies:Array[String] 或 PackedStringArray 列出额外输入文件。
 
 <a id="member-gfconfigaccessgenerator-methods-get_artifact_marker"></a>
 

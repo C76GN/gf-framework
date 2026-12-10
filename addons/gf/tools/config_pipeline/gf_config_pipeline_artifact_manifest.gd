@@ -804,13 +804,21 @@ func make_freshness_report(
 	var changed_fields: PackedStringArray = _compare_manifest_fields(stored_manifest, current_manifest)
 	var missing_outputs: PackedStringArray = _find_missing_outputs(stored_manifest)
 	var reasons: PackedStringArray = PackedStringArray()
+	var fingerprint: Dictionary = GFVariantData.get_option_dictionary(current_manifest, "compiler_fingerprint")
+	for entry: Dictionary in GFVariantData.get_option_array(fingerprint, "stage_entries"):
+		if not GFVariantData.get_option_bool(
+			entry,
+			"cacheable",
+			true
+		):
+			var _added: bool = reasons.append("access_generator_identity_unavailable")
 	for field: String in changed_fields:
 		var _append_changed_reason: bool = reasons.append("changed_%s" % field)
 	for output_path: String in missing_outputs:
 		var _append_missing_reason: bool = reasons.append("missing_output:%s" % output_path)
 
 	return _make_freshness_result(
-		changed_fields.is_empty() and missing_outputs.is_empty(),
+		reasons.is_empty(),
 		manifest_path,
 		current_manifest,
 		stored_manifest,
@@ -1124,7 +1132,23 @@ func _make_compiler_fingerprint(
 		)
 	):
 		for definition: Dictionary in _ACCESS_COMPILER_STAGE_DEFINITIONS:
-			stage_definitions.append(definition)
+			if definition.id == "config_access_generator" and valid_stage_descriptors:
+				var target: Dictionary = stage_descriptors[_PIPELINE_STAGE_IDS.find(GFConfigPipelineTargetStage.STAGE_ID)]
+				var generator: Dictionary = GFVariantData.get_option_dictionary(target, "access_generator")
+				var access: Dictionary = definition.duplicate(true)
+				if generator.is_empty():
+					access["cacheable"] = false
+				else:
+					access["path"] = generator.implementation_path
+					access["implementation_version"] = generator.implementation_version
+					access["implementation_variant"] = generator.implementation_variant
+					access["configuration_key"] = generator.configuration_key
+					var dependencies: PackedStringArray = GFVariantData.get_option_packed_string_array(definition, "implementation_dependencies").duplicate()
+					dependencies.append_array(GFVariantData.get_option_packed_string_array(generator, "implementation_dependencies"))
+					access["implementation_dependencies"] = dependencies
+				stage_definitions.append(access)
+			else:
+				stage_definitions.append(definition)
 
 	var stage_entries: Array[Dictionary] = []
 	for definition: Dictionary in stage_definitions:
@@ -1165,6 +1189,9 @@ func _make_compiler_fingerprint(
 			)
 			stage_entries.append(stage_entry)
 			break
+		for key: String in ["cacheable", "configuration_key"]:
+			if definition.has(key):
+				stage_entry[key] = definition[key]
 		if definition.has("implementation_variant"):
 			var variant_id: Variant = definition["implementation_variant"]
 			if not variant_id is String or str(variant_id).is_empty():
@@ -2281,8 +2308,13 @@ func _normalize_compiler_fingerprint(fingerprint: Dictionary) -> Dictionary:
 		}
 		if (entry.has("implementation_dependencies") or entry.has(&"implementation_dependencies")):
 			normalized_entry["implementation_dependencies"] = dependency_entries
-		if entry.has("implementation_variant"):
-			normalized_entry["implementation_variant"] = entry["implementation_variant"]
+		for key: String in [
+			"implementation_variant",
+			"cacheable",
+			"configuration_key",
+		]:
+			if entry.has(key):
+				normalized_entry[key] = entry[key]
 		stage_entries.append(normalized_entry)
 	return {
 		"contract_version": GFVariantData.get_option_int(fingerprint, "contract_version"),

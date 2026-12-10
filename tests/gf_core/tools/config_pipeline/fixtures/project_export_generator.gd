@@ -1,6 +1,15 @@
 @tool
 extends GFConfigAccessGenerator
 
+func get_stage_descriptor() -> Dictionary:
+	return {
+		"implementation_path": "res://tests/gf_core/tools/config_pipeline/fixtures/project_export_generator.gd",
+		"implementation_variant": "tables_js",
+		"implementation_version": 1,
+		"configuration_key": "",
+	}
+
+
 func get_artifact_marker(output_path: String) -> String:
 	return "// @generated_by project.items " + output_path
 

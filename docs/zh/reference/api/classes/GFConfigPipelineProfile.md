@@ -453,7 +453,7 @@ func resolve_access_class_name(overrides: Dictionary = {}) -> String:
 |---|---|
 | `overrides` | 本次访问器生成的覆盖选项。 |
 
-返回：覆盖后的访问器 class_name。
+返回：调用覆盖优先，其次是目标声明。具名 GDScript 目标未声明时为空；未分目标时使用 Profile 默认值。
 
 结构：
 

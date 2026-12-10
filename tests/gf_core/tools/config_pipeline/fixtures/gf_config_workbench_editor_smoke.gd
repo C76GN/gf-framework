@@ -932,8 +932,13 @@ func _check_discovered_export(dock: _CONFIG_DOCK_SCRIPT) -> bool:
 	target.output_path = folder.path_join("client.tres")
 	target.output_format = &"resource"
 	target.access_output_path = folder.path_join("access.gd")
-	profile.consumer_targets = [target]
-	profile.access_class_name = "GFWorkbenchDiscoveredAccess"
+	target.access_class_name = "GFWorkbenchDiscoveredAccess"
+	var server: GFConfigPipelineConsumerTarget = target.duplicate_target()
+	server.target_id = &"server"
+	server.output_path = folder.path_join("server.tres")
+	server.access_output_path = folder.path_join("server_access.gd")
+	server.access_class_name = "GFWorkbenchDiscoveredServerAccess"
+	profile.consumer_targets = [target, server]
 	var saved: Dictionary = session.call("save_profile", "user://selection-false/discovery.tres")
 	if not _check(
 		GFVariantData.get_option_bool(saved, "success"),
@@ -967,11 +972,16 @@ func _check_discovered_export(dock: _CONFIG_DOCK_SCRIPT) -> bool:
 			and filesystem.get_filesystem_path(folder) != null
 			and not filesystem.get_file_type(target.output_path).is_empty()
 		):
+			var registered: Dictionary = {}
 			for entry: Dictionary in ProjectSettings.get_global_class_list():
-				if entry.get("class") == profile.access_class_name and entry.get("path") == target.access_output_path:
-					return _check(
-						filesystem.get_file_type(target.access_output_path) == "GDScript",
-						"Discover directory, database resource type and generated class without a manual scan"
-					)
+				registered[entry.get("class")] = entry.get("path")
+			if registered.get(target.access_class_name) == target.access_output_path and registered.get(server.access_class_name) == server.access_output_path:
+				for consumer: GFConfigPipelineConsumerTarget in profile.consumer_targets:
+					if not _check(
+						filesystem.get_file_type(consumer.access_output_path) == "GDScript",
+						"Register generated " + consumer.access_class_name
+					):
+						return false
+				return true
 		await get_tree().process_frame
 	return _check(false, "Timed out waiting for workbench resource discovery")

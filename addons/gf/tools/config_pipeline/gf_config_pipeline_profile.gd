@@ -242,6 +242,8 @@ func resolve_consumer(options: Dictionary = {}) -> Dictionary:
 		effective["output_path"] = target.output_path
 	if not effective.has("access_output_path"):
 		effective["access_output_path"] = target.access_output_path
+	if not effective.has("access_class_name") and not target.access_class_name.is_empty():
+		effective["access_class_name"] = target.access_class_name
 	var effective_paths: Dictionary = {}
 	for role: String in ["output_path", "access_output_path"]:
 		if not effective[role] is String:
@@ -268,6 +270,15 @@ func resolve_consumer(options: Dictionary = {}) -> Dictionary:
 			return failure
 		effective_paths[identity] = true
 		effective[role] = canonical
+	if resolve_access_output_path(effective).get_extension().to_lower() == "gd":
+		var code_name: String = resolve_access_class_name(effective)
+		if not GFConfigAccessGenerator.is_valid_global_class_name(code_name):
+			GFDiagnosticMessage.set_field(
+				failure,
+				"error",
+				"invalid_consumer_access_class_name: " + String(selected_id)
+			)
+			return failure
 	return {
 		"success": true,
 		"target": target,
@@ -401,11 +412,22 @@ func resolve_access_output_path(overrides: Dictionary = {}) -> String:
 ## [br]
 ## @schema overrides: Dictionary，可包含 access_class_name。
 ## [br]
-## @return: 覆盖后的访问器 class_name。
+## @return: 调用覆盖优先，其次是目标声明。具名 GDScript 目标未声明时为空；未分目标时使用 Profile 默认值。
 func resolve_access_class_name(overrides: Dictionary = {}) -> String:
 	var override_class_name: String = GFVariantData.get_option_string(overrides, "access_class_name")
-	if not override_class_name.is_empty():
+	if overrides.has("access_class_name"):
 		return override_class_name
+	if overrides.has("target"):
+		var selected: StringName = GFVariantData.get_option_string_name(overrides, "target")
+		for target: GFConfigPipelineConsumerTarget in consumer_targets:
+			if target != null and target.target_id == selected:
+				if not target.access_class_name.is_empty() or GFVariantData.get_option_string(
+					overrides,
+					"access_output_path",
+					target.access_output_path
+				).get_extension().to_lower() == "gd":
+					return target.access_class_name
+				break
 	return access_class_name if not access_class_name.is_empty() else "GFConfigAccess"
 
 

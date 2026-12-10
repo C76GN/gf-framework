@@ -203,13 +203,13 @@ func get_stage_descriptors() -> Array[Dictionary]:
 	]
 	var target: Dictionary = descriptors[3]
 	var dependencies: PackedStringArray = GFVariantData.get_option_packed_string_array(target, "implementation_dependencies").duplicate()
-	for component: Object in [self, _access_generator]:
-		var implementation: Script = component.get_script()
-		while implementation != null:
-			if not implementation.resource_path.is_empty() and not dependencies.has(implementation.resource_path):
-				var _added: bool = dependencies.append(implementation.resource_path)
-			implementation = implementation.get_base_script()
+	var implementation: Script = get_script()
+	while implementation != null:
+		if not implementation.resource_path.is_empty() and not dependencies.has(implementation.resource_path):
+			var _added: bool = dependencies.append(implementation.resource_path)
+		implementation = implementation.get_base_script()
 	target["implementation_dependencies"] = dependencies
+	target["access_generator"] = _describe_access_generator()
 	return descriptors
 
 
@@ -1434,6 +1434,74 @@ func _with_stage_implementation_path(descriptor: Dictionary, stage: Object) -> D
 	else:
 		result["implementation_path"] = ""
 	return result
+
+
+## 仅接纳可追踪的具体实现和实例配置。空描述只禁止访问器增量命中。
+## [br]
+## @api private
+func _describe_access_generator() -> Dictionary:
+	var descriptor: Dictionary = _access_generator.get_stage_descriptor()
+	var source: Variant = descriptor.get("implementation_path")
+	var variant_id: Variant = descriptor.get("implementation_variant")
+	var version: Variant = descriptor.get("implementation_version")
+	var config: Variant = descriptor.get("configuration_key")
+	var extra: Variant = descriptor.get("implementation_dependencies", [])
+	if (
+		not source is String
+		or not variant_id is String
+		or not config is String
+		or not version is int
+	):
+		return {}
+	var implementation_version: int = version
+	if (
+		str(variant_id).strip_edges().is_empty()
+		or str(variant_id).length() > 4096
+		or str(config).length() > 65536
+		or implementation_version < 1
+	):
+		return {}
+	if not extra is Array and not extra is PackedStringArray:
+		return {}
+	var paths: Array = []
+	if extra is PackedStringArray:
+		var packed: PackedStringArray = extra
+		if packed.size() > 256:
+			return {}
+		paths.assign(packed)
+	else:
+		var declared: Array = extra
+		if declared.size() > 256:
+			return {}
+		paths = declared.duplicate()
+	paths.append(source)
+	var script: Script = _access_generator.get_script()
+	while script != null:
+		if not script.resource_path.is_empty():
+			paths.append(script.resource_path.get_slice("::", 0))
+		script = script.get_base_script()
+	var dependencies: PackedStringArray = []
+	for value: Variant in paths:
+		if not value is String:
+			return {}
+		var path: String = value
+		if (
+			not (
+				path.begins_with("res://")
+				or path.begins_with("user://")
+			)
+			or not FileAccess.file_exists(path)
+		):
+			return {}
+		if path != source and not dependencies.has(path):
+			var _added: bool = dependencies.append(path)
+	return {
+		"implementation_path": source,
+		"implementation_version": implementation_version,
+		"implementation_variant": variant_id,
+		"configuration_key": config,
+		"implementation_dependencies": dependencies,
+	}
 
 
 ## 依次执行布局解码和表校验，由各阶段解释前一阶段失败；来源收据由读取调用方统一附加。
@@ -2921,6 +2989,7 @@ func _export_targets(profile: GFConfigPipelineProfile, options: Dictionary) -> D
 	var cached: Dictionary = {}
 	var plans: Dictionary = {}
 	var destinations: Array[String] = []
+	var global_classes: Dictionary = {}
 	for target_id: String in ids:
 		var selected: Dictionary = shared.merged(
 			{ "target": target_id },
@@ -2929,9 +2998,25 @@ func _export_targets(profile: GFConfigPipelineProfile, options: Dictionary) -> D
 		var consumer: Dictionary = profile.resolve_consumer(selected)
 		if not GFVariantData.get_option_bool(consumer, "success"):
 			result.failed_target = target_id
+			result.error = consumer.get("error")
 			return result
 		var effective: Dictionary = consumer.options
-		var paths: Array[String] = [profile.resolve_output_path(effective), profile.resolve_access_output_path(effective)]
+		var accessor_path: String = profile.resolve_access_output_path(effective)
+		if accessor_path.get_extension().to_lower() == "gd":
+			var code_name: String = profile.resolve_access_class_name(effective)
+			if global_classes.has(code_name):
+				result.error = (
+					"duplicate_access_class_name: %s (%s, %s)"
+					% [
+						code_name,
+						global_classes[code_name],
+						target_id,
+					]
+				)
+				result.failed_target = target_id
+				return result
+			global_classes[code_name] = target_id
+		var paths: Array[String] = [profile.resolve_output_path(effective), accessor_path]
 		var manifest_path: String = _resolve_manifest_path(
 			profile,
 			effective,
