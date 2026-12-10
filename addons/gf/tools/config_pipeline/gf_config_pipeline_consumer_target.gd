@@ -60,7 +60,7 @@ extends Resource
 ## @since 12.0.0
 @export var access_output_path: String = ""
 
-## 生成访问器的代码类型名。具名目标写入 GDScript 时必须明确指定。
+## 生成访问器的代码类型名。内置 GDScript 生成器要求具名目标指定全局类名。项目生成器可声明匿名输出。
 ## [br]
 ## @api public
 ## [br]

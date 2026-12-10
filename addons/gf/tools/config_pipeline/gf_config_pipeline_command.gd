@@ -224,7 +224,7 @@ func get_usage() -> String:
 	_append_line(lines, "  --target <id>                Select one target for direct export, inspection or build.")
 	_append_line(lines, "  --targets <id,id,...>        Export the selected targets to their declared paths (default: all).")
 	_append_line(lines, "  --baseline-profile <path>    Author Profile used as the read-only diff baseline.")
-	_append_line(lines, "  --expected-input-digest <sha256>  Require the exact inputs captured by a preview.")
+	_append_line(lines, "  --expected-input-digest <sha256>  Require inputs matching this explicitly supplied digest.")
 	_append_line(lines, "  inspect validates all inputs and reports effective schemas without writing artifacts.")
 	_append_line(lines, "  --output <res://|user://>    Override profile output URI.")
 	_append_line(lines, "  --access-output <URI>        Override profile access output URI.")
@@ -762,7 +762,11 @@ func _make_command_result(
 		"pretty_output": pretty_output,
 		"usage_requested": usage_requested,
 		"strict": strict,
-		"dry_run": GFVariantData.get_option_bool(options, "dry_run"),
+		"dry_run": GFVariantData.get_option_bool(
+			runner_result,
+			"dry_run",
+			GFVariantData.get_option_bool(options, "dry_run")
+		),
 		"changed_only": GFVariantData.get_option_bool(options, "changed_only"),
 		"manifest_path": GFVariantData.get_option_string(options, "manifest_path"),
 	}

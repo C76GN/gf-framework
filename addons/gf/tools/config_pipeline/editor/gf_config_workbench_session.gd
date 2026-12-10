@@ -69,11 +69,6 @@ var _stale: bool = true
 ## @api private
 var _result: Dictionary = {}
 
-## 最近成功只读操作的作者输入凭据；写入后清除，外部变更不能沿用旧预览。
-## [br]
-## @api private
-var _preview_input_digest: String = ""
-
 ## 执行前捕获的 Profile、资源依赖和来源摘要，用于事后及定时新鲜度复核。
 ## [br]
 ## @api private
@@ -154,7 +149,6 @@ func create_profile(
 	)
 	_profile_path = ""
 	_saved_digest = ""
-	_preview_input_digest = ""
 	_result = {}
 	mark_changed()
 
@@ -193,7 +187,6 @@ func load_profile(path: String) -> bool:
 	_profile = candidate
 	_profile_path = path
 	_saved_digest = FileAccess.get_sha256(path)
-	_preview_input_digest = ""
 	_dirty = false
 	_stale = true
 	_result = {}
@@ -216,7 +209,6 @@ func clear_profile() -> void:
 	_profile = null
 	_profile_path = ""
 	_saved_digest = ""
-	_preview_input_digest = ""
 	_dirty = false
 	_stale = true
 	_result = {}
@@ -323,7 +315,7 @@ func save_profile(path: String = "") -> Dictionary:
 ## [br]
 ## @param options: 本次执行开关。
 ## [br]
-## @schema options: Dictionary，支持 dry_run、changed_only、write_manifest、strict。
+## @schema options: Dictionary，支持 dry_run、changed_only、write_manifest、strict 和显式 expected_input_digest。
 ## [br]
 ## @return: 原始 Command 报告，附 elapsed_msec。
 ## [br]
@@ -352,17 +344,6 @@ func run_operation(operation: String, options: Dictionary) -> Dictionary:
 	_recovery_result = GFVariantData.get_option_dictionary(runner_result, "export_result")
 	_input_digests = before_inputs
 	_stale = before_inputs != _capture_inputs()
-	var writing: bool = operation == "export" and not GFVariantData.get_option_bool(options, "dry_run")
-	if GFVariantData.get_option_bool(_result, "success"):
-		if writing:
-			_preview_input_digest = ""
-		elif not _stale:
-			var loaded: Dictionary = GFConfigPipelineRunner.new().load_profile(_profile_path)
-			var raw_profile: Variant = loaded.get("profile")
-			if raw_profile is GFConfigPipelineProfile:
-				var saved_profile: GFConfigPipelineProfile = raw_profile
-				var captured: Dictionary = GFConfigPipelineArtifactManifest.new().capture_inputs(saved_profile)
-				_preview_input_digest = GFVariantData.get_option_string(captured, "digest") if GFVariantData.get_option_bool(captured, "success") else ""
 	return _result
 
 
@@ -374,7 +355,7 @@ func run_operation(operation: String, options: Dictionary) -> Dictionary:
 ## [br]
 ## @param options: 本次执行开关。
 ## [br]
-## @schema options: Dictionary，支持 dry_run、changed_only、write_manifest、strict。
+## @schema options: Dictionary，支持 dry_run、changed_only、write_manifest、strict 和显式 expected_input_digest。
 ## [br]
 ## @return: 不包含 shell 语法的参数数组。
 func make_arguments(operation: String, options: Dictionary) -> PackedStringArray:
@@ -403,16 +384,11 @@ func make_arguments(operation: String, options: Dictionary) -> PackedStringArray
 		"target",
 		"targets",
 		"baseline_profile",
+		"expected_input_digest",
 	]:
 		var value: String = GFVariantData.get_option_string(options, option)
 		if not value.is_empty():
 			arguments.append_array(["--" + option.replace("_", "-"), value])
-	if (
-		operation == "export"
-		and not GFVariantData.get_option_bool(options, "dry_run")
-		and not _preview_input_digest.is_empty()
-	):
-		arguments.append_array(["--expected-input-digest", _preview_input_digest])
 	if not GFVariantData.get_option_bool(options, "background"):
 		arguments.append_array(
 			[
@@ -574,7 +550,6 @@ func adopt_export_result(
 	var runner: Dictionary = GFVariantData.get_option_dictionary(result, "runner_result")
 	_recovery_result = GFVariantData.get_option_dictionary(runner, "export_result")
 	_recovery_owner = commit_owner if GFVariantData.get_option_bool(_recovery_result, "recovery_required") else null
-	_preview_input_digest = ""
 	_background_inputs = true
 	_input_digests = captured_inputs
 	_stale = _dirty or captured_inputs != _capture_inputs(true)

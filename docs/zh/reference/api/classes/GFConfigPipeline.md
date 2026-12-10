@@ -17,6 +17,7 @@
 |---|---|---|
 | 方法 | [`configure_stages`](#member-gfconfigpipeline-methods-configure_stages) | `func configure_stages( reader_stage: GFConfigPipelineReaderStage = null, layout_stage: GFConfigPipelineLayoutStage = null, validation_stage: GFConfigPipelineValidationStage = null, target_stage: GFConfigPipelineTargetStage = null, commit_stage: GFConfigPipelineCommitStage = null, access_generator: GFConfigAccessGenerator = null ) -> GFConfigPipeline:` |
 | 方法 | [`get_stage_descriptors`](#member-gfconfigpipeline-methods-get_stage_descriptors) | `func get_stage_descriptors() -> Array[Dictionary]:` |
+| 方法 | [`get_implementation_descriptor`](#member-gfconfigpipeline-methods-get_implementation_descriptor) | `func get_implementation_descriptor() -> Dictionary:` |
 | 方法 | [`build_table`](#member-gfconfigpipeline-methods-build_table) | `func build_table(source: GFConfigPipelineTableSource, options: Dictionary = {}) -> Dictionary:` |
 | 方法 | [`build_table_from_text`](#member-gfconfigpipeline-methods-build_table_from_text) | `func build_table_from_text( source: GFConfigPipelineTableSource, text: String, options: Dictionary = {} ) -> Dictionary:` |
 | 方法 | [`build_database`](#member-gfconfigpipeline-methods-build_database) | `func build_database(sources: Array, options: Dictionary = {}) -> Dictionary:` |
@@ -72,6 +73,25 @@ func get_stage_descriptors() -> Array[Dictionary]:
 结构：
 
 - `return`: Array[Dictionary]，每项包含 stage_id、implementation_version、implementation_path、implementation_dependencies 和阶段契约字段。
+
+<a id="member-gfconfigpipeline-methods-get_implementation_descriptor"></a>
+
+### `get_implementation_descriptor`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func get_implementation_descriptor() -> Dictionary:
+```
+
+声明实际流水线的源码、实现变体和影响产物的实例设置，供增量导出核验。
+
+返回：可追踪的实现身份。项目子类未声明时，每次重新导出。
+
+结构：
+
+- `return`: Dictionary。implementation_path 为实现所在的源码文件，implementation_variant 区分同文件实现，implementation_version 为正整数，configuration_key 稳定表示全部影响产物的设置。implementation_dependencies 可列出额外文件。
 
 <a id="member-gfconfigpipeline-methods-build_table"></a>
 
@@ -210,7 +230,7 @@ func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 
 - `profile`: GFConfigPipelineProfile resource。
 - `options`: Dictionary，可包含 output_path、build_options、save_options、access_output_path、access_options、access_class_name、access_provider_accessor、database_id、version、metadata、validate_database、validate_schema、parse_options、rebuild_indexes、changed_only、manifest_path、write_manifest、manifest_options、manifest_metadata、scan_filesystem、max_freshness_file_bytes、max_freshness_total_bytes 和 max_freshness_entries；save_options、access_options 与 manifest_options 可分别包含 allow_parent_output_path、allow_gf_source_output 和 allow_unowned_overwrite。allow_parent_output_path 只允许在既有 resource URI 域内规范化，不能越过 URI 根。targets 可指定一个或多个命名目标，不能和 target 同时使用。单目标的文件写入完成后，按 scan_filesystem 选项扫描。dry_run只预览，expected_input_digest必须匹配capture_inputs的凭据。
-- `return`: Dictionary，含 success、error、profile_id。单目标含 database、report、table_results、build_result、save_result、access_result、manifest_path、manifest、manifest_result、source_validation_report、output_path 和 transaction_result。多目标含 targets（各目标的 success 与产物路径）及 failed_target，共用作者表且逐目标完成文件事务。失败时已成功的目标可以留在暂存目录。来源变化会拒绝或回滚当前目标。recovery_required 为 true 时，同一进程按 recovery_action 使用 recovery_transaction 完成恢复。
+- `return`: Dictionary，含 success、error、profile_id。完成预检或写入后，dry_run 表示实际执行模式。单目标含 database、report、table_results、build_result、save_result、access_result、manifest_path、manifest、manifest_result、source_validation_report、output_path 和 transaction_result。多目标含 targets（各目标的 success、dry_run 与产物路径）及 failed_target，共用作者表且逐目标完成文件事务。失败时已成功的目标可以留在暂存目录。来源变化会拒绝或回滚当前目标。recovery_required 为 true 时，同一进程按 recovery_action 使用 recovery_transaction 完成恢复。
 
 <a id="member-gfconfigpipeline-methods-make_database_export"></a>
 

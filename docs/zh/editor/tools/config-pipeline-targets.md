@@ -56,7 +56,9 @@ godot --headless --path . -s res://addons/gf/tools/config_pipeline/gf_config_pip
 
 ### 访问器的类名和增量导出
 
-具名目标生成 `.gd` 访问器时，在目标资源的 Inspector 中填写 `access_class_name`，例如 client 填 `GameClientItems`，server 填 `GameServerItems`。两个目标可同时导入同一 Godot 工程。该名称独立于目标 ID 和文件名；批次内重复会在写入前报错。单次调用可覆盖类名。没有具名目标的 Profile 继续使用自己的访问器类名。
+使用内置生成器为具名目标生成 `.gd` 访问器时，在目标资源的 Inspector 中填写 `access_class_name`，例如 client 填 `GameClientItems`，server 填 `GameServerItems`。两个目标可同时导入同一 Godot 工程。该名称独立于目标 ID 和文件名；批次内重复会在写入前报错。单次调用可覆盖类名。没有具名目标的 Profile 继续使用自己的访问器类名。
+
+项目生成器可覆盖 `get_global_class_names(output_path, access_class_name)`，返回该文件实际注册的 Godot 全局符号。按路径加载的匿名 GDScript 返回 `PackedStringArray()`，目标类名可留空，生成器收到的也是空串。若生成器自行指定类名，应返回实际名称。GF 在写入任何目标之前检查这些符号是否合法、是否重名。
 
 自定义代码生成器要参加 `changed_only`，可覆盖 `get_stage_descriptor()`。例如同一个脚本中的客户端生成器可返回以下描述：
 
@@ -73,11 +75,17 @@ func get_stage_descriptor() -> Dictionary:
 
 `implementation_path` 指向可读取的实现源码。内部类填写外层脚本路径，并用不同的 `implementation_variant` 区分实现。无状态生成器可以将 `configuration_key` 设为空字符串；有状态生成器应按稳定顺序编码全部影响输出的设置。框架计算源码和依赖文件摘要。返回空描述、缺少具体身份或无法定位已声明文件时，仍然导出，但每次重新生成该目标。没有访问器的目标不需要生成器身份。
 
+项目继承 `GFConfigPipeline` 并更改写出行为时，可通过 `get_implementation_descriptor()` 提供同样格式的身份。未声明或信息不全时，数据库和访问器均会重建。
+
 ## 工作台的后台导出
 
 CLI 和工作台子进程在启动游戏 Autoload 之前移除本进程内的自动加载设置，项目文件保持原样。工作进程使用 Profile 声明的读取器、规则、写入器及生成器。自定义 writer 要写入传入的暂存路径；需要把最终路径编码进产物时，从 options 的 `logical_output_path` 读取。代码生成器的 `get_artifact_marker(output_path)` 和正文生成选项 `output_path` 都使用规范化后的最终交付路径。重新导出时，工作台用这个路径核对已有访问器的来源标记。
 
-工作进程生成暂存文件并记录目标和字节摘要。工作台宿主复核项目声明、作者输入、目标旧文件和暂存字节，然后逐目标提交。预览不提交。提交或回滚需要重试时，宿主持有原事务，工作台会阻止新的写入，直到恢复完成。自定义提交阶段在制作宿主执行；要在编辑器中使用自定义提交阶段，Profile 的工厂和该阶段都须能在编辑器运行。独立 CLI 可执行普通项目脚本。事务句柄仅在拥有它的进程存活期间有效。
+工作进程生成暂存文件并记录目标和字节摘要。工作台宿主复核项目声明、作者输入、目标旧文件和暂存字节，然后逐目标提交。预览是对当次输入的独立检查，不写文件。预览后改表，下一次导出将重新检查当时的输入。需要绑定审核版本的项目可显式传入 `expected_input_digest` 或 `--expected-input-digest`。单次作业从读取到交付期间仍会核对输入一致性。
+
+顶层 `dry_run`、Profile 的保存或访问器预检选项、启用清单的预检选项均会使相应目标仅执行预检。后台结果中的 `targets[id].dry_run` 对应各目标的实际模式，全部目标预检时顶层 `dry_run` 为真。
+
+提交或回滚需要重试时，宿主持有原事务，工作台会阻止新的写入，直到恢复完成。自定义提交阶段在制作宿主执行；要在编辑器中使用自定义提交阶段，Profile 的工厂和该阶段都须能在编辑器运行。独立 CLI 可执行普通项目脚本。事务句柄仅在拥有它的进程存活期间有效。
 
 工作台在已提交的 `res://` 产物发生变化后请求一次编辑器扫描，新目录、资源类型及访问器的全局类名会在扫描完成后可用。预览、全量命中缓存、内容未变及仅写入 `user://` 不会请求扫描。需要自行安排扫描的调用方可以传入 `scan_filesystem = false`，命令参数为 `--no-scan-filesystem`。
 

@@ -208,12 +208,12 @@ func _deliver(terminal: Dictionary) -> Dictionary:
 	var groups: Array = GFVariantData.get_option_array(terminal, "prepared_targets")
 	var _removed: bool = terminal.erase("prepared_targets")
 	if GFVariantData.get_option_bool(terminal, "dry_run"):
-		return terminal
+		return terminal if groups.is_empty() else _fail(terminal, "unexpected_preview_staging")
 	var runner: Dictionary = terminal.runner_result
 	var deliveries: Dictionary = runner.targets
 	for id: String in deliveries:
 		var target: Dictionary = deliveries[id]
-		if not GFVariantData.get_option_bool(target, "skipped"):
+		if not GFVariantData.get_option_bool(target, "skipped") and not GFVariantData.get_option_bool(target, "dry_run"):
 			target["success"] = false
 	if not GFVariantData.get_option_bool(terminal, "success"):
 		return terminal
@@ -228,6 +228,10 @@ func _deliver(terminal: Dictionary) -> Dictionary:
 		var id: String = GFVariantData.get_option_string(group, "id")
 		if (
 			seen.has(id)
+			or GFVariantData.get_option_bool(
+				GFVariantData.get_option_dictionary(deliveries, id),
+				"dry_run"
+			)
 			or not _targets.has(id)
 			or group.get("inputs") != _digest
 		):
@@ -248,11 +252,10 @@ func _deliver(terminal: Dictionary) -> Dictionary:
 				return _fail(terminal, "export_destination_changed")
 	for id: String in _targets:
 		if not seen.has(id):
-			var targets: Dictionary = GFVariantData.get_option_dictionary(runner, "targets")
-			if not GFVariantData.get_option_bool(
-				GFVariantData.get_option_dictionary(targets, id),
-				"skipped"
-			) and not GFVariantData.get_option_bool(runner, "skipped"):
+			var target: Dictionary = GFVariantData.get_option_dictionary(deliveries, id)
+			if GFVariantData.get_option_bool(target, "dry_run"):
+				continue
+			if not GFVariantData.get_option_bool(target, "skipped") and not GFVariantData.get_option_bool(runner, "skipped"):
 				return _fail(terminal, "missing_staged_target")
 			var before: Dictionary = _targets[id]
 			for path: String in before:

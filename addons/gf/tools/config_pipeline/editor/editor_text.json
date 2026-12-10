@@ -1038,8 +1038,8 @@
     "zh_CN": "预览导出"
   },
   "config_pipeline.preview_out_of_date_read_or_validate_again": {
-    "en": "Preview out of date. Read or validate again to see current values.",
-    "zh_CN": "预览已过期；重新读取或校验以查看当前值。"
+    "en": "Inputs changed after this preview. The next export will check the current files.",
+    "zh_CN": "预览后输入已变化。下次导出将检查当前文件。"
   },
   "config_pipeline.profile": {
     "en": "Profile ",

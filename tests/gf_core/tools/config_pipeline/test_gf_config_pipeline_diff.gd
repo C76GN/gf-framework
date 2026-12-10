@@ -228,7 +228,7 @@ func test_cli_target_and_inspect_match_projected_tables() -> void:
 	assert_false(FileAccess.file_exists(path + ".output.tres"))
 
 
-func test_session_blocks_external_source_changes_until_new_preview() -> void:
+func test_session_revalidates_edited_rows_after_preview() -> void:
 	var path: String = _profile_path("id,name\n1,old\n")
 	var session: SESSION_SCRIPT = SESSION_SCRIPT.new()
 	assert_true(session.load_profile(path))
@@ -242,19 +242,14 @@ func test_session_blocks_external_source_changes_until_new_preview() -> void:
 		)
 	)
 	var source: String = session.get_profile().sources[0].source_path
-	_write(source, "id,name\n1,new\n")
+	assert_eq(
+		DirAccess.remove_absolute(source),
+		OK
+	)
 	var blocked: Dictionary = session.run_operation("export", {})
 	assert_false(GFVariantData.get_option_bool(blocked, "success"))
 	assert_false(FileAccess.file_exists(path + ".output.tres"))
-	assert_true(
-		GFVariantData.get_option_bool(
-			session.run_operation(
-				"export",
-				{ "dry_run": true }
-			),
-			"success"
-		)
-	)
+	_write(source, "id,name\n1,fixed\n")
 	assert_true(
 		GFVariantData.get_option_bool(
 			session.run_operation("export", {}),
@@ -291,22 +286,72 @@ func test_changed_only_does_not_bypass_preview_credential() -> void:
 	)
 
 
-func test_closing_profile_discards_preview_credential() -> void:
-	var path: String = _profile_path("id,name\n1,old\n")
-	var session: SESSION_SCRIPT = SESSION_SCRIPT.new()
-	assert_true(session.load_profile(path))
-	assert_true(
-		GFVariantData.get_option_bool(
-			session.run_operation(
-				"export",
-				{ "dry_run": true }
-			),
-			"success"
+func test_preview_then_edit_exports_current_inputs_in_session_and_worker() -> void:
+	for background: bool in [false, true]:
+		var path: String = _profile_path("id,name\n1,old\n", true)
+		var profile: GFConfigPipelineProfile = load(path) as GFConfigPipelineProfile
+		var input: Dictionary = GFConfigPipelineArtifactManifest.new().capture_inputs(profile)
+		var session: SESSION_SCRIPT = SESSION_SCRIPT.new()
+		assert_true(session.load_profile(path))
+		var options: Dictionary = {
+			"dry_run": true,
+			"targets": "client",
+			"background": background,
+		}
+		var preview: Dictionary = await _session_export(session, options)
+		assert_true(
+			GFVariantData.get_option_bool(preview, "success"),
+			str(preview.get("error"))
 		)
-	)
-	assert_true(session.make_arguments("export", {}).has("--expected-input-digest"))
-	session.clear_profile()
-	assert_false(session.make_arguments("export", {}).has("--expected-input-digest"))
+		assert_true(GFVariantData.get_option_bool(preview, "dry_run"))
+		assert_false(FileAccess.file_exists(profile.output_path))
+		assert_false(session.make_arguments("export", {}).has("--expected-input-digest"))
+		_write(
+			profile.sources[0].source_path,
+			"id,name\n2,ChangedAfterPreview\n"
+		)
+		options["dry_run"] = false
+		options["expected_input_digest"] = input.digest
+		var stale: Dictionary = await _session_export(session, options)
+		assert_false(GFVariantData.get_option_bool(stale, "success"))
+		assert_false(FileAccess.file_exists(profile.output_path))
+		var _removed: bool = options.erase("expected_input_digest")
+		var exported: Dictionary = await _session_export(session, options)
+		assert_true(
+			GFVariantData.get_option_bool(exported, "success"),
+			str(exported.get("error"))
+		)
+		if FileAccess.file_exists(profile.output_path):
+			var database: GFConfigDatabaseResource = ResourceLoader.load(
+				profile.output_path,
+				"",
+				ResourceLoader.CACHE_MODE_IGNORE
+			) as GFConfigDatabaseResource
+			assert_true(database.get_table_resource(&"items").has_record(2))
+			assert_false(database.get_table_resource(&"items").has_record(1))
+		else:
+			fail_test("Missing exported database")
+
+
+func _session_export(session: SESSION_SCRIPT, options: Dictionary) -> Dictionary:
+	if not GFVariantData.get_option_bool(options, "background"):
+		return session.run_operation("export", options)
+	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
+	var job: Job = Job.new()
+	var before: Dictionary = session.capture_export_inputs()
+	if not job.start(session.make_arguments("export", options)):
+		fail_test("Worker did not start")
+		return {}
+	var deadline: int = Time.get_ticks_msec() + 30000
+	while Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+		var result: Dictionary = job.poll()
+		if not result.is_empty():
+			session.adopt_export_result(result, before)
+			return result
+	job.cancel()
+	fail_test("Worker did not finish")
+	return {}
 
 
 func test_input_capture_includes_dictionary_tail_and_blocks_stale_export() -> void:
@@ -449,12 +494,17 @@ func _schema(table_name: StringName) -> GFConfigTableSchema:
 	return schema
 
 
-func _profile_path(csv: String, with_target: bool = false) -> String:
+func _profile_path(
+	csv: String,
+	with_target: bool = false,
+	profile: GFConfigPipelineProfile = null
+) -> String:
 	var path: String = (
 		"user://gf_diff_%d_%d.tres"
 		% [Time.get_ticks_usec(), _paths.size()]
 	)
-	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	if profile == null:
+		profile = GFConfigPipelineProfile.new()
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
 	source.table_name = &"items"
 	source.source_path = path + ".csv"
@@ -491,3 +541,338 @@ func _write(path: String, content: String) -> void:
 	if file != null:
 		var _written: bool = file.store_string(content)
 		file.close()
+
+
+class StampedPipeline extends GFConfigPipeline:
+	var stamp: String = "A"
+
+	func save_database(
+		database: GFConfigDatabaseResource,
+		output_path: String,
+		options: Dictionary = {}
+	) -> Dictionary:
+		database.metadata["stamp"] = stamp
+		return super.save_database(
+			database,
+			output_path,
+			options
+		)
+
+
+class SecondPipeline extends StampedPipeline:
+	func _init() -> void:
+		stamp = "B"
+
+
+class TrackedPipeline extends StampedPipeline:
+	func get_implementation_descriptor() -> Dictionary:
+		return {
+			"implementation_path": "res://tests/gf_core/tools/config_pipeline/test_gf_config_pipeline_diff.gd",
+			"implementation_version": 1,
+			"implementation_variant": "tracked",
+			"configuration_key": stamp,
+		}
+
+
+func test_incremental_export_checks_actual_pipeline_before_reusing_database() -> void:
+	var path: String = _profile_path("id,name\n1,first\n", true)
+	var profile: GFConfigPipelineProfile = load(path) as GFConfigPipelineProfile
+	var manifest: String = path + ".manifest.json"
+	var _added: bool = _paths.append(manifest)
+	var options: Dictionary = {
+		"targets": ["client"],
+		"changed_only": true,
+		"manifest_path": manifest,
+	}
+	var tracked: TrackedPipeline = TrackedPipeline.new()
+	var unknown: SecondPipeline = SecondPipeline.new()
+	var implementations: Array[StampedPipeline] = [
+		StampedPipeline.new(),
+		unknown,
+		unknown,
+		tracked,
+		tracked,
+		tracked,
+	]
+	for i: int in implementations.size():
+		var pipeline: StampedPipeline = implementations[i]
+		if i == 5:
+			tracked.stamp = "custom"
+		var result: Dictionary = pipeline.export_profile(profile, options)
+		assert_true(
+			GFVariantData.get_option_bool(result, "success"),
+			str(result.get("error"))
+		)
+		assert_eq(
+			GFVariantData.get_option_bool(result, "skipped"),
+			i == 4
+		)
+		var database: GFConfigDatabaseResource = ResourceLoader.load(
+			profile.output_path,
+			"",
+			ResourceLoader.CACHE_MODE_IGNORE
+		) as GFConfigDatabaseResource
+		assert_not_null(database)
+		if database != null:
+			assert_eq(
+				GFVariantData.get_option_string(database.metadata, "stamp"),
+				pipeline.stamp
+			)
+
+
+class AnonymousAccess extends GFConfigAccessGenerator:
+	var symbol: String = ""
+
+	func get_global_class_names(_output_path: String, _access_class_name: String) -> PackedStringArray:
+		return PackedStringArray() if symbol.is_empty() else PackedStringArray([symbol])
+
+
+	func build_source_with_report(
+		schemas: Array,
+		access_class_name: String = DEFAULT_CLASS_NAME,
+		_provider_accessor: String = DEFAULT_PROVIDER_ACCESSOR,
+		_options: Dictionary = {}
+	) -> Dictionary:
+		var declaration: String = "" if symbol.is_empty() else "class_name " + symbol + "\n"
+		return {
+			"success": true,
+			"source": declaration + "extends RefCounted\n\nstatic func requested_name() -> String:\n\treturn " + JSON.stringify(access_class_name) + "\n",
+			"input_schema_count": schemas.size(),
+			"emitted_schema_count": schemas.size(),
+			"skipped_schema_count": 0,
+			"issues": [],
+		}
+
+
+func test_generator_can_declare_anonymous_or_fixed_symbols_per_output() -> void:
+	var path: String = _profile_path("id,name\n1,first\n", true)
+	var profile: GFConfigPipelineProfile = load(path) as GFConfigPipelineProfile
+	var client: GFConfigPipelineConsumerTarget = profile.consumer_targets[0]
+	client.access_output_path = path + ".gd"
+	var server: GFConfigPipelineConsumerTarget = client.duplicate() as GFConfigPipelineConsumerTarget
+	server.target_id = &"server"
+	server.access_output_path = path + ".server.gd"
+	server.output_path = path + ".server.tres"
+	profile.consumer_targets.append(server)
+	_paths.append_array(
+		[
+			client.access_output_path,
+			server.access_output_path,
+			server.output_path,
+		]
+	)
+	var generator: AnonymousAccess = AnonymousAccess.new()
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(
+		null,
+		null,
+		null,
+		null,
+		null,
+		generator
+	)
+	generator.symbol = "SharedGlobalAccess"
+	client.access_class_name = "First"
+	server.access_class_name = "Second"
+	var collision: Dictionary = pipeline.export_profile(profile)
+	assert_false(GFVariantData.get_option_bool(collision, "success"))
+	assert_string_contains(
+		GFVariantData.get_option_string(collision, "error"),
+		"duplicate_access_class_name"
+	)
+	assert_false(FileAccess.file_exists(client.output_path))
+	assert_false(FileAccess.file_exists(server.access_output_path))
+	generator.symbol = ""
+	client.access_class_name = ""
+	server.access_class_name = ""
+	var exported: Dictionary = pipeline.export_profile(profile)
+	assert_true(
+		GFVariantData.get_option_bool(exported, "success"),
+		str(exported.get("error"))
+	)
+	for target: GFConfigPipelineConsumerTarget in profile.consumer_targets:
+		var script: GDScript = ResourceLoader.load(
+			target.access_output_path,
+			"",
+			ResourceLoader.CACHE_MODE_IGNORE
+		) as GDScript
+		assert_not_null(script)
+		if script != null:
+			assert_eq(
+				script.reload(),
+				OK
+			)
+			assert_eq(
+				script.get_global_name(),
+				&""
+			)
+			assert_eq(
+				str(script.call(&"requested_name")),
+				""
+			)
+
+
+func test_worker_reports_effective_preview_for_single_and_grouped_exports() -> void:
+	for mode: String in [
+		"top",
+		"save",
+		"access",
+		"manifest",
+		"inactive_manifest",
+		"write",
+		"mixed",
+	]:
+		var profile: GFConfigPipelineProfile = preload("fixtures/manifest_preview_profile.gd").new() if mode in [
+			"manifest",
+			"inactive_manifest",
+			"mixed",
+		] else GFConfigPipelineProfile.new()
+		var path: String = _profile_path(
+			"id,name\n1,test\n",
+			true,
+			profile
+		)
+		var client: GFConfigPipelineConsumerTarget = profile.consumer_targets[0]
+		var manifest: String = profile.output_path + ".manifest.json"
+		var _added: bool = _paths.append(manifest)
+		var options: Dictionary = { "background": true }
+		if mode in [
+			"access",
+			"top",
+			"manifest",
+		]:
+			options["target"] = "client"
+		if mode == "top":
+			options["dry_run"] = true
+		elif mode == "save":
+			profile.save_options["dry_run"] = true
+		elif mode == "access":
+			profile.access_options["dry_run"] = true
+		elif mode == "mixed":
+			var server: GFConfigPipelineConsumerTarget = client.duplicate() as GFConfigPipelineConsumerTarget
+			server.target_id = &"server"
+			server.output_path = path + ".server.tres"
+			profile.consumer_targets.append(server)
+			_paths.append_array([server.output_path, server.output_path + ".manifest.json"])
+		options["changed_only"] = mode != "inactive_manifest"
+		assert_eq(
+			ResourceSaver.save(profile, path),
+			OK
+		)
+		var session: SESSION_SCRIPT = SESSION_SCRIPT.new()
+		assert_true(session.load_profile(path))
+		var result: Dictionary = await _session_export(session, options)
+		assert_true(
+			GFVariantData.get_option_bool(result, "success"),
+			mode + ": " + str(result.get("error"))
+		)
+		var preview: bool = mode not in [
+			"write",
+			"inactive_manifest",
+			"mixed",
+		]
+		assert_eq(
+			GFVariantData.get_option_bool(
+				result,
+				"dry_run",
+				not preview
+			),
+			preview,
+			mode
+		)
+		assert_eq(
+			FileAccess.file_exists(client.output_path),
+			mode in ["write", "inactive_manifest"],
+			mode
+		)
+		assert_eq(
+			FileAccess.file_exists(manifest),
+			mode == "write",
+			mode
+		)
+		if mode == "mixed":
+			var targets: Dictionary = GFVariantData.get_option_dictionary(
+				GFVariantData.get_option_dictionary(result, "runner_result"),
+				"targets"
+			)
+			assert_true(
+				GFVariantData.get_option_bool(
+					GFVariantData.get_option_dictionary(targets, "client"),
+					"dry_run"
+				)
+			)
+			assert_false(
+				GFVariantData.get_option_bool(
+					GFVariantData.get_option_dictionary(targets, "server"),
+					"dry_run"
+				)
+			)
+			assert_true(FileAccess.file_exists(profile.consumer_targets[1].output_path))
+
+
+func test_cached_previews_keep_mode_and_ordinary_delivery_requires_staged_files() -> void:
+	const Delivery = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_export_delivery.gd")
+	var path: String = _profile_path("id,name\n1,healthy\n", true)
+	var session: SESSION_SCRIPT = SESSION_SCRIPT.new()
+	assert_true(session.load_profile(path))
+	var database: String = session.get_profile().output_path
+	var _added: bool = _paths.append(database + ".manifest.json")
+	var options: Dictionary = {
+		"target": "client",
+		"changed_only": true,
+		"background": true,
+	}
+	var first: Dictionary = await _session_export(session, options)
+	assert_true(GFVariantData.get_option_bool(first, "success"))
+	var digest: String = FileAccess.get_sha256(database)
+	options["dry_run"] = true
+	for selector: String in ["target", "targets"]:
+		var _removed: bool = options.erase("target")
+		options[selector] = "client"
+		var result: Dictionary = await _session_export(session, options)
+		assert_true(
+			GFVariantData.get_option_bool(result, "success"),
+			str(result.get("error"))
+		)
+		assert_true(GFVariantData.get_option_bool(result, "dry_run"))
+		var run: Dictionary = GFVariantData.get_option_dictionary(result, "runner_result")
+		assert_true(
+			GFVariantData.get_option_bool(run, "skipped"),
+			selector
+		)
+		if selector == "targets":
+			assert_true(
+				GFVariantData.get_option_bool(
+					GFVariantData.get_option_dictionary(
+						GFVariantData.get_option_dictionary(run, "targets"),
+						"client"
+					),
+					"dry_run"
+				)
+			)
+
+	var delivery: Delivery = Delivery.new()
+	delivery.prepare(
+		session.make_arguments(
+			"export",
+			{ "target": "client" }
+		),
+		"user://gf-config/jobs/" + GFUuid.generate_v4()
+	)
+	var incomplete: Dictionary = delivery.finish(
+		{
+			"success": true,
+			"exit_code": 0,
+			"dry_run": false,
+			"runner_result": { "targets": {} },
+			"prepared_targets": [],
+		}
+	)
+	assert_false(GFVariantData.get_option_bool(incomplete, "success"))
+	assert_eq(
+		GFVariantData.get_option_string(incomplete, "error"),
+		"missing_staged_target"
+	)
+	assert_eq(
+		FileAccess.get_sha256(database),
+		digest
+	)

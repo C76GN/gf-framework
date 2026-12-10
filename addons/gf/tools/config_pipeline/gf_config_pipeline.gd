@@ -202,15 +202,35 @@ func get_stage_descriptors() -> Array[Dictionary]:
 		),
 	]
 	var target: Dictionary = descriptors[3]
-	var dependencies: PackedStringArray = GFVariantData.get_option_packed_string_array(target, "implementation_dependencies").duplicate()
-	var implementation: Script = get_script()
-	while implementation != null:
-		if not implementation.resource_path.is_empty() and not dependencies.has(implementation.resource_path):
-			var _added: bool = dependencies.append(implementation.resource_path)
-		implementation = implementation.get_base_script()
-	target["implementation_dependencies"] = dependencies
-	target["access_generator"] = _describe_access_generator()
+	target["pipeline"] = _describe_implementation(
+		self,
+		get_implementation_descriptor()
+	)
+	target["access_generator"] = _describe_implementation(
+		_access_generator,
+		_access_generator.get_stage_descriptor()
+	)
 	return descriptors
+
+
+## 声明实际流水线的源码、实现变体和影响产物的实例设置，供增量导出核验。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @return 可追踪的实现身份。项目子类未声明时，每次重新导出。
+## [br]
+## @schema return: Dictionary。implementation_path 为实现所在的源码文件，implementation_variant 区分同文件实现，implementation_version 为正整数，configuration_key 稳定表示全部影响产物的设置。implementation_dependencies 可列出额外文件。
+func get_implementation_descriptor() -> Dictionary:
+	if get_script() != GFConfigPipeline:
+		return {}
+	return {
+		"implementation_path": "res://addons/gf/tools/config_pipeline/gf_config_pipeline.gd",
+		"implementation_variant": "builtin",
+		"implementation_version": 1,
+		"configuration_key": "",
+	}
 
 
 ## 从来源文件构建单表资源。
@@ -349,6 +369,46 @@ func build_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -
 	return _build_profile(profile, options)
 
 
+## 使用本次生成器声明的全局符号检查消费目标。
+## [br]
+## @api framework_internal
+## [br]
+## @param profile: 包含目标声明的 Profile。
+## [br]
+## @param options: 本次目标选择与覆盖选项。
+## [br]
+## @schema options: Dictionary，接受 resolve_consumer 的选项。
+## [br]
+## @return 带实际符号的目标计划或校验失败。
+## [br]
+## @schema return: Dictionary，包含 success、error、target、options；成功时包含 global_classes:PackedStringArray。
+func resolve_export_consumer(profile: GFConfigPipelineProfile, options: Dictionary) -> Dictionary:
+	var consumer: Dictionary = profile.resolve_consumer(options)
+	if not GFVariantData.get_option_bool(consumer, "success"):
+		return consumer
+	var effective: Dictionary = consumer.options
+	var path: String = profile.resolve_access_output_path(effective)
+	var names: PackedStringArray = []
+	if not path.is_empty():
+		names = _access_generator.get_global_class_names(
+			path,
+			profile.resolve_access_class_name(effective)
+		)
+	var seen: Dictionary = {}
+	for symbol: String in names:
+		if seen.has(symbol) or not GFConfigAccessGenerator.is_valid_global_class_name(symbol):
+			consumer.success = false
+			GFDiagnosticMessage.set_field(
+				consumer,
+				"error",
+				"invalid_consumer_access_class_name: " + GFVariantData.get_option_string(effective, "target")
+			)
+			return consumer
+		seen[symbol] = true
+	consumer["global_classes"] = names
+	return consumer
+
+
 ## 将所选消费目标直接导出到声明路径。dry_run 只预检本次文件写入；多目标导出使用同一份作者输入。
 ## [br]
 ## @api public
@@ -365,7 +425,7 @@ func build_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -
 ## [br]
 ## @return: 导出结果。
 ## [br]
-## @schema return: Dictionary，含 success、error、profile_id。单目标含 database、report、table_results、build_result、save_result、access_result、manifest_path、manifest、manifest_result、source_validation_report、output_path 和 transaction_result。多目标含 targets（各目标的 success 与产物路径）及 failed_target，共用作者表且逐目标完成文件事务。失败时已成功的目标可以留在暂存目录。来源变化会拒绝或回滚当前目标。recovery_required 为 true 时，同一进程按 recovery_action 使用 recovery_transaction 完成恢复。
+## @schema return: Dictionary，含 success、error、profile_id。完成预检或写入后，dry_run 表示实际执行模式。单目标含 database、report、table_results、build_result、save_result、access_result、manifest_path、manifest、manifest_result、source_validation_report、output_path 和 transaction_result。多目标含 targets（各目标的 success、dry_run 与产物路径）及 failed_target，共用作者表且逐目标完成文件事务。失败时已成功的目标可以留在暂存目录。来源变化会拒绝或回滚当前目标。recovery_required 为 true 时，同一进程按 recovery_action 使用 recovery_transaction 完成恢复。
 func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:
 	if (
 		profile != null
@@ -678,12 +738,11 @@ func generate_access(
 	provider_accessor: String = "null",
 	options: Dictionary = {}
 ) -> Dictionary:
-	var class_name_value: String = access_class_name if not access_class_name.is_empty() else "GFConfigAccess"
 	if database == null:
 		return _make_access_result(
 			false,
 			output_path,
-			class_name_value,
+			access_class_name,
 			ERR_INVALID_PARAMETER,
 			GFDiagnosticMessage.create("config_pipeline.the_configuration_database_resource_is_empty", "配置数据库资源为空。"),
 			false,
@@ -693,7 +752,7 @@ func generate_access(
 		return _make_access_result(
 			false,
 			output_path,
-			class_name_value,
+			access_class_name,
 			ERR_INVALID_PARAMETER,
 			GFDiagnosticMessage.create("config_pipeline.the_accessor_output_path_is_empty", "访问器输出路径为空。"),
 			false,
@@ -719,7 +778,7 @@ func generate_access(
 		return _make_access_result(
 			false,
 			output_path,
-			class_name_value,
+			access_class_name,
 			ERR_INVALID_PARAMETER,
 			output_path_error,
 			false,
@@ -738,7 +797,7 @@ func generate_access(
 		return _make_access_result(
 			false,
 			output_path,
-			class_name_value,
+			access_class_name,
 			ERR_INVALID_DATA,
 			"invalid_generator_marker",
 			false,
@@ -749,7 +808,7 @@ func generate_access(
 		return _make_access_result(
 			false,
 			output_path,
-			class_name_value,
+			access_class_name,
 			ERR_INVALID_DATA,
 			GFDiagnosticMessage.create("config_pipeline.the_configuration_database_contains_no_tables_from_which", "配置数据库没有可生成访问器的表。"),
 			false,
@@ -772,7 +831,7 @@ func generate_access(
 		return _make_access_result(
 			false,
 			output_path,
-			class_name_value,
+			access_class_name,
 			ERR_INVALID_PARAMETER,
 			accessor_error,
 			false,
@@ -806,7 +865,7 @@ func generate_access(
 		return _make_access_result(
 			false,
 			output_path,
-			class_name_value,
+			access_class_name,
 			ERR_UNAUTHORIZED,
 			ownership_error,
 			false,
@@ -823,7 +882,7 @@ func generate_access(
 	generation_options["generator_id"] = _ARTIFACT_OWNER
 	var source_result: Dictionary = _access_generator.build_source_with_report(
 		schemas,
-		class_name_value,
+		access_class_name,
 		accessor,
 		generation_options
 	)
@@ -850,7 +909,7 @@ func generate_access(
 		return _make_access_result(
 			false,
 			output_path,
-			class_name_value,
+			access_class_name,
 			ERR_INVALID_DATA,
 			source_error,
 			false,
@@ -880,7 +939,7 @@ func generate_access(
 		return _make_access_result(
 			false,
 			output_path,
-			class_name_value,
+			access_class_name,
 			generate_error,
 			GFDiagnosticMessage.create(
 				"config_pipeline.could_not_generate_the_configuration_accessor",
@@ -898,7 +957,7 @@ func generate_access(
 	return _make_access_result(
 		true,
 		output_path,
-		class_name_value,
+		access_class_name,
 		OK,
 		"",
 		false,
@@ -1436,11 +1495,10 @@ func _with_stage_implementation_path(descriptor: Dictionary, stage: Object) -> D
 	return result
 
 
-## 仅接纳可追踪的具体实现和实例配置。空描述只禁止访问器增量命中。
+## 仅接纳可追踪的具体实现和实例配置。
 ## [br]
 ## @api private
-func _describe_access_generator() -> Dictionary:
-	var descriptor: Dictionary = _access_generator.get_stage_descriptor()
+func _describe_implementation(component: RefCounted, descriptor: Dictionary) -> Dictionary:
 	var source: Variant = descriptor.get("implementation_path")
 	var variant_id: Variant = descriptor.get("implementation_variant")
 	var version: Variant = descriptor.get("implementation_version")
@@ -1475,7 +1533,7 @@ func _describe_access_generator() -> Dictionary:
 			return {}
 		paths = declared.duplicate()
 	paths.append(source)
-	var script: Script = _access_generator.get_script()
+	var script: Script = component.get_script()
 	while script != null:
 		if not script.resource_path.is_empty():
 			paths.append(script.resource_path.get_slice("::", 0))
@@ -1835,6 +1893,8 @@ func _make_profile_export_result(
 		"recovery_action": ((GFVariantData.get_option_string_name(transaction_result, "recovery_action")) if recovery_required else &""),
 		"recovery_transaction": ((GFVariantData.get_option_dictionary(transaction_result, "recovery_transaction").duplicate(true)) if recovery_required else {}),
 	}
+	if build_result.has("dry_run"):
+		message_report["dry_run"] = build_result["dry_run"]
 	GFDiagnosticMessage.set_field(
 		message_report,
 		"error",
@@ -1880,6 +1940,45 @@ func _should_write_manifest(options: Dictionary, manifest_path: String) -> bool:
 		GFVariantData.get_option_bool(options, "changed_only")
 		or GFVariantData.get_option_bool(options, "write_manifest")
 		or not GFVariantData.get_option_string(options, "manifest_path").is_empty()
+	)
+
+
+## 根据实际写入阶段的合成选项判断预检模式，供执行和增量命中共用。
+## [br]
+## @api framework_internal
+## [br]
+## @param options: 本次导出的顶层选项。
+## [br]
+## @schema options: Dictionary，包含 dry_run、changed_only、write_manifest、manifest_path、manifest_options。
+## [br]
+## @param save_options: Profile 合成后的数据库选项。
+## [br]
+## @schema save_options: Dictionary，可包含 dry_run。
+## [br]
+## @param access_options: Profile 合成后的访问器选项。
+## [br]
+## @schema access_options: Dictionary，可包含 dry_run。
+## [br]
+## @param manifest_path: 本次导出解析后的清单路径。
+## [br]
+## @return 任一生效的预检开关打开时为 true。
+func is_export_preview(
+	options: Dictionary,
+	save_options: Dictionary,
+	access_options: Dictionary,
+	manifest_path: String
+) -> bool:
+	return (
+		GFVariantData.get_option_bool(options, "dry_run")
+		or GFVariantData.get_option_bool(save_options, "dry_run")
+		or GFVariantData.get_option_bool(access_options, "dry_run")
+		or (
+			_should_write_manifest(options, manifest_path)
+			and GFVariantData.get_option_bool(
+				GFVariantData.get_option_dictionary(options, "manifest_options"),
+				"dry_run"
+			)
+		)
 	)
 
 
@@ -2420,9 +2519,23 @@ func _export_one(
 			GFDiagnosticMessage.create("config_pipeline.authoring_input_changed_or_could_not_be_captured", "作者输入已变化或无法完整捕获；请重新预览。")
 		)
 	if profile != null:
-		var consumer: Dictionary = profile.resolve_consumer(options)
-		if GFVariantData.get_option_bool(consumer, "success"):
-			effective_options = consumer["options"]
+		var consumer: Dictionary = resolve_export_consumer(profile, options)
+		if not GFVariantData.get_option_bool(consumer, "success"):
+			var message: Variant = GFDiagnosticMessage.get_field(consumer, "error")
+			return _make_profile_export_result(
+				false,
+				_make_profile_failure(
+					profile.profile_id,
+					"invalid_consumer_target",
+					message
+				),
+				{},
+				{},
+				profile.profile_id,
+				"",
+				message
+			)
+		effective_options = consumer["options"]
 	var build_result: Dictionary = _build_profile(
 		profile,
 		effective_options,
@@ -2476,10 +2589,6 @@ func _export_one(
 	save_options["scan_filesystem"] = false
 	access_options["scan_filesystem"] = false
 	manifest_options["scan_filesystem"] = false
-	if GFVariantData.get_option_bool(effective_options, "dry_run"):
-		save_options["dry_run"] = true
-		access_options["dry_run"] = true
-		manifest_options["dry_run"] = true
 
 	# 在任何产物探测前先闭合整批 URI 身份，避免后续非法路径晚于已有产物读取才失败。
 	var output_path_result: Dictionary = _OUTPUT_PATH_POLICY_SCRIPT.resolve_output_path(
@@ -2539,14 +2648,13 @@ func _export_one(
 		manifest_helper
 	)
 	var should_write_manifest: bool = _should_write_manifest(effective_options, manifest_path)
-	var dry_run: bool = (
-		GFVariantData.get_option_bool(save_options, "dry_run")
-		or GFVariantData.get_option_bool(access_options, "dry_run")
-		or (
-			should_write_manifest
-			and GFVariantData.get_option_bool(manifest_options, "dry_run")
-		)
+	var dry_run: bool = is_export_preview(
+		effective_options,
+		save_options,
+		access_options,
+		manifest_path
 	)
+	build_result["dry_run"] = dry_run
 	var manifest_result: Dictionary = {}
 	if should_write_manifest:
 		var manifest_path_result: Dictionary = _OUTPUT_PATH_POLICY_SCRIPT.resolve_output_path(
@@ -2995,15 +3103,14 @@ func _export_targets(profile: GFConfigPipelineProfile, options: Dictionary) -> D
 			{ "target": target_id },
 			true
 		)
-		var consumer: Dictionary = profile.resolve_consumer(selected)
+		var consumer: Dictionary = resolve_export_consumer(profile, selected)
 		if not GFVariantData.get_option_bool(consumer, "success"):
 			result.failed_target = target_id
 			result.error = consumer.get("error")
 			return result
 		var effective: Dictionary = consumer.options
 		var accessor_path: String = profile.resolve_access_output_path(effective)
-		if accessor_path.get_extension().to_lower() == "gd":
-			var code_name: String = profile.resolve_access_class_name(effective)
+		for code_name: String in consumer.global_classes:
 			if global_classes.has(code_name):
 				result.error = (
 					"duplicate_access_class_name: %s (%s, %s)"
@@ -3057,6 +3164,12 @@ func _export_targets(profile: GFConfigPipelineProfile, options: Dictionary) -> D
 				return result
 			if helper.can_skip_export(freshness):
 				cached[target_id] = {
+					"dry_run": is_export_preview(
+						effective,
+						profile.make_save_options(effective),
+						profile.make_access_options(effective),
+						manifest_path
+					),
 					"success": true,
 					"output_path": profile.resolve_output_path(effective),
 					"access_output_path": profile.resolve_access_output_path(effective),
@@ -3065,6 +3178,7 @@ func _export_targets(profile: GFConfigPipelineProfile, options: Dictionary) -> D
 				}
 	if cached.size() == ids.size():
 		result.targets = cached
+		result.dry_run = _all_targets_preview(cached)
 		result.skipped = true
 		result.success = true
 		result.error = ""
@@ -3123,6 +3237,7 @@ func _export_targets(profile: GFConfigPipelineProfile, options: Dictionary) -> D
 		var successful: bool = GFVariantData.get_option_bool(delivery, "success")
 		result.targets[target_id] = {
 			"success": successful,
+			"dry_run": GFVariantData.get_option_bool(delivery, "dry_run"),
 			"output_path": built.output_path,
 			"access_output_path": profile.resolve_access_output_path(effective),
 			"manifest_path": GFVariantData.get_option_string(delivery, "manifest_path"),
@@ -3141,6 +3256,20 @@ func _export_targets(profile: GFConfigPipelineProfile, options: Dictionary) -> D
 			result.failed_target = target_id
 			result.report = report
 			return result
+	result["dry_run"] = _all_targets_preview(GFVariantData.get_option_dictionary(result, "targets"))
 	result["success"] = true
 	result["error"] = ""
 	return result
+
+
+## 聚合实际目标结果；混合批次保留各目标的执行模式。
+## [br]
+## @api private
+func _all_targets_preview(targets: Dictionary) -> bool:
+	for id: String in targets:
+		if not GFVariantData.get_option_bool(
+			GFVariantData.get_option_dictionary(targets, id),
+			"dry_run"
+		):
+			return false
+	return not targets.is_empty()

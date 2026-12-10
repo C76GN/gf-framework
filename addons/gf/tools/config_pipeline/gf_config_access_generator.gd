@@ -157,6 +157,7 @@ static func is_valid_global_class_name(value: String) -> bool:
 		if type_string(type_id) == value:
 			return false
 	return value not in [
+		"_",
 		"Variant",
 		"when",
 		"namespace",
@@ -187,6 +188,21 @@ func get_stage_descriptor() -> Dictionary:
 		"configuration_key": "",
 		"implementation_dependencies": [],
 	}
+
+
+## 声明该输出将注册的 Godot 全局类名，供导出前校验。匿名脚本生成器应返回空数组。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param output_path: 此次访问器的最终输出路径。
+## [br]
+## @param access_class_name: 项目为目标指定的名称，可为空。
+## [br]
+## @return 该输出实际注册的类名。内置 GDScript 生成器为 .gd 输出声明一个类。
+func get_global_class_names(output_path: String, access_class_name: String) -> PackedStringArray:
+	return PackedStringArray([access_class_name]) if output_path.get_extension().to_lower() == "gd" else PackedStringArray()
 
 
 ## 返回适合输出语言的单行生成文件标记。项目可按输出扩展名选择注释语法。

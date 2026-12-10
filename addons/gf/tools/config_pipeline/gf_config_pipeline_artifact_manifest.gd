@@ -811,7 +811,7 @@ func make_freshness_report(
 			"cacheable",
 			true
 		):
-			var _added: bool = reasons.append("access_generator_identity_unavailable")
+			var _added: bool = reasons.append("pipeline_identity_unavailable" if entry.id == "config_pipeline" else "access_generator_identity_unavailable")
 	for field: String in changed_fields:
 		var _append_changed_reason: bool = reasons.append("changed_%s" % field)
 	for output_path: String in missing_outputs:
@@ -1081,6 +1081,27 @@ func _make_profile_resource_entries(profile_path: String, budget_state: Dictiona
 	return entries
 
 
+## 将运行实例的可验证身份并入阶段指纹。缺失身份时保留诊断并禁用复用。
+## [br]
+## @api private
+func _configured_implementation(definition: Dictionary, identity: Dictionary) -> Dictionary:
+	var stage: Dictionary = definition.duplicate(true)
+	if identity.is_empty():
+		stage["cacheable"] = false
+		return stage
+	stage["path"] = identity.implementation_path
+	for field: String in [
+		"implementation_version",
+		"implementation_variant",
+		"configuration_key",
+	]:
+		stage[field] = identity[field]
+	var dependencies: PackedStringArray = GFVariantData.get_option_packed_string_array(definition, "implementation_dependencies").duplicate()
+	dependencies.append_array(GFVariantData.get_option_packed_string_array(identity, "implementation_dependencies"))
+	stage["implementation_dependencies"] = dependencies
+	return stage
+
+
 ## 汇集契约、框架和 Godot 版本及阶段文件摘要；自定义阶段数量须匹配流水线，生成访问器时另纳入访问器阶段，失败仍返回可诊断的部分指纹。
 ## [br]
 ## @api private
@@ -1108,6 +1129,7 @@ func _make_compiler_fingerprint(
 			)
 		)
 		valid_stage_descriptors = false
+	var target: Dictionary = stage_descriptors[_PIPELINE_STAGE_IDS.find(GFConfigPipelineTargetStage.STAGE_ID)] if valid_stage_descriptors else {}
 	for definition: Dictionary in _COMPILER_STAGE_DEFINITIONS:
 		var definition_id: String = GFVariantData.get_option_string(definition, "id")
 		var configured_index: int = _PIPELINE_STAGE_IDS.find(definition_id)
@@ -1122,6 +1144,13 @@ func _make_compiler_fingerprint(
 			if descriptor.has("implementation_variant"):
 				stage["implementation_variant"] = descriptor["implementation_variant"]
 			stage_definitions.append(stage)
+		elif definition_id == "config_pipeline":
+			stage_definitions.append(
+				_configured_implementation(
+					definition,
+					GFVariantData.get_option_dictionary(target, "pipeline")
+				)
+			)
 		else:
 			stage_definitions.append(definition)
 	if (
@@ -1133,20 +1162,12 @@ func _make_compiler_fingerprint(
 	):
 		for definition: Dictionary in _ACCESS_COMPILER_STAGE_DEFINITIONS:
 			if definition.id == "config_access_generator" and valid_stage_descriptors:
-				var target: Dictionary = stage_descriptors[_PIPELINE_STAGE_IDS.find(GFConfigPipelineTargetStage.STAGE_ID)]
-				var generator: Dictionary = GFVariantData.get_option_dictionary(target, "access_generator")
-				var access: Dictionary = definition.duplicate(true)
-				if generator.is_empty():
-					access["cacheable"] = false
-				else:
-					access["path"] = generator.implementation_path
-					access["implementation_version"] = generator.implementation_version
-					access["implementation_variant"] = generator.implementation_variant
-					access["configuration_key"] = generator.configuration_key
-					var dependencies: PackedStringArray = GFVariantData.get_option_packed_string_array(definition, "implementation_dependencies").duplicate()
-					dependencies.append_array(GFVariantData.get_option_packed_string_array(generator, "implementation_dependencies"))
-					access["implementation_dependencies"] = dependencies
-				stage_definitions.append(access)
+				stage_definitions.append(
+					_configured_implementation(
+						definition,
+						GFVariantData.get_option_dictionary(target, "access_generator")
+					)
+				)
 			else:
 				stage_definitions.append(definition)
 

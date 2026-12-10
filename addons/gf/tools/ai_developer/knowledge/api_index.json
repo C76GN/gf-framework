@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "d8411115b466e3b485f0a84c987a1442c72b64f07973f7ec07392df7a8d3a490",
+  "source_digest": "2d14535029431666374bc71ac1de83fba792b1d8f22c4c22e792dfce5eb3eacb",
   "class_count": 956,
   "autoload_count": 1,
   "package_count": 64,
@@ -19427,6 +19427,13 @@
         },
         {
           "kind": "func",
+          "name": "get_global_class_names",
+          "signature": "func get_global_class_names(output_path: String, access_class_name: String) -> PackedStringArray",
+          "summary": "声明该输出将注册的 Godot 全局类名，供导出前校验。匿名脚本生成器应返回空数组。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "get_artifact_marker",
           "signature": "func get_artifact_marker(_output_path: String) -> String",
           "summary": "返回适合输出语言的单行生成文件标记。项目可按输出扩展名选择注释语法。",
@@ -19884,6 +19891,13 @@
         },
         {
           "kind": "func",
+          "name": "get_implementation_descriptor",
+          "signature": "func get_implementation_descriptor() -> Dictionary",
+          "summary": "声明实际流水线的源码、实现变体和影响产物的实例设置，供增量导出核验。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "build_table",
           "signature": "func build_table(source: GFConfigPipelineTableSource, options: Dictionary = {}) -> Dictionary",
           "summary": "从来源文件构建单表资源。",
@@ -20162,7 +20176,7 @@
           "kind": "var",
           "name": "access_class_name",
           "signature": "var access_class_name: String = \"\"",
-          "summary": "生成访问器的代码类型名。具名目标写入 GDScript 时必须明确指定。",
+          "summary": "生成访问器的代码类型名。内置 GDScript 生成器要求具名目标指定全局类名。项目生成器可声明匿名输出。",
           "visibility": "public"
         },
         {

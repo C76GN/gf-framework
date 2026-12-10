@@ -54,6 +54,7 @@ static func make_command_report(result: Dictionary) -> Dictionary:
 	var brief: Dictionary = {
 		"operation": str(result.get("operation", "export")),
 		"report": report,
+		"dry_run": GFVariantData.get_option_bool(result, "dry_run"),
 		"targets": GFVariantData.get_option_dictionary(run, "targets"),
 		"failed_target": run.get("failed_target", ""),
 		"skipped": GFVariantData.get_option_bool(run, "skipped"),

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigPipelineConsumerTarget" path="addons/gf/tools/config_pipeline/gf_config_pipeline_consumer_target.gd" module="tools" extends="Resource" classDigest="0ae1c86d5209b8b793a1f0f30eb3852ded4230e8444024122fbde26a48c2dd1b">
+<class name="GFConfigPipelineConsumerTarget" path="addons/gf/tools/config_pipeline/gf_config_pipeline_consumer_target.gd" module="tools" extends="Resource" classDigest="30997d7b338acf9a65ed5268a76d75e8f7965e978552cc6332de57456ab85192">
 	<description>GFConfigPipelineConsumerTarget: 项目声明的配置消费目标。
 根表与每表可见顶层字段均显式列出。字段是完整值单元，包含其结构化类型；
 不按行内容推测依赖，不通过引用自动授权其他字段。未声明表或字段默认不可见。</description>
@@ -63,7 +63,7 @@
 		</member>
 		<member kind="property" name="access_class_name" decorators="@export">
 			<signature>var access_class_name: String = ""</signature>
-			<description>生成访问器的代码类型名。具名目标写入 GDScript 时必须明确指定。</description>
+			<description>生成访问器的代码类型名。内置 GDScript 生成器要求具名目标指定全局类名。项目生成器可声明匿名输出。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="since">unreleased</tag>

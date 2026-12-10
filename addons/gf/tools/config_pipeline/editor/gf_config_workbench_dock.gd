@@ -1728,7 +1728,7 @@ func _show_result(result: Dictionary) -> void:
 		artifacts_written = (
 			artifacts_written
 			or (
-				not GFVariantData.get_option_bool(result, "dry_run")
+				not GFVariantData.get_option_bool(delivery, "dry_run")
 				and not GFVariantData.get_option_bool(delivery, "skipped")
 			)
 		)

@@ -270,15 +270,6 @@ func resolve_consumer(options: Dictionary = {}) -> Dictionary:
 			return failure
 		effective_paths[identity] = true
 		effective[role] = canonical
-	if resolve_access_output_path(effective).get_extension().to_lower() == "gd":
-		var code_name: String = resolve_access_class_name(effective)
-		if not GFConfigAccessGenerator.is_valid_global_class_name(code_name):
-			GFDiagnosticMessage.set_field(
-				failure,
-				"error",
-				"invalid_consumer_access_class_name: " + String(selected_id)
-			)
-			return failure
 	return {
 		"success": true,
 		"target": target,
@@ -417,8 +408,12 @@ func resolve_access_class_name(overrides: Dictionary = {}) -> String:
 	var override_class_name: String = GFVariantData.get_option_string(overrides, "access_class_name")
 	if overrides.has("access_class_name"):
 		return override_class_name
-	if overrides.has("target"):
-		var selected: StringName = GFVariantData.get_option_string_name(overrides, "target")
+	var selected: StringName = GFVariantData.get_option_string_name(
+		overrides,
+		"target",
+		default_consumer_target
+	)
+	if selected != &"":
 		for target: GFConfigPipelineConsumerTarget in consumer_targets:
 			if target != null and target.target_id == selected:
 				if not target.access_class_name.is_empty() or GFVariantData.get_option_string(

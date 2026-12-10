@@ -262,7 +262,7 @@ func inspect_profile_path(profile_path: String, options: Dictionary = {}) -> Dic
 ## [br]
 ## @return: 执行结果及所选操作的凭据。
 ## [br]
-## @schema return: Dictionary，包含 success、operation、profile_path、profile_id、output_path、database、report、table_results、load_result、build_result、save_result、access_result、export_result、manifest_path、manifest、manifest_result、freshness_report、skipped、changed_only、error_code 和 error。多目标导出返回 targets 及 failed_target。
+## @schema return: Dictionary，包含 success、operation、profile_path、profile_id、output_path、database、report、table_results、load_result、build_result、save_result、access_result、export_result、manifest_path、manifest、manifest_result、freshness_report、skipped、changed_only、error_code 和 error。完成预检或写入后返回实际 dry_run。多目标导出还返回 targets 及 failed_target。
 func export_profile_path(profile_path: String, options: Dictionary = {}) -> Dictionary:
 	var load_result: Dictionary = load_profile(profile_path, options)
 	if not GFVariantData.get_option_bool(load_result, "success"):
@@ -295,7 +295,7 @@ func export_profile_path(profile_path: String, options: Dictionary = {}) -> Dict
 		return grouped
 	var manifest_helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
 	manifest_helper.configure_compiler_stages(pipeline.get_stage_descriptors())
-	var consumer: Dictionary = profile.resolve_consumer(options)
+	var consumer: Dictionary = pipeline.resolve_export_consumer(profile, options)
 	if (not GFVariantData.get_option_bool(consumer, "success")):
 		var invalid_consumer: Dictionary = pipeline.export_profile(profile, options)
 		return _make_export_run_result(
@@ -352,7 +352,7 @@ func export_profile_path(profile_path: String, options: Dictionary = {}) -> Dict
 				scan_report
 			)
 		if manifest_helper.can_skip_export(freshness_report):
-			return _make_skipped_export_run_result(
+			var cached: Dictionary = _make_skipped_export_run_result(
 				profile_path,
 				load_result,
 				profile,
@@ -360,6 +360,13 @@ func export_profile_path(profile_path: String, options: Dictionary = {}) -> Dict
 				manifest_path,
 				freshness_report
 			)
+			cached["dry_run"] = pipeline.is_export_preview(
+				effective_options,
+				profile.make_save_options(effective_options),
+				profile.make_access_options(effective_options),
+				manifest_path
+			)
+			return cached
 
 	var export_result: Dictionary = pipeline.export_profile(profile, effective_options)
 	var run_result: Dictionary = _make_export_run_result(
@@ -714,6 +721,8 @@ func _make_export_run_result(
 		"changed_only": false,
 		"error_code": OK if GFVariantData.get_option_bool(export_result, "success") else ERR_INVALID_DATA,
 	}
+	if export_result.has("dry_run"):
+		message_report["dry_run"] = export_result["dry_run"]
 	GFDiagnosticMessage.set_field(
 		message_report,
 		"error",

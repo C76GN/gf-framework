@@ -7083,7 +7083,10 @@ func test_named_accessor_batch_rejects_duplicate_classes_before_writing() -> voi
 		profile.consumer_targets[1].access_class_name = invalid
 		assert_false(
 			GFVariantData.get_option_bool(
-				profile.resolve_consumer({ "target": "server" }),
+				pipeline.export_profile(
+					profile,
+					{ "target": "server" }
+				),
 				"success"
 			),
 			invalid

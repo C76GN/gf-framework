@@ -19,6 +19,7 @@
 | 常量 | [`DEFAULT_CLASS_NAME`](#member-gfconfigaccessgenerator-constants-default_class_name) | `const DEFAULT_CLASS_NAME: String = "GFConfigAccess"` |
 | 常量 | [`DEFAULT_PROVIDER_ACCESSOR`](#member-gfconfigaccessgenerator-constants-default_provider_accessor) | `const DEFAULT_PROVIDER_ACCESSOR: String = "null"` |
 | 方法 | [`get_stage_descriptor`](#member-gfconfigaccessgenerator-methods-get_stage_descriptor) | `func get_stage_descriptor() -> Dictionary:` |
+| 方法 | [`get_global_class_names`](#member-gfconfigaccessgenerator-methods-get_global_class_names) | `func get_global_class_names(output_path: String, access_class_name: String) -> PackedStringArray:` |
 | 方法 | [`get_artifact_marker`](#member-gfconfigaccessgenerator-methods-get_artifact_marker) | `func get_artifact_marker(_output_path: String) -> String:` |
 | 方法 | [`get_capabilities`](#member-gfconfigaccessgenerator-methods-get_capabilities) | `static func get_capabilities() -> Dictionary:` |
 | 方法 | [`generate`](#member-gfconfigaccessgenerator-methods-generate) | `func generate( schemas: Array, output_path: String = DEFAULT_OUTPUT_PATH, overwrite_existing: bool = true, access_class_name: String = DEFAULT_CLASS_NAME, provider_accessor: String = DEFAULT_PROVIDER_ACCESSOR, options: Dictionary = {} ) -> Error:` |
@@ -89,6 +90,28 @@ func get_stage_descriptor() -> Dictionary:
 结构：
 
 - `return`: Dictionary。implementation_path:String 为独立源码或内部类的外层源码 URI；implementation_variant:String 区分同文件实现；implementation_version:int 为正整数；configuration_key:String 稳定表示影响输出的全部实例设置，无配置时为空；implementation_dependencies:Array[String] 或 PackedStringArray 列出额外输入文件。
+
+<a id="member-gfconfigaccessgenerator-methods-get_global_class_names"></a>
+
+### `get_global_class_names`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func get_global_class_names(output_path: String, access_class_name: String) -> PackedStringArray:
+```
+
+声明该输出将注册的 Godot 全局类名，供导出前校验。匿名脚本生成器应返回空数组。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `output_path` | 此次访问器的最终输出路径。 |
+| `access_class_name` | 项目为目标指定的名称，可为空。 |
+
+返回：该输出实际注册的类名。内置 GDScript 生成器为 .gd 输出声明一个类。
 
 <a id="member-gfconfigaccessgenerator-methods-get_artifact_marker"></a>
 
