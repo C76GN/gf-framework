@@ -927,7 +927,196 @@ func test_pipeline_build_result_exposes_the_ir_used_by_target_stage() -> void:
 	)
 
 
+func test_incremental_export_requires_concrete_stage_and_configuration() -> void:
+	for explicit_targets: bool in [false, true]:
+		var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+		_setup_consumer_profile(
+			profile,
+			["client"]
+		)
+		var path: String = profile.consumer_targets[0].output_path
+		var options: Dictionary = { "changed_only": true, "manifest_path": _track_path(path + ".manifest.json") }
+		if explicit_targets:
+			options["targets"] = ["client"]
+		var tracked: TrackedStageB = TrackedStageB.new()
+		var stages: Array[StampStage] = [
+			StampStage.new(),
+			OtherStampStage.new(),
+			TrackedStageA.new(),
+			tracked,
+			tracked,
+			tracked,
+			InheritedStage.new(),
+		]
+		for i: int in stages.size():
+			if i == 5:
+				tracked.suffix = "-changed"
+			var stage: StampStage = stages[i]
+			var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(
+				null,
+				null,
+				null,
+				stage
+			)
+			var run: Dictionary = pipeline.export_profile(profile, options)
+			assert_true(
+				GFVariantData.get_option_bool(run, "success"),
+				str(run.get("error"))
+			)
+			assert_eq(
+				GFVariantData.get_option_bool(run, "skipped"),
+				i == 4
+			)
+			var document: Dictionary = GFVariantData.as_dictionary(JSON.parse_string(FileAccess.get_file_as_string(path)))
+			assert_eq(
+				GFVariantData.get_option_string(
+					GFVariantData.get_option_dictionary(document, "metadata"),
+					"implementation"
+				),
+				stage.stamp()
+			)
+
+
+func test_batch_reports_each_evaluated_target_and_counts_author_issues_once() -> void:
+	var profile: GFConfigPipelineProfile = preload("fixtures/target_warning_profile.gd").new()
+	_setup_consumer_profile(
+		profile,
+		["client", "server"]
+	)
+	for scenario: String in [
+		"client",
+		"both",
+		"reject_server",
+	]:
+		profile.set(
+			"reject_server",
+			scenario == "reject_server"
+		)
+		var ids: Array = ["client"] if scenario == "client" else ["client", "server"]
+		var result: Dictionary = profile.create_pipeline().export_profile(
+			profile,
+			{ "targets": ids }
+		)
+		assert_eq(
+			GFVariantData.get_option_bool(result, "success"),
+			scenario != "reject_server"
+		)
+		var report: Dictionary = GFVariantData.get_option_dictionary(result, "report")
+		var errors: int = 1 if scenario == "reject_server" else 0
+		assert_eq(
+			GFVariantData.get_option_int(report, "error_count"),
+			errors
+		)
+		assert_eq(
+			GFVariantData.get_option_int(report, "warning_count"),
+			ids.size() + 1 - errors
+		)
+		var scopes: Array[String] = []
+		for issue: Dictionary in GFVariantData.get_option_array(report, "issues"):
+			scopes.append(
+				GFVariantData.get_option_string(
+					issue,
+					"target_id",
+					"shared"
+				) + "/" + GFVariantData.get_option_string(issue, "kind") + "/" + GFVariantData.get_option_string(issue, "severity")
+			)
+		var expected: Array[String] = ["shared/author_name/warning", "client/consumer_name/warning"]
+		if ids.size() == 2:
+			expected.append("server/consumer_name/" + ("error" if errors > 0 else "warning"))
+		assert_eq(scopes, expected)
+
+
+func test_cli_target_and_targets_expose_the_same_projected_warnings() -> void:
+	var profile: GFConfigPipelineProfile = preload("fixtures/target_warning_profile.gd").new()
+	_setup_consumer_profile(
+		profile,
+		["client"]
+	)
+	var path: String = _track_path(profile.consumer_targets[0].output_path + ".profile.tres")
+	assert_eq(
+		ResourceSaver.save(profile, path),
+		OK
+	)
+	for selector: String in ["--target", "--targets"]:
+		var output: Array = []
+		var code: int = OS.execute(
+			OS.get_executable_path(),
+			[
+				"--headless",
+				"--path",
+				ProjectSettings.globalize_path("res://"),
+				"-s",
+				"res://addons/gf/tools/config_pipeline/gf_config_pipeline_cli.gd",
+				"--",
+				"--profile",
+				path,
+				selector,
+				"client",
+				"--json",
+				"--compact",
+			],
+			output,
+			true
+		)
+		var transcript: String = "\n".join(PackedStringArray(output))
+		assert_eq(
+			code,
+			0,
+			transcript.right(1500)
+		)
+		var report: Dictionary = {}
+		for line: String in transcript.split("\n", false):
+			if line.begins_with("{"):
+				var command: Dictionary = GFVariantData.as_dictionary(JSON.parse_string(line))
+				report = GFVariantData.get_option_dictionary(
+					GFVariantData.get_option_dictionary(command, "runner_result"),
+					"report"
+				)
+		assert_eq(
+			GFVariantData.get_option_int(report, "warning_count"),
+			2,
+			selector
+		)
+		var issues: Array = GFVariantData.get_option_array(report, "issues")
+		assert_eq(
+			issues.size(),
+			2
+		)
+		if issues.size() == 2:
+			assert_eq(
+				GFVariantData.get_option_string(
+					GFVariantData.as_dictionary(issues[1]),
+					"target_id"
+				),
+				"client"
+			)
+		assert_true(FileAccess.file_exists(profile.consumer_targets[0].output_path))
+
+
 # --- 私有/辅助方法 ---
+
+func _setup_consumer_profile(profile: GFConfigPipelineProfile, ids: Array) -> void:
+	var prefix: String = "user://consumer-stage-" + GFUuid.generate_v4()
+	profile.sources = [
+		_make_source(
+			_write_text(
+				prefix + ".csv",
+				"id,name,power\n1,LongPotion,3\n"
+			),
+			_make_item_schema()
+		),
+	]
+	for id: String in ids:
+		var target: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
+		target.target_id = StringName(id)
+		target.output_path = _track_path(prefix + id + ".json")
+		target.root_tables = ["items"]
+		target.visible_fields = {
+			"items": ["id", "name"],
+		}
+		profile.consumer_targets.append(target)
+	profile.default_consumer_target = &"client"
+
 
 func _make_source(path: String, schema: GFConfigTableSchema = null) -> GFConfigPipelineTableSource:
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
@@ -1092,3 +1281,54 @@ class MutatingSourceCommitStage extends GFConfigPipelineCommitStage:
 			var _store_result: bool = source_file.store_string(replacement_text)
 			source_file.close()
 		return transaction
+
+
+class StampStage extends GFConfigPipelineTargetStage:
+	func get_stage_descriptor() -> Dictionary:
+		var descriptor: Dictionary = super.get_stage_descriptor()
+		descriptor["implementation_path"] = "res://tests/gf_core/tools/config_pipeline/test_gf_config_pipeline_stages.gd"
+		return descriptor
+
+
+	func stamp() -> String:
+		return "A"
+
+
+	func materialize_database(compilation_ir: GFConfigPipelineIR, options: Dictionary = {}) -> Dictionary:
+		var result: Dictionary = super.materialize_database(compilation_ir, options)
+		if GFVariantData.get_option_bool(result, "success"):
+			var database: GFConfigDatabaseResource = result.database
+			database.metadata["implementation"] = stamp()
+		return result
+
+
+class OtherStampStage extends StampStage:
+	func stamp() -> String:
+		return "B"
+
+
+class TrackedStageA extends StampStage:
+	func get_stage_descriptor() -> Dictionary:
+		var descriptor: Dictionary = super.get_stage_descriptor()
+		descriptor["implementation_variant"] = "A"
+		descriptor["configuration_key"] = ""
+		return descriptor
+
+
+class TrackedStageB extends OtherStampStage:
+	var suffix: String = ""
+
+	func stamp() -> String:
+		return "B" + suffix
+
+
+	func get_stage_descriptor() -> Dictionary:
+		var descriptor: Dictionary = super.get_stage_descriptor()
+		descriptor["implementation_variant"] = "B"
+		descriptor["configuration_key"] = suffix
+		return descriptor
+
+
+class InheritedStage extends TrackedStageB:
+	func stamp() -> String:
+		return "inherited"

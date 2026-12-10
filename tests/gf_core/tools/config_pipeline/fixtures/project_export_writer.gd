@@ -3,6 +3,13 @@ extends GFConfigPipelineTargetStage
 
 const Artifact = preload("res://addons/gf/kernel/editor/gf_generated_artifact_report.gd")
 
+func get_stage_descriptor() -> Dictionary:
+	var descriptor: Dictionary = super.get_stage_descriptor()
+	descriptor["implementation_variant"] = "project_writer"
+	descriptor["configuration_key"] = ""
+	return descriptor
+
+
 func write_custom_format(
 	database: GFConfigDatabaseResource,
 	output_path: String,

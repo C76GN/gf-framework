@@ -7,6 +7,13 @@ static var last_completion_pid: int = 0
 var folder: String = ""
 
 
+func get_stage_descriptor() -> Dictionary:
+	var descriptor: Dictionary = super.get_stage_descriptor()
+	descriptor["implementation_variant"] = "project_commit"
+	descriptor["configuration_key"] = str(fail_next_cleanup)
+	return descriptor
+
+
 func begin(paths: PackedStringArray, options: Dictionary = {}) -> Dictionary:
 	folder = paths[0].get_base_dir()
 	return super.begin(paths, options)

@@ -79,7 +79,7 @@ Windows / Godot 4.7.2 的一次本地整数表测量中，10×100×20 的 Valida
 
 `GFConfigPipelineTableIR` 与 `GFConfigPipelineIR` 都带稳定 `FORMAT` / `FORMAT_VERSION`。Table IR 创建时会深拷贝记录、schema、来源映射和元数据，读取接口始终返回可变载荷的副本；数据库 IR 对重复表名 fail closed，并且只有 `seal()` 成功后才能交给 Target，封存后继续注册表会失败。数据库 IR 返回的表数组容器也是副本，元素则是已封装可变载荷的 Table IR。这个所有权和生命周期边界保证自定义 Target、并行预览或后续缓存不会通过共享 `Dictionary` / `Resource` 引用反向污染编译结果。
 
-项目或独立工具插件确实需要替换来源或目标时，可以继承对应 Stage，并通过 `configure_stages()` 注入。自定义阶段必须保持内置输入输出契约，只替换稳定机制；远程表服务、业务字段解释、分端裁剪、热更新签名和发布审批仍应留在项目流水线。`get_stage_descriptors()` 会按实际执行顺序返回阶段 ID、实现版本、实现路径、`implementation_dependencies` 和契约，可用于诊断、编译指纹与工具展示。具名脚本会自动提供 `implementation_path`；阶段依赖的 schema、列、Importer 或其他辅助实现必须显式列入 `implementation_dependencies`。运行时内部类或动态脚本若没有稳定资源路径，必须在描述器中显式声明可追踪的实现路径，否则产物新鲜度检查应 fail closed。
+项目或独立工具插件确实需要替换来源或目标时，可以继承对应 Stage，并通过 `configure_stages()` 注入。自定义阶段必须保持内置输入输出契约，只替换稳定机制；远程表服务、业务字段解释、分端裁剪、热更新签名和发布审批仍应留在项目流水线。`get_stage_descriptors()` 会按实际执行顺序返回阶段 ID、实现版本、实现路径、`implementation_dependencies` 和契约，可用于诊断、编译指纹与工具展示。具名脚本会自动提供 `implementation_path`；阶段依赖的 schema、列、Importer 或其他辅助实现必须显式列入 `implementation_dependencies`。项目阶段参与增量复用时，具体脚本须覆盖 `get_stage_descriptor()`，提供区分实现的 `implementation_variant` 和稳定表示所有影响产物设置的 `configuration_key`（无设置时显式填空字符串）。内部类还要填写其外层源码的 URI。未声明完整身份的阶段仍能执行，每次导出均重新构建。
 
 ## 构建工作预算
 

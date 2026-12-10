@@ -811,7 +811,12 @@ func make_freshness_report(
 			"cacheable",
 			true
 		):
-			var _added: bool = reasons.append("pipeline_identity_unavailable" if entry.id == "config_pipeline" else "access_generator_identity_unavailable")
+			var reason: String = "stage_identity_unavailable:" + GFVariantData.get_option_string(entry, "id")
+			if entry.id == "config_pipeline":
+				reason = "pipeline_identity_unavailable"
+			elif entry.id == "config_access_generator":
+				reason = "access_generator_identity_unavailable"
+			var _added: bool = reasons.append(reason)
 	for field: String in changed_fields:
 		var _append_changed_reason: bool = reasons.append("changed_%s" % field)
 	for output_path: String in missing_outputs:
@@ -852,7 +857,7 @@ func get_default_manifest_path(output_path: String) -> String:
 ## [br]
 ## @param stage_descriptors: 按 Reader、Layout、Validation、Target、Commit 排列的阶段描述。
 ## [br]
-## @schema stage_descriptors: Array[Dictionary]，每项包含 stage_id、implementation_version、implementation_path、可选 implementation_dependencies 与 implementation_variant。后者标识同一文件内的不同实现或无独立文件的源码版本。
+## @schema stage_descriptors: Array[Dictionary]，每项包含 stage_id、implementation_version、implementation_path、implementation_dependencies 和 cacheable。可复用的描述还包含标识具体实现的 implementation_variant 和表示产物相关设置的 configuration_key。
 func configure_compiler_stages(stage_descriptors: Array[Dictionary]) -> void:
 	_compiler_stage_descriptors.clear()
 	for descriptor: Dictionary in stage_descriptors:
@@ -1141,8 +1146,10 @@ func _make_compiler_fingerprint(
 				"path": GFVariantData.get_option_string(descriptor, "implementation_path"),
 				"implementation_dependencies": GFVariantData.get_option_packed_string_array(descriptor, "implementation_dependencies"),
 			}
-			if descriptor.has("implementation_variant"):
-				stage["implementation_variant"] = descriptor["implementation_variant"]
+			stage["cacheable"] = GFVariantData.get_option_bool(descriptor, "cacheable")
+			for field: String in ["implementation_variant", "configuration_key"]:
+				if descriptor.get(field) is String:
+					stage[field] = descriptor[field]
 			stage_definitions.append(stage)
 		elif definition_id == "config_pipeline":
 			stage_definitions.append(
@@ -1198,7 +1205,17 @@ func _make_compiler_fingerprint(
 		):
 			stage_entries.append(stage_entry)
 			break
-		if (not GFVariantData.get_option_bool(file_report, "exists") or not GFVariantData.get_option_string(file_report, "error").is_empty()):
+		if (
+			GFVariantData.get_option_bool(
+				definition,
+				"cacheable",
+				true
+			)
+			and (
+				not GFVariantData.get_option_bool(file_report, "exists")
+				or not GFVariantData.get_option_string(file_report, "error").is_empty()
+			)
+		):
 			_set_digest_budget_failure(
 				budget_state,
 				"freshness_compiler_stage_unavailable",
@@ -1213,7 +1230,11 @@ func _make_compiler_fingerprint(
 		for key: String in ["cacheable", "configuration_key"]:
 			if definition.has(key):
 				stage_entry[key] = definition[key]
-		if definition.has("implementation_variant"):
+		if definition.has("implementation_variant") and GFVariantData.get_option_bool(
+			definition,
+			"cacheable",
+			true
+		):
 			var variant_id: Variant = definition["implementation_variant"]
 			if not variant_id is String or str(variant_id).is_empty():
 				_set_digest_budget_failure(
@@ -1275,6 +1296,12 @@ func _make_compiler_dependency_entries(
 				or dependency_path.begins_with("user://")
 			)
 		):
+			if not GFVariantData.get_option_bool(
+				definition,
+				"cacheable",
+				true
+			):
+				continue
 			_set_digest_budget_failure(
 				budget_state,
 				"freshness_compiler_dependency_invalid",
@@ -1316,7 +1343,17 @@ func _make_compiler_dependency_entries(
 			true
 		):
 			break
-		if (not GFVariantData.get_option_bool(file_report, "exists") or not GFVariantData.get_option_string(file_report, "error").is_empty()):
+		if (
+			GFVariantData.get_option_bool(
+				definition,
+				"cacheable",
+				true
+			)
+			and (
+				not GFVariantData.get_option_bool(file_report, "exists")
+				or not GFVariantData.get_option_string(file_report, "error").is_empty()
+			)
+		):
 			_set_digest_budget_failure(
 				budget_state,
 				"freshness_compiler_dependency_unavailable",

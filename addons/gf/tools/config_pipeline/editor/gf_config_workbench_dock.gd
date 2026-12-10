@@ -1657,8 +1657,7 @@ func _show_result(result: Dictionary) -> void:
 	for value: Variant in GFVariantData.get_option_array(report, "issues"):
 		var issue: Dictionary = GFVariantData.as_dictionary(value)
 		var item: TreeItem = _issues.create_item(root)
-		item.set_text(
-			0,
+		var label: String = (
 			"%s / %s"
 			% [
 				GFEditorText.report(
@@ -1667,6 +1666,11 @@ func _show_result(result: Dictionary) -> void:
 				),
 				GFVariantData.get_option_string(issue, "kind"),
 			]
+		)
+		var target_id: String = GFVariantData.get_option_string(issue, "target_id")
+		item.set_text(
+			0,
+			label if target_id.is_empty() else target_id + " · " + label
 		)
 		item.set_text(
 			1,

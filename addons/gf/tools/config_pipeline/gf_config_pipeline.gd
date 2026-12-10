@@ -180,31 +180,37 @@ func configure_stages(
 ## @schema return: Array[Dictionary]，每项包含 stage_id、implementation_version、implementation_path、implementation_dependencies 和阶段契约字段。
 func get_stage_descriptors() -> Array[Dictionary]:
 	var descriptors: Array[Dictionary] = [
-		_with_stage_implementation_path(
+		_describe_stage(
 			_reader_stage.get_stage_descriptor(),
-			_reader_stage
+			_reader_stage,
+			GFConfigPipelineReaderStage
 		),
-		_with_stage_implementation_path(
+		_describe_stage(
 			_layout_stage.get_stage_descriptor(),
-			_layout_stage
+			_layout_stage,
+			GFConfigPipelineLayoutStage
 		),
-		_with_stage_implementation_path(
+		_describe_stage(
 			_validation_stage.get_stage_descriptor(),
-			_validation_stage
+			_validation_stage,
+			GFConfigPipelineValidationStage
 		),
-		_with_stage_implementation_path(
+		_describe_stage(
 			_target_stage.get_stage_descriptor(),
-			_target_stage
+			_target_stage,
+			GFConfigPipelineTargetStage
 		),
-		_with_stage_implementation_path(
+		_describe_stage(
 			_commit_stage.get_stage_descriptor(),
-			_commit_stage
+			_commit_stage,
+			GFConfigPipelineCommitStage
 		),
 	]
 	var target: Dictionary = descriptors[3]
 	target["pipeline"] = _describe_implementation(
 		self,
-		get_implementation_descriptor()
+		get_implementation_descriptor(),
+		&"get_implementation_descriptor"
 	)
 	target["access_generator"] = _describe_implementation(
 		_access_generator,
@@ -464,7 +470,7 @@ func resolve_export_consumer(profile: GFConfigPipelineProfile, options: Dictiona
 ## [br]
 ## @return: 导出结果。
 ## [br]
-## @schema return: Dictionary，含 success、error、profile_id。完成预检或写入后，dry_run 表示实际执行模式。单目标含 database、report、table_results、build_result、save_result、access_result、manifest_path、manifest、manifest_result、source_validation_report、output_path 和 transaction_result。多目标含 targets（各目标的 success、dry_run 与产物路径）及 failed_target，共用作者表且逐目标完成文件事务。失败时已成功的目标可以留在暂存目录。来源变化会拒绝或回滚当前目标。recovery_required 为 true 时，同一进程按 recovery_action 使用 recovery_transaction 完成恢复。
+## @schema return: Dictionary，含 success、error、profile_id。完成预检或写入后，dry_run 表示实际执行模式。单目标含 database、report、table_results、build_result、save_result、access_result、manifest_path、manifest、manifest_result、source_validation_report、output_path 和 transaction_result。多目标含 targets（各目标的 success、dry_run 与产物路径）及 failed_target，report 按 target_id 标记各目标问题并仅统计一次共享作者问题，共用作者表且逐目标完成文件事务。失败时已成功的目标可以留在暂存目录。来源变化会拒绝或回滚当前目标。recovery_required 为 true 时，同一进程按 recovery_action 使用 recovery_transaction 完成恢复。
 func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:
 	if (
 		profile != null
@@ -1454,12 +1460,16 @@ func _build_database(
 		target_result["success"] = true
 		target_result["error"] = ""
 		target_result["error_kind"] = ""
+	var report_target: StringName = &""
 	if projection != null and GFVariantData.get_option_bool(target_result, "success"):
 		report_builder.merge_report(
 			report,
 			GFVariantData.get_option_dictionary(target_result, "report")
 		)
 		target_result = _target_stage.materialize_database(compilation_ir, options)
+		if projection is GFConfigPipelineConsumerTarget:
+			var selected: GFConfigPipelineConsumerTarget = projection
+			report_target = selected.target_id
 	var target_database: GFConfigDatabaseResource = _get_database_from_result(target_result)
 	if target_database != null:
 		database = target_database
@@ -1467,10 +1477,11 @@ func _build_database(
 		all_tables_succeeded = false
 	var database_report: Dictionary = GFVariantData.get_option_dictionary(target_result, "report")
 	if not database_report.is_empty():
-		report_builder.merge_report(
+		_merge_scoped_report(
+			report_builder,
 			report,
 			database_report,
-			false
+			report_target
 		)
 	if not GFVariantData.get_option_bool(target_result, "success"):
 		all_tables_succeeded = false
@@ -1517,27 +1528,41 @@ func _compile_table(
 	return compile_result
 
 
-## 在 descriptor 副本缺少 implementation_path 时从 stage Script 路径补入该字段。
+## 保留阶段契约与已知来源。仅在能核对具体实现及配置时授权增量复用。
 ## [br]
 ## @api private
-## [br]
-func _with_stage_implementation_path(descriptor: Dictionary, stage: Object) -> Dictionary:
+func _describe_stage(
+	descriptor: Dictionary,
+	stage: RefCounted,
+	builtin: Script
+) -> Dictionary:
 	var result: Dictionary = descriptor.duplicate(true)
-	if not GFVariantData.get_option_string(result, "implementation_path").is_empty():
-		return result
-	var script_value: Variant = stage.get_script()
-	if script_value is Script:
-		var stage_script: Script = script_value
-		result["implementation_path"] = stage_script.resource_path
-	else:
-		result["implementation_path"] = ""
+	var script: Script = stage.get_script()
+	if not result.has("implementation_path"):
+		result["implementation_path"] = script.resource_path.get_slice("::", 0)
+	if script == builtin:
+		if not result.has("implementation_variant"):
+			result["implementation_variant"] = "builtin"
+		result["configuration_key"] = ""
+	var identity: Dictionary = _describe_implementation(stage, result)
+	result["cacheable"] = not identity.is_empty()
+	if not identity.is_empty():
+		result.merge(identity, true)
 	return result
 
 
 ## 仅接纳可追踪的具体实现和实例配置。
 ## [br]
 ## @api private
-func _describe_implementation(component: RefCounted, descriptor: Dictionary) -> Dictionary:
+func _describe_implementation(
+	component: RefCounted,
+	descriptor: Dictionary,
+	identity_method: StringName = &"get_stage_descriptor"
+) -> Dictionary:
+	var concrete: Script = component.get_script()
+	# 子类可能继承父类的固定变体与设置，即使两者实际生成不同的内容。
+	if concrete == null or not concrete.has_script_method(identity_method):
+		return {}
 	var source: Variant = descriptor.get("implementation_path")
 	var variant_id: Variant = descriptor.get("implementation_variant")
 	var version: Variant = descriptor.get("implementation_version")
@@ -1572,7 +1597,7 @@ func _describe_implementation(component: RefCounted, descriptor: Dictionary) -> 
 			return {}
 		paths = declared.duplicate()
 	paths.append(source)
-	var script: Script = component.get_script()
+	var script: Script = concrete
 	while script != null:
 		if not script.resource_path.is_empty():
 			paths.append(script.resource_path.get_slice("::", 0))
@@ -3189,10 +3214,13 @@ func _export_targets(profile: GFConfigPipelineProfile, options: Dictionary) -> D
 		build_options,
 		true
 	) if budget.is_ok() else _make_database_work_failure(budget)
-	result.report = GFVariantData.get_option_dictionary(author, "report")
+	var author_report: Dictionary = GFVariantData.get_option_dictionary(author, "report")
+	var aggregate: Dictionary = author_report.duplicate(true)
+	result.report = aggregate
 	if not GFVariantData.get_option_bool(author, "success"):
 		result.error = author.get("error")
 		return result
+	var reporter: GFConfigValidationReport = GFConfigValidationReport.new()
 	var ir: GFConfigPipelineIR = author.get("author_ir")
 	for target_id: String in ids:
 		var consumer: Dictionary = plans[target_id]
@@ -3217,14 +3245,20 @@ func _export_targets(profile: GFConfigPipelineProfile, options: Dictionary) -> D
 			result.failed_target = target_id
 			return result
 		var built: Dictionary = _target_stage.materialize_database(ir, projection)
-		var report: Dictionary = GFVariantData.get_option_dictionary(author, "report").duplicate(true)
-		var reporter: GFConfigValidationReport = GFConfigValidationReport.new()
-		reporter.merge_report(
+		var projected: Dictionary = GFVariantData.get_option_dictionary(built, "report")
+		var report: Dictionary = author_report.duplicate(true)
+		_merge_scoped_report(
+			reporter,
 			report,
-			GFVariantData.get_option_dictionary(built, "report"),
-			false
+			projected,
+			StringName(target_id)
 		)
-		reporter.finalize_report(report)
+		_merge_scoped_report(
+			reporter,
+			aggregate,
+			projected,
+			StringName(target_id)
+		)
 		built["report"] = report
 		built["profile_id"] = profile.profile_id
 		built["output_path"] = profile.resolve_output_path(effective)
@@ -3254,7 +3288,6 @@ func _export_targets(profile: GFConfigPipelineProfile, options: Dictionary) -> D
 					result[field] = delivery[field]
 			result.error = delivery.get("error")
 			result.failed_target = target_id
-			result.report = report
 			return result
 	result["dry_run"] = _all_targets_preview(GFVariantData.get_option_dictionary(result, "targets"))
 	result["success"] = true
@@ -3273,3 +3306,25 @@ func _all_targets_preview(targets: Dictionary) -> bool:
 		):
 			return false
 	return not targets.is_empty()
+
+
+## 合并校验器产生的诊断，仅给本次复制的目标问题标记来源，共享作者问题保持原样。
+## [br]
+## @api private
+func _merge_scoped_report(
+	reporter: GFConfigValidationReport,
+	into: Dictionary,
+	incoming: Dictionary,
+	target_id: StringName
+) -> void:
+	var start: int = GFVariantData.as_array(into.get("issues")).size()
+	reporter.merge_report(into, incoming)
+	if target_id != &"":
+		var issues: Array = GFVariantData.as_array(into.get("issues"))
+		for index: int in range(
+			start,
+			issues.size()
+		):
+			var issue: Dictionary = issues[index]
+			issue["target_id"] = String(target_id)
+	reporter.finalize_report(into)
