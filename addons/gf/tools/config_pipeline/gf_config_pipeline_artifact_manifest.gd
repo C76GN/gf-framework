@@ -1580,6 +1580,13 @@ func _make_tracked_options(profile: GFConfigPipelineProfile, options: Dictionary
 	# 校验提示的来源仅供编辑器选词，工作台与 CLI 应共享同一份产物摘要。
 	var _removed_rule_source: bool = build_options.erase("include_rule_source")
 	return {
+		"consumer_target": String(
+			GFVariantData.get_option_string_name(
+				semantic_options,
+				"target",
+				profile.default_consumer_target
+			)
+		),
 		"output_path": profile.resolve_output_path(semantic_options),
 		"access_output_path": profile.resolve_access_output_path(semantic_options),
 		"access_class_name": profile.resolve_access_class_name(semantic_options),

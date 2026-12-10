@@ -818,11 +818,7 @@ func generate_access(
 		)
 	var generation_options: Dictionary = options.duplicate(true)
 	generation_options["overwrite_existing"] = overwrite_existing
-	generation_options["output_path"] = GFVariantData.get_option_string(
-		options,
-		"logical_output_path",
-		output_path
-	)
+	generation_options["output_path"] = output_path
 	generation_options["label"] = "GFConfigAccessGenerator"
 	generation_options["generator_id"] = _ARTIFACT_OWNER
 	var source_result: Dictionary = _access_generator.build_source_with_report(
@@ -869,8 +865,12 @@ func generate_access(
 		"%s\n%s"
 		% [marker, GFVariantData.get_option_string(source_result, "source"),]
 	)
+	# 生成器和所有权检查始终使用最终路径，仅实际写入时选择作业暂存文件。
+	var write_path: String = output_path
+	if _staging != null and not GFVariantData.get_option_bool(options, "dry_run"):
+		write_path = _staging.file_for(output_path)
 	var artifact_report: Dictionary = _GENERATED_ARTIFACT_REPORT_SCRIPT.save_text(
-		output_path,
+		write_path,
 		generated_source,
 		generation_options
 	)
@@ -2657,15 +2657,12 @@ func _export_one(
 		)
 
 	var database_file: String = output_path
-	var access_file: String = access_output_path
 	var manifest_file: String = manifest_path
 	if _staging != null:
 		database_file = _staging.file_for(output_path)
-		access_file = _staging.file_for(access_output_path)
 		manifest_file = _staging.file_for(manifest_path)
 		save_options["logical_output_path"] = output_path
-		access_options["logical_output_path"] = access_output_path
-		manifest_helper._staged_outputs = { output_path: database_file, access_output_path: access_file }
+		manifest_helper._staged_outputs = { output_path: database_file, access_output_path: _staging.file_for(access_output_path) }
 		for path: String in commit_paths:
 			if DirAccess.make_dir_recursive_absolute(_staging.file_for(path).get_base_dir()) != OK:
 				return _make_profile_export_result(
@@ -2690,7 +2687,7 @@ func _export_one(
 	):
 		access_result = generate_access(
 			database,
-			access_file,
+			access_output_path,
 			profile.resolve_access_class_name(effective_options),
 			profile.resolve_access_provider_accessor(effective_options),
 			access_options

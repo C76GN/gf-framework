@@ -6399,7 +6399,7 @@ func test_project_profile_exports_two_consumers_with_one_read_and_project_valida
 	assert_eq(Reader.reads, 1)
 	assert_string_contains(
 		FileAccess.get_file_as_string(code_path),
-		"// @generated_by project.items\nexport const tables = [\"items\"];"
+		"// @generated_by project.items " + code_path + "\nexport const tables = [\"items\"];"
 	)
 	var client: String = profile.consumer_targets[0].output_path
 	var server: String = profile.consumer_targets[1].output_path
@@ -6883,3 +6883,160 @@ func test_background_poll_only_scans_changed_project_files_when_enabled() -> voi
 		)
 	var _removed_file: Error = DirAccess.remove_absolute(target.output_path)
 	var _removed_folder: Error = DirAccess.remove_absolute(folder)
+
+
+func test_changed_only_rebuilds_shared_output_for_each_effective_consumer() -> void:
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	var source: GFConfigPipelineTableSource = _make_work_budget_source("items", "id,name,power\n7,Sword,3\n")
+	source.schema = _make_item_schema()
+	profile.sources = [source]
+	profile.default_consumer_target = &"client"
+	var prefix: String = "user://consumer-cache-" + GFUuid.generate_v4()
+	var shared_output: String = _track_path(prefix + ".json")
+	var profile_path: String = _track_path(prefix + ".tres")
+	var options: Dictionary = {
+		"output_path": shared_output,
+		"manifest_path": _track_path(prefix + ".manifest.json"),
+		"changed_only": true,
+	}
+	for id: String in ["client", "server"]:
+		var target: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
+		target.target_id = StringName(id)
+		target.root_tables = ["items"]
+		target.visible_fields = {
+			"items": [
+				"id",
+				"name",
+				"power",
+			] if id == "server" else ["id", "name"],
+		}
+		target.output_format = &"json"
+		target.output_path = prefix + "-" + id + ".json"
+		profile.consumer_targets.append(target)
+	assert_eq(
+		ResourceSaver.save(profile, profile_path),
+		OK
+	)
+	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
+	var default_digest: String = helper.make_manifest(
+		profile_path,
+		profile,
+		options
+	).options_digest
+	var runner: GFConfigPipelineRunner = GFConfigPipelineRunner.new()
+	for selector: String in ["target", "targets"]:
+		for id: String in ["server", "client"]:
+			var selected: Dictionary = options.duplicate()
+			if selector == "target":
+				selected[selector] = id
+			else:
+				selected[selector] = [id]
+			var exported: Dictionary = runner.export_profile_path(profile_path, selected)
+			assert_true(
+				GFVariantData.get_option_bool(exported, "success"),
+				str(exported.get("error"))
+			)
+			assert_false(
+				GFVariantData.get_option_bool(exported, "skipped"),
+				selector + " " + id
+			)
+			if selector == "targets":
+				var detail: Dictionary = exported.targets[id]
+				assert_true(GFVariantData.get_option_bool(detail, "success"))
+				assert_false(GFVariantData.get_option_bool(detail, "skipped"))
+			var database: Dictionary = _load_json_dictionary(shared_output)
+			var tables: Array = GFVariantData.get_option_array(database, "tables")
+			assert_eq(
+				tables.size(),
+				1
+			)
+			if tables.size() != 1:
+				return
+			var table: Dictionary = tables[0]
+			var expected: Dictionary = { "id": 7.0, "name": "Sword" }
+			if id == "server":
+				expected["power"] = 3.0
+			assert_eq(
+				GFVariantData.get_option_array(table, "records"),
+				[expected]
+			)
+			var repeat: Dictionary = runner.export_profile_path(profile_path, selected)
+			assert_true(GFVariantData.get_option_bool(repeat, "success"))
+			assert_true(GFVariantData.get_option_bool(repeat, "skipped"))
+			if selector == "targets":
+				var detail: Dictionary = repeat.targets[id]
+				assert_true(GFVariantData.get_option_bool(detail, "skipped"))
+			var explicit_digest: String = helper.make_manifest(
+				profile_path,
+				profile,
+				options.merged({ "target": id })
+			).options_digest
+			assert_eq(
+				explicit_digest == default_digest,
+				id == "client"
+			)
+
+
+func test_background_accessor_marker_and_source_keep_the_final_path_across_jobs() -> void:
+	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
+	var profile: GFConfigPipelineProfile = preload("fixtures/project_export_profile.gd").new()
+	var source: GFConfigPipelineTableSource = _make_work_budget_source("items", "id,name,power\n7,Sword,3\n")
+	source.schema = _make_item_schema()
+	profile.sources = [source]
+	var prefix: String = "user://access-marker-" + GFUuid.generate_v4()
+	var profile_path: String = _track_path(prefix + ".tres")
+	var target: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
+	target.target_id = &"client"
+	target.root_tables = ["items"]
+	target.visible_fields = {
+		"items": ["id", "name"],
+	}
+	target.output_format = &"names"
+	target.output_path = _track_path(prefix + ".txt")
+	target.access_output_path = _track_path(prefix + ".js")
+	profile.consumer_targets = [target]
+	var arguments: PackedStringArray = [
+		"--profile",
+		profile_path,
+		"--target",
+		"client",
+	]
+	for accessor: String in [
+		"SyncAccess",
+		"FirstJobAccess",
+		"SecondJobAccess",
+	]:
+		profile.access_class_name = accessor
+		assert_eq(
+			ResourceSaver.save(profile, profile_path),
+			OK
+		)
+		var exported: Dictionary
+		if accessor == "SyncAccess":
+			exported = _call_command(arguments)
+		else:
+			var job: Job = Job.new()
+			assert_true(job.start(arguments))
+			var deadline: int = Time.get_ticks_msec() + 30000
+			while exported.is_empty() and Time.get_ticks_msec() < deadline:
+				await get_tree().process_frame
+				exported = job.poll()
+		assert_true(
+			GFVariantData.get_option_bool(exported, "success"),
+			str(exported.get("error"))
+		)
+		var text: String = FileAccess.get_file_as_string(target.access_output_path)
+		assert_eq(
+			text,
+			"// @generated_by project.items %s\nexport const tables = [\"items\"];\n// %s at %s\n"
+			% [
+				target.access_output_path,
+				accessor,
+				target.access_output_path,
+			]
+		)
+		if accessor == "SyncAccess":
+			assert_eq(
+				DirAccess.remove_absolute(target.access_output_path),
+				OK
+			)
