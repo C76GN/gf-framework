@@ -39,6 +39,31 @@ static func find(paths: PackedStringArray) -> Dictionary:
 	return {}
 
 
+## 按预计写入范围生成可交给另一会话的恢复报告。每份报告独立于宿主登记。
+## [br]
+## @api framework_internal
+## [br]
+## @param paths: 请求写入的完整路径。
+## [br]
+## @return 可传入 recover_export() 的冲突报告。
+## [br]
+## @schema return: Dictionary，空表示可用，冲突含 error、error_code、transaction_result、recovery_required、recovery_action、recovery_transaction。
+static func conflict(paths: PackedStringArray) -> Dictionary:
+	var held: Dictionary = find(paths)
+	if held.is_empty():
+		return {}
+	var receipt: Dictionary = GFVariantData.get_option_dictionary(held, "report").duplicate(true)
+	return {
+		"success": false,
+		"error": "export_recovery_required",
+		"error_code": ERR_BUSY,
+		"transaction_result": receipt,
+		"recovery_required": true,
+		"recovery_action": receipt.recovery_action,
+		"recovery_transaction": receipt.recovery_transaction,
+	}
+
+
 ## 对即将执行的单文件写入同时核对路径策略与恢复占用。只读预检保持可用。
 ## [br]
 ## @api framework_internal
@@ -142,22 +167,24 @@ static func update_recovery(
 	handle: Dictionary,
 	outcome: Dictionary
 ) -> void:
-	var scan: bool = false
+	var held: Dictionary = transaction_for(handle)
+	if (
+		held.is_empty()
+		or held.owner != owner
+		or GFVariantData.get_option_bool(held, "retrying")
+	):
+		return
+	if not GFVariantData.get_option_bool(outcome, "ok"):
+		if GFVariantData.get_option_bool(outcome, "recovery_required"):
+			held.report = outcome.duplicate(true)
+		return
 	for path: String in _pending.keys():
-		var held: Dictionary = _pending[path]
-		var report: Dictionary = held.report
-		if (
-			held.owner != owner
-			or GFVariantData.get_option_bool(held, "retrying")
-			or GFVariantData.get_option_dictionary(report, "recovery_transaction") != handle
+		if is_same(
+			_pending[path],
+			held
 		):
-			continue
-		if GFVariantData.get_option_bool(outcome, "ok"):
-			scan = scan or GFVariantData.get_option_bool(held, "scan_after_recovery")
 			var _removed: bool = _pending.erase(path)
-		elif GFVariantData.get_option_bool(outcome, "recovery_required"):
-			held.report = outcome
-	if scan:
+	if GFVariantData.get_option_bool(held, "scan_after_recovery"):
 		preload("gf_config_resource_scan.gd").request()
 
 

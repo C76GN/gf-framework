@@ -1163,6 +1163,198 @@ func test_incremental_export_revalidates_missing_resource_in_independent_cli_pro
 		)
 
 
+func test_compiler_template_change_during_generation_rolls_back_before_next_cli_cache_hit() -> void:
+	var profile: GFConfigPipelineProfile = preload("fixtures/compiler_template_profile.gd").new()
+	_setup_consumer_profile(
+		profile,
+		["client"]
+	)
+	var target: GFConfigPipelineConsumerTarget = profile.consumer_targets[0]
+	var path: String = _track_path(target.output_path + ".profile.tres")
+	var template: String = _write_text(
+		profile.sources[0].source_path + ".template",
+		"healthy"
+	)
+	target.access_output_path = _track_path(target.output_path + ".gd")
+	target.access_class_name = "TemplateRaceAccessor"
+	var manifest: String = _track_path(GFConfigPipelineArtifactManifest.new().get_default_manifest_path(target.output_path))
+	assert_eq(
+		ResourceSaver.save(profile, path),
+		OK
+	)
+	var baseline: Dictionary = _asset_cli(
+		path,
+		true,
+		0
+	)
+	assert_true(GFVariantData.get_option_bool(baseline, "success"))
+	var healthy: PackedStringArray = []
+	for file: String in [
+		target.output_path,
+		target.access_output_path,
+		manifest,
+	]:
+		var _added: bool = healthy.append(FileAccess.get_sha256(file))
+	var _first: String = _write_text(template, "A")
+	var gate: String = _write_text(
+		template + ".wait",
+		""
+	)
+	var marker: String = _track_path(template + ".read")
+	var log_path: String = _track_path(path + ".race.log")
+	var pid: int = OS.create_process(
+		OS.get_executable_path(),
+		[
+			"--headless",
+			"--log-file",
+			ProjectSettings.globalize_path(log_path),
+			"--path",
+			ProjectSettings.globalize_path("res://"),
+			"-s",
+			"res://addons/gf/tools/config_pipeline/gf_config_pipeline_cli.gd",
+			"--",
+			"--profile",
+			path,
+			"--targets",
+			"client",
+			"--changed-only",
+			"--json",
+			"--compact",
+		]
+	)
+	assert_gt(pid, 0)
+	var deadline: int = Time.get_ticks_msec() + 30000
+	while (
+		not FileAccess.file_exists(marker)
+		and OS.is_process_running(pid)
+		and Time.get_ticks_msec() < deadline
+	):
+		await get_tree().process_frame
+	assert_true(
+		FileAccess.file_exists(marker),
+		"The generator must have consumed template A inside the writer."
+	)
+	var _second: String = _write_text(template, "B")
+	assert_eq(
+		DirAccess.remove_absolute(gate),
+		OK
+	)
+	deadline = Time.get_ticks_msec() + 30000
+	while OS.is_process_running(pid) and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	if OS.is_process_running(pid):
+		var _killed: Error = OS.kill(pid)
+		fail_test("Timed out waiting for the controlled CLI writer.")
+		return
+	assert_string_contains(
+		FileAccess.get_file_as_string(log_path),
+		"compiler_changed_during_export"
+	)
+	assert_eq(
+		FileAccess.get_sha256(target.output_path),
+		healthy[0]
+	)
+	assert_eq(
+		FileAccess.get_sha256(target.access_output_path),
+		healthy[1]
+	)
+	assert_eq(
+		FileAccess.get_sha256(manifest),
+		healthy[2]
+	)
+	var rebuilt: Dictionary = _asset_cli(
+		path,
+		true,
+		0
+	)
+	assert_false(
+		GFVariantData.get_option_bool(
+			GFVariantData.get_option_dictionary(rebuilt, "runner_result"),
+			"skipped"
+		)
+	)
+	var generated: String = FileAccess.get_file_as_string(target.access_output_path)
+	assert_string_contains(generated, 'const TEMPLATE_VALUE = "B"')
+	var hit: Dictionary = _asset_cli(
+		path,
+		true,
+		0
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			GFVariantData.get_option_dictionary(hit, "runner_result"),
+			"skipped"
+		)
+	)
+	var forced: Dictionary = _asset_cli(
+		path,
+		false,
+		0
+	)
+	assert_true(GFVariantData.get_option_bool(forced, "success"))
+	assert_eq(
+		FileAccess.get_file_as_string(target.access_output_path),
+		generated
+	)
+
+
+func test_host_rechecks_worker_compiler_files_before_installing_staged_outputs() -> void:
+	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
+	var profile: GFConfigPipelineProfile = preload("fixtures/compiler_template_profile.gd").new()
+	_setup_consumer_profile(
+		profile,
+		["client"]
+	)
+	var target: GFConfigPipelineConsumerTarget = profile.consumer_targets[0]
+	target.access_output_path = _track_path(target.output_path + ".gd")
+	target.access_class_name = "StagedTemplateAccessor"
+	var manifest: String = _track_path(GFConfigPipelineArtifactManifest.new().get_default_manifest_path(target.output_path))
+	var template: String = _write_text(
+		profile.sources[0].source_path + ".template",
+		"A"
+	)
+	var path: String = _track_path(target.output_path + ".profile.tres")
+	assert_eq(
+		ResourceSaver.save(profile, path),
+		OK
+	)
+	var job: Job = Job.new()
+	assert_true(
+		job.start(
+			[
+				"--profile",
+				path,
+				"--operation",
+				"export",
+				"--targets",
+				"client",
+				"--write-manifest",
+			]
+		)
+	)
+	var deadline: int = Time.get_ticks_msec() + 30000
+	while (
+		not FileAccess.file_exists(job.directory.path_join("result.json"))
+		and OS.is_process_running(job.pid)
+		and Time.get_ticks_msec() < deadline
+	):
+		await get_tree().process_frame
+	assert_true(FileAccess.file_exists(job.directory.path_join("result.json")))
+	var _edit: String = _write_text(template, "B")
+	var outcome: Dictionary = job.poll()
+	assert_false(GFVariantData.get_option_bool(outcome, "success"))
+	assert_eq(
+		GFVariantData.get_option_string(outcome, "error"),
+		"compiler_changed_during_export"
+	)
+	for file: String in [
+		target.output_path,
+		target.access_output_path,
+		manifest,
+	]:
+		assert_false(FileAccess.file_exists(file))
+
+
 func _asset_cli(
 	path: String,
 	incremental: bool,

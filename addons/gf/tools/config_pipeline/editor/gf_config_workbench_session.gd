@@ -84,6 +84,11 @@ var _background_inputs: bool = false
 ## @api private
 var _recovery_result: Dictionary = {}
 
+## 当前恢复事务已登记在宿主；其他页面成功恢复时可解除本页的占用状态。
+## [br]
+## @api private
+var _shared_recovery: bool = false
+
 ## 后台导出在宿主创建的提交阶段，直到恢复完成才释放。
 ## [br]
 ## @api private
@@ -119,6 +124,7 @@ func get_profile() -> GFConfigPipelineProfile:
 ## [br]
 ## @schema return: Dictionary，包含 profile_path、dirty、stale、result、recovery_required。
 func get_state() -> Dictionary:
+	_refresh_recovery()
 	return {
 		"profile_path": _profile_path,
 		"dirty": _dirty,
@@ -341,7 +347,7 @@ func run_operation(operation: String, options: Dictionary) -> Dictionary:
 	)
 	_result["elapsed_msec"] = float(Time.get_ticks_usec() - start_usec) / 1000.0
 	var runner_result: Dictionary = GFVariantData.get_option_dictionary(_result, "runner_result")
-	_recovery_result = GFVariantData.get_option_dictionary(runner_result, "export_result")
+	_adopt_export_recovery(GFVariantData.get_option_dictionary(runner_result, "export_result"))
 	_input_digests = before_inputs
 	_stale = before_inputs != _capture_inputs()
 	return _result
@@ -411,6 +417,7 @@ func make_arguments(operation: String, options: Dictionary) -> PackedStringArray
 ## [br]
 ## @schema return: Dictionary，包含 success、error、source_count、total_bytes。
 func get_admission_report(background: bool = false) -> Dictionary:
+	_refresh_recovery()
 	if (
 		_profile == null
 		or _profile.sources.is_empty()
@@ -490,7 +497,9 @@ func refresh_freshness() -> void:
 ## @schema report: Dictionary，包含 recovery_required、recovery_action、recovery_transaction。
 func adopt_recovery_report(report: Dictionary) -> void:
 	if GFVariantData.get_option_bool(report, "recovery_required"):
-		_recovery_result = report
+		_shared_recovery = false
+		_recovery_owner = null
+		_recovery_result = report.duplicate(true)
 
 
 ## 重试后端要求的终态动作，保留 opaque 恢复句柄。
@@ -501,6 +510,7 @@ func adopt_recovery_report(report: Dictionary) -> void:
 ## [br]
 ## @schema return: Dictionary，GFArtifactWriteTransaction 恢复结果。
 func recover() -> Dictionary:
+	_refresh_recovery()
 	var transaction: Dictionary = GFVariantData.get_option_dictionary(_recovery_result, "recovery_transaction")
 	var action: String = GFVariantData.get_option_string(_recovery_result, "recovery_action")
 	if transaction.is_empty() or action not in ["complete", "rollback"]:
@@ -527,7 +537,7 @@ func recover() -> Dictionary:
 			)
 		_pending_profile_save.clear()
 	_stale = true
-	return _recovery_result
+	return _recovery_result.duplicate(true)
 
 
 ## 将独立工作进程完成的同一份报告交给工作台。
@@ -550,7 +560,7 @@ func adopt_export_result(
 ) -> void:
 	_result = result
 	var runner: Dictionary = GFVariantData.get_option_dictionary(result, "runner_result")
-	_recovery_result = GFVariantData.get_option_dictionary(runner, "export_result")
+	_adopt_export_recovery(GFVariantData.get_option_dictionary(runner, "export_result"))
 	_recovery_owner = commit_owner if GFVariantData.get_option_bool(_recovery_result, "recovery_required") else null
 	_background_inputs = true
 	_input_digests = captured_inputs
@@ -569,6 +579,37 @@ func capture_export_inputs() -> Dictionary:
 
 
 # --- 私有/辅助方法 ---
+
+## 只接收终态动作与句柄，调用方可独立编辑用于显示的结果。
+## [br]
+## @api private
+func _adopt_export_recovery(report: Dictionary) -> void:
+	var handle: Dictionary = GFVariantData.get_option_dictionary(report, "recovery_transaction")
+	_recovery_result = {
+		"recovery_required": true,
+		"recovery_action": report.get("recovery_action"),
+		"recovery_transaction": handle.duplicate(true),
+	} if GFVariantData.get_option_bool(report, "recovery_required") else {}
+	_shared_recovery = not handle.is_empty() and not _RECOVERY.transaction_for(handle).is_empty()
+
+
+## 允许多个工作台观察同一恢复事务，原阶段完成后同步释放各会话。
+## [br]
+## @api private
+func _refresh_recovery() -> void:
+	if not _shared_recovery:
+		return
+	var handle: Dictionary = GFVariantData.get_option_dictionary(_recovery_result, "recovery_transaction")
+	var held: Dictionary = _RECOVERY.transaction_for(handle)
+	if held.is_empty():
+		_shared_recovery = false
+		_recovery_result = {}
+		_recovery_owner = null
+		_stale = true
+	else:
+		var current: Dictionary = GFVariantData.get_option_dictionary(held, "report")
+		_recovery_result["recovery_action"] = GFVariantData.get_option_string_name(current, "recovery_action")
+
 
 ## 仅确认仍属于当前草稿的写入；编辑版本或磁盘内容已改变时保留脏状态，避免恢复旧事务覆盖新草稿状态。
 ## [br]

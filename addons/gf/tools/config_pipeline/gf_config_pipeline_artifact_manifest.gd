@@ -278,6 +278,16 @@ var _staged_outputs: Dictionary = {}
 ## [br]
 var _compiler_stage_descriptors: Array[Dictionary] = []
 
+## 生成开始时固定的实现和依赖。独立的 freshness 查询不设置这些字段。
+## [br]
+## @api private
+var _compiled_fingerprint: Dictionary = {}
+
+## 固定编译证据已消耗的扫描预算，随同清单其他字段计量。
+## [br]
+## @api private
+var _compiled_budget: Dictionary = {}
+
 
 # --- 公共方法 ---
 
@@ -315,7 +325,7 @@ func make_manifest(
 			run_result
 		)
 
-	var budget_state: Dictionary = _make_digest_budget_state(options)
+	var budget_state: Dictionary = _make_digest_budget_state(options) if _compiled_budget.is_empty() else _compiled_budget.duplicate(true)
 	var profile_entries: Array[Dictionary] = _make_profile_resource_entries(profile_path, budget_state)
 	var receipt_entries_result: Dictionary = _make_compilation_source_entries(
 		profile,
@@ -323,7 +333,7 @@ func make_manifest(
 		budget_state
 	)
 	var source_entries: Array[Dictionary] = (_get_dictionary_array_value(GFVariantData.get_option_value(receipt_entries_result, "entries")) if GFVariantData.get_option_bool(receipt_entries_result, "available") else _make_source_entries(profile, budget_state))
-	var compiler_fingerprint: Dictionary = _make_compiler_fingerprint(
+	var compiler_fingerprint: Dictionary = _compiled_fingerprint.duplicate(true) if not _compiled_fingerprint.is_empty() else _make_compiler_fingerprint(
 		profile,
 		options,
 		budget_state
@@ -362,6 +372,88 @@ func make_manifest(
 	)
 	manifest["scan_report"] = _make_digest_scan_report(budget_state)
 	return manifest
+
+
+## 在读取首张作者表之前固定当前实例实际使用的编译输入。
+## [br]
+## @api private
+func _pin_compiler(
+	pipeline: GFConfigPipeline,
+	profile: GFConfigPipelineProfile,
+	options: Dictionary
+) -> Dictionary:
+	configure_compiler_stages(pipeline.get_stage_descriptors())
+	_compiled_budget = _make_digest_budget_state(options)
+	_compiled_fingerprint = _make_compiler_fingerprint(
+		profile,
+		options,
+		_compiled_budget
+	)
+	return _make_digest_scan_report(_compiled_budget)
+
+
+## 在交付前重新查询原实例的阶段设置和文件摘要，只与生成开始时的证据比较。
+## [br]
+## @api private
+func _compiler_matches(
+	pipeline: GFConfigPipeline,
+	profile: GFConfigPipelineProfile,
+	options: Dictionary
+) -> bool:
+	configure_compiler_stages(pipeline.get_stage_descriptors())
+	var budget: Dictionary = _make_digest_budget_state(options)
+	var current: Dictionary = _make_compiler_fingerprint(
+		profile,
+		options,
+		budget
+	)
+	return GFVariantData.get_option_bool(budget, "success") and current == _compiled_fingerprint
+
+
+## 将工作进程读到的编译文件标识交给宿主，不在编辑器中执行项目编译脚本。
+## [br]
+## @api private
+func _compiler_files() -> Dictionary:
+	var files: Dictionary = {}
+	for stage: Dictionary in GFVariantData.get_option_array(_compiled_fingerprint, "stage_entries"):
+		var entries: Array = GFVariantData.get_option_array(stage, "implementation_dependencies").duplicate()
+		entries.append(stage)
+		for entry: Dictionary in entries:
+			var path: String = GFVariantData.get_option_string(entry, "path")
+			if not path.is_empty():
+				files[path] = GFVariantData.get_option_string(entry, "sha256") if GFVariantData.get_option_bool(entry, "exists") else "missing"
+	return files
+
+
+## 宿主按同一份读取预算复核暂存产物依赖的实际文件。
+## [br]
+## @api private
+func _compiler_files_match(files: Dictionary, options: Dictionary) -> bool:
+	var budget: Dictionary = _make_digest_budget_state(options)
+	if files.is_empty() or files.size() > GFVariantData.get_option_int(budget, "max_entries"):
+		return false
+	for key: Variant in files:
+		if not key is String:
+			return false
+		var path: String = key
+		if (
+			not (
+				path.begins_with("res://")
+				or path.begins_with("user://")
+			)
+			or path != path.simplify_path()
+			or not _reserve_digest_entry(budget)
+		):
+			return false
+		var entry: Dictionary = _make_file_digest_report(path, budget)
+		var identity: String = GFVariantData.get_option_string(entry, "sha256") if GFVariantData.get_option_bool(entry, "exists") else "missing"
+		if (
+			identity.is_empty()
+			or files[path] != identity
+			or not GFVariantData.get_option_bool(budget, "success")
+		):
+			return false
+	return true
 
 
 ## 捕获作者文件、Profile 依赖的有界摘要，不读取或写入产物。

@@ -8,7 +8,7 @@ extends RefCounted
 ## [br]
 ## @api framework_internal
 ## [br]
-## @schema groups: Array[Dictionary]；每项含 id、files（最终路径到 SHA-256）、inputs 和 commit_script。
+## @schema groups: Array[Dictionary]；每项含 id、files（最终路径到 SHA-256）、inputs 、compiler_files 和 commit_script。
 var groups: Array[Dictionary] = []
 
 
@@ -53,12 +53,17 @@ func file_for(destination: String) -> String:
 ## [br]
 ## @param stage: 项目选择的提交阶段。
 ## [br]
+## @param compiler_files: 生成时核验的实现及依赖文件摘要。
+## [br]
+## @schema compiler_files: Dictionary，文件 URI 映射到 SHA-256 或缺失标记。
+## [br]
 ## @return: 仅在所有文件均有可读摘要时成功。
 func record_target(
 	target: String,
 	paths: PackedStringArray,
 	digest: String,
-	stage: GFConfigPipelineCommitStage
+	stage: GFConfigPipelineCommitStage,
+	compiler_files: Dictionary
 ) -> bool:
 	var files: Dictionary = {}
 	for path: String in paths:
@@ -73,6 +78,7 @@ func record_target(
 			"files": files,
 			"inputs": digest,
 			"commit_script": implementation.resource_path,
+			"compiler_files": compiler_files,
 		}
 	)
 	return true

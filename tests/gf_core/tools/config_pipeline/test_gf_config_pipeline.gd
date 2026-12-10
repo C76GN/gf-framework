@@ -6791,6 +6791,15 @@ func test_background_job_delivers_and_recovers_in_its_host() -> void:
 		FileAccess.get_sha256(target.output_path),
 		before_foreground
 	)
+	var run: Dictionary = GFVariantData.get_option_dictionary(result, "runner_result")
+	var receipt: Dictionary = GFVariantData.get_option_dictionary(run, "export_result")
+	var original: Dictionary = GFVariantData.get_option_dictionary(receipt, "recovery_transaction").duplicate(true)
+	Commit.fail_next_cleanup = true
+	var retried: Dictionary = GFConfigPipeline.recover_export(original)
+	Commit.fail_next_cleanup = false
+	assert_true(GFVariantData.get_option_bool(retried, "recovery_required"))
+	var _redacted: bool = retried.erase("recovery_transaction")
+	retried["recovery_action"] = "rollback"
 	var session: Session = Session.new()
 	assert_true(session.load_profile(path))
 	session.adopt_export_result(
@@ -6936,6 +6945,7 @@ func test_rollback_blocks_overlapping_writers_until_original_host_recovers() -> 
 	var retry: Dictionary = GFConfigPipeline.recover_export(GFVariantData.get_option_dictionary(recovery_report, "recovery_transaction"))
 	assert_false(GFVariantData.get_option_bool(retry, "ok"))
 	assert_true(GFVariantData.get_option_bool(retry, "recovery_required"))
+	var _redacted: bool = retry.erase("recovery_transaction")
 	assert_eq(
 		DirAccess.remove_absolute(target.output_path),
 		OK
@@ -7006,16 +7016,15 @@ func test_rollback_blocks_overlapping_writers_until_original_host_recovers() -> 
 		FileAccess.get_sha256(target.output_path),
 		healthy
 	)
-	var origin: Session = Session.new()
-	assert_true(origin.load_profile(path))
-	origin.adopt_export_result(
-		result,
-		origin.capture_export_inputs(),
-		job._delivery.owner
+	assert_true(
+		GFVariantData.get_option_bool(
+			foreground.get_state(),
+			"recovery_required"
+		)
 	)
 	assert_true(
 		GFVariantData.get_option_bool(
-			origin.recover(),
+			foreground.recover(),
 			"ok"
 		)
 	)

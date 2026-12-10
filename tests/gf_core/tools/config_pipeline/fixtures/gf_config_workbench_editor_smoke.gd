@@ -210,6 +210,12 @@ func _run() -> void:
 		return
 	if not await _run_lifecycle_regressions(workspace):
 		return
+	if not await _run_recovery_refresh(
+		workspace,
+		docks,
+		page_id
+	):
+		return
 	_tools.cleanup(self)
 	_tools = null
 	var scan_deadline: int = Time.get_ticks_msec() + 20000
@@ -224,6 +230,130 @@ func _run() -> void:
 		return
 	print("GF_CONFIG_WORKBENCH_EDITOR_SMOKE_OK assertions=%d" % _assertions)
 	get_tree().quit(0)
+
+
+func _run_recovery_refresh(
+	workspace: _WORKSPACE_SCRIPT,
+	docks: Array[Dictionary],
+	page_id: String
+) -> bool:
+	const Session = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_workbench_session.gd")
+	const Commit = preload("res://tests/gf_core/tools/config_pipeline/fixtures/project_export_commit.gd")
+	var context: GFEditorToolContext = GFEditorToolContext.from_plugin(self)
+	var dock: _CONFIG_DOCK_SCRIPT = _find_config_dock(workspace)
+	var session: Session = dock.get("_session")
+	var source_path: String = "user://refresh.csv"
+	var csv: FileAccess = FileAccess.open(source_path, FileAccess.WRITE)
+	var _saved: bool = csv.store_string("id:int!,name:string\n1,Sword\n")
+	csv.close()
+	var preset: GFConfigPipelineProfile = _PRESET_SCRIPT.make_profile(
+		source_path,
+		"refresh",
+		"user://refresh-out"
+	)
+	var profile: GFConfigPipelineProfile = preload("res://tests/gf_core/tools/config_pipeline/fixtures/project_export_profile.gd").new()
+	profile.sources = preset.sources
+	profile.output_path = "user://refresh-out/items.json"
+	var path: String = "user://refresh-profile.tres"
+	if not _check(
+		ResourceSaver.save(profile, path) == OK and session.load_profile(path),
+		"Open the ordinary foreground Profile."
+	):
+		return false
+	dock.call("_refresh_profile")
+	var export_button: Button = dock.find_child(
+		"Export",
+		true,
+		false
+	)
+	export_button.pressed.emit()
+	var deadline: int = Time.get_ticks_msec() + 20000
+	while not FileAccess.file_exists(profile.output_path) and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	if not _check(
+		FileAccess.get_file_as_string(profile.output_path).contains("Sword"),
+		"The actual Export button must create the healthy database."
+	):
+		return false
+	csv = FileAccess.open(source_path, FileAccess.WRITE)
+	_saved = csv.store_string("id:int!,name:string\n1,Bow\n")
+	csv.close()
+	Commit.fail_next_cleanup = true
+	export_button.pressed.emit()
+	deadline = Time.get_ticks_msec() + 20000
+	while not GFVariantData.get_option_bool(
+		session.get_state(),
+		"recovery_required"
+	) and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	Commit.fail_next_cleanup = false
+	if not _check(
+		dock.has_unsaved_workspace_changes() and export_button.disabled,
+		"A saved task with pending cleanup must retain its page."
+	):
+		return false
+	workspace.setup(docks, context)
+	await get_tree().process_frame
+	if not _check(
+		_find_config_dock(workspace) == dock and GFVariantData.get_option_bool(
+			session.get_state(),
+			"recovery_required"
+		),
+		"Reapplying contributions must preserve the live recovery page."
+	):
+		return false
+	# 模拟页面被销毁后重新实例化。新会话没有原句柄，只能从正式冲突报告接管。
+	dock.queue_free()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	workspace.setup(docks, context)
+	var _selected: bool = workspace.select_page_id(page_id)
+	await get_tree().process_frame
+	dock = _find_config_dock(workspace)
+	session = dock.get("_session")
+	if not _check(
+		session.load_profile(path),
+		"Rebuilt contribution opens the same saved Profile."
+	):
+		return false
+	dock.call("_refresh_profile")
+	export_button = dock.find_child(
+		"Export",
+		true,
+		false
+	)
+	export_button.pressed.emit()
+	deadline = Time.get_ticks_msec() + 20000
+	while not GFVariantData.get_option_bool(
+		session.get_state(),
+		"recovery_required"
+	) and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	if not _check(
+		export_button.disabled and GFVariantData.get_option_bool(
+			session.get_state(),
+			"recovery_required"
+		),
+		"A rebuilt contribution must expose the original recovery after a conflicting Export."
+	):
+		return false
+	var recover_button: Button = dock.find_child(
+		"RecoverTransaction",
+		true,
+		false
+	)
+	if not _check(not recover_button.disabled, "The reconstructed page must enable the recovery button."):
+		return false
+	recover_button.pressed.emit()
+	return _check(
+		not export_button.disabled
+		and not GFVariantData.get_option_bool(
+			session.get_state(),
+			"recovery_required"
+		)
+		and FileAccess.get_file_as_string(profile.output_path).contains("Bow"),
+		"The new contribution recovers the original transaction using the real button."
+	)
 
 
 func _run_xlsx_wizard(workspace: Control, export_button: Button) -> bool:

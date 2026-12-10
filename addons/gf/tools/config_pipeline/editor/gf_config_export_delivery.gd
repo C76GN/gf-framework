@@ -199,6 +199,11 @@ func _deliver(terminal: Dictionary) -> Dictionary:
 			or group.get("inputs") != _digest
 		):
 			return _fail(terminal, "invalid_staged_target")
+		if not GFConfigPipelineArtifactManifest.new()._compiler_files_match(
+			GFVariantData.get_option_dictionary(group, "compiler_files"),
+			_options
+		):
+			return _fail(terminal, "compiler_changed_during_export")
 		seen[id] = true
 		var prior: Dictionary = _targets[id]
 		var files: Dictionary = GFVariantData.get_option_dictionary(group, "files")
@@ -231,7 +236,8 @@ func _deliver(terminal: Dictionary) -> Dictionary:
 			return _fail(terminal, "editor_commit_stage_unavailable")
 		var receipt: Dictionary = _install(
 			id,
-			GFVariantData.get_option_dictionary(group, "files")
+			GFVariantData.get_option_dictionary(group, "files"),
+			GFVariantData.get_option_dictionary(group, "compiler_files")
 		)
 		if not GFVariantData.get_option_bool(receipt, "ok"):
 			var destinations: Dictionary = _targets[id]
@@ -290,7 +296,11 @@ func _resolve_owner(expected: String) -> bool:
 ## 在快照与终结之间复制并核实暂存产物，失败时恢复同一目标。
 ## [br]
 ## @api private
-func _install(id: String, files: Dictionary) -> Dictionary:
+func _install(
+	id: String,
+	files: Dictionary,
+	compiler_files: Dictionary
+) -> Dictionary:
 	_scan_after_recovery = false
 	var changed_resource: bool = false
 	var prior: Dictionary = _targets[id]
@@ -323,6 +333,8 @@ func _install(id: String, files: Dictionary) -> Dictionary:
 			break
 		if path.begins_with("res://"):
 			changed_resource = true
+	if error.is_empty() and not GFConfigPipelineArtifactManifest.new()._compiler_files_match(compiler_files, _options):
+		error = "compiler_changed_during_export"
 	if error.is_empty() and _inputs_match():
 		var completed: Dictionary = owner.complete(transaction)
 		if changed_resource and GFVariantData.get_option_bool(

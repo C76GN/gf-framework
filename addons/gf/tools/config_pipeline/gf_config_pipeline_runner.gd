@@ -335,7 +335,8 @@ func export_profile_path(profile_path: String, options: Dictionary = {}) -> Dict
 	var changed_only: bool = GFVariantData.get_option_bool(effective_options, "changed_only")
 	var freshness_report: Dictionary = {}
 	var paths: PackedStringArray = path_plan.paths
-	if not _RECOVERY.find(paths).is_empty() and not pipeline.is_export_preview(
+	var conflict: Dictionary = _RECOVERY.conflict(paths)
+	if not conflict.is_empty() and not pipeline.is_export_preview(
 		effective_options,
 		profile.make_save_options(effective_options),
 		profile.make_access_options(effective_options),
@@ -344,13 +345,7 @@ func export_profile_path(profile_path: String, options: Dictionary = {}) -> Dict
 		return _make_export_run_result(
 			profile_path,
 			load_result,
-			{
-				"success": false,
-				"profile_id": profile.profile_id,
-				"output_path": path_plan.output_path,
-				"error": "export_recovery_required",
-				"error_code": ERR_BUSY,
-			}
+			conflict.merged({ "profile_id": profile.profile_id, "output_path": path_plan.output_path })
 		)
 	if changed_only:
 		freshness_report = manifest_helper.make_freshness_report(

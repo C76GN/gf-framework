@@ -2534,7 +2534,8 @@ func _save_database_json(
 func _export_one(
 	profile: GFConfigPipelineProfile,
 	options: Dictionary,
-	prepared: Dictionary
+	prepared: Dictionary,
+	manifest_helper: GFConfigPipelineArtifactManifest = null
 ) -> Dictionary:
 	var effective_options: Dictionary = options.duplicate(false)
 	if profile != null:
@@ -2601,6 +2602,23 @@ func _export_one(
 				message
 			)
 		effective_options = consumer["options"]
+	if manifest_helper == null:
+		manifest_helper = GFConfigPipelineArtifactManifest.new()
+		var compiler_scan: Dictionary = manifest_helper._pin_compiler(
+			self,
+			profile,
+			effective_options
+		)
+		if not GFVariantData.get_option_bool(compiler_scan, "success"):
+			return _make_profile_export_result(
+				false,
+				{},
+				{},
+				{},
+				profile.profile_id if profile != null else &"",
+				"",
+				GFDiagnosticMessage.get_field(compiler_scan, "error")
+			)
 	var build_result: Dictionary = _build_profile(
 		profile,
 		effective_options,
@@ -2643,8 +2661,6 @@ func _export_one(
 	var save_options: Dictionary = profile.make_save_options(effective_options) if profile != null else {}
 	var access_output_path: String = profile.resolve_access_output_path(effective_options) if profile != null else ""
 	var access_options: Dictionary = profile.make_access_options(effective_options) if profile != null else {}
-	var manifest_helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
-	manifest_helper.configure_compiler_stages(get_stage_descriptors())
 	var manifest_options: Dictionary = _make_manifest_options(effective_options)
 	var scan_filesystem: bool = GFVariantData.get_option_bool(
 		effective_options,
@@ -2752,7 +2768,8 @@ func _export_one(
 		var _access_path_appended: bool = commit_paths.append(access_output_path)
 	if should_write_manifest:
 		var _manifest_path_appended: bool = commit_paths.append(manifest_path)
-	if not dry_run and not _RECOVERY.find(commit_paths).is_empty():
+	var conflict: Dictionary = _RECOVERY.conflict(commit_paths)
+	if not dry_run and not conflict.is_empty():
 		return _make_profile_export_result(
 			false,
 			build_result,
@@ -2760,7 +2777,11 @@ func _export_one(
 			{},
 			profile_id,
 			output_path,
-			"export_recovery_required"
+			"export_recovery_required",
+			"",
+			{},
+			{},
+			GFVariantData.get_option_dictionary(conflict, "transaction_result")
 		)
 	var save_preflight_result: Dictionary = save_database(
 		database,
@@ -2849,6 +2870,20 @@ func _export_one(
 				manifest
 			)
 
+	if not manifest_helper._compiler_matches(
+		self,
+		profile,
+		effective_options
+	):
+		return _make_profile_export_result(
+			false,
+			build_result,
+			{},
+			{},
+			profile_id,
+			output_path,
+			"compiler_changed_during_export"
+		)
 	if dry_run:
 		var preview_capture: Dictionary = input_helper.capture_inputs(profile, effective_options)
 		if not GFVariantData.get_option_bool(preview_capture, "success") or preview_capture.get("digest") != input_capture.get("digest"):
@@ -3039,13 +3074,21 @@ func _export_one(
 	):
 		export_success = false
 		export_error = "作者输入在导出事务期间变化；回滚整批产物。"
+	if export_success and not manifest_helper._compiler_matches(
+		self,
+		profile,
+		effective_options
+	):
+		export_success = false
+		export_error = "compiler_changed_during_export"
 	if _staging != null:
 		if export_success:
 			export_success = _staging.record_target(
 				GFVariantData.get_option_string(effective_options, "target"),
 				commit_paths,
 				GFVariantData.get_option_string(input_capture, "digest"),
-				_commit_stage
+				_commit_stage,
+				manifest_helper._compiler_files()
 			)
 			if not export_success:
 				export_error = "invalid_staged_output"
@@ -3217,13 +3260,14 @@ func _export_targets(profile: GFConfigPipelineProfile, options: Dictionary) -> D
 		)
 		if _should_write_manifest(effective, manifest_path):
 			paths.append(manifest_path)
-		if not _RECOVERY.find(PackedStringArray(paths)).is_empty() and not is_export_preview(
+		var conflict: Dictionary = _RECOVERY.conflict(PackedStringArray(paths))
+		if not conflict.is_empty() and not is_export_preview(
 			effective,
 			profile.make_save_options(effective),
 			profile.make_access_options(effective),
 			manifest_path
 		):
-			result.error = "export_recovery_required"
+			result.merge(conflict, true)
 			result.failed_target = target_id
 			return result
 		for path: String in paths:
@@ -3278,6 +3322,25 @@ func _export_targets(profile: GFConfigPipelineProfile, options: Dictionary) -> D
 		result.success = true
 		result.error = ""
 		return result
+	# 同一批次共享作者编译。开始读表前固定有访问器和无访问器目标各自实际使用的阶段。
+	var compilers: Dictionary = {}
+	for target_id: String in ids:
+		var plan: Dictionary = plans[target_id]
+		var effective: Dictionary = plan.options
+		var has_access: bool = not profile.resolve_access_output_path(effective).is_empty()
+		if not compilers.has(has_access):
+			var compiler: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
+			var scan: Dictionary = compiler._pin_compiler(
+				self,
+				profile,
+				effective
+			)
+			if not GFVariantData.get_option_bool(scan, "success"):
+				result.error = GFDiagnosticMessage.get_field(scan, "error")
+				result.failed_target = target_id
+				return result
+			compilers[has_access] = compiler
+		plan["compiler"] = compilers[has_access]
 	var _projection_removed: bool = build_options.erase("consumer_target")
 	var author: Dictionary = _build_database(
 		profile.sources,
@@ -3295,6 +3358,7 @@ func _export_targets(profile: GFConfigPipelineProfile, options: Dictionary) -> D
 	for target_id: String in ids:
 		var consumer: Dictionary = plans[target_id]
 		var effective: Dictionary = consumer.options
+		var compiler: GFConfigPipelineArtifactManifest = consumer.compiler
 		if cached.has(target_id):
 			var cached_delivery: Dictionary = cached[target_id]
 			var current: Dictionary = helper.make_freshness_report(
@@ -3303,7 +3367,11 @@ func _export_targets(profile: GFConfigPipelineProfile, options: Dictionary) -> D
 				profile,
 				effective
 			)
-			if helper.can_skip_export(current):
+			if helper.can_skip_export(current) and compiler._compiler_matches(
+				self,
+				profile,
+				effective
+			):
 				result.targets[target_id] = cached_delivery
 				continue
 		var projection: Dictionary = build_options.merged(
@@ -3336,7 +3404,8 @@ func _export_targets(profile: GFConfigPipelineProfile, options: Dictionary) -> D
 		var delivery: Dictionary = _export_one(
 			profile,
 			effective,
-			built
+			built,
+			compiler
 		)
 		var successful: bool = GFVariantData.get_option_bool(delivery, "success")
 		result.targets[target_id] = {

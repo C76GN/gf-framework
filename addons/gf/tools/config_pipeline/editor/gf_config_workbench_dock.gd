@@ -129,6 +129,11 @@ var _baseline_profile: LineEdit
 ## @api private
 var _save_button: Button
 
+## 当前宿主可恢复且上下文有效时，允许用户重试原事务。
+## [br]
+## @api private
+var _recover_button: Button
+
 ## 监督正在运行的发布进程。
 ## [br]
 ## @api private
@@ -324,7 +329,7 @@ func _exit_tree() -> void:
 
 # --- 框架内部方法 ---
 
-## 工作区刷新贡献时保留未保存的独立 Profile 草稿；检测不会写入项目文件。
+## 工作区刷新贡献时保留未保存的草稿与尚待恢复的事务。
 ## [br]
 ## @api framework_internal
 ## [br]
@@ -332,10 +337,8 @@ func _exit_tree() -> void:
 ## [br]
 ## @return: 当前页面是否拥有未保存的任务修改。
 func has_unsaved_workspace_changes() -> bool:
-	return GFVariantData.get_option_bool(
-		_session.get_state(),
-		"dirty"
-	)
+	var state: Dictionary = _session.get_state()
+	return GFVariantData.get_option_bool(state, "dirty") or GFVariantData.get_option_bool(state, "recovery_required")
 
 
 ## 宿主撤销上下文时取消预检并使所有旧控件回调失效；重新绑定保留工作草稿。
@@ -615,7 +618,7 @@ func _build_ui() -> void:
 			if _accept_callback(_artifacts, ui_generation):
 				_open_artifact(index)
 	)
-	var _button_recovertransaction: Button = _button(
+	_recover_button = _button(
 		result_page,
 		"RecoverTransaction",
 		GFEditorText.text("config_pipeline.retry_the_recovery_action_from_the_report"),
@@ -1992,6 +1995,11 @@ func _refresh_status() -> void:
 				)
 			),
 		]
+	)
+	_recover_button.disabled = (
+		not recovering
+		or _busy
+		or not _has_active_context()
 	)
 	_save_button.disabled = (
 		not _has_active_context()
