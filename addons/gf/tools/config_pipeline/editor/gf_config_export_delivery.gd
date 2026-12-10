@@ -119,7 +119,13 @@ func prepare(arguments: PackedStringArray, directory: String) -> void:
 		if _options.has(key):
 			limits[key] = _options[key]
 	input_receipt = { "files": GFVariantData.get_option_dictionary(captured, "files"), "limits": limits }
-	_single = _options.has("target") or (not _options.has("targets") and _profile.consumer_targets.is_empty())
+	_single = (
+		_options.has("target")
+		or (
+			not _options.has("targets")
+			and _profile.consumer_targets.is_empty()
+		)
+	)
 	var ids: PackedStringArray = []
 	if _options.has("targets"):
 		ids = GFVariantData.get_option_string(_options, "targets").split(",")
@@ -155,7 +161,10 @@ func prepare(arguments: PackedStringArray, directory: String) -> void:
 		var artifacts: Dictionary = { "save_result": plan.output_path }
 		if not GFVariantData.get_option_string(plan, "access_output_path").is_empty():
 			artifacts["access_result"] = plan.access_output_path
-		if not GFVariantData.get_option_string(GFVariantData.get_option_dictionary(plan, "options"), "manifest_path").is_empty():
+		if not GFVariantData.get_option_string(
+			GFVariantData.get_option_dictionary(plan, "options"),
+			"manifest_path"
+		).is_empty():
 			artifacts["manifest_result"] = plan.manifest_path
 		_artifact_paths[id] = artifacts
 
@@ -214,20 +223,33 @@ func _deliver(terminal: Dictionary) -> Dictionary:
 	if _single:
 		for id: String in _artifact_paths:
 			if not GFVariantData.get_option_bool(runner, "dry_run"):
-				_describe_artifacts(runner, id, false, [])
+				_describe_artifacts(
+					runner,
+					id,
+					false,
+					[]
+				)
 	else:
 		for id: String in deliveries:
 			var report: Dictionary = deliveries[id]
 			if not GFVariantData.get_option_bool(report, "dry_run"):
 				report["success"] = false
-				_describe_artifacts(report, id, false, [])
+				_describe_artifacts(
+					report,
+					id,
+					false,
+					[]
+				)
 	if not GFVariantData.get_option_bool(terminal, "success"):
 		return terminal
 	if GFVariantData.get_option_bool(terminal, "dry_run"):
 		return terminal if groups.is_empty() else _fail(terminal, "unexpected_preview_staging")
 	var conflict: Dictionary = pending_result()
 	if not conflict.is_empty():
-		runner.merge(GFVariantData.get_option_dictionary(conflict, "runner_result"), true)
+		runner.merge(
+			GFVariantData.get_option_dictionary(conflict, "runner_result"),
+			true
+		)
 		return _fail(terminal, "export_recovery_required")
 	var seen: Dictionary = {}
 	if not _inputs_match() or _targets.is_empty():
@@ -300,7 +322,12 @@ func _deliver(terminal: Dictionary) -> Dictionary:
 			)
 		var report: Dictionary = runner if _single else deliveries.get(id, {})
 		var written: PackedStringArray = receipt.written_paths
-		_describe_artifacts(report, id, true, written)
+		_describe_artifacts(
+			report,
+			id,
+			true,
+			written
+		)
 		if not _single:
 			report["success"] = true
 	return terminal
@@ -309,18 +336,26 @@ func _deliver(terminal: Dictionary) -> Dictionary:
 ## 按宿主批准的路径及事务内实际复制的文件生成终态；暂存成功不能算作交付。
 ## [br]
 ## @api private
-func _describe_artifacts(report: Dictionary, id: String, delivered: bool, written: PackedStringArray) -> void:
+func _describe_artifacts(
+	report: Dictionary,
+	id: String,
+	delivered: bool,
+	written: PackedStringArray
+) -> void:
 	var paths: Dictionary = _artifact_paths.get(id, {})
 	report["written"] = not written.is_empty()
 	for key: String in paths:
 		var path: String = paths[key]
 		var copied: bool = written.has(path)
+		var status: String = "not_delivered"
+		if delivered:
+			status = "written" if copied else "unchanged"
 		report[key] = {
 			"path": path,
 			"output_path": path,
 			"success": delivered,
 			"written": copied,
-			"status": ("written" if copied else "unchanged") if delivered else "not_delivered",
+			"status": status,
 		}
 	if not _single:
 		report["output_path"] = GFVariantData.get_option_string(paths, "save_result")

@@ -1112,23 +1112,44 @@ func _check_discovered_export(dock: _CONFIG_DOCK_SCRIPT) -> bool:
 						"Register generated " + consumer.access_class_name
 					):
 						return false
-				var selector: OptionButton = dock.find_child("ConsumerTarget", true, false) as OptionButton
-				var targets: LineEdit = dock.find_child("ExportTargets", true, false) as LineEdit
+				var selector: OptionButton = dock.find_child(
+					"ConsumerTarget",
+					true,
+					false
+				) as OptionButton
+				var targets: LineEdit = dock.find_child(
+					"ExportTargets",
+					true,
+					false
+				) as LineEdit
 				targets.text = ""
 				for index: int in selector.item_count:
 					if selector.get_item_metadata(index) == "client":
 						selector.select(index)
 				button.pressed.emit()
 				var single: Dictionary = await _selection_result(dock, session)
-				if not _check(GFVariantData.get_option_bool(single, "success") and GFVariantData.get_option_dictionary(single, "runner_result").has("manifest_result"), "Single client export completes"):
+				if not _check(
+					GFVariantData.get_option_bool(single, "success") and GFVariantData.get_option_dictionary(single, "runner_result").has("manifest_result"),
+					"Single client export completes"
+				):
 					return false
-				var artifacts: ItemList = dock.find_child("Artifacts", true, false) as ItemList
+				var artifacts: ItemList = dock.find_child(
+					"Artifacts",
+					true,
+					false
+				) as ItemList
 				var listed: PackedStringArray = []
 				for index: int in artifacts.item_count:
 					var path: String = str(artifacts.get_item_metadata(index))
-					if not _check(FileAccess.file_exists(path), "Listed artifact exists at " + path):
+					if not _check(
+						FileAccess.file_exists(path),
+						"Listed artifact exists at " + path
+					):
 						return false
 					var _added: bool = listed.append(path)
-				return _check(listed.has(target.output_path + ".manifest.json"), "Open the installed single-target manifest from the artifact list")
+				return _check(
+					listed.has(target.output_path + ".manifest.json"),
+					"Open the installed single-target manifest from the artifact list"
+				)
 		await get_tree().process_frame
 	return _check(false, "Timed out waiting for workbench resource discovery")

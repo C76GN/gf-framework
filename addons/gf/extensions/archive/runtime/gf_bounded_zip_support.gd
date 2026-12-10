@@ -661,7 +661,12 @@ static func read_entry(
 			declared_crc32
 		)
 		if not decoded.ok:
-			return _make_read_failure(entry_path, "ZIP entry DEFLATE stream is invalid.", ERR_FILE_CORRUPT, declared_size)
+			return _make_read_failure(
+				entry_path,
+				"ZIP entry DEFLATE stream is invalid.",
+				ERR_FILE_CORRUPT,
+				declared_size
+			)
 		bytes = decoded.bytes
 	else:
 		return _make_read_failure(
@@ -2823,10 +2828,18 @@ static func _decompress_zip_deflate(
 		var valid: bool = decoder.start_decompression(false, 2048) == OK
 		if valid:
 			var read: Array = decoder.put_partial_data(wrapped)
-			valid = read[0] == OK and read[1] == wrapped.size() and decoder.get_available_bytes() == 0
+			valid = (
+				read[0] == OK
+				and read[1] == wrapped.size()
+				and decoder.get_available_bytes() == 0
+			)
 		if valid:
 			var end_probe: Array = decoder.put_partial_data(PackedByteArray([0xff]))
-			valid = end_probe[0] == OK and end_probe[1] == 0 and decoder.get_available_bytes() == 0
+			valid = (
+				end_probe[0] == OK
+				and end_probe[1] == 0
+				and decoder.get_available_bytes() == 0
+			)
 		return { "ok": valid, "bytes": PackedByteArray() }
 	var data: PackedByteArray = wrapped.decompress(declared_size, FileAccess.COMPRESSION_GZIP)
 	return { "ok": not data.is_empty(), "bytes": data }
