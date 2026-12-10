@@ -256,14 +256,13 @@ func test_export_reload_freshness_and_failed_rebuild_preserve_last_valid_artifac
 		ResourceSaver.save(profile, profile_path),
 		OK
 	)
-	var options: Dictionary = { "changed_only": true, "manifest_path": manifest_path }
+	var options: Dictionary = { "write_manifest": true, "manifest_path": manifest_path }
 	var runner: GFConfigPipelineRunner = GFConfigPipelineRunner.new()
 	var first: Dictionary = runner.export_profile_path(profile_path, options)
 	assert_true(
 		GFVariantData.get_option_bool(first, "success"),
 		str(first)
 	)
-	assert_false(GFVariantData.get_option_bool(first, "skipped"))
 	var loaded: Resource = ResourceLoader.load(
 		output_path,
 		"",
@@ -286,12 +285,6 @@ func test_export_reload_freshness_and_failed_rebuild_preserve_last_valid_artifac
 		GFVariantData.get_option_bool(second, "success"),
 		str(second)
 	)
-	assert_true(
-		GFVariantData.get_option_bool(second, "skipped"),
-		"Identical source, schema, layout and compiler dependencies should be fresh."
-	)
-	var freshness: Dictionary = GFVariantData.get_option_dictionary(second, "freshness_report")
-	assert_true(GFVariantData.get_option_bool(freshness, "fresh"))
 	var output_before: PackedByteArray = FileAccess.get_file_as_bytes(output_path)
 	var manifest_before: PackedByteArray = FileAccess.get_file_as_bytes(manifest_path)
 	_write(
@@ -302,10 +295,6 @@ func test_export_reload_freshness_and_failed_rebuild_preserve_last_valid_artifac
 	assert_false(
 		GFVariantData.get_option_bool(failed, "success"),
 		str(failed)
-	)
-	assert_false(
-		GFVariantData.get_option_bool(failed, "skipped"),
-		"Changed source must not reuse an older successful artifact."
 	)
 	assert_eq(
 		FileAccess.get_file_as_bytes(output_path),

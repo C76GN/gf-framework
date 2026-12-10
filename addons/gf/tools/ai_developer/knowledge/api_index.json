@@ -2,8 +2,8 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "b837e4f04bbc1968b74c35e3883db5e20dd39656f5e4e0f2d50442384e73c9d3",
-  "class_count": 957,
+  "source_digest": "a322642c6958a4de24dc7802af1e888960c2c1eca37c0afc790ae31ec260da79",
+  "class_count": 956,
   "autoload_count": 1,
   "package_count": 64,
   "packages": [
@@ -19248,26 +19248,6 @@
         }
       ]
     },
-    "GFCompiledScriptSource": {
-      "owner_kind": "class",
-      "extends": "RefCounted",
-      "module": "kernel",
-      "package_id": "gf.kernel",
-      "path": "addons/gf/kernel/core/gf_compiled_script_source.gd",
-      "summary": "保留 GDScript 编译时的源文本，供制作工具核对实际执行的代码。",
-      "visibility": "public",
-      "category": "tool_api",
-      "since": "unreleased",
-      "members": [
-        {
-          "kind": "func",
-          "name": "capture",
-          "signature": "static func capture(initializer: Callable, unit_constant: StringName) -> void",
-          "summary": "在 GDScript 的 _static_init 中记录编译单元，供制作工具按需核验。保留写时复制的字符串，不在启动时计算哈希。",
-          "visibility": "public"
-        }
-      ]
-    },
     "GFComputedProperty": {
       "owner_kind": "class",
       "extends": "GFBindableProperty",
@@ -19442,7 +19422,7 @@
           "kind": "func",
           "name": "get_stage_descriptor",
           "signature": "func get_stage_descriptor() -> Dictionary",
-          "summary": "声明用于增量导出的具体生成器、源码和实例配置。项目实现须覆盖此方法才能复用访问器。",
+          "summary": "声明本次导出使用的生成器、源码和实例配置，供清单追溯及交付核验。",
           "visibility": "public"
         },
         {
@@ -19815,13 +19795,6 @@
         },
         {
           "kind": "func",
-          "name": "get_cache_evidence",
-          "signature": "func get_cache_evidence() -> Dictionary",
-          "summary": "为此具体规则声明可复用的配置和文件依赖。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
           "name": "describe",
           "signature": "func describe() -> Dictionary",
           "summary": "导出规则摘要。",
@@ -19866,13 +19839,6 @@
           "name": "default_value",
           "signature": "var default_value: Variant = null",
           "summary": "use_type_default 为 false 时使用的默认值。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "get_cache_evidence",
-          "signature": "func get_cache_evidence() -> Dictionary",
-          "summary": "为此具体规则声明可复用的配置和文件依赖。",
           "visibility": "public"
         },
         {
@@ -19927,7 +19893,7 @@
           "kind": "func",
           "name": "get_implementation_descriptor",
           "signature": "func get_implementation_descriptor() -> Dictionary",
-          "summary": "声明实际流水线的源码、实现变体和影响产物的实例设置，供增量导出核验。",
+          "summary": "声明实际流水线的源码、实现变体和影响产物的实例设置，供本次交付核验。",
           "visibility": "public"
         },
         {
@@ -20001,7 +19967,7 @@
       "module": "tools",
       "package_id": "gf.tool.config_pipeline",
       "path": "addons/gf/tools/config_pipeline/gf_config_pipeline_artifact_manifest.gd",
-      "summary": "GFConfigPipelineArtifactManifest: 配置导表产物 manifest 辅助。 为 GFConfigPipelineProfile 生成输入摘要、输出摘要和 freshness 报告，支持 CI、 编辑器按钮或命令行在导表前判断是否可以跳过未变化的产物。",
+      "summary": "GFConfigPipelineArtifactManifest: 配置导表产物 manifest 辅助。 为 GFConfigPipelineProfile 生成输入摘要、输出摘要和 freshness 报告，支持 CI、 编辑器和命令行可记录本次导出使用的来源及实际产物。",
       "visibility": "public",
       "category": "tool_api",
       "since": "8.0.0",
@@ -20046,13 +20012,6 @@
           "name": "save_manifest",
           "signature": "func save_manifest( manifest_path: String, manifest: Dictionary, options: Dictionary = {} ) -> Dictionary",
           "summary": "保存 manifest JSON 文件。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "make_freshness_report",
-          "signature": "func make_freshness_report( manifest_path: String, profile_path: String, profile: GFConfigPipelineProfile, options: Dictionary = {} ) -> Dictionary",
-          "summary": "生成当前 Profile 相对已有 manifest 的 freshness 报告。",
           "visibility": "public"
         },
         {
@@ -21260,13 +21219,6 @@
         },
         {
           "kind": "func",
-          "name": "get_cache_evidence",
-          "signature": "func get_cache_evidence() -> Dictionary",
-          "summary": "为此具体规则声明可复用的配置和文件依赖。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
           "name": "describe",
           "signature": "func describe() -> Dictionary",
           "summary": "导出规则摘要。",
@@ -21352,13 +21304,6 @@
           "name": "allow_empty",
           "signature": "var allow_empty: bool = true",
           "summary": "空字符串是否直接视为通过。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "get_cache_evidence",
-          "signature": "func get_cache_evidence() -> Dictionary",
-          "summary": "为此具体规则声明可复用的配置和文件依赖。",
           "visibility": "public"
         },
         {
@@ -21487,13 +21432,6 @@
         },
         {
           "kind": "func",
-          "name": "get_cache_evidence",
-          "signature": "func get_cache_evidence() -> Dictionary",
-          "summary": "为此具体规则声明可复用的配置和文件依赖。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
           "name": "describe",
           "signature": "func describe() -> Dictionary",
           "summary": "导出规则摘要。",
@@ -21552,13 +21490,6 @@
           "name": "maximum_size",
           "signature": "var maximum_size: int = 0",
           "summary": "最大数量。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "get_cache_evidence",
-          "signature": "func get_cache_evidence() -> Dictionary",
-          "summary": "为此具体规则声明可复用的配置和文件依赖。",
           "visibility": "public"
         },
         {
@@ -23274,13 +23205,6 @@
           "name": "duplicate_rule",
           "signature": "func duplicate_rule() -> GFConfigValidationRule",
           "summary": "创建同内容拷贝。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "get_cache_evidence",
-          "signature": "func get_cache_evidence() -> Dictionary",
-          "summary": "声明本规则可重复验证所需的全部附加证据。默认要求每次执行规则。",
           "visibility": "public"
         },
         {
@@ -50550,13 +50474,6 @@
           "name": "escape_policy",
           "signature": "var escape_policy: GFTextPlaceholders.EscapePolicy = GFTextPlaceholders.EscapePolicy.NONE",
           "summary": "与显示端 escape_policy 相同的语法策略。",
-          "visibility": "public"
-        },
-        {
-          "kind": "func",
-          "name": "get_cache_evidence",
-          "signature": "func get_cache_evidence() -> Dictionary",
-          "summary": "为此具体规则声明可复用的配置和文件依赖。",
           "visibility": "public"
         },
         {

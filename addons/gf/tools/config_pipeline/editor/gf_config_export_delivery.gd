@@ -5,6 +5,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 导出与后台交付共享的目标路径计划。
+## [br]
+## @api private
+const _EXPORT_PATHS = preload("../gf_config_export_paths.gd")
+
 ## 同一制作宿主保留未终结的配置文件事务。
 ## [br]
 ## @api private
@@ -89,6 +94,9 @@ func prepare(arguments: PackedStringArray, directory: String) -> void:
 	_profile = loaded.get("profile")
 	if _profile == null:
 		return
+	var profile_script: Script = _profile.get_script()
+	if not Engine.is_editor_hint() or profile_script.is_tool():
+		owner = _profile.create_pipeline()._commit_stage
 	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
 	var captured: Dictionary = helper.capture_inputs(_profile, _options)
 	_digest = GFVariantData.get_option_string(captured, "digest")
@@ -121,7 +129,7 @@ func prepare(arguments: PackedStringArray, directory: String) -> void:
 		)
 		if not GFVariantData.get_option_bool(selection, "success"):
 			return
-		var plan: Dictionary = runner._make_export_output_path_plan(
+		var plan: Dictionary = _EXPORT_PATHS.resolve(
 			_profile,
 			GFVariantData.get_option_dictionary(selection, "options"),
 			helper
@@ -183,37 +191,15 @@ func finish(terminal: Dictionary) -> Dictionary:
 ## @api private
 func _deliver(terminal: Dictionary) -> Dictionary:
 	var groups: Array = GFVariantData.get_option_array(terminal, "prepared_targets")
-	var cached: Dictionary = GFVariantData.get_option_dictionary(terminal, "cached_targets")
 	var _removed: bool = terminal.erase("prepared_targets")
-	_removed = terminal.erase("cached_targets")
 	var runner: Dictionary = terminal.runner_result
 	var deliveries: Dictionary = runner.targets
 	for id: String in deliveries:
 		var target: Dictionary = deliveries[id]
-		if not GFVariantData.get_option_bool(target, "skipped") and not GFVariantData.get_option_bool(target, "dry_run"):
+		if not GFVariantData.get_option_bool(target, "dry_run"):
 			target["success"] = false
 	if not GFVariantData.get_option_bool(terminal, "success"):
 		return terminal
-	for id: String in cached:
-		var proof: Dictionary = GFVariantData.get_option_dictionary(cached, id)
-		var reason: String = ""
-		if (
-			not _targets.has(id)
-			or _digest.is_empty()
-			or proof.get("inputs") != _digest
-		):
-			reason = "stale_authoring_inputs"
-		elif not GFConfigPipelineArtifactManifest.new()._files_match(
-			GFVariantData.get_option_dictionary(proof, "compiler_files"),
-			_options
-		):
-			reason = "compiler_changed_during_export"
-		if not reason.is_empty():
-			runner["failed_target"] = id
-			if deliveries.has(id):
-				var target: Dictionary = deliveries[id]
-				target["success"] = false
-			return _fail(terminal, reason)
 	if GFVariantData.get_option_bool(terminal, "dry_run"):
 		return terminal if groups.is_empty() else _fail(terminal, "unexpected_preview_staging")
 	var conflict: Dictionary = pending_result()
@@ -259,14 +245,7 @@ func _deliver(terminal: Dictionary) -> Dictionary:
 			var target: Dictionary = GFVariantData.get_option_dictionary(deliveries, id)
 			if GFVariantData.get_option_bool(target, "dry_run"):
 				continue
-			if not GFVariantData.get_option_bool(target, "skipped") and not GFVariantData.get_option_bool(runner, "skipped"):
-				return _fail(terminal, "missing_staged_target")
-			if not cached.has(id):
-				return _fail(terminal, "compiler_changed_during_export")
-			var before: Dictionary = _targets[id]
-			for path: String in before:
-				if _identity(path) != before[path]:
-					return _fail(terminal, "cached_output_changed")
+			return _fail(terminal, "missing_staged_target")
 	for value: Variant in groups:
 		var group: Dictionary = GFVariantData.as_dictionary(value)
 		var id: String = GFVariantData.get_option_string(group, "id")
@@ -316,10 +295,7 @@ func _resolve_owner(expected: String) -> bool:
 		if expected == "res://addons/gf/tools/config_pipeline/gf_config_pipeline_commit_stage.gd":
 			owner = GFConfigPipelineCommitStage.new()
 		else:
-			var script: Script = _profile.get_script()
-			if Engine.is_editor_hint() and not script.is_tool():
-				return false
-			owner = _profile.create_pipeline()._commit_stage
+			return false
 	var implementation: Script = owner.get_script()
 	return (
 		implementation.resource_path == expected

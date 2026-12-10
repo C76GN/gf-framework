@@ -11,13 +11,6 @@ extends RefCounted
 ## @schema groups: Array[Dictionary]；每项含 id、files（最终路径到 SHA-256）、inputs 、compiler_files 和 commit_script。
 var groups: Array[Dictionary] = []
 
-## 各跳过目标在判断命中时固定的编译文件凭据。
-## [br]
-## @api framework_internal
-## [br]
-## @schema cached_targets: Dictionary，目标 ID 映射到 inputs 作者输入摘要和 compiler_files 编译文件摘要。
-var cached_targets: Dictionary = {}
-
 
 # --- 私有变量 ---
 

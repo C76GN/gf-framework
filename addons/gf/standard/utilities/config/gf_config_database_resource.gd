@@ -15,14 +15,6 @@ class_name GFConfigDatabaseResource
 extends Resource
 
 
-# --- 常量 ---
-
-## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
-## [br]
-## @api private
-const _CONFIG_DATABASE_RESOURCE_UNIT: Array[StringName] = []
-
-
 # --- 导出变量 ---
 
 ## 配置数据库稳定标识。可用于区分主配置、测试配置或项目侧不同配置集合。
@@ -56,15 +48,6 @@ const _CONFIG_DATABASE_RESOURCE_UNIT: Array[StringName] = []
 ## [br]
 ## @schema metadata: Dictionary，保存导表来源、构建摘要或项目侧附加信息。
 @export var metadata: Dictionary = {}
-
-
-# --- Godot 生命周期方法 ---
-
-## 记录本编译单元的执行来源，供制作工具按需核验。
-## [br]
-## @api private
-static func _static_init() -> void:
-	GFCompiledScriptSource.capture(_static_init, &"_CONFIG_DATABASE_RESOURCE_UNIT")
 
 
 # --- 公共方法 ---

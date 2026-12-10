@@ -353,7 +353,7 @@ func save_profile(path: String = "") -> Dictionary:
 ## [br]
 ## @param options: 本次执行开关。
 ## [br]
-## @schema options: Dictionary，支持 dry_run、changed_only、write_manifest、strict 和显式 expected_input_digest。
+## @schema options: Dictionary，支持 dry_run、write_manifest、strict 和显式 expected_input_digest。
 ## [br]
 ## @return: 原始 Command 报告，附 elapsed_msec。
 ## [br]
@@ -400,7 +400,7 @@ func run_operation(operation: String, options: Dictionary) -> Dictionary:
 ## [br]
 ## @param options: 本次执行开关。
 ## [br]
-## @schema options: Dictionary，支持 dry_run、changed_only、write_manifest、strict 和显式 expected_input_digest。
+## @schema options: Dictionary，支持 dry_run、write_manifest、strict 和显式 expected_input_digest。
 ## [br]
 ## @return: 不包含 shell 语法的参数数组。
 func make_arguments(operation: String, options: Dictionary) -> PackedStringArray:
@@ -419,7 +419,6 @@ func make_arguments(operation: String, options: Dictionary) -> PackedStringArray
 		var _disabled: bool = arguments.append("--no-scan-filesystem")
 	for option: String in [
 		"dry_run",
-		"changed_only",
 		"write_manifest",
 		"strict",
 	]:

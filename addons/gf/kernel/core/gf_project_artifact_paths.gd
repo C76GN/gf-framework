@@ -6,11 +6,6 @@ extends RefCounted
 
 # --- 常量 ---
 
-## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
-## [br]
-## @api private
-const _PROJECT_ARTIFACT_PATHS_UNIT: Array[StringName] = []
-
 ## 路径策略 JSON schema 版本。
 ## [br]
 ## @api framework_internal
@@ -118,15 +113,6 @@ const AI_SNAPSHOT_PATH: String = ".gf/ai/project_snapshot.json"
 ## [br]
 ## @since 9.0.0
 const AI_FEEDBACK_ROOT: String = ".gf/ai/feedback"
-
-
-# --- Godot 生命周期方法 ---
-
-## 记录本编译单元的执行来源，供制作工具按需核验。
-## [br]
-## @api private
-static func _static_init() -> void:
-	GFCompiledScriptSource.capture(_static_init, &"_PROJECT_ARTIFACT_PATHS_UNIT")
 
 
 # --- 框架内部方法 ---

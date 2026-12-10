@@ -26,7 +26,6 @@
 | 方法 | [`validate_record`](#member-gfconfigvalidationrule-methods-validate_record) | `func validate_record(record: Dictionary, context: Dictionary = {}) -> Dictionary:` |
 | 方法 | [`validate_table`](#member-gfconfigvalidationrule-methods-validate_table) | `func validate_table(rows: Array[Dictionary], context: Dictionary = {}) -> Dictionary:` |
 | 方法 | [`duplicate_rule`](#member-gfconfigvalidationrule-methods-duplicate_rule) | `func duplicate_rule() -> GFConfigValidationRule:` |
-| 方法 | [`get_cache_evidence`](#member-gfconfigvalidationrule-methods-get_cache_evidence) | `func get_cache_evidence() -> Dictionary:` |
 | 方法 | [`describe`](#member-gfconfigvalidationrule-methods-describe) | `func describe() -> Dictionary:` |
 | 方法 | [`_get_default_rule_id`](#member-gfconfigvalidationrule-methods-_get_default_rule_id) | `func _get_default_rule_id() -> StringName:` |
 | 方法 | [`_validate_value`](#member-gfconfigvalidationrule-methods-_validate_value) | `func _validate_value( _value: Variant, _context: Dictionary, _report: Dictionary ) -> void:` |
@@ -238,25 +237,6 @@ func duplicate_rule() -> GFConfigValidationRule:
 创建同内容拷贝。
 
 返回：新规则。
-
-<a id="member-gfconfigvalidationrule-methods-get_cache_evidence"></a>
-
-### `get_cache_evidence`
-
-- API：`public`
-- 首次版本：`unreleased`
-
-```gdscript
-func get_cache_evidence() -> Dictionary:
-```
-
-声明本规则可重复验证所需的全部附加证据。默认要求每次执行规则。
-
-返回：本实现的缓存声明。项目覆盖时须覆盖影响校验的非导出状态、额外代码与数据文件，无法枚举时返回空字典。
-
-结构：
-
-- `return`: Dictionary。空字典使本次导出重新校验。非空声明须包含 implementation:Script（具体规则脚本）、configuration_key:String（未导出状态的稳定标识）和 files:PackedStringArray（所有额外文件的 res:// 或 user:// 路径）。规则自己的脚本、基类脚本与导出属性由管线记录。钩子只读且可在同一导出中调用多次。
 
 <a id="member-gfconfigvalidationrule-methods-describe"></a>
 

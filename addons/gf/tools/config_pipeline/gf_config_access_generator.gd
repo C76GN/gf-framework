@@ -19,11 +19,6 @@ extends RefCounted
 
 # --- 常量 ---
 
-## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
-## [br]
-## @api private
-const _CONFIG_ACCESS_GENERATOR_UNIT: Array[StringName] = []
-
 ## 生成产物目标路径解析器。
 ## [br]
 ## @api private
@@ -141,15 +136,6 @@ const _VALUE_TYPE_DICTIONARY: String = "dictionary"
 const _VALUE_TYPE_ARRAY: String = "array"
 
 
-# --- Godot 生命周期方法 ---
-
-## 记录本编译单元的执行来源，供制作工具按需核验。
-## [br]
-## @api private
-static func _static_init() -> void:
-	GFCompiledScriptSource.capture(_static_init, &"_CONFIG_ACCESS_GENERATOR_UNIT")
-
-
 # --- 公共方法 ---
 
 ## 检查显式 GDScript 全局类型名可原样用于生成的 class_name 声明。
@@ -183,7 +169,7 @@ static func is_valid_global_class_name(value: String) -> bool:
 	]
 
 
-## 声明用于增量导出的具体生成器、源码和实例配置。项目实现须覆盖此方法才能复用访问器。
+## 声明本次导出使用的生成器、源码和实例配置，供清单追溯及交付核验。
 ## [br]
 ## @api public
 ## [br]

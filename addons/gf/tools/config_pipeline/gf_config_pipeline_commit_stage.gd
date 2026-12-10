@@ -15,11 +15,6 @@ extends RefCounted
 
 # --- 常量 ---
 
-## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
-## [br]
-## @api private
-const _CONFIG_PIPELINE_COMMIT_STAGE_UNIT: Array[StringName] = []
-
 ## 同一制作宿主保留未终结的配置文件事务。
 ## [br]
 ## @api private
@@ -61,15 +56,6 @@ const _GF_ARTIFACT_WRITE_TRANSACTION_SCRIPT = preload("res://addons/gf/kernel/ed
 ## [br]
 ## @api private
 const _OUTPUT_PATH_POLICY_SCRIPT = preload("res://addons/gf/tools/config_pipeline/gf_config_pipeline_output_path_policy.gd")
-
-
-# --- Godot 生命周期方法 ---
-
-## 记录本编译单元的执行来源，供制作工具按需核验。
-## [br]
-## @api private
-static func _static_init() -> void:
-	GFCompiledScriptSource.capture(_static_init, &"_CONFIG_PIPELINE_COMMIT_STAGE_UNIT")
 
 
 # --- 公共方法 ---

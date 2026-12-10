@@ -15,11 +15,6 @@ extends RefCounted
 
 # --- 常量 ---
 
-## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
-## [br]
-## @api private
-const _VARIANT_DATA_UNIT: Array[StringName] = []
-
 ## 预载变体访问辅助脚本，供本类复用统一的访问实现。
 ## [br]
 ## @api private
@@ -55,15 +50,6 @@ const _DEFAULT_MAX_DIFF_NODES: int = 16_384
 ## @api private
 ## [br]
 const _DEFAULT_MAX_DIFF_COLLECTION_ITEMS: int = 65_536
-
-
-# --- Godot 生命周期方法 ---
-
-## 记录本编译单元的执行来源，供制作工具按需核验。
-## [br]
-## @api private
-static func _static_init() -> void:
-	GFCompiledScriptSource.capture(_static_init, &"_VARIANT_DATA_UNIT")
 
 
 # --- 公共方法 ---

@@ -16,11 +16,6 @@ extends Resource
 
 # --- 常量 ---
 
-## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
-## [br]
-## @api private
-const _CONFIG_PIPELINE_TABLE_SOURCE_UNIT: Array[StringName] = []
-
 ## 根据 source_path 扩展名推断输入格式。
 ## [br]
 ## @api public
@@ -140,15 +135,6 @@ const FORMAT_XLSX: StringName = &"xlsx"
 ## [br]
 ## @schema metadata: Dictionary，保存项目工具、编辑器或 CI 附加的来源信息。
 @export var metadata: Dictionary = {}
-
-
-# --- Godot 生命周期方法 ---
-
-## 记录本编译单元的执行来源，供制作工具按需核验。
-## [br]
-## @api private
-static func _static_init() -> void:
-	GFCompiledScriptSource.capture(_static_init, &"_CONFIG_PIPELINE_TABLE_SOURCE_UNIT")
 
 
 # --- 公共方法 ---

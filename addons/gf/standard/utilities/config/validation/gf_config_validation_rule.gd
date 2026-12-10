@@ -29,11 +29,6 @@ enum IssueSeverity {
 
 # --- 常量 ---
 
-## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
-## [br]
-## @api private
-const _CONFIG_VALIDATION_RULE_UNIT: Array[StringName] = []
-
 ## 生成配置验证报告的类脚本引用。
 ## [br]
 ## @api private
@@ -69,15 +64,6 @@ const _CONFIG_VALIDATION_REPORT = preload("res://addons/gf/standard/utilities/co
 ## [br]
 ## @schema metadata: Dictionary，保存编辑器或项目层附加到当前规则的元数据。
 @export var metadata: Dictionary = {}
-
-
-# --- Godot 生命周期方法 ---
-
-## 记录本编译单元的执行来源，供制作工具按需核验。
-## [br]
-## @api private
-static func _static_init() -> void:
-	GFCompiledScriptSource.capture(_static_init, &"_CONFIG_VALIDATION_RULE_UNIT")
 
 
 # --- 公共方法 ---
@@ -206,19 +192,6 @@ func validate_table(rows: Array[Dictionary], context: Dictionary = {}) -> Dictio
 ## @return 新规则。
 func duplicate_rule() -> GFConfigValidationRule:
 	return _variant_to_validation_rule(duplicate(true))
-
-
-## 声明本规则可重复验证所需的全部附加证据。默认要求每次执行规则。
-## [br]
-## @api public
-## [br]
-## @since unreleased
-## [br]
-## @return 本实现的缓存声明。项目覆盖时须覆盖影响校验的非导出状态、额外代码与数据文件，无法枚举时返回空字典。
-## [br]
-## @schema return: Dictionary。空字典使本次导出重新校验。非空声明须包含 implementation:Script（具体规则脚本）、configuration_key:String（未导出状态的稳定标识）和 files:PackedStringArray（所有额外文件的 res:// 或 user:// 路径）。规则自己的脚本、基类脚本与导出属性由管线记录。钩子只读且可在同一导出中调用多次。
-func get_cache_evidence() -> Dictionary:
-	return {}
 
 
 ## 导出规则摘要。

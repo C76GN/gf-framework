@@ -14,14 +14,6 @@ class_name GFConfigTableResource
 extends Resource
 
 
-# --- 常量 ---
-
-## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
-## [br]
-## @api private
-const _CONFIG_TABLE_RESOURCE_UNIT: Array[StringName] = []
-
-
 # --- 导出变量 ---
 
 ## 表名。为空时优先使用 schema.table_name。
@@ -73,15 +65,6 @@ const _CONFIG_TABLE_RESOURCE_UNIT: Array[StringName] = []
 ## [br]
 ## @schema metadata: Dictionary，保存导表来源、构建摘要或项目侧附加信息。
 @export var metadata: Dictionary = {}
-
-
-# --- Godot 生命周期方法 ---
-
-## 记录本编译单元的执行来源，供制作工具按需核验。
-## [br]
-## @api private
-static func _static_init() -> void:
-	GFCompiledScriptSource.capture(_static_init, &"_CONFIG_TABLE_RESOURCE_UNIT")
 
 
 # --- 公共方法 ---

@@ -158,10 +158,6 @@
     "zh_CN": "无法读取来源：%s",
     "source": "Cannot read source: %s"
   },
-  "config_pipeline.changes_only": {
-    "en": "Changes only",
-    "zh_CN": "仅变化"
-  },
   "config_pipeline.checking_input_and_the_4_000_cell_limit": {
     "en": "Checking input and the 4,000-cell limit in the background. You can cancel after the current stage.",
     "zh_CN": "后台预检输入与 4,000 单元格执行预算；可在阶段边界取消。"

@@ -15,11 +15,6 @@ extends Resource
 
 # --- 常量 ---
 
-## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
-## [br]
-## @api private
-const _CONFIG_TABLE_SCHEMA_UNIT: Array[StringName] = []
-
 ## 创建配置 schema 校验报告的类脚本引用。
 ## [br]
 ## @api private
@@ -184,15 +179,6 @@ const _MAX_ELEMENT_RULE_CHECKS_PER_VALIDATION: int = GFConfigElementValidation.M
 ## [br]
 ## @schema metadata: Dictionary，保存导入器、编辑器或项目层附加到当前 schema 的元数据。
 @export var metadata: Dictionary = {}
-
-
-# --- Godot 生命周期方法 ---
-
-## 记录本编译单元的执行来源，供制作工具按需核验。
-## [br]
-## @api private
-static func _static_init() -> void:
-	GFCompiledScriptSource.capture(_static_init, &"_CONFIG_TABLE_SCHEMA_UNIT")
 
 
 # --- 公共方法 ---
@@ -2287,7 +2273,10 @@ func _with_resource_path_validation_session(options: Dictionary) -> Dictionary:
 	var result: Dictionary = options.duplicate(false)
 	var session_value: Variant = GFVariantData.get_option_value(result, _RESOURCE_PATH_VALIDATION_SESSION_KEY)
 	if not _RESOURCE_PATH_VALIDATION_RULE._is_validation_session(session_value):
-		result[_RESOURCE_PATH_VALIDATION_SESSION_KEY] = _RESOURCE_PATH_VALIDATION_RULE._make_validation_session(max_resource_path_checks_per_validation)
+		result[_RESOURCE_PATH_VALIDATION_SESSION_KEY] = _RESOURCE_PATH_VALIDATION_RULE._make_validation_session(
+			max_resource_path_checks_per_validation,
+			GFVariantData.get_option_bool(options, "__gf_require_resource_source_file")
+		)
 	return result
 
 

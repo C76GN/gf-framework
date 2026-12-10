@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigValidationRule" path="addons/gf/standard/utilities/config/validation/gf_config_validation_rule.gd" module="standard" extends="Resource" classDigest="c53ffcf063e96020bc162a7f5c3f8ee83ef3e5efe67389e05c301baaffb4b80d">
+<class name="GFConfigValidationRule" path="addons/gf/standard/utilities/config/validation/gf_config_validation_rule.gd" module="standard" extends="Resource" classDigest="d27ceae1465ffbc88c75bf26af30545ba5a038ea373f87c6f39448b5a1412a19">
 	<description>GFConfigValidationRule: 导表校验规则基类。
 用于把字段、记录或整表校验拆成可组合 Resource，便于项目按需声明范围、
 正则、资源路径或本地化 key 等规则，而不把业务表结构写进框架。</description>
@@ -119,16 +119,6 @@
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">新规则。</tag>
-			</tags>
-		</member>
-		<member kind="method" name="get_cache_evidence">
-			<signature>func get_cache_evidence() -&gt; Dictionary:</signature>
-			<description>声明本规则可重复验证所需的全部附加证据。默认要求每次执行规则。</description>
-			<tags>
-				<tag name="api">public</tag>
-				<tag name="return">本实现的缓存声明。项目覆盖时须覆盖影响校验的非导出状态、额外代码与数据文件，无法枚举时返回空字典。</tag>
-				<tag name="schema">return: Dictionary。空字典使本次导出重新校验。非空声明须包含 implementation:Script（具体规则脚本）、configuration_key:String（未导出状态的稳定标识）和 files:PackedStringArray（所有额外文件的 res:// 或 user:// 路径）。规则自己的脚本、基类脚本与导出属性由管线记录。钩子只读且可在同一导出中调用多次。</tag>
-				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="describe">

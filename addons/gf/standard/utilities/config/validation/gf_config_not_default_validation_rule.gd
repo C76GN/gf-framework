@@ -13,14 +13,6 @@ class_name GFConfigNotDefaultValidationRule
 extends GFConfigValidationRule
 
 
-# --- 常量 ---
-
-## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
-## [br]
-## @api private
-const _CONFIG_NOT_DEFAULT_VALIDATION_RULE_UNIT: Array[StringName] = []
-
-
 # --- 导出变量 ---
 
 ## 是否按输入值类型推导默认值。
@@ -38,35 +30,11 @@ const _CONFIG_NOT_DEFAULT_VALIDATION_RULE_UNIT: Array[StringName] = []
 
 # --- Godot 生命周期方法 ---
 
-## 记录本编译单元的执行来源，供制作工具按需核验。
-## [br]
-## @api private
-static func _static_init() -> void:
-	GFCompiledScriptSource.capture(_static_init, &"_CONFIG_NOT_DEFAULT_VALIDATION_RULE_UNIT")
-
-
 func _init() -> void:
 	allow_null = false
 
 
 # --- 公共方法 ---
-
-## 为此具体规则声明可复用的配置和文件依赖。
-## [br]
-## @api public
-## [br]
-## @since unreleased
-## [br]
-## @return 本实现的缓存证据。
-## [br]
-## @schema return: GFConfigValidationRule.get_cache_evidence() 声明的 Dictionary。
-func get_cache_evidence() -> Dictionary:
-	return {
-		"implementation": GFConfigNotDefaultValidationRule,
-		"configuration_key": "",
-		"files": PackedStringArray(),
-	}
-
 
 ## 导出规则摘要。
 ## [br]

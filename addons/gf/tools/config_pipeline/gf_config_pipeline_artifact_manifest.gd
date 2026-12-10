@@ -1,7 +1,7 @@
 ## GFConfigPipelineArtifactManifest: 配置导表产物 manifest 辅助。
 ##
 ## 为 GFConfigPipelineProfile 生成输入摘要、输出摘要和 freshness 报告，支持 CI、
-## 编辑器按钮或命令行在导表前判断是否可以跳过未变化的产物。
+## 编辑器和命令行可记录本次导出使用的来源及实际产物。
 ## 该工具记录 Profile 资源依赖、数据来源、编译阶段、输出和导表选项摘要，
 ## 不表达项目业务版本、热更新策略或远端发布流程。
 ## [br]
@@ -15,11 +15,6 @@ extends RefCounted
 
 
 # --- 常量 ---
-
-## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
-## [br]
-## @api private
-const _CONFIG_PIPELINE_ARTIFACT_MANIFEST_UNIT: Array[StringName] = []
 
 ## manifest JSON 格式标识。
 ## [br]
@@ -107,7 +102,7 @@ const _SOURCE_RECEIPT_FORMAT_VERSION: int = 1
 ## [br]
 const _PLUGIN_CONFIG_PATH: String = "res://addons/gf/plugin.cfg"
 
-## 独立捕获原始作者声明与校验规则的缓存证据。
+## 捕获原始作者声明和校验规则的存储属性。
 ## [br]
 ## @api private
 const _DECLARATION_EVIDENCE = preload("res://addons/gf/tools/config_pipeline/gf_config_declaration_evidence.gd")
@@ -126,7 +121,11 @@ const _COMPILER_STAGE_DEFINITIONS: Array[Dictionary] = [
 		"id": "config_pipeline",
 		"implementation_version": 1,
 		"path": "res://addons/gf/tools/config_pipeline/gf_config_pipeline.gd",
-		"implementation_dependencies": ["res://addons/gf/tools/config_pipeline/gf_config_export_recovery.gd", "res://addons/gf/tools/config_pipeline/gf_config_pipeline_output_path_policy.gd",],
+		"implementation_dependencies": [
+			"res://addons/gf/tools/config_pipeline/gf_config_export_recovery.gd",
+			"res://addons/gf/tools/config_pipeline/gf_config_export_paths.gd",
+			"res://addons/gf/tools/config_pipeline/gf_config_pipeline_output_path_policy.gd",
+		],
 	},
 	{
 		"id": GFConfigPipelineIR.FORMAT,
@@ -167,11 +166,7 @@ const _COMPILER_STAGE_DEFINITIONS: Array[Dictionary] = [
 		"id": "artifact_manifest",
 		"implementation_version": 1,
 		"path": "res://addons/gf/tools/config_pipeline/gf_config_pipeline_artifact_manifest.gd",
-		"implementation_dependencies": [
-			"res://addons/gf/kernel/core/gf_compiled_script_source.gd",
-			"res://addons/gf/tools/config_pipeline/gf_config_declaration_evidence.gd",
-			"res://addons/gf/tools/config_pipeline/gf_config_pipeline_output_path_policy.gd",
-		],
+		"implementation_dependencies": ["res://addons/gf/tools/config_pipeline/gf_config_declaration_evidence.gd", "res://addons/gf/tools/config_pipeline/gf_config_pipeline_output_path_policy.gd",],
 	},
 	{
 		"id": "pipeline_runner",
@@ -281,6 +276,13 @@ const _GENERATED_ARTIFACT_REPORT_SCRIPT = preload("res://addons/gf/kernel/editor
 ## @api private
 var _staged_outputs: Dictionary = {}
 
+## 本次实际解析的目标与生成设置。交付过程只读取该计划。
+## [br]
+## @api private
+## [br]
+## @schema _plan: Dictionary with output_path, access_output_path and tracked_options.
+var _plan: Dictionary = {}
+
 ## 本实例登记的 compiler 阶段描述符。
 ## [br]
 ## @api private
@@ -299,12 +301,6 @@ var _compiled_budget: Dictionary = {}
 
 
 # --- Godot 生命周期方法 ---
-
-## 记录本编译单元的执行来源，供制作工具按需核验。
-## [br]
-## @api private
-static func _static_init() -> void:
-	GFCompiledScriptSource.capture(_static_init, &"_CONFIG_PIPELINE_ARTIFACT_MANIFEST_UNIT")
 
 
 # --- 公共方法 ---
@@ -361,7 +357,7 @@ func make_manifest(
 		options,
 		budget_state
 	)
-	var tracked_options: Dictionary = _make_tracked_options(profile, options)
+	var tracked_options: Dictionary = _make_tracked_options(profile, options) if _plan.is_empty() else GFVariantData.get_option_dictionary(_plan, "tracked_options")
 	var manifest: Dictionary = {
 		"format": FORMAT,
 		"format_version": FORMAT_VERSION,
@@ -457,7 +453,6 @@ func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 	var success: bool = GFVariantData.get_option_bool(scan, "success")
 	var files: Dictionary = {}
 	if success:
-		files.merge(GFVariantData.get_option_dictionary(budget, "rule_files"))
 		for entry: Dictionary in resources:
 			files[entry.path] = entry.sha256
 		for entry: Dictionary in sources:
@@ -811,107 +806,6 @@ func save_manifest(
 	)
 
 
-## 生成当前 Profile 相对已有 manifest 的 freshness 报告。
-## [br]
-## @api public
-## [br]
-## @since 8.0.0
-## [br]
-## @param manifest_path: 已保存 manifest 路径。
-## [br]
-## @param profile_path: Profile 资源路径。
-## [br]
-## @param profile: 导表 Profile 资源。
-## [br]
-## @param options: 本次导表选项。
-## [br]
-## @schema options: Dictionary，可包含 output_path、access_output_path、access_class_name、access_provider_accessor、build_options、save_options、access_options、max_freshness_file_bytes、max_freshness_total_bytes 和 max_freshness_entries。
-## [br]
-## @return: freshness 报告。
-## [br]
-## @schema return: Dictionary，包含 fresh、success、manifest_path、current_manifest、stored_manifest、load_result、scan_report、reasons、missing_outputs 和 changed_fields。
-func make_freshness_report(
-	manifest_path: String,
-	profile_path: String,
-	profile: GFConfigPipelineProfile,
-	options: Dictionary = {}
-) -> Dictionary:
-	var current_manifest: Dictionary = make_manifest(
-		profile_path,
-		profile,
-		options
-	)
-	var scan_report: Dictionary = GFVariantData.get_option_dictionary(current_manifest, "scan_report")
-	if not GFVariantData.get_option_bool(
-		scan_report,
-		"success",
-		false
-	):
-		return _make_freshness_result(
-			false,
-			manifest_path,
-			current_manifest,
-			{},
-			{},
-			[
-				GFVariantData.get_option_string(
-					scan_report,
-					"error_code",
-					"freshness_budget_exceeded"
-				),
-			],
-			[],
-			[]
-		)
-	var load_result: Dictionary = load_manifest(manifest_path)
-	if not GFVariantData.get_option_bool(load_result, "success"):
-		return _make_freshness_result(
-			false,
-			manifest_path,
-			current_manifest,
-			{},
-			load_result,
-			["manifest_unavailable"],
-			[],
-			[]
-		)
-
-	var stored_manifest: Dictionary = GFVariantData.get_option_dictionary(load_result, "manifest")
-	var changed_fields: PackedStringArray = _compare_manifest_fields(stored_manifest, current_manifest)
-	var missing_outputs: PackedStringArray = _find_missing_outputs(stored_manifest)
-	var reasons: PackedStringArray = PackedStringArray()
-	if not GFVariantData.get_option_bool(scan_report, "rule_evidence_complete"):
-		var _added: bool = reasons.append("validation_evidence_unavailable")
-	var fingerprint: Dictionary = GFVariantData.get_option_dictionary(current_manifest, "compiler_fingerprint")
-	for entry: Dictionary in GFVariantData.get_option_array(fingerprint, "stage_entries"):
-		if not GFVariantData.get_option_bool(
-			entry,
-			"cacheable",
-			true
-		):
-			var reason: String = "stage_identity_unavailable:" + GFVariantData.get_option_string(entry, "id")
-			if entry.id == "config_pipeline":
-				reason = "pipeline_identity_unavailable"
-			elif entry.id == "config_access_generator":
-				reason = "access_generator_identity_unavailable"
-			var _added: bool = reasons.append(reason)
-	for field: String in changed_fields:
-		var _append_changed_reason: bool = reasons.append("changed_%s" % field)
-	for output_path: String in missing_outputs:
-		var _append_missing_reason: bool = reasons.append("missing_output:%s" % output_path)
-
-	return _make_freshness_result(
-		reasons.is_empty(),
-		manifest_path,
-		current_manifest,
-		stored_manifest,
-		load_result,
-		_packed_to_array(reasons),
-		_packed_to_array(missing_outputs),
-		_packed_to_array(changed_fields)
-	)
-
-
 ## 根据输出路径推导默认 manifest 路径。
 ## [br]
 ## @api public
@@ -935,46 +829,11 @@ func get_default_manifest_path(output_path: String) -> String:
 ## [br]
 ## @param stage_descriptors: 按 Reader、Layout、Validation、Target、Commit 排列的阶段描述。
 ## [br]
-## @schema stage_descriptors: Array[Dictionary]，每项包含 stage_id、implementation_version、implementation_path、implementation_dependencies 和 cacheable。可复用的描述还包含标识具体实现的 implementation_variant 和表示产物相关设置的 configuration_key。
+## @schema stage_descriptors: Array[Dictionary]，每项包含 stage_id、implementation_version、implementation_path、implementation_dependencies 和 source_declared。有来源的描述还包含标识具体实现的 implementation_variant 和表示产物相关设置的 configuration_key。
 func configure_compiler_stages(stage_descriptors: Array[Dictionary]) -> void:
 	_compiler_stage_descriptors.clear()
 	for descriptor: Dictionary in stage_descriptors:
 		_compiler_stage_descriptors.append(descriptor.duplicate(true))
-
-
-## 判断产物及有效选项均未变化，且上一次导出没有任何待重验诊断。
-## [br]
-## @api framework_internal
-## [br]
-## @param freshness_report: 本次新鲜度检查结果。
-## [br]
-## @schema freshness_report: make_freshness_report 返回的 Dictionary。
-## [br]
-## @return 可安全跳过当前导出时为 true。
-func can_skip_export(freshness_report: Dictionary) -> bool:
-	var stored_manifest: Dictionary = GFVariantData.get_option_dictionary(freshness_report, "stored_manifest")
-	var run_summary: Dictionary = GFVariantData.get_option_dictionary(stored_manifest, "run_summary")
-	var stored_report: Dictionary = GFVariantData.get_option_dictionary(run_summary, "report")
-	return (
-		GFVariantData.get_option_bool(freshness_report, "fresh")
-		and GFVariantData.get_option_bool(run_summary, "success")
-		and GFVariantData.get_option_bool(stored_report, "ok")
-		and GFVariantData.get_option_int(
-			stored_report,
-			"issue_count",
-			-1
-		) == 0
-		and GFVariantData.get_option_int(
-			stored_report,
-			"warning_count",
-			-1
-		) == 0
-		and GFVariantData.get_option_int(
-			stored_report,
-			"error_count",
-			-1
-		) == 0
-	)
 
 
 ## 校验当前来源路径仍与本次编译实际读取的 source receipts 一致。
@@ -1092,64 +951,7 @@ func _compiler_matches(
 	)
 	if not GFVariantData.get_option_bool(budget, "success"):
 		return false
-	# 一次生成失去缓存资格后，即使依赖已卸载也不重新发放资格。
-	var stages: Array = current.stage_entries
-	var pinned: Array = _compiled_fingerprint.stage_entries
-	if stages.size() != pinned.size():
-		return false
-	for index: int in stages.size():
-		var previous: Dictionary = pinned[index]
-		var observed: Dictionary = stages[index]
-		if not GFVariantData.get_option_bool(
-			previous,
-			"cacheable",
-			true
-		):
-			observed["cacheable"] = false
 	return current == _compiled_fingerprint
-
-
-## 生成器可以按需装载辅助脚本。未能证明其执行来源时，保留文件凭据并撤销本次产物的缓存资格。
-## [br]
-## @api private
-func _observe_loaded_scripts() -> void:
-	var entries: Array = _compiled_fingerprint.stage_entries
-	for stage: Dictionary in entries:
-		_observe_stage_scripts(stage, {})
-
-
-## 检查已经读取的文件摘要与实际驻留的脚本，不进行第二次文件读取。
-## [br]
-## @api private
-func _observe_stage_scripts(stage: Dictionary, loaded: Dictionary) -> void:
-	if not GFVariantData.get_option_bool(
-		stage,
-		"cacheable",
-		true
-	):
-		return
-	var inputs: Array = GFVariantData.get_option_array(stage, "implementation_dependencies").duplicate()
-	inputs.append(stage)
-	for input: Dictionary in inputs:
-		var path: String = GFVariantData.get_option_string(input, "path")
-		var digest: String = GFVariantData.get_option_string(input, "sha256")
-		if loaded.get(path, digest) != digest or not GFCompiledScriptSource._matches(path, digest):
-			stage["cacheable"] = false
-			return
-
-
-## 将命中判断用过的作者输入和编译文件一起交给宿主，不再重读磁盘。
-## [br]
-## @api private
-func _cached_receipt(freshness: Dictionary) -> Dictionary:
-	var manifest: Dictionary = GFVariantData.get_option_dictionary(freshness, "current_manifest")
-	return {
-		"inputs": _semantic_digest(
-			[manifest.profile_digest, manifest.input_digest],
-			{}
-		),
-		"compiler_files": _compiler_files(GFVariantData.get_option_dictionary(manifest, "compiler_fingerprint")),
-	}
 
 
 ## 将工作进程读到的编译文件标识交给宿主，不在编辑器中执行项目编译脚本。
@@ -1319,17 +1121,16 @@ func _make_profile_resource_entries(profile_path: String, budget_state: Dictiona
 	return entries
 
 
-## 将运行实例的可验证身份并入阶段指纹。缺失身份时保留诊断并禁用复用。
+## 将运行实例的可验证身份并入阶段指纹。未声明的来源不列入交付文件核验。
 ## [br]
 ## @api private
 func _configured_implementation(definition: Dictionary, identity: Dictionary) -> Dictionary:
 	var stage: Dictionary = definition.duplicate(true)
 	if identity.is_empty():
-		stage["cacheable"] = false
+		stage["source_declared"] = false
 		return stage
 	stage["path"] = identity.implementation_path
-	stage["cacheable"] = GFVariantData.get_option_bool(identity, "cacheable")
-	stage["loaded_sources"] = GFVariantData.get_option_dictionary(identity, "loaded_sources")
+	stage["source_declared"] = true
 	for field: String in [
 		"implementation_version",
 		"implementation_variant",
@@ -1381,8 +1182,7 @@ func _make_compiler_fingerprint(
 				"path": GFVariantData.get_option_string(descriptor, "implementation_path"),
 				"implementation_dependencies": GFVariantData.get_option_packed_string_array(descriptor, "implementation_dependencies"),
 			}
-			stage["cacheable"] = GFVariantData.get_option_bool(descriptor, "cacheable")
-			stage["loaded_sources"] = GFVariantData.get_option_dictionary(descriptor, "loaded_sources")
+			stage["source_declared"] = GFVariantData.get_option_bool(descriptor, "source_declared")
 			for field: String in ["implementation_variant", "configuration_key"]:
 				if descriptor.get(field) is String:
 					stage[field] = descriptor[field]
@@ -1400,7 +1200,7 @@ func _make_compiler_fingerprint(
 		include_access
 		or (
 			profile != null
-			and not profile.resolve_access_output_path(options).is_empty()
+			and not (profile.resolve_access_output_path(options) if _plan.is_empty() else GFVariantData.get_option_string(_plan, "access_output_path")).is_empty()
 		)
 	):
 		for definition: Dictionary in _ACCESS_COMPILER_STAGE_DEFINITIONS:
@@ -1444,7 +1244,7 @@ func _make_compiler_fingerprint(
 		if (
 			GFVariantData.get_option_bool(
 				definition,
-				"cacheable",
+				"source_declared",
 				true
 			)
 			and (
@@ -1463,7 +1263,7 @@ func _make_compiler_fingerprint(
 			)
 			stage_entries.append(stage_entry)
 			break
-		for key: String in ["cacheable", "configuration_key"]:
+		for key: String in ["source_declared", "configuration_key"]:
 			if definition.has(key):
 				stage_entry[key] = definition[key]
 		if definition.has("implementation_variant") and not str(definition.implementation_variant).is_empty():
@@ -1485,10 +1285,6 @@ func _make_compiler_fingerprint(
 			definition,
 			stage_path,
 			budget_state
-		)
-		_observe_stage_scripts(
-			stage_entry,
-			GFVariantData.get_option_dictionary(definition, "loaded_sources")
 		)
 		stage_entries.append(stage_entry)
 		if not GFVariantData.get_option_bool(
@@ -1534,7 +1330,7 @@ func _make_compiler_dependency_entries(
 		):
 			if not GFVariantData.get_option_bool(
 				definition,
-				"cacheable",
+				"source_declared",
 				true
 			):
 				continue
@@ -1582,7 +1378,7 @@ func _make_compiler_dependency_entries(
 		if (
 			GFVariantData.get_option_bool(
 				definition,
-				"cacheable",
+				"source_declared",
 				true
 			)
 			and (
@@ -1835,7 +1631,7 @@ func _make_output_entries(
 	budget_state: Dictionary
 ) -> Array[Dictionary]:
 	var entries: Array[Dictionary] = []
-	var output_path: String = profile.resolve_output_path(options)
+	var output_path: String = profile.resolve_output_path(options) if _plan.is_empty() else GFVariantData.get_option_string(_plan, "output_path")
 	if not output_path.is_empty() and _reserve_digest_entry(budget_state):
 		entries.append(
 			_make_output_entry(
@@ -1845,7 +1641,7 @@ func _make_output_entries(
 			)
 		)
 
-	var access_output_path: String = profile.resolve_access_output_path(options)
+	var access_output_path: String = profile.resolve_access_output_path(options) if _plan.is_empty() else GFVariantData.get_option_string(_plan, "access_output_path")
 	if (
 		not access_output_path.is_empty()
 		and GFVariantData.get_option_bool(
@@ -1926,7 +1722,6 @@ func _make_semantic_options(options: Dictionary) -> Dictionary:
 	var ignored_keys: PackedStringArray = PackedStringArray(
 		[
 			"cache_mode",
-			"changed_only",
 			"dry_run",
 			"json_report",
 			"manifest_metadata",
@@ -2169,11 +1964,6 @@ func _make_digest_scan_report(budget_state: Dictionary) -> Dictionary:
 		"error_code": GFVariantData.get_option_string(budget_state, "error_code"),
 		"entry_count": GFVariantData.get_option_int(budget_state, "entry_count"),
 		"hashed_bytes": GFVariantData.get_option_int(budget_state, "hashed_bytes"),
-		"rule_evidence_complete": GFVariantData.get_option_bool(
-			budget_state,
-			"rule_evidence_complete",
-			true
-		),
 		"max_file_bytes": GFVariantData.get_option_int(budget_state, "max_file_bytes"),
 		"max_total_bytes": GFVariantData.get_option_int(budget_state, "max_total_bytes"),
 		"max_entries": GFVariantData.get_option_int(budget_state, "max_entries"),
@@ -2301,48 +2091,6 @@ func _make_file_digest_report(path: String, budget_state: Dictionary) -> Diction
 	}
 
 
-## 比较 Profile 与 input/output/options/compiler digest 字段并返回不同字段名。
-## [br]
-## @api private
-## [br]
-func _compare_manifest_fields(stored_manifest: Dictionary, current_manifest: Dictionary) -> PackedStringArray:
-	var changed_fields: PackedStringArray = PackedStringArray()
-	var fields: PackedStringArray = PackedStringArray(
-		[
-			"profile_path",
-			"profile_id",
-			"profile_digest",
-			"input_digest",
-			"output_digest",
-			"options_digest",
-			"compiler_digest",
-		]
-	)
-	for field: String in fields:
-		if (GFVariantData.get_option_string(stored_manifest, field) != GFVariantData.get_option_string(current_manifest, field)):
-			var _append_field: bool = changed_fields.append(field)
-	return changed_fields
-
-
-## 返回 output_entries 中 path 非空且当前不存在的文件路径。
-## [br]
-## @api private
-## [br]
-func _find_missing_outputs(manifest: Dictionary) -> PackedStringArray:
-	var missing_outputs: PackedStringArray = PackedStringArray()
-	var output_entries: Array = GFVariantData.get_option_array(manifest, "output_entries")
-	for entry_value: Variant in output_entries:
-		if not (entry_value is Dictionary):
-			continue
-		var entry: Dictionary = entry_value
-		var path: String = GFVariantData.get_option_string(entry, "path")
-		if path.is_empty():
-			continue
-		if not FileAccess.file_exists(path):
-			var _append_missing: bool = missing_outputs.append(path)
-	return missing_outputs
-
-
 ## 构造 manifest 加载结果，并复制 manifest 字典。
 ## [br]
 ## @api private
@@ -2395,34 +2143,6 @@ func _make_save_result(
 		message
 	)
 	return message_report
-
-
-## 构造 freshness 比较结果，并复制当前/存储清单及原因和差异数组。
-## [br]
-## @api private
-## [br]
-func _make_freshness_result(
-	fresh: bool,
-	manifest_path: String,
-	current_manifest: Dictionary,
-	stored_manifest: Dictionary,
-	load_result: Dictionary,
-	reasons: Array,
-	missing_outputs: Array,
-	changed_fields: Array
-) -> Dictionary:
-	return {
-		"success": fresh,
-		"fresh": fresh,
-		"manifest_path": manifest_path,
-		"current_manifest": current_manifest.duplicate(true),
-		"stored_manifest": stored_manifest.duplicate(true),
-		"load_result": load_result.duplicate(true),
-		"scan_report": GFVariantData.get_option_dictionary(current_manifest, "scan_report").duplicate(true),
-		"reasons": reasons.duplicate(true),
-		"missing_outputs": missing_outputs.duplicate(true),
-		"changed_fields": changed_fields.duplicate(true),
-	}
 
 
 ## 构造不稳定的 source receipt 校验失败结果，并复制可选 scan_report。
@@ -2607,12 +2327,9 @@ func _normalize_compiler_fingerprint(fingerprint: Dictionary) -> Dictionary:
 		}
 		if (entry.has("implementation_dependencies") or entry.has(&"implementation_dependencies")):
 			normalized_entry["implementation_dependencies"] = dependency_entries
-		for key: String in [
-			"implementation_variant",
-			"cacheable",
-			"configuration_key",
-		]:
-			if entry.has(key):
+		# 项目描述中的附加来源字段同样参与清单完整性检查。
+		for key: String in entry:
+			if not normalized_entry.has(key):
 				normalized_entry[key] = entry[key]
 		stage_entries.append(normalized_entry)
 	return {
@@ -2628,7 +2345,7 @@ func _normalize_compiler_fingerprint(fingerprint: Dictionary) -> Dictionary:
 	}
 
 
-## 作者输入凭据和增量复用使用同一份完整的 Profile 声明与资源依赖。
+## 作者输入凭据使用完整的 Profile 声明与资源依赖。
 ## [br]
 ## @api private
 func _profile_digest(
@@ -2644,45 +2361,8 @@ func _profile_digest(
 			GFDiagnosticMessage.create("config_pipeline.the_input_declaration_exceeds_the_digest_limit_or", "输入声明超出摘要预算或含有无法完整编码的值。")
 		)
 		return ""
-	var reusable: bool = GFVariantData.get_option_bool(graph, "reusable")
-	var dependencies: Dictionary = {}
-	# 可选校验证据耗尽剩余扫描预算时，仍允许普通编译与校验继续。
-	var optional: Dictionary = budget.duplicate(false)
-	for path: String in GFVariantData.get_option_array(graph, "files"):
-		if not _reserve_digest_entry(optional):
-			reusable = false
-			break
-		var entry: Dictionary = _make_file_digest_report(path, optional)
-		var sha: String = GFVariantData.get_option_string(entry, "sha256")
-		dependencies[path] = sha
-		if sha.is_empty() or not GFCompiledScriptSource._matches(path, sha):
-			reusable = false
-	budget["rule_files"] = dependencies
-	var rules: Dictionary = GFVariantData.get_option_dictionary(graph, "rules")
-	var validation_digest: String = ""
-	var settings_digest: String = ""
-	if not rules.is_empty():
-		settings_digest = _semantic_digest(
-			GFVariantData.get_option_dictionary(graph, "rule_settings"),
-			budget
-		)
-		validation_digest = _semantic_digest(
-			{ "rules": rules, "files": dependencies },
-			optional
-		)
-		if validation_digest.is_empty() or settings_digest.is_empty():
-			reusable = false
-	budget["entry_count"] = GFVariantData.get_option_int(optional, "entry_count")
-	budget["hashed_bytes"] = GFVariantData.get_option_int(optional, "hashed_bytes")
-	budget["rule_evidence_complete"] = reusable
 	return _semantic_digest(
-		{
-			"declaration": graph.nodes,
-			"resources": resources,
-			"rule_settings_digest": settings_digest,
-			"validation_digest": validation_digest,
-			"validation_reusable": reusable,
-		},
+		{ "declaration": graph.nodes, "resources": resources },
 		budget
 	)
 

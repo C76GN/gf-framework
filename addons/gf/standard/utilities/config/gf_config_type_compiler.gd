@@ -12,14 +12,6 @@ class_name GFConfigTypeCompiler
 extends RefCounted
 
 
-# --- 常量 ---
-
-## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
-## [br]
-## @api private
-const _CONFIG_TYPE_COMPILER_UNIT: Array[StringName] = []
-
-
 # --- 私有变量 ---
 
 ## 同一批次共享的工作、字节与深度预算。
@@ -94,13 +86,6 @@ var _source_ids: Dictionary = {}
 
 
 # --- Godot 生命周期方法 ---
-
-## 记录本编译单元的执行来源，供制作工具按需核验。
-## [br]
-## @api private
-static func _static_init() -> void:
-	GFCompiledScriptSource.capture(_static_init, &"_CONFIG_TYPE_COMPILER_UNIT")
-
 
 ## 绑定调用方预算和上下文；不读取任何类型资源。
 ## [br]

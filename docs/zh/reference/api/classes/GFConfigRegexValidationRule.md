@@ -18,7 +18,6 @@
 | 属性 | [`pattern`](#member-gfconfigregexvalidationrule-properties-pattern) | `var pattern: String = ""` |
 | 属性 | [`require_full_match`](#member-gfconfigregexvalidationrule-properties-require_full_match) | `var require_full_match: bool = false` |
 | 属性 | [`allow_empty`](#member-gfconfigregexvalidationrule-properties-allow_empty) | `var allow_empty: bool = true` |
-| 方法 | [`get_cache_evidence`](#member-gfconfigregexvalidationrule-methods-get_cache_evidence) | `func get_cache_evidence() -> Dictionary:` |
 | 方法 | [`describe`](#member-gfconfigregexvalidationrule-methods-describe) | `func describe() -> Dictionary:` |
 | 方法 | [`_get_default_rule_id`](#member-gfconfigregexvalidationrule-methods-_get_default_rule_id) | `func _get_default_rule_id() -> StringName:` |
 | 方法 | [`_validate_value`](#member-gfconfigregexvalidationrule-methods-_validate_value) | `func _validate_value( value: Variant, context: Dictionary, report: Dictionary ) -> void:` |
@@ -65,25 +64,6 @@ var allow_empty: bool = true
 空字符串是否直接视为通过。
 
 ## 方法
-
-<a id="member-gfconfigregexvalidationrule-methods-get_cache_evidence"></a>
-
-### `get_cache_evidence`
-
-- API：`public`
-- 首次版本：`unreleased`
-
-```gdscript
-func get_cache_evidence() -> Dictionary:
-```
-
-为此具体规则声明可复用的配置和文件依赖。
-
-返回：本实现的缓存证据。
-
-结构：
-
-- `return`: GFConfigValidationRule.get_cache_evidence() 声明的 Dictionary。
 
 <a id="member-gfconfigregexvalidationrule-methods-describe"></a>
 

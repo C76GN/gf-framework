@@ -70,11 +70,11 @@ var _staging: _STAGING
 ## [br]
 ## @param base_options: 调用方直接注入的默认选项，命令行参数会覆盖同名字段。
 ## [br]
-## @schema base_options: Dictionary，可包含 GFConfigPipelineRunner 选项，以及 max_validation_cells、max_source_file_bytes、max_xlsx_file_bytes、output_path、access_output_path、access_class_name、access_provider_accessor、dry_run、changed_only、manifest_path、write_manifest、manifest_options、max_freshness_file_bytes、max_freshness_total_bytes 和 max_freshness_entries；三个非空产物路径都必须位于 res:// 或 user://，各产物 options 可包含 allow_parent_output_path、allow_gf_source_output 和 allow_unowned_overwrite。export 按 target 或 targets 选择目标，diff 比较两个作者 Profile。
+## @schema base_options: Dictionary，可包含 GFConfigPipelineRunner 选项，以及 max_validation_cells、max_source_file_bytes、max_xlsx_file_bytes、output_path、access_output_path、access_class_name、access_provider_accessor、dry_run、manifest_path、write_manifest、manifest_options、max_freshness_file_bytes、max_freshness_total_bytes 和 max_freshness_entries；三个非空产物路径都必须位于 res:// 或 user://，各产物 options 可包含 allow_parent_output_path、allow_gf_source_output 和 allow_unowned_overwrite。export 按 target 或 targets 选择目标，diff 比较两个作者 Profile。
 ## [br]
 ## @return: 命令报告。
 ## [br]
-## @schema return: Dictionary，包含 success、exit_code、operation、profile_path、options、runner_result、json_report、pretty_output、usage_requested、strict、dry_run、changed_only、manifest_path 和 error。
+## @schema return: Dictionary，包含 success、exit_code、operation、profile_path、options、runner_result、json_report、pretty_output、usage_requested、strict、dry_run、manifest_path 和 error。
 func run(arguments: PackedStringArray = PackedStringArray(), base_options: Dictionary = {}) -> Dictionary:
 	var parse_result: Dictionary = _parse_arguments(arguments, base_options)
 	if not GFVariantData.get_option_bool(parse_result, "success"):
@@ -232,9 +232,8 @@ func get_usage() -> String:
 	_append_line(lines, "  --provider-accessor <expr>   Override generated access provider expression.")
 	_append_line(lines, "  --dry-run                    Preflight without writing generated artifacts.")
 	_append_line(lines, "  --no-scan-filesystem         Skip editor resource discovery after delivery.")
-	_append_line(lines, "  --changed-only               Skip export when the artifact manifest is fresh.")
 	_append_line(lines, "  --manifest <URI>             Override res:// or user:// manifest URI.")
-	_append_line(lines, "  --write-manifest             Write a manifest after export even without --changed-only.")
+	_append_line(lines, "  --write-manifest             Write a manifest after export.")
 	_append_line(lines, "  --strict                     Treat validation warnings as command failure.")
 	_append_line(lines, "  --max-validation-cells <n>    Bound cumulative parsed cells before validation (non-negative).")
 	_append_line(lines, "  --max-source-bytes <n>        Bound each source read, including XLSX (non-negative).")
@@ -293,10 +292,6 @@ func _parse_arguments(arguments: PackedStringArray, base_options: Dictionary) ->
 			continue
 		if option_name == "--no-scan-filesystem" and not has_inline_value:
 			options["scan_filesystem"] = false
-			index += 1
-			continue
-		if option_name == "--changed-only":
-			options["changed_only"] = true
 			index += 1
 			continue
 		if option_name == "--write-manifest":
@@ -767,7 +762,6 @@ func _make_command_result(
 			"dry_run",
 			GFVariantData.get_option_bool(options, "dry_run")
 		),
-		"changed_only": GFVariantData.get_option_bool(options, "changed_only"),
 		"manifest_path": GFVariantData.get_option_string(options, "manifest_path"),
 	}
 	GFDiagnosticMessage.set_field(
@@ -803,8 +797,7 @@ func _make_summary_text(result: Dictionary) -> String:
 		"exit_code: %d" % GFVariantData.get_option_int(result, "exit_code")
 	)
 	var runner_result: Dictionary = GFVariantData.get_option_dictionary(result, "runner_result")
-	if GFVariantData.get_option_bool(runner_result, "skipped"):
-		_append_line(lines, "skipped: true")
+
 	if runner_result.has("publication_status"):
 		_append_line(
 			lines,

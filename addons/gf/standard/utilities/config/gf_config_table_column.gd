@@ -46,14 +46,6 @@ enum ValueType {
 }
 
 
-# --- 常量 ---
-
-## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
-## [br]
-## @api private
-const _CONFIG_TABLE_COLUMN_UNIT: Array[StringName] = []
-
-
 # --- 导出变量 ---
 
 ## 字段名。建议和导表列名保持一致。
@@ -132,15 +124,6 @@ const _CONFIG_TABLE_COLUMN_UNIT: Array[StringName] = []
 ## [br]
 ## @schema metadata: Dictionary，保存编辑器、导入器或项目层附加到当前字段的元数据。
 @export var metadata: Dictionary = {}
-
-
-# --- Godot 生命周期方法 ---
-
-## 记录本编译单元的执行来源，供制作工具按需核验。
-## [br]
-## @api private
-static func _static_init() -> void:
-	GFCompiledScriptSource.capture(_static_init, &"_CONFIG_TABLE_COLUMN_UNIT")
 
 
 # --- 公共方法 ---

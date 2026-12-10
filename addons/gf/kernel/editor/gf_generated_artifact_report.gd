@@ -18,11 +18,6 @@ extends RefCounted
 
 # --- 常量 ---
 
-## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
-## [br]
-## @api private
-const _GENERATED_ARTIFACT_REPORT_UNIT: Array[StringName] = []
-
 ## 直接读取内核诊断协议，支持工作区启动时生成报告。
 ## [br]
 ## @api private
@@ -146,15 +141,6 @@ static var _test_temp_write_failures_remaining: int = 0
 ## [br]
 ## @api private
 static var _test_temp_path_override: String = ""
-
-
-# --- Godot 生命周期方法 ---
-
-## 记录本编译单元的执行来源，供制作工具按需核验。
-## [br]
-## @api private
-static func _static_init() -> void:
-	GFCompiledScriptSource.capture(_static_init, &"_GENERATED_ARTIFACT_REPORT_UNIT")
 
 
 # --- 公共方法 ---
@@ -630,13 +616,18 @@ static func save_text(
 	var previous_sha256: String = _sha256_text(existing_text) if exists else ""
 	var has_expected_previous_sha256: bool = options.has("expected_previous_sha256")
 	var expected_previous_sha256: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(options, "expected_previous_sha256")
+	var encoded: PackedByteArray = text.to_utf8_buffer()
+	var existing_bytes: PackedByteArray = existing_read.get(
+		"bytes",
+		PackedByteArray()
+	)
 	var status: StringName = _resolve_text_status(
 		exists,
-		existing_text,
-		text
+		existing_bytes,
+		encoded
 	)
 	var changed: bool = status != STATUS_UNCHANGED
-	var size_bytes: int = text.to_utf8_buffer().size()
+	var size_bytes: int = encoded.size()
 	var report_options: Dictionary = {
 		"changed": changed,
 		"dry_run": dry_run,
@@ -1239,12 +1230,12 @@ static func _make_report_codec_options() -> Dictionary:
 ## @api private
 static func _resolve_text_status(
 	exists: bool,
-	existing_text: String,
-	text: String
+	existing_bytes: PackedByteArray,
+	next_bytes: PackedByteArray
 ) -> StringName:
 	if not exists:
 		return STATUS_NEW
-	if existing_text == text:
+	if existing_bytes == next_bytes:
 		return STATUS_UNCHANGED
 	return STATUS_CHANGED
 
@@ -1263,7 +1254,7 @@ static func _read_text_if_exists(output_path: String) -> Dictionary:
 			"error": "Could not read the existing text artifact: %s (%s)."
 			% [output_path, error_string(open_error)],
 		}
-	var text: String = file.get_as_text()
+	var bytes: PackedByteArray = file.get_buffer(file.get_length())
 	var read_error: Error = file.get_error()
 	file.close()
 	if read_error != OK:
@@ -1276,7 +1267,8 @@ static func _read_text_if_exists(output_path: String) -> Dictionary:
 		}
 	return {
 		"ok": true,
-		"text": text,
+		"text": bytes.get_string_from_utf8(),
+		"bytes": bytes,
 		"error_code": OK,
 		"error": "",
 	}

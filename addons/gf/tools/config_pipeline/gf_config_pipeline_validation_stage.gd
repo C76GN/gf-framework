@@ -14,11 +14,6 @@ extends RefCounted
 
 # --- 常量 ---
 
-## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
-## [br]
-## @api private
-const _CONFIG_PIPELINE_VALIDATION_STAGE_UNIT: Array[StringName] = []
-
 ## Validation 阶段的稳定实现标识。
 ## [br]
 ## @api public
@@ -32,15 +27,6 @@ const STAGE_ID: String = "gf.config.validation.builtin"
 ## [br]
 ## @since 9.0.0
 const IMPLEMENTATION_VERSION: int = 5
-
-
-# --- Godot 生命周期方法 ---
-
-## 记录本编译单元的执行来源，供制作工具按需核验。
-## [br]
-## @api private
-static func _static_init() -> void:
-	GFCompiledScriptSource.capture(_static_init, &"_CONFIG_PIPELINE_VALIDATION_STAGE_UNIT")
 
 
 # --- 公共方法 ---
@@ -591,6 +577,7 @@ func _validate_table_source(
 	if not GFVariantData.get_option_bool(report, "ok"):
 		report_builder.finalize_report(report)
 		return report
+	validation_options["__gf_require_resource_source_file"] = true
 	var table_report: Dictionary = schema.validate_table(records, validation_options)
 	report_builder.merge_report(
 		report,

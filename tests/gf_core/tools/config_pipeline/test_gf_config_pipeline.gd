@@ -29,13 +29,6 @@ var _temporary_paths: Array[String] = []
 
 # --- Godot 生命周期方法 ---
 
-## 记录本编译单元的执行来源，供制作工具按需核验。
-## [br]
-## @api private
-static func _static_init() -> void:
-	GFCompiledScriptSource.capture(_static_init, &"_TEST_GF_CONFIG_PIPELINE_UNIT")
-
-
 func before_each() -> void:
 	_temporary_paths.clear()
 
@@ -2088,7 +2081,7 @@ func test_pipeline_profile_build_options_do_not_include_runner_options() -> void
 
 	var build_options: Dictionary = profile.make_build_options(
 		{
-			"changed_only": true,
+			"write_manifest": true,
 			"manifest_path": "user://ignored.manifest.json",
 			"manifest_options": { "indent": "" },
 			"output_path": "user://ignored.tres",
@@ -2109,7 +2102,7 @@ func test_pipeline_profile_build_options_do_not_include_runner_options() -> void
 		"构建白名单选项仍应允许覆盖 metadata。"
 	)
 	assert_false(
-		build_options.has("changed_only"),
+		build_options.has("write_manifest"),
 		"runner 选项不应进入 build options。"
 	)
 	assert_false(
@@ -2663,7 +2656,7 @@ func test_pipeline_runner_exports_profile_from_resource_path() -> void:
 	)
 
 
-func test_pipeline_runner_writes_manifest_for_changed_only_export() -> void:
+func test_pipeline_runner_writes_manifest_for_export() -> void:
 	var csv_path: String = _write_text(
 		"user://gf_config_pipeline_manifest_items_%d.csv" % Time.get_ticks_usec(),
 		"id,name,power\n1,Potion,2.5\n"
@@ -2682,7 +2675,7 @@ func test_pipeline_runner_writes_manifest_for_changed_only_export() -> void:
 		&"export_profile_path",
 		[
 			profile_path,
-			{ "changed_only": true, "manifest_path": manifest_path, },
+			{ "write_manifest": true, "manifest_path": manifest_path, },
 		]
 	)
 	var manifest_result: Dictionary = GFVariantData.get_option_dictionary(run_result, "manifest_result")
@@ -2690,11 +2683,7 @@ func test_pipeline_runner_writes_manifest_for_changed_only_export() -> void:
 
 	assert_true(
 		GFVariantData.get_option_bool(run_result, "success"),
-		"changed-only 首次导出应成功写入产物。"
-	)
-	assert_false(
-		GFVariantData.get_option_bool(run_result, "skipped"),
-		"首次导出没有 fresh manifest，不应跳过。"
+		"首次导出应成功写入产物。"
 	)
 	assert_true(
 		FileAccess.file_exists(output_path),
@@ -2752,7 +2741,7 @@ func test_pipeline_runner_rejects_manifest_path_inside_gf_source_by_default() ->
 		&"export_profile_path",
 		[
 			profile_path,
-			{ "changed_only": true, "manifest_path": manifest_path, },
+			{ "write_manifest": true, "manifest_path": manifest_path, },
 		]
 	)
 	var manifest_result: Dictionary = GFVariantData.get_option_dictionary(run_result, "manifest_result")
@@ -2798,7 +2787,7 @@ func test_pipeline_runner_rejects_overwriting_unowned_manifest_before_commit() -
 		&"export_profile_path",
 		[
 			profile_path,
-			{ "changed_only": true, "manifest_path": manifest_path, },
+			{ "write_manifest": true, "manifest_path": manifest_path, },
 		]
 	)
 	var manifest_result: Dictionary = GFVariantData.get_option_dictionary(run_result, "manifest_result")
@@ -2910,28 +2899,15 @@ func test_pipeline_runner_fails_freshness_before_hashing_over_budget_source() ->
 		[
 			profile_path,
 			{
-				"changed_only": true,
+				"write_manifest": true,
 				"manifest_path": manifest_path,
 				"max_freshness_file_bytes": 8,
 			},
 		]
 	)
-	var freshness_report: Dictionary = GFVariantData.get_option_dictionary(run_result, "freshness_report")
-	var scan_report: Dictionary = GFVariantData.get_option_dictionary(freshness_report, "scan_report")
-
 	assert_false(
 		GFVariantData.get_option_bool(run_result, "success"),
 		"freshness 单文件预算超限必须直接失败。"
-	)
-	assert_eq(
-		GFVariantData.get_option_string(scan_report, "error_code"),
-		"freshness_file_budget_exceeded",
-		"失败应暴露稳定预算错误码。"
-	)
-	assert_eq(
-		GFVariantData.get_option_int(scan_report, "hashed_bytes"),
-		0,
-		"单文件预算应在进入哈希循环前拒绝。"
 	)
 	assert_false(
 		FileAccess.file_exists(output_path),
@@ -2962,7 +2938,7 @@ func test_pipeline_runner_preserves_validation_warnings_on_fresh_export() -> voi
 		OK
 	)
 	var options: Dictionary = {
-		"changed_only": true,
+		"write_manifest": true,
 		"manifest_path": _track_path("user://gf_warning_manifest_%d.json" % stamp),
 		"validate_database": false,
 	}
@@ -3016,67 +2992,9 @@ func test_pipeline_runner_preserves_validation_warnings_on_fresh_export() -> voi
 		GFVariantData.get_option_bool(tampered_result, "success"),
 		"诊断计数属于摘要，篡改计数不得制造无诊断的 fresh 跳过。"
 	)
-	assert_false(GFVariantData.get_option_bool(tampered_result, "skipped"))
 
 
-func test_pipeline_runner_skips_changed_only_when_manifest_is_fresh() -> void:
-	var csv_path: String = _write_text(
-		"user://gf_config_pipeline_manifest_fresh_items_%d.csv" % Time.get_ticks_usec(),
-		"id,name,power\n1,Potion,2.5\n"
-	)
-	var profile_path: String = _track_path("user://gf_config_pipeline_manifest_fresh_profile_%d.tres" % Time.get_ticks_usec())
-	var suffix: int = Time.get_ticks_usec()
-	var output_path: String = _track_path("user://gf_config_pipeline_manifest_fresh_database_%d.json" % suffix)
-	var manifest_path: String = _track_path("user://gf_config_pipeline_manifest_fresh_database_%d.manifest.json" % suffix)
-	var raw_output_path: String = "  user:\\\\gf_config_pipeline_manifest_fresh_database_%d.json  " % suffix
-	var raw_manifest_path: String = "user:\\\\gf_config_pipeline_manifest_fresh_database_%d.manifest.json" % suffix
-	_save_runner_profile(
-		&"manifest_fresh",
-		csv_path,
-		profile_path,
-		raw_output_path
-	)
-	var options: Dictionary = { "changed_only": true, "manifest_path": raw_manifest_path, }
-	var first_result: Dictionary = _call_runner(
-		&"export_profile_path",
-		[profile_path, options]
-	)
-
-	var second_result: Dictionary = _call_runner(
-		&"export_profile_path",
-		[profile_path, options]
-	)
-	var freshness_report: Dictionary = GFVariantData.get_option_dictionary(second_result, "freshness_report")
-
-	assert_true(
-		GFVariantData.get_option_bool(first_result, "success"),
-		"首次导出应成功建立 manifest。"
-	)
-	assert_true(
-		GFVariantData.get_option_bool(second_result, "success"),
-		"fresh manifest 命中时应返回成功。"
-	)
-	assert_true(
-		GFVariantData.get_option_bool(second_result, "skipped"),
-		"fresh manifest 命中时应跳过导出。"
-	)
-	assert_true(
-		GFVariantData.get_option_bool(freshness_report, "fresh"),
-		"freshness_report 应明确 fresh。"
-	)
-	assert_eq(
-		GFVariantData.get_option_string(second_result, "output_path"),
-		output_path,
-		"跳过结果应使用 canonical database identity。"
-	)
-	assert_eq(
-		GFVariantData.get_option_string(second_result, "manifest_path"),
-		manifest_path,
-		"跳过结果应保留 manifest 路径。"
-	)
-
-
-func test_pipeline_runner_validates_output_uri_before_changed_only_skip() -> void:
+func test_pipeline_runner_validates_output_uri_before_skip() -> void:
 	var suffix: int = Time.get_ticks_usec()
 	var csv_path: String = _write_text(
 		"user://gf_config_pipeline_relative_skip_items_%d.csv" % suffix,
@@ -3108,7 +3026,7 @@ func test_pipeline_runner_validates_output_uri_before_changed_only_skip() -> voi
 	if not (loaded_resource is GFConfigPipelineProfile):
 		return
 	var profile: GFConfigPipelineProfile = loaded_resource
-	var options: Dictionary = { "changed_only": true, "manifest_path": manifest_path, }
+	var options: Dictionary = { "write_manifest": true, "manifest_path": manifest_path, }
 	var manifest_helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
 	var legacy_manifest: Dictionary = manifest_helper.make_manifest(
 		profile_path,
@@ -3130,10 +3048,6 @@ func test_pipeline_runner_validates_output_uri_before_changed_only_skip() -> voi
 		GFVariantData.get_option_bool(run_result, "success"),
 		"Runner 必须在 freshness skip 前拒绝非法输出 URI。"
 	)
-	assert_false(
-		GFVariantData.get_option_bool(run_result, "skipped"),
-		"非法输出 URI 不得伪装成 changed-only 命中。"
-	)
 	assert_eq(
 		GFVariantData.get_option_int(run_result, "error_code"),
 		ERR_INVALID_PARAMETER,
@@ -3143,13 +3057,9 @@ func test_pipeline_runner_validates_output_uri_before_changed_only_skip() -> voi
 		GFVariantData.get_option_string(run_result, "error").contains("res:// 或 user://"),
 		"Runner 应返回 URI 迁移提示。"
 	)
-	assert_true(
-		GFVariantData.get_option_dictionary(run_result, "freshness_report").is_empty(),
-		"非法路径应在 freshness 扫描前失败。"
-	)
 
 
-func test_pipeline_runner_rebuilds_changed_only_when_source_changes() -> void:
+func test_pipeline_runner_rebuilds_when_source_changes() -> void:
 	var csv_path: String = _write_text(
 		"user://gf_config_pipeline_manifest_changed_items_%d.csv" % Time.get_ticks_usec(),
 		"id,name,power\n1,Potion,2.5\n"
@@ -3163,7 +3073,7 @@ func test_pipeline_runner_rebuilds_changed_only_when_source_changes() -> void:
 		profile_path,
 		output_path
 	)
-	var options: Dictionary = { "changed_only": true, "manifest_path": manifest_path, }
+	var options: Dictionary = { "write_manifest": true, "manifest_path": manifest_path, }
 	var first_result: Dictionary = _call_runner(
 		&"export_profile_path",
 		[profile_path, options]
@@ -3174,8 +3084,6 @@ func test_pipeline_runner_rebuilds_changed_only_when_source_changes() -> void:
 		&"export_profile_path",
 		[profile_path, options]
 	)
-	var freshness_report: Dictionary = GFVariantData.get_option_dictionary(second_result, "freshness_report")
-	var reasons: Array = GFVariantData.get_option_array(freshness_report, "reasons")
 
 	assert_eq(
 		changed_csv_path,
@@ -3190,21 +3098,9 @@ func test_pipeline_runner_rebuilds_changed_only_when_source_changes() -> void:
 		GFVariantData.get_option_bool(second_result, "success"),
 		"来源变化后应重新导出成功。"
 	)
-	assert_false(
-		GFVariantData.get_option_bool(second_result, "skipped"),
-		"来源变化后不应跳过导出。"
-	)
-	assert_false(
-		GFVariantData.get_option_bool(freshness_report, "fresh"),
-		"来源变化后 freshness_report 应为 false。"
-	)
-	assert_true(
-		reasons.has("changed_input_digest"),
-		"来源变化应由 input_digest 变化触发。"
-	)
 
 
-func test_pipeline_runner_rebuilds_changed_only_when_explicit_schema_changes() -> void:
+func test_pipeline_runner_rebuilds_when_explicit_schema_changes() -> void:
 	var csv_path: String = _write_text(
 		"user://gf_config_pipeline_manifest_schema_items_%d.csv" % Time.get_ticks_usec(),
 		"id,name,power\n1,Potion,2.5\n"
@@ -3218,7 +3114,7 @@ func test_pipeline_runner_rebuilds_changed_only_when_explicit_schema_changes() -
 		profile_path,
 		output_path
 	)
-	var options: Dictionary = { "changed_only": true, "manifest_path": manifest_path, }
+	var options: Dictionary = { "write_manifest": true, "manifest_path": manifest_path, }
 	var first_result: Dictionary = _call_runner(
 		&"export_profile_path",
 		[profile_path, options]
@@ -3260,8 +3156,6 @@ func test_pipeline_runner_rebuilds_changed_only_when_explicit_schema_changes() -
 		&"export_profile_path",
 		[profile_path, options]
 	)
-	var freshness_report: Dictionary = GFVariantData.get_option_dictionary(second_result, "freshness_report")
-	var reasons: Array = GFVariantData.get_option_array(freshness_report, "reasons")
 	var database_json: Dictionary = _load_json_dictionary(output_path)
 	var tables: Array = GFVariantData.get_option_array(database_json, "tables")
 	var first_table: Dictionary = GFVariantData.as_dictionary(tables[0]) if not tables.is_empty() else {}
@@ -3277,25 +3171,13 @@ func test_pipeline_runner_rebuilds_changed_only_when_explicit_schema_changes() -
 		GFVariantData.get_option_bool(second_result, "success"),
 		"显式 schema 变化后应重新导出成功。"
 	)
-	assert_false(
-		GFVariantData.get_option_bool(second_result, "skipped"),
-		"显式 schema 变化后不得跳过导出。"
-	)
-	assert_false(
-		GFVariantData.get_option_bool(freshness_report, "fresh"),
-		"显式 schema 变化后 freshness_report 应为 false。"
-	)
-	assert_true(
-		reasons.has("changed_profile_digest"),
-		"显式 schema 变化应由 profile_digest 变化触发。"
-	)
 	assert_true(
 		power_value is String,
 		"重新导出的记录应使用变化后的 schema 字段类型。"
 	)
 
 
-func test_pipeline_runner_rebuilds_changed_only_when_validator_implementation_changes() -> void:
+func test_pipeline_runner_rebuilds_when_validator_implementation_changes() -> void:
 	var suffix: int = Time.get_ticks_usec()
 	var csv_path: String = _write_text(
 		"user://gf_config_pipeline_manifest_validator_items_%d.csv" % suffix,
@@ -3345,7 +3227,7 @@ func test_pipeline_runner_rebuilds_changed_only_when_validator_implementation_ch
 		OK,
 		"带自定义校验器的测试 Profile 应能保存。"
 	)
-	var options: Dictionary = { "changed_only": true, "manifest_path": manifest_path, }
+	var options: Dictionary = { "write_manifest": true, "manifest_path": manifest_path, }
 	var first_result: Dictionary = _call_runner(
 		&"export_profile_path",
 		[profile_path, options]
@@ -3362,8 +3244,6 @@ func test_pipeline_runner_rebuilds_changed_only_when_validator_implementation_ch
 		&"export_profile_path",
 		[profile_path, options]
 	)
-	var freshness_report: Dictionary = GFVariantData.get_option_dictionary(second_result, "freshness_report")
-	var reasons: Array = GFVariantData.get_option_array(freshness_report, "reasons")
 
 	assert_eq(
 		changed_validator_path,
@@ -3377,148 +3257,6 @@ func test_pipeline_runner_rebuilds_changed_only_when_validator_implementation_ch
 	assert_true(
 		GFVariantData.get_option_bool(second_result, "success"),
 		"校验器实现变化后应重新导出成功。"
-	)
-	assert_false(
-		GFVariantData.get_option_bool(second_result, "skipped"),
-		"校验器实现变化后不得跳过导出。"
-	)
-	assert_true(
-		reasons.has("changed_profile_digest"),
-		"校验器实现变化应由 profile_digest 变化触发。"
-	)
-
-
-func test_pipeline_runner_rebuilds_changed_only_when_compiler_contract_changes() -> void:
-	var suffix: int = Time.get_ticks_usec()
-	var csv_path: String = _write_text(
-		"user://gf_config_pipeline_manifest_compiler_items_%d.csv" % suffix,
-		"id,name,power\n1,Potion,2.5\n"
-	)
-	var profile_path: String = _track_path("user://gf_config_pipeline_manifest_compiler_profile_%d.tres" % suffix)
-	var output_path: String = _track_path("user://gf_config_pipeline_manifest_compiler_database_%d.json" % suffix)
-	var manifest_path: String = _track_path("user://gf_config_pipeline_manifest_compiler_database_%d.manifest.json" % suffix)
-	_save_runner_profile(
-		&"manifest_compiler",
-		csv_path,
-		profile_path,
-		output_path
-	)
-	var options: Dictionary = { "changed_only": true, "manifest_path": manifest_path, }
-	var first_result: Dictionary = _call_runner(
-		&"export_profile_path",
-		[profile_path, options]
-	)
-	var prior_manifest: Dictionary = _load_json_dictionary(manifest_path)
-	var prior_fingerprint: Dictionary = GFVariantData.get_option_dictionary(prior_manifest, "compiler_fingerprint")
-	prior_fingerprint["contract_version"] = GFVariantData.get_option_int(prior_fingerprint, "contract_version") + 1
-	prior_manifest["compiler_fingerprint"] = prior_fingerprint
-	_resign_artifact_manifest_for_test(prior_manifest)
-	var rewritten_manifest_path: String = _write_text(
-		manifest_path,
-		JSON.stringify(
-			prior_manifest,
-			"\t",
-			true
-		)
-	)
-
-	var second_result: Dictionary = _call_runner(
-		&"export_profile_path",
-		[profile_path, options]
-	)
-	var freshness_report: Dictionary = GFVariantData.get_option_dictionary(second_result, "freshness_report")
-	var load_result: Dictionary = GFVariantData.get_option_dictionary(freshness_report, "load_result")
-	var reasons: Array = GFVariantData.get_option_array(freshness_report, "reasons")
-
-	assert_eq(
-		rewritten_manifest_path,
-		manifest_path,
-		"测试应覆盖同一个 manifest。"
-	)
-	assert_true(
-		GFVariantData.get_option_bool(first_result, "success"),
-		"测试前置导出应成功。"
-	)
-	assert_true(
-		GFVariantData.get_option_bool(second_result, "success"),
-		"编译契约变化后应重新导出成功：%s" % GFVariantData.get_option_string(second_result, "error")
-	)
-	assert_false(
-		GFVariantData.get_option_bool(second_result, "skipped"),
-		"编译契约变化后不得跳过导出。"
-	)
-	assert_true(
-		reasons.has("changed_compiler_digest"),
-		"编译契约变化应由 compiler_digest 变化触发：%s" % GFVariantData.get_option_string(load_result, "error")
-	)
-
-
-func test_pipeline_runner_rebuilds_legacy_manifest_without_compiler_fingerprint() -> void:
-	var suffix: int = Time.get_ticks_usec()
-	var csv_path: String = _write_text(
-		"user://gf_config_pipeline_manifest_legacy_items_%d.csv" % suffix,
-		"id,name,power\n1,Potion,2.5\n"
-	)
-	var profile_path: String = _track_path("user://gf_config_pipeline_manifest_legacy_profile_%d.tres" % suffix)
-	var output_path: String = _track_path("user://gf_config_pipeline_manifest_legacy_database_%d.json" % suffix)
-	var manifest_path: String = _track_path("user://gf_config_pipeline_manifest_legacy_database_%d.manifest.json" % suffix)
-	_save_runner_profile(
-		&"manifest_legacy",
-		csv_path,
-		profile_path,
-		output_path
-	)
-	var options: Dictionary = { "changed_only": true, "manifest_path": manifest_path, }
-	var first_result: Dictionary = _call_runner(
-		&"export_profile_path",
-		[profile_path, options]
-	)
-	var legacy_manifest: Dictionary = _load_json_dictionary(manifest_path)
-	var _compiler_fingerprint_removed: bool = legacy_manifest.erase("compiler_fingerprint")
-	var _compiler_digest_removed: bool = legacy_manifest.erase("compiler_digest")
-	var _profile_entries_removed: bool = legacy_manifest.erase("profile_entries")
-	_resign_artifact_manifest_for_test(legacy_manifest, false)
-	var rewritten_manifest_path: String = _write_text(
-		manifest_path,
-		JSON.stringify(
-			legacy_manifest,
-			"\t",
-			true
-		)
-	)
-
-	var second_result: Dictionary = _call_runner(
-		&"export_profile_path",
-		[profile_path, options]
-	)
-	var freshness_report: Dictionary = GFVariantData.get_option_dictionary(second_result, "freshness_report")
-	var load_result: Dictionary = GFVariantData.get_option_dictionary(freshness_report, "load_result")
-	var reasons: Array = GFVariantData.get_option_array(freshness_report, "reasons")
-
-	assert_eq(
-		rewritten_manifest_path,
-		manifest_path,
-		"测试应覆盖同一个 manifest。"
-	)
-	assert_true(
-		GFVariantData.get_option_bool(first_result, "success"),
-		"测试前置导出应成功。"
-	)
-	assert_true(
-		GFVariantData.get_option_bool(load_result, "success"),
-		"旧版合法 manifest 应通过所有权和摘要校验。"
-	)
-	assert_true(
-		GFVariantData.get_option_bool(second_result, "success"),
-		"旧版 manifest 应安全重建并升级。"
-	)
-	assert_false(
-		GFVariantData.get_option_bool(second_result, "skipped"),
-		"缺少编译指纹的旧版 manifest 不得命中 fresh。"
-	)
-	assert_true(
-		reasons.has("changed_compiler_digest"),
-		"旧版 manifest 应因缺少 compiler_digest 触发重建。"
 	)
 
 
@@ -4172,7 +3910,7 @@ func test_pipeline_runner_rejects_tampered_manifest_digest() -> void:
 		profile_path,
 		output_path
 	)
-	var options: Dictionary = { "changed_only": true, "manifest_path": manifest_path, }
+	var options: Dictionary = { "write_manifest": true, "manifest_path": manifest_path, }
 	var first_result: Dictionary = _call_runner(
 		&"export_profile_path",
 		[profile_path, options]
@@ -4188,12 +3926,7 @@ func test_pipeline_runner_rejects_tampered_manifest_digest() -> void:
 		)
 	)
 
-	var second_result: Dictionary = _call_runner(
-		&"export_profile_path",
-		[profile_path, options]
-	)
-	var freshness_report: Dictionary = GFVariantData.get_option_dictionary(second_result, "freshness_report")
-	var load_result: Dictionary = GFVariantData.get_option_dictionary(freshness_report, "load_result")
+	var load_result: Dictionary = GFConfigPipelineArtifactManifest.new().load_manifest(manifest_path)
 
 	assert_true(
 		GFVariantData.get_option_bool(first_result, "success"),
@@ -4203,10 +3936,6 @@ func test_pipeline_runner_rejects_tampered_manifest_digest() -> void:
 		tampered_path,
 		manifest_path,
 		"测试应篡改同一个 manifest。"
-	)
-	assert_false(
-		GFVariantData.get_option_bool(second_result, "skipped"),
-		"digest 被篡改的 manifest 不得命中 fresh 跳过。"
 	)
 	assert_false(
 		GFVariantData.get_option_bool(load_result, "success"),
@@ -6300,7 +6029,7 @@ func test_xlsx_export_fingerprints_the_selected_archive_reader() -> void:
 	)
 
 
-func test_changed_only_validates_the_effective_strict_row_width_policy() -> void:
+func test_export_validates_the_effective_strict_row_width_policy() -> void:
 	var source: GFConfigPipelineTableSource = _make_work_budget_source("items", "id,name,note\n1,Sword\n")
 	source.schema = _make_item_schema()
 	var note: GFConfigTableColumn = GFConfigTableColumn.new()
@@ -6317,7 +6046,7 @@ func test_changed_only_validates_the_effective_strict_row_width_policy() -> void
 		ResourceSaver.save(profile, path),
 		OK
 	)
-	var options: Dictionary = { "changed_only": true, "manifest_path": _track_path(prefix + ".manifest.json") }
+	var options: Dictionary = { "write_manifest": true, "manifest_path": _track_path(prefix + ".manifest.json") }
 	var runner: GFConfigPipelineRunner = GFConfigPipelineRunner.new()
 	assert_true(
 		GFVariantData.get_option_bool(
@@ -6330,13 +6059,12 @@ func test_changed_only_validates_the_effective_strict_row_width_policy() -> void
 	var full: Dictionary = runner.export_profile_path(
 		path,
 		options.merged(
-			{ "changed_only": false },
+			{ "write_manifest": false },
 			true
 		)
 	)
 	for attempt: Dictionary in [incremental, full]:
 		assert_false(GFVariantData.get_option_bool(attempt, "success"))
-		assert_false(GFVariantData.get_option_bool(attempt, "skipped"))
 		var issues: Array = GFVariantData.get_option_array(
 			GFVariantData.get_option_dictionary(attempt, "report"),
 			"issues"
@@ -6364,12 +6092,6 @@ func test_changed_only_validates_the_effective_strict_row_width_policy() -> void
 		GFVariantData.get_option_bool(
 			runner.export_profile_path(path, options),
 			"success"
-		)
-	)
-	assert_true(
-		GFVariantData.get_option_bool(
-			runner.export_profile_path(path, options),
-			"skipped"
 		)
 	)
 	options["strict"] = false
@@ -6472,7 +6194,7 @@ func test_project_profile_exports_two_consumers_with_one_read_and_project_valida
 			3.0
 		)
 	var incremental_args: PackedStringArray = args.duplicate()
-	var _incremental: bool = incremental_args.append("--changed-only")
+	var _incremental: bool = incremental_args.append("--write-manifest")
 	assert_true(
 		GFVariantData.get_option_bool(
 			_call_command(incremental_args),
@@ -6482,13 +6204,7 @@ func test_project_profile_exports_two_consumers_with_one_read_and_project_valida
 	Reader.reads = 0
 	var cached: Dictionary = _call_command(incremental_args)
 	assert_true(GFVariantData.get_option_bool(cached, "success"))
-	assert_true(
-		GFVariantData.get_option_bool(
-			GFVariantData.get_option_dictionary(cached, "runner_result"),
-			"skipped"
-		)
-	)
-	assert_eq(Reader.reads, 0)
+	assert_eq(Reader.reads, 1)
 	var client_hash: String = FileAccess.get_sha256(client)
 	var server_hash: String = FileAccess.get_sha256(server)
 	assert_eq(
@@ -6497,15 +6213,9 @@ func test_project_profile_exports_two_consumers_with_one_read_and_project_valida
 	)
 	var partial: Dictionary = _call_command(incremental_args)
 	assert_true(GFVariantData.get_option_bool(partial, "success"))
-	var partial_targets: Dictionary = GFVariantData.get_option_dictionary(
+	var _partial_targets: Dictionary = GFVariantData.get_option_dictionary(
 		GFVariantData.get_option_dictionary(partial, "runner_result"),
 		"targets"
-	)
-	assert_true(
-		GFVariantData.get_option_bool(
-			GFVariantData.get_option_dictionary(partial_targets, "server"),
-			"skipped"
-		)
 	)
 	assert_eq(
 		FileAccess.get_sha256(server),
@@ -6797,7 +6507,7 @@ func test_background_job_delivers_and_recovers_in_its_host() -> void:
 	var before_foreground: String = FileAccess.get_sha256(target.output_path)
 	var refused: Dictionary = foreground.run_operation(
 		"export",
-		{ "changed_only": true }
+		{ "write_manifest": true }
 	)
 	assert_false(GFVariantData.get_option_bool(refused, "success"))
 	assert_eq(
@@ -6858,15 +6568,10 @@ func test_background_job_delivers_and_recovers_in_its_host() -> void:
 			path,
 			"--target",
 			"client",
-			"--changed-only",
+			"--write-manifest",
 		]
 	)
-	assert_true(
-		GFVariantData.get_option_bool(
-			GFVariantData.get_option_dictionary(refreshed, "runner_result"),
-			"skipped"
-		)
-	)
+	assert_true(GFVariantData.get_option_bool(refreshed, "success"))
 	var manifest: String = GFConfigPipelineArtifactManifest.new().get_default_manifest_path(target.output_path)
 	for file: String in [
 		manifest,
@@ -7148,7 +6853,7 @@ func test_background_poll_only_scans_changed_project_files_when_enabled() -> voi
 	var _removed_folder: Error = DirAccess.remove_absolute(folder)
 
 
-func test_changed_only_rebuilds_shared_output_for_each_effective_consumer() -> void:
+func test_export_rebuilds_shared_output_for_each_effective_consumer() -> void:
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
 	var source: GFConfigPipelineTableSource = _make_work_budget_source("items", "id,name,power\n7,Sword,3\n")
 	source.schema = _make_item_schema()
@@ -7160,7 +6865,7 @@ func test_changed_only_rebuilds_shared_output_for_each_effective_consumer() -> v
 	var options: Dictionary = {
 		"output_path": shared_output,
 		"manifest_path": _track_path(prefix + ".manifest.json"),
-		"changed_only": true,
+		"write_manifest": true,
 	}
 	for id: String in ["client", "server"]:
 		var target: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
@@ -7199,14 +6904,9 @@ func test_changed_only_rebuilds_shared_output_for_each_effective_consumer() -> v
 				GFVariantData.get_option_bool(exported, "success"),
 				str(exported.get("error"))
 			)
-			assert_false(
-				GFVariantData.get_option_bool(exported, "skipped"),
-				selector + " " + id
-			)
 			if selector == "targets":
 				var detail: Dictionary = exported.targets[id]
 				assert_true(GFVariantData.get_option_bool(detail, "success"))
-				assert_false(GFVariantData.get_option_bool(detail, "skipped"))
 			var database: Dictionary = _load_json_dictionary(shared_output)
 			var tables: Array = GFVariantData.get_option_array(database, "tables")
 			assert_eq(
@@ -7225,10 +6925,9 @@ func test_changed_only_rebuilds_shared_output_for_each_effective_consumer() -> v
 			)
 			var repeat: Dictionary = runner.export_profile_path(profile_path, selected)
 			assert_true(GFVariantData.get_option_bool(repeat, "success"))
-			assert_true(GFVariantData.get_option_bool(repeat, "skipped"))
 			if selector == "targets":
 				var detail: Dictionary = repeat.targets[id]
-				assert_true(GFVariantData.get_option_bool(detail, "skipped"))
+				assert_true(GFVariantData.get_option_bool(detail, "success"))
 			var explicit_digest: String = helper.make_manifest(
 				profile_path,
 				profile,
@@ -7325,7 +7024,7 @@ func test_named_accessor_batch_rejects_duplicate_classes_before_writing() -> voi
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
 	var receipt: Dictionary = pipeline.export_profile(
 		profile,
-		{ "changed_only": true }
+		{ "write_manifest": true }
 	)
 	assert_false(GFVariantData.get_option_bool(receipt, "success"))
 	assert_string_contains(
@@ -7409,7 +7108,7 @@ class PartialAccess extends UntrackedAccess:
 		return descriptor
 
 
-func test_changed_only_checks_generator_implementation_input_and_instance_configuration() -> void:
+func test_export_checks_generator_implementation_input_and_instance_configuration() -> void:
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
 	var source: GFConfigPipelineTableSource = _make_work_budget_source("items", "id,name,power\n7,Sword,3\n")
 	source.schema = _make_item_schema()
@@ -7431,7 +7130,7 @@ func test_changed_only_checks_generator_implementation_input_and_instance_config
 	)
 	var options: Dictionary = {
 		"targets": ["client"],
-		"changed_only": true,
+		"write_manifest": true,
 		"manifest_path": _track_path(prefix + ".manifest.json"),
 	}
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
@@ -7470,11 +7169,6 @@ func test_changed_only_checks_generator_implementation_input_and_instance_config
 		assert_true(
 			GFVariantData.get_option_bool(result, "success"),
 			step + str(result.get("error"))
-		)
-		assert_eq(
-			GFVariantData.get_option_bool(result, "skipped"),
-			step == "repeat",
-			step
 		)
 		var expected_implementation: String = "unknown"
 		if generator is AccessA:

@@ -650,7 +650,6 @@ func _build_ui() -> void:
 	run_row.add_child(_baseline_profile)
 	for entry: Array in [
 		["strict", GFEditorText.text("config_pipeline.strict_results")],
-		["changed_only", GFEditorText.text("config_pipeline.changes_only")],
 		["write_manifest", GFEditorText.text("config_pipeline.write_manifest")],
 	]:
 		var checkbox: CheckBox = CheckBox.new()

@@ -232,7 +232,7 @@ def run_acceptance() -> dict[str, Any]:
 		for dependency in (
 			*CLI_KERNEL_FILES,
 			"core/gf_data_value_capture.gd", "core/gf_cancellation_token.gd",
-			"core/gf_variant_access.gd", "core/gf_report_value_codec.gd", "core/gf_compiled_script_source.gd",
+			"core/gf_variant_access.gd", "core/gf_report_value_codec.gd",
 			"editor/gf_editor_workspace_ui.gd", "editor/gf_editor_background_request_task.gd",
 			"editor/gf_editor_text.gd", "editor/editor_text.json",
 			"extension/gf_extension_id_validator.gd",

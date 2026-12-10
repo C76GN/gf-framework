@@ -4,11 +4,6 @@ extends RefCounted
 
 # --- 常量 ---
 
-## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
-## [br]
-## @api private
-const _CONFIG_STRUCTURED_ACCESS_EMITTER_UNIT: Array[StringName] = []
-
 ## 记录与结构共用既有标量读取契约。
 ## [br]
 ## @api private
@@ -31,15 +26,6 @@ var _by_description: Dictionary = {}
 ## [br]
 ## @api private
 var _used_names: Dictionary = {}
-
-
-# --- Godot 生命周期方法 ---
-
-## 记录本编译单元的执行来源，供制作工具按需核验。
-## [br]
-## @api private
-static func _static_init() -> void:
-	GFCompiledScriptSource.capture(_static_init, &"_CONFIG_STRUCTURED_ACCESS_EMITTER_UNIT")
 
 
 # --- 框架内部方法 ---

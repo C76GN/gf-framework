@@ -17,13 +17,6 @@ const _TEST_GF_CONFIG_PIPELINE_DIFF_UNIT: Array[StringName] = [&"StampedPipeline
 
 # --- Godot 生命周期方法 ---
 
-## 记录本编译单元的执行来源，供制作工具按需核验。
-## [br]
-## @api private
-static func _static_init() -> void:
-	GFCompiledScriptSource.capture(_static_init, &"_TEST_GF_CONFIG_PIPELINE_DIFF_UNIT")
-
-
 func after_each() -> void:
 	for path: String in _paths:
 		if FileAccess.file_exists(path):
@@ -276,22 +269,16 @@ func test_session_revalidates_edited_rows_after_preview() -> void:
 	assert_true(FileAccess.file_exists(path + ".output.tres"))
 
 
-func test_changed_only_does_not_bypass_preview_credential() -> void:
+func test_export_does_not_bypass_preview_credential() -> void:
 	var path: String = _profile_path("id,name\n1,old\n")
 	var manifest_path: String = path + ".manifest.json"
 	var _tracked: bool = _paths.append(manifest_path)
 	var runner: GFConfigPipelineRunner = GFConfigPipelineRunner.new()
-	var options: Dictionary = { "changed_only": true, "manifest_path": manifest_path }
+	var options: Dictionary = { "write_manifest": true, "manifest_path": manifest_path }
 	assert_true(
 		GFVariantData.get_option_bool(
 			runner.export_profile_path(path, options),
 			"success"
-		)
-	)
-	assert_true(
-		GFVariantData.get_option_bool(
-			runner.export_profile_path(path, options),
-			"skipped"
 		)
 	)
 	options["expected_input_digest"] = "stale-preview"
@@ -433,7 +420,7 @@ func test_input_capture_rejects_declarations_exceeding_digest_budget() -> void:
 	)
 
 
-func test_default_incremental_json_tracks_the_last_schema_default() -> void:
+func test_default_json_tracks_the_last_schema_default() -> void:
 	for size: int in [4096, 4097]:
 		var profile: GFConfigPipelineProfile = _input_profile()
 		var source: GFConfigPipelineTableSource = profile.sources[0]
@@ -454,7 +441,7 @@ func test_default_incremental_json_tracks_the_last_schema_default() -> void:
 		profile.default_consumer_target = target.target_id
 		_paths.append_array([target.output_path, target.output_path + ".manifest.json"])
 		var pipeline: GFConfigPipeline = profile.create_pipeline()
-		var options: Dictionary = { "changed_only": true }
+		var options: Dictionary = { "write_manifest": true }
 		var first: Dictionary = pipeline.export_profile(profile, options)
 		assert_true(
 			GFVariantData.get_option_bool(first, "success"),
@@ -470,20 +457,13 @@ func test_default_incremental_json_tracks_the_last_schema_default() -> void:
 			GFVariantData.get_option_bool(updated, "success"),
 			str(updated.get("error"))
 		)
-		assert_false(
-			GFVariantData.get_option_bool(updated, "skipped"),
-			"Tail changed at size %d" % size
-		)
 		assert_eq(
 			_json_tail(target.output_path),
 			-1
 		)
 		var incremental_sha: String = FileAccess.get_sha256(target.output_path)
 		var repeat_export: Dictionary = pipeline.export_profile(profile, options)
-		assert_true(
-			GFVariantData.get_option_bool(repeat_export, "skipped"),
-			"Unchanged inputs should hit"
-		)
+		assert_true(GFVariantData.get_option_bool(repeat_export, "success"))
 		var forced: Dictionary = pipeline.export_profile(profile)
 		assert_true(
 			GFVariantData.get_option_bool(forced, "success"),
@@ -582,17 +562,6 @@ func test_manifest_identity_covers_effective_option_tails_and_rejects_partial_di
 	assert_eq(
 		GFVariantData.get_option_string(refused, "options_digest"),
 		""
-	)
-	assert_false(
-		GFVariantData.get_option_bool(
-			helper.make_freshness_report(
-				path,
-				"",
-				profile,
-				options
-			),
-			"fresh"
-		)
 	)
 	assert_false(
 		GFVariantData.get_option_bool(
@@ -699,13 +668,6 @@ func test_native_resource_default_changes_input_credential_and_preserves_prior_o
 			Vector2(3, 7)
 		)
 	assert_false(FileAccess.file_exists(profile.output_path))
-	assert_false(
-		GFVariantData.get_option_bool(
-			GFVariantData.get_option_dictionary(before, "scan_report"),
-			"rule_evidence_complete",
-			true
-		)
-	)
 	var first: Dictionary = pipeline.export_profile(profile, options)
 	assert_true(
 		GFVariantData.get_option_bool(first, "success"),
@@ -931,14 +893,14 @@ class TrackedPipeline extends StampedPipeline:
 		}
 
 
-func test_incremental_export_checks_actual_pipeline_before_reusing_database() -> void:
+func test_export_checks_actual_pipeline_before_reusing_database() -> void:
 	var path: String = _profile_path("id,name\n1,first\n", true)
 	var profile: GFConfigPipelineProfile = _load_saved_profile(path)
 	var manifest: String = path + ".manifest.json"
 	var _added: bool = _paths.append(manifest)
 	var options: Dictionary = {
 		"targets": ["client"],
-		"changed_only": true,
+		"write_manifest": true,
 		"manifest_path": manifest,
 	}
 	var tracked: TrackedPipeline = TrackedPipeline.new()
@@ -959,10 +921,6 @@ func test_incremental_export_checks_actual_pipeline_before_reusing_database() ->
 		assert_true(
 			GFVariantData.get_option_bool(result, "success"),
 			str(result.get("error"))
-		)
-		assert_eq(
-			GFVariantData.get_option_bool(result, "skipped"),
-			i == 4
 		)
 		var database: GFConfigDatabaseResource = _load_exported_database(profile.output_path)
 		assert_not_null(database)
@@ -1106,7 +1064,7 @@ func test_worker_reports_effective_preview_for_single_and_grouped_exports() -> v
 			server.output_path = path + ".server.tres"
 			profile.consumer_targets.append(server)
 			_paths.append_array([server.output_path, server.output_path + ".manifest.json"])
-		options["changed_only"] = mode != "inactive_manifest"
+		options["write_manifest"] = mode != "inactive_manifest"
 		assert_eq(
 			ResourceSaver.save(profile, path),
 			OK
@@ -1162,7 +1120,7 @@ func test_worker_reports_effective_preview_for_single_and_grouped_exports() -> v
 			assert_true(FileAccess.file_exists(profile.consumer_targets[1].output_path))
 
 
-func test_cached_previews_keep_mode_and_ordinary_delivery_requires_staged_files() -> void:
+func test_export_previews_keep_mode_and_ordinary_delivery_requires_staged_files() -> void:
 	const Delivery = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_export_delivery.gd")
 	var path: String = _profile_path("id,name\n1,healthy\n", true)
 	var session: SESSION_SCRIPT = SESSION_SCRIPT.new()
@@ -1171,7 +1129,7 @@ func test_cached_previews_keep_mode_and_ordinary_delivery_requires_staged_files(
 	var _added: bool = _paths.append(database + ".manifest.json")
 	var options: Dictionary = {
 		"target": "client",
-		"changed_only": true,
+		"write_manifest": true,
 		"background": true,
 	}
 	var first: Dictionary = await _session_export(session, options)
@@ -1188,10 +1146,6 @@ func test_cached_previews_keep_mode_and_ordinary_delivery_requires_staged_files(
 		)
 		assert_true(GFVariantData.get_option_bool(result, "dry_run"))
 		var run: Dictionary = GFVariantData.get_option_dictionary(result, "runner_result")
-		assert_true(
-			GFVariantData.get_option_bool(run, "skipped"),
-			selector
-		)
 		if selector == "targets":
 			assert_true(
 				GFVariantData.get_option_bool(

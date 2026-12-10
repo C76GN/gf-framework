@@ -83,7 +83,7 @@ const DEFAULT_PROVIDER_ACCESSOR: String = "null"
 func get_stage_descriptor() -> Dictionary:
 ```
 
-声明用于增量导出的具体生成器、源码和实例配置。项目实现须覆盖此方法才能复用访问器。
+声明本次导出使用的生成器、源码和实例配置，供清单追溯及交付核验。
 
 返回：完整描述允许比较两次生成；返回空字典会重新生成。
 

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigRegexValidationRule" path="addons/gf/standard/utilities/config/validation/gf_config_regex_validation_rule.gd" module="standard" extends="GFConfigValidationRule" classDigest="36c68d2b421a37bac8828de2660654da6191fd3516632d865b9ccf21d52ba995">
+<class name="GFConfigRegexValidationRule" path="addons/gf/standard/utilities/config/validation/gf_config_regex_validation_rule.gd" module="standard" extends="GFConfigValidationRule" classDigest="3440f6006a83a1fc0d49cfb7c5b54ea36353c9cdc0884794b174123daa3349f0">
 	<description>GFConfigRegexValidationRule: 字符串正则校验规则。
 用于检查字符串字段是否匹配给定表达式，可选择部分匹配或完整匹配。</description>
 	<tags>
@@ -34,16 +34,6 @@
 		</member>
 	</properties>
 	<methods>
-		<member kind="method" name="get_cache_evidence">
-			<signature>func get_cache_evidence() -&gt; Dictionary:</signature>
-			<description>为此具体规则声明可复用的配置和文件依赖。</description>
-			<tags>
-				<tag name="api">public</tag>
-				<tag name="return">本实现的缓存证据。</tag>
-				<tag name="schema">return: GFConfigValidationRule.get_cache_evidence() 声明的 Dictionary。</tag>
-				<tag name="since">unreleased</tag>
-			</tags>
-		</member>
 		<member kind="method" name="describe">
 			<signature>func describe() -&gt; Dictionary:</signature>
 			<description>导出规则摘要。</description>

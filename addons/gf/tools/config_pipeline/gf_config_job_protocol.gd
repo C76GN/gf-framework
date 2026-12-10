@@ -8,7 +8,7 @@ extends RefCounted
 ## 进程间终态协议的格式身份。
 ## [br]
 ## @api private
-const _FORMAT: String = "gf.config.export_job.v2"
+const _FORMAT: String = "gf.config.export_job.v3"
 
 
 # --- 框架内部方法 ---
@@ -57,7 +57,6 @@ static func make_command_report(result: Dictionary) -> Dictionary:
 		"dry_run": GFVariantData.get_option_bool(result, "dry_run"),
 		"targets": GFVariantData.get_option_dictionary(run, "targets"),
 		"failed_target": run.get("failed_target", ""),
-		"skipped": GFVariantData.get_option_bool(run, "skipped"),
 		"export_result": {
 			"strict_blocked": GFVariantData.get_option_bool(
 				GFVariantData.get_option_dictionary(run, "export_result"),
