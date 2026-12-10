@@ -5,6 +5,14 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 制作作业的独立文件交接协议。
+## [br]
+## @api private
+const _DELIVERY = preload("gf_config_export_delivery.gd")
+
+
+# --- 常量 ---
+
 ## 接收方核对作业身份和导出状态的协议。
 ## [br]
 ## @api private
@@ -24,6 +32,19 @@ var directory: String = ""
 var pid: int = -1
 
 
+# --- 私有变量 ---
+
+## 宿主固定的目标集合以及最终文件事务拥有者。
+## [br]
+## @api private
+var _delivery: _DELIVERY = _DELIVERY.new()
+
+## 已完成的终态。轮询多次不能再次提交文件。
+## [br]
+## @api private
+var _result: Dictionary = {}
+
+
 # --- 框架内部方法 ---
 
 ## 创建独立作业目录并启动同一 Godot 程序的 headless 编译入口。
@@ -37,6 +58,10 @@ func start(arguments: PackedStringArray) -> bool:
 	directory = "user://gf-config/jobs/" + Crypto.new().generate_random_bytes(16).hex_encode()
 	if DirAccess.make_dir_recursive_absolute(directory) != OK:
 		return false
+	_delivery.prepare(arguments, directory)
+	_result = _delivery.pending_result()
+	if not _result.is_empty():
+		return true
 	var args: PackedStringArray = [
 		"--headless",
 		"--path",
@@ -64,6 +89,8 @@ func start(arguments: PackedStringArray) -> bool:
 ## [br]
 ## @schema return: success、error 及命令的 runner_result，意外退出时带工作日志路径。
 func poll() -> Dictionary:
+	if not _result.is_empty():
+		return _result
 	var result: String = directory.path_join("result.json")
 	if not FileAccess.file_exists(result) and OS.is_process_running(pid):
 		return {}
@@ -81,7 +108,16 @@ func poll() -> Dictionary:
 			GFVariantData.get_option_dictionary(parsed, "data"),
 			directory.get_file()
 		):
-			return parsed.data
+			if FileAccess.file_exists(directory.path_join("cancel")):
+				_result = {
+					"success": false,
+					"error": "cancelled",
+					"exit_code": 1,
+				}
+			else:
+				_result = _delivery.finish(GFVariantData.get_option_dictionary(parsed, "data"))
+			_clear_files()
+			return _result
 	return {
 		"success": false,
 		"progress": progress(),
@@ -119,3 +155,19 @@ func cancel() -> void:
 	)
 	if file != null:
 		file.close()
+
+
+# --- 私有/辅助方法 ---
+
+## 仅清理作业自有的暂存产物；保留日志与终态供诊断。
+## [br]
+## @api private
+func _clear_files() -> void:
+	var root: String = directory.path_join("files")
+	for name: String in DirAccess.get_directories_at(root) if DirAccess.dir_exists_absolute(root) else PackedStringArray():
+		var folder: String = root.path_join(name)
+		for leaf: String in DirAccess.get_files_at(folder):
+			var _file_removed: Error = DirAccess.remove_absolute(folder.path_join(leaf))
+		var _removed: Error = DirAccess.remove_absolute(folder)
+	if DirAccess.dir_exists_absolute(root):
+		var _removed: Error = DirAccess.remove_absolute(root)

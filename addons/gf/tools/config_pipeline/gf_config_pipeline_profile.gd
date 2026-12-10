@@ -26,6 +26,7 @@ const _BUILD_OPTION_KEYS: PackedStringArray = [
 	"version",
 	"metadata",
 	"validate_database",
+	"author_validation_policy",
 	"validate_schema",
 	"parse_options",
 	"rebuild_indexes",
@@ -102,7 +103,7 @@ const _BUILD_OPTION_KEYS: PackedStringArray = [
 ## [br]
 ## @since 5.2.0
 ## [br]
-## @schema build_options: Dictionary，可包含 database_id、version、metadata、validate_database、validate_schema、parse_options、rebuild_indexes 和 work_limits。work_limits 是 GFConfigWorkBudget 的有限限额；Profile 不持有 work_budget，每次构建创建新会话。
+## @schema build_options: Dictionary，可包含 database_id、version、metadata、validate_database、author_validation_policy（block 或 report）、validate_schema、parse_options、rebuild_indexes 和 work_limits。work_limits 是 GFConfigWorkBudget 的有限限额；Profile 不持有 work_budget，每次构建创建新会话。
 @export var build_options: Dictionary = {}
 
 ## 传给 GFConfigPipeline.save_database() 的保存选项。

@@ -1,0 +1,356 @@
+@tool
+# 制作宿主保留目标准入和文件事务。工作进程只能提交自己作业目录中的文件。
+extends RefCounted
+
+
+# --- 常量 ---
+
+## 制作作业的独立文件交接协议。
+## [br]
+## @api private
+const _STAGING = preload("../gf_config_export_staging.gd")
+
+
+# --- 公共变量 ---
+
+## 当前宿主实际使用的提交阶段。
+## [br]
+## @api framework_internal
+var owner: GFConfigPipelineCommitStage
+
+
+# --- 私有变量 ---
+
+## 同一制作宿主中未终结的文件事务。关闭页面不会放开与之冲突的路径。
+## [br]
+## @api private
+static var _pending: Dictionary = {}
+
+## 导出开始时按项目声明固定的写入范围和文件身份。
+## [br]
+## @api private
+var _targets: Dictionary = {}
+
+## 已保存的项目导表声明。
+## [br]
+## @api private
+var _profile: GFConfigPipelineProfile
+
+## 用于核对作者文件的共同输入凭据。
+## [br]
+## @api private
+var _digest: String = ""
+
+## 暂存文件的受限定位器。
+## [br]
+## @api private
+var _staging: _STAGING
+
+## 启动作业时固定的预算及命令参数。
+## [br]
+## @api private
+var _options: Dictionary = {}
+
+
+# --- 框架内部方法 ---
+
+## 在启动工作进程前，独立从命令和 Profile 固定可写路径。
+## [br]
+## @api framework_internal
+## [br]
+## @param arguments: 工作台组装的导出命令。
+## [br]
+## @param directory: 当前作业目录。
+func prepare(arguments: PackedStringArray, directory: String) -> void:
+	_staging = _STAGING.new(directory)
+	var request: Dictionary = GFConfigPipelineCommand.new()._parse_arguments(arguments, {})
+	if not GFVariantData.get_option_bool(request, "success") or request.operation != &"export":
+		return
+	_options = GFVariantData.get_option_dictionary(request, "options")
+	var runner: GFConfigPipelineRunner = GFConfigPipelineRunner.new()
+	var loaded: Dictionary = runner.load_profile(GFVariantData.get_option_string(request, "profile_path"))
+	_profile = loaded.get("profile")
+	if _profile == null:
+		return
+	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
+	_digest = GFVariantData.get_option_string(
+		helper.capture_inputs(_profile, _options),
+		"digest"
+	)
+	var ids: PackedStringArray = []
+	if _options.has("targets"):
+		ids = GFVariantData.get_option_string(_options, "targets").split(",")
+	elif _options.has("target") or _profile.consumer_targets.is_empty():
+		var _added: bool = ids.append(GFVariantData.get_option_string(_options, "target"))
+	else:
+		for declaration: GFConfigPipelineConsumerTarget in _profile.consumer_targets:
+			if declaration == null:
+				return
+			var _added: bool = ids.append(String(declaration.target_id))
+	for raw: String in ids:
+		var id: String = raw.strip_edges()
+		var selection: Dictionary = _profile.resolve_consumer(
+			_options.merged(
+				{ "target": id },
+				true
+			)
+		)
+		if not GFVariantData.get_option_bool(selection, "success"):
+			return
+		var plan: Dictionary = runner._make_export_output_path_plan(
+			_profile,
+			GFVariantData.get_option_dictionary(selection, "options"),
+			helper
+		)
+		if not GFVariantData.get_option_bool(plan, "success"):
+			return
+		var paths: PackedStringArray = [plan.output_path]
+		if not GFVariantData.get_option_string(plan, "access_output_path").is_empty():
+			var _added: bool = paths.append(GFVariantData.get_option_string(plan, "access_output_path"))
+		if (
+			_options.has("manifest_path")
+			or GFVariantData.get_option_bool(_options, "write_manifest")
+			or GFVariantData.get_option_bool(_options, "changed_only")
+		):
+			var _added: bool = paths.append(GFVariantData.get_option_string(plan, "manifest_path"))
+		var prior: Dictionary = {}
+		for path: String in paths:
+			prior[path] = _identity(path)
+		_targets[id] = prior
+
+
+## 对与未终结事务重叠的输出返回原拥有者及动作，不启动另一次写入。
+## [br]
+## @api framework_internal
+## [br]
+## @return: 可用于工作台恢复的命令报告，空表示无冲突。
+## [br]
+## @schema return: success、exit_code、error 和 runner_result.export_result。
+func pending_result() -> Dictionary:
+	for id: String in _targets:
+		var prior: Dictionary = _targets[id]
+		for path: String in prior:
+			var identity: String = ProjectSettings.globalize_path(path).simplify_path().to_lower()
+			if _pending.has(identity):
+				var held: Dictionary = _pending[identity]
+				owner = held.owner
+				return {
+					"success": false,
+					"exit_code": 1,
+					"error": "export_recovery_required",
+					"runner_result": { "failed_target": id, "export_result": held.report },
+				}
+	return {}
+
+
+## 更新一次恢复对应的全部路径登记，完成后立即释放。
+## [br]
+## @api framework_internal
+## [br]
+## @param handle: 重试之前的原事务句柄。
+## [br]
+## @schema handle: GFArtifactWriteTransaction 的恢复句柄。
+## [br]
+## @param outcome: 同一拥有者执行重试的结果。
+## [br]
+## @schema outcome: ok、recovery_required 及恢复动作。
+static func update_recovery(handle: Dictionary, outcome: Dictionary) -> void:
+	for path: String in _pending.keys():
+		var held: Dictionary = _pending[path]
+		var report: Dictionary = held.report
+		if GFVariantData.get_option_dictionary(report, "recovery_transaction") != handle:
+			continue
+		if GFVariantData.get_option_bool(outcome, "ok"):
+			var _removed: bool = _pending.erase(path)
+		elif GFVariantData.get_option_bool(outcome, "recovery_required"):
+			held.report = outcome
+
+
+## 在宿主执行最终写入。待恢复时返回本进程拥有的句柄。
+## [br]
+## @api framework_internal
+## [br]
+## @param terminal: 已核对作业身份的终态。
+## [br]
+## @schema terminal: success、dry_run、runner_result 和 prepared_targets。
+## [br]
+## @return: 包含实际交付状态和恢复信息的命令报告。
+## [br]
+## @schema return: success、exit_code、error 和 runner_result。
+func finish(terminal: Dictionary) -> Dictionary:
+	var groups: Array = GFVariantData.get_option_array(terminal, "prepared_targets")
+	var _removed: bool = terminal.erase("prepared_targets")
+	if GFVariantData.get_option_bool(terminal, "dry_run"):
+		return terminal
+	var runner: Dictionary = terminal.runner_result
+	var deliveries: Dictionary = runner.targets
+	for id: String in deliveries:
+		var target: Dictionary = deliveries[id]
+		if not GFVariantData.get_option_bool(target, "skipped"):
+			target["success"] = false
+	if not GFVariantData.get_option_bool(terminal, "success"):
+		return terminal
+	var conflict: Dictionary = pending_result()
+	if not conflict.is_empty():
+		return conflict
+	var seen: Dictionary = {}
+	if not _inputs_match() or _targets.is_empty():
+		return _fail(terminal, "stale_authoring_inputs")
+	for value: Variant in groups:
+		var group: Dictionary = GFVariantData.as_dictionary(value)
+		var id: String = GFVariantData.get_option_string(group, "id")
+		if (
+			seen.has(id)
+			or not _targets.has(id)
+			or group.get("inputs") != _digest
+		):
+			return _fail(terminal, "invalid_staged_target")
+		seen[id] = true
+		var prior: Dictionary = _targets[id]
+		var files: Dictionary = GFVariantData.get_option_dictionary(group, "files")
+		if files.size() != prior.size():
+			return _fail(terminal, "invalid_staged_outputs")
+		for path: String in prior:
+			if (
+				not files.has(path)
+				or files[path] == ""
+				or FileAccess.get_sha256(_staging.file_for(path)) != files[path]
+			):
+				return _fail(terminal, "staged_output_changed")
+			if prior[path] == "" or _identity(path) != prior[path]:
+				return _fail(terminal, "export_destination_changed")
+	for id: String in _targets:
+		if not seen.has(id):
+			var targets: Dictionary = GFVariantData.get_option_dictionary(runner, "targets")
+			if not GFVariantData.get_option_bool(
+				GFVariantData.get_option_dictionary(targets, id),
+				"skipped"
+			) and not GFVariantData.get_option_bool(runner, "skipped"):
+				return _fail(terminal, "missing_staged_target")
+			var before: Dictionary = _targets[id]
+			for path: String in before:
+				if _identity(path) != before[path]:
+					return _fail(terminal, "cached_output_changed")
+	for value: Variant in groups:
+		var group: Dictionary = GFVariantData.as_dictionary(value)
+		var id: String = GFVariantData.get_option_string(group, "id")
+		if not _resolve_owner(GFVariantData.get_option_string(group, "commit_script")):
+			return _fail(terminal, "editor_commit_stage_unavailable")
+		var receipt: Dictionary = _install(
+			id,
+			GFVariantData.get_option_dictionary(group, "files")
+		)
+		if not GFVariantData.get_option_bool(receipt, "ok"):
+			if GFVariantData.get_option_bool(receipt, "recovery_required"):
+				var destinations: Dictionary = _targets[id]
+				for path: String in destinations:
+					var identity: String = ProjectSettings.globalize_path(path).simplify_path().to_lower()
+					_pending[identity] = { "owner": owner, "report": receipt }
+			runner["export_result"] = receipt
+			runner["failed_target"] = id
+			return _fail(
+				terminal,
+				GFVariantData.get_option_string(
+					receipt,
+					"status",
+					"export_delivery_failed"
+				)
+			)
+		if deliveries.has(id):
+			var target: Dictionary = deliveries[id]
+			target["success"] = true
+	return terminal
+
+
+# --- 私有/辅助方法 ---
+
+## 仅允许实际声明的提交阶段接管宿主事务。
+## [br]
+## @api private
+func _resolve_owner(expected: String) -> bool:
+	if owner == null:
+		if expected == "res://addons/gf/tools/config_pipeline/gf_config_pipeline_commit_stage.gd":
+			owner = GFConfigPipelineCommitStage.new()
+		else:
+			var script: Script = _profile.get_script()
+			if Engine.is_editor_hint() and not script.is_tool():
+				return false
+			owner = _profile.create_pipeline()._commit_stage
+	var implementation: Script = owner.get_script()
+	return (
+		implementation.resource_path == expected
+		and (
+			not Engine.is_editor_hint()
+			or expected == "res://addons/gf/tools/config_pipeline/gf_config_pipeline_commit_stage.gd"
+			or implementation.is_tool()
+		)
+	)
+
+
+## 在快照与终结之间复制并核实暂存产物，失败时恢复同一目标。
+## [br]
+## @api private
+func _install(id: String, files: Dictionary) -> Dictionary:
+	var prior: Dictionary = _targets[id]
+	var paths: PackedStringArray = PackedStringArray(prior.keys())
+	var roots: PackedStringArray = []
+	for path: String in paths:
+		if _identity(path) != prior[path]:
+			return { "ok": false, "status": "export_destination_changed" }
+		var _added: bool = roots.append(path.get_base_dir())
+	var transaction: Dictionary = owner.begin(
+		paths,
+		{ "allowed_roots": roots }
+	)
+	if not GFVariantData.get_option_bool(transaction, "ok"):
+		return transaction
+	var error: String = ""
+	for path: String in paths:
+		if files[path] == prior[path]:
+			continue
+		var mkdir: Error = DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+		if (
+			mkdir != OK
+			or DirAccess.copy_absolute(
+				_staging.file_for(path),
+				path
+			) != OK
+			or _identity(path) != files[path]
+		):
+			error = "staged_output_copy_failed"
+			break
+	if error.is_empty() and _inputs_match():
+		return owner.complete(transaction)
+	var rollback: Dictionary = owner.rollback(transaction)
+	if not GFVariantData.get_option_bool(rollback, "ok"):
+		return rollback
+	return { "ok": false, "status": error if not error.is_empty() else "stale_authoring_inputs" }
+
+
+## 区分文件缺失和无法读取摘要。
+## [br]
+## @api private
+func _identity(path: String) -> String:
+	if DirAccess.dir_exists_absolute(path):
+		return ""
+	return FileAccess.get_sha256(path) if FileAccess.file_exists(path) else "missing"
+
+
+## 每次最终交付均复核作者输入。
+## [br]
+## @api private
+func _inputs_match() -> bool:
+	if _profile == null or _digest.is_empty():
+		return false
+	var capture: Dictionary = GFConfigPipelineArtifactManifest.new().capture_inputs(_profile, _options)
+	return GFVariantData.get_option_bool(capture, "success") and capture.get("digest") == _digest
+
+
+## 将宿主错误保留在工作台实际读取的控制字段中。
+## [br]
+## @api private
+func _fail(terminal: Dictionary, reason: String) -> Dictionary:
+	terminal["success"] = false
+	terminal["exit_code"] = 1
+	terminal["error"] = reason
+	return terminal

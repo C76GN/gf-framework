@@ -838,6 +838,26 @@ func _check_cleared_targets(dock: _CONFIG_DOCK_SCRIPT, with_baseline: bool) -> b
 		false
 	) as Button
 	targets.text = "client"
+	var dry_run: Button = dock.find_child(
+		"DryRun",
+		true,
+		false
+	) as Button
+	var client_path: String = folder.path_join("client.json")
+	var before: String = FileAccess.get_sha256(client_path) if FileAccess.file_exists(client_path) else ""
+	dry_run.pressed.emit()
+	var preview: Dictionary = await _selection_result(dock, session)
+	if not _check(
+		GFVariantData.get_option_bool(preview, "success") and GFVariantData.get_option_bool(preview, "dry_run"),
+		"Preview the selected consumer in an isolated worker"
+	):
+		return false
+	var after: String = FileAccess.get_sha256(client_path) if FileAccess.file_exists(client_path) else ""
+	if not _check(
+		before == after and not FileAccess.file_exists("user://runtime_autoload_started"),
+		"Dry-run preserves the destination and does not start game autoloads"
+	):
+		return false
 	export_button.pressed.emit()
 	var subset: Dictionary = await _selection_result(dock, session)
 	if not _check(
@@ -858,6 +878,11 @@ func _check_cleared_targets(dock: _CONFIG_DOCK_SCRIPT, with_baseline: bool) -> b
 		true,
 		false
 	) as ItemList
+	if not _check(
+		not FileAccess.file_exists("user://runtime_autoload_started"),
+		"Authoring workers must leave project runtime autoloads dormant"
+	):
+		return false
 	var artifact_paths: Array[String] = []
 	for index: int in artifacts.item_count:
 		artifact_paths.append(GFVariantData.to_text(artifacts.get_item_metadata(index)))

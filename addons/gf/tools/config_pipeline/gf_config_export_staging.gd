@@ -1,0 +1,78 @@
+# 仅限制作进程。暂存文件和最终目标通过字节摘要配对。
+extends RefCounted
+
+
+# --- 公共变量 ---
+
+## 各个已完成目标的文件凭据。
+## [br]
+## @api framework_internal
+## [br]
+## @schema groups: Array[Dictionary]；每项含 id、files（最终路径到 SHA-256）、inputs 和 commit_script。
+var groups: Array[Dictionary] = []
+
+
+# --- 私有变量 ---
+
+## 本次编辑器作业的私有目录。
+## [br]
+## @api private
+var _directory: String
+
+
+# --- Godot 生命周期方法 ---
+
+func _init(job_directory: String) -> void:
+	_directory = job_directory
+
+
+# --- 框架内部方法 ---
+
+## 为最终路径派生唯一暂存文件，保留基本名及扩展名。
+## [br]
+## @api framework_internal
+## [br]
+## @param destination: 规范化的交付路径。
+## [br]
+## @return: 当前作业中的文件路径。
+func file_for(destination: String) -> String:
+	if destination.is_empty():
+		return ""
+	return _directory.path_join("files").path_join(destination.sha256_text()).path_join(destination.get_file())
+
+
+## 记录本次生成的字节、输入摘要和实际提交阶段。事务句柄从不跨进程。
+## [br]
+## @api framework_internal
+## [br]
+## @param target: 目标 ID。
+## [br]
+## @param paths: 生成的最终路径。
+## [br]
+## @param digest: 已验证的作者输入摘要。
+## [br]
+## @param stage: 项目选择的提交阶段。
+## [br]
+## @return: 仅在所有文件均有可读摘要时成功。
+func record_target(
+	target: String,
+	paths: PackedStringArray,
+	digest: String,
+	stage: GFConfigPipelineCommitStage
+) -> bool:
+	var files: Dictionary = {}
+	for path: String in paths:
+		var hash_value: String = FileAccess.get_sha256(file_for(path))
+		if hash_value.is_empty():
+			return false
+		files[path] = hash_value
+	var implementation: Script = stage.get_script()
+	groups.append(
+		{
+			"id": target,
+			"files": files,
+			"inputs": digest,
+			"commit_script": implementation.resource_path,
+		}
+	)
+	return true

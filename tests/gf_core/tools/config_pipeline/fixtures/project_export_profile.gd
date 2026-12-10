@@ -11,6 +11,6 @@ func create_pipeline() -> GFConfigPipeline:
 		null,
 		null,
 		Writer.new(),
-		null,
+		preload("project_export_commit.gd").new(),
 		Generator.new()
 	)

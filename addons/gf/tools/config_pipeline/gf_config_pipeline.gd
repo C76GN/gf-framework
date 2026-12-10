@@ -14,6 +14,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 制作作业的独立文件交接协议。
+## [br]
+## @api private
+const _STAGING = preload("gf_config_export_staging.gd")
+
 ## 默认输入格式选择标记。
 ## [br]
 ## @api private
@@ -76,6 +81,11 @@ const _OUTPUT_PATH_POLICY_SCRIPT = preload("res://addons/gf/tools/config_pipelin
 
 
 # --- 私有变量 ---
+
+## 独立制作进程拥有的本次暂存区；命令行与同步 API 不设置。
+## [br]
+## @api private
+var _staging: _STAGING
 
 ## 读取配置源并生成 reader 报告的阶段实例。
 ## [br]
@@ -808,7 +818,11 @@ func generate_access(
 		)
 	var generation_options: Dictionary = options.duplicate(true)
 	generation_options["overwrite_existing"] = overwrite_existing
-	generation_options["output_path"] = output_path
+	generation_options["output_path"] = GFVariantData.get_option_string(
+		options,
+		"logical_output_path",
+		output_path
+	)
 	generation_options["label"] = "GFConfigAccessGenerator"
 	generation_options["generator_id"] = _ARTIFACT_OWNER
 	var source_result: Dictionary = _access_generator.build_source_with_report(
@@ -1122,7 +1136,11 @@ func _make_database_work_failure(budget: GFConfigWorkBudget) -> Dictionary:
 ## 同批来源共享一个已准入的构建会话，只在整批成功后交付数据库及 IR。
 ## [br]
 ## @api private
-func _build_database(sources: Array, options: Dictionary) -> Dictionary:
+func _build_database(
+	sources: Array,
+	options: Dictionary,
+	preparing_targets: bool = false
+) -> Dictionary:
 	var budget: GFConfigWorkBudget = GFConfigWorkBudget.from_options(options)
 	if not budget.admit_value(sources, "pipeline.sources"):
 		return _make_database_work_failure(budget)
@@ -1308,7 +1326,42 @@ func _build_database(sources: Array, options: Dictionary) -> Dictionary:
 			{}
 		)
 		all_tables_succeeded = false
-	var target_result: Dictionary = _target_stage.materialize_database(compilation_ir, options)
+	var author_options: Dictionary = options.duplicate()
+	var projection: Variant = author_options.get("consumer_target")
+	var _removed: bool = author_options.erase("consumer_target")
+	var policy: Variant = author_options.get("author_validation_policy", "block")
+	if policy not in ["block", "report"]:
+		return {
+			"success": false,
+			"error": "invalid_author_validation_policy",
+			"report": report,
+		}
+	var target_result: Dictionary = _target_stage.materialize_database(compilation_ir, author_options)
+	if (
+		policy == "report"
+		and (
+			projection != null
+			or preparing_targets
+		)
+		and target_result.get("error_kind") == "database_validation_failed"
+	):
+		var findings: Dictionary = target_result.report
+		for finding: Dictionary in findings.issues:
+			if finding.get("severity") == "error":
+				finding["severity"] = "warning"
+				finding["author_severity"] = "error"
+		findings["warning_count"] = GFVariantData.get_option_int(findings, "warning_count") + GFVariantData.get_option_int(findings, "error_count")
+		findings["error_count"] = 0
+		report_builder.finalize_report(findings)
+		target_result["success"] = true
+		target_result["error"] = ""
+		target_result["error_kind"] = ""
+	if projection != null and GFVariantData.get_option_bool(target_result, "success"):
+		report_builder.merge_report(
+			report,
+			GFVariantData.get_option_dictionary(target_result, "report")
+		)
+		target_result = _target_stage.materialize_database(compilation_ir, options)
 	var target_database: GFConfigDatabaseResource = _get_database_from_result(target_result)
 	if target_database != null:
 		database = target_database
@@ -2584,14 +2637,14 @@ func _export_one(
 			output_path,
 			GFDiagnosticMessage.create("config_pipeline.authoring_input_changed_during_the_build_no_output", "作者输入在构建期间变化；未写入产物。")
 		)
-	var transaction_snapshot: Dictionary = _commit_stage.begin(
+	var transaction_snapshot: Dictionary = {} if _staging != null else _commit_stage.begin(
 		commit_paths,
 		{
 			"allowed_roots": _collect_commit_roots(commit_paths),
 			"metadata": { "artifact_owner": _ARTIFACT_OWNER },
 		}
 	)
-	if not GFVariantData.get_option_bool(transaction_snapshot, "ok"):
+	if _staging == null and not GFVariantData.get_option_bool(transaction_snapshot, "ok"):
 		return _make_profile_export_result(
 			false,
 			build_result,
@@ -2606,9 +2659,31 @@ func _export_one(
 			transaction_snapshot
 		)
 
+	var database_file: String = output_path
+	var access_file: String = access_output_path
+	var manifest_file: String = manifest_path
+	if _staging != null:
+		database_file = _staging.file_for(output_path)
+		access_file = _staging.file_for(access_output_path)
+		manifest_file = _staging.file_for(manifest_path)
+		save_options["logical_output_path"] = output_path
+		access_options["logical_output_path"] = access_output_path
+		manifest_helper._staged_outputs = { output_path: database_file, access_output_path: access_file }
+		for path: String in commit_paths:
+			if DirAccess.make_dir_recursive_absolute(_staging.file_for(path).get_base_dir()) != OK:
+				return _make_profile_export_result(
+					false,
+					build_result,
+					{},
+					{},
+					profile_id,
+					output_path,
+					"staging_directory_unavailable"
+				)
+
 	var save_result: Dictionary = save_database(
 		database,
-		output_path,
+		database_file,
 		save_options
 	)
 	if (
@@ -2618,7 +2693,7 @@ func _export_one(
 	):
 		access_result = generate_access(
 			database,
-			access_output_path,
+			access_file,
 			profile.resolve_access_class_name(effective_options),
 			profile.resolve_access_provider_accessor(effective_options),
 			access_options
@@ -2632,6 +2707,9 @@ func _export_one(
 			true
 		)
 	)
+	if _staging != null:
+		save_result["path"] = output_path
+		access_result["output_path"] = access_output_path
 	if artifacts_success and should_write_manifest:
 		var committed_run_result: Dictionary = _make_profile_export_result(
 			true,
@@ -2652,7 +2730,7 @@ func _export_one(
 			)
 		)
 		manifest_result = manifest_helper.save_manifest(
-			manifest_path,
+			manifest_file,
 			manifest,
 			manifest_options
 		)
@@ -2711,7 +2789,17 @@ func _export_one(
 	):
 		export_success = false
 		export_error = "作者输入在导出事务期间变化；回滚整批产物。"
-	if export_success:
+	if _staging != null:
+		if export_success:
+			export_success = _staging.record_target(
+				GFVariantData.get_option_string(effective_options, "target"),
+				commit_paths,
+				GFVariantData.get_option_string(input_capture, "digest"),
+				_commit_stage
+			)
+			if not export_success:
+				export_error = "invalid_staged_output"
+	elif export_success:
 		transaction_result = _commit_stage.complete(transaction_snapshot)
 		if not GFVariantData.get_option_bool(transaction_result, "ok"):
 			export_success = false
@@ -2903,7 +2991,11 @@ func _export_targets(profile: GFConfigPipelineProfile, options: Dictionary) -> D
 		result.error = ""
 		return result
 	var _projection_removed: bool = build_options.erase("consumer_target")
-	var author: Dictionary = _build_database(profile.sources, build_options) if budget.is_ok() else _make_database_work_failure(budget)
+	var author: Dictionary = _build_database(
+		profile.sources,
+		build_options,
+		true
+	) if budget.is_ok() else _make_database_work_failure(budget)
 	result.report = GFVariantData.get_option_dictionary(author, "report")
 	if not GFVariantData.get_option_bool(author, "success"):
 		result.error = author.get("error")
@@ -2912,6 +3004,17 @@ func _export_targets(profile: GFConfigPipelineProfile, options: Dictionary) -> D
 	for target_id: String in ids:
 		var consumer: Dictionary = plans[target_id]
 		var effective: Dictionary = consumer.options
+		if cached.has(target_id):
+			var cached_delivery: Dictionary = cached[target_id]
+			var current: Dictionary = helper.make_freshness_report(
+				GFVariantData.get_option_string(cached_delivery, "manifest_path"),
+				profile.resource_path,
+				profile,
+				effective
+			)
+			if helper.can_skip_export(current):
+				result.targets[target_id] = cached_delivery
+				continue
 		var projection: Dictionary = build_options.merged(
 			{ "consumer_target": consumer.target },
 			true

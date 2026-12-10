@@ -1215,3 +1215,42 @@ func test_exact_integers_keeps_the_ordinary_document_float_domain() -> void:
 			var value: float = exact.data[0]
 			assert_true(is_finite(value) and value != 0.0)
 			assert_eq(value, expected)
+
+
+func test_exact_document_uses_explicit_frames_for_mixed_containers() -> void:
+	var opens: PackedStringArray = []
+	var closes: PackedStringArray = []
+	for index: int in 600:
+		var _added: bool = opens.append("[" if index % 2 == 0 else "{\"k\":")
+		var _closed: bool = closes.append("]" if index % 2 == 0 else "}")
+	closes.reverse()
+	var text: String = "".join(opens) + "9007199254740993" + "".join(closes)
+	var options: Dictionary = {
+		"exact_integers": true,
+		"max_depth": 600,
+		"reject_duplicate_members": true,
+	}
+	var report: Dictionary = GFJsonDocumentReader.parse_text(
+		text,
+		GFJsonDocumentReader.Root.ARRAY,
+		options
+	)
+	assert_true(GFVariantData.get_option_bool(report, "ok"))
+	var leaf: Variant = report.get("data")
+	if GFVariantData.get_option_bool(report, "ok"):
+		for index: int in 600:
+			leaf = leaf[0] if index % 2 == 0 else leaf["k"]
+		assert_true(leaf is int)
+		if leaf is int:
+			var integer: int = leaf
+			assert_eq(integer, 9007199254740993)
+	options["max_depth"] = 599
+	var limited: Dictionary = GFJsonDocumentReader.parse_text(
+		text,
+		GFJsonDocumentReader.Root.ARRAY,
+		options
+	)
+	assert_eq(
+		GFVariantData.get_option_string(limited, "error_kind"),
+		"nesting_too_deep"
+	)

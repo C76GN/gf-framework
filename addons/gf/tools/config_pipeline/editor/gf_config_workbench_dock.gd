@@ -300,6 +300,8 @@ func _process(delta: float) -> void:
 ## [br]
 ## @api private
 func _exit_tree() -> void:
+	if _export_job != null:
+		_export_job.cancel()
 	_context_generation += 1
 	_editor_context = null
 	_pending = Callable()
@@ -2020,6 +2022,8 @@ func _clear(container: Node) -> void:
 ## [br]
 ## @api private
 func _poll_export() -> void:
+	if _session.get_state().profile_path != _job_profile_path or FileAccess.get_sha256(_job_profile_path) != _job_profile_digest:
+		_export_job.cancel()
 	var result: Dictionary = _export_job.poll()
 	if result.is_empty():
 		var progress: Dictionary = _export_job.progress()
@@ -2038,11 +2042,16 @@ func _poll_export() -> void:
 				]
 			)
 		return
+	var commit_owner: GFConfigPipelineCommitStage = _export_job._delivery.owner
 	_export_job = null
 	_busy = false
 	_cancel_button.disabled = true
 	if _session.get_state().profile_path == _job_profile_path and FileAccess.get_sha256(_job_profile_path) == _job_profile_digest:
-		_session.adopt_export_result(result, _job_inputs)
+		_session.adopt_export_result(
+			result,
+			_job_inputs,
+			commit_owner
+		)
 		_report.text = _format_operation_report(result)
 		_show_result(result)
 	_refresh_status()

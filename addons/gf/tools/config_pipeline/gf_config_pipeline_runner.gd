@@ -14,6 +14,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 制作作业的独立文件交接协议。
+## [br]
+## @api private
+const _STAGING = preload("gf_config_export_staging.gd")
+
 ## Runner 结果使用的构建操作标识。
 ## [br]
 ## @api private
@@ -47,6 +52,14 @@ const _OUTPUT_PATH_POLICY_SCRIPT = preload("res://addons/gf/tools/config_pipelin
 ## [br]
 ## @api private
 const _DIFF_SCRIPT = preload("res://addons/gf/tools/config_pipeline/gf_config_pipeline_diff.gd")
+
+
+# --- 私有变量 ---
+
+## 独立制作进程拥有的本次暂存区；命令行与同步 API 不设置。
+## [br]
+## @api private
+var _staging: _STAGING
 
 
 # --- 公共方法 ---
@@ -261,6 +274,7 @@ func export_profile_path(profile_path: String, options: Dictionary = {}) -> Dict
 
 	var profile: GFConfigPipelineProfile = _get_profile_from_load_result(load_result)
 	var pipeline: GFConfigPipeline = profile.create_pipeline()
+	pipeline._staging = _staging
 	if (
 		options.has("targets")
 		or (
@@ -283,7 +297,7 @@ func export_profile_path(profile_path: String, options: Dictionary = {}) -> Dict
 	manifest_helper.configure_compiler_stages(pipeline.get_stage_descriptors())
 	var consumer: Dictionary = profile.resolve_consumer(options)
 	if (not GFVariantData.get_option_bool(consumer, "success")):
-		var invalid_consumer: Dictionary = profile.create_pipeline().export_profile(profile, options)
+		var invalid_consumer: Dictionary = pipeline.export_profile(profile, options)
 		return _make_export_run_result(
 			profile_path,
 			load_result,
@@ -296,7 +310,7 @@ func export_profile_path(profile_path: String, options: Dictionary = {}) -> Dict
 			return _make_export_run_result(
 				profile_path,
 				load_result,
-				profile.create_pipeline().export_profile(profile, consumer_options)
+				pipeline.export_profile(profile, consumer_options)
 			)
 	var path_plan: Dictionary = _make_export_output_path_plan(
 		profile,

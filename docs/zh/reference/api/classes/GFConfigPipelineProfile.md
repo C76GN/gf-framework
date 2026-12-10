@@ -175,7 +175,7 @@ var build_options: Dictionary = {}
 
 结构：
 
-- `build_options`: Dictionary，可包含 database_id、version、metadata、validate_database、validate_schema、parse_options、rebuild_indexes 和 work_limits。work_limits 是 GFConfigWorkBudget 的有限限额；Profile 不持有 work_budget，每次构建创建新会话。
+- `build_options`: Dictionary，可包含 database_id、version、metadata、validate_database、author_validation_policy（block 或 report）、validate_schema、parse_options、rebuild_indexes 和 work_limits。work_limits 是 GFConfigWorkBudget 的有限限额；Profile 不持有 work_budget，每次构建创建新会话。
 
 <a id="member-gfconfigpipelineprofile-properties-save_options"></a>
 

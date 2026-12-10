@@ -15,6 +15,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 制作作业的独立文件交接协议。
+## [br]
+## @api private
+const _STAGING = preload("gf_config_export_staging.gd")
+
 ## 构建但不导出的命令操作名。
 ## [br]
 ## @api private
@@ -43,6 +48,14 @@ const _OPERATION_INSPECT: StringName = &"inspect"
 ## @api private
 ## [br]
 const _DEFAULT_OPERATION: StringName = _OPERATION_EXPORT
+
+
+# --- 私有变量 ---
+
+## 独立制作进程拥有的本次暂存区；命令行与同步 API 不设置。
+## [br]
+## @api private
+var _staging: _STAGING
 
 
 # --- 公共方法 ---
@@ -128,6 +141,7 @@ func run(arguments: PackedStringArray = PackedStringArray(), base_options: Dicti
 		build["include_rule_source"] = true
 		options["build_options"] = build
 	var runner: GFConfigPipelineRunner = GFConfigPipelineRunner.new()
+	runner._staging = _staging
 	var runner_result: Dictionary = _run_operation(
 		runner,
 		operation,

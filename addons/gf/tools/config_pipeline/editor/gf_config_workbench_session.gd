@@ -89,6 +89,11 @@ var _background_inputs: bool = false
 ## @api private
 var _recovery_result: Dictionary = {}
 
+## 后台导出在宿主创建的提交阶段，直到恢复完成才释放。
+## [br]
+## @api private
+var _recovery_owner: GFConfigPipelineCommitStage
+
 ## 每次草稿编辑递增；保存后的确认只清除对应版本的脏状态，不吞掉较晚编辑。
 ## [br]
 ## @api private
@@ -518,7 +523,11 @@ func recover() -> Dictionary:
 	var action: String = GFVariantData.get_option_string(_recovery_result, "recovery_action")
 	if transaction.is_empty() or action not in ["complete", "rollback"]:
 		return { "ok": false, "error": "No pending recovery." }
-	_recovery_result = (GFArtifactWriteTransaction.complete(transaction) if action == "complete" else GFArtifactWriteTransaction.rollback(transaction))
+	var stage: GFConfigPipelineCommitStage = _recovery_owner if _recovery_owner != null else GFConfigPipelineCommitStage.new()
+	_recovery_result = stage.complete(transaction) if action == "complete" else stage.rollback(transaction)
+	preload("gf_config_export_delivery.gd").update_recovery(transaction, _recovery_result)
+	if not GFVariantData.get_option_bool(_recovery_result, "recovery_required"):
+		_recovery_owner = null
 	if GFVariantData.get_option_bool(_recovery_result, "ok"):
 		if (
 			action == "complete"
@@ -548,10 +557,17 @@ func recover() -> Dictionary:
 ## @param captured_inputs: 启动工作进程时保存的文件状态。
 ## [br]
 ## @schema captured_inputs: 路径映射到修改时间、字节长度或缺失标记。
-func adopt_export_result(result: Dictionary, captured_inputs: Dictionary) -> void:
+## [br]
+## @param commit_owner: 最终文件事务所属的宿主提交阶段。
+func adopt_export_result(
+	result: Dictionary,
+	captured_inputs: Dictionary,
+	commit_owner: GFConfigPipelineCommitStage = null
+) -> void:
 	_result = result
 	var runner: Dictionary = GFVariantData.get_option_dictionary(result, "runner_result")
 	_recovery_result = GFVariantData.get_option_dictionary(runner, "export_result")
+	_recovery_owner = commit_owner if GFVariantData.get_option_bool(_recovery_result, "recovery_required") else null
 	_preview_input_digest = ""
 	_background_inputs = true
 	_input_digests = captured_inputs

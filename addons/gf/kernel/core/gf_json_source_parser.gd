@@ -19,6 +19,11 @@ var _reject_duplicates: bool = true
 ## @api private
 var _decode_float: Callable
 
+## 当前值的已转义路径段。无来源映射时，只在错误处生成完整 Pointer。
+## [br]
+## @api private
+var _tokens: PackedStringArray = []
+
 ## 当前 strict JSON 文本输入。
 ## [br]
 ## @api private
@@ -147,7 +152,8 @@ func parse_text(
 	_error.clear()
 
 	_skip_whitespace()
-	var value: Variant = _parse_value("", 1)
+	_tokens.clear()
+	var value: Variant = _parse_document()
 	if _has_error():
 		return _make_failure_result()
 	_skip_whitespace()
@@ -176,43 +182,202 @@ func parse_text(
 
 # --- 私有/辅助方法 ---
 
-## 先预留节点预算，再按当前字符解析值；只有未发生错误时才记录该 JSON Pointer 的完整值范围，null 是否有效须同时检查错误状态。
+## 使用显式容器栈。每次循环读取一个值、一个成员或一个结束分隔符。
 ## [br]
 ## @api private
-func _parse_value(pointer: String, depth: int) -> Variant:
-	if _has_error():
-		return null
-	_skip_whitespace()
-	var start_index: int = _index
-	var start_line: int = _line
-	var start_column: int = _column
+func _parse_document() -> Variant:
+	var frames: Array[Dictionary] = []
+	var value: Variant
+	var read_value: bool = true
+	while not _has_error():
+		if read_value:
+			_skip_whitespace()
+			var pointer: String = _current_pointer()
+			var start: Vector3i = Vector3i(
+				_index,
+				_line,
+				_column
+			)
+			if not _reserve_node(
+				pointer,
+				_line,
+				_column
+			):
+				break
+			var codepoint: int = _peek()
+			if codepoint == 91 or codepoint == 123:
+				if frames.size() >= _max_depth:
+					_set_budget_error(
+						"JSON nesting exceeds max_depth.",
+						pointer,
+						_make_current_span()
+					)
+					break
+				var contents: Variant = []
+				if codepoint == 123:
+					contents = {}
+				frames.append(
+					{
+						"contents": contents,
+						"object": codepoint == 123,
+						"start": start,
+						"count": 0,
+						"key": "",
+					}
+				)
+				var _opened: int = _advance()
+				_skip_whitespace()
+				if _peek() != (125 if codepoint == 123 else 93):
+					read_value = _begin_member(frames[-1])
+					continue
+			else:
+				value = _read_scalar(pointer, codepoint)
+				if _has_error():
+					break
+				_finish_value(start)
+				read_value = false
+				continue
+
+		elif frames.is_empty():
+			return value
+		else:
+			var parent: Dictionary = frames.back()
+			if parent.object:
+				parent.contents[parent.key] = value
+			else:
+				var items: Array = parent.contents
+				items.append(value)
+			var completed: int = parent.count
+			parent.count = completed + 1
+			var _resized: int = _tokens.resize(_tokens.size() - 1)
+			_skip_whitespace()
+			if _peek() != (125 if parent.object else 93):
+				if _peek() != 44:
+					_set_error(
+						&"invalid_json",
+						"Strict JSON expected a comma between members or elements.",
+						_current_pointer(),
+						_make_current_span()
+					)
+					break
+				var _comma: int = _advance()
+				_skip_whitespace()
+				if _peek() == (125 if parent.object else 93):
+					_set_error(
+						&"invalid_json",
+						"Strict JSON does not allow a trailing comma.",
+						_current_pointer(),
+						_make_current_span()
+					)
+					break
+				read_value = _begin_member(parent)
+				continue
+
+		var closed: Dictionary = frames.pop_back()
+		var _closing: int = _advance()
+		value = closed.contents
+		var start_position: Vector3i = closed.start
+		_finish_value(start_position)
+		read_value = false
+	return null
+
+
+## 准备一个数组元素或对象成员，并保留键和值各自的来源位置。
+## [br]
+## @api private
+func _begin_member(frame: Dictionary) -> bool:
+	if not frame.object:
+		var _index_added: bool = _tokens.append(str(frame.count))
+		return true
+	if _peek() != 34:
+		_set_error(
+			&"invalid_json",
+			"Strict JSON object expected a quoted member name.",
+			_current_pointer(),
+			_make_current_span()
+		)
+		return false
+	var start: Vector3i = Vector3i(
+		_index,
+		_line,
+		_column
+	)
 	if not _reserve_node(
-		pointer,
-		start_line,
-		start_column
+		_current_pointer(),
+		_line,
+		_column
 	):
-		return null
-	var codepoint: int = _peek()
-	var value: Variant = null
+		return false
+	var key: String = _parse_string(_current_pointer())
+	if _has_error():
+		return false
+	frame.key = key
+	var _added: bool = _tokens.append(key.replace("~", "~0").replace("/", "~1"))
+	var pointer: String = _current_pointer()
+	var key_span: Dictionary = _make_span(
+		start.x,
+		start.y,
+		start.z,
+		_index,
+		_line,
+		_column
+	)
+	var object: Dictionary = frame.contents
+	if _reject_duplicates and object.has(key):
+		_set_error(
+			&"duplicate_field",
+			"Strict JSON object member names must be unique.",
+			pointer,
+			key_span,
+			{
+				"related_source_spans": [_key_spans.get(pointer, {}), key_span.duplicate(true)],
+				"member_index": frame.count,
+			}
+		)
+		return false
+	if _capture_spans:
+		_key_spans[pointer] = key_span
+	_skip_whitespace()
+	if _peek() != 58:
+		_set_error(
+			&"invalid_json",
+			"Strict JSON object member name must be followed by a colon.",
+			pointer,
+			_make_current_span()
+		)
+		return false
+	var _colon: int = _advance()
+	return true
+
+
+## 需要完整来源映射时生成当前位置的 JSON Pointer。
+## [br]
+## @api private
+func _current_pointer() -> String:
+	return "/" + "/".join(_tokens) if _capture_spans and not _tokens.is_empty() else ""
+
+
+## 记录完整值的起止位置。
+## [br]
+## @api private
+func _finish_value(start: Vector3i) -> void:
+	if _capture_spans:
+		_value_spans[_current_pointer()] = _make_span(
+			start.x,
+			start.y,
+			start.z,
+			_index,
+			_line,
+			_column
+		)
+
+
+## 标量沿用共同的字符串、数字及关键字词法规则。
+## [br]
+## @api private
+func _read_scalar(pointer: String, codepoint: int) -> Variant:
+	var value: Variant
 	match codepoint:
-		123:
-			if depth > _max_depth:
-				_set_budget_error(
-					"JSON nesting exceeds max_depth.",
-					pointer,
-					_make_current_span()
-				)
-				return null
-			value = _parse_object(pointer, depth)
-		91:
-			if depth > _max_depth:
-				_set_budget_error(
-					"JSON nesting exceeds max_depth.",
-					pointer,
-					_make_current_span()
-				)
-				return null
-			value = _parse_array(pointer, depth)
 		34:
 			value = _parse_string(pointer)
 		116:
@@ -243,168 +408,7 @@ func _parse_value(pointer: String, depth: int) -> Variant:
 					pointer,
 					_make_current_span()
 				)
-	if _capture_spans and not _has_error():
-		_value_spans[pointer] = _make_span(
-			start_index,
-			start_line,
-			start_column,
-			_index,
-			_line,
-			_column
-		)
 	return value
-
-
-## 逐成员解析并记录键范围，以转义后的 JSON Pointer 关联值；重复键报告首次和重复位置并停止，失败时返回的部分字典不能作为成功结果。
-## [br]
-## @api private
-func _parse_object(pointer: String, depth: int) -> Dictionary:
-	var result: Dictionary = {}
-	var _opening_codepoint: int = _advance()
-	_skip_whitespace()
-	if _peek() == 125:
-		var _closing_codepoint: int = _advance()
-		return result
-	var member_index: int = 0
-	while not _has_error():
-		_skip_whitespace()
-		if _peek() != 34:
-			_set_error(
-				&"invalid_json",
-				"Strict JSON object expected a quoted member name.",
-				pointer,
-				_make_current_span()
-			)
-			break
-		var key_start_index: int = _index
-		var key_start_line: int = _line
-		var key_start_column: int = _column
-		if not _reserve_node(
-			pointer,
-			key_start_line,
-			key_start_column
-		):
-			break
-		var key: String = _parse_string(pointer)
-		if _has_error():
-			break
-		var member_pointer: String = _append_pointer(pointer, key)
-		var key_span: Dictionary = _make_span(
-			key_start_index,
-			key_start_line,
-			key_start_column,
-			_index,
-			_line,
-			_column
-		)
-		if _reject_duplicates and result.has(key):
-			var first_span: Dictionary = _key_spans.get(member_pointer, {})
-			_set_error(
-				&"duplicate_field",
-				"Strict JSON object member names must be unique.",
-				member_pointer,
-				key_span,
-				{
-					"related_source_spans": [first_span, key_span.duplicate(true)],
-					"member_index": member_index,
-				}
-			)
-			break
-		if _capture_spans:
-			_key_spans[member_pointer] = key_span
-		_skip_whitespace()
-		if _peek() != 58:
-			_set_error(
-				&"invalid_json",
-				"Strict JSON object member name must be followed by a colon.",
-				member_pointer,
-				_make_current_span()
-			)
-			break
-		var _colon_codepoint: int = _advance()
-		var member_value: Variant = _parse_value(
-			member_pointer,
-			depth + 1
-		)
-		if _has_error():
-			break
-		result[key] = member_value
-		member_index += 1
-		_skip_whitespace()
-		var separator: int = _peek()
-		if separator == 125:
-			var _closing_codepoint: int = _advance()
-			break
-		if separator != 44:
-			_set_error(
-				&"invalid_json",
-				"Strict JSON object members must be separated by a comma.",
-				pointer,
-				_make_current_span()
-			)
-			break
-		var _comma_codepoint: int = _advance()
-		_skip_whitespace()
-		if _peek() == 125:
-			_set_error(
-				&"invalid_json",
-				"Strict JSON does not allow a trailing comma in an object.",
-				pointer,
-				_make_current_span()
-			)
-			break
-	return result
-
-
-## 按零基下标构建元素 JSON Pointer 并逐项解析；拒绝缺少逗号和尾逗号，错误状态下可能留下包含失败空值的部分数组。
-## [br]
-## @api private
-func _parse_array(pointer: String, depth: int) -> Array:
-	var result: Array = []
-	var _opening_codepoint: int = _advance()
-	_skip_whitespace()
-	if _peek() == 93:
-		var _closing_codepoint: int = _advance()
-		return result
-	var item_index: int = 0
-	while not _has_error():
-		var item_pointer: String = _append_pointer(
-			pointer,
-			str(item_index)
-		)
-		result.append(
-			_parse_value(
-				item_pointer,
-				depth + 1
-			)
-		)
-		if _has_error():
-			break
-		item_index += 1
-		_skip_whitespace()
-		var separator: int = _peek()
-		if separator == 93:
-			var _closing_codepoint: int = _advance()
-			break
-		if separator != 44:
-			_set_error(
-				&"invalid_json",
-				"Strict JSON array items must be separated by a comma.",
-				pointer,
-				_make_current_span()
-			)
-			break
-		var _comma_codepoint: int = _advance()
-		_skip_whitespace()
-		if _peek() == 93:
-			_set_error(
-				&"invalid_json",
-				"Strict JSON does not allow a trailing comma in an array.",
-				pointer,
-				_make_current_span()
-			)
-			break
-	return result
 
 
 ## 解码字符串并拒绝原始控制字符及未配对代理码位；闭合后按 UTF-8 字节检查单字符串预算，再累加成功字符串的字节统计。
@@ -781,18 +785,6 @@ func _advance() -> int:
 	return codepoint
 
 
-## 将 token 中的 ~ 与 / 按 JSON Pointer 规则转义后追加到父路径。
-## [br]
-## @api private
-## [br]
-func _append_pointer(parent: String, token: String) -> String:
-	var escaped_token: String = token.replace("~", "~0").replace("/", "~1")
-	return (
-		"%s/%s"
-		% [parent, escaped_token]
-	)
-
-
 ## 将预算失败记录为 input_budget_exceeded，并附上当前节点和字符串字节计数。
 ## [br]
 ## @api private
@@ -827,7 +819,7 @@ func _set_error(
 	_error = {
 		"error_kind": kind,
 		"error": message,
-		"pointer": pointer,
+		"pointer": pointer if _capture_spans or _tokens.is_empty() else "/" + "/".join(_tokens),
 		"span": span.duplicate(true),
 		"metadata": metadata.duplicate(true),
 	}

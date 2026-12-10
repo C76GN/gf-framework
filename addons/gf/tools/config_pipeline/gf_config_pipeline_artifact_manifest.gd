@@ -268,6 +268,11 @@ const _GENERATED_ARTIFACT_REPORT_SCRIPT = preload("res://addons/gf/kernel/editor
 
 # --- 私有变量 ---
 
+## 制作进程计算最终产物摘要时，从暂存文件读取字节并保留交付路径。
+## [br]
+## @api private
+var _staged_outputs: Dictionary = {}
+
 ## 本实例登记的 compiler 阶段描述符。
 ## [br]
 ## @api private
@@ -368,7 +373,7 @@ func make_manifest(
 ## [br]
 ## @return 用于预览后提交及事务内复核的输入凭据。
 ## [br]
-## @schema return: 封闭 Dictionary，success:bool、digest:String、profile_digest:String、source_digest:String、scan_report:Dictionary、error:String；失败digest为空。registry_digest为文件摘要或missing，未启用为空。
+## @schema return: 封闭 Dictionary，success:bool、digest:String、profile_digest:String、source_digest:String、scan_report:Dictionary、error:String；失败时 digest 为空。
 func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:
 	var admission: GFConfigWorkBudget = GFConfigWorkBudget.new()
 	if profile == null or not admission.admit_value(
@@ -1547,7 +1552,14 @@ func _make_output_entry(
 	output_path: String,
 	budget_state: Dictionary
 ) -> Dictionary:
-	var file_report: Dictionary = _make_file_digest_report(output_path, budget_state)
+	var file_report: Dictionary = _make_file_digest_report(
+		GFVariantData.get_option_string(
+			_staged_outputs,
+			output_path,
+			output_path
+		),
+		budget_state
+	)
 	return {
 		"kind": kind,
 		"path": output_path,

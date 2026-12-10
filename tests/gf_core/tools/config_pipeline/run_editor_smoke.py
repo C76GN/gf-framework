@@ -109,7 +109,7 @@ def main() -> int:
 			environment = maintenance.make_core_plugin_bootstrap_smoke_environment(base, "resource_preview_translation", base_environment=maintenance.capture_maintenance_process_environment())
 			executable = maintenance.resolve_godot_executable(environment=environment, cwd=ROOT)
 			common = [str(executable), "--headless", "--editor", "--audio-driver", "Dummy", "--path", str(project)]
-			project_text = 'config_version=5\n\n[application]\nconfig/name="GF Config Workbench Smoke"\n\n[editor_plugins]\nenabled=PackedStringArray(%s)\n'
+			project_text = 'config_version=5\n\n[application]\nconfig/name="GF Config Workbench Smoke"\n\n[autoload]\nGFExportSmokeRuntime="*res://tests/gf_core/tools/config_pipeline/fixtures/project_export_autoload_probe.gd"\n\n[editor_plugins]\nenabled=PackedStringArray(%s)\n'
 			(project / "project.godot").write_text(project_text % "", encoding="utf-8")
 			phases: list[dict[str, object]] = []
 			report["phases"] = phases
