@@ -66,16 +66,6 @@ func retire(child_pid: int, directory: String) -> void:
 
 # --- 私有/辅助方法 ---
 
-## 工作者停止后才回收；暂时不能移除的文件由后续帧重试。
-## [br]
-## @api private
-func _on_frame(_keep_alive: RefCounted) -> void:
-	if OS.is_process_running(_pid) or not _clear_files():
-		return
-	_tree.root.tree_exiting.disconnect(_drain)
-	_tree.process_frame.disconnect(_on_frame.bind(self))
-
-
 ## 整个制作宿主正常退出时没有后续帧，在此处等待子进程停止写入。
 ## [br]
 ## @api private
@@ -83,7 +73,7 @@ func _drain() -> void:
 	while OS.is_process_running(_pid):
 		OS.delay_msec(10)
 	if not _clear_files():
-		push_warning("Could not remove configuration export staging files in " + _directory)
+		push_warning("[GFConfigStagingCleanup][config_staging_cleanup.remove_failed] Could not remove staged export files in %s." % _directory)
 
 
 ## 移除本作业 files/ 下的产物，不跟随链接，不影响日志、终态或其他作业。
@@ -119,3 +109,15 @@ func _clear_files() -> bool:
 		if root.remove(leaf) != OK:
 			return false
 	return job.remove("files") == OK
+
+
+# --- 信号处理函数 ---
+
+## 工作者停止后才回收；暂时不能移除的文件由后续帧重试。
+## [br]
+## @api private
+func _on_frame(_keep_alive: RefCounted) -> void:
+	if OS.is_process_running(_pid) or not _clear_files():
+		return
+	_tree.root.tree_exiting.disconnect(_drain)
+	_tree.process_frame.disconnect(_on_frame.bind(self))
