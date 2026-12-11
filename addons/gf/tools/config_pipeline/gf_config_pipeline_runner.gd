@@ -118,6 +118,8 @@ func load_profile(profile_path: String, options: Dictionary = {}) -> Dictionary:
 		ResourceLoader.CACHE_MODE_IGNORE
 	)
 	var cache_mode: ResourceLoader.CacheMode = raw_cache_mode as ResourceLoader.CacheMode
+	if _staging != null:
+		cache_mode = ResourceLoader.CACHE_MODE_IGNORE_DEEP
 	var resource: Resource = ResourceLoader.load(
 		profile_path,
 		type_hint,

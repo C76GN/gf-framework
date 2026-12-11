@@ -1233,6 +1233,48 @@ func test_exact_integer_lexemes_and_overflow_location() -> void:
 		)
 
 
+func test_exact_integer_overflow_reports_the_full_token_span_at_any_length() -> void:
+	for digits: int in [
+		20,
+		308,
+		309,
+		600,
+	]:
+		for sign_text: String in ["", "-"]:
+			var token: String = sign_text + "9".repeat(digits)
+			var source: String = '{"nested":[' + token + ']}'
+			_write_text_fixture(USER_FIXTURE_PATH, source)
+			var options: Dictionary = { "exact_integers": true }
+			var parsed: Dictionary = GFJsonDocumentReader.parse_text(
+				source,
+				GFJsonDocumentReader.Root.OBJECT,
+				options
+			)
+			var loaded: Dictionary = GFJsonDocumentReader.read_file(
+				USER_FIXTURE_PATH,
+				GFJsonDocumentReader.Root.OBJECT,
+				options
+			)
+			for report: Dictionary in [parsed, loaded]:
+				assert_eq(
+					GFVariantData.get_option_string(report, "error_kind"),
+					"number_out_of_range"
+				)
+				assert_eq(
+					GFVariantData.get_option_string(report, "pointer"),
+					"/nested/0"
+				)
+				var span: Dictionary = GFVariantData.get_option_dictionary(report, "span")
+				assert_eq(
+					GFVariantData.get_option_int(span, "column"),
+					source.find(token) + 1
+				)
+				assert_eq(
+					GFVariantData.get_option_int(span, "length"),
+					token.length()
+				)
+
+
 func test_exact_integers_keeps_the_ordinary_document_float_domain() -> void:
 	for literal: String in [
 		"1e-308",

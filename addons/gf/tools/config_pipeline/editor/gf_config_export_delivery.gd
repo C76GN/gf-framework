@@ -43,6 +43,11 @@ var input_receipt: Dictionary = {}
 ## @api private
 var _destination_guards: Dictionary = {}
 
+## 编辑器从最终资源读取的 UID，以 Godot 文本形式跨进程传递。
+## [br]
+## @api private
+var _resource_uids: Dictionary = {}
+
 ## 导出开始时按项目声明固定的写入范围和文件身份。
 ## [br]
 ## @api private
@@ -105,6 +110,7 @@ func prepare(arguments: PackedStringArray, directory: String) -> void:
 		return
 	_options = GFVariantData.get_option_dictionary(request, "options")
 	var runner: GFConfigPipelineRunner = GFConfigPipelineRunner.new()
+	runner._staging = _staging
 	var loaded: Dictionary = runner.load_profile(GFVariantData.get_option_string(request, "profile_path"))
 	_profile = loaded.get("profile")
 	if _profile == null:
@@ -165,7 +171,8 @@ func prepare(arguments: PackedStringArray, directory: String) -> void:
 		var effective: Dictionary = plan.options
 		var manifest_path: String = GFVariantData.get_option_string(effective, "manifest_path")
 		var artifacts: Dictionary = { "save_result": database_path }
-		if _EXPORT_PATHS.database_format(database_path, database_options) == &"json":
+		var format: StringName = _EXPORT_PATHS.database_format(database_path, database_options)
+		if format == &"json":
 			_pin_text_guard(database_path, database_options)
 		if not access_path.is_empty():
 			artifacts["access_result"] = access_path
@@ -180,8 +187,31 @@ func prepare(arguments: PackedStringArray, directory: String) -> void:
 		var prior: Dictionary = {}
 		for path: String in paths:
 			prior[path] = _identity(path) if _accepts_destination(path) else ""
+		if format == &"resource" and database_path.get_extension().to_lower() in ["tres", "res"]:
+			var uid: int = ResourceLoader.get_resource_uid(database_path) if FileAccess.file_exists(database_path) else ResourceUID.INVALID_ID
+			if uid == ResourceUID.INVALID_ID and database_path.begins_with("res://"):
+				uid = ResourceUID.create_id_for_path(database_path)
+			if uid != ResourceUID.INVALID_ID:
+				_resource_uids[database_path] = ResourceUID.id_to_text(uid)
 		_targets[id] = prior
 		_artifact_paths[id] = artifacts
+
+
+## 在启动 worker 前保存本次各路径的资源身份。
+## [br]
+## @api framework_internal
+## [br]
+## @param directory: 此作业的私有目录。
+## [br]
+## @return: 身份已完整写入，或本次没有资源 UID 时返回 true。
+func write_resource_uids(directory: String) -> bool:
+	if _resource_uids.is_empty():
+		return true
+	var file: FileAccess = FileAccess.open(
+		directory.path_join("resource-uids.json"),
+		FileAccess.WRITE
+	)
+	return file != null and file.store_string(JSON.stringify(_resource_uids))
 
 
 ## 对与未终结事务重叠的输出返回原拥有者及动作，不启动另一次写入。
@@ -299,6 +329,10 @@ func _deliver(terminal: Dictionary) -> Dictionary:
 				or FileAccess.get_sha256(_staging.file_for(path)) != files[path]
 			):
 				return _fail(terminal, "staged_output_changed")
+			if Engine.is_editor_hint() and _resource_uids.has(path):
+				var staged_uid: int = ResourceLoader.get_resource_uid(ProjectSettings.globalize_path(_staging.file_for(path)))
+				if ResourceUID.id_to_text(staged_uid) != _resource_uids[path]:
+					return _fail(terminal, "staged_resource_uid_changed")
 			if (
 				prior[path] == ""
 				or not _accepts_destination(path)

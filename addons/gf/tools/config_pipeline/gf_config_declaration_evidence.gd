@@ -45,24 +45,32 @@ func capture(profile: GFConfigPipelineProfile) -> Dictionary:
 	var nodes: Array[Dictionary] = []
 	while nodes.size() < _nodes.size() and _items <= _MAX_ITEMS:
 		var resource: Resource = _nodes[nodes.size()]
-		var script: Script = resource.get_script()
 		var data: Dictionary = {}
 		var edges: Dictionary = {}
 		var node: Dictionary = {
 			"class": resource.get_class(),
-			"origin": resource.resource_path if script == null else "",
-			"script": script.resource_path if script != null else "",
+			"origin": resource.resource_path,
 			"values": data,
 			"edges": edges,
 		}
+		if resource is Script:
+			var script: Script = resource
+			if not script.has_source_code():
+				return { "complete": false }
+			node["source"] = script.source_code
+			var base: Script = script.get_base_script()
+			if base != null:
+				node["base_script"] = _id(base)
 		for prop: Dictionary in resource.get_property_list():
 			var usage: int = GFVariantData.get_option_int(prop, "usage")
-			if not (usage & PROPERTY_USAGE_STORAGE) or GFVariantData.get_option_string_name(prop, "name") == &"script":
+			if not (usage & PROPERTY_USAGE_STORAGE):
 				continue
 			_items += 1
 			if _items > _MAX_ITEMS:
 				break
 			var key: StringName = GFVariantData.get_option_string_name(prop, "name")
+			if resource is GDScript and key == &"script/source":
+				continue
 			var value: Variant = resource.get(key)
 			if value is Resource:
 				var child: Resource = value
@@ -84,7 +92,12 @@ func capture(profile: GFConfigPipelineProfile) -> Dictionary:
 						if child != null:
 							return { "complete": false }
 						references.append(-1)
-				edges[key] = references
+				var element_script: Script = children.get_typed_script()
+				edges[key] = {
+					"class": children.get_typed_class_name(),
+					"script": _id(element_script) if element_script != null else -1,
+					"items": references,
+				}
 			else:
 				data[key] = value
 		nodes.append(node)

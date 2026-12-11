@@ -1042,6 +1042,93 @@ func _selection_result(dock: _CONFIG_DOCK_SCRIPT, session: RefCounted) -> Dictio
 	return {}
 
 
+func _check_resource_uid(profile: GFConfigPipelineProfile, extension: String) -> bool:
+	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
+	var isolated: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	isolated.sources = profile.sources
+	var target: GFConfigPipelineConsumerTarget = profile.consumer_targets[0].duplicate_target()
+	target.output_path = "res://generated/uid-regression/database." + extension
+	target.access_output_path = ""
+	target.access_class_name = ""
+	isolated.consumer_targets = [target]
+	var path: String = "user://uid-profile.tres"
+	if not _check(
+		ResourceSaver.save(isolated, path) == OK,
+		"Save named UID fixture"
+	):
+		return false
+	var sync: Dictionary = GFConfigPipelineRunner.new().export_profile_path(
+		path,
+		{ "target": "client" }
+	)
+	if not _check(
+		GFVariantData.get_option_bool(sync, "success"),
+		"Editor produces the original resource"
+	):
+		return false
+	var uid: int = ResourceLoader.get_resource_uid(target.output_path)
+	if not _check(
+		uid != ResourceUID.INVALID_ID,
+		"Godot assigned the original UID"
+	):
+		return false
+	var job: Job = Job.new()
+	if not _check(
+		job.start(
+			[
+				"--profile",
+				path,
+				"--operation",
+				"export",
+				"--target",
+				"client",
+				"--write-manifest",
+			]
+		),
+		"Start independent UID worker"
+	):
+		return false
+	var result: Dictionary = job.poll()
+	var deadline: int = Time.get_ticks_msec() + 30000
+	while result.is_empty() and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+		result = job.poll()
+	if not _check(
+		GFVariantData.get_option_bool(result, "success"),
+		"Deliver the staged resource: " + str(result.get("error"))
+	):
+		return false
+	if not _check(
+		ResourceLoader.get_resource_uid(target.output_path) == uid,
+		"The unchanged input retains its editor-assigned UID"
+	):
+		return false
+	var manifest: Dictionary = GFJsonDocumentReader.read_file(
+		target.output_path + ".manifest.json",
+		GFJsonDocumentReader.Root.OBJECT
+	)
+	var entries: Array = GFVariantData.get_option_array(
+		GFVariantData.get_option_dictionary(manifest, "data"),
+		"output_entries"
+	)
+	if not _check(
+		entries.size() == 1 and entries[0].get("sha256") == FileAccess.get_sha256(target.output_path),
+		"Manifest identifies the installed resource bytes"
+	):
+		return false
+	var receipt: FileAccess = FileAccess.open(
+		"user://original-" + extension + "-uid.txt",
+		FileAccess.WRITE
+	)
+	if not _check(
+		receipt != null and receipt.store_string(ResourceUID.id_to_text(uid)),
+		"Record the original UID for the next process"
+	):
+		return false
+	receipt.close()
+	return true
+
+
 func _check_discovered_export(dock: _CONFIG_DOCK_SCRIPT) -> bool:
 	var session: RefCounted = dock.get("_session")
 	var source: String = "user://selection-false/items.csv"
@@ -1075,6 +1162,9 @@ func _check_discovered_export(dock: _CONFIG_DOCK_SCRIPT) -> bool:
 		"Save new discovery Profile"
 	):
 		return false
+	for extension: String in ["tres", "res"]:
+		if not await _check_resource_uid(profile, extension):
+			return false
 	dock.call("_refresh_profile")
 	await get_tree().process_frame
 	var filesystem: EditorFileSystem = EditorInterface.get_resource_filesystem()

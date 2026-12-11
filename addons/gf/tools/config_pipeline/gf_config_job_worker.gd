@@ -41,6 +41,12 @@ func _initialize() -> void:
 			"error": "cancelled",
 			"exit_code": 1,
 		}
+	elif not staging.read_resource_uids():
+		result = {
+			"success": false,
+			"error": "invalid_resource_uid_plan",
+			"exit_code": 1,
+		}
 	else:
 		result = command.run(
 			args,

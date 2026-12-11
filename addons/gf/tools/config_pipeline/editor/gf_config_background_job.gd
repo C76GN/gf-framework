@@ -89,6 +89,8 @@ func start(arguments: PackedStringArray) -> bool:
 	_result = _delivery.pending_result()
 	if not _result.is_empty():
 		return true
+	if not _delivery.write_resource_uids(directory):
+		return false
 	var args: PackedStringArray = [
 		"--headless",
 		"--path",

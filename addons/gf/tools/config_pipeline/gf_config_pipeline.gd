@@ -815,6 +815,8 @@ func save_database(
 	var owned_database: GFConfigDatabaseResource = owned_database_value
 	owned_database.set_meta(_RESOURCE_ARTIFACT_OWNER_META, _ARTIFACT_OWNER)
 	var save_error: Error = ResourceSaver.save(owned_database, output_path)
+	if save_error == OK and _staging != null:
+		save_error = _staging.bind_resource_uid(GFVariantData.get_option_string(options, "logical_output_path"))
 	if save_error != OK:
 		var failed_artifact_report: Dictionary = _make_resource_artifact_report(
 			output_path,

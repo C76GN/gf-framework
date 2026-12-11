@@ -704,6 +704,133 @@ func test_native_resource_default_changes_input_credential_and_preserves_prior_o
 		assert_eq(exported_shape.size, shape.size)
 
 
+func test_resource_script_and_array_type_invalidate_existing_input_credentials() -> void:
+	for scripted: bool in [true, false]:
+		var profile: GFConfigPipelineProfile = _input_profile()
+		_write(
+			profile.sources[0].source_path,
+			"id\n1\n"
+		)
+		var column: GFConfigTableColumn = profile.sources[0].schema.columns[1]
+		column.value_type = GFConfigTableColumn.ValueType.ANY
+		var shape: RectangleShape2D = RectangleShape2D.new()
+		var general: Array[Resource] = [shape]
+		var specific: Array[RectangleShape2D] = [shape]
+		var before: String = ""
+		var healthy: String = ""
+		for version: int in [10, 20]:
+			if scripted:
+				var script: GDScript = GDScript.new()
+				script.source_code = "extends Resource\nfunc value() -> int:\n\treturn %d\n" % version
+				assert_eq(
+					script.reload(),
+					OK
+				)
+				var item: Resource = Resource.new()
+				item.set_script(script)
+				column.default_value = item
+			else:
+				column.default_value = general if version == 10 else specific
+			var capture: Dictionary = GFConfigPipelineArtifactManifest.new().capture_inputs(profile)
+			assert_true(GFVariantData.get_option_bool(capture, "success"))
+			var digest: String = GFVariantData.get_option_string(capture, "digest")
+			if version == 20:
+				assert_ne(digest, before)
+				var stale: Dictionary = profile.create_pipeline().export_profile(
+					profile,
+					{ "expected_input_digest": before }
+				)
+				assert_false(GFVariantData.get_option_bool(stale, "success"))
+				assert_eq(
+					FileAccess.get_sha256(profile.output_path),
+					healthy
+				)
+			var current: Dictionary = profile.create_pipeline().export_profile(
+				profile,
+				{ "expected_input_digest": digest }
+			)
+			assert_true(GFVariantData.get_option_bool(current, "success"))
+			var database: GFConfigDatabaseResource = _load_exported_database(profile.output_path)
+			if database == null:
+				return
+			var value: Variant = database.get_table_resource(&"items").records[0].get(column.field_name)
+			if scripted:
+				var loaded: Resource = value
+				assert_eq(
+					loaded.call("value"),
+					version
+				)
+			else:
+				var loaded: Array = value
+				assert_eq(
+					loaded.get_typed_class_name(),
+					&"Resource" if version == 10 else &"RectangleShape2D"
+				)
+			before = digest
+			healthy = FileAccess.get_sha256(profile.output_path)
+
+
+func test_background_export_reads_saved_external_target_while_old_instance_is_held() -> void:
+	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
+	var path: String = _profile_path("id,name\n1,current\n", true)
+	var profile: GFConfigPipelineProfile = _load_saved_profile(path)
+	var target_path: String = path + ".target.tres"
+	var old_output: String = path + ".old.json"
+	var fresh_output: String = path + ".fresh.json"
+	_paths.append_array(
+		[
+			target_path,
+			old_output,
+			fresh_output,
+		]
+	)
+	var external: GFConfigPipelineConsumerTarget = profile.consumer_targets[0].duplicate_target()
+	external.output_path = old_output
+	external.output_format = &"json"
+	assert_eq(
+		ResourceSaver.save(external, target_path),
+		OK
+	)
+	var held: GFConfigPipelineConsumerTarget = ResourceLoader.load(target_path)
+	profile.consumer_targets = [held]
+	assert_eq(
+		ResourceSaver.save(profile, path),
+		OK
+	)
+	var disk: GFConfigPipelineConsumerTarget = held.duplicate_target()
+	disk.output_path = fresh_output
+	assert_eq(
+		ResourceSaver.save(disk, target_path),
+		OK
+	)
+	assert_eq(held.output_path, old_output)
+	var job: Job = Job.new()
+	assert_true(
+		job.start(
+			[
+				"--profile",
+				path,
+				"--operation",
+				"export",
+				"--target",
+				"client",
+			]
+		)
+	)
+	var deadline: int = Time.get_ticks_msec() + 30000
+	var result: Dictionary = job.poll()
+	while result.is_empty() and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+		result = job.poll()
+	assert_true(
+		GFVariantData.get_option_bool(result, "success"),
+		str(result.get("error"))
+	)
+	assert_true(FileAccess.file_exists(fresh_output))
+	assert_false(FileAccess.file_exists(old_output))
+	assert_eq(held.output_path, old_output)
+
+
 func test_native_resource_with_unencodable_stored_state_cannot_issue_input_credential() -> void:
 	var profile: GFConfigPipelineProfile = _input_profile()
 	var shape: RectangleShape2D = RectangleShape2D.new()

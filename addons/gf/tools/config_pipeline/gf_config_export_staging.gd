@@ -19,6 +19,11 @@ var groups: Array[Dictionary] = []
 ## @api private
 var _directory: String
 
+## 由工作进程一次性读取的最终资源 UID 计划。
+## [br]
+## @api private
+var _resource_uids: Dictionary = {}
+
 
 # --- Godot 生命周期方法 ---
 
@@ -59,6 +64,41 @@ func write_options(destination: String, options: Dictionary) -> Dictionary:
 	staged["allowed_roots"] = PackedStringArray([file_for(destination).get_base_dir()])
 	var _removed: bool = staged.erase("expected_previous_sha256")
 	return staged
+
+
+## 读取作业启动前写入的资源 UID，供所有目标共用。
+## [br]
+## @api framework_internal
+## [br]
+## @return: 计划可用或本次没有资源 UID 时返回 true。
+func read_resource_uids() -> bool:
+	var plan: String = _directory.path_join("resource-uids.json")
+	if not FileAccess.file_exists(plan):
+		return true
+	var report: Dictionary = GFJsonDocumentReader.read_file(plan, GFJsonDocumentReader.Root.OBJECT)
+	if not GFVariantData.get_option_bool(report, "ok"):
+		return false
+	_resource_uids = GFVariantData.get_option_dictionary(report, "data")
+	return true
+
+
+## 在保存数据库后应用宿主为最终路径确定的 UID。Godot 的 UID 写入器需要物理路径来替换临时文件。
+## [br]
+## @api framework_internal
+## [br]
+## @param destination: 数据库最终交付路径。
+## [br]
+## @return: 不需要 UID 或 UID 写入成功时返回 OK。
+func bind_resource_uid(destination: String) -> Error:
+	if not _resource_uids.has(destination):
+		return OK
+	var uid: int = ResourceUID.text_to_id(GFVariantData.get_option_string(_resource_uids, destination))
+	if uid == ResourceUID.INVALID_ID:
+		return ERR_INVALID_DATA
+	return ResourceSaver.set_uid(
+		ProjectSettings.globalize_path(file_for(destination)),
+		uid
+	)
 
 
 ## 记录本次生成的字节、输入摘要和实际提交阶段。事务句柄从不跨进程。

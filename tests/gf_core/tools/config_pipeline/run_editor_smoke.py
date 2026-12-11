@@ -122,6 +122,12 @@ def main() -> int:
 					for label, filename in (("parse_client", "access.gd"), ("parse_server", "server_access.gd")):
 						command = [str(executable), "--headless", "--path", str(project), "--log-file", str(logs / f"{label}.godot.log"), "--check-only", "-s", f"res://generated/workbench-discovery/{filename}"]
 						phases.append(run_phase(label, command, project, environment, logs))
+				if all(phase["ok"] for phase in phases):
+					(project / "project.godot").write_text(project_text % "", encoding="utf-8")
+					phases.append(run_phase("rescan", [*common, "--import", "--quit", "--log-file", str(logs / "rescan.godot.log")], project, environment, logs))
+					if phases[-1]["ok"]:
+						command = [str(executable), "--headless", "--path", str(project), "--log-file", str(logs / "load_uid.godot.log"), "-s", "res://" + (FIXTURES / "verify_exported_resource_uid.gd").as_posix()]
+						phases.append(run_phase("load_uid", command, project, environment, logs))
 				report["source_unchanged"] = inventory(ROOT / "addons/gf") == framework and inventory(ROOT / FIXTURES) == fixtures
 				report["ok"] = report["source_unchanged"] and all(phase["ok"] for phase in phases)
 	except Exception as error:

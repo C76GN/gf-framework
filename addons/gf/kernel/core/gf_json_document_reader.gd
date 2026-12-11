@@ -299,11 +299,15 @@ static func _parse_text(
 	options: Dictionary,
 	report: Dictionary
 ) -> Dictionary:
-	var admitted: String = _scan_text(text, report)
+	var exact: bool = options.get("exact_integers", false)
+	var admitted: String = _scan_text(
+		text,
+		report,
+		exact
+	)
 	if report.error_kind != "":
 		return report
 	var value: Variant
-	var exact: bool = options.get("exact_integers", false)
 	if exact:
 		var parsed: Dictionary = _SOURCE_PARSER.new().parse_text(
 			text,
@@ -371,7 +375,11 @@ static func _parse_text(
 ## 仅在数字需要精度归一时分配替换片段。严格限制未闭合或非法转义的扫描边界。
 ## [br]
 ## @api private
-static func _scan_text(text: String, report: Dictionary) -> String:
+static func _scan_text(
+	text: String,
+	report: Dictionary,
+	exact: bool
+) -> String:
 	var fragments: PackedStringArray = PackedStringArray()
 	var unchanged: int = 0
 	var depth: int = 0
@@ -441,6 +449,14 @@ static func _scan_text(text: String, report: Dictionary) -> String:
 			)
 			var normalized: String = ""
 			if _json_number_token_is_structurally_valid(token):
+				if (
+					exact
+					and not token.contains(".")
+					and not token.contains("e")
+					and not token.contains("E")
+				):
+					index = end
+					continue
 				normalized = _normalize_json_number_token(token)
 			if normalized.is_empty():
 				var _number: Dictionary = _fail(
