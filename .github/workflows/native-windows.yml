@@ -16,6 +16,8 @@ on:
       - "addons/gf/standard/foundation/variant/gf_variant_data.gd"
       - "addons/gf/kernel/core/gf_variant_access.gd"
       - "tools/gf_foundation_benchmark.py"
+      - "tools/gf_png_worker_acceptance.py"
+      - "addons/gf/standard/utilities/assets/gf_png_preview.gd"
       - "tests/gf_core/benchmarks/foundation/**"
       - "addons/gf/kernel/editor/extension/**"
       - "addons/gf/kernel/extension/**"
@@ -73,6 +75,8 @@ jobs:
           sparse-checkout: addons/gf/standard/foundation/math/gf_voronoi_2d.gd
       - name: Verify foundation workloads in a release export
         run: python tools/gf_foundation_benchmark.py --voronoi-baseline build/foundation-base/addons/gf/standard/foundation/math/gf_voronoi_2d.gd
+      - name: Qualify concurrent streaming PNG previews on Windows
+        run: python tools/gf_png_worker_acceptance.py --dll build/gf_native_target/x86_64-pc-windows-msvc/release/gf_native.dll
       - uses: actions/upload-artifact@v7
         with:
           name: foundation-benchmark
@@ -84,7 +88,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: extension-export-diagnostics
-          path: ai_analysis/godot_logs/extension-export-*/
+          path: |
+            ai_analysis/godot_logs/extension-export-*/
+            ai_analysis/godot_logs/foundation_benchmark/
           if-no-files-found: ignore
           retention-days: 3
       - uses: actions/upload-artifact@v7

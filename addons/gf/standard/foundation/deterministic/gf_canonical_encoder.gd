@@ -98,6 +98,11 @@ var _report: Dictionary = {
 ## @api private
 var _mode: StringName
 
+## 声明摘要模式把容器的内建类型写入同一有界字节流。
+## [br]
+## @api private
+var _include_container_types: bool = false
+
 ## 是否接受有限浮点。
 ## [br]
 ## @api private
@@ -160,8 +165,15 @@ var _native_little_endian: bool = PackedInt32Array([0x01020304]).to_byte_array()
 ## @schema options: Same options as GFDeterministicVariantSerializer.hash_result.
 ## [br]
 ## @param mode: hash、bytes 或 measure。
-func _init(options: Dictionary, mode: StringName) -> void:
+## [br]
+## @param include_container_types: 为内部声明签发类型敏感的身份，使用独立格式头。公共值编码使用默认值。
+func _init(
+	options: Dictionary,
+	mode: StringName,
+	include_container_types: bool = false
+) -> void:
 	_mode = mode
+	_include_container_types = include_container_types
 	for key: Variant in options:
 		if not (key is String or key is StringName):
 			_fail("invalid_options", "$")
@@ -211,7 +223,7 @@ func encode(value: Variant) -> Dictionary:
 			_fail("hash_failed", "$")
 			return _report
 	_emit(
-		PackedByteArray(
+		"GFD1".to_ascii_buffer() if _include_container_types else PackedByteArray(
 			[
 				71,
 				70,
@@ -387,6 +399,11 @@ func _array(
 		),
 		path
 	)
+	if _include_container_types:
+		_emit(
+			PackedByteArray([value.get_typed_builtin()]),
+			path
+		)
 	for index: int in value.size():
 		_value(
 			value[index],
@@ -421,6 +438,11 @@ func _dictionary(
 		),
 		path
 	)
+	if _include_container_types:
+		_emit(
+			PackedByteArray([value.get_typed_key_builtin(), value.get_typed_value_builtin()]),
+			path
+		)
 	var entries: Array[Dictionary] = []
 	var index: int = 0
 	for key: Variant in value:

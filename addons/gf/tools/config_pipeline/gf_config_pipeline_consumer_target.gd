@@ -46,12 +46,26 @@ extends Resource
 ## @since 12.0.0
 @export var output_path: String = ""
 
+## 目标数据库格式。空值继承 Profile，auto 按目标输出扩展名选择。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+@export var output_format: StringName = &""
+
 ## 该目标的可选访问器输出 URI；空值表示不生成访问器。
 ## [br]
 ## @api public
 ## [br]
 ## @since 12.0.0
 @export var access_output_path: String = ""
+
+## 生成访问器的代码类型名。内置 GDScript 生成器要求具名目标指定全局类名。项目生成器可声明匿名输出。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+@export var access_class_name: String = ""
 
 
 # --- 公共方法 ---
@@ -64,10 +78,14 @@ extends Resource
 ## [br]
 ## @return 声明快照或失败原因；输出 URI 由既有输出路径策略在导出前校验。
 ## [br]
-## @schema return: 封闭 Dictionary，success:bool、target:Dictionary、error:String。成功 target 含 target_id:String、root_tables:PackedStringArray（排序）、visible_fields:Dictionary[String,PackedStringArray]（字段排序）、output_path:String、access_output_path:String；失败 target 为空。
+## @schema return: 封闭 Dictionary，success:bool、target:Dictionary、error:String。成功 target 含 target_id:String、root_tables:PackedStringArray（排序）、visible_fields:Dictionary[String,PackedStringArray]（字段排序）、output_path:String、output_format:String、access_output_path:String、access_class_name:String；失败 target 为空。
 func capture() -> Dictionary:
 	if (
 		not _valid_name(String(target_id))
+		or (
+			not String(output_format).is_empty()
+			and not _valid_name(String(output_format))
+		)
 		or root_tables.is_empty()
 		or root_tables.size() > 4096
 	):
@@ -139,7 +157,9 @@ func capture() -> Dictionary:
 			"root_tables": roots,
 			"visible_fields": fields,
 			"output_path": output_path,
+			"output_format": String(output_format),
 			"access_output_path": access_output_path,
+			"access_class_name": access_class_name,
 		},
 		"error": "",
 	}
@@ -161,7 +181,9 @@ func duplicate_target() -> GFConfigPipelineConsumerTarget:
 	result.root_tables = root_tables.duplicate()
 	result.visible_fields = visible_fields.duplicate(true)
 	result.output_path = output_path
+	result.output_format = output_format
 	result.access_output_path = access_output_path
+	result.access_class_name = access_class_name
 	return result
 
 

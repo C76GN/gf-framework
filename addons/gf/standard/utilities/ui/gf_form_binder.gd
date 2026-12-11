@@ -56,10 +56,13 @@ var _fields: Dictionary = {}
 ## @param default_value: 控件失效或读取失败时的默认值。
 ## [br]
 ## @schema default_value: Variant，控件失效或读取失败时返回的默认值。
+## [br]
+## @param silent_writer: 可选静默写入函数，接收一个值并返回 bool。成功时不得发送或排队发送值变化通知；无法写入时须保持原值并返回 false。
 func bind_field(
 	key: StringName,
 	control: Control,
-	default_value: Variant = null
+	default_value: Variant = null,
+	silent_writer: Callable = Callable()
 ) -> void:
 	if key == &"":
 		push_error("[GFFormBinder][form_binder.field_key_empty] Cannot bind_field: field key is empty.")
@@ -83,6 +86,7 @@ func bind_field(
 	_fields[key] = {
 		"control_ref": weakref(control),
 		"default_value": default_value,
+		"silent_writer": silent_writer,
 		"value_changed_connections": value_changed_connections,
 		"tree_exited_callable": tree_exited_callback,
 	}
@@ -168,6 +172,90 @@ func set_field_value(key: StringName, value: Variant) -> bool:
 	if control == null:
 		return false
 	return GFControlValueAdapter.set_value(control, value)
+
+
+## 将模型值投影到单个字段。抑制本绑定的 field_changed，原生控件信号遵循对应控件语义。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param key: 绑定字段名。
+## [br]
+## @param value: 要显示的模型值。
+## [br]
+## @schema value: 与 set_field_value 相同的控件值。
+## [br]
+## @return: 已完成静默写入时返回 true。自定义控件缺少 silent_writer 或不支持该值时返回 false。
+func refresh_field(key: StringName, value: Variant) -> bool:
+	var control: Control = _get_control(key)
+	if control == null:
+		return false
+	var info: Dictionary = _get_field_info(key)
+	var depth: int = GFVariantData.get_option_int(info, "refresh_depth")
+	info["refresh_depth"] = depth + 1
+	var written: bool = false
+	var writer: Callable = info["silent_writer"]
+	if not writer.is_null():
+		if writer.is_valid() and writer.get_argument_count() == 1:
+			written = is_same(
+				writer.call(value),
+				true
+			)
+	elif control is Range:
+		written = true
+		(control as Range).set_value_no_signal(GFVariantData.to_float(value))
+	elif (
+		control is BaseButton
+		and not (
+			control is OptionButton
+			or control is ColorPickerButton
+		)
+	):
+		var button: BaseButton = control
+		var pressed: bool = GFVariantData.to_bool(value)
+		if (
+			pressed
+			and button.toggle_mode
+			and button.button_group != null
+		):
+			for peer: BaseButton in button.button_group.get_buttons():
+				if peer != button and peer.button_pressed:
+					peer.set_pressed_no_signal(false)
+		button.set_pressed_no_signal(pressed)
+		written = true
+	elif (
+		control is LineEdit
+		or control is TextEdit
+		or control is ItemList
+		or control is OptionButton
+		or control is ColorPickerButton
+	):
+		written = GFControlValueAdapter.set_value(control, value)
+	info["refresh_depth"] = depth
+	return written
+
+
+## 静默投影一组已绑定字段，缺失键跳过，返回成功写入数。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param data: 字段到模型值的映射。
+## [br]
+## @schema data: Dictionary，键为字段名，值为对应控件的值。
+## [br]
+## @return: 成功刷新字段数。
+func refresh_values(data: Dictionary) -> int:
+	var written: int = 0
+	for key: Variant in data:
+		if refresh_field(
+			GFVariantData.to_string_name(key),
+			data[key]
+		):
+			written += 1
+	return written
 
 
 ## 读取全部字段值。
@@ -286,7 +374,8 @@ func _variant_to_callable(value: Variant) -> Callable:
 ## [br]
 ## @api private
 func _on_field_changed(key: StringName) -> void:
-	if not _fields.has(key):
+	var info: Dictionary = _get_field_info(key)
+	if info.is_empty() or GFVariantData.get_option_int(info, "refresh_depth") > 0:
 		return
 	field_changed.emit(
 		key,

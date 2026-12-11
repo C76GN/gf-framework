@@ -653,3 +653,61 @@ class MutationCallableReceiver:
 
 	func rollback() -> void:
 		pass
+
+
+func test_compensation_keeps_delivered_notifications_and_boolean_false_is_a_value() -> void:
+	var batch: GFMutationBatch = GFMutationBatch.new()
+	var false_value: Callable = func() -> bool:
+		return false
+	assert_gte(
+		batch.add_operation(false_value),
+		0
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			batch.commit(),
+			"ok"
+		)
+	)
+	var state: Dictionary = { "value": 10, "events": 0 }
+	batch = GFMutationBatch.new()
+	var count_commit: Callable = func(_id: Variant, _value: Variant) -> void:
+		state.events += 1
+	var apply: Callable = func() -> void:
+		state.value = 7
+	var undo: Callable = func() -> void:
+		state.value = 10
+	var reject: Callable = func() -> Dictionary:
+		return { "ok": false, "error": "rejected" }
+	assert_eq(
+		batch.operation_committed.connect(count_commit),
+		OK
+	)
+	assert_gte(
+		batch.add_operation(apply, undo),
+		0
+	)
+	assert_gte(
+		batch.add_operation(reject),
+		0
+	)
+	assert_false(
+		GFVariantData.get_option_bool(
+			batch.commit(),
+			"ok"
+		)
+	)
+	assert_eq(
+		GFVariantData.get_option_int(state, "value"),
+		7
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			batch.rollback_committed(),
+			"ok"
+		)
+	)
+	assert_eq(
+		state,
+		{ "value": 10, "events": 1 }
+	)

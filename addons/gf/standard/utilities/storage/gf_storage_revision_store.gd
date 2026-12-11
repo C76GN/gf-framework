@@ -15,6 +15,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 收集当前存储操作内的物理文件错误。
+## [br]
+## @api private
+const _IO_TRACE = preload("gf_storage_io_trace.gd")
+
 ## family committed state 文件名。
 ## [br]
 ## @api private
@@ -162,7 +167,7 @@ static func read_state_for_framework(context: Dictionary) -> Dictionary:
 	var path: String = GFVariantData.get_option_string(context, "state_path")
 	if not FileAccess.file_exists(path):
 		return { "error": int(ERR_FILE_CORRUPT), "commit_id": "" }
-	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
+	var file: FileAccess = _IO_TRACE.open(path, FileAccess.READ)
 	if file == null:
 		return { "error": int(FileAccess.get_open_error()), "commit_id": "" }
 	var length: int = file.get_length()

@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import stat
 import sys
+import tempfile
 import uuid
 
 ROOT = next(parent for parent in Path(__file__).resolve().parents if (parent / "tools/gf_maintenance.py").is_file())
@@ -108,7 +109,7 @@ def main() -> int:
 			environment = maintenance.make_core_plugin_bootstrap_smoke_environment(base, "resource_preview_translation", base_environment=maintenance.capture_maintenance_process_environment())
 			executable = maintenance.resolve_godot_executable(environment=environment, cwd=ROOT)
 			common = [str(executable), "--headless", "--editor", "--audio-driver", "Dummy", "--path", str(project)]
-			project_text = 'config_version=5\n\n[application]\nconfig/name="GF Config Workbench Smoke"\n\n[editor_plugins]\nenabled=PackedStringArray(%s)\n'
+			project_text = 'config_version=5\n\n[application]\nconfig/name="GF Config Workbench Smoke"\n\n[autoload]\nGFExportSmokeRuntime="*res://tests/gf_core/tools/config_pipeline/fixtures/project_export_autoload_probe.gd"\n\n[editor_plugins]\nenabled=PackedStringArray(%s)\n'
 			(project / "project.godot").write_text(project_text % "", encoding="utf-8")
 			phases: list[dict[str, object]] = []
 			report["phases"] = phases
@@ -117,6 +118,16 @@ def main() -> int:
 			if phase["ok"]:
 				(project / "project.godot").write_text(project_text % '"res://addons/config_smoke/plugin.cfg"', encoding="utf-8")
 				phases.append(run_phase("editor", [*common, "--log-file", str(logs / "editor.godot.log")], project, environment, logs))
+				if phases[-1]["ok"]:
+					for label, filename in (("parse_client", "access.gd"), ("parse_server", "server_access.gd")):
+						command = [str(executable), "--headless", "--path", str(project), "--log-file", str(logs / f"{label}.godot.log"), "--check-only", "-s", f"res://generated/workbench-discovery/{filename}"]
+						phases.append(run_phase(label, command, project, environment, logs))
+				if all(phase["ok"] for phase in phases):
+					(project / "project.godot").write_text(project_text % "", encoding="utf-8")
+					phases.append(run_phase("rescan", [*common, "--import", "--quit", "--log-file", str(logs / "rescan.godot.log")], project, environment, logs))
+					if phases[-1]["ok"]:
+						command = [str(executable), "--headless", "--path", str(project), "--log-file", str(logs / "load_uid.godot.log"), "-s", "res://" + (FIXTURES / "verify_exported_resource_uid.gd").as_posix()]
+						phases.append(run_phase("load_uid", command, project, environment, logs))
 				report["source_unchanged"] = inventory(ROOT / "addons/gf") == framework and inventory(ROOT / FIXTURES) == fixtures
 				report["ok"] = report["source_unchanged"] and all(phase["ok"] for phase in phases)
 	except Exception as error:

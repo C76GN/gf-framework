@@ -28,6 +28,8 @@ GF 内置扩展默认关闭。新项目启用 GF 后会获得 kernel 与 standar
 
 ## 扩展清单
 
+- [Archive](archive/index.md) 提供有界 ZIP 快照读取。
+
 - [Capability](capability/index.md)：对象能力、动态属性、能力 Recipe、节点能力和访问器生成。
 - [Interaction](interaction/index.md)：交互上下文、传感器、接收器和交互流程。
 - [Feedback](feedback/index.md)：震动、闪烁、通知、拖放和指针反馈。

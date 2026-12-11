@@ -14,6 +14,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 制作作业的独立文件交接协议。
+## [br]
+## @api private
+const _STAGING = preload("gf_config_export_staging.gd")
+
 ## Runner 结果使用的构建操作标识。
 ## [br]
 ## @api private
@@ -37,16 +42,21 @@ const _OPERATION_LOAD: StringName = &"load"
 ## @api private
 const _OPERATION_INSPECT: StringName = &"inspect"
 
-## 用于校验并规范化生成产物路径的内部策略脚本。
-## [br]
-## @api private
-## [br]
-const _OUTPUT_PATH_POLICY_SCRIPT = preload("res://addons/gf/tools/config_pipeline/gf_config_pipeline_output_path_policy.gd")
-
 ## 两代作者 IR 的纯数据差异计算，不另建解析器。
 ## [br]
 ## @api private
 const _DIFF_SCRIPT = preload("res://addons/gf/tools/config_pipeline/gf_config_pipeline_diff.gd")
+
+
+# --- 私有变量 ---
+
+## 独立制作进程拥有的本次暂存区；命令行与同步 API 不设置。
+## [br]
+## @api private
+var _staging: _STAGING
+
+
+# --- Godot 生命周期方法 ---
 
 
 # --- 公共方法 ---
@@ -108,6 +118,8 @@ func load_profile(profile_path: String, options: Dictionary = {}) -> Dictionary:
 		ResourceLoader.CACHE_MODE_IGNORE
 	)
 	var cache_mode: ResourceLoader.CacheMode = raw_cache_mode as ResourceLoader.CacheMode
+	if _staging != null:
+		cache_mode = ResourceLoader.CACHE_MODE_IGNORE_DEEP
 	var resource: Resource = ResourceLoader.load(
 		profile_path,
 		type_hint,
@@ -159,7 +171,7 @@ func load_profile(profile_path: String, options: Dictionary = {}) -> Dictionary:
 ## [br]
 ## @return: 运行结果。
 ## [br]
-## @schema return: Dictionary，包含 success、operation、profile_path、profile_id、output_path、database、report、table_results、load_result、build_result、error_code 和 error。build_result包含author_ir、consumer_target与只读stable_id_plan，形状同GFConfigPipeline.build_profile。
+## @schema return: Dictionary，包含 success、operation、profile_path、profile_id、output_path、database、report、table_results、load_result、build_result、error_code 和 error。build_result包含author_ir、consumer_target，形状同GFConfigPipeline.build_profile。
 func build_profile_path(profile_path: String, options: Dictionary = {}) -> Dictionary:
 	var load_result: Dictionary = load_profile(profile_path, options)
 	if not GFVariantData.get_option_bool(load_result, "success"):
@@ -170,7 +182,7 @@ func build_profile_path(profile_path: String, options: Dictionary = {}) -> Dicti
 		)
 
 	var profile: GFConfigPipelineProfile = _get_profile_from_load_result(load_result)
-	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var pipeline: GFConfigPipeline = profile.create_pipeline()
 	var build_result: Dictionary = pipeline.build_profile(profile, options)
 	return _make_build_run_result(
 		profile_path,
@@ -243,13 +255,13 @@ func inspect_profile_path(profile_path: String, options: Dictionary = {}) -> Dic
 ## [br]
 ## @param profile_path: Profile 资源路径，通常为 .tres 或 .res。
 ## [br]
-## @param options: 加载、构建、保存、访问器生成和增量导出覆盖选项；output_path、非空 access_output_path 与使用中的 manifest_path 必须位于 res:// 或 user:// URI 域，并在 freshness 判断前完成规范化与校验。
+## @param options: 加载、构建、保存、访问器生成和导出覆盖选项；output_path、非空 access_output_path 与使用中的 manifest_path 必须位于 res:// 或 user:// URI 域，并在 freshness 判断前完成规范化与校验。
 ## [br]
-## @schema options: Dictionary，可包含 type_hint、cache_mode、output_path、build_options、save_options、access_output_path、access_options、access_class_name、access_provider_accessor、database_id、version、metadata、validate_database、validate_schema、parse_options、rebuild_indexes、changed_only、manifest_path、write_manifest、manifest_options、manifest_metadata、max_freshness_file_bytes、max_freshness_total_bytes 和 max_freshness_entries；各产物 options 可包含 allow_parent_output_path、allow_gf_source_output 和 allow_unowned_overwrite，其中 parent opt-in 不能越过 resource URI 根。可另含target:String/StringName、register_ids:bool及expected_input_digest:String，沿用GFConfigPipeline.export_profile的登记和输入凭据契约。
+## @schema options: Dictionary，可包含 type_hint、cache_mode、output_path、build_options、save_options、access_output_path、access_options、access_class_name、access_provider_accessor、database_id、version、metadata、validate_database、validate_schema、parse_options、rebuild_indexes、manifest_path、write_manifest、manifest_options、manifest_metadata、max_freshness_file_bytes、max_freshness_total_bytes 和 max_freshness_entries；各产物 options 可包含 allow_parent_output_path、allow_gf_source_output 和 allow_unowned_overwrite，其中 parent opt-in 不能越过 resource URI 根。target 选择单个目标，targets 选择多个目标。
 ## [br]
-## @return: 运行结果。
+## @return: 执行结果及所选操作的凭据。
 ## [br]
-## @schema return: Dictionary，包含 success、operation、profile_path、profile_id、output_path、database、report、table_results、load_result、build_result、save_result、access_result、export_result、manifest_path、manifest、manifest_result、freshness_report、skipped、changed_only、error_code 和 error。
+## @schema return: Dictionary，包含 success、operation、profile_path、profile_id、output_path、database、report、table_results、load_result、build_result、save_result、access_result、export_result、manifest_path、manifest、manifest_result、error_code 和 error。完成预检或写入后返回实际 dry_run。多目标导出还返回 targets 及 failed_target。
 func export_profile_path(profile_path: String, options: Dictionary = {}) -> Dictionary:
 	var load_result: Dictionary = load_profile(profile_path, options)
 	if not GFVariantData.get_option_bool(load_result, "success"):
@@ -260,120 +272,21 @@ func export_profile_path(profile_path: String, options: Dictionary = {}) -> Dict
 		)
 
 	var profile: GFConfigPipelineProfile = _get_profile_from_load_result(load_result)
-	var manifest_helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
-	var consumer: Dictionary = profile.resolve_consumer(options)
-	if not GFVariantData.get_option_bool(consumer, "success"):
-		var invalid_consumer: Dictionary = GFConfigPipeline.new().export_profile(profile, options)
-		return _make_export_run_result(
-			profile_path,
-			load_result,
-			invalid_consumer
-		)
-	var consumer_options: Dictionary = consumer["options"]
-	if consumer_options.has("expected_input_digest"):
-		var input_capture: Dictionary = manifest_helper.capture_inputs(profile, consumer_options)
-		if not GFVariantData.get_option_bool(input_capture, "success") or GFVariantData.get_option_string(consumer_options, "expected_input_digest") != GFVariantData.get_option_string(input_capture, "digest"):
-			return _make_export_run_result(
-				profile_path,
-				load_result,
-				GFConfigPipeline.new().export_profile(profile, consumer_options)
-			)
-	var path_plan: Dictionary = _make_export_output_path_plan(
-		profile,
-		consumer_options,
-		manifest_helper
-	)
-	if not GFVariantData.get_option_bool(path_plan, "success"):
-		return _make_output_path_failure_run_result(
-			profile_path,
-			load_result,
-			profile,
-			options,
-			path_plan
-		)
-	var effective_options: Dictionary = (GFVariantData.get_option_dictionary(path_plan, "options").duplicate(true))
-	var manifest_path: String = GFVariantData.get_option_string(path_plan, "manifest_path")
-	var changed_only: bool = GFVariantData.get_option_bool(effective_options, "changed_only")
-	var freshness_report: Dictionary = {}
-	if changed_only:
-		freshness_report = manifest_helper.make_freshness_report(
-			manifest_path,
-			profile_path,
-			profile,
-			effective_options
-		)
-		var scan_report: Dictionary = GFVariantData.get_option_dictionary(freshness_report, "scan_report")
-		if not GFVariantData.get_option_bool(
-			scan_report,
-			"success",
-			true
-		):
-			return _make_freshness_scan_failure_run_result(
-				profile_path,
-				load_result,
-				profile,
-				effective_options,
-				manifest_path,
-				freshness_report,
-				scan_report
-			)
-		var stored_manifest: Dictionary = GFVariantData.get_option_dictionary(freshness_report, "stored_manifest")
-		var run_summary: Dictionary = GFVariantData.get_option_dictionary(stored_manifest, "run_summary")
-		var stored_report: Dictionary = GFVariantData.get_option_dictionary(run_summary, "report")
-		if (
-			GFVariantData.get_option_bool(freshness_report, "fresh")
-			and GFVariantData.get_option_bool(run_summary, "success")
-			and GFVariantData.get_option_bool(stored_report, "ok")
-			and GFVariantData.get_option_int(
-				stored_report,
-				"issue_count",
-				-1
-			) == 0
-			and GFVariantData.get_option_int(
-				stored_report,
-				"warning_count",
-				-1
-			) == 0
-			and GFVariantData.get_option_int(
-				stored_report,
-				"error_count",
-				-1
-			) == 0
-		):
-			return _make_skipped_export_run_result(
-				profile_path,
-				load_result,
-				profile,
-				effective_options,
-				manifest_path,
-				freshness_report
-			)
-
-	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
-	var export_result: Dictionary = pipeline.export_profile(profile, effective_options)
-	var run_result: Dictionary = _make_export_run_result(
+	var pipeline: GFConfigPipeline = profile.create_pipeline()
+	pipeline._staging = _staging
+	var exported: Dictionary = pipeline.export_profile(profile, options)
+	var result: Dictionary = _make_export_run_result(
 		profile_path,
 		load_result,
-		export_result
+		exported
 	)
-	run_result["changed_only"] = changed_only
-	run_result["skipped"] = false
-	run_result["manifest_path"] = manifest_path
-	run_result["manifest_result"] = (GFVariantData.get_option_dictionary(export_result, "manifest_result").duplicate(true))
-	run_result["manifest"] = GFVariantData.get_option_dictionary(export_result, "manifest").duplicate(true)
-	run_result["freshness_report"] = freshness_report.duplicate(true)
-	if not GFVariantData.get_option_bool(run_result, "success"):
-		var manifest_result: Dictionary = GFVariantData.get_option_dictionary(run_result, "manifest_result")
-		if not manifest_result.is_empty():
-			run_result["error_code"] = GFVariantData.get_option_int(
-				manifest_result,
-				"error_code",
-				ERR_CANT_CREATE
-			)
-	return run_result
+	if exported.has("targets"):
+		result["targets"] = GFVariantData.get_option_dictionary(exported, "targets")
+		result["failed_target"] = GFVariantData.get_option_string(exported, "failed_target")
+	return result
 
 
-## 比较两个作者 Profile 的已验收 IR；不依赖产物格式，不写产物或登记簿。
+## 比较两个作者 Profile 的已验收 IR；不依赖产物格式，不写产物。
 ##
 ## 基线 Profile 可来自另一个目录或版本检出；必须显式提供，不能把缺失基线当作没有变化。
 ## 两边均使用相同 target 选择；比较完整作者数据，消费目标影响是保守上界。
@@ -390,7 +303,7 @@ func export_profile_path(profile_path: String, options: Dictionary = {}) -> Dict
 ## [br]
 ## @return 不含业务值、工作 Resource 或登记候选的只读报告。
 ## [br]
-## @schema return: Dictionary，success:bool、operation:StringName=diff、profile_path:String、baseline_profile:String、diff_report:Dictionary（schema变化、记录增删、字段变化及保守引用/目标影响）、stable_id_changes:Array[Dictionary]、input_capture:Dictionary、error:String、error_code:int。
+## @schema return: Dictionary，success:bool、operation:StringName=diff、profile_path:String、baseline_profile:String、diff_report:Dictionary（schema变化、记录增删、字段变化及保守引用/目标影响）、input_capture:Dictionary、error:String、error_code:int。
 func diff_profile_path(profile_path: String, options: Dictionary = {}) -> Dictionary:
 	var baseline_path: String = GFVariantData.get_option_string(options, "baseline_profile")
 	var result: Dictionary = {
@@ -399,7 +312,6 @@ func diff_profile_path(profile_path: String, options: Dictionary = {}) -> Dictio
 		"profile_path": profile_path,
 		"baseline_profile": baseline_path,
 		"diff_report": {},
-		"stable_id_changes": [],
 		"input_capture": {},
 		"error": "差异预览需要合法基线 Profile。",
 		"error_code": ERR_INVALID_DATA,
@@ -434,8 +346,8 @@ func diff_profile_path(profile_path: String, options: Dictionary = {}) -> Dictio
 			GFDiagnosticMessage.get_field(captured, "error")
 		)
 		return result
-	var current: Dictionary = GFConfigPipeline.new().build_profile(profile, options)
-	var baseline: Dictionary = GFConfigPipeline.new().build_profile(baseline_profile, options)
+	var current: Dictionary = profile.create_pipeline().build_profile(profile, options)
+	var baseline: Dictionary = baseline_profile.create_pipeline().build_profile(baseline_profile, options)
 	if not GFVariantData.get_option_bool(current, "success") or not GFVariantData.get_option_bool(baseline, "success"):
 		GFDiagnosticMessage.set_field(
 			result,
@@ -469,10 +381,8 @@ func diff_profile_path(profile_path: String, options: Dictionary = {}) -> Dictio
 	):
 		result["error"] = "当前或基线作者输入在差异计算期间变化；请重新预览。"
 		return result
-	var id_plan: Dictionary = GFVariantData.get_option_dictionary(current, "stable_id_plan")
 	result["success"] = GFVariantData.get_option_bool(difference, "success")
 	result["diff_report"] = difference
-	result["stable_id_changes"] = GFVariantData.get_option_array(id_plan, "changes")
 	result["input_capture"] = captured
 	GFDiagnosticMessage.set_field(
 		result,
@@ -619,9 +529,6 @@ func _make_run_failure(
 		"manifest_path": "",
 		"manifest": {},
 		"manifest_result": {},
-		"freshness_report": {},
-		"skipped": false,
-		"changed_only": false,
 		"error_code": GFVariantData.get_option_int(
 			load_result,
 			"error_code",
@@ -662,9 +569,6 @@ func _make_build_run_result(
 		"manifest_path": "",
 		"manifest": {},
 		"manifest_result": {},
-		"freshness_report": {},
-		"skipped": false,
-		"changed_only": false,
 		"error_code": OK if GFVariantData.get_option_bool(build_result, "success") else ERR_INVALID_DATA,
 	}
 	GFDiagnosticMessage.set_field(
@@ -698,327 +602,21 @@ func _make_export_run_result(
 		"save_result": GFVariantData.get_option_dictionary(export_result, "save_result").duplicate(true),
 		"access_result": GFVariantData.get_option_dictionary(export_result, "access_result").duplicate(true),
 		"export_result": _duplicate_database_result(export_result),
-		"manifest_path": "",
+		"manifest_path": GFVariantData.get_option_string(export_result, "manifest_path"),
 		"manifest": GFVariantData.get_option_dictionary(export_result, "manifest").duplicate(true),
-		"manifest_result": {},
-		"freshness_report": {},
-		"skipped": false,
-		"changed_only": false,
-		"error_code": OK if GFVariantData.get_option_bool(export_result, "success") else ERR_INVALID_DATA,
+		"manifest_result": GFVariantData.get_option_dictionary(export_result, "manifest_result"),
+		"error_code": OK if GFVariantData.get_option_bool(export_result, "success") else GFVariantData.get_option_int(
+			export_result,
+			"error_code",
+			ERR_INVALID_DATA
+		),
 	}
+	if export_result.has("dry_run"):
+		message_report["dry_run"] = export_result["dry_run"]
 	GFDiagnosticMessage.set_field(
 		message_report,
 		"error",
 		GFDiagnosticMessage.get_field(export_result, "error")
-	)
-	return message_report
-
-
-## 为 freshness 判定后跳过的导出构造成功结果，并携带已存储 manifest 和 freshness 摘要。
-## [br]
-## @api private
-## [br]
-func _make_skipped_export_run_result(
-	profile_path: String,
-	load_result: Dictionary,
-	profile: GFConfigPipelineProfile,
-	options: Dictionary,
-	manifest_path: String,
-	freshness_report: Dictionary
-) -> Dictionary:
-	var profile_id: StringName = &""
-	var output_path: String = ""
-	if profile != null:
-		profile_id = profile.profile_id
-		output_path = profile.resolve_output_path(options)
-	return {
-		"success": true,
-		"operation": _OPERATION_EXPORT,
-		"profile_path": profile_path,
-		"profile_id": profile_id,
-		"output_path": output_path,
-		"database": null,
-		"report": GFConfigValidationReport.new().make_report(profile_id),
-		"table_results": [],
-		"load_result": _duplicate_load_result(load_result),
-		"build_result": {},
-		"save_result": {},
-		"access_result": {},
-		"export_result": {},
-		"manifest_path": manifest_path,
-		"manifest": GFVariantData.get_option_dictionary(freshness_report, "stored_manifest").duplicate(true),
-		"manifest_result": {},
-		"freshness_report": freshness_report.duplicate(true),
-		"skipped": true,
-		"changed_only": true,
-		"error_code": OK,
-		"error": "",
-	}
-
-
-## 将 freshness 扫描失败转换为 changed_only 导出失败结果。
-## [br]
-## @api private
-## [br]
-func _make_freshness_scan_failure_run_result(
-	profile_path: String,
-	load_result: Dictionary,
-	profile: GFConfigPipelineProfile,
-	options: Dictionary,
-	manifest_path: String,
-	freshness_report: Dictionary,
-	scan_report: Dictionary
-) -> Dictionary:
-	var profile_id: StringName = profile.profile_id if profile != null else &""
-	var output_path: String = profile.resolve_output_path(options) if profile != null else ""
-	var message: Variant = GFDiagnosticMessage.get_field(
-		scan_report,
-		"error",
-		"freshness 扫描预算校验失败。"
-	)
-	var message_report: Dictionary = {
-		"success": false,
-		"operation": _OPERATION_EXPORT,
-		"profile_path": profile_path,
-		"profile_id": profile_id,
-		"output_path": output_path,
-		"database": null,
-		"report": (
-			GFConfigValidationReport.new().make_error_report(
-				profile_id,
-				GFVariantData.get_option_string(
-					scan_report,
-					"error_code",
-					"freshness_budget_exceeded"
-				),
-				message,
-				scan_report
-			)
-		),
-		"table_results": [],
-		"load_result": _duplicate_load_result(load_result),
-		"build_result": {},
-		"save_result": {},
-		"access_result": {},
-		"export_result": {},
-		"manifest_path": manifest_path,
-		"manifest": GFVariantData.get_option_dictionary(freshness_report, "current_manifest").duplicate(true),
-		"manifest_result": {},
-		"freshness_report": freshness_report.duplicate(true),
-		"skipped": false,
-		"changed_only": true,
-		"error_code": ERR_OUT_OF_MEMORY,
-	}
-	GFDiagnosticMessage.set_field(
-		message_report,
-		"error",
-		message
-	)
-	return message_report
-
-
-## 将输出路径计划失败转换为 Runner 失败结果；manifest 路径失败时也请求一次 dry_run 保存结果。
-## [br]
-## @api private
-## [br]
-func _make_output_path_failure_run_result(
-	profile_path: String,
-	load_result: Dictionary,
-	profile: GFConfigPipelineProfile,
-	options: Dictionary,
-	path_plan: Dictionary
-) -> Dictionary:
-	var profile_id: StringName = profile.profile_id if profile != null else &""
-	var output_path: String = GFVariantData.get_option_string(path_plan, "output_path")
-	if output_path.is_empty() and profile != null:
-		output_path = profile.resolve_output_path(options)
-	var message: Variant = GFDiagnosticMessage.get_field(path_plan, "error")
-	var artifact: String = GFVariantData.get_option_string(path_plan, "artifact")
-	var invalid_path: String = GFVariantData.get_option_string(path_plan, "input_path")
-	var manifest_result: Dictionary = {}
-	if artifact == "manifest":
-		var manifest_options: Dictionary = _make_manifest_path_options(options)
-		manifest_options["dry_run"] = true
-		manifest_result = (
-			GFConfigPipelineArtifactManifest.new().save_manifest(
-				invalid_path,
-				{},
-				manifest_options
-			)
-		)
-	var result: Dictionary = _make_run_failure(
-		_OPERATION_EXPORT,
-		profile_path,
-		load_result
-	)
-	result["profile_id"] = profile_id
-	result["output_path"] = output_path
-	result["report"] = (
-		GFConfigValidationReport.new().make_error_report(
-			profile_id,
-			"invalid_output_path",
-			message,
-			{ "artifact": artifact, "path": invalid_path, }
-		)
-	)
-	result["manifest_path"] = GFVariantData.get_option_string(path_plan, "manifest_path")
-	result["manifest_result"] = manifest_result
-	result["changed_only"] = GFVariantData.get_option_bool(options, "changed_only")
-	result["error_code"] = ERR_INVALID_PARAMETER
-	GFDiagnosticMessage.set_field(
-		result,
-		"error",
-		message
-	)
-	return result
-
-
-## 优先返回显式 manifest_path；未指定时从 Profile 的数据库输出路径推导默认路径。
-## [br]
-## @api private
-## [br]
-func _resolve_manifest_path(
-	profile: GFConfigPipelineProfile,
-	options: Dictionary,
-	manifest_helper: GFConfigPipelineArtifactManifest
-) -> String:
-	var explicit_manifest_path: String = GFVariantData.get_option_string(options, "manifest_path")
-	if not explicit_manifest_path.is_empty():
-		return explicit_manifest_path
-	if profile == null:
-		return ""
-	return manifest_helper.get_default_manifest_path(profile.resolve_output_path(options))
-
-
-## 复制选项并依次准入数据库、可选访问器和启用的 manifest 输出路径，把规范路径写回副本；在 freshness 扫描前统一路径身份，失败保留已完成的计划信息。
-## [br]
-## @api private
-func _make_export_output_path_plan(
-	profile: GFConfigPipelineProfile,
-	options: Dictionary,
-	manifest_helper: GFConfigPipelineArtifactManifest
-) -> Dictionary:
-	var effective_options: Dictionary = options.duplicate(true)
-	var output_path: String = profile.resolve_output_path(options) if profile != null else ""
-	var output_options: Dictionary = profile.make_save_options(options) if profile != null else {}
-	var output_result: Dictionary = _OUTPUT_PATH_POLICY_SCRIPT.resolve_output_path(
-		output_path,
-		output_options,
-		"配置数据库"
-	)
-	if not GFVariantData.get_option_bool(output_result, "success"):
-		return _make_output_path_plan_failure(
-			"database",
-			output_path,
-			"",
-			GFDiagnosticMessage.get_field(output_result, "error"),
-			effective_options
-		)
-	output_path = GFVariantData.get_option_string(output_result, "path")
-	effective_options["output_path"] = output_path
-
-	var access_output_path: String = (profile.resolve_access_output_path(options) if profile != null else "")
-	if not access_output_path.is_empty():
-		var access_options: Dictionary = profile.make_access_options(options)
-		var access_result: Dictionary = _OUTPUT_PATH_POLICY_SCRIPT.resolve_output_path(
-			access_output_path,
-			access_options,
-			"配置访问器"
-		)
-		if not GFVariantData.get_option_bool(access_result, "success"):
-			return _make_output_path_plan_failure(
-				"access",
-				access_output_path,
-				"",
-				GFDiagnosticMessage.get_field(access_result, "error"),
-				effective_options,
-				output_path
-			)
-		access_output_path = GFVariantData.get_option_string(access_result, "path")
-		effective_options["access_output_path"] = access_output_path
-
-	var manifest_path: String = _resolve_manifest_path(
-		profile,
-		effective_options,
-		manifest_helper
-	)
-	var should_use_manifest: bool = (
-		GFVariantData.get_option_bool(options, "changed_only")
-		or GFVariantData.get_option_bool(options, "write_manifest")
-		or not GFVariantData.get_option_string(options, "manifest_path").is_empty()
-	)
-	if should_use_manifest:
-		var manifest_options: Dictionary = _make_manifest_path_options(options)
-		var manifest_result: Dictionary = _OUTPUT_PATH_POLICY_SCRIPT.resolve_output_path(
-			manifest_path,
-			manifest_options,
-			"manifest"
-		)
-		if not GFVariantData.get_option_bool(manifest_result, "success"):
-			return _make_output_path_plan_failure(
-				"manifest",
-				manifest_path,
-				manifest_path,
-				GFDiagnosticMessage.get_field(manifest_result, "error"),
-				effective_options,
-				output_path,
-				access_output_path
-			)
-		manifest_path = GFVariantData.get_option_string(manifest_result, "path")
-		effective_options["manifest_path"] = manifest_path
-
-	return {
-		"success": true,
-		"options": effective_options,
-		"output_path": output_path,
-		"access_output_path": access_output_path,
-		"manifest_path": manifest_path,
-		"artifact": "",
-		"input_path": "",
-		"error_code": OK,
-		"error": "",
-	}
-
-
-## 深复制嵌套 manifest_options，并仅在其未设置对应键时继承两个顶层路径许可选项。
-## [br]
-## @api private
-## [br]
-func _make_manifest_path_options(options: Dictionary) -> Dictionary:
-	var result: Dictionary = (GFVariantData.get_option_dictionary(options, "manifest_options").duplicate(true))
-	for key: String in PackedStringArray(["allow_gf_source_output", "allow_parent_output_path",]):
-		if options.has(key) and not result.has(key):
-			result[key] = options[key]
-	return result
-
-
-## 组装输出路径计划失败结果，并深复制当前有效选项。
-## [br]
-## @api private
-## [br]
-func _make_output_path_plan_failure(
-	artifact: String,
-	input_path: String,
-	manifest_path: String,
-	message: Variant,
-	effective_options: Dictionary,
-	output_path: String = "",
-	access_output_path: String = ""
-) -> Dictionary:
-	var message_report: Dictionary = {
-		"success": false,
-		"options": effective_options.duplicate(true),
-		"output_path": output_path,
-		"access_output_path": access_output_path,
-		"manifest_path": manifest_path,
-		"artifact": artifact,
-		"input_path": input_path,
-		"error_code": ERR_INVALID_PARAMETER,
-	}
-	GFDiagnosticMessage.set_field(
-		message_report,
-		"error",
-		message
 	)
 	return message_report
 

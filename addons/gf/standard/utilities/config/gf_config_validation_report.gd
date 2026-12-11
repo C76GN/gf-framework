@@ -33,6 +33,10 @@ const CONTEXT_FIELDS: Array[String] = [
 	"cell",
 	"element_index",
 	"rule_id",
+	"locale",
+	"message_key",
+	"parameter",
+	"offset",
 	"value",
 	"expected_value",
 	"actual_value",
@@ -86,7 +90,7 @@ func make_report(table_name: StringName = &"", row_count: int = 0) -> Dictionary
 ## [br]
 ## @return 校验报告字典。
 ## [br]
-## @schema context: Dictionary，可包含 row_key、field、source、line、column、row_index、column_index、element_index、rule_id、value、expected_value、actual_value、supported_values、supported_formats 和 supported_content_types 字段；element_index 为从 0 开始的数组元素位置。
+## @schema context: Dictionary，可包含 row_key、field、source、line、column、row_index、column_index、element_index、rule_id、locale、message_key、parameter、offset、value、expected_value、actual_value、supported_values、supported_formats 和 supported_content_types 字段；element_index 为从 0 开始的数组元素位置。
 ## [br]
 ## @schema return: GFConfigValidationReport 兼容 Dictionary，包含一条 error issue。
 ## [br]
@@ -138,7 +142,7 @@ func make_error_report(
 ## [br]
 ## @schema row_key: Variant，经报告 codec 规范化为 JSON-safe 值后复制到 issue 中的行标识。
 ## [br]
-## @schema context: Dictionary，可包含 row_key、field、source、line、column、row_index、column_index、element_index、rule_id、value、expected_value、actual_value、supported_values、supported_formats 和 supported_content_types 字段；element_index 为从 0 开始的数组元素位置。
+## @schema context: Dictionary，可包含 row_key、field、source、line、column、row_index、column_index、element_index、rule_id、locale、message_key、parameter、offset、value、expected_value、actual_value、supported_values、supported_formats 和 supported_content_types 字段；element_index 为从 0 开始的数组元素位置。
 ## [br]
 ## @schema message: String or GFDiagnosticMessage record.
 func add_issue(

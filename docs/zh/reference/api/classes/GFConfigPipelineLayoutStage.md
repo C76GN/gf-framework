@@ -96,4 +96,4 @@ func get_stage_descriptor() -> Dictionary:
 
 结构：
 
-- `return`: Dictionary，包含 stage_id、implementation_version、implementation_dependencies、input_contract、output_contract 和 supported_formats。
+- `return`: Dictionary，包含 stage_id、implementation_version、implementation_dependencies、input_contract、output_contract 和 supported_formats。独立读取器文件列入依赖；内嵌或内存读取器另含 implementation_variant，用于标识所选子资源或源码摘要。

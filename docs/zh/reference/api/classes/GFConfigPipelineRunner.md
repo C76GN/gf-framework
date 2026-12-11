@@ -75,7 +75,7 @@ func build_profile_path(profile_path: String, options: Dictionary = {}) -> Dicti
 结构：
 
 - `options`: Dictionary，可包含 type_hint、cache_mode、build_options、database_id、version、metadata、validate_database、validate_schema、parse_options 和 rebuild_indexes。可另含target:String/StringName选择Profile消费目标。
-- `return`: Dictionary，包含 success、operation、profile_path、profile_id、output_path、database、report、table_results、load_result、build_result、error_code 和 error。build_result包含author_ir、consumer_target与只读stable_id_plan，形状同GFConfigPipeline.build_profile。
+- `return`: Dictionary，包含 success、operation、profile_path、profile_id、output_path、database、report、table_results、load_result、build_result、error_code 和 error。build_result包含author_ir、consumer_target，形状同GFConfigPipeline.build_profile。
 
 <a id="member-gfconfigpipelinerunner-methods-inspect_profile_path"></a>
 
@@ -122,14 +122,14 @@ func export_profile_path(profile_path: String, options: Dictionary = {}) -> Dict
 | 名称 | 说明 |
 |---|---|
 | `profile_path` | Profile 资源路径，通常为 .tres 或 .res。 |
-| `options` | 加载、构建、保存、访问器生成和增量导出覆盖选项；output_path、非空 access_output_path 与使用中的 manifest_path 必须位于 res:// 或 user:// URI 域，并在 freshness 判断前完成规范化与校验。 |
+| `options` | 加载、构建、保存、访问器生成和导出覆盖选项；output_path、非空 access_output_path 与使用中的 manifest_path 必须位于 res:// 或 user:// URI 域，并在 freshness 判断前完成规范化与校验。 |
 
-返回：运行结果。
+返回：执行结果及所选操作的凭据。
 
 结构：
 
-- `options`: Dictionary，可包含 type_hint、cache_mode、output_path、build_options、save_options、access_output_path、access_options、access_class_name、access_provider_accessor、database_id、version、metadata、validate_database、validate_schema、parse_options、rebuild_indexes、changed_only、manifest_path、write_manifest、manifest_options、manifest_metadata、max_freshness_file_bytes、max_freshness_total_bytes 和 max_freshness_entries；各产物 options 可包含 allow_parent_output_path、allow_gf_source_output 和 allow_unowned_overwrite，其中 parent opt-in 不能越过 resource URI 根。可另含target:String/StringName、register_ids:bool及expected_input_digest:String，沿用GFConfigPipeline.export_profile的登记和输入凭据契约。
-- `return`: Dictionary，包含 success、operation、profile_path、profile_id、output_path、database、report、table_results、load_result、build_result、save_result、access_result、export_result、manifest_path、manifest、manifest_result、freshness_report、skipped、changed_only、error_code 和 error。
+- `options`: Dictionary，可包含 type_hint、cache_mode、output_path、build_options、save_options、access_output_path、access_options、access_class_name、access_provider_accessor、database_id、version、metadata、validate_database、validate_schema、parse_options、rebuild_indexes、manifest_path、write_manifest、manifest_options、manifest_metadata、max_freshness_file_bytes、max_freshness_total_bytes 和 max_freshness_entries；各产物 options 可包含 allow_parent_output_path、allow_gf_source_output 和 allow_unowned_overwrite，其中 parent opt-in 不能越过 resource URI 根。target 选择单个目标，targets 选择多个目标。
+- `return`: Dictionary，包含 success、operation、profile_path、profile_id、output_path、database、report、table_results、load_result、build_result、save_result、access_result、export_result、manifest_path、manifest、manifest_result、error_code 和 error。完成预检或写入后返回实际 dry_run。多目标导出还返回 targets 及 failed_target。
 
 <a id="member-gfconfigpipelinerunner-methods-diff_profile_path"></a>
 
@@ -142,7 +142,7 @@ func export_profile_path(profile_path: String, options: Dictionary = {}) -> Dict
 func diff_profile_path(profile_path: String, options: Dictionary = {}) -> Dictionary:
 ```
 
-比较两个作者 Profile 的已验收 IR；不依赖产物格式，不写产物或登记簿。 基线 Profile 可来自另一个目录或版本检出；必须显式提供，不能把缺失基线当作没有变化。 两边均使用相同 target 选择；比较完整作者数据，消费目标影响是保守上界。
+比较两个作者 Profile 的已验收 IR；不依赖产物格式，不写产物。 基线 Profile 可来自另一个目录或版本检出；必须显式提供，不能把缺失基线当作没有变化。 两边均使用相同 target 选择；比较完整作者数据，消费目标影响是保守上界。
 
 参数：
 
@@ -156,4 +156,4 @@ func diff_profile_path(profile_path: String, options: Dictionary = {}) -> Dictio
 结构：
 
 - `options`: Dictionary，必须包含 baseline_profile:String；其余为 build_profile_path 选项。目标选择对两边一致。
-- `return`: Dictionary，success:bool、operation:StringName=diff、profile_path:String、baseline_profile:String、diff_report:Dictionary（schema变化、记录增删、字段变化及保守引用/目标影响）、stable_id_changes:Array[Dictionary]、input_capture:Dictionary、error:String、error_code:int。
+- `return`: Dictionary，success:bool、operation:StringName=diff、profile_path:String、baseline_profile:String、diff_report:Dictionary（schema变化、记录增删、字段变化及保守引用/目标影响）、input_capture:Dictionary、error:String、error_code:int。

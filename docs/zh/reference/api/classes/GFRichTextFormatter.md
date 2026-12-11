@@ -70,6 +70,7 @@ Markdown 子集输入模式，会转换为 RichTextLabel BBCode。
 ### `to_bbcode`
 
 - API：`public`
+- 首次版本：`2.2.0`
 
 ```gdscript
 static func to_bbcode(text: String, options: Dictionary = {}) -> String:
@@ -88,7 +89,7 @@ static func to_bbcode(text: String, options: Dictionary = {}) -> String:
 
 结构：
 
-- `options`: Dictionary，支持 markup、variables、variable_resolver、variable_prefix、variable_suffix、escape_variable_values、missing_variable_text、token_resolver、token_prefix、token_suffix、escape_token_values。
+- `options`: Dictionary，支持 markup、variables、variable_resolver、variable_prefix、variable_suffix、missing_variable_text、token_resolver、token_prefix、token_suffix 和 escape_policy。
 
 <a id="member-gfrichtextformatter-methods-markdown_to_bbcode"></a>
 
@@ -115,6 +116,7 @@ static func markdown_to_bbcode(text: String) -> String:
 ### `replace_variables`
 
 - API：`public`
+- 首次版本：`2.2.0`
 
 ```gdscript
 static func replace_variables( text: String, variables: Dictionary = {}, resolver: Callable = Callable(), options: Dictionary = {} ) -> String:
@@ -129,14 +131,14 @@ static func replace_variables( text: String, variables: Dictionary = {}, resolve
 | `text` | 输入文本。 |
 | `variables` | 变量字典。 |
 | `resolver` | 可选变量解析回调，签名为 func(name: String) -> Variant。 |
-| `options` | 可选设置，支持 variable_prefix、variable_suffix、escape_variable_values、missing_variable_text。 |
+| `options` | 模板只扫描变量，显式 token 按项目的 token_resolver 和分隔符解析或回显。 |
 
 返回：替换后的文本。
 
 结构：
 
-- `variables`: Dictionary，key 为变量名 String，value 为会转成文本的任意值。
-- `options`: Dictionary，支持 variable_prefix、variable_suffix、escape_variable_values、missing_variable_text。
+- `variables`: Dictionary，key 为变量名 String，普通 value 按文字显示，GFRichTextValue 可显式插入标记、图像或可信 BBCode 片段。
+- `options`: Dictionary，支持 variable_prefix、variable_suffix、missing_variable_text、token_resolver、token_prefix、token_suffix 和 escape_policy。
 
 <a id="member-gfrichtextformatter-methods-replace_tokens"></a>
 
@@ -156,14 +158,14 @@ static func replace_tokens( text: String, resolver: Callable, options: Dictionar
 | 名称 | 说明 |
 |---|---|
 | `text` | 输入文本。 |
-| `resolver` | token 解析回调，签名为 func(token: String) -> String。 |
-| `options` | 可选设置，支持 token_prefix、token_suffix、escape_token_values。 |
+| `resolver` | token 解析回调，签名为 func(token: String) -> Variant。返回普通文字或 GFRichTextValue。 |
+| `options` | 可选设置，支持 token_prefix、token_suffix 和 escape_policy。 |
 
 返回：替换后的文本。
 
 结构：
 
-- `options`: Dictionary，支持 token_prefix、token_suffix、escape_token_values。
+- `options`: Dictionary，支持 token_prefix、token_suffix 和 escape_policy。
 
 <a id="member-gfrichtextformatter-methods-escape_bbcode"></a>
 

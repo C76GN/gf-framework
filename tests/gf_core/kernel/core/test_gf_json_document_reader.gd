@@ -1137,3 +1137,202 @@ func _option_string_array(options: Dictionary, key: String) -> Array[String]:
 			var value: String = raw_value
 			result.append(value)
 	return result
+
+
+func test_public_syntax_errors_are_independent_of_integer_mode_and_entry_point() -> void:
+	for source: String in [
+		'{"a":}',
+		'{"a" 1}',
+		'[1 2]',
+		'[1,]',
+		'{"a":01}',
+	]:
+		_write_text_fixture(USER_FIXTURE_PATH, source)
+		for exact: bool in [false, true]:
+			var options: Dictionary = { "exact_integers": exact }
+			var parsed: Dictionary = GFJsonDocumentReader.parse_text(
+				source,
+				GFJsonDocumentReader.Root.OBJECT_OR_ARRAY,
+				options
+			)
+			var loaded: Dictionary = GFJsonDocumentReader.read_file(
+				USER_FIXTURE_PATH,
+				GFJsonDocumentReader.Root.OBJECT_OR_ARRAY,
+				options
+			)
+			for report: Dictionary in [parsed, loaded]:
+				assert_false(
+					GFVariantData.get_option_bool(report, "ok"),
+					source
+				)
+				assert_eq(
+					GFVariantData.get_option_string(report, "error_kind"),
+					"parse_failed",
+					source
+				)
+				assert_false(GFVariantData.get_option_string(report, "error").is_empty())
+				if exact and source == '{"a":}':
+					assert_eq(
+						GFVariantData.get_option_string(report, "pointer"),
+						"/a"
+					)
+					assert_false(GFVariantData.get_option_dictionary(report, "span").is_empty())
+
+
+func test_exact_integer_lexemes_and_overflow_location() -> void:
+	var options: Dictionary = { "exact_integers": true, "reject_duplicate_members": true }
+	var reader: Dictionary = GFJsonDocumentReader.parse_text(
+		"[2,2.0,2e0,9007199254740992,9007199254740993,-9223372036854775808,9223372036854775807]",
+		GFJsonDocumentReader.Root.ARRAY,
+		options
+	)
+	var accepted: bool = reader.ok
+	assert_true(accepted)
+	assert_eq(
+		typeof(reader.data[0]),
+		TYPE_INT
+	)
+	assert_eq(
+		typeof(reader.data[1]),
+		TYPE_FLOAT
+	)
+	assert_eq(
+		typeof(reader.data[2]),
+		TYPE_FLOAT
+	)
+	var large: int = reader.data[3]
+	var large_next: int = reader.data[4]
+	assert_eq(
+		large_next - large,
+		1
+	)
+	assert_eq(
+		str(reader.data[5]),
+		"-9223372036854775808"
+	)
+	assert_eq(
+		str(reader.data[6]),
+		"9223372036854775807"
+	)
+	for literal: String in ["9223372036854775808", "-9223372036854775809"]:
+		var failure: Dictionary = GFJsonDocumentReader.parse_text(
+			'{"nested":[' + literal + ']}',
+			GFJsonDocumentReader.Root.OBJECT,
+			options
+		)
+		var accepted_overflow: bool = failure.ok
+		assert_false(accepted_overflow)
+		assert_true(failure.has("data") and failure.data == null)
+		assert_eq(
+			str(failure.error_kind),
+			"number_out_of_range"
+		)
+		assert_eq(
+			str(failure.pointer),
+			"/nested/0"
+		)
+
+
+func test_exact_integer_overflow_reports_the_full_token_span_at_any_length() -> void:
+	for digits: int in [
+		20,
+		308,
+		309,
+		600,
+	]:
+		for sign_text: String in ["", "-"]:
+			var token: String = sign_text + "9".repeat(digits)
+			var source: String = '{"nested":[' + token + ']}'
+			_write_text_fixture(USER_FIXTURE_PATH, source)
+			var options: Dictionary = { "exact_integers": true }
+			var parsed: Dictionary = GFJsonDocumentReader.parse_text(
+				source,
+				GFJsonDocumentReader.Root.OBJECT,
+				options
+			)
+			var loaded: Dictionary = GFJsonDocumentReader.read_file(
+				USER_FIXTURE_PATH,
+				GFJsonDocumentReader.Root.OBJECT,
+				options
+			)
+			for report: Dictionary in [parsed, loaded]:
+				assert_eq(
+					GFVariantData.get_option_string(report, "error_kind"),
+					"number_out_of_range"
+				)
+				assert_eq(
+					GFVariantData.get_option_string(report, "pointer"),
+					"/nested/0"
+				)
+				var span: Dictionary = GFVariantData.get_option_dictionary(report, "span")
+				assert_eq(
+					GFVariantData.get_option_int(span, "column"),
+					source.find(token) + 1
+				)
+				assert_eq(
+					GFVariantData.get_option_int(span, "length"),
+					token.length()
+				)
+
+
+func test_exact_integers_keeps_the_ordinary_document_float_domain() -> void:
+	for literal: String in [
+		"1e-308",
+		"-1e-308",
+		"1.25e-16",
+		"3e25",
+		"1.5",
+	]:
+		var text: String = "[" + literal + "]"
+		var ordinary: Dictionary = GFJsonDocumentReader.parse_text(text, GFJsonDocumentReader.Root.ARRAY)
+		var exact: Dictionary = GFJsonDocumentReader.parse_text(
+			text,
+			GFJsonDocumentReader.Root.ARRAY,
+			{ "exact_integers": true }
+		)
+		assert_true(GFVariantData.get_option_bool(ordinary, "ok"))
+		assert_true(GFVariantData.get_option_bool(exact, "ok"))
+		if ordinary.ok and exact.ok:
+			var expected: float = ordinary.data[0]
+			var value: float = exact.data[0]
+			assert_true(is_finite(value) and value != 0.0)
+			assert_eq(value, expected)
+
+
+func test_exact_document_uses_explicit_frames_for_mixed_containers() -> void:
+	var opens: PackedStringArray = []
+	var closes: PackedStringArray = []
+	for index: int in 600:
+		var _added: bool = opens.append("[" if index % 2 == 0 else "{\"k\":")
+		var _closed: bool = closes.append("]" if index % 2 == 0 else "}")
+	closes.reverse()
+	var text: String = "".join(opens) + "9007199254740993" + "".join(closes)
+	var options: Dictionary = {
+		"exact_integers": true,
+		"max_depth": 600,
+		"reject_duplicate_members": true,
+	}
+	var report: Dictionary = GFJsonDocumentReader.parse_text(
+		text,
+		GFJsonDocumentReader.Root.ARRAY,
+		options
+	)
+	assert_true(GFVariantData.get_option_bool(report, "ok"))
+	var leaf: Variant = report.get("data")
+	if GFVariantData.get_option_bool(report, "ok"):
+		for index: int in 600:
+			leaf = leaf[0] if index % 2 == 0 else leaf["k"]
+		assert_true(leaf is int)
+		if leaf is int:
+			var integer: int = leaf
+			assert_eq(integer, 9007199254740993)
+	options["max_depth"] = 599
+	var limited: Dictionary = GFJsonDocumentReader.parse_text(
+		text,
+		GFJsonDocumentReader.Root.ARRAY,
+		options
+	)
+	assert_eq(
+		GFVariantData.get_option_string(limited, "error_kind"),
+		"nesting_too_deep"
+	)

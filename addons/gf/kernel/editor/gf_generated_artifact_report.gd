@@ -616,13 +616,18 @@ static func save_text(
 	var previous_sha256: String = _sha256_text(existing_text) if exists else ""
 	var has_expected_previous_sha256: bool = options.has("expected_previous_sha256")
 	var expected_previous_sha256: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(options, "expected_previous_sha256")
+	var encoded: PackedByteArray = text.to_utf8_buffer()
+	var existing_bytes: PackedByteArray = existing_read.get(
+		"bytes",
+		PackedByteArray()
+	)
 	var status: StringName = _resolve_text_status(
 		exists,
-		existing_text,
-		text
+		existing_bytes,
+		encoded
 	)
 	var changed: bool = status != STATUS_UNCHANGED
-	var size_bytes: int = text.to_utf8_buffer().size()
+	var size_bytes: int = encoded.size()
 	var report_options: Dictionary = {
 		"changed": changed,
 		"dry_run": dry_run,
@@ -1097,6 +1102,35 @@ static func get_error_code(report: Dictionary) -> Error:
 	return error_value as Error
 
 
+# --- 框架内部方法 ---
+
+## 在宿主安装已生成的文件之前复用文本写入器的目录限制及可选的原文读取基线。
+## [br]
+## @api framework_internal
+## [br]
+## @param output_path: 要复核的最终文件路径。
+## [br]
+## @param options: 最终文件的目的地约束。
+## [br]
+## @schema options: 可含 allowed_roots 与 expected_previous_sha256。空摘要要求目标尚不存在。
+## [br]
+## @return: 当前目的地是否满足显式约束。
+static func destination_matches(output_path: String, options: Dictionary) -> bool:
+	var checked: Dictionary = _validate_output_path(output_path, options)
+	if not _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(checked, "ok"):
+		return false
+	if not options.has("expected_previous_sha256"):
+		return true
+	var expected: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(options, "expected_previous_sha256")
+	var baseline: Dictionary = _check_target_baseline(
+		output_path,
+		not expected.is_empty(),
+		expected,
+		_GF_VARIANT_ACCESS_SCRIPT.get_option_bool(checked, "enforce_physical_ownership")
+	)
+	return _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(baseline, "ok")
+
+
 # --- 私有/辅助方法 ---
 
 ## 将报告投影到固定字段集合，补齐空状态/owner 默认值并收束 metadata。
@@ -1225,12 +1259,12 @@ static func _make_report_codec_options() -> Dictionary:
 ## @api private
 static func _resolve_text_status(
 	exists: bool,
-	existing_text: String,
-	text: String
+	existing_bytes: PackedByteArray,
+	next_bytes: PackedByteArray
 ) -> StringName:
 	if not exists:
 		return STATUS_NEW
-	if existing_text == text:
+	if existing_bytes == next_bytes:
 		return STATUS_UNCHANGED
 	return STATUS_CHANGED
 
@@ -1249,7 +1283,7 @@ static func _read_text_if_exists(output_path: String) -> Dictionary:
 			"error": "Could not read the existing text artifact: %s (%s)."
 			% [output_path, error_string(open_error)],
 		}
-	var text: String = file.get_as_text()
+	var bytes: PackedByteArray = file.get_buffer(file.get_length())
 	var read_error: Error = file.get_error()
 	file.close()
 	if read_error != OK:
@@ -1262,7 +1296,8 @@ static func _read_text_if_exists(output_path: String) -> Dictionary:
 		}
 	return {
 		"ok": true,
-		"text": text,
+		"text": bytes.get_string_from_utf8(),
+		"bytes": bytes,
 		"error_code": OK,
 		"error": "",
 	}

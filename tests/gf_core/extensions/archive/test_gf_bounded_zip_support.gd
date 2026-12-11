@@ -3,7 +3,7 @@ extends GutTest
 
 # --- 常量 ---
 
-const GF_BOUNDED_ZIP_SUPPORT = preload("res://addons/gf/tools/config_pipeline/gf_bounded_zip_support.gd")
+const GF_BOUNDED_ZIP_SUPPORT = preload("res://addons/gf/extensions/archive/runtime/gf_bounded_zip_support.gd")
 const TEST_ROOT: String = "res://ai_analysis/tmp_config_pipeline_bounded_zip_support"
 
 
@@ -694,6 +694,58 @@ func test_session_rejects_cross_thread_access_without_invalidating_owner() -> vo
 		"跨线程拒绝不得破坏 owner 会话。"
 	)
 	assert_eq(close_error, OK)
+
+
+func test_public_read_distinguishes_valid_and_damaged_empty_deflate() -> void:
+	var path: String = TEST_ROOT.path_join("empty-deflate.zip")
+	for damaged: bool in [false, true]:
+		_write_zip(
+			path,
+			{ "empty.txt": "" }
+		)
+		var archive: PackedByteArray = _read_bytes(path)
+		assert_eq(
+			archive.decode_u16(8),
+			8,
+			"Fixture uses DEFLATE"
+		)
+		if damaged:
+			var offset: int = 30 + archive.decode_u16(26) + archive.decode_u16(28)
+			archive[offset] = 0xff
+			_write_bytes(path, archive)
+		var opened: Dictionary = GFZipSession.open(path)
+		assert_true(_option_bool(opened, "ok"))
+		if not opened.ok:
+			return
+		var session: GFZipSession = opened.session
+		var result: Dictionary = session.read_entry("empty.txt")
+		if damaged:
+			assert_engine_error("err != 0 && err != 1")
+		assert_eq(
+			GFVariantData.get_option_bool(
+				result,
+				"ok",
+				damaged
+			),
+			not damaged
+		)
+		assert_eq(
+			GFVariantData.get_option_int(
+				result,
+				"error_code",
+				-1
+			),
+			ERR_FILE_CORRUPT if damaged else OK
+		)
+		assert_true(result.get("bytes") is PackedByteArray)
+		assert_eq(
+			_option_bytes(result, "bytes"),
+			PackedByteArray()
+		)
+		assert_eq(
+			session.close(),
+			OK
+		)
 
 
 func test_controlled_read_rejects_crc_mismatch() -> void:
@@ -1403,3 +1455,123 @@ func _option_bytes(options: Dictionary, key: String) -> PackedByteArray:
 func _option_array(options: Dictionary, key: String) -> Array:
 	var value: Variant = options.get(key)
 	return value if value is Array else []
+
+
+func test_runtime_zip_session_reads_four_snapshot_entries_and_rejects_three_entry_budget() -> void:
+	var path: String = TEST_ROOT.path_join("runtime.zip")
+	_write_zip(
+		path,
+		{
+			"a": "A",
+			"b": "B",
+			"c": "C",
+			"d": "D",
+		}
+	)
+	var opened: Dictionary = GFZipSession.open(
+		path,
+		{ "max_entry_count": 4 }
+	)
+	assert_true(_option_bool(opened, "ok"))
+	if not opened.ok:
+		return
+	var session: GFZipSession = opened.session
+	_write_zip(
+		path,
+		{
+			"a": "other",
+			"b": "B",
+			"c": "C",
+			"d": "D",
+		}
+	)
+	assert_eq(
+		session.get_files().size(),
+		4
+	)
+	for entry_name: String in [
+		"a",
+		"b",
+		"c",
+		"d",
+	]:
+		var entry: Dictionary = session.read_entry(entry_name, 1)
+		assert_true(_option_bool(entry, "ok"))
+		var bytes: PackedByteArray = entry.bytes
+		assert_eq(
+			bytes.get_string_from_utf8(),
+			entry_name.to_upper()
+		)
+	assert_eq(
+		session.close(),
+		OK
+	)
+	assert_false(
+		_option_bool(
+			session.read_entry("a"),
+			"ok"
+		)
+	)
+	assert_false(
+		_option_bool(
+			GFZipSession.open(
+				path,
+				{ "max_entry_count": 3 }
+			),
+			"ok"
+		)
+	)
+
+
+func test_per_read_budget_rejections_leave_entry_available() -> void:
+	var path: String = TEST_ROOT.path_join("per-read.zip")
+	_write_zip(
+		path,
+		{
+			"first": "12345",
+			"second": "abcde",
+			"empty": "",
+		}
+	)
+	var opened: Dictionary = GFZipSession.open(
+		path,
+		{ "max_entry_uncompressed_bytes": 5, "max_total_uncompressed_bytes": 10 }
+	)
+	assert_true(_option_bool(opened, "ok"))
+	if not opened.ok:
+		return
+	var session: GFZipSession = opened.session
+	assert_true(
+		_option_bool(
+			session.read_entry("first", 5),
+			"ok"
+		)
+	)
+	for limit: int in [
+		0,
+		-2,
+		4,
+	]:
+		var refused: Dictionary = session.read_entry("second", limit)
+		assert_false(_option_bool(refused, "ok"))
+		assert_eq(
+			GFVariantData.get_option_int(refused, "error_code"),
+			ERR_INVALID_PARAMETER if limit < -1 else ERR_OUT_OF_MEMORY
+		)
+	assert_true(
+		_option_bool(
+			session.read_entry("second", -1),
+			"ok"
+		)
+	)
+	assert_eq(
+		GFVariantData.get_option_int(
+			session.read_entry("empty", 0),
+			"error_code"
+		),
+		ERR_OUT_OF_MEMORY
+	)
+	assert_eq(
+		session.close(),
+		OK
+	)

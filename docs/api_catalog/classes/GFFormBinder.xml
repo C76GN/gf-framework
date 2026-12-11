@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFFormBinder" path="addons/gf/standard/utilities/ui/gf_form_binder.gd" module="standard" extends="RefCounted" classDigest="03616ac2c299bd0b86020c008e2d03f7e5d4ad698b4fda829bc4cc967e3f9bc7">
+<class name="GFFormBinder" path="addons/gf/standard/utilities/ui/gf_form_binder.gd" module="standard" extends="RefCounted" classDigest="21d58b742eee16c36c7d3e2290e2b6682916878e0f57b946642da0af13f9582b">
 	<description>GFFormBinder: 轻量 Control 表单读写绑定器。
 将 StringName 字段映射到 Control 节点，提供批量 read/write 和变化信号。</description>
 	<tags>
@@ -24,13 +24,14 @@
 	<properties />
 	<methods>
 		<member kind="method" name="bind_field">
-			<signature>func bind_field( key: StringName, control: Control, default_value: Variant = null ) -&gt; void:</signature>
+			<signature>func bind_field( key: StringName, control: Control, default_value: Variant = null, silent_writer: Callable = Callable() ) -&gt; void:</signature>
 			<description>绑定字段到控件。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">key: 字段键。</tag>
 				<tag name="param">control: 控件节点。</tag>
 				<tag name="param">default_value: 控件失效或读取失败时的默认值。</tag>
+				<tag name="param">silent_writer: 可选静默写入函数，接收一个值并返回 bool。成功时不得发送或排队发送值变化通知；无法写入时须保持原值并返回 false。</tag>
 				<tag name="schema">default_value: Variant，控件失效或读取失败时返回的默认值。</tag>
 				<tag name="since">3.17.0</tag>
 			</tags>
@@ -79,6 +80,29 @@
 				<tag name="param">value: 字段值。</tag>
 				<tag name="return">成功写入时返回 true。</tag>
 				<tag name="schema">value: Variant，要写入绑定控件的字段值。</tag>
+			</tags>
+		</member>
+		<member kind="method" name="refresh_field">
+			<signature>func refresh_field(key: StringName, value: Variant) -&gt; bool:</signature>
+			<description>将模型值投影到单个字段。抑制本绑定的 field_changed，原生控件信号遵循对应控件语义。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">key: 绑定字段名。</tag>
+				<tag name="param">value: 要显示的模型值。</tag>
+				<tag name="return">已完成静默写入时返回 true。自定义控件缺少 silent_writer 或不支持该值时返回 false。</tag>
+				<tag name="schema">value: 与 set_field_value 相同的控件值。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="refresh_values">
+			<signature>func refresh_values(data: Dictionary) -&gt; int:</signature>
+			<description>静默投影一组已绑定字段，缺失键跳过，返回成功写入数。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">data: 字段到模型值的映射。</tag>
+				<tag name="return">成功刷新字段数。</tag>
+				<tag name="schema">data: Dictionary，键为字段名，值为对应控件的值。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="read_values">

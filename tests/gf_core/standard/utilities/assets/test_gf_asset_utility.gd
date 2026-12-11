@@ -2572,3 +2572,81 @@ class CallbackState:
 	var count: int = 0
 	var called: bool = false
 	var resource: Resource = null
+
+
+func test_png_preview_bilinear_pixels_alpha_and_budgets() -> void:
+	var path: String = "user://preview-" + Crypto.new().generate_random_bytes(8).hex_encode() + ".png"
+	var image: Image = Image.create_empty(
+		5,
+		3,
+		false,
+		Image.FORMAT_RGBA8
+	)
+	for y: int in 3:
+		for x: int in 5:
+			image.set_pixel(
+				x,
+				y,
+				Color8(
+					48 * x,
+					98 * y,
+					x + y,
+					(x * 53 + y * 7) % 256
+				)
+			)
+	assert_eq(
+		image.save_png(path),
+		OK
+	)
+	var small: Dictionary = GFPngPreview.load_preview(path, 8)
+	assert_eq(
+		GFVariantData.get_option_string_name(small, "status"),
+		&"ok"
+	)
+	var small_pixels: PackedByteArray = small.rgba8
+	assert_eq(
+		small_pixels,
+		image.get_data()
+	)
+	var scaled: Dictionary = GFPngPreview.load_preview(path, 3)
+	var scaled_pixels: PackedByteArray = scaled.rgba8
+	var original_size: Vector2i = scaled.source_size
+	image.resize(
+		3,
+		2,
+		Image.INTERPOLATE_BILINEAR
+	)
+	assert_eq(
+		scaled_pixels,
+		image.get_data()
+	)
+	assert_eq(
+		original_size,
+		Vector2i(5, 3)
+	)
+	var budget: Dictionary = GFPngPreview.load_preview(
+		path,
+		2,
+		{ "max_source_pixels": 14 }
+	)
+	assert_eq(
+		GFVariantData.get_option_string_name(budget, "status"),
+		&"budget"
+	)
+	if not (
+		ClassDB.class_exists(&"GfPngPreviewBackend") and ClassDB.class_has_method(
+			&"GfPngPreviewBackend",
+			&"decode_rgba8_rows_v1",
+			true
+		)
+	):
+		var unsupported: Dictionary = GFPngPreview.load_preview(
+			path,
+			3,
+			{ "allow_full_decode": false }
+		)
+		assert_eq(
+			GFVariantData.get_option_string_name(unsupported, "status"),
+			&"unsupported"
+		)
+	var _removed: Error = DirAccess.remove_absolute(path)

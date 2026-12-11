@@ -2,8 +2,11 @@
 use godot::prelude::*;
 
 mod packed_gather;
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+mod png_preview;
 mod row_match;
 mod row_query;
+mod scene_binding;
 mod segment_visibility;
 mod terrain_rgb;
 mod wfc_entropy;
@@ -23,12 +26,16 @@ struct GfNative;
 unsafe impl ExtensionLibrary for GfNative {
     fn on_stage_init(stage: InitStage) {
         if stage == InitStage::Scene {
+            #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+            png_preview::binding::register();
             segment_visibility::binding::register();
         }
     }
 
     fn on_stage_deinit(stage: InitStage) {
         if stage == InitStage::Scene {
+            #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+            png_preview::binding::unregister();
             segment_visibility::binding::unregister();
         }
     }

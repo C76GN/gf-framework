@@ -4246,3 +4246,174 @@ class RequireIntegerIdsTableRule extends GFConfigValidationRule:
 					"id_not_coerced",
 					"表级规则收到的 id 必须是 int。"
 				)
+
+
+func test_strict_row_width_distinguishes_missing_columns_and_explicit_empty_values() -> void:
+	var opts: Dictionary = { "require_header": true, "strict_row_width": true }
+	var short: Dictionary = GFConfigTableImporter.parse_csv_table("id,a,b\n1,yes,ok\n2,missing", opts)
+	assert_false(GFVariantData.get_option_bool(short, "success"))
+	assert_eq(
+		GFVariantData.get_option_int(short, "error_line"),
+		3
+	)
+	assert_eq(
+		GFVariantData.get_option_int(short, "error_column"),
+		3
+	)
+	var explicit_empty: Dictionary = GFConfigTableImporter.parse_csv_table("id,a,b\n1,yes,", opts)
+	assert_true(GFVariantData.get_option_bool(explicit_empty, "success"))
+	var lines: Dictionary = GFConfigTableImporter.parse_csv_table("id,a,b\n1,\"two\nlines\",ok\n2,missing", opts)
+	assert_eq(
+		GFVariantData.get_option_int(lines, "error_line"),
+		4
+	)
+	var rows: Array[PackedStringArray] = [
+		PackedStringArray(
+			[
+				"id",
+				"a",
+				"b",
+			]
+		),
+		PackedStringArray(["1", "yes"]),
+	]
+	var missing: Dictionary = GFConfigTableImporter.parse_rows_table(rows, opts)
+	assert_false(GFVariantData.get_option_bool(missing, "success"))
+
+
+func test_message_contract_uses_display_delimiters_and_reports_unknown_and_missing_parameters() -> void:
+	var rule: GFMessageParametersValidationRule = GFMessageParametersValidationRule.new()
+	rule.locales = ["en", "zh"]
+	rule.escape_policy = GFTextPlaceholders.EscapePolicy.BACKSLASH
+	rule.contracts = {
+		"move": {
+			"required": ["seat"],
+			"optional": ["name"],
+			"allow_missing_locales": ["zh"],
+		},
+	}
+	var good: Dictionary = rule.validate_record({ "id": "move", "en": "{{name}} {{seat}} {{seat}} \\{{literal}}" })
+	assert_true(
+		GFVariantData.get_option_bool(good, "ok"),
+		str(good)
+	)
+	var bad: Dictionary = rule.validate_record({ "id": "move", "en": "Move {{slot}}" })
+	assert_eq(
+		GFVariantData.get_option_int(bad, "error_count"),
+		2
+	)
+	rule.variable_prefix = "{"
+	rule.variable_suffix = "}"
+	var alternate: Dictionary = rule.validate_record({ "id": "move", "en": "Go {seat}" })
+	assert_true(GFVariantData.get_option_bool(alternate, "ok"))
+	assert_eq(
+		GFRichTextFormatter.replace_variables(
+			"\\{{literal}} {{seat}}",
+			{ "seat": 5 },
+			Callable(),
+			{ "escape_policy": rule.escape_policy }
+		),
+		"{{literal}} 5"
+	)
+
+
+func test_message_rule_rejects_non_text_and_uses_the_selected_display_policy() -> void:
+	var rule: GFMessageParametersValidationRule = GFMessageParametersValidationRule.new()
+	rule.locales = ["en"]
+	rule.contracts = {
+		"line": {
+			"required": ["folder"],
+		},
+	}
+	var schema: GFConfigTableSchema = GFConfigTableSchema.new()
+	schema.record_validation_rules = [rule]
+	var row: Dictionary = { "id": "line", "en": "C:\\{{folder}}\\save.json" }
+	assert_true(
+		GFVariantData.get_option_bool(
+			rule.validate_record(row),
+			"ok"
+		)
+	)
+	for invalid: Variant in [
+		7,
+		true,
+		[],
+		{},
+	]:
+		row.en = invalid
+		assert_eq(
+			GFVariantData.get_option_int(
+				rule.validate_record(row),
+				"error_count"
+			),
+			1
+		)
+		assert_false(
+			GFVariantData.get_option_bool(
+				schema.validate_table([row]),
+				"ok"
+			)
+		)
+	rule.escape_policy = GFTextPlaceholders.EscapePolicy.BACKSLASH
+	rule.variable_prefix = "<%"
+	rule.variable_suffix = "%>"
+	row.en = "\\<%folder%>\\"
+	var missing: Dictionary = rule.validate_record(row)
+	assert_eq(
+		GFVariantData.get_option_int(missing, "error_count"),
+		1
+	)
+	assert_eq(
+		str(missing.issues[0].kind),
+		"message_parameter_missing"
+	)
+	row.en = "\\\\<%folder%>\\"
+	assert_true(
+		GFVariantData.get_option_bool(
+			rule.validate_record(row),
+			"ok"
+		)
+	)
+
+
+func test_custom_rich_token_parameters_share_source_offsets_and_escape_rules() -> void:
+	var rule: GFMessageParametersValidationRule = GFMessageParametersValidationRule.new()
+	rule.locales = ["en"]
+	rule.contracts = {
+		"label": {
+			"required": ["id"],
+		},
+	}
+	rule.variable_prefix = "<%"
+	rule.variable_suffix = "%>"
+	rule.token_prefix = "<<"
+	rule.token_suffix = ">>"
+	rule.escape_policy = GFTextPlaceholders.EscapePolicy.BACKSLASH
+	var options: Dictionary = rule.describe()
+	options["variables"] = { "id": "coin" }
+	options["token_resolver"] = func(key: String) -> String:
+		return key.to_upper()
+	var original: String = "\\<<<%unused%>>> <<<%id%>>>"
+	assert_true(
+		GFVariantData.get_option_bool(
+			rule.validate_record({ "id": "label", "en": original }),
+			"ok"
+		)
+	)
+	assert_eq(
+		GFRichTextFormatter.to_bbcode(original, options),
+		"<<<%unused%>>> COIN"
+	)
+	var invalid: Dictionary = rule.validate_record({ "id": "label", "en": "奖<<<%other%>>>" })
+	assert_eq(
+		GFVariantData.get_option_int(invalid, "error_count"),
+		2
+	)
+	assert_eq(
+		GFVariantData.get_option_int(
+			GFVariantData.as_dictionary(invalid.issues[0]),
+			"offset",
+			-1
+		),
+		3
+	)

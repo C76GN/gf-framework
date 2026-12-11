@@ -55,12 +55,41 @@ var bbcode := GFRichTextFormatter.to_bbcode("Hello {{name}} :confirm:", {
 	"variables": {
 		"name": player_name,
 	},
-	"token_resolver": func(token: String) -> String:
-		return "[img]res://ui/icons/%s.png[/img]" % token,
+	"token_resolver": func(token: String) -> Variant:
+		return GFRichTextValue.image("res://ui/icons/confirm.png") if token == "confirm" else null,
 })
 %RichTextLabel.text = bbcode
 ```
 
 `MARKUP_PLAIN` 会转义所有 BBCode 控制字符；`MARKUP_MARKDOWN` 只转换粗体、斜体、删除线、行内 code、链接和图片这组常见子集，其余文本仍会转义；`MARKUP_BBCODE` 则保留项目已经构造好的 BBCode。
 
-`replace_variables()` 默认转义变量值，适合用户文本、本地化参数和外部数据；`replace_tokens()` 默认允许 resolver 返回 `[img]...[/img]` 这类项目生成的 BBCode，但只会处理由字母、数字、下划线、短横线和点组成的安全 token。复杂排版、逐字播放、语言分词、图标资源存在性检查和 UI 交互仍应留在项目层。
+变量、缺失值和解析器返回的普通字符串都作为文字显示，包括其中的反斜杠、Markdown 和 BBCode。需要插入标记时传入 `GFRichTextValue.token("confirm")`，需要插图时返回 `GFRichTextValue.image(path)`。需要插入可信的 Godot BBCode 时，使用 `GFRichTextValue.bbcode(source)`。项目负责从已知标记名选择资源。图像路径含方括号时会显示为文字。
+
+例如，在 `token_prefix="["`、`token_suffix="]"` 时，`{{plain}} {{reward}} [{{key}}]` 可以同时显示字面字符串 `[confirm]`、显式标记 `GFRichTextValue.token("confirm")` 和由 `key="confirm"` 选中的图像。标记的边界在填值前已确定。动态名称作为一个完整参数传给回调。回调返回 `null` 时，动态标记按文字显示。
+
+`replace_variables()` 只扫描原模板里的变量。若变量是显式 token，仍使用项目的 token 解析器。缺少解析器或解析结果为 `null` 时均用原来的双侧分隔符回显，例如 `:missing:` 或 `[missing]`。
+
+变量和 token 在原模板上解析。普通文本和 Markdown 支持包含方括号的自定义分隔符，Markdown 的加粗或链接可以跨越替换值。模板默认原样保留反斜杠，Windows 路径中的变量仍然展开。项目选择 `GFTextPlaceholders.EscapePolicy.BACKSLASH` 时，在传给 `to_bbcode()`、`replace_variables()` 或 `replace_tokens()` 的选项中设置 `escape_policy`。一个反斜杠可转义完整占位符，两个反斜杠显示为一个。请为本地化校验配置同一策略和分隔符。[具名参数校验](../../../../io/config-remote-outbox/config-provider/validation-importer/json-csv-import.md)
+
+
+### 按稀有度显示装备名
+
+颜色从项目控制的稀有度表取得。装备名即使来自玩家输入也可显示方括号，先用 `escape_bbcode()` 转义，再放进标签的正文位置。
+
+```gdscript
+func show_item(label: RichTextLabel, rarity_color: Color, display_name: String) -> void:
+	var item := GFRichTextValue.bbcode("[color=#%s][b]%s[/b][/color]" % [
+		rarity_color.to_html(false),
+		GFRichTextFormatter.escape_bbcode(display_name),
+	])
+	label.bbcode_enabled = true
+	label.text = GFRichTextFormatter.to_bbcode("获得了：{{item}}，售价 100", {
+		"variables": { "item": item },
+	})
+```
+
+如果模板使用 `:item:`，也可以让 `token_resolver` 为 `item` 返回同一个值。直接返回字符串 `"[color=red]Sword[/color]"` 会连标签一起显示。显式片段只交给 Godot，内部的 `{{name}}`、`:item:` 和反斜杠保持原样。普通输入只能放进已转义的正文。资源路径、链接和自定义效果的参数仍由项目控制。
+
+请用完整的标签对。未闭合、错配或试图关闭外层样式的片段会整段按文字显示。`get_kind() == GFRichTextValue.Kind.LITERAL` 可在配置检查中识别这种回退。GF 检查边界，标签效果由 Godot 和当前控件上已安装的 `RichTextEffect` 决定。自定义效果使用 `[effect option=value]…[/effect]` 形式。请把片段放在正文位置，Markdown 链接或图像的目标位置收到了富文本值时会显示为文字。
+
+从旧模板迁移时，把 `[color={{rarity_color}}]{{name}}[/color]` 整体改为示例中的 `{{item}}`。静态样式 `[color=red]{{name}}[/color]` 可以继续使用。删除 `escape_variable_values` 和 `escape_token_values` 选项，只为需要原生样式的值显式声明 `bbcode()`。

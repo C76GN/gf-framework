@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFSpatialCanvasRectCursor" path="addons/gf/standard/utilities/spatial_canvas/gf_spatial_canvas_rect_cursor.gd" module="standard" extends="RefCounted" classDigest="44529ced0c25519b63faa367f783c283469e14028c6156d33b5eb8d65347d8ca">
+	<description>在固定画布索引修订上分步枚举可见条目。每个游标独立消费，未完成的空页仍可继续。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">runtime_handle</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants />
+	<properties />
+	<methods>
+		<member kind="method" name="read_page">
+			<signature>func read_page(max_checked: int = 256, max_results: int = 128) -&gt; Dictionary:</signature>
+			<description>推进一次枚举，画布变更或被释放时返回 stale。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">max_checked: 本页最多检查的记录数，1 至 65536。</tag>
+				<tag name="param">max_results: 本页最多返回的 ID 数，1 至 16384。</tag>
+				<tag name="return">本次独立的枚举页。</tag>
+				<tag name="schema">return: Dictionary，status 为 more、done、stale 或 invalid_budget，examined 为本页检查量，ids 为 PackedStringArray。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

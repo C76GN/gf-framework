@@ -31,6 +31,7 @@
 | 方法 | [`get_write_validation_report`](#member-gfstorageasyncresult-methods-get_write_validation_report) | `func get_write_validation_report() -> Dictionary:` |
 | 方法 | [`duplicate_result`](#member-gfstorageasyncresult-methods-duplicate_result) | `func duplicate_result() -> GFStorageAsyncResult:` |
 | 方法 | [`to_dict`](#member-gfstorageasyncresult-methods-to_dict) | `func to_dict() -> Dictionary:` |
+| 方法 | [`get_io_diagnostic`](#member-gfstorageasyncresult-methods-get_io_diagnostic) | `func get_io_diagnostic() -> Dictionary:` |
 
 ## 枚举
 
@@ -301,3 +302,22 @@ func to_dict() -> Dictionary:
 结构：
 
 - `return`: Exact Dictionary with request_id: int, operation: StringName, file_name: String, settlement_kind: int enum, ok: bool, error_code: int, read_result: Dictionary, write_failure_kind: int enum, write_validation_report: Dictionary, delete_result: Dictionary, and reset_result: Dictionary fields.
+
+<a id="member-gfstorageasyncresult-methods-get_io_diagnostic"></a>
+
+### `get_io_diagnostic`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func get_io_diagnostic() -> Dictionary:
+```
+
+取得此请求失败处的物理 I/O 诊断。
+
+返回：诊断字典的副本。
+
+结构：
+
+- `return`: operation、member、error_code、root_utf16_units 和 path_utf16_units，未取得与本次返回码匹配的位置诊断时为空；仍须检查操作返回码。

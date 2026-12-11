@@ -6,8 +6,18 @@ extends GutTest
 
 # --- 常量 ---
 
+## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
+## [br]
+## @api private
+const _TEST_GF_CONFIG_PIPELINE_UNIT: Array[StringName] = [
+	&"AccessA",
+	&"AccessB",
+	&"PartialAccess",
+	&"UntrackedAccess",
+]
+
 const GF_TRANSIENT_GDSCRIPT_TEST_SUPPORT = preload("res://tests/gf_core/support/gf_transient_gdscript_test_support.gd")
-const GF_BOUNDED_ZIP_SUPPORT_SCRIPT = preload("res://addons/gf/tools/config_pipeline/gf_bounded_zip_support.gd")
+const GF_BOUNDED_ZIP_SUPPORT_SCRIPT = preload("res://addons/gf/extensions/archive/runtime/gf_bounded_zip_support.gd")
 const GF_CONFIG_PIPELINE_COMMAND_SCRIPT = preload("res://addons/gf/tools/config_pipeline/gf_config_pipeline_command.gd")
 const GF_CONFIG_OUTPUT_PATH_POLICY_SCRIPT = preload("res://addons/gf/tools/config_pipeline/gf_config_pipeline_output_path_policy.gd")
 
@@ -2071,7 +2081,7 @@ func test_pipeline_profile_build_options_do_not_include_runner_options() -> void
 
 	var build_options: Dictionary = profile.make_build_options(
 		{
-			"changed_only": true,
+			"write_manifest": true,
 			"manifest_path": "user://ignored.manifest.json",
 			"manifest_options": { "indent": "" },
 			"output_path": "user://ignored.tres",
@@ -2092,7 +2102,7 @@ func test_pipeline_profile_build_options_do_not_include_runner_options() -> void
 		"构建白名单选项仍应允许覆盖 metadata。"
 	)
 	assert_false(
-		build_options.has("changed_only"),
+		build_options.has("write_manifest"),
 		"runner 选项不应进入 build options。"
 	)
 	assert_false(
@@ -2646,7 +2656,7 @@ func test_pipeline_runner_exports_profile_from_resource_path() -> void:
 	)
 
 
-func test_pipeline_runner_writes_manifest_for_changed_only_export() -> void:
+func test_pipeline_runner_writes_manifest_for_export() -> void:
 	var csv_path: String = _write_text(
 		"user://gf_config_pipeline_manifest_items_%d.csv" % Time.get_ticks_usec(),
 		"id,name,power\n1,Potion,2.5\n"
@@ -2665,7 +2675,7 @@ func test_pipeline_runner_writes_manifest_for_changed_only_export() -> void:
 		&"export_profile_path",
 		[
 			profile_path,
-			{ "changed_only": true, "manifest_path": manifest_path, },
+			{ "write_manifest": true, "manifest_path": manifest_path, },
 		]
 	)
 	var manifest_result: Dictionary = GFVariantData.get_option_dictionary(run_result, "manifest_result")
@@ -2673,11 +2683,7 @@ func test_pipeline_runner_writes_manifest_for_changed_only_export() -> void:
 
 	assert_true(
 		GFVariantData.get_option_bool(run_result, "success"),
-		"changed-only 首次导出应成功写入产物。"
-	)
-	assert_false(
-		GFVariantData.get_option_bool(run_result, "skipped"),
-		"首次导出没有 fresh manifest，不应跳过。"
+		"首次导出应成功写入产物。"
 	)
 	assert_true(
 		FileAccess.file_exists(output_path),
@@ -2735,7 +2741,7 @@ func test_pipeline_runner_rejects_manifest_path_inside_gf_source_by_default() ->
 		&"export_profile_path",
 		[
 			profile_path,
-			{ "changed_only": true, "manifest_path": manifest_path, },
+			{ "write_manifest": true, "manifest_path": manifest_path, },
 		]
 	)
 	var manifest_result: Dictionary = GFVariantData.get_option_dictionary(run_result, "manifest_result")
@@ -2781,7 +2787,7 @@ func test_pipeline_runner_rejects_overwriting_unowned_manifest_before_commit() -
 		&"export_profile_path",
 		[
 			profile_path,
-			{ "changed_only": true, "manifest_path": manifest_path, },
+			{ "write_manifest": true, "manifest_path": manifest_path, },
 		]
 	)
 	var manifest_result: Dictionary = GFVariantData.get_option_dictionary(run_result, "manifest_result")
@@ -2893,28 +2899,15 @@ func test_pipeline_runner_fails_freshness_before_hashing_over_budget_source() ->
 		[
 			profile_path,
 			{
-				"changed_only": true,
+				"write_manifest": true,
 				"manifest_path": manifest_path,
 				"max_freshness_file_bytes": 8,
 			},
 		]
 	)
-	var freshness_report: Dictionary = GFVariantData.get_option_dictionary(run_result, "freshness_report")
-	var scan_report: Dictionary = GFVariantData.get_option_dictionary(freshness_report, "scan_report")
-
 	assert_false(
 		GFVariantData.get_option_bool(run_result, "success"),
 		"freshness 单文件预算超限必须直接失败。"
-	)
-	assert_eq(
-		GFVariantData.get_option_string(scan_report, "error_code"),
-		"freshness_file_budget_exceeded",
-		"失败应暴露稳定预算错误码。"
-	)
-	assert_eq(
-		GFVariantData.get_option_int(scan_report, "hashed_bytes"),
-		0,
-		"单文件预算应在进入哈希循环前拒绝。"
 	)
 	assert_false(
 		FileAccess.file_exists(output_path),
@@ -2945,7 +2938,7 @@ func test_pipeline_runner_preserves_validation_warnings_on_fresh_export() -> voi
 		OK
 	)
 	var options: Dictionary = {
-		"changed_only": true,
+		"write_manifest": true,
 		"manifest_path": _track_path("user://gf_warning_manifest_%d.json" % stamp),
 		"validate_database": false,
 	}
@@ -2999,67 +2992,9 @@ func test_pipeline_runner_preserves_validation_warnings_on_fresh_export() -> voi
 		GFVariantData.get_option_bool(tampered_result, "success"),
 		"诊断计数属于摘要，篡改计数不得制造无诊断的 fresh 跳过。"
 	)
-	assert_false(GFVariantData.get_option_bool(tampered_result, "skipped"))
 
 
-func test_pipeline_runner_skips_changed_only_when_manifest_is_fresh() -> void:
-	var csv_path: String = _write_text(
-		"user://gf_config_pipeline_manifest_fresh_items_%d.csv" % Time.get_ticks_usec(),
-		"id,name,power\n1,Potion,2.5\n"
-	)
-	var profile_path: String = _track_path("user://gf_config_pipeline_manifest_fresh_profile_%d.tres" % Time.get_ticks_usec())
-	var suffix: int = Time.get_ticks_usec()
-	var output_path: String = _track_path("user://gf_config_pipeline_manifest_fresh_database_%d.json" % suffix)
-	var manifest_path: String = _track_path("user://gf_config_pipeline_manifest_fresh_database_%d.manifest.json" % suffix)
-	var raw_output_path: String = "  user:\\\\gf_config_pipeline_manifest_fresh_database_%d.json  " % suffix
-	var raw_manifest_path: String = "user:\\\\gf_config_pipeline_manifest_fresh_database_%d.manifest.json" % suffix
-	_save_runner_profile(
-		&"manifest_fresh",
-		csv_path,
-		profile_path,
-		raw_output_path
-	)
-	var options: Dictionary = { "changed_only": true, "manifest_path": raw_manifest_path, }
-	var first_result: Dictionary = _call_runner(
-		&"export_profile_path",
-		[profile_path, options]
-	)
-
-	var second_result: Dictionary = _call_runner(
-		&"export_profile_path",
-		[profile_path, options]
-	)
-	var freshness_report: Dictionary = GFVariantData.get_option_dictionary(second_result, "freshness_report")
-
-	assert_true(
-		GFVariantData.get_option_bool(first_result, "success"),
-		"首次导出应成功建立 manifest。"
-	)
-	assert_true(
-		GFVariantData.get_option_bool(second_result, "success"),
-		"fresh manifest 命中时应返回成功。"
-	)
-	assert_true(
-		GFVariantData.get_option_bool(second_result, "skipped"),
-		"fresh manifest 命中时应跳过导出。"
-	)
-	assert_true(
-		GFVariantData.get_option_bool(freshness_report, "fresh"),
-		"freshness_report 应明确 fresh。"
-	)
-	assert_eq(
-		GFVariantData.get_option_string(second_result, "output_path"),
-		output_path,
-		"跳过结果应使用 canonical database identity。"
-	)
-	assert_eq(
-		GFVariantData.get_option_string(second_result, "manifest_path"),
-		manifest_path,
-		"跳过结果应保留 manifest 路径。"
-	)
-
-
-func test_pipeline_runner_validates_output_uri_before_changed_only_skip() -> void:
+func test_pipeline_runner_validates_output_uri_before_skip() -> void:
 	var suffix: int = Time.get_ticks_usec()
 	var csv_path: String = _write_text(
 		"user://gf_config_pipeline_relative_skip_items_%d.csv" % suffix,
@@ -3091,7 +3026,7 @@ func test_pipeline_runner_validates_output_uri_before_changed_only_skip() -> voi
 	if not (loaded_resource is GFConfigPipelineProfile):
 		return
 	var profile: GFConfigPipelineProfile = loaded_resource
-	var options: Dictionary = { "changed_only": true, "manifest_path": manifest_path, }
+	var options: Dictionary = { "write_manifest": true, "manifest_path": manifest_path, }
 	var manifest_helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
 	var legacy_manifest: Dictionary = manifest_helper.make_manifest(
 		profile_path,
@@ -3113,10 +3048,6 @@ func test_pipeline_runner_validates_output_uri_before_changed_only_skip() -> voi
 		GFVariantData.get_option_bool(run_result, "success"),
 		"Runner 必须在 freshness skip 前拒绝非法输出 URI。"
 	)
-	assert_false(
-		GFVariantData.get_option_bool(run_result, "skipped"),
-		"非法输出 URI 不得伪装成 changed-only 命中。"
-	)
 	assert_eq(
 		GFVariantData.get_option_int(run_result, "error_code"),
 		ERR_INVALID_PARAMETER,
@@ -3126,13 +3057,9 @@ func test_pipeline_runner_validates_output_uri_before_changed_only_skip() -> voi
 		GFVariantData.get_option_string(run_result, "error").contains("res:// 或 user://"),
 		"Runner 应返回 URI 迁移提示。"
 	)
-	assert_true(
-		GFVariantData.get_option_dictionary(run_result, "freshness_report").is_empty(),
-		"非法路径应在 freshness 扫描前失败。"
-	)
 
 
-func test_pipeline_runner_rebuilds_changed_only_when_source_changes() -> void:
+func test_pipeline_runner_rebuilds_when_source_changes() -> void:
 	var csv_path: String = _write_text(
 		"user://gf_config_pipeline_manifest_changed_items_%d.csv" % Time.get_ticks_usec(),
 		"id,name,power\n1,Potion,2.5\n"
@@ -3146,7 +3073,7 @@ func test_pipeline_runner_rebuilds_changed_only_when_source_changes() -> void:
 		profile_path,
 		output_path
 	)
-	var options: Dictionary = { "changed_only": true, "manifest_path": manifest_path, }
+	var options: Dictionary = { "write_manifest": true, "manifest_path": manifest_path, }
 	var first_result: Dictionary = _call_runner(
 		&"export_profile_path",
 		[profile_path, options]
@@ -3157,8 +3084,6 @@ func test_pipeline_runner_rebuilds_changed_only_when_source_changes() -> void:
 		&"export_profile_path",
 		[profile_path, options]
 	)
-	var freshness_report: Dictionary = GFVariantData.get_option_dictionary(second_result, "freshness_report")
-	var reasons: Array = GFVariantData.get_option_array(freshness_report, "reasons")
 
 	assert_eq(
 		changed_csv_path,
@@ -3173,21 +3098,9 @@ func test_pipeline_runner_rebuilds_changed_only_when_source_changes() -> void:
 		GFVariantData.get_option_bool(second_result, "success"),
 		"来源变化后应重新导出成功。"
 	)
-	assert_false(
-		GFVariantData.get_option_bool(second_result, "skipped"),
-		"来源变化后不应跳过导出。"
-	)
-	assert_false(
-		GFVariantData.get_option_bool(freshness_report, "fresh"),
-		"来源变化后 freshness_report 应为 false。"
-	)
-	assert_true(
-		reasons.has("changed_input_digest"),
-		"来源变化应由 input_digest 变化触发。"
-	)
 
 
-func test_pipeline_runner_rebuilds_changed_only_when_explicit_schema_changes() -> void:
+func test_pipeline_runner_rebuilds_when_explicit_schema_changes() -> void:
 	var csv_path: String = _write_text(
 		"user://gf_config_pipeline_manifest_schema_items_%d.csv" % Time.get_ticks_usec(),
 		"id,name,power\n1,Potion,2.5\n"
@@ -3201,7 +3114,7 @@ func test_pipeline_runner_rebuilds_changed_only_when_explicit_schema_changes() -
 		profile_path,
 		output_path
 	)
-	var options: Dictionary = { "changed_only": true, "manifest_path": manifest_path, }
+	var options: Dictionary = { "write_manifest": true, "manifest_path": manifest_path, }
 	var first_result: Dictionary = _call_runner(
 		&"export_profile_path",
 		[profile_path, options]
@@ -3243,8 +3156,6 @@ func test_pipeline_runner_rebuilds_changed_only_when_explicit_schema_changes() -
 		&"export_profile_path",
 		[profile_path, options]
 	)
-	var freshness_report: Dictionary = GFVariantData.get_option_dictionary(second_result, "freshness_report")
-	var reasons: Array = GFVariantData.get_option_array(freshness_report, "reasons")
 	var database_json: Dictionary = _load_json_dictionary(output_path)
 	var tables: Array = GFVariantData.get_option_array(database_json, "tables")
 	var first_table: Dictionary = GFVariantData.as_dictionary(tables[0]) if not tables.is_empty() else {}
@@ -3260,25 +3171,13 @@ func test_pipeline_runner_rebuilds_changed_only_when_explicit_schema_changes() -
 		GFVariantData.get_option_bool(second_result, "success"),
 		"显式 schema 变化后应重新导出成功。"
 	)
-	assert_false(
-		GFVariantData.get_option_bool(second_result, "skipped"),
-		"显式 schema 变化后不得跳过导出。"
-	)
-	assert_false(
-		GFVariantData.get_option_bool(freshness_report, "fresh"),
-		"显式 schema 变化后 freshness_report 应为 false。"
-	)
-	assert_true(
-		reasons.has("changed_profile_digest"),
-		"显式 schema 变化应由 profile_digest 变化触发。"
-	)
 	assert_true(
 		power_value is String,
 		"重新导出的记录应使用变化后的 schema 字段类型。"
 	)
 
 
-func test_pipeline_runner_rebuilds_changed_only_when_validator_implementation_changes() -> void:
+func test_pipeline_runner_rebuilds_when_validator_implementation_changes() -> void:
 	var suffix: int = Time.get_ticks_usec()
 	var csv_path: String = _write_text(
 		"user://gf_config_pipeline_manifest_validator_items_%d.csv" % suffix,
@@ -3328,7 +3227,7 @@ func test_pipeline_runner_rebuilds_changed_only_when_validator_implementation_ch
 		OK,
 		"带自定义校验器的测试 Profile 应能保存。"
 	)
-	var options: Dictionary = { "changed_only": true, "manifest_path": manifest_path, }
+	var options: Dictionary = { "write_manifest": true, "manifest_path": manifest_path, }
 	var first_result: Dictionary = _call_runner(
 		&"export_profile_path",
 		[profile_path, options]
@@ -3345,8 +3244,6 @@ func test_pipeline_runner_rebuilds_changed_only_when_validator_implementation_ch
 		&"export_profile_path",
 		[profile_path, options]
 	)
-	var freshness_report: Dictionary = GFVariantData.get_option_dictionary(second_result, "freshness_report")
-	var reasons: Array = GFVariantData.get_option_array(freshness_report, "reasons")
 
 	assert_eq(
 		changed_validator_path,
@@ -3360,148 +3257,6 @@ func test_pipeline_runner_rebuilds_changed_only_when_validator_implementation_ch
 	assert_true(
 		GFVariantData.get_option_bool(second_result, "success"),
 		"校验器实现变化后应重新导出成功。"
-	)
-	assert_false(
-		GFVariantData.get_option_bool(second_result, "skipped"),
-		"校验器实现变化后不得跳过导出。"
-	)
-	assert_true(
-		reasons.has("changed_profile_digest"),
-		"校验器实现变化应由 profile_digest 变化触发。"
-	)
-
-
-func test_pipeline_runner_rebuilds_changed_only_when_compiler_contract_changes() -> void:
-	var suffix: int = Time.get_ticks_usec()
-	var csv_path: String = _write_text(
-		"user://gf_config_pipeline_manifest_compiler_items_%d.csv" % suffix,
-		"id,name,power\n1,Potion,2.5\n"
-	)
-	var profile_path: String = _track_path("user://gf_config_pipeline_manifest_compiler_profile_%d.tres" % suffix)
-	var output_path: String = _track_path("user://gf_config_pipeline_manifest_compiler_database_%d.json" % suffix)
-	var manifest_path: String = _track_path("user://gf_config_pipeline_manifest_compiler_database_%d.manifest.json" % suffix)
-	_save_runner_profile(
-		&"manifest_compiler",
-		csv_path,
-		profile_path,
-		output_path
-	)
-	var options: Dictionary = { "changed_only": true, "manifest_path": manifest_path, }
-	var first_result: Dictionary = _call_runner(
-		&"export_profile_path",
-		[profile_path, options]
-	)
-	var prior_manifest: Dictionary = _load_json_dictionary(manifest_path)
-	var prior_fingerprint: Dictionary = GFVariantData.get_option_dictionary(prior_manifest, "compiler_fingerprint")
-	prior_fingerprint["contract_version"] = GFVariantData.get_option_int(prior_fingerprint, "contract_version") + 1
-	prior_manifest["compiler_fingerprint"] = prior_fingerprint
-	_resign_artifact_manifest_for_test(prior_manifest)
-	var rewritten_manifest_path: String = _write_text(
-		manifest_path,
-		JSON.stringify(
-			prior_manifest,
-			"\t",
-			true
-		)
-	)
-
-	var second_result: Dictionary = _call_runner(
-		&"export_profile_path",
-		[profile_path, options]
-	)
-	var freshness_report: Dictionary = GFVariantData.get_option_dictionary(second_result, "freshness_report")
-	var load_result: Dictionary = GFVariantData.get_option_dictionary(freshness_report, "load_result")
-	var reasons: Array = GFVariantData.get_option_array(freshness_report, "reasons")
-
-	assert_eq(
-		rewritten_manifest_path,
-		manifest_path,
-		"测试应覆盖同一个 manifest。"
-	)
-	assert_true(
-		GFVariantData.get_option_bool(first_result, "success"),
-		"测试前置导出应成功。"
-	)
-	assert_true(
-		GFVariantData.get_option_bool(second_result, "success"),
-		"编译契约变化后应重新导出成功：%s" % GFVariantData.get_option_string(second_result, "error")
-	)
-	assert_false(
-		GFVariantData.get_option_bool(second_result, "skipped"),
-		"编译契约变化后不得跳过导出。"
-	)
-	assert_true(
-		reasons.has("changed_compiler_digest"),
-		"编译契约变化应由 compiler_digest 变化触发：%s" % GFVariantData.get_option_string(load_result, "error")
-	)
-
-
-func test_pipeline_runner_rebuilds_legacy_manifest_without_compiler_fingerprint() -> void:
-	var suffix: int = Time.get_ticks_usec()
-	var csv_path: String = _write_text(
-		"user://gf_config_pipeline_manifest_legacy_items_%d.csv" % suffix,
-		"id,name,power\n1,Potion,2.5\n"
-	)
-	var profile_path: String = _track_path("user://gf_config_pipeline_manifest_legacy_profile_%d.tres" % suffix)
-	var output_path: String = _track_path("user://gf_config_pipeline_manifest_legacy_database_%d.json" % suffix)
-	var manifest_path: String = _track_path("user://gf_config_pipeline_manifest_legacy_database_%d.manifest.json" % suffix)
-	_save_runner_profile(
-		&"manifest_legacy",
-		csv_path,
-		profile_path,
-		output_path
-	)
-	var options: Dictionary = { "changed_only": true, "manifest_path": manifest_path, }
-	var first_result: Dictionary = _call_runner(
-		&"export_profile_path",
-		[profile_path, options]
-	)
-	var legacy_manifest: Dictionary = _load_json_dictionary(manifest_path)
-	var _compiler_fingerprint_removed: bool = legacy_manifest.erase("compiler_fingerprint")
-	var _compiler_digest_removed: bool = legacy_manifest.erase("compiler_digest")
-	var _profile_entries_removed: bool = legacy_manifest.erase("profile_entries")
-	_resign_artifact_manifest_for_test(legacy_manifest, false)
-	var rewritten_manifest_path: String = _write_text(
-		manifest_path,
-		JSON.stringify(
-			legacy_manifest,
-			"\t",
-			true
-		)
-	)
-
-	var second_result: Dictionary = _call_runner(
-		&"export_profile_path",
-		[profile_path, options]
-	)
-	var freshness_report: Dictionary = GFVariantData.get_option_dictionary(second_result, "freshness_report")
-	var load_result: Dictionary = GFVariantData.get_option_dictionary(freshness_report, "load_result")
-	var reasons: Array = GFVariantData.get_option_array(freshness_report, "reasons")
-
-	assert_eq(
-		rewritten_manifest_path,
-		manifest_path,
-		"测试应覆盖同一个 manifest。"
-	)
-	assert_true(
-		GFVariantData.get_option_bool(first_result, "success"),
-		"测试前置导出应成功。"
-	)
-	assert_true(
-		GFVariantData.get_option_bool(load_result, "success"),
-		"旧版合法 manifest 应通过所有权和摘要校验。"
-	)
-	assert_true(
-		GFVariantData.get_option_bool(second_result, "success"),
-		"旧版 manifest 应安全重建并升级。"
-	)
-	assert_false(
-		GFVariantData.get_option_bool(second_result, "skipped"),
-		"缺少编译指纹的旧版 manifest 不得命中 fresh。"
-	)
-	assert_true(
-		reasons.has("changed_compiler_digest"),
-		"旧版 manifest 应因缺少 compiler_digest 触发重建。"
 	)
 
 
@@ -4155,7 +3910,7 @@ func test_pipeline_runner_rejects_tampered_manifest_digest() -> void:
 		profile_path,
 		output_path
 	)
-	var options: Dictionary = { "changed_only": true, "manifest_path": manifest_path, }
+	var options: Dictionary = { "write_manifest": true, "manifest_path": manifest_path, }
 	var first_result: Dictionary = _call_runner(
 		&"export_profile_path",
 		[profile_path, options]
@@ -4171,12 +3926,7 @@ func test_pipeline_runner_rejects_tampered_manifest_digest() -> void:
 		)
 	)
 
-	var second_result: Dictionary = _call_runner(
-		&"export_profile_path",
-		[profile_path, options]
-	)
-	var freshness_report: Dictionary = GFVariantData.get_option_dictionary(second_result, "freshness_report")
-	var load_result: Dictionary = GFVariantData.get_option_dictionary(freshness_report, "load_result")
+	var load_result: Dictionary = GFConfigPipelineArtifactManifest.new().load_manifest(manifest_path)
 
 	assert_true(
 		GFVariantData.get_option_bool(first_result, "success"),
@@ -4186,10 +3936,6 @@ func test_pipeline_runner_rejects_tampered_manifest_digest() -> void:
 		tampered_path,
 		manifest_path,
 		"测试应篡改同一个 manifest。"
-	)
-	assert_false(
-		GFVariantData.get_option_bool(second_result, "skipped"),
-		"digest 被篡改的 manifest 不得命中 fresh 跳过。"
 	)
 	assert_false(
 		GFVariantData.get_option_bool(load_result, "success"),
@@ -4368,6 +4114,18 @@ func test_pipeline_export_profile_propagates_transaction_recovery_contract() -> 
 		FileAccess.file_exists(output_path),
 		"cleanup 故障发生在产物提交之后，不得伪装成已经回滚。"
 	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			GFConfigPipeline.recover_export(recovery_transaction),
+			"ok"
+		)
+	)
+	assert_false(
+		GFVariantData.get_option_bool(
+			GFConfigPipeline.recover_export(recovery_transaction),
+			"ok"
+		)
+	)
 
 
 func test_pipeline_export_profile_propagates_begin_recovery_contract() -> void:
@@ -4411,6 +4169,13 @@ func test_pipeline_export_profile_propagates_begin_recovery_contract() -> void:
 		GFVariantData.get_option_dictionary(export_result, "recovery_transaction"),
 		GFVariantData.get_option_dictionary(transaction_result, "recovery_transaction"),
 		"begin failure 的 opaque recovery handle 不得在 Pipeline 丢失。"
+	)
+	var handle: Dictionary = GFVariantData.get_option_dictionary(export_result, "recovery_transaction")
+	assert_true(
+		GFVariantData.get_option_bool(
+			GFConfigPipeline.recover_export(handle),
+			"ok"
+		)
 	)
 
 
@@ -5094,6 +4859,7 @@ func test_pipeline_profile_admits_export_options_only_when_exporting() -> void:
 			}
 			target.output_path = output_path
 			target.access_output_path = _track_path(output_path.get_basename() + ".gd")
+			target.access_class_name = "BudgetClientAccess"
 			var cycle: Dictionary = {}
 			cycle["self"] = cycle
 			var options: Dictionary = {}
@@ -5875,9 +5641,9 @@ func _resign_artifact_manifest_for_test(manifest: Dictionary, include_compiler: 
 		var compiler_fingerprint: Dictionary = GFVariantData.get_option_dictionary(manifest, "compiler_fingerprint")
 		var normalized_fingerprint: Dictionary = GFVariantData.as_dictionary(helper.call(&"_normalize_compiler_fingerprint", compiler_fingerprint))
 		manifest["compiler_fingerprint"] = normalized_fingerprint
-		manifest["compiler_digest"] = GFVariantData.to_text(helper.call(&"_sha256_variant", normalized_fingerprint))
+		manifest["compiler_digest"] = GFVariantData.to_text(helper.call(&"_manifest_fields_digest", normalized_fingerprint))
 	var digest_projection: Variant = helper.call(&"_make_digest_projection", manifest)
-	manifest["manifest_digest"] = GFVariantData.to_text(helper.call(&"_sha256_variant", digest_projection))
+	manifest["manifest_digest"] = GFVariantData.to_text(helper.call(&"_manifest_fields_digest", digest_projection))
 
 
 func _has_issue_kind(issues: Array, kind: String) -> bool:
@@ -6095,6 +5861,9 @@ class _ScanCountingPipeline extends GFConfigPipeline:
 
 
 class _RecoveryReportingCommitStage extends GFConfigPipelineCommitStage:
+	var cleanup_failed: bool = false
+
+
 	func begin(_paths: PackedStringArray, _options: Dictionary = {}) -> Dictionary:
 		return {
 			"ok": true,
@@ -6105,6 +5874,9 @@ class _RecoveryReportingCommitStage extends GFConfigPipelineCommitStage:
 
 
 	func complete(transaction: Dictionary) -> Dictionary:
+		if cleanup_failed:
+			return { "ok": true }
+		cleanup_failed = true
 		return {
 			"ok": false,
 			"status": &"cleanup_failed",
@@ -6133,3 +5905,1353 @@ class _BeginRecoveryReportingCommitStage extends GFConfigPipelineCommitStage:
 			"recovery_action": GFArtifactWriteTransaction.RECOVERY_ACTION_COMPLETE,
 			"recovery_transaction": recovery_transaction,
 		}
+
+
+	func complete(_transaction: Dictionary) -> Dictionary:
+		return { "ok": true }
+
+
+func test_xlsx_export_fingerprints_the_selected_archive_reader() -> void:
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.sources = [_make_work_budget_source("items", "unused")]
+	profile.sources[0].schema = _make_item_schema()
+	profile.output_path = _track_path("user://reader-" + GFUuid.generate_v4() + ".json")
+	var manifest_path: String = _track_path(profile.output_path + ".manifest.json")
+	var source: GFConfigPipelineTableSource = profile.sources[0]
+	source.source_format = GFConfigPipelineTableSource.FORMAT_XLSX
+	source.parse_options = { "sheet_name": "items" }
+	source.source_path = _write_xlsx(
+		"user://gf_pipeline_reader_%d.xlsx" % Time.get_ticks_usec(),
+		"items",
+		[
+			PackedStringArray(
+				[
+					"id",
+					"name",
+					"power",
+				]
+			),
+			PackedStringArray(
+				[
+					"1",
+					"Potion",
+					"2",
+				]
+			),
+		]
+	)
+	var artifact_sha: String = ""
+	var compiler_digests: Dictionary = {}
+	for kind: String in [
+		"file_a",
+		"file_b",
+		"inline_a",
+		"inline_b",
+		"file_a",
+	]:
+		var implementation: String = ('extends "res://addons/gf/extensions/archive/runtime/gf_bounded_zip_support.gd"\n' + 'static var opened: String = ""\n' + 'static func open_archive(path: String, limits: Dictionary = {}, identity: Dictionary = {}) -> Dictionary:\n' + '\topened = "%s"\n' % kind + '\treturn super.open_archive(path, limits, identity)\n')
+		var reader: Script
+		var file_path: String = ""
+		if kind.begins_with("file"):
+			file_path = _write_text(
+				source.source_path.get_basename() + kind + ".gd",
+				implementation
+			)
+			reader = ResourceLoader.load(
+				file_path,
+				"Script",
+				ResourceLoader.CACHE_MODE_IGNORE
+			) as Script
+		else:
+			var transient: GDScript = GDScript.new()
+			transient.source_code = implementation
+			assert_eq(
+				transient.reload(),
+				OK
+			)
+			reader = transient
+		assert_not_null(reader)
+		if reader == null:
+			break
+		var layout: GFConfigPipelineLayoutStage = GFConfigPipelineLayoutStage.new(reader)
+		var pipe: GFConfigPipeline = GFConfigPipeline.new().configure_stages(null, layout)
+		var compiled: Dictionary = pipe.export_profile(
+			profile,
+			{ "manifest_path": manifest_path }
+		)
+		assert_true(
+			GFVariantData.get_option_bool(compiled, "success"),
+			str(compiled.error)
+		)
+		if not compiled.success:
+			break
+		assert_eq(
+			str(reader.get("opened")),
+			kind
+		)
+		var manifest: Dictionary = compiled.manifest
+		var digest: String = FileAccess.get_sha256(profile.output_path)
+		if artifact_sha.is_empty():
+			artifact_sha = digest
+		assert_eq(digest, artifact_sha)
+		var compiler_sha: String = manifest.compiler_digest
+		if compiler_digests.has(kind):
+			assert_eq(
+				compiler_sha,
+				str(compiler_digests[kind])
+			)
+		else:
+			assert_false(compiler_sha in compiler_digests.values())
+			compiler_digests[kind] = compiler_sha
+		var recorded_layout: Dictionary = {}
+		for stage: Dictionary in manifest.compiler_fingerprint.stage_entries:
+			if stage.id == GFConfigPipelineLayoutStage.STAGE_ID:
+				recorded_layout = stage
+		assert_false(recorded_layout.is_empty())
+		var dependencies: Array = GFVariantData.get_option_array(recorded_layout, "implementation_dependencies")
+		if file_path.is_empty():
+			assert_eq(
+				GFVariantData.get_option_string(recorded_layout, "implementation_variant"),
+				"sha256:" + implementation.sha256_text()
+			)
+		else:
+			var backend_digest: String = ""
+			for entry: Dictionary in dependencies:
+				if entry.path == file_path:
+					backend_digest = entry.sha256
+			assert_eq(
+				backend_digest,
+				FileAccess.get_sha256(file_path)
+			)
+	assert_eq(
+		compiler_digests.size(),
+		4
+	)
+
+
+func test_export_validates_the_effective_strict_row_width_policy() -> void:
+	var source: GFConfigPipelineTableSource = _make_work_budget_source("items", "id,name,note\n1,Sword\n")
+	source.schema = _make_item_schema()
+	var note: GFConfigTableColumn = GFConfigTableColumn.new()
+	note.field_name = &"note"
+	note.value_type = GFConfigTableColumn.ValueType.STRING
+	source.schema.columns[2] = note
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = &"strict_cache"
+	profile.sources = [source]
+	var prefix: String = "user://gf-strict-cache-" + GFUuid.generate_v4()
+	profile.output_path = _track_path(prefix + ".json")
+	var path: String = _track_path(prefix + ".tres")
+	assert_eq(
+		ResourceSaver.save(profile, path),
+		OK
+	)
+	var options: Dictionary = { "write_manifest": true, "manifest_path": _track_path(prefix + ".manifest.json") }
+	var runner: GFConfigPipelineRunner = GFConfigPipelineRunner.new()
+	assert_true(
+		GFVariantData.get_option_bool(
+			runner.export_profile_path(path, options),
+			"success"
+		)
+	)
+	options["strict"] = true
+	var incremental: Dictionary = runner.export_profile_path(path, options)
+	var full: Dictionary = runner.export_profile_path(
+		path,
+		options.merged(
+			{ "write_manifest": false },
+			true
+		)
+	)
+	for attempt: Dictionary in [incremental, full]:
+		assert_false(GFVariantData.get_option_bool(attempt, "success"))
+		var issues: Array = GFVariantData.get_option_array(
+			GFVariantData.get_option_dictionary(attempt, "report"),
+			"issues"
+		)
+		assert_eq(
+			issues.size(),
+			1
+		)
+		if issues.size() == 1:
+			var issue: Dictionary = issues[0]
+			assert_string_contains(
+				GFVariantData.get_option_string(issue, "message"),
+				"row_missing_cells"
+			)
+			assert_eq(
+				GFVariantData.get_option_int(issue, "line"),
+				2
+			)
+			assert_eq(
+				GFVariantData.get_option_int(issue, "column"),
+				3
+			)
+	options["parse_options"] = { "strict_row_width": false }
+	assert_true(
+		GFVariantData.get_option_bool(
+			runner.export_profile_path(path, options),
+			"success"
+		)
+	)
+	options["strict"] = false
+	options["parse_options"] = { "strict_row_width": true }
+	assert_false(
+		GFVariantData.get_option_bool(
+			runner.export_profile_path(path, options),
+			"success"
+		)
+	)
+
+
+func test_project_profile_exports_two_consumers_with_one_read_and_project_validation() -> void:
+	const ProjectProfile = preload("fixtures/project_export_profile.gd")
+	const Reader = preload("fixtures/project_export_reader.gd")
+	const Rule = preload("fixtures/project_export_rule.gd")
+	var profile: GFConfigPipelineProfile = ProjectProfile.new()
+	profile.profile_id = &"project_items"
+	var source: GFConfigPipelineTableSource = _make_work_budget_source("items", "id,name,power\n7,Sword,3\n")
+	source.schema = _make_item_schema()
+	source.schema.record_validation_rules = [Rule.new()]
+	profile.sources = [source]
+	var folder: String = "user://gf-project-export-" + GFUuid.generate_v4()
+	assert_eq(
+		DirAccess.make_dir_recursive_absolute(folder),
+		OK
+	)
+	for id: String in ["client", "server"]:
+		var target: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
+		target.target_id = StringName(id)
+		target.root_tables = ["items"]
+		target.visible_fields = {
+			"items": ["id", "name"] if id == "client" else [
+				"id",
+				"name",
+				"power",
+			],
+		}
+		target.output_format = &"names" if id == "client" else &"resource"
+		target.output_path = _track_path(folder.path_join(id + (".txt" if id == "client" else ".tres")))
+		profile.consumer_targets.append(target)
+	var code_path: String = _track_path(folder.path_join("tables.js"))
+	profile.consumer_targets[0].access_output_path = code_path
+	var path: String = _track_path(folder.path_join("project.tres"))
+	assert_eq(
+		ResourceSaver.save(profile, path),
+		OK
+	)
+	var args: PackedStringArray = [
+		"--profile",
+		path,
+		"--operation",
+		"export",
+		"--targets",
+		"client,server",
+	]
+	var preview: PackedStringArray = args.duplicate()
+	var _added: bool = preview.append("--dry-run")
+	assert_true(
+		GFVariantData.get_option_bool(
+			_call_command(preview),
+			"success"
+		)
+	)
+	assert_false(FileAccess.file_exists(profile.consumer_targets[0].output_path))
+	assert_false(FileAccess.file_exists(profile.consumer_targets[1].output_path))
+	assert_false(FileAccess.file_exists(code_path))
+	Reader.reads = 0
+	var exported: Dictionary = _call_command(args)
+	assert_true(
+		GFVariantData.get_option_bool(exported, "success"),
+		str(exported.get("error"))
+	)
+	assert_eq(Reader.reads, 1)
+	assert_string_contains(
+		FileAccess.get_file_as_string(code_path),
+		"// @generated_by project.items " + code_path + "\nexport const tables = [\"items\"];"
+	)
+	var client: String = profile.consumer_targets[0].output_path
+	var server: String = profile.consumer_targets[1].output_path
+	assert_eq(
+		FileAccess.get_file_as_string(client),
+		"# project.names\nSword\n"
+	)
+	var runtime_data: GFConfigDatabaseResource = _load_database_resource(server)
+	assert_not_null(runtime_data)
+	if runtime_data != null:
+		assert_eq(
+			GFVariantData.get_option_int(
+				runtime_data.tables[0].records[0],
+				"id"
+			),
+			7
+		)
+		assert_eq(
+			GFVariantData.get_option_float(
+				runtime_data.tables[0].records[0],
+				"power"
+			),
+			3.0
+		)
+	var incremental_args: PackedStringArray = args.duplicate()
+	var _incremental: bool = incremental_args.append("--write-manifest")
+	assert_true(
+		GFVariantData.get_option_bool(
+			_call_command(incremental_args),
+			"success"
+		)
+	)
+	Reader.reads = 0
+	var cached: Dictionary = _call_command(incremental_args)
+	assert_true(GFVariantData.get_option_bool(cached, "success"))
+	assert_eq(Reader.reads, 1)
+	var client_hash: String = FileAccess.get_sha256(client)
+	var server_hash: String = FileAccess.get_sha256(server)
+	assert_eq(
+		DirAccess.remove_absolute(client),
+		OK
+	)
+	var partial: Dictionary = _call_command(incremental_args)
+	assert_true(GFVariantData.get_option_bool(partial, "success"))
+	var _partial_targets: Dictionary = GFVariantData.get_option_dictionary(
+		GFVariantData.get_option_dictionary(partial, "runner_result"),
+		"targets"
+	)
+	assert_eq(
+		FileAccess.get_sha256(server),
+		server_hash
+	)
+	assert_eq(
+		FileAccess.get_sha256(client),
+		client_hash
+	)
+	var _rewritten: String = _write_text(source.source_path, "id,name,power\n7,Retired,3\n")
+	var rejected: Dictionary = _call_command(args)
+	assert_false(GFVariantData.get_option_bool(rejected, "success"))
+	var report: Dictionary = GFVariantData.get_option_dictionary(
+		GFVariantData.get_option_dictionary(rejected, "runner_result"),
+		"report"
+	)
+	var issues: Array = GFVariantData.get_option_array(report, "issues")
+	assert_true(_has_issue_kind(issues, "project_retired_item"))
+	if not issues.is_empty():
+		var issue: Dictionary = issues[0]
+		assert_eq(
+			GFVariantData.get_option_string_name(issue, "table_name"),
+			&"items"
+		)
+		assert_eq(
+			GFVariantData.get_option_int(issue, "line"),
+			2
+		)
+	assert_eq(
+		FileAccess.get_sha256(client),
+		client_hash
+	)
+	assert_eq(
+		FileAccess.get_sha256(server),
+		server_hash
+	)
+	assert_false(FileAccess.file_exists(folder.path_join("current.json")))
+	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
+	for file_path: String in [
+		code_path,
+		client,
+		server,
+		path,
+		helper.get_default_manifest_path(client),
+		helper.get_default_manifest_path(server),
+	]:
+		assert_eq(
+			DirAccess.remove_absolute(file_path),
+			OK
+		)
+	assert_eq(
+		DirAccess.remove_absolute(folder),
+		OK
+	)
+
+
+func test_native_values_and_target_failure_stay_in_the_project_export_directory() -> void:
+	var root: String = "user://gf-native-exports-" + GFUuid.generate_v4()
+	assert_eq(
+		DirAccess.make_dir_recursive_absolute(root),
+		OK
+	)
+	var source: GFConfigPipelineTableSource = _make_work_budget_source("items", "id,name,power\n1,Sword,2\n")
+	source.schema = _make_item_schema()
+	var bounds: GFConfigTableColumn = _make_column(&"bounds", GFConfigTableColumn.ValueType.ANY)
+	bounds.required = false
+	bounds.default_value = Rect2(
+		1,
+		2,
+		3,
+		4
+	)
+	source.schema.columns.append(bounds)
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.sources = [source]
+	for id: String in ["client", "server"]:
+		var target: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
+		target.target_id = StringName(id)
+		target.root_tables = ["items"]
+		target.visible_fields = {
+			"items": [
+				"id",
+				"name",
+				"power",
+				"bounds",
+			],
+		}
+		target.output_path = root.path_join(id + ".tres")
+		profile.consumer_targets.append(target)
+	var pipe: GFConfigPipeline = profile.create_pipeline()
+	var first: Dictionary = pipe.export_profile(profile)
+	assert_true(
+		GFVariantData.get_option_bool(first, "success"),
+		str(first.get("error"))
+	)
+	for target: GFConfigPipelineConsumerTarget in profile.consumer_targets:
+		var db: GFConfigDatabaseResource = _load_database_resource(target.output_path)
+		assert_not_null(db)
+		if db != null:
+			var value: Variant = db.tables[0].records[0].get("bounds")
+			assert_true(value is Rect2)
+			if value is Rect2:
+				var actual: Rect2 = value
+				assert_eq(
+					actual,
+					Rect2(
+						1,
+						2,
+						3,
+						4
+					)
+				)
+	var server: GFConfigPipelineConsumerTarget = profile.consumer_targets[1]
+	var server_resource: String = server.output_path
+	server.output_format = &"json"
+	server.output_path = root.path_join("server.json")
+	var failed: Dictionary = pipe.export_profile(profile)
+	assert_false(GFVariantData.get_option_bool(failed, "success"))
+	assert_eq(
+		GFVariantData.get_option_string(failed, "failed_target"),
+		"server"
+	)
+	assert_false(FileAccess.file_exists(server.output_path))
+	assert_true(FileAccess.file_exists(server_resource))
+	server.output_path = profile.consumer_targets[0].output_path
+	assert_false(
+		GFVariantData.get_option_bool(
+			pipe.export_profile(profile),
+			"success"
+		)
+	)
+	assert_eq(
+		DirAccess.remove_absolute(profile.consumer_targets[0].output_path),
+		OK
+	)
+	assert_eq(
+		DirAccess.remove_absolute(server_resource),
+		OK
+	)
+	assert_eq(
+		DirAccess.remove_absolute(root),
+		OK
+	)
+
+
+func test_selectors_share_author_validation_and_project_policy() -> void:
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.sources = _make_array_reference_sources("author_policy", false)
+	var consumer: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
+	consumer.target_id = &"client"
+	consumer.root_tables = ["owners"]
+	consumer.visible_fields = {
+		"owners": ["owner_key"],
+	}
+	consumer.output_path = _track_path("user://author-policy-" + GFUuid.generate_v4() + ".tres")
+	profile.consumer_targets = [consumer]
+	for selector: Dictionary in [
+		{ "target": "client" },
+		{ "targets": "client" },
+	]:
+		var options: Dictionary = selector.merged({ "dry_run": true })
+		var pipeline: GFConfigPipeline = profile.create_pipeline()
+		var blocked: Dictionary = pipeline.export_profile(profile, options)
+
+		assert_false(GFVariantData.get_option_bool(blocked, "success"))
+		assert_true(
+			_has_issue_kind(
+				GFVariantData.get_option_array(
+					GFVariantData.get_option_dictionary(blocked, "report"),
+					"issues"
+				),
+				"missing_reference"
+			)
+		)
+		options["author_validation_policy"] = "report"
+		var allowed: Dictionary = pipeline.export_profile(profile, options)
+
+		assert_true(GFVariantData.get_option_bool(allowed, "success"))
+		var report: Dictionary = GFVariantData.get_option_dictionary(allowed, "report")
+		assert_gt(
+			GFVariantData.get_option_int(report, "warning_count"),
+			0
+		)
+		assert_true(
+			_has_issue_kind(
+				GFVariantData.get_option_array(report, "issues"),
+				"missing_reference"
+			)
+		)
+		options["author_validation_policy"] = "block"
+		options["validate_database"] = false
+		assert_true(
+			GFVariantData.get_option_bool(
+				pipeline.export_profile(profile, options),
+				"success"
+			)
+		)
+		consumer.visible_fields = {
+			"owners": ["owner_key", "item_ids"],
+			"items": ["code"],
+		}
+		assert_false(
+			GFVariantData.get_option_bool(
+				pipeline.export_profile(profile, options),
+				"success"
+			)
+		)
+		consumer.visible_fields = {
+			"owners": ["owner_key"],
+		}
+
+
+func test_background_job_delivers_and_recovers_in_its_host() -> void:
+	for single: bool in [false, true]:
+		await _check_background_job_delivery_and_recovery(single)
+
+
+func _check_background_job_delivery_and_recovery(single: bool) -> void:
+	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
+	const Session = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_workbench_session.gd")
+	const Commit = preload("fixtures/project_export_commit.gd")
+	var profile: GFConfigPipelineProfile = preload("fixtures/project_export_profile.gd").new()
+	var source: GFConfigPipelineTableSource = _make_work_budget_source("items", "id,name,power\n7,Sword,3\n")
+	source.schema = _make_item_schema()
+	profile.sources = [source]
+	var folder: String = "user://config-job-owner-" + GFUuid.generate_v4()
+	assert_eq(
+		DirAccess.make_dir_recursive_absolute(folder),
+		OK
+	)
+	var target: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
+	target.target_id = &"client"
+	target.root_tables = ["items"]
+	target.visible_fields = {
+		"items": ["id", "name"],
+	}
+	target.output_format = &"names"
+	target.output_path = _track_path(folder.path_join("client.txt"))
+	target.access_output_path = _track_path(folder.path_join("access.js"))
+	profile.consumer_targets = [target]
+	var path: String = _track_path(folder.path_join("profile.tres"))
+	assert_eq(
+		ResourceSaver.save(profile, path),
+		OK
+	)
+	var arguments: PackedStringArray = [
+		"--profile",
+		path,
+		"--operation",
+		"export",
+		"--write-manifest",
+	]
+	if single:
+		arguments.append_array(["--target", "client"])
+	assert_true(
+		GFVariantData.get_option_bool(
+			_call_command(arguments),
+			"success"
+		)
+	)
+	var baseline: String = FileAccess.get_sha256(target.output_path)
+	var accessor_sha: String = FileAccess.get_sha256(target.access_output_path)
+	var _rewritten: String = _write_text(source.source_path, "id,name,power\n7,Axe,4\n")
+	var job: Job = Job.new()
+	assert_true(job.start(arguments))
+	var deadline: int = Time.get_ticks_msec() + 30000
+	while (
+		not FileAccess.file_exists(job.directory.path_join("result.json"))
+		and OS.is_process_running(job.pid)
+		and Time.get_ticks_msec() < deadline
+	):
+		await get_tree().process_frame
+	assert_eq(
+		FileAccess.get_sha256(target.output_path),
+		baseline
+	)
+	Commit.fail_next_cleanup = true
+	var result: Dictionary = job.poll()
+	Commit.fail_next_cleanup = false
+	assert_false(GFVariantData.get_option_bool(result, "success"))
+	assert_eq(
+		Commit.last_completion_pid,
+		OS.get_process_id()
+	)
+	var conflicting: Job = Job.new()
+	assert_true(conflicting.start(arguments))
+	assert_eq(conflicting.pid, -1)
+	assert_eq(
+		GFVariantData.get_option_string(
+			conflicting.poll(),
+			"error"
+		),
+		"export_recovery_required"
+	)
+	var foreground: Session = Session.new()
+	assert_true(foreground.load_profile(path))
+	var before_foreground: String = FileAccess.get_sha256(target.output_path)
+	var refused: Dictionary = foreground.run_operation(
+		"export",
+		{ "write_manifest": true }
+	)
+	assert_false(GFVariantData.get_option_bool(refused, "success"))
+	assert_eq(
+		GFVariantData.get_option_string(refused, "error"),
+		"export_recovery_required"
+	)
+	assert_eq(
+		FileAccess.get_sha256(target.output_path),
+		before_foreground
+	)
+	var run: Dictionary = GFVariantData.get_option_dictionary(result, "runner_result")
+	var receipt: Dictionary = GFVariantData.get_option_dictionary(run, "export_result")
+	var deliveries: Dictionary = GFVariantData.get_option_dictionary(run, "targets")
+	var delivery: Dictionary = run if single else GFVariantData.get_option_dictionary(deliveries, "client")
+	assert_eq(
+		GFVariantData.get_option_string(result, "error"),
+		"cleanup_failed"
+	)
+	assert_true(GFVariantData.get_option_bool(receipt, "recovery_required"))
+	assert_eq(
+		GFVariantData.get_option_string(receipt, "recovery_action"),
+		"complete"
+	)
+	assert_eq(
+		GFVariantData.get_option_string(run, "failed_target"),
+		"client"
+	)
+	if not single:
+		assert_false(GFVariantData.get_option_bool(delivery, "success"))
+	assert_true(GFVariantData.get_option_bool(delivery, "written"))
+	var copied: PackedStringArray = GFVariantData.get_option_packed_string_array(receipt, "written_paths")
+	assert_has(copied, target.output_path)
+	assert_false(copied.has(target.access_output_path))
+	var database_report: Dictionary = GFVariantData.get_option_dictionary(delivery, "save_result")
+	var accessor_report: Dictionary = GFVariantData.get_option_dictionary(delivery, "access_result")
+	assert_true(GFVariantData.get_option_bool(database_report, "written"))
+	assert_eq(
+		GFVariantData.get_option_string(database_report, "status"),
+		"written"
+	)
+	assert_false(GFVariantData.get_option_bool(accessor_report, "written"))
+	assert_eq(
+		GFVariantData.get_option_string(accessor_report, "status"),
+		"unchanged"
+	)
+	assert_ne(
+		FileAccess.get_sha256(target.output_path),
+		baseline
+	)
+	assert_eq(
+		FileAccess.get_sha256(target.access_output_path),
+		accessor_sha
+	)
+	assert_string_contains(
+		FileAccess.get_file_as_string(target.output_path),
+		"Axe"
+	)
+	var original: Dictionary = GFVariantData.get_option_dictionary(receipt, "recovery_transaction").duplicate(true)
+	Commit.fail_next_cleanup = true
+	var retried: Dictionary = GFConfigPipeline.recover_export(original)
+	Commit.fail_next_cleanup = false
+	assert_true(GFVariantData.get_option_bool(retried, "recovery_required"))
+	var _redacted: bool = retried.erase("recovery_transaction")
+	retried["recovery_action"] = "rollback"
+	var session: Session = Session.new()
+	assert_true(session.load_profile(path))
+	session.adopt_export_result(
+		result,
+		{},
+		job._delivery.owner
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			session.get_state(),
+			"recovery_required"
+		)
+	)
+	assert_false(
+		GFVariantData.get_option_bool(
+			session.get_admission_report(true),
+			"success"
+		)
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			session.recover(),
+			"ok"
+		)
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			session.get_admission_report(true),
+			"success"
+		)
+	)
+	assert_string_contains(
+		FileAccess.get_file_as_string(target.output_path),
+		"Axe"
+	)
+	assert_eq(
+		FileAccess.get_sha256(target.output_path),
+		before_foreground
+	)
+	var refreshed: Dictionary = _call_command(
+		[
+			"--profile",
+			path,
+			"--target",
+			"client",
+			"--write-manifest",
+		]
+	)
+	assert_true(GFVariantData.get_option_bool(refreshed, "success"))
+	var manifest: String = GFConfigPipelineArtifactManifest.new().get_default_manifest_path(target.output_path)
+	for file: String in [
+		manifest,
+		target.output_path,
+		target.access_output_path,
+		path,
+	]:
+		var _file_removed: Error = DirAccess.remove_absolute(file)
+	var _removed: Error = DirAccess.remove_absolute(folder)
+
+
+func test_rollback_blocks_overlapping_writers_until_original_host_recovers() -> void:
+	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
+	const Session = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_workbench_session.gd")
+	const Commit = preload("fixtures/project_export_commit.gd")
+	var folder: String = "user://config-recovery-" + GFUuid.generate_v4()
+	assert_eq(
+		DirAccess.make_dir_recursive_absolute(folder),
+		OK
+	)
+	var profile: GFConfigPipelineProfile = preload("fixtures/project_export_profile.gd").new()
+	var source: GFConfigPipelineTableSource = _make_work_budget_source("items", "id,name,power\n7,Sword,3\n")
+	source.schema = _make_item_schema()
+	profile.sources = [source]
+	var target: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
+	target.target_id = &"client"
+	target.root_tables = ["items"]
+	target.visible_fields = {
+		"items": ["id", "name"],
+	}
+	target.output_format = &"json"
+	target.output_path = _track_path(folder.path_join("client.json"))
+	profile.consumer_targets = [target]
+	var path: String = _track_path(folder.path_join("targets.tres"))
+	assert_eq(
+		ResourceSaver.save(profile, path),
+		OK
+	)
+	var plain: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	plain.sources = [source]
+	plain.output_path = folder.path_join("./client.json")
+	var plain_path: String = _track_path(folder.path_join("plain.tres"))
+	assert_eq(
+		ResourceSaver.save(plain, plain_path),
+		OK
+	)
+	var args: PackedStringArray = [
+		"--profile",
+		path,
+		"--operation",
+		"export",
+		"--write-manifest",
+	]
+	var manifest: String = _track_path(GFConfigPipelineArtifactManifest.new().get_default_manifest_path(target.output_path))
+	assert_true(
+		GFVariantData.get_option_bool(
+			_call_command(args),
+			"success"
+		)
+	)
+	assert_string_contains(
+		FileAccess.get_file_as_string(target.output_path),
+		"Sword"
+	)
+	var healthy: String = FileAccess.get_sha256(target.output_path)
+	var _axe: String = _write_text(source.source_path, "id,name,power\n7,Axe,4\n")
+	var job: Job = Job.new()
+	assert_true(job.start(args))
+	var deadline: int = Time.get_ticks_msec() + 30000
+	while (
+		not FileAccess.file_exists(job.directory.path_join("result.json"))
+		and OS.is_process_running(job.pid)
+		and Time.get_ticks_msec() < deadline
+	):
+		await get_tree().process_frame
+	Commit.obstruct_destination = target.output_path
+	var result: Dictionary = job.poll()
+	# 事务取快照后路径变成了目录，宿主应在复制前拒绝交付，并报告受阻的回滚。
+	assert_false(GFVariantData.get_option_bool(result, "success"))
+	assert_eq(
+		GFVariantData.get_option_string(result, "error"),
+		"rollback_preflight_failed"
+	)
+	Commit.obstruct_destination = ""
+	var runner: Dictionary = GFVariantData.get_option_dictionary(result, "runner_result")
+	var recovery_report: Dictionary = GFVariantData.get_option_dictionary(runner, "export_result")
+	assert_eq(
+		GFVariantData.get_option_string(runner, "failed_target"),
+		"client"
+	)
+	assert_eq(
+		FileAccess.get_sha256(target.output_path + ".held"),
+		healthy
+	)
+	assert_true(
+		GFVariantData.get_option_bool(recovery_report, "recovery_required"),
+		str(result.get("error"))
+	)
+	assert_eq(
+		GFVariantData.get_option_string(recovery_report, "recovery_action"),
+		"rollback"
+	)
+	if not DirAccess.dir_exists_absolute(target.output_path):
+		return
+	var retry: Dictionary = GFConfigPipeline.recover_export(GFVariantData.get_option_dictionary(recovery_report, "recovery_transaction"))
+	assert_false(GFVariantData.get_option_bool(retry, "ok"))
+	assert_true(GFVariantData.get_option_bool(retry, "recovery_required"))
+	var _redacted: bool = retry.erase("recovery_transaction")
+	assert_eq(
+		DirAccess.remove_absolute(target.output_path),
+		OK
+	)
+	assert_eq(
+		DirAccess.rename_absolute(
+			target.output_path + ".held",
+			target.output_path
+		),
+		OK
+	)
+	var other_job: Job = Job.new()
+	assert_true(other_job.start(args))
+	assert_eq(other_job.pid, -1)
+	assert_eq(
+		GFVariantData.get_option_string(
+			other_job.poll(),
+			"error"
+		),
+		"export_recovery_required"
+	)
+	var _bow: String = _write_text(source.source_path, "id,name,power\n7,Bow,5\n")
+	var foreground: Session = Session.new()
+	assert_true(foreground.load_profile(plain_path))
+	var blocked: Dictionary = foreground.run_operation("export", {})
+	assert_false(GFVariantData.get_option_bool(blocked, "success"))
+	assert_eq(
+		GFVariantData.get_option_string(blocked, "error"),
+		"export_recovery_required"
+	)
+	var pipeline: GFConfigPipeline = plain.create_pipeline()
+	assert_eq(
+		GFVariantData.get_option_string(
+			pipeline.export_profile(plain),
+			"error"
+		),
+		"export_recovery_required"
+	)
+	assert_eq(
+		GFConfigAccessGenerator.new().save_source(manifest, "blocked"),
+		ERR_BUSY
+	)
+	var manifest_hash: String = FileAccess.get_sha256(manifest)
+	var manifest_write: Dictionary = GFConfigPipelineArtifactManifest.new().save_manifest(manifest, {})
+	assert_eq(
+		GFVariantData.get_option_int(manifest_write, "error_code"),
+		ERR_BUSY
+	)
+	assert_eq(
+		FileAccess.get_sha256(manifest),
+		manifest_hash
+	)
+	var other: String = _track_path(folder.path_join("independent.json"))
+	assert_true(
+		GFVariantData.get_option_bool(
+			pipeline.export_profile(
+				plain,
+				{ "output_path": other }
+			),
+			"success"
+		)
+	)
+	assert_string_contains(
+		FileAccess.get_file_as_string(other),
+		"Bow"
+	)
+	assert_eq(
+		FileAccess.get_sha256(target.output_path),
+		healthy
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			foreground.get_state(),
+			"recovery_required"
+		)
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			foreground.recover(),
+			"ok"
+		)
+	)
+	assert_eq(
+		FileAccess.get_sha256(target.output_path),
+		healthy
+	)
+	var allowed: Dictionary = foreground.run_operation("export", {})
+	assert_true(
+		GFVariantData.get_option_bool(allowed, "success"),
+		str(allowed.get("error"))
+	)
+	assert_string_contains(
+		FileAccess.get_file_as_string(target.output_path),
+		"Bow"
+	)
+	for file: String in [
+		other,
+		manifest,
+		plain_path,
+		path,
+		target.output_path,
+	]:
+		var _removed: Error = DirAccess.remove_absolute(file)
+	var _folder_removed: Error = DirAccess.remove_absolute(folder)
+
+
+class CountingExportDelivery extends "res://addons/gf/tools/config_pipeline/editor/gf_config_export_delivery.gd":
+	var requests: int = 0
+
+
+	func _request_resource_scan() -> void:
+		requests += 1
+
+
+func test_background_poll_only_scans_changed_project_files_when_enabled() -> void:
+	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	var source: GFConfigPipelineTableSource = _make_work_budget_source("items", "id,name,power\n7,Sword,3\n")
+	source.schema = _make_item_schema()
+	profile.sources = [source]
+	var folder: String = "res://tests/gf_core/generated/scan-" + GFUuid.generate_v4()
+	var target: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
+	target.target_id = &"client"
+	target.root_tables = ["items"]
+	target.visible_fields = {
+		"items": ["id", "name"],
+	}
+	target.output_path = _track_path(folder.path_join("client.json"))
+	profile.consumer_targets = [target]
+	var profile_path: String = _track_path("user://scan-profile-" + GFUuid.generate_v4() + ".tres")
+	assert_eq(
+		ResourceSaver.save(profile, profile_path),
+		OK
+	)
+	for phase: String in [
+		"preview",
+		"disabled",
+		"changed",
+		"unchanged",
+	]:
+		var arguments: PackedStringArray = [
+			"--profile",
+			profile_path,
+			"--operation",
+			"export",
+		]
+		if phase == "preview":
+			var _added: bool = arguments.append("--dry-run")
+		elif phase == "disabled":
+			var _added: bool = arguments.append("--no-scan-filesystem")
+		elif phase == "changed":
+			var _rewritten: String = _write_text(source.source_path, "id,name,power\n7,Axe,4\n")
+		var job: Job = Job.new()
+		var delivery: CountingExportDelivery = CountingExportDelivery.new()
+		job._delivery = delivery
+		assert_true(job.start(arguments))
+		var result: Dictionary = {}
+		var deadline: int = Time.get_ticks_msec() + 30000
+		while result.is_empty() and Time.get_ticks_msec() < deadline:
+			await get_tree().process_frame
+			result = job.poll()
+		assert_true(
+			GFVariantData.get_option_bool(result, "success"),
+			phase + str(result.get("error", ""))
+		)
+		assert_eq(
+			delivery.requests,
+			1 if phase == "changed" else 0,
+			phase
+		)
+		assert_true(
+			GFVariantData.get_option_bool(
+				job.poll(),
+				"success"
+			)
+		)
+		assert_eq(
+			delivery.requests,
+			1 if phase == "changed" else 0,
+			phase + " repeated poll"
+		)
+	var _removed_file: Error = DirAccess.remove_absolute(target.output_path)
+	var _removed_folder: Error = DirAccess.remove_absolute(folder)
+
+
+func test_export_rebuilds_shared_output_for_each_effective_consumer() -> void:
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	var source: GFConfigPipelineTableSource = _make_work_budget_source("items", "id,name,power\n7,Sword,3\n")
+	source.schema = _make_item_schema()
+	profile.sources = [source]
+	profile.default_consumer_target = &"client"
+	var prefix: String = "user://consumer-cache-" + GFUuid.generate_v4()
+	var shared_output: String = _track_path(prefix + ".json")
+	var profile_path: String = _track_path(prefix + ".tres")
+	var options: Dictionary = {
+		"output_path": shared_output,
+		"manifest_path": _track_path(prefix + ".manifest.json"),
+		"write_manifest": true,
+	}
+	for id: String in ["client", "server"]:
+		var target: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
+		target.target_id = StringName(id)
+		target.root_tables = ["items"]
+		target.visible_fields = {
+			"items": [
+				"id",
+				"name",
+				"power",
+			] if id == "server" else ["id", "name"],
+		}
+		target.output_format = &"json"
+		target.output_path = prefix + "-" + id + ".json"
+		profile.consumer_targets.append(target)
+	assert_eq(
+		ResourceSaver.save(profile, profile_path),
+		OK
+	)
+	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
+	var default_digest: String = helper.make_manifest(
+		profile_path,
+		profile,
+		options
+	).options_digest
+	var runner: GFConfigPipelineRunner = GFConfigPipelineRunner.new()
+	for selector: String in ["target", "targets"]:
+		for id: String in ["server", "client"]:
+			var selected: Dictionary = options.duplicate()
+			if selector == "target":
+				selected[selector] = id
+			else:
+				selected[selector] = [id]
+			var exported: Dictionary = runner.export_profile_path(profile_path, selected)
+			assert_true(
+				GFVariantData.get_option_bool(exported, "success"),
+				str(exported.get("error"))
+			)
+			if selector == "targets":
+				var detail: Dictionary = exported.targets[id]
+				assert_true(GFVariantData.get_option_bool(detail, "success"))
+			var database: Dictionary = _load_json_dictionary(shared_output)
+			var tables: Array = GFVariantData.get_option_array(database, "tables")
+			assert_eq(
+				tables.size(),
+				1
+			)
+			if tables.size() != 1:
+				return
+			var table: Dictionary = tables[0]
+			var expected: Dictionary = { "id": 7.0, "name": "Sword" }
+			if id == "server":
+				expected["power"] = 3.0
+			assert_eq(
+				GFVariantData.get_option_array(table, "records"),
+				[expected]
+			)
+			var repeat: Dictionary = runner.export_profile_path(profile_path, selected)
+			assert_true(GFVariantData.get_option_bool(repeat, "success"))
+			if selector == "targets":
+				var detail: Dictionary = repeat.targets[id]
+				assert_true(GFVariantData.get_option_bool(detail, "success"))
+			var explicit_digest: String = helper.make_manifest(
+				profile_path,
+				profile,
+				options.merged({ "target": id })
+			).options_digest
+			assert_eq(
+				explicit_digest == default_digest,
+				id == "client"
+			)
+
+
+func test_background_accessor_marker_and_source_keep_the_final_path_across_jobs() -> void:
+	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
+	var profile: GFConfigPipelineProfile = preload("fixtures/project_export_profile.gd").new()
+	var source: GFConfigPipelineTableSource = _make_work_budget_source("items", "id,name,power\n7,Sword,3\n")
+	source.schema = _make_item_schema()
+	profile.sources = [source]
+	var prefix: String = "user://access-marker-" + GFUuid.generate_v4()
+	var profile_path: String = _track_path(prefix + ".tres")
+	var target: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
+	target.target_id = &"client"
+	target.root_tables = ["items"]
+	target.visible_fields = {
+		"items": ["id", "name"],
+	}
+	target.output_format = &"names"
+	target.output_path = _track_path(prefix + ".txt")
+	target.access_output_path = _track_path(prefix + ".js")
+	profile.consumer_targets = [target]
+	var arguments: PackedStringArray = [
+		"--profile",
+		profile_path,
+		"--target",
+		"client",
+	]
+	for accessor: String in [
+		"SyncAccess",
+		"FirstJobAccess",
+		"SecondJobAccess",
+	]:
+		profile.access_class_name = accessor
+		assert_eq(
+			ResourceSaver.save(profile, profile_path),
+			OK
+		)
+		var exported: Dictionary
+		if accessor == "SyncAccess":
+			exported = _call_command(arguments)
+		else:
+			var job: Job = Job.new()
+			assert_true(job.start(arguments))
+			var deadline: int = Time.get_ticks_msec() + 30000
+			while exported.is_empty() and Time.get_ticks_msec() < deadline:
+				await get_tree().process_frame
+				exported = job.poll()
+		assert_true(
+			GFVariantData.get_option_bool(exported, "success"),
+			str(exported.get("error"))
+		)
+		var text: String = FileAccess.get_file_as_string(target.access_output_path)
+		assert_eq(
+			text,
+			"// @generated_by project.items %s\nexport const tables = [\"items\"];\n// %s at %s\n"
+			% [
+				target.access_output_path,
+				accessor,
+				target.access_output_path,
+			]
+		)
+		if accessor == "SyncAccess":
+			assert_eq(
+				DirAccess.remove_absolute(target.access_output_path),
+				OK
+			)
+
+
+func test_named_accessor_batch_rejects_duplicate_classes_before_writing() -> void:
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	var source: GFConfigPipelineTableSource = _make_work_budget_source("items", "id,name,power\n7,Sword,3\n")
+	source.schema = _make_item_schema()
+	profile.sources = [source]
+	var prefix: String = "user://class-plan-" + GFUuid.generate_v4()
+	for id: String in ["client", "server"]:
+		var target: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
+		target.target_id = StringName(id)
+		target.root_tables = ["items"]
+		target.visible_fields = {
+			"items": ["id", "name"],
+		}
+		target.output_path = _track_path(prefix + id + ".json")
+		target.access_output_path = _track_path(prefix + id + ".gd")
+		target.access_class_name = "CommonAccess"
+		profile.consumer_targets.append(target)
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var receipt: Dictionary = pipeline.export_profile(
+		profile,
+		{ "write_manifest": true }
+	)
+	assert_false(GFVariantData.get_option_bool(receipt, "success"))
+	assert_string_contains(
+		GFVariantData.get_option_string(receipt, "error"),
+		"duplicate_access_class_name"
+	)
+	for target: GFConfigPipelineConsumerTarget in profile.consumer_targets:
+		assert_false(FileAccess.file_exists(target.output_path))
+		assert_false(FileAccess.file_exists(target.access_output_path))
+		assert_false(FileAccess.file_exists(target.output_path + ".manifest.json"))
+	for invalid: String in [
+		"",
+		"bad name",
+		"Node",
+		"class",
+	]:
+		profile.consumer_targets[1].access_class_name = invalid
+		assert_false(
+			GFVariantData.get_option_bool(
+				pipeline.export_profile(
+					profile,
+					{ "target": "server" }
+				),
+				"success"
+			),
+			invalid
+		)
+
+
+class UntrackedAccess extends GFConfigAccessGenerator:
+	var setting: String = "red"
+	var template_path: String
+
+	func build_source_with_report(
+		schemas: Array,
+		access_class_name: String = DEFAULT_CLASS_NAME,
+		provider_accessor: String = DEFAULT_PROVIDER_ACCESSOR,
+		options: Dictionary = {}
+	) -> Dictionary:
+		var result: Dictionary = super.build_source_with_report(
+			schemas,
+			access_class_name,
+			provider_accessor,
+			options
+		)
+		result.source += (
+			"# implementation=%s flavor=%s template=%s\n"
+			% [
+				get_stage_descriptor().get("implementation_variant", "unknown"),
+				setting,
+				FileAccess.get_file_as_string(template_path),
+			]
+		)
+		return result
+
+
+	func evidence(variant_id: String) -> Dictionary:
+		return {
+			"implementation_path": "res://tests/gf_core/tools/config_pipeline/test_gf_config_pipeline.gd",
+			"implementation_version": 1,
+			"implementation_variant": variant_id,
+			"configuration_key": setting,
+			"implementation_dependencies": [template_path],
+		}
+
+
+class AccessA extends UntrackedAccess:
+	func get_stage_descriptor() -> Dictionary:
+		return evidence("A")
+
+
+class AccessB extends UntrackedAccess:
+	func get_stage_descriptor() -> Dictionary:
+		return evidence("B")
+
+
+class PartialAccess extends UntrackedAccess:
+	func get_stage_descriptor() -> Dictionary:
+		var descriptor: Dictionary = evidence("partial")
+		var _removed: bool = descriptor.erase("configuration_key")
+		return descriptor
+
+
+func test_export_checks_generator_implementation_input_and_instance_configuration() -> void:
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	var source: GFConfigPipelineTableSource = _make_work_budget_source("items", "id,name,power\n7,Sword,3\n")
+	source.schema = _make_item_schema()
+	profile.sources = [source]
+	var prefix: String = "user://generator-proof-" + GFUuid.generate_v4()
+	var target: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
+	target.target_id = &"client"
+	target.root_tables = ["items"]
+	target.visible_fields = {
+		"items": ["id", "name"],
+	}
+	target.output_path = _track_path(prefix + ".json")
+	target.access_output_path = _track_path(prefix + ".gd")
+	target.access_class_name = "ProofClientAccess"
+	profile.consumer_targets = [target]
+	var template_path: String = _write_text(
+		prefix + ".txt",
+		"one"
+	)
+	var options: Dictionary = {
+		"targets": ["client"],
+		"write_manifest": true,
+		"manifest_path": _track_path(prefix + ".manifest.json"),
+	}
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var generator: UntrackedAccess = AccessA.new()
+	for step: String in [
+		"first",
+		"repeat",
+		"implementation",
+		"setting",
+		"dependency",
+		"untracked",
+		"untracked_repeat",
+		"partial",
+		"partial_repeat",
+	]:
+		if step == "implementation":
+			generator = AccessB.new()
+		elif step == "setting":
+			generator.setting = "blue"
+		elif step == "dependency":
+			var _rewritten: String = _write_text(template_path, "two")
+		elif step == "untracked":
+			generator = UntrackedAccess.new()
+		elif step == "partial":
+			generator = PartialAccess.new()
+		generator.template_path = template_path
+		var _configured: GFConfigPipeline = pipeline.configure_stages(
+			null,
+			null,
+			null,
+			null,
+			null,
+			generator
+		)
+		var result: Dictionary = pipeline.export_profile(profile, options)
+		assert_true(
+			GFVariantData.get_option_bool(result, "success"),
+			step + str(result.get("error"))
+		)
+		var expected_implementation: String = "unknown"
+		if generator is AccessA:
+			expected_implementation = "A"
+		elif generator is AccessB:
+			expected_implementation = "B"
+		elif generator is PartialAccess:
+			expected_implementation = "partial"
+		assert_string_contains(
+			FileAccess.get_file_as_string(target.access_output_path),
+			"# implementation=%s flavor=%s template=%s"
+			% [
+				expected_implementation,
+				generator.setting,
+				FileAccess.get_file_as_string(template_path),
+			]
+		)

@@ -169,7 +169,7 @@ def run_fresh_import(godot: str, workspace: Path, logs: Path, deadline: float) -
 def prepare_project(workspace: Path, *, standard_only: bool = False, platform_token: str = '') -> None:
     """新建验收工程并复制能力测试脚本，按标准库模式和平台令牌配置其启动场景。"""
     workspace.mkdir()
-    for capability in ('terrain_rgb', 'wfc_entropy', 'segment_visibility'):
+    for capability in ('terrain_rgb', 'wfc_entropy', 'segment_visibility', 'png_preview'):
         fixture = Path('tests/native') / capability / 'acceptance.gd'
         (workspace / fixture).parent.mkdir(parents=True)
         shutil.copy2(ROOT / fixture, workspace / fixture)

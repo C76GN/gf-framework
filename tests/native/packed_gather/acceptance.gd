@@ -11,6 +11,7 @@ func _ready() -> void:
 		print("GF_NATIVE_STARTED=" + token)
 	_failures.append_array(preload("res://tests/native/terrain_rgb/acceptance.gd").check(true))
 	_failures.append_array(preload("res://tests/native/wfc_entropy/acceptance.gd").check(true))
+	_failures.append_array(preload("res://tests/native/png_preview/acceptance.gd").check(true))
 	_failures.append_array(preload("res://tests/native/segment_visibility/acceptance.gd").check(true))
 	_failures.append_array(preload("res://tests/native/row_match/acceptance.gd").check(true))
 	_failures.append_array(preload("res://tests/native/row_query/acceptance.gd").check(true))
@@ -29,7 +30,13 @@ func _ready() -> void:
 	var script_selected_native: bool = scripted.get_debug_snapshot().get("backend_selected", true)
 	_expect(not script_selected_native, "Explicit null selects script.")
 	_expect(
-		_publish(automatic, _columns(2), 2, PackedInt32Array([1]), 1) == OK,
+		_publish(
+			automatic,
+			_columns(2),
+			2,
+			PackedInt32Array([1]),
+			1
+		) == OK,
 		"The default publication must gather through the installed backend."
 	)
 	_check_worker_gather(automatic, OK)
@@ -95,7 +102,10 @@ func _ready() -> void:
 	}
 	var encoded: String = JSON.stringify(report)
 	if not token.is_empty():
-		var file: FileAccess = FileAccess.open("user://gf-native-" + token + ".json", FileAccess.WRITE)
+		var file: FileAccess = FileAccess.open(
+			"user://gf-native-" + token + ".json",
+			FileAccess.WRITE
+		)
 		if file != null:
 			var _written: bool = file.store_string(encoded)
 			file.close()
@@ -119,20 +129,48 @@ func _exit_tree() -> void:
 static func _print_android_report(encoded: String, token: String) -> String:
 	# The Android logger truncates long prints. ASCII chunks leave room for the launch and ABI prefix.
 	const CHUNK_CHARS: int = 768
-	var prefix: String = "GF_NATIVE_DATA_PART=%s:%s:" % [token, Engine.get_architecture_name()]
+	var prefix: String = (
+		"GF_NATIVE_DATA_PART=%s:%s:"
+		% [token, Engine.get_architecture_name()]
+	)
 	var payload: String = Marshalls.utf8_to_base64(encoded)
-	for offset: int in range(0, payload.length(), CHUNK_CHARS):
+	for offset: int in range(
+		0,
+		payload.length(),
+		CHUNK_CHARS
+	):
 		print(prefix + payload.substr(offset, CHUNK_CHARS))
 	return encoded.sha256_text()
 
 
 func _foundation_timings() -> Dictionary:
-	var image: Image = Image.create(256, 256, false, Image.FORMAT_RGB8)
-	image.fill(Color8(61, 123, 217))
+	var image: Image = Image.create(
+		256,
+		256,
+		false,
+		Image.FORMAT_RGB8
+	)
+	image.fill(
+		Color8(
+			61,
+			123,
+			217
+		)
+	)
 	var decode: Callable = GFHeightfield3D.samples_from_terrain_rgb_image.bind(image)
 	var adjacency_rules: Array[Dictionary] = []
-	var solve: Callable = GFWaveFunctionCollapse2D.solve_grid.bind(Vector2i(16, 16), [0, 1, 2, 3], adjacency_rules, {"seed": 927})
-	return {"terrain_rgb_256": _time_public_paths(decode), "wfc_entropy_16": _time_public_paths(solve)}
+	var solve: Callable = GFWaveFunctionCollapse2D.solve_grid.bind(
+		Vector2i(16, 16),
+		[
+			0,
+			1,
+			2,
+			3,
+		],
+		adjacency_rules,
+		{ "seed": 927 }
+	)
+	return { "terrain_rgb_256": _time_public_paths(decode), "wfc_entropy_16": _time_public_paths(solve) }
 
 
 func _time_public_paths(operation: Callable) -> Dictionary:
@@ -152,22 +190,32 @@ func _time_public_paths(operation: Callable) -> Dictionary:
 		var native_report: Dictionary = native.result
 		var script_report: Dictionary = scripted.result
 		var report_ok: bool = native_report.get("ok", false)
-		_expect(report_ok and native_report == script_report, "Timed public reports differ.")
+		_expect(
+			report_ok and native_report == script_report,
+			"Timed public reports differ."
+		)
 		if sample > 0:
 			native_usec.append(native.usec)
 			script_usec.append(scripted.usec)
-	return {"script_usec": script_usec, "native_usec": native_usec}
+	return { "script_usec": script_usec, "native_usec": native_usec }
 
 
 func _timed_call(operation: Callable) -> Dictionary:
 	var started: int = Time.get_ticks_usec()
 	var result: Dictionary = operation.call()
-	return {"usec": Time.get_ticks_usec() - started, "result": result}
+	return { "usec": Time.get_ticks_usec() - started, "result": result }
 
 
 func _check_worker_gather(publication: GFDataBatchPublication, expected: Error) -> void:
 	var worker: Thread = Thread.new()
-	var gather: Callable = publication.publish_gather_copy.bind(_columns(2), 2, 5, PackedInt32Array([1]), 2, 2)
+	var gather: Callable = publication.publish_gather_copy.bind(
+		_columns(2),
+		2,
+		5,
+		PackedInt32Array([1]),
+		2,
+		2
+	)
 	if worker.start(gather) != OK:
 		_expect(false, "Could not start the gather worker.")
 		return
@@ -178,9 +226,15 @@ func _check_worker_gather(publication: GFDataBatchPublication, expected: Error) 
 		matches_expected = status == expected
 	_expect(matches_expected, "The publisher must honor its backend policy on a serial worker.")
 	if expected == OK:
-		_expect(publication.get_current().copy_int32_column(0) == PackedInt32Array([2147483647]), "The worker must publish the selected row.")
+		_expect(
+			publication.get_current().copy_int32_column(0) == PackedInt32Array([2147483647]),
+			"The worker must publish the selected row."
+		)
 	else:
-		_expect(publication.get_last_failure() == GFDataBatchPublication.Failure.WRONG_THREAD, "A required backend must reject worker use.")
+		_expect(
+			publication.get_last_failure() == GFDataBatchPublication.Failure.WRONG_THREAD,
+			"A required backend must reject worker use."
+		)
 
 
 func _check_shared_service(backend: GFDataBatchBackend) -> void:
@@ -202,7 +256,10 @@ func _check_shared_service(backend: GFDataBatchBackend) -> void:
 		indices,
 		7
 	)
-	_expect(first_result == OK, "First publisher could not gather.")
+	_expect(
+		first_result == OK,
+		"First publisher could not gather."
+	)
 	first_owner.close()
 	var second_result: Error = _publish(
 		second_owner,

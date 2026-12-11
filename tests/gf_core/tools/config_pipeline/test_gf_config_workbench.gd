@@ -1428,8 +1428,8 @@ func test_inspect_strict_warning_reports_read_only_completion() -> void:
 	await get_tree().process_frame
 
 
-## 严格 warning 的预览与真实导出按实际写出状态提示，保留已写文件的既有文案。
-func test_strict_failure_preserves_honest_written_artifact_status() -> void:
+## 严格预览和发布共用同一写前门禁，已发布字节保持不变。
+func test_strict_failure_preserves_existing_artifact() -> void:
 	var dock: ActiveConfigDock = ActiveConfigDock.new()
 	add_child_autofree(dock)
 	var session: _SESSION_SCRIPT = dock.get("_session")
@@ -1455,7 +1455,7 @@ func test_strict_failure_preserves_honest_written_artifact_status() -> void:
 	)
 	var preview_runner: Dictionary = GFVariantData.get_option_dictionary(preview, "runner_result")
 	assert_false(GFVariantData.get_option_bool(preview, "success"))
-	assert_true(
+	assert_false(
 		GFVariantData.get_option_bool(preview_runner, "success"),
 		str(preview)
 	)
@@ -1471,6 +1471,12 @@ func test_strict_failure_preserves_honest_written_artifact_status() -> void:
 	assert_true(report.text.begins_with("严格质量检查未通过；本次未写入文件。\n"))
 	assert_false(report.text.contains("文件操作已完成"))
 	assert_false(FileAccess.file_exists(profile.output_path))
+	var baseline: Dictionary = session.run_operation("export", {})
+	assert_true(
+		GFVariantData.get_option_bool(baseline, "success"),
+		str(baseline)
+	)
+	var baseline_bytes: PackedByteArray = FileAccess.get_file_as_bytes(profile.output_path)
 	var result: Dictionary = session.run_operation(
 		"export",
 		{ "strict": true }
@@ -1480,14 +1486,14 @@ func test_strict_failure_preserves_honest_written_artifact_status() -> void:
 		GFVariantData.get_option_int(result, "exit_code"),
 		1
 	)
-	assert_true(
+	assert_false(
 		GFVariantData.get_option_bool(
 			GFVariantData.get_option_dictionary(result, "runner_result"),
 			"success"
 		),
 		str(result)
 	)
-	assert_true(
+	assert_false(
 		GFVariantData.get_option_bool(
 			GFVariantData.get_option_dictionary(
 				GFVariantData.get_option_dictionary(result, "runner_result"),
@@ -1496,10 +1502,13 @@ func test_strict_failure_preserves_honest_written_artifact_status() -> void:
 			"written"
 		)
 	)
-	assert_true(FileAccess.file_exists(profile.output_path))
+	assert_eq(
+		FileAccess.get_file_as_bytes(profile.output_path),
+		baseline_bytes
+	)
 	report.text = GFConfigPipelineCommand.new().make_output_text(result)
 	dock.call("_show_result", result)
-	assert_true(report.text.begins_with("文件操作已完成；严格质量检查未通过。\n"))
+	assert_true(report.text.begins_with("严格质量检查未通过；本次未写入文件。\n"))
 	await get_tree().process_frame
 
 
@@ -1828,6 +1837,20 @@ func test_dock_exposes_complete_workflow_without_writing_settings() -> void:
 				false
 			),
 			control_name
+		)
+	for button_name: String in [
+		"DryRun",
+		"Export",
+		"Diff",
+	]:
+		var button: Button = dock.find_child(
+			button_name,
+			true,
+			false
+		) as Button
+		assert_false(
+			button.text.strip_edges().is_empty(),
+			button_name
 		)
 	var setting_unchanged: bool = ProjectSettings.get_setting("gf/config_pipeline/default_profile_path", null) == before
 	assert_true(setting_unchanged)

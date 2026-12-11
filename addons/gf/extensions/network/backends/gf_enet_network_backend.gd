@@ -79,23 +79,34 @@ var _peer_generation: int = 0
 # --- 公共方法 ---
 
 ## 启动 ENet 主机。
-## 支持 options: port, max_clients, max_channels, in_bandwidth, out_bandwidth。
+## bind_ip 缺省为通配地址，指定本机 IPv4 或 IPv6 时只在该地址监听。
 ## [br]
 ## @api public
+## [br]
+## @since 3.17.0
 ## [br]
 ## @param options: 操作选项字典。
 ## [br]
 ## @return Godot 错误码。
 ## [br]
-## @schema options: Dictionary，支持 port、max_clients、max_channels、in_bandwidth、out_bandwidth。
+## @schema options: Dictionary，支持 port、bind_ip、max_clients、max_channels、in_bandwidth、out_bandwidth。
 func host(options: Dictionary = {}) -> Error:
 	var port: int = GFVariantData.get_option_int(options, "port")
-	if port <= 0:
+	var raw_address: Variant = options.get("bind_ip", "*")
+	if (
+		port <= 0
+		or port > 65535
+		or not raw_address is String
+	):
+		return ERR_INVALID_PARAMETER
+	var address: String = raw_address
+	if address != "*" and not address.is_valid_ip_address():
 		return ERR_INVALID_PARAMETER
 
 	if not _close_peer(false):
 		return ERR_UNAVAILABLE
 	_peer = ENetMultiplayerPeer.new()
+	_peer.set_bind_ip(address)
 	var error: Error = _peer.create_server(
 		port,
 		GFVariantData.get_option_int(
@@ -111,7 +122,10 @@ func host(options: Dictionary = {}) -> Error:
 		_peer = null
 		return error
 
-	_endpoint = "0.0.0.0:%d" % port
+	_endpoint = (
+		("[%s]:%d" if address.contains(":") else "%s:%d")
+		% [address, port]
+	)
 	_is_server = true
 	_connect_peer_signals()
 	_last_status = _peer.get_connection_status()

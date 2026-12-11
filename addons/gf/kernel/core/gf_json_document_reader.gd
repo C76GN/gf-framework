@@ -31,6 +31,11 @@ enum Root {
 
 # --- 常量 ---
 
+## 精确整数及源码定位由制作工具和文档入口共用。
+## [br]
+## @api private
+const _SOURCE_PARSER = preload("res://addons/gf/kernel/core/gf_json_source_parser.gd")
+
 ## 供无全局类缓存的命令行宿主加载路径规范化工具。
 ## [br]
 ## @api private
@@ -61,11 +66,11 @@ const _DEFAULT_LIMITS: Dictionary = {
 ## [br]
 ## @param options: 本次读取的预算与成员名策略。
 ## [br]
-## @schema options: Dictionary。四项预算均可单独设为正整数。max_bytes 默认 1048576 个 UTF-8 字节。max_depth 默认 64 层，根容器为第 1 层。max_nodes 默认 131072，每个容器、标量值和对象成员名各计一个节点。max_string_chars 默认 1048576，按每个键或字符串解码后的 Unicode 码点数计量。reject_duplicate_members 与 include_content_sha256 均为可选 bool，默认 false。
+## @schema options: Dictionary。四项预算均可单独设为正整数。max_bytes 默认 1048576 个 UTF-8 字节。max_depth 默认 64 层，根容器为第 1 层。max_nodes 默认 131072，每个容器、标量值和对象成员名各计一个节点。max_string_chars 默认 1048576，按每个键或字符串解码后的 Unicode 码点数计量。exact_integers、reject_duplicate_members 与 include_content_sha256 均为可选 bool，默认 false。
 ## [br]
 ## @return: 读取结果和实际采用的预算，失败时可检查 error_kind 和 error。
 ## [br]
-## @schema return: Dictionary 包含 ok、data、source_path、size_bytes、error_kind、error 及四项 max_* 预算。data 成功为 Dictionary 或 Array，失败为 null。请求 include_content_sha256 时另含同一份完整原文的 content_sha256。预算无效返回 invalid_options，超过上限分别返回 payload_too_large、nesting_too_deep、too_many_nodes 或 string_too_long。
+## @schema return: Dictionary 包含 ok、data、source_path、size_bytes、error_kind、error 及四项 max_* 预算。data 成功为 Dictionary 或 Array，失败为 null。请求 include_content_sha256 时另含同一份完整原文的 content_sha256。预算无效返回 invalid_options，超过上限分别返回 payload_too_large、nesting_too_deep、too_many_nodes 或 string_too_long。语法或非有限数值为 parse_failed；exact_integers 下超出 int64 的整数为 number_out_of_range。
 static func parse_text(
 	text: String,
 	roots: Root,
@@ -108,11 +113,11 @@ static func parse_text(
 ## [br]
 ## @param options: 本次读取的预算、重复成员名与原文摘要策略。
 ## [br]
-## @schema options: Dictionary，与 parse_text 使用相同的 max_bytes、max_depth、max_nodes、max_string_chars、reject_duplicate_members 和 include_content_sha256，默认预算相同。
+## @schema options: Dictionary，与 parse_text 使用相同的 max_bytes、max_depth、max_nodes、max_string_chars、reject_duplicate_members、exact_integers 和 include_content_sha256，默认预算相同。
 ## [br]
 ## @return: 带规范化来源路径、实际字节数和错误分类的读取结果。
 ## [br]
-## @schema return: Dictionary，与 parse_text 相同。未取得完整原文时请求的 content_sha256 为空。打开失败为 open_failed，无效 UTF-8 或短读为 read_failed。语法或非有限数值为 parse_failed，根类型不符为 invalid_root_type，严格模式重复键为 duplicate_member。
+## @schema return: Dictionary，与 parse_text 相同。未取得完整原文时请求的 content_sha256 为空。打开失败为 open_failed，无效 UTF-8 或短读为 read_failed。语法或非有限数值为 parse_failed，根类型不符为 invalid_root_type，严格模式重复键为 duplicate_member，exact_integers 下超出 int64 的整数为 number_out_of_range。
 static func read_file(
 	path: String,
 	roots: Root,
@@ -247,7 +252,11 @@ static func _new_report(
 					"Expected a positive integer for %s." % key
 				)
 			report[key] = value
-		elif key == "include_content_sha256" or key == "reject_duplicate_members":
+		elif key in [
+			"include_content_sha256",
+			"reject_duplicate_members",
+			"exact_integers",
+		]:
 			if not value is bool:
 				return _fail(
 					report,
@@ -290,19 +299,54 @@ static func _parse_text(
 	options: Dictionary,
 	report: Dictionary
 ) -> Dictionary:
-	var admitted: String = _scan_text(text, report)
+	var exact: bool = options.get("exact_integers", false)
+	var admitted: String = _scan_text(
+		text,
+		report,
+		exact
+	)
 	if report.error_kind != "":
 		return report
-	var parser: JSON = JSON.new()
-	if parser.parse(admitted) != OK:
-		return _fail(
-			report,
-			"parse_failed",
-			"parse_failed",
-			"Line %d: %s."
-			% [parser.get_error_line(), parser.get_error_message()]
+	var value: Variant
+	if exact:
+		var parsed: Dictionary = _SOURCE_PARSER.new().parse_text(
+			text,
+			{
+				"max_depth": report.max_depth,
+				"max_nodes": report.max_nodes,
+				"max_string_bytes": report.max_bytes,
+				"capture_spans": false,
+				"reject_duplicate_members": options.get("reject_duplicate_members", false),
+			},
+			_decode_document_float
 		)
-	var value: Variant = parser.data
+		if not parsed.ok:
+			var reason: String = str(parsed.error_kind)
+			match reason:
+				"invalid_json", "invalid_unicode_escape", "non_finite_number":
+					reason = "parse_failed"
+				"duplicate_field":
+					reason = "duplicate_member"
+			report["pointer"] = parsed.pointer
+			report["span"] = parsed.span
+			return _fail(
+				report,
+				reason,
+				reason,
+				str(parsed.error)
+			)
+		value = parsed.value
+	else:
+		var parser: JSON = JSON.new()
+		if parser.parse(admitted) != OK:
+			return _fail(
+				report,
+				"parse_failed",
+				"parse_failed",
+				"Line %d: %s."
+				% [parser.get_error_line(), parser.get_error_message()]
+			)
+		value = parser.data
 	var object_allowed: bool = value is Dictionary and roots != Root.ARRAY
 	var array_allowed: bool = value is Array and roots != Root.OBJECT
 	if not (object_allowed or array_allowed):
@@ -313,7 +357,7 @@ static func _parse_text(
 			"Expected %s, received %s."
 			% [Root.keys()[roots], type_string(typeof(value))]
 		)
-	if options.get("reject_duplicate_members", false):
+	if not exact and options.get("reject_duplicate_members", false):
 		var offset: int = _find_duplicate_member(text)
 		if offset >= 0:
 			return _fail(
@@ -331,7 +375,11 @@ static func _parse_text(
 ## 仅在数字需要精度归一时分配替换片段。严格限制未闭合或非法转义的扫描边界。
 ## [br]
 ## @api private
-static func _scan_text(text: String, report: Dictionary) -> String:
+static func _scan_text(
+	text: String,
+	report: Dictionary,
+	exact: bool
+) -> String:
 	var fragments: PackedStringArray = PackedStringArray()
 	var unchanged: int = 0
 	var depth: int = 0
@@ -401,6 +449,14 @@ static func _scan_text(text: String, report: Dictionary) -> String:
 			)
 			var normalized: String = ""
 			if _json_number_token_is_structurally_valid(token):
+				if (
+					exact
+					and not token.contains(".")
+					and not token.contains("e")
+					and not token.contains("E")
+				):
+					index = end
+					continue
 				normalized = _normalize_json_number_token(token)
 			if normalized.is_empty():
 				var _number: Dictionary = _fail(
@@ -697,6 +753,15 @@ static func _json_number_token_is_structurally_valid(token: String) -> bool:
 		if index == exponent_start:
 			return false
 	return index == token.length()
+
+
+## 沿用普通文档相同的归一化与浮点转换；精确保整只改变整数 token 的类型。
+## [br]
+## @api private
+static func _decode_document_float(token: String) -> Dictionary:
+	var normalized: String = _normalize_json_number_token(token)
+	var number: float = normalized.to_float()
+	return { "ok": not normalized.is_empty() and is_finite(number), "value": number }
 
 
 ## 对已通过语法检查的数字提取最多 18 位有效数字并转换必要的科学计数表示；仍触发解析器指数警告则拒绝，不保证超长数字的任意精度。

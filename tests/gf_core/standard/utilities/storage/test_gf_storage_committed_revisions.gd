@@ -42,6 +42,43 @@ func after_each() -> void:
 
 # --- 公共方法 ---
 
+func test_linux_file_size_limit_reports_write_failure_for_all_save_modes() -> void:
+	if OS.get_name() != "Linux":
+		pass_test("RLIMIT_FSIZE is exercised in the Linux runner.")
+		return
+	var launcher: String = ProjectSettings.globalize_path("res://tests/gf_core/fixtures/storage/run_write_quota_probe.py")
+	var output: Array = []
+	var code: int = OS.execute(
+		"python3",
+		[
+			launcher,
+			OS.get_executable_path(),
+			ProjectSettings.globalize_path("res://"),
+		],
+		output,
+		true
+	)
+	var transcript: String = "\n".join(PackedStringArray(output))
+	for line: String in transcript.split("\n", false):
+		if line.begins_with("QUOTA_RESULT ") or line.begins_with("QUOTA_BUFFERED "):
+			print(line)
+	assert_eq(
+		code,
+		0,
+		transcript.right(4096)
+	)
+	assert_string_contains(transcript, "GF_STORAGE_WRITE_QUOTA=")
+	for mode: int in [
+		-1,
+		GFStorageUtility.AsyncExecutionMode.COOPERATIVE,
+		GFStorageUtility.AsyncExecutionMode.THREADED,
+	]:
+		assert_string_contains(
+			transcript,
+			"QUOTA_RESULT mode=" + str(mode)
+		)
+
+
 func test_revision_api_preserves_schema1_default_and_read_behavior() -> void:
 	assert_eq(
 		_storage.save_data(
@@ -1072,7 +1109,7 @@ func test_json_async_read_pairs_actual_source_and_duplicate_preserves_but_dictio
 	)
 	assert_eq(
 		read.to_dict().size(),
-		11
+		12
 	)
 
 
@@ -1764,3 +1801,99 @@ class _RevisionResetFailureStorage extends GFStorageUtility:
 		if fail_stage == &"cleanup" and member_kind == &"family_container":
 			return ERR_FILE_CANT_WRITE
 		return super.remove_reset_family_member_for_framework(member_kind, path)
+
+
+func test_committed_state_open_failure_preserves_diagnostic_until_the_result_is_reconfigured() -> void:
+	assert_eq(
+		_storage.create_revision_storage(),
+		OK
+	)
+	assert_eq(
+		_storage.save_data(
+			"slot.json",
+			{ "value": 1 }
+		),
+		OK
+	)
+	var path: String = _state_path("slot.json")
+	var physical: String = ProjectSettings.globalize_path(path)
+	var windows: bool = OS.get_name() == "Windows"
+	var permissions: int = 0 if windows else FileAccess.get_unix_permissions(path)
+	if windows:
+		assert_eq(
+			OS.execute(
+				"icacls",
+				[
+					physical,
+					"/deny",
+					"*S-1-1-0:(RD)",
+				]
+			),
+			0
+		)
+	else:
+		assert_eq(
+			FileAccess.set_unix_permissions(path, 0),
+			OK
+		)
+	var check: FileAccess = FileAccess.open(path, FileAccess.READ)
+	var expected: Error = FileAccess.get_open_error()
+	if check == null:
+		var failed: GFStorageReadResult = _storage.load_data("slot.json")
+		assert_false(failed.ok)
+		assert_eq(failed.error_code, expected)
+		var diagnostic: Dictionary = failed.io_diagnostic.duplicate()
+		assert_eq(
+			GFVariantData.get_option_int(diagnostic, "error_code"),
+			int(expected)
+		)
+		assert_eq(
+			GFVariantData.get_option_string(diagnostic, "operation"),
+			"open_read"
+		)
+		assert_eq(
+			GFVariantData.get_option_string(diagnostic, "member"),
+			"committed-state"
+		)
+		for mode: GFStorageUtility.AsyncExecutionMode in [GFStorageUtility.AsyncExecutionMode.COOPERATIVE, GFStorageUtility.AsyncExecutionMode.THREADED]:
+			_replace_storage(GFStorageUtility.new())
+			_storage.async_execution_mode = mode
+			var operation: GFStorageAsyncOperation = _storage.load_data_request_async("slot.json")
+			assert_true(operation.is_completed())
+			assert_eq(
+				operation.get_result().get_io_diagnostic(),
+				diagnostic
+			)
+			assert_eq(_storage.last_load_result.io_diagnostic, diagnostic)
+		assert_true(failed.duplicate_result().configure_success({}).io_diagnostic.is_empty())
+		assert_true(failed.duplicate_result().configure_failure("schema", ERR_INVALID_DATA).io_diagnostic.is_empty())
+		assert_eq(failed.io_diagnostic, diagnostic)
+	else:
+		check.close()
+	if windows:
+		assert_eq(
+			OS.execute(
+				"icacls",
+				[
+					physical,
+					"/remove:d",
+					"*S-1-1-0",
+				]
+			),
+			0
+		)
+	else:
+		assert_eq(
+			FileAccess.set_unix_permissions(path, permissions),
+			OK
+		)
+	if expected == OK:
+		if windows:
+			fail_test("The test ACL did not deny reading the committed state.")
+		else:
+			pending("The current user can bypass Unix file permissions.")
+		return
+	_replace_storage(GFStorageUtility.new())
+	var recovered: GFStorageReadResult = _storage.load_data("slot.json")
+	assert_true(recovered.ok)
+	assert_true(recovered.io_diagnostic.is_empty())

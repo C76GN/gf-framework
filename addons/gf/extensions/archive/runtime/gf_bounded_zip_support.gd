@@ -1,6 +1,6 @@
 @tool
 
-# GF Config Pipeline 有界 ZIP 支持：为可信消费方提供同一私有快照上的中央目录预检与受控读取。
+# GF Archive 有界 ZIP 支持：为可信消费方提供同一私有快照上的中央目录预检与受控读取。
 #
 # 这里只验证 ZIP 格式、portable 路径和资源预算，不解释 XLSX
 # 布局或目标目录策略，也不提供通用解包入口或向调用方目标目录写入。快照
@@ -323,7 +323,7 @@ static var _snapshot_mutex: Mutex = Mutex.new()
 ## [br]
 ## @api framework_internal
 ## [br]
-## @layer tools/config_pipeline
+## @layer extensions/archive
 ## [br]
 ## @param archive_path: ZIP 文件路径。
 ## [br]
@@ -366,7 +366,7 @@ static func open_archive(
 ## [br]
 ## @api framework_internal
 ## [br]
-## @layer tools/config_pipeline
+## @layer extensions/archive
 ## [br]
 ## @return 任何会话均不能越过的归档压缩字节数。
 static func get_absolute_max_archive_bytes() -> int:
@@ -377,7 +377,7 @@ static func get_absolute_max_archive_bytes() -> int:
 ## [br]
 ## @api framework_internal
 ## [br]
-## @layer tools/config_pipeline
+## @layer extensions/archive
 ## [br]
 ## @return 任何会话均不能越过的累计解压字节数。
 static func get_absolute_max_total_uncompressed_bytes() -> int:
@@ -393,7 +393,7 @@ static func get_absolute_max_total_uncompressed_bytes() -> int:
 ## [br]
 ## @api framework_internal
 ## [br]
-## @layer tools/config_pipeline
+## @layer extensions/archive
 ## [br]
 ## @param archive_path: ZIP 文件路径。
 ## [br]
@@ -431,7 +431,7 @@ static func inspect_archive(
 ## [br]
 ## @api framework_internal
 ## [br]
-## @layer tools/config_pipeline
+## @layer extensions/archive
 ## [br]
 ## @param session: open_archive() 返回的 opaque session。
 ## [br]
@@ -476,7 +476,7 @@ static func get_inspection(session: Dictionary) -> Dictionary:
 ## [br]
 ## @api framework_internal
 ## [br]
-## @layer tools/config_pipeline
+## @layer extensions/archive
 ## [br]
 ## @param session: open_archive() 返回的 opaque session。
 ## [br]
@@ -500,13 +500,13 @@ static func get_files(session: Dictionary) -> PackedStringArray:
 ## [br]
 ## @api framework_internal
 ## [br]
-## @layer tools/config_pipeline
+## @layer extensions/archive
 ## [br]
 ## @param session: open_archive() 返回的 opaque session。
 ## [br]
 ## @param entry_path: 中央目录中的精确 entry 路径。
 ## [br]
-## @param max_actual_bytes: 调用方附加的单项实际字节上限；小于 1 时使用 session 上限。
+## @param max_actual_bytes: 调用方附加的单项实际字节上限；-1 使用 session 上限，0 不启动读取，也不会消费条目。
 ## [br]
 ## @return 读取结果；ok 为 true 时 bytes 可用。
 ## [br]
@@ -565,6 +565,20 @@ static func read_entry(
 	var consumed_actual_bytes: int = _option_int(state, "consumed_actual_bytes")
 	var session_actual_limit: int = _limit(limits, "max_total_uncompressed_bytes")
 	var remaining_session_bytes: int = session_actual_limit - consumed_actual_bytes
+	if max_actual_bytes < -1:
+		return _make_read_failure(
+			entry_path,
+			"Invalid per-read ZIP budget.",
+			ERR_INVALID_PARAMETER,
+			declared_size
+		)
+	if max_actual_bytes == 0:
+		return _make_read_failure(
+			entry_path,
+			"ZIP caller read budget is exhausted.",
+			ERR_OUT_OF_MEMORY,
+			declared_size
+		)
 	if max_actual_bytes > 0:
 		effective_limit = mini(effective_limit, max_actual_bytes)
 	effective_limit = mini(effective_limit, remaining_session_bytes)
@@ -641,11 +655,19 @@ static func read_entry(
 	if compression_method == 0:
 		bytes = compressed_bytes
 	elif compression_method == 8:
-		bytes = _decompress_zip_deflate(
+		var decoded: Dictionary = _decompress_zip_deflate(
 			compressed_bytes,
 			declared_size,
 			declared_crc32
 		)
+		if not decoded.ok:
+			return _make_read_failure(
+				entry_path,
+				"ZIP entry DEFLATE stream is invalid.",
+				ERR_FILE_CORRUPT,
+				declared_size
+			)
+		bytes = decoded.bytes
 	else:
 		return _make_read_failure(
 			entry_path,
@@ -703,7 +725,7 @@ static func read_entry(
 ## [br]
 ## @api framework_internal
 ## [br]
-## @layer tools/config_pipeline
+## @layer extensions/archive
 ## [br]
 ## @param session: open_archive() 返回的 opaque session。
 ## [br]
@@ -2779,7 +2801,7 @@ static func _decompress_zip_deflate(
 	compressed_bytes: PackedByteArray,
 	declared_size: int,
 	declared_crc32: int
-) -> PackedByteArray:
+) -> Dictionary:
 	# ZIP method 8 stores a raw DEFLATE stream. Godot intentionally exposes
 	# zlib/gzip wrappers rather than raw DEFLATE, so bind the already-declared
 	# CRC32 and size into a minimal gzip envelope before bounded decompression.
@@ -2800,7 +2822,27 @@ static func _decompress_zip_deflate(
 	wrapped.append_array(compressed_bytes)
 	_append_uint32_le(wrapped, declared_crc32)
 	_append_uint32_le(wrapped, declared_size)
-	return wrapped.decompress(declared_size, FileAccess.COMPRESSION_GZIP)
+	if declared_size == 0:
+		# 解码器需消费整个 gzip 包，且不能消费包尾以外的字节。两者都满足才确认到达流尾。
+		var decoder: StreamPeerGZIP = StreamPeerGZIP.new()
+		var valid: bool = decoder.start_decompression(false, 2048) == OK
+		if valid:
+			var read: Array = decoder.put_partial_data(wrapped)
+			valid = (
+				read[0] == OK
+				and read[1] == wrapped.size()
+				and decoder.get_available_bytes() == 0
+			)
+		if valid:
+			var end_probe: Array = decoder.put_partial_data(PackedByteArray([0xff]))
+			valid = (
+				end_probe[0] == OK
+				and end_probe[1] == 0
+				and decoder.get_available_bytes() == 0
+			)
+		return { "ok": valid, "bytes": PackedByteArray() }
+	var data: PackedByteArray = wrapped.decompress(declared_size, FileAccess.COMPRESSION_GZIP)
+	return { "ok": not data.is_empty(), "bytes": data }
 
 
 ## 将 value 的低 32 位按小端顺序追加四个字节。

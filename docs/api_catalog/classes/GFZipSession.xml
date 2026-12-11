@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFZipSession" path="addons/gf/extensions/archive/runtime/gf_zip_session.gd" module="extensions/archive" extends="RefCounted" classDigest="e4d8f3c4090780c095c32808232ae1c0993db777cb6c5b861c5c05c982c01555">
+	<description>绑定到创建线程的有界只读 ZIP 快照。读取结束后在同一线程显式关闭。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">runtime_handle</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants />
+	<properties />
+	<methods>
+		<member kind="method" name="open">
+			<signature>static func open( path: String, limits: Dictionary = {}, expected_identity: Dictionary = {} ) -&gt; Dictionary:</signature>
+			<description>校验归档和预算后打开私有快照。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">path: 本地归档路径。</tag>
+				<tag name="param">limits: 归档大小、条目数、解压量与路径预算。</tag>
+				<tag name="param">expected_identity: 可选输入身份。</tag>
+				<tag name="return">打开结果。</tag>
+				<tag name="schema">limits: max_archive_bytes、max_entry_count、max_entry_compressed_bytes、max_entry_uncompressed_bytes、max_total_uncompressed_bytes、max_path_length、max_path_depth。</tag>
+				<tag name="schema">expected_identity: size_bytes 和 sha256。</tag>
+				<tag name="schema">return: 成功返回 ok、session。失败返回 issue_code、error 和 inspection。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_files">
+			<signature>func get_files() -&gt; PackedStringArray:</signature>
+			<description>列出快照中的条目名。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">独立的名称数组。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="read_entry">
+			<signature>func read_entry(path: String, max_bytes: int = -1) -&gt; Dictionary:</signature>
+			<description>在创建线程消费一个条目。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">path: 预检通过的归档内路径。</tag>
+				<tag name="param">max_bytes: 本次最大实际字节数。-1 使用会话限额，0 不启动读取，更小的负数无效。预算拒绝后可重试。</tag>
+				<tag name="return">读取结果。</tag>
+				<tag name="schema">return: ok、bytes、declared_size_bytes、actual_size_bytes、error 和 error_code。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_inspection">
+			<signature>func get_inspection() -&gt; Dictionary:</signature>
+			<description>返回中央目录预检结果。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">独立的诊断报告。</tag>
+				<tag name="schema">return: ok、entries、issue_codes 和预算统计。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="close">
+			<signature>func close() -&gt; Error:</signature>
+			<description>在打开会话的线程关闭快照并归还容量。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">清理结果。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

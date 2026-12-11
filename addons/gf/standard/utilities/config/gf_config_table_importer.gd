@@ -93,7 +93,7 @@ static func parse_json_table(text: String, options: Dictionary = {}) -> Dictiona
 ## [br]
 ## @param options: 可选参数，支持 source、row_numbers、header_row、trim_cells、skip_empty_lines、reject_duplicate_headers、reject_empty_header、require_header、comment_prefixes、comment_row_prefixes、comment_column_prefixes、comment_prefix_case_sensitive、enable_condition_directives、condition_symbols、condition_directive_prefix 和 error_prefix；另支持互斥的 work_limits 或 work_budget。
 ## [br]
-## @schema options: Dictionary，可包含 source、row_numbers、header_row、trim_cells、skip_empty_lines、reject_duplicate_headers、reject_empty_header、require_header、comment_prefixes、comment_row_prefixes、comment_column_prefixes、comment_prefix_case_sensitive、enable_condition_directives、condition_symbols、condition_directive_prefix 和 error_prefix；work_limits 为 GFConfigWorkBudget 限制字典，work_budget 为共享操作句柄，两者互斥。
+## @schema options: Dictionary，可包含 source、row_numbers、header_row、trim_cells、strict_row_width、skip_empty_lines、reject_duplicate_headers、reject_empty_header、require_header、comment_prefixes、comment_row_prefixes、comment_column_prefixes、comment_prefix_case_sensitive、enable_condition_directives、condition_symbols、condition_directive_prefix 和 error_prefix；work_limits 为 GFConfigWorkBudget 限制字典，work_budget 为共享操作句柄，两者互斥。
 ## [br]
 ## @return 结果字典，包含 success、data、header、row_locations 与 error。
 ## [br]
@@ -128,7 +128,7 @@ static func parse_rows_table(rows: Array[PackedStringArray], options: Dictionary
 ## [br]
 ## @param options: 可选参数，支持 delimiter、trim_cells、skip_empty_lines、reject_duplicate_headers、header_row、comment_prefixes、comment_row_prefixes、comment_column_prefixes、comment_prefix_case_sensitive、enable_condition_directives、condition_symbols、condition_directive_prefix、source；另支持互斥的 work_limits 或 work_budget。
 ## [br]
-## @schema options: Dictionary，可包含 delimiter、trim_cells、skip_empty_lines、reject_duplicate_headers、header_row、comment_prefixes、comment_row_prefixes、comment_column_prefixes、comment_prefix_case_sensitive、enable_condition_directives、condition_symbols、condition_directive_prefix 和 source；work_limits 为 GFConfigWorkBudget 限制字典，work_budget 为共享操作句柄，两者互斥。
+## @schema options: Dictionary，可包含 delimiter、trim_cells、strict_row_width、skip_empty_lines、reject_duplicate_headers、header_row、comment_prefixes、comment_row_prefixes、comment_column_prefixes、comment_prefix_case_sensitive、enable_condition_directives、condition_symbols、condition_directive_prefix 和 source；work_limits 为 GFConfigWorkBudget 限制字典，work_budget 为共享操作句柄，两者互斥。
 ## [br]
 ## @return 结果字典，包含 success、data、header、row_locations 与 error。
 ## [br]
@@ -458,7 +458,7 @@ static func validate_json_record(
 ## [br]
 ## @param options: 可选参数，支持 delimiter、trim_cells、skip_empty_lines、reject_duplicate_headers、header_row、comment_prefixes、comment_row_prefixes、comment_column_prefixes、comment_prefix_case_sensitive、enable_condition_directives、condition_symbols、condition_directive_prefix 和 source；另支持互斥的 work_limits 或 work_budget。
 ## [br]
-## @schema options: Dictionary，可包含 delimiter、trim_cells、skip_empty_lines、reject_duplicate_headers、header_row、comment_prefixes、comment_row_prefixes、comment_column_prefixes、comment_prefix_case_sensitive、enable_condition_directives、condition_symbols、condition_directive_prefix 和 source；work_limits 为 GFConfigWorkBudget 限制字典，work_budget 为共享操作句柄，两者互斥。
+## @schema options: Dictionary，可包含 delimiter、trim_cells、strict_row_width、skip_empty_lines、reject_duplicate_headers、header_row、comment_prefixes、comment_row_prefixes、comment_column_prefixes、comment_prefix_case_sensitive、enable_condition_directives、condition_symbols、condition_directive_prefix 和 source；work_limits 为 GFConfigWorkBudget 限制字典，work_budget 为共享操作句柄，两者互斥。
 ## [br]
 ## @return 校验报告；解析失败时返回失败报告。
 ## [br]
@@ -883,6 +883,7 @@ static func _parse_rows_table(
 	var condition_stack: Array[Dictionary] = []
 	var header_found: bool = false
 	var source_header_width: int = 0
+	var strict_row_width: bool = GFVariantData.get_option_bool(options, "strict_row_width")
 
 	for row_array_index: int in range(rows.size()):
 		var row_work: int = rows[row_array_index].size() * (2 + comment_column_prefixes.size()) + header.size() * 2 + comment_row_prefixes.size() + condition_stack.size() + condition_symbols.size() + 1
@@ -991,6 +992,17 @@ static func _parse_rows_table(
 			comment_prefix_case_sensitive
 		):
 			continue
+		if strict_row_width and row.size() < source_header_width:
+			return _make_tabular_parse_failure(
+				GFDiagnosticMessage.create(
+					"config_pipeline.validation.tabular_error",
+					"%s parse failed: %s",
+					[error_prefix, "row_missing_cells"]
+				),
+				source,
+				row_number,
+				row.size() + 1
+			)
 		if row.size() > source_header_width:
 			return _make_tabular_parse_failure(
 				GFDiagnosticMessage.create(

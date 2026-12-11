@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "id": "gf.extension.archive",
+  "kind": "extension",
+  "dependencies": [],
+  "paths": [
+    "addons/gf/extensions/archive/**"
+  ],
+  "gf_extension_id": "gf.archive"
+}

@@ -577,6 +577,7 @@ func _validate_table_source(
 	if not GFVariantData.get_option_bool(report, "ok"):
 		report_builder.finalize_report(report)
 		return report
+	validation_options["__gf_require_resource_source_file"] = true
 	var table_report: Dictionary = schema.validate_table(records, validation_options)
 	report_builder.merge_report(
 		report,

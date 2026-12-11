@@ -1,6 +1,6 @@
 # GF Native
 
-GF Native is the optional platform addon for packed integer row selection, stable-ID row matching, Terrain-RGB height decoding, tiled WFC entropy solving and batched 2D segment visibility. Their public GF APIs select the installed capability automatically on the main thread.
+GF Native is the optional platform addon for packed integer row selection, stable-ID row matching, Terrain-RGB height decoding, tiled WFC entropy solving and batched 2D segment visibility, and target-sized PNG previews on Windows x86-64. The public GF APIs discover the installed capabilities.
 
 ## Install in a game
 
@@ -20,6 +20,8 @@ GFHeightfield3D uses the installed decoder for RGB8 and RGBA8 without enabling D
 The internal visibility class registers a versioned static method at scene initialization. Only this method uses a small C ABI binding with pre-resolved packed-array functions so that worker calls can use the existing Rust kernel. Scene teardown drains active calls. Keep the class internal and qualify packages with an empty import cache. Godot 4.7.2 can run deferred documentation generation for public extension classes during editor shutdown. [Godot issue #111048](https://github.com/godotengine/godot/issues/111048)
 
 The standard WFC API, `GFWaveFunctionCollapse2D.solve_grid()`, accelerates entropy-based selection on grids up to 4096 cells with 1–128 tile types. Worker threads, portable installations, other heuristics and larger caller-approved grids or tile sets use the script solver. Both paths support unrestricted and directional adjacency, fixed cells, periodic boundaries, step limits and the same seeded report. See the [WFC guide](../../docs/zh/standard/foundation/grid-spatial/wave-function-collapse-2d.md).
+
+`GFPngPreview.load_preview()` can run on a worker. The Windows x86-64 native backend decodes non-interlaced 8-bit RGB/RGBA images one row at a time and returns owned RGBA8 pixels. The standard API applies the input and fallback budgets on each platform. [PNG preview guide](../../docs/zh/standard/utilities/io/assets-jobs-warmup/asset-utility/index.md#大图预览)
 
 Enable GF Framework in Project Settings. To use integer gather, enable Data Batch in GF Workspace → GF Extensions. The usual five-argument `GFDataBatchPublication.create()` connects automatically on the main thread. An explicit sixth argument of `null` selects GDScript. A project can also supply its own backend or require a compatible backend. See the [Data Batch guide](../../docs/zh/extensions/data-batch/index.md#可选原生-gather).
 

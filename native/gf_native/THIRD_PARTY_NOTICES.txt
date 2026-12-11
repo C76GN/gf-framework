@@ -626,3 +626,36 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+adler2 2.0.1 (0BSD OR MIT OR Apache-2.0)
+https://static.crates.io/crates/adler2/adler2-2.0.1.crate
+
+bitflags 2.13.2 (MIT OR Apache-2.0)
+https://static.crates.io/crates/bitflags/bitflags-2.13.2.crate
+
+cfg-if 1.0.5 (MIT OR Apache-2.0)
+https://static.crates.io/crates/cfg-if/cfg-if-1.0.5.crate
+
+crc32fast 1.5.6 (MIT OR Apache-2.0)
+https://static.crates.io/crates/crc32fast/crc32fast-1.5.6.crate
+
+fdeflate 0.3.7 (MIT OR Apache-2.0)
+https://static.crates.io/crates/fdeflate/fdeflate-0.3.7.crate
+
+flate2 1.1.11 (MIT OR Apache-2.0)
+https://static.crates.io/crates/flate2/flate2-1.1.11.crate
+
+miniz_oxide 0.8.9 (MIT OR Zlib OR Apache-2.0)
+https://static.crates.io/crates/miniz_oxide/miniz_oxide-0.8.9.crate
+
+miniz_oxide 0.9.1 (MIT OR Zlib OR Apache-2.0)
+https://static.crates.io/crates/miniz_oxide/miniz_oxide-0.9.1.crate
+
+png 0.18.1 (MIT OR Apache-2.0)
+https://static.crates.io/crates/png/png-0.18.1.crate
+
+simd-adler32 0.3.10 (MIT)
+https://static.crates.io/crates/simd-adler32/simd-adler32-0.3.10.crate
+
+zlib-rs 0.6.9 (Zlib)
+https://static.crates.io/crates/zlib-rs/zlib-rs-0.6.9.crate

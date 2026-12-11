@@ -24,13 +24,14 @@ func test_duplicate_keeps_nested_payload_and_metadata_isolated() -> void:
 	var exported: Dictionary = copied.to_dict()
 	assert_eq(
 		exported.size(),
-		11
+		12
 	)
 	for field: String in [
 		"ok",
 		"payload",
 		"metadata",
 		"integrity_status",
+		"io_diagnostic",
 		"error_code",
 		"error",
 		"failure_kind",

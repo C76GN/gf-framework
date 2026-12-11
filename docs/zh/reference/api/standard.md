@@ -6,11 +6,11 @@
 
 | 类别 | 类 | 成员 | 方法 |
 |---|---:|---:|---:|
-| [运行时服务](#category-runtime_service) | 203 | 3575 | 2448 |
+| [运行时服务](#category-runtime_service) | 205 | 3583 | 2454 |
 | [协议与扩展点](#category-protocol) | 30 | 379 | 307 |
-| [资源定义](#category-resource_definition) | 123 | 1599 | 804 |
-| [运行时句柄](#category-runtime_handle) | 66 | 1032 | 686 |
-| [值对象](#category-value_object) | 73 | 1124 | 762 |
+| [资源定义](#category-resource_definition) | 124 | 1610 | 807 |
+| [运行时句柄](#category-runtime_handle) | 67 | 1035 | 689 |
+| [值对象](#category-value_object) | 74 | 1133 | 769 |
 | [领域模型](#category-domain_model) | 4 | 61 | 42 |
 | [事件契约](#category-event_contract) | 6 | 64 | 23 |
 | [编辑器 API](#category-editor_api) | 11 | 70 | 48 |
@@ -125,6 +125,7 @@
 | [`GFPhysicsQueryUtility`](classes/GFPhysicsQueryUtility.md#gfphysicsqueryutility) | `GFUtility` | `addons/gf/standard/utilities/spatial/gf_physics_query_utility.gd` |
 | [`GFPlacementSequenceMath`](classes/GFPlacementSequenceMath.md#gfplacementsequencemath) | `RefCounted` | `addons/gf/standard/foundation/math/gf_placement_sequence_math.gd` |
 | [`GFPlatformRuntime`](classes/GFPlatformRuntime.md#gfplatformruntime) | `GFUtility` | `addons/gf/standard/platform/gf_platform_runtime.gd` |
+| [`GFPngPreview`](classes/GFPngPreview.md#gfpngpreview) | `RefCounted` | `addons/gf/standard/utilities/assets/gf_png_preview.gd` |
 | [`GFPointerActivityUtility`](classes/GFPointerActivityUtility.md#gfpointeractivityutility) | `GFUtility` | `addons/gf/standard/input/runtime/gf_pointer_activity_utility.gd` |
 | [`GFPointerGestureUtility`](classes/GFPointerGestureUtility.md#gfpointergestureutility) | `GFUtility` | `addons/gf/standard/input/runtime/gf_pointer_gesture_utility.gd` |
 | [`GFPoissonDisc2D`](classes/GFPoissonDisc2D.md#gfpoissondisc2d) | `RefCounted` | `addons/gf/standard/foundation/math/gf_poisson_disc_2d.gd` |
@@ -196,6 +197,7 @@
 | [`GFTagSourceAdapter`](classes/GFTagSourceAdapter.md#gftagsourceadapter) | `RefCounted` | `addons/gf/standard/foundation/tags/gf_tag_source_adapter.gd` |
 | [`GFTextAutoFit`](classes/GFTextAutoFit.md#gftextautofit) | `Node` | `addons/gf/standard/utilities/ui/gf_text_auto_fit.gd` |
 | [`GFTextFitter`](classes/GFTextFitter.md#gftextfitter) | `RefCounted` | `addons/gf/standard/utilities/ui/gf_text_fitter.gd` |
+| [`GFTextPlaceholders`](classes/GFTextPlaceholders.md#gftextplaceholders) | `RefCounted` | `addons/gf/standard/foundation/text/gf_text_placeholders.gd` |
 | [`GFTextSearchScorer`](classes/GFTextSearchScorer.md#gftextsearchscorer) | `RefCounted` | `addons/gf/standard/foundation/collections/gf_text_search_scorer.gd` |
 | [`GFTextureSetClassifier`](classes/GFTextureSetClassifier.md#gftexturesetclassifier) | `RefCounted` | `addons/gf/standard/utilities/assets/gf_texture_set_classifier.gd` |
 | [`GFTimeUtility`](classes/GFTimeUtility.md#gftimeutility) | `GFTimeProvider` | `addons/gf/standard/utilities/time/gf_time_utility.gd` |
@@ -334,6 +336,7 @@
 | [`GFInputSwizzleModifier`](classes/GFInputSwizzleModifier.md#gfinputswizzlemodifier) | `GFInputModifier` | `addons/gf/standard/input/modifiers/gf_input_swizzle_modifier.gd` |
 | [`GFInputTapTrigger`](classes/GFInputTapTrigger.md#gfinputtaptrigger) | `GFInputTrigger` | `addons/gf/standard/input/triggers/gf_input_tap_trigger.gd` |
 | [`GFInputVirtualCursorModifier`](classes/GFInputVirtualCursorModifier.md#gfinputvirtualcursormodifier) | `GFInputModifier` | `addons/gf/standard/input/modifiers/gf_input_virtual_cursor_modifier.gd` |
+| [`GFMessageParametersValidationRule`](classes/GFMessageParametersValidationRule.md#gfmessageparametersvalidationrule) | `GFConfigValidationRule` | `addons/gf/standard/utilities/config/validation/gf_message_parameters_validation_rule.gd` |
 | [`GFModalAction`](classes/GFModalAction.md#gfmodalaction) | `Resource` | `addons/gf/standard/utilities/ui/gf_modal_action.gd` |
 | [`GFModalConfig`](classes/GFModalConfig.md#gfmodalconfig) | `Resource` | `addons/gf/standard/utilities/ui/gf_modal_config.gd` |
 | [`GFNodeStateActiveCondition`](classes/GFNodeStateActiveCondition.md#gfnodestateactivecondition) | `GFNodeStateCondition` | `addons/gf/standard/state_machine/node/gf_node_state_active_condition.gd` |
@@ -452,6 +455,7 @@
 | [`GFShaderParameterBinder`](classes/GFShaderParameterBinder.md#gfshaderparameterbinder) | `Node` | `addons/gf/standard/utilities/display/gf_shader_parameter_binder.gd` |
 | [`GFSignalBridgeBinding`](classes/GFSignalBridgeBinding.md#gfsignalbridgebinding) | `RefCounted` | `addons/gf/standard/utilities/signals/bridge/gf_signal_bridge_binding.gd` |
 | [`GFSignalConnection`](classes/GFSignalConnection.md#gfsignalconnection) | `RefCounted` | `addons/gf/standard/utilities/signals/gf_signal_connection.gd` |
+| [`GFSpatialCanvasRectCursor`](classes/GFSpatialCanvasRectCursor.md#gfspatialcanvasrectcursor) | `RefCounted` | `addons/gf/standard/utilities/spatial_canvas/gf_spatial_canvas_rect_cursor.gd` |
 | [`GFStorageAsyncOperation`](classes/GFStorageAsyncOperation.md#gfstorageasyncoperation) | `RefCounted` | `addons/gf/standard/utilities/storage/gf_storage_async_operation.gd` |
 | [`GFStorageFamilyResetAuthorization`](classes/GFStorageFamilyResetAuthorization.md#gfstoragefamilyresetauthorization) | `RefCounted` | `addons/gf/standard/utilities/storage/gf_storage_family_reset_authorization.gd` |
 | [`GFStorageOwnedRead`](classes/GFStorageOwnedRead.md#gfstorageownedread) | `RefCounted` | `addons/gf/standard/utilities/storage/gf_storage_owned_read.gd` |
@@ -513,6 +517,7 @@
 | [`GFResourceIdentity`](classes/GFResourceIdentity.md#gfresourceidentity) | `RefCounted` | `addons/gf/standard/utilities/assets/gf_resource_identity.gd` |
 | [`GFResourceLoadState`](classes/GFResourceLoadState.md#gfresourceloadstate) | `RefCounted` | `addons/gf/standard/utilities/assets/gf_resource_load_state.gd` |
 | [`GFResultDictionary`](classes/GFResultDictionary.md#gfresultdictionary) | `RefCounted` | `addons/gf/standard/foundation/validation/gf_result_dictionary.gd` |
+| [`GFRichTextValue`](classes/GFRichTextValue.md#gfrichtextvalue) | `RefCounted` | `addons/gf/standard/utilities/ui/gf_rich_text_value.gd` |
 | [`GFSceneOperationResult`](classes/GFSceneOperationResult.md#gfsceneoperationresult) | `RefCounted` | `addons/gf/standard/utilities/scene/gf_scene_operation_result.gd` |
 | [`GFSequenceContext`](classes/GFSequenceContext.md#gfsequencecontext) | `RefCounted` | `addons/gf/standard/sequence/gf_sequence_context.gd` |
 | [`GFSettingsLoadResult`](classes/GFSettingsLoadResult.md#gfsettingsloadresult) | `RefCounted` | `addons/gf/standard/utilities/settings/gf_settings_load_result.gd` |

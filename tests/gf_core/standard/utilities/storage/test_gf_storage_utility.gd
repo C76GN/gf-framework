@@ -1,6 +1,7 @@
 ## 测试 GFStorageUtility 的读写、加密与失败回滚行为。
 extends GutTest
 
+const CountingReadCodec = preload("fixtures/counted_storage_read_codec.gd")
 const _OWNED_TEST_TREE_SUPPORT = preload("res://tests/gf_core/support/gf_owned_test_tree_support.gd")
 const _GF_STORAGE_FAMILY_STORE_SCRIPT = preload("res://addons/gf/standard/utilities/storage/gf_storage_family_store.gd")
 var _storage: GFStorageUtility
@@ -32,6 +33,16 @@ class FaultyStorageUtility extends GFStorageUtility:
 		if file_name == fail_on_file_name:
 			return ERR_FILE_CANT_WRITE
 		return super._write_prepared_bytes(file_name, bytes)
+
+
+class UnreadableFamilyStorage extends GFStorageUtility:
+	func _prepare_family_for_read_after_readiness(_file_name: String) -> Error:
+		const TRACE = preload("res://addons/gf/standard/utilities/storage/gf_storage_io_trace.gd")
+		var file: FileAccess = TRACE.open(
+			_get_save_base_path().path_join("missing-test-member"),
+			FileAccess.READ
+		)
+		return OK if file != null else FileAccess.get_open_error()
 
 
 func _write_legacy_visible_data_file(file_name: String, data: Dictionary) -> String:
@@ -3168,6 +3179,111 @@ func test_transaction_commit_deduplicates_file_names() -> void:
 	_assert_transaction_records_absent(file_name)
 
 
+func test_sync_load_takes_one_isolated_snapshot_of_nested_binary_payload() -> void:
+	var counting_codec: CountingReadCodec = CountingReadCodec.new()
+	_storage.codec = counting_codec
+	_storage.file_format = GFStorageCodec.Format.BINARY
+	_storage.use_compression = false
+	var rows: Array[Dictionary] = []
+	for index: int in range(100):
+		rows.append(
+			{
+				"id": index,
+				"nested": [
+					index,
+					{ "value": index + 1 },
+				],
+			}
+		)
+	assert_eq(
+		_storage.save_data(
+			"nested.bin",
+			{ "rows": rows }
+		),
+		OK
+	)
+	watch_signals(_storage)
+	var loaded: GFStorageReadResult = _storage.load_data("nested.bin")
+	assert_not_null(counting_codec.last_decoded)
+	if counting_codec.last_decoded == null:
+		return
+	assert_true(loaded.ok)
+	assert_eq(counting_codec.last_decoded.snapshot_count, 1)
+	assert_signal_not_emitted(_storage, "data_integrity_failed")
+	assert_eq(
+		GFVariantData.get_option_array(loaded.payload, "rows"),
+		rows
+	)
+	var cached: GFStorageReadResult = _storage.last_load_result
+	loaded.payload.rows[0].nested[1].value = -5
+	assert_eq(
+		GFVariantData.to_int(cached.payload.rows[0].nested[1].value),
+		1
+	)
+	cached.payload.rows[1].nested[1].value = -7
+	assert_eq(
+		GFVariantData.to_int(loaded.payload.rows[1].nested[1].value),
+		2
+	)
+
+
+func test_sync_integrity_listener_sees_isolated_result_across_nested_load() -> void:
+	_storage.encrypt_key = 0
+	_storage.use_integrity_checksum = true
+	_storage.strict_integrity = true
+	var file_name: String = "integrity_outer.json"
+	assert_eq(
+		_storage.save_data(
+			"integrity_inner.json",
+			{ "value": 42 }
+		),
+		OK
+	)
+	assert_eq(
+		_storage.save_data(
+			file_name,
+			{ "value": 1 }
+		),
+		OK
+	)
+	var path: String = _storage._get_full_path(file_name)
+	var document: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	document[GFStorageCodec.PAYLOAD_KEY]["value"] = 2
+	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	var _stored: bool = file.store_string(JSON.stringify(document))
+	file.close()
+	var observed: Array[GFStorageReadResult] = []
+	var listener: Callable = func(slot: String, reason: String) -> void:
+		assert_eq(slot, file_name)
+		var during: GFStorageReadResult = _storage.last_load_result
+		observed.append(during)
+		assert_false(during.ok)
+		assert_eq(during.error, reason)
+		during.metadata["listener"] = true
+		during.io_diagnostic["listener"] = true
+		var nested: GFStorageReadResult = _storage.load_data("integrity_inner.json")
+		assert_true(nested.ok)
+		assert_true(_storage.last_load_result.ok)
+		assert_eq(
+			GFVariantData.get_option_int(nested.payload, "value"),
+			42
+		)
+	var _connected: int = _storage.data_integrity_failed.connect(listener, CONNECT_ONE_SHOT)
+	var outer: GFStorageReadResult = _storage.load_data(file_name)
+	assert_eq(
+		observed.size(),
+		1
+	)
+	assert_false(outer.ok)
+	assert_false(_storage.last_load_result.ok)
+	assert_eq(_storage.last_load_result.error, outer.error)
+	assert_false(outer.metadata.has("listener"))
+	assert_false(_storage.last_load_result.metadata.has("listener"))
+	assert_true(outer.io_diagnostic.is_empty())
+	assert_true(_storage.last_load_result.io_diagnostic.is_empty())
+	assert_push_warning("[GFStorageUtility][storage_utility.data_integrity_failed] Cannot read data: %s, reason: Integrity checksum mismatch." % path)
+
+
 func test_integrity_checksum_rejects_tampered_data() -> void:
 	_storage.encrypt_key = 0
 	_storage.include_storage_metadata = true
@@ -4068,3 +4184,177 @@ class CatalogDrainStorageUtility extends GFStorageUtility:
 			dispose()
 			var completion: GFAsyncCompletion = begin_activation(null)
 			reactivated = completion.is_completed() and not completion.is_failed()
+
+
+func test_io_diagnostic_preserves_underlying_failure_and_never_exposes_a_physical_path() -> void:
+	const TRACE = preload("res://addons/gf/standard/utilities/storage/gf_storage_io_trace.gd")
+	var root: String = "user://" + _save_dir_name
+	var member: String = root.path_join("occupied")
+	var file: FileAccess = FileAccess.open(member, FileAccess.WRITE)
+	assert_not_null(file)
+	file.close()
+	TRACE.begin(root)
+	assert_null(TRACE.open_directory(member))
+	var detail: Dictionary = TRACE.current(ERR_FILE_CANT_OPEN)
+	TRACE.end()
+	assert_eq(
+		GFVariantData.get_option_string_name(detail, "operation"),
+		&"open_directory"
+	)
+	assert_ne(
+		GFVariantData.get_option_int(detail, "error_code"),
+		OK
+	)
+	assert_eq(
+		GFVariantData.get_option_int(detail, "path_utf16_units"),
+		ProjectSettings.globalize_path(member).to_utf16_buffer().size() >> 1
+	)
+	assert_false(str(detail).contains(_save_dir_name))
+	assert_true(TRACE.current(ERR_FILE_CANT_OPEN).is_empty())
+	var saved: Dictionary = _storage.save_data_result(
+		"versions/%s/slot.json" % "a".repeat(64),
+		{ "count": 1 }
+	)
+	assert_eq(
+		GFVariantData.get_option_int(saved, "error_code"),
+		OK
+	)
+	assert_true(GFVariantData.get_option_dictionary(saved, "io_diagnostic").is_empty())
+	var _removed: Error = DirAccess.remove_absolute(member)
+
+
+func test_last_load_captures_the_same_physical_diagnostic_as_the_return_value() -> void:
+	var storage: UnreadableFamilyStorage = UnreadableFamilyStorage.new()
+	storage.save_dir_name = _save_dir_name
+	storage.init()
+	var result: GFStorageReadResult = storage.load_data("slot.json")
+	assert_false(result.ok)
+	assert_eq(
+		str(result.io_diagnostic.get("operation")),
+		"open_read"
+	)
+	assert_eq(storage.last_load_result.io_diagnostic, result.io_diagnostic)
+	result.io_diagnostic.clear()
+	assert_false(storage.last_load_result.io_diagnostic.is_empty())
+	storage.dispose()
+
+
+func test_async_load_admission_delivers_the_physical_error_before_any_result_copy() -> void:
+	_replace_storage(GFStorageUtility.new())
+	_storage.save_dir_name = _save_dir_name
+	_cleanup_known_test_artifacts()
+	var root: String = "user://" + _save_dir_name
+	assert_eq(
+		DirAccess.make_dir_recursive_absolute(root),
+		OK
+	)
+	var absolute_root: String = ProjectSettings.globalize_path(root)
+	var windows: bool = OS.get_name() == "Windows"
+	var permissions: int = FileAccess.get_unix_permissions(root) if not windows else 0
+	if windows:
+		assert_eq(
+			OS.execute(
+				"icacls",
+				[
+					absolute_root,
+					"/deny",
+					"*S-1-1-0:(AD)",
+				]
+			),
+			0
+		)
+	else:
+		assert_eq(
+			FileAccess.set_unix_permissions(
+				root,
+				FileAccess.UNIX_READ_OWNER | FileAccess.UNIX_EXECUTE_OWNER
+			),
+			OK
+		)
+	# An elevated Unix process may bypass the directory's permission bits.
+	var check: String = root.path_join("permission-check")
+	var writable: bool = DirAccess.make_dir_absolute(check) == OK
+	if writable:
+		assert_eq(
+			DirAccess.remove_absolute(check),
+			OK
+		)
+	else:
+		var expected: GFStorageReadResult = _storage.load_data("slot.json")
+		assert_engine_error("Method/function failed. Returning: err")
+		assert_false(expected.ok)
+		assert_eq(
+			GFVariantData.get_option_int(expected.io_diagnostic, "error_code"),
+			int(expected.error_code)
+		)
+		assert_eq(
+			GFVariantData.get_option_string(expected.io_diagnostic, "operation"),
+			"create_directory"
+		)
+		assert_eq(
+			GFVariantData.get_option_string(expected.io_diagnostic, "member"),
+			"layout"
+		)
+		var events: Array[GFStorageReadResult] = []
+		var observe: Callable = func(_file_name: String, result: GFStorageReadResult) -> void:
+			assert_eq(result.io_diagnostic, expected.io_diagnostic)
+			assert_eq(_storage.last_load_result.io_diagnostic, expected.io_diagnostic)
+			events.append(result)
+			result.io_diagnostic.clear()
+			assert_eq(_storage.last_load_result.io_diagnostic, expected.io_diagnostic)
+		var _connected: int = _storage.load_completed.connect(observe)
+		assert_eq(
+			_storage.load_data_async("slot.json"),
+			expected.error_code
+		)
+		assert_engine_error("Method/function failed. Returning: err")
+		assert_eq(
+			events.size(),
+			1
+		)
+		var operation: GFStorageAsyncOperation = _storage.load_data_request_async("slot.json")
+		assert_engine_error("Method/function failed. Returning: err")
+		assert_true(operation.is_completed())
+		assert_eq(
+			events.size(),
+			2
+		)
+		_storage.last_load_result.io_diagnostic.clear()
+		assert_eq(
+			operation.get_result().get_io_diagnostic(),
+			expected.io_diagnostic
+		)
+		_storage.load_completed.disconnect(observe)
+	if windows:
+		assert_eq(
+			OS.execute(
+				"icacls",
+				[
+					absolute_root,
+					"/remove:d",
+					"*S-1-1-0",
+				]
+			),
+			0
+		)
+	else:
+		assert_eq(
+			FileAccess.set_unix_permissions(root, permissions),
+			OK
+		)
+	if writable:
+		if windows:
+			fail_test("The test directory did not enforce its deny-create ACL.")
+		else:
+			pending("The current user can bypass Unix directory write permissions.")
+		return
+	assert_eq(
+		_storage.save_data(
+			"slot.json",
+			{ "value": 42 }
+		),
+		OK
+	)
+	var recovered: GFStorageReadResult = _storage.load_data("slot.json")
+	assert_true(recovered.ok)
+	assert_true(recovered.io_diagnostic.is_empty())

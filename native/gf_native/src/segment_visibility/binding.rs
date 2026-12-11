@@ -1,6 +1,7 @@
 //! 在主线程解析 Godot 的 C ABI，工作线程通过静态方法同步借用只读 Variant。
 //! 每次调用独占其输出，读锁让已进入的工作线程在场景卸载前完成。
 use super::{GfSegmentVisibilityBackend, MAX_POINTS, MAX_SEGMENTS, Topology};
+use crate::scene_binding::SceneBinding;
 use godot::builtin::{PackedInt32Array, PackedInt64Array, StringName, Variant};
 use godot::global::Error;
 use godot::meta::GodotConvert;
@@ -42,20 +43,6 @@ struct Abi {
 
 // 在线程间共享的只有函数指针，场景卸载须取得写锁，因而会等待正在执行的调用。
 static ABI: SceneBinding<Abi> = SceneBinding(RwLock::new(None));
-
-struct SceneBinding<T>(RwLock<Option<T>>);
-
-impl<T> SceneBinding<T> {
-    fn replace(&self, binding: Option<T>) {
-        *self.0.write().unwrap_or_else(|e| e.into_inner()) = binding;
-    }
-
-    /// 持有读锁直到回调返回。绑定已撤回或尚未发布时返回 `None`。
-    fn call<R>(&self, operation: impl FnOnce(&T) -> R) -> Option<R> {
-        let active = self.0.read().unwrap_or_else(|e| e.into_inner());
-        active.as_ref().map(operation)
-    }
-}
 
 /// 在场景初始化时注册静态方法。缺少所需的内建方法时保留脚本回退路径。
 pub(crate) fn register() {

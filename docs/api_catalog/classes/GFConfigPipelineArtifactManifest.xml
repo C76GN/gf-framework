@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigPipelineArtifactManifest" path="addons/gf/tools/config_pipeline/gf_config_pipeline_artifact_manifest.gd" module="tools" extends="RefCounted" classDigest="39480e53ab218823a54ad6eb2d4a118f1827724c470d6a7e497b3d4fa3696744">
+<class name="GFConfigPipelineArtifactManifest" path="addons/gf/tools/config_pipeline/gf_config_pipeline_artifact_manifest.gd" module="tools" extends="RefCounted" classDigest="4042d8cd2bf80b821d698f33be877d44e2f02cbe4df2b1f4adcf2558b1661bcb">
 	<description>GFConfigPipelineArtifactManifest: 配置导表产物 manifest 辅助。
 为 GFConfigPipelineProfile 生成输入摘要、输出摘要和 freshness 报告，支持 CI、
-编辑器按钮或命令行在导表前判断是否可以跳过未变化的产物。
+编辑器和命令行可记录本次导出使用的来源及实际产物。
 该工具记录 Profile 资源依赖、数据来源、编译阶段、输出和导表选项摘要，
 不表达项目业务版本、热更新策略或远端发布流程。</description>
 	<tags>
@@ -50,14 +50,14 @@
 		</member>
 		<member kind="method" name="capture_inputs">
 			<signature>func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) -&gt; Dictionary:</signature>
-			<description>捕获作者文件、Profile 依赖与登记簿的有界摘要，不读取或写入产物。</description>
+			<description>捕获作者文件、Profile 依赖的有界摘要，不读取或写入产物。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">profile: 当前作者声明；同时摘要内存声明与已保存资源依赖。</tag>
 				<tag name="param">options: 既有 freshness 文件、总字节和条目预算。</tag>
 				<tag name="return">用于预览后提交及事务内复核的输入凭据。</tag>
 				<tag name="schema">options: Dictionary，可含 max_freshness_file_bytes、max_freshness_total_bytes、max_freshness_entries。</tag>
-				<tag name="schema">return: 封闭 Dictionary，success:bool、digest:String、profile_digest:String、source_digest:String、registry_digest:String、scan_report:Dictionary、error:String；失败digest为空。registry_digest为文件摘要或missing，未启用为空。</tag>
+				<tag name="schema">return: 封闭 Dictionary，success:bool、digest:String、profile_digest:String、source_digest:String、files:Dictionary（路径到实际读取的 SHA-256）、scan_report:Dictionary、error:String；失败时 digest 为空。</tag>
 				<tag name="since">12.0.0</tag>
 			</tags>
 		</member>
@@ -84,21 +84,6 @@
 				<tag name="schema">manifest: Dictionary，包含 format、format_version、artifact_owner、profile_digest、input_digest、output_digest、options_digest、compiler_digest、compiler_fingerprint、profile_entries、source_entries、output_entries 和 scan_report。</tag>
 				<tag name="schema">options: Dictionary，可包含 dry_run、overwrite_existing、allow_unowned_overwrite、indent、sort_keys、allow_parent_output_path 和 allow_gf_source_output；allow_parent_output_path 只允许规范化 URI 根内的父级片段，allow_gf_source_output 只放行 res://addons/gf 源码目录保护，allow_unowned_overwrite 仅用于调用方已明确确认现有文件所有权的迁移场景。</tag>
 				<tag name="schema">return: Dictionary，包含 success、path、status、error_code、error、artifact_report、written、changed 和 dry_run。</tag>
-				<tag name="since">8.0.0</tag>
-			</tags>
-		</member>
-		<member kind="method" name="make_freshness_report">
-			<signature>func make_freshness_report( manifest_path: String, profile_path: String, profile: GFConfigPipelineProfile, options: Dictionary = {} ) -&gt; Dictionary:</signature>
-			<description>生成当前 Profile 相对已有 manifest 的 freshness 报告。</description>
-			<tags>
-				<tag name="api">public</tag>
-				<tag name="param">manifest_path: 已保存 manifest 路径。</tag>
-				<tag name="param">profile_path: Profile 资源路径。</tag>
-				<tag name="param">profile: 导表 Profile 资源。</tag>
-				<tag name="param">options: 本次导表选项。</tag>
-				<tag name="return">freshness 报告。</tag>
-				<tag name="schema">options: Dictionary，可包含 output_path、access_output_path、access_class_name、access_provider_accessor、build_options、save_options、access_options、max_freshness_file_bytes、max_freshness_total_bytes 和 max_freshness_entries。</tag>
-				<tag name="schema">return: Dictionary，包含 fresh、success、manifest_path、current_manifest、stored_manifest、load_result、scan_report、reasons、missing_outputs 和 changed_fields。</tag>
 				<tag name="since">8.0.0</tag>
 			</tags>
 		</member>

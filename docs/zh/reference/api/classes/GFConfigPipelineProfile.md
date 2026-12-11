@@ -29,10 +29,7 @@
 | 属性 | [`metadata`](#member-gfconfigpipelineprofile-properties-metadata) | `var metadata: Dictionary = {}` |
 | 属性 | [`consumer_targets`](#member-gfconfigpipelineprofile-properties-consumer_targets) | `var consumer_targets: Array[GFConfigPipelineConsumerTarget] = []` |
 | 属性 | [`default_consumer_target`](#member-gfconfigpipelineprofile-properties-default_consumer_target) | `var default_consumer_target: StringName = &""` |
-| 属性 | [`stable_id_registry_path`](#member-gfconfigpipelineprofile-properties-stable_id_registry_path) | `var stable_id_registry_path: String = ""` |
-| 属性 | [`stable_id_bindings`](#member-gfconfigpipelineprofile-properties-stable_id_bindings) | `var stable_id_bindings: Dictionary = {}` |
-| 属性 | [`stable_id_scope_tables`](#member-gfconfigpipelineprofile-properties-stable_id_scope_tables) | `var stable_id_scope_tables: Array[String] = []` |
-| 属性 | [`stable_id_restorations`](#member-gfconfigpipelineprofile-properties-stable_id_restorations) | `var stable_id_restorations: Dictionary = {}` |
+| 方法 | [`create_pipeline`](#member-gfconfigpipelineprofile-methods-create_pipeline) | `func create_pipeline() -> GFConfigPipeline:` |
 | 方法 | [`resolve_consumer`](#member-gfconfigpipelineprofile-methods-resolve_consumer) | `func resolve_consumer(options: Dictionary = {}) -> Dictionary:` |
 | 方法 | [`make_build_options`](#member-gfconfigpipelineprofile-methods-make_build_options) | `func make_build_options(overrides: Dictionary = {}) -> Dictionary:` |
 | 方法 | [`make_save_options`](#member-gfconfigpipelineprofile-methods-make_save_options) | `func make_save_options(overrides: Dictionary = {}) -> Dictionary:` |
@@ -178,7 +175,7 @@ var build_options: Dictionary = {}
 
 结构：
 
-- `build_options`: Dictionary，可包含 database_id、version、metadata、validate_database、validate_schema、parse_options、rebuild_indexes 和 work_limits。work_limits 是 GFConfigWorkBudget 的有限限额；Profile 不持有 work_budget，每次构建创建新会话。
+- `build_options`: Dictionary，可包含 database_id、version、metadata、validate_database、author_validation_policy（block 或 report）、validate_schema、parse_options、rebuild_indexes 和 work_limits。work_limits 是 GFConfigWorkBudget 的有限限额；Profile 不持有 work_budget，每次构建创建新会话。
 
 <a id="member-gfconfigpipelineprofile-properties-save_options"></a>
 
@@ -266,75 +263,22 @@ var default_consumer_target: StringName = &""
 
 没有显式 target 选项时使用的消费目标；不自动选中第一项。
 
-<a id="member-gfconfigpipelineprofile-properties-stable_id_registry_path"></a>
-
-### `stable_id_registry_path`
-
-- API：`public`
-- 首次版本：`12.0.0`
-
-```gdscript
-@export
-var stable_id_registry_path: String = ""
-```
-
-可选项目所有的稳定 ID 登记簿 JSON URI；空值时不启用登记。
-
-<a id="member-gfconfigpipelineprofile-properties-stable_id_bindings"></a>
-
-### `stable_id_bindings`
-
-- API：`public`
-- 首次版本：`12.0.0`
-
-```gdscript
-@export
-var stable_id_bindings: Dictionary = {}
-```
-
-明确选择需要数字 ID 稳定性检查的作者表；其他表的 ID 类型不受影响。
-
-结构：
-
-- `stable_id_bindings`: Dictionary[String,Dictionary]，每表仅包含 symbol_field:String、id_field:String；来源记录必须提供非空精确符号及1至2147483647的int ID。最多4096表、总计65536条记录；完整作者表参与登记，不受消费目标裁剪影响。
-
-<a id="member-gfconfigpipelineprofile-properties-stable_id_scope_tables"></a>
-
-### `stable_id_scope_tables`
-
-- API：`public`
-- 首次版本：`12.0.0`
-
-```gdscript
-@export
-var stable_id_scope_tables: Array[String] = []
-```
-
-显式限制本次稳定 ID 对账的表范围；空数组保留整簿对账，未绑定的历史表会退役。
-
-结构：
-
-- `stable_id_scope_tables`: Array[String]，最多4096个唯一精确表名；非空时必须与stable_id_bindings的表集合相同，范围外历史表保持不变。范围内需要整表退役时，绑定一张有schema但没有记录的作者表。
-
-<a id="member-gfconfigpipelineprofile-properties-stable_id_restorations"></a>
-
-### `stable_id_restorations`
-
-- API：`public`
-- 首次版本：`12.0.0`
-
-```gdscript
-@export
-var stable_id_restorations: Dictionary = {}
-```
-
-明确允许原身份从退役状态恢复；不分配 ID、不改号，也不允许把历史 ID 交给其他符号。
-
-结构：
-
-- `stable_id_restorations`: Dictionary[String,Dictionary[String,String]]，table到symbol到原ID的规范十进制文本，例如{"items":{"potion":"1"}}。作者表ID仍必须为int；表和符号必须同时存在于本次对账映射及历史登记中。已活动的同一声明幂等；声明随Profile进入预览摘要并通过register-ids事务提交。
-
 ## 方法
+
+<a id="member-gfconfigpipelineprofile-methods-create_pipeline"></a>
+
+### `create_pipeline`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func create_pipeline() -> GFConfigPipeline:
+```
+
+创建该 Profile 的导表实例。项目可重写此方法安装读取、校验、投影和生成阶段。
+
+返回：完成项目扩展注册的独立导表实例。
 
 <a id="member-gfconfigpipelineprofile-methods-resolve_consumer"></a>
 
@@ -509,7 +453,7 @@ func resolve_access_class_name(overrides: Dictionary = {}) -> String:
 |---|---|
 | `overrides` | 本次访问器生成的覆盖选项。 |
 
-返回：覆盖后的访问器 class_name。
+返回：调用覆盖优先，其次是目标声明。具名 GDScript 目标未声明时为空；未分目标时使用 Profile 默认值。
 
 结构：
 
@@ -572,4 +516,4 @@ func describe() -> Dictionary:
 
 结构：
 
-- `return`: Dictionary，包含 profile_id、database_id、version、output_path、access_output_path、access_class_name、access_provider_accessor、source_count、sources、build_options、save_options、access_options 和 metadata。另含consumer_targets:Array[Dictionary]（各目标capture结果）、default_consumer_target:String、stable_id_registry_path:String、stable_id_bindings:Dictionary、stable_id_scope_tables:Array[String]和stable_id_restorations:Dictionary[String,Dictionary[String,String]]；对账范围和恢复声明均保留到输入摘要。
+- `return`: Dictionary，包含 profile_id、database_id、version、output_path、access_output_path、access_class_name、access_provider_accessor、source_count、sources、build_options、save_options、access_options 和 metadata。另含consumer_targets:Array[Dictionary]（各目标capture结果）、default_consumer_target:String。

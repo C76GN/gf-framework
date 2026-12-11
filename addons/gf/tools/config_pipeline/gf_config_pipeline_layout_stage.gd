@@ -86,7 +86,22 @@ const _DEFAULT_MAX_XLSX_COLUMNS: int = 512
 ## [br]
 ## @api private
 ## [br]
-const _GF_BOUNDED_ZIP_SUPPORT = preload("res://addons/gf/tools/config_pipeline/gf_bounded_zip_support.gd")
+const _ARCHIVE_READER_PATH: String = "res://addons/gf/extensions/archive/runtime/gf_bounded_zip_support.gd"
+
+
+# --- 私有变量 ---
+
+## 显式注入或首次 XLSX 请求时解析的归档读取器。
+## [br]
+## @api private
+var _archive_reader: Script
+
+
+# --- Godot 生命周期方法 ---
+
+# 可注入与 GF 归档读取器契约相同的实现。默认按需装载已安装的归档扩展。
+func _init(archive_reader: Script = null) -> void:
+	_archive_reader = archive_reader
 
 
 # --- 公共方法 ---
@@ -159,6 +174,8 @@ func decode_source(
 
 	var parse_options: Dictionary = source.parse_options.duplicate(true)
 	var _merge_result: Dictionary = GFVariantData.merge_dictionary(parse_options, overrides)
+	if GFVariantData.get_option_bool(options, "strict") and not parse_options.has("strict_row_width"):
+		parse_options["strict_row_width"] = true
 	if parse_options.has("layout") and not parse_options["layout"] is Dictionary:
 		return _make_layout_failure(
 			"invalid_structured_layout",
@@ -246,15 +263,14 @@ func decode_source(
 ## [br]
 ## @return: 阶段描述。
 ## [br]
-## @schema return: Dictionary，包含 stage_id、implementation_version、implementation_dependencies、input_contract、output_contract 和 supported_formats。
+## @schema return: Dictionary，包含 stage_id、implementation_version、implementation_dependencies、input_contract、output_contract 和 supported_formats。独立读取器文件列入依赖；内嵌或内存读取器另含 implementation_variant，用于标识所选子资源或源码摘要。
 func get_stage_descriptor() -> Dictionary:
-	return {
+	var descriptor: Dictionary = {
 		"stage_id": STAGE_ID,
 		"implementation_version": IMPLEMENTATION_VERSION,
 		"input_contract": "gf.config_pipeline.reader_result@3",
 		"output_contract": "gf.config_pipeline.layout_result@3",
 		"implementation_dependencies": [
-			"res://addons/gf/tools/config_pipeline/gf_bounded_zip_support.gd",
 			"res://addons/gf/tools/config_pipeline/gf_config_structured_layout.gd",
 			"res://addons/gf/tools/config_pipeline/gf_config_pipeline_table_source.gd",
 			"res://addons/gf/standard/utilities/config/gf_config_table_importer.gd",
@@ -269,6 +285,24 @@ func get_stage_descriptor() -> Dictionary:
 			"xlsx",
 		],
 	}
+	var dependencies: Array = descriptor.implementation_dependencies
+	if _archive_reader == null:
+		if ResourceLoader.exists(_ARCHIVE_READER_PATH):
+			dependencies.append(_ARCHIVE_READER_PATH)
+		return descriptor
+	var origin: String = _archive_reader.resource_path
+	if not origin.is_empty():
+		origin = ProjectSettings.localize_path(origin)
+	if origin.begins_with("res://") or origin.begins_with("user://"):
+		dependencies.append(origin.get_slice("::", 0))
+		if origin.contains("::"):
+			descriptor["implementation_variant"] = origin
+	elif _archive_reader.has_source_code():
+		descriptor["implementation_variant"] = "sha256:" + _archive_reader.source_code.sha256_text()
+	else:
+		# 允许内存导表。需要可追溯指纹的调用由收集器报告来源不可用。
+		descriptor["implementation_variant"] = ""
+	return descriptor
 
 
 # --- 私有/辅助方法 ---
@@ -355,6 +389,11 @@ func _parse_xlsx_file(
 	options: Dictionary,
 	source_receipt: Dictionary = {}
 ) -> Dictionary:
+	if _get_archive_reader() == null:
+		return _make_xlsx_parse_failure(
+			GFDiagnosticMessage.create("config_pipeline.archive_reader_missing", "XLSX 需要 GF Archive 归档读取器。"),
+			path
+		)
 	var file_limit: int = _get_xlsx_limit(
 		options,
 		"max_xlsx_file_bytes",
@@ -390,7 +429,8 @@ func _parse_xlsx_file(
 			),
 			"sha256": GFVariantData.get_option_string(source_receipt, "sha256"),
 		}
-	var archive_session: Dictionary = _GF_BOUNDED_ZIP_SUPPORT.open_archive(
+	var archive_session: Dictionary = _archive_reader.call(
+		&"open_archive",
 		path,
 		{
 			"max_archive_bytes": archive_file_limit,
@@ -433,7 +473,7 @@ func _parse_xlsx_file(
 			_xlsx_archive_session_error(archive_session),
 			path
 		)
-	var files: PackedStringArray = _GF_BOUNDED_ZIP_SUPPORT.get_files(archive_session)
+	var files: PackedStringArray = _archive_reader.call(&"get_files", archive_session)
 	var shared_strings_result: Dictionary = _read_xlsx_shared_strings(
 		archive_session,
 		files,
@@ -655,7 +695,7 @@ func _decode_xlsx_sheets(
 func _resolve_xlsx_archive_file_limit(file_limit: int) -> int:
 	if file_limit != 0:
 		return file_limit
-	return _GF_BOUNDED_ZIP_SUPPORT.get_absolute_max_archive_bytes()
+	return _get_archive_reader().call(&"get_absolute_max_archive_bytes")
 
 
 ## 解析 XLSX 总解压大小限制；配置为零时使用 ZIP 支持脚本的绝对上限。
@@ -670,7 +710,7 @@ func _resolve_xlsx_total_uncompressed_limit(options: Dictionary, file_limit: int
 	)
 	if total_uncompressed_limit != 0:
 		return total_uncompressed_limit
-	return _GF_BOUNDED_ZIP_SUPPORT.get_absolute_max_total_uncompressed_bytes()
+	return _get_archive_reader().call(&"get_absolute_max_total_uncompressed_bytes")
 
 
 ## 有界读取共享字符串 XML，将同一 si 内各 t 的文本和 CDATA 拼接为一项；缺失内容视为空表，数量或解析失败保留部分值但返回失败状态。
@@ -1652,7 +1692,8 @@ func _zip_read_bytes(
 			"bytes": PackedByteArray(),
 			"error": "",
 		}
-	var read_result: Dictionary = _GF_BOUNDED_ZIP_SUPPORT.read_entry(
+	var read_result: Dictionary = _archive_reader.call(
+		&"read_entry",
 		archive_session,
 		path,
 		max_bytes
@@ -1696,7 +1737,7 @@ func _zip_has_file(files: PackedStringArray, path: String) -> bool:
 ## @api private
 ## [br]
 func _close_zip_session(archive_session: Dictionary) -> Error:
-	return _GF_BOUNDED_ZIP_SUPPORT.close_archive(archive_session)
+	return _archive_reader.call(&"close_archive", archive_session)
 
 
 ## 统一关系目标的路径分隔符；根路径相对归档根解析，其余相对工作簿目录解析，随后折叠点段。
@@ -2033,3 +2074,12 @@ func _make_layout_failure(
 		message
 	)
 	return message_report
+
+
+## 按需取得归档后端，CSV 闭包可独立安装。
+## [br]
+## @api private
+func _get_archive_reader() -> Script:
+	if _archive_reader == null and ResourceLoader.exists(_ARCHIVE_READER_PATH):
+		_archive_reader = load(_ARCHIVE_READER_PATH) as Script
+	return _archive_reader

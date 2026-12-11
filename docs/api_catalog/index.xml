@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<apiCatalog schemaVersion="3" name="GF Framework" sourceRoot="addons/gf" sourceDigest="0bd34c1a3af29a6f8e8397f066ddb4e72f08129e0c8a95a6b19793beba4b4a75" classCount="976" methodCount="8565" autoloadCount="1" autoloadMethodCount="65">
+<apiCatalog schemaVersion="3" name="GF Framework" sourceRoot="addons/gf" sourceDigest="88302dd389de4da62b0841522aa3d247d9f6466a756692e4a73ccdd31760bef4" classCount="981" methodCount="8588" autoloadCount="1" autoloadMethodCount="65">
 	<module id="kernel" label="Kernel" classCount="82" methodCount="864" autoloadCount="1" autoloadMethodCount="65">
 		<class name="GFAccessGenerator" path="classes/GFAccessGenerator.xml" sourcePath="addons/gf/kernel/editor/gf_access_generator.gd" extends="RefCounted" />
 		<class name="GFArchitecture" path="classes/GFArchitecture.xml" sourcePath="addons/gf/kernel/core/gf_architecture.gd" extends="Object" />
@@ -85,7 +85,7 @@
 		<class name="GFWeakMethodInvocation" path="classes/GFWeakMethodInvocation.xml" sourcePath="addons/gf/kernel/core/gf_weak_method_invocation.gd" extends="RefCounted" />
 		<autoload name="Gf" path="autoloads/Gf.xml" sourcePath="addons/gf/kernel/core/gf.gd" extends="Node" packageId="gf.kernel" />
 	</module>
-	<module id="standard" label="Standard" classCount="520" methodCount="5146" autoloadCount="0" autoloadMethodCount="0">
+	<module id="standard" label="Standard" classCount="525" methodCount="5165" autoloadCount="0" autoloadMethodCount="0">
 		<class name="GFActivationTransaction" path="classes/GFActivationTransaction.xml" sourcePath="addons/gf/standard/foundation/policy/gf_activation_transaction.gd" extends="RefCounted" />
 		<class name="GFAnalyticsConfig" path="classes/GFAnalyticsConfig.xml" sourcePath="addons/gf/standard/utilities/analytics/gf_analytics_config.gd" extends="Resource" />
 		<class name="GFAnalyticsEventSchema" path="classes/GFAnalyticsEventSchema.xml" sourcePath="addons/gf/standard/utilities/analytics/gf_analytics_event_schema.gd" extends="Resource" />
@@ -324,6 +324,7 @@
 		<class name="GFMainThreadDispatchQueue" path="classes/GFMainThreadDispatchQueue.xml" sourcePath="addons/gf/standard/common/gf_main_thread_dispatch_queue.gd" extends="GFUtility" />
 		<class name="GFManualClock" path="classes/GFManualClock.xml" sourcePath="addons/gf/standard/utilities/time/gf_manual_clock.gd" extends="GFClock" />
 		<class name="GFManualTimerQueue" path="classes/GFManualTimerQueue.xml" sourcePath="addons/gf/standard/utilities/time/gf_manual_timer_queue.gd" extends="RefCounted" />
+		<class name="GFMessageParametersValidationRule" path="classes/GFMessageParametersValidationRule.xml" sourcePath="addons/gf/standard/utilities/config/validation/gf_message_parameters_validation_rule.gd" extends="GFConfigValidationRule" />
 		<class name="GFMetricSeries" path="classes/GFMetricSeries.xml" sourcePath="addons/gf/standard/utilities/debug/gf_metric_series.gd" extends="RefCounted" />
 		<class name="GFModalAction" path="classes/GFModalAction.xml" sourcePath="addons/gf/standard/utilities/ui/gf_modal_action.gd" extends="Resource" />
 		<class name="GFModalConfig" path="classes/GFModalConfig.xml" sourcePath="addons/gf/standard/utilities/ui/gf_modal_config.gd" extends="Resource" />
@@ -372,6 +373,7 @@
 		<class name="GFPlatformRequestHandle" path="classes/GFPlatformRequestHandle.xml" sourcePath="addons/gf/standard/platform/gf_platform_request_handle.gd" extends="RefCounted" />
 		<class name="GFPlatformRuntime" path="classes/GFPlatformRuntime.xml" sourcePath="addons/gf/standard/platform/gf_platform_runtime.gd" extends="GFUtility" />
 		<class name="GFPlatformRuntimeContext" path="classes/GFPlatformRuntimeContext.xml" sourcePath="addons/gf/standard/foundation/platform/gf_platform_runtime_context.gd" extends="Resource" />
+		<class name="GFPngPreview" path="classes/GFPngPreview.xml" sourcePath="addons/gf/standard/utilities/assets/gf_png_preview.gd" extends="RefCounted" />
 		<class name="GFPointerActivityUtility" path="classes/GFPointerActivityUtility.xml" sourcePath="addons/gf/standard/input/runtime/gf_pointer_activity_utility.gd" extends="GFUtility" />
 		<class name="GFPointerCapture" path="classes/GFPointerCapture.xml" sourcePath="addons/gf/standard/input/common/gf_pointer_capture.gd" extends="RefCounted" />
 		<class name="GFPointerGestureUtility" path="classes/GFPointerGestureUtility.xml" sourcePath="addons/gf/standard/input/runtime/gf_pointer_gesture_utility.gd" extends="GFUtility" />
@@ -420,6 +422,7 @@
 		<class name="GFResourceVariantProvider" path="classes/GFResourceVariantProvider.xml" sourcePath="addons/gf/standard/utilities/assets/gf_resource_variant_provider.gd" extends="RefCounted" />
 		<class name="GFResultDictionary" path="classes/GFResultDictionary.xml" sourcePath="addons/gf/standard/foundation/validation/gf_result_dictionary.gd" extends="RefCounted" />
 		<class name="GFRichTextFormatter" path="classes/GFRichTextFormatter.xml" sourcePath="addons/gf/standard/utilities/ui/gf_rich_text_formatter.gd" extends="RefCounted" />
+		<class name="GFRichTextValue" path="classes/GFRichTextValue.xml" sourcePath="addons/gf/standard/utilities/ui/gf_rich_text_value.gd" extends="RefCounted" />
 		<class name="GFRuntimeAgentEnvironment" path="classes/GFRuntimeAgentEnvironment.xml" sourcePath="addons/gf/standard/utilities/agent/gf_runtime_agent_environment.gd" extends="GFUtility" />
 		<class name="GFRuntimeCleanupScope" path="classes/GFRuntimeCleanupScope.xml" sourcePath="addons/gf/standard/common/gf_runtime_cleanup_scope.gd" extends="RefCounted" />
 		<class name="GFRuntimeDebuggerPlugin" path="classes/GFRuntimeDebuggerPlugin.xml" sourcePath="addons/gf/standard/utilities/debug/editor/gf_runtime_debugger_plugin.gd" extends="EditorDebuggerPlugin" />
@@ -476,6 +479,7 @@
 		<class name="GFSourceTextPatchTools" path="classes/GFSourceTextPatchTools.xml" sourcePath="addons/gf/standard/foundation/text/gf_source_text_patch_tools.gd" extends="RefCounted" />
 		<class name="GFSpatialCanvas2D" path="classes/GFSpatialCanvas2D.xml" sourcePath="addons/gf/standard/utilities/spatial_canvas/gf_spatial_canvas_2d.gd" extends="Control" />
 		<class name="GFSpatialCanvasInputPolicy" path="classes/GFSpatialCanvasInputPolicy.xml" sourcePath="addons/gf/standard/utilities/spatial_canvas/gf_spatial_canvas_input_policy.gd" extends="Resource" />
+		<class name="GFSpatialCanvasRectCursor" path="classes/GFSpatialCanvasRectCursor.xml" sourcePath="addons/gf/standard/utilities/spatial_canvas/gf_spatial_canvas_rect_cursor.gd" extends="RefCounted" />
 		<class name="GFSpatialCanvasSelectionModeBinding" path="classes/GFSpatialCanvasSelectionModeBinding.xml" sourcePath="addons/gf/standard/utilities/spatial_canvas/gf_spatial_canvas_selection_mode_binding.gd" extends="Resource" />
 		<class name="GFSpatialHash3D" path="classes/GFSpatialHash3D.xml" sourcePath="addons/gf/standard/foundation/math/gf_spatial_hash_3d.gd" extends="RefCounted" />
 		<class name="GFSpatialQueryIdentity" path="classes/GFSpatialQueryIdentity.xml" sourcePath="addons/gf/standard/foundation/math/gf_spatial_query_identity.gd" extends="RefCounted" />
@@ -542,6 +546,7 @@
 		<class name="GFTextAutoFit" path="classes/GFTextAutoFit.xml" sourcePath="addons/gf/standard/utilities/ui/gf_text_auto_fit.gd" extends="Node" />
 		<class name="GFTextFitter" path="classes/GFTextFitter.xml" sourcePath="addons/gf/standard/utilities/ui/gf_text_fitter.gd" extends="RefCounted" />
 		<class name="GFTextGenerationContext" path="classes/GFTextGenerationContext.xml" sourcePath="addons/gf/standard/foundation/text/gf_text_generation_context.gd" extends="RefCounted" />
+		<class name="GFTextPlaceholders" path="classes/GFTextPlaceholders.xml" sourcePath="addons/gf/standard/foundation/text/gf_text_placeholders.gd" extends="RefCounted" />
 		<class name="GFTextSearchScorer" path="classes/GFTextSearchScorer.xml" sourcePath="addons/gf/standard/foundation/collections/gf_text_search_scorer.gd" extends="RefCounted" />
 		<class name="GFTextureSetClassifier" path="classes/GFTextureSetClassifier.xml" sourcePath="addons/gf/standard/utilities/assets/gf_texture_set_classifier.gd" extends="RefCounted" />
 		<class name="GFThemeOverridePropertyList" path="classes/GFThemeOverridePropertyList.xml" sourcePath="addons/gf/standard/utilities/ui/gf_theme_override_property_list.gd" extends="RefCounted" />
@@ -641,6 +646,9 @@
 		<class name="GFVisualAction" path="classes/GFVisualAction.xml" sourcePath="addons/gf/extensions/action_queue/actions/gf_visual_action.gd" extends="RefCounted" />
 		<class name="GFVisualActionGroup" path="classes/GFVisualActionGroup.xml" sourcePath="addons/gf/extensions/action_queue/actions/gf_visual_action_group.gd" extends="GFVisualAction" />
 		<class name="GFWaitAction" path="classes/GFWaitAction.xml" sourcePath="addons/gf/extensions/action_queue/actions/gf_wait_action.gd" extends="GFVisualAction" />
+	</module>
+	<module id="extensions/archive" label="Extensions / Archive" classCount="1" methodCount="5" autoloadCount="0" autoloadMethodCount="0">
+		<class name="GFZipSession" path="classes/GFZipSession.xml" sourcePath="addons/gf/extensions/archive/runtime/gf_zip_session.gd" extends="RefCounted" />
 	</module>
 	<module id="extensions/asset_metadata" label="Asset Metadata" classCount="4" methodCount="24" autoloadCount="0" autoloadMethodCount="0">
 		<class name="GFAssetAttributionTools" path="classes/GFAssetAttributionTools.xml" sourcePath="addons/gf/extensions/asset_metadata/runtime/gf_asset_attribution_tools.gd" extends="RefCounted" />
@@ -991,7 +999,7 @@
 		<class name="GFTurnPhase" path="classes/GFTurnPhase.xml" sourcePath="addons/gf/extensions/turn_based/resources/gf_turn_phase.gd" extends="Resource" />
 		<class name="GFTurnPhaseCompletionHandle" path="classes/GFTurnPhaseCompletionHandle.xml" sourcePath="addons/gf/extensions/turn_based/runtime/gf_turn_phase_completion_handle.gd" extends="RefCounted" />
 	</module>
-	<module id="tools" label="Tools" classCount="28" methodCount="165" autoloadCount="0" autoloadMethodCount="0">
+	<module id="tools" label="Tools" classCount="27" methodCount="164" autoloadCount="0" autoloadMethodCount="0">
 		<class name="GFAssetBrowserModel" path="classes/GFAssetBrowserModel.xml" sourcePath="addons/gf/tools/asset_browser/gf_asset_browser_model.gd" extends="RefCounted" />
 		<class name="GFCodeQualityAnalyzer" path="classes/GFCodeQualityAnalyzer.xml" sourcePath="addons/gf/tools/code_quality/gf_code_quality_analyzer.gd" extends="RefCounted" />
 		<class name="GFConfigAccessGenerator" path="classes/GFConfigAccessGenerator.xml" sourcePath="addons/gf/tools/config_pipeline/gf_config_access_generator.gd" extends="RefCounted" />
@@ -1009,7 +1017,6 @@
 		<class name="GFConfigPipelineTableSource" path="classes/GFConfigPipelineTableSource.xml" sourcePath="addons/gf/tools/config_pipeline/gf_config_pipeline_table_source.gd" extends="Resource" />
 		<class name="GFConfigPipelineTargetStage" path="classes/GFConfigPipelineTargetStage.xml" sourcePath="addons/gf/tools/config_pipeline/gf_config_pipeline_target_stage.gd" extends="RefCounted" />
 		<class name="GFConfigPipelineValidationStage" path="classes/GFConfigPipelineValidationStage.xml" sourcePath="addons/gf/tools/config_pipeline/gf_config_pipeline_validation_stage.gd" extends="RefCounted" />
-		<class name="GFConfigStableIDRegistry" path="classes/GFConfigStableIDRegistry.xml" sourcePath="addons/gf/tools/config_pipeline/gf_config_stable_id_registry.gd" extends="RefCounted" />
 		<class name="GFDialogueTextCompiler" path="classes/GFDialogueTextCompiler.xml" sourcePath="addons/gf/tools/dialogue_text/gf_dialogue_text_compiler.gd" extends="RefCounted" />
 		<class name="GFLspWorkspaceEditAdapter" path="classes/GFLspWorkspaceEditAdapter.xml" sourcePath="addons/gf/tools/lsp_workspace_edit/gf_lsp_workspace_edit_adapter.gd" extends="RefCounted" />
 		<class name="GFLspWorkspaceEditPlan" path="classes/GFLspWorkspaceEditPlan.xml" sourcePath="addons/gf/tools/lsp_workspace_edit/gf_lsp_workspace_edit_plan.gd" extends="RefCounted" />

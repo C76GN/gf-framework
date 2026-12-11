@@ -1,5 +1,5 @@
 # Thin SceneTree wrapper for running GFConfigPipelineCommand with Godot `-s`.
-extends SceneTree
+extends "gf_config_tool_host.gd"
 
 
 # --- 常量 ---
@@ -11,12 +11,12 @@ extends SceneTree
 const _GF_CONFIG_PIPELINE_COMMAND_SCRIPT = preload("res://addons/gf/tools/config_pipeline/gf_config_pipeline_command.gd")
 
 
-# --- Godot 生命周期方法 ---
+# --- 私有/辅助方法 ---
 
 ## 在 SceneTree 启动时执行用户命令行参数，按结果选择格式化输出，再以命令返回的退出码结束进程。
 ## [br]
 ## @api private
-func _init() -> void:
+func _initialize() -> void:
 	var command: _GF_CONFIG_PIPELINE_COMMAND_SCRIPT = _GF_CONFIG_PIPELINE_COMMAND_SCRIPT.new()
 	var result: Dictionary = command.run(OS.get_cmdline_user_args())
 	var output_text: String = command.make_output_text(

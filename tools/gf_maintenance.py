@@ -548,6 +548,20 @@ PACKAGE_EXTERNAL_COMMAND_AUDIT_REFLECTIVE_PROCESS_RE = re.compile(
 PACKAGE_EXTERNAL_COMMAND_AUDIT_SOURCE_EXTENSIONS = {".gd"}
 PACKAGE_EXTERNAL_COMMAND_AUDIT_ALLOWED_CALLS = (
 	{
+		"path": "addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd",
+		"package_id": "gf.tool.config_pipeline",
+		"api": "create_process",
+		"command": "",
+		"reason": "Launches the editor's own executable to compile a saved Profile in a headless worker.",
+	},
+	{
+		"path": "addons/gf/tools/config_pipeline/editor/gf_config_workbench_dock.gd",
+		"package_id": "gf.tool.config_pipeline",
+		"api": "create_process",
+		"command": "",
+		"reason": "A user opening an XLSX issue can navigate to the named cell in the local Excel application.",
+	},
+	{
 		"path": "addons/gf/kernel/editor/gf_editor_workspace_dock.gd",
 		"package_id": "gf.kernel",
 		"api": "shell_open",
@@ -607,6 +621,8 @@ RUNTIME_PACKAGE_FORBIDDEN_EXTERNAL_TOOL_FILES = {
 	"yarn.lock",
 }
 PACKAGE_SOURCE_OPTIONAL_REFERENCES = {
+	# The layout stage resolves XLSX support only when that format is requested.
+	("gf.tool.config_pipeline", "addons/gf/tools/config_pipeline/gf_config_pipeline_layout_stage.gd", "addons/gf/extensions/archive/runtime/gf_bounded_zip_support.gd"),
     (
         "gf.kernel",
         "addons/gf/gf_builtin_tool_contributions.json",

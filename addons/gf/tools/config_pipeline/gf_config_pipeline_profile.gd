@@ -21,10 +21,12 @@ extends Resource
 ## @api private
 ## [br]
 const _BUILD_OPTION_KEYS: PackedStringArray = [
+	"strict",
 	"database_id",
 	"version",
 	"metadata",
 	"validate_database",
+	"author_validation_policy",
 	"validate_schema",
 	"parse_options",
 	"rebuild_indexes",
@@ -101,7 +103,7 @@ const _BUILD_OPTION_KEYS: PackedStringArray = [
 ## [br]
 ## @since 5.2.0
 ## [br]
-## @schema build_options: Dictionary，可包含 database_id、version、metadata、validate_database、validate_schema、parse_options、rebuild_indexes 和 work_limits。work_limits 是 GFConfigWorkBudget 的有限限额；Profile 不持有 work_budget，每次构建创建新会话。
+## @schema build_options: Dictionary，可包含 database_id、version、metadata、validate_database、author_validation_policy（block 或 report）、validate_schema、parse_options、rebuild_indexes 和 work_limits。work_limits 是 GFConfigWorkBudget 的有限限额；Profile 不持有 work_budget，每次构建创建新会话。
 @export var build_options: Dictionary = {}
 
 ## 传给 GFConfigPipeline.save_database() 的保存选项。
@@ -147,42 +149,19 @@ const _BUILD_OPTION_KEYS: PackedStringArray = [
 ## @since 12.0.0
 @export var default_consumer_target: StringName = &""
 
-## 可选项目所有的稳定 ID 登记簿 JSON URI；空值时不启用登记。
-## [br]
-## @api public
-## [br]
-## @since 12.0.0
-@export var stable_id_registry_path: String = ""
-
-## 明确选择需要数字 ID 稳定性检查的作者表；其他表的 ID 类型不受影响。
-## [br]
-## @api public
-## [br]
-## @since 12.0.0
-## [br]
-## @schema stable_id_bindings: Dictionary[String,Dictionary]，每表仅包含 symbol_field:String、id_field:String；来源记录必须提供非空精确符号及1至2147483647的int ID。最多4096表、总计65536条记录；完整作者表参与登记，不受消费目标裁剪影响。
-@export var stable_id_bindings: Dictionary = {}
-
-## 显式限制本次稳定 ID 对账的表范围；空数组保留整簿对账，未绑定的历史表会退役。
-## [br]
-## @api public
-## [br]
-## @since 12.0.0
-## [br]
-## @schema stable_id_scope_tables: Array[String]，最多4096个唯一精确表名；非空时必须与stable_id_bindings的表集合相同，范围外历史表保持不变。范围内需要整表退役时，绑定一张有schema但没有记录的作者表。
-@export var stable_id_scope_tables: Array[String] = []
-
-## 明确允许原身份从退役状态恢复；不分配 ID、不改号，也不允许把历史 ID 交给其他符号。
-## [br]
-## @api public
-## [br]
-## @since 12.0.0
-## [br]
-## @schema stable_id_restorations: Dictionary[String,Dictionary[String,String]]，table到symbol到原ID的规范十进制文本，例如{"items":{"potion":"1"}}。作者表ID仍必须为int；表和符号必须同时存在于本次对账映射及历史登记中。已活动的同一声明幂等；声明随Profile进入预览摘要并通过register-ids事务提交。
-@export var stable_id_restorations: Dictionary = {}
-
 
 # --- 公共方法 ---
+
+## 创建该 Profile 的导表实例。项目可重写此方法安装读取、校验、投影和生成阶段。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @return 完成项目扩展注册的独立导表实例。
+func create_pipeline() -> GFConfigPipeline:
+	return GFConfigPipeline.new()
+
 
 ## 解析消费目标并冻结声明；无目标声明的 Profile 沿用完整数据库构建。
 ## [br]
@@ -254,10 +233,17 @@ func resolve_consumer(options: Dictionary = {}) -> Dictionary:
 		return failure
 	var effective: Dictionary = options.duplicate()
 	effective["target"] = String(selected_id)
+	if target.output_format != &"":
+		var save_overrides: Dictionary = GFVariantData.get_option_dictionary(effective, "save_options").duplicate()
+		if not save_overrides.has("output_format"):
+			save_overrides["output_format"] = target.output_format
+		effective["save_options"] = save_overrides
 	if not effective.has("output_path"):
 		effective["output_path"] = target.output_path
 	if not effective.has("access_output_path"):
 		effective["access_output_path"] = target.access_output_path
+	if not effective.has("access_class_name") and not target.access_class_name.is_empty():
+		effective["access_class_name"] = target.access_class_name
 	var effective_paths: Dictionary = {}
 	for role: String in ["output_path", "access_output_path"]:
 		if not effective[role] is String:
@@ -400,10 +386,11 @@ func resolve_output_path(overrides: Dictionary = {}) -> String:
 ## [br]
 ## @return: 覆盖后的访问器输出路径；未配置时返回空字符串。
 func resolve_access_output_path(overrides: Dictionary = {}) -> String:
-	var override_path: String = GFVariantData.get_option_string(overrides, "access_output_path")
-	if not override_path.is_empty():
-		return override_path
-	return access_output_path
+	return GFVariantData.get_option_string(
+		overrides,
+		"access_output_path",
+		access_output_path
+	)
 
 
 ## 获取本次访问器生成的 class_name。
@@ -416,11 +403,26 @@ func resolve_access_output_path(overrides: Dictionary = {}) -> String:
 ## [br]
 ## @schema overrides: Dictionary，可包含 access_class_name。
 ## [br]
-## @return: 覆盖后的访问器 class_name。
+## @return: 调用覆盖优先，其次是目标声明。具名 GDScript 目标未声明时为空；未分目标时使用 Profile 默认值。
 func resolve_access_class_name(overrides: Dictionary = {}) -> String:
 	var override_class_name: String = GFVariantData.get_option_string(overrides, "access_class_name")
-	if not override_class_name.is_empty():
+	if overrides.has("access_class_name"):
 		return override_class_name
+	var selected: StringName = GFVariantData.get_option_string_name(
+		overrides,
+		"target",
+		default_consumer_target
+	)
+	if selected != &"":
+		for target: GFConfigPipelineConsumerTarget in consumer_targets:
+			if target != null and target.target_id == selected:
+				if not target.access_class_name.is_empty() or GFVariantData.get_option_string(
+					overrides,
+					"access_output_path",
+					target.access_output_path
+				).get_extension().to_lower() == "gd":
+					return target.access_class_name
+				break
 	return access_class_name if not access_class_name.is_empty() else "GFConfigAccess"
 
 
@@ -477,7 +479,7 @@ func duplicate_profile() -> GFConfigPipelineProfile:
 ## [br]
 ## @return: Profile 摘要字典。
 ## [br]
-## @schema return: Dictionary，包含 profile_id、database_id、version、output_path、access_output_path、access_class_name、access_provider_accessor、source_count、sources、build_options、save_options、access_options 和 metadata。另含consumer_targets:Array[Dictionary]（各目标capture结果）、default_consumer_target:String、stable_id_registry_path:String、stable_id_bindings:Dictionary、stable_id_scope_tables:Array[String]和stable_id_restorations:Dictionary[String,Dictionary[String,String]]；对账范围和恢复声明均保留到输入摘要。
+## @schema return: Dictionary，包含 profile_id、database_id、version、output_path、access_output_path、access_class_name、access_provider_accessor、source_count、sources、build_options、save_options、access_options 和 metadata。另含consumer_targets:Array[Dictionary]（各目标capture结果）、default_consumer_target:String。
 func describe() -> Dictionary:
 	return {
 		"profile_id": profile_id,
@@ -495,10 +497,6 @@ func describe() -> Dictionary:
 		"metadata": metadata.duplicate(true),
 		"consumer_targets": _describe_consumers(),
 		"default_consumer_target": String(default_consumer_target),
-		"stable_id_registry_path": stable_id_registry_path,
-		"stable_id_bindings": stable_id_bindings.duplicate(true),
-		"stable_id_scope_tables": stable_id_scope_tables.duplicate(),
-		"stable_id_restorations": stable_id_restorations.duplicate(true),
 	}
 
 

@@ -4258,6 +4258,35 @@ func test_debug_snapshot_is_json_safe_and_excludes_callbacks_and_project_payload
 
 # --- 私有/辅助方法 ---
 
+func test_system_pan_preserves_half_pixel_steps_at_large_world_centers() -> void:
+	var canvas: GFSpatialCanvas2D = _make_canvas()
+	var start: Vector2 = Vector2(1000000, 0)
+	assert_true(canvas.set_view(start, 8.0))
+	var origin: Vector2 = canvas.world_to_canvas(start)
+	watch_signals(canvas)
+	var pan: InputEventPanGesture = InputEventPanGesture.new()
+	pan.position = Vector2(401.25, 299.75)
+	pan.delta = Vector2(0.5, 0)
+	for index: int in 16:
+		assert_eq(
+			canvas.handle_input_event(pan),
+			GFSpatialCanvas2D.InputDisposition.CONSUMED
+		)
+	assert_eq(
+		canvas.get_world_center(),
+		start - Vector2.RIGHT
+	)
+	assert_eq(
+		canvas.world_to_canvas(start) - origin,
+		Vector2(8, 0)
+	)
+	assert_signal_emit_count(
+		canvas,
+		"view_changed",
+		16
+	)
+
+
 func _make_canvas(canvas_size: Vector2 = Vector2(800.0, 600.0)) -> GFSpatialCanvas2D:
 	var canvas: GFSpatialCanvas2D = GFSpatialCanvas2D.new()
 	add_child_autofree(canvas)
@@ -4445,3 +4474,211 @@ class ScrollProbe extends ScrollContainer:
 				]
 			):
 				wheel_event_count += 1
+
+
+func test_large_world_pan_and_bounded_pinch_publish_final_view_once() -> void:
+	var canvas: GFSpatialCanvas2D = _make_canvas(Vector2(400, 300))
+	var _view_changed: bool = canvas.set_view(
+		Vector2(100000, 0),
+		8
+	)
+	var states: Array[Dictionary] = []
+	var capture_view: Callable = func(state: Dictionary) -> void:
+		states.append(state)
+	assert_eq(
+		canvas.view_changed.connect(capture_view),
+		OK
+	)
+	var start: Vector2 = canvas.world_to_canvas(Vector2(100000, 0))
+	for i: int in 16:
+		var _panned: bool = canvas.pan_by_canvas_delta(Vector2.RIGHT)
+	assert_eq(
+		states.size(),
+		16
+	)
+	assert_almost_eq(
+		(canvas.world_to_canvas(Vector2(100000, 0)) - start).x,
+		16.0,
+		0.001
+	)
+	var _view_changed_2: bool = canvas.set_view(
+		canvas.get_world_center(),
+		canvas.get_zoom()
+	)
+	assert_eq(
+		states.size(),
+		16
+	)
+	var _bounds_set: bool = canvas.set_world_bounds(Rect2(Vector2.ZERO, canvas.size))
+	var _view_changed_3: bool = canvas.set_view(
+		canvas.size / 2.0,
+		1
+	)
+	var fixed: Vector2 = Vector2(150, 150)
+	var anchor: Vector2 = canvas.canvas_to_world(fixed)
+	var _disposition: GFSpatialCanvas2D.InputDisposition = canvas.handle_input_event(
+		_touch_event(
+			0,
+			true,
+			fixed
+		)
+	)
+	var _disposition_2: GFSpatialCanvas2D.InputDisposition = canvas.handle_input_event(
+		_touch_event(
+			1,
+			true,
+			Vector2(250, 150)
+		)
+	)
+	states.clear()
+	var _disposition_3: GFSpatialCanvas2D.InputDisposition = canvas.handle_input_event(
+		_touch_drag_event(
+			1,
+			Vector2(290, 150)
+		)
+	)
+	assert_eq(
+		states.size(),
+		1
+	)
+	assert_almost_eq(
+		canvas.get_zoom(),
+		1.4,
+		0.001
+	)
+	assert_lt(
+		canvas.world_to_canvas(anchor).distance_to(fixed),
+		0.01
+	)
+
+
+func test_rectangle_cursor_is_bounded_and_atomic_edits_publish_once() -> void:
+	var canvas: GFSpatialCanvas2D = _make_canvas()
+	var area: Rect2 = Rect2(
+		0,
+		0,
+		10,
+		10
+	)
+	var _configured: bool = canvas.configure_budgets({ "max_query_candidates": 2 })
+	for id: String in [
+		"C",
+		"A",
+		"B",
+	]:
+		var _upserted: bool = canvas.upsert_item(id, area)
+	var top: Dictionary = canvas.query_rect_report(area)
+	assert_eq(
+		GFVariantData.get_option_packed_string_array(top, "ids"),
+		PackedStringArray(["A", "B"])
+	)
+	assert_true(GFVariantData.get_option_bool(top, "truncated"))
+	var scan: GFSpatialCanvasRectCursor = canvas.begin_rect_query(area)
+	var sparse: GFSpatialCanvasRectCursor = canvas.begin_rect_query(
+		Rect2(
+			20,
+			20,
+			2,
+			2
+		)
+	)
+	var first: Dictionary = scan.read_page(2, 2)
+	assert_eq(
+		GFVariantData.get_option_string_name(first, "status"),
+		&"more"
+	)
+	assert_eq(
+		GFVariantData.get_option_int(first, "examined"),
+		2
+	)
+	assert_eq(
+		GFVariantData.get_option_packed_string_array(
+			sparse.read_page(1, 1),
+			"ids"
+		).size(),
+		0
+	)
+	assert_eq(
+		GFVariantData.get_option_string_name(
+			sparse.read_page(1, 1),
+			"status"
+		),
+		&"more"
+	)
+	var second: Dictionary = scan.read_page(2, 2)
+	assert_eq(
+		GFVariantData.get_option_string_name(second, "status"),
+		&"done"
+	)
+	var all_ids: PackedStringArray = first.ids
+	all_ids.append_array(GFVariantData.get_option_packed_string_array(second, "ids"))
+	all_ids.sort()
+	assert_eq(
+		all_ids,
+		PackedStringArray(
+			[
+				"A",
+				"B",
+				"C",
+			]
+		)
+	)
+	canvas.clear_items()
+	var _configured_2: bool = canvas.configure_budgets({ "max_items": 1 })
+	var _upserted_2: bool = canvas.upsert_item("A", area)
+	var _selected: PackedStringArray = canvas.set_selection(PackedStringArray(["A"]))
+	scan = canvas.begin_rect_query(area)
+	var observed: Array = []
+	var capture_selection: Callable = func(selection: PackedStringArray) -> void:
+		observed.append([selection, canvas.query_rect_report(area).ids])
+	assert_eq(
+		canvas.selection_changed.connect(capture_selection),
+		OK
+	)
+	assert_false(
+		canvas.apply_item_edits(
+			["A"],
+			[
+				{ "id": "B", "bounds": area },
+				{ "id": "C", "bounds": area },
+			]
+		)
+	)
+	assert_eq(
+		canvas.get_selection(),
+		PackedStringArray(["A"])
+	)
+	assert_true(observed.is_empty())
+	assert_eq(
+		GFVariantData.get_option_packed_string_array(
+			scan.read_page(),
+			"ids"
+		),
+		PackedStringArray(["A"])
+	)
+	scan = canvas.begin_rect_query(area)
+	assert_true(
+		canvas.apply_item_edits(
+			["A"],
+			[
+				{ "id": "B", "bounds": area },
+			],
+			PackedStringArray(["B"])
+		)
+	)
+	assert_eq(
+		observed,
+		[
+			[
+				PackedStringArray(["B"]),
+				PackedStringArray(["B"]),
+			],
+		]
+	)
+	assert_eq(
+		GFVariantData.get_option_string_name(
+			scan.read_page(),
+			"status"
+		),
+		&"stale"
+	)

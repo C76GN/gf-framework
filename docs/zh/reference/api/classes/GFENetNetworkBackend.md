@@ -61,12 +61,13 @@ var max_packets_per_poll: int = 64
 ### `host`
 
 - API：`public`
+- 首次版本：`3.17.0`
 
 ```gdscript
 func host(options: Dictionary = {}) -> Error:
 ```
 
-启动 ENet 主机。 支持 options: port, max_clients, max_channels, in_bandwidth, out_bandwidth。
+启动 ENet 主机。 bind_ip 缺省为通配地址，指定本机 IPv4 或 IPv6 时只在该地址监听。
 
 参数：
 
@@ -78,7 +79,7 @@ func host(options: Dictionary = {}) -> Error:
 
 结构：
 
-- `options`: Dictionary，支持 port、max_clients、max_channels、in_bandwidth、out_bandwidth。
+- `options`: Dictionary，支持 port、bind_ip、max_clients、max_channels、in_bandwidth、out_bandwidth。
 
 <a id="member-gfenetnetworkbackend-methods-connect_to_endpoint"></a>
 

@@ -103,6 +103,44 @@ const _ABSOLUTE_MAX_JSON_OUTPUT_BYTES: int = 256 * 1024 * 1024
 
 # --- 公共方法 ---
 
+## 项目输出格式的写入入口。内置资源和 JSON 在标准写入器处理。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param _database: 已校验、按目标裁剪的数据库。
+## [br]
+## @param _output_path: 通过输出路径策略的资源 URI。
+## [br]
+## @param output_format: 目标声明的格式名称。
+## [br]
+## @param _options: 本次文件写入选项。实现必须遵守 dry_run、覆盖策略和输出预算，只写声明路径。
+## [br]
+## @schema _options: Dictionary，可含 dry_run、allow_unowned_overwrite、overwrite_existing。
+## [br]
+## @return 产物写入报告。
+## [br]
+## @schema return: Dictionary，含 error_code、error、written、changed 和 dry_run；成功时 error_code 为 OK。
+func write_custom_format(
+	_database: GFConfigDatabaseResource,
+	_output_path: String,
+	output_format: StringName,
+	_options: Dictionary
+) -> Dictionary:
+	var failure: Dictionary = { "error_code": ERR_UNAVAILABLE }
+	GFDiagnosticMessage.set_field(
+		failure,
+		"error",
+		GFDiagnosticMessage.create(
+			"config_pipeline.unsupported_configuration_database_output_format",
+			"不支持的配置数据库输出格式：%s。",
+			[String(output_format)]
+		)
+	)
+	return failure
+
+
 ## 将单表 IR 物化为 Godot Resource。
 ## [br]
 ## @api public
@@ -255,6 +293,7 @@ func materialize_database(compilation_ir: GFConfigPipelineIR, options: Dictionar
 		var validation_options: Dictionary = { "validate_schema": GFVariantData.get_option_bool(options, "validate_schema") }
 		if GFVariantData.get_option_bool(options, "include_rule_source"):
 			validation_options["include_rule_source"] = true
+		validation_options["__gf_require_resource_source_file"] = true
 		report = database.validate_database(validation_options)
 		_enrich_issue_source_locations(report, compilation_ir)
 	else:

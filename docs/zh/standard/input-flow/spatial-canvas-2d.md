@@ -238,3 +238,26 @@ AI Developer Kit 中的 Recipe ID 为 `asset-catalog-spatial-placement`。它描
 - 框选、点选和放置只产生通用稳定 ID 与操作报告；最终业务模型必须由项目明确提交。
 
 完整类、方法、枚举和信号列表见 [Standard API Reference](../../reference/api/standard.md)。
+
+
+## 批量替换与分步可见集
+
+`apply_item_edits(["old"], [{"id":"new", "bounds":bounds}], PackedStringArray(["new"]))` 一次发布条目、空间索引和最终选区。失败保留原状态。省略最终选区时会保留仍可选的旧成员。选区变化信号的回调可立即查询最终状态。
+
+拾取用 `query_rect_report()` 同时取得本次最高优先级 ID 和 `truncated`。需要完整可见集时使用独立游标，每帧给出可接受的检查量与结果量。
+
+```gdscript
+var cursor := canvas.begin_rect_query(viewport_world_rect)
+var page := cursor.read_page(256, 64)
+for id in page.ids:
+	show_item(id)
+match page.status:
+	&"more": schedule_next_page(cursor)
+	&"stale": restart_visibility_query()
+	&"done": finish_visibility_query()
+```
+
+稀疏视图可能得到空的 `more` 页。条目修订变化会使尚未完成的游标过期。平移和双指缩放每次只发布一次约束后的最终视图，屏幕像素级的可表示移动同样触发通知。
+
+
+`GFSpatialCanvasRectCursor` 可由帧调度器持有；画布释放后仍在推进的游标会返回 `stale`。

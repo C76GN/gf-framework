@@ -138,6 +138,86 @@ const _VALUE_TYPE_ARRAY: String = "array"
 
 # --- 公共方法 ---
 
+## 检查显式 GDScript 全局类型名可原样用于生成的 class_name 声明。
+## [br]
+## @api framework_internal
+## [br]
+## @param value: 项目指定的代码类型名。
+## [br]
+## @return 名称符合生成器标识符规则且未占用引擎内置类型名时为 true。
+static func is_valid_global_class_name(value: String) -> bool:
+	if (
+		not _is_valid_identifier(value)
+		or _is_gdscript_reserved_word(value)
+		or ClassDB.class_exists(value)
+		or Engine.has_singleton(value)
+	):
+		return false
+	for type_id: int in range(TYPE_MAX):
+		if type_string(type_id) == value:
+			return false
+	return value not in [
+		"_",
+		"Variant",
+		"when",
+		"namespace",
+		"trait",
+		"PI",
+		"TAU",
+		"INF",
+		"NAN",
+	]
+
+
+## 声明本次导出使用的生成器、源码和实例配置，供清单追溯及交付核验。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @return 完整描述允许比较两次生成；返回空字典会重新生成。
+## [br]
+## @schema return: Dictionary。implementation_path:String 为独立源码或内部类的外层源码 URI；implementation_variant:String 区分同文件实现；implementation_version:int 为正整数；configuration_key:String 稳定表示影响输出的全部实例设置，无配置时为空；implementation_dependencies:Array[String] 或 PackedStringArray 列出额外输入文件。
+func get_stage_descriptor() -> Dictionary:
+	if get_script() != GFConfigAccessGenerator:
+		return {}
+	return {
+		"implementation_path": "res://addons/gf/tools/config_pipeline/gf_config_access_generator.gd",
+		"implementation_variant": "gdscript",
+		"implementation_version": 2,
+		"configuration_key": "",
+		"implementation_dependencies": [],
+	}
+
+
+## 声明该输出将注册的 Godot 全局类名，供导出前校验。匿名脚本生成器应返回空数组。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param output_path: 此次访问器的最终输出路径。
+## [br]
+## @param access_class_name: 项目为目标指定的名称，可为空。
+## [br]
+## @return 该输出实际注册的类名。内置 GDScript 生成器为 .gd 输出声明一个类。
+func get_global_class_names(output_path: String, access_class_name: String) -> PackedStringArray:
+	return PackedStringArray([access_class_name]) if output_path.get_extension().to_lower() == "gd" else PackedStringArray()
+
+
+## 返回适合输出语言的单行生成文件标记。项目可按输出扩展名选择注释语法。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param _output_path: 已规范化的访问器输出路径。
+## [br]
+## @return 用于生成文件和识别既有文件的非空单行前缀。
+func get_artifact_marker(_output_path: String) -> String:
+	return "# @generated_by gf.tool.config_pipeline"
+
+
 ## 返回此 GDScript 后端实际支持的源声明与生成表示。
 ##
 ## 结构包装是已接纳配置数据的类型投影，不代替运行时 schema 校验。
@@ -452,6 +532,14 @@ func save_source_with_report(
 ) -> Dictionary:
 	var save_options: Dictionary = options.duplicate(true)
 	save_options["label"] = "GFConfigAccessGenerator"
+	if not GFVariantData.get_option_bool(options, "dry_run") and not preload("gf_config_export_recovery.gd").find([output_path]).is_empty():
+		return _GENERATED_ARTIFACT_REPORT_SCRIPT.make_report(
+			output_path,
+			_GENERATED_ARTIFACT_REPORT_SCRIPT.STATUS_FAILED,
+			ERR_BUSY,
+			"export_recovery_required",
+			save_options
+		)
 	return _GENERATED_ARTIFACT_REPORT_SCRIPT.save_text(
 		output_path,
 		source,
@@ -1824,7 +1912,7 @@ func _is_identifier_part(character: String) -> bool:
 ## [br]
 ## @api private
 ## [br]
-func _is_valid_identifier(value: String) -> bool:
+static func _is_valid_identifier(value: String) -> bool:
 	if value.is_empty():
 		return false
 
@@ -1850,7 +1938,7 @@ func _is_valid_identifier(value: String) -> bool:
 ## [br]
 ## @api private
 ## [br]
-func _is_gdscript_reserved_word(value: String) -> bool:
+static func _is_gdscript_reserved_word(value: String) -> bool:
 	match value.to_lower():
 		"and", \
 		"as", \

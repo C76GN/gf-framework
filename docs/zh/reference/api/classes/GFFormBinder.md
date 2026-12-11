@@ -16,12 +16,14 @@
 | 类型 | 名称 | 签名 |
 |---|---|---|
 | 信号 | [`field_changed`](#member-gfformbinder-signals-field_changed) | `signal field_changed(key: StringName, value: Variant)` |
-| 方法 | [`bind_field`](#member-gfformbinder-methods-bind_field) | `func bind_field( key: StringName, control: Control, default_value: Variant = null ) -> void:` |
+| 方法 | [`bind_field`](#member-gfformbinder-methods-bind_field) | `func bind_field( key: StringName, control: Control, default_value: Variant = null, silent_writer: Callable = Callable() ) -> void:` |
 | 方法 | [`unbind_field`](#member-gfformbinder-methods-unbind_field) | `func unbind_field(key: StringName) -> void:` |
 | 方法 | [`clear`](#member-gfformbinder-methods-clear) | `func clear() -> void:` |
 | 方法 | [`get_bound_fields`](#member-gfformbinder-methods-get_bound_fields) | `func get_bound_fields() -> Array[StringName]:` |
 | 方法 | [`get_field_value`](#member-gfformbinder-methods-get_field_value) | `func get_field_value(key: StringName, fallback: Variant = null) -> Variant:` |
 | 方法 | [`set_field_value`](#member-gfformbinder-methods-set_field_value) | `func set_field_value(key: StringName, value: Variant) -> bool:` |
+| 方法 | [`refresh_field`](#member-gfformbinder-methods-refresh_field) | `func refresh_field(key: StringName, value: Variant) -> bool:` |
+| 方法 | [`refresh_values`](#member-gfformbinder-methods-refresh_values) | `func refresh_values(data: Dictionary) -> int:` |
 | 方法 | [`read_values`](#member-gfformbinder-methods-read_values) | `func read_values() -> Dictionary:` |
 | 方法 | [`write_values`](#member-gfformbinder-methods-write_values) | `func write_values(data: Dictionary, ignore_missing_fields: bool = true) -> void:` |
 
@@ -60,7 +62,7 @@ signal field_changed(key: StringName, value: Variant)
 - 首次版本：`3.17.0`
 
 ```gdscript
-func bind_field( key: StringName, control: Control, default_value: Variant = null ) -> void:
+func bind_field( key: StringName, control: Control, default_value: Variant = null, silent_writer: Callable = Callable() ) -> void:
 ```
 
 绑定字段到控件。
@@ -72,6 +74,7 @@ func bind_field( key: StringName, control: Control, default_value: Variant = nul
 | `key` | 字段键。 |
 | `control` | 控件节点。 |
 | `default_value` | 控件失效或读取失败时的默认值。 |
+| `silent_writer` | 可选静默写入函数，接收一个值并返回 bool。成功时不得发送或排队发送值变化通知；无法写入时须保持原值并返回 false。 |
 
 结构：
 
@@ -171,6 +174,57 @@ func set_field_value(key: StringName, value: Variant) -> bool:
 结构：
 
 - `value`: Variant，要写入绑定控件的字段值。
+
+<a id="member-gfformbinder-methods-refresh_field"></a>
+
+### `refresh_field`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func refresh_field(key: StringName, value: Variant) -> bool:
+```
+
+将模型值投影到单个字段。抑制本绑定的 field_changed，原生控件信号遵循对应控件语义。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `key` | 绑定字段名。 |
+| `value` | 要显示的模型值。 |
+
+返回：已完成静默写入时返回 true。自定义控件缺少 silent_writer 或不支持该值时返回 false。
+
+结构：
+
+- `value`: 与 set_field_value 相同的控件值。
+
+<a id="member-gfformbinder-methods-refresh_values"></a>
+
+### `refresh_values`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func refresh_values(data: Dictionary) -> int:
+```
+
+静默投影一组已绑定字段，缺失键跳过，返回成功写入数。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `data` | 字段到模型值的映射。 |
+
+返回：成功刷新字段数。
+
+结构：
+
+- `data`: Dictionary，键为字段名，值为对应控件的值。
 
 <a id="member-gfformbinder-methods-read_values"></a>
 

@@ -2273,7 +2273,10 @@ func _with_resource_path_validation_session(options: Dictionary) -> Dictionary:
 	var result: Dictionary = options.duplicate(false)
 	var session_value: Variant = GFVariantData.get_option_value(result, _RESOURCE_PATH_VALIDATION_SESSION_KEY)
 	if not _RESOURCE_PATH_VALIDATION_RULE._is_validation_session(session_value):
-		result[_RESOURCE_PATH_VALIDATION_SESSION_KEY] = _RESOURCE_PATH_VALIDATION_RULE._make_validation_session(max_resource_path_checks_per_validation)
+		result[_RESOURCE_PATH_VALIDATION_SESSION_KEY] = _RESOURCE_PATH_VALIDATION_RULE._make_validation_session(
+			max_resource_path_checks_per_validation,
+			GFVariantData.get_option_bool(options, "__gf_require_resource_source_file")
+		)
 	return result
 
 

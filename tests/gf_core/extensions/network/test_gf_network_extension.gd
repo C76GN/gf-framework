@@ -5568,7 +5568,7 @@ func test_enet_close_preserves_host_started_by_peer_disconnect_callback() -> voi
 		assert_true(GFVariantData.get_option_bool(snapshot, "is_server"))
 		assert_eq(
 			GFVariantData.get_option_string(snapshot, "endpoint"),
-			"0.0.0.0:%d" % opened_port
+			"*:%d" % opened_port
 		)
 		assert_true(backend.is_backend_connected())
 		assert_signal_not_emitted(backend, "disconnected")
@@ -8104,3 +8104,48 @@ func test_network_transfer_mode_inherits_and_each_override_is_local() -> void:
 	)
 	assert_eq(peer.transfer_mode, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
 	backend.disconnect_backend()
+
+
+func test_enet_listener_validates_bind_address_before_replacing_peer() -> void:
+	var finder: PacketPeerUDP = PacketPeerUDP.new()
+	assert_eq(
+		finder.bind(0, "127.0.0.1"),
+		OK
+	)
+	var port: int = finder.get_local_port()
+	finder.close()
+	var host: GFENetNetworkBackend = GFENetNetworkBackend.new()
+	assert_eq(
+		host.host({ "port": port, "bind_ip": "127.0.0.1" }),
+		OK
+	)
+	assert_eq(
+		GFVariantData.get_option_string(
+			host.get_debug_snapshot(),
+			"endpoint"
+		),
+		"127.0.0.1:%d" % port
+	)
+	assert_eq(
+		host.host({ "port": port, "bind_ip": "not-an-ip" }),
+		ERR_INVALID_PARAMETER
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			host.get_debug_snapshot(),
+			"available"
+		)
+	)
+	host.disconnect_backend()
+	assert_eq(
+		host.host({ "port": port }),
+		OK
+	)
+	assert_eq(
+		GFVariantData.get_option_string(
+			host.get_debug_snapshot(),
+			"endpoint"
+		),
+		"*:%d" % port
+	)
+	host.disconnect_backend()

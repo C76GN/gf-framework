@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigPipelineConsumerTarget" path="addons/gf/tools/config_pipeline/gf_config_pipeline_consumer_target.gd" module="tools" extends="Resource" classDigest="18d0bd03fa0ba1c255c48d8f707c6a94fb9cc1f6b4b19bb0869719d8efcef43f">
+<class name="GFConfigPipelineConsumerTarget" path="addons/gf/tools/config_pipeline/gf_config_pipeline_consumer_target.gd" module="tools" extends="Resource" classDigest="30997d7b338acf9a65ed5268a76d75e8f7965e978552cc6332de57456ab85192">
 	<description>GFConfigPipelineConsumerTarget: 项目声明的配置消费目标。
 根表与每表可见顶层字段均显式列出。字段是完整值单元，包含其结构化类型；
 不按行内容推测依赖，不通过引用自动授权其他字段。未声明表或字段默认不可见。</description>
@@ -45,12 +45,28 @@
 				<tag name="since">12.0.0</tag>
 			</tags>
 		</member>
+		<member kind="property" name="output_format" decorators="@export">
+			<signature>var output_format: StringName = &amp;""</signature>
+			<description>目标数据库格式。空值继承 Profile，auto 按目标输出扩展名选择。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
 		<member kind="property" name="access_output_path" decorators="@export">
 			<signature>var access_output_path: String = ""</signature>
 			<description>该目标的可选访问器输出 URI；空值表示不生成访问器。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="since">12.0.0</tag>
+			</tags>
+		</member>
+		<member kind="property" name="access_class_name" decorators="@export">
+			<signature>var access_class_name: String = ""</signature>
+			<description>生成访问器的代码类型名。内置 GDScript 生成器要求具名目标指定全局类名。项目生成器可声明匿名输出。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 	</properties>
@@ -61,7 +77,7 @@
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">声明快照或失败原因；输出 URI 由既有输出路径策略在导出前校验。</tag>
-				<tag name="schema">return: 封闭 Dictionary，success:bool、target:Dictionary、error:String。成功 target 含 target_id:String、root_tables:PackedStringArray（排序）、visible_fields:Dictionary[String,PackedStringArray]（字段排序）、output_path:String、access_output_path:String；失败 target 为空。</tag>
+				<tag name="schema">return: 封闭 Dictionary，success:bool、target:Dictionary、error:String。成功 target 含 target_id:String、root_tables:PackedStringArray（排序）、visible_fields:Dictionary[String,PackedStringArray]（字段排序）、output_path:String、output_format:String、access_output_path:String、access_class_name:String；失败 target 为空。</tag>
 				<tag name="since">12.0.0</tag>
 			</tags>
 		</member>

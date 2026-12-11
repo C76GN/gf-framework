@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFTextPlaceholders" path="addons/gf/standard/foundation/text/gf_text_placeholders.gd" module="standard" extends="RefCounted" classDigest="fbab55feae47cac7fcfa49cced57e36ef6dfd59ef954c06f94859b04944f1a3a">
+	<description>以项目选择的语法扫描原始模板，偏移和区间均以 Unicode 字符计数。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">runtime_service</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums>
+		<member kind="enum" name="EscapePolicy">
+			<signature>enum EscapePolicy {
+	## 保留原文中的反斜杠。
+	NONE,
+	## 允许转义完整占位符与反斜杠。
+	BACKSLASH,
+}</signature>
+			<description>默认将反斜杠作为普通字符。BACKSLASH 允许转义完整占位符和反斜杠本身。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="enum" name="Scope">
+			<signature>enum Scope {
+	## 同时识别变量和标记。
+	ALL,
+	## 只识别变量。
+	VARIABLES,
+	## 只识别标记。
+	TOKENS,
+}</signature>
+			<description>选择这次要识别的原模板语法，不改变项目配置的分隔符。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</enums>
+	<constants />
+	<properties />
+	<methods>
+		<member kind="method" name="parse">
+			<signature>static func parse( text: String, options: Dictionary = {}, scope: Scope = Scope.ALL ) -&gt; Array[Dictionary]:</signature>
+			<description>在原模板上识别文字、变量及标记。标记中的变量保留为独立子片段。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">text: 原模板。</tag>
+				<tag name="param">options: 分隔符和转义策略。</tag>
+				<tag name="param">scope: 本次需要识别的模板结构。</tag>
+				<tag name="return">按原文顺序排列的片段。</tag>
+				<tag name="schema">options: variable_prefix、variable_suffix、token_prefix、token_suffix 和 escape_policy。空分隔符关闭对应语法。</tag>
+				<tag name="schema">return: 每项含 kind（text、variable 或 token）、text 和 offset。转义文字另含 literal，标记另含 parts。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

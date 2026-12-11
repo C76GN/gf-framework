@@ -9,7 +9,7 @@
 - 类别：工具 API (`tool_api`)
 - 首次版本：`8.0.0`
 
-配置导表产物 manifest 辅助。 为 GFConfigPipelineProfile 生成输入摘要、输出摘要和 freshness 报告，支持 CI、 编辑器按钮或命令行在导表前判断是否可以跳过未变化的产物。 该工具记录 Profile 资源依赖、数据来源、编译阶段、输出和导表选项摘要， 不表达项目业务版本、热更新策略或远端发布流程。
+配置导表产物 manifest 辅助。 为 GFConfigPipelineProfile 生成输入摘要、输出摘要和 freshness 报告，支持 CI、 编辑器和命令行可记录本次导出使用的来源及实际产物。 该工具记录 Profile 资源依赖、数据来源、编译阶段、输出和导表选项摘要， 不表达项目业务版本、热更新策略或远端发布流程。
 
 ## 成员概览
 
@@ -21,7 +21,6 @@
 | 方法 | [`capture_inputs`](#member-gfconfigpipelineartifactmanifest-methods-capture_inputs) | `func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:` |
 | 方法 | [`load_manifest`](#member-gfconfigpipelineartifactmanifest-methods-load_manifest) | `func load_manifest(manifest_path: String) -> Dictionary:` |
 | 方法 | [`save_manifest`](#member-gfconfigpipelineartifactmanifest-methods-save_manifest) | `func save_manifest( manifest_path: String, manifest: Dictionary, options: Dictionary = {} ) -> Dictionary:` |
-| 方法 | [`make_freshness_report`](#member-gfconfigpipelineartifactmanifest-methods-make_freshness_report) | `func make_freshness_report( manifest_path: String, profile_path: String, profile: GFConfigPipelineProfile, options: Dictionary = {} ) -> Dictionary:` |
 | 方法 | [`get_default_manifest_path`](#member-gfconfigpipelineartifactmanifest-methods-get_default_manifest_path) | `func get_default_manifest_path(output_path: String) -> String:` |
 | 方法 | [`make_source_receipt_validation_report`](#member-gfconfigpipelineartifactmanifest-methods-make_source_receipt_validation_report) | `func make_source_receipt_validation_report( profile: GFConfigPipelineProfile, run_result: Dictionary, options: Dictionary = {} ) -> Dictionary:` |
 
@@ -96,7 +95,7 @@ func make_manifest( profile_path: String, profile: GFConfigPipelineProfile, opti
 func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:
 ```
 
-捕获作者文件、Profile 依赖与登记簿的有界摘要，不读取或写入产物。
+捕获作者文件、Profile 依赖的有界摘要，不读取或写入产物。
 
 参数：
 
@@ -110,7 +109,7 @@ func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 结构：
 
 - `options`: Dictionary，可含 max_freshness_file_bytes、max_freshness_total_bytes、max_freshness_entries。
-- `return`: 封闭 Dictionary，success:bool、digest:String、profile_digest:String、source_digest:String、registry_digest:String、scan_report:Dictionary、error:String；失败digest为空。registry_digest为文件摘要或missing，未启用为空。
+- `return`: 封闭 Dictionary，success:bool、digest:String、profile_digest:String、source_digest:String、files:Dictionary（路径到实际读取的 SHA-256）、scan_report:Dictionary、error:String；失败时 digest 为空。
 
 <a id="member-gfconfigpipelineartifactmanifest-methods-load_manifest"></a>
 
@@ -165,35 +164,6 @@ func save_manifest( manifest_path: String, manifest: Dictionary, options: Dictio
 - `manifest`: Dictionary，包含 format、format_version、artifact_owner、profile_digest、input_digest、output_digest、options_digest、compiler_digest、compiler_fingerprint、profile_entries、source_entries、output_entries 和 scan_report。
 - `options`: Dictionary，可包含 dry_run、overwrite_existing、allow_unowned_overwrite、indent、sort_keys、allow_parent_output_path 和 allow_gf_source_output；allow_parent_output_path 只允许规范化 URI 根内的父级片段，allow_gf_source_output 只放行 res://addons/gf 源码目录保护，allow_unowned_overwrite 仅用于调用方已明确确认现有文件所有权的迁移场景。
 - `return`: Dictionary，包含 success、path、status、error_code、error、artifact_report、written、changed 和 dry_run。
-
-<a id="member-gfconfigpipelineartifactmanifest-methods-make_freshness_report"></a>
-
-### `make_freshness_report`
-
-- API：`public`
-- 首次版本：`8.0.0`
-
-```gdscript
-func make_freshness_report( manifest_path: String, profile_path: String, profile: GFConfigPipelineProfile, options: Dictionary = {} ) -> Dictionary:
-```
-
-生成当前 Profile 相对已有 manifest 的 freshness 报告。
-
-参数：
-
-| 名称 | 说明 |
-|---|---|
-| `manifest_path` | 已保存 manifest 路径。 |
-| `profile_path` | Profile 资源路径。 |
-| `profile` | 导表 Profile 资源。 |
-| `options` | 本次导表选项。 |
-
-返回：freshness 报告。
-
-结构：
-
-- `options`: Dictionary，可包含 output_path、access_output_path、access_class_name、access_provider_accessor、build_options、save_options、access_options、max_freshness_file_bytes、max_freshness_total_bytes 和 max_freshness_entries。
-- `return`: Dictionary，包含 fresh、success、manifest_path、current_manifest、stored_manifest、load_result、scan_report、reasons、missing_outputs 和 changed_fields。
 
 <a id="member-gfconfigpipelineartifactmanifest-methods-get_default_manifest_path"></a>
 

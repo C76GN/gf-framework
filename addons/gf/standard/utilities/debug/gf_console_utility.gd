@@ -270,7 +270,7 @@ func init() -> void:
 
 	var tree: SceneTree = _get_main_scene_tree()
 	if tree != null:
-		tree.root.call_deferred("add_child", _console_gui)
+		_attach_overlay.call_deferred(_console_gui)
 
 
 ## 连接日志工具信号。
@@ -301,9 +301,13 @@ func dispose() -> void:
 	_connected_log_util = null
 
 	if is_instance_valid(_console_gui):
-		var parent: Node = _console_gui.get_parent()
-		if parent != null and not GFAutoload.is_tree_exit_in_progress():
-			parent.remove_child(_console_gui)
+		_console_gui.name = "RetiredConsoleOverlay_%d" % _console_gui.get_instance_id()
+		_console_gui.visible = false
+		_console_gui.set_process_input(false)
+		_console_gui.command_name_provider = Callable()
+		_console_gui.command_argument_provider = Callable()
+		if _console_gui.command_submitted.is_connected(_on_command_submitted):
+			_console_gui.command_submitted.disconnect(_on_command_submitted)
 		if not _console_gui.is_queued_for_deletion():
 			_console_gui.queue_free()
 
@@ -749,6 +753,23 @@ func get_debug_snapshot() -> Dictionary:
 
 
 # --- 私有/辅助方法 ---
+
+## 延迟挂载时仅接纳当前仍由 Utility 持有的 GUI。
+## [br]
+## @api private
+## [br]
+## @param gui: init 创建的候选 GUI。
+func _attach_overlay(gui: _GFConsoleGUI) -> void:
+	if (
+		not is_instance_valid(gui)
+		or gui != _console_gui
+		or gui.is_queued_for_deletion()
+	):
+		return
+	var tree: SceneTree = _get_main_scene_tree()
+	if tree != null and is_instance_valid(tree.root):
+		tree.root.add_child(gui)
+
 
 ## 保存已验证的命令定义及所有者弱引用；metadata 在登记时深复制。
 ## [br]

@@ -28,6 +28,7 @@
 | 属性 | [`source_data_version`](#member-gfstoragereadresult-properties-source_data_version) | `var source_data_version: int = 0` |
 | 属性 | [`data_version`](#member-gfstoragereadresult-properties-data_version) | `var data_version: int = 0` |
 | 属性 | [`migrated`](#member-gfstoragereadresult-properties-migrated) | `var migrated: bool = false` |
+| 属性 | [`io_diagnostic`](#member-gfstoragereadresult-properties-io_diagnostic) | `var io_diagnostic: Dictionary = {}` |
 | 方法 | [`configure_success`](#member-gfstoragereadresult-methods-configure_success) | `func configure_success( p_payload: Dictionary, p_metadata: Dictionary = {}, p_integrity_status: IntegrityStatus = IntegrityStatus.NOT_CHECKED, p_document_schema_version: int = 0 ) -> GFStorageReadResult:` |
 | 方法 | [`configure_failure`](#member-gfstoragereadresult-methods-configure_failure) | `func configure_failure( p_error: String, p_error_code: Error = ERR_INVALID_DATA, p_metadata: Dictionary = {}, p_integrity_status: IntegrityStatus = IntegrityStatus.NOT_CHECKED, p_document_schema_version: int = 0, p_failure_kind: FailureKind = FailureKind.IO_FAILED ) -> GFStorageReadResult:` |
 | 方法 | [`is_integrity_accepted`](#member-gfstoragereadresult-methods-is_integrity_accepted) | `func is_integrity_accepted() -> bool:` |
@@ -246,6 +247,23 @@ var migrated: bool = false
 
 本次读取是否执行过数据迁移。
 
+<a id="member-gfstoragereadresult-properties-io_diagnostic"></a>
+
+### `io_diagnostic`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+var io_diagnostic: Dictionary = {}
+```
+
+物理 I/O 失败诊断，只包含操作、成员类别、底层错误以及路径长度。
+
+结构：
+
+- `io_diagnostic`: operation、member、error_code、root_utf16_units、path_utf16_units。空字典表示本次没有可用的位置诊断。
+
 ## 方法
 
 <a id="member-gfstoragereadresult-methods-configure_success"></a>
@@ -369,7 +387,7 @@ func to_dict() -> Dictionary:
 
 结构：
 
-- `return`: Dictionary，包含 ok、payload、metadata、integrity_status、error_code、error、failure_kind、document_schema_version、source_data_version、data_version 和 migrated。
+- `return`: Dictionary，包含 ok、payload、metadata、io_diagnostic、integrity_status、error_code、error、failure_kind、document_schema_version、source_data_version、data_version 和 migrated。
 
 <a id="member-gfstoragereadresult-methods-apply_dict"></a>
 

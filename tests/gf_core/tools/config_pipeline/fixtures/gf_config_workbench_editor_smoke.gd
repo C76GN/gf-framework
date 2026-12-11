@@ -203,7 +203,18 @@ func _run() -> void:
 		return
 	if not await _run_xlsx_wizard(workspace, export_button):
 		return
+	for with_baseline: bool in [false, true]:
+		if not await _check_cleared_targets(config_dock, with_baseline):
+			return
+	if not await _check_discovered_export(config_dock):
+		return
 	if not await _run_lifecycle_regressions(workspace):
+		return
+	if not await _run_recovery_refresh(
+		workspace,
+		docks,
+		page_id
+	):
 		return
 	_tools.cleanup(self)
 	_tools = null
@@ -219,6 +230,130 @@ func _run() -> void:
 		return
 	print("GF_CONFIG_WORKBENCH_EDITOR_SMOKE_OK assertions=%d" % _assertions)
 	get_tree().quit(0)
+
+
+func _run_recovery_refresh(
+	workspace: _WORKSPACE_SCRIPT,
+	docks: Array[Dictionary],
+	page_id: String
+) -> bool:
+	const Session = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_workbench_session.gd")
+	const Commit = preload("res://tests/gf_core/tools/config_pipeline/fixtures/project_export_commit.gd")
+	var context: GFEditorToolContext = GFEditorToolContext.from_plugin(self)
+	var dock: _CONFIG_DOCK_SCRIPT = _find_config_dock(workspace)
+	var session: Session = dock.get("_session")
+	var source_path: String = "user://refresh.csv"
+	var csv: FileAccess = FileAccess.open(source_path, FileAccess.WRITE)
+	var _saved: bool = csv.store_string("id:int!,name:string\n1,Sword\n")
+	csv.close()
+	var preset: GFConfigPipelineProfile = _PRESET_SCRIPT.make_profile(
+		source_path,
+		"refresh",
+		"user://refresh-out"
+	)
+	var profile: GFConfigPipelineProfile = preload("res://tests/gf_core/tools/config_pipeline/fixtures/project_export_profile.gd").new()
+	profile.sources = preset.sources
+	profile.output_path = "user://refresh-out/items.json"
+	var path: String = "user://refresh-profile.tres"
+	if not _check(
+		ResourceSaver.save(profile, path) == OK and session.load_profile(path),
+		"Open the ordinary foreground Profile."
+	):
+		return false
+	dock.call("_refresh_profile")
+	var export_button: Button = dock.find_child(
+		"Export",
+		true,
+		false
+	)
+	export_button.pressed.emit()
+	var deadline: int = Time.get_ticks_msec() + 20000
+	while not FileAccess.file_exists(profile.output_path) and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	if not _check(
+		FileAccess.get_file_as_string(profile.output_path).contains("Sword"),
+		"The actual Export button must create the healthy database."
+	):
+		return false
+	csv = FileAccess.open(source_path, FileAccess.WRITE)
+	_saved = csv.store_string("id:int!,name:string\n1,Bow\n")
+	csv.close()
+	Commit.fail_next_cleanup = true
+	export_button.pressed.emit()
+	deadline = Time.get_ticks_msec() + 20000
+	while not GFVariantData.get_option_bool(
+		session.get_state(),
+		"recovery_required"
+	) and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	Commit.fail_next_cleanup = false
+	if not _check(
+		dock.has_unsaved_workspace_changes() and export_button.disabled,
+		"A saved task with pending cleanup must retain its page."
+	):
+		return false
+	workspace.setup(docks, context)
+	await get_tree().process_frame
+	if not _check(
+		_find_config_dock(workspace) == dock and GFVariantData.get_option_bool(
+			session.get_state(),
+			"recovery_required"
+		),
+		"Reapplying contributions must preserve the live recovery page."
+	):
+		return false
+	# 模拟页面被销毁后重新实例化。新会话没有原句柄，只能从正式冲突报告接管。
+	dock.queue_free()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	workspace.setup(docks, context)
+	var _selected: bool = workspace.select_page_id(page_id)
+	await get_tree().process_frame
+	dock = _find_config_dock(workspace)
+	session = dock.get("_session")
+	if not _check(
+		session.load_profile(path),
+		"Rebuilt contribution opens the same saved Profile."
+	):
+		return false
+	dock.call("_refresh_profile")
+	export_button = dock.find_child(
+		"Export",
+		true,
+		false
+	)
+	export_button.pressed.emit()
+	deadline = Time.get_ticks_msec() + 20000
+	while not GFVariantData.get_option_bool(
+		session.get_state(),
+		"recovery_required"
+	) and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	if not _check(
+		export_button.disabled and GFVariantData.get_option_bool(
+			session.get_state(),
+			"recovery_required"
+		),
+		"A rebuilt contribution must expose the original recovery after a conflicting Export."
+	):
+		return false
+	var recover_button: Button = dock.find_child(
+		"RecoverTransaction",
+		true,
+		false
+	)
+	if not _check(not recover_button.disabled, "The reconstructed page must enable the recovery button."):
+		return false
+	recover_button.pressed.emit()
+	return _check(
+		not export_button.disabled
+		and not GFVariantData.get_option_bool(
+			session.get_state(),
+			"recovery_required"
+		)
+		and FileAccess.get_file_as_string(profile.output_path).contains("Bow"),
+		"The new contribution recovers the original transaction using the real button."
+	)
 
 
 func _run_xlsx_wizard(workspace: Control, export_button: Button) -> bool:
@@ -340,10 +475,10 @@ func _check_property_labels(dock: _CONFIG_DOCK_SCRIPT) -> bool:
 				count += 1
 	var path: GFEditorValueField = dock._source_form.get_node_or_null("SourcePath")
 	return _check(
-		count == 22
+		count == 18
 		and path != null
 		and path.label_text == GFEditorText.text("config_pipeline.profile.source_path"),
-		"The 15 profile and 7 source fields must display catalog labels."
+		"The 11 profile and 7 source fields must display catalog labels."
 	)
 
 
@@ -777,3 +912,347 @@ func _check(condition: bool, message: String) -> bool:
 		return false
 	_assertions += 1
 	return true
+
+
+func _check_cleared_targets(dock: _CONFIG_DOCK_SCRIPT, with_baseline: bool) -> bool:
+	var folder: String = "user://selection-" + str(with_baseline)
+	var _made: Error = DirAccess.make_dir_recursive_absolute(folder)
+	var path: String = folder.path_join("items.csv")
+	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	var _stored: bool = file.store_string("id:int!,name:string\n1,Potion\n")
+	file.close()
+	var session: RefCounted = dock.get("_session")
+	session.call(
+		"create_profile",
+		path,
+		"items",
+		folder
+	)
+	var profile: GFConfigPipelineProfile = session.call("get_profile")
+	for id: String in ["client", "server"]:
+		var consumer: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
+		consumer.target_id = StringName(id)
+		consumer.root_tables = ["items"]
+		consumer.visible_fields = {
+			"items": ["id", "name"],
+		}
+		consumer.output_path = folder.path_join(id + ".json")
+		profile.consumer_targets.append(consumer)
+	var saved: Dictionary = session.call(
+		"save_profile",
+		folder.path_join("batch.tres")
+	)
+	if not _check(
+		GFVariantData.get_option_bool(saved, "success"),
+		"Save selection test Profile"
+	):
+		return false
+	if with_baseline:
+		var previous: Dictionary = GFConfigPipeline.new().export_profile(profile)
+		if not _check(
+			GFVariantData.get_option_bool(previous, "success"),
+			"Export previous full selection"
+		):
+			return false
+	file = FileAccess.open(path, FileAccess.WRITE)
+	_stored = file.store_string("id:int!,name:string\n1,Elixir\n")
+	file.close()
+	dock.call("_refresh_profile")
+	await get_tree().process_frame
+	var targets: LineEdit = dock.find_child(
+		"ExportTargets",
+		true,
+		false
+	)
+	var export_button: Button = dock.find_child(
+		"Export",
+		true,
+		false
+	) as Button
+	targets.text = "client"
+	var dry_run: Button = dock.find_child(
+		"DryRun",
+		true,
+		false
+	) as Button
+	var client_path: String = folder.path_join("client.json")
+	var before: String = FileAccess.get_sha256(client_path) if FileAccess.file_exists(client_path) else ""
+	dry_run.pressed.emit()
+	var preview: Dictionary = await _selection_result(dock, session)
+	if not _check(
+		GFVariantData.get_option_bool(preview, "success") and GFVariantData.get_option_bool(preview, "dry_run"),
+		"Preview the selected consumer in an isolated worker"
+	):
+		return false
+	var after: String = FileAccess.get_sha256(client_path) if FileAccess.file_exists(client_path) else ""
+	if not _check(
+		before == after and not FileAccess.file_exists("user://runtime_autoload_started"),
+		"Dry-run preserves the destination and does not start game autoloads"
+	):
+		return false
+	export_button.pressed.emit()
+	var subset: Dictionary = await _selection_result(dock, session)
+	if not _check(
+		GFVariantData.get_option_bool(subset, "success"),
+		"Export a selected consumer"
+	):
+		return false
+	targets.clear()
+	export_button.pressed.emit()
+	var full: Dictionary = await _selection_result(dock, session)
+	if not _check(
+		GFVariantData.get_option_bool(full, "success"),
+		"Export all consumers after clearing the selection"
+	):
+		return false
+	var artifacts: ItemList = dock.find_child(
+		"Artifacts",
+		true,
+		false
+	) as ItemList
+	if not _check(
+		not FileAccess.file_exists("user://runtime_autoload_started"),
+		"Authoring workers must leave project runtime autoloads dormant"
+	):
+		return false
+	var artifact_paths: Array[String] = []
+	for index: int in artifacts.item_count:
+		artifact_paths.append(GFVariantData.to_text(artifacts.get_item_metadata(index)))
+	for id: String in ["client", "server"]:
+		if not _check(
+			artifact_paths.has(folder.path_join(id + ".json")),
+			"Show the exported path for " + id
+		):
+			return false
+		if not _check(
+			FileAccess.get_file_as_string(folder.path_join(id + ".json")).contains("Elixir"),
+			"Read the latest exported data for " + id
+		):
+			return false
+	return true
+
+
+func _selection_result(dock: _CONFIG_DOCK_SCRIPT, session: RefCounted) -> Dictionary:
+	var deadline: int = Time.get_ticks_msec() + 30000
+	while Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+		if not GFVariantData.to_bool(dock.get("_busy")) and dock.get("_export_job") == null:
+			var state: Dictionary = session.call("get_state")
+			return GFVariantData.get_option_dictionary(state, "result")
+	return {}
+
+
+func _check_resource_uid(profile: GFConfigPipelineProfile, extension: String) -> bool:
+	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
+	var isolated: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	isolated.sources = profile.sources
+	var target: GFConfigPipelineConsumerTarget = profile.consumer_targets[0].duplicate_target()
+	target.output_path = "res://generated/uid-regression/database." + extension
+	target.access_output_path = ""
+	target.access_class_name = ""
+	isolated.consumer_targets = [target]
+	var path: String = "user://uid-profile.tres"
+	if not _check(
+		ResourceSaver.save(isolated, path) == OK,
+		"Save named UID fixture"
+	):
+		return false
+	var sync: Dictionary = GFConfigPipelineRunner.new().export_profile_path(
+		path,
+		{ "target": "client" }
+	)
+	if not _check(
+		GFVariantData.get_option_bool(sync, "success"),
+		"Editor produces the original resource"
+	):
+		return false
+	if extension == "res":
+		var assigned: int = ResourceUID.create_id()
+		if not _check(
+			ResourceSaver.set_uid(target.output_path, assigned) == OK and ResourceLoader.get_resource_uid(target.output_path) == assigned,
+			"Use an existing UID independent of the binary resource path"
+		):
+			return false
+	var uid: int = ResourceLoader.get_resource_uid(target.output_path)
+	if not _check(
+		uid != ResourceUID.INVALID_ID,
+		"Godot assigned the original UID"
+	):
+		return false
+	var job: Job = Job.new()
+	if not _check(
+		job.start(
+			[
+				"--profile",
+				path,
+				"--operation",
+				"export",
+				"--target",
+				"client",
+				"--write-manifest",
+			]
+		),
+		"Start independent UID worker"
+	):
+		return false
+	var result: Dictionary = job.poll()
+	var deadline: int = Time.get_ticks_msec() + 30000
+	while result.is_empty() and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+		result = job.poll()
+	if not _check(
+		GFVariantData.get_option_bool(result, "success"),
+		"Deliver the staged resource: " + str(result.get("error"))
+	):
+		return false
+	if not _check(
+		ResourceLoader.get_resource_uid(target.output_path) == uid,
+		"The unchanged input retains its editor-assigned UID"
+	):
+		return false
+	var manifest: Dictionary = GFJsonDocumentReader.read_file(
+		target.output_path + ".manifest.json",
+		GFJsonDocumentReader.Root.OBJECT
+	)
+	var entries: Array = GFVariantData.get_option_array(
+		GFVariantData.get_option_dictionary(manifest, "data"),
+		"output_entries"
+	)
+	if not _check(
+		entries.size() == 1,
+		"Manifest records the single database"
+	):
+		return false
+	var entry: Dictionary = GFVariantData.as_dictionary(entries[0])
+	if not _check(
+		GFVariantData.get_option_string(entry, "sha256") == FileAccess.get_sha256(target.output_path),
+		"Manifest identifies the installed resource bytes"
+	):
+		return false
+	var receipt: FileAccess = FileAccess.open(
+		"user://original-" + extension + "-uid.txt",
+		FileAccess.WRITE
+	)
+	if not _check(
+		receipt != null and receipt.store_string(ResourceUID.id_to_text(uid)),
+		"Record the original UID for the next process"
+	):
+		return false
+	receipt.close()
+	return true
+
+
+func _check_discovered_export(dock: _CONFIG_DOCK_SCRIPT) -> bool:
+	var session: RefCounted = dock.get("_session")
+	var source: String = "user://selection-false/items.csv"
+	session.call(
+		"create_profile",
+		source,
+		"items",
+		"user://"
+	)
+	var profile: GFConfigPipelineProfile = session.call("get_profile")
+	var target: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
+	target.target_id = &"client"
+	target.root_tables = ["items"]
+	target.visible_fields = {
+		"items": ["id", "name"],
+	}
+	var folder: String = "res://generated/workbench-discovery"
+	target.output_path = folder.path_join("client.tres")
+	target.output_format = &"resource"
+	target.access_output_path = folder.path_join("access.gd")
+	target.access_class_name = "GFWorkbenchDiscoveredAccess"
+	var server: GFConfigPipelineConsumerTarget = target.duplicate_target()
+	server.target_id = &"server"
+	server.output_path = folder.path_join("server.tres")
+	server.access_output_path = folder.path_join("server_access.gd")
+	server.access_class_name = "GFWorkbenchDiscoveredServerAccess"
+	profile.consumer_targets = [target, server]
+	var saved: Dictionary = session.call("save_profile", "user://selection-false/discovery.tres")
+	if not _check(
+		GFVariantData.get_option_bool(saved, "success"),
+		"Save new discovery Profile"
+	):
+		return false
+	for extension: String in ["tres", "res"]:
+		if not await _check_resource_uid(profile, extension):
+			return false
+	dock.call("_refresh_profile")
+	await get_tree().process_frame
+	var filesystem: EditorFileSystem = EditorInterface.get_resource_filesystem()
+	if not _check(
+		not DirAccess.dir_exists_absolute(folder) and filesystem.get_filesystem_path(folder) == null,
+		"Discovery fixture starts with a new directory"
+	):
+		return false
+	var button: Button = dock.find_child(
+		"Export",
+		true,
+		false
+	) as Button
+	button.pressed.emit()
+	var result: Dictionary = await _selection_result(dock, session)
+	if not _check(
+		GFVariantData.get_option_bool(result, "success"),
+		"Workbench delivers new client resource and script"
+	):
+		return false
+	var deadline: int = Time.get_ticks_msec() + 20000
+	while Time.get_ticks_msec() < deadline:
+		if (
+			not filesystem.is_scanning()
+			and filesystem.get_filesystem_path(folder) != null
+			and not filesystem.get_file_type(target.output_path).is_empty()
+		):
+			var registered: Dictionary = {}
+			for entry: Dictionary in ProjectSettings.get_global_class_list():
+				registered[entry.get("class")] = entry.get("path")
+			if registered.get(target.access_class_name) == target.access_output_path and registered.get(server.access_class_name) == server.access_output_path:
+				for consumer: GFConfigPipelineConsumerTarget in profile.consumer_targets:
+					if not _check(
+						filesystem.get_file_type(consumer.access_output_path) == "GDScript",
+						"Register generated " + consumer.access_class_name
+					):
+						return false
+				var selector: OptionButton = dock.find_child(
+					"ConsumerTarget",
+					true,
+					false
+				) as OptionButton
+				var targets: LineEdit = dock.find_child(
+					"ExportTargets",
+					true,
+					false
+				) as LineEdit
+				targets.text = ""
+				for index: int in selector.item_count:
+					if selector.get_item_metadata(index) == "client":
+						selector.select(index)
+				button.pressed.emit()
+				var single: Dictionary = await _selection_result(dock, session)
+				if not _check(
+					GFVariantData.get_option_bool(single, "success") and GFVariantData.get_option_dictionary(single, "runner_result").has("manifest_result"),
+					"Single client export completes"
+				):
+					return false
+				var artifacts: ItemList = dock.find_child(
+					"Artifacts",
+					true,
+					false
+				) as ItemList
+				var listed: PackedStringArray = []
+				for index: int in artifacts.item_count:
+					var path: String = str(artifacts.get_item_metadata(index))
+					if not _check(
+						FileAccess.file_exists(path),
+						"Listed artifact exists at " + path
+					):
+						return false
+					var _added: bool = listed.append(path)
+				return _check(
+					listed.has(target.output_path + ".manifest.json"),
+					"Open the installed single-target manifest from the artifact list"
+				)
+		await get_tree().process_frame
+	return _check(false, "Timed out waiting for workbench resource discovery")

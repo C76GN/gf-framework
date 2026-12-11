@@ -19,7 +19,9 @@
 | 属性 | [`root_tables`](#member-gfconfigpipelineconsumertarget-properties-root_tables) | `var root_tables: PackedStringArray = []` |
 | 属性 | [`visible_fields`](#member-gfconfigpipelineconsumertarget-properties-visible_fields) | `var visible_fields: Dictionary = {}` |
 | 属性 | [`output_path`](#member-gfconfigpipelineconsumertarget-properties-output_path) | `var output_path: String = ""` |
+| 属性 | [`output_format`](#member-gfconfigpipelineconsumertarget-properties-output_format) | `var output_format: StringName = &""` |
 | 属性 | [`access_output_path`](#member-gfconfigpipelineconsumertarget-properties-access_output_path) | `var access_output_path: String = ""` |
+| 属性 | [`access_class_name`](#member-gfconfigpipelineconsumertarget-properties-access_class_name) | `var access_class_name: String = ""` |
 | 方法 | [`capture`](#member-gfconfigpipelineconsumertarget-methods-capture) | `func capture() -> Dictionary:` |
 | 方法 | [`duplicate_target`](#member-gfconfigpipelineconsumertarget-methods-duplicate_target) | `func duplicate_target() -> GFConfigPipelineConsumerTarget:` |
 
@@ -85,6 +87,20 @@ var output_path: String = ""
 
 该目标数据库的输出 URI；选中目标后替代 Profile 的默认路径。
 
+<a id="member-gfconfigpipelineconsumertarget-properties-output_format"></a>
+
+### `output_format`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+@export
+var output_format: StringName = &""
+```
+
+目标数据库格式。空值继承 Profile，auto 按目标输出扩展名选择。
+
 <a id="member-gfconfigpipelineconsumertarget-properties-access_output_path"></a>
 
 ### `access_output_path`
@@ -98,6 +114,20 @@ var access_output_path: String = ""
 ```
 
 该目标的可选访问器输出 URI；空值表示不生成访问器。
+
+<a id="member-gfconfigpipelineconsumertarget-properties-access_class_name"></a>
+
+### `access_class_name`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+@export
+var access_class_name: String = ""
+```
+
+生成访问器的代码类型名。内置 GDScript 生成器要求具名目标指定全局类名。项目生成器可声明匿名输出。
 
 ## 方法
 
@@ -118,7 +148,7 @@ func capture() -> Dictionary:
 
 结构：
 
-- `return`: 封闭 Dictionary，success:bool、target:Dictionary、error:String。成功 target 含 target_id:String、root_tables:PackedStringArray（排序）、visible_fields:Dictionary[String,PackedStringArray]（字段排序）、output_path:String、access_output_path:String；失败 target 为空。
+- `return`: 封闭 Dictionary，success:bool、target:Dictionary、error:String。成功 target 含 target_id:String、root_tables:PackedStringArray（排序）、visible_fields:Dictionary[String,PackedStringArray]（字段排序）、output_path:String、output_format:String、access_output_path:String、access_class_name:String；失败 target 为空。
 
 <a id="member-gfconfigpipelineconsumertarget-methods-duplicate_target"></a>
 

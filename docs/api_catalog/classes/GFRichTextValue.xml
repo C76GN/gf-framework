@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFRichTextValue" path="addons/gf/standard/utilities/ui/gf_rich_text_value.gd" module="standard" extends="RefCounted" classDigest="1de3b6c805036e2f611af8f6d42b228da4b444ebe5d5953d05b579d0130cdd71">
+	<description>可作为变量或标记解析结果传递的富文本值。普通字符串始终显示为文字。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">value_object</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums>
+		<member kind="enum" name="Kind">
+			<signature>enum Kind {
+	## 调用项目的 token 解析器。
+	TOKEN,
+	## 独立图像。
+	IMAGE,
+	## 交给 Godot 的完整 BBCode。
+	BBCODE,
+	## 边界无效，保留原文供字面显示。
+	LITERAL,
+}</signature>
+			<description>决定该值在格式化时如何投影到 Godot。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</enums>
+	<constants />
+	<properties />
+	<methods>
+		<member kind="method" name="token">
+			<signature>static func token(name: String) -&gt; GFRichTextValue:</signature>
+			<description>直接引用项目标记，无需拼接分隔符。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">name: 传给 token_resolver 的完整名称。</tag>
+				<tag name="return">显式富文本值。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="image">
+			<signature>static func image(path: String) -&gt; GFRichTextValue:</signature>
+			<description>插入一张独立的图像。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">path: Godot 图像路径。含方括号的路径无法用 BBCode 表示，将显示为文字。</tag>
+				<tag name="return">显式富文本值。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="bbcode">
+			<signature>static func bbcode(source: String) -&gt; GFRichTextValue:</signature>
+			<description>把可信的 Godot BBCode 作为一个值插入。只检查片段边界，标签语义由 Godot 解释。
+边界不完整时整个输入按文字显示。调用方负责来源、资源及链接，动态文字需预先转义。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">source: 完整片段，不参与 GF 变量或 token 扫描。</tag>
+				<tag name="return">可直接插值或从解析器返回的富文本值。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_kind">
+			<signature>func get_kind() -&gt; Kind:</signature>
+			<description>取得工厂检查后的值类型。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">最终渲染方式。无效 BBCode 返回 LITERAL。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="is_image">
+			<signature>func is_image() -&gt; bool:</signature>
+			<description>判断该值是否为图像。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">只有图像返回 true。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_value">
+			<signature>func get_value() -&gt; String:</signature>
+			<description>取得原始标记名、图像路径或 BBCode 片段。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">工厂方法接收的原始参数。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

@@ -52,6 +52,8 @@
     "addons/gf/standard/utilities/config/gf_config_work_budget.gd.uid",
     "addons/gf/standard/utilities/config/gf_resource_config_provider.gd",
     "addons/gf/standard/utilities/config/gf_resource_config_provider.gd.uid",
+    "addons/gf/standard/utilities/config/validation/gf_message_parameters_validation_rule.gd",
+    "addons/gf/standard/utilities/config/validation/gf_message_parameters_validation_rule.gd.uid",
     "addons/gf/standard/utilities/config/validation/gf_config_localization_key_validation_rule.gd",
     "addons/gf/standard/utilities/config/validation/gf_config_localization_key_validation_rule.gd.uid",
     "addons/gf/standard/utilities/config/validation/gf_config_not_default_validation_rule.gd",

@@ -51,6 +51,9 @@
 | 方法 | [`snap_world_position`](#member-gfspatialcanvas2d-methods-snap_world_position) | `func snap_world_position(world_position: Vector2) -> Vector2:` |
 | 方法 | [`snap_rotation`](#member-gfspatialcanvas2d-methods-snap_rotation) | `func snap_rotation(rotation_radians: float) -> float:` |
 | 方法 | [`configure_budgets`](#member-gfspatialcanvas2d-methods-configure_budgets) | `func configure_budgets(options: Dictionary) -> bool:` |
+| 方法 | [`apply_item_edits`](#member-gfspatialcanvas2d-methods-apply_item_edits) | `func apply_item_edits( removals: PackedStringArray, updates: Array[Dictionary], final_selection: Variant = null ) -> bool:` |
+| 方法 | [`query_rect_report`](#member-gfspatialcanvas2d-methods-query_rect_report) | `func query_rect_report(world_rect: Rect2, fully_contained: bool = false) -> Dictionary:` |
+| 方法 | [`begin_rect_query`](#member-gfspatialcanvas2d-methods-begin_rect_query) | `func begin_rect_query(world_rect: Rect2, fully_contained: bool = false) -> GFSpatialCanvasRectCursor:` |
 | 方法 | [`upsert_item`](#member-gfspatialcanvas2d-methods-upsert_item) | `func upsert_item( item_id: StringName, world_bounds: Rect2, options: Dictionary = {} ) -> bool:` |
 | 方法 | [`remove_item`](#member-gfspatialcanvas2d-methods-remove_item) | `func remove_item(item_id: StringName) -> bool:` |
 | 方法 | [`clear_items`](#member-gfspatialcanvas2d-methods-clear_items) | `func clear_items() -> void:` |
@@ -806,6 +809,82 @@ func configure_budgets(options: Dictionary) -> bool:
 结构：
 
 - `options`: Dictionary，可包含 max_items、max_selection、max_query_candidates 和 max_grid_lines。
+
+<a id="member-gfspatialcanvas2d-methods-apply_item_edits"></a>
+
+### `apply_item_edits`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func apply_item_edits( removals: PackedStringArray, updates: Array[Dictionary], final_selection: Variant = null ) -> bool:
+```
+
+一次提交条目和最终选区。失败时条目、选区与游标修订均保持原值。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `removals` | 待移除的现有条目，规范化 ID 不可重复。 |
+| `updates` | 插入或替换的条目。 |
+| `final_selection` | null 时保留仍可选的原成员，否则显式替换。 |
+
+返回：所有编辑均已提交时返回 true。
+
+结构：
+
+- `updates`: 每项含 id、bounds 和可选的 options，与 upsert_item 相同。
+- `final_selection`: null 或 PackedStringArray，不得包含重复、不可选或超预算的成员。
+
+<a id="member-gfspatialcanvas2d-methods-query_rect_report"></a>
+
+### `query_rect_report`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func query_rect_report(world_rect: Rect2, fully_contained: bool = false) -> Dictionary:
+```
+
+按拾取优先级返回有界矩形结果，本次截断状态与结果一起交付。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `world_rect` | 世界坐标矩形。 |
+| `fully_contained` | 仅返回完全包含的条目。 |
+
+返回：查询结果。
+
+结构：
+
+- `return`: Dictionary 含 ok、ids: PackedStringArray、truncated: bool。
+
+<a id="member-gfspatialcanvas2d-methods-begin_rect_query"></a>
+
+### `begin_rect_query`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func begin_rect_query(world_rect: Rect2, fully_contained: bool = false) -> GFSpatialCanvasRectCursor:
+```
+
+以固定修订开始完整矩形枚举，每页按槽位顺序检查。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `world_rect` | 冻结的世界坐标矩形。 |
+| `fully_contained` | 是否只接受完全包含的条目。 |
+
+返回：独立游标，非法矩形或重入时返回 null。
 
 <a id="member-gfspatialcanvas2d-methods-upsert_item"></a>
 

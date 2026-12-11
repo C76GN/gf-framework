@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFStorageAsyncResult" path="addons/gf/standard/utilities/storage/gf_storage_async_result.gd" module="standard" extends="RefCounted" classDigest="d835b5cabfb71e95993a48c2d93ea371d66ba15d32be5249a19f11375a7107d5">
+<class name="GFStorageAsyncResult" path="addons/gf/standard/utilities/storage/gf_storage_async_result.gd" module="standard" extends="RefCounted" classDigest="97c53c11d6fa73766212b7830b10c8870bf4b753f1f0ea96b3ee2e044835f67e">
 	<description>GFStorageAsyncResult: 单次异步存储请求的不可变终态。
 结果通过请求 ID 与具体句柄绑定；读取结果保留 `GFStorageReadResult` 的类型化
 失败分类；写入结果额外暴露稳定写入失败分类与隔离的 payload 预检报告；
@@ -181,6 +181,16 @@ save/load/delete/reset 的领域失败结果。</description>
 				<tag name="return">包含请求身份、终态、领域结果和写入诊断的字典。</tag>
 				<tag name="schema">return: Exact Dictionary with request_id: int, operation: StringName, file_name: String, settlement_kind: int enum, ok: bool, error_code: int, read_result: Dictionary, write_failure_kind: int enum, write_validation_report: Dictionary, delete_result: Dictionary, and reset_result: Dictionary fields.</tag>
 				<tag name="since">10.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_io_diagnostic">
+			<signature>func get_io_diagnostic() -&gt; Dictionary:</signature>
+			<description>取得此请求失败处的物理 I/O 诊断。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">诊断字典的副本。</tag>
+				<tag name="schema">return: operation、member、error_code、root_utf16_units 和 path_utf16_units，未取得与本次返回码匹配的位置诊断时为空；仍须检查操作返回码。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 	</methods>
