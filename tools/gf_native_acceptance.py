@@ -19,7 +19,7 @@ import build_asset_store_package
 import gf_extension_export_acceptance
 from gf_extension_export_check import export_policy_error
 import gf_native_distribution as dist
-from gf_godot_process import resolve_godot_executable
+from gf_godot_process import resolve_godot_executable, session_log_directory
 from gf_process_supervisor import run_supervised_process
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -283,7 +283,7 @@ def qualify(portable: Path, supplement: Path, bundle: Path, version: str, revisi
         raise ValueError('Building GF Native requires a Windows x64 MSVC toolchain.')
     deadline = time.monotonic() + timeout
     initial_digest = source_digest(deadline)
-    logs_parent = ROOT / 'ai_analysis/godot_logs/gf_native'
+    logs_parent = session_log_directory(ROOT / 'ai_analysis/godot_logs', os.environ) / 'gf_native'
     logs_parent.mkdir(parents=True, exist_ok=True)
     logs = Path(tempfile.mkdtemp(prefix='run-', dir=logs_parent))
     run([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests/native', '-p', 'test_*.py'],

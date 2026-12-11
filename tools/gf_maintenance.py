@@ -7,6 +7,7 @@ import argparse
 import concurrent.futures
 import configparser
 import contextlib
+import errno
 import ctypes
 import fnmatch
 import functools
@@ -29,6 +30,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from collections.abc import Mapping
 from dataclasses import dataclass
+from dataclasses import field
 from dataclasses import replace
 from pathlib import Path
 from pathlib import PureWindowsPath
@@ -94,6 +96,7 @@ from gf_executable_resolution import resolve_frozen_executable
 from gf_executable_resolution import set_owned_environment_value
 from gf_maintenance_rendering import trim_text
 from gf_godot_process import CommandIdentity
+from gf_godot_process import LOG_SESSION_ENV, session_log_directory
 from gf_godot_process import GODOT_EXECUTABLE_ENV_VAR
 from gf_godot_process import GodotExecutableResolutionError
 from gf_godot_process import resolve_command_identity
@@ -325,6 +328,11 @@ GODOT_RESOURCE_SUMMARY_RE = re.compile(
 GODOT_LOG_DIR = ROOT / "ai_analysis" / "godot_logs"
 LEGACY_MAINTENANCE_LOG_DIR = ROOT / ".gf"
 MAINTENANCE_KEEP_LOGS_ENV_VAR = "GF_MAINTENANCE_KEEP_LOGS"
+ALLOW_BREAKING_API_HELP = (
+	"Use only for a documented baseline false positive or a historical API excluded from the stable "
+	"contract. Breaking a stable API requires a major version. Migration notes and the minor-version "
+	"minimum for compatible additions still apply."
+)
 MAINTENANCE_VALIDATION_TEMP_ROOT_ENV_VAR = "GF_MAINTENANCE_VALIDATION_TEMP_ROOT"
 PROJECT_VALIDATION_ARTIFACTS = Path("build/validation")
 PROJECT_PROFILE_ACCEPTANCE_GENERATED_FILES = 20_050
@@ -791,8 +799,13 @@ def freeze_maintenance_invocation_environment(
 	return FrozenProcessEnvironment.capture(capture_maintenance_process_environment())
 
 
+def active_maintenance_log_root(log_root: Path) -> Path:
+	environment = gf_process_authority.active_process_environment()
+	return session_log_directory(log_root, environment.values()) if environment is not None else log_root
+
+
 def godot_log_path(check_name: str) -> str:
-	return (GODOT_LOG_DIR / f"{check_name}.log").as_posix()
+	return (active_maintenance_log_root(GODOT_LOG_DIR) / f"{check_name}.log").as_posix()
 
 
 def validation_catalog_for_root(
@@ -803,7 +816,7 @@ def validation_catalog_for_root(
 		gf_validation_catalog.ValidationCatalogContext(
 			python_executable=sys.executable,
 			root=root,
-			godot_log_directory=root / "ai_analysis" / "godot_logs",
+			godot_log_directory=active_maintenance_log_root(root / "ai_analysis" / "godot_logs"),
 			gut_lifecycle_cli_resource_path=GUT_LIFECYCLE_CLI_RESOURCE_PATH,
 			gut_shard_config_disabled_argument=GUT_SHARD_CONFIG_DISABLED_ARGUMENT,
 			gut_lifecycle_hook_arguments=GUT_LIFECYCLE_HOOK_ARGUMENTS,
@@ -1685,7 +1698,7 @@ def build_maintenance_cli_parser() -> argparse.ArgumentParser:
 		"--all",
 		action="store_true",
 		dest="remove_all",
-		help="Remove every regular file under the managed maintenance log directory.",
+		help="Remove all eligible logs and list reserved or unconfirmed sessions.",
 	)
 	log_hygiene_parser.add_argument(
 		"--dry-run",
@@ -1779,10 +1792,7 @@ def build_maintenance_cli_parser() -> argparse.ArgumentParser:
 	check_parser.add_argument(
 		"--allow-breaking-api",
 		action="store_true",
-		help=(
-			"Allow explicitly approved breaking API baseline changes in changelog_policy "
-			"and release_metadata; migration notes remain mandatory."
-		),
+		help=ALLOW_BREAKING_API_HELP,
 	)
 	check_parser.add_argument(
 		"--artifact-manifest",
@@ -1841,7 +1851,7 @@ def build_maintenance_cli_parser() -> argparse.ArgumentParser:
 	release_parser.add_argument(
 		"--allow-breaking-api",
 		action="store_true",
-		help="Allow explicitly approved breaking API baseline changes without requiring a major version bump.",
+		help=ALLOW_BREAKING_API_HELP,
 	)
 	release_parser.add_argument(
 		"--artifact-manifest",
@@ -3703,6 +3713,12 @@ def path_hygiene() -> dict[str, Any]:
 		*find_missing_local_github_action_issues(scanned_paths),
 		*find_gdscript_text_format_issues(scanned_paths),
 	]
+	if any(path.partition("/")[0] == "ai_analysis" for path in tracked_paths):
+		issues.append({
+			"kind": "tracked_ai_workspace",
+			"path": "ai_analysis",
+			"message": "The repository-local AI workspace contains Git-tracked data.",
+		})
 	return {
 		"ok": len(issues) == 0,
 		"root": str(ROOT),
@@ -16809,10 +16825,16 @@ def execute_prepared_parallel_full_batch(
 		if progress_callback is not None:
 			progress_callback("started", f"shard:{shard.name}", None)
 
+	retained_shards = {
+		shard.name for shard in batch_shards
+		if maintenance_logs_kept_from_environment(FrozenProcessEnvironment.capture(shard.environment))
+	}
+
 	def preserve_batch_logs(results: list[ParallelShardResult], failures: set[str]) -> None:
+		selected = failures.union(result.name for result in results if result.started and result.name in retained_shards)
 		copy_errors = (
-			collect_parallel_failure_logs(results, failures, captured_workspace.workspace_fingerprint)
-			if failures else []
+			collect_parallel_logs(results, selected, captured_workspace.workspace_fingerprint)
+			if selected else []
 		)
 		log_copy_errors.extend(copy_errors)
 		cleanup_state["permitted"] = not copy_errors
@@ -17266,6 +17288,7 @@ def make_parallel_full_shard(
 		private_environment_root,
 		base_environment=base_process_environment,
 	)
+	set_owned_environment_value(environment, LOG_SESSION_ENV, secrets.token_hex(16))
 	return ParallelShard(
 		name=shard_plan.name,
 		command=tuple(command),
@@ -17292,7 +17315,7 @@ def freeze_parallel_shard_command_contract(
 	authority_commands = authority_catalog.command_definitions()
 	projected_commands = authority_catalog.project_static_commands(
 		root=workspace,
-		godot_log_directory=workspace / "ai_analysis" / "godot_logs",
+		godot_log_directory=session_log_directory(workspace / "ai_analysis" / "godot_logs", environment),
 	)
 	if tuple(projected_commands) != tuple(authority_commands):
 		raise WorkspaceSnapshotError(
@@ -18288,19 +18311,19 @@ def read_bounded_regular_file_under_root(
 	return bytes(payload)
 
 
-def collect_parallel_failure_logs(
+def collect_parallel_logs(
 	shard_results: list[ParallelShardResult],
-	failed_shards: set[str],
+	selected_shards: set[str],
 	workspace_fingerprint_value: str,
 ) -> list[str]:
 	errors: list[str] = []
-	session_root = GODOT_LOG_DIR / (
+	session_root = active_maintenance_log_root(GODOT_LOG_DIR) / (
 		f"parallel-{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns()}-"
 		f"{workspace_fingerprint_value[:8]}-{secrets.token_hex(8)}"
 	)
 	session_identity: os.stat_result | None = None
 	for shard_result in shard_results:
-		if shard_result.name not in failed_shards:
+		if shard_result.name not in selected_shards:
 			continue
 		source_root = shard_result.workspace / "ai_analysis" / "godot_logs"
 		if not os.path.lexists(source_root):
@@ -18963,6 +18986,66 @@ def _finish_log_hygiene_without_masking(
 	return finalization
 
 
+COMPLETED_LOG_MARKER = ".complete"
+LOG_SESSION_NAME = re.compile(r"run-[0-9a-f]{32}")
+
+
+def completed_log_session(directory: Path) -> bool:
+	"""只有写入者确认结束的会话才允许显式清理。"""
+	if not LOG_SESSION_NAME.fullmatch(directory.name):
+		return False
+	try:
+		marker = validate_controlled_path(directory / COMPLETED_LOG_MARKER, directory.parent)
+		return stat.S_ISDIR(marker.lstat().st_mode)
+	except (OSError, ValueError):
+		return False
+
+
+@dataclass(frozen=True)
+class MaintenanceLogSession:
+	root: Path
+	identity: os.stat_result
+	environment: FrozenProcessEnvironment
+
+	@classmethod
+	def start(
+		cls, environment: FrozenProcessEnvironment, *, assigned: bool = False,
+		keep_logs: bool = False, log_root: Path | None = None,
+	) -> MaintenanceLogSession:
+		values = environment.values()
+		if keep_logs:
+			set_owned_environment_value(values, MAINTENANCE_KEEP_LOGS_ENV_VAR, "1")
+		if not assigned or frozen_environment_value(values, LOG_SESSION_ENV) is None:
+			set_owned_environment_value(values, LOG_SESSION_ENV, secrets.token_hex(16))
+		base = GODOT_LOG_DIR if log_root is None else log_root
+		root = session_log_directory(base, values)
+		validate_controlled_path(root, base)
+		root.mkdir(parents=True, exist_ok=False)
+		(root / f".writer-{os.getpid()}").mkdir()
+		return cls(root, root.lstat(), FrozenProcessEnvironment.capture(values))
+
+	def finish(self, *, succeeded: bool, keep_logs: bool, process_quiet: bool = True) -> dict[str, Any]:
+		try:
+			validate_controlled_path(self.root, self.root.parent)
+			if not same_owned_directory_identity(self.identity, self.root.lstat()):
+				raise OSError(f"Maintenance log directory changed: {self.root}")
+			writer = validate_controlled_path(self.root / f".writer-{os.getpid()}", self.root)
+			if not process_quiet:
+				(writer / ".unconfirmed").mkdir(exist_ok=True)
+				print(f"Maintenance logs still reserved: {self.root}", file=sys.stderr)
+				return {"errors": []}
+			if (succeeded and not keep_logs) or all(path == writer for path in self.root.iterdir()):
+				shutil.rmtree(self.root)
+			else:
+				_clear_writer_reservations(writer)
+				os.utime(writer, None)
+				writer.rename(self.root / COMPLETED_LOG_MARKER)
+				print(f"Maintenance logs retained: {self.root}", file=sys.stderr)
+			return {"errors": []}
+		except (OSError, ValueError) as error:
+			return {"errors": [str(error)]}
+
+
 def run_checks_with_log_hygiene(
 	suite: str = "quick",
 	checks: list[str] | None = None,
@@ -18983,34 +19066,34 @@ def run_checks_with_log_hygiene(
 	keep_logs = maintenance_logs_kept_from_environment(
 		invocation_process_environment
 	)
-	before_snapshot, snapshot_errors = maintenance_log_snapshot()
+	session = MaintenanceLogSession.start(invocation_process_environment)
 	data: dict[str, Any] | None = None
 	primary_error: BaseException | None = None
 	primary_traceback: Any = None
 	try:
-		data = run_checks(
-			suite=suite,
-			checks=checks,
-			jobs=jobs,
-			timeout_seconds=timeout_seconds,
-			suite_timeout_seconds=suite_timeout_seconds,
-			fail_fast=fail_fast,
-			allow_breaking_api=allow_breaking_api,
-			artifact_manifest=artifact_manifest,
-			progress_callback=progress_callback,
-			output_callback=output_callback,
-			process_environment=invocation_process_environment,
-		)
+		with gf_process_authority.activate_process_environment(session.environment, new_invocation=True):
+			data = run_checks(
+				suite=suite,
+				checks=checks,
+				jobs=jobs,
+				timeout_seconds=timeout_seconds,
+				suite_timeout_seconds=suite_timeout_seconds,
+				fail_fast=fail_fast,
+				allow_breaking_api=allow_breaking_api,
+				artifact_manifest=artifact_manifest,
+				progress_callback=progress_callback,
+				output_callback=output_callback,
+				process_environment=session.environment,
+			)
 	except BaseException as error:
 		primary_error = error
 		primary_traceback = safe_exception_traceback(error)
 	finalization = _finish_log_hygiene_without_masking(
 		primary_error,
 		primary_traceback,
-		lambda: finalize_maintenance_log_session(
-			before_snapshot,
-			snapshot_errors,
+		lambda: session.finish(
 			succeeded=bool(data is not None and data.get("ok")),
+			process_quiet=primary_error is None or not exception_has_cleanup_debt(primary_error),
 			keep_logs=keep_logs,
 		),
 	)
@@ -19412,21 +19495,6 @@ def normalize_maintenance_cli_argv(argv: list[str]) -> list[str]:
 	return [argv[0], *global_arguments, *command_arguments]
 
 
-def maintenance_cli_command(argv: list[str]) -> str:
-	skip_next = False
-	for argument in argv[1:]:
-		if skip_next:
-			skip_next = False
-			continue
-		if argument == "--json-output":
-			skip_next = True
-			continue
-		if argument == "--keep-logs" or argument.startswith("-"):
-			continue
-		return argument
-	return ""
-
-
 def maintenance_logs_kept_from_environment(
 	process_environment: FrozenProcessEnvironment,
 ) -> bool:
@@ -19445,7 +19513,69 @@ def maintenance_logs_kept_from_environment(
 	}
 
 
-def scan_maintenance_log_files(log_root: Path = GODOT_LOG_DIR) -> tuple[list[dict[str, Any]], list[str]]:
+def _log_process_exited(pid: int, *, group: bool = False) -> bool:
+	if pid > 0x7FFFFFFF:
+		return False
+	if os.name == "nt":
+		# Supervised descendants belong to kill-on-close jobs. A group is
+		# published only after assignment to the job has succeeded.
+		import _winapi
+
+		try:
+			handle = _winapi.OpenProcess(_winapi.SYNCHRONIZE, False, pid)
+		except OSError as error:
+			return error.winerror == 87  # ERROR_INVALID_PARAMETER: PID no longer exists.
+		try:
+			return _winapi.WaitForSingleObject(handle, 0) == _winapi.WAIT_OBJECT_0
+		finally:
+			_winapi.CloseHandle(handle)
+	try:
+		if group:
+			os.killpg(pid, 0)
+		else:
+			os.kill(pid, 0)
+	except ProcessLookupError:
+		return True
+	except PermissionError:
+		pass
+	return False
+
+
+def _clear_writer_reservations(writer: Path) -> None:
+	for entry in writer.iterdir():
+		validate_controlled_path(entry, writer).rmdir()
+
+
+def _abandoned_log_writer(session: Path) -> Path | None:
+	"""确认所有者和已登记的子进程都已退出才回收，尚未登记完成的启动继续保留。"""
+	writers = list(session.glob(".writer-*"))
+	if len(writers) != 1:
+		return None
+	writer = validate_controlled_path(writers[0], session)
+	match = re.fullmatch(r"\.writer-([1-9][0-9]{0,9})", writer.name)
+	if not match or not stat.S_ISDIR(writer.lstat().st_mode) or not _log_process_exited(int(match[1])):
+		return None
+	reservations = set(writer.iterdir())
+	for entry in reservations:
+		group = re.fullmatch(r"group-([1-9][0-9]{0,9})-launch-[a-z0-9_]+", entry.name)
+		if not group or not validate_controlled_path(entry, writer).is_dir() or any(entry.iterdir()):
+			return None
+		if not _log_process_exited(int(group[1]), group=True):
+			return None
+	# A child may have handed work to a new group just before it exited.
+	return writer if set(writer.iterdir()) == reservations else None
+
+
+@dataclass
+class _LogRetentionScan:
+	markers: dict[Path, Path] = field(default_factory=dict)
+	directories: list[Path] = field(default_factory=list)
+	skipped_sessions: list[str] = field(default_factory=list)
+
+
+def scan_maintenance_log_files(
+	log_root: Path = GODOT_LOG_DIR, *, retention: _LogRetentionScan | None = None,
+) -> tuple[list[dict[str, Any]], list[str]]:
 	root = lexical_absolute_path(log_root)
 	errors: list[str] = []
 	if not os.path.lexists(root):
@@ -19461,7 +19591,11 @@ def scan_maintenance_log_files(log_root: Path = GODOT_LOG_DIR) -> tuple[list[dic
 		return [], [f"Could not inspect managed maintenance log root {root}: {exc}"]
 
 	records: list[dict[str, Any]] = []
-	for current_root_text, directory_names, file_names in os.walk(root, topdown=True, followlinks=False):
+	def record_walk_error(error: OSError) -> None:
+		if not isinstance(error, FileNotFoundError):
+			errors.append(f"Could not enumerate maintenance logs: {error}")
+
+	for current_root_text, directory_names, file_names in os.walk(root, topdown=True, followlinks=False, onerror=record_walk_error):
 		current_root = Path(current_root_text)
 		safe_directory_names: list[str] = []
 		for directory_name in directory_names:
@@ -19470,6 +19604,25 @@ def scan_maintenance_log_files(log_root: Path = GODOT_LOG_DIR) -> tuple[list[dic
 				validate_controlled_path(directory_path, root)
 				if not stat.S_ISDIR(directory_path.lstat().st_mode):
 					raise OSError("entry is not a directory")
+				if current_root == root and LOG_SESSION_NAME.fullmatch(directory_name):
+					if completed_log_session(directory_path):
+						marker = directory_path / COMPLETED_LOG_MARKER
+					elif retention is not None:
+						marker = _abandoned_log_writer(directory_path)
+						if marker is None:
+							retention.skipped_sessions.append(directory_name)
+							continue
+					else:
+						continue
+					if retention is not None:
+						retention.markers[directory_path] = marker
+						retention.directories.append(directory_path)
+				elif retention is not None and current_root != root:
+					session = root / directory_path.relative_to(root).parts[0]
+					if session in retention.markers:
+						if directory_path == retention.markers[session]:
+							continue
+						retention.directories.append(directory_path)
 			except FileNotFoundError:
 				continue
 			except (OSError, ValueError) as exc:
@@ -19500,34 +19653,6 @@ def scan_maintenance_log_files(log_root: Path = GODOT_LOG_DIR) -> tuple[list[dic
 			})
 	records.sort(key=lambda item: item["relative_path"])
 	return records, errors
-
-
-def maintenance_log_snapshot(
-	log_root: Path = GODOT_LOG_DIR,
-) -> tuple[dict[str, tuple[int, int, int, int]], list[str]]:
-	records, errors = scan_maintenance_log_files(log_root)
-	return {
-		record["relative_path"]: (
-			record["size"],
-			record["mtime_ns"],
-			record["ctime_ns"],
-			record["inode"],
-		)
-		for record in records
-	}, errors
-
-
-def changed_maintenance_log_paths(
-	before: dict[str, tuple[int, int, int, int]],
-	after: dict[str, tuple[int, int, int, int]],
-	log_root: Path = GODOT_LOG_DIR,
-) -> list[Path]:
-	root = lexical_absolute_path(log_root)
-	return [
-		root / relative_path
-		for relative_path, signature in after.items()
-		if before.get(relative_path) != signature
-	]
 
 
 def remove_maintenance_log_files(
@@ -19600,7 +19725,8 @@ def maintenance_log_hygiene(
 	for option_name, option_value in policy.items():
 		if option_value < 0:
 			option_errors.append(f"{option_name} must be non-negative, got {option_value}.")
-	records, scan_errors = scan_maintenance_log_files(root)
+	retention = _LogRetentionScan()
+	records, scan_errors = scan_maintenance_log_files(root, retention=retention)
 	before_bytes = sum(record["size"] for record in records)
 	protected_relative_paths: set[str] = set()
 	for protected_path in protected_paths or []:
@@ -19643,7 +19769,33 @@ def maintenance_log_hygiene(
 		root,
 		dry_run=dry_run or bool(option_errors),
 	)
-	after_records, after_scan_errors = scan_maintenance_log_files(root)
+	# --all also reclaims empty archives left by previous cleanups. Keep the
+	# top-level ownership marker until every payload directory has gone.
+	sessions = {root / Path(name).parts[0] for name in removal["removed_files"]} & retention.markers.keys()
+	if remove_all and not dry_run and not option_errors:
+		sessions.update(retention.markers)
+	for directory in reversed(retention.directories):
+		if root / directory.relative_to(root).parts[0] not in sessions:
+			continue
+		if directory.name == COMPLETED_LOG_MARKER and LOG_SESSION_NAME.fullmatch(directory.parent.name):
+			continue  # Its parent removes this marker after all its payload directories.
+		try:
+			validate_controlled_path(directory, root)
+			if LOG_SESSION_NAME.fullmatch(directory.name):
+				marker = retention.markers.get(directory, directory / COMPLETED_LOG_MARKER)
+				if list(directory.iterdir()) == [marker]:
+					validate_controlled_path(marker, directory)
+					if marker.name != COMPLETED_LOG_MARKER:
+						_clear_writer_reservations(marker)
+					marker.rmdir()
+			directory.rmdir()
+		except OSError as error:
+			if error.errno not in {errno.ENOENT, errno.ENOTEMPTY, errno.EEXIST}:
+				removal["errors"].append(str(error))
+		except ValueError as error:
+			removal["errors"].append(str(error))
+	after_retention = _LogRetentionScan()
+	after_records, after_scan_errors = scan_maintenance_log_files(root, retention=after_retention)
 	projected_records = [record for record in records if record["relative_path"] not in removal_reasons]
 	reason_counts: dict[str, int] = {}
 	for reason in removal_reasons.values():
@@ -19669,6 +19821,7 @@ def maintenance_log_hygiene(
 		"removed_files": removal["removed_files"],
 		"retained_file_count": len(after_records),
 		"retained_bytes": sum(record["size"] for record in after_records),
+		"skipped_sessions": sorted(after_retention.skipped_sessions),
 		"projected_file_count": projected_file_count,
 		"projected_bytes": projected_bytes,
 		"retention_satisfied": remove_all or (
@@ -19816,6 +19969,7 @@ def workspace_log_hygiene(
 		"removed_bytes": managed["removed_bytes"] + legacy["removed_bytes"],
 		"removed_files": [*managed_removed_files, *legacy_removed_files],
 		"retained_file_count": managed["retained_file_count"] + legacy["retained_file_count"],
+		"skipped_sessions": [str(managed_root / name) for name in managed["skipped_sessions"]],
 		"retained_bytes": managed["retained_bytes"] + legacy["retained_bytes"],
 		"projected_file_count": managed["projected_file_count"] + legacy["projected_file_count"],
 		"projected_bytes": managed["projected_bytes"] + legacy["projected_bytes"],
@@ -19831,34 +19985,6 @@ def report_automatic_log_hygiene_errors(errors: list[str]) -> None:
 		print(f"maintenance log hygiene warning: {error}", file=sys.stderr)
 
 
-def finalize_maintenance_log_session(
-	before_snapshot: dict[str, tuple[int, int, int, int]],
-	snapshot_errors: list[str],
-	*,
-	succeeded: bool,
-	keep_logs: bool,
-	log_root: Path = GODOT_LOG_DIR,
-) -> dict[str, Any]:
-	after_snapshot, after_snapshot_errors = maintenance_log_snapshot(log_root)
-	changed_paths = changed_maintenance_log_paths(before_snapshot, after_snapshot, log_root)
-	errors = [*snapshot_errors, *after_snapshot_errors]
-	session_cleanup: dict[str, Any] | None = None
-	if succeeded and not keep_logs:
-		session_cleanup = remove_maintenance_log_files(changed_paths, log_root)
-		errors.extend(session_cleanup["errors"])
-	return {
-		"ok": not errors,
-		"changed_file_count": len(changed_paths),
-		"session_cleanup": session_cleanup,
-		"retained_session_file_count": (
-			len(changed_paths)
-			if not succeeded or keep_logs
-			else max(0, len(changed_paths) - len(session_cleanup["removed_files"] if session_cleanup else []))
-		),
-		"errors": list(dict.fromkeys(errors)),
-	}
-
-
 def run_main_with_log_hygiene() -> int:
 	entry_process_environment = FrozenProcessEnvironment.capture(
 		capture_maintenance_process_environment()
@@ -19869,15 +19995,28 @@ def run_main_with_log_hygiene() -> int:
 	maintenance_rendering.set_json_output_path(None)
 	parser = build_maintenance_cli_parser()
 	args = parser.parse_args(normalized_argv[1:])
-	keep_logs = "--keep-logs" in original_argv[1:] or maintenance_logs_kept_from_environment(
+	keep_logs = args.keep_logs or maintenance_logs_kept_from_environment(
 		entry_process_environment
 	)
-	command_name = maintenance_cli_command(normalized_argv)
-	skip_automatic_hygiene = command_name in {"godot-exit-leak-report", "log-hygiene"}
-	before_snapshot: dict[str, tuple[int, int, int, int]] = {}
-	snapshot_errors: list[str] = []
-	if not skip_automatic_hygiene:
-		before_snapshot, snapshot_errors = maintenance_log_snapshot()
+	command_name = args.command
+	writes_logs = command_name in {
+		"check", "check-retry", "gut-shard-run", "project-profile-native-acceptance",
+	} or (command_name == "gut-shard-plan" and args.run_gut)
+	if command_name == "project-profile-boundary":
+		target = Path(args.root).resolve() if args.root else ROOT
+		writes_logs = not gf_path_security.path_is_inside_lexical(target, GODOT_LOG_DIR)
+	session = None
+	if writes_logs:
+		session = MaintenanceLogSession.start(
+			entry_process_environment,
+			assigned=bool(getattr(args, "internal_complete_output_evidence", False)),
+			keep_logs=args.keep_logs,
+		)
+		entry_process_environment = session.environment
+	elif command_name == "project-profile-boundary":
+		read_only_environment = entry_process_environment.values()
+		remove_owned_environment_value(read_only_environment, LOG_SESSION_ENV)
+		entry_process_environment = FrozenProcessEnvironment.capture(read_only_environment)
 	exit_code = 1
 	automatic_errors: list[str] = []
 	primary_error: BaseException | None = None
@@ -19904,12 +20043,11 @@ def run_main_with_log_hygiene() -> int:
 		sys.argv = original_argv
 
 	def finalize_automatic_logs() -> list[str]:
-		if skip_automatic_hygiene:
+		if session is None:
 			return []
-		finalization = finalize_maintenance_log_session(
-			before_snapshot,
-			snapshot_errors,
+		finalization = session.finish(
 			succeeded=primary_error is None and exit_code == 0,
+			process_quiet=primary_error is None or not exception_has_cleanup_debt(primary_error),
 			keep_logs=keep_logs,
 		)
 		errors = finalization["errors"]
@@ -20051,13 +20189,39 @@ def collect_godot_exit_leak_warnings(stdout: str, stderr: str) -> list[str]:
 	return lines
 
 
+def _latest_exit_log_paths(root: Path) -> tuple[list[Path], list[str]]:
+	names = ("gdscript_warnings.log", "gut.log")
+	records, errors = scan_maintenance_log_files(root)
+	runs: dict[Path, dict[str, list[Path]]] = {}
+	finished: dict[Path, int] = {}
+	for record in records:
+		path = record["path"]
+		if path.name not in names:
+			continue
+		if path.parent == root:
+			session = root
+			finished[root] = max(finished.get(root, 0), record["mtime_ns"])
+		else:
+			session = root / path.relative_to(root).parts[0]
+			if not LOG_SESSION_NAME.fullmatch(session.name):
+				continue
+			if session not in finished:
+				try:
+					finished[session] = (session / COMPLETED_LOG_MARKER).stat().st_mtime_ns
+				except FileNotFoundError:
+					continue
+		runs.setdefault(session, {}).setdefault(path.name, []).append(path)
+	selected = max(runs, key=lambda run: (finished[run], run.name), default=root)
+	matches = runs.get(selected, {})
+	# Preserve every shard's evidence and report missing names against this run only.
+	return [path for name in names for path in matches.get(name, [selected / name])], errors
+
+
 def godot_exit_leak_report(log_paths: list[str]) -> dict[str, Any]:
 	resolved_paths = [resolve_log_path(path_text) for path_text in log_paths]
+	scan_errors: list[str] = []
 	if not resolved_paths:
-		resolved_paths = [
-			GODOT_LOG_DIR / "gdscript_warnings.log",
-			GODOT_LOG_DIR / "gut.log",
-		]
+		resolved_paths, scan_errors = _latest_exit_log_paths(GODOT_LOG_DIR)
 
 	report = make_empty_godot_exit_leak_report()
 	for path in resolved_paths:
@@ -20068,7 +20232,9 @@ def godot_exit_leak_report(log_paths: list[str]) -> dict[str, Any]:
 			continue
 		merge_godot_exit_leak_payload(report, path_payload)
 
-	report["ok"] = len(report["missing_logs"]) == 0
+	if scan_errors:
+		report["scan_errors"] = scan_errors
+	report["ok"] = not report["missing_logs"] and not scan_errors
 	return finalize_godot_exit_leak_report(report)
 
 

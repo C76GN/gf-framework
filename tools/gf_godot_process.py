@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import os
+import re
+import tempfile
 from dataclasses import dataclass
 from collections.abc import Mapping
 from collections.abc import Sequence
@@ -16,6 +18,43 @@ from gf_executable_resolution import resolve_frozen_executable
 
 GODOT_EXECUTABLE_ENV_VAR = "GF_GODOT_EXECUTABLE"
 WINDOWS_STEAM_ENGINE_NAME = "godot.windows.opt.tools.64.exe"
+LOG_SESSION_ENV = "GF_MAINTENANCE_LOG_SESSION"
+SESSION_LOG_ROOT = Path(__file__).resolve().parents[1] / "ai_analysis" / "godot_logs"
+
+
+def session_log_directory(log_root: Path, environment: Mapping[str, str]) -> Path:
+	"""把父调用传入的会话标识限定为受管目录中的单个路径分量。"""
+	token = frozen_environment_value(environment, LOG_SESSION_ENV)
+	if token is None:
+		return log_root
+	if not re.fullmatch(r"[0-9a-f]{32}", token):
+		raise ValueError("Invalid maintenance log session identifier.")
+	return log_root / f"run-{token}"
+
+
+def reserve_session_process(environment: Mapping[str, str]) -> Path | None:
+	"""在受管工作区记录一次即将启动的子进程，关闭启动与登记之间的回收空隙。"""
+	session = session_log_directory(SESSION_LOG_ROOT, environment)
+	if session == SESSION_LOG_ROOT or not os.path.lexists(session):
+		return None
+	from generated_output_transaction import validate_controlled_path
+
+	validate_controlled_path(session, SESSION_LOG_ROOT)
+	owners = list(session.glob(".writer-*"))
+	if len(owners) != 1 or not re.fullmatch(r"\.writer-[1-9][0-9]*", owners[0].name):
+		return None
+	owner = validate_controlled_path(owners[0], SESSION_LOG_ROOT)
+	return Path(tempfile.mkdtemp(prefix="launch-", dir=owner))
+
+
+def publish_session_process(reservation: Path | None, pid: int) -> None:
+	if reservation is not None:
+		# A pending reservation is already sufficient to prevent recovery.
+		# Losing the optional PID detail must not lose a published process lease.
+		try:
+			reservation.rename(reservation.with_name(f"group-{pid}-{reservation.name}"))
+		except OSError:
+			pass
 
 
 class GodotExecutableResolutionError(ExecutableResolutionError):

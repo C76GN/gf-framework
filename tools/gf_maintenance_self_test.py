@@ -82,7 +82,7 @@ def _maintenance_self_test_body() -> dict[str, Any]:
 			"--suite",
 			"quick",
 		]
-		and maintenance_cli_command(normalized_log_argv) == "check",
+		and build_maintenance_cli_parser().parse_args(normalized_log_argv[1:]).command == "check",
 		"--keep-logs must be accepted after a subcommand without changing command discovery.",
 	)
 	normalized_json_output_argv = normalize_maintenance_cli_argv([
@@ -103,7 +103,7 @@ def _maintenance_self_test_body() -> dict[str, Any]:
 			"--suite",
 			"quick",
 		]
-		and maintenance_cli_command(normalized_json_output_argv) == "check",
+		and build_maintenance_cli_parser().parse_args(normalized_json_output_argv[1:]).command == "check",
 		"--json-output must be accepted after a subcommand without hiding the command name.",
 	)
 	command_output_exact_text = "A\u754c\U0001f642"
@@ -2677,71 +2677,25 @@ def _maintenance_self_test_body() -> dict[str, Any]:
 
 	with tempfile.TemporaryDirectory(prefix="gf-maintenance-log-session-self-test-") as temp_dir:
 		log_root = Path(temp_dir) / "logs"
-		log_root.mkdir()
-		unchanged_path = log_root / "unchanged.log"
-		changed_path = log_root / "changed.log"
-		unchanged_path.write_text("unchanged", encoding="utf-8")
-		changed_path.write_text("before", encoding="utf-8")
-		before_snapshot, before_errors = maintenance_log_snapshot(log_root)
-		changed_path.write_text("after-with-a-different-size", encoding="utf-8")
-		new_path = log_root / "new.json"
-		new_path.write_text("{}", encoding="utf-8")
-		after_snapshot, after_errors = maintenance_log_snapshot(log_root)
-		changed_paths = changed_maintenance_log_paths(before_snapshot, after_snapshot, log_root)
-		session_cleanup = remove_maintenance_log_files(changed_paths, log_root)
+		env = FrozenProcessEnvironment.capture({})
+		first = MaintenanceLogSession.start(env, log_root=log_root)
+		second = MaintenanceLogSession.start(env, log_root=log_root)
+		foreign = log_root / "historical.log"
+		foreign.write_text("historical", encoding="utf-8")
+		(first.root / "gut.log").write_text("success", encoding="utf-8")
+		(second.root / "gut.log").write_text("failure", encoding="utf-8")
+		success = first.finish(succeeded=True, keep_logs=False)
 		record_result(
-			"maintenance_log_session_cleanup_removes_only_changed_files",
-			not before_errors
-			and not after_errors
-			and session_cleanup["ok"]
-			and set(session_cleanup["removed_files"]) == {"changed.log", "new.json"}
-			and unchanged_path.exists()
-			and not changed_path.exists()
-			and not new_path.exists(),
-			f"session log cleanup must preserve unchanged evidence: {session_cleanup}",
+			"maintenance_log_session_cleanup_removes_only_owned_files",
+			not success["errors"] and not first.root.exists() and (second.root / "gut.log").exists(),
+			"Finishing one session must leave another active session's identically named log intact.",
 		)
-
-	with tempfile.TemporaryDirectory(prefix="gf-maintenance-log-finalization-self-test-") as temp_dir:
-		log_root = Path(temp_dir) / "logs"
-		log_root.mkdir()
-		historical_path = log_root / "historical.log"
-		session_path = log_root / "session.log"
-		historical_path.write_text("historical", encoding="utf-8")
-		before_snapshot, before_errors = maintenance_log_snapshot(log_root)
-		session_path.write_text("session", encoding="utf-8")
-		success_finalization = finalize_maintenance_log_session(
-			before_snapshot,
-			before_errors,
-			succeeded=True,
-			keep_logs=False,
-			log_root=log_root,
-		)
-		failed_before_snapshot, failed_before_errors = maintenance_log_snapshot(log_root)
-		failure_path = log_root / "failure.log"
-		failure_path.write_text("failure", encoding="utf-8")
-		failure_finalization = finalize_maintenance_log_session(
-			failed_before_snapshot,
-			failed_before_errors,
-			succeeded=False,
-			keep_logs=False,
-			log_root=log_root,
-		)
+		failure = second.finish(succeeded=False, keep_logs=False)
 		record_result(
 			"maintenance_log_finalization_is_strictly_session_owned",
-			success_finalization["ok"]
-			and success_finalization["changed_file_count"] == 1
-			and success_finalization["retained_session_file_count"] == 0
-			and historical_path.exists()
-			and not session_path.exists()
-			and failure_finalization["ok"]
-			and failure_finalization["retained_session_file_count"] == 1
-			and failure_path.exists()
-			and "retention" not in success_finalization
-			and "legacy_cleanup" not in success_finalization,
-			(
-				"automatic finalization may delete only successful invocation-owned logs; unrelated history "
-				"and failed-session evidence require an explicit hygiene command."
-			),
+			not failure["errors"] and foreign.exists()
+			and [f.read_text(encoding="utf-8") for f in log_root.glob("run-*/gut.log")] == ["failure"],
+			"Failed sessions must retain their own logs without changing historical evidence.",
 		)
 
 	with tempfile.TemporaryDirectory(prefix="gf-maintenance-log-retention-self-test-") as temp_dir:

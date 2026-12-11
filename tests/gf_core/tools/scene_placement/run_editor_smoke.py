@@ -255,7 +255,7 @@ def main() -> int:
 		maintenance.capture_maintenance_process_environment(),
 	)
 	keep_logs = args.keep_logs or maintenance.maintenance_logs_kept_from_environment(process_environment)
-	logs = ROOT / "ai_analysis/godot_logs" / f"scene-placement-smoke-{uuid.uuid4().hex}"
+	logs = maintenance.session_log_directory(ROOT / "ai_analysis/godot_logs", process_environment.values()) / f"scene-placement-smoke-{uuid.uuid4().hex}"
 	logs.mkdir(parents=True, exist_ok=False)
 	log_identity = logs.lstat()
 	report: dict[str, object] = {"ok": False, "phases": [], "log_directory": str(logs)}

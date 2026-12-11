@@ -988,6 +988,8 @@ def render_maintenance_log_hygiene_text(data: dict[str, Any]) -> str:
 				f"{reason}={count}" for reason, count in sorted(data["reason_counts"].items())
 			)
 		)
+	for session in data.get("skipped_sessions", []):
+		lines.append(f"- reserved or unconfirmed session: {session}")
 	for error in data["errors"]:
 		lines.append(f"- error: {error}")
 	return "\n".join(lines)
@@ -1010,6 +1012,7 @@ def render_godot_exit_leak_report_text(data: dict[str, Any]) -> str:
 	if data["missing_logs"]:
 		lines.append("missing logs:")
 		lines.extend(f"- {path}" for path in data["missing_logs"])
+	lines.extend(f"- scan error: {error}" for error in data.get("scan_errors", []))
 	if data["rid_allocations"]:
 		lines.append("rid allocations:")
 		lines.extend(f"- {item['key']}: {item['count']}" for item in data["rid_allocations"][:12])

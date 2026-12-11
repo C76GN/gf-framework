@@ -24,6 +24,8 @@ from typing import Any
 from typing import BinaryIO
 from typing import Callable
 
+from gf_godot_process import publish_session_process, reserve_session_process
+
 
 OUTPUT_DRAIN_GRACE_SECONDS = 1.0
 OUTPUT_CLEANUP_GRACE_SECONDS = 2.0
@@ -557,10 +559,12 @@ class _PosixProcessGroupOwner(_ProcessTreeOwner):
 					"encoding": "utf-8",
 					"errors": self._text_errors,
 				})
+			reservation = reserve_session_process(environment)
 			process = subprocess.Popen(command, **popen_options)
 			self._started_process = process
 			self._process_was_created = True
 			self.process_group_id = process.pid
+			publish_session_process(reservation, process.pid)
 			setattr(process, "_gf_process_tree_owner", self)
 			_process_supervision_checkpoint("posix_process_started")
 			return process
@@ -1259,6 +1263,7 @@ if os.name == "nt":
 						"encoding": "utf-8",
 						"errors": self._text_errors,
 					})
+				reservation = reserve_session_process(environment)
 				process = subprocess.Popen(command, **popen_options)
 				self._started_process = process
 				self._process_was_created = True
@@ -1270,6 +1275,7 @@ if os.name == "nt":
 					raise ctypes.WinError(ctypes.get_last_error())
 				assigned_to_job = True
 				self._started_process_assigned_to_job = True
+				publish_session_process(reservation, process.pid)
 				_process_supervision_checkpoint("windows_process_assigned")
 				resume_status = int(_NT_RESUME_PROCESS(process_handle))
 				if resume_status != 0:
@@ -2106,7 +2112,10 @@ def start_supervised_process_lease(
 				"Long-lived supervised POSIX leases require Linux /proc evidence; "
 				"this platform is rejected before helper or service creation."
 			)
-		return _start_posix_watchdog_process_lease(
+		# The service creates its own process group. An interrupted launch
+		# stays reserved until there is an actual group identity to inspect.
+		reservation = reserve_session_process(environment)
+		lease = _start_posix_watchdog_process_lease(
 			command,
 			cwd=cwd,
 			deadline=deadline,
@@ -2114,6 +2123,9 @@ def start_supervised_process_lease(
 			publication_slot=publication_slot,
 			started_at=started_at,
 		)
+		if reservation is not None:
+			publish_session_process(reservation, lease.pid)
+		return lease
 	return _start_local_supervised_process_lease(
 		command,
 		cwd=cwd,

@@ -266,7 +266,7 @@ def main() -> int:
 	args = parser.parse_args()
 	frozen_environment = maintenance.FrozenProcessEnvironment.capture(maintenance.capture_maintenance_process_environment())
 	keep_logs = args.keep_logs or maintenance.maintenance_logs_kept_from_environment(frozen_environment)
-	logs = ROOT / "ai_analysis/godot_logs" / ("project-bootstrap-smoke-" + uuid.uuid4().hex)
+	logs = maintenance.session_log_directory(ROOT / "ai_analysis/godot_logs", frozen_environment.values()) / ("project-bootstrap-smoke-" + uuid.uuid4().hex)
 	logs.mkdir(parents=True, exist_ok=False)
 	log_identity = logs.lstat()
 	phases: list[dict[str, object]] = []

@@ -90,7 +90,7 @@ def run_phase(name: str, command: list[str], project: Path, environment: dict[st
 
 def main() -> int:
 	"""在私有编辑器工程中分阶段验证配置工作台，并按各阶段结果返回退出状态。"""
-	logs = ROOT / "ai_analysis/godot_logs" / ("config-workbench-smoke-" + uuid.uuid4().hex)
+	logs = maintenance.session_log_directory(ROOT / "ai_analysis/godot_logs", os.environ) / ("config-workbench-smoke-" + uuid.uuid4().hex)
 	logs.mkdir(parents=True, exist_ok=False)
 	report: dict[str, object] = {"ok": False, "log_directory": str(logs), "phases": []}
 	try:
