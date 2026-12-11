@@ -435,7 +435,7 @@ func _install(
 		return transaction
 	var error: String = ""
 	for path: String in paths:
-		if not _accepts_destination(path) or _identity(path) != prior[path]:
+		if _destination_guards.has(path) and not _accepts_destination(path):
 			error = "export_destination_changed"
 			break
 		if files[path] == prior[path]:
