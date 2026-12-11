@@ -875,7 +875,7 @@ import gf_maintenance as m
 m.GODOT_LOG_DIR = Path(sys.argv[1])
 mode = sys.argv[2]
 sys.argv = ["gf_maintenance.py", "check"] + (["--keep-logs"] if mode == "keep" else [])
-def work(args, *, parser):
+def work(args, **kwargs):
     if mode == "keep":
         assert m.maintenance_logs_kept_from_environment(m.gf_process_authority.active_process_environment())
     log = Path(m.godot_log_path("gut"))
@@ -1055,6 +1055,62 @@ os._exit(23)
 		), mock.patch.dict(os.environ, {gf_maintenance.MAINTENANCE_KEEP_LOGS_ENV_VAR: "0"}):
 			self.assertEqual(gf_maintenance.run_main_with_log_hygiene(), 0)
 		self.assertEqual([path.read_text() for path in self.log_root.glob("run-*/gut.log")], ["kept"])
+
+	def test_project_profile_cli_keeps_reservations_until_native_cleanup_is_confirmed(self) -> None:
+		for command in ("project-profile-boundary", "project-profile-native-acceptance"):
+			for quiet in (False, True):
+				with self.subTest(command=command, quiet=quiet), tempfile.TemporaryDirectory() as directory:
+					target = Path(directory) / "target"
+					args = ["gf", command, "--json"]
+					if command == "project-profile-boundary":
+						target.mkdir()
+						(target / "gf_project_profile.json").write_text("{}")
+						args.extend(["--root", str(target)])
+					log_root = Path(directory) / "logs"
+
+					def owned_target(*, cleanup_errors, cleanup_permitted, **kwargs):
+						return gf_maintenance.managed_owned_directory(
+							target, cleanup_errors=cleanup_errors, cleanup_permitted=cleanup_permitted,
+						)
+
+					def fail_native(*args, **kwargs):
+						log = Path(gf_maintenance.godot_log_path("layout"))
+						log.write_text("native output")
+						if not quiet:
+							reservation = gf_godot_process.reserve_session_process(
+								gf_process_authority.active_process_environment().values(),
+							)
+							gf_godot_process.publish_session_process(reservation, os.getpid())
+						raise gf_maintenance.gf_project_layout_native.NativeExecutionError(
+							"project_layout.native_unavailable", process_boundary_quiet=quiet,
+						)
+
+					output = io.StringIO()
+					with (
+						mock.patch.object(gf_maintenance, "GODOT_LOG_DIR", log_root),
+						mock.patch.object(gf_godot_process, "SESSION_LOG_ROOT", log_root),
+						mock.patch.object(gf_maintenance, "managed_validation_directory", owned_target),
+						mock.patch.object(gf_maintenance, "PROJECT_PROFILE_ACCEPTANCE_GENERATED_FILES", 1),
+						mock.patch.object(gf_maintenance, "run_project_layout_native", side_effect=fail_native),
+						mock.patch.object(sys, "argv", args),
+						contextlib.redirect_stdout(output), contextlib.redirect_stderr(io.StringIO()),
+					):
+						self.assertEqual(gf_maintenance.run_main_with_log_hygiene(), 1)
+					report = json.loads(output.getvalue())
+					boundary = report if command == "project-profile-boundary" else report["analysis"]
+					self.assertIs(boundary["process_boundary_quiet"], quiet)
+					session, = log_root.iterdir()
+					self.assertEqual(gf_maintenance.completed_log_session(session), quiet)
+					cleanup = gf_maintenance.maintenance_log_hygiene(log_root, remove_all=True)
+					self.assertTrue(cleanup["ok"], cleanup)
+					if quiet:
+						self.assertFalse(session.exists())
+					else:
+						self.assertEqual(cleanup["skipped_sessions"], [session.name])
+						self.assertEqual((session / "layout.log").read_text(), "native output")
+						writer = session / f".writer-{os.getpid()}"
+						self.assertTrue((writer / ".unconfirmed").is_dir())
+						self.assertEqual(len(list(writer.glob(f"group-{os.getpid()}-launch-*"))), 1)
 
 	def test_orphan_recovery_waits_for_child_group_and_unpublished_launch(self) -> None:
 		with subprocess.Popen([sys.executable, "-B", "-c", "pass"]) as owner:

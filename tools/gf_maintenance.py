@@ -1888,6 +1888,7 @@ def main(
 	args: argparse.Namespace | None = None,
 	*,
 	parser: argparse.ArgumentParser | None = None,
+	project_cleanup: dict[str, bool] | None = None,
 ) -> int:
 	"""解析维护子命令并调度其检查或查询，返回适用于 CI 与本地调用的状态码。"""
 	configure_stdio()
@@ -1961,7 +1962,7 @@ def main(
 		maintenance_rendering.print_output(data, args.json, maintenance_rendering.render_asset_lifecycle_boundary_text)
 		return 0 if data["ok"] else 1
 	if args.command == "project-profile-native-acceptance":
-		data = project_profile_native_acceptance()
+		data = project_profile_native_acceptance(target_cleanup=project_cleanup)
 		maintenance_rendering.print_output(data, args.json, lambda value: json.dumps(value, ensure_ascii=False))
 		return 0 if data["ok"] else 1
 	if args.command == "project-profile-boundary":
@@ -1970,6 +1971,7 @@ def main(
 			fail_on_warnings=args.fail_on_warnings,
 			root=Path(args.root) if args.root else ROOT,
 			snapshot_path=args.snapshot,
+			target_cleanup=project_cleanup,
 		)
 		maintenance_rendering.print_output(data, args.json, maintenance_rendering.render_project_profile_boundary_text)
 		return 0 if data["ok"] else 1
@@ -4271,10 +4273,10 @@ def project_profile_boundary(
 
 
 @with_maintenance_process_authority
-def project_profile_native_acceptance() -> dict[str, Any]:
+def project_profile_native_acceptance(*, target_cleanup: dict[str, bool] | None = None) -> dict[str, Any]:
 	"""在原生工具中验证布局检查的范围采集，目标工程中的脚本不会被执行。"""
 	cleanup_errors: list[str] = []
-	cleanup = {"permitted": True}
+	cleanup = {"permitted": True} if target_cleanup is None else target_cleanup
 	with managed_validation_directory(
 		prefix="gflt-", cleanup_errors=cleanup_errors,
 		windows_max_characters=WINDOWS_ARTIFACT_VALIDATION_ROOT_MAX_CHARACTERS,
@@ -20018,6 +20020,7 @@ def run_main_with_log_hygiene() -> int:
 		remove_owned_environment_value(read_only_environment, LOG_SESSION_ENV)
 		entry_process_environment = FrozenProcessEnvironment.capture(read_only_environment)
 	exit_code = 1
+	project_cleanup = {"permitted": True}
 	automatic_errors: list[str] = []
 	primary_error: BaseException | None = None
 	primary_traceback: Any = None
@@ -20035,7 +20038,7 @@ def run_main_with_log_hygiene() -> int:
 				)
 			)
 		with process_scope:
-			exit_code = main(args, parser=parser)
+			exit_code = main(args, parser=parser, project_cleanup=project_cleanup)
 	except BaseException as error:
 		primary_error = error
 		primary_traceback = safe_exception_traceback(error)
@@ -20047,7 +20050,9 @@ def run_main_with_log_hygiene() -> int:
 			return []
 		finalization = session.finish(
 			succeeded=primary_error is None and exit_code == 0,
-			process_quiet=primary_error is None or not exception_has_cleanup_debt(primary_error),
+			process_quiet=project_cleanup["permitted"] and (
+				primary_error is None or not exception_has_cleanup_debt(primary_error)
+			),
 			keep_logs=keep_logs,
 		)
 		errors = finalization["errors"]
