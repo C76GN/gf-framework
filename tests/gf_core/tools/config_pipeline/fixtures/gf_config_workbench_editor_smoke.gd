@@ -1066,6 +1066,13 @@ func _check_resource_uid(profile: GFConfigPipelineProfile, extension: String) ->
 		"Editor produces the original resource"
 	):
 		return false
+	if extension == "res":
+		var assigned: int = ResourceUID.create_id()
+		if not _check(
+			ResourceSaver.set_uid(target.output_path, assigned) == OK and ResourceLoader.get_resource_uid(target.output_path) == assigned,
+			"Use an existing UID independent of the binary resource path"
+		):
+			return false
 	var uid: int = ResourceLoader.get_resource_uid(target.output_path)
 	if not _check(
 		uid != ResourceUID.INVALID_ID,
@@ -1112,7 +1119,13 @@ func _check_resource_uid(profile: GFConfigPipelineProfile, extension: String) ->
 		"output_entries"
 	)
 	if not _check(
-		entries.size() == 1 and entries[0].get("sha256") == FileAccess.get_sha256(target.output_path),
+		entries.size() == 1,
+		"Manifest records the single database"
+	):
+		return false
+	var entry: Dictionary = GFVariantData.as_dictionary(entries[0])
+	if not _check(
+		GFVariantData.get_option_string(entry, "sha256") == FileAccess.get_sha256(target.output_path),
 		"Manifest identifies the installed resource bytes"
 	):
 		return false

@@ -729,8 +729,10 @@ func test_resource_script_and_array_type_invalidate_existing_input_credentials()
 				var item: Resource = Resource.new()
 				item.set_script(script)
 				column.default_value = item
+			elif version == 10:
+				column.default_value = general
 			else:
-				column.default_value = general if version == 10 else specific
+				column.default_value = specific
 			var capture: Dictionary = GFConfigPipelineArtifactManifest.new().capture_inputs(profile)
 			assert_true(GFVariantData.get_option_bool(capture, "success"))
 			var digest: String = GFVariantData.get_option_string(capture, "digest")
@@ -756,10 +758,8 @@ func test_resource_script_and_array_type_invalidate_existing_input_credentials()
 			var value: Variant = database.get_table_resource(&"items").records[0].get(column.field_name)
 			if scripted:
 				var loaded: Resource = value
-				assert_eq(
-					loaded.call("value"),
-					version
-				)
+				var loaded_value: int = loaded.call("value")
+				assert_eq(loaded_value, version)
 			else:
 				var loaded: Array = value
 				assert_eq(
