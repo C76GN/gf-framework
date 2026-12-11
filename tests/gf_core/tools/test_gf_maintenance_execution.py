@@ -376,6 +376,32 @@ class BranchWorkflowTests(unittest.TestCase):
 				self.assertTrue(any(shard in issue and "Checkout" in issue for issue in issues), issues)
 
 
+class RepositoryPolicyFileTests(unittest.TestCase):
+	def test_release_gate_validates_manifest_command_without_installed_skills(self) -> None:
+		policy_module = gf_maintenance.gf_repository_policy
+		policy, issues = policy_module.load_repository_policy()
+		self.assertEqual(issues, [])
+		with tempfile.TemporaryDirectory() as directory:
+			root = Path(directory)
+			for name in (
+				"CONTRIBUTING.md", ".github/CODEOWNERS", ".github/PULL_REQUEST_TEMPLATE.md",
+				".github/workflows/ci.yml", ".github/workflows/ci-manual.yml",
+				".github/workflows/release.yml", "addons/gf/plugin.cfg",
+			):
+				target = root / name
+				target.parent.mkdir(parents=True, exist_ok=True)
+				target.write_bytes((ROOT / name).read_bytes())
+			self.assertEqual(policy_module.audit_repository_files(policy, root), [])
+			release = root / ".github/workflows/release.yml"
+			source = release.read_text(encoding="utf-8")
+			release.write_text(source.replace("--artifact-manifest ", "--unused-option "), encoding="utf-8")
+			issues = policy_module.audit_repository_files(policy, root)
+			self.assertTrue(
+				any("Verify release metadata against built artifacts command" in issue for issue in issues),
+				issues,
+			)
+
+
 class AssetScopeAuditTests(unittest.TestCase):
 	def test_new_asset_requests_require_the_scope_argument(self):
 		source = '''func run(assets: GFAssetUtility, scope: GFAssetScope) -> void:

@@ -4,6 +4,8 @@
 
 框架设计与评审遵循[架构设计原则](architecture-principles.md)。
 
+多人审查未提交改动时，先固定 base、HEAD、Git 状态、已暂存和未暂存的二进制 diff，以及涉及的文件、未跟踪文件和评审规则的内容摘要与文件身份。所有评审者读取同一份只读快照，汇总前重新核对原输入；工作树或规则已变动时，重审受影响的部分。框架测试使用的工作区快照工具只覆盖相应测试流程。
+
 ## 使用类型断言
 
 从架构中取得模块后，推荐立刻使用 `as Type` 获得明确类型。这样能保留 IDE 补全，也能让调用点更清楚。
@@ -283,6 +285,8 @@ MCP 暴露的主要工具：
 维护套件会为每项检查记录耗时、执行方式、依赖、分层 timeout budget、输入指纹和结果指纹。检查先验证 DAG，共享依赖只执行一次；维护边界的纯静态检查在单次 suite 内共享只读工作区快照，API、AI API 与文档检查也通过进程内 adapter 执行。Godot、构建器和其他外部检查在独立进程组中运行，持续转发输出，静默期报告 heartbeat，超时会清理完整后代进程树。直接子进程退出后若后台后代仍持有输出管道，检查会失败并清理剩余后代，避免输出被静默截断。Windows Steam 安装会自动从可能提前返回的 `godot.exe` launcher 切换到同目录真实 tools 可执行文件；其他特殊安装可通过 `GF_GODOT_EXECUTABLE` 显式覆盖。`--timeout` 用于提高最小单项预算，不会压低长检查的专项预算；总墙钟 deadline 使用 `--suite-timeout`。Ready/main 将框架检查拆为并行的 `framework-gut`、`framework-lsp`、`framework-static` 与 Godot-backed `framework-integration`，再与 Windows process supervision 一起汇总；不再维护 package 专用 suite 或 job。
 
 准备补指南或审计测试空洞时，先运行 `python tools\generate_api_coverage_matrix.py`。生成结果位于 `ai_analysis/api_coverage/`，用于查看公开类和成员在非 Reference 正文与 `tests/gf_core` 中的命中情况；它是维护排查清单，不作为正式用户文档提交。`--examples <path>` 仅用于显式指定的外部或项目自有目录，可重复传入；未指定时 examples 统计为 0。GF 仓库不维护独立示例项目。
+
+原外部 Reference 示例工程及其同步任务已经退役。历史磁盘备份归备份持有人管理，不在框架维护、同步或清理范围内。
 
 ## 发布流程
 

@@ -181,13 +181,6 @@ FULL_VALIDATION_RELAY_MAX_POLL_SECONDS = 60
 FULL_VALIDATION_RELAY_MAX_PAGES = 10
 GITHUB_REQUEST_TIMEOUT_SECONDS = 30.0
 MANUAL_CI_RUN_NAME = "GF manual diagnostics|ref=${{ github.ref }}|sha=${{ github.sha }}"
-MAINTENANCE_SKILL_PATHS = (
-	".codex/skills/gf-framework-maintenance/SKILL.md",
-	".codex/skills/gf-framework-maintenance/references/checks.md",
-	".codex/skills/gf-change-audit/SKILL.md",
-	".codex/skills/gf-release-flow/SKILL.md",
-	".codex/skills/gf-release-flow/references/release-checks.md",
-)
 MANUAL_MAIN_EVENT = "github.ref == 'refs/heads/main'"
 
 
@@ -551,7 +544,6 @@ def audit_repository_files(policy: dict[str, Any], root: Path = ROOT) -> list[st
 		root / ".github/workflows/ci.yml",
 		root / ".github/workflows/ci-manual.yml",
 		root / ".github/workflows/release.yml",
-		*(root / path for path in MAINTENANCE_SKILL_PATHS),
 	)
 	for path in required_paths:
 		if not path.is_file():
@@ -565,11 +557,6 @@ def audit_repository_files(policy: dict[str, Any], root: Path = ROOT) -> list[st
 	issues.extend(audit_manual_ci_workflow(manual_ci_source))
 	release_source = (root / ".github/workflows/release.yml").read_text(encoding="utf-8")
 	issues.extend(audit_release_workflow(release_source))
-	skill_sources = {
-		path: (root / path).read_text(encoding="utf-8")
-		for path in MAINTENANCE_SKILL_PATHS
-	}
-	issues.extend(audit_maintenance_skill_contracts(skill_sources))
 
 	owner = str(policy["repository"]).split("/", 1)[0]
 	codeowners_source = (root / ".github/CODEOWNERS").read_text(encoding="utf-8")
@@ -592,62 +579,6 @@ def audit_repository_files(policy: dict[str, Any], root: Path = ROOT) -> list[st
 			continue
 		if not isinstance(manifest, dict) or manifest.get("version") != source_version:
 			issues.append(f"Extension manifest version must match plugin.cfg: {relative_path(manifest_path, root)}")
-	return issues
-
-
-def audit_maintenance_skill_contracts(sources: dict[str, str]) -> list[str]:
-	issues: list[str] = []
-
-	def require(path: str, marker: str, label: str) -> None:
-		if marker not in sources.get(path, ""):
-			issues.append(f"Maintenance skill contract is missing {label}: {path}")
-
-	def forbid(path: str, marker: str, label: str) -> None:
-		if marker in sources.get(path, ""):
-			issues.append(f"Maintenance skill contract still contains {label}: {path}")
-
-	release_skill = ".codex/skills/gf-release-flow/SKILL.md"
-	release_checks = ".codex/skills/gf-release-flow/references/release-checks.md"
-	change_audit = ".codex/skills/gf-change-audit/SKILL.md"
-	framework_skill = ".codex/skills/gf-framework-maintenance/SKILL.md"
-	framework_checks = ".codex/skills/gf-framework-maintenance/references/checks.md"
-
-	require(release_skill, "merge the current `main` tip on the internal", "major release branch rule")
-	require(release_skill, "current immutable stable tag", "hotfix tag-origin rule")
-	require(release_skill, "a separate PR against each line", "independent fixes rule")
-	require(release_skill, "Update `development_api_baseline`", "development API baseline rule")
-	require(
-		release_checks,
-		"check --suite release --artifact-manifest",
-		"pre-tag release-suite artifact validation",
-	)
-	forbid(release_checks, "check --suite full --json", "obsolete pre-tag full-suite command")
-
-	for marker, label in (
-		("Freeze an audit input manifest", "immutable audit input preparation"),
-		("SHA-256", "audit digest binding"),
-		("recompute the audit input manifest", "end-of-audit drift check"),
-		("stale", "stale-result rejection"),
-	):
-		require(change_audit, marker, label)
-
-	require(
-		framework_skill,
-		"remove only logs created or rewritten by that invocation",
-		"session-owned automatic log cleanup",
-	)
-	require(framework_skill, "log-hygiene --dry-run --json", "log deletion preview")
-	require(framework_skill, "explicitly authorizes workspace-wide cleanup", "workspace-wide cleanup authority")
-	forbid(
-		framework_skill,
-		"Successful maintenance commands remove their session-owned logs and legacy top-level",
-		"automatic legacy-log deletion",
-	)
-	require(
-		framework_checks,
-		"Historical retention and legacy top-level `.gf/*.log` cleanup occur only through an explicit",
-		"explicit historical log cleanup",
-	)
 	return issues
 
 
@@ -2317,56 +2248,7 @@ def run_policy_self_tests(policy: dict[str, Any]) -> list[str]:
 	issues.extend(run_ci_workflow_mutation_self_tests(policy))
 	issues.extend(run_manual_ci_workflow_mutation_self_tests())
 	issues.extend(run_release_workflow_mutation_self_tests())
-	issues.extend(run_maintenance_skill_contract_mutation_self_tests())
 	issues.extend(run_full_validation_relay_self_tests(policy))
-	return issues
-
-
-def run_maintenance_skill_contract_mutation_self_tests() -> list[str]:
-	try:
-		sources = {
-			path: (ROOT / path).read_text(encoding="utf-8")
-			for path in MAINTENANCE_SKILL_PATHS
-		}
-	except (OSError, UnicodeDecodeError) as error:
-		return [f"Repository policy self-test could not read maintenance skills: {error}"]
-	if audit_maintenance_skill_contracts(sources):
-		return []
-	mutations = (
-		(
-			".codex/skills/gf-release-flow/references/release-checks.md",
-			"check --suite release --artifact-manifest",
-			"check --suite full --artifact-manifest",
-			"pre-tag release-suite artifact validation",
-		),
-		(
-			".codex/skills/gf-change-audit/SKILL.md",
-			"recompute the audit input manifest",
-			"reuse the audit input manifest",
-			"end-of-audit drift check",
-		),
-		(
-			".codex/skills/gf-framework-maintenance/SKILL.md",
-			"remove only logs created or rewritten by that invocation",
-			"remove all managed logs after every invocation",
-			"session-owned automatic log cleanup",
-		),
-	)
-	issues: list[str] = []
-	for path, marker, replacement, expected_fragment in mutations:
-		if marker not in sources[path]:
-			issues.append(
-				f"Repository policy self-test fixture marker is missing from maintenance skill: {path}: {marker}"
-			)
-			continue
-		mutated_sources = dict(sources)
-		mutated_sources[path] = sources[path].replace(marker, replacement, 1)
-		actual_issues = audit_maintenance_skill_contracts(mutated_sources)
-		if not any(expected_fragment in issue for issue in actual_issues):
-			issues.append(
-				"Repository policy self-test did not detect maintenance skill drift "
-				f"for {path}: {actual_issues}"
-			)
 	return issues
 
 
