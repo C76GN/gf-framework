@@ -66,11 +66,11 @@ const _DEFAULT_LIMITS: Dictionary = {
 ## [br]
 ## @param options: 本次读取的预算与成员名策略。
 ## [br]
-## @schema options: Dictionary。四项预算均可单独设为正整数。max_bytes 默认 1048576 个 UTF-8 字节。max_depth 默认 64 层，根容器为第 1 层。max_nodes 默认 131072，每个容器、标量值和对象成员名各计一个节点。max_string_chars 默认 1048576，按每个键或字符串解码后的 Unicode 码点数计量。reject_duplicate_members 与 include_content_sha256 均为可选 bool，默认 false。
+## @schema options: Dictionary。四项预算均可单独设为正整数。max_bytes 默认 1048576 个 UTF-8 字节。max_depth 默认 64 层，根容器为第 1 层。max_nodes 默认 131072，每个容器、标量值和对象成员名各计一个节点。max_string_chars 默认 1048576，按每个键或字符串解码后的 Unicode 码点数计量。exact_integers、reject_duplicate_members 与 include_content_sha256 均为可选 bool，默认 false。
 ## [br]
 ## @return: 读取结果和实际采用的预算，失败时可检查 error_kind 和 error。
 ## [br]
-## @schema return: Dictionary 包含 ok、data、source_path、size_bytes、error_kind、error 及四项 max_* 预算。data 成功为 Dictionary 或 Array，失败为 null。请求 include_content_sha256 时另含同一份完整原文的 content_sha256。预算无效返回 invalid_options，超过上限分别返回 payload_too_large、nesting_too_deep、too_many_nodes 或 string_too_long。
+## @schema return: Dictionary 包含 ok、data、source_path、size_bytes、error_kind、error 及四项 max_* 预算。data 成功为 Dictionary 或 Array，失败为 null。请求 include_content_sha256 时另含同一份完整原文的 content_sha256。预算无效返回 invalid_options，超过上限分别返回 payload_too_large、nesting_too_deep、too_many_nodes 或 string_too_long。语法或非有限数值为 parse_failed；exact_integers 下超出 int64 的整数为 number_out_of_range。
 static func parse_text(
 	text: String,
 	roots: Root,
@@ -117,7 +117,7 @@ static func parse_text(
 ## [br]
 ## @return: 带规范化来源路径、实际字节数和错误分类的读取结果。
 ## [br]
-## @schema return: Dictionary，与 parse_text 相同。未取得完整原文时请求的 content_sha256 为空。打开失败为 open_failed，无效 UTF-8 或短读为 read_failed。语法或非有限数值为 parse_failed，根类型不符为 invalid_root_type，严格模式重复键为 duplicate_member。
+## @schema return: Dictionary，与 parse_text 相同。未取得完整原文时请求的 content_sha256 为空。打开失败为 open_failed，无效 UTF-8 或短读为 read_failed。语法或非有限数值为 parse_failed，根类型不符为 invalid_root_type，严格模式重复键为 duplicate_member，exact_integers 下超出 int64 的整数为 number_out_of_range。
 static func read_file(
 	path: String,
 	roots: Root,
@@ -318,8 +318,11 @@ static func _parse_text(
 		)
 		if not parsed.ok:
 			var reason: String = str(parsed.error_kind)
-			if reason == "duplicate_field":
-				reason = "duplicate_member"
+			match reason:
+				"invalid_json", "invalid_unicode_escape", "non_finite_number":
+					reason = "parse_failed"
+				"duplicate_field":
+					reason = "duplicate_member"
 			report["pointer"] = parsed.pointer
 			report["span"] = parsed.span
 			return _fail(

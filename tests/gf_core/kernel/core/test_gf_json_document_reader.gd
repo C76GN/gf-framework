@@ -1139,6 +1139,46 @@ func _option_string_array(options: Dictionary, key: String) -> Array[String]:
 	return result
 
 
+func test_public_syntax_errors_are_independent_of_integer_mode_and_entry_point() -> void:
+	for source: String in [
+		'{"a":}',
+		'{"a" 1}',
+		'[1 2]',
+		'[1,]',
+		'{"a":01}',
+	]:
+		_write_text_fixture(USER_FIXTURE_PATH, source)
+		for exact: bool in [false, true]:
+			var options: Dictionary = { "exact_integers": exact }
+			var parsed: Dictionary = GFJsonDocumentReader.parse_text(
+				source,
+				GFJsonDocumentReader.Root.OBJECT_OR_ARRAY,
+				options
+			)
+			var loaded: Dictionary = GFJsonDocumentReader.read_file(
+				USER_FIXTURE_PATH,
+				GFJsonDocumentReader.Root.OBJECT_OR_ARRAY,
+				options
+			)
+			for report: Dictionary in [parsed, loaded]:
+				assert_false(
+					GFVariantData.get_option_bool(report, "ok"),
+					source
+				)
+				assert_eq(
+					GFVariantData.get_option_string(report, "error_kind"),
+					"parse_failed",
+					source
+				)
+				assert_false(GFVariantData.get_option_string(report, "error").is_empty())
+				if exact and source == '{"a":}':
+					assert_eq(
+						GFVariantData.get_option_string(report, "pointer"),
+						"/a"
+					)
+					assert_false(GFVariantData.get_option_dictionary(report, "span").is_empty())
+
+
 func test_exact_integer_lexemes_and_overflow_location() -> void:
 	var options: Dictionary = { "exact_integers": true, "reject_duplicate_members": true }
 	var reader: Dictionary = GFJsonDocumentReader.parse_text(

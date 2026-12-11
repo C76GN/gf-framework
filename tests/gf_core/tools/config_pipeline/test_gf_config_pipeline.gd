@@ -6649,11 +6649,23 @@ func test_rollback_blocks_overlapping_writers_until_original_host_recovers() -> 
 		await get_tree().process_frame
 	Commit.obstruct_destination = target.output_path
 	var result: Dictionary = job.poll()
-	# 将路径替换成目录后，Godot 的实际复制操作会报告目标打开失败。
-	assert_engine_error("err != OK")
+	# 事务取快照后路径变成了目录，宿主应在复制前拒绝交付，并报告受阻的回滚。
+	assert_false(GFVariantData.get_option_bool(result, "success"))
+	assert_eq(
+		GFVariantData.get_option_string(result, "error"),
+		"rollback_preflight_failed"
+	)
 	Commit.obstruct_destination = ""
 	var runner: Dictionary = GFVariantData.get_option_dictionary(result, "runner_result")
 	var recovery_report: Dictionary = GFVariantData.get_option_dictionary(runner, "export_result")
+	assert_eq(
+		GFVariantData.get_option_string(runner, "failed_target"),
+		"client"
+	)
+	assert_eq(
+		FileAccess.get_sha256(target.output_path + ".held"),
+		healthy
+	)
 	assert_true(
 		GFVariantData.get_option_bool(recovery_report, "recovery_required"),
 		str(result.get("error"))
