@@ -1120,6 +1120,201 @@ func test_worker_reports_effective_preview_for_single_and_grouped_exports() -> v
 			assert_true(FileAccess.file_exists(profile.consumer_targets[1].output_path))
 
 
+func test_destroyed_workbenches_reclaim_staging_without_late_delivery() -> void:
+	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
+	const Dock = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_workbench_dock.gd")
+	var csv: String = "id,name\n"
+	for index: int in 250:
+		csv += (
+			"%d,item%d\n"
+			% [index, index]
+		)
+	var path: String = _profile_path(csv, true)
+	var profile: GFConfigPipelineProfile = _load_saved_profile(path)
+	var target: GFConfigPipelineConsumerTarget = profile.consumer_targets[0]
+	target.output_path = path + ".json"
+	target.output_format = &"json"
+	var manifest: String = target.output_path + ".manifest.json"
+	_paths.append_array([target.output_path, manifest])
+	assert_eq(
+		ResourceSaver.save(profile, path),
+		OK
+	)
+	var session: SESSION_SCRIPT = SESSION_SCRIPT.new()
+	assert_true(session.load_profile(path))
+	var options: Dictionary = {
+		"target": "client",
+		"write_manifest": true,
+		"background": true,
+	}
+	var discarded: PackedStringArray = []
+	for _attempt: int in 2:
+		var job: Job = Job.new()
+		assert_true(job.start(session.make_arguments("export", options)))
+		var dock: Dock = Dock.new()
+		add_child(dock)
+		dock.set_process(false)
+		dock._export_job = job
+		var directory: String = job.directory
+		var child_pid: int = job.pid
+		var files: String = directory.path_join("files")
+		var marker: String = directory.path_join("result.json")
+		var deadline: int = Time.get_ticks_msec() + 30000
+		while not FileAccess.file_exists(marker) and Time.get_ticks_msec() < deadline:
+			await get_tree().process_frame
+		assert_true(FileAccess.file_exists(marker))
+		assert_eq(
+			DirAccess.get_directories_at(files).size(),
+			2
+		)
+		for output: String in [target.output_path, manifest]:
+			var staged: String = files.path_join(output.sha256_text()).path_join(output.get_file())
+			assert_gt(
+				FileAccess.get_file_as_bytes(staged).size(),
+				0
+			)
+		var weak_job: WeakRef = weakref(job)
+		job = null
+		dock.free()
+		assert_true(weak_job.get_ref() == null)
+		assert_true(FileAccess.file_exists(directory.path_join("cancel")))
+		deadline = Time.get_ticks_msec() + 5000
+		while (
+			(
+				OS.is_process_running(child_pid)
+				or DirAccess.dir_exists_absolute(files)
+			)
+			and Time.get_ticks_msec() < deadline
+		):
+			await get_tree().process_frame
+		assert_false(OS.is_process_running(child_pid))
+		assert_false(
+			DirAccess.dir_exists_absolute(files),
+			"Cancelled staging was reclaimed"
+		)
+		assert_false(FileAccess.file_exists(target.output_path))
+		assert_false(FileAccess.file_exists(manifest))
+		var _added: bool = discarded.append(files)
+	var normal: Dictionary = await _session_export(session, options)
+	assert_true(GFVariantData.get_option_bool(normal, "success"))
+	assert_true(FileAccess.file_exists(target.output_path))
+	assert_true(FileAccess.file_exists(manifest))
+	for files: String in discarded:
+		assert_false(DirAccess.dir_exists_absolute(files))
+
+
+func test_releasing_unpolled_job_without_a_page_cleans_staging() -> void:
+	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
+	var path: String = _profile_path("id,name\n1,one\n", true)
+	var session: SESSION_SCRIPT = SESSION_SCRIPT.new()
+	assert_true(session.load_profile(path))
+	var job: Job = Job.new()
+	assert_true(
+		job.start(
+			session.make_arguments(
+				"export",
+				{ "target": "client" }
+			)
+		)
+	)
+	var directory: String = job.directory
+	var terminal: String = directory.path_join("result.json")
+	var deadline: int = Time.get_ticks_msec() + 30000
+	while not FileAccess.file_exists(terminal) and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	assert_true(FileAccess.file_exists(terminal))
+	var files: String = directory.path_join("files")
+	assert_true(DirAccess.dir_exists_absolute(files))
+	job = null
+	deadline = Time.get_ticks_msec() + 5000
+	while DirAccess.dir_exists_absolute(files) and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	assert_true(FileAccess.file_exists(directory.path_join("cancel")))
+	assert_false(DirAccess.dir_exists_absolute(files))
+	assert_false(FileAccess.file_exists(session.get_profile().output_path))
+
+
+func test_destroyed_workbench_leaves_live_writer_staging_until_exit() -> void:
+	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
+	const Dock = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_workbench_dock.gd")
+	var profile: GFConfigPipelineProfile = preload("fixtures/compiler_template_profile.gd").new()
+	var path: String = _profile_path(
+		"id,name\n1,one\n",
+		true,
+		profile
+	)
+	var client: GFConfigPipelineConsumerTarget = profile.consumer_targets[0]
+	client.access_output_path = path + ".gd"
+	client.access_class_name = "WaitForStagingWriter"
+	var template: String = profile.sources[0].source_path + ".template"
+	var gate: String = template + ".wait"
+	var entered: String = template + ".read"
+	_paths.append_array(
+		[
+			client.access_output_path,
+			template,
+			gate,
+			entered,
+		]
+	)
+	_write(template, "test")
+	_write(gate, "")
+	assert_eq(
+		ResourceSaver.save(profile, path),
+		OK
+	)
+	var session: SESSION_SCRIPT = SESSION_SCRIPT.new()
+	assert_true(session.load_profile(path))
+	var job: Job = Job.new()
+	assert_true(
+		job.start(
+			session.make_arguments(
+				"export",
+				{ "target": "client" }
+			)
+		)
+	)
+	var directory: String = job.directory
+	var files: String = directory.path_join("files")
+	var child_pid: int = job.pid
+	var dock: Dock = Dock.new()
+	add_child(dock)
+	dock.set_process(false)
+	dock._export_job = job
+	var deadline: int = Time.get_ticks_msec() + 15000
+	while not FileAccess.file_exists(entered) and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	assert_true(FileAccess.file_exists(entered))
+	var weak_job: WeakRef = weakref(job)
+	job = null
+	dock.free()
+	assert_true(
+		weak_job.get_ref() == null,
+		"Cleanup must not retain the delivery object"
+	)
+	for _frame: int in 3:
+		await get_tree().process_frame
+	assert_true(OS.is_process_running(child_pid))
+	assert_true(DirAccess.dir_exists_absolute(files))
+	assert_eq(
+		DirAccess.remove_absolute(gate),
+		OK
+	)
+	deadline = Time.get_ticks_msec() + 15000
+	while (
+		(
+			OS.is_process_running(child_pid)
+			or DirAccess.dir_exists_absolute(files)
+		)
+		and Time.get_ticks_msec() < deadline
+	):
+		await get_tree().process_frame
+	assert_false(OS.is_process_running(child_pid))
+	assert_false(DirAccess.dir_exists_absolute(files))
+	assert_false(FileAccess.file_exists(client.output_path))
+	assert_false(FileAccess.file_exists(client.access_output_path))
+
+
 func test_worker_artifacts_describe_only_final_delivery_for_both_selectors() -> void:
 	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
 	for selector: String in ["target", "targets"]:

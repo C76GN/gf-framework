@@ -304,6 +304,8 @@ func _process(delta: float) -> void:
 func _exit_tree() -> void:
 	if _export_job != null:
 		_export_job.cancel()
+		_export_job = null
+		_busy = false
 	_context_generation += 1
 	_editor_context = null
 	_pending = Callable()

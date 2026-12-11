@@ -13,6 +13,11 @@ const _DELIVERY = preload("gf_config_export_delivery.gd")
 
 # --- 常量 ---
 
+## 页面退出后仍能回收本次进程的暂存产物。
+## [br]
+## @api private
+const _STAGING_CLEANUP = preload("gf_config_staging_cleanup.gd")
+
 ## 接收方核对作业身份和导出状态的协议。
 ## [br]
 ## @api private
@@ -44,6 +49,26 @@ var _delivery: _DELIVERY = _DELIVERY.new()
 ## @api private
 var _result: Dictionary = {}
 
+## 宿主已撤销交付资格，不依赖取消标记是否成功写入磁盘。
+## [br]
+## @api private
+var _cancel_requested: bool = false
+
+
+# --- Godot 生命周期方法 ---
+
+## 作业的最后一个调用者直接释放对象时，同样撤销尚未接收的交付。
+## [br]
+## @api private
+func _notification(what: int) -> void:
+	if (
+		what == NOTIFICATION_PREDELETE
+		and pid > 0
+		and not _cancel_requested
+		and _result.is_empty()
+	):
+		_STAGING_CLEANUP.new().cancel_and_retire(pid, directory)
+
 
 # --- 框架内部方法 ---
 
@@ -55,6 +80,8 @@ var _result: Dictionary = {}
 ## [br]
 ## @return: 工作进程是否成功启动。
 func start(arguments: PackedStringArray) -> bool:
+	if not directory.is_empty():
+		return false
 	directory = "user://gf-config/jobs/" + Crypto.new().generate_random_bytes(16).hex_encode()
 	if DirAccess.make_dir_recursive_absolute(directory) != OK:
 		return false
@@ -91,6 +118,21 @@ func start(arguments: PackedStringArray) -> bool:
 func poll() -> Dictionary:
 	if not _result.is_empty():
 		return _result
+	if pid <= 0 or directory.is_empty():
+		return {
+			"success": false,
+			"exit_code": 2,
+			"error": "worker_not_started",
+		}
+	if _cancel_requested:
+		if OS.is_process_running(pid):
+			return {}
+		_result = {
+			"success": false,
+			"error": "cancelled",
+			"exit_code": 1,
+		}
+		return _result
 	var result: String = directory.path_join("result.json")
 	if not FileAccess.file_exists(result) and OS.is_process_running(pid):
 		return {}
@@ -116,15 +158,17 @@ func poll() -> Dictionary:
 				}
 			else:
 				_result = _delivery.finish(GFVariantData.get_option_dictionary(parsed, "data"))
-			_clear_files()
+			_STAGING_CLEANUP.new().retire(pid, directory)
 			return _result
-	return {
+	_STAGING_CLEANUP.new().retire(pid, directory)
+	_result = {
 		"success": false,
 		"progress": progress(),
 		"exit_code": 2,
 		"error": "invalid_or_missing_worker_terminal",
 		"log": directory.path_join("worker.log"),
 	}
+	return _result
 
 
 ## 读取工作进程上报的当前阶段。
@@ -143,31 +187,16 @@ func progress() -> Dictionary:
 	return {}
 
 
-## 在本次作业目录发送取消信号，供编译和提交阶段检查。
+## 撤销宿主交付资格，通知子进程取消，并把暂存清理交给制作宿主。调用者可立即释放作业。
 ## [br]
 ## @api framework_internal
 func cancel() -> void:
-	if pid <= 0 or directory.is_empty():
+	if (
+		pid <= 0
+		or directory.is_empty()
+		or _cancel_requested
+		or not _result.is_empty()
+	):
 		return
-	var file: FileAccess = FileAccess.open(
-		directory.path_join("cancel"),
-		FileAccess.WRITE
-	)
-	if file != null:
-		file.close()
-
-
-# --- 私有/辅助方法 ---
-
-## 仅清理作业自有的暂存产物；保留日志与终态供诊断。
-## [br]
-## @api private
-func _clear_files() -> void:
-	var root: String = directory.path_join("files")
-	for directory_name: String in DirAccess.get_directories_at(root) if DirAccess.dir_exists_absolute(root) else PackedStringArray():
-		var folder: String = root.path_join(directory_name)
-		for leaf: String in DirAccess.get_files_at(folder):
-			var _file_removed: Error = DirAccess.remove_absolute(folder.path_join(leaf))
-		var _removed: Error = DirAccess.remove_absolute(folder)
-	if DirAccess.dir_exists_absolute(root):
-		var _removed: Error = DirAccess.remove_absolute(root)
+	_cancel_requested = true
+	_STAGING_CLEANUP.new().cancel_and_retire(pid, directory)
