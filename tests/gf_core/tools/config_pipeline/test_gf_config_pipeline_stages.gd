@@ -1216,50 +1216,118 @@ func test_export_rejects_deleted_resource_while_godot_still_holds_it() -> void:
 	)
 	var held: Resource = ResourceLoader.load(asset)
 	assert_not_null(held)
+	var relative: String = asset.trim_prefix("res://")
+	var aliases: PackedStringArray = [
+		asset,
+		ProjectSettings.globalize_path(asset),
+		relative,
+		"./" + relative,
+	]
+	var rule: GFConfigResourcePathValidationRule = GFConfigResourcePathValidationRule.new()
+	rule.require_resource_prefix = false
 	var source: GFConfigPipelineTableSource = profile.sources[0]
+	source.schema.columns[1].validation_rules = [rule]
+	# 由工程提供的虚拟资源也通过原始路径解析，无须磁盘文件。
+	var virtual_path: String = "catalog://items/" + relative
+	var virtual_item: Resource = Resource.new()
+	virtual_item.take_over_path(virtual_path)
+	var rows: PackedStringArray = ["id,name,power", "99,%s,1" % virtual_path]
+	for index: int in aliases.size():
+		var _added: bool = rows.append(
+			"%d,%s,1"
+			% [index + 1, aliases[index]]
+		)
 	var _csv: String = _write_text(
 		source.source_path,
-		"id,name,power\n1,%s,1\n" % asset
+		"\n".join(rows) + "\n"
 	)
-	source.schema.columns[1].validation_rules = [GFConfigResourcePathValidationRule.new()]
 	var pipeline: GFConfigPipeline = profile.create_pipeline()
-	var first: Dictionary = pipeline.export_profile(
+	var exported: Dictionary = pipeline.export_profile(
 		profile,
 		{ "target": "client" }
 	)
-	assert_true(GFVariantData.get_option_bool(first, "success"))
+	assert_true(GFVariantData.get_option_bool(exported, "success"))
 	var output: String = profile.consumer_targets[0].output_path
-	var before: String = FileAccess.get_sha256(output)
+	var healthy: String = FileAccess.get_sha256(output)
+	var content: String = _read_text(output)
+	assert_string_contains(
+		content,
+		JSON.stringify(virtual_path)
+	)
+	for alias: String in aliases:
+		assert_string_contains(
+			content,
+			JSON.stringify(alias)
+		)
+	var saved: String = _track_path(source.source_path + ".profile.tres")
+	var cold_output: String = _track_path(source.source_path + ".cold.json")
+	profile.consumer_targets[0].output_path = cold_output
+	assert_eq(
+		ResourceSaver.save(profile, saved),
+		OK
+	)
+	profile.consumer_targets[0].output_path = output
 	assert_eq(
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(asset)),
 		OK
 	)
-	assert_true(
-		ResourceLoader.exists(asset),
-		"Godot still has a live resource for the removed file"
-	)
-	var second: Dictionary = pipeline.export_profile(
-		profile,
-		{ "target": "client" }
-	)
-	assert_false(GFVariantData.get_option_bool(second, "success"))
-	var issues: Array = GFVariantData.get_option_array(
-		GFVariantData.get_option_dictionary(second, "report"),
-		"issues"
-	)
-	assert_false(issues.is_empty())
-	if not issues.is_empty():
-		assert_eq(
-			GFVariantData.get_option_string(
-				GFVariantData.as_dictionary(issues[0]),
-				"kind"
-			),
-			"resource_path_missing"
+	for alias: String in aliases:
+		assert_true(
+			ResourceLoader.exists(alias),
+			alias
 		)
-	assert_eq(
-		FileAccess.get_sha256(output),
-		before
+		_csv = _write_text(
+			source.source_path,
+			"id,name,power\n7,%s,1\n" % alias
+		)
+		var warm: Dictionary = pipeline.export_profile(
+			profile,
+			{ "target": "client" }
+		)
+		_assert_missing_resource_alias(warm, alias)
+		assert_eq(
+			FileAccess.get_sha256(output),
+			healthy,
+			alias
+		)
+		var cold: Dictionary = _asset_cli(
+			saved,
+			false,
+			1
+		)
+		_assert_missing_resource_alias(
+			GFVariantData.get_option_dictionary(cold, "runner_result"),
+			alias
+		)
+		assert_false(
+			FileAccess.file_exists(cold_output),
+			alias
+		)
+
+
+func _assert_missing_resource_alias(result: Dictionary, alias: String) -> void:
+	assert_false(
+		GFVariantData.get_option_bool(result, "success"),
+		alias
 	)
+	var report: Dictionary = GFVariantData.get_option_dictionary(result, "report")
+	var issues: Array = GFVariantData.get_option_array(report, "issues")
+	assert_eq(
+		issues.size(),
+		1,
+		alias
+	)
+	if issues.size() == 1:
+		var issue: Dictionary = GFVariantData.as_dictionary(issues[0])
+		assert_eq(
+			GFVariantData.get_option_string(issue, "kind"),
+			"resource_path_missing",
+			alias
+		)
+		assert_eq(
+			GFVariantData.get_option_string(issue, "actual_value"),
+			alias
+		)
 
 
 func test_export_revalidates_missing_resource_in_independent_cli_processes() -> void:

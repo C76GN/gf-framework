@@ -247,14 +247,23 @@ func _path_exists(path: String) -> bool:
 ## [br]
 ## @api private
 func _source_path_exists(path: String) -> bool:
-	var source: String = _resolve_extension_source_path(path).get_slice("::", 0)
-	if (
-		(
-			source.begins_with("res://")
-			or source.begins_with("user://")
+	var source: String = _resolve_extension_source_path(path.get_slice("::", 0))
+	if source.is_empty():
+		return false
+	source = source.simplify_path()
+	if source.is_relative_path():
+		source = "res://".path_join(source)
+	# Godot 也将项目自定义 URI 视为绝对路径。只有文件系统根需要物理文件。
+	var filesystem_path: bool = (
+		source.begins_with("res://")
+		or source.begins_with("user://")
+		or source.begins_with("/")
+		or (
+			OS.has_feature("windows")
+			and source.substr(1, 2) == ":/"
 		)
-		and not FileAccess.file_exists(source)
-	):
+	)
+	if filesystem_path and not FileAccess.file_exists(ProjectSettings.localize_path(source)):
 		return false
 	return _path_exists(path)
 
