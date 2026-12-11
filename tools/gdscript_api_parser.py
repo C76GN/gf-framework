@@ -267,14 +267,15 @@ def parse_gdscript_source(source: str, relative_path: str, module: str = "root")
 	if api_script.class_name:
 		owner = api_script.to_api_class()
 		if owner != None:
-			api_script.inner_classes = parse_inner_classes(lines, owner)
+			api_script.inner_classes = parse_inner_classes(lines, owner, structural_lines, starts_in_multiline)
 	return api_script
 
 
-def parse_inner_classes(lines: list[str], owner: ApiClass) -> list[ApiClass]:
+def parse_inner_classes(
+	lines: list[str], owner: ApiClass, structural_lines: list[str], starts_in_multiline: list[bool],
+) -> list[ApiClass]:
 	result: list[ApiClass] = []
 	docs_buffer: list[str] = []
-	structural_lines, starts_in_multiline = scan_gdscript_structure(lines)
 	for i, raw_line in enumerate(lines):
 		if not is_top_level(raw_line):
 			continue
@@ -301,7 +302,9 @@ def parse_inner_classes(lines: list[str], owner: ApiClass) -> list[ApiClass]:
 				owner=full_api_class_name(owner),
 			)
 			block_end = find_class_block_end(lines, i, get_indent_level(raw_line))
-			parse_inner_class_members(lines, i + 1, block_end, inner_class, get_indent_level(raw_line))
+			parse_inner_class_members(
+				lines, i + 1, block_end, inner_class, get_indent_level(raw_line), structural_lines, starts_in_multiline,
+			)
 			result.append(inner_class)
 			docs_buffer = []
 			continue
@@ -337,6 +340,8 @@ def parse_inner_class_members(
 	end: int,
 	inner_class: ApiClass,
 	class_indent: int,
+	structural_lines: list[str],
+	starts_in_multiline: list[bool],
 ) -> None:
 	member_indent = find_direct_child_indent(lines, start, end, class_indent)
 	if member_indent == None:
@@ -344,7 +349,6 @@ def parse_inner_class_members(
 
 	docs_buffer: list[str] = []
 	decorators: list[str] = []
-	structural_lines, starts_in_multiline = scan_gdscript_structure(lines)
 	i = start
 	while i < end:
 		raw_line = lines[i]
@@ -382,7 +386,9 @@ def parse_inner_class_members(
 				owner=full_api_class_name(inner_class),
 			)
 			block_end = min(find_class_block_end(lines, i, member_indent), end)
-			parse_inner_class_members(lines, i + 1, block_end, nested_class, member_indent)
+			parse_inner_class_members(
+				lines, i + 1, block_end, nested_class, member_indent, structural_lines, starts_in_multiline,
+			)
 			inner_class.inner_classes.append(nested_class)
 			clear_buffers(docs_buffer, decorators)
 			i = block_end
@@ -733,43 +739,48 @@ def strip_gdscript_comment(text: str) -> str:
 	return (text if comment_index is None else text[:comment_index]).strip()
 
 
+_STRUCTURAL_DELIMITER = re.compile(r"""['"#]""")
+
+
 def scan_gdscript_line(
 	text: str,
 	state: _GdscriptLexState,
 ) -> tuple[str, int | None, bool]:
 	"""屏蔽字面量和注释，同时保留各结构字符在原文中的位置。"""
-	structural = [" "] * len(text)
 	started_in_multiline = bool(state.multiline_quote)
-	comment_index: int | None = None
-	i = 0
-	while i < len(text):
+	parts: list[str] = []
+	pos = 0
+	while pos < len(text):
 		if state.multiline_quote:
-			if text.startswith(state.multiline_quote, i) and not _is_escaped(text, i):
-				i += len(state.multiline_quote)
-				state.multiline_quote = ""
-				continue
-			i += 1
-			continue
+			start = pos
+			delimiter = state.multiline_quote
+			search_from = pos
+		else:
+			match = _STRUCTURAL_DELIMITER.search(text, pos)
+			if match is None:
+				if not parts:
+					return text, None, False
+				parts.append(text[pos:])
+				break
+			start = match.start()
+			parts.append(text[pos:start])
+			quote = text[start]
+			if quote == "#":
+				parts.append(" " * (len(text) - start))
+				return "".join(parts), start, started_in_multiline
+			delimiter = quote * 3 if text.startswith(quote * 3, start) else quote
+			if len(delimiter) == 3:
+				state.multiline_quote = delimiter
+			search_from = start + len(delimiter)
 
-		if text[i] == "#":
-			comment_index = i
-			break
-		if text.startswith('"""', i) or text.startswith("'''", i):
-			state.multiline_quote = text[i:i + 3]
-			i += 3
-			continue
-		if text[i] in {'"', "'"}:
-			quote = text[i]
-			i += 1
-			while i < len(text):
-				if text[i] == quote and not _is_escaped(text, i):
-					i += 1
-					break
-				i += 1
-			continue
-		structural[i] = text[i]
-		i += 1
-	return "".join(structural), comment_index, started_in_multiline
+		end = text.find(delimiter, search_from)
+		while end >= 0 and _is_escaped(text, end):
+			end = text.find(delimiter, end + 1)
+		pos = len(text) if end < 0 else end + len(delimiter)
+		parts.append(" " * (pos - start))
+		if end >= 0:
+			state.multiline_quote = ""
+	return "".join(parts), None, started_in_multiline
 
 
 def _is_escaped(text: str, index: int) -> bool:

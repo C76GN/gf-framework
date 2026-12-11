@@ -13,7 +13,7 @@ from typing import Any
 
 from generated_output_transaction import compare_generated_tree
 from generated_output_transaction import lexical_absolute_path
-from generated_output_transaction import replace_generated_trees
+from generated_output_transaction import owned_generated_files, replace_generated_trees
 from generated_output_transaction import validate_controlled_path
 from gdscript_api_parser import ApiDocs
 from gdscript_api_parser import ApiClass
@@ -54,7 +54,10 @@ def main(argv: list[str] | None = None) -> int:
 	parser.add_argument(
 		"--allow-unsafe-output-root",
 		action="store_true",
-		help="Allow writing generated files outside ai_analysis/generated_api.",
+		help=(
+			"Replace the entire custom output directory. Use a new or empty directory, "
+			"or an unchanged generated tree. Extra files and manual edits stop publication."
+		),
 	)
 	args = parser.parse_args(argv)
 
@@ -88,7 +91,11 @@ def main(argv: list[str] | None = None) -> int:
 	if args.check_or_generate and output_dir.exists():
 		check_status = check_outputs(output_dir, desired)
 		return max(check_status, coverage_status)
-	write_outputs(output_dir, desired)
+	try:
+		write_outputs(output_dir, desired)
+	except (ValueError, OSError) as error:
+		print(f"Could not publish generated output: {error}", file=sys.stderr)
+		return 2
 	class_count = sum(1 for owner in api_owners if owner.kind == OWNER_KIND_CLASS)
 	autoload_count = sum(1 for owner in api_owners if owner.kind == OWNER_KIND_AUTOLOAD)
 	inner_classes = [inner for owner in api_owners for inner in flatten_api_classes(owner.script.inner_classes)]
@@ -367,10 +374,15 @@ def safe_file_name(module: str) -> str:
 
 
 def write_outputs(output_dir: Path, desired: dict[str, str]) -> None:
-	replace_generated_trees([(output_dir, desired)])
+	custom = output_dir != DEFAULT_OUTPUT_ROOT
+	if custom:
+		desired = owned_generated_files(desired, "ai-api")
+	replace_generated_trees([(output_dir, desired)], custom_roots=(output_dir,) if custom else ())
 
 
 def check_outputs(output_dir: Path, desired: dict[str, str]) -> int:
+	if output_dir != DEFAULT_OUTPUT_ROOT:
+		desired = owned_generated_files(desired, "ai-api")
 	mismatches = compare_generated_tree(output_dir, desired)
 	if mismatches:
 		print("AI API docs are stale:")

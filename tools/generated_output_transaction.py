@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -89,7 +91,79 @@ def validate_controlled_path(path: Path, containment_root: Path) -> Path:
 GeneratedContent = str | bytes | None
 
 
-def replace_generated_trees(outputs: list[tuple[Path, dict[str, GeneratedContent]]]) -> None:
+OWNERSHIP_FILE = ".gf-generated-tree.json"
+
+
+def _tree_digest(entries: dict[str, str | None]) -> str:
+	data = json.dumps(entries, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
+	return hashlib.sha256(data.encode("ascii")).hexdigest()
+
+
+def owned_generated_files(files: dict[str, str], owner: str) -> dict[str, str]:
+	"""为自定义输出登记生成器和包含目录结构在内的内容摘要。"""
+	_validate_relative_paths(files)
+	entries: dict[str, str | None] = {}
+	for name, content in files.items():
+		entries[name] = hashlib.sha256(content.encode("utf-8")).hexdigest()
+		for parent in Path(name).parents:
+			if parent != Path("."):
+				entries[parent.as_posix()] = None
+	if any(name.casefold() == OWNERSHIP_FILE for name in entries):
+		raise ValueError("Generated output collides with its ownership record.")
+	record = {"generator": owner, "sha256": _tree_digest(entries)}
+	return {**files, OWNERSHIP_FILE: json.dumps(record, sort_keys=True) + "\n"}
+
+
+def _verify_custom_tree(previous: Path, desired: dict[str, GeneratedContent], display_root: Path) -> None:
+	"""在替换前确认没有混入未登记目录、文件或人工编辑。"""
+	validate_controlled_path(previous, previous.parent)
+	if not stat.S_ISDIR(previous.lstat().st_mode):
+		raise ValueError(f"Custom output must be a directory: {display_root}")
+	if not any(previous.iterdir()):
+		return
+	expected = json.loads(desired[OWNERSHIP_FILE])
+	record_path = previous / OWNERSHIP_FILE
+	record = expected
+	marked = os.path.lexists(record_path)
+	if marked:
+		validate_controlled_path(record_path, previous)
+		if not record_path.is_file() or record_path.stat().st_size > 1024:
+			raise ValueError(f"Invalid generated output ownership record: {display_root}")
+		record = json.loads(record_path.read_bytes())
+		if not isinstance(record, dict) or record.get("generator") != expected["generator"]:
+			raise ValueError(f"Output belongs to another generator: {display_root}")
+	entries: dict[str, str | None] = {}
+	pending = [previous]
+	while pending:
+		for path in pending.pop().iterdir():
+			if path == record_path:
+				continue
+			info = path.lstat()
+			name = path.relative_to(previous).as_posix()
+			if not marked and name not in desired and not any(n.startswith(name + "/") for n in desired):
+				raise ValueError(f"Unowned entry in custom output: {display_root / name}. Use a new or empty directory.")
+			if _path_is_link_or_junction(path):
+				raise ValueError(f"Unmanaged link in generated output: {display_root / name}")
+			if stat.S_ISDIR(info.st_mode):
+				entries[name] = None
+				pending.append(path)
+			elif stat.S_ISREG(info.st_mode):
+				with path.open("rb") as stream:
+					digest = hashlib.sha256()
+					for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+						digest.update(chunk)
+					entries[name] = digest.hexdigest()
+			else:
+				raise ValueError(f"Unmanaged entry in generated output: {display_root / name}")
+	if _tree_digest(entries) != record.get("sha256"):
+		raise ValueError(f"Custom output contains unowned or edited content: {display_root}. Use a new or empty directory.")
+
+
+def replace_generated_trees(
+	outputs: list[tuple[Path, dict[str, GeneratedContent]]],
+	*,
+	custom_roots: tuple[Path, ...] = (),
+) -> None:
 	"""先暂存全部生成树，再逐个替换目标目录。
 
 	替换中途失败时按相反顺序恢复已替换的目录。恢复成功后，调用方收到最初的异常。
@@ -103,6 +177,10 @@ def replace_generated_trees(outputs: list[tuple[Path, dict[str, GeneratedContent
 	    GeneratedOutputTransactionError: 替换失败且回滚未能全部完成。检查 backup_paths 中保留的备份。
 	"""
 	normalized_outputs = _normalize_outputs(outputs)
+	custom_roots = tuple(lexical_absolute_path(root) for root in custom_roots)
+	for root, files in normalized_outputs:
+		if root in custom_roots and root.exists():
+			_verify_custom_tree(root, files, root)
 	staging_roots: dict[Path, Path] = {}
 	backup_parents: dict[Path, Path] = {}
 	installed_roots: dict[Path, tuple[int, int]] = {}
@@ -119,7 +197,7 @@ def replace_generated_trees(outputs: list[tuple[Path, dict[str, GeneratedContent
 			staging_roots[root] = staging_root
 			_write_staging_tree(staging_root, files)
 
-		for root, _files in normalized_outputs:
+		for root, files in normalized_outputs:
 			staging_root = staging_roots[root]
 			staging_identity = _directory_identity(staging_root)
 			if root.exists():
@@ -131,6 +209,8 @@ def replace_generated_trees(outputs: list[tuple[Path, dict[str, GeneratedContent
 				))
 				backup_parents[root] = backup_parent
 				os.replace(root, backup_parent / "previous")
+				if root in custom_roots:
+					_verify_custom_tree(backup_parent / "previous", files, root)
 			os.replace(staging_root, root)
 			installed_roots[root] = staging_identity
 			del staging_roots[root]
@@ -191,6 +271,14 @@ def compare_generated_tree(
 ) -> list[str]:
 	"""将目标目录与预期文件逐项比对，保持磁盘内容不变。"""
 	_validate_relative_paths(desired)
+	if OWNERSHIP_FILE in desired and os.path.lexists(root):
+		try:
+			validate_controlled_path(root, root.parent)
+			_verify_custom_tree(root, desired, root)
+		except (OSError, ValueError) as error:
+			return [str(error)]
+		if not (root / OWNERSHIP_FILE).exists():
+			desired = {name: text for name, text in desired.items() if name != OWNERSHIP_FILE}
 	mismatches: list[str] = []
 	for relative_path in sorted(desired):
 		path = root.joinpath(*relative_path.split("/"))
@@ -228,6 +316,8 @@ def _normalize_outputs(
 		validate_controlled_path(root, root.parent)
 		if root in seen_roots:
 			raise ValueError(f"Duplicate generated output root: {root}")
+		if any(other in root.parents or root in other.parents for other in seen_roots):
+			raise ValueError(f"Overlapping generated output roots: {root}")
 		seen_roots.add(root)
 		_validate_relative_paths(files)
 		normalized.append((root, files))

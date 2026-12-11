@@ -17,7 +17,7 @@ from urllib.parse import unquote
 
 from generated_output_transaction import compare_generated_tree
 from generated_output_transaction import lexical_absolute_path
-from generated_output_transaction import replace_generated_trees
+from generated_output_transaction import owned_generated_files, replace_generated_trees
 from generated_output_transaction import validate_controlled_path
 from gdscript_api_parser import ApiClass
 from gdscript_api_parser import ApiDocs
@@ -108,7 +108,7 @@ def main(argv: list[str] | None = None) -> int:
 	parser.add_argument(
 		"--allow-unsafe-output-root",
 		action="store_true",
-		help="Allow writing generated files outside the standard generated API roots.",
+		help="Allow custom catalog and reference roots. Use empty directories or unchanged generated trees.",
 	)
 	args = parser.parse_args(argv)
 
@@ -145,25 +145,27 @@ def main(argv: list[str] | None = None) -> int:
 		report_success=args.check,
 		api_autoloads=api_autoloads,
 	)
-	if args.check:
-		return max(
-			check_files(catalog_root, catalog_files, "API Catalog"),
-			check_files(output_root, reference_files, "API Reference"),
-			coverage_status,
-		)
-	if coverage_status:
-		return coverage_status
-
-	replace_generated_trees([
-		(catalog_root, {
-			relative: normalize_generated_text(content)
-			for relative, content in catalog_files.items()
-		}),
-		(output_root, {
-			relative: normalize_generated_text(content)
-			for relative, content in reference_files.items()
-		}),
-	])
+	outputs = []
+	custom_roots = []
+	status = coverage_status
+	for root, standard, files, label in (
+		(catalog_root, DEFAULT_CATALOG_ROOT, catalog_files, "API Catalog"),
+		(output_root, DEFAULT_REFERENCE_ROOT, reference_files, "API Reference"),
+	):
+		desired = {name: normalize_generated_text(content) for name, content in files.items()}
+		if root != standard:
+			custom_roots.append(root)
+			desired = owned_generated_files(desired, label)
+		if args.check:
+			status = max(status, check_files(root, desired, label))
+		outputs.append((root, desired))
+	if args.check or status:
+		return status
+	try:
+		replace_generated_trees(outputs, custom_roots=tuple(custom_roots))
+	except (ValueError, OSError) as error:
+		print(f"Could not publish generated output: {error}", file=sys.stderr)
+		return 2
 	all_classes = flatten_api_classes(api_classes)
 	class_count = len(all_classes)
 	method_count = sum(len(api_class.methods) for api_class in all_classes)
@@ -1368,6 +1370,20 @@ def check_reference_coverage(
 	return 0
 
 
+def _index_member_sections(text: str) -> dict[str, list[str]]:
+	"""一次记录本章节所有可见成员锚点，保留重复项和代码块中的签名原文。"""
+	lines = text.splitlines()
+	anchors = [
+		(number - 1, line) for number, line in visible_generated_markdown_lines(text)
+		if line.startswith('<a id="member-')
+	]
+	sections: dict[str, list[str]] = {}
+	for index, (start, anchor) in enumerate(anchors):
+		end = anchors[index + 1][0] if index + 1 < len(anchors) else len(lines)
+		sections.setdefault(anchor, []).append("\n".join(lines[start:end]) + "\n")
+	return sections
+
+
 def check_class_reference_coverage(
 	api_class: ApiClass,
 	reference_files: dict[str, str],
@@ -1385,16 +1401,17 @@ def check_class_reference_coverage(
 		return [f"{full_name}: missing class heading in {file_name}"], 0
 
 	members = api_class_members(api_class)
+	sections = _index_member_sections(section)
 	for member in members:
 		anchor_line = f'<a id="{member_anchor_id(api_class, member_group_name(member), member)}"></a>'
-		anchor_count = sum(line == anchor_line for _, line in visible_generated_markdown_lines(section))
-		if anchor_count == 0:
+		matches = sections.get(anchor_line, [])
+		if not matches:
 			errors.append(f"{full_name}.{member.name}: missing owner-qualified member anchor in {file_name}")
 			continue
-		if anchor_count > 1:
+		if len(matches) > 1:
 			errors.append(f"{full_name}.{member.name}: duplicate owner-qualified member anchor in {file_name}")
 			continue
-		member_section = find_explicit_anchor_section(section, anchor_line)
+		member_section = matches[0]
 		member_heading = f"{'#' * (class_heading_level + 2)} `{member.name}`"
 		if not has_markdown_line(member_section, member_heading):
 			errors.append(f"{full_name}.{member.name}: missing member heading in {file_name}")
@@ -1420,22 +1437,23 @@ def check_autoload_reference_coverage(
 		return [f"{owner.name}: missing autoload heading in {file_name}"], 0
 
 	members = api_script_members(owner.script)
+	sections = _index_member_sections(section)
 	for member in members:
 		anchor_line = (
 			f'<a id="{member_anchor_id_from_name(owner.name, member_group_name(member), member)}"></a>'
 		)
-		anchor_count = sum(line == anchor_line for _, line in visible_generated_markdown_lines(section))
-		if anchor_count == 0:
+		matches = sections.get(anchor_line, [])
+		if not matches:
 			errors.append(
 				f"{owner.name}.{member.name}: missing owner-qualified member anchor in {file_name}"
 			)
 			continue
-		if anchor_count > 1:
+		if len(matches) > 1:
 			errors.append(
 				f"{owner.name}.{member.name}: duplicate owner-qualified member anchor in {file_name}"
 			)
 			continue
-		member_section = find_explicit_anchor_section(section, anchor_line)
+		member_section = matches[0]
 		member_heading = f"### `{member.name}`"
 		if not has_markdown_line(member_section, member_heading):
 			errors.append(f"{owner.name}.{member.name}: missing member heading in {file_name}")
@@ -1468,18 +1486,6 @@ def find_heading_section(text: str, level: int, title: str) -> str | None:
 
 def has_markdown_line(text: str, expected_line: str) -> bool:
 	return any(line == expected_line for _, line in visible_generated_markdown_lines(text))
-
-
-def find_explicit_anchor_section(text: str, anchor_line: str) -> str:
-	lines = text.splitlines()
-	visible_lines = visible_generated_markdown_lines(text)
-	start_index = next(number - 1 for number, line in visible_lines if line == anchor_line)
-	end_index = len(lines)
-	for line_number, line in visible_lines:
-		if line_number > start_index + 1 and line.startswith('<a id="member-'):
-			end_index = line_number - 1
-			break
-	return "\n".join(lines[start_index:end_index]) + "\n"
 
 
 def member_group_name(member: ApiMember) -> str:

@@ -14,7 +14,7 @@ from typing import Any
 
 from generated_output_transaction import compare_generated_tree
 from generated_output_transaction import lexical_absolute_path
-from generated_output_transaction import replace_generated_trees
+from generated_output_transaction import owned_generated_files, replace_generated_trees
 from generated_output_transaction import validate_controlled_path
 from gdscript_api_parser import ApiClass
 from gdscript_api_parser import ApiMember
@@ -98,7 +98,10 @@ def main(argv: list[str] | None = None) -> int:
 	parser.add_argument(
 		"--allow-unsafe-output-root",
 		action="store_true",
-		help="Allow a deliberate temporary output outside ai_analysis/api_coverage.",
+		help=(
+			"Replace the entire custom output directory. Use a new or empty directory, "
+			"or an unchanged generated tree. Extra files and manual edits stop publication."
+		),
 	)
 	args = parser.parse_args(argv)
 
@@ -134,7 +137,11 @@ def main(argv: list[str] | None = None) -> int:
 	if args.check:
 		return check_outputs(output_root, desired)
 
-	write_outputs(output_root, desired)
+	try:
+		write_outputs(output_root, desired)
+	except (ValueError, OSError) as error:
+		print(f"Could not publish generated output: {error}", file=sys.stderr)
+		return 2
 	print_summary(matrix, output_root)
 	return 0
 
@@ -493,10 +500,15 @@ def coverage_cell(file_count: int, member_hits: int, member_count: int) -> str:
 
 
 def write_outputs(output_root: Path, desired: dict[str, str]) -> None:
-	replace_generated_trees([(output_root, desired)])
+	custom = output_root != DEFAULT_OUTPUT_ROOT
+	if custom:
+		desired = owned_generated_files(desired, "api-coverage")
+	replace_generated_trees([(output_root, desired)], custom_roots=(output_root,) if custom else ())
 
 
 def check_outputs(output_root: Path, desired: dict[str, str]) -> int:
+	if output_root != DEFAULT_OUTPUT_ROOT:
+		desired = owned_generated_files(desired, "api-coverage")
 	mismatches = compare_generated_tree(output_root, desired)
 
 	if not mismatches:
