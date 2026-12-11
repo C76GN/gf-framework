@@ -1,6 +1,8 @@
 //! GF 可选原生插件的加载入口。各后端共用同一个 Godot 扩展生命周期。
 use godot::prelude::*;
 
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+mod noise_normalization;
 mod packed_gather;
 #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
 mod png_preview;

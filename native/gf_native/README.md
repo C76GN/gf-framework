@@ -13,6 +13,8 @@ Extract the matching archives beside the game's `project.godot`.
 | Linux x86_64 (glibc 2.34+), Android arm64-v8a/x86_64 (API 24+), or iOS arm64 (15+) | `gf-framework-<version>.zip` plus `gf-native-multiplatform-<version>.zip` |
 | Portable GF for script-only projects | `gf-framework-<version>.zip` |
 
+On Windows x86-64, `GFNoiseFieldTools.normalize_samples()` uses the installed backend on the main thread for at least 4096 samples and a finite positive span. Other calls use the script implementation.
+
 GFHeightfield3D uses the installed decoder for RGB8 and RGBA8 without enabling Data Batch. The portable package and worker threads run the GDScript decoder. See the [heightfield guide](../../docs/zh/standard/foundation/grid-spatial/heightfield-surface-scatter-3d.md).
 
 `GFSegmentVisibility2D.compute_pair_masks()` uses the installed backend on the main thread and on Windows x64 workers for nonzero masks with at least eight potential pair–barrier tests. The result's `backend` identifies the actual path. Each synchronous call borrows immutable input columns and returns an independently owned array in input-row order. The caller owns scheduling, cancellation and joining outstanding calls. All workers in a portable installation and workers on other platforms use GDScript. [Segment visibility guide](../../docs/zh/standard/input-flow/spatial-query.md#segment-visibility-masks)

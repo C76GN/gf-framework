@@ -4,6 +4,7 @@ extends SceneTree
 func _initialize() -> void:
 	var expected_native: bool = OS.get_cmdline_user_args().has("--native")
 	var failures: Array[String] = preload("res://tests/native/terrain_rgb/acceptance.gd").check(expected_native)
+	failures.append_array(preload("res://tests/native/noise_normalization/acceptance.gd").check(expected_native))
 	failures.append_array(preload("res://tests/native/wfc_entropy/acceptance.gd").check(expected_native))
 	failures.append_array(preload("res://tests/native/png_preview/acceptance.gd").check(expected_native))
 	failures.append_array(preload("res://tests/native/segment_visibility/acceptance.gd").check(expected_native))
