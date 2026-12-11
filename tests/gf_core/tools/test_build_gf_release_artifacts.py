@@ -288,6 +288,54 @@ class ReleaseBuilderProcessAuthorityTests(unittest.TestCase):
 		print_result.assert_not_called()
 
 class ReleaseArtifactTests(unittest.TestCase):
+	def test_standalone_build_publishes_only_a_complete_valid_candidate(self) -> None:
+		builder = release_builder.build_asset_store_package
+		with tempfile.TemporaryDirectory() as directory:
+			root = Path(directory)
+			addon = root / "addons/gf"
+			addon.mkdir(parents=True)
+			for name in builder.REQUIRED_PACKAGE_PATHS:
+				(root / name).write_text("fixture", encoding="utf-8")
+			(addon / "plugin.cfg").write_text(f'[plugin]\nversion="{VERSION}"\n', encoding="utf-8")
+			output = root / "packages" / "framework.zip"
+			with (
+				mock.patch.object(builder, "ROOT", root),
+				mock.patch.object(builder, "ADDON_ROOT", addon),
+				mock.patch.object(sys, "argv", ["builder", "--output", str(output), "--json"]),
+				mock.patch.object(builder, "configure_stdio"),
+				contextlib.redirect_stdout(io.StringIO()) as stdout,
+			):
+				self.assertEqual(builder.main(), 0)
+				original = output.read_bytes()
+				for failing_step in ("read_package_source_bytes", "write_file"):
+					with self.subTest(failing_step=failing_step), mock.patch.object(builder, failing_step, side_effect=OSError("fixture")):
+						with self.assertRaisesRegex(OSError, "fixture"):
+							builder.main()
+						self.assertEqual(output.read_bytes(), original)
+						self.assertEqual(list(output.parent.iterdir()), [output])
+
+				(addon / "README.md").unlink()
+				stdout.seek(0)
+				stdout.truncate()
+				self.assertEqual(builder.main(), 1)
+				report = json.loads(stdout.getvalue())
+				self.assertFalse(report["ok"])
+				self.assertEqual(report["output"], "packages/framework.zip")
+				self.assertTrue(any("README.md" in issue for issue in report["issues"]))
+				self.assertEqual(output.read_bytes(), original)
+				output.unlink()
+				self.assertEqual(builder.main(), 1)
+				self.assertEqual(list(output.parent.iterdir()), [])
+
+				(addon / "README.md").write_text("fixture", encoding="utf-8")
+				self.assertEqual(builder.main(), 0)
+				self.assertEqual(output.read_bytes(), original)
+
+				nested_output = addon / "framework.zip"
+				for _ in range(2):
+					builder.build_package(nested_output)
+					self.assertEqual(nested_output.read_bytes(), original)
+
 	def test_motion_assets_are_reproducible_and_match_installed_paths(self) -> None:
 		assets = release_builder.build_gf_ui_motion_assets
 		sources = assets.archive_sources()

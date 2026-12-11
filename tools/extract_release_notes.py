@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
+from check_docs_quality import scan_markdown_structure
 import gf_changelog
 
 
@@ -123,7 +124,8 @@ def check_asset_store(path: Path, version: str) -> None:
 def read_markdown_fields(path: Path) -> dict[str, str]:
 	"""从 Markdown 元数据中提取字段，保留供发布检查使用的名称和值。"""
 	fields: dict[str, str] = {}
-	for line in path.read_text(encoding="utf-8").splitlines():
+	structure = scan_markdown_structure(path.read_text(encoding="utf-8"))
+	for _, line in structure.visible_lines:
 		match = MARKDOWN_FIELD_RE.match(line)
 		if match:
 			fields[match.group("name")] = match.group("value").strip()
@@ -142,22 +144,20 @@ def read_comma_separated_fenced_field(path: Path, field_name: str) -> list[str]:
 
 
 def read_fenced_field(path: Path, field_name: str) -> str:
-	"""取指定字段后围栏代码块的内容，未找到匹配内容时返回空串。"""
-	lines = path.read_text(encoding="utf-8").splitlines()
+	"""只读取字段标记后首个非空行开启且已闭合的代码块。"""
+	source = path.read_text(encoding="utf-8")
+	lines = source.splitlines()
+	structure = scan_markdown_structure(source)
 	marker = f"- {field_name}:"
-	for index, line in enumerate(lines):
-		if line.strip() != marker:
+	for line_number, visible in structure.visible_lines:
+		if visible.strip() != marker or gf_changelog.is_indented_code(visible):
 			continue
-		fence_start = -1
-		for candidate_index in range(index + 1, len(lines)):
-			if lines[candidate_index].strip().startswith("```"):
-				fence_start = candidate_index
-				break
-		if fence_start < 0:
-			return ""
-		for candidate_index in range(fence_start + 1, len(lines)):
-			if lines[candidate_index].strip().startswith("```"):
-				return "\n".join(lines[fence_start + 1:candidate_index]).strip()
+		next_index = line_number
+		while next_index < len(lines) and not lines[next_index].strip(" \t"):
+			next_index += 1
+		for block in structure.fences:
+			if block.start_line == next_index + 1 and block.end_line is not None:
+				return "\n".join(block.content).strip()
 		return ""
 	return ""
 

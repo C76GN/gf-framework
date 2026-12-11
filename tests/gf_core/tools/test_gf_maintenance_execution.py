@@ -23512,6 +23512,71 @@ class ApiCatalogGitBatchTests(unittest.TestCase):
 						self.assertTrue(call.kwargs["stdin_bytes"].startswith(ref.encode("ascii") + b":"))
 
 
+class AssetStoreFieldTests(unittest.TestCase):
+	def setUp(self) -> None:
+		directory = tempfile.TemporaryDirectory()
+		self.addCleanup(directory.cleanup)
+		self.path = Path(directory.name) / "ASSET_STORE.md"
+		self.versions = "- Current release version: `1.0.0`\n- Release tag: `1.0.0`\n"
+		self.enabled = "- Self disclose AI usage: `Enabled`\n"
+
+	def test_only_the_fields_own_closed_fence_supplies_a_value(self) -> None:
+		for body in (
+			"- Tags:\n- Next:\n```\nBorrowed\n```",
+			"- Tags:\n\nSome prose\n\n```\nBorrowed\n```",
+			"- Tags:\n    ```\nIndented code\n    ```",
+			"- Tags:\n```text\nUnclosed",
+			"- Tags:\n```\n \t\n```\n- Next:\n```\nBorrowed\n```",
+			"- Tags:\n````\nUnclosed\n```",
+			"- Tags:\n```\nUnclosed\n```trailing",
+			"- Tags:\n~~~\nUnclosed\n```",
+			"- Tags:\n```\nUnclosed\n    ```",
+			"- Tags:\n```bad`info\nNot a block\n```",
+			"~~~~\n- Tags:\n```\nExample\n```\n~~~~",
+			"    - Tags:\n```\nIndented marker\n```",
+		):
+			with self.subTest(body=body):
+				self.path.write_text(self.versions + body, encoding="utf-8")
+				with self.assertRaisesRegex(SystemExit, "Tags"):
+					gf_maintenance.gf_release_notes.check_asset_store(self.path, "1.0.0")
+
+	def test_real_disclosure_cannot_borrow_or_be_disabled_by_a_code_example(self) -> None:
+		for following in (
+			"- Next:\n```\nBorrowed\n```",
+			"- Example:\n```\n- Self disclose AI usage: `Disabled`\n```",
+		):
+			with self.subTest(following=following):
+				body = self.enabled + "- Tags:\n```\nTools\n```\n- AI disclose reason:\n" + following
+				self.path.write_text(self.versions + body, encoding="utf-8")
+				with self.assertRaisesRegex(SystemExit, "AI disclose reason"):
+					gf_maintenance.gf_release_notes.check_asset_store(self.path, "1.0.0")
+
+	def test_release_and_maintenance_read_the_same_closed_fences(self) -> None:
+		for indent in range(4):
+			with self.subTest(indent=indent):
+				gap = " " * indent
+				body = (
+					"~~~~\n- Tags:\n```\nExample\n```\n~~~~\n"
+					"- Tags:\n\n \t\n" + gap + "~~~text\nTools, Editor\n" + gap + "~~~~\t\n"
+					"- AI disclose reason:\n" + gap + "````text\nExamples:\n```\n"
+					"- Tags:\n~~~~\n\nReviewed.\n" + gap + "`````\n"
+				)
+				self.path.write_text(self.versions + self.enabled + body, encoding="utf-8")
+				gf_maintenance.gf_release_notes.check_asset_store(self.path, "1.0.0")
+				with mock.patch.object(gf_maintenance, "ROOT", self.path.parent):
+					metadata = gf_maintenance.read_asset_store_metadata()
+				self.assertEqual(metadata["tags"], ["Tools", "Editor"])
+				self.assertEqual(metadata["ai_disclose_reason"], "Examples:\n```\n- Tags:\n~~~~\n\nReviewed.")
+
+	def test_disclosure_and_tag_limits_keep_their_existing_meaning(self) -> None:
+		body = "- Self disclose AI usage: `Disabled`\n- Tags:\n```\n"
+		self.path.write_text(self.versions + body + "one,two,three,four,five\n```", encoding="utf-8")
+		gf_maintenance.gf_release_notes.check_asset_store(self.path, "1.0.0")
+		self.path.write_text(self.versions + body + "one,two,three,four,five,six\n```", encoding="utf-8")
+		with self.assertRaisesRegex(SystemExit, "Tags"):
+			gf_maintenance.gf_release_notes.check_asset_store(self.path, "1.0.0")
+
+
 class ChangelogBaselinePolicyTests(unittest.TestCase):
 	@staticmethod
 	def _git_result(
