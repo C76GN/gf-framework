@@ -8,12 +8,12 @@ func _initialize() -> void:
 		if not original.begins_with("uid://") or not ResourceLoader.exists(original):
 			quit(1)
 			return
-		var database: GFConfigDatabaseResource = ResourceLoader.load(original) as GFConfigDatabaseResource
-		if (
-			database == null
-			or database.resource_path != destination
-			or database.get_table_resource(&"items") == null
-		):
+		var loaded: Resource = ResourceLoader.load(original)
+		if not loaded is GFConfigDatabaseResource:
+			quit(1)
+			return
+		var database: GFConfigDatabaseResource = loaded
+		if database.resource_path != destination or database.get_table_resource(&"items") == null:
 			quit(1)
 			return
 	quit(0)
