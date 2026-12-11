@@ -822,12 +822,89 @@ func test_spatial_query_index_2d_radius_zero_uses_point_query_semantics() -> voi
 	)
 
 
-func test_spatial_query_index_2d_radius_includes_tangencies_in_both_strategies() -> void:
+func test_radius_keeps_decimal_edge_hit_across_default_auto_threshold() -> void:
+	var index: GFSpatialQueryIndex2D = GFSpatialQueryIndex2D.new()
+	var target: Rect2 = Rect2(
+		Vector2(0.1, -0.1),
+		Vector2(0.2, 0.2)
+	)
+	var center: Vector2 = Vector2(5.0, 0.0)
+	assert_true(index.upsert(0, target))
+	for id: int in range(1, 63):
+		var far: Rect2 = Rect2(
+			Vector2(
+				-10 - id * 2,
+				-0.1
+			),
+			target.size
+		)
+		assert_true(index.upsert(id, far))
+
+	assert_eq(
+		index.query_radius(center, 4.7),
+		[0]
+	)
+	assert_eq(
+		GFVariantData.get_option_string_name(
+			index.get_debug_snapshot(),
+			"active_strategy"
+		),
+		GFSpatialQueryIndex2D.STRATEGY_LINEAR
+	)
+	var last: Rect2 = Rect2(
+		Vector2(-200, -0.1),
+		target.size
+	)
+	assert_true(index.upsert(63, last))
+	assert_eq(
+		index.query_radius(center, 4.7),
+		[0]
+	)
+	assert_eq(
+		GFVariantData.get_option_string_name(
+			index.get_debug_snapshot(),
+			"active_strategy"
+		),
+		GFSpatialQueryIndex2D.STRATEGY_BVH
+	)
+
+
+func test_bvh_radius_uses_scalar_node_endpoints_for_corner_tangencies() -> void:
+	# 单精度 Vector2 无法表示 2^24 + 1。互换两轴后，圆心到矩形角的距离均为 5。
+	var position: Vector2 = Vector2(16777216, 16777216)
+	for size: Vector2 in [Vector2(1, 2), Vector2(2, 1)]:
+		var rect: Rect2 = Rect2(position, size)
+		var center: Vector2 = position + size * 2 + Vector2(2, 2)
+		var linear: GFSpatialQueryIndex2D = GFSpatialQueryIndex2D.new()
+		linear.strategy = GFSpatialQueryIndex2D.STRATEGY_LINEAR
+		var bvh: GFSpatialQueryIndex2D = GFSpatialQueryIndex2D.new()
+		bvh.strategy = GFSpatialQueryIndex2D.STRATEGY_BVH
+		assert_true(linear.upsert(0, rect))
+		assert_true(bvh.upsert(0, rect))
+		assert_eq(
+			linear.query_radius(center, 5.0),
+			[0]
+		)
+		assert_eq(
+			bvh.query_radius(center, 5.0),
+			linear.query_radius(center, 5.0)
+		)
+		assert_eq(
+			bvh.query_radius(center, 4.99),
+			[]
+		)
+
+
+func test_spatial_query_index_2d_radius_includes_tangencies_in_all_strategies() -> void:
 	var region: Rect2 = Rect2(
 		Vector2(-8.0, -8.0),
 		Vector2(16.0, 16.0)
 	)
-	for strategy: StringName in [GFSpatialQueryIndex2D.STRATEGY_LINEAR, GFSpatialQueryIndex2D.STRATEGY_QUADTREE]:
+	for strategy: StringName in [
+		GFSpatialQueryIndex2D.STRATEGY_LINEAR,
+		GFSpatialQueryIndex2D.STRATEGY_QUADTREE,
+		GFSpatialQueryIndex2D.STRATEGY_BVH,
+	]:
 		var index: GFSpatialQueryIndex2D = GFSpatialQueryIndex2D.new()
 		var _configured: GFSpatialQueryIndex2D = index.configure(
 			region,

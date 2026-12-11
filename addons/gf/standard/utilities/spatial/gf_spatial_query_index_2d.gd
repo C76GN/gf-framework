@@ -764,9 +764,10 @@ func _query_radius_candidate_keys(center: Vector2, radius: float) -> Array[Strin
 	var active: StringName = _get_active_strategy()
 	if active == STRATEGY_BVH:
 		var slots: Array[int] = []
-		_bvh._collect(
-			center - Vector2.ONE * radius,
-			center + Vector2.ONE * radius,
+		var radius_sq: float = radius * radius
+		_bvh._collect_radius(
+			center,
+			radius_sq,
 			slots
 		)
 		var result: Array[String] = []
@@ -774,7 +775,7 @@ func _query_radius_candidate_keys(center: Vector2, radius: float) -> Array[Strin
 			if _SPATIAL_BOUNDS_MATH.distance_squared_to_rect2(
 				center,
 				_bvh_rects[slot]
-			) <= radius * radius:
+			) <= radius_sq:
 				result.append(_bvh_keys[slot])
 		return result
 	if active == STRATEGY_QUADTREE:
@@ -1173,10 +1174,15 @@ class _BatchNode:
 	## @api private
 	var _lower: Vector2
 
-	## 子树所有原矩形的最大端点。
+	## 子树内最大的 position.x + size.x，保留距离精查使用的标量精度。
 	## [br]
 	## @api private
-	var _upper: Vector2
+	var _upper_x: float
+
+	## 子树内最大的 position.y + size.y，保留距离精查使用的标量精度。
+	## [br]
+	## @api private
+	var _upper_y: float
 
 	## 仅叶子保存实体槽号。
 	## [br]
@@ -1211,13 +1217,21 @@ class _BatchNode:
 	) -> void:
 		var first: Rect2 = rects[slots[0]]
 		_lower = first.position
-		_upper = first.end
+		_upper_x = first.position.x + first.size.x
+		_upper_y = first.position.y + first.size.y
 		var low_center: Vector2 = first.get_center()
 		var high_center: Vector2 = low_center
 		for slot: int in slots:
 			var rect: Rect2 = rects[slot]
 			_lower = _lower.min(rect.position)
-			_upper = _upper.max(rect.end)
+			_upper_x = maxf(
+				_upper_x,
+				rect.position.x + rect.size.x
+			)
+			_upper_y = maxf(
+				_upper_y,
+				rect.position.y + rect.size.y
+			)
 			low_center = low_center.min(rect.get_center())
 			high_center = high_center.max(rect.get_center())
 		if (
@@ -1259,8 +1273,8 @@ class _BatchNode:
 		result: Array[int]
 	) -> void:
 		if (
-			low.x > _upper.x
-			or low.y > _upper.y
+			low.x > _upper_x
+			or low.y > _upper_y
 			or high.x < _lower.x
 			or high.y < _lower.y
 		):
@@ -1270,5 +1284,29 @@ class _BatchNode:
 			child._collect(
 				low,
 				high,
+				result
+			)
+
+
+	## 节点包含叶内所有原矩形。节点到圆心的距离平方是精查距离平方的下界。
+	## [br]
+	## @api private
+	func _collect_radius(
+		center: Vector2,
+		radius_sq: float,
+		result: Array[int]
+	) -> void:
+		if _SPATIAL_BOUNDS_MATH.distance_squared_to_extents_2d(
+			center,
+			_lower,
+			_upper_x,
+			_upper_y
+		) > radius_sq:
+			return
+		result.append_array(_slots)
+		for child: _BatchNode in _children:
+			child._collect_radius(
+				center,
+				radius_sq,
 				result
 			)
