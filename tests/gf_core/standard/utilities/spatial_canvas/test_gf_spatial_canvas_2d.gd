@@ -448,6 +448,45 @@ func test_item_queries_use_priority_stable_ids_and_exact_hit_hook() -> void:
 	)
 
 
+func test_pick_radius_keeps_decimal_edge_hit_when_a_distant_item_triggers_rebuild() -> void:
+	var canvas: GFSpatialCanvas2D = _make_canvas()
+	var target: Rect2 = Rect2(
+		Vector2(0.1, -0.1),
+		Vector2(0.2, 0.2)
+	)
+	var pointer: Vector2 = Vector2(5, 0)
+	assert_true(canvas.upsert_item(&"target", target))
+	for id: int in range(1, 63):
+		var far: Rect2 = Rect2(
+			Vector2(
+				-10 - id * 2,
+				-0.1
+			),
+			target.size
+		)
+		assert_true(
+			canvas.upsert_item(
+				StringName(str(id)),
+				far
+			)
+		)
+
+	var expected: PackedStringArray = PackedStringArray(["target"])
+	assert_eq(
+		canvas.query_items_at(pointer, 4.7),
+		expected
+	)
+	var last: Rect2 = Rect2(
+		Vector2(-200, -0.1),
+		target.size
+	)
+	assert_true(canvas.upsert_item(&"last", last))
+	assert_eq(
+		canvas.query_items_at(pointer, 4.7),
+		expected
+	)
+
+
 func test_pick_radius_filters_nearby_handles_at_the_original_world_point() -> void:
 	var canvas: GFSpatialCanvas2D = _make_canvas()
 	var pointer: Vector2 = Vector2(103.0, 100.0)
@@ -530,6 +569,21 @@ func test_pick_radius_applies_selectability_priority_and_budget_before_exact_hit
 		Vector2(4.0, -1.0),
 		Vector2(2.0, 2.0)
 	)
+	# 跨过自动索引阈值；远处叶子不能占用拾取预算。
+	for slot: int in 64:
+		var far_bounds: Rect2 = Rect2(
+			Vector2(
+				100.0 + slot * 10.0,
+				0.0
+			),
+			Vector2(4.0, 4.0)
+		)
+		assert_true(
+			canvas.upsert_item(
+				StringName(str(slot)),
+				far_bounds
+			)
+		)
 	var canvas_point: Vector2 = canvas.world_to_canvas(Vector2.ZERO)
 	var visible_items: Array[StringName] = []
 	assert_true(canvas.configure_budgets({ "max_query_candidates": 1 }))

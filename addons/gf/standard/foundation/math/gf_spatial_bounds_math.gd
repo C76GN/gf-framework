@@ -79,15 +79,44 @@ static func is_finite_rect2(rect: Rect2) -> bool:
 ## [br]
 ## @return 点位于矩形内部或边界时为零。
 static func distance_squared_to_rect2(point: Vector2, rect: Rect2) -> float:
+	return distance_squared_to_extents_2d(
+		point,
+		rect.position,
+		rect.position.x + rect.size.x,
+		rect.position.y + rect.size.y
+	)
+
+
+## 计算点到闭合区间的距离平方，供索引节点剪枝与原矩形精查共用。
+## [br]
+## @api framework_internal
+## [br]
+## @since unreleased
+## [br]
+## @param point: 有限查询点。
+## [br]
+## @param lower: 两轴下界。
+## [br]
+## @param upper_x: X 轴的标量上界。
+## [br]
+## @param upper_y: Y 轴的标量上界。
+## [br]
+## @return 点到区间最近点的距离平方。
+static func distance_squared_to_extents_2d(
+	point: Vector2,
+	lower: Vector2,
+	upper_x: float,
+	upper_y: float
+) -> float:
 	var dx: float = point.x - clampf(
 		point.x,
-		rect.position.x,
-		rect.position.x + rect.size.x
+		lower.x,
+		upper_x
 	)
 	var dy: float = point.y - clampf(
 		point.y,
-		rect.position.y,
-		rect.position.y + rect.size.y
+		lower.y,
+		upper_y
 	)
 	return dx * dx + dy * dy
 

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFSpatialQueryIndex2D" path="addons/gf/standard/utilities/spatial/gf_spatial_query_index_2d.gd" module="standard" extends="RefCounted" classDigest="4c5c7a644aee4d4fc914862e2364984020587a9b1a804dbe5a507a711be80743">
+<class name="GFSpatialQueryIndex2D" path="addons/gf/standard/utilities/spatial/gf_spatial_query_index_2d.gd" module="standard" extends="RefCounted" classDigest="16f8487ba73a5467e06959b9394a1d5196ebc2a811c31dff4fcb614766cca5b7">
 	<description>GFSpatialQueryIndex2D: 2D 空间查询策略 facade。
-在统一 API 后面封装线性扫描与四叉树索引，让项目可按数据规模切换策略。
+在统一 API 后面封装线性扫描、批量 BVH 与显式四叉树索引，让项目可按数据规模切换策略。
 它只维护调用方提供的 Rect2、metadata 和 GFSpatialQueryIdentity，不解释玩法过滤规则。</description>
 	<tags>
 		<tag name="api">public</tag>
@@ -35,6 +35,14 @@
 				<tag name="since">7.0.0</tag>
 			</tags>
 		</member>
+		<member kind="const" name="STRATEGY_BVH">
+			<signature>const STRATEGY_BVH: StringName = &amp;"bvh"</signature>
+			<description>使用按中心分布切分、每个实体只存入一个叶子的批量包围盒树。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
 	</constants>
 	<properties>
 		<member kind="property" name="strategy">
@@ -53,12 +61,12 @@
 				<tag name="since">7.0.0</tag>
 			</tags>
 		</member>
-		<member kind="property" name="auto_quadtree_threshold">
-			<signature>var auto_quadtree_threshold: int = 64:</signature>
-			<description>auto 策略切换到四叉树的实体数量阈值。</description>
+		<member kind="property" name="auto_index_threshold">
+			<signature>var auto_index_threshold: int = 64:</signature>
+			<description>auto 策略切换到批量 BVH的实体数量阈值。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="since">7.0.0</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="property" name="quadtree_max_depth">
@@ -86,9 +94,9 @@
 				<tag name="api">public</tag>
 				<tag name="param">world_bounds: 索引世界边界。</tag>
 				<tag name="param">p_strategy: 查询策略。</tag>
-				<tag name="param">options: 配置选项，支持 auto_quadtree_threshold、quadtree_max_depth 和 quadtree_max_entities。</tag>
+				<tag name="param">options: 配置选项，支持 auto_index_threshold、quadtree_max_depth 和 quadtree_max_entities。</tag>
 				<tag name="return">当前索引。</tag>
-				<tag name="schema">options: Dictionary，可包含 auto_quadtree_threshold、quadtree_max_depth 和 quadtree_max_entities。</tag>
+				<tag name="schema">options: Dictionary，可包含 auto_index_threshold、quadtree_max_depth 和 quadtree_max_entities。</tag>
 				<tag name="since">7.0.0</tag>
 			</tags>
 		</member>
@@ -315,7 +323,7 @@
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">调试快照。</tag>
-				<tag name="schema">return: Dictionary，包含 strategy、active_strategy、bounds、entity_count 和 index_dirty。</tag>
+				<tag name="schema">return: Dictionary，含 strategy、active_strategy、bounds、entity_count、index_dirty 和 backend_build_failed。bvh_node_count 和 bvh_stored_entries 分别为当前 BVH 节点数与叶内条目总数，其他策略为零。</tag>
 				<tag name="since">7.0.0</tag>
 			</tags>
 		</member>

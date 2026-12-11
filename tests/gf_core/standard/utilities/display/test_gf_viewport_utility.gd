@@ -391,69 +391,191 @@ func test_control_window_rect_rejects_non_finite_inputs_before_rounding() -> voi
 		)
 
 
-func test_calculate_safe_area_margins_converts_physical_pixels_to_viewport_units() -> void:
-	var report: Dictionary = _utility.calculate_safe_area_margins(
-		Rect2i(
-			Vector2i(10, 20),
-			Vector2i(980, 1880)
+func test_window_safe_areas_clip_before_mapping_and_keep_unknown_distinct() -> void:
+	var visible: Rect2i = Rect2i(
+		136,
+		0,
+		1464,
+		900
+	)
+	var sample: Dictionary = {
+		"surface": Rect2i(
+			0,
+			0,
+			1600,
+			900
 		),
-		Vector2i(1000, 2000),
-		Vector2(500.0, 1000.0),
-		{ "bottom": 12.0 }
+		"visible": visible,
+	}
+	var content: Rect2 = Rect2(
+		0,
+		0,
+		1600,
+		900
 	)
+	var logical: Rect2 = Rect2(
+		0,
+		0,
+		800,
+		450
+	)
+	var full: Dictionary = _utility.calculate_window_safe_areas(
+		sample,
+		content,
+		logical
+	)
+	var full_visible: Rect2 = full.visible
+	assert_eq(
+		full_visible,
+		Rect2(
+			68,
+			0,
+			732,
+			450
+		)
+	)
+	assert_false(
+		GFVariantData.get_option_bool(
+			full,
+			"gesture_known",
+			true
+		)
+	)
+	sample.surface = visible
+	sample.gesture = Rect2i(
+		0,
+		0,
+		1600,
+		820
+	)
+	content = Rect2(
+		0,
+		20,
+		1464,
+		860
+	)
+	logical = Rect2(
+		10,
+		10,
+		732,
+		430
+	)
+	var cropped: Dictionary = _utility.calculate_window_safe_areas(
+		sample,
+		content,
+		logical
+	)
+	var cropped_visible: Rect2 = cropped.visible
+	var cropped_gesture: Rect2 = cropped.gesture
+	assert_eq(cropped_visible, logical)
+	assert_true(GFVariantData.get_option_bool(cropped, "gesture_known"))
+	assert_eq(
+		cropped_gesture,
+		Rect2(
+			10,
+			10,
+			732,
+			400
+		)
+	)
+	sample.gesture = Rect2i()
+	var empty_gesture: Rect2 = _utility.calculate_window_safe_areas(
+		sample,
+		content,
+		logical
+	).gesture
+	assert_eq(
+		empty_gesture,
+		Rect2()
+	)
+	sample.visible = Rect2i(
+		-400,
+		0,
+		200,
+		200
+	)
+	var empty_visible: Rect2 = _utility.calculate_window_safe_areas(
+		sample,
+		content,
+		logical
+	).visible
+	assert_eq(
+		empty_visible,
+		Rect2()
+	)
+	sample.gesture = "invalid"
+	var accepted: bool = _utility.calculate_window_safe_areas(
+		sample,
+		content,
+		logical
+	).ok
+	assert_false(accepted)
 
-	assert_true(
-		GFVariantData.get_option_bool(report, "ok"),
-		"有效尺寸应返回安全区报告。"
-	)
-	assert_eq(
-		GFVariantData.get_option_float(report, "left"),
-		5.0,
-		"左边距应按 viewport 宽度比例换算。"
-	)
-	assert_eq(
-		GFVariantData.get_option_float(report, "top"),
-		10.0,
-		"顶部边距应按 viewport 高度比例换算。"
-	)
-	assert_eq(
-		GFVariantData.get_option_float(report, "right"),
-		5.0,
-		"右边距应按 viewport 宽度比例换算。"
-	)
-	assert_eq(
-		GFVariantData.get_option_float(report, "bottom"),
-		62.0,
-		"底部边距应包含额外逻辑遮挡。"
-	)
 
-
-func test_empty_safe_area_is_treated_as_full_window() -> void:
-	var report: Dictionary = _utility.calculate_safe_area_margins(
-		Rect2i(),
-		Vector2i(1000, 2000),
-		Vector2(500.0, 1000.0)
-	)
-
-	assert_true(
-		GFVariantData.get_option_bool(report, "ok"),
-		"空安全区应归一为完整窗口。"
-	)
+func test_window_sampler_receives_target_and_maps_its_surface() -> void:
+	var window: Window = get_tree().root
+	var observed: Array[Window] = []
+	var sampler: Callable = func(target: Window) -> Dictionary:
+		observed.append(target)
+		return {
+			"surface": Rect2i(
+				-900,
+				0,
+				900,
+				600
+			),
+			"visible": Rect2i(
+				-900,
+				0,
+				900,
+				600
+			),
+			"gesture": Rect2i(
+				-900,
+				0,
+				900,
+				540
+			),
+			"content": Rect2(
+				0,
+				0,
+				900,
+				600
+			),
+		}
+	var report: Dictionary = _utility.get_window_safe_areas(window, sampler)
 	assert_eq(
-		GFVariantData.get_option_float(report, "left"),
-		0.0
+		observed,
+		[window]
 	)
+	assert_true(GFVariantData.get_option_bool(report, "ok"))
 	assert_eq(
-		GFVariantData.get_option_float(report, "top"),
-		0.0
+		GFVariantData.get_option_int(report, "window_id"),
+		window.get_window_id()
 	)
+	var visible: Rect2 = report.visible
+	var gesture: Rect2 = report.gesture
 	assert_eq(
-		GFVariantData.get_option_float(report, "right"),
-		0.0
+		visible,
+		window.get_visible_rect()
 	)
+	assert_almost_eq(
+		gesture.size.y,
+		window.get_visible_rect().size.y * 0.9,
+		0.001
+	)
+	var detached: Window = Window.new()
+	assert_false(
+		GFVariantData.get_option_bool(
+			_utility.get_window_safe_areas(detached, sampler),
+			"ok",
+			true
+		)
+	)
+	detached.free()
 	assert_eq(
-		GFVariantData.get_option_float(report, "bottom"),
-		0.0
+		observed.size(),
+		1
 	)
 
 
@@ -490,19 +612,31 @@ func test_apply_safe_area_margins_updates_margin_container_theme_constants() -> 
 
 
 func test_safe_area_margins_reject_non_finite_values_without_partial_apply() -> void:
-	var report: Dictionary = _utility.calculate_safe_area_margins(
-		Rect2i(
-			Vector2i.ZERO,
-			Vector2i(1000, 2000)
+	var sample: Dictionary = {
+		"surface": Rect2i(
+			0,
+			0,
+			10,
+			10
 		),
-		Vector2i(1000, 2000),
-		Vector2(500.0, 1000.0),
-		{ "top": NAN }
-	)
-	assert_false(
-		GFVariantData.get_option_bool(report, "ok"),
-		"非有限额外边距必须使计算失败。"
-	)
+		"visible": Rect2i(),
+	}
+	var accepted: bool = _utility.calculate_window_safe_areas(
+		sample,
+		Rect2(
+			0,
+			0,
+			NAN,
+			10
+		),
+		Rect2(
+			0,
+			0,
+			10,
+			10
+		)
+	).ok
+	assert_false(accepted)
 
 	var container: MarginContainer = MarginContainer.new()
 	add_child_autofree(container)

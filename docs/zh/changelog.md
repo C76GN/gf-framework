@@ -6,6 +6,9 @@
 
 ### 🚀 新增特性 (Added)
 
+- 窗口安全区查询分别返回可见矩形和系统手势安全矩形，支持已裁切 Surface、黑边和项目平台采样器。[窗口安全区](standard/utilities/runtime/settings-ui-scene/ui-stack-routing/viewport-text-node-tools/viewport-coordinates.md)
+- Data Batch 指南新增派生列计算、脚本回退与整批发布的可运行对照示例。[派生列](extensions/data-batch/index.md)
+
 - 配置工作台的预览独立检查当前文件。预览后修改表格，下次导出会校验最新输入。后台导出保留各目标实际生效的预检模式。项目可声明匿名 GDScript 访问器。
 - 每次配置导出都先固定所选目标的字段、生成器、选项和输出路径，再重新读表、校验和生成。生成文件与旧文件字节完全相同时保留原文件。批量导出的目标诊断会标明所属目标，后续目标失败时仍可查看之前的警告。
 - 配置流水线的编译指纹现在记录实际注入的 XLSX 读取器。使用不同读取器时，即使导出的数据库完全相同也能区分构建来源。
@@ -55,6 +58,9 @@
 
 ### 🐛 Bug 修复 (Fixed)
 
+- 画布自动索引使用批量包围盒树，避免细长布局首次拾取时跨子树复制矩形。
+- 代码检查按条件分支判定标量格式化的物理行，保留对跨行格式化和多参数调用的独立诊断。
+
 - 发布检查能准确提示缺少 Asset Store 标签或 AI 使用披露原因的字段。
 - 单独重建 Asset Store 安装包时，读取、写入或校验失败会保留上一次成功生成的 ZIP。
 - 配置导出会在结束前复核本轮使用的生成模板与阶段依赖。生成期间修改模板会使本次目标回滚，下一次导出将使用更新后的模板。
@@ -91,7 +97,7 @@
 - 修复关闭 `auto_register_children` 时接收者重新入树后查询不到原场景子能力的问题。显式注销的能力仍会被按需查询跳过。
 - 音频 Bank 的替换、卸载和清空现在先更新容量与挂载记录，再释放旧资源。释放回调取得的挂载令牌可以正常卸载。[Bank 挂载](standard/utilities/runtime/audio/backend-events.md)
 - 投射物通过定义的 `bind_instance()` 校验后才能取得可发射的绑定，自定义定义的准入条件同样生效。2D 和 3D 发射器会在预留发射和扣费前核对绑定所属的定义与实例。[投射物绑定](extensions/combat/projectiles.md)
-- 二维空间索引和四叉树的圆形查询现在能命中恰好与圆周相切的矩形边和角。
+- 二维空间索引和四叉树的圆形查询包含与圆周相切的矩形边和角。画布在默认的 64 条记录阈值切换到 BVH 后，半径拾取仍保留相同的边界命中。
 - Data Batch 类参考补充了原生 gather 的主线程连接条件。各平台的安装包与 Godot 4.7.2 的 iOS 模拟器模板重建步骤见[安装与 AutoLoad](overview/quickstart/install-autoload.md)。
 - 修复关闭编辑器时插件误删 `Gf` AutoLoad、导致下次直接启动游戏缺少单例的问题。显式禁用插件时才清理插件拥有的登记。
 - 修复启动取消或失败后，同一架构在旧异步模块仍挂起时报告重试成功的问题。旧步骤返回后即可重试并正常登记新模块。
@@ -129,6 +135,9 @@
 - `GFSpatialCanvas2D` 新增 `resolve_wheel_zoom_target()`，返回输入路由结果和受画布约束的缩放目标。
 
 ### 📘 升级指南 (Migration Guide)
+
+- 将二维索引的 `auto_quadtree_threshold` 改为 `auto_index_threshold`。需要固定四叉树时显式选择 `quadtree`。
+- 将显示安全边距查询迁移到 `get_window_safe_areas(window)`，自定义采样使用 `calculate_window_safe_areas()`。应用边距的第二个参数改为项目留白。
 
 - 配置导表脚本请移除 `changed_only` 选项和 CLI 的 `--changed-only`，直接执行导出。工作台的预览仍是独立检查。若需要记录输入与产物摘要，可以在 CLI 指定 `--write-manifest`。详见[多目标导出](editor/tools/config-pipeline-targets.md)。
 

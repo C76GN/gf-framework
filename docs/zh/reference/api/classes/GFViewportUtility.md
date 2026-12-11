@@ -36,10 +36,10 @@
 | 方法 | [`screen_to_world_2d`](#member-gfviewportutility-methods-screen_to_world_2d) | `func screen_to_world_2d(canvas_item: CanvasItem, screen_position: Vector2) -> Vector2:` |
 | 方法 | [`calculate_control_window_rect`](#member-gfviewportutility-methods-calculate_control_window_rect) | `func calculate_control_window_rect( control_rect: Rect2, viewport_size: Vector2, window_size: Vector2i, options: Dictionary = {} ) -> Dictionary:` |
 | 方法 | [`get_control_window_rect`](#member-gfviewportutility-methods-get_control_window_rect) | `func get_control_window_rect(control: Control, viewport: Viewport = null) -> Dictionary:` |
-| 方法 | [`calculate_safe_area_margins`](#member-gfviewportutility-methods-calculate_safe_area_margins) | `func calculate_safe_area_margins( safe_area: Rect2i, window_size: Vector2i, viewport_size: Vector2, extra_margins: Dictionary = {} ) -> Dictionary:` |
-| 方法 | [`get_display_safe_area_margins`](#member-gfviewportutility-methods-get_display_safe_area_margins) | `func get_display_safe_area_margins(viewport: Viewport = null, extra_margins: Dictionary = {}) -> Dictionary:` |
+| 方法 | [`calculate_window_safe_areas`](#member-gfviewportutility-methods-calculate_window_safe_areas) | `func calculate_window_safe_areas( sample: Dictionary, content: Rect2, logical: Rect2 ) -> Dictionary:` |
+| 方法 | [`get_window_safe_areas`](#member-gfviewportutility-methods-get_window_safe_areas) | `func get_window_safe_areas(window: Window, sampler: Callable = Callable()) -> Dictionary:` |
 | 方法 | [`apply_safe_area_margins`](#member-gfviewportutility-methods-apply_safe_area_margins) | `func apply_safe_area_margins(container: MarginContainer, margins: Dictionary) -> bool:` |
-| 方法 | [`apply_display_safe_area_margins`](#member-gfviewportutility-methods-apply_display_safe_area_margins) | `func apply_display_safe_area_margins( container: MarginContainer, viewport: Viewport = null, extra_margins: Dictionary = {} ) -> Dictionary:` |
+| 方法 | [`apply_display_safe_area_margins`](#member-gfviewportutility-methods-apply_display_safe_area_margins) | `func apply_display_safe_area_margins( container: MarginContainer, extra_margins: Dictionary = {}, sampler: Callable = Callable() ) -> Dictionary:` |
 | 方法 | [`get_debug_snapshot`](#member-gfviewportutility-methods-get_debug_snapshot) | `func get_debug_snapshot() -> Dictionary:` |
 | 方法 | [`tick`](#member-gfviewportutility-methods-tick) | `func tick(_delta: float) -> void:` |
 
@@ -473,61 +473,59 @@ func get_control_window_rect(control: Control, viewport: Viewport = null) -> Dic
 
 - `return`: Dictionary，包含 ok、rect、position、size、scale_x、scale_y、mapping_mode、content_rect、viewport_offset、control_rect、viewport_size 和 window_size。
 
-<a id="member-gfviewportutility-methods-calculate_safe_area_margins"></a>
+<a id="member-gfviewportutility-methods-calculate_window_safe_areas"></a>
 
-### `calculate_safe_area_margins`
+### `calculate_window_safe_areas`
 
 - API：`public`
-- 首次版本：`5.2.0`
+- 首次版本：`unreleased`
 
 ```gdscript
-func calculate_safe_area_margins( safe_area: Rect2i, window_size: Vector2i, viewport_size: Vector2, extra_margins: Dictionary = {} ) -> Dictionary:
+func calculate_window_safe_areas( sample: Dictionary, content: Rect2, logical: Rect2 ) -> Dictionary:
 ```
 
-根据物理屏幕安全区计算 Viewport 逻辑坐标中的边距。 extra_margins 使用已经转换到 Viewport 逻辑坐标的 top、left、bottom、right， 可用于叠加项目自己的遮挡区域。
+将同一显示坐标系的物理像素样本映射到窗口的逻辑坐标。有效空交集保留为空矩形。
 
 参数：
 
 | 名称 | 说明 |
 |---|---|
-| `safe_area` | DisplayServer 返回的物理像素安全区。 |
-| `window_size` | DisplayServer 返回的物理窗口尺寸。 |
-| `viewport_size` | 当前 Viewport 可见尺寸。 |
-| `extra_margins` | 额外逻辑边距。 |
+| `sample` | 目标窗口本次布局的物理像素样本。 |
+| `content` | Viewport 内容在 Surface 局部像素坐标中的矩形，可含黑边偏移。 |
+| `logical` | 与 content 对应的 Viewport 逻辑矩形。 |
 
-返回：安全区边距报告。
+返回：有效样本的逻辑安全区；输入无效时 ok 为 false。
 
 结构：
 
-- `extra_margins`: Dictionary，可选 top、left、bottom、right，单位为 Viewport 逻辑坐标。
-- `return`: Dictionary，包含 ok、top、left、bottom、right、scale_x、scale_y、safe_area、window_size 和 viewport_size。
+- `sample`: surface 和 visible 是显示坐标的 Rect2i；可选 gesture 是同坐标系内避开系统手势的 Rect2i，缺省表示未知。
+- `return`: ok 为 bool。成功时 visible、gesture、viewport 为 Rect2，gesture_known 为 bool。未知手势样本的 gesture 为空矩形。
 
-<a id="member-gfviewportutility-methods-get_display_safe_area_margins"></a>
+<a id="member-gfviewportutility-methods-get_window_safe_areas"></a>
 
-### `get_display_safe_area_margins`
+### `get_window_safe_areas`
 
 - API：`public`
-- 首次版本：`5.2.0`
+- 首次版本：`unreleased`
 
 ```gdscript
-func get_display_safe_area_margins(viewport: Viewport = null, extra_margins: Dictionary = {}) -> Dictionary:
+func get_window_safe_areas(window: Window, sampler: Callable = Callable()) -> Dictionary:
 ```
 
-读取当前 DisplayServer 安全区并转换为 Viewport 逻辑边距。
+读取一个原生窗口的逻辑安全区。项目采样器可按窗口替换平台数据来源。
 
 参数：
 
 | 名称 | 说明 |
 |---|---|
-| `viewport` | 可选 Viewport；为空时使用物理窗口尺寸作为逻辑尺寸。 |
-| `extra_margins` | 额外逻辑边距。 |
+| `window` | 已入树的目标原生 Window。 |
+| `sampler` | 可选同步回调，接收 Window，返回物理像素样本。可附加 content（Rect2）指定实际 Surface 局部内容映射。 |
 
-返回：安全区边距报告。
+返回：换算报告；窗口不可用、采样失败或布局不可映射时 ok 为 false。
 
 结构：
 
-- `extra_margins`: Dictionary，可选 top、left、bottom、right，单位为 Viewport 逻辑坐标。
-- `return`: Dictionary，包含 ok、top、left、bottom、right、scale_x、scale_y、safe_area、window_size 和 viewport_size。
+- `return`: 与 calculate_window_safe_areas 相同，成功时另含整型 window_id。
 
 <a id="member-gfviewportutility-methods-apply_safe_area_margins"></a>
 
@@ -563,25 +561,25 @@ func apply_safe_area_margins(container: MarginContainer, margins: Dictionary) ->
 - 首次版本：`5.2.0`
 
 ```gdscript
-func apply_display_safe_area_margins( container: MarginContainer, viewport: Viewport = null, extra_margins: Dictionary = {} ) -> Dictionary:
+func apply_display_safe_area_margins( container: MarginContainer, extra_margins: Dictionary = {}, sampler: Callable = Callable() ) -> Dictionary:
 ```
 
-读取当前 DisplayServer 安全区并应用到 MarginContainer。
+将容器所在窗口的可见安全区换算成逻辑边距，用于铺满窗口的容器。
 
 参数：
 
 | 名称 | 说明 |
 |---|---|
-| `container` | 目标 MarginContainer。 |
-| `viewport` | 可选 Viewport；为空时优先使用 container 所在 Viewport。 |
-| `extra_margins` | 额外逻辑边距。 |
+| `container` | 与窗口逻辑矩形对齐的 MarginContainer。 |
+| `extra_margins` | 项目追加的逻辑边距。 |
+| `sampler` | 可选项目采样器，契约见 get_window_safe_areas。 |
 
-返回：安全区边距报告，applied 表示是否成功写入 container。
+返回：安全区报告与应用结果；空可见区不写入容器。
 
 结构：
 
-- `extra_margins`: Dictionary，可选 top、left、bottom、right，单位为 Viewport 逻辑坐标。
-- `return`: Dictionary，包含 ok、applied、top、left、bottom、right、scale_x、scale_y、safe_area、window_size 和 viewport_size。
+- `extra_margins`: 可选非负 top、left、bottom、right。
+- `return`: get_window_safe_areas 的报告及 bool 字段 applied。
 
 <a id="member-gfviewportutility-methods-get_debug_snapshot"></a>
 
