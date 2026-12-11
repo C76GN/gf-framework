@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFJsonDocumentReader" path="addons/gf/kernel/core/gf_json_document_reader.gd" module="kernel" extends="RefCounted" classDigest="43062d9c7cd7166b788c372cfa0318f54a61d06f27756d4181145b13f29c4d4b">
+<class name="GFJsonDocumentReader" path="addons/gf/kernel/core/gf_json_document_reader.gd" module="kernel" extends="RefCounted" classDigest="2837ba3715e73b1138778eb4c967ea511c3be8c94ff54579cb586c0080118a77">
 	<description>GFJsonDocumentReader: 按调用方声明的根类型与工作预算读取普通 JSON 文档。
 文件在分配读取缓冲前检查字节数。词法扫描在 Godot 创建对象树前限制容器深度、
 节点数和单字符串长度。每次调用拥有独立状态，可在后台线程同步使用。</description>
@@ -38,8 +38,8 @@
 				<tag name="param">roots: 此文档允许的根容器。</tag>
 				<tag name="param">options: 本次读取的预算与成员名策略。</tag>
 				<tag name="return">读取结果和实际采用的预算，失败时可检查 error_kind 和 error。</tag>
-				<tag name="schema">options: Dictionary。四项预算均可单独设为正整数。max_bytes 默认 1048576 个 UTF-8 字节。max_depth 默认 64 层，根容器为第 1 层。max_nodes 默认 131072，每个容器、标量值和对象成员名各计一个节点。max_string_chars 默认 1048576，按每个键或字符串解码后的 Unicode 码点数计量。reject_duplicate_members 与 include_content_sha256 均为可选 bool，默认 false。</tag>
-				<tag name="schema">return: Dictionary 包含 ok、data、source_path、size_bytes、error_kind、error 及四项 max_* 预算。data 成功为 Dictionary 或 Array，失败为 null。请求 include_content_sha256 时另含同一份完整原文的 content_sha256。预算无效返回 invalid_options，超过上限分别返回 payload_too_large、nesting_too_deep、too_many_nodes 或 string_too_long。</tag>
+				<tag name="schema">options: Dictionary。四项预算均可单独设为正整数。max_bytes 默认 1048576 个 UTF-8 字节。max_depth 默认 64 层，根容器为第 1 层。max_nodes 默认 131072，每个容器、标量值和对象成员名各计一个节点。max_string_chars 默认 1048576，按每个键或字符串解码后的 Unicode 码点数计量。exact_integers、reject_duplicate_members 与 include_content_sha256 均为可选 bool，默认 false。</tag>
+				<tag name="schema">return: Dictionary 包含 ok、data、source_path、size_bytes、error_kind、error 及四项 max_* 预算。data 成功为 Dictionary 或 Array，失败为 null。请求 include_content_sha256 时另含同一份完整原文的 content_sha256。预算无效返回 invalid_options，超过上限分别返回 payload_too_large、nesting_too_deep、too_many_nodes 或 string_too_long。语法或非有限数值为 parse_failed；exact_integers 下超出 int64 的整数为 number_out_of_range。</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
@@ -53,7 +53,7 @@
 				<tag name="param">options: 本次读取的预算、重复成员名与原文摘要策略。</tag>
 				<tag name="return">带规范化来源路径、实际字节数和错误分类的读取结果。</tag>
 				<tag name="schema">options: Dictionary，与 parse_text 使用相同的 max_bytes、max_depth、max_nodes、max_string_chars、reject_duplicate_members、exact_integers 和 include_content_sha256，默认预算相同。</tag>
-				<tag name="schema">return: Dictionary，与 parse_text 相同。未取得完整原文时请求的 content_sha256 为空。打开失败为 open_failed，无效 UTF-8 或短读为 read_failed。语法或非有限数值为 parse_failed，根类型不符为 invalid_root_type，严格模式重复键为 duplicate_member。</tag>
+				<tag name="schema">return: Dictionary，与 parse_text 相同。未取得完整原文时请求的 content_sha256 为空。打开失败为 open_failed，无效 UTF-8 或短读为 read_failed。语法或非有限数值为 parse_failed，根类型不符为 invalid_root_type，严格模式重复键为 duplicate_member，exact_integers 下超出 int64 的整数为 number_out_of_range。</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
