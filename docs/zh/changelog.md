@@ -6,6 +6,9 @@
 
 ### 🚀 新增特性 (Added)
 
+- 窗口安全区查询分别返回可见矩形和系统手势安全矩形，支持已裁切 Surface、黑边和项目平台采样器。[窗口安全区](standard/utilities/runtime/settings-ui-scene/ui-stack-routing/viewport-text-node-tools/viewport-coordinates.md)
+- Data Batch 指南新增派生列计算、脚本回退与整批发布的可运行对照示例。[派生列](extensions/data-batch/index.md)
+
 - 配置工作台的预览独立检查当前文件。预览后修改表格，下次导出会校验最新输入。后台导出保留各目标实际生效的预检模式。项目可声明匿名 GDScript 访问器。
 - 每次配置导出都先固定所选目标的字段、生成器、选项和输出路径，再重新读表、校验和生成。生成文件与旧文件字节完全相同时保留原文件。批量导出的目标诊断会标明所属目标，后续目标失败时仍可查看之前的警告。
 - 配置流水线的编译指纹现在记录实际注入的 XLSX 读取器。使用不同读取器时，即使导出的数据库完全相同也能区分构建来源。
@@ -54,6 +57,9 @@
 - 2D 空间画布可从指定视图计算滚轮缩放目标，供项目累积滚轮输入并驱动缩放动画。
 
 ### 🐛 Bug 修复 (Fixed)
+
+- 画布自动索引使用批量包围盒树，避免细长布局首次拾取时跨子树复制矩形。
+- 代码检查按条件分支判定标量格式化的物理行，保留对跨行格式化和多参数调用的独立诊断。
 
 - 发布检查能准确提示缺少 Asset Store 标签或 AI 使用披露原因的字段。
 - 单独重建 Asset Store 安装包时，读取、写入或校验失败会保留上一次成功生成的 ZIP。
@@ -129,6 +135,9 @@
 - `GFSpatialCanvas2D` 新增 `resolve_wheel_zoom_target()`，返回输入路由结果和受画布约束的缩放目标。
 
 ### 📘 升级指南 (Migration Guide)
+
+- 将二维索引的 `auto_quadtree_threshold` 改为 `auto_index_threshold`。需要固定四叉树时显式选择 `quadtree`。
+- 将显示安全边距查询迁移到 `get_window_safe_areas(window)`，自定义采样使用 `calculate_window_safe_areas()`。应用边距的第二个参数改为项目留白。
 
 - 配置导表脚本请移除 `changed_only` 选项和 CLI 的 `--changed-only`，直接执行导出。工作台的预览仍是独立检查。若需要记录输入与产物摘要，可以在 CLI 指定 `--write-manifest`。详见[多目标导出](editor/tools/config-pipeline-targets.md)。
 

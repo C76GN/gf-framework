@@ -530,6 +530,21 @@ func test_pick_radius_applies_selectability_priority_and_budget_before_exact_hit
 		Vector2(4.0, -1.0),
 		Vector2(2.0, 2.0)
 	)
+	# 跨过自动索引阈值；远处叶子不能占用拾取预算。
+	for slot: int in 64:
+		var far_bounds: Rect2 = Rect2(
+			Vector2(
+				100.0 + slot * 10.0,
+				0.0
+			),
+			Vector2(4.0, 4.0)
+		)
+		assert_true(
+			canvas.upsert_item(
+				StringName(str(slot)),
+				far_bounds
+			)
+		)
 	var canvas_point: Vector2 = canvas.world_to_canvas(Vector2.ZERO)
 	var visible_items: Array[StringName] = []
 	assert_true(canvas.configure_budgets({ "max_query_candidates": 1 }))

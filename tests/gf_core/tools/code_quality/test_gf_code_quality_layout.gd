@@ -16,6 +16,16 @@ const _LAYOUT_SCRIPT = preload("res://addons/gf/tools/code_quality/internal/gf_c
 
 # --- 公共方法 ---
 
+func test_scalar_format_uses_only_its_conditional_branch() -> void:
+	var expanded: String = "str(\n\tfirst,\n\tsecond\n)"
+	var formatted: String = 'tr("count %d") % count'
+	for expression: String in [expanded + " if flag else " + formatted, formatted + " if flag else " + expanded]:
+		assert_false(_rules("return " + expression + "\n").has("simple_format_layout"))
+	var split: String = '(tr("count %d")\n\t% count)'
+	assert_true(_rules("return " + expanded + " if flag else " + split + "\n").has("simple_format_layout"))
+	assert_false(_rules("return n % count if flag else " + expanded + "\n").has("simple_format_layout"))
+
+
 func test_member_spacing_follows_previous_documentation_and_owner() -> void:
 	assert_false(_rules("## First.\nvar one: int = 1\n\nvar two: int = 2\n").has("member_block_spacing"))
 	assert_true(_rules("## First.\nvar one: int = 1\nvar two: int = 2\n").has("member_block_spacing"))

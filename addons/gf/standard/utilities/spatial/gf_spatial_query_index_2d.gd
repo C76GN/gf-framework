@@ -1,6 +1,6 @@
 ## GFSpatialQueryIndex2D: 2D 空间查询策略 facade。
 ##
-## 在统一 API 后面封装线性扫描与四叉树索引，让项目可按数据规模切换策略。
+## 在统一 API 后面封装线性扫描、批量 BVH 与显式四叉树索引，让项目可按数据规模切换策略。
 ## 它只维护调用方提供的 Rect2、metadata 和 GFSpatialQueryIdentity，不解释玩法过滤规则。
 ## [br]
 ## @api public
@@ -49,6 +49,13 @@ const STRATEGY_LINEAR: StringName = &"linear"
 ## @since 7.0.0
 const STRATEGY_QUADTREE: StringName = &"quadtree"
 
+## 使用按中心分布切分、每个实体只存入一个叶子的批量包围盒树。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+const STRATEGY_BVH: StringName = &"bvh"
+
 ## 为调试快照提供 JSON 兼容值转换的内部编解码器。
 ## [br]
 ## @api private
@@ -87,14 +94,14 @@ var bounds: Rect2 = Rect2():
 		bounds = _normalize_rect(value)
 		_mark_index_dirty()
 
-## auto 策略切换到四叉树的实体数量阈值。
+## auto 策略切换到批量 BVH的实体数量阈值。
 ## [br]
 ## @api public
 ## [br]
-## @since 7.0.0
-var auto_quadtree_threshold: int = 64:
+## @since unreleased
+var auto_index_threshold: int = 64:
 	set(value):
-		auto_quadtree_threshold = maxi(value, 1)
+		auto_index_threshold = maxi(value, 1)
 		_mark_index_dirty()
 
 ## 四叉树最大深度。
@@ -138,6 +145,21 @@ var _weak_entity_keys: Dictionary[String, bool] = {}
 ## [br]
 var _quad_tree: GFQuadTreeUtility
 
+## 当前记录代次的批量树；记录或策略变更后清空。
+## [br]
+## @api private
+var _bvh: _BatchNode
+
+## 叶内下标对应的原始矩形，供候选精查使用。
+## [br]
+## @api private
+var _bvh_rects: Array[Rect2] = []
+
+## 与矩形共用下标的身份键，便于直接返回结果。
+## [br]
+## @api private
+var _bvh_keys: Array[String] = []
+
 ## 将四叉树整数代理 ID 映射回实体身份键。
 ## [br]
 ## @api private
@@ -163,9 +185,9 @@ var _quad_tree_state: _QuadTreeState = _QuadTreeState.DIRTY
 ## [br]
 ## @param p_strategy: 查询策略。
 ## [br]
-## @param options: 配置选项，支持 auto_quadtree_threshold、quadtree_max_depth 和 quadtree_max_entities。
+## @param options: 配置选项，支持 auto_index_threshold、quadtree_max_depth 和 quadtree_max_entities。
 ## [br]
-## @schema options: Dictionary，可包含 auto_quadtree_threshold、quadtree_max_depth 和 quadtree_max_entities。
+## @schema options: Dictionary，可包含 auto_index_threshold、quadtree_max_depth 和 quadtree_max_entities。
 ## [br]
 ## @return 当前索引。
 func configure(
@@ -175,10 +197,10 @@ func configure(
 ) -> GFSpatialQueryIndex2D:
 	bounds = world_bounds
 	strategy = p_strategy
-	auto_quadtree_threshold = GFVariantData.get_option_int(
+	auto_index_threshold = GFVariantData.get_option_int(
 		options,
-		"auto_quadtree_threshold",
-		auto_quadtree_threshold
+		"auto_index_threshold",
+		auto_index_threshold
 	)
 	quadtree_max_depth = GFVariantData.get_option_int(
 		options,
@@ -663,12 +685,12 @@ func query_records_radius_into(
 ## [br]
 ## @return 调试快照。
 ## [br]
-## @schema return: Dictionary，包含 strategy、active_strategy、bounds、entity_count 和 index_dirty。
+## @schema return: Dictionary，含 strategy、active_strategy、bounds、entity_count、index_dirty 和 backend_build_failed。bvh_node_count 和 bvh_stored_entries 分别为当前 BVH 节点数与叶内条目总数，其他策略为零。
 func get_debug_snapshot() -> Dictionary:
 	prune_invalid_entities()
 	var active_strategy: StringName = _get_active_strategy()
 	# 边界不可用时，调试状态仍显示索引尚未尝试构建。
-	var needs_build: bool = _quad_tree_state == _QuadTreeState.DIRTY
+	var needs_build: bool = _bvh == null and _quad_tree_state == _QuadTreeState.DIRTY
 	var invalid_bounds: bool = _quad_tree_state == _QuadTreeState.BOUNDS_UNAVAILABLE
 	return {
 		"strategy": strategy,
@@ -676,8 +698,10 @@ func get_debug_snapshot() -> Dictionary:
 		"bounds": bounds,
 		"entity_count": _records.size(),
 		"index_dirty": needs_build or invalid_bounds,
+		"bvh_node_count": _bvh._node_count if _bvh != null else 0,
+		"bvh_stored_entries": _bvh._entry_count if _bvh != null else 0,
 		"backend_build_failed": _quad_tree_state == _QuadTreeState.BUILD_FAILED,
-		"auto_quadtree_threshold": auto_quadtree_threshold,
+		"auto_index_threshold": auto_index_threshold,
 		"quadtree_max_depth": quadtree_max_depth,
 		"quadtree_max_entities": quadtree_max_entities,
 	}
@@ -707,13 +731,26 @@ func get_json_compatible_debug_snapshot(options: Dictionary = {}) -> Dictionary:
 
 # --- 私有/辅助方法 ---
 
-## 清理失效实体后，按活动策略查询矩形候选身份键。
+## 清理失效实体，使用树剪枝后按原矩形检查严格相交。
 ## [br]
 ## @api private
 ## [br]
 func _query_rect_candidate_keys(area: Rect2) -> Array[String]:
 	prune_invalid_entities()
-	if _get_active_strategy() == STRATEGY_QUADTREE:
+	var active: StringName = _get_active_strategy()
+	if active == STRATEGY_BVH:
+		var slots: Array[int] = []
+		_bvh._collect(
+			area.position,
+			area.end,
+			slots
+		)
+		var result: Array[String] = []
+		for slot: int in slots:
+			if _bvh_rects[slot].intersects(area):
+				result.append(_bvh_keys[slot])
+		return result
+	if active == STRATEGY_QUADTREE:
 		return _surrogate_ids_to_entity_keys(_quad_tree.query_rect(area))
 	return _query_rect_linear_keys(area)
 
@@ -724,7 +761,23 @@ func _query_rect_candidate_keys(area: Rect2) -> Array[String]:
 ## [br]
 func _query_radius_candidate_keys(center: Vector2, radius: float) -> Array[String]:
 	prune_invalid_entities()
-	if _get_active_strategy() == STRATEGY_QUADTREE:
+	var active: StringName = _get_active_strategy()
+	if active == STRATEGY_BVH:
+		var slots: Array[int] = []
+		_bvh._collect(
+			center - Vector2.ONE * radius,
+			center + Vector2.ONE * radius,
+			slots
+		)
+		var result: Array[String] = []
+		for slot: int in slots:
+			if _SPATIAL_BOUNDS_MATH.distance_squared_to_rect2(
+				center,
+				_bvh_rects[slot]
+			) <= radius * radius:
+				result.append(_bvh_keys[slot])
+		return result
+	if active == STRATEGY_QUADTREE:
 		return _surrogate_ids_to_entity_keys(_quad_tree.query_radius(center, radius))
 	return _query_radius_linear_keys(center, radius)
 
@@ -737,7 +790,23 @@ func _query_point_candidate_keys(point: Vector2) -> Array[String]:
 	prune_invalid_entities()
 	if not _SPATIAL_BOUNDS_MATH.is_finite_vector2(point):
 		return []
-	if _get_active_strategy() == STRATEGY_QUADTREE:
+	var active: StringName = _get_active_strategy()
+	if active == STRATEGY_BVH:
+		var slots: Array[int] = []
+		_bvh._collect(
+			point,
+			point,
+			slots
+		)
+		var result: Array[String] = []
+		for slot: int in slots:
+			if _rect_contains_point(
+				_bvh_rects[slot],
+				point
+			):
+				result.append(_bvh_keys[slot])
+		return result
+	if active == STRATEGY_QUADTREE:
 		return _surrogate_ids_to_entity_keys(_quad_tree.query_point(point, false))
 	return _query_point_linear_keys(point)
 
@@ -893,8 +962,25 @@ func _get_effective_bounds() -> Rect2:
 func _get_active_strategy() -> StringName:
 	if strategy == STRATEGY_LINEAR:
 		return STRATEGY_LINEAR
-	if strategy == STRATEGY_AUTO and _records.size() < auto_quadtree_threshold:
+	if strategy == STRATEGY_AUTO and _records.size() < auto_index_threshold:
 		return STRATEGY_LINEAR
+	if strategy != STRATEGY_QUADTREE:
+		if _records.is_empty():
+			return STRATEGY_LINEAR
+		if _bvh == null:
+			var slots: Array[int] = []
+			for key: String in _records:
+				slots.append(slots.size())
+				_bvh_keys.append(key)
+				var record: Dictionary = _records[key]
+				_bvh_rects.append(_get_record_bounds(record))
+			_bvh = _BatchNode.new()
+			_bvh._build(
+				slots,
+				_bvh_rects,
+				0
+			)
+		return STRATEGY_BVH
 	if _ensure_quad_tree():
 		return STRATEGY_QUADTREE
 	return STRATEGY_LINEAR
@@ -1013,16 +1099,20 @@ func _erase_record(entity_key: String) -> void:
 ## @api private
 ## [br]
 func _mark_index_dirty() -> void:
+	if _bvh != null:
+		_bvh = null
+		_bvh_rects.clear()
+		_bvh_keys.clear()
 	_quad_tree_state = _QuadTreeState.DIRTY
 
 
-## 仅接受 linear 和 quadtree；其他值规范化为 auto。
+## 接受显式索引策略；其他值规范化为 auto。
 ## [br]
 ## @api private
 ## [br]
 func _normalize_strategy(value: StringName) -> StringName:
 	match value:
-		STRATEGY_LINEAR, STRATEGY_QUADTREE:
+		STRATEGY_LINEAR, STRATEGY_QUADTREE, STRATEGY_BVH:
 			return value
 		_:
 			return STRATEGY_AUTO
@@ -1066,3 +1156,119 @@ func _variant_to_weak_ref(value: Variant) -> WeakRef:
 		var entity_ref: WeakRef = value
 		return entity_ref
 	return null
+
+
+# --- 内部类 ---
+
+## 用闭合端点剪枝，保持点和相切圆的边界命中。每个下标只属于一个叶子。
+## [br]
+## @api private
+class _BatchNode:
+
+
+	# --- 私有变量 ---
+
+	## 子树所有原矩形的最小端点。
+	## [br]
+	## @api private
+	var _lower: Vector2
+
+	## 子树所有原矩形的最大端点。
+	## [br]
+	## @api private
+	var _upper: Vector2
+
+	## 仅叶子保存实体槽号。
+	## [br]
+	## @api private
+	var _slots: Array[int] = []
+
+	## 成对生成的左右子树。
+	## [br]
+	## @api private
+	var _children: Array[_BatchNode] = []
+
+	## 包含本节点在内的子树节点数。
+	## [br]
+	## @api private
+	var _node_count: int = 1
+
+	## 子树中实际写入叶子的槽号总数。
+	## [br]
+	## @api private
+	var _entry_count: int = 0
+
+
+	# --- 私有/辅助方法 ---
+
+	## 对非空槽号区间沿中心跨度最大的轴分组，中心重合或达到深度界限时停止。
+	## [br]
+	## @api private
+	func _build(
+		slots: Array[int],
+		rects: Array[Rect2],
+		depth: int
+	) -> void:
+		var first: Rect2 = rects[slots[0]]
+		_lower = first.position
+		_upper = first.end
+		var low_center: Vector2 = first.get_center()
+		var high_center: Vector2 = low_center
+		for slot: int in slots:
+			var rect: Rect2 = rects[slot]
+			_lower = _lower.min(rect.position)
+			_upper = _upper.max(rect.end)
+			low_center = low_center.min(rect.get_center())
+			high_center = high_center.max(rect.get_center())
+		if (
+			slots.size() > 8
+			and depth < 32
+			and low_center != high_center
+		):
+			var axis: int = (high_center - low_center).max_axis_index()
+			var split: float = (float(low_center[axis]) + float(high_center[axis])) * 0.5
+			var left: Array[int] = []
+			var right: Array[int] = []
+			for slot: int in slots:
+				if rects[slot].get_center()[axis] < split:
+					left.append(slot)
+				else:
+					right.append(slot)
+			if not left.is_empty() and not right.is_empty():
+				for part: Array[int] in [left, right]:
+					var child: _BatchNode = _BatchNode.new()
+					child._build(
+						part,
+						rects,
+						depth + 1
+					)
+					_children.append(child)
+					_node_count += child._node_count
+					_entry_count += child._entry_count
+				return
+		_slots = slots
+		_entry_count = _slots.size()
+
+
+	## 收集与闭合查询范围重叠的叶子槽号，由调用者执行原形状精查。
+	## [br]
+	## @api private
+	func _collect(
+		low: Vector2,
+		high: Vector2,
+		result: Array[int]
+	) -> void:
+		if (
+			low.x > _upper.x
+			or low.y > _upper.y
+			or high.x < _lower.x
+			or high.y < _lower.y
+		):
+			return
+		result.append_array(_slots)
+		for child: _BatchNode in _children:
+			child._collect(
+				low,
+				high,
+				result
+			)

@@ -1223,70 +1223,15 @@ static func _check_domain(
 			tokens[start],
 			"Keep a complete flat string addition chain on one line."
 		)
-	var percent: int = _separator(
-		context,
-		start,
-		ending,
-		["%"]
-	)
-	if percent >= 0 and _format_template(
-		context,
-		start,
-		percent
-	):
-		var right: Vector2i = _ungroup(
+	# 条件的三个子域已分别检查，父域保留自己的布局检查。
+	if ternaries == 0:
+		_check_format_domain(
 			context,
-			percent + 1,
-			ending
+			domain,
+			multiline,
+			physical_barrier,
+			diagnostics
 		)
-		var array_number: int = _dictionary(context["openings"]).get(right.x, -1)
-		if (
-			array_number >= 0
-			and context["groups"][array_number]["kind"] == "array"
-			and _integer(context["groups"][array_number]["close_index"]) == right.y - 1
-		):
-			if tokens[percent - 1]["end_line"] == tokens[percent]["line"]:
-				_at(
-					context,
-					diagnostics,
-					"format_layout",
-					tokens[percent],
-					"Put array-based string formatting below its template."
-				)
-			else:
-				var lines: PackedStringArray = context["view"]["lines"]
-				if _indent(lines[_integer(tokens[start]["line"]) - 1]) != _indent(lines[_integer(tokens[percent]["line"]) - 1]):
-					_at(
-						context,
-						diagnostics,
-						"format_layout",
-						tokens[percent],
-						"Align the formatting operator with its template's structural line."
-					)
-			if _integer(tokens[start]["parent_index"]) < 0:
-				_at(
-					context,
-					diagnostics,
-					"format_layout",
-					tokens[start],
-					"Use a necessary continuation carrier around this array-based format value."
-				)
-		elif (
-			_atomic(
-				context,
-				percent + 1,
-				ending
-			)
-			and multiline
-			and not physical_barrier
-		):
-			_at(
-				context,
-				diagnostics,
-				"simple_format_layout",
-				tokens[start],
-				"Keep a string format with one atomic value on one line."
-			)
 	if (
 		multiline
 		and terms <= _integer(context["max_inline"])
@@ -1363,6 +1308,85 @@ static func _check_domain(
 					tokens[start],
 					"Do not wrap a direct call operand only to cast its result."
 				)
+
+
+## 检查单个操作数域中的二元格式化，仅使用该域的物理行和注释边界。
+## [br]
+## @api private
+static func _check_format_domain(
+	context: Dictionary,
+	domain: Vector2i,
+	multiline: bool,
+	physical_barrier: bool,
+	diagnostics: Array[Dictionary]
+) -> void:
+	var tokens: Array[Dictionary] = context["tokens"]
+	var start: int = domain.x
+	var ending: int = domain.y
+	var percent: int = _separator(
+		context,
+		start,
+		ending,
+		["%"]
+	)
+	if percent >= 0 and _format_template(
+		context,
+		start,
+		percent
+	):
+		var right: Vector2i = _ungroup(
+			context,
+			percent + 1,
+			ending
+		)
+		var array_number: int = _dictionary(context["openings"]).get(right.x, -1)
+		if (
+			array_number >= 0
+			and context["groups"][array_number]["kind"] == "array"
+			and _integer(context["groups"][array_number]["close_index"]) == right.y - 1
+		):
+			if tokens[percent - 1]["end_line"] == tokens[percent]["line"]:
+				_at(
+					context,
+					diagnostics,
+					"format_layout",
+					tokens[percent],
+					"Put array-based string formatting below its template."
+				)
+			else:
+				var lines: PackedStringArray = context["view"]["lines"]
+				if _indent(lines[_integer(tokens[start]["line"]) - 1]) != _indent(lines[_integer(tokens[percent]["line"]) - 1]):
+					_at(
+						context,
+						diagnostics,
+						"format_layout",
+						tokens[percent],
+						"Align the formatting operator with its template's structural line."
+					)
+			if _integer(tokens[start]["parent_index"]) < 0:
+				_at(
+					context,
+					diagnostics,
+					"format_layout",
+					tokens[start],
+					"Use a necessary continuation carrier around this array-based format value."
+				)
+		elif (
+			_atomic(
+				context,
+				percent + 1,
+				ending
+			)
+			and multiline
+			and not physical_barrier
+		):
+			_at(
+				context,
+				diagnostics,
+				"simple_format_layout",
+				tokens[start],
+				"Keep a string format with one atomic value on one line."
+			)
 
 
 ## 复杂布尔域逐层展开，调用、容器及匿名函数的内部条件不混入父层。

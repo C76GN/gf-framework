@@ -53,7 +53,7 @@ quad_tree.remove(1001)
 
 ## 查询策略 facade
 
-当项目想先写稳定查询 API，再按实体数量切换具体索引时，可以使用 `GFSpatialQueryIndex2D` 或 `GFSpatialQueryIndex3D`。2D facade 在 `linear` 与 `quadtree` 之间切换，3D facade 在 `linear` 与 `spatial_hash` 之间切换；两者都使用 `GFSpatialQueryIdentity` 规范化实体身份。
+当项目想先写稳定查询 API，再按实体数量切换具体索引时，可以使用 `GFSpatialQueryIndex2D` 或 `GFSpatialQueryIndex3D`。2D 的 `auto` 在 `linear` 与 `bvh` 之间切换，也可显式选择 `quadtree`，3D facade 在 `linear` 与 `spatial_hash` 之间切换；两者都使用 `GFSpatialQueryIdentity` 规范化实体身份。
 
 ```gdscript
 var index_2d := GFSpatialQueryIndex2D.new()
@@ -77,11 +77,13 @@ var nearby := index_3d.query_records_radius(Vector3.ZERO, 8.0)
 
 facade 只输出实体值、统一 `identity` 快照和调用方 metadata。阵营过滤、可见性、伤害、交互派发和节点生命周期仍由项目或对应扩展处理。小集合可以强制 `STRATEGY_LINEAR`，需要稳定调试索引时可读取 `get_debug_snapshot()` 查看当前实际策略。
 
-2D facade 在记录与配置稳定时复用四叉树。变更后的首次四叉树查询会根据当前记录重新计算边界并尝试建树。边界无法建树或建树失败时采用线性查询，直到下一次记录或配置变化。查询前只检查以弱引用存储的 `Object` 身份，适合在主要使用值 ID 的画布或战术地图上反复点查。
+2D 的自动策略在达到 `auto_index_threshold` 后按条目中心分布批量构建 BVH。每个条目只存入一个叶子。调试报告的 `bvh_node_count` 与 `bvh_stored_entries` 分别给出节点数和叶内条目份数。记录与配置稳定时复用当前树。变更后的首次四叉树查询会根据当前记录重新计算边界并尝试建树。边界无法建树或建树失败时采用线性查询，直到下一次记录或配置变化。查询前只检查以弱引用存储的 `Object` 身份，适合在主要使用值 ID 的画布或战术地图上反复点查。
+
+在框架仓库运行 `godot --headless --path . --script tests/gf_core/standard/utilities/spatial_canvas/fixtures/spatial_canvas_rebuild_probe.gd` 可对照网格、横排、纵列和完全重叠布局。每种写入 1,024 个矩形，分别记录写入、第一次拾取、随后 40 次拾取及重排后拾取的耗时。首轮预热，后五轮取中位数。节点和实际叶内条目数在计时结束后读取。完全重叠时每次拾取都需要处理全部候选，适合用来单独观察命中排序成本。
 
 3D facade 在某次查询超过空间哈希的格子预算时，会仅对该次查询使用线性扫描，保留完整结果；后续可承受的查询仍使用已有哈希索引。零半径查询使用闭边界点语义，包含 AABB 最大面、棱和角上的命中。
 
-`GFSpatialQueryIdentity` 只接受 `Object`、非空 `StringName`、非空 `String` 或 `int`。`Object` 以 weakref 方式保存，不会因为进入空间索引而被强持有；`Array`、`Dictionary` 等可变复合值会被拒绝，避免索引键在插入后被调用方修改而导致删除、更新和查询结果不可预测。2D facade 会把稳定身份映射为四叉树内部 surrogate int，因此底层 `GFQuadTreeUtility` 的 `int entity_id` 限制不会泄漏到 facade API。AABB 覆盖格子时使用半开最大边界，恰好落在格子边界的盒子不会额外占用相邻格。
+`GFSpatialQueryIdentity` 只接受 `Object`、非空 `StringName`、非空 `String` 或 `int`。`Object` 以 weakref 方式保存，不会因为进入空间索引而被强持有；`Array`、`Dictionary` 等可变复合值会被拒绝，避免索引键在插入后被调用方修改而导致删除、更新和查询结果不可预测。显式四叉树会把稳定身份映射为内部 surrogate int，因此底层 `GFQuadTreeUtility` 的 `int entity_id` 限制不会泄漏到 facade API。AABB 覆盖格子时使用半开最大边界，恰好落在格子边界的盒子不会额外占用相邻格。
 
 ## 两点之间的分层可见性 {#segment-visibility-masks}
 

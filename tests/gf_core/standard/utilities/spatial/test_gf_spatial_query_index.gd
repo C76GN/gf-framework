@@ -12,7 +12,7 @@ func test_spatial_query_index_2d_switches_strategy_and_returns_records() -> void
 			Vector2(100.0, 100.0)
 		),
 		GF_SPATIAL_QUERY_INDEX_2D_SCRIPT.STRATEGY_AUTO,
-		{ "auto_quadtree_threshold": 1 }
+		{ "auto_index_threshold": 1 }
 	)
 	var _first: bool = index.upsert(
 		1,
@@ -66,8 +66,8 @@ func test_spatial_query_index_2d_switches_strategy_and_returns_records() -> void
 	)
 	assert_eq(
 		GFVariantData.get_option_string_name(snapshot, "active_strategy"),
-		GF_SPATIAL_QUERY_INDEX_2D_SCRIPT.STRATEGY_QUADTREE,
-		"auto 达阈值后应使用 quadtree。"
+		GF_SPATIAL_QUERY_INDEX_2D_SCRIPT.STRATEGY_BVH,
+		"auto 达阈值后应使用 BVH。"
 	)
 	assert_eq(
 		GFVariantData.get_option_string(
@@ -90,7 +90,7 @@ func test_spatial_query_index_2d_quadtree_expands_configured_bounds_to_records()
 			Vector2(10.0, 10.0)
 		),
 		GF_SPATIAL_QUERY_INDEX_2D_SCRIPT.STRATEGY_AUTO,
-		{ "auto_quadtree_threshold": 1 }
+		{ "auto_index_threshold": 1 }
 	)
 	var _inserted: bool = index.upsert(
 		7,
@@ -110,13 +110,13 @@ func test_spatial_query_index_2d_quadtree_expands_configured_bounds_to_records()
 			index.get_debug_snapshot(),
 			"active_strategy"
 		),
-		GF_SPATIAL_QUERY_INDEX_2D_SCRIPT.STRATEGY_QUADTREE
+		GF_SPATIAL_QUERY_INDEX_2D_SCRIPT.STRATEGY_BVH
 	)
 
 
 func test_spatial_query_index_2d_warm_results_match_linear_after_replacement_and_removal() -> void:
 	var index: GF_SPATIAL_QUERY_INDEX_2D_SCRIPT = GF_SPATIAL_QUERY_INDEX_2D_SCRIPT.new()
-	index.auto_quadtree_threshold = 2
+	index.auto_index_threshold = 2
 	index.quadtree_max_entities = 1
 	var linear: GF_SPATIAL_QUERY_INDEX_2D_SCRIPT = GF_SPATIAL_QUERY_INDEX_2D_SCRIPT.new()
 	linear.strategy = GF_SPATIAL_QUERY_INDEX_2D_SCRIPT.STRATEGY_LINEAR
@@ -201,6 +201,72 @@ func test_spatial_query_index_2d_warm_results_match_linear_after_replacement_and
 	)
 
 
+func test_batch_tree_stores_each_record_once_for_grid_row_column_and_overlap() -> void:
+	for width: int in [
+		32,
+		1024,
+		1,
+		0,
+	]:
+		var index: GFSpatialQueryIndex2D = GFSpatialQueryIndex2D.new()
+		var linear: GFSpatialQueryIndex2D = GFSpatialQueryIndex2D.new()
+		linear.strategy = GFSpatialQueryIndex2D.STRATEGY_LINEAR
+		for id: int in 1024:
+			var position: Vector2 = Vector2.ZERO
+			if width > 0:
+				position = Vector2(
+					id % width,
+					floori(float(id) / width)
+				) * 128
+			var rect: Rect2 = Rect2(
+				position,
+				Vector2(120, 120)
+			)
+			if not index.upsert(id, rect) or not linear.upsert(id, rect):
+				fail_test("无法写入索引测试数据")
+				return
+		var stats: Dictionary = index.get_debug_snapshot()
+		assert_eq(
+			GFVariantData.get_option_string_name(stats, "active_strategy"),
+			GFSpatialQueryIndex2D.STRATEGY_BVH
+		)
+		assert_eq(
+			GFVariantData.get_option_int(stats, "bvh_stored_entries"),
+			1024
+		)
+		assert_lte(
+			GFVariantData.get_option_int(stats, "bvh_node_count"),
+			2 * 1024 - 1
+		)
+		if width == 0:
+			assert_eq(
+				GFVariantData.get_option_int(stats, "bvh_node_count"),
+				1
+			)
+		for point: Vector2 in [
+			Vector2.ZERO,
+			Vector2(120, 120),
+			Vector2(121, 121),
+			Vector2(128, 256),
+		]:
+			assert_eq(
+				index.query_point(point),
+				linear.query_point(point)
+			)
+			assert_eq(
+				index.query_radius(point, 8),
+				linear.query_radius(point, 8)
+			)
+			var box: Rect2 = Rect2(
+				point,
+				Vector2(128, 120)
+			)
+			assert_eq(
+				index.query_rect(box),
+				linear.query_rect(box)
+			)
+
+
 func test_spatial_query_index_2d_fallback_recovers_and_rechecks_shrinking_bounds() -> void:
 	var index: GF_SPATIAL_QUERY_INDEX_2D_SCRIPT = GF_SPATIAL_QUERY_INDEX_2D_SCRIPT.new()
 	index.strategy = GF_SPATIAL_QUERY_INDEX_2D_SCRIPT.STRATEGY_QUADTREE
@@ -282,7 +348,7 @@ func test_spatial_query_index_2d_fallback_recovers_and_rechecks_shrinking_bounds
 
 func test_spatial_query_index_2d_prunes_weak_records_before_choosing_strategy() -> void:
 	var index: GF_SPATIAL_QUERY_INDEX_2D_SCRIPT = GF_SPATIAL_QUERY_INDEX_2D_SCRIPT.new()
-	index.auto_quadtree_threshold = 3
+	index.auto_index_threshold = 3
 	var anchor: Rect2 = Rect2(
 		Vector2.ZERO,
 		Vector2(4.0, 4.0)
@@ -314,7 +380,7 @@ func test_spatial_query_index_2d_prunes_weak_records_before_choosing_strategy() 
 			index.get_debug_snapshot(),
 			"active_strategy"
 		),
-		GF_SPATIAL_QUERY_INDEX_2D_SCRIPT.STRATEGY_QUADTREE
+		GF_SPATIAL_QUERY_INDEX_2D_SCRIPT.STRATEGY_BVH
 	)
 	node.free()
 	counted = null
@@ -729,7 +795,7 @@ func test_spatial_query_index_2d_radius_zero_uses_point_query_semantics() -> voi
 			Vector2(100.0, 100.0)
 		),
 		GF_SPATIAL_QUERY_INDEX_2D_SCRIPT.STRATEGY_AUTO,
-		{ "auto_quadtree_threshold": 1 }
+		{ "auto_index_threshold": 1 }
 	)
 	var _inside: bool = index.upsert(
 		1,

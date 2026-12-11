@@ -20,16 +20,18 @@ viewport_util.set_viewport_camera(0, $Camera2D)
 
 需要把 Godot UI 区域同步给原生平台视图、外部 overlay 或编辑器预览时，可用 `get_control_window_rect(control, viewport)` 读取 Control 全局矩形并换算为物理窗口像素。纯计算场景使用 `calculate_control_window_rect(control_rect, viewport_size, window_size, options)`，返回值包含 `ok`、`rect`、`scale_x`、`scale_y`、`content_rect` 和原始尺寸。窗口存在 letterbox、HiDPI 内容区或嵌入式 viewport 偏移时，传入 `"content_rect": Rect2i(...)`；只需要整体偏移时可传 `"viewport_offset"`。调用方仍负责外部视图的创建、权限和生命周期。
 
-## 移动安全区
+## 窗口可见区和手势安全区
 
-移动端 UI 需要避开刘海、圆角、系统手势区域或项目自己的固定遮挡时，可以用 `GFViewportUtility` 把 `DisplayServer.get_display_safe_area()` 返回的物理像素安全区转换为当前 Viewport 的逻辑边距。
+调用 `get_window_safe_areas(get_window())` 获取当前原生窗口的逻辑矩形。检查 `ok` 后，读数使用 `visible`，拖动控件在 `gesture_known` 为真时使用 `gesture`。已知的空矩形表示没有可用空间。未知时由项目决定是否追加设计留白。铺满窗口的容器可用 `apply_display_safe_area_margins(container, {"bottom": 16.0})` 应用可见区及项目逻辑边距。
 
-```gdscript
-var viewport_util := GFViewportUtility.new()
-var margins := viewport_util.get_display_safe_area_margins(get_viewport(), {
-	"bottom": 48.0,
-})
-viewport_util.apply_safe_area_margins(%SafeAreaRoot, margins)
-```
+默认采样使用目标窗口的客户区、屏幕可用区域和窗口内容变换。Android 与 iOS 读取引擎显示安全区；默认手势信息为未知。项目可传入同步的 `sampler(window)`，返回同一时刻、同一显示物理像素坐标系的 `surface` 与 `visible`，可选 `gesture`。三个字段均为 Rect2i。平台 Surface 与 Godot 客户区的尺寸或内容映射不同时，另传局部像素矩形 `content: Rect2`。Android 项目插件可将 WindowInsets 和渲染 Surface 边界归一到这一坐标系。选取系统手势类型、读取插件数据及订阅设备变化由项目负责。
 
-`calculate_safe_area_margins()` 是纯计算入口，适合测试、编辑器工具或项目自己从平台插件获得安全区数据后复用。`extra_margins` 使用 Viewport 逻辑坐标，可以叠加项目自有底栏、悬浮输入区域或其他遮挡，但这些遮挡来源仍由项目决定。
+纯换算入口 `calculate_window_safe_areas(sample, content, logical)` 的第二个参数是内容在 Surface **局部像素**中的矩形，第三个是对应的逻辑矩形。等比缩放产生黑边时传入黑边内的内容。示例中的窗口未缩放。
+
+| 1600 × 900 横屏 | Surface | 可见区和手势样本 | 逻辑结果 |
+| --- | --- | --- | --- |
+| 全屏、左侧挖孔 | (0,0,1600,900) | visible=(136,0,1464,900) | 可见区左侧留 136 |
+| 系统已裁掉挖孔 | (136,0,1464,900) | 同上 | 可见区从局部 x=0 开始 |
+| 底部 80 像素由系统优先接管滑动 | 同上 | 另传 gesture=(0,0,1600,820) | 可见高度 900，手势安全高度 820 |
+
+升级时将旧的 `calculate_safe_area_margins()` 与 `get_display_safe_area_margins()` 替换为上述查询。不要把显示器安全矩形直接除以窗口尺寸。嵌入式或项目自定义渲染表面应使用纯换算入口并提供实际映射。

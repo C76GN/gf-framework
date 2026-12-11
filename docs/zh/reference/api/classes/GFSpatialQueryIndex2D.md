@@ -9,7 +9,7 @@
 - 类别：运行时服务 (`runtime_service`)
 - 首次版本：`7.0.0`
 
-2D 空间查询策略 facade。 在统一 API 后面封装线性扫描与四叉树索引，让项目可按数据规模切换策略。 它只维护调用方提供的 Rect2、metadata 和 GFSpatialQueryIdentity，不解释玩法过滤规则。
+2D 空间查询策略 facade。 在统一 API 后面封装线性扫描、批量 BVH 与显式四叉树索引，让项目可按数据规模切换策略。 它只维护调用方提供的 Rect2、metadata 和 GFSpatialQueryIdentity，不解释玩法过滤规则。
 
 ## 成员概览
 
@@ -18,9 +18,10 @@
 | 常量 | [`STRATEGY_AUTO`](#member-gfspatialqueryindex2d-constants-strategy_auto) | `const STRATEGY_AUTO: StringName = &"auto"` |
 | 常量 | [`STRATEGY_LINEAR`](#member-gfspatialqueryindex2d-constants-strategy_linear) | `const STRATEGY_LINEAR: StringName = &"linear"` |
 | 常量 | [`STRATEGY_QUADTREE`](#member-gfspatialqueryindex2d-constants-strategy_quadtree) | `const STRATEGY_QUADTREE: StringName = &"quadtree"` |
+| 常量 | [`STRATEGY_BVH`](#member-gfspatialqueryindex2d-constants-strategy_bvh) | `const STRATEGY_BVH: StringName = &"bvh"` |
 | 属性 | [`strategy`](#member-gfspatialqueryindex2d-properties-strategy) | `var strategy: StringName = STRATEGY_AUTO:` |
 | 属性 | [`bounds`](#member-gfspatialqueryindex2d-properties-bounds) | `var bounds: Rect2 = Rect2():` |
-| 属性 | [`auto_quadtree_threshold`](#member-gfspatialqueryindex2d-properties-auto_quadtree_threshold) | `var auto_quadtree_threshold: int = 64:` |
+| 属性 | [`auto_index_threshold`](#member-gfspatialqueryindex2d-properties-auto_index_threshold) | `var auto_index_threshold: int = 64:` |
 | 属性 | [`quadtree_max_depth`](#member-gfspatialqueryindex2d-properties-quadtree_max_depth) | `var quadtree_max_depth: int = GFQuadTreeUtility.DEFAULT_MAX_DEPTH:` |
 | 属性 | [`quadtree_max_entities`](#member-gfspatialqueryindex2d-properties-quadtree_max_entities) | `var quadtree_max_entities: int = GFQuadTreeUtility.DEFAULT_MAX_ENTITIES:` |
 | 方法 | [`configure`](#member-gfspatialqueryindex2d-methods-configure) | `func configure( world_bounds: Rect2, p_strategy: StringName = STRATEGY_AUTO, options: Dictionary = {} ) -> GFSpatialQueryIndex2D:` |
@@ -86,6 +87,19 @@ const STRATEGY_QUADTREE: StringName = &"quadtree"
 
 使用 GFQuadTreeUtility。
 
+<a id="member-gfspatialqueryindex2d-constants-strategy_bvh"></a>
+
+### `STRATEGY_BVH`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+const STRATEGY_BVH: StringName = &"bvh"
+```
+
+使用按中心分布切分、每个实体只存入一个叶子的批量包围盒树。
+
 ## 属性
 
 <a id="member-gfspatialqueryindex2d-properties-strategy"></a>
@@ -114,18 +128,18 @@ var bounds: Rect2 = Rect2():
 
 索引世界边界。
 
-<a id="member-gfspatialqueryindex2d-properties-auto_quadtree_threshold"></a>
+<a id="member-gfspatialqueryindex2d-properties-auto_index_threshold"></a>
 
-### `auto_quadtree_threshold`
+### `auto_index_threshold`
 
 - API：`public`
-- 首次版本：`7.0.0`
+- 首次版本：`unreleased`
 
 ```gdscript
-var auto_quadtree_threshold: int = 64:
+var auto_index_threshold: int = 64:
 ```
 
-auto 策略切换到四叉树的实体数量阈值。
+auto 策略切换到批量 BVH的实体数量阈值。
 
 <a id="member-gfspatialqueryindex2d-properties-quadtree_max_depth"></a>
 
@@ -174,13 +188,13 @@ func configure( world_bounds: Rect2, p_strategy: StringName = STRATEGY_AUTO, opt
 |---|---|
 | `world_bounds` | 索引世界边界。 |
 | `p_strategy` | 查询策略。 |
-| `options` | 配置选项，支持 auto_quadtree_threshold、quadtree_max_depth 和 quadtree_max_entities。 |
+| `options` | 配置选项，支持 auto_index_threshold、quadtree_max_depth 和 quadtree_max_entities。 |
 
 返回：当前索引。
 
 结构：
 
-- `options`: Dictionary，可包含 auto_quadtree_threshold、quadtree_max_depth 和 quadtree_max_entities。
+- `options`: Dictionary，可包含 auto_index_threshold、quadtree_max_depth 和 quadtree_max_entities。
 
 <a id="member-gfspatialqueryindex2d-methods-upsert"></a>
 
@@ -642,7 +656,7 @@ func get_debug_snapshot() -> Dictionary:
 
 结构：
 
-- `return`: Dictionary，包含 strategy、active_strategy、bounds、entity_count 和 index_dirty。
+- `return`: Dictionary，含 strategy、active_strategy、bounds、entity_count、index_dirty 和 backend_build_failed。bvh_node_count 和 bvh_stored_entries 分别为当前 BVH 节点数与叶内条目总数，其他策略为零。
 
 <a id="member-gfspatialqueryindex2d-methods-get_json_compatible_debug_snapshot"></a>
 

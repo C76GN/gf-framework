@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "a322642c6958a4de24dc7802af1e888960c2c1eca37c0afc790ae31ec260da79",
+  "source_digest": "5a2c131e2bda7916b94c8ed6f6745c288161426700af14dd39848d88979f4d9d",
   "class_count": 956,
   "autoload_count": 1,
   "package_count": 64,
@@ -88180,7 +88180,7 @@
       "module": "standard",
       "package_id": "gf.standard.spatial",
       "path": "addons/gf/standard/utilities/spatial/gf_spatial_query_index_2d.gd",
-      "summary": "GFSpatialQueryIndex2D: 2D 空间查询策略 facade。 在统一 API 后面封装线性扫描与四叉树索引，让项目可按数据规模切换策略。 它只维护调用方提供的 Rect2、metadata 和 GFSpatialQueryIdentity，不解释玩法过滤规则。",
+      "summary": "GFSpatialQueryIndex2D: 2D 空间查询策略 facade。 在统一 API 后面封装线性扫描、批量 BVH 与显式四叉树索引，让项目可按数据规模切换策略。 它只维护调用方提供的 Rect2、metadata 和 GFSpatialQueryIdentity，不解释玩法过滤规则。",
       "visibility": "public",
       "category": "runtime_service",
       "since": "7.0.0",
@@ -88207,6 +88207,13 @@
           "visibility": "public"
         },
         {
+          "kind": "const",
+          "name": "STRATEGY_BVH",
+          "signature": "const STRATEGY_BVH: StringName = &\"bvh\"",
+          "summary": "使用按中心分布切分、每个实体只存入一个叶子的批量包围盒树。",
+          "visibility": "public"
+        },
+        {
           "kind": "var",
           "name": "strategy",
           "signature": "var strategy: StringName = STRATEGY_AUTO",
@@ -88222,9 +88229,9 @@
         },
         {
           "kind": "var",
-          "name": "auto_quadtree_threshold",
-          "signature": "var auto_quadtree_threshold: int = 64",
-          "summary": "auto 策略切换到四叉树的实体数量阈值。",
+          "name": "auto_index_threshold",
+          "signature": "var auto_index_threshold: int = 64",
+          "summary": "auto 策略切换到批量 BVH的实体数量阈值。",
           "visibility": "public"
         },
         {
@@ -104565,16 +104572,16 @@
         },
         {
           "kind": "func",
-          "name": "calculate_safe_area_margins",
-          "signature": "func calculate_safe_area_margins( safe_area: Rect2i, window_size: Vector2i, viewport_size: Vector2, extra_margins: Dictionary = {} ) -> Dictionary",
-          "summary": "根据物理屏幕安全区计算 Viewport 逻辑坐标中的边距。",
+          "name": "calculate_window_safe_areas",
+          "signature": "func calculate_window_safe_areas( sample: Dictionary, content: Rect2, logical: Rect2 ) -> Dictionary",
+          "summary": "将同一显示坐标系的物理像素样本映射到窗口的逻辑坐标。有效空交集保留为空矩形。",
           "visibility": "public"
         },
         {
           "kind": "func",
-          "name": "get_display_safe_area_margins",
-          "signature": "func get_display_safe_area_margins(viewport: Viewport = null, extra_margins: Dictionary = {}) -> Dictionary",
-          "summary": "读取当前 DisplayServer 安全区并转换为 Viewport 逻辑边距。",
+          "name": "get_window_safe_areas",
+          "signature": "func get_window_safe_areas(window: Window, sampler: Callable = Callable()) -> Dictionary",
+          "summary": "读取一个原生窗口的逻辑安全区。项目采样器可按窗口替换平台数据来源。",
           "visibility": "public"
         },
         {
@@ -104587,8 +104594,8 @@
         {
           "kind": "func",
           "name": "apply_display_safe_area_margins",
-          "signature": "func apply_display_safe_area_margins( container: MarginContainer, viewport: Viewport = null, extra_margins: Dictionary = {} ) -> Dictionary",
-          "summary": "读取当前 DisplayServer 安全区并应用到 MarginContainer。",
+          "signature": "func apply_display_safe_area_margins( container: MarginContainer, extra_margins: Dictionary = {}, sampler: Callable = Callable() ) -> Dictionary",
+          "summary": "将容器所在窗口的可见安全区换算成逻辑边距，用于铺满窗口的容器。",
           "visibility": "public"
         },
         {
