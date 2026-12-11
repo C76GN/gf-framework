@@ -10,6 +10,7 @@ func _ready() -> void:
 	if not token.is_empty():
 		print("GF_NATIVE_STARTED=" + token)
 	_failures.append_array(preload("res://tests/native/terrain_rgb/acceptance.gd").check(true))
+	_failures.append_array(preload("res://tests/native/noise_normalization/acceptance.gd").check(true))
 	_failures.append_array(preload("res://tests/native/wfc_entropy/acceptance.gd").check(true))
 	_failures.append_array(preload("res://tests/native/png_preview/acceptance.gd").check(true))
 	_failures.append_array(preload("res://tests/native/segment_visibility/acceptance.gd").check(true))

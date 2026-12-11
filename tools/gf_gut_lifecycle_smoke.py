@@ -16,7 +16,7 @@ from typing import Any
 from gf_executable_resolution import remove_owned_environment_value
 from gf_executable_resolution import set_owned_environment_value
 from gf_godot_process import GodotExecutableResolutionError
-from gf_godot_process import resolve_godot_executable
+from gf_godot_process import resolve_godot_executable, session_log_directory
 from gf_maintenance import (
 	GUT_LIFECYCLE_CLI_RESOURCE_PATH,
 	GUT_LIFECYCLE_GATE_MAX_DETAIL_COUNT,
@@ -180,7 +180,7 @@ def main() -> int:
 	args = parser.parse_args()
 	process_environment = dict(os.environ)
 
-	LOG_ROOT.mkdir(parents=True, exist_ok=True)
+	session_log_directory(LOG_ROOT, process_environment).mkdir(parents=True, exist_ok=True)
 	results = [
 		run_scenario(
 			"godot",
@@ -214,7 +214,7 @@ def run_scenario(
 ) -> ScenarioResult:
 	"""通过受监督的 Godot 进程运行一个场景，并将结果与该场景自己的预期对照。"""
 	run_token = f"{os.getpid()}_{secrets.token_hex(4)}"
-	log_path = LOG_ROOT / f"gut_lifecycle_smoke_{scenario.name}_{run_token}.log"
+	log_path = session_log_directory(LOG_ROOT, base_environment) / f"gut_lifecycle_smoke_{scenario.name}_{run_token}.log"
 	log_path.unlink(missing_ok=True)
 	command = [
 		godot,

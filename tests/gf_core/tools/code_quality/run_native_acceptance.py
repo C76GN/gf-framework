@@ -18,7 +18,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "tools"))
 
-from gf_godot_process import resolve_godot_executable
+from gf_godot_process import resolve_godot_executable, session_log_directory
 from gf_maintenance import WINDOWS_ARTIFACT_VALIDATION_ROOT_MAX_CHARACTERS
 from gf_maintenance import managed_validation_directory, parallel_shard_environment
 from gf_process_authority import FrozenProcessEnvironment
@@ -104,7 +104,7 @@ def run_acceptance() -> dict[str, Any]:
 			host, owned / "u", base_environment=base.values(),
 		)
 		engine = resolve_godot_executable(environment=environment, cwd=host)
-		logs = ROOT / "ai_analysis/godot_logs"
+		logs = session_log_directory(ROOT / "ai_analysis/godot_logs", base.values())
 		logs.mkdir(parents=True, exist_ok=True)
 		run_id = uuid.uuid4().hex
 		cases: list[dict[str, Any]] = []

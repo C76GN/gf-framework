@@ -36,6 +36,7 @@ CASES = {
     "terrain_rgb8_256": ("native", "portable"), "terrain_rgb8_512": ("native", "portable"),
     "height_queries_64": ("public",), "height_queries_512": ("public",), "surface_scatter_512": ("public",),
     "noise_96": ("public",), "noise_256": ("public",),
+    "normalize_65536": ("native", "portable"),
     "voronoi_64": ("public", "insertion"), "voronoi_256": ("public", "insertion"),
     "voronoi_512": ("public", "insertion"),
     "flow_open_32": ("public", "native_probe"), "flow_open_64": ("public", "native_probe"),
@@ -153,6 +154,9 @@ def summarize(output: str, baselines: dict[str, str]) -> dict:
     terrain = medians["terrain_rgb8_512"]
     if terrain["native"] > terrain["portable"] * 0.5:
         raise ValueError("Installed Terrain-RGB decoder is not accelerating the public entry point")
+    normalization = medians["normalize_65536"]
+    if normalization["native"] >= normalization["portable"]:
+        raise ValueError("Installed noise backend did not accelerate normalize_samples")
     for workload, fraction in (("wfc_entropy_16", 0.5), ("wfc_weighted_fixed_12", 0.8),
                                ("wfc_128_tiles_8", 0.8)):
         wfc = medians[workload]

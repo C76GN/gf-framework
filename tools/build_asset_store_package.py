@@ -9,6 +9,7 @@ import json
 import posixpath
 import re
 import sys
+import tempfile
 import urllib.parse
 import zipfile
 from pathlib import Path
@@ -64,10 +65,10 @@ def main() -> int:
 		return 1
 
 	output = resolve_output_path(args.output, version)
-	if not args.validate_only:
-		build_package(output)
-
-	result = audit_package(output, expected_version=version)
+	if args.validate_only:
+		result = audit_package(output, expected_version=version)
+	else:
+		result = build_and_audit_package(output, expected_version=version)
 	result["version"] = version
 	result["workspace_plugin_version"] = plugin_version
 	result["plugin_version"] = result.get("archive_plugin_version", "")
@@ -115,20 +116,27 @@ def resolve_output_path(output: str, version: str) -> Path:
 
 
 def build_package(output: Path) -> None:
-	"""按包内路径写入 Asset Store ZIP，并在构建过程中读取受控的源文件。"""
+	"""供发布与原生验收使用，产物未通过校验时向调用者报告失败。"""
+	result = build_and_audit_package(output, expected_version=read_plugin_version())
+	if not result["ok"]:
+		raise ValueError("\n".join(result["issues"]))
+
+
+def build_and_audit_package(output: Path, *, expected_version: str) -> dict[str, Any]:
+	"""在同一文件系统上写入并校验候选 ZIP，成功后原子替换目标。"""
 	output.parent.mkdir(parents=True, exist_ok=True)
-	if output.exists():
-		output.unlink()
-	try:
-		with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+	target = output.parent.resolve() / output.name
+	with tempfile.TemporaryDirectory(dir=output.parent, prefix=".gf-package-") as directory:
+		candidate = Path(directory) / "candidate.tmp"
+		with zipfile.ZipFile(candidate, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
 			for path in iter_package_files():
-				write_file(archive, path)
-	except BaseException:
-		try:
-			output.unlink(missing_ok=True)
-		except OSError:
-			pass
-		raise
+				if path != target:
+					write_file(archive, path)
+		result = audit_package(candidate, expected_version=expected_version)
+		result["output"] = output.relative_to(ROOT).as_posix() if output.is_relative_to(ROOT) else output.as_posix()
+		if result["ok"]:
+			candidate.replace(output)
+		return result
 
 
 def iter_package_files(source_root: Path | None = None) -> list[Path]:

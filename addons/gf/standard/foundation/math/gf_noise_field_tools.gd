@@ -297,7 +297,8 @@ static func normalize_samples(samples: PackedFloat32Array, options: Dictionary =
 			options,
 			"clamp",
 			true
-		)
+		),
+		true
 	)
 
 
@@ -332,7 +333,8 @@ static func _normalize_valid_samples(
 	min_value: float,
 	max_value: float,
 	constant_value: float,
-	should_clamp: bool
+	should_clamp: bool,
+	allow_native: bool = false
 ) -> Dictionary:
 	var report: Dictionary = _make_normalize_result(
 		false,
@@ -349,8 +351,6 @@ static func _normalize_valid_samples(
 		report["error"] = "constant_value must be finite."
 		return report
 
-	var normalized_samples: PackedFloat32Array = PackedFloat32Array()
-	var _resize_result: int = normalized_samples.resize(samples.size())
 	var span: float = max_value - min_value
 	var constant_range: bool = span <= 0.0
 	var normalization_scale: float = 1.0
@@ -369,26 +369,46 @@ static func _normalize_valid_samples(
 		if scaled_span <= 0.0 or not _is_finite_float(scaled_span):
 			report["error"] = "sample range could not be normalized safely."
 			return report
-	for index: int in range(samples.size()):
-		var normalized_value: float = constant_value
-		if not constant_range:
-			if normalization_scale == 1.0:
-				normalized_value = (samples[index] - min_value) / span
-			else:
-				normalized_value = ((samples[index] / normalization_scale - scaled_minimum) / scaled_span)
-			if should_clamp:
-				normalized_value = clampf(
-					normalized_value,
+	var normalized_samples: PackedFloat32Array = PackedFloat32Array()
+	if span > 0.0 and is_finite(span):
+		if allow_native and samples.size() >= 4096:
+			normalized_samples = _try_native_normalize(
+				samples,
+				min_value,
+				span,
+				should_clamp
+			)
+		if normalized_samples.is_empty() and should_clamp:
+			# 输入已经验证为有限 float32，有限正跨度的结果经限制后可直接存回 float32。
+			var _resize_result: int = normalized_samples.resize(samples.size())
+			for index: int in range(samples.size()):
+				normalized_samples[index] = clampf(
+					(samples[index] - min_value) / span,
 					0.0,
 					1.0
 				)
-		if not _is_finite_float(normalized_value):
-			report["error"] = "normalized samples must contain only finite values."
-			return report
-		normalized_samples[index] = normalized_value
-		if not _is_finite_float(normalized_samples[index]):
-			report["error"] = "normalized samples must be representable as finite float32 values."
-			return report
+	if normalized_samples.is_empty():
+		var _resize_result: int = normalized_samples.resize(samples.size())
+		for index: int in range(samples.size()):
+			var normalized_value: float = constant_value
+			if not constant_range:
+				if normalization_scale == 1.0:
+					normalized_value = (samples[index] - min_value) / span
+				else:
+					normalized_value = ((samples[index] / normalization_scale - scaled_minimum) / scaled_span)
+				if should_clamp:
+					normalized_value = clampf(
+						normalized_value,
+						0.0,
+						1.0
+					)
+			if not _is_finite_float(normalized_value):
+				report["error"] = "normalized samples must contain only finite values."
+				return report
+			normalized_samples[index] = normalized_value
+			if not _is_finite_float(normalized_samples[index]):
+				report["error"] = "normalized samples must be representable as finite float32 values."
+				return report
 
 	report["ok"] = true
 	report["min_value"] = min_value
@@ -397,6 +417,44 @@ static func _normalize_valid_samples(
 	report["constant_range"] = constant_range
 	report["normalized_samples"] = normalized_samples
 	return report
+
+
+## 在主线程上批量归一化普通有限范围。缺少兼容后端或遇到特殊值时交回脚本处理。
+## [br]
+## @api private
+## [br]
+static func _try_native_normalize(
+	samples: PackedFloat32Array,
+	minimum: float,
+	span: float,
+	should_clamp: bool
+) -> PackedFloat32Array:
+	const SERVICE: StringName = &"GfNoiseNormalizationBackend"
+	if not Thread.is_main_thread() or not Engine.has_singleton(SERVICE):
+		return PackedFloat32Array()
+	var backend: Object = Engine.get_singleton(SERVICE)
+	if (
+		not is_instance_valid(backend)
+		or not backend.is_class(SERVICE)
+		or not backend.has_method(&"protocol_version")
+		or not backend.has_method(&"normalize")
+	):
+		return PackedFloat32Array()
+	var version: Variant = backend.call(&"protocol_version")
+	if not version is int or version != 1:
+		return PackedFloat32Array()
+	var result: Variant = backend.call(
+		&"normalize",
+		samples,
+		minimum,
+		span,
+		should_clamp
+	)
+	if result is PackedFloat32Array:
+		var normalized: PackedFloat32Array = result
+		if normalized.size() == samples.size():
+			return normalized
+	return PackedFloat32Array()
 
 
 ## 按顺序检查网格正尺寸、有限原点与步长、正采样预算及总样本上限。

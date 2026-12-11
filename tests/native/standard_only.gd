@@ -4,6 +4,7 @@ extends Node
 func _ready() -> void:
 	var enabled: Variant = ProjectSettings.get_setting("gf/extensions/enabled")
 	var errors: Array[String] = preload("res://tests/native/terrain_rgb/acceptance.gd").check(true)
+	errors.append_array(preload("res://tests/native/noise_normalization/acceptance.gd").check(true))
 	errors.append_array(preload("res://tests/native/wfc_entropy/acceptance.gd").check(true))
 	errors.append_array(preload("res://tests/native/png_preview/acceptance.gd").check(true))
 	errors.append_array(preload("res://tests/native/segment_visibility/acceptance.gd").check(true))

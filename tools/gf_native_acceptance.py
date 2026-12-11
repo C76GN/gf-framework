@@ -19,7 +19,7 @@ import build_asset_store_package
 import gf_extension_export_acceptance
 from gf_extension_export_check import export_policy_error
 import gf_native_distribution as dist
-from gf_godot_process import resolve_godot_executable
+from gf_godot_process import resolve_godot_executable, session_log_directory
 from gf_process_supervisor import run_supervised_process
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -97,6 +97,7 @@ def source_digest(deadline: float) -> str:
              ROOT / 'addons/gf/standard/foundation/math/gf_heightfield_3d.gd',
              ROOT / 'addons/gf/standard/foundation/math/gf_segment_visibility_2d.gd',
              ROOT / 'addons/gf/standard/foundation/math/gf_wave_function_collapse_2d.gd',
+             ROOT / 'addons/gf/standard/foundation/math/gf_noise_field_tools.gd',
              ROOT / 'addons/gf/standard/foundation/deterministic/gf_deterministic_random.gd',
              ROOT / 'addons/gf/standard/foundation/variant/gf_variant_data.gd',
              ROOT / 'addons/gf/kernel/core/gf_variant_access.gd',
@@ -169,7 +170,7 @@ def run_fresh_import(godot: str, workspace: Path, logs: Path, deadline: float) -
 def prepare_project(workspace: Path, *, standard_only: bool = False, platform_token: str = '') -> None:
     """新建验收工程并复制能力测试脚本，按标准库模式和平台令牌配置其启动场景。"""
     workspace.mkdir()
-    for capability in ('terrain_rgb', 'wfc_entropy', 'segment_visibility', 'png_preview'):
+    for capability in ('terrain_rgb', 'noise_normalization', 'wfc_entropy', 'segment_visibility', 'png_preview'):
         fixture = Path('tests/native') / capability / 'acceptance.gd'
         (workspace / fixture).parent.mkdir(parents=True)
         shutil.copy2(ROOT / fixture, workspace / fixture)
@@ -283,7 +284,7 @@ def qualify(portable: Path, supplement: Path, bundle: Path, version: str, revisi
         raise ValueError('Building GF Native requires a Windows x64 MSVC toolchain.')
     deadline = time.monotonic() + timeout
     initial_digest = source_digest(deadline)
-    logs_parent = ROOT / 'ai_analysis/godot_logs/gf_native'
+    logs_parent = session_log_directory(ROOT / 'ai_analysis/godot_logs', os.environ) / 'gf_native'
     logs_parent.mkdir(parents=True, exist_ok=True)
     logs = Path(tempfile.mkdtemp(prefix='run-', dir=logs_parent))
     run([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests/native', '-p', 'test_*.py'],

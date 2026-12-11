@@ -23,12 +23,30 @@
 python tools/gf_maintenance.py api-baseline-diff --version 13.0.0 --base-tag 12.0.1 --enforce-version --json
 ```
 
+仅当能证实基线误报，或历史接口已明确排除在稳定契约之外时，才可在 `check` 或 `release-status` 中使用 `--allow-breaking-api`，并在更新日志或发行说明中记录证据。真正破坏稳定契约的变更需要提升主版本，兼容新增至少提升次版本。迁移说明仍按门禁要求提供。
+
 ## 提升大版本
 
 1. 从最新 `develop` 创建内部 `release/<version>` 分支。在该短分支合并当前 `main`，使候选包含两条分支的最新提交。逐项复核稳定线独有的补丁，确认新版本中的实现或写明有意的迁移变化。
-2. 完成正式版本元数据、升级说明和 [发布检查](../../.codex/skills/gf-release-flow/references/release-checks.md)。最后一次 Ready Full 前暂停两条线的其他合并，并取消可能触发的自动合并。合并前重新核对候选包含两条分支的最新提交。任一基线前移时更新候选并重新验证。
+2. 完成正式版本元数据、升级说明和候选分支的 Full 检查。最后一次 Ready Full 前暂停两条线的其他合并，并取消可能触发的自动合并。合并前重新核对候选包含两条分支的最新提交。任一基线前移时更新候选并重新验证。
 3. 通过 PR squash 合入 `main`。在该提交上等待 Full CI、构建并验证发行物，再推送不带 `v` 的 annotated tag。核对 GitHub Release 与 tag。
 4. 正式发布完成后，从最新 `develop` 提交 `chore/start-<下一大版本>` PR。将开发版本推进到 `<下一大版本>-dev.0`，用唯一的 `[未发布]` 段开启 changelog，并把 `development_api_baseline` 改为实际发布的 tag 和完整提交 SHA。通过该 PR 落地新周期元数据后恢复日常合并。
+
+## 发行物验收
+
+稳定补丁与大版本都在最终 `main` 提交的干净工作树验收。先确认该提交的 Full CI 已通过。Windows x64 构建机需要匹配的 Godot 导出模板，并在 `build/native-delivery` 备齐同一提交的原生包与验收报告。[原生构建与验收](../../native/gf_native/README.md)
+
+依次运行以下命令，每步成功后再继续。一次构建产生整套发行物，后续检查使用同一份清单。候选提交变动后重新构建和验收。
+
+```powershell
+$version = Read-Host '输入本次正式版本号'
+$manifest = "build/release/gf-release-artifacts-$version.json"
+python tools/build_gf_release_artifacts.py --version $version --output-dir build/release
+python tools/gf_maintenance.py check --suite release --artifact-manifest $manifest --json
+python tools/build_gf_release_artifacts.py --version $version --manifest $manifest --validate-only
+```
+
+提交、打标签、推送及发布各自需要维护者明确授权。推送带注解的正式标签后，执行 `git ls-remote --tags origin "refs/tags/$version" "refs/tags/$version^{}"`。确认带 `^{}` 的行指向通过验收的完整提交 SHA，再核对 GitHub Release 的附件与清单。
 
 ## 发布失败后的恢复
 
@@ -39,3 +57,5 @@ python tools/gf_maintenance.py api-baseline-diff --version 13.0.0 --base-tag 12.
 ## 分支保护审计
 
 运行 `python tools/gf_repository_policy.py protection --include-develop --json` 核对两条分支。写入保护前，先确认检查绑定 GitHub Actions App `15368`，再取得维护者对 `--apply` 的明确授权。发生部分写入时，通过 `completed_mutations` 核对已完成的步骤。
+
+单维护者阶段，PR 所需批准数为 0。第二名能够独立审阅变更的维护者加入时，将 `.github/repository-policy.json` 的 `branch_protection.required_approving_review_count` 调为 1，经授权后同步远端保护。

@@ -775,6 +775,89 @@ func _reset_cache() -> void:
 
 
 class GeneratedTreeBoundaryTests(unittest.TestCase):
+	def test_all_custom_cli_outputs_preserve_unowned_files_and_edits(self) -> None:
+		with tempfile.TemporaryDirectory() as directory, contextlib.ExitStack() as patches:
+			base = Path(directory)
+			project = base / "project"
+			source = project / "addons/gf/extensions/sample"
+			source.mkdir(parents=True)
+			(source / "sample.gd").write_text("## @api public\nclass_name GFSample\nextends RefCounted\n")
+			packages = project / "packages"
+			packages.mkdir()
+			(packages / "sample.json").write_text(json.dumps({
+				"schema_version": 1, "id": "gf.extension.sample", "kind": "extension",
+				"gf_extension_id": "sample", "dependencies": [], "paths": ["addons/gf/extensions/sample/**"],
+			}))
+			for module in (generate_ai_api, generate_api_coverage_matrix, generate_api_reference, gf_api_owners.build_gf_package):
+				patches.enter_context(mock.patch.object(module, "ROOT", project))
+			patches.enter_context(mock.patch.object(gf_api_owners.build_gf_package, "PACKAGE_ROOT", packages))
+			empty = base / "inputs"
+			empty.mkdir()
+			for name, module in (("ai", generate_ai_api), ("coverage", generate_api_coverage_matrix), ("reference", generate_api_reference)):
+				with self.subTest(name=name), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+					out = base / name
+					out.mkdir()
+					args = ["--source", str(source), "--output", str(out), "--allow-unsafe-output-root"]
+					catalog = base / "catalog"
+					if name == "reference":
+						args.extend(["--catalog", str(catalog)])
+					if name == "coverage":
+						args.extend(["--docs", str(empty), "--tests", str(empty)])
+					canary = out / "notes.txt"
+					canary.write_bytes(b"human")
+					self.assertEqual(module.main(args), 2)
+					self.assertEqual(canary.read_bytes(), b"human")
+					self.assertFalse(catalog.exists())
+					canary.unlink()
+					self.assertEqual(module.main(args), 0)
+					self.assertEqual(module.main([*args, "--check"]), 0)
+					marker = out / generated_output_transaction.OWNERSHIP_FILE
+					record = marker.read_bytes()
+					catalog_before = {p: p.read_bytes() for p in catalog.rglob("*") if p.is_file()}
+					canary.write_bytes(b"human")
+					self.assertNotEqual(module.main([*args, "--check"]), 0)
+					self.assertEqual(module.main(args), 2)
+					self.assertEqual(marker.read_bytes(), record)
+					self.assertEqual(canary.read_bytes(), b"human")
+					canary.unlink()
+					generated = next(path for path in out.rglob("*") if path.is_file() and path != marker)
+					generated.write_bytes(b"edited")
+					self.assertEqual(module.main(args), 2)
+					self.assertEqual(generated.read_bytes(), b"edited")
+					self.assertEqual({p: p.read_bytes() for p in catalog.rglob("*") if p.is_file()}, catalog_before)
+
+	def test_custom_output_adopts_exact_legacy_tree_and_removes_stale_owned_files(self) -> None:
+		with tempfile.TemporaryDirectory() as directory:
+			root = Path(directory) / "out"
+			root.mkdir()
+			(root / "old.md").write_bytes(b"old")
+			generate_ai_api.write_outputs(root, {"old.md": "old"})
+			generate_ai_api.write_outputs(root, {"sub/new.md": "new"})
+			self.assertFalse((root / "old.md").exists())
+			self.assertEqual((root / "sub/new.md").read_bytes(), b"new")
+			with self.assertRaisesRegex(ValueError, "another generator"):
+				generate_api_coverage_matrix.write_outputs(root, {"other": "new"})
+			(root / "manual-directory").mkdir()
+			with self.assertRaisesRegex(ValueError, "unowned or edited"):
+				generate_ai_api.write_outputs(root, {"new.md": "next"})
+
+	def test_custom_output_rechecks_moved_tree_before_publication(self) -> None:
+		with tempfile.TemporaryDirectory() as directory:
+			root = Path(directory) / "out"
+			generate_ai_api.write_outputs(root, {"old.md": "old"})
+			replace = os.replace
+			def concurrent_edit(src, dst):
+				if src == root:
+					(root / "late.txt").write_bytes(b"human")
+				return replace(src, dst)
+			with mock.patch.object(generated_output_transaction.os, "replace", side_effect=concurrent_edit):
+				with self.assertRaisesRegex(ValueError, "unowned or edited"):
+					generate_ai_api.write_outputs(root, {"new.md": "new"})
+			self.assertEqual((root / "old.md").read_bytes(), b"old")
+			self.assertEqual((root / "late.txt").read_bytes(), b"human")
+			self.assertEqual(list(root.parent.iterdir()), [root])
+
+
 	def test_failed_install_preserves_a_concurrently_created_destination(self) -> None:
 		for had_previous_output in (False, True):
 			with self.subTest(had_previous_output=had_previous_output):

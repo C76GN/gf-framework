@@ -4690,7 +4690,7 @@ func _cleanup_topology_candidate(transaction: TopologyMutation) -> void:
 ## 清理候选并把未决结果改为回滚，结束运行时事务后再尝试终结仍由续体持有的拓扑事务。
 ## [br]
 ## @api private
-func _rollback_topology_candidate(topology_transaction: TopologyMutation, runtime_transaction: Dictionary) -> void:
+func _rollback_topology_candidate(topology_transaction: TopologyMutation, runtime_transaction: GFKernelRuntime.Transaction) -> void:
 	_cleanup_topology_candidate(topology_transaction)
 	if (topology_transaction != null and topology_transaction._outcome == TopologyMutation._OUTCOME_PENDING):
 		topology_transaction._outcome = (TopologyMutation._OUTCOME_ROLLED_BACK)
@@ -4739,7 +4739,7 @@ func _register_initialized_module(
 	topology_transaction._previous_plan = _active_lifecycle_plan
 	var current_serial: int = _runtime.get_lifecycle_generation()
 	topology_transaction._lifecycle_serial = current_serial
-	var runtime_transaction: Dictionary = _runtime.begin_transaction(operation_name)
+	var runtime_transaction: GFKernelRuntime.Transaction = _runtime.begin_transaction(operation_name)
 	topology_transaction._candidate_cleanup_state = (TopologyMutation._CLEANUP_PENDING)
 	var candidate_models: Dictionary = _models.duplicate()
 	var candidate_utilities: Dictionary = _utilities.duplicate()
@@ -5286,7 +5286,7 @@ func _build_candidate_lifecycle_plan_snapshot(
 func _create_lifecycle_plan_validity_guard(
 	lifecycle_serial: int,
 	topology_transaction: TopologyMutation = null,
-	runtime_transaction: Dictionary = {}
+	runtime_transaction: GFKernelRuntime.Transaction = null
 ) -> Callable:
 	return func() -> bool:
 		if (
@@ -5297,7 +5297,7 @@ func _create_lifecycle_plan_validity_guard(
 			or _runtime.is_disposed()
 		):
 			return false
-		if (not runtime_transaction.is_empty() and _runtime.is_transaction_invalidated(runtime_transaction)):
+		if runtime_transaction != null and _runtime.is_transaction_invalidated(runtime_transaction):
 			return false
 		if topology_transaction != null:
 			return (_runtime.is_ready() and _is_topology_mutation_current(topology_transaction))
@@ -7045,7 +7045,7 @@ func _register_module_checked_in_disposal_session(
 		)
 		return _REQUIRED_REGISTRATION_REJECTED_ARCHITECTURE_OWNS
 
-	var transaction: Dictionary = _runtime.begin_transaction("register_%s" % module_registry._label_key())
+	var transaction: GFKernelRuntime.Transaction = _runtime.begin_transaction("register_%s" % module_registry._label_key())
 	var injected_dependencies: bool = _inject_dependencies_if_needed(
 		instance,
 		_get_active_lifecycle_serial_or_unbound()
@@ -7307,7 +7307,7 @@ func _replace_uninitialized_module(
 	instance: Object,
 	current_instance: Object
 ) -> bool:
-	var transaction: Dictionary = _runtime.begin_transaction("replace_%s" % module_registry._label_key())
+	var transaction: GFKernelRuntime.Transaction = _runtime.begin_transaction("replace_%s" % module_registry._label_key())
 	var injected_dependencies: bool = _inject_dependencies_if_needed(
 		instance,
 		_get_active_lifecycle_serial_or_unbound()
@@ -7380,7 +7380,7 @@ func _replace_initialized_module(
 		return false
 	var previous_plan: GFArchitectureLifecyclePlan = _active_lifecycle_plan
 	topology_transaction._previous_plan = previous_plan
-	var transaction: Dictionary = _runtime.begin_transaction("replace_%s" % module_registry._label_key())
+	var transaction: GFKernelRuntime.Transaction = _runtime.begin_transaction("replace_%s" % module_registry._label_key())
 	var lifecycle_serial: int = _runtime.get_lifecycle_generation()
 	topology_transaction._lifecycle_serial = lifecycle_serial
 	topology_transaction._candidate_cleanup_state = (TopologyMutation._CLEANUP_PENDING)
@@ -7906,7 +7906,7 @@ func _unregister_active_module(module_registry: ModuleRegistry, script_cls: Scri
 	if topology_transaction == null:
 		return false
 	topology_transaction._previous_plan = _active_lifecycle_plan
-	var transaction: Dictionary = _runtime.begin_transaction("unregister_%s" % module_registry._label_key())
+	var transaction: GFKernelRuntime.Transaction = _runtime.begin_transaction("unregister_%s" % module_registry._label_key())
 	var lifecycle_serial: int = _runtime.get_lifecycle_generation()
 	topology_transaction._lifecycle_serial = lifecycle_serial
 	var candidate_models: Dictionary = _models.duplicate()

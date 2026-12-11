@@ -383,10 +383,7 @@ def list_tools() -> list[dict[str, Any]]:
 					"allow_breaking_api": {
 						"type": "boolean",
 						"default": False,
-						"description": (
-							"Allow explicitly approved breaking API baseline changes in "
-							"changelog_policy and release_metadata; migration notes remain mandatory."
-						),
+						"description": gf_maintenance.ALLOW_BREAKING_API_HELP,
 					},
 					"artifact_manifest": {
 						"type": "string",
@@ -409,7 +406,7 @@ def list_tools() -> list[dict[str, Any]]:
 					"allow_breaking_api": {
 						"type": "boolean",
 						"default": False,
-						"description": "Allow explicitly approved breaking API baseline changes without requiring a major version bump.",
+						"description": gf_maintenance.ALLOW_BREAKING_API_HELP,
 					},
 					"artifact_manifest": {
 						"type": "string",

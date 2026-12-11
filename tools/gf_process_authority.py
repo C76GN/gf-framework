@@ -214,14 +214,18 @@ def active_process_authority() -> FrozenProcessAuthority | None:
 @contextmanager
 def activate_process_environment(
 	process_environment: FrozenProcessEnvironment,
+	*, new_invocation: bool = False,
 ) -> Iterator[None]:
 	"""在上下文作用域内启用冻结的环境，退出时恢复先前绑定。"""
 	if not isinstance(process_environment, FrozenProcessEnvironment):
 		raise TypeError("Active process environment must be frozen by value.")
 	token = _ACTIVE_PROCESS_ENVIRONMENT.set(process_environment)
+	authority_token = _ACTIVE_PROCESS_AUTHORITY.set(None) if new_invocation else None
 	try:
 		yield
 	finally:
+		if authority_token is not None:
+			_ACTIVE_PROCESS_AUTHORITY.reset(authority_token)
 		_ACTIVE_PROCESS_ENVIRONMENT.reset(token)
 
 

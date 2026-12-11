@@ -4,6 +4,8 @@
 
 框架设计与评审遵循[架构设计原则](architecture-principles.md)。
 
+多人审查未提交改动时，先固定 base、HEAD、Git 状态、已暂存和未暂存的二进制 diff，以及涉及的文件、未跟踪文件和评审规则的内容摘要与文件身份。所有评审者读取同一份只读快照，汇总前重新核对原输入；工作树或规则已变动时，重审受影响的部分。框架测试使用的工作区快照工具只覆盖相应测试流程。
+
 ## 使用类型断言
 
 从架构中取得模块后，推荐立刻使用 `as Type` 获得明确类型。这样能保留 IDE 补全，也能让调用点更清楚。
@@ -173,6 +175,8 @@ python tools\generate_api_reference.py --check
 
 `--check` 会同时校验四件事：XML Catalog 与源码一致、Markdown Reference 与生成器一致、Catalog 中的公开 owner 和成员位于精确 owner section、候选 Reference 的本地链接与 fragment 全部可解析。重复/大小写冲突 owner、输出路径或 anchor 会在写 staging 前失败关闭。
 
+API Reference、AI API 和覆盖矩阵生成器接受空的自定义输出目录，也可接管与本次生成结果逐字节一致的旧目录。首次写入后，`.gf-generated-tree.json` 记录生成器和内容摘要。手工编辑、额外文件或空子目录会阻止整次发布，此时可选择新的空目录。Reference 的 Catalog 和 Markdown 共同提交，`--check` 始终只读。
+
 `tools/generate_api_reference.py` 与 `tools/generate_ai_api.py` 共用 `tools/gdscript_api_parser.py` 的 GDScript 声明扫描和 API 注释解析规则。维护生成器时应优先扩展共享解析器，避免正式 Reference 和 AI 摘要对 `class_name`、内部类、装饰导出变量、多行声明或文档标签产生不同理解。共享 parser 对字符串、三引号、转义和注释中的 delimiter 不计结构深度；多行 `signal` / `func` / `enum` / `const` / `var` 必须完整闭合，否则失败关闭。
 
 Catalog v3 保留类 owner 以及 `classCount` / `methodCount` 的原统计语义，并以独立 `autoloads/Gf.xml`、`autoloadCount` / `autoloadMethodCount` 收录唯一受控 classless public surface。`Gf` 必须在固定源码路径用紧邻 `extends Node` 的 `## @api_owner autoload Gf` 声明，并与编辑器注册和唯一 `gf.kernel` package 归属一致；未知 owner 或普通 classless public script 会直接让生成失败，不能通过扫描项目单例猜测 owner，也不能伪装成普通 `class_name`。`sourceDigest` 和 owner digest 仍只是过滤后的语义 payload 摘要，不是源码字节、parser 版本或输出树摘要。
@@ -281,6 +285,8 @@ MCP 暴露的主要工具：
 维护套件会为每项检查记录耗时、执行方式、依赖、分层 timeout budget、输入指纹和结果指纹。检查先验证 DAG，共享依赖只执行一次；维护边界的纯静态检查在单次 suite 内共享只读工作区快照，API、AI API 与文档检查也通过进程内 adapter 执行。Godot、构建器和其他外部检查在独立进程组中运行，持续转发输出，静默期报告 heartbeat，超时会清理完整后代进程树。直接子进程退出后若后台后代仍持有输出管道，检查会失败并清理剩余后代，避免输出被静默截断。Windows Steam 安装会自动从可能提前返回的 `godot.exe` launcher 切换到同目录真实 tools 可执行文件；其他特殊安装可通过 `GF_GODOT_EXECUTABLE` 显式覆盖。`--timeout` 用于提高最小单项预算，不会压低长检查的专项预算；总墙钟 deadline 使用 `--suite-timeout`。Ready/main 将框架检查拆为并行的 `framework-gut`、`framework-lsp`、`framework-static` 与 Godot-backed `framework-integration`，再与 Windows process supervision 一起汇总；不再维护 package 专用 suite 或 job。
 
 准备补指南或审计测试空洞时，先运行 `python tools\generate_api_coverage_matrix.py`。生成结果位于 `ai_analysis/api_coverage/`，用于查看公开类和成员在非 Reference 正文与 `tests/gf_core` 中的命中情况；它是维护排查清单，不作为正式用户文档提交。`--examples <path>` 仅用于显式指定的外部或项目自有目录，可重复传入；未指定时 examples 统计为 0。GF 仓库不维护独立示例项目。
+
+原外部 Reference 示例工程及其同步任务已经退役。历史磁盘备份归备份持有人管理，不在框架维护、同步或清理范围内。
 
 ## 发布流程
 

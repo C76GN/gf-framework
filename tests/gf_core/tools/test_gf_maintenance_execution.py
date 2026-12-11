@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import contextlib
 import concurrent.futures
 import copy
@@ -376,6 +377,32 @@ class BranchWorkflowTests(unittest.TestCase):
 				self.assertTrue(any(shard in issue and "Checkout" in issue for issue in issues), issues)
 
 
+class RepositoryPolicyFileTests(unittest.TestCase):
+	def test_release_gate_validates_manifest_command_without_installed_skills(self) -> None:
+		policy_module = gf_maintenance.gf_repository_policy
+		policy, issues = policy_module.load_repository_policy()
+		self.assertEqual(issues, [])
+		with tempfile.TemporaryDirectory() as directory:
+			root = Path(directory)
+			for name in (
+				"CONTRIBUTING.md", ".github/CODEOWNERS", ".github/PULL_REQUEST_TEMPLATE.md",
+				".github/workflows/ci.yml", ".github/workflows/ci-manual.yml",
+				".github/workflows/release.yml", "addons/gf/plugin.cfg",
+			):
+				target = root / name
+				target.parent.mkdir(parents=True, exist_ok=True)
+				target.write_bytes((ROOT / name).read_bytes())
+			self.assertEqual(policy_module.audit_repository_files(policy, root), [])
+			release = root / ".github/workflows/release.yml"
+			source = release.read_text(encoding="utf-8")
+			release.write_text(source.replace("--artifact-manifest ", "--unused-option "), encoding="utf-8")
+			issues = policy_module.audit_repository_files(policy, root)
+			self.assertTrue(
+				any("Verify release metadata against built artifacts command" in issue for issue in issues),
+				issues,
+			)
+
+
 class AssetScopeAuditTests(unittest.TestCase):
 	def test_new_asset_requests_require_the_scope_argument(self):
 		source = '''func run(assets: GFAssetUtility, scope: GFAssetScope) -> void:
@@ -419,6 +446,22 @@ class AssetScopeAuditTests(unittest.TestCase):
 
 
 class OrdinaryCommandTests(unittest.TestCase):
+	def test_path_hygiene_rejects_tracked_root_analysis_even_when_gitignored(self) -> None:
+		clean_paths = ["ai_analysis_notes.md", "tests/fixtures/ai_analysis/example.json"]
+		for tracked_entry in ("ai_analysis", "ai_analysis/reports/private.json", None):
+			with self.subTest(tracked_entry=tracked_entry):
+				tracked = clean_paths if tracked_entry is None else [*clean_paths, tracked_entry]
+				with mock.patch.object(gf_maintenance, "read_git_paths", side_effect=[
+					{"paths": tracked, "error": ""},
+					{"paths": [], "error": ""},
+				]):
+					report = gf_maintenance.path_hygiene()
+				self.assertEqual(report["ok"], tracked_entry is None)
+				self.assertEqual(
+					[(issue["kind"], issue["path"]) for issue in report["issues"]],
+					[] if tracked_entry is None else [("tracked_ai_workspace", "ai_analysis")],
+				)
+
 	def test_described_commands_preserve_json_and_exit_behavior(self):
 		parser = gf_maintenance.build_maintenance_cli_parser()
 		for descriptor in gf_maintenance_commands.COMMANDS:
@@ -813,6 +856,368 @@ class FrozenProcessAuthorityTests(unittest.TestCase):
 
 
 class MaintenanceInvocationAuthorityTests(unittest.TestCase):
+	def setUp(self) -> None:
+		directory = tempfile.TemporaryDirectory()
+		self.addCleanup(directory.cleanup)
+		self.log_root = Path(directory.name) / "logs"
+		patch = mock.patch.object(gf_maintenance, "GODOT_LOG_DIR", self.log_root)
+		patch.start()
+		self.addCleanup(patch.stop)
+
+	def test_overlapping_cli_sessions_preserve_other_writers_and_failed_evidence(self) -> None:
+		# Only the workload is substituted. Each child owns its CLI entry, frozen
+		# environment, Catalog log path, filesystem writes and finalizer.
+		worker = """
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path.cwd() / "tools"))
+import gf_maintenance as m
+m.GODOT_LOG_DIR = Path(sys.argv[1])
+mode = sys.argv[2]
+sys.argv = ["gf_maintenance.py", "check"] + (["--keep-logs"] if mode == "keep" else [])
+def work(args, **kwargs):
+    if mode == "keep":
+        assert m.maintenance_logs_kept_from_environment(m.gf_process_authority.active_process_environment())
+    log = Path(m.godot_log_path("gut"))
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text(mode)
+    print(str(log), flush=True)
+    if mode == "cancel":
+        sys.stdin.readline()
+        raise KeyboardInterrupt()
+    return int(mode == "fail")
+m.main = work
+try:
+    sys.exit(m.run_main_with_log_hygiene())
+except KeyboardInterrupt:
+    sys.exit(130)
+"""
+		def launch(mode: str) -> subprocess.Popen:
+			env = dict(os.environ)
+			env.pop(gf_maintenance.MAINTENANCE_KEEP_LOGS_ENV_VAR, None)
+			return subprocess.Popen(
+				[sys.executable, "-B", "-c", worker, str(self.log_root), mode],
+				cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+				text=True, encoding="utf-8", env=env,
+			)
+
+		with launch("cancel") as waiting:
+			try:
+				path = Path(waiting.stdout.readline().strip())
+				self.assertEqual(path.read_text(), "cancel")
+				foreign = self.log_root / "foreign.log"
+				foreign.write_text("historical")
+				for mode, status in (("success", 0), ("fail", 1), ("keep", 0)):
+					with launch(mode) as other:
+						output, error = other.communicate(timeout=30)
+						self.assertEqual(other.returncode, status, error)
+						self.assertNotEqual(Path(output.strip()), path)
+					self.assertEqual(foreign.read_text(), "historical")
+					self.assertEqual(path.read_text(), "cancel")
+				completed = sorted(p.read_text() for p in self.log_root.glob("run-*/gut.log") if gf_maintenance.completed_log_session(p.parent))
+				self.assertEqual(completed, ["fail", "keep"])
+				cleanup = gf_maintenance.maintenance_log_hygiene(self.log_root, remove_all=True)
+				self.assertTrue(cleanup["ok"], cleanup)
+				self.assertEqual(path.read_text(), "cancel")
+				_, error = waiting.communicate(input="finish", timeout=30)
+				self.assertEqual(waiting.returncode, 130, error)
+				self.assertEqual([p.read_text() for p in self.log_root.glob("run-*/gut.log")], ["cancel"])
+			finally:
+				if waiting.poll() is None:
+					waiting.kill()
+					waiting.communicate(timeout=10)
+
+	def test_default_leak_report_reads_one_completed_run_and_preserves_report_paths(self) -> None:
+		self.log_root.mkdir()
+		legacy = self.log_root / "gut.log"
+		legacy.write_text("older")
+		os.utime(legacy, ns=(1, 1))
+		session = gf_maintenance.MaintenanceLogSession.start(_frozen_process_environment())
+		path = session.root / "gdscript_warnings.log"
+		path.write_text("completed")
+		self.assertFalse(session.finish(succeeded=False, keep_logs=False)["errors"])
+		pending = gf_maintenance.MaintenanceLogSession.start(_frozen_process_environment())
+		(pending.root / "gut.log").write_text("running")
+		self.assertFalse(pending.finish(succeeded=False, keep_logs=False, process_quiet=False)["errors"])
+		report = gf_maintenance.godot_exit_leak_report([])
+		self.assertEqual([entry["path"] for entry in report["logs"]], [str(path), str(session.root / "gut.log")])
+		self.assertEqual(report["missing_logs"], [str(session.root / "gut.log")])
+		self.assertTrue(gf_maintenance.godot_exit_leak_report([str(path)])["ok"])
+		preview = gf_maintenance.maintenance_log_hygiene(self.log_root, remove_all=True, dry_run=True)
+		self.assertTrue(preview["ok"])
+		self.assertEqual(preview["candidate_file_count"], 2)
+		self.assertTrue(session.root.is_dir())
+		self.assertTrue(gf_maintenance.maintenance_log_hygiene(self.log_root, remove_all=True)["ok"])
+		self.assertFalse(session.root.exists())
+		self.assertTrue((pending.root / "gut.log").is_file())
+		self.assertEqual(pending.finish(succeeded=False, keep_logs=True)["errors"], [])
+		self.assertTrue(gf_maintenance.completed_log_session(pending.root))
+
+	def test_latest_parallel_run_collects_same_named_logs_across_shards(self) -> None:
+		older = gf_maintenance.MaintenanceLogSession.start(_frozen_process_environment())
+		for name in ("gut.log", "gdscript_warnings.log"):
+			(older.root / name).write_text("clean")
+		self.assertFalse(older.finish(succeeded=True, keep_logs=True)["errors"])
+		os.utime(older.root / ".complete", ns=(1, 1))
+		session = gf_maintenance.MaintenanceLogSession.start(_frozen_process_environment())
+		for shard, name, content in (
+			("a", "gdscript_warnings.log", "clean"),
+			("a", "gut.log", "clean"),
+			("b", "gut.log", "WARNING: ObjectDB instances leaked at exit"),
+		):
+			child = session.root / "parallel-example" / shard / ("run-" + "b" * 32)
+			(child / ".complete").mkdir(parents=True, exist_ok=True)
+			(child / name).write_text(content)
+		self.assertFalse(session.finish(succeeded=True, keep_logs=True)["errors"])
+		report = gf_maintenance.godot_exit_leak_report([])
+		self.assertTrue(report["ok"] and report["has_leaks"], report)
+		self.assertEqual(len(report["logs"]), 3)
+		self.assertTrue(all(Path(log["path"]).is_relative_to(session.root) for log in report["logs"]))
+		with mock.patch.object(sys, "argv", ["gf", "godot-exit-leak-report", "--fail-on-leaks"]), contextlib.redirect_stdout(io.StringIO()):
+			self.assertEqual(gf_maintenance.run_main_with_log_hygiene(), 1)
+		first_shard = session.root / "parallel-example" / "a" / ("run-" + "b" * 32)
+		os.utime(first_shard / "gut.log", ns=(1, 1))
+		partial = gf_maintenance.maintenance_log_hygiene(self.log_root, max_age_days=1)
+		self.assertEqual(partial["removed_file_count"], 1)
+		self.assertTrue((first_shard / ".complete").is_dir())
+		(first_shard / "empty" / "nested").mkdir(parents=True)
+		self.assertEqual(gf_maintenance.maintenance_log_hygiene(self.log_root, remove_all=True)["errors"], [])
+		self.assertEqual(list(self.log_root.iterdir()), [])
+
+	def test_incomplete_log_inventory_cannot_pass_on_older_clean_evidence(self) -> None:
+		self.log_root.mkdir()
+		for name in ("gdscript_warnings.log", "gut.log"):
+			(self.log_root / name).write_text("clean")
+		walk = os.walk
+		def incomplete(root, **options):
+			options["onerror"](PermissionError("unreadable shard"))
+			yield from walk(root, **options)
+		with mock.patch.object(os, "walk", side_effect=incomplete):
+			report = gf_maintenance.godot_exit_leak_report([])
+		self.assertFalse(report["ok"])
+		self.assertEqual(report["missing_logs"], [])
+		self.assertIn("unreadable shard", gf_maintenance.maintenance_rendering.render_godot_exit_leak_report_text(report))
+
+	def test_explicit_cleanup_reports_unknown_writers_and_recovers_exited_writer(self) -> None:
+		worker = """
+import os, sys
+from pathlib import Path
+sys.path.insert(0, "tools")
+import gf_maintenance as m
+s = m.MaintenanceLogSession.start(m.FrozenProcessEnvironment.capture({}), log_root=Path(sys.argv[1]))
+(s.root / "gut.log").write_text("interrupted")
+print(s.root, flush=True)
+sys.stdin.readline()
+os._exit(23)
+"""
+		unknown = self.log_root / ("run-" + "c" * 32)
+		unknown.mkdir(parents=True)
+		(unknown / "gut.log").write_text("no writer information")
+		def clean(**options: bool) -> dict:
+			return gf_maintenance.workspace_log_hygiene(
+				self.log_root, self.log_root.parent / "legacy", remove_all=True, **options,
+			)
+		with subprocess.Popen(
+			[sys.executable, "-B", "-c", worker, str(self.log_root)], cwd=ROOT,
+			stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+		) as child:
+			try:
+				session = Path(child.stdout.readline().strip())
+				running = clean()
+				self.assertEqual(set(running["skipped_sessions"]), {str(unknown), str(session)})
+				self.assertIn(str(session), gf_maintenance.maintenance_rendering.render_maintenance_log_hygiene_text(running))
+				self.assertTrue((session / "gut.log").is_file())
+				child.communicate(input="exit\n", timeout=10)
+			finally:
+				if child.poll() is None:
+					child.kill()
+		self.assertEqual(child.returncode, 23)
+		preview = clean(dry_run=True)
+		self.assertEqual(preview["candidate_files"], [str(session / "gut.log")])
+		self.assertTrue((session / "gut.log").is_file())
+		actual = clean()
+		self.assertTrue(actual["ok"], actual)
+		self.assertEqual(actual["removed_files"], preview["candidate_files"])
+		self.assertFalse(session.exists())
+		self.assertEqual(actual["skipped_sessions"], [str(unknown)])
+		self.assertTrue((unknown / "gut.log").is_file())
+
+	def test_cli_uses_parsed_abbreviations_for_session_creation_and_retention(self) -> None:
+		def work(args: argparse.Namespace, **kwargs: object) -> int:
+			self.assertEqual(args.command, "check")
+			self.assertTrue(args.keep_logs)
+			log = Path(gf_maintenance.godot_log_path("gut"))
+			self.assertNotEqual(log.parent, self.log_root)
+			log.write_text("kept")
+			return 0
+		with mock.patch.object(sys, "argv", ["gf", "--keep", "--json-out", "build/result.json", "check"]), mock.patch.object(
+			gf_maintenance, "main", side_effect=work,
+		), mock.patch.dict(os.environ, {gf_maintenance.MAINTENANCE_KEEP_LOGS_ENV_VAR: "0"}):
+			self.assertEqual(gf_maintenance.run_main_with_log_hygiene(), 0)
+		self.assertEqual([path.read_text() for path in self.log_root.glob("run-*/gut.log")], ["kept"])
+
+	def test_project_profile_cli_keeps_reservations_until_native_cleanup_is_confirmed(self) -> None:
+		for command in ("project-profile-boundary", "project-profile-native-acceptance"):
+			for quiet in (False, True):
+				with self.subTest(command=command, quiet=quiet), tempfile.TemporaryDirectory() as directory:
+					target = Path(directory) / "target"
+					args = ["gf", command, "--json"]
+					if command == "project-profile-boundary":
+						target.mkdir()
+						(target / "gf_project_profile.json").write_text("{}")
+						args.extend(["--root", str(target)])
+					log_root = Path(directory) / "logs"
+
+					def owned_target(*, cleanup_errors, cleanup_permitted, **kwargs):
+						return gf_maintenance.managed_owned_directory(
+							target, cleanup_errors=cleanup_errors, cleanup_permitted=cleanup_permitted,
+						)
+
+					def fail_native(*args, **kwargs):
+						log = Path(gf_maintenance.godot_log_path("layout"))
+						log.write_text("native output")
+						if not quiet:
+							reservation = gf_godot_process.reserve_session_process(
+								gf_process_authority.active_process_environment().values(),
+							)
+							gf_godot_process.publish_session_process(reservation, os.getpid())
+						raise gf_maintenance.gf_project_layout_native.NativeExecutionError(
+							"project_layout.native_unavailable", process_boundary_quiet=quiet,
+						)
+
+					output = io.StringIO()
+					with (
+						mock.patch.object(gf_maintenance, "GODOT_LOG_DIR", log_root),
+						mock.patch.object(gf_godot_process, "SESSION_LOG_ROOT", log_root),
+						mock.patch.object(gf_maintenance, "managed_validation_directory", owned_target),
+						mock.patch.object(gf_maintenance, "PROJECT_PROFILE_ACCEPTANCE_GENERATED_FILES", 1),
+						mock.patch.object(gf_maintenance, "run_project_layout_native", side_effect=fail_native),
+						mock.patch.object(sys, "argv", args),
+						contextlib.redirect_stdout(output), contextlib.redirect_stderr(io.StringIO()),
+					):
+						self.assertEqual(gf_maintenance.run_main_with_log_hygiene(), 1)
+					report = json.loads(output.getvalue())
+					boundary = report if command == "project-profile-boundary" else report["analysis"]
+					self.assertIs(boundary["process_boundary_quiet"], quiet)
+					session, = log_root.iterdir()
+					self.assertEqual(gf_maintenance.completed_log_session(session), quiet)
+					cleanup = gf_maintenance.maintenance_log_hygiene(log_root, remove_all=True)
+					self.assertTrue(cleanup["ok"], cleanup)
+					if quiet:
+						self.assertFalse(session.exists())
+					else:
+						self.assertEqual(cleanup["skipped_sessions"], [session.name])
+						self.assertEqual((session / "layout.log").read_text(), "native output")
+						writer = session / f".writer-{os.getpid()}"
+						self.assertTrue((writer / ".unconfirmed").is_dir())
+						self.assertEqual(len(list(writer.glob(f"group-{os.getpid()}-launch-*"))), 1)
+
+	def test_orphan_recovery_waits_for_child_group_and_unpublished_launch(self) -> None:
+		with subprocess.Popen([sys.executable, "-B", "-c", "pass"]) as owner:
+			owner.wait(timeout=10)
+		token = "b" * 32
+		session = self.log_root / f"run-{token}"
+		writer = session / f".writer-{owner.pid}"
+		writer.mkdir(parents=True)
+		log = session / "gut.log"
+		log.write_text("child evidence")
+		environment = {gf_godot_process.LOG_SESSION_ENV: token}
+		with mock.patch.object(gf_godot_process, "SESSION_LOG_ROOT", self.log_root), subprocess.Popen(
+			[sys.executable, "-B", "-c", "import sys; sys.stdin.read()"],
+			stdin=subprocess.PIPE, start_new_session=os.name != "nt",
+		) as child:
+			try:
+				reservation = gf_godot_process.reserve_session_process(environment)
+				gf_godot_process.publish_session_process(reservation, child.pid)
+				protected = gf_maintenance.maintenance_log_hygiene(self.log_root, remove_all=True)
+				self.assertEqual(protected["skipped_sessions"], [session.name])
+				self.assertTrue(log.is_file())
+				child.communicate(timeout=10)
+				pending = gf_godot_process.reserve_session_process(environment)
+				self.assertEqual(gf_maintenance.maintenance_log_hygiene(self.log_root, remove_all=True)["skipped_sessions"], [session.name])
+				pending.rmdir()
+			finally:
+				if child.poll() is None:
+					child.kill()
+		self.assertTrue(gf_maintenance.maintenance_log_hygiene(self.log_root, remove_all=True)["ok"])
+		self.assertFalse(session.exists())
+
+	def test_supervisor_registers_child_before_notifying_caller(self) -> None:
+		session = gf_maintenance.MaintenanceLogSession.start(_frozen_process_environment())
+		writer = session.root / f".writer-{os.getpid()}"
+		published = []
+		with mock.patch.object(gf_godot_process, "SESSION_LOG_ROOT", self.log_root):
+			result = gf_process_supervisor.run_supervised_process(
+				[sys.executable, "-B", "-c", "pass"], cwd=ROOT, timeout_seconds=10,
+				environment=session.environment.values(),
+				process_started_callback=lambda pid: published.extend(writer.glob(f"group-{pid}-launch-*")),
+			)
+		self.assertTrue(result.process_boundary_quiescent)
+		self.assertEqual(len(published), 1)
+		(session.root / "gut.log").write_text("kept")
+		self.assertEqual(session.finish(succeeded=True, keep_logs=True)["errors"], [])
+		self.assertEqual(list((session.root / ".complete").iterdir()), [])
+
+	def test_posix_recovery_requires_absence_of_the_process_group(self) -> None:
+		with mock.patch.object(os, "name", "posix"), mock.patch.object(
+			os, "killpg", side_effect=[None, PermissionError(), ProcessLookupError()], create=True,
+		) as probe, mock.patch.object(os, "kill") as leader_probe:
+			self.assertFalse(gf_maintenance._log_process_exited(321, group=True))
+			self.assertFalse(gf_maintenance._log_process_exited(321, group=True))
+			self.assertTrue(gf_maintenance._log_process_exited(321, group=True))
+		self.assertEqual(probe.call_args_list, [mock.call(321, 0)] * 3)
+		leader_probe.assert_not_called()
+
+	def test_protected_project_check_cannot_register_writers_in_a_parent_session(self) -> None:
+		parent = gf_maintenance.MaintenanceLogSession.start(_frozen_process_environment())
+		def inspect(args, **_kwargs):
+			values = gf_process_authority.active_process_environment().values()
+			self.assertNotIn(gf_godot_process.LOG_SESSION_ENV, values)
+			return 0
+		with mock.patch.object(sys, "argv", ["gf", "project-profile-boundary", "--root", str(self.log_root.parent)]), mock.patch.object(
+			gf_maintenance, "capture_maintenance_process_environment", return_value=parent.environment.values(),
+		), mock.patch.object(gf_maintenance, "main", side_effect=inspect):
+			self.assertEqual(gf_maintenance.run_main_with_log_hygiene(), 0)
+		self.assertIn(gf_godot_process.LOG_SESSION_ENV, parent.environment.values())
+		self.assertEqual(parent.finish(succeeded=True, keep_logs=False)["errors"], [])
+
+	def test_new_child_launch_during_orphan_inspection_keeps_the_session(self) -> None:
+		session = self.log_root / ("run-" + "d" * 32)
+		writer = session / ".writer-123"
+		(writer / "group-456-launch-first").mkdir(parents=True)
+		(session / "gut.log").write_text("handoff")
+		def exited(pid, *, group=False):
+			if group:
+				(writer / "launch-next").mkdir(exist_ok=True)
+			return True
+		with mock.patch.object(gf_maintenance, "_log_process_exited", side_effect=exited):
+			report = gf_maintenance.maintenance_log_hygiene(self.log_root, remove_all=True)
+		self.assertEqual(report["skipped_sessions"], [session.name])
+		self.assertEqual((session / "gut.log").read_text(), "handoff")
+
+	def test_check_service_does_not_clean_foreign_logs(self) -> None:
+		self.log_root.mkdir()
+		foreign = self.log_root / "other.log"
+
+		def run(**kwargs: object) -> dict:
+			frozen = gf_maintenance.freeze_maintenance_invocation_environment(kwargs["process_environment"])
+			env = frozen.values()
+			directory = gf_maintenance.session_log_directory(self.log_root, env)
+			(directory / "gut.log").write_text("own")
+			foreign.write_text("foreign")
+			return {"ok": True, "results": []}
+
+		values = dict(os.environ)
+		values[gf_maintenance.MAINTENANCE_KEEP_LOGS_ENV_VAR] = "0"
+		outer_environment = gf_maintenance.FrozenProcessEnvironment.capture(values)
+		outer = gf_process_authority.freeze_process_authority(outer_environment, cwd=ROOT)
+		with gf_process_authority.activate_process_context(outer), mock.patch.object(
+			gf_maintenance, "run_checks", side_effect=run,
+		):
+			self.assertTrue(gf_maintenance.run_checks_with_log_hygiene()["ok"])
+			self.assertIs(gf_process_authority.active_process_authority(), outer)
+		self.assertEqual(list(self.log_root.iterdir()), [foreign])
+
 	def test_string_array_constants_stop_at_their_own_inline_or_multiline_close(self) -> None:
 		for layout in (
 			'["gf.kernel", "gf.standard"]',
@@ -952,21 +1357,19 @@ class MaintenanceInvocationAuthorityTests(unittest.TestCase):
 			return_value=frozen,
 		), mock.patch.object(
 			gf_maintenance,
-			"maintenance_log_snapshot",
-			return_value=({}, []),
-		), mock.patch.object(
-			gf_maintenance,
 			"run_checks",
 			return_value=check_data,
 		) as run_checks, mock.patch.object(
-			gf_maintenance,
-			"finalize_maintenance_log_session",
+			gf_maintenance.MaintenanceLogSession,
+			"finish",
 			return_value=finalization,
 		) as finalize:
 			actual = gf_maintenance.run_checks_with_log_hygiene()
 
 		self.assertIs(actual, check_data)
-		self.assertIs(run_checks.call_args.kwargs["process_environment"], frozen)
+		actual_environment = run_checks.call_args.kwargs["process_environment"].values()
+		self.assertRegex(actual_environment.pop(gf_maintenance.LOG_SESSION_ENV), r"^[0-9a-f]{32}$")
+		self.assertEqual(actual_environment, frozen.values())
 		self.assertTrue(finalize.call_args.kwargs["keep_logs"])
 
 	def test_log_finalizer_cannot_mask_primary_cleanup_debt(self) -> None:
@@ -978,15 +1381,11 @@ class MaintenanceInvocationAuthorityTests(unittest.TestCase):
 		secondary = RuntimeError("fixture log finalizer failure")
 		with mock.patch.object(
 			gf_maintenance,
-			"maintenance_log_snapshot",
-			return_value=({}, []),
-		), mock.patch.object(
-			gf_maintenance,
 			"run_checks",
 			side_effect=primary,
 		), mock.patch.object(
-			gf_maintenance,
-			"finalize_maintenance_log_session",
+			gf_maintenance.MaintenanceLogSession,
+			"finish",
 			side_effect=secondary,
 		), self.assertRaises(
 			gf_process_supervisor.SupervisedProcessCleanupError
@@ -1008,15 +1407,11 @@ class MaintenanceInvocationAuthorityTests(unittest.TestCase):
 		)
 		with mock.patch.object(
 			gf_maintenance,
-			"maintenance_log_snapshot",
-			return_value=({}, []),
-		), mock.patch.object(
-			gf_maintenance,
 			"run_checks",
 			side_effect=primary,
 		), mock.patch.object(
-			gf_maintenance,
-			"finalize_maintenance_log_session",
+			gf_maintenance.MaintenanceLogSession,
+			"finish",
 			side_effect=secondary,
 		), self.assertRaises(
 			gf_process_supervisor.SupervisedProcessCleanupError
@@ -1050,14 +1445,14 @@ class MaintenanceInvocationAuthorityTests(unittest.TestCase):
 			"frozen_environment_value",
 			side_effect=windows_environment_value,
 		), mock.patch.object(
-			gf_maintenance,
-			"maintenance_log_snapshot",
+			gf_maintenance.MaintenanceLogSession,
+			"start",
 		) as snapshot, mock.patch.object(
 			gf_maintenance,
 			"run_checks",
 		) as run_checks, mock.patch.object(
-			gf_maintenance,
-			"finalize_maintenance_log_session",
+			gf_maintenance.MaintenanceLogSession,
+			"finish",
 		) as finalize:
 			with self.assertRaises(
 				gf_executable_resolution.EnvironmentNameAmbiguityError
@@ -1085,10 +1480,10 @@ class MaintenanceInvocationAuthorityTests(unittest.TestCase):
 				), mock.patch.object(
 					gf_maintenance, "configure_stdio",
 				), mock.patch.object(
-					gf_maintenance, "maintenance_log_snapshot",
+					gf_maintenance.MaintenanceLogSession, "start",
 					side_effect=AssertionError("argument validation must precede log traversal"),
 				) as snapshot, mock.patch.object(
-					gf_maintenance, "finalize_maintenance_log_session",
+					gf_maintenance.MaintenanceLogSession, "finish",
 				) as finalize, mock.patch.object(
 					gf_process_authority, "freeze_process_authority",
 				) as authority, contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
@@ -1100,9 +1495,7 @@ class MaintenanceInvocationAuthorityTests(unittest.TestCase):
 				finalize.assert_not_called()
 				authority.assert_not_called()
 
-	def test_valid_cli_parses_once_and_preserves_before_and_after_log_snapshots(self) -> None:
-		before = {"existing.log": (1, 2, 3, 4)}
-		after = {**before, "new.log": (5, 6, 7, 8)}
+	def test_read_only_cli_parses_once_without_creating_logs(self) -> None:
 		parser = gf_maintenance.build_maintenance_cli_parser()
 		with mock.patch.object(
 			sys, "argv", ["gf_maintenance.py", "summary", "--keep-logs", "--json"],
@@ -1113,7 +1506,7 @@ class MaintenanceInvocationAuthorityTests(unittest.TestCase):
 		) as build_parser, mock.patch.object(
 			parser, "parse_args", wraps=parser.parse_args,
 		) as parse_args, mock.patch.object(
-			gf_maintenance, "maintenance_log_snapshot", side_effect=[(before, []), (after, [])],
+			gf_maintenance.MaintenanceLogSession, "start", wraps=gf_maintenance.MaintenanceLogSession.start,
 		) as snapshot, mock.patch.object(
 			gf_maintenance, "project_summary", return_value={"ok": True},
 		) as summary, mock.patch.object(
@@ -1124,7 +1517,8 @@ class MaintenanceInvocationAuthorityTests(unittest.TestCase):
 			self.assertEqual(gf_maintenance.run_main_with_log_hygiene(), 0)
 		build_parser.assert_called_once_with()
 		parse_args.assert_called_once_with(["--keep-logs", "summary", "--json"])
-		self.assertEqual(snapshot.call_count, 2)
+		snapshot.assert_not_called()
+		self.assertFalse(self.log_root.exists())
 		summary.assert_called_once_with(include_release=False, artifact_manifest="")
 		remove_logs.assert_not_called()
 
@@ -1157,12 +1551,8 @@ class MaintenanceInvocationAuthorityTests(unittest.TestCase):
 			"main",
 			side_effect=run_main,
 		), mock.patch.object(
-			gf_maintenance,
-			"maintenance_log_snapshot",
-			return_value=({}, []),
-		), mock.patch.object(
-			gf_maintenance,
-			"finalize_maintenance_log_session",
+			gf_maintenance.MaintenanceLogSession,
+			"finish",
 			return_value={"errors": []},
 		) as finalize, mock.patch.dict(os.environ, {}, clear=False):
 			exit_code = gf_maintenance.run_main_with_log_hygiene()
@@ -1193,12 +1583,8 @@ class MaintenanceInvocationAuthorityTests(unittest.TestCase):
 			"main",
 			side_effect=primary,
 		), mock.patch.object(
-			gf_maintenance,
-			"maintenance_log_snapshot",
-			return_value=({}, []),
-		), mock.patch.object(
-			gf_maintenance,
-			"finalize_maintenance_log_session",
+			gf_maintenance.MaintenanceLogSession,
+			"finish",
 			side_effect=secondary,
 		), self.assertRaises(KeyboardInterrupt) as raised:
 			gf_maintenance.run_main_with_log_hygiene()
@@ -5039,6 +5425,7 @@ class ProjectLayoutProfileTests(unittest.TestCase):
 			def interrupt(command, **kwargs):
 				log = Path(command[command.index("--log-file") + 1])
 				self.assertEqual(log.parent, owned / "logs")
+				self.assertNotIn(gf_godot_process.LOG_SESSION_ENV, kwargs["environment"])
 				kwargs["on_quiet_failure"]()
 				raise primary
 
@@ -5046,8 +5433,9 @@ class ProjectLayoutProfileTests(unittest.TestCase):
 				mock.patch.object(native, "resolve_godot_executable", return_value="trusted-godot"), \
 				mock.patch.object(native, "run_supervised_process_bytes", side_effect=interrupt), \
 				self.assertRaises(KeyboardInterrupt) as raised:
-				native.run_native_analysis({}, trusted_root=trusted, protected_root=trusted, environment={},
-					temporary_directory=temporary_directory, private_environment=lambda *_args: {},
+				native.run_native_analysis({}, trusted_root=trusted, protected_root=trusted,
+					environment={gf_godot_process.LOG_SESSION_ENV: "b" * 32},
+					temporary_directory=temporary_directory, private_environment=lambda project, user, env: dict(env),
 					on_quiet_failure=mark_target_quiet)
 
 			self.assertIs(raised.exception, primary)
@@ -19611,6 +19999,51 @@ class WorkspaceExecutionBoundaryTests(unittest.TestCase):
 			)
 		self.assertTrue(state["permitted"])
 
+	def test_parallel_keep_logs_collects_successful_workers_before_workspace_cleanup(self) -> None:
+		with tempfile.TemporaryDirectory() as directory:
+			base = Path(directory)
+			workspace = base / "worker"
+			logs = workspace / "ai_analysis/godot_logs"
+			logs.mkdir(parents=True)
+			(logs / "gut.log").write_bytes(b"worker diagnostics")
+			destination = base / "parent"
+			destination.mkdir()
+			for keep in ("0", "1"):
+				with self.subTest(keep=keep):
+					plan = _synthetic_parallel_shard_plan("worker", ("docs",))
+					command = (str(Path(sys.executable).resolve()), "-V")
+					shard = gf_maintenance.ParallelShard("worker", command, workspace, 1.0, {
+						gf_maintenance.MAINTENANCE_KEEP_LOGS_ENV_VAR: keep,
+					})
+					result = gf_maintenance.ParallelShardResult(
+						name="worker", command=command, workspace=workspace, exit_code=0, process_exit_code=0,
+						stdout="", stderr="", timed_out=False, cancelled=False, duration_seconds=0.1,
+						pid=123, started=True, process_boundary_quiescent=True,
+					)
+					prepared = gf_maintenance.PreparedParallelFullBatch(
+						0, (plan,), base, (shard,), {"worker": base / "report.json"}, {"worker": {}}, [],
+					)
+					fingerprint = "b" * 64
+					reports = {"ok": True, "results": [{"name": "docs", "exit_code": 0}]}
+					cleanup = {"permitted": True}
+					errors = []
+					with mock.patch.object(gf_maintenance, "GODOT_LOG_DIR", destination), mock.patch.object(
+						gf_maintenance.gf_parallel_validation, "run_parallel_shards", return_value=[result],
+					), mock.patch.object(gf_maintenance, "load_parallel_shard_report", return_value=(reports, "")), mock.patch.object(
+						gf_maintenance, "workspace_fingerprint", return_value={"fingerprint": fingerprint},
+					):
+						failed = gf_maintenance.execute_prepared_parallel_full_batch(
+							prepared, jobs=1, suite_deadline=None, fail_fast=False, output_callback=None,
+							progress_callback=None, captured_workspace=mock.Mock(workspace_fingerprint=fingerprint),
+							git_process=_SHARED_PROCESS_AUTHORITY.git, validation_catalog=gf_maintenance._VALIDATION_CATALOG,
+							expected_checks_by_shard={"worker": ["docs"]}, expected_check_graphs_by_shard={"worker": {}},
+							cleanup_state=cleanup, occurrences={}, parallel_shard_reports=[], failed_shards=[],
+							log_copy_errors=errors, shard_results=[], validation_occurrences_out=None,
+						)
+					self.assertEqual(failed, set())
+					self.assertTrue(cleanup["permitted"], errors)
+					self.assertEqual([p.read_bytes() for p in destination.rglob("gut.log")], [b"worker diagnostics"] if keep == "1" else [])
+
 	def test_quiet_full_failure_preserves_logs_if_result_processing_is_interrupted(self) -> None:
 		plan = _synthetic_parallel_shard_plan("first", ("docs",))
 		command = (str(Path(sys.executable).resolve()), "-V")
@@ -19630,7 +20063,7 @@ class WorkspaceExecutionBoundaryTests(unittest.TestCase):
 				raise interrupted
 
 		with mock.patch.object(gf_maintenance.gf_parallel_validation, "run_parallel_shards", return_value=[result]), \
-			mock.patch.object(gf_maintenance, "collect_parallel_failure_logs", return_value=[]) as collect, \
+			mock.patch.object(gf_maintenance, "collect_parallel_logs", return_value=[]) as collect, \
 			self.assertRaises(KeyboardInterrupt) as raised:
 			gf_maintenance.execute_prepared_parallel_full_batch(
 				prepared, jobs=1, suite_deadline=None, fail_fast=False, output_callback=None,
@@ -20340,7 +20773,7 @@ class WorkspaceExecutionBoundaryTests(unittest.TestCase):
 				return_value={"fingerprint": "b" * 64},
 			), mock.patch.object(
 				gf_maintenance,
-				"collect_parallel_failure_logs",
+				"collect_parallel_logs",
 				return_value=[],
 			), mock.patch.object(
 				gf_maintenance,
@@ -22235,7 +22668,7 @@ class ValidationShadowIntegrationTests(unittest.TestCase):
 				return_value={"fingerprint": "b" * 64},
 			), mock.patch.object(
 				gf_maintenance,
-				"collect_parallel_failure_logs",
+				"collect_parallel_logs",
 				return_value=["first: synthetic copy failure"],
 			):
 				with self.assertRaises(
@@ -22404,7 +22837,7 @@ class ValidationShadowIntegrationTests(unittest.TestCase):
 				return_value={"fingerprint": "b" * 64},
 			), mock.patch.object(
 				gf_maintenance,
-				"collect_parallel_failure_logs",
+				"collect_parallel_logs",
 			) as collect_logs:
 				with self.assertRaises(
 					gf_maintenance.WorkspaceSnapshotError,
@@ -23510,6 +23943,71 @@ class ApiCatalogGitBatchTests(unittest.TestCase):
 					self.assertEqual(reader.call_count, 6)
 					for call, ref in zip(reader.call_args_list, (commits[0],) * 2 + (commits[1],) * 2 + (commits[0],) * 2):
 						self.assertTrue(call.kwargs["stdin_bytes"].startswith(ref.encode("ascii") + b":"))
+
+
+class AssetStoreFieldTests(unittest.TestCase):
+	def setUp(self) -> None:
+		directory = tempfile.TemporaryDirectory()
+		self.addCleanup(directory.cleanup)
+		self.path = Path(directory.name) / "ASSET_STORE.md"
+		self.versions = "- Current release version: `1.0.0`\n- Release tag: `1.0.0`\n"
+		self.enabled = "- Self disclose AI usage: `Enabled`\n"
+
+	def test_only_the_fields_own_closed_fence_supplies_a_value(self) -> None:
+		for body in (
+			"- Tags:\n- Next:\n```\nBorrowed\n```",
+			"- Tags:\n\nSome prose\n\n```\nBorrowed\n```",
+			"- Tags:\n    ```\nIndented code\n    ```",
+			"- Tags:\n```text\nUnclosed",
+			"- Tags:\n```\n \t\n```\n- Next:\n```\nBorrowed\n```",
+			"- Tags:\n````\nUnclosed\n```",
+			"- Tags:\n```\nUnclosed\n```trailing",
+			"- Tags:\n~~~\nUnclosed\n```",
+			"- Tags:\n```\nUnclosed\n    ```",
+			"- Tags:\n```bad`info\nNot a block\n```",
+			"~~~~\n- Tags:\n```\nExample\n```\n~~~~",
+			"    - Tags:\n```\nIndented marker\n```",
+		):
+			with self.subTest(body=body):
+				self.path.write_text(self.versions + body, encoding="utf-8")
+				with self.assertRaisesRegex(SystemExit, "Tags"):
+					gf_maintenance.gf_release_notes.check_asset_store(self.path, "1.0.0")
+
+	def test_real_disclosure_cannot_borrow_or_be_disabled_by_a_code_example(self) -> None:
+		for following in (
+			"- Next:\n```\nBorrowed\n```",
+			"- Example:\n```\n- Self disclose AI usage: `Disabled`\n```",
+		):
+			with self.subTest(following=following):
+				body = self.enabled + "- Tags:\n```\nTools\n```\n- AI disclose reason:\n" + following
+				self.path.write_text(self.versions + body, encoding="utf-8")
+				with self.assertRaisesRegex(SystemExit, "AI disclose reason"):
+					gf_maintenance.gf_release_notes.check_asset_store(self.path, "1.0.0")
+
+	def test_release_and_maintenance_read_the_same_closed_fences(self) -> None:
+		for indent in range(4):
+			with self.subTest(indent=indent):
+				gap = " " * indent
+				body = (
+					"~~~~\n- Tags:\n```\nExample\n```\n~~~~\n"
+					"- Tags:\n\n \t\n" + gap + "~~~text\nTools, Editor\n" + gap + "~~~~\t\n"
+					"- AI disclose reason:\n" + gap + "````text\nExamples:\n```\n"
+					"- Tags:\n~~~~\n\nReviewed.\n" + gap + "`````\n"
+				)
+				self.path.write_text(self.versions + self.enabled + body, encoding="utf-8")
+				gf_maintenance.gf_release_notes.check_asset_store(self.path, "1.0.0")
+				with mock.patch.object(gf_maintenance, "ROOT", self.path.parent):
+					metadata = gf_maintenance.read_asset_store_metadata()
+				self.assertEqual(metadata["tags"], ["Tools", "Editor"])
+				self.assertEqual(metadata["ai_disclose_reason"], "Examples:\n```\n- Tags:\n~~~~\n\nReviewed.")
+
+	def test_disclosure_and_tag_limits_keep_their_existing_meaning(self) -> None:
+		body = "- Self disclose AI usage: `Disabled`\n- Tags:\n```\n"
+		self.path.write_text(self.versions + body + "one,two,three,four,five\n```", encoding="utf-8")
+		gf_maintenance.gf_release_notes.check_asset_store(self.path, "1.0.0")
+		self.path.write_text(self.versions + body + "one,two,three,four,five,six\n```", encoding="utf-8")
+		with self.assertRaisesRegex(SystemExit, "Tags"):
+			gf_maintenance.gf_release_notes.check_asset_store(self.path, "1.0.0")
 
 
 class ChangelogBaselinePolicyTests(unittest.TestCase):

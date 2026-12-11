@@ -12,7 +12,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, ContextManager, Mapping
 
-from gf_godot_process import resolve_godot_executable
+from gf_executable_resolution import remove_owned_environment_value
+from gf_godot_process import LOG_SESSION_ENV, resolve_godot_executable, session_log_directory
 from gf_path_security import (
 	PinnedReadError, path_has_reparse_component, path_is_inside_lexical, read_pinned_regular_file,
 )
@@ -70,9 +71,11 @@ def run_native_analysis(
 			(fixture / "request.json").write_bytes(payload)
 			private = private_environment(fixture, owned_root / "u", environment)
 			engine = resolve_godot_executable(environment=private, cwd=fixture)
-			log_root = trusted_root / "ai_analysis/godot_logs"
+			log_root = session_log_directory(trusted_root / "ai_analysis/godot_logs", environment)
 			if protected_root is not None and path_is_inside_lexical(protected_root, log_root):
 				log_root = owned_root / "logs"
+				private = dict(private)
+				remove_owned_environment_value(private, LOG_SESSION_ENV)
 			if path_has_reparse_component(log_root):
 				raise PinnedReadError("project_layout.log_root_unavailable")
 			log_root.mkdir(parents=True, exist_ok=True)

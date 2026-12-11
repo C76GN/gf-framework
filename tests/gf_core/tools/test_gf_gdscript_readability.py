@@ -61,6 +61,23 @@ class ReadabilityTests(unittest.TestCase):
 		issues.append({"rule": "caller_added"})
 		self.assertEqual(readability.audit_source(path, source), expected)
 
+	def test_expression_index_builds_once_per_distinct_group_view(self) -> None:
+		for condition, expected_builds in [
+			("a and b and c", 1),
+			("items[key] and b and c", 2),
+			("receiver.if(true) and b and c", 2),
+		]:
+			with self.subTest(condition=condition), patch.object(
+				readability, "_build_expression_layout_candidates",
+				wraps=readability._build_expression_layout_candidates,
+			) as build:
+				issues = readability.audit_source("addons/gf/fixture.gd", f"consume({condition})\n")
+				self.assertEqual(
+					[(issue["rule"], issue["line"], issue["column"]) for issue in issues],
+					[("condition_layout", 1, 9), ("list_layout", 1, 9)],
+				)
+				self.assertEqual(build.call_count, expected_builds)
+
 	def test_comments_and_literal_payloads_are_not_executable_code(self) -> None:
 		source = '# if a: return; func(): pass\nvar text: String = "if a: return; func(): pass #"\n'
 		self.assertEqual(self.rules(source), set())

@@ -14,7 +14,7 @@ import tempfile
 import time
 import zipfile
 
-from gf_godot_process import resolve_godot_executable
+from gf_godot_process import resolve_godot_executable, session_log_directory
 from gf_extension_export_check import REJECTED, export_policy_error, policy_verdict
 from gf_path_security import path_has_reparse_component
 from gf_process_supervisor import SupervisedProcessCleanupError, exception_has_cleanup_debt, run_supervised_process
@@ -128,7 +128,7 @@ def run_acceptance(godot: str, archive: Path | None = None, *, deadline: float |
         raise RuntimeError("The export acceptance requires Windows x86_64 and its Godot export template.")
     build = ROOT / "build"
     build.mkdir(exist_ok=True)
-    log_root = ROOT / "ai_analysis/godot_logs"
+    log_root = session_log_directory(ROOT / "ai_analysis/godot_logs", os.environ)
     log_root.mkdir(parents=True, exist_ok=True)
     logs = Path(tempfile.mkdtemp(prefix="extension-export-", dir=log_root))
     if deadline is None:

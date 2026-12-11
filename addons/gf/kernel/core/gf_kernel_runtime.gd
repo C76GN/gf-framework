@@ -41,39 +41,6 @@ enum LifecycleState {
 }
 
 
-# --- 常量 ---
-
-## 事务字典中 active 字段的键名。
-## [br]
-## @api private
-const _TRANSACTION_ACTIVE_KEY: String = "active"
-
-## 事务字典中 cancelled 字段的键名。
-## [br]
-## @api private
-const _TRANSACTION_CANCELLED_KEY: String = "cancelled"
-
-## 事务字典中 failed 字段的键名。
-## [br]
-## @api private
-const _TRANSACTION_FAILED_KEY: String = "failed"
-
-## 事务字典中 generation 字段的键名。
-## [br]
-## @api private
-const _TRANSACTION_GENERATION_KEY: String = "generation"
-
-## 事务字典中 id 字段的键名。
-## [br]
-## @api private
-const _TRANSACTION_ID_KEY: String = "id"
-
-## 事务字典中 label 字段的键名。
-## [br]
-## @api private
-const _TRANSACTION_LABEL_KEY: String = "label"
-
-
 # --- 私有变量 ---
 
 ## 当前架构主生命周期状态。
@@ -89,12 +56,7 @@ var _lifecycle_generation: int = 0
 ## 尚未从运行时登记表移除的事务上下文。
 ## [br]
 ## @api private
-var _transactions: Array[Dictionary] = []
-
-## 下一个运行时事务使用的正整数 ID。
-## [br]
-## @api private
-var _next_transaction_id: int = 1
+var _transactions: Dictionary[Transaction, bool] = {}
 
 
 # --- 框架内部方法 ---
@@ -384,7 +346,6 @@ func begin_dispose() -> bool:
 		return false
 	_lifecycle_generation += 1
 	_state = LifecycleState.DISPOSING
-	_mark_transactions_cancelled()
 	return true
 
 
@@ -408,83 +369,61 @@ func finish_dispose() -> void:
 ## [br]
 ## @param label: 事务诊断名称。
 ## [br]
-## @return 事务上下文字典。
-## [br]
-## @schema return: Dictionary with id, label, generation, active, failed, and cancelled fields.
-func begin_transaction(label: String) -> Dictionary:
-	var transaction: Dictionary = {
-		_TRANSACTION_ID_KEY: _next_transaction_id,
-		_TRANSACTION_LABEL_KEY: label,
-		_TRANSACTION_GENERATION_KEY: _lifecycle_generation,
-		_TRANSACTION_ACTIVE_KEY: true,
-		_TRANSACTION_FAILED_KEY: false,
-		_TRANSACTION_CANCELLED_KEY: false,
-	}
-	_next_transaction_id += 1
-	_transactions.append(transaction)
+## @return 仅由此运行时登记的事务句柄。
+func begin_transaction(label: String) -> Transaction:
+	var transaction: Transaction = Transaction.new(
+		get_instance_id(),
+		_lifecycle_generation,
+		label
+	)
+	_transactions[transaction] = true
 	return transaction
 
 
-## 完成一个运行时事务上下文。
+## 移除本实例登记的事务；重复完成或传入其他实例的句柄无副作用。
 ## [br]
 ## @api framework_internal
 ## [br]
 ## @layer kernel/core
 ## [br]
-## @param transaction: begin_transaction() 返回的事务上下文。
-## [br]
-## @schema transaction: Dictionary returned by begin_transaction().
-func finish_transaction(transaction: Dictionary) -> void:
-	if transaction.is_empty():
-		return
-	transaction[_TRANSACTION_ACTIVE_KEY] = false
-	var transaction_id: int = _get_transaction_id(transaction)
-	for index: int in range(
-		_transactions.size() - 1,
-		-1,
-		-1
-	):
-		if _get_transaction_id(_transactions[index]) == transaction_id:
-			_transactions.remove_at(index)
-			return
+## @param transaction: begin_transaction() 返回的事务。
+func finish_transaction(transaction: Transaction) -> void:
+	if transaction != null:
+		var _removed: bool = _transactions.erase(transaction)
 
 
-## 检查事务是否已经被全局失败或 dispose 失效。
+## 只有本实例仍登记且属于当前代际的事务可以继续。
 ## [br]
 ## @api framework_internal
 ## [br]
 ## @layer kernel/core
 ## [br]
-## @param transaction: begin_transaction() 返回的事务上下文。
+## @param transaction: 待检查的事务。
 ## [br]
-## @schema transaction: Dictionary returned by begin_transaction().
-## [br]
-## @return 事务已失效时返回 true。
-func is_transaction_invalidated(transaction: Dictionary) -> bool:
-	if transaction.is_empty():
-		return true
-	if _get_transaction_bool(transaction, _TRANSACTION_FAILED_KEY):
-		return true
-	if _get_transaction_bool(transaction, _TRANSACTION_CANCELLED_KEY):
-		return true
-	return _get_transaction_generation(transaction) != _lifecycle_generation
+## @return 事务无效、已完成、属于其他运行时或代际过期时返回 true。
+func is_transaction_invalidated(transaction: Transaction) -> bool:
+	return (
+		transaction == null
+		or not _transactions.has(transaction)
+		or transaction._generation != _lifecycle_generation
+	)
 
 
-## 检查事务是否因为全局初始化失败而失效。
+## 检查本实例是否在初始化失败时标记了该事务；完成后仍保留失败原因。
 ## [br]
 ## @api framework_internal
 ## [br]
 ## @layer kernel/core
 ## [br]
-## @param transaction: begin_transaction() 返回的事务上下文。
+## @param transaction: 待检查的事务。
 ## [br]
-## @schema transaction: Dictionary returned by begin_transaction().
-## [br]
-## @return 全局初始化失败触发事务失效时返回 true。
-func is_transaction_failed(transaction: Dictionary) -> bool:
-	if transaction.is_empty():
-		return false
-	return _get_transaction_bool(transaction, _TRANSACTION_FAILED_KEY)
+## @return 本运行时曾将该事务标记为失败时返回 true。
+func is_transaction_failed(transaction: Transaction) -> bool:
+	return (
+		transaction != null
+		and transaction._owner_id == get_instance_id()
+		and transaction._failed
+	)
 
 
 # --- 私有/辅助方法 ---
@@ -493,56 +432,60 @@ func is_transaction_failed(transaction: Dictionary) -> bool:
 ## [br]
 ## @api private
 func _mark_transactions_failed() -> void:
-	for transaction: Dictionary in _transactions:
-		transaction[_TRANSACTION_FAILED_KEY] = true
+	for transaction: Transaction in _transactions:
+		transaction._failed = true
 
 
-## 将当前登记的所有事务标记为已取消。
+# --- 内部类 ---
+
+## Transaction: 由创建方运行时按对象身份登记的生命周期事务。
 ## [br]
-## @api private
-func _mark_transactions_cancelled() -> void:
-	for transaction: Dictionary in _transactions:
-		transaction[_TRANSACTION_CANCELLED_KEY] = true
-
-
-## 从事务字典读取 ID，缺失或类型不符时返回零。
+## @api framework_internal
 ## [br]
-## @api private
-func _get_transaction_id(transaction: Dictionary) -> int:
-	return _get_transaction_int(transaction, _TRANSACTION_ID_KEY)
+## @layer kernel/core
+class Transaction:
+	extends RefCounted
 
 
-## 从事务字典读取生命周期 generation，缺失或类型不符时返回零。
-## [br]
-## @api private
-func _get_transaction_generation(transaction: Dictionary) -> int:
-	return _get_transaction_int(transaction, _TRANSACTION_GENERATION_KEY)
+	# --- 私有变量 ---
+
+	## 创建方实例 ID，用于在事务结束后识别失败归属。
+	## [br]
+	## @api private
+	var _owner_id: int
+
+	## 开始事务时的生命周期代际。
+	## [br]
+	## @api private
+	var _generation: int
+
+	## 调试器中显示的操作名称。
+	## [br]
+	## @api private
+	var _label: String
+
+	## 初始化失败时由所属运行时标记。
+	## [br]
+	## @api private
+	var _failed: bool = false
 
 
-## 读取整数或浮点字段并转为 int；字段缺失或类型不符时返回零。
-## [br]
-## @api private
-func _get_transaction_int(transaction: Dictionary, key: String) -> int:
-	if not transaction.has(key):
-		return 0
-	var value: Variant = transaction[key]
-	if value is int:
-		var int_value: int = value
-		return int_value
-	if value is float:
-		var float_value: float = value
-		return int(float_value)
-	return 0
+	# --- Godot 生命周期方法 ---
 
-
-## 读取布尔字段；字段缺失或类型不符时返回 false。
-## [br]
-## @api private
-func _get_transaction_bool(transaction: Dictionary, key: String) -> bool:
-	if not transaction.has(key):
-		return false
-	var value: Variant = transaction[key]
-	if value is bool:
-		var bool_value: bool = value
-		return bool_value
-	return false
+	## 记录事务归属和诊断信息。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param owner_id: 创建方运行时实例 ID。
+	## [br]
+	## @param generation: 开始时的生命周期代际。
+	## [br]
+	## @param label: 操作名称。
+	func _init(
+		owner_id: int,
+		generation: int,
+		label: String
+	) -> void:
+		_owner_id = owner_id
+		_generation = generation
+		_label = label
