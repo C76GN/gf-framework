@@ -5,6 +5,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 为配置声明保留容器类型的有界编码器。
+## [br]
+## @api private
+const _ENCODER = preload("res://addons/gf/standard/foundation/deterministic/gf_canonical_encoder.gd")
+
 ## 限制展开前的声明节点和 Resource 数组边数，与语义摘要的节点上限配合。
 ## [br]
 ## @api private
@@ -31,16 +36,26 @@ var _items: int = 0
 
 # --- 框架内部方法 ---
 
-## 为一次捕获创建独立声明图；不调用用于展示的 describe()。
+## 为传入的资源声明和已保存依赖生成完整的输入身份。
 ## [br]
 ## @api framework_internal
 ## [br]
 ## @param profile: 当前作者声明。
 ## [br]
-## @return 语义图与需要读取的规则依赖。
+## @param dependencies: 已验收的作者资源依赖。
 ## [br]
-## @schema return: Dictionary with complete:bool and nodes:Array.
-func capture(profile: GFConfigPipelineProfile) -> Dictionary:
+## @schema dependencies: Array of captured resource entries.
+## [br]
+## @param limits: 编码和遍历预算。
+## [br]
+## @schema limits: Same bounds as GFDeterministicVariantSerializer.hash_result.
+## [br]
+## @return: 完整 SHA-256，无法完整取证时为空。
+func hash_profile(
+	profile: GFConfigPipelineProfile,
+	dependencies: Array[Dictionary],
+	limits: Dictionary
+) -> String:
 	var _root: int = _id(profile)
 	var nodes: Array[Dictionary] = []
 	while nodes.size() < _nodes.size() and _items <= _MAX_ITEMS:
@@ -56,7 +71,7 @@ func capture(profile: GFConfigPipelineProfile) -> Dictionary:
 		if resource is Script:
 			var script: Script = resource
 			if not script.has_source_code():
-				return { "complete": false }
+				return ""
 			node["source"] = script.source_code
 			var base: Script = script.get_base_script()
 			if base != null:
@@ -90,7 +105,7 @@ func capture(profile: GFConfigPipelineProfile) -> Dictionary:
 						references.append(_id(linked))
 					else:
 						if child != null:
-							return { "complete": false }
+							return ""
 						references.append(-1)
 				var element_script: Script = children.get_typed_script()
 				edges[key] = {
@@ -101,7 +116,15 @@ func capture(profile: GFConfigPipelineProfile) -> Dictionary:
 			else:
 				data[key] = value
 		nodes.append(node)
-	return { "complete": _items <= _MAX_ITEMS, "nodes": nodes, }
+	if _items > _MAX_ITEMS:
+		return ""
+	var encoder: _ENCODER = _ENCODER.new(
+		limits,
+		&"hash",
+		true
+	)
+	var encoded: Dictionary = encoder.encode({ "declaration": nodes, "resources": dependencies })
+	return GFVariantData.get_option_string(encoded, "hash")
 
 
 # --- 私有/辅助方法 ---

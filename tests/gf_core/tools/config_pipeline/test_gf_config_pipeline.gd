@@ -6429,6 +6429,11 @@ func test_selectors_share_author_validation_and_project_policy() -> void:
 
 
 func test_background_job_delivers_and_recovers_in_its_host() -> void:
+	for single: bool in [false, true]:
+		await _check_background_job_delivery_and_recovery(single)
+
+
+func _check_background_job_delivery_and_recovery(single: bool) -> void:
 	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
 	const Session = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_workbench_session.gd")
 	const Commit = preload("fixtures/project_export_commit.gd")
@@ -6463,6 +6468,8 @@ func test_background_job_delivers_and_recovers_in_its_host() -> void:
 		"export",
 		"--write-manifest",
 	]
+	if single:
+		arguments.append_array(["--target", "client"])
 	assert_true(
 		GFVariantData.get_option_bool(
 			_call_command(arguments),
@@ -6470,6 +6477,7 @@ func test_background_job_delivers_and_recovers_in_its_host() -> void:
 		)
 	)
 	var baseline: String = FileAccess.get_sha256(target.output_path)
+	var accessor_sha: String = FileAccess.get_sha256(target.access_output_path)
 	var _rewritten: String = _write_text(source.source_path, "id,name,power\n7,Axe,4\n")
 	var job: Job = Job.new()
 	assert_true(job.start(arguments))
@@ -6520,6 +6528,51 @@ func test_background_job_delivers_and_recovers_in_its_host() -> void:
 	)
 	var run: Dictionary = GFVariantData.get_option_dictionary(result, "runner_result")
 	var receipt: Dictionary = GFVariantData.get_option_dictionary(run, "export_result")
+	var deliveries: Dictionary = GFVariantData.get_option_dictionary(run, "targets")
+	var delivery: Dictionary = run if single else GFVariantData.get_option_dictionary(deliveries, "client")
+	assert_eq(
+		GFVariantData.get_option_string(result, "error"),
+		"cleanup_failed"
+	)
+	assert_true(GFVariantData.get_option_bool(receipt, "recovery_required"))
+	assert_eq(
+		GFVariantData.get_option_string(receipt, "recovery_action"),
+		"complete"
+	)
+	assert_eq(
+		GFVariantData.get_option_string(run, "failed_target"),
+		"client"
+	)
+	if not single:
+		assert_false(GFVariantData.get_option_bool(delivery, "success"))
+	assert_true(GFVariantData.get_option_bool(delivery, "written"))
+	var copied: PackedStringArray = GFVariantData.get_option_packed_string_array(receipt, "written_paths")
+	assert_has(copied, target.output_path)
+	assert_false(copied.has(target.access_output_path))
+	var database_report: Dictionary = GFVariantData.get_option_dictionary(delivery, "save_result")
+	var accessor_report: Dictionary = GFVariantData.get_option_dictionary(delivery, "access_result")
+	assert_true(GFVariantData.get_option_bool(database_report, "written"))
+	assert_eq(
+		GFVariantData.get_option_string(database_report, "status"),
+		"written"
+	)
+	assert_false(GFVariantData.get_option_bool(accessor_report, "written"))
+	assert_eq(
+		GFVariantData.get_option_string(accessor_report, "status"),
+		"unchanged"
+	)
+	assert_ne(
+		FileAccess.get_sha256(target.output_path),
+		baseline
+	)
+	assert_eq(
+		FileAccess.get_sha256(target.access_output_path),
+		accessor_sha
+	)
+	assert_string_contains(
+		FileAccess.get_file_as_string(target.output_path),
+		"Axe"
+	)
 	var original: Dictionary = GFVariantData.get_option_dictionary(receipt, "recovery_transaction").duplicate(true)
 	Commit.fail_next_cleanup = true
 	var retried: Dictionary = GFConfigPipeline.recover_export(original)
@@ -6561,6 +6614,10 @@ func test_background_job_delivers_and_recovers_in_its_host() -> void:
 	assert_string_contains(
 		FileAccess.get_file_as_string(target.output_path),
 		"Axe"
+	)
+	assert_eq(
+		FileAccess.get_sha256(target.output_path),
+		before_foreground
 	)
 	var refreshed: Dictionary = _call_command(
 		[

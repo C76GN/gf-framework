@@ -350,7 +350,9 @@ func _deliver(terminal: Dictionary) -> Dictionary:
 		var id: String = GFVariantData.get_option_string(group, "id")
 		if not _resolve_owner(GFVariantData.get_option_string(group, "commit_script")):
 			return _fail(terminal, "editor_commit_stage_unavailable")
+		var report: Dictionary = runner if _single else deliveries.get(id, {})
 		var receipt: Dictionary = _install(
+			report,
 			id,
 			GFVariantData.get_option_dictionary(group, "files"),
 			GFVariantData.get_option_dictionary(group, "compiler_files")
@@ -373,14 +375,6 @@ func _deliver(terminal: Dictionary) -> Dictionary:
 					"export_delivery_failed"
 				)
 			)
-		var report: Dictionary = runner if _single else deliveries.get(id, {})
-		var written: PackedStringArray = receipt.written_paths
-		_describe_artifacts(
-			report,
-			id,
-			true,
-			written
-		)
 		if not _single:
 			report["success"] = true
 	return terminal
@@ -447,6 +441,7 @@ func _resolve_owner(expected: String) -> bool:
 ## [br]
 ## @api private
 func _install(
+	report: Dictionary,
 	id: String,
 	files: Dictionary,
 	compiler_files: Dictionary
@@ -501,8 +496,13 @@ func _install(
 				_scan_after_delivery = true
 			elif GFVariantData.get_option_string(completed, "recovery_action") == "complete":
 				_scan_after_recovery = true
-		if GFVariantData.get_option_bool(completed, "ok"):
-			completed["written_paths"] = written
+		_describe_artifacts(
+			report,
+			id,
+			true,
+			written
+		)
+		completed["written_paths"] = written
 		return completed
 	var rollback: Dictionary = owner.rollback(transaction)
 	if not GFVariantData.get_option_bool(rollback, "ok"):

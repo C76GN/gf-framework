@@ -704,6 +704,126 @@ func test_native_resource_default_changes_input_credential_and_preserves_prior_o
 		assert_eq(exported_shape.size, shape.size)
 
 
+func test_resource_container_declarations_reject_old_credentials_at_every_level() -> void:
+	var script: GDScript = GDScript.new()
+	script.source_code = "extends Resource\n@export var values: Variant = null\n"
+	assert_eq(
+		script.reload(),
+		OK
+	)
+	var integers: Array[int] = [1, 2]
+	var plain_array: Array = [1, 2]
+	var typed_map: Dictionary[String, int] = { "x": 1 }
+	var plain_map: Dictionary = { "x": 1 }
+	for mode: String in [
+		"array",
+		"dictionary",
+		"nested_value",
+		"nested_key",
+	]:
+		var profile: GFConfigPipelineProfile = _input_profile()
+		_write(
+			profile.sources[0].source_path,
+			"id\n1\n"
+		)
+		var column: GFConfigTableColumn = profile.sources[0].schema.columns[1]
+		column.value_type = GFConfigTableColumn.ValueType.ANY
+		var item: Resource = Resource.new()
+		item.set_script(script)
+		column.default_value = item
+		var pipeline: GFConfigPipeline = profile.create_pipeline()
+		var first: String = ""
+		var healthy: String = ""
+		for typed: bool in [true, false]:
+			var array: Array = plain_array
+			var dictionary: Dictionary = plain_map
+			if typed:
+				array = integers
+				dictionary = typed_map
+			match mode:
+				"array":
+					item.set("values", array)
+				"dictionary":
+					item.set("values", dictionary)
+				"nested_value":
+					item.set(
+						"values",
+						{
+							"outer": [dictionary],
+						}
+					)
+				"nested_key":
+					item.set(
+						"values",
+						{ array: "value" }
+					)
+			var capture: Dictionary = GFConfigPipelineArtifactManifest.new().capture_inputs(profile)
+			assert_true(
+				GFVariantData.get_option_bool(capture, "success"),
+				mode
+			)
+			var digest: String = GFVariantData.get_option_string(capture, "digest")
+			if not typed:
+				assert_ne(
+					digest,
+					first,
+					mode
+				)
+				var rejected: Dictionary = pipeline.export_profile(
+					profile,
+					{ "expected_input_digest": first }
+				)
+				assert_false(
+					GFVariantData.get_option_bool(rejected, "success"),
+					mode
+				)
+				assert_eq(
+					FileAccess.get_sha256(profile.output_path),
+					healthy,
+					mode
+				)
+			var exported: Dictionary = pipeline.export_profile(
+				profile,
+				{ "expected_input_digest": digest }
+			)
+			assert_true(
+				GFVariantData.get_option_bool(exported, "success"),
+				mode
+			)
+			var database: GFConfigDatabaseResource = _load_exported_database(profile.output_path)
+			if database == null:
+				return
+			var loaded: Resource = database.get_table_resource(&"items").records[0].get(column.field_name)
+			var value: Variant = loaded.get("values")
+			if mode == "nested_key":
+				var keyed: Dictionary = value
+				value = keyed.keys()[0]
+			if mode == "array" or mode == "nested_key":
+				var loaded_array: Array = value
+				assert_eq(
+					loaded_array.get_typed_builtin(),
+					TYPE_INT if typed else TYPE_NIL,
+					mode
+				)
+			else:
+				var loaded_map: Dictionary = value
+				if mode == "nested_value":
+					var children: Array = loaded_map["outer"]
+					loaded_map = children[0]
+				assert_eq(
+					loaded_map.get_typed_key_builtin(),
+					TYPE_STRING if typed else TYPE_NIL,
+					mode
+				)
+				assert_eq(
+					loaded_map.get_typed_value_builtin(),
+					TYPE_INT if typed else TYPE_NIL,
+					mode
+				)
+			first = digest
+			healthy = FileAccess.get_sha256(profile.output_path)
+
+
 func test_resource_script_and_array_type_invalidate_existing_input_credentials() -> void:
 	for scripted: bool in [true, false]:
 		var profile: GFConfigPipelineProfile = _input_profile()

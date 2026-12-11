@@ -166,7 +166,11 @@ const _COMPILER_STAGE_DEFINITIONS: Array[Dictionary] = [
 		"id": "artifact_manifest",
 		"implementation_version": 1,
 		"path": "res://addons/gf/tools/config_pipeline/gf_config_pipeline_artifact_manifest.gd",
-		"implementation_dependencies": ["res://addons/gf/tools/config_pipeline/gf_config_declaration_evidence.gd", "res://addons/gf/tools/config_pipeline/gf_config_pipeline_output_path_policy.gd",],
+		"implementation_dependencies": [
+			"res://addons/gf/standard/foundation/deterministic/gf_canonical_encoder.gd",
+			"res://addons/gf/tools/config_pipeline/gf_config_declaration_evidence.gd",
+			"res://addons/gf/tools/config_pipeline/gf_config_pipeline_output_path_policy.gd",
+		],
 	},
 	{
 		"id": "pipeline_runner",
@@ -2353,18 +2357,24 @@ func _profile_digest(
 	resources: Array[Dictionary],
 	budget: Dictionary
 ) -> String:
-	var graph: Dictionary = _DECLARATION_EVIDENCE.new().capture(profile)
-	if not GFVariantData.get_option_bool(graph, "complete"):
+	if not GFVariantData.get_option_bool(
+		budget,
+		"success",
+		true
+	):
+		return ""
+	var digest: String = _DECLARATION_EVIDENCE.new().hash_profile(
+		profile,
+		resources,
+		_digest_limits()
+	)
+	if digest.is_empty():
 		_set_digest_budget_failure(
 			budget,
 			"input_digest_unavailable",
 			GFDiagnosticMessage.create("config_pipeline.the_input_declaration_exceeds_the_digest_limit_or", "输入声明超出摘要预算或含有无法完整编码的值。")
 		)
-		return ""
-	return _semantic_digest(
-		{ "declaration": graph.nodes, "resources": resources },
-		budget
-	)
+	return digest
 
 
 ## 完整编码声明、有效选项或文件记录，不能形成摘要时锁存失败。
