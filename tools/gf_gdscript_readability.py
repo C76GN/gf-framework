@@ -735,6 +735,24 @@ def _atomic_layout_inputs(view: LexedSource) -> tuple[dict[int, Group], tuple[in
 	return group_by_open, comment_starts, tuple(barrier_prefix)
 
 
+def _layout_identifier(tokens: tuple[Token, ...]) -> Callable[[int], bool]:
+	"""根据当前及前一个词元识别名称，包括点号后作为成员名的关键字。"""
+	reserved = {
+		"func", "if", "elif", "else", "for", "while", "match", "return",
+		"var", "const", "signal", "enum", "class", "class_name", "extends",
+		"static", "await", "and", "or", "in", "is", "as", "not", "pass",
+		"break", "continue", "breakpoint", "yield",
+	}
+
+	def identifier(index: int) -> bool:
+		return tokens[index].kind == "identifier" and (
+			tokens[index].value not in reserved
+			or (index > 0 and tokens[index - 1].kind == "symbol" and tokens[index - 1].value == ".")
+		)
+
+	return identifier
+
+
 def _atomic_layout_matcher(view: LexedSource) -> tuple[
 	Callable[[int], bool], Callable[[int, int], int | None], Callable[[int, int], bool],
 ]:
@@ -747,20 +765,9 @@ def _atomic_layout_matcher(view: LexedSource) -> tuple[
 	group_by_open, comment_starts, barrier_prefix = _analysis_result(
 		view, "atomic_inputs", lambda: _atomic_layout_inputs(view),
 	)
-	reserved = {
-		"func", "if", "elif", "else", "for", "while", "match", "return",
-		"var", "const", "signal", "enum", "class", "class_name", "extends",
-		"static", "await", "and", "or", "in", "is", "as", "not", "pass",
-		"break", "continue", "breakpoint", "yield",
-	}
+	identifier = _layout_identifier(tokens)
 	unary = {"+", "-", "~", "not", "!"}
 	atom_cache: dict[tuple[int, int], int | None] = {}
-
-	def identifier(index: int) -> bool:
-		return tokens[index].kind == "identifier" and (
-			tokens[index].value not in reserved
-			or (index > 0 and tokens[index - 1].kind == "symbol" and tokens[index - 1].value == ".")
-		)
 
 	def atom_unary_count(start: int, end: int, depth: int = 0) -> int | None:
 		key = (start, end)
@@ -1341,9 +1348,17 @@ def call_group_layout_spans(view: LexedSource) -> tuple[CallGroupLayoutSpan, ...
 	return tuple(spans)
 
 
-def _expression_layout_candidates(view: LexedSource, identifier: Callable[[int], bool]) -> tuple[
-	dict[int, Group], list[int | None], dict[str, dict[int | None, list[int]]], set[tuple[int, int]],
-]:
+_ExpressionLayoutIndex = tuple[
+	dict[int, Group], list[int | None], dict[str, dict[int | None, list[int]]], frozenset[tuple[int, int]],
+]
+
+
+def _expression_layout_candidates(view: LexedSource) -> _ExpressionLayoutIndex:
+	"""在一次检查内复用相同分组视图的表达式索引。"""
+	return _analysis_result(view, "expression_candidates", lambda: _build_expression_layout_candidates(view))
+
+
+def _build_expression_layout_candidates(view: LexedSource) -> _ExpressionLayoutIndex:
 	"""在有界遍历内索引直接运算符和完整表达式区域。
 
 	候选包括完整定界符元素、分组、默认值及已证实的语句值。跳过平衡分组以保持内外运算符归属，
@@ -1393,6 +1408,7 @@ def _expression_layout_candidates(view: LexedSource, identifier: Callable[[int],
 					if group.kind == "dictionary":
 						candidates.add((start, separator))
 					candidates.add((separator + 1, end))
+	identifier = _layout_identifier(tokens)
 	_first_by_line, statement_starts = _independent_statement_starts(view)
 	for start in statement_starts:
 		first = tokens[start]
@@ -1418,7 +1434,7 @@ def _expression_layout_candidates(view: LexedSource, identifier: Callable[[int],
 			left, right = direct_indexes(indexes, start, end)
 			if right - left == 1:
 				candidates.add((indexes[left] + 1, end))
-	return by_open, parents, operators, candidates
+	return by_open, parents, operators, frozenset(candidates)
 
 
 def _boolean_name_path_roles(view: LexedSource, statement_starts: set[int]) -> tuple[set[int], set[int]]:
@@ -1548,16 +1564,17 @@ def _build_boolean_scope_view(view: LexedSource) -> tuple[
 	实际逻辑表达式仍保留索引身份。即便纠正了最初的数组分类，也不能把索引括号借给函数体。
 	原始分组和 token 保持完整。
 	"""
+	original_kinds = tuple(group.kind for group in view.groups)
+
 	def lens(kinds: tuple[str, ...], statement_proof: bool = False) -> LexedSource:
-		groups = tuple(Group(
-			group.open_index, group.close_index,
-			"array" if statement_proof and kinds[number] == "index" else kinds[number],
-			group.parent_index, group.items,
-		) for number, group in enumerate(view.groups))
-		return LexedSource(
-			view.source, view.lines, view.tokens, view.comments, groups, view.issues,
-			_analysis=view._analysis,
-		)
+		if statement_proof and "index" in kinds:
+			kinds = tuple("array" if kind == "index" else kind for kind in kinds)
+		if kinds == original_kinds:
+			return view
+		return replace(view, groups=tuple(
+			group if group.kind == kind else replace(group, kind=kind)
+			for group, kind in zip(view.groups, kinds)
+		))
 
 	_first_by_line, starts = _independent_statement_starts(view)
 	names = _boolean_name_roles(view, starts)
@@ -1586,13 +1603,12 @@ def _build_boolean_layout_spans(view: LexedSource) -> tuple[BooleanLayoutSpan, .
 	if view.issues or not view.tokens:
 		return ()
 	tokens = view.tokens
-	identifier, _atom, _barrier = _atomic_layout_matcher(view)
 	scope = _boolean_scope_view(view)
 	if scope is None:
 		return ()
 	scoped_view, proof_view, first_by_line, statement_starts, names, actual_kinds = scope
 	groups, kinds = scoped_view.groups, list(actual_kinds)
-	by_open, parents, _operators, candidates = _expression_layout_candidates(proof_view, identifier)
+	by_open, parents, _operators, candidates = _expression_layout_candidates(proof_view)
 	group_numbers = {group.open_index: number for number, group in enumerate(groups)}
 	domains: dict[tuple[int, int], tuple[str, int | None]] = {}
 	for number, group in enumerate(groups):
@@ -1690,7 +1706,15 @@ def _build_boolean_layout_spans(view: LexedSource) -> tuple[BooleanLayoutSpan, .
 	functions: dict[int | None, list[int]] = {}
 	else_for_if: dict[int, int] = {}
 	pending: dict[int | None, list[int]] = {}
+	barrier_positions: dict[str, list[int]] = {
+		kind: [] for kind in ("explicit_continuation", "multiline_literal", "lambda", "cast", "await")
+	}
+	keyword_barriers = {"func": "lambda", "as": "cast", "await": "await"}
 	for index, token in enumerate(tokens):
+		if token.kind == "symbol" and token.value == "\\":
+			barrier_positions["explicit_continuation"].append(index)
+		elif token.kind == "string" and token.line != token.end_line:
+			barrier_positions["multiline_literal"].append(index)
 		if index in names:
 			continue
 		owner = parents[index]
@@ -1698,6 +1722,9 @@ def _build_boolean_layout_spans(view: LexedSource) -> tuple[BooleanLayoutSpan, .
 			direct.setdefault(owner, []).append(index)
 		if token.kind != "identifier":
 			continue
+		barrier = keyword_barriers.get(token.value)
+		if barrier is not None:
+			barrier_positions[barrier].append(index)
 		if token.value == "func":
 			functions.setdefault(owner, []).append(index)
 		elif token.value == "if" and index not in header_starts:
@@ -1707,6 +1734,8 @@ def _build_boolean_layout_spans(view: LexedSource) -> tuple[BooleanLayoutSpan, .
 			stack = pending.get(owner, [])
 			if stack:
 				else_for_if[stack.pop()] = index
+	if not direct:
+		return ()
 	sealed = {number for number in conditionals if number is not None and kinds[number] == "group"}
 	group_scopes: list[int | None] = []
 	for number, group in enumerate(groups):
@@ -1727,17 +1756,6 @@ def _build_boolean_layout_spans(view: LexedSource) -> tuple[BooleanLayoutSpan, .
 		if bisect_right(indexes, group.close_index - 1) > bisect_right(indexes, group.open_index):
 			layers.setdefault(scope, []).append(group.open_index)
 	comment_lines = sorted({comment.line for comment in view.comments})
-	barrier_prefixes = {name: [0] for name in ("explicit_continuation", "multiline_literal", "lambda", "cast", "await")}
-	for index, token in enumerate(tokens):
-		flags = {
-			"explicit_continuation": token.kind == "symbol" and token.value == "\\",
-			"multiline_literal": token.kind == "string" and token.line != token.end_line,
-			"lambda": token.kind == "identifier" and token.value == "func" and index not in names,
-			"cast": token.kind == "identifier" and token.value == "as" and index not in names,
-			"await": token.kind == "identifier" and token.value == "await" and index not in names,
-		}
-		for name, prefix in barrier_prefixes.items():
-			prefix.append(prefix[-1] + int(flags[name]))
 
 	def within(indexes: list[int], start: int, end: int) -> list[int]:
 		return indexes[bisect_right(indexes, start - 1):bisect_right(indexes, end - 1)]
@@ -1791,7 +1809,10 @@ def _build_boolean_layout_spans(view: LexedSource) -> tuple[BooleanLayoutSpan, .
 		if len(indexes) + 1 <= MAX_INLINE_CONDITION_TERMS:
 			return
 		first, last = tokens[start], tokens[end - 1]
-		barriers = [name for name, prefix in barrier_prefixes.items() if prefix[end] != prefix[start]]
+		barriers = [
+			name for name, positions in barrier_positions.items()
+			if bisect_right(positions, end - 1) != bisect_right(positions, start - 1)
+		]
 		if bisect_right(comment_lines, last.end_line) > bisect_right(comment_lines, first.line - 1):
 			barriers.insert(0, "comment")
 		if unproven:
@@ -1824,12 +1845,18 @@ def simple_string_layout_spans(view: LexedSource) -> tuple[SimpleStringLayoutSpa
 	不推断未知变量类型，数字或其他非字符串字面量不能作为依据。复杂表达式内的完整分组可单独合行，
 	未成组的前缀或后缀不可。借助定界符归属、范围缓存及分组跳转避免为每个候选重新遍历源码或祖先链。
 	"""
+	return _analysis_result(view, "simple_string_spans", lambda: _build_simple_string_layout_spans(view))
+
+
+def _build_simple_string_layout_spans(view: LexedSource) -> tuple[SimpleStringLayoutSpan, ...]:
 	if view.issues:
 		return ()
 	tokens = view.tokens
-	identifier, _atom, barrier_free = _atomic_layout_matcher(view)
-	by_open, parents, operators, candidates = _expression_layout_candidates(view, identifier)
+	by_open, parents, operators, candidates = _expression_layout_candidates(view)
 	pluses = operators["+"]
+	if not pluses:
+		return ()
+	identifier, _atom, barrier_free = _atomic_layout_matcher(view)
 	atom_cache: dict[tuple[int, int], bool | None] = {}
 	chain_cache: dict[tuple[int, int], bool] = {}
 
@@ -1923,12 +1950,18 @@ def simple_format_layout_spans(view: LexedSource) -> tuple[SimpleFormatLayoutSpa
 	直接归属的运算符索引及带缓存的分组匹配约束扫描成本。整次调用与内部表达式可以重叠，
 	当注释或复杂接收者保护调用时，仍可单独处理表达式。
 	"""
+	return _analysis_result(view, "simple_format_spans", lambda: _build_simple_format_layout_spans(view))
+
+
+def _build_simple_format_layout_spans(view: LexedSource) -> tuple[SimpleFormatLayoutSpan, ...]:
 	if view.issues:
 		return ()
 	tokens, groups = view.tokens, view.groups
-	identifier, _atom, barrier_free = _atomic_layout_matcher(view)
-	by_open, parents, operators, candidates = _expression_layout_candidates(view, identifier)
+	by_open, parents, operators, candidates = _expression_layout_candidates(view)
 	percents = operators["%"]
+	if not percents:
+		return ()
+	identifier, _atom, barrier_free = _atomic_layout_matcher(view)
 	comment_lines = {comment.line for comment in view.comments}
 	literal_cache: dict[tuple[int, int], bool] = {}
 	scalar_cache: dict[tuple[int, int], int | None] = {}

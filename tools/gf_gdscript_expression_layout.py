@@ -57,24 +57,17 @@ def layout_edits(view: Any, *, max_inline_items: int = 2) -> tuple[LayoutEdit, .
 	import gf_gdscript_readability as readability
 
 	tokens, groups = view.tokens, view.groups
-	by_open = {group.open_index: group for group in groups}
-	by_close = {group.close_index: group for group in groups}
-	group_numbers = {group.open_index: number for number, group in enumerate(groups)}
-	parents: list[int | None] = []
-	stack: list[int] = []
-	first_by_line: dict[int, int] = {}
-	indexes_by_line: dict[int, list[int]] = {}
-	for index, token in enumerate(tokens):
-		parents.append(stack[-1] if stack else None)
-		first_by_line.setdefault(token.line, index)
-		indexes_by_line.setdefault(token.line, []).append(index)
-		if index in group_numbers:
-			stack.append(group_numbers[index])
-		elif index in by_close:
-			stack.pop()
 	scope = readability._boolean_scope_view(view)
 	if scope is None:
 		return ()
+	# 两种视图的定界符位置相同；后续查找分组类型仍使用原视图。
+	_, parents, _, indexed_candidates = readability._expression_layout_candidates(scope[1])
+	by_open = {group.open_index: group for group in groups}
+	group_numbers = {group.open_index: number for number, group in enumerate(groups)}
+	first_by_line = scope[2]
+	indexes_by_line: dict[int, list[int]] = {}
+	for index, token in enumerate(tokens):
+		indexes_by_line.setdefault(token.line, []).append(index)
 	names, path_symbols = readability._boolean_name_path_roles(view, scope[3])
 	kinds = effective_group_kinds(view)
 	roles = {group.open_index: kinds[number] for number, group in enumerate(groups)}
@@ -94,10 +87,8 @@ def layout_edits(view: Any, *, max_inline_items: int = 2) -> tuple[LayoutEdit, .
 	_identifier, _atom, barrier_free = readability._atomic_layout_matcher(view)
 	# 这里需要恢复以关键字命名的调用和 lambda 函数体的归属。
 	# 直接使用参数角色会把赋值当作默认值并合并下一条独立的 %UniqueNode 语句。
-	_by_open, _parents, _operators, candidates = readability._expression_layout_candidates(scope[1], _identifier)
-	_first, statement_starts = readability._independent_statement_starts(scope[1] if scope else view)
-	statement_values = _statement_values(view, parents, by_open, statement_starts)
-	candidates.update(statement_values)
+	statement_values = _statement_values(view, parents, by_open, scope[3])
+	candidates = statement_values.union(indexed_candidates)
 	specialized = {
 		(span.start_index, span.end_index)
 		for span in (*readability.simple_string_layout_spans(view), *readability.simple_format_layout_spans(view))
