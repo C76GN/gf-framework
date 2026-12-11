@@ -41,6 +41,26 @@ func file_for(destination: String) -> String:
 	return _directory.path_join("files").path_join(destination.sha256_text()).path_join(destination.get_file())
 
 
+## 为全新的暂存文件复制生成选项。最终文件的读取基线只在最终路径上验证。
+## [br]
+## @api framework_internal
+## [br]
+## @param destination: 已准入的最终文件，用于定位作业私有目录。
+## [br]
+## @param options: 针对最终文件准备的写入器选项。
+## [br]
+## @schema options: 保留编码、生成器、格式和预算等设置。
+## [br]
+## @return: 写入对应暂存文件时使用的独立选项。
+## [br]
+## @schema return: allowed_roots 仅含此产物的暂存目录，不含 expected_previous_sha256。
+func write_options(destination: String, options: Dictionary) -> Dictionary:
+	var staged: Dictionary = options.duplicate(true)
+	staged["allowed_roots"] = PackedStringArray([file_for(destination).get_base_dir()])
+	var _removed: bool = staged.erase("expected_previous_sha256")
+	return staged
+
+
 ## 记录本次生成的字节、输入摘要和实际提交阶段。事务句柄从不跨进程。
 ## [br]
 ## @api framework_internal

@@ -657,7 +657,7 @@ func save_database(
 			GFDiagnosticMessage.create("config_pipeline.the_output_path_is_empty", "输出路径为空。")
 		)
 
-	var output_format: StringName = _resolve_output_format(output_path, options)
+	var output_format: StringName = _EXPORT_PATHS.database_format(output_path, options)
 	var output_path_result: Dictionary = _RECOVERY.resolve_write_path(
 		output_path,
 		options,
@@ -685,7 +685,7 @@ func save_database(
 			output_path_artifact_report
 		)
 	output_path = GFVariantData.get_option_string(output_path_result, "path")
-	output_format = _resolve_output_format(output_path, options)
+	output_format = _EXPORT_PATHS.database_format(output_path, options)
 	if output_format == _OUTPUT_FORMAT_JSON:
 		return _save_database_json(
 			database,
@@ -1129,6 +1129,7 @@ func _generate_access_impl(
 	var write_path: String = output_path
 	if _staging != null and not GFVariantData.get_option_bool(options, "dry_run"):
 		write_path = _staging.file_for(output_path)
+		generation_options = _staging.write_options(output_path, generation_options)
 	var artifact_report: Dictionary = _GENERATED_ARTIFACT_REPORT_SCRIPT.save_text(
 		write_path,
 		generated_source,
@@ -2542,25 +2543,6 @@ func _normalize_output_path(path: String) -> String:
 	return normalized.simplify_path()
 
 
-## 使用显式非 auto 格式；否则仅 .json 扩展名选择 JSON，其余选择 Resource。
-## [br]
-## @api private
-## [br]
-func _resolve_output_format(output_path: String, options: Dictionary) -> StringName:
-	var configured_format: StringName = GFVariantData.get_option_string_name(
-		options,
-		"output_format",
-		_OUTPUT_FORMAT_AUTO
-	)
-	if configured_format != &"" and configured_format != _OUTPUT_FORMAT_AUTO:
-		return configured_format
-
-	var extension: String = output_path.get_extension().to_lower()
-	if extension == "json":
-		return _OUTPUT_FORMAT_JSON
-	return _OUTPUT_FORMAT_RESOURCE
-
-
 ## 扩展名与数据库 ResourceSaver 可识别扩展名不区分大小写匹配时通过。
 ## [br]
 ## @api private
@@ -3010,7 +2992,10 @@ func _export_one(
 	if _staging != null:
 		database_file = _staging.file_for(output_path)
 		manifest_file = _staging.file_for(manifest_path)
+		save_options = _staging.write_options(output_path, save_options)
 		save_options["logical_output_path"] = output_path
+		if should_write_manifest:
+			manifest_options = _staging.write_options(manifest_path, manifest_options)
 		manifest_helper._staged_outputs = { output_path: database_file, access_output_path: _staging.file_for(access_output_path) }
 		for path: String in commit_paths:
 			if DirAccess.make_dir_recursive_absolute(_staging.file_for(path).get_base_dir()) != OK:

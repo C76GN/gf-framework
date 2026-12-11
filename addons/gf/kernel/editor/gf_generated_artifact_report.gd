@@ -1102,6 +1102,35 @@ static func get_error_code(report: Dictionary) -> Error:
 	return error_value as Error
 
 
+# --- 框架内部方法 ---
+
+## 在宿主安装已生成的文件之前复用文本写入器的目录限制及可选的原文读取基线。
+## [br]
+## @api framework_internal
+## [br]
+## @param output_path: 要复核的最终文件路径。
+## [br]
+## @param options: 最终文件的目的地约束。
+## [br]
+## @schema options: 可含 allowed_roots 与 expected_previous_sha256。空摘要要求目标尚不存在。
+## [br]
+## @return: 当前目的地是否满足显式约束。
+static func destination_matches(output_path: String, options: Dictionary) -> bool:
+	var checked: Dictionary = _validate_output_path(output_path, options)
+	if not _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(checked, "ok"):
+		return false
+	if not options.has("expected_previous_sha256"):
+		return true
+	var expected: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(options, "expected_previous_sha256")
+	var baseline: Dictionary = _check_target_baseline(
+		output_path,
+		not expected.is_empty(),
+		expected,
+		_GF_VARIANT_ACCESS_SCRIPT.get_option_bool(checked, "enforce_physical_ownership")
+	)
+	return _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(baseline, "ok")
+
+
 # --- 私有/辅助方法 ---
 
 ## 将报告投影到固定字段集合，补齐空状态/owner 默认值并收束 metadata。

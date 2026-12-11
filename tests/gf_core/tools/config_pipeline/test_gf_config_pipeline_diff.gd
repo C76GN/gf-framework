@@ -1120,6 +1120,154 @@ func test_worker_reports_effective_preview_for_single_and_grouped_exports() -> v
 			assert_true(FileAccess.file_exists(profile.consumer_targets[1].output_path))
 
 
+func test_background_staging_keeps_destination_constraints_on_installed_artifacts() -> void:
+	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
+	var path: String = _profile_path("id,name\n1,old\n", true)
+	var profile: GFConfigPipelineProfile = _load_saved_profile(path)
+	var client: GFConfigPipelineConsumerTarget = profile.consumer_targets[0]
+	var folder: String = path + ".generated"
+	client.output_path = folder.path_join("items.json")
+	client.output_format = &"json"
+	client.visible_fields = {
+		"items": ["id", "name"],
+	}
+	client.access_output_path = folder.path_join("access.gd")
+	client.access_class_name = "ScopedAccess"
+	var manifest: String = client.output_path + ".manifest.json"
+	var options: Dictionary = {
+		"target": "client",
+		"write_manifest": true,
+		"background": true,
+	}
+	var outputs: PackedStringArray = [
+		client.output_path,
+		client.access_output_path,
+		manifest,
+	]
+	_paths.append_array(outputs)
+	assert_eq(
+		ResourceSaver.save(profile, path),
+		OK
+	)
+	var initial: Dictionary = GFConfigPipeline.new().export_profile(profile, options)
+	assert_true(GFVariantData.get_option_bool(initial, "success"))
+	var old: Dictionary = {}
+	for output: String in outputs:
+		old[output] = FileAccess.get_file_as_string(output)
+	var database_text: String = old[client.output_path]
+	var access_text: String = old[client.access_output_path]
+	var old_digest: String = database_text.sha256_text()
+	_write(
+		profile.sources[0].source_path,
+		"id,name\n1,new\n"
+	)
+	for mode: String in [
+		"root",
+		"baseline",
+		"both",
+		"wrong_baseline",
+		"wrong_root",
+		"changed_before_install",
+	]:
+		for output: String in outputs:
+			var original: String = old[output]
+			_write(output, original)
+		profile.save_options = {}
+		profile.access_options = {}
+		if mode != "baseline":
+			profile.save_options["allowed_roots"] = [folder + ".elsewhere" if mode == "wrong_root" else folder]
+			profile.access_options["allowed_roots"] = [folder]
+		if mode != "root":
+			profile.save_options["expected_previous_sha256"] = "wrong".sha256_text() if mode == "wrong_baseline" else old_digest
+			profile.access_options["expected_previous_sha256"] = access_text.sha256_text()
+		assert_eq(
+			ResourceSaver.save(profile, path),
+			OK
+		)
+		var session: SESSION_SCRIPT = SESSION_SCRIPT.new()
+		assert_true(session.load_profile(path))
+		var accepted: bool = mode in [
+			"root",
+			"baseline",
+			"both",
+		]
+		var sync_sha: String = ""
+		if accepted:
+			var sync: Dictionary = GFConfigPipeline.new().export_profile(profile, options)
+			assert_true(
+				GFVariantData.get_option_bool(sync, "success"),
+				mode
+			)
+			assert_true(FileAccess.get_file_as_string(client.output_path).contains('"new"'))
+			sync_sha = FileAccess.get_sha256(client.output_path)
+			for output: String in outputs:
+				var original: String = old[output]
+				_write(output, original)
+		assert_eq(
+			FileAccess.get_sha256(client.output_path),
+			old_digest
+		)
+		var job: Job = Job.new()
+		assert_true(job.start(session.make_arguments("export", options)))
+		var deadline: int = Time.get_ticks_msec() + 30000
+		while not FileAccess.file_exists(job.directory.path_join("result.json")) and Time.get_ticks_msec() < deadline:
+			await get_tree().process_frame
+		assert_true(FileAccess.file_exists(job.directory.path_join("result.json")))
+		if mode == "changed_before_install":
+			_write(
+				client.output_path,
+				database_text + " "
+			)
+		var before_install: String = FileAccess.get_sha256(client.output_path)
+		var result: Dictionary = job.poll()
+		assert_eq(
+			GFVariantData.get_option_bool(
+				result,
+				"success",
+				not accepted
+			),
+			accepted,
+			mode + " " + GFVariantData.get_option_string(result, "error")
+		)
+		assert_eq(
+			FileAccess.get_sha256(client.output_path),
+			sync_sha if accepted else before_install,
+			mode
+		)
+		if not accepted:
+			if mode in ["wrong_baseline", "wrong_root"]:
+				var error: String = GFVariantData.get_option_string(result, "error")
+				assert_true(
+					error.contains(client.output_path),
+					error
+				)
+				assert_false(
+					error.contains(job.directory),
+					error
+				)
+				var log_text: String = FileAccess.get_file_as_string(job.directory.path_join("worker.log"))
+				var diagnostic: String = "generated_artifact_report.read_baseline_changed" if mode == "wrong_baseline" else "generated_artifact_report.output_path_invalid"
+				assert_true(
+					log_text.contains(diagnostic),
+					mode
+				)
+			for output: String in [client.access_output_path, manifest]:
+				var original: String = old[output]
+				assert_eq(
+					FileAccess.get_sha256(output),
+					original.sha256_text()
+				)
+			if mode == "changed_before_install":
+				assert_eq(
+					GFVariantData.get_option_string(result, "error"),
+					"export_destination_changed"
+				)
+	for output: String in outputs:
+		if FileAccess.file_exists(output):
+			var _removed: Error = DirAccess.remove_absolute(output)
+	var _folder_removed: Error = DirAccess.remove_absolute(folder)
+
+
 func test_destroyed_workbenches_reclaim_staging_without_late_delivery() -> void:
 	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
 	const Dock = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_workbench_dock.gd")

@@ -38,6 +38,11 @@ var input_receipt: Dictionary = {}
 
 # --- 私有变量 ---
 
+## 各产物在最终路径上声明的写入约束。
+## [br]
+## @api private
+var _destination_guards: Dictionary = {}
+
 ## 导出开始时按项目声明固定的写入范围和文件身份。
 ## [br]
 ## @api private
@@ -153,19 +158,29 @@ func prepare(arguments: PackedStringArray, directory: String) -> void:
 		)
 		if not GFVariantData.get_option_bool(plan, "success"):
 			return
+		var database_path: String = plan.output_path
+		var database_options: Dictionary = plan.save_options
+		var access_path: String = plan.access_output_path
+		var access_options: Dictionary = plan.access_options
+		var effective: Dictionary = plan.options
+		var manifest_path: String = GFVariantData.get_option_string(effective, "manifest_path")
+		var artifacts: Dictionary = { "save_result": database_path }
+		if _EXPORT_PATHS.database_format(database_path, database_options) == &"json":
+			_pin_text_guard(database_path, database_options)
+		if not access_path.is_empty():
+			artifacts["access_result"] = access_path
+			_pin_text_guard(access_path, access_options)
+		if not manifest_path.is_empty():
+			artifacts["manifest_result"] = manifest_path
+			_pin_text_guard(
+				manifest_path,
+				GFVariantData.get_option_dictionary(effective, "manifest_options")
+			)
 		var paths: PackedStringArray = plan.paths
 		var prior: Dictionary = {}
 		for path: String in paths:
-			prior[path] = _identity(path)
+			prior[path] = _identity(path) if _accepts_destination(path) else ""
 		_targets[id] = prior
-		var artifacts: Dictionary = { "save_result": plan.output_path }
-		if not GFVariantData.get_option_string(plan, "access_output_path").is_empty():
-			artifacts["access_result"] = plan.access_output_path
-		if not GFVariantData.get_option_string(
-			GFVariantData.get_option_dictionary(plan, "options"),
-			"manifest_path"
-		).is_empty():
-			artifacts["manifest_result"] = plan.manifest_path
 		_artifact_paths[id] = artifacts
 
 
@@ -284,7 +299,11 @@ func _deliver(terminal: Dictionary) -> Dictionary:
 				or FileAccess.get_sha256(_staging.file_for(path)) != files[path]
 			):
 				return _fail(terminal, "staged_output_changed")
-			if prior[path] == "" or _identity(path) != prior[path]:
+			if (
+				prior[path] == ""
+				or not _accepts_destination(path)
+				or _identity(path) != prior[path]
+			):
 				return _fail(terminal, "export_destination_changed")
 	for id: String in _targets:
 		if not seen.has(id):
@@ -405,7 +424,7 @@ func _install(
 	var paths: PackedStringArray = PackedStringArray(prior.keys())
 	var roots: PackedStringArray = []
 	for path: String in paths:
-		if _identity(path) != prior[path]:
+		if not _accepts_destination(path) or _identity(path) != prior[path]:
 			return { "ok": false, "status": "export_destination_changed" }
 		var _added: bool = roots.append(path.get_base_dir())
 	var transaction: Dictionary = owner.begin(
@@ -416,6 +435,9 @@ func _install(
 		return transaction
 	var error: String = ""
 	for path: String in paths:
+		if not _accepts_destination(path) or _identity(path) != prior[path]:
+			error = "export_destination_changed"
+			break
 		if files[path] == prior[path]:
 			continue
 		var mkdir: Error = DirAccess.make_dir_recursive_absolute(path.get_base_dir())
@@ -452,6 +474,29 @@ func _install(
 	if not GFVariantData.get_option_bool(rollback, "ok"):
 		return rollback
 	return { "ok": false, "status": error if not error.is_empty() else "stale_authoring_inputs" }
+
+
+## 从固定计划中只保留针对最终文件的约束；文本摘要仅用于采用文本写入器的产物。
+## [br]
+## @api private
+func _pin_text_guard(path: String, options: Dictionary) -> void:
+	var guard: Dictionary = {}
+	if options.has("allowed_roots"):
+		guard["allowed_roots"] = options["allowed_roots"]
+	if options.has("expected_previous_sha256"):
+		guard["expected_previous_sha256"] = options["expected_previous_sha256"]
+	if not guard.is_empty():
+		_destination_guards[path] = guard.duplicate(true)
+
+
+## 在读取旧文件和实际安装前核对宿主持有的项目规则。
+## [br]
+## @api private
+func _accepts_destination(path: String) -> bool:
+	if not _destination_guards.has(path):
+		return true
+	var guard: Dictionary = _destination_guards[path]
+	return preload("res://addons/gf/kernel/editor/gf_generated_artifact_report.gd").destination_matches(path, guard)
 
 
 ## 区分文件缺失和无法读取摘要。

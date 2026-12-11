@@ -136,6 +136,28 @@ static func resolve(
 	}
 
 
+## 从显式格式或目标扩展名确定数据库格式，供存储与宿主交付使用。
+## [br]
+## @api framework_internal
+## [br]
+## @param output_path: 最终数据库路径。
+## [br]
+## @param options: 已解析的数据库保存选项。
+## [br]
+## @schema options: output_format 可显式指定格式，auto 使用扩展名。
+## [br]
+## @return: 实际输出格式。
+static func database_format(output_path: String, options: Dictionary) -> StringName:
+	var configured: StringName = GFVariantData.get_option_string_name(
+		options,
+		"output_format",
+		&"auto"
+	)
+	if configured != &"" and configured != &"auto":
+		return configured
+	return &"json" if output_path.get_extension().to_lower() == "json" else &"resource"
+
+
 # --- 私有/辅助方法 ---
 
 ## 深复制嵌套 manifest_options，并仅在其未设置对应键时继承两个顶层路径许可选项。
