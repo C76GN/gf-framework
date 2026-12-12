@@ -6,10 +6,14 @@
 
 ### 🚀 新增特性 (Added)
 
+- 增加按 Window 共享的观测、离线布局预览与 UI 倍率计算。控件坐标使用所属窗口的实际映射，在输出像素矩形时分别舍入位置与大小。[窗口与布局](standard/utilities/runtime/settings-ui-scene/ui-stack-routing/viewport-text-node-tools/viewport-coordinates.md)
+- 增加严格 UTF-8、JSON 字节入口、原始字段集合和顺序检查、PNG 与 JPEG 尺寸探测和内存 PNG 预览。字节游标与文本加载器拒绝会截断文本的零字节。Windows 可信目录支持从工作线程替换单个文件。[文件与字节](kernel/index.md)
+- 空间画布按最终候选顺序排序，超出候选预算后才构建有界堆。公开记录继续隔离内部状态。
+
 - 窗口安全区查询分别返回可见矩形和系统手势安全矩形，支持已裁切 Surface、黑边和项目平台采样器。[窗口安全区](standard/utilities/runtime/settings-ui-scene/ui-stack-routing/viewport-text-node-tools/viewport-coordinates.md)
 - Data Batch 指南新增派生列计算、脚本回退与整批发布的可运行对照示例。[派生列](extensions/data-batch/index.md)
 
-- 配置工作台的预览独立检查当前文件。预览后修改表格，下次导出会校验最新输入。后台导出保留各目标实际生效的预检模式。项目可声明匿名 GDScript 访问器。
+- 配置工作台创建样例后统一排队扫描资源。后台任务等扫描完成后再启动。预览独立检查当前文件。预览后修改表格，下次导出会校验最新输入。后台导出保留各目标实际生效的预检模式。项目可声明匿名 GDScript 访问器。
 - 每次配置导出都先固定所选目标的字段、生成器、选项和输出路径，再重新读表、校验和生成。生成文件与旧文件字节完全相同时保留原文件。批量导出的目标诊断会标明所属目标，后续目标失败时仍可查看之前的警告。
 - 配置流水线的编译指纹现在记录实际注入的 XLSX 读取器。使用不同读取器时，即使导出的数据库完全相同也能区分构建来源。
 
@@ -135,6 +139,8 @@
 - `GFSpatialCanvas2D` 新增 `resolve_wheel_zoom_target()`，返回输入路由结果和受画布约束的缩放目标。
 
 ### 📘 升级指南 (Migration Guide)
+
+- 多产物事务脚本移至 `res://addons/gf/kernel/core/gf_artifact_write_transaction.gd`。显式 preload 请更新路径。事务与原始资源物化不再接收 `scan_filesystem` 选项，制作工具在写入后自行刷新资源文件系统。类型名和 UID 保持不变。
 
 - 将二维索引的 `auto_quadtree_threshold` 改为 `auto_index_threshold`。需要固定四叉树时显式选择 `quadtree`。
 - 将显示安全边距查询迁移到 `get_window_safe_areas(window)`，自定义采样使用 `calculate_window_safe_areas()`。应用边距的第二个参数改为项目留白。

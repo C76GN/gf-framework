@@ -35,6 +35,22 @@ func test_cleanup_runs_callbacks_in_lifo_order() -> void:
 	)
 
 
+func test_cleanup_drops_last_async_callback_and_its_return_value_before_release_checks() -> void:
+	var lifecycle_scope: GF_TEST_LIFECYCLE_SCOPE_SCRIPT = GF_TEST_LIFECYCLE_SCOPE_SCRIPT.new(get_tree())
+	var instance_id: int = _register_captured_object(lifecycle_scope)
+
+	var report: Dictionary = await lifecycle_scope.cleanup(1)
+
+	assert_false(
+		is_instance_id_valid(instance_id),
+		"清理器不应保留闭包及其返回值。"
+	)
+	assert_true(
+		_report_bool(report, "ok"),
+		"仅由清理回调持有的对象应在释放核验时通过。"
+	)
+
+
 func test_cleanup_waits_for_queue_free_and_verifies_weak_release() -> void:
 	var lifecycle_scope: GF_TEST_LIFECYCLE_SCOPE_SCRIPT = GF_TEST_LIFECYCLE_SCOPE_SCRIPT.new(get_tree())
 	var owned_node: Node = Node.new()
@@ -116,6 +132,22 @@ func test_cleanup_is_one_shot_and_rejects_invalid_callbacks() -> void:
 
 
 # --- 私有/辅助方法 ---
+
+func _register_captured_object(lifecycle_scope: GF_TEST_LIFECYCLE_SCOPE_SCRIPT) -> int:
+	var held: RefCounted = RefCounted.new()
+	var instance_id: int = lifecycle_scope.expect_released(held, "captured")
+	var registered: bool = lifecycle_scope.defer_cleanup(
+		func() -> RefCounted:
+			await get_tree().process_frame
+			assert_true(
+				is_instance_valid(held),
+				"异步清理完成前捕获对象应保持有效。"
+			)
+			return held
+	)
+	assert_true(registered, "应成功登记异步清理回调。")
+	return instance_id
+
 
 func _report_array(report: Dictionary, key: String) -> Array:
 	var raw_value: Variant = report.get(key)

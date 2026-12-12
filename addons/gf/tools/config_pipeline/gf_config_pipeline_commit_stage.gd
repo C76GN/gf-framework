@@ -50,7 +50,7 @@ const _TRANSACTION_VERSION: int = 1
 ## [br]
 ## @api private
 ## [br]
-const _GF_ARTIFACT_WRITE_TRANSACTION_SCRIPT = preload("res://addons/gf/kernel/editor/gf_artifact_write_transaction.gd")
+const _GF_ARTIFACT_WRITE_TRANSACTION_SCRIPT = preload("res://addons/gf/kernel/core/gf_artifact_write_transaction.gd")
 
 ## 沿用配置产物路径域与框架源保护。
 ## [br]
@@ -138,7 +138,7 @@ func get_stage_descriptor() -> Dictionary:
 	return {
 		"stage_id": STAGE_ID,
 		"implementation_version": IMPLEMENTATION_VERSION,
-		"implementation_dependencies": ["res://addons/gf/kernel/editor/gf_artifact_write_transaction.gd", "res://addons/gf/tools/config_pipeline/gf_config_pipeline_output_path_policy.gd",],
+		"implementation_dependencies": ["res://addons/gf/kernel/core/gf_artifact_write_transaction.gd", "res://addons/gf/tools/config_pipeline/gf_config_pipeline_output_path_policy.gd",],
 		"input_contract": "PackedStringArray",
 		"output_contract": "%s@%d"
 		% [_TRANSACTION_FORMAT, _TRANSACTION_VERSION],

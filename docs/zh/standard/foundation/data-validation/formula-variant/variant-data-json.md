@@ -1,5 +1,10 @@
 # Variant 深拷贝与 JSON 转换
 
+## 校验原始字段
+
+使用 `GFVariantData.has_exact_fields(data, ["id", "name"], TYPE_STRING)` 比较无序字段集合。协议规定顺序时使用 `has_ordered_fields(data, [&"id", &"name"], TYPE_STRING_NAME)`。第三个参数约束实际键类型，允许混用 String 和 StringName 时显式传入 `TYPE_NIL`。重复字段声明、非字符串键、缺字段或多字段都会失败。两个入口都保留原始键并跳过值校验。项目另行检查值域和版本。
+
+
 通用 Variant 基础件分为几个明确职责：`GFVariantData` 负责深拷贝、字典 / metadata 合并、options 读取、基础类型收窄、默认值合并、差异报告和 Resource 可选复制；`GFVariantJsonCodec` 负责 JSON 友好的 Godot 值类型转换，以及独立版本化的确定性 JSON 文本；`GFVariantKeyCodec` 负责把稳定 Variant 转成可比较 key token；`GFVariantReferenceCodec` 负责显式 Resource / Node 引用标记。`GFReportValueCodec` 属于 kernel 层统一报告边界，负责公开报告和诊断快照的 JSON-safe 脱敏输出，standard 与 extensions 都应复用它而不是各自写 sanitizer。
 
 它们都不依赖 `GFArchitecture`，适合存档、配置、校验报告、网络消息、命中上下文等需要复制集合但保留标量语义，或把 Godot 值转成纯数据的地方。

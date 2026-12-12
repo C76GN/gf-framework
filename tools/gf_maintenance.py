@@ -18202,7 +18202,7 @@ def snapshot_real_directory_chain(
 		if index > 0:
 			part = parts[index - 1]
 			current /= part
-		metadata = current.lstat()
+		metadata = Path(extended_length_syscall_path(current)).lstat()
 		if (
 			not stat.S_ISDIR(metadata.st_mode)
 			or stat.S_ISLNK(metadata.st_mode)
@@ -18475,12 +18475,13 @@ def copy_parallel_log_tree(
 	def destination_parent_authority(parent: Path):
 		if os.name != "nt" and os.mkdir not in os.supports_dir_fd:
 			raise ValueError("Parallel log directory creation requires directory authority.")
-		bindings = gf_path_security._open_directory_chain(parent)
+		# Bind the same Windows namespace used to create nested failure logs.
+		bindings = gf_path_security._open_directory_chain(Path(extended_length_syscall_path(parent)))
 		operation_error: BaseException | None = None
 		try:
 			opened_directories = {path: opened for path, _descriptor, opened, _parent in bindings}
 			for path, expected in destination_directories[parent]:
-				opened = opened_directories.get(gf_path_security.absolute_lexical_path(path))
+				opened = opened_directories.get(Path(extended_length_syscall_path(path)))
 				if opened is None or not same_owned_directory_identity(expected, opened):
 					raise ValueError("Parallel log destination authority differs from its owner record.")
 			if not gf_path_security._directory_bindings_are_current(bindings):

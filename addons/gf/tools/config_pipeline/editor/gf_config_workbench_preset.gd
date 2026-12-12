@@ -228,6 +228,8 @@ static func create_sample(root_path: String) -> Dictionary:
 			},
 		}
 	)
+	if result.ok:
+		preload("../gf_config_resource_scan.gd").request()
 	result["profile_path"] = profile_path
 	result["scene_path"] = scene_path
 	return result

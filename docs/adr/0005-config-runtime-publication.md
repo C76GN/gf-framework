@@ -1,25 +1,21 @@
-# ADR-0005: Configuration candidate publication
+# ADR-0005　关联配置按快照一次发布
 
-Status: Accepted
+**状态** 已采纳 · 2026-11-14 收录
 
-## Context
+## 背景
 
-Editable table Resources and lazy source callbacks cannot also be the write authority for a running configuration set. Incremental registration permits partial replacement, and mutable source aliases can change cross-table meaning between queries.
+商店引用道具。若运行时先替换道具表，再发现商店表引用失效，玩家就会读到不一致的数据。查询时临时加载关联表，也可能让同一次业务操作跨越两个版本。
 
-## Decision
+## 决策
 
-Keep author data in Database/Table Resources. Capture a candidate set, validate its schemas, records, indexes and merged reference graph, then publish one GFConfigSnapshot using a provider generation comparison. Readers may retain an older snapshot. Failed preparation or stale publication does not modify the active set.
+编辑资源和外部数据源分别通过适配器提供输入。注册数据源只登记来源，显式准备时才加载所需的关联表。提供者对候选集合校验结构、记录、索引和跨表引用。发布前比较当前代次与准备时的代次，只有一致才能一次切换到新的 `GFConfigSnapshot`。
 
-Resource and external-source providers remain distinct adapters. Source registration is a catalog operation; explicit preparation loads a requested reference closure. Queries never invoke loaders. Generated objects use an explicit whole-table capture or record enumeration/projector contract. Callbacks are synchronous trusted code; reentrant preparation and catalog mutation reject the outer request.
+准备失败、重入修改或候选过期时，外层请求不得覆盖当前版本。查询不触发加载。需要跨步骤读取一致数据的调用方可以一直持有同一份快照。
 
-Incremental candidates reuse isolated unchanged tables, including their indexes and digests. Changed tables are validated and normalized before reference checking. Query results copy mutable collections. Resource leaves remain shared asset references; their internals and arbitrary object behavior are outside snapshot isolation.
+## 影响
 
-Content identity includes an explicit project version and a diagnostic canonical digest with a coverage result. Unencodable values produce an unavailable digest, not a misleading partial hash. Schema descriptions do not authenticate custom validation code or asset contents.
+增量更新可以复用已隔离的未变表及其索引。返回给调用方的可变集合需要复制，引用的资源对象仍可能被外部修改。内容摘要若无法覆盖全部值，必须标明不可用，避免把局部摘要当成完整版本。
 
-## Consequences
+准备和保留多个版本都会消耗时间和内存。大表应在明确的加载阶段用实际数据测量成本。
 
-- Remove active per-table registration, clear-then-register replacement, writable table aliases and implicit query-time loading.
-- Preserve chapter loading, generated input, incremental edits, explicit unloading and pinned-version reads through the new publication boundary.
-- Keep database authoring registration and standalone custom-provider schema validation.
-- Preparation, hashing and simultaneous generations cost time and memory; use bounded loading phases and measure project-sized inputs. Do not infer a performance guarantee from functional tests.
-- No optional extension dependency or external generator ownership enters Standard.
+[配置发布与查询示例](../zh/standard/utilities/io/config-remote-outbox/config-provider/runtime-query.md) · [无效候选与过期发布测试](../../tests/gf_core/standard/utilities/config/test_gf_config_provider.gd)

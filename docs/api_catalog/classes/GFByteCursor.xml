@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFByteCursor" path="addons/gf/standard/foundation/binary/gf_byte_cursor.gd" module="standard" extends="RefCounted" classDigest="d30326f40f57b4070f4057f61aa161b93820df72f02bafed2cb561122257e452">
+<class name="GFByteCursor" path="addons/gf/standard/foundation/binary/gf_byte_cursor.gd" module="standard" extends="RefCounted" classDigest="8cec4be5682427aa87080adfda0d1eeefffabb0630417ae15c010a9d1c40200b">
 	<description>GFByteCursor: PackedByteArray 读写游标。
 提供边界检查、显式字节序和 varuint 编码，适合网络包、存档片段、
 二进制配置或工具导入器复用。它只处理字节游标，不规定协议字段或消息语义。
@@ -309,7 +309,7 @@ try_read_bytes() 会保留 PackedByteArray 作为功能返回值；日志、导�
 		</member>
 		<member kind="method" name="read_utf8">
 			<signature>func read_utf8(byte_count: int) -&gt; String:</signature>
-			<description>读取 UTF-8 字符串。</description>
+			<description>读取 UTF-8 字符串。不能表示的零字节按解析错误处理，不推进游标。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">byte_count: 字节数。</tag>

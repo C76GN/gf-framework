@@ -16,6 +16,7 @@
 | 类型 | 名称 | 签名 |
 |---|---|---|
 | 方法 | [`load_preview`](#member-gfpngpreview-methods-load_preview) | `static func load_preview( path: String, max_edge: int, options: Dictionary = {} ) -> Dictionary:` |
+| 方法 | [`load_preview_bytes`](#member-gfpngpreview-methods-load_preview_bytes) | `static func load_preview_bytes( bytes: PackedByteArray, max_edge: int, options: Dictionary = {} ) -> Dictionary:` |
 
 ## 方法
 
@@ -46,3 +47,31 @@ static func load_preview( path: String, max_edge: int, options: Dictionary = {} 
 
 - `options`: max_file_bytes、max_source_pixels、max_full_decode_bytes、allow_full_decode 和可选 cancellation_token: GFCancellationToken。
 - `return`: status 为 ok、io、invalid、unsupported、budget 或 cancelled。成功含 source_size、size、rgba8、backend。
+
+<a id="member-gfpngpreview-methods-load_preview_bytes"></a>
+
+### `load_preview_bytes`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+static func load_preview_bytes( bytes: PackedByteArray, max_edge: int, options: Dictionary = {} ) -> Dictionary:
+```
+
+缩小内存中的 PNG，不写临时文件。当前使用有预算的完整解码，禁用后返回 unsupported。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `bytes` | 完整的 PNG 原始数据。 |
+| `max_edge` | 最长边，1 到 4096。 |
+| `options` | 文件大小预算应用于输入数组。 |
+
+返回：与 load_preview 相同的报告。
+
+结构：
+
+- `options`: Dictionary，max_file_bytes、max_source_pixels、max_full_decode_bytes、allow_full_decode 和可选 cancellation_token。
+- `return`: Dictionary，含 status，成功时另含 source_size、size、rgba8、backend。

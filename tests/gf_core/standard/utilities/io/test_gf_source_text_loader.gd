@@ -159,6 +159,24 @@ func test_cached_text_rechecks_current_max_bytes() -> void:
 	)
 
 
+func test_text_sources_never_cache_a_truncated_prefix() -> void:
+	for index: int in 3:
+		var bytes: PackedByteArray = "ABC".to_utf8_buffer()
+		bytes[index] = 0
+		_prepare_test_bytes(INVALID_UTF8_FILE, bytes)
+		var loader: GFSourceTextLoader = GFSourceTextLoader.new(TEST_ROOT)
+		var file_result: Dictionary = loader.load_text(INVALID_UTF8_FILE)
+		assert_false(GFResultDictionary.is_ok(file_result))
+		var custom: GFSourceTextLoader = GFSourceTextLoader.new()
+		var _added: bool = custom.add_custom_loader(
+			func(_key: String, _span: Variant) -> Dictionary:
+				return { "bytes": bytes }
+		)
+		var result: Dictionary = custom.load_text("virtual")
+		assert_false(GFResultDictionary.is_ok(result))
+		assert_false(result.has("content_hash"))
+
+
 func test_file_and_custom_byte_sources_reject_invalid_utf8() -> void:
 	var invalid_bytes: PackedByteArray = PackedByteArray(
 		[

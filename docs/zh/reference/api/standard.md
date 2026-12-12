@@ -6,7 +6,7 @@
 
 | 类别 | 类 | 成员 | 方法 |
 |---|---:|---:|---:|
-| [运行时服务](#category-runtime_service) | 205 | 3584 | 2454 |
+| [运行时服务](#category-runtime_service) | 208 | 3596 | 2466 |
 | [协议与扩展点](#category-protocol) | 30 | 379 | 307 |
 | [资源定义](#category-resource_definition) | 124 | 1610 | 807 |
 | [运行时句柄](#category-runtime_handle) | 67 | 1035 | 689 |
@@ -91,6 +91,7 @@
 | [`GFHeightfield3D`](classes/GFHeightfield3D.md#gfheightfield3d) | `RefCounted` | `addons/gf/standard/foundation/math/gf_heightfield_3d.gd` |
 | [`GFHexGridMath`](classes/GFHexGridMath.md#gfhexgridmath) | `RefCounted` | `addons/gf/standard/foundation/math/gf_hex_grid_math.gd` |
 | [`GFHttpClientUtility`](classes/GFHttpClientUtility.md#gfhttpclientutility) | `GFUtility` | `addons/gf/standard/utilities/io/gf_http_client_utility.gd` |
+| [`GFImageHeader`](classes/GFImageHeader.md#gfimageheader) | `RefCounted` | `addons/gf/standard/utilities/assets/gf_image_header.gd` |
 | [`GFInputAssistUtility`](classes/GFInputAssistUtility.md#gfinputassistutility) | `GFUtility` | `addons/gf/standard/input/runtime/gf_input_assist_utility.gd` |
 | [`GFInputConflictAnalyzer`](classes/GFInputConflictAnalyzer.md#gfinputconflictanalyzer) | `RefCounted` | `addons/gf/standard/input/rebinding/gf_input_conflict_analyzer.gd` |
 | [`GFInputContextDiagnostics`](classes/GFInputContextDiagnostics.md#gfinputcontextdiagnostics) | `RefCounted` | `addons/gf/standard/input/mapping/gf_input_context_diagnostics.gd` |
@@ -229,6 +230,8 @@
 | [`GFVirtualListModel`](classes/GFVirtualListModel.md#gfvirtuallistmodel) | `RefCounted` | `addons/gf/standard/utilities/ui/gf_virtual_list_model.gd` |
 | [`GFVoronoi2D`](classes/GFVoronoi2D.md#gfvoronoi2d) | `RefCounted` | `addons/gf/standard/foundation/math/gf_voronoi_2d.gd` |
 | [`GFWaveFunctionCollapse2D`](classes/GFWaveFunctionCollapse2D.md#gfwavefunctioncollapse2d) | `RefCounted` | `addons/gf/standard/foundation/math/gf_wave_function_collapse_2d.gd` |
+| [`GFWindowLayout`](classes/GFWindowLayout.md#gfwindowlayout) | `RefCounted` | `addons/gf/standard/utilities/display/gf_window_layout.gd` |
+| [`GFWindowObserver`](classes/GFWindowObserver.md#gfwindowobserver) | `RefCounted` | `addons/gf/standard/utilities/display/gf_window_observer.gd` |
 
 <a id="category-protocol"></a>
 

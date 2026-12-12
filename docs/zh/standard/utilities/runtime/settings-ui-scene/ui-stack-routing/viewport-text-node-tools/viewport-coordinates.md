@@ -1,5 +1,31 @@
 # 视口与坐标转换
 
+## 窗口观测、预览和 UI 缩放
+
+每个窗口由项目指定一个组件应用显示偏好。加载页和主界面可以同时读取同一个 `GFWindowObserver`，无需等待框架初始化。订阅后立即读初值。主动隐藏或改绑前调用 `token.cancel()`。退出场景树会自动释放令牌。
+
+```gdscript
+var token: GFLifetimeSubscription
+
+func _ready() -> void:
+	var window := get_window()
+	token = GFWindowObserver.subscribe(window, self, _on_window)
+	_on_window(GFWindowObserver.snapshot(window))
+
+func _on_window(report: Dictionary) -> void:
+	if not report.ok:
+		return
+	var sample: Dictionary = report.current
+	var ui := GFWindowLayout.resolve_ui(sample.logical, requested_scale, 0.75, 1.5)
+	if ui.ok:
+		layout_panel(ui.layout, sample.pixels_per_unit)
+```
+
+`first` 保存本次绑定期的首次有效读数。`last_valid` 只供失效时诊断，布局仅使用有效的 `current`。`revision` 随窗口状态或显式失效递增，最后一人取消后结束本次绑定期。同一轮尺寸通知合并，回调中再次请求重采样会留到下一帧。系统遮挡变化或写入未触发尺寸信号的设置后，调用 `GFWindowObserver.invalidate(window)`。应用端按差异写入并读回，系统拒绝时等下一次外部输入。限幅只修改 `effective`，用户请求 `requested` 保持原值。
+
+离线使用 `GFWindowLayout.preview_expand(Vector2i(2560, 1441), Vector2i(1280, 720), 1.0)`，Canvas Items + Expand + Fractional 的逻辑高度为 720。扩展参考尺寸后先向下取整，再应用内容倍率。其余模式使用 `measure(window)` 或 `from_mapping(content, logical)` 显式传入映射。`to_pixels` 与 `to_logical` 保留黑边偏移。相同逻辑尺寸也要检查实际像素密度。嵌入窗口只提供自身局部映射，跨窗口或 SubViewport 请提供完整变换。已裁切的 Surface 使用实际可见区域，避免重复扣减系统栏。
+
+
 如果项目需要本地多人分屏、每玩家相机或简单的编辑器预览布局，可以使用 `GFViewportUtility`。它只创建和维护 `SubViewportContainer` / `SubViewport` 结构，并提供按索引挂载相机与后处理材质的 API，不接管玩家、镜头规则或场景生命周期。
 
 ```gdscript
@@ -18,7 +44,7 @@ viewport_util.set_viewport_camera(0, $Camera2D)
 
 这些方法不读取鼠标、不选择玩家、不决定命中对象含义，只提供稳定几何转换。
 
-需要把 Godot UI 区域同步给原生平台视图、外部 overlay 或编辑器预览时，可用 `get_control_window_rect(control, viewport)` 读取 Control 全局矩形并换算为物理窗口像素。纯计算场景使用 `calculate_control_window_rect(control_rect, viewport_size, window_size, options)`，返回值包含 `ok`、`rect`、`scale_x`、`scale_y`、`content_rect` 和原始尺寸。窗口存在 letterbox、HiDPI 内容区或嵌入式 viewport 偏移时，传入 `"content_rect": Rect2i(...)`；只需要整体偏移时可传 `"viewport_offset"`。调用方仍负责外部视图的创建、权限和生命周期。
+需要把 Godot UI 区域同步给原生平台视图、外部 overlay 或编辑器预览时，可用 `get_control_window_rect(control, viewport)` 读取 Control 全局矩形并换算为物理窗口像素。纯计算场景使用 `calculate_control_window_rect(control_rect, viewport_size, window_size, options)`，返回值包含 `ok`、`rect`、`scale_x`、`scale_y`、`content_rect` 和原始尺寸。窗口存在 letterbox、HiDPI 内容区或嵌入式 viewport 偏移时，传入 `"content_rect": Rect2i(...)`；只需要整体偏移时可传 `"viewport_offset"`。实测换算保留画布和窗口的浮点变换，在最后分别舍入矩形的位置与大小。报告中的整数内容区只供展示，不参与反推像素位置。调用方仍负责外部视图的创建、权限和生命周期。
 
 ## 窗口可见区和手势安全区
 

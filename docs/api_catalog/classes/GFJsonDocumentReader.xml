@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFJsonDocumentReader" path="addons/gf/kernel/core/gf_json_document_reader.gd" module="kernel" extends="RefCounted" classDigest="2837ba3715e73b1138778eb4c967ea511c3be8c94ff54579cb586c0080118a77">
+<class name="GFJsonDocumentReader" path="addons/gf/kernel/core/gf_json_document_reader.gd" module="kernel" extends="RefCounted" classDigest="812430aa95395267ddcc4c7e90d77b5bb8c4d1fd0bf11e61df7a6860713696cf">
 	<description>GFJsonDocumentReader: 按调用方声明的根类型与工作预算读取普通 JSON 文档。
 文件在分配读取缓冲前检查字节数。词法扫描在 Godot 创建对象树前限制容器深度、
 节点数和单字符串长度。每次调用拥有独立状态，可在后台线程同步使用。</description>
@@ -29,6 +29,20 @@
 	<constants />
 	<properties />
 	<methods>
+		<member kind="method" name="parse_bytes">
+			<signature>static func parse_bytes( bytes: PackedByteArray, roots: Root, options: Dictionary = {} ) -&gt; Dictionary:</signature>
+			<description>读取内存中的 UTF-8 JSON，先限制字节数，再验证编码并解析。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">bytes: 已经取得的完整原始字节。</tag>
+				<tag name="param">roots: 允许的根容器。</tag>
+				<tag name="param">options: 与 read_file 相同的预算和解析选项。</tag>
+				<tag name="return">来源路径为空，摘要来自完整、预算内的原始字节。</tag>
+				<tag name="schema">options: Dictionary，支持 max_bytes、max_depth、max_nodes、max_string_chars、exact_integers、reject_duplicate_members 和 include_content_sha256。</tag>
+				<tag name="schema">return: Dictionary，字段和错误分类与 read_file 一致。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
 		<member kind="method" name="parse_text">
 			<signature>static func parse_text( text: String, roots: Root, options: Dictionary = {} ) -&gt; Dictionary:</signature>
 			<description>解析已经驻留内存的文本。文件输入应使用 read_file 以在分配前限制读取量。</description>

@@ -22,6 +22,97 @@ func after_each() -> void:
 	await get_tree().process_frame
 
 
+func test_image_header_ranges_and_memory_preview() -> void:
+	var image: Image = Image.create_empty(
+		17,
+		11,
+		false,
+		Image.FORMAT_RGB8
+	)
+	image.fill(Color.TEAL)
+	var png: PackedByteArray = image.save_png_to_buffer()
+	var jpeg: PackedByteArray = image.save_jpg_to_buffer()
+	var container: PackedByteArray = png + jpeg
+	var header: Dictionary = GFImageHeader.probe(
+		container,
+		png.size(),
+		jpeg.size()
+	)
+	var header_format: StringName = header.format
+	assert_eq(header_format, &"jpeg")
+	var header_size: Vector2i = header.size
+	assert_eq(
+		header_size,
+		image.get_size()
+	)
+	var truncated: StringName = GFImageHeader.probe(
+		container,
+		0,
+		23
+	).status
+	assert_eq(truncated, &"truncated")
+	var invalid_range: StringName = GFImageHeader.probe(
+		container,
+		1,
+		container.size()
+	).status
+	assert_eq(invalid_range, &"invalid")
+	var scan_capped: StringName = GFImageHeader.probe(
+		jpeg,
+		0,
+		-1,
+		{ "max_scan_bytes": 5 }
+	).status
+	assert_eq(scan_capped, &"budget")
+	var too_wide: StringName = GFImageHeader.probe(
+		png,
+		0,
+		-1,
+		{ "max_dimension": 16 }
+	).status
+	assert_eq(too_wide, &"budget")
+	var bad_segment: StringName = GFImageHeader.probe(
+		PackedByteArray(
+			[
+				255,
+				216,
+				255,
+				224,
+				0,
+				1,
+			]
+		)
+	).status
+	assert_eq(bad_segment, &"invalid")
+	var preview: Dictionary = GFPngPreview.load_preview_bytes(png, 8)
+	var preview_status: StringName = preview.status
+	assert_eq(preview_status, &"ok")
+	var preview_size: Vector2i = preview.size
+	assert_eq(
+		preview_size,
+		Vector2i(8, 5)
+	)
+	var preview_source_size: Vector2i = preview.source_size
+	assert_eq(
+		preview_source_size,
+		image.get_size()
+	)
+	var too_large: StringName = GFPngPreview.load_preview_bytes(
+		png,
+		8,
+		{ "max_full_decode_bytes": 1 }
+	).status
+	assert_eq(too_large, &"budget")
+	var unavailable: StringName = GFPngPreview.load_preview_bytes(
+		png,
+		8,
+		{ "allow_full_decode": false }
+	).status
+	assert_eq(unavailable, &"unsupported")
+	var jpeg_status: StringName = GFPngPreview.load_preview_bytes(jpeg, 8).status
+	assert_eq(jpeg_status, &"invalid")
+
+
 func test_put_and_get_cached() -> void:
 	var res: Resource = Resource.new()
 	_utility.put_cache("res://test.tres", res)
@@ -2574,6 +2665,79 @@ class CallbackState:
 	var resource: Resource = null
 
 
+func test_png_preview_accepts_the_same_budgets_from_json_and_integer_options() -> void:
+	var path: String = "user://preview-json-" + Crypto.new().generate_random_bytes(8).hex_encode() + ".png"
+	var image: Image = Image.create_empty(
+		5,
+		3,
+		false,
+		Image.FORMAT_RGBA8
+	)
+	assert_eq(
+		image.save_png(path),
+		OK
+	)
+	var contents: PackedByteArray = FileAccess.get_file_as_bytes(path)
+	var budgets: Dictionary = {
+		"max_file_bytes": 1048576,
+		"max_source_pixels": 1024,
+		"max_full_decode_bytes": 2097152,
+	}
+	var from_json: Dictionary = GFVariantData.as_dictionary(JSON.parse_string(JSON.stringify(budgets)))
+	assert_true(from_json.max_source_pixels is float)
+	for options: Dictionary in [
+		{},
+		budgets,
+		from_json,
+		{ "max_file_bytes": from_json.max_file_bytes },
+		{ "max_source_pixels": from_json.max_source_pixels },
+		{ "max_full_decode_bytes": from_json.max_full_decode_bytes },
+	]:
+		var disk: Dictionary = GFPngPreview.load_preview(
+			path,
+			3,
+			options
+		)
+		var memory: Dictionary = GFPngPreview.load_preview_bytes(
+			contents,
+			3,
+			options
+		)
+		for result: Dictionary in [disk, memory]:
+			assert_eq(
+				GFVariantData.get_option_string_name(result, "status"),
+				&"ok",
+				str(options)
+			)
+			assert_eq(
+				result.get("size"),
+				Vector2i(3, 2)
+			)
+			var pixels: PackedByteArray = result.get(
+				"rgba8",
+				PackedByteArray()
+			)
+			assert_eq(
+				pixels.size(),
+				24
+			)
+	var tight: Dictionary = GFVariantData.as_dictionary(JSON.parse_string('{"max_source_pixels":14}'))
+	var over_budget: StringName = GFPngPreview.load_preview(
+		path,
+		3,
+		tight
+	).status
+	assert_eq(over_budget, &"budget")
+	var strict_header: StringName = GFImageHeader.probe(
+		contents,
+		0,
+		-1,
+		from_json
+	).status
+	assert_eq(strict_header, &"budget")
+	var _removed: Error = DirAccess.remove_absolute(path)
+
+
 func test_png_preview_bilinear_pixels_alpha_and_budgets() -> void:
 	var path: String = "user://preview-" + Crypto.new().generate_random_bytes(8).hex_encode() + ".png"
 	var image: Image = Image.create_empty(
@@ -2609,6 +2773,32 @@ func test_png_preview_bilinear_pixels_alpha_and_budgets() -> void:
 		image.get_data()
 	)
 	var scaled: Dictionary = GFPngPreview.load_preview(path, 3)
+	var contents: PackedByteArray = FileAccess.get_file_as_bytes(path)
+	var memory: Dictionary = GFPngPreview.load_preview_bytes(contents, 3)
+	var embedded_pixels: PackedByteArray = memory.rgba8
+	var file_pixels: PackedByteArray = scaled.rgba8
+	var embedded_size: Vector2i = memory.size
+	var file_size: Vector2i = scaled.size
+	assert_eq(embedded_pixels, file_pixels)
+	assert_eq(embedded_size, file_size)
+	assert_eq(
+		GFImageHeader.read_file(path),
+		GFImageHeader.probe(contents)
+	)
+	var token: GFCancellationToken = GFCancellationToken.new()
+	assert_true(token.request_cancel_internal())
+	var cancelled: StringName = GFPngPreview.load_preview_bytes(
+		contents,
+		3,
+		{ "cancellation_token": token }
+	).status
+	assert_eq(cancelled, &"cancelled")
+	var file_budget: StringName = GFPngPreview.load_preview_bytes(
+		contents,
+		3,
+		{ "max_file_bytes": contents.size() - 1 }
+	).status
+	assert_eq(file_budget, &"budget")
 	var scaled_pixels: PackedByteArray = scaled.rgba8
 	var original_size: Vector2i = scaled.source_size
 	image.resize(

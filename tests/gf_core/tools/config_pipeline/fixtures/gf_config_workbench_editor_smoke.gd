@@ -95,6 +95,12 @@ func _run() -> void:
 	var sample_root: LineEdit = sample_fields[0]
 	sample_root.text = "res://tests/gf_core/generated/config_workbench"
 	sample_dialog.confirmed.emit()
+	const SampleScan = preload("res://addons/gf/tools/config_pipeline/gf_config_resource_scan.gd")
+	if not _check(
+		SampleScan.is_pending(),
+		"Wait for sample discovery before launching a worker."
+	):
+		return
 	await get_tree().process_frame
 	if not _check(
 		FileAccess.file_exists("res://tests/gf_core/generated/config_workbench/config/build/main.tres"),
@@ -981,7 +987,7 @@ func _check_cleared_targets(dock: _CONFIG_DOCK_SCRIPT, with_baseline: bool) -> b
 	var preview: Dictionary = await _selection_result(dock, session)
 	if not _check(
 		GFVariantData.get_option_bool(preview, "success") and GFVariantData.get_option_bool(preview, "dry_run"),
-		"Preview the selected consumer in an isolated worker"
+		"Preview the selected consumer in an isolated worker " + str(preview.get("error", "")) + " " + str(preview.get("log", ""))
 	):
 		return false
 	var after: String = FileAccess.get_sha256(client_path) if FileAccess.file_exists(client_path) else ""
@@ -1079,20 +1085,33 @@ func _check_resource_uid(profile: GFConfigPipelineProfile, extension: String) ->
 		"Godot assigned the original UID"
 	):
 		return false
+	var arguments: PackedStringArray = [
+		"--profile",
+		path,
+		"--operation",
+		"export",
+		"--target",
+		"client",
+		"--write-manifest",
+	]
+	const Scan = preload("res://addons/gf/tools/config_pipeline/gf_config_resource_scan.gd")
+	Scan.request()
+	var cancelled: Job = Job.new()
+	if not _check(
+		Scan.is_pending()
+		and cancelled.start(arguments)
+		and cancelled.poll().is_empty()
+		and cancelled.pid == -1,
+		"Keep the worker pending during resource discovery"
+	):
+		return false
+	cancelled.cancel()
 	var job: Job = Job.new()
 	if not _check(
-		job.start(
-			[
-				"--profile",
-				path,
-				"--operation",
-				"export",
-				"--target",
-				"client",
-				"--write-manifest",
-			]
-		),
-		"Start independent UID worker"
+		job.start(arguments)
+		and job.poll().is_empty()
+		and job.pid == -1,
+		"Queue independent UID worker during resource discovery"
 	):
 		return false
 	var result: Dictionary = job.poll()
@@ -1100,6 +1119,12 @@ func _check_resource_uid(profile: GFConfigPipelineProfile, extension: String) ->
 	while result.is_empty() and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
 		result = job.poll()
+	var cancellation: Dictionary = cancelled.poll()
+	if not _check(
+		GFVariantData.get_option_string(cancellation, "error") == "cancelled" and cancelled.pid == -1,
+		"Cancelled worker cannot launch after discovery"
+	):
+		return false
 	if not _check(
 		GFVariantData.get_option_bool(result, "success"),
 		"Deliver the staged resource: " + str(result.get("error"))

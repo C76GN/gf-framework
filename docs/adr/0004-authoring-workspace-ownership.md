@@ -1,29 +1,21 @@
-# ADR-0004: Authoring workspace ownership and defaults
+# ADR-0004　编辑器工作区与功能工具如何分工
 
-- Status: Accepted
-- Date: 2026-09-28
+**状态** 已采纳 · 2026-09-28 决定，文件落盘职责见 [ADR-0007](0007-runtime-file-io.md)
 
-## Context
+## 背景
 
-GF already has editor commands, contribution manifests, resource fields, artifact transactions, asset catalogs, and configuration pipelines. Authoring improvements need a consistent entry point without introducing competing runtimes or dependencies between independent tools.
+多个工具需要共享导航、命令和资源选择。若宿主直接知道每项功能的实现，禁用一个扩展也可能影响其他页面。若各工具互相调用，用户的一次导航还可能触发意外写入。
 
-## Decision
+## 决策
 
-Keep the existing Runtime dependency direction: `kernel <- standard <- extensions`. Authoring may depend on Runtime. Do not add another runtime layer or a top-level authoring tree. The existing `gf.kernel` descriptor continues to own `kernel/editor`; it is not a separately distributed editor package.
+宿主维护导航、上下文、通用控件和命令入口。功能模块维护自己的页面、资源和操作。工具通过明确的上下文接口与纯数据声明接入。发现页面时无需实例化功能脚本，页面与动作使用稳定标识，翻译标题不会改变身份。可选扩展经项目启用后才能激活。
 
-Shared workspace navigation, context, commands, UI helpers, and personal preferences live in `kernel/editor`. New internal directories may group these responsibilities while existing paths and UIDs remain stable. Feature UI stays with its owner: Tween under `extensions/action_queue/editor`, configuration and asset workbenches under their existing `tools` modules, and project bootstrap under a new `tools/project_bootstrap` module depending only on kernel. Scene Placement remains the sole owner of placement behavior.
+导航不写项目配置，也不生成撤销记录。实际变更交给拥有该操作的命令执行。个人偏好保存在编辑器侧，共享资源由项目明确保存。预设只负责初始化，框架升级不覆盖项目已经取得的副本。
 
-Tools communicate through explicit host context methods and closed, data-only contributions. Discovery does not instantiate feature scripts. Page and action identities are stable and independent of translated titles. Unavailable extensions may expose descriptions but require explicit extension selection before activation. Context revocation invalidates callbacks and pending operations. Navigation does not create Undo history; mutations use the owning command mechanism.
+## 影响
 
-Presets initialize existing feature resources instead of introducing a universal inheritance framework. Preset copies belong to the project and are never silently changed by framework upgrades. Personal startup, navigation, and favorite preferences use EditorSettings project metadata. Shared project data is explicitly saved in project-owned resources. Neither preference reads nor page navigation may save `project.godot`.
+关闭或切换页面会使原上下文失效。预览即使已请求取消，后台工作仍可能完成，调用方必须丢弃过期结果。资源有未保存的修改、预览已过期、任务正在执行是三个独立状态。
 
-Reuse existing typed fields, native Inspector properties, command sessions, artifact ownership reports and transactions. Artifact transactions retain their main-thread contract. Preview callbacks use request generations; cancellation never implies that native preview work has physically stopped. Resource actions select their receiver without automatically performing destructive or scene-placement operations.
+新增工具时先复用现有宿主接口。只有多个独立工具确实共享相同的状态与生命周期，才考虑抽取新的公共能力。
 
-## Consequences
-
-- No ordinary tool-to-tool dependencies and no speculative shared tool base.
-- New contribution readers preserve supported prior schema versions with separate field allowlists.
-- Default workflows are short and complete; advanced fields edit the same underlying data.
-- Dirty resource state, stale result state, and execution state remain distinct.
-- Imported resources are not treated as ordinary writable source resources.
-- Distribution remains the complete addon described by ADR-0001.
+[编辑器接入与测试](../maintainers/editor.md) · [工作区上下文回归测试](../../tests/gf_core/kernel/editor/test_gf_editor_workspace_context.gd)

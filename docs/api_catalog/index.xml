@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<apiCatalog schemaVersion="3" name="GF Framework" sourceRoot="addons/gf" sourceDigest="fd32c88e661a970a7f2ce5807b3efc9c44da5f034a4126b9cddfbe7c8f70b266" classCount="981" methodCount="8588" autoloadCount="1" autoloadMethodCount="65">
-	<module id="kernel" label="Kernel" classCount="82" methodCount="864" autoloadCount="1" autoloadMethodCount="65">
+<apiCatalog schemaVersion="3" name="GF Framework" sourceRoot="addons/gf" sourceDigest="559ca7fa1b8bf969504383d471e87b214d43aedcfb70f8764637013ae8ba349b" classCount="986" methodCount="8604" autoloadCount="1" autoloadMethodCount="65">
+	<module id="kernel" label="Kernel" classCount="84" methodCount="868" autoloadCount="1" autoloadMethodCount="65">
 		<class name="GFAccessGenerator" path="classes/GFAccessGenerator.xml" sourcePath="addons/gf/kernel/editor/gf_access_generator.gd" extends="RefCounted" />
 		<class name="GFArchitecture" path="classes/GFArchitecture.xml" sourcePath="addons/gf/kernel/core/gf_architecture.gd" extends="Object" />
 		<class name="GFArchitectureShutdownResult" path="classes/GFArchitectureShutdownResult.xml" sourcePath="addons/gf/kernel/core/gf_architecture_shutdown_result.gd" extends="RefCounted" />
-		<class name="GFArtifactWriteTransaction" path="classes/GFArtifactWriteTransaction.xml" sourcePath="addons/gf/kernel/editor/gf_artifact_write_transaction.gd" extends="RefCounted" />
+		<class name="GFArtifactWriteTransaction" path="classes/GFArtifactWriteTransaction.xml" sourcePath="addons/gf/kernel/core/gf_artifact_write_transaction.gd" extends="RefCounted" />
 		<class name="GFAsyncCompletion" path="classes/GFAsyncCompletion.xml" sourcePath="addons/gf/kernel/core/gf_async_completion.gd" extends="RefCounted" />
 		<class name="GFAsyncScope" path="classes/GFAsyncScope.xml" sourcePath="addons/gf/kernel/core/gf_async_scope.gd" extends="GFCancellationToken" />
 		<class name="GFBakeDependencyReport" path="classes/GFBakeDependencyReport.xml" sourcePath="addons/gf/kernel/editor/gf_bake_dependency_report.gd" extends="RefCounted" />
@@ -50,6 +50,7 @@
 		<class name="GFExtensionSettings" path="classes/GFExtensionSettings.xml" sourcePath="addons/gf/kernel/extension/gf_extension_settings.gd" extends="RefCounted" />
 		<class name="GFExtensionToolContribution" path="classes/GFExtensionToolContribution.xml" sourcePath="addons/gf/kernel/extension/gf_extension_tool_contribution.gd" extends="RefCounted" />
 		<class name="GFExtensionUsageAudit" path="classes/GFExtensionUsageAudit.xml" sourcePath="addons/gf/kernel/extension/gf_extension_usage_audit.gd" extends="RefCounted" />
+		<class name="GFFileCommit" path="classes/GFFileCommit.xml" sourcePath="addons/gf/kernel/core/gf_file_commit.gd" extends="RefCounted" />
 		<class name="GFGeneratedArtifactReport" path="classes/GFGeneratedArtifactReport.xml" sourcePath="addons/gf/kernel/editor/gf_generated_artifact_report.gd" extends="RefCounted" />
 		<class name="GFInstaller" path="classes/GFInstaller.xml" sourcePath="addons/gf/kernel/core/gf_installer.gd" extends="RefCounted" />
 		<class name="GFJsonDocumentReader" path="classes/GFJsonDocumentReader.xml" sourcePath="addons/gf/kernel/core/gf_json_document_reader.gd" extends="RefCounted" />
@@ -81,11 +82,12 @@
 		<class name="GFThumbnailRenderer" path="classes/GFThumbnailRenderer.xml" sourcePath="addons/gf/kernel/editor/gf_thumbnail_renderer.gd" extends="Node" />
 		<class name="GFTimeProvider" path="classes/GFTimeProvider.xml" sourcePath="addons/gf/kernel/base/gf_time_provider.gd" extends="GFUtility" />
 		<class name="GFTypeEventSystem" path="classes/GFTypeEventSystem.xml" sourcePath="addons/gf/kernel/core/gf_type_event_system.gd" extends="Object" />
+		<class name="GFUtf8" path="classes/GFUtf8.xml" sourcePath="addons/gf/kernel/core/gf_utf8.gd" extends="RefCounted" />
 		<class name="GFUtility" path="classes/GFUtility.xml" sourcePath="addons/gf/kernel/base/gf_utility.gd" extends="Object" />
 		<class name="GFWeakMethodInvocation" path="classes/GFWeakMethodInvocation.xml" sourcePath="addons/gf/kernel/core/gf_weak_method_invocation.gd" extends="RefCounted" />
 		<autoload name="Gf" path="autoloads/Gf.xml" sourcePath="addons/gf/kernel/core/gf.gd" extends="Node" packageId="gf.kernel" />
 	</module>
-	<module id="standard" label="Standard" classCount="525" methodCount="5165" autoloadCount="0" autoloadMethodCount="0">
+	<module id="standard" label="Standard" classCount="528" methodCount="5177" autoloadCount="0" autoloadMethodCount="0">
 		<class name="GFActivationTransaction" path="classes/GFActivationTransaction.xml" sourcePath="addons/gf/standard/foundation/policy/gf_activation_transaction.gd" extends="RefCounted" />
 		<class name="GFAnalyticsConfig" path="classes/GFAnalyticsConfig.xml" sourcePath="addons/gf/standard/utilities/analytics/gf_analytics_config.gd" extends="Resource" />
 		<class name="GFAnalyticsEventSchema" path="classes/GFAnalyticsEventSchema.xml" sourcePath="addons/gf/standard/utilities/analytics/gf_analytics_event_schema.gd" extends="Resource" />
@@ -264,6 +266,7 @@
 		<class name="GFHttpClientUtility" path="classes/GFHttpClientUtility.xml" sourcePath="addons/gf/standard/utilities/io/gf_http_client_utility.gd" extends="GFUtility" />
 		<class name="GFHttpRequestBuilder" path="classes/GFHttpRequestBuilder.xml" sourcePath="addons/gf/standard/utilities/io/gf_http_request_builder.gd" extends="RefCounted" />
 		<class name="GFHttpResponse" path="classes/GFHttpResponse.xml" sourcePath="addons/gf/standard/utilities/io/gf_http_response.gd" extends="RefCounted" />
+		<class name="GFImageHeader" path="classes/GFImageHeader.xml" sourcePath="addons/gf/standard/utilities/assets/gf_image_header.gd" extends="RefCounted" />
 		<class name="GFImportPlan" path="classes/GFImportPlan.xml" sourcePath="addons/gf/standard/utilities/assets/gf_import_plan.gd" extends="Resource" />
 		<class name="GFInputAction" path="classes/GFInputAction.xml" sourcePath="addons/gf/standard/input/mapping/gf_input_action.gd" extends="Resource" />
 		<class name="GFInputAssistUtility" path="classes/GFInputAssistUtility.xml" sourcePath="addons/gf/standard/input/runtime/gf_input_assist_utility.gd" extends="GFUtility" />
@@ -611,6 +614,8 @@
 		<class name="GFWaveFunctionCollapse2D" path="classes/GFWaveFunctionCollapse2D.xml" sourcePath="addons/gf/standard/foundation/math/gf_wave_function_collapse_2d.gd" extends="RefCounted" />
 		<class name="GFWeightedEntry" path="classes/GFWeightedEntry.xml" sourcePath="addons/gf/standard/foundation/math/gf_weighted_entry.gd" extends="Resource" />
 		<class name="GFWeightedTable" path="classes/GFWeightedTable.xml" sourcePath="addons/gf/standard/foundation/math/gf_weighted_table.gd" extends="Resource" />
+		<class name="GFWindowLayout" path="classes/GFWindowLayout.xml" sourcePath="addons/gf/standard/utilities/display/gf_window_layout.gd" extends="RefCounted" />
+		<class name="GFWindowObserver" path="classes/GFWindowObserver.xml" sourcePath="addons/gf/standard/utilities/display/gf_window_observer.gd" extends="RefCounted" />
 	</module>
 	<module id="extensions/action_queue" label="Action Queue" classCount="33" methodCount="208" autoloadCount="0" autoloadMethodCount="0">
 		<class name="GFAction" path="classes/GFAction.xml" sourcePath="addons/gf/extensions/action_queue/core/gf_action.gd" extends="RefCounted" />

@@ -16,6 +16,7 @@
 | 类型 | 名称 | 签名 |
 |---|---|---|
 | 枚举 | [`Root`](#member-gfjsondocumentreader-enums-root) | `enum Root` |
+| 方法 | [`parse_bytes`](#member-gfjsondocumentreader-methods-parse_bytes) | `static func parse_bytes( bytes: PackedByteArray, roots: Root, options: Dictionary = {} ) -> Dictionary:` |
 | 方法 | [`parse_text`](#member-gfjsondocumentreader-methods-parse_text) | `static func parse_text( text: String, roots: Root, options: Dictionary = {} ) -> Dictionary:` |
 | 方法 | [`read_file`](#member-gfjsondocumentreader-methods-read_file) | `static func read_file( path: String, roots: Root, options: Dictionary = {} ) -> Dictionary:` |
 
@@ -42,6 +43,34 @@ enum Root {
 项目为该文件类型声明的合法顶层容器。
 
 ## 方法
+
+<a id="member-gfjsondocumentreader-methods-parse_bytes"></a>
+
+### `parse_bytes`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+static func parse_bytes( bytes: PackedByteArray, roots: Root, options: Dictionary = {} ) -> Dictionary:
+```
+
+读取内存中的 UTF-8 JSON，先限制字节数，再验证编码并解析。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `bytes` | 已经取得的完整原始字节。 |
+| `roots` | 允许的根容器。 |
+| `options` | 与 read_file 相同的预算和解析选项。 |
+
+返回：来源路径为空，摘要来自完整、预算内的原始字节。
+
+结构：
+
+- `options`: Dictionary，支持 max_bytes、max_depth、max_nodes、max_string_chars、exact_integers、reject_duplicate_members 和 include_content_sha256。
+- `return`: Dictionary，字段和错误分类与 read_file 一致。
 
 <a id="member-gfjsondocumentreader-methods-parse_text"></a>
 
