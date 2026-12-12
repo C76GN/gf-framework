@@ -2709,8 +2709,9 @@ func test_png_preview_accepts_the_same_budgets_from_json_and_integer_options() -
 				&"ok",
 				str(options)
 			)
+			var size: Vector2i = result.get("size", Vector2i.ZERO)
 			assert_eq(
-				result.get("size"),
+				size,
 				Vector2i(3, 2)
 			)
 			var pixels: PackedByteArray = result.get(
