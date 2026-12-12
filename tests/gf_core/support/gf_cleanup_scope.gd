@@ -93,7 +93,11 @@ func observe_scene_changes() -> void:
 	var _connected: int = _scene_tree.node_added.connect(_record_scene_addition)
 
 
-func cleanup(settle_frame_count: int = DEFAULT_SETTLE_FRAME_COUNT, finish_case: Callable = Callable()) -> Dictionary:
+func cleanup(
+	settle_frame_count: int = DEFAULT_SETTLE_FRAME_COUNT,
+	finish_case: Callable = Callable(),
+	after_callback: Callable = Callable()
+) -> Dictionary:
 	if _cleanup_started:
 		return _cleanup_report.duplicate(true)
 
@@ -106,6 +110,8 @@ func cleanup(settle_frame_count: int = DEFAULT_SETTLE_FRAME_COUNT, finish_case: 
 			cleanup_failures.append("cleanup callback was released before teardown")
 			continue
 		var _cleanup_result: Variant = await cleanup_callback.call()
+		if after_callback.is_valid():
+			after_callback.call()
 		cleanup_count += 1
 
 	if finish_case.is_valid():

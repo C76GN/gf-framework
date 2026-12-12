@@ -9,7 +9,6 @@ import math
 import os
 from pathlib import Path
 import platform
-import re
 import secrets
 import sys
 import tempfile
@@ -18,7 +17,10 @@ from gf_godot_process import resolve_godot_executable
 from gf_process_supervisor import run_supervised_process_bytes
 
 from . import __version__, addon_sources
-from .evidence import digest, discover, encode, invalid_number, junit, read_stream, settle, snapshot, unique_object
+from .evidence import (
+    digest, discover, encode, invalid_number, junit, read_stream, settle, snapshot,
+    unexpected_diagnostics, unique_object,
+)
 
 
 def execute(command, env, project, timeout, out, name, report):
@@ -37,10 +39,7 @@ def execute(command, env, project, timeout, out, name, report):
         result.output_drain_failed or result.stdout_truncated or result.stderr_truncated
     ):
         report["errors"].append(f"{name}: process, output or cleanup failure")
-    # Logger coverage stops at engine shutdown. Account for engine diagnostics outside
-    # the logger's lifetime and require one declared match per expected message.
-    return [line for line in (result.stdout + b"\n" + result.stderr).decode("utf8", "replace").splitlines()
-            if re.search(r"^(?:SCRIPT |USER |SHADER )?(?:ERROR|WARNING):", line)]
+    return result.stdout, result.stderr
 
 
 def private_environment(base, root):
@@ -115,9 +114,9 @@ def run(args, out, report, profiles):
     cmd = [engine, "--path", str(project), "--no-header"]
     if not args.display:
         cmd.append("--headless")
-    diagnostics = execute(cmd + ["--import"], private_environment(env, profiles / "import"),
-                          project, args.timeout, out, "import", report)
-    report["errors"].extend(diagnostics)
+    streams = execute(cmd + ["--import"], private_environment(env, profiles / "import"),
+                      project, args.timeout, out, "import", report)
+    report["errors"].extend(unexpected_diagnostics(streams))
     if report["errors"]:
         return
     for i, batch in enumerate(batches):
@@ -129,7 +128,7 @@ def run(args, out, report, profiles):
         # Put --log-file before the user arguments.
         worker = cmd + ["--script", "res://addons/gf_testing/runner.gd", "--", str(path), token, str(i)]
         profile = profiles / str(i)
-        diagnostics = execute(worker, private_environment(env, profile), project, args.timeout, out, str(i), report)
+        streams = execute(worker, private_environment(env, profile), project, args.timeout, out, str(i), report)
         rows = read_stream(stream, report["errors"]) if stream.is_file() else []
         if rows and isinstance(rows[0], dict):
             process = report["processes"][str(i)]
@@ -144,13 +143,8 @@ def run(args, out, report, profiles):
         report["errors"].extend(result["issues"] + result["policy_errors"])
         if result["interrupted"]:
             report["interrupted"].append(result["interrupted"])
-        for row in result["cases"].values():
-            for match in row.get("expected", []):
-                if not isinstance(match, str) or not match:
-                    raise ValueError("invalid diagnostic match")
-                if match in diagnostics:
-                    diagnostics.remove(match)
-        report["errors"].extend(diagnostics)
+        matches = (text for row in result["cases"].values() for text in row["expected"])
+        report["errors"].extend(unexpected_diagnostics(streams, matches))
         if not report["processes"][str(i)]["cleanup_complete"]:
             break
     if (snapshot(project) != sources or path.read_bytes() != payload

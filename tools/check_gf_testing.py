@@ -99,6 +99,113 @@ def compare_suites(root, project, engine, run):
         (project / name).unlink()
 
 
+def check_case_contracts(suite: Path, run) -> None:
+    base = 'extends "res://addons/gf_testing/case.gd"\n'
+    identity = "tests/test_example.gd::test_probe"
+
+    def probe(label, source, ok):
+        suite.write_text(base + source, encoding="utf8")
+        report, _ = run(label, ok)
+        return report["cases"][identity], report
+
+    # A later hook or LIFO cleanup may restore diagnostics before case settlement.
+    abort = """
+    assert_true(true)
+    var n: Node = null
+    n.free()
+    assert_true(false, "unreachable tail")
+"""
+    restore = """
+func after_each() -> void:
+    Engine.print_error_messages = true
+"""
+    for phase, source in (
+        ("before_each", """
+func before_each() -> void:
+    Engine.print_error_messages = false
+""" + restore + "\nfunc test_probe() -> void:" + abort),
+        ("test_probe", restore + """
+func test_probe() -> void:
+    Engine.print_error_messages = false
+""" + abort),
+        ("process_frame", """
+func test_probe() -> void:
+    assert_true(true)
+    Engine.print_error_messages = false
+    await wait_frames()
+    Engine.print_error_messages = true
+"""),
+        ("after_each", """
+func test_probe() -> void:
+    assert_true(true)
+    defer_cleanup(func(): Engine.print_error_messages = true)
+
+func after_each() -> void:
+    Engine.print_error_messages = false
+"""),
+        ("cleanup callback", """
+func test_probe() -> void:
+    assert_true(true)
+    defer_cleanup(func(): Engine.print_error_messages = true)
+    defer_cleanup(func():
+        Engine.print_error_messages = false
+        var n: Node = null
+        n.free()
+    )
+"""),
+    ):
+        case, report = probe("disabled diagnostics in " + phase, source + """
+func test_must_not_run() -> void:
+    assert_true(true)
+""", False)
+        require(case["status"] == "error" and case["assertions"] == 1
+                and "Engine.print_error_messages disabled during " + phase in case["diagnostics"]
+                and report["missing"] == ["tests/test_example.gd::test_must_not_run"], report)
+
+    case, _ = probe("multiline diagnostics", r"""
+func test_probe() -> void:
+    expect_warning("first\nsecond")
+    push_warning("first\nsecond")
+    expect_error("first\nsecond")
+    push_error("first\nsecond")
+    expect_warning("first\nERROR: continuation\n")
+    push_warning("first\nERROR: continuation\n")
+""", True)
+    require(case["assertions"] == len(case["expected"]) == 3 and not case["diagnostics"], case)
+    case, _ = probe("extra multiline diagnostic", r"""
+func test_probe() -> void:
+    expect_error("first\nsecond")
+    push_error("first\nsecond")
+    push_error("first\nsecond")
+""", False)
+    require(case["diagnostics"] == ["ERROR: first\nsecond"] and case["assertions"] == 1, case)
+
+    case, _ = probe("explicit release", """
+func test_probe() -> void:
+    var node := Node.new()
+    expect_released(node, "node")
+    node.free()
+""", True)
+    require(case["assertions"] == 1 and case["clean"], case)
+    case, report = probe("automatic cleanup alone", """
+func test_probe() -> void:
+    track(Node.new())
+""", False)
+    require(case["assertions"] == 0 and case["clean"] and "zero assertions: " + identity in report["errors"], report)
+    case, _ = probe("invalid release", """
+func test_probe() -> void:
+    expect_released(null, "invalid")
+""", False)
+    require(case["assertions"] == 0 and case["status"] == "failed", case)
+    case, _ = probe("unreleased object", """
+func test_probe() -> void:
+    var held := RefCounted.new()
+    Engine.set_meta("held", held)
+    expect_released(held, "still held")
+""", False)
+    require(case["assertions"] == 1 and not case["clean"] and "still held" in str(case["leaks"]), case)
+
+
 def check(root: Path, engine: str, include_gf: bool) -> None:
     core, extension = build(root)
     host = root / "host"
@@ -159,6 +266,8 @@ def check(root: Path, engine: str, include_gf: bool) -> None:
             require("duplicate: " + expected[0] in issues and "missing: " + expected[1] in issues, issues)
     filtered, _ = run("filtered", True, "--filter", "signal")
     require(filtered["scope"] == "filtered" and filtered["selected"] == expected[1:2], filtered)
+
+    check_case_contracts(suite, run)
 
     for label, body, marker in [
         ("syntax", "var x =", "invalid"),
@@ -263,6 +372,20 @@ func test_must_not_run() -> void:
     suite.write_text(suite.read_text(encoding="utf8").replace("child = Node.new()", "child = track(Node.new())"),
                      encoding="utf8")
     run("tracked child", True)
+    # The autoload exits after the runner removes its Logger. Only the raw stream
+    # can reveal this second copy of the exact same expected message.
+    session.write_text(r"""extends Node
+func _exit_tree() -> void:
+    push_warning("outside\nlogger")
+""", encoding="utf8")
+    suite.write_text(base + r"""
+func test_late() -> void:
+    expect_warning("outside\nlogger")
+    push_warning("outside\nlogger")
+""", encoding="utf8")
+    late_report, _ = run("warning at shutdown", False)
+    late_case = late_report["cases"]["tests/test_example.gd::test_late"]
+    require(late_case["status"] == "passed" and "WARNING: outside" in late_report["errors"], late_report)
     settings.write_text(original, encoding="utf8")
     session.unlink()
     if not include_gf:
@@ -294,8 +417,14 @@ func test_close() -> void:
     var architecture := GFArchitecture.new()
     Lifecycle.expect_disposed(self, architecture)
     architecture.dispose()
+
+func test_system_release() -> void:
+    var system := GFSystem.new()
+    Lifecycle.expect_system_released(self, system)
+    system = null
 ''', encoding="utf8")
-    run("GF adapter", True)
+    adapter, _ = run("GF adapter", True)
+    require(adapter["cases"][name + "::test_system_release"]["assertions"] == 1, adapter)
     check_install(extension, "gf_testing_framework")
     target.write_text(target.read_text(encoding="utf8").replace("    architecture.dispose()", ""), encoding="utf8")
     failed, _ = run("GF missing dispose", False)

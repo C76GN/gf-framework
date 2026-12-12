@@ -93,8 +93,11 @@ func track(node: Node) -> Node:
 
 
 func expect_released(target: Object, label: String = "") -> void:
-	if _scope.expect_released(target, label) == 0:
+	if not is_instance_valid(target) or _scope.expect_released(target, label) == 0:
 		_failures.append("cannot track release of " + label)
+		return
+	# The scope verifies this assertion at settlement. Automatic track() calls bypass it.
+	_checks += 1
 
 
 ## Each observation records arguments, including nulls. Unsupported arity fails.

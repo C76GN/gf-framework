@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
+from collections.abc import Iterable
 import hashlib
 import json
 import math
@@ -90,6 +91,48 @@ def discover(root: Path, sources: dict, pattern: str) -> tuple[dict, list[str]]:
     if not selected:
         raise ValueError("no tests selected")
     return suites, selected
+
+
+_DIAGNOSTIC = re.compile(r"^(?:SCRIPT |USER |SHADER )?(?:ERROR|WARNING):[^\n]*", re.MULTILINE)
+_PUSH_FRAME = {
+    "WARNING": re.compile(r"\n[ \t]+at: push_warning \("),
+    "ERROR": re.compile(r"\n[ \t]+at: push_error \("),
+}
+
+
+def unexpected_diagnostics(streams: Iterable[bytes], matched: Iterable[str] = ()) -> list[str]:
+    """Reconcile rendered copies of Logger matches without hiding other process errors."""
+    # In Godot's debug output the source frame follows the entire push_* message.
+    # Require that boundary so a shorter expectation cannot swallow a longer message.
+    rendered: dict[str, Counter[str]] = defaultdict(Counter)
+    for message in matched:
+        text = message.replace("\r\n", "\n")
+        rendered[text.partition("\n")[0]][text] += 1
+
+    errors = []
+    for stream in streams:
+        output = stream.decode("utf-8", "replace").replace("\r\n", "\n")
+        consumed = 0
+        for header in _DIAGNOSTIC.finditer(output):
+            if header.start() < consumed:
+                continue
+            first = header.group()
+            options = rendered.get(first)
+            if not options:
+                errors.append(first)
+                continue
+            frame = _PUSH_FRAME[first.partition(":")[0]]
+            start = header.start()
+            match = next((text for text in options
+                          if output.startswith(text, start) and frame.match(output, start + len(text))), None)
+            if match is None:
+                errors.append(first)
+                continue
+            consumed = start + len(match)
+            options[match] -= 1
+            if not options[match]:
+                del options[match]
+    return errors
 
 
 def _valid_result(row: dict) -> bool:

@@ -6,7 +6,33 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
-from gf_testing.evidence import discover, encode, read_stream, settle, snapshot
+from gf_testing.evidence import discover, encode, read_stream, settle, snapshot, unexpected_diagnostics
+
+
+class DiagnosticOutputTests(unittest.TestCase):
+    def test_one_full_logger_match_consumes_one_rendered_copy(self):
+        message = "WARNING: first\nERROR: second\n"
+        record = (message + "\n   at: push_warning (engine.cpp:1)\n").encode()
+        windows = record.replace(b"\n", b"\r\n").replace(b"   at:", b"     at:")
+        self.assertEqual(unexpected_diagnostics([windows], [message]), [])
+        self.assertEqual(unexpected_diagnostics([windows, record], [message, message]), [])
+        self.assertEqual(unexpected_diagnostics([record, windows], [message]),
+                         ["WARNING: first", "ERROR: second"])
+
+    def test_shared_first_line_requires_matching_tail_and_push_origin(self):
+        record = b"ERROR: shared\nactual\n   at: push_error (engine.cpp:1)\n"
+        for wrong in ("ERROR: shared", "ERROR: shared\nother", "WARNING: shared\nactual"):
+            self.assertEqual(unexpected_diagnostics([record], [wrong]), ["ERROR: shared"])
+        self.assertEqual(unexpected_diagnostics([record.replace(b"push_error", b"other")],
+                                                ["ERROR: shared\nactual"]), ["ERROR: shared"])
+        self.assertEqual(unexpected_diagnostics([b"ERROR: shared\n", b"actual\n   at: push_error (engine.cpp:1)\n"],
+                                                ["ERROR: shared\nactual"]), ["ERROR: shared"])
+
+    def test_diagnostics_before_and_after_logger_survive_expected_multiline_output(self):
+        stream = (b"WARNING: startup\nERROR: first\nsecond\n   at: push_error (engine.cpp:1)\n"
+                  b"SCRIPT ERROR: shutdown\n")
+        self.assertEqual(unexpected_diagnostics([stream], ["ERROR: first\nsecond"]),
+                         ["WARNING: startup", "SCRIPT ERROR: shutdown"])
 
 
 class TestingProtocolTests(unittest.TestCase):
