@@ -2665,6 +2665,79 @@ class CallbackState:
 	var resource: Resource = null
 
 
+func test_png_preview_accepts_the_same_budgets_from_json_and_integer_options() -> void:
+	var path: String = "user://preview-json-" + Crypto.new().generate_random_bytes(8).hex_encode() + ".png"
+	var image: Image = Image.create_empty(
+		5,
+		3,
+		false,
+		Image.FORMAT_RGBA8
+	)
+	assert_eq(
+		image.save_png(path),
+		OK
+	)
+	var contents: PackedByteArray = FileAccess.get_file_as_bytes(path)
+	var budgets: Dictionary = {
+		"max_file_bytes": 1048576,
+		"max_source_pixels": 1024,
+		"max_full_decode_bytes": 2097152,
+	}
+	var from_json: Dictionary = GFVariantData.as_dictionary(JSON.parse_string(JSON.stringify(budgets)))
+	assert_true(from_json.max_source_pixels is float)
+	for options: Dictionary in [
+		{},
+		budgets,
+		from_json,
+		{ "max_file_bytes": from_json.max_file_bytes },
+		{ "max_source_pixels": from_json.max_source_pixels },
+		{ "max_full_decode_bytes": from_json.max_full_decode_bytes },
+	]:
+		var disk: Dictionary = GFPngPreview.load_preview(
+			path,
+			3,
+			options
+		)
+		var memory: Dictionary = GFPngPreview.load_preview_bytes(
+			contents,
+			3,
+			options
+		)
+		for result: Dictionary in [disk, memory]:
+			assert_eq(
+				GFVariantData.get_option_string_name(result, "status"),
+				&"ok",
+				str(options)
+			)
+			assert_eq(
+				result.get("size"),
+				Vector2i(3, 2)
+			)
+			var pixels: PackedByteArray = result.get(
+				"rgba8",
+				PackedByteArray()
+			)
+			assert_eq(
+				pixels.size(),
+				24
+			)
+	var tight: Dictionary = GFVariantData.as_dictionary(JSON.parse_string('{"max_source_pixels":14}'))
+	var over_budget: StringName = GFPngPreview.load_preview(
+		path,
+		3,
+		tight
+	).status
+	assert_eq(over_budget, &"budget")
+	var strict_header: StringName = GFImageHeader.probe(
+		contents,
+		0,
+		-1,
+		from_json
+	).status
+	assert_eq(strict_header, &"budget")
+	var _removed: Error = DirAccess.remove_absolute(path)
+
+
 func test_png_preview_bilinear_pixels_alpha_and_budgets() -> void:
 	var path: String = "user://preview-" + Crypto.new().generate_random_bytes(8).hex_encode() + ".png"
 	var image: Image = Image.create_empty(

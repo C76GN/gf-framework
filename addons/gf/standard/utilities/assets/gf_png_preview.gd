@@ -125,7 +125,7 @@ static func _preview(
 		header,
 		0,
 		-1,
-		options
+		{ "max_file_bytes": byte_limit, "max_source_pixels": pixel_limit, }
 	)
 	if info.status == &"budget":
 		return { "status": &"budget" }

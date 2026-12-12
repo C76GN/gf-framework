@@ -62,4 +62,6 @@ var snapshot := state.to_dictionary()
 
 `GFPngPreview.load_preview(path, 768, {"max_source_pixels": 16777216, "allow_full_decode": false})` 返回 `status`。成功时包含源尺寸、实际尺寸、独立的 RGBA8 字节及所用后端。可在工作线程生成预览，在展示线程检查请求仍然有效后创建纹理。可用 `cancellation_token` 撤销结果。
 
+文件与内存预览都支持直接传入整数预算，也支持从 JSON 读取的等值数值。预览入口统一读取 `max_file_bytes`、`max_source_pixels` 和 `max_full_decode_bytes`，只将前两项转换后的整数交给图片头探测器。单独调用 `GFImageHeader` 时，预算仍须为正整数类型。
+
 Windows x86-64 会先检查原生扩展是否提供经过工作线程验收的静态入口。缺少入口时直接按完整解码预算选择可移植后端。原生入口可以并发调用，对 8 位非交错 RGB/RGBA PNG 按行解码；透明色标记、调色板等格式由可移植后端处理。可移植完整解码受 `max_full_decode_bytes`、输入大小和源像素上限约束。缓存淘汰、细节升级和纹理上传由项目负责。
