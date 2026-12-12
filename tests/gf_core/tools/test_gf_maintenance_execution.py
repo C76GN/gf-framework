@@ -3112,13 +3112,8 @@ class ValidationCatalogContractTests(unittest.TestCase):
 			with mock.patch.dict(
 				gf_maintenance.os.environ,
 				{
-					"PATH": os.fspath(
-						Path(_SHARED_PROCESS_AUTHORITY.git.executable).parent
-					),
-					"PATHEXT": ".EXE",
-					"NoDefaultCurrentDirectoryInExePath": "1",
+					"GF_GODOT_EXECUTABLE": os.fspath(managed_root / "missing-godot"),
 				},
-				clear=True,
 			), mock.patch.object(
 				gf_maintenance,
 				"workspace_fingerprint",
