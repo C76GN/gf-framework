@@ -9,6 +9,8 @@ var _seq: int = 0
 var _digest: String
 var _run: String
 var _logger: Capture = Capture.new()
+var _batch_complete: bool = false
+var _outside: Array[String] = []
 var _diagnostic_gaps: Array[String] = []
 
 
@@ -117,7 +119,7 @@ func _run_tests() -> void:
 		discovered[file] = plan.suites[file]
 		scripts[file] = script
 	_emit("discovered", {"suites": discovered, "selected": selected, "user_dir": user_dir, "engine": Engine.get_version_info().string})
-	var outside: Array[String] = _logger.take()
+	_outside = _logger.take()
 	for key: String in selected:
 		if not _diagnostic_gaps.is_empty():
 			break
@@ -127,12 +129,21 @@ func _run_tests() -> void:
 			break
 	await process_frame
 	_check_diagnostics("shutdown")
-	outside.append_array(_diagnostic_gaps)
-	outside.append_array(_logger.take())
-	_emit("end", {"clean": outside.is_empty(), "diagnostics": outside})
-	_stream.close()
-	OS.remove_logger(_logger)
+	_batch_complete = true
 	quit(0)
+
+
+# Autoload exit callbacks run after quit(). Only a completed batch may issue
+# a terminal receipt, and only after those callbacks have left the tree.
+func _finalize() -> void:
+	_check_diagnostics("finalization")
+	if _batch_complete:
+		_outside.append_array(_diagnostic_gaps)
+		_outside.append_array(_logger.take())
+		_emit("end", {"clean": _outside.is_empty(), "diagnostics": _outside})
+	if _stream != null:
+		_stream.close()
+	OS.remove_logger(_logger)
 
 
 func _run_case(key: String, script: Script, method: String) -> bool:

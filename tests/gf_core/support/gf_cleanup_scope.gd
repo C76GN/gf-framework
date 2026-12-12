@@ -103,16 +103,7 @@ func cleanup(
 
 	_cleanup_started = true
 	var cleanup_failures: Array[String] = []
-	var cleanup_count: int = 0
-	while not _cleanup_callbacks.is_empty():
-		var cleanup_callback: Callable = _cleanup_callbacks.pop_back()
-		if not cleanup_callback.is_valid():
-			cleanup_failures.append("cleanup callback was released before teardown")
-			continue
-		var _cleanup_result: Variant = await cleanup_callback.call()
-		if after_callback.is_valid():
-			after_callback.call()
-		cleanup_count += 1
+	var cleanup_count: int = await _run_cleanup_callbacks(cleanup_failures, after_callback)
 
 	if finish_case.is_valid():
 		finish_case.call()
@@ -147,6 +138,21 @@ func cleanup(
 
 
 # --- 私有/辅助方法 ---
+
+# 回调闭包和返回值都可能持有待释放对象，先结束这段调用栈再核验弱引用。
+func _run_cleanup_callbacks(cleanup_failures: Array[String], after_callback: Callable) -> int:
+	var cleanup_count: int = 0
+	while not _cleanup_callbacks.is_empty():
+		var cleanup_callback: Callable = _cleanup_callbacks.pop_back()
+		if not cleanup_callback.is_valid():
+			cleanup_failures.append("cleanup callback was released before teardown")
+			continue
+		var _cleanup_result: Variant = await cleanup_callback.call()
+		if after_callback.is_valid():
+			after_callback.call()
+		cleanup_count += 1
+	return cleanup_count
+
 
 func _record_scene_addition(node: Node) -> void:
 	_scene_additions[node.get_instance_id()] = true

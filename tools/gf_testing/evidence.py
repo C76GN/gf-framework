@@ -176,8 +176,11 @@ def settle(plan: dict, token: str, rows: list, expected: list[str]) -> dict:
             if not row.get("engine") or row.get("suites") != declared or row.get("selected") != expected:
                 issues.append("runtime discovery differs from plan")
         elif kind == "end":
-            if row.get("clean") is not True or row.get("diagnostics") != []:
+            diagnostics = row.get("diagnostics")
+            if row.get("clean") is not True or diagnostics != []:
                 issues.append("suite cleanup or unhandled diagnostic")
+                if isinstance(diagnostics, list):
+                    issues.extend(f"worker: {entry}" for entry in diagnostics if isinstance(entry, str))
         elif kind == "start" and isinstance(key, str):
             current = key
         elif kind == "result" and isinstance(key, str):

@@ -63,6 +63,14 @@ class TestingProtocolTests(unittest.TestCase):
         self.assertIn("duplicate: " + self.keys[0], issues)
         self.assertIn("missing: " + self.keys[1], issues)
 
+    def test_passed_cases_require_a_clean_terminal_event(self):
+        self.rows[-1].update(clean=False, diagnostics=["disabled during finalization"])
+        self.assertIn("worker: disabled during finalization", self.evaluate()["issues"])
+        self.rows[-1].update(clean=True)
+        self.assertIn("suite cleanup or unhandled diagnostic", self.evaluate()["issues"])
+        self.rows.pop()
+        self.assertIn("incomplete or extra events", self.evaluate()["issues"])
+
     def test_discovery_is_local_to_batch_but_checks_all_methods_in_a_selected_script(self):
         self.plan["suites"]["tests/test_private.gd"] = ["test_static"]
         self.rows[0]["suites"] = {self.suite: ["test_a", "test_b"]}

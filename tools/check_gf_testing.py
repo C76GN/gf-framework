@@ -187,6 +187,16 @@ func test_probe() -> void:
     node.free()
 """, True)
     require(case["assertions"] == 1 and case["clean"], case)
+    case, _ = probe("release after last cleanup callback", """
+func test_probe() -> void:
+    var held := RefCounted.new()
+    expect_released(held, "captured only by cleanup")
+    defer_cleanup(func() -> void:
+        assert_true(is_instance_valid(held))
+    )
+    held = null
+""", True)
+    require(case["assertions"] == 2 and case["clean"], case)
     case, report = probe("automatic cleanup alone", """
 func test_probe() -> void:
     track(Node.new())
@@ -204,6 +214,35 @@ func test_probe() -> void:
     expect_released(held, "still held")
 """, False)
     require(case["assertions"] == 1 and not case["clean"] and "still held" in str(case["leaks"]), case)
+
+
+def check_autoload_exit(suite: Path, session: Path, run) -> None:
+    suite.write_text("""extends "res://addons/gf_testing/case.gd"
+
+func test_probe() -> void:
+    assert_true(true)
+""", encoding="utf8")
+    crash = "    var n: Node = null\n    n.free()\n"
+    gap = "Engine.print_error_messages disabled during finalization"
+    for label, body in (
+        ("normal", ""),
+        ("visible error", crash),
+        ("muted error", "    Engine.print_error_messages = false\n" + crash),
+    ):
+        session.write_text("""extends Node
+func _exit_tree() -> void:
+    print("EXIT_TREE_ENTERED")
+""" + body + '    print("EXIT_TREE_FINISHED")\n', encoding="utf8")
+        normal = label == "normal"
+        report, folder = run("autoload exit " + label, normal)
+        output = (folder / "0.stdout").read_bytes() + (folder / "0.stderr").read_bytes()
+        require(b"EXIT_TREE_ENTERED" in output and (b"EXIT_TREE_FINISHED" in output) == normal, output)
+        require((b"SCRIPT ERROR:" in output) == (label == "visible error"), output)
+        require(report["cases"]["tests/test_example.gd::test_probe"]["status"] == "passed", report)
+        end = read_stream(folder / "0.jsonl")[-1]
+        require(end["event"] == "end" and end["clean"] is normal, end)
+        if label == "muted error":
+            require(gap in end["diagnostics"] and "worker: " + gap in report["errors"], report)
 
 
 def check(root: Path, engine: str, include_gf: bool) -> None:
@@ -372,8 +411,8 @@ func test_must_not_run() -> void:
     suite.write_text(suite.read_text(encoding="utf8").replace("child = Node.new()", "child = track(Node.new())"),
                      encoding="utf8")
     run("tracked child", True)
-    # The autoload exits after the runner removes its Logger. Only the raw stream
-    # can reveal this second copy of the exact same expected message.
+    check_autoload_exit(suite, session, run)
+    # An expected message cannot consume another copy emitted during shutdown.
     session.write_text(r"""extends Node
 func _exit_tree() -> void:
     push_warning("outside\nlogger")
@@ -416,7 +455,9 @@ const Lifecycle = preload("res://addons/gf_testing_framework/lifecycle.gd")
 func test_close() -> void:
     var architecture := GFArchitecture.new()
     Lifecycle.expect_disposed(self, architecture)
+    expect_released(architecture, "architecture released")
     architecture.dispose()
+    architecture = null
 
 func test_system_release() -> void:
     var system := GFSystem.new()
@@ -424,6 +465,7 @@ func test_system_release() -> void:
     system = null
 ''', encoding="utf8")
     adapter, _ = run("GF adapter", True)
+    require(adapter["cases"][name + "::test_close"]["assertions"] == 2, adapter)
     require(adapter["cases"][name + "::test_system_release"]["assertions"] == 1, adapter)
     check_install(extension, "gf_testing_framework")
     target.write_text(target.read_text(encoding="utf8").replace("    architecture.dispose()", ""), encoding="utf8")
