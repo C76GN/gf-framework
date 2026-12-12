@@ -5511,7 +5511,7 @@ class ProjectLayoutProfileTests(unittest.TestCase):
 			self.assertFalse(result["profile_found"])
 			executor.assert_not_called()
 
-	def test_static_artifacts_bind_the_native_compiler_to_contract_bytes(self) -> None:
+	def test_static_artifacts_bind_the_native_compiler_to_contract_bytes_without_docs(self) -> None:
 		with tempfile.TemporaryDirectory() as directory:
 			root = Path(directory)
 			base = root / "addons/gf/tools/project_layout"
@@ -5522,15 +5522,22 @@ class ProjectLayoutProfileTests(unittest.TestCase):
 				(base / "gf_project_layout_profile_compiler.gd", compiler),
 				(base / "cli/gf_project_layout_cli.gd", "extends SceneTree\n"),
 				(base / "contracts/project_profile_v2.contract.json", contract),
-				(root / "docs/adr/0002-project-layout-authority.md", "GDScript authority\n"),
 			):
 				path.parent.mkdir(parents=True, exist_ok=True)
 				path.write_text(content, encoding="utf-8", newline="\n")
-			self.assertTrue(gf_project_layout_profile.project_profile_artifacts(root=root)["ok"])
+			result = gf_project_layout_profile.project_profile_artifacts(root=root)
+			self.assertTrue(result["ok"], result["issues"])
 			(base / "contracts/project_profile_v2.contract.json").write_text("[]\n", encoding="utf-8")
 			result = gf_project_layout_profile.project_profile_artifacts(root=root)
 			self.assertFalse(result["ok"])
 			self.assertEqual(result["issues"][0]["kind"], "project_layout.contract_artifact_stale")
+
+			(base / "contracts/project_profile_v2.contract.json").write_text(contract, encoding="utf-8", newline="\n")
+			cli = base / "cli/gf_project_layout_cli.gd"
+			cli.unlink()
+			result = gf_project_layout_profile.project_profile_artifacts(root=root)
+			self.assertFalse(result["ok"])
+			self.assertEqual(result["issues"][0]["path"], cli.relative_to(root).as_posix())
 
 	def test_transports_raw_text_without_a_second_profile_interpreter(self) -> None:
 		with tempfile.TemporaryDirectory() as directory:
