@@ -49,3 +49,21 @@ if accepts_amount(draft):
 如果需要把控件长期同步到一棵运行时状态树，而不是一次性批量 read/write 表单值，使用 [响应式状态与控件绑定](../../reactive-state.md) 中的 `GFReactiveStateStore` 和 `GFReactiveStateControlBinder`。`GFFormBinder` 负责表单字段读写，`GFReactiveStateControlBinder` 负责 store path 与单个控件的双向同步。
 
 需要把数组写入 `ItemList`、`OptionButton`、`PopupMenu` 或用模板节点重复生成列表行时，使用 [列表与模板绑定](list-repeat-binding.md)。
+
+## 数值输入保留草稿
+
+开始编辑时保存已提交值和草稿文本。编辑中允许负号和未完成的小数，外部刷新先更新模型。确认时核对完整文本与范围，先关闭本次编辑再写入模型，避免回车后失焦重复提交。取消后用 `GFFormBinder.refresh_field()` 静默恢复已提交值。
+
+```gdscript
+func finish_edit(accept: bool) -> void:
+	if not editing:
+		return
+	if accept and not valid_number(draft):
+		return
+	editing = false
+	if accept:
+		commit_value(draft)
+	binder.refresh_field(&"amount", formatted_value())
+```
+
+项目定义有效范围、本地化和外部变更的冲突策略。

@@ -44,6 +44,80 @@ func after_each() -> void:
 
 # --- 测试用例 ---
 
+func test_bytes_and_file_share_encoding_budgets_and_digest() -> void:
+	var root: GFJsonDocumentReader.Root = GFJsonDocumentReader.Root.OBJECT
+	var inputs: Array[PackedByteArray] = [
+		'{"a":9223372036854775807}'.to_utf8_buffer(),
+		'{"a":1,"\\u0061":2}'.to_utf8_buffer(),
+		'{"k":"\\ud83d\\ude00"}'.to_utf8_buffer(),
+		PackedByteArray(
+			[
+				123,
+				125,
+				0,
+			]
+		),
+		PackedByteArray(
+			[
+				0xed,
+				0xa0,
+				0x80,
+			]
+		),
+	]
+	for bytes: PackedByteArray in inputs:
+		_write_bytes_fixture(USER_FIXTURE_PATH, bytes)
+		var options: Dictionary = {
+			"max_bytes": bytes.size(),
+			"reject_duplicate_members": true,
+			"include_content_sha256": true,
+			"exact_integers": true,
+		}
+		var file: Dictionary = GFJsonDocumentReader.read_file(
+			USER_FIXTURE_PATH,
+			root,
+			options
+		)
+		var memory: Dictionary = GFJsonDocumentReader.parse_bytes(
+			bytes,
+			root,
+			options
+		)
+		var memory_source_path: String = memory.source_path
+		assert_eq(memory_source_path, "")
+		file.source_path = ""
+		assert_eq(memory, file)
+		var memory_content_sha256: String = memory.content_sha256
+		assert_eq(
+			memory_content_sha256,
+			FileAccess.get_sha256(USER_FIXTURE_PATH)
+		)
+		options.max_bytes = bytes.size() - 1
+		var over: Dictionary = GFJsonDocumentReader.parse_bytes(
+			bytes,
+			root,
+			options
+		)
+		var over_error_kind: String = over.error_kind
+		assert_eq(over_error_kind, "payload_too_large")
+		var over_content_sha256: String = over.content_sha256
+		assert_eq(over_content_sha256, "")
+	assert_true(GFUtf8.is_valid(PackedByteArray([0])))
+	assert_false(GFUtf8.is_valid(PackedByteArray([0xc0, 0x80])))
+	assert_false(
+		GFUtf8.is_valid(
+			PackedByteArray(
+				[
+					0xf4,
+					0x90,
+					0x80,
+					0x80,
+				]
+			)
+		)
+	)
+
+
 func test_public_json_document_reader_is_available() -> void:
 	assert_true(
 		ResourceLoader.exists(READER_PATH),

@@ -505,10 +505,7 @@ class CodeQualityNativeAcceptanceTests(unittest.TestCase):
 			owned.mkdir()
 			for relative in (
 				"addons/gf/tools/code_quality/fixture.gd",
-				"addons/gf/kernel/core/gf_json_document_reader.gd",
-				"addons/gf/kernel/core/gf_json_source_parser.gd",
-				"addons/gf/kernel/core/gf_path_tools.gd",
-				"addons/gf/kernel/core/gf_diagnostic_message.gd",
+				*(f"addons/gf/kernel/{dependency}" for dependency in module.CLI_KERNEL_FILES),
 				"addons/gf/kernel/core/gf_data_value_capture.gd",
 				"addons/gf/kernel/core/gf_cancellation_token.gd",
 				"addons/gf/kernel/core/gf_variant_access.gd",

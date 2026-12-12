@@ -2,8 +2,8 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "5a2c131e2bda7916b94c8ed6f6745c288161426700af14dd39848d88979f4d9d",
-  "class_count": 956,
+  "source_digest": "4de1f0b27cc5ce2d271db77831119715856e2be4a3f06f4f9af1b6c2a219d6bd",
+  "class_count": 961,
   "autoload_count": 1,
   "package_count": 64,
   "packages": [
@@ -3415,7 +3415,7 @@
       "extends": "RefCounted",
       "module": "kernel",
       "package_id": "gf.kernel",
-      "path": "addons/gf/kernel/editor/gf_artifact_write_transaction.gd",
+      "path": "addons/gf/kernel/core/gf_artifact_write_transaction.gd",
       "summary": "GFArtifactWriteTransaction: 运行时与制作工具共用的多产物文件提交事务。 在显式资源根、文件数量和字节预算内预检文本、字节或临时文件产物， 先把全部内容写入目标同目录的 staging 文件，再逐项替换目标。任一提交",
       "visibility": "public",
       "category": "runtime_service",
@@ -14464,7 +14464,7 @@
           "kind": "func",
           "name": "read_utf8",
           "signature": "func read_utf8(byte_count: int) -> String",
-          "summary": "读取 UTF-8 字符串。",
+          "summary": "读取 UTF-8 字符串。不能表示的零字节按解析错误处理，不推进游标。",
           "visibility": "public"
         },
         {
@@ -35131,6 +35131,26 @@
         }
       ]
     },
+    "GFFileCommit": {
+      "owner_kind": "class",
+      "extends": "RefCounted",
+      "module": "kernel",
+      "package_id": "gf.kernel",
+      "path": "addons/gf/kernel/core/gf_file_commit.gd",
+      "summary": "GFFileCommit: 为独占的本地文件写入完整字节并核实替换结果。 只适用于调用方已授权的可信目录，所有写入者须遵守同一路径的独占约定。 不提供跨进程条件写入、仅创建、崩溃恢复或掉电持久性保证。",
+      "visibility": "public",
+      "category": "runtime_service",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "func",
+          "name": "replace",
+          "signature": "static func replace( path: String, bytes: PackedByteArray, previous_sha256: String = \"\" ) -> Dictionary",
+          "summary": "在已存在的父目录中暂存、回读并替换文件。可从工作线程同步调用。",
+          "visibility": "public"
+        }
+      ]
+    },
     "GFFileSaveProfileStore": {
       "owner_kind": "class",
       "extends": "GFSaveProfileStore",
@@ -41889,6 +41909,33 @@
         }
       ]
     },
+    "GFImageHeader": {
+      "owner_kind": "class",
+      "extends": "RefCounted",
+      "module": "standard",
+      "package_id": "gf.standard.assets",
+      "path": "addons/gf/standard/utilities/assets/gf_image_header.gd",
+      "summary": "GFImageHeader: 限量探测 PNG、JPEG 的编码尺寸，不分配像素，不证明完整可解码。",
+      "visibility": "public",
+      "category": "runtime_service",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "func",
+          "name": "read_file",
+          "signature": "static func read_file(path: String, options: Dictionary = {}) -> Dictionary",
+          "summary": "读取至多指定前缀，不遍历图像数据。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "probe",
+          "signature": "static func probe( bytes: PackedByteArray, offset: int = 0, length: int = -1, options: Dictionary = {} ) -> Dictionary",
+          "summary": "在容器内只读指定范围，不复制整个区间。JPEG 最多扫描 4 MiB。",
+          "visibility": "public"
+        }
+      ]
+    },
     "GFImportPlan": {
       "owner_kind": "class",
       "extends": "Resource",
@@ -48270,6 +48317,13 @@
           "name": "Root",
           "signature": "enum Root {\n\t## 只接受对象。\n\tOBJECT,\n\t## 只接受数组。\n\tARRAY,\n\t## 接受对象或数组。\n\tOBJECT_OR_ARRAY,\n}",
           "summary": "项目为该文件类型声明的合法顶层容器。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "parse_bytes",
+          "signature": "static func parse_bytes( bytes: PackedByteArray, roots: Root, options: Dictionary = {} ) -> Dictionary",
+          "summary": "读取内存中的 UTF-8 JSON，先限制字节数，再验证编码并解析。",
           "visibility": "public"
         },
         {
@@ -62564,6 +62618,13 @@
           "name": "load_preview",
           "signature": "static func load_preview( path: String, max_edge: int, options: Dictionary = {} ) -> Dictionary",
           "summary": "按最长边缩小，保持比例并限制解码内存。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "load_preview_bytes",
+          "signature": "static func load_preview_bytes( bytes: PackedByteArray, max_edge: int, options: Dictionary = {} ) -> Dictionary",
+          "summary": "缩小内存中的 PNG，不写临时文件。当前使用有预算的完整解码，禁用后返回 unsupported。",
           "visibility": "public"
         }
       ]
@@ -101911,6 +101972,33 @@
         }
       ]
     },
+    "GFUtf8": {
+      "owner_kind": "class",
+      "extends": "RefCounted",
+      "module": "kernel",
+      "package_id": "gf.kernel",
+      "path": "addons/gf/kernel/core/gf_utf8.gd",
+      "summary": "GFUtf8: 只验证 Unicode 标量的 UTF-8 编码。原始零字节由具体格式处理。",
+      "visibility": "public",
+      "category": "runtime_service",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "func",
+          "name": "is_decodable_text",
+          "signature": "static func is_decodable_text(bytes: PackedByteArray) -> bool",
+          "summary": "检查 UTF-8 编码及 Godot 字符串无法保留的原始零字节。允许编码签名，是否保留由文本协议决定。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "is_valid",
+          "signature": "static func is_valid(bytes: PackedByteArray) -> bool",
+          "summary": "验证整个字节序列，不创建解码字符串。空输入合法。",
+          "visibility": "public"
+        }
+      ]
+    },
     "GFUtility": {
       "owner_kind": "class",
       "extends": "",
@@ -103543,6 +103631,20 @@
       "members": [
         {
           "kind": "func",
+          "name": "has_exact_fields",
+          "signature": "static func has_exact_fields( data: Dictionary, fields: Array, key_type: int = TYPE_STRING ) -> bool",
+          "summary": "严格检查原始键集合，不转换键或复制值。声明字段必须唯一。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "has_ordered_fields",
+          "signature": "static func has_ordered_fields( data: Dictionary, fields: Array, key_type: int = TYPE_STRING ) -> bool",
+          "summary": "按字典插入顺序逐项核对字段，同时检查原始键类型。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "duplicate_variant",
           "signature": "static func duplicate_variant(value: Variant, limits: Dictionary = {}) -> Variant",
           "summary": "有界复制纯数据值树；共享子容器独立展开，不保留引用身份。",
@@ -104567,7 +104669,7 @@
           "kind": "func",
           "name": "get_control_window_rect",
           "signature": "func get_control_window_rect(control: Control, viewport: Viewport = null) -> Dictionary",
-          "summary": "读取 Control 当前全局矩形并换算为物理窗口像素矩形。",
+          "summary": "读取 Control 所属原生窗口的像素矩形。嵌入窗口或 SubViewport 需显式提供映射并用 calculate_control_window_rect。",
           "visibility": "public"
         },
         {
@@ -106665,6 +106767,81 @@
           "name": "from_dict",
           "signature": "static func from_dict(data: Dictionary) -> GFWeightedTable",
           "summary": "从通用字典创建权重表。",
+          "visibility": "public"
+        }
+      ]
+    },
+    "GFWindowLayout": {
+      "owner_kind": "class",
+      "extends": "RefCounted",
+      "module": "standard",
+      "package_id": "gf.standard.display",
+      "path": "addons/gf/standard/utilities/display/gf_window_layout.gd",
+      "summary": "GFWindowLayout: 在内容像素、窗口逻辑单位与 UI 布局单位之间换算。",
+      "visibility": "public",
+      "category": "runtime_service",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "func",
+          "name": "preview_expand",
+          "signature": "static func preview_expand( pixels: Vector2i, reference_size: Vector2i, density: float = 1.0 ) -> Dictionary",
+          "summary": "离线预测 Canvas Items、Expand、分数缩放的窗口。其他模式请用 from_mapping。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "from_mapping",
+          "signature": "static func from_mapping(content: Rect2, logical: Rect2) -> Dictionary",
+          "summary": "给出同一帧、同一窗口内明确对应的两个矩形，保留黑边偏移和每轴密度。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "measure",
+          "signature": "static func measure(window: Window) -> Dictionary",
+          "summary": "读取目标窗口自己的内容映射，不修改设置。嵌入窗口的像素相对于自身。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "resolve_ui",
+          "signature": "static func resolve_ui( logical: Rect2, requested: float, minimum: float, maximum: float ) -> Dictionary",
+          "summary": "将项目请求倍率限制在允许区间，计算均匀缩放时的可用 UI 区域。",
+          "visibility": "public"
+        }
+      ]
+    },
+    "GFWindowObserver": {
+      "owner_kind": "class",
+      "extends": "RefCounted",
+      "module": "standard",
+      "package_id": "gf.standard.display",
+      "path": "addons/gf/standard/utilities/display/gf_window_observer.gd",
+      "summary": "GFWindowObserver: 主线程按窗口共享采样和订阅，可早于 Gf 初始化使用。",
+      "visibility": "public",
+      "category": "runtime_service",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "func",
+          "name": "subscribe",
+          "signature": "static func subscribe( window: Window, owner: Node, callback: Callable ) -> GFLifetimeSubscription",
+          "summary": "每窗只连接一次 size_changed。订阅后用 snapshot 读取初值，后续变化在下一帧合并通知。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "snapshot",
+          "signature": "static func snapshot(window: Window) -> Dictionary",
+          "summary": "返回当前已提交样本，不同步触发新的窗口读取。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "invalidate",
+          "signature": "static func invalidate(window: Window) -> void",
+          "summary": "窗口几何以外的系统边距或项目策略变化时，请求一次合并通知。",
           "visibility": "public"
         }
       ]

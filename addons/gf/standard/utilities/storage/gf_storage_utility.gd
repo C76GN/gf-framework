@@ -8494,6 +8494,10 @@ func _remove_reset_tree(
 		return DirAccess.remove_absolute(path)
 	if not DirAccess.dir_exists_absolute(path):
 		return OK
+	# Windows 允许删除某些无法再附加枚举通配符的长路径空目录。
+	# 仅尝试删除当前叶节点。目录非空时继续执行原有的有界遍历与链接检查。
+	if DirAccess.remove_absolute(path) == OK:
+		return OK
 	var directory: DirAccess = _IO_TRACE.open_directory(path)
 	if directory == null:
 		return ERR_FILE_CANT_OPEN

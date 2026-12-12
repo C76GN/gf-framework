@@ -190,6 +190,8 @@ if preview.ok:
 	# 预检不写盘；实际提交仍会复核来源，不能将 preview.ok 当作写入成功。
 	options.dry_run = false
 	var committed := GFArtifactWriteTransaction.commit(entries, options)
+	if committed.ok and Engine.is_editor_hint():
+		EditorInterface.get_resource_filesystem().scan()
 ```
 
 `allowed_roots` 是必填的非空边界，不存在隐式的整个 `res://` / `user://` 写权限。`expected_sha256` 约束待写入的新内容，`preflight_existing_sha256` 则在预检与每个可观察替换边界复核调用方审阅过的既有目标；两者出现时都必须是精确 `String`，`null`、数字、`StringName` 或其他类型会失败关闭，不能静默取消校验。预检会拒绝空批次、重复的跨平台路径身份、非 `res://` / `user://` 目标、越出根目录的目标、非 ASCII 或非便携文件名、文件系统 link、禁止覆盖、摘要不匹配和所有预算溢出。ASCII portable 策略避免 NFC/NFD、语言相关 case fold 与宿主文件系统别名让两个逻辑目标落到同一实体。全部变化内容先写到目标同目录的 staging 文件并复核大小与 SHA-256；删除每个目标前会再次确认它仍匹配预检时的旧内容，随后重新绑定 staging 身份和内容，rename 后还会复核目标边界、长度与 SHA-256。任一替换失败时只逆序恢复本事务已触碰且仍匹配事务记录 post-state 的目标；目标后来漂移时回滚 fail closed 并返回恢复句柄，不会盲删未知内容。内容完全未变化的批次幂等返回成功且不创建 sidecar。报告只暴露路径、计数、状态和内容摘要，调用方 metadata 会通过支持报告脱敏边界收束。

@@ -29,3 +29,15 @@
 需要在自定义触屏控件、虚拟光标或拖放控制器中单独记录 pointer/touch owner 时，可使用 `GFPointerCapture`。它只保存单个活动 pointer id，并提供 `try_capture()`、`matches()`、`release()` 和调试快照，不读取输入事件；`try_capture(NO_POINTER_ID)` 会失败，inactive 状态也不会匹配 sentinel。
 
 需要从非触屏节点写入 InputMap action 或虚拟手柄事件时，可使用 `GFVirtualInputBridge`。它只负责 owner 级 action refcount 和 joypad event 发送，不创建 action、不分配玩家，也不替代 `GFInputMappingUtility` 的玩家级输入流。
+
+## 中断正在进行的拖动
+
+按下时调用 `GFPointerCapture.try_capture(pointer_id)`，移动时检查 `matches(pointer_id)`。正常抬起时传对应指针 ID。窗口失焦、暂停、隐藏和退树都调用同一个方法结束拖动。先释放捕获，再回滚或提交，从而允许业务回调同步开启下一次拖动。
+
+```gdscript
+func abort_drag() -> void:
+	if capture.release():
+		restore_drag_preview()
+```
+
+重复通知时第二次释放返回 false。撤销策略、鼠标模式和指针坐标恢复由持有捕获的控件负责。

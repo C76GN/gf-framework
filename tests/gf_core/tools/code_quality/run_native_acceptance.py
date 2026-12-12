@@ -31,6 +31,7 @@ PREFIX = "GF_CODE_QUALITY_REPORT="
 PROGRESS_PREFIX = "GF_CODE_QUALITY_PROGRESS="
 FIXTURES = Path(__file__).with_name("fixtures")
 CLI_KERNEL_FILES = (
+	"core/gf_utf8.gd",
 	"core/gf_json_document_reader.gd", "core/gf_json_source_parser.gd", "core/gf_path_tools.gd", "core/gf_diagnostic_message.gd",
 )
 FAILURE_MARKERS = (

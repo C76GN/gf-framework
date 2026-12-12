@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFWindowObserver" path="addons/gf/standard/utilities/display/gf_window_observer.gd" module="standard" extends="RefCounted" classDigest="281d71aaed3356f5499087a81d35aa586c56df858a641256f3a55547b3ecaf63">
+	<description>GFWindowObserver: 主线程按窗口共享采样和订阅，可早于 Gf 初始化使用。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">runtime_service</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants />
+	<properties />
+	<methods>
+		<member kind="method" name="subscribe">
+			<signature>static func subscribe( window: Window, owner: Node, callback: Callable ) -&gt; GFLifetimeSubscription:</signature>
+			<description>每窗只连接一次 size_changed。订阅后用 snapshot 读取初值，后续变化在下一帧合并通知。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">window: 已入树的目标窗口。</tag>
+				<tag name="param">owner: 已入树的使用者，退出时自动取消。</tag>
+				<tag name="param">callback: 接收一份独立快照的同步回调。</tag>
+				<tag name="return">重复订阅返回同一令牌。无效输入返回 null。隐藏而不退树时主动 cancel。</tag>
+				<tag name="schema">callback: Callable(snapshot: Dictionary) -&gt; void。字段同 snapshot()。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="snapshot">
+			<signature>static func snapshot(window: Window) -&gt; Dictionary:</signature>
+			<description>返回当前已提交样本，不同步触发新的窗口读取。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">window: 当前有订阅的窗口。</tag>
+				<tag name="return">首次绑定时记录首次有效样本。未绑定时返回 ok 为 false。</tag>
+				<tag name="schema">return: Dictionary，绑定后含 ok、revision、first、current、last_valid。三个样本均为 GFWindowLayout.measure 的结果或空字典。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="invalidate">
+			<signature>static func invalidate(window: Window) -&gt; void:</signature>
+			<description>窗口几何以外的系统边距或项目策略变化时，请求一次合并通知。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">window: 已订阅的窗口。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

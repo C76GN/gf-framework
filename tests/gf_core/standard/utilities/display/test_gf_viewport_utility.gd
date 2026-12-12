@@ -19,6 +19,245 @@ func after_each() -> void:
 	await get_tree().process_frame
 
 
+func test_control_projection_rounds_only_after_canvas_transform() -> void:
+	var window: Window = get_tree().root
+	var previous: Transform2D = window.global_canvas_transform
+	window.global_canvas_transform = Transform2D(
+		0.0,
+		Vector2(1.1, 1.4),
+		0.0,
+		Vector2(0.42, 0.43)
+	)
+	var control: Control = Control.new()
+	window.add_child(control)
+	control.size = Vector2(50, 61)
+	var errors: Array[int] = []
+	for index: int in 901:
+		control.position = Vector2(index, 50)
+		var expected: Transform2D = window.get_final_transform() * control.get_global_transform_with_canvas()
+		var report: Dictionary = _utility.get_control_window_rect(control)
+		if not report.ok or report.position != Vector2i(expected.origin.round()):
+			errors.append(index)
+	control.free()
+	window.global_canvas_transform = previous
+	assert_eq(
+		errors.size(),
+		0
+	)
+
+
+func test_window_handoff_ignores_exited_owner_and_closed_window() -> void:
+	var parent: SubViewport = SubViewport.new()
+	parent.gui_embed_subwindows = true
+	add_child_autofree(parent)
+	var first: Window = Window.new()
+	var second: Window = Window.new()
+	parent.add_child(first)
+	parent.add_child(second)
+	var consumer: Node = Node.new()
+	first.add_child(consumer)
+	var revisions: Array[int] = []
+	var callback: Callable = func(report: Dictionary) -> void:
+		revisions.append(report.revision)
+	var old: GFLifetimeSubscription = GFWindowObserver.subscribe(
+		first,
+		consumer,
+		callback
+	)
+	var next: GFLifetimeSubscription = GFWindowObserver.subscribe(
+		second,
+		_root,
+		callback
+	)
+	GFWindowObserver.invalidate(first)
+	GFWindowObserver.invalidate(second)
+	consumer.free()
+	assert_false(old.is_active())
+	await get_tree().process_frame
+	assert_eq(
+		revisions,
+		[2]
+	)
+	var first_active: bool = GFWindowObserver.snapshot(first).ok
+	assert_false(first_active)
+	var second_active: bool = GFWindowObserver.snapshot(second).ok
+	assert_true(second_active)
+	GFWindowObserver.invalidate(second)
+	second.free()
+	await get_tree().process_frame
+	assert_false(next.is_active())
+	assert_eq(
+		revisions,
+		[2]
+	)
+
+
+func test_window_layout_expand_matches_engine_and_roundtrips() -> void:
+	var parent: SubViewport = SubViewport.new()
+	parent.gui_embed_subwindows = true
+	add_child_autofree(parent)
+	var window: Window = Window.new()
+	window.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	window.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+	window.content_scale_stretch = Window.CONTENT_SCALE_STRETCH_FRACTIONAL
+	parent.add_child(window)
+	await get_tree().process_frame
+	var sizes: Array[Vector2i] = [
+		Vector2i(1920, 1080),
+		Vector2i(1280, 720),
+		Vector2i(960, 540),
+		Vector2i(640, 360),
+		Vector2i(1365, 769),
+		Vector2i(2560, 1080),
+		Vector2i(1024, 768),
+		Vector2i(1537, 863),
+		Vector2i(2560, 1441),
+		Vector2i(2257, 1103),
+		Vector2i(575, 314),
+		Vector2i(1920, 1200),
+		Vector2i(3440, 1440),
+	]
+	for index: int in 500:
+		sizes.append(
+			Vector2i(
+				320 + (index * 239) % 3500,
+				240 + (index * 71) % 1850
+			)
+		)
+	var differences: Array[Vector2i] = []
+	for size: Vector2i in sizes:
+		var reference: Vector2i = size.clamp(
+			Vector2i(720, 405),
+			Vector2i(1920, 1080)
+		)
+		var density: float = clampf(
+			minf(
+				reference.x / 1920.0,
+				reference.y / 1080.0
+			) * 1.5,
+			1.0,
+			1.5
+		)
+		window.size = size
+		window.content_scale_size = reference
+		window.content_scale_factor = density
+		var preview: Dictionary = GFWindowLayout.preview_expand(
+			size,
+			reference,
+			density
+		)
+		var actual: Dictionary = GFWindowLayout.measure(window)
+		var logical: Rect2 = actual.logical
+		var content: Rect2 = actual.content
+		var predicted: Rect2 = preview.logical
+		var forward: Transform2D = preview.to_pixels
+		var inverse: Transform2D = preview.to_logical
+		if (
+			window.size != size
+			or (predicted.size - logical.size).length() > 0.001
+			or (content.size - Vector2(size)).length() > 0.001
+			or (inverse * (forward * logical.end) - logical.end).length() > 0.001
+		):
+			differences.append(size)
+	assert_eq(differences, [])
+	var has_preview: bool = GFWindowLayout.preview_expand(Vector2i.ZERO, Vector2i.ONE).ok
+	assert_false(has_preview)
+	var mapping: Dictionary = GFWindowLayout.from_mapping(
+		Rect2(
+			20,
+			5,
+			600,
+			400
+		),
+		Rect2(
+			-1,
+			-2,
+			300,
+			200
+		)
+	)
+	var to_pixels: Transform2D = mapping.to_pixels
+	assert_eq(
+		to_pixels * Vector2(-1, -2),
+		Vector2(20, 5)
+	)
+	var logical_area: Rect2 = mapping.logical
+	var ui: Dictionary = GFWindowLayout.resolve_ui(
+		logical_area,
+		2.0,
+		0.8,
+		1.25
+	)
+	var ui_requested: float = ui.requested
+	assert_eq(ui_requested, 2.0)
+	var ui_effective: float = ui.effective
+	assert_eq(ui_effective, 1.25)
+	var valid_scale: bool = GFWindowLayout.resolve_ui(
+		logical_area,
+		NAN,
+		0.8,
+		1.0
+	).ok
+	assert_false(valid_scale)
+
+
+func test_observer_shares_window_and_defers_reentrant_invalidation() -> void:
+	var window: Window = get_tree().root
+	var calls: Array[int] = []
+	var before: int = window.size_changed.get_connections().size()
+	var listen: Callable = func(report: Dictionary) -> void:
+		calls.append(report.revision)
+		var copy: Dictionary = report.current
+		copy.clear()
+		if calls.size() == 1:
+			GFWindowObserver.invalidate(window)
+	var token: GFLifetimeSubscription = GFWindowObserver.subscribe(
+		window,
+		_root,
+		listen
+	)
+	assert_same(
+		token,
+		GFWindowObserver.subscribe(
+			window,
+			_root,
+			listen
+		)
+	)
+	assert_eq(
+		window.size_changed.get_connections().size(),
+		before + 1
+	)
+	GFWindowObserver.invalidate(window)
+	GFWindowObserver.invalidate(window)
+	assert_true(calls.is_empty())
+	await get_tree().process_frame
+	assert_eq(
+		calls,
+		[2]
+	)
+	await get_tree().process_frame
+	assert_eq(
+		calls,
+		[2, 3]
+	)
+	var current_ok: bool = GFWindowObserver.snapshot(window).current.ok
+	assert_true(current_ok)
+	GFWindowObserver.invalidate(window)
+	assert_true(token.cancel())
+	await get_tree().process_frame
+	assert_eq(
+		calls,
+		[2, 3]
+	)
+	assert_eq(
+		window.size_changed.get_connections().size(),
+		before
+	)
+	var active: bool = GFWindowObserver.snapshot(window).ok
+	assert_false(active)
+
+
 func test_setup_split_screen_creates_viewports() -> void:
 	var viewports: Array[SubViewport] = _utility.setup_split_screen(
 		_root,

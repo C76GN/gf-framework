@@ -31,6 +31,11 @@ enum Root {
 
 # --- 常量 ---
 
+## 在全局脚本缓存建立之前也能验证原始字节。
+## [br]
+## @api private
+const _UTF8 = preload("res://addons/gf/kernel/core/gf_utf8.gd")
+
 ## 精确整数及源码定位由制作工具和文档入口共用。
 ## [br]
 ## @api private
@@ -53,6 +58,51 @@ const _DEFAULT_LIMITS: Dictionary = {
 
 
 # --- 公共方法 ---
+
+## 读取内存中的 UTF-8 JSON，先限制字节数，再验证编码并解析。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param bytes: 已经取得的完整原始字节。
+## [br]
+## @param roots: 允许的根容器。
+## [br]
+## @param options: 与 read_file 相同的预算和解析选项。
+## [br]
+## @schema options: Dictionary，支持 max_bytes、max_depth、max_nodes、max_string_chars、exact_integers、reject_duplicate_members 和 include_content_sha256。
+## [br]
+## @return 来源路径为空，摘要来自完整、预算内的原始字节。
+## [br]
+## @schema return: Dictionary，字段和错误分类与 read_file 一致。
+static func parse_bytes(
+	bytes: PackedByteArray,
+	roots: Root,
+	options: Dictionary = {}
+) -> Dictionary:
+	var report: Dictionary = _new_report(
+		"",
+		roots,
+		options
+	)
+	if report.error_kind != "":
+		return report
+	report.size_bytes = bytes.size()
+	if bytes.size() > report.max_bytes:
+		return _fail(
+			report,
+			"payload_too_large",
+			"file_size_limit",
+			"JSON input exceeds the byte budget."
+		)
+	return _parse_bytes(
+		bytes,
+		roots,
+		options,
+		report
+	)
+
 
 ## 解析已经驻留内存的文本。文件输入应使用 read_file 以在分配前限制读取量。
 ## [br]
@@ -179,6 +229,25 @@ static func read_file(
 			"file_changed",
 			"JSON file length changed while reading."
 		)
+	return _parse_bytes(
+		bytes,
+		roots,
+		options,
+		report
+	)
+
+
+# --- 私有/辅助方法 ---
+
+## 文件和内存输入在完成长度检查后共用的解码步骤。
+## [br]
+## @api private
+static func _parse_bytes(
+	bytes: PackedByteArray,
+	roots: Root,
+	options: Dictionary,
+	report: Dictionary
+) -> Dictionary:
 	if report.has("content_sha256"):
 		report.content_sha256 = _content_sha256(bytes)
 	if bytes.has(0):
@@ -188,7 +257,7 @@ static func read_file(
 			"raw_nul_byte",
 			"JSON contains a raw NUL byte."
 		)
-	if not _is_valid_utf8(bytes):
+	if not _UTF8.is_valid(bytes):
 		return _fail(
 			report,
 			"read_failed",
@@ -202,8 +271,6 @@ static func read_file(
 		report
 	)
 
-
-# --- 私有/辅助方法 ---
 
 ## 建立单次读取的有限预算，完整验证调用策略后才开始文件 I/O 或解析。
 ## [br]
@@ -870,139 +937,3 @@ static func _parse_bounded_decimal_exponent(token: String) -> int:
 ## @api private
 static func _is_ascii_digit(codepoint: int) -> bool:
 	return codepoint >= 48 and codepoint <= 57
-
-
-## 逐序列检查 UTF-8 首字节与续字节，拒绝截断、过长编码、代理区和超出 Unicode 上限的编码；ASCII 字节在此通过，NUL 由上层另行拒绝。
-## [br]
-## @api private
-static func _is_valid_utf8(bytes: PackedByteArray) -> bool:
-	var index: int = 0
-	while index < bytes.size():
-		var first: int = bytes[index]
-		if first <= 0x7f:
-			index += 1
-			continue
-		if first >= 0xc2 and first <= 0xdf:
-			if not _has_utf8_continuations(
-				bytes,
-				index,
-				1
-			):
-				return false
-			index += 2
-			continue
-		if first == 0xe0:
-			if not _has_utf8_second_byte(
-				bytes,
-				index,
-				0xa0,
-				0xbf,
-				2
-			):
-				return false
-			index += 3
-			continue
-		if (
-			(
-				first >= 0xe1
-				and first <= 0xec
-			)
-			or (
-				first >= 0xee
-				and first <= 0xef
-			)
-		):
-			if not _has_utf8_continuations(
-				bytes,
-				index,
-				2
-			):
-				return false
-			index += 3
-			continue
-		if first == 0xed:
-			if not _has_utf8_second_byte(
-				bytes,
-				index,
-				0x80,
-				0x9f,
-				2
-			):
-				return false
-			index += 3
-			continue
-		if first == 0xf0:
-			if not _has_utf8_second_byte(
-				bytes,
-				index,
-				0x90,
-				0xbf,
-				3
-			):
-				return false
-			index += 4
-			continue
-		if first >= 0xf1 and first <= 0xf3:
-			if not _has_utf8_continuations(
-				bytes,
-				index,
-				3
-			):
-				return false
-			index += 4
-			continue
-		if first == 0xf4:
-			if not _has_utf8_second_byte(
-				bytes,
-				index,
-				0x80,
-				0x8f,
-				3
-			):
-				return false
-			index += 4
-			continue
-		return false
-	return true
-
-
-## 验证多字节序列的第二字节范围与后续 continuation 字节。
-## [br]
-## @api private
-static func _has_utf8_second_byte(
-	bytes: PackedByteArray,
-	index: int,
-	minimum_second: int,
-	maximum_second: int,
-	continuation_count: int
-) -> bool:
-	if index + continuation_count >= bytes.size():
-		return false
-	var second: int = bytes[index + 1]
-	if second < minimum_second or second > maximum_second:
-		return false
-	for offset: int in range(
-		2,
-		continuation_count + 1
-	):
-		var continuation: int = bytes[index + offset]
-		if continuation < 0x80 or continuation > 0xbf:
-			return false
-	return true
-
-
-## 使用 UTF-8 continuation 字节范围委托检查多字节序列。
-## [br]
-## @api private
-static func _has_utf8_continuations(
-	bytes: PackedByteArray,
-	index: int,
-	continuation_count: int
-) -> bool:
-	return _has_utf8_second_byte(
-		bytes,
-		index,
-		0x80,
-		0xbf,
-		continuation_count
-	)

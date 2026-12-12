@@ -458,7 +458,7 @@ func calculate_control_window_rect( control_rect: Rect2, viewport_size: Vector2,
 func get_control_window_rect(control: Control, viewport: Viewport = null) -> Dictionary:
 ```
 
-读取 Control 当前全局矩形并换算为物理窗口像素矩形。
+读取 Control 所属原生窗口的像素矩形。嵌入窗口或 SubViewport 需显式提供映射并用 calculate_control_window_rect。
 
 参数：
 

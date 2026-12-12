@@ -12,7 +12,7 @@
 
 | 类别 | 类 | 成员 | 方法 |
 |---|---:|---:|---:|
-| [运行时服务](#category-runtime_service) | 16 | 336 | 254 |
+| [运行时服务](#category-runtime_service) | 18 | 340 | 258 |
 | [协议与扩展点](#category-protocol) | 20 | 219 | 194 |
 | [资源定义](#category-resource_definition) | 2 | 40 | 17 |
 | [运行时句柄](#category-runtime_handle) | 10 | 91 | 75 |
@@ -29,13 +29,14 @@
 | 类 | 继承 | 源文件 |
 |---|---|---|
 | [`GFArchitecture`](classes/GFArchitecture.md#gfarchitecture) | `Object` | `addons/gf/kernel/core/gf_architecture.gd` |
-| [`GFArtifactWriteTransaction`](classes/GFArtifactWriteTransaction.md#gfartifactwritetransaction) | `RefCounted` | `addons/gf/kernel/editor/gf_artifact_write_transaction.gd` |
+| [`GFArtifactWriteTransaction`](classes/GFArtifactWriteTransaction.md#gfartifactwritetransaction) | `RefCounted` | `addons/gf/kernel/core/gf_artifact_write_transaction.gd` |
 | [`GFDependencyGraphTools`](classes/GFDependencyGraphTools.md#gfdependencygraphtools) | `RefCounted` | `addons/gf/kernel/core/gf_dependency_graph_tools.gd` |
 | [`GFExtensionCatalog`](classes/GFExtensionCatalog.md#gfextensioncatalog) | `RefCounted` | `addons/gf/kernel/extension/gf_extension_catalog.gd` |
 | [`GFExtensionManifestDiscovery`](classes/GFExtensionManifestDiscovery.md#gfextensionmanifestdiscovery) | `RefCounted` | `addons/gf/kernel/extension/gf_extension_manifest_discovery.gd` |
 | [`GFExtensionPresetDiscovery`](classes/GFExtensionPresetDiscovery.md#gfextensionpresetdiscovery) | `RefCounted` | `addons/gf/kernel/extension/gf_extension_preset_discovery.gd` |
 | [`GFExtensionSelectionDiscovery`](classes/GFExtensionSelectionDiscovery.md#gfextensionselectiondiscovery) | `RefCounted` | `addons/gf/kernel/extension/gf_extension_selection_discovery.gd` |
 | [`GFExtensionSettings`](classes/GFExtensionSettings.md#gfextensionsettings) | `RefCounted` | `addons/gf/kernel/extension/gf_extension_settings.gd` |
+| [`GFFileCommit`](classes/GFFileCommit.md#gffilecommit) | `RefCounted` | `addons/gf/kernel/core/gf_file_commit.gd` |
 | [`GFJsonDocumentReader`](classes/GFJsonDocumentReader.md#gfjsondocumentreader) | `RefCounted` | `addons/gf/kernel/core/gf_json_document_reader.gd` |
 | [`GFNodeContext`](classes/GFNodeContext.md#gfnodecontext) | `Node` | `addons/gf/kernel/core/gf_node_context.gd` |
 | [`GFObjectPropertyTools`](classes/GFObjectPropertyTools.md#gfobjectpropertytools) | `RefCounted` | `addons/gf/kernel/core/gf_object_property_tools.gd` |
@@ -44,6 +45,7 @@
 | [`GFProjectSettingsTools`](classes/GFProjectSettingsTools.md#gfprojectsettingstools) | `RefCounted` | `addons/gf/kernel/core/gf_project_settings_tools.gd` |
 | [`GFReportValueCodec`](classes/GFReportValueCodec.md#gfreportvaluecodec) | `RefCounted` | `addons/gf/kernel/core/gf_report_value_codec.gd` |
 | [`GFTypeEventSystem`](classes/GFTypeEventSystem.md#gftypeeventsystem) | `Object` | `addons/gf/kernel/core/gf_type_event_system.gd` |
+| [`GFUtf8`](classes/GFUtf8.md#gfutf8) | `RefCounted` | `addons/gf/kernel/core/gf_utf8.gd` |
 
 <a id="category-protocol"></a>
 

@@ -8,7 +8,7 @@
 ## allowed_roots 必须位于调用方信任且不会被本机其他进程恶意交换 junction
 ## 的目录；实现会在 rename、删除和恢复前后复核可观察的路径、内容与 sidecar
 ## 身份，并在漂移时 fail closed，而不是盲目破坏未知文件。文件提交与恢复
-## 可在普通运行时使用；可选的资源文件系统刷新仅在编辑器中执行。
+## 可在普通运行时使用。制作工具在事务完成后自行刷新文件系统。
 ## [br]
 ## @api public
 ## [br]
@@ -20,6 +20,11 @@ extends RefCounted
 
 
 # --- 常量 ---
+
+## 运行时共享文件校验与暂存操作。
+## [br]
+## @api private
+const _FILES = preload("res://addons/gf/kernel/core/gf_file_operations.gd")
 
 ## 文本产物 entry 类型。
 ## [br]
@@ -322,7 +327,7 @@ static func make_file_entry(
 ## [br]
 ## @schema entries: Array[Dictionary]，每项包含 kind、target_path、对应内容和可选 entry 选项。
 ## [br]
-## @schema options: Dictionary，必须包含非空 allowed_roots；可包含 overwrite_existing、max_file_count、max_file_bytes、max_total_bytes、max_backup_bytes、dry_run、scan_filesystem 和 metadata。
+## @schema options: Dictionary，必须包含非空 allowed_roots；可包含 overwrite_existing、max_file_count、max_file_bytes、max_total_bytes、max_backup_bytes、dry_run 和 metadata。
 ## [br]
 ## @schema return: Dictionary，包含 ok、status、entry_count、changed_count、unchanged_count、total_bytes、backup_bytes、issues、entries 和 metadata。
 static func get_preflight_report(entries: Array[Dictionary], options: Dictionary = {}) -> Dictionary:
@@ -353,7 +358,7 @@ static func get_preflight_report(entries: Array[Dictionary], options: Dictionary
 ## [br]
 ## @schema entries: Array[Dictionary]，每项包含 kind、target_path、对应内容和可选 entry 选项。
 ## [br]
-## @schema options: Dictionary，必须包含非空 allowed_roots；可包含 overwrite_existing、max_file_count、max_file_bytes、max_total_bytes、max_backup_bytes、dry_run、scan_filesystem 和 metadata。
+## @schema options: Dictionary，必须包含非空 allowed_roots；可包含 overwrite_existing、max_file_count、max_file_bytes、max_total_bytes、max_backup_bytes、dry_run 和 metadata。
 ## [br]
 ## @schema return: closed Dictionary，始终且仅包含 ok、status、entry_count、written_count、unchanged_count、total_bytes、backup_bytes、rolled_back、rollback_complete、recovery_required、recovery_action、recovery_transaction、issues、reports 和 metadata；backup_bytes 是 changed target snapshots 与单个 rollback restore working copy 的最大并发占用；recovery_required 为 true 时，调用方必须按 recovery_action 将 recovery_transaction 原样交给 rollback() 或 complete()。
 static func commit(entries: Array[Dictionary], options: Dictionary = {}) -> Dictionary:
@@ -523,13 +528,6 @@ static func commit(entries: Array[Dictionary], options: Dictionary = {}) -> Dict
 			changed_entries.size()
 		)
 
-	_scan_filesystem_if_needed(
-		_GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
-			options,
-			"scan_filesystem",
-			true
-		)
-	)
 	return _make_commit_boundary(
 		normalized,
 		options,
@@ -1391,7 +1389,7 @@ static func _read_entry_bytes(
 				PackedByteArray(),
 				"Artifact source file is missing."
 			)
-		if _path_has_link_component(source_path):
+		if _FILES._path_has_link_component(source_path):
 			return _make_bytes_result(
 				false,
 				PackedByteArray(),
@@ -1453,7 +1451,7 @@ static func _make_bytes_result(
 		"bytes": bytes if include_bytes else PackedByteArray(),
 		"source_path": "",
 		"size_bytes": bytes.size(),
-		"sha256": _sha256_bytes(bytes) if ok else "",
+		"sha256": _FILES._sha256_bytes(bytes) if ok else "",
 		"error": error,
 	}
 
@@ -1531,7 +1529,7 @@ static func _get_target_path_error(target_path: String, options: Dictionary) -> 
 				break
 		if not inside_allowed_root:
 			return "Artifact target is outside allowed_roots: %s." % target_path
-	if _path_has_link_component(target_path):
+	if _FILES._path_has_link_component(target_path):
 		return "Artifact target crosses a filesystem link: %s." % target_path
 	return ""
 
@@ -1630,7 +1628,7 @@ static func _stage_entries(entries: Array[Dictionary]) -> Dictionary:
 		var target_path: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(entry, "target_path")
 		var directory_path: String = target_path.get_base_dir()
 		var make_error: Error = DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(directory_path))
-		if make_error != OK or _path_has_link_component(directory_path):
+		if make_error != OK or _FILES._path_has_link_component(directory_path):
 			var _directory_issue_appended: bool = issues.append("Could not prepare artifact target directory: %s." % directory_path)
 			break
 		var staging_path: String = _make_sidecar_path(
@@ -1803,7 +1801,7 @@ static func _get_staging_state_error(entry: Dictionary) -> String:
 static func _get_committed_target_state_error(entry: Dictionary) -> String:
 	var target_path: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(entry, "target_path")
 	if (
-		_path_has_link_component(target_path)
+		_FILES._path_has_link_component(target_path)
 		or (DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(target_path)))
 		or not FileAccess.file_exists(target_path)
 	):
@@ -2713,7 +2711,7 @@ static func _get_rollback_preflight_issues(
 		var target_path: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(entry, "path")
 		var existed: bool = _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(entry, "existed")
 		var backup_path: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(entry, "backup_path")
-		if (target_path.is_empty() or _path_has_link_component(target_path)):
+		if (target_path.is_empty() or _FILES._path_has_link_component(target_path)):
 			var _target_issue_appended: bool = issues.append("Artifact rollback target identity is no longer safe: %s." % target_path)
 			continue
 		var will_restore: bool = (not has_rollback_filter or rollback_set.has(target_path))
@@ -2941,7 +2939,7 @@ static func _get_recorded_restore_failure_error(entry: Dictionary) -> Error:
 static func _capture_regular_file_state(path: String) -> Dictionary:
 	if (
 		path.is_empty()
-		or _path_has_link_component(path)
+		or _FILES._path_has_link_component(path)
 		or (DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(path)))
 	):
 		return {
@@ -3157,7 +3155,7 @@ static func _make_sidecar_path(
 	transaction_id: String,
 	index: int
 ) -> String:
-	var target_hash: String = _sha256_bytes(target_path.to_utf8_buffer())
+	var target_hash: String = _FILES._sha256_bytes(target_path.to_utf8_buffer())
 	if (
 		target_path.is_empty()
 		or not [
@@ -3231,8 +3229,8 @@ static func _get_sidecar_path_schema_error(entry: Dictionary, sidecar_kind: Stri
 		or sidecar_path.get_base_dir() != target_path.get_base_dir()
 		or not _portable_component_is_valid(sidecar_leaf)
 		or sidecar_leaf.to_utf8_buffer().size() > 255
-		or _path_has_link_component(target_path)
-		or _path_has_link_component(sidecar_path)
+		or _FILES._path_has_link_component(target_path)
+		or _FILES._path_has_link_component(sidecar_path)
 	):
 		return ERR_UNAUTHORIZED
 	return OK
@@ -3247,32 +3245,22 @@ static func _write_bytes(
 	write_report: Dictionary = {}
 ) -> Error:
 	_initialize_owned_write_report(write_report)
-	var absolute_path: String = ProjectSettings.globalize_path(path)
-	if (FileAccess.file_exists(path) or DirAccess.dir_exists_absolute(absolute_path)):
-		return ERR_ALREADY_EXISTS
-	if _path_has_link_component(path):
-		return ERR_UNAUTHORIZED
-	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
-	if file == null:
-		return FileAccess.get_open_error()
-	var _store_result: Variant = file.store_buffer(bytes)
-	var write_error: Error = file.get_error()
-	var written_bytes: int = file.get_position()
-	file.close()
-	if (write_error == OK and _test_bytes_failures_after_write > 0):
+	var progress: Dictionary = {}
+	var write_error: Error = _FILES._write_verified(
+		path,
+		bytes,
+		_FILES._sha256_bytes(bytes),
+		progress
+	)
+	if not progress.opened:
+		return write_error
+	if write_error == OK and _test_bytes_failures_after_write > 0:
 		_test_bytes_failures_after_write -= 1
 		write_error = ERR_FILE_CANT_WRITE
-	var expected_sha256: String = _sha256_bytes(bytes)
-	if (
-		write_error != OK
-		or written_bytes != bytes.size()
-		or _file_size(path) != bytes.size()
-		or expected_sha256.is_empty()
-		or FileAccess.get_sha256(path).to_lower() != expected_sha256
-	):
+	if write_error != OK:
 		return _resolve_owned_write_failure(
 			path,
-			write_error if write_error != OK else ERR_FILE_CANT_WRITE,
+			write_error,
 			write_report
 		)
 	write_report["state"] = _WRITE_STATE_COMPLETE
@@ -3311,7 +3299,7 @@ static func _get_owned_write_report_partial_error(path: String, write_report: Di
 		return OK
 	if (
 		path.is_empty()
-		or _path_has_link_component(path)
+		or _FILES._path_has_link_component(path)
 		or (DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(path)))
 	):
 		return ERR_UNAUTHORIZED
@@ -3347,7 +3335,7 @@ static func _copy_file(
 	_initialize_owned_write_report(write_report)
 	if expected_size < 0 or not _is_sha256(expected_sha256):
 		return ERR_INVALID_PARAMETER
-	if _path_has_link_component(source_path) or _path_has_link_component(target_path):
+	if _FILES._path_has_link_component(source_path) or _FILES._path_has_link_component(target_path):
 		return ERR_UNAUTHORIZED
 	var absolute_target_path: String = ProjectSettings.globalize_path(target_path)
 	if (FileAccess.file_exists(target_path) or DirAccess.dir_exists_absolute(absolute_target_path)):
@@ -3422,13 +3410,13 @@ static func _remove_file_path(path: String) -> Error:
 		return ERR_INVALID_DATA
 	if not FileAccess.file_exists(path):
 		return OK
-	if _path_has_link_component(path):
+	if _FILES._path_has_link_component(path):
 		return ERR_UNAUTHORIZED
 	var remove_error: Error = DirAccess.remove_absolute(absolute_path)
 	if remove_error != OK:
 		return remove_error
 	if (
-		_path_has_link_component(path)
+		_FILES._path_has_link_component(path)
 		or FileAccess.file_exists(path)
 		or DirAccess.dir_exists_absolute(absolute_path)
 	):
@@ -3468,85 +3456,11 @@ static func _reset_test_owned_write_failures() -> void:
 	_test_owned_remove_failures = 0
 
 
-## 将路径转为绝对路径并逐级检查当前组件和父目录，任一级为链接即返回 true。
-## [br]
-## @api private
-static func _path_has_link_component(path: String) -> bool:
-	var current: String = _trim_trailing_separators(ProjectSettings.globalize_path(path).replace("\\", "/"))
-	while not current.is_empty():
-		if _path_component_is_link(current):
-			return true
-		var parent: String = _trim_trailing_separators(current.get_base_dir().replace("\\", "/"))
-		if parent.is_empty() or parent == current:
-			break
-		current = parent
-	return false
-
-
-## 通过父目录判断当前组件是否为链接；父目录存在但不能打开时保守返回 true。
-## [br]
-## @api private
-static func _path_component_is_link(path: String) -> bool:
-	var normalized: String = _trim_trailing_separators(path.replace("\\", "/"))
-	var parent: String = normalized.get_base_dir()
-	var component_name: String = normalized.get_file()
-	if parent.is_empty() or component_name.is_empty():
-		return false
-	var directory: DirAccess = DirAccess.open(parent)
-	if directory == null:
-		return DirAccess.dir_exists_absolute(parent)
-	return directory.is_link(component_name)
-
-
 ## 限制组件为无控制字符的 ASCII 名称，拒绝空值、点目录、尾随空格或点、路径保留字符及 Windows 设备名。
 ## [br]
 ## @api private
 static func _portable_component_is_valid(component: String) -> bool:
-	if (
-		component.is_empty()
-		or component == "."
-		or component == ".."
-		or component != component.rstrip(" .")
-		or _string_has_control_character(component)
-		or not _string_is_ascii(component)
-	):
-		return false
-	for invalid_character: String in [
-		"<",
-		">",
-		":",
-		"\"",
-		"/",
-		"\\",
-		"|",
-		"?",
-		"*",
-	]:
-		if component.contains(invalid_character):
-			return false
-	var device_stem: String = component.split(".", true)[0].to_upper()
-	if [
-		"CON",
-		"PRN",
-		"AUX",
-		"NUL",
-	].has(device_stem):
-		return false
-	if device_stem.length() == 4:
-		var device_prefix: String = device_stem.substr(0, 3)
-		var device_number: String = device_stem.substr(3, 1)
-		if (
-			(
-				device_prefix == "COM"
-				or device_prefix == "LPT"
-			)
-			and (
-				"123456789".contains(device_number)
-				or "¹²³".contains(device_number)
-			)
-		):
-			return false
-	return true
+	return _string_is_ascii(component) and _FILES._valid_component(component)
 
 
 ## 检查字符串中每个 Unicode 码点是否都不大于 0x7f。
@@ -3557,30 +3471,6 @@ static func _string_is_ascii(value: String) -> bool:
 		if value.unicode_at(index) > 0x7f:
 			return false
 	return true
-
-
-## 检查字符串是否含有 U+0000 至 U+001F 或 U+007F 控制字符。
-## [br]
-## @api private
-static func _string_has_control_character(value: String) -> bool:
-	for index: int in range(value.length()):
-		var codepoint: int = value.unicode_at(index)
-		if codepoint < 32 or codepoint == 127:
-			return true
-	return false
-
-
-## 移除路径末尾的斜杠，但至少保留一个字符。
-## [br]
-## @api private
-static func _trim_trailing_separators(path: String) -> String:
-	var result: String = path
-	while result.length() > 1 and result.ends_with("/"):
-		result = result.substr(
-			0,
-			result.length() - 1
-		)
-	return result
 
 
 ## 读取文件长度；无法打开文件时返回 -1。
@@ -3700,21 +3590,7 @@ static func _make_transaction_id() -> String:
 		"%d:%d"
 		% [OS.get_process_id(), Time.get_ticks_usec()]
 	).to_utf8_buffer()
-	return _sha256_bytes(fallback_bytes).substr(0, 32)
-
-
-## 计算字节数组的 SHA-256 小写十六进制文本；上下文启动或更新失败时返回空字符串。
-## [br]
-## @api private
-static func _sha256_bytes(bytes: PackedByteArray) -> String:
-	var context: HashingContext = HashingContext.new()
-	var start_error: Error = context.start(HashingContext.HASH_SHA256)
-	if start_error != OK:
-		return ""
-	var update_error: Error = context.update(bytes)
-	if update_error != OK:
-		return ""
-	return context.finish().hex_encode()
+	return _FILES._sha256_bytes(fallback_bytes).substr(0, 32)
 
 
 ## 检查文本是否为 64 位小写十六进制 SHA-256 值。
@@ -3734,14 +3610,3 @@ static func _is_lower_hex(value: String, expected_length: int) -> bool:
 		if "0123456789abcdef".find(value.substr(index, 1)) < 0:
 			return false
 	return true
-
-
-## 仅在请求扫描且处于编辑器时获取 EditorFileSystem 并触发 scan。
-## [br]
-## @api private
-static func _scan_filesystem_if_needed(scan_filesystem: bool) -> void:
-	if not scan_filesystem or not Engine.is_editor_hint():
-		return
-	var filesystem: EditorFileSystem = EditorInterface.get_resource_filesystem()
-	if filesystem != null:
-		filesystem.scan()

@@ -21,6 +21,57 @@ func after_each() -> void:
 			InputMap.erase_action(action_id)
 
 
+func test_dense_overlap_keeps_top_ids_on_both_sides_of_index_threshold() -> void:
+	var canvas: GFSpatialCanvas2D = _make_canvas()
+	var bounds: Rect2 = Rect2(
+		-1,
+		-1,
+		2,
+		2
+	)
+	var expected: PackedStringArray = PackedStringArray()
+	for slot: int in 128:
+		var key: String = "tile%03d" % (127 - slot)
+		assert_true(
+			canvas.upsert_item(
+				StringName(key),
+				bounds
+			)
+		)
+		var _inserted: bool = expected.append(key)
+		if slot not in [
+			62,
+			63,
+			127,
+		]:
+			continue
+		expected.sort()
+		for budget: int in [16, 128]:
+			assert_true(canvas.configure_budgets({ "max_query_candidates": budget }))
+			var top: PackedStringArray = expected.slice(
+				0,
+				mini(
+					expected.size(),
+					budget
+				)
+			)
+			assert_eq(
+				canvas.query_items_at(Vector2.ZERO),
+				top
+			)
+			assert_eq(
+				canvas.query_items_in_rect(bounds, true),
+				top
+			)
+			assert_eq(
+				canvas.query_items_at(
+					Vector2(2, 0),
+					1.0
+				),
+				top
+			)
+
+
 func test_view_coordinates_round_trip_and_content_root_follow_view() -> void:
 	var canvas: GFSpatialCanvas2D = _make_canvas()
 	assert_true(

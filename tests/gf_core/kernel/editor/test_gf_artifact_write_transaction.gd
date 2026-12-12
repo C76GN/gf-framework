@@ -3,7 +3,7 @@ extends GutTest
 
 # --- 常量 ---
 
-const _GF_ARTIFACT_WRITE_TRANSACTION_SCRIPT = preload("res://addons/gf/kernel/editor/gf_artifact_write_transaction.gd")
+const _GF_ARTIFACT_WRITE_TRANSACTION_SCRIPT = preload("res://addons/gf/kernel/core/gf_artifact_write_transaction.gd")
 const _GF_VARIANT_ACCESS_SCRIPT = preload("res://addons/gf/kernel/core/gf_variant_access.gd")
 const _GF_TEST_DIRECTORY_LINK_FIXTURE_SCRIPT = preload("res://tests/gf_core/support/gf_test_directory_link_fixture.gd")
 
@@ -37,6 +37,89 @@ func after_each() -> void:
 
 
 # --- 测试用例 ---
+
+func test_file_commit_checks_prior_bytes_and_preserves_unknown_staging() -> void:
+	var path: String = _temp_root.path_join("原件.dat")
+	_write_text(path, "old")
+	var original: String = FileAccess.get_sha256(path)
+	var bytes: PackedByteArray = "changed".to_utf8_buffer()
+	var stale: Dictionary = GFFileCommit.replace(
+		path,
+		bytes,
+		"wrong"
+	)
+	if OS.get_name() != "Windows":
+		var stale_error: Error = stale.error
+		assert_eq(stale_error, ERR_UNAVAILABLE)
+		return
+	var stale_state: StringName = stale.state
+	assert_eq(stale_state, &"not_committed")
+	assert_eq(
+		_read_text(path),
+		"old"
+	)
+	var worker: Thread = Thread.new()
+	var command: Callable = GFFileCommit.replace.bind(
+		ProjectSettings.globalize_path(path),
+		bytes,
+		original
+	)
+	assert_eq(
+		worker.start(command),
+		OK
+	)
+	var result: Dictionary = worker.wait_to_finish()
+	var result_state: StringName = result.state
+	assert_eq(result_state, &"committed")
+	var result_recovery_dir: String = result.recovery_dir
+	assert_eq(result_recovery_dir, "")
+	assert_eq(
+		_read_text(path),
+		"changed"
+	)
+	var staged: String = _temp_root.path_join("temporary")
+	_write_text(staged, "foreign")
+	var conflict: Dictionary = GFFileCommit._publish(
+		path,
+		staged,
+		_temp_root.path_join("backup"),
+		original,
+		FileAccess.get_sha256(path)
+	)
+	var conflict_state: StringName = conflict.state
+	assert_eq(conflict_state, &"not_committed")
+	assert_eq(
+		_read_text(staged),
+		"foreign"
+	)
+	assert_eq(
+		_read_text(path),
+		"changed"
+	)
+	var empty: Dictionary = GFFileCommit.replace(
+		path,
+		PackedByteArray()
+	)
+	var empty_state: StringName = empty.state
+	assert_eq(empty_state, &"committed")
+	assert_eq(
+		_read_text(path),
+		""
+	)
+	var created: Dictionary = GFFileCommit.replace(
+		_temp_root.path_join("new"),
+		bytes
+	)
+	var created_state: StringName = created.state
+	assert_eq(created_state, &"committed")
+	var forbidden: Error = GFFileCommit.replace("res://forbidden", bytes).error
+	var reserved: Error = GFFileCommit.replace(
+		_temp_root.path_join("con"),
+		bytes
+	).error
+	assert_eq(forbidden, ERR_FILE_BAD_PATH)
+	assert_eq(reserved, ERR_FILE_BAD_PATH)
+
 
 func test_sidecar_helpers_include_hidden_entries_and_bound_cleanup() -> void:
 	var hidden_path: String = _temp_root.path_join(".gf-artifact-hidden-test")
@@ -164,7 +247,6 @@ func test_commit_writes_all_entries_and_returns_json_safe_reports() -> void:
 		entries,
 		{
 			"allowed_roots": [_temp_root],
-			"scan_filesystem": false,
 			"metadata": { "request_owner": self },
 		}
 	)
@@ -234,7 +316,6 @@ func test_dry_run_and_overwrite_policy_leave_targets_untouched() -> void:
 		{
 			"allowed_roots": [_temp_root],
 			"overwrite_existing": false,
-			"scan_filesystem": false,
 		}
 	)
 	var dry_run_report: Dictionary = _GF_ARTIFACT_WRITE_TRANSACTION_SCRIPT.commit(
@@ -242,7 +323,6 @@ func test_dry_run_and_overwrite_policy_leave_targets_untouched() -> void:
 		{
 			"allowed_roots": [_temp_root],
 			"dry_run": true,
-			"scan_filesystem": false,
 		}
 	)
 
@@ -277,7 +357,6 @@ func test_preflight_existing_sha256_rejects_observable_target_drift() -> void:
 	)
 	var options: Dictionary = {
 		"allowed_roots": [_temp_root],
-		"scan_filesystem": false,
 	}
 	var reviewed_report: Dictionary = _GF_ARTIFACT_WRITE_TRANSACTION_SCRIPT.get_preflight_report(
 		[guarded_entry],
@@ -365,7 +444,6 @@ func test_hash_options_require_exact_strings_for_builder_and_direct_entries() ->
 	invalid_entries.append(direct_content_hash_entry)
 	var options: Dictionary = {
 		"allowed_roots": [_temp_root],
-		"scan_filesystem": false,
 	}
 
 	for invalid_entry: Dictionary in invalid_entries:
@@ -396,7 +474,6 @@ func test_unchanged_batch_commits_without_sidecars() -> void:
 		entries,
 		{
 			"allowed_roots": [_temp_root],
-			"scan_filesystem": false,
 		}
 	)
 
@@ -528,7 +605,6 @@ func test_file_entry_is_bounded_and_does_not_consume_source() -> void:
 		{
 			"allowed_roots": [_temp_root],
 			"max_file_bytes": 4,
-			"scan_filesystem": false,
 		}
 	)
 
@@ -561,7 +637,6 @@ func test_commit_from_worker_fails_before_any_filesystem_write() -> void:
 				entries,
 				{
 					"allowed_roots": [_temp_root],
-					"scan_filesystem": false,
 				}
 			)
 	)
@@ -741,7 +816,6 @@ func test_commit_budgets_peak_snapshot_and_restore_bytes() -> void:
 		{
 			"allowed_roots": [_temp_root],
 			"max_backup_bytes": 15,
-			"scan_filesystem": false,
 		}
 	)
 
@@ -769,7 +843,6 @@ func test_commit_budgets_peak_snapshot_and_restore_bytes() -> void:
 		{
 			"allowed_roots": [_temp_root],
 			"max_backup_bytes": 16,
-			"scan_filesystem": false,
 		}
 	)
 
@@ -865,7 +938,6 @@ func test_replace_revalidates_staging_content_immediately_before_rename() -> voi
 	_write_text(target_path, "before")
 	var options: Dictionary = {
 		"allowed_roots": [_temp_root],
-		"scan_filesystem": false,
 	}
 	var source_entries: Array[Dictionary] = [_GF_ARTIFACT_WRITE_TRANSACTION_SCRIPT.make_text_entry(target_path, "expected"),]
 	var normalized: Dictionary = _GF_ARTIFACT_WRITE_TRANSACTION_SCRIPT._normalize_entries(
@@ -1610,7 +1682,6 @@ func test_commit_snapshot_failure_preserves_begin_complete_recovery() -> void:
 		[_GF_ARTIFACT_WRITE_TRANSACTION_SCRIPT.make_text_entry(target_path, "after"),],
 		{
 			"allowed_roots": [_temp_root],
-			"scan_filesystem": false,
 		}
 	)
 	_assert_closed_commit_shape(report)
@@ -1707,7 +1778,6 @@ func test_staging_partial_cleanup_failure_returns_complete_recovery() -> void:
 		[_GF_ARTIFACT_WRITE_TRANSACTION_SCRIPT.make_text_entry(target_path, "staged"),],
 		{
 			"allowed_roots": [_temp_root],
-			"scan_filesystem": false,
 			"metadata": { "owner": self, "private_path": "C:/private/project/secret.json", },
 		}
 	)
@@ -1771,7 +1841,6 @@ func test_commit_accepts_portable_255_byte_target_leaf() -> void:
 		entries,
 		{
 			"allowed_roots": [_temp_root],
-			"scan_filesystem": false,
 		}
 	)
 
@@ -1819,7 +1888,6 @@ func test_complete_staging_cleanup_failure_retains_recovery_ownership() -> void:
 		entries,
 		{
 			"allowed_roots": [_temp_root],
-			"scan_filesystem": false,
 		}
 	)
 	var recovery_transaction: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.get_option_dictionary(report, "recovery_transaction")
