@@ -37,6 +37,8 @@ python gf_verify_install.py verify --lock host.lock.json --project testing-host 
 python gf_verify_install.py verify --lock plugin.lock.json --project game --archive testing.zip --sha256 <sha256> --require-source
 ```
 
+宿主核验会检查 `gf_testing` 包、顶层 Python 模块及与发行模块同名的包目录。比如 `gf_godot_process/__init__.py` 可能优先于 `gf_godot_process.py` 被导入。即使归档摘要正确，残留包也会使本地安装核验失败。请检查 `worktree.differences` 和 `index.differences`，在干净的独立目录中重新解包。盘点不包含 `__pycache__`，也不核验安装目录外的 Python 搜索路径。
+
 使用与安装目录布局相同的固定 Git 树时，把两处归档参数换为 `--repo /path/to/gf --commit <完整提交号>`。工具读提交中的 blob，忽略来源仓库工作目录。清单以安装根下的原始相对路径、文件类型、长度、文件模式和 SHA-256 为准。换行按字节比较，安装时请控制检出策略。归档含路径穿越、大小写碰撞、设备名或链接时拒绝。受信的发行归档摘要和 Git 记录不可由被检查的项目自证。
 
 | 输出 | 用途 |

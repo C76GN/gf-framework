@@ -24,6 +24,11 @@ TESTING_HOST_FILES = (
     "gf_executable_resolution.py", "gf_godot_process.py", "gf_process_supervisor.py",
     "gf_posix_process_watchdog.py",
 )
+# Python may resolve a top-level package before the matching .py module.
+# Reserve each import root in the distribution, including its descendants.
+HOST_IMPORT_ROOTS = frozenset(
+    name.partition("/")[0].removesuffix(".py").casefold() for name in TESTING_HOST_FILES
+)
 MAX_TOTAL = 2 << 30
 MAX_FILE = 512 << 20
 MAX_FILES = 50000
@@ -56,9 +61,10 @@ def member(name, prefix):
     if prefix:
         return name.startswith(prefix + "/")
     parts = name.split("/")
-    if len(parts) == 1:
-        return name.endswith((".py", ".pyc", ".pyd", ".so"))
-    return parts[0] == "gf_testing" and "__pycache__" not in parts
+    root = parts[0].casefold()
+    if root in HOST_IMPORT_ROOTS:
+        return "__pycache__" not in parts
+    return len(parts) == 1 and root.endswith((".py", ".pyc", ".pyd", ".so"))
 
 
 def validate(files, prefix):
@@ -175,9 +181,7 @@ def disk_inventory(root, prefix):
     while pending:
         for path in pending.pop().iterdir():
             name = path.relative_to(root).as_posix()
-            if not prefix and name != "gf_testing" and not member(name, prefix):
-                continue
-            if not prefix and path.name == "__pycache__":
+            if not member(name, prefix):
                 continue
             safe(name)
             check(not linked(path), f"link or reparse point: {name}")
