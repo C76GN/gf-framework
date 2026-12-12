@@ -601,6 +601,10 @@ def build_validation_catalog(context: ValidationCatalogContext) -> ValidationCat
 			maintenance_command("project-profile-native-acceptance"),
 		),
 		subprocess_action(
+			"gf_testing_acceptance",
+			python_script("tools/check_gf_testing.py", "--with-gf"),
+		),
+		subprocess_action(
 			"code_quality_native_acceptance",
 			python_script("tests/gf_core/tools/code_quality/run_native_acceptance.py"),
 		),
@@ -667,6 +671,8 @@ def build_validation_catalog(context: ValidationCatalogContext) -> ValidationCat
 				"tests/gf_core/tools/test_gf_validation_inputs.py",
 				"tests/gf_core/tools/test_gf_validation_test_inventory.py",
 				"tests/gf_core/tools/test_gf_gut_sharding.py",
+				"tests/gf_core/tools/test_gf_verify_install.py",
+				"tests/gf_core/tools/test_gf_testing.py",
 				"tests/gf_core/tools/test_gf_gut_shard_worker.py",
 				"tests/gf_core/tools/test_build_gf_release_artifacts.py",
 				"tests/gf_core/tools/test_gf_private_docs_queries.py",
@@ -866,6 +872,7 @@ def build_validation_catalog(context: ValidationCatalogContext) -> ValidationCat
 	framework_gut_checks = ("gut_lifecycle_smoke", "gut", "gdscript_warnings")
 	framework_lsp_checks = ("gdscript_lsp_diagnostics",)
 	framework_integration_checks = (
+		"gf_testing_acceptance",
 		"code_quality_native_acceptance",
 		"project_profile_native_acceptance",
 		"ai_developer_adapter_acceptance",

@@ -1829,10 +1829,10 @@ class ValidationCatalogContractTests(unittest.TestCase):
 					self.assertEqual(result.exit_code, expected)
 
 	_AUTHORITY_SNAPSHOT_SHA256 = (
-		"8ef500d5ea33a139506dd629ca91d32f5b44c629437928a6eb10c5f56f2ffef4"
+		"3e4ddbf24d75629e244134f88a5be869996947db1ca010c95ff89a27420d0ffd"
 	)
 	_EXECUTOR_PROJECTION_SHA256 = (
-		"c43dc7c48a52f293f25cbc5c94773f66ea07af849cae286d8873731939a505c2"
+		"8ec9594b6c3156e6d0f9025dbfeac4488b29f360e3b1307e97f0c65b1f1ef52c"
 	)
 
 	def test_default_catalog_matches_authority_snapshot_exactly(self) -> None:
@@ -1884,7 +1884,7 @@ class ValidationCatalogContractTests(unittest.TestCase):
 				len(snapshot["suites"]),
 				len(snapshot["lanes"]),
 			),
-			(54, 2, 5, 12, 10, 4),
+			(55, 2, 5, 12, 10, 4),
 		)
 		self.assertEqual(
 			[name for name in catalog.action_names if name not in commands],
@@ -2077,6 +2077,7 @@ class ValidationCatalogContractTests(unittest.TestCase):
 			self._snapshot_context()
 		)
 		for action, floor in {
+			"gf_testing_acceptance": 600,
 			"code_quality_native_acceptance": 90,
 			"scene_placement_editor_smoke": 600,
 			"config_workbench_editor_smoke": 600,
@@ -2100,7 +2101,7 @@ class ValidationCatalogContractTests(unittest.TestCase):
 					gf_maintenance.parallel_shard_timeout_seconds(
 						shard, override, validation_catalog=catalog,
 					),
-					4650,
+					5250,
 				)
 		policy = gf_maintenance.gf_repository_policy
 		self.assertEqual(policy.FRAMEWORK_CI_TIMEOUT_MINUTES, {
@@ -2118,7 +2119,7 @@ class ValidationCatalogContractTests(unittest.TestCase):
 					policy.extract_matrix_suite_scalar(jobs[job], shard.name, "timeout_minutes"),
 					"90",
 				)
-		self.assertGreater(policy.FRAMEWORK_CI_TIMEOUT_MINUTES[shard.name] * 60, 4650)
+		self.assertGreater(policy.FRAMEWORK_CI_TIMEOUT_MINUTES[shard.name] * 60, 5250)
 
 	def test_catalog_executor_policy_matches_reviewed_runner_values(self) -> None:
 		catalog = gf_validation_catalog.build_validation_catalog(
@@ -2192,7 +2193,7 @@ class ValidationCatalogContractTests(unittest.TestCase):
 				is gf_validation_catalog.ValidationExecutorKind.SUBPROCESS
 				for action_name in catalog.action_names
 			),
-			30,
+			31,
 		)
 		self.assertEqual(
 			sum(
@@ -2414,13 +2415,13 @@ class ValidationCatalogContractTests(unittest.TestCase):
 			for action in lane.owned_actions
 		]
 
-		self.assertEqual(len(plan.actions), 51)
+		self.assertEqual(len(plan.actions), 52)
 		self.assertEqual(tuple(lane.name for lane in plan.lanes), catalog.parallel_full_shard_suites)
 		self.assertEqual(set(owned_actions), set(catalog.check_group("full")))
 		self.assertEqual(len(owned_actions), len(set(owned_actions)))
 		self.assertEqual(
 			sum(len(lane.execution_actions) for lane in plan.lanes),
-			52,
+			53,
 			"隔离 lane 必须分别执行各自的依赖 occurrence，不能按全局 action 去重。",
 		)
 		self.assertEqual(
@@ -21159,6 +21160,7 @@ class WorkspaceExecutionBoundaryTests(unittest.TestCase):
 				(
 					"framework-integration",
 					(
+						"gf_testing_acceptance",
 						"code_quality_native_acceptance",
 						"project_profile_native_acceptance",
 						"ai_developer_adapter_acceptance",
@@ -21253,6 +21255,32 @@ class WorkspaceExecutionBoundaryTests(unittest.TestCase):
 			finally:
 				if os.path.lexists(extended_destination):
 					os.unlink(extended_destination)
+
+	@unittest.skipUnless(os.name == "nt", "Windows extended-path behavior")
+	def test_parallel_log_copy_binds_long_destination_directories(self) -> None:
+		with tempfile.TemporaryDirectory() as temporary_directory:
+			root = Path(temporary_directory)
+			source = root / "source"
+			destination = root / ("parallel-" + "x" * 106) / "framework-integration"
+			subtree = Path("run-" + "1" * 32) / ("config-workbench-smoke-" + "2" * 64)
+			(source / subtree).mkdir(parents=True)
+			destination.mkdir(parents=True)
+			payload = b"nested failure evidence"
+			(source / subtree / "worker.log").write_bytes(payload)
+			target = destination / subtree
+			self.assertGreaterEqual(gf_maintenance.windows_utf16_path_code_units(target), 260)
+			extended = Path(gf_maintenance.extended_length_syscall_path(target))
+			try:
+				gf_maintenance.copy_parallel_log_tree(
+					source, destination, containment_root=root, destination_containment_root=root,
+				)
+				self.assertEqual((extended / "worker.log").read_bytes(), payload)
+			finally:
+				(extended / "worker.log").unlink(missing_ok=True)
+				if extended.exists():
+					extended.rmdir()
+				if extended.parent.exists():
+					extended.parent.rmdir()
 
 	@unittest.skipUnless(os.name == "nt", "Windows extended-path behavior")
 	def test_parallel_failure_log_copy_supports_long_source_leaf(self) -> None:
