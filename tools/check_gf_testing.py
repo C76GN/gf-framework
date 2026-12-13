@@ -38,6 +38,66 @@ COMPARISON_SUITES = (
 )
 
 
+# Run intentional failures only in the private reference project. Free the live
+# node after assert_clean so the process-level orphan check cannot mask its verdict.
+GUT_CLEANUP_FIXTURE = """extends GutTest
+const Scope = preload("res://tests/gf_core/support/gf_test_lifecycle_scope.gd")
+
+func test_left_in_tree() -> void:
+    var scope := Scope.new(get_tree())
+    scope.observe_scene_changes()
+    var child := Node.new()
+    child.name = "LeakedSceneNode"
+    get_tree().root.add_child(child)
+    await scope.assert_clean(self, 1)
+    child.free()
+
+func test_cleaned() -> void:
+    var scope := Scope.new(get_tree())
+    scope.observe_scene_changes()
+    var child := Node.new()
+    get_tree().root.add_child(child)
+    child.free()
+    await scope.assert_clean(self, 1)
+"""
+
+
+def run_reference_gut(root, reference, engine):
+    def flags(suites, xml):
+        return ["-s", "res://tests/gf_core/support/gf_gut_cli.gd", "-gconfig=",
+                "-gtest=" + ",".join("res://" + name for name in suites),
+                "-gpre_run_script=res://tests/gf_core/support/gf_gut_pre_run_hook.gd",
+                "-gpost_run_script=res://tests/gf_core/support/gf_gut_post_run_hook.gd",
+                "-gjunit_xml_file=" + xml.as_posix(), "-gexit"]
+
+    fixture = "tests/test_cleanup_adapter.gd"
+    (reference / fixture).write_text(GUT_CLEANUP_FIXTURE, encoding="utf8")
+    xml = root / "reference.xml"
+    adapter_xml = root / "cleanup-adapter.xml"
+    executable = resolve_godot_executable(environment=dict(os.environ, GF_GODOT_EXECUTABLE=engine), cwd=ROOT)
+    for label, arguments, exit_code in (
+        ("import", ["--import"], 0),
+        ("cleanup-adapter", flags([fixture], adapter_xml), 1),
+        ("gut", flags(COMPARISON_SUITES, xml), 0),
+    ):
+        args = [executable, "--headless", "--path", str(reference), "--log-file", str(root / (label + ".log"))]
+        result = run_supervised_process_bytes(
+            args + arguments, cwd=reference, environment=private_environment(os.environ, root / "legacy-user" / label),
+            timeout_seconds=240, max_stdout_bytes=8 << 20, max_stderr_bytes=8 << 20,
+        )
+        (root / (label + ".out")).write_bytes(result.stdout + b"\n" + result.stderr)
+        require(result.return_code == exit_code and result.cleanup_complete and not result.timed_out
+                and not result.stdout_truncated and not result.stderr_truncated and not result.output_drain_failed,
+                (label, result.return_code, result.stdout[-1200:], result.stderr[-1200:]))
+    rows = ET.parse(adapter_xml).findall(".//testcase")
+    verdicts = {case.get("name"): case.get("status") for case in rows}
+    require(len(rows) == 2 and verdicts == {"test_left_in_tree": "fail", "test_cleaned": "pass"}, verdicts)
+    failure = next(case for case in rows if case.get("status") == "fail")
+    require("/root/LeakedSceneNode" in failure.findtext("failure", ""), ET.tostring(failure))
+    print("GUT adapter verified", verdicts, flush=True)
+    return ET.parse(xml).findall(".//testcase")
+
+
 def compare_suites(root, project, engine, run):
     """Run the same source on both hosts. GUT is confined to the reference project."""
     reference = root / "reference"
@@ -47,7 +107,7 @@ def compare_suites(root, project, engine, run):
     support = Path("tests/gf_core/support")
     (reference / support).mkdir(parents=True)
     for filename in ("gf_gut_cli", "gf_gut_pre_run_hook", "gf_gut_post_run_hook",
-                     "gf_gut_lifecycle_state", "gf_gut_lifecycle_logger"):
+                     "gf_gut_lifecycle_state", "gf_gut_lifecycle_logger", "gf_test_lifecycle_scope", "gf_cleanup_scope"):
         relative = support / (filename + ".gd")
         shutil.copyfile(ROOT / relative, reference / relative)
     hashes = {}
@@ -65,26 +125,7 @@ def compare_suites(root, project, engine, run):
         (project / name).parent.mkdir(parents=True, exist_ok=True)
         (project / name).write_text(source.replace("extends GutTest", header, 1), encoding="utf8", newline="\n")
 
-    xml = root / "reference.xml"
-    executable = resolve_godot_executable(environment=dict(os.environ, GF_GODOT_EXECUTABLE=engine), cwd=ROOT)
-    for label, flags in (
-        ("import", ["--import"]),
-        ("gut", ["-s", "res://tests/gf_core/support/gf_gut_cli.gd", "-gconfig=",
-                 "-gtest=" + ",".join("res://" + name for name in COMPARISON_SUITES),
-                 "-gpre_run_script=res://tests/gf_core/support/gf_gut_pre_run_hook.gd",
-                 "-gpost_run_script=res://tests/gf_core/support/gf_gut_post_run_hook.gd",
-                 "-gjunit_xml_file=" + xml.as_posix(), "-gexit"]),
-    ):
-        args = [executable, "--headless", "--path", str(reference), "--log-file", str(root / (label + ".log"))]
-        result = run_supervised_process_bytes(
-            args + flags, cwd=reference, environment=private_environment(os.environ, root / "legacy-user" / label),
-            timeout_seconds=240, max_stdout_bytes=8 << 20, max_stderr_bytes=8 << 20,
-        )
-        (root / (label + ".out")).write_bytes(result.stdout + b"\n" + result.stderr)
-        require(result.return_code == 0 and result.cleanup_complete and not result.timed_out
-                and not result.stdout_truncated and not result.stderr_truncated and not result.output_drain_failed,
-                (label, result.return_code, result.stdout[-1200:], result.stderr[-1200:]))
-    rows = ET.parse(xml).findall(".//testcase")
+    rows = run_reference_gut(root, reference, engine)
     expected = {row.attrib["classname"] + "::" + row.attrib["name"]: int(row.attrib["assertions"]) for row in rows}
     require(len(rows) == len(expected) and all(row.get("status") == "pass" for row in rows)
             and {row.get("classname") for row in rows} == set(COMPARISON_SUITES), expected)
@@ -253,6 +294,36 @@ func after_each() -> void:
     restored, _ = run("restored autoload fixture", True)
     require(len(restored["cases"]) == 2 and all(case["clean"] and case["assertions"] == 2
             for case in restored["cases"].values()), restored)
+    policy = session.parent / "gf-testing.json"
+    name = suite.relative_to(session.parent).as_posix()
+    protected = {"isolated": [name], "preserve_scene_structure": [name]}
+    policy.write_text(json.dumps(protected), encoding="utf8")
+    run("protected fixture restored", True)
+    for action, diagnostic in (
+        ("child.free()", "missing_nodes"),
+        ('child.reparent(get_node("/root/Session"))', "reparented_nodes"),
+    ):
+        suite.write_text(base + f"""
+func test_change() -> void:
+    var child := get_node("/root/Session/Fixture/Child")
+    {action}
+    assert_true(get_node_or_null("/root/Session/Fixture/Child") == null)
+
+func test_next() -> void:
+    assert_true(get_node_or_null("/root/Session/Fixture/Child") == null)
+""", encoding="utf8")
+        # Suite isolation alone still shares one Autoload between the two methods.
+        policy.write_text(json.dumps({"isolated": [name]}), encoding="utf8")
+        unprotected, _ = run("default fixture " + diagnostic, True)
+        require(len(unprotected["cases"]) == 2, unprotected)
+        policy.write_text(json.dumps(protected), encoding="utf8")
+        failed, _ = run("protected fixture " + diagnostic, False)
+        case = failed["cases"][name + "::test_change"]
+        leaks = str(case["leaks"])
+        require(case["status"] == "error" and not case["clean"] and not case["failures"]
+                and "/root/Session/Fixture/Child" in leaks and diagnostic in leaks
+                and failed["missing"] == [name + "::test_next"], failed)
+    policy.unlink()
     # An identical path must not conceal a replacement object.
     suite.write_text(base + """
 func test_replacement() -> void:
@@ -433,6 +504,7 @@ func test_private() -> void:
              for key, proc in sample["processes"].items() if key != "import"]
     require(len(set(homes)) == 6 and not any(Path(p).exists() for p in homes), homes)
     for raw in ('{"allow_skip":[], "allow_skip":["tests/test_example.gd::test_shared"]}',
+                '{"preserve_scene_structure":["tests/test_second.gd::test_isolated"]}',
                 '{"display":["tests/test_second.gd","tests/test_second.gd"]}', '{"allow_zero":[NaN]}'):
         policy.write_text(raw, encoding="utf8")
         invalid, _ = run("invalid policy", False)

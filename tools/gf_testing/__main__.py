@@ -74,15 +74,17 @@ def run(args, out, report, profiles):
     sources = snapshot(project)
     suites, selected = discover(project, sources, args.filter)
     report["selected"] = selected
-    policy = {"allow_skip": [], "allow_zero": [], "isolated": [], "display": []}
+    suite_policies = ("isolated", "display", "preserve_scene_structure")
+    policy = {name: [] for name in ("allow_skip", "allow_zero", *suite_policies)}
     config = project / "gf-testing.json"
     raw = config.read_bytes() if config.is_file() else b"{}"
     supplied = json.loads(raw.decode("utf8"), object_pairs_hook=unique_object, parse_constant=invalid_number)
     if not isinstance(supplied, dict) or supplied.keys() - policy.keys():
         raise ValueError("unknown policy")
     policy.update(supplied)
+    case_ids = {f"{path}::{method}" for path, methods in suites.items() for method in methods}
     for key, values in policy.items():
-        known = suites if key in ("isolated", "display") else [f"{s}::{m}" for s in suites for m in suites[s]]
+        known = suites if key in suite_policies else case_ids
         if not isinstance(values, list) or any(not isinstance(v, str) or v not in known for v in values):
             raise ValueError(f"invalid policy: {key}")
         if len(set(values)) != len(values):

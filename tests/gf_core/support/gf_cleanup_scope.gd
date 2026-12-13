@@ -14,6 +14,7 @@ var _cleanup_callbacks: Array[Callable] = []
 var _release_expectations: Array[Dictionary] = []
 var _orphan_baseline: Dictionary = {}
 var _scene_baseline: Dictionary[int, bool] = {}
+var _protected_nodes: Dictionary[int, Dictionary] = {}
 var _cleanup_started: bool = false
 var _cleanup_report: Dictionary = {}
 
@@ -85,11 +86,18 @@ func defer_free(target: Object, label: String = "") -> int:
 	return instance_id if registered else 0
 
 
-func observe_scene_changes() -> void:
+func observe_scene_changes(preserve_scene_structure: bool = false) -> void:
 	if _cleanup_started or not _scene_baseline.is_empty():
 		return
 	for node: Node in _scene_nodes():
-		_scene_baseline[node.get_instance_id()] = true
+		var id: int = node.get_instance_id()
+		_scene_baseline[id] = true
+		if preserve_scene_structure:
+			_protected_nodes[id] = {
+				"instance_id": id,
+				"parent_id": _parent_id(node),
+				"path": str(node.get_path()),
+			}
 
 
 func cleanup(
@@ -110,10 +118,22 @@ func cleanup(
 	var unreleased: Array[Dictionary] = _collect_unreleased()
 	var new_orphans: Array[Dictionary] = _collect_new_orphans()
 	var remaining: Array[String] = []
+	var reparented: Array[Dictionary] = []
 	if not _scene_baseline.is_empty() and is_instance_valid(_scene_tree):
 		for node: Node in _scene_nodes():
-			if not _scene_baseline.has(node.get_instance_id()):
+			var id: int = node.get_instance_id()
+			if not _scene_baseline.has(id):
 				remaining.append(str(node.get_path()))
+			elif _protected_nodes.has(id):
+				var original: Dictionary = _protected_nodes[id]
+				var _removed: bool = _protected_nodes.erase(id)
+				var parent_id: int = _parent_id(node)
+				if original.parent_id != parent_id:
+					original["current_parent_id"] = parent_id
+					original["current_path"] = str(node.get_path())
+					reparented.append(original)
+	var missing: Array = _protected_nodes.values()
+	_protected_nodes.clear()
 	_scene_baseline.clear()
 	_release_expectations.clear()
 
@@ -121,13 +141,17 @@ func cleanup(
 		"ok": cleanup_failures.is_empty()
 		and unreleased.is_empty()
 		and new_orphans.is_empty()
-		and remaining.is_empty(),
+		and remaining.is_empty()
+		and missing.is_empty()
+		and reparented.is_empty(),
 		"cleanup_count": cleanup_count,
 		"frames_waited": frames_waited,
 		"cleanup_failures": cleanup_failures,
 		"unreleased": unreleased,
 		"new_orphans": new_orphans,
 		"remaining_nodes": remaining,
+		"missing_nodes": missing,
+		"reparented_nodes": reparented,
 	}
 	return _cleanup_report.duplicate(true)
 
@@ -147,6 +171,11 @@ func _run_cleanup_callbacks(cleanup_failures: Array[String], after_callback: Cal
 			after_callback.call()
 		cleanup_count += 1
 	return cleanup_count
+
+
+func _parent_id(node: Node) -> int:
+	var parent: Node = node.get_parent()
+	return parent.get_instance_id() if parent != null else 0
 
 
 # 只在开始与结算时遍历，重新入树的原对象及其子节点不会被当作新增节点。

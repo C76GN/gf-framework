@@ -125,7 +125,8 @@ func _run_tests() -> void:
 			break
 		var parts: PackedStringArray = key.split("::")
 		_emit("start", {"id": key})
-		if not await _run_case(key, scripts[parts[0]], parts[1]):
+		var preserve: bool = parts[0] in plan.policy.preserve_scene_structure
+		if not await _run_case(key, scripts[parts[0]], parts[1], preserve):
 			break
 	await process_frame
 	_check_diagnostics("shutdown")
@@ -146,11 +147,11 @@ func _finalize() -> void:
 	OS.remove_logger(_logger)
 
 
-func _run_case(key: String, script: Script, method: String) -> bool:
+func _run_case(key: String, script: Script, method: String, preserve_scene_structure: bool) -> bool:
 	var start: int = Time.get_ticks_usec()
 	var baseline: Array = root.get_children(true)
 	var scope = Scope.new(self)
-	scope.observe_scene_changes()
+	scope.observe_scene_changes(preserve_scene_structure)
 	var instance: Case = script.new()
 	_check_diagnostics("case construction")
 	instance._scope = scope

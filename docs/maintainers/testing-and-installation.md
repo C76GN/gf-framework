@@ -16,6 +16,8 @@ python tests/gf_core/tools/test_gf_verify_install.py
 
 现有 GUT 仍按 tests/gf_core/gut_shard_manifest.json 负责全部已登记脚本。对照程序只改临时副本，替换基类，并在缓动套件中复现 GUT 前置钩子的 zh_CN 语言设置。逐例比较项目相对路径、方法名、结果和断言数。原始测试保持一份。GF 自身验证继续用 gf_maintenance.py。部署新宿主前要复测控制样例并确认导入、进程回收、崩溃、输出上限和诊断策略。仅对照了部分套件时，禁止把新工具作为整个仓库的放行依据。
 
+共享清理器的 `cleanup().ok` 决定所有已启用检查的结果。GUT 适配器的 `assert_clean()` 直接断言该值，失败时显示完整报告，并单独检查 GUT 记录的孤儿节点。调用 `observe_scene_changes()` 启用新增节点检测，传入 `true` 还会核对已有节点的实例和父子关系。独立发行包按套件配置 `preserve_scene_structure`。验收会在私有参考工程中实际运行一条故意遗留节点的 GUT 用例和一条已清理的对照用例，核对进程退出码和 JUnit 逐例结论。
+
 默认关闭 GUT 编辑器面板，避免导入时由插件发起在线更新查询。命令行 GUT 仍可直接执行。需要面板时在 Godot 的「项目设置 → 插件」中启用 GUT。仅为本地操作，请勿随提交更改默认插件列表。
 
 ## 只读核对一个组件

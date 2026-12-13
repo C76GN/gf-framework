@@ -100,6 +100,54 @@ func test_cleanup_waits_for_queue_free_and_verifies_weak_release() -> void:
 	)
 
 
+func test_scene_structure_reports_missing_and_reparented_baseline_instances() -> void:
+	var parent: Node = Node.new()
+	var moved: Node = Node.new()
+	var removed: Node = Node.new()
+	add_child_autofree(parent)
+	parent.add_child(moved)
+	parent.add_child(removed)
+	var moved_path: String = str(moved.get_path())
+	var removed_path: String = str(removed.get_path())
+	var removed_id: int = removed.get_instance_id()
+	var scope: GF_TEST_LIFECYCLE_SCOPE_SCRIPT = GF_TEST_LIFECYCLE_SCOPE_SCRIPT.new(get_tree())
+	scope.observe_scene_changes(true)
+	moved.reparent(self)
+	removed.free()
+
+	var report: Dictionary = await scope.cleanup(1)
+	var expected_missing: Array[Dictionary] = [
+		{
+			"instance_id": removed_id,
+			"parent_id": parent.get_instance_id(),
+			"path": removed_path,
+		},
+	]
+	var expected_reparented: Array[Dictionary] = [
+		{
+			"instance_id": moved.get_instance_id(),
+			"parent_id": parent.get_instance_id(),
+			"path": moved_path,
+			"current_parent_id": get_instance_id(),
+			"current_path": str(moved.get_path()),
+		},
+	]
+	moved.reparent(parent)
+	assert_false(_report_bool(report, "ok"))
+	assert_eq(
+		_report_array(report, "missing_nodes"),
+		expected_missing
+	)
+	assert_eq(
+		_report_array(report, "reparented_nodes"),
+		expected_reparented
+	)
+	assert_eq(
+		_report_array(report, "remaining_nodes"),
+		[]
+	)
+
+
 func test_cleanup_is_one_shot_and_rejects_invalid_callbacks() -> void:
 	var lifecycle_scope: GF_TEST_LIFECYCLE_SCOPE_SCRIPT = GF_TEST_LIFECYCLE_SCOPE_SCRIPT.new(get_tree())
 	var events: Array[String] = []

@@ -17,11 +17,25 @@ python -m gf_testing run --project example --godot godot
 
 - 在 tests 下递归查找 test_*.gd。每个脚本直接继承 `"res://addons/gf_testing/case.gd"`，每个顶层无参实例方法 test_* 是一条用例。暂不支持内嵌套件、间接继承和参数化。不要用跨行字符串伪造方法声明。宿主建立全量静态清单，每个工作进程只加载本批选中的套件，并核对这些脚本中的全部方法声明。筛选不会跳过工程导入、自动加载项或项目自身显式加载的依赖。
 - before_each、测试和 after_each 支持 await。每例新建 Node，清理回调逆序运行。watch 支持 0 到 3 个参数，记录每次发射的实参数组。skip 记录原因，调用者随后 return。
-- 可选的 gf-testing.json 使用 allow_skip、allow_zero 两个用例身份数组，以及 isolated、display 两个套件相对路径数组。例 `{"isolated":["tests/test_example.gd"],"allow_zero":["tests/test_example.gd::test_collection"]}`。默认禁止跳过和零断言。重复键、同一列表中的重复身份、未知字段和非标准数值会在启动引擎前被拒绝。图形用例需要 --display，另进程执行有全局副作用的套件时使用 isolated。
+- 可选的 gf-testing.json 使用 `allow_skip`、`allow_zero` 两个用例身份数组，以及 `isolated`、`display`、`preserve_scene_structure` 三个套件相对路径数组。例 `{"isolated":["tests/test_example.gd"],"allow_zero":["tests/test_example.gd::test_collection"]}`。默认禁止跳过和零断言。重复键、同一列表中的重复身份、未知字段和非标准数值会在启动引擎前被拒绝。图形用例需要 --display，另进程执行有全局副作用的套件时使用 isolated。
 - --filter 按完整身份做子串筛选。--timeout 为每个进程的总秒数，含停止和回收预留。默认 120 秒。每次运行在 .godot/gf-testing 下生成独立目录。--output 可指定外部父目录。重跑会留下新的记录。plan.json、事件流、原始输出、report.json 与 junit.xml 分别用于复核、定位和展示。只接受本次命令退出成功和匹配本轮计划的报告。筛选通过只证明筛选范围。
 - 每次运行都会为导入和各执行批次分配独立的临时用户目录。工作进程在加载套件前检查引擎使用的 user://，宿主核对上报路径。正常结束后回收临时目录。共享批次内的用例仍共享这个目录，写入文件后请主动清理。需要初始存档时由夹具复制测试数据。
 - 运行器按实例 ID 比较用例开始前与清理后的场景树。原节点临时换父节点再复位可以通过。同一路径下换成新对象，或在 Autoload 下遗留新节点，都会被报告。发现污染后停止复用该进程，后续未执行用例会在报告中标为缺失。
 - 监督器验证已知源码、场景和配置的摘要及事件归属。只运行可信项目。工程导入可执行工具脚本，绝对路径、外部服务和平台状态仍需夹具隔离。并行 CI 请为每个命令使用独立的工程副本，避免共享导入缓存。若输出不完整、工作进程卡死或清理证据不足，整轮失败。
+
+## 保护共享夹具
+
+`isolated` 为整个套件分配独立进程。同一套件中的各条用例仍会共享 Autoload。默认检查会发现遗留的新节点、同路径替换和根节点直接子项的变化。若还需要保护原有后代，在项目根目录的 `gf-testing.json` 中列出相应套件。
+
+```json
+{
+  "preserve_scene_structure": ["tests/test_inventory.gd"]
+}
+```
+
+每条用例开始前记录场景树中各节点的实例 ID 和父节点 ID。清理完成时，原节点消失会记录在 `missing_nodes`，换父节点后未复位会记录在 `reparented_nodes`。两者都会使该用例失败并停止复用当前进程。临时移动后在 `after_each()` 或清理回调中恢复原对象及父子关系可以通过。重建同名节点无法恢复原有身份。
+
+此选项默认关闭，按套件独立生效。它不检查节点属性、名称或后代的同级顺序，也不恢复静态变量、文件或外部系统状态。
 
 ## 释放断言与错误诊断
 
