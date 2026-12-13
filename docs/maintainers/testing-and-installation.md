@@ -37,7 +37,9 @@ python gf_verify_install.py verify --lock host.lock.json --project testing-host 
 python gf_verify_install.py verify --lock plugin.lock.json --project game --archive testing.zip --sha256 <sha256> --require-source
 ```
 
-宿主核验会检查 `gf_testing` 包、顶层 Python 模块及与发行模块同名的包目录。比如 `gf_godot_process/__init__.py` 可能优先于 `gf_godot_process.py` 被导入。即使归档摘要正确，残留包也会使本地安装核验失败。请检查 `worktree.differences` 和 `index.differences`，在干净的独立目录中重新解包。盘点不包含 `__pycache__`，也不核验安装目录外的 Python 搜索路径。
+宿主必须使用专用解包目录。磁盘、Git 索引、固定提交和 ZIP 使用相同的 Python 文件范围。除发行清单中的文件外，目录内任何层级的 `.py`、`.pyw`、`.pyc`、`.pyd`、`.so` 都会导致核验失败，包括常规包的 `__init__`、带平台标记的扩展模块，以及命名空间目录中的模块。即使归档摘要正确，额外的 `argparse/__init__.py` 也可能改变真实导入结果。遇到此类差异，请检查 `worktree.differences` 和 `index.differences`，然后在干净目录中重新解包。
+
+宿主包和发行模块同名目录保留给发行内容。其他目录可以存放普通数据，单独的命名空间目录无需删除。工具忽略 `__pycache__` 中带解释器标记的缓存字节码。它不执行被检查的代码，也不核验安装根之外的搜索路径。`source = verified` 只确认清单与可信来源相符，部署时仍应在目标环境启动宿主验证。
 
 使用与安装目录布局相同的固定 Git 树时，把两处归档参数换为 `--repo /path/to/gf --commit <完整提交号>`。工具读提交中的 blob，忽略来源仓库工作目录。清单以安装根下的原始相对路径、文件类型、长度、文件模式和 SHA-256 为准。换行按字节比较，安装时请控制检出策略。归档含路径穿越、大小写碰撞、设备名或链接时拒绝。受信的发行归档摘要和 Git 记录不可由被检查的项目自证。
 

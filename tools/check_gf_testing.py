@@ -216,6 +216,58 @@ func test_probe() -> void:
     require(case["assertions"] == 1 and not case["clean"] and "still held" in str(case["leaks"]), case)
 
 
+def check_autoload_fixture(suite: Path, session: Path, run) -> None:
+    session.write_text("""extends Node
+
+func _ready() -> void:
+    var fixture := Node.new()
+    fixture.name = "Fixture"
+    add_child(fixture)
+    var child := Node.new()
+    child.name = "Child"
+    fixture.add_child(child)
+""", encoding="utf8")
+    base = 'extends "res://addons/gf_testing/case.gd"\n'
+    suite.write_text(base + """
+var fixture: Node
+var parent: Node
+
+func before_each() -> void:
+    fixture = get_node("/root/Session/Fixture")
+    parent = fixture.get_parent()
+
+func test_reattach() -> void:
+    parent.remove_child(fixture)
+    parent.add_child(fixture)
+    assert_true(get_node("/root/Session/Fixture") == fixture)
+
+func test_reparent() -> void:
+    fixture.reparent(self)
+    assert_true(fixture.get_parent() == self)
+
+func after_each() -> void:
+    if fixture.get_parent() != parent:
+        fixture.reparent(parent)
+    assert_true(get_node("/root/Session/Fixture") == fixture)
+""", encoding="utf8")
+    restored, _ = run("restored autoload fixture", True)
+    require(len(restored["cases"]) == 2 and all(case["clean"] and case["assertions"] == 2
+            for case in restored["cases"].values()), restored)
+    # An identical path must not conceal a replacement object.
+    suite.write_text(base + """
+func test_replacement() -> void:
+    var parent := get_node("/root/Session")
+    parent.get_node("Fixture").free()
+    var replacement := Node.new()
+    replacement.name = "Fixture"
+    parent.add_child(replacement)
+    assert_true(replacement.is_inside_tree())
+""", encoding="utf8")
+    leaked, _ = run("replaced autoload fixture", False)
+    case = leaked["cases"]["tests/test_example.gd::test_replacement"]
+    require(not case["clean"] and "/root/Session/Fixture" in str(case["leaks"]), leaked)
+
+
 def check_autoload_exit(suite: Path, session: Path, run) -> None:
     suite.write_text("""extends "res://addons/gf_testing/case.gd"
 
@@ -411,6 +463,7 @@ func test_must_not_run() -> void:
     suite.write_text(suite.read_text(encoding="utf8").replace("child = Node.new()", "child = track(Node.new())"),
                      encoding="utf8")
     run("tracked child", True)
+    check_autoload_fixture(suite, session, run)
     check_autoload_exit(suite, session, run)
     # An expected message cannot consume another copy emitted during shutdown.
     session.write_text(r"""extends Node

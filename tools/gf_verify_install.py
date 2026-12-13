@@ -29,6 +29,9 @@ TESTING_HOST_FILES = (
 HOST_IMPORT_ROOTS = frozenset(
     name.partition("/")[0].removesuffix(".py").casefold() for name in TESTING_HOST_FILES
 )
+# Compare the same distribution on every host, including Windows .pyw files
+# and extension modules with interpreter/ABI tags before the final suffix.
+PYTHON_MODULE_SUFFIXES = (".py", ".pyw", ".pyc", ".pyd", ".so")
 MAX_TOTAL = 2 << 30
 MAX_FILE = 512 << 20
 MAX_FILES = 50000
@@ -61,10 +64,13 @@ def member(name, prefix):
     if prefix:
         return name.startswith(prefix + "/")
     parts = name.split("/")
-    root = parts[0].casefold()
-    if root in HOST_IMPORT_ROOTS:
-        return "__pycache__" not in parts
-    return len(parts) == 1 and root.endswith((".py", ".pyc", ".pyd", ".so"))
+    # Namespace directories can contain importable descendants without an
+    # __init__.py. Ignore generated cache entries, not standalone bytecode.
+    if len(parts) > 1 and parts[-2] == "__pycache__" and re.fullmatch(
+        r".+\.[\w-]+(?:\.opt-\w+)?\.pyc", parts[-1]
+    ):
+        return False
+    return parts[0].casefold() in HOST_IMPORT_ROOTS or parts[-1].casefold().endswith(PYTHON_MODULE_SUFFIXES)
 
 
 def validate(files, prefix):
@@ -144,11 +150,11 @@ def git_inventory(root, prefix, commit=None):
             continue
         header, path = entry.split(b"\t", 1)
         name = path.decode()
+        mode, second, third = header.decode().split()
+        check(mode in ("100644", "100755") and name not in pending, f"unsupported Git entry: {name}")
         if not prefix and not member(name, prefix):
             continue
         safe(name)
-        mode, second, third = header.decode().split()
-        check(mode in ("100644", "100755") and name not in pending, f"unsupported Git entry: {name}")
         check(second == "blob" if commit else third == "0", f"unmerged or non-blob: {name}")
         pending[name] = (mode, third if commit else second)
     check(len(pending) <= MAX_FILES, "too many Git files")
@@ -178,15 +184,21 @@ def disk_inventory(root, prefix):
         check(not linked(parent), f"linked parent: {parent}")
         if not parent.exists():
             return {}
+    visited = 0
     while pending:
         for path in pending.pop().iterdir():
             name = path.relative_to(root).as_posix()
-            if not member(name, prefix):
-                continue
+            if not prefix:
+                if name.casefold() == ".git":
+                    continue
+                visited += 1
+                check(visited <= MAX_FILES, "too many host entries")
             safe(name)
             check(not linked(path), f"link or reparse point: {name}")
             if path.is_dir():
                 pending.append(path)
+                continue
+            if not member(name, prefix):
                 continue
             before = path.stat()
             total += before.st_size

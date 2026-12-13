@@ -127,7 +127,7 @@ class InstallTests(unittest.TestCase):
         (self.args.project / "gf_testing/unexpected.py").write_text("pass")
         self.assertFalse(verify(host)["ok"])
 
-    def test_host_verifier_reports_packages_shadowing_its_modules(self):
+    def test_host_verifier_reports_packages_shadowing_host_and_standard_modules(self):
         from build_gf_testing import build
 
         archive, _ = build(self.root / "packages")
@@ -155,16 +155,22 @@ class InstallTests(unittest.TestCase):
 
         self.assertTrue(verify(0)["ok"])
         self.assertEqual(help_command().returncode, 0)
-        shadow = host / "gf_godot_process/__init__.py"
-        shadow.parent.mkdir()
-        shadow.write_bytes(b"stale = True\n")
-        broken = help_command()
-        self.assertNotEqual(broken.returncode, 0)
-        self.assertIn(b"gf_godot_process", broken.stderr)
-        report = verify(1)
-        self.assertFalse(report["ok"])
-        self.assertEqual(report["worktree"]["differences"],
-                         [{"path": "gf_godot_process/__init__.py", "reason": "extra"}])
+        for name in ("gf_godot_process/__init__.py", "argparse/__init__.py", "argparse.py"):
+            with self.subTest(name=name):
+                shadow = host / name
+                shadow.parent.mkdir(exist_ok=True)
+                shadow.write_bytes(b"stale = True\n")
+                try:
+                    broken = help_command()
+                    self.assertNotEqual(broken.returncode, 0)
+                    self.assertIn(Path(name).parts[0].split(".")[0].encode(), broken.stderr)
+                    report = verify(1)
+                    self.assertFalse(report["ok"])
+                    self.assertEqual(report["worktree"]["differences"], [{"path": name, "reason": "extra"}])
+                finally:
+                    shadow.unlink()
+        self.assertTrue(verify(0)["ok"])
+        self.assertEqual(help_command().returncode, 0)
 
     def test_host_package_roots_match_on_disk_in_git_and_in_archives(self):
         from build_gf_testing import build
@@ -180,17 +186,24 @@ class InstallTests(unittest.TestCase):
         def git(*args):
             return subprocess.check_output(["git", "-C", host, "-c", "core.autocrlf=false", *args])
 
+        for name in ("argparse/readme.txt", "namespace/resources/data.json", "gf_testing/__pycache__/case.cpython-312.pyc"):
+            (host / name).parent.mkdir(parents=True, exist_ok=True)
+            (host / name).write_bytes(b"data")
         git("init", "-q")
-        git("add", ".")
+        git("add", "-f", ".")
         self.assertTrue(install.verify(self.args)["ok"])
         paths = [Path(name).stem + "/__init__.py" for name in lock["files"] if "/" not in name]
+        paths += [
+            "argparse/__init__.py", "win/__init__.pyw", "other/__init__.pyc", "native/__init__.abi3.so",
+            "namespace/worker.py", "namespace/tools/fast.cp312-win_amd64.pyd", "namespace/worker.pyc",
+        ]
         for name in paths:
-            (host / name).parent.mkdir()
+            (host / name).parent.mkdir(parents=True, exist_ok=True)
             (host / name).write_bytes(b"# stale package\n")
         report = install.verify(self.args)
         self.assertTrue(report["index"]["matches"])
         self.assertEqual({d["path"] for d in report["worktree"]["differences"]}, set(paths))
-        git("add", ".")
+        git("add", "-f", ".")
         report = install.verify(self.args)
         self.assertEqual(report["worktree"]["differences"], report["index"]["differences"])
         self.assertTrue(report["unstaged"]["matches"])
@@ -202,8 +215,11 @@ class InstallTests(unittest.TestCase):
         self.args.sha256 = hashlib.sha256(self.args.archive.read_bytes()).hexdigest()
         with self.assertRaisesRegex(ValueError, "unexpected or incomplete testing host"):
             install.source(self.args, install.TESTING_HOST)
+        self.assertEqual(set(install.archive_inventory(self.args.archive, self.args.sha256, "")),
+                         set(lock["files"]) | set(paths))
         self.args.archive = self.args.sha256 = None
         self.args.repo, self.args.commit = host, git("rev-parse", "HEAD").decode().strip()
+        self.assertEqual(set(install.git_inventory(host, "", self.args.commit)), set(lock["files"]) | set(paths))
         with self.assertRaisesRegex(ValueError, "unexpected or incomplete testing host"):
             install.source(self.args, install.TESTING_HOST)
 

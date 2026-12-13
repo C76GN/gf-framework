@@ -13,8 +13,7 @@ var _scene_tree: SceneTree
 var _cleanup_callbacks: Array[Callable] = []
 var _release_expectations: Array[Dictionary] = []
 var _orphan_baseline: Dictionary = {}
-var _scene_additions: Dictionary[int, bool] = {}
-var _observing_scene: bool = false
+var _scene_baseline: Dictionary[int, bool] = {}
 var _cleanup_started: bool = false
 var _cleanup_report: Dictionary = {}
 
@@ -87,10 +86,10 @@ func defer_free(target: Object, label: String = "") -> int:
 
 
 func observe_scene_changes() -> void:
-	if _cleanup_started or _observing_scene:
+	if _cleanup_started or not _scene_baseline.is_empty():
 		return
-	_observing_scene = true
-	var _connected: int = _scene_tree.node_added.connect(_record_scene_addition)
+	for node: Node in _scene_nodes():
+		_scene_baseline[node.get_instance_id()] = true
 
 
 func cleanup(
@@ -111,15 +110,11 @@ func cleanup(
 	var unreleased: Array[Dictionary] = _collect_unreleased()
 	var new_orphans: Array[Dictionary] = _collect_new_orphans()
 	var remaining: Array[String] = []
-	if _observing_scene and is_instance_valid(_scene_tree):
-		_scene_tree.node_added.disconnect(_record_scene_addition)
-		for id: int in _scene_additions:
-			if not is_instance_id_valid(id):
-				continue
-			var node: Node = instance_from_id(id) as Node
-			if node != null and node.is_inside_tree():
+	if not _scene_baseline.is_empty() and is_instance_valid(_scene_tree):
+		for node: Node in _scene_nodes():
+			if not _scene_baseline.has(node.get_instance_id()):
 				remaining.append(str(node.get_path()))
-	_scene_additions.clear()
+	_scene_baseline.clear()
 	_release_expectations.clear()
 
 	_cleanup_report = {
@@ -154,8 +149,14 @@ func _run_cleanup_callbacks(cleanup_failures: Array[String], after_callback: Cal
 	return cleanup_count
 
 
-func _record_scene_addition(node: Node) -> void:
-	_scene_additions[node.get_instance_id()] = true
+# 只在开始与结算时遍历，重新入树的原对象及其子节点不会被当作新增节点。
+func _scene_nodes() -> Array[Node]:
+	var nodes: Array[Node] = [_scene_tree.root]
+	var index: int = 0
+	while index < nodes.size():
+		nodes.append_array(nodes[index].get_children(true))
+		index += 1
+	return nodes
 
 
 func _settle_releases(settle_frame_count: int) -> int:
