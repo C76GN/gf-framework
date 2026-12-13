@@ -31,6 +31,11 @@ const MAX_VALUES: int = 1_000_000
 ## [br]
 const MAX_BYTES: int = 64 * 1024 * 1024
 
+## 每次只编码一小段，限制临时 UTF-8 缓冲区并保留协作检查点。
+## [br]
+## @api private
+const _UTF8_BLOCK_CHARS: int = 256
+
 
 # --- 私有变量 ---
 
@@ -647,7 +652,7 @@ func _measure_thread_payload_bytes(
 				var remaining: int = limit - total_bytes
 				if text.length() > remaining:
 					return limit + 1
-				if text.length() <= 256:
+				if text.length() <= _UTF8_BLOCK_CHARS:
 					total_bytes += text.to_utf8_buffer().size()
 				else:
 					total_bytes += await _measure_utf8_bytes_bounded(text, remaining)
@@ -674,29 +679,22 @@ func _bounded_byte_product(
 	return element_count * element_width
 
 
-## 逐码点计算 UTF-8 字节数并在超出上限时停止。
+## 按码点切块并用引擎计算 UTF-8 字节数。每个码点至少占一个字节。
 ## [br]
 ## @api private
 ## [br]
 func _measure_utf8_bytes_bounded(text: String, limit: int) -> int:
+	if text.length() > limit:
+		return limit + 1
 	var byte_count: int = 0
-	for index: int in range(text.length()):
-		if (
-			_budget_usec > 0
-			and index > 0
-			and index % 256 == 0
-			and _should_pause()
-		):
+	for first: int in range(
+		0,
+		text.length(),
+		_UTF8_BLOCK_CHARS
+	):
+		if first > 0 and _should_pause():
 			await _resume
-		var codepoint: int = text.unicode_at(index)
-		if codepoint <= 0x7f:
-			byte_count += 1
-		elif codepoint <= 0x7ff:
-			byte_count += 2
-		elif codepoint <= 0xffff:
-			byte_count += 3
-		else:
-			byte_count += 4
+		byte_count += text.substr(first, _UTF8_BLOCK_CHARS).to_utf8_buffer().size()
 		if byte_count > limit:
 			return limit + 1
 	return byte_count

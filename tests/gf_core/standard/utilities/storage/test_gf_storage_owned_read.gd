@@ -2913,6 +2913,86 @@ func _check_exact_column(column: Variant, expected_bytes: int) -> void:
 	)
 
 
+func test_utf8_byte_limits_match_across_blocks_and_synchronous_drain() -> void:
+	# 513 个码点，四字节字符位于首块末尾。后两块分别包含二、三字节字符和末尾 ASCII。
+	var text: String = "x".repeat(255) + "😀" + "é桥".repeat(128) + "z"
+	var text_bytes: int = 255 + 4 + 128 * (2 + 3) + 1
+	_check_utf8_blocks(text, text_bytes)
+	_check_utf8_blocks(
+		StringName(text),
+		text_bytes
+	)
+	_check_utf8_blocks(
+		NodePath(text),
+		text_bytes
+	)
+	_check_utf8_blocks(
+		PackedStringArray(
+			[
+				"a",
+				"é",
+				text,
+				"桥",
+			]
+		),
+		1 + 2 + text_bytes + 3
+	)
+
+
+func _check_utf8_blocks(value: Variant, expected: int) -> void:
+	var graph: Dictionary = { "x": value }
+	var exact: int = 16 + 1 + expected
+	for limit: int in [exact, exact - 1]:
+		var sync: Dictionary = _storage._validate_thread_payload(
+			graph,
+			20,
+			limit,
+			128,
+			false
+		)
+		assert_eq(
+			GFVariantData.get_option_bool(sync, "ok"),
+			limit == exact
+		)
+		assert_eq(
+			GFVariantData.get_option_int(sync, "visited_bytes"),
+			exact
+		)
+		assert_eq(
+			GFVariantData.get_option_string(sync, "failure_kind"),
+			"" if limit == exact else "byte_budget_exceeded"
+		)
+		for drain: bool in [false, true]:
+			var validator: GFStorageUtility._PayloadValidator = GFStorageUtility._PayloadValidator.new(20, limit)
+			var clock: _SliceClock = _SliceClock.new()
+			assert_false(
+				validator.advance(
+					graph,
+					2000,
+					clock
+				)
+			)
+			if not drain:
+				assert_false(
+					validator.advance(
+						graph,
+						2000,
+						clock
+					)
+				)
+			assert_true(
+				validator.advance(
+					graph,
+					0 if drain else 2000,
+					clock
+				)
+			)
+			assert_eq(
+				validator.report(),
+				sync
+			)
+
+
 func test_sliced_validator_preserves_rejection_order_and_cumulative_limits() -> void:
 	var floats: PackedFloat32Array = PackedFloat32Array()
 	assert_eq(
