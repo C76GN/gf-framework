@@ -2,7 +2,7 @@
 
 ## 窗口观测、预览和 UI 缩放
 
-每个窗口由项目指定一个组件应用显示偏好。加载页和主界面可以同时读取同一个 `GFWindowObserver`，无需等待框架初始化。订阅后立即读初值。主动隐藏或改绑前调用 `token.cancel()`。退出场景树会自动释放令牌。
+每个窗口由项目指定一个组件应用显示偏好。加载页和主界面可以同时读取同一个 `GFWindowObserver`，无需等待框架初始化。订阅后立即读初值。主动隐藏或改绑前调用 `token.cancel()`。窗口或使用者离树时会自动释放令牌。窗口的 `tree_exiting` 回调中建立的订阅也在本次 `tree_exited` 时结束。窗口重新入树后需要重新订阅。
 
 ```gdscript
 var token: GFLifetimeSubscription

@@ -21,6 +21,16 @@ static var _sources: Dictionary[int, GFWindowObserver] = {}
 ## @api private
 var _window: Window
 
+## 释放登记与待采样回调时不再依赖窗口仍然有效或仍在树中。
+## [br]
+## @api private
+var _window_id: int = 0
+
+## 登记下一帧回调的场景树。
+## [br]
+## @api private
+var _tree: SceneTree
+
 ## 活动句柄对应的接收函数。
 ## [br]
 ## @api private
@@ -89,9 +99,12 @@ static func subscribe(
 	if source == null:
 		source = GFWindowObserver.new()
 		source._window = window
+		source._window_id = id
+		source._tree = window.get_tree()
 		_sources[id] = source
 		var _resize: int = window.size_changed.connect(source._schedule)
-		var _exit: int = window.tree_exiting.connect(source._close)
+		# tree_exiting 期间窗口仍在树中，此时的新订阅也要随本次离树结束。
+		var _exit: int = window.tree_exited.connect(source._close)
 		source._sample()
 	for token: GFLifetimeSubscription in source._listeners:
 		if token.get_owner() == owner and source._listeners[token] == callback:
@@ -145,16 +158,16 @@ static func invalidate(window: Window) -> void:
 func _schedule() -> void:
 	if not is_instance_valid(_window) or not _window.is_inside_tree():
 		return
-	var tree: SceneTree = _window.get_tree()
-	if not tree.process_frame.is_connected(_sample):
-		var _pending: int = tree.process_frame.connect(_sample, CONNECT_ONE_SHOT)
+	if not _tree.process_frame.is_connected(_sample):
+		var _pending: int = _tree.process_frame.connect(_sample, CONNECT_ONE_SHOT)
 
 
 ## 提交后才通知。旧代次和已取消的回调不会继续执行。
 ## [br]
 ## @api private
 func _sample() -> void:
-	if not is_instance_valid(_window):
+	if not is_instance_valid(_window) or not _window.is_inside_tree():
+		_close()
 		return
 	var next: Dictionary = GFWindowLayout.measure(_window)
 	if not _forced and _current == next:
@@ -204,15 +217,17 @@ func _remove_inactive() -> void:
 ## [br]
 ## @api private
 func _close() -> void:
-	if not is_instance_valid(_window):
+	if _window_id == 0:
 		return
-	var window: Window = _window
+	var _removed: bool = _sources.erase(_window_id)
+	_window_id = 0
+	if is_instance_valid(_window):
+		_window.size_changed.disconnect(_schedule)
+		_window.tree_exited.disconnect(_close)
 	_window = null
-	var _removed: bool = _sources.erase(window.get_instance_id())
-	window.size_changed.disconnect(_schedule)
-	window.tree_exiting.disconnect(_close)
-	if window.is_inside_tree() and window.get_tree().process_frame.is_connected(_sample):
-		window.get_tree().process_frame.disconnect(_sample)
+	if is_instance_valid(_tree) and _tree.process_frame.is_connected(_sample):
+		_tree.process_frame.disconnect(_sample)
+	_tree = null
 	for token: GFLifetimeSubscription in _listeners.keys():
 		var _ended: bool = token._deactivate_from_source()
 	_listeners.clear()

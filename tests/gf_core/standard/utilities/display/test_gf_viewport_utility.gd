@@ -201,6 +201,70 @@ func test_window_layout_expand_matches_engine_and_roundtrips() -> void:
 	assert_false(valid_scale)
 
 
+func test_exit_time_subscriptions_end_with_the_window_even_when_owner_survives() -> void:
+	var host: SubViewport = SubViewport.new()
+	host.gui_embed_subwindows = true
+	add_child_autofree(host)
+	var baseline: int = GFWindowObserver._sources.size()
+	for iteration: int in 5:
+		var window: Window = Window.new()
+		host.add_child(window)
+		var late: Array[GFLifetimeSubscription] = []
+		var captures: Array[WeakRef] = []
+		if iteration > 0:
+			var first: GFLifetimeSubscription = GFWindowObserver.subscribe(
+				window,
+				_root,
+				func(_report: Dictionary) -> void:
+					pass
+			)
+			GFWindowObserver.invalidate(window)
+			late.append(first)
+		var _connected: int = window.tree_exiting.connect(
+			func() -> void:
+				var held: RefCounted = RefCounted.new()
+				captures.append(weakref(held))
+				late.append(
+					GFWindowObserver.subscribe(
+						window,
+						_root,
+						func(_report: Dictionary) -> void:
+							fail_test(str(held)),
+					)
+				),
+			CONNECT_ONE_SHOT
+		)
+		host.remove_child(window)
+		assert_eq(
+			captures.size(),
+			1
+		)
+		for token: GFLifetimeSubscription in late:
+			assert_false(token.is_active())
+		var detached: bool = GFWindowObserver.snapshot(window).ok
+		assert_false(detached)
+		if iteration == 1:
+			host.add_child(window)
+			var rebound: GFLifetimeSubscription = GFWindowObserver.subscribe(
+				window,
+				_root,
+				func(_report: Dictionary) -> void:
+					pass
+			)
+			assert_true(rebound.is_active())
+			host.remove_child(window)
+			assert_false(rebound.is_active())
+		window.free()
+		assert_true(captures[0].get_ref() == null)
+		for token: GFLifetimeSubscription in late:
+			assert_false(token.cancel())
+		assert_eq(
+			GFWindowObserver._sources.size(),
+			baseline
+		)
+	await get_tree().process_frame
+
+
 func test_observer_shares_window_and_defers_reentrant_invalidation() -> void:
 	var window: Window = get_tree().root
 	var calls: Array[int] = []
