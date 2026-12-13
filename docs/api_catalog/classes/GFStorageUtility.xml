@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFStorageUtility" path="addons/gf/standard/utilities/storage/gf_storage_utility.gd" module="standard" extends="GFUtility" classDigest="72b962de5f5875d8929f4554c9de944110db3392382dcbfd38e5c74070a48b3e">
+<class name="GFStorageUtility" path="addons/gf/standard/utilities/storage/gf_storage_utility.gd" module="standard" extends="GFUtility" classDigest="ed98890d2d7dcc626391dbe8f3867c0b05695394cb3ae5536b2961e0926f1a48">
 	<description>GFStorageUtility: 基于 `user://` 的轻量存档系统。
 支持槽位存档、元数据分离读取、`Resource` 存取，
 以及可配置 codec、完整性校验、版本迁移和简单混淆，适合通用本地持久化场景。
@@ -204,6 +204,23 @@
 				<tag name="since">6.0.0</tag>
 			</tags>
 		</member>
+		<member kind="property" name="owned_read_validation_budget_usec">
+			<signature>var owned_read_validation_budget_usec: int = 2000:</signature>
+			<description>协作模式每个 tick 用于校验独占解码结果的微秒配额。零表示一次完成。请求入队时冻结。
+只在校验检查点让出执行权。读盘、整体解码、迁移、默认值合并、最终复检和隔离复制不受此配额约束。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="property" name="measure_owned_reads">
+			<signature>var measure_owned_reads: bool = false</signature>
+			<description>为之后的独占读取记录阶段耗时，通过对应句柄的 get_delivery_metrics() 查询。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
 		<member kind="property" name="async_execution_mode">
 			<signature>var async_execution_mode: AsyncExecutionMode = AsyncExecutionMode.AUTOMATIC:</signature>
 			<description>异步 Storage 请求的执行模式。首个合法异步请求入队后冻结。</description>
@@ -270,7 +287,7 @@ cooperative 模式固定每个 lifecycle tick 最多执行一个任务。</descr
 		</member>
 		<member kind="method" name="tick">
 			<signature>func tick(_delta: float = 0.0) -&gt; void:</signature>
-			<description>驱动异步存档任务完成检查；cooperative 模式还会在主线程执行至多一个完整 I/O。</description>
+			<description>驱动异步存档任务完成检查；cooperative 模式每轮执行至多一次 I/O 或继续校验当前独占读取。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">_delta: 本帧时间增量（秒），默认实现不直接使用。</tag>

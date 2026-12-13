@@ -7,7 +7,7 @@
 | 模块 | 类 | 成员 | 页面内索引 |
 |---|---:|---:|---|
 | Kernel | 84 | 1177 | [Kernel](#module-kernel) |
-| Standard | 528 | 7998 | [Standard](#module-standard) |
+| Standard | 528 | 8001 | [Standard](#module-standard) |
 | Action Queue | 33 | 338 | [Action Queue](#module-extensions-action_queue) |
 | Extensions / Archive | 1 | 5 | [Extensions / Archive](#module-extensions-archive) |
 | Asset Metadata | 4 | 33 | [Asset Metadata](#module-extensions-asset_metadata) |
@@ -292,7 +292,7 @@
 | [`GFStorageSettingsStoreUtility`](GFStorageSettingsStoreUtility.md#gfstoragesettingsstoreutility) | 运行时服务 (`runtime_service`) | `GFSettingsStoreUtility` | 6 | `addons/gf/standard/utilities/settings_storage/gf_storage_settings_store_utility.gd` |
 | [`GFStorageSyncUtility`](GFStorageSyncUtility.md#gfstoragesyncutility) | 运行时服务 (`runtime_service`) | `GFUtility` | 9 | `addons/gf/standard/utilities/storage/gf_storage_sync_utility.gd` |
 | [`GFStorageTransfer`](GFStorageTransfer.md#gfstoragetransfer) | 运行时服务 (`runtime_service`) | `GFUtility` | 11 | `addons/gf/standard/utilities/storage/gf_storage_transfer.gd` |
-| [`GFStorageUtility`](GFStorageUtility.md#gfstorageutility) | 运行时服务 (`runtime_service`) | `GFUtility` | 64 | `addons/gf/standard/utilities/storage/gf_storage_utility.gd` |
+| [`GFStorageUtility`](GFStorageUtility.md#gfstorageutility) | 运行时服务 (`runtime_service`) | `GFUtility` | 66 | `addons/gf/standard/utilities/storage/gf_storage_utility.gd` |
 | [`GFSummaryCatalog`](GFSummaryCatalog.md#gfsummarycatalog) | 运行时服务 (`runtime_service`) | `RefCounted` | 4 | `addons/gf/standard/utilities/storage/gf_summary_catalog.gd` |
 | [`GFSupportReportUtility`](GFSupportReportUtility.md#gfsupportreportutility) | 运行时服务 (`runtime_service`) | `GFUtility` | 32 | `addons/gf/standard/utilities/debug/gf_support_report_utility.gd` |
 | [`GFSupportReportWorkflow`](GFSupportReportWorkflow.md#gfsupportreportworkflow) | 运行时服务 (`runtime_service`) | `GFUtility` | 23 | `addons/gf/standard/utilities/debug/gf_support_report_workflow.gd` |
@@ -545,7 +545,7 @@
 | [`GFSpatialCanvasRectCursor`](GFSpatialCanvasRectCursor.md#gfspatialcanvasrectcursor) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 1 | `addons/gf/standard/utilities/spatial_canvas/gf_spatial_canvas_rect_cursor.gd` |
 | [`GFStorageAsyncOperation`](GFStorageAsyncOperation.md#gfstorageasyncoperation) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 21 | `addons/gf/standard/utilities/storage/gf_storage_async_operation.gd` |
 | [`GFStorageFamilyResetAuthorization`](GFStorageFamilyResetAuthorization.md#gfstoragefamilyresetauthorization) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 11 | `addons/gf/standard/utilities/storage/gf_storage_family_reset_authorization.gd` |
-| [`GFStorageOwnedRead`](GFStorageOwnedRead.md#gfstorageownedread) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 14 | `addons/gf/standard/utilities/storage/gf_storage_owned_read.gd` |
+| [`GFStorageOwnedRead`](GFStorageOwnedRead.md#gfstorageownedread) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 15 | `addons/gf/standard/utilities/storage/gf_storage_owned_read.gd` |
 | [`GFStoragePayloadTransfer`](GFStoragePayloadTransfer.md#gfstoragepayloadtransfer) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 7 | `addons/gf/standard/utilities/storage/gf_storage_payload_transfer.gd` |
 | [`GFStorageSyncOperation`](GFStorageSyncOperation.md#gfstoragesyncoperation) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 6 | `addons/gf/standard/utilities/storage/gf_storage_sync_operation.gd` |
 | [`GFSummaryCatalogListing`](GFSummaryCatalogListing.md#gfsummarycataloglisting) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 3 | `addons/gf/standard/utilities/storage/gf_summary_catalog_listing.gd` |

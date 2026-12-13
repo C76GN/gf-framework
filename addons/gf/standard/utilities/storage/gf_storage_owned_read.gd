@@ -84,8 +84,28 @@ var _read_result: GFStorageReadResult = null
 ## [br]
 var _completion_notified: bool = false
 
+## 本次操作的数值计时，不含文件名、数据或所有者。
+## [br]
+## @api private
+var _delivery_metrics: Dictionary = {}
+
 
 # --- 公共方法 ---
+
+## 返回本次独占读取的阶段诊断副本。关闭计时或未收到物理结果时为空。
+## 时间不包括排队和帧间等待。迁移内的回调和预检计入 migration_usec。
+## validation_usec 只计原始图。变换后的主线程最终校验单列为 final_validation_usec。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @return: 各已执行阶段的耗时和校验推进次数。
+## [br]
+## @schema return: read_usec、decode_usec、migration_usec、validation_usec、max_validation_slice_usec、final_validation_usec、isolation_usec 为微秒数，validation_slices 为次数，validation_on_worker 表示工作线程参与校验。
+func get_delivery_metrics() -> Dictionary:
+	return _delivery_metrics.duplicate()
+
 
 ## 检查句柄是否由 Storage 绑定到合法请求。
 ## [br]
@@ -297,11 +317,16 @@ func configure_for_framework(request_state: GFStorageAsyncRequestState) -> bool:
 ## [br]
 ## @param emit_completion_signal: Utility 使用 false 安装终态，清除内部结果引用后另行通知。
 ## [br]
+## @param metrics: 本次已完成的计时记录，取消或未测量时为空。
+## [br]
 ## @return 首次接受 caller 终态时返回 true。
+## [br]
+## @schema metrics: 与 get_delivery_metrics() 相同，仅含计数、耗时和线程标志。
 func complete_for_framework(
 	receipt: GFStorageOwnedReadReceipt,
 	read_result: GFStorageReadResult = null,
-	emit_completion_signal: bool = true
+	emit_completion_signal: bool = true,
+	metrics: Dictionary = {}
 ) -> bool:
 	if (
 		not Thread.is_main_thread()
@@ -328,6 +353,7 @@ func complete_for_framework(
 	elif read_result != null:
 		return false
 	_receipt = receipt
+	_delivery_metrics = metrics.duplicate()
 	if _state == State.WAITING:
 		if receipt.is_ok():
 			_read_result = read_result

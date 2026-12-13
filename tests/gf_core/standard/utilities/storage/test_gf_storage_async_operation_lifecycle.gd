@@ -227,17 +227,19 @@ class AutomaticCooperativeStorageUtility extends GatedWorkerStorageUtility:
 		)
 
 
-	func _load_data_thread(
-		file_name: String,
-		path: String,
-		codec_options: Dictionary
-	) -> Dictionary:
+	func _run_cooperative_async_task(task: Dictionary, callback: Callable) -> void:
+		if task.get("type") == &"load":
+			super._run_cooperative_async_task(
+				task,
+				_record_load.bind(callback)
+			)
+		else:
+			super._run_cooperative_async_task(task, callback)
+
+
+	func _record_load(callback: Callable) -> Variant:
 		_record_cooperative_callback(&"load")
-		return super._load_data_thread(
-			file_name,
-			path,
-			codec_options
-		)
+		return callback.call()
 
 
 	func _delete_file_thread(storage_root_path: String, logical_name: String) -> Dictionary:

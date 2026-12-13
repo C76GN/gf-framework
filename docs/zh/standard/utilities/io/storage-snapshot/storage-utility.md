@@ -134,9 +134,9 @@ var loaded_res := storage.load_resource("my_custom_resource.tres", "Resource")
 
 - `AUTOMATIC` 默认按 Godot feature tag 解析能力：带 `threads` 的构建使用线程执行器，`nothreads` Web 导出以及其他不具备 `threads` 能力的运行时使用 cooperative 执行器。
 - `THREADED` 强制创建线程；在无线程运行时，`begin_activation()` 以 `ERR_CANT_CREATE` 确定性失败。只要尚未入队合法异步请求，失败后仍可改为 `COOPERATIVE` 并重新激活。
-- `COOPERATIVE` 不创建 `Thread`，由生命周期 `tick()` 在主线程推进；请求 API 只入队，`tick N` 接纳并取得精确 family 锁，`tick N+1` 执行此前已接纳任务并写入物理终态。
+- `COOPERATIVE` 不创建 `Thread`，由生命周期 `tick()` 在主线程推进。请求 API 只入队，`tick N` 接纳并取得精确 family 锁，`tick N+1` 开始执行此前已接纳的任务。独占读取可从这一轮开始[分帧校验](read-results.md#协作校验与耗时诊断)。失去领取者会跳过剩余的交付校验，仍须完成必要的物理结算。
 - 应在首个合法异步请求前设置模式；请求入队时模式冻结，之后的赋值被拒绝。`max_async_thread_count` 只限制线程模式的并行线程数，cooperative 模式固定只有一个活动任务并忽略该配置。
-- cooperative 每个 tick 最多执行一个完整任务，不会把 codec 或文件 I/O 自动切成可抢占片段，单个大型 I/O 仍可能占用一帧。`wait_for_async_tasks()` 会同步执行并 drain 全部队列；`dispose()` 会真实取消尚未接纳项，并同步执行已接纳任务到物理终态。
+- cooperative 每个 tick 最多推进一个任务，不会把 codec 或文件 I/O 自动切成可抢占片段，单个大型 I/O 仍可能占用一帧。`wait_for_async_tasks()` 会同步执行并 drain 全部队列；`dispose()` 会真实取消尚未接纳项，并同步执行已接纳任务到物理终态。
 - 两种执行器共用请求身份、同 family FIFO、caller/物理双终态、取消/deadline、事务恢复、settling ownership、quiesce 和迟到诊断。`worker_accepted` 兼容字段表示所选执行器已接纳请求，不保证创建过 Godot `Thread`；已接纳请求继续持有 family 锁到物理终态。
 
 ## 异步请求身份

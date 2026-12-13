@@ -17,6 +17,7 @@
 |---|---|---|
 | 信号 | [`completed`](#member-gfstorageownedread-signals-completed) | `signal completed(receipt: GFStorageOwnedReadReceipt)` |
 | 枚举 | [`State`](#member-gfstorageownedread-enums-state) | `enum State` |
+| 方法 | [`get_delivery_metrics`](#member-gfstorageownedread-methods-get_delivery_metrics) | `func get_delivery_metrics() -> Dictionary:` |
 | 方法 | [`is_valid`](#member-gfstorageownedread-methods-is_valid) | `func is_valid() -> bool:` |
 | 方法 | [`get_request_id`](#member-gfstorageownedread-methods-get_request_id) | `func get_request_id() -> int:` |
 | 方法 | [`get_consumer_id`](#member-gfstorageownedread-methods-get_consumer_id) | `func get_consumer_id() -> int:` |
@@ -80,6 +81,25 @@ enum State {
 独占读取句柄的领取权状态。
 
 ## 方法
+
+<a id="member-gfstorageownedread-methods-get_delivery_metrics"></a>
+
+### `get_delivery_metrics`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func get_delivery_metrics() -> Dictionary:
+```
+
+返回本次独占读取的阶段诊断副本。关闭计时或未收到物理结果时为空。 时间不包括排队和帧间等待。迁移内的回调和预检计入 migration_usec。 validation_usec 只计原始图。变换后的主线程最终校验单列为 final_validation_usec。
+
+返回：各已执行阶段的耗时和校验推进次数。
+
+结构：
+
+- `return`: read_usec、decode_usec、migration_usec、validation_usec、max_validation_slice_usec、final_validation_usec、isolation_usec 为微秒数，validation_slices 为次数，validation_on_worker 表示工作线程参与校验。
 
 <a id="member-gfstorageownedread-methods-is_valid"></a>
 

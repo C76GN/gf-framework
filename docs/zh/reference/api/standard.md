@@ -6,10 +6,10 @@
 
 | 类别 | 类 | 成员 | 方法 |
 |---|---:|---:|---:|
-| [运行时服务](#category-runtime_service) | 208 | 3596 | 2466 |
+| [运行时服务](#category-runtime_service) | 208 | 3598 | 2466 |
 | [协议与扩展点](#category-protocol) | 30 | 379 | 307 |
 | [资源定义](#category-resource_definition) | 124 | 1610 | 807 |
-| [运行时句柄](#category-runtime_handle) | 67 | 1035 | 689 |
+| [运行时句柄](#category-runtime_handle) | 67 | 1036 | 690 |
 | [值对象](#category-value_object) | 74 | 1133 | 769 |
 | [领域模型](#category-domain_model) | 4 | 61 | 42 |
 | [事件契约](#category-event_contract) | 6 | 64 | 23 |

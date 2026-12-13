@@ -6,6 +6,7 @@
 
 ### 🚀 新增特性 (Added)
 
+- Storage 单所有者读取支持后台校验和按帧校验。当前版本且无需补入默认字段的文档可直接转交。协作模式会在失去领取者后跳过剩余交付校验。句柄可分别记录原始校验与最终复检耗时。文件格式不变。[校验与计时](standard/utilities/io/storage-snapshot/read-results.md#协作校验与耗时诊断)
 - 增加按 Window 共享的观测、离线布局预览与 UI 倍率计算。控件坐标使用所属窗口的实际映射，在输出像素矩形时分别舍入位置与大小。[窗口与布局](standard/utilities/runtime/settings-ui-scene/ui-stack-routing/viewport-text-node-tools/viewport-coordinates.md)
 - 增加严格 UTF-8、JSON 字节入口、原始字段集合和顺序检查、PNG 与 JPEG 尺寸探测和内存 PNG 预览。字节游标与文本加载器拒绝会截断文本的零字节。Windows 可信目录支持从工作线程替换单个文件。[文件与字节](kernel/index.md)
 - 空间画布按最终候选顺序排序，超出候选预算后才构建有界堆。公开记录继续隔离内部状态。
