@@ -134,9 +134,10 @@ var loaded_res := storage.load_resource("my_custom_resource.tres", "Resource")
 
 - `AUTOMATIC` 默认按 Godot feature tag 解析能力：带 `threads` 的构建使用线程执行器，`nothreads` Web 导出以及其他不具备 `threads` 能力的运行时使用 cooperative 执行器。
 - `THREADED` 强制创建线程；在无线程运行时，`begin_activation()` 以 `ERR_CANT_CREATE` 确定性失败。只要尚未入队合法异步请求，失败后仍可改为 `COOPERATIVE` 并重新激活。
-- `COOPERATIVE` 不创建 `Thread`，由生命周期 `tick()` 在主线程推进。请求 API 只入队，`tick N` 接纳并取得精确 family 锁，`tick N+1` 开始执行此前已接纳的任务。独占读取可从这一轮开始[分帧校验](read-results.md#协作校验与耗时诊断)。失去领取者会跳过剩余的交付校验，仍须完成必要的物理结算。
-- 应在首个合法异步请求前设置模式；请求入队时模式冻结，之后的赋值被拒绝。`max_async_thread_count` 只限制线程模式的并行线程数，cooperative 模式固定只有一个活动任务并忽略该配置。
-- cooperative 每个 tick 最多推进一个任务，不会把 codec 或文件 I/O 自动切成可抢占片段，单个大型 I/O 仍可能占用一帧。`wait_for_async_tasks()` 会同步执行并 drain 全部队列；`dispose()` 会真实取消尚未接纳项，并同步执行已接纳任务到物理终态。
+- `COOPERATIVE` 不创建 `Thread`，由生命周期 `tick()` 在主线程推进。请求 API 只入队。执行器接纳请求时取得对应的 family 锁，最早在下一次 `tick()` 执行。每轮最多推进一项，回调重入 `tick()` 不增加本轮次数。
+- 独占读取暂停[分帧校验](read-results.md#协作校验与耗时诊断)时，可以再接纳队列中最早的另一文件任务。两项轮流推进，仍各自持锁。同一 family 的后续请求按 FIFO 等待。两项都暂停时，第三项要等到有空位。这样最多同时保留两份校验中的解码结果，每份分别受读取与交付预算约束。等待期限始终计入排队时间。
+- 应在首个合法异步请求前设置模式。请求入队时模式冻结，之后的赋值被拒绝。`max_async_thread_count` 只影响线程模式。
+- 协作模式不会把 codec 或文件 I/O 自动切成可抢占片段，单个大型 I/O 仍可能占用一帧。`wait_for_async_tasks()` 同步排空全部队列。`dispose()` 取消尚未接纳项，并同步推进已接纳的任务到物理终态。
 - 两种执行器共用请求身份、同 family FIFO、caller/物理双终态、取消/deadline、事务恢复、settling ownership、quiesce 和迟到诊断。`worker_accepted` 兼容字段表示所选执行器已接纳请求，不保证创建过 Godot `Thread`；已接纳请求继续持有 family 锁到物理终态。
 
 ## 异步请求身份
@@ -280,10 +281,8 @@ final 始终最后删除，因此失败结果可以通过 removed/remaining 计�
 部分进度。成功删除仍保留 immutable catalog/owner tombstone，同一 logical identity 不会在以后映射
 到另一个 family。损坏 family 的破坏性恢复、来源绑定授权、崩溃重试与异步终态见[显式重置损坏 Storage family](family-reset.md)。
 
-同一个 `GFStorageUtility` 内，同一 canonical family 的保存、读取、删除和 reset 请求按 FIFO 串行；不同
-family 在线程执行器配额允许时可以并行；cooperative 执行器则每个 tick 最多完成一个任务。
-这个顺序只覆盖同一 Utility，仍以“同一 Storage root 只有
-一个活动 writer Utility/进程”为前提，不提供跨 Utility 或跨进程线性化。
+同一 `GFStorageUtility` 对同一 canonical family 的保存、读取、删除和 reset 请求按 FIFO 串行执行。不同 family 可按[执行模式](#async-execution-mode)在线程中并行或跨帧轮转。
+同一 Storage root 只允许一个活动 writer Utility 或进程。框架不提供跨 Utility 或跨进程的线性化保证。
 
 `portable-ascii-v1` 不做 `replace()`、`simplify_path()`、大小写折叠或 Unicode 规范化。文件路径由 1 到 16 个 `/` 分隔的 segment 组成，总长最多 255 个 ASCII 字节；每段 1 到 64 字节，首尾必须是小写字母或数字，中间只允许 `[a-z0-9._-]`，并拒绝 Windows 设备名 stem。空字符串只可作为根目录 selector；反斜杠、空段、`.`、`..`、大写、Unicode、控制字符、尾点/空格和非 canonical 输入都在副作用前失败关闭。`.tmp`、`.bak`、`.txn` 只是普通 logical leaf 后缀，各自拥有独立 family，不再与事务 sidecar 冲突。
 

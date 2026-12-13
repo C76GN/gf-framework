@@ -5122,19 +5122,30 @@ func _request_async_scheduler_run() -> void:
 	if _async_scheduler_running:
 		return
 	_async_scheduler_running = true
-	var cooperative_eligible_record_ids: Array[int] = []
-	for task: Dictionary in _async_tasks:
-		if (_get_task_execution_mode(task) == AsyncExecutionMode.COOPERATIVE and _get_task_state(task) in [_AsyncTaskState.ACCEPTED, _AsyncTaskState.VALIDATING]):
-			cooperative_eligible_record_ids.append(_get_task_record_id(task))
-	var cooperative_execution_budget: int = 1
+	# 只给进入本轮时的队首一次机会。回调重入可以请求重新调度，不能追加执行次数。
+	var turn: Dictionary = {}
+	if not _async_tasks.is_empty() and _get_task_execution_mode(_async_tasks[0]) == AsyncExecutionMode.COOPERATIVE:
+		turn = _async_tasks[0]
 	while _async_scheduler_requested:
 		_async_scheduler_requested = false
 		_harvest_finished_async_tasks()
 		_poll_async_operation_lifecycles()
-		if (cooperative_execution_budget > 0 and _run_next_cooperative_async_task(cooperative_eligible_record_ids)):
-			cooperative_execution_budget -= 1
+		if not turn.is_empty():
+			_run_cooperative_turn(turn)
 		if not _is_disposing:
 			_start_queued_async_tasks()
+		# 先接纳再轮转，刚接纳的另一文件可在下个 tick 开始。已结算的任务不会重新入队。
+		if (
+			not turn.is_empty()
+			and _async_tasks.size() > 1
+			and is_same(
+				_async_tasks[0],
+				turn
+			)
+		):
+			_async_tasks.remove_at(0)
+			_async_tasks.append(turn)
+		turn = {}
 	_async_scheduler_running = false
 
 
@@ -5168,29 +5179,24 @@ func _harvest_finished_async_tasks() -> void:
 		_join_async_task(task)
 
 
-## 在 cooperative 模式中运行指定候选集合中的下一个可执行任务。
+## 生命周期回调可能同步排空或释放实例。只执行仍持有原位置的任务。
 ## [br]
 ## @api private
-## [br]
-func _run_next_cooperative_async_task(eligible_record_ids: Array[int]) -> bool:
-	var active_tasks: Array[Dictionary] = _async_tasks.duplicate()
-	for task: Dictionary in active_tasks:
-		if (
-			_get_task_execution_mode(task) != AsyncExecutionMode.COOPERATIVE
-			or _get_task_state(task) not in [_AsyncTaskState.ACCEPTED, _AsyncTaskState.VALIDATING]
-			or _get_task_record_id(task) not in eligible_record_ids
-		):
-			continue
-		if _get_task_state(task) == _AsyncTaskState.VALIDATING:
+func _run_cooperative_turn(task: Dictionary) -> void:
+	if _async_tasks.is_empty() or not is_same(
+		_async_tasks[0],
+		task
+	):
+		return
+	match _get_task_state(task):
+		_AsyncTaskState.ACCEPTED:
+			_start_async_task(task)
+		_AsyncTaskState.VALIDATING:
 			_advance_cooperative_result(
 				task,
 				task.get("read_report"),
 				false
 			)
-		else:
-			_start_async_task(task)
-		return true
-	return false
 
 
 ## 轮询异步请求的调用方生命周期并处理终止请求。
@@ -5241,6 +5247,22 @@ func _wait_for_async_tasks() -> void:
 		_join_async_task(task)
 
 
+## 协作执行器仅在首个独占读取暂停校验时再接纳一个不同文件的任务。
+## 两个读取都暂停时停止接纳，限制同时持有的解码结果数量。
+## [br]
+## @api private
+func _can_accept_async_task(execution_mode: AsyncExecutionMode) -> bool:
+	if execution_mode == AsyncExecutionMode.THREADED:
+		return _async_tasks.size() < maxi(max_async_thread_count, 1)
+	return (
+		_async_tasks.is_empty()
+		or (
+			_async_tasks.size() == 1
+			and _get_task_state(_async_tasks[0]) == _AsyncTaskState.VALIDATING
+		)
+	)
+
+
 ## 按执行模式和并发限制启动队列中的可运行任务。
 ## [br]
 ## @api private
@@ -5255,7 +5277,6 @@ func _start_queued_async_tasks(allow_during_dispose: bool = false) -> void:
 	):
 		return
 	var execution_mode: AsyncExecutionMode = _get_effective_async_execution_mode()
-	var active_task_limit: int = (1 if execution_mode == AsyncExecutionMode.COOPERATIVE else maxi(max_async_thread_count, 1))
 	while (
 		(
 			allow_during_dispose
@@ -5264,7 +5285,7 @@ func _start_queued_async_tasks(allow_during_dispose: bool = false) -> void:
 				and not _async_deferred_dispose_requested
 			)
 		)
-		and _async_tasks.size() < active_task_limit
+		and _can_accept_async_task(execution_mode)
 	):
 		var task_index: int = _find_startable_async_task_index()
 		if task_index < 0:

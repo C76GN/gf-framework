@@ -2162,6 +2162,214 @@ func test_owned_validation_slices_preserve_result_and_request_local_metrics() ->
 	scope.complete()
 
 
+func _prepare_cooperative_files() -> void:
+	_storage.file_format = GFStorageCodec.Format.BINARY
+	_storage.measure_owned_reads = true
+	_storage.owned_read_validation_budget_usec = 2000
+	_storage.max_async_thread_count = 1
+	for file_name: String in ["a.bin", "b.bin"]:
+		assert_eq(
+			_storage.save_data(
+				file_name,
+				_large_payload()
+			),
+			OK
+		)
+	assert_eq(
+		_storage.save_data(
+			"small.bin",
+			{ "value": 7 }
+		),
+		OK
+	)
+
+
+func test_cooperative_short_read_passes_a_locked_file_and_quiesce_drains_both() -> void:
+	var timer: GFManualClock = GFManualClock.new(1000, 1000)
+	assert_true(
+		_storage.set_async_clock_for_framework(
+			timer,
+			_SliceClock.new()
+		)
+	)
+	_prepare_cooperative_files()
+	var first: GFStorageOwnedRead = _storage.load_data_owned_request_async("a.bin")
+	var same_file: GFStorageAsyncOperation = _storage.save_data_request_async(
+		"a.bin",
+		{ "value": 9 }
+	)
+	var reader: RefCounted = RefCounted.new()
+	var small: GFStorageOwnedRead = _storage.load_data_owned_request_async(
+		"small.bin",
+		GFStorageAsyncRequestOptions.create(
+			reader,
+			null,
+			250
+		)
+	)
+	var scope: GFAsyncScope = GFAsyncScope.new()
+	var quiet: GFAsyncCompletion = _storage.begin_quiesce(scope)
+	for index: int in 3:
+		assert_true(timer.advance_msec(16))
+		_storage.tick()
+		assert_true(first.is_pending())
+		assert_true(same_file.is_pending())
+		assert_false(quiet.is_completed())
+		assert_eq(
+			small.is_completed(),
+			index == 2
+		)
+	var read: GFStorageReadResult = _take_success(small)
+	if read != null:
+		assert_eq(
+			read.payload,
+			{ "value": 7 }
+		)
+	for _frame: int in _PUMP_FRAME_LIMIT:
+		if first.is_completed():
+			break
+		_storage.tick()
+		assert_true(same_file.is_pending())
+		_assert_active_lock_count(1)
+	var original: GFStorageReadResult = _take_success(first)
+	if original != null:
+		assert_eq(
+			original.payload,
+			_large_payload()
+		)
+	assert_false(quiet.is_completed())
+	_storage.tick()
+	assert_true(same_file.is_completed())
+	if same_file.is_completed():
+		assert_true(same_file.get_result().is_successful())
+	assert_true(quiet.is_successful())
+	_assert_active_lock_count(0)
+	scope.complete()
+
+
+func test_cooperative_sliced_reads_share_one_turn_and_bound_resident_results() -> void:
+	_prepare_cooperative_files()
+	var first: GFStorageOwnedRead = _storage.load_data_owned_request_async("a.bin")
+	var second: GFStorageOwnedRead = _storage.load_data_owned_request_async("b.bin")
+	var third: GFStorageOwnedRead = _storage.load_data_owned_request_async("small.bin")
+	_storage.tick()
+	_assert_active_lock_count(1)
+	var turns: int = 0
+	while first.is_pending() and turns < _PUMP_FRAME_LIMIT:
+		_storage.tick()
+		turns += 1
+		assert_true(second.is_pending())
+		assert_true(third.is_pending())
+		_assert_active_lock_count(2)
+	_storage.tick()
+	turns += 1
+	assert_true(second.is_completed())
+	assert_true(third.is_pending())
+	_assert_active_lock_count(1)
+	var first_slices: int = GFVariantData.get_option_int(
+		first.get_delivery_metrics(),
+		"validation_slices"
+	)
+	var second_slices: int = GFVariantData.get_option_int(
+		second.get_delivery_metrics(),
+		"validation_slices"
+	)
+	assert_gt(first_slices, 2)
+	assert_eq(first_slices, second_slices)
+	assert_eq(
+		turns,
+		first_slices + second_slices
+	)
+	_storage.tick()
+	_assert_active_lock_count(0)
+	for ticket: GFStorageOwnedRead in [
+		first,
+		second,
+		third,
+	]:
+		var read: GFStorageReadResult = _take_success(ticket)
+		if read != null:
+			assert_eq(
+				read.payload,
+				{ "value": 7 } if ticket == third else _large_payload()
+			)
+
+
+func test_short_read_stream_and_reentrant_ticks_cannot_starve_a_sliced_read() -> void:
+	_prepare_cooperative_files()
+	var first: GFStorageOwnedRead = _storage.load_data_owned_request_async("a.bin")
+	var followers: Array[GFStorageOwnedRead] = []
+	for _index: int in 6:
+		var small: GFStorageOwnedRead = _storage.load_data_owned_request_async("small.bin")
+		assert_eq(
+			small.completed.connect(
+				func(_receipt: GFStorageOwnedReadReceipt) -> void:
+					_storage.tick(),
+			),
+			OK
+		)
+		followers.append(small)
+	_storage.tick()
+	var turns: int = 0
+	for small: GFStorageOwnedRead in followers:
+		_storage.tick()
+		assert_true(small.is_pending())
+		_storage.tick()
+		assert_true(small.is_completed())
+		assert_true(first.is_pending())
+		turns += 2
+	while first.is_pending() and turns < _PUMP_FRAME_LIMIT:
+		_storage.tick()
+		turns += 1
+	assert_true(first.is_completed())
+	assert_eq(
+		turns,
+		GFVariantData.get_option_int(
+			first.get_delivery_metrics(),
+			"validation_slices"
+		) + followers.size()
+	)
+	_assert_active_lock_count(0)
+
+
+func test_dispose_settles_two_paused_reads_and_cancels_only_queued_work() -> void:
+	_prepare_cooperative_files()
+	var first: GFStorageOwnedRead = _storage.load_data_owned_request_async("a.bin")
+	var second: GFStorageOwnedRead = _storage.load_data_owned_request_async("b.bin")
+	var queued: GFStorageOwnedRead = _storage.load_data_owned_request_async("small.bin")
+	var notifications: Array[int] = _count_completions(first)
+	for _round: int in 3:
+		_storage.tick()
+	_assert_active_lock_count(2)
+	assert_true(first.cancel_observation())
+	_storage.dispose()
+	_assert_cancelled(first, GFStorageAsyncCallerResult.EndKind.EXPLICIT_CANCEL)
+	_assert_successful_late_load(first)
+	assert_eq(
+		notifications,
+		[1]
+	)
+	_assert_cancelled(queued, GFStorageAsyncCallerResult.EndKind.UTILITY_DISPOSED)
+	var result: GFStorageReadResult = _take_success(second)
+	if result != null:
+		assert_eq(
+			result.payload,
+			_large_payload()
+		)
+	_assert_active_lock_count(0)
+
+
+func _assert_active_lock_count(expected: int) -> void:
+	assert_eq(
+		_storage._async_tasks.size(),
+		expected
+	)
+	assert_eq(
+		_storage._async_file_locks.size(),
+		expected
+	)
+
+
 func test_sliced_cancel_keeps_the_file_lane_until_physical_settlement() -> void:
 	var ticket: GFStorageOwnedRead = _begin_sliced_read()
 	var notifications: Array[int] = _count_completions(ticket)
