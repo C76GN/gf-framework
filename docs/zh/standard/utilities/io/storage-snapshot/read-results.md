@@ -38,7 +38,7 @@ if read_result != null and read_result.ok:
 
 ## 大型结果的一次性领取
 
-大型纯字典读取只有一个消费者时，可显式使用 `load_data_owned_request_async()`。它返回 `GFStorageOwnedRead`，与普通读取共用文件队列、事务恢复、执行器、迁移和等待期取消机制。迁移后先校验纯数据边界并保留一次交付隔离；之后的小型通知、状态查询与领取不再深复制载荷。它不更新 `last_load_result`，也不发出旧 `load_completed`，项目应订阅当前句柄。
+大型纯字典读取只有一个消费者时，可显式使用 `load_data_owned_request_async()`。它返回 `GFStorageOwnedRead`，与普通读取共用文件队列、事务恢复、执行器、迁移和等待期取消机制。交付前验证纯数据边界，直接转交独占结果，对可能被项目持有的结果做隔离复制。通知、状态查询与领取不再深复制载荷。它不更新 `last_load_result`，也不发出旧 `load_completed`，项目应订阅当前句柄。
 
 ```gdscript
 var ticket: GFStorageOwnedRead = storage.load_data_owned_request_async("world.json")
@@ -61,6 +61,45 @@ if claimed.is_ok():
 即时失败也有可查询的终态，所以先检查 `is_completed()` 再等待。成功的空字典仍得到 `SUCCESS`；等待中、已领取、已释放、失败、未绑定以及非主线程领取分别返回明确的 `GFStorageOwnedReadTakeResult.Status`。领取在主线程完成，可以直接放在 `completed` 回调内。
 
 `take()` 只成功一次，返回包含完整 `GFStorageReadResult` 的领取结果，保留 metadata、归一化字段及[实际读取的 committed revision](committed-revisions.md)。领取结果的 `get_read_result()` 返回同一个对象；需要多个互相隔离的业务副本时，由消费者明确调用 `duplicate_result()`。分享句柄引用就是分享领取权，多名持有者中只有一名能成功领取。手动构造的未绑定句柄不能领取数据。
+
+## 协作校验与耗时诊断
+
+读取当前版本的文档时，执行器先校验尚未对外暴露的载荷和元数据。线程模式在后台完成这一步。协作模式在读盘和解码后开始校验，用完配额后暂停，下次轮到该请求时从原位置继续。文件不会重新打开，纯值预算也不会重置。短文档可以在执行读取的同一次 `tick()` 完成。
+
+例如，同一实例依次收到大回放读取、同一回放的保存和另一文件的设置读取。回放暂停校验时，设置读取可以先行完成，保存仍须等待回放的物理结算。每次 `tick()` 最多推进一个任务，两个不同文件的任务可以[轮流推进](storage-utility.md#async-execution-mode)。两份大文档同时暂停时，后续文件仍需排队。安排请求期限时应计入帧间等待。
+
+主线程在交付时按当时的目标版本和默认值判断能否复用校验结果。已有字段覆盖全部默认值时，即使在等待期间修改过默认值，也能直接交付已校验的结果。例如存档已有 `audio.volume = 0`，默认值为 `audio.volume = 1`，读取结果保留 0。实际补入字段或经过迁移时，项目代码可能仍持有引用，主线程会连续完成最终校验和隔离复制。
+
+```gdscript
+# 使用架构驱动或已有的逐帧 tick。等待期间不调用同步排空。
+storage.owned_read_validation_budget_usec = 2000
+storage.measure_owned_reads = true
+var pending: GFStorageOwnedRead = storage.load_data_owned_request_async("world.bin")
+var summary: GFStorageOwnedReadReceipt = await pending.wait_result_async()
+var metrics: Dictionary = pending.get_delivery_metrics()
+if not metrics.is_empty():
+	print(metrics.get("validation_slices"), metrics.get("max_validation_slice_usec"))
+if summary != null and summary.is_ok():
+	var taken: GFStorageOwnedReadTakeResult = pending.take()
+	if taken.is_ok():
+		_apply_payload(taken.get_read_result().payload)
+```
+
+两个设置在请求入队时固定。协作校验默认每次 2,000 微秒，设为 0 可在一次调用中跑完。长字符串和需要逐元素检查的 Packed 列内部也有让步点。检查间隔和系统调度会使实际耗时超过配额。显式同步等待和强制释放可以连续推进到完成。
+
+等待方取消、调用 `release()` 或丢弃最后一个句柄引用后，协作执行器在下次开始或恢复校验前跳过剩余的交付校验。已接纳的读取仍要完成必要的迁移和物理结算，后续请求不能越过文件锁。线程模式仍等待工作线程退出。
+
+计时默认关闭。`get_delivery_metrics()` 在未测量、未收到物理结果或观察提前结束时返回空字典。返回值不含文件路径或业务数据。时间以微秒计，不含排队与帧间等待。
+
+| 字段 | 测量范围 |
+| --- | --- |
+| `read_usec`、`decode_usec` | 文件读取，以及修订读取、解码和完整性检查 |
+| `validation_slices`、`validation_usec`、`max_validation_slice_usec` | 原始解码结果的校验次数、累计耗时和最长单次耗时，不含最终复检 |
+| `validation_on_worker` | 工作线程是否执行过原始解码结果的校验 |
+| `final_validation_usec` | 主线程对最终结果的同步校验耗时，复用原始校验结果时没有此字段 |
+| `migration_usec`、`isolation_usec` | 迁移与默认值处理，以及最终移交或隔离复制。未执行的阶段可能没有对应字段 |
+
+协作配额只约束原始解码结果的校验。读盘、整块解码、迁移、默认值合并、最终复检和隔离复制仍可能占用长帧。应分开测量提交、最慢一次 `tick()` 和完整读取时间。
 
 ## 持有与释放
 
@@ -88,4 +127,4 @@ owner、token、deadline 只约束 `WAITING` 阶段。成功先完成后，owner
 
 向强类型字典补入默认值时，键和值会在原生赋值前检查；不兼容类型和非法颜色文本会返回 `UNSUPPORTED_PAYLOAD`。整次合并共享转换前的预检预算，共享数组不会因多次作为默认值使用而反复获得完整预算。
 
-此接口减少交付阶段的副本，不保证端到端零复制或自动分帧。解码、迁移、纯数据校验和必要隔离仍有成本；尤其是包含大量细粒度 Dictionary / Array 的图，额外校验可能让总读取时间高于普通入口。只有需要单一领取权且实测取舍合适时才选择它；分别测量读取完成与结果领取，不要用领取变快推断整体变快。返回[本地存档管理器](storage-utility.md)查看同步、异步和迁移入口。
+返回[本地存档管理器](storage-utility.md)查看同步、异步和迁移入口。

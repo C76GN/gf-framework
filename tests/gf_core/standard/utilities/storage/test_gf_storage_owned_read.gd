@@ -41,6 +41,12 @@ func before_each() -> void:
 	_storage.save_dir_name = _save_dir_name
 	_storage.encrypt_key = 0
 	_storage.async_execution_mode = GFStorageUtility.AsyncExecutionMode.COOPERATIVE
+	assert_true(
+		_storage.set_async_clock_for_framework(
+			GFClock.new(),
+			_SliceClock.new()
+		)
+	)
 
 
 func after_each() -> void:
@@ -1554,12 +1560,19 @@ func test_owned_typed_defaults_share_one_cumulative_payload_validation_budget() 
 		OK
 	)
 	var shared_values: Array = [packed_values]
+	# 第四列的元素非法。必须先因累计值数超限退出，不进入有限性扫描。
+	var fourth: PackedFloat32Array = PackedFloat32Array()
+	assert_eq(
+		fourth.resize(262_144),
+		OK
+	)
+	fourth[0] = INF
 	_storage.default_values_for_new_keys = {
 		"values": {
 			"first": shared_values,
 			"second": shared_values,
 			"third": shared_values,
-			"fourth": shared_values,
+			"fourth": [fourth],
 		},
 	}
 	var ticket: GFStorageOwnedRead = _storage.load_data_owned_request_async("cumulative-defaults.bin")
@@ -1576,10 +1589,14 @@ func test_owned_typed_defaults_share_one_cumulative_payload_validation_budget() 
 			receipt.get_failure_kind(),
 			GFStorageOwnedReadReceipt.FailureKind.UNSUPPORTED_PAYLOAD
 		)
-	assert_lte(
-		tracking_storage.packed_validation_visits,
-		3,
-		"默认值预检不能为每个缺失字段重置一百万值预算。"
+	assert_eq(
+		GFVariantData.get_option_string(tracking_storage.preflight, "failure_kind"),
+		"value_budget_exceeded",
+		"默认值预检必须在合并时拒绝第四个值。"
+	)
+	assert_eq(
+		GFVariantData.get_option_int(tracking_storage.preflight, "visited_values"),
+		4 * (262_144 + 3)
 	)
 
 
@@ -2091,6 +2108,1004 @@ func test_compressed_plaintext_limit_cannot_authorize_reset_of_valid_data() -> v
 
 # --- 私有/辅助方法 ---
 
+func test_owned_validation_slices_preserve_result_and_request_local_metrics() -> void:
+	var ticket: GFStorageOwnedRead = _begin_sliced_read()
+	var notifications: Array[int] = _count_completions(ticket)
+	assert_true(ticket.get_delivery_metrics().is_empty())
+	_assert_take_status(ticket, GFStorageOwnedReadTakeResult.Status.NOT_READY)
+	var scope: GFAsyncScope = GFAsyncScope.new()
+	var quiet: GFAsyncCompletion = _storage.begin_quiesce(scope)
+	assert_false(quiet.is_completed())
+	var slices: int = 1
+	while ticket.is_pending() and slices < _PUMP_FRAME_LIMIT:
+		_storage.tick()
+		slices += 1
+	assert_true(quiet.is_successful())
+	assert_eq(
+		notifications,
+		[1]
+	)
+	var result: GFStorageReadResult = _take_success(ticket)
+	if result != null:
+		assert_eq(
+			result.payload,
+			_large_payload()
+		)
+		assert_eq(result.integrity_status, GFStorageReadResult.IntegrityStatus.VALID)
+	_assert_take_status(ticket, GFStorageOwnedReadTakeResult.Status.ALREADY_TAKEN)
+	var metrics: Dictionary = ticket.get_delivery_metrics()
+	assert_eq(
+		GFVariantData.get_option_int(metrics, "validation_slices"),
+		slices
+	)
+	assert_gt(slices, 2)
+	assert_false(
+		GFVariantData.get_option_bool(
+			metrics,
+			"validation_on_worker",
+			true
+		)
+	)
+	assert_gte(
+		GFVariantData.get_option_int(metrics, "validation_usec"),
+		GFVariantData.get_option_int(metrics, "max_validation_slice_usec")
+	)
+	metrics.clear()
+	assert_eq(
+		GFVariantData.get_option_int(
+			ticket.get_delivery_metrics(),
+			"validation_slices"
+		),
+		slices
+	)
+	assert_null(_storage.last_load_result)
+	scope.complete()
+
+
+func _prepare_cooperative_files() -> void:
+	_storage.file_format = GFStorageCodec.Format.BINARY
+	_storage.measure_owned_reads = true
+	_storage.owned_read_validation_budget_usec = 2000
+	_storage.max_async_thread_count = 1
+	for file_name: String in ["a.bin", "b.bin"]:
+		assert_eq(
+			_storage.save_data(
+				file_name,
+				_large_payload()
+			),
+			OK
+		)
+	assert_eq(
+		_storage.save_data(
+			"small.bin",
+			{ "value": 7 }
+		),
+		OK
+	)
+
+
+func test_cooperative_short_read_passes_a_locked_file_and_quiesce_drains_both() -> void:
+	var timer: GFManualClock = GFManualClock.new(1000, 1000)
+	assert_true(
+		_storage.set_async_clock_for_framework(
+			timer,
+			_SliceClock.new()
+		)
+	)
+	_prepare_cooperative_files()
+	var first: GFStorageOwnedRead = _storage.load_data_owned_request_async("a.bin")
+	var same_file: GFStorageAsyncOperation = _storage.save_data_request_async(
+		"a.bin",
+		{ "value": 9 }
+	)
+	var reader: RefCounted = RefCounted.new()
+	var small: GFStorageOwnedRead = _storage.load_data_owned_request_async(
+		"small.bin",
+		GFStorageAsyncRequestOptions.create(
+			reader,
+			null,
+			250
+		)
+	)
+	var scope: GFAsyncScope = GFAsyncScope.new()
+	var quiet: GFAsyncCompletion = _storage.begin_quiesce(scope)
+	for index: int in 3:
+		assert_true(timer.advance_msec(16))
+		_storage.tick()
+		assert_true(first.is_pending())
+		assert_true(same_file.is_pending())
+		assert_false(quiet.is_completed())
+		assert_eq(
+			small.is_completed(),
+			index == 2
+		)
+	var read: GFStorageReadResult = _take_success(small)
+	if read != null:
+		assert_eq(
+			read.payload,
+			{ "value": 7 }
+		)
+	for _frame: int in _PUMP_FRAME_LIMIT:
+		if first.is_completed():
+			break
+		_storage.tick()
+		assert_true(same_file.is_pending())
+		_assert_active_lock_count(1)
+	var original: GFStorageReadResult = _take_success(first)
+	if original != null:
+		assert_eq(
+			original.payload,
+			_large_payload()
+		)
+	assert_false(quiet.is_completed())
+	_storage.tick()
+	assert_true(same_file.is_completed())
+	if same_file.is_completed():
+		assert_true(same_file.get_result().is_successful())
+	assert_true(quiet.is_successful())
+	_assert_active_lock_count(0)
+	scope.complete()
+
+
+func test_cooperative_sliced_reads_share_one_turn_and_bound_resident_results() -> void:
+	_prepare_cooperative_files()
+	var first: GFStorageOwnedRead = _storage.load_data_owned_request_async("a.bin")
+	var second: GFStorageOwnedRead = _storage.load_data_owned_request_async("b.bin")
+	var third: GFStorageOwnedRead = _storage.load_data_owned_request_async("small.bin")
+	_storage.tick()
+	_assert_active_lock_count(1)
+	var turns: int = 0
+	while first.is_pending() and turns < _PUMP_FRAME_LIMIT:
+		_storage.tick()
+		turns += 1
+		assert_true(second.is_pending())
+		assert_true(third.is_pending())
+		_assert_active_lock_count(2)
+	_storage.tick()
+	turns += 1
+	assert_true(second.is_completed())
+	assert_true(third.is_pending())
+	_assert_active_lock_count(1)
+	var first_slices: int = GFVariantData.get_option_int(
+		first.get_delivery_metrics(),
+		"validation_slices"
+	)
+	var second_slices: int = GFVariantData.get_option_int(
+		second.get_delivery_metrics(),
+		"validation_slices"
+	)
+	assert_gt(first_slices, 2)
+	assert_eq(first_slices, second_slices)
+	assert_eq(
+		turns,
+		first_slices + second_slices
+	)
+	_storage.tick()
+	_assert_active_lock_count(0)
+	for ticket: GFStorageOwnedRead in [
+		first,
+		second,
+		third,
+	]:
+		var read: GFStorageReadResult = _take_success(ticket)
+		if read != null:
+			assert_eq(
+				read.payload,
+				{ "value": 7 } if ticket == third else _large_payload()
+			)
+
+
+func test_short_read_stream_and_reentrant_ticks_cannot_starve_a_sliced_read() -> void:
+	_prepare_cooperative_files()
+	var first: GFStorageOwnedRead = _storage.load_data_owned_request_async("a.bin")
+	var followers: Array[GFStorageOwnedRead] = []
+	for _index: int in 6:
+		var small: GFStorageOwnedRead = _storage.load_data_owned_request_async("small.bin")
+		assert_eq(
+			small.completed.connect(
+				func(_receipt: GFStorageOwnedReadReceipt) -> void:
+					_storage.tick(),
+			),
+			OK
+		)
+		followers.append(small)
+	_storage.tick()
+	var turns: int = 0
+	for small: GFStorageOwnedRead in followers:
+		_storage.tick()
+		assert_true(small.is_pending())
+		_storage.tick()
+		assert_true(small.is_completed())
+		assert_true(first.is_pending())
+		turns += 2
+	while first.is_pending() and turns < _PUMP_FRAME_LIMIT:
+		_storage.tick()
+		turns += 1
+	assert_true(first.is_completed())
+	assert_eq(
+		turns,
+		GFVariantData.get_option_int(
+			first.get_delivery_metrics(),
+			"validation_slices"
+		) + followers.size()
+	)
+	_assert_active_lock_count(0)
+
+
+func test_dispose_settles_two_paused_reads_and_cancels_only_queued_work() -> void:
+	_prepare_cooperative_files()
+	var first: GFStorageOwnedRead = _storage.load_data_owned_request_async("a.bin")
+	var second: GFStorageOwnedRead = _storage.load_data_owned_request_async("b.bin")
+	var queued: GFStorageOwnedRead = _storage.load_data_owned_request_async("small.bin")
+	var notifications: Array[int] = _count_completions(first)
+	for _round: int in 3:
+		_storage.tick()
+	_assert_active_lock_count(2)
+	assert_true(first.cancel_observation())
+	_storage.dispose()
+	_assert_cancelled(first, GFStorageAsyncCallerResult.EndKind.EXPLICIT_CANCEL)
+	_assert_successful_late_load(first)
+	assert_eq(
+		notifications,
+		[1]
+	)
+	_assert_cancelled(queued, GFStorageAsyncCallerResult.EndKind.UTILITY_DISPOSED)
+	var result: GFStorageReadResult = _take_success(second)
+	if result != null:
+		assert_eq(
+			result.payload,
+			_large_payload()
+		)
+	_assert_active_lock_count(0)
+
+
+func _assert_active_lock_count(expected: int) -> void:
+	assert_eq(
+		_storage._async_tasks.size(),
+		expected
+	)
+	assert_eq(
+		_storage._async_file_locks.size(),
+		expected
+	)
+
+
+func test_sliced_cancel_keeps_the_file_lane_until_physical_settlement() -> void:
+	var ticket: GFStorageOwnedRead = _begin_sliced_read()
+	var notifications: Array[int] = _count_completions(ticket)
+	var follower: GFStorageAsyncOperation = _storage.load_data_request_async("large.bin")
+	assert_true(ticket.cancel_observation())
+	_assert_cancelled(ticket, GFStorageAsyncCallerResult.EndKind.EXPLICIT_CANCEL)
+	_storage.tick()
+	assert_true(follower.is_pending())
+	_assert_successful_late_load(ticket)
+	assert_true(ticket.get_delivery_metrics().is_empty())
+	_storage.tick()
+	assert_true(follower.is_completed())
+	assert_true(follower.get_result().is_successful())
+	assert_eq(
+		follower.get_result().get_read_result().payload,
+		_large_payload()
+	)
+	assert_eq(
+		notifications,
+		[1]
+	)
+
+
+func test_lost_consumers_do_not_block_other_files_or_consume_their_deadlines() -> void:
+	var timer: GFManualClock = GFManualClock.new(1000, 1000)
+	assert_true(
+		_storage.set_async_clock_for_framework(
+			timer,
+			_SliceClock.new()
+		)
+	)
+	_storage.file_format = GFStorageCodec.Format.BINARY
+	_storage.owned_read_validation_budget_usec = 2000
+	_storage.measure_owned_reads = true
+	assert_eq(
+		_storage.save_data(
+			"big.bin",
+			_large_payload()
+		),
+		OK
+	)
+	assert_eq(
+		_storage.save_data(
+			"small.bin",
+			{ "n": 3 }
+		),
+		OK
+	)
+	for after_slice: bool in [false, true]:
+		for action: String in [
+			"cancel",
+			"release",
+			"drop",
+			"owner",
+			"token",
+		]:
+			_check_lost_consumer(
+				timer,
+				action,
+				after_slice
+			)
+
+
+func _check_lost_consumer(
+	timer: GFManualClock,
+	action: String,
+	after_slice: bool
+) -> void:
+	var source: GFCancellationSource = GFCancellationSource.new()
+	var reader_owner: RefCounted = RefCounted.new()
+	var next_owner: RefCounted = RefCounted.new()
+	var first: GFStorageOwnedRead = _storage.load_data_owned_request_async(
+		"big.bin",
+		GFStorageAsyncRequestOptions.create(
+			reader_owner,
+			source.get_token()
+		)
+	)
+	var observer: WeakRef = weakref(first)
+	var next: GFStorageOwnedRead = _storage.load_data_owned_request_async(
+		"small.bin",
+		GFStorageAsyncRequestOptions.create(
+			next_owner,
+			null,
+			500
+		)
+	)
+	_storage.tick()
+	if after_slice:
+		_storage.tick()
+	assert_true(first.is_pending())
+	assert_true(next.is_pending())
+	match action:
+		"cancel":
+			assert_true(first.cancel_observation())
+		"release":
+			assert_true(first.release())
+		"drop":
+			first = null
+			assert_true(observer.get_ref() == null)
+		"owner":
+			reader_owner = null
+		"token":
+			assert_true(source.cancel())
+	for _round: int in 2:
+		assert_true(timer.advance_msec(16))
+		_storage.tick()
+	assert_true(
+		next.is_completed(),
+		action
+	)
+	if next.is_completed():
+		var read: GFStorageReadResult = _take_success(next)
+		if read != null:
+			assert_eq(
+				read.payload,
+				{ "n": 3 }
+			)
+	if first != null:
+		assert_true(first.is_completed())
+		if action == "release":
+			assert_true(first.get_result().is_ok())
+			assert_eq(
+				GFVariantData.get_option_int(
+					first.get_delivery_metrics(),
+					"validation_slices",
+					-1
+				),
+				1 if after_slice else 0
+			)
+			_assert_take_status(first, GFStorageOwnedReadTakeResult.Status.RELEASED)
+		else:
+			assert_eq(
+				first.get_result().get_status(),
+				GFStorageAsyncCallerResult.Status.CANCELLED
+			)
+	source.dispose()
+
+
+func test_sliced_deadline_is_polled_before_the_next_slice() -> void:
+	var clock: GFManualClock = GFManualClock.new(1000, 1000)
+	assert_true(
+		_storage.set_async_clock_for_framework(
+			clock,
+			_SliceClock.new()
+		)
+	)
+	var lifecycle_owner: RefCounted = RefCounted.new()
+	var ticket: GFStorageOwnedRead = _begin_sliced_read(
+		GFStorageAsyncRequestOptions.create(
+			lifecycle_owner,
+			null,
+			10
+		)
+	)
+	assert_true(clock.advance_msec(10))
+	_storage.tick()
+	_assert_cancelled(ticket, GFStorageAsyncCallerResult.EndKind.DEADLINE_EXPIRED)
+	_storage.dispose()
+	_assert_successful_late_load(ticket)
+
+
+func test_release_and_dispose_during_validation_drain_only_accepted_work() -> void:
+	var ticket: GFStorageOwnedRead = _begin_sliced_read()
+	var notifications: Array[int] = _count_completions(ticket)
+	var follower: GFStorageOwnedRead = _storage.load_data_owned_request_async("large.bin")
+	assert_true(ticket.release())
+	_storage.dispose()
+	assert_eq(
+		notifications,
+		[1]
+	)
+	assert_true(ticket.get_result().is_ok())
+	_assert_take_status(ticket, GFStorageOwnedReadTakeResult.Status.RELEASED)
+	assert_true(follower.is_completed())
+	assert_false(follower.get_result().is_ok())
+	assert_true(_storage.get_late_settlement_diagnostics().is_empty())
+
+
+func test_sliced_read_rechecks_changed_defaults_and_isolates_retained_values() -> void:
+	var ticket: GFStorageOwnedRead = _begin_sliced_read()
+	var external: Array = [1, 2]
+	_storage.default_values_for_new_keys = { "extra": external }
+	_storage.wait_for_async_tasks()
+	assert_true(ticket.get_delivery_metrics().has("final_validation_usec"))
+	assert_gt(
+		GFVariantData.get_option_int(
+			ticket.get_delivery_metrics(),
+			"validation_slices"
+		),
+		0
+	)
+	external[0] = 9
+	var read: GFStorageReadResult = _take_success(ticket)
+	if read != null:
+		assert_eq(
+			GFVariantData.get_option_array(read.payload, "extra"),
+			[1, 2]
+		)
+	var second: GFStorageOwnedRead = _begin_sliced_read()
+	_storage.default_values_for_new_keys = { "unsafe": RefCounted.new() }
+	_storage.wait_for_async_tasks()
+	assert_eq(
+		second.get_result().get_failure_kind(),
+		GFStorageOwnedReadReceipt.FailureKind.UNSUPPORTED_PAYLOAD
+	)
+
+
+func test_shadowed_defaults_preserve_sliced_validation_even_if_configuration_changes() -> void:
+	var shadowed: Dictionary = {
+		"profile": {
+			"stats": { "rank": RefCounted.new() },
+		},
+	}
+	for initial: bool in [true, false]:
+		var ticket: GFStorageOwnedRead = _begin_sliced_read(
+			null,
+			shadowed if initial else {}
+		)
+		if not initial:
+			_storage.default_values_for_new_keys = shadowed
+		var ticks: int = 1
+		while ticket.is_pending() and ticks < _PUMP_FRAME_LIMIT:
+			_storage.tick()
+			ticks += 1
+		var metrics: Dictionary = ticket.get_delivery_metrics()
+		assert_eq(
+			GFVariantData.get_option_int(metrics, "validation_slices"),
+			ticks
+		)
+		assert_false(metrics.has("final_validation_usec"))
+		var read: GFStorageReadResult = _take_success(ticket)
+		if read != null:
+			assert_eq(
+				read.payload,
+				_large_payload()
+			)
+
+
+func test_changed_version_requires_migration_and_separate_final_validation() -> void:
+	var ticket: GFStorageOwnedRead = _begin_sliced_read()
+	var external: Array = [5]
+	assert_true(
+		_storage.register_migration(
+			1,
+			2,
+			func(
+				data: Dictionary,
+				_old: int,
+				_new: int
+			) -> Dictionary:
+				data["new"] = external
+				return data,
+		)
+	)
+	_storage.save_version = 2
+	_storage.wait_for_async_tasks()
+	external[0] = 8
+	var metrics: Dictionary = ticket.get_delivery_metrics()
+	assert_true(metrics.has("final_validation_usec"))
+	assert_true(metrics.has("migration_usec"))
+	var read: GFStorageReadResult = _take_success(ticket)
+	if read != null:
+		assert_true(read.migrated)
+		assert_eq(read.data_version, 2)
+		assert_eq(
+			GFVariantData.get_option_array(read.payload, "new"),
+			[5]
+		)
+
+
+func test_threaded_owned_read_prepares_one_exclusive_graph_on_the_worker() -> void:
+	_storage.async_execution_mode = GFStorageUtility.AsyncExecutionMode.THREADED
+	_storage.file_format = GFStorageCodec.Format.BINARY
+	_storage.default_values_for_new_keys = { "label": "unused" }
+	_storage.measure_owned_reads = true
+	_storage.owned_read_validation_budget_usec = 2000
+	assert_eq(
+		_storage.save_data(
+			"large.bin",
+			_large_payload()
+		),
+		OK
+	)
+	var ticket: GFStorageOwnedRead = _storage.load_data_owned_request_async("large.bin")
+	_storage.wait_for_async_tasks()
+	var metrics: Dictionary = ticket.get_delivery_metrics()
+	assert_true(GFVariantData.get_option_bool(metrics, "validation_on_worker"))
+	assert_eq(
+		GFVariantData.get_option_int(metrics, "validation_slices"),
+		1
+	)
+	assert_true(metrics.has("read_usec"))
+	assert_true(metrics.has("decode_usec"))
+	assert_false(metrics.has("final_validation_usec"))
+	var result: GFStorageReadResult = _take_success(ticket)
+	if result != null:
+		assert_eq(
+			result.payload,
+			_large_payload()
+		)
+
+
+func test_small_owned_read_and_disabled_slicing_do_not_add_a_tick() -> void:
+	assert_eq(
+		_storage.save_data(
+			"small.json",
+			{ "n": 1 }
+		),
+		OK
+	)
+	var small: GFStorageOwnedRead = _storage.load_data_owned_request_async("small.json")
+	_storage.tick()
+	_storage.tick()
+	assert_true(small.is_completed())
+	assert_true(small.get_delivery_metrics().is_empty())
+	_storage.owned_read_validation_budget_usec = 0
+	_storage.file_format = GFStorageCodec.Format.BINARY
+	_storage.measure_owned_reads = true
+	assert_eq(
+		_storage.save_data(
+			"large.bin",
+			_large_payload()
+		),
+		OK
+	)
+	var large: GFStorageOwnedRead = _storage.load_data_owned_request_async("large.bin")
+	_storage.tick()
+	_storage.tick()
+	assert_true(large.is_completed())
+	assert_eq(
+		GFVariantData.get_option_int(
+			large.get_delivery_metrics(),
+			"validation_slices"
+		),
+		1
+	)
+
+
+func test_owned_rejection_on_last_slice_never_publishes_a_partial_graph() -> void:
+	_storage.file_format = GFStorageCodec.Format.BINARY
+	var bytes: PackedByteArray = PackedByteArray()
+	assert_eq(
+		bytes.resize(999_950),
+		OK
+	)
+	assert_eq(
+		_storage.save_data(
+			"limit.bin",
+			{ "first": range(128), "last": bytes }
+		),
+		OK
+	)
+	for mode: GFStorageUtility.AsyncExecutionMode in [GFStorageUtility.AsyncExecutionMode.COOPERATIVE, GFStorageUtility.AsyncExecutionMode.THREADED]:
+		_storage.dispose()
+		_storage = GFStorageUtility.new()
+		_storage.save_dir_name = _save_dir_name
+		_storage.encrypt_key = 0
+		_storage.file_format = GFStorageCodec.Format.BINARY
+		_storage.async_execution_mode = mode
+		assert_true(
+			_storage.set_async_clock_for_framework(
+				GFClock.new(),
+				_SliceClock.new()
+			)
+		)
+		_storage.owned_read_validation_budget_usec = 2000
+		_storage.measure_owned_reads = true
+		var ticket: GFStorageOwnedRead = _storage.load_data_owned_request_async("limit.bin")
+		var notifications: Array[int] = _count_completions(ticket)
+		_storage.tick()
+		_storage.tick()
+		if mode == GFStorageUtility.AsyncExecutionMode.COOPERATIVE:
+			assert_true(ticket.is_pending())
+		_storage.wait_for_async_tasks()
+		assert_eq(
+			notifications,
+			[1]
+		)
+		assert_eq(
+			ticket.get_result().get_failure_kind(),
+			GFStorageOwnedReadReceipt.FailureKind.UNSUPPORTED_PAYLOAD
+		)
+		_assert_take_status(ticket, GFStorageOwnedReadTakeResult.Status.FAILED)
+		assert_eq(
+			GFVariantData.get_option_bool(
+				ticket.get_delivery_metrics(),
+				"validation_on_worker"
+			),
+			mode == GFStorageUtility.AsyncExecutionMode.THREADED
+		)
+		assert_null(_storage.last_load_result)
+
+
+func test_float_columns_have_independent_exact_budget_and_last_element_checks() -> void:
+	var singles: PackedFloat32Array = PackedFloat32Array()
+	var doubles: PackedFloat64Array = PackedFloat64Array()
+	assert_eq(
+		singles.resize(513),
+		OK
+	)
+	assert_eq(
+		doubles.resize(513),
+		OK
+	)
+	# One root, one key, one packed column and 513 entries. Root and key cost 16 + 1 bytes.
+	_check_exact_column(
+		singles,
+		16 + 1 + 513 * 4
+	)
+	_check_exact_column(
+		doubles,
+		16 + 1 + 513 * 8
+	)
+	singles[-1] = NAN
+	doubles[-1] = -INF
+	_assert_sliced_failure(
+		{ "f": singles },
+		"non_finite_number"
+	)
+	_assert_sliced_failure(
+		{ "f": doubles },
+		"non_finite_number"
+	)
+	_assert_sliced_failure(
+		{
+			"f": [
+				range(100),
+				PackedVector2Array([Vector2(INF, 1)]),
+			],
+		},
+		"non_finite_number"
+	)
+	_assert_sliced_failure(
+		{
+			"f": [
+				range(100),
+				PackedVector3Array(
+					[
+						Vector3(
+							1,
+							NAN,
+							1
+						),
+					]
+				),
+			],
+		},
+		"non_finite_number"
+	)
+	_assert_sliced_failure(
+		{
+			"f": [
+				range(100),
+				PackedVector4Array(
+					[
+						Vector4(
+							1,
+							1,
+							1,
+							INF
+						),
+					]
+				),
+			],
+		},
+		"non_finite_number"
+	)
+	_assert_sliced_failure(
+		{
+			"f": [
+				range(100),
+				PackedColorArray(
+					[
+						Color(
+							1,
+							1,
+							1,
+							NAN
+						),
+					]
+				),
+			],
+		},
+		"non_finite_number"
+	)
+
+
+func _check_exact_column(column: Variant, expected_bytes: int) -> void:
+	var graph: Dictionary = { "f": column }
+	var validator: GFStorageUtility._PayloadValidator = GFStorageUtility._PayloadValidator.new(516, expected_bytes)
+	var clock: _SliceClock = _SliceClock.new()
+	assert_false(
+		validator.advance(
+			graph,
+			2000,
+			clock
+		)
+	)
+	assert_false(
+		validator.advance(
+			graph,
+			2000,
+			clock
+		)
+	)
+	assert_true(
+		validator.advance(
+			graph,
+			2000,
+			clock
+		)
+	)
+	assert_true(validator.is_valid())
+	var report: Dictionary = validator.report()
+	assert_eq(
+		GFVariantData.get_option_int(report, "visited_values"),
+		516
+	)
+	assert_eq(
+		GFVariantData.get_option_int(report, "visited_bytes"),
+		expected_bytes
+	)
+	var too_many: Dictionary = _storage._validate_thread_payload(
+		graph,
+		515,
+		expected_bytes
+	)
+	var too_large: Dictionary = _storage._validate_thread_payload(
+		graph,
+		516,
+		expected_bytes - 1
+	)
+	assert_eq(
+		GFVariantData.get_option_string(too_many, "failure_kind"),
+		"value_budget_exceeded"
+	)
+	assert_eq(
+		GFVariantData.get_option_string(too_large, "failure_kind"),
+		"byte_budget_exceeded"
+	)
+
+
+func test_utf8_byte_limits_match_across_blocks_and_synchronous_drain() -> void:
+	# 513 个码点，四字节字符位于首块末尾。后两块分别包含二、三字节字符和末尾 ASCII。
+	var text: String = "x".repeat(255) + "😀" + "é桥".repeat(128) + "z"
+	var text_bytes: int = 255 + 4 + 128 * (2 + 3) + 1
+	_check_utf8_blocks(text, text_bytes)
+	_check_utf8_blocks(
+		StringName(text),
+		text_bytes
+	)
+	_check_utf8_blocks(
+		NodePath(text),
+		text_bytes
+	)
+	_check_utf8_blocks(
+		PackedStringArray(
+			[
+				"a",
+				"é",
+				text,
+				"桥",
+			]
+		),
+		1 + 2 + text_bytes + 3
+	)
+
+
+func _check_utf8_blocks(value: Variant, expected: int) -> void:
+	var graph: Dictionary = { "x": value }
+	var exact: int = 16 + 1 + expected
+	for limit: int in [exact, exact - 1]:
+		var sync: Dictionary = _storage._validate_thread_payload(
+			graph,
+			20,
+			limit,
+			128,
+			false
+		)
+		assert_eq(
+			GFVariantData.get_option_bool(sync, "ok"),
+			limit == exact
+		)
+		assert_eq(
+			GFVariantData.get_option_int(sync, "visited_bytes"),
+			exact
+		)
+		assert_eq(
+			GFVariantData.get_option_string(sync, "failure_kind"),
+			"" if limit == exact else "byte_budget_exceeded"
+		)
+		for drain: bool in [false, true]:
+			var validator: GFStorageUtility._PayloadValidator = GFStorageUtility._PayloadValidator.new(20, limit)
+			var clock: _SliceClock = _SliceClock.new()
+			assert_false(
+				validator.advance(
+					graph,
+					2000,
+					clock
+				)
+			)
+			if not drain:
+				assert_false(
+					validator.advance(
+						graph,
+						2000,
+						clock
+					)
+				)
+			assert_true(
+				validator.advance(
+					graph,
+					0 if drain else 2000,
+					clock
+				)
+			)
+			assert_eq(
+				validator.report(),
+				sync
+			)
+
+
+func test_sliced_validator_preserves_rejection_order_and_cumulative_limits() -> void:
+	var floats: PackedFloat32Array = PackedFloat32Array()
+	assert_eq(
+		floats.resize(4096),
+		OK
+	)
+	floats[-1] = INF
+	var texts: PackedStringArray = PackedStringArray()
+	assert_eq(
+		texts.resize(1024),
+		OK
+	)
+	texts.fill("界")
+	var cycle: Array = [range(100)]
+	cycle.append(cycle)
+	_assert_sliced_failure(
+		{ "column": floats },
+		"non_finite_number"
+	)
+	_assert_sliced_failure(
+		{ "text": "界".repeat(4096) },
+		"byte_budget_exceeded",
+		10000,
+		10000
+	)
+	_assert_sliced_failure(
+		{ "texts": texts },
+		"byte_budget_exceeded",
+		10000,
+		3000
+	)
+	_assert_sliced_failure(
+		{ "items": range(500) },
+		"value_budget_exceeded",
+		300
+	)
+	_assert_sliced_failure(
+		{ "items": cycle },
+		"circular_reference"
+	)
+	cycle.clear()
+
+
+func _assert_sliced_failure(
+	graph: Dictionary,
+	kind: String,
+	max_values: int = 10000,
+	max_bytes: int = 100000
+) -> void:
+	var validator: GFStorageUtility._PayloadValidator = GFStorageUtility._PayloadValidator.new(max_values, max_bytes)
+	var slices: int = 1
+	var clock: _SliceClock = _SliceClock.new()
+	while not validator.advance(
+		graph,
+		2000,
+		clock
+	) and slices < _PUMP_FRAME_LIMIT:
+		slices += 1
+	assert_gt(slices, 1)
+	var report: Dictionary = validator.report()
+	assert_eq(
+		GFVariantData.get_option_string(report, "failure_kind"),
+		kind
+	)
+	assert_eq(
+		report,
+		_storage._validate_thread_payload(
+			graph,
+			max_values,
+			max_bytes,
+			128,
+			false
+		)
+	)
+
+
+func _large_payload() -> Dictionary:
+	var floats: PackedFloat32Array = PackedFloat32Array()
+	var _resized: int = floats.resize(2048)
+	floats.fill(0.125)
+	var stats: Dictionary[StringName, int] = { &"rank": 3 }
+	return {
+		"profile": { "stats": stats },
+		"items": [
+			range(512),
+			{ "column": floats },
+		],
+		"label": "桥".repeat(4096),
+	}
+
+
+func _begin_sliced_read(options: GFStorageAsyncRequestOptions = null, defaults: Dictionary = {}) -> GFStorageOwnedRead:
+	_storage.default_values_for_new_keys = defaults
+	_storage.file_format = GFStorageCodec.Format.BINARY
+	_storage.use_integrity_checksum = true
+	_storage.measure_owned_reads = true
+	_storage.owned_read_validation_budget_usec = 2000
+	assert_eq(
+		_storage.save_data(
+			"large.bin",
+			_large_payload()
+		),
+		OK
+	)
+	var ticket: GFStorageOwnedRead = _storage.load_data_owned_request_async("large.bin", options)
+	_storage.measure_owned_reads = false
+	_storage.owned_read_validation_budget_usec = 0
+	_storage.tick()
+	_storage.tick()
+	assert_true(ticket.is_pending())
+	return ticket
+
+
 func _assert_disk_read_and_legacy_isolation(mode: GFStorageUtility.AsyncExecutionMode) -> void:
 	_storage.async_execution_mode = mode
 	assert_eq(
@@ -2459,13 +3474,35 @@ func _remove_owned_tree(path: String) -> Error:
 
 # --- 内部类 ---
 
-class _BudgetTrackingStorage extends GFStorageUtility:
-	var packed_validation_visits: int = 0
+# 每个检查点恰好耗尽 2 ms 的模拟配额，不依赖机器速度或调用方期限。
+class _SliceClock extends GFClock:
+	var _ticks: int = 0
 
-	func _is_thread_payload_value_finite(value: Variant, value_type: Variant.Type) -> bool:
-		if value_type == TYPE_PACKED_BYTE_ARRAY:
-			packed_validation_visits += 1
-		return super._is_thread_payload_value_finite(value, value_type)
+	func get_monotonic_usec() -> int:
+		_ticks += 2000
+		return _ticks
+
+
+class _BudgetTrackingStorage extends GFStorageUtility:
+	var preflight: Dictionary = {}
+
+	func _merge_owned_default_candidate(
+		target: Dictionary,
+		defaults: Dictionary,
+		merge_state: Dictionary,
+		validation_state: _PayloadValidator,
+		depth: int
+	) -> Dictionary:
+		var result: Dictionary = super._merge_owned_default_candidate(
+			target,
+			defaults,
+			merge_state,
+			validation_state,
+			depth
+		)
+		if depth == 0:
+			preflight = validation_state.report()
+		return result
 
 
 class _InjectedWorkerStorage extends GFStorageUtility:

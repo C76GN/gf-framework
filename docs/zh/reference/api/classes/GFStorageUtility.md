@@ -37,6 +37,8 @@
 | 属性 | [`allowed_resource_load_extensions`](#member-gfstorageutility-properties-allowed_resource_load_extensions) | `var allowed_resource_load_extensions: PackedStringArray = PackedStringArray(["tres", "res"])` |
 | 属性 | [`allowed_resource_load_type_hints`](#member-gfstorageutility-properties-allowed_resource_load_type_hints) | `var allowed_resource_load_type_hints: PackedStringArray = PackedStringArray()` |
 | 属性 | [`require_resource_load_type_hint`](#member-gfstorageutility-properties-require_resource_load_type_hint) | `var require_resource_load_type_hint: bool = true` |
+| 属性 | [`owned_read_validation_budget_usec`](#member-gfstorageutility-properties-owned_read_validation_budget_usec) | `var owned_read_validation_budget_usec: int = 2000:` |
+| 属性 | [`measure_owned_reads`](#member-gfstorageutility-properties-measure_owned_reads) | `var measure_owned_reads: bool = false` |
 | 属性 | [`async_execution_mode`](#member-gfstorageutility-properties-async_execution_mode) | `var async_execution_mode: AsyncExecutionMode = AsyncExecutionMode.AUTOMATIC:` |
 | 属性 | [`max_async_thread_count`](#member-gfstorageutility-properties-max_async_thread_count) | `var max_async_thread_count: int = 4:` |
 | 属性 | [`save_version`](#member-gfstorageutility-properties-save_version) | `var save_version: int = 1:` |
@@ -399,6 +401,32 @@ var require_resource_load_type_hint: bool = true
 
 `load_resource()` 是否要求调用方传入非空 `type_hint`。
 
+<a id="member-gfstorageutility-properties-owned_read_validation_budget_usec"></a>
+
+### `owned_read_validation_budget_usec`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+var owned_read_validation_budget_usec: int = 2000:
+```
+
+协作模式每个 tick 用于校验独占解码结果的微秒配额。零表示一次完成。请求入队时冻结。 只在校验检查点让出执行权。读盘、整体解码、迁移、默认值合并、最终复检和隔离复制不受此配额约束。
+
+<a id="member-gfstorageutility-properties-measure_owned_reads"></a>
+
+### `measure_owned_reads`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+var measure_owned_reads: bool = false
+```
+
+为之后的独占读取记录阶段耗时，通过对应句柄的 get_delivery_metrics() 查询。
+
 <a id="member-gfstorageutility-properties-async_execution_mode"></a>
 
 ### `async_execution_mode`
@@ -516,7 +544,7 @@ func dispose() -> void:
 func tick(_delta: float = 0.0) -> void:
 ```
 
-驱动异步存档任务完成检查；cooperative 模式还会在主线程执行至多一个完整 I/O。
+驱动异步存档任务完成检查；cooperative 模式每轮执行至多一次 I/O 或继续校验当前独占读取。
 
 参数：
 

@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "4de1f0b27cc5ce2d271db77831119715856e2be4a3f06f4f9af1b6c2a219d6bd",
+  "source_digest": "04d2fd4ce20431e3a767344122d08e80896950a66ec9bffdc7f264a643d47d14",
   "class_count": 961,
   "autoload_count": 1,
   "package_count": 64,
@@ -91103,6 +91103,13 @@
         },
         {
           "kind": "func",
+          "name": "get_delivery_metrics",
+          "signature": "func get_delivery_metrics() -> Dictionary",
+          "summary": "返回本次独占读取的阶段诊断副本。关闭计时或未收到物理结果时为空。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "is_valid",
           "signature": "func is_valid() -> bool",
           "summary": "检查句柄是否由 Storage 绑定到合法请求。",
@@ -92647,6 +92654,20 @@
         },
         {
           "kind": "var",
+          "name": "owned_read_validation_budget_usec",
+          "signature": "var owned_read_validation_budget_usec: int = 2000",
+          "summary": "协作模式每个 tick 用于校验独占解码结果的微秒配额。零表示一次完成。请求入队时冻结。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "measure_owned_reads",
+          "signature": "var measure_owned_reads: bool = false",
+          "summary": "为之后的独占读取记录阶段耗时，通过对应句柄的 get_delivery_metrics() 查询。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
           "name": "async_execution_mode",
           "signature": "var async_execution_mode: AsyncExecutionMode = AsyncExecutionMode.AUTOMATIC",
           "summary": "异步 Storage 请求的执行模式。首个合法异步请求入队后冻结。",
@@ -92705,7 +92726,7 @@
           "kind": "func",
           "name": "tick",
           "signature": "func tick(_delta: float = 0.0) -> void",
-          "summary": "驱动异步存档任务完成检查；cooperative 模式还会在主线程执行至多一个完整 I/O。",
+          "summary": "驱动异步存档任务完成检查；cooperative 模式每轮执行至多一次 I/O 或继续校验当前独占读取。",
           "visibility": "public"
         },
         {

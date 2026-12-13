@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFStorageOwnedRead" path="addons/gf/standard/utilities/storage/gf_storage_owned_read.gd" module="standard" extends="RefCounted" classDigest="8971204c81ac88230d1a71af1c23d4c4b7df0455e20ee4c17ea7a2fe40f0ebe0">
+<class name="GFStorageOwnedRead" path="addons/gf/standard/utilities/storage/gf_storage_owned_read.gd" module="standard" extends="RefCounted" classDigest="c47d8264452fcfce4f6da99de128dcc54bc9eb623705d09fcbc85678e0e04cd1">
 	<description>GFStorageOwnedRead: 独占异步读取的一次性领取句柄。
 只能由 `GFStorageUtility.load_data_owned_request_async()` 取得有效句柄；手动
 构造的实例不可领取。共享句柄即共享领取权，同一结果仅允许一次成功领取。
@@ -49,6 +49,18 @@ owner、取消令牌和超时只约束等待阶段，不撤销已经就绪或领
 	<constants />
 	<properties />
 	<methods>
+		<member kind="method" name="get_delivery_metrics">
+			<signature>func get_delivery_metrics() -&gt; Dictionary:</signature>
+			<description>返回本次独占读取的阶段诊断副本。关闭计时或未收到物理结果时为空。
+时间不包括排队和帧间等待。迁移内的回调和预检计入 migration_usec。
+validation_usec 只计原始图。变换后的主线程最终校验单列为 final_validation_usec。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">各已执行阶段的耗时和校验推进次数。</tag>
+				<tag name="schema">return: read_usec、decode_usec、migration_usec、validation_usec、max_validation_slice_usec、final_validation_usec、isolation_usec 为微秒数，validation_slices 为次数，validation_on_worker 表示工作线程参与校验。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
 		<member kind="method" name="is_valid">
 			<signature>func is_valid() -&gt; bool:</signature>
 			<description>检查句柄是否由 Storage 绑定到合法请求。</description>
