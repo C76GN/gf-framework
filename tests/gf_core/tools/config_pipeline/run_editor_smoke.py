@@ -83,6 +83,8 @@ def run_phase(name: str, command: list[str], project: Path, environment: dict[st
 		issues.append("Godot reported an error, warning or failed assertion.")
 	if name == "editor" and (result.stdout.count(SUCCESS) != 1 or log.count(SUCCESS) != 1):
 		issues.append("Native smoke success evidence is missing or duplicated.")
+	if name == "commit_drift" and (result.stdout.count("GF_CONFIG_COMMIT_DRIFT_OK") != 1 or log.count("GF_CONFIG_COMMIT_DRIFT_OK") != 1):
+		issues.append("The private export did not prove that helper drift was rejected.")
 	if name == "import" and SUCCESS in combined:
 		issues.append("Smoke executed before explicit plugin activation.")
 	return {"ok": not issues, "name": name, "return_code": result.return_code, "issues": issues, "notes": list(result.notes)}
@@ -128,6 +130,11 @@ def main() -> int:
 					if phases[-1]["ok"]:
 						command = [str(executable), "--headless", "--path", str(project), "--log-file", str(logs / "load_uid.godot.log"), "-s", "res://" + (FIXTURES / "verify_exported_resource_uid.gd").as_posix()]
 						phases.append(run_phase("load_uid", command, project, environment, logs))
+				if all(phase["ok"] for phase in phases):
+					# 仅在最后一轮进程中改动私有副本，原始源码清单仍须通过复核。
+					environment["GF_CONFIG_SMOKE_PROJECT"] = str(project)
+					command = [str(executable), "--headless", "--path", str(project), "--log-file", str(logs / "commit_drift.godot.log"), "-s", "res://" + (FIXTURES / "verify_commit_dependency_drift.gd").as_posix()]
+					phases.append(run_phase("commit_drift", command, project, environment, logs))
 				report["source_unchanged"] = inventory(ROOT / "addons/gf") == framework and inventory(ROOT / FIXTURES) == fixtures
 				report["ok"] = report["source_unchanged"] and all(phase["ok"] for phase in phases)
 	except Exception as error:

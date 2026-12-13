@@ -138,7 +138,11 @@ func get_stage_descriptor() -> Dictionary:
 	return {
 		"stage_id": STAGE_ID,
 		"implementation_version": IMPLEMENTATION_VERSION,
-		"implementation_dependencies": ["res://addons/gf/kernel/core/gf_artifact_write_transaction.gd", "res://addons/gf/tools/config_pipeline/gf_config_pipeline_output_path_policy.gd",],
+		"implementation_dependencies": [
+			"res://addons/gf/kernel/core/gf_artifact_write_transaction.gd",
+			"res://addons/gf/kernel/core/gf_file_operations.gd",
+			"res://addons/gf/tools/config_pipeline/gf_config_pipeline_output_path_policy.gd",
+		],
 		"input_contract": "PackedStringArray",
 		"output_contract": "%s@%d"
 		% [_TRANSACTION_FORMAT, _TRANSACTION_VERSION],
