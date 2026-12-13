@@ -199,3 +199,27 @@ Binder 连接焦点模型后，会接纳 bind 前已经存在的虚拟焦点，�
 - estimate、实测 extent、padding 和 offset 必须是有限数值；`NaN` / `Inf` 会被拒绝或回退，条目尺寸还会被限制到 `MIN_ITEM_EXTENT` 以上，维持二分查找所需的有限单调累计偏移。
 - 模型不感知横向或纵向；参数名使用 `extent`，项目可把它解释为高度或宽度。
 - `focusable_callback` 应保持轻量、可重复调用，不应在判断过程中修改列表数据或创建节点。
+
+## 网格重排后恢复同一项的操作焦点
+
+保留物品的稳定 ID 和操作子节点名。在项目中重建 ID 到位置的表，行虚拟化时按列数换算行号。先滚动，下一帧按稳定身份重新查询已创建控件。以下示例中，用户改变焦点、切换页面或重新发起请求都要递增 `focus_generation`。等待到期后交由项目选择默认焦点。
+
+```gdscript
+func restore_action(id: StringName, action: NodePath) -> void:
+	focus_generation += 1
+	var request := focus_generation
+	if not positions.has(id) or not binder.scroll_to_item(positions[id]):
+		return
+	for attempt in 3:
+		await get_tree().process_frame
+		if request != focus_generation or not is_visible_in_tree():
+			return
+		var cell := binder.get_materialized_control_by_id(id)
+		if cell != null:
+			var button := cell.get_node_or_null(action) as Control
+			if button != null and button.is_visible_in_tree():
+				button.grab_focus()
+			return
+```
+
+按行回收时把查询对象改为行 ID，再在行内根据物品 ID 找到操作节点。不要长期保存上轮的按钮引用。

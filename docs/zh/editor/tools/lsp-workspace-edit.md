@@ -92,7 +92,7 @@ if not commit_report.ok:
 
 ## 事务、恢复与编辑器重载
 
-提交复用 `GFArtifactWriteTransaction`，并固定 `allowed_roots = ["res://"]`、`overwrite_existing = true` 和 `scan_filesystem = false`。多目标会先完整预检和 staging，替换失败时由底层事务逆序补偿。
+提交复用 `GFArtifactWriteTransaction`，并固定 `allowed_roots = ["res://"]` 和 `overwrite_existing = true`。多目标会先完整预检和 staging，替换失败时由底层事务逆序补偿。
 
 若提交报告返回 `recovery_required = true`，调用方必须保留 `recovery_transaction`，并按 `recovery_action` 原样交给 `GFArtifactWriteTransaction.rollback()` 或 `complete()`。恢复未终结前不要重跑同一重构、扫描文件系统或用另一批写入覆盖现场。
 

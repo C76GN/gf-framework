@@ -49,6 +49,16 @@ var _delivery: _DELIVERY = _DELIVERY.new()
 ## @api private
 var _result: Dictionary = {}
 
+## 等待编辑器完成资源扫描时保留原始启动参数。非编辑器宿主直接启动。
+## [br]
+## @api private
+var _pending_launch: PackedStringArray = PackedStringArray()
+
+## 首次观察到资源扫描空闲的帧。为编辑器保留一轮处理脚本类型变更的机会。
+## [br]
+## @api private
+var _idle_frame: int = -1
+
 ## 宿主已撤销交付资格，不依赖取消标记是否成功写入磁盘。
 ## [br]
 ## @api private
@@ -72,13 +82,13 @@ func _notification(what: int) -> void:
 
 # --- 框架内部方法 ---
 
-## 创建独立作业目录并启动同一 Godot 程序的 headless 编译入口。
+## 固定独立作业的输入和启动参数。编辑器由 poll 在资源扫描结束后启动进程。
 ## [br]
 ## @api framework_internal
 ## [br]
 ## @param arguments: 已保存 Profile 对应的命令参数。
 ## [br]
-## @return: 工作进程是否成功启动。
+## @return: 是否已接受作业。调用方必须继续轮询或取消。
 func start(arguments: PackedStringArray) -> bool:
 	if not directory.is_empty():
 		return false
@@ -103,14 +113,13 @@ func start(arguments: PackedStringArray) -> bool:
 		directory,
 	]
 	args.append_array(arguments)
-	pid = OS.create_process(
-		OS.get_executable_path(),
-		args
-	)
-	return pid > 0
+	if Engine.is_editor_hint():
+		_pending_launch = args
+		return true
+	return _launch(args)
 
 
-## 读取已完成的命令报告，并识别未写出报告就退出的进程。
+## 资源扫描稳定后启动尚未执行的编辑器作业。读取已完成的命令报告，并识别未写出报告就退出的进程。
 ## [br]
 ## @api framework_internal
 ## [br]
@@ -120,6 +129,17 @@ func start(arguments: PackedStringArray) -> bool:
 func poll() -> Dictionary:
 	if not _result.is_empty():
 		return _result
+	if not _pending_launch.is_empty():
+		if preload("../gf_config_resource_scan.gd").is_pending():
+			_idle_frame = -1
+			return {}
+		if _idle_frame < 0:
+			_idle_frame = Engine.get_process_frames()
+		if Engine.get_process_frames() == _idle_frame:
+			return {}
+		var args: PackedStringArray = _pending_launch
+		_pending_launch = PackedStringArray()
+		var _started: bool = _launch(args)
 	if pid <= 0 or directory.is_empty():
 		return {
 			"success": false,
@@ -193,6 +213,15 @@ func progress() -> Dictionary:
 ## [br]
 ## @api framework_internal
 func cancel() -> void:
+	if not _pending_launch.is_empty():
+		_pending_launch.clear()
+		_cancel_requested = true
+		_result = {
+			"success": false,
+			"error": "cancelled",
+			"exit_code": 1,
+		}
+		return
 	if (
 		pid <= 0
 		or directory.is_empty()
@@ -202,3 +231,16 @@ func cancel() -> void:
 		return
 	_cancel_requested = true
 	_STAGING_CLEANUP.new().cancel_and_retire(pid, directory)
+
+
+# --- 私有/辅助方法 ---
+
+## 每份已固定的请求只启动一次。不得在缺失终态时重新执行写入。
+## [br]
+## @api private
+func _launch(args: PackedStringArray) -> bool:
+	pid = OS.create_process(
+		OS.get_executable_path(),
+		args
+	)
+	return pid > 0

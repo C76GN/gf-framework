@@ -15,6 +15,8 @@
 
 | 类型 | 名称 | 签名 |
 |---|---|---|
+| 方法 | [`has_exact_fields`](#member-gfvariantdata-methods-has_exact_fields) | `static func has_exact_fields( data: Dictionary, fields: Array, key_type: int = TYPE_STRING ) -> bool:` |
+| 方法 | [`has_ordered_fields`](#member-gfvariantdata-methods-has_ordered_fields) | `static func has_ordered_fields( data: Dictionary, fields: Array, key_type: int = TYPE_STRING ) -> bool:` |
 | 方法 | [`duplicate_variant`](#member-gfvariantdata-methods-duplicate_variant) | `static func duplicate_variant(value: Variant, limits: Dictionary = {}) -> Variant:` |
 | 方法 | [`copy_value`](#member-gfvariantdata-methods-copy_value) | `static func copy_value(value: Variant, limits: Dictionary = {}) -> Dictionary:` |
 | 方法 | [`duplicate_graph`](#member-gfvariantdata-methods-duplicate_graph) | `static func duplicate_graph( value: Variant, deep: bool = true, duplicate_resources: bool = false ) -> Variant:` |
@@ -56,6 +58,62 @@
 | 方法 | [`get_option_packed_string_array`](#member-gfvariantdata-methods-get_option_packed_string_array) | `static func get_option_packed_string_array( options: Dictionary, key: Variant, default_value: PackedStringArray = PackedStringArray() ) -> PackedStringArray:` |
 
 ## 方法
+
+<a id="member-gfvariantdata-methods-has_exact_fields"></a>
+
+### `has_exact_fields`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+static func has_exact_fields( data: Dictionary, fields: Array, key_type: int = TYPE_STRING ) -> bool:
+```
+
+严格检查原始键集合，不转换键或复制值。声明字段必须唯一。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `data` | 待检查的原始字典。 |
+| `fields` | 唯一的字段名数组。 |
+| `key_type` | 原始键类型，TYPE_STRING、TYPE_STRING_NAME 或允许两者的 TYPE_NIL。 |
+
+返回：键类型和字段集合都符合时为 true。
+
+结构：
+
+- `data`: Dictionary，值不参与检查。
+- `fields`: Array，元素为 String 或 StringName。
+
+<a id="member-gfvariantdata-methods-has_ordered_fields"></a>
+
+### `has_ordered_fields`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+static func has_ordered_fields( data: Dictionary, fields: Array, key_type: int = TYPE_STRING ) -> bool:
+```
+
+按字典插入顺序逐项核对字段，同时检查原始键类型。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `data` | 原始字典。 |
+| `fields` | 按协议顺序声明的唯一字段名。 |
+| `key_type` | TYPE_STRING、TYPE_STRING_NAME 或允许两者的 TYPE_NIL。 |
+
+返回：顺序、名称和键类型都符合时为 true。
+
+结构：
+
+- `data`: Dictionary，值不参与检查。
+- `fields`: Array，元素为 String 或 StringName。
 
 <a id="member-gfvariantdata-methods-duplicate_variant"></a>
 

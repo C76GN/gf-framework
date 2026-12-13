@@ -5592,6 +5592,8 @@ def _maintenance_self_test_body() -> dict[str, Any]:
 			"tests/gf_core/tools/test_gf_validation_inputs.py",
 			"tests/gf_core/tools/test_gf_validation_test_inventory.py",
 			"tests/gf_core/tools/test_gf_gut_sharding.py",
+			"tests/gf_core/tools/test_gf_verify_install.py",
+			"tests/gf_core/tools/test_gf_testing.py",
 			"tests/gf_core/tools/test_gf_gut_shard_worker.py",
 			"tests/gf_core/tools/test_build_gf_release_artifacts.py",
 			"tests/gf_core/tools/test_gf_private_docs_queries.py",
@@ -6087,6 +6089,15 @@ def _maintenance_self_test_body() -> dict[str, Any]:
 		and maintenance_check_graph().expand(["scene_placement_editor_smoke"])
 		== ["scene_placement_editor_smoke"],
 		"Native editor acceptance must run once through its headless isolated runner in integration/full/release, retaining logs for outer session hygiene without a root-workspace import or a static/Draft owner.",
+	)
+	record_result(
+		"gf_testing_acceptance_uses_production_archives",
+		all(CHECK_SUITES[suite].count("gf_testing_acceptance") == 1 for suite in ("framework-integration", "framework", "full", "release"))
+		and CHECK_DEFINITIONS.get("gf_testing_acceptance") == [sys.executable, "tools/check_gf_testing.py", "--with-gf"]
+		and _VALIDATION_CATALOG.executor_kind("gf_testing_acceptance").value == "subprocess"
+		and resolve_check_timeout_seconds("gf_testing_acceptance", None) == 600
+		and maintenance_check_graph().expand(["gf_testing_acceptance"]) == ["gf_testing_acceptance"],
+		"Test the independent host and the paired suites through one isolated integration action.",
 	)
 	for native_check, runner in (
 		("code_quality_native_acceptance", "tests/gf_core/tools/code_quality/run_native_acceptance.py"),
@@ -6596,7 +6607,7 @@ def _maintenance_self_test_body() -> dict[str, Any]:
 			framework_integration_shard,
 			None,
 			validation_catalog=_VALIDATION_CATALOG,
-		) == 4650
+		) == 5250
 		and resolve_check_timeout_seconds("code_quality_native_acceptance", None) == 90
 		and resolve_check_timeout_seconds("config_workbench_editor_smoke", None) == 600
 		and resolve_check_timeout_seconds("project_bootstrap_editor_smoke", None) == 1200
@@ -6604,8 +6615,8 @@ def _maintenance_self_test_body() -> dict[str, Any]:
 		and ci_framework_integration_timeout_value == "90"
 		and release_shard_timeouts["framework-integration"] == "90"
 		and gf_repository_policy.FRAMEWORK_CI_TIMEOUT_MINUTES["framework-integration"] == 90
-		and gf_repository_policy.FRAMEWORK_CI_TIMEOUT_MINUTES["framework-integration"] * 60 > 4650,
-		"Integration must preserve each native acceptance floor and its 4,650-second child envelope inside exact 90-minute Ready/main and release deadlines.",
+		and gf_repository_policy.FRAMEWORK_CI_TIMEOUT_MINUTES["framework-integration"] * 60 > 5250,
+		"Integration must preserve each native acceptance floor and its 5,250-second child envelope inside exact 90-minute Ready/main and release deadlines.",
 	)
 	record_result(
 		"in_process_checks_enforce_return_time_deadlines",

@@ -131,7 +131,7 @@ const _PLAN_SCRIPT = preload("res://addons/gf/tools/lsp_workspace_edit/gf_lsp_wo
 ## [br]
 ## @api private
 ## [br]
-const _ARTIFACT_TRANSACTION_SCRIPT = preload("res://addons/gf/kernel/editor/gf_artifact_write_transaction.gd")
+const _ARTIFACT_TRANSACTION_SCRIPT = preload("res://addons/gf/kernel/core/gf_artifact_write_transaction.gd")
 
 ## 提供带范围和重叠检查的源码文本编辑应用工具。
 ## [br]
@@ -329,7 +329,7 @@ static func build_plan(
 ## 在绑定状态仍一致时一次性提交计划。
 ##
 ## 提交前会重新验证计划 SHA、当前工作区身份与版本、全部文档 saved/version/hash，
-## 并重新读取磁盘严格 UTF-8 字节。通过后计划先被消费，再以 scan_filesystem=false
+## 并重新读取磁盘严格 UTF-8 字节。通过后计划先被消费，再由宿主
 ## 调用 GFArtifactWriteTransaction；失败报告会原样保留需要调用方处理的恢复句柄。
 ## [br]
 ## @api public
@@ -2113,7 +2113,7 @@ static func _make_uri_failure(message: String) -> Dictionary:
 	}
 
 
-## 生成仅允许 res://、覆盖已存在目标、关闭文件系统扫描的事务选项及预算。
+## 生成仅允许 res://、覆盖已存在目标的事务选项及预算。
 ## [br]
 ## @api private
 ## [br]
@@ -2125,7 +2125,6 @@ static func _make_transaction_options(budgets: Dictionary) -> Dictionary:
 		"max_file_bytes": GFVariantData.get_option_int(budgets, "max_file_bytes"),
 		"max_total_bytes": GFVariantData.get_option_int(budgets, "max_total_bytes"),
 		"max_backup_bytes": GFVariantData.get_option_int(budgets, "max_total_bytes"),
-		"scan_filesystem": false,
 	}
 
 

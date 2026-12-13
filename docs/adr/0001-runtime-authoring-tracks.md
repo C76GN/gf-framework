@@ -1,36 +1,19 @@
-# ADR-0001: Separate Runtime and Authoring tracks
+# ADR-0001　游戏运行时与编辑器工具如何分工
 
-- Status: Accepted
-- Date: 2026-08-23
-- Amended: 2026-08-26
+**状态** 已采纳 · 2026-08-23 决定，2026-08-26 修订发行方式
 
-## Context
+## 背景
 
-The original decision separated Runtime from Authoring because `gf.kernel` combined exported-game lifecycle code with editor-host responsibilities, while broad dependencies on `gf.standard.base` made internal module names describe more separation than the source ownership actually provided.
+游戏生命周期和编辑器宿主曾由同一批代码承担。游戏复用一个辅助函数，就可能间接加载只有编辑器才提供的类型。模块名称本身无法阻止这种依赖。
 
-GF 11 subsequently retired the user-facing Package Manager and modular distribution. Runtime and Authoring therefore remain useful repository ownership and dependency boundaries, but they are not independently installable products.
+## 决策
 
-## Decision
+运行时（Runtime）提供游戏运行与导出后需要的能力。编辑器工具（Authoring）可以调用运行时，运行时不得直接或间接依赖编辑器、仓库维护工具或测试插件。单一模块使用的逻辑由该模块维护。多个独立模块需要同一机制时，再提取到它们都能依赖的公共层。
 
-GF keeps two source and maintenance tracks inside one complete addon:
+GF 11 起，游戏项目统一安装完整的 `addons/gf`。模块描述符用于标记归属和检查依赖。项目在本地选择启用哪些内置扩展。早期按模块发行和使用包管理器的方案已取消。
 
-- Runtime owns only code required by a running or exported game.
-- Authoring owns editor-host and development-time tools and may depend on Runtime.
+## 影响
 
-GF releases Runtime and Authoring together in the complete `gf-framework-<version>.zip`, with the full `addons/gf` directory at its install boundary. GF does not publish runtime-only, authoring-only, kernel-only, per-module, or preset archives, and it does not provide a Package Manager. Internal module descriptors exist only for source ownership, dependency validation, tests, and maintenance tooling; they are not installation units.
+改动公共能力时，要同时检查编辑器调用链和导出后的加载行为。维护者可以移动源码或调整内部模块，只要依赖方向和安装边界仍成立。若考虑重新拆包，还要解决独立升级、依赖组合和导出验证的成本。
 
-Repository maintenance remains a separate, non-shipped toolchain. `gf.standard.base` is limited to mechanisms shared by multiple independent Runtime areas, while single-owner implementation returns to its owning source area. Optional bundled extensions remain present in the complete addon and are selected locally through `GF Extensions`; local enablement does not create another distribution track.
-
-The campaign does not remove or redesign `GFRuntimeAgentEnvironment`, `GFAsyncKeyedGate`, `GFAsyncGateLease`, `GFAudioBackend`, or `GFHapticBackend`.
-
-## Consequences
-
-- Runtime cannot depend on editor, distribution, or maintenance paths.
-- Editor and source-ownership moves require internal descriptor, smoke, and boundary-test updates.
-- Install and upgrade guidance always replaces the complete `addons/gf` directory; source-track boundaries never imply selective downloads.
-- No compatibility shim is required for internal GF 11 source reorganization.
-- Deferred Runtime interfaces remain reviewable future investments rather than deletion targets in this campaign.
-
-## Decision history
-
-The 2026-08-23 version described Runtime and Authoring as separately composed product artifacts and assigned package management and distribution presets to Authoring. The 2026-08-26 amendment supersedes those distribution conclusions after GF 11 retired modular installation, while preserving the original dependency direction and source-ownership rationale.
+[分层与扩展约束](../maintainers/index.md) · [共享文件读写的归属](0007-runtime-file-io.md) · [独立测试工具的发行边界](0008-independent-testing.md)

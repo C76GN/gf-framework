@@ -4,6 +4,15 @@ Run the same checks with the same failure criteria, and measure expensive work b
 
 Before a long Full run, prefer cheap checks for the changed surface: `python tools/gf_gdscript_readability.py --path <changed-file>` catches layout issues, and Catalog contract tests catch stale command snapshots and timeout expectations. Use owned LSP diagnostics for typed GDScript changes, since passing runtime assertions does not establish a warning-clean result. These focused checks help find failures early; the required complete gates remain unchanged.
 
+## Investigating missing evidence
+
+[ADR-0003](../adr/0003-validation-authority.md) describes when a result can count toward a gate. Trace a missing result through the same invocation before attempting a retry.
+
+1. Check the required actions, dependencies and time budgets in the [validation catalog](../../tools/gf_validation_catalog.py). Each isolated lane runs its own prerequisites.
+2. Check the source fingerprint, Git environment and working directory used for the [isolated workspace](../../tools/gf_parallel_validation.py). The authoritative language service runs in a private Godot process. Leave an existing editor session alone.
+3. Inspect the [supervisor](../../tools/gf_process_supervisor.py) report for timeouts, incomplete cleanup or truncated output. Distinguish lost process output from a shortened diagnostic excerpt in the final report. Keep the original evidence when determining which check failed.
+4. If a result was rejected while joining reports, compare its action identity, dependency fingerprints and source binding against the plan. See the [evidence tests](../../tests/gf_core/tools/test_gf_validation_evidence.py) for rejected inputs.
+
 ## Temporary validation files
 
 Project Layout and Code Quality native fixtures prefer `build/validation/`. Git ignores this directory, and `build/.gdignore` excludes it from Godot's resource scan. If the fixture would write inside the read-only analysis target or exceed its Windows path budget, the runner selects a compatible temporary directory.

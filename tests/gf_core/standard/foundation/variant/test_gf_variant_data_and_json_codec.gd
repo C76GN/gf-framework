@@ -7,6 +7,68 @@ extends GutTest
 const _GF_VARIANT_ACCESS_SCRIPT = preload("res://addons/gf/kernel/core/gf_variant_access.gd")
 
 
+func test_exact_fields_respect_original_key_types_and_order() -> void:
+	var payload: Dictionary = { &"b": 1, &"a": null }
+	var names: Array[String] = ["a", "b"]
+	assert_false(GFVariantData.has_exact_fields(payload, names))
+	assert_true(
+		GFVariantData.has_exact_fields(
+			payload,
+			names,
+			TYPE_NIL
+		)
+	)
+	assert_true(
+		GFVariantData.has_exact_fields(
+			payload,
+			names,
+			TYPE_STRING_NAME
+		)
+	)
+	assert_false(
+		GFVariantData.has_ordered_fields(
+			payload,
+			names,
+			TYPE_STRING_NAME
+		)
+	)
+	assert_true(
+		GFVariantData.has_ordered_fields(
+			payload,
+			[&"b", &"a"],
+			TYPE_STRING_NAME
+		)
+	)
+	assert_false(
+		GFVariantData.has_exact_fields(
+			payload,
+			["b", &"b"],
+			TYPE_NIL
+		)
+	)
+	assert_false(
+		GFVariantData.has_ordered_fields(
+			payload,
+			["b", "b"],
+			TYPE_NIL
+		)
+	)
+	assert_false(
+		GFVariantData.has_exact_fields(
+			payload,
+			["a"],
+			TYPE_NIL
+		)
+	)
+	assert_false(
+		GFVariantData.has_exact_fields(
+			{ 1: true },
+			[1],
+			TYPE_NIL
+		)
+	)
+
+
 func test_complete_codec_results_distinguish_failure_from_valid_null_and_marker_shaped_data() -> void:
 	var encoded_null: Dictionary = GFVariantJsonCodec.variant_to_json_compatible_result(null)
 	assert_true(GFVariantData.get_option_bool(encoded_null, "ok"))

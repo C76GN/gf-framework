@@ -35,6 +35,22 @@ func test_cleanup_runs_callbacks_in_lifo_order() -> void:
 	)
 
 
+func test_cleanup_drops_last_async_callback_and_its_return_value_before_release_checks() -> void:
+	var lifecycle_scope: GF_TEST_LIFECYCLE_SCOPE_SCRIPT = GF_TEST_LIFECYCLE_SCOPE_SCRIPT.new(get_tree())
+	var instance_id: int = _register_captured_object(lifecycle_scope)
+
+	var report: Dictionary = await lifecycle_scope.cleanup(1)
+
+	assert_false(
+		is_instance_id_valid(instance_id),
+		"清理器不应保留闭包及其返回值。"
+	)
+	assert_true(
+		_report_bool(report, "ok"),
+		"仅由清理回调持有的对象应在释放核验时通过。"
+	)
+
+
 func test_cleanup_waits_for_queue_free_and_verifies_weak_release() -> void:
 	var lifecycle_scope: GF_TEST_LIFECYCLE_SCOPE_SCRIPT = GF_TEST_LIFECYCLE_SCOPE_SCRIPT.new(get_tree())
 	var owned_node: Node = Node.new()
@@ -84,6 +100,54 @@ func test_cleanup_waits_for_queue_free_and_verifies_weak_release() -> void:
 	)
 
 
+func test_scene_structure_reports_missing_and_reparented_baseline_instances() -> void:
+	var parent: Node = Node.new()
+	var moved: Node = Node.new()
+	var removed: Node = Node.new()
+	add_child_autofree(parent)
+	parent.add_child(moved)
+	parent.add_child(removed)
+	var moved_path: String = str(moved.get_path())
+	var removed_path: String = str(removed.get_path())
+	var removed_id: int = removed.get_instance_id()
+	var scope: GF_TEST_LIFECYCLE_SCOPE_SCRIPT = GF_TEST_LIFECYCLE_SCOPE_SCRIPT.new(get_tree())
+	scope.observe_scene_changes(true)
+	moved.reparent(self)
+	removed.free()
+
+	var report: Dictionary = await scope.cleanup(1)
+	var expected_missing: Array[Dictionary] = [
+		{
+			"instance_id": removed_id,
+			"parent_id": parent.get_instance_id(),
+			"path": removed_path,
+		},
+	]
+	var expected_reparented: Array[Dictionary] = [
+		{
+			"instance_id": moved.get_instance_id(),
+			"parent_id": parent.get_instance_id(),
+			"path": moved_path,
+			"current_parent_id": get_instance_id(),
+			"current_path": str(moved.get_path()),
+		},
+	]
+	moved.reparent(parent)
+	assert_false(_report_bool(report, "ok"))
+	assert_eq(
+		_report_array(report, "missing_nodes"),
+		expected_missing
+	)
+	assert_eq(
+		_report_array(report, "reparented_nodes"),
+		expected_reparented
+	)
+	assert_eq(
+		_report_array(report, "remaining_nodes"),
+		[]
+	)
+
+
 func test_cleanup_is_one_shot_and_rejects_invalid_callbacks() -> void:
 	var lifecycle_scope: GF_TEST_LIFECYCLE_SCOPE_SCRIPT = GF_TEST_LIFECYCLE_SCOPE_SCRIPT.new(get_tree())
 	var events: Array[String] = []
@@ -116,6 +180,22 @@ func test_cleanup_is_one_shot_and_rejects_invalid_callbacks() -> void:
 
 
 # --- 私有/辅助方法 ---
+
+func _register_captured_object(lifecycle_scope: GF_TEST_LIFECYCLE_SCOPE_SCRIPT) -> int:
+	var held: RefCounted = RefCounted.new()
+	var instance_id: int = lifecycle_scope.expect_released(held, "captured")
+	var registered: bool = lifecycle_scope.defer_cleanup(
+		func() -> RefCounted:
+			await get_tree().process_frame
+			assert_true(
+				is_instance_valid(held),
+				"异步清理完成前捕获对象应保持有效。"
+			)
+			return held
+	)
+	assert_true(registered, "应成功登记异步清理回调。")
+	return instance_id
+
 
 func _report_array(report: Dictionary, key: String) -> Array:
 	var raw_value: Variant = report.get(key)

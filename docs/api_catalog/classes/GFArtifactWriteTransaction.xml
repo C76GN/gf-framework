@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFArtifactWriteTransaction" path="addons/gf/kernel/editor/gf_artifact_write_transaction.gd" module="kernel" extends="RefCounted" classDigest="2a9740355a0c4c3fdea08b91ce848206065e320b28b92678c0bdf05a6a4ba8fa">
+<class name="GFArtifactWriteTransaction" path="addons/gf/kernel/core/gf_artifact_write_transaction.gd" module="kernel" extends="RefCounted" classDigest="56086bf6ebbf46ec4d0f28a82f9fb65731d0d98f982cbc1428f9594456db371d">
 	<description>GFArtifactWriteTransaction: 运行时与制作工具共用的多产物文件提交事务。
 在显式资源根、文件数量和字节预算内预检文本、字节或临时文件产物，
 先把全部内容写入目标同目录的 staging 文件，再逐项替换目标。任一提交
@@ -9,7 +9,7 @@
 allowed_roots 必须位于调用方信任且不会被本机其他进程恶意交换 junction
 的目录；实现会在 rename、删除和恢复前后复核可观察的路径、内容与 sidecar
 身份，并在漂移时 fail closed，而不是盲目破坏未知文件。文件提交与恢复
-可在普通运行时使用；可选的资源文件系统刷新仅在编辑器中执行。</description>
+可在普通运行时使用。制作工具在事务完成后自行刷新文件系统。</description>
 	<tags>
 		<tag name="api">public</tag>
 		<tag name="category">runtime_service</tag>
@@ -185,7 +185,7 @@ source_path 只在 commit() 期间读取，不会被移动或删除。</descript
 				<tag name="param">options: 批次边界选项。</tag>
 				<tag name="return">JSON-safe 预检报告。</tag>
 				<tag name="schema">entries: Array[Dictionary]，每项包含 kind、target_path、对应内容和可选 entry 选项。</tag>
-				<tag name="schema">options: Dictionary，必须包含非空 allowed_roots；可包含 overwrite_existing、max_file_count、max_file_bytes、max_total_bytes、max_backup_bytes、dry_run、scan_filesystem 和 metadata。</tag>
+				<tag name="schema">options: Dictionary，必须包含非空 allowed_roots；可包含 overwrite_existing、max_file_count、max_file_bytes、max_total_bytes、max_backup_bytes、dry_run 和 metadata。</tag>
 				<tag name="schema">return: Dictionary，包含 ok、status、entry_count、changed_count、unchanged_count、total_bytes、backup_bytes、issues、entries 和 metadata。</tag>
 				<tag name="since">10.0.0</tag>
 			</tags>
@@ -203,7 +203,7 @@ dry_run 为 true 时只执行完整预检。成功写入时全部 staging 文件
 				<tag name="param">options: 批次边界选项。</tag>
 				<tag name="return">JSON-safe 提交报告。</tag>
 				<tag name="schema">entries: Array[Dictionary]，每项包含 kind、target_path、对应内容和可选 entry 选项。</tag>
-				<tag name="schema">options: Dictionary，必须包含非空 allowed_roots；可包含 overwrite_existing、max_file_count、max_file_bytes、max_total_bytes、max_backup_bytes、dry_run、scan_filesystem 和 metadata。</tag>
+				<tag name="schema">options: Dictionary，必须包含非空 allowed_roots；可包含 overwrite_existing、max_file_count、max_file_bytes、max_total_bytes、max_backup_bytes、dry_run 和 metadata。</tag>
 				<tag name="schema">return: closed Dictionary，始终且仅包含 ok、status、entry_count、written_count、unchanged_count、total_bytes、backup_bytes、rolled_back、rollback_complete、recovery_required、recovery_action、recovery_transaction、issues、reports 和 metadata；backup_bytes 是 changed target snapshots 与单个 rollback restore working copy 的最大并发占用；recovery_required 为 true 时，调用方必须按 recovery_action 将 recovery_transaction 原样交给 rollback() 或 complete()。</tag>
 				<tag name="since">10.0.0</tag>
 			</tags>

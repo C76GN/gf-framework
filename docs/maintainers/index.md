@@ -2,7 +2,7 @@
 
 本页收拢 GF 项目的维护规则、分层边界、扩展约束、生成文档和发布检查流程。面向使用者的项目实践建议维护在 `docs/zh/overview/best-practices/index.md`；公开 API 的可见性、类型分类和文档标签规范见仓库根目录的 `API_SURFACE.md`。编辑器层维护约束见 `docs/maintainers/editor.md`。
 
-框架设计与评审遵循[架构设计原则](architecture-principles.md)。
+框架设计与评审遵循[架构设计原则](architecture-principles.md)。评估跨模块改动时，可按问题查阅[架构决策记录](../adr/index.md)，了解已有保证和当初的取舍。
 
 多人审查未提交改动时，先固定 base、HEAD、Git 状态、已暂存和未暂存的二进制 diff，以及涉及的文件、未跟踪文件和评审规则的内容摘要与文件身份。所有评审者读取同一份只读快照，汇总前重新核对原输入；工作树或规则已变动时，重审受影响的部分。框架测试使用的工作区快照工具只覆盖相应测试流程。
 
@@ -425,3 +425,5 @@ python tools\check_docs_quality.py --fail-fragments
 - Changelog 的版本、API Changes 和 Migration Guide 应保持事实一致；翻译可以不同，但不得让两个语言版本描述出不同迁移路径。
 
 双语文档准备阶段不建议先批量生成粗糙译文。应先保证中文主线页面边界稳定、重复内容归零、示例可运行，再按编号逐页翻译和校验。
+
+[GF Testing 与组件安装校验](testing-and-installation.md)

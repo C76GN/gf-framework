@@ -2,14 +2,14 @@
 
 [API Reference](../index.md) / [Kernel](../kernel.md) / [类索引](index.md)
 
-- 路径：`addons/gf/kernel/editor/gf_artifact_write_transaction.gd`
+- 路径：`addons/gf/kernel/core/gf_artifact_write_transaction.gd`
 - 模块：`Kernel`
 - 继承：`RefCounted`
 - API：`public`
 - 类别：运行时服务 (`runtime_service`)
 - 首次版本：`10.0.0`
 
-运行时与制作工具共用的多产物文件提交事务。 在显式资源根、文件数量和字节预算内预检文本、字节或临时文件产物， 先把全部内容写入目标同目录的 staging 文件，再逐项替换目标。任一提交 失败时逆序恢复已有目标并删除本次新增目标。该类不解释产物格式、生成器 业务、导入策略或远端发布目标，也不把进程中断或系统崩溃下的多文件 持久化误称为 crash-atomic。GDScript 文件 API 无法固定父目录句柄，因此 allowed_roots 必须位于调用方信任且不会被本机其他进程恶意交换 junction 的目录；实现会在 rename、删除和恢复前后复核可观察的路径、内容与 sidecar 身份，并在漂移时 fail closed，而不是盲目破坏未知文件。文件提交与恢复 可在普通运行时使用；可选的资源文件系统刷新仅在编辑器中执行。
+运行时与制作工具共用的多产物文件提交事务。 在显式资源根、文件数量和字节预算内预检文本、字节或临时文件产物， 先把全部内容写入目标同目录的 staging 文件，再逐项替换目标。任一提交 失败时逆序恢复已有目标并删除本次新增目标。该类不解释产物格式、生成器 业务、导入策略或远端发布目标，也不把进程中断或系统崩溃下的多文件 持久化误称为 crash-atomic。GDScript 文件 API 无法固定父目录句柄，因此 allowed_roots 必须位于调用方信任且不会被本机其他进程恶意交换 junction 的目录；实现会在 rename、删除和恢复前后复核可观察的路径、内容与 sidecar 身份，并在漂移时 fail closed，而不是盲目破坏未知文件。文件提交与恢复 可在普通运行时使用。制作工具在事务完成后自行刷新文件系统。
 
 ## 成员概览
 
@@ -333,7 +333,7 @@ static func get_preflight_report(entries: Array[Dictionary], options: Dictionary
 结构：
 
 - `entries`: Array[Dictionary]，每项包含 kind、target_path、对应内容和可选 entry 选项。
-- `options`: Dictionary，必须包含非空 allowed_roots；可包含 overwrite_existing、max_file_count、max_file_bytes、max_total_bytes、max_backup_bytes、dry_run、scan_filesystem 和 metadata。
+- `options`: Dictionary，必须包含非空 allowed_roots；可包含 overwrite_existing、max_file_count、max_file_bytes、max_total_bytes、max_backup_bytes、dry_run 和 metadata。
 - `return`: Dictionary，包含 ok、status、entry_count、changed_count、unchanged_count、total_bytes、backup_bytes、issues、entries 和 metadata。
 
 <a id="member-gfartifactwritetransaction-methods-commit"></a>
@@ -361,7 +361,7 @@ static func commit(entries: Array[Dictionary], options: Dictionary = {}) -> Dict
 结构：
 
 - `entries`: Array[Dictionary]，每项包含 kind、target_path、对应内容和可选 entry 选项。
-- `options`: Dictionary，必须包含非空 allowed_roots；可包含 overwrite_existing、max_file_count、max_file_bytes、max_total_bytes、max_backup_bytes、dry_run、scan_filesystem 和 metadata。
+- `options`: Dictionary，必须包含非空 allowed_roots；可包含 overwrite_existing、max_file_count、max_file_bytes、max_total_bytes、max_backup_bytes、dry_run 和 metadata。
 - `return`: closed Dictionary，始终且仅包含 ok、status、entry_count、written_count、unchanged_count、total_bytes、backup_bytes、rolled_back、rollback_complete、recovery_required、recovery_action、recovery_transaction、issues、reports 和 metadata；backup_bytes 是 changed target snapshots 与单个 rollback restore working copy 的最大并发占用；recovery_required 为 true 时，调用方必须按 recovery_action 将 recovery_transaction 原样交给 rollback() 或 complete()。
 
 <a id="member-gfartifactwritetransaction-methods-begin"></a>

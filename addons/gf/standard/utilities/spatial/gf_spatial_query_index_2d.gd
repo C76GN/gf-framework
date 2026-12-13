@@ -729,6 +729,34 @@ func get_json_compatible_debug_snapshot(options: Dictionary = {}) -> Dictionary:
 	)
 
 
+# --- 框架内部方法 ---
+
+## 为自行排序的调用方返回去重的 StringName 身份，无需构造公开的记录快照。
+## [br]
+## @api framework_internal
+## [br]
+## @param center: 已验证的世界坐标。
+## [br]
+## @param radius: 非负世界半径，零半径沿用点查询边界。
+## [br]
+## @return 无序的 StringName 身份。
+func _query_name_ids_in_radius(center: Vector2, radius: float) -> Array[StringName]:
+	if radius == 0.0:
+		return _unique_name_ids(_query_point_candidate_keys(center))
+	return _unique_name_ids(_query_radius_candidate_keys(center, radius))
+
+
+## 获取矩形内的名称身份，调用方已规范化矩形。
+## [br]
+## @api framework_internal
+## [br]
+## @param area: 有限非负矩形。
+## [br]
+## @return 无序的 StringName 身份。
+func _query_name_ids_in_rect(area: Rect2) -> Array[StringName]:
+	return _unique_name_ids(_query_rect_candidate_keys(area))
+
+
 # --- 私有/辅助方法 ---
 
 ## 清理失效实体，使用树剪枝后按原矩形检查严格相交。
@@ -854,6 +882,21 @@ func _query_point_linear_keys(point: Vector2) -> Array[String]:
 			point
 		):
 			result.append(entity_key)
+	return result
+
+
+## 只提取以 StringName 写入的实体身份，不把可变记录或索引私有键暴露给查询方。
+## [br]
+## @api private
+func _unique_name_ids(keys: Array[String]) -> Array[StringName]:
+	var result: Array[StringName] = []
+	var seen: Dictionary[StringName, bool] = {}
+	for key: String in keys:
+		var record: Dictionary = _records.get(key, {})
+		var value: Variant = record.get("entity")
+		if value is StringName and not seen.has(value):
+			seen[value] = true
+			result.append(value)
 	return result
 
 

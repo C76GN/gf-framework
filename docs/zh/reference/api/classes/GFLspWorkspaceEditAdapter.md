@@ -91,7 +91,7 @@ static func build_plan( workspace_edit: Dictionary, workspace_snapshot: Dictiona
 static func commit_plan(plan: GFLspWorkspaceEditPlan, workspace_snapshot: Dictionary) -> Dictionary:
 ```
 
-在绑定状态仍一致时一次性提交计划。 提交前会重新验证计划 SHA、当前工作区身份与版本、全部文档 saved/version/hash， 并重新读取磁盘严格 UTF-8 字节。通过后计划先被消费，再以 scan_filesystem=false 调用 GFArtifactWriteTransaction；失败报告会原样保留需要调用方处理的恢复句柄。
+在绑定状态仍一致时一次性提交计划。 提交前会重新验证计划 SHA、当前工作区身份与版本、全部文档 saved/version/hash， 并重新读取磁盘严格 UTF-8 字节。通过后计划先被消费，再由宿主 调用 GFArtifactWriteTransaction；失败报告会原样保留需要调用方处理的恢复句柄。
 
 参数：
 

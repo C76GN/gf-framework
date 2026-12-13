@@ -2,6 +2,14 @@
 extends RefCounted
 
 
+# --- 常量 ---
+
+## 在全局脚本缓存建立之前也能验证原始字节。
+## [br]
+## @api private
+const _UTF8 = preload("res://addons/gf/kernel/core/gf_utf8.gd")
+
+
 # --- 框架内部方法 ---
 
 ## 将项目资源路径或绝对路径规范为存在的本地目录，并拒绝链接路径。
@@ -81,7 +89,7 @@ static func read_text(path: String, max_bytes: int) -> Dictionary:
 			size_bytes,
 			consumed_bytes
 		)
-	if not _valid_utf8(bytes):
+	if not _UTF8.is_decodable_text(bytes):
 		return _failure(
 			"输入不是有效 UTF-8 文本。",
 			size_bytes,
@@ -97,58 +105,6 @@ static func read_text(path: String, max_bytes: int) -> Dictionary:
 
 
 # --- 私有/辅助方法 ---
-
-## 在调用引擎解码前拒绝截断、过长编码、代理字符和超范围码点。
-## [br]
-## @api private
-static func _valid_utf8(bytes: PackedByteArray) -> bool:
-	var cursor: int = 0
-	while cursor < bytes.size():
-		var first: int = bytes[cursor]
-		if first < 0x80:
-			if first == 0:
-				return false
-			cursor += 1
-			continue
-		var length: int = 0
-		var scalar: int = 0
-		var minimum: int = 0
-		if first >= 0xc2 and first <= 0xdf:
-			length = 2
-			scalar = first & 0x1f
-			minimum = 0x80
-		elif first >= 0xe0 and first <= 0xef:
-			length = 3
-			scalar = first & 0x0f
-			minimum = 0x800
-		elif first >= 0xf0 and first <= 0xf4:
-			length = 4
-			scalar = first & 0x07
-			minimum = 0x10000
-		else:
-			return false
-		if cursor + length > bytes.size():
-			return false
-		for index: int in range(
-			cursor + 1,
-			cursor + length
-		):
-			var continuation: int = bytes[index]
-			if continuation < 0x80 or continuation > 0xbf:
-				return false
-			scalar = (scalar << 6) | (continuation & 0x3f)
-		if (
-			scalar < minimum
-			or scalar > 0x10ffff
-			or (
-				scalar >= 0xd800
-				and scalar <= 0xdfff
-			)
-		):
-			return false
-		cursor += length
-	return true
-
 
 ## 读取失败不暴露部分解码文本。
 ## [br]

@@ -31,6 +31,58 @@ static func load_preview(
 	max_edge: int,
 	options: Dictionary = {}
 ) -> Dictionary:
+	return _preview(
+		path,
+		PackedByteArray(),
+		max_edge,
+		options,
+		true
+	)
+
+
+## 缩小内存中的 PNG，不写临时文件。当前使用有预算的完整解码，禁用后返回 unsupported。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param bytes: 完整的 PNG 原始数据。
+## [br]
+## @param max_edge: 最长边，1 到 4096。
+## [br]
+## @param options: 文件大小预算应用于输入数组。
+## [br]
+## @schema options: Dictionary，max_file_bytes、max_source_pixels、max_full_decode_bytes、allow_full_decode 和可选 cancellation_token。
+## [br]
+## @return 与 load_preview 相同的报告。
+## [br]
+## @schema return: Dictionary，含 status，成功时另含 source_size、size、rgba8、backend。
+static func load_preview_bytes(
+	bytes: PackedByteArray,
+	max_edge: int,
+	options: Dictionary = {}
+) -> Dictionary:
+	return _preview(
+		"",
+		bytes,
+		max_edge,
+		options,
+		false
+	)
+
+
+# --- 私有/辅助方法 ---
+
+## 路径与内存输入使用同一组尺寸、取消和解码预算。
+## [br]
+## @api private
+static func _preview(
+	path: String,
+	bytes: PackedByteArray,
+	max_edge: int,
+	options: Dictionary,
+	from_file: bool
+) -> Dictionary:
 	var token_value: Variant = options.get("cancellation_token")
 	var token: GFCancellationToken = token_value if token_value is GFCancellationToken else null
 	if token != null and token.is_cancel_requested():
@@ -57,34 +109,31 @@ static func load_preview(
 		or pixel_limit < 1
 	):
 		return { "status": &"budget" }
-	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
-	if file == null:
-		return { "status": &"io" }
-	var length: int = file.get_length()
+	var file: FileAccess = null
+	if from_file:
+		file = FileAccess.open(path, FileAccess.READ)
+		if file == null:
+			return { "status": &"io" }
+	var length: int = file.get_length() if from_file else bytes.size()
 	if length > mini(
 		byte_limit,
 		256 << 20
 	):
 		return { "status": &"budget" }
-	var header: PackedByteArray = file.get_buffer(24)
-	if header.size() != 24 or header.hex_encode().left(32) != "89504e470d0a1a0a0000000d49484452":
-		return { "status": &"invalid" }
-	file.big_endian = true
-	file.seek(16)
-	var width: int = file.get_32()
-	var height: int = file.get_32()
-	if (
-		width <= 0
-		or height <= 0
-		or width > 65536
-		or height > 65536
-		or width * height > mini(
-			pixel_limit,
-			256 << 20
-		)
-	):
+	var header: PackedByteArray = file.get_buffer(24) if from_file else bytes.slice(0, 24)
+	var info: Dictionary = GFImageHeader.probe(
+		header,
+		0,
+		-1,
+		{ "max_file_bytes": byte_limit, "max_source_pixels": pixel_limit, }
+	)
+	if info.status == &"budget":
 		return { "status": &"budget" }
-	var source: Vector2i = Vector2i(width, height)
+	if info.status != &"ok" or info.format != &"png":
+		return { "status": &"invalid" }
+	var source: Vector2i = info.size
+	var width: int = source.x
+	var height: int = source.y
 	var major: int = maxi(width, height)
 	var scale_factor: float = float(mini(major, max_edge)) / major
 	var target: Vector2i = Vector2i(
@@ -97,9 +146,10 @@ static func load_preview(
 			roundi(height * scale_factor)
 		)
 	)
-	var physical: String = ProjectSettings.globalize_path(path)
+	var physical: String = ProjectSettings.globalize_path(path) if from_file else ""
 	if (
-		OS.get_name() == "Windows"
+		from_file
+		and OS.get_name() == "Windows"
 		and Engine.get_architecture_name() == "x86_64"
 		and ClassDB.class_exists(&"GfPngPreviewBackend")
 		and ClassDB.class_has_method(
@@ -148,9 +198,13 @@ static func load_preview(
 		return { "status": &"unsupported" }
 	if length + width * height * 16 + target.x * target.y * 4 > slow_limit:
 		return { "status": &"budget" }
-	file.seek(0)
-	var input: PackedByteArray = file.get_buffer(length)
-	file.close()
+	var input: PackedByteArray = bytes
+	if from_file:
+		file.seek(0)
+		input = file.get_buffer(length)
+		file.close()
+	if token != null and token.is_cancel_requested():
+		return { "status": &"cancelled" }
 	if input.size() != length or input.slice(0, 24) != header:
 		return { "status": &"invalid" }
 	var image: Image = Image.new()

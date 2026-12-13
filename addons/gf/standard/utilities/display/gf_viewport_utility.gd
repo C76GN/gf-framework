@@ -484,31 +484,21 @@ func calculate_control_window_rect(
 
 	var scale_x: float = float(content_rect.size.x) / viewport_size.x
 	var scale_y: float = float(content_rect.size.y) / viewport_size.y
-	var physical_position: Vector2i = Vector2i(
-		content_rect.position.x + roundi(control_rect.position.x * scale_x),
-		content_rect.position.y + roundi(control_rect.position.y * scale_y)
+	var physical: Rect2 = Rect2(
+		content_rect.position.x + control_rect.position.x * scale_x,
+		content_rect.position.y + control_rect.position.y * scale_y,
+		control_rect.size.x * scale_x,
+		control_rect.size.y * scale_y
 	)
-	var physical_size: Vector2i = Vector2i(
-		maxi(
-			roundi(control_rect.size.x * scale_x),
-			0
-		),
-		maxi(
-			roundi(control_rect.size.y * scale_y),
-			0
-		)
+	return _finish_control_projection(
+		report,
+		physical,
+		scale_x,
+		scale_y
 	)
 
-	report["ok"] = true
-	report["rect"] = Rect2i(physical_position, physical_size)
-	report["position"] = physical_position
-	report["size"] = physical_size
-	report["scale_x"] = scale_x
-	report["scale_y"] = scale_y
-	return report
 
-
-## 读取 Control 当前全局矩形并换算为物理窗口像素矩形。
+## 读取 Control 所属原生窗口的像素矩形。嵌入窗口或 SubViewport 需显式提供映射并用 calculate_control_window_rect。
 ## [br]
 ## @api public
 ## [br]
@@ -522,25 +512,53 @@ func calculate_control_window_rect(
 ## [br]
 ## @schema return: Dictionary，包含 ok、rect、position、size、scale_x、scale_y、mapping_mode、content_rect、viewport_offset、control_rect、viewport_size 和 window_size。
 func get_control_window_rect(control: Control, viewport: Viewport = null) -> Dictionary:
-	if not is_instance_valid(control):
-		return _make_control_window_rect_report(
-			Rect2(),
-			Vector2.ZERO,
-			Vector2i.ZERO,
-			Rect2i(),
-			{}
+	var failed: Dictionary = _make_control_window_rect_report(
+		Rect2(),
+		Vector2.ZERO,
+		Vector2i.ZERO,
+		Rect2i(),
+		{}
+	)
+	if not is_instance_valid(control) or not control.is_inside_tree():
+		return failed
+	var target: Viewport = control.get_viewport()
+	if (
+		not target is Window
+		or (
+			viewport != null
+			and viewport != target
 		)
-
-	var target_viewport: Viewport = viewport
-	if target_viewport == null:
-		target_viewport = control.get_viewport()
-	var viewport_size: Vector2 = Vector2.ZERO
-	if is_instance_valid(target_viewport):
-		viewport_size = target_viewport.get_visible_rect().size
-	return calculate_control_window_rect(
-		control.get_global_rect(),
-		viewport_size,
-		DisplayServer.window_get_size()
+	):
+		return failed
+	var window: Window = target as Window
+	if window.is_embedded():
+		return failed
+	var mapping: Dictionary = GFWindowLayout.measure(window)
+	if not mapping.ok:
+		return failed
+	var logical: Rect2 = mapping.logical
+	var content: Rect2 = mapping.content
+	var rect: Rect2 = control.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, control.size)
+	if not rect.is_finite() or not rect.end.is_finite():
+		return failed
+	var transform: Transform2D = window.get_final_transform()
+	var physical: Rect2 = transform * rect
+	rect.position -= logical.position
+	var report: Dictionary = _make_control_window_rect_report(
+		rect,
+		logical.size,
+		window.size,
+		Rect2i(
+			content.position.round(),
+			content.size.round()
+		),
+		{ "content_rect": content }
+	)
+	return _finish_control_projection(
+		report,
+		physical,
+		transform.x.x,
+		transform.y.y
 	)
 
 
@@ -666,16 +684,11 @@ func get_window_safe_areas(window: Window, sampler: Callable = Callable()) -> Di
 		if OS.get_name() in ["Android", "iOS"]:
 			visible = DisplayServer.get_display_safe_area()
 		sample = { "surface": surface, "visible": visible }
-	var logical: Rect2 = window.get_visible_rect()
-	var mapping: Transform2D = window.get_final_transform()
-	if (
-		mapping.x.y != 0.0
-		or mapping.y.x != 0.0
-		or mapping.x.x <= 0.0
-		or mapping.y.y <= 0.0
-	):
+	var mapping: Dictionary = GFWindowLayout.measure(window)
+	if not mapping.ok:
 		return { "ok": false }
-	var content: Rect2 = mapping * logical
+	var logical: Rect2 = mapping.logical
+	var content: Rect2 = mapping.content
 	if sample.has("content"):
 		if not sample["content"] is Rect2:
 			return { "ok": false }
@@ -971,6 +984,41 @@ func _map_safe_rect(
 		logical.position + (overlap.position - content.position) * scale,
 		overlap.size * scale
 	)
+
+
+## 完成浮点投影后分别舍入最终位置与大小。报告中的整数内容矩形只用于描述。
+## [br]
+## @api private
+func _finish_control_projection(
+	report: Dictionary,
+	physical: Rect2,
+	scale_x: float,
+	scale_y: float
+) -> Dictionary:
+	if not physical.is_finite() or not physical.end.is_finite():
+		return report
+	var physical_position: Vector2i = Vector2i(
+		roundi(physical.position.x),
+		roundi(physical.position.y)
+	)
+	var physical_size: Vector2i = Vector2i(
+		maxi(
+			roundi(physical.size.x),
+			0
+		),
+		maxi(
+			roundi(physical.size.y),
+			0
+		)
+	)
+
+	report["ok"] = true
+	report["rect"] = Rect2i(physical_position, physical_size)
+	report["position"] = physical_position
+	report["size"] = physical_size
+	report["scale_x"] = scale_x
+	report["scale_y"] = scale_y
+	return report
 
 
 ## 构造窗口矩形换算的初始失败报告及坐标映射输入。

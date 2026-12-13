@@ -608,7 +608,7 @@ static func to_json_compatible_read_report(report: Dictionary, options: Dictiona
 func read_utf8(byte_count: int) -> String:
 ```
 
-读取 UTF-8 字符串。
+读取 UTF-8 字符串。不能表示的零字节按解析错误处理，不推进游标。
 
 参数：
 

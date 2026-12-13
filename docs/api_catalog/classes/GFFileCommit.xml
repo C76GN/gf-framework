@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFFileCommit" path="addons/gf/kernel/core/gf_file_commit.gd" module="kernel" extends="RefCounted" classDigest="20f778f2bf988436a56414bfff457c3a18c9b67af935d47d2f438f969ff5a756">
+	<description>GFFileCommit: 为独占的本地文件写入完整字节并核实替换结果。
+只适用于调用方已授权的可信目录，所有写入者须遵守同一路径的独占约定。
+不提供跨进程条件写入、仅创建、崩溃恢复或掉电持久性保证。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">runtime_service</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants />
+	<properties />
+	<methods>
+		<member kind="method" name="replace">
+			<signature>static func replace( path: String, bytes: PackedByteArray, previous_sha256: String = "" ) -&gt; Dictionary:</signature>
+			<description>在已存在的父目录中暂存、回读并替换文件。可从工作线程同步调用。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">path: user:// 或已授权的本地绝对路径。目标不存在时允许写入。</tag>
+				<tag name="param">bytes: 最多 256 MiB，调用期间不要修改。</tag>
+				<tag name="param">previous_sha256: 非空时要求原件与小写摘要一致。检查不构成原子比较交换。</tag>
+				<tag name="return">state 为 committed 时内容已经核实。unknown 必须人工核对。recovery_dir 非空时保留现场。</tag>
+				<tag name="schema">return: Dictionary，含 state: StringName、error: Error、recovery_dir: String。工作目录中 next 为新文件，previous 为原件副本。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

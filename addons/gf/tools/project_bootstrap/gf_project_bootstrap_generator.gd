@@ -574,7 +574,6 @@ static func _transaction_options(directory: String) -> Dictionary:
 		"max_file_count": 5,
 		"max_file_bytes": 65536,
 		"max_total_bytes": 262144,
-		"scan_filesystem": false,
 	}
 
 

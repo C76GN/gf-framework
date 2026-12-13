@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFUtf8" path="addons/gf/kernel/core/gf_utf8.gd" module="kernel" extends="RefCounted" classDigest="321a628cfe66265b3a7afd3b6ad8fb282dbefcaab70567e1cdf9b7d5e592e3d9">
+	<description>GFUtf8: 只验证 Unicode 标量的 UTF-8 编码。原始零字节由具体格式处理。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">runtime_service</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants />
+	<properties />
+	<methods>
+		<member kind="method" name="is_decodable_text">
+			<signature>static func is_decodable_text(bytes: PackedByteArray) -&gt; bool:</signature>
+			<description>检查 UTF-8 编码及 Godot 字符串无法保留的原始零字节。允许编码签名，是否保留由文本协议决定。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">bytes: 要转换为文本的完整字节。</tag>
+				<tag name="return">编码合法且不含零字节时返回 true，空输入合法。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="is_valid">
+			<signature>static func is_valid(bytes: PackedByteArray) -&gt; bool:</signature>
+			<description>验证整个字节序列，不创建解码字符串。空输入合法。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">bytes: 原始输入。</tag>
+				<tag name="return">截断、过长编码、代理区或超出 Unicode 上限时为 false。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

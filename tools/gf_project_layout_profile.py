@@ -32,12 +32,14 @@ PROJECT_PROFILE_MAX_BYTES = 1024 * 1024
 
 def project_profile_artifacts(*, root: Path = ROOT) -> dict[str, Any]:
 	"""核验受信的布局检查产物，项目配置本身留给原生规则解释。"""
+	base = "addons/gf/tools/project_layout"
+	compiler_path = f"{base}/gf_project_layout_profile_compiler.gd"
+	contract_path = f"{base}/contracts/project_profile_v2.contract.json"
 	paths = (
-		"addons/gf/tools/project_layout/gf_project_layout_session.gd",
-		"addons/gf/tools/project_layout/gf_project_layout_profile_compiler.gd",
-		"addons/gf/tools/project_layout/cli/gf_project_layout_cli.gd",
-		"addons/gf/tools/project_layout/contracts/project_profile_v2.contract.json",
-		"docs/adr/0002-project-layout-authority.md",
+		f"{base}/gf_project_layout_session.gd",
+		compiler_path,
+		f"{base}/cli/gf_project_layout_cli.gd",
+		contract_path,
 	)
 	issues = []
 	artifacts = {}
@@ -50,8 +52,6 @@ def project_profile_artifacts(*, root: Path = ROOT) -> dict[str, Any]:
 		except PinnedReadError as error:
 			issues.append({"kind": error.rule_id, "severity": "error", "path": path})
 	if not issues:
-		compiler_path = paths[1]
-		contract_path = paths[3]
 		declared = re.findall(r'^const _CANONICAL_CONTRACT_SHA256: String = "([a-f0-9]{64})"$',
 			artifacts[compiler_path], re.MULTILINE)
 		actual = hashlib.sha256(artifacts[contract_path].encode("utf-8")).hexdigest()

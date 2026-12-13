@@ -38,14 +38,15 @@ included scope. The native session's profile, inventory, evaluation and graph
 budgets apply independently. A report that exceeds a transport budget is reported
 as unavailable by the CLI; it is not reinterpreted by Python.
 
-Quick and `framework-static` check five trusted artifacts and the native compiler's
-pinned contract digest without launching Godot. This checks source freshness, not
-profile semantics. `framework-integration` runs executable native acceptance: a target fixture
-contains an autoload sentinel and 20,050 generated files. The generated directory
-is explicitly excluded, the required source remains protected, included inventory
-completes below 20,000 files, the target hashes stay equal and the sentinel is never
-executed. The native GUT suite owns rule semantics, strict JSON, budgets, capture
-identity and producer/consumer regression coverage.
+Quick and `framework-static` check the session, compiler, CLI entry point and
+profile contract without launching Godot. They compare the contract bytes with
+the digest pinned by the compiler. [ADR-0002](../adr/0002-project-layout-authority.md)
+explains why rule evaluation belongs to GDScript. `framework-integration` runs
+native acceptance against a target fixture that contains an autoload sentinel
+and 20,050 generated files. Excluding the generated directory keeps the inventory
+below 20,000 files. The required source stays protected, the target hashes stay
+equal and the sentinel never runs. The native GUT suite owns rule semantics,
+strict JSON, budgets, capture identity and producer/consumer regression coverage.
 
 When running independent maintenance jobs concurrently in one source workspace,
 set `GF_MAINTENANCE_KEEP_LOGS=1`. Automatic end-of-invocation hygiene observes the

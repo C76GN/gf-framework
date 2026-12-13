@@ -175,7 +175,7 @@ func test_raw_resource_artifact_generates_portable_name_for_unicode_source() -> 
 	)
 	var _configured: GFRawResourceArtifact = artifact.configure("res://数据/补丁.bin", bytes)
 
-	var report: Dictionary = artifact.materialize_temp({ "directory_path": TEMP_ARTIFACT_DIR, "scan_filesystem": false, })
+	var report: Dictionary = artifact.materialize_temp({ "directory_path": TEMP_ARTIFACT_DIR })
 	var materialized_path: String = GFVariantData.get_option_string(report, "path")
 	var generated_file_name: String = materialized_path.get_file()
 
@@ -207,7 +207,7 @@ func test_raw_resource_artifact_bounds_generated_portable_name_length() -> void:
 		)
 	)
 
-	var report: Dictionary = artifact.materialize_temp({ "directory_path": TEMP_ARTIFACT_DIR, "scan_filesystem": false, })
+	var report: Dictionary = artifact.materialize_temp({ "directory_path": TEMP_ARTIFACT_DIR })
 	var generated_file_name: String = GFVariantData.get_option_string(report, "path").get_file()
 
 	assert_true(GFVariantData.get_option_bool(report, "ok"))
@@ -233,13 +233,7 @@ func test_raw_resource_artifact_rejects_nonportable_temp_file_names() -> void:
 		"补丁.bin",
 		"%s.bin" % "a".repeat(256),
 	]:
-		var report: Dictionary = artifact.materialize_temp(
-			{
-				"directory_path": TEMP_ARTIFACT_DIR,
-				"file_name": file_name,
-				"scan_filesystem": false,
-			}
-		)
+		var report: Dictionary = artifact.materialize_temp({ "directory_path": TEMP_ARTIFACT_DIR, "file_name": file_name, })
 		assert_false(
 			GFVariantData.get_option_bool(report, "ok"),
 			"非 portable leaf 必须在 path_join 前拒绝：%s" % file_name
@@ -275,11 +269,11 @@ func test_raw_resource_artifact_uses_bounded_transactional_materialization() -> 
 
 	var budget_report: Dictionary = artifact.materialize_to_path(
 		path,
-		{ "max_file_bytes": 3, "scan_filesystem": false, }
+		{ "max_file_bytes": 3 }
 	)
 	var committed_report: Dictionary = artifact.materialize_to_path(
 		path,
-		{ "max_file_bytes": 4, "scan_filesystem": false, }
+		{ "max_file_bytes": 4 }
 	)
 	artifact.data = PackedByteArray(
 		[
@@ -291,7 +285,7 @@ func test_raw_resource_artifact_uses_bounded_transactional_materialization() -> 
 	)
 	var overwrite_report: Dictionary = artifact.materialize_to_path(
 		path,
-		{ "overwrite": false, "scan_filesystem": false, }
+		{ "overwrite": false }
 	)
 	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
 	var bytes: PackedByteArray = PackedByteArray()
@@ -331,10 +325,7 @@ func test_raw_resource_artifact_preserves_transaction_recovery_handle() -> void:
 		PackedByteArray([7])
 	)
 
-	var report: Dictionary = artifact.materialize_to_path(
-		TEMP_ARTIFACT_DIR.path_join("recovery.bin"),
-		{ "scan_filesystem": false }
-	)
+	var report: Dictionary = artifact.materialize_to_path(TEMP_ARTIFACT_DIR.path_join("recovery.bin"))
 
 	assert_false(GFVariantData.get_option_bool(report, "ok"))
 	assert_eq(

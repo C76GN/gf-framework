@@ -550,7 +550,7 @@ static func to_json_compatible_read_report(report: Dictionary, options: Dictiona
 	return GFVariantData.as_dictionary(_GF_REPORT_VALUE_CODEC_SCRIPT.to_json_compatible(report, options))
 
 
-## 读取 UTF-8 字符串。
+## 读取 UTF-8 字符串。不能表示的零字节按解析错误处理，不推进游标。
 ## [br]
 ## @api public
 ## [br]
@@ -572,7 +572,7 @@ func read_utf8(byte_count: int) -> String:
 		_position,
 		_position + byte_count
 	)
-	if not _is_valid_utf8(slice):
+	if not GFUtf8.is_decodable_text(slice):
 		_last_error = ERR_PARSE_ERROR
 		return ""
 	_position += byte_count
@@ -1082,113 +1082,3 @@ static func _encode_var_uint(value: int) -> PackedByteArray:
 ## @api private
 static func _max_unsigned_value(byte_count: int) -> int:
 	return (1 << (byte_count * 8)) - 1
-
-
-## 校验字节序列是否符合 UTF-8 编码的字节结构。
-## [br]
-## @api private
-static func _is_valid_utf8(bytes: PackedByteArray) -> bool:
-	var index: int = 0
-	while index < bytes.size():
-		var byte_value: int = bytes[index]
-		if byte_value <= 0x7f:
-			index += 1
-		elif byte_value >= 0xc2 and byte_value <= 0xdf:
-			if not _has_continuation_bytes(
-				bytes,
-				index,
-				1
-			):
-				return false
-			index += 2
-		elif byte_value == 0xe0:
-			if (
-				index + 2 >= bytes.size()
-				or bytes[index + 1] < 0xa0
-				or bytes[index + 1] > 0xbf
-				or not _is_continuation_byte(bytes[index + 2])
-			):
-				return false
-			index += 3
-		elif byte_value >= 0xe1 and byte_value <= 0xec:
-			if not _has_continuation_bytes(
-				bytes,
-				index,
-				2
-			):
-				return false
-			index += 3
-		elif byte_value == 0xed:
-			if (
-				index + 2 >= bytes.size()
-				or bytes[index + 1] < 0x80
-				or bytes[index + 1] > 0x9f
-				or not _is_continuation_byte(bytes[index + 2])
-			):
-				return false
-			index += 3
-		elif byte_value >= 0xee and byte_value <= 0xef:
-			if not _has_continuation_bytes(
-				bytes,
-				index,
-				2
-			):
-				return false
-			index += 3
-		elif byte_value == 0xf0:
-			if (
-				index + 3 >= bytes.size()
-				or bytes[index + 1] < 0x90
-				or bytes[index + 1] > 0xbf
-				or not _is_continuation_byte(bytes[index + 2])
-				or not _is_continuation_byte(bytes[index + 3])
-			):
-				return false
-			index += 4
-		elif byte_value >= 0xf1 and byte_value <= 0xf3:
-			if not _has_continuation_bytes(
-				bytes,
-				index,
-				3
-			):
-				return false
-			index += 4
-		elif byte_value == 0xf4:
-			if (
-				index + 3 >= bytes.size()
-				or bytes[index + 1] < 0x80
-				or bytes[index + 1] > 0x8f
-				or not _is_continuation_byte(bytes[index + 2])
-				or not _is_continuation_byte(bytes[index + 3])
-			):
-				return false
-			index += 4
-		else:
-			return false
-	return true
-
-
-## 检查给定起点之后是否存在指定数量的 continuation 字节。
-## [br]
-## @api private
-static func _has_continuation_bytes(
-	bytes: PackedByteArray,
-	start_index: int,
-	count: int
-) -> bool:
-	if start_index + count >= bytes.size():
-		return false
-	for offset: int in range(
-		1,
-		count + 1
-	):
-		if not _is_continuation_byte(bytes[start_index + offset]):
-			return false
-	return true
-
-
-## 判断字节是否属于 UTF-8 continuation-byte 范围。
-## [br]
-## @api private
-static func _is_continuation_byte(value: int) -> bool:
-	return value >= 0x80 and value <= 0xbf

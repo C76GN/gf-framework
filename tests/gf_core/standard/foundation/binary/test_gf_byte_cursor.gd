@@ -3,6 +3,24 @@ extends GutTest
 const GF_BYTE_CURSOR_SCRIPT = preload("res://addons/gf/standard/foundation/binary/gf_byte_cursor.gd")
 
 
+func test_text_nul_rejection_does_not_consume_bytes() -> void:
+	for index: int in 3:
+		var data: PackedByteArray = "ABC".to_utf8_buffer()
+		data[index] = 0
+		assert_true(GFUtf8.is_valid(data))
+		var reader: GF_BYTE_CURSOR_SCRIPT = GF_BYTE_CURSOR_SCRIPT.new(data)
+		var report: Dictionary = reader.try_read_utf8(3)
+		assert_false(GFVariantData.get_option_bool(report, "ok"))
+		assert_eq(
+			GFVariantData.get_option_int(report, "error"),
+			ERR_PARSE_ERROR
+		)
+		assert_eq(
+			reader.read_bytes(3),
+			data
+		)
+
+
 func test_byte_cursor_reads_and_writes_big_endian_values() -> void:
 	var cursor: GF_BYTE_CURSOR_SCRIPT = GF_BYTE_CURSOR_SCRIPT.new()
 	cursor.write_u8(0x12)

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFPngPreview" path="addons/gf/standard/utilities/assets/gf_png_preview.gd" module="standard" extends="RefCounted" classDigest="aed67b61dea72a0b20d69a9f57ac79b3c90fd8156980e82625e1068fb1a6fc88">
+<class name="GFPngPreview" path="addons/gf/standard/utilities/assets/gf_png_preview.gd" module="standard" extends="RefCounted" classDigest="ef08974ab02b57594ebfc1777ead6faa44cdb5559d4cca923e87106e3244cbd5">
 	<description>从本地 PNG 生成持有独立 RGBA8 字节的预览，可由项目 worker 调用。</description>
 	<tags>
 		<tag name="api">public</tag>
@@ -22,6 +22,20 @@
 				<tag name="return">预览或失败状态。</tag>
 				<tag name="schema">options: max_file_bytes、max_source_pixels、max_full_decode_bytes、allow_full_decode 和可选 cancellation_token: GFCancellationToken。</tag>
 				<tag name="schema">return: status 为 ok、io、invalid、unsupported、budget 或 cancelled。成功含 source_size、size、rgba8、backend。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="load_preview_bytes">
+			<signature>static func load_preview_bytes( bytes: PackedByteArray, max_edge: int, options: Dictionary = {} ) -&gt; Dictionary:</signature>
+			<description>缩小内存中的 PNG，不写临时文件。当前使用有预算的完整解码，禁用后返回 unsupported。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">bytes: 完整的 PNG 原始数据。</tag>
+				<tag name="param">max_edge: 最长边，1 到 4096。</tag>
+				<tag name="param">options: 文件大小预算应用于输入数组。</tag>
+				<tag name="return">与 load_preview 相同的报告。</tag>
+				<tag name="schema">options: Dictionary，max_file_bytes、max_source_pixels、max_full_decode_bytes、allow_full_decode 和可选 cancellation_token。</tag>
+				<tag name="schema">return: Dictionary，含 status，成功时另含 source_size、size、rgba8、backend。</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>

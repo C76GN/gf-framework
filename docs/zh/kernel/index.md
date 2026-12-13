@@ -1,5 +1,45 @@
 # Kernel 总览
 
+## 在初始化之前读取数据
+
+在网络接收或归档解包之后直接用 `GFJsonDocumentReader.parse_bytes()`。字节入口和 `read_file()` 共享根类型、重复成员、精确整数、最大深度和节点预算。摘要覆盖原始字节，内存入口的 `source_path` 为空。`max_bytes` 限制转换之前的字节数，单个字符串的长度按解码后的 Unicode 码点计。`GFUtf8.is_valid(bytes)` 可用于非 JSON 数据，它接受合法的零字节。文本解码前可用 `GFUtf8.is_decodable_text(bytes)` 检查编码和嵌入的零字节。GFByteCursor 读取 UTF-8 失败时保留原位置。GFSourceTextLoader 的文件和自定义字节入口会拒绝包含零字节的文本，避免截断后继续计算摘要。JSON 文档入口还会拒绝表示 U+0000 的转义。
+
+```gdscript
+var result := GFJsonDocumentReader.parse_bytes(
+	packet,
+	GFJsonDocumentReader.Root.OBJECT,
+	{
+		"max_bytes": 65536,
+		"reject_duplicate_members": true,
+		"exact_integers": true,
+		"include_content_sha256": true,
+	}
+)
+if result.ok:
+	consume_document(result.data)
+else:
+	show_error(result.error_kind)
+```
+
+## 在工作线程写入一个文件
+
+`GFFileCommit.replace(path, bytes, previous_sha256)` 首版仅在 Windows 的本地盘符与 `user://` 路径启用。其他系统返回 `ERR_UNAVAILABLE`。项目负责授权、确认覆盖、确保目录可信并统一路径拼写。父目录必须存在。新内容最多 256 MiB，预留新内容、原件副本和目录项所需空间。允许中文文件名。工具写入 `res://` 或一次提交多个文件时使用 `GFArtifactWriteTransaction`。
+
+```gdscript
+var result := GFFileCommit.replace("user://layout.json", encoded, last_digest)
+if result.state == &"committed":
+	mark_saved()
+elif result.state == &"unknown":
+	request_reconciliation()
+else:
+	show_write_failure(result.error)
+if not result.recovery_dir.is_empty():
+	record_recovery_path(result.recovery_dir)
+```
+
+传空摘要表示允许直接替换，也能在目标缺失时写入。非空摘要可发现读后变化，无法消除最后一次检查与提交之间的竞态。调用方须独占目标及其父目录变更权。临时目录与目标同盘，重复取得同一个暂存目录会失败。写入后回读摘要、复制并核对已有原件、提交后核对目标。看到 `unknown`、调用方超时或残留目录时，先检查目标、`previous` 和 `next`。禁止盲目重试或递归删除。这里没有仅创建、并发条件替换、进程崩溃或掉电持久性承诺。
+
+
 Kernel 是 GF 的运行内核，负责全局入口、架构容器、生命周期、事件、命令、查询、场景桥接、依赖解析和编辑器基础设施。它只放框架启动与运行所必需的契约和机制，不依赖标准库或可选扩展的具体实现。
 
 ## 阅读入口

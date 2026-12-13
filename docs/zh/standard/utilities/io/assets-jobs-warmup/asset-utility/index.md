@@ -1,5 +1,24 @@
 # 异步资源加载与缓存
 
+## 图片头与内存预览
+
+`GFImageHeader.read_file(path, options)` 和 `GFImageHeader.probe(bytes, offset, length, options)` 可在分配像素前读取 PNG 或 JPEG 编码尺寸。内存区间的长度为 -1 时读到末尾。默认文件限额 64 MiB，扫描前缀 1 MiB，单边 65536，像素总数 67108864。`status` 分别返回 `ok`、`io`、`truncated`、`invalid`、`budget` 或 `unsupported`。成功仅说明尺寸可读，JPEG 方向和实际解码由调用方处理。
+
+```gdscript
+var header := GFImageHeader.probe(png)
+if header.status == &"ok" and header.format == &"png":
+	var preview := GFPngPreview.load_preview_bytes(
+		png,
+		256,
+		{ "max_full_decode_bytes": 33554432 }
+	)
+	if preview.status == &"ok":
+		display_rgba(preview.size, preview.rgba8)
+```
+
+内存 PNG 走预算内完整解码。`allow_full_decode = false` 返回 `unsupported`。文件路径可复用原生按行后端。取消、损坏、尺寸超限和内存超限均应直接结束。解码预算用于拒绝大图，不能作为 GPU 或进程峰值内存上限。
+
+
 `GFAssetUtility` 通过每消费者独立的 `GFAssetLoadOperation` 和贯穿请求/句柄的 `GFAssetScope` 统一处理 `ResourceLoader` 请求、并发加载合并、缓存、取消、资源句柄和资源分组；底层 threaded request 由显式注入的 `GFResourceBroker` admission。需要把一组资源预热清单保存成项目资源时，可以用 `GFAssetPreloadPlan` 描述路径、分组、pin 策略和加载约束，再交给 `GFAssetUtility.preload_plan_async()` 执行。需要把加载状态传给 UI、日志或项目自定义资源流程时，可以用 `GFResourceLoadState` 表达资源键、路径、状态、进度、错误、资源身份和弱/强引用模式。
 
 ## 阅读入口
@@ -42,5 +61,7 @@ var snapshot := state.to_dictionary()
 ## 大图预览
 
 `GFPngPreview.load_preview(path, 768, {"max_source_pixels": 16777216, "allow_full_decode": false})` 返回 `status`。成功时包含源尺寸、实际尺寸、独立的 RGBA8 字节及所用后端。可在工作线程生成预览，在展示线程检查请求仍然有效后创建纹理。可用 `cancellation_token` 撤销结果。
+
+文件与内存预览都支持直接传入整数预算，也支持从 JSON 读取的等值数值。预览入口统一读取 `max_file_bytes`、`max_source_pixels` 和 `max_full_decode_bytes`，只将前两项转换后的整数交给图片头探测器。单独调用 `GFImageHeader` 时，预算仍须为正整数类型。
 
 Windows x86-64 会先检查原生扩展是否提供经过工作线程验收的静态入口。缺少入口时直接按完整解码预算选择可移植后端。原生入口可以并发调用，对 8 位非交错 RGB/RGBA PNG 按行解码；透明色标记、调色板等格式由可移植后端处理。可移植完整解码受 `max_full_decode_bytes`、输入大小和源像素上限约束。缓存淘汰、细节升级和纹理上传由项目负责。

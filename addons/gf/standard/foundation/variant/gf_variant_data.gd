@@ -54,6 +54,66 @@ const _DEFAULT_MAX_DIFF_COLLECTION_ITEMS: int = 65_536
 
 # --- 公共方法 ---
 
+## 严格检查原始键集合，不转换键或复制值。声明字段必须唯一。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param data: 待检查的原始字典。
+## [br]
+## @schema data: Dictionary，值不参与检查。
+## [br]
+## @param fields: 唯一的字段名数组。
+## [br]
+## @schema fields: Array，元素为 String 或 StringName。
+## [br]
+## @param key_type: 原始键类型，TYPE_STRING、TYPE_STRING_NAME 或允许两者的 TYPE_NIL。
+## [br]
+## @return 键类型和字段集合都符合时为 true。
+static func has_exact_fields(
+	data: Dictionary,
+	fields: Array,
+	key_type: int = TYPE_STRING
+) -> bool:
+	return _match_fields(
+		data,
+		fields,
+		key_type,
+		false
+	)
+
+
+## 按字典插入顺序逐项核对字段，同时检查原始键类型。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param data: 原始字典。
+## [br]
+## @schema data: Dictionary，值不参与检查。
+## [br]
+## @param fields: 按协议顺序声明的唯一字段名。
+## [br]
+## @schema fields: Array，元素为 String 或 StringName。
+## [br]
+## @param key_type: TYPE_STRING、TYPE_STRING_NAME 或允许两者的 TYPE_NIL。
+## [br]
+## @return 顺序、名称和键类型都符合时为 true。
+static func has_ordered_fields(
+	data: Dictionary,
+	fields: Array,
+	key_type: int = TYPE_STRING
+) -> bool:
+	return _match_fields(
+		data,
+		fields,
+		key_type,
+		true
+	)
+
+
 ## 有界复制纯数据值树；共享子容器独立展开，不保留引用身份。
 ## [br]
 ## @api public
@@ -1769,3 +1829,59 @@ static func _is_ascii_digit(code: int) -> bool:
 ## [br]
 static func _escape_diff_path_key(key_text: String) -> String:
 	return key_text.replace("\\", "\\\\").replace("\"", "\\\"")
+
+
+## 遍历实际键验证原始类型。字典自身保证键唯一，有序路径不创建临时集合。
+## [br]
+## @api private
+static func _match_fields(
+	data: Dictionary,
+	fields: Array,
+	key_type: int,
+	ordered: bool
+) -> bool:
+	if data.size() != fields.size() or key_type not in [
+		TYPE_STRING,
+		TYPE_STRING_NAME,
+		TYPE_NIL,
+	]:
+		return false
+	var expected: Dictionary = {}
+	if not ordered:
+		for name: Variant in fields:
+			if (
+				not (
+					name is String
+					or name is StringName
+				)
+				or expected.has(name)
+			):
+				return false
+			expected[name] = true
+	var index: int = 0
+	for key: Variant in data:
+		if (
+			not (
+				key is String
+				or key is StringName
+			)
+			or (
+				key_type != TYPE_NIL
+				and typeof(key) != key_type
+			)
+		):
+			return false
+		if ordered:
+			var field: Variant = fields[index]
+			if (
+				not (
+					field is String
+					or field is StringName
+				)
+				or field != key
+			):
+				return false
+		elif not expected.has(key):
+			return false
+		index += 1
+	return true

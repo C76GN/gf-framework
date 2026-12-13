@@ -67,7 +67,7 @@ const _MAX_GENERATED_EXTENSION_BYTES: int = 32
 ## [br]
 ## @api private
 ## [br]
-const _GF_ARTIFACT_WRITE_TRANSACTION_SCRIPT = preload("res://addons/gf/kernel/editor/gf_artifact_write_transaction.gd")
+const _GF_ARTIFACT_WRITE_TRANSACTION_SCRIPT = preload("res://addons/gf/kernel/core/gf_artifact_write_transaction.gd")
 
 
 # --- 导出变量 ---
@@ -171,7 +171,7 @@ func get_size_bytes() -> int:
 ## [br]
 ## @return 写入报告。
 ## [br]
-## @schema options: Dictionary，可包含 allow_user_path、allow_res_path、overwrite、create_directories、max_file_bytes、max_total_bytes、max_backup_bytes 和 scan_filesystem。
+## @schema options: Dictionary，可包含 allow_user_path、allow_res_path、overwrite、create_directories、max_file_bytes、max_total_bytes 和 max_backup_bytes。
 ## [br]
 ## @schema return: Dictionary with ok, path, reason, size_bytes, metadata, recovery_required, recovery_action, and recovery_transaction. recovery_required 为 true 时，调用方必须按 recovery_action 将 recovery_transaction 原样交给 GFArtifactWriteTransaction.rollback() 或 complete()。
 func materialize_to_path(target_path: String, options: Dictionary = {}) -> Dictionary:
@@ -236,11 +236,6 @@ func materialize_to_path(target_path: String, options: Dictionary = {}) -> Dicti
 			"max_backup_bytes",
 			_GF_ARTIFACT_WRITE_TRANSACTION_SCRIPT.DEFAULT_MAX_BACKUP_BYTES
 		),
-		"scan_filesystem": GFVariantData.get_option_bool(
-			options,
-			"scan_filesystem",
-			true
-		),
 	}
 	var transaction_entries: Array[Dictionary] = [entry]
 	var transaction_report: Dictionary = _commit_materialization(transaction_entries, transaction_options)
@@ -276,7 +271,7 @@ func materialize_to_path(target_path: String, options: Dictionary = {}) -> Dicti
 ## [br]
 ## @return 写入报告。
 ## [br]
-## @schema options: Dictionary，可包含 directory_path、file_name、extension、overwrite、allow_user_path、allow_res_path、max_file_bytes、max_total_bytes、max_backup_bytes 和 scan_filesystem；显式 file_name 必须是最多 255 UTF-8 bytes 的 ASCII portable leaf，禁止 .、..、控制字符、路径分隔符、Windows 保留字符和设备名；省略 file_name 时框架会把来源名收敛为相同上限内的 ASCII portable leaf。
+## @schema options: Dictionary，可包含 directory_path、file_name、extension、overwrite、allow_user_path、allow_res_path、max_file_bytes、max_total_bytes 和 max_backup_bytes；显式 file_name 必须是最多 255 UTF-8 bytes 的 ASCII portable leaf，禁止 .、..、控制字符、路径分隔符、Windows 保留字符和设备名；省略 file_name 时框架会把来源名收敛为相同上限内的 ASCII portable leaf。
 ## [br]
 ## @schema return: Dictionary with ok, path, reason, size_bytes, metadata, recovery_required, recovery_action, and recovery_transaction.
 func materialize_temp(options: Dictionary = {}) -> Dictionary:

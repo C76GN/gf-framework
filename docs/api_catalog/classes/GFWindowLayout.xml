@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFWindowLayout" path="addons/gf/standard/utilities/display/gf_window_layout.gd" module="standard" extends="RefCounted" classDigest="28b9907275ee7ba1e18005815aed812ade1123884486db0569ad12eae90a06e9">
+	<description>GFWindowLayout: 在内容像素、窗口逻辑单位与 UI 布局单位之间换算。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">runtime_service</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants />
+	<properties />
+	<methods>
+		<member kind="method" name="preview_expand">
+			<signature>static func preview_expand( pixels: Vector2i, reference_size: Vector2i, density: float = 1.0 ) -&gt; Dictionary:</signature>
+			<description>离线预测 Canvas Items、Expand、分数缩放的窗口。其他模式请用 from_mapping。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">pixels: 正的客户区像素尺寸。</tag>
+				<tag name="param">reference_size: 项目选定的正参考尺寸。</tag>
+				<tag name="param">density: 要应用到 Window.content_scale_factor 的正数。</tag>
+				<tag name="return">与 from_mapping 一致的窗口映射。</tag>
+				<tag name="schema">return: Dictionary，ok、content、logical、pixels_per_unit、to_pixels、to_logical。失败仅含 ok。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="from_mapping">
+			<signature>static func from_mapping(content: Rect2, logical: Rect2) -&gt; Dictionary:</signature>
+			<description>给出同一帧、同一窗口内明确对应的两个矩形，保留黑边偏移和每轴密度。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">content: 窗口内的内容像素矩形。</tag>
+				<tag name="param">logical: 逻辑可见矩形。</tag>
+				<tag name="return">成功时包含两个方向的坐标变换。退化或非有限输入失败。</tag>
+				<tag name="schema">return: Dictionary，ok 为 bool，content、logical 为 Rect2，pixels_per_unit 为 Vector2，to_pixels、to_logical 为 Transform2D。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="measure">
+			<signature>static func measure(window: Window) -&gt; Dictionary:</signature>
+			<description>读取目标窗口自己的内容映射，不修改设置。嵌入窗口的像素相对于自身。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">window: 已入树的窗口。</tag>
+				<tag name="return">仅支持轴对齐的正向映射。</tag>
+				<tag name="schema">return: Dictionary，与 from_mapping 相同，成功另含 pixels、reference、density、mode、aspect、stretch。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="resolve_ui">
+			<signature>static func resolve_ui( logical: Rect2, requested: float, minimum: float, maximum: float ) -&gt; Dictionary:</signature>
+			<description>将项目请求倍率限制在允许区间，计算均匀缩放时的可用 UI 区域。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">logical: 窗口或安全区的逻辑矩形。</tag>
+				<tag name="param">requested: 已保存的正倍率。</tag>
+				<tag name="param">minimum: 可应用的正下限。</tag>
+				<tag name="param">maximum: 可应用的正上限。</tag>
+				<tag name="return">不会覆盖偏好。非法区间或退化矩形返回失败。</tag>
+				<tag name="schema">return: Dictionary，ok 为 bool，成功含 requested、effective 和 Rect2 类型的 layout。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

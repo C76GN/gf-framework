@@ -4,6 +4,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 在原生解码前检查编码与字符串可表示性。
+## [br]
+## @api private
+const _UTF8 = preload("res://addons/gf/kernel/core/gf_utf8.gd")
+
 ## 复用 kernel 有限字节、深度、UTF-8 与数值安全读取。
 ## [br]
 ## @api private
@@ -116,7 +121,7 @@ func read_path(path: String) -> Dictionary:
 			"error": "Profile 文件读取期间发生变化。",
 			"text": "",
 		}
-	if not _utf8_is_valid(bytes):
+	if not _UTF8.is_decodable_text(bytes):
 		return {
 			"success": false,
 			"profile": {},
@@ -137,58 +142,6 @@ func read_path(path: String) -> Dictionary:
 
 
 # --- 私有/辅助方法 ---
-
-## 解码前验证 UTF-8，防止 native decoder 对非法输入发出非结构化诊断。
-## [br]
-## @api private
-func _utf8_is_valid(bytes: PackedByteArray) -> bool:
-	var index: int = 0
-	while index < bytes.size():
-		var first: int = bytes[index]
-		if first < 0x80:
-			index += 1
-			continue
-		var count: int = (
-			2
-			if first >= 0xC2 and first <= 0xDF
-			else (
-				3
-				if first >= 0xE0 and first <= 0xEF
-				else (
-					4
-					if first >= 0xF0 and first <= 0xF4
-					else 0
-				)
-			)
-		)
-		if count == 0 or index + count > bytes.size():
-			return false
-		var second: int = bytes[index + 1]
-		if (
-			(
-				first == 0xE0
-				and second < 0xA0
-			)
-			or (
-				first == 0xED
-				and second > 0x9F
-			)
-			or (
-				first == 0xF0
-				and second < 0x90
-			)
-			or (
-				first == 0xF4
-				and second > 0x8F
-			)
-		):
-			return false
-		for offset: int in range(1, count):
-			if bytes[index + offset] < 0x80 or bytes[index + offset] > 0xBF:
-				return false
-		index += count
-	return true
-
 
 ## JSON grammar value；数值有限性由 kernel reader 最终复核。
 ## [br]

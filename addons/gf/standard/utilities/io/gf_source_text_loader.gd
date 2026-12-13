@@ -523,10 +523,10 @@ func _load_file_text(
 			caller_span,
 			resolved
 		)
-	if not _is_valid_utf8_bytes(bytes):
+	if not GFUtf8.is_decodable_text(bytes):
 		return _failure(
 			&"invalid_utf8",
-			"Source text file is not valid UTF-8.",
+			"Source text requires valid UTF-8 without NUL.",
 			caller_span,
 			resolved
 		)
@@ -801,10 +801,10 @@ func _make_custom_bytes_loaded_result(
 	caller_span: Variant,
 	loader_metadata: Dictionary
 ) -> Dictionary:
-	if not _is_valid_utf8_bytes(bytes):
+	if not GFUtf8.is_decodable_text(bytes):
 		return _failure(
 			&"invalid_utf8",
-			"Custom source text loader returned invalid UTF-8 bytes.",
+			"Custom source text requires valid UTF-8 without NUL.",
 			caller_span,
 			{
 				"source_key": source_key,
@@ -960,95 +960,6 @@ func _get_cached_result(cache_key: String, caller_span: Variant) -> Dictionary:
 	cached["from_cache"] = true
 	cached["report"] = duplicate_report()
 	return GFResultDictionary.normalize(cached, true)
-
-
-## 检查字节序列是否为合法 UTF-8，拒绝截断、非法续字节、过长编码与无效码位。
-## [br]
-## @api private
-## [br]
-static func _is_valid_utf8_bytes(bytes: PackedByteArray) -> bool:
-	var index: int = 0
-	while index < bytes.size():
-		var first: int = bytes[index]
-		if first <= 0x7f:
-			index += 1
-			continue
-		if first >= 0xc2 and first <= 0xdf:
-			if index + 1 >= bytes.size() or not _is_utf8_continuation(bytes[index + 1]):
-				return false
-			index += 2
-			continue
-		if first >= 0xe0 and first <= 0xef:
-			if index + 2 >= bytes.size():
-				return false
-			var second: int = bytes[index + 1]
-			var third: int = bytes[index + 2]
-			if not _is_utf8_continuation(third):
-				return false
-			if (
-				first == 0xe0
-				and (
-					second < 0xa0
-					or second > 0xbf
-				)
-			):
-				return false
-			if (
-				first == 0xed
-				and (
-					second < 0x80
-					or second > 0x9f
-				)
-			):
-				return false
-			if (
-				first != 0xe0
-				and first != 0xed
-				and not _is_utf8_continuation(second)
-			):
-				return false
-			index += 3
-			continue
-		if first >= 0xf0 and first <= 0xf4:
-			if index + 3 >= bytes.size():
-				return false
-			var second: int = bytes[index + 1]
-			if (
-				first == 0xf0
-				and (
-					second < 0x90
-					or second > 0xbf
-				)
-			):
-				return false
-			if (
-				first == 0xf4
-				and (
-					second < 0x80
-					or second > 0x8f
-				)
-			):
-				return false
-			if (
-				first != 0xf0
-				and first != 0xf4
-				and not _is_utf8_continuation(second)
-			):
-				return false
-			if (not _is_utf8_continuation(bytes[index + 2]) or not _is_utf8_continuation(bytes[index + 3])):
-				return false
-			index += 4
-			continue
-		return false
-	return true
-
-
-## 判断字节是否处于 UTF-8 续字节范围 0x80–0xBF。
-## [br]
-## @api private
-## [br]
-static func _is_utf8_continuation(value: int) -> bool:
-	return value >= 0x80 and value <= 0xbf
 
 
 ## 合并加载器元数据与错误字段；定位有效时记来源错误，否则记普通错误。

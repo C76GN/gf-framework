@@ -22,6 +22,10 @@
     "addons/gf/standard/utilities/display/gf_surface_utility.gd",
     "addons/gf/standard/utilities/display/gf_surface_utility.gd.uid",
     "addons/gf/standard/utilities/display/gf_viewport_utility.gd",
-    "addons/gf/standard/utilities/display/gf_viewport_utility.gd.uid"
+    "addons/gf/standard/utilities/display/gf_viewport_utility.gd.uid",
+    "addons/gf/standard/utilities/display/gf_window_layout.gd",
+    "addons/gf/standard/utilities/display/gf_window_layout.gd.uid",
+    "addons/gf/standard/utilities/display/gf_window_observer.gd",
+    "addons/gf/standard/utilities/display/gf_window_observer.gd.uid"
   ]
 }

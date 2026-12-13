@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFImageHeader" path="addons/gf/standard/utilities/assets/gf_image_header.gd" module="standard" extends="RefCounted" classDigest="effeb031617f9293e596e81bf91dd42d78a0970f862554c773e4c3bdb20b50fa">
+	<description>GFImageHeader: 限量探测 PNG、JPEG 的编码尺寸，不分配像素，不证明完整可解码。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">runtime_service</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants />
+	<properties />
+	<methods>
+		<member kind="method" name="read_file">
+			<signature>static func read_file(path: String, options: Dictionary = {}) -&gt; Dictionary:</signature>
+			<description>读取至多指定前缀，不遍历图像数据。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">path: FileAccess 可读取的图片路径。</tag>
+				<tag name="param">options: 文件、扫描和解码前尺寸预算。</tag>
+				<tag name="return">只报告编码像素，不应用方向元数据。</tag>
+				<tag name="schema">options: Dictionary，正整数 max_file_bytes、max_scan_bytes、max_source_pixels 和 max_dimension，默认分别为 64 MiB、1 MiB、67108864 和 65536。</tag>
+				<tag name="schema">return: Dictionary，status 为 ok、io、truncated、invalid、unsupported 或 budget。成功含 format 与 size。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="probe">
+			<signature>static func probe( bytes: PackedByteArray, offset: int = 0, length: int = -1, options: Dictionary = {} ) -&gt; Dictionary:</signature>
+			<description>在容器内只读指定范围，不复制整个区间。JPEG 最多扫描 4 MiB。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">bytes: 原始字节或容器。</tag>
+				<tag name="param">offset: 图像起点。</tag>
+				<tag name="param">length: 区间长度，-1 表示至末尾。</tag>
+				<tag name="param">options: 与 read_file 相同，文件长度预算应用于区间。</tag>
+				<tag name="return">成功含格式与编码尺寸。遇到扫描上限与实际截断时分别报告。</tag>
+				<tag name="schema">options: Dictionary，支持 max_file_bytes、max_scan_bytes、max_dimension、max_source_pixels。</tag>
+				<tag name="schema">return: Dictionary，status 为 StringName，成功时 format 为 png 或 jpeg，size 为 Vector2i。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

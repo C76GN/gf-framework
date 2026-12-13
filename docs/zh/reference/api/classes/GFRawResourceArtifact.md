@@ -188,7 +188,7 @@ func materialize_to_path(target_path: String, options: Dictionary = {}) -> Dicti
 
 结构：
 
-- `options`: Dictionary，可包含 allow_user_path、allow_res_path、overwrite、create_directories、max_file_bytes、max_total_bytes、max_backup_bytes 和 scan_filesystem。
+- `options`: Dictionary，可包含 allow_user_path、allow_res_path、overwrite、create_directories、max_file_bytes、max_total_bytes 和 max_backup_bytes。
 - `return`: Dictionary with ok, path, reason, size_bytes, metadata, recovery_required, recovery_action, and recovery_transaction. recovery_required 为 true 时，调用方必须按 recovery_action 将 recovery_transaction 原样交给 GFArtifactWriteTransaction.rollback() 或 complete()。
 
 <a id="member-gfrawresourceartifact-methods-materialize_temp"></a>
@@ -214,7 +214,7 @@ func materialize_temp(options: Dictionary = {}) -> Dictionary:
 
 结构：
 
-- `options`: Dictionary，可包含 directory_path、file_name、extension、overwrite、allow_user_path、allow_res_path、max_file_bytes、max_total_bytes、max_backup_bytes 和 scan_filesystem；显式 file_name 必须是最多 255 UTF-8 bytes 的 ASCII portable leaf，禁止 .、..、控制字符、路径分隔符、Windows 保留字符和设备名；省略 file_name 时框架会把来源名收敛为相同上限内的 ASCII portable leaf。
+- `options`: Dictionary，可包含 directory_path、file_name、extension、overwrite、allow_user_path、allow_res_path、max_file_bytes、max_total_bytes 和 max_backup_bytes；显式 file_name 必须是最多 255 UTF-8 bytes 的 ASCII portable leaf，禁止 .、..、控制字符、路径分隔符、Windows 保留字符和设备名；省略 file_name 时框架会把来源名收敛为相同上限内的 ASCII portable leaf。
 - `return`: Dictionary with ok, path, reason, size_bytes, metadata, recovery_required, recovery_action, and recovery_transaction.
 
 <a id="member-gfrawresourceartifact-methods-to_summary_dictionary"></a>

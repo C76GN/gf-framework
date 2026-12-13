@@ -1,6 +1,6 @@
 # GF Framework Context
 
-This file names the concepts used by the GF 11 architecture work. It records product meaning, not an implementation inventory.
+This glossary describes GF concepts. The [architecture decision records](docs/adr/index.md) explain the choices behind them.
 
 ## Product tracks
 
@@ -10,11 +10,15 @@ The code required while a game is running or exported. It owns framework lifecyc
 
 ### Authoring Track
 
-The code used while creating and maintaining a game project. It owns the GF editor host, extension configuration, Project Layout, import/build assistance, and other development-time tools. It may depend on the Runtime Track. The former Package Manager was retired in GF 11; see [Runtime and Authoring tracks](docs/adr/0001-runtime-authoring-tracks.md).
+The code used while creating and maintaining a game project. It owns the GF editor host, extension configuration, Project Layout, import/build assistance, and other development-time tools. It may depend on the Runtime Track. GF ships both tracks as [one complete addon](docs/adr/0001-runtime-authoring-tracks.md).
 
 ### Maintenance Toolchain
 
 Repository-only validation, release, generation, and CI code. It verifies the product tracks but is not shipped as a runtime dependency. A product tool may have a distributable implementation plus a thin repository wrapper; the repository wrapper is not the product.
+
+### GF Testing
+
+An [independently distributed test runner](docs/adr/0008-independent-testing.md) for Godot projects. The Python host evaluates a concrete test plan. The [maintenance toolchain](docs/adr/0003-validation-authority.md) decides which checks GF requires to merge or release.
 
 ## Project Layout
 
@@ -42,11 +46,11 @@ An ordered, reviewable graph of proposed project changes with preconditions, evi
 
 ### Validation Catalog
 
-The single declaration of validation actions, dependencies, inputs, executors, artifacts, time budgets, reuse rules, and intent membership.
+The shared declarations of checks, dependencies, execution modes, time budgets and suite membership. Some checks also declare inputs for advisory impact analysis.
 
 ### Validation Plan
 
-A frozen decision describing which validation actions execute or reuse evidence, why, and in which lanes they run.
+A frozen selection of the required checks, their dependencies and the lanes in which they run.
 
 ### Action Evidence
 
@@ -58,7 +62,7 @@ The closed result obtained by joining a Validation Plan with all required Action
 
 ### Authority
 
-The trust level proven by the origin and verification of evidence. Authority is assigned by a trusted Adapter; it is never accepted from a self-declared report field.
+The trust level established by verifying the origin and contents of evidence. A report cannot assign itself that trust level.
 
 ## Deferred Runtime interfaces
 

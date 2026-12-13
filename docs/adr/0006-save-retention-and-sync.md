@@ -1,28 +1,21 @@
-# ADR-0006: Save retention and revision synchronization
+# ADR-0006　存档跨版本与跨设备同步时如何保留数据
 
-Status: Accepted
+**状态** 已采纳 · 2026-11-14 收录
 
-## Context
+## 背景
 
-Unknown content may need to survive a content rollback without becoming active gameplay state. Cloud writes may succeed after the caller stops waiting, while independent devices or a later local mutation continue changing the record. Loose schema acceptance, timestamp ordering and file copying cannot express these boundaries.
+旧版本读到新装备时，可能需要保留它的数据，暂不让它参与玩法。云端写入超时后，服务端仍可能已经提交。两种情况都要求存档区分当前可用状态与需要保留的事实。
 
-## Decision
+## 决策
 
-Keep document envelopes and known field types strict. A Provider may declare an explicit payload retention policy; absence of a policy continues to support admitted scalar, array and native payloads. Profile state owns retained baselines. Collections use declared stable identity, never array position. Explicit deletion and transaction rollback operate on both runtime projection and retained data. Unknown whole sections require exact IDs.
+**版本回退。** 文档结构和已知字段继续严格校验。项目通过显式策略保留未识别内容，由 Profile 管理保留基线。集合元素按稳定身份匹配，未知分区按精确标识保留。显式删除和事务回滚同时作用于运行时数据与保留内容。
 
-Standard owns one revision synchronization engine independent of Save. Requests freeze namespace, key, operation ID, expected opaque revision, data and local generation. Transport supplies read, remote atomic conditional write, operation idempotency and historical probe. Journal success means durable persistence. Persist intent before dispatch and outcome before reporting committed. Cancellation ends observation; uncertain outcomes retain their original identity for probing.
+**设备同步。** 标准库统一处理远端版本比较和提交查证。一次请求固定记录身份、操作标识、预期远端版本、数据和本地代次。发出前持久化意图，报告提交前持久化结果。取消只结束等待，结果不明时沿用原操作标识查证，防止重复提交。
 
-GFStorageTransfer preserves ordinary Backend comparison, preview, directional copies and explicit merge without claiming CAS or cross-backend atomicity. Conflict reports are frozen values with explicit payload access and payload-free diagnostic summaries.
+**存档接入。** Save 在既有 Profile 事务中绑定账号、已确认版本和本地代次。项目明确上传范围和下载后的完整候选内容。下载落盘前复核本地代次，候选内容与同步检查点一同提交。普通保存与迁移都保留检查点。迟到的确认不得覆盖更新的记录，其他账号的会话不得接管已绑定的存档。
 
-Save composes the Standard engine with the existing Profile transaction coordinator. Framework-owned metadata stores account binding, durable content generation, acknowledged revision/generation and intent. Public project metadata cannot replace that checkpoint; migrations preserve it. Ordinary saves preserve it, and only confirmed physical writes update the in-memory checkpoint. Late write confirmation respects generation order.
+## 影响
 
-Explicit project projection controls uploaded fields and constructs a complete local download candidate. Downloads atomically persist candidate and checkpoint, rechecking the local generation after the transaction barrier. Retained payloads and unknown sections participate in rollback. A session binds credentials through its Transport and rejects another account's Profile binding. No implicit guest merge exists.
+保留数据和记录同步意图增加存储与写入成本。生产服务需提供身份验证、原子条件写入、幂等与历史查证。普通文件复制无法提供这些保证，账号合并也需要项目明确决定。
 
-## Consequences
-
-- No external extension dependency, network SDK, HTTP service or second business transaction engine is introduced.
-- Profile synchronization uses a confirmed document snapshot; unregistered in-memory changes are not silently discovered.
-- A normal upload adds two local transactions. Snapshot, projection and durable intent increase memory and CPU costs. Bounded data validation is not a frame-time guarantee.
-- Read-only preview, standalone record sync, ordinary file transfer, manual/custom conflict resolution and local slot presentation retain explicit entry points.
-- SlotSyncBridge is removed; project documentation combines the existing slot file plan with Transfer when plain file movement is sufficient.
-- Controlled adapters are tests only. Production adapters remain responsible for atomic server revision checks, authentication, idempotency retention and truthful probe results.
+[保留策略](../zh/extensions/save-graph/save-payload-retention.md) · [存档同步](../zh/extensions/save-graph/cloud-sync.md) · [远端传输契约](../zh/standard/utilities/io/storage-snapshot/backends-sync.md)

@@ -2647,9 +2647,9 @@ func _query_items_at_internal(
 	world_radius: float,
 	selectable_only: bool
 ) -> PackedStringArray:
-	var records: Array[Dictionary] = _query_index.query_records_radius(world_position, world_radius)
+	var ids: Array[StringName] = _query_index._query_name_ids_in_radius(world_position, world_radius)
 	return _filter_query_records(
-		records,
+		ids,
 		world_position,
 		true,
 		selectable_only
@@ -2668,99 +2668,66 @@ func _query_items_in_rect_internal(
 	if not _is_finite_rect2(world_rect) or _callback_active:
 		return PackedStringArray()
 	var normalized_rect: Rect2 = _normalize_rect(world_rect)
-	var records: Array[Dictionary] = _query_index.query_records_rect(normalized_rect)
-	var filtered_records: Array[Dictionary] = []
-	for record: Dictionary in records:
-		var item_id: StringName = _record_item_id(record)
-		if item_id == &"" or not _items.has(item_id):
-			continue
-		var item_record: Dictionary = GFVariantData.as_dictionary(_items[item_id])
-		var item_bounds: Rect2 = _get_option_rect2(item_record, "bounds")
-		if fully_contained and not _rect_encloses_rect(normalized_rect, item_bounds):
-			continue
-		filtered_records.append(record)
+	var ids: Array[StringName] = _query_index._query_name_ids_in_rect(normalized_rect)
 	return _filter_query_records(
-		filtered_records,
+		ids,
 		Vector2.ZERO,
 		false,
-		selectable_only
+		selectable_only,
+		fully_contained,
+		normalized_rect
 	)
 
 
-## 按候选预算截取并排序记录，再筛除失效条目和可选精确命中失败项。
+## 在回调前固定条目集合。只复制数组，条目已经过写入校验且不会传递给外部。
 ## [br]
 ## @api private
-## [br]
 func _filter_query_records(
-	records: Array[Dictionary],
+	ids: Array[StringName],
 	world_position: Vector2,
 	apply_exact_hit: bool,
-	selectable_only: bool
+	selectable_only: bool,
+	fully_contained: bool = false,
+	enclosure: Rect2 = Rect2()
 ) -> PackedStringArray:
-	var bounded_records: Array[Dictionary] = _take_bounded_query_records(records, selectable_only)
-	bounded_records.sort_custom(_sort_query_records)
-	var result: PackedStringArray = PackedStringArray()
-	for record: Dictionary in bounded_records:
-		var item_id: StringName = _record_item_id(record)
-		if item_id == &"" or not _items.has(item_id):
+	var bounded: Array[Dictionary] = []
+	var eligible: int = 0
+	for id: StringName in ids:
+		if not _items.has(id):
 			continue
-		var item_record: Dictionary = GFVariantData.as_dictionary(_items[item_id])
-		if apply_exact_hit and not _item_exact_hit(item_record, world_position):
+		var record: Dictionary = _items[id]
+		if selectable_only and not record.selectable:
 			continue
-		var _result_added: bool = result.append(String(item_id))
-	return result
-
-
-## 用有界堆保留排序最靠前的候选，并更新候选总数和截断状态。
-## [br]
-## @api private
-## [br]
-func _take_bounded_query_records(records: Array[Dictionary], selectable_only: bool) -> Array[Dictionary]:
-	var heap: Array[Dictionary] = []
-	var eligible_count: int = 0
-	for record: Dictionary in records:
-		var item_id: StringName = _record_item_id(record)
-		if item_id == &"" or not _items.has(item_id):
+		if fully_contained:
+			var bounds: Rect2 = record.bounds
+			if not _rect_encloses_rect(enclosure, bounds):
+				continue
+		eligible += 1
+		if eligible <= _max_query_candidates:
+			bounded.append(record)
 			continue
-		var item_record: Dictionary = GFVariantData.as_dictionary(_items[item_id])
-		if selectable_only and not GFVariantData.get_option_bool(
-			item_record,
-			"selectable",
-			true
-		):
-			continue
-		eligible_count += 1
-		if heap.size() < _max_query_candidates:
-			_push_query_record_heap(heap, record)
-		elif _sort_query_records(
+		if eligible == _max_query_candidates + 1:
+			for index: int in range(
+				(bounded.size() >> 1) - 1,
+				-1,
+				-1
+			):
+				_sift_query_record_heap_down(bounded, index)
+		if _sort_query_records(
 			record,
-			heap[0]
+			bounded[0]
 		):
-			heap[0] = record
-			_sift_query_record_heap_down(heap, 0)
-	_last_query_candidate_count = eligible_count
-	_last_query_truncated = eligible_count > _max_query_candidates
-	return heap
-
-
-## 将查询记录插入以最差候选为根的有界堆。
-## [br]
-## @api private
-## [br]
-func _push_query_record_heap(heap: Array[Dictionary], record: Dictionary) -> void:
-	heap.append(record)
-	var index: int = heap.size() - 1
-	while index > 0:
-		var parent_index: int = (index - 1) >> 1
-		if not _query_record_is_worse(
-			heap[index],
-			heap[parent_index]
-		):
-			break
-		var parent_record: Dictionary = heap[parent_index]
-		heap[parent_index] = heap[index]
-		heap[index] = parent_record
-		index = parent_index
+			bounded[0] = record
+			_sift_query_record_heap_down(bounded, 0)
+	_last_query_candidate_count = eligible
+	_last_query_truncated = eligible > _max_query_candidates
+	bounded.sort_custom(_sort_query_records)
+	var result: PackedStringArray = PackedStringArray()
+	for record: Dictionary in bounded:
+		if not apply_exact_hit or _item_exact_hit(record, world_position):
+			var id: StringName = record.id
+			var _added: bool = result.append(String(id))
+	return result
 
 
 ## 从指定位置向下恢复最差候选为根的堆顺序。
@@ -2807,23 +2774,11 @@ func _query_record_is_worse(left: Dictionary, right: Dictionary) -> bool:
 ## @api private
 ## [br]
 func _sort_query_records(left: Dictionary, right: Dictionary) -> bool:
-	var left_id: StringName = _record_item_id(left)
-	var right_id: StringName = _record_item_id(right)
-	var left_record: Dictionary = GFVariantData.as_dictionary(_items.get(left_id, {}))
-	var right_record: Dictionary = GFVariantData.as_dictionary(_items.get(right_id, {}))
-	var left_priority: int = GFVariantData.get_option_int(left_record, "selection_priority")
-	var right_priority: int = GFVariantData.get_option_int(right_record, "selection_priority")
-	if left_priority != right_priority:
-		return left_priority > right_priority
+	if left.selection_priority != right.selection_priority:
+		return left.selection_priority > right.selection_priority
+	var left_id: StringName = left.id
+	var right_id: StringName = right.id
 	return String(left_id) < String(right_id)
-
-
-## 从查询记录的 entity 字段读取并规范化条目 ID。
-## [br]
-## @api private
-## [br]
-func _record_item_id(record: Dictionary) -> StringName:
-	return _normalize_id(GFVariantData.get_option_string_name(record, "entity"))
 
 
 ## 执行条目的可选精确命中回调；回调重入或返回非 bool 时不命中。
