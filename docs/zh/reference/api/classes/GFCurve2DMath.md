@@ -34,6 +34,8 @@ Curve2D 与折线的纯算法辅助。 提供路径长度、归一化采样、�
 | 方法 | [`set_rect_curve`](#member-gfcurve2dmath-methods-set_rect_curve) | `static func set_rect_curve( curve: Curve2D, size: Vector2, radius: Vector2 = Vector2.ZERO, offset: Vector2 = Vector2.ZERO, rotation: float = 0.0 ) -> Curve2D:` |
 | 方法 | [`create_ellipse_curve`](#member-gfcurve2dmath-methods-create_ellipse_curve) | `static func create_ellipse_curve( size: Vector2, offset: Vector2 = Vector2.ZERO, rotation: float = 0.0 ) -> Curve2D:` |
 | 方法 | [`set_ellipse_curve`](#member-gfcurve2dmath-methods-set_ellipse_curve) | `static func set_ellipse_curve( curve: Curve2D, size: Vector2, offset: Vector2 = Vector2.ZERO, rotation: float = 0.0 ) -> Curve2D:` |
+| 方法 | [`signed_distance_to_capsule`](#member-gfcurve2dmath-methods-signed_distance_to_capsule) | `static func signed_distance_to_capsule( point: Vector2, start: Vector2, end: Vector2, radius: float ) -> float:` |
+| 方法 | [`polyline_intersections`](#member-gfcurve2dmath-methods-polyline_intersections) | `static func polyline_intersections(first: PackedVector2Array, second: PackedVector2Array) -> Dictionary:` |
 
 ## 常量
 
@@ -497,3 +499,53 @@ static func set_ellipse_curve( curve: Curve2D, size: Vector2, offset: Vector2 = 
 | `rotation` | 曲线旋转弧度。 |
 
 返回：写入后的 Curve2D。
+
+<a id="member-gfcurve2dmath-methods-signed_distance_to_capsule"></a>
+
+### `signed_distance_to_capsule`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+static func signed_distance_to_capsule( point: Vector2, start: Vector2, end: Vector2, radius: float ) -> float:
+```
+
+计算到圆头线段边界的有符号距离。线段退化时为圆，内部为负。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `point` | 查询点。 |
+| `start` | 线段起点。 |
+| `end` | 线段终点。 |
+| `radius` | 非负半径。 |
+
+返回：距离。非法输入返回 NAN。
+
+<a id="member-gfcurve2dmath-methods-polyline_intersections"></a>
+
+### `polyline_intersections`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+static func polyline_intersections(first: PackedVector2Array, second: PackedVector2Array) -> Dictionary:
+```
+
+对两条折线（包括 Curve2D 离散点）逐段求交。重叠段返回两端，共享顶点按线段对分别报告。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `first` | 第一条折线。 |
+| `second` | 第二条折线。 |
+
+返回：拒绝非有限坐标、少于两点或超过 65536 对的请求。
+
+结构：
+
+- `return`: Dictionary，成功含 ok 和 hits。每项含 first、second 两段起点索引和 from、to 交点，单点相交时二者相同。

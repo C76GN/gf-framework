@@ -140,6 +140,16 @@ var _recovery_required: bool = false
 ## @api private
 var _operation_in_progress: bool = false
 
+## 仅首次预览提交使用，撤销和重做不得依赖已经消费的票据。
+## [br]
+## @api private
+var _preview_entries: Array = []
+
+## 所有可重入读取结束后复核本次授权。
+## [br]
+## @api private
+var _preview_check: Callable
+
 ## 最近一次未完整补偿时需要写回的 attempt guard 值。
 ## [br]
 ## @api private
@@ -390,6 +400,46 @@ func _undo_it() -> Error:
 	return error
 
 
+# --- 框架内部方法 ---
+
+## 将一次性授权限定在首次同步执行内。管理器只登记已成功的事务。
+## [br]
+## @api framework_internal
+## [br]
+## @since unreleased
+## [br]
+## @param expected_entries: 预览时记录的条目。
+## [br]
+## @schema expected_entries: Array[Dictionary]，与 validate 返回的 entries 相同，包含目标、属性选择器、原值和新值。
+## [br]
+## @param version_check: 可选版本检查。
+## [br]
+## @param manager: 可选外部撤销管理器。
+## [br]
+## @return 授权失效返回 ERR_SKIP，否则返回执行结果。
+func execute_preview(
+	expected_entries: Array,
+	version_check: Callable,
+	manager: Object
+) -> Error:
+	if (
+		expected_entries.is_empty()
+		or not _preview_entries.is_empty()
+		or _has_first_snapshot
+	):
+		return ERR_SKIP
+	_preview_entries = expected_entries.duplicate(true)
+	_preview_check = version_check
+	var error: Error = execute() if manager == null else register_undo_action(
+		manager,
+		false,
+		true
+	)
+	_preview_entries = []
+	_preview_check = Callable()
+	return error
+
+
 # --- 私有/辅助方法 ---
 
 ## 执行首次配置预检或重做值预检，首次通过后捕获旧值并封存配置，再提交事务。
@@ -410,6 +460,27 @@ func _execute_transaction() -> Error:
 		return ERR_INVALID_DATA
 
 	var entries: Array[Dictionary] = _get_report_entries(preparation)
+	var first_path: Array[Dictionary] = []
+	if not _preview_entries.is_empty():
+		if entries != _preview_entries:
+			return _reject_preview()
+		for entry: Dictionary in entries:
+			if _values_equal(entry.old_value, entry.new_value):
+				continue
+			var components: PackedStringArray = _GF_VARIANT_ACCESS_SCRIPT.get_option_packed_string_array(entry, "selector_components")
+			if components.is_empty():
+				components = PackedStringArray([_GF_VARIANT_ACCESS_SCRIPT.get_option_string(entry, "root_property")])
+			var target: Object = entry.target
+			first_path = _GF_OBJECT_PROPERTY_TOOLS_SCRIPT.capture_write_path(
+				target,
+				components,
+				entry.old_value
+			)
+			if first_path.is_empty():
+				return _reject_preview()
+			break
+		if not _preview_is_current():
+			return _reject_preview()
 	if not _has_first_snapshot:
 		_capture_first_snapshot(entries)
 		_seal_configuration_for_execution()
@@ -418,8 +489,29 @@ func _execute_transaction() -> Error:
 		STATUS_COMMITTED,
 		STATUS_APPLY_FAILED,
 		&"apply",
-		false
+		false,
+		first_path
 	)
+
+
+## 预览失效时尚未触发任何写入，无需执行补偿或登记历史。
+## [br]
+## @api private
+func _reject_preview() -> Error:
+	_set_last_report(_make_unavailable_report(&"stale_preview", "Property preview is stale."))
+	return ERR_SKIP
+
+
+## 此次执行的最后一道版本检查，禁止把非布尔值视为通过。
+## [br]
+## @api private
+func _preview_is_current() -> bool:
+	if _preview_check.is_null():
+		return true
+	if not _preview_check.is_valid():
+		return false
+	var current: Variant = _preview_check.call()
+	return current is bool and current
 
 
 ## 按保存的方向和目标值重新预检并恢复最近一次操作开始前的 attempt guard。
@@ -784,7 +876,8 @@ func _run_transition(
 	success_status: StringName,
 	failure_status: StringName,
 	phase: StringName,
-	reverse_order: bool
+	reverse_order: bool,
+	first_path: Array[Dictionary] = []
 ) -> Error:
 	var recovery_before: bool = _recovery_required
 	var attempt_guard: Array = []
@@ -824,8 +917,11 @@ func _run_transition(
 		attempted_count += 1
 		var write_result: Dictionary = _write_entry(
 			entry,
-			desired_values[entry_index]
+			desired_values[entry_index],
+			first_path
 		)
+		if not first_path.is_empty():
+			first_path = []
 		if not _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(write_result, "ok"):
 			report_entries[entry_index]["status"] = &"failed"
 			issues.append(
@@ -1071,18 +1167,38 @@ func _collect_state_issues(
 ## 写入值先经 `_duplicate_value` 处理；目标或保存路径无效时返回失败字典。
 ## [br]
 ## @api private
-func _write_entry(entry: Dictionary, value: Variant) -> Dictionary:
+func _write_entry(
+	entry: Dictionary,
+	value: Variant,
+	prepared_path: Array[Dictionary] = []
+) -> Dictionary:
 	var target_value: Variant = _GF_VARIANT_ACCESS_SCRIPT.get_option_value(entry, "target")
 	if not (target_value is Object):
 		return { "ok": false, "error": "Property transaction target is invalid.", }
 	var target: Object = target_value
 	if not is_instance_valid(target):
 		return { "ok": false, "error": "Property transaction target is no longer valid.", }
+	# setter 可以原地修改参数，校验期望值和回滚快照必须继续独立。
+	var argument: Variant = _duplicate_value(value, false)
+	if not prepared_path.is_empty():
+		var root_property: StringName = entry.root_property
+		var indexed_path: NodePath = entry.get(
+			"property_path",
+			NodePath("")
+		)
+		return _GF_OBJECT_PROPERTY_TOOLS_SCRIPT.apply_prepared_write(
+			target,
+			root_property,
+			indexed_path,
+			entry.old_value,
+			argument,
+			prepared_path
+		)
 	if ((_GF_VARIANT_ACCESS_SCRIPT.get_option_string_name(entry, "selector_mode")) == _SELECTOR_DIRECT):
 		return _GF_OBJECT_PROPERTY_TOOLS_SCRIPT.write_direct_property(
 			target,
 			_GF_VARIANT_ACCESS_SCRIPT.get_option_string_name(entry, "property_name"),
-			_duplicate_value(value, false)
+			argument
 		)
 	var property_path_value: Variant = _GF_VARIANT_ACCESS_SCRIPT.get_option_value(entry, "property_path")
 	if not (property_path_value is NodePath):
@@ -1091,7 +1207,7 @@ func _write_entry(entry: Dictionary, value: Variant) -> Dictionary:
 	return _GF_OBJECT_PROPERTY_TOOLS_SCRIPT.write_property(
 		target,
 		property_path,
-		_duplicate_value(value, false)
+		argument
 	)
 
 

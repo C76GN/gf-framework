@@ -92,7 +92,7 @@ class TestInventoryTests(unittest.TestCase):
 			self.assertEqual(first, second)
 			self.assertTrue(first["capture_complete"])
 			self.assertNotIn("input_complete", first)
-			self.assertEqual(first["discovery_contract_version"], 2)
+			self.assertEqual(first["discovery_contract_version"], 3)
 			self.assertEqual(first["root"], "tests/gf_core")
 			self.assertEqual(first["entry_count"], 5)
 			self.assertEqual(first["file_count"], 3)

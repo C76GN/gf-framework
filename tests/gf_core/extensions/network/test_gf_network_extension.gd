@@ -8149,3 +8149,93 @@ func test_enet_listener_validates_bind_address_before_replacing_peer() -> void:
 		"*:%d" % port
 	)
 	host.disconnect_backend()
+
+
+func test_packet_simulator_replays_delay_loss_duplicates_and_reordering() -> void:
+	var sent: PackedInt64Array = PackedInt64Array(
+		[
+			0,
+			0,
+			1,
+			2,
+			3,
+			4,
+			5,
+		]
+	)
+	var duplicated: Dictionary = GFNetworkPacketSimulator.schedule(
+		sent,
+		42,
+		20,
+		0,
+		0,
+		1000
+	)
+	var deliveries: Array = duplicated.deliveries
+	assert_eq(
+		deliveries.size(),
+		14
+	)
+	var first_duplicate: Dictionary = deliveries[1]
+	var original_index: int = first_duplicate.index
+	var copy_number: int = first_duplicate.copy
+	var next_time: int = deliveries[2].at_msec
+	assert_eq(original_index, 0)
+	assert_eq(copy_number, 1)
+	assert_eq(next_time, 20)
+	var lost: Dictionary = GFNetworkPacketSimulator.schedule(
+		sent,
+		42,
+		20,
+		0,
+		1000
+	)
+	var dropped: PackedInt32Array = lost.dropped
+	var surviving: Array = lost.deliveries
+	assert_eq(
+		dropped.size(),
+		sent.size()
+	)
+	assert_true(surviving.is_empty())
+	var replay: Dictionary = GFNetworkPacketSimulator.schedule(
+		sent,
+		42,
+		100,
+		100
+	)
+	assert_eq(
+		replay,
+		GFNetworkPacketSimulator.schedule(
+			sent,
+			42,
+			100,
+			100
+		)
+	)
+	var previous: int = 0
+	var moved: bool = false
+	for index: int in sent.size():
+		var row: Dictionary = replay.deliveries[index]
+		var delivery_time: int = row.at_msec
+		assert_gte(delivery_time, previous)
+		assert_gte(
+			delivery_time,
+			sent[row.index]
+		)
+		previous = delivery_time
+		moved = moved or row.index != index
+	assert_true(moved)
+	var unordered_ok: bool = GFNetworkPacketSimulator.schedule(
+		PackedInt64Array([2, 1]),
+		0,
+		0
+	).ok
+	var invalid_loss_ok: bool = GFNetworkPacketSimulator.schedule(
+		sent,
+		0,
+		0,
+		0,
+		1001
+	).ok
+	assert_false(unordered_ok)
+	assert_false(invalid_loss_ok)

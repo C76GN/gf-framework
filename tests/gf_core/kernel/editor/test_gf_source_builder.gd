@@ -93,3 +93,18 @@ func test_variant_access_json_compatible_replaces_non_finite_floats() -> void:
 		text.contains("\"INF\""),
 		"INF 应使用稳定文本。"
 	)
+
+
+func test_line_count_tracks_physical_lines_and_reset() -> void:
+	var builder: GFSourceBuilder = GFSourceBuilder.new()
+	builder.line("a\nb")
+	builder.blank(2)
+	assert_eq(
+		builder.get_line_count(),
+		4
+	)
+	builder.clear()
+	assert_eq(
+		builder.get_line_count(),
+		0
+	)

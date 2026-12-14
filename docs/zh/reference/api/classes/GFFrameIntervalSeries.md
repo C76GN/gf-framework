@@ -22,6 +22,10 @@
 | 方法 | [`record_interval_us`](#member-gfframeintervalseries-methods-record_interval_us) | `func record_interval_us(interval_us: int) -> bool:` |
 | 方法 | [`break_continuity`](#member-gfframeintervalseries-methods-break_continuity) | `func break_continuity(known_missing: int = 0) -> bool:` |
 | 方法 | [`summarize`](#member-gfframeintervalseries-methods-summarize) | `func summarize(window_frames: int, budget_us: int) -> Dictionary:` |
+| 方法 | [`record_operation`](#member-gfframeintervalseries-methods-record_operation) | `func record_operation( interval_us: int, budget_us: int, operation: String, scene: String = "" ) -> bool:` |
+| 方法 | [`get_timeline`](#member-gfframeintervalseries-methods-get_timeline) | `func get_timeline(limit: int = 120) -> Array[Dictionary]:` |
+| 方法 | [`compare_with`](#member-gfframeintervalseries-methods-compare_with) | `func compare_with( baseline: GFFrameIntervalSeries, window_frames: int, budget_us: int ) -> Dictionary:` |
+| 方法 | [`get_peak_timeline`](#member-gfframeintervalseries-methods-get_peak_timeline) | `func get_peak_timeline(columns: int) -> Array[Dictionary]:` |
 
 ## 枚举
 
@@ -179,3 +183,104 @@ func summarize(window_frames: int, budget_us: int) -> Dictionary:
 结构：
 
 - `return`: Dictionary。成功含 ok=true、capacity、sample_count、total_us、mean_us、p95_us、p99_us、over_budget_count、max_window_us，以及饱和于 int64 最大值的累计 evicted_count、missing_count、rejected_count。失败仅含 ok=false 和 error，值为 unprepared、invalid_query、allocation_failed 或 duration_overflow。
+
+<a id="member-gfframeintervalseries-methods-record_operation"></a>
+
+### `record_operation`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func record_operation( interval_us: int, budget_us: int, operation: String, scene: String = "" ) -> bool:
+```
+
+记录耗时。超过预算时保留调用方提供的操作与场景标签，各截取前 96 个字符，不采集输入内容。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `interval_us` | 微秒间隔。 |
+| `budget_us` | 非负微秒预算。 |
+| `operation` | 项目操作标记。 |
+| `scene` | 可选场景标记。 |
+
+返回：是否成功记录间隔。
+
+<a id="member-gfframeintervalseries-methods-get_timeline"></a>
+
+### `get_timeline`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func get_timeline(limit: int = 120) -> Array[Dictionary]:
+```
+
+导出最近若干帧，可与故障日志一起留存。序号从 0 开始，断点不拼接。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `limit` | 最多输出的样本数，非正值返回空数组。 |
+
+返回：按采样顺序独立复制的帧记录。
+
+结构：
+
+- `return`: Array[Dictionary]，每行含 index、interval_us、segment_start 和可选的 operation、scene、budget_us。
+
+<a id="member-gfframeintervalseries-methods-compare_with"></a>
+
+### `compare_with`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func compare_with( baseline: GFFrameIntervalSeries, window_frames: int, budget_us: int ) -> Dictionary:
+```
+
+用相同窗口和预算比较两个保留区。分位数始终由全部保留样本计算。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `baseline` | 对照序列。 |
+| `window_frames` | 连续帧数。 |
+| `budget_us` | 每帧预算。 |
+
+返回：差值为当前减对照。缺少样本或连续窗口时不提供比较结论。
+
+结构：
+
+- `return`: Dictionary，ok 为 bool，成功含 current、baseline、delta 和 over_budget_rate_delta。
+
+<a id="member-gfframeintervalseries-methods-get_peak_timeline"></a>
+
+### `get_peak_timeline`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func get_peak_timeline(columns: int) -> Array[Dictionary]:
+```
+
+将整个保留区等分为指定数量的时间轴列，每列选耗时最大的第一帧。保留列内断点标记。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `columns` | 最大列数。非正值不生成预览。 |
+
+返回：按时间顺序排列的峰值，供绘图使用。
+
+结构：
+
+- `return`: Array[Dictionary]，除 get_timeline 字段外含 first_index、last_index 和 contains_break。

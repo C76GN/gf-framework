@@ -8,7 +8,7 @@
 |---|---:|---:|---:|
 | [值对象](#category-value_object) | 1 | 4 | 4 |
 | [编辑器 API](#category-editor_api) | 2 | 14 | 7 |
-| [工具 API](#category-tool_api) | 24 | 221 | 153 |
+| [工具 API](#category-tool_api) | 27 | 233 | 165 |
 
 ## 类
 
@@ -36,6 +36,7 @@
 | 类 | 继承 | 源文件 |
 |---|---|---|
 | [`GFAssetBrowserModel`](classes/GFAssetBrowserModel.md#gfassetbrowsermodel) | `RefCounted` | `addons/gf/tools/asset_browser/gf_asset_browser_model.gd` |
+| [`GFAssetImportPreview`](classes/GFAssetImportPreview.md#gfassetimportpreview) | `RefCounted` | `addons/gf/tools/asset_browser/gf_asset_import_preview.gd` |
 | [`GFCodeQualityAnalyzer`](classes/GFCodeQualityAnalyzer.md#gfcodequalityanalyzer) | `RefCounted` | `addons/gf/tools/code_quality/gf_code_quality_analyzer.gd` |
 | [`GFConfigAccessGenerator`](classes/GFConfigAccessGenerator.md#gfconfigaccessgenerator) | `RefCounted` | `addons/gf/tools/config_pipeline/gf_config_access_generator.gd` |
 | [`GFConfigPipeline`](classes/GFConfigPipeline.md#gfconfigpipeline) | `RefCounted` | `addons/gf/tools/config_pipeline/gf_config_pipeline.gd` |
@@ -59,3 +60,5 @@
 | [`GFProjectLayoutSession`](classes/GFProjectLayoutSession.md#gfprojectlayoutsession) | `RefCounted` | `addons/gf/tools/project_layout/gf_project_layout_session.gd` |
 | [`GFSceneGroupIndex`](classes/GFSceneGroupIndex.md#gfscenegroupindex) | `RefCounted` | `addons/gf/tools/scene_groups/gf_scene_group_index.gd` |
 | [`GFScenePlacementOperation`](classes/GFScenePlacementOperation.md#gfsceneplacementoperation) | `GFEditorPickOperation` | `addons/gf/tools/scene_placement/gf_scene_placement_operation.gd` |
+| [`GFUIReviewComparison`](classes/GFUIReviewComparison.md#gfuireviewcomparison) | `RefCounted` | `addons/gf/tools/ui_review/editor/gf_ui_review_comparison.gd` |
+| [`GFUIReviewReplay`](classes/GFUIReviewReplay.md#gfuireviewreplay) | `RefCounted` | `addons/gf/tools/ui_review/editor/gf_ui_review_replay.gd` |

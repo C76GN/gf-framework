@@ -27,6 +27,8 @@ func build_source_with_report(
 		"success": true,
 		"source": "export const tables = [" + ", ".join(names) + "];\n// %s at %s\n" % [access_class_name, options.get("output_path", "")],
 		"input_schema_count": schemas.size(),
+		"source_map": [],
+		"error": "",
 		"emitted_schema_count": schemas.size(),
 		"skipped_schema_count": 0,
 		"issues": [],

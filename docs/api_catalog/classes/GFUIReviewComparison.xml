@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFUIReviewComparison" path="addons/gf/tools/ui_review/editor/gf_ui_review_comparison.gd" module="tools" extends="RefCounted" classDigest="9bc71b9b93a581ddd14a6cbed459051eec6a87e23cf089893d49e81a38c00ce6">
+	<description>GFUIReviewComparison: 比较同尺寸未压缩图像的 RGBA8 通道，原图保持不变。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">tool_api</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants />
+	<properties />
+	<methods>
+		<member kind="method" name="compare_images">
+			<signature>static func compare_images(actual: Image, baseline: Dictionary) -&gt; Dictionary:</signature>
+			<description>统计任一通道超过阈值的像素，每个像素只计一次。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">actual: 当前截图，最多 8388608 像素。</tag>
+				<tag name="param">baseline: 基线图与容差。</tag>
+				<tag name="return">变化像素数未超出限额时 ok 为 true。</tag>
+				<tag name="schema">baseline: Dictionary，image 为 Image，tolerance 为 0 至 255 的整数，allowed_pixels 为非负整数，默认均为零。</tag>
+				<tag name="schema">return: Dictionary，含 ok、status，比较完成时还含 changed、total、peak。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

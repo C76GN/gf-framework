@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigPipelineTableIR" path="addons/gf/tools/config_pipeline/gf_config_pipeline_table_ir.gd" module="tools" extends="RefCounted" classDigest="890acd163519d01246729c4d13e2553ff9a3a7aef9e41a8ff46c4f3998fd269b">
+<class name="GFConfigPipelineTableIR" path="addons/gf/tools/config_pipeline/gf_config_pipeline_table_ir.gd" module="tools" extends="RefCounted" classDigest="db3f3f5cf7c7d82b730f0230ac367bb85397a13e97127bd4c113ee6811f2bfb4">
 	<description>GFConfigPipelineTableIR: Config Pipeline 的版本化单表中间表示。
 保存布局解析与语义校验后的规范记录、schema、来源映射和元数据。
 IR 只描述可物化的数据，不负责读取来源、生成 Resource 或提交文件。</description>
@@ -113,6 +113,17 @@ IR 只描述可物化的数据，不负责读取来源、生成 Resource 或提�
 				<tag name="return">来源定位映射的深拷贝。</tag>
 				<tag name="schema">return: Dictionary，可包含 header、row_locations、source 和格式专属定位数据。</tag>
 				<tag name="since">9.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_declaration_location">
+			<signature>func get_declaration_location(field: StringName = &amp;"") -&gt; Dictionary:</signature>
+			<description>只读取声明位置，不复制逐行来源或记录。类型化表头按原始列名反查。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">field: 逻辑字段名。留空时只返回表头位置。</tag>
+				<tag name="return">有唯一声明时附上字段位置。结构化布局按完整的单个顶层字段匹配，保留字面点号。合并多张工作表时不猜测单元格。</tag>
+				<tag name="schema">return: Dictionary，含 sheet_name、sheet_names、sheet_index、header_row 和可用时的 declaration。合并时 sheet_index 为 null，无法确认工作表时返回空字典。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="get_metadata">

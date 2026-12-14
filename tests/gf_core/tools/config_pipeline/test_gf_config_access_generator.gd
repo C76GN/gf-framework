@@ -943,3 +943,68 @@ class ConfigColumnStub:
 	func _init(p_field_name: StringName, p_value_type: int) -> void:
 		field_name = p_field_name
 		value_type = p_value_type
+
+
+func test_source_map_matches_field_table_and_rejects_stale_or_ambiguous_source() -> void:
+	var schema: ConfigSchemaStub = ConfigSchemaStub.new(&"item_data")
+	schema.columns = [ConfigColumnStub.new(&"power", GFConfigTableColumn.ValueType.FLOAT)]
+	var generator: GFConfigAccessGenerator = GFConfigAccessGenerator.new()
+	var report: Dictionary = generator.build_source_with_report(
+		[schema],
+		"Access",
+		"null",
+		{ "include_typed_records": true }
+	)
+	var source: String = report.source
+	var origin: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	origin.table_name = &"item_data"
+	origin.source_path = "res://game.xlsx"
+	origin.parse_options = { "sheet_name": "道具", "header_row": 6 }
+	var line: int = source.left(source.find("func get_power(")).count("\n") + 1
+	var result: Dictionary = GFConfigAccessGenerator.trace_source_line(
+		report,
+		source,
+		line,
+		[origin]
+	)
+	var mapped: bool = result.ok
+	var field: String = result.field
+	var table: String = result.table
+	var sheet: String = result.sheet_name
+	var path: String = result.source_path
+	var header_row: int = result.header_row
+	assert_true(mapped)
+	assert_eq(field, "power")
+	assert_eq(table, "item_data")
+	assert_eq(sheet, "道具")
+	assert_eq(path, origin.source_path)
+	assert_eq(header_row, 6)
+	var ambiguous: bool = GFConfigAccessGenerator.trace_source_line(
+		report,
+		source,
+		line,
+		[origin, origin]
+	).ok
+	var modified: bool = GFConfigAccessGenerator.trace_source_line(
+		report,
+		source + " ",
+		line,
+		[origin]
+	).ok
+	var unmapped: bool = GFConfigAccessGenerator.trace_source_line(
+		report,
+		source,
+		1,
+		[origin]
+	).ok
+	assert_false(ambiguous)
+	assert_false(modified)
+	assert_false(unmapped)
+	var table_line: int = source.left(source.find("const ITEM_DATA:")).count("\n") + 1
+	var table_field: String = GFConfigAccessGenerator.trace_source_line(
+		report,
+		source,
+		table_line,
+		[origin]
+	).field
+	assert_eq(table_field, "")

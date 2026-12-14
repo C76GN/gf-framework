@@ -42,7 +42,11 @@ static func replace(
 	bytes: PackedByteArray,
 	previous_sha256: String = ""
 ) -> Dictionary:
-	if OS.get_name() != "Windows":
+	if OS.get_name() not in [
+		"Windows",
+		"Linux",
+		"macOS",
+	]:
 		return _result(&"not_committed", ERR_UNAVAILABLE)
 	if (
 		path.is_empty()
@@ -57,10 +61,10 @@ static func replace(
 		return _result(&"not_committed", ERR_INVALID_PARAMETER)
 	var absolute: String = ProjectSettings.globalize_path(path).replace("\\", "/") if path.begins_with("user://") else path
 	if (
-		absolute.length() < 4
-		or absolute.substr(1, 2) != ":/"
-		or absolute.substr(2).contains(":")
-		or not _valid_components(absolute)
+		not _valid_components(
+			absolute,
+			OS.get_name() == "Windows"
+		)
 		or _FILES._path_has_link_component(absolute)
 		or DirAccess.dir_exists_absolute(absolute)
 		or not DirAccess.dir_exists_absolute(absolute.get_base_dir())
@@ -179,13 +183,20 @@ static func _result(state: StringName, error: Error) -> Dictionary:
 	}
 
 
-## 验证本地盘符下的每级路径，保留 Unicode 名称。
+## Windows 要求盘符，Linux 与 macOS 要求单斜线根。保留统一的保守文件名规则。
 ## [br]
 ## @api private
-static func _valid_components(path: String) -> bool:
-	if not "ABCDEFGHIJKLMNOPQRSTUVWXYZ".contains(path.left(1).to_upper()):
+static func _valid_components(path: String, windows: bool) -> bool:
+	if windows:
+		if (
+			path.length() < 4
+			or path.substr(1, 2) != ":/"
+			or not "ABCDEFGHIJKLMNOPQRSTUVWXYZ".contains(path.left(1).to_upper())
+		):
+			return false
+	elif not path.begins_with("/") or path.begins_with("//"):
 		return false
-	for component: String in path.substr(3).split("/"):
+	for component: String in path.substr(3 if windows else 1).split("/"):
 		if not _FILES._valid_component(component):
 			return false
 	return true

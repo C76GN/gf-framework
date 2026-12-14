@@ -34,6 +34,7 @@
 | 方法 | [`normalize_dictionary_array`](#member-gfdictionaryschema-methods-normalize_dictionary_array) | `func normalize_dictionary_array(values: Array, options: Dictionary = {}) -> Dictionary:` |
 | 方法 | [`duplicate_schema`](#member-gfdictionaryschema-methods-duplicate_schema) | `func duplicate_schema() -> GFDictionarySchema:` |
 | 方法 | [`describe`](#member-gfdictionaryschema-methods-describe) | `func describe() -> Dictionary:` |
+| 方法 | [`to_json_schema`](#member-gfdictionaryschema-methods-to_json_schema) | `func to_json_schema() -> Dictionary:` |
 
 ## 属性
 
@@ -414,3 +415,22 @@ func describe() -> Dictionary:
 结构：
 
 - `return`: Dictionary schema description.
+
+<a id="member-gfdictionaryschema-methods-to_json_schema"></a>
+
+### `to_json_schema`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func to_json_schema() -> Dictionary:
+```
+
+导出 JSON Schema 2020-12 结构。运行时转换、默认值填充和规则仍由 GF 执行。
+
+返回：定义非法时拒绝导出，无法忠实表达的字段逐项标出。
+
+结构：
+
+- `return`: Dictionary，ok 为 bool，成功含 schema 和 omitted（路径与原因的字符串数组）。

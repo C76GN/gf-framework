@@ -137,65 +137,11 @@ func revert() -> Error:
 ## [br]
 ## @return Godot 错误码。
 func add_to_undo_manager(undo_manager: Object, execute_immediately: bool = true) -> Error:
-	if undo_manager == null:
-		return ERR_UNCONFIGURED
-	if execute_immediately and not can_execute():
-		return ERR_UNAVAILABLE
-	if not undo_manager.has_method("create_action"):
-		return ERR_INVALID_PARAMETER
-	if not undo_manager.has_method("add_do_method"):
-		return ERR_INVALID_PARAMETER
-	if not undo_manager.has_method("add_undo_method"):
-		return ERR_INVALID_PARAMETER
-	if not undo_manager.has_method("commit_action"):
-		return ERR_INVALID_PARAMETER
-
-	var undo_context: Object = _get_undo_context()
-	if undo_context != null and undo_manager.has_method("get_object_history_id"):
-		var context_history_value: Variant = undo_manager.call("get_object_history_id", undo_context)
-		if not context_history_value is int:
-			return ERR_INVALID_DATA
-		var context_history_id: int = context_history_value
-		for target: Object in _get_undo_targets():
-			if target == null:
-				continue
-			var target_history_value: Variant = undo_manager.call("get_object_history_id", target)
-			if not target_history_value is int:
-				return ERR_INVALID_DATA
-			var target_history_id: int = target_history_value
-			if target_history_id != context_history_id:
-				return ERR_INVALID_PARAMETER
-		undo_manager.call(
-			"create_action",
-			command_name,
-			0,
-			undo_context
-		)
-	else:
-		undo_manager.call("create_action", command_name)
-	undo_manager.call(
-		"add_do_method",
-		self,
-		"execute"
+	return register_undo_action(
+		undo_manager,
+		execute_immediately,
+		false
 	)
-	undo_manager.call(
-		"add_undo_method",
-		self,
-		"revert"
-	)
-	if undo_manager.has_method("add_do_reference"):
-		undo_manager.call("add_do_reference", self)
-	if undo_manager.has_method("add_undo_reference"):
-		undo_manager.call("add_undo_reference", self)
-	var commit_result: Variant = undo_manager.call("commit_action", execute_immediately)
-	if commit_result is int:
-		var commit_error_value: int = commit_result
-		var commit_error: Error = commit_error_value as Error
-		if commit_error == OK:
-			_seal_configuration_for_execution()
-		return commit_error
-	_seal_configuration_for_execution()
-	return OK
 
 
 ## 获取最近一次 execute() 的错误码。
@@ -353,6 +299,105 @@ func _can_change_configuration(field_name: String) -> bool:
 ## @since 10.0.0
 func _seal_configuration_for_execution() -> void:
 	_configuration_sealed = true
+
+
+# --- 框架内部方法 ---
+
+## 统一校验管理器和目标历史。预览事务在登记前执行，登记时不重复执行。
+## [br]
+## @api framework_internal
+## [br]
+## @since unreleased
+## [br]
+## @param undo_manager: 管理本次撤销动作的对象。
+## [br]
+## @param execute_immediately: 登记时执行普通命令。
+## [br]
+## @param execute_first: 先执行受保护的命令，失败时不登记。
+## [br]
+## @return 执行或登记结果。
+func register_undo_action(
+	undo_manager: Object,
+	execute_immediately: bool,
+	execute_first: bool
+) -> Error:
+	if undo_manager == null:
+		return ERR_UNCONFIGURED
+	if (
+		execute_immediately
+		and not execute_first
+		and not can_execute()
+	):
+		return ERR_UNAVAILABLE
+	if not undo_manager.has_method("create_action"):
+		return ERR_INVALID_PARAMETER
+	if not undo_manager.has_method("add_do_method"):
+		return ERR_INVALID_PARAMETER
+	if not undo_manager.has_method("add_undo_method"):
+		return ERR_INVALID_PARAMETER
+	if not undo_manager.has_method("commit_action"):
+		return ERR_INVALID_PARAMETER
+
+	var undo_context: Object = _get_undo_context()
+	var custom_history: bool = undo_context != null and undo_manager.has_method("get_object_history_id")
+	if custom_history:
+		var context_history_value: Variant = undo_manager.call("get_object_history_id", undo_context)
+		if not context_history_value is int:
+			return ERR_INVALID_DATA
+		var context_history_id: int = context_history_value
+		for target: Object in _get_undo_targets():
+			if target == null:
+				continue
+			var target_history_value: Variant = undo_manager.call("get_object_history_id", target)
+			if not target_history_value is int:
+				return ERR_INVALID_DATA
+			var target_history_id: int = target_history_value
+			if target_history_id != context_history_id:
+				return ERR_INVALID_PARAMETER
+	# 有条件的事务先执行，只有成功后才允许开启撤销动作。
+	if execute_first:
+		var execution: Error = execute()
+		if execution != OK:
+			return execution
+	if custom_history:
+		undo_manager.call(
+			"create_action",
+			command_name,
+			0,
+			undo_context
+		)
+	else:
+		undo_manager.call("create_action", command_name)
+	undo_manager.call(
+		"add_do_method",
+		self,
+		"execute"
+	)
+	undo_manager.call(
+		"add_undo_method",
+		self,
+		"revert"
+	)
+	if undo_manager.has_method("add_do_reference"):
+		undo_manager.call("add_do_reference", self)
+	if undo_manager.has_method("add_undo_reference"):
+		undo_manager.call("add_undo_reference", self)
+	var commit_result: Variant = undo_manager.call(
+		"commit_action",
+		execute_immediately and not execute_first
+	)
+	if commit_result is int:
+		var commit_error_value: int = commit_result
+		var commit_error: Error = commit_error_value as Error
+		if commit_error == OK:
+			_seal_configuration_for_execution()
+		elif execute_first:
+			var rollback: Error = revert()
+			if rollback != OK:
+				return rollback
+		return commit_error
+	_seal_configuration_for_execution()
+	return OK
 
 
 # --- 私有/辅助方法 ---

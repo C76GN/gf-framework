@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFCommandHistoryUtility" path="addons/gf/standard/utilities/history/gf_command_history_utility.gd" module="standard" extends="GFUtility" classDigest="7f5f7a294ff6fff067178d1b505ce14854dbde2b6f18b45f426fb41b6a20ed6b">
+<class name="GFCommandHistoryUtility" path="addons/gf/standard/utilities/history/gf_command_history_utility.gd" module="standard" extends="GFUtility" classDigest="6d56328cfcce94ec24e31a434fc3f8c932fa9638369bc2df0af976f1d5fbdaf0">
 	<description>GFCommandHistoryUtility: 可撤销命令历史管理器。
 负责维护 `GFUndoableCommand` 的撤销栈与重做栈，
 并提供同步/异步重放与历史序列化能力。</description>
@@ -239,6 +239,17 @@ Signal 完成参数会规范化后传入 `is_redo_successful()`：无参数为 n
 				<tag name="param">command_builder: 负责反序列化命令实例的构造器。</tag>
 				<tag name="schema">data: Dictionary with undo and redo Array[Dictionary] stacks.</tag>
 				<tag name="since">3.17.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="bind_history_buttons">
+			<signature>func bind_history_buttons(undo_button: BaseButton, redo_button: BaseButton) -&gt; GFLifetimeSubscription:</signature>
+			<description>绑定同一对撤销重做按钮，忙碌时禁用。任一按钮离树、手动取消或服务释放后解除绑定。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">undo_button: 已入树的撤销按钮。</tag>
+				<tag name="param">redo_button: 已入树的重做按钮。</tag>
+				<tag name="return">可取消的订阅。按钮无效或已经绑定本服务时返回 null。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 	</methods>

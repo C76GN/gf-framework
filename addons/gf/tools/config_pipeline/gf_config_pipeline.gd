@@ -864,6 +864,116 @@ func save_database(
 	)
 
 
+## 在导出成功后按实际文件行号反查声明。重新核对整批作者输入和访问器字节，拒绝过期映射。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param profile: 同次导出使用的配置。
+## [br]
+## @param exported: export_profile 单目标成功结果。
+## [br]
+## @schema exported: Dictionary，含 build_result、access_result、success 与 dry_run。
+## [br]
+## @param line: 从 1 开始的访问器文件行号。
+## [br]
+## @return 只在输入和输出都匹配时返回定位。该方法同步读取可信项目文件，适合编辑器按需调用。
+## [br]
+## @schema return: Dictionary，含 ok、status。成功字段见 trace_source_line，工作表以作者 IR 为准，合并时 sheet_index 为 null，唯一列另含 declaration。
+static func trace_access_line(
+	profile: GFConfigPipelineProfile,
+	exported: Dictionary,
+	line: int
+) -> Dictionary:
+	var batch: Dictionary = trace_access_lines(
+		profile,
+		exported,
+		PackedInt32Array([line])
+	)
+	if not batch.has("locations"):
+		return batch
+	return batch.locations[0]
+
+
+## 批量反查同一访问器，整批只核对一次输入和输出。下次查询重新校验，避免使用过期缓存。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param profile: 生成访问器时使用的配置。
+## [br]
+## @param exported: 单目标导出结果。
+## [br]
+## @schema exported: Dictionary，与 trace_access_line 相同。
+## [br]
+## @param lines: 1 至 256 个一基行号。
+## [br]
+## @return 所有行都匹配时 ok 为 true。核对失败时不返回任何位置。
+## [br]
+## @schema return: Dictionary，含 ok 和 status。核对成功时 locations 为输入顺序的 Array[Dictionary]，逐行结果同 trace_access_line。
+static func trace_access_lines(
+	profile: GFConfigPipelineProfile,
+	exported: Dictionary,
+	lines: PackedInt32Array
+) -> Dictionary:
+	if lines.is_empty() or lines.size() > 256:
+		return { "ok": false, "status": &"invalid_lines" }
+	if (
+		profile == null
+		or not exported.get("success", false)
+		or exported.get("dry_run", false)
+		or exported.get("recovery_required", false)
+	):
+		return { "ok": false, "status": &"unavailable" }
+	var build: Dictionary = GFVariantData.get_option_dictionary(exported, "build_result")
+	var access: Dictionary = GFVariantData.get_option_dictionary(exported, "access_result")
+	var original: Dictionary = GFVariantData.get_option_dictionary(build, "input_capture")
+	var ir_value: Variant = build.get("author_ir")
+	if not ir_value is GFConfigPipelineIR:
+		return { "ok": false, "status": &"unavailable" }
+	var ir: GFConfigPipelineIR = ir_value
+	var path: String = GFVariantData.get_option_string(access, "path")
+	if path.is_empty() or not FileAccess.file_exists(path):
+		return { "ok": false, "status": &"unavailable" }
+	var current: Dictionary = GFConfigPipelineArtifactManifest.new().capture_inputs(profile)
+	if not current.get("success", false) or current.digest != original.get("digest"):
+		return { "ok": false, "status": &"stale" }
+	var version: Dictionary = GFFileVersion.capture(
+		path,
+		64 << 20,
+		64 << 20
+	)
+	if not version.ok:
+		return { "ok": false, "status": &"unavailable" }
+	if version.sha256 != access.get("source_sha256"):
+		return { "ok": false, "status": &"stale" }
+	var bytes: PackedByteArray = version.prefix
+	if not GFUtf8.is_decodable_text(bytes):
+		return { "ok": false, "status": &"invalid_source" }
+	var source: String = bytes.get_string_from_utf8()
+	var verified: Dictionary = access.duplicate()
+	verified.source = source
+	var locations: Array[Dictionary] = []
+	var complete: bool = true
+	for row: int in lines:
+		var mapped: Dictionary = GFConfigAccessGenerator.trace_source_line(
+			verified,
+			source,
+			row,
+			profile.sources
+		)
+		var location: Dictionary = _resolve_trace_location(ir, mapped)
+		locations.append(location)
+		complete = complete and location.ok
+	return {
+		"ok": complete,
+		"status": &"mapped" if complete else &"partial",
+		"locations": locations,
+	}
+
+
 ## 根据配置数据库生成静态访问器脚本。
 ## [br]
 ## @api public
@@ -884,7 +994,7 @@ func save_database(
 ## [br]
 ## @return: 访问器生成结果。
 ## [br]
-## @schema return: Dictionary，包含 success、skipped、path、class_name、schema_count、input_schema_count、emitted_schema_count、skipped_schema_count、issues、error_code、error 和 artifact_report；schema_count 是 emitted_schema_count 的兼容字段。
+## @schema return: Dictionary，包含 success、skipped、path、class_name、schema_count、input_schema_count、emitted_schema_count、skipped_schema_count、issues、error_code、error 和 artifact_report；成功时还含 source_map、source_line_offset 和 source_sha256，行段不含文件头，查询自动应用偏移。schema_count 是 emitted_schema_count 的兼容字段。
 func generate_access(
 	database: GFConfigDatabaseResource,
 	output_path: String,
@@ -1083,7 +1193,7 @@ func _generate_access_impl(
 	generation_options["output_path"] = output_path
 	generation_options["label"] = "GFConfigAccessGenerator"
 	generation_options["generator_id"] = _ARTIFACT_OWNER
-	var source_result: Dictionary = generator.build_source_with_report(
+	var source_result: Dictionary = generator.build_checked_source(
 		schemas,
 		access_class_name,
 		accessor,
@@ -1158,7 +1268,7 @@ func _generate_access_impl(
 			generation_issues,
 			GFVariantData.get_option_dictionary(source_result, "issues_diagnostics")
 		)
-	return _make_access_result(
+	var result: Dictionary = _make_access_result(
 		true,
 		output_path,
 		access_class_name,
@@ -1172,6 +1282,11 @@ func _generate_access_impl(
 		generation_issues,
 		GFVariantData.get_option_dictionary(source_result, "issues_diagnostics")
 	)
+	# 所有权标记已校验为单行。保留生成器行段，避免复制并改写每一项。
+	result["source_map"] = source_result.source_map
+	result["source_line_offset"] = 1
+	result["source_sha256"] = generated_source.sha256_text()
+	return result
 
 
 ## 顶层调用只接受限额，创建新会话并在任何深复制前准入选项；阶段间只传递该句柄。
@@ -2240,6 +2355,24 @@ func _collect_access_schemas(database: GFConfigDatabaseResource) -> Array:
 		else:
 			schemas.append({ "table_name": table_resource.get_table_key() })
 	return schemas
+
+
+## 从作者 IR 补全已校验脚本的唯一声明位置。
+## [br]
+## @api private
+static func _resolve_trace_location(ir: GFConfigPipelineIR, location: Dictionary) -> Dictionary:
+	if not location.ok:
+		return location
+	var table: GFConfigPipelineTableIR = ir.get_table(GFVariantData.get_option_string_name(location, "table"))
+	var source_path: String = location.source_path
+	if table == null or table.get_source_path().simplify_path() != source_path.simplify_path():
+		return { "ok": false, "status": &"unavailable" }
+	var origin: Dictionary = table.get_declaration_location(GFVariantData.get_option_string_name(location, "field"))
+	if origin.is_empty():
+		return { "ok": false, "status": &"unavailable" }
+	# 工作表选择来自本次构建的物理来源，连同空值一起覆盖来源声明中的默认选项。
+	location.merge(origin, true)
+	return location
 
 
 ## 从结果字段读取数据库资源；值类型不符时返回 null。

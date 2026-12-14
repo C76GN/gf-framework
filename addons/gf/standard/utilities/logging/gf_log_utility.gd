@@ -1050,6 +1050,68 @@ static func sanitize_log_value(value: Variant) -> Variant:
 	)
 
 
+## 截取故障前的内存尾部，按支持报告策略再次脱敏。调用方可以逐行显示或另行保存。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param limit: 最近记录数，限制为 0 至 256。
+## [br]
+## @param minimum_level: 仅显示这段记录中达到指定等级的行。
+## [br]
+## @param context_keys: 允许复制的顶层标量字段。默认不导出上下文，项目须避免在日志正文和标签中写入敏感内容。
+## [br]
+## @return 同一读取时点的结构化行和纯文本。
+## [br]
+## @schema return: Dictionary，含 sequence、dropped、entries 和 text。
+func capture_incident(
+	limit: int = 32,
+	minimum_level: int = LogLevel.DEBUG,
+	context_keys: PackedStringArray = PackedStringArray()
+) -> Dictionary:
+	var entries: Array[Dictionary] = []
+	var lines: PackedStringArray = PackedStringArray()
+	var size: int = _memory_entries.size()
+	var retained: int = clampi(
+		limit,
+		0,
+		mini(256, size)
+	)
+	for logical_index: int in range(
+		size - retained,
+		size
+	):
+		var entry: Dictionary = _memory_entries[_memory_logical_to_physical(logical_index)]
+		if entry.level < minimum_level:
+			continue
+		var selected: Dictionary = {}
+		var context: Dictionary = entry.context
+		for key: String in context_keys:
+			var value: Variant = context.get(key)
+			if (
+				value is String
+				or value is bool
+				or value is int
+				or value is float
+			):
+				selected[key] = value
+		var safe: Dictionary = _make_entry_for_profile(
+			entry,
+			selected,
+			GFReportValueCodec.REDACTION_PROFILE_SUPPORT
+		)
+		entries.append(safe)
+		var message: String = safe.text
+		var _added: bool = lines.append(message)
+	return {
+		"sequence": get_memory_sequence(),
+		"dropped": get_dropped_memory_entry_count(),
+		"entries": entries,
+		"text": "\n".join(lines),
+	}
+
+
 # --- 私有/辅助方法 ---
 
 ## 过滤后合并上下文、构造脱敏条目，写入缓存与文件，再分发给 sink 和信号。

@@ -26,7 +26,7 @@ from gf_package_paths import portable_path_component_is_valid
 
 
 INVENTORY_SCHEMA_VERSION = 1
-DISCOVERY_CONTRACT_VERSION = 2
+DISCOVERY_CONTRACT_VERSION = 3
 TEST_ROOT_PARTS = ("tests", "gf_core")
 TEST_ROOT_LABEL = "tests/gf_core"
 FILE_ATTRIBUTE_REPARSE_POINT = 0x0400
@@ -478,7 +478,7 @@ def _walk_test_tree(
 
 		if path.suffix == ".gd":
 			language = "gdscript"
-			tests = _discover_gdscript_tests(text, logical_path)
+			tests = discover_gdscript_tests(text, logical_path)
 		else:
 			language = "python"
 			tests = _discover_python_tests(text, logical_path)
@@ -625,8 +625,46 @@ def _read_stable_source(
 	return data, opened_after
 
 
-def _discover_gdscript_tests(text: str, logical_path: str) -> list[str]:
-	masked = _mask_gdscript_non_code(text, logical_path)
+def _strip_inline_annotations(masked: str, logical_path: str) -> str:
+	"""移除声明前的注解（含多行参数），保留原始缩进及物理行数。"""
+	out: list[str] = []
+	depth = 0
+	indent = ""
+	for line in masked.split("\n"):
+		stripped = line.lstrip(" \t")
+		if not depth:
+			if not stripped.startswith("@"):
+				out.append(line)
+				continue
+			indent = line[:len(line) - len(stripped)]
+		pos = 0
+		while pos < len(stripped):
+			if not depth:
+				if stripped[pos] != "@":
+					break
+				pos += 1
+				while pos < len(stripped) and (stripped[pos].isalnum() or stripped[pos] == "_"):
+					pos += 1
+				while pos < len(stripped) and stripped[pos] in " \t":
+					pos += 1
+				if pos == len(stripped) or stripped[pos] != "(":
+					continue
+			if stripped[pos] == "(":
+				depth += 1
+			elif stripped[pos] == ")":
+				depth -= 1
+			pos += 1
+			if not depth:
+				while pos < len(stripped) and stripped[pos] in " \t":
+					pos += 1
+		out.append(indent + stripped[pos:])
+	if depth:
+		raise TestInventoryInputError(f"test_inventory.unclosed_annotation:{logical_path}")
+	return "\n".join(out)
+
+
+def discover_gdscript_tests(text: str, logical_path: str) -> list[str]:
+	masked = _strip_inline_annotations(_mask_gdscript_non_code(text, logical_path), logical_path)
 	top_level_tests: list[str] = []
 	class_bases: dict[str, str] = {}
 	class_tests: dict[str, list[str]] = {}

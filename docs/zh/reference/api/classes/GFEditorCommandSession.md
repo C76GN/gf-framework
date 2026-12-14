@@ -21,6 +21,7 @@
 | 方法 | [`configure`](#member-gfeditorcommandsession-methods-configure) | `func configure( p_session_id: StringName, p_label: String = "", p_metadata: Dictionary = {} ) -> GFEditorCommandSession:` |
 | 方法 | [`preview_command`](#member-gfeditorcommandsession-methods-preview_command) | `func preview_command(command: GFEditorCommandBase, context: Dictionary = {}) -> Dictionary:` |
 | 方法 | [`commit_command`](#member-gfeditorcommandsession-methods-commit_command) | `func commit_command( command: GFEditorCommandBase, context: GFEditorToolContextBase = null, use_undo: bool = true ) -> Dictionary:` |
+| 方法 | [`commit_property_preview`](#member-gfeditorcommandsession-methods-commit_property_preview) | `func commit_property_preview( command: GFEditorPropertyBatchCommand, expected_entries: Array, context: GFEditorToolContextBase = null, version_check: Callable = Callable() ) -> Dictionary:` |
 | 方法 | [`revert_last`](#member-gfeditorcommandsession-methods-revert_last) | `func revert_last() -> Dictionary:` |
 | 方法 | [`clear_history`](#member-gfeditorcommandsession-methods-clear_history) | `func clear_history() -> void:` |
 | 方法 | [`get_history_count`](#member-gfeditorcommandsession-methods-get_history_count) | `func get_history_count() -> int:` |
@@ -153,6 +154,35 @@ func commit_command( command: GFEditorCommandBase, context: GFEditorToolContextB
 结构：
 
 - `return`: Dictionary with ok, status, error, command_name, executed, history_count, and metadata.
+
+<a id="member-gfeditorcommandsession-methods-commit_property_preview"></a>
+
+### `commit_property_preview`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func commit_property_preview( command: GFEditorPropertyBatchCommand, expected_entries: Array, context: GFEditorToolContextBase = null, version_check: Callable = Callable() ) -> Dictionary:
+```
+
+重新核对属性批次与预检条目，再按项目提供的版本条件交给同一条命令提交路径。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `command` | 预检时使用的属性批量命令。 |
+| `expected_entries` | 来自成功预检的独立条目快照。 |
+| `context` | 可选编辑器撤销上下文。 |
+| `version_check` | 可选只读无参检查，需要显式返回 true。在首次写入前的最后一次属性预检后调用，项目负责保护资源内部状态。 |
+
+返回：匹配时按 commit_command 语义提交，任何条件改变均拒绝写入。
+
+结构：
+
+- `expected_entries`: Array[Dictionary]，每项包含目标、属性选择器、原值和新值。
+- `return`: Dictionary，含 ok 和 status。预检失效返回 stale_preview。
 
 <a id="member-gfeditorcommandsession-methods-revert_last"></a>
 

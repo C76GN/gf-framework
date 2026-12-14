@@ -267,30 +267,12 @@ static func write_property(
 	)
 	var old_value: Variant = _GF_VARIANT_ACCESS_SCRIPT.get_option_value(preparation, "old_value")
 	var value_to_write: Variant = _GF_VARIANT_ACCESS_SCRIPT.get_option_value(preparation, "new_value")
-	object.set_indexed(property_path, value_to_write)
-	if not is_instance_valid(object):
-		return _make_write_result(
-			false,
-			"Target released during property write",
-			root_property,
-			old_value,
-			null
-		)
-	var applied_value: Variant = object.get_indexed(property_path)
-	if not _GF_VARIANT_ACCESS_SCRIPT.values_equal(applied_value, value_to_write):
-		return _make_write_result(
-			false,
-			"Property write was rejected: %s" % String(root_property),
-			root_property,
-			old_value,
-			applied_value
-		)
-	return _make_write_result(
-		true,
-		"",
+	return apply_prepared_write(
+		object,
 		root_property,
+		property_path,
 		old_value,
-		applied_value
+		value_to_write
 	)
 
 
@@ -333,22 +315,12 @@ static func write_direct_property(
 
 	var old_value: Variant = _GF_VARIANT_ACCESS_SCRIPT.get_option_value(preparation, "old_value")
 	var value_to_write: Variant = _GF_VARIANT_ACCESS_SCRIPT.get_option_value(preparation, "new_value")
-	object.set(property_name, value_to_write)
-	var applied_value: Variant = object.get(property_name)
-	if not _GF_VARIANT_ACCESS_SCRIPT.values_equal(applied_value, value_to_write):
-		return _make_write_result(
-			false,
-			"Property write was rejected: %s" % String(property_name),
-			property_name,
-			old_value,
-			applied_value
-		)
-	return _make_write_result(
-		true,
-		"",
+	return apply_prepared_write(
+		object,
 		property_name,
+		NodePath(""),
 		old_value,
-		applied_value
+		value_to_write
 	)
 
 
@@ -705,6 +677,135 @@ static func get_root_property_name(property_path: NodePath) -> StringName:
 
 
 # --- 框架内部方法 ---
+
+## 收集索引属性逐层写回所需的父值。授权前完成所有读取，引用类型保留原身份。
+## [br]
+## @api framework_internal
+## [br]
+## @since unreleased
+## [br]
+## @param object: 已通过属性预检的目标。
+## [br]
+## @param components: 从根属性到叶属性的选择器分段，直接属性只有一段。
+## [br]
+## @param expected: 预检得到的叶属性值。
+## [br]
+## @schema expected: Variant，保留预检值的原类型，可为空。
+## [br]
+## @return 路径失效或索引值变化时返回空数组。
+## [br]
+## @schema return: Array[Dictionary]，每段包含 owner 和 key。仅限当前同步写入使用。
+static func capture_write_path(
+	object: Object,
+	components: PackedStringArray,
+	expected: Variant
+) -> Array[Dictionary]:
+	var steps: Array[Dictionary] = []
+	var owner: Variant = object
+	for component: String in components:
+		var key: StringName = StringName(component)
+		if owner is Dictionary:
+			var properties: Dictionary = owner
+			if properties.is_read_only():
+				return []
+		steps.append({ "owner": owner, "key": key })
+		if components.size() == 1:
+			return steps
+		var child: Dictionary = _get_supported_subproperty_value(owner, key)
+		if not child.ok:
+			return []
+		owner = child.value
+	if not _GF_VARIANT_ACCESS_SCRIPT.values_equal(owner, expected):
+		return []
+	return steps
+
+
+## 应用预检值。提供写回路径后，直接沿已捕获的父值逆序写回，避免 set_indexed 再次读取根属性。
+## [br]
+## @api framework_internal
+## [br]
+## @since unreleased
+## [br]
+## @param object: 已验证的目标。
+## [br]
+## @param root_property: 属性名称。
+## [br]
+## @param property_path: 索引路径，直接属性使用空路径。
+## [br]
+## @param old_value: 预检读取的原值。
+## [br]
+## @schema old_value: Variant，待写入属性的原始值，允许为空。
+## [br]
+## @param value_to_write: 预检已转换的新值。
+## [br]
+## @schema value_to_write: Variant，已按目标属性类型转换的值。
+## [br]
+## @param steps: 可选的已捕获路径。不提供时使用普通写入逻辑。
+## [br]
+## @schema steps: Array[Dictionary]，由 capture_write_path 返回，包含 owner 和 key。
+## [br]
+## @return 既有属性写入报告。
+## [br]
+## @schema return: Dictionary，包含 ok、error、property_name、old_value 和 new_value。
+static func apply_prepared_write(
+	object: Object,
+	root_property: StringName,
+	property_path: NodePath,
+	old_value: Variant,
+	value_to_write: Variant,
+	steps: Array[Dictionary] = []
+) -> Dictionary:
+	if not steps.is_empty():
+		var updated: Variant = value_to_write
+		for index: int in range(
+			steps.size() - 1,
+			-1,
+			-1
+		):
+			var owner: Variant = steps[index].owner
+			var key: StringName = steps[index].key
+			if owner is Object:
+				if not is_instance_valid(owner):
+					return _make_write_result(
+						false,
+						"Property owner released during write.",
+						root_property,
+						old_value
+					)
+				var target: Object = owner
+				target.set(key, updated)
+			else:
+				owner[key] = updated
+			updated = owner
+	elif property_path.is_empty():
+		object.set(root_property, value_to_write)
+	else:
+		object.set_indexed(property_path, value_to_write)
+	if not is_instance_valid(object):
+		return _make_write_result(
+			false,
+			"Target released during property write",
+			root_property,
+			old_value,
+			null
+		)
+	var applied_value: Variant = object.get(root_property) if property_path.is_empty() else object.get_indexed(property_path)
+	if not _GF_VARIANT_ACCESS_SCRIPT.values_equal(applied_value, value_to_write):
+		return _make_write_result(
+			false,
+			"Property write was rejected: %s" % String(root_property),
+			root_property,
+			old_value,
+			applied_value
+		)
+	return _make_write_result(
+		true,
+		"",
+		root_property,
+		old_value,
+		applied_value
+	)
+
 
 ## 零写入验证对象属性路径，并计算真实写入会使用的规范化值。
 ##

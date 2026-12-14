@@ -351,6 +351,11 @@
     "zh_CN": "结构化字段未能生成 getter：%s",
     "source": "结构化字段未能生成 getter：%s"
   },
+  "config_pipeline.invalid_generator_report": {
+    "en": "Invalid accessor generation report. Check the source, schema counts and line map.",
+    "zh_CN": "访问器生成报告无效，请检查源码、表数量和行映射。",
+    "source": "访问器生成报告无效，请检查源码、表数量和行映射。"
+  },
   "config_pipeline.could_not_generate_the_configuration_accessor": {
     "en": "Could not generate the configuration accessor: %s.",
     "zh_CN": "生成配置访问器失败：%s。",
@@ -2821,5 +2826,13 @@
   "config_pipeline.xlsx_sheet_name_leave_empty_to_use_sheet": {
     "en": "XLSX sheet name (leave empty to use sheet_index, which defaults to the first sheet)",
     "zh_CN": "XLSX Sheet 名（空表示 sheet_index，默认首表）"
+  },
+  "config_pipeline.validation.xlsx_xml_namespace": {
+    "en": "XLSX %s parse failed: invalid namespace on %s.",
+    "zh_CN": "XLSX %s 解析失败，%s 的命名空间无效。"
+  },
+  "config_pipeline.validation.xlsx_invalid_relationship": {
+    "en": "XLSX workbook relationships are missing, invalid or ambiguous.",
+    "zh_CN": "XLSX 工作簿关系缺失、无效或存在歧义。"
   }
 }

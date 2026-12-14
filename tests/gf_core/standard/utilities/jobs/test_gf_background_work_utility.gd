@@ -93,10 +93,13 @@ func test_cpu_work_runs_on_thread_and_applies_on_tick() -> void:
 	var task: GFBackgroundWorkTask = utility.submit_cpu_work(
 		Callable(worker, "double_value"),
 		_snapshot({ "value": 21 }),
-		Callable(self, "_apply_value")
+		func(applying: GFBackgroundWorkTask) -> bool:
+			assert_false(utility.is_thread_work_idle())
+			return _apply_value(applying)
 	)
-
+	assert_false(utility.is_thread_work_idle())
 	await _pump_until_finished(utility, task)
+	assert_true(utility.is_thread_work_idle())
 
 	assert_eq(
 		task.status,
@@ -142,6 +145,7 @@ func test_snapshot_is_shared_read_only_and_retained_until_physical_join() -> voi
 		snapshot
 	)
 	source["value"] = 99
+	assert_false(utility.is_thread_work_idle())
 	var queued_value: int = task.get_input_snapshot().get_value(["value"])
 	assert_eq(queued_value, 21)
 	snapshot = null

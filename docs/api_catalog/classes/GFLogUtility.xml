@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFLogUtility" path="addons/gf/standard/utilities/logging/gf_log_utility.gd" module="standard" extends="GFUtility" classDigest="89c57b9a2051343e3a8898207374607e3bdb379cc4a41e457bd4020634a17f97">
+<class name="GFLogUtility" path="addons/gf/standard/utilities/logging/gf_log_utility.gd" module="standard" extends="GFUtility" classDigest="c9ae69daf4fd6711c2fd8c519fe2b3b91f45174cfcc1e2ec1cf8c94c2e2326d5">
 	<description>GFLogUtility: 集中式日志系统。
 取代原生 print / push_error，提供分级日志（DEBUG → FATAL），
 每条日志同时写入本地按日期命名的日志文件，进入内存环形缓存，
@@ -474,6 +474,19 @@
 				<tag name="return">清洗后的值。</tag>
 				<tag name="schema">value: Variant log context value to sanitize.</tag>
 				<tag name="schema">return: Variant JSON-compatible value with object metadata, truncated strings, and circular references marked.</tag>
+			</tags>
+		</member>
+		<member kind="method" name="capture_incident">
+			<signature>func capture_incident( limit: int = 32, minimum_level: int = LogLevel.DEBUG, context_keys: PackedStringArray = PackedStringArray() ) -&gt; Dictionary:</signature>
+			<description>截取故障前的内存尾部，按支持报告策略再次脱敏。调用方可以逐行显示或另行保存。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">limit: 最近记录数，限制为 0 至 256。</tag>
+				<tag name="param">minimum_level: 仅显示这段记录中达到指定等级的行。</tag>
+				<tag name="param">context_keys: 允许复制的顶层标量字段。默认不导出上下文，项目须避免在日志正文和标签中写入敏感内容。</tag>
+				<tag name="return">同一读取时点的结构化行和纯文本。</tag>
+				<tag name="schema">return: Dictionary，含 sequence、dropped、entries 和 text。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 	</methods>

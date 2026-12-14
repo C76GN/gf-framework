@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFUIReviewReplay" path="addons/gf/tools/ui_review/editor/gf_ui_review_replay.gd" module="tools" extends="RefCounted" classDigest="a6dea28a28ce1f3393598d0eca4516460a7becdfda6f89c49a1b5c91e47a9d13">
+	<description>GFUIReviewReplay: 在指定样例所属视口回放操作并核对状态图。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">tool_api</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants />
+	<properties />
+	<methods>
+		<member kind="method" name="run">
+			<signature>static func run(fixture: Node, plan: Dictionary) -&gt; Dictionary:</signature>
+			<description>逐步等待目标状态及焦点。可直接从项目 GUT 调用，使用 await 等待结果。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">fixture: 已入树且实现 get_ui_review_state 的样例根节点。</tag>
+				<tag name="param">plan: 状态边与执行顺序。</tag>
+				<tag name="return">所有操作成功且每条声明的边均已访问时通过。</tag>
+				<tag name="schema">plan: Dictionary，edges 最多 256 项，每项含 from、to、target，可选 action、focus 和 1 至 120 的 wait_frames。route 最多 512 步。</tag>
+				<tag name="schema">return: Dictionary，含 ok、status、visited、missing、trace 和可选 step。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

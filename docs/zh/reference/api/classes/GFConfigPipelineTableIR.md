@@ -25,6 +25,7 @@ Config Pipeline 的版本化单表中间表示。 保存布局解析与语义校
 | 方法 | [`get_records`](#member-gfconfigpipelinetableir-methods-get_records) | `func get_records() -> Array[Dictionary]:` |
 | 方法 | [`get_schema`](#member-gfconfigpipelinetableir-methods-get_schema) | `func get_schema() -> GFConfigTableSchema:` |
 | 方法 | [`get_source_map`](#member-gfconfigpipelinetableir-methods-get_source_map) | `func get_source_map() -> Dictionary:` |
+| 方法 | [`get_declaration_location`](#member-gfconfigpipelinetableir-methods-get_declaration_location) | `func get_declaration_location(field: StringName = &"") -> Dictionary:` |
 | 方法 | [`get_metadata`](#member-gfconfigpipelinetableir-methods-get_metadata) | `func get_metadata() -> Dictionary:` |
 | 方法 | [`duplicate_ir`](#member-gfconfigpipelinetableir-methods-duplicate_ir) | `func duplicate_ir() -> GFConfigPipelineTableIR:` |
 | 方法 | [`describe`](#member-gfconfigpipelinetableir-methods-describe) | `func describe() -> Dictionary:` |
@@ -208,6 +209,31 @@ func get_source_map() -> Dictionary:
 结构：
 
 - `return`: Dictionary，可包含 header、row_locations、source 和格式专属定位数据。
+
+<a id="member-gfconfigpipelinetableir-methods-get_declaration_location"></a>
+
+### `get_declaration_location`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func get_declaration_location(field: StringName = &"") -> Dictionary:
+```
+
+只读取声明位置，不复制逐行来源或记录。类型化表头按原始列名反查。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `field` | 逻辑字段名。留空时只返回表头位置。 |
+
+返回：有唯一声明时附上字段位置。结构化布局按完整的单个顶层字段匹配，保留字面点号。合并多张工作表时不猜测单元格。
+
+结构：
+
+- `return`: Dictionary，含 sheet_name、sheet_names、sheet_index、header_row 和可用时的 declaration。合并时 sheet_index 为 null，无法确认工作表时返回空字典。
 
 <a id="member-gfconfigpipelinetableir-methods-get_metadata"></a>
 

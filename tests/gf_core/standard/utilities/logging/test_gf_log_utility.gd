@@ -2789,3 +2789,73 @@ func test_revoked_batch_never_reaches_replacement_recipient() -> void:
 	)
 	sink.flush()
 	assert_true(messages.is_empty())
+
+
+func test_incident_snapshot_is_filtered_bounded_and_independent() -> void:
+	_log_util.info("menu", "opened")
+	_log_util.warn(
+		"menu",
+		"slow",
+		{ "count": 3, "token": "hidden-value" }
+	)
+	assert_push_warning("[menu] slow")
+	var result: Dictionary = _log_util.capture_incident(
+		2,
+		GFLogUtility.LogLevel.WARN,
+		PackedStringArray(["count"])
+	)
+	var entries: Array = result.entries
+	var count: int = entries[0].context.count
+	var text: String = result.text
+	assert_eq(count, 3)
+	assert_eq(
+		entries.size(),
+		1
+	)
+	assert_true(text.contains("slow"))
+	assert_false(JSON.stringify(result).contains("hidden-value"))
+	var no_entries: Array = _log_util.capture_incident(0).entries
+	assert_eq(
+		no_entries.size(),
+		0
+	)
+	_log_util.clear_memory_entries()
+	assert_eq(
+		entries.size(),
+		1
+	)
+
+
+func test_incident_filters_only_the_recent_ring_window_before_copying() -> void:
+	_log_util.max_memory_entries = 3
+	_log_util.clear_memory_entries()
+	for index: int in 5:
+		_log_util.info(
+			"menu",
+			"open",
+			{
+				"sequence": index,
+				"private": { "value": "excluded" },
+			}
+		)
+	var snapshot: Dictionary = _log_util.capture_incident(
+		2,
+		GFLogUtility.LogLevel.INFO,
+		PackedStringArray(["sequence", "private"])
+	)
+	var entries: Array = snapshot.entries
+	var first: Dictionary = entries[0].context
+	var first_sequence: int = first.sequence
+	var second_sequence: int = entries[1].context.sequence
+	assert_eq(
+		entries.size(),
+		2
+	)
+	assert_eq(first_sequence, 3)
+	assert_eq(second_sequence, 4)
+	assert_false(first.has("private"))
+	first.sequence = 999
+	var stored_sequence: int = _log_util.get_recent_entries(2)[0].context.sequence
+	assert_eq(stored_sequence, 3)
+	var errors: Array = _log_util.capture_incident(2, GFLogUtility.LogLevel.ERROR).entries
+	assert_true(errors.is_empty())

@@ -466,3 +466,84 @@ func test_bounds_empty_saturation_overflow_and_recovery() -> void:
 	assert_true(series.break_continuity())
 	assert_true(series.record_interval_us(5))
 	assert_true(series.summarize(2, 0).max_window_us == null)
+
+
+func test_operation_timeline_breaks_overwrites_and_compares_retained_samples() -> void:
+	var series: GFFrameIntervalSeries = GFFrameIntervalSeries.create(2)
+	var reference: GFFrameIntervalSeries = GFFrameIntervalSeries.create(2)
+	assert_true(reference.record_interval_us(20))
+	assert_true(
+		series.record_operation(
+			25,
+			20,
+			"open",
+			"shop"
+		)
+	)
+	var first_operation: String = series.get_timeline()[0].operation
+	assert_eq(first_operation, "open")
+	assert_true(series.break_continuity())
+	assert_true(
+		series.record_operation(
+			30,
+			20,
+			"close"
+		)
+	)
+	assert_true(series.record_interval_us(10))
+	var rows: Array[Dictionary] = series.get_timeline()
+	var first_index: int = rows[0].index
+	var starts_segment: bool = rows[0].segment_start
+	assert_eq(first_index, 1)
+	assert_true(starts_segment)
+	assert_false(rows[1].has("operation"))
+	rows[0].operation = "mutated"
+	var retained_operation: String = series.get_timeline()[0].operation
+	assert_eq(retained_operation, "close")
+	var comparison: Dictionary = series.compare_with(
+		reference,
+		1,
+		20
+	)
+	var p95_delta: int = comparison.delta.p95_us
+	var rate_delta: float = comparison.over_budget_rate_delta
+	assert_eq(p95_delta, 10)
+	assert_eq(rate_delta, 0.5)
+	var longer_window_ok: bool = series.compare_with(
+		reference,
+		2,
+		20
+	).ok
+	assert_false(longer_window_ok)
+
+
+func test_peak_preview_preserves_spikes_and_segment_markers() -> void:
+	var series: GFFrameIntervalSeries = GFFrameIntervalSeries.create(5)
+	assert_true(series.record_interval_us(2))
+	assert_true(
+		series.record_operation(
+			100,
+			10,
+			"save"
+		)
+	)
+	assert_true(series.record_interval_us(5))
+	assert_true(series.break_continuity())
+	assert_true(series.record_interval_us(5))
+	assert_true(series.record_interval_us(3))
+	var peaks: Array[Dictionary] = series.get_peak_timeline(2)
+	assert_eq(
+		peaks.size(),
+		2
+	)
+	var operation: String = peaks[0].operation
+	var first_index: int = peaks[0].index
+	var second_index: int = peaks[1].index
+	var contains_break: bool = peaks[1].contains_break
+	var count: int = series.summarize(1, 10).sample_count
+	assert_eq(operation, "save")
+	assert_eq(first_index, 1)
+	assert_eq(second_index, 2)
+	assert_true(contains_break)
+	assert_eq(count, 5)
+	assert_true(series.get_peak_timeline(0).is_empty())

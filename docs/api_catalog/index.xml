@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<apiCatalog schemaVersion="3" name="GF Framework" sourceRoot="addons/gf" sourceDigest="0f9c6bd3913bf85d55ce3131b8fec98b7d7fa439760607c0dd67bd0b8269924a" classCount="987" methodCount="8609" autoloadCount="1" autoloadMethodCount="65">
-	<module id="kernel" label="Kernel" classCount="85" methodCount="871" autoloadCount="1" autoloadMethodCount="65">
+<apiCatalog schemaVersion="3" name="GF Framework" sourceRoot="addons/gf" sourceDigest="042f9d7c18bdcdbea652f75e5ec59cb85c77ac1eb68c20cfc49c7b3074389b65" classCount="992" methodCount="8637" autoloadCount="1" autoloadMethodCount="65">
+	<module id="kernel" label="Kernel" classCount="86" methodCount="874" autoloadCount="1" autoloadMethodCount="65">
 		<class name="GFAccessGenerator" path="classes/GFAccessGenerator.xml" sourcePath="addons/gf/kernel/editor/gf_access_generator.gd" extends="RefCounted" />
 		<class name="GFArchitecture" path="classes/GFArchitecture.xml" sourcePath="addons/gf/kernel/core/gf_architecture.gd" extends="Object" />
 		<class name="GFArchitectureShutdownResult" path="classes/GFArchitectureShutdownResult.xml" sourcePath="addons/gf/kernel/core/gf_architecture_shutdown_result.gd" extends="RefCounted" />
@@ -52,6 +52,7 @@
 		<class name="GFExtensionToolContribution" path="classes/GFExtensionToolContribution.xml" sourcePath="addons/gf/kernel/extension/gf_extension_tool_contribution.gd" extends="RefCounted" />
 		<class name="GFExtensionUsageAudit" path="classes/GFExtensionUsageAudit.xml" sourcePath="addons/gf/kernel/extension/gf_extension_usage_audit.gd" extends="RefCounted" />
 		<class name="GFFileCommit" path="classes/GFFileCommit.xml" sourcePath="addons/gf/kernel/core/gf_file_commit.gd" extends="RefCounted" />
+		<class name="GFFileVersion" path="classes/GFFileVersion.xml" sourcePath="addons/gf/kernel/core/gf_file_version.gd" extends="RefCounted" />
 		<class name="GFGeneratedArtifactReport" path="classes/GFGeneratedArtifactReport.xml" sourcePath="addons/gf/kernel/editor/gf_generated_artifact_report.gd" extends="RefCounted" />
 		<class name="GFInstaller" path="classes/GFInstaller.xml" sourcePath="addons/gf/kernel/core/gf_installer.gd" extends="RefCounted" />
 		<class name="GFJsonDocumentReader" path="classes/GFJsonDocumentReader.xml" sourcePath="addons/gf/kernel/core/gf_json_document_reader.gd" extends="RefCounted" />
@@ -88,7 +89,7 @@
 		<class name="GFWeakMethodInvocation" path="classes/GFWeakMethodInvocation.xml" sourcePath="addons/gf/kernel/core/gf_weak_method_invocation.gd" extends="RefCounted" />
 		<autoload name="Gf" path="autoloads/Gf.xml" sourcePath="addons/gf/kernel/core/gf.gd" extends="Node" packageId="gf.kernel" />
 	</module>
-	<module id="standard" label="Standard" classCount="528" methodCount="5179" autoloadCount="0" autoloadMethodCount="0">
+	<module id="standard" label="Standard" classCount="528" methodCount="5191" autoloadCount="0" autoloadMethodCount="0">
 		<class name="GFActivationTransaction" path="classes/GFActivationTransaction.xml" sourcePath="addons/gf/standard/foundation/policy/gf_activation_transaction.gd" extends="RefCounted" />
 		<class name="GFAnalyticsConfig" path="classes/GFAnalyticsConfig.xml" sourcePath="addons/gf/standard/utilities/analytics/gf_analytics_config.gd" extends="Resource" />
 		<class name="GFAnalyticsEventSchema" path="classes/GFAnalyticsEventSchema.xml" sourcePath="addons/gf/standard/utilities/analytics/gf_analytics_event_schema.gd" extends="Resource" />
@@ -886,7 +887,7 @@
 		<class name="GFLayeredSpriteLayerDefinition" path="classes/GFLayeredSpriteLayerDefinition.xml" sourcePath="addons/gf/extensions/layered_sprite/resources/gf_layered_sprite_layer_definition.gd" extends="Resource" />
 		<class name="GFLayeredSpriteVariant" path="classes/GFLayeredSpriteVariant.xml" sourcePath="addons/gf/extensions/layered_sprite/resources/gf_layered_sprite_variant.gd" extends="Resource" />
 	</module>
-	<module id="extensions/network" label="Network" classCount="41" methodCount="355" autoloadCount="0" autoloadMethodCount="0">
+	<module id="extensions/network" label="Network" classCount="42" methodCount="356" autoloadCount="0" autoloadMethodCount="0">
 		<class name="GFENetNetworkBackend" path="classes/GFENetNetworkBackend.xml" sourcePath="addons/gf/extensions/network/backends/gf_enet_network_backend.gd" extends="GFNetworkBackend" />
 		<class name="GFFixedTickClock" path="classes/GFFixedTickClock.xml" sourcePath="addons/gf/extensions/network/simulation/gf_fixed_tick_clock.gd" extends="RefCounted" />
 		<class name="GFMultiplayerPeerNetworkBackend" path="classes/GFMultiplayerPeerNetworkBackend.xml" sourcePath="addons/gf/extensions/network/backends/gf_multiplayer_peer_network_backend.gd" extends="GFNetworkBackend" />
@@ -912,6 +913,7 @@
 		<class name="GFNetworkLobbyService" path="classes/GFNetworkLobbyService.xml" sourcePath="addons/gf/extensions/network/session/gf_network_lobby_service.gd" extends="GFUtility" />
 		<class name="GFNetworkMessage" path="classes/GFNetworkMessage.xml" sourcePath="addons/gf/extensions/network/messages/gf_network_message.gd" extends="RefCounted" />
 		<class name="GFNetworkMessageValidator" path="classes/GFNetworkMessageValidator.xml" sourcePath="addons/gf/extensions/network/messages/gf_network_message_validator.gd" extends="RefCounted" />
+		<class name="GFNetworkPacketSimulator" path="classes/GFNetworkPacketSimulator.xml" sourcePath="addons/gf/extensions/network/simulation/gf_network_packet_simulator.gd" extends="RefCounted" />
 		<class name="GFNetworkPeerIdentity" path="classes/GFNetworkPeerIdentity.xml" sourcePath="addons/gf/extensions/network/session/gf_network_peer_identity.gd" extends="Resource" />
 		<class name="GFNetworkRateLimiter" path="classes/GFNetworkRateLimiter.xml" sourcePath="addons/gf/extensions/network/session/gf_network_rate_limiter.gd" extends="RefCounted" />
 		<class name="GFNetworkReconnectPolicy" path="classes/GFNetworkReconnectPolicy.xml" sourcePath="addons/gf/extensions/network/session/gf_network_reconnect_policy.gd" extends="RefCounted" />
@@ -1005,8 +1007,9 @@
 		<class name="GFTurnPhase" path="classes/GFTurnPhase.xml" sourcePath="addons/gf/extensions/turn_based/resources/gf_turn_phase.gd" extends="Resource" />
 		<class name="GFTurnPhaseCompletionHandle" path="classes/GFTurnPhaseCompletionHandle.xml" sourcePath="addons/gf/extensions/turn_based/runtime/gf_turn_phase_completion_handle.gd" extends="RefCounted" />
 	</module>
-	<module id="tools" label="Tools" classCount="27" methodCount="164" autoloadCount="0" autoloadMethodCount="0">
+	<module id="tools" label="Tools" classCount="30" methodCount="176" autoloadCount="0" autoloadMethodCount="0">
 		<class name="GFAssetBrowserModel" path="classes/GFAssetBrowserModel.xml" sourcePath="addons/gf/tools/asset_browser/gf_asset_browser_model.gd" extends="RefCounted" />
+		<class name="GFAssetImportPreview" path="classes/GFAssetImportPreview.xml" sourcePath="addons/gf/tools/asset_browser/gf_asset_import_preview.gd" extends="RefCounted" />
 		<class name="GFCodeQualityAnalyzer" path="classes/GFCodeQualityAnalyzer.xml" sourcePath="addons/gf/tools/code_quality/gf_code_quality_analyzer.gd" extends="RefCounted" />
 		<class name="GFConfigAccessGenerator" path="classes/GFConfigAccessGenerator.xml" sourcePath="addons/gf/tools/config_pipeline/gf_config_access_generator.gd" extends="RefCounted" />
 		<class name="GFConfigPipeline" path="classes/GFConfigPipeline.xml" sourcePath="addons/gf/tools/config_pipeline/gf_config_pipeline.gd" extends="RefCounted" />
@@ -1033,5 +1036,7 @@
 		<class name="GFSceneGroupDock" path="classes/GFSceneGroupDock.xml" sourcePath="addons/gf/tools/scene_groups/editor/gf_scene_group_dock.gd" extends="VBoxContainer" />
 		<class name="GFSceneGroupIndex" path="classes/GFSceneGroupIndex.xml" sourcePath="addons/gf/tools/scene_groups/gf_scene_group_index.gd" extends="RefCounted" />
 		<class name="GFScenePlacementOperation" path="classes/GFScenePlacementOperation.xml" sourcePath="addons/gf/tools/scene_placement/gf_scene_placement_operation.gd" extends="GFEditorPickOperation" />
+		<class name="GFUIReviewComparison" path="classes/GFUIReviewComparison.xml" sourcePath="addons/gf/tools/ui_review/editor/gf_ui_review_comparison.gd" extends="RefCounted" />
+		<class name="GFUIReviewReplay" path="classes/GFUIReviewReplay.xml" sourcePath="addons/gf/tools/ui_review/editor/gf_ui_review_replay.gd" extends="RefCounted" />
 	</module>
 </apiCatalog>

@@ -84,6 +84,11 @@ var _missing_count: int = 0
 ## @api private
 var _rejected_count: int = 0
 
+## 仅在启用操作标记时为超预算帧保留上下文，复用物理槽时删除旧记录。
+## [br]
+## @api private
+var _annotations: Dictionary = {}
+
 
 # --- 公共方法 ---
 
@@ -173,6 +178,8 @@ func record_interval_us(interval_us: int) -> bool:
 		_evicted_count = _saturating_add(_evicted_count, 1)
 	else:
 		_count += 1
+	if not _annotations.is_empty():
+		var _removed: bool = _annotations.erase(slot)
 	_intervals[slot] = interval_us
 	_segment_starts[slot] = int(_starts_next)
 	_starts_next = false
@@ -226,6 +233,154 @@ func summarize(window_frames: int, budget_us: int) -> Dictionary:
 	var _removed_start: bool = report.erase("max_window_start_row")
 	var _removed_end: bool = report.erase("max_window_end_row")
 	return report
+
+
+## 记录耗时。超过预算时保留调用方提供的操作与场景标签，各截取前 96 个字符，不采集输入内容。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param interval_us: 微秒间隔。
+## [br]
+## @param budget_us: 非负微秒预算。
+## [br]
+## @param operation: 项目操作标记。
+## [br]
+## @param scene: 可选场景标记。
+## [br]
+## @return 是否成功记录间隔。
+func record_operation(
+	interval_us: int,
+	budget_us: int,
+	operation: String,
+	scene: String = ""
+) -> bool:
+	if budget_us < 0 or not record_interval_us(interval_us):
+		return false
+	if interval_us > budget_us:
+		var slot: int = (_head + _count - 1) % _intervals.size()
+		_annotations[slot] = {
+			"operation": operation.left(96),
+			"scene": scene.left(96),
+			"budget_us": budget_us,
+		}
+	return true
+
+
+## 导出最近若干帧，可与故障日志一起留存。序号从 0 开始，断点不拼接。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param limit: 最多输出的样本数，非正值返回空数组。
+## [br]
+## @return 按采样顺序独立复制的帧记录。
+## [br]
+## @schema return: Array[Dictionary]，每行含 index、interval_us、segment_start 和可选的 operation、scene、budget_us。
+func get_timeline(limit: int = 120) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for index: int in range(
+		_count - clampi(
+			limit,
+			0,
+			_count
+		),
+		_count
+	):
+		result.append(_timeline_row(index))
+	return result
+
+
+## 用相同窗口和预算比较两个保留区。分位数始终由全部保留样本计算。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param baseline: 对照序列。
+## [br]
+## @param window_frames: 连续帧数。
+## [br]
+## @param budget_us: 每帧预算。
+## [br]
+## @return 差值为当前减对照。缺少样本或连续窗口时不提供比较结论。
+## [br]
+## @schema return: Dictionary，ok 为 bool，成功含 current、baseline、delta 和 over_budget_rate_delta。
+func compare_with(
+	baseline: GFFrameIntervalSeries,
+	window_frames: int,
+	budget_us: int
+) -> Dictionary:
+	if baseline == null:
+		return { "ok": false }
+	var current: Dictionary = summarize(window_frames, budget_us)
+	var baseline_summary: Dictionary = baseline.summarize(window_frames, budget_us)
+	if current.get("max_window_us") == null or baseline_summary.get("max_window_us") == null:
+		return { "ok": false }
+	var delta: Dictionary = {}
+	for key: String in [
+		"mean_us",
+		"p95_us",
+		"p99_us",
+		"max_window_us",
+	]:
+		delta[key] = current[key] - baseline_summary[key]
+	var over_budget: int = current.over_budget_count
+	var baseline_over_budget: int = baseline_summary.over_budget_count
+	var rate: float = float(over_budget) / current.sample_count
+	var old_rate: float = float(baseline_over_budget) / baseline_summary.sample_count
+	return {
+		"ok": true,
+		"current": current,
+		"baseline": baseline_summary,
+		"delta": delta,
+		"over_budget_rate_delta": rate - old_rate,
+	}
+
+
+## 将整个保留区等分为指定数量的时间轴列，每列选耗时最大的第一帧。保留列内断点标记。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param columns: 最大列数。非正值不生成预览。
+## [br]
+## @return 按时间顺序排列的峰值，供绘图使用。
+## [br]
+## @schema return: Array[Dictionary]，除 get_timeline 字段外含 first_index、last_index 和 contains_break。
+func get_peak_timeline(columns: int) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var width: int = clampi(
+		columns,
+		0,
+		_count
+	)
+	var start: int = 0
+	for column: int in width:
+		var end: int = floori(float((column + 1) * _count) / width)
+		var peak: int = start
+		var largest: int = 0
+		var contains_break: bool = false
+		for index: int in range(start, end):
+			var slot: int = (_head + index) % _intervals.size()
+			if _intervals[slot] > largest:
+				peak = index
+				largest = _intervals[slot]
+			if _segment_starts[slot] != 0:
+				contains_break = true
+		var row: Dictionary = _timeline_row(peak)
+		row.first_index = _saturating_add(_evicted_count, start)
+		row.last_index = _saturating_add(
+			_evicted_count,
+			end - 1
+		)
+		row.contains_break = contains_break
+		result.append(row)
+		start = end
+	return result
 
 
 # --- 私有/辅助方法 ---
@@ -338,3 +493,19 @@ static func _saturating_add(current: int, increment: int) -> int:
 		increment,
 		_MAX_I64 - current
 	)
+
+
+## 以逻辑下标读取单帧，避免缩略图为所有帧创建字典。
+## [br]
+## @api private
+func _timeline_row(index: int) -> Dictionary:
+	var slot: int = (_head + index) % _intervals.size()
+	var row: Dictionary = {
+		"index": _saturating_add(_evicted_count, index),
+		"interval_us": _intervals[slot],
+		"segment_start": _segment_starts[slot] != 0,
+	}
+	if _annotations.has(slot):
+		var annotation: Dictionary = _annotations[slot]
+		row.merge(annotation)
+	return row

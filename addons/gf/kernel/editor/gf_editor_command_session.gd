@@ -173,26 +173,56 @@ func commit_command(
 		error = context.commit_command(command, use_undo)
 	else:
 		error = command.execute()
-	if error != OK:
-		return _make_command_result(
-			false,
-			&"commit_failed",
-			command,
-			error
-		)
-	if managed_by_undo:
-		return _make_command_result(
-			true,
-			&"committed_to_undo_manager",
-			command,
-			OK
-		)
-	_history.append(command)
-	return _make_command_result(
-		true,
-		&"committed",
+	return _finish_commit(
 		command,
-		OK
+		error,
+		managed_by_undo
+	)
+
+
+## 重新核对属性批次与预检条目，再按项目提供的版本条件交给同一条命令提交路径。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param command: 预检时使用的属性批量命令。
+## [br]
+## @param expected_entries: 来自成功预检的独立条目快照。
+## [br]
+## @schema expected_entries: Array[Dictionary]，每项包含目标、属性选择器、原值和新值。
+## [br]
+## @param context: 可选编辑器撤销上下文。
+## [br]
+## @param version_check: 可选只读无参检查，需要显式返回 true。在首次写入前的最后一次属性预检后调用，项目负责保护资源内部状态。
+## [br]
+## @return 匹配时按 commit_command 语义提交，任何条件改变均拒绝写入。
+## [br]
+## @schema return: Dictionary，含 ok 和 status。预检失效返回 stale_preview。
+func commit_property_preview(
+	command: GFEditorPropertyBatchCommand,
+	expected_entries: Array,
+	context: GFEditorToolContextBase = null,
+	version_check: Callable = Callable()
+) -> Dictionary:
+	var stale: Dictionary = { "ok": false, "status": &"stale_preview" }
+	if command == null or expected_entries.is_empty():
+		return stale
+	var report: Dictionary = command.validate()
+	if not report.ok or report.entries != expected_entries:
+		return stale
+	var manager: Object = context.undo_manager if context != null else null
+	var error: Error = command.execute_preview(
+		expected_entries,
+		version_check,
+		manager
+	)
+	if error == ERR_SKIP:
+		return stale
+	return _finish_commit(
+		command,
+		error,
+		manager != null
 	)
 
 
@@ -276,6 +306,37 @@ func get_debug_snapshot() -> Dictionary:
 
 
 # --- 私有/辅助方法 ---
+
+## 只有成功执行且未交给外部管理器的命令才进入会话历史。
+## [br]
+## @api private
+func _finish_commit(
+	command: GFEditorCommandBase,
+	error: Error,
+	managed_by_undo: bool
+) -> Dictionary:
+	if error != OK:
+		return _make_command_result(
+			false,
+			&"commit_failed",
+			command,
+			error
+		)
+	if managed_by_undo:
+		return _make_command_result(
+			true,
+			&"committed_to_undo_manager",
+			command,
+			OK
+		)
+	_history.append(command)
+	return _make_command_result(
+		true,
+		&"committed",
+		command,
+		OK
+	)
+
 
 ## 按会话当前状态组装命令操作结果，并深复制调用方上下文与会话元数据。
 ## 命令为空时以空名称和未执行状态填充结果。

@@ -23,6 +23,11 @@ extends RefCounted
 ## @api private
 var _lines: PackedStringArray = PackedStringArray()
 
+## 多行字符串额外写入的物理行。
+## [br]
+## @api private
+var _embedded_breaks: int = 0
+
 ## 当前非空源码行前写入的 Tab 缩进层级。
 ## [br]
 ## @api private
@@ -37,6 +42,7 @@ var _indent_level: int = 0
 ## [br]
 ## @param text: 行内容；空字符串会生成空行且不添加缩进。
 func line(text: String = "") -> void:
+	_embedded_breaks += text.count("\n")
 	if text.is_empty():
 		var _push_back_result_34: Variant = _lines.push_back("")
 	else:
@@ -106,6 +112,7 @@ func dedent(count: int = 1) -> void:
 ## [br]
 ## @api public
 func clear() -> void:
+	_embedded_breaks = 0
 	_lines.clear()
 	_indent_level = 0
 
@@ -119,3 +126,14 @@ func build() -> String:
 	if _lines.is_empty():
 		return ""
 	return "\n".join(_lines) + "\n"
+
+
+## 获取已写入的物理行数，包括空行和嵌入的换行符。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @return 下一行的一基行号减一。
+func get_line_count() -> int:
+	return _lines.size() + _embedded_breaks

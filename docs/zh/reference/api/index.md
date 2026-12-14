@@ -5,18 +5,18 @@
 ## 范围
 
 - 源码根目录：`addons/gf`
-- 公开类：`987`
+- 公开类：`992`
 - 公开 AutoLoad：`1`
-- 公开成员：`13578`
-- 公开方法：`8609`
+- 公开成员：`13606`
+- 公开方法：`8637`
 - AutoLoad 公开方法：`65`
 
 ## 模块
 
 | 模块 | 类 | AutoLoad | 成员 | 方法 | 页面 |
 |---|---:|---:|---:|---:|---|
-| Kernel | 85 | 1 | 1249 | 936 | [kernel.md](kernel.md) |
-| Standard | 528 | 0 | 8002 | 5179 | [standard.md](standard.md) |
+| Kernel | 86 | 1 | 1252 | 939 | [kernel.md](kernel.md) |
+| Standard | 528 | 0 | 8014 | 5191 | [standard.md](standard.md) |
 | Action Queue | 33 | 0 | 338 | 208 | [extensions-action-queue.md](extensions-action-queue.md) |
 | Extensions / Archive | 1 | 0 | 5 | 5 | [extensions-archive.md](extensions-archive.md) |
 | Asset Metadata | 4 | 0 | 33 | 24 | [extensions-asset-metadata.md](extensions-asset-metadata.md) |
@@ -33,11 +33,11 @@
 | Flow | 9 | 0 | 129 | 79 | [extensions-flow.md](extensions-flow.md) |
 | Interaction | 6 | 0 | 82 | 29 | [extensions-interaction.md](extensions-interaction.md) |
 | Extensions / Layered Sprite | 4 | 0 | 46 | 21 | [extensions-layered-sprite.md](extensions-layered-sprite.md) |
-| Network | 41 | 0 | 645 | 355 | [extensions-network.md](extensions-network.md) |
+| Network | 42 | 0 | 646 | 356 | [extensions-network.md](extensions-network.md) |
 | Physics | 4 | 0 | 50 | 23 | [extensions-physics.md](extensions-physics.md) |
 | Save | 61 | 0 | 751 | 503 | [extensions-save.md](extensions-save.md) |
 | Turn Based | 5 | 0 | 50 | 25 | [extensions-turn-based.md](extensions-turn-based.md) |
-| Tools | 27 | 0 | 239 | 164 | [tools.md](tools.md) |
+| Tools | 30 | 0 | 251 | 176 | [tools.md](tools.md) |
 
 ## Owner 索引
 

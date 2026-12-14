@@ -672,6 +672,7 @@ def build_validation_catalog(context: ValidationCatalogContext) -> ValidationCat
 				"tests/gf_core/tools/test_gf_validation_test_inventory.py",
 				"tests/gf_core/tools/test_gf_gut_sharding.py",
 				"tests/gf_core/tools/test_gf_verify_install.py",
+				"tests/gf_core/tools/test_gf_project_checks.py",
 				"tests/gf_core/tools/test_gf_testing.py",
 				"tests/gf_core/tools/test_gf_gut_shard_worker.py",
 				"tests/gf_core/tools/test_build_gf_release_artifacts.py",

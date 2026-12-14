@@ -1196,6 +1196,8 @@ class AnonymousAccess extends GFConfigAccessGenerator:
 			"success": true,
 			"source": declaration + "extends RefCounted\n\nstatic func requested_name() -> String:\n\treturn " + JSON.stringify(access_class_name) + "\n",
 			"input_schema_count": schemas.size(),
+			"source_map": [],
+			"error": "",
 			"emitted_schema_count": schemas.size(),
 			"skipped_schema_count": 0,
 			"issues": [],

@@ -48,6 +48,7 @@
 | 方法 | [`get_task`](#member-gfbackgroundworkutility-methods-get_task) | `func get_task(work_id: StringName) -> GFBackgroundWorkTask:` |
 | 方法 | [`clear_finished_tasks`](#member-gfbackgroundworkutility-methods-clear_finished_tasks) | `func clear_finished_tasks() -> void:` |
 | 方法 | [`clear_all`](#member-gfbackgroundworkutility-methods-clear_all) | `func clear_all() -> void:` |
+| 方法 | [`is_thread_work_idle`](#member-gfbackgroundworkutility-methods-is_thread_work_idle) | `func is_thread_work_idle() -> bool:` |
 | 方法 | [`get_debug_snapshot`](#member-gfbackgroundworkutility-methods-get_debug_snapshot) | `func get_debug_snapshot() -> Dictionary:` |
 
 ## 信号
@@ -605,6 +606,21 @@ func clear_all() -> void:
 ```
 
 清空全部工作。若仍有线程任务运行，会先请求取消并等待线程结束。
+
+<a id="member-gfbackgroundworkutility-methods-is_thread_work_idle"></a>
+
+### `is_thread_work_idle`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func is_thread_work_idle() -> bool:
+```
+
+在主线程以常量时间查询工作线程及应用队列。不会推进任务或构造有序快照。 不包括资源代理中尚未返回的请求，不能代替其排空检查。单任务仍使用任务句柄。
+
+返回：没有排队或运行的线程工作、排队或执行中的应用回调时为 true。
 
 <a id="member-gfbackgroundworkutility-methods-get_debug_snapshot"></a>
 

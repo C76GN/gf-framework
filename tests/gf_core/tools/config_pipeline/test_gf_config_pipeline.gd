@@ -420,6 +420,108 @@ func test_pipeline_explicit_json_format_keeps_non_json_extension_policy() -> voi
 	)
 
 
+func test_project_generator_preserves_direct_write_receipt_without_line_mappings() -> void:
+	var generator: GFConfigAccessGenerator = preload("res://tests/gf_core/tools/config_pipeline/fixtures/project_export_generator.gd").new()
+	var schema: GFConfigTableSchema = GFConfigTableSchema.new()
+	schema.table_name = &"items"
+	var path: String = _track_path("user://gf_config_direct_%d.js" % Time.get_ticks_usec())
+	var result: Dictionary = generator.generate_with_report(
+		[schema],
+		path
+	)
+	var success: bool = result.success
+	var written: bool = result.written
+	var source_map: Array = result.source_map
+	var digest: String = result.source_sha256
+	assert_true(success)
+	assert_true(written)
+	assert_eq(source_map, [])
+	assert_eq(
+		digest,
+		FileAccess.get_sha256(path)
+	)
+	var source: String = FileAccess.get_file_as_string(path)
+	assert_true(source.contains("items"))
+	var status: StringName = GFConfigAccessGenerator.trace_source_line(
+		result,
+		source,
+		1,
+		[]
+	).status
+	assert_eq(status, &"unmapped")
+
+
+class InvalidMapGenerator extends GFConfigAccessGenerator:
+	var invalid_map: Variant
+
+	func build_source_with_report(
+		schemas: Array,
+		access_class_name: String = DEFAULT_CLASS_NAME,
+		provider_accessor: String = DEFAULT_PROVIDER_ACCESSOR,
+		options: Dictionary = {}
+	) -> Dictionary:
+		var result: Dictionary = super.build_source_with_report(
+			schemas,
+			access_class_name,
+			provider_accessor,
+			options
+		)
+		if invalid_map == null:
+			var _removed: bool = result.erase("source_map")
+		else:
+			result.source_map = invalid_map
+		return result
+
+
+func test_generator_rejects_missing_or_malformed_maps_before_either_writer() -> void:
+	var database: GFConfigDatabaseResource = _build_items_database_from_csv("access_invalid_map")
+	var generator: InvalidMapGenerator = InvalidMapGenerator.new()
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(
+		null,
+		null,
+		null,
+		null,
+		null,
+		generator
+	)
+	var schema: GFConfigTableSchema = GFConfigTableSchema.new()
+	schema.table_name = &"items"
+	var span: Dictionary = {
+		"first": 1,
+		"last": 2,
+		"table": "items",
+		"field": "",
+	}
+	for invalid: Variant in [
+		null,
+		{},
+		[1],
+		[{}],
+		[span, span],
+	]:
+		generator.invalid_map = invalid
+		var path: String = _track_path("user://gf_bad_map_%d.gd" % Time.get_ticks_usec())
+		var result: Dictionary = generator.generate_with_report(
+			[schema],
+			path
+		)
+		var success: bool = result.success
+		var written: bool = result.written
+		var error_code: int = result.error_code
+		assert_false(success)
+		assert_false(written)
+		assert_eq(error_code, ERR_INVALID_DATA)
+		assert_false(FileAccess.file_exists(path))
+		var access: Dictionary = pipeline.generate_access(database, path)
+		var access_success: bool = access.success
+		var access_error: int = access.error_code
+		var artifact_written: bool = access.artifact_report.written
+		assert_false(access_success)
+		assert_eq(access_error, ERR_INVALID_DATA)
+		assert_false(artifact_written)
+		assert_false(FileAccess.file_exists(path))
+
+
 func test_pipeline_generate_access_dry_run_reports_artifact_without_writing() -> void:
 	var database: GFConfigDatabaseResource = _build_items_database_from_csv("access_dry_run")
 	var output_path: String = _track_path("user://gf_config_pipeline_access_dry_run_%d.gd" % Time.get_ticks_usec())
@@ -611,6 +713,145 @@ func test_pipeline_loads_xlsx_source_with_auto_format() -> void:
 		2.5,
 		"XLSX 字符串数值应按 schema 转为 float。"
 	)
+
+
+func test_pipeline_xlsx_resolves_scoped_namespace_uris() -> void:
+	var main: String = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+	var rel: String = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+	var xml: String = '<x:worksheet xmlns:x="%s"><x:sheetData>' % main
+	xml += '<x:row r="1"><x:c r="A1" t="inlineStr"><x:is><x:t>id</x:t></x:is></x:c>'
+	xml += '<x:c r="B1" t="inlineStr"><x:is><x:t>name</x:t></x:is></x:c>'
+	xml += '<x:c r="C1" t="inlineStr"><x:is><x:t>power</x:t></x:is></x:c></x:row>'
+	xml += '<x:row r="2"><x:c r="A2"><x:v>1</x:v></x:c><x:c r="B2" t="s"><x:v>0</x:v></x:c>'
+	xml += '<x:c r="C2"><x:v>9</x:v></x:c></x:row></x:sheetData></x:worksheet>'
+	var workbook: String = _xlsx_workbook_xml("Items").replace("xmlns:r=", "xmlns:z=").replace("r:id=", "z:id=")
+	var strings: String = '<x:sst xmlns:x="%s"><ext xmlns:x="urn:other"/><x:si><x:t>apple</x:t></x:si></x:sst>' % main
+	var rels: String = '<p:Relationships xmlns:p="http://schemas.openxmlformats.org/package/2006/relationships">'
+	rels += '<p:Relationship Id="rId1" Target="worksheets/sheet1.xml"/></p:Relationships>'
+	var valid: Dictionary = {
+		"workbook": workbook,
+		"relationships": rels,
+		"worksheet": xml,
+		"shared_strings": strings,
+	}
+	var variants: Array[Dictionary] = [
+		{},
+		{ "shared_strings": strings.replace(main, "urn:wrong") },
+		{ "worksheet": xml.replace(main, "urn:wrong") },
+		{ "workbook": workbook.replace(rel, "urn:wrong") },
+		{ "workbook": workbook.replace("z:id=", "missing:id=") },
+		{ "worksheet": xml.replace("<x:sheetData>", '<x:sheetData xmlns:x="urn:wrong">') },
+		{ "relationships": rels.replace("xmlns:p=", "xmlns:q=") },
+	]
+	for variant: Dictionary in variants:
+		var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+		source.source_path = _write_xlsx_with_xml_overrides(
+			"user://gf_namespace_%d.xlsx" % Time.get_ticks_usec(),
+			"Items",
+			[],
+			valid.merged(variant, true)
+		)
+		source.source_format = GFConfigPipelineTableSource.FORMAT_XLSX
+		source.schema = _make_item_schema()
+		var result: Dictionary = _call_pipeline(
+			&"build_table",
+			[source]
+		)
+		var success: bool = result.success
+		assert_eq(
+			success,
+			variant.is_empty(),
+			str(result.get("error"))
+		)
+		if variant.is_empty() and success:
+			var table: GFConfigTableResource = _get_table_from_result(result)
+			var item_name: String = table.records[0].name
+			assert_eq(item_name, "apple")
+
+
+func test_sheet_order_requires_unambiguous_relationships_and_ignores_extensions() -> void:
+	var workbook: String = _xlsx_workbook_xml("Items").replace('r:id="rId1"', 'r:id="rId2"')
+	var second: String = '<sheet name="Other" sheetId="2" r:id="rId1"/>'
+	workbook = workbook.replace(
+		"</sheets>",
+		second + "</sheets>"
+	)
+	var relation: String = '<Relationship Id="rId2" Target="worksheets/sheet2.xml"/>'
+	var rels: String = _xlsx_workbook_relationships_xml().replace(
+		"</Relationships>",
+		relation + "</Relationships>"
+	)
+	var header: PackedStringArray = PackedStringArray(
+		[
+			"id",
+			"name",
+			"power",
+		]
+	)
+	var first: String = _xlsx_sheet_xml(
+		[
+			header,
+			PackedStringArray(
+				[
+					"1",
+					"wrong",
+					"9",
+				]
+			),
+		]
+	)
+	var ext: String = '<extLst><ext uri="urn:custom" xmlns:vnd="urn:custom"><vnd:t>remark</vnd:t><vnd:row><vnd:c r="A3"><vnd:v>0</vnd:v></vnd:c></vnd:row></ext></extLst>'
+	var valid: Dictionary = {
+		"workbook": workbook,
+		"relationships": rels,
+		"worksheet": first,
+		"second_sheet": first.replace("wrong", "correct").replace(
+			"</worksheet>",
+			ext + "</worksheet>"
+		),
+	}
+	var variants: Array[Dictionary] = [
+		{},
+		{ "workbook": workbook.replace('r:id="rId2"', "") },
+		{ "workbook": workbook.replace("rId2", "unknown") },
+		{ "workbook": workbook.replace("rId2", "rId1") },
+		{ "relationships": rels.replace('Id="rId2"', 'xmlns:z="urn:wrong" z:Id="rId2"') },
+		{
+			"relationships": rels.replace(
+				"</Relationships>",
+				relation + "</Relationships>"
+			),
+		},
+		{ "relationships": rels.replace("sheet2.xml", "missing.xml") },
+	]
+	for variant: Dictionary in variants:
+		var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+		source.source_path = _write_xlsx_with_xml_overrides(
+			"user://gf_order_%d.xlsx" % Time.get_ticks_usec(),
+			"Items",
+			[],
+			valid.merged(variant, true)
+		)
+		source.source_format = GFConfigPipelineTableSource.FORMAT_XLSX
+		source.schema = _make_item_schema()
+		var result: Dictionary = _call_pipeline(
+			&"build_table",
+			[source]
+		)
+		var success: bool = result.success
+		assert_eq(
+			success,
+			variant.is_empty(),
+			str(result.get("error"))
+		)
+		if variant.is_empty() and success:
+			var table: GFConfigTableResource = _get_table_from_result(result)
+			assert_eq(
+				table.records.size(),
+				1
+			)
+			var item_name: String = table.records[0].name
+			assert_eq(item_name, "correct")
 
 
 func test_pipeline_xlsx_preserves_empty_shared_string_slots() -> void:
@@ -1720,6 +1961,295 @@ func test_pipeline_profile_validates_all_output_uris_before_database_preflight()
 	)
 
 
+func test_trace_selects_workbook_sheets_from_frozen_build_evidence() -> void:
+	var workbook: String = _xlsx_workbook_xml("Archive").replace("</sheets>", '<sheet name="LiveA" sheetId="2" r:id="rId2"/><sheet name="LiveB" sheetId="3" r:id="rId3"/></sheets>')
+	var rels: String = _xlsx_workbook_relationships_xml().replace("</Relationships>", '<Relationship Id="rId2" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Target="worksheets/sheet3.xml"/></Relationships>')
+	var header: PackedStringArray = PackedStringArray(
+		[
+			"id",
+			"name",
+			"power",
+		]
+	)
+	var path: String = _write_xlsx_with_xml_overrides(
+		"user://gf_trace_sheets_%d.xlsx" % Time.get_ticks_usec(),
+		"Archive",
+		[
+			header,
+			PackedStringArray(
+				[
+					"1",
+					"old",
+					"1",
+				]
+			),
+		],
+		{
+			"workbook": workbook,
+			"relationships": rels,
+			"second_sheet": _xlsx_sheet_xml(
+				[
+					header,
+					PackedStringArray(
+						[
+							"2",
+							"first",
+							"2",
+						]
+					),
+				]
+			),
+			"third_sheet": _xlsx_sheet_xml(
+				[
+					header,
+					PackedStringArray(
+						[
+							"3",
+							"second",
+							"3",
+						]
+					),
+				]
+			),
+		}
+	)
+	for mode: String in [
+		"source",
+		"profile",
+		"override",
+		"call",
+		"single",
+	]:
+		var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+		source.table_name = &"items"
+		source.source_path = path
+		source.source_format = GFConfigPipelineTableSource.FORMAT_XLSX
+		source.schema = _make_item_schema()
+		var profile: GFConfigPipelineProfile = _trace_profile(source)
+		var actual: Array = ["LiveB", "LiveA"]
+		var effective: Dictionary = { "sheet_names": actual }
+		var options: Dictionary = {}
+		source.parse_options = {
+			"sheet_names": ["Archive"],
+		}
+		match mode:
+			"source":
+				source.parse_options = effective
+			"profile":
+				source.parse_options = {}
+				profile.build_options = { "parse_options": effective }
+			"override":
+				profile.build_options = { "parse_options": effective }
+			"call":
+				options = { "parse_options": effective }
+			"single":
+				source.parse_options = { "sheet_index": 0 }
+				options = {
+					"parse_options": { "sheet_index": 2 },
+				}
+		var location: Dictionary = _trace_exported_getter(profile, options)
+		var mapped: bool = location.ok
+		var sheet_name: String = location.sheet_name
+		assert_true(mapped, mode)
+		if mode == "single":
+			var sheet_index: int = location.sheet_index
+			var column: int = location.declaration.column
+			assert_eq(sheet_name, "LiveB")
+			assert_eq(sheet_index, 2)
+			assert_eq(column, 3)
+		else:
+			var names: Array = location.sheet_names
+			assert_eq(
+				names,
+				actual,
+				mode
+			)
+			assert_eq(sheet_name, "")
+			assert_true(location.has("sheet_index") and location.sheet_index == null)
+			assert_false(location.has("declaration"))
+
+
+func test_trace_rejects_missing_or_ambiguous_xlsx_sheet_evidence() -> void:
+	var sheet: Dictionary = { "sheet_name": "Live", "sheet_index": 1 }
+	for origins: Array in [
+		[],
+		[sheet, {}],
+		[sheet, sheet],
+	]:
+		var table: GFConfigPipelineTableIR = GFConfigPipelineTableIR.create(
+			&"items",
+			"user://items.xlsx",
+			&"xlsx",
+			[],
+			null,
+			{ "sheets": origins }
+		)
+		assert_true(table.get_declaration_location(&"power").is_empty())
+
+
+func test_trace_uses_physical_header_key_for_separate_type_rows() -> void:
+	for separate: bool in [true, false]:
+		var text: String = "id,power\nint!,float\n" if separate else "id:int!,power:float\n"
+		var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+		source.table_name = &"items"
+		source.source_path = _write_text(
+			"user://gf_trace_type_row_%d.csv" % Time.get_ticks_usec(),
+			text + "1,2.5\n"
+		)
+		source.source_format = GFConfigPipelineTableSource.FORMAT_CSV
+		source.schema_options = { "typed_headers": true, "typed_header_type_row": separate }
+		var location: Dictionary = _trace_exported_getter(
+			_trace_profile(source),
+			{}
+		)
+		var mapped: bool = location.ok
+		var field: String = location.field
+		var header_line: int = location.declaration.line
+		var column: int = location.declaration.column
+		assert_true(mapped)
+		assert_eq(field, "power")
+		assert_eq(header_line, 1)
+		assert_eq(column, 2)
+
+
+func test_review_trace_distinguishes_literal_keys_from_nested_paths() -> void:
+	for example: Dictionary in [
+		{
+			"csv": "id,stats,stats.hp\n,hp,\none,12,99\n",
+			"field": "stats.hp",
+			"getter": "get_stats_hp",
+			"cell": "C1",
+			"column": 3,
+		},
+		{
+			"csv": "id,literal.dot\n,\none,kept\n",
+			"field": "literal.dot",
+			"getter": "get_literal_dot",
+			"cell": "B1",
+			"column": 2,
+		},
+		{
+			"csv": "id,power\n,\none,12\n",
+			"field": "power",
+			"getter": "get_power",
+			"cell": "B1",
+			"column": 2,
+		},
+	]:
+		var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+		source.table_name = &"items"
+		var csv: String = example.csv
+		source.source_path = _write_text(
+			"user://gf_trace_literal_%d.csv" % Time.get_ticks_usec(),
+			csv
+		)
+		source.source_format = GFConfigPipelineTableSource.FORMAT_CSV
+		source.parse_options = {
+			"layout": {
+				"header_rows": [1, 2],
+			},
+		}
+		var getter: String = example.getter
+		var expected_field: String = example.field
+		var expected_cell: String = example.cell
+		var expected_column: int = example.column
+		var location: Dictionary = _trace_exported_getter(
+			_trace_profile(source),
+			{},
+			getter
+		)
+		assert_true(GFVariantData.get_option_bool(location, "ok"))
+		assert_eq(
+			GFVariantData.get_option_string(location, "field"),
+			expected_field
+		)
+		var declaration: Dictionary = GFVariantData.get_option_dictionary(location, "declaration")
+		assert_eq(
+			GFVariantData.get_option_string(declaration, "cell"),
+			expected_cell
+		)
+		assert_eq(
+			GFVariantData.get_option_int(declaration, "line"),
+			1
+		)
+		assert_eq(
+			GFVariantData.get_option_int(declaration, "column"),
+			expected_column
+		)
+		assert_eq(
+			GFVariantData.get_option_array(declaration, "field_segments"),
+			[expected_field]
+		)
+
+
+func test_review_trace_omits_ambiguous_or_nested_only_declarations() -> void:
+	var nested: Dictionary = {
+		"field_segments": ["stats", "hp"],
+		"cell": "B2",
+	}
+	var literal: Dictionary = {
+		"field_segments": ["stats.hp"],
+		"cell": "C1",
+	}
+	for fields: Dictionary in [
+		{ "stats.hp": nested },
+		{
+			"stats.hp": nested,
+			"left": literal,
+			"right": literal,
+		},
+	]:
+		var table: GFConfigPipelineTableIR = GFConfigPipelineTableIR.create(
+			&"items",
+			"user://items.csv",
+			&"csv",
+			[],
+			null,
+			{
+				"header_location": { "fields": fields },
+			}
+		)
+		assert_false(table.get_declaration_location(&"stats.hp").has("declaration"))
+
+
+func _trace_profile(source: GFConfigPipelineTableSource) -> GFConfigPipelineProfile:
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = &"access"
+	profile.database_id = &"main"
+	profile.output_path = _track_path("user://gf_trace_db_%d.tres" % Time.get_ticks_usec())
+	profile.access_output_path = _track_path("user://gf_trace_accessor_%d.gd" % Time.get_ticks_usec())
+	profile.access_class_name = "TraceItemsConfig"
+	profile.access_options = { "include_typed_records": true }
+	profile.sources = [source]
+	return profile
+
+
+func _trace_exported_getter(
+	profile: GFConfigPipelineProfile,
+	options: Dictionary,
+	getter: String = "get_power"
+) -> Dictionary:
+	var exported: Dictionary = _call_pipeline(
+		&"export_profile",
+		[profile, options]
+	)
+	var success: bool = exported.success
+	assert_true(
+		success,
+		str(exported.get("error", ""))
+	)
+	if not success:
+		return {}
+	var text: String = _read_text(profile.access_output_path)
+	var offset: int = text.find("func %s(" % getter)
+	assert_gte(offset, 0)
+	return GFConfigPipeline.trace_access_line(
+		profile,
+		exported,
+		text.left(offset).count("\n") + 1
+	)
+
+
 func test_pipeline_profile_exports_access_script() -> void:
 	var csv_path: String = _write_text(
 		"user://gf_config_pipeline_profile_access_items_%d.csv" % Time.get_ticks_usec(),
@@ -1786,6 +2316,105 @@ func test_pipeline_profile_exports_access_script() -> void:
 		access_source.contains("func get_power() -> float:"),
 		"访问器源码应根据 schema 字段生成 typed getter。"
 	)
+
+	var constant_line: int = access_source.left(access_source.find("const ITEMS:")).count("\n") + 1
+	var location: Dictionary = GFConfigAccessGenerator.trace_source_line(
+		access_result,
+		access_source,
+		constant_line,
+		profile.sources
+	)
+	var mapped: bool = location.ok
+	var mapped_table: String = location.table
+	var mapped_source: String = location.source_path
+	assert_true(mapped)
+	assert_eq(mapped_table, "items")
+	assert_eq(mapped_source, csv_path)
+	var field_line: int = access_source.left(access_source.find("func get_power(")).count("\n") + 1
+	location = GFConfigAccessGenerator.trace_source_line(
+		access_result,
+		access_source,
+		field_line,
+		profile.sources
+	)
+	var mapped_field: String = location.field
+	assert_eq(mapped_field, "power")
+	var verified: Dictionary = GFConfigPipeline.trace_access_line(
+		profile,
+		export_result,
+		field_line
+	)
+	var verified_ok: bool = verified.ok
+	var verified_field: String = verified.field
+	var declaration_column: int = verified.declaration.column
+	assert_true(verified_ok)
+	assert_eq(verified_field, "power")
+	assert_eq(declaration_column, 3)
+	var batch: Dictionary = GFConfigPipeline.trace_access_lines(
+		profile,
+		export_result,
+		PackedInt32Array(
+			[
+				field_line,
+				constant_line,
+				1,
+			]
+		)
+	)
+	var batch_ok: bool = batch.ok
+	var first_field: String = batch.locations[0].field
+	var second_table: String = batch.locations[1].table
+	var third_status: StringName = batch.locations[2].status
+	assert_false(batch_ok)
+	assert_eq(first_field, "power")
+	assert_eq(second_table, "items")
+	assert_eq(third_status, &"unmapped")
+	for bytes: PackedByteArray in [
+		access_source.to_utf8_buffer() + PackedByteArray([0, 65]),
+		PackedByteArray(
+			[
+				239,
+				187,
+				191,
+			]
+		) + access_source.to_utf8_buffer(),
+	]:
+		var modified: FileAccess = FileAccess.open(access_path, FileAccess.WRITE)
+		assert_true(modified.store_buffer(bytes))
+		modified.close()
+		var changed_status: StringName = GFConfigPipeline.trace_access_line(
+			profile,
+			export_result,
+			field_line
+		).status
+		assert_eq(changed_status, &"stale")
+	var _restored_access: String = _write_text(access_path, access_source)
+	var changed: Dictionary = export_result.duplicate()
+	changed.success = false
+	var failed_export_ok: bool = GFConfigPipeline.trace_access_line(
+		profile,
+		changed,
+		field_line
+	).ok
+	assert_false(failed_export_ok)
+	var _modified: String = _write_text(csv_path, "id,name,power\n1,Potion,3.5\n")
+	var source_status: StringName = GFConfigPipeline.trace_access_line(
+		profile,
+		export_result,
+		field_line
+	).status
+	assert_eq(source_status, &"stale")
+	var _restored: String = _write_text(csv_path, "id,name,power\n1,Potion,2.5\n")
+	var _edited: String = _write_text(
+		access_path,
+		access_source.replace("power", "other")
+	)
+	var output_status: StringName = GFConfigPipeline.trace_access_line(
+		profile,
+		export_result,
+		field_line
+	).status
+	assert_eq(output_status, &"stale")
 
 	var compile_report: Dictionary = GF_TRANSIENT_GDSCRIPT_TEST_SUPPORT.compile_and_release(access_source.replace("class_name ItemsConfigAccess\n", ""))
 	assert_eq(
@@ -5411,6 +6040,20 @@ func _write_xlsx_with_xml_overrides(
 			_xlsx_sheet_xml(rows)
 		)
 	)
+	if overrides.has("second_sheet"):
+		var second_xml: String = overrides.second_sheet
+		_zip_pack_text(
+			packer,
+			"xl/worksheets/sheet2.xml",
+			second_xml
+		)
+	if overrides.has("third_sheet"):
+		var third_xml: String = overrides.third_sheet
+		_zip_pack_text(
+			packer,
+			"xl/worksheets/sheet3.xml",
+			third_xml
+		)
 	if overrides.has("shared_strings"):
 		_zip_pack_text(
 			packer,

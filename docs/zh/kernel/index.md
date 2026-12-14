@@ -21,9 +21,13 @@ else:
 	show_error(result.error_kind)
 ```
 
+## 校验文件版本
+
+对已授权的路径调用 `GFFileVersion.capture(path, max_bytes, prefix_bytes)`。`max_bytes` 可设为 1 字节至 256 MiB。默认只计算 SHA-256，可指定保留最多 256 MiB 的文件头。成功后读取 `size_bytes`、`sha256` 和 `prefix`。摘要覆盖全部原始字节。读取失败、超出预算或检测到长度变化时检查 `status`。该同步操作不会锁定文件，无法排除并发的等长覆盖。执行写操作前仍需重新核对版本。
+
 ## 在工作线程写入一个文件
 
-`GFFileCommit.replace(path, bytes, previous_sha256)` 首版仅在 Windows 的本地盘符与 `user://` 路径启用。其他系统返回 `ERR_UNAVAILABLE`。项目负责授权、确认覆盖、确保目录可信并统一路径拼写。父目录必须存在。新内容最多 256 MiB，预留新内容、原件副本和目录项所需空间。允许中文文件名。工具写入 `res://` 或一次提交多个文件时使用 `GFArtifactWriteTransaction`。
+`GFFileCommit.replace(path, bytes, previous_sha256)` 支持 Windows 本地盘符和桌面平台的 `user://` 路径，Linux 与 macOS 的单斜线绝对路径为实验支持，仍需在目标文件系统上验证。其他系统返回 `ERR_UNAVAILABLE`。项目负责授权、确认覆盖、确保目录可信并统一路径拼写。父目录必须存在。新内容最多 256 MiB，预留新内容、原件副本和目录项所需空间。允许中文文件名。工具写入 `res://` 或一次提交多个文件时使用 `GFArtifactWriteTransaction`。
 
 ```gdscript
 var result := GFFileCommit.replace("user://layout.json", encoded, last_digest)

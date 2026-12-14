@@ -235,6 +235,16 @@ def compare(expected, actual):
     return {"matches": not changes, "file_count": len(actual), "differences": changes, "mode_unverified": unverified}
 
 
+def git_source(repo, component, commit):
+    """Normalize commit-based pins once for all supported project lock formats."""
+    prefix = component_prefix(component)
+    files = git_inventory(repo, prefix, commit)
+    validate(files, prefix)
+    if component == TESTING_HOST:
+        check(set(files) == set(TESTING_HOST_FILES), "unexpected or incomplete testing host distribution")
+    return {"schema": 1, "component": component, "source": {"commit": commit}, "files": files}
+
+
 def source(args, component):
     prefix = component_prefix(component)
     if args.archive is not None:
@@ -243,8 +253,7 @@ def source(args, component):
         anchor = {"archive_sha256": args.sha256}
     elif args.repo is not None:
         check(args.commit and not args.sha256, "Git requires --commit only")
-        files = git_inventory(args.repo, prefix, args.commit)
-        anchor = {"commit": args.commit}
+        return git_source(args.repo, component, args.commit)
     else:
         raise ValueError("choose --archive with --sha256 or --repo with --commit")
     validate(files, prefix)
@@ -257,6 +266,22 @@ def strict_object(pairs):
     result = dict(pairs)
     check(len(result) == len(pairs), "duplicate lock field")
     return result
+
+
+def compare_installation(root, component, files, origin):
+    """Compare a resolved component against disk and the owning repository, including nested games."""
+    prefix = component_prefix(component)
+    disk = disk_inventory(root, prefix)
+    report = {"schema": 1, "component": component, "source": origin, "worktree": compare(files, disk),
+              "index": None, "unstaged": None, "index_status": "not_applicable"}
+    if component in ("gf_testing", TESTING_HOST):
+        report["scope"] = "python_host_only" if component == TESTING_HOST else "godot_addon_only"
+    if any(os.path.lexists(p / ".git") for p in (root, *root.parents)):
+        index = git_inventory(root, prefix)
+        report.update(index=compare(files, index), unstaged=compare(index, disk), index_status="checked")
+    report["ok"] = (report["worktree"]["matches"] and origin != "mismatch"
+                    and all(report[key] is None or report[key]["matches"] for key in ("index", "unstaged")))
+    return report
 
 
 def verify(args):
@@ -275,17 +300,9 @@ def verify(args):
     origin = "unverified"
     if checked:
         origin = "verified" if lock == source(args, component) else "mismatch"
-    disk = disk_inventory(root, prefix)
-    report = {"schema": 1, "component": component, "source": origin, "worktree": compare(files, disk),
-              "index": None, "unstaged": None, "index_status": "not_applicable"}
-    if component in ("gf_testing", TESTING_HOST):
-        report["scope"] = "python_host_only" if component == TESTING_HOST else "godot_addon_only"
-    if any(os.path.lexists(p / ".git") for p in (root, *root.parents)):
-        index = git_inventory(root, prefix)
-        report.update(index=compare(files, index), unstaged=compare(index, disk), index_status="checked")
-    report["ok"] = (report["worktree"]["matches"] and origin != "mismatch"
-                    and (not args.require_source or origin == "verified")
-                    and all(report[key] is None or report[key]["matches"] for key in ("index", "unstaged")))
+    report = compare_installation(root, component, files, origin)
+    if args.require_source and origin != "verified":
+        report["ok"] = False
     return report
 
 

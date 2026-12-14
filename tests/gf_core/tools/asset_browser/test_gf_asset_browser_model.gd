@@ -1409,3 +1409,557 @@ func _assert_first_page_metadata_equals(model: GF_ASSET_BROWSER_MODEL_SCRIPT, ex
 		GFVariantData.get_option_dictionary(item, "metadata"),
 		expected
 	)
+
+
+func test_image_import_previews_rejects_stale_and_undoes_one_batch() -> void:
+	var model: GFAssetBrowserModel = GFAssetBrowserModel.new()
+	var session: GFEditorCommandSession = GFEditorCommandSession.new()
+	var paths: PackedStringArray = PackedStringArray(["res://addons/gut/images/red.png"])
+	var item: Label = Label.new()
+	add_child_autofree(item)
+	var edits: Array[Dictionary] = [
+		{
+			"target": item,
+			"property_name": &"text",
+			"new_value": "preview",
+		},
+		{
+			"target": item,
+			"property_name": &"visible",
+			"new_value": false,
+		},
+	]
+	var preview: Dictionary = model.preview_image_import(
+		paths,
+		edits,
+		2
+	)
+	var prepared: bool = preview.ok
+	assert_true(prepared)
+	assert_eq(item.text, "")
+	var ticket: String = preview.ticket
+	var stale_revision: bool = model.commit_image_import(
+		ticket,
+		3,
+		session
+	).ok
+	assert_false(stale_revision)
+	preview = model.preview_image_import(
+		paths,
+		edits,
+		3
+	)
+	item.text = "other"
+	ticket = preview.ticket
+	var stale_value: bool = model.commit_image_import(
+		ticket,
+		3,
+		session
+	).ok
+	assert_false(stale_value)
+	preview = model.preview_image_import(
+		paths,
+		edits,
+		3
+	)
+	ticket = preview.ticket
+	var committed: bool = model.commit_image_import(
+		ticket,
+		3,
+		session
+	).ok
+	assert_true(committed)
+	var reused: bool = model.commit_image_import(
+		ticket,
+		3,
+		session
+	).ok
+	assert_false(reused)
+	assert_false(item.visible)
+	assert_eq(item.text, "preview")
+	var reverted: bool = session.revert_last().ok
+	assert_true(reverted)
+	assert_eq(item.text, "other")
+	assert_true(item.visible)
+	model.dispose()
+
+
+func test_discarded_import_releases_the_old_batch_without_applying_it() -> void:
+	var model: GFAssetBrowserModel = GFAssetBrowserModel.new()
+	var session: GFEditorCommandSession = GFEditorCommandSession.new()
+	var paths: PackedStringArray = PackedStringArray(["res://addons/gut/images/red.png"])
+	var item: Label = Label.new()
+	add_child_autofree(item)
+	var edits: Array[Dictionary] = [
+		{
+			"target": item,
+			"property_name": &"text",
+			"new_value": "renamed",
+		},
+	]
+	var planned: Dictionary = model.preview_image_import(
+		paths,
+		edits,
+		1
+	)
+	var prepared: bool = planned.ok
+	assert_true(prepared)
+	model.discard_image_import()
+	var ticket: String = planned.ticket
+	var cancelled: bool = model.commit_image_import(
+		ticket,
+		1,
+		session
+	).ok
+	assert_false(cancelled)
+	assert_eq(item.text, "")
+	assert_eq(
+		session.get_history_count(),
+		0
+	)
+	var preview: GFAssetImportPreview = GFAssetImportPreview.new()
+	planned = preview.prepare(
+		paths,
+		edits,
+		1
+	)
+	var images: Dictionary = planned.images
+	var entries: Array = planned.entries
+	images.clear()
+	entries.clear()
+	ticket = planned.ticket
+	var committed: bool = preview.commit(
+		ticket,
+		1,
+		session
+	).ok
+	assert_true(committed)
+	assert_eq(item.text, "renamed")
+	var reverted: bool = session.revert_last().ok
+	assert_true(reverted)
+	assert_eq(item.text, "")
+	model.dispose()
+
+
+func test_image_import_refuses_source_replacement_between_preview_and_commit() -> void:
+	var model: GFAssetBrowserModel = GFAssetBrowserModel.new()
+	var session: GFEditorCommandSession = GFEditorCommandSession.new()
+	var path: String = "user://gf_preview_%d.png" % Time.get_ticks_usec()
+	var image: Image = Image.create_empty(
+		4,
+		4,
+		false,
+		Image.FORMAT_RGB8
+	)
+	image.fill(Color.RED)
+	assert_eq(
+		image.save_png(path),
+		OK
+	)
+	var item: Label = Label.new()
+	add_child_autofree(item)
+	var edits: Array[Dictionary] = [
+		{
+			"target": item,
+			"property_name": &"text",
+			"new_value": path,
+		},
+	]
+	var report: Dictionary = model.preview_image_import(
+		PackedStringArray([path]),
+		edits,
+		1
+	)
+	var prepared: bool = report.ok
+	assert_true(prepared)
+	image.fill(Color.BLUE)
+	assert_eq(
+		image.save_png(path),
+		OK
+	)
+	var ticket: String = report.ticket
+	var committed: bool = model.commit_image_import(
+		ticket,
+		1,
+		session
+	).ok
+	assert_false(committed)
+	assert_eq(item.text, "")
+	assert_eq(
+		session.get_history_count(),
+		0
+	)
+	assert_eq(
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path)),
+		OK
+	)
+	model.dispose()
+
+
+class ImportTarget extends RefCounted:
+	var reads: int = 0
+	var cancel_at: int = 0
+	var cancel: Callable
+	var writes: int = 0
+	var text: String = "old":
+		get:
+			reads += 1
+			if reads == cancel_at and writes == 0:
+				cancel.call()
+			return text
+		set(value):
+			writes += 1
+			text = value
+
+
+func test_import_cancellation_during_commit_preflight_prevents_writes_and_history() -> void:
+	var paths: PackedStringArray = PackedStringArray(["res://addons/gut/images/red.png"])
+	for external: bool in [false, true]:
+		for cancel_at: int in [
+			1,
+			2,
+			3,
+			0,
+		]:
+			var model: GFAssetBrowserModel = GFAssetBrowserModel.new()
+			var session: GFEditorCommandSession = GFEditorCommandSession.new()
+			var context: GFEditorToolContext = GFEditorToolContext.new() if external else null
+			var manager: UndoRecorder = UndoRecorder.new()
+			if external:
+				context.undo_manager = manager
+			var target: ImportTarget = ImportTarget.new()
+			var edits: Array[Dictionary] = [
+				{
+					"target": target,
+					"property_name": &"text",
+					"new_value": "imported",
+				},
+			]
+			var planned: Dictionary = model.preview_image_import(
+				paths,
+				edits,
+				1
+			)
+			var prepared: bool = planned.ok
+			var ticket: String = planned.ticket
+			assert_true(prepared)
+			target.reads = 0
+			target.cancel_at = cancel_at
+			target.cancel = model.dispose if cancel_at == 2 else model.discard_image_import
+			var result: Dictionary = model.commit_image_import(
+				ticket,
+				1,
+				session,
+				context
+			)
+			var committed: bool = result.ok
+			if cancel_at != 0:
+				var status: StringName = result.status
+				assert_eq(status, &"stale_preview")
+				assert_false(committed)
+				assert_eq(target.writes, 0)
+				assert_eq(target.text, "old")
+				assert_eq(
+					session.get_history_count(),
+					0
+				)
+				assert_eq(manager.actions, 0)
+			else:
+				assert_true(committed)
+				assert_eq(target.writes, 1)
+				assert_eq(target.text, "imported")
+				assert_eq(
+					session.get_history_count(),
+					0 if external else 1
+				)
+				if external:
+					assert_eq(manager.actions, 1)
+					model.dispose()
+					assert_true(manager.history.undo())
+					assert_eq(target.text, "old")
+					assert_true(manager.history.redo())
+					assert_eq(target.text, "imported")
+			target.cancel = Callable()
+			manager.history.free()
+
+
+class UndoRecorder extends RefCounted:
+	var actions: int = 0
+	var history: UndoRedo = UndoRedo.new()
+
+	func create_action(label: String) -> void:
+		actions += 1
+		history.create_action(label)
+
+
+	func add_do_method(target: Object, method: String) -> void:
+		history.add_do_method(Callable(target, method))
+		history.add_do_reference(target)
+
+
+	func add_undo_method(target: Object, method: String) -> void:
+		history.add_undo_method(Callable(target, method))
+
+
+	func commit_action(immediate: bool) -> void:
+		history.commit_action(immediate)
+
+
+class IndexedImportTarget extends RefCounted:
+	var reads: int = 0
+	var writes: int = 0
+	var cancel_at: int = 0
+	var cancel: Callable
+	var vector: Vector2 = Vector2(1, 2):
+		get:
+			reads += 1
+			if reads == cancel_at and writes == 0:
+				cancel.call()
+			return vector
+		set(value):
+			writes += 1
+			vector = value
+	var data: Dictionary = {}
+	var child: IndexedChild = IndexedChild.new()
+
+
+class IndexedChild extends Resource:
+	var bounds: Rect2 = Rect2(
+		1,
+		2,
+		3,
+		4
+	)
+
+
+class MutableImportTarget extends RefCounted:
+	var items: Array = ["old"]:
+		set(value):
+			if value.has("imported"):
+				value.append("setter-added")
+			items = value
+	var metadata: Dictionary = {
+		"key": ["old"],
+	}:
+		set(value):
+			var items_to_store: Array = value.key
+			if items_to_store.has("imported"):
+				items_to_store.append("setter-added")
+			metadata = value
+
+
+func test_import_indexed_cancellation_at_last_read_never_writes_or_registers() -> void:
+	var paths: PackedStringArray = PackedStringArray(["res://addons/gut/images/red.png"])
+	for external: bool in [false, true]:
+		for cancel_at: int in range(8):
+			var preview: GFAssetImportPreview = GFAssetImportPreview.new()
+			var session: GFEditorCommandSession = GFEditorCommandSession.new()
+			var context: GFEditorToolContext = GFEditorToolContext.new() if external else null
+			var manager: UndoRecorder = UndoRecorder.new()
+			if external:
+				context.undo_manager = manager
+			var target: IndexedImportTarget = IndexedImportTarget.new()
+			var edits: Array[Dictionary] = [
+				{
+					"target": target,
+					"property_path": "vector:x",
+					"new_value": 20.0,
+				},
+			]
+			var plan: Dictionary = preview.prepare(
+				paths,
+				edits,
+				1
+			)
+			var prepared: bool = plan.ok
+			var ticket: String = plan.ticket
+			assert_true(prepared)
+			target.reads = 0
+			target.cancel_at = cancel_at
+			target.cancel = preview.discard
+			var result: Dictionary = preview.commit(
+				ticket,
+				1,
+				session,
+				context
+			)
+			var committed: bool = result.ok
+			if cancel_at > 0:
+				var status: StringName = result.status
+				assert_eq(status, &"stale_preview")
+				assert_false(committed)
+				assert_eq(target.writes, 0)
+				assert_eq(
+					target.vector,
+					Vector2(1, 2)
+				)
+				assert_eq(
+					session.get_history_count(),
+					0
+				)
+				assert_eq(manager.actions, 0)
+			else:
+				assert_true(committed)
+				assert_eq(
+					target.vector,
+					Vector2(20, 2)
+				)
+				assert_eq(target.writes, 1)
+				assert_eq(
+					manager.actions,
+					1 if external else 0
+				)
+				if external:
+					assert_true(manager.history.undo())
+					assert_true(manager.history.redo())
+					assert_eq(
+						target.vector,
+						Vector2(20, 2)
+					)
+			manager.history.free()
+
+
+func test_import_nested_paths_keep_sibling_values_and_reference_identity() -> void:
+	var target: IndexedImportTarget = IndexedImportTarget.new()
+	var child: IndexedChild = target.child
+	var shared: Dictionary = { "child": child }
+	target.data = shared
+	var session: GFEditorCommandSession = GFEditorCommandSession.new()
+	var command: GFEditorPropertyBatchCommand = GFEditorPropertyBatchCommand.new().configure(
+		[
+			{
+				"target": target,
+				"property_name": &"vector",
+				"new_value": Vector2(1, 2),
+			},
+			{
+				"target": target,
+				"property_path": ":data:child:bounds:position:x",
+				"new_value": 22.0,
+			},
+			{
+				"target": target,
+				"property_path": "data:child:bounds:size:y",
+				"new_value": 44.0,
+			},
+		]
+	)
+	var report: Dictionary = command.validate()
+	var ready_to_commit: bool = report.ok
+	assert_true(ready_to_commit)
+	var entries: Array = report.entries
+	var committed: bool = session.commit_property_preview(command, entries).ok
+	assert_true(committed)
+	assert_true(is_same(target.data, shared))
+	var stored_child: IndexedChild = target.data.child
+	assert_same(stored_child, child)
+	assert_eq(
+		child.bounds,
+		Rect2(
+			22,
+			2,
+			3,
+			44
+		)
+	)
+	var reverted: bool = session.revert_last().ok
+	assert_true(reverted)
+	assert_eq(
+		child.bounds,
+		Rect2(
+			1,
+			2,
+			3,
+			4
+		)
+	)
+
+
+func test_import_mutating_setters_cannot_change_the_expected_snapshot() -> void:
+	for field: StringName in [&"items", &"metadata"]:
+		for route: String in [
+			"ordinary",
+			"session",
+			"asset",
+			"external",
+		]:
+			var target: MutableImportTarget = MutableImportTarget.new()
+			var original: Variant
+			var requested: Variant
+			if field == &"items":
+				original = target.items.duplicate(true)
+				requested = ["imported"]
+			else:
+				original = target.metadata.duplicate(true)
+				requested = {
+					"key": ["imported"],
+				}
+			var edits: Array[Dictionary] = [
+				{
+					"target": target,
+					"property_name": field,
+					"new_value": requested,
+				},
+			]
+			var session: GFEditorCommandSession = GFEditorCommandSession.new()
+			var command: GFEditorPropertyBatchCommand = GFEditorPropertyBatchCommand.new().configure(edits)
+			var before: Dictionary = command.validate()
+			var result: Dictionary
+			if route == "ordinary":
+				result = session.commit_command(command)
+			elif route == "asset":
+				var preview: GFAssetImportPreview = GFAssetImportPreview.new()
+				var paths: PackedStringArray = PackedStringArray(["res://addons/gut/images/red.png"])
+				var plan: Dictionary = preview.prepare(
+					paths,
+					edits,
+					1
+				)
+				var ticket: String = plan.ticket
+				result = preview.commit(
+					ticket,
+					1,
+					session
+				)
+			else:
+				var manager: UndoRecorder = UndoRecorder.new()
+				var context: GFEditorToolContext = GFEditorToolContext.new() if route == "external" else null
+				if context != null:
+					context.undo_manager = manager
+				var entries: Array = before.entries
+				result = session.commit_property_preview(
+					command,
+					entries,
+					context
+				)
+				assert_eq(manager.actions, 0)
+				manager.history.free()
+			var committed: bool = result.ok
+			assert_false(committed)
+			assert_true(
+				GFVariantData.values_equal(
+					target.get(field),
+					original
+				)
+			)
+			assert_eq(
+				session.get_history_count(),
+				0
+			)
+			assert_true(
+				GFVariantData.values_equal(
+					before.entries[0].new_value,
+					requested
+				)
+			)
+			if route != "asset":
+				var report: Dictionary = command.get_transaction_report()
+				var successful: bool = report.ok
+				var rolled_back: bool = report.rolled_back
+				var issues: Array = report.issues
+				assert_false(successful)
+				assert_true(rolled_back)
+				assert_false(issues.is_empty())
+				if not issues.is_empty():
+					var issue_kind: StringName = issues[0].kind
+					assert_eq(issue_kind, &"final_state_mismatch")

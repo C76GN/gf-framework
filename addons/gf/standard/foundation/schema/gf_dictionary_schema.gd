@@ -19,6 +19,18 @@ extends Resource
 ## @api private
 const _MAX_DEFINITION_DEPTH: int = 64
 
+## 能直接表达为 JSON Schema 类型的 GF 字段。
+## [br]
+## @api private
+const _JSON_TYPES: Dictionary = {
+	GFSchemaField.ValueType.INT: "integer",
+	GFSchemaField.ValueType.FLOAT: "number",
+	GFSchemaField.ValueType.STRING: "string",
+	GFSchemaField.ValueType.BOOL: "boolean",
+	GFSchemaField.ValueType.DICTIONARY: "object",
+	GFSchemaField.ValueType.ARRAY: "array",
+}
+
 
 # --- 导出变量 ---
 
@@ -491,6 +503,36 @@ func describe() -> Dictionary:
 		"coerce_values": coerce_values,
 		"fail_on_coerce_error": fail_on_coerce_error,
 		"metadata": metadata.duplicate(true),
+	}
+
+
+## 导出 JSON Schema 2020-12 结构。运行时转换、默认值填充和规则仍由 GF 执行。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @return 定义非法时拒绝导出，无法忠实表达的字段逐项标出。
+## [br]
+## @schema return: Dictionary，ok 为 bool，成功含 schema 和 omitted（路径与原因的字符串数组）。
+func to_json_schema() -> Dictionary:
+	if not validate_definition().is_ok():
+		return { "ok": false }
+	var omitted: Array[String] = []
+	var state: Dictionary = { "names": {}, "definitions": {} }
+	var result: Dictionary = _json_object_schema(
+		"$",
+		omitted,
+		state
+	)
+	var definitions: Dictionary = state.definitions
+	result["$schema"] = "https://json-schema.org/draft/2020-12/schema"
+	if not definitions.is_empty():
+		result["$defs"] = definitions
+	return {
+		"ok": true,
+		"schema": result,
+		"omitted": omitted,
 	}
 
 
@@ -1507,3 +1549,86 @@ func _add_definition_cycle_error(
 		field_path,
 		{ "schema_id": String(schema_id), "field_name": String(field_key), }
 	)
+
+
+## 逐层保留字段约束。共享资源通过定义表复用。
+## [br]
+## @api private
+func _json_object_schema(
+	path: String,
+	omitted: Array[String],
+	state: Dictionary
+) -> Dictionary:
+	var properties: Dictionary = {}
+	var required: Array[String] = []
+	if coerce_values:
+		omitted.append(path + ":coercion")
+	for field: GFSchemaField in fields:
+		var key: String = String(field.get_field_key())
+		if field.required:
+			required.append(key)
+		properties[key] = _json_field_schema(
+			field,
+			path + "." + key,
+			omitted,
+			state
+		)
+	return {
+		"type": "object",
+		"properties": properties,
+		"additionalProperties": allow_extra_fields,
+		"required": required,
+	}
+
+
+## 仅为 JSON 可直接表示的类型设置标准类型约束。
+## [br]
+## @api private
+func _json_field_schema(
+	field: GFSchemaField,
+	path: String,
+	omitted: Array[String],
+	state: Dictionary
+) -> Dictionary:
+	var result: Dictionary = {}
+	if not field.get_enabled_validation_rules().is_empty():
+		omitted.append(path + ":rules")
+	if not _JSON_TYPES.has(field.value_type):
+		if field.value_type != GFSchemaField.ValueType.ANY:
+			omitted.append(path + ":" + GFSchemaField.value_type_to_name(field.value_type))
+		if not field.allow_null:
+			result["not"] = { "type": "null" }
+		return result
+	var kind: String = _JSON_TYPES[field.value_type]
+	result.type = kind
+	if field.allow_null:
+		result.type = [kind, "null"]
+	if kind == "array" and field.array_item_schema != null:
+		result.items = _json_field_schema(
+			field.array_item_schema,
+			path + "[]",
+			omitted,
+			state
+		)
+	if kind == "object" and field.dictionary_schema != null:
+		var names: Dictionary = state.names
+		var definitions: Dictionary = state.definitions
+		if not names.has(field.dictionary_schema):
+			names[field.dictionary_schema] = "nested_%d" % names.size()
+		var key: String = names[field.dictionary_schema]
+		if not definitions.has(key):
+			definitions[key] = field.dictionary_schema._json_object_schema(
+				path,
+				omitted,
+				state
+			)
+		var schema_reference: Dictionary = { "$ref": "#/$defs/" + key }
+		if field.allow_null:
+			return {
+				"anyOf": [
+					schema_reference,
+					{ "type": "null" },
+				],
+			}
+		return schema_reference
+	return result

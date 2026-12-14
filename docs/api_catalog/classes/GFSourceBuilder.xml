@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFSourceBuilder" path="addons/gf/kernel/editor/gf_source_builder.gd" module="kernel" extends="RefCounted" classDigest="9fe4a1acc52e12f9db57135855dd463d2dc4f12c07a37c75cbb4898e3e2cc12d">
+<class name="GFSourceBuilder" path="addons/gf/kernel/editor/gf_source_builder.gd" module="kernel" extends="RefCounted" classDigest="7514b93da333b4658ecb0a3b6da41fd5ee552e5c80e0fb5a74c0ba639bad6b4a">
 	<description>GFSourceBuilder: 编辑器代码生成用的轻量源码构建器。
 用于集中处理生成脚本时的缩进、空行、section 与文档注释格式，
 避免各个 generator 直接拼接 `PackedStringArray` 时出现格式漂移。</description>
@@ -74,6 +74,15 @@
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">完整源码文本。</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_line_count">
+			<signature>func get_line_count() -&gt; int:</signature>
+			<description>获取已写入的物理行数，包括空行和嵌入的换行符。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">下一行的一基行号减一。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 	</methods>

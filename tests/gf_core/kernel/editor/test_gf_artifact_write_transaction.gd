@@ -38,6 +38,65 @@ func after_each() -> void:
 
 # --- 测试用例 ---
 
+func test_version_captures_a_bounded_prefix_and_hashes_the_entire_stream() -> void:
+	var path: String = _temp_root.path_join("version.dat")
+	_write_text(
+		path,
+		"abcd".repeat(40000)
+	)
+	var version: Dictionary = GFFileVersion.capture(
+		path,
+		160000,
+		3
+	)
+	var captured: bool = version.ok
+	var size_bytes: int = version.size_bytes
+	var prefix: PackedByteArray = version.prefix
+	var digest: String = version.sha256
+	assert_true(captured)
+	assert_eq(size_bytes, 160000)
+	assert_eq(
+		prefix,
+		"abc".to_utf8_buffer()
+	)
+	assert_eq(
+		digest,
+		FileAccess.get_sha256(path)
+	)
+	var exceeded: StringName = GFFileVersion.capture(path, 159999).status
+	assert_eq(exceeded, &"budget")
+	_write_text(path, "")
+	var empty: Dictionary = GFFileVersion.capture(path, 5)
+	var empty_ok: bool = empty.ok
+	var empty_digest: String = empty.sha256
+	var empty_prefix: PackedByteArray = empty.prefix
+	assert_true(empty_ok)
+	assert_eq(
+		empty_digest,
+		FileAccess.get_sha256(path)
+	)
+	assert_true(empty_prefix.is_empty())
+
+
+func test_file_commit_desktop_path_components() -> void:
+	assert_true(GFFileCommit._valid_components("/home/测试/a.cfg", false))
+	assert_true(GFFileCommit._valid_components("C:/配置/1.json", true))
+	for path: String in [
+		"//share/file",
+		"/a/../b",
+		"/a//b",
+		"relative",
+		"/NUL",
+		"res://bad",
+	]:
+		assert_false(
+			GFFileCommit._valid_components(path, false),
+			path
+		)
+	assert_false(GFFileCommit._valid_components("/home/a", true))
+	assert_false(GFFileCommit._valid_components("C:/home/a", false))
+
+
 func test_file_commit_checks_prior_bytes_and_preserves_unknown_staging() -> void:
 	var path: String = _temp_root.path_join("原件.dat")
 	_write_text(path, "old")
@@ -48,7 +107,11 @@ func test_file_commit_checks_prior_bytes_and_preserves_unknown_staging() -> void
 		bytes,
 		"wrong"
 	)
-	if OS.get_name() != "Windows":
+	if OS.get_name() not in [
+		"Windows",
+		"Linux",
+		"macOS",
+	]:
 		var stale_error: Error = stale.error
 		assert_eq(stale_error, ERR_UNAVAILABLE)
 		return
