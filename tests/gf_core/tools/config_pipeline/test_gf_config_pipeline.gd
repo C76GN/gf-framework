@@ -2047,7 +2047,7 @@ func test_trace_selects_workbook_sheets_from_frozen_build_evidence() -> void:
 				options = {
 					"parse_options": { "sheet_index": 2 },
 				}
-		var location: Dictionary = _trace_exported_power(profile, options)
+		var location: Dictionary = _trace_exported_getter(profile, options)
 		var mapped: bool = location.ok
 		var sheet_name: String = location.sheet_name
 		assert_true(mapped, mode)
@@ -2098,7 +2098,7 @@ func test_trace_uses_physical_header_key_for_separate_type_rows() -> void:
 		)
 		source.source_format = GFConfigPipelineTableSource.FORMAT_CSV
 		source.schema_options = { "typed_headers": true, "typed_header_type_row": separate }
-		var location: Dictionary = _trace_exported_power(
+		var location: Dictionary = _trace_exported_getter(
 			_trace_profile(source),
 			{}
 		)
@@ -2110,6 +2110,106 @@ func test_trace_uses_physical_header_key_for_separate_type_rows() -> void:
 		assert_eq(field, "power")
 		assert_eq(header_line, 1)
 		assert_eq(column, 2)
+
+
+func test_review_trace_distinguishes_literal_keys_from_nested_paths() -> void:
+	for example: Dictionary in [
+		{
+			"csv": "id,stats,stats.hp\n,hp,\none,12,99\n",
+			"field": "stats.hp",
+			"getter": "get_stats_hp",
+			"cell": "C1",
+			"column": 3,
+		},
+		{
+			"csv": "id,literal.dot\n,\none,kept\n",
+			"field": "literal.dot",
+			"getter": "get_literal_dot",
+			"cell": "B1",
+			"column": 2,
+		},
+		{
+			"csv": "id,power\n,\none,12\n",
+			"field": "power",
+			"getter": "get_power",
+			"cell": "B1",
+			"column": 2,
+		},
+	]:
+		var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+		source.table_name = &"items"
+		var csv: String = example.csv
+		source.source_path = _write_text(
+			"user://gf_trace_literal_%d.csv" % Time.get_ticks_usec(),
+			csv
+		)
+		source.source_format = GFConfigPipelineTableSource.FORMAT_CSV
+		source.parse_options = {
+			"layout": {
+				"header_rows": [1, 2],
+			},
+		}
+		var getter: String = example.getter
+		var expected_field: String = example.field
+		var expected_cell: String = example.cell
+		var expected_column: int = example.column
+		var location: Dictionary = _trace_exported_getter(
+			_trace_profile(source),
+			{},
+			getter
+		)
+		assert_true(GFVariantData.get_option_bool(location, "ok"))
+		assert_eq(
+			GFVariantData.get_option_string(location, "field"),
+			expected_field
+		)
+		var declaration: Dictionary = GFVariantData.get_option_dictionary(location, "declaration")
+		assert_eq(
+			GFVariantData.get_option_string(declaration, "cell"),
+			expected_cell
+		)
+		assert_eq(
+			GFVariantData.get_option_int(declaration, "line"),
+			1
+		)
+		assert_eq(
+			GFVariantData.get_option_int(declaration, "column"),
+			expected_column
+		)
+		assert_eq(
+			GFVariantData.get_option_array(declaration, "field_segments"),
+			[expected_field]
+		)
+
+
+func test_review_trace_omits_ambiguous_or_nested_only_declarations() -> void:
+	var nested: Dictionary = {
+		"field_segments": ["stats", "hp"],
+		"cell": "B2",
+	}
+	var literal: Dictionary = {
+		"field_segments": ["stats.hp"],
+		"cell": "C1",
+	}
+	for fields: Dictionary in [
+		{ "stats.hp": nested },
+		{
+			"stats.hp": nested,
+			"left": literal,
+			"right": literal,
+		},
+	]:
+		var table: GFConfigPipelineTableIR = GFConfigPipelineTableIR.create(
+			&"items",
+			"user://items.csv",
+			&"csv",
+			[],
+			null,
+			{
+				"header_location": { "fields": fields },
+			}
+		)
+		assert_false(table.get_declaration_location(&"stats.hp").has("declaration"))
 
 
 func _trace_profile(source: GFConfigPipelineTableSource) -> GFConfigPipelineProfile:
@@ -2124,7 +2224,11 @@ func _trace_profile(source: GFConfigPipelineTableSource) -> GFConfigPipelineProf
 	return profile
 
 
-func _trace_exported_power(profile: GFConfigPipelineProfile, options: Dictionary) -> Dictionary:
+func _trace_exported_getter(
+	profile: GFConfigPipelineProfile,
+	options: Dictionary,
+	getter: String = "get_power"
+) -> Dictionary:
 	var exported: Dictionary = _call_pipeline(
 		&"export_profile",
 		[profile, options]
@@ -2137,7 +2241,7 @@ func _trace_exported_power(profile: GFConfigPipelineProfile, options: Dictionary
 	if not success:
 		return {}
 	var text: String = _read_text(profile.access_output_path)
-	var offset: int = text.find("func get_power(")
+	var offset: int = text.find("func %s(" % getter)
 	assert_gte(offset, 0)
 	return GFConfigPipeline.trace_access_line(
 		profile,

@@ -72,6 +72,11 @@ var _schema_copy_failed: bool = false
 ## [br]
 var _source_map: Dictionary = {}
 
+## 仅索引唯一的顶层物理声明，与内部来源快照共享位置记录。
+## [br]
+## @api private
+var _declarations: Dictionary = {}
+
 ## create() 保存的表元数据字典副本。
 ## [br]
 ## @api private
@@ -125,6 +130,7 @@ static func create(
 	table_ir._schema = schema.duplicate_schema() if schema != null else null
 	table_ir._schema_copy_failed = schema != null and table_ir._schema == null
 	table_ir._source_map = source_map.duplicate(true)
+	table_ir._declarations = _index_declarations(table_ir._source_map)
 	table_ir._metadata = metadata.duplicate(true)
 	return table_ir
 
@@ -255,7 +261,7 @@ func get_source_map() -> Dictionary:
 ## [br]
 ## @param field: 逻辑字段名。留空时只返回表头位置。
 ## [br]
-## @return 有唯一声明时附上字段位置。跨工作表合并不猜测具体单元格。
+## @return 有唯一声明时附上字段位置。结构化布局按完整的单个顶层字段匹配，保留字面点号。合并多张工作表时不猜测单元格。
 ## [br]
 ## @schema return: Dictionary，含 sheet_name、sheet_names、sheet_index、header_row 和可用时的 declaration。合并时 sheet_index 为 null，无法确认工作表时返回空字典。
 func get_declaration_location(field: StringName = &"") -> Dictionary:
@@ -303,8 +309,7 @@ func get_declaration_location(field: StringName = &"") -> Dictionary:
 				"source_header",
 				field
 			)
-	var fields: Dictionary = GFVariantData.get_option_dictionary(header, "fields")
-	var location: Dictionary = GFVariantData.get_option_dictionary(fields, key)
+	var location: Dictionary = GFVariantData.get_option_dictionary(_declarations, key)
 	if not location.is_empty():
 		result["declaration"] = location.duplicate(true)
 	return result
@@ -368,6 +373,27 @@ func describe() -> Dictionary:
 
 
 # --- 私有/辅助方法 ---
+
+## 结构化布局的 fields 键只用于展示。精确单段才代表顶层字段，重复声明不猜测位置。
+## [br]
+## @api private
+static func _index_declarations(source_map: Dictionary) -> Dictionary:
+	var header: Dictionary = GFVariantData.get_option_dictionary(source_map, "header_location")
+	var fields: Dictionary = GFVariantData.get_option_dictionary(header, "fields")
+	var indexed: Dictionary = {}
+	var structured: bool = false
+	for label: Variant in fields:
+		var location: Dictionary = GFVariantData.as_dictionary(fields[label])
+		if not location.has("field_segments"):
+			continue
+		structured = true
+		var segments: Array = GFVariantData.get_option_array(location, "field_segments")
+		if segments.size() != 1 or not segments[0] is String:
+			continue
+		var field_name: String = segments[0]
+		indexed[field_name] = {} if indexed.has(field_name) else location
+	return indexed if structured else fields
+
 
 ## 按输入顺序为每条记录调用 Dictionary.duplicate(true)，并返回新数组。
 ## [br]
