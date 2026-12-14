@@ -1833,7 +1833,7 @@ class ValidationCatalogContractTests(unittest.TestCase):
 					self.assertEqual(result.exit_code, expected)
 
 	_AUTHORITY_SNAPSHOT_SHA256 = (
-		"3e4ddbf24d75629e244134f88a5be869996947db1ca010c95ff89a27420d0ffd"
+		"cdaa9e6a108219a5ef6fbee7e9547b212a4a3b720c1a96b9f41ec09293ac3fc2"
 	)
 	_EXECUTOR_PROJECTION_SHA256 = (
 		"8ec9594b6c3156e6d0f9025dbfeac4488b29f360e3b1307e97f0c65b1f1ef52c"

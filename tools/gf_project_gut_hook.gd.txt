@@ -1,0 +1,17 @@
+extends GutHookScript
+
+
+# Only full push_error messages consumed by a running test can account for a log line.
+func run() -> void:
+	var handled: Array[String] = []
+	var by_test: Dictionary = gut.error_tracker.errors.items
+	for test_id: Variant in by_test:
+		if test_id == GutUtils.NO_TEST:
+			continue
+		for item: GutTrackedError in by_test[test_id]:
+			if item.handled and item.is_push_error():
+				handled.append("ERROR: " + item.code)
+	var path: String = get_script().resource_path.get_base_dir().path_join("handled.json")
+	var output: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	if output == null or not output.store_string(JSON.stringify({ "handled": handled })):
+		set_exit_code(2)

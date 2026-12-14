@@ -440,34 +440,13 @@ def render_manifest(payload: Any) -> str:
 	) + "\n"
 
 
-def parse_gut_junit_xml(
+def read_gut_junit_tree(
 	path: Path,
 	*,
-	expected_scripts: Iterable[str] | None = None,
 	expected_file_identity: tuple[int, int, int, int, int, int] | None = None,
-	trusted_unfiltered_run: bool = False,
-	provenance_path: Path | None = None,
-	expected_provenance_identity: tuple[int, int, int, int, int, int] | None = None,
-	expected_provenance_nonce: str | None = None,
-) -> dict[str, Any]:
-	"""在受控路径和预算内解析一次 GUT JUnit XML 观察结果。"""
-	if type(trusted_unfiltered_run) is not bool:
-		raise GutShardingError(
-			"junit_completeness_provenance_invalid",
-			"JUnit completeness provenance must be an exact boolean.",
-		)
-	provenance_requested = provenance_path is not None
-	if provenance_requested != (expected_provenance_nonce is not None):
-		raise GutShardingError(
-			"junit_provenance_contract_invalid",
-			"JUnit provenance path and expected nonce must be supplied together.",
-		)
-	if provenance_requested and not trusted_unfiltered_run:
-		raise GutShardingError(
-			"junit_provenance_untrusted",
-			"JUnit provenance may be accepted only for the controlled full-run path.",
-		)
-
+	require_declaration: bool = True,
+) -> tuple[ET.Element, str]:
+	"""共用稳定读取、UTF-8、XML 结构预算和根校验。调用者负责核对用例及运行来源。"""
 	data = _read_stable_regular_file(
 		Path(path),
 		MAX_JUNIT_BYTES,
@@ -487,7 +466,7 @@ def parse_gut_junit_xml(
 			"junit_utf8_invalid",
 			"GUT JUnit XML must be strict UTF-8.",
 		) from error
-	if not text.startswith(_EXPECTED_XML_DECLARATION):
+	if require_declaration and not text.startswith(_EXPECTED_XML_DECLARATION):
 		raise GutShardingError(
 			"junit_xml_declaration_invalid",
 			"GUT JUnit XML must use the controlled exporter declaration.",
@@ -516,6 +495,40 @@ def parse_gut_junit_xml(
 		"junit_root_text_invalid",
 		"testsuites may not contain trailing document text.",
 	)
+	return root_element, junit_sha256
+
+
+def parse_gut_junit_xml(
+	path: Path,
+	*,
+	expected_scripts: Iterable[str] | None = None,
+	expected_file_identity: tuple[int, int, int, int, int, int] | None = None,
+	trusted_unfiltered_run: bool = False,
+	provenance_path: Path | None = None,
+	expected_provenance_identity: tuple[int, int, int, int, int, int] | None = None,
+	expected_provenance_nonce: str | None = None,
+) -> dict[str, Any]:
+	"""在受控路径和预算内解析一次 GUT JUnit XML 观察结果。"""
+	if type(trusted_unfiltered_run) is not bool:
+		raise GutShardingError(
+			"junit_completeness_provenance_invalid",
+			"JUnit completeness provenance must be an exact boolean.",
+		)
+	provenance_requested = provenance_path is not None
+	if provenance_requested != (expected_provenance_nonce is not None):
+		raise GutShardingError(
+			"junit_provenance_contract_invalid",
+			"JUnit provenance path and expected nonce must be supplied together.",
+		)
+	if provenance_requested and not trusted_unfiltered_run:
+		raise GutShardingError(
+			"junit_provenance_untrusted",
+			"JUnit provenance may be accepted only for the controlled full-run path.",
+		)
+
+	root_element, junit_sha256 = read_gut_junit_tree(
+		path, expected_file_identity=expected_file_identity,
+	)
 	_require_exact_keys(
 		root_element.attrib,
 		_ROOT_JUNIT_ATTRIBUTES,
@@ -526,11 +539,11 @@ def parse_gut_junit_xml(
 			"junit_root_name_invalid",
 			"GUT JUnit XML root name must be GutTests.",
 		)
-	declared_root_tests = _parse_nonnegative_integer(
+	declared_root_tests = parse_nonnegative_integer(
 		root_element.attrib["tests"],
 		"junit_root_tests_invalid",
 	)
-	declared_root_failures = _parse_nonnegative_integer(
+	declared_root_failures = parse_nonnegative_integer(
 		root_element.attrib["failures"],
 		"junit_root_failures_invalid",
 	)
@@ -2202,15 +2215,15 @@ def _parse_junit_suite(
 		"junit_suite_attributes_invalid",
 	)
 	script = _normalize_junit_script_path(element.attrib["name"])
-	declared_tests = _parse_nonnegative_integer(
+	declared_tests = parse_nonnegative_integer(
 		element.attrib["tests"],
 		"junit_suite_tests_invalid",
 	)
-	declared_failures = _parse_nonnegative_integer(
+	declared_failures = parse_nonnegative_integer(
 		element.attrib["failures"],
 		"junit_suite_failures_invalid",
 	)
-	declared_skipped = _parse_nonnegative_integer(
+	declared_skipped = parse_nonnegative_integer(
 		element.attrib["skipped"],
 		"junit_suite_skipped_invalid",
 	)
@@ -2353,7 +2366,7 @@ def _parse_junit_test(element: ET.Element, script: str) -> dict[str, Any]:
 		element.attrib["time"],
 		"junit_test_time_invalid",
 	)
-	assertion_count = _parse_nonnegative_integer(
+	assertion_count = parse_nonnegative_integer(
 		element.attrib["assertions"],
 		"junit_test_assertions_invalid",
 	)
@@ -2461,7 +2474,7 @@ def _sum_status_counts(
 	return total
 
 
-def _parse_nonnegative_integer(value: Any, code: str) -> int:
+def parse_nonnegative_integer(value: Any, code: str) -> int:
 	if type(value) is not str or _INTEGER_RE.fullmatch(value) is None:
 		raise GutShardingError(code, "Expected a canonical non-negative integer.")
 	return int(value)
