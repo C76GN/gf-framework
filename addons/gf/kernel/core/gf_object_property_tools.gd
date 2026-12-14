@@ -704,8 +704,10 @@ static func capture_write_path(
 	var owner: Variant = object
 	for component: String in components:
 		var key: StringName = StringName(component)
-		if owner is Dictionary and owner.is_read_only():
-			return []
+		if owner is Dictionary:
+			var properties: Dictionary = owner
+			if properties.is_read_only():
+				return []
 		steps.append({ "owner": owner, "key": key })
 		if components.size() == 1:
 			return steps
@@ -770,7 +772,8 @@ static func apply_prepared_write(
 						root_property,
 						old_value
 					)
-				owner.set(key, updated)
+				var target: Object = owner
+				target.set(key, updated)
 			else:
 				owner[key] = updated
 			updated = owner

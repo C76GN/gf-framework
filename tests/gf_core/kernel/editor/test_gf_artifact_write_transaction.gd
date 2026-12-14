@@ -49,28 +49,33 @@ func test_version_captures_a_bounded_prefix_and_hashes_the_entire_stream() -> vo
 		160000,
 		3
 	)
-	assert_true(version.ok)
-	assert_eq(version.size_bytes, 160000)
+	var captured: bool = version.ok
+	var size_bytes: int = version.size_bytes
+	var prefix: PackedByteArray = version.prefix
+	var digest: String = version.sha256
+	assert_true(captured)
+	assert_eq(size_bytes, 160000)
 	assert_eq(
-		version.prefix,
+		prefix,
 		"abc".to_utf8_buffer()
 	)
 	assert_eq(
-		version.sha256,
+		digest,
 		FileAccess.get_sha256(path)
 	)
-	assert_eq(
-		GFFileVersion.capture(path, 159999).status,
-		&"budget"
-	)
+	var exceeded: StringName = GFFileVersion.capture(path, 159999).status
+	assert_eq(exceeded, &"budget")
 	_write_text(path, "")
 	var empty: Dictionary = GFFileVersion.capture(path, 5)
-	assert_true(empty.ok)
+	var empty_ok: bool = empty.ok
+	var empty_digest: String = empty.sha256
+	var empty_prefix: PackedByteArray = empty.prefix
+	assert_true(empty_ok)
 	assert_eq(
-		empty.sha256,
+		empty_digest,
 		FileAccess.get_sha256(path)
 	)
-	assert_true(empty.prefix.is_empty())
+	assert_true(empty_prefix.is_empty())
 
 
 func test_file_commit_desktop_path_components() -> void:

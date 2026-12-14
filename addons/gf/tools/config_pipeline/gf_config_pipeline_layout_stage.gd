@@ -971,9 +971,10 @@ func _read_xlsx_workbook_sheets(
 		if used.has(relation_id) or target.strip_edges().is_empty():
 			return _xlsx_relationship_failure()
 		used[relation_id] = true
-		sheet["path"] = _normalize_xlsx_relationship_target("xl/workbook.xml", target)
-		if sheet.path.is_empty():
+		var worksheet_path: String = _normalize_xlsx_relationship_target("xl/workbook.xml", target)
+		if worksheet_path.is_empty():
 			return _xlsx_relationship_failure()
+		sheet["path"] = worksheet_path
 	return {
 		"success": true,
 		"sheets": sheets,
@@ -2100,10 +2101,8 @@ func _get_xlsx_xml_structure_error(
 					[entry_path, end_name,]
 				)
 			element_stack.remove_at(element_stack.size() - 1)
-			_xlsx_restore_namespaces(
-				bindings,
-				scopes.pop_back()
-			)
+			var closed_scope: Dictionary = scopes.pop_back()
+			_xlsx_restore_namespaces(bindings, closed_scope)
 			if element_stack.is_empty():
 				root_closed = true
 		elif (node_type == XMLParser.NODE_TEXT or node_type == XMLParser.NODE_CDATA):

@@ -1434,50 +1434,51 @@ func test_image_import_previews_rejects_stale_and_undoes_one_batch() -> void:
 		edits,
 		2
 	)
-	assert_true(preview.ok)
+	var prepared: bool = preview.ok
+	assert_true(prepared)
 	assert_eq(item.text, "")
-	assert_false(
-		model.commit_image_import(
-			preview.ticket,
-			3,
-			session
-		).ok
-	)
+	var ticket: String = preview.ticket
+	var stale_revision: bool = model.commit_image_import(
+		ticket,
+		3,
+		session
+	).ok
+	assert_false(stale_revision)
 	preview = model.preview_image_import(
 		paths,
 		edits,
 		3
 	)
 	item.text = "other"
-	assert_false(
-		model.commit_image_import(
-			preview.ticket,
-			3,
-			session
-		).ok
-	)
+	ticket = preview.ticket
+	var stale_value: bool = model.commit_image_import(
+		ticket,
+		3,
+		session
+	).ok
+	assert_false(stale_value)
 	preview = model.preview_image_import(
 		paths,
 		edits,
 		3
 	)
-	assert_true(
-		model.commit_image_import(
-			preview.ticket,
-			3,
-			session
-		).ok
-	)
-	assert_false(
-		model.commit_image_import(
-			preview.ticket,
-			3,
-			session
-		).ok
-	)
+	ticket = preview.ticket
+	var committed: bool = model.commit_image_import(
+		ticket,
+		3,
+		session
+	).ok
+	assert_true(committed)
+	var reused: bool = model.commit_image_import(
+		ticket,
+		3,
+		session
+	).ok
+	assert_false(reused)
 	assert_false(item.visible)
 	assert_eq(item.text, "preview")
-	assert_true(session.revert_last().ok)
+	var reverted: bool = session.revert_last().ok
+	assert_true(reverted)
 	assert_eq(item.text, "other")
 	assert_true(item.visible)
 	model.dispose()
@@ -1501,37 +1502,41 @@ func test_discarded_import_releases_the_old_batch_without_applying_it() -> void:
 		edits,
 		1
 	)
-	assert_true(planned.ok)
+	var prepared: bool = planned.ok
+	assert_true(prepared)
 	model.discard_image_import()
-	assert_false(
-		model.commit_image_import(
-			planned.ticket,
-			1,
-			session
-		).ok
-	)
+	var ticket: String = planned.ticket
+	var cancelled: bool = model.commit_image_import(
+		ticket,
+		1,
+		session
+	).ok
+	assert_false(cancelled)
 	assert_eq(item.text, "")
 	assert_eq(
 		session.get_history_count(),
 		0
 	)
-	var pending: GFAssetImportPreview = GFAssetImportPreview.new()
-	planned = pending.prepare(
+	var preview: GFAssetImportPreview = GFAssetImportPreview.new()
+	planned = preview.prepare(
 		paths,
 		edits,
 		1
 	)
-	planned.images.clear()
-	planned.entries.clear()
-	assert_true(
-		pending.commit(
-			planned.ticket,
-			1,
-			session
-		).ok
-	)
+	var images: Dictionary = planned.images
+	var entries: Array = planned.entries
+	images.clear()
+	entries.clear()
+	ticket = planned.ticket
+	var committed: bool = preview.commit(
+		ticket,
+		1,
+		session
+	).ok
+	assert_true(committed)
 	assert_eq(item.text, "renamed")
-	assert_true(session.revert_last().ok)
+	var reverted: bool = session.revert_last().ok
+	assert_true(reverted)
 	assert_eq(item.text, "")
 	model.dispose()
 
@@ -1565,19 +1570,20 @@ func test_image_import_refuses_source_replacement_between_preview_and_commit() -
 		edits,
 		1
 	)
-	assert_true(report.ok)
+	var prepared: bool = report.ok
+	assert_true(prepared)
 	image.fill(Color.BLUE)
 	assert_eq(
 		image.save_png(path),
 		OK
 	)
-	assert_false(
-		model.commit_image_import(
-			report.ticket,
-			1,
-			session
-		).ok
-	)
+	var ticket: String = report.ticket
+	var committed: bool = model.commit_image_import(
+		ticket,
+		1,
+		session
+	).ok
+	assert_false(committed)
 	assert_eq(item.text, "")
 	assert_eq(
 		session.get_history_count(),
@@ -1634,19 +1640,23 @@ func test_import_cancellation_during_commit_preflight_prevents_writes_and_histor
 				edits,
 				1
 			)
-			assert_true(planned.ok)
+			var prepared: bool = planned.ok
+			var ticket: String = planned.ticket
+			assert_true(prepared)
 			target.reads = 0
 			target.cancel_at = cancel_at
 			target.cancel = model.dispose if cancel_at == 2 else model.discard_image_import
 			var result: Dictionary = model.commit_image_import(
-				planned.ticket,
+				ticket,
 				1,
 				session,
 				context
 			)
+			var committed: bool = result.ok
 			if cancel_at != 0:
-				assert_eq(result.status, &"stale_preview")
-				assert_false(result.ok)
+				var status: StringName = result.status
+				assert_eq(status, &"stale_preview")
+				assert_false(committed)
 				assert_eq(target.writes, 0)
 				assert_eq(target.text, "old")
 				assert_eq(
@@ -1655,7 +1665,7 @@ func test_import_cancellation_during_commit_preflight_prevents_writes_and_histor
 				)
 				assert_eq(manager.actions, 0)
 			else:
-				assert_true(result.ok)
+				assert_true(committed)
 				assert_eq(target.writes, 1)
 				assert_eq(target.text, "imported")
 				assert_eq(
@@ -1732,8 +1742,9 @@ class MutableImportTarget extends RefCounted:
 		"key": ["old"],
 	}:
 		set(value):
-			if value.key.has("imported"):
-				value.key.append("setter-added")
+			var items_to_store: Array = value.key
+			if items_to_store.has("imported"):
+				items_to_store.append("setter-added")
 			metadata = value
 
 
@@ -1760,19 +1771,23 @@ func test_import_indexed_cancellation_at_last_read_never_writes_or_registers() -
 				edits,
 				1
 			)
-			assert_true(plan.ok)
+			var prepared: bool = plan.ok
+			var ticket: String = plan.ticket
+			assert_true(prepared)
 			target.reads = 0
 			target.cancel_at = cancel_at
 			target.cancel = preview.discard
 			var result: Dictionary = preview.commit(
-				plan.ticket,
+				ticket,
 				1,
 				session,
 				context
 			)
+			var committed: bool = result.ok
 			if cancel_at > 0:
-				assert_eq(result.status, &"stale_preview")
-				assert_false(result.ok)
+				var status: StringName = result.status
+				assert_eq(status, &"stale_preview")
+				assert_false(committed)
 				assert_eq(target.writes, 0)
 				assert_eq(
 					target.vector,
@@ -1784,7 +1799,7 @@ func test_import_indexed_cancellation_at_last_read_never_writes_or_registers() -
 				)
 				assert_eq(manager.actions, 0)
 			else:
-				assert_true(result.ok)
+				assert_true(committed)
 				assert_eq(
 					target.vector,
 					Vector2(20, 2)
@@ -1830,10 +1845,14 @@ func test_import_nested_paths_keep_sibling_values_and_reference_identity() -> vo
 		]
 	)
 	var report: Dictionary = command.validate()
-	assert_true(report.ok)
-	assert_true(session.commit_property_preview(command, report.entries).ok)
+	var ready_to_commit: bool = report.ok
+	assert_true(ready_to_commit)
+	var entries: Array = report.entries
+	var committed: bool = session.commit_property_preview(command, entries).ok
+	assert_true(committed)
 	assert_true(is_same(target.data, shared))
-	assert_same(target.data.child, child)
+	var stored_child: IndexedChild = target.data.child
+	assert_same(stored_child, child)
 	assert_eq(
 		child.bounds,
 		Rect2(
@@ -1843,7 +1862,8 @@ func test_import_nested_paths_keep_sibling_values_and_reference_identity() -> vo
 			44
 		)
 	)
-	assert_true(session.revert_last().ok)
+	var reverted: bool = session.revert_last().ok
+	assert_true(reverted)
 	assert_eq(
 		child.bounds,
 		Rect2(
@@ -1864,10 +1884,16 @@ func test_import_mutating_setters_cannot_change_the_expected_snapshot() -> void:
 			"external",
 		]:
 			var target: MutableImportTarget = MutableImportTarget.new()
-			var original: Variant = target.get(field).duplicate(true)
-			var requested: Variant = ["imported"] if field == &"items" else {
-				"key": ["imported"],
-			}
+			var original: Variant
+			var requested: Variant
+			if field == &"items":
+				original = target.items.duplicate(true)
+				requested = ["imported"]
+			else:
+				original = target.metadata.duplicate(true)
+				requested = {
+					"key": ["imported"],
+				}
 			var edits: Array[Dictionary] = [
 				{
 					"target": target,
@@ -1889,8 +1915,9 @@ func test_import_mutating_setters_cannot_change_the_expected_snapshot() -> void:
 					edits,
 					1
 				)
+				var ticket: String = plan.ticket
 				result = preview.commit(
-					plan.ticket,
+					ticket,
 					1,
 					session
 				)
@@ -1899,33 +1926,40 @@ func test_import_mutating_setters_cannot_change_the_expected_snapshot() -> void:
 				var context: GFEditorToolContext = GFEditorToolContext.new() if route == "external" else null
 				if context != null:
 					context.undo_manager = manager
+				var entries: Array = before.entries
 				result = session.commit_property_preview(
 					command,
-					before.entries,
+					entries,
 					context
 				)
 				assert_eq(manager.actions, 0)
 				manager.history.free()
-			assert_false(result.ok)
-			assert_eq(
-				target.get(field),
-				original
+			var committed: bool = result.ok
+			assert_false(committed)
+			assert_true(
+				GFVariantData.values_equal(
+					target.get(field),
+					original
+				)
 			)
 			assert_eq(
 				session.get_history_count(),
 				0
 			)
-			assert_eq(
-				before.entries[0].new_value,
-				requested
+			assert_true(
+				GFVariantData.values_equal(
+					before.entries[0].new_value,
+					requested
+				)
 			)
 			if route != "asset":
 				var report: Dictionary = command.get_transaction_report()
-				assert_false(report.ok)
-				assert_true(report.rolled_back)
-				assert_false(report.issues.is_empty())
-				if not report.issues.is_empty():
-					assert_eq(
-						report.issues[0].kind,
-						&"final_state_mismatch"
-					)
+				var successful: bool = report.ok
+				var rolled_back: bool = report.rolled_back
+				var issues: Array = report.issues
+				assert_false(successful)
+				assert_true(rolled_back)
+				assert_false(issues.is_empty())
+				if not issues.is_empty():
+					var issue_kind: StringName = issues[0].kind
+					assert_eq(issue_kind, &"final_state_mismatch")

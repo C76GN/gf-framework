@@ -64,7 +64,7 @@ static func schedule(
 			return { "ok": false }
 		previous = sent
 		if rng.next_int_range(0, 999) < loss_per_mille:
-			dropped.append(index)
+			var _added: bool = dropped.append(index)
 			continue
 		var copies: int = 2 if rng.next_int_range(0, 999) < duplicate_per_mille else 1
 		for copy: int in copies:

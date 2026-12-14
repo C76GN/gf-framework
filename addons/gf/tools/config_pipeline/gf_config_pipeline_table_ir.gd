@@ -271,13 +271,14 @@ func get_declaration_location(field: StringName = &"") -> Dictionary:
 		return {}
 	if sheets.size() > 1:
 		var seen: Dictionary = {}
+		var names: Array = result.sheet_names
 		for raw_sheet: Variant in sheets:
 			var sheet: Dictionary = GFVariantData.as_dictionary(raw_sheet)
 			var sheet_name: String = GFVariantData.get_option_string(sheet, "sheet_name")
 			if sheet_name.is_empty() or seen.has(sheet_name):
 				return {}
 			seen[sheet_name] = true
-			result.sheet_names.append(sheet_name)
+			names.append(sheet_name)
 		result.sheet_name = ""
 		result.header_row = null
 		return result
@@ -287,7 +288,7 @@ func get_declaration_location(field: StringName = &"") -> Dictionary:
 		var index: Variant = sheet.get("sheet_index")
 		if index is int and index >= 0:
 			result.sheet_index = index
-		elif result.sheet_name.is_empty():
+		elif result.sheet_name == "":
 			return {}
 	if field == &"":
 		return result
@@ -297,11 +298,10 @@ func get_declaration_location(field: StringName = &"") -> Dictionary:
 	if not keys.has(field) and _schema != null:
 		var column: GFConfigTableColumn = _schema.get_column(field)
 		if column != null:
-			key = StringName(
-				column.metadata.get(
-					"source_header",
-					String(field)
-				)
+			key = GFVariantData.get_option_string_name(
+				column.metadata,
+				"source_header",
+				field
 			)
 	var fields: Dictionary = GFVariantData.get_option_dictionary(header, "fields")
 	var location: Dictionary = GFVariantData.get_option_dictionary(fields, key)

@@ -1622,13 +1622,13 @@ func _json_field_schema(
 				omitted,
 				state
 			)
-		var reference: Dictionary = { "$ref": "#/$defs/" + key }
+		var schema_reference: Dictionary = { "$ref": "#/$defs/" + key }
 		if field.allow_null:
 			return {
 				"anyOf": [
-					reference,
+					schema_reference,
 					{ "type": "null" },
 				],
 			}
-		return reference
+		return schema_reference
 	return result

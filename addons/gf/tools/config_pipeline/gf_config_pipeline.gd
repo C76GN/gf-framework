@@ -2363,10 +2363,11 @@ func _collect_access_schemas(database: GFConfigDatabaseResource) -> Array:
 static func _resolve_trace_location(ir: GFConfigPipelineIR, location: Dictionary) -> Dictionary:
 	if not location.ok:
 		return location
-	var table: GFConfigPipelineTableIR = ir.get_table(StringName(location.table))
-	if table == null or table.get_source_path().simplify_path() != String(location.source_path).simplify_path():
+	var table: GFConfigPipelineTableIR = ir.get_table(GFVariantData.get_option_string_name(location, "table"))
+	var source_path: String = location.source_path
+	if table == null or table.get_source_path().simplify_path() != source_path.simplify_path():
 		return { "ok": false, "status": &"unavailable" }
-	var origin: Dictionary = table.get_declaration_location(StringName(location.field))
+	var origin: Dictionary = table.get_declaration_location(GFVariantData.get_option_string_name(location, "field"))
 	if origin.is_empty():
 		return { "ok": false, "status": &"unavailable" }
 	# 工作表选择来自本次构建的物理来源，连同空值一起覆盖来源声明中的默认选项。

@@ -345,14 +345,15 @@ func generate_with_report(
 			{ "dry_run": GFVariantData.get_option_bool(options, "dry_run"), "metadata": GFVariantData.get_option_dictionary(options, "metadata"), }
 		)
 		return _with_generation_counts(failure_report, source_result)
+	var source: String = source_result.source
 	var report: Dictionary = save_source_with_report(
 		output_path,
-		GFVariantData.get_option_string(source_result, "source"),
+		source,
 		options
 	)
 	if report.get("success", false):
 		report["source_map"] = source_result.source_map
-		report["source_sha256"] = String(source_result.source).sha256_text()
+		report["source_sha256"] = source.sha256_text()
 	return _with_generation_counts(report, source_result)
 
 
@@ -671,7 +672,8 @@ func build_checked_source(
 	):
 		# 扩展可以保留原报告并在保存时修改它，提前隔离写入所需的字段。
 		var checked: Dictionary = result.duplicate()
-		checked.source_map = result.source_map.duplicate(true)
+		var source_map: Array = result.source_map
+		checked.source_map = source_map.duplicate(true)
 		return checked
 	var failure: Dictionary = {
 		"success": false,
@@ -698,7 +700,7 @@ static func _valid_source_report(report: Dictionary, count: int) -> bool:
 		not report.get("success") is bool
 		or not report.success
 		or not report.get("source") is String
-		or report.source.is_empty()
+		or report.source == ""
 		or not report.get("source_map") is Array
 		or not report.get("input_schema_count") is int
 		or report.input_schema_count != count
@@ -711,16 +713,18 @@ static func _valid_source_report(report: Dictionary, count: int) -> bool:
 	var source: String = report.source
 	var line_count: int = source.count("\n") + (0 if source.ends_with("\n") else 1)
 	var previous: int = 0
-	for span: Variant in report.source_map:
+	for item: Variant in report.source_map:
+		if not item is Dictionary:
+			return false
+		var span: Dictionary = item
 		if (
-			not span is Dictionary
-			or not span.get("first") is int
+			not span.get("first") is int
 			or not span.get("last") is int
 			or span.first <= previous
 			or span.last < span.first
 			or span.last > line_count
 			or not span.get("table") is String
-			or span.table.is_empty()
+			or span.table == ""
 			or not span.get("field") is String
 		):
 			return false
@@ -1450,7 +1454,7 @@ func _append_typed_record_class(
 			record,
 			start,
 			builder.get_line_count(),
-			String(column_record.field_name)
+			GFVariantData.get_option_string(column_record, "field_name")
 		)
 	builder.dedent()
 	builder.blank(2)
@@ -2276,11 +2280,12 @@ static func _map_lines(
 	field: String = ""
 ) -> void:
 	if end >= start and not source_map.is_empty():
-		source_map.spans.append(
+		var spans: Array[Dictionary] = source_map.spans
+		spans.append(
 			{
 				"first": start,
 				"last": end,
-				"table": String(record.table_name),
+				"table": GFVariantData.get_option_string(record, "table_name"),
 				"field": field,
 			}
 		)

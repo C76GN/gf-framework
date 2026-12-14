@@ -429,27 +429,26 @@ func test_project_generator_preserves_direct_write_receipt_without_line_mappings
 		[schema],
 		path
 	)
-	assert_true(result.get("success", false))
-	assert_true(result.get("written", false))
+	var success: bool = result.success
+	var written: bool = result.written
+	var source_map: Array = result.source_map
+	var digest: String = result.source_sha256
+	assert_true(success)
+	assert_true(written)
+	assert_eq(source_map, [])
 	assert_eq(
-		result.get("source_map"),
-		[]
-	)
-	assert_eq(
-		result.get("source_sha256"),
+		digest,
 		FileAccess.get_sha256(path)
 	)
 	var source: String = FileAccess.get_file_as_string(path)
 	assert_true(source.contains("items"))
-	assert_eq(
-		GFConfigAccessGenerator.trace_source_line(
-			result,
-			source,
-			1,
-			[]
-		).status,
-		&"unmapped"
-	)
+	var status: StringName = GFConfigAccessGenerator.trace_source_line(
+		result,
+		source,
+		1,
+		[]
+	).status
+	assert_eq(status, &"unmapped")
 
 
 class InvalidMapGenerator extends GFConfigAccessGenerator:
@@ -468,7 +467,7 @@ class InvalidMapGenerator extends GFConfigAccessGenerator:
 			options
 		)
 		if invalid_map == null:
-			result.erase("source_map")
+			var _removed: bool = result.erase("source_map")
 		else:
 			result.source_map = invalid_map
 		return result
@@ -506,17 +505,20 @@ func test_generator_rejects_missing_or_malformed_maps_before_either_writer() -> 
 			[schema],
 			path
 		)
-		assert_false(result.get("success", true))
-		assert_false(result.get("written", true))
-		assert_eq(
-			result.get("error_code"),
-			ERR_INVALID_DATA
-		)
+		var success: bool = result.success
+		var written: bool = result.written
+		var error_code: int = result.error_code
+		assert_false(success)
+		assert_false(written)
+		assert_eq(error_code, ERR_INVALID_DATA)
 		assert_false(FileAccess.file_exists(path))
 		var access: Dictionary = pipeline.generate_access(database, path)
-		assert_false(access.success)
-		assert_eq(access.error_code, ERR_INVALID_DATA)
-		assert_false(access.artifact_report.written)
+		var access_success: bool = access.success
+		var access_error: int = access.error_code
+		var artifact_written: bool = access.artifact_report.written
+		assert_false(access_success)
+		assert_eq(access_error, ERR_INVALID_DATA)
+		assert_false(artifact_written)
 		assert_false(FileAccess.file_exists(path))
 
 
@@ -755,17 +757,16 @@ func test_pipeline_xlsx_resolves_scoped_namespace_uris() -> void:
 			&"build_table",
 			[source]
 		)
+		var success: bool = result.success
 		assert_eq(
-			result.get("success"),
+			success,
 			variant.is_empty(),
 			str(result.get("error"))
 		)
-		if variant.is_empty() and result.get("success"):
+		if variant.is_empty() and success:
 			var table: GFConfigTableResource = _get_table_from_result(result)
-			assert_eq(
-				table.records[0].get("name"),
-				"apple"
-			)
+			var item_name: String = table.records[0].name
+			assert_eq(item_name, "apple")
 
 
 func test_sheet_order_requires_unambiguous_relationships_and_ignores_extensions() -> void:
@@ -837,21 +838,20 @@ func test_sheet_order_requires_unambiguous_relationships_and_ignores_extensions(
 			&"build_table",
 			[source]
 		)
+		var success: bool = result.success
 		assert_eq(
-			result.success,
+			success,
 			variant.is_empty(),
 			str(result.get("error"))
 		)
-		if variant.is_empty() and result.success:
+		if variant.is_empty() and success:
 			var table: GFConfigTableResource = _get_table_from_result(result)
 			assert_eq(
 				table.records.size(),
 				1
 			)
-			assert_eq(
-				table.records[0].get("name"),
-				"correct"
-			)
+			var item_name: String = table.records[0].name
+			assert_eq(item_name, "correct")
 
 
 func test_pipeline_xlsx_preserves_empty_shared_string_slots() -> void:
@@ -2048,34 +2048,24 @@ func test_trace_selects_workbook_sheets_from_frozen_build_evidence() -> void:
 					"parse_options": { "sheet_index": 2 },
 				}
 		var location: Dictionary = _trace_exported_power(profile, options)
-		assert_true(
-			location.get("ok", false),
-			mode
-		)
+		var mapped: bool = location.ok
+		var sheet_name: String = location.sheet_name
+		assert_true(mapped, mode)
 		if mode == "single":
-			assert_eq(
-				location.get("sheet_name"),
-				"LiveB"
-			)
-			assert_eq(
-				location.get("sheet_index"),
-				2
-			)
-			assert_eq(
-				location.get("declaration", {}).get("column"),
-				3
-			)
+			var sheet_index: int = location.sheet_index
+			var column: int = location.declaration.column
+			assert_eq(sheet_name, "LiveB")
+			assert_eq(sheet_index, 2)
+			assert_eq(column, 3)
 		else:
+			var names: Array = location.sheet_names
 			assert_eq(
-				location.get("sheet_names"),
+				names,
 				actual,
 				mode
 			)
-			assert_eq(
-				location.get("sheet_name"),
-				""
-			)
-			assert_null(location.get("sheet_index"))
+			assert_eq(sheet_name, "")
+			assert_true(location.has("sheet_index") and location.sheet_index == null)
 			assert_false(location.has("declaration"))
 
 
@@ -2112,20 +2102,14 @@ func test_trace_uses_physical_header_key_for_separate_type_rows() -> void:
 			_trace_profile(source),
 			{}
 		)
-		assert_true(location.get("ok", false))
-		assert_eq(
-			location.get("field"),
-			"power"
-		)
-		var declaration: Dictionary = location.get("declaration", {})
-		assert_eq(
-			declaration.get("line"),
-			1
-		)
-		assert_eq(
-			declaration.get("column"),
-			2
-		)
+		var mapped: bool = location.ok
+		var field: String = location.field
+		var header_line: int = location.declaration.line
+		var column: int = location.declaration.column
+		assert_true(mapped)
+		assert_eq(field, "power")
+		assert_eq(header_line, 1)
+		assert_eq(column, 2)
 
 
 func _trace_profile(source: GFConfigPipelineTableSource) -> GFConfigPipelineProfile:
@@ -2145,11 +2129,12 @@ func _trace_exported_power(profile: GFConfigPipelineProfile, options: Dictionary
 		&"export_profile",
 		[profile, options]
 	)
+	var success: bool = exported.success
 	assert_true(
-		exported.success,
+		success,
 		str(exported.get("error", ""))
 	)
-	if not exported.success:
+	if not success:
 		return {}
 	var text: String = _read_text(profile.access_output_path)
 	var offset: int = text.find("func get_power(")
@@ -2235,15 +2220,12 @@ func test_pipeline_profile_exports_access_script() -> void:
 		constant_line,
 		profile.sources
 	)
-	assert_true(location.ok)
-	assert_eq(
-		location.get("table"),
-		"items"
-	)
-	assert_eq(
-		location.get("source_path"),
-		csv_path
-	)
+	var mapped: bool = location.ok
+	var mapped_table: String = location.table
+	var mapped_source: String = location.source_path
+	assert_true(mapped)
+	assert_eq(mapped_table, "items")
+	assert_eq(mapped_source, csv_path)
 	var field_line: int = access_source.left(access_source.find("func get_power(")).count("\n") + 1
 	location = GFConfigAccessGenerator.trace_source_line(
 		access_result,
@@ -2251,24 +2233,19 @@ func test_pipeline_profile_exports_access_script() -> void:
 		field_line,
 		profile.sources
 	)
-	assert_eq(
-		location.get("field"),
-		"power"
-	)
+	var mapped_field: String = location.field
+	assert_eq(mapped_field, "power")
 	var verified: Dictionary = GFConfigPipeline.trace_access_line(
 		profile,
 		export_result,
 		field_line
 	)
-	assert_true(verified.ok)
-	assert_eq(
-		verified.get("field"),
-		"power"
-	)
-	assert_eq(
-		verified.get("declaration", {}).get("column"),
-		3
-	)
+	var verified_ok: bool = verified.ok
+	var verified_field: String = verified.field
+	var declaration_column: int = verified.declaration.column
+	assert_true(verified_ok)
+	assert_eq(verified_field, "power")
+	assert_eq(declaration_column, 3)
 	var batch: Dictionary = GFConfigPipeline.trace_access_lines(
 		profile,
 		export_result,
@@ -2280,19 +2257,14 @@ func test_pipeline_profile_exports_access_script() -> void:
 			]
 		)
 	)
-	assert_false(batch.ok)
-	assert_eq(
-		batch.locations[0].field,
-		"power"
-	)
-	assert_eq(
-		batch.locations[1].table,
-		"items"
-	)
-	assert_eq(
-		batch.locations[2].status,
-		&"unmapped"
-	)
+	var batch_ok: bool = batch.ok
+	var first_field: String = batch.locations[0].field
+	var second_table: String = batch.locations[1].table
+	var third_status: StringName = batch.locations[2].status
+	assert_false(batch_ok)
+	assert_eq(first_field, "power")
+	assert_eq(second_table, "items")
+	assert_eq(third_status, &"unmapped")
 	for bytes: PackedByteArray in [
 		access_source.to_utf8_buffer() + PackedByteArray([0, 65]),
 		PackedByteArray(
@@ -2306,46 +2278,39 @@ func test_pipeline_profile_exports_access_script() -> void:
 		var modified: FileAccess = FileAccess.open(access_path, FileAccess.WRITE)
 		assert_true(modified.store_buffer(bytes))
 		modified.close()
-		assert_eq(
-			GFConfigPipeline.trace_access_line(
-				profile,
-				export_result,
-				field_line
-			).status,
-			&"stale"
-		)
-	var _restored_access: String = _write_text(access_path, access_source)
-	var changed: Dictionary = export_result.duplicate()
-	changed.success = false
-	assert_false(
-		GFConfigPipeline.trace_access_line(
-			profile,
-			changed,
-			field_line
-		).ok
-	)
-	var _modified: String = _write_text(csv_path, "id,name,power\n1,Potion,3.5\n")
-	assert_eq(
-		GFConfigPipeline.trace_access_line(
+		var changed_status: StringName = GFConfigPipeline.trace_access_line(
 			profile,
 			export_result,
 			field_line
-		).status,
-		&"stale"
-	)
+		).status
+		assert_eq(changed_status, &"stale")
+	var _restored_access: String = _write_text(access_path, access_source)
+	var changed: Dictionary = export_result.duplicate()
+	changed.success = false
+	var failed_export_ok: bool = GFConfigPipeline.trace_access_line(
+		profile,
+		changed,
+		field_line
+	).ok
+	assert_false(failed_export_ok)
+	var _modified: String = _write_text(csv_path, "id,name,power\n1,Potion,3.5\n")
+	var source_status: StringName = GFConfigPipeline.trace_access_line(
+		profile,
+		export_result,
+		field_line
+	).status
+	assert_eq(source_status, &"stale")
 	var _restored: String = _write_text(csv_path, "id,name,power\n1,Potion,2.5\n")
 	var _edited: String = _write_text(
 		access_path,
 		access_source.replace("power", "other")
 	)
-	assert_eq(
-		GFConfigPipeline.trace_access_line(
-			profile,
-			export_result,
-			field_line
-		).status,
-		&"stale"
-	)
+	var output_status: StringName = GFConfigPipeline.trace_access_line(
+		profile,
+		export_result,
+		field_line
+	).status
+	assert_eq(output_status, &"stale")
 
 	var compile_report: Dictionary = GF_TRANSIENT_GDSCRIPT_TEST_SUPPORT.compile_and_release(access_source.replace("class_name ItemsConfigAccess\n", ""))
 	assert_eq(
@@ -5972,16 +5937,18 @@ func _write_xlsx_with_xml_overrides(
 		)
 	)
 	if overrides.has("second_sheet"):
+		var second_xml: String = overrides.second_sheet
 		_zip_pack_text(
 			packer,
 			"xl/worksheets/sheet2.xml",
-			overrides.second_sheet
+			second_xml
 		)
 	if overrides.has("third_sheet"):
+		var third_xml: String = overrides.third_sheet
 		_zip_pack_text(
 			packer,
 			"xl/worksheets/sheet3.xml",
-			overrides.third_sheet
+			third_xml
 		)
 	if overrides.has("shared_strings"):
 		_zip_pack_text(

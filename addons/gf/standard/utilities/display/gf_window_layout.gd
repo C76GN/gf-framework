@@ -389,6 +389,7 @@ static func _resolve_keyboard(
 		below.position.y = blocked.end.y
 		choices = [above, below]
 	var best: Dictionary = { "ok": false }
+	var best_distance: float = INF
 	for area: Rect2 in choices:
 		if area.size.y < focus.size.y:
 			continue
@@ -416,7 +417,8 @@ static func _resolve_keyboard(
 			projected.position.y -= delta
 			if not area.encloses(projected):
 				continue
-		if not best.ok or absf(delta) < absf(best.scroll_delta):
+		if absf(delta) < best_distance:
+			best_distance = absf(delta)
 			best = {
 				"ok": true,
 				"visible": area,

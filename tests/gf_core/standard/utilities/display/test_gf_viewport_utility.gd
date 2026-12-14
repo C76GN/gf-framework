@@ -1036,9 +1036,11 @@ func test_keyboard_respects_insets_scale_floating_and_clipped_keyboard() -> void
 		keyboard,
 		focus
 	)
-	assert_eq(result.scroll_delta, 30.0)
+	var delta: float = result.scroll_delta
+	var visible: Rect2 = result.visible
+	assert_eq(delta, 30.0)
 	assert_eq(
-		result.visible,
+		visible,
 		Rect2(
 			0,
 			10,
@@ -1046,50 +1048,44 @@ func test_keyboard_respects_insets_scale_floating_and_clipped_keyboard() -> void
 			140
 		)
 	)
-	assert_eq(
-		GFWindowLayout.resolve_keyboard(
-			mapping,
-			safe,
-			Rect2(
-				180,
-				300,
-				40,
-				90
-			),
-			focus
-		).scroll_delta,
-		0.0
-	)
-	assert_eq(
-		GFWindowLayout.resolve_keyboard(
-			mapping,
-			safe,
-			Rect2(
-				0,
-				200,
-				240,
-				130
-			),
-			focus
-		).scroll_delta,
-		-5.0
-	)
-	assert_false(
-		GFWindowLayout.resolve_keyboard(
-			mapping,
-			safe,
-			safe,
-			focus
-		).ok
-	)
-	assert_false(
-		GFWindowLayout.resolve_keyboard(
-			{},
-			safe,
-			keyboard,
-			focus
-		).ok
-	)
+	var clear_delta: float = GFWindowLayout.resolve_keyboard(
+		mapping,
+		safe,
+		Rect2(
+			180,
+			300,
+			40,
+			90
+		),
+		focus
+	).scroll_delta
+	var below_delta: float = GFWindowLayout.resolve_keyboard(
+		mapping,
+		safe,
+		Rect2(
+			0,
+			200,
+			240,
+			130
+		),
+		focus
+	).scroll_delta
+	assert_eq(clear_delta, 0.0)
+	assert_eq(below_delta, -5.0)
+	var covered_ok: bool = GFWindowLayout.resolve_keyboard(
+		mapping,
+		safe,
+		safe,
+		focus
+	).ok
+	var invalid_ok: bool = GFWindowLayout.resolve_keyboard(
+		{},
+		safe,
+		keyboard,
+		focus
+	).ok
+	assert_false(covered_ok)
+	assert_false(invalid_ok)
 
 
 func test_reveal_input_moves_scroll_container_once_and_rejects_full_occlusion() -> void:

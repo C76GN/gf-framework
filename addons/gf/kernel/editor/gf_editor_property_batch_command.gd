@@ -469,9 +469,10 @@ func _execute_transaction() -> Error:
 				continue
 			var components: PackedStringArray = _GF_VARIANT_ACCESS_SCRIPT.get_option_packed_string_array(entry, "selector_components")
 			if components.is_empty():
-				components = PackedStringArray([String(entry.root_property)])
+				components = PackedStringArray([_GF_VARIANT_ACCESS_SCRIPT.get_option_string(entry, "root_property")])
+			var target: Object = entry.target
 			first_path = _GF_OBJECT_PROPERTY_TOOLS_SCRIPT.capture_write_path(
-				entry.target,
+				target,
 				components,
 				entry.old_value
 			)
@@ -1180,13 +1181,15 @@ func _write_entry(
 	# setter 可以原地修改参数，校验期望值和回滚快照必须继续独立。
 	var argument: Variant = _duplicate_value(value, false)
 	if not prepared_path.is_empty():
+		var root_property: StringName = entry.root_property
+		var indexed_path: NodePath = entry.get(
+			"property_path",
+			NodePath("")
+		)
 		return _GF_OBJECT_PROPERTY_TOOLS_SCRIPT.apply_prepared_write(
 			target,
-			entry.root_property,
-			entry.get(
-				"property_path",
-				NodePath("")
-			),
+			root_property,
+			indexed_path,
 			entry.old_value,
 			argument,
 			prepared_path

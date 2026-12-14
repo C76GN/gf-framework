@@ -29,12 +29,15 @@ extends RefCounted
 ## [br]
 ## @schema return: Dictionary，含 ok、status、visited、missing、trace 和可选 step。
 static func run(fixture: Node, plan: Dictionary) -> Dictionary:
+	var visited: Array = []
+	var missing: Array = []
+	var traces: Array = []
 	var report: Dictionary = {
 		"ok": false,
 		"status": "invalid_plan",
-		"visited": [],
-		"missing": [],
-		"trace": [],
+		"visited": visited,
+		"missing": missing,
+		"trace": traces,
 	}
 	if (
 		not is_instance_valid(fixture)
@@ -55,7 +58,7 @@ static func run(fixture: Node, plan: Dictionary) -> Dictionary:
 	for key: Variant in edges:
 		if (
 			not key is String
-			or key.is_empty()
+			or key == ""
 			or not edges[key] is Dictionary
 		):
 			return report
@@ -65,7 +68,7 @@ static func run(fixture: Node, plan: Dictionary) -> Dictionary:
 			"to",
 			"target",
 		]:
-			if not edge.get(field) is String or edge[field].is_empty():
+			if not edge.get(field) is String or edge[field] == "":
 				return report
 		if edge.get("action", "press") not in [
 			"press",
@@ -81,7 +84,7 @@ static func run(fixture: Node, plan: Dictionary) -> Dictionary:
 			or frames > 120
 		):
 			return report
-		report.missing.append(key)
+		missing.append(key)
 	for step: Variant in route:
 		if not step is String or not edges.has(step):
 			return report
@@ -92,13 +95,14 @@ static func run(fixture: Node, plan: Dictionary) -> Dictionary:
 			return report
 		var edge: Dictionary = edges[step]
 		var before: Variant = fixture.call(&"get_ui_review_state")
+		var action: String = edge.get("action", "press")
 		var trace: Dictionary = {
 			"step": step,
-			"action": edge.get("action", "press"),
+			"action": action,
 			"target": edge.target,
 			"before": str(before),
 		}
-		report.trace.append(trace)
+		traces.append(trace)
 		var before_valid: bool = before is String or before is StringName
 		if not before_valid or before != edge.from:
 			report.status = "wrong_source"
@@ -109,13 +113,14 @@ static func run(fixture: Node, plan: Dictionary) -> Dictionary:
 			report.status = "unavailable"
 			return report
 		var tree: SceneTree = fixture.get_tree()
-		var focus_only: bool = edge.get("action", "press") == "focus"
-		var dispatched: String = _dispatch(target, trace.action)
+		var focus_only: bool = action == "focus"
+		var dispatched: String = _dispatch(target, action)
 		if dispatched != "":
 			report.status = dispatched
 			return report
 		var matched: bool = false
-		for frame: int in int(edge.get("wait_frames", 1)):
+		var wait_frames: int = edge.get("wait_frames", 1)
+		for frame: int in wait_frames:
 			await tree.process_frame
 			if not is_instance_valid(fixture) or not fixture.is_inside_tree():
 				report.status = "fixture_lost"
@@ -139,9 +144,9 @@ static func run(fixture: Node, plan: Dictionary) -> Dictionary:
 			break
 		if not matched:
 			return report
-		report.missing.erase(step)
-		report.visited.append(step)
-	report.ok = report.missing.is_empty()
+		missing.erase(step)
+		visited.append(step)
+	report.ok = missing.is_empty()
 	report.status = "passed" if report.ok else "uncovered_edges"
 	return report
 
@@ -151,10 +156,12 @@ static func run(fixture: Node, plan: Dictionary) -> Dictionary:
 ## 只允许样例内部的明确相对控件路径。
 ## [br]
 ## @api private
-static func _control(fixture: Node, path: Variant) -> Control:
+static func _control(fixture: Node, value: Variant) -> Control:
+	if not value is String:
+		return null
+	var path: String = value
 	if (
-		not path is String
-		or path.is_empty()
+		path.is_empty()
 		or path.contains(":")
 		or path.begins_with("/")
 		or ".." in path.split("/")

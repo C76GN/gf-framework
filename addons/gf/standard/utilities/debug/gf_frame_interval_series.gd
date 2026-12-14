@@ -316,8 +316,8 @@ func compare_with(
 	if baseline == null:
 		return { "ok": false }
 	var current: Dictionary = summarize(window_frames, budget_us)
-	var reference: Dictionary = baseline.summarize(window_frames, budget_us)
-	if current.get("max_window_us") == null or reference.get("max_window_us") == null:
+	var baseline_summary: Dictionary = baseline.summarize(window_frames, budget_us)
+	if current.get("max_window_us") == null or baseline_summary.get("max_window_us") == null:
 		return { "ok": false }
 	var delta: Dictionary = {}
 	for key: String in [
@@ -326,13 +326,15 @@ func compare_with(
 		"p99_us",
 		"max_window_us",
 	]:
-		delta[key] = current[key] - reference[key]
-	var rate: float = float(current.over_budget_count) / current.sample_count
-	var old_rate: float = float(reference.over_budget_count) / reference.sample_count
+		delta[key] = current[key] - baseline_summary[key]
+	var over_budget: int = current.over_budget_count
+	var baseline_over_budget: int = baseline_summary.over_budget_count
+	var rate: float = float(over_budget) / current.sample_count
+	var old_rate: float = float(baseline_over_budget) / baseline_summary.sample_count
 	return {
 		"ok": true,
 		"current": current,
-		"baseline": reference,
+		"baseline": baseline_summary,
 		"delta": delta,
 		"over_budget_rate_delta": rate - old_rate,
 	}
@@ -504,5 +506,6 @@ func _timeline_row(index: int) -> Dictionary:
 		"segment_start": _segment_starts[slot] != 0,
 	}
 	if _annotations.has(slot):
-		row.merge(_annotations[slot])
+		var annotation: Dictionary = _annotations[slot]
+		row.merge(annotation)
 	return row

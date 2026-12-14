@@ -1086,8 +1086,9 @@ func capture_incident(
 		if entry.level < minimum_level:
 			continue
 		var selected: Dictionary = {}
+		var context: Dictionary = entry.context
 		for key: String in context_keys:
-			var value: Variant = entry.context.get(key)
+			var value: Variant = context.get(key)
 			if (
 				value is String
 				or value is bool
@@ -1101,7 +1102,8 @@ func capture_incident(
 			GFReportValueCodec.REDACTION_PROFILE_SUPPORT
 		)
 		entries.append(safe)
-		lines.append(safe.text)
+		var message: String = safe.text
+		var _added: bool = lines.append(message)
 	return {
 		"sequence": get_memory_sequence(),
 		"dropped": get_dropped_memory_entry_count(),

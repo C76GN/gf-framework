@@ -153,27 +153,34 @@ func test_review_observes_edges_focus_and_missing_coverage() -> void:
 		"route": ["select"],
 	}
 	var partial: Dictionary = await GFUIReviewReplay.run(sample, plan)
-	assert_eq(partial.status, "uncovered_edges")
+	var partial_status: String = partial.status
+	var missing: Array = partial.missing
+	assert_eq(partial_status, "uncovered_edges")
 	assert_eq(
-		partial.missing,
+		missing,
 		["open"]
 	)
-	plan.route.append("open")
+	var route: Array = plan.route
+	route.append("open")
 	var complete: Dictionary = await GFUIReviewReplay.run(sample, plan)
-	assert_true(complete.ok)
-	assert_eq(
-		complete.trace.back().after,
-		"done"
-	)
+	var passed: bool = complete.ok
+	var traces: Array = complete.trace
+	var last_step: Dictionary = traces.back()
+	var destination: String = last_step.after
+	assert_true(passed)
+	assert_eq(destination, "done")
 	var wrong: Dictionary = await GFUIReviewReplay.run(sample, plan)
-	assert_eq(wrong.status, "wrong_source")
+	var wrong_status: String = wrong.status
+	assert_eq(wrong_status, "wrong_source")
 	sample.state = "home"
 	plan.edges.open.focus = "../Next"
 	var misplaced: Dictionary = await GFUIReviewReplay.run(sample, plan)
-	assert_eq(misplaced.status, "wrong_focus")
+	var misplaced_status: String = misplaced.status
+	assert_eq(misplaced_status, "wrong_focus")
 	plan.edges.open.wait_frames = 0
 	var invalid: Dictionary = await GFUIReviewReplay.run(sample, plan)
-	assert_eq(invalid.status, "invalid_plan")
+	var invalid_status: String = invalid.status
+	assert_eq(invalid_status, "invalid_plan")
 
 
 func test_review_compares_rgba_with_per_pixel_thresholds() -> void:
@@ -198,22 +205,24 @@ func test_review_compares_rgba_with_per_pixel_thresholds() -> void:
 		a,
 		{ "image": b }
 	)
-	assert_false(result.ok)
-	assert_eq(result.changed, 1)
-	assert_eq(result.peak, 3)
-	assert_true(
-		GFUIReviewComparison.compare_images(
-			a,
-			{ "image": b, "tolerance": 3 }
-		).ok
-	)
-	assert_true(
-		GFUIReviewComparison.compare_images(
-			a,
-			{ "image": b, "allowed_pixels": 1 }
-		).ok
-	)
-	assert_false(GFUIReviewComparison.compare_images(a, {}).ok)
+	var matches: bool = result.ok
+	var changed: int = result.changed
+	var peak: int = result.peak
+	assert_false(matches)
+	assert_eq(changed, 1)
+	assert_eq(peak, 3)
+	var within_tolerance: bool = GFUIReviewComparison.compare_images(
+		a,
+		{ "image": b, "tolerance": 3 }
+	).ok
+	var within_budget: bool = GFUIReviewComparison.compare_images(
+		a,
+		{ "image": b, "allowed_pixels": 1 }
+	).ok
+	var missing_image: bool = GFUIReviewComparison.compare_images(a, {}).ok
+	assert_true(within_tolerance)
+	assert_true(within_budget)
+	assert_false(missing_image)
 
 
 func test_replay_uses_native_pressed_override_and_releases_input() -> void:
@@ -234,13 +243,15 @@ func test_replay_uses_native_pressed_override_and_releases_input() -> void:
 		"route": ["open"],
 	}
 	var result: Dictionary = await GFUIReviewReplay.run(sample, plan)
-	assert_true(result.ok)
+	var replayed: bool = result.ok
+	assert_true(replayed)
 	assert_eq(button.hits, 1)
 	assert_false(button.button_pressed)
 	sample.state = "home"
 	edge.action = "signal"
 	var only_signal: Dictionary = await GFUIReviewReplay.run(sample, plan)
-	assert_false(only_signal.ok)
+	var signal_replayed: bool = only_signal.ok
+	assert_false(signal_replayed)
 	assert_eq(button.hits, 1)
 
 
@@ -271,12 +282,14 @@ func test_pointer_replay_respects_control_occlusion() -> void:
 		"route": ["open"],
 	}
 	var result: Dictionary = await GFUIReviewReplay.run(sample, plan)
-	assert_eq(result.status, "not_hit")
+	var status: String = result.status
+	assert_eq(status, "not_hit")
 	assert_eq(button.hits, 0)
 	cover.hide()
 	await get_tree().process_frame
 	result = await GFUIReviewReplay.run(sample, plan)
-	assert_true(result.ok)
+	var replayed: bool = result.ok
+	assert_true(replayed)
 	assert_eq(button.hits, 1)
 
 
@@ -293,7 +306,10 @@ func test_intercepted_self_loop_requires_real_button_activation() -> void:
 	var activations: Array[int] = []
 	var record: Callable = func() -> void:
 		activations.append(1)
-	button.pressed.connect(record)
+	assert_eq(
+		button.pressed.connect(record),
+		OK
+	)
 	await get_tree().process_frame
 	var edge: Dictionary = {
 		"from": "home",
@@ -318,17 +334,21 @@ func test_intercepted_self_loop_requires_real_button_activation() -> void:
 				activations.size(),
 				0 if intercept else 1
 			)
-			assert_eq(result.ok, not intercept)
+			var replayed: bool = result.ok
+			var status: String = result.status
+			var visited: Array = result.visited
+			var missing: Array = result.missing
+			assert_eq(replayed, not intercept)
 			assert_eq(
-				result.status,
+				status,
 				"not_activated" if intercept else "passed"
 			)
 			assert_eq(
-				result.visited,
+				visited,
 				[] if intercept else ["save"]
 			)
 			assert_eq(
-				result.missing,
+				missing,
 				["save"] if intercept else []
 			)
 			assert_eq(

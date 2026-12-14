@@ -8171,22 +8171,18 @@ func test_packet_simulator_replays_delay_loss_duplicates_and_reordering() -> voi
 		0,
 		1000
 	)
+	var deliveries: Array = duplicated.deliveries
 	assert_eq(
-		duplicated.deliveries.size(),
+		deliveries.size(),
 		14
 	)
-	assert_eq(
-		duplicated.deliveries[1].index,
-		0
-	)
-	assert_eq(
-		duplicated.deliveries[1].copy,
-		1
-	)
-	assert_eq(
-		duplicated.deliveries[2].at_msec,
-		20
-	)
+	var first_duplicate: Dictionary = deliveries[1]
+	var original_index: int = first_duplicate.index
+	var copy_number: int = first_duplicate.copy
+	var next_time: int = deliveries[2].at_msec
+	assert_eq(original_index, 0)
+	assert_eq(copy_number, 1)
+	assert_eq(next_time, 20)
 	var lost: Dictionary = GFNetworkPacketSimulator.schedule(
 		sent,
 		42,
@@ -8194,11 +8190,13 @@ func test_packet_simulator_replays_delay_loss_duplicates_and_reordering() -> voi
 		0,
 		1000
 	)
+	var dropped: PackedInt32Array = lost.dropped
+	var surviving: Array = lost.deliveries
 	assert_eq(
-		lost.dropped.size(),
+		dropped.size(),
 		sent.size()
 	)
-	assert_true(lost.deliveries.is_empty())
+	assert_true(surviving.is_empty())
 	var replay: Dictionary = GFNetworkPacketSimulator.schedule(
 		sent,
 		42,
@@ -8218,27 +8216,26 @@ func test_packet_simulator_replays_delay_loss_duplicates_and_reordering() -> voi
 	var moved: bool = false
 	for index: int in sent.size():
 		var row: Dictionary = replay.deliveries[index]
-		assert_gte(row.at_msec, previous)
+		var delivery_time: int = row.at_msec
+		assert_gte(delivery_time, previous)
 		assert_gte(
-			row.at_msec,
+			delivery_time,
 			sent[row.index]
 		)
-		previous = row.at_msec
+		previous = delivery_time
 		moved = moved or row.index != index
 	assert_true(moved)
-	assert_false(
-		GFNetworkPacketSimulator.schedule(
-			PackedInt64Array([2, 1]),
-			0,
-			0
-		).ok
-	)
-	assert_false(
-		GFNetworkPacketSimulator.schedule(
-			sent,
-			0,
-			0,
-			0,
-			1001
-		).ok
-	)
+	var unordered_ok: bool = GFNetworkPacketSimulator.schedule(
+		PackedInt64Array([2, 1]),
+		0,
+		0
+	).ok
+	var invalid_loss_ok: bool = GFNetworkPacketSimulator.schedule(
+		sent,
+		0,
+		0,
+		0,
+		1001
+	).ok
+	assert_false(unordered_ok)
+	assert_false(invalid_loss_ok)

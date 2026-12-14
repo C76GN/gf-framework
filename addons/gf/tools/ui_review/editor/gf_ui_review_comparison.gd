@@ -29,9 +29,10 @@ extends RefCounted
 ## [br]
 ## @schema return: Dictionary，含 ok、status，比较完成时还含 changed、total、peak。
 static func compare_images(actual: Image, baseline: Dictionary) -> Dictionary:
-	if not baseline.get("image") is Image:
+	var candidate: Variant = baseline.get("image")
+	if not candidate is Image:
 		return { "ok": false, "status": "missing_image" }
-	var expected: Image = baseline.get("image") as Image
+	var expected: Image = candidate
 	var tolerance: Variant = baseline.get("tolerance", 0)
 	var allowed: Variant = baseline.get("allowed_pixels", 0)
 	if (

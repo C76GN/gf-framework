@@ -1123,22 +1123,30 @@ func test_json_schema_preserves_nested_nullability_and_reports_unsupported_types
 	field.array_item_schema.allow_null = false
 	schema.fields.append(field)
 	var report: Dictionary = schema.to_json_schema()
-	assert_true(report.ok)
+	var exported: bool = report.ok
+	assert_true(exported)
 	var parsed: Dictionary = JSON.parse_string(JSON.stringify(report.schema))
-	assert_false(parsed.additionalProperties)
+	var extras: bool = parsed.additionalProperties
+	var required: Array = parsed.required
+	var counts: Dictionary = parsed.properties.counts
+	var types: Array = counts.type
+	var item_type: String = counts.items.type
+	assert_false(extras)
 	assert_eq(
-		parsed.required,
+		required,
 		["counts"]
 	)
 	assert_eq(
-		parsed.properties.counts.type,
+		types,
 		["array", "null"]
 	)
-	assert_eq(parsed.properties.counts.items.type, "integer")
+	assert_eq(item_type, "integer")
 	field.array_item_schema.value_type = GFSchemaField.ValueType.OBJECT
-	assert_false(schema.to_json_schema().omitted.is_empty())
+	var omitted: Array = schema.to_json_schema().omitted
+	assert_false(omitted.is_empty())
 	schema.fields.append(field)
-	assert_false(schema.to_json_schema().ok)
+	var duplicate_ok: bool = schema.to_json_schema().ok
+	assert_false(duplicate_ok)
 
 
 func test_json_schema_reuses_stable_named_definitions() -> void:
@@ -1152,20 +1160,18 @@ func test_json_schema_reuses_stable_named_definitions() -> void:
 		field.allow_null = key == "away"
 		parent.fields.append(field)
 	var report: Dictionary = parent.to_json_schema()
-	assert_true(report.ok)
+	var exported: bool = report.ok
+	assert_true(exported)
+	var document: Dictionary = report.schema
+	var definitions: Dictionary = document["$defs"]
+	var home: Dictionary = document.properties.home
+	var home_ref: String = home["$ref"]
+	var away_schema: Dictionary = document.properties.away.anyOf[0]
+	var copied: Dictionary = parent.duplicate_schema().to_json_schema().schema
 	assert_eq(
-		report.schema["$defs"].size(),
+		definitions.size(),
 		1
 	)
-	assert_eq(
-		report.schema.properties.home["$ref"],
-		"#/$defs/nested_0"
-	)
-	assert_eq(
-		report.schema.properties.away.anyOf[0],
-		report.schema.properties.home
-	)
-	assert_eq(
-		report.schema,
-		parent.duplicate_schema().to_json_schema().schema
-	)
+	assert_eq(home_ref, "#/$defs/nested_0")
+	assert_eq(away_schema, home)
+	assert_eq(document, copied)

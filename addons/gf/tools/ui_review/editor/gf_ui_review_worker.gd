@@ -134,7 +134,8 @@ func _capture() -> void:
 				"界面回归计划无效"
 			)
 			return
-		review = await GFUIReviewReplay.run(fixture, plan)
+		var replay_plan: Dictionary = plan
+		review = await GFUIReviewReplay.run(fixture, replay_plan)
 		if not review.ok:
 			_review_failure(
 				folder,
@@ -180,7 +181,8 @@ func _capture() -> void:
 				"截图基线无效"
 			)
 			return
-		var comparison: Dictionary = GFUIReviewComparison.compare_images(image, baseline)
+		var baseline_options: Dictionary = baseline
+		var comparison: Dictionary = GFUIReviewComparison.compare_images(image, baseline_options)
 		review["comparison"] = comparison
 		review["ok"] = comparison.ok
 		review["status"] = comparison.status

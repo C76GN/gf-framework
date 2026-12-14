@@ -69,19 +69,20 @@ func prepare(
 		"%d/%d"
 		% [get_instance_id(), serial]
 	)
+	var entries: Array = report.entries
 	_pending_import = {
 		"command": command,
 		"revision": revision,
 		"ticket": ticket,
 		"paths": paths.duplicate(),
 		"images": images,
-		"entries": report.entries.duplicate(true),
+		"entries": entries.duplicate(true),
 	}
 	return {
 		"ok": true,
 		"ticket": ticket,
 		"images": images.duplicate(true),
-		"entries": report.entries,
+		"entries": entries,
 	}
 
 
@@ -115,9 +116,11 @@ func commit(
 	_pending_import = {}
 	if session == null or pending.revision != revision:
 		return stale
+	var command: GFEditorPropertyBatchCommand = pending.command
+	var entries: Array = pending.entries
 	return session.commit_property_preview(
-		pending.command,
-		pending.entries,
+		command,
+		entries,
 		context,
 		_check_version.bind(_import_serial, pending)
 	)
@@ -139,7 +142,8 @@ func discard() -> void:
 ## [br]
 ## @api private
 func _check_version(serial: int, pending: Dictionary) -> bool:
-	return serial == _import_serial and _image_versions(pending.paths) == pending.images
+	var paths: PackedStringArray = pending.paths
+	return serial == _import_serial and _image_versions(paths) == pending.images
 
 
 ## 限量探测图片并对同一文件内容计算版本摘要。
@@ -164,7 +168,8 @@ static func _image_versions(paths: PackedStringArray) -> Dictionary:
 		if not version.ok:
 			return {}
 		remaining -= version.size_bytes
-		var header: Dictionary = GFImageHeader.probe(version.prefix)
+		var prefix: PackedByteArray = version.prefix
+		var header: Dictionary = GFImageHeader.probe(prefix)
 		if header.status != &"ok":
 			return {}
 		images[path] = {
