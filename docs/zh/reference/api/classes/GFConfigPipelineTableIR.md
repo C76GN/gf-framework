@@ -233,7 +233,7 @@ func get_declaration_location(field: StringName = &"") -> Dictionary:
 
 结构：
 
-- `return`: Dictionary，含 sheet_name、header_row 和可用时的 declaration。
+- `return`: Dictionary，含 sheet_name、sheet_names、sheet_index、header_row 和可用时的 declaration。合并时 sheet_index 为 null，无法确认工作表时返回空字典。
 
 <a id="member-gfconfigpipelinetableir-methods-get_metadata"></a>
 

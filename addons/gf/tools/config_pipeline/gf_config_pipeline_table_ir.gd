@@ -257,14 +257,44 @@ func get_source_map() -> Dictionary:
 ## [br]
 ## @return 有唯一声明时附上字段位置。跨工作表合并不猜测具体单元格。
 ## [br]
-## @schema return: Dictionary，含 sheet_name、header_row 和可用时的 declaration。
+## @schema return: Dictionary，含 sheet_name、sheet_names、sheet_index、header_row 和可用时的 declaration。合并时 sheet_index 为 null，无法确认工作表时返回空字典。
 func get_declaration_location(field: StringName = &"") -> Dictionary:
 	var header: Dictionary = GFVariantData.get_option_dictionary(_source_map, "header_location")
-	var result: Dictionary = { "sheet_name": _source_map.get("sheet_name", ""), "header_row": header.get("line"), }
-	if field == &"" or GFVariantData.get_option_array(_source_map, "sheets").size() > 1:
+	var result: Dictionary = {
+		"sheet_name": _source_map.get("sheet_name", ""),
+		"sheet_names": [],
+		"sheet_index": null,
+		"header_row": header.get("line"),
+	}
+	var sheets: Array = GFVariantData.get_option_array(_source_map, "sheets")
+	if sheets.is_empty() and _source_format == &"xlsx":
+		return {}
+	if sheets.size() > 1:
+		var seen: Dictionary = {}
+		for raw_sheet: Variant in sheets:
+			var sheet: Dictionary = GFVariantData.as_dictionary(raw_sheet)
+			var sheet_name: String = GFVariantData.get_option_string(sheet, "sheet_name")
+			if sheet_name.is_empty() or seen.has(sheet_name):
+				return {}
+			seen[sheet_name] = true
+			result.sheet_names.append(sheet_name)
+		result.sheet_name = ""
+		result.header_row = null
 		return result
-	var key: StringName = field
-	if _schema != null:
+	if sheets.size() == 1:
+		var sheet: Dictionary = GFVariantData.as_dictionary(sheets[0])
+		result.sheet_name = GFVariantData.get_option_string(sheet, "sheet_name")
+		var index: Variant = sheet.get("sheet_index")
+		if index is int and index >= 0:
+			result.sheet_index = index
+		elif result.sheet_name.is_empty():
+			return {}
+	if field == &"":
+		return result
+	# 独立类型行会拼出 power:float 等声明，物理表头的键仍是 power。
+	var keys: Dictionary = GFVariantData.get_option_dictionary(_source_map, "header_keys")
+	var key: StringName = keys.get(field, field)
+	if not keys.has(field) and _schema != null:
 		var column: GFConfigTableColumn = _schema.get_column(field)
 		if column != null:
 			key = StringName(

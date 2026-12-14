@@ -637,6 +637,7 @@ func _apply_typed_header_schema(
 	var schema: GFConfigTableSchema = _make_typed_header_schema(table_name, source.schema_options)
 	var field_name_map: Dictionary = {}
 	var seen_fields: Dictionary = {}
+	var header_keys: Dictionary = {}
 	for field_index: int in range(raw_fields.size()):
 		var raw_field_name: StringName = raw_fields[field_index]
 		var location_key: StringName = (header_names[field_index] if field_index < header_names.size() else raw_field_name)
@@ -679,9 +680,12 @@ func _apply_typed_header_schema(
 			)
 
 		seen_fields[field_name] = true
+		if location_key != raw_field_name:
+			header_keys[field_name] = location_key
 		field_name_map[raw_field_name] = field_name
 		schema.columns.append(column)
-
+	if not header_keys.is_empty():
+		parse_result["header_keys"] = header_keys
 	_remap_parse_result_field_locations(parse_result, field_name_map)
 	return {
 		"success": true,
@@ -1191,6 +1195,7 @@ func _make_source_map(layout_result: Dictionary) -> Dictionary:
 	for key: String in [
 		"header",
 		"header_location",
+		"header_keys",
 		"sections",
 		"sheet_name",
 		"sheet_path",

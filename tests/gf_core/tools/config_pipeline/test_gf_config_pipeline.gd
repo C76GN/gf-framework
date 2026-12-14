@@ -1961,6 +1961,206 @@ func test_pipeline_profile_validates_all_output_uris_before_database_preflight()
 	)
 
 
+func test_trace_selects_workbook_sheets_from_frozen_build_evidence() -> void:
+	var workbook: String = _xlsx_workbook_xml("Archive").replace("</sheets>", '<sheet name="LiveA" sheetId="2" r:id="rId2"/><sheet name="LiveB" sheetId="3" r:id="rId3"/></sheets>')
+	var rels: String = _xlsx_workbook_relationships_xml().replace("</Relationships>", '<Relationship Id="rId2" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Target="worksheets/sheet3.xml"/></Relationships>')
+	var header: PackedStringArray = PackedStringArray(
+		[
+			"id",
+			"name",
+			"power",
+		]
+	)
+	var path: String = _write_xlsx_with_xml_overrides(
+		"user://gf_trace_sheets_%d.xlsx" % Time.get_ticks_usec(),
+		"Archive",
+		[
+			header,
+			PackedStringArray(
+				[
+					"1",
+					"old",
+					"1",
+				]
+			),
+		],
+		{
+			"workbook": workbook,
+			"relationships": rels,
+			"second_sheet": _xlsx_sheet_xml(
+				[
+					header,
+					PackedStringArray(
+						[
+							"2",
+							"first",
+							"2",
+						]
+					),
+				]
+			),
+			"third_sheet": _xlsx_sheet_xml(
+				[
+					header,
+					PackedStringArray(
+						[
+							"3",
+							"second",
+							"3",
+						]
+					),
+				]
+			),
+		}
+	)
+	for mode: String in [
+		"source",
+		"profile",
+		"override",
+		"call",
+		"single",
+	]:
+		var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+		source.table_name = &"items"
+		source.source_path = path
+		source.source_format = GFConfigPipelineTableSource.FORMAT_XLSX
+		source.schema = _make_item_schema()
+		var profile: GFConfigPipelineProfile = _trace_profile(source)
+		var actual: Array = ["LiveB", "LiveA"]
+		var effective: Dictionary = { "sheet_names": actual }
+		var options: Dictionary = {}
+		source.parse_options = {
+			"sheet_names": ["Archive"],
+		}
+		match mode:
+			"source":
+				source.parse_options = effective
+			"profile":
+				source.parse_options = {}
+				profile.build_options = { "parse_options": effective }
+			"override":
+				profile.build_options = { "parse_options": effective }
+			"call":
+				options = { "parse_options": effective }
+			"single":
+				source.parse_options = { "sheet_index": 0 }
+				options = {
+					"parse_options": { "sheet_index": 2 },
+				}
+		var location: Dictionary = _trace_exported_power(profile, options)
+		assert_true(
+			location.get("ok", false),
+			mode
+		)
+		if mode == "single":
+			assert_eq(
+				location.get("sheet_name"),
+				"LiveB"
+			)
+			assert_eq(
+				location.get("sheet_index"),
+				2
+			)
+			assert_eq(
+				location.get("declaration", {}).get("column"),
+				3
+			)
+		else:
+			assert_eq(
+				location.get("sheet_names"),
+				actual,
+				mode
+			)
+			assert_eq(
+				location.get("sheet_name"),
+				""
+			)
+			assert_null(location.get("sheet_index"))
+			assert_false(location.has("declaration"))
+
+
+func test_trace_rejects_missing_or_ambiguous_xlsx_sheet_evidence() -> void:
+	var sheet: Dictionary = { "sheet_name": "Live", "sheet_index": 1 }
+	for origins: Array in [
+		[],
+		[sheet, {}],
+		[sheet, sheet],
+	]:
+		var table: GFConfigPipelineTableIR = GFConfigPipelineTableIR.create(
+			&"items",
+			"user://items.xlsx",
+			&"xlsx",
+			[],
+			null,
+			{ "sheets": origins }
+		)
+		assert_true(table.get_declaration_location(&"power").is_empty())
+
+
+func test_trace_uses_physical_header_key_for_separate_type_rows() -> void:
+	for separate: bool in [true, false]:
+		var text: String = "id,power\nint!,float\n" if separate else "id:int!,power:float\n"
+		var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+		source.table_name = &"items"
+		source.source_path = _write_text(
+			"user://gf_trace_type_row_%d.csv" % Time.get_ticks_usec(),
+			text + "1,2.5\n"
+		)
+		source.source_format = GFConfigPipelineTableSource.FORMAT_CSV
+		source.schema_options = { "typed_headers": true, "typed_header_type_row": separate }
+		var location: Dictionary = _trace_exported_power(
+			_trace_profile(source),
+			{}
+		)
+		assert_true(location.get("ok", false))
+		assert_eq(
+			location.get("field"),
+			"power"
+		)
+		var declaration: Dictionary = location.get("declaration", {})
+		assert_eq(
+			declaration.get("line"),
+			1
+		)
+		assert_eq(
+			declaration.get("column"),
+			2
+		)
+
+
+func _trace_profile(source: GFConfigPipelineTableSource) -> GFConfigPipelineProfile:
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = &"access"
+	profile.database_id = &"main"
+	profile.output_path = _track_path("user://gf_trace_db_%d.tres" % Time.get_ticks_usec())
+	profile.access_output_path = _track_path("user://gf_trace_accessor_%d.gd" % Time.get_ticks_usec())
+	profile.access_class_name = "TraceItemsConfig"
+	profile.access_options = { "include_typed_records": true }
+	profile.sources = [source]
+	return profile
+
+
+func _trace_exported_power(profile: GFConfigPipelineProfile, options: Dictionary) -> Dictionary:
+	var exported: Dictionary = _call_pipeline(
+		&"export_profile",
+		[profile, options]
+	)
+	assert_true(
+		exported.success,
+		str(exported.get("error", ""))
+	)
+	if not exported.success:
+		return {}
+	var text: String = _read_text(profile.access_output_path)
+	var offset: int = text.find("func get_power(")
+	assert_gte(offset, 0)
+	return GFConfigPipeline.trace_access_line(
+		profile,
+		exported,
+		text.left(offset).count("\n") + 1
+	)
+
+
 func test_pipeline_profile_exports_access_script() -> void:
 	var csv_path: String = _write_text(
 		"user://gf_config_pipeline_profile_access_items_%d.csv" % Time.get_ticks_usec(),
@@ -5776,6 +5976,12 @@ func _write_xlsx_with_xml_overrides(
 			packer,
 			"xl/worksheets/sheet2.xml",
 			overrides.second_sheet
+		)
+	if overrides.has("third_sheet"):
+		_zip_pack_text(
+			packer,
+			"xl/worksheets/sheet3.xml",
+			overrides.third_sheet
 		)
 	if overrides.has("shared_strings"):
 		_zip_pack_text(

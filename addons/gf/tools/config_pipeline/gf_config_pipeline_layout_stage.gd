@@ -613,7 +613,14 @@ func _decode_xlsx_sheets(
 				GFDiagnosticMessage.create("config_pipeline.validation.missing_xlsx_sheet", "XLSX sheet not found."),
 				source_path
 			)
-		var selected_sheet: Dictionary = { "path": worksheet_path, "name": "" }
+		var selected_sheet: Dictionary = {
+			"path": worksheet_path,
+			"name": "",
+			"sheet_index": maxi(
+				GFVariantData.get_option_int(options, "sheet_index"),
+				0
+			),
+		}
 		for sheet: Dictionary in sheets:
 			if GFVariantData.get_option_string(sheet, "path") == worksheet_path:
 				selected_sheet = sheet
@@ -675,7 +682,13 @@ func _decode_xlsx_sheets(
 			location["row_index"] = records.size()
 			records.append(sheet_records[index])
 			locations.append(location)
-		sheet_origins.append({ "sheet_name": sheet_options["sheet_name"], "sheet_path": worksheet_path })
+		sheet_origins.append(
+			{
+				"sheet_name": sheet_options["sheet_name"],
+				"sheet_path": worksheet_path,
+				"sheet_index": sheet.get("sheet_index"),
+			}
+		)
 	result["data"] = records
 	result["row_locations"] = locations
 	result["sheets"] = sheet_origins
@@ -1046,6 +1059,7 @@ func _parse_xlsx_workbook_sheet_entries(bytes: PackedByteArray, budget: GFConfig
 
 		var entry: Dictionary = {
 			"name": _get_xml_attribute(parser, "name"),
+			"sheet_index": result.size(),
 			"sheet_id": _get_xml_attribute(parser, "sheetId"),
 			"relation_id": _xlsx_relation_id(parser),
 			"path": "",

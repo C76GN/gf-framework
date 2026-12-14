@@ -880,7 +880,7 @@ func save_database(
 ## [br]
 ## @return 只在输入和输出都匹配时返回定位。该方法同步读取可信项目文件，适合编辑器按需调用。
 ## [br]
-## @schema return: Dictionary，含 ok、status。成功字段见 trace_source_line，唯一列另含 declaration。
+## @schema return: Dictionary，含 ok、status。成功字段见 trace_source_line，工作表以作者 IR 为准，合并时 sheet_index 为 null，唯一列另含 declaration。
 static func trace_access_line(
 	profile: GFConfigPipelineProfile,
 	exported: Dictionary,
@@ -2367,12 +2367,10 @@ static func _resolve_trace_location(ir: GFConfigPipelineIR, location: Dictionary
 	if table == null or table.get_source_path().simplify_path() != String(location.source_path).simplify_path():
 		return { "ok": false, "status": &"unavailable" }
 	var origin: Dictionary = table.get_declaration_location(StringName(location.field))
-	if not String(origin.sheet_name).is_empty():
-		location.sheet_name = origin.sheet_name
-	if origin.header_row != null:
-		location.header_row = origin.header_row
-	if origin.has("declaration") and location.sheet_names.is_empty():
-		location.declaration = origin.declaration
+	if origin.is_empty():
+		return { "ok": false, "status": &"unavailable" }
+	# 工作表选择来自本次构建的物理来源，连同空值一起覆盖来源声明中的默认选项。
+	location.merge(origin, true)
 	return location
 
 

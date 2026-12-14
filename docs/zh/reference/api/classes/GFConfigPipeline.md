@@ -342,7 +342,7 @@ static func trace_access_line( profile: GFConfigPipelineProfile, exported: Dicti
 结构：
 
 - `exported`: Dictionary，含 build_result、access_result、success 与 dry_run。
-- `return`: Dictionary，含 ok、status。成功字段见 trace_source_line，唯一列另含 declaration。
+- `return`: Dictionary，含 ok、status。成功字段见 trace_source_line，工作表以作者 IR 为准，合并时 sheet_index 为 null，唯一列另含 declaration。
 
 <a id="member-gfconfigpipeline-methods-trace_access_lines"></a>
 

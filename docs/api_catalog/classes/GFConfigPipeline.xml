@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigPipeline" path="addons/gf/tools/config_pipeline/gf_config_pipeline.gd" module="tools" extends="RefCounted" classDigest="5b365906c60655a2d68a14c34d8625c5121ccd3d937e7fc2e39cbe4e32b61e8c">
+<class name="GFConfigPipeline" path="addons/gf/tools/config_pipeline/gf_config_pipeline.gd" module="tools" extends="RefCounted" classDigest="d314421b24f255ad4748c44b1a01b0e1ce7b6ff13a713211c010415d89ce4ebd">
 	<description>GFConfigPipeline: 配置导表工具的资源构建入口。
 负责把 CSV / JSON / ConfigFile / XLSX 文件来源构建为 GFConfigTableResource 与 GFConfigDatabaseResource。
 该工具只处理通用导入、校验、索引重建和 Resource 保存，不绑定任何项目业务表或发布流程。</description>
@@ -167,7 +167,7 @@
 				<tag name="param">line: 从 1 开始的访问器文件行号。</tag>
 				<tag name="return">只在输入和输出都匹配时返回定位。该方法同步读取可信项目文件，适合编辑器按需调用。</tag>
 				<tag name="schema">exported: Dictionary，含 build_result、access_result、success 与 dry_run。</tag>
-				<tag name="schema">return: Dictionary，含 ok、status。成功字段见 trace_source_line，唯一列另含 declaration。</tag>
+				<tag name="schema">return: Dictionary，含 ok、status。成功字段见 trace_source_line，工作表以作者 IR 为准，合并时 sheet_index 为 null，唯一列另含 declaration。</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>

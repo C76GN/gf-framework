@@ -289,7 +289,7 @@ XLSX 的共享字符串按原始索引保留空项。`<si/>`、`<si></si>` 和 `
 
 XLSX 按命名空间 URI 识别工作簿、关系、共享字符串和工作表。前缀可更换或在局部重新声明。已使用的元素和工作表关系属性必须绑定到正确的 URI。有工作簿时按关系 ID 选择工作表，缺失、重复或无法解析的关系会导致失败。没有工作簿的旧片段仍支持按文件编号读取。`extLst` 中的扩展节点不参与核心数据提取。读取前的结构、资源预算和深度检查继续生效。
 
-向 `GFConfigPipeline.trace_access_line(profile, exported, error_line)` 传入配置、单目标 `export_profile` 的成功结果和从 1 开始的访问器报错行号。成功后读取 `table`、`field`、`source_path` 和 `sheet_name`。有 `declaration` 时再取其 `line` 和 `column`。
+向 `GFConfigPipeline.trace_access_line(profile, exported, error_line)` 传入配置、单目标 `export_profile` 的成功结果和从 1 开始的访问器报错行号。成功后读取 `table`、`field` 和 `source_path`。工作表以构建时的作者 IR 为准，包含配置和调用参数的覆盖结果。单表读取 `sheet_name` 和零基 `sheet_index`。跨表合并按实际读取顺序返回 `sheet_names`，此时 `sheet_index` 为 `null`。工作表无法确认时返回 `unavailable`。有 `declaration` 时再取其 `line` 和 `column`。类型单独占一行时，声明位置仍指向物理表头。
 
 同一访问器有多条报错时使用 `trace_access_lines(profile, exported, lines)`，传入含 1 至 256 个行号的 `PackedInt32Array`。按输入顺序检查 `locations` 的逐行结果。每批只核对一次配置和来源摘要，再校验访问器原始字节的 SHA-256，最后解码 UTF-8。访问器上限为 64 MiB。仅在编辑器按需使用。导出失败、仅预览、等待恢复、来源或输出变更时不使用旧映射。表名常量和访问方法可定位到表。启用 `include_typed_records` 后字段读取方法可定位到字段。唯一表头位置由作者 IR 提供，保留注释列和类型标记带来的物理列偏移。合并多张表或无法确认唯一声明时不猜测单元格。共享辅助代码返回 `unmapped`。
 
