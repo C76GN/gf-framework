@@ -191,14 +191,7 @@ static func _dispatch(target: Control, action: String) -> String:
 	button.grab_focus()
 	if not is_instance_valid(button) or not button.has_focus():
 		return "wrong_focus"
-	for pressed: bool in [true, false]:
-		if not is_instance_valid(viewport):
-			return "fixture_lost"
-		var event: InputEventAction = InputEventAction.new()
-		event.action = &"ui_accept"
-		event.pressed = pressed
-		viewport.push_input(event, true)
-	return ""
+	return _push_activation(viewport, button)
 
 
 ## 先命中测试再投递同一位置的按下与释放，避免点到遮挡目标的其他控件。
@@ -217,14 +210,46 @@ static func _click(viewport: Viewport, target: BaseButton) -> String:
 		return "not_hit"
 	if hovered != target and not target.is_ancestor_of(hovered):
 		return "not_hit"
+	return _push_activation(
+		viewport,
+		target,
+		true,
+		point
+	)
+
+
+## 仅在成对输入投递期间观察指定按钮，不能用终态相同推断按钮已激活。
+## [br]
+## @api private
+static func _push_activation(
+	viewport: Viewport,
+	button: BaseButton,
+	mouse: bool = false,
+	point: Vector2 = Vector2.ZERO
+) -> String:
+	var evidence: Dictionary = { "activated": false }
+	var observe: Callable = func() -> void:
+		evidence.activated = true
+	if button.pressed.connect(observe) != OK:
+		return "not_activated"
 	for pressed: bool in [true, false]:
 		if not is_instance_valid(viewport):
-			return "fixture_lost"
-		var event: InputEventMouseButton = InputEventMouseButton.new()
-		event.position = point
-		event.global_position = point
-		event.button_index = MOUSE_BUTTON_LEFT
-		event.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
-		event.pressed = pressed
-		viewport.push_input(event, true)
-	return ""
+			break
+		if mouse:
+			var click: InputEventMouseButton = InputEventMouseButton.new()
+			click.position = point
+			click.global_position = point
+			click.button_index = MOUSE_BUTTON_LEFT
+			click.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+			click.pressed = pressed
+			viewport.push_input(click, true)
+		else:
+			var accept: InputEventAction = InputEventAction.new()
+			accept.action = &"ui_accept"
+			accept.pressed = pressed
+			viewport.push_input(accept, true)
+	if is_instance_valid(button) and button.pressed.is_connected(observe):
+		button.pressed.disconnect(observe)
+	if not is_instance_valid(viewport):
+		return "fixture_lost"
+	return "" if evidence.activated else "not_activated"

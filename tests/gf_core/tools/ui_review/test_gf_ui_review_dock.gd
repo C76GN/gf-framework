@@ -280,6 +280,63 @@ func test_pointer_replay_respects_control_occlusion() -> void:
 	assert_eq(button.hits, 1)
 
 
+func test_intercepted_self_loop_requires_real_button_activation() -> void:
+	var viewport: SubViewport = SubViewport.new()
+	viewport.size = Vector2i(120, 80)
+	add_child_autofree(viewport)
+	var sample: ReviewFixture = ReviewFixture.new()
+	viewport.add_child(sample)
+	var button: Button = Button.new()
+	button.name = "Save"
+	button.size = Vector2(80, 40)
+	sample.add_child(button)
+	var activations: Array[int] = []
+	var record: Callable = func() -> void:
+		activations.append(1)
+	button.pressed.connect(record)
+	await get_tree().process_frame
+	var edge: Dictionary = {
+		"from": "home",
+		"to": "home",
+		"target": "Save",
+	}
+	var plan: Dictionary = {
+		"edges": { "save": edge },
+		"route": ["save"],
+	}
+	for action: String in ["press", "click"]:
+		edge.action = action
+		for intercept: bool in [
+			false,
+			true,
+			false,
+		]:
+			sample.intercept = intercept
+			activations.clear()
+			var result: Dictionary = await GFUIReviewReplay.run(sample, plan)
+			assert_eq(
+				activations.size(),
+				0 if intercept else 1
+			)
+			assert_eq(result.ok, not intercept)
+			assert_eq(
+				result.status,
+				"not_activated" if intercept else "passed"
+			)
+			assert_eq(
+				result.visited,
+				[] if intercept else ["save"]
+			)
+			assert_eq(
+				result.missing,
+				["save"] if intercept else []
+			)
+			assert_eq(
+				button.pressed.get_connections().size(),
+				1
+			)
+
+
 class NativeButton:
 	extends Button
 	var hits: int = 0
@@ -293,6 +350,13 @@ class NativeButton:
 class ReviewFixture:
 	extends Control
 	var state: String = "home"
+	var intercept: bool = false
+
+	func _input(event: InputEvent) -> void:
+		var action: bool = event is InputEventAction or event is InputEventMouseButton
+		if intercept and action:
+			get_viewport().set_input_as_handled()
+
 
 	func get_ui_review_state() -> String:
 		return state
