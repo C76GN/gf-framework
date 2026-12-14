@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFAssetImportPreview" path="addons/gf/tools/asset_browser/gf_asset_import_preview.gd" module="tools" extends="RefCounted" classDigest="0a3de85ed76f19915c27fac4b8d4f986770f50ec10fc111a3652ad60dec19f39">
+	<description>GFAssetImportPreview: 隔离图片预览和单次确认状态，可独立于资产浏览器使用。
+只预检可信本地文件和项目属性。项目负责解码、资源落盘、文档版本与外部副作用。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">tool_api</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants />
+	<properties />
+	<methods>
+		<member kind="method" name="prepare">
+			<signature>func prepare( paths: PackedStringArray, changes: Array[Dictionary], revision: int ) -&gt; Dictionary:</signature>
+			<description>预检本地 PNG、JPEG 素材及拟写入的项目属性。只读文件头与摘要，不解码、不写磁盘。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">paths: 项目明确选择的 1 至 64 个可信本地路径。</tag>
+				<tag name="param">changes: 将作为一次编辑器操作提交的属性变更。</tag>
+				<tag name="param">revision: 项目文档当前版本。</tag>
+				<tag name="return">成功后持有一份待确认预览。调用方对目标资源内部变化也应更新版本。</tag>
+				<tag name="schema">changes: Array[Dictionary]，格式与 GFEditorPropertyBatchCommand.configure 一致。</tag>
+				<tag name="schema">return: Dictionary，含 ok，成功含 ticket、images、entries，失败含 status。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="commit">
+			<signature>func commit( ticket: String, revision: int, session: GFEditorCommandSession, context: GFEditorToolContext = null ) -&gt; Dictionary:</signature>
+			<description>重新检查版本、源文件摘要和属性快照，匹配时将整批变更交给同一撤销会话。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">ticket: 当前预览的单次凭证。</tag>
+				<tag name="param">revision: 提交时重新读取的项目文档版本。</tag>
+				<tag name="param">session: 保存批量命令的会话。</tag>
+				<tag name="param">context: 可选的编辑器撤销管理上下文。</tag>
+				<tag name="return">过期返回失败，匹配后返回会话提交结果。</tag>
+				<tag name="schema">return: Dictionary，含 ok 和 status。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="discard">
+			<signature>func discard() -&gt; void:</signature>
+			<description>作废旧票据并释放待提交命令。可在取消、切换目录或关闭文档时调用。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

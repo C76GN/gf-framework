@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFBackgroundWorkUtility" path="addons/gf/standard/utilities/jobs/gf_background_work_utility.gd" module="standard" extends="GFUtility" classDigest="2ca0e3f4c3a0bb5828d0e5bf27b276e5ddff5a7736b75c465e8a892b8826f39a">
+<class name="GFBackgroundWorkUtility" path="addons/gf/standard/utilities/jobs/gf_background_work_utility.gd" module="standard" extends="GFUtility" classDigest="f9d7acd9595bfa52d5e9ccbf3a6a4dd39f787223f990e2b61d0f16851ae46be1">
 	<description>GFBackgroundWorkUtility: 纯数据后台工作协调器。
 统一协调 CPU/IO 线程工作、ResourceLoader 线程加载和主线程应用回调。
 CPU/IO 只接收已捕获的 GFDataSnapshot；提交只保留快照引用，不重复复制载荷。</description>
@@ -302,6 +302,16 @@ CPU/IO 只接收已捕获的 GFDataSnapshot；提交只保留快照引用，不�
 			<description>清空全部工作。若仍有线程任务运行，会先请求取消并等待线程结束。</description>
 			<tags>
 				<tag name="api">public</tag>
+			</tags>
+		</member>
+		<member kind="method" name="is_thread_work_idle">
+			<signature>func is_thread_work_idle() -&gt; bool:</signature>
+			<description>在主线程以常量时间查询工作线程及应用队列。不会推进任务或构造有序快照。
+不包括资源代理中尚未返回的请求，不能代替其排空检查。单任务仍使用任务句柄。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">没有排队或运行的线程工作、排队或执行中的应用回调时为 true。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="get_debug_snapshot">

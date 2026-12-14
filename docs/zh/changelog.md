@@ -6,6 +6,8 @@
 
 ### 🚀 新增特性 (Added)
 
+- 新增[项目回归与诊断](overview/best-practices/project-checks.md)工具和[设置与改键示例](overview/best-practices/settings-panel.md)。项目可复核 GUT 结果、文件覆盖、固定版本安装及导出包。新增按操作标记的帧时间轴、日志快照、后台空闲查询、键盘避让、历史按钮绑定、JSON Schema 导出、几何查询和确定性弱网投递计划。
+- [配置管线](editor/tools/config-pipeline.md)检查 XLSX 命名空间和工作表关系，支持按生成脚本行号批量反查输入声明。[页面对照](editor/tools/ui-review.md)增加视口输入回放、状态路径、焦点和截图差异检查。[资产浏览](editor/tools/asset-browser.md)增加图片导入预览、[文件版本复核](kernel/index.md)与批量撤销。
 - 后台 CPU 和 IO 工作可用 `context.get_cancel_token()` 让输入复制和执行预算共享同一次取消。视图在任务清理后仍可读取首次原因和时间。[后台工作](standard/utilities/io/assets-jobs-warmup/background-work.md)
 - Storage 单所有者读取支持后台校验和按帧校验。协作模式在校验暂停时允许另一文件的任务轮流推进，同文件仍按顺序执行。当前版本且无需补入默认字段的文档可直接转交。句柄可分别记录原始校验与最终复检耗时。文件格式不变。[校验与计时](standard/utilities/io/storage-snapshot/read-results.md#协作校验与耗时诊断)
 - 增加按 Window 共享的观测、离线布局预览与 UI 倍率计算。控件坐标使用所属窗口的实际映射，在输出像素矩形时分别舍入位置与大小。[窗口与布局](standard/utilities/runtime/settings-ui-scene/ui-stack-routing/viewport-text-node-tools/viewport-coordinates.md)

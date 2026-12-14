@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFFileVersion" path="addons/gf/kernel/core/gf_file_version.gd" module="kernel" extends="RefCounted" classDigest="43b88e4d8d5954cee37b748433bd5879d4871942634bcc6c688f2c1320450b4f">
+	<description>GFFileVersion: 限量读取可信本地文件，使用同一文件句柄计算原始字节摘要并保留指定前缀。
+不提供跨进程锁或原子快照保证。调用方负责授权与后续版本复核。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">value_object</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants />
+	<properties />
+	<methods>
+		<member kind="method" name="capture">
+			<signature>static func capture( path: String, max_bytes: int, prefix_bytes: int = 0 ) -&gt; Dictionary:</signature>
+			<description>同步读取并计算 SHA-256。只需要摘要时不保存正文，读取过程中发现长度变化则拒绝。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">path: 调用方授权的 FileAccess 路径。</tag>
+				<tag name="param">max_bytes: 总字节预算，1 字节至 256 MiB。</tag>
+				<tag name="param">prefix_bytes: 需要保留的开头字节数，非负且不超过 256 MiB。</tag>
+				<tag name="return">读取成功时返回独立的前缀、文件长度和原始字节摘要。</tag>
+				<tag name="schema">return: Dictionary，含 ok 和 status。成功另含 size_bytes、sha256、prefix。失败状态为 budget、io、changed 或 hash_error。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

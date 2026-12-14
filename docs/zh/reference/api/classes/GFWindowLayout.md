@@ -19,6 +19,8 @@
 | 方法 | [`from_mapping`](#member-gfwindowlayout-methods-from_mapping) | `static func from_mapping(content: Rect2, logical: Rect2) -> Dictionary:` |
 | 方法 | [`measure`](#member-gfwindowlayout-methods-measure) | `static func measure(window: Window) -> Dictionary:` |
 | 方法 | [`resolve_ui`](#member-gfwindowlayout-methods-resolve_ui) | `static func resolve_ui( logical: Rect2, requested: float, minimum: float, maximum: float ) -> Dictionary:` |
+| 方法 | [`resolve_keyboard`](#member-gfwindowlayout-methods-resolve_keyboard) | `static func resolve_keyboard( mapping: Dictionary, safe_pixels: Rect2, keyboard_pixels: Rect2, focus: Rect2 ) -> Dictionary:` |
+| 方法 | [`reveal_input`](#member-gfwindowlayout-methods-reveal_input) | `static func reveal_input( scroller: ScrollContainer, field: Control, safe_pixels: Rect2, keyboard_pixels: Rect2 ) -> bool:` |
 
 ## 方法
 
@@ -127,3 +129,56 @@ static func resolve_ui( logical: Rect2, requested: float, minimum: float, maximu
 结构：
 
 - `return`: Dictionary，ok 为 bool，成功含 requested、effective 和 Rect2 类型的 layout。
+
+<a id="member-gfwindowlayout-methods-resolve_keyboard"></a>
+
+### `resolve_keyboard`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+static func resolve_keyboard( mapping: Dictionary, safe_pixels: Rect2, keyboard_pixels: Rect2, focus: Rect2 ) -> Dictionary:
+```
+
+将安全区与软键盘映射到窗口逻辑坐标，计算让焦点露出的最小纵向滚动量。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `mapping` | from_mapping 或 measure 的成功结果。 |
+| `safe_pixels` | 窗口局部像素安全区，已扣除系统缩放时可直接传内容区。 |
+| `keyboard_pixels` | 窗口局部像素遮挡，无键盘传空矩形。 |
+| `focus` | 滚动前焦点控件的窗口逻辑矩形，可在可见区域外。 |
+
+返回：无法通过纵向滚动完整显示时 ok 为 false。
+
+结构：
+
+- `mapping`: Dictionary，含 ok、content 和 to_logical。
+- `return`: Dictionary，成功含 ok、visible、occlusion、scroll_delta。正值表示增加垂直滚动偏移。
+
+<a id="member-gfwindowlayout-methods-reveal_input"></a>
+
+### `reveal_input`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+static func reveal_input( scroller: ScrollContainer, field: Control, safe_pixels: Rect2, keyboard_pixels: Rect2 ) -> bool:
+```
+
+布局完成后将输入框滚入可见区域。只处理同一视口内、未旋转的单层纵向滚动。再次调用前等待下一次布局。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `scroller` | 控件所属的滚动容器。 |
+| `field` | 需要完整显示的输入控件。 |
+| `safe_pixels` | 窗口局部像素安全区。 |
+| `keyboard_pixels` | 窗口局部像素键盘遮挡，收起时传空矩形。 |
+
+返回：已可见或已移动到目标偏移时为 true。可滚动距离不足时保持原偏移。

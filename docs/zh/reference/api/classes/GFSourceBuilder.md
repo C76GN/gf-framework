@@ -23,6 +23,7 @@
 | 方法 | [`dedent`](#member-gfsourcebuilder-methods-dedent) | `func dedent(count: int = 1) -> void:` |
 | 方法 | [`clear`](#member-gfsourcebuilder-methods-clear) | `func clear() -> void:` |
 | 方法 | [`build`](#member-gfsourcebuilder-methods-build) | `func build() -> String:` |
+| 方法 | [`get_line_count`](#member-gfsourcebuilder-methods-get_line_count) | `func get_line_count() -> int:` |
 
 ## 方法
 
@@ -153,3 +154,18 @@ func build() -> String:
 生成最终源码字符串；非空源码末尾会包含换行。
 
 返回：完整源码文本。
+
+<a id="member-gfsourcebuilder-methods-get_line_count"></a>
+
+### `get_line_count`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func get_line_count() -> int:
+```
+
+获取已写入的物理行数，包括空行和嵌入的换行符。
+
+返回：下一行的一基行号减一。

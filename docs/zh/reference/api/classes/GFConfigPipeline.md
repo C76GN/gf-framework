@@ -26,6 +26,8 @@
 | 方法 | [`recover_export`](#member-gfconfigpipeline-methods-recover_export) | `static func recover_export(handle: Dictionary) -> Dictionary:` |
 | 方法 | [`make_database_export`](#member-gfconfigpipeline-methods-make_database_export) | `func make_database_export(database: GFConfigDatabaseResource, options: Dictionary = {}) -> Dictionary:` |
 | 方法 | [`save_database`](#member-gfconfigpipeline-methods-save_database) | `func save_database( database: GFConfigDatabaseResource, output_path: String, options: Dictionary = {} ) -> Dictionary:` |
+| 方法 | [`trace_access_line`](#member-gfconfigpipeline-methods-trace_access_line) | `static func trace_access_line( profile: GFConfigPipelineProfile, exported: Dictionary, line: int ) -> Dictionary:` |
+| 方法 | [`trace_access_lines`](#member-gfconfigpipeline-methods-trace_access_lines) | `static func trace_access_lines( profile: GFConfigPipelineProfile, exported: Dictionary, lines: PackedInt32Array ) -> Dictionary:` |
 | 方法 | [`generate_access`](#member-gfconfigpipeline-methods-generate_access) | `func generate_access( database: GFConfigDatabaseResource, output_path: String, access_class_name: String = "GFConfigAccess", provider_accessor: String = "null", options: Dictionary = {} ) -> Dictionary:` |
 
 ## 方法
@@ -314,6 +316,62 @@ func save_database( database: GFConfigDatabaseResource, output_path: String, opt
 - `options`: Dictionary，可包含 output_format、include_schema、include_indexes、max_depth、max_nodes、max_output_bytes、indent、sort_keys、overwrite_existing、allow_parent_output_path、allow_gf_source_output、allow_unowned_overwrite、dry_run 和 artifact_metadata；allow_parent_output_path 只允许规范化 URI 根内的父级片段，allow_gf_source_output 只放行 res://addons/gf 源码目录保护，三个 JSON 预算会被框架绝对上限约束，allow_unowned_overwrite 仅用于调用方已明确确认现有文件所有权的迁移场景。
 - `return`: Dictionary，包含 success、path、format、error_code、error、artifact_report、status、written、changed 和 dry_run。
 
+<a id="member-gfconfigpipeline-methods-trace_access_line"></a>
+
+### `trace_access_line`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+static func trace_access_line( profile: GFConfigPipelineProfile, exported: Dictionary, line: int ) -> Dictionary:
+```
+
+在导出成功后按实际文件行号反查声明。重新核对整批作者输入和访问器字节，拒绝过期映射。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `profile` | 同次导出使用的配置。 |
+| `exported` | export_profile 单目标成功结果。 |
+| `line` | 从 1 开始的访问器文件行号。 |
+
+返回：只在输入和输出都匹配时返回定位。该方法同步读取可信项目文件，适合编辑器按需调用。
+
+结构：
+
+- `exported`: Dictionary，含 build_result、access_result、success 与 dry_run。
+- `return`: Dictionary，含 ok、status。成功字段见 trace_source_line，唯一列另含 declaration。
+
+<a id="member-gfconfigpipeline-methods-trace_access_lines"></a>
+
+### `trace_access_lines`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+static func trace_access_lines( profile: GFConfigPipelineProfile, exported: Dictionary, lines: PackedInt32Array ) -> Dictionary:
+```
+
+批量反查同一访问器，整批只核对一次输入和输出。下次查询重新校验，避免使用过期缓存。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `profile` | 生成访问器时使用的配置。 |
+| `exported` | 单目标导出结果。 |
+| `lines` | 1 至 256 个一基行号。 |
+
+返回：所有行都匹配时 ok 为 true。核对失败时不返回任何位置。
+
+结构：
+
+- `exported`: Dictionary，与 trace_access_line 相同。
+- `return`: Dictionary，含 ok 和 status。核对成功时 locations 为输入顺序的 Array[Dictionary]，逐行结果同 trace_access_line。
+
 <a id="member-gfconfigpipeline-methods-generate_access"></a>
 
 ### `generate_access`
@@ -342,4 +400,4 @@ func generate_access( database: GFConfigDatabaseResource, output_path: String, a
 结构：
 
 - `options`: Dictionary，可包含 method_name_style、constant_prefix、record_method_pattern、table_method_pattern、include_schema_comments、include_typed_records、typed_record_method_pattern、typed_record_class_suffix、overwrite_existing、allow_parent_output_path、allow_gf_source_output、allow_unowned_overwrite、dry_run、scan_filesystem 和 metadata；allow_parent_output_path 只允许规范化 URI 根内的父级片段，allow_gf_source_output 只放行 res://addons/gf 源码目录保护，allow_unowned_overwrite 仅用于调用方已明确确认现有文件所有权的迁移场景。
-- `return`: Dictionary，包含 success、skipped、path、class_name、schema_count、input_schema_count、emitted_schema_count、skipped_schema_count、issues、error_code、error 和 artifact_report；schema_count 是 emitted_schema_count 的兼容字段。
+- `return`: Dictionary，包含 success、skipped、path、class_name、schema_count、input_schema_count、emitted_schema_count、skipped_schema_count、issues、error_code、error 和 artifact_report；成功时还含 source_map、source_line_offset 和 source_sha256，行段不含文件头，查询自动应用偏移。schema_count 是 emitted_schema_count 的兼容字段。

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFWindowLayout" path="addons/gf/standard/utilities/display/gf_window_layout.gd" module="standard" extends="RefCounted" classDigest="28b9907275ee7ba1e18005815aed812ade1123884486db0569ad12eae90a06e9">
+<class name="GFWindowLayout" path="addons/gf/standard/utilities/display/gf_window_layout.gd" module="standard" extends="RefCounted" classDigest="5b18543a11cb81420753ee7d3aa8f9383ae50891ff58c3613a018fa2bdb92ce5">
 	<description>GFWindowLayout: 在内容像素、窗口逻辑单位与 UI 布局单位之间换算。</description>
 	<tags>
 		<tag name="api">public</tag>
@@ -58,6 +58,34 @@
 				<tag name="param">maximum: 可应用的正上限。</tag>
 				<tag name="return">不会覆盖偏好。非法区间或退化矩形返回失败。</tag>
 				<tag name="schema">return: Dictionary，ok 为 bool，成功含 requested、effective 和 Rect2 类型的 layout。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="resolve_keyboard">
+			<signature>static func resolve_keyboard( mapping: Dictionary, safe_pixels: Rect2, keyboard_pixels: Rect2, focus: Rect2 ) -&gt; Dictionary:</signature>
+			<description>将安全区与软键盘映射到窗口逻辑坐标，计算让焦点露出的最小纵向滚动量。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">mapping: from_mapping 或 measure 的成功结果。</tag>
+				<tag name="param">safe_pixels: 窗口局部像素安全区，已扣除系统缩放时可直接传内容区。</tag>
+				<tag name="param">keyboard_pixels: 窗口局部像素遮挡，无键盘传空矩形。</tag>
+				<tag name="param">focus: 滚动前焦点控件的窗口逻辑矩形，可在可见区域外。</tag>
+				<tag name="return">无法通过纵向滚动完整显示时 ok 为 false。</tag>
+				<tag name="schema">mapping: Dictionary，含 ok、content 和 to_logical。</tag>
+				<tag name="schema">return: Dictionary，成功含 ok、visible、occlusion、scroll_delta。正值表示增加垂直滚动偏移。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="reveal_input">
+			<signature>static func reveal_input( scroller: ScrollContainer, field: Control, safe_pixels: Rect2, keyboard_pixels: Rect2 ) -&gt; bool:</signature>
+			<description>布局完成后将输入框滚入可见区域。只处理同一视口内、未旋转的单层纵向滚动。再次调用前等待下一次布局。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">scroller: 控件所属的滚动容器。</tag>
+				<tag name="param">field: 需要完整显示的输入控件。</tag>
+				<tag name="param">safe_pixels: 窗口局部像素安全区。</tag>
+				<tag name="param">keyboard_pixels: 窗口局部像素键盘遮挡，收起时传空矩形。</tag>
+				<tag name="return">已可见或已移动到目标偏移时为 true。可滚动距离不足时保持原偏移。</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>

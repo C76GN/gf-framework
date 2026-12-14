@@ -40,6 +40,7 @@
 | 方法 | [`serialize_full_history`](#member-gfcommandhistoryutility-methods-serialize_full_history) | `func serialize_full_history() -> Dictionary:` |
 | 方法 | [`deserialize_history`](#member-gfcommandhistoryutility-methods-deserialize_history) | `func deserialize_history(data_array: Array, command_builder: Callable) -> void:` |
 | 方法 | [`deserialize_full_history`](#member-gfcommandhistoryutility-methods-deserialize_full_history) | `func deserialize_full_history(data: Dictionary, command_builder: Callable) -> void:` |
+| 方法 | [`bind_history_buttons`](#member-gfcommandhistoryutility-methods-bind_history_buttons) | `func bind_history_buttons(undo_button: BaseButton, redo_button: BaseButton) -> GFLifetimeSubscription:` |
 
 ## 信号
 
@@ -442,3 +443,25 @@ func deserialize_full_history(data: Dictionary, command_builder: Callable) -> vo
 结构：
 
 - `data`: Dictionary with undo and redo Array[Dictionary] stacks.
+
+<a id="member-gfcommandhistoryutility-methods-bind_history_buttons"></a>
+
+### `bind_history_buttons`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func bind_history_buttons(undo_button: BaseButton, redo_button: BaseButton) -> GFLifetimeSubscription:
+```
+
+绑定同一对撤销重做按钮，忙碌时禁用。任一按钮离树、手动取消或服务释放后解除绑定。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `undo_button` | 已入树的撤销按钮。 |
+| `redo_button` | 已入树的重做按钮。 |
+
+返回：可取消的订阅。按钮无效或已经绑定本服务时返回 null。

@@ -16,9 +16,9 @@
 | [协议与扩展点](#category-protocol) | 21 | 222 | 197 |
 | [资源定义](#category-resource_definition) | 2 | 40 | 17 |
 | [运行时句柄](#category-runtime_handle) | 10 | 91 | 75 |
-| [值对象](#category-value_object) | 5 | 53 | 47 |
+| [值对象](#category-value_object) | 6 | 54 | 48 |
 | [事件契约](#category-event_contract) | 1 | 10 | 10 |
-| [编辑器 API](#category-editor_api) | 28 | 424 | 267 |
+| [编辑器 API](#category-editor_api) | 28 | 426 | 269 |
 
 ## 类
 
@@ -112,6 +112,7 @@
 | [`GFBindingPlanResult`](classes/GFBindingPlanResult.md#gfbindingplanresult) | `RefCounted` | `addons/gf/kernel/core/gf_binding_plan_result.gd` |
 | [`GFContextCloseResult`](classes/GFContextCloseResult.md#gfcontextcloseresult) | `RefCounted` | `addons/gf/kernel/core/gf_context_close_result.gd` |
 | [`GFDiagnosticMessage`](classes/GFDiagnosticMessage.md#gfdiagnosticmessage) | `RefCounted` | `addons/gf/kernel/core/gf_diagnostic_message.gd` |
+| [`GFFileVersion`](classes/GFFileVersion.md#gffileversion) | `RefCounted` | `addons/gf/kernel/core/gf_file_version.gd` |
 
 <a id="category-event_contract"></a>
 

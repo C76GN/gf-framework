@@ -6,7 +6,7 @@
 
 | 类别 | 类 | 成员 | 方法 |
 |---|---:|---:|---:|
-| [运行时服务](#category-runtime_service) | 5 | 118 | 72 |
+| [运行时服务](#category-runtime_service) | 6 | 119 | 73 |
 | [协议与扩展点](#category-protocol) | 5 | 82 | 50 |
 | [资源定义](#category-resource_definition) | 6 | 80 | 46 |
 | [运行时句柄](#category-runtime_handle) | 11 | 166 | 93 |
@@ -24,6 +24,7 @@
 |---|---|---|
 | [`GFNetworkDirtyStateTracker`](classes/GFNetworkDirtyStateTracker.md#gfnetworkdirtystatetracker) | `RefCounted` | `addons/gf/extensions/network/session/gf_network_dirty_state_tracker.gd` |
 | [`GFNetworkLobbyService`](classes/GFNetworkLobbyService.md#gfnetworklobbyservice) | `GFUtility` | `addons/gf/extensions/network/session/gf_network_lobby_service.gd` |
+| [`GFNetworkPacketSimulator`](classes/GFNetworkPacketSimulator.md#gfnetworkpacketsimulator) | `RefCounted` | `addons/gf/extensions/network/simulation/gf_network_packet_simulator.gd` |
 | [`GFNetworkRequestTracker`](classes/GFNetworkRequestTracker.md#gfnetworkrequesttracker) | `RefCounted` | `addons/gf/extensions/network/runtime/gf_network_request_tracker.gd` |
 | [`GFNetworkSyncCoordinator`](classes/GFNetworkSyncCoordinator.md#gfnetworksynccoordinator) | `RefCounted` | `addons/gf/extensions/network/simulation/gf_network_sync_coordinator.gd` |
 | [`GFNetworkUtility`](classes/GFNetworkUtility.md#gfnetworkutility) | `GFUtility` | `addons/gf/extensions/network/runtime/gf_network_utility.gd` |

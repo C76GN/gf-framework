@@ -35,6 +35,9 @@
 | 方法 | [`get_active_preview_task`](#member-gfassetbrowsermodel-methods-get_active_preview_task) | `func get_active_preview_task() -> GFThumbnailRenderTask:` |
 | 方法 | [`dispose`](#member-gfassetbrowsermodel-methods-dispose) | `func dispose() -> void:` |
 | 方法 | [`get_page`](#member-gfassetbrowsermodel-methods-get_page) | `func get_page(page: int = 1, page_size: int = 50) -> Dictionary:` |
+| 方法 | [`preview_image_import`](#member-gfassetbrowsermodel-methods-preview_image_import) | `func preview_image_import( paths: PackedStringArray, changes: Array[Dictionary], revision: int ) -> Dictionary:` |
+| 方法 | [`commit_image_import`](#member-gfassetbrowsermodel-methods-commit_image_import) | `func commit_image_import( ticket: String, revision: int, session: GFEditorCommandSession, context: GFEditorToolContext = null ) -> Dictionary:` |
+| 方法 | [`discard_image_import`](#member-gfassetbrowsermodel-methods-discard_image_import) | `func discard_image_import() -> void:` |
 
 ## 信号
 
@@ -406,3 +409,72 @@ func get_page(page: int = 1, page_size: int = 50) -> Dictionary:
 结构：
 
 - `return`: Dictionary with catalog_revision, query_generation, query, page, page_size, page_count, total_count, has_previous, has_next, asset_ids, and items.
+
+<a id="member-gfassetbrowsermodel-methods-preview_image_import"></a>
+
+### `preview_image_import`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func preview_image_import( paths: PackedStringArray, changes: Array[Dictionary], revision: int ) -> Dictionary:
+```
+
+预检本地 PNG、JPEG 素材及拟写入的项目属性。只读文件头与摘要，不解码、不写磁盘。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `paths` | 项目明确选择的 1 至 64 个可信本地路径。 |
+| `changes` | 将作为一次编辑器操作提交的属性变更。 |
+| `revision` | 项目文档当前版本。 |
+
+返回：成功后持有一份待确认预览。调用方对目标资源内部变化也应更新版本。
+
+结构：
+
+- `changes`: Array[Dictionary]，格式与 GFEditorPropertyBatchCommand.configure 一致。
+- `return`: Dictionary，含 ok，成功含 ticket、images、entries，失败含 status。
+
+<a id="member-gfassetbrowsermodel-methods-commit_image_import"></a>
+
+### `commit_image_import`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func commit_image_import( ticket: String, revision: int, session: GFEditorCommandSession, context: GFEditorToolContext = null ) -> Dictionary:
+```
+
+重新检查版本、源文件摘要和属性快照，匹配时将整批变更交给同一撤销会话。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `ticket` | 当前预览的单次凭证。 |
+| `revision` | 提交时重新读取的项目文档版本。 |
+| `session` | 保存批量命令的会话。 |
+| `context` | 可选的编辑器撤销管理上下文。 |
+
+返回：过期返回失败，匹配后返回会话提交结果。
+
+结构：
+
+- `return`: Dictionary，含 ok 和 status。
+
+<a id="member-gfassetbrowsermodel-methods-discard_image_import"></a>
+
+### `discard_image_import`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func discard_image_import() -> void:
+```
+
+关闭导入预览并释放未提交的命令和资源引用。

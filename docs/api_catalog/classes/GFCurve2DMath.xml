@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFCurve2DMath" path="addons/gf/standard/foundation/math/gf_curve_2d_math.gd" module="standard" extends="RefCounted" classDigest="ca525a5a48d9c27f942d60ff6e46be10644eda45aa5a4dee8829e44780c5912a">
+<class name="GFCurve2DMath" path="addons/gf/standard/foundation/math/gf_curve_2d_math.gd" module="standard" extends="RefCounted" classDigest="2e906e0252ff48b1cf301c72e3d9f739591a77d2257685fa641d93a9dda8e08a">
 	<description>GFCurve2DMath: Curve2D 与折线的纯算法辅助。
 提供路径长度、归一化采样、点距简化、虚线切分和基础闭合形状生成，
 不持有节点状态，也不解释碰撞、渲染或编辑器交互语义。</description>
@@ -256,6 +256,31 @@
 				<tag name="param">offset: 曲线中心偏移。</tag>
 				<tag name="param">rotation: 曲线旋转弧度。</tag>
 				<tag name="return">写入后的 Curve2D。</tag>
+			</tags>
+		</member>
+		<member kind="method" name="signed_distance_to_capsule">
+			<signature>static func signed_distance_to_capsule( point: Vector2, start: Vector2, end: Vector2, radius: float ) -&gt; float:</signature>
+			<description>计算到圆头线段边界的有符号距离。线段退化时为圆，内部为负。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">point: 查询点。</tag>
+				<tag name="param">start: 线段起点。</tag>
+				<tag name="param">end: 线段终点。</tag>
+				<tag name="param">radius: 非负半径。</tag>
+				<tag name="return">距离。非法输入返回 NAN。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="polyline_intersections">
+			<signature>static func polyline_intersections(first: PackedVector2Array, second: PackedVector2Array) -&gt; Dictionary:</signature>
+			<description>对两条折线（包括 Curve2D 离散点）逐段求交。重叠段返回两端，共享顶点按线段对分别报告。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">first: 第一条折线。</tag>
+				<tag name="param">second: 第二条折线。</tag>
+				<tag name="return">拒绝非有限坐标、少于两点或超过 65536 对的请求。</tag>
+				<tag name="schema">return: Dictionary，成功含 ok 和 hits。每项含 first、second 两段起点索引和 from、to 交点，单点相交时二者相同。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 	</methods>

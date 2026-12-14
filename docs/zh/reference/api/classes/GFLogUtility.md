@@ -64,6 +64,7 @@
 | 方法 | [`get_log_file_path`](#member-gflogutility-methods-get_log_file_path) | `func get_log_file_path() -> String:` |
 | 方法 | [`clear_memory_entries`](#member-gflogutility-methods-clear_memory_entries) | `func clear_memory_entries() -> void:` |
 | 方法 | [`sanitize_log_value`](#member-gflogutility-methods-sanitize_log_value) | `static func sanitize_log_value(value: Variant) -> Variant:` |
+| 方法 | [`capture_incident`](#member-gflogutility-methods-capture_incident) | `func capture_incident( limit: int = 32, minimum_level: int = LogLevel.DEBUG, context_keys: PackedStringArray = PackedStringArray() ) -> Dictionary:` |
 
 ## 信号
 
@@ -967,3 +968,30 @@ static func sanitize_log_value(value: Variant) -> Variant:
 
 - `value`: Variant log context value to sanitize.
 - `return`: Variant JSON-compatible value with object metadata, truncated strings, and circular references marked.
+
+<a id="member-gflogutility-methods-capture_incident"></a>
+
+### `capture_incident`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func capture_incident( limit: int = 32, minimum_level: int = LogLevel.DEBUG, context_keys: PackedStringArray = PackedStringArray() ) -> Dictionary:
+```
+
+截取故障前的内存尾部，按支持报告策略再次脱敏。调用方可以逐行显示或另行保存。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `limit` | 最近记录数，限制为 0 至 256。 |
+| `minimum_level` | 仅显示这段记录中达到指定等级的行。 |
+| `context_keys` | 允许复制的顶层标量字段。默认不导出上下文，项目须避免在日志正文和标签中写入敏感内容。 |
+
+返回：同一读取时点的结构化行和纯文本。
+
+结构：
+
+- `return`: Dictionary，含 sequence、dropped、entries 和 text。

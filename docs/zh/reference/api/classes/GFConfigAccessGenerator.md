@@ -28,6 +28,7 @@
 | 方法 | [`build_source`](#member-gfconfigaccessgenerator-methods-build_source) | `func build_source( schemas: Array, access_class_name: String = DEFAULT_CLASS_NAME, provider_accessor: String = DEFAULT_PROVIDER_ACCESSOR, options: Dictionary = {} ) -> String:` |
 | 方法 | [`save_source`](#member-gfconfigaccessgenerator-methods-save_source) | `func save_source( output_path: String, source: String, overwrite_existing: bool = true ) -> Error:` |
 | 方法 | [`save_source_with_report`](#member-gfconfigaccessgenerator-methods-save_source_with_report) | `func save_source_with_report( output_path: String, source: String, options: Dictionary = {} ) -> Dictionary:` |
+| 方法 | [`trace_source_line`](#member-gfconfigaccessgenerator-methods-trace_source_line) | `static func trace_source_line( report: Dictionary, source: String, line: int, sources: Array[GFConfigPipelineTableSource] ) -> Dictionary:` |
 
 ## 常量
 
@@ -213,7 +214,7 @@ func generate_with_report( schemas: Array, output_path: String = DEFAULT_OUTPUT_
 
 - `schemas`: Array of Dictionary or Object schemas with table_name/table_key and optional metadata.
 - `options`: Dictionary，可包含 method_name_style、constant_prefix、record_method_pattern、table_method_pattern、include_schema_comments、include_typed_records、typed_record_method_pattern、typed_record_class_suffix、overwrite_existing、dry_run、scan_filesystem 和 metadata。
-- `return`: Dictionary，包含 success、path、status、error_code、error、written、changed、dry_run、size_bytes、input_schema_count、emitted_schema_count、skipped_schema_count、issues 和 metadata。
+- `return`: Dictionary，包含 success、path、status、error_code、error、written、changed、dry_run、size_bytes、input_schema_count、emitted_schema_count、skipped_schema_count、issues 和 metadata。成功时另含 source_map 和 source_sha256。
 
 <a id="member-gfconfigaccessgenerator-methods-build_source_with_report"></a>
 
@@ -243,7 +244,7 @@ func build_source_with_report( schemas: Array, access_class_name: String = DEFAU
 
 - `schemas`: Array of Dictionary or Object schemas with table_name/table_key and optional metadata.
 - `options`: Dictionary controlling method_name_style, constant_prefix, record_method_pattern, table_method_pattern, include_schema_comments, include_typed_records, typed_record_method_pattern, and typed_record_class_suffix.
-- `return`: Dictionary，包含 success、source、input_schema_count、emitted_schema_count、skipped_schema_count、issues 和 error。
+- `return`: Dictionary，包含 success、source、source_map（一基行号闭区间到表与字段）、input_schema_count、emitted_schema_count、skipped_schema_count、issues 和 error。
 
 <a id="member-gfconfigaccessgenerator-methods-build_source"></a>
 
@@ -324,3 +325,33 @@ func save_source_with_report( output_path: String, source: String, options: Dict
 
 - `options`: Dictionary，可包含 overwrite_existing、dry_run、scan_filesystem 和 metadata。
 - `return`: Dictionary，包含 success、path、status、error_code、error、written、changed、dry_run、size_bytes 和 metadata。
+
+<a id="member-gfconfigaccessgenerator-methods-trace_source_line"></a>
+
+### `trace_source_line`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+static func trace_source_line( report: Dictionary, source: String, line: int, sources: Array[GFConfigPipelineTableSource] ) -> Dictionary:
+```
+
+根据生成时的行映射反查表和字段。拒绝修改过的源码或多个同名来源，不猜测公共帮助方法的归属。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `report` | build_source_with_report、generate_with_report 或 GFConfigPipeline.generate_access 的成功结果。 |
+| `source` | 出错时的实际脚本文本，使用 LF 换行。 |
+| `line` | 从 1 开始的脚本行号。 |
+| `sources` | 同一构建使用的有效表来源。 |
+
+返回：多表合并时返回候选 sheet_names，单表无名称时使用零基 sheet_index。字段为空表示表级定位。
+
+结构：
+
+- `report`: Dictionary，含 success、source_map、可选 source_line_offset 和 source 或 source_sha256。行段不含文件头，查询自动应用偏移。
+- `sources`: Array[GFConfigPipelineTableSource]，含解析工作表所需的 parse_options。
+- `return`: Dictionary，含 ok、status，成功含 table、field、source_path、sheet_name、sheet_names、sheet_index、header_row。

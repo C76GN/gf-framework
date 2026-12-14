@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFFrameIntervalSeries" path="addons/gf/standard/utilities/debug/gf_frame_interval_series.gd" module="standard" extends="RefCounted" classDigest="5730d9b3673e2d44db6c2a63767c3bf34f772600e43d6fe6e5b7e7564d1831c5">
+<class name="GFFrameIntervalSeries" path="addons/gf/standard/utilities/debug/gf_frame_interval_series.gd" module="standard" extends="RefCounted" classDigest="03808c62f8c8efcf65a5fab9dc428fcab1d58f92c87ec60fdbd5377ed8ff4cd0">
 	<description>GFFrameIntervalSeries: 按采样顺序保存定长的正整数微秒帧间隔，按需统计分位数和连续慢帧窗口。
 调用方选定时钟、采样边界和预算，并在同一线程串行记录与读取。</description>
 	<tags>
@@ -91,6 +91,54 @@
 				<tag name="param">budget_us: 非负微秒预算，仅严格超过预算的间隔计入 over_budget_count。</tag>
 				<tag name="return">以微秒为单位的独立摘要。空序列的分位数和均值、没有完整窗口时的窗口耗时均为 null。</tag>
 				<tag name="schema">return: Dictionary。成功含 ok=true、capacity、sample_count、total_us、mean_us、p95_us、p99_us、over_budget_count、max_window_us，以及饱和于 int64 最大值的累计 evicted_count、missing_count、rejected_count。失败仅含 ok=false 和 error，值为 unprepared、invalid_query、allocation_failed 或 duration_overflow。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="record_operation">
+			<signature>func record_operation( interval_us: int, budget_us: int, operation: String, scene: String = "" ) -&gt; bool:</signature>
+			<description>记录耗时。超过预算时保留调用方提供的操作与场景标签，各截取前 96 个字符，不采集输入内容。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">interval_us: 微秒间隔。</tag>
+				<tag name="param">budget_us: 非负微秒预算。</tag>
+				<tag name="param">operation: 项目操作标记。</tag>
+				<tag name="param">scene: 可选场景标记。</tag>
+				<tag name="return">是否成功记录间隔。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_timeline">
+			<signature>func get_timeline(limit: int = 120) -&gt; Array[Dictionary]:</signature>
+			<description>导出最近若干帧，可与故障日志一起留存。序号从 0 开始，断点不拼接。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">limit: 最多输出的样本数，非正值返回空数组。</tag>
+				<tag name="return">按采样顺序独立复制的帧记录。</tag>
+				<tag name="schema">return: Array[Dictionary]，每行含 index、interval_us、segment_start 和可选的 operation、scene、budget_us。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="compare_with">
+			<signature>func compare_with( baseline: GFFrameIntervalSeries, window_frames: int, budget_us: int ) -&gt; Dictionary:</signature>
+			<description>用相同窗口和预算比较两个保留区。分位数始终由全部保留样本计算。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">baseline: 对照序列。</tag>
+				<tag name="param">window_frames: 连续帧数。</tag>
+				<tag name="param">budget_us: 每帧预算。</tag>
+				<tag name="return">差值为当前减对照。缺少样本或连续窗口时不提供比较结论。</tag>
+				<tag name="schema">return: Dictionary，ok 为 bool，成功含 current、baseline、delta 和 over_budget_rate_delta。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_peak_timeline">
+			<signature>func get_peak_timeline(columns: int) -&gt; Array[Dictionary]:</signature>
+			<description>将整个保留区等分为指定数量的时间轴列，每列选耗时最大的第一帧。保留列内断点标记。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">columns: 最大列数。非正值不生成预览。</tag>
+				<tag name="return">按时间顺序排列的峰值，供绘图使用。</tag>
+				<tag name="schema">return: Array[Dictionary]，除 get_timeline 字段外含 first_index、last_index 和 contains_break。</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>

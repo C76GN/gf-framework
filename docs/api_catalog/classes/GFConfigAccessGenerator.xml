@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigAccessGenerator" path="addons/gf/tools/config_pipeline/gf_config_access_generator.gd" module="tools" extends="RefCounted" classDigest="7f793b17abd0265bd4dc3ccce65c6da4af179b12a700cf3588c2de583eead4bb">
+<class name="GFConfigAccessGenerator" path="addons/gf/tools/config_pipeline/gf_config_access_generator.gd" module="tools" extends="RefCounted" classDigest="15ac7770eee6d7a7015047ce0fc36f7f343bf963f0de565b4a1bc297c88f708e">
 	<description>GFConfigAccessGenerator: 生成静态导表访问器脚本。
 默认生成结果只封装 provider 的 `get_record()` / `get_table()` 调用，
 也可按 schema 字段声明生成可选记录包装类；生成器本身不规定项目表结构语义。
@@ -113,7 +113,7 @@ Dictionary 或自定义 Object 声明仅支持既有非结构化列，不能导�
 				<tag name="return">生成产物报告。</tag>
 				<tag name="schema">schemas: Array of Dictionary or Object schemas with table_name/table_key and optional metadata.</tag>
 				<tag name="schema">options: Dictionary，可包含 method_name_style、constant_prefix、record_method_pattern、table_method_pattern、include_schema_comments、include_typed_records、typed_record_method_pattern、typed_record_class_suffix、overwrite_existing、dry_run、scan_filesystem 和 metadata。</tag>
-				<tag name="schema">return: Dictionary，包含 success、path、status、error_code、error、written、changed、dry_run、size_bytes、input_schema_count、emitted_schema_count、skipped_schema_count、issues 和 metadata。</tag>
+				<tag name="schema">return: Dictionary，包含 success、path、status、error_code、error、written、changed、dry_run、size_bytes、input_schema_count、emitted_schema_count、skipped_schema_count、issues 和 metadata。成功时另含 source_map 和 source_sha256。</tag>
 				<tag name="since">6.0.0</tag>
 			</tags>
 		</member>
@@ -129,7 +129,7 @@ Dictionary 或自定义 Object 声明仅支持既有非结构化列，不能导�
 				<tag name="return">生成结果；success 仅在每个输入 schema 都已发射时为 true。</tag>
 				<tag name="schema">schemas: Array of Dictionary or Object schemas with table_name/table_key and optional metadata.</tag>
 				<tag name="schema">options: Dictionary controlling method_name_style, constant_prefix, record_method_pattern, table_method_pattern, include_schema_comments, include_typed_records, typed_record_method_pattern, and typed_record_class_suffix.</tag>
-				<tag name="schema">return: Dictionary，包含 success、source、input_schema_count、emitted_schema_count、skipped_schema_count、issues 和 error。</tag>
+				<tag name="schema">return: Dictionary，包含 success、source、source_map（一基行号闭区间到表与字段）、input_schema_count、emitted_schema_count、skipped_schema_count、issues 和 error。</tag>
 				<tag name="since">11.0.0</tag>
 			</tags>
 		</member>
@@ -174,6 +174,22 @@ SHA-256 后缀；缺少 table_name/table_key 的输入不会出现在该便利�
 				<tag name="schema">options: Dictionary，可包含 overwrite_existing、dry_run、scan_filesystem 和 metadata。</tag>
 				<tag name="schema">return: Dictionary，包含 success、path、status、error_code、error、written、changed、dry_run、size_bytes 和 metadata。</tag>
 				<tag name="since">6.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="trace_source_line">
+			<signature>static func trace_source_line( report: Dictionary, source: String, line: int, sources: Array[GFConfigPipelineTableSource] ) -&gt; Dictionary:</signature>
+			<description>根据生成时的行映射反查表和字段。拒绝修改过的源码或多个同名来源，不猜测公共帮助方法的归属。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">report: build_source_with_report、generate_with_report 或 GFConfigPipeline.generate_access 的成功结果。</tag>
+				<tag name="param">source: 出错时的实际脚本文本，使用 LF 换行。</tag>
+				<tag name="param">line: 从 1 开始的脚本行号。</tag>
+				<tag name="param">sources: 同一构建使用的有效表来源。</tag>
+				<tag name="return">多表合并时返回候选 sheet_names，单表无名称时使用零基 sheet_index。字段为空表示表级定位。</tag>
+				<tag name="schema">report: Dictionary，含 success、source_map、可选 source_line_offset 和 source 或 source_sha256。行段不含文件头，查询自动应用偏移。</tag>
+				<tag name="schema">sources: Array[GFConfigPipelineTableSource]，含解析工作表所需的 parse_options。</tag>
+				<tag name="schema">return: Dictionary，含 ok、status，成功含 table、field、source_path、sheet_name、sheet_names、sheet_index、header_row。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 	</methods>
