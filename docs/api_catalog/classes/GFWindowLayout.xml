@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFWindowLayout" path="addons/gf/standard/utilities/display/gf_window_layout.gd" module="standard" extends="RefCounted" classDigest="50ed712af58d88244dc21c92a5d601f1b2634c16f244ecbc8a98cf51eaf5e951">
+<class name="GFWindowLayout" path="addons/gf/standard/utilities/display/gf_window_layout.gd" module="standard" extends="RefCounted" classDigest="2cc6711009ee81d93112cc4dc854178cb2b6c718e04083960f1811bd225fa3fb">
 	<description>GFWindowLayout: 在内容像素、窗口逻辑单位与 UI 布局单位之间换算。</description>
 	<tags>
 		<tag name="api">public</tag>
@@ -85,7 +85,7 @@
 				<tag name="param">field: 需要完整显示的输入控件。</tag>
 				<tag name="param">safe_pixels: 窗口局部像素安全区。</tag>
 				<tag name="param">keyboard_pixels: 窗口局部像素键盘遮挡，收起时传空矩形。</tag>
-				<tag name="return">已可见或已移动到目标偏移时为 true。画布父链断开或滚动距离不足时返回 false，保持原偏移。</tag>
+				<tag name="return">输入框已完整可见或已滚动到满足祖先裁剪和滚动步长的偏移时为 true。无可达位置时返回 false 并保持原偏移。</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>

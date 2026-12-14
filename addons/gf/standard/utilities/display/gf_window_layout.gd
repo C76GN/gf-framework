@@ -256,7 +256,7 @@ static func resolve_keyboard(
 ## [br]
 ## @param keyboard_pixels: 窗口局部像素键盘遮挡，收起时传空矩形。
 ## [br]
-## @return 已可见或已移动到目标偏移时为 true。画布父链断开或滚动距离不足时返回 false，保持原偏移。
+## @return 输入框已完整可见或已滚动到满足祖先裁剪和滚动步长的偏移时为 true。无可达位置时返回 false 并保持原偏移。
 static func reveal_input(
 	scroller: ScrollContainer,
 	field: Control,
@@ -272,42 +272,23 @@ static func reveal_input(
 		or field.get_viewport() != scroller.get_viewport()
 	):
 		return false
-	# Node 后代可以跨过 CanvasLayer 或普通 Node，只有连续画布父链才会跟随内容滚动。
-	var ancestor: Node = field
-	var content: CanvasItem = field
-	while ancestor != scroller:
-		if not ancestor is CanvasItem or ancestor is ScrollContainer:
-			return false
-		content = ancestor
-		if content.top_level:
-			return false
-		ancestor = content.get_parent()
-	if (
-		not content is Control
-		or content == scroller.get_h_scroll_bar()
-		or content == scroller.get_v_scroll_bar()
-	):
-		return false
 	var mapping: Dictionary = measure(scroller.get_window())
 	if not mapping.ok:
 		return false
 	var canvas: Transform2D = scroller.get_global_transform_with_canvas()
 	var transform: Transform2D = field.get_global_transform_with_canvas()
-	for basis: Transform2D in [canvas, transform]:
-		if (
-			not basis.is_finite()
-			or basis.x.y != 0
-			or basis.y.x != 0
-			or basis.x.x <= 0
-			or basis.y.y <= 0
-		):
-			return false
-	var to_pixels: Transform2D = mapping.to_pixels
-	var viewport_rect: Rect2 = _scroll_content_rect(scroller)
-	if not viewport_rect.has_area():
+	if not _axis_aligned(canvas) or not _axis_aligned(transform):
 		return false
-	var clip: Rect2 = canvas * viewport_rect
+	var to_pixels: Transform2D = mapping.to_pixels
 	var focused: Rect2 = transform * Rect2(Vector2.ZERO, field.size)
+	var clip: Rect2 = _ancestor_clip(
+		scroller,
+		field,
+		canvas * _scroll_content_rect(scroller),
+		focused
+	)
+	if not clip.has_area():
+		return false
 	var result: Dictionary = _resolve_keyboard(
 		mapping,
 		safe_pixels.intersection(to_pixels * clip),
@@ -319,12 +300,72 @@ static func reveal_input(
 	if not result.ok:
 		return false
 	var offset: int = result.offset
-	if offset != scroller.scroll_vertical:
-		scroller.scroll_vertical = offset
-	return scroller.scroll_vertical == offset
+	if offset == scroller.scroll_vertical:
+		return true
+	var bar: VScrollBar = scroller.get_v_scroll_bar()
+	var original: float = bar.value
+	bar.value = result.request
+	if scroller.scroll_vertical == offset:
+		return true
+	bar.value = original
+	return false
 
 
 # --- 私有/辅助方法 ---
+
+## 同一画布中只投影正向、轴对齐的矩形。
+## [br]
+## @api private
+static func _axis_aligned(basis: Transform2D) -> bool:
+	return (
+		basis.is_finite()
+		and basis.x.y == 0
+		and basis.y.x == 0
+		and basis.x.x > 0
+		and basis.y.y > 0
+	)
+
+
+## 内层裁剪随内容一起移动，无法靠滚动修复。外层裁剪固定在窗口坐标中，限制候选区域。
+## [br]
+## @api private
+static func _ancestor_clip(
+	scroller: ScrollContainer,
+	field: Control,
+	clip: Rect2,
+	focused: Rect2
+) -> Rect2:
+	var inside: bool = true
+	var child: CanvasItem = field
+	while not child.top_level:
+		var parent: Node = child.get_parent()
+		if not parent is CanvasItem:
+			break
+		if parent == scroller:
+			if (
+				not child is Control
+				or child == scroller.get_h_scroll_bar()
+				or child == scroller.get_v_scroll_bar()
+			):
+				return Rect2()
+			inside = false
+		elif parent is ScrollContainer:
+			return Rect2()
+		elif parent is Control:
+			var control: Control = parent
+			if control.clip_contents:
+				var transform: Transform2D = control.get_global_transform_with_canvas()
+				if not _axis_aligned(transform):
+					return Rect2()
+				var bounds: Rect2 = transform * Rect2(Vector2.ZERO, control.size)
+				if inside:
+					if not bounds.encloses(focused):
+						return Rect2()
+				else:
+					clip = clip.intersection(bounds)
+		child = parent
+	return Rect2() if inside else clip
+
 
 ## 每个候选先检查实际滚动范围和整数位移后的完整可见性，再比较距离。
 ## [br]
@@ -358,13 +399,7 @@ static func _resolve_keyboard(
 			or rect.size.y < 0
 		):
 			return { "ok": false }
-	if (
-		not inverse.is_finite()
-		or inverse.x.y != 0
-		or inverse.y.x != 0
-		or inverse.x.x <= 0
-		or inverse.y.y <= 0
-	):
+	if not _axis_aligned(inverse):
 		return { "ok": false }
 	var usable: Rect2 = inverse * content.intersection(safe_pixels)
 	if (
@@ -400,23 +435,18 @@ static func _resolve_keyboard(
 		)
 		if not is_finite(delta):
 			continue
-		var offset: int = 0
+		var candidate: Dictionary = {}
 		if scroller != null:
-			var bar: VScrollBar = scroller.get_v_scroll_bar()
-			var change: float = delta / scale_y
-			if not is_finite(change) or absf(change) > bar.max_value:
+			candidate = _scroll_candidate(
+				scroller,
+				focus,
+				area,
+				scale_y,
+				delta
+			)
+			if candidate.is_empty():
 				continue
-			offset = scroller.scroll_vertical + (ceili(change) if change > 0 else floori(change))
-			if offset < bar.min_value or offset > maxf(
-				bar.min_value,
-				bar.max_value - bar.page
-			):
-				continue
-			delta = (offset - scroller.scroll_vertical) * scale_y
-			var projected: Rect2 = focus
-			projected.position.y -= delta
-			if not area.encloses(projected):
-				continue
+			delta = candidate.scroll_delta
 		if absf(delta) < best_distance:
 			best_distance = absf(delta)
 			best = {
@@ -426,7 +456,81 @@ static func _resolve_keyboard(
 				"scroll_delta": delta,
 			}
 			if scroller != null:
-				best["offset"] = offset
+				best.offset = candidate.offset
+				best.request = candidate.request
+	return best
+
+
+## 距离可见区最近的整数偏移可能落在两个刻度之间。检验相邻刻度、取整及页末钳制后的真实内容位置。
+## [br]
+## @api private
+static func _scroll_candidate(
+	scroller: ScrollContainer,
+	focus: Rect2,
+	area: Rect2,
+	scale_y: float,
+	delta: float
+) -> Dictionary:
+	var bar: VScrollBar = scroller.get_v_scroll_bar()
+	var current: int = scroller.scroll_vertical
+	if area.encloses(focus):
+		return {
+			"offset": current,
+			"request": bar.value,
+			"scroll_delta": 0.0,
+		}
+	var change: float = delta / scale_y
+	if not is_finite(change) or absf(change) > bar.max_value:
+		return {}
+	var lower: float = bar.min_value
+	var upper: float = maxf(
+		lower,
+		bar.max_value - bar.page
+	)
+	var target: float = current + (ceilf(change) if change > 0 else floorf(change))
+	var step: float = bar.step
+	var requests: Array[float] = [target]
+	if step > 0.0:
+		var nearest: float = lower + snappedf(
+			target - lower,
+			step
+		)
+		requests = [
+			nearest,
+			nearest - step,
+			nearest + step,
+		]
+	var best: Dictionary = {}
+	var distance: float = INF
+	for request: float in requests:
+		if not is_finite(request):
+			continue
+		# Range 先相对下界量化，再取整和钳制。每个候选独立量化，避免小数步长累积误差。
+		var value: float = lower + snappedf(
+			request - lower,
+			step
+		) if step > 0.0 else request
+		if bar.rounded:
+			value = roundf(value)
+		if not bar.allow_lesser:
+			value = maxf(value, lower)
+		if not bar.allow_greater:
+			value = minf(value, upper)
+		if value < lower or value > upper:
+			continue
+		var offset: int = int(value)
+		var movement: float = (offset - current) * scale_y
+		if absf(movement) >= distance:
+			continue
+		var projected: Rect2 = focus
+		projected.position.y -= movement
+		if area.encloses(projected):
+			distance = absf(movement)
+			best = {
+				"offset": offset,
+				"request": request,
+				"scroll_delta": movement,
+			}
 	return best
 
 

@@ -78,7 +78,7 @@ func snapshot(logs: GFLogUtility, baseline: GFFrameIntervalSeries) -> Dictionary
 | 需求 | 入口和约束 |
 |---|---|
 | 轮询后台工作 | 主线程使用 `GFBackgroundWorkUtility.is_thread_work_idle()`。不构造全量快照，资源代理尚未返回的请求需另行核对。 |
-| 键盘与安全区 | 用同一窗口的局部像素矩形表示安全区和键盘。窗口被系统缩小时以实际内容区为准。布局完成后调用 `GFWindowLayout.reveal_input(scroll, field, safe_pixels, keyboard_pixels)`，等下一次布局再复查。计算可见区时扣除面板边距和可见滚动条。遇到悬浮键盘时分别检查上下两侧，选择滚动范围内、整数滚动后仍完整可见的最短位移。只支持同一视口内的单层纵向滚动。输入框必须沿连续的 CanvasItem 父链继承滚动内容的变换。中间隔有普通 Node、CanvasLayer 或顶层画布项时，返回 `false` 并保持原滚动位置。自定义滚动用 `resolve_keyboard` 获取逻辑坐标差值。 |
+| 键盘与安全区 | 用同一窗口的局部像素矩形表示安全区和键盘。窗口被系统缩小时以实际内容区为准。布局完成后调用 `GFWindowLayout.reveal_input(scroll, field, safe_pixels, keyboard_pixels)`，等下一次布局再复查。计算可见区时扣除面板边距和可见滚动条。外层裁剪区限制可见范围。内层裁剪区若已遮住输入框，滚动内容也无法将它露出。遇到悬浮键盘时分别检查上下两侧，按滚动步长、整数取整和页末限制选择能完整显示输入框的最短位移。没有可行位置时保持原偏移。只支持同一视口内的单层纵向滚动。输入框必须沿连续的 CanvasItem 父链继承滚动内容的变换。中间隔有普通 Node、CanvasLayer 或顶层画布项时，返回 `false` 并保持原滚动位置。自定义滚动用 `resolve_keyboard` 获取逻辑坐标差值。 |
 | 历史按钮 | 两个按钮入树后调用 `history.bind_history_buttons(undo_button, redo_button)`。按钮离树或服务释放时自动解绑，也可调用返回句柄的 `cancel()`。 |
 | 文件写入 | `GFFileCommit.replace` 的状态、路径及恢复边界见[文件与字节](../../kernel/index.md)。 |
 | Schema | `schema.to_json_schema()` 生成 JSON Schema 2020-12 的结构投影，支持嵌套、数组、允许空值和额外字段策略。检查 `ok` 和 `omitted`，规则、隐式转换、默认值填充及 Godot 特有类型仍由 GF 处理。 |

@@ -1370,3 +1370,243 @@ func test_reveal_requires_unbroken_canvas_parentage_before_scrolling() -> void:
 			)
 		scroll.free()
 	window.size = previous
+
+
+func test_review_reveal_respects_moving_and_fixed_clipping_ancestors() -> void:
+	await _check_reveal_case({ "expected": 116 })
+	await _check_reveal_case(
+		{
+			"inner_height": 50,
+			"expected": 0,
+			"ok": false,
+		}
+	)
+	await _check_reveal_case({ "inner_height": 160, "expected": 116 })
+	await _check_reveal_case(
+		{
+			"outer_height": 90,
+			"keyboard": false,
+			"expected": 66,
+		}
+	)
+	await _check_reveal_case(
+		{
+			"outer_height": 25,
+			"keyboard": false,
+			"initial": 60,
+			"expected": 60,
+			"ok": false,
+		}
+	)
+
+
+func test_review_reveal_uses_actual_range_steps_before_writing() -> void:
+	await _check_reveal_case({ "step": 10.0, "expected": 120 })
+	await _check_reveal_case({ "step": 6.0, "expected": 120 })
+	await _check_reveal_case({ "step": 11.0, "expected": 121 })
+	await _check_reveal_case(
+		{
+			"step": 14.0,
+			"expected": 0,
+			"ok": false,
+		}
+	)
+	await _check_reveal_case({ "step": 2.75, "expected": 118 })
+	await _check_reveal_case(
+		{
+			"step": 1.7,
+			"field_y": 144,
+			"expected": 136,
+		}
+	)
+	await _check_reveal_case(
+		{
+			"step": 2.75,
+			"rounded": true,
+			"expected": 116,
+		}
+	)
+	await _check_reveal_case(
+		{
+			"step": 14.0,
+			"initial": 280,
+			"keyboard_height": 160,
+			"expected": 400,
+		}
+	)
+	await _check_reveal_case(
+		{
+			"step": 10.0,
+			"initial": 200,
+			"expected": 170,
+		}
+	)
+	await _check_reveal_case(
+		{
+			"step": 10.0,
+			"min": 3.0,
+			"expected": 123,
+		}
+	)
+
+
+func _check_reveal_case(options: Dictionary) -> void:
+	var window: Window = _root.get_window()
+	var previous: Vector2i = window.size
+	window.size = Vector2i(400, 400)
+	var layer: CanvasLayer = CanvasLayer.new()
+	layer.layer = 1024
+	_root.add_child(layer)
+	var outer: Control = Control.new()
+	outer.size = Vector2(
+		160,
+		GFVariantData.get_option_float(
+			options,
+			"outer_height",
+			200.0
+		)
+	)
+	outer.clip_contents = true
+	layer.add_child(outer)
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.size = Vector2(160, 200)
+	scroll.add_theme_stylebox_override(
+		&"panel",
+		StyleBoxEmpty.new()
+	)
+	outer.add_child(scroll)
+	var content: Control = Control.new()
+	content.custom_minimum_size = Vector2(120, 600)
+	scroll.add_child(content)
+	var inner: Control = Control.new()
+	inner.size = Vector2(
+		120,
+		GFVariantData.get_option_float(
+			options,
+			"inner_height",
+			600.0
+		)
+	)
+	inner.clip_contents = true
+	content.add_child(inner)
+	var initial: int = GFVariantData.get_option_int(options, "initial")
+	var field: LineEdit = LineEdit.new()
+	field.add_theme_constant_override("minimum_character_width", 1)
+	field.add_theme_font_size_override("font_size", 10)
+	field.size = Vector2(80, 31)
+	field.position = Vector2(
+		5,
+		GFVariantData.get_option_int(
+			options,
+			"field_y",
+			125
+		) + initial
+	)
+	inner.add_child(field)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var bar: VScrollBar = scroll.get_v_scroll_bar()
+	bar.min_value = GFVariantData.get_option_float(options, "min")
+	bar.step = GFVariantData.get_option_float(
+		options,
+		"step",
+		1.0
+	)
+	bar.rounded = GFVariantData.get_option_bool(options, "rounded")
+	scroll.scroll_vertical = initial
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var before: float = bar.value
+	var to_pixels: Transform2D = GFWindowLayout.measure(window).to_pixels
+	var keyboard: Rect2 = Rect2()
+	if GFVariantData.get_option_bool(
+		options,
+		"keyboard",
+		true
+	):
+		keyboard = Rect2(
+			0,
+			40,
+			160,
+			GFVariantData.get_option_float(
+				options,
+				"keyboard_height",
+				110.0
+			)
+		)
+	var events: Array[float] = []
+	var record: Callable = func(value: float) -> void:
+		events.append(value)
+	assert_eq(
+		bar.value_changed.connect(record),
+		OK
+	)
+	var result: bool = GFWindowLayout.reveal_input(
+		scroll,
+		field,
+		to_pixels * Rect2(
+			0,
+			0,
+			160,
+			200
+		),
+		to_pixels * keyboard
+	)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var success: bool = GFVariantData.get_option_bool(
+		options,
+		"ok",
+		true
+	)
+	var expected: int = GFVariantData.get_option_int(options, "expected")
+	assert_eq(
+		result,
+		success,
+		str(options)
+	)
+	assert_eq(
+		scroll.scroll_vertical,
+		expected,
+		str(options)
+	)
+	if success:
+		var final_rect: Rect2 = field.get_global_rect()
+		assert_eq(
+			events.size(),
+			1,
+			str(options)
+		)
+		assert_true(
+			inner.get_global_rect().encloses(final_rect),
+			str(options)
+		)
+		assert_true(
+			outer.get_global_rect().encloses(final_rect),
+			str(options)
+		)
+		assert_false(
+			keyboard.intersects(final_rect),
+			str(options)
+		)
+		var motion: InputEventMouseMotion = InputEventMouseMotion.new()
+		motion.position = final_rect.get_center()
+		motion.global_position = motion.position
+		window.push_input(motion, true)
+		assert_same(
+			window.gui_get_hovered_control(),
+			field,
+			str(options)
+		)
+	else:
+		assert_eq(
+			bar.value,
+			before,
+			str(options)
+		)
+		assert_true(
+			events.is_empty(),
+			str(options)
+		)
+	layer.free()
+	window.size = previous
