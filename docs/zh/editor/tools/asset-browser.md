@@ -156,6 +156,6 @@ model.select_asset(&"hero.idle")
 
 确认时重新取得文档版本并调用 `model.commit_image_import(preview.ticket, current_revision, session, context)`。项目应在相关编辑、撤销、重做、目标资源内部变更时推进版本。工具还会复核目录代次、旧值和文件摘要。凭证仅可使用一次，过期后应重新预览。放弃时调用 `model.discard_image_import()`。传入编辑器撤销管理器时由其撤销。只提供 `GFEditorCommandSession` 时调用 `session.revert_last()` 可撤回整批属性。
 
-独立工具可以持有一个 `GFAssetImportPreview`，依次调用 `prepare(paths, changes, revision)` 和 `commit(ticket, revision, session, context)`。切换文档或取消时调用 `discard()`。`GFEditorCommandSession.commit_property_preview` 在首次写入前的最后一次属性预检后复核旧值和版本。若读取属性时同步取消预览或关闭浏览器，返回 `stale_preview`，不写入也不登记历史。外部撤销管理器只登记已成功执行的批次，重做无需重新使用票据。
+独立工具可以持有一个 `GFAssetImportPreview`，依次调用 `prepare(paths, changes, revision)` 和 `commit(ticket, revision, session, context)`。切换文档或取消时调用 `discard()`。`GFEditorCommandSession.commit_property_preview` 在首次写入前的最后一次属性预检后复核旧值和版本。若读取属性时同步取消预览或关闭浏览器，返回 `stale_preview`，不写入也不登记历史。索引属性在复核前读取各级父值，写回时保留资源身份。数组和字典传给 setter 的副本与校验期望值隔离。若 setter 改变传入内容，导致最终值与预览不一致，事务将尝试回滚。外部撤销管理器只登记已成功执行的批次，重做无需重新使用票据。
 
 项目自行控制素材解码、实际复制、资源落盘和文件系统授权。批量命令只回滚纳入命令的属性。同步检查应在明确选择文件之后执行，避免在界面刷新时反复计算摘要。

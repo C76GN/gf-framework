@@ -678,7 +678,47 @@ static func get_root_property_name(property_path: NodePath) -> StringName:
 
 # --- 框架内部方法 ---
 
-## 应用已经通过预检的值，写入前不再读取属性，写后仍核对实际结果。
+## 收集索引属性逐层写回所需的父值。授权前完成所有读取，引用类型保留原身份。
+## [br]
+## @api framework_internal
+## [br]
+## @since unreleased
+## [br]
+## @param object: 已通过属性预检的目标。
+## [br]
+## @param components: 从根属性到叶属性的选择器分段，直接属性只有一段。
+## [br]
+## @param expected: 预检得到的叶属性值。
+## [br]
+## @schema expected: Variant，保留预检值的原类型，可为空。
+## [br]
+## @return 路径失效或索引值变化时返回空数组。
+## [br]
+## @schema return: Array[Dictionary]，每段包含 owner 和 key。仅限当前同步写入使用。
+static func capture_write_path(
+	object: Object,
+	components: PackedStringArray,
+	expected: Variant
+) -> Array[Dictionary]:
+	var steps: Array[Dictionary] = []
+	var owner: Variant = object
+	for component: String in components:
+		var key: StringName = StringName(component)
+		if owner is Dictionary and owner.is_read_only():
+			return []
+		steps.append({ "owner": owner, "key": key })
+		if components.size() == 1:
+			return steps
+		var child: Dictionary = _get_supported_subproperty_value(owner, key)
+		if not child.ok:
+			return []
+		owner = child.value
+	if not _GF_VARIANT_ACCESS_SCRIPT.values_equal(owner, expected):
+		return []
+	return steps
+
+
+## 应用预检值。提供写回路径后，直接沿已捕获的父值逆序写回，避免 set_indexed 再次读取根属性。
 ## [br]
 ## @api framework_internal
 ## [br]
@@ -698,6 +738,10 @@ static func get_root_property_name(property_path: NodePath) -> StringName:
 ## [br]
 ## @schema value_to_write: Variant，已按目标属性类型转换的值。
 ## [br]
+## @param steps: 可选的已捕获路径。不提供时使用普通写入逻辑。
+## [br]
+## @schema steps: Array[Dictionary]，由 capture_write_path 返回，包含 owner 和 key。
+## [br]
 ## @return 既有属性写入报告。
 ## [br]
 ## @schema return: Dictionary，包含 ok、error、property_name、old_value 和 new_value。
@@ -706,9 +750,31 @@ static func apply_prepared_write(
 	root_property: StringName,
 	property_path: NodePath,
 	old_value: Variant,
-	value_to_write: Variant
+	value_to_write: Variant,
+	steps: Array[Dictionary] = []
 ) -> Dictionary:
-	if property_path.is_empty():
+	if not steps.is_empty():
+		var updated: Variant = value_to_write
+		for index: int in range(
+			steps.size() - 1,
+			-1,
+			-1
+		):
+			var owner: Variant = steps[index].owner
+			var key: StringName = steps[index].key
+			if owner is Object:
+				if not is_instance_valid(owner):
+					return _make_write_result(
+						false,
+						"Property owner released during write.",
+						root_property,
+						old_value
+					)
+				owner.set(key, updated)
+			else:
+				owner[key] = updated
+			updated = owner
+	elif property_path.is_empty():
 		object.set(root_property, value_to_write)
 	else:
 		object.set_indexed(property_path, value_to_write)

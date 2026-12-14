@@ -1693,3 +1693,239 @@ class UndoRecorder extends RefCounted:
 
 	func commit_action(immediate: bool) -> void:
 		history.commit_action(immediate)
+
+
+class IndexedImportTarget extends RefCounted:
+	var reads: int = 0
+	var writes: int = 0
+	var cancel_at: int = 0
+	var cancel: Callable
+	var vector: Vector2 = Vector2(1, 2):
+		get:
+			reads += 1
+			if reads == cancel_at and writes == 0:
+				cancel.call()
+			return vector
+		set(value):
+			writes += 1
+			vector = value
+	var data: Dictionary = {}
+	var child: IndexedChild = IndexedChild.new()
+
+
+class IndexedChild extends Resource:
+	var bounds: Rect2 = Rect2(
+		1,
+		2,
+		3,
+		4
+	)
+
+
+class MutableImportTarget extends RefCounted:
+	var items: Array = ["old"]:
+		set(value):
+			if value.has("imported"):
+				value.append("setter-added")
+			items = value
+	var metadata: Dictionary = {
+		"key": ["old"],
+	}:
+		set(value):
+			if value.key.has("imported"):
+				value.key.append("setter-added")
+			metadata = value
+
+
+func test_import_indexed_cancellation_at_last_read_never_writes_or_registers() -> void:
+	var paths: PackedStringArray = PackedStringArray(["res://addons/gut/images/red.png"])
+	for external: bool in [false, true]:
+		for cancel_at: int in range(8):
+			var preview: GFAssetImportPreview = GFAssetImportPreview.new()
+			var session: GFEditorCommandSession = GFEditorCommandSession.new()
+			var context: GFEditorToolContext = GFEditorToolContext.new() if external else null
+			var manager: UndoRecorder = UndoRecorder.new()
+			if external:
+				context.undo_manager = manager
+			var target: IndexedImportTarget = IndexedImportTarget.new()
+			var edits: Array[Dictionary] = [
+				{
+					"target": target,
+					"property_path": "vector:x",
+					"new_value": 20.0,
+				},
+			]
+			var plan: Dictionary = preview.prepare(
+				paths,
+				edits,
+				1
+			)
+			assert_true(plan.ok)
+			target.reads = 0
+			target.cancel_at = cancel_at
+			target.cancel = preview.discard
+			var result: Dictionary = preview.commit(
+				plan.ticket,
+				1,
+				session,
+				context
+			)
+			if cancel_at > 0:
+				assert_eq(result.status, &"stale_preview")
+				assert_false(result.ok)
+				assert_eq(target.writes, 0)
+				assert_eq(
+					target.vector,
+					Vector2(1, 2)
+				)
+				assert_eq(
+					session.get_history_count(),
+					0
+				)
+				assert_eq(manager.actions, 0)
+			else:
+				assert_true(result.ok)
+				assert_eq(
+					target.vector,
+					Vector2(20, 2)
+				)
+				assert_eq(target.writes, 1)
+				assert_eq(
+					manager.actions,
+					1 if external else 0
+				)
+				if external:
+					assert_true(manager.history.undo())
+					assert_true(manager.history.redo())
+					assert_eq(
+						target.vector,
+						Vector2(20, 2)
+					)
+			manager.history.free()
+
+
+func test_import_nested_paths_keep_sibling_values_and_reference_identity() -> void:
+	var target: IndexedImportTarget = IndexedImportTarget.new()
+	var child: IndexedChild = target.child
+	var shared: Dictionary = { "child": child }
+	target.data = shared
+	var session: GFEditorCommandSession = GFEditorCommandSession.new()
+	var command: GFEditorPropertyBatchCommand = GFEditorPropertyBatchCommand.new().configure(
+		[
+			{
+				"target": target,
+				"property_name": &"vector",
+				"new_value": Vector2(1, 2),
+			},
+			{
+				"target": target,
+				"property_path": ":data:child:bounds:position:x",
+				"new_value": 22.0,
+			},
+			{
+				"target": target,
+				"property_path": "data:child:bounds:size:y",
+				"new_value": 44.0,
+			},
+		]
+	)
+	var report: Dictionary = command.validate()
+	assert_true(report.ok)
+	assert_true(session.commit_property_preview(command, report.entries).ok)
+	assert_true(is_same(target.data, shared))
+	assert_same(target.data.child, child)
+	assert_eq(
+		child.bounds,
+		Rect2(
+			22,
+			2,
+			3,
+			44
+		)
+	)
+	assert_true(session.revert_last().ok)
+	assert_eq(
+		child.bounds,
+		Rect2(
+			1,
+			2,
+			3,
+			4
+		)
+	)
+
+
+func test_import_mutating_setters_cannot_change_the_expected_snapshot() -> void:
+	for field: StringName in [&"items", &"metadata"]:
+		for route: String in [
+			"ordinary",
+			"session",
+			"asset",
+			"external",
+		]:
+			var target: MutableImportTarget = MutableImportTarget.new()
+			var original: Variant = target.get(field).duplicate(true)
+			var requested: Variant = ["imported"] if field == &"items" else {
+				"key": ["imported"],
+			}
+			var edits: Array[Dictionary] = [
+				{
+					"target": target,
+					"property_name": field,
+					"new_value": requested,
+				},
+			]
+			var session: GFEditorCommandSession = GFEditorCommandSession.new()
+			var command: GFEditorPropertyBatchCommand = GFEditorPropertyBatchCommand.new().configure(edits)
+			var before: Dictionary = command.validate()
+			var result: Dictionary
+			if route == "ordinary":
+				result = session.commit_command(command)
+			elif route == "asset":
+				var preview: GFAssetImportPreview = GFAssetImportPreview.new()
+				var paths: PackedStringArray = PackedStringArray(["res://addons/gut/images/red.png"])
+				var plan: Dictionary = preview.prepare(
+					paths,
+					edits,
+					1
+				)
+				result = preview.commit(
+					plan.ticket,
+					1,
+					session
+				)
+			else:
+				var manager: UndoRecorder = UndoRecorder.new()
+				var context: GFEditorToolContext = GFEditorToolContext.new() if route == "external" else null
+				if context != null:
+					context.undo_manager = manager
+				result = session.commit_property_preview(
+					command,
+					before.entries,
+					context
+				)
+				assert_eq(manager.actions, 0)
+				manager.history.free()
+			assert_false(result.ok)
+			assert_eq(
+				target.get(field),
+				original
+			)
+			assert_eq(
+				session.get_history_count(),
+				0
+			)
+			assert_eq(
+				before.entries[0].new_value,
+				requested
+			)
+			if route != "asset":
+				var report: Dictionary = command.get_transaction_report()
+				assert_false(report.ok)
+				assert_true(report.rolled_back)
+				assert_false(report.issues.is_empty())
+				if not report.issues.is_empty():
+					assert_eq(
+						report.issues[0].kind,
+						&"final_state_mismatch"
+					)
