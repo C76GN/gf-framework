@@ -9,6 +9,14 @@ class_name GFUtf8
 extends RefCounted
 
 
+# --- 常量 ---
+
+## 每字节最高位。八个字节均为 ASCII 时可直接跳过，不依赖字节序。
+## [br]
+## @api private
+const _HIGH_BITS: int = ~0x7f7f7f7f7f7f7f7f
+
+
 # --- 公共方法 ---
 
 ## 检查 UTF-8 编码及 Godot 字符串无法保留的原始零字节。允许编码签名，是否保留由文本协议决定。
@@ -35,10 +43,13 @@ static func is_decodable_text(bytes: PackedByteArray) -> bool:
 ## @return 截断、过长编码、代理区或超出 Unicode 上限时为 false。
 static func is_valid(bytes: PackedByteArray) -> bool:
 	var index: int = 0
+	var last_block: int = bytes.size() - 8
 	while index < bytes.size():
 		var first: int = bytes[index]
 		if first <= 0x7f:
 			index += 1
+			while index <= last_block and (bytes.decode_u64(index) & _HIGH_BITS) == 0:
+				index += 8
 			continue
 		if first >= 0xc2 and first <= 0xdf:
 			if not _has_utf8_continuations(

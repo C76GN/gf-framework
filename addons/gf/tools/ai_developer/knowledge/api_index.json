@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "04d2fd4ce20431e3a767344122d08e80896950a66ec9bffdc7f264a643d47d14",
+  "source_digest": "379724a35cc6def008635a3ebb1e661b51264e931538ff8de780b1f26785555d",
   "class_count": 961,
   "autoload_count": 1,
   "package_count": 64,
@@ -87486,7 +87486,7 @@
           "kind": "func",
           "name": "begin_rect_query",
           "signature": "func begin_rect_query(world_rect: Rect2, fully_contained: bool = false) -> GFSpatialCanvasRectCursor",
-          "summary": "以固定修订开始完整矩形枚举，每页按槽位顺序检查。",
+          "summary": "在固定修订内完整枚举矩形命中。所有页合计每个命中 ID 恰好一次，不保证顺序。",
           "visibility": "public"
         },
         {
@@ -87910,8 +87910,8 @@
         {
           "kind": "func",
           "name": "read_page",
-          "signature": "func read_page(max_checked: int = 256, max_results: int = 128) -> Dictionary",
-          "summary": "推进一次枚举，画布变更或被释放时返回 stale。",
+          "signature": "func read_page(max_work: int = 256, max_results: int = 128) -> Dictionary",
+          "summary": "推进一次无序枚举。条目变更或画布被释放后，未完成的游标返回 stale，应丢弃已有结果。",
           "visibility": "public"
         }
       ]

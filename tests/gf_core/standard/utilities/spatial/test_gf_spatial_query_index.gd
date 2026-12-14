@@ -114,6 +114,61 @@ func test_spatial_query_index_2d_quadtree_expands_configured_bounds_to_records()
 	)
 
 
+func test_name_rect_walk_rejects_rebuilt_tree_even_when_entities_are_unchanged() -> void:
+	var index: GF_SPATIAL_QUERY_INDEX_2D_SCRIPT = GF_SPATIAL_QUERY_INDEX_2D_SCRIPT.new()
+	for i: int in 96:
+		var _added: bool = index.upsert(
+			StringName(str(i)),
+			Rect2(
+				i * 4,
+				0,
+				2,
+				2
+			)
+		)
+	var _hits: Array[Variant] = index.query_point(Vector2.ONE)
+	var walk: Callable = index._begin_name_rect_walk(
+		Rect2(
+			0,
+			0,
+			160,
+			3
+		),
+		false
+	)
+	assert_true(walk.is_valid())
+	var removals: Dictionary[StringName, bool] = { &"1": true }
+	var updates: Dictionary[StringName, Rect2] = {
+		&"0": Rect2(
+			3000,
+			0,
+			1,
+			1
+		),
+		&"bad": Rect2(
+			INF,
+			0,
+			1,
+			1
+		),
+	}
+	assert_false(index._apply_name_edits(removals, updates))
+	assert_true(index.has_entity(&"1"))
+	assert_eq(
+		index.query_point(Vector2.ONE),
+		[&"0"]
+	)
+	var first: Dictionary = walk.call(1, 1)
+	assert_eq(
+		GFVariantData.get_option_string_name(first, "status"),
+		&"more"
+	)
+	index.auto_index_threshold = 65
+	var _rebuilt: Array[Variant] = index.query_point(Vector2.ONE)
+	var page: Dictionary = walk.call(32, 4)
+	assert_true(page.is_empty())
+
+
 func test_spatial_query_index_2d_warm_results_match_linear_after_replacement_and_removal() -> void:
 	var index: GF_SPATIAL_QUERY_INDEX_2D_SCRIPT = GF_SPATIAL_QUERY_INDEX_2D_SCRIPT.new()
 	index.auto_index_threshold = 2

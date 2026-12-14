@@ -78,11 +78,32 @@ if report.ok:
 
 每项预算可单独指定正整数。上例将这个文件的字节上限提高到 16 MiB，节点上限仍为 131072。文件先检查长度，词法扫描在 Godot 构造对象树之前核对深度、节点数与字符串长度。读取和解析是同步操作，可放在项目的后台线程。进程峰值内存还包括解码文本和对象树的开销。内容字段、依赖关系与业务身份由导入器校验。
 
-压测使用 16 MiB 字节上限和 1048576 个节点上限，并开启重复键检查。在 Windows x86-64、Godot 4.7.2 headless、同期执行框架验证的环境下，读取 GF 的 API 索引（4,206,434 字节），三次独立进程的工作线程耗时中位数为 5.02 秒，进程工作集峰值最大约 143 MiB。将同一索引中的类记录重复组成顶层数组（16,776,966 字节）时，分别为 22.24 秒和 365 MiB。文件形状、引擎构建和设备都会影响结果。可用 `godot --headless --path . --script res://tools/benchmarks/json_document_import.gd -- <文件绝对路径>` 测量自己的文件。脚本输出线程耗时与 Godot 分配器计数，工作集取自系统进程计数器。
+以下是引入分块校验前的历史测量。压测使用 16 MiB 字节上限和 1048576 个节点上限，并开启重复键检查。在 Windows x86-64、Godot 4.7.2 headless、同期执行框架验证的环境下，读取 GF 的 API 索引（4,206,434 字节），三次独立进程的工作线程耗时中位数为 5.02 秒，进程工作集峰值最大约 143 MiB。将同一索引中的类记录重复组成顶层数组（16,776,966 字节）时，分别为 22.24 秒和 365 MiB。文件形状、引擎构建和设备都会影响结果。可用 `godot --headless --path . --script res://tools/benchmarks/json_document_import.gd -- <文件绝对路径>` 测量自己的文件。脚本输出线程耗时与 Godot 分配器计数，工作集取自系统进程计数器。
 
-报告包含 `ok`、`data`、`source_path`、`size_bytes`、`error_kind`、`error` 和四项实际预算。成功的 `data` 为项目允许的容器，失败为 `null`。无效策略返回 `invalid_options`，根不符返回 `invalid_root_type`，四种超限依次为 `payload_too_large`、`nesting_too_deep`、`too_many_nodes` 和 `string_too_long`。打开失败、读取或 UTF-8 失败、JSON 解析失败分别由 `open_failed`、`read_failed`、`parse_failed` 标识。
+**JSON 读取结果与错误码**
 
-默认采用同名成员最后一个值。设置 `reject_duplicate_members` 后，同一对象中的重复解码名会返回 `duplicate_member` 和第二处的字符偏移，包括由不同转义写成的相同键。设置 `include_content_sha256` 可取得本次完整原文的摘要，原文未读全时摘要为空。原始 NUL、解码成 U+0000 的字符串和非有限数值均被拒绝。GF Variant 标记的还原与后续遍历预算由上层 codec 负责。
+文件、原始字节和驻留文本的报告都包含 `ok`、`data`、`source_path`、`size_bytes`、`error_kind`、`error_code`、`error` 和四项实际预算。成功时三个错误字段均为空串。失败时 `data` 为 `null`。优先用 `error_code` 选择具体处理方式，遇到未知码按 `error_kind` 回退。`error` 供人阅读，内容可能随诊断改进而变化。
+
+| error_kind | error_code | 如何处理 |
+| --- | --- | --- |
+| `invalid_options` | `unknown_option`、`invalid_policy`、`invalid_budget` | 检查选项名称、根或开关类型、正整数预算 |
+| `open_failed` | `file_open_failed` | 检查路径和读取权限 |
+| `read_failed` | `file_read_failed`、`file_changed` | 发生读取错误，或前后长度、实读字节数不符。文件稳定后可重新读取 |
+| `read_failed` | `utf8_invalid` | 检查文件或字节的 UTF-8 编码 |
+| `payload_too_large` | `byte_limit` | 检查 UTF-8 字节预算 |
+| `nesting_too_deep` | `nesting_depth_limit` | 检查嵌套层数 |
+| `too_many_nodes` | `node_limit` | 检查节点总数，成员名也要计数 |
+| `string_too_long` | `string_length_limit` | 检查解码后的单个键或字符串 |
+| `parse_failed` | `raw_nul_byte`、`escaped_nul_character` | 去掉原始零字节或解码为 U+0000 的转义 |
+| `parse_failed` | `invalid_number`、`number_unrepresentable`、`number_not_finite` | 分别检查数字语法、归一化后的指数范围、浮点有限性 |
+| `parse_failed` | `parse_failed` | 检查其他 JSON 语法错误 |
+| `number_out_of_range` | `integer_out_of_range` | 精确整数模式下整数超出 int64 范围，检查 `pointer` 和 `span` |
+| `invalid_root_type` | `invalid_root_type` | 检查文档根与调用方声明是否一致 |
+| `duplicate_member` | `duplicate_member` | 检查同一对象内解码后相同的键，包括不同的转义写法 |
+
+默认使用同名成员的最后一个值。开启 `reject_duplicate_members` 时，先验证输入、预算、语法和数值，再检查根类型，最后报告第一个重名位置。普通模式在诊断中提供第二处键的字符偏移，精确整数模式提供 JSON Pointer 和源码范围。例如要求对象根时，`[{"x":1,"x":2}]` 返回 `invalid_root_type`，`{"x":1,"x":}` 返回 `parse_failed`。
+
+`include_content_sha256` 请求完整、预算内原文的 SHA-256。内容无效也可有摘要。零字节输入返回空内容的摘要和 `parse_failed`。未读全或超预算时摘要为空串。文件入口只核对长度和实读数量，无法判断同长度的并发替换。GF Variant 标记的还原与后续遍历预算由上层 codec 负责。
 
 `GFDependencyGraphTools` 提供字符串 ID 依赖图的依赖优先排序、缺失依赖记录和循环路径诊断。依赖 ID 输入会过滤空值、裁剪空白并去重。扩展 manifest、内容包和项目工具可以复用同一套轻量机制，但具体节点类型、启用策略和版本约束仍留在调用方。
 

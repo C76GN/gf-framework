@@ -4693,7 +4693,7 @@ func test_rectangle_cursor_is_bounded_and_atomic_edits_publish_once() -> void:
 		&"more"
 	)
 	assert_eq(
-		GFVariantData.get_option_int(first, "examined"),
+		GFVariantData.get_option_int(first, "items_examined"),
 		2
 	)
 	assert_eq(
@@ -4787,3 +4787,542 @@ func test_rectangle_cursor_is_bounded_and_atomic_edits_publish_once() -> void:
 		),
 		&"stale"
 	)
+
+
+func test_rect_walk_reuses_warm_tree_without_building_or_switching_during_scan() -> void:
+	var canvas: GFSpatialCanvas2D = _make_canvas()
+	var expected: PackedStringArray = PackedStringArray()
+	for i: int in 10000:
+		var key: String = str(i + 1)
+		var xy: Vector2 = Vector2(
+			i % 100,
+			floori(i / 100.0)
+		) * 80.0
+		var _added: bool = canvas.upsert_item(
+			StringName(key),
+			Rect2(
+				xy,
+				Vector2(32, 32)
+			)
+		)
+		var _kept: bool = expected.append(key)
+	expected.sort()
+	var sparse: Rect2 = Rect2(
+		7920,
+		7920,
+		40,
+		40
+	)
+	var cold: GFSpatialCanvasRectCursor = canvas.begin_rect_query(sparse)
+	var first: Dictionary = cold.read_page(1, 1)
+	assert_eq(
+		_page_status(first),
+		&"more"
+	)
+	assert_eq(
+		GFVariantData.get_option_int(first, "items_examined"),
+		1
+	)
+	assert_eq(
+		GFVariantData.get_option_int(first, "nodes_visited"),
+		0
+	)
+	var still_cold: Dictionary = canvas.begin_rect_query(sparse).read_page(1, 1)
+	assert_eq(
+		GFVariantData.get_option_int(still_cold, "items_examined"),
+		1
+	)
+	assert_eq(
+		canvas.query_items_at(Vector2.ONE),
+		PackedStringArray(["1"])
+	)
+	var warm: GFSpatialCanvasRectCursor = canvas.begin_rect_query(sparse)
+	var head: Dictionary = warm.read_page(1, 1)
+	assert_eq(
+		_page_status(head),
+		&"more"
+	)
+	assert_eq(
+		GFVariantData.get_option_int(head, "nodes_visited"),
+		1
+	)
+	assert_eq(
+		GFVariantData.get_option_int(head, "items_examined"),
+		0
+	)
+	assert_eq(
+		_page_ids(head),
+		PackedStringArray()
+	)
+	var rest: Dictionary = cold.read_page(10000, 256)
+	assert_eq(
+		_page_status(rest),
+		&"done"
+	)
+	assert_eq(
+		GFVariantData.get_option_int(rest, "nodes_visited"),
+		0
+	)
+	assert_eq(
+		GFVariantData.get_option_int(rest, "items_examined"),
+		9999
+	)
+	assert_eq(
+		_page_status(warm.read_page(0, 1)),
+		&"invalid_budget"
+	)
+	assert_eq(
+		_page_status(warm.read_page(1, 0)),
+		&"invalid_budget"
+	)
+	var page: Dictionary = warm.read_page(255, 256)
+	assert_eq(
+		_page_status(page),
+		&"done"
+	)
+	assert_eq(
+		_page_ids(page),
+		_page_ids(rest)
+	)
+	assert_eq(
+		_page_ids(page),
+		PackedStringArray(["10000"])
+	)
+	assert_lt(
+		_page_work(page),
+		255
+	)
+	assert_eq(
+		_page_status(warm.read_page()),
+		&"done"
+	)
+	assert_eq(
+		_page_ids(warm.read_page()),
+		PackedStringArray()
+	)
+	var full: Rect2 = Rect2(
+		0,
+		0,
+		8000,
+		8000
+	)
+	var report: Dictionary = canvas.query_rect_report(full)
+	assert_true(GFVariantData.get_option_bool(report, "truncated"))
+	var complete: Dictionary = _drain_rectangle(
+		canvas.begin_rect_query(full),
+		256,
+		256
+	)
+	assert_eq(
+		_page_ids(complete),
+		expected
+	)
+	assert_eq(
+		GFVariantData.get_option_int(complete, "pages"),
+		40
+	)
+	assert_eq(
+		GFVariantData.get_option_int(complete, "nodes"),
+		0
+	)
+	var almost: Rect2 = Rect2(
+		0,
+		0,
+		7900,
+		8000
+	)
+	var near: Dictionary = _drain_rectangle(
+		canvas.begin_rect_query(almost),
+		256,
+		256
+	)
+	var partial: PackedStringArray = PackedStringArray()
+	for key: String in expected:
+		if key.to_int() % 100 != 0:
+			var _appended: bool = partial.append(key)
+	assert_eq(
+		_page_ids(near),
+		partial
+	)
+	assert_lte(
+		GFVariantData.get_option_int(near, "pages"),
+		40
+	)
+	assert_gt(
+		GFVariantData.get_option_int(near, "nodes"),
+		0
+	)
+	assert_lt(
+		GFVariantData.get_option_int(near, "nodes"),
+		512
+	)
+
+
+func test_indexed_rectangle_resumes_inside_large_leaves_and_matches_linear_selection() -> void:
+	var canvas: GFSpatialCanvas2D = _make_canvas()
+	for i: int in 128:
+		var side: float = float(i % 10 + 1)
+		var bounds: Rect2 = Rect2(
+			-side,
+			-side,
+			2 * side,
+			2 * side
+		)
+		var _accepted: bool = canvas.upsert_item(
+			StringName(str(i + 1)),
+			bounds,
+			{ "selectable": false }
+		)
+	assert_true(
+		canvas.upsert_item(
+			&"far",
+			Rect2(
+				500,
+				0,
+				2,
+				2
+			)
+		)
+	)
+	var area: Rect2 = Rect2(
+		5,
+		5,
+		-10,
+		-10
+	)
+	for contained: bool in [true, false]:
+		var _invalidated: bool = canvas.upsert_item(
+			&"far",
+			Rect2(
+				500,
+				0,
+				2,
+				2
+			)
+		)
+		var reference: Dictionary = _drain_rectangle(
+			canvas.begin_rect_query(area, contained),
+			64,
+			32
+		)
+		var _hits: PackedStringArray = canvas.query_items_at(Vector2.ZERO)
+		var actual: Dictionary = _drain_rectangle(
+			canvas.begin_rect_query(area, contained),
+			7,
+			3
+		)
+		assert_eq(
+			_page_ids(actual),
+			_page_ids(reference)
+		)
+		assert_eq(
+			GFVariantData.get_option_int(actual, "items"),
+			128
+		)
+		assert_gt(
+			GFVariantData.get_option_int(actual, "nodes"),
+			0
+		)
+		var ids: PackedStringArray = _page_ids(actual)
+		assert_eq(
+			ids.size(),
+			65 if contained else 128
+		)
+	var outside: GFSpatialCanvasRectCursor = canvas.begin_rect_query(
+		Rect2(
+			900,
+			900,
+			1,
+			1
+		)
+	)
+	var pruned: Dictionary = outside.read_page(1, 1)
+	assert_eq(
+		_page_status(pruned),
+		&"done"
+	)
+	assert_eq(
+		GFVariantData.get_option_int(pruned, "nodes_visited"),
+		1
+	)
+	assert_eq(
+		GFVariantData.get_option_int(pruned, "items_examined"),
+		0
+	)
+
+
+func test_rejected_batch_preserves_cold_and_warm_cursors_on_normalization_overflow() -> void:
+	var canvas: GFSpatialCanvas2D = _make_canvas()
+	for i: int in 128:
+		var _added: bool = canvas.upsert_item(
+			StringName(str(i)),
+			Rect2(
+				i * 4,
+				0,
+				3,
+				3
+			)
+		)
+	var area: Rect2 = Rect2(
+		0,
+		0,
+		31,
+		16
+	)
+	var cold: GFSpatialCanvasRectCursor = canvas.begin_rect_query(area)
+	assert_eq(
+		canvas.query_items_at(Vector2.ONE),
+		PackedStringArray(["0"])
+	)
+	var warm: GFSpatialCanvasRectCursor = canvas.begin_rect_query(area)
+	assert_eq(
+		_page_status(cold.read_page(1, 1)),
+		&"more"
+	)
+	assert_eq(
+		GFVariantData.get_option_int(
+			warm.read_page(1, 1),
+			"nodes_visited"
+		),
+		1
+	)
+	# 单精度原始终点有限，翻转负宽度后再次相加会溢出。
+	var overflow: Rect2 = Rect2(
+		3.4028234663852886e38,
+		0,
+		-3 * pow(2, 103),
+		4
+	)
+	assert_false(
+		canvas.apply_item_edits(
+			["10"],
+			[
+				{
+					"id": "0",
+					"bounds": Rect2(
+						3000,
+						0,
+						1,
+						1
+					),
+				},
+				{ "id": "overflow", "bounds": overflow },
+			]
+		)
+	)
+	assert_null(canvas.begin_rect_query(overflow))
+	assert_false(
+		GFVariantData.get_option_bool(
+			canvas.query_rect_report(overflow),
+			"ok"
+		)
+	)
+	var page: Dictionary = warm.read_page()
+	assert_eq(
+		_page_status(page),
+		&"done"
+	)
+	assert_eq(
+		_page_ids(page).size(),
+		8
+	)
+	assert_eq(
+		_page_status(cold.read_page()),
+		&"done"
+	)
+	assert_eq(
+		canvas.query_items_at(Vector2.ONE),
+		PackedStringArray(["0"])
+	)
+	assert_eq(
+		canvas.query_items_at(Vector2(41, 1)),
+		PackedStringArray(["10"])
+	)
+
+
+func test_warm_single_leaf_rejects_disjoint_area_in_one_visit() -> void:
+	var canvas: GFSpatialCanvas2D = _make_canvas()
+	for i: int in 10000:
+		var _added: bool = canvas.upsert_item(
+			StringName(str(i)),
+			Rect2(
+				0,
+				0,
+				2,
+				2
+			)
+		)
+	var _hits: PackedStringArray = canvas.query_items_at(Vector2(4, 4))
+	var cursor: GFSpatialCanvasRectCursor = canvas.begin_rect_query(
+		Rect2(
+			4,
+			4,
+			1,
+			1
+		)
+	)
+	var page: Dictionary = cursor.read_page(1, 1)
+	assert_eq(
+		_page_status(page),
+		&"done"
+	)
+	assert_eq(
+		GFVariantData.get_option_int(page, "nodes_visited"),
+		1
+	)
+	assert_eq(
+		GFVariantData.get_option_int(page, "items_examined"),
+		0
+	)
+	assert_eq(
+		_page_ids(page),
+		PackedStringArray()
+	)
+
+
+func test_indexed_walk_stays_independent_and_rejects_invalidated_storage() -> void:
+	var canvas: GFSpatialCanvas2D = GFSpatialCanvas2D.new()
+	for i: int in 96:
+		var _added: bool = canvas.upsert_item(
+			StringName(str(i)),
+			Rect2(
+				i * 4,
+				0,
+				2,
+				2
+			)
+		)
+	var _hits: PackedStringArray = canvas.query_items_at(Vector2.ONE)
+	var area: Rect2 = Rect2(
+		0,
+		0,
+		160,
+		3
+	)
+	var a: GFSpatialCanvasRectCursor = canvas.begin_rect_query(area)
+	var b: GFSpatialCanvasRectCursor = canvas.begin_rect_query(area)
+	assert_eq(
+		_page_status(a.read_page(1, 1)),
+		&"more"
+	)
+	assert_eq(
+		_page_status(b.read_page(2, 1)),
+		&"more"
+	)
+	assert_false(
+		canvas.apply_item_edits(
+			["missing"],
+			[]
+		)
+	)
+	var first: Dictionary = _drain_rectangle(
+		a,
+		11,
+		3
+	)
+	var second: Dictionary = _drain_rectangle(
+		b,
+		7,
+		2
+	)
+	assert_eq(
+		_page_ids(first),
+		_page_ids(second)
+	)
+	var ids: PackedStringArray = _page_ids(first)
+	assert_eq(
+		ids.size(),
+		40
+	)
+	var edited: GFSpatialCanvasRectCursor = canvas.begin_rect_query(area)
+	assert_eq(
+		_page_status(edited.read_page(8, 1)),
+		&"more"
+	)
+	assert_true(
+		canvas.apply_item_edits(
+			["3"],
+			[]
+		)
+	)
+	assert_eq(
+		_page_status(edited.read_page()),
+		&"stale"
+	)
+	assert_eq(
+		_page_ids(edited.read_page()),
+		PackedStringArray()
+	)
+	var _reindexed: PackedStringArray = canvas.query_items_at(Vector2.ONE)
+	var detached: GFSpatialCanvasRectCursor = canvas.begin_rect_query(area)
+	canvas.free()
+	assert_eq(
+		_page_status(detached.read_page()),
+		&"stale"
+	)
+	assert_eq(
+		_page_status(a.read_page()),
+		&"done"
+	)
+
+
+func _page_status(page: Dictionary) -> StringName:
+	return page.status
+
+
+func _page_ids(page: Dictionary) -> PackedStringArray:
+	return page.ids
+
+
+func _page_work(page: Dictionary) -> int:
+	var nodes: int = page.nodes_visited
+	var items: int = page.items_examined
+	return nodes + items
+
+
+func _drain_rectangle(
+	cursor: GFSpatialCanvasRectCursor,
+	work: int,
+	results: int
+) -> Dictionary:
+	var ids: PackedStringArray = PackedStringArray()
+	var nodes: int = 0
+	var items: int = 0
+	var pages: int = 0
+	while pages < 1000:
+		var page: Dictionary = cursor.read_page(work, results)
+		var visits: int = page.nodes_visited
+		var examined: int = page.items_examined
+		var batch: PackedStringArray = _page_ids(page)
+		assert_lte(
+			visits + examined,
+			work
+		)
+		assert_lte(
+			batch.size(),
+			results
+		)
+		pages += 1
+		nodes += visits
+		items += examined
+		ids.append_array(batch)
+		if _page_status(page) == &"done":
+			ids.sort()
+			return {
+				"ids": ids,
+				"pages": pages,
+				"nodes": nodes,
+				"items": items,
+			}
+		assert_eq(
+			_page_status(page),
+			&"more"
+		)
+		assert_gt(
+			visits + examined,
+			0
+		)
+		if _page_status(page) != &"more" or visits + examined == 0:
+			break
+	fail_test("Rectangle cursor did not finish.")
+	return {}

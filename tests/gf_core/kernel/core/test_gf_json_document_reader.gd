@@ -11,6 +11,7 @@ const EXTENSION_READER = preload("res://addons/gf/kernel/extension/gf_extension_
 const REPORT_KEYS: Array[String] = [
 	"data",
 	"error",
+	"error_code",
 	"error_kind",
 	"max_bytes",
 	"max_depth",
@@ -24,6 +25,7 @@ const INTERNAL_DIGEST_REPORT_KEYS: Array[String] = [
 	"content_sha256",
 	"data",
 	"error",
+	"error_code",
 	"error_kind",
 	"max_bytes",
 	"max_depth",
@@ -43,6 +45,431 @@ func after_each() -> void:
 
 
 # --- 测试用例 ---
+
+func test_empty_document_is_complete_for_hashing_even_when_parsing_fails() -> void:
+	var root: GFJsonDocumentReader.Root = GFJsonDocumentReader.Root.OBJECT
+	var options: Dictionary = { "include_content_sha256": true }
+	var empty: PackedByteArray = PackedByteArray()
+	_write_text_fixture(USER_FIXTURE_PATH, "")
+	for report: Dictionary in [
+		GFJsonDocumentReader.read_file(
+			USER_FIXTURE_PATH,
+			root,
+			options
+		),
+		GFJsonDocumentReader.parse_bytes(
+			empty,
+			root,
+			options
+		),
+		GFJsonDocumentReader.parse_text(
+			"",
+			root,
+			options
+		),
+	]:
+		assert_eq(
+			_option_string(report, "error_kind"),
+			"parse_failed"
+		)
+		assert_eq(
+			_option_string(report, "error_code"),
+			"parse_failed"
+		)
+		assert_eq(
+			_option_int(report, "size_bytes"),
+			0
+		)
+		assert_eq(
+			_option_string(report, "content_sha256"),
+			"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+		)
+	assert_false(GFJsonDocumentReader.parse_bytes(empty, root).has("content_sha256"))
+
+
+func test_read_status_checks_actual_length_even_at_eof() -> void:
+	assert_eq(
+		GFJsonDocumentReader._read_failure_code(
+			0,
+			0,
+			0,
+			OK
+		),
+		""
+	)
+	assert_eq(
+		GFJsonDocumentReader._read_failure_code(
+			5,
+			5,
+			5,
+			ERR_FILE_EOF
+		),
+		""
+	)
+	assert_eq(
+		GFJsonDocumentReader._read_failure_code(
+			5,
+			5,
+			3,
+			ERR_FILE_EOF
+		),
+		"file_changed"
+	)
+	assert_eq(
+		GFJsonDocumentReader._read_failure_code(
+			5,
+			6,
+			5,
+			OK
+		),
+		"file_changed"
+	)
+	assert_eq(
+		GFJsonDocumentReader._read_failure_code(
+			5,
+			3,
+			3,
+			ERR_FILE_CANT_READ
+		),
+		"file_read_failed"
+	)
+
+
+func test_error_codes_and_precedence_are_shared_across_entries() -> void:
+	var root: GFJsonDocumentReader.Root = GFJsonDocumentReader.Root.OBJECT
+	var cases: Array[Array] = [
+		[
+			"{}",
+			"",
+			"",
+			{},
+		],
+		[
+			"{}",
+			"invalid_options",
+			"unknown_option",
+			{ "other": true },
+		],
+		[
+			"{}",
+			"invalid_options",
+			"invalid_policy",
+			{ "exact_integers": 42 },
+		],
+		[
+			"{}",
+			"invalid_options",
+			"invalid_budget",
+			{ "max_bytes": 0 },
+		],
+		[
+			"{}",
+			"payload_too_large",
+			"byte_limit",
+			{ "max_bytes": 1 },
+		],
+		[
+			'{"x":[]}',
+			"nesting_too_deep",
+			"nesting_depth_limit",
+			{ "max_depth": 1 },
+		],
+		[
+			'{"x":1}',
+			"too_many_nodes",
+			"node_limit",
+			{ "max_nodes": 2 },
+		],
+		[
+			'{"xx":0}',
+			"string_too_long",
+			"string_length_limit",
+			{ "max_string_chars": 1 },
+		],
+		[
+			'{"a":"\\u0000"}',
+			"parse_failed",
+			"escaped_nul_character",
+			{},
+		],
+		[
+			'{"x":1,"x":}',
+			"parse_failed",
+			"parse_failed",
+			{},
+		],
+		[
+			'{"x":1,"\\u0078":}',
+			"parse_failed",
+			"parse_failed",
+			{ "max_nodes": 4 },
+		],
+		[
+			'{"x":1,"x":2,',
+			"parse_failed",
+			"parse_failed",
+			{},
+		],
+		[
+			'[{"x":1,"x":2}]',
+			"invalid_root_type",
+			"invalid_root_type",
+			{},
+		],
+		[
+			'{"x":1,"\\u0078":2}',
+			"duplicate_member",
+			"duplicate_member",
+			{},
+		],
+		[
+			'{"x":1,"x":2,"n":1e309}',
+			"parse_failed",
+			"number_not_finite",
+			{},
+		],
+		[
+			'{"a":1,"b":}',
+			"parse_failed",
+			"parse_failed",
+			{ "max_nodes": 4 },
+		],
+		[
+			'{"a":1,"b":?}',
+			"parse_failed",
+			"parse_failed",
+			{ "max_nodes": 4 },
+		],
+		[
+			'{"a":1"b":2}',
+			"parse_failed",
+			"parse_failed",
+			{},
+		],
+		[
+			'{"a":1 "b":2}',
+			"parse_failed",
+			"parse_failed",
+			{},
+		],
+		[
+			'{"a":1.5e1"b":2}',
+			"parse_failed",
+			"parse_failed",
+			{},
+		],
+		[
+			'{"n":1e}',
+			"parse_failed",
+			"invalid_number",
+			{},
+		],
+		[
+			'{"n":1.}',
+			"parse_failed",
+			"invalid_number",
+			{},
+		],
+		[
+			'{"n":01}',
+			"parse_failed",
+			"invalid_number",
+			{},
+		],
+		[
+			'{"n":1e99999}',
+			"parse_failed",
+			"number_unrepresentable",
+			{},
+		],
+	]
+	for row: Array in cases:
+		var source: String = row[0]
+		var expected_kind: String = row[1]
+		var expected_code: String = row[2]
+		var overrides: Dictionary = row[3]
+		_write_text_fixture(USER_FIXTURE_PATH, source)
+		for exact: bool in [false, true]:
+			var options: Dictionary = { "exact_integers": exact, "reject_duplicate_members": true }
+			options.merge(overrides, true)
+			for report: Dictionary in [
+				GFJsonDocumentReader.read_file(
+					USER_FIXTURE_PATH,
+					root,
+					options
+				),
+				GFJsonDocumentReader.parse_bytes(
+					source.to_utf8_buffer(),
+					root,
+					options
+				),
+				GFJsonDocumentReader.parse_text(
+					source,
+					root,
+					options
+				),
+			]:
+				assert_eq(
+					_option_string(report, "error_kind"),
+					expected_kind,
+					source
+				)
+				assert_eq(
+					_option_string(
+						report,
+						"error_code",
+						"missing"
+					),
+					expected_code,
+					source
+				)
+				assert_eq(
+					_option_bool(report, "ok"),
+					expected_code == "",
+					source
+				)
+				if expected_code != "":
+					var empty: bool = report.data == null
+					assert_true(empty)
+				if expected_code == "parse_failed" and overrides.has("max_nodes"):
+					assert_false(
+						_option_string(report, "error").contains("max_nodes"),
+						source
+					)
+				if exact and expected_code == "duplicate_member":
+					assert_eq(
+						_option_string(report, "pointer"),
+						"/x"
+					)
+					assert_false(_option_dictionary(report, "span").is_empty())
+
+
+func test_exact_duplicate_keeps_first_location_and_yields_to_overflow() -> void:
+	var options: Dictionary = { "exact_integers": true, "reject_duplicate_members": true }
+	var root: GFJsonDocumentReader.Root = GFJsonDocumentReader.Root.OBJECT
+	var report: Dictionary = GFJsonDocumentReader.parse_text(
+		'{"a/b":{"~":0,"~":1},"a/b":true}',
+		root,
+		options
+	)
+	assert_eq(
+		_option_string(report, "pointer"),
+		"/a~1b/~0"
+	)
+	var overflow: Dictionary = GFJsonDocumentReader.parse_text(
+		'{"a":0,"a":1,"n":9223372036854775808}',
+		root,
+		options
+	)
+	assert_eq(
+		_option_string(overflow, "error_code"),
+		"integer_out_of_range"
+	)
+	assert_eq(
+		_option_string(overflow, "pointer"),
+		"/n"
+	)
+
+
+func test_long_runs_and_dense_escapes_preserve_decoded_values_and_error_spans() -> void:
+	var root: GFJsonDocumentReader.Root = GFJsonDocumentReader.Root.OBJECT
+	var run: String = "界".repeat(8192)
+	var encoded: String = run + '\\n\\t\\ud83d\\ude00'.repeat(128) + run
+	var decoded: String = run + "\n\t😀".repeat(128) + run
+	for exact: bool in [false, true]:
+		var report: Dictionary = GFJsonDocumentReader.parse_text(
+			'{"s":"' + encoded + '"}',
+			root,
+			{ "exact_integers": exact, "max_string_chars": decoded.length() }
+		)
+		assert_eq(
+			_option_dictionary(report, "data"),
+			{ "s": decoded }
+		)
+	var prefix: String = '"s":0,"s":"' + encoded + '","x":[{"a/b":'
+	var options: Dictionary = { "exact_integers": true, "reject_duplicate_members": true }
+	var failure: Dictionary = GFJsonDocumentReader.parse_text(
+		"{\r\n" + prefix + "9223372036854775808}]}",
+		root,
+		options
+	)
+	assert_eq(
+		_option_string(failure, "error_code"),
+		"integer_out_of_range"
+	)
+	assert_eq(
+		_option_string(failure, "pointer"),
+		"/x/0/a~1b"
+	)
+	var span: Dictionary = _option_dictionary(failure, "span")
+	assert_eq(
+		_option_int(span, "line"),
+		2
+	)
+	assert_eq(
+		_option_int(span, "column"),
+		prefix.length() + 1
+	)
+
+
+func test_ascii_blocks_and_long_string_boundaries_keep_scalar_checks() -> void:
+	var root: GFJsonDocumentReader.Root = GFJsonDocumentReader.Root.OBJECT
+	for size: int in [
+		63,
+		64,
+		65,
+		128,
+		8192,
+	]:
+		var run: String = "界".repeat(size)
+		var prefix: String = '{"name":"' + run
+		var source: String = prefix + '\\ud83d\\ude00' + run + '"}'
+		var options: Dictionary = { "max_string_chars": size * 2 + 1, "reject_duplicate_members": true }
+		var valid: Dictionary = GFJsonDocumentReader.parse_bytes(
+			source.to_utf8_buffer(),
+			root,
+			options
+		)
+		assert_eq(
+			_option_dictionary(valid, "data"),
+			{ "name": run + "😀" + run }
+		)
+		options.max_string_chars = size * 2
+		var limited: Dictionary = GFJsonDocumentReader.parse_text(
+			source,
+			root,
+			options
+		)
+		assert_eq(
+			_option_string(limited, "error_code"),
+			"string_length_limit"
+		)
+		for tail: String in [
+			"\n",
+			"\\u0000",
+			"\\udc00",
+			"\\q",
+		]:
+			var invalid: Dictionary = GFJsonDocumentReader.parse_text(
+				prefix + tail + '"}',
+				root
+			)
+			assert_eq(
+				_option_string(invalid, "error_kind"),
+				"parse_failed"
+			)
+	for position: int in 16:
+		var bytes: PackedByteArray = ("a".repeat(64) + "🌙").to_utf8_buffer()
+		assert_true(GFUtf8.is_valid(bytes))
+		bytes[32 + position] = 0xff
+		assert_false(GFUtf8.is_valid(bytes))
+		bytes[0] = 0
+		var both: Dictionary = GFJsonDocumentReader.parse_bytes(bytes, root)
+		assert_eq(
+			_option_string(both, "error_code"),
+			"raw_nul_byte"
+		)
+
 
 func test_bytes_and_file_share_encoding_budgets_and_digest() -> void:
 	var root: GFJsonDocumentReader.Root = GFJsonDocumentReader.Root.OBJECT
@@ -273,8 +700,13 @@ func test_unique_members_compare_decoded_names_in_each_object_across_entries() -
 					source
 				)
 				assert_eq(
+					_option_string(report, "error_code"),
+					"duplicate_member",
+					source
+				)
+				assert_string_contains(
 					_option_string(report, "error"),
-					"[GFJsonDocumentReader][json_document_reader.duplicate_member] Repeated object member at character offset %d." % expected_offset,
+					"offset %d" % expected_offset,
 					source
 				)
 
@@ -286,9 +718,9 @@ func test_unique_members_preserve_syntax_root_and_budget_failures() -> void:
 		_option_string(overwritten, "error_kind"),
 		"parse_failed"
 	)
-	assert_string_contains(
-		_option_string(overwritten, "error"),
-		"json_document_reader.number_not_finite"
+	assert_eq(
+		_option_string(overwritten, "error_code"),
+		"number_not_finite"
 	)
 	var ambiguous_nonfinite: Dictionary = GFJsonDocumentReader.parse_text(
 		'{"a":0,"a":1,"value":1e309}',
@@ -303,9 +735,9 @@ func test_unique_members_preserve_syntax_root_and_budget_failures() -> void:
 		_option_string(ambiguous_nonfinite, "error_kind"),
 		"parse_failed"
 	)
-	assert_string_contains(
-		_option_string(ambiguous_nonfinite, "error"),
-		"json_document_reader.number_not_finite"
+	assert_eq(
+		_option_string(ambiguous_nonfinite, "error_code"),
+		"number_not_finite"
 	)
 	assert_eq(
 		_option_dictionary(
@@ -403,8 +835,8 @@ func test_parse_text_enforces_ascii_and_utf8_byte_boundaries() -> void:
 		"payload_too_large"
 	)
 	assert_eq(
-		_option_string(ascii_over, "error"),
-		"[GFJsonDocumentReader][json_document_reader.input_size_limit] JSON input exceeds the %d byte limit." % (ascii_bytes - 1)
+		_option_string(ascii_over, "error_code"),
+		"byte_limit"
 	)
 	assert_true(
 		_option_bool(utf8_exact, "ok"),
@@ -929,9 +1361,9 @@ func test_read_file_reports_missing_and_invalid_utf8_inputs() -> void:
 		_option_string(missing, "error_kind"),
 		"open_failed"
 	)
-	assert_string_contains(
-		_option_string(missing, "error"),
-		"[GFJsonDocumentReader][json_document_reader.file_open_failed]"
+	assert_eq(
+		_option_string(missing, "error_code"),
+		"file_open_failed"
 	)
 	assert_string_contains(
 		_option_string(missing, "error"),
@@ -972,6 +1404,10 @@ func test_read_file_reports_missing_and_invalid_utf8_inputs() -> void:
 			_option_int(invalid_utf8, "size_bytes"),
 			invalid_sequence.size()
 		)
+		assert_eq(
+			_option_string(invalid_utf8, "error_code"),
+			"utf8_invalid"
+		)
 		assert_true(_option_dictionary(invalid_utf8, "data").is_empty())
 
 	var nul_truncated_bytes: PackedByteArray = PackedByteArray(
@@ -992,6 +1428,10 @@ func test_read_file_reports_missing_and_invalid_utf8_inputs() -> void:
 	assert_eq(
 		_option_int(nul_report, "size_bytes"),
 		nul_truncated_bytes.size()
+	)
+	assert_eq(
+		_option_string(nul_report, "error_code"),
+		"raw_nul_byte"
 	)
 	assert_true(_option_dictionary(nul_report, "data").is_empty())
 

@@ -88,10 +88,11 @@ var strategy: StringName = STRATEGY_AUTO:
 ## @since 7.0.0
 var bounds: Rect2 = Rect2():
 	set(value):
-		if not _SPATIAL_BOUNDS_MATH.is_finite_rect2(value):
+		var normalized: Rect2 = _normalize_rect(value)
+		if not _SPATIAL_BOUNDS_MATH.is_finite_rect2(normalized):
 			push_error("[GFSpatialQueryIndex2D][spatial_query_index2d.bounds_non_finite] bounds must contain only finite values.")
 			return
-		bounds = _normalize_rect(value)
+		bounds = normalized
 		_mark_index_dirty()
 
 ## auto 策略切换到批量 BVH的实体数量阈值。
@@ -145,10 +146,15 @@ var _weak_entity_keys: Dictionary[String, bool] = {}
 ## [br]
 var _quad_tree: GFQuadTreeUtility
 
-## 当前记录代次的批量树；记录或策略变更后清空。
+## 深度优先排列的树节点。每棵子树的节点和条目各占一段连续区间。
 ## [br]
 ## @api private
-var _bvh: _BatchNode
+var _bvh_nodes: Array[_BatchNode] = []
+
+## 按叶子顺序排列的矩形下标，每个下标只出现一次。
+## [br]
+## @api private
+var _bvh_order: Array[int] = []
 
 ## 叶内下标对应的原始矩形，供候选精查使用。
 ## [br]
@@ -238,19 +244,14 @@ func upsert(
 	rect: Rect2,
 	p_metadata: Dictionary = {}
 ) -> bool:
-	if not _SPATIAL_BOUNDS_MATH.is_finite_rect2(rect):
-		return false
-	var entity_key: String = _make_entity_key(entity)
-	if entity_key.is_empty():
-		return false
-
 	var entity_record: Dictionary = _make_record(
 		entity,
-		_normalize_rect(rect),
+		rect,
 		p_metadata
 	)
 	if entity_record.is_empty():
 		return false
+	var entity_key: String = entity_record.identity.key
 	_records[entity_key] = entity_record
 	if entity_record.get("entity_ref") is WeakRef:
 		_weak_entity_keys[entity_key] = true
@@ -602,9 +603,9 @@ func query_records_rect_into(
 ) -> Array[Dictionary]:
 	if clear_output:
 		out_records.clear()
-	if not _SPATIAL_BOUNDS_MATH.is_finite_rect2(area):
-		return out_records
 	var normalized_area: Rect2 = _normalize_rect(area)
+	if not _SPATIAL_BOUNDS_MATH.is_finite_rect2(normalized_area):
+		return out_records
 	_append_records_for_keys(
 		_query_rect_candidate_keys(normalized_area),
 		out_records
@@ -690,7 +691,7 @@ func get_debug_snapshot() -> Dictionary:
 	prune_invalid_entities()
 	var active_strategy: StringName = _get_active_strategy()
 	# 边界不可用时，调试状态仍显示索引尚未尝试构建。
-	var needs_build: bool = _bvh == null and _quad_tree_state == _QuadTreeState.DIRTY
+	var needs_build: bool = _bvh_nodes.is_empty() and _quad_tree_state == _QuadTreeState.DIRTY
 	var invalid_bounds: bool = _quad_tree_state == _QuadTreeState.BOUNDS_UNAVAILABLE
 	return {
 		"strategy": strategy,
@@ -698,8 +699,8 @@ func get_debug_snapshot() -> Dictionary:
 		"bounds": bounds,
 		"entity_count": _records.size(),
 		"index_dirty": needs_build or invalid_bounds,
-		"bvh_node_count": _bvh._node_count if _bvh != null else 0,
-		"bvh_stored_entries": _bvh._entry_count if _bvh != null else 0,
+		"bvh_node_count": _bvh_nodes.size(),
+		"bvh_stored_entries": _bvh_order.size(),
 		"backend_build_failed": _quad_tree_state == _QuadTreeState.BUILD_FAILED,
 		"auto_index_threshold": auto_index_threshold,
 		"quadtree_max_depth": quadtree_max_depth,
@@ -731,6 +732,45 @@ func get_json_compatible_debug_snapshot(options: Dictionary = {}) -> Dictionary:
 
 # --- 框架内部方法 ---
 
+## 原子替换一批仅含名称与边界的实体。全部记录通过校验后才使旧索引失效。
+## [br]
+## @api framework_internal
+## [br]
+## @param removals: 必须已经存在的名称集合。
+## [br]
+## @schema removals: Dictionary[StringName, bool]，以待删除实体名为键，值为 true。
+## [br]
+## @param updates: 新增或替换的名称与矩形，不能同时移除同名实体。
+## [br]
+## @schema updates: Dictionary[StringName, Rect2]，以实体名为键，值为规范化后端点有限的矩形。
+## [br]
+## @return: 失败时保留原记录和进行中的遍历。
+func _apply_name_edits(removals: Dictionary[StringName, bool], updates: Dictionary[StringName, Rect2]) -> bool:
+	if removals.is_empty() and updates.is_empty():
+		return true
+	var removed_keys: Array[String] = []
+	for id: StringName in removals:
+		var key: String = _make_entity_key(id)
+		if not _records.has(key) or updates.has(id):
+			return false
+		removed_keys.append(key)
+	var prepared: Dictionary[String, Dictionary] = {}
+	for id: StringName in updates:
+		var record: Dictionary = _make_record(
+			id,
+			updates[id],
+			{}
+		)
+		if record.is_empty():
+			return false
+		prepared[record.identity.key] = record
+	for key: String in removed_keys:
+		_erase_record(key)
+	_records.merge(prepared, true)
+	_mark_index_dirty()
+	return true
+
+
 ## 为自行排序的调用方返回去重的 StringName 身份，无需构造公开的记录快照。
 ## [br]
 ## @api framework_internal
@@ -757,7 +797,139 @@ func _query_name_ids_in_rect(area: Rect2) -> Array[StringName]:
 	return _unique_name_ids(_query_rect_candidate_keys(area))
 
 
+## 仅供全部实体为 StringName 的画布使用。只借用现成树，无树或整树覆盖时交给调用方线扫。
+## [br]
+## @api framework_internal
+## [br]
+## @param area: 规范化后的有限世界矩形。
+## [br]
+## @param contained: 是否要求完整包含条目。
+## [br]
+## @return: 独立的分页函数，接收工作量与结果量。空 Callable 表示线扫。
+func _begin_name_rect_walk(area: Rect2, contained: bool) -> Callable:
+	if _bvh_nodes.is_empty():
+		return Callable()
+	var root: _BatchNode = _bvh_nodes[0]
+	if (
+		root._inside(area.position, area.end)
+		or (
+			root._node_count == 1
+			and root._overlaps(area.position, area.end)
+		)
+	):
+		return Callable()
+	var walk: _RectWalk = _RectWalk.new()
+	walk._root = weakref(root)
+	return _read_name_rect_page.bind(
+		walk,
+		area,
+		contained
+	)
+
+
 # --- 私有/辅助方法 ---
+
+## 每次循环只推进一个节点或一个条目。先核对建树代次，再使用区间下标。
+## [br]
+## @api private
+func _read_name_rect_page(
+	max_work: int,
+	max_results: int,
+	walk: _RectWalk,
+	area: Rect2,
+	contained: bool
+) -> Dictionary:
+	if _bvh_nodes.is_empty() or walk._root.get_ref() != _bvh_nodes[0]:
+		return {}
+	var ids: PackedStringArray = PackedStringArray()
+	var nodes: int = 0
+	var items: int = 0
+	while nodes + items < max_work and ids.size() < max_results:
+		if walk._entry < walk._stop:
+			var slot: int = _bvh_order[walk._entry]
+			walk._entry += 1
+			items += 1
+			var rect: Rect2 = _bvh_rects[slot]
+			if (
+				rect.intersects(area)
+				and (
+					not contained
+					or area.encloses(rect)
+				)
+			):
+				var record: Dictionary = _records[_bvh_keys[slot]]
+				var id: StringName = record.entity
+				var _appended: bool = ids.append(String(id))
+			continue
+		if walk._next == _bvh_nodes.size():
+			break
+		nodes += walk._advance(
+			_bvh_nodes,
+			area.position,
+			area.end,
+			max_work - nodes - items
+		)
+	var done: bool = walk._next == _bvh_nodes.size() and walk._entry == walk._stop
+	return {
+		"status": &"done" if done else &"more",
+		"nodes_visited": nodes,
+		"items_examined": items,
+		"ids": ids,
+	}
+
+
+## 同步矩形查询和分页共用连续子树区间，完全覆盖时直接借用现有槽号。
+## [br]
+## @api private
+func _collect_rect_slots(low: Vector2, high: Vector2) -> Array[int]:
+	if _bvh_nodes[0]._inside(low, high):
+		return _bvh_order
+	var result: Array[int] = []
+	var walk: _RectWalk = _RectWalk.new()
+	while walk._next < _bvh_nodes.size():
+		var _visited: int = walk._advance(
+			_bvh_nodes,
+			low,
+			high,
+			_bvh_nodes.size()
+		)
+		if walk._entry < walk._stop:
+			result.append_array(_bvh_order.slice(walk._entry, walk._stop))
+			walk._entry = walk._stop
+	return result
+
+
+## 点和圆都保留闭合边界。零半径直接比较端点，正半径用子树距离下界剪枝。
+## [br]
+## @api private
+func _collect_radius_slots(center: Vector2, radius_sq: float) -> Array[int]:
+	var result: Array[int] = []
+	var index: int = 0
+	while index < _bvh_nodes.size():
+		var node: _BatchNode = _bvh_nodes[index]
+		var overlaps: bool
+		if radius_sq == 0.0:
+			overlaps = node._overlaps(center, center)
+		else:
+			overlaps = _SPATIAL_BOUNDS_MATH.distance_squared_to_extents_2d(
+				center,
+				node._lower,
+				node._upper_x,
+				node._upper_y
+			) <= radius_sq
+		if not overlaps:
+			index += node._node_count
+			continue
+		if node._node_count == 1:
+			result.append_array(
+				_bvh_order.slice(
+					node._start,
+					node._start + node._entry_count
+				)
+			)
+		index += 1
+	return result
+
 
 ## 清理失效实体，使用树剪枝后按原矩形检查严格相交。
 ## [br]
@@ -767,12 +939,7 @@ func _query_rect_candidate_keys(area: Rect2) -> Array[String]:
 	prune_invalid_entities()
 	var active: StringName = _get_active_strategy()
 	if active == STRATEGY_BVH:
-		var slots: Array[int] = []
-		_bvh._collect(
-			area.position,
-			area.end,
-			slots
-		)
+		var slots: Array[int] = _collect_rect_slots(area.position, area.end)
 		var result: Array[String] = []
 		for slot: int in slots:
 			if _bvh_rects[slot].intersects(area):
@@ -791,13 +958,8 @@ func _query_radius_candidate_keys(center: Vector2, radius: float) -> Array[Strin
 	prune_invalid_entities()
 	var active: StringName = _get_active_strategy()
 	if active == STRATEGY_BVH:
-		var slots: Array[int] = []
 		var radius_sq: float = radius * radius
-		_bvh._collect_radius(
-			center,
-			radius_sq,
-			slots
-		)
+		var slots: Array[int] = _collect_radius_slots(center, radius_sq)
 		var result: Array[String] = []
 		for slot: int in slots:
 			if _SPATIAL_BOUNDS_MATH.distance_squared_to_rect2(
@@ -821,12 +983,7 @@ func _query_point_candidate_keys(point: Vector2) -> Array[String]:
 		return []
 	var active: StringName = _get_active_strategy()
 	if active == STRATEGY_BVH:
-		var slots: Array[int] = []
-		_bvh._collect(
-			point,
-			point,
-			slots
-		)
+		var slots: Array[int] = _collect_radius_slots(point, 0.0)
 		var result: Array[String] = []
 		for slot: int in slots:
 			if _rect_contains_point(
@@ -1011,18 +1168,20 @@ func _get_active_strategy() -> StringName:
 	if strategy != STRATEGY_QUADTREE:
 		if _records.is_empty():
 			return STRATEGY_LINEAR
-		if _bvh == null:
+		if _bvh_nodes.is_empty():
 			var slots: Array[int] = []
 			for key: String in _records:
 				slots.append(slots.size())
 				_bvh_keys.append(key)
 				var record: Dictionary = _records[key]
 				_bvh_rects.append(_get_record_bounds(record))
-			_bvh = _BatchNode.new()
-			_bvh._build(
+			var root: _BatchNode = _BatchNode.new()
+			root._build(
 				slots,
 				_bvh_rects,
-				0
+				0,
+				_bvh_nodes,
+				_bvh_order
 			)
 		return STRATEGY_BVH
 	if _ensure_quad_tree():
@@ -1039,6 +1198,9 @@ func _make_record(
 	rect: Rect2,
 	p_metadata: Dictionary
 ) -> Dictionary:
+	rect = _normalize_rect(rect)
+	if not _SPATIAL_BOUNDS_MATH.is_finite_rect2(rect):
+		return {}
 	var identity: GFSpatialQueryIdentity = GFSpatialQueryIdentity.from_value(entity)
 	if identity.key.is_empty():
 		return {}
@@ -1143,8 +1305,9 @@ func _erase_record(entity_key: String) -> void:
 ## @api private
 ## [br]
 func _mark_index_dirty() -> void:
-	if _bvh != null:
-		_bvh = null
+	if not _bvh_nodes.is_empty():
+		_bvh_nodes.clear()
+		_bvh_order.clear()
 		_bvh_rects.clear()
 		_bvh_keys.clear()
 	_quad_tree_state = _QuadTreeState.DIRTY
@@ -1204,6 +1367,62 @@ func _variant_to_weak_ref(value: Variant) -> WeakRef:
 
 # --- 内部类 ---
 
+## 独立矩形游标只保存下一节点与尚未读完的条目区间，不持有索引快照。
+## [br]
+## @api private
+class _RectWalk:
+
+
+	# --- 私有变量 ---
+
+	## 建树代次身份，失效游标不延长旧树寿命。
+	## [br]
+	## @api private
+	var _root: WeakRef
+
+	## 尚未访问的首个节点。
+	## [br]
+	## @api private
+	var _next: int = 0
+
+	## 当前子树尚未精查的首个条目。
+	## [br]
+	## @api private
+	var _entry: int = 0
+
+	## 当前子树条目区间的开区间终点。
+	## [br]
+	## @api private
+	var _stop: int = 0
+
+
+	# --- 私有/辅助方法 ---
+
+	## 消耗有限节点预算，找到下一个相交叶子或完整覆盖的子树后暂停。
+	## [br]
+	## @api private
+	func _advance(
+		nodes: Array[_BatchNode],
+		low: Vector2,
+		high: Vector2,
+		budget: int
+	) -> int:
+		var visited: int = 0
+		while _next < nodes.size() and visited < budget:
+			var node: _BatchNode = nodes[_next]
+			visited += 1
+			if not node._overlaps(low, high):
+				_next += node._node_count
+			elif node._node_count == 1 or node._inside(low, high):
+				_entry = node._start
+				_stop = node._start + node._entry_count
+				_next += node._node_count
+				break
+			else:
+				_next += 1
+		return visited
+
+
 ## 用闭合端点剪枝，保持点和相切圆的边界命中。每个下标只属于一个叶子。
 ## [br]
 ## @api private
@@ -1227,15 +1446,10 @@ class _BatchNode:
 	## @api private
 	var _upper_y: float
 
-	## 仅叶子保存实体槽号。
+	## 当前子树在深度优先条目表中的起点。
 	## [br]
 	## @api private
-	var _slots: Array[int] = []
-
-	## 成对生成的左右子树。
-	## [br]
-	## @api private
-	var _children: Array[_BatchNode] = []
+	var _start: int = 0
 
 	## 包含本节点在内的子树节点数。
 	## [br]
@@ -1256,8 +1470,13 @@ class _BatchNode:
 	func _build(
 		slots: Array[int],
 		rects: Array[Rect2],
-		depth: int
+		depth: int,
+		nodes: Array[_BatchNode],
+		order: Array[int]
 	) -> void:
+		nodes.append(self)
+		_start = order.size()
+		_entry_count = slots.size()
 		var first: Rect2 = rects[slots[0]]
 		_lower = first.position
 		_upper_x = first.position.x + first.size.x
@@ -1297,59 +1516,34 @@ class _BatchNode:
 					child._build(
 						part,
 						rects,
-						depth + 1
+						depth + 1,
+						nodes,
+						order
 					)
-					_children.append(child)
 					_node_count += child._node_count
-					_entry_count += child._entry_count
 				return
-		_slots = slots
-		_entry_count = _slots.size()
+		order.append_array(slots)
 
 
-	## 收集与闭合查询范围重叠的叶子槽号，由调用者执行原形状精查。
+	## 使用闭合端点保留点、贴边和退化矩形候选。
 	## [br]
 	## @api private
-	func _collect(
-		low: Vector2,
-		high: Vector2,
-		result: Array[int]
-	) -> void:
-		if (
-			low.x > _upper_x
-			or low.y > _upper_y
-			or high.x < _lower.x
-			or high.y < _lower.y
-		):
-			return
-		result.append_array(_slots)
-		for child: _BatchNode in _children:
-			child._collect(
-				low,
-				high,
-				result
-			)
+	func _overlaps(low: Vector2, high: Vector2) -> bool:
+		return (
+			low.x <= _upper_x
+			and low.y <= _upper_y
+			and high.x >= _lower.x
+			and high.y >= _lower.y
+		)
 
 
-	## 节点包含叶内所有原矩形。节点到圆心的距离平方是精查距离平方的下界。
+	## 完整覆盖允许顺序读取整段条目，不改变条目级的相交和包含判定。
 	## [br]
 	## @api private
-	func _collect_radius(
-		center: Vector2,
-		radius_sq: float,
-		result: Array[int]
-	) -> void:
-		if _SPATIAL_BOUNDS_MATH.distance_squared_to_extents_2d(
-			center,
-			_lower,
-			_upper_x,
-			_upper_y
-		) > radius_sq:
-			return
-		result.append_array(_slots)
-		for child: _BatchNode in _children:
-			child._collect_radius(
-				center,
-				radius_sq,
-				result
-			)
+	func _inside(low: Vector2, high: Vector2) -> bool:
+		return (
+			low.x <= _lower.x
+			and low.y <= _lower.y
+			and high.x >= _upper_x
+			and high.y >= _upper_y
+		)

@@ -70,7 +70,7 @@ static func _path_has_link_component(path: String) -> bool:
 	return false
 
 
-## 计算字节数组的 SHA-256 小写十六进制文本；上下文启动或更新失败时返回空字符串。
+## 计算字节数组的 SHA-256 小写十六进制文本；上下文启动、更新失败或摘要长度异常时返回空字符串。
 ## [br]
 ## @api framework_internal
 ## [br]
@@ -85,7 +85,8 @@ static func _sha256_bytes(bytes: PackedByteArray) -> String:
 	var update_error: Error = OK if bytes.is_empty() else context.update(bytes)
 	if update_error != OK:
 		return ""
-	return context.finish().hex_encode()
+	var digest: PackedByteArray = context.finish()
+	return digest.hex_encode() if digest.size() == 32 else ""
 
 
 ## 限制组件为无控制字符的名称，拒绝空值、点目录、尾随空格或点、路径保留字符及 Windows 设备名。

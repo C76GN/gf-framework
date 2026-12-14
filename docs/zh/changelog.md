@@ -21,7 +21,7 @@
 - 富文本校验与显示共享原模板解析。变量和回调返回的字符串按文字导出，使用 `GFRichTextValue.token()`、`image()` 或 `bbcode()` 插入显式标记、图片或可信的 Godot 样式片段。工作台清空导出目标框会切换为全部目标。ZIP 单次读取预算为零时保留条目供重试。
 
 - 配置导表支持一次生成多个目标。项目维护固定 ID 并负责产物同步和启用。项目可通过 Profile 安装自定义输入、校验、输出与代码生成实现。普通 JSON 文档读取器可用 `exact_integers` 精确保留 int64 整数，并使用显式容器栈解析嵌套数据。配置 JSON 表沿用原有数字语义。CSV 保留物理行宽，多语言模板支持可选反斜杠转义。[多目标导出与项目扩展](editor/tools/config-pipeline-targets.md)
-- 空间画布支持原子编辑和有预算的可见集游标。远坐标微移与双指缩放均发布最终视图。系统平移手势在远坐标下保留半像素步进。[空间画布](standard/input-flow/spatial-canvas-2d.md)
+- 空间画布的完整可见集游标会复用已有空间索引，跳过视口外的子树。无索引时按预算线性扫描，首个分页不会触发建树。远坐标微移与双指缩放均发布最终视图。系统平移手势在远坐标下保留半像素步进。[空间画布](standard/input-flow/spatial-canvas-2d.md)
 - 新增默认关闭的有界 ZIP 运行时扩展，以及支持 Windows x86-64 工作线程的 PNG 按行缩略图后端。原生入口不可用时，后台任务会在解码前选择普通解码。[归档会话](extensions/archive/index.md)
 - 自定义表单控件可提供静默写入方法，缺少该能力时刷新会在改值前返回失败。表单静默刷新保持按钮组互斥，并转发共享 Range 后续的真实用户输入，控制台延迟回收，ENet 支持指定监听地址。同步存储读取和 `last_load_result` 均提供独立的物理失败诊断。补充存储跨进程交接、作者脚本、显式补偿和优先队列恢复示例。
 
@@ -42,7 +42,7 @@
 - Data Batch 可在整数列上按成员位筛行、把命中行稳定地归入最早分组，并按各组配额选择排名靠前的行。支持脚本和可选 GF Native 后端。[数值选行](extensions/data-batch/index.md#numeric-row-selection)
 
 - 通知队列支持按 ID 更新等待或活动通知，保留队列位置、剩余时间和未指定的动作。展示器可订阅 `notification_updated`。[更新同一条通知](standard/utilities/runtime/debug-observability/support-notifications/notifications.md#更新同一条通知)
-- `GFJsonDocumentReader` 可读取对象或数组根的普通 JSON，按文件类型声明根类型与可调预算，支持离线导入和严格重复键检查。[读取策略](kernel/index.md#通用内核工具)
+- `GFJsonDocumentReader` 可读取对象或数组根的普通 JSON，支持独立预算和解码后重名检查。长字符串和数字记录减少重复扫描，失败报告提供稳定的 `error_code`。[读取策略](kernel/index.md#通用内核工具)
 - `GFSummaryCatalog` 可按项目提供的字符串键枚举记录，显示已核验、缓存及不可读摘要，区分截断和被替代的刷新。[摘要目录](standard/utilities/io/storage-snapshot/catalog-query.md#summary-catalog)
 - 网络后端新增可选的房主单连接关闭接口。ENet 可立即释放指定远端的槽位，连接凭据能防止延迟关闭影响重连后的客户端。[关闭一条远端连接](extensions/network-turnbased/network-transport/backend-session.md#关闭一条远端连接)
 - Action Queue 支持组合旧页、新页与局部组件的动效，现有路由可交接旧页，多播放器可显式接管属性。[双页与组件动效](extensions/action-queue/ui-motion.md)
@@ -62,6 +62,8 @@
 - 2D 空间画布可从指定视图计算滚轮缩放目标，供项目累积滚轮输入并驱动缩放动画。
 
 ### 🐛 Bug 修复 (Fixed)
+
+- JSON 读取器为零字节文件、空字节数组和空文本返回相同的空内容摘要。空文档仍返回解析失败，不产生额外引擎错误。语法、数值和根类型错误优先于重名报告。
 
 - 画布自动索引使用批量包围盒树，避免细长布局首次拾取时跨子树复制矩形。
 - 代码检查按条件分支判定标量格式化的物理行，保留对跨行格式化和多参数调用的独立诊断。
@@ -140,6 +142,9 @@
 - `GFSpatialCanvas2D` 新增 `resolve_wheel_zoom_target()`，返回输入路由结果和受画布约束的缩放目标。
 
 ### 📘 升级指南 (Migration Guide)
+
+- 空间画布完整枚举不保证槽位顺序。需要稳定展示时，收齐后按业务键排序。`read_page()` 的第一项预算限制节点和条目访问总数，将原有 `examined` 统计改为 `nodes_visited + items_examined`。[分页示例](standard/input-flow/spatial-canvas-2d.md#批量替换与分步可见集)
+- 对 JSON 读取报告做固定字段校验时加入 `error_code`。按细分码选择处理方式，遇到未知码按 `error_kind` 回退。[错误码](kernel/index.md#通用内核工具)
 
 - 多产物事务脚本移至 `res://addons/gf/kernel/core/gf_artifact_write_transaction.gd`。显式 preload 请更新路径。事务与原始资源物化不再接收 `scan_filesystem` 选项，制作工具在写入后自行刷新资源文件系统。类型名和 UID 保持不变。
 
