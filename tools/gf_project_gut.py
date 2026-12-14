@@ -70,12 +70,14 @@ def check_junit(path, suites, allow_zero=()):
             require(case.tag == "testcase" and case.get("classname") == name, f"wrong case owner: {name}")
             key = name + "::" + case.get("name", "")
             discovered.append(key)
-            if len(case) or case.get("status") != "pass":
+            n = count(case, "assertions")
+            zero_allowed = n == 0 and key in allow_zero
+            status = case.get("status")
+            if len(case) or not (status == "pass" or (status == "no asserts" and zero_allowed)):
                 errors.append("not passed: " + key)
                 if case.get("status") == "fail" and case.find("failure") is not None:
                     failed_cases.append(key)
-            n = count(case, "assertions")
-            if not n and key not in allow_zero:
+            if not n and not zero_allowed:
                 errors.append("zero assertions: " + key)
             assertions += n
     if count(root, "tests") != len(discovered):

@@ -65,6 +65,34 @@ class Checks(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.audit(bad, ["missing"])
 
+    def test_real_gut_no_asserts_requires_exact_exemption_and_clean_result(self):
+        # GUT 9.7.1 export from an empty test_zero() on Godot 4.7.2.
+        doc = ET.fromstring("""<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="GutTests" failures="0" tests="1" >
+  <testsuite name="test_zero.gd" tests="1" failures="0" skipped="0" time="0.000144" >
+      <testcase name="test_zero" assertions="0" status="no asserts" classname="test_zero.gd" time="0.000144" >
+      </testcase>
+  </testsuite>
+</testsuites>""")
+        self.suites = {"test_zero.gd": ["test_zero"]}
+        allow = ["test_zero.gd::test_zero"]
+        self.assertFalse(self.audit(doc)["ok"])
+        self.assertTrue(self.audit(doc, allow)["ok"])
+        case = doc[0][0]
+        case.set("assertions", "1")
+        self.assertFalse(self.audit(doc, allow)["ok"])
+        case.set("assertions", "0")
+        for status in ("fail", "skipped", "error", "pending"):
+            case.set("status", status)
+            self.assertFalse(self.audit(doc, allow)["ok"])
+        case.set("status", "no asserts")
+        for tag in ("error", "failure", "skipped"):
+            child = ET.SubElement(case, tag)
+            self.assertFalse(self.audit(doc, allow)["ok"])
+            case.remove(child)
+        doc[0].set("skipped", "1")
+        self.assertFalse(self.audit(doc, allow)["ok"])
+
     def test_inline_annotation_and_literal_do_not_change_coverage(self):
         source = ('extends GutTest\nconst EXAMPLE = """\nfunc test_not_real():\n"""\n'
                   'func test_a():\n\tpass\n@warning_ignore("unused_variable") func test_b():\n\tpass\n')
