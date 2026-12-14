@@ -81,7 +81,7 @@ func _notification(what: int) -> void:
 ## [br]
 ## @param limits: 有限数据预算。
 ## [br]
-## @schema limits: Dictionary with positive max_items (1000000), max_depth (64, at most 256), max_string_length (1048576), max_payload_bytes (67108864), max_elapsed_msec (30000), and optional cancel_token: GFCancellationToken. Payload counts logical scalar widths, UTF-8 strings and packed storage; nodes have a separate item budget.
+## @schema limits: Dictionary with positive max_items (1000000), max_depth (64, at most 256), max_string_length (1048576), max_payload_bytes (67108864), max_elapsed_msec (30000), and optional cancel_token: GFCancellationView. Payload counts logical scalar widths, UTF-8 strings and packed storage; nodes have a separate item budget.
 ## [br]
 ## @return 快照或捕获失败的计量。
 ## [br]
@@ -133,9 +133,9 @@ func get_statistics() -> Dictionary:
 ## [br]
 ## @since 12.0.0
 ## [br]
-## @param limits: 覆盖原捕获数值预算，可额外提供取消令牌。
+## @param limits: 覆盖原捕获数值预算。仅在本次复制中轮询取消视图，取消时丢弃部分副本。
 ## [br]
-## @schema limits: Dictionary with the same limits as capture.
+## @schema limits: Dictionary with the same numeric limits as capture and optional cancel_token: GFCancellationView.
 ## [br]
 ## @return 可变副本与结构化计量。
 ## [br]

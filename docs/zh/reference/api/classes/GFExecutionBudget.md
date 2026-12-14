@@ -19,14 +19,14 @@
 | 属性 | [`max_depth`](#member-gfexecutionbudget-properties-max_depth) | `var max_depth: int = 0` |
 | 属性 | [`max_output_length`](#member-gfexecutionbudget-properties-max_output_length) | `var max_output_length: int = 0` |
 | 属性 | [`max_elapsed_msec`](#member-gfexecutionbudget-properties-max_elapsed_msec) | `var max_elapsed_msec: int = 0` |
-| 属性 | [`cancel_token`](#member-gfexecutionbudget-properties-cancel_token) | `var cancel_token: GFCancellationToken = null` |
+| 属性 | [`cancel_token`](#member-gfexecutionbudget-properties-cancel_token) | `var cancel_token: GFCancellationView = null:` |
 | 属性 | [`metadata`](#member-gfexecutionbudget-properties-metadata) | `var metadata: Dictionary = {}` |
 | 方法 | [`_init`](#member-gfexecutionbudget-methods-_init) | `func _init(options: Dictionary = {}, clock: GFClock = null) -> void:` |
 | 方法 | [`configure`](#member-gfexecutionbudget-methods-configure) | `func configure(options: Dictionary = {}) -> GFExecutionBudget:` |
 | 方法 | [`set_clock`](#member-gfexecutionbudget-methods-set_clock) | `func set_clock(clock: GFClock) -> bool:` |
 | 方法 | [`get_clock`](#member-gfexecutionbudget-methods-get_clock) | `func get_clock() -> GFClock:` |
 | 方法 | [`reset`](#member-gfexecutionbudget-methods-reset) | `func reset() -> void:` |
-| 方法 | [`bind_cancel_token`](#member-gfexecutionbudget-methods-bind_cancel_token) | `func bind_cancel_token(token: GFCancellationToken) -> GFExecutionBudget:` |
+| 方法 | [`bind_cancel_token`](#member-gfexecutionbudget-methods-bind_cancel_token) | `func bind_cancel_token(token: GFCancellationView) -> GFExecutionBudget:` |
 | 方法 | [`consume_steps`](#member-gfexecutionbudget-methods-consume_steps) | `func consume_steps(amount: int = 1, source_span: Variant = null) -> bool:` |
 | 方法 | [`enter_depth`](#member-gfexecutionbudget-methods-enter_depth) | `func enter_depth(source_span: Variant = null) -> bool:` |
 | 方法 | [`exit_depth`](#member-gfexecutionbudget-methods-exit_depth) | `func exit_depth() -> void:` |
@@ -103,10 +103,10 @@ var max_elapsed_msec: int = 0
 - 首次版本：`7.0.0`
 
 ```gdscript
-var cancel_token: GFCancellationToken = null
+var cancel_token: GFCancellationView = null:
 ```
 
-关联的取消 token；为空时不检查取消状态。
+在工作检查点轮询的取消视图。显式设置为 null 可解除绑定。
 
 <a id="member-gfexecutionbudget-properties-metadata"></a>
 
@@ -149,7 +149,7 @@ func _init(options: Dictionary = {}, clock: GFClock = null) -> void:
 
 结构：
 
-- `options`: Dictionary，包含执行预算配置。
+- `options`: Dictionary，包含执行预算配置。cancel_token 接受 GFCancellationView 或 null，其他值在检查时报告 invalid_cancel_token。
 
 <a id="member-gfexecutionbudget-methods-configure"></a>
 
@@ -174,7 +174,7 @@ func configure(options: Dictionary = {}) -> GFExecutionBudget:
 
 结构：
 
-- `options`: Dictionary，包含执行预算配置。
+- `options`: Dictionary，省略 cancel_token 保留已有配置，传入 GFCancellationView 或 null 可替换配置。其他值使下次检查报告 invalid_cancel_token。
 
 <a id="member-gfexecutionbudget-methods-set_clock"></a>
 
@@ -223,7 +223,7 @@ func get_clock() -> GFClock:
 func reset() -> void:
 ```
 
-重置计数器和违规状态。
+重置计数器和违规状态，保留取消视图配置。无效配置会在下次检查时再次报告。
 
 <a id="member-gfexecutionbudget-methods-bind_cancel_token"></a>
 
@@ -233,16 +233,16 @@ func reset() -> void:
 - 首次版本：`7.0.0`
 
 ```gdscript
-func bind_cancel_token(token: GFCancellationToken) -> GFExecutionBudget:
+func bind_cancel_token(token: GFCancellationView) -> GFExecutionBudget:
 ```
 
-绑定取消 token。
+替换轮询视图，可修正 invalid_cancel_token。已发生的取消和超限仍需显式重置。
 
 参数：
 
 | 名称 | 说明 |
 |---|---|
-| `token` | 取消 token。 |
+| `token` | 只读取消视图，传入 null 解除绑定。 |
 
 返回：当前预算。
 

@@ -13,7 +13,7 @@
 | 类别 | 类 | 成员 | 方法 |
 |---|---:|---:|---:|
 | [运行时服务](#category-runtime_service) | 18 | 340 | 258 |
-| [协议与扩展点](#category-protocol) | 20 | 219 | 194 |
+| [协议与扩展点](#category-protocol) | 21 | 222 | 197 |
 | [资源定义](#category-resource_definition) | 2 | 40 | 17 |
 | [运行时句柄](#category-runtime_handle) | 10 | 91 | 75 |
 | [值对象](#category-value_object) | 5 | 53 | 47 |
@@ -57,6 +57,7 @@
 | [`GFBindableProperty`](classes/GFBindableProperty.md#gfbindableproperty) | `RefCounted` | `addons/gf/kernel/core/gf_bindable_property.gd` |
 | [`GFBinder`](classes/GFBinder.md#gfbinder) | `RefCounted` | `addons/gf/kernel/core/gf_binder.gd` |
 | [`GFBindingPlan`](classes/GFBindingPlan.md#gfbindingplan) | `RefCounted` | `addons/gf/kernel/core/gf_binding_plan.gd` |
+| [`GFCancellationView`](classes/GFCancellationView.md#gfcancellationview) | `RefCounted` | `addons/gf/kernel/core/gf_cancellation_view.gd` |
 | [`GFClock`](classes/GFClock.md#gfclock) | `RefCounted` | `addons/gf/kernel/base/gf_clock.gd` |
 | [`GFCommand`](classes/GFCommand.md#gfcommand) | `Object` | `addons/gf/kernel/base/gf_command.gd` |
 | [`GFComputedProperty`](classes/GFComputedProperty.md#gfcomputedproperty) | `GFBindableProperty` | `addons/gf/kernel/core/gf_computed_property.gd` |
@@ -92,7 +93,7 @@
 | [`GFAsyncCompletion`](classes/GFAsyncCompletion.md#gfasynccompletion) | `RefCounted` | `addons/gf/kernel/core/gf_async_completion.gd` |
 | [`GFAsyncScope`](classes/GFAsyncScope.md#gfasyncscope) | `GFCancellationToken` | `addons/gf/kernel/core/gf_async_scope.gd` |
 | [`GFCancellationSource`](classes/GFCancellationSource.md#gfcancellationsource) | `RefCounted` | `addons/gf/kernel/core/gf_cancellation_source.gd` |
-| [`GFCancellationToken`](classes/GFCancellationToken.md#gfcancellationtoken) | `RefCounted` | `addons/gf/kernel/core/gf_cancellation_token.gd` |
+| [`GFCancellationToken`](classes/GFCancellationToken.md#gfcancellationtoken) | `GFCancellationView` | `addons/gf/kernel/core/gf_cancellation_token.gd` |
 | [`GFLifetimeSubscription`](classes/GFLifetimeSubscription.md#gflifetimesubscription) | `GFSubscriptionToken` | `addons/gf/kernel/core/gf_lifetime_subscription.gd` |
 | [`GFReportDeliveryGrant`](classes/GFReportDeliveryGrant.md#gfreportdeliverygrant) | `RefCounted` | `addons/gf/kernel/core/gf_report_delivery_grant.gd` |
 | [`GFSignalSubscriptionToken`](classes/GFSignalSubscriptionToken.md#gfsignalsubscriptiontoken) | `GFSubscriptionToken` | `addons/gf/kernel/core/gf_signal_subscription_token.gd` |

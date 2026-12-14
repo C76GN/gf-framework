@@ -48,7 +48,7 @@ static func capture(value: Variant, limits: Dictionary = {}) -> Dictionary:
 结构：
 
 - `value`: Built-in Variant values and typed containers without objects, executable values, RID or cycles.
-- `limits`: Dictionary with positive max_items (1000000), max_depth (64, at most 256), max_string_length (1048576), max_payload_bytes (67108864), max_elapsed_msec (30000), and optional cancel_token: GFCancellationToken. Payload counts logical scalar widths, UTF-8 strings and packed storage; nodes have a separate item budget.
+- `limits`: Dictionary with positive max_items (1000000), max_depth (64, at most 256), max_string_length (1048576), max_payload_bytes (67108864), max_elapsed_msec (30000), and optional cancel_token: GFCancellationView. Payload counts logical scalar widths, UTF-8 strings and packed storage; nodes have a separate item budget.
 - `return`: Dictionary with ok, snapshot: GFDataSnapshot or null, error_kind, error_path, limit_kind, limit, observed, counts_complete, items, packed_items, payload_bytes and maximum_depth. Failed counts describe only processed input.
 
 <a id="member-gfdatasnapshot-methods-is_ready"></a>
@@ -102,13 +102,13 @@ func copy_value(limits: Dictionary = {}) -> Dictionary:
 
 | 名称 | 说明 |
 |---|---|
-| `limits` | 覆盖原捕获数值预算，可额外提供取消令牌。 |
+| `limits` | 覆盖原捕获数值预算。仅在本次复制中轮询取消视图，取消时丢弃部分副本。 |
 
 返回：可变副本与结构化计量。
 
 结构：
 
-- `limits`: Dictionary with the same limits as capture.
+- `limits`: Dictionary with the same numeric limits as capture and optional cancel_token: GFCancellationView.
 - `return`: Dictionary with capture fields and value: Variant; on failure value is null.
 
 <a id="member-gfdatasnapshot-methods-get_value"></a>

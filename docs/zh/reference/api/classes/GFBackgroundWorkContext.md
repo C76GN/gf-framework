@@ -17,6 +17,7 @@ CPU/IO worker 的线程安全只读协作取消句柄。 Utility 为已接纳的
 |---|---|---|
 | 枚举 | [`CancellationReason`](#member-gfbackgroundworkcontext-enums-cancellationreason) | `enum CancellationReason` |
 | 方法 | [`get_work_id`](#member-gfbackgroundworkcontext-methods-get_work_id) | `func get_work_id() -> StringName:` |
+| 方法 | [`get_cancel_token`](#member-gfbackgroundworkcontext-methods-get_cancel_token) | `func get_cancel_token() -> GFCancellationView:` |
 | 方法 | [`is_cancel_requested`](#member-gfbackgroundworkcontext-methods-is_cancel_requested) | `func is_cancel_requested() -> bool:` |
 | 方法 | [`get_cancel_reason`](#member-gfbackgroundworkcontext-methods-get_cancel_reason) | `func get_cancel_reason() -> CancellationReason:` |
 | 方法 | [`get_cancel_requested_msec`](#member-gfbackgroundworkcontext-methods-get_cancel_requested_msec) | `func get_cancel_requested_msec() -> int:` |
@@ -65,6 +66,21 @@ func get_work_id() -> StringName:
 返回所属工作的稳定 ID。
 
 返回：建立上下文时从 work record 冻结的工作 ID。
+
+<a id="member-gfbackgroundworkcontext-methods-get_cancel_token"></a>
+
+### `get_cancel_token`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func get_cancel_token() -> GFCancellationView:
+```
+
+获取供执行预算和快照复制轮询的线程安全视图。 重复读取返回同一对象。视图不保留工作、线程或服务，清理后仍能读取首次请求的原因和时间。
+
+返回：只读视图。未取消时原因为空，否则为 cancel_work、cancel_all、clear_all 或 utility_disposed。
 
 <a id="member-gfbackgroundworkcontext-methods-is_cancel_requested"></a>
 

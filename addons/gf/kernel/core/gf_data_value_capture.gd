@@ -16,7 +16,7 @@ extends RefCounted
 ## [br]
 ## @param limits: 正整数预算以及可选取消令牌。
 ## [br]
-## @schema limits: Dictionary with max_items, max_depth, max_string_length, max_payload_bytes, max_elapsed_msec and cancel_token.
+## @schema limits: Dictionary with max_items, max_depth, max_string_length, max_payload_bytes, max_elapsed_msec and cancel_token: GFCancellationView.
 ## [br]
 ## @return 捕获结果和处理计量。
 ## [br]
@@ -81,7 +81,7 @@ class _Capture extends RefCounted:
 	## 可选只读取消令牌。
 	## [br]
 	## @api private
-	var _cancel_token: GFCancellationToken = null
+	var _cancel_token: GFCancellationView = null
 
 	## 操作开始的单调时钟。
 	## [br]
@@ -100,7 +100,7 @@ class _Capture extends RefCounted:
 				_fail("invalid_limits", "$")
 				return
 			if key == "cancel_token":
-				if limits[key] != null and not limits[key] is GFCancellationToken:
+				if limits[key] != null and not limits[key] is GFCancellationView:
 					_fail("invalid_limits", "$")
 					return
 				_cancel_token = limits[key]

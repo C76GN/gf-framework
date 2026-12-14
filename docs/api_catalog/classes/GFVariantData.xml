@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFVariantData" path="addons/gf/standard/foundation/variant/gf_variant_data.gd" module="standard" extends="RefCounted" classDigest="51383576536cad10cf9b157b693e72a767bf5ea0564eb436d2df18584ca8c925">
+<class name="GFVariantData" path="addons/gf/standard/foundation/variant/gf_variant_data.gd" module="standard" extends="RefCounted" classDigest="e277d57edb7365262ad870d720e8d1c03606c3682889037fee9259a1f007ee6a">
 	<description>GFVariantData: 通用 Variant 数据复制与默认值合并。
 默认复制纯数据值树；对象身份、循环和 Resource 克隆通过 duplicate_graph 显式选择。
 另提供差异报告和默认值递归补齐。
@@ -65,7 +65,7 @@ JSON 兼容编码由 GFVariantJsonCodec 负责。</description>
 				<tag name="param">limits: 正整数预算和可选取消令牌。</tag>
 				<tag name="return">完整副本与计量，失败时 value 为 null。</tag>
 				<tag name="schema">value: Same pure value domain as GFDataSnapshot.capture.</tag>
-				<tag name="schema">limits: Dictionary with max_items (1000000), max_depth (64, at most 256), max_string_length (1048576), max_payload_bytes (67108864), max_elapsed_msec (30000), cancel_token: GFCancellationToken.</tag>
+				<tag name="schema">limits: Dictionary with max_items (1000000), max_depth (64, at most 256), max_string_length (1048576), max_payload_bytes (67108864), max_elapsed_msec (30000), cancel_token: GFCancellationView.</tag>
 				<tag name="schema">return: Dictionary with ok, value, counts_complete, items, packed_items, payload_bytes, maximum_depth, error_kind, error_path, limit_kind, limit and observed. Counts are exact only on success.</tag>
 				<tag name="since">12.0.0</tag>
 			</tags>

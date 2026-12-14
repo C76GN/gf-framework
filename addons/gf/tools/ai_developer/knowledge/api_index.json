@@ -2,8 +2,8 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "379724a35cc6def008635a3ebb1e661b51264e931538ff8de780b1f26785555d",
-  "class_count": 961,
+  "source_digest": "7fa20abf0813f18506e6d3d5959c9270cebb70e621e833c924d3c5321700a65e",
+  "class_count": 962,
   "autoload_count": 1,
   "package_count": 64,
   "packages": [
@@ -10753,6 +10753,13 @@
         },
         {
           "kind": "func",
+          "name": "get_cancel_token",
+          "signature": "func get_cancel_token() -> GFCancellationView",
+          "summary": "获取供执行预算和快照复制轮询的线程安全视图。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "is_cancel_requested",
           "signature": "func is_cancel_requested() -> bool",
           "summary": "返回是否已经收到取消请求。",
@@ -16171,7 +16178,7 @@
     },
     "GFCancellationToken": {
       "owner_kind": "class",
-      "extends": "RefCounted",
+      "extends": "GFCancellationView",
       "module": "kernel",
       "package_id": "gf.kernel",
       "path": "addons/gf/kernel/core/gf_cancellation_token.gd",
@@ -16220,6 +16227,40 @@
           "name": "get_debug_snapshot",
           "signature": "func get_debug_snapshot() -> Dictionary",
           "summary": "获取取消状态快照。",
+          "visibility": "public"
+        }
+      ]
+    },
+    "GFCancellationView": {
+      "owner_kind": "class",
+      "extends": "RefCounted",
+      "module": "kernel",
+      "package_id": "gf.kernel",
+      "path": "addons/gf/kernel/core/gf_cancellation_view.gd",
+      "summary": "供预算和纯数据复制在工作检查点轮询的只读取消状态。 实现应保留首次取消原因和时间，不向读取者授予取消权。跨线程读取需要实现明确保证线程安全。 需要订阅取消信号或读取附加元数据时使用 [GFCancellationToken]。",
+      "visibility": "public",
+      "category": "protocol",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "func",
+          "name": "is_cancel_requested",
+          "signature": "func is_cancel_requested() -> bool",
+          "summary": "查询是否收到取消请求，已取消的视图不会恢复为未取消。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_cancel_reason",
+          "signature": "func get_cancel_reason() -> StringName",
+          "summary": "读取首次取消的原因。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_cancel_requested_msec",
+          "signature": "func get_cancel_requested_msec() -> int",
+          "summary": "读取首次取消的单调时钟时间。",
           "visibility": "public"
         }
       ]
@@ -33568,8 +33609,8 @@
         {
           "kind": "var",
           "name": "cancel_token",
-          "signature": "var cancel_token: GFCancellationToken = null",
-          "summary": "关联的取消 token；为空时不检查取消状态。",
+          "signature": "var cancel_token: GFCancellationView = null",
+          "summary": "在工作检查点轮询的取消视图。显式设置为 null 可解除绑定。",
           "visibility": "public"
         },
         {
@@ -33611,14 +33652,14 @@
           "kind": "func",
           "name": "reset",
           "signature": "func reset() -> void",
-          "summary": "重置计数器和违规状态。",
+          "summary": "重置计数器和违规状态，保留取消视图配置。无效配置会在下次检查时再次报告。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "bind_cancel_token",
-          "signature": "func bind_cancel_token(token: GFCancellationToken) -> GFExecutionBudget",
-          "summary": "绑定取消 token。",
+          "signature": "func bind_cancel_token(token: GFCancellationView) -> GFExecutionBudget",
+          "summary": "替换轮询视图，可修正 invalid_cancel_token。已发生的取消和超限仍需显式重置。",
           "visibility": "public"
         },
         {
