@@ -132,6 +132,8 @@ for current_row: int in range(current.get_count()):
 
 例如，两个读取者可以共用同一份阶段成员选择。生产者在授予或撤销资格、移动物理行、改动输入值或换源时调用 `invalidate()`。消费者要把行号用于当前列时，先向原执行器检查 `is_current(selection)`。需要区分失败原因时用 `validate_current(selection)`，其他来源或过期结果返回 `ERR_DOES_NOT_EXIST`。即使两个执行器使用相同的输入，也各有独立的修订。已冻结的阶段可以继续读取它自己保留的结果和对应列。调用时序、事件顺序、稳定身份、快照留存以及跨线程交接由项目管理。单个执行器应串行使用。
 
+**何时复用一份选择。** 两个系统在同一阶段按同一资格读同一批列时，由一个生产者派生一次有序候选并调用 `select_members()`。如果一个系统读取阶段开始时冻结的位置，另一个需要移动后的实时位置，分别保留对应修订的列和选择。存活复查、空间范围和稳定排序仍由项目决定。已有单一领域索引能回答查询时，可直接共享该索引，无须再维护一份成员位列或引入实体世界。
+
 ```gdscript
 var query := GFDataBatchRowQuery.create()
 var chosen := query.select_ranked(
