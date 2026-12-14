@@ -70,7 +70,7 @@ static func parse_bytes( bytes: PackedByteArray, roots: Root, options: Dictionar
 结构：
 
 - `options`: Dictionary，支持 max_bytes、max_depth、max_nodes、max_string_chars、exact_integers、reject_duplicate_members 和 include_content_sha256。
-- `return`: Dictionary，字段和错误分类与 read_file 一致。
+- `return`: Dictionary，字段和错误分类与 read_file 一致。error_code 为稳定细分码，成功时为空串。
 
 <a id="member-gfjsondocumentreader-methods-parse_text"></a>
 
@@ -93,12 +93,12 @@ static func parse_text( text: String, roots: Root, options: Dictionary = {} ) ->
 | `roots` | 此文档允许的根容器。 |
 | `options` | 本次读取的预算与成员名策略。 |
 
-返回：读取结果和实际采用的预算，失败时可检查 error_kind 和 error。
+返回：读取结果和实际采用的预算，失败优先检查 error_code，未知码按 error_kind 回退。error 仅供诊断。
 
 结构：
 
 - `options`: Dictionary。四项预算均可单独设为正整数。max_bytes 默认 1048576 个 UTF-8 字节。max_depth 默认 64 层，根容器为第 1 层。max_nodes 默认 131072，每个容器、标量值和对象成员名各计一个节点。max_string_chars 默认 1048576，按每个键或字符串解码后的 Unicode 码点数计量。exact_integers、reject_duplicate_members 与 include_content_sha256 均为可选 bool，默认 false。
-- `return`: Dictionary 包含 ok、data、source_path、size_bytes、error_kind、error 及四项 max_* 预算。data 成功为 Dictionary 或 Array，失败为 null。请求 include_content_sha256 时另含同一份完整原文的 content_sha256。预算无效返回 invalid_options，超过上限分别返回 payload_too_large、nesting_too_deep、too_many_nodes 或 string_too_long。语法或非有限数值为 parse_failed；exact_integers 下超出 int64 的整数为 number_out_of_range。
+- `return`: Dictionary 包含 ok、data、source_path、size_bytes、error_kind、error_code、error 及四项 max_* 预算。data 成功为 Dictionary 或 Array，失败为 null。请求 include_content_sha256 时另含同一份完整原文的 content_sha256。预算无效返回 invalid_options，超过上限分别返回 payload_too_large、nesting_too_deep、too_many_nodes 或 string_too_long。语法或非有限数值为 parse_failed。exact_integers 下超出 int64 的整数为 number_out_of_range。稳定细分码见 read_file。
 
 <a id="member-gfjsondocumentreader-methods-read_file"></a>
 
@@ -111,7 +111,7 @@ static func parse_text( text: String, roots: Root, options: Dictionary = {} ) ->
 static func read_file( path: String, roots: Root, options: Dictionary = {} ) -> Dictionary:
 ```
 
-在一次文件打开中取得原文、可选摘要与解析结果。文件长度变化或短读返回 read_failed。
+在一次文件打开中取得原文、可选摘要与解析结果。文件长度变化或短读返回 read_failed。 三个入口均先检查选项和输入，再检查词法预算、语法和数值。根类型错误优先于重复成员。 error_code 成功时为空串。选项错误为 invalid_policy、invalid_budget 或 unknown_option。 文件和编码错误为 file_open_failed、file_read_failed、file_changed 或 utf8_invalid。 预算超限为 byte_limit、nesting_depth_limit、node_limit 或 string_length_limit。 格式错误为 raw_nul_byte、escaped_nul_character、invalid_number、number_unrepresentable、 number_not_finite 或 parse_failed。精确整数越界为 integer_out_of_range。 根和重名错误分别为 invalid_root_type 和 duplicate_member。未知细分码按 error_kind 回退。
 
 参数：
 

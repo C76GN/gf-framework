@@ -572,7 +572,8 @@ func test_late() -> void:
     target.write_text(migrated.replace('assert_eq(memory_source_path, "")',
                                        'assert_eq(memory_source_path, "intentional failure")', 1), encoding="utf8")
     failed, _ = run("GF JSON mutation", False)
-    require([key for key, row in failed["cases"].items() if row["status"] == "failed"] == expected[:1], failed)
+    mutated_case = name + "::test_bytes_and_file_share_encoding_budgets_and_digest"
+    require([key for key, row in failed["cases"].items() if row["status"] == "failed"] == [mutated_case], failed)
     target.write_text('''extends "res://addons/gf_testing/case.gd"
 
 const Lifecycle = preload("res://addons/gf_testing_framework/lifecycle.gd")

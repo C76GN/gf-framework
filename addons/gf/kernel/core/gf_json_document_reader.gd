@@ -46,6 +46,37 @@ const _SOURCE_PARSER = preload("res://addons/gf/kernel/core/gf_json_source_parse
 ## @api private
 const _PATH_TOOLS_SCRIPT = preload("res://addons/gf/kernel/core/gf_path_tools.gd")
 
+## 与文件事务共享字节摘要实现，启动期不依赖全局脚本缓存。
+## [br]
+## @api private
+const _FILES = preload("res://addons/gf/kernel/core/gf_file_operations.gd")
+
+## 机器码只对应一种大类。错误文本、来源和位置不参与分类。
+## [br]
+## @api private
+const _ERROR_KINDS: Dictionary = {
+	"invalid_policy": "invalid_options",
+	"invalid_budget": "invalid_options",
+	"unknown_option": "invalid_options",
+	"file_open_failed": "open_failed",
+	"file_read_failed": "read_failed",
+	"file_changed": "read_failed",
+	"utf8_invalid": "read_failed",
+	"byte_limit": "payload_too_large",
+	"nesting_depth_limit": "nesting_too_deep",
+	"node_limit": "too_many_nodes",
+	"string_length_limit": "string_too_long",
+	"raw_nul_byte": "parse_failed",
+	"escaped_nul_character": "parse_failed",
+	"invalid_number": "parse_failed",
+	"number_unrepresentable": "parse_failed",
+	"number_not_finite": "parse_failed",
+	"parse_failed": "parse_failed",
+	"integer_out_of_range": "number_out_of_range",
+	"invalid_root_type": "invalid_root_type",
+	"duplicate_member": "duplicate_member",
+}
+
 ## 普通 JSON 的默认读取预算，每项均可在本次调用中单独覆盖。
 ## [br]
 ## @api private
@@ -75,7 +106,7 @@ const _DEFAULT_LIMITS: Dictionary = {
 ## [br]
 ## @return 来源路径为空，摘要来自完整、预算内的原始字节。
 ## [br]
-## @schema return: Dictionary，字段和错误分类与 read_file 一致。
+## @schema return: Dictionary，字段和错误分类与 read_file 一致。error_code 为稳定细分码，成功时为空串。
 static func parse_bytes(
 	bytes: PackedByteArray,
 	roots: Root,
@@ -92,8 +123,7 @@ static func parse_bytes(
 	if bytes.size() > report.max_bytes:
 		return _fail(
 			report,
-			"payload_too_large",
-			"file_size_limit",
+			"byte_limit",
 			"JSON input exceeds the byte budget."
 		)
 	return _parse_bytes(
@@ -118,9 +148,9 @@ static func parse_bytes(
 ## [br]
 ## @schema options: Dictionary。四项预算均可单独设为正整数。max_bytes 默认 1048576 个 UTF-8 字节。max_depth 默认 64 层，根容器为第 1 层。max_nodes 默认 131072，每个容器、标量值和对象成员名各计一个节点。max_string_chars 默认 1048576，按每个键或字符串解码后的 Unicode 码点数计量。exact_integers、reject_duplicate_members 与 include_content_sha256 均为可选 bool，默认 false。
 ## [br]
-## @return: 读取结果和实际采用的预算，失败时可检查 error_kind 和 error。
+## @return: 读取结果和实际采用的预算，失败优先检查 error_code，未知码按 error_kind 回退。error 仅供诊断。
 ## [br]
-## @schema return: Dictionary 包含 ok、data、source_path、size_bytes、error_kind、error 及四项 max_* 预算。data 成功为 Dictionary 或 Array，失败为 null。请求 include_content_sha256 时另含同一份完整原文的 content_sha256。预算无效返回 invalid_options，超过上限分别返回 payload_too_large、nesting_too_deep、too_many_nodes 或 string_too_long。语法或非有限数值为 parse_failed；exact_integers 下超出 int64 的整数为 number_out_of_range。
+## @schema return: Dictionary 包含 ok、data、source_path、size_bytes、error_kind、error_code、error 及四项 max_* 预算。data 成功为 Dictionary 或 Array，失败为 null。请求 include_content_sha256 时另含同一份完整原文的 content_sha256。预算无效返回 invalid_options，超过上限分别返回 payload_too_large、nesting_too_deep、too_many_nodes 或 string_too_long。语法或非有限数值为 parse_failed。exact_integers 下超出 int64 的整数为 number_out_of_range。稳定细分码见 read_file。
 static func parse_text(
 	text: String,
 	roots: Root,
@@ -137,8 +167,7 @@ static func parse_text(
 	if report.size_bytes > report.max_bytes:
 		return _fail(
 			report,
-			"payload_too_large",
-			"input_size_limit",
+			"byte_limit",
 			"JSON input exceeds the %d byte limit." % report.max_bytes
 		)
 	if report.has("content_sha256"):
@@ -152,6 +181,13 @@ static func parse_text(
 
 
 ## 在一次文件打开中取得原文、可选摘要与解析结果。文件长度变化或短读返回 read_failed。
+## 三个入口均先检查选项和输入，再检查词法预算、语法和数值。根类型错误优先于重复成员。
+## error_code 成功时为空串。选项错误为 invalid_policy、invalid_budget 或 unknown_option。
+## 文件和编码错误为 file_open_failed、file_read_failed、file_changed 或 utf8_invalid。
+## 预算超限为 byte_limit、nesting_depth_limit、node_limit 或 string_length_limit。
+## 格式错误为 raw_nul_byte、escaped_nul_character、invalid_number、number_unrepresentable、
+## number_not_finite 或 parse_failed。精确整数越界为 integer_out_of_range。
+## 根和重名错误分别为 invalid_root_type 和 duplicate_member。未知细分码按 error_kind 回退。
 ## [br]
 ## @api public
 ## [br]
@@ -185,7 +221,6 @@ static func read_file(
 	if file == null:
 		return _fail(
 			report,
-			"open_failed",
 			"file_open_failed",
 			"Could not open %s (%s)."
 			% [normalized, error_string(FileAccess.get_open_error())]
@@ -196,8 +231,7 @@ static func read_file(
 		file.close()
 		return _fail(
 			report,
-			"payload_too_large",
-			"file_size_limit",
+			"byte_limit",
 			"JSON file exceeds the byte budget."
 		)
 	var bytes: PackedByteArray = file.get_buffer(declared)
@@ -211,23 +245,21 @@ static func read_file(
 	if observed > report.max_bytes:
 		return _fail(
 			report,
-			"payload_too_large",
-			"file_size_limit",
+			"byte_limit",
 			"JSON file exceeds the byte budget."
 		)
-	if read_error != OK and read_error != ERR_FILE_EOF:
+	var failure: String = _read_failure_code(
+		declared,
+		observed,
+		bytes.size(),
+		read_error
+	)
+	if not failure.is_empty():
+		var message: String = "JSON file length changed while reading." if failure == "file_changed" else error_string(read_error)
 		return _fail(
 			report,
-			"read_failed",
-			"file_read_failed",
-			error_string(read_error)
-		)
-	if declared != observed or declared != bytes.size():
-		return _fail(
-			report,
-			"read_failed",
-			"file_changed",
-			"JSON file length changed while reading."
+			failure,
+			message
 		)
 	return _parse_bytes(
 		bytes,
@@ -239,6 +271,22 @@ static func read_file(
 
 # --- 私有/辅助方法 ---
 
+## 优先保留实际 I/O 错误。到达文件末尾时仍要核对本次实际取得的字节数。
+## [br]
+## @api private
+static func _read_failure_code(
+	declared: int,
+	observed: int,
+	received: int,
+	read_error: Error
+) -> String:
+	if read_error != OK and read_error != ERR_FILE_EOF:
+		return "file_read_failed"
+	if declared != observed or declared != received:
+		return "file_changed"
+	return ""
+
+
 ## 文件和内存输入在完成长度检查后共用的解码步骤。
 ## [br]
 ## @api private
@@ -249,18 +297,16 @@ static func _parse_bytes(
 	report: Dictionary
 ) -> Dictionary:
 	if report.has("content_sha256"):
-		report.content_sha256 = _content_sha256(bytes)
+		report.content_sha256 = _FILES._sha256_bytes(bytes)
 	if bytes.has(0):
 		return _fail(
 			report,
-			"parse_failed",
 			"raw_nul_byte",
 			"JSON contains a raw NUL byte."
 		)
 	if not _UTF8.is_valid(bytes):
 		return _fail(
 			report,
-			"read_failed",
 			"utf8_invalid",
 			"JSON input is not valid UTF-8."
 		)
@@ -288,6 +334,7 @@ static func _new_report(
 			"source_path": path,
 			"size_bytes": 0,
 			"error_kind": "",
+			"error_code": "",
 			"error": "",
 		}
 	)
@@ -297,7 +344,6 @@ static func _new_report(
 	if not Root.values().has(roots):
 		return _fail(
 			report,
-			"invalid_options",
 			"invalid_policy",
 			"Unknown JSON root policy."
 		)
@@ -305,7 +351,6 @@ static func _new_report(
 		if not (key is String or key is StringName):
 			return _fail(
 				report,
-				"invalid_options",
 				"unknown_option",
 				"JSON reader option keys must be strings."
 			)
@@ -314,7 +359,6 @@ static func _new_report(
 			if not value is int or value <= 0:
 				return _fail(
 					report,
-					"invalid_options",
 					"invalid_budget",
 					"Expected a positive integer for %s." % key
 				)
@@ -327,14 +371,12 @@ static func _new_report(
 			if not value is bool:
 				return _fail(
 					report,
-					"invalid_options",
 					"invalid_policy",
 					"Expected a bool for %s." % key
 				)
 		else:
 			return _fail(
 				report,
-				"invalid_options",
 				"unknown_option",
 				"Unknown JSON reader option."
 			)
@@ -357,7 +399,7 @@ static func _text_byte_length(text: String) -> int:
 	return size
 
 
-## 在解析前执行词法预算、数字归一和有限性检查，完成解析后校验根和解码键唯一性。
+## 解析前检查预算和数值。重名位置先暂存，解析成功并接受根类型后再报告。
 ## [br]
 ## @api private
 static func _parse_text(
@@ -367,15 +409,20 @@ static func _parse_text(
 	report: Dictionary
 ) -> Dictionary:
 	var exact: bool = options.get("exact_integers", false)
+	var reject_duplicates: bool = options.get("reject_duplicate_members", false)
+	var duplicate: Dictionary = {}
 	var admitted: String = _scan_text(
 		text,
 		report,
-		exact
+		exact,
+		reject_duplicates and not exact,
+		duplicate
 	)
 	if report.error_kind != "":
 		return report
 	var value: Variant
 	if exact:
+		var policy: _SOURCE_PARSER.DuplicatePolicy = (_SOURCE_PARSER.DuplicatePolicy.DEFER if reject_duplicates else _SOURCE_PARSER.DuplicatePolicy.KEEP_LAST)
 		var parsed: Dictionary = _SOURCE_PARSER.new().parse_text(
 			text,
 			{
@@ -383,32 +430,39 @@ static func _parse_text(
 				"max_nodes": report.max_nodes,
 				"max_string_bytes": report.max_bytes,
 				"capture_spans": false,
-				"reject_duplicate_members": options.get("reject_duplicate_members", false),
 			},
-			_decode_document_float
+			_decode_document_float,
+			policy
 		)
 		if not parsed.ok:
-			var reason: String = str(parsed.error_kind)
-			match reason:
-				"invalid_json", "invalid_unicode_escape", "non_finite_number":
-					reason = "parse_failed"
-				"duplicate_field":
-					reason = "duplicate_member"
+			var code: String = "parse_failed"
+			match str(parsed.error_kind):
+				"input_budget_exceeded":
+					match str(parsed.metadata.limit):
+						"max_nodes":
+							code = "node_limit"
+						"max_depth":
+							code = "nesting_depth_limit"
+						"max_string_bytes":
+							code = "string_length_limit"
+				"number_out_of_range":
+					code = "integer_out_of_range"
+				"non_finite_number":
+					code = "number_not_finite"
 			report["pointer"] = parsed.pointer
 			report["span"] = parsed.span
 			return _fail(
 				report,
-				reason,
-				reason,
+				code,
 				str(parsed.error)
 			)
+		duplicate = parsed.first_duplicate
 		value = parsed.value
 	else:
 		var parser: JSON = JSON.new()
 		if parser.parse(admitted) != OK:
 			return _fail(
 				report,
-				"parse_failed",
 				"parse_failed",
 				"Line %d: %s."
 				% [parser.get_error_line(), parser.get_error_message()]
@@ -420,19 +474,21 @@ static func _parse_text(
 		return _fail(
 			report,
 			"invalid_root_type",
-			"root_type_invalid",
 			"Expected %s, received %s."
 			% [Root.keys()[roots], type_string(typeof(value))]
 		)
-	if not exact and options.get("reject_duplicate_members", false):
-		var offset: int = _find_duplicate_member(text)
-		if offset >= 0:
-			return _fail(
-				report,
-				"duplicate_member",
-				"duplicate_member",
-				"Repeated object member at character offset %d." % offset
-			)
+	if not duplicate.is_empty():
+		var message: String = "Repeated object member."
+		if exact:
+			report["pointer"] = duplicate.pointer
+			report["span"] = duplicate.span
+		else:
+			message = "Repeated object member at character offset %d." % duplicate.offset
+		return _fail(
+			report,
+			"duplicate_member",
+			message
+		)
 	report.ok = true
 	report.data = value
 	return report
@@ -445,14 +501,19 @@ static func _parse_text(
 static func _scan_text(
 	text: String,
 	report: Dictionary,
-	exact: bool
+	exact: bool,
+	check_keys: bool,
+	duplicate: Dictionary
 ) -> String:
-	var fragments: PackedStringArray = PackedStringArray()
-	var unchanged: int = 0
+	var rewrites: _NumberRewrites = null if exact else _NumberRewrites.new()
 	var depth: int = 0
 	var nodes: int = 0
 	var index: int = 0
 	var comma: bool = false
+	var object_keys: Array[Dictionary] = []
+	var key_start: int = -1
+	var key_end: int = -1
+	var boundary: RegEx = RegEx.new()
 	var max_depth: int = report.max_depth
 	var max_nodes: int = report.max_nodes
 	var max_chars: int = report.max_string_chars
@@ -464,6 +525,22 @@ static func _scan_text(
 				continue
 			44, 58:
 				comma = code == 44
+				if (
+					check_keys
+					and code == 58
+					and key_start >= 0
+					and not object_keys.is_empty()
+				):
+					if _seen_key(
+						text,
+						key_start,
+						key_end,
+						object_keys[-1]
+					):
+						duplicate["offset"] = key_start
+						check_keys = false
+						object_keys.clear()
+				key_start = -1
 				index += 1
 				continue
 			125, 93:
@@ -471,96 +548,88 @@ static func _scan_text(
 					var _trailing: Dictionary = _fail(
 						report,
 						"parse_failed",
-						"parse_failed",
 						"Unexpected closing JSON delimiter."
 					)
 					return ""
+				if (
+					check_keys
+					and code == 125
+					and not object_keys.is_empty()
+				):
+					var _closed: Variant = object_keys.pop_back()
+				key_start = -1
 				depth -= 1
 				index += 1
 				continue
 		comma = false
+		key_start = -1
 		nodes += 1
 		if nodes > max_nodes:
+			if not _SOURCE_PARSER._is_value_start(code):
+				var _unexpected: Dictionary = _fail(
+					report,
+					"parse_failed",
+					"Unexpected JSON token."
+				)
+				return ""
 			var _nodes: Dictionary = _fail(
 				report,
-				"too_many_nodes",
 				"node_limit",
 				"JSON exceeds its node budget."
 			)
 			return ""
 		if code == 123 or code == 91:
+			if check_keys and code == 123:
+				object_keys.append({})
 			depth += 1
 			if depth > max_depth:
 				var _depth: Dictionary = _fail(
 					report,
-					"nesting_too_deep",
 					"nesting_depth_limit",
 					"JSON exceeds its depth budget."
 				)
 				return ""
 			index += 1
 		elif code == 34:
+			key_start = index
 			index = _string_end(
 				text,
 				index,
 				max_chars,
-				report
+				report,
+				boundary
+			)
+			key_end = index
+			if index < 0:
+				return ""
+		elif (
+			code == 45
+			or (
+				code >= 48
+				and code <= 57
+			)
+		):
+			index = _scan_number(
+				text,
+				index,
+				report,
+				rewrites
 			)
 			if index < 0:
 				return ""
-		elif code == 45 or _is_ascii_digit(code):
-			var end: int = _scan_json_number_candidate_end(text, index)
-			var token: String = text.substr(
-				index,
-				end - index
-			)
-			var normalized: String = ""
-			if _json_number_token_is_structurally_valid(token):
-				if (
-					exact
-					and not token.contains(".")
-					and not token.contains("e")
-					and not token.contains("E")
-				):
-					index = end
-					continue
-				normalized = _normalize_json_number_token(token)
-			if normalized.is_empty():
-				var _number: Dictionary = _fail(
-					report,
-					"parse_failed",
-					"number_out_of_range",
-					"Invalid or unrepresentable JSON number."
-				)
-				return ""
-			if not is_finite(normalized.to_float()):
-				var _nonfinite: Dictionary = _fail(
-					report,
-					"parse_failed",
-					"number_not_finite",
-					"JSON numbers must be finite."
-				)
-				return ""
-			if normalized != token:
-				var _kept: bool = fragments.append(
-					text.substr(
-						unchanged,
-						index - unchanged
-					)
-				)
-				var _replaced: bool = fragments.append(normalized)
-				unchanged = end
-			index = end
-		elif code in [
-			116,
-			102,
-			110,
-		]:
+		else:
 			var literal: String = "null"
 			if code == 116:
 				literal = "true"
 			elif code == 102:
 				literal = "false"
+			elif code != 110:
+				var _unexpected: Dictionary = _fail(
+					report,
+					"parse_failed",
+					"Unexpected JSON token."
+				)
+				return ""
 			if text.substr(
 				index,
 				literal.length()
@@ -568,23 +637,88 @@ static func _scan_text(
 				var _literal: Dictionary = _fail(
 					report,
 					"parse_failed",
-					"parse_failed",
 					"Invalid JSON literal."
 				)
 				return ""
 			index += literal.length()
-		else:
-			var _token: Dictionary = _fail(
+	return text if rewrites == null else rewrites._finish(text)
+
+
+## 数字仅消费自身的词法单元。缺少成员分隔符属于结构错误。
+## 精确模式校验浮点范围，但保留原始文本和位置，不构造改写片段。
+## [br]
+## @api private
+static func _scan_number(
+	text: String,
+	start: int,
+	report: Dictionary,
+	rewrites: _NumberRewrites
+) -> int:
+	var digits: int = start + 1 if text.unicode_at(start) == 45 else start
+	var integer_end: int = _digits_end(
+		text,
+		digits if digits != start else start + 1
+	)
+	var end: int = integer_end
+	if (
+		integer_end == digits
+		or (
+			integer_end > digits + 1
+			and text.unicode_at(digits) == 48
+		)
+	):
+		end = -1
+	elif not _number_terminated(text, integer_end):
+		end = _fraction_exponent_end(text, integer_end)
+		if end >= 0 and not _number_terminated(text, end):
+			var _delimiter: Dictionary = _fail(
 				report,
 				"parse_failed",
-				"parse_failed",
-				"Unexpected JSON token."
+				"Missing delimiter after JSON number."
 			)
-			return ""
-	if fragments.is_empty():
-		return text
-	var _tail: bool = fragments.append(text.substr(unchanged))
-	return "".join(fragments)
+			return -1
+	if end < 0:
+		var _syntax: Dictionary = _fail(
+			report,
+			"invalid_number",
+			"Invalid JSON number."
+		)
+		return -1
+	if (
+		end == integer_end
+		and (
+			rewrites == null
+			or end - digits <= 15
+		)
+	):
+		return end
+	var token: String = text.substr(
+		start,
+		end - start
+	)
+	var normalized: String = _normalize_json_number_token(token)
+	if normalized.is_empty():
+		var _number: Dictionary = _fail(
+			report,
+			"number_unrepresentable",
+			"Unrepresentable JSON number."
+		)
+		return -1
+	if not is_finite(normalized.to_float()):
+		var _nonfinite: Dictionary = _fail(
+			report,
+			"number_not_finite",
+			"JSON numbers must be finite."
+		)
+		return -1
+	if rewrites != null and normalized != token:
+		rewrites._replace(
+			text,
+			start,
+			end,
+			normalized
+		)
+	return end
 
 
 ## 返回引号后的位置。原始码点和转义后的码点均按一计，UTF-16 代理对合计一个字符。
@@ -594,28 +728,40 @@ static func _string_end(
 	text: String,
 	start: int,
 	max_chars: int,
-	report: Dictionary
+	report: Dictionary,
+	boundary: RegEx
 ) -> int:
 	var index: int = start + 1
 	var count: int = 0
 	while index < text.length():
+		# 只额外看一个码点，既能识别恰好闭合的字符串，也不会遍历超预算长尾。
+		var stop: int = index + mini(
+			text.length() - index - 1,
+			max_chars - count
+		) + 1
+		var end: int = _SOURCE_PARSER._plain_run_end(
+			text,
+			index,
+			stop,
+			boundary
+		)
+		count += end - index
+		index = end
+		if count > max_chars:
+			return _string_over_limit(report)
+		if index == text.length():
+			break
 		var code: int = text.unicode_at(index)
 		index += 1
 		if code == 34:
 			return index
 		count += 1
 		if count > max_chars:
-			var _length: Dictionary = _fail(
-				report,
-				"string_too_long",
-				"string_length_limit",
-				"JSON string exceeds its character budget."
-			)
-			return -1
+			return _string_over_limit(report)
 		if code < 32:
 			break
 		if code != 92:
-			continue
+			break
 		if index >= text.length():
 			break
 		code = text.unicode_at(index)
@@ -626,7 +772,6 @@ static func _string_end(
 			if unit == 0:
 				var _nul: Dictionary = _fail(
 					report,
-					"parse_failed",
 					"escaped_nul_character",
 					"JSON string escapes must not decode to U+0000."
 				)
@@ -658,8 +803,19 @@ static func _string_end(
 	var _syntax: Dictionary = _fail(
 		report,
 		"parse_failed",
-		"parse_failed",
 		"Invalid or incomplete JSON string."
+	)
+	return -1
+
+
+## 标量计量与连续片段计量共用相同的失败出口。
+## [br]
+## @api private
+static func _string_over_limit(report: Dictionary) -> int:
+	var _failure: Dictionary = _fail(
+		report,
+		"string_length_limit",
+		"JSON string exceeds its character budget."
 	)
 	return -1
 
@@ -681,11 +837,11 @@ static func _hex_unit(text: String, index: int) -> int:
 ## @api private
 static func _fail(
 	report: Dictionary,
-	kind: String,
 	code: String,
 	message: String
 ) -> Dictionary:
-	report.error_kind = kind
+	report.error_kind = _ERROR_KINDS[code]
+	report.error_code = code
 	report.error = (
 		"[GFJsonDocumentReader][json_document_reader.%s] %s"
 		% [code, message]
@@ -693,136 +849,80 @@ static func _fail(
 	return report
 
 
-## 在已通过语法与深度检查的对象文本中返回第二次出现的键的字符偏移。冒号前的字符串才是成员名。
-## 每个对象只保留自己的键，普通键直接取子串，带转义的键使用与整份文档相同的 Godot 解码器。
+## 仅在当前对象内比较解码后的成员名，发现首个重名后无需保留其它键。
 ## [br]
 ## @api private
-static func _find_duplicate_member(text: String) -> int:
-	var objects: Array[Dictionary] = []
-	var string_start: int = 0
-	var string_end: int = 0
-	var has_escape: bool = false
-	var index: int = 0
+static func _seen_key(
+	text: String,
+	start: int,
+	end: int,
+	members: Dictionary
+) -> bool:
+	var name: String = text.substr(
+		start + 1,
+		end - start - 2
+	)
+	if name.contains("\\"):
+		name = str(
+			JSON.parse_string(
+				text.substr(
+					start,
+					end - start
+				)
+			)
+		)
+	if members.has(name):
+		return true
+	members[name] = true
+	return false
+
+
+## 返回连续 ASCII 十进制数字的开区间终点。无数字时返回起点。
+## [br]
+## @api private
+static func _digits_end(text: String, start: int) -> int:
+	var index: int = start
 	while index < text.length():
-		match text.unicode_at(index):
-			123: # {
-				objects.append({})
-			125: # }
-				var _completed: Variant = objects.pop_back()
-			34: # "
-				string_start = index
-				has_escape = false
-				index += 1
-				while text.unicode_at(index) != 34:
-					if text.unicode_at(index) == 92:
-						has_escape = true
-						index += 1
-					index += 1
-				string_end = index
-			58: # :
-				var member_name: String
-				if has_escape:
-					var token: String = text.substr(
-						string_start,
-						string_end - string_start + 1
-					)
-					member_name = str(JSON.parse_string(token))
-				else:
-					member_name = text.substr(
-						string_start + 1,
-						string_end - string_start - 1
-					)
-				var members: Dictionary = objects[-1]
-				if members.has(member_name):
-					return string_start
-				members[member_name] = true
+		var digit: int = text.unicode_at(index)
+		if digit < 48 or digit > 57:
+			break
 		index += 1
-	return -1
-
-
-## 使用 HashingContext 计算 SHA-256；初始化、更新或摘要长度异常时返回空字符串。
-## [br]
-## @api private
-static func _content_sha256(bytes: PackedByteArray) -> String:
-	var hashing_context: HashingContext = HashingContext.new()
-	if hashing_context.start(HashingContext.HASH_SHA256) != OK:
-		return ""
-	if hashing_context.update(bytes) != OK:
-		return ""
-	var digest_bytes: PackedByteArray = hashing_context.finish()
-	if digest_bytes.size() != 32:
-		return ""
-	return digest_bytes.hex_encode()
-
-
-## 从起点扫描连续的 ASCII 数字、正负号、小数点和指数标记并返回结束索引。
-## [br]
-## @api private
-static func _scan_json_number_candidate_end(text: String, start_index: int) -> int:
-	var index: int = start_index
-	while index < text.length():
-		var codepoint: int = text.unicode_at(index)
-		if (
-			_is_ascii_digit(codepoint)
-			or codepoint == 43
-			or codepoint == 45
-			or codepoint == 46
-			or codepoint == 69
-			or codepoint == 101
-		):
-			index += 1
-			continue
-		break
 	return index
 
 
-## 检查数值 token 的符号、整数、小数和指数片段是否完整，且不含尾随字符。
+## 数字只能由空白、值分隔符、容器结尾或文档结尾终止。
 ## [br]
 ## @api private
-static func _json_number_token_is_structurally_valid(token: String) -> bool:
-	var index: int = 0
-	if token.is_empty():
-		return false
-	if token.unicode_at(index) == 45:
-		index += 1
-		if index >= token.length():
-			return false
-	var first_integer_digit: int = token.unicode_at(index)
-	if first_integer_digit == 48:
-		index += 1
-		if index < token.length() and _is_ascii_digit(token.unicode_at(index)):
-			return false
-	elif first_integer_digit >= 49 and first_integer_digit <= 57:
-		index += 1
-		while index < token.length() and _is_ascii_digit(token.unicode_at(index)):
-			index += 1
-	else:
-		return false
-	if index < token.length() and token.unicode_at(index) == 46:
-		index += 1
-		var fraction_start: int = index
-		while index < token.length() and _is_ascii_digit(token.unicode_at(index)):
-			index += 1
-		if index == fraction_start:
-			return false
-	if index < token.length():
-		var exponent_marker: int = token.unicode_at(index)
-		if exponent_marker != 69 and exponent_marker != 101:
-			return false
-		index += 1
-		if index < token.length():
-			var exponent_sign: int = token.unicode_at(index)
-			if exponent_sign == 43 or exponent_sign == 45:
-				index += 1
-		var exponent_start: int = index
-		while index < token.length() and _is_ascii_digit(token.unicode_at(index)):
-			index += 1
-		if index == exponent_start:
-			return false
-	return index == token.length()
+static func _number_terminated(text: String, index: int) -> bool:
+	if index == text.length():
+		return true
+	match text.unicode_at(index):
+		32, 9, 10, 13, 44, 93, 125:
+			return true
+	return false
 
 
-## 沿用普通文档相同的归一化与浮点转换；精确保整只改变整数 token 的类型。
+## 从已验证整数尾部继续读取小数和指数。片段缺少数字时返回负一。
+## [br]
+## @api private
+static func _fraction_exponent_end(text: String, index: int) -> int:
+	if text.unicode_at(index) == 46:
+		var fraction: int = index + 1
+		index = _digits_end(text, fraction)
+		if index == fraction:
+			return -1
+	if index < text.length() and text.unicode_at(index) in [69, 101]:
+		index += 1
+		if index < text.length() and text.unicode_at(index) in [43, 45]:
+			index += 1
+		var exponent: int = index
+		index = _digits_end(text, exponent)
+		if index == exponent:
+			return -1
+	return index
+
+
+## 精确整数模式仅改变整数的类型，小数和指数沿用普通模式的归一化与浮点转换。
 ## [br]
 ## @api private
 static func _decode_document_float(token: String) -> Dictionary:
@@ -835,7 +935,6 @@ static func _decode_document_float(token: String) -> Dictionary:
 ## [br]
 ## @api private
 static func _normalize_json_number_token(token: String) -> String:
-	var parser_would_warn: bool = _json_number_token_triggers_parser_exponent_warning(token)
 	var is_negative: bool = token.begins_with("-")
 	var unsigned_token: String = token.trim_prefix("-")
 	var exponent_index: int = unsigned_token.find("e")
@@ -853,6 +952,11 @@ static func _normalize_json_number_token(token: String) -> String:
 		integer_digits = mantissa.substr(0, decimal_index)
 		fraction_digits = mantissa.substr(decimal_index + 1)
 	var combined_digits: String = integer_digits + fraction_digits
+	var parser_would_warn: bool = _exponent_would_warn(
+		exponent,
+		integer_digits.length(),
+		combined_digits.length()
+	)
 	var first_significant_index: int = -1
 	for digit_index: int in combined_digits.length():
 		if combined_digits.unicode_at(digit_index) != 48:
@@ -874,35 +978,24 @@ static func _normalize_json_number_token(token: String) -> String:
 	if significant_digits.length() > 1:
 		normalized += "." + significant_digits.substr(1)
 	normalized += "e" + str(scientific_exponent)
-	if _json_number_token_triggers_parser_exponent_warning(normalized):
+	if _exponent_would_warn(
+		scientific_exponent,
+		1,
+		significant_count
+	):
 		return ""
 	return normalized
 
 
-## 模拟解析器按最多 18 位尾数计算有效十进制指数的边界，绝对值超过 511 即判为会触发指数警告；不是完整数值有限性检查。
+## 根据已分离的数字长度计算解析器采用的十进制指数。解析器只保留前 18 位，指数绝对值超过 511 时会发出警告。
 ## [br]
 ## @api private
-static func _json_number_token_triggers_parser_exponent_warning(token: String) -> bool:
-	var unsigned_token: String = token.trim_prefix("-")
-	var exponent_index: int = unsigned_token.find("e")
-	if exponent_index < 0:
-		exponent_index = unsigned_token.find("E")
-	var mantissa: String = unsigned_token
-	var exponent: int = 0
-	if exponent_index >= 0:
-		mantissa = unsigned_token.substr(0, exponent_index)
-		exponent = _parse_bounded_decimal_exponent(unsigned_token.substr(exponent_index + 1))
-	var decimal_index: int = mantissa.find(".")
-	var integer_digits: String = mantissa
-	var fraction_digits: String = ""
-	if decimal_index >= 0:
-		integer_digits = mantissa.substr(0, decimal_index)
-		fraction_digits = mantissa.substr(decimal_index + 1)
-	var combined_digits: String = integer_digits + fraction_digits
-	var mantissa_size: int = combined_digits.length()
-	var decimal_point: int = integer_digits.length()
-	var fractional_exponent: int = decimal_point - 18 if mantissa_size > 18 else decimal_point - mantissa_size
-	var effective_exponent: int = fractional_exponent + exponent
+static func _exponent_would_warn(
+	exponent: int,
+	integer_digits: int,
+	total_digits: int
+) -> bool:
+	var effective_exponent: int = exponent + integer_digits - mini(total_digits, 18)
 	return absi(effective_exponent) > 511
 
 
@@ -932,8 +1025,53 @@ static func _parse_bounded_decimal_exponent(token: String) -> int:
 	return exponent_sign * value
 
 
-## 判断 Unicode codepoint 是否为 ASCII 字符 0 到 9。
+# --- 内部类 ---
+
+## 仅供普通模式解析使用。没有替换时直接复用原始字符串。
 ## [br]
 ## @api private
-static func _is_ascii_digit(codepoint: int) -> bool:
-	return codepoint >= 48 and codepoint <= 57
+class _NumberRewrites:
+
+
+	# --- 私有变量 ---
+
+	## 尚未复制的原文起点。
+	## [br]
+	## @api private
+	var _unchanged: int = 0
+
+	## 逐段保留原文和需要改写的数字。
+	## [br]
+	## @api private
+	var _parts: PackedStringArray = PackedStringArray()
+
+
+	# --- 私有/辅助方法 ---
+
+	## 原始 token 下标始终相对输入文本。
+	## [br]
+	## @api private
+	func _replace(
+		text: String,
+		start: int,
+		end: int,
+		normalized: String
+	) -> void:
+		var _kept: bool = _parts.append(
+			text.substr(
+				_unchanged,
+				start - _unchanged
+			)
+		)
+		var _replaced: bool = _parts.append(normalized)
+		_unchanged = end
+
+
+	## 必要时追加原文尾部，再一次性拼接。
+	## [br]
+	## @api private
+	func _finish(text: String) -> String:
+		if _parts.is_empty():
+			return text
+		var _tail: bool = _parts.append(text.substr(_unchanged))
+		return "".join(_parts)

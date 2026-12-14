@@ -2,6 +2,26 @@
 extends RefCounted
 
 
+# --- 枚举 ---
+
+## 制作工具立即报错。运行时可保留末值，或在验证完整文档后拒绝首次重名。
+## [br]
+## @api framework_internal
+enum DuplicatePolicy {
+	REJECT,
+	KEEP_LAST,
+	DEFER,
+}
+
+
+# --- 常量 ---
+
+## 连续普通码点达到此长度后批量查找边界，转义密集时避免反复调用正则。
+## [br]
+## @api private
+const _STRING_RUN: int = 64
+
+
 # --- 私有变量 ---
 
 ## 制作工具请求时记录每个键和值的位置，运行时仅保留失败位置。
@@ -9,10 +29,20 @@ extends RefCounted
 ## @api private
 var _capture_spans: bool = true
 
-## 调用方控制重复成员是否构成错误。
+## 本次解析的重复成员处理策略。
 ## [br]
 ## @api private
-var _reject_duplicates: bool = true
+var _duplicate_policy: DuplicatePolicy = DuplicatePolicy.REJECT
+
+## 每次解析独立使用的普通字符串边界匹配器，首次遇到长片段时编译。
+## [br]
+## @api private
+var _boundary: RegEx
+
+## 本次解析暂存的第一处重复键位置。
+## [br]
+## @api private
+var _first_duplicate: Dictionary = {}
 
 ## 将已通过词法校验的小数或指数交给当前文档的数值策略。
 ## [br]
@@ -111,7 +141,66 @@ var _error: Dictionary = {}
 
 # --- 框架内部方法 ---
 
-## 解析严格 JSON，并返回值与 source provenance。
+## 返回普通字符串片段的开区间终点，遇到引号、转义、控制字符或代理码位时停止。
+## [br]
+## @api framework_internal
+## [br]
+## @param text: 原始 JSON 文本。
+## [br]
+## @param start: 待扫描的首个码点。
+## [br]
+## @param stop: 本次允许扫描的开区间终点。
+## [br]
+## @param boundary: 当前解析独占的匹配器。
+## [br]
+## @return: 特殊字符下标或 stop。
+static func _plain_run_end(
+	text: String,
+	start: int,
+	stop: int,
+	boundary: RegEx
+) -> int:
+	var index: int = start
+	while index < stop:
+		if index - start == _STRING_RUN:
+			if not boundary.is_valid():
+				var _compiled: Error = boundary.compile(r'["\\\x00-\x1f\x{d800}-\x{dfff}]')
+			var found: RegExMatch = boundary.search(
+				text,
+				index,
+				stop
+			)
+			return stop if found == null else found.get_start()
+		var code: int = text.unicode_at(index)
+		if (
+			code == 34
+			or code == 92
+			or code < 32
+			or (
+				code >= 0xd800
+				and code <= 0xdfff
+			)
+		):
+			break
+		index += 1
+	return index
+
+
+## 允许作为值起点的容器、字符串、数字和关键字。分隔符与文档末尾不消耗节点预算。
+## [br]
+## @api framework_internal
+## [br]
+## @param code: 当前码点或文档结束标记。
+## [br]
+## @return: 是否可能开始一个 JSON 值。
+static func _is_value_start(code: int) -> bool:
+	match code:
+		123, 91, 34, 45, 116, 102, 110:
+			return true
+	return code >= 48 and code <= 57
+
+
+## 解析严格 JSON，按需记录键和值的源码位置。
 ## [br]
 ## @api framework_internal
 ## [br]
@@ -121,17 +210,20 @@ var _error: Dictionary = {}
 ## [br]
 ## @param limits: 已由调用方校验的深度、节点与字符串字节预算。
 ## [br]
-## @schema limits: Dictionary with positive max_depth, max_nodes, and max_string_bytes limits.
+## @schema limits: Dictionary，包含 max_depth、max_nodes、max_string_bytes 及可选 capture_spans。
 ## [br]
 ## @return: 严格 JSON 值、来源位置与稳定错误字段组成的解析报告。
 ## [br]
-## @schema return: Dictionary with ok, value, value_spans, key_spans, node_count, string_byte_count, error_kind, error, pointer, span, and metadata.
+## @schema return: Dictionary 含 ok、value、value_spans、key_spans、node_count、string_byte_count、error_kind、error、pointer、span 和 metadata。延迟检查时若 first_duplicate 非空，value 只用于检查根类型。
 ## [br]
 ## @param decode_float: 将一个合法浮点 token 转为含 ok 和 value 的结果。
+## [br]
+## @param duplicate_policy: 重复成员的处理策略，默认立即报错。
 func parse_text(
 	text: String,
 	limits: Dictionary,
-	decode_float: Callable
+	decode_float: Callable,
+	duplicate_policy: DuplicatePolicy = DuplicatePolicy.REJECT
 ) -> Dictionary:
 	_decode_float = decode_float
 	_text = text
@@ -141,7 +233,9 @@ func parse_text(
 	_column = 1
 	_previous_was_cr = false
 	_capture_spans = limits.get("capture_spans", true)
-	_reject_duplicates = limits.get("reject_duplicate_members", true)
+	_duplicate_policy = duplicate_policy
+	_boundary = RegEx.new()
+	_first_duplicate = {}
 	_max_depth = _read_positive_limit(limits, "max_depth")
 	_max_nodes = _read_positive_limit(limits, "max_nodes")
 	_max_string_bytes = _read_positive_limit(limits, "max_string_bytes")
@@ -177,6 +271,7 @@ func parse_text(
 		"pointer": "",
 		"span": {},
 		"metadata": {},
+		"first_duplicate": _first_duplicate,
 	}
 
 
@@ -198,16 +293,25 @@ func _parse_document() -> Variant:
 				_line,
 				_column
 			)
+			var codepoint: int = _peek()
+			if not _is_value_start(codepoint):
+				_set_error(
+					&"invalid_json",
+					"Strict JSON expected a value.",
+					pointer,
+					_make_current_span()
+				)
+				break
 			if not _reserve_node(
 				pointer,
 				_line,
 				_column
 			):
 				break
-			var codepoint: int = _peek()
 			if codepoint == 91 or codepoint == 123:
 				if frames.size() >= _max_depth:
 					_set_budget_error(
+						"max_depth",
 						"JSON nesting exceeds max_depth.",
 						pointer,
 						_make_current_span()
@@ -242,11 +346,12 @@ func _parse_document() -> Variant:
 			return value
 		else:
 			var parent: Dictionary = frames.back()
-			if parent.object:
-				parent.contents[parent.key] = value
-			else:
-				var items: Array = parent.contents
-				items.append(value)
+			if _first_duplicate.is_empty():
+				if parent.object:
+					parent.contents[parent.key] = value
+				else:
+					var items: Array = parent.contents
+					items.append(value)
 			var completed: int = parent.count
 			parent.count = completed + 1
 			var _resized: int = _tokens.resize(_tokens.size() - 1)
@@ -314,27 +419,37 @@ func _begin_member(frame: Dictionary) -> bool:
 	frame.key = key
 	var _added: bool = _tokens.append(key.replace("~", "~0").replace("/", "~1"))
 	var pointer: String = _current_pointer()
-	var key_span: Dictionary = _make_span(
-		start.x,
-		start.y,
-		start.z,
-		_index,
-		_line,
-		_column
-	)
 	var object: Dictionary = frame.contents
-	if _reject_duplicates and object.has(key):
-		_set_error(
-			&"duplicate_field",
-			"Strict JSON object member names must be unique.",
-			pointer,
-			key_span,
-			{
-				"related_source_spans": [_key_spans.get(pointer, {}), key_span.duplicate(true)],
-				"member_index": frame.count,
-			}
+	var duplicate: bool = (
+		_duplicate_policy != DuplicatePolicy.KEEP_LAST
+		and _first_duplicate.is_empty()
+		and object.has(key)
+	)
+	var key_span: Dictionary
+	if _capture_spans or duplicate:
+		key_span = _make_span(
+			start.x,
+			start.y,
+			start.z,
+			_index,
+			_line,
+			_column
 		)
-		return false
+	if duplicate:
+		if _duplicate_policy == DuplicatePolicy.DEFER:
+			_first_duplicate = { "pointer": "/" + "/".join(_tokens), "span": key_span }
+		else:
+			_set_error(
+				&"duplicate_field",
+				"Strict JSON object member names must be unique.",
+				pointer,
+				key_span,
+				{
+					"related_source_spans": [_key_spans.get(pointer, {}), key_span.duplicate(true)],
+					"member_index": frame.count,
+				}
+			)
+			return false
 	if _capture_spans:
 		_key_spans[pointer] = key_span
 	_skip_whitespace()
@@ -379,7 +494,10 @@ func _read_scalar(pointer: String, codepoint: int) -> Variant:
 	var value: Variant
 	match codepoint:
 		34:
-			value = _parse_string(pointer)
+			value = _parse_string(
+				pointer,
+				_first_duplicate.is_empty()
+			)
 		116:
 			value = _parse_keyword(
 				"true",
@@ -399,41 +517,63 @@ func _read_scalar(pointer: String, codepoint: int) -> Variant:
 				pointer
 			)
 		_:
-			if codepoint == 45 or _is_digit(codepoint):
-				value = _parse_number(pointer)
-			else:
-				_set_error(
-					&"invalid_json",
-					"Strict JSON expected a value.",
-					pointer,
-					_make_current_span()
-				)
+			value = _parse_number(pointer)
 	return value
 
 
-## 解码字符串并拒绝原始控制字符及未配对代理码位；闭合后按 UTF-8 字节检查单字符串预算，再累加成功字符串的字节统计。
+## 整段读取普通码点。重名后仍校验每个值和字节预算，仅保留构造后续错误路径所需的键。
 ## [br]
 ## @api private
-func _parse_string(pointer: String) -> String:
-	var start_index: int = _index
-	var start_line: int = _line
-	var start_column: int = _column
+func _parse_string(pointer: String, retain: bool = true) -> String:
+	var start: Vector3i = Vector3i(
+		_index,
+		_line,
+		_column
+	)
 	var fragments: PackedStringArray = PackedStringArray()
+	var byte_count: int = 0
 	var _opening_quote: int = _advance()
 	while _index < _text_length and not _has_error():
+		var end: int = _plain_run_end(
+			_text,
+			_index,
+			_text_length,
+			_boundary
+		)
+		var run: String = _text.substr(
+			_index,
+			end - _index
+		)
+		_column += end - _index
+		_index = end
 		var codepoint: int = _peek()
+		if codepoint < 0:
+			break
+		if not retain:
+			byte_count += run.to_utf8_buffer().size()
+		elif (
+			not run.is_empty()
+			and (
+				codepoint != 34
+				or not fragments.is_empty()
+			)
+		):
+			var _kept: bool = fragments.append(run)
 		if codepoint == 34:
 			var _closing_quote: int = _advance()
-			var result: String = "".join(fragments)
-			var byte_count: int = result.to_utf8_buffer().size()
+			var result: String = ""
+			if retain:
+				result = run if fragments.is_empty() else "".join(fragments)
+				byte_count = result.to_utf8_buffer().size()
 			if byte_count > _max_string_bytes:
 				_set_budget_error(
+					"max_string_bytes",
 					"JSON string exceeds max_string_bytes.",
 					pointer,
 					_make_span(
-						start_index,
-						start_line,
-						start_column,
+						start.x,
+						start.y,
+						start.z,
 						_index,
 						_line,
 						_column
@@ -442,6 +582,16 @@ func _parse_string(pointer: String) -> String:
 				return ""
 			_string_byte_count += byte_count
 			return result
+		if codepoint == 92:
+			var _escape_prefix: int = _advance()
+			var escaped: int = _parse_escape(pointer)
+			if escaped < 0:
+				break
+			if retain:
+				var _appended: bool = fragments.append(String.chr(escaped))
+			else:
+				byte_count += String.chr(escaped).to_utf8_buffer().size()
+			continue
 		if codepoint < 32:
 			_set_error(
 				&"invalid_json",
@@ -449,30 +599,22 @@ func _parse_string(pointer: String) -> String:
 				pointer,
 				_make_current_span()
 			)
-			break
-		if codepoint == 92:
-			var _escape_prefix: int = _advance()
-			_parse_escape(fragments, pointer)
-			continue
-		if codepoint >= 0xD800 and codepoint <= 0xDFFF:
+		else:
 			_set_error(
 				&"invalid_unicode_escape",
 				"Strict JSON strings cannot contain an unpaired surrogate.",
 				pointer,
 				_make_current_span()
 			)
-			break
-		var _append_result: bool = fragments.append(String.chr(codepoint))
-		var _raw_codepoint: int = _advance()
 	if not _has_error():
 		_set_error(
 			&"invalid_json",
 			"Strict JSON string is not terminated.",
 			pointer,
 			_make_span(
-				start_index,
-				start_line,
-				start_column,
+				start.x,
+				start.y,
+				start.z,
 				_index,
 				_line,
 				_column
@@ -481,10 +623,10 @@ func _parse_string(pointer: String) -> String:
 	return ""
 
 
-## 把合法 JSON 转义追加到共享片段数组；Unicode 高代理必须紧随低代理并合成码点，孤立代理和非法转义立即记录错误。
+## 解码一个 JSON 转义，失败返回负一；Unicode 高代理必须紧随低代理并合成码点，孤立代理和非法转义立即记录错误。
 ## [br]
 ## @api private
-func _parse_escape(fragments: PackedStringArray, pointer: String) -> void:
+func _parse_escape(pointer: String) -> int:
 	var escape_codepoint: int = _peek()
 	if escape_codepoint < 0:
 		_set_error(
@@ -493,25 +635,25 @@ func _parse_escape(fragments: PackedStringArray, pointer: String) -> void:
 			pointer,
 			_make_current_span()
 		)
-		return
+		return -1
 	var _escaped_codepoint: int = _advance()
 	match escape_codepoint:
 		34, 47, 92:
-			var _append_literal_result: bool = fragments.append(String.chr(escape_codepoint))
+			return escape_codepoint
 		98:
-			var _append_backspace_result: bool = fragments.append(String.chr(8))
+			return 8
 		102:
-			var _append_form_feed_result: bool = fragments.append(String.chr(12))
+			return 12
 		110:
-			var _append_newline_result: bool = fragments.append("\n")
+			return 10
 		114:
-			var _append_carriage_return_result: bool = fragments.append("\r")
+			return 13
 		116:
-			var _append_tab_result: bool = fragments.append("\t")
+			return 9
 		117:
 			var first_codepoint: int = _read_hex_quad(pointer)
 			if _has_error():
-				return
+				return -1
 			if first_codepoint >= 0xD800 and first_codepoint <= 0xDBFF:
 				if _peek() != 92 or _peek(1) != 117:
 					_set_error(
@@ -520,12 +662,12 @@ func _parse_escape(fragments: PackedStringArray, pointer: String) -> void:
 						pointer,
 						_make_current_span()
 					)
-					return
+					return -1
 				var _low_escape_prefix: int = _advance()
 				var _low_escape_marker: int = _advance()
 				var low_codepoint: int = _read_hex_quad(pointer)
 				if _has_error():
-					return
+					return -1
 				if low_codepoint < 0xDC00 or low_codepoint > 0xDFFF:
 					_set_error(
 						&"invalid_unicode_escape",
@@ -533,9 +675,9 @@ func _parse_escape(fragments: PackedStringArray, pointer: String) -> void:
 						pointer,
 						_make_current_span()
 					)
-					return
+					return -1
 				var scalar_value: int = 0x10000 + ((first_codepoint - 0xD800) << 10) + (low_codepoint - 0xDC00)
-				var _append_pair_result: bool = fragments.append(String.chr(scalar_value))
+				return scalar_value
 			elif first_codepoint >= 0xDC00 and first_codepoint <= 0xDFFF:
 				_set_error(
 					&"invalid_unicode_escape",
@@ -544,7 +686,7 @@ func _parse_escape(fragments: PackedStringArray, pointer: String) -> void:
 					_make_current_span()
 				)
 			else:
-				var _append_unicode_result: bool = fragments.append(String.chr(first_codepoint))
+				return first_codepoint
 		_:
 			_set_error(
 				&"invalid_json",
@@ -552,6 +694,7 @@ func _parse_escape(fragments: PackedStringArray, pointer: String) -> void:
 				pointer,
 				_make_current_span()
 			)
+	return -1
 
 
 ## 从当前位置读取四个十六进制数字并组合为整数；遇到非十六进制字符时设置 Unicode 错误。
@@ -727,6 +870,7 @@ func _reserve_node(
 ) -> bool:
 	if _node_count >= _max_nodes:
 		_set_budget_error(
+			"max_nodes",
 			"JSON structure exceeds max_nodes.",
 			pointer,
 			{
@@ -790,6 +934,7 @@ func _advance() -> int:
 ## @api private
 ## [br]
 func _set_budget_error(
+	limit: String,
 	message: String,
 	pointer: String,
 	span: Dictionary
@@ -799,7 +944,11 @@ func _set_budget_error(
 		message,
 		pointer,
 		span,
-		{ "node_count": _node_count, "string_byte_count": _string_byte_count, }
+		{
+			"limit": limit,
+			"node_count": _node_count,
+			"string_byte_count": _string_byte_count,
+		}
 	)
 
 
