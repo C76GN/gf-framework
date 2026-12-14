@@ -995,3 +995,197 @@ func _get_report_rect2i(report: Dictionary) -> Rect2i:
 		var rect: Rect2i = rect_value
 		return rect
 	return Rect2i()
+
+
+func test_keyboard_respects_insets_scale_floating_and_clipped_keyboard() -> void:
+	var mapping: Dictionary = GFWindowLayout.from_mapping(
+		Rect2(
+			20,
+			0,
+			200,
+			400
+		),
+		Rect2(
+			0,
+			0,
+			100,
+			200
+		)
+	)
+	var safe: Rect2 = Rect2(
+		20,
+		20,
+		200,
+		360
+	)
+	var focus: Rect2 = Rect2(
+		20,
+		160,
+		50,
+		20
+	)
+	var keyboard: Rect2 = Rect2(
+		0,
+		300,
+		240,
+		120
+	)
+	var result: Dictionary = GFWindowLayout.resolve_keyboard(
+		mapping,
+		safe,
+		keyboard,
+		focus
+	)
+	assert_eq(result.scroll_delta, 30.0)
+	assert_eq(
+		result.visible,
+		Rect2(
+			0,
+			10,
+			100,
+			140
+		)
+	)
+	assert_eq(
+		GFWindowLayout.resolve_keyboard(
+			mapping,
+			safe,
+			Rect2(
+				180,
+				300,
+				40,
+				90
+			),
+			focus
+		).scroll_delta,
+		0.0
+	)
+	assert_eq(
+		GFWindowLayout.resolve_keyboard(
+			mapping,
+			safe,
+			Rect2(
+				0,
+				200,
+				240,
+				130
+			),
+			focus
+		).scroll_delta,
+		-5.0
+	)
+	assert_false(
+		GFWindowLayout.resolve_keyboard(
+			mapping,
+			safe,
+			safe,
+			focus
+		).ok
+	)
+	assert_false(
+		GFWindowLayout.resolve_keyboard(
+			{},
+			safe,
+			keyboard,
+			focus
+		).ok
+	)
+
+
+func test_reveal_input_moves_scroll_container_once_and_rejects_full_occlusion() -> void:
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.size = Vector2(60, 60)
+	_root.add_child(scroll)
+	var content: Control = Control.new()
+	content.custom_minimum_size = Vector2(40, 400)
+	scroll.add_child(content)
+	var field: LineEdit = LineEdit.new()
+	field.add_theme_constant_override("minimum_character_width", 1)
+	field.position = Vector2(2, 160)
+	content.add_child(field)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var mapping: Dictionary = GFWindowLayout.measure(scroll.get_window())
+	var to_pixels: Transform2D = mapping.to_pixels
+	var safe: Rect2 = to_pixels * Rect2(
+		0,
+		0,
+		60,
+		60
+	)
+	var keyboard: Rect2 = to_pixels * Rect2(
+		0,
+		46,
+		60,
+		14
+	)
+	assert_true(
+		GFWindowLayout.reveal_input(
+			scroll,
+			field,
+			safe,
+			keyboard
+		)
+	)
+	var offset: int = scroll.scroll_vertical
+	await get_tree().process_frame
+	assert_gt(offset, 0)
+	assert_lte(
+		field.get_global_rect().end.y,
+		46.0
+	)
+	assert_true(
+		GFWindowLayout.reveal_input(
+			scroll,
+			field,
+			safe,
+			keyboard
+		)
+	)
+	assert_eq(scroll.scroll_vertical, offset)
+	assert_false(
+		GFWindowLayout.reveal_input(
+			scroll,
+			field,
+			safe,
+			safe
+		)
+	)
+	assert_eq(scroll.scroll_vertical, offset)
+
+
+func test_reveal_input_excludes_horizontal_and_vertical_scroll_bars() -> void:
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.size = Vector2(60, 60)
+	_root.add_child(scroll)
+	var content: Control = Control.new()
+	content.custom_minimum_size = Vector2(140, 300)
+	scroll.add_child(content)
+	var field: LineEdit = LineEdit.new()
+	field.add_theme_constant_override("minimum_character_width", 1)
+	field.position = Vector2(1, 160)
+	content.add_child(field)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var mapping: Dictionary = GFWindowLayout.measure(scroll.get_window())
+	var safe: Rect2 = mapping.to_pixels * scroll.get_global_rect()
+	assert_true(scroll.get_h_scroll_bar().is_visible_in_tree())
+	assert_true(
+		GFWindowLayout.reveal_input(
+			scroll,
+			field,
+			safe,
+			Rect2()
+		)
+	)
+	await get_tree().process_frame
+	assert_false(field.get_global_rect().intersects(scroll.get_h_scroll_bar().get_global_rect()))
+	field.position.x = scroll.get_v_scroll_bar().position.x - field.size.x + 1
+	assert_false(
+		GFWindowLayout.reveal_input(
+			scroll,
+			field,
+			safe,
+			Rect2()
+		)
+	)

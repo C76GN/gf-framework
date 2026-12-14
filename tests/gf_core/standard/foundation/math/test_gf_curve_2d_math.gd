@@ -1368,3 +1368,49 @@ func _option_packed_int32_array(options: Dictionary, key: Variant) -> PackedInt3
 		var indices: PackedInt32Array = value
 		return indices
 	return PackedInt32Array()
+
+
+func test_capsule_and_polyline_intersections_handle_points_and_overlaps() -> void:
+	var segment: PackedVector2Array = PackedVector2Array([Vector2.ZERO, Vector2(4, 0)])
+	assert_eq(
+		GFCurve2DMath.signed_distance_to_capsule(
+			Vector2.RIGHT,
+			segment[0],
+			segment[1],
+			2.0
+		),
+		-2.0
+	)
+	assert_eq(
+		GFCurve2DMath.signed_distance_to_capsule(
+			Vector2(3, 4),
+			segment[0],
+			segment[0],
+			1.0
+		),
+		4.0
+	)
+	var crossing: PackedVector2Array = PackedVector2Array([Vector2(2, 1), Vector2(2, -1)])
+	assert_eq(
+		GFCurve2DMath.polyline_intersections(segment, crossing).hits[0].from,
+		Vector2(2, 0)
+	)
+	var overlap: PackedVector2Array = PackedVector2Array([Vector2(6, 0), Vector2.RIGHT])
+	var hit: Dictionary = GFCurve2DMath.polyline_intersections(segment, overlap).hits[0]
+	assert_eq(hit.from, Vector2.RIGHT)
+	assert_eq(
+		hit.to,
+		Vector2(4, 0)
+	)
+	var point: PackedVector2Array = PackedVector2Array([Vector2.RIGHT, Vector2.RIGHT])
+	assert_eq(
+		GFCurve2DMath.polyline_intersections(point, segment).hits.size(),
+		1
+	)
+	assert_true(GFCurve2DMath.polyline_intersections(point, crossing).hits.is_empty())
+	assert_false(
+		GFCurve2DMath.polyline_intersections(
+			point,
+			PackedVector2Array()
+		).ok
+	)

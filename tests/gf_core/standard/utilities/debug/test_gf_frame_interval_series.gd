@@ -466,3 +466,95 @@ func test_bounds_empty_saturation_overflow_and_recovery() -> void:
 	assert_true(series.break_continuity())
 	assert_true(series.record_interval_us(5))
 	assert_true(series.summarize(2, 0).max_window_us == null)
+
+
+func test_operation_timeline_breaks_overwrites_and_compares_retained_samples() -> void:
+	var series: GFFrameIntervalSeries = GFFrameIntervalSeries.create(2)
+	var reference: GFFrameIntervalSeries = GFFrameIntervalSeries.create(2)
+	assert_true(reference.record_interval_us(20))
+	assert_true(
+		series.record_operation(
+			25,
+			20,
+			"open",
+			"shop"
+		)
+	)
+	assert_eq(
+		series.get_timeline()[0].operation,
+		"open"
+	)
+	assert_true(series.break_continuity())
+	assert_true(
+		series.record_operation(
+			30,
+			20,
+			"close"
+		)
+	)
+	assert_true(series.record_interval_us(10))
+	var rows: Array[Dictionary] = series.get_timeline()
+	assert_eq(
+		rows[0].index,
+		1
+	)
+	assert_true(rows[0].segment_start)
+	assert_false(rows[1].has("operation"))
+	rows[0].operation = "mutated"
+	assert_eq(
+		series.get_timeline()[0].operation,
+		"close"
+	)
+	var comparison: Dictionary = series.compare_with(
+		reference,
+		1,
+		20
+	)
+	assert_eq(comparison.delta.p95_us, 10)
+	assert_eq(comparison.over_budget_rate_delta, 0.5)
+	assert_false(
+		series.compare_with(
+			reference,
+			2,
+			20
+		).ok
+	)
+
+
+func test_peak_preview_preserves_spikes_and_segment_markers() -> void:
+	var series: GFFrameIntervalSeries = GFFrameIntervalSeries.create(5)
+	assert_true(series.record_interval_us(2))
+	assert_true(
+		series.record_operation(
+			100,
+			10,
+			"save"
+		)
+	)
+	assert_true(series.record_interval_us(5))
+	assert_true(series.break_continuity())
+	assert_true(series.record_interval_us(5))
+	assert_true(series.record_interval_us(3))
+	var peaks: Array[Dictionary] = series.get_peak_timeline(2)
+	assert_eq(
+		peaks.size(),
+		2
+	)
+	assert_eq(
+		peaks[0].operation,
+		"save"
+	)
+	assert_eq(
+		peaks[0].index,
+		1
+	)
+	assert_eq(
+		peaks[1].index,
+		2
+	)
+	assert_true(peaks[1].contains_break)
+	assert_eq(
+		series.summarize(1, 10).sample_count,
+		5
+	)
+	assert_true(series.get_peak_timeline(0).is_empty())

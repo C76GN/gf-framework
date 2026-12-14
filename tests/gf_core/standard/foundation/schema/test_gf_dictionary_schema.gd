@@ -1109,3 +1109,63 @@ func _as_report(value: Variant) -> GFValidationReport:
 		var report: GFValidationReport = value
 		return report
 	return null
+
+
+func test_json_schema_preserves_nested_nullability_and_reports_unsupported_types() -> void:
+	var schema: GFDictionarySchema = GFDictionarySchema.new()
+	schema.allow_extra_fields = false
+	var field: GFSchemaField = GFSchemaField.new()
+	field.field_name = &"counts"
+	field.required = true
+	field.value_type = GFSchemaField.ValueType.ARRAY
+	field.array_item_schema = GFSchemaField.new()
+	field.array_item_schema.value_type = GFSchemaField.ValueType.INT
+	field.array_item_schema.allow_null = false
+	schema.fields.append(field)
+	var report: Dictionary = schema.to_json_schema()
+	assert_true(report.ok)
+	var parsed: Dictionary = JSON.parse_string(JSON.stringify(report.schema))
+	assert_false(parsed.additionalProperties)
+	assert_eq(
+		parsed.required,
+		["counts"]
+	)
+	assert_eq(
+		parsed.properties.counts.type,
+		["array", "null"]
+	)
+	assert_eq(parsed.properties.counts.items.type, "integer")
+	field.array_item_schema.value_type = GFSchemaField.ValueType.OBJECT
+	assert_false(schema.to_json_schema().omitted.is_empty())
+	schema.fields.append(field)
+	assert_false(schema.to_json_schema().ok)
+
+
+func test_json_schema_reuses_stable_named_definitions() -> void:
+	var child: GFDictionarySchema = GFDictionarySchema.new()
+	var parent: GFDictionarySchema = GFDictionarySchema.new()
+	for key: String in ["home", "away"]:
+		var field: GFSchemaField = GFSchemaField.new()
+		field.field_name = StringName(key)
+		field.value_type = GFSchemaField.ValueType.DICTIONARY
+		field.dictionary_schema = child
+		field.allow_null = key == "away"
+		parent.fields.append(field)
+	var report: Dictionary = parent.to_json_schema()
+	assert_true(report.ok)
+	assert_eq(
+		report.schema["$defs"].size(),
+		1
+	)
+	assert_eq(
+		report.schema.properties.home["$ref"],
+		"#/$defs/nested_0"
+	)
+	assert_eq(
+		report.schema.properties.away.anyOf[0],
+		report.schema.properties.home
+	)
+	assert_eq(
+		report.schema,
+		parent.duplicate_schema().to_json_schema().schema
+	)

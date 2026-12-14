@@ -205,3 +205,210 @@ static func resolve_ui(
 		"effective": effective,
 		"layout": layout,
 	}
+
+
+## 将安全区与软键盘映射到窗口逻辑坐标，计算让焦点露出的最小纵向滚动量。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param mapping: from_mapping 或 measure 的成功结果。
+## [br]
+## @schema mapping: Dictionary，含 ok、content 和 to_logical。
+## [br]
+## @param safe_pixels: 窗口局部像素安全区，已扣除系统缩放时可直接传内容区。
+## [br]
+## @param keyboard_pixels: 窗口局部像素遮挡，无键盘传空矩形。
+## [br]
+## @param focus: 滚动前焦点控件的窗口逻辑矩形，可在可见区域外。
+## [br]
+## @return 无法通过纵向滚动完整显示时 ok 为 false。
+## [br]
+## @schema return: Dictionary，成功含 ok、visible、occlusion、scroll_delta。正值表示增加垂直滚动偏移。
+static func resolve_keyboard(
+	mapping: Dictionary,
+	safe_pixels: Rect2,
+	keyboard_pixels: Rect2,
+	focus: Rect2
+) -> Dictionary:
+	if (
+		not mapping.get("ok", false)
+		or not mapping.get("content") is Rect2
+		or not mapping.get("to_logical") is Transform2D
+	):
+		return { "ok": false }
+	var inverse: Transform2D = mapping.to_logical
+	var content: Rect2 = mapping.content
+	for rect: Rect2 in [
+		content,
+		safe_pixels,
+		keyboard_pixels,
+		focus,
+	]:
+		if (
+			not rect.is_finite()
+			or not rect.end.is_finite()
+			or rect.size.x < 0
+			or rect.size.y < 0
+		):
+			return { "ok": false }
+	if (
+		not inverse.is_finite()
+		or inverse.x.y != 0
+		or inverse.y.x != 0
+		or inverse.x.x <= 0
+		or inverse.y.y <= 0
+	):
+		return { "ok": false }
+	var usable: Rect2 = inverse * content.intersection(safe_pixels)
+	if (
+		not usable.has_area()
+		or not usable.is_finite()
+		or not focus.has_area()
+	):
+		return { "ok": false }
+	if focus.position.x < usable.position.x or focus.end.x > usable.end.x:
+		return { "ok": false }
+	var blocked: Rect2 = usable.intersection(inverse * keyboard_pixels)
+	var choices: Array[Rect2] = [usable]
+	if (
+		blocked.has_area()
+		and focus.position.x < blocked.end.x
+		and focus.end.x > blocked.position.x
+	):
+		var above: Rect2 = usable
+		above.end.y = blocked.position.y
+		var below: Rect2 = usable
+		below.size.y = usable.end.y - blocked.end.y
+		below.position.y = blocked.end.y
+		choices = [above, below]
+	var best: Dictionary = { "ok": false }
+	for area: Rect2 in choices:
+		if area.size.y < focus.size.y:
+			continue
+		var delta: float = focus.position.y - clampf(
+			focus.position.y,
+			area.position.y,
+			area.end.y - focus.size.y
+		)
+		if not is_finite(delta):
+			continue
+		if not best.ok or absf(delta) < absf(best.scroll_delta):
+			best = {
+				"ok": true,
+				"visible": area,
+				"occlusion": blocked,
+				"scroll_delta": delta,
+			}
+	return best
+
+
+## 布局完成后将输入框滚入可见区域。只处理同一视口内、未旋转的单层纵向滚动。再次调用前等待下一次布局。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param scroller: 控件所属的滚动容器。
+## [br]
+## @param field: 需要完整显示的输入控件。
+## [br]
+## @param safe_pixels: 窗口局部像素安全区。
+## [br]
+## @param keyboard_pixels: 窗口局部像素键盘遮挡，收起时传空矩形。
+## [br]
+## @return 已可见或已移动到目标偏移时为 true。可滚动距离不足时保持原偏移。
+static func reveal_input(
+	scroller: ScrollContainer,
+	field: Control,
+	safe_pixels: Rect2,
+	keyboard_pixels: Rect2
+) -> bool:
+	if (
+		not is_instance_valid(scroller)
+		or not is_instance_valid(field)
+		or not scroller.is_ancestor_of(field)
+		or not field.is_visible_in_tree()
+		or field.get_viewport() != scroller.get_window()
+		or field.get_viewport() != scroller.get_viewport()
+	):
+		return false
+	var ancestor: Node = field
+	while ancestor != scroller:
+		var detached: bool = ancestor is CanvasItem and (ancestor as CanvasItem).top_level
+		if ancestor is ScrollContainer or detached:
+			return false
+		ancestor = ancestor.get_parent()
+	var mapping: Dictionary = measure(scroller.get_window())
+	if not mapping.ok:
+		return false
+	var canvas: Transform2D = scroller.get_global_transform_with_canvas()
+	var transform: Transform2D = field.get_global_transform_with_canvas()
+	for basis: Transform2D in [canvas, transform]:
+		if (
+			not basis.is_finite()
+			or basis.x.y != 0
+			or basis.y.x != 0
+			or basis.x.x <= 0
+			or basis.y.y <= 0
+		):
+			return false
+	var to_pixels: Transform2D = mapping.to_pixels
+	var viewport_rect: Rect2 = _scroll_content_rect(scroller)
+	if not viewport_rect.has_area():
+		return false
+	var clip: Rect2 = canvas * viewport_rect
+	var focused: Rect2 = transform * Rect2(Vector2.ZERO, field.size)
+	var result: Dictionary = resolve_keyboard(
+		mapping,
+		safe_pixels.intersection(to_pixels * clip),
+		keyboard_pixels,
+		focused
+	)
+	if not result.ok:
+		return false
+	var change: float = result.scroll_delta / canvas.y.y
+	if change == 0:
+		return true
+	var bar: VScrollBar = scroller.get_v_scroll_bar()
+	if absf(change) > bar.max_value:
+		return false
+	var offset: int = scroller.scroll_vertical + (ceili(change) if change > 0 else floori(change))
+	if offset < bar.min_value or offset > bar.max_value - bar.page:
+		return false
+	var projected: Rect2 = focused
+	projected.position.y -= (offset - scroller.scroll_vertical) * canvas.y.y
+	var visible: Rect2 = result.visible
+	if not visible.encloses(projected):
+		return false
+	scroller.scroll_vertical = offset
+	return scroller.scroll_vertical == offset
+
+
+# --- 私有/辅助方法 ---
+
+## 排除面板留白与实际可见的滚动条，兼容纵向滚动条在左侧的布局。
+## [br]
+## @api private
+static func _scroll_content_rect(scroller: ScrollContainer) -> Rect2:
+	var panel: StyleBox = scroller.get_theme_stylebox(&"panel")
+	var area: Rect2 = Rect2(
+		panel.get_offset(),
+		scroller.size - panel.get_minimum_size()
+	)
+	var horizontal: HScrollBar = scroller.get_h_scroll_bar()
+	if horizontal.is_visible_in_tree():
+		area.end.y = minf(area.end.y, horizontal.position.y)
+	var vertical: VScrollBar = scroller.get_v_scroll_bar()
+	if vertical.is_visible_in_tree():
+		if scroller.is_layout_rtl():
+			var right: float = area.end.x
+			area.position.x = maxf(
+				area.position.x,
+				vertical.position.x + vertical.size.x
+			)
+			area.end.x = right
+		else:
+			area.end.x = minf(area.end.x, vertical.position.x)
+	return area

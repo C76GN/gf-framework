@@ -2351,3 +2351,27 @@ class ConditionalOutcomeCommand:
 
 	func is_redo_successful(execute_result: Variant) -> bool:
 		return GFVariantData.to_bool(execute_result, false)
+
+
+func test_history_button_binding_tracks_changes_and_exits() -> void:
+	var left: Button = Button.new()
+	var right: Button = Button.new()
+	add_child_autofree(left)
+	add_child_autofree(right)
+	var token: GFLifetimeSubscription = _history.bind_history_buttons(left, right)
+	assert_true(left.disabled and right.disabled)
+	assert_null(_history.bind_history_buttons(left, right))
+	var counter: CounterState = CounterState.new()
+	var command: CounterCommand = CounterCommand.new(counter)
+	command.execute()
+	_history.record(command)
+	assert_false(left.disabled)
+	left.pressed.emit()
+	assert_eq(counter.value, 0)
+	assert_false(right.disabled)
+	right.pressed.emit()
+	assert_eq(counter.value, 1)
+	right.get_parent().remove_child(right)
+	assert_false(token.is_active())
+	left.pressed.emit()
+	assert_eq(counter.value, 1)

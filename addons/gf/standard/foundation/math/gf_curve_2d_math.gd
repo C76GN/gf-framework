@@ -1202,6 +1202,91 @@ static func set_ellipse_curve(
 	return target_curve
 
 
+## 计算到圆头线段边界的有符号距离。线段退化时为圆，内部为负。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param point: 查询点。
+## [br]
+## @param start: 线段起点。
+## [br]
+## @param end: 线段终点。
+## [br]
+## @param radius: 非负半径。
+## [br]
+## @return 距离。非法输入返回 NAN。
+static func signed_distance_to_capsule(
+	point: Vector2,
+	start: Vector2,
+	end: Vector2,
+	radius: float
+) -> float:
+	if (
+		not point.is_finite()
+		or not start.is_finite()
+		or not end.is_finite()
+		or not is_finite(radius)
+		or radius < 0
+	):
+		return NAN
+	var dx: float = end.x - start.x
+	var dy: float = end.y - start.y
+	var squared: float = dx * dx + dy * dy
+	var x: float = point.x - start.x
+	var y: float = point.y - start.y
+	if squared > 0:
+		var t: float = clampf(
+			(x * dx + y * dy) / squared,
+			0.0,
+			1.0
+		)
+		x -= t * dx
+		y -= t * dy
+	return sqrt(x * x + y * y) - radius
+
+
+## 对两条折线（包括 Curve2D 离散点）逐段求交。重叠段返回两端，共享顶点按线段对分别报告。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param first: 第一条折线。
+## [br]
+## @param second: 第二条折线。
+## [br]
+## @return 拒绝非有限坐标、少于两点或超过 65536 对的请求。
+## [br]
+## @schema return: Dictionary，成功含 ok 和 hits。每项含 first、second 两段起点索引和 from、to 交点，单点相交时二者相同。
+static func polyline_intersections(first: PackedVector2Array, second: PackedVector2Array) -> Dictionary:
+	if (
+		first.size() < 2
+		or second.size() < 2
+		or (first.size() - 1) * (second.size() - 1) > 65536
+	):
+		return { "ok": false }
+	for points: PackedVector2Array in [first, second]:
+		for point: Vector2 in points:
+			if not point.is_finite():
+				return { "ok": false }
+	var hits: Array[Dictionary] = []
+	for i: int in first.size() - 1:
+		for j: int in second.size() - 1:
+			var hit: Dictionary = _segment_hit(
+				first[i],
+				first[i + 1],
+				second[j],
+				second[j + 1]
+			)
+			if not hit.is_empty():
+				hit.first = i
+				hit.second = j
+				hits.append(hit)
+	return { "ok": true, "hits": hits }
+
+
 # --- 私有/辅助方法 ---
 
 ## 按旋转与偏移写入矩形四角，并重复首点闭合曲线。
@@ -2283,4 +2368,70 @@ static func _make_subdivided_polyline_report(
 		"max_segment_length": max_segment_length,
 		"closed": closed,
 		"max_points": max_points,
+	}
+
+
+## 使用标量双精度处理端点、零长度和反向共线段。
+## [br]
+## @api private
+static func _segment_hit(
+	a: Vector2,
+	b: Vector2,
+	c: Vector2,
+	d: Vector2
+) -> Dictionary:
+	if a == b:
+		if c == d:
+			return { "from": a, "to": a } if a == c else {}
+		return _segment_hit(
+			c,
+			d,
+			a,
+			b
+		)
+	var x: float = b.x - a.x
+	var y: float = b.y - a.y
+	var u: float = d.x - c.x
+	var v: float = d.y - c.y
+	var m: float = c.x - a.x
+	var n: float = c.y - a.y
+	var cross: float = x * v - y * u
+	var offset: float = m * y - n * x
+	var low: float
+	var high: float
+	if cross != 0.0:
+		var other: float = offset / cross
+		low = (m * v - n * u) / cross
+		if (
+			low < 0.0
+			or low > 1.0
+			or other < 0.0
+			or other > 1.0
+		):
+			return {}
+		high = low
+	else:
+		if offset != 0.0:
+			return {}
+		var start: float = m / x if absf(x) >= absf(y) else n / y
+		var end: float = (d.x - a.x) / x if absf(x) >= absf(y) else (d.y - a.y) / y
+		low = maxf(
+			0.0,
+			minf(start, end)
+		)
+		high = minf(
+			1.0,
+			maxf(start, end)
+		)
+		if high < low:
+			return {}
+	return {
+		"from": Vector2(
+			a.x + x * low,
+			a.y + y * low
+		),
+		"to": Vector2(
+			a.x + x * high,
+			a.y + y * high
+		),
 	}

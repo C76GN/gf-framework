@@ -188,6 +188,11 @@ var _stall_warning_tree: SceneTree = null
 ## [br]
 var _stall_warning_callback: Callable = Callable()
 
+## 本服务持有的按钮订阅，退出场景或释放时统一解绑。
+## [br]
+## @api private
+var _button_subscriptions: Array[GFLifetimeSubscription] = []
+
 
 # --- GF 生命周期方法 ---
 
@@ -211,6 +216,9 @@ func init() -> void:
 ## [br]
 ## @api public
 func dispose() -> void:
+	for token: GFLifetimeSubscription in _button_subscriptions.duplicate():
+		var _cancelled: bool = token.cancel()
+	_button_subscriptions.clear()
 	var previous_state: Dictionary = get_history_state()
 	_disconnect_stall_warning_observer()
 	_lifecycle_serial += 1
@@ -715,6 +723,47 @@ func deserialize_full_history(data: Dictionary, command_builder: Callable) -> vo
 	_finish_history_operation(operation_serial)
 
 
+## 绑定同一对撤销重做按钮，忙碌时禁用。任一按钮离树、手动取消或服务释放后解除绑定。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param undo_button: 已入树的撤销按钮。
+## [br]
+## @param redo_button: 已入树的重做按钮。
+## [br]
+## @return 可取消的订阅。按钮无效或已经绑定本服务时返回 null。
+func bind_history_buttons(undo_button: BaseButton, redo_button: BaseButton) -> GFLifetimeSubscription:
+	if (
+		not is_instance_valid(undo_button)
+		or not is_instance_valid(redo_button)
+		or undo_button == redo_button
+	):
+		return null
+	for button: BaseButton in [undo_button, redo_button]:
+		if (
+			not button.is_inside_tree()
+			or button.pressed.is_connected(undo_last_async)
+			or button.pressed.is_connected(redo_async)
+		):
+			return null
+	var render: Callable = _refresh_history_buttons.bind(undo_button, redo_button)
+	var cleanup: Callable = _unbind_history_buttons.bind(
+		undo_button,
+		redo_button,
+		render
+	)
+	var token: GFLifetimeSubscription = GFLifetimeSubscription.new(undo_button, cleanup)
+	_button_subscriptions.append(token)
+	var _undo: int = undo_button.pressed.connect(undo_last_async)
+	var _redo: int = redo_button.pressed.connect(redo_async)
+	var _exit: int = redo_button.tree_exited.connect(token.cancel, CONNECT_ONE_SHOT)
+	var _changed: int = history_changed.connect(render)
+	render.call(get_history_state())
+	return token
+
+
 # --- 私有/辅助方法 ---
 
 ## 保持快照发射顺序；通知期间只允许生命周期重置，其状态变化合并到后续一次发射。
@@ -1093,3 +1142,44 @@ func _build_command(command_builder: Callable, command_data: Dictionary) -> GFUn
 		var undoable_command: GFUndoableCommand = command
 		return undoable_command
 	return null
+
+
+## 仅同步当前可用性，不修改历史。
+## [br]
+## @api private
+func _refresh_history_buttons(
+	state: Dictionary,
+	left: BaseButton,
+	right: BaseButton
+) -> void:
+	if is_instance_valid(left) and is_instance_valid(right):
+		left.disabled = not state.can_undo
+		right.disabled = not state.can_redo
+
+
+## 释放连接并清理已失效的句柄。
+## [br]
+## @api private
+func _unbind_history_buttons(
+	left: BaseButton,
+	right: BaseButton,
+	render: Callable
+) -> void:
+	if history_changed.is_connected(render):
+		history_changed.disconnect(render)
+	if is_instance_valid(left) and left.pressed.is_connected(undo_last_async):
+		left.pressed.disconnect(undo_last_async)
+		left.disabled = true
+	if is_instance_valid(right) and right.pressed.is_connected(redo_async):
+		right.pressed.disconnect(redo_async)
+		right.disabled = true
+	for index: int in range(
+		_button_subscriptions.size() - 1,
+		-1,
+		-1
+	):
+		var token: GFLifetimeSubscription = _button_subscriptions[index]
+		if not token.is_active():
+			if is_instance_valid(right) and right.tree_exited.is_connected(token.cancel):
+				right.tree_exited.disconnect(token.cancel)
+			_button_subscriptions.remove_at(index)

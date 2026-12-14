@@ -186,6 +186,11 @@ var _resource_requests: Dictionary = {}
 ## [br]
 var _apply_queue: Array = []
 
+## 已从应用队列取出、仍在同步调用栈中的回调数量，包含重入 tick。
+## [br]
+## @api private
+var _applying_count: int = 0
+
 ## 为调试保留的终态任务历史。
 ## [br]
 ## @api private
@@ -565,6 +570,23 @@ func clear_finished_tasks() -> void:
 ## @api public
 func clear_all() -> void:
 	_clear_all_with_reason(GFBackgroundWorkContext.CancellationReason.CLEAR_ALL)
+
+
+## 在主线程以常量时间查询工作线程及应用队列。不会推进任务或构造有序快照。
+## 不包括资源代理中尚未返回的请求，不能代替其排空检查。单任务仍使用任务句柄。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @return 没有排队或运行的线程工作、排队或执行中的应用回调时为 true。
+func is_thread_work_idle() -> bool:
+	return (
+		_queued_thread_tasks.is_empty()
+		and _active_thread_tasks.is_empty()
+		and _apply_queue.is_empty()
+		and _applying_count == 0
+	)
 
 
 ## 获取调试快照。
@@ -1154,7 +1176,9 @@ func _process_apply_queue() -> void:
 			continue
 
 		var apply_callback: Callable = task.get_apply_callback()
+		_applying_count += 1
 		var value: Variant = apply_callback.call(task)
+		_applying_count -= 1
 		applied_count += 1
 		if (
 			_disposed
