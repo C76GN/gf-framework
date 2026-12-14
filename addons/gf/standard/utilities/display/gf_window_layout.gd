@@ -232,6 +232,101 @@ static func resolve_keyboard(
 	keyboard_pixels: Rect2,
 	focus: Rect2
 ) -> Dictionary:
+	return _resolve_keyboard(
+		mapping,
+		safe_pixels,
+		keyboard_pixels,
+		focus,
+		null,
+		1.0
+	)
+
+
+## 布局完成后将输入框滚入可见区域。只处理同一视口内、未旋转的单层纵向滚动。再次调用前等待下一次布局。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param scroller: 控件所属的滚动容器。
+## [br]
+## @param field: 需要完整显示的输入控件。
+## [br]
+## @param safe_pixels: 窗口局部像素安全区。
+## [br]
+## @param keyboard_pixels: 窗口局部像素键盘遮挡，收起时传空矩形。
+## [br]
+## @return 已可见或已移动到目标偏移时为 true。可滚动距离不足时保持原偏移。
+static func reveal_input(
+	scroller: ScrollContainer,
+	field: Control,
+	safe_pixels: Rect2,
+	keyboard_pixels: Rect2
+) -> bool:
+	if (
+		not is_instance_valid(scroller)
+		or not is_instance_valid(field)
+		or not scroller.is_ancestor_of(field)
+		or not field.is_visible_in_tree()
+		or field.get_viewport() != scroller.get_window()
+		or field.get_viewport() != scroller.get_viewport()
+	):
+		return false
+	var ancestor: Node = field
+	while ancestor != scroller:
+		var detached: bool = ancestor is CanvasItem and (ancestor as CanvasItem).top_level
+		if ancestor is ScrollContainer or detached:
+			return false
+		ancestor = ancestor.get_parent()
+	var mapping: Dictionary = measure(scroller.get_window())
+	if not mapping.ok:
+		return false
+	var canvas: Transform2D = scroller.get_global_transform_with_canvas()
+	var transform: Transform2D = field.get_global_transform_with_canvas()
+	for basis: Transform2D in [canvas, transform]:
+		if (
+			not basis.is_finite()
+			or basis.x.y != 0
+			or basis.y.x != 0
+			or basis.x.x <= 0
+			or basis.y.y <= 0
+		):
+			return false
+	var to_pixels: Transform2D = mapping.to_pixels
+	var viewport_rect: Rect2 = _scroll_content_rect(scroller)
+	if not viewport_rect.has_area():
+		return false
+	var clip: Rect2 = canvas * viewport_rect
+	var focused: Rect2 = transform * Rect2(Vector2.ZERO, field.size)
+	var result: Dictionary = _resolve_keyboard(
+		mapping,
+		safe_pixels.intersection(to_pixels * clip),
+		keyboard_pixels,
+		focused,
+		scroller,
+		canvas.y.y
+	)
+	if not result.ok:
+		return false
+	var offset: int = result.offset
+	if offset != scroller.scroll_vertical:
+		scroller.scroll_vertical = offset
+	return scroller.scroll_vertical == offset
+
+
+# --- 私有/辅助方法 ---
+
+## 每个候选先检查实际滚动范围和整数位移后的完整可见性，再比较距离。
+## [br]
+## @api private
+static func _resolve_keyboard(
+	mapping: Dictionary,
+	safe_pixels: Rect2,
+	keyboard_pixels: Rect2,
+	focus: Rect2,
+	scroller: ScrollContainer,
+	scale_y: float
+) -> Dictionary:
 	if (
 		not mapping.get("ok", false)
 		or not mapping.get("content") is Rect2
@@ -294,6 +389,23 @@ static func resolve_keyboard(
 		)
 		if not is_finite(delta):
 			continue
+		var offset: int = 0
+		if scroller != null:
+			var bar: VScrollBar = scroller.get_v_scroll_bar()
+			var change: float = delta / scale_y
+			if not is_finite(change) or absf(change) > bar.max_value:
+				continue
+			offset = scroller.scroll_vertical + (ceili(change) if change > 0 else floori(change))
+			if offset < bar.min_value or offset > maxf(
+				bar.min_value,
+				bar.max_value - bar.page
+			):
+				continue
+			delta = (offset - scroller.scroll_vertical) * scale_y
+			var projected: Rect2 = focus
+			projected.position.y -= delta
+			if not area.encloses(projected):
+				continue
 		if not best.ok or absf(delta) < absf(best.scroll_delta):
 			best = {
 				"ok": true,
@@ -301,92 +413,10 @@ static func resolve_keyboard(
 				"occlusion": blocked,
 				"scroll_delta": delta,
 			}
+			if scroller != null:
+				best["offset"] = offset
 	return best
 
-
-## 布局完成后将输入框滚入可见区域。只处理同一视口内、未旋转的单层纵向滚动。再次调用前等待下一次布局。
-## [br]
-## @api public
-## [br]
-## @since unreleased
-## [br]
-## @param scroller: 控件所属的滚动容器。
-## [br]
-## @param field: 需要完整显示的输入控件。
-## [br]
-## @param safe_pixels: 窗口局部像素安全区。
-## [br]
-## @param keyboard_pixels: 窗口局部像素键盘遮挡，收起时传空矩形。
-## [br]
-## @return 已可见或已移动到目标偏移时为 true。可滚动距离不足时保持原偏移。
-static func reveal_input(
-	scroller: ScrollContainer,
-	field: Control,
-	safe_pixels: Rect2,
-	keyboard_pixels: Rect2
-) -> bool:
-	if (
-		not is_instance_valid(scroller)
-		or not is_instance_valid(field)
-		or not scroller.is_ancestor_of(field)
-		or not field.is_visible_in_tree()
-		or field.get_viewport() != scroller.get_window()
-		or field.get_viewport() != scroller.get_viewport()
-	):
-		return false
-	var ancestor: Node = field
-	while ancestor != scroller:
-		var detached: bool = ancestor is CanvasItem and (ancestor as CanvasItem).top_level
-		if ancestor is ScrollContainer or detached:
-			return false
-		ancestor = ancestor.get_parent()
-	var mapping: Dictionary = measure(scroller.get_window())
-	if not mapping.ok:
-		return false
-	var canvas: Transform2D = scroller.get_global_transform_with_canvas()
-	var transform: Transform2D = field.get_global_transform_with_canvas()
-	for basis: Transform2D in [canvas, transform]:
-		if (
-			not basis.is_finite()
-			or basis.x.y != 0
-			or basis.y.x != 0
-			or basis.x.x <= 0
-			or basis.y.y <= 0
-		):
-			return false
-	var to_pixels: Transform2D = mapping.to_pixels
-	var viewport_rect: Rect2 = _scroll_content_rect(scroller)
-	if not viewport_rect.has_area():
-		return false
-	var clip: Rect2 = canvas * viewport_rect
-	var focused: Rect2 = transform * Rect2(Vector2.ZERO, field.size)
-	var result: Dictionary = resolve_keyboard(
-		mapping,
-		safe_pixels.intersection(to_pixels * clip),
-		keyboard_pixels,
-		focused
-	)
-	if not result.ok:
-		return false
-	var change: float = result.scroll_delta / canvas.y.y
-	if change == 0:
-		return true
-	var bar: VScrollBar = scroller.get_v_scroll_bar()
-	if absf(change) > bar.max_value:
-		return false
-	var offset: int = scroller.scroll_vertical + (ceili(change) if change > 0 else floori(change))
-	if offset < bar.min_value or offset > bar.max_value - bar.page:
-		return false
-	var projected: Rect2 = focused
-	projected.position.y -= (offset - scroller.scroll_vertical) * canvas.y.y
-	var visible: Rect2 = result.visible
-	if not visible.encloses(projected):
-		return false
-	scroller.scroll_vertical = offset
-	return scroller.scroll_vertical == offset
-
-
-# --- 私有/辅助方法 ---
 
 ## 排除面板留白与实际可见的滚动条，兼容纵向滚动条在左侧的布局。
 ## [br]

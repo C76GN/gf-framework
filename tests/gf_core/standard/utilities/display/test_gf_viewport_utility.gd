@@ -1189,3 +1189,107 @@ func test_reveal_input_excludes_horizontal_and_vertical_scroll_bars() -> void:
 			Rect2()
 		)
 	)
+
+
+func test_floating_keyboard_chooses_reachable_integer_scroll_on_either_side() -> void:
+	var scroll: ScrollContainer = ScrollContainer.new()
+	var window: Window = _root.get_window()
+	var previous_size: Vector2i = window.size
+	window.size = Vector2i(400, 400)
+	scroll.size = Vector2(96, 200)
+	scroll.add_theme_stylebox_override(
+		&"panel",
+		StyleBoxEmpty.new()
+	)
+	_root.add_child(scroll)
+	var content: Control = Control.new()
+	content.custom_minimum_size = Vector2(60, 600)
+	scroll.add_child(content)
+	var field: Control = Control.new()
+	field.size = Vector2(40, 31)
+	field.position = Vector2(2, 125)
+	content.add_child(field)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var to_pixels: Transform2D = GFWindowLayout.measure(scroll.get_window()).to_pixels
+	var safe: Rect2 = to_pixels * Rect2(
+		0,
+		0,
+		96,
+		200
+	)
+	var keyboard: Rect2 = to_pixels * Rect2(
+		0,
+		40,
+		96,
+		110
+	)
+	assert_true(
+		GFWindowLayout.reveal_input(
+			scroll,
+			field,
+			safe,
+			keyboard
+		)
+	)
+	assert_eq(scroll.scroll_vertical, 116)
+	await get_tree().process_frame
+	assert_eq(
+		field.get_global_rect().end.y,
+		40.0
+	)
+	scroll.scroll_vertical = 400
+	field.position.y = 440
+	await get_tree().process_frame
+	assert_true(
+		GFWindowLayout.reveal_input(
+			scroll,
+			field,
+			safe,
+			keyboard
+		)
+	)
+	assert_eq(scroll.scroll_vertical, 290)
+	await get_tree().process_frame
+	assert_eq(
+		field.get_global_rect().position.y,
+		150.0
+	)
+	scroll.scroll_vertical = 100
+	field.position.y = 135.5
+	await get_tree().process_frame
+	# 上方恰好能放下，但半像素偏移无法用整数滚动对齐，下面也越界。
+	keyboard = to_pixels * Rect2(
+		0,
+		31,
+		96,
+		119
+	)
+	assert_false(
+		GFWindowLayout.reveal_input(
+			scroll,
+			field,
+			safe,
+			keyboard
+		)
+	)
+	assert_eq(scroll.scroll_vertical, 100)
+	# 同样的半像素偏移，但这次下方可达。
+	scroll.scroll_vertical = 200
+	field.position.y = 235.5
+	await get_tree().process_frame
+	assert_true(
+		GFWindowLayout.reveal_input(
+			scroll,
+			field,
+			safe,
+			keyboard
+		)
+	)
+	assert_eq(scroll.scroll_vertical, 85)
+	await get_tree().process_frame
+	assert_gte(
+		field.get_global_rect().position.y,
+		150.0
+	)
+	window.size = previous_size

@@ -19,7 +19,7 @@ python tools/gf_project_checks.py coverage --plan expected.json --report observe
 ```
 
 - `gut` 只运行显式选择的脚本。适用于顶层 `func test_*` 声明的普通测试，参数化测试以 GUT 输出的方法为单位。嵌套类、动态生成的测试和需要专用钩子的套件请使用宿主入口。项目要提供完整的预期脚本列表，未选脚本不计入结论。
-- 每个进程独占临时用户配置。导入仍会更新项目的 Godot 缓存，测试也能访问项目文件，建议在隔离的工作副本中运行。工具检查进程退出、超时、输出截断、原生日志、用例归属和计数、重复、缺失、跳过及零断言。确需免除某个零断言检查时传入 `--allow-zero tests/test_menu.gd::test_fixture`。允许项必须对应选中的真实用例。GUT 断言失败并以 1 退出时保留失败用例。异常退出不能靠一份通过报告放行。
+- 每个进程独占临时用户配置。导入仍会更新项目的 Godot 缓存，测试也能访问项目文件，建议在隔离的工作副本中运行。工具检查进程退出、超时、输出截断、原生日志、用例归属和计数、重复、缺失、跳过及零断言。确需免除某个零断言检查时传入 `--allow-zero tests/test_menu.gd::test_fixture`。允许项必须对应选中的真实用例。GUT 的 `no asserts` 仅在断言数确为零且命中该用例的豁免时通过。失败、跳过和错误始终阻止放行。GUT 断言失败并以 1 退出时保留失败用例。异常退出不能靠一份通过报告放行。
 - `gut` 在临时目录部署运行后钩子，记录 GUT 已处理的 `push_error`。每份日志按完整消息和次数单独核对。多出的同名错误、未处理的错误或缺少钩子记录都会阻止放行。
 - `junit` 只核对已有报告，结果带 `evidence=report_only`，不能证明原进程正常退出。
 - `coverage` 用于对接项目的静态检查器。计划示例为 `{"run":"build-42","files":["ui/menu.gd"]}`。报告另需 `"complete":true` 和 `"diagnostics":[]`。由调度方提供本次唯一标识，实际文件列表来自检查器的完成事件。缺文件、多文件和旧批次都不能放行。
@@ -78,7 +78,7 @@ func snapshot(logs: GFLogUtility, baseline: GFFrameIntervalSeries) -> Dictionary
 | 需求 | 入口和约束 |
 |---|---|
 | 轮询后台工作 | 主线程使用 `GFBackgroundWorkUtility.is_thread_work_idle()`。不构造全量快照，资源代理尚未返回的请求需另行核对。 |
-| 键盘与安全区 | 用同一窗口的局部像素矩形表示安全区和键盘。窗口被系统缩小时以实际内容区为准。布局完成后调用 `GFWindowLayout.reveal_input(scroll, field, safe_pixels, keyboard_pixels)`，等下一次布局再复查。计算可见区时扣除面板边距和可见滚动条。只支持同一视口内的单层纵向滚动。自定义滚动用 `resolve_keyboard` 获取逻辑坐标差值。 |
+| 键盘与安全区 | 用同一窗口的局部像素矩形表示安全区和键盘。窗口被系统缩小时以实际内容区为准。布局完成后调用 `GFWindowLayout.reveal_input(scroll, field, safe_pixels, keyboard_pixels)`，等下一次布局再复查。计算可见区时扣除面板边距和可见滚动条。遇到悬浮键盘时分别检查上下两侧，选择滚动范围内、整数滚动后仍完整可见的最短位移。只支持同一视口内的单层纵向滚动。自定义滚动用 `resolve_keyboard` 获取逻辑坐标差值。 |
 | 历史按钮 | 两个按钮入树后调用 `history.bind_history_buttons(undo_button, redo_button)`。按钮离树或服务释放时自动解绑，也可调用返回句柄的 `cancel()`。 |
 | 文件写入 | `GFFileCommit.replace` 的状态、路径及恢复边界见[文件与字节](../../kernel/index.md)。 |
 | Schema | `schema.to_json_schema()` 生成 JSON Schema 2020-12 的结构投影，支持嵌套、数组、允许空值和额外字段策略。检查 `ok` 和 `omitted`，规则、隐式转换、默认值填充及 Godot 特有类型仍由 GF 处理。 |
