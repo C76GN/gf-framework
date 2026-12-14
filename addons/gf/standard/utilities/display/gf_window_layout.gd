@@ -256,7 +256,7 @@ static func resolve_keyboard(
 ## [br]
 ## @param keyboard_pixels: 窗口局部像素键盘遮挡，收起时传空矩形。
 ## [br]
-## @return 已可见或已移动到目标偏移时为 true。可滚动距离不足时保持原偏移。
+## @return 已可见或已移动到目标偏移时为 true。画布父链断开或滚动距离不足时返回 false，保持原偏移。
 static func reveal_input(
 	scroller: ScrollContainer,
 	field: Control,
@@ -272,12 +272,22 @@ static func reveal_input(
 		or field.get_viewport() != scroller.get_viewport()
 	):
 		return false
+	# Node 后代可以跨过 CanvasLayer 或普通 Node，只有连续画布父链才会跟随内容滚动。
 	var ancestor: Node = field
+	var content: CanvasItem = field
 	while ancestor != scroller:
-		var detached: bool = ancestor is CanvasItem and (ancestor as CanvasItem).top_level
-		if ancestor is ScrollContainer or detached:
+		if not ancestor is CanvasItem or ancestor is ScrollContainer:
 			return false
-		ancestor = ancestor.get_parent()
+		content = ancestor
+		if content.top_level:
+			return false
+		ancestor = content.get_parent()
+	if (
+		not content is Control
+		or content == scroller.get_h_scroll_bar()
+		or content == scroller.get_v_scroll_bar()
+	):
+		return false
 	var mapping: Dictionary = measure(scroller.get_window())
 	if not mapping.ok:
 		return false

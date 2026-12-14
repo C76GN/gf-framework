@@ -1293,3 +1293,84 @@ func test_floating_keyboard_chooses_reachable_integer_scroll_on_either_side() ->
 		150.0
 	)
 	window.size = previous_size
+
+
+func test_reveal_requires_unbroken_canvas_parentage_before_scrolling() -> void:
+	var window: Window = _root.get_window()
+	var previous: Vector2i = window.size
+	window.size = Vector2i(400, 400)
+	for kind: String in [
+		"node",
+		"layer",
+		"top_level",
+		"control",
+	]:
+		var scroll: ScrollContainer = ScrollContainer.new()
+		scroll.size = Vector2(160, 200)
+		scroll.add_theme_stylebox_override(
+			&"panel",
+			StyleBoxEmpty.new()
+		)
+		_root.add_child(scroll)
+		var content: Control = Control.new()
+		content.custom_minimum_size = Vector2(120, 600)
+		scroll.add_child(content)
+		var middle: Node
+		match kind:
+			"node":
+				middle = Node.new()
+			"layer":
+				middle = CanvasLayer.new()
+			_:
+				var intermediate: Control = Control.new()
+				intermediate.top_level = kind == "top_level"
+				middle = intermediate
+		content.add_child(middle)
+		var field: LineEdit = LineEdit.new()
+		field.add_theme_constant_override("minimum_character_width", 1)
+		field.position = Vector2(5, 125)
+		middle.add_child(field)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var original: Rect2 = field.get_global_rect()
+		var mapping: Dictionary = GFWindowLayout.measure(window)
+		var safe: Rect2 = mapping.to_pixels * Rect2(
+			0,
+			0,
+			160,
+			200
+		)
+		var keyboard: Rect2 = mapping.to_pixels * Rect2(
+			0,
+			40,
+			160,
+			110
+		)
+		var moved: bool = GFWindowLayout.reveal_input(
+			scroll,
+			field,
+			safe,
+			keyboard
+		)
+		await get_tree().process_frame
+		if kind == "control":
+			assert_true(moved)
+			assert_gt(scroll.scroll_vertical, 0)
+			assert_lte(
+				field.get_global_rect().end.y,
+				40.0
+			)
+		else:
+			assert_false(moved, kind)
+			assert_eq(
+				scroll.scroll_vertical,
+				0,
+				kind
+			)
+			assert_eq(
+				field.get_global_rect(),
+				original,
+				kind
+			)
+		scroll.free()
+	window.size = previous

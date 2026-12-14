@@ -181,4 +181,4 @@ static func reveal_input( scroller: ScrollContainer, field: Control, safe_pixels
 | `safe_pixels` | 窗口局部像素安全区。 |
 | `keyboard_pixels` | 窗口局部像素键盘遮挡，收起时传空矩形。 |
 
-返回：已可见或已移动到目标偏移时为 true。可滚动距离不足时保持原偏移。
+返回：已可见或已移动到目标偏移时为 true。画布父链断开或滚动距离不足时返回 false，保持原偏移。
