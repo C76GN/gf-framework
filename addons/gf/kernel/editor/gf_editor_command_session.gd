@@ -173,26 +173,10 @@ func commit_command(
 		error = context.commit_command(command, use_undo)
 	else:
 		error = command.execute()
-	if error != OK:
-		return _make_command_result(
-			false,
-			&"commit_failed",
-			command,
-			error
-		)
-	if managed_by_undo:
-		return _make_command_result(
-			true,
-			&"committed_to_undo_manager",
-			command,
-			OK
-		)
-	_history.append(command)
-	return _make_command_result(
-		true,
-		&"committed",
+	return _finish_commit(
 		command,
-		OK
+		error,
+		managed_by_undo
 	)
 
 
@@ -210,7 +194,7 @@ func commit_command(
 ## [br]
 ## @param context: 可选编辑器撤销上下文。
 ## [br]
-## @param version_check: 可选只读无参检查，需要显式返回 true。属性预检后调用，项目负责保护资源内部状态。
+## @param version_check: 可选只读无参检查，需要显式返回 true。在首次写入前的最后一次属性预检后调用，项目负责保护资源内部状态。
 ## [br]
 ## @return 匹配时按 commit_command 语义提交，任何条件改变均拒绝写入。
 ## [br]
@@ -227,13 +211,19 @@ func commit_property_preview(
 	var report: Dictionary = command.validate()
 	if not report.ok or report.entries != expected_entries:
 		return stale
-	if not version_check.is_null():
-		if not version_check.is_valid():
-			return stale
-		var current: Variant = version_check.call()
-		if not current is bool or not current:
-			return stale
-	return commit_command(command, context)
+	var manager: Object = context.undo_manager if context != null else null
+	var error: Error = command.execute_preview(
+		expected_entries,
+		version_check,
+		manager
+	)
+	if error == ERR_SKIP:
+		return stale
+	return _finish_commit(
+		command,
+		error,
+		manager != null
+	)
 
 
 ## 撤销最近一次提交的命令。
@@ -316,6 +306,37 @@ func get_debug_snapshot() -> Dictionary:
 
 
 # --- 私有/辅助方法 ---
+
+## 只有成功执行且未交给外部管理器的命令才进入会话历史。
+## [br]
+## @api private
+func _finish_commit(
+	command: GFEditorCommandBase,
+	error: Error,
+	managed_by_undo: bool
+) -> Dictionary:
+	if error != OK:
+		return _make_command_result(
+			false,
+			&"commit_failed",
+			command,
+			error
+		)
+	if managed_by_undo:
+		return _make_command_result(
+			true,
+			&"committed_to_undo_manager",
+			command,
+			OK
+		)
+	_history.append(command)
+	return _make_command_result(
+		true,
+		&"committed",
+		command,
+		OK
+	)
+
 
 ## 按会话当前状态组装命令操作结果，并深复制调用方上下文与会话元数据。
 ## 命令为空时以空名称和未执行状态填充结果。

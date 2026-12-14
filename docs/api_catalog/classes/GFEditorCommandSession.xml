@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFEditorCommandSession" path="addons/gf/kernel/editor/gf_editor_command_session.gd" module="kernel" extends="RefCounted" classDigest="dc8bcfd2e46309b6c51c65129bd5fea57f78d2df796528e8c849ff47d0a04ffb">
+<class name="GFEditorCommandSession" path="addons/gf/kernel/editor/gf_editor_command_session.gd" module="kernel" extends="RefCounted" classDigest="752d5344192a17770d8c86e47f80f60ba553f38ada71f31e570f9c65b8f5c9c4">
 	<description>GFEditorCommandSession: 编辑器命令会话。
 为编辑器工具、Dock 或快捷键入口提供统一的命令预览、提交、撤销和结果字典格式。
 会话只管理通用命令生命周期，不绑定具体资源、节点类型或项目业务。</description>
@@ -87,7 +87,7 @@
 				<tag name="param">command: 预检时使用的属性批量命令。</tag>
 				<tag name="param">expected_entries: 来自成功预检的独立条目快照。</tag>
 				<tag name="param">context: 可选编辑器撤销上下文。</tag>
-				<tag name="param">version_check: 可选只读无参检查，需要显式返回 true。属性预检后调用，项目负责保护资源内部状态。</tag>
+				<tag name="param">version_check: 可选只读无参检查，需要显式返回 true。在首次写入前的最后一次属性预检后调用，项目负责保护资源内部状态。</tag>
 				<tag name="return">匹配时按 commit_command 语义提交，任何条件改变均拒绝写入。</tag>
 				<tag name="schema">expected_entries: Array[Dictionary]，每项包含目标、属性选择器、原值和新值。</tag>
 				<tag name="schema">return: Dictionary，含 ok 和 status。预检失效返回 stale_preview。</tag>

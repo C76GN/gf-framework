@@ -175,7 +175,7 @@ func commit_property_preview( command: GFEditorPropertyBatchCommand, expected_en
 | `command` | 预检时使用的属性批量命令。 |
 | `expected_entries` | 来自成功预检的独立条目快照。 |
 | `context` | 可选编辑器撤销上下文。 |
-| `version_check` | 可选只读无参检查，需要显式返回 true。属性预检后调用，项目负责保护资源内部状态。 |
+| `version_check` | 可选只读无参检查，需要显式返回 true。在首次写入前的最后一次属性预检后调用，项目负责保护资源内部状态。 |
 
 返回：匹配时按 commit_command 语义提交，任何条件改变均拒绝写入。
 

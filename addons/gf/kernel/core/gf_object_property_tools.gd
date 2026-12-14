@@ -267,30 +267,12 @@ static func write_property(
 	)
 	var old_value: Variant = _GF_VARIANT_ACCESS_SCRIPT.get_option_value(preparation, "old_value")
 	var value_to_write: Variant = _GF_VARIANT_ACCESS_SCRIPT.get_option_value(preparation, "new_value")
-	object.set_indexed(property_path, value_to_write)
-	if not is_instance_valid(object):
-		return _make_write_result(
-			false,
-			"Target released during property write",
-			root_property,
-			old_value,
-			null
-		)
-	var applied_value: Variant = object.get_indexed(property_path)
-	if not _GF_VARIANT_ACCESS_SCRIPT.values_equal(applied_value, value_to_write):
-		return _make_write_result(
-			false,
-			"Property write was rejected: %s" % String(root_property),
-			root_property,
-			old_value,
-			applied_value
-		)
-	return _make_write_result(
-		true,
-		"",
+	return apply_prepared_write(
+		object,
 		root_property,
+		property_path,
 		old_value,
-		applied_value
+		value_to_write
 	)
 
 
@@ -333,22 +315,12 @@ static func write_direct_property(
 
 	var old_value: Variant = _GF_VARIANT_ACCESS_SCRIPT.get_option_value(preparation, "old_value")
 	var value_to_write: Variant = _GF_VARIANT_ACCESS_SCRIPT.get_option_value(preparation, "new_value")
-	object.set(property_name, value_to_write)
-	var applied_value: Variant = object.get(property_name)
-	if not _GF_VARIANT_ACCESS_SCRIPT.values_equal(applied_value, value_to_write):
-		return _make_write_result(
-			false,
-			"Property write was rejected: %s" % String(property_name),
-			property_name,
-			old_value,
-			applied_value
-		)
-	return _make_write_result(
-		true,
-		"",
+	return apply_prepared_write(
+		object,
 		property_name,
+		NodePath(""),
 		old_value,
-		applied_value
+		value_to_write
 	)
 
 
@@ -705,6 +677,66 @@ static func get_root_property_name(property_path: NodePath) -> StringName:
 
 
 # --- 框架内部方法 ---
+
+## 应用已经通过预检的值，写入前不再读取属性，写后仍核对实际结果。
+## [br]
+## @api framework_internal
+## [br]
+## @since unreleased
+## [br]
+## @param object: 已验证的目标。
+## [br]
+## @param root_property: 属性名称。
+## [br]
+## @param property_path: 索引路径，直接属性使用空路径。
+## [br]
+## @param old_value: 预检读取的原值。
+## [br]
+## @schema old_value: Variant，待写入属性的原始值，允许为空。
+## [br]
+## @param value_to_write: 预检已转换的新值。
+## [br]
+## @schema value_to_write: Variant，已按目标属性类型转换的值。
+## [br]
+## @return 既有属性写入报告。
+## [br]
+## @schema return: Dictionary，包含 ok、error、property_name、old_value 和 new_value。
+static func apply_prepared_write(
+	object: Object,
+	root_property: StringName,
+	property_path: NodePath,
+	old_value: Variant,
+	value_to_write: Variant
+) -> Dictionary:
+	if property_path.is_empty():
+		object.set(root_property, value_to_write)
+	else:
+		object.set_indexed(property_path, value_to_write)
+	if not is_instance_valid(object):
+		return _make_write_result(
+			false,
+			"Target released during property write",
+			root_property,
+			old_value,
+			null
+		)
+	var applied_value: Variant = object.get(root_property) if property_path.is_empty() else object.get_indexed(property_path)
+	if not _GF_VARIANT_ACCESS_SCRIPT.values_equal(applied_value, value_to_write):
+		return _make_write_result(
+			false,
+			"Property write was rejected: %s" % String(root_property),
+			root_property,
+			old_value,
+			applied_value
+		)
+	return _make_write_result(
+		true,
+		"",
+		root_property,
+		old_value,
+		applied_value
+	)
+
 
 ## 零写入验证对象属性路径，并计算真实写入会使用的规范化值。
 ##

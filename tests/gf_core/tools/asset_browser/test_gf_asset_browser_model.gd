@@ -1588,3 +1588,108 @@ func test_image_import_refuses_source_replacement_between_preview_and_commit() -
 		OK
 	)
 	model.dispose()
+
+
+class ImportTarget extends RefCounted:
+	var reads: int = 0
+	var cancel_at: int = 0
+	var cancel: Callable
+	var writes: int = 0
+	var text: String = "old":
+		get:
+			reads += 1
+			if reads == cancel_at and writes == 0:
+				cancel.call()
+			return text
+		set(value):
+			writes += 1
+			text = value
+
+
+func test_import_cancellation_during_commit_preflight_prevents_writes_and_history() -> void:
+	var paths: PackedStringArray = PackedStringArray(["res://addons/gut/images/red.png"])
+	for external: bool in [false, true]:
+		for cancel_at: int in [
+			1,
+			2,
+			3,
+			0,
+		]:
+			var model: GFAssetBrowserModel = GFAssetBrowserModel.new()
+			var session: GFEditorCommandSession = GFEditorCommandSession.new()
+			var context: GFEditorToolContext = GFEditorToolContext.new() if external else null
+			var manager: UndoRecorder = UndoRecorder.new()
+			if external:
+				context.undo_manager = manager
+			var target: ImportTarget = ImportTarget.new()
+			var edits: Array[Dictionary] = [
+				{
+					"target": target,
+					"property_name": &"text",
+					"new_value": "imported",
+				},
+			]
+			var planned: Dictionary = model.preview_image_import(
+				paths,
+				edits,
+				1
+			)
+			assert_true(planned.ok)
+			target.reads = 0
+			target.cancel_at = cancel_at
+			target.cancel = model.dispose if cancel_at == 2 else model.discard_image_import
+			var result: Dictionary = model.commit_image_import(
+				planned.ticket,
+				1,
+				session,
+				context
+			)
+			if cancel_at != 0:
+				assert_eq(result.status, &"stale_preview")
+				assert_false(result.ok)
+				assert_eq(target.writes, 0)
+				assert_eq(target.text, "old")
+				assert_eq(
+					session.get_history_count(),
+					0
+				)
+				assert_eq(manager.actions, 0)
+			else:
+				assert_true(result.ok)
+				assert_eq(target.writes, 1)
+				assert_eq(target.text, "imported")
+				assert_eq(
+					session.get_history_count(),
+					0 if external else 1
+				)
+				if external:
+					assert_eq(manager.actions, 1)
+					model.dispose()
+					assert_true(manager.history.undo())
+					assert_eq(target.text, "old")
+					assert_true(manager.history.redo())
+					assert_eq(target.text, "imported")
+			target.cancel = Callable()
+			manager.history.free()
+
+
+class UndoRecorder extends RefCounted:
+	var actions: int = 0
+	var history: UndoRedo = UndoRedo.new()
+
+	func create_action(label: String) -> void:
+		actions += 1
+		history.create_action(label)
+
+
+	func add_do_method(target: Object, method: String) -> void:
+		history.add_do_method(Callable(target, method))
+		history.add_do_reference(target)
+
+
+	func add_undo_method(target: Object, method: String) -> void:
+		history.add_undo_method(Callable(target, method))
+
+
+	func commit_action(immediate: bool) -> void:
+		history.commit_action(immediate)
