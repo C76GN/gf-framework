@@ -613,6 +613,147 @@ func test_pipeline_loads_xlsx_source_with_auto_format() -> void:
 	)
 
 
+func test_pipeline_xlsx_resolves_scoped_namespace_uris() -> void:
+	var main: String = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+	var rel: String = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+	var xml: String = '<x:worksheet xmlns:x="%s"><x:sheetData>' % main
+	xml += '<x:row r="1"><x:c r="A1" t="inlineStr"><x:is><x:t>id</x:t></x:is></x:c>'
+	xml += '<x:c r="B1" t="inlineStr"><x:is><x:t>name</x:t></x:is></x:c>'
+	xml += '<x:c r="C1" t="inlineStr"><x:is><x:t>power</x:t></x:is></x:c></x:row>'
+	xml += '<x:row r="2"><x:c r="A2"><x:v>1</x:v></x:c><x:c r="B2" t="s"><x:v>0</x:v></x:c>'
+	xml += '<x:c r="C2"><x:v>9</x:v></x:c></x:row></x:sheetData></x:worksheet>'
+	var workbook: String = _xlsx_workbook_xml("Items").replace("xmlns:r=", "xmlns:z=").replace("r:id=", "z:id=")
+	var strings: String = '<x:sst xmlns:x="%s"><ext xmlns:x="urn:other"/><x:si><x:t>apple</x:t></x:si></x:sst>' % main
+	var rels: String = '<p:Relationships xmlns:p="http://schemas.openxmlformats.org/package/2006/relationships">'
+	rels += '<p:Relationship Id="rId1" Target="worksheets/sheet1.xml"/></p:Relationships>'
+	var valid: Dictionary = {
+		"workbook": workbook,
+		"relationships": rels,
+		"worksheet": xml,
+		"shared_strings": strings,
+	}
+	var variants: Array[Dictionary] = [
+		{},
+		{ "shared_strings": strings.replace(main, "urn:wrong") },
+		{ "worksheet": xml.replace(main, "urn:wrong") },
+		{ "workbook": workbook.replace(rel, "urn:wrong") },
+		{ "workbook": workbook.replace("z:id=", "missing:id=") },
+		{ "worksheet": xml.replace("<x:sheetData>", '<x:sheetData xmlns:x="urn:wrong">') },
+		{ "relationships": rels.replace("xmlns:p=", "xmlns:q=") },
+	]
+	for variant: Dictionary in variants:
+		var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+		source.source_path = _write_xlsx_with_xml_overrides(
+			"user://gf_namespace_%d.xlsx" % Time.get_ticks_usec(),
+			"Items",
+			[],
+			valid.merged(variant, true)
+		)
+		source.source_format = GFConfigPipelineTableSource.FORMAT_XLSX
+		source.schema = _make_item_schema()
+		var result: Dictionary = _call_pipeline(
+			&"build_table",
+			[source]
+		)
+		assert_eq(
+			result.get("success"),
+			variant.is_empty(),
+			str(result.get("error"))
+		)
+		if variant.is_empty() and result.get("success"):
+			var table: GFConfigTableResource = _get_table_from_result(result)
+			assert_eq(
+				table.records[0].get("name"),
+				"apple"
+			)
+
+
+func test_sheet_order_requires_unambiguous_relationships_and_ignores_extensions() -> void:
+	var workbook: String = _xlsx_workbook_xml("Items").replace('r:id="rId1"', 'r:id="rId2"')
+	var second: String = '<sheet name="Other" sheetId="2" r:id="rId1"/>'
+	workbook = workbook.replace(
+		"</sheets>",
+		second + "</sheets>"
+	)
+	var relation: String = '<Relationship Id="rId2" Target="worksheets/sheet2.xml"/>'
+	var rels: String = _xlsx_workbook_relationships_xml().replace(
+		"</Relationships>",
+		relation + "</Relationships>"
+	)
+	var header: PackedStringArray = PackedStringArray(
+		[
+			"id",
+			"name",
+			"power",
+		]
+	)
+	var first: String = _xlsx_sheet_xml(
+		[
+			header,
+			PackedStringArray(
+				[
+					"1",
+					"wrong",
+					"9",
+				]
+			),
+		]
+	)
+	var ext: String = '<extLst><ext uri="urn:custom" xmlns:vnd="urn:custom"><vnd:t>remark</vnd:t><vnd:row><vnd:c r="A3"><vnd:v>0</vnd:v></vnd:c></vnd:row></ext></extLst>'
+	var valid: Dictionary = {
+		"workbook": workbook,
+		"relationships": rels,
+		"worksheet": first,
+		"second_sheet": first.replace("wrong", "correct").replace(
+			"</worksheet>",
+			ext + "</worksheet>"
+		),
+	}
+	var variants: Array[Dictionary] = [
+		{},
+		{ "workbook": workbook.replace('r:id="rId2"', "") },
+		{ "workbook": workbook.replace("rId2", "unknown") },
+		{ "workbook": workbook.replace("rId2", "rId1") },
+		{ "relationships": rels.replace('Id="rId2"', 'xmlns:z="urn:wrong" z:Id="rId2"') },
+		{
+			"relationships": rels.replace(
+				"</Relationships>",
+				relation + "</Relationships>"
+			),
+		},
+		{ "relationships": rels.replace("sheet2.xml", "missing.xml") },
+	]
+	for variant: Dictionary in variants:
+		var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+		source.source_path = _write_xlsx_with_xml_overrides(
+			"user://gf_order_%d.xlsx" % Time.get_ticks_usec(),
+			"Items",
+			[],
+			valid.merged(variant, true)
+		)
+		source.source_format = GFConfigPipelineTableSource.FORMAT_XLSX
+		source.schema = _make_item_schema()
+		var result: Dictionary = _call_pipeline(
+			&"build_table",
+			[source]
+		)
+		assert_eq(
+			result.success,
+			variant.is_empty(),
+			str(result.get("error"))
+		)
+		if variant.is_empty() and result.success:
+			var table: GFConfigTableResource = _get_table_from_result(result)
+			assert_eq(
+				table.records.size(),
+				1
+			)
+			assert_eq(
+				table.records[0].get("name"),
+				"correct"
+			)
+
+
 func test_pipeline_xlsx_preserves_empty_shared_string_slots() -> void:
 	var empty_encodings: PackedStringArray = PackedStringArray(
 		[
@@ -1785,6 +1926,125 @@ func test_pipeline_profile_exports_access_script() -> void:
 	assert_true(
 		access_source.contains("func get_power() -> float:"),
 		"访问器源码应根据 schema 字段生成 typed getter。"
+	)
+
+	var constant_line: int = access_source.left(access_source.find("const ITEMS:")).count("\n") + 1
+	var location: Dictionary = GFConfigAccessGenerator.trace_source_line(
+		access_result,
+		access_source,
+		constant_line,
+		profile.sources
+	)
+	assert_true(location.ok)
+	assert_eq(
+		location.get("table"),
+		"items"
+	)
+	assert_eq(
+		location.get("source_path"),
+		csv_path
+	)
+	var field_line: int = access_source.left(access_source.find("func get_power(")).count("\n") + 1
+	location = GFConfigAccessGenerator.trace_source_line(
+		access_result,
+		access_source,
+		field_line,
+		profile.sources
+	)
+	assert_eq(
+		location.get("field"),
+		"power"
+	)
+	var verified: Dictionary = GFConfigPipeline.trace_access_line(
+		profile,
+		export_result,
+		field_line
+	)
+	assert_true(verified.ok)
+	assert_eq(
+		verified.get("field"),
+		"power"
+	)
+	assert_eq(
+		verified.get("declaration", {}).get("column"),
+		3
+	)
+	var batch: Dictionary = GFConfigPipeline.trace_access_lines(
+		profile,
+		export_result,
+		PackedInt32Array(
+			[
+				field_line,
+				constant_line,
+				1,
+			]
+		)
+	)
+	assert_false(batch.ok)
+	assert_eq(
+		batch.locations[0].field,
+		"power"
+	)
+	assert_eq(
+		batch.locations[1].table,
+		"items"
+	)
+	assert_eq(
+		batch.locations[2].status,
+		&"unmapped"
+	)
+	for bytes: PackedByteArray in [
+		access_source.to_utf8_buffer() + PackedByteArray([0, 65]),
+		PackedByteArray(
+			[
+				239,
+				187,
+				191,
+			]
+		) + access_source.to_utf8_buffer(),
+	]:
+		var modified: FileAccess = FileAccess.open(access_path, FileAccess.WRITE)
+		assert_true(modified.store_buffer(bytes))
+		modified.close()
+		assert_eq(
+			GFConfigPipeline.trace_access_line(
+				profile,
+				export_result,
+				field_line
+			).status,
+			&"stale"
+		)
+	var _restored_access: String = _write_text(access_path, access_source)
+	var changed: Dictionary = export_result.duplicate()
+	changed.success = false
+	assert_false(
+		GFConfigPipeline.trace_access_line(
+			profile,
+			changed,
+			field_line
+		).ok
+	)
+	var _modified: String = _write_text(csv_path, "id,name,power\n1,Potion,3.5\n")
+	assert_eq(
+		GFConfigPipeline.trace_access_line(
+			profile,
+			export_result,
+			field_line
+		).status,
+		&"stale"
+	)
+	var _restored: String = _write_text(csv_path, "id,name,power\n1,Potion,2.5\n")
+	var _edited: String = _write_text(
+		access_path,
+		access_source.replace("power", "other")
+	)
+	assert_eq(
+		GFConfigPipeline.trace_access_line(
+			profile,
+			export_result,
+			field_line
+		).status,
+		&"stale"
 	)
 
 	var compile_report: Dictionary = GF_TRANSIENT_GDSCRIPT_TEST_SUPPORT.compile_and_release(access_source.replace("class_name ItemsConfigAccess\n", ""))
@@ -5411,6 +5671,12 @@ func _write_xlsx_with_xml_overrides(
 			_xlsx_sheet_xml(rows)
 		)
 	)
+	if overrides.has("second_sheet"):
+		_zip_pack_text(
+			packer,
+			"xl/worksheets/sheet2.xml",
+			overrides.second_sheet
+		)
 	if overrides.has("shared_strings"):
 		_zip_pack_text(
 			packer,

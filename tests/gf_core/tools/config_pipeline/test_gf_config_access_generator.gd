@@ -943,3 +943,67 @@ class ConfigColumnStub:
 	func _init(p_field_name: StringName, p_value_type: int) -> void:
 		field_name = p_field_name
 		value_type = p_value_type
+
+
+func test_source_map_matches_field_table_and_rejects_stale_or_ambiguous_source() -> void:
+	var schema: ConfigSchemaStub = ConfigSchemaStub.new(&"item_data")
+	schema.columns = [ConfigColumnStub.new(&"power", GFConfigTableColumn.ValueType.FLOAT)]
+	var generator: GFConfigAccessGenerator = GFConfigAccessGenerator.new()
+	var report: Dictionary = generator.build_source_with_report(
+		[schema],
+		"Access",
+		"null",
+		{ "include_typed_records": true }
+	)
+	var source: String = report.source
+	var origin: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	origin.table_name = &"item_data"
+	origin.source_path = "res://game.xlsx"
+	origin.parse_options = { "sheet_name": "道具", "header_row": 6 }
+	var line: int = source.left(source.find("func get_power(")).count("\n") + 1
+	var result: Dictionary = GFConfigAccessGenerator.trace_source_line(
+		report,
+		source,
+		line,
+		[origin]
+	)
+	assert_true(result.ok)
+	assert_eq(result.field, "power")
+	assert_eq(result.table, "item_data")
+	assert_eq(result.sheet_name, "道具")
+	assert_eq(result.source_path, origin.source_path)
+	assert_eq(result.header_row, 6)
+	assert_false(
+		GFConfigAccessGenerator.trace_source_line(
+			report,
+			source,
+			line,
+			[origin, origin]
+		).ok
+	)
+	assert_false(
+		GFConfigAccessGenerator.trace_source_line(
+			report,
+			source + " ",
+			line,
+			[origin]
+		).ok
+	)
+	assert_false(
+		GFConfigAccessGenerator.trace_source_line(
+			report,
+			source,
+			1,
+			[origin]
+		).ok
+	)
+	var table_line: int = source.left(source.find("const ITEM_DATA:")).count("\n") + 1
+	assert_eq(
+		GFConfigAccessGenerator.trace_source_line(
+			report,
+			source,
+			table_line,
+			[origin]
+		).field,
+		""
+	)

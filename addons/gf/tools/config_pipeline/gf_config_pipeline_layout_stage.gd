@@ -26,7 +26,7 @@ const STAGE_ID: String = "gf.config.layout.builtin"
 ## @api public
 ## [br]
 ## @since 9.0.0
-const IMPLEMENTATION_VERSION: int = 6
+const IMPLEMENTATION_VERSION: int = 7
 
 ## XLSX 单个 ZIP 条目默认允许的压缩或解压字节数。
 ## [br]
@@ -776,6 +776,7 @@ func _read_xlsx_shared_strings(
 	var current_text: String = ""
 	var in_shared_string: bool = false
 	var in_text: bool = false
+	var extension_depth: int = 0
 	var read_error: Error = OK
 	while true:
 		if not budget.consume_work(1, "layout.xlsx_shared_strings"):
@@ -790,9 +791,12 @@ func _read_xlsx_shared_strings(
 		read_error = parser.read()
 		if read_error != OK:
 			break
+		extension_depth = _xlsx_extension_depth(parser, extension_depth)
+		if extension_depth > 0:
+			continue
 		var node_type: XMLParser.NodeType = parser.get_node_type()
 		if node_type == XMLParser.NODE_ELEMENT:
-			var node_name: String = parser.get_node_name()
+			var node_name: String = _xlsx_local_name(parser.get_node_name())
 			if node_name == "si":
 				in_shared_string = not parser.is_empty()
 				in_text = false
@@ -826,7 +830,7 @@ func _read_xlsx_shared_strings(
 					)
 				current_text += parser.get_node_data()
 		elif node_type == XMLParser.NODE_ELEMENT_END:
-			var end_name: String = parser.get_node_name()
+			var end_name: String = _xlsx_local_name(parser.get_node_name())
 			if end_name == "t":
 				in_text = false
 			elif end_name == "si":
@@ -874,7 +878,7 @@ func _make_xlsx_shared_strings_result(
 	return result
 
 
-## 读取工作簿及关系表，将非空关系目标归一后写入对应 sheet；缺失关系保留空路径，由后续工作表选择处理。
+## 将每个工作表与唯一的工作簿关系绑定。物理文件顺序不能代替声明顺序。
 ## [br]
 ## @api private
 func _read_xlsx_workbook_sheets(
@@ -947,11 +951,16 @@ func _read_xlsx_workbook_sheets(
 		)
 		return message_report
 	var relationships: Dictionary = GFVariantData.get_option_dictionary(parsed_relationships, "relationships")
+	var used: Dictionary = {}
 	for sheet: Dictionary in sheets:
 		var relation_id: String = GFVariantData.get_option_string(sheet, "relation_id")
 		var target: String = GFVariantData.get_option_string(relationships, relation_id)
-		if not target.is_empty():
-			sheet["path"] = _normalize_xlsx_relationship_target("xl/workbook.xml", target)
+		if used.has(relation_id) or target.strip_edges().is_empty():
+			return _xlsx_relationship_failure()
+		used[relation_id] = true
+		sheet["path"] = _normalize_xlsx_relationship_target("xl/workbook.xml", target)
+		if sheet.path.is_empty():
+			return _xlsx_relationship_failure()
 	return {
 		"success": true,
 		"sheets": sheets,
@@ -959,7 +968,24 @@ func _read_xlsx_workbook_sheets(
 	}
 
 
-## 验证精确 workbook 根名后按文档顺序收集 sheet 的名称、编号和 r:id 或 id；此处不拒绝空标识或重复标识。
+## 工作表绑定失败时清空中间结果，拒绝按文件名猜测其他工作表。
+## [br]
+## @api private
+func _xlsx_relationship_failure() -> Dictionary:
+	var result: Dictionary = {
+		"success": false,
+		"sheets": [],
+		"relationships": {},
+	}
+	GFDiagnosticMessage.set_field(
+		result,
+		"error",
+		GFDiagnosticMessage.create("config_pipeline.validation.xlsx_invalid_relationship", "XLSX workbook relationships are missing, invalid or ambiguous.")
+	)
+	return result
+
+
+## 按文档顺序收集 sheet 名称、编号和通过命名空间检查的关系标识。
 ## [br]
 ## @api private
 func _parse_xlsx_workbook_sheet_entries(bytes: PackedByteArray, budget: GFConfigWorkBudget) -> Dictionary:
@@ -993,6 +1019,7 @@ func _parse_xlsx_workbook_sheet_entries(bytes: PackedByteArray, budget: GFConfig
 		)
 		return failure
 
+	var extension_depth: int = 0
 	var read_error: Error = OK
 	while true:
 		if not budget.consume_work(1, "layout.xlsx_workbook"):
@@ -1009,18 +1036,18 @@ func _parse_xlsx_workbook_sheet_entries(bytes: PackedByteArray, budget: GFConfig
 		read_error = parser.read()
 		if read_error != OK:
 			break
+		extension_depth = _xlsx_extension_depth(parser, extension_depth)
+		if extension_depth > 0:
+			continue
 		if parser.get_node_type() != XMLParser.NODE_ELEMENT:
 			continue
-		if parser.get_node_name() != "sheet":
+		if _xlsx_local_name(parser.get_node_name()) != "sheet":
 			continue
 
 		var entry: Dictionary = {
 			"name": _get_xml_attribute(parser, "name"),
 			"sheet_id": _get_xml_attribute(parser, "sheetId"),
-			"relation_id": _get_xml_attribute_any(
-				parser,
-				PackedStringArray(["r:id", "id"])
-			),
+			"relation_id": _xlsx_relation_id(parser),
 			"path": "",
 		}
 		result.append(entry)
@@ -1043,7 +1070,7 @@ func _parse_xlsx_workbook_sheet_entries(bytes: PackedByteArray, budget: GFConfig
 	}
 
 
-## 读取精确 Relationship 元素的 Id 和 Target，跳过空 Id，重复 Id 由后项覆盖；空关系文件作为空映射成功返回。
+## 读取关系表，拒绝空标识和重复标识。外部资源不能作为本地工作表。
 ## [br]
 ## @api private
 func _parse_xlsx_workbook_relationships(bytes: PackedByteArray, budget: GFConfigWorkBudget) -> Dictionary:
@@ -1084,6 +1111,7 @@ func _parse_xlsx_workbook_relationships(bytes: PackedByteArray, budget: GFConfig
 		)
 		return failure
 
+	var extension_depth: int = 0
 	var read_error: Error = OK
 	while true:
 		if not budget.consume_work(1, "layout.xlsx_relationships"):
@@ -1100,15 +1128,20 @@ func _parse_xlsx_workbook_relationships(bytes: PackedByteArray, budget: GFConfig
 		read_error = parser.read()
 		if read_error != OK:
 			break
+		extension_depth = _xlsx_extension_depth(parser, extension_depth)
+		if extension_depth > 0:
+			continue
 		if parser.get_node_type() != XMLParser.NODE_ELEMENT:
 			continue
-		if parser.get_node_name() != "Relationship":
+		if _xlsx_local_name(parser.get_node_name()) != "Relationship":
 			continue
 
 		var relation_id: String = _get_xml_attribute(parser, "Id")
-		if relation_id.is_empty():
-			continue
-		result[relation_id] = _get_xml_attribute(parser, "Target")
+		if relation_id.strip_edges().is_empty() or result.has(relation_id):
+			return _xlsx_relationship_failure()
+		var target: String = _get_xml_attribute(parser, "Target")
+		var mode: String = _get_xml_attribute(parser, "TargetMode")
+		result[relation_id] = target if mode in ["", "Internal"] else ""
 	if read_error != ERR_FILE_EOF:
 		var failure: Dictionary = { "success": false, "relationships": result, }
 		GFDiagnosticMessage.set_field(
@@ -1128,7 +1161,7 @@ func _parse_xlsx_workbook_relationships(bytes: PackedByteArray, budget: GFConfig
 	}
 
 
-## 优先按明确 sheet_name 查找且不回退；否则按非负索引选择关系路径，不可用时尝试标准 sheetN.xml，最终必须存在于归档列表。
+## 有工作簿时严格按声明解析。仅完全缺少工作簿的历史片段允许按文件序号选择。
 ## [br]
 ## @api private
 func _resolve_xlsx_worksheet_path(
@@ -1159,6 +1192,8 @@ func _resolve_xlsx_worksheet_path(
 		if _zip_has_file(files, indexed_path):
 			return indexed_path
 
+	if not sheets.is_empty() or _zip_has_file(files, "xl/workbook.xml"):
+		return ""
 	var fallback_path: String = "xl/worksheets/sheet%d.xml" % (sheet_index + 1)
 	return fallback_path if _zip_has_file(files, fallback_path) else ""
 
@@ -1220,6 +1255,7 @@ func _parse_xlsx_sheet(
 	var in_value: bool = false
 	var in_inline_text: bool = false
 
+	var extension_depth: int = 0
 	var read_error: Error = OK
 	while true:
 		if not budget.consume_work(1, "layout.xlsx_sheet"):
@@ -1233,9 +1269,12 @@ func _parse_xlsx_sheet(
 		read_error = parser.read()
 		if read_error != OK:
 			break
+		extension_depth = _xlsx_extension_depth(parser, extension_depth)
+		if extension_depth > 0:
+			continue
 		var node_type: XMLParser.NodeType = parser.get_node_type()
 		if node_type == XMLParser.NODE_ELEMENT:
-			var node_name: String = parser.get_node_name()
+			var node_name: String = _xlsx_local_name(parser.get_node_name())
 			if node_name == "row":
 				row_fallback_number += 1
 				var row_reference: String = _get_xml_attribute(parser, "r")
@@ -1304,7 +1343,7 @@ func _parse_xlsx_sheet(
 			if in_value or in_inline_text:
 				current_cell_value += parser.get_node_data()
 		elif node_type == XMLParser.NODE_ELEMENT_END:
-			var end_name: String = parser.get_node_name()
+			var end_name: String = _xlsx_local_name(parser.get_node_name())
 			if end_name == "v":
 				in_value = false
 			elif end_name == "t":
@@ -1782,19 +1821,150 @@ func _get_xml_attribute(parser: XMLParser, attribute_name: String) -> String:
 	return ""
 
 
-## 按给定顺序查找 XML 当前元素的属性，并返回首个非空值。
+## 结构预检已按作用域核对元素及关系属性，内容解析只取局部名。
 ## [br]
 ## @api private
+func _xlsx_local_name(qualified: String) -> String:
+	return qualified.get_slice(
+		":",
+		qualified.get_slice_count(":") - 1
+	)
+
+
+## 关系属性不继承默认命名空间。预检保证只有一种合法拼写。
 ## [br]
-func _get_xml_attribute_any(parser: XMLParser, attribute_names: PackedStringArray) -> String:
-	for attribute_name: String in attribute_names:
-		var value: String = _get_xml_attribute(parser, attribute_name)
-		if not value.is_empty():
-			return value
+## @api private
+func _xlsx_relation_id(parser: XMLParser) -> String:
+	for index: int in range(parser.get_attribute_count()):
+		var key: String = parser.get_attribute_name(index)
+		if not key.begins_with("xmlns:") and _xlsx_local_name(key) == "id":
+			return parser.get_attribute_value(index)
 	return ""
 
 
-## 检查精确根名、标签配对和根外文本，并要求去空白后的文档以根闭合文本结束；不接受带前缀的替代根名或闭合根后的注释。
+## 仅保存本层发生的绑定变动，空元素也必须在本次读取后恢复父级作用域。
+## [br]
+## @api private
+func _xlsx_bind_namespaces(
+	parser: XMLParser,
+	bindings: Dictionary,
+	previous: Dictionary
+) -> bool:
+	for index: int in range(parser.get_attribute_count()):
+		var key: String = parser.get_attribute_name(index)
+		if key != "xmlns" and not key.begins_with("xmlns:"):
+			continue
+		var prefix: String = "" if key == "xmlns" else key.substr(6)
+		var uri: String = parser.get_attribute_value(index)
+		if (
+			previous.has(prefix)
+			or prefix.contains(":")
+			or prefix == "xmlns"
+		):
+			return false
+		var missing: bool = prefix.is_empty() or uri.is_empty()
+		if key != "xmlns" and missing:
+			return false
+		if (prefix == "xml") != (uri == "http://www.w3.org/XML/1998/namespace"):
+			return false
+		previous[prefix] = bindings.get(prefix)
+		bindings[prefix] = uri
+	return true
+
+
+## 离开元素时撤回本层新增的前缀并还原被遮蔽的映射。
+## [br]
+## @api private
+func _xlsx_restore_namespaces(bindings: Dictionary, previous: Dictionary) -> void:
+	for prefix: String in previous:
+		if previous[prefix] == null:
+			var _removed: bool = bindings.erase(prefix)
+		else:
+			bindings[prefix] = previous[prefix]
+
+
+## 核验限定名。无命名空间的历史工作簿仅在根也没有声明时兼容。
+## [br]
+## @api private
+func _xlsx_names_valid(
+	parser: XMLParser,
+	bindings: Dictionary,
+	document_uri: String,
+	is_root: bool,
+	extension: bool
+) -> bool:
+	var qualified: String = parser.get_node_name()
+	var parts: PackedStringArray = qualified.split(":")
+	if parts.size() > 2 or parts.has(""):
+		return false
+	var prefix: String = parts[0] if parts.size() == 2 else ""
+	if not bindings.has(prefix):
+		return false
+	var local: String = parts[-1]
+	var core: bool = local in [
+		"extLst",
+		"sheets",
+		"sheet",
+		"Relationship",
+		"si",
+		"r",
+		"t",
+		"sheetData",
+		"row",
+		"c",
+		"is",
+		"v",
+		"mergeCells",
+		"mergeCell",
+	]
+	var check_uri: bool = is_root or core
+	if check_uri and not extension:
+		if bindings[prefix] != document_uri:
+			return false
+	var has_id: bool = false
+	for index: int in range(parser.get_attribute_count()):
+		var key: String = parser.get_attribute_name(index)
+		if key == "xmlns" or key.begins_with("xmlns:"):
+			continue
+		var names: PackedStringArray = key.split(":")
+		if names.size() > 2 or names.has(""):
+			return false
+		if names.size() == 2 and not bindings.has(names[0]):
+			return false
+		if extension:
+			continue
+		if local != "sheet" or names[-1] != "id":
+			continue
+		if has_id:
+			return false
+		has_id = true
+		if names.size() == 1:
+			if not document_uri.is_empty():
+				return false
+		elif bindings[names[0]] not in ["http://schemas.openxmlformats.org/officeDocument/2006/relationships", "http://purl.oclc.org/ooxml/officeDocument/relationships",]:
+			return false
+	if local == "sheet" and not extension:
+		return has_id
+	return true
+
+
+## 扩展内容仍受结构和读取预算限制，但不参与单元格和工作表解码。
+## [br]
+## @api private
+func _xlsx_extension_depth(parser: XMLParser, depth: int) -> int:
+	if parser.get_node_type() == XMLParser.NODE_ELEMENT_END:
+		return maxi(
+			0,
+			depth - 1
+		)
+	if parser.get_node_type() != XMLParser.NODE_ELEMENT or parser.is_empty():
+		return depth
+	if depth > 0 or _xlsx_local_name(parser.get_node_name()) == "extLst":
+		return depth + 1
+	return 0
+
+
+## 核对根的展开名、原始标签配对以及根外内容。保留旧版无命名空间夹具。
 ## [br]
 ## @api private
 func _get_xlsx_xml_structure_error(
@@ -1818,8 +1988,13 @@ func _get_xlsx_xml_structure_error(
 		)
 	var element_stack: PackedStringArray = PackedStringArray()
 	var root_seen: bool = false
+	var root_name: String = ""
+	var document_uri: String = ""
+	var bindings: Dictionary = { "": "", "xml": "http://www.w3.org/XML/1998/namespace" }
+	var scopes: Array[Dictionary] = []
 	var root_closed: bool = false
 	var root_was_empty: bool = false
+	var extension_depth: int = 0
 	var read_error: Error = OK
 	while true:
 		if not budget.consume_work(1, "layout.xlsx_xml_structure"):
@@ -1830,17 +2005,40 @@ func _get_xlsx_xml_structure_error(
 		read_error = parser.read()
 		if read_error != OK:
 			break
+		var in_extension: bool = extension_depth > 0
+		extension_depth = _xlsx_extension_depth(parser, extension_depth)
 		var node_type: XMLParser.NodeType = parser.get_node_type()
 		if node_type == XMLParser.NODE_ELEMENT:
 			var node_name: String = parser.get_node_name()
+			var previous: Dictionary = {}
+			var valid: bool = _xlsx_bind_namespaces(
+				parser,
+				bindings,
+				previous
+			)
 			if element_stack.is_empty():
+				root_name = node_name
+				var prefix: String = node_name.get_slice(":", 0) if node_name.contains(":") else ""
+				document_uri = GFVariantData.get_option_string(bindings, prefix)
+				if expected_root == "Relationships":
+					valid = valid and document_uri in [
+						"",
+						"http://schemas.openxmlformats.org/package/2006/relationships",
+						"http://purl.oclc.org/ooxml/package/relationships",
+					]
+				else:
+					valid = valid and document_uri in [
+						"",
+						"http://schemas.openxmlformats.org/spreadsheetml/2006/main",
+						"http://purl.oclc.org/ooxml/spreadsheetml/main",
+					]
 				if root_seen:
 					return GFDiagnosticMessage.create(
 						"config_pipeline.validation.xlsx_xml_roots",
 						"XLSX %s parse failed: multiple root elements.",
 						[entry_path]
 					)
-				if node_name != expected_root:
+				if _xlsx_local_name(node_name) != expected_root:
 					return GFDiagnosticMessage.create(
 						"config_pipeline.validation.xlsx_xml_root_name",
 						"XLSX %s parse failed: expected root %s, got %s.",
@@ -1852,6 +2050,18 @@ func _get_xlsx_xml_structure_error(
 					)
 				root_seen = true
 				root_was_empty = parser.is_empty()
+			if not valid or not _xlsx_names_valid(
+				parser,
+				bindings,
+				document_uri,
+				element_stack.is_empty(),
+				in_extension
+			):
+				return GFDiagnosticMessage.create(
+					"config_pipeline.validation.xlsx_xml_namespace",
+					"XLSX %s parse failed: invalid namespace on %s.",
+					[entry_path, node_name]
+				)
 			if not budget.check_depth(
 				element_stack.size(),
 				"layout.xlsx_xml_depth"
@@ -1862,8 +2072,11 @@ func _get_xlsx_xml_structure_error(
 				)
 			if not parser.is_empty():
 				var _element_appended: bool = element_stack.append(node_name)
-			elif element_stack.is_empty():
-				root_closed = true
+				scopes.append(previous)
+			else:
+				_xlsx_restore_namespaces(bindings, previous)
+				if element_stack.is_empty():
+					root_closed = true
 		elif node_type == XMLParser.NODE_ELEMENT_END:
 			var end_name: String = parser.get_node_name()
 			if (element_stack.is_empty() or element_stack[element_stack.size() - 1] != end_name):
@@ -1873,6 +2086,10 @@ func _get_xlsx_xml_structure_error(
 					[entry_path, end_name,]
 				)
 			element_stack.remove_at(element_stack.size() - 1)
+			_xlsx_restore_namespaces(
+				bindings,
+				scopes.pop_back()
+			)
 			if element_stack.is_empty():
 				root_closed = true
 		elif (node_type == XMLParser.NODE_TEXT or node_type == XMLParser.NODE_CDATA):
@@ -1906,7 +2123,7 @@ func _get_xlsx_xml_structure_error(
 				"XLSX %s parse failed: trailing or truncated XML content.",
 				[entry_path]
 			)
-	elif not xml_text.ends_with("</%s>" % expected_root):
+	elif not xml_text.ends_with("</%s>" % root_name):
 		return GFDiagnosticMessage.create(
 			"config_pipeline.validation.xlsx_xml_trailing",
 			"XLSX %s parse failed: trailing or truncated XML content.",

@@ -247,6 +247,39 @@ func get_source_map() -> Dictionary:
 	return _source_map.duplicate(true)
 
 
+## 只读取声明位置，不复制逐行来源或记录。类型化表头按原始列名反查。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param field: 逻辑字段名。留空时只返回表头位置。
+## [br]
+## @return 有唯一声明时附上字段位置。跨工作表合并不猜测具体单元格。
+## [br]
+## @schema return: Dictionary，含 sheet_name、header_row 和可用时的 declaration。
+func get_declaration_location(field: StringName = &"") -> Dictionary:
+	var header: Dictionary = GFVariantData.get_option_dictionary(_source_map, "header_location")
+	var result: Dictionary = { "sheet_name": _source_map.get("sheet_name", ""), "header_row": header.get("line"), }
+	if field == &"" or GFVariantData.get_option_array(_source_map, "sheets").size() > 1:
+		return result
+	var key: StringName = field
+	if _schema != null:
+		var column: GFConfigTableColumn = _schema.get_column(field)
+		if column != null:
+			key = StringName(
+				column.metadata.get(
+					"source_header",
+					String(field)
+				)
+			)
+	var fields: Dictionary = GFVariantData.get_option_dictionary(header, "fields")
+	var location: Dictionary = GFVariantData.get_option_dictionary(fields, key)
+	if not location.is_empty():
+		result["declaration"] = location.duplicate(true)
+	return result
+
+
 ## 获取表元数据。
 ## [br]
 ## @api public

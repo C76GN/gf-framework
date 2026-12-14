@@ -318,7 +318,7 @@ func generate(
 ## [br]
 ## @return: 生成产物报告。
 ## [br]
-## @schema return: Dictionary，包含 success、path、status、error_code、error、written、changed、dry_run、size_bytes、input_schema_count、emitted_schema_count、skipped_schema_count、issues 和 metadata。
+## @schema return: Dictionary，包含 success、path、status、error_code、error、written、changed、dry_run、size_bytes、input_schema_count、emitted_schema_count、skipped_schema_count、issues 和 metadata。成功时另含 source_map 和 source_sha256。
 func generate_with_report(
 	schemas: Array,
 	output_path: String = DEFAULT_OUTPUT_PATH,
@@ -350,6 +350,9 @@ func generate_with_report(
 		GFVariantData.get_option_string(source_result, "source"),
 		options
 	)
+	if report.get("success", false):
+		report["source_map"] = source_result.source_map
+		report["source_sha256"] = String(source_result.source).sha256_text()
 	return _with_generation_counts(report, source_result)
 
 
@@ -373,7 +376,7 @@ func generate_with_report(
 ## [br]
 ## @return: 生成结果；success 仅在每个输入 schema 都已发射时为 true。
 ## [br]
-## @schema return: Dictionary，包含 success、source、input_schema_count、emitted_schema_count、skipped_schema_count、issues 和 error。
+## @schema return: Dictionary，包含 success、source、source_map（一基行号闭区间到表与字段）、input_schema_count、emitted_schema_count、skipped_schema_count、issues 和 error。
 func build_source_with_report(
 	schemas: Array,
 	access_class_name: String = DEFAULT_CLASS_NAME,
@@ -407,7 +410,9 @@ func build_source_with_report(
 		bindings[str(prior_count + int(index))] = other_bindings[index]
 	issues.append_array(GFVariantData.get_option_packed_string_array(preparation, "issues"))
 	var success: bool = issues.is_empty()
+	var source_map: Array[Dictionary] = []
 	var result: Dictionary = {
+		"source_map": source_map,
 		"success": success,
 		"source": (
 			_emit_source(
@@ -415,7 +420,8 @@ func build_source_with_report(
 				access_class_name,
 				provider_accessor,
 				generation_options,
-				emitter
+				emitter,
+				{ "spans": source_map }
 			)
 			if success
 			else ""
@@ -547,6 +553,81 @@ func save_source_with_report(
 	)
 
 
+## 根据生成时的行映射反查表和字段。拒绝修改过的源码或多个同名来源，不猜测公共帮助方法的归属。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param report: build_source_with_report、generate_with_report 或 GFConfigPipeline.generate_access 的成功结果。
+## [br]
+## @schema report: Dictionary，含 success、source_map、可选 source_line_offset 和 source 或 source_sha256。行段不含文件头，查询自动应用偏移。
+## [br]
+## @param source: 出错时的实际脚本文本，使用 LF 换行。
+## [br]
+## @param line: 从 1 开始的脚本行号。
+## [br]
+## @param sources: 同一构建使用的有效表来源。
+## [br]
+## @schema sources: Array[GFConfigPipelineTableSource]，含解析工作表所需的 parse_options。
+## [br]
+## @return 多表合并时返回候选 sheet_names，单表无名称时使用零基 sheet_index。字段为空表示表级定位。
+## [br]
+## @schema return: Dictionary，含 ok、status，成功含 table、field、source_path、sheet_name、sheet_names、sheet_index、header_row。
+static func trace_source_line(
+	report: Dictionary,
+	source: String,
+	line: int,
+	sources: Array[GFConfigPipelineTableSource]
+) -> Dictionary:
+	if (
+		not report.get("success", false)
+		or source.is_empty()
+		or not report.get("source_map") is Array
+	):
+		return { "ok": false, "status": &"unavailable" }
+	if report.get("source") != source and report.get("source_sha256") != source.sha256_text():
+		return { "ok": false, "status": &"stale" }
+	if line < 1 or source.get_slice(
+		"\n",
+		line - 1
+	).strip_edges().is_empty():
+		return { "ok": false, "status": &"unmapped" }
+	var row: int = line - GFVariantData.get_option_int(report, "source_line_offset")
+	var spans: Array = report.source_map
+	var low: int = 0
+	var high: int = spans.size()
+	while low < high:
+		var middle: int = (low + high) >> 1
+		var span: Dictionary = spans[middle]
+		if row < span.first:
+			high = middle
+			continue
+		if row > span.last:
+			low = middle + 1
+			continue
+		var found: GFConfigPipelineTableSource = null
+		for candidate: GFConfigPipelineTableSource in sources:
+			if candidate != null and String(candidate.get_table_key()) == span.table:
+				if found != null:
+					return { "ok": false, "status": &"ambiguous" }
+				found = candidate
+		if found == null:
+			return { "ok": false, "status": &"missing_source" }
+		return {
+			"ok": true,
+			"status": &"mapped",
+			"table": span.table,
+			"field": span.field,
+			"source_path": found.source_path,
+			"sheet_name": found.parse_options.get("sheet_name", ""),
+			"sheet_names": GFVariantData.get_option_array(found.parse_options, "sheet_names").duplicate(),
+			"sheet_index": found.parse_options.get("sheet_index", 0),
+			"header_row": found.parse_options.get("header_row"),
+		}
+	return { "ok": false, "status": &"unmapped" }
+
+
 # --- 私有/辅助方法 ---
 
 ## 将本次已接纳的列计划发射一次，避免报告入口重新编译类型图。
@@ -557,7 +638,8 @@ func _emit_source(
 	access_class_name: String,
 	provider_accessor: String,
 	generation_options: Dictionary,
-	emitter: _STRUCTURED_ACCESS_EMITTER_SCRIPT
+	emitter: _STRUCTURED_ACCESS_EMITTER_SCRIPT,
+	source_map: Dictionary = {}
 ) -> String:
 	var safe_access_class_name: String = _sanitize_class_name(access_class_name, DEFAULT_CLASS_NAME)
 	var builder: GFSourceBuilder = GFSourceBuilder.new()
@@ -569,9 +651,16 @@ func _emit_source(
 	builder.blank(2)
 	builder.section("常量")
 	for record: Dictionary in records:
+		var start: int = builder.get_line_count() + 1
 		builder.line(
 			"const %s: StringName = &\"%s\""
 			% [_GF_VARIANT_ACCESS_SCRIPT.get_option_string(record, "constant_name"), _escape_string(_GF_VARIANT_ACCESS_SCRIPT.get_option_string(record, "table_name")),]
+		)
+		_map_lines(
+			source_map,
+			record,
+			start,
+			builder.get_line_count()
 		)
 
 	builder.blank(2)
@@ -583,17 +672,25 @@ func _emit_source(
 		_append_typed_record_classes(
 			builder,
 			records,
-			emitter
+			emitter,
+			source_map
 		)
 		builder.blank()
 	builder.section("公共方法")
 	var used_methods: Dictionary = {}
 	for record: Dictionary in records:
+		var start: int = builder.get_line_count() + 1
 		_append_table_accessors(
 			builder,
 			record,
 			used_methods,
 			generation_options
+		)
+		_map_lines(
+			source_map,
+			record,
+			start,
+			builder.get_line_count()
 		)
 
 	builder.blank()
@@ -855,7 +952,8 @@ func _append_table_accessors(
 func _append_typed_record_classes(
 	builder: GFSourceBuilder,
 	records: Array[Dictionary],
-	emitter: _STRUCTURED_ACCESS_EMITTER_SCRIPT
+	emitter: _STRUCTURED_ACCESS_EMITTER_SCRIPT,
+	source_map: Dictionary
 ) -> void:
 	builder.section("内部类")
 	_append_typed_record_base_class(builder)
@@ -864,7 +962,8 @@ func _append_typed_record_classes(
 		_append_typed_record_class(
 			builder,
 			record,
-			emitter
+			emitter,
+			source_map
 		)
 
 
@@ -1212,9 +1311,11 @@ func _append_typed_record_base_class(builder: GFSourceBuilder) -> void:
 func _append_typed_record_class(
 	builder: GFSourceBuilder,
 	record: Dictionary,
-	emitter: _STRUCTURED_ACCESS_EMITTER_SCRIPT
+	emitter: _STRUCTURED_ACCESS_EMITTER_SCRIPT,
+	source_map: Dictionary
 ) -> void:
 	var class_name_value: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(record, "typed_record_class_name")
+	var start: int = builder.get_line_count() + 1
 	builder.doc("%s 表记录包装。" % _GF_VARIANT_ACCESS_SCRIPT.get_option_string(record, "table_name"))
 	builder.line("class %s:" % class_name_value)
 	builder.indent()
@@ -1234,11 +1335,25 @@ func _append_typed_record_class(
 	builder.line("record.data = dictionary_value.duplicate(true)")
 	builder.line("return record")
 	builder.dedent()
+	_map_lines(
+		source_map,
+		record,
+		start,
+		builder.get_line_count()
+	)
 	for column_record: Dictionary in _get_record_columns(record):
+		start = builder.get_line_count() + 1
 		if column_record.has("structured_node"):
 			emitter.append_field_getter(builder, column_record)
 		else:
 			_append_typed_record_getter(builder, column_record)
+		_map_lines(
+			source_map,
+			record,
+			start,
+			builder.get_line_count(),
+			String(column_record.field_name)
+		)
 	builder.dedent()
 	builder.blank(2)
 
@@ -2050,3 +2165,24 @@ func _store_file_string(file: FileAccess, value: String) -> void:
 ## [br]
 func _append_packed_string(target: PackedStringArray, value: String) -> void:
 	var _appended: bool = target.append(value)
+
+
+## 在发射点记录闭区间，避免回读源码或依赖注释、命名样式。
+## [br]
+## @api private
+static func _map_lines(
+	source_map: Dictionary,
+	record: Dictionary,
+	start: int,
+	end: int,
+	field: String = ""
+) -> void:
+	if end >= start and not source_map.is_empty():
+		source_map.spans.append(
+			{
+				"first": start,
+				"last": end,
+				"table": String(record.table_name),
+				"field": field,
+			}
+		)
