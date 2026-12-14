@@ -242,22 +242,31 @@ AI Developer Kit 中的 Recipe ID 为 `asset-catalog-spatial-placement`。它描
 
 ## 批量替换与分步可见集
 
-`apply_item_edits(["old"], [{"id":"new", "bounds":bounds}], PackedStringArray(["new"]))` 一次发布条目、空间索引和最终选区。失败保留原状态。省略最终选区时会保留仍可选的旧成员。选区变化信号的回调可立即查询最终状态。
+`apply_item_edits(["old"], [{"id":"new", "bounds":bounds}], PackedStringArray(["new"]))` 一次发布条目、空间索引和最终选区。失败保留原状态，已经开始的游标也可以继续读取。即使原矩形的端点有限，负尺寸翻转后产生非有限端点也会导致整批被拒绝。省略最终选区时会保留仍可选的旧成员。选区变化信号的回调可立即查询最终状态。
 
-拾取用 `query_rect_report()` 同时取得本次最高优先级 ID 和 `truncated`。需要完整可见集时使用独立游标，每帧给出可接受的检查量与结果量。
+拾取用 `query_rect_report()` 同时取得本次最高优先级 ID 和 `truncated`。需要完整可见集时调用 `begin_rect_query()` 获取独立的 `GFSpatialCanvasRectCursor`。游标固定起始矩形和条目修订，读到 `done` 时所有页合计恰好包含每个命中 ID 一次。**没有返回顺序保证。** 需要稳定顺序时在收齐后按业务键排序。
+
+创建游标只探测已有的空间索引。树可用时能跳过无关子树，完全覆盖的子树按连续区间分批读取。没有有效树、整树被包含或唯一叶子与查询区域相交时使用线性扫描。唯一叶子在查询区域外时，只需访问根节点就能结束。游标不触发建树，途中发生的点查也不会切换该游标的遍历方式。
+
+`read_page(max_work, max_results)` 分别限制检查总量和返回量。例如下列函数每次最多检查 256 个节点和条目，最多返回 64 个 ID。由项目调度下一次调用，传入同一游标和累积数组。
 
 ```gdscript
-var cursor := canvas.begin_rect_query(viewport_world_rect)
-var page := cursor.read_page(256, 64)
-for id in page.ids:
-	show_item(id)
-match page.status:
-	&"more": schedule_next_page(cursor)
-	&"stale": restart_visibility_query()
-	&"done": finish_visibility_query()
+func advance_visibility(cursor: GFSpatialCanvasRectCursor, pending: PackedStringArray) -> void:
+	var page := cursor.read_page(256, 64)
+	match page.status:
+		&"more", &"done":
+			pending.append_array(page.ids)
+			if page.status == &"done":
+				publish_visibility(pending)
+			else:
+				schedule_next_page(cursor, pending)
+		&"stale":
+			pending.clear()
+			restart_visibility_query()
+		&"invalid_budget":
+			push_error("Invalid visibility query budget.")
 ```
 
-稀疏视图可能得到空的 `more` 页。条目修订变化会使尚未完成的游标过期。平移和双指缩放每次只发布一次约束后的最终视图，屏幕像素级的可表示移动同样触发通知。
+每页满足 `nodes_visited + items_examined <= max_work`，包括完全落在视口外的节点。检查量限制工作次数，具体耗时随数据分布变化。`more` 页允许为空。非法预算不消耗进度。条目变更或画布释放后，未完成的游标返回 `stale`，应丢弃已收集的结果。完成后再读得到空的 `done` 页。
 
-
-`GFSpatialCanvasRectCursor` 可由帧调度器持有；画布释放后仍在推进的游标会返回 `stale`。
+平移和双指缩放每次只发布一次约束后的最终视图，屏幕像素级的可表示移动同样触发通知。视口改变后如需当前可见集，项目应放弃旧矩形的游标，按新视口重新开始。

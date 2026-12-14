@@ -168,6 +168,11 @@ const ABSOLUTE_MAX_QUERY_CANDIDATES: int = 16384
 ## @since 10.0.0
 const ABSOLUTE_MAX_GRID_LINES: int = 2048
 
+## 画布与索引使用相同的矩形规范化和有限性检查。
+## [br]
+## @api private
+const _SPATIAL_BOUNDS_MATH = preload("res://addons/gf/standard/foundation/math/gf_spatial_bounds_math.gd")
+
 ## 视图缩放的默认下限。
 ## [br]
 ## @api private
@@ -703,9 +708,9 @@ func set_zoom_limits(minimum_zoom: float, maximum_zoom: float) -> bool:
 ## [br]
 ## @return 边界有限且启用时具有正面积，或显式禁用时返回 true。
 func set_world_bounds(bounds: Rect2, enabled: bool = true) -> bool:
-	if not _is_finite_rect2(bounds):
-		return false
 	var normalized_bounds: Rect2 = _normalize_rect(bounds)
+	if not _is_finite_rect2(normalized_bounds):
+		return false
 	if (
 		enabled
 		and (
@@ -838,9 +843,9 @@ func resolve_wheel_zoom_target(
 ## [br]
 ## @return 输入和当前画布尺寸有效时返回 true。
 func focus_world_rect(world_rect: Rect2, canvas_margin: float = 0.0) -> bool:
-	if not _is_finite_rect2(world_rect) or not _is_finite_float(canvas_margin):
-		return false
 	var normalized_rect: Rect2 = _normalize_rect(world_rect)
+	if not _is_finite_rect2(normalized_rect) or not _is_finite_float(canvas_margin):
+		return false
 	var available_size: Vector2 = size - Vector2.ONE * maxf(canvas_margin, 0.0) * 2.0
 	if (
 		normalized_rect.size.x <= 0.0
@@ -1201,6 +1206,7 @@ func apply_item_edits(
 			return false
 		removed[id] = true
 	var proposed: Dictionary[StringName, Dictionary] = {}
+	var rectangles: Dictionary[StringName, Rect2] = {}
 	var final_count: int = _items.size() - removed.size()
 	for edit: Dictionary in updates:
 		var raw_id: Variant = edit.get("id")
@@ -1239,6 +1245,7 @@ func apply_item_edits(
 		):
 			return false
 		proposed[id] = record
+		rectangles[id] = record.bounds
 		if not _items.has(id):
 			final_count += 1
 	if final_count > _max_items:
@@ -1267,18 +1274,9 @@ func apply_item_edits(
 			continue
 		seen[id] = true
 		var _selection_appended: bool = selection.append(String(id))
-	var indexed: Array[StringName] = []
-	for id: StringName in proposed:
-		if not _write_index_record(proposed[id]):
-			for previous: StringName in indexed:
-				if _items.has(previous):
-					var _restored: bool = _write_index_record(GFVariantData.as_dictionary(_items[previous]))
-				else:
-					var _discarded: bool = _query_index.remove(previous)
-			return false
-		indexed.append(id)
+	if not _query_index._apply_name_edits(removed, rectangles):
+		return false
 	for id: StringName in removed:
-		var _discarded: bool = _query_index.remove(id)
 		_erase_item_record(id)
 	for record: Dictionary in proposed.values():
 		_store_item_record(record)
@@ -1303,13 +1301,14 @@ func apply_item_edits(
 ## [br]
 ## @schema return: Dictionary 含 ok、ids: PackedStringArray、truncated: bool。
 func query_rect_report(world_rect: Rect2, fully_contained: bool = false) -> Dictionary:
-	if _callback_active or not _is_finite_rect2(world_rect):
+	var area: Rect2 = _normalize_rect(world_rect)
+	if _callback_active or not _is_finite_rect2(area):
 		return {
 			"ok": false,
 			"ids": PackedStringArray(),
 			"truncated": false,
 		}
-	var ids: PackedStringArray = query_items_in_rect(world_rect, fully_contained)
+	var ids: PackedStringArray = query_items_in_rect(area, fully_contained)
 	return {
 		"ok": true,
 		"ids": ids,
@@ -1317,7 +1316,8 @@ func query_rect_report(world_rect: Rect2, fully_contained: bool = false) -> Dict
 	}
 
 
-## 以固定修订开始完整矩形枚举，每页按槽位顺序检查。
+## 在固定修订内完整枚举矩形命中。所有页合计每个命中 ID 恰好一次，不保证顺序。
+## 创建时选择已有空间索引或线性扫描，不触发建树。枚举期间不切换路径。
 ## [br]
 ## @api public
 ## [br]
@@ -1329,14 +1329,16 @@ func query_rect_report(world_rect: Rect2, fully_contained: bool = false) -> Dict
 ## [br]
 ## @return: 独立游标，非法矩形或重入时返回 null。
 func begin_rect_query(world_rect: Rect2, fully_contained: bool = false) -> GFSpatialCanvasRectCursor:
-	if _callback_active or not _is_finite_rect2(world_rect):
+	var area: Rect2 = _normalize_rect(world_rect)
+	if _callback_active or not _is_finite_rect2(area):
 		return null
 	var cursor: GFSpatialCanvasRectCursor = GFSpatialCanvasRectCursor.new()
 	cursor.bind_for_framework(
 		_read_rect_page.bind(
-			_normalize_rect(world_rect),
+			area,
 			fully_contained,
-			_item_revision
+			_item_revision,
+			_query_index._begin_name_rect_walk(area, fully_contained)
 		)
 	)
 	return cursor
@@ -1378,7 +1380,10 @@ func upsert_item(
 		world_bounds,
 		options
 	)
-	if record.is_empty() or not _write_index_record(record):
+	if record.is_empty():
+		return false
+	var bounds: Rect2 = record.bounds
+	if not _query_index.upsert(normalized_id, bounds):
 		return false
 	_store_item_record(record)
 	_item_revision += 1
@@ -1607,9 +1612,9 @@ func select_rect(
 	mode: SelectionMode = SelectionMode.REPLACE,
 	fully_contained: bool = false
 ) -> PackedStringArray:
-	if not _is_finite_rect2(canvas_rect) or not _is_selection_mode_valid(mode):
-		return get_selection()
 	var normalized_canvas_rect: Rect2 = _normalize_rect(canvas_rect)
+	if not _is_finite_rect2(normalized_canvas_rect) or not _is_selection_mode_valid(mode):
+		return get_selection()
 	var world_start_result: Dictionary = _try_canvas_to_world(normalized_canvas_rect.position)
 	var world_end_result: Dictionary = _try_canvas_to_world(normalized_canvas_rect.end)
 	if (not GFVariantData.get_option_bool(world_start_result, "ok") or not GFVariantData.get_option_bool(world_end_result, "ok")):
@@ -1760,9 +1765,10 @@ func begin_placement(
 		"initial_rotation_radians",
 		0.0
 	)
+	var normalized_footprint: Rect2 = _normalize_rect(footprint)
 	if (
 		normalized_type_id == &""
-		or not _is_finite_rect2(footprint)
+		or not _is_finite_rect2(normalized_footprint)
 		or not _is_finite_vector2(initial_position)
 		or not _is_finite_float(initial_rotation)
 	):
@@ -1771,7 +1777,7 @@ func begin_placement(
 	var candidate_placement: Dictionary = {
 		"session_id": session_id,
 		"type_id": normalized_type_id,
-		"footprint": _normalize_rect(footprint),
+		"footprint": normalized_footprint,
 		"world_position": initial_position,
 		"rotation_radians": initial_rotation,
 		"snap_to_grid": GFVariantData.get_option_bool(options, "snap_to_grid"),
@@ -2170,9 +2176,10 @@ func _prepare_item_record(
 	bounds: Rect2,
 	options: Dictionary
 ) -> Dictionary:
+	var normalized_bounds: Rect2 = _normalize_rect(bounds)
 	if (
 		id == &""
-		or not _is_finite_rect2(bounds)
+		or not _is_finite_rect2(normalized_bounds)
 		or not _options_have_only_known_keys(options, _ITEM_OPTION_KEYS)
 	):
 		return {}
@@ -2184,7 +2191,7 @@ func _prepare_item_record(
 		return {}
 	return {
 		"id": id,
-		"bounds": _normalize_rect(bounds),
+		"bounds": normalized_bounds,
 		"selectable": GFVariantData.get_option_bool(
 			options,
 			"selectable",
@@ -2193,22 +2200,6 @@ func _prepare_item_record(
 		"selection_priority": GFVariantData.get_option_int(options, "selection_priority"),
 		"exact_hit": _get_callable_option(options, "exact_hit"),
 	}
-
-
-## 将已验证记录投影到空间索引。
-## [br]
-## @api private
-## [br]
-## @param record: 候选条目。
-## [br]
-## @return: 索引是否接受投影。
-func _write_index_record(record: Dictionary) -> bool:
-	var bounds: Rect2 = record.bounds
-	return _query_index.upsert(
-		record.id,
-		bounds,
-		{ "selectable": record.selectable, "selection_priority": record.selection_priority }
-	)
 
 
 ## 分配或复用紧凑遍历槽，将记录发布到画布。
@@ -2240,13 +2231,13 @@ func _erase_item_record(id: StringName) -> void:
 	var _erased: bool = _items.erase(id)
 
 
-## 按检查与输出配额遍历固定修订的连续槽位。
+## 先核对画布修订，再推进创建时选定的树遍历或线扫。
 ## [br]
 ## @api private
 ## [br]
 ## @param offset: 下一个候选槽。
 ## [br]
-## @param max_checked: 本次检查量。
+## @param max_work: 本次节点和条目检查总量。
 ## [br]
 ## @param max_results: 本次结果量。
 ## [br]
@@ -2256,25 +2247,26 @@ func _erase_item_record(id: StringName) -> void:
 ## [br]
 ## @param revision: 起始条目修订。
 ## [br]
+## @param indexed: 已建树的独立分页入口，空值表示线扫。
+## [br]
 ## @return: 包含状态、检查数和本页结果。
 func _read_rect_page(
 	offset: int,
-	max_checked: int,
+	max_work: int,
 	max_results: int,
 	area: Rect2,
 	contained: bool,
-	revision: int
+	revision: int,
+	indexed: Callable
 ) -> Dictionary:
-	var ids: PackedStringArray = PackedStringArray()
 	if revision != _item_revision:
-		return {
-			"status": &"stale",
-			"examined": 0,
-			"ids": ids,
-		}
+		return {}
+	if not indexed.is_null():
+		return indexed.call(max_work, max_results)
+	var ids: PackedStringArray = PackedStringArray()
 	var stop: int = mini(
 		_item_slots.size(),
-		offset + max_checked
+		offset + max_work
 	)
 	var slot: int = offset
 	while slot < stop and ids.size() < max_results:
@@ -2284,14 +2276,15 @@ func _read_rect_page(
 			bounds.intersects(area)
 			and (
 				not contained
-				or _rect_encloses_rect(area, bounds)
+				or area.encloses(bounds)
 			)
 		):
 			var _ids_appended: bool = ids.append(String(id))
 		slot += 1
 	return {
 		"status": &"done" if slot == _item_slots.size() else &"more",
-		"examined": slot - offset,
+		"nodes_visited": 0,
+		"items_examined": slot - offset,
 		"ids": ids,
 	}
 
@@ -2665,9 +2658,9 @@ func _query_items_in_rect_internal(
 	fully_contained: bool,
 	selectable_only: bool
 ) -> PackedStringArray:
-	if not _is_finite_rect2(world_rect) or _callback_active:
-		return PackedStringArray()
 	var normalized_rect: Rect2 = _normalize_rect(world_rect)
+	if not _is_finite_rect2(normalized_rect) or _callback_active:
+		return PackedStringArray()
 	var ids: Array[StringName] = _query_index._query_name_ids_in_rect(normalized_rect)
 	return _filter_query_records(
 		ids,
@@ -2700,7 +2693,7 @@ func _filter_query_records(
 			continue
 		if fully_contained:
 			var bounds: Rect2 = record.bounds
-			if not _rect_encloses_rect(enclosure, bounds):
+			if not enclosure.encloses(bounds):
 				continue
 		eligible += 1
 		if eligible <= _max_query_candidates:
@@ -3819,19 +3812,6 @@ func _world_rect_to_canvas_rect(world_rect: Rect2) -> Rect2:
 	)
 
 
-## 用包含边界的比较判断外矩形是否完全包住内矩形。
-## [br]
-## @api private
-## [br]
-func _rect_encloses_rect(outer: Rect2, inner: Rect2) -> bool:
-	return (
-		inner.position.x >= outer.position.x
-		and inner.position.y >= outer.position.y
-		and inner.end.x <= outer.end.x
-		and inner.end.y <= outer.end.y
-	)
-
-
 ## 检查模式是否为 REPLACE、ADD、TOGGLE 或 SUBTRACT。
 ## [br]
 ## @api private
@@ -3858,15 +3838,7 @@ func _normalize_id(value: StringName) -> StringName:
 ## @api private
 ## [br]
 func _normalize_rect(rect: Rect2) -> Rect2:
-	var rect_position: Vector2 = rect.position
-	var rect_size: Vector2 = rect.size
-	if rect_size.x < 0.0:
-		rect_position.x += rect_size.x
-		rect_size.x = -rect_size.x
-	if rect_size.y < 0.0:
-		rect_position.y += rect_size.y
-		rect_size.y = -rect_size.y
-	return Rect2(rect_position, rect_size)
+	return _SPATIAL_BOUNDS_MATH.normalize_rect2(rect)
 
 
 ## 拒绝 NaN 和正负无穷浮点值。
@@ -3890,11 +3862,7 @@ func _is_finite_vector2(value: Vector2) -> bool:
 ## @api private
 ## [br]
 func _is_finite_rect2(value: Rect2) -> bool:
-	return (
-		_is_finite_vector2(value.position)
-		and _is_finite_vector2(value.size)
-		and _is_finite_vector2(value.position + value.size)
-	)
+	return _SPATIAL_BOUNDS_MATH.is_finite_rect2(value)
 
 
 ## 从选项字典读取 Callable，类型不符时返回无效 Callable。

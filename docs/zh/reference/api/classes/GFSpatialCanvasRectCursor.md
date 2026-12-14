@@ -15,7 +15,7 @@
 
 | 类型 | 名称 | 签名 |
 |---|---|---|
-| 方法 | [`read_page`](#member-gfspatialcanvasrectcursor-methods-read_page) | `func read_page(max_checked: int = 256, max_results: int = 128) -> Dictionary:` |
+| 方法 | [`read_page`](#member-gfspatialcanvasrectcursor-methods-read_page) | `func read_page(max_work: int = 256, max_results: int = 128) -> Dictionary:` |
 
 ## 方法
 
@@ -27,20 +27,20 @@
 - 首次版本：`unreleased`
 
 ```gdscript
-func read_page(max_checked: int = 256, max_results: int = 128) -> Dictionary:
+func read_page(max_work: int = 256, max_results: int = 128) -> Dictionary:
 ```
 
-推进一次枚举，画布变更或被释放时返回 stale。
+推进一次无序枚举。条目变更或画布被释放后，未完成的游标返回 stale，应丢弃已有结果。 more 页允许为空。非法预算不改变进度。完成后再次读取返回空的 done 页。
 
 参数：
 
 | 名称 | 说明 |
 |---|---|
-| `max_checked` | 本页最多检查的记录数，1 至 65536。 |
+| `max_work` | 本页最多访问的节点与条目总数，1 至 65536。 |
 | `max_results` | 本页最多返回的 ID 数，1 至 16384。 |
 
 返回：本次独立的枚举页。
 
 结构：
 
-- `return`: Dictionary，status 为 more、done、stale 或 invalid_budget，examined 为本页检查量，ids 为 PackedStringArray。
+- `return`: Dictionary，status 为 more、done、stale 或 invalid_budget，nodes_visited 与 items_examined 分别为本页访问的节点和条目数，两者之和不超过 max_work，ids 为 PackedStringArray。

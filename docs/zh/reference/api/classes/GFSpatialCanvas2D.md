@@ -875,7 +875,7 @@ func query_rect_report(world_rect: Rect2, fully_contained: bool = false) -> Dict
 func begin_rect_query(world_rect: Rect2, fully_contained: bool = false) -> GFSpatialCanvasRectCursor:
 ```
 
-以固定修订开始完整矩形枚举，每页按槽位顺序检查。
+在固定修订内完整枚举矩形命中。所有页合计每个命中 ID 恰好一次，不保证顺序。 创建时选择已有空间索引或线性扫描，不触发建树。枚举期间不切换路径。
 
 参数：
 
