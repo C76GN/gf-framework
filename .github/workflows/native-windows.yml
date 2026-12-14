@@ -15,6 +15,7 @@ on:
       - "addons/gf/standard/foundation/deterministic/gf_deterministic_random.gd"
       - "addons/gf/standard/foundation/variant/gf_variant_data.gd"
       - "addons/gf/kernel/core/gf_cancellation_token.gd"
+      - "addons/gf/kernel/core/gf_cancellation_view.gd"
       - "addons/gf/kernel/core/gf_data_value_capture.gd"
       - "addons/gf/kernel/core/gf_variant_access.gd"
       - "tools/gf_foundation_benchmark.py"

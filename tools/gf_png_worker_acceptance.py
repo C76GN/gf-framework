@@ -70,7 +70,8 @@ def main() -> None:
         project = box / "project"
         project.mkdir()
         for path in ("kernel/core/gf_variant_access.gd", "kernel/core/gf_data_value_capture.gd",
-                     "kernel/core/gf_cancellation_token.gd", "standard/foundation/variant/gf_variant_data.gd",
+                     "kernel/core/gf_cancellation_view.gd", "kernel/core/gf_cancellation_token.gd",
+                     "standard/foundation/variant/gf_variant_data.gd",
                      "standard/utilities/assets/gf_image_header.gd",
                      "standard/utilities/assets/gf_png_preview.gd"):
             rel = Path("addons/gf") / path

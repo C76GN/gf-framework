@@ -9,6 +9,7 @@ import json
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -316,11 +317,28 @@ class ReactiveBenchmarkBoundaryTests(unittest.TestCase):
 			self.assertTrue(stages[0].exists())
 			self.assertEqual((stages[0] / "owner.receipt").read_bytes(), b"foreign replacement")
 
+	def test_zero_exit_with_success_marker_cannot_hide_a_dependency_compile_error(self) -> None:
+		def with_diagnostic(command, **kwargs):
+			result = self._quiet_result(command, **kwargs)
+			if "--script" in command:
+				return replace(result, stderr="SCRIPT ERROR: Compile Error: Failed to compile depended scripts.\n")
+			return result
+
+		with self._private_run() as (args, _stages, _neighbor, _cpu):
+			with mock.patch.object(benchmark, "run_supervised_process", side_effect=with_diagnostic):
+				with self.assertRaisesRegex(RuntimeError, "Diagnostics in correctness"):
+					benchmark.run_benchmark(args)
+			self.assertFalse(json.loads(args.output.read_text(encoding="utf-8"))["valid"])
+
 	def test_quiet_success_cleans_only_owned_stage(self) -> None:
 		with self._private_run() as (args, stages, neighbor, _cpu):
 			with mock.patch.object(benchmark, "run_supervised_process", side_effect=self._quiet_result) as process:
 				report = benchmark.run_benchmark(args)
 			self.assertTrue(report["valid"])
+			self.assertIn(
+				"addons/gf/kernel/core/gf_cancellation_view.gd",
+				{entry["path"] for entry in report["kernel_manifest"]},
+			)
 			self.assertEqual(process.call_count, 2)
 			self.assertFalse(stages[0].exists())
 			self.assertEqual((neighbor / "sentinel").read_bytes(), b"keep unrelated data")

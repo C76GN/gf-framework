@@ -507,6 +507,7 @@ class CodeQualityNativeAcceptanceTests(unittest.TestCase):
 				"addons/gf/tools/code_quality/fixture.gd",
 				*(f"addons/gf/kernel/{dependency}" for dependency in module.CLI_KERNEL_FILES),
 				"addons/gf/kernel/core/gf_data_value_capture.gd",
+				"addons/gf/kernel/core/gf_cancellation_view.gd",
 				"addons/gf/kernel/core/gf_cancellation_token.gd",
 				"addons/gf/kernel/core/gf_variant_access.gd",
 				"addons/gf/kernel/core/gf_report_value_codec.gd",
@@ -591,9 +592,12 @@ class CodeQualityNativeAcceptanceTests(unittest.TestCase):
 					(project / "autoload_executed.flag").touch()
 					(project / "target_executed.flag").touch()
 				if name == "editor-import":
+					self.assertTrue((project / "addons/gf/kernel/core/gf_cancellation_view.gd").is_file())
 					for relative in catalogs:
 						self.assertEqual((project / relative).read_bytes(), (root / relative).read_bytes())
 				if name == "editor-behavior":
+					if failure == "editor-compile":
+						log.write_text("SCRIPT ERROR: Parse Error: Could not find type GFCancellationView\n", encoding="utf-8")
 					(project / "ui_result.json").write_text(
 						json.dumps({"ok": failure != "editor"}), encoding="utf-8",
 					)
@@ -635,7 +639,7 @@ class CodeQualityNativeAcceptanceTests(unittest.TestCase):
 		for optimization in (0, 1, 2):
 			for failure in (
 				"exit", "incomplete", "source-write", "autoload", "positive-control",
-				"editor", "process-boundary", "cleanup", "start",
+				"editor", "editor-compile", "process-boundary", "cleanup", "start",
 				"selected-admission", "missing-progress",
 			):
 				with self.subTest(optimization=optimization, failure=failure):
