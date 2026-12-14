@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFQuestDefinition" path="addons/gf/extensions/domain/quest/gf_quest_definition.gd" module="extensions/domain" extends="RefCounted" classDigest="9671692752ef176368bbe449fa29e986126e3244ba4b2473b2b875cf99048a9e">
+<class name="GFQuestDefinition" path="addons/gf/extensions/domain/quest/gf_quest_definition.gd" module="extensions/domain" extends="RefCounted" classDigest="8ebeb69389208ab5e4c3e6096f7b922dc3ce580419635880397cb5d101ecff3b">
 	<description>GFQuestDefinition: 独立于运行状态的冻结任务定义。
 指标由项目查询或输入提供；完成策略与指标模式独立。接取条件和完成阻塞器是
 GFQuestUtility 中的运行时回调，不进入可持久化定义。自动完成不发放业务奖励。</description>
@@ -71,7 +71,7 @@ GFQuestUtility 中的运行时回调，不进入可持久化定义。自动完�
 				<tag name="param">metric_id: 指标或增量事件身份；external 策略可为空。</tag>
 				<tag name="param">options: 定义政策。</tag>
 				<tag name="return">冻结定义；非法输入返回 null。</tag>
-				<tag name="schema">options: 封闭 Dictionary，可选 version:int&gt;=1（默认1）、mode:String（history/since_acceptance/current，默认since_acceptance）、target:int&gt;=0（默认1）、completion:String（automatic/manual/external）、allow_negative:bool（默认false）、metadata:Dictionary。current 默认manual，其他默认automatic。metadata 为有界原生纯数据，深度16、2048节点、64KiB。</tag>
+				<tag name="schema">options: 封闭 Dictionary，键必须为 String。可选 version:int&gt;=1（默认1）、mode:String|StringName（history/since_acceptance/current，默认since_acceptance）、target:int&gt;=0（默认1）、completion:String|StringName（automatic/manual/external）、allow_negative:bool（默认false）、metadata:Dictionary。current 默认manual，其他默认automatic。metadata 为有界原生纯数据，深度16、2048节点、64KiB。</tag>
 				<tag name="since">12.0.0</tag>
 			</tags>
 		</member>
@@ -97,7 +97,7 @@ create 每次独立重新校验，旧报告不能授权后来修改的输入。<
 				<tag name="api">public</tag>
 				<tag name="param">record: 完整定义记录。</tag>
 				<tag name="return">验证后的定义；失败返回 null。</tag>
-				<tag name="schema">record: 必须且只能包含 quest_id:String、metric_id:String 和 create.options 的六个字段；不进行宽容转换。</tag>
+				<tag name="schema">record: 键必须为 String，精确包含 quest_id:String、metric_id:String、version:int、mode:String、target:int、completion:String、allow_negative:bool 和 metadata:Dictionary。枚举值不接受 StringName。</tag>
 				<tag name="since">12.0.0</tag>
 			</tags>
 		</member>
