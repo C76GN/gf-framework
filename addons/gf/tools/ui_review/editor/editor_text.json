@@ -228,5 +228,20 @@
   "ui_review.window_size": {
     "en": "Window size",
     "zh_CN": "窗口尺寸"
+  },
+  "ui_review.invalid_plan": {
+    "en": "Invalid UI regression plan",
+    "zh_CN": "界面回归计划无效",
+    "source": "界面回归计划无效"
+  },
+  "ui_review.invalid_baseline": {
+    "en": "Invalid screenshot baseline",
+    "zh_CN": "截图基线无效",
+    "source": "截图基线无效"
+  },
+  "ui_review.regression_failed": {
+    "en": "UI regression failed. See the case report for details.",
+    "zh_CN": "界面回归未通过，详情见用例报告",
+    "source": "界面回归未通过，详情见用例报告"
   }
 }

@@ -2,6 +2,14 @@
 extends SceneTree
 
 
+# --- 常量 ---
+
+## 控件测量与报告持久化。
+## [br]
+## @api private
+const _REPORT = preload("gf_ui_review_report.gd")
+
+
 # --- Godot 生命周期方法 ---
 
 func _initialize() -> void:
@@ -93,7 +101,7 @@ func _capture() -> void:
 		root.content_scale_factor = baseline_scale * scale / 100.0
 		TranslationServer.set_locale(locale)
 	if job.get("interactive", false):
-		if not _write(
+		if not _REPORT._write(
 			folder.path_join("case_%03d.json" % index),
 			{ "played": true }
 		):
@@ -113,6 +121,27 @@ func _capture() -> void:
 			"实际游戏语言与要求的采样语言不同"
 		)
 		return
+	var review: Dictionary = {}
+	if fixture.has_method(&"get_ui_review_plan"):
+		var plan: Variant = fixture.call(
+			&"get_ui_review_plan",
+			options.duplicate(true)
+		)
+		if not plan is Dictionary:
+			_fail(
+				folder,
+				index,
+				"界面回归计划无效"
+			)
+			return
+		review = await GFUIReviewReplay.run(fixture, plan)
+		if not review.ok:
+			_review_failure(
+				folder,
+				index,
+				review
+			)
+			return
 	if fixture.has_method(&"sample_ui_review"):
 		fixture.call(&"sample_ui_review", seconds)
 	elif seconds > 0.0:
@@ -139,64 +168,42 @@ func _capture() -> void:
 			)
 		)
 		return
-	var controls: Array[Dictionary] = []
-	_measure(
+	if fixture.has_method(&"get_ui_review_baseline"):
+		var baseline: Variant = fixture.call(
+			&"get_ui_review_baseline",
+			options.duplicate(true)
+		)
+		if not baseline is Dictionary:
+			_fail(
+				folder,
+				index,
+				"截图基线无效"
+			)
+			return
+		var comparison: Dictionary = GFUIReviewComparison.compare_images(image, baseline)
+		review["comparison"] = comparison
+		review["ok"] = comparison.ok
+		review["status"] = comparison.status
+		if not comparison.ok:
+			review["image"] = filename
+			_review_failure(
+				folder,
+				index,
+				review
+			)
+			return
+	var result: Dictionary = _REPORT._capture_result(
 		fixture,
-		fixture,
-		controls
+		root,
+		options,
+		filename,
+		review
 	)
-	var result: Dictionary = {
-		"case": options,
-		"image": filename,
-		"actual_locale": TranslationServer.get_locale(),
-		"window_size": [root.size.x, root.size.y],
-		"content_scale": root.content_scale_factor,
-		"controls": controls,
-	}
-	var written: bool = _write(
+	var written: bool = _REPORT._write(
 		folder.path_join("case_%03d.json" % index),
 		result
 	)
 	quit(0 if written else 1)
-
-
-## 保存真实可见控件的布局、文本和输入属性，供窗口间复核。
-## [br]
-## @api private
-static func _measure(
-	node: Node,
-	scene: Node,
-	output: Array[Dictionary]
-) -> void:
-	if node is Control:
-		var control: Control = node as Control
-		if not control.is_visible_in_tree():
-			return
-		var rect: Rect2 = control.get_global_rect()
-		var record: Dictionary = {
-			"path": String(scene.get_path_to(control)),
-			"rect": [
-				rect.position.x,
-				rect.position.y,
-				rect.size.x,
-				rect.size.y,
-			],
-			"focus": control.focus_mode,
-			"mouse_filter": control.mouse_filter,
-			"clips": control.clip_contents,
-		}
-		if control is Label:
-			var label: Label = control as Label
-			record.source_text = label.text
-			record.text = label.atr(label.text)
-			record.lines = label.get_line_count()
-		output.append(record)
-	for child: Node in node.get_children():
-		_measure(
-			child,
-			scene,
-			output
-		)
 
 
 ## 保存错误供编辑器定位到当前组合。
@@ -205,24 +212,32 @@ static func _measure(
 func _fail(
 	folder: String,
 	index: int,
-	message: Variant
+	message: Variant,
+	result: Dictionary = {}
 ) -> void:
-	var result: Dictionary = {}
 	GFDiagnosticMessage.set_field(
 		result,
 		"error",
 		message
 	)
-	var written: bool = _write(
+	var written: bool = _REPORT._write(
 		folder.path_join("case_%03d.json" % index),
 		result
 	)
 	quit(1 if written else 2)
 
 
-## 每个进程只写自己的用例结果。
+## 保留实际路径、失败位置与截图差异，沿用协调器原有错误结果。
 ## [br]
 ## @api private
-func _write(path: String, value: Dictionary) -> bool:
-	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
-	return file != null and file.store_string(JSON.stringify(value, "\t"))
+func _review_failure(
+	folder: String,
+	index: int,
+	review: Dictionary
+) -> void:
+	_fail(
+		folder,
+		index,
+		"界面回归未通过，详情见用例报告",
+		{ "regression": review }
+	)

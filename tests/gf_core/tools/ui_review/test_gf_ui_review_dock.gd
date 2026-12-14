@@ -2,7 +2,7 @@
 extends GutTest
 
 const _DOCK = preload("res://addons/gf/tools/ui_review/editor/gf_ui_review_dock.gd")
-const _WORKER = preload("res://addons/gf/tools/ui_review/editor/gf_ui_review_worker.gd")
+const _REPORT = preload("res://addons/gf/tools/ui_review/editor/gf_ui_review_report.gd")
 
 
 func test_page_review_builds_reproducible_cases_without_an_animation_recipe() -> void:
@@ -99,7 +99,7 @@ func test_label_measurement_respects_automatic_translation() -> void:
 	label.text = "GF_UI_REVIEW_LABEL"
 	label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_ALWAYS
 	var rows: Array[Dictionary] = []
-	_WORKER._measure(
+	_REPORT._measure(
 		label,
 		label,
 		rows
@@ -114,7 +114,7 @@ func test_label_measurement_respects_automatic_translation() -> void:
 	)
 	label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	rows.clear()
-	_WORKER._measure(
+	_REPORT._measure(
 		label,
 		label,
 		rows
@@ -124,3 +124,175 @@ func test_label_measurement_respects_automatic_translation() -> void:
 		"GF_UI_REVIEW_LABEL"
 	)
 	TranslationServer.remove_translation(translation)
+
+
+func test_review_observes_edges_focus_and_missing_coverage() -> void:
+	var sample: ReviewFixture = ReviewFixture.new()
+	add_child_autofree(sample)
+	var button: Button = Button.new()
+	button.name = "Next"
+	sample.add_child(button)
+	var advance: Callable = func() -> void:
+		sample.state = "done"
+	var _connected: int = button.pressed.connect(advance)
+	var plan: Dictionary = {
+		"edges": {
+			"select": {
+				"from": "home",
+				"to": "home",
+				"action": "focus",
+				"target": "Next",
+			},
+			"open": {
+				"from": "home",
+				"to": "done",
+				"target": "Next",
+				"focus": "Next",
+			},
+		},
+		"route": ["select"],
+	}
+	var partial: Dictionary = await GFUIReviewReplay.run(sample, plan)
+	assert_eq(partial.status, "uncovered_edges")
+	assert_eq(
+		partial.missing,
+		["open"]
+	)
+	plan.route.append("open")
+	var complete: Dictionary = await GFUIReviewReplay.run(sample, plan)
+	assert_true(complete.ok)
+	assert_eq(
+		complete.trace.back().after,
+		"done"
+	)
+	var wrong: Dictionary = await GFUIReviewReplay.run(sample, plan)
+	assert_eq(wrong.status, "wrong_source")
+	sample.state = "home"
+	plan.edges.open.focus = "../Next"
+	var misplaced: Dictionary = await GFUIReviewReplay.run(sample, plan)
+	assert_eq(misplaced.status, "wrong_focus")
+	plan.edges.open.wait_frames = 0
+	var invalid: Dictionary = await GFUIReviewReplay.run(sample, plan)
+	assert_eq(invalid.status, "invalid_plan")
+
+
+func test_review_compares_rgba_with_per_pixel_thresholds() -> void:
+	var a: Image = Image.create_empty(
+		2,
+		2,
+		false,
+		Image.FORMAT_RGBA8
+	)
+	a.fill(Color.BLACK)
+	var b: Image = a.duplicate() as Image
+	b.set_pixel(
+		1,
+		0,
+		Color8(
+			3,
+			2,
+			1
+		)
+	)
+	var result: Dictionary = GFUIReviewComparison.compare_images(
+		a,
+		{ "image": b }
+	)
+	assert_false(result.ok)
+	assert_eq(result.changed, 1)
+	assert_eq(result.peak, 3)
+	assert_true(
+		GFUIReviewComparison.compare_images(
+			a,
+			{ "image": b, "tolerance": 3 }
+		).ok
+	)
+	assert_true(
+		GFUIReviewComparison.compare_images(
+			a,
+			{ "image": b, "allowed_pixels": 1 }
+		).ok
+	)
+	assert_false(GFUIReviewComparison.compare_images(a, {}).ok)
+
+
+func test_replay_uses_native_pressed_override_and_releases_input() -> void:
+	var sample: ReviewFixture = ReviewFixture.new()
+	add_child_autofree(sample)
+	var button: NativeButton = NativeButton.new()
+	button.name = "Press"
+	button.size = Vector2(40, 32)
+	sample.add_child(button)
+	await get_tree().process_frame
+	var edge: Dictionary = {
+		"from": "home",
+		"to": "done",
+		"target": "Press",
+	}
+	var plan: Dictionary = {
+		"edges": { "open": edge },
+		"route": ["open"],
+	}
+	var result: Dictionary = await GFUIReviewReplay.run(sample, plan)
+	assert_true(result.ok)
+	assert_eq(button.hits, 1)
+	assert_false(button.button_pressed)
+	sample.state = "home"
+	edge.action = "signal"
+	var only_signal: Dictionary = await GFUIReviewReplay.run(sample, plan)
+	assert_false(only_signal.ok)
+	assert_eq(button.hits, 1)
+
+
+func test_pointer_replay_respects_control_occlusion() -> void:
+	var viewport: SubViewport = SubViewport.new()
+	viewport.size = Vector2i(80, 80)
+	add_child_autofree(viewport)
+	var sample: ReviewFixture = ReviewFixture.new()
+	viewport.add_child(sample)
+	var button: NativeButton = NativeButton.new()
+	button.name = "Click"
+	button.size = Vector2(40, 32)
+	button.focus_mode = Control.FOCUS_NONE
+	sample.add_child(button)
+	var cover: Control = Control.new()
+	cover.size = button.size
+	sample.add_child(cover)
+	await get_tree().process_frame
+	var plan: Dictionary = {
+		"edges": {
+			"open": {
+				"from": "home",
+				"to": "done",
+				"target": "Click",
+				"action": "click",
+			},
+		},
+		"route": ["open"],
+	}
+	var result: Dictionary = await GFUIReviewReplay.run(sample, plan)
+	assert_eq(result.status, "not_hit")
+	assert_eq(button.hits, 0)
+	cover.hide()
+	await get_tree().process_frame
+	result = await GFUIReviewReplay.run(sample, plan)
+	assert_true(result.ok)
+	assert_eq(button.hits, 1)
+
+
+class NativeButton:
+	extends Button
+	var hits: int = 0
+
+	func _pressed() -> void:
+		hits += 1
+		var sample: ReviewFixture = get_parent() as ReviewFixture
+		sample.state = "done"
+
+
+class ReviewFixture:
+	extends Control
+	var state: String = "home"
+
+	func get_ui_review_state() -> String:
+		return state
