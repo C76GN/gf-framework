@@ -351,6 +351,11 @@
     "zh_CN": "结构化字段未能生成 getter：%s",
     "source": "结构化字段未能生成 getter：%s"
   },
+  "config_pipeline.invalid_generator_report": {
+    "en": "Invalid accessor generation report. Check the source, schema counts and line map.",
+    "zh_CN": "访问器生成报告无效，请检查源码、表数量和行映射。",
+    "source": "访问器生成报告无效，请检查源码、表数量和行映射。"
+  },
   "config_pipeline.could_not_generate_the_configuration_accessor": {
     "en": "Could not generate the configuration accessor: %s.",
     "zh_CN": "生成配置访问器失败：%s。",

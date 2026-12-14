@@ -1193,7 +1193,7 @@ func _generate_access_impl(
 	generation_options["output_path"] = output_path
 	generation_options["label"] = "GFConfigAccessGenerator"
 	generation_options["generator_id"] = _ARTIFACT_OWNER
-	var source_result: Dictionary = generator.build_source_with_report(
+	var source_result: Dictionary = generator.build_checked_source(
 		schemas,
 		access_class_name,
 		accessor,
@@ -1283,7 +1283,7 @@ func _generate_access_impl(
 		GFVariantData.get_option_dictionary(source_result, "issues_diagnostics")
 	)
 	# 所有权标记已校验为单行。保留生成器行段，避免复制并改写每一项。
-	result["source_map"] = source_result.get("source_map", [])
+	result["source_map"] = source_result.source_map
 	result["source_line_offset"] = 1
 	result["source_sha256"] = generated_source.sha256_text()
 	return result

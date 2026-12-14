@@ -244,7 +244,7 @@ func build_source_with_report( schemas: Array, access_class_name: String = DEFAU
 
 - `schemas`: Array of Dictionary or Object schemas with table_name/table_key and optional metadata.
 - `options`: Dictionary controlling method_name_style, constant_prefix, record_method_pattern, table_method_pattern, include_schema_comments, include_typed_records, typed_record_method_pattern, and typed_record_class_suffix.
-- `return`: Dictionary，包含 success、source、source_map（一基行号闭区间到表与字段）、input_schema_count、emitted_schema_count、skipped_schema_count、issues 和 error。
+- `return`: Dictionary，包含 success、source、source_map（必填数组，无映射时返回空数组。各段按一基行号升序且不重叠，包含 first、last、table 和 field）、input_schema_count、emitted_schema_count、skipped_schema_count、issues 和 error。
 
 <a id="member-gfconfigaccessgenerator-methods-build_source"></a>
 

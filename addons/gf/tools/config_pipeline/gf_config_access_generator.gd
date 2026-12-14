@@ -326,7 +326,7 @@ func generate_with_report(
 	provider_accessor: String = DEFAULT_PROVIDER_ACCESSOR,
 	options: Dictionary = {}
 ) -> Dictionary:
-	var source_result: Dictionary = build_source_with_report(
+	var source_result: Dictionary = build_checked_source(
 		schemas,
 		access_class_name,
 		provider_accessor,
@@ -376,7 +376,7 @@ func generate_with_report(
 ## [br]
 ## @return: 生成结果；success 仅在每个输入 schema 都已发射时为 true。
 ## [br]
-## @schema return: Dictionary，包含 success、source、source_map（一基行号闭区间到表与字段）、input_schema_count、emitted_schema_count、skipped_schema_count、issues 和 error。
+## @schema return: Dictionary，包含 success、source、source_map（必填数组，无映射时返回空数组。各段按一基行号升序且不重叠，包含 first、last、table 和 field）、input_schema_count、emitted_schema_count、skipped_schema_count、issues 和 error。
 func build_source_with_report(
 	schemas: Array,
 	access_class_name: String = DEFAULT_CLASS_NAME,
@@ -628,7 +628,105 @@ static func trace_source_line(
 	return { "ok": false, "status": &"unmapped" }
 
 
+# --- 框架内部方法 ---
+
+## 两种写入入口统一在触碰目标文件前验证扩展生成器的成功报告。
+## [br]
+## @api framework_internal
+## [br]
+## @since unreleased
+## [br]
+## @param schemas: 本次生成的表。
+## [br]
+## @schema schemas: Array，元素为带 table_name 或 table_key 的字典或对象。
+## [br]
+## @param access_class_name: 访问器类名。
+## [br]
+## @param provider_accessor: 数据源表达式。
+## [br]
+## @param options: 生成选项。
+## [br]
+## @schema options: Dictionary，与 build_source_with_report 的生成选项相同。
+## [br]
+## @return 与 build_source_with_report 同结构，报告无效时标记失败。
+## [br]
+## @schema return: Dictionary，含 success、input_schema_count、emitted_schema_count、skipped_schema_count、issues 和 error，成功时含 source 和 source_map。
+func build_checked_source(
+	schemas: Array,
+	access_class_name: String,
+	provider_accessor: String,
+	options: Dictionary
+) -> Dictionary:
+	var result: Dictionary = build_source_with_report(
+		schemas,
+		access_class_name,
+		provider_accessor,
+		options
+	)
+	if result.get("success") is bool and not result.success:
+		return result
+	if _valid_source_report(
+		result,
+		schemas.size()
+	):
+		# 扩展可以保留原报告并在保存时修改它，提前隔离写入所需的字段。
+		var checked: Dictionary = result.duplicate()
+		checked.source_map = result.source_map.duplicate(true)
+		return checked
+	var failure: Dictionary = {
+		"success": false,
+		"input_schema_count": schemas.size(),
+		"emitted_schema_count": 0,
+		"skipped_schema_count": schemas.size(),
+		"issues": PackedStringArray(),
+	}
+	GFDiagnosticMessage.set_field(
+		failure,
+		"error",
+		GFDiagnosticMessage.create("config_pipeline.invalid_generator_report", "访问器生成报告无效，请检查源码、表数量和行映射。")
+	)
+	return failure
+
+
 # --- 私有/辅助方法 ---
+
+## 反查依赖有序、互不重叠的闭区间。空数组表示生成器不提供行映射。
+## [br]
+## @api private
+static func _valid_source_report(report: Dictionary, count: int) -> bool:
+	if (
+		not report.get("success") is bool
+		or not report.success
+		or not report.get("source") is String
+		or report.source.is_empty()
+		or not report.get("source_map") is Array
+		or not report.get("input_schema_count") is int
+		or report.input_schema_count != count
+		or not report.get("emitted_schema_count") is int
+		or report.emitted_schema_count != count
+		or not report.get("skipped_schema_count") is int
+		or report.skipped_schema_count != 0
+	):
+		return false
+	var source: String = report.source
+	var line_count: int = source.count("\n") + (0 if source.ends_with("\n") else 1)
+	var previous: int = 0
+	for span: Variant in report.source_map:
+		if (
+			not span is Dictionary
+			or not span.get("first") is int
+			or not span.get("last") is int
+			or span.first <= previous
+			or span.last < span.first
+			or span.last > line_count
+			or not span.get("table") is String
+			or span.table.is_empty()
+			or not span.get("field") is String
+		):
+			return false
+		previous = span.last
+	return true
+
 
 ## 将本次已接纳的列计划发射一次，避免报告入口重新编译类型图。
 ## [br]

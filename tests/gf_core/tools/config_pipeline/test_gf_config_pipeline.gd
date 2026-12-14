@@ -420,6 +420,106 @@ func test_pipeline_explicit_json_format_keeps_non_json_extension_policy() -> voi
 	)
 
 
+func test_project_generator_preserves_direct_write_receipt_without_line_mappings() -> void:
+	var generator: GFConfigAccessGenerator = preload("res://tests/gf_core/tools/config_pipeline/fixtures/project_export_generator.gd").new()
+	var schema: GFConfigTableSchema = GFConfigTableSchema.new()
+	schema.table_name = &"items"
+	var path: String = _track_path("user://gf_config_direct_%d.js" % Time.get_ticks_usec())
+	var result: Dictionary = generator.generate_with_report(
+		[schema],
+		path
+	)
+	assert_true(result.get("success", false))
+	assert_true(result.get("written", false))
+	assert_eq(
+		result.get("source_map"),
+		[]
+	)
+	assert_eq(
+		result.get("source_sha256"),
+		FileAccess.get_sha256(path)
+	)
+	var source: String = FileAccess.get_file_as_string(path)
+	assert_true(source.contains("items"))
+	assert_eq(
+		GFConfigAccessGenerator.trace_source_line(
+			result,
+			source,
+			1,
+			[]
+		).status,
+		&"unmapped"
+	)
+
+
+class InvalidMapGenerator extends GFConfigAccessGenerator:
+	var invalid_map: Variant
+
+	func build_source_with_report(
+		schemas: Array,
+		access_class_name: String = DEFAULT_CLASS_NAME,
+		provider_accessor: String = DEFAULT_PROVIDER_ACCESSOR,
+		options: Dictionary = {}
+	) -> Dictionary:
+		var result: Dictionary = super.build_source_with_report(
+			schemas,
+			access_class_name,
+			provider_accessor,
+			options
+		)
+		if invalid_map == null:
+			result.erase("source_map")
+		else:
+			result.source_map = invalid_map
+		return result
+
+
+func test_generator_rejects_missing_or_malformed_maps_before_either_writer() -> void:
+	var database: GFConfigDatabaseResource = _build_items_database_from_csv("access_invalid_map")
+	var generator: InvalidMapGenerator = InvalidMapGenerator.new()
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(
+		null,
+		null,
+		null,
+		null,
+		null,
+		generator
+	)
+	var schema: GFConfigTableSchema = GFConfigTableSchema.new()
+	schema.table_name = &"items"
+	var span: Dictionary = {
+		"first": 1,
+		"last": 2,
+		"table": "items",
+		"field": "",
+	}
+	for invalid: Variant in [
+		null,
+		{},
+		[1],
+		[{}],
+		[span, span],
+	]:
+		generator.invalid_map = invalid
+		var path: String = _track_path("user://gf_bad_map_%d.gd" % Time.get_ticks_usec())
+		var result: Dictionary = generator.generate_with_report(
+			[schema],
+			path
+		)
+		assert_false(result.get("success", true))
+		assert_false(result.get("written", true))
+		assert_eq(
+			result.get("error_code"),
+			ERR_INVALID_DATA
+		)
+		assert_false(FileAccess.file_exists(path))
+		var access: Dictionary = pipeline.generate_access(database, path)
+		assert_false(access.success)
+		assert_eq(access.error_code, ERR_INVALID_DATA)
+		assert_false(access.artifact_report.written)
+		assert_false(FileAccess.file_exists(path))
+
+
 func test_pipeline_generate_access_dry_run_reports_artifact_without_writing() -> void:
 	var database: GFConfigDatabaseResource = _build_items_database_from_csv("access_dry_run")
 	var output_path: String = _track_path("user://gf_config_pipeline_access_dry_run_%d.gd" % Time.get_ticks_usec())

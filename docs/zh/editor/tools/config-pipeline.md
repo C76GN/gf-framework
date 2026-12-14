@@ -293,4 +293,6 @@ XLSX 按命名空间 URI 识别工作簿、关系、共享字符串和工作表�
 
 同一访问器有多条报错时使用 `trace_access_lines(profile, exported, lines)`，传入含 1 至 256 个行号的 `PackedInt32Array`。按输入顺序检查 `locations` 的逐行结果。每批只核对一次配置和来源摘要，再校验访问器原始字节的 SHA-256，最后解码 UTF-8。访问器上限为 64 MiB。仅在编辑器按需使用。导出失败、仅预览、等待恢复、来源或输出变更时不使用旧映射。表名常量和访问方法可定位到表。启用 `include_typed_records` 后字段读取方法可定位到字段。唯一表头位置由作者 IR 提供，保留注释列和类型标记带来的物理列偏移。合并多张表或无法确认唯一声明时不猜测单元格。共享辅助代码返回 `unmapped`。
 
+迁移自定义生成器时，`build_source_with_report` 的成功报告必须包含源码、与输入一致的表数量和 `source_map`。不提供行映射的生成器请显式返回 `"source_map": []`，反查将返回 `unmapped`。需要行映射时，可用 `[{"first": 2, "last": 4, "table": "items", "field": "price"}]`。按一基行号升序排列闭区间，不能重叠或超出源码。仅定位到表时 `field` 为空字符串。直接生成和管线导出都会在写入前拒绝缺失或无效的映射。
+
 直接调用生成器时，也可将 `build_source_with_report` 的结果和实际脚本文本交给 `GFConfigAccessGenerator.trace_source_line`。此低层入口只核对生成文本与传入的来源列表，调用方负责确保输入仍属同一批次。导出器通过 `source_line_offset` 标记文件头占用的行数，查询时自动扣除。行映射只随构建报告保留，不写入发行脚本。

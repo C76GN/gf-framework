@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigAccessGenerator" path="addons/gf/tools/config_pipeline/gf_config_access_generator.gd" module="tools" extends="RefCounted" classDigest="15ac7770eee6d7a7015047ce0fc36f7f343bf963f0de565b4a1bc297c88f708e">
+<class name="GFConfigAccessGenerator" path="addons/gf/tools/config_pipeline/gf_config_access_generator.gd" module="tools" extends="RefCounted" classDigest="ea23430385d9d4b090c30a443b82ac24cba6e47d95bcab64023d2a8125256127">
 	<description>GFConfigAccessGenerator: 生成静态导表访问器脚本。
 默认生成结果只封装 provider 的 `get_record()` / `get_table()` 调用，
 也可按 schema 字段声明生成可选记录包装类；生成器本身不规定项目表结构语义。
@@ -129,7 +129,7 @@ Dictionary 或自定义 Object 声明仅支持既有非结构化列，不能导�
 				<tag name="return">生成结果；success 仅在每个输入 schema 都已发射时为 true。</tag>
 				<tag name="schema">schemas: Array of Dictionary or Object schemas with table_name/table_key and optional metadata.</tag>
 				<tag name="schema">options: Dictionary controlling method_name_style, constant_prefix, record_method_pattern, table_method_pattern, include_schema_comments, include_typed_records, typed_record_method_pattern, and typed_record_class_suffix.</tag>
-				<tag name="schema">return: Dictionary，包含 success、source、source_map（一基行号闭区间到表与字段）、input_schema_count、emitted_schema_count、skipped_schema_count、issues 和 error。</tag>
+				<tag name="schema">return: Dictionary，包含 success、source、source_map（必填数组，无映射时返回空数组。各段按一基行号升序且不重叠，包含 first、last、table 和 field）、input_schema_count、emitted_schema_count、skipped_schema_count、issues 和 error。</tag>
 				<tag name="since">11.0.0</tag>
 			</tags>
 		</member>
