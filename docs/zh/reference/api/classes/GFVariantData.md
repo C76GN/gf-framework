@@ -168,7 +168,7 @@ static func copy_value(value: Variant, limits: Dictionary = {}) -> Dictionary:
 结构：
 
 - `value`: Same pure value domain as GFDataSnapshot.capture.
-- `limits`: Dictionary with max_items (1000000), max_depth (64, at most 256), max_string_length (1048576), max_payload_bytes (67108864), max_elapsed_msec (30000), cancel_token: GFCancellationToken.
+- `limits`: Dictionary with max_items (1000000), max_depth (64, at most 256), max_string_length (1048576), max_payload_bytes (67108864), max_elapsed_msec (30000), cancel_token: GFCancellationView.
 - `return`: Dictionary with ok, value, counts_complete, items, packed_items, payload_bytes, maximum_depth, error_kind, error_path, limit_kind, limit and observed. Counts are exact only on success.
 
 <a id="member-gfvariantdata-methods-duplicate_graph"></a>

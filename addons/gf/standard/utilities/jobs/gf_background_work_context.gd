@@ -36,35 +36,21 @@ enum CancellationReason {
 
 # --- 私有变量 ---
 
-## 保护此上下文中工作标识与取消状态读写的互斥锁。
+## 上下文拥有唯一写入入口，视图只保留同一份取消状态。
 ## [br]
 ## @api private
+var _state: _CancellationState = _CancellationState.new()
+
+## 在工作交给线程前创建，所有读取者共用同一视图。
 ## [br]
-var _mutex: Mutex = Mutex.new()
+## @api private
+var _token: _WorkerCancellationView = _WorkerCancellationView.new(_state)
 
 ## 首次绑定的工作 ID；未绑定时为空名称。
 ## [br]
 ## @api private
 ## [br]
 var _work_id: StringName = &""
-
-## 是否已由框架发布首次取消请求。
-## [br]
-## @api private
-## [br]
-var _cancel_requested: bool = false
-
-## 首次取消请求写入的稳定原因。
-## [br]
-## @api private
-## [br]
-var _cancel_reason: CancellationReason = CancellationReason.NONE
-
-## 首次取消请求记录的毫秒 tick；未取消时为 0。
-## [br]
-## @api private
-## [br]
-var _cancel_requested_msec: int = 0
 
 
 # --- 公共方法 ---
@@ -77,10 +63,22 @@ var _cancel_requested_msec: int = 0
 ## [br]
 ## @return 建立上下文时从 work record 冻结的工作 ID。
 func get_work_id() -> StringName:
-	_mutex.lock()
+	_state._mutex.lock()
 	var work_id: StringName = _work_id
-	_mutex.unlock()
+	_state._mutex.unlock()
 	return work_id
+
+
+## 获取供执行预算和快照复制轮询的线程安全视图。
+## 重复读取返回同一对象。视图不保留工作、线程或服务，清理后仍能读取首次请求的原因和时间。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @return 只读视图。未取消时原因为空，否则为 cancel_work、cancel_all、clear_all 或 utility_disposed。
+func get_cancel_token() -> GFCancellationView:
+	return _token
 
 
 ## 返回是否已经收到取消请求。
@@ -91,10 +89,7 @@ func get_work_id() -> StringName:
 ## [br]
 ## @return 已请求取消时返回 true。
 func is_cancel_requested() -> bool:
-	_mutex.lock()
-	var requested: bool = _cancel_requested
-	_mutex.unlock()
-	return requested
+	return _token.is_cancel_requested()
 
 
 ## 返回稳定取消原因。
@@ -105,10 +100,7 @@ func is_cancel_requested() -> bool:
 ## [br]
 ## @return 首次取消请求提供的原因；未取消时为 NONE。
 func get_cancel_reason() -> CancellationReason:
-	_mutex.lock()
-	var reason: CancellationReason = _cancel_reason
-	_mutex.unlock()
-	return reason
+	return _state._read_reason()
 
 
 ## 返回首次取消请求发生时的 Time.get_ticks_msec()。
@@ -119,10 +111,7 @@ func get_cancel_reason() -> CancellationReason:
 ## [br]
 ## @return 首次取消请求的毫秒 tick；未取消时为 0。
 func get_cancel_requested_msec() -> int:
-	_mutex.lock()
-	var requested_msec: int = _cancel_requested_msec
-	_mutex.unlock()
-	return requested_msec
+	return _token.get_cancel_requested_msec()
 
 
 ## 获取纯数据取消状态快照。
@@ -135,15 +124,15 @@ func get_cancel_requested_msec() -> int:
 ## [br]
 ## @schema return: Dictionary，精确包含 work_id: String、cancel_requested: bool、cancel_reason: int、cancel_reason_name: String 和 cancel_requested_msec: int。
 func get_debug_snapshot() -> Dictionary:
-	_mutex.lock()
+	_state._mutex.lock()
 	var snapshot: Dictionary = {
 		"work_id": String(_work_id),
-		"cancel_requested": _cancel_requested,
-		"cancel_reason": _cancel_reason,
-		"cancel_reason_name": cancellation_reason_name(_cancel_reason),
-		"cancel_requested_msec": _cancel_requested_msec,
+		"cancel_requested": _state._reason != CancellationReason.NONE,
+		"cancel_reason": _state._reason,
+		"cancel_reason_name": cancellation_reason_name(_state._reason),
+		"cancel_requested_msec": _state._requested_msec,
 	}
-	_mutex.unlock()
+	_state._mutex.unlock()
 	return snapshot
 
 
@@ -183,13 +172,13 @@ static func cancellation_reason_name(reason: CancellationReason) -> String:
 func configure_for_framework(work_id: StringName) -> Error:
 	if work_id == &"":
 		return ERR_INVALID_PARAMETER
-	_mutex.lock()
+	_state._mutex.lock()
 	var error: Error = OK
 	if _work_id == &"":
 		_work_id = work_id
 	elif _work_id != work_id:
 		error = ERR_ALREADY_IN_USE
-	_mutex.unlock()
+	_state._mutex.unlock()
 	return error
 
 
@@ -203,12 +192,113 @@ func configure_for_framework(work_id: StringName) -> Error:
 func request_cancel_for_framework(reason: CancellationReason) -> bool:
 	if reason == CancellationReason.NONE:
 		return false
-	_mutex.lock()
-	if _cancel_requested:
-		_mutex.unlock()
+	_state._mutex.lock()
+	if _state._reason != CancellationReason.NONE:
+		_state._mutex.unlock()
 		return false
-	_cancel_requested = true
-	_cancel_reason = reason
-	_cancel_requested_msec = Time.get_ticks_msec()
-	_mutex.unlock()
+	_state._reason = reason
+	_state._requested_msec = Time.get_ticks_msec()
+	_state._mutex.unlock()
 	return true
+
+
+# --- 内部类 ---
+
+## 保留首次请求的原因与时间，不反向引用上下文。
+## [br]
+## @api private
+class _CancellationState extends RefCounted:
+
+
+	# --- 私有变量 ---
+
+	## 同步工作标识、取消发布和快照采样。
+	## [br]
+	## @api private
+	var _mutex: Mutex = Mutex.new()
+
+	## NONE 表示尚未收到请求。
+	## [br]
+	## @api private
+	var _reason: CancellationReason = CancellationReason.NONE
+
+	## 与首次原因在同一临界区提交。
+	## [br]
+	## @api private
+	var _requested_msec: int = 0
+
+
+	# --- 私有/辅助方法 ---
+
+	## 轮询只读取枚举，避免在热循环构造文本或字典。
+	## [br]
+	## @api private
+	func _read_reason() -> CancellationReason:
+		_mutex.lock()
+		var reason: CancellationReason = _reason
+		_mutex.unlock()
+		return reason
+
+
+## 为后台检查点提供无信号的只读视图。
+## [br]
+## @api private
+class _WorkerCancellationView extends GFCancellationView:
+
+
+	# --- 私有变量 ---
+
+	## 独立于任务和 Utility 生命周期的共享取消状态。
+	## [br]
+	## @api private
+	var _state: _CancellationState
+
+
+	# --- Godot 生命周期方法 ---
+
+	## 绑定上下文的唯一取消状态。
+	## [br]
+	## @api private
+	func _init(state: _CancellationState) -> void:
+		_state = state
+
+
+	# --- 公共方法 ---
+
+	## 轮询后台工作取消状态。
+	## [br]
+	## @api public
+	## [br]
+	## @since unreleased
+	## [br]
+	## @return 已收到取消请求时返回 true。
+	func is_cancel_requested() -> bool:
+		return _state._read_reason() != CancellationReason.NONE
+
+
+	## 将后台工作的首次取消原因映射为轮询协议的名称。
+	## [br]
+	## @api public
+	## [br]
+	## @since unreleased
+	## [br]
+	## @return 取消前为空，取消后为上下文的稳定原因名称。
+	func get_cancel_reason() -> StringName:
+		var reason: CancellationReason = _state._read_reason()
+		if reason == CancellationReason.NONE:
+			return &""
+		return StringName(GFBackgroundWorkContext.cancellation_reason_name(reason))
+
+
+	## 读取与上下文一致的首次请求时间。
+	## [br]
+	## @api public
+	## [br]
+	## @since unreleased
+	## [br]
+	## @return 首次取消请求的毫秒 tick，未取消时为 0。
+	func get_cancel_requested_msec() -> int:
+		_state._mutex.lock()
+		var requested_msec: int = _state._requested_msec
+		_state._mutex.unlock()
+		return requested_msec

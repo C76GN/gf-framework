@@ -42,12 +42,17 @@ var max_output_length: int = 0
 ## @since 7.0.0
 var max_elapsed_msec: int = 0
 
-## 关联的取消 token；为空时不检查取消状态。
+## 在工作检查点轮询的取消视图。显式设置为 null 可解除绑定。
 ## [br]
 ## @api public
 ## [br]
 ## @since 7.0.0
-var cancel_token: GFCancellationToken = null
+var cancel_token: GFCancellationView = null:
+	set(value):
+		cancel_token = value
+		_invalid_cancel_token = false
+		if _violation_reason == &"invalid_cancel_token":
+			_clear_violation()
 
 ## 调用方附加元数据。
 ## [br]
@@ -81,7 +86,12 @@ var _steps: int = 0
 ## @api private
 var _depth: int = 0
 
-## 是否已记录预算违规；首次违规后保持为 true，直到 reset()。
+## 错误的非空配置必须显式替换，不能随计数重置或局部配置消失。
+## [br]
+## @api private
+var _invalid_cancel_token: bool = false
+
+## 记录首次违规，直到重置预算或修正无效的取消视图。
 ## [br]
 ## @api private
 var _violated: bool = false
@@ -112,7 +122,7 @@ var _violation_span: Variant = null
 ## [br]
 ## @param options: 可选配置，支持 max_steps、max_depth、max_output_length、max_elapsed_msec、cancel_token 和 metadata。
 ## [br]
-## @schema options: Dictionary，包含执行预算配置。
+## @schema options: Dictionary，包含执行预算配置。cancel_token 接受 GFCancellationView 或 null，其他值在检查时报告 invalid_cancel_token。
 ## [br]
 ## @param clock: 可选单调时钟；为空时使用系统时钟。
 func _init(options: Dictionary = {}, clock: GFClock = null) -> void:
@@ -132,7 +142,7 @@ func _init(options: Dictionary = {}, clock: GFClock = null) -> void:
 ## [br]
 ## @return 当前预算。
 ## [br]
-## @schema options: Dictionary，包含执行预算配置。
+## @schema options: Dictionary，省略 cancel_token 保留已有配置，传入 GFCancellationView 或 null 可替换配置。其他值使下次检查报告 invalid_cancel_token。
 func configure(options: Dictionary = {}) -> GFExecutionBudget:
 	max_steps = maxi(
 		GFVariantData.get_option_int(
@@ -172,12 +182,13 @@ func configure(options: Dictionary = {}) -> GFExecutionBudget:
 		metadata
 	)
 
-	var token_value: Variant = GFVariantData.get_option_value(
-		options,
-		"cancel_token",
-		cancel_token
-	)
-	cancel_token = _variant_to_cancel_token(token_value)
+	if options.has("cancel_token"):
+		var token_value: Variant = options["cancel_token"]
+		if token_value is GFCancellationView:
+			cancel_token = token_value
+		else:
+			cancel_token = null
+			_invalid_cancel_token = token_value != null
 	reset()
 	return self
 
@@ -210,7 +221,7 @@ func get_clock() -> GFClock:
 	return _clock
 
 
-## 重置计数器和违规状态。
+## 重置计数器和违规状态，保留取消视图配置。无效配置会在下次检查时再次报告。
 ## [br]
 ## @api public
 ## [br]
@@ -219,22 +230,19 @@ func reset() -> void:
 	_started_msec = _clock.get_monotonic_msec()
 	_steps = 0
 	_depth = 0
-	_violated = false
-	_violation_reason = &""
-	_violation_message = ""
-	_violation_span = null
+	_clear_violation()
 
 
-## 绑定取消 token。
+## 替换轮询视图，可修正 invalid_cancel_token。已发生的取消和超限仍需显式重置。
 ## [br]
 ## @api public
 ## [br]
 ## @since 7.0.0
 ## [br]
-## @param token: 取消 token。
+## @param token: 只读取消视图，传入 null 解除绑定。
 ## [br]
 ## @return 当前预算。
-func bind_cancel_token(token: GFCancellationToken) -> GFExecutionBudget:
+func bind_cancel_token(token: GFCancellationView) -> GFExecutionBudget:
 	cancel_token = token
 	return self
 
@@ -342,6 +350,13 @@ func check_output_length(output_length: int, source_span: Variant = null) -> boo
 ## @schema source_span: Variant，可传 GFSourceSpan 或兼容字典。
 func check(source_span: Variant = null) -> bool:
 	if _violated:
+		return false
+	if _invalid_cancel_token:
+		_mark_violation(
+			&"invalid_cancel_token",
+			"cancel_token must be a GFCancellationView or null.",
+			source_span
+		)
 		return false
 	if cancel_token != null and cancel_token.is_cancel_requested():
 		_mark_violation(
@@ -510,14 +525,14 @@ func _mark_violation(
 	_violation_span = GFVariantData.duplicate_graph(source_span)
 
 
-## 仅当 Variant 值是 GFCancellationToken 时返回其类型化引用。
+## 清除上一条违规记录，保留计数、配置和时钟。
 ## [br]
 ## @api private
-static func _variant_to_cancel_token(value: Variant) -> GFCancellationToken:
-	if value is GFCancellationToken:
-		var token: GFCancellationToken = value
-		return token
-	return null
+func _clear_violation() -> void:
+	_violated = false
+	_violation_reason = &""
+	_violation_message = ""
+	_violation_span = null
 
 
 ## 检查值是否可作为 GFSourceSpan 或兼容 Dictionary 源码位置。

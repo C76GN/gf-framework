@@ -4,7 +4,7 @@
 
 - 路径：`addons/gf/kernel/core/gf_cancellation_token.gd`
 - 模块：`Kernel`
-- 继承：`RefCounted`
+- 继承：`GFCancellationView`
 - API：`public`
 - 类别：运行时句柄 (`runtime_handle`)
 - 首次版本：`8.0.0`

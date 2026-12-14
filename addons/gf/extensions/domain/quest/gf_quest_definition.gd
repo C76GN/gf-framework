@@ -56,6 +56,18 @@ const MANUAL: StringName = &"manual"
 ## @since 12.0.0
 const EXTERNAL: StringName = &"external"
 
+## 构造时可省略的策略字段在持久化记录中必须全部存在。
+## [br]
+## @api private
+const _OPTION_FIELDS: Array[String] = [
+	"version",
+	"mode",
+	"target",
+	"completion",
+	"allow_negative",
+	"metadata",
+]
+
 
 # --- 私有变量 ---
 
@@ -79,7 +91,7 @@ var _record: Dictionary = {}
 ## [br]
 ## @param options: 定义政策。
 ## [br]
-## @schema options: 封闭 Dictionary，可选 version:int>=1（默认1）、mode:String（history/since_acceptance/current，默认since_acceptance）、target:int>=0（默认1）、completion:String（automatic/manual/external）、allow_negative:bool（默认false）、metadata:Dictionary。current 默认manual，其他默认automatic。metadata 为有界原生纯数据，深度16、2048节点、64KiB。
+## @schema options: 封闭 Dictionary，键必须为 String。可选 version:int>=1（默认1）、mode:String|StringName（history/since_acceptance/current，默认since_acceptance）、target:int>=0（默认1）、completion:String|StringName（automatic/manual/external）、allow_negative:bool（默认false）、metadata:Dictionary。current 默认manual，其他默认automatic。metadata 为有界原生纯数据，深度16、2048节点、64KiB。
 ## [br]
 ## @return 冻结定义；非法输入返回 null。
 static func create(
@@ -142,29 +154,28 @@ static func validate_create(
 ## [br]
 ## @param record: 完整定义记录。
 ## [br]
-## @schema record: 必须且只能包含 quest_id:String、metric_id:String 和 create.options 的六个字段；不进行宽容转换。
+## @schema record: 键必须为 String，精确包含 quest_id:String、metric_id:String、version:int、mode:String、target:int、completion:String、allow_negative:bool 和 metadata:Dictionary。枚举值不接受 StringName。
 ## [br]
 ## @return 验证后的定义；失败返回 null。
 static func from_record(record: Dictionary) -> GFQuestDefinition:
+	if record.size() != _OPTION_FIELDS.size() + 2:
+		return null
+	# 字典查找时同名 StringName 也能命中，拆出身份字段前须检查原始键。
+	for key: Variant in record:
+		if not key is String:
+			return null
 	if (
-		record.size() != 8
-		or not record.get("quest_id") is String
+		not record.get("quest_id") is String
 		or not record.get("metric_id") is String
+		or not record.get("mode") is String
+		or not record.get("completion") is String
 	):
 		return null
-	var options: Dictionary = record.duplicate()
-	var _removed_id: bool = options.erase("quest_id")
-	var _removed_metric: bool = options.erase("metric_id")
-	for required: String in [
-		"version",
-		"mode",
-		"target",
-		"completion",
-		"allow_negative",
-		"metadata",
-	]:
-		if not options.has(required):
+	var options: Dictionary = {}
+	for field: String in _OPTION_FIELDS:
+		if not record.has(field):
 			return null
+		options[field] = record[field]
 	return create(
 		StringName(GFVariantData.get_option_string(record, "quest_id")),
 		StringName(GFVariantData.get_option_string(record, "metric_id")),
@@ -289,26 +300,19 @@ static func _prepare_create(
 		if not key is String:
 			return { "report": _validation_report("invalid_key_type", "/options") }
 		var field: String = key
-		if field not in [
-			"version",
-			"mode",
-			"target",
-			"completion",
-			"allow_negative",
-			"metadata",
-		]:
+		if field not in _OPTION_FIELDS:
 			var field_path: String = "/options/" + field.replace("~", "~0").replace("/", "~1")
 			return { "report": _validation_report("unknown_field", field_path) }
 	var version_value: Variant = options.get("version", 1)
 	var target_value: Variant = options.get("target", 1)
-	var mode_value: Variant = options.get("mode", "since_acceptance")
+	var mode_value: Variant = options.get("mode", SINCE_ACCEPTANCE)
 	var negative_value: Variant = options.get("allow_negative", false)
 	var metadata_value: Variant = options.get("metadata", {})
 	if not version_value is int:
 		return { "report": _validation_report("invalid_type", "/options/version") }
 	if not target_value is int:
 		return { "report": _validation_report("invalid_type", "/options/target") }
-	if not mode_value is String:
+	if not (mode_value is String or mode_value is StringName):
 		return { "report": _validation_report("invalid_type", "/options/mode") }
 	if not negative_value is bool:
 		return { "report": _validation_report("invalid_type", "/options/allow_negative") }
@@ -316,7 +320,7 @@ static func _prepare_create(
 		return { "report": _validation_report("invalid_type", "/options/metadata") }
 	var version: int = version_value
 	var target: int = target_value
-	var mode: String = mode_value
+	var mode: String = GFVariantData.to_text(mode_value)
 	if version < 1:
 		return { "report": _validation_report("invalid_value", "/options/version") }
 	if target < 0:
@@ -329,17 +333,18 @@ static func _prepare_create(
 		return { "report": _validation_report("invalid_value", "/options/mode") }
 	var completion_value: Variant = options.get(
 		"completion",
-		"manual" if mode == String(CURRENT) else "automatic"
+		MANUAL if mode == String(CURRENT) else AUTOMATIC
 	)
-	if not completion_value is String:
+	if not (completion_value is String or completion_value is StringName):
 		return { "report": _validation_report("invalid_type", "/options/completion") }
-	if completion_value not in [
-		"automatic",
-		"manual",
-		"external",
+	var completion: String = GFVariantData.to_text(completion_value)
+	if completion not in [
+		String(AUTOMATIC),
+		String(MANUAL),
+		String(EXTERNAL),
 	]:
 		return { "report": _validation_report("invalid_value", "/options/completion") }
-	if metric_id == &"" and completion_value != "external":
+	if metric_id == &"" and completion != String(EXTERNAL):
 		return { "report": _validation_report("required", "/metric_id") }
 	var metadata: Dictionary = metadata_value
 	report = _validate_metadata(metadata)
@@ -353,7 +358,7 @@ static func _prepare_create(
 			"version": version,
 			"mode": mode,
 			"target": target,
-			"completion": completion_value,
+			"completion": completion,
 			"allow_negative": negative_value,
 			"metadata": metadata,
 		},

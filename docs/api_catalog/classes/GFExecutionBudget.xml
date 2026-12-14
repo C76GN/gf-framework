@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFExecutionBudget" path="addons/gf/standard/common/gf_execution_budget.gd" module="standard" extends="RefCounted" classDigest="3221a2253df51f23d711d42a1aa1d7c1f5f7bcc101eb3ea5effc961ee64defec">
+<class name="GFExecutionBudget" path="addons/gf/standard/common/gf_execution_budget.gd" module="standard" extends="RefCounted" classDigest="5f65fb446b062762ccf4847a4fbe8d29e9e15b415023655bef43758412cc9ac9">
 	<description>GFExecutionBudget: 通用执行预算与取消检查器。
 用于给生成器、导入器、批处理或受控规则循环提供统一的步数、深度、
 输出长度、耗时和取消 token 检查。它不调度任务，也不执行调用方逻辑。</description>
@@ -45,8 +45,8 @@
 			</tags>
 		</member>
 		<member kind="property" name="cancel_token">
-			<signature>var cancel_token: GFCancellationToken = null</signature>
-			<description>关联的取消 token；为空时不检查取消状态。</description>
+			<signature>var cancel_token: GFCancellationView = null:</signature>
+			<description>在工作检查点轮询的取消视图。显式设置为 null 可解除绑定。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="since">7.0.0</tag>
@@ -70,7 +70,7 @@
 				<tag name="api">public</tag>
 				<tag name="param">options: 可选配置，支持 max_steps、max_depth、max_output_length、max_elapsed_msec、cancel_token 和 metadata。</tag>
 				<tag name="param">clock: 可选单调时钟；为空时使用系统时钟。</tag>
-				<tag name="schema">options: Dictionary，包含执行预算配置。</tag>
+				<tag name="schema">options: Dictionary，包含执行预算配置。cancel_token 接受 GFCancellationView 或 null，其他值在检查时报告 invalid_cancel_token。</tag>
 				<tag name="since">7.0.0</tag>
 			</tags>
 		</member>
@@ -81,7 +81,7 @@
 				<tag name="api">public</tag>
 				<tag name="param">options: 可选配置，支持 max_steps、max_depth、max_output_length、max_elapsed_msec、cancel_token 和 metadata。</tag>
 				<tag name="return">当前预算。</tag>
-				<tag name="schema">options: Dictionary，包含执行预算配置。</tag>
+				<tag name="schema">options: Dictionary，省略 cancel_token 保留已有配置，传入 GFCancellationView 或 null 可替换配置。其他值使下次检查报告 invalid_cancel_token。</tag>
 				<tag name="since">7.0.0</tag>
 			</tags>
 		</member>
@@ -106,18 +106,18 @@
 		</member>
 		<member kind="method" name="reset">
 			<signature>func reset() -&gt; void:</signature>
-			<description>重置计数器和违规状态。</description>
+			<description>重置计数器和违规状态，保留取消视图配置。无效配置会在下次检查时再次报告。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="since">7.0.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="bind_cancel_token">
-			<signature>func bind_cancel_token(token: GFCancellationToken) -&gt; GFExecutionBudget:</signature>
-			<description>绑定取消 token。</description>
+			<signature>func bind_cancel_token(token: GFCancellationView) -&gt; GFExecutionBudget:</signature>
+			<description>替换轮询视图，可修正 invalid_cancel_token。已发生的取消和超限仍需显式重置。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="param">token: 取消 token。</tag>
+				<tag name="param">token: 只读取消视图，传入 null 解除绑定。</tag>
 				<tag name="return">当前预算。</tag>
 				<tag name="since">7.0.0</tag>
 			</tags>

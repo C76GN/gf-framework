@@ -48,26 +48,35 @@ var task: GFBackgroundWorkTask = background.submit_cpu_work(
 
 CPU/IO worker 默认使用一参 `(input_snapshot: GFDataSnapshot)` 调用契约。需要协作取消时，显式设置 `options["pass_cancellation_context"] = true`，并让 worker 精确接收 `(input_snapshot: GFDataSnapshot, context: GFBackgroundWorkContext)` 两个参数；`GFBackgroundWorkContext` 与纯数据 payload 分离，以线程安全的只读查询公开 work ID、首次取消原因和一致诊断快照。worker 应在自身有界循环或 I/O 分段之间调用 `context.is_cancel_requested()`，并在观察到请求后尽快返回；首次原因可能是单任务取消、批量取消、`clear_all()` 或 Utility 释放，重复请求不会覆盖它。
 
+用 `context.get_cancel_token()` 取一次线程安全的 `GFCancellationView`，在复制输入和处理各行时共用。视图只放在本次复制的限制和工作线程自己的预算里，不能放进输入快照。下面假定输入是行数组，每行处理都有明确的工作量上限。
+
 ```gdscript
 var options: Dictionary = { "pass_cancellation_context": true }
 var task: GFBackgroundWorkTask = background.submit_cpu_work(
 	func(input: GFDataSnapshot, context: GFBackgroundWorkContext) -> Dictionary:
-		var exported: Dictionary = input.copy_value()
+		var token: GFCancellationView = context.get_cancel_token()
+		var exported: Dictionary = input.copy_value({ "cancel_token": token })
 		if not exported.ok:
 			return exported
+		var budget: GFExecutionBudget = GFExecutionBudget.new({
+			"cancel_token": token,
+			"max_steps": 10000,
+		})
 		var rows: Array = exported.value
-		var processed: int = 0
 		for row: Variant in rows:
-			if context.is_cancel_requested():
-				break
+			if not budget.consume_steps():
+				return { "ok": false, "error": String(budget.get_violation_reason()) }
 			process_row(row)
-			processed += 1
-		return { "processed": processed },
+		return { "processed": budget.get_steps() },
 	input_snapshot,
 	Callable(),
 	options
 )
 ```
+
+同一上下文始终返回同一个视图。取消前 `get_cancel_reason()` 为空，`get_cancel_requested_msec()` 返回 0。首次请求固定原因和时间，原因可为 `cancel_work`、`cancel_all`、`clear_all` 或 `utility_disposed`。保留视图不会延长任务或服务寿命。清理后仍能读取它，已正常结束的任务不会被补记为取消。
+
+复制遇到取消时返回 `error_kind = "cancelled"` 和空值，丢弃部分副本。预算在检查点记录 `cancelled`。传错非空令牌时，复制返回 `invalid_limits`，预算检查报告 `invalid_cancel_token`。重置计数仍保留此配置错误，请显式绑定有效视图或传入 `null` 解除绑定。
 
 协作上下文不是线程强杀能力：等待中的任务会立即进入 `cancelled`，运行中的任务仍要等 worker 返回并完成 join，随后 Utility 以取消优先提交唯一终态并抑制 apply callback。未 opt-in 或不轮询上下文的 worker 仍不可抢占，`clear_all()` / `dispose()` 也必须等待它结束。因此所有 worker 都必须受信、保证终止且具有输入或工作量硬上限；不得提交无界阻塞、不可控外部 I/O 或可能永久循环的工作。`get_debug_snapshot()` 会报告等待、运行、资源请求、Broker draining/admission、应用队列和终态任务 ID，适合和运行时诊断面板或加载界面联动。
 

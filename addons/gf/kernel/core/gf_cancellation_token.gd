@@ -12,7 +12,7 @@
 ## [br]
 ## @layer kernel/core
 class_name GFCancellationToken
-extends RefCounted
+extends GFCancellationView
 
 
 # --- 信号 ---

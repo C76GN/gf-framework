@@ -22,11 +22,19 @@
 
 ## 定义和接取
 
+`create()` 和 `validate_create()` 接受 `String` 或 `StringName` 类型的 `mode`、`completion` 值，可直接传入定义常量。选项键必须是 `String`。构造过程不修改传入的字典。
+
+`to_record()` 输出完整的八字段记录，字段名和两个枚举值均为 `String`。恢复时请直接传入该记录。`from_record()` 拒绝缺字段、`StringName` 键或 `StringName` 枚举值。
+
 ```gdscript
 var quest: GFQuestUtility = GFQuestUtility.new()
 var definition: GFQuestDefinition = GFQuestDefinition.create(
 	&"collect_material", &"material_collected",
-	{"version": 1, "target": 10, "completion": "manual"}
+	{
+		"mode": GFQuestDefinition.SINCE_ACCEPTANCE,
+		"target": 10,
+		"completion": GFQuestDefinition.MANUAL,
+	}
 )
 var registered: bool = quest.define_quest(definition)
 var accepted: bool = quest.accept_quest(&"collect_material", {"period": "season:4"})

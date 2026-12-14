@@ -641,6 +641,160 @@ func test_cancel_before_start_records_reason_without_invoking_worker() -> void:
 	utility.dispose()
 
 
+func test_cpu_budget_and_io_copy_stop_at_a_running_checkpoint() -> void:
+	for copying: bool in [false, true]:
+		var utility: GFBackgroundWorkUtility = GFBackgroundWorkUtility.new()
+		utility.max_threaded_tasks = 1
+		utility.init()
+		var worker: CheckpointWorker = CheckpointWorker.new()
+		var input: GFDataSnapshot = _snapshot(range(100))
+		var options: Dictionary = { "pass_cancellation_context": true }
+		var task: GFBackgroundWorkTask
+		if copying:
+			task = utility.submit_io_work(
+				worker.copy_rows,
+				input,
+				Callable(),
+				options
+			)
+		else:
+			task = utility.submit_cpu_work(
+				worker.consume_steps,
+				input,
+				Callable(),
+				options
+			)
+		var pure_worker: PureWorker = PureWorker.new()
+		var successor: GFBackgroundWorkTask = utility.submit_cpu_work(
+			pure_worker.double_value,
+			_snapshot({ "value": 4 })
+		)
+		var context: GFBackgroundWorkContext = task.get_cancellation_context()
+		var token: GFCancellationView = context.get_cancel_token()
+		assert_same(
+			token,
+			context.get_cancel_token()
+		)
+		assert_false(token is GFCancellationToken)
+		assert_false(token.is_cancel_requested())
+		assert_eq(
+			token.get_cancel_reason(),
+			&""
+		)
+		assert_eq(
+			token.get_cancel_requested_msec(),
+			0
+		)
+		var reached: bool = false
+		for _frame: int in range(120):
+			if worker.checkpoint.entered.try_wait():
+				reached = true
+				break
+			await get_tree().process_frame
+		assert_true(reached)
+		assert_eq(task.status, GFBackgroundWorkTask.Status.RUNNING)
+		assert_true(utility.cancel_work(task.work_id))
+		utility.tick()
+		assert_eq(successor.status, GFBackgroundWorkTask.Status.QUEUED)
+		worker.checkpoint.resume_work.post()
+		await _pump_until_finished(utility, task)
+		await _pump_until_finished(utility, successor)
+		utility.dispose()
+		assert_eq(task.status, GFBackgroundWorkTask.Status.CANCELLED)
+		assert_eq(successor.status, GFBackgroundWorkTask.Status.COMPLETED)
+		assert_false(successor.get_cancellation_context().get_cancel_token().is_cancel_requested())
+		assert_same(worker.checkpoint.view, token)
+		assert_true(token.is_cancel_requested())
+		assert_eq(
+			token.get_cancel_reason(),
+			&"cancel_work"
+		)
+		assert_eq(
+			token.get_cancel_requested_msec(),
+			context.get_cancel_requested_msec()
+		)
+		if copying:
+			assert_eq(
+				GFVariantData.get_option_string(worker.copy_result, "error_kind"),
+				"cancelled"
+			)
+			assert_true(worker.copy_result.has("value") and worker.copy_result["value"] == null)
+			assert_false(
+				GFVariantData.get_option_bool(
+					worker.copy_result,
+					"counts_complete",
+					true
+				)
+			)
+			var items: int = GFVariantData.get_option_int(worker.copy_result, "items")
+			assert_gt(items, 0)
+			assert_lt(items, 100)
+		else:
+			assert_eq(worker.steps, 3)
+			assert_eq(worker.violation, &"cancelled")
+		assert_eq(
+			GFVariantData.get_option_string(
+				input.copy_value({ "cancel_token": token }),
+				"error_kind"
+			),
+			"cancelled"
+		)
+		assert_eq(
+			GFVariantData.get_option_string(
+				input.copy_value({ "cancel_token": context }),
+				"error_kind"
+			),
+			"invalid_limits"
+		)
+		assert_eq(
+			GFVariantData.get_option_string(
+				GFDataSnapshot.capture({ "token": token }),
+				"error_kind"
+			),
+			"unsupported_type"
+		)
+		assert_true(
+			GFVariantData.get_option_bool(
+				input.copy_value(),
+				"ok"
+			)
+		)
+
+
+func test_retained_view_preserves_first_cancellation_without_retaining_work() -> void:
+	var utility: GFBackgroundWorkUtility = GFBackgroundWorkUtility.new()
+	utility.init()
+	var worker: CooperativeWorker = CooperativeWorker.new()
+	var task: GFBackgroundWorkTask = utility.submit_cpu_work(
+		worker.wait_for_cancel,
+		_snapshot({}),
+		Callable(),
+		{ "pass_cancellation_context": true }
+	)
+	var context_ref: WeakRef = weakref(task.get_cancellation_context())
+	var task_ref: WeakRef = weakref(task)
+	var utility_ref: WeakRef = weakref(utility)
+	var token: GFCancellationView = task.get_cancellation_context().get_cancel_token()
+	assert_true(await _wait_for_worker_entry(worker))
+	utility.cancel_all()
+	var at: int = token.get_cancel_requested_msec()
+	utility.dispose()
+	task = null
+	utility = null
+	assert_true(context_ref.get_ref() == null)
+	assert_true(task_ref.get_ref() == null)
+	assert_true(utility_ref.get_ref() == null)
+	assert_true(token.is_cancel_requested())
+	assert_eq(
+		token.get_cancel_reason(),
+		&"cancel_all"
+	)
+	assert_eq(
+		token.get_cancel_requested_msec(),
+		at
+	)
+
+
 func test_running_cpu_cancel_releases_single_slot_for_successor() -> void:
 	var utility: GFBackgroundWorkUtility = GFBackgroundWorkUtility.new()
 	utility.max_threaded_tasks = 1
@@ -879,6 +1033,10 @@ func test_clear_all_and_dispose_publish_distinct_reasons_before_join() -> void:
 
 	clear_utility.clear_all()
 
+	assert_eq(
+		clear_context.get_cancel_token().get_cancel_reason(),
+		&"clear_all"
+	)
 	assert_eq(clear_task.status, GFBackgroundWorkTask.Status.CANCELLED)
 	assert_false(
 		clear_worker.did_time_out(),
@@ -935,6 +1093,10 @@ func test_clear_all_and_dispose_publish_distinct_reasons_before_join() -> void:
 
 	dispose_utility.dispose()
 
+	assert_eq(
+		dispose_context.get_cancel_token().get_cancel_reason(),
+		&"utility_disposed"
+	)
 	assert_eq(dispose_task.status, GFBackgroundWorkTask.Status.CANCELLED)
 	assert_false(
 		dispose_worker.did_time_out(),
@@ -1512,6 +1674,59 @@ static func _snapshot(value: Variant) -> GFDataSnapshot:
 
 
 # --- 内部类 ---
+
+# 在复制已经访问若干值之后暂停，仍由真实工作视图决定是否取消。
+class CopyCheckpoint extends GFCancellationView:
+	var entered: Semaphore = Semaphore.new()
+	var resume_work: Semaphore = Semaphore.new()
+	var view: GFCancellationView
+	var polls: int = 0
+
+	func is_cancel_requested() -> bool:
+		polls += 1
+		if polls == 12:
+			pause_work()
+		return view.is_cancel_requested()
+
+
+	func get_cancel_reason() -> StringName:
+		return view.get_cancel_reason()
+
+
+	func get_cancel_requested_msec() -> int:
+		return view.get_cancel_requested_msec()
+
+
+	func pause_work() -> void:
+		entered.post()
+		resume_work.wait()
+
+
+class CheckpointWorker extends RefCounted:
+	var checkpoint: CopyCheckpoint = CopyCheckpoint.new()
+	var copy_result: Dictionary = {}
+	var steps: int = 0
+	var violation: StringName = &""
+
+	func copy_rows(data: GFDataSnapshot, context: GFBackgroundWorkContext) -> Dictionary:
+		checkpoint.view = context.get_cancel_token()
+		copy_result = data.copy_value({ "cancel_token": checkpoint })
+		return {}
+
+
+	func consume_steps(data: GFDataSnapshot, context: GFBackgroundWorkContext) -> Dictionary:
+		checkpoint.view = context.get_cancel_token()
+		var copied: Dictionary = data.copy_value({ "cancel_token": checkpoint.view })
+		if not GFVariantData.get_option_bool(copied, "ok"):
+			return copied
+		var budget: GFExecutionBudget = GFExecutionBudget.new({ "cancel_token": checkpoint.view, "max_steps": 10 })
+		while budget.consume_steps():
+			steps += 1
+			if steps == 3:
+				checkpoint.pause_work()
+		violation = budget.get_violation_reason()
+		return {}
+
 
 class PureWorker:
 	extends RefCounted

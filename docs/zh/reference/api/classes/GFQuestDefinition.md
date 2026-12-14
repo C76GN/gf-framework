@@ -140,7 +140,7 @@ static func create( quest_id: StringName, metric_id: StringName, options: Dictio
 
 结构：
 
-- `options`: 封闭 Dictionary，可选 version:int>=1（默认1）、mode:String（history/since_acceptance/current，默认since_acceptance）、target:int>=0（默认1）、completion:String（automatic/manual/external）、allow_negative:bool（默认false）、metadata:Dictionary。current 默认manual，其他默认automatic。metadata 为有界原生纯数据，深度16、2048节点、64KiB。
+- `options`: 封闭 Dictionary，键必须为 String。可选 version:int>=1（默认1）、mode:String|StringName（history/since_acceptance/current，默认since_acceptance）、target:int>=0（默认1）、completion:String|StringName（automatic/manual/external）、allow_negative:bool（默认false）、metadata:Dictionary。current 默认manual，其他默认automatic。metadata 为有界原生纯数据，深度16、2048节点、64KiB。
 
 <a id="member-gfquestdefinition-methods-validate_create"></a>
 
@@ -193,7 +193,7 @@ static func from_record(record: Dictionary) -> GFQuestDefinition:
 
 结构：
 
-- `record`: 必须且只能包含 quest_id:String、metric_id:String 和 create.options 的六个字段；不进行宽容转换。
+- `record`: 键必须为 String，精确包含 quest_id:String、metric_id:String、version:int、mode:String、target:int、completion:String、allow_negative:bool 和 metadata:Dictionary。枚举值不接受 StringName。
 
 <a id="member-gfquestdefinition-methods-to_record"></a>
 

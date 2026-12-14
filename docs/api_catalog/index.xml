@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<apiCatalog schemaVersion="3" name="GF Framework" sourceRoot="addons/gf" sourceDigest="fc342c74da373094c5426fed5f89034c6f98c6dd35918344cf848b87d7839c03" classCount="986" methodCount="8605" autoloadCount="1" autoloadMethodCount="65">
-	<module id="kernel" label="Kernel" classCount="84" methodCount="868" autoloadCount="1" autoloadMethodCount="65">
+<apiCatalog schemaVersion="3" name="GF Framework" sourceRoot="addons/gf" sourceDigest="0f9c6bd3913bf85d55ce3131b8fec98b7d7fa439760607c0dd67bd0b8269924a" classCount="987" methodCount="8609" autoloadCount="1" autoloadMethodCount="65">
+	<module id="kernel" label="Kernel" classCount="85" methodCount="871" autoloadCount="1" autoloadMethodCount="65">
 		<class name="GFAccessGenerator" path="classes/GFAccessGenerator.xml" sourcePath="addons/gf/kernel/editor/gf_access_generator.gd" extends="RefCounted" />
 		<class name="GFArchitecture" path="classes/GFArchitecture.xml" sourcePath="addons/gf/kernel/core/gf_architecture.gd" extends="Object" />
 		<class name="GFArchitectureShutdownResult" path="classes/GFArchitectureShutdownResult.xml" sourcePath="addons/gf/kernel/core/gf_architecture_shutdown_result.gd" extends="RefCounted" />
@@ -15,7 +15,8 @@
 		<class name="GFBindingPlan" path="classes/GFBindingPlan.xml" sourcePath="addons/gf/kernel/core/gf_binding_plan.gd" extends="RefCounted" />
 		<class name="GFBindingPlanResult" path="classes/GFBindingPlanResult.xml" sourcePath="addons/gf/kernel/core/gf_binding_plan_result.gd" extends="RefCounted" />
 		<class name="GFCancellationSource" path="classes/GFCancellationSource.xml" sourcePath="addons/gf/kernel/core/gf_cancellation_source.gd" extends="RefCounted" />
-		<class name="GFCancellationToken" path="classes/GFCancellationToken.xml" sourcePath="addons/gf/kernel/core/gf_cancellation_token.gd" extends="RefCounted" />
+		<class name="GFCancellationToken" path="classes/GFCancellationToken.xml" sourcePath="addons/gf/kernel/core/gf_cancellation_token.gd" extends="GFCancellationView" />
+		<class name="GFCancellationView" path="classes/GFCancellationView.xml" sourcePath="addons/gf/kernel/core/gf_cancellation_view.gd" extends="RefCounted" />
 		<class name="GFClock" path="classes/GFClock.xml" sourcePath="addons/gf/kernel/base/gf_clock.gd" extends="RefCounted" />
 		<class name="GFCommand" path="classes/GFCommand.xml" sourcePath="addons/gf/kernel/base/gf_command.gd" extends="Object" />
 		<class name="GFComputedProperty" path="classes/GFComputedProperty.xml" sourcePath="addons/gf/kernel/core/gf_computed_property.gd" extends="GFBindableProperty" />
@@ -87,7 +88,7 @@
 		<class name="GFWeakMethodInvocation" path="classes/GFWeakMethodInvocation.xml" sourcePath="addons/gf/kernel/core/gf_weak_method_invocation.gd" extends="RefCounted" />
 		<autoload name="Gf" path="autoloads/Gf.xml" sourcePath="addons/gf/kernel/core/gf.gd" extends="Node" packageId="gf.kernel" />
 	</module>
-	<module id="standard" label="Standard" classCount="528" methodCount="5178" autoloadCount="0" autoloadMethodCount="0">
+	<module id="standard" label="Standard" classCount="528" methodCount="5179" autoloadCount="0" autoloadMethodCount="0">
 		<class name="GFActivationTransaction" path="classes/GFActivationTransaction.xml" sourcePath="addons/gf/standard/foundation/policy/gf_activation_transaction.gd" extends="RefCounted" />
 		<class name="GFAnalyticsConfig" path="classes/GFAnalyticsConfig.xml" sourcePath="addons/gf/standard/utilities/analytics/gf_analytics_config.gd" extends="Resource" />
 		<class name="GFAnalyticsEventSchema" path="classes/GFAnalyticsEventSchema.xml" sourcePath="addons/gf/standard/utilities/analytics/gf_analytics_event_schema.gd" extends="Resource" />

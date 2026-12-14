@@ -147,7 +147,7 @@ static func duplicate_variant(value: Variant, limits: Dictionary = {}) -> Varian
 ## [br]
 ## @param limits: 正整数预算和可选取消令牌。
 ## [br]
-## @schema limits: Dictionary with max_items (1000000), max_depth (64, at most 256), max_string_length (1048576), max_payload_bytes (67108864), max_elapsed_msec (30000), cancel_token: GFCancellationToken.
+## @schema limits: Dictionary with max_items (1000000), max_depth (64, at most 256), max_string_length (1048576), max_payload_bytes (67108864), max_elapsed_msec (30000), cancel_token: GFCancellationView.
 ## [br]
 ## @return 完整副本与计量，失败时 value 为 null。
 ## [br]

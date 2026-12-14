@@ -6,8 +6,8 @@
 
 | 模块 | 类 | 成员 | 页面内索引 |
 |---|---:|---:|---|
-| Kernel | 84 | 1177 | [Kernel](#module-kernel) |
-| Standard | 528 | 8001 | [Standard](#module-standard) |
+| Kernel | 85 | 1180 | [Kernel](#module-kernel) |
+| Standard | 528 | 8002 | [Standard](#module-standard) |
 | Action Queue | 33 | 338 | [Action Queue](#module-extensions-action_queue) |
 | Extensions / Archive | 1 | 5 | [Extensions / Archive](#module-extensions-archive) |
 | Asset Metadata | 4 | 33 | [Asset Metadata](#module-extensions-asset_metadata) |
@@ -60,6 +60,7 @@
 | [`GFBindableProperty`](GFBindableProperty.md#gfbindableproperty) | 协议与扩展点 (`protocol`) | `RefCounted` | 22 | `addons/gf/kernel/core/gf_bindable_property.gd` |
 | [`GFBinder`](GFBinder.md#gfbinder) | 协议与扩展点 (`protocol`) | `RefCounted` | 5 | `addons/gf/kernel/core/gf_binder.gd` |
 | [`GFBindingPlan`](GFBindingPlan.md#gfbindingplan) | 协议与扩展点 (`protocol`) | `RefCounted` | 3 | `addons/gf/kernel/core/gf_binding_plan.gd` |
+| [`GFCancellationView`](GFCancellationView.md#gfcancellationview) | 协议与扩展点 (`protocol`) | `RefCounted` | 3 | `addons/gf/kernel/core/gf_cancellation_view.gd` |
 | [`GFClock`](GFClock.md#gfclock) | 协议与扩展点 (`protocol`) | `RefCounted` | 4 | `addons/gf/kernel/base/gf_clock.gd` |
 | [`GFCommand`](GFCommand.md#gfcommand) | 协议与扩展点 (`protocol`) | `Object` | 8 | `addons/gf/kernel/base/gf_command.gd` |
 | [`GFComputedProperty`](GFComputedProperty.md#gfcomputedproperty) | 协议与扩展点 (`protocol`) | `GFBindableProperty` | 14 | `addons/gf/kernel/core/gf_computed_property.gd` |
@@ -81,7 +82,7 @@
 | [`GFAsyncCompletion`](GFAsyncCompletion.md#gfasynccompletion) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 22 | `addons/gf/kernel/core/gf_async_completion.gd` |
 | [`GFAsyncScope`](GFAsyncScope.md#gfasyncscope) | 运行时句柄 (`runtime_handle`) | `GFCancellationToken` | 7 | `addons/gf/kernel/core/gf_async_scope.gd` |
 | [`GFCancellationSource`](GFCancellationSource.md#gfcancellationsource) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 10 | `addons/gf/kernel/core/gf_cancellation_source.gd` |
-| [`GFCancellationToken`](GFCancellationToken.md#gfcancellationtoken) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 6 | `addons/gf/kernel/core/gf_cancellation_token.gd` |
+| [`GFCancellationToken`](GFCancellationToken.md#gfcancellationtoken) | 运行时句柄 (`runtime_handle`) | `GFCancellationView` | 6 | `addons/gf/kernel/core/gf_cancellation_token.gd` |
 | [`GFLifetimeSubscription`](GFLifetimeSubscription.md#gflifetimesubscription) | 运行时句柄 (`runtime_handle`) | `GFSubscriptionToken` | 6 | `addons/gf/kernel/core/gf_lifetime_subscription.gd` |
 | [`GFReportDeliveryGrant`](GFReportDeliveryGrant.md#gfreportdeliverygrant) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 3 | `addons/gf/kernel/core/gf_report_delivery_grant.gd` |
 | [`GFSignalSubscriptionToken`](GFSignalSubscriptionToken.md#gfsignalsubscriptiontoken) | 运行时句柄 (`runtime_handle`) | `GFSubscriptionToken` | 4 | `addons/gf/kernel/core/gf_signal_subscription_token.gd` |
@@ -506,7 +507,7 @@
 | [`GFAudioBankMounter`](GFAudioBankMounter.md#gfaudiobankmounter) | 运行时句柄 (`runtime_handle`) | `Node` | 12 | `addons/gf/standard/utilities/audio/gf_audio_bank_mounter.gd` |
 | [`GFAudioBeatClock`](GFAudioBeatClock.md#gfaudiobeatclock) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 33 | `addons/gf/standard/utilities/audio/gf_audio_beat_clock.gd` |
 | [`GFAudioEmitterHandle`](GFAudioEmitterHandle.md#gfaudioemitterhandle) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 22 | `addons/gf/standard/utilities/audio/gf_audio_emitter_handle.gd` |
-| [`GFBackgroundWorkContext`](GFBackgroundWorkContext.md#gfbackgroundworkcontext) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 7 | `addons/gf/standard/utilities/jobs/gf_background_work_context.gd` |
+| [`GFBackgroundWorkContext`](GFBackgroundWorkContext.md#gfbackgroundworkcontext) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 8 | `addons/gf/standard/utilities/jobs/gf_background_work_context.gd` |
 | [`GFBackgroundWorkTask`](GFBackgroundWorkTask.md#gfbackgroundworktask) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 23 | `addons/gf/standard/utilities/jobs/gf_background_work_task.gd` |
 | [`GFBgmSessionHandle`](GFBgmSessionHandle.md#gfbgmsessionhandle) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 11 | `addons/gf/standard/utilities/audio/gf_bgm_session_handle.gd` |
 | [`GFBgmStartOperation`](GFBgmStartOperation.md#gfbgmstartoperation) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 7 | `addons/gf/standard/utilities/audio/gf_bgm_start_operation.gd` |

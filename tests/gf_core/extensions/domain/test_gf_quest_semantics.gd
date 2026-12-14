@@ -12,6 +12,175 @@ func after_each() -> void:
 	_quest.dispose()
 
 
+func test_definition_normalizes_text_options_without_mutating_the_caller() -> void:
+	for mode: StringName in [
+		GFQuestDefinition.HISTORY,
+		GFQuestDefinition.SINCE_ACCEPTANCE,
+		GFQuestDefinition.CURRENT,
+	]:
+		for completion: StringName in [
+			GFQuestDefinition.AUTOMATIC,
+			GFQuestDefinition.MANUAL,
+			GFQuestDefinition.EXTERNAL,
+		]:
+			for mode_value: Variant in [mode, String(mode)]:
+				for completion_value: Variant in [completion, String(completion)]:
+					var options: Dictionary = { "mode": mode_value, "completion": completion_value, }
+					options.make_read_only()
+					_assert_definition_round_trip(
+						options,
+						mode,
+						completion
+					)
+					assert_eq(
+						typeof(options["mode"]),
+						typeof(mode_value)
+					)
+					assert_eq(
+						typeof(options["completion"]),
+						typeof(completion_value)
+					)
+		var default_completion: StringName = (GFQuestDefinition.MANUAL if mode == GFQuestDefinition.CURRENT else GFQuestDefinition.AUTOMATIC)
+		_assert_definition_round_trip(
+			{ "mode": mode },
+			mode,
+			default_completion
+		)
+	var typed: Dictionary[String, StringName] = { "completion": GFQuestDefinition.AUTOMATIC }
+	_assert_definition_round_trip(
+		typed,
+		GFQuestDefinition.SINCE_ACCEPTANCE,
+		GFQuestDefinition.AUTOMATIC
+	)
+	assert_not_null(
+		GFQuestDefinition.create(
+			&"q",
+			&"",
+			{ "completion": GFQuestDefinition.EXTERNAL }
+		)
+	)
+
+
+func _assert_definition_round_trip(
+	options: Dictionary,
+	mode: StringName,
+	completion: StringName
+) -> void:
+	var report: Dictionary = GFQuestDefinition.validate_create(
+		&"q",
+		&"m",
+		options
+	)
+	assert_true(GFVariantData.get_option_bool(report, "ok"))
+	var definition: GFQuestDefinition = GFQuestDefinition.create(
+		&"q",
+		&"m",
+		options
+	)
+	assert_not_null(definition)
+	if definition == null:
+		return
+	var record: Dictionary = definition.to_record()
+	assert_true(record["mode"] is String)
+	assert_true(record["completion"] is String)
+	var restored: GFQuestDefinition = GFQuestDefinition.from_record(record)
+	assert_not_null(restored)
+	if restored != null:
+		assert_eq(
+			restored.get_mode(),
+			mode
+		)
+		assert_eq(
+			restored.get_completion(),
+			completion
+		)
+		assert_eq(
+			restored.to_record(),
+			record
+		)
+
+
+func test_definition_rejects_invalid_text_and_non_string_keys() -> void:
+	for field: String in ["mode", "completion"]:
+		for value: Variant in [
+			null,
+			1,
+			true,
+			[],
+			{},
+			&"unknown",
+			" manual ",
+		]:
+			var options: Dictionary = { field: value }
+			var report: Dictionary = GFQuestDefinition.validate_create(
+				&"q",
+				&"m",
+				options
+			)
+			var reason: String = "invalid_value" if value is String or value is StringName else "invalid_type"
+			assert_eq(
+				GFVariantData.get_option_string(report, "error_kind"),
+				reason
+			)
+			assert_eq(
+				GFVariantData.get_option_string(report, "path"),
+				"/options/" + field
+			)
+			assert_null(
+				GFQuestDefinition.create(
+					&"q",
+					&"m",
+					options
+				)
+			)
+	var bad_key: Dictionary = GFQuestDefinition.validate_create(
+		&"q",
+		&"m",
+		{ &"mode": "history" }
+	)
+	assert_eq(
+		GFVariantData.get_option_string(bad_key, "error_kind"),
+		"invalid_key_type"
+	)
+	assert_eq(
+		GFVariantData.get_option_string(bad_key, "path"),
+		"/options"
+	)
+
+
+func test_record_and_snapshot_require_canonical_text_even_for_valid_constants() -> void:
+	_define(
+		&"q",
+		&"m",
+		{ "target": 10 }
+	)
+	assert_true(_quest.accept_quest(&"q"))
+	var earlier: Dictionary = _quest.export_snapshot()
+	_quest.emit_quest_event(&"m", 2)
+	var current: Dictionary = _quest.export_snapshot()
+	for field: String in ["mode", "completion"]:
+		var candidate: Dictionary = earlier.duplicate(true)
+		var states: Array = candidate["states"]
+		var state: Dictionary = states[0]
+		var definition: Dictionary = state["definition"]
+		var text: String = definition[field]
+		definition[field] = StringName(text)
+		assert_null(GFQuestDefinition.from_record(definition))
+		assert_null(GFQuestState.from_record(state))
+		assert_false(_quest.restore_snapshot(candidate))
+		assert_eq(
+			_quest.export_snapshot(),
+			current
+		)
+	var record: Dictionary = GFQuestDefinition.create(&"q", &"m").to_record()
+	for key: String in record:
+		var invalid: Dictionary = record.duplicate()
+		assert_true(invalid.erase(key))
+		assert_null(GFQuestDefinition.from_record(invalid))
+		invalid[StringName(key)] = record[key]
+		assert_null(GFQuestDefinition.from_record(invalid))
+
+
 func test_definition_diagnostics_locate_fields_without_authorizing_changed_input() -> void:
 	var options: Dictionary = { "target": 3 }
 	var report: Dictionary = GFQuestDefinition.validate_create(

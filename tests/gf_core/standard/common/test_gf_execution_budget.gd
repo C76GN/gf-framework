@@ -35,6 +35,38 @@ func test_step_limit_records_report_issue() -> void:
 	)
 
 
+func test_invalid_token_requires_explicit_replacement_even_after_reset() -> void:
+	var budget: GFExecutionBudget = GFExecutionBudget.new({ &"cancel_token": GFBackgroundWorkContext.new() })
+	assert_false(budget.consume_steps())
+	assert_eq(
+		budget.get_steps(),
+		0
+	)
+	assert_eq(
+		budget.get_violation_reason(),
+		&"invalid_cancel_token"
+	)
+	budget.reset()
+	assert_false(budget.check())
+	var _updated: GFExecutionBudget = budget.configure({ "max_steps": 1 })
+	assert_false(budget.check())
+	var source: GFCancellationSource = GFCancellationSource.new()
+	var _bound: GFExecutionBudget = budget.bind_cancel_token(source.get_token())
+	assert_true(budget.consume_steps())
+	assert_false(budget.consume_steps())
+	budget.cancel_token = null
+	assert_eq(
+		budget.get_violation_reason(),
+		&"step_limit_exceeded"
+	)
+	assert_false(budget.check())
+	var _invalid: GFExecutionBudget = budget.configure({ "cancel_token": false })
+	assert_false(budget.check())
+	var _cleared: GFExecutionBudget = budget.configure({ "cancel_token": null })
+	assert_true(budget.check())
+	source.dispose()
+
+
 func test_cancel_token_stops_budget_check() -> void:
 	var source: GFCancellationSource = GFCancellationSource.new()
 	var budget: GFExecutionBudget = GFExecutionBudget.new({ "cancel_token": source.get_token(), })

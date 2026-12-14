@@ -6,6 +6,7 @@
 
 ### 🚀 新增特性 (Added)
 
+- 后台 CPU 和 IO 工作可用 `context.get_cancel_token()` 让输入复制和执行预算共享同一次取消。视图在任务清理后仍可读取首次原因和时间。[后台工作](standard/utilities/io/assets-jobs-warmup/background-work.md)
 - Storage 单所有者读取支持后台校验和按帧校验。协作模式在校验暂停时允许另一文件的任务轮流推进，同文件仍按顺序执行。当前版本且无需补入默认字段的文档可直接转交。句柄可分别记录原始校验与最终复检耗时。文件格式不变。[校验与计时](standard/utilities/io/storage-snapshot/read-results.md#协作校验与耗时诊断)
 - 增加按 Window 共享的观测、离线布局预览与 UI 倍率计算。控件坐标使用所属窗口的实际映射，在输出像素矩形时分别舍入位置与大小。[窗口与布局](standard/utilities/runtime/settings-ui-scene/ui-stack-routing/viewport-text-node-tools/viewport-coordinates.md)
 - 增加严格 UTF-8、JSON 字节入口、原始字段集合和顺序检查、PNG 与 JPEG 尺寸探测和内存 PNG 预览。字节游标与文本加载器拒绝会截断文本的零字节。Windows 可信目录支持从工作线程替换单个文件。[文件与字节](kernel/index.md)
@@ -63,6 +64,7 @@
 
 ### 🐛 Bug 修复 (Fixed)
 
+- 创建和校验任务定义时，模式和完成策略可直接传入 `GFQuestDefinition` 常量。持久化记录仍将两者保存为字符串，恢复时会检查包括身份字段在内的所有键类型。[任务定义](extensions/domain/quest-progress.md)
 - JSON 读取器为零字节文件、空字节数组和空文本返回相同的空内容摘要。空文档仍返回解析失败，不产生额外引擎错误。语法、数值和根类型错误优先于重名报告。
 
 - 画布自动索引使用批量包围盒树，避免细长布局首次拾取时跨子树复制矩形。
@@ -118,6 +120,7 @@
 
 ### 🔧 API 变动说明 (API Changes)
 
+- `GFExecutionBudget.cancel_token`、`bind_cancel_token()` 和纯数据复制的取消参数接受 `GFCancellationView`。`GFCancellationToken` 实现该协议，继续提供取消信号和元数据。
 - `GFRichTextValue.bbcode()` 接收独立的可信 Godot 片段，可通过变量或 token 解析器插入。边界错误时整段按文字显示。`replace_variables()` 会保留未解析显式 token 的两侧分隔符。
 
 - Manifest 通过 `GFExtensionManifest.validate(manifest)` 合并基础错误和项目约束。项目拒绝会阻止实际启用。[读取与校验](extensions/manifest/loading-validation.md)
@@ -143,6 +146,8 @@
 
 ### 📘 升级指南 (Migration Guide)
 
+- 从预算读取令牌时，使用 `GFCancellationView` 类型。需要订阅信号的代码请直接保留取消源的 `GFCancellationToken`。传入无效的非空 `cancel_token` 后，预算检查会报告 `invalid_cancel_token`，请改传有效视图或显式传入 `null`。
+- 手工组装任务定义记录时，`quest_id` 和 `metric_id` 的键也必须是 `String`。使用 `to_record()` 生成的记录无需转换。
 - 空间画布完整枚举不保证槽位顺序。需要稳定展示时，收齐后按业务键排序。`read_page()` 的第一项预算限制节点和条目访问总数，将原有 `examined` 统计改为 `nodes_visited + items_examined`。[分页示例](standard/input-flow/spatial-canvas-2d.md#批量替换与分步可见集)
 - 对 JSON 读取报告做固定字段校验时加入 `error_code`。按细分码选择处理方式，遇到未知码按 `error_kind` 回退。[错误码](kernel/index.md#通用内核工具)
 
