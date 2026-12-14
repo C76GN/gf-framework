@@ -38,6 +38,60 @@ func after_each() -> void:
 
 # --- 测试用例 ---
 
+func test_version_captures_a_bounded_prefix_and_hashes_the_entire_stream() -> void:
+	var path: String = _temp_root.path_join("version.dat")
+	_write_text(
+		path,
+		"abcd".repeat(40000)
+	)
+	var version: Dictionary = GFFileVersion.capture(
+		path,
+		160000,
+		3
+	)
+	assert_true(version.ok)
+	assert_eq(version.size_bytes, 160000)
+	assert_eq(
+		version.prefix,
+		"abc".to_utf8_buffer()
+	)
+	assert_eq(
+		version.sha256,
+		FileAccess.get_sha256(path)
+	)
+	assert_eq(
+		GFFileVersion.capture(path, 159999).status,
+		&"budget"
+	)
+	_write_text(path, "")
+	var empty: Dictionary = GFFileVersion.capture(path, 5)
+	assert_true(empty.ok)
+	assert_eq(
+		empty.sha256,
+		FileAccess.get_sha256(path)
+	)
+	assert_true(empty.prefix.is_empty())
+
+
+func test_file_commit_desktop_path_components() -> void:
+	assert_true(GFFileCommit._valid_components("/home/测试/a.cfg", false))
+	assert_true(GFFileCommit._valid_components("C:/配置/1.json", true))
+	for path: String in [
+		"//share/file",
+		"/a/../b",
+		"/a//b",
+		"relative",
+		"/NUL",
+		"res://bad",
+	]:
+		assert_false(
+			GFFileCommit._valid_components(path, false),
+			path
+		)
+	assert_false(GFFileCommit._valid_components("/home/a", true))
+	assert_false(GFFileCommit._valid_components("C:/home/a", false))
+
+
 func test_file_commit_checks_prior_bytes_and_preserves_unknown_staging() -> void:
 	var path: String = _temp_root.path_join("原件.dat")
 	_write_text(path, "old")
@@ -48,7 +102,11 @@ func test_file_commit_checks_prior_bytes_and_preserves_unknown_staging() -> void
 		bytes,
 		"wrong"
 	)
-	if OS.get_name() != "Windows":
+	if OS.get_name() not in [
+		"Windows",
+		"Linux",
+		"macOS",
+	]:
 		var stale_error: Error = stale.error
 		assert_eq(stale_error, ERR_UNAVAILABLE)
 		return

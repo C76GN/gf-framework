@@ -1409,3 +1409,182 @@ func _assert_first_page_metadata_equals(model: GF_ASSET_BROWSER_MODEL_SCRIPT, ex
 		GFVariantData.get_option_dictionary(item, "metadata"),
 		expected
 	)
+
+
+func test_image_import_previews_rejects_stale_and_undoes_one_batch() -> void:
+	var model: GFAssetBrowserModel = GFAssetBrowserModel.new()
+	var session: GFEditorCommandSession = GFEditorCommandSession.new()
+	var paths: PackedStringArray = PackedStringArray(["res://addons/gut/images/red.png"])
+	var item: Label = Label.new()
+	add_child_autofree(item)
+	var edits: Array[Dictionary] = [
+		{
+			"target": item,
+			"property_name": &"text",
+			"new_value": "preview",
+		},
+		{
+			"target": item,
+			"property_name": &"visible",
+			"new_value": false,
+		},
+	]
+	var preview: Dictionary = model.preview_image_import(
+		paths,
+		edits,
+		2
+	)
+	assert_true(preview.ok)
+	assert_eq(item.text, "")
+	assert_false(
+		model.commit_image_import(
+			preview.ticket,
+			3,
+			session
+		).ok
+	)
+	preview = model.preview_image_import(
+		paths,
+		edits,
+		3
+	)
+	item.text = "other"
+	assert_false(
+		model.commit_image_import(
+			preview.ticket,
+			3,
+			session
+		).ok
+	)
+	preview = model.preview_image_import(
+		paths,
+		edits,
+		3
+	)
+	assert_true(
+		model.commit_image_import(
+			preview.ticket,
+			3,
+			session
+		).ok
+	)
+	assert_false(
+		model.commit_image_import(
+			preview.ticket,
+			3,
+			session
+		).ok
+	)
+	assert_false(item.visible)
+	assert_eq(item.text, "preview")
+	assert_true(session.revert_last().ok)
+	assert_eq(item.text, "other")
+	assert_true(item.visible)
+	model.dispose()
+
+
+func test_discarded_import_releases_the_old_batch_without_applying_it() -> void:
+	var model: GFAssetBrowserModel = GFAssetBrowserModel.new()
+	var session: GFEditorCommandSession = GFEditorCommandSession.new()
+	var paths: PackedStringArray = PackedStringArray(["res://addons/gut/images/red.png"])
+	var item: Label = Label.new()
+	add_child_autofree(item)
+	var edits: Array[Dictionary] = [
+		{
+			"target": item,
+			"property_name": &"text",
+			"new_value": "renamed",
+		},
+	]
+	var planned: Dictionary = model.preview_image_import(
+		paths,
+		edits,
+		1
+	)
+	assert_true(planned.ok)
+	model.discard_image_import()
+	assert_false(
+		model.commit_image_import(
+			planned.ticket,
+			1,
+			session
+		).ok
+	)
+	assert_eq(item.text, "")
+	assert_eq(
+		session.get_history_count(),
+		0
+	)
+	var pending: GFAssetImportPreview = GFAssetImportPreview.new()
+	planned = pending.prepare(
+		paths,
+		edits,
+		1
+	)
+	planned.images.clear()
+	planned.entries.clear()
+	assert_true(
+		pending.commit(
+			planned.ticket,
+			1,
+			session
+		).ok
+	)
+	assert_eq(item.text, "renamed")
+	assert_true(session.revert_last().ok)
+	assert_eq(item.text, "")
+	model.dispose()
+
+
+func test_image_import_refuses_source_replacement_between_preview_and_commit() -> void:
+	var model: GFAssetBrowserModel = GFAssetBrowserModel.new()
+	var session: GFEditorCommandSession = GFEditorCommandSession.new()
+	var path: String = "user://gf_preview_%d.png" % Time.get_ticks_usec()
+	var image: Image = Image.create_empty(
+		4,
+		4,
+		false,
+		Image.FORMAT_RGB8
+	)
+	image.fill(Color.RED)
+	assert_eq(
+		image.save_png(path),
+		OK
+	)
+	var item: Label = Label.new()
+	add_child_autofree(item)
+	var edits: Array[Dictionary] = [
+		{
+			"target": item,
+			"property_name": &"text",
+			"new_value": path,
+		},
+	]
+	var report: Dictionary = model.preview_image_import(
+		PackedStringArray([path]),
+		edits,
+		1
+	)
+	assert_true(report.ok)
+	image.fill(Color.BLUE)
+	assert_eq(
+		image.save_png(path),
+		OK
+	)
+	assert_false(
+		model.commit_image_import(
+			report.ticket,
+			1,
+			session
+		).ok
+	)
+	assert_eq(item.text, "")
+	assert_eq(
+		session.get_history_count(),
+		0
+	)
+	assert_eq(
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path)),
+		OK
+	)
+	model.dispose()

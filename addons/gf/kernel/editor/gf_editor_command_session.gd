@@ -196,6 +196,46 @@ func commit_command(
 	)
 
 
+## 重新核对属性批次与预检条目，再按项目提供的版本条件交给同一条命令提交路径。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param command: 预检时使用的属性批量命令。
+## [br]
+## @param expected_entries: 来自成功预检的独立条目快照。
+## [br]
+## @schema expected_entries: Array[Dictionary]，每项包含目标、属性选择器、原值和新值。
+## [br]
+## @param context: 可选编辑器撤销上下文。
+## [br]
+## @param version_check: 可选只读无参检查，需要显式返回 true。属性预检后调用，项目负责保护资源内部状态。
+## [br]
+## @return 匹配时按 commit_command 语义提交，任何条件改变均拒绝写入。
+## [br]
+## @schema return: Dictionary，含 ok 和 status。预检失效返回 stale_preview。
+func commit_property_preview(
+	command: GFEditorPropertyBatchCommand,
+	expected_entries: Array,
+	context: GFEditorToolContextBase = null,
+	version_check: Callable = Callable()
+) -> Dictionary:
+	var stale: Dictionary = { "ok": false, "status": &"stale_preview" }
+	if command == null or expected_entries.is_empty():
+		return stale
+	var report: Dictionary = command.validate()
+	if not report.ok or report.entries != expected_entries:
+		return stale
+	if not version_check.is_null():
+		if not version_check.is_valid():
+			return stale
+		var current: Variant = version_check.call()
+		if not current is bool or not current:
+			return stale
+	return commit_command(command, context)
+
+
 ## 撤销最近一次提交的命令。
 ## [br]
 ## @api public

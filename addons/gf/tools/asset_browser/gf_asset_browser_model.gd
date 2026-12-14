@@ -295,6 +295,11 @@ var _pending_notifications: Array[Dictionary] = []
 ## [br]
 var _notification_dispatch_in_progress: bool = false
 
+## 图片预览独立持有待确认批次，目录替换和销毁时撤销其授权。
+## [br]
+## @api private
+var _image_import: GFAssetImportPreview = GFAssetImportPreview.new()
+
 
 # --- 公共方法 ---
 
@@ -350,6 +355,7 @@ func replace_catalog(catalog: GFAssetCatalog) -> Dictionary:
 		return report
 	_catalog = candidate_catalog
 	_catalog_revision += 1
+	_image_import.discard()
 	_query_generation += 1
 	var previous_selection: StringName = _selected_asset_id
 	if _selected_asset_id != &"" and not _catalog.has_entry(_selected_asset_id):
@@ -674,6 +680,7 @@ func dispose() -> void:
 	if _disposed:
 		return
 	_disposed = true
+	_image_import.discard()
 	_pending_notifications.clear()
 	var _invalidated_generation: int = _invalidate_active_preview(&"disposed")
 
@@ -729,6 +736,79 @@ func get_page(page: int = 1, page_size: int = 50) -> Dictionary:
 		"asset_ids": _read_packed_string_array(catalog_page, "asset_ids"),
 		"items": _make_page_items(_read_array(catalog_page, "summaries")),
 	}
+
+
+## 预检本地 PNG、JPEG 素材及拟写入的项目属性。只读文件头与摘要，不解码、不写磁盘。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param paths: 项目明确选择的 1 至 64 个可信本地路径。
+## [br]
+## @param changes: 将作为一次编辑器操作提交的属性变更。
+## [br]
+## @schema changes: Array[Dictionary]，格式与 GFEditorPropertyBatchCommand.configure 一致。
+## [br]
+## @param revision: 项目文档当前版本。
+## [br]
+## @return 成功后持有一份待确认预览。调用方对目标资源内部变化也应更新版本。
+## [br]
+## @schema return: Dictionary，含 ok，成功含 ticket、images、entries，失败含 status。
+func preview_image_import(
+	paths: PackedStringArray,
+	changes: Array[Dictionary],
+	revision: int
+) -> Dictionary:
+	if _disposed:
+		return { "ok": false, "status": &"disposed" }
+	return _image_import.prepare(
+		paths,
+		changes,
+		revision
+	)
+
+
+## 重新检查版本、源文件摘要和属性快照，匹配时将整批变更交给同一撤销会话。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param ticket: 当前预览的单次凭证。
+## [br]
+## @param revision: 提交时重新读取的项目文档版本。
+## [br]
+## @param session: 保存批量命令的会话。
+## [br]
+## @param context: 可选的编辑器撤销管理上下文。
+## [br]
+## @return 过期返回失败，匹配后返回会话提交结果。
+## [br]
+## @schema return: Dictionary，含 ok 和 status。
+func commit_image_import(
+	ticket: String,
+	revision: int,
+	session: GFEditorCommandSession,
+	context: GFEditorToolContext = null
+) -> Dictionary:
+	if _disposed:
+		return { "ok": false, "status": &"stale_preview" }
+	return _image_import.commit(
+		ticket,
+		revision,
+		session,
+		context
+	)
+
+
+## 关闭导入预览并释放未提交的命令和资源引用。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+func discard_image_import() -> void:
+	_image_import.discard()
 
 
 # --- 框架内部方法 ---

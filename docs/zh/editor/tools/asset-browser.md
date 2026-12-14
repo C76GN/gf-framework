@@ -149,3 +149,13 @@ model.select_asset(&"hero.idle")
 - 场景摆放目标自行接收 Godot 原生资源载荷，两个工具互不引用。
 
 导出游戏和只使用资产目录的运行时包不应反向依赖这个工具包。
+
+## 预览并确认图片导入
+
+项目提供本地 PNG、JPEG 路径及拟写入的对象属性。先调用 `model.preview_image_import(paths, changes, document_revision)`，显示成功报告的 `images` 和 `entries`。`changes` 使用 `GFEditorPropertyBatchCommand.configure` 的格式。每次最多选择 64 个文件、128 MiB 总量和 1024 项属性变更。预检使用 `GFFileVersion.capture` 从同一文件流取得图片头和全文件摘要，不能证明整张图片可解码。
+
+确认时重新取得文档版本并调用 `model.commit_image_import(preview.ticket, current_revision, session, context)`。项目应在相关编辑、撤销、重做、目标资源内部变更时推进版本。工具还会复核目录代次、旧值和文件摘要。凭证仅可使用一次，过期后应重新预览。放弃时调用 `model.discard_image_import()`。传入编辑器撤销管理器时由其撤销。只提供 `GFEditorCommandSession` 时调用 `session.revert_last()` 可撤回整批属性。
+
+独立工具可以持有一个 `GFAssetImportPreview`，依次调用 `prepare(paths, changes, revision)` 和 `commit(ticket, revision, session, context)`。切换文档或取消时调用 `discard()`。提交由 `GFEditorCommandSession.commit_property_preview` 统一复核属性旧值与版本，再登记整批命令。
+
+项目自行控制素材解码、实际复制、资源落盘和文件系统授权。批量命令只回滚纳入命令的属性。同步检查应在明确选择文件之后执行，避免在界面刷新时反复计算摘要。
