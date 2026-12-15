@@ -1049,7 +1049,24 @@ func test_strict_xlsx_checks_index_and_all_relationships_before_writing() -> voi
 		{ "index": 1 },
 		{ "index": 1, "relationships": rels.replace("http://schemas.openxmlformats.org/officeDocument/2006/", "http://purl.oclc.org/ooxml/officeDocument/") },
 	]
+	var property_rel: String = '<Relationship Id="props" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="xl/worksheets/./sheet2.xml"/>'
+	var property_type: String = '<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>'
 	var invalid: Array[Dictionary] = [
+		{
+			"root_relationships": _xlsx_root_relationships_xml().replace(
+				"</Relationships>",
+				property_rel + "</Relationships>"
+			),
+		},
+		{
+			"content_types": _xlsx_content_types_xml().replace(
+				"</Types>",
+				property_type + "</Types>"
+			),
+		},
+		{ "content_types": _xlsx_content_types_xml().replace("spreadsheetml.worksheet+xml", "spreadsheetml.chartsheet+xml") },
+		{ "content_types": _xlsx_content_types_xml().replace("/content-types", "/invalid") },
+		{ "root_relationships": _xlsx_root_relationships_xml().replace("/package/2006/relationships", "/invalid") },
 		{ "workbook": workbook.replace('sheetId="1"', 'sheetId="1" sheetId="2"') },
 		{ "workbook": workbook.replace('name="First"', 'name="First" name="Second"') },
 		{ "relationships": rels.replace('Id="rId2"', 'Id="rId2" Id="rId2"') },
@@ -1131,6 +1148,85 @@ func test_strict_xlsx_checks_index_and_all_relationships_before_writing() -> voi
 				FileAccess.get_sha256(profile.output_path),
 				before
 			)
+
+
+func test_xlsx_chart_tabs_keep_workbook_indices_but_cannot_supply_data() -> void:
+	var chart: String = '<sheet name="Chart" sheetId="2" r:id="rId2"/>'
+	var workbook: String = _xlsx_workbook_xml("Items").replace(
+		"<sheets>",
+		"<sheets>" + chart
+	)
+	var relation: String = _worksheet_relation(2).replace('/worksheet"', '/chartsheet"')
+	var rels: String = _xlsx_workbook_relationships_xml().replace(
+		"</Relationships>",
+		relation + "</Relationships>"
+	)
+	var chart_type: String = '<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.chartsheet+xml"/>'
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.source_path = _write_xlsx_with_xml_overrides(
+		"user://gf_chart_tabs_" + GFUuid.generate_v4() + ".xlsx",
+		"Items",
+		[
+			PackedStringArray(["id"]),
+			PackedStringArray(["1"]),
+		],
+		{
+			"workbook": workbook,
+			"relationships": rels,
+			"content_types": _xlsx_content_types_xml().replace(
+				"</Types>",
+				chart_type + "</Types>"
+			),
+			"second_sheet": '<chartsheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"/>',
+		}
+	)
+	source.source_format = GFConfigPipelineTableSource.FORMAT_XLSX
+	var valid: Array[Dictionary] = [
+		{},
+		{ "sheet_index": 1 },
+		{ "sheet_name": "Items" },
+		{
+			"sheet_names": ["Items"],
+		},
+	]
+	var invalid: Array[Dictionary] = [
+		{ "sheet_index": 0 },
+		{ "sheet_name": "Chart" },
+		{
+			"sheet_names": ["Items", "Chart"],
+		},
+	]
+	for selector: Dictionary in valid + invalid:
+		source.parse_options = selector
+		var read: Dictionary = GFConfigPipelineReaderStage.new().read_source(source)
+		var result: Dictionary = GFConfigPipelineLayoutStage.new().decode_source(
+			source,
+			read,
+			{ "strict": true }
+		)
+		var success: bool = GFVariantData.get_option_bool(result, "success")
+		assert_eq(
+			success,
+			valid.has(selector),
+			str(selector)
+		)
+		if success:
+			var sheets: Array = GFVariantData.get_option_array(result, "sheets")
+			var selected: Dictionary = sheets[0]
+			assert_eq(
+				GFVariantData.get_option_int(selected, "sheet_index"),
+				1
+			)
+			assert_eq(
+				GFVariantData.get_option_string(selected, "sheet_name"),
+				"Items"
+			)
+		else:
+			assert_eq(
+				GFVariantData.get_option_string(result, "error_kind"),
+				"non_data_sheet"
+			)
+			assert_true(str(result.get("error")).contains("Chart"))
 
 
 func test_xlsx_selectors_share_one_validated_sheet_identity() -> void:
@@ -6447,12 +6543,20 @@ func _write_xlsx_with_xml_overrides(
 	_zip_pack_text(
 		packer,
 		"[Content_Types].xml",
-		_xlsx_content_types_xml()
+		GFVariantData.get_option_string(
+			overrides,
+			"content_types",
+			_xlsx_content_types_xml()
+		)
 	)
 	_zip_pack_text(
 		packer,
 		"_rels/.rels",
-		_xlsx_root_relationships_xml()
+		GFVariantData.get_option_string(
+			overrides,
+			"root_relationships",
+			_xlsx_root_relationships_xml()
+		)
 	)
 	_zip_pack_text(
 		packer,

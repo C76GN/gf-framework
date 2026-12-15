@@ -57,6 +57,8 @@ func capture_before_edit(
 
 `GFUndoSnapshotOperation` 支持随时调用 `cancel()`，用 `get_stage()` 区分 `preflight`、`index`、`copy` 和 `commit`。用 `get_result()` 查看报告。取消、校验失败及执行超限都保留旧快照。新请求会取代仍在进行的旧请求，旧请求返回 `superseded`。终态为 `succeeded`、`failed` 或 `cancelled`，再次推进只返回该终态。
 
+提交前先完成单次和整次预算检查，再复核两者的取消令牌。复核不消耗额外步数，也不读取时钟。任一令牌此时已取消，操作就以 `cancelled` 结束并保留旧快照。通过复核即进入发布，跨线程取消不保证抢占正在提交的操作。
+
 先遇到的数据错误或执行中断决定本次报告。中断时 `error_kind` 为 `execution_interrupted`，可从预算的 `get_violation_reason()` 查询原因。调用前已取消时访问项数为 0。预检被中断时 `counts_complete` 为假，预检完成后才中断则为真。需要独立计量时使用 `check_snapshot()`。
 
 ## 改用命令自己的撤销数据

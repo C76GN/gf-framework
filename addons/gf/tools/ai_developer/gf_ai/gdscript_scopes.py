@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from functools import cached_property
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 
@@ -21,6 +22,16 @@ class LocalClass:
 	constants: set[str] = field(default_factory=set)
 	base: LocalClass | str | None = ""
 	declared_only: bool = False
+
+	@cached_property
+	def self_value(self) -> LocalClass:
+		"""Keep this receiver distinct from its class, annotations and other instances."""
+		return LocalClass(base=self)
+
+	@cached_property
+	def declared_instance(self) -> LocalClass:
+		"""An annotation preserves the inheritance chain without proving exact dispatch."""
+		return LocalClass(base=self, declared_only=True)
 
 	def lineage(self) -> Iterator[LocalClass | str]:
 		"""End at the first external script. Invalid cyclic declarations cannot trap the scanner."""
@@ -89,7 +100,7 @@ class Scope:
 
 	def resolve(self, name: str) -> Binding:
 		if name == "self":
-			return self.owner
+			return self.owner.self_value
 		for scope in self._blocks():
 			if name in scope.locals:
 				return scope.locals[name]
@@ -99,14 +110,10 @@ class Scope:
 		return NODE if name in NODE_TYPES else name
 
 	def declared_type(
-		self, tokens: list[SourceToken], index: int, external: Callable[[str], LocalClass | None],
+		self, tokens: list[SourceToken], index: int, instance: Callable[[Binding], LocalClass | None],
 	) -> LocalClass | None:
 		if punct(tokens, index + 1, ":") and index + 2 < len(tokens) and tokens[index + 2].kind == "identifier":
-			kind = self.resolve(tokens[index + 2].value)
-			if isinstance(kind, LocalClass):
-				return kind
-			if isinstance(kind, str):
-				return external(kind)
+			return instance(self.resolve(tokens[index + 2].value))
 		return None
 
 	def _local_write_scope(self, name: str) -> Scope | None:
@@ -237,24 +244,88 @@ def literal_token(tokens: list[SourceToken], start: int) -> tuple[SourceToken, i
 	return None
 
 
-def string_constant(tokens: list[SourceToken], groups: dict[int, int], start: int) -> SourceToken | None:
+def receiver_bounds(tokens: list[SourceToken], groups: dict[int, int], start: int, end: int) -> tuple[int, int]:
+	"""Include grouping parentheses but never absorb a function call."""
+	while groups.get(start - 1) == end and grouping(tokens, start - 1):
+		start -= 1
+		end += 1
+	return start, end
+
+
+def string_expression(
+	tokens: list[SourceToken], groups: dict[int, int], start: int, resolve: Callable[[str], Binding],
+	*, allow_constants: bool = True, allow_node_path: bool = True, allow_sigils: bool = True,
+) -> tuple[SourceToken, int] | None:
+	"""Read one static string expression and its exact end without evaluating project code."""
+	left = start
+	wrappers: list[int] = []
+	while left < len(tokens):
+		if punct(tokens, left, "("):
+			wrappers.append(left)
+			left += 1
+		elif (
+			tokens[left].kind == "identifier" and tokens[left].value in ("NodePath", "String", "StringName")
+			and (allow_node_path or tokens[left].value != "NodePath") and punct(tokens, left + 1, "(")
+		):
+			wrappers.append(left + 1)
+			left += 2
+		else:
+			break
+	if allow_sigils and (punct(tokens, left, "&") or (allow_node_path and punct(tokens, left, "^"))):
+		left += 1
+	atom = literal_token(tokens, left)
+	if atom is not None:
+		literal, end = atom
+	elif allow_constants and left < len(tokens) and tokens[left].kind == "identifier":
+		constant = resolve(tokens[left].value)
+		end = left + 1
+		if isinstance(constant, LocalClass):
+			# An owner can be grouped before a qualified constant, e.g. ((self).PATH).
+			while wrappers and groups.get(wrappers[-1]) == end and grouping(tokens, wrappers[-1]):
+				wrappers.pop()
+				end += 1
+			if not punct(tokens, end, ".") or end + 1 >= len(tokens) or tokens[end + 1].kind != "identifier":
+				return None
+			member = tokens[end + 1].value
+			owner = constant.declaring_class(member)
+			if not isinstance(owner, LocalClass) or member not in owner.constants:
+				return None
+			constant = owner.members[member]
+			end += 2
+		if not isinstance(constant, SourceToken):
+			return None
+		literal = constant
+	else:
+		return None
+	for opening in reversed(wrappers):
+		close = groups.get(opening)
+		if close == end + 1 and punct(tokens, end, ",") and not grouping(tokens, opening):
+			end += 1
+		if close != end:
+			return None
+		end += 1
+	return literal, end
+
+
+def string_constant(
+	tokens: list[SourceToken], groups: dict[int, int], start: int, scope: Scope,
+) -> SourceToken | None:
 	"""Retain a literal only if it accounts for the entire initializer."""
-	start, end = ungroup(tokens, groups, start, len(tokens))
-	if punct(tokens, start, "&") or punct(tokens, start, "^"):
-		start += 1
-	atom = literal_token(tokens, start)
-	return atom[0] if atom and atom[1] == end else None
+	atom = string_expression(tokens, groups, start, scope.resolve)
+	return atom[0] if atom and atom[1] == len(tokens) else None
 
 
-def self_prefix(tokens: list[SourceToken], groups: dict[int, int], field: int) -> int | None:
-	"""Locate an explicit self receiver, excluding calls such as proxy(self).field."""
+def self_prefix(
+	tokens: list[SourceToken], groups: dict[int, int], field: int, scope: Scope,
+) -> int | None:
+	"""Identify self or an exact alias, excluding calls such as proxy(self).field."""
 	if field < 2 or not punct(tokens, field - 1, "."):
 		return None
 	first = groups.get(field - 2, field - 2)
 	if punct(tokens, first - 1, ".") or (first != field - 2 and not grouping(tokens, first)):
 		return None
 	start, end = ungroup(tokens, groups, first, field - 1)
-	if start + 1 == end and tokens[start].kind == "identifier" and tokens[start].value == "self":
+	if start + 1 == end and tokens[start].kind == "identifier" and scope.resolve(tokens[start].value) is scope.owner.self_value:
 		return first
 	return None
 
@@ -354,7 +425,7 @@ def _field_dependencies(scope: Scope, tokens: list[SourceToken]) -> Iterator[_Fi
 		if name in ("load", "preload") and punct(tokens, i + 1, "("):
 			continue
 		if punct(tokens, i - 1, "."):
-			if self_prefix(tokens, groups, i) is None:
+			if self_prefix(tokens, groups, i, scope) is None:
 				continue
 			owner = scope.owner.declaring_class(name)
 		else:
@@ -397,7 +468,7 @@ def _bind_fields(
 		ready = order.get_ready()
 		for owner, name in ready:
 			scope, tokens, constant = fields[owner, name]
-			literal = string_constant(tokens, parentheses(tokens), 0) if constant else None
+			literal = string_constant(tokens, parentheses(tokens), 0, scope) if constant else None
 			binding = literal or lookup(tokens, scope)
 			if not constant and isinstance(binding, SourceToken):
 				binding = ""
@@ -407,7 +478,7 @@ def _bind_fields(
 
 def statements(
 	text: str, lookup: Callable[[list[SourceToken], Scope], Binding],
-	external_type: Callable[[str], LocalClass | None],
+	declared_instance: Callable[[Binding], LocalClass | None],
 ) -> Iterator[tuple[Statement, Scope]]:
 	"""Collect class declarations first. A function or property body ends the class-level scan."""
 	scope = Scope(LocalClass())
@@ -475,7 +546,7 @@ def statements(
 		if not isinstance(base, SourceToken):
 			owner.base = base
 	for scope, tokens, index in typed:
-		kind = scope.declared_type(tokens, index, external_type)
+		kind = scope.declared_type(tokens, index, declared_instance)
 		if kind is not None:
 			name = tokens[index].value
 			scope.owner.members[name] = kind

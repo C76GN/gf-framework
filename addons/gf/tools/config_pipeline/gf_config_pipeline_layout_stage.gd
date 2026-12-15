@@ -849,42 +849,28 @@ func _read_xlsx_workbook_sheets(
 		)
 		return message_report
 	var sheets: Array[Dictionary] = _get_dictionary_array_value(GFVariantData.get_option_value(sheets_result, "sheets"))
-	var relationships_result: Dictionary = _zip_read_bytes(
+	var index: Dictionary = _read_xlsx_package_index(
 		archive_session,
 		files,
-		"xl/_rels/workbook.xml.rels",
-		max_entry_bytes
-	)
-	if not GFVariantData.get_option_bool(relationships_result, "success"):
-		var message_report: Dictionary = { "success": false, "sheets": [], }
-		GFDiagnosticMessage.set_field(
-			message_report,
-			"error",
-			GFDiagnosticMessage.get_field(relationships_result, "error")
-		)
-		return message_report
-	var parsed_relationships: Dictionary = _parse_xlsx_workbook_relationships(
-		_get_packed_byte_array_value(GFVariantData.get_option_value(relationships_result, "bytes")),
+		max_entry_bytes,
 		budget
 	)
-	if not GFVariantData.get_option_bool(parsed_relationships, "success"):
-		var message_report: Dictionary = { "success": false, "sheets": [], }
-		GFDiagnosticMessage.set_field(
-			message_report,
-			"error",
-			GFDiagnosticMessage.get_field(parsed_relationships, "error")
-		)
-		return message_report
-	var relationships: Dictionary = GFVariantData.get_option_dictionary(parsed_relationships, "relationships")
+	if not GFVariantData.get_option_bool(index, "success"):
+		return index
+	var relationships: Dictionary = index["relationships"]
+	var types: Dictionary = index["types"]
+	var used_paths: Dictionary = index["other_parts"]
 	var used_relations: Dictionary = {}
 	var used_ids: Dictionary = {}
-	var used_paths: Dictionary = GFVariantData.get_option_dictionary(parsed_relationships, "other_parts")
 	var archive_paths: Dictionary = {}
 	for entry: String in files:
 		archive_paths[entry] = true
 	for sheet: Dictionary in sheets:
 		var relation_id: String = GFVariantData.get_option_string(sheet, "relation_id")
-		var worksheet_path: String = GFVariantData.get_option_string(relationships, relation_id)
+		var relation: Dictionary = GFVariantData.as_dictionary(relationships.get(relation_id))
+		var part_path: String = GFVariantData.get_option_string(relation, "path")
+		var kind: String = GFVariantData.get_option_string(relation, "kind")
+		var identity: String = part_path.to_lower()
 		var sheet_id: int = GFVariantData.get_option_int(
 			sheet,
 			"sheet_id",
@@ -893,17 +879,23 @@ func _read_xlsx_workbook_sheets(
 		if (
 			used_relations.has(relation_id)
 			or GFVariantData.get_option_string(sheet, "name").strip_edges().is_empty()
-			or worksheet_path.is_empty()
-			or used_paths.has(worksheet_path)
-			or not archive_paths.has(worksheet_path)
+			or part_path.is_empty()
+			or used_paths.has(identity)
+			or not archive_paths.has(part_path)
+			or not _xlsx_tab_type_matches(
+				types,
+				identity,
+				kind
+			)
 			or sheet_id < 0
 			or used_ids.has(sheet_id)
 		):
 			return _xlsx_relationship_failure()
 		used_relations[relation_id] = true
 		used_ids[sheet_id] = true
-		used_paths[worksheet_path] = true
-		sheet["path"] = worksheet_path
+		used_paths[identity] = true
+		sheet["path"] = part_path
+		sheet["kind"] = kind
 	return {
 		"success": true,
 		"sheets": sheets,
@@ -1037,119 +1029,195 @@ func _parse_xlsx_workbook_sheet_entries(bytes: PackedByteArray, budget: GFConfig
 	}
 
 
-## 读取关系表，拒绝空标识和重复标识。外部资源不能作为本地工作表。
+## 汇总包级关系、内容类型和工作簿关系。只读取元数据，不解压页签正文。
 ## [br]
 ## @api private
-func _parse_xlsx_workbook_relationships(bytes: PackedByteArray, budget: GFConfigWorkBudget) -> Dictionary:
-	var result: Dictionary = {}
-	if bytes.size() == 0:
-		return {
-			"success": true,
-			"relationships": result,
-			"error": "",
-		}
-	var structure_error: Variant = _get_xlsx_xml_structure_error(
-		bytes,
-		"Relationships",
-		"xl/_rels/workbook.xml.rels",
-		budget
-	)
-	if not GFDiagnosticMessage.raw_text(structure_error).is_empty():
-		var failure: Dictionary = { "success": false, "relationships": result, }
-		GFDiagnosticMessage.set_field(
-			failure,
-			"error",
-			structure_error
-		)
-		return failure
-
-	var parser: XMLParser = XMLParser.new()
-	var open_error: Error = parser.open_buffer(bytes)
-	if open_error != OK:
-		var failure: Dictionary = { "success": false, "relationships": result, }
-		GFDiagnosticMessage.set_field(
-			failure,
-			"error",
-			GFDiagnosticMessage.create(
-				"config_pipeline.validation.xlsx_relationship_xml",
-				"XLSX xl/_rels/workbook.xml.rels parse failed: %s.",
-				[error_string(open_error)]
-			)
-		)
-		return failure
-
-	# 工作簿本身、包元数据和其他类型的内部部件不能充当工作表。
+func _read_xlsx_package_index(
+	session: Dictionary,
+	files: PackedStringArray,
+	max_bytes: int,
+	budget: GFConfigWorkBudget
+) -> Dictionary:
+	var relationships: Dictionary = {}
+	var types: Dictionary = {}
 	var other_parts: Dictionary = {
 		"xl/workbook.xml": true,
-		"xl/sharedStrings.xml": true,
+		"xl/sharedstrings.xml": true,
 		"xl/styles.xml": true,
-		"xl/calcChain.xml": true,
-		"[Content_Types].xml": true,
+		"xl/calcchain.xml": true,
+		"[content_types].xml": true,
 	}
-	var extension_depth: int = 0
-	var read_error: Error = OK
-	while true:
-		if not budget.consume_work(1, "layout.xlsx_relationships"):
-			var failure: Dictionary = { "success": false, "relationships": {}, }
-			GFDiagnosticMessage.set_field(
-				failure,
-				"error",
-				GFDiagnosticMessage.get_field(
-					budget.get_report(),
-					"error"
-				)
-			)
-			return failure
-		read_error = parser.read()
-		if read_error != OK:
-			break
-		extension_depth = _xlsx_extension_depth(parser, extension_depth)
-		if extension_depth > 0:
-			continue
-		if parser.get_node_type() != XMLParser.NODE_ELEMENT:
-			continue
-		if _xlsx_local_name(parser.get_node_name()) != "Relationship":
-			continue
-
-		var relation_id: String = _get_xml_attribute(parser, "Id")
-		if relation_id.strip_edges().is_empty() or result.has(relation_id):
-			return _xlsx_relationship_failure()
-		var target: String = _get_xml_attribute(parser, "Target")
-		var relation_type: String = _get_xml_attribute(parser, "Type")
-		result[relation_id] = ""
-		if parser.has_attribute("TargetMode") and _get_xml_attribute(parser, "TargetMode") != "Internal":
-			continue
-		if (
-			target.strip_edges().is_empty()
-			or target.contains(":")
-			or target.contains("#")
-			or target.contains("?")
-		):
-			continue
-		var path: String = _normalize_xlsx_relationship_target("xl/workbook.xml", target)
-		if relation_type in ["http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet", "http://purl.oclc.org/ooxml/officeDocument/relationships/worksheet",]:
-			if path.get_extension().to_lower() == "xml" and not path.contains("/_rels/"):
-				result[relation_id] = path
-		else:
-			other_parts[path] = true
-	if read_error != ERR_FILE_EOF:
-		var failure: Dictionary = { "success": false, "relationships": result, }
-		GFDiagnosticMessage.set_field(
-			failure,
-			"error",
-			GFDiagnosticMessage.create(
-				"config_pipeline.validation.xlsx_relationship_xml",
-				"XLSX xl/_rels/workbook.xml.rels parse failed: %s.",
-				[error_string(read_error)]
-			)
+	for path: String in [
+		"[Content_Types].xml",
+		"_rels/.rels",
+		"xl/_rels/workbook.xml.rels",
+	]:
+		var entry: Dictionary = _zip_read_bytes(
+			session,
+			files,
+			path,
+			max_bytes
 		)
-		return failure
+		if not GFVariantData.get_option_bool(entry, "success"):
+			return entry
+		if not GFVariantData.get_option_bool(entry, "exists"):
+			continue
+		var bytes: PackedByteArray = _get_packed_byte_array_value(entry.get("bytes"))
+		var content_types: bool = path == "[Content_Types].xml"
+		var root: String = "Types" if content_types else "Relationships"
+		var error: Variant = _get_xlsx_xml_structure_error(
+			bytes,
+			root,
+			path,
+			budget
+		)
+		if not GFDiagnosticMessage.raw_text(error).is_empty():
+			return _xlsx_metadata_failure(error)
+		var parser: XMLParser = XMLParser.new()
+		if parser.open_buffer(bytes) != OK:
+			return _xlsx_relationship_failure()
+		var seen: Dictionary = {}
+		var extension_depth: int = 0
+		var read_error: Error = parser.read()
+		while read_error == OK:
+			if not budget.consume_work(1, "layout.xlsx_relationships"):
+				return _xlsx_metadata_failure(
+					GFDiagnosticMessage.get_field(
+						budget.get_report(),
+						"error"
+					)
+				)
+			extension_depth = _xlsx_extension_depth(parser, extension_depth)
+			if parser.get_node_type() == XMLParser.NODE_ELEMENT and extension_depth == 0:
+				var local: String = _xlsx_local_name(parser.get_node_name())
+				if content_types and local in ["Override", "Default"]:
+					if not _index_xlsx_content_type(
+						parser,
+						local,
+						types
+					):
+						return _xlsx_relationship_failure()
+				elif not content_types and local == "Relationship":
+					if not _index_xlsx_relationship(
+						parser,
+						path == "_rels/.rels",
+						seen,
+						relationships,
+						other_parts
+					):
+						return _xlsx_relationship_failure()
+			read_error = parser.read()
+		if read_error != ERR_FILE_EOF:
+			return _xlsx_relationship_failure()
 	return {
 		"success": true,
-		"relationships": result,
+		"relationships": relationships,
 		"other_parts": other_parts,
-		"error": "",
+		"types": types,
 	}
+
+
+## 保留元数据解析或工作预算的原始诊断。
+## [br]
+## @api private
+func _xlsx_metadata_failure(message: Variant) -> Dictionary:
+	var failure: Dictionary = { "success": false }
+	GFDiagnosticMessage.set_field(
+		failure,
+		"error",
+		message
+	)
+	return failure
+
+
+## 包中的显式部件类型优先于按扩展名声明的默认类型。
+## [br]
+## @api private
+func _index_xlsx_content_type(
+	parser: XMLParser,
+	local: String,
+	types: Dictionary
+) -> bool:
+	var key: String
+	if local == "Override":
+		key = _normalize_zip_path(_get_xml_attribute(parser, "PartName")).to_lower()
+	else:
+		var extension: String = _get_xml_attribute(parser, "Extension").to_lower()
+		if extension != "xml":
+			return true
+		key = "*.xml"
+	var content_type: String = _get_xml_attribute(parser, "ContentType").strip_edges().to_lower()
+	if (
+		key.is_empty()
+		or types.has(key)
+		or content_type.is_empty()
+	):
+		return false
+	types[key] = content_type
+	return true
+
+
+## 未细分 XML 的旧工作簿按关系类型识别。专用类型必须与关系一致。
+## [br]
+## @api private
+func _xlsx_tab_type_matches(
+	types: Dictionary,
+	identity: String,
+	kind: String
+) -> bool:
+	var content_type: String = types.get(
+		identity,
+		types.get("*.xml", "")
+	)
+	if content_type in [
+		"",
+		"application/xml",
+		"text/xml",
+	]:
+		return true
+	return content_type == "application/vnd.openxmlformats-officedocument.spreadsheetml.%s+xml" % kind
+
+
+## 两级关系分别判重。只有工作簿声明的内部数据页与图表页可以作为页签。
+## [br]
+## @api private
+func _index_xlsx_relationship(
+	parser: XMLParser,
+	package_root: bool,
+	seen: Dictionary,
+	relationships: Dictionary,
+	other_parts: Dictionary
+) -> bool:
+	var relation_id: String = _get_xml_attribute(parser, "Id")
+	if relation_id.strip_edges().is_empty() or seen.has(relation_id):
+		return false
+	seen[relation_id] = true
+	if parser.has_attribute("TargetMode") and _get_xml_attribute(parser, "TargetMode") != "Internal":
+		return true
+	var target: String = _get_xml_attribute(parser, "Target")
+	if (
+		target.strip_edges().is_empty()
+		or target.contains(":")
+		or target.contains("#")
+		or target.contains("?")
+	):
+		return false
+	var path: String = _normalize_xlsx_relationship_target(
+		"" if package_root else "xl/workbook.xml",
+		target
+	)
+	if path.is_empty():
+		return false
+	var relation_type: String = _get_xml_attribute(parser, "Type")
+	var kind: String = relation_type.get_file()
+	var is_tab: bool = kind in ["worksheet", "chartsheet"] and relation_type.get_base_dir() in ["http://schemas.openxmlformats.org/officeDocument/2006/relationships", "http://purl.oclc.org/ooxml/officeDocument/relationships",]
+	if package_root or not is_tab:
+		other_parts[path.to_lower()] = true
+		return true
+	if path.get_extension().to_lower() != "xml" or path.contains("/_rels/"):
+		return false
+	relationships[relation_id] = { "path": path, "kind": kind }
+	return true
 
 
 ## 按工作簿中的记录选择，保留同一行的名称、声明序号和文件路径。
@@ -1191,6 +1259,12 @@ func _select_xlsx_sheets(
 			)
 		var name: String = str(raw_name)
 		if name.is_empty():
+			if not options.has("sheet_index"):
+				# 默认选择第一个数据页，显式索引始终指向工作簿的原始页签。
+				for sheet: Dictionary in sheets:
+					if sheet["kind"] == "worksheet":
+						index = sheet["sheet_index"]
+						break
 			name = GFVariantData.get_option_string(
 				sheets[index],
 				"name"
@@ -1247,6 +1321,16 @@ func _select_xlsx_sheets(
 				GFDiagnosticMessage.create(
 					"config_pipeline.validation.ambiguous_sheet",
 					"A selected sheet is missing or ambiguous: %s.",
+					[value]
+				),
+				source_path
+			)
+		if match_record["kind"] != "worksheet":
+			return _make_layout_failure(
+				"non_data_sheet",
+				GFDiagnosticMessage.create(
+					"config_pipeline.validation.non_data_sheet",
+					"XLSX tab '%s' is not a data worksheet.",
 					[value]
 				),
 				source_path
@@ -1964,6 +2048,8 @@ func _xlsx_names_valid(
 		"sheets",
 		"sheet",
 		"Relationship",
+		"Override",
+		"Default",
 		"si",
 		"r",
 		"t",
@@ -2084,7 +2170,9 @@ func _get_xlsx_xml_structure_error(
 				root_name = node_name
 				var prefix: String = node_name.get_slice(":", 0) if node_name.contains(":") else ""
 				document_uri = GFVariantData.get_option_string(bindings, prefix)
-				if expected_root == "Relationships":
+				if expected_root == "Types":
+					valid = valid and document_uri in ["http://schemas.openxmlformats.org/package/2006/content-types", "http://purl.oclc.org/ooxml/package/content-types",]
+				elif expected_root == "Relationships":
 					valid = valid and document_uri in ["http://schemas.openxmlformats.org/package/2006/relationships", "http://purl.oclc.org/ooxml/package/relationships",]
 				else:
 					valid = valid and document_uri in ["http://schemas.openxmlformats.org/spreadsheetml/2006/main", "http://purl.oclc.org/ooxml/spreadsheetml/main",]
@@ -2114,6 +2202,8 @@ func _get_xlsx_xml_structure_error(
 						and element_stack.size() == 2
 						and _xlsx_local_name(element_stack[-1]) == "sheets"
 					)
+				if expected_root == "Types" and local in ["Default", "Override"]:
+					valid = valid and element_stack.size() == 1
 				if expected_root == "Relationships" and local == "Relationship":
 					valid = valid and element_stack.size() == 1
 			if not valid or not _xlsx_names_valid(

@@ -64,6 +64,8 @@ var _running: bool = false
 
 ## 用本次独立的时间或步数额度推进，额度耗尽时保留游标。下一次应传入新预算。
 ## [br]
+## 发布前复核整次与单次取消令牌，复核通过后进入提交。此后不保证跨线程抢占。
+## [br]
 ## @api public
 ## [br]
 ## @since 13.0.0
@@ -227,7 +229,7 @@ func _run(slice: GFExecutionBudget) -> void:
 		if not _reserve(slice) or _status != &"pending":
 			break
 		if _stage == &"commit":
-			_commit()
+			_commit(slice)
 			break
 		var available: int = mini(
 			_available(slice),
@@ -288,7 +290,18 @@ func _check_slice(budget: GFExecutionBudget) -> void:
 ## 只在仍有资格提交的终态边界替换一次。
 ## [br]
 ## @api private
-func _commit() -> void:
+func _commit(slice: GFExecutionBudget) -> void:
+	# 整次预算读时钟期间，单次预算的令牌可能已取消。令牌本身也可能重入。
+	if _total != null and not _total.check_cancellation_for_framework():
+		_interrupt(_total)
+		return
+	if _status != &"pending":
+		return
+	if slice != null and not slice.check_cancellation_for_framework():
+		_interrupt(slice)
+		return
+	if _status != &"pending":
+		return
 	if _source.is_released():
 		_fail("source_changed")
 		return

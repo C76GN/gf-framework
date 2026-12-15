@@ -2885,10 +2885,71 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			{"default": "allow", "deny": ["Gf"]},
 		)
 		stats = snapshot.inspect_project(self.project_root).validation_result()["module_api_analysis"]["modules"][0]
-		self.assertTrue(stats["complete"], stats)
+		self.assertFalse(stats["complete"])
+		self.assertEqual([(i["line"], i["reason"]) for i in stats["unresolved"]], [(8, "dynamic_path")])
 		self.assertEqual([(i["line"], i["symbol"]) for i in stats["violation"]], [
 			(9, "Gf"), (9, "Gf.has_architecture"),
 		])
+
+	def test_module_api_receiver_identity_matches_the_engine(self) -> None:
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		source = Path(__file__).with_name("module_receiver_identity.gd.txt").read_text(encoding="utf-8")
+		method = "GFJsonDocumentReader.parse_text"
+		for mode in ("strict", "report"):
+			for script, denied, lines in (
+				(source.partition("func fields()")[0], ["Gf"], [18, 25, 26, 27, 28, 29]),
+				(source, ["Gf.has_architecture", method], [37, 38, 39, 40, 64]),
+				(source.partition("func dispatch()")[0], [method], []),
+			):
+				self._audit_fixture(script, {"default": "allow", "deny": denied, "mode": mode})
+				output = io.StringIO()
+				with contextlib.redirect_stdout(output):
+					code = cli.main(["validate", "--project-root", str(self.project_root)])
+				result = json.loads(output.getvalue())
+				stats = result["module_api_analysis"]["modules"][0]
+				self.assertEqual([hit["line"] for hit in stats["violation"]], lines)
+				unresolved = [] if denied == ["Gf"] else [
+					(45, "get_node", "dynamic_path"),
+					(49, method, "uncertain_dispatch"),
+					(53, method, "uncertain_dispatch"),
+				]
+				self.assertEqual([(i["line"], i["symbol"], i["reason"]) for i in stats["unresolved"]], unresolved)
+				self.assertEqual(stats["complete"], not unresolved)
+				blocked = bool(lines) or mode == "strict"
+				self.assertEqual((code, result["ok"]), (int(blocked), not blocked))
+				self.assertEqual(stats["status"], "blocked" if blocked else "passed_with_unresolved")
+
+	def test_module_api_only_proven_self_aliases_share_field_writes(self) -> None:
+		self._audit_fixture(
+			'extends Node\nvar service = null\nfunc run(other):\n\tvar me = self\n'
+			'\tme["service"] = Gf\n\tself.service.has_architecture()\n'
+			'\tme.service = other\n\tself["service"].has_architecture()\n'
+			'\tself.service = Gf\n\tme = other\n\tme.service.has_architecture()\n'
+			'\treturn service.has_architecture()\n',
+			{"default": "allow", "deny": ["Gf.has_architecture"]},
+		)
+		stats = snapshot.inspect_project(self.project_root).validation_result()["module_api_analysis"]["modules"][0]
+		self.assertEqual([i["line"] for i in stats["violation"]], [6, 12])
+		self.assertTrue(stats["complete"], stats)
+
+	def test_module_api_dynamic_node_paths_respect_mode_and_project_methods(self) -> None:
+		for mode in ("strict", "report"):
+			self._audit_fixture(
+				'extends Node\nclass Local:\n\tfunc get_node(_path): return null\n'
+				'func run(path: NodePath, button: Button):\n\tvar p = ^"/root/Gf"\n'
+				'\tget_node(path)\n\tget_node_or_null(p)\n\tbutton.get_node(path)\n'
+				'\tget_node("Gf")\n\tLocal.new().get_node(path)\n\tget_node("sibling/" + str(path))\n',
+				{"default": "allow", "deny": ["Gf"], "mode": mode},
+			)
+			result = snapshot.inspect_project(self.project_root).validation_result()
+			stats = result["module_api_analysis"]["modules"][0]
+			self.assertEqual(result["ok"], mode == "report")
+			self.assertFalse(stats["complete"])
+			self.assertEqual(stats["violation_count"], 0)
+			self.assertEqual([(i["line"], i["reason"]) for i in stats["unresolved"]], [
+				(line, "dynamic_path") for line in (6, 7, 8, 11)
+			])
 
 	def test_module_api_argument_lambdas_and_typed_dispatch_match_the_engine(self) -> None:
 		source = Path(__file__).with_name("module_dispatch.gd.txt").read_text(encoding="utf-8")

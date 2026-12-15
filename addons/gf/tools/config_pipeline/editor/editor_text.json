@@ -2493,9 +2493,17 @@
     "en": "The configuration type declaration is missing.",
     "zh_CN": "缺少配置类型声明。"
   },
+  "config_pipeline.validation.invalid_sheet_selector": {
+    "en": "sheet_index must be an integer and sheet_name must be a string.",
+    "zh_CN": "sheet_index 必须是整数，sheet_name 必须是字符串。"
+  },
   "config_pipeline.validation.missing_xlsx_sheet": {
     "en": "XLSX sheet not found.",
     "zh_CN": "找不到 XLSX 工作表。"
+  },
+  "config_pipeline.validation.non_data_sheet": {
+    "en": "XLSX tab '%s' is not a data worksheet.",
+    "zh_CN": "XLSX 页签“%s”不是数据表。"
   },
   "config_pipeline.validation.null_column": {
     "en": "The field declaration is empty.",
@@ -2824,12 +2832,12 @@
     "zh_CN": "写 manifest"
   },
   "config_pipeline.xlsx_sheet_name_leave_empty_to_use_sheet": {
-    "en": "XLSX sheet name (leave empty to use sheet_index, which defaults to the first sheet)",
-    "zh_CN": "XLSX Sheet 名（空表示 sheet_index，默认首表）"
+    "en": "XLSX sheet name (leave empty to use sheet_index or the first data worksheet)",
+    "zh_CN": "XLSX 页签名（留空使用 sheet_index，默认首张数据表）"
   },
   "config_pipeline.validation.xlsx_xml_namespace": {
-    "en": "XLSX %s parse failed: invalid namespace on %s.",
-    "zh_CN": "XLSX %s 解析失败，%s 的命名空间无效。"
+    "en": "XLSX %s parse failed: invalid namespace, attribute or element placement on %s.",
+    "zh_CN": "XLSX %s 解析失败，%s 的命名空间、属性或元素位置无效。"
   },
   "config_pipeline.validation.xlsx_invalid_relationship": {
     "en": "XLSX workbook relationships are missing, invalid or ambiguous.",

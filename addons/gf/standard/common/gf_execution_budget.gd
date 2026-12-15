@@ -349,21 +349,7 @@ func check_output_length(output_length: int, source_span: Variant = null) -> boo
 ## [br]
 ## @schema source_span: Variant，可传 GFSourceSpan 或兼容字典。
 func check(source_span: Variant = null) -> bool:
-	if _violated:
-		return false
-	if _invalid_cancel_token:
-		_mark_violation(
-			&"invalid_cancel_token",
-			"cancel_token must be a GFCancellationView or null.",
-			source_span
-		)
-		return false
-	if cancel_token != null and cancel_token.is_cancel_requested():
-		_mark_violation(
-			&"cancelled",
-			"Execution was cancelled.",
-			source_span
-		)
+	if not check_cancellation_for_framework(source_span):
 		return false
 	if max_elapsed_msec > 0 and get_elapsed_msec() > max_elapsed_msec:
 		_mark_violation(
@@ -505,6 +491,37 @@ func get_debug_snapshot() -> Dictionary:
 		"violation_message": _violation_message,
 		"metadata": metadata.duplicate(true),
 	}
+
+
+# --- 框架内部方法 ---
+
+## 在不可逆操作前复核取消和已发生的违规，不读时钟或增加步数。
+## [br]
+## @api framework_internal
+## [br]
+## @param source_span: 可选源码定位。
+## [br]
+## @schema source_span: Variant，可传 GFSourceSpan 或兼容字典。
+## [br]
+## @return 尚未取消且预算有效时返回 true。
+func check_cancellation_for_framework(source_span: Variant = null) -> bool:
+	if _violated:
+		return false
+	if _invalid_cancel_token:
+		_mark_violation(
+			&"invalid_cancel_token",
+			"cancel_token must be a GFCancellationView or null.",
+			source_span
+		)
+		return false
+	if cancel_token != null and cancel_token.is_cancel_requested():
+		_mark_violation(
+			&"cancelled",
+			"Execution was cancelled.",
+			source_span
+		)
+		return false
+	return true
 
 
 # --- 私有/辅助方法 ---

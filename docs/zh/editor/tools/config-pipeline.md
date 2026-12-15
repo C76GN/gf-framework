@@ -15,7 +15,7 @@
 3. 运行 `config/examples/read_config.tscn`，应看到 Potion 和 Ether。读取示例使用真实数据库路径，通过 `GFResourceConfigProvider.from_database()` 显式创建 Provider，不要求项目安装全局配置单例。
 4. 修改 CSV 后重新导出。工作台显示旧结果已过期，不自动改写来源或执行导出。
 
-已有 CSV/XLSX 可使用 **新建任务**，填写来源、数据库名、输出目录，再保存 Profile。来源页可选择格式、表名、Sheet 和物理表头行；非空 Sheet 名优先，空名使用 `sheet_index`。省略索引时默认首表，显式索引必须是范围内的非负 `int`，包括同时指定名称的情况。字符串、浮点数、布尔值和 `null` 均拒绝。只读预览显示实际 Sheet、总行数和前 100 行 / 32 列。XLSX 不计算公式，可能读取 Excel 已保存的缓存值；缓存不保证最新。CSV/XLSX 类型声明错误显示真实表头或类型行及原始列，双击问题定位来源文件；JSON 没有真实坐标时不会构造行列号。
+已有 CSV/XLSX 可使用 **新建任务**，填写来源、数据库名、输出目录，再保存 Profile。来源页可选择格式、表名、Sheet 和物理表头行；非空 Sheet 名优先，空名使用 `sheet_index`。未指定名称和索引时读取首张数据表，显式索引必须是范围内的非负 `int`，包括同时指定名称的情况。字符串、浮点数、布尔值和 `null` 均拒绝。只读预览显示实际 Sheet、总行数和前 100 行 / 32 列。XLSX 不计算公式，可能读取 Excel 已保存的缓存值；缓存不保证最新。CSV/XLSX 类型声明错误显示真实表头或类型行及原始列，双击问题定位来源文件；JSON 没有真实坐标时不会构造行列号。
 
 ### 预设、草稿与保存
 
@@ -275,7 +275,7 @@ godot --headless --path <project> -s res://addons/gf/tools/config_pipeline/gf_co
 
 CSV 与 XLSX 会复用同一套表格预处理选项：`parse_options.comment_prefixes` 可过滤本地备注行和备注列，`comment_row_prefixes` / `comment_column_prefixes` 可分开控制；`condition_symbols` 配合 `enable_condition_directives` 可保留简单 `#if SYMBOL ...` / `#endif` 块内命中的数据行。`#if` 必须至少声明一个 symbol，裸指令会在对应物理行终止导入。这些选项只处理通用表格结构，不表达业务分端规则，复杂表达式或发布矩阵仍应放在项目流水线层。
 
-XLSX 默认读取 workbook 中的第一个 sheet，也可以通过 `parse_options.sheet_name` 或 `parse_options.sheet_index` 选择工作表，通过 `parse_options.header_row` 指定普通布局的表头行。解析器限制 workbook entry 数量、行数、列数和单元格数量；`sharedStrings.xml`、`workbook.xml`、关系表和选中的 worksheet 任一 XML 非正常结束、根不完整或存在截断尾部都会整表失败。`max_xlsx_file_bytes` 的负值只关闭项目配置的文件预算；共享 ZIP 读取边界仍有框架绝对 archive 与累计解压硬上限。结构化布局支持表头合并及显式多 sheet 合并；公式计算、样式日期语义、数据区合并填充、策划提交流程和分端发布策略由项目处理。
+XLSX 默认读取工作簿中的第一张数据表，显式索引按包含图表页的原始顺序计算，也可以通过 `parse_options.sheet_name` 或 `parse_options.sheet_index` 选择工作表，通过 `parse_options.header_row` 指定普通布局的表头行。解析器限制 workbook entry 数量、行数、列数和单元格数量；`sharedStrings.xml`、`workbook.xml`、关系表和选中的 worksheet 任一 XML 非正常结束、根不完整或存在截断尾部都会整表失败。`max_xlsx_file_bytes` 的负值只关闭项目配置的文件预算；共享 ZIP 读取边界仍有框架绝对 archive 与累计解压硬上限。结构化布局支持表头合并及显式多 sheet 合并；公式计算、样式日期语义、数据区合并填充、策划提交流程和分端发布策略由项目处理。
 
 CSV / JSON / ConfigFile 的 Reader 默认用 `max_source_file_bytes = 64 MiB` 在读取前限制单文件，并与 Layout、Validation 共用本次构建的有限工作预算。文件局部限额不能替代批次累计额度；两者也不能证明原生解析峰值内存或主线程时间具有相同上界。处理不受信来源时，项目仍应收紧输入容量并执行来源级预检，必要时使用独立进程隔离。
 

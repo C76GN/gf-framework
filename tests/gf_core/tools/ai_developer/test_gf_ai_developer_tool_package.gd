@@ -131,6 +131,57 @@ func test_module_api_node_path_receivers_match_the_engine() -> void:
 		)
 
 
+func test_module_api_receiver_identity_matches_the_engine() -> void:
+	var script: GDScript = GDScript.new()
+	script.source_code = FileAccess.get_file_as_string("res://tests/gf_core/tools/ai_developer/module_receiver_identity.gd.txt")
+	var result: Error = script.reload()
+	assert_eq(result, OK)
+	if result != OK:
+		return
+	var instance: Node = script.new()
+	add_child_autofree(instance)
+	var nodes: Array = GFVariantData.as_array(instance.call(&"known_paths"))
+	assert_eq(
+		nodes.size(),
+		5
+	)
+	for node: Variant in nodes:
+		assert_true(is_same(node, Gf))
+	var fields: Array = GFVariantData.as_array(instance.call(&"fields"))
+	assert_eq(
+		fields.size(),
+		4
+	)
+	for value: Variant in fields:
+		assert_eq(
+			GFVariantData.to_bool(value),
+			Gf.has_architecture()
+		)
+	assert_true(
+		is_same(
+			instance.call(&"lookup", ^"/root/Gf"),
+			Gf
+		)
+	)
+	assert_true(
+		is_same(
+			instance.call(&"lookup", ^"."),
+			instance
+		)
+	)
+	assert_eq(
+		GFVariantData.as_array(instance.call(&"dispatch")),
+		[
+			true,
+			false,
+			true,
+			false,
+			false,
+			true,
+		]
+	)
+
+
 func test_module_api_argument_lambdas_and_typed_dispatch_match_the_engine() -> void:
 	var script: GDScript = GDScript.new()
 	script.source_code = FileAccess.get_file_as_string("res://tests/gf_core/tools/ai_developer/module_dispatch.gd.txt")

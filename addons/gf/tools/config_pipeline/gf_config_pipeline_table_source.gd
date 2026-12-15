@@ -109,7 +109,7 @@ const FORMAT_XLSX: StringName = &"xlsx"
 ## ignored_columns 必须明确列出忽略列，未绑定列的非空数据失败。
 ## orientation=columns 转置逻辑布局但保留物理来源；header_rows 使用转置后的坐标。
 ## 结构化模式不能混用旧 header_row、注释列/行或条件指令选项；XLSX 合并区域只允许表头内，
-## sheet_index 省略时默认为 0。提供时必须为工作表范围内的非负 int。非空 sheet_name 优先选择。
+## 未指定时读取首张数据表。sheet_index 为工作簿原页签顺序的零基 int，包含图表页。非空 sheet_name 优先。选中图表页会报错。
 ## [br]
 ## sheet_names 可按明确顺序合并多工作表，不跨工作表续行，也不隐式合并同名记录。
 ## [br]

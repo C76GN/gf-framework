@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFPointGridIndex2D" path="addons/gf/standard/utilities/spatial/gf_point_grid_index_2d.gd" module="standard" extends="RefCounted" classDigest="1e308e42682832fe31bea68c30f0d6da71ff53a68f8b34818e83e687d1c77386">
+	<description>GFPointGridIndex2D: 为两列有符号 32 位整数坐标同步建立规则网格，查询闭区间覆盖的原行号。
+只生成候选。坐标、行序或资格有变时由生产者重建或清除。单实例串行使用，不持有输入列。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">runtime_service</tag>
+		<tag name="since">13.0.0</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants>
+		<member kind="const" name="DEFAULT_INDEX_BYTES">
+			<signature>const DEFAULT_INDEX_BYTES: int = 32 * 1024 * 1024</signature>
+			<description>默认索引数值载荷上限，包含重建所需的行格号暂存列。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">13.0.0</tag>
+			</tags>
+		</member>
+		<member kind="const" name="SCAN_REQUIRED">
+			<signature>const SCAN_REQUIRED: int = -1</signature>
+			<description>索引不可用或输出容量不足时建议直接扫描原列。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">13.0.0</tag>
+			</tags>
+		</member>
+		<member kind="const" name="INVALID_QUERY">
+			<signature>const INVALID_QUERY: int = -2</signature>
+			<description>查询半径无效。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">13.0.0</tag>
+			</tags>
+		</member>
+	</constants>
+	<properties />
+	<methods>
+		<member kind="method" name="clear">
+			<signature>func clear() -&gt; void:</signature>
+			<description>清除索引和暂存列。之后查询返回 SCAN_REQUIRED，直到下次重建成功。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">13.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="rebuild">
+			<signature>func rebuild( xs: PackedInt32Array, ys: PackedInt32Array, cell_size: int, max_index_bytes: int = DEFAULT_INDEX_BYTES ) -&gt; Error:</signature>
+			<description>批量重建。开始时旧索引立即失效，失败后不会返回旧行号。空列可成功建表。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">xs: 按原行号排列的 X 坐标。</tag>
+				<tag name="param">ys: 同长度同顺序的 Y 坐标。</tag>
+				<tag name="param">cell_size: 正整数格边长，格线以世界坐标零点为基准。</tag>
+				<tag name="param">max_index_bytes: 索引与暂存列的数值载荷上限，不含输入、调用方输出和分配器开销。</tag>
+				<tag name="return">OK 表示已建表，参数错误返回 ERR_INVALID_PARAMETER，跨度或载荷超限返回 ERR_OUT_OF_MEMORY，调用方可直接扫描。</tag>
+				<tag name="since">13.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="count_candidates">
+			<signature>func count_candidates(center: Vector2i, radius: int) -&gt; int:</signature>
+			<description>查询覆盖格内的候选数，不枚举行号。项目可先按实际数量决定是否直接扫描。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">center: 整数查询中心。</tag>
+				<tag name="param">radius: 非负半径，两轴都包含两侧端点。</tag>
+				<tag name="return">候选数、SCAN_REQUIRED 或 INVALID_QUERY。</tag>
+				<tag name="since">13.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="query_into">
+			<signature>func query_into( center: Vector2i, radius: int, output: PackedInt32Array ) -&gt; int:</signature>
+			<description>按格 Y、格 X、原行号升序写入候选。只写返回数量对应的前缀，尾部不变。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">center: 整数查询中心。</tag>
+				<tag name="param">radius: 非负半径。按闭区间外接方框覆盖的格取候选，精确距离由调用方复核。</tag>
+				<tag name="param">output: 调用方预分配的行号缓冲，不能与仍需使用的坐标列共用。长度也是本次可接受的候选上限。</tag>
+				<tag name="return">成功返回写入数。容量不足或无有效索引返回 SCAN_REQUIRED，负半径返回 INVALID_QUERY。负值时不写入。</tag>
+				<tag name="since">13.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_index_bytes">
+			<signature>func get_index_bytes() -&gt; int:</signature>
+			<description>获取当前索引及重建暂存列的数值载荷字节数。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">三个 PackedInt32Array 的逻辑字节总数。</tag>
+				<tag name="since">13.0.0</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>
