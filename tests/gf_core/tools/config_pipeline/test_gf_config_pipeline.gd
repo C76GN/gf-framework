@@ -739,6 +739,8 @@ func test_pipeline_xlsx_resolves_scoped_namespace_uris() -> void:
 		{ "shared_strings": strings.replace(main, "urn:wrong") },
 		{ "worksheet": xml.replace(main, "urn:wrong") },
 		{ "workbook": workbook.replace(rel, "urn:wrong") },
+		{ "workbook": workbook.replace("z:id=", "id=") },
+		{ "workbook": "" },
 		{ "workbook": workbook.replace("z:id=", "missing:id=") },
 		{ "worksheet": xml.replace("<x:sheetData>", '<x:sheetData xmlns:x="urn:wrong">') },
 		{ "relationships": rels.replace("xmlns:p=", "xmlns:q=") },
@@ -767,6 +769,225 @@ func test_pipeline_xlsx_resolves_scoped_namespace_uris() -> void:
 			var table: GFConfigTableResource = _get_table_from_result(result)
 			var item_name: String = table.records[0].name
 			assert_eq(item_name, "apple")
+
+
+func test_strict_xlsx_export_preserves_sheet_order_across_prefixes_and_rejects_invalid_parts() -> void:
+	var uri: String = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+	var workbook: String = _xlsx_workbook_xml("First").replace("</sheets>", '<sheet name="Second" sheetId="2" r:id="rId2"/></sheets>')
+	var rels: String = _xlsx_workbook_relationships_xml().replace("sheet1.xml", "sheet2.xml").replace("</Relationships>", '<Relationship Id="rId2" Target="worksheets/sheet1.xml"/></Relationships>')
+	var sheet: String = _xlsx_sheet_xml(
+		[
+			PackedStringArray(
+				[
+					"id",
+					"name",
+					"power",
+				]
+			),
+			PackedStringArray(
+				[
+					"1",
+					"fruit",
+					"9",
+				]
+			),
+		]
+	).replace('t="inlineStr"><is><t>fruit</t></is>', 't="s"><v>0</v>')
+	var strings: String = '<sst xmlns="%s"><si><t>apple</t></si><si><t>pear</t></si></sst>' % uri
+	var root: String = "user://gf347-" + GFUuid.generate_v4()
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = &"order"
+	profile.output_path = _track_path(root + ".tres")
+	for index: int in 2:
+		var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+		source.source_path = root + ".xlsx"
+		source.table_name = StringName("items%d" % index)
+		source.schema = _make_item_schema()
+		source.schema.table_name = source.table_name
+		source.parse_options = { "sheet_index": index }
+		profile.sources.append(source)
+	var path: String = _track_path(root + "-profile.tres")
+	assert_eq(
+		ResourceSaver.save(profile, path),
+		OK
+	)
+	var runner: GFConfigPipelineRunner = GFConfigPipelineRunner.new()
+	var expected: Array = []
+	var options: Dictionary = { "strict": true, "write_manifest": false }
+	for prefix: String in [
+		"",
+		"x",
+		"表",
+		"invalid",
+		"missing",
+	]:
+		var data: String = sheet
+		var shared: String = strings
+		if prefix == "missing":
+			shared = strings.replace(
+				' xmlns="%s"' % uri,
+				""
+			)
+		elif not prefix.is_empty():
+			data = _prefix_xlsx_part(sheet, prefix)
+			shared = _prefix_xlsx_part(strings, prefix)
+			if prefix == "invalid":
+				shared = shared.replace(uri, "urn:wrong")
+		var _xlsx: String = _write_xlsx_with_xml_overrides(
+			root + ".xlsx",
+			"First",
+			[],
+			{
+				"workbook": workbook,
+				"relationships": rels,
+				"worksheet": data,
+				"second_sheet": data.replace(">0<", ">1<"),
+				"shared_strings": shared,
+			}
+		)
+		var previous: String = FileAccess.get_sha256(profile.output_path) if FileAccess.file_exists(profile.output_path) else ""
+		var dry: Dictionary = runner.export_profile_path(
+			path,
+			options.merged({ "dry_run": true })
+		)
+		if previous.is_empty():
+			assert_false(FileAccess.file_exists(profile.output_path))
+		else:
+			assert_eq(
+				FileAccess.get_sha256(profile.output_path),
+				previous
+			)
+		var saved: Dictionary = runner.export_profile_path(path, options)
+		var valid: bool = prefix not in ["invalid", "missing"]
+		assert_eq(
+			GFVariantData.get_option_bool(dry, "success"),
+			valid,
+			str(dry.get("error"))
+		)
+		assert_eq(
+			GFVariantData.get_option_bool(saved, "success"),
+			valid,
+			str(saved.get("error"))
+		)
+		if not valid:
+			assert_eq(
+				FileAccess.get_sha256(profile.output_path),
+				previous
+			)
+			continue
+		if not saved["success"]:
+			continue
+		var db: GFConfigDatabaseResource = _load_database_resource(profile.output_path)
+		assert_eq(
+			db.tables.size(),
+			2
+		)
+		var actual: Array = []
+		for table: GFConfigTableResource in db.tables:
+			actual.append([table.table_name, table.records])
+		if prefix.is_empty():
+			assert_eq(
+				GFVariantData.get_option_string(
+					db.tables[0].records[0],
+					"name"
+				),
+				"pear"
+			)
+			assert_eq(
+				GFVariantData.get_option_string(
+					db.tables[1].records[0],
+					"name"
+				),
+				"apple"
+			)
+			expected = actual
+		else:
+			assert_eq(actual, expected)
+
+
+func _prefix_xlsx_part(xml: String, prefix: String) -> String:
+	var body: String = xml.substr(xml.find("?>") + 2) if xml.begins_with("<?xml") else xml
+	return body.replace(
+		"xmlns=",
+		"xmlns:%s=" % prefix
+	).replace(
+		"<",
+		"<%s:" % prefix
+	).replace(
+		"<%s:/" % prefix,
+		"</%s:" % prefix
+	)
+
+
+func test_xlsx_selectors_share_one_validated_sheet_identity() -> void:
+	var second: String = '<sheet name="Second" sheetId="2" r:id="rId2"/>'
+	var workbook: String = _xlsx_workbook_xml("First").replace(
+		"</sheets>",
+		second + "</sheets>"
+	)
+	var relation: String = '<Relationship Id="rId2" Target="worksheets/sheet2.xml"/>'
+	var rels: String = _xlsx_workbook_relationships_xml().replace(
+		"</Relationships>",
+		relation + "</Relationships>"
+	)
+	var xml: String = _xlsx_sheet_xml(
+		[
+			PackedStringArray(["id"]),
+			PackedStringArray(["1"]),
+		]
+	)
+	var parts: Dictionary = {
+		"workbook": workbook,
+		"relationships": rels,
+		"worksheet": xml,
+		"second_sheet": xml,
+	}
+	var variants: Array[Dictionary] = [
+		{},
+		{ "workbook": workbook.replace("Second", "First") },
+		{ "workbook": workbook.replace('sheetId="2"', 'sheetId="1"') },
+		{ "relationships": rels.replace("sheet2.xml", "sheet1.xml") },
+		{ "relationships": rels.replace("sheet2.xml", "./sheet1.xml") },
+	]
+	for variant: Dictionary in variants:
+		var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+		source.source_path = _write_xlsx_with_xml_overrides(
+			"user://gf_sheet_identity_%d.xlsx" % Time.get_ticks_usec(),
+			"First",
+			[],
+			parts.merged(variant, true)
+		)
+		source.source_format = GFConfigPipelineTableSource.FORMAT_XLSX
+		var sheet_name: String = "First" if variant.has("workbook") else "Second"
+		var selectors: Array[Dictionary] = [
+			{ "sheet_name": sheet_name },
+			{ "sheet_index": 1 },
+			{
+				"sheet_names": [sheet_name],
+			},
+		]
+		for options: Dictionary in selectors:
+			source.parse_options = options
+			var read_result: Dictionary = GFConfigPipelineReaderStage.new().read_source(source)
+			var result: Dictionary = GFConfigPipelineLayoutStage.new().decode_source(source, read_result)
+			var success: bool = GFVariantData.get_option_bool(result, "success")
+			assert_eq(
+				success,
+				variant.is_empty(),
+				str(options)
+			)
+			if variant.is_empty() and success:
+				var sheets: Array = GFVariantData.get_option_array(result, "sheets")
+				assert_eq(
+					sheets,
+					[
+						{
+							"sheet_name": "Second",
+							"sheet_index": 1,
+							"sheet_path": "xl/worksheets/sheet2.xml",
+						},
+					]
+				)
 
 
 func test_sheet_order_requires_unambiguous_relationships_and_ignores_extensions() -> void:
@@ -945,7 +1166,7 @@ func test_pipeline_xlsx_empty_shared_strings_consume_string_count_budget() -> vo
 				]
 			),
 		],
-		{ "shared_strings": "<sst><si/><si/></sst>", }
+		{ "shared_strings": "<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><si/><si/></sst>", }
 	)
 	source.source_format = GFConfigPipelineTableSource.FORMAT_XLSX
 	source.schema = _make_item_schema()

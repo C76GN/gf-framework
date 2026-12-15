@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from . import catalog
+from . import catalog, module_api
 from .constants import (
 	CONTRACT_SCHEMA_VERSION,
 	DEFAULT_CONTRACT_PATH,
@@ -127,7 +127,7 @@ def load_contract(
 	raw_schema_version = data.get("schema_version")
 	schema_version = raw_schema_version if isinstance(raw_schema_version, int) and not isinstance(raw_schema_version, bool) else 0
 	migration_required = schema_version > 0 and schema_version != CONTRACT_SCHEMA_VERSION
-	migration_available = schema_version in (1, 2, 3, 4, 5) and CONTRACT_SCHEMA_VERSION == 6
+	migration_available = schema_version in (1, 2, 3, 4, 5, 6) and CONTRACT_SCHEMA_VERSION == 7
 	if migration_required and migration_available:
 		issues = [_issue(
 			"error",
@@ -280,7 +280,7 @@ def _semantic_issues(data: dict[str, Any], project_root: Path) -> list[dict[str,
 			"$.framework.adapter_boundaries",
 			f"Module and adapter ids share one dependency namespace and must be distinct: {component_id}.",
 		))
-	known_dependencies = module_ids.union(adapter_ids).union({"gf", "godot"})
+	known_dependencies = module_ids.union(adapter_ids).union({"godot"})
 	capability_owners = module_ids.union(adapter_ids).union({"project"})
 	known_recipes = catalog.known_recipe_ids()
 	for index, requirement in enumerate(capability_requirements):
@@ -357,9 +357,15 @@ def _semantic_issues(data: dict[str, Any], project_root: Path) -> list[dict[str,
 				f"$.framework.capability_requirements[{index}].recipes",
 				f"Selected Recipe for {capability_id} requires one package from: {', '.join(group)}.",
 			))
+	issues.extend(module_api.validate_rules(modules))
 	for index, module in enumerate(modules):
 		allowed = _string_set(module, "allowed_dependencies")
 		blocked = _string_set(module, "forbidden_dependencies")
+		if "gf" in allowed or "gf" in blocked:
+			issues.append(_issue(
+				"error", "module_gf_dependency_removed", f"$.architecture.modules[{index}]",
+				"Remove gf from dependencies. Use gf_api for reviewed GF symbols, or omit it for project policy only.",
+			))
 		for dependency_id in sorted(allowed.intersection(blocked)):
 			issues.append(_issue(
 				"error",
@@ -367,12 +373,12 @@ def _semantic_issues(data: dict[str, Any], project_root: Path) -> list[dict[str,
 				f"$.architecture.modules[{index}]",
 				f"Dependency {dependency_id} is both allowed and forbidden.",
 			))
-		for dependency_id in sorted(allowed.union(blocked) - known_dependencies):
+		for dependency_id in sorted(allowed.union(blocked) - known_dependencies - {"gf"}):
 			issues.append(_issue(
 				"error",
 				"unknown_module_dependency",
 				f"$.architecture.modules[{index}]",
-				f"Dependency target is not a declared module, adapter, gf, or godot: {dependency_id}.",
+				f"Dependency target is not a declared module, adapter, or godot: {dependency_id}.",
 			))
 		for root_index, raw_path in enumerate(module.get("roots", [])):
 			if isinstance(raw_path, str):

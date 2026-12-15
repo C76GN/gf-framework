@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://gf-framework.dev/schemas/project-contract-v6.json",
+  "$id": "https://gf-framework.dev/schemas/project-contract-v7.json",
   "title": "GF Project Intent Contract",
   "type": "object",
   "additionalProperties": false,
@@ -18,7 +18,7 @@
   "properties": {
     "schema_version": {
       "type": "integer",
-      "const": 6
+      "const": 7
     },
     "project": {
       "type": "object",
@@ -266,6 +266,23 @@
                 "items": {
                   "type": "string",
                   "pattern": "^[a-z][a-z0-9_-]*$"
+                }
+              },
+              "gf_api": {
+                "description": "Optional direct public GF symbol policy. Applies in addition to project package usage. Unresolved references prevent verification.",
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["default"],
+                "properties": {
+                  "default": {"type": "string", "enum": ["allow", "deny"]},
+                  "allow": {
+                    "type": "array", "maxItems": 256, "uniqueItems": true,
+                    "items": {"type": "string", "minLength": 1, "maxLength": 256}
+                  },
+                  "deny": {
+                    "type": "array", "maxItems": 256, "uniqueItems": true,
+                    "items": {"type": "string", "minLength": 1, "maxLength": 256}
+                  }
                 }
               },
               "ownership": {

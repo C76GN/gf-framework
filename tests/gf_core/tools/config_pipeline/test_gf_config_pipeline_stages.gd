@@ -434,7 +434,7 @@ func test_layout_stage_admits_parse_overrides_before_copying() -> void:
 func test_xlsx_layout_xml_depth_counts_document_root_as_zero() -> void:
 	var source_path: String = _write_xlsx_budget_fixture(
 		"user://gf_config_pipeline_xlsx_depth_%d.xlsx" % Time.get_ticks_usec(),
-		"<worksheet><sheetData><row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>name</t></is></c></row><row r=\"2\"><c r=\"A2\" t=\"inlineStr\"><is><t>Cat</t></is></c></row></sheetData></worksheet>"
+		"<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData><row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>name</t></is></c></row><row r=\"2\"><c r=\"A2\" t=\"inlineStr\"><is><t>Cat</t></is></c></row></sheetData></worksheet>"
 	)
 	var source: GFConfigPipelineTableSource = _make_source(source_path)
 	var accepted_budget: GFConfigWorkBudget = GFConfigWorkBudget.new({ "max_depth": 5 })
@@ -471,10 +471,10 @@ func test_xlsx_layout_input_budget_counts_resolved_cells_before_trim_or_overwrit
 	var repeated_text: String = " 猫 ".repeat(128)
 	var duplicate_count: int = 8
 	var repeated_cell: String = "<c r=\"A2\" t=\"s\"><v>1</v></c>"
-	var worksheet: String = "<worksheet><sheetData><row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c></row><row r=\"2\">"
+	var worksheet: String = "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData><row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c></row><row r=\"2\">"
 	worksheet += repeated_cell.repeat(duplicate_count)
 	worksheet += "<c r=\"A2\" t=\"s\"><v>2</v></c></row><row r=\"3\"><c r=\"A3\" t=\"s\"><v>1</v></c></row></sheetData></worksheet>"
-	var shared_strings: String = "<sst><si><t>name</t></si><si><t>%s</t></si><si><t>Cat</t></si></sst>" % repeated_text
+	var shared_strings: String = "<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><si><t>name</t></si><si><t>%s</t></si><si><t>Cat</t></si></sst>" % repeated_text
 	var source_path: String = _write_xlsx_budget_fixture(
 		"user://gf_config_pipeline_xlsx_input_%d.xlsx" % Time.get_ticks_usec(),
 		worksheet,

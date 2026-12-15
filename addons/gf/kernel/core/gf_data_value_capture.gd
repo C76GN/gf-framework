@@ -4,6 +4,14 @@
 extends RefCounted
 
 
+# --- 常量 ---
+
+## Godot 原生深复制有独立的递归上限。更深的树先逐层分离，再复制剩余子树。
+## [br]
+## @api private
+const _NATIVE_COPY_DEPTH: int = 100
+
+
 # --- 框架内部方法 ---
 
 ## 隔离纯值树，失败时丢弃全部部分副本。
@@ -22,17 +30,78 @@ extends RefCounted
 ## [br]
 ## @schema return: Dictionary with ok, value, error_kind, error_path, limit_kind, limit, observed, counts_complete, items, packed_items, payload_bytes and maximum_depth.
 static func capture(value: Variant, limits: Dictionary = {}) -> Dictionary:
-	var operation: _Capture = _Capture.new(limits)
-	var copied: Variant = operation._copy_value(
-		value,
-		"$",
-		0
-	)
-	var _within_budget: bool = operation._check("$")
-	var report: Dictionary = operation._report
-	report["counts_complete"] = report["ok"]
-	report["value"] = copied if report["ok"] else null
-	return report
+	return _Capture.new(limits).run(value)
+
+
+## 按常驻成本检查或隔离纯值树。连续载荷单独计费，检查过程不创建输出树。
+## [br]
+## @api framework_internal
+## [br]
+## @param value: 调用期间保持稳定的纯 Variant。
+## [br]
+## @schema value: Pure Variant tree accepted by capture().
+## [br]
+## @param limits: 访问项数、深度和估算字节数上限。
+## [br]
+## @schema limits: Dictionary with max_items, max_depth and max_estimated_bytes.
+## [br]
+## @param measure_only: 仅计量，不返回 value。
+## [br]
+## @return 常驻成本计量和可选的独立副本。
+## [br]
+## @schema return: Dictionary with ok, error_kind, error_path, limit_kind, limit, observed, counts_complete, items, packed_items, estimated_bytes, maximum_depth and optional value.
+static func capture_storage(
+	value: Variant,
+	limits: Dictionary,
+	measure_only: bool
+) -> Dictionary:
+	return _Capture.new(limits, true).run(value, measure_only)
+
+
+## 复制已通过准入的纯值树。顶层 Packed 数组也必须与内部存储隔离。
+## [br]
+## @api framework_internal
+## [br]
+## @param value: 已捕获的有限无环值树。
+## [br]
+## @schema value: A successfully captured pure value.
+## [br]
+## @param maximum_depth: 本次成功捕获报告中的最大深度。
+## [br]
+## @return 独立的值副本。
+## [br]
+## @schema return: Detached value of the same type.
+static func copy_captured(value: Variant, maximum_depth: int) -> Variant:
+	match typeof(value):
+		TYPE_ARRAY:
+			var values: Array = value
+			if maximum_depth <= _NATIVE_COPY_DEPTH:
+				return values.duplicate(true)
+			var result: Array = values.duplicate()
+			for index: int in values.size():
+				result[index] = copy_captured(
+					values[index],
+					maximum_depth - 1
+				)
+			return result
+		TYPE_DICTIONARY:
+			var values: Dictionary = value
+			if maximum_depth <= _NATIVE_COPY_DEPTH:
+				return values.duplicate(true)
+			var result: Dictionary = _Capture.empty_dictionary_like(values)
+			for key: Variant in values:
+				var copied_key: Variant = copy_captured(
+					key,
+					maximum_depth - 1
+				)
+				result[copied_key] = copy_captured(
+					values[key],
+					maximum_depth - 1
+				)
+			return result
+	if typeof(value) >= TYPE_PACKED_BYTE_ARRAY and typeof(value) <= TYPE_PACKED_VECTOR4_ARRAY:
+		return _Capture.duplicate_packed(value)
+	return value
 
 
 # --- 内部类 ---
@@ -43,7 +112,25 @@ static func capture(value: Variant, limits: Dictionary = {}) -> Dictionary:
 class _Capture extends RefCounted:
 
 
+	# --- 常量 ---
+
+	## 常驻成本中每项的固定开销，包含定长值本身。
+	## [br]
+	## @api private
+	const _ITEM_BYTES: int = 64
+
+
 	# --- 私有变量 ---
+
+	## 常驻成本使用确定性预算，逻辑载荷额外支持取消和超时。
+	## [br]
+	## @api private
+	var _storage: bool = false
+
+	## 预检复用全部准入步骤，但不构造输出树。
+	## [br]
+	## @api private
+	var _measure_only: bool = false
 
 	## 调用完成后交付的计量；部分树不进入失败报告。
 	## [br]
@@ -58,7 +145,6 @@ class _Capture extends RefCounted:
 		"counts_complete": false,
 		"items": 0,
 		"packed_items": 0,
-		"payload_bytes": 0,
 		"maximum_depth": 0,
 	}
 
@@ -94,12 +180,25 @@ class _Capture extends RefCounted:
 	## 固定本次限制；非法配置在触碰输入前失败。
 	## [br]
 	## @api private
-	func _init(limits: Dictionary) -> void:
+	func _init(limits: Dictionary, storage: bool = false) -> void:
+		_storage = storage
+		if _storage:
+			_report["estimated_bytes"] = 0
+			_limits = {
+				"max_items": 0,
+				"max_depth": 0,
+				"max_estimated_bytes": 0,
+			}
+			if limits.size() != _limits.size():
+				_fail("invalid_limits", "$")
+				return
+		else:
+			_report["payload_bytes"] = 0
 		for key: Variant in limits:
 			if not (key is String or key is StringName):
 				_fail("invalid_limits", "$")
 				return
-			if key == "cancel_token":
+			if not _storage and key == "cancel_token":
 				if limits[key] != null and not limits[key] is GFCancellationView:
 					_fail("invalid_limits", "$")
 					return
@@ -117,130 +216,13 @@ class _Capture extends RefCounted:
 			_fail("invalid_limits", "$")
 
 
-	# --- 私有/辅助方法 ---
+	# --- 框架内部方法 ---
 
-	## 每个值按出现次数计量；共享子树在不同位置独立捕获。
+	## 建立保留键和值类型的空字典。
 	## [br]
-	## @api private
-	func _copy_value(
-		value: Variant,
-		path: String,
-		depth: int
-	) -> Variant:
-		if not _check(path) or not _consume(
-			"items",
-			1,
-			"max_items",
-			path
-		):
-			return null
-		if depth > _limits["max_depth"]:
-			_limit(
-				"max_depth",
-				depth,
-				path
-			)
-			return null
-		var maximum_depth: int = _report["maximum_depth"]
-		_report["maximum_depth"] = maxi(maximum_depth, depth)
-		if value is Object or typeof(value) in [
-			TYPE_CALLABLE,
-			TYPE_SIGNAL,
-			TYPE_RID,
-		]:
-			_fail("unsupported_type", path)
-			return null
-		if value is Array or value is Dictionary:
-			for ancestor: Variant in _active:
-				if is_same(ancestor, value):
-					_fail("cycle", path)
-					return null
-			_active.append(value)
-			var result: Variant = _copy_container(
-				value,
-				path,
-				depth
-			)
-			var _removed_ancestor: Variant = _active.pop_back()
-			return result
-		if (
-			value is String
-			or value is StringName
-			or value is NodePath
-		):
-			var text: String = str(value)
-			if not _count_string(text, path):
-				return null
-			return value
-		if typeof(value) >= TYPE_PACKED_BYTE_ARRAY and typeof(value) <= TYPE_PACKED_VECTOR4_ARRAY:
-			return _copy_packed(value, path)
-		var payload_size: int = _fixed_size(typeof(value))
-		if payload_size < 0:
-			_fail("unsupported_type", path)
-			return null
-		if not _consume(
-			"payload_bytes",
-			payload_size,
-			"max_payload_bytes",
-			path
-		):
-			return null
-		return value
-
-
-	## 先校验直接子项的最低成本，再分配目标容器。
-	## [br]
-	## @api private
-	func _copy_container(
-		value: Variant,
-		path: String,
-		depth: int
-	) -> Variant:
-		if value is Array:
-			var source_array: Array = value
-			if source_array.get_typed_builtin() == TYPE_OBJECT:
-				_fail("unsupported_type", path)
-				return null
-			if not _admit_children(
-				source_array.size(),
-				path
-			):
-				return null
-			var array_copy: Array = Array(
-				[],
-				source_array.get_typed_builtin(),
-				source_array.get_typed_class_name(),
-				source_array.get_typed_script()
-			)
-			for index: int in source_array.size():
-				var item: Variant = _copy_value(
-					source_array[index],
-					"%s[%d]"
-					% [path, index],
-					depth + 1
-				)
-				if not _report["ok"]:
-					return null
-				array_copy.append(item)
-			return array_copy
-		var source: Dictionary = value
-		if source.get_typed_key_builtin() == TYPE_OBJECT or source.get_typed_value_builtin() == TYPE_OBJECT:
-			_fail("unsupported_type", path)
-			return null
-		var maximum_items: int = _limits["max_items"]
-		if source.size() > (maximum_items >> 1):
-			_limit(
-				"max_items",
-				_over_limit("max_items"),
-				path
-			)
-			return null
-		if not _admit_children(
-			source.size() * 2,
-			path
-		):
-			return null
-		var result: Dictionary = Dictionary(
+	## @api framework_internal
+	static func empty_dictionary_like(source: Dictionary) -> Dictionary:
+		return Dictionary(
 			{},
 			source.get_typed_key_builtin(),
 			source.get_typed_key_class_name(),
@@ -249,86 +231,16 @@ class _Capture extends RefCounted:
 			source.get_typed_value_class_name(),
 			source.get_typed_value_script()
 		)
-		var index: int = 0
-		for key: Variant in source:
-			var entry_path: String = (
-				"%s[%d]"
-				% [path, index]
-			)
-			var copied_key: Variant = _copy_value(
-				key,
-				entry_path + ".key",
-				depth + 1
-			)
-			if not _report["ok"]:
-				return null
-			var item: Variant = _copy_value(
-				source[key],
-				entry_path + ".value",
-				depth + 1
-			)
-			if not _report["ok"]:
-				return null
-			result[copied_key] = item
-			index += 1
-		return result
 
 
-	## 用直接子项下界限制首次容器分配。
+	## 隔离 Packed 数组，避免直接赋值共享可写存储。
 	## [br]
-	## @api private
-	func _admit_children(count: int, path: String) -> bool:
-		var maximum_items: int = _limits["max_items"]
-		var current_items: int = _report["items"]
-		if count > maximum_items - current_items:
-			_limit(
-				"max_items",
-				current_items + count,
-				path
-			)
-			return false
-		return true
-
-
-	## Packed 内容由类型保证元素形状，整数列直接按宽度计量并复制。
-	## [br]
-	## @api private
-	func _copy_packed(value: Variant, path: String) -> Variant:
-		var count: int = _packed_count(value)
-		if not _consume(
-			"items",
-			count,
-			"max_items",
-			path
-		):
-			return null
-		_report["packed_items"] += count
-		if value is PackedStringArray:
-			var strings: PackedStringArray = value
-			for text: String in strings:
-				if not _check(path) or not _count_string(text, path):
-					return null
-			return strings.duplicate()
-		var width: int = _packed_width(typeof(value))
-		var maximum_bytes: int = _limits["max_payload_bytes"]
-		# Int64 budgets require exact truncation before the multiplication overflow check.
-		@warning_ignore("integer_division")
-		var maximum_elements: int = maximum_bytes / width
-		if count > maximum_elements:
-			_limit(
-				"max_payload_bytes",
-				_over_limit("max_payload_bytes"),
-				path
-			)
-			return null
-		if not _consume(
-			"payload_bytes",
-			count * width,
-			"max_payload_bytes",
-			path
-		):
-			return null
+	## @api framework_internal
+	static func duplicate_packed(value: Variant) -> Variant:
 		match typeof(value):
+			TYPE_PACKED_STRING_ARRAY:
+				var strings: PackedStringArray = value
+				return strings.duplicate()
 			TYPE_PACKED_BYTE_ARRAY:
 				var values: PackedByteArray = value
 				return values.duplicate()
@@ -359,10 +271,289 @@ class _Capture extends RefCounted:
 		return null
 
 
+	## 每次操作使用新实例。只交付完整副本，失败计量描述已处理的输入。
+	## [br]
+	## @api framework_internal
+	func run(value: Variant, measure_only: bool = false) -> Dictionary:
+		_measure_only = measure_only
+		var result: Variant = _copy_value(
+			value,
+			"$",
+			0
+		)
+		var _within_budget: bool = _check("$")
+		_report["counts_complete"] = _report["ok"]
+		if not measure_only:
+			_report["value"] = result if _report["ok"] else null
+		return _report
+
+
+	# --- 私有/辅助方法 ---
+
+	## 每个值按出现次数计量；共享子树在不同位置独立捕获。
+	## [br]
+	## @api private
+	func _copy_value(
+		value: Variant,
+		path: String,
+		depth: int
+	) -> Variant:
+		if not _check(path) or not _consume(
+			"items",
+			1,
+			"max_items",
+			path
+		):
+			return null
+		if depth > _limits["max_depth"]:
+			_limit(
+				"max_depth",
+				depth,
+				path
+			)
+			return null
+		var maximum_depth: int = _report["maximum_depth"]
+		_report["maximum_depth"] = maxi(maximum_depth, depth)
+		if _storage and not _charge_bytes(_ITEM_BYTES, path):
+			return null
+		if typeof(value) in [
+			TYPE_OBJECT,
+			TYPE_CALLABLE,
+			TYPE_SIGNAL,
+			TYPE_RID,
+		]:
+			_fail("unsupported_type", path)
+			return null
+		if value is Array or value is Dictionary:
+			for ancestor: Variant in _active:
+				if is_same(ancestor, value):
+					_fail("cycle", path)
+					return null
+			_active.append(value)
+			var result: Variant = _copy_container(
+				value,
+				path,
+				depth
+			)
+			var _removed_ancestor: Variant = _active.pop_back()
+			return result
+		if (
+			value is String
+			or value is StringName
+			or value is NodePath
+		):
+			var text: String = str(value)
+			if not _count_string(text, path):
+				return null
+			return value
+		if typeof(value) >= TYPE_PACKED_BYTE_ARRAY and typeof(value) <= TYPE_PACKED_VECTOR4_ARRAY:
+			if not _count_packed(value, path) or _measure_only:
+				return null
+			return duplicate_packed(value)
+		return value if _count_fixed(
+			typeof(value),
+			path
+		) else null
+
+
+	## 累计常驻成本，失败计量只保留已完成的部分。
+	## [br]
+	## @api private
+	func _charge_bytes(amount: int, path: String) -> bool:
+		return _consume(
+			"estimated_bytes",
+			amount,
+			"max_estimated_bytes",
+			path
+		)
+
+
+	## 统计定长标量与数学类型。
+	## [br]
+	## @api private
+	func _count_fixed(type: int, path: String) -> bool:
+		var payload_size: int = _fixed_size(type)
+		if payload_size < 0:
+			_fail("unsupported_type", path)
+			return false
+		if _storage:
+			return true
+		return _consume(
+			"payload_bytes",
+			payload_size,
+			"max_payload_bytes",
+			path
+		)
+
+
+	## 先校验直接子项的最低成本，再分配目标容器。
+	## [br]
+	## @api private
+	func _copy_container(
+		value: Variant,
+		path: String,
+		depth: int
+	) -> Variant:
+		if value is Array:
+			var source_array: Array = value
+			if source_array.get_typed_builtin() == TYPE_OBJECT:
+				_fail("unsupported_type", path)
+				return null
+			if not _admit_children(
+				source_array.size(),
+				path
+			):
+				return null
+			var array_copy: Array = Array(
+				[],
+				source_array.get_typed_builtin(),
+				source_array.get_typed_class_name(),
+				source_array.get_typed_script()
+			) if not _measure_only else source_array
+			for index: int in source_array.size():
+				var item: Variant = _copy_value(
+					source_array[index],
+					"%s[%d]"
+					% [path, index],
+					depth + 1
+				)
+				if not _report["ok"]:
+					return null
+				if not _measure_only:
+					array_copy.append(item)
+			return array_copy
+		var source: Dictionary = value
+		if source.get_typed_key_builtin() == TYPE_OBJECT or source.get_typed_value_builtin() == TYPE_OBJECT:
+			_fail("unsupported_type", path)
+			return null
+		var maximum_items: int = _limits["max_items"]
+		if source.size() > (maximum_items >> 1):
+			_limit(
+				"max_items",
+				_over_limit("max_items"),
+				path
+			)
+			return null
+		if not _admit_children(
+			source.size() * 2,
+			path
+		):
+			return null
+		var result: Dictionary = empty_dictionary_like(source) if not _measure_only else source
+		var index: int = 0
+		for key: Variant in source:
+			var entry_path: String = (
+				"%s[%d]"
+				% [path, index]
+			)
+			var copied_key: Variant = _copy_value(
+				key,
+				entry_path + ".key",
+				depth + 1
+			)
+			if not _report["ok"]:
+				return null
+			var item: Variant = _copy_value(
+				source[key],
+				entry_path + ".value",
+				depth + 1
+			)
+			if not _report["ok"]:
+				return null
+			if not _measure_only:
+				result[copied_key] = item
+			index += 1
+		return result
+
+
+	## 用直接子项下界限制首次容器分配。
+	## [br]
+	## @api private
+	func _admit_children(count: int, path: String) -> bool:
+		var maximum_items: int = _limits["max_items"]
+		var current_items: int = _report["items"]
+		if count > maximum_items - current_items:
+			_limit(
+				"max_items",
+				current_items + count,
+				path
+			)
+			return false
+		return true
+
+
+	## Packed 内容由类型保证元素形状，整数列直接按宽度计量并复制。
+	## [br]
+	## @api private
+	func _count_packed(value: Variant, path: String) -> bool:
+		var count: int = _packed_count(value)
+		if _storage:
+			if value is PackedStringArray:
+				if not _charge_bytes(
+					count * _ITEM_BYTES,
+					path
+				):
+					return false
+				var texts: PackedStringArray = value
+				for index: int in count:
+					if not _count_string(
+						texts[index],
+						"%s[%d]"
+						% [path, index]
+					):
+						return false
+			elif not _charge_bytes(
+				count * _packed_width(typeof(value)),
+				path
+			):
+				return false
+			_report["packed_items"] += count
+			return true
+		if not _consume(
+			"items",
+			count,
+			"max_items",
+			path
+		):
+			return false
+		_report["packed_items"] += count
+		if value is PackedStringArray:
+			var strings: PackedStringArray = value
+			for text: String in strings:
+				if not _check(path) or not _count_string(text, path):
+					return false
+			return true
+		var width: int = _packed_width(typeof(value))
+		var maximum_bytes: int = _limits["max_payload_bytes"]
+		# Int64 budgets require exact truncation before the multiplication overflow check.
+		@warning_ignore("integer_division")
+		var maximum_elements: int = maximum_bytes / width
+		if count > maximum_elements:
+			_limit(
+				"max_payload_bytes",
+				_over_limit("max_payload_bytes"),
+				path
+			)
+			return false
+		if not _consume(
+			"payload_bytes",
+			count * width,
+			"max_payload_bytes",
+			path
+		):
+			return false
+		return true
+
+
 	## 分段测量 UTF-8，临时字符串缓冲有固定上界。
 	## [br]
 	## @api private
 	func _count_string(value: String, path: String) -> bool:
+		if _storage:
+			return _charge_bytes(
+				value.length() * 4,
+				path
+			)
 		if value.length() > _limits["max_string_length"]:
 			_limit(
 				"max_string_length",
@@ -421,6 +612,8 @@ class _Capture extends RefCounted:
 	func _check(path: String) -> bool:
 		if not _report["ok"]:
 			return false
+		if _storage:
+			return true
 		if _cancel_token != null and _cancel_token.is_cancel_requested():
 			_fail("cancelled", path)
 			return false
@@ -525,7 +718,7 @@ class _Capture extends RefCounted:
 		return 0
 
 
-	## Packed 载荷预算使用足够容纳 double precision 构建的固定宽度。
+	## 常驻预算按标准构建估算，逻辑载荷按能容纳双精度构建的固定宽度计量。
 	## [br]
 	## @api private
 	func _packed_width(type: int) -> int:
@@ -537,9 +730,9 @@ class _Capture extends RefCounted:
 			TYPE_PACKED_INT64_ARRAY, TYPE_PACKED_FLOAT64_ARRAY:
 				return 8
 			TYPE_PACKED_VECTOR2_ARRAY:
-				return 16
+				return 8 if _storage else 16
 			TYPE_PACKED_VECTOR3_ARRAY:
-				return 24
+				return 12 if _storage else 24
 			TYPE_PACKED_VECTOR4_ARRAY, TYPE_PACKED_COLOR_ARRAY:
-				return 32
+				return 16 if _storage else 32
 		return 1

@@ -839,7 +839,7 @@ func _trim_history_stacks() -> void:
 	_trim_redo_stack()
 
 
-## 序列化命令栈；优先调用 serialize()，否则复制 get_snapshot() 并包装为 snapshot。
+## 序列化命令栈；优先调用 serialize()，否则直接使用 get_snapshot() 返回的独立副本。
 ## [br]
 ## @api private
 ## [br]
@@ -849,7 +849,7 @@ func _serialize_stack(stack: Array[GFUndoableCommand]) -> Array[Dictionary]:
 		if cmd.has_method("serialize"):
 			arr.append(GFVariantData.to_dictionary(cmd.call("serialize")))
 		else:
-			arr.append({ "snapshot": GFVariantData.duplicate_graph(cmd.get_snapshot()) })
+			arr.append({ "snapshot": cmd.get_snapshot() })
 
 	return arr
 

@@ -9,7 +9,7 @@
 - 类别：协议与扩展点 (`protocol`)
 - 首次版本：`3.17.0`
 
-可撤销命令的抽象基类。 继承自 GFCommand，在标准命令的基础上新增撤销能力。 子类须在 execute() 执行前通过 set_snapshot() 保存当前状态快照， 并在 undo() 中借助 get_snapshot() 取回快照以还原数据， 从而支持编辑器操作、运行时流程回放和项目自定义撤销功能。
+可撤销命令的抽象基类。 继承自 GFCommand，在标准命令的基础上新增撤销能力。 子类须在 execute() 执行前通过 try_set_snapshot() 保存当前状态快照， 并在 undo() 中借助 get_snapshot() 取回快照以还原数据， 从而支持编辑器操作、运行时流程回放和项目自定义撤销功能。
 
 ## 成员概览
 
@@ -22,7 +22,8 @@
 | 方法 | [`should_record`](#member-gfundoablecommand-methods-should_record) | `func should_record(_execute_result: Variant) -> bool:` |
 | 方法 | [`is_undo_successful`](#member-gfundoablecommand-methods-is_undo_successful) | `func is_undo_successful(_undo_result: Variant) -> bool:` |
 | 方法 | [`is_redo_successful`](#member-gfundoablecommand-methods-is_redo_successful) | `func is_redo_successful(_execute_result: Variant) -> bool:` |
-| 方法 | [`set_snapshot`](#member-gfundoablecommand-methods-set_snapshot) | `func set_snapshot(data: Variant) -> bool:` |
+| 方法 | [`check_snapshot`](#member-gfundoablecommand-methods-check_snapshot) | `static func check_snapshot(data: Variant) -> Dictionary:` |
+| 方法 | [`try_set_snapshot`](#member-gfundoablecommand-methods-try_set_snapshot) | `func try_set_snapshot(data: Variant) -> Dictionary:` |
 | 方法 | [`get_snapshot`](#member-gfundoablecommand-methods-get_snapshot) | `func get_snapshot() -> Variant:` |
 
 ## 常量
@@ -66,7 +67,7 @@ var action_name: String = ""
 func execute() -> Variant:
 ```
 
-执行命令逻辑。子类必须重写此方法，并建议在此处先调用 set_snapshot()。
+执行命令逻辑。子类必须重写此方法，并建议在此处先调用 try_set_snapshot()。
 
 返回：同步命令返回 null；异步命令可返回 Signal 供外部 await。
 
@@ -166,30 +167,57 @@ func is_redo_successful(_execute_result: Variant) -> bool:
 
 - `_execute_result`: Direct execute() result, null for a no-argument completion Signal, one emitted value, or an Array containing the first 2 to 16 emitted values.
 
-<a id="member-gfundoablecommand-methods-set_snapshot"></a>
+<a id="member-gfundoablecommand-methods-check_snapshot"></a>
 
-### `set_snapshot`
+### `check_snapshot`
 
 - API：`public`
-- 首次版本：`8.0.0`
+- 首次版本：`13.0.0`
 
 ```gdscript
-func set_snapshot(data: Variant) -> bool:
+static func check_snapshot(data: Variant) -> Dictionary:
 ```
 
-保存执行前的状态快照。应在 execute() 内部、修改数据之前调用。 快照只接受不含 Object、Callable、Signal 或 RID 的纯 Variant 值；复杂运行时对象应先投影为数据。 深度、项目数或 [constant MAX_SNAPSHOT_BYTES] 成本预算校验失败时保留原快照， 不产生半更新状态。
+只检查候选快照。不生成副本、不输出错误、不修改命令或历史。
 
 参数：
 
 | 名称 | 说明 |
 |---|---|
-| `data` | 任意可序列化的快照数据（如字典、数值、数组）。 |
+| `data` | 调用期间保持稳定的候选数据。根深度为零，共享子容器按出现次数计算。 |
 
-返回：快照通过校验并保存时返回 true。
+返回：首次失败的类型与路径。失败计量只包含已处理部分，observed 表示触发限制的下界。
 
 结构：
 
-- `data`: Pure Variant snapshot value without Object, Callable, Signal, or RID references, bounded to 128 levels, 100000 visited values, and MAX_SNAPSHOT_BYTES estimated bytes.
+- `data`: Pure Variant tree, at most 128 levels, 100000 visited values and MAX_SNAPSHOT_BYTES estimated bytes.
+- `return`: Dictionary with ok, error_kind, error_path, limit_kind, limit, observed, counts_complete, items, packed_items, estimated_bytes and maximum_depth.
+
+<a id="member-gfundoablecommand-methods-try_set_snapshot"></a>
+
+### `try_set_snapshot`
+
+- API：`public`
+- 首次版本：`13.0.0`
+
+```gdscript
+func try_set_snapshot(data: Variant) -> Dictionary:
+```
+
+在修改业务数据前重新验证并按值隔离快照。失败保留原快照，不输出错误。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `data` | 调用期间保持稳定的纯数据。拒绝循环、对象类型容器、Object、Callable、Signal 和 RID。 |
+
+返回：仅当 ok 为 true 时完成替换。返回的计量不持有输入或快照。
+
+结构：
+
+- `data`: Pure Variant tree, bounded by the same admission rules as check_snapshot().
+- `return`: Dictionary with ok, error_kind, error_path, limit_kind, limit, observed, counts_complete, items, packed_items, estimated_bytes and maximum_depth.
 
 <a id="member-gfundoablecommand-methods-get_snapshot"></a>
 
@@ -201,7 +229,7 @@ func set_snapshot(data: Variant) -> bool:
 func get_snapshot() -> Variant:
 ```
 
-获取由 set_snapshot() 保存的状态快照。在 undo() 中调用以还原数据。
+获取独立的快照副本。共享子容器在各个位置按值展开。
 
 返回：之前保存的快照数据，不存在则返回 null。
 

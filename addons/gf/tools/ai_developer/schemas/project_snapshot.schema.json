@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://gf-framework.dev/schemas/project-snapshot-v10.json",
+  "$id": "https://gf-framework.dev/schemas/project-snapshot-v11.json",
   "title": "GF Observed Project Snapshot",
   "type": "object",
   "additionalProperties": false,
@@ -16,7 +16,7 @@
     "drift"
   ],
   "properties": {
-    "schema_version": {"type": "integer", "const": 10},
+    "schema_version": {"type": "integer", "const": 11},
     "generator_version": {"type": "string", "minLength": 1},
     "generated_at_utc": {"type": "string", "minLength": 1},
     "project_root": {"type": "string", "const": "."},
@@ -30,7 +30,7 @@
         "sha256": {"type": "string", "pattern": "^$|^[0-9a-f]{64}$"},
         "issue_count": {"type": "integer", "minimum": 0},
         "schema_version": {"type": "integer", "minimum": 0},
-        "current_schema_version": {"type": "integer", "const": 6},
+        "current_schema_version": {"type": "integer", "const": 7},
         "migration_required": {"type": "boolean"},
         "migration_available": {"type": "boolean"}
       }
@@ -116,7 +116,7 @@
     "project": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["godot_features", "script_count", "scanned_script_count", "scanned_script_bytes", "test_script_count", "source_scan_truncated", "source_scan_truncation_reason", "source_scan_complete", "skipped_large_script_count", "unreadable_script_count", "unsafe_script_path_count", "unsafe_directory_count", "gf_api_usage", "test_gf_api_usage", "declared_roots", "module_dependency_analysis", "api_package_policy_analysis", "documentation_reference_analysis"],
+      "required": ["godot_features", "script_count", "scanned_script_count", "scanned_script_bytes", "test_script_count", "source_scan_truncated", "source_scan_truncation_reason", "source_scan_complete", "skipped_large_script_count", "unreadable_script_count", "unsafe_script_path_count", "unsafe_directory_count", "gf_api_usage", "test_gf_api_usage", "declared_roots", "module_dependency_analysis", "module_api_analysis", "api_package_policy_analysis", "documentation_reference_analysis"],
       "properties": {
         "godot_features": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
         "script_count": {"type": "integer", "minimum": 0},
@@ -144,6 +144,88 @@
               "module_id": {"type": "string"},
               "path": {"type": "string"},
               "exists": {"type": "boolean"}
+            }
+          }
+        },
+        "module_api_analysis": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled", "installed_digest", "complete", "modules"],
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "installed_digest": {"type": "string"},
+            "complete": {"type": "boolean"},
+            "modules": {
+              "type": "array",
+              "maxItems": 120,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["module", "scanned_scripts", "ignored_directories", "coverage_issues", "evidence_truncated", "complete", "allowed_count", "allowed", "violation_count", "violation", "unresolved_count", "unresolved"],
+                "properties": {
+                  "module": {"type": "string"},
+                  "scanned_scripts": {"type": "integer", "minimum": 0},
+                  "ignored_directories": {"type": "integer", "minimum": 0},
+                  "coverage_issues": {
+                    "type": "array",
+                    "maxItems": 24,
+                    "items": {"type": "string"}
+                  },
+                  "evidence_truncated": {"type": "boolean"},
+                  "complete": {"type": "boolean"},
+                  "allowed_count": {"type": "integer", "minimum": 0},
+                  "allowed": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["source_path", "line", "symbol", "package_id", "reason"],
+                      "properties": {
+                        "source_path": {"type": "string"},
+                        "line": {"type": "integer", "minimum": 1},
+                        "symbol": {"type": "string"},
+                        "package_id": {"type": "string"},
+                        "reason": {"type": "string"}
+                      }
+                    }
+                  },
+                  "violation_count": {"type": "integer", "minimum": 0},
+                  "violation": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["source_path", "line", "symbol", "package_id", "reason"],
+                      "properties": {
+                        "source_path": {"type": "string"},
+                        "line": {"type": "integer", "minimum": 1},
+                        "symbol": {"type": "string"},
+                        "package_id": {"type": "string"},
+                        "reason": {"type": "string"}
+                      }
+                    }
+                  },
+                  "unresolved_count": {"type": "integer", "minimum": 0},
+                  "unresolved": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["source_path", "line", "symbol", "package_id", "reason"],
+                      "properties": {
+                        "source_path": {"type": "string"},
+                        "line": {"type": "integer", "minimum": 1},
+                        "symbol": {"type": "string"},
+                        "package_id": {"type": "string"},
+                        "reason": {"type": "string"}
+                      }
+                    }
+                  }
+                }
+              }
             }
           }
         },

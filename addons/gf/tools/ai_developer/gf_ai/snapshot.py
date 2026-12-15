@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import api_policy, catalog, dependencies, documentation
+from . import api_policy, catalog, dependencies, documentation, module_api
 from .constants import DEFAULT_CONTRACT_PATH, DEFAULT_SNAPSHOT_PATH, SCHEMA_ROOT, SNAPSHOT_SCHEMA_VERSION, TOOL_VERSION
 from .contract import load_contract
 from .paths import DEFAULT_MAX_JSON_BYTES, atomic_write_json, read_bounded_bytes, read_json_object, resolve_project_path, strict_json_loads
@@ -105,6 +105,7 @@ def _build_snapshot_from_contract(
 	api_package_policy_analysis = api_policy.analyze_api_package_policy(
 		project_root,
 		contract_result,
+		project_source=project_source,
 		max_scripts=_MAX_PROJECT_SCRIPTS,
 		max_script_bytes=_MAX_SCRIPT_BYTES,
 		max_source_bytes=_MAX_SOURCE_SCAN_BYTES,
@@ -136,6 +137,7 @@ def _build_snapshot_from_contract(
 		agent_report = agent_status(project_root)
 	except (OSError, ValueError):
 		agent_report = {"installed": [], "drifted": []}
+	module_analysis = api_package_policy_analysis.pop("module_api_analysis")
 	drift = _build_drift(
 		project_root,
 		contract_result,
@@ -146,6 +148,7 @@ def _build_snapshot_from_contract(
 		capability_readiness,
 		declared_roots,
 		module_dependency_analysis,
+		module_analysis,
 		api_package_policy_analysis,
 		documentation_reference_analysis,
 	)
@@ -197,6 +200,7 @@ def _build_snapshot_from_contract(
 			"script_identity_drift_count": source_scan["script_identity_drift_count"],
 			"gf_api_usage": source_scan["gf_api_usage"],
 			"test_gf_api_usage": source_scan["test_gf_api_usage"],
+			"module_api_analysis": module_analysis,
 			"api_package_policy_analysis": api_package_policy_analysis,
 			"documentation_reference_analysis": documentation_reference_analysis,
 			"declared_roots": declared_roots,
@@ -295,6 +299,7 @@ def _build_drift(
 	capability_readiness: list[dict[str, Any]],
 	declared_roots: list[dict[str, Any]],
 	module_dependency_analysis: dict[str, Any],
+	module_analysis: dict[str, Any],
 	api_package_policy_analysis: dict[str, Any],
 	documentation_reference_analysis: dict[str, Any],
 ) -> dict[str, Any]:
@@ -370,6 +375,7 @@ def _build_drift(
 				issues.append(_issue("error", "blocking_unknown", unknown_id, f"Project contract still has a blocking unknown: {unknown_id}."))
 		issues.extend(_module_dependency_drift_issues(contract_data, module_dependency_analysis))
 	issues.extend(_api_package_policy_drift_issues(api_package_policy_analysis))
+	issues.extend(module_api.drift_issues(module_analysis))
 	issues.extend(_documentation_reference_drift_issues(documentation_reference_analysis))
 	error_count = sum(1 for issue in issues if issue["severity"] == "error")
 	warning_count = sum(1 for issue in issues if issue["severity"] == "warning")

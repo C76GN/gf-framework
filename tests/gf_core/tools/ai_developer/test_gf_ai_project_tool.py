@@ -324,7 +324,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 	def test_package_presence_and_usage_are_independent_closed_axes(self) -> None:
 		path = self.project_root / DEFAULT_CONTRACT_PATH
 		data = json.loads(path.read_text(encoding="utf-8"))
-		data["schema_version"] = 6
+		data["schema_version"] = 7
 		framework = data["framework"]
 		for field in ("required_packages", "optional_packages", "forbidden_packages"):
 			framework.pop(field, None)
@@ -877,7 +877,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		self.assertEqual(loaded["schema_version"], 2)
 		self.assertTrue(plan["ok"], plan)
 		self.assertEqual(plan["status"], "ready")
-		self.assertEqual(plan["migration_id"], "project-contract-v2-to-v6")
+		self.assertEqual(plan["migration_id"], "project-contract-v2-to-v7")
 		self.assertEqual(
 			[item["code"] for item in plan["changes"]],
 			[
@@ -887,6 +887,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 				"documentation_roots_initialized",
 				"declare_documentation_roots",
 				"package_policy_axes_separated",
+				"module_gf_api_opt_in",
 			],
 		)
 		self.assertEqual(plan["candidate"]["architecture"]["path_roles"], [])
@@ -902,7 +903,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 
 		self.assertTrue(applied["ok"], applied)
 		migrated_contract = json.loads(contract_path.read_text(encoding="utf-8"))
-		self.assertEqual(migrated_contract["schema_version"], 6)
+		self.assertEqual(migrated_contract["schema_version"], 7)
 		self.assertEqual(migrated_contract["architecture"]["path_roles"], [])
 		self.assertEqual(migrated_contract["architecture"]["source_domains"], [])
 		self.assertEqual(migrated_contract["architecture"]["documentation_roots"], [])
@@ -1978,7 +1979,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		plan = migration.plan_contract_migration(self.project_root)
 
 		self.assertTrue(plan["ok"], plan)
-		self.assertEqual(plan["migration_id"], "project-contract-v3-to-v6")
+		self.assertEqual(plan["migration_id"], "project-contract-v3-to-v7")
 		self.assertEqual(plan["candidate"]["architecture"]["source_domains"], [])
 		self.assertEqual(plan["candidate"]["architecture"]["documentation_roots"], [])
 		self.assertIn("source_domains_initialized", {item["code"] for item in plan["changes"]})
@@ -2081,6 +2082,276 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			"generated",
 		)
 		self.assertEqual(generated["status"], "partial")
+
+	def _audit_fixture(self, source: str, rule: dict[str, Any]) -> dict[str, Any]:
+		path = self.project_root / DEFAULT_CONTRACT_PATH
+		data = read_json_object(path)
+		data["architecture"]["modules"] = [
+			self._module("app"), {**self._module("pure"), "gf_api": rule},
+		]
+		for name in ("app", "pure"):
+			(self.project_root / "features" / name).mkdir(parents=True, exist_ok=True)
+		(self.project_root / "features/pure/value.gd").write_text(source, encoding="utf-8")
+		index = self.project_root / "addons/gf/tools/ai_developer/knowledge/api_index.json"
+		index.parent.mkdir(parents=True, exist_ok=True)
+		shutil.copyfile(ADDON_ROOT / "knowledge/api_index.json", index)
+		path.write_text(json.dumps(data), encoding="utf-8")
+		return data
+
+	def test_module_api_disabled_and_v6_migration_never_guess_gf_permissions(self) -> None:
+		self.assertEqual(snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"], {
+			"enabled": False, "complete": False, "modules": [], "installed_digest": "",
+		})
+		path = self.project_root / DEFAULT_CONTRACT_PATH
+		data = read_json_object(path)
+		data["schema_version"] = 6
+		path.write_text(json.dumps(data), encoding="utf-8")
+		plan = migration.plan_contract_migration(self.project_root)
+		self.assertTrue(plan["ok"], plan)
+		self.assertEqual(plan["candidate"]["schema_version"], 7)
+		data["architecture"]["modules"] = [self._module("pure", forbidden=["gf"])]
+		path.write_text(json.dumps(data), encoding="utf-8")
+		blocked = migration.plan_contract_migration(self.project_root)
+		self.assertFalse(blocked["ok"])
+		self.assertIn("module_gf_dependency_removed", {i["code"] for i in blocked["issues"]})
+		self.assertEqual(read_json_object(path), data)
+
+	def test_module_api_checks_the_201st_reference_before_sampling(self) -> None:
+		self._audit_fixture("extends Node\nfunc read():\n\treturn Gf.get_architecture()\n", {"default": "deny"})
+		(self.project_root / "features/app/boot.gd").write_text(
+			"extends Node\n" + "".join(f"func read_{n}():\n\treturn Gf.get_architecture()\n" for n in range(200)),
+			encoding="utf-8",
+		)
+		report = snapshot.build_snapshot(self.project_root)
+		self.assertEqual(validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json"), [])
+		packages = report["project"]["api_package_policy_analysis"]
+		self.assertEqual(packages["observation_count"], 201)
+		self.assertTrue(packages["observations_truncated"])
+		self.assertEqual(packages["actionable_count"], 0)
+		analysis = report["project"]["module_api_analysis"]
+		self.assertTrue(analysis["complete"])
+		self.assertEqual([m["module"] for m in analysis["modules"]], ["pure"])
+		self.assertEqual(analysis["modules"][0]["violation"], [{
+			"source_path": "res://features/pure/value.gd", "line": 3, "symbol": "Gf.get_architecture",
+			"package_id": "gf.kernel", "reason": "default_deny",
+		}])
+		self.assertFalse(report["drift"]["ok"])
+		self.assertIn("module_gf_api_violation", {item["code"] for item in report["drift"]["issues"]})
+
+	def test_module_api_exact_static_and_enum_exceptions_do_not_expand_to_owner(self) -> None:
+		source = (
+			"extends RefCounted\nfunc read(bytes, obj):\n"
+			"\tvar label := \"Gf\" # Gf.get_architecture()\n\tvar other = obj.Gf\n"
+			"\treturn GFJsonDocumentReader.parse_bytes(bytes, GFJsonDocumentReader.Root.OBJECT)\n"
+		)
+		self._audit_fixture(source, {"default": "deny", "allow": [
+			"GFJsonDocumentReader.parse_bytes", "GFJsonDocumentReader.Root.OBJECT",
+		]})
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		self.assertTrue(stats["complete"])
+		self.assertEqual(stats["allowed_count"], 2)
+		self.assertEqual(stats["violation_count"], 0)
+		self.assertTrue(report["drift"]["ok"], report["drift"])
+		(self.project_root / "features/pure/value.gd").write_text(
+			source.replace("parse_bytes", "parse_text").replace("Root.OBJECT", "Root.ARRAY"), encoding="utf-8",
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual(stats["violation_count"], 2)
+
+	def test_module_api_distinguishes_incomplete_from_violations_and_caps_samples(self) -> None:
+		self._audit_fixture(
+			"extends Node\nfunc read(which):\n" + "\tGf.get_architecture()\n" * 15 + "\tGf.call(which)\n",
+			{"default": "allow", "deny": ["Gf"]},
+		)
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		self.assertFalse(stats["complete"])
+		self.assertEqual(stats["violation_count"], 15)
+		self.assertEqual(stats["unresolved_count"], 1)
+		self.assertTrue(stats["evidence_truncated"])
+		self.assertEqual(len(stats["violation"]), 8)
+		self.assertEqual(stats["unresolved"][0]["reason"], "dynamic_member")
+		self.assertTrue({"module_gf_api_incomplete", "module_gf_api_violation"} <= {i["code"] for i in report["drift"]["issues"]})
+		self.assertEqual(validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json"), [])
+
+	def test_module_api_unknown_target_blocks_validation_even_without_a_violation(self) -> None:
+		self._audit_fixture(
+			'extends Node\nfunc read(key):\n\treturn Gf.get(key)\n', {"default": "allow"},
+		)
+		inspection = snapshot.inspect_project(self.project_root)
+		stats = inspection.snapshot_result()["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual(stats["violation_count"], 0)
+		self.assertEqual(stats["unresolved_count"], 1)
+		self.assertFalse(inspection.validation_result()["ok"])
+
+	def test_module_api_recognizes_configured_autoload_and_rejects_package_override(self) -> None:
+		data = self._audit_fixture(
+			'extends Node\nfunc read():\n\tvar a = get_node("/root/Gf")\n\treturn GFVariantData.has_exact_fields({}, [])\n',
+			{"default": "deny", "allow": ["GFVariantData.has_exact_fields"]},
+		)
+		data["framework"]["package_usage"]["forbidden"] = ["gf.standard.base"]
+		(self.project_root / DEFAULT_CONTRACT_PATH).write_text(json.dumps(data), encoding="utf-8")
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as target:
+			target.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([item["reason"] for item in stats["violation"]], ["default_deny", "package_usage"])
+		self.assertFalse(report["drift"]["ok"])
+
+	def test_module_api_missing_evidence_never_passes(self) -> None:
+		self._audit_fixture("extends Node\n", {"default": "deny"})
+		contract = load_contract(self.project_root)
+		partial = api_policy.analyze_api_package_policy(self.project_root, contract, max_script_bytes=1)
+		stats = partial["module_api_analysis"]["modules"][0]
+		self.assertFalse(stats["complete"])
+		self.assertIn("source_scan_incomplete", stats["coverage_issues"])
+		installed = self.project_root / "addons/gf/tools/ai_developer/knowledge/api_index.json"
+		index = read_json_object(installed)
+		index["classes"]["GFVariantData"]["summary"] += " edited"
+		index["source_digest"] = api_policy.canonical_api_index_digest(index)
+		installed.write_text(json.dumps(index), encoding="utf-8")
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		self.assertIn("catalog_mismatch", stats["coverage_issues"])
+		self.assertFalse(report["drift"]["ok"])
+
+	def test_module_api_shadowed_names_and_dynamic_access_have_no_fabricated_verdict(self) -> None:
+		self._audit_fixture(
+			'extends Node\nfunc read(Gf):\n\treturn Gf.get_architecture()\n'
+			'func other():\n\treturn GFVariantData["has_exact_fields"]\n',
+			{"default": "deny"},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual(stats["violation_count"], 0)
+		self.assertEqual(stats["allowed_count"], 0)
+		self.assertEqual([item["reason"] for item in stats["unresolved"]], ["dynamic_member"])
+
+	def test_module_api_ignores_ordinary_paths_but_checks_raw_preload_and_missing_roots(self) -> None:
+		self._audit_fixture(
+			'extends Node\nconst NOTE = "res://addons/gf/kernel/core/gf.gd"\n'
+			'const SERVICE = preload(r"res://addons/gf/kernel/core/gf.gd")\n',
+			{"default": "deny"},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual(stats["violation_count"], 1)
+		self.assertEqual(stats["violation"][0]["line"], 3)
+		(self.project_root / "features/pure/.gdignore").touch()
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		self.assertFalse(stats["complete"])
+		self.assertEqual(stats["ignored_directories"], 1)
+		self.assertEqual(stats["violation_count"], 0)
+		self.assertIn("root_unavailable:res://features/pure", stats["coverage_issues"])
+
+	def test_module_api_resolves_equivalent_access_forms_and_local_aliases(self) -> None:
+		self._audit_fixture(
+			'extends Node\nfunc read():\n'
+			'\tGf.get_architecture()\n\t(Gf).get_architecture()\n'
+			'\tget_node("/root/Gf").get_architecture()\n\t$"/root/Gf".get_architecture()\n'
+			'\tvar svc := Gf\n\tvar other = (svc)\n\tother.get_architecture()\n'
+			'\tget_node_or_null(^"/root/Gf").get_architecture()\n'
+			'\tpreload("res://addons/gf/kernel/core/gf_json_document_reader.gd").parse_text("", 0)\n'
+			'\tvar via_path := self.get_node(NodePath("/root/Gf"))\n\tvia_path.get_architecture()\n',
+			{"default": "allow", "deny": ["Gf.get_architecture", "GFJsonDocumentReader.parse_text"]},
+		)
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as target:
+			target.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([(i["symbol"], i["line"]) for i in stats["violation"]], [
+			("Gf.get_architecture", line) for line in (3, 4, 5, 6, 9, 10)
+		] + [("GFJsonDocumentReader.parse_text", 11), ("Gf.get_architecture", 13)])
+		self.assertEqual(stats["unresolved_count"], 0)
+		self.assertFalse(report["drift"]["ok"])
+
+	def test_module_api_dot_literal_never_suppresses_package_or_module_evidence(self) -> None:
+		data = self._audit_fixture(
+			'extends Node\nfunc read(obj):\n\tvar value = obj.GFVariantData\n'
+			'\tvar dot = "."\n\tGFVariantData.has_exact_fields({}, [])\n',
+			{"default": "allow"},
+		)
+		data["framework"]["package_usage"]["forbidden"] = ["gf.standard.base"]
+		for enabled in (True, False):
+			if not enabled:
+				del data["architecture"]["modules"][1]["gf_api"]
+			(self.project_root / DEFAULT_CONTRACT_PATH).write_text(json.dumps(data), encoding="utf-8")
+			report = snapshot.build_snapshot(self.project_root)
+			result = report["project"]["api_package_policy_analysis"]
+			self.assertEqual([x["line"] for x in result["actionable_observations"]], [5])
+			self.assertFalse(report["drift"]["ok"])
+			if enabled:
+				stats = report["project"]["module_api_analysis"]["modules"][0]
+				self.assertEqual([x["line"] for x in stats["violation"]], [5])
+
+	def test_module_api_portable_identity_cannot_silently_skip_a_root(self) -> None:
+		data = self._audit_fixture("extends Node\nfunc read():\n\treturn Gf.get_architecture()\n", {"default": "deny"})
+		data["architecture"]["modules"][1]["roots"] = ["res://features/Pure"]
+		(self.project_root / DEFAULT_CONTRACT_PATH).write_text(json.dumps(data), encoding="utf-8")
+		result = api_policy.analyze_api_package_policy(self.project_root, load_contract(self.project_root))
+		stats = result["module_api_analysis"]["modules"][0]
+		self.assertEqual(stats["scanned_scripts"], 1)
+		self.assertEqual(stats["violation_count"], 1)
+		plan = dependencies.TargetOwnershipPlan([self._module("core", root="res://Café")])
+		self.assertEqual(plan.owner_of("res://CAFE\u0301/entry.gd"), "core")
+		self.assertEqual(plan.owner_of("res://Caféteria/entry.gd"), "")
+
+	def test_module_api_tracks_coverage_per_root_even_when_the_package_scan_is_partial(self) -> None:
+		self._audit_fixture("extends Node\n", {"default": "deny"})
+		(self.project_root / "features/app/big.gd").write_text("#" * 200, encoding="utf-8")
+		contract = load_contract(self.project_root)
+		result = api_policy.analyze_api_package_policy(self.project_root, contract, max_script_bytes=100)
+		self.assertFalse(result["complete"])
+		self.assertTrue(result["module_api_analysis"]["complete"])
+		self.assertEqual(result["module_api_analysis"]["modules"][0]["coverage_issues"], [])
+		cut = api_policy.analyze_api_package_policy(self.project_root, contract, max_scripts=1)
+		self.assertFalse(cut["module_api_analysis"]["complete"])
+		(self.project_root / "features/app/big.gd").unlink()
+		(self.project_root / "features/zzz").mkdir()
+		(self.project_root / "features/zzz/later.gd").write_text("extends Node\n", encoding="utf-8")
+		later = api_policy.analyze_api_package_policy(self.project_root, contract, max_scripts=1)
+		self.assertTrue(later["module_api_analysis"]["complete"])
+		self.assertFalse(later["complete"])
+
+	def test_module_api_respects_local_scopes_and_reassignment(self) -> None:
+		self._audit_fixture(
+			'extends Node\nconst GFX = 4\nfunc local(Gf):\n\treturn Gf.get_architecture() + GFX\n'
+			'func global_use():\n\treturn Gf.get_architecture()\n'
+			'func bound(other):\n\tvar service = Gf\n\tservice = other\n\treturn service.get_architecture()\n',
+			{"default": "allow", "deny": ["Gf.get_architecture"]},
+		)
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([x["line"] for x in stats["violation"]], [6])
+		self.assertEqual(stats["unresolved_count"], 0)
+		self.assertEqual(report["project"]["api_package_policy_analysis"]["observation_count"], 2)
+
+	def test_module_api_reports_ambiguous_alias_after_conditional_rebinding(self) -> None:
+		self._audit_fixture(
+			'extends Node\nfunc read(other, condition):\n'
+			'\tvar service = Gf\n\tif condition:\n\t\tservice = other\n'
+			'\t\tservice.get_architecture()\n\tservice.get_architecture()\n'
+			'\tservice = Gf\n\tservice.get_architecture()\n',
+			{"default": "allow", "deny": ["Gf.get_architecture"]},
+		)
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([(i["line"], i["reason"]) for i in stats["unresolved"]], [(7, "ambiguous_alias")])
+		self.assertEqual([i["line"] for i in stats["violation"]], [9])
+		self.assertFalse(report["drift"]["ok"])
+
+	def test_module_api_rule_diagnostics(self) -> None:
+		data = self._audit_fixture("", {"default": "allow"})
+		module = data["architecture"]["modules"][1]
+		for extra, code in (
+			({"allow": ["GFJsonDocumentReader.unknown"]}, "unknown_gf_api_symbol"),
+			({"allow": ["GFJsonDocumentReader.Root.MISSING"]}, "unknown_gf_api_symbol"),
+			({"allow": ["Gf.get_architecture"], "deny": ["Gf"]}, "gf_api_policy_overlap"),
+		):
+			module["gf_api"] = {"default": "deny", **extra}
+			self.assertIn(code, {i["code"] for i in validate_contract_data(data, self.project_root)})
+		module["ownership"] = "generated"
+		self.assertIn("gf_api_generated_module", {i["code"] for i in validate_contract_data(data, self.project_root)})
 
 	def test_issue_121_package_policy_maps_exact_classes_and_autoloads_without_install_state(self) -> None:
 		contract_path = self.project_root / ".gf/project_contract.json"
@@ -2389,10 +2660,10 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 
 		report = snapshot.build_snapshot(self.project_root)
 
-		self.assertEqual(TOOL_VERSION, "10.0.0")
-		self.assertEqual(CONTRACT_SCHEMA_VERSION, 6)
-		self.assertEqual(SNAPSHOT_SCHEMA_VERSION, 10)
-		self.assertEqual(report["schema_version"], 10)
+		self.assertEqual(TOOL_VERSION, "11.0.0")
+		self.assertEqual(CONTRACT_SCHEMA_VERSION, 7)
+		self.assertEqual(SNAPSHOT_SCHEMA_VERSION, 11)
+		self.assertEqual(report["schema_version"], 11)
 		self.assertEqual(validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json"), [])
 		codes = {item["code"] for item in report["drift"]["issues"]}
 		self.assertIn("undeclared_gf_api_package_reference", codes)
@@ -2445,7 +2716,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		contract_path.write_text(json.dumps(contract, ensure_ascii=False), encoding="utf-8")
 		plan = migration.plan_contract_migration(self.project_root)
 		self.assertTrue(plan["ok"], plan)
-		self.assertEqual(plan["migration_id"], "project-contract-v4-to-v6")
+		self.assertEqual(plan["migration_id"], "project-contract-v4-to-v7")
 		self.assertEqual(plan["candidate"]["architecture"]["documentation_roots"], [])
 
 	def test_issue_122_contract_v4_migration_initializes_documentation_roots_and_is_cas_bound(self) -> None:
@@ -2460,7 +2731,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		plan = migration.plan_contract_migration(self.project_root)
 
 		self.assertTrue(plan["ok"], plan)
-		self.assertEqual(plan["migration_id"], "project-contract-v4-to-v6")
+		self.assertEqual(plan["migration_id"], "project-contract-v4-to-v7")
 		self.assertEqual(plan["candidate"]["architecture"]["documentation_roots"], [])
 		self.assertIn("documentation_roots_initialized", {item["code"] for item in plan["changes"]})
 		self.assertEqual(contract_path.read_bytes(), original_bytes)
@@ -3381,10 +3652,10 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		report = snapshot.build_snapshot(self.project_root)
 		analysis = report["project"]["documentation_reference_analysis"]
 		codes = {item["code"] for item in report["drift"]["issues"]}
-		self.assertEqual(TOOL_VERSION, "10.0.0")
-		self.assertEqual(CONTRACT_SCHEMA_VERSION, 6)
-		self.assertEqual(SNAPSHOT_SCHEMA_VERSION, 10)
-		self.assertEqual(report["schema_version"], 10)
+		self.assertEqual(TOOL_VERSION, "11.0.0")
+		self.assertEqual(CONTRACT_SCHEMA_VERSION, 7)
+		self.assertEqual(SNAPSHOT_SCHEMA_VERSION, 11)
+		self.assertEqual(report["schema_version"], 11)
 		self.assertEqual(analysis["status"], "complete")
 		self.assertEqual(analysis["actionable_count"], 2)
 		self.assertEqual(analysis["advisory_count"], 1)
@@ -4837,7 +5108,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 	def test_issue_122_protocol_versions_are_frozen(self) -> None:
 		self.assertEqual(
 			(TOOL_VERSION, SNAPSHOT_SCHEMA_VERSION, CONTRACT_SCHEMA_VERSION),
-			("10.0.0", 10, 6),
+			("11.0.0", 11, 7),
 		)
 
 	def test_issue_122_schema_identifiers_and_closed_protocol_enums_are_frozen(self) -> None:
@@ -4846,16 +5117,16 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 
 		self.assertEqual(
 			(contract_schema["$id"], contract_schema["properties"]["schema_version"]["const"]),
-			("https://gf-framework.dev/schemas/project-contract-v6.json", 6),
+			("https://gf-framework.dev/schemas/project-contract-v7.json", 7),
 		)
 		self.assertEqual(
 			(snapshot_schema["$id"], snapshot_schema["properties"]["schema_version"]["const"]),
-			("https://gf-framework.dev/schemas/project-snapshot-v10.json", 10),
+			("https://gf-framework.dev/schemas/project-snapshot-v11.json", 11),
 		)
 		self.assertEqual(
 			snapshot_schema["properties"]["contract"]["properties"]
 			["current_schema_version"]["const"],
-			6,
+			7,
 		)
 		path_role_schema = (
 			contract_schema["properties"]["architecture"]["properties"]["path_roles"]
@@ -6003,8 +6274,8 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 	def test_generated_api_index_exposes_gf_as_an_autoload_owner(self) -> None:
 		api_index = build_gf_ai_developer_kit.render_api_index()
 
-		self.assertEqual(api_index["schema_version"], 2)
-		self.assertEqual(api_index["catalog_version"], "2.0.0")
+		self.assertEqual(api_index["schema_version"], 3)
+		self.assertEqual(api_index["catalog_version"], "3.0.0")
 		self.assertEqual(api_index["autoload_count"], 1)
 		self.assertNotIn("Gf", api_index["classes"])
 		self.assertIn("Gf", api_index["autoloads"])
@@ -11557,7 +11828,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 
 				self.assertEqual(raw_token.value, expected_value)
 				self.assertEqual(
-					dependencies._gdscript_string_reference_kind(tokens, load_index),
+					dependencies.gdscript_string_reference_kind(tokens, load_index),
 					"resource_load",
 				)
 

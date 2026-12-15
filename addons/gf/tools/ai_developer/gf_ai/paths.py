@@ -71,9 +71,15 @@ def normalize_portable_ownership_path(raw_path: str) -> str:
 
 def portable_ownership_path_identity(raw_path: str) -> str:
 	"""Return the Unicode-normalized case-folded identity of a portable ownership path."""
-	normalized = normalize_portable_ownership_path(raw_path)
-	if not normalized:
-		return ""
+	return _path_identity(normalize_portable_ownership_path(raw_path))
+
+
+def resource_path_identity(raw_path: str) -> str:
+	"""Compare literal resource paths to ownership roots without imposing root naming rules on leaves."""
+	return _path_identity(normalize_resource_path(raw_path))
+
+
+def _path_identity(normalized: str) -> str:
 	return unicodedata.normalize("NFC", normalized).casefold()
 
 

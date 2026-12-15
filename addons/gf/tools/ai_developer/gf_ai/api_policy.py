@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import os
-import re
 import stat
 from pathlib import Path
 from typing import Any
 
-from . import catalog, dependencies
+from . import api_references, catalog, module_api
 from .paths import (
 	canonical_json_bytes,
 	is_reserved_framework_resource_path,
@@ -40,7 +39,6 @@ _SKIPPED_DIRECTORY_NAMES = frozenset({
 	"node_modules",
 	"site",
 })
-_DYNAMIC_GF_SYMBOL_PATTERN = re.compile(r"(?:GF[A-Z][A-Za-z0-9_]*|Gf)")
 
 
 def analyze_api_package_policy(
@@ -48,6 +46,7 @@ def analyze_api_package_policy(
 	contract_result: dict[str, Any],
 	*,
 	api_index: dict[str, Any] | None = None,
+	project_source: str | None = None,
 	max_scripts: int = MAX_PROJECT_SCRIPTS,
 	max_script_bytes: int = MAX_SCRIPT_BYTES,
 	max_source_bytes: int = MAX_SOURCE_SCAN_BYTES,
@@ -94,6 +93,9 @@ def analyze_api_package_policy(
 		excluded_root_identities,
 	)
 
+	audit = module_api.ModuleApiAudit(
+		project_root, contract_data, api_index, catalog_ready=not catalog_issues,
+	)
 	scan = _scan_sources(
 		project_root,
 		owners,
@@ -101,6 +103,8 @@ def analyze_api_package_policy(
 		allowed,
 		forbidden,
 		excluded_root_identities,
+		audit=audit,
+		resolver=api_references.Resolver(project_root, project_source, api_index if not catalog_issues else {}),
 		max_scripts=max_scripts,
 		max_script_bytes=max_script_bytes,
 		max_source_bytes=max_source_bytes,
@@ -151,11 +155,16 @@ def analyze_api_package_policy(
 			"advisory_count": counts["advisory_count"],
 		})
 
+	root_states = {
+		item.resource_root: _source_root_status(project_root, item.resource_root, excluded_root_identities)
+		for item in audit.plan.roots if item.owner_id in audit.rules
+	} if audit.rules else {}
 	identity = _catalog_identity(api_index)
 	return {
 		"status": status,
 		"complete": status == "complete",
 		"catalog": identity,
+		"module_api_analysis": audit.finish(root_states),
 		"catalog_issue_count": len(catalog_issues),
 		"catalog_issues_truncated": len(catalog_issues) > MAX_CATALOG_ISSUES,
 		"catalog_issues": catalog_issues[:MAX_CATALOG_ISSUES],
@@ -186,6 +195,8 @@ def _scan_sources(
 	forbidden: set[str],
 	excluded_root_identities: frozenset[str],
 	*,
+	audit: module_api.ModuleApiAudit,
+	resolver: api_references.Resolver,
 	max_scripts: int,
 	max_script_bytes: int,
 	max_source_bytes: int,
@@ -233,13 +244,17 @@ def _scan_sources(
 
 	while pending_directories and not truncated:
 		current_path = pending_directories.pop()
+		current_resource = _canonical_source_path(project_root, current_path)
+		if current_path == project_root:
+			current_resource = "res://"
 		current_pin = _directory_snapshot(project_root, current_path)
 		if current_pin is None:
+			audit.missed(current_resource)
 			unsafe_directory_count += 1
 			continue
 		walked_directory_pins[current_path] = current_pin
-		current_resource = _canonical_source_path(project_root, current_path)
 		if not current_resource:
+			audit.missed(current_resource)
 			unsafe_directory_count += 1
 			continue
 		marker = current_path / ".gdignore"
@@ -248,14 +263,17 @@ def _scan_sources(
 		except FileNotFoundError:
 			pass
 		except OSError:
+			audit.missed(current_resource)
 			invalid_gdignore_count += 1
 			continue
 		else:
 			marker_pin = _regular_snapshot(project_root, marker)
 			if marker_pin is not None:
 				gdignore_pins[marker] = marker_pin
+				audit.ignored(current_resource)
 				ignored_directory_count += 1
 				continue
+			audit.missed(current_resource)
 			invalid_gdignore_count += 1
 			continue
 		entry_names: list[str] = []
@@ -269,6 +287,7 @@ def _scan_sources(
 					source_entry_count += 1
 					entry_names.append(entry.name)
 		except OSError:
+			audit.missed(current_resource)
 			unsafe_directory_count += 1
 			continue
 		if truncated:
@@ -278,8 +297,10 @@ def _scan_sources(
 			marker_pin = _regular_snapshot(project_root, marker)
 			if marker_pin is not None:
 				gdignore_pins[marker] = marker_pin
+				audit.ignored(current_resource)
 				ignored_directory_count += 1
 				continue
+			audit.missed(current_resource)
 			invalid_gdignore_count += 1
 			continue
 
@@ -298,12 +319,14 @@ def _scan_sources(
 			try:
 				metadata = candidate.lstat()
 			except OSError:
+				audit.missed(resource_path or current_resource)
 				unsafe_directory_count += 1
 				continue
 			if _is_link_or_reparse(candidate, metadata):
 				if name.casefold().endswith(".gd"):
 					script_names.append(name)
 				else:
+					audit.missed(resource_path or current_resource)
 					unsafe_directory_count += 1
 				continue
 			if stat.S_ISREG(metadata.st_mode):
@@ -315,6 +338,7 @@ def _scan_sources(
 					script_names.append(name)
 				continue
 			if not resource_path or not identity or not _safe_directory_path(project_root, candidate):
+				audit.missed(resource_path or current_resource)
 				unsafe_directory_count += 1
 				continue
 			safe_directories.append(name)
@@ -326,6 +350,7 @@ def _scan_sources(
 			source_path = _canonical_source_path(project_root, path)
 			identity = portable_ownership_path_identity(source_path)
 			if not source_path or not identity or is_reserved_framework_resource_path(source_path):
+				audit.missed(source_path or current_resource)
 				unsafe_script_path_count += 1
 				continue
 			if identity in excluded_root_identities:
@@ -340,10 +365,12 @@ def _scan_sources(
 				test_script_count += 1
 			before_pin = _regular_snapshot(project_root, path)
 			if before_pin is None:
+				audit.missed(source_path)
 				unsafe_script_path_count += 1
 				continue
 			file_size = before_pin[3]
 			if file_size > max_script_bytes:
+				audit.missed(source_path)
 				skipped_large_script_count += 1
 				continue
 			if scanned_script_bytes + file_size > max_source_bytes:
@@ -354,6 +381,7 @@ def _scan_sources(
 			try:
 				raw = read_bounded_bytes(path, max(file_size, 1))
 			except ValueError as exc:
+				audit.missed(source_path)
 				if "linked or reparsed" in str(exc).casefold() or "regular file" in str(exc).casefold():
 					unsafe_script_path_count += 1
 				else:
@@ -361,44 +389,34 @@ def _scan_sources(
 				continue
 			after_pin = _regular_snapshot(project_root, path)
 			if after_pin is None or after_pin != before_pin or len(raw) != file_size:
+				audit.missed(source_path)
 				unsafe_script_path_count += 1
 				continue
 			script_pins[path] = after_pin
 			try:
 				text = raw.decode("utf-8", errors="strict")
 			except UnicodeDecodeError:
+				audit.missed(source_path)
 				unreadable_script_count += 1
 				continue
 			scanned_script_count += 1
-			for occurrence, token in enumerate(dependencies.lex_gdscript(text)):
-				owner = owners.get(token.value)
-				if token.kind == "string":
-					if owner is None and _DYNAMIC_GF_SYMBOL_PATTERN.fullmatch(token.value) is None:
-						continue
-					advisory_count += 1
-					domain_counts[domain]["advisory_count"] += 1
-					candidate = {
-						"source_path": source_path,
-						"line": token.line,
-						"source_domain": domain,
-						"symbol": token.value,
-						"reason": "dynamic_api_reference" if owner is not None else "unknown_dynamic_gf_symbol",
-						"_occurrence": occurrence,
-					}
-					if len(advisories) < MAX_ADVISORY_EVIDENCE:
-						advisories.append(candidate)
-					continue
-				if token.kind == "identifier" and owner is None and not policy_ready and _DYNAMIC_GF_SYMBOL_PATTERN.fullmatch(token.value):
+			module = audit.begin_script(source_path)
+			for occurrence, reference in enumerate(resolver.references(text)):
+				owner = owners.get(reference.owner)
+				if reference.uncertainty == "string_literal" or (owner is None and not policy_ready):
+					reason = "unclassified_identifier"
+					if reference.uncertainty == "string_literal":
+						reason = "dynamic_api_reference" if owner is not None else "unknown_dynamic_gf_symbol"
 					advisory_count += 1
 					domain_counts[domain]["advisory_count"] += 1
 					if len(advisories) < MAX_ADVISORY_EVIDENCE:
 						advisories.append({
-							"source_path": source_path, "line": token.line,
-							"source_domain": domain, "symbol": token.value,
-							"reason": "unclassified_identifier", "_occurrence": occurrence,
+							"source_path": source_path, "line": reference.line, "source_domain": domain,
+							"symbol": reference.symbol, "reason": reason, "_occurrence": occurrence,
 						})
 					continue
-				if token.kind != "identifier" or owner is None:
+				if owner is None:
+					audit.observe(module, source_path, reference, "", "unclassified")
 					continue
 				package_id = owner["package_id"]
 				if not policy_ready:
@@ -409,15 +427,16 @@ def _scan_sources(
 					policy = "allowed"
 				else:
 					policy = "outside_policy"
+				audit.observe(module, source_path, reference, package_id, policy)
 				observation_count += 1
 				domain_counts[domain]["observation_count"] += 1
 				domain_counts[domain][policy + "_count"] += 1
 				candidate = {
 					"source_path": source_path,
-					"line": token.line,
+					"line": reference.line,
 					"source_domain": domain,
 					"owner_kind": owner["owner_kind"],
-					"owner_name": token.value,
+					"owner_name": reference.owner,
 					"package_id": package_id,
 					"policy": policy,
 					"_occurrence": occurrence,
@@ -431,11 +450,16 @@ def _scan_sources(
 						actionable.append(candidate)
 				if owner["owner_kind"] == "class":
 					if domain in ("runtime", "unknown"):
-						runtime_classes.add(token.value)
+						runtime_classes.add(reference.owner)
 					elif domain == "test":
-						test_classes.add(token.value)
+						test_classes.add(reference.owner)
 		if truncated:
 			break
+
+	if truncated:
+		audit.missed(current_resource)
+		for pending in pending_directories:
+			audit.missed(_canonical_source_path(project_root, pending))
 
 	observations.sort(key=lambda item: (
 		item["source_path"], item["line"], item["_occurrence"], item["owner_kind"], item["owner_name"]
@@ -443,17 +467,18 @@ def _scan_sources(
 	advisories.sort(key=lambda item: (
 		item["source_path"], item["line"], item["_occurrence"], item["symbol"]
 	))
-	directory_identity_drift_count = sum(
-		_directory_snapshot(project_root, path) != pin
-		for path, pin in walked_directory_pins.items()
-	) + sum(
-		_regular_snapshot(project_root, path) != pin
-		for path, pin in gdignore_pins.items()
-	)
-	script_identity_drift_count = sum(
-		_regular_snapshot(project_root, path) != pin
-		for path, pin in script_pins.items()
-	)
+	directory_identity_drift_count = 0
+	for pins, snapshot_fn in ((walked_directory_pins, _directory_snapshot), (gdignore_pins, _regular_snapshot)):
+		for path, pin in pins.items():
+			if snapshot_fn(project_root, path) != pin:
+				directory_identity_drift_count += 1
+				directory = path.parent if path.name == ".gdignore" else path
+				audit.missed(_canonical_source_path(project_root, directory) if directory != project_root else "res://")
+	script_identity_drift_count = 0
+	for path, pin in script_pins.items():
+		if _regular_snapshot(project_root, path) != pin:
+			script_identity_drift_count += 1
+			audit.missed(_canonical_source_path(project_root, path))
 	complete = not truncated and not any((
 		skipped_large_script_count,
 		unreadable_script_count,

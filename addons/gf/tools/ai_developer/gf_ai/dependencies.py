@@ -17,6 +17,7 @@ from .paths import (
 	normalize_resource_path,
 	portable_ownership_path_identity,
 	project_path_has_link_component,
+	resource_path_identity,
 )
 
 
@@ -165,6 +166,7 @@ class TargetOwnershipPlan:
 			roots,
 			key=lambda item: (-len(item.resource_root), item.resource_root, item.owner_id),
 		))
+		self._roots_by_identity = {portable_ownership_path_identity(item.resource_root): item for item in self._roots}
 		self._module_ids = frozenset(module_ids)
 		self._component_ids = frozenset(component_ids)
 		self.missing_root_count = missing_root_count
@@ -187,12 +189,12 @@ class TargetOwnershipPlan:
 
 	def ownership_of(self, resource_path: str) -> TargetOwnershipRoot | None:
 		"""返回匹配资源路径的归属记录，未匹配时返回 None。"""
-		normalized = normalize_resource_path(resource_path)
-		if not normalized:
-			return None
-		for record in self._roots:
-			if normalized == record.resource_root or normalized.startswith(record.resource_root + "/"):
-				return record
+		identity = resource_path_identity(resource_path)
+		while identity.startswith("res://"):
+			match = self._roots_by_identity.get(identity)
+			if match is not None:
+				return match
+			identity = identity.rpartition("/")[0]
 		return None
 
 	def owner_of(self, resource_path: str) -> str:
@@ -338,7 +340,7 @@ def analyze_module_dependencies(
 						source_domain,
 						token.value,
 						token.line,
-						_gdscript_string_reference_kind(tokens, token_index),
+						gdscript_string_reference_kind(tokens, token_index),
 						unowned_references,
 						owned_resource_references,
 						path_role_references,
@@ -671,7 +673,7 @@ def _lex_text(
 				index += 1
 			tokens.append(SourceToken("identifier", source[start:index], line))
 			continue
-		if punctuation and character in "().,=":
+		if punctuation and character in "().,=[]:{}$^;&+-*/":
 			tokens.append(SourceToken("punctuation", character, line))
 		index += 1
 	return tokens
@@ -687,10 +689,11 @@ def _declared_class_names(tokens: list[SourceToken]) -> Iterator[str]:
 				yield candidate.value
 
 
-def _gdscript_string_reference_kind(
+def gdscript_string_reference_kind(
 	tokens: list[SourceToken],
 	string_index: int,
 ) -> str | None:
+	"""Classify explicit GDScript loads, including raw string literals."""
 	literal_prefix = tokens[string_index - 1] if string_index >= 1 else None
 	prefix_length = 1 if (
 		tokens[string_index].raw

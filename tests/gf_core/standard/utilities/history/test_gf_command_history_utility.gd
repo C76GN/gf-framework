@@ -1138,11 +1138,17 @@ func test_sync_outcome_hook_cannot_clear_or_reenter_history() -> void:
 	var cmd: ReentrantUndoOutcomeCommand = ReentrantUndoOutcomeCommand.new(_history)
 	var redo_cmd: ConditionalOutcomeCommand = ConditionalOutcomeCommand.new()
 	assert_true(
-		cmd.set_snapshot({ "id": "undo_source" }),
+		GFVariantData.get_option_bool(
+			cmd.try_set_snapshot({ "id": "undo_source" }),
+			"ok"
+		),
 		"测试命令快照应可保存。"
 	)
 	assert_true(
-		redo_cmd.set_snapshot({ "id": "redo_source" }),
+		GFVariantData.get_option_bool(
+			redo_cmd.try_set_snapshot({ "id": "redo_source" }),
+			"ok"
+		),
 		"测试重做命令快照应可保存。"
 	)
 	_history.record(cmd)
@@ -1259,11 +1265,17 @@ func test_undo_last_async_blocks_reentrant_history_mutation() -> void:
 	var first_cmd: CounterCommand = CounterCommand.new(CounterState.new())
 	var second_cmd: ManualAsyncCommand = ManualAsyncCommand.new()
 	assert_true(
-		first_cmd.set_snapshot({ "id": "first" }),
+		GFVariantData.get_option_bool(
+			first_cmd.try_set_snapshot({ "id": "first" }),
+			"ok"
+		),
 		"第一条测试命令快照应可保存。"
 	)
 	assert_true(
-		second_cmd.set_snapshot({ "id": "second" }),
+		GFVariantData.get_option_bool(
+			second_cmd.try_set_snapshot({ "id": "second" }),
+			"ok"
+		),
 		"第二条测试命令快照应可保存。"
 	)
 	_history.record(first_cmd)
@@ -1629,13 +1641,13 @@ func test_deserialize_history() -> void:
 	var counter: CounterState = CounterState.new()
 	var builder: Callable = func(data: Dictionary) -> GFUndoableCommand:
 		var command: CounterCommand = CounterCommand.new(counter)
-		var _snapshot_saved: bool = command.set_snapshot(
+		var _snapshot_saved: bool = command.try_set_snapshot(
 			GFVariantData.get_option_value(
 				data,
 				"snapshot",
 				0
 			)
-		)
+		)["ok"]
 		return command
 
 	var src_data: Array[Dictionary] = [
@@ -1882,7 +1894,10 @@ func test_snapshot_deep_copy() -> void:
 	var cmd: CounterCommand = CounterCommand.new(CounterState.new())
 
 	assert_true(
-		cmd.set_snapshot(data),
+		GFVariantData.get_option_bool(
+			cmd.try_set_snapshot(data),
+			"ok"
+		),
 		"纯 Variant 快照应保存成功。"
 	)
 
@@ -1922,15 +1937,20 @@ func test_snapshot_deep_copy() -> void:
 func test_snapshot_rejects_runtime_references_transactionally() -> void:
 	var cmd: CounterCommand = CounterCommand.new(CounterState.new())
 	assert_true(
-		cmd.set_snapshot({ "value": 7 }),
+		GFVariantData.get_option_bool(
+			cmd.try_set_snapshot({ "value": 7 }),
+			"ok"
+		),
 		"初始纯数据快照应保存成功。"
 	)
 
 	assert_false(
-		cmd.set_snapshot({ "owner": cmd }),
+		GFVariantData.get_option_bool(
+			cmd.try_set_snapshot({ "owner": cmd }),
+			"ok"
+		),
 		"快照不应保留运行时 Object 引用。"
 	)
-	assert_push_error("[GFUndoableCommand][undoable_command.snapshot_invalid] Snapshots must contain bounded plain Variant data without runtime references or recursive structures.")
 	var preserved_snapshot: Dictionary = GFVariantData.as_dictionary(cmd.get_snapshot())
 	assert_eq(
 		preserved_snapshot,
@@ -1942,16 +1962,21 @@ func test_snapshot_rejects_runtime_references_transactionally() -> void:
 func test_snapshot_enforces_type_aware_cumulative_byte_budget() -> void:
 	var cmd: GFUndoableCommand = GFUndoableCommand.new()
 	assert_true(
-		cmd.set_snapshot({ "value": 7 }),
+		GFVariantData.get_option_bool(
+			cmd.try_set_snapshot({ "value": 7 }),
+			"ok"
+		),
 		"测试应先保存一个有效快照。"
 	)
 	var oversized_text: String = "x".repeat(int(GFUndoableCommand.MAX_SNAPSHOT_BYTES / 4.0) + 1)
 
 	assert_false(
-		cmd.set_snapshot(oversized_text),
+		GFVariantData.get_option_bool(
+			cmd.try_set_snapshot(oversized_text),
+			"ok"
+		),
 		"超出累计字节预算的单个 String 必须被拒绝。"
 	)
-	assert_push_error("[GFUndoableCommand][undoable_command.snapshot_invalid] Snapshots must contain bounded plain Variant data without runtime references or recursive structures.")
 	var preserved_snapshot: Dictionary = GFVariantData.as_dictionary(cmd.get_snapshot())
 	assert_eq(
 		preserved_snapshot,
@@ -1975,30 +2000,342 @@ func test_snapshot_enforces_type_aware_cumulative_byte_budget() -> void:
 		PackedColorArray([Color.WHITE]),
 	]
 	for value: Variant in bounded_values:
-		var exhausted_state: Dictionary = { "bytes": GFUndoableCommand.MAX_SNAPSHOT_BYTES - 64, "items": 0, }
-		assert_false(
-			cmd._is_snapshot_value_supported(
-				value,
-				0,
-				exhausted_state
-			),
-			"%s 的载荷成本必须进入累计字节预算。" % type_string(typeof(value))
+		var report: Dictionary = GFUndoableCommand.check_snapshot(value)
+		assert_true(GFVariantData.get_option_bool(report, "ok"))
+		assert_gt(
+			GFVariantData.get_option_int(report, "estimated_bytes"),
+			64
 		)
-
-	var exact_boundary_state: Dictionary = { "bytes": GFUndoableCommand.MAX_SNAPSHOT_BYTES - 68, "items": 0, }
-	assert_true(
-		cmd._is_snapshot_value_supported(
-			"x",
-			0,
-			exact_boundary_state
+		assert_eq(
+			cmd.try_set_snapshot(value),
+			report
+		)
+	assert_eq(
+		GFVariantData.get_option_int(
+			GFUndoableCommand.check_snapshot("x"),
+			"estimated_bytes"
 		),
-		"固定节点成本加一个字符的保守成本恰好命中边界时应被接受。"
+		68
+	)
+	var bytes: PackedByteArray = PackedByteArray()
+	assert_eq(
+		bytes.resize(GFUndoableCommand.MAX_SNAPSHOT_BYTES - 64),
+		OK
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			GFUndoableCommand.check_snapshot(bytes),
+			"ok"
+		)
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			cmd.try_set_snapshot(bytes),
+			"ok"
+		)
+	)
+	var _appended: bool = bytes.append(1)
+	var rejected: Dictionary = GFUndoableCommand.check_snapshot(bytes)
+	assert_eq(
+		GFVariantData.get_option_string(rejected, "limit_kind"),
+		"max_estimated_bytes"
 	)
 	assert_eq(
-		GFVariantData.get_option_int(exact_boundary_state, "bytes"),
-		GFUndoableCommand.MAX_SNAPSHOT_BYTES,
-		"边界校验应准确消费完整 byte budget。"
+		GFVariantData.get_option_int(rejected, "observed"),
+		GFUndoableCommand.MAX_SNAPSHOT_BYTES + 1
 	)
+	assert_eq(
+		cmd.try_set_snapshot(bytes),
+		rejected
+	)
+	var saved: PackedByteArray = cmd.get_snapshot()
+	assert_eq(
+		saved.size(),
+		bytes.size() - 1
+	)
+
+
+func test_snapshot_preflight_has_no_history_effect_and_write_rechecks_input() -> void:
+	var cmd: GFUndoableCommand = GFUndoableCommand.new()
+	assert_true(
+		GFVariantData.get_option_bool(
+			cmd.try_set_snapshot("previous"),
+			"ok"
+		)
+	)
+	_history.record(cmd)
+	var before: Dictionary = _history.get_history_state()
+	var values: Array = []
+	assert_eq(
+		values.resize(99999),
+		OK
+	)
+	values.fill(1)
+	var report: Dictionary = GFUndoableCommand.check_snapshot(values)
+	assert_true(GFVariantData.get_option_bool(report, "ok"))
+	assert_true(GFVariantData.get_option_bool(report, "counts_complete"))
+	assert_eq(
+		GFVariantData.get_option_int(report, "items"),
+		100000
+	)
+	assert_eq(
+		GFVariantData.get_option_int(report, "estimated_bytes"),
+		6400000
+	)
+	assert_eq(
+		str(cmd.get_snapshot()),
+		"previous"
+	)
+	values.append(1)
+	var rejected: Dictionary = cmd.try_set_snapshot(values)
+	assert_eq(
+		rejected,
+		GFUndoableCommand.check_snapshot(values)
+	)
+	assert_false(GFVariantData.get_option_bool(rejected, "ok"))
+	assert_false(GFVariantData.get_option_bool(rejected, "counts_complete"))
+	assert_eq(
+		GFVariantData.get_option_string(rejected, "limit_kind"),
+		"max_items"
+	)
+	assert_eq(
+		GFVariantData.get_option_int(rejected, "observed"),
+		100001
+	)
+	assert_eq(
+		str(cmd.get_snapshot()),
+		"previous"
+	)
+	assert_eq(
+		_history.get_history_state(),
+		before
+	)
+	var packed: PackedInt32Array = PackedInt32Array(values)
+	assert_true(
+		GFVariantData.get_option_bool(
+			cmd.try_set_snapshot(packed),
+			"ok"
+		)
+	)
+	assert_eq(
+		GFVariantData.get_option_int(
+			GFUndoableCommand.check_snapshot(packed),
+			"items"
+		),
+		1
+	)
+	var _removed: Variant = values.pop_back()
+	assert_eq(
+		cmd.try_set_snapshot(values),
+		report
+	)
+
+
+func test_snapshot_expands_shared_values_and_rejects_only_active_cycles() -> void:
+	var cmd: GFUndoableCommand = GFUndoableCommand.new()
+	var shared: Array = [7]
+	var data: Array = [shared, shared]
+	var report: Dictionary = GFUndoableCommand.check_snapshot(data)
+	assert_eq(
+		GFVariantData.get_option_int(report, "items"),
+		5
+	)
+	assert_eq(
+		report,
+		cmd.try_set_snapshot(data)
+	)
+	var copy: Array = cmd.get_snapshot()
+	assert_false(
+		is_same(
+			copy[0],
+			copy[1]
+		)
+	)
+	var first: Array = copy[0]
+	first.append(8)
+	assert_eq(
+		GFVariantData.as_array(copy[1]),
+		[7]
+	)
+	assert_eq(
+		GFVariantData.as_array(cmd.get_snapshot()),
+		[
+			[7],
+			[7],
+		]
+	)
+	shared.append(data)
+	var cyclic: Dictionary = GFUndoableCommand.check_snapshot(data)
+	assert_eq(
+		GFVariantData.get_option_string(cyclic, "error_kind"),
+		"cycle"
+	)
+	assert_eq(
+		GFVariantData.get_option_string(cyclic, "error_path"),
+		"$[0][1]"
+	)
+	assert_eq(
+		cmd.try_set_snapshot(data),
+		cyclic
+	)
+	shared.clear()
+	assert_eq(
+		GFVariantData.as_array(cmd.get_snapshot()),
+		[
+			[7],
+			[7],
+		]
+	)
+
+
+func test_snapshot_readback_isolates_packed_roots_nested_values_keys_and_history() -> void:
+	var cmd: GFUndoableCommand = GFUndoableCommand.new()
+	var packed: PackedInt32Array = PackedInt32Array([7])
+	assert_true(
+		GFVariantData.get_option_bool(
+			cmd.try_set_snapshot(packed),
+			"ok"
+		)
+	)
+	var direct: PackedInt32Array = cmd.get_snapshot()
+	direct[0] = 99
+	packed[0] = 8
+	var retained: PackedInt32Array = cmd.get_snapshot()
+	assert_eq(
+		retained[0],
+		7
+	)
+	var values: Array[PackedInt32Array] = [packed]
+	var key: Array = ["key"]
+	assert_true(
+		GFVariantData.get_option_bool(
+			cmd.try_set_snapshot({ key: values }),
+			"ok"
+		)
+	)
+	var first: Dictionary = cmd.get_snapshot()
+	var copy: Array[PackedInt32Array] = first[key]
+	var read_key: Array = first.keys()[0]
+	copy[0][0] = 42
+	_history.record(cmd)
+	var exported: Array[Dictionary] = _history.serialize_history()
+	var serialized: Dictionary = exported[0]["snapshot"]
+	var saved: Array[PackedInt32Array] = serialized[key]
+	saved[0][0] = 51
+	var second: Dictionary = cmd.get_snapshot()
+	var original: Array[PackedInt32Array] = second[key]
+	assert_eq(
+		original[0][0],
+		8
+	)
+	assert_false(
+		is_same(
+			read_key,
+			second.keys()[0]
+		)
+	)
+	assert_true(original.is_same_typed(values))
+
+
+func test_snapshot_reads_the_entire_admitted_tree_after_a_rejected_write() -> void:
+	var cmd: GFUndoableCommand = GFUndoableCommand.new()
+	for use_arrays: bool in [true, false]:
+		var value: Variant = PackedInt32Array([17])
+		for _index: int in 128:
+			if use_arrays:
+				value = [value]
+			else:
+				value = { "key": value }
+		assert_true(
+			GFVariantData.get_option_bool(
+				cmd.try_set_snapshot(value),
+				"ok"
+			)
+		)
+		assert_false(
+			GFVariantData.get_option_bool(
+				cmd.try_set_snapshot(RID()),
+				"ok"
+			)
+		)
+		for _read: int in 2:
+			var leaf: Variant = cmd.get_snapshot()
+			for _index: int in 128:
+				if use_arrays:
+					var current: Array = leaf
+					if current.size() != 1:
+						fail_test("快照读回时截断了数组。")
+						return
+					leaf = current[0]
+				else:
+					var current: Dictionary = leaf
+					if not current.has("key"):
+						fail_test("快照读回时截断了字典。")
+						return
+					leaf = current["key"]
+			var packed: PackedInt32Array = leaf
+			assert_eq(
+				packed[0],
+				17
+			)
+			packed[0] = 9
+
+
+func test_snapshot_reports_first_error_and_inclusive_depth() -> void:
+	var cmd: GFUndoableCommand = GFUndoableCommand.new()
+	var nested: Array = []
+	for _index: int in 128:
+		nested = [nested]
+	assert_true(
+		GFVariantData.get_option_bool(
+			cmd.try_set_snapshot(nested),
+			"ok"
+		)
+	)
+	var rejected: Dictionary = GFUndoableCommand.check_snapshot([nested])
+	assert_eq(
+		GFVariantData.get_option_string(rejected, "limit_kind"),
+		"max_depth"
+	)
+	assert_eq(
+		GFVariantData.get_option_int(rejected, "observed"),
+		129
+	)
+	assert_eq(
+		rejected,
+		cmd.try_set_snapshot([nested])
+	)
+	var objects: Array[Node] = []
+	var keys: Dictionary[Node, int] = {}
+	for invalid: Variant in [
+		objects,
+		keys,
+		cmd,
+		Callable(),
+		Signal(),
+		RID(),
+	]:
+		var candidate: Dictionary = {
+			"first": invalid,
+			"later": [nested],
+		}
+		var report: Dictionary = GFUndoableCommand.check_snapshot(candidate)
+		assert_eq(
+			GFVariantData.get_option_string(report, "error_kind"),
+			"unsupported_type"
+		)
+		assert_eq(
+			GFVariantData.get_option_string(report, "error_path"),
+			"$[0].value"
+		)
+		assert_eq(
+			GFVariantData.get_option_int(report, "items"),
+			3
+		)
+		assert_eq(
+			report,
+			cmd.try_set_snapshot(candidate)
+		)
 
 
 func _assert_same_history(
@@ -2079,7 +2416,7 @@ class CounterCommand:
 
 
 	func execute() -> Variant:
-		var _snapshot_saved: bool = set_snapshot(_counter.value)
+		var _snapshot_saved: bool = try_set_snapshot(_counter.value)["ok"]
 		_counter.value += 1
 		return null
 

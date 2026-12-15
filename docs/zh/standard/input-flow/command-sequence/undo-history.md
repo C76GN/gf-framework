@@ -1,16 +1,20 @@
 # 可撤销命令历史
 
-`GFUndoableCommand` 在命令基础语义上增加 `set_snapshot()`、`get_snapshot()` 和 `undo()`，适合编辑器操作、运行时流程回放、预览工具和其他需要按步骤撤销的流程。`GFCommandHistoryUtility` 负责执行命令、自动压栈、撤销和重做。
+`GFUndoableCommand` 在命令基础语义上增加 `check_snapshot()`、`try_set_snapshot()`、`get_snapshot()` 和 `undo()`，适合编辑器操作、运行时流程回放、预览工具和其他需要按步骤撤销的流程。`GFCommandHistoryUtility` 负责执行命令、自动压栈、撤销和重做。
 
 ## 快照语义
 
-`set_snapshot()` 适合保存标量、数组和字典等值数据。如果快照里包含 `Object`、`Resource`、`Node` 或自定义引用，业务层应自行转换为可恢复的纯数据，避免撤销时继续引用同一个运行时对象。
+准备昂贵预览前，可以把**实际要保存的修改前状态**交给 `GFUndoableCommand.check_snapshot(before)`。预检不需要命令实例，不生成快照副本，也不改变历史或输出日志。预检通过后数据仍可变化。提交时先核对文档修订，再调用 `command.try_set_snapshot(before)`。它重新检查输入，只有完整复制成功才替换旧快照。无需预览时可直接写入。
 
-单个快照同时受 128 层深度、100000 个访问值和 16 MiB 保守内存成本预算约束。成本估算包含
-容器节点、`String` / `StringName` / `NodePath` 与全部 PackedArray 载荷；任一预算超限时
-`set_snapshot()` 返回 `false` 并保留最近一次有效快照。该限制约束的是命令补偿数据，不适合把
-文件、网络块或其他大对象原样驻留在历史栈；此类内容应保存到项目负责的有界外部存储，并在快照中
-只记录稳定标识和恢复所需元数据。
+两次调用都返回字典。检查 `result.ok`，不要对整个字典作布尔判断。成功报告的 `counts_complete` 为真。失败时 `error_kind` 给出首次拒绝原因，`error_path` 用数组下标或字典条目的序号与 `.key`、`.value` 定位。预算超限时另有 `limit_kind`、`limit` 和触发拒绝的下界 `observed`。此时 `items`、`packed_items`、`estimated_bytes` 和 `maximum_depth` 只描述已处理部分。检查容器长度就能拒绝过大的输入，无需遍历所有元素。
+
+| 限制 | 计算方式 |
+| --- | --- |
+| `max_depth` | 根深度为 0，最大 128 |
+| `max_items` | 最多 100,000 项，根、字典键和值分别计数。普通数组可含 99,999 个整数 |
+| `max_estimated_bytes` | 单个快照 16 MiB，每个访问项估算 64 字节，文本另计每字符 4 字节。Packed 数组按一项和连续载荷计费，Packed 字符串还逐串计入开销 |
+
+数据在单次调用期间须保持稳定。共享子树在每个位置按值展开。`get_snapshot()` 每次直接复制已验证的值树。修改读回的容器或 Packed 数组不会改变命令内保存的快照。循环、运行时对象、对象类型容器、Callable、Signal 和 RID 均拒绝。需要共享的业务关系请保存稳定 ID。此预算只计入当前撤销快照，项目另存的重做数据、预览与历史总量由项目管理。命令成功保存快照后，项目仍需自行协调文档、预览和历史的提交。
 
 ```gdscript
 ## 用位置值快照支持撤销；执行环境须已注册项目的 GridModel。
@@ -27,20 +31,29 @@ func _init(n_pos):
 func execute() -> Variant:
 	var grid_model := get_model(GridModel) as GridModel
 	if grid_model == null:
-		return null
-
-	set_snapshot(grid_model.current_pos)
+		return false
+	var saved := try_set_snapshot(grid_model.current_pos)
+	if not saved.ok:
+		return false
 	grid_model.current_pos = new_pos
-	return null
+	return true
+
+func should_record(result: Variant) -> bool:
+	return result == true
+
+func is_redo_successful(result: Variant) -> bool:
+	return result == true
 
 ## 将模型恢复到该命令执行前的位置；缺少模型时保持原状。
 func undo() -> Variant:
 	var grid_model := get_model(GridModel) as GridModel
 	if grid_model == null:
-		return null
-
+		return false
 	grid_model.current_pos = get_snapshot()
-	return null
+	return true
+
+func is_undo_successful(result: Variant) -> bool:
+	return result == true
 ```
 
 ## 历史栈

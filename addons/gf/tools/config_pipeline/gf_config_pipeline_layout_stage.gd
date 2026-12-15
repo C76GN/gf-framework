@@ -26,7 +26,7 @@ const STAGE_ID: String = "gf.config.layout.builtin"
 ## @api public
 ## [br]
 ## @since 9.0.0
-const IMPLEMENTATION_VERSION: int = 7
+const IMPLEMENTATION_VERSION: int = 8
 
 ## XLSX 单个 ZIP 条目默认允许的压缩或解压字节数。
 ## [br]
@@ -534,98 +534,14 @@ func _decode_xlsx_sheets(
 	options: Dictionary,
 	source_path: String
 ) -> Dictionary:
-	var selected: Array[Dictionary] = []
-	if options.has("sheet_names"):
-		if (
-			options.has("sheet_name")
-			or options.has("sheet_index")
-			or not options["sheet_names"] is Array
-		):
-			return _make_layout_failure(
-				"invalid_sheet_selection",
-				GFDiagnosticMessage.create("config_pipeline.validation.invalid_sheet_selection", "sheet_names must be an array and cannot combine with sheet_name or sheet_index."),
-				source_path
-			)
-		var budget: GFConfigWorkBudget = GFConfigWorkBudget.from_options(options)
-		var sheets_by_name: Dictionary = {}
-		for sheet: Dictionary in sheets:
-			if not budget.consume_work(1, "layout.xlsx_sheet_name_index"):
-				return _make_xlsx_parse_failure(
-					GFDiagnosticMessage.get_field(
-						budget.get_report(),
-						"error"
-					),
-					source_path
-				)
-			var sheet_name: String = GFVariantData.get_option_string(sheet, "name")
-			var matches: Array = sheets_by_name.get(sheet_name, [])
-			matches.append(sheet)
-			sheets_by_name[sheet_name] = matches
-		var names: Array = options["sheet_names"]
-		var seen: Dictionary = {}
-		for value: Variant in names:
-			if not budget.consume_work(1, "layout.xlsx_sheet_selection"):
-				return _make_xlsx_parse_failure(
-					GFDiagnosticMessage.get_field(
-						budget.get_report(),
-						"error"
-					),
-					source_path
-				)
-			if (
-				not value is String
-				or value == ""
-				or seen.has(value)
-			):
-				return _make_layout_failure(
-					"invalid_sheet_selection",
-					GFDiagnosticMessage.create("config_pipeline.validation.invalid_sheet_names", "sheet_names must contain unique non-empty strings."),
-					source_path
-				)
-			var sheet_name: String = value
-			seen[sheet_name] = true
-			var matches: Array = sheets_by_name.get(sheet_name, [])
-			if matches.size() != 1:
-				return _make_layout_failure(
-					"invalid_sheet_selection",
-					GFDiagnosticMessage.create(
-						"config_pipeline.validation.ambiguous_sheet",
-						"A selected sheet is missing or ambiguous: %s.",
-						[sheet_name]
-					),
-					source_path
-				)
-			selected.append(matches[0])
-		if selected.is_empty():
-			return _make_layout_failure(
-				"invalid_sheet_selection",
-				GFDiagnosticMessage.create("config_pipeline.validation.empty_sheet_selection", "sheet_names cannot be empty."),
-				source_path
-			)
-	else:
-		var worksheet_path: String = _resolve_xlsx_worksheet_path(
-			files,
-			sheets,
-			options
-		)
-		if worksheet_path.is_empty():
-			return _make_xlsx_parse_failure(
-				GFDiagnosticMessage.create("config_pipeline.validation.missing_xlsx_sheet", "XLSX sheet not found."),
-				source_path
-			)
-		var selected_sheet: Dictionary = {
-			"path": worksheet_path,
-			"name": "",
-			"sheet_index": maxi(
-				GFVariantData.get_option_int(options, "sheet_index"),
-				0
-			),
-		}
-		for sheet: Dictionary in sheets:
-			if GFVariantData.get_option_string(sheet, "path") == worksheet_path:
-				selected_sheet = sheet
-				break
-		selected.append(selected_sheet)
+	var selection: Dictionary = _select_xlsx_sheets(
+		sheets,
+		options,
+		source_path
+	)
+	if not GFVariantData.get_option_bool(selection, "success"):
+		return selection
+	var selected: Array[Dictionary] = selection["sheets"]
 	var result: Dictionary = {}
 	var records: Array[Dictionary] = []
 	var locations: Array[Dictionary] = []
@@ -920,12 +836,8 @@ func _read_xlsx_workbook_sheets(
 		)
 		return message_report
 	var workbook_bytes: PackedByteArray = _get_packed_byte_array_value(GFVariantData.get_option_value(workbook_result, "bytes"))
-	if workbook_bytes.size() == 0:
-		return {
-			"success": true,
-			"sheets": [],
-			"error": "",
-		}
+	if workbook_bytes.is_empty():
+		return _xlsx_relationship_failure()
 
 	var sheets_result: Dictionary = _parse_xlsx_workbook_sheet_entries(workbook_bytes, budget)
 	if not GFVariantData.get_option_bool(sheets_result, "success"):
@@ -964,16 +876,34 @@ func _read_xlsx_workbook_sheets(
 		)
 		return message_report
 	var relationships: Dictionary = GFVariantData.get_option_dictionary(parsed_relationships, "relationships")
-	var used: Dictionary = {}
+	var used_relations: Dictionary = {}
+	var used_ids: Dictionary = {}
+	var used_paths: Dictionary = {}
+	var archive_paths: Dictionary = {}
+	for entry: String in files:
+		archive_paths[entry] = true
 	for sheet: Dictionary in sheets:
 		var relation_id: String = GFVariantData.get_option_string(sheet, "relation_id")
 		var target: String = GFVariantData.get_option_string(relationships, relation_id)
-		if used.has(relation_id) or target.strip_edges().is_empty():
+		var raw_id: String = GFVariantData.get_option_string(sheet, "sheet_id")
+		var sheet_id: int = raw_id.to_int() if raw_id.is_valid_int() else 0
+		if (
+			used_relations.has(relation_id)
+			or target.strip_edges().is_empty()
+			or sheet_id <= 0
+			or used_ids.has(sheet_id)
+		):
 			return _xlsx_relationship_failure()
-		used[relation_id] = true
+		used_relations[relation_id] = true
+		used_ids[sheet_id] = true
 		var worksheet_path: String = _normalize_xlsx_relationship_target("xl/workbook.xml", target)
-		if worksheet_path.is_empty():
+		if (
+			worksheet_path.is_empty()
+			or used_paths.has(worksheet_path)
+			or not archive_paths.has(worksheet_path)
+		):
 			return _xlsx_relationship_failure()
+		used_paths[worksheet_path] = true
 		sheet["path"] = worksheet_path
 	return {
 		"success": true,
@@ -1176,41 +1106,102 @@ func _parse_xlsx_workbook_relationships(bytes: PackedByteArray, budget: GFConfig
 	}
 
 
-## 有工作簿时严格按声明解析。仅完全缺少工作簿的历史片段允许按文件序号选择。
+## 按工作簿中的记录选择，保留同一行的名称、声明序号和文件路径。
 ## [br]
 ## @api private
-func _resolve_xlsx_worksheet_path(
-	files: PackedStringArray,
+func _select_xlsx_sheets(
 	sheets: Array[Dictionary],
-	options: Dictionary
-) -> String:
-	var sheet_name: String = GFVariantData.get_option_string(options, "sheet_name")
-	if not sheet_name.is_empty():
-		for sheet: Dictionary in sheets:
-			if GFVariantData.get_option_string(sheet, "name") != sheet_name:
-				continue
-			var named_path: String = GFVariantData.get_option_string(sheet, "path")
-			return named_path if _zip_has_file(files, named_path) else ""
-		return ""
+	options: Dictionary,
+	source_path: String
+) -> Dictionary:
+	var names: Array = []
+	if options.has("sheet_names"):
+		if (
+			options.has("sheet_name")
+			or options.has("sheet_index")
+			or not options["sheet_names"] is Array
+		):
+			return _make_layout_failure(
+				"invalid_sheet_selection",
+				GFDiagnosticMessage.create("config_pipeline.validation.invalid_sheet_selection", "sheet_names must be an array and cannot combine with sheet_name or sheet_index."),
+				source_path
+			)
+		names = options["sheet_names"]
+	else:
+		var name: String = GFVariantData.get_option_string(options, "sheet_name")
+		if name.is_empty():
+			var index: int = GFVariantData.get_option_int(
+				options,
+				"sheet_index",
+				0
+			)
+			if index < 0 or index >= sheets.size():
+				return _make_xlsx_parse_failure(
+					GFDiagnosticMessage.create("config_pipeline.validation.missing_xlsx_sheet", "XLSX sheet not found."),
+					source_path
+				)
+			name = GFVariantData.get_option_string(
+				sheets[index],
+				"name"
+			)
+		names.append(name)
+	if names.is_empty():
+		return _make_layout_failure(
+			"invalid_sheet_selection",
+			GFDiagnosticMessage.create("config_pipeline.validation.empty_sheet_selection", "sheet_names cannot be empty."),
+			source_path
+		)
 
-	var sheet_index: int = maxi(
-		GFVariantData.get_option_int(
-			options,
-			"sheet_index",
-			0
-		),
-		0
-	)
-	if sheet_index < sheets.size():
-		var sheet: Dictionary = sheets[sheet_index]
-		var indexed_path: String = GFVariantData.get_option_string(sheet, "path")
-		if _zip_has_file(files, indexed_path):
-			return indexed_path
+	var budget: GFConfigWorkBudget = GFConfigWorkBudget.from_options(options)
+	var by_name: Dictionary = {}
+	for sheet: Dictionary in sheets:
+		if not budget.consume_work(1, "layout.xlsx_sheet_name_index"):
+			return _make_xlsx_parse_failure(
+				GFDiagnosticMessage.get_field(
+					budget.get_report(),
+					"error"
+				),
+				source_path
+			)
+		var name: String = GFVariantData.get_option_string(sheet, "name")
+		# 保留歧义，未选中的同名表不影响其他唯一名称。
+		by_name[name] = {} if by_name.has(name) else sheet
 
-	if not sheets.is_empty() or _zip_has_file(files, "xl/workbook.xml"):
-		return ""
-	var fallback_path: String = "xl/worksheets/sheet%d.xml" % (sheet_index + 1)
-	return fallback_path if _zip_has_file(files, fallback_path) else ""
+	var selected: Array[Dictionary] = []
+	var seen: Dictionary = {}
+	for value: Variant in names:
+		if not budget.consume_work(1, "layout.xlsx_sheet_selection"):
+			return _make_xlsx_parse_failure(
+				GFDiagnosticMessage.get_field(
+					budget.get_report(),
+					"error"
+				),
+				source_path
+			)
+		if (
+			not value is String
+			or value == ""
+			or seen.has(value)
+		):
+			return _make_layout_failure(
+				"invalid_sheet_selection",
+				GFDiagnosticMessage.create("config_pipeline.validation.invalid_sheet_names", "sheet_names must contain unique non-empty strings."),
+				source_path
+			)
+		seen[value] = true
+		var match_record: Dictionary = GFVariantData.as_dictionary(by_name.get(value))
+		if match_record.is_empty():
+			return _make_layout_failure(
+				"invalid_sheet_selection",
+				GFDiagnosticMessage.create(
+					"config_pipeline.validation.ambiguous_sheet",
+					"A selected sheet is missing or ambiguous: %s.",
+					[value]
+				),
+				source_path
+			)
+		selected.append(match_record)
+	return { "success": true, "sheets": selected }
 
 
 ## 把 v 和 inlineStr 文本收集为稀疏单元格；结构化模式拒绝非法或重复坐标并保留合并区域，平表保持原有读取约定。
@@ -1875,6 +1866,7 @@ func _xlsx_bind_namespaces(
 			previous.has(prefix)
 			or prefix.contains(":")
 			or prefix == "xmlns"
+			or uri == "http://www.w3.org/2000/xmlns/"
 		):
 			return false
 		var missing: bool = prefix.is_empty() or uri.is_empty()
@@ -1898,7 +1890,7 @@ func _xlsx_restore_namespaces(bindings: Dictionary, previous: Dictionary) -> voi
 			bindings[prefix] = previous[prefix]
 
 
-## 核验限定名。无命名空间的历史工作簿仅在根也没有声明时兼容。
+## 核验限定名。关系属性必须显式绑定到 Office 关系命名空间。
 ## [br]
 ## @api private
 func _xlsx_names_valid(
@@ -1954,8 +1946,7 @@ func _xlsx_names_valid(
 			return false
 		has_id = true
 		if names.size() == 1:
-			if not document_uri.is_empty():
-				return false
+			return false
 		elif bindings[names[0]] not in ["http://schemas.openxmlformats.org/officeDocument/2006/relationships", "http://purl.oclc.org/ooxml/officeDocument/relationships",]:
 			return false
 	if local == "sheet" and not extension:
@@ -1979,7 +1970,7 @@ func _xlsx_extension_depth(parser: XMLParser, depth: int) -> int:
 	return 0
 
 
-## 核对根的展开名、原始标签配对以及根外内容。保留旧版无命名空间夹具。
+## 核对根的展开名、原始标签配对以及根外内容。
 ## [br]
 ## @api private
 func _get_xlsx_xml_structure_error(
@@ -2036,17 +2027,9 @@ func _get_xlsx_xml_structure_error(
 				var prefix: String = node_name.get_slice(":", 0) if node_name.contains(":") else ""
 				document_uri = GFVariantData.get_option_string(bindings, prefix)
 				if expected_root == "Relationships":
-					valid = valid and document_uri in [
-						"",
-						"http://schemas.openxmlformats.org/package/2006/relationships",
-						"http://purl.oclc.org/ooxml/package/relationships",
-					]
+					valid = valid and document_uri in ["http://schemas.openxmlformats.org/package/2006/relationships", "http://purl.oclc.org/ooxml/package/relationships",]
 				else:
-					valid = valid and document_uri in [
-						"",
-						"http://schemas.openxmlformats.org/spreadsheetml/2006/main",
-						"http://purl.oclc.org/ooxml/spreadsheetml/main",
-					]
+					valid = valid and document_uri in ["http://schemas.openxmlformats.org/spreadsheetml/2006/main", "http://purl.oclc.org/ooxml/spreadsheetml/main",]
 				if root_seen:
 					return GFDiagnosticMessage.create(
 						"config_pipeline.validation.xlsx_xml_roots",
