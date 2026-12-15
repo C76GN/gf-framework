@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 
 from . import dependencies
@@ -18,7 +19,8 @@ class LocalClass:
 	node: bool = False
 
 
-Binding = str | LocalClass | None
+# Only immutable string constants retain their token. A string-valued variable can change between calls.
+Binding = str | LocalClass | SourceToken | None
 NODE = LocalClass(node=True)
 # Sorted Godot 4.7 ClassDB Node hierarchy, including built-in editor nodes. Verified in the engine suite.
 NODE_TYPES = frozenset(Path(__file__).with_name("native_nodes.txt").read_text(encoding="utf-8").splitlines())
@@ -86,6 +88,53 @@ def parentheses(tokens: list[SourceToken]) -> dict[int, int]:
 	return groups
 
 
+def grouping(tokens: list[SourceToken], left: int) -> bool:
+	return left == 0 or tokens[left - 1].kind != "identifier" or tokens[left - 1].value in (
+		"return", "if", "elif", "while", "in", "not", "and", "or", "await",
+	)
+
+
+def ungroup(
+	tokens: list[SourceToken], groups: dict[int, int], start: int, end: int,
+) -> tuple[int, int]:
+	"""Strip only parentheses enclosing the complete expression within [start, end)."""
+	while punct(tokens, start, "(") and groups.get(start) == end - 1:
+		start += 1
+		end -= 1
+	return start, end
+
+
+def literal_token(tokens: list[SourceToken], start: int) -> tuple[SourceToken, int] | None:
+	"""Return a string atom and the next position. Raw strings include a separate r token."""
+	if start + 1 < len(tokens) and tokens[start + 1].raw and tokens[start].value == "r":
+		start += 1
+	if start < len(tokens) and tokens[start].kind == "string":
+		return tokens[start], start + 1
+	return None
+
+
+def string_constant(tokens: list[SourceToken], groups: dict[int, int], start: int) -> SourceToken | None:
+	"""Retain a literal only if it accounts for the entire initializer."""
+	start, end = ungroup(tokens, groups, start, len(tokens))
+	if punct(tokens, start, "&") or punct(tokens, start, "^"):
+		start += 1
+	atom = literal_token(tokens, start)
+	return atom[0] if atom and atom[1] == end else None
+
+
+def self_prefix(tokens: list[SourceToken], groups: dict[int, int], field: int) -> int | None:
+	"""Locate an explicit self receiver, excluding calls such as proxy(self).field."""
+	if field < 2 or not punct(tokens, field - 1, "."):
+		return None
+	first = groups.get(field - 2, field - 2)
+	if punct(tokens, first - 1, ".") or (first != field - 2 and not grouping(tokens, first)):
+		return None
+	start, end = ungroup(tokens, groups, first, field - 1)
+	if start + 1 == end and tokens[start].kind == "identifier" and tokens[start].value == "self":
+		return first
+	return None
+
+
 def _split(level: int, line: list[SourceToken], pattern: bool, lines: list[str]) -> Iterator[Statement]:
 	"""Close an inline lambda at its own delimiter, including inside argument lists."""
 	first = line[0].value if line[0].kind == "identifier" else ""
@@ -138,41 +187,45 @@ def _enum_keys(tokens: list[SourceToken]) -> Iterator[int]:
 
 
 def _bind_fields(
-	owner: LocalClass, fields: dict[str, list[SourceToken]], lookup: Callable[[list[SourceToken]], Binding],
+	owner: LocalClass, fields: dict[str, tuple[list[SourceToken], bool]],
+	lookup: Callable[[list[SourceToken], LocalClass], Binding],
 ) -> None:
-	"""Resolve each direct dependency once, without depending on declaration order or recursion depth."""
-	aliases: dict[str, str] = {}
-	for name, tokens in fields.items():
+	"""Resolve dependent initializers once, including receivers of member calls."""
+	order: TopologicalSorter[str] = TopologicalSorter()
+	for name, (tokens, _) in fields.items():
 		groups = parentheses(tokens)
-		start, end = 0, len(tokens)
-		while start < end and groups.get(start) == end - 1:
-			start += 1
-			end -= 1
-		if end - start == 1 and tokens[start].kind == "identifier":
-			aliases[name] = tokens[start].value
-		elif start < end:
-			owner.members[name] = lookup(tokens[start:end])
-	for name in list(aliases):
-		chain: list[str] = []
-		current = name
-		while current in aliases:
-			chain.append(current)
-			owner.members[current] = None
-			current = aliases.pop(current)
-		target = owner.members.get(current, NODE if current in NODE_TYPES else current)
-		for field_name in chain:
-			owner.members[field_name] = target
+		required = {
+			token.value for i, token in enumerate(tokens)
+			if token.kind == "identifier" and token.value in fields
+			and (not punct(tokens, i - 1, ".") or self_prefix(tokens, groups, i) is not None)
+			and not (token.value in ("load", "preload") and punct(tokens, i + 1, "("))
+		}
+		order.add(name, *required)
+		owner.members[name] = None
+	try:
+		order.prepare()
+	except CycleError:
+		# A cycle and its dependants stay ambiguous. Independent fields are still resolvable.
+		pass
+	while order.is_active():
+		ready = order.get_ready()
+		for name in ready:
+			tokens, constant = fields[name]
+			literal = string_constant(tokens, parentheses(tokens), 0) if constant else None
+			binding = literal or lookup(tokens, owner)
+			owner.members[name] = "" if not constant and isinstance(binding, SourceToken) else binding
+		order.done(*ready)
 
 
 def statements(
-	text: str, lookup: Callable[[list[SourceToken]], Binding],
+	text: str, lookup: Callable[[list[SourceToken], LocalClass], Binding],
 ) -> Iterator[tuple[Statement, LocalClass]]:
 	"""Collect class declarations first. A function or property body ends the class-level scan."""
 	root = LocalClass()
 	classes = [(0, root)]
 	blocks: list[tuple[int, bool]] = []
 	result: list[tuple[Statement, LocalClass]] = []
-	fields: dict[LocalClass, dict[str, list[SourceToken]]] = {}
+	fields: dict[LocalClass, dict[str, tuple[list[SourceToken], bool]]] = {}
 	lines = text.split("\n")
 	for indent, line in _logical_lines(lines, dependencies.lex_gdscript(text)):
 		while blocks and blocks[-1][0] >= indent:
@@ -212,7 +265,7 @@ def statements(
 						equal = next((i for i in _level(tokens, n + 2) if punct(tokens, i, "=")), None)
 						if equal is not None:
 							stmt.field = True
-							fields.setdefault(owner, {})[name] = tokens[equal + 1:]
+							fields.setdefault(owner, {})[name] = (tokens[equal + 1:], kind == "const")
 				break
 	for owner, initializers in fields.items():
 		_bind_fields(owner, initializers, lookup)

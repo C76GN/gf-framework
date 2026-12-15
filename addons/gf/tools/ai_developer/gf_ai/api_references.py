@@ -10,7 +10,10 @@ from pathlib import Path
 from typing import Any
 
 from .dependencies import SourceToken
-from .gdscript_scopes import NODE, NODE_TYPES, Binding, LocalClass, bindings, parentheses, punct, statements
+from .gdscript_scopes import (
+	NODE, NODE_TYPES, Binding, LocalClass, bindings, grouping, literal_token, parentheses, punct,
+	self_prefix, statements, string_constant, ungroup,
+)
 from .paths import is_reserved_framework_resource_path, read_bounded_text, resolve_project_path, resource_path_identity
 from .uid_map import UIDMap
 
@@ -18,7 +21,8 @@ from .uid_map import UIDMap
 GF_NAME = re.compile(r"(?:GF[A-Z][A-Za-z0-9_]*|Gf)")
 _DYNAMIC = frozenset({"call", "callv", "call_deferred", "get", "set", "get_script"})
 _LOOKUPS = frozenset({"get_node", "get_node_or_null"})
-_LOADS = frozenset({"load", "preload", "load_threaded_request", "load_threaded_get"})
+_RUNTIME_LOADS = frozenset({"load", "load_threaded_request", "load_threaded_get"})
+_LOADS = _RUNTIME_LOADS | {"preload"}
 _RECEIVERS = _LOOKUPS | _LOADS
 
 
@@ -73,15 +77,9 @@ def public_symbols(index: dict[str, Any]) -> dict[str, str]:
 	return names
 
 
-def _grouping(tokens: list[SourceToken], left: int) -> bool:
-	return left == 0 or tokens[left - 1].kind != "identifier" or tokens[left - 1].value in (
-		"return", "if", "elif", "while", "in", "not", "and", "or", "await",
-	)
-
-
 def _receiver(tokens: list[SourceToken], groups: dict[int, int], start: int, end: int) -> tuple[int, int]:
 	"""Include grouping parentheses but never absorb a function call."""
-	while groups.get(start - 1) == end and _grouping(tokens, start - 1):
+	while groups.get(start - 1) == end and grouping(tokens, start - 1):
 		start -= 1
 		end += 1
 	return start, end
@@ -94,25 +92,86 @@ def _constructor(tokens: list[SourceToken], groups: dict[int, int], start: int, 
 	)
 
 
-def _node_receiver(
-	tokens: list[SourceToken], groups: dict[int, int], method: int, resolve: Callable[[str], Binding],
+def _named_value(
+	tokens: list[SourceToken], groups: dict[int, int], start: int, end: int,
+	current: LocalClass, resolve: Callable[[str], Binding],
 ) -> Binding:
-	"""Only use type evidence for the immediate receiver, never a same-named field."""
+	"""Recognize a single name, self field or known constructor, never an arbitrary call result."""
+	start, end = ungroup(tokens, groups, start, end)
+	if _constructor(tokens, groups, start, end):
+		value = resolve(tokens[start].value)
+		return value if isinstance(value, LocalClass) else ""
+	if start >= end or tokens[end - 1].kind != "identifier":
+		return ""
+	name = tokens[end - 1].value
+	if start == end - 1:
+		return current if name == "self" else resolve(name)
+	if self_prefix(tokens, groups, end - 1) == start:
+		return current.members.get(name, "")
+	return ""
+
+
+def _node_receiver(
+	tokens: list[SourceToken], groups: dict[int, int], method: int, current: LocalClass, resolve: Callable[[str], Binding],
+) -> Binding:
+	"""Determine the immediate receiver before interpreting an absolute node path."""
 	end = method - 1
 	start = end - 1
-	while punct(tokens, start, ")") and start in groups and _grouping(tokens, groups[start]):
-		left = groups[start]
-		if not (left + 2 == start or _constructor(tokens, groups, left + 1, start)):
-			return ""
-		end, start = start, start - 1
 	if punct(tokens, start, ")"):
-		left = groups.get(start, -1)
-		start = left - 3
-		if not _constructor(tokens, groups, start, end):
+		start = groups.get(start, -1)
+		if start < 0:
 			return ""
-	if start < 0 or tokens[start].kind != "identifier" or punct(tokens, start - 1, "."):
+		if not grouping(tokens, start):
+			start -= 3
+			if not _constructor(tokens, groups, start, end):
+				return ""
+	else:
+		prefix = self_prefix(tokens, groups, start)
+		if prefix is not None:
+			start = prefix
+	if start < 0 or punct(tokens, start - 1, "."):
 		return ""
-	return resolve(tokens[start].value)
+	return _named_value(tokens, groups, start, end, current, resolve)
+
+
+def _path_literal(
+	tokens: list[SourceToken], groups: dict[int, int], start: int, method: str, resolve: Callable[[str], Binding],
+) -> tuple[str, int] | None:
+	"""Read a single path atom and return the boundary before optional loader arguments."""
+	left = start
+	while left < len(tokens):
+		if punct(tokens, left, "("):
+			left += 1
+		elif (
+			tokens[left].kind == "identifier" and tokens[left].value in ("NodePath", "String", "StringName")
+			and punct(tokens, left + 1, "(")
+		):
+			left += 2
+		else:
+			break
+	if method not in ("preload", "extends") and (punct(tokens, left, "&") or punct(tokens, left, "^")):
+		left += 1
+	atom = literal_token(tokens, left)
+	if atom is not None:
+		literal, end = atom
+	elif left < len(tokens) and tokens[left].kind == "identifier" and method in _RECEIVERS:
+		constant = resolve(tokens[left].value)
+		end = left + 1
+		if isinstance(constant, LocalClass):
+			# A grouped owner can close before its field, as in load(((self).PATH)).
+			_, end = _receiver(tokens, groups, left, end)
+			if not punct(tokens, end, ".") or end + 1 >= len(tokens) or tokens[end + 1].kind != "identifier":
+				return None
+			constant = constant.members.get(tokens[end + 1].value)
+			end += 2
+		if not isinstance(constant, SourceToken):
+			return None
+		literal = constant
+	else:
+		return None
+	while punct(tokens, end, ")") and groups.get(end, -1) >= start:
+		end += 1
+	return literal.value, end
 
 
 def _resource_path(source: str, literal: str, method: str) -> str:
@@ -167,24 +226,39 @@ class Resolver:
 		}
 		self.owners = {resource_path_identity(path): owner for path, owner in paths.items()}
 
-	def _initializer(self, tokens: list[SourceToken], source_path: str) -> Binding:
-		"""Use the same resource classification for forward fields and ordinary expressions."""
-		loader = tokens[0].value == "ResourceLoader" and punct(tokens, 1, ".")
-		method = 2 if loader else 0
-		if method >= len(tokens) or tokens[method].value not in _LOADS:
+	def _initializer(self, tokens: list[SourceToken], source_path: str, current: LocalClass) -> Binding:
+		"""Class fields use the same path and receiver rules even before their declaration."""
+		def resolve(name: str) -> Binding:
+			if name == "self":
+				return current
+			return current.members.get(name, NODE if name in NODE_TYPES else name)
+
+		groups = parentheses(tokens)
+		start, end = ungroup(tokens, groups, 0, len(tokens))
+		if start >= end:
 			return ""
-		target = self._lookup(tokens, method, parentheses(tokens), source_path, loader, False)
+		method = groups.get(end - 1, -1) - 1
+		if method < start or tokens[method].value not in _LOADS:
+			return _named_value(tokens, groups, start, end, current, resolve)
+		loader = method != start
+		if loader:
+			if not punct(tokens, method - 1, "."):
+				return ""
+			receiver = _named_value(tokens, groups, start, method - 1, current, resolve)
+			if receiver is None:
+				return None
+			if receiver != "ResourceLoader":
+				return ""
+		target = self._lookup(tokens, method, groups, source_path, loader, False, resolve)
 		if target is None:
-			return "" if method + 2 < len(tokens) and tokens[method + 2].kind == "string" else None
-		owner, end, reason = target
-		if reason:
-			return None
-		return owner if end == len(tokens) else ""
+			return ""
+		owner, after, reason = target
+		return None if reason else (owner if after == end else "")
 
 	def references(self, text: str, source_path: str) -> Iterator[Reference]:
 		scopes: list[tuple[int, dict[str, Binding]]] = []
 		pending: dict[str, Binding] = {}
-		for stmt, current in statements(text, lambda tokens: self._initializer(tokens, source_path)):
+		for stmt, current in statements(text, lambda tokens, owner: self._initializer(tokens, source_path, owner)):
 			indent, tokens = stmt.level, stmt.tokens
 			while scopes and scopes[-1][0] > indent:
 				scopes.pop()
@@ -220,11 +294,17 @@ class Resolver:
 					continue
 				name = token.value
 				qualified = punct(tokens, i - 1, ".")
-				if qualified and name not in _LOOKUPS:
+				prefix = self_prefix(tokens, groups, i) if qualified else None
+				if qualified and prefix is None and name not in _LOOKUPS:
 					continue
 				# Bare load() is a language builtin even with a same-named method or parameter.
 				builtin = name in ("load", "preload") and punct(tokens, i + 1, "(")
-				owner = name if builtin or qualified else resolve(name)
+				if prefix is not None and name not in _LOOKUPS:
+					owner = current.members.get(name, "")
+				else:
+					owner = name if builtin or qualified else resolve(name)
+				if isinstance(owner, SourceToken):
+					continue
 				if isinstance(owner, LocalClass):
 					if assignment >= 0 and i == assignment + 1 and (
 						i + 1 == len(tokens) or _constructor(tokens, groups, i, len(tokens))
@@ -238,22 +318,23 @@ class Resolver:
 					continue
 				if not owner:
 					continue
-				start, end = i, i + 1
+				start, end = prefix if prefix is not None else i, i + 1
 				loader = owner == "ResourceLoader"
 				if loader:
 					start, end = _receiver(tokens, groups, start, end)
 				method = end + 1 if loader and punct(tokens, end, ".") else i
 				target = None
-				if method < len(tokens) and (loader or owner == name):
+				direct = owner == name and (not qualified or name in _LOOKUPS)
+				if method < len(tokens) and (loader or direct):
 					receiver: Binding = current
-					if qualified:
-						receiver = _node_receiver(tokens, groups, i, resolve)
+					if qualified and name in _LOOKUPS:
+						receiver = _node_receiver(tokens, groups, i, current, resolve)
 					if name in _LOOKUPS and isinstance(receiver, LocalClass) and name in receiver.members:
 						continue
 					native = isinstance(receiver, LocalClass) and receiver.node
-					target = self._lookup(tokens, method, groups, source_path, loader, native)
+					target = self._lookup(tokens, method, groups, source_path, loader, native, resolve)
 				if target is None:
-					if qualified:
+					if qualified and prefix is None:
 						continue
 					if owner not in self.names and not loader:
 						if GF_NAME.fullmatch(owner):
@@ -264,8 +345,6 @@ class Resolver:
 					if reason:
 						yield Reference(token.line, owner, reason)
 						continue
-					if qualified and i >= 2 and tokens[i - 2].value == "self":
-						start -= 2
 				start, end = _receiver(tokens, groups, start, end)
 				if assignment >= 0 and start == assignment + 1 and end == len(tokens):
 					alias = owner
@@ -276,6 +355,8 @@ class Resolver:
 				name = tokens[i].value
 				if i not in params and not stmt.child:
 					binding = declared_type(i) or (alias if i < assignment else "")
+					if not stmt.field and tokens[i - 1].value == "const" and i < assignment:
+						binding = string_constant(tokens, groups, assignment + 1) or binding
 					if not stmt.field or binding:
 						scopes[-1][1][name] = binding
 			if reassignment:
@@ -289,12 +370,13 @@ class Resolver:
 						break
 
 	def _lookup(
-		self, tokens: list[SourceToken], i: int, groups: dict[int, int], source_path: str, loader: bool, native: bool,
+		self, tokens: list[SourceToken], i: int, groups: dict[int, int], source_path: str,
+		loader: bool, native: bool, resolve: Callable[[str], Binding],
 	) -> tuple[str, int, str] | None:
 		"""Return the resolved receiver, first token after it and any uncertainty."""
 		shorthand = punct(tokens, i, "$")
 		method = tokens[i].value
-		if loader and method not in ("load", "load_threaded_request", "load_threaded_get"):
+		if loader and method not in _RUNTIME_LOADS:
 			return None
 		if not loader and method in ("load_threaded_request", "load_threaded_get"):
 			return None
@@ -302,23 +384,13 @@ class Resolver:
 		if not (shorthand or inheritance) and (method not in _RECEIVERS or not punct(tokens, i + 1, "(")):
 			return None
 		start = i + (1 if shorthand or inheritance else 2)
-		node_path = (
-			method in _LOOKUPS and start < len(tokens) and tokens[start].kind == "identifier"
-			and tokens[start].value == "NodePath" and punct(tokens, start + 1, "(")
-		)
-		if node_path:
-			start += 2
-		if punct(tokens, start, "^") or (start + 1 < len(tokens) and tokens[start + 1].raw):
-			start += 1
-		if start >= len(tokens) or tokens[start].kind != "string":
-			return None
-		path = tokens[start].value
+		literal = _path_literal(tokens, groups, start, method, resolve)
+		if literal is None:
+			return (method, start, "dynamic_path") if method in _LOADS else None
+		path, end = literal
 		resource = method in _LOADS or inheritance
 		uid = resource and path.startswith("uid://")
 		resolved = _resource_path(source_path, path, method) if resource and not uid else ""
-		end = start + 1
-		if node_path and punct(tokens, end, ")"):
-			end += 1
 		# NodePath resolves empty and current-node segments. Parent traversal needs a live tree.
 		nodes = [] if resource or not path.startswith("/") else [
 			part for part in path.partition(":")[0].split("/") if part not in ("", ".")
@@ -330,8 +402,8 @@ class Resolver:
 			close = groups.get(i + 1)
 			if close is not None and method in _LOADS and punct(tokens, end, ","):
 				end = close
-			if not punct(tokens, end, ")"):
-				if uid or is_reserved_framework_resource_path(resolved) or autoload in self.autoloads:
+			if close != end:
+				if method in _LOADS or autoload in self.autoloads:
 					return method, end, "dynamic_path"
 				return None
 			end += 1

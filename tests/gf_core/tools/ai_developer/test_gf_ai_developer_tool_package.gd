@@ -42,6 +42,31 @@ func test_runtime_and_compile_time_loads_resolve_the_same_framework_script() -> 
 	assert_same(script, GFJsonDocumentReader)
 
 
+func test_module_api_grouped_lookups_and_forward_loads_match_the_engine() -> void:
+	var script: GDScript = GDScript.new()
+	script.source_code = FileAccess.get_file_as_string("res://tests/gf_core/tools/ai_developer/module_access.gd.txt")
+	var result: Error = script.reload()
+	assert_eq(result, OK)
+	if result != OK:
+		return
+	var instance: Node = script.new()
+	add_child_autofree(instance)
+	var checks: Array = GFVariantData.as_array(instance.call(&"run"))
+	assert_eq(
+		checks,
+		[
+			true,
+			true,
+			true,
+			true,
+			true,
+			true,
+			true,
+			true,
+		]
+	)
+
+
 func test_module_api_bindings_match_the_engine() -> void:
 	var source: String = FileAccess.get_file_as_string("res://tests/gf_core/tools/ai_developer/module_bindings.gd.txt")
 	var script: GDScript = GDScript.new()

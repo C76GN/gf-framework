@@ -516,7 +516,7 @@ def lex_gdscript(source: str) -> list[SourceToken]:
 		comment_markers=("#",),
 		identifiers=True,
 		punctuation=True,
-		raw_strings=True,
+		gdscript=True,
 	)
 
 
@@ -527,7 +527,7 @@ def lex_resource_text(source: str) -> list[SourceToken]:
 		comment_markers=("#", ";"),
 		identifiers=True,
 		punctuation=True,
-		raw_strings=False,
+		gdscript=False,
 	)
 
 
@@ -601,13 +601,29 @@ def lex_shader_text(source: str) -> list[SourceToken]:
 	return tokens
 
 
+_GDSCRIPT_ESCAPES = {"a": "\a", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v"}
+
+
+def _gdscript_escape(source: str, index: int) -> tuple[str, int]:
+	"""Decode one GDScript string escape. The caller handles physical line continuations."""
+	code = source[index + 1]
+	if code in ("u", "U"):
+		width = 4 if code == "u" else 6
+		digits = source[index + 2:index + 2 + width]
+		if len(digits) == width and all(c in "0123456789abcdefABCDEF" for c in digits):
+			value = int(digits, 16)
+			if value <= 0x10FFFF and not 0xD800 <= value <= 0xDFFF:
+				return chr(value), index + 2 + width
+	return _GDSCRIPT_ESCAPES.get(code, code), index + 2
+
+
 def _lex_text(
 	source: str,
 	*,
 	comment_markers: tuple[str, ...],
 	identifiers: bool,
 	punctuation: bool,
-	raw_strings: bool,
+	gdscript: bool,
 ) -> list[SourceToken]:
 	tokens: list[SourceToken] = []
 	index = 0
@@ -629,7 +645,7 @@ def _lex_text(
 			quote = character
 			start_line = line
 			raw_string = bool(
-				raw_strings
+				gdscript
 				and index > 0
 				and source[index - 1] == "r"
 				and (
@@ -657,10 +673,18 @@ def _lex_text(
 					index += 2
 					continue
 				if not raw_string and source[index] == "\\" and index + 1 < length:
-					if source[index + 1] == "\n":
-						line += 1
-					value.append(source[index + 1])
-					index += 2
+					if gdscript:
+						if source.startswith(("\n", "\r\n"), index + 1):
+							line += 1
+							index += 2 if source[index + 1] == "\n" else 3
+							continue
+						char, index = _gdscript_escape(source, index)
+						value.append(char)
+					else:
+						if source[index + 1] == "\n":
+							line += 1
+						value.append(source[index + 1])
+						index += 2
 					continue
 				if source[index] == "\n":
 					line += 1

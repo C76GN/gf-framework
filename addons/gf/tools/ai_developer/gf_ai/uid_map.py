@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 from .paths import (
-	normalize_portable_ownership_path, read_bounded_bytes, read_json_object,
+	normalize_portable_resource_path, read_bounded_bytes, read_json_object,
 	resolve_project_path, resource_path_identity, sha256_bytes,
 )
 from .project_settings import godot_version
@@ -77,7 +77,7 @@ class UIDMap:
 			if not isinstance(entry, dict) or not re.fullmatch(r"uid://[a-z0-9]+", uid):
 				continue
 			path = entry.get("path")
-			if not isinstance(path, str) or not normalize_portable_ownership_path(path):
+			if not isinstance(path, str) or not normalize_portable_resource_path(path):
 				continue
 			identity = resource_path_identity(path)
 			if identity in seen:
