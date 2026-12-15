@@ -2756,6 +2756,63 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			self.assertIn("source_scan_incomplete", stats["coverage_issues"])
 			pointer.rmdir()
 
+	def test_module_api_enum_receivers_match_the_engine(self) -> None:
+		source = Path(__file__).with_name("module_enums.gd.txt").read_text(encoding="utf-8")
+		value = "GFJsonDocumentReader.Root.OBJECT"
+		self._audit_fixture(source, {"default": "allow", "deny": [value]})
+		output = io.StringIO()
+		with contextlib.redirect_stdout(output):
+			self.assertEqual(cli.main(["validate", "--project-root", str(self.project_root)]), 1)
+		stats = json.loads(output.getvalue())["module_api_analysis"]["modules"][0]
+		self.assertEqual(stats["status"], "blocked")
+		self.assertFalse(stats["complete"])
+		self.assertEqual([(i["line"], i["symbol"]) for i in stats["violation"]], [(n, value) for n in range(9, 16)])
+		self.assertEqual([(i["line"], i["reason"]) for i in stats["unresolved"]], [(16, "dynamic_member"), (17, "dynamic_member")])
+
+	def test_module_api_enum_dynamic_access_checks_the_longest_known_prefix(self) -> None:
+		enum = "GFJsonDocumentReader.Root"
+		source = (
+			'extends RefCounted\nfunc read(key):\n'
+			'\tGFJsonDocumentReader.Root[key]\n\tGFJsonDocumentReader.Root.get("OBJECT")\n'
+			'\t(GFJsonDocumentReader.Root)["OBJ" + key]\n'
+		)
+		for rule, status, reason in (
+			({"default": "allow", "deny": [enum + ".OBJECT"]}, "blocked", ""),
+			({"default": "allow", "deny": [enum + ".OBJECT"], "mode": "report"}, "passed_with_unresolved", ""),
+			({"default": "allow", "deny": [enum], "mode": "report"}, "blocked", "deny:" + enum),
+			({"default": "deny", "allow": [enum + ".OBJECT"], "mode": "report"}, "passed_with_unresolved", ""),
+			({"default": "deny", "allow": ["GFJsonDocumentReader.parse_text"], "mode": "report"}, "blocked", "default_deny"),
+		):
+			with self.subTest(rule=rule):
+				self._audit_fixture(source, rule)
+				output = io.StringIO()
+				with contextlib.redirect_stdout(output):
+					exit_code = cli.main(["validate", "--project-root", str(self.project_root)])
+				self.assertEqual(exit_code, int(status == "blocked"))
+				result = json.loads(output.getvalue())
+				stats = result["module_api_analysis"]["modules"][0]
+				self.assertEqual(stats["status"], status)
+				self.assertFalse(stats["complete"])
+				self.assertEqual(stats["allowed_count"], 0)
+				self.assertEqual([i["reason"] for i in stats["unresolved"]], ["dynamic_member"] * 3)
+				self.assertEqual([(i["symbol"], i["reason"]) for i in stats["violation"]], [(enum, reason)] * (3 if reason else 0))
+				severity = "warning" if rule.get("mode") == "report" else "error"
+				self.assertEqual([i["severity"] for i in result["drift"]["issues"] if i["code"] == "module_gf_api_unresolved"], [severity] * 3)
+
+	def test_module_api_enum_aliases_preserve_constants_and_local_shadowing(self) -> None:
+		self._audit_fixture(
+			'extends RefCounted\nconst Alias = Child.Roots\nclass Child extends Base:\n\tpass\n'
+			'class Base:\n\tconst Roots = GFJsonDocumentReader.Root\n\tconst KEY = "OBJECT"\n'
+			'func read():\n\tvar roots = Alias\n\troots[&"OBJECT"]\n\t(Child.Roots)[Child.KEY]\n'
+			'\tpreload("res://addons/gf/kernel/core/gf_json_document_reader.gd").Root[("OBJECT")]\n'
+			'\t(roots).ARRAY\nfunc shadow(Alias): return Alias.OBJECT\n',
+			{"default": "allow", "deny": ["GFJsonDocumentReader.Root.OBJECT"]},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertTrue(stats["complete"], stats)
+		self.assertEqual([i["line"] for i in stats["violation"]], [10, 11, 12])
+		self.assertEqual(stats["allowed"][-1]["symbol"], "GFJsonDocumentReader.Root.ARRAY")
+
 	def test_module_api_inheritance_and_lambda_captures_match_the_engine(self) -> None:
 		source = Path(__file__).with_name("module_scopes.gd.txt").read_text(encoding="utf-8")
 		member = "GFJsonDocumentReader.parse_text"

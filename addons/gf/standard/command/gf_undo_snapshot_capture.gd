@@ -11,7 +11,7 @@ extends RefCounted
 ## @api private
 const _DATA = preload("res://addons/gf/kernel/core/gf_data_value_capture.gd")
 
-## 每次原生扫描最多比较的候选数或参与散列的字符数。
+## 每步最多比较的候选数、参与散列的字符数或定宽 Packed 元素数。
 ## [br]
 ## @api private
 const _BLOCK: int = 1024
@@ -66,10 +66,10 @@ var _stack: PackedInt32Array = PackedInt32Array()
 ## @api private
 var _hashes: PackedInt64Array = PackedInt64Array()
 
-## 文本叶子按块计算指纹。Packed 字符串数组不含子容器，同一时间只会有一个在处理。
+## Packed 叶子不含子容器，同一时间只有一个尚未完成的元素游标。
 ## [br]
 ## @api private
-var _text_index: int = 0
+var _packed_index: int = 0
 
 ## 当前字符串中尚未混入指纹的首个字符。
 ## [br]
@@ -161,12 +161,11 @@ func _index(available: int) -> int:
 	if _is_container(kind):
 		var _pushed: bool = _stack.append(_cursor)
 		var _seeded: bool = _hashes.append(kind)
-		if kind >= TYPE_PACKED_BYTE_ARRAY:
+		if kind >= TYPE_PACKED_BYTE_ARRAY and _cursor != 0:
 			var count: int = _DATA.Capture.packed_count(value)
 			_mix(count)
-			# 仅散列短的定宽载荷，避免单次操作扫描整个大数组。
-			if count <= _BLOCK and kind != TYPE_PACKED_STRING_ARRAY:
-				_mix(hash(value))
+			if kind != TYPE_PACKED_STRING_ARRAY:
+				_mix_fixed_block(value, count)
 	elif not _stack.is_empty():
 		if value is String:
 			var text: String = value
@@ -191,10 +190,16 @@ func _finish_container(available: int) -> int:
 	var value: Variant = _scan.preorder[slot]
 	if value is PackedStringArray:
 		var texts: PackedStringArray = value
-		if _text_index < texts.size():
-			if _mix_text(texts[_text_index]):
-				_text_index += 1
+		if _packed_index < texts.size():
+			if _mix_text(texts[_packed_index]):
+				_packed_index += 1
 			return 0
+	elif _packed_index > 0:
+		_mix_fixed_block(
+			value,
+			_DATA.Capture.packed_count(value)
+		)
+		return 0
 	var fingerprint: int = _hashes[-1]
 	var bucket: _Bucket = _buckets.get(fingerprint)
 	if bucket == null:
@@ -234,11 +239,56 @@ func _finish_container(available: int) -> int:
 		block.append(value)
 		var _added: bool = bucket.slots.append(slot)
 	_offset = 0
-	_text_index = 0
+	_packed_index = 0
 	var _shorter: int = _stack.resize(_stack.size() - 1)
 	var _removed: int = _hashes.resize(_hashes.size() - 1)
 	_mix(canonical)
 	return extra
+
+
+## 短数组直接散列。长数组逐块取片，最后一块归零，桶内恢复时不重复扫描。
+## [br]
+## @api private
+func _mix_fixed_block(value: Variant, count: int) -> void:
+	if count <= _BLOCK:
+		_mix(hash(value))
+		return
+	var start: int = _packed_index
+	var end: int = mini(
+		start + _BLOCK,
+		count
+	)
+	_packed_index = end if end < count else 0
+	var chunk: Variant
+	match typeof(value):
+		TYPE_PACKED_BYTE_ARRAY:
+			var items: PackedByteArray = value
+			chunk = items.slice(start, end)
+		TYPE_PACKED_INT32_ARRAY:
+			var items: PackedInt32Array = value
+			chunk = items.slice(start, end)
+		TYPE_PACKED_INT64_ARRAY:
+			var items: PackedInt64Array = value
+			chunk = items.slice(start, end)
+		TYPE_PACKED_FLOAT32_ARRAY:
+			var items: PackedFloat32Array = value
+			chunk = items.slice(start, end)
+		TYPE_PACKED_FLOAT64_ARRAY:
+			var items: PackedFloat64Array = value
+			chunk = items.slice(start, end)
+		TYPE_PACKED_VECTOR2_ARRAY:
+			var items: PackedVector2Array = value
+			chunk = items.slice(start, end)
+		TYPE_PACKED_VECTOR3_ARRAY:
+			var items: PackedVector3Array = value
+			chunk = items.slice(start, end)
+		TYPE_PACKED_VECTOR4_ARRAY:
+			var items: PackedVector4Array = value
+			chunk = items.slice(start, end)
+		TYPE_PACKED_COLOR_ARRAY:
+			var items: PackedColorArray = value
+			chunk = items.slice(start, end)
+	_mix(hash(chunk))
 
 
 ## 单次只处理一段文本。长度界定元素边界，身份比较恢复时不重复计算内容。

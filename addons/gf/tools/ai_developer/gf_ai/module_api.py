@@ -68,7 +68,7 @@ class ModuleApiAudit:
 			m["id"]: {key: set(m["gf_api"].get(key, [])) for key in ("allow", "deny")}
 			| {
 				"default": m["gf_api"]["default"], "mode": m["gf_api"].get("mode", "strict"),
-				"owners_with_exceptions": {name.partition(".")[0] for name in m["gf_api"].get("allow", [])},
+				"allowed_prefixes": {prefix for name in m["gf_api"].get("allow", []) for prefix in _prefixes(name)},
 			}
 			for m in modules if "gf_api" in m
 		}
@@ -150,7 +150,7 @@ class ModuleApiAudit:
 			case, reason = "violation", "deny:" + denied
 		elif reference.uncertainty:
 			# A permitted target is possible. Never count an unresolved reference as allowed.
-			if rule["default"] == "allow" or name in rule["allow"] or name in rule["owners_with_exceptions"]:
+			if rule["default"] == "allow" or name in rule["allowed_prefixes"]:
 				return
 			case, reason = "violation", "default_deny"
 		elif name in rule["allow"]:

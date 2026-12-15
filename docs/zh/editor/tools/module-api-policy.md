@@ -70,6 +70,8 @@ lambda 按值捕获局部变量。在回调内给捕获的 `reader` 重新赋值
 
 函数和 setter 参数、嵌套 lambda、循环和 `match` 捕获按作用域处理。匿名枚举项和 `{Gf = 42}` 中的键是本地声明或字面量，字典值仍按表达式检查。普通注释与字符串不触发模块违规。检查器不执行运行时路径拼接或任意函数。复杂控制流、跨文件别名传播、间接调用链、其他语言和场景内部的引用不在证明范围内。
 
+枚举接收者可以使用分组括号、同文件常量别名和字面下标。例如，声明 `const Roots = GFJsonDocumentReader.Root` 后，`Roots.OBJECT`、`(GFJsonDocumentReader.Root).OBJECT` 和 `Roots["OBJECT"]` 都按 `GFJsonDocumentReader.Root.OBJECT` 判断。运行时下标和 `get()` 等动态调用会留下未决证据。如果规则禁止整个 `GFJsonDocumentReader.Root`，已经确认的枚举接收者足以构成违规，报告模式也会阻断。
+
 引用继承的公开静态成员、常量或枚举时，使用实际书写的类名配置规则。例如，`GFActionExecution.Status.SUCCEEDED` 需要允许 `GFActionExecution` 所属的包，并按这个完整符号核对模块权限。
 
 项目已配置 `Gf` 时，禁止 `Gf.get_architecture` 会同时拦下 `(Gf).get_architecture()`、`get_node("/root/Gf").get_architecture()` 和 `$"/root/Gf".get_architecture()`。将 `Gf` 赋给局部变量后通过它调用同一成员也会被检查。

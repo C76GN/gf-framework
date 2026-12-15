@@ -2733,6 +2733,123 @@ func test_snapshot_shared_graph_round_trips_under_all_strategies() -> void:
 		)
 
 
+func test_snapshot_equal_width_binary_rows_keep_content_after_each_block_boundary() -> void:
+	var cmd: GFUndoableCommand = GFUndoableCommand.new()
+	for length: int in [
+		1024,
+		1025,
+		4097,
+	]:
+		var rows: Array = []
+		for index: int in 1000:
+			var row: PackedByteArray = PackedByteArray()
+			var _allocated: int = row.resize(length)
+			row.encode_u32(0, index)
+			rows.append(row)
+		var budget: GFExecutionBudget = GFExecutionBudget.new({ "max_steps": 100000 })
+		var result: Dictionary = cmd.try_set_snapshot(rows, budget)
+		assert_true(GFVariantData.get_option_bool(result, "ok"))
+		assert_lte(
+			budget.get_steps(),
+			10000
+		)
+		assert_eq(
+			GFVariantData.get_option_int(result, "estimated_bytes"),
+			64 + 1000 * (64 + length)
+		)
+		assert_true(GFVariantData.as_array(cmd.get_snapshot()) == rows)
+
+
+func test_snapshot_fixed_fingerprints_include_interior_and_final_elements() -> void:
+	var cmd: GFUndoableCommand = GFUndoableCommand.new()
+	for position: int in [1357, 4096]:
+		var rows: Array = []
+		for index: int in 128:
+			var row: PackedInt32Array = PackedInt32Array()
+			var _allocated: int = row.resize(4097)
+			row[position] = index
+			rows.append(row)
+		var budget: GFExecutionBudget = GFExecutionBudget.new({ "max_steps": 2048 })
+		assert_true(
+			GFVariantData.get_option_bool(
+				cmd.try_set_snapshot(rows, budget),
+				"ok"
+			)
+		)
+		assert_true(GFVariantData.as_array(cmd.get_snapshot()) == rows)
+
+
+func test_snapshot_fixed_fingerprints_resume_and_disambiguate_equal_packed_values() -> void:
+	var cmd: GFUndoableCommand = GFUndoableCommand.new()
+	var _saved: Dictionary = cmd.try_set_snapshot_blocking("old")
+	var shared: PackedByteArray = PackedByteArray()
+	var _allocated: int = shared.resize(32769)
+	shared[-1] = 7
+	var input: Array = [
+		shared.duplicate(),
+		shared,
+		shared,
+	]
+	var budget: GFExecutionBudget = GFExecutionBudget.new({ "max_steps": 16 })
+	var report: Dictionary = cmd.try_set_snapshot(input, budget)
+	assert_eq(
+		GFVariantData.get_option_string(report, "error_kind"),
+		"execution_interrupted"
+	)
+	assert_true(GFVariantData.get_option_bool(report, "counts_complete"))
+	assert_eq(
+		str(cmd.get_snapshot()),
+		"old"
+	)
+	var op: GFUndoSnapshotOperation = cmd.begin_set_snapshot(GFUndoSnapshotSource.take_exclusive(input))
+	assert_eq(
+		op.step(GFExecutionBudget.new({ "max_steps": 16 })),
+		&"pending"
+	)
+	assert_eq(
+		op.get_stage(),
+		&"index"
+	)
+	assert_true(op.cancel())
+	assert_eq(
+		str(cmd.get_snapshot()),
+		"old"
+	)
+	op = cmd.begin_set_snapshot(GFUndoSnapshotSource.take_exclusive(input))
+	for _i: int in 160:
+		if op.step(GFExecutionBudget.new({ "max_steps": 1 })) != &"pending":
+			break
+	assert_eq(
+		op.get_status(),
+		&"succeeded"
+	)
+	var restored: Array = cmd.get_snapshot()
+	assert_true(restored == input)
+	assert_true(
+		is_same(
+			restored[1],
+			restored[2]
+		)
+	)
+	assert_false(
+		is_same(
+			restored[0],
+			restored[1]
+		)
+	)
+	assert_false(
+		is_same(
+			restored[1],
+			shared
+		)
+	)
+	assert_eq(
+		cmd.try_set_snapshot_blocking(input),
+		op.get_result()
+	)
+	assert_true(GFVariantData.as_array(cmd.get_snapshot()) == restored)
+
+
 func test_snapshot_distinct_packed_text_rows_fit_a_linear_work_budget() -> void:
 	var rows: Array = []
 	for index: int in 8000:

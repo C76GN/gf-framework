@@ -34,6 +34,7 @@ class Reference:
 	line: int
 	symbol: str
 	uncertainty: str = ""
+	receiver: str = ""
 
 	@property
 	def owner(self) -> str:
@@ -41,12 +42,10 @@ class Reference:
 
 	@property
 	def confirmed_symbol(self) -> str:
-		"""An uncertain member can still identify its receiver. An uncertain path cannot."""
-		if not self.uncertainty or self.uncertainty == "indirect_callable":
+		"""Keep the entire proven prefix, including an enum reached through an alias."""
+		if not self.uncertainty or self.uncertainty in ("indirect_callable", "unresolved_cast", "conditional_receiver"):
 			return self.symbol
-		if self.uncertainty in ("dynamic_member", "incomplete_member", "unknown_member", "unresolved_cast", "conditional_receiver"):
-			return self.owner
-		return ""
+		return self.receiver
 
 
 def _members(record: dict[str, Any], classes: dict[str, Any]) -> Iterator[dict[str, Any]]:
@@ -106,27 +105,29 @@ class _Access:
 	uncertainty: str = ""
 
 
-def _path_literal(
+def _literal_argument(
 	tokens: list[SourceToken], groups: dict[int, int], start: int, method: str, resolve: Callable[[str], Binding],
 ) -> tuple[str, int] | None:
-	"""Read a single path atom and return the boundary before optional loader arguments."""
+	"""Read a path or enum key without evaluating an expression. The caller checks its delimiter."""
+	is_key = method == "[]"
 	left = start
 	while left < len(tokens):
 		if punct(tokens, left, "("):
 			left += 1
 		elif (
 			tokens[left].kind == "identifier" and tokens[left].value in ("NodePath", "String", "StringName")
+			and (not is_key or tokens[left].value != "NodePath")
 			and punct(tokens, left + 1, "(")
 		):
 			left += 2
 		else:
 			break
-	if method not in ("preload", "extends") and (punct(tokens, left, "&") or punct(tokens, left, "^")):
+	if method not in ("preload", "extends") and (punct(tokens, left, "&") or (not is_key and punct(tokens, left, "^"))):
 		left += 1
 	atom = literal_token(tokens, left)
 	if atom is not None:
 		literal, end = atom
-	elif left < len(tokens) and tokens[left].kind == "identifier" and method in _RECEIVERS:
+	elif left < len(tokens) and tokens[left].kind == "identifier" and (method in _RECEIVERS or is_key):
 		constant = resolve(tokens[left].value)
 		end = left + 1
 		if isinstance(constant, LocalClass):
@@ -148,6 +149,16 @@ def _path_literal(
 	while punct(tokens, end, ")") and groups.get(end, -1) >= start:
 		end += 1
 	return literal.value, end
+
+
+def _enum_key(
+	tokens: list[SourceToken], groups: dict[int, int], pos: int, scope: Scope,
+) -> tuple[str, int] | None:
+	atom = _literal_argument(tokens, groups, pos + 1, "[]", scope.resolve)
+	if atom is None:
+		return None
+	key, end = atom
+	return (key, end + 1) if punct(tokens, end, "]") else None
 
 
 def _resource_path(source: str, literal: str, method: str) -> str:
@@ -316,6 +327,13 @@ class Resolver:
 					access.value = origin
 					access.uncertainty = "conditional_receiver"
 				return
+			if punct(tokens, end, "[") and isinstance(value, str) and self.names.get(value) == "owner":
+				key = _enum_key(tokens, groups, end, scope)
+				if key is None or self.names.get(f"{value}.{key[0]}") != "enum":
+					return
+				access.value = f"{value}.{key[0]}"
+				access.end = key[1]
+				continue
 			if end + 1 >= len(tokens) or tokens[end + 1].kind != "identifier":
 				return
 			member = tokens[end + 1].value
@@ -331,6 +349,11 @@ class Resolver:
 				continue
 			if not punct(tokens, end, "."):
 				return
+			# An enum is itself a receiver. Keep consuming grouping and preserve it in bindings.
+			if isinstance(value, str) and self.names.get(f"{value}.{member}") == "enum":
+				access.value = f"{value}.{member}"
+				access.end += 2
+				continue
 			if member == "new" and end + 2 in groups and punct(tokens, end + 2, "("):
 				if isinstance(value, str) and value in self.classes:
 					access.constructor = value
@@ -345,9 +368,10 @@ class Resolver:
 				return
 			declaration = value.declaring_class(member)
 			if not isinstance(declaration, LocalClass):
-				if declaration and self._inherited(declaration, member):
-					access.value = declaration
-				return
+				if not declaration or not self._inherited(declaration, member):
+					return
+				access.value = declaration
+				continue
 			if explicit_self:
 				access.value = scope.member(member, declaration)
 			elif member in declaration.constants:
@@ -376,7 +400,7 @@ class Resolver:
 				access.value = f"{base}.{name}"
 				if self.names[access.value] == "func" and not punct(tokens, i + 1, "("):
 					access.uncertainty = "indirect_callable"
-				return access
+					return access
 		self._follow(tokens, groups, access, scope)
 		if access.uncertainty:
 			return access
@@ -453,7 +477,7 @@ class Resolver:
 				if assignment >= 0 and access.start == assignment + 1 and access.end == len(tokens):
 					alias = "" if isinstance(owner, SourceToken) else owner
 				if isinstance(owner, str) and owner and owner != "ResourceLoader":
-					yield self._member(tokens, token.line, owner, access.end)
+					yield self._member(tokens, groups, scope, token.line, owner, access.end)
 
 			if scope.class_body:
 				continue
@@ -484,7 +508,7 @@ class Resolver:
 		if not (shorthand or inheritance) and (method not in _RECEIVERS or not punct(tokens, i + 1, "(")):
 			return None
 		start = i + (1 if shorthand or inheritance else 2)
-		literal = _path_literal(tokens, groups, start, method, resolve)
+		literal = _literal_argument(tokens, groups, start, method, resolve)
 		if literal is None:
 			return (method, start, "dynamic_path") if method in _LOADS else None
 		path, end = literal
@@ -526,25 +550,33 @@ class Resolver:
 			return autoload, end, "autoload_path"
 		return None
 
-	def _member(self, tokens: list[SourceToken], line: int, owner: str, pos: int) -> Reference:
+	def _member(
+		self, tokens: list[SourceToken], groups: dict[int, int], scope: Scope, line: int, owner: str, pos: int,
+	) -> Reference:
 		if punct(tokens, pos, "["):
-			return Reference(line, owner, "dynamic_member")
+			key = _enum_key(tokens, groups, pos, scope) if self.names.get(owner) == "enum" else None
+			if key is None:
+				return Reference(line, owner, "dynamic_member", owner)
+			name = f"{owner}.{key[0]}"
+			if self.names.get(name) == "enum_value":
+				return Reference(line, name)
+			return Reference(line, name, "unknown_member", owner)
 		if not punct(tokens, pos, "."):
 			return Reference(line, owner)
 		if pos + 1 >= len(tokens) or tokens[pos + 1].kind != "identifier":
-			return Reference(line, owner, "incomplete_member")
+			return Reference(line, owner, "incomplete_member", owner)
 		member = tokens[pos + 1].value
 		if member in _LOOKUPS and owner in self.autoloads:
 			return Reference(line, owner)
-		if member == "new" and owner not in self.autoloads:
+		if member == "new" and owner in self.classes:
 			return Reference(line, owner)
 		name = f"{owner}.{member}"
+		if self.names.get(name) == "enum_value":
+			return Reference(line, name)
 		if member in _DYNAMIC:
-			return Reference(line, name, "dynamic_member")
-		if self.names.get(name) == "enum" and punct(tokens, pos + 2, ".") and pos + 3 < len(tokens):
-			name += "." + tokens[pos + 3].value
+			return Reference(line, name, "dynamic_member", owner)
 		if name not in self.names:
-			return Reference(line, name, "unknown_member")
+			return Reference(line, name, "unknown_member", owner)
 		if self.names[name] == "func" and not punct(tokens, pos + 2, "("):
 			return Reference(line, name, "indirect_callable")
 		return Reference(line, name)
