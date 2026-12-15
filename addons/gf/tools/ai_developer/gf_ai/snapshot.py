@@ -49,11 +49,15 @@ class ProjectInspection:
 		"""从同一代的契约和观察结果汇总有效性与偏离情况。"""
 		contract = self.contract_result()
 		observed = self.snapshot_result()
-		return {
+		result = {
 			"ok": bool(contract["ok"]) and bool(observed["drift"]["ok"]),
 			"contract": contract,
 			"drift": observed["drift"],
 		}
+		analysis = observed["project"]["module_api_analysis"]
+		if analysis["enabled"]:
+			result["module_api_analysis"] = analysis
+		return result
 
 
 def inspect_project(

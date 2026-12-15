@@ -41,8 +41,8 @@ def _prefixes(name: str) -> list[str]:
 	return [".".join(parts[:end]) for end in range(1, min(3, len(parts)) + 1)]
 
 
-def _issue(code: str, path: str, message: str) -> dict[str, str]:
-	return {"severity": "error", "code": code, "path": path, "message": message}
+def _issue(code: str, path: str, message: str, *, severity: str = "error") -> dict[str, str]:
+	return {"severity": severity, "code": code, "path": path, "message": message}
 
 
 def _installed_digest(project: Path, index: dict[str, Any]) -> str:
@@ -66,7 +66,10 @@ class ModuleApiAudit:
 		modules = contract.get("architecture", {}).get("modules", [])
 		self.rules = {
 			m["id"]: {key: set(m["gf_api"].get(key, [])) for key in ("allow", "deny")}
-			| {"default": m["gf_api"]["default"]}
+			| {
+				"default": m["gf_api"]["default"], "mode": m["gf_api"].get("mode", "strict"),
+				"owners_with_exceptions": {name.partition(".")[0] for name in m["gf_api"].get("allow", [])},
+			}
 			for m in modules if "gf_api" in m
 		}
 		self.modules: dict[str, dict[str, Any]] = {}
@@ -84,7 +87,8 @@ class ModuleApiAudit:
 		self.incomplete: set[str] = set()
 		for module_id in sorted(self.rules):
 			stats: dict[str, Any] = {
-				"module": module_id, "scanned_scripts": 0, "ignored_directories": 0,
+				"module": module_id, "mode": self.rules[module_id]["mode"],
+				"scanned_scripts": 0, "ignored_directories": 0,
 				"coverage_issues": [], "evidence_truncated": False,
 			}
 			for case in _CASES:
@@ -134,20 +138,34 @@ class ModuleApiAudit:
 			return
 		stats = self.modules[module]
 		rule = self.rules[module]
-		name = reference.symbol
-		denied = next((part for part in _prefixes(name) if part in rule["deny"]), "")
+		name = reference.confirmed_symbol
 		if reference.uncertainty:
-			case, reason = "unresolved", reference.uncertainty
-		elif package_policy != "allowed":
+			self._record(stats, path, reference, package, "unresolved", reference.symbol, reference.uncertainty)
+			if not name:
+				return
+		denied = next((part for part in _prefixes(name) if part in rule["deny"]), "")
+		if package_policy != "allowed":
 			case, reason = "violation", "package_usage"
 		elif denied:
 			case, reason = "violation", "deny:" + denied
+		elif reference.uncertainty:
+			# A permitted target is possible. Never count an unresolved reference as allowed.
+			if rule["default"] == "allow" or name in rule["allow"] or name in rule["owners_with_exceptions"]:
+				return
+			case, reason = "violation", "default_deny"
 		elif name in rule["allow"]:
 			case, reason = "allowed", "allow:" + name
 		elif rule["default"] == "allow":
 			case, reason = "allowed", "default_allow"
 		else:
 			case, reason = "violation", "default_deny"
+		self._record(stats, path, reference, package, case, name, reason)
+
+	@staticmethod
+	def _record(
+		stats: dict[str, Any], path: str, reference: api_references.Reference, package: str,
+		case: str, name: str, reason: str,
+	) -> None:
 		stats[case + "_count"] += 1
 		if len(stats[case]) < _SAMPLE_LIMIT:
 			stats[case].append({
@@ -170,6 +188,12 @@ class ModuleApiAudit:
 				if root.owner_id == module and root_states.get(root.resource_root) != "ready":
 					issues.append("root_unavailable:" + root.resource_root)
 			stats["complete"] = not issues and not stats["unresolved_count"]
+			if issues or stats["violation_count"] or (stats["unresolved_count"] and stats["mode"] == "strict"):
+				stats["status"] = "blocked"
+			elif stats["unresolved_count"]:
+				stats["status"] = "passed_with_unresolved"
+			else:
+				stats["status"] = "passed"
 		return {
 			"enabled": bool(self.rules), "installed_digest": self.digest,
 			"complete": bool(self.rules) and all(s["complete"] for s in self.modules.values()),
@@ -182,15 +206,19 @@ def drift_issues(analysis: dict[str, Any]) -> list[dict[str, str]]:
 	issues: list[dict[str, str]] = []
 	for stats in analysis["modules"]:
 		module = stats["module"]
+		unresolved_severity = "warning" if stats["mode"] == "report" else "error"
 		for case in ("violation", "unresolved"):
 			for hit in stats[case]:
 				issues.append(_issue(
 					"module_gf_api_" + case, hit["source_path"],
 					f"{module}: {hit['symbol']} at {hit['source_path']}:{hit['line']} ({hit['reason']}).",
+					severity=unresolved_severity if case == "unresolved" else "error",
 				))
 		if not stats["complete"]:
 			issues.append(_issue(
 				"module_gf_api_incomplete", "$.architecture.modules",
-				f"{module}: {stats['unresolved_count']} unresolved reference(s), coverage: {stats['coverage_issues']}.",
+				f"{module} ({stats['status']}): {stats['unresolved_count']} unresolved reference(s), "
+				f"coverage: {stats['coverage_issues']}.",
+				severity="error" if stats["coverage_issues"] else unresolved_severity,
 			))
 	return issues

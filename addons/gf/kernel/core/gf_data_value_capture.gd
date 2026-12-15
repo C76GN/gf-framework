@@ -581,7 +581,7 @@ class Capture extends RefCounted:
 		if container is Dictionary:
 			var entries: Dictionary = container
 			var key: Variant = frame.keys[index >> 1]
-			if entries.size() != frame.keys.size() or not entries.has(key):
+			if entries.size() != frame.keys.size():
 				_fail("source_changed", frame.path)
 				return
 			var prefix: String = (
@@ -594,6 +594,10 @@ class Capture extends RefCounted:
 					prefix + ".key"
 				)
 			else:
+				# 容器键的哈希会递归访问子项，等整个键通过预检后才能查值。
+				if not entries.has(key):
+					_fail("source_changed", frame.path)
+					return
 				_visit(
 					entries[key],
 					prefix + ".value"

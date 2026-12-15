@@ -269,12 +269,16 @@
                 }
               },
               "gf_api": {
-                "description": "Optional direct public GF symbol policy. Applies in addition to project package usage. Unresolved references prevent verification.",
+                "description": "Optional direct public GF symbol policy. Applies in addition to project package usage. Unresolved references keep coverage incomplete in both modes.",
                 "type": "object",
                 "additionalProperties": false,
                 "required": ["default"],
                 "properties": {
                   "default": {"type": "string", "enum": ["allow", "deny"]},
+                  "mode": {
+                    "type": "string", "enum": ["strict", "report"],
+                    "description": "Defaults to strict. Report mode warns on unresolved references. Confirmed violations and missing coverage always block validation."
+                  },
                   "allow": {
                     "type": "array", "maxItems": 256, "uniqueItems": true,
                     "items": {"type": "string", "minLength": 1, "maxLength": 256}

@@ -161,9 +161,11 @@
               "items": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["module", "scanned_scripts", "ignored_directories", "coverage_issues", "evidence_truncated", "complete", "allowed_count", "allowed", "violation_count", "violation", "unresolved_count", "unresolved"],
+                "required": ["module", "mode", "status", "scanned_scripts", "ignored_directories", "coverage_issues", "evidence_truncated", "complete", "allowed_count", "allowed", "violation_count", "violation", "unresolved_count", "unresolved"],
                 "properties": {
                   "module": {"type": "string"},
+                  "mode": {"type": "string", "enum": ["strict", "report"]},
+                  "status": {"type": "string", "enum": ["passed", "passed_with_unresolved", "blocked"]},
                   "scanned_scripts": {"type": "integer", "minimum": 0},
                   "ignored_directories": {"type": "integer", "minimum": 0},
                   "coverage_issues": {

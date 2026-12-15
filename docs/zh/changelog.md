@@ -150,7 +150,7 @@
 
 ### 📘 升级指南 (Migration Guide)
 
-- 请使用带命名空间和工作簿关系的完整 XLSX。AI Developer 工具升级到契约 v7 和快照 v11。迁移前审阅模块依赖列表中的 `gf`，需要限制直接引用时在模块上显式配置 `gf_api`。受审模块中无法确定目标的原生加载会报告 `dynamic_path` 并阻止验证通过。使用 UID 引用时，先用匹配版本的 Godot [导入并导出映射](editor/tools/module-api-policy.md)。
+- 请使用带命名空间和工作簿关系的完整 XLSX。AI Developer 工具升级到契约 v7 和快照 v11。迁移前审阅模块依赖列表中的 `gf`，需要限制直接引用时在模块上显式配置 `gf_api`。未决引用默认阻止验证。可按模块设置 `gf_api.mode` 为 `report`，通过警告跟进未决引用。已确认的违规和扫描覆盖问题仍会阻止验证。使用 UID 引用时，先用匹配版本的 Godot [导入并导出映射](editor/tools/module-api-policy.md)。
 - 从预算读取令牌时，使用 `GFCancellationView` 类型。需要订阅信号的代码请直接保留取消源的 `GFCancellationToken`。传入无效的非空 `cancel_token` 后，预算检查会报告 `invalid_cancel_token`，请改传有效视图或显式传入 `null`。
 - 手工组装任务定义记录时，`quest_id` 和 `metric_id` 的键也必须是 `String`。使用 `to_record()` 生成的记录无需转换。
 - 空间画布完整枚举不保证槽位顺序。需要稳定展示时，收齐后按业务键排序。`read_page()` 的第一项预算限制节点和条目访问总数，将原有 `examined` 统计改为 `nodes_visited + items_examined`。[分页示例](standard/input-flow/spatial-canvas-2d.md#批量替换与分步可见集)

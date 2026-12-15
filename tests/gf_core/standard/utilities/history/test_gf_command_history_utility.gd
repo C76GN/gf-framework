@@ -3019,6 +3019,108 @@ func test_snapshot_rejects_missing_children_on_resume_and_can_pause_inside_a_buc
 	)
 
 
+func test_snapshot_validates_the_entire_key_before_hashing_it() -> void:
+	var candidate: Dictionary = {}
+	candidate[candidate] = 1
+	_assert_snapshot_key_cycle(
+		candidate,
+		"$[0].key",
+		2
+	)
+	candidate.clear()
+
+	var key: Array = []
+	candidate[key] = 1
+	key.append(key)
+	_assert_snapshot_key_cycle(
+		candidate,
+		"$[0].key[0]",
+		3
+	)
+	key.clear()
+	candidate.clear()
+
+
+func _assert_snapshot_key_cycle(
+	candidate: Dictionary,
+	path: String,
+	items: int
+) -> void:
+	var cmd: GFUndoableCommand = GFUndoableCommand.new()
+	var _saved: Dictionary = cmd.try_set_snapshot_blocking("old")
+	var report: Dictionary = GFUndoableCommand.check_snapshot(candidate)
+	assert_false(GFVariantData.get_option_bool(report, "ok"))
+	assert_false(GFVariantData.get_option_bool(report, "counts_complete"))
+	assert_eq(
+		GFVariantData.get_option_string(report, "error_kind"),
+		"cycle"
+	)
+	assert_eq(
+		GFVariantData.get_option_string(report, "error_path"),
+		path
+	)
+	assert_eq(
+		GFVariantData.get_option_int(report, "items"),
+		items
+	)
+	assert_eq(
+		cmd.try_set_snapshot(
+			candidate,
+			GFExecutionBudget.new({ "max_steps": 20 })
+		),
+		report
+	)
+	assert_eq(
+		cmd.try_set_snapshot_blocking(candidate),
+		report
+	)
+	var op: GFUndoSnapshotOperation = cmd.begin_set_snapshot(GFUndoSnapshotSource.take_exclusive(candidate))
+	for _i: int in 20:
+		if op.step(GFExecutionBudget.new({ "max_steps": 1 })) != &"pending":
+			break
+	assert_eq(
+		op.get_status(),
+		&"failed"
+	)
+	assert_eq(
+		op.get_result(),
+		report
+	)
+	assert_eq(
+		str(cmd.get_snapshot()),
+		"old"
+	)
+
+
+func test_snapshot_detects_key_replacement_before_reading_the_value() -> void:
+	var cmd: GFUndoableCommand = GFUndoableCommand.new()
+	var _saved: Dictionary = cmd.try_set_snapshot_blocking("old")
+	var data: Dictionary = { "before": 1 }
+	var op: GFUndoSnapshotOperation = cmd.begin_set_snapshot(GFUndoSnapshotSource.take_exclusive(data))
+	assert_eq(
+		op.step(GFExecutionBudget.new({ "max_steps": 2 })),
+		&"pending"
+	)
+	# 故意违反独占约定，键被替换但字典大小不变。
+	data.clear()
+	data["after"] = 2
+	assert_eq(
+		op.step(GFExecutionBudget.new({ "max_steps": 20 })),
+		&"failed"
+	)
+	assert_eq(
+		GFVariantData.get_option_string(
+			op.get_result(),
+			"error_kind"
+		),
+		"source_changed"
+	)
+	assert_eq(
+		str(cmd.get_snapshot()),
+		"old"
+	)
+
+
 func test_snapshot_counts_shared_values_per_occurrence_and_rejects_only_active_cycles() -> void:
 	var cmd: GFUndoableCommand = GFUndoableCommand.new()
 	var shared: Array = [7]
