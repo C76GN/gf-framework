@@ -1,0 +1,370 @@
+# 可暂停的撤销快照。预检按出现次数记录先序区间，索引只按引用身份去重。
+# @api framework_internal
+# @layer standard/command
+extends RefCounted
+
+
+# --- 常量 ---
+
+## 共用内核准入规则与容器构造器。
+## [br]
+## @api private
+const _DATA = preload("res://addons/gf/kernel/core/gf_data_value_capture.gd")
+
+## 一次原生身份扫描最多比较的候选数。
+## [br]
+## @api private
+const _BLOCK: int = 1024
+
+
+# --- 公共变量 ---
+
+## 下一个可调度的阶段。
+## [br]
+## @api framework_internal
+var stage: StringName = &"preflight"
+
+## 准入状态与访问计量。
+## [br]
+## @api framework_internal
+## [br]
+## @schema report: Admission report for the current operation.
+var report: Dictionary
+
+## 只有 commit 阶段可发布的根值。
+## [br]
+## @api framework_internal
+## [br]
+## @schema result: Captured pure data graph.
+var result: Variant
+
+## 读回时每个容器指向首次复制的序号。
+## [br]
+## @api framework_internal
+var links: PackedInt32Array = PackedInt32Array()
+
+
+# --- 私有变量 ---
+
+## 整次捕获共用的先序表与子树边界。
+## [br]
+## @api private
+var _scan: _DATA.Capture
+
+## 下一个先序位置。
+## [br]
+## @api private
+var _cursor: int = 0
+
+## 尚未完成的容器位置。
+## [br]
+## @api private
+var _stack: PackedInt32Array = PackedInt32Array()
+
+## 从已处理的直接子项计算指纹，避免递归散列。
+## [br]
+## @api private
+var _hashes: PackedInt64Array = PackedInt64Array()
+
+## 桶内只通过 is_same 判断引用身份。
+## [br]
+## @api private
+var _buckets: Dictionary[int, _Bucket] = {}
+
+## 当前桶尚未检查的第一个候选。
+## [br]
+## @api private
+var _offset: int = 0
+
+## 重复容器位置到首次出现位置的映射。
+## [br]
+## @api private
+var _aliases: Dictionary[int, int] = {}
+
+## 首次复制的位置到读回序号的映射。
+## [br]
+## @api private
+var _slots: Dictionary[int, int] = {}
+
+## 先序复制结果，包含已打开和已完成的容器。
+## [br]
+## @api private
+var _copies: Array = []
+
+## 正在接收子项的目标容器。
+## [br]
+## @api private
+var _outputs: Array[_Output] = []
+
+
+# --- Godot 生命周期方法 ---
+
+## 启动只记录输入引用。第一项留给首个有效推进预算。
+## [br]
+## @api private
+func _init(data: Variant, limits: Dictionary) -> void:
+	_scan = _DATA.Capture.new(limits, true)
+	_scan.begin(data, true)
+	report = _scan.report
+
+
+# --- 框架内部方法 ---
+
+## 中断发生时的最后检查点。
+## [br]
+## @api framework_internal
+## [br]
+## @return 预检路径或根路径。
+func location() -> String:
+	return _scan.next_path() if stage == &"preflight" else "$"
+
+
+## 推进一步。桶内比较按实际工作量扣除，首步由操作预先计费。
+## [br]
+## @api framework_internal
+## [br]
+## @param available: 本次最多可比较的候选数。
+## [br]
+## @return 需要额外计费的比较数。
+func advance(available: int) -> int:
+	match stage:
+		&"preflight":
+			if _scan.advance() and report["ok"]:
+				stage = &"index"
+		&"index":
+			return _index(mini(available, _BLOCK))
+		&"copy":
+			_copy()
+	return 0
+
+
+# --- 私有/辅助方法 ---
+
+## 叶子当场混入父指纹。容器完成身份判断后才把其首次序号混入父指纹。
+## [br]
+## @api private
+func _index(available: int) -> int:
+	if not _stack.is_empty() and _scan.ends[_stack[-1]] == _cursor:
+		return _finish_container(available)
+	var value: Variant = _scan.preorder[_cursor]
+	var kind: int = typeof(value)
+	if _is_container(kind):
+		var _pushed: bool = _stack.append(_cursor)
+		var _seeded: bool = _hashes.append(kind)
+		if kind >= TYPE_PACKED_BYTE_ARRAY:
+			var count: int = _DATA.Capture.packed_count(value)
+			_mix(count)
+			# 仅散列短的定宽载荷，避免单次操作扫描整个大数组。
+			if count <= _BLOCK and kind != TYPE_PACKED_STRING_ARRAY:
+				_mix(hash(value))
+	elif not _stack.is_empty():
+		_mix(hash(value))
+	_cursor += 1
+	if _stack.is_empty():
+		_start_copy()
+	return 0
+
+
+## 相同内容只决定候选桶，不能据此合并独立容器。
+## [br]
+## @api private
+func _finish_container(available: int) -> int:
+	var slot: int = _stack[-1]
+	if slot == 0:
+		_start_copy()
+		return 0
+	var fingerprint: int = _hashes[-1]
+	var bucket: _Bucket = _buckets.get(fingerprint)
+	if bucket == null:
+		bucket = _Bucket.new()
+		_buckets[fingerprint] = bucket
+	var value: Variant = _scan.preorder[slot]
+	var extra: int = 0
+	var canonical: int = slot
+	if _offset < bucket.slots.size():
+		@warning_ignore("integer_division")
+		var block: Array = bucket.blocks[_offset / _BLOCK]
+		var start: int = _offset % _BLOCK
+		var count: int = mini(
+			available,
+			block.size() - start
+		)
+		var index: int = -1
+		if start == 0 and count == block.size():
+			index = block.find_custom(is_same.bind(value))
+		else:
+			index = block.slice(
+				start,
+				start + count
+			).find_custom(is_same.bind(value))
+		if index >= 0:
+			canonical = bucket.slots[_offset + index]
+			_aliases[slot] = canonical
+			extra = index
+		else:
+			_offset += count
+			extra = count - 1
+			if _offset < bucket.slots.size():
+				return extra
+	if canonical == slot:
+		if bucket.slots.size() % _BLOCK == 0:
+			bucket.blocks.append([])
+		var block: Array = bucket.blocks[-1]
+		block.append(value)
+		var _added: bool = bucket.slots.append(slot)
+	_offset = 0
+	var _shorter: int = _stack.resize(_stack.size() - 1)
+	var _removed: int = _hashes.resize(_hashes.size() - 1)
+	_mix(canonical)
+	return extra
+
+
+## 单次只合并当前子项，使用 32 位指纹。
+## [br]
+## @api private
+func _mix(part: int) -> void:
+	_hashes[-1] = ((_hashes[-1] * 33) ^ part) & 0xFFFFFFFF
+
+
+## 从首个准入项开始，重复引用直接跳过整个子树。
+## [br]
+## @api private
+func _start_copy() -> void:
+	_cursor = 0
+	stage = &"copy"
+
+
+## 单次最多打开或完成一个容器。字典键完全构造后才插入。
+## [br]
+## @api private
+func _copy() -> void:
+	if not _outputs.is_empty() and _outputs[-1].end == _cursor:
+		var complete: _Output = _outputs.pop_back()
+		_attach(complete.value)
+		return
+	var slot: int = _cursor
+	_cursor += 1
+	var source: Variant = _scan.preorder[slot]
+	if not _is_container(typeof(source)):
+		_attach(source)
+		return
+	if _aliases.has(slot):
+		var previous: int = _slots[_aliases[slot]]
+		var _linked: bool = links.append(previous)
+		_copies.append(null)
+		_cursor = _scan.ends[slot]
+		_attach(_copies[previous])
+		return
+	var copy: Variant
+	if source is Array:
+		var items: Array = source
+		copy = Array(
+			[],
+			items.get_typed_builtin(),
+			items.get_typed_class_name(),
+			items.get_typed_script()
+		)
+	elif source is Dictionary:
+		var entries: Dictionary = source
+		copy = _DATA.Capture.empty_dictionary_like(entries)
+	else:
+		copy = _DATA.Capture.duplicate_packed(source)
+	if not _aliases.is_empty():
+		_slots[slot] = links.size()
+		var _allocated: bool = links.append(-1)
+		_copies.append(copy)
+	if _cursor < _scan.ends[slot]:
+		var frame: _Output = _Output.new()
+		frame.value = copy
+		frame.end = _scan.ends[slot]
+		_outputs.append(frame)
+	else:
+		_attach(copy)
+
+
+## 完整子项接入其父容器。根完成后单独等待提交检查点。
+## [br]
+## @api private
+func _attach(value: Variant) -> void:
+	if _outputs.is_empty():
+		result = value
+		stage = &"commit"
+		return
+	var parent: _Output = _outputs[-1]
+	if parent.value is Array:
+		var array: Array = parent.value
+		array.append(value)
+	elif parent.has_key:
+		var dictionary: Dictionary = parent.value
+		dictionary[parent.key] = value
+		parent.has_key = false
+	else:
+		parent.key = value
+		parent.has_key = true
+
+
+## 只有容器参与身份索引。
+## [br]
+## @api private
+func _is_container(kind: int) -> bool:
+	return (
+		kind == TYPE_ARRAY
+		or kind == TYPE_DICTIONARY
+		or kind >= TYPE_PACKED_BYTE_ARRAY
+	)
+
+
+# --- 内部类 ---
+
+## 固定长度分块使原生 find_custom 不会独占整个大桶。
+## [br]
+## @api private
+class _Bucket extends RefCounted:
+
+
+	# --- 公共变量 ---
+
+	## 源容器分块。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @schema blocks: Arrays of candidate containers grouped by bounded search size.
+	var blocks: Array[Array] = []
+
+	## 每个候选对应的先序位置。
+	## [br]
+	## @api framework_internal
+	var slots: PackedInt32Array = PackedInt32Array()
+
+
+## 复制过程中仍在接收子项的容器。
+## [br]
+## @api private
+class _Output extends RefCounted:
+
+
+	# --- 公共变量 ---
+
+	## 目标容器。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @schema value: Array or Dictionary receiving the copied child values.
+	var value: Variant
+
+	## 该容器子树之后的首个位置。
+	## [br]
+	## @api framework_internal
+	var end: int
+
+	## 已准备好完整的字典键。
+	## [br]
+	## @api framework_internal
+	var has_key: bool = false
+
+	## 等待对应值的键，允许 null。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @schema key: Pending dictionary key including null or an admitted container.
+	var key: Variant

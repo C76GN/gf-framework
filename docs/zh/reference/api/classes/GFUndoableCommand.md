@@ -9,7 +9,7 @@
 - 类别：协议与扩展点 (`protocol`)
 - 首次版本：`3.17.0`
 
-可撤销命令的抽象基类。 继承自 GFCommand，在标准命令的基础上新增撤销能力。 子类须在 execute() 执行前通过 try_set_snapshot() 保存当前状态快照， 并在 undo() 中借助 get_snapshot() 取回快照以还原数据， 从而支持编辑器操作、运行时流程回放和项目自定义撤销功能。
+可撤销命令的抽象基类。 继承自 GFCommand，在标准命令的基础上新增撤销能力。 子类可在修改业务数据前同步或分步保存快照， 并在 undo() 中借助 get_snapshot() 取回快照以还原数据， 从而支持编辑器操作、运行时流程回放和项目自定义撤销功能。
 
 ## 成员概览
 
@@ -23,7 +23,9 @@
 | 方法 | [`is_undo_successful`](#member-gfundoablecommand-methods-is_undo_successful) | `func is_undo_successful(_undo_result: Variant) -> bool:` |
 | 方法 | [`is_redo_successful`](#member-gfundoablecommand-methods-is_redo_successful) | `func is_redo_successful(_execute_result: Variant) -> bool:` |
 | 方法 | [`check_snapshot`](#member-gfundoablecommand-methods-check_snapshot) | `static func check_snapshot(data: Variant) -> Dictionary:` |
-| 方法 | [`try_set_snapshot`](#member-gfundoablecommand-methods-try_set_snapshot) | `func try_set_snapshot(data: Variant, work_budget: GFExecutionBudget = null) -> Dictionary:` |
+| 方法 | [`try_set_snapshot`](#member-gfundoablecommand-methods-try_set_snapshot) | `func try_set_snapshot(data: Variant, budget: GFExecutionBudget) -> Dictionary:` |
+| 方法 | [`try_set_snapshot_blocking`](#member-gfundoablecommand-methods-try_set_snapshot_blocking) | `func try_set_snapshot_blocking(data: Variant) -> Dictionary:` |
+| 方法 | [`begin_set_snapshot`](#member-gfundoablecommand-methods-begin_set_snapshot) | `func begin_set_snapshot(source: GFUndoSnapshotSource, total_budget: GFExecutionBudget = null) -> GFUndoSnapshotOperation:` |
 | 方法 | [`get_snapshot`](#member-gfundoablecommand-methods-get_snapshot) | `func get_snapshot() -> Variant:` |
 
 ## 常量
@@ -67,7 +69,7 @@ var action_name: String = ""
 func execute() -> Variant:
 ```
 
-执行命令逻辑。子类必须重写此方法，并建议在此处先调用 try_set_snapshot()。
+执行命令逻辑。子类必须重写此方法，并在编辑生效前确认所需的快照已保存。
 
 返回：同步命令返回 null；异步命令可返回 Signal 供外部 await。
 
@@ -201,24 +203,72 @@ static func check_snapshot(data: Variant) -> Dictionary:
 - 首次版本：`13.0.0`
 
 ```gdscript
-func try_set_snapshot(data: Variant, work_budget: GFExecutionBudget = null) -> Dictionary:
+func try_set_snapshot(data: Variant, budget: GFExecutionBudget) -> Dictionary:
 ```
 
-在修改业务数据前重新验证并按值隔离快照。失败保留原快照，不输出错误。
+限制整次写入的工作量。失败保留旧快照，独立预检可直接调用 check_snapshot()。
 
 参数：
 
 | 名称 | 说明 |
 |---|---|
-| `data` | 调用期间保持稳定的纯数据。拒绝循环、对象类型容器、Object、Callable、Signal 和 RID。 |
-| `work_budget` | 可选写入执行预算，独立于数据准入。从预检开始检查取消和耗时，累计预检访问、Packed 字符串、索引容器和身份比较。 |
+| `data` | 调用期间保持稳定的无环纯数据。 |
+| `budget` | 必须设置正数的 max_steps 或 max_elapsed_msec，可同时绑定取消令牌。 |
 
-返回：仅当 ok 为 true 时完成替换。执行中断返回 execution_interrupted。预检被中断时 counts_complete 为 false。
+返回：准入与写入结果，取消或超过执行预算时 error_kind 为 execution_interrupted。
 
 结构：
 
-- `data`: Acyclic pure data with shared containers, bounded by the same admission rules as check_snapshot().
+- `data`: Acyclic pure data with shared containers.
 - `return`: Dictionary with ok, error_kind, error_path, limit_kind, limit, observed, counts_complete, items, packed_items, estimated_bytes and maximum_depth.
+
+<a id="member-gfundoablecommand-methods-try_set_snapshot_blocking"></a>
+
+### `try_set_snapshot_blocking`
+
+- API：`public`
+- 首次版本：`13.0.0`
+
+```gdscript
+func try_set_snapshot_blocking(data: Variant) -> Dictionary:
+```
+
+显式允许本次同步写入持续阻塞调用线程，适合离线工具。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `data` | 调用期间保持稳定的无环纯数据。 |
+
+返回：完整复制成功后才替换旧快照。
+
+结构：
+
+- `data`: Acyclic pure data with shared containers.
+- `return`: Dictionary with ok, error_kind, error_path, limit_kind, limit, observed, counts_complete, items, packed_items, estimated_bytes and maximum_depth.
+
+<a id="member-gfundoablecommand-methods-begin_set_snapshot"></a>
+
+### `begin_set_snapshot`
+
+- API：`public`
+- 首次版本：`13.0.0`
+
+```gdscript
+func begin_set_snapshot(source: GFUndoSnapshotSource, total_budget: GFExecutionBudget = null) -> GFUndoSnapshotOperation:
+```
+
+发起可分步的捕获，取代此命令尚未完成的请求。调用方在成功后决定何时应用编辑并记录历史。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `source` | 一次性独占来源，保护所有嵌套引用。恢复编辑前调用 reclaim()。 |
+| `total_budget` | 跨所有推进累计的可选整次预算。 |
+
+返回：由调用方使用独立预算推进的操作。
 
 <a id="member-gfundoablecommand-methods-get_snapshot"></a>
 

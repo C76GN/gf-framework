@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFUndoableCommand" path="addons/gf/standard/command/gf_undoable_command.gd" module="standard" extends="GFCommand" classDigest="dee170ddb651fb2e25f314ef1410a24af2d5fb6c151bb8f31457536401dedad3">
+<class name="GFUndoableCommand" path="addons/gf/standard/command/gf_undoable_command.gd" module="standard" extends="GFCommand" classDigest="dd5532fe5986c84bb47a573c634f54d56c2921aa5208f0f04ec1b585b2b3f310">
 	<description>GFUndoableCommand: 可撤销命令的抽象基类。
 继承自 GFCommand，在标准命令的基础上新增撤销能力。
-子类须在 execute() 执行前通过 try_set_snapshot() 保存当前状态快照，
+子类可在修改业务数据前同步或分步保存快照，
 并在 undo() 中借助 get_snapshot() 取回快照以还原数据，
 从而支持编辑器操作、运行时流程回放和项目自定义撤销功能。</description>
 	<tags>
@@ -36,7 +36,7 @@
 	<methods>
 		<member kind="method" name="execute">
 			<signature>func execute() -&gt; Variant:</signature>
-			<description>执行命令逻辑。子类必须重写此方法，并建议在此处先调用 try_set_snapshot()。</description>
+			<description>执行命令逻辑。子类必须重写此方法，并在编辑生效前确认所需的快照已保存。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">同步命令返回 null；异步命令可返回 Signal 供外部 await。</tag>
@@ -99,15 +99,38 @@
 			</tags>
 		</member>
 		<member kind="method" name="try_set_snapshot">
-			<signature>func try_set_snapshot(data: Variant, work_budget: GFExecutionBudget = null) -&gt; Dictionary:</signature>
-			<description>在修改业务数据前重新验证并按值隔离快照。失败保留原快照，不输出错误。</description>
+			<signature>func try_set_snapshot(data: Variant, budget: GFExecutionBudget) -&gt; Dictionary:</signature>
+			<description>限制整次写入的工作量。失败保留旧快照，独立预检可直接调用 check_snapshot()。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="param">data: 调用期间保持稳定的纯数据。拒绝循环、对象类型容器、Object、Callable、Signal 和 RID。</tag>
-				<tag name="param">work_budget: 可选写入执行预算，独立于数据准入。从预检开始检查取消和耗时，累计预检访问、Packed 字符串、索引容器和身份比较。</tag>
-				<tag name="return">仅当 ok 为 true 时完成替换。执行中断返回 execution_interrupted。预检被中断时 counts_complete 为 false。</tag>
-				<tag name="schema">data: Acyclic pure data with shared containers, bounded by the same admission rules as check_snapshot().</tag>
+				<tag name="param">data: 调用期间保持稳定的无环纯数据。</tag>
+				<tag name="param">budget: 必须设置正数的 max_steps 或 max_elapsed_msec，可同时绑定取消令牌。</tag>
+				<tag name="return">准入与写入结果，取消或超过执行预算时 error_kind 为 execution_interrupted。</tag>
+				<tag name="schema">data: Acyclic pure data with shared containers.</tag>
 				<tag name="schema">return: Dictionary with ok, error_kind, error_path, limit_kind, limit, observed, counts_complete, items, packed_items, estimated_bytes and maximum_depth.</tag>
+				<tag name="since">13.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="try_set_snapshot_blocking">
+			<signature>func try_set_snapshot_blocking(data: Variant) -&gt; Dictionary:</signature>
+			<description>显式允许本次同步写入持续阻塞调用线程，适合离线工具。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">data: 调用期间保持稳定的无环纯数据。</tag>
+				<tag name="return">完整复制成功后才替换旧快照。</tag>
+				<tag name="schema">data: Acyclic pure data with shared containers.</tag>
+				<tag name="schema">return: Dictionary with ok, error_kind, error_path, limit_kind, limit, observed, counts_complete, items, packed_items, estimated_bytes and maximum_depth.</tag>
+				<tag name="since">13.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="begin_set_snapshot">
+			<signature>func begin_set_snapshot(source: GFUndoSnapshotSource, total_budget: GFExecutionBudget = null) -&gt; GFUndoSnapshotOperation:</signature>
+			<description>发起可分步的捕获，取代此命令尚未完成的请求。调用方在成功后决定何时应用编辑并记录历史。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">source: 一次性独占来源，保护所有嵌套引用。恢复编辑前调用 reclaim()。</tag>
+				<tag name="param">total_budget: 跨所有推进累计的可选整次预算。</tag>
+				<tag name="return">由调用方使用独立预算推进的操作。</tag>
 				<tag name="since">13.0.0</tag>
 			</tags>
 		</member>

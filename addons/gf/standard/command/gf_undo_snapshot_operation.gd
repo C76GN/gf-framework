@@ -1,0 +1,340 @@
+## GFUndoSnapshotOperation: 由调用方调度的单次撤销快照捕获。使用 GFUndoableCommand.begin_set_snapshot() 获取。
+## [br]
+## @api public
+## [br]
+## @category runtime_handle
+## [br]
+## @since 13.0.0
+class_name GFUndoSnapshotOperation
+extends RefCounted
+
+
+# --- 常量 ---
+
+## 三种策略共用的捕获流程。
+## [br]
+## @api private
+const _CAPTURE = preload("res://addons/gf/standard/command/gf_undo_snapshot_capture.gd")
+
+
+# --- 私有变量 ---
+
+## 有效期间持有来源，收回时禁止再读取。
+## [br]
+## @api private
+var _source: GFUndoSnapshotSource
+
+## 从请求开始计费的整次预算。
+## [br]
+## @api private
+var _total: GFExecutionBudget
+
+## 只有命令持有提交资格。
+## [br]
+## @api private
+var _publish: Callable
+
+## 所有未提交数据随操作结束释放。
+## [br]
+## @api private
+var _capture: _CAPTURE
+
+## 终态只能写一次。
+## [br]
+## @api private
+var _status: StringName = &"idle"
+
+## 终态留存的计量，不持有快照。
+## [br]
+## @api private
+var _report: Dictionary = {}
+
+## 当前或终止时所在的阶段。
+## [br]
+## @api private
+var _stage: StringName = &"preflight"
+
+## 防止取消视图或时钟重入推进。
+## [br]
+## @api private
+var _running: bool = false
+
+
+# --- 公共方法 ---
+
+## 用本次独立的时间或步数额度推进，额度耗尽时保留游标。下一次应传入新预算。
+## [br]
+## @api public
+## [br]
+## @since 13.0.0
+## [br]
+## @param budget: 至少设置一个正数的 max_steps 或 max_elapsed_msec，取消令牌触发时终止整个操作。
+## [br]
+## @return pending、succeeded、failed 或 cancelled。
+func step(budget: GFExecutionBudget) -> StringName:
+	if _status != &"pending" or _running:
+		return _status
+	if not _bounded(budget) or budget == _total:
+		_fail("invalid_policy")
+		return _status
+	_run(budget)
+	return _status
+
+
+## 取消未结束的捕获并丢弃未提交结果。
+## [br]
+## @api public
+## [br]
+## @since 13.0.0
+## [br]
+## @return 本次取消生效时为 true。
+func cancel() -> bool:
+	if _status != &"pending":
+		return false
+	_fail("execution_interrupted", true)
+	return true
+
+
+## 获取当前状态，终态的重复推进不会再次提交。
+## [br]
+## @api public
+## [br]
+## @since 13.0.0
+## [br]
+## @return pending、succeeded、failed 或 cancelled。
+func get_status() -> StringName:
+	return _status
+
+
+## 获取下一步或结束时所在阶段。
+## [br]
+## @api public
+## [br]
+## @since 13.0.0
+## [br]
+## @return preflight、index、copy 或 commit。
+func get_stage() -> StringName:
+	return _stage
+
+
+## 获取独立的计量报告。未提交时 ok 始终为 false。
+## [br]
+## @api public
+## [br]
+## @since 13.0.0
+## [br]
+## @return 成功或首次失败的报告，等待推进时 error_kind 为 pending。
+## [br]
+## @schema return: Dictionary with ok, error_kind, error_path, limit_kind, limit, observed, counts_complete, items, packed_items, estimated_bytes and maximum_depth.
+func get_result() -> Dictionary:
+	var result: Dictionary = _report.duplicate()
+	if _status == &"pending":
+		result["ok"] = false
+		result["error_kind"] = "pending"
+	return result
+
+
+# --- 框架内部方法 ---
+
+## 认领来源并准备游标，暂不扫描。
+## [br]
+## @api framework_internal
+## [br]
+## @param source: 仅供此操作读取的独占输入。
+## [br]
+## @param limits: 写入与独立预检共用的限制。
+## [br]
+## @schema limits: Dictionary with max_items, max_depth and max_estimated_bytes.
+## [br]
+## @param total: 独立的整次预算。
+## [br]
+## @param publish: 命令提供的一次性提交入口。
+func prepare_for_framework(
+	source: GFUndoSnapshotSource,
+	limits: Dictionary,
+	total: GFExecutionBudget,
+	publish: Callable
+) -> void:
+	if _status != &"idle":
+		return
+	_status = &"pending"
+	_source = source
+	_total = total
+	_publish = publish
+	var claimed: bool = source != null and source.claim_for_framework(self)
+	_capture = _CAPTURE.new(
+		source.data_for_framework() if claimed else null,
+		limits
+	)
+	_report = _capture.report
+	if not claimed:
+		_fail("source_changed")
+
+
+## 同步策略也使用逐项捕获与统一提交检查。
+## [br]
+## @api framework_internal
+## [br]
+## @param blocking: 是否明确接受无执行上限。
+func run_for_framework(blocking: bool) -> void:
+	if _status != &"pending" or _running:
+		return
+	if not blocking and not _bounded(_total):
+		_fail("invalid_policy")
+		return
+	_run(null)
+
+
+## 收回写权限时同步撤销发布资格。
+## [br]
+## @api framework_internal
+func release_source_for_framework() -> void:
+	if _status == &"pending":
+		_fail("source_changed")
+
+
+## 新请求已经取代本次捕获。
+## [br]
+## @api framework_internal
+func supersede_for_framework() -> void:
+	if _status == &"pending":
+		_fail("superseded")
+
+
+# --- 私有/辅助方法 ---
+
+## 仅步数与时间对整次捕获构成工作上限。
+## [br]
+## @api private
+func _bounded(budget: GFExecutionBudget) -> bool:
+	if budget == null:
+		return false
+	return budget.max_steps > 0 or budget.max_elapsed_msec > 0
+
+
+## 先保留一步，再按实际身份比较次数补扣。单次预算耗尽时不标记整次操作失败。
+## [br]
+## @api private
+func _run(slice: GFExecutionBudget) -> void:
+	_running = true
+	if (
+		slice != null
+		and _total != null
+		and not _total.check()
+	):
+		_interrupt(_total)
+	while _status == &"pending":
+		if not _reserve(slice) or _status != &"pending":
+			break
+		if _stage == &"commit":
+			_commit()
+			break
+		var available: int = mini(
+			_available(slice),
+			_available(_total)
+		)
+		var extra: int = _capture.advance(available)
+		_stage = _capture.stage
+		if not _report["ok"]:
+			_finish(&"failed")
+			break
+		if extra > 0:
+			if _total != null and not _total.consume_steps(extra):
+				_interrupt(_total)
+				break
+			if slice != null and not slice.consume_steps(extra):
+				_check_slice(slice)
+				break
+	_running = false
+
+
+## 两种额度分别计量。只有本次的步数或时间用完能恢复。
+## [br]
+## @api private
+func _reserve(slice: GFExecutionBudget) -> bool:
+	if slice != null:
+		if slice.max_steps > 0 and slice.get_steps() >= slice.max_steps:
+			if not slice.check():
+				_check_slice(slice)
+			return false
+		if not slice.consume_steps():
+			_check_slice(slice)
+			return false
+	if _status != &"pending":
+		return false
+	if _total != null and not _total.consume_steps():
+		_interrupt(_total)
+		return false
+	return true
+
+
+## 计入已经保留的第一步。
+## [br]
+## @api private
+func _available(budget: GFExecutionBudget) -> int:
+	if budget == null or budget.max_steps <= 0:
+		return 2147483647
+	return budget.max_steps - budget.get_steps() + 1
+
+
+## 单步的令牌取消和无效令牌终止操作。
+## [br]
+## @api private
+func _check_slice(budget: GFExecutionBudget) -> void:
+	if budget.get_violation_reason() not in [&"step_limit_exceeded", &"time_limit_exceeded"]:
+		_interrupt(budget)
+
+
+## 只在仍有资格提交的终态边界替换一次。
+## [br]
+## @api private
+func _commit() -> void:
+	if _source.is_released():
+		_fail("source_changed")
+		return
+	if not _publish.is_valid():
+		_fail("superseded")
+		return
+	if not _publish.call(
+		self,
+		_capture.result,
+		_report["maximum_depth"],
+		_capture.links
+	):
+		_fail("superseded")
+		return
+	_finish(&"succeeded")
+
+
+## 从预算读取具体中断原因。
+## [br]
+## @api private
+func _interrupt(budget: GFExecutionBudget) -> void:
+	if _status == &"pending":
+		_fail(
+			"execution_interrupted",
+			budget.get_violation_reason() == &"cancelled"
+		)
+
+
+## 异常终止不会更改已完成的准入计量。
+## [br]
+## @api private
+func _fail(reason: String, cancelled: bool = false) -> void:
+	if _status != &"pending":
+		return
+	_report["ok"] = false
+	_report["error_kind"] = reason
+	_report["error_path"] = _capture.location() if _capture != null else "$"
+	_finish(&"cancelled" if cancelled else &"failed")
+
+
+## 清理中间图和命令引用，只保留无容器的结果计量。
+## [br]
+## @api private
+func _finish(status: StringName) -> void:
+	_status = status
+	_capture = null
+	_publish = Callable()
+	_source = null
+	_total = null

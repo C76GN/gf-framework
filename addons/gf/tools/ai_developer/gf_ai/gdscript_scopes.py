@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from . import dependencies
 from .dependencies import SourceToken
@@ -19,6 +20,8 @@ class LocalClass:
 
 Binding = str | LocalClass | None
 NODE = LocalClass(node=True)
+# Sorted Godot 4.7 ClassDB Node hierarchy, including built-in editor nodes. Verified in the engine suite.
+NODE_TYPES = frozenset(Path(__file__).with_name("native_nodes.txt").read_text(encoding="utf-8").splitlines())
 
 
 @dataclass
@@ -27,6 +30,7 @@ class Statement:
 	tokens: list[SourceToken]
 	pattern: bool = False
 	child: LocalClass | None = None
+	field: bool = False
 
 
 def punct(tokens: list[SourceToken], i: int, value: str) -> bool:
@@ -133,13 +137,42 @@ def _enum_keys(tokens: list[SourceToken]) -> Iterator[int]:
 		yield from _entries(tokens, 1)
 
 
-def statements(text: str) -> Iterator[tuple[Statement, LocalClass]]:
+def _bind_fields(
+	owner: LocalClass, fields: dict[str, list[SourceToken]], lookup: Callable[[list[SourceToken]], Binding],
+) -> None:
+	"""Resolve each direct dependency once, without depending on declaration order or recursion depth."""
+	aliases: dict[str, str] = {}
+	for name, tokens in fields.items():
+		groups = parentheses(tokens)
+		start, end = 0, len(tokens)
+		while start < end and groups.get(start) == end - 1:
+			start += 1
+			end -= 1
+		if end - start == 1 and tokens[start].kind == "identifier":
+			aliases[name] = tokens[start].value
+		elif start < end:
+			owner.members[name] = lookup(tokens[start:end])
+	for name in list(aliases):
+		chain: list[str] = []
+		current = name
+		while current in aliases:
+			chain.append(current)
+			owner.members[current] = None
+			current = aliases.pop(current)
+		target = owner.members.get(current, NODE if current in NODE_TYPES else current)
+		for field_name in chain:
+			owner.members[field_name] = target
+
+
+def statements(
+	text: str, lookup: Callable[[list[SourceToken]], Binding],
+) -> Iterator[tuple[Statement, LocalClass]]:
 	"""Collect class declarations first. A function or property body ends the class-level scan."""
 	root = LocalClass()
 	classes = [(0, root)]
 	blocks: list[tuple[int, bool]] = []
 	result: list[tuple[Statement, LocalClass]] = []
-	aliases: list[tuple[LocalClass, str, str]] = []
+	fields: dict[LocalClass, dict[str, list[SourceToken]]] = {}
 	lines = text.split("\n")
 	for indent, line in _logical_lines(lines, dependencies.lex_gdscript(text)):
 		while blocks and blocks[-1][0] >= indent:
@@ -161,7 +194,7 @@ def statements(text: str) -> Iterator[tuple[Statement, LocalClass]]:
 					continue
 				kind, name = tokens[n].value, tokens[n + 1].value
 				if kind == "extends":
-					owner.node = name == "Node"
+					owner.node = name in NODE_TYPES
 				if kind == "enum":
 					owner.members.update((tokens[i].value, "") for i in _enum_keys(tokens))
 				if kind not in ("var", "const", "func", "class", "class_name", "signal", "enum"):
@@ -170,16 +203,19 @@ def statements(text: str) -> Iterator[tuple[Statement, LocalClass]]:
 					owner.members[name] = ""
 					if kind == "class":
 						stmt.child = LocalClass(node=(
-							n + 3 < len(tokens) and tokens[n + 2].value == "extends" and tokens[n + 3].value == "Node"
+							n + 3 < len(tokens) and tokens[n + 2].value == "extends" and tokens[n + 3].value in NODE_TYPES
 						))
 						owner.members[name] = stmt.child
 					elif kind == "class_name":
 						continue
-					elif kind in ("var", "const") and punct(tokens, len(tokens) - 2, "=") and tokens[-1].kind == "identifier":
-						aliases.append((owner, name, tokens[-1].value))
+					elif kind in ("var", "const"):
+						equal = next((i for i in _level(tokens, n + 2) if punct(tokens, i, "=")), None)
+						if equal is not None:
+							stmt.field = True
+							fields.setdefault(owner, {})[name] = tokens[equal + 1:]
 				break
-	for owner, name, source in aliases:
-		owner.members[name] = owner.members.get(source, source)
+	for owner, initializers in fields.items():
+		_bind_fields(owner, initializers, lookup)
 	yield from result
 
 

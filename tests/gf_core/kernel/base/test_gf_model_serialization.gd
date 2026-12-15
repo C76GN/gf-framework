@@ -616,7 +616,7 @@ func test_architecture_global_snapshot() -> void:
 	# 设置一个不做任何事的 builder 以防止报错，并验证历史恢复是否被触达
 	var mock_builder: Callable = func(data: Dictionary) -> GFUndoableCommand:
 		var cmd: GFUndoableCommand = GFUndoableCommand.new()
-		var _snapshot_saved: bool = cmd.try_set_snapshot(GF_VARIANT_ACCESS.get_option_value(data, "snapshot"))["ok"]
+		var _snapshot_saved: bool = cmd.try_set_snapshot_blocking(GF_VARIANT_ACCESS.get_option_value(data, "snapshot"))["ok"]
 		return cmd
 
 	# 由于历史重做会在 restore 时调用 clear，我们要改写一下

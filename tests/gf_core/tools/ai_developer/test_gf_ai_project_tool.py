@@ -2509,6 +2509,70 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
 		self.assertEqual(stats["unresolved"][0]["reason"], "autoload_path")
 
+	def test_module_api_loader_base_depends_on_call_form(self) -> None:
+		script = "addons/gf/kernel/core/gf_json_document_reader.gd"
+		self._audit_fixture(
+			'extends Node\nfunc run():\n'
+			f'\tload("{script}").parse_text("{{}}", 0)\n'
+			f'\tResourceLoader.load("{script}").parse_text("{{}}", 0)\n'
+			f'\tpreload("../../{script}").parse_text("{{}}", 0)\n'
+			f'\tpreload("{script}")\n\tload("features/pure/{script}")\n'
+			f'\tvar loader = ResourceLoader\n\tloader.load("./{script}").parse_text("{{}}", 0)\n',
+			{"default": "deny"},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertTrue(stats["complete"], stats)
+		self.assertEqual([(hit["line"], hit["symbol"]) for hit in stats["violation"]], [
+			(line, "GFJsonDocumentReader.parse_text") for line in (3, 4, 5, 9)
+		])
+
+	def test_module_api_resolves_class_initializers_before_method_bodies(self) -> None:
+		self._audit_fixture(
+			'extends Node\nfunc read():\n\tReader.parse_text("{}", 0)\n\tOther.parse_text("{}", 0)\n'
+			'\tDirect.parse_text("{}", 0)\nfunc shadow(Reader): return Reader.parse_text("{}", 0)\n'
+			'const Reader = (Source)\nconst Source = Middle\nconst Middle = (preload("../../addons/gf/kernel/core/gf_json_document_reader.gd"))\n'
+			'var Other = ((GFJsonDocumentReader))\nvar Direct = load("addons/gf/kernel/core/gf_json_document_reader.gd")\n'
+			'class Local:\n\tfunc read(): return Reader.parse_text("{}", 0)\n\tvar Reader = LocalReader.new()\n'
+			'class LocalReader:\n\tfunc parse_text(_text, _n): return 42\n',
+			{"default": "allow", "deny": ["GFJsonDocumentReader.parse_text"]},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertTrue(stats["complete"], stats)
+		self.assertEqual([hit["line"] for hit in stats["violation"]], [3, 4, 5])
+		self.assertEqual(stats["allowed_count"], 5)
+
+	def test_module_api_unresolved_class_aliases_cannot_disappear(self) -> None:
+		self._audit_fixture(
+			'extends RefCounted\nfunc read(): return Reader.parse_text("{}", 0)\n'
+			'var Reader = Source\nvar Source = load("uid://missing")\n',
+			{"default": "allow"},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertFalse(stats["complete"])
+		self.assertEqual([hit["line"] for hit in stats["unresolved"]], [2, 3, 4])
+
+	def test_module_api_node_paths_and_native_subclasses(self) -> None:
+		self._audit_fixture(
+			'extends Node2D\nfunc read(button: Button, obj):\n'
+			'\tget_node("/root//Gf").has_architecture()\n'
+			'\tself.get_node_or_null(^"/root/./Gf").has_architecture()\n'
+			'\tbutton.get_node(NodePath("//root/Gf/")).has_architecture()\n'
+			'\t$"/root/./Gf".has_architecture()\n'
+			'\tobj.get_node("/root//Gf").has_architecture()\n'
+			'\tget_node("/root/other/../Gf").has_architecture()\n'
+			'class UI extends Control:\n\tfunc read(): return get_node("/root/Gf").has_architecture()\n',
+			{"default": "allow"},
+		)
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([(i["line"], i["symbol"]) for i in stats["allowed"]], [
+			(line, "Gf.has_architecture") for line in (3, 4, 5, 6, 10)
+		])
+		self.assertEqual([(i["line"], i["reason"]) for i in stats["unresolved"]], [
+			(7, "unknown_receiver"), (8, "autoload_path"),
+		])
+
 	def test_module_api_loader_options_keep_literal_path_and_receiver(self) -> None:
 		self._audit_fixture(
 			'extends Node\nfunc read(path):\n'
@@ -2730,7 +2794,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		self._audit_fixture(
 			'extends "../../addons/gf/kernel/base/gf_command.gd"\n'
 			'func run():\n'
-			'\tResourceLoader.load("../../addons/./gf/kernel/base/gf_command.gd", "GDScript")\n'
+			'\tResourceLoader.load("addons/./gf/kernel/base/gf_command.gd", "GDScript")\n'
 			'\tpreload("uid://duplicate")\n\tload("uid://missing")\n'
 			'\tload("res://addons/./gf/" + name)\n\tload("local.gd")\n',
 			{"default": "deny"},

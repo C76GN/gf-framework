@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .dependencies import SourceToken
-from .gdscript_scopes import NODE, Binding, LocalClass, bindings, parentheses, punct, statements
+from .gdscript_scopes import NODE, NODE_TYPES, Binding, LocalClass, bindings, parentheses, punct, statements
 from .paths import is_reserved_framework_resource_path, read_bounded_text, resolve_project_path, resource_path_identity
 from .uid_map import UIDMap
 
@@ -115,14 +115,14 @@ def _node_receiver(
 	return resolve(tokens[start].value)
 
 
-def _resource_path(source: str, literal: str) -> str:
-	"""Normalize a script literal relative to its declaring file, without opening arbitrary paths."""
+def _resource_path(source: str, literal: str, method: str) -> str:
+	"""Runtime loads start at the project root. The compiler resolves preload and extends from the script."""
 	path = literal.replace("\\", "/")
 	if path.startswith("res://"):
 		path = path[6:]
 	elif "://" in path or path.startswith("/"):
 		return ""
-	else:
+	elif method in ("preload", "extends"):
 		path = posixpath.join(posixpath.dirname(source.removeprefix("res://")), path)
 	normalized = posixpath.normpath(path)
 	if normalized == ".." or normalized.startswith(("../", "/")):
@@ -167,10 +167,24 @@ class Resolver:
 		}
 		self.owners = {resource_path_identity(path): owner for path, owner in paths.items()}
 
+	def _initializer(self, tokens: list[SourceToken], source_path: str) -> Binding:
+		"""Use the same resource classification for forward fields and ordinary expressions."""
+		loader = tokens[0].value == "ResourceLoader" and punct(tokens, 1, ".")
+		method = 2 if loader else 0
+		if method >= len(tokens) or tokens[method].value not in _LOADS:
+			return ""
+		target = self._lookup(tokens, method, parentheses(tokens), source_path, loader, False)
+		if target is None:
+			return "" if method + 2 < len(tokens) and tokens[method + 2].kind == "string" else None
+		owner, end, reason = target
+		if reason:
+			return None
+		return owner if end == len(tokens) else ""
+
 	def references(self, text: str, source_path: str) -> Iterator[Reference]:
 		scopes: list[tuple[int, dict[str, Binding]]] = []
 		pending: dict[str, Binding] = {}
-		for stmt, current in statements(text):
+		for stmt, current in statements(text, lambda tokens: self._initializer(tokens, source_path)):
 			indent, tokens = stmt.level, stmt.tokens
 			while scopes and scopes[-1][0] > indent:
 				scopes.pop()
@@ -180,7 +194,7 @@ class Resolver:
 			def resolve(name: str) -> Binding:
 				if name == "self":
 					return current
-				return next((scope[name] for _, scope in reversed(scopes) if name in scope), NODE if name == "Node" else name)
+				return next((scope[name] for _, scope in reversed(scopes) if name in scope), NODE if name in NODE_TYPES else name)
 
 			def declared_type(i: int) -> Binding:
 				if punct(tokens, i + 1, ":") and i + 2 < len(tokens):
@@ -261,7 +275,9 @@ class Resolver:
 			for i in declarations:
 				name = tokens[i].value
 				if i not in params and not stmt.child:
-					scopes[-1][1][name] = declared_type(i) or (alias if i < assignment else "")
+					binding = declared_type(i) or (alias if i < assignment else "")
+					if not stmt.field or binding:
+						scopes[-1][1][name] = binding
 			if reassignment:
 				name = tokens[0].value
 				for _, scope in reversed(scopes):
@@ -299,18 +315,23 @@ class Resolver:
 		path = tokens[start].value
 		resource = method in _LOADS or inheritance
 		uid = resource and path.startswith("uid://")
-		resolved = _resource_path(source_path, path) if resource and not uid else ""
+		resolved = _resource_path(source_path, path, method) if resource and not uid else ""
 		end = start + 1
 		if node_path and punct(tokens, end, ")"):
 			end += 1
+		# NodePath resolves empty and current-node segments. Parent traversal needs a live tree.
+		nodes = [] if resource or not path.startswith("/") else [
+			part for part in path.partition(":")[0].split("/") if part not in ("", ".")
+		]
+		autoload = nodes[1] if len(nodes) >= 2 and nodes[0] == "root" else ""
+		if ".." in nodes:
+			autoload = next((part for part in nodes if part in self.autoloads), autoload)
 		if not (shorthand or inheritance):
 			close = groups.get(i + 1)
 			if close is not None and method in _LOADS and punct(tokens, end, ","):
 				end = close
 			if not punct(tokens, end, ")"):
-				if uid or is_reserved_framework_resource_path(resolved) or any(
-					path.startswith("/root/" + name) for name in self.autoloads
-				):
+				if uid or is_reserved_framework_resource_path(resolved) or autoload in self.autoloads:
 					return method, end, "dynamic_path"
 				return None
 			end += 1
@@ -325,14 +346,12 @@ class Resolver:
 				return None
 			owner = self.owners.get(resource_path_identity(resolved))
 			return (owner, end, "") if owner else (method, end, "unresolved_framework_path")
-		if path.startswith("/root/"):
-			owner = path[6:].partition("/")[0]
-			if owner in self.autoloads:
-				if method in _LOOKUPS and not native:
-					return method, end, "unknown_receiver"
-				if owner in self.configured and path == "/root/" + owner:
-					return owner, end, ""
-				return owner, end, "autoload_path"
+		if autoload in self.autoloads:
+			if method in _LOOKUPS and not native:
+				return method, end, "unknown_receiver"
+			if autoload in self.configured and nodes == ["root", autoload]:
+				return autoload, end, ""
+			return autoload, end, "autoload_path"
 		return None
 
 	def _member(self, tokens: list[SourceToken], line: int, owner: str, pos: int) -> Reference:

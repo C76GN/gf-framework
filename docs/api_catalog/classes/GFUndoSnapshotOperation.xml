@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFUndoSnapshotOperation" path="addons/gf/standard/command/gf_undo_snapshot_operation.gd" module="standard" extends="RefCounted" classDigest="0211d57ecc6995fe334cb2a210356dab7283b6e870d4f94789125fb671169dee">
+	<description>GFUndoSnapshotOperation: 由调用方调度的单次撤销快照捕获。使用 GFUndoableCommand.begin_set_snapshot() 获取。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">runtime_handle</tag>
+		<tag name="since">13.0.0</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants />
+	<properties />
+	<methods>
+		<member kind="method" name="step">
+			<signature>func step(budget: GFExecutionBudget) -&gt; StringName:</signature>
+			<description>用本次独立的时间或步数额度推进，额度耗尽时保留游标。下一次应传入新预算。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">budget: 至少设置一个正数的 max_steps 或 max_elapsed_msec，取消令牌触发时终止整个操作。</tag>
+				<tag name="return">pending、succeeded、failed 或 cancelled。</tag>
+				<tag name="since">13.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="cancel">
+			<signature>func cancel() -&gt; bool:</signature>
+			<description>取消未结束的捕获并丢弃未提交结果。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">本次取消生效时为 true。</tag>
+				<tag name="since">13.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_status">
+			<signature>func get_status() -&gt; StringName:</signature>
+			<description>获取当前状态，终态的重复推进不会再次提交。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">pending、succeeded、failed 或 cancelled。</tag>
+				<tag name="since">13.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_stage">
+			<signature>func get_stage() -&gt; StringName:</signature>
+			<description>获取下一步或结束时所在阶段。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">preflight、index、copy 或 commit。</tag>
+				<tag name="since">13.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_result">
+			<signature>func get_result() -&gt; Dictionary:</signature>
+			<description>获取独立的计量报告。未提交时 ok 始终为 false。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">成功或首次失败的报告，等待推进时 error_kind 为 pending。</tag>
+				<tag name="schema">return: Dictionary with ok, error_kind, error_path, limit_kind, limit, observed, counts_complete, items, packed_items, estimated_bytes and maximum_depth.</tag>
+				<tag name="since">13.0.0</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

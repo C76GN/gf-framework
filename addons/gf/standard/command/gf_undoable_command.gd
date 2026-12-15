@@ -1,7 +1,7 @@
 ## GFUndoableCommand: 可撤销命令的抽象基类。
 ##
 ## 继承自 GFCommand，在标准命令的基础上新增撤销能力。
-## 子类须在 execute() 执行前通过 try_set_snapshot() 保存当前状态快照，
+## 子类可在修改业务数据前同步或分步保存快照，
 ## 并在 undo() 中借助 get_snapshot() 取回快照以还原数据，
 ## 从而支持编辑器操作、运行时流程回放和项目自定义撤销功能。
 ## [br]
@@ -62,7 +62,12 @@ var action_name: String = ""
 
 # --- 私有变量 ---
 
-## 由 try_set_snapshot() 接受并保存的命令状态数据，供 get_snapshot() 在 undo() 时读取。
+## 请求只弱持有操作。失败或放弃后保留标记，成功提交才允许新记录。
+## [br]
+## @api private
+var _pending: WeakRef
+
+## 成功提交的命令状态数据，供 get_snapshot() 在 undo() 时读取。
 ## [br]
 ## @api private
 var _snapshot: Variant = null
@@ -80,7 +85,7 @@ var _snapshot_links: PackedInt32Array = PackedInt32Array()
 
 # --- 公共方法 ---
 
-## 执行命令逻辑。子类必须重写此方法，并建议在此处先调用 try_set_snapshot()。
+## 执行命令逻辑。子类必须重写此方法，并在编辑生效前确认所需的快照已保存。
 ## [br]
 ## @api public
 ## [br]
@@ -166,45 +171,74 @@ static func check_snapshot(data: Variant) -> Dictionary:
 	return _VALUE_CAPTURE.check_storage(data, _SNAPSHOT_LIMITS)
 
 
-## 在修改业务数据前重新验证并按值隔离快照。失败保留原快照，不输出错误。
+## 限制整次写入的工作量。失败保留旧快照，独立预检可直接调用 check_snapshot()。
 ## [br]
 ## @api public
 ## [br]
 ## @since 13.0.0
 ## [br]
-## @param data: 调用期间保持稳定的纯数据。拒绝循环、对象类型容器、Object、Callable、Signal 和 RID。
+## @param data: 调用期间保持稳定的无环纯数据。
 ## [br]
-## @schema data: Acyclic pure data with shared containers, bounded by the same admission rules as check_snapshot().
+## @schema data: Acyclic pure data with shared containers.
 ## [br]
-## @param work_budget: 可选写入执行预算，独立于数据准入。从预检开始检查取消和耗时，累计预检访问、Packed 字符串、索引容器和身份比较。
+## @param budget: 必须设置正数的 max_steps 或 max_elapsed_msec，可同时绑定取消令牌。
 ## [br]
-## @return 仅当 ok 为 true 时完成替换。执行中断返回 execution_interrupted。预检被中断时 counts_complete 为 false。
+## @return 准入与写入结果，取消或超过执行预算时 error_kind 为 execution_interrupted。
 ## [br]
 ## @schema return: Dictionary with ok, error_kind, error_path, limit_kind, limit, observed, counts_complete, items, packed_items, estimated_bytes and maximum_depth.
-func try_set_snapshot(data: Variant, work_budget: GFExecutionBudget = null) -> Dictionary:
-	var consume_work: Callable = work_budget.consume_steps if work_budget != null else Callable()
-	var report: Dictionary = _VALUE_CAPTURE.check_storage(
-		data,
+func try_set_snapshot(data: Variant, budget: GFExecutionBudget) -> Dictionary:
+	var operation: GFUndoSnapshotOperation = begin_set_snapshot(
+		GFUndoSnapshotSource.take_exclusive(data),
+		budget
+	)
+	operation.run_for_framework(false)
+	return operation.get_result()
+
+
+## 显式允许本次同步写入持续阻塞调用线程，适合离线工具。
+## [br]
+## @api public
+## [br]
+## @since 13.0.0
+## [br]
+## @param data: 调用期间保持稳定的无环纯数据。
+## [br]
+## @schema data: Acyclic pure data with shared containers.
+## [br]
+## @return 完整复制成功后才替换旧快照。
+## [br]
+## @schema return: Dictionary with ok, error_kind, error_path, limit_kind, limit, observed, counts_complete, items, packed_items, estimated_bytes and maximum_depth.
+func try_set_snapshot_blocking(data: Variant) -> Dictionary:
+	var operation: GFUndoSnapshotOperation = begin_set_snapshot(GFUndoSnapshotSource.take_exclusive(data))
+	operation.run_for_framework(true)
+	return operation.get_result()
+
+
+## 发起可分步的捕获，取代此命令尚未完成的请求。调用方在成功后决定何时应用编辑并记录历史。
+## [br]
+## @api public
+## [br]
+## @since 13.0.0
+## [br]
+## @param source: 一次性独占来源，保护所有嵌套引用。恢复编辑前调用 reclaim()。
+## [br]
+## @param total_budget: 跨所有推进累计的可选整次预算。
+## [br]
+## @return 由调用方使用独立预算推进的操作。
+func begin_set_snapshot(source: GFUndoSnapshotSource, total_budget: GFExecutionBudget = null) -> GFUndoSnapshotOperation:
+	if _pending != null:
+		var previous: GFUndoSnapshotOperation = _pending.get_ref()
+		if previous != null:
+			previous.supersede_for_framework()
+	var operation: GFUndoSnapshotOperation = GFUndoSnapshotOperation.new()
+	_pending = weakref(operation)
+	operation.prepare_for_framework(
+		source,
 		_SNAPSHOT_LIMITS,
-		consume_work
+		total_budget,
+		_publish_snapshot
 	)
-	if not report["ok"]:
-		return report
-	var depth: int = report["maximum_depth"]
-	var links: PackedInt32Array = _SnapshotIndex.new(work_budget).build(data)
-	if work_budget != null and not work_budget.check():
-		return _interrupted(report)
-	var captured: Variant = _VALUE_CAPTURE.copy_captured(
-		data,
-		depth,
-		links
-	)
-	if work_budget != null and not work_budget.check():
-		return _interrupted(report)
-	_snapshot = captured
-	_snapshot_depth = depth
-	_snapshot_links = links
-	return report
+	return operation
 
 
 ## 获取独立的快照副本。单次读回保留数组、字典及 Packed 数组的共享引用。
@@ -222,144 +256,32 @@ func get_snapshot() -> Variant:
 	)
 
 
+# --- 框架内部方法 ---
+
+## 最新捕获仍在等待或已失败时，命令不能作为新编辑记录。
+## [br]
+## @api framework_internal
+## [br]
+## @return 未要求捕获或最新捕获已成功时为 true。
+func can_record_snapshot_for_framework() -> bool:
+	return _pending == null
+
+
 # --- 私有/辅助方法 ---
 
-## 执行预算不会改变已经完成的数据计量，也不提交部分结果。
+## 同一线程同步替换，期间不执行用户回调。
 ## [br]
 ## @api private
-func _interrupted(report: Dictionary) -> Dictionary:
-	report["ok"] = false
-	report["error_kind"] = "execution_interrupted"
-	report["error_path"] = "$"
-	return report
-
-
-# --- 内部类 ---
-
-## 只在同一候选组内比较身份。并行数组将原生查找的下标映射到先序序号。
-## [br]
-## @api private
-class _Candidates extends RefCounted:
-
-
-	# --- 公共变量 ---
-
-	## 存活期仅限一次写入的容器引用。
-	## [br]
-	## @api framework_internal
-	## [br]
-	## @schema sources: Array of previously visited containers.
-	var sources: Array = []
-
-	## 每个来源首次出现时的序号。
-	## [br]
-	## @api framework_internal
-	var slots: PackedInt32Array = PackedInt32Array()
-
-
-## 写入才需要引用表。逐层混合直接标量和子容器序号，不对深图做递归散列。
-## [br]
-## @api private
-class _SnapshotIndex extends RefCounted:
-
-
-	# --- 私有变量 ---
-
-	## 调用方可选的累计执行预算。
-	## [br]
-	## @api private
-	var _budget: GFExecutionBudget
-
-	## 相同指纹只表示需要检查引用身份。
-	## [br]
-	## @api private
-	var _buckets: Dictionary[int, _Candidates] = {}
-
-	## 首次出现记为 -1，后续出现直接指向首次序号。
-	## [br]
-	## @api private
-	var _links: PackedInt32Array = PackedInt32Array()
-
-	## 不含共享引用时直接使用原生复制。
-	## [br]
-	## @api private
-	var _shared: bool = false
-
-
-	# --- Godot 生命周期方法 ---
-
-	## 独立索引不缓存调用方数据。
-	## [br]
-	## @api private
-	func _init(budget: GFExecutionBudget) -> void:
-		_budget = budget
-
-
-	# --- 框架内部方法 ---
-
-	## 只有通过数据准入且输入稳定时才能建立索引。
-	## [br]
-	## @api framework_internal
-	## [br]
-	## @param value: 已校验的候选快照。
-	## [br]
-	## @schema value: An admitted pure acyclic Variant graph.
-	## [br]
-	## @return 供保存和读回使用的引用表，无共享时为空。
-	func build(value: Variant) -> PackedInt32Array:
-		var _root: int = _visit(value)
-		return _links if _shared else PackedInt32Array()
-
-
-	# --- 私有/辅助方法 ---
-
-	## 已完成的子图用唯一序号参与父节点指纹。同值独立容器不会被合并。
-	## [br]
-	## @api private
-	func _visit(value: Variant) -> int:
-		var kind: int = typeof(value)
-		if (
-			kind != TYPE_ARRAY
-			and kind != TYPE_DICTIONARY
-			and kind < TYPE_PACKED_BYTE_ARRAY
-		):
-			return hash(value)
-		if _budget != null and not _budget.consume_steps():
-			return -1
-		var slot: int = _links.size()
-		var _added: bool = _links.append(-1)
-		var fingerprint: int = kind
-		if value is Array:
-			var items: Array = value
-			for child: Variant in items:
-				fingerprint = ((fingerprint * 33) ^ _visit(child)) & 0xFFFFFFFF
-				if _budget != null and _budget.is_exceeded():
-					return -1
-		elif value is Dictionary:
-			var entries: Dictionary = value
-			for key: Variant in entries:
-				fingerprint = ((fingerprint * 33) ^ _visit(key)) & 0xFFFFFFFF
-				fingerprint = ((fingerprint * 33) ^ _visit(entries[key])) & 0xFFFFFFFF
-				if _budget != null and _budget.is_exceeded():
-					return -1
-		else:
-			fingerprint = hash(value)
-		if slot == 0:
-			return slot
-		var bucket: _Candidates = _buckets.get(fingerprint)
-		if bucket == null:
-			bucket = _Candidates.new()
-			_buckets[fingerprint] = bucket
-		else:
-			var index: int = bucket.sources.find_custom(is_same.bind(value))
-			var comparisons: int = index + 1 if index >= 0 else bucket.sources.size()
-			if _budget != null and not _budget.consume_steps(comparisons):
-				return -1
-			if index >= 0:
-				_shared = true
-				_links[slot] = bucket.slots[index]
-				var _resized: int = _links.resize(slot + 1)
-				return bucket.slots[index]
-		bucket.sources.append(value)
-		var _recorded: bool = bucket.slots.append(slot)
-		return slot
+func _publish_snapshot(
+	operation: GFUndoSnapshotOperation,
+	value: Variant,
+	depth: int,
+	links: PackedInt32Array
+) -> bool:
+	if _pending == null or _pending.get_ref() != operation:
+		return false
+	_snapshot = value
+	_snapshot_depth = depth
+	_snapshot_links = links
+	_pending = null
+	return true

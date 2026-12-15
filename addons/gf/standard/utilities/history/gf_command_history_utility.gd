@@ -262,8 +262,9 @@ func record(cmd: GFUndoableCommand) -> void:
 	_inject_command_dependencies(cmd)
 	if lifecycle_serial != _lifecycle_serial:
 		return
-	_record_internal(cmd)
-	_publish_history_changed()
+	if cmd.can_record_snapshot_for_framework():
+		_record_internal(cmd)
+		_publish_history_changed()
 
 
 ## 执行命令并自动记录到撤销栈。
@@ -312,7 +313,7 @@ func execute_command(cmd: GFUndoableCommand) -> Variant:
 		if not GFVariantData.get_option_bool(wait_state, "completed"):
 			_finish_history_operation(operation_serial)
 			return result
-	if not cmd.should_record(result):
+	if not cmd.should_record(result) or not cmd.can_record_snapshot_for_framework():
 		_finish_history_operation(operation_serial)
 		return result
 	if not _is_history_operation_current(operation_serial, lifecycle_serial):
@@ -990,7 +991,7 @@ func _complete_redo_operation(
 	operation_serial: int,
 	lifecycle_serial: int
 ) -> bool:
-	var successful: bool = cmd.is_redo_successful(result)
+	var successful: bool = cmd.is_redo_successful(result) and cmd.can_record_snapshot_for_framework()
 	if not _is_history_operation_current(operation_serial, lifecycle_serial):
 		_finish_history_operation(operation_serial)
 		return false

@@ -123,7 +123,7 @@
 
 ### 🔧 API 变动说明 (API Changes)
 
-- [撤销快照](standard/input-flow/command-sequence/undo-history.md)用 `try_set_snapshot(data)` 替换 `set_snapshot(data)`，检查返回字典的 `ok`。单次读回保留共享容器，预算按每次出现计费。写入的 `GFExecutionBudget` 从预检开始生效。需要完整计量时单独调用 `check_snapshot()`。空的对象类型容器也会被拒绝。
+- [撤销快照](standard/input-flow/command-sequence/undo-history.md)移除 `set_snapshot(data)`。同步写入必须传入 `try_set_snapshot(data, budget)` 所需的执行预算，或用 `try_set_snapshot_blocking(data)` 显式允许阻塞。跨帧操作通过 `begin_set_snapshot()` 交出独占来源，为每次推进分配独立额度。单次读回保留共享容器，预算按每次出现计费。写入的 `GFExecutionBudget` 从预检开始生效。需要完整计量时单独调用 `check_snapshot()`。空的对象类型容器也会被拒绝。
 - `GFExecutionBudget.cancel_token`、`bind_cancel_token()` 和纯数据复制的取消参数接受 `GFCancellationView`。`GFCancellationToken` 实现该协议，继续提供取消信号和元数据。
 - `GFRichTextValue.bbcode()` 接收独立的可信 Godot 片段，可通过变量或 token 解析器插入。边界错误时整段按文字显示。`replace_variables()` 会保留未解析显式 token 的两侧分隔符。
 

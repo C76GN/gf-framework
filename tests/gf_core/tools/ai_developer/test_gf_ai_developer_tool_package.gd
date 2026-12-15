@@ -5,6 +5,43 @@ const ADDON_ROOT: String = "res://addons/gf/tools/ai_developer"
 const PACKAGE_PATH: String = "res://packages/tools/gf.tool.ai_developer.json"
 
 
+func test_module_api_matches_native_nodes_and_equivalent_lookup_paths() -> void:
+	var names: PackedStringArray = ClassDB.get_inheriters_from_class(&"Node")
+	var _root_added: bool = names.append("Node")
+	var catalog: PackedStringArray = FileAccess.get_file_as_string(ADDON_ROOT.path_join("gf_ai/native_nodes.txt")).split("\n", false)
+	for type_name: String in names:
+		if ClassDB.class_get_api_type(type_name) in [ClassDB.API_CORE, ClassDB.API_EDITOR]:
+			assert_true(
+				catalog.has(type_name),
+				type_name
+			)
+	for node: Node in [Node2D.new(), Control.new()]:
+		add_child_autofree(node)
+		for path: NodePath in [
+			^"/root/Gf",
+			^"/root//Gf",
+			^"/root/./Gf",
+			^"//root/Gf/",
+		]:
+			assert_same(
+				node.get_node(path),
+				Gf
+			)
+
+
+func test_runtime_and_compile_time_loads_resolve_the_same_framework_script() -> void:
+	var script: Script = preload("../../../../addons/gf/kernel/core/gf_json_document_reader.gd")
+	assert_same(
+		load("addons/gf/kernel/core/gf_json_document_reader.gd"),
+		script
+	)
+	assert_same(
+		ResourceLoader.load("addons/gf/kernel/core/gf_json_document_reader.gd"),
+		script
+	)
+	assert_same(script, GFJsonDocumentReader)
+
+
 func test_module_api_bindings_match_the_engine() -> void:
 	var source: String = FileAccess.get_file_as_string("res://tests/gf_core/tools/ai_developer/module_bindings.gd.txt")
 	var script: GDScript = GDScript.new()

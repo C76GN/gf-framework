@@ -1,12 +1,12 @@
 # 可撤销命令历史
 
-`GFUndoableCommand` 在命令基础语义上增加 `check_snapshot()`、`try_set_snapshot()`、`get_snapshot()` 和 `undo()`，适合编辑器操作、运行时流程回放、预览工具和其他需要按步骤撤销的流程。`GFCommandHistoryUtility` 负责执行命令、自动压栈、撤销和重做。
+`GFUndoableCommand` 保存编辑前的状态，在 `undo()` 中用 `get_snapshot()` 取回。`GFCommandHistoryUtility` 负责执行命令、自动压栈、撤销和重做。
 
 ## 快照语义
 
-准备昂贵预览前，可以把**实际要保存的修改前状态**交给 `GFUndoableCommand.check_snapshot(before)`。预检不需要命令实例，不生成快照副本，也不改变历史或输出日志。预检通过后数据仍可变化。提交时先核对文档修订，再调用 `command.try_set_snapshot(before)`。它重新检查输入，只有完整复制成功才替换旧快照。无需预览时可直接写入。
+准备昂贵预览前，可以把**实际要保存的修改前状态**交给 `GFUndoableCommand.check_snapshot(before)`。预检不需要命令实例，不生成快照副本，也不改变历史或输出日志。预检通过后数据仍可变化。提交时先核对文档修订，再显式选择下方的一种写入方式。每次写入自行预检，只有完整复制成功才替换旧快照。无需预览时可以直接发起写入。
 
-两次调用都返回字典。检查 `result.ok`，不要对整个字典作布尔判断。成功报告的 `counts_complete` 为真。失败时 `error_kind` 给出首次拒绝原因，`error_path` 用数组下标或字典条目的序号与 `.key`、`.value` 定位。预算超限时另有 `limit_kind`、`limit` 和触发拒绝的下界 `observed`。此时 `items`、`packed_items`、`estimated_bytes` 和 `maximum_depth` 只描述已处理部分。检查容器长度就能拒绝过大的输入，无需遍历所有元素。
+预检和同步写入直接返回报告字典，分步操作通过 `get_result()` 返回报告。检查 `result.ok`，不要对整个字典作布尔判断。成功报告的 `counts_complete` 为真。失败时 `error_kind` 给出首次拒绝原因，`error_path` 用数组下标或字典条目的序号与 `.key`、`.value` 定位。预算超限时另有 `limit_kind`、`limit` 和触发拒绝的下界 `observed`。此时 `items`、`packed_items`、`estimated_bytes` 和 `maximum_depth` 只描述已处理部分。检查容器长度就能拒绝过大的输入，无需遍历所有元素。
 
 | 限制 | 计算方式 |
 | --- | --- |
@@ -18,13 +18,48 @@
 
 `get_snapshot()` 每次读回都与命令内部、原输入和上次读回隔离。一次读回中的数组、字典和 Packed 数组保留共享关系。例如，若 `selection` 和 `all_cells[0]` 原本指向同一字典，修改读回结果的 `selection.hp` 也会改变该结果中的 `all_cells[0].hp`。内容相同的两个独立字典仍相互独立。
 
-预检只检查上面的三项预算、类型和循环，不做共享引用查找。写入才建立引用表。大量同值但独立的容器会使候选比较次数呈平方增长。默认写入不额外限制比较次数。时间敏感的调用可传入独立的 `GFExecutionBudget`，例如 `command.try_set_snapshot(before, GFExecutionBudget.new({ "max_elapsed_msec": 100 }))`。也可配置 `max_steps` 或绑定取消令牌。
+## 选择写入方式
 
-需要完整计量时单独调用 `check_snapshot()`。传入执行预算的 `try_set_snapshot()` 从预检前开始检查取消和耗时。每次预检访问、每个 Packed 字符串、索引阶段的容器访问和候选比较都消耗步数。复制前后也会检查取消和耗时。检查是协作式的，无法抢占单次原生操作。
+| 场景 | 调用 | 预算耗尽时 |
+| --- | --- | --- |
+| 本次必须在有限工作量内返回 | `command.try_set_snapshot(before, budget)` | 写入失败，旧快照不变 |
+| 允许调用线程持续阻塞 | `command.try_set_snapshot_blocking(before)` | 没有执行上限，仍执行数据准入 |
+| 需要跨帧完成 | `command.begin_set_snapshot(source, total_budget)` | 单次额度用完暂停，整次额度用完失败 |
 
-先遇到的数据错误或执行中断决定本次报告。中断时 `error_kind` 为 `execution_interrupted`，可从预算的 `get_violation_reason()` 查询原因。调用前已取消时访问项数为 0。预检被中断时 `counts_complete` 为假，计数只反映已扫描部分。预检完成后才中断则为真。所有失败都保留原快照及其共享关系，可用新的执行预算重试。
+同步有界写入和每次 `step()` 的 `GFExecutionBudget` 至少设置一项正数的 `max_steps` 或 `max_elapsed_msec`。传入空预算会得到 `invalid_policy`。可以附加取消令牌。整次预算包含预检、身份索引、复制和提交前检查。每次访问、容器收尾、Packed 字符串计量、桶内候选比较和提交检查都会消耗步数。步数衡量执行工作，和数据准入中的访问项数分开计算。
+
+三种入口共用捕获流程。仅写入时保留遍历位置并建立共享引用索引。同值但独立的容器需要进一步逐个比较身份，最坏总比较次数仍会随容器数量平方增长。长桶分块查找，复制逐项完成。预算采用协作式检查，无法抢占单个原生操作或保证硬实时。
+
+## 分步捕获
+
+`GFUndoSnapshotSource.take_exclusive()` 要求项目交出整张图的独占写权限，包括所有嵌套数组、字典、键和值以及 Packed 数组。调用方必须先关闭所有其他写入口，或交出本来就独占的数据。GF 不在启动时复制整张图，也无法拦截外部通过残留别名直接写入。若项目仍有未受控的别名，先取得稳定版本再移交。仅维护根对象的版本号无法保护嵌套写入。
+
+以下示例在同一线程逐帧推进。每帧创建新预算，整次可选的 `total_budget` 独立累计，耗时包含帧间等待。提前恢复编辑时先调用 `source.reclaim()`，它会使进行中的操作以 `source_changed` 结束，然后交还原图。来源只能认领一次。
+
+```gdscript
+func capture_before_edit(
+	command: GFUndoableCommand,
+	source: GFUndoSnapshotSource,
+	total_budget: GFExecutionBudget,
+	frame_steps: int
+) -> bool:
+	var operation: GFUndoSnapshotOperation = command.begin_set_snapshot(source, total_budget)
+	while operation.get_status() == &"pending":
+		var frame := GFExecutionBudget.new({ "max_steps": frame_steps })
+		if operation.step(frame) == &"pending":
+			await get_tree().process_frame
+	return operation.get_status() == &"succeeded"
+```
+
+`GFUndoSnapshotOperation` 支持随时调用 `cancel()`，用 `get_stage()` 区分 `preflight`、`index`、`copy` 和 `commit`。用 `get_result()` 查看报告。取消、校验失败及执行超限都保留旧快照。新请求会取代仍在进行的旧请求，旧请求返回 `superseded`。终态为 `succeeded`、`failed` 或 `cancelled`，再次推进只返回该终态。
+
+先遇到的数据错误或执行中断决定本次报告。中断时 `error_kind` 为 `execution_interrupted`，可从预算的 `get_violation_reason()` 查询原因。调用前已取消时访问项数为 0。预检被中断时 `counts_complete` 为假，预检完成后才中断则为真。需要独立计量时使用 `check_snapshot()`。
+
+项目在捕获成功后核对文档版本、应用编辑并决定何时调用 `record()`。捕获期间及失败后，历史工具拒绝把该命令作为新编辑入栈。每次编辑使用独立命令，避免更改已经入栈的命令。
 
 循环、运行时对象、对象类型容器、Callable、Signal 和 RID 均拒绝。项目另存的重做数据、预览、历史总量及文档提交由项目管理。
+
+## 同步写入示例
 
 ```gdscript
 ## 用位置值快照支持撤销；执行环境须已注册项目的 GridModel。
@@ -42,7 +77,7 @@ func execute() -> Variant:
 	var grid_model := get_model(GridModel) as GridModel
 	if grid_model == null:
 		return false
-	var saved := try_set_snapshot(grid_model.current_pos)
+	var saved := try_set_snapshot(grid_model.current_pos, GFExecutionBudget.new({ "max_steps": 16 }))
 	if not saved.ok:
 		return false
 	grid_model.current_pos = new_pos

@@ -30,7 +30,7 @@ const _NATIVE_COPY_DEPTH: int = 100
 ## [br]
 ## @schema return: Dictionary with ok, value, error_kind, error_path, limit_kind, limit, observed, counts_complete, items, packed_items, payload_bytes and maximum_depth.
 static func capture(value: Variant, limits: Dictionary = {}) -> Dictionary:
-	return _Capture.new(limits).run(value)
+	return Capture.new(limits).run(value)
 
 
 ## 只检查常驻成本，不建立副本或搜索已经完成的共享分支。
@@ -45,21 +45,15 @@ static func capture(value: Variant, limits: Dictionary = {}) -> Dictionary:
 ## [br]
 ## @schema limits: Dictionary with max_items, max_depth and max_estimated_bytes.
 ## [br]
-## @param consume_work: 可选的同步执行检查点。传入本次步数，返回 false 时保留已处理部分并中断。
-## [br]
 ## @return 按出现次数计算的常驻成本。
 ## [br]
 ## @schema return: Dictionary with ok, error_kind, error_path, limit_kind, limit, observed, counts_complete, items, packed_items, estimated_bytes and maximum_depth.
-static func check_storage(
-	value: Variant,
-	limits: Dictionary,
-	consume_work: Callable = Callable()
-) -> Dictionary:
-	return _Capture.new(
-		limits,
-		true,
-		consume_work
-	).run(value)
+static func check_storage(value: Variant, limits: Dictionary) -> Dictionary:
+	var scan: Capture = Capture.new(limits, true)
+	scan.begin(value, false)
+	while not scan.advance():
+		pass
+	return scan.report
 
 
 ## 复制已通过准入的无环数据。顶层 Packed 数组也必须与内部存储隔离。
@@ -171,7 +165,7 @@ class _GraphCopy extends RefCounted:
 			var values: Dictionary = value
 			if _links.is_empty() and depth <= _NATIVE_COPY_DEPTH:
 				return values.duplicate(true)
-			var result: Dictionary = _Capture.empty_dictionary_like(values)
+			var result: Dictionary = Capture.empty_dictionary_like(values)
 			for key: Variant in values:
 				var copied_key: Variant = copy(
 					key,
@@ -182,13 +176,49 @@ class _GraphCopy extends RefCounted:
 					depth - 1
 				)
 			return result
-		return _Capture.duplicate_packed(value)
+		return Capture.duplicate_packed(value)
+
+
+## 暂停在当前容器的下一个子项。字典按一次枚举的原始次序交替访问键和值。
+## [br]
+## @api private
+class _Frame extends RefCounted:
+
+
+	# --- 公共变量 ---
+
+	## 当前容器的访问路径。
+	## [br]
+	## @api framework_internal
+	var path: String
+
+	## 字典按插入顺序保留键，包括容器键。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @schema keys: Source dictionary keys in iteration order.
+	var keys: Array = []
+
+	## 已访问的直接子项数。
+	## [br]
+	## @api framework_internal
+	var cursor: int = 0
+
+	## 本层的直接子项总数。
+	## [br]
+	## @api framework_internal
+	var count: int
+
+	## 当前容器的先序位置。
+	## [br]
+	## @api framework_internal
+	var slot: int
 
 
 ## 单次捕获拥有计量、有限递归路径及取消状态。
 ## [br]
-## @api private
-class _Capture extends RefCounted:
+## @api framework_internal
+class Capture extends RefCounted:
 
 
 	# --- 常量 ---
@@ -199,22 +229,26 @@ class _Capture extends RefCounted:
 	const _ITEM_BYTES: int = 64
 
 
-	# --- 私有变量 ---
+	# --- 公共变量 ---
 
-	## 常驻成本使用确定性数据限额，调用方可另外提供执行检查点。
+	## 写入时按出现次序保留已准入项。
 	## [br]
-	## @api private
-	var _storage: bool = false
+	## @api framework_internal
+	## [br]
+	## @schema preorder: Preorder values for this capture only.
+	var preorder: Array = []
 
-	## 独立预检留空，限时写入由上层提供执行预算。
+	## 每项子树之后的第一个位置。
 	## [br]
-	## @api private
-	var _consume_work: Callable
+	## @api framework_internal
+	var ends: PackedInt32Array = PackedInt32Array()
 
-	## 调用完成后交付的计量；部分树不进入失败报告。
+	## 调用完成后交付的计量，部分树不进入失败报告。
 	## [br]
-	## @api private
-	var _report: Dictionary = {
+	## @api framework_internal
+	## [br]
+	## @schema report: Admission status, first failure path and counters.
+	var report: Dictionary = {
 		"ok": true,
 		"error_kind": "",
 		"error_path": "",
@@ -226,6 +260,29 @@ class _Capture extends RefCounted:
 		"packed_items": 0,
 		"maximum_depth": 0,
 	}
+
+
+	# --- 私有变量 ---
+
+	## 常驻成本模式仅预检，调用方负责推进与执行预算。
+	## [br]
+	## @api private
+	var _storage: bool = false
+
+	## 在首次推进前只保留根引用。
+	## [br]
+	## @api private
+	var _root: Variant
+
+	## 由调用方决定是否保留写入所需的先序区间。
+	## [br]
+	## @api private
+	var _record: bool = false
+
+	## 与活动祖先一一对应的显式遍历栈。
+	## [br]
+	## @api private
+	var _frames: Array[_Frame] = []
 
 	## 同一操作的固定硬预算。
 	## [br]
@@ -259,15 +316,10 @@ class _Capture extends RefCounted:
 	## 固定本次限制；非法配置在触碰输入前失败。
 	## [br]
 	## @api private
-	func _init(
-		limits: Dictionary,
-		storage: bool = false,
-		consume_work: Callable = Callable()
-	) -> void:
+	func _init(limits: Dictionary, storage: bool = false) -> void:
 		_storage = storage
-		_consume_work = consume_work
 		if _storage:
-			_report["estimated_bytes"] = 0
+			report["estimated_bytes"] = 0
 			_limits = {
 				"max_items": 0,
 				"max_depth": 0,
@@ -277,7 +329,7 @@ class _Capture extends RefCounted:
 				_fail("invalid_limits", "$")
 				return
 		else:
-			_report["payload_bytes"] = 0
+			report["payload_bytes"] = 0
 		for key: Variant in limits:
 			if not (key is String or key is StringName):
 				_fail("invalid_limits", "$")
@@ -323,6 +375,50 @@ class _Capture extends RefCounted:
 			source.get_typed_value_class_name(),
 			source.get_typed_value_script()
 		)
+
+
+	## Packed 元素个数。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param value: 连续数组。
+	## [br]
+	## @schema value: A packed array.
+	## [br]
+	## @return 元素个数。
+	static func packed_count(value: Variant) -> int:
+		match typeof(value):
+			TYPE_PACKED_BYTE_ARRAY:
+				var values: PackedByteArray = value
+				return values.size()
+			TYPE_PACKED_INT32_ARRAY:
+				var values: PackedInt32Array = value
+				return values.size()
+			TYPE_PACKED_INT64_ARRAY:
+				var values: PackedInt64Array = value
+				return values.size()
+			TYPE_PACKED_FLOAT32_ARRAY:
+				var values: PackedFloat32Array = value
+				return values.size()
+			TYPE_PACKED_FLOAT64_ARRAY:
+				var values: PackedFloat64Array = value
+				return values.size()
+			TYPE_PACKED_STRING_ARRAY:
+				var values: PackedStringArray = value
+				return values.size()
+			TYPE_PACKED_VECTOR2_ARRAY:
+				var values: PackedVector2Array = value
+				return values.size()
+			TYPE_PACKED_VECTOR3_ARRAY:
+				var values: PackedVector3Array = value
+				return values.size()
+			TYPE_PACKED_VECTOR4_ARRAY:
+				var values: PackedVector4Array = value
+				return values.size()
+			TYPE_PACKED_COLOR_ARRAY:
+				var values: PackedColorArray = value
+				return values.size()
+		return 0
 
 
 	## 隔离 Packed 数组，避免直接赋值共享可写存储。
@@ -371,6 +467,72 @@ class _Capture extends RefCounted:
 		return null
 
 
+	## 给中断报告定位尚未访问的下一项。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @return 下一个子项或待结束容器的路径。
+	func next_path() -> String:
+		if _frames.is_empty():
+			return "$"
+		var frame: _Frame = _frames[-1]
+		if frame.cursor == frame.count:
+			return frame.path
+		if not frame.keys.is_empty():
+			return (
+				"%s[%d].%s"
+				% [
+					frame.path,
+					frame.cursor >> 1,
+					"key" if frame.cursor % 2 == 0 else "value",
+				]
+			)
+		return (
+			"%s[%d]"
+			% [frame.path, frame.cursor]
+		)
+
+
+	## 为完整预检或正式写入准备同一个游标。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param value: 保持稳定的根值。
+	## [br]
+	## @schema value: Candidate pure data graph.
+	## [br]
+	## @param record: 是否保留先序表。
+	func begin(value: Variant, record: bool) -> void:
+		_root = value
+		_record = record
+
+
+	## 推进一项、一个字符串或一个容器的结束位置。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @return 预检已完成或遇到首个错误时返回 true。
+	func advance() -> bool:
+		if not report["ok"] or report["counts_complete"]:
+			return true
+		if _frames.is_empty():
+			_visit(_root, "$")
+		else:
+			var frame: _Frame = _frames[-1]
+			var container: Variant = _active[-1]
+			if frame.cursor == frame.count:
+				if _record:
+					ends[frame.slot] = preorder.size()
+				if container is PackedStringArray:
+					report["packed_items"] += frame.count
+				var _finished: _Frame = _frames.pop_back()
+				var _removed: Variant = _active.pop_back()
+			else:
+				_next_child(frame, container)
+		report["counts_complete"] = report["ok"] and _frames.is_empty()
+		return not report["ok"] or _frames.is_empty()
+
+
 	## 每次操作使用新实例。只交付完整副本，失败计量描述已处理的输入。
 	## [br]
 	## @api framework_internal
@@ -388,14 +550,96 @@ class _Capture extends RefCounted:
 			"$",
 			0
 		)
-		var _within_budget: bool = _check("$", 0)
-		_report["counts_complete"] = _report["ok"]
-		if not _storage:
-			_report["value"] = result if _report["ok"] else null
-		return _report
+		var _within_budget: bool = _check("$")
+		report["counts_complete"] = report["ok"]
+		report["value"] = result if report["ok"] else null
+		return report
 
 
 	# --- 私有/辅助方法 ---
+
+	## 保留可跳过整个共享子图的先序区间。
+	## [br]
+	## @api private
+	func _visit(value: Variant, location: String) -> void:
+		if _record:
+			preorder.append(value)
+			var _added: bool = ends.append(preorder.size())
+		var _checked: Variant = _copy_value(
+			value,
+			location,
+			_frames.size()
+		)
+
+
+	## 单个子项的下标和路径在恢复时保持一致。
+	## [br]
+	## @api private
+	func _next_child(frame: _Frame, container: Variant) -> void:
+		var index: int = frame.cursor
+		frame.cursor += 1
+		if container is Dictionary:
+			var entries: Dictionary = container
+			var key: Variant = frame.keys[index >> 1]
+			if entries.size() != frame.keys.size() or not entries.has(key):
+				_fail("source_changed", frame.path)
+				return
+			var prefix: String = (
+				"%s[%d]"
+				% [frame.path, index >> 1]
+			)
+			if index % 2 == 0:
+				_visit(
+					key,
+					prefix + ".key"
+				)
+			else:
+				_visit(
+					entries[key],
+					prefix + ".value"
+				)
+		elif container is PackedStringArray:
+			var texts: PackedStringArray = container
+			if texts.size() != frame.count:
+				_fail("source_changed", frame.path)
+				return
+			var _charged: bool = _count_string(
+				texts[index],
+				"%s[%d]"
+				% [frame.path, index]
+			)
+		else:
+			var array: Array = container
+			if array.size() != frame.count:
+				_fail("source_changed", frame.path)
+				return
+			_visit(
+				array[index],
+				"%s[%d]"
+				% [frame.path, index]
+			)
+
+
+	## 只有子项数量已通过准入时才展开容器。
+	## [br]
+	## @api private
+	func _push(
+		value: Variant,
+		count: int,
+		location: String
+	) -> void:
+		if count == 0:
+			return
+		var frame: _Frame = _Frame.new()
+		frame.path = location
+		frame.count = count
+		frame.slot = preorder.size() - 1
+		if value is Dictionary:
+			var entries: Dictionary = value
+			frame.keys = entries.keys()
+		_active.append(value)
+		_frames.append(frame)
+
 
 	## 每条路径均独立检查深度和成本。只对当前路径检查循环。
 	## [br]
@@ -419,8 +663,8 @@ class _Capture extends RefCounted:
 				path
 			)
 			return null
-		var maximum_depth: int = _report["maximum_depth"]
-		_report["maximum_depth"] = maxi(maximum_depth, depth)
+		var maximum_depth: int = report["maximum_depth"]
+		report["maximum_depth"] = maxi(maximum_depth, depth)
 		if _storage and not _charge_bytes(_ITEM_BYTES, path):
 			return null
 		if typeof(value) in [
@@ -436,6 +680,12 @@ class _Capture extends RefCounted:
 				if is_same(ancestor, value):
 					_fail("cycle", path)
 					return null
+			if _storage:
+				return _copy_container(
+					value,
+					path,
+					depth
+				)
 			_active.append(value)
 			var result: Variant = _copy_container(
 				value,
@@ -511,12 +761,19 @@ class _Capture extends RefCounted:
 				path
 			):
 				return null
+			if _storage:
+				_push(
+					value,
+					source_array.size(),
+					path
+				)
+				return null
 			var array_copy: Array = Array(
 				[],
 				source_array.get_typed_builtin(),
 				source_array.get_typed_class_name(),
 				source_array.get_typed_script()
-			) if not _storage else source_array
+			)
 			for index: int in source_array.size():
 				var item: Variant = _copy_value(
 					source_array[index],
@@ -524,10 +781,9 @@ class _Capture extends RefCounted:
 					% [path, index],
 					depth + 1
 				)
-				if not _report["ok"]:
+				if not report["ok"]:
 					return null
-				if not _storage:
-					array_copy.append(item)
+				array_copy.append(item)
 			return array_copy
 		var source: Dictionary = value
 		if source.get_typed_key_builtin() == TYPE_OBJECT or source.get_typed_value_builtin() == TYPE_OBJECT:
@@ -546,7 +802,14 @@ class _Capture extends RefCounted:
 			path
 		):
 			return null
-		var result: Dictionary = empty_dictionary_like(source) if not _storage else source
+		if _storage:
+			_push(
+				value,
+				source.size() * 2,
+				path
+			)
+			return null
+		var result: Dictionary = empty_dictionary_like(source)
 		var index: int = 0
 		for key: Variant in source:
 			var entry_path: String = (
@@ -558,17 +821,16 @@ class _Capture extends RefCounted:
 				entry_path + ".key",
 				depth + 1
 			)
-			if not _report["ok"]:
+			if not report["ok"]:
 				return null
 			var item: Variant = _copy_value(
 				source[key],
 				entry_path + ".value",
 				depth + 1
 			)
-			if not _report["ok"]:
+			if not report["ok"]:
 				return null
-			if not _storage:
-				result[copied_key] = item
+			result[copied_key] = item
 			index += 1
 		return result
 
@@ -578,7 +840,7 @@ class _Capture extends RefCounted:
 	## @api private
 	func _admit_children(count: int, path: String) -> bool:
 		var maximum_items: int = _limits["max_items"]
-		var current_items: int = _report["items"]
+		var current_items: int = report["items"]
 		if count > maximum_items - current_items:
 			_limit(
 				"max_items",
@@ -593,7 +855,7 @@ class _Capture extends RefCounted:
 	## [br]
 	## @api private
 	func _count_packed(value: Variant, path: String) -> bool:
-		var count: int = _packed_count(value)
+		var count: int = packed_count(value)
 		if _storage:
 			if value is PackedStringArray:
 				if not _charge_bytes(
@@ -601,23 +863,18 @@ class _Capture extends RefCounted:
 					path
 				):
 					return false
-				var texts: PackedStringArray = value
-				for index: int in count:
-					var entry_path: String = (
-						"%s[%d]"
-						% [path, index]
-					)
-					if not _check(entry_path) or not _count_string(
-						texts[index],
-						entry_path
-					):
-						return false
+				_push(
+					value,
+					count,
+					path
+				)
+				return true
 			elif not _charge_bytes(
 				count * _packed_width(typeof(value)),
 				path
 			):
 				return false
-			_report["packed_items"] += count
+			report["packed_items"] += count
 			return true
 		if not _consume(
 			"items",
@@ -626,7 +883,7 @@ class _Capture extends RefCounted:
 			path
 		):
 			return false
-		_report["packed_items"] += count
+		report["packed_items"] += count
 		if value is PackedStringArray:
 			var strings: PackedStringArray = value
 			for text: String in strings:
@@ -703,7 +960,7 @@ class _Capture extends RefCounted:
 		limit_name: String,
 		path: String
 	) -> bool:
-		var current: int = _report[counter]
+		var current: int = report[counter]
 		var maximum: int = _limits[limit_name]
 		if amount > maximum - current:
 			_limit(
@@ -712,20 +969,17 @@ class _Capture extends RefCounted:
 				path
 			)
 			return false
-		_report[counter] = current + amount
+		report[counter] = current + amount
 		return true
 
 
 	## 在受控步骤之间观察截止时间和取消。
 	## [br]
 	## @api private
-	func _check(path: String, steps: int = 1) -> bool:
-		if not _report["ok"]:
+	func _check(path: String) -> bool:
+		if not report["ok"]:
 			return false
 		if _storage:
-			if not _consume_work.is_null() and not _consume_work.call(steps):
-				_fail("execution_interrupted", path)
-				return false
 			return true
 		if _cancel_token != null and _cancel_token.is_cancel_requested():
 			_fail("cancelled", path)
@@ -745,10 +999,10 @@ class _Capture extends RefCounted:
 	## [br]
 	## @api private
 	func _fail(kind: String, path: String) -> void:
-		if _report["ok"]:
-			_report["ok"] = false
-			_report["error_kind"] = kind
-			_report["error_path"] = path
+		if report["ok"]:
+			report["ok"] = false
+			report["error_kind"] = kind
+			report["error_path"] = path
 
 
 	## 限额失败保留对应的计量下界。
@@ -760,9 +1014,9 @@ class _Capture extends RefCounted:
 		path: String
 	) -> void:
 		_fail("limit_exceeded", path)
-		_report["limit_kind"] = name
-		_report["limit"] = _limits[name]
-		_report["observed"] = observed
+		report["limit_kind"] = name
+		report["limit"] = _limits[name]
+		report["observed"] = observed
 
 
 	## 逻辑标量载荷宽度，容器管理成本由节点预算限制。
@@ -791,44 +1045,6 @@ class _Capture extends RefCounted:
 			TYPE_PROJECTION:
 				return 128
 		return -1
-
-
-	## Packed 元素个数。
-	## [br]
-	## @api private
-	func _packed_count(value: Variant) -> int:
-		match typeof(value):
-			TYPE_PACKED_BYTE_ARRAY:
-				var values: PackedByteArray = value
-				return values.size()
-			TYPE_PACKED_INT32_ARRAY:
-				var values: PackedInt32Array = value
-				return values.size()
-			TYPE_PACKED_INT64_ARRAY:
-				var values: PackedInt64Array = value
-				return values.size()
-			TYPE_PACKED_FLOAT32_ARRAY:
-				var values: PackedFloat32Array = value
-				return values.size()
-			TYPE_PACKED_FLOAT64_ARRAY:
-				var values: PackedFloat64Array = value
-				return values.size()
-			TYPE_PACKED_STRING_ARRAY:
-				var values: PackedStringArray = value
-				return values.size()
-			TYPE_PACKED_VECTOR2_ARRAY:
-				var values: PackedVector2Array = value
-				return values.size()
-			TYPE_PACKED_VECTOR3_ARRAY:
-				var values: PackedVector3Array = value
-				return values.size()
-			TYPE_PACKED_VECTOR4_ARRAY:
-				var values: PackedVector4Array = value
-				return values.size()
-			TYPE_PACKED_COLOR_ARRAY:
-				var values: PackedColorArray = value
-				return values.size()
-		return 0
 
 
 	## 常驻预算按标准构建估算，逻辑载荷按能容纳双精度构建的固定宽度计量。

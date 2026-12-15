@@ -2,8 +2,8 @@
   "schema_version": 3,
   "catalog_version": "3.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "8c5813d0a056963b6a88f8b343c3cd970a0ac67d481921dd0f719ffd5cab771e",
-  "class_count": 967,
+  "source_digest": "77cacc74570e4b7e1a3602ee51935cdcd5e3cecea6c2d745f31aac6d58358925",
+  "class_count": 969,
   "autoload_count": 1,
   "package_count": 64,
   "packages": [
@@ -246,7 +246,7 @@
       "dependencies": [
         "gf.kernel"
       ],
-      "representative_path": "addons/gf/standard/command/gf_undoable_command.gd"
+      "representative_path": "addons/gf/standard/command/gf_undo_snapshot_capture.gd"
     },
     {
       "id": "gf.standard.config",
@@ -104547,13 +104547,96 @@
         }
       ]
     },
+    "GFUndoSnapshotOperation": {
+      "owner_kind": "class",
+      "extends": "RefCounted",
+      "module": "standard",
+      "package_id": "gf.standard.base",
+      "path": "addons/gf/standard/command/gf_undo_snapshot_operation.gd",
+      "summary": "GFUndoSnapshotOperation: 由调用方调度的单次撤销快照捕获。使用 GFUndoableCommand.begin_set_snapshot() 获取。",
+      "visibility": "public",
+      "category": "runtime_handle",
+      "since": "13.0.0",
+      "members": [
+        {
+          "kind": "func",
+          "name": "step",
+          "signature": "func step(budget: GFExecutionBudget) -> StringName",
+          "summary": "用本次独立的时间或步数额度推进，额度耗尽时保留游标。下一次应传入新预算。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "cancel",
+          "signature": "func cancel() -> bool",
+          "summary": "取消未结束的捕获并丢弃未提交结果。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_status",
+          "signature": "func get_status() -> StringName",
+          "summary": "获取当前状态，终态的重复推进不会再次提交。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_stage",
+          "signature": "func get_stage() -> StringName",
+          "summary": "获取下一步或结束时所在阶段。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_result",
+          "signature": "func get_result() -> Dictionary",
+          "summary": "获取独立的计量报告。未提交时 ok 始终为 false。",
+          "visibility": "public"
+        }
+      ]
+    },
+    "GFUndoSnapshotSource": {
+      "owner_kind": "class",
+      "extends": "RefCounted",
+      "module": "standard",
+      "package_id": "gf.standard.base",
+      "path": "addons/gf/standard/command/gf_undo_snapshot_source.gd",
+      "summary": "GFUndoSnapshotSource: 跨帧捕获的独占输入。交出整个无环图及其嵌套引用的写权限，收回前调用方不得再通过任何别名写入。",
+      "visibility": "public",
+      "category": "runtime_handle",
+      "since": "13.0.0",
+      "members": [
+        {
+          "kind": "func",
+          "name": "take_exclusive",
+          "signature": "static func take_exclusive(data: Variant) -> GFUndoSnapshotSource",
+          "summary": "交出整张图的独占写权限，直到 reclaim() 前禁止通过保留的根或嵌套别名编辑。",
+          "visibility": "public",
+          "static": true
+        },
+        {
+          "kind": "func",
+          "name": "reclaim",
+          "signature": "func reclaim() -> Variant",
+          "summary": "先撤销读取资格，再把整张图交还调用方。重复收回返回 null。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "is_released",
+          "signature": "func is_released() -> bool",
+          "summary": "查询独占输入是否已收回。",
+          "visibility": "public"
+        }
+      ]
+    },
     "GFUndoableCommand": {
       "owner_kind": "class",
       "extends": "GFCommand",
       "module": "standard",
       "package_id": "gf.standard.base",
       "path": "addons/gf/standard/command/gf_undoable_command.gd",
-      "summary": "GFUndoableCommand: 可撤销命令的抽象基类。 继承自 GFCommand，在标准命令的基础上新增撤销能力。 子类须在 execute() 执行前通过 try_set_snapshot() 保存当前状态快照，",
+      "summary": "GFUndoableCommand: 可撤销命令的抽象基类。 继承自 GFCommand，在标准命令的基础上新增撤销能力。 子类可在修改业务数据前同步或分步保存快照，",
       "visibility": "public",
       "category": "protocol",
       "since": "3.17.0",
@@ -104576,7 +104659,7 @@
           "kind": "func",
           "name": "execute",
           "signature": "func execute() -> Variant",
-          "summary": "执行命令逻辑。子类必须重写此方法，并建议在此处先调用 try_set_snapshot()。",
+          "summary": "执行命令逻辑。子类必须重写此方法，并在编辑生效前确认所需的快照已保存。",
           "visibility": "public"
         },
         {
@@ -104618,8 +104701,22 @@
         {
           "kind": "func",
           "name": "try_set_snapshot",
-          "signature": "func try_set_snapshot(data: Variant, work_budget: GFExecutionBudget = null) -> Dictionary",
-          "summary": "在修改业务数据前重新验证并按值隔离快照。失败保留原快照，不输出错误。",
+          "signature": "func try_set_snapshot(data: Variant, budget: GFExecutionBudget) -> Dictionary",
+          "summary": "限制整次写入的工作量。失败保留旧快照，独立预检可直接调用 check_snapshot()。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "try_set_snapshot_blocking",
+          "signature": "func try_set_snapshot_blocking(data: Variant) -> Dictionary",
+          "summary": "显式允许本次同步写入持续阻塞调用线程，适合离线工具。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "begin_set_snapshot",
+          "signature": "func begin_set_snapshot(source: GFUndoSnapshotSource, total_budget: GFExecutionBudget = null) -> GFUndoSnapshotOperation",
+          "summary": "发起可分步的捕获，取代此命令尚未完成的请求。调用方在成功后决定何时应用编辑并记录历史。",
           "visibility": "public"
         },
         {

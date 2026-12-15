@@ -24,15 +24,15 @@
 
 ## 直接引用的判断范围
 
-检查器识别 GDScript 类名与脚本路径继承、静态成员、枚举、配置的 AutoLoad 路径和明确的 GF 资源加载。脚本相对路径按来源文件所在目录解析，先规范化 `.` 和 `..`。裸调用 `load(path)` 使用内建加载器，即使参数或方法同名也会检查。显式的 `self.load(path)`、`loader.call(path)` 和局部参数 `ResourceLoader` 遵循各自的绑定。原生 `ResourceLoader.load` 可以附带类型提示和缓存选项。
+检查器识别 GDScript 类名与脚本路径继承、静态成员、枚举、配置的 AutoLoad 路径和明确的 GF 资源加载。运行时 `load()` 和 `ResourceLoader` 的相对路径以项目根目录为基准，`preload()` 和路径继承以来源脚本目录为基准。资源路径先规范化 `.` 和 `..`。裸调用 `load(path)` 使用内建加载器，即使参数或方法同名也会检查。显式的 `self.load(path)`、`loader.call(path)` 和局部参数 `ResourceLoader` 遵循各自的绑定。原生 `ResourceLoader.load` 可以附带类型提示和缓存选项。
 
-类成员在整个类中可见。简单赋值、函数和 setter 参数、嵌套 lambda、循环和 `match` 捕获按作用域处理。匿名枚举项和 `{Gf = 42}` 中的键是本地声明或字面量，字典值仍按表达式检查。普通注释与字符串不触发模块违规。运行时拼接的任意路径、复杂控制流、跨文件别名传播、间接调用链、其他语言和场景内部的引用不在证明范围内。
+类成员在整个类中可见。检查方法前会先解析类级加载表达式、括号和静态别名链。简单赋值、函数和 setter 参数、嵌套 lambda、循环和 `match` 捕获按作用域处理。匿名枚举项和 `{Gf = 42}` 中的键是本地声明或字面量，字典值仍按表达式检查。普通注释与字符串不触发模块违规。运行时拼接的任意路径、复杂控制流、跨文件别名传播、间接调用链、其他语言和场景内部的引用不在证明范围内。
 
 引用继承的公开静态成员、常量或枚举时，使用实际书写的类名配置规则。例如，`GFActionExecution.Status.SUCCEEDED` 需要允许 `GFActionExecution` 所属的包，并按这个完整符号核对模块权限。
 
 项目已配置 `Gf` 时，禁止 `Gf.get_architecture` 会同时拦下 `(Gf).get_architecture()`、`get_node("/root/Gf").get_architecture()` 和 `$"/root/Gf".get_architecture()`。将 `Gf` 赋给局部变量后通过它调用同一成员也会被检查。
 
-对于 `get_node` 和 `get_node_or_null`，检查器核对接收者。明确的 `Node` 类型和继承 `Node` 的脚本可以确认原生查找。同文件中自定义的同名方法按本地调用处理。接收者来源不明且路径指向 GF AutoLoad 时，报告 `unknown_receiver`，模块检查保持未决。
+对于 `get_node` 和 `get_node_or_null`，检查器核对接收者。通过 Godot 的原生类继承表识别 `Node` 及其派生类型，包括 `Node2D`、`Control` 及其子类。绝对节点路径忽略空段和 `.`，因此 `/root//Gf` 和 `/root/./Gf` 都会匹配 `/root/Gf`。经过 `..` 时中间节点是否存在取决于场景树，保留未决。同文件中自定义的同名方法按本地调用处理。接收者来源不明且路径指向 GF AutoLoad 时，报告 `unknown_receiver`，模块检查保持未决。
 
 ## 用 Godot 核实资源 UID
 
