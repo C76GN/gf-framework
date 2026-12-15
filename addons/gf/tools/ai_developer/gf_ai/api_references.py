@@ -11,7 +11,7 @@ from typing import Any
 
 from .dependencies import SourceToken
 from .gdscript_scopes import (
-	Binding, LocalClass, Scope, bindings, grouping, literal_token, parentheses, punct,
+	NODE_TYPES, Binding, LocalClass, Scope, bindings, grouping, literal_token, parentheses, punct,
 	self_prefix, statements, string_constant, ungroup,
 )
 from .paths import is_reserved_framework_resource_path, read_bounded_text, resolve_project_path, resource_path_identity
@@ -24,6 +24,7 @@ _LOOKUPS = frozenset({"get_node", "get_node_or_null"})
 _RUNTIME_LOADS = frozenset({"load", "load_threaded_request", "load_threaded_get"})
 _LOADS = _RUNTIME_LOADS | {"preload"}
 _RECEIVERS = _LOOKUPS | _LOADS
+_PATH_METHODS = _RECEIVERS | {"extends", "$"}
 
 
 @dataclass(frozen=True)
@@ -43,7 +44,7 @@ class Reference:
 		"""An uncertain member can still identify its receiver. An uncertain path cannot."""
 		if not self.uncertainty or self.uncertainty == "indirect_callable":
 			return self.symbol
-		if self.uncertainty in ("dynamic_member", "incomplete_member", "unknown_member"):
+		if self.uncertainty in ("dynamic_member", "incomplete_member", "unknown_member", "unresolved_cast", "conditional_receiver"):
 			return self.owner
 		return ""
 
@@ -94,53 +95,15 @@ def _receiver(tokens: list[SourceToken], groups: dict[int, int], start: int, end
 	return start, end
 
 
-def _constructor(tokens: list[SourceToken], groups: dict[int, int], start: int, end: int) -> bool:
-	return (
-		0 <= start < end - 4 and punct(tokens, start + 1, ".") and tokens[start + 2].value == "new"
-		and groups.get(start + 3) == end - 1
-	)
+@dataclass
+class _Access:
+	"""A single receiver expression and the first token outside it."""
 
-
-def _named_value(
-	tokens: list[SourceToken], groups: dict[int, int], start: int, end: int,
-	scope: Scope,
-) -> Binding:
-	"""Recognize a single name, self field or known constructor, never an arbitrary call result."""
-	start, end = ungroup(tokens, groups, start, end)
-	if _constructor(tokens, groups, start, end):
-		value = scope.resolve(tokens[start].value)
-		return value if isinstance(value, LocalClass) else ""
-	if start >= end or tokens[end - 1].kind != "identifier":
-		return ""
-	name = tokens[end - 1].value
-	if start == end - 1:
-		return scope.resolve(name)
-	if self_prefix(tokens, groups, end - 1) == start:
-		return scope.member(name)
-	return ""
-
-
-def _node_receiver(
-	tokens: list[SourceToken], groups: dict[int, int], method: int, scope: Scope,
-) -> Binding:
-	"""Determine the immediate receiver before interpreting an absolute node path."""
-	end = method - 1
-	start = end - 1
-	if punct(tokens, start, ")"):
-		start = groups.get(start, -1)
-		if start < 0:
-			return ""
-		if not grouping(tokens, start):
-			start -= 3
-			if not _constructor(tokens, groups, start, end):
-				return ""
-	else:
-		prefix = self_prefix(tokens, groups, start)
-		if prefix is not None:
-			start = prefix
-	if start < 0 or punct(tokens, start - 1, "."):
-		return ""
-	return _named_value(tokens, groups, start, end, scope)
+	start: int
+	end: int
+	value: Binding
+	constructor: str = ""
+	uncertainty: str = ""
 
 
 def _path_literal(
@@ -228,6 +191,9 @@ class Resolver:
 		self._uids = UIDMap(project)
 		self.names = public_symbols(index)
 		self.autoloads = index.get("autoloads", {})
+		self.classes = index.get("classes", {})
+		self.instances: dict[str, LocalClass] = {}
+		self.instance_members: dict[str, set[str]] = {}
 		self.configured = _autoload_names(project, source, index, self._uids)
 		paths = {
 			"res://" + record["path"]: name for section in ("classes", "autoloads")
@@ -236,33 +202,208 @@ class Resolver:
 		self.owners = {resource_path_identity(path): owner for path, owner in paths.items()}
 
 	def _initializer(self, tokens: list[SourceToken], source_path: str, scope: Scope) -> Binding:
-		"""Class fields use the same path and receiver rules even before their declaration."""
+		"""Resolve a complete field initializer or base class with the same rules as a method."""
+		if len(tokens) > 1 and tokens[0].value == "extends" and tokens[1].kind == "identifier":
+			tokens = tokens[1:]
 		groups = parentheses(tokens)
-		start, end = ungroup(tokens, groups, 0, len(tokens))
-		if start >= end:
+		first = 0
+		while punct(tokens, first, "("):
+			first += 1
+		if first >= len(tokens) or (tokens[first].kind != "identifier" and not punct(tokens, first, "$")):
 			return ""
-		shorthand = punct(tokens, start, "$")
-		method = start if shorthand else groups.get(end - 1, -1) - 1
-		if method < start or (not shorthand and tokens[method].value not in _RECEIVERS):
-			return _named_value(tokens, groups, start, end, scope)
-		name = tokens[method].value
-		receiver: Binding = scope.owner
-		if method != start:
-			if not punct(tokens, method - 1, "."):
-				return ""
-			receiver = _named_value(tokens, groups, start, method - 1, scope)
-			if receiver is None:
+		_, end = ungroup(tokens, groups, 0, len(tokens))
+		method = groups.get(end - 1, -1) - 1
+		if method > first and tokens[method].value in _LOOKUPS and punct(tokens, method - 1, "."):
+			first = method
+		access = self._access(tokens, groups, first, source_path, scope)
+		if access.uncertainty or access.value is None:
+			return None
+		return access.value if access.start == 0 and access.end == len(tokens) else ""
+
+	def _ancestry(self, value: LocalClass) -> Iterator[LocalClass | str]:
+		"""Include the catalog bases of a same-file class or a known constructed instance."""
+		for base in value.lineage():
+			if isinstance(base, LocalClass):
+				yield base
+				continue
+			seen: set[str] = set()
+			while base and base not in seen:
+				yield base
+				seen.add(base)
+				base = self.classes.get(base, {}).get("extends")
+
+	def _native_node(self, value: Binding) -> bool:
+		if isinstance(value, LocalClass):
+			return any(base.node if isinstance(base, LocalClass) else base in NODE_TYPES for base in self._ancestry(value))
+		return isinstance(value, str) and value in self.autoloads
+
+	def _origin(self, value: Binding) -> str:
+		if isinstance(value, LocalClass):
+			return next((base for base in value.lineage() if isinstance(base, str) and base in self.classes), "")
+		return value if isinstance(value, str) and value in self.names else ""
+
+	def _node_receiver(
+		self, tokens: list[SourceToken], groups: dict[int, int], method: int, scope: Scope,
+	) -> _Access | None:
+		"""Inspect only the immediate receiver. Never infer the result of a project call."""
+		end = method - 1
+		start = end - 1
+		if punct(tokens, start, ")"):
+			start = groups.get(start, -1)
+			if start < 0:
 				return None
-			if name in _LOADS and receiver != "ResourceLoader":
-				return ""
-		if name in _LOOKUPS and isinstance(receiver, LocalClass) and name in receiver.members:
-			return ""
-		native = isinstance(receiver, LocalClass) and receiver.node
-		target = self._lookup(tokens, method, groups, source_path, receiver == "ResourceLoader", native, scope.resolve)
-		if target is None:
-			return ""
-		owner, after, reason = target
-		return None if reason else (owner if after == end else "")
+			if not grouping(tokens, start):
+				if start < 3 or tokens[start - 1].value != "new" or not punct(tokens, start - 2, "."):
+					return None
+				start -= 3
+		else:
+			prefix = self_prefix(tokens, groups, start)
+			if prefix is not None:
+				start = prefix
+		if start < 0 or punct(tokens, start - 1, "."):
+			return None
+		first, last = ungroup(tokens, groups, start, end)
+		if first >= last or tokens[first].kind != "identifier":
+			return None
+		access = _Access(first, first + 1, scope.resolve(tokens[first].value))
+		self._follow(tokens, groups, access, scope)
+		return access if access.end == end and not access.uncertainty else None
+
+	def _cast(self, value: Binding, target: str, scope: Scope) -> Binding:
+		"""Keep a proven origin across an upcast. Never infer a GF origin from the cast alone."""
+		kind = scope.resolve(target)
+		if kind == value or target in ("Object", "Variant"):
+			return value
+		if isinstance(value, str):
+			if value in self.autoloads and target == "Node":
+				return value
+			if value in self.classes and target in ("GDScript", "Script", "Resource", "RefCounted"):
+				return value
+		if isinstance(value, LocalClass):
+			for base in self._ancestry(value):
+				if base == kind or base == target or (isinstance(base, LocalClass) and base.node and target == "Node"):
+					return value
+		return None
+
+	def _inherited(self, base: str, member: str) -> bool:
+		"""Known instance members are outside static policy. Keep unknown access unresolved."""
+		if base not in self.classes:
+			return False
+		if f"{base}.{member}" in self.names:
+			return True
+		if base not in self.instance_members:
+			self.instance_members[base] = {m["name"] for m in _members(self.classes[base], self.classes)}
+		return member not in self.instance_members[base]
+
+	def _follow(
+		self, tokens: list[SourceToken], groups: dict[int, int], access: _Access, scope: Scope,
+	) -> None:
+		"""Walk only explicit casts, constructors and same-file constants, respecting local overrides."""
+		explicit_self = tokens[access.start].value == "self"
+		while True:
+			access.start, access.end = _receiver(tokens, groups, access.start, access.end)
+			end, value = access.end, access.value
+			# A ternary can select a different receiver. Do not attach a definite member to either arm.
+			if (
+				(end < len(tokens) and tokens[end].kind == "identifier" and tokens[end].value == "if")
+				or (access.start > 0 and tokens[access.start - 1].value == "else" and not punct(tokens, end, "."))
+			):
+				if origin := self._origin(value):
+					access.value = origin
+					access.uncertainty = "conditional_receiver"
+				return
+			if end + 1 >= len(tokens) or tokens[end + 1].kind != "identifier":
+				return
+			member = tokens[end + 1].value
+			if tokens[end].kind == "identifier" and tokens[end].value == "as":
+				cast = self._cast(value, member, scope)
+				if cast is None:
+					if origin := self._origin(value):
+						access.value = origin
+						access.uncertainty = "unresolved_cast"
+					return
+				access.value = cast
+				access.end += 2
+				continue
+			if not punct(tokens, end, "."):
+				return
+			if member == "new" and end + 2 in groups and punct(tokens, end + 2, "("):
+				if isinstance(value, str) and value in self.classes:
+					access.constructor = value
+					if value not in self.instances:
+						self.instances[value] = LocalClass(base=value)
+					access.value = self.instances[value]
+				elif not isinstance(value, LocalClass):
+					return
+				access.end = groups[end + 2] + 1
+				continue
+			if not isinstance(value, LocalClass) or member in _LOOKUPS:
+				return
+			if explicit_self and member in scope.owner.members:
+				access.value = scope.member(member)
+			else:
+				declaration = value.declaring_class(member)
+				if not isinstance(declaration, LocalClass):
+					if declaration and self._inherited(declaration, member):
+						access.value = declaration
+					return
+				if member not in declaration.constants:
+					return
+				access.value = declaration.members[member]
+			explicit_self = False
+			access.end += 2
+
+	def _access(
+		self, tokens: list[SourceToken], groups: dict[int, int], i: int, source_path: str, scope: Scope,
+	) -> _Access:
+		name = tokens[i].value
+		qualified = punct(tokens, i - 1, ".")
+		builtin = name in ("load", "preload") and punct(tokens, i + 1, "(")
+		value = name if builtin or qualified else scope.resolve(name)
+		access = _Access(i, i + 1, value)
+		if value is None:
+			access.uncertainty = "ambiguous_alias"
+			return access
+		if name == "super":
+			access.value = scope.owner.base
+		elif scope.owner.base and value == name and not qualified and not builtin and name not in _RECEIVERS:
+			base = scope.owner.declaring_class(name)
+			if isinstance(base, str) and base and f"{base}.{name}" in self.names:
+				access.value = f"{base}.{name}"
+				if self.names[access.value] == "func" and not punct(tokens, i + 1, "("):
+					access.uncertainty = "indirect_callable"
+				return access
+		self._follow(tokens, groups, access, scope)
+		if access.uncertainty:
+			return access
+		value = access.value
+		loader = value == "ResourceLoader"
+		method = access.end + 1 if loader and punct(tokens, access.end, ".") else i
+		if method < len(tokens) and (loader or (value == name and name in _PATH_METHODS)):
+			receiver: Binding = scope.owner
+			if qualified and name in _LOOKUPS:
+				primary = self._node_receiver(tokens, groups, i, scope)
+				receiver = primary.value if primary else ""
+				if primary:
+					access.start = primary.start
+			if name in _LOOKUPS and isinstance(receiver, LocalClass) and isinstance(receiver.declaring_class(name), LocalClass):
+				access.value = ""
+				return access
+			native = name in _LOOKUPS and self._native_node(receiver)
+			target = self._lookup(tokens, method, groups, source_path, loader, native, scope.resolve)
+			if target is not None:
+				access.value, access.end, access.uncertainty = target
+				if not access.uncertainty:
+					self._follow(tokens, groups, access, scope)
+				return access
+		if isinstance(value, str) and value not in self.names and not loader:
+			if GF_NAME.fullmatch(value):
+				access.uncertainty = "unindexed_identifier"
+			else:
+				access.value = ""
+		if access.value is None:
+			access.uncertainty = "ambiguous_alias"
+		return access
 
 	def references(self, text: str, source_path: str) -> Iterator[Reference]:
 		previous: Scope | None = None
@@ -270,6 +411,7 @@ class Resolver:
 		for stmt, scope in statements(text, lambda expr, owner: self._initializer(expr, source_path, owner)):
 			if scope.parent is previous:
 				scope.locals.update(pending)
+				scope.types.update((name, value) for name, value in pending.items() if isinstance(value, LocalClass))
 			previous = scope
 			tokens = stmt.tokens
 			groups = parentheses(tokens)
@@ -283,77 +425,40 @@ class Resolver:
 				and (target_index == 0 or self_prefix(tokens, groups, target_index) == 0)
 			)
 			alias: Binding = ""
-			if assignment >= 0 and not scope.class_body:
-				value = _named_value(tokens, groups, assignment + 1, len(tokens), scope)
-				if isinstance(value, LocalClass) or value is None:
-					alias = value
 			for i, token in enumerate(tokens):
 				if token.kind == "string":
 					if token.value in self.names or GF_NAME.fullmatch(token.value):
 						yield Reference(token.line, token.value, "string_literal")
 					continue
-				if i in declarations or i in ignored or (reassignment and i == target_index):
+				if i in declarations or i in ignored or (reassignment and i <= target_index):
 					continue
 				if token.kind != "identifier" and not punct(tokens, i, "$"):
 					continue
-				name = token.value
-				qualified = punct(tokens, i - 1, ".")
-				prefix = self_prefix(tokens, groups, i) if qualified else None
-				if qualified and prefix is None and name not in _LOOKUPS:
+				if punct(tokens, i - 1, ".") and token.value not in _LOOKUPS:
 					continue
-				# Bare load() is a language builtin even with a same-named method or parameter.
-				builtin = name in ("load", "preload") and punct(tokens, i + 1, "(")
-				if prefix is not None and name not in _LOOKUPS:
-					owner = scope.member(name)
-				else:
-					owner = name if builtin or qualified else scope.resolve(name)
-				if isinstance(owner, (SourceToken, LocalClass)):
-					continue
-				if owner is None:
-					yield Reference(token.line, name, "ambiguous_alias")
-					if assignment >= 0 and i == assignment + 1:
+				access = self._access(tokens, groups, i, source_path, scope)
+				owner = access.value
+				if access.constructor:
+					yield Reference(token.line, access.constructor)
+				if access.uncertainty:
+					symbol = owner if isinstance(owner, str) and owner else token.value
+					yield Reference(token.line, symbol, access.uncertainty)
+					if assignment >= 0 and access.start == assignment + 1:
 						alias = None
 					continue
-				if not owner:
-					continue
-				start, end = prefix if prefix is not None else i, i + 1
-				loader = owner == "ResourceLoader"
-				if loader:
-					start, end = _receiver(tokens, groups, start, end)
-				method = end + 1 if loader and punct(tokens, end, ".") else i
-				target = None
-				direct = owner == name and (not qualified or name in _LOOKUPS)
-				if method < len(tokens) and (loader or direct):
-					receiver: Binding = scope.owner
-					if qualified and name in _LOOKUPS:
-						receiver = _node_receiver(tokens, groups, i, scope)
-					if name in _LOOKUPS and isinstance(receiver, LocalClass) and name in receiver.members:
-						continue
-					native = isinstance(receiver, LocalClass) and receiver.node
-					target = self._lookup(tokens, method, groups, source_path, loader, native, scope.resolve)
-				if target is None:
-					if qualified and prefix is None:
-						continue
-					if owner not in self.names and not loader:
-						if GF_NAME.fullmatch(owner):
-							yield Reference(token.line, owner, "unindexed_identifier")
-						continue
-				else:
-					owner, end, reason = target
-					if reason:
-						yield Reference(token.line, owner, reason)
-						continue
-				start, end = _receiver(tokens, groups, start, end)
-				if assignment >= 0 and start == assignment + 1 and end == len(tokens):
-					alias = owner
-				if owner != "ResourceLoader":
-					yield self._member(tokens, token.line, owner, end)
+				if assignment >= 0 and access.start == assignment + 1 and access.end == len(tokens):
+					alias = "" if isinstance(owner, SourceToken) else owner
+				if isinstance(owner, str) and owner and owner != "ResourceLoader":
+					yield self._member(tokens, token.line, owner, access.end)
 
 			if scope.class_body:
 				continue
 			for i in declarations - params:
 				name = tokens[i].value
-				binding = scope.declared_type(tokens, i) or (alias if i < assignment else "")
+				declared = scope.declared_type(tokens, i)
+				if declared:
+					scope.types[name] = declared
+				binding = alias if i < assignment and alias != "" else (declared or "")
 				if tokens[i - 1].value == "const" and i < assignment:
 					binding = string_constant(tokens, groups, assignment + 1) or binding
 				scope.locals[name] = binding
@@ -425,6 +530,8 @@ class Resolver:
 		if pos + 1 >= len(tokens) or tokens[pos + 1].kind != "identifier":
 			return Reference(line, owner, "incomplete_member")
 		member = tokens[pos + 1].value
+		if member in _LOOKUPS and owner in self.autoloads:
+			return Reference(line, owner)
 		if member == "new" and owner not in self.autoloads:
 			return Reference(line, owner)
 		name = f"{owner}.{member}"

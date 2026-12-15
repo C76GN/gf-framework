@@ -306,9 +306,6 @@ def _scan_sources(
 					if not audit.contains_audited_root(identity):
 						continue
 					restricted_ancestors.add(candidate)
-				if name.casefold() in PROJECT_METADATA_DIRECTORIES:
-					audit.missed(resource_path)
-					continue
 			if is_reserved_framework_resource_path(resource_path):
 				continue
 			if identity in excluded_root_identities:
@@ -329,6 +326,10 @@ def _scan_sources(
 			if stat.S_ISREG(metadata.st_mode):
 				if name.casefold().endswith(".gd"):
 					script_names.append(name)
+				continue
+			# A worktree or submodule can have an ordinary .git pointer file.
+			if name.casefold() in PROJECT_METADATA_DIRECTORIES:
+				audit.missed(resource_path)
 				continue
 			if not stat.S_ISDIR(metadata.st_mode):
 				if name.casefold().endswith(".gd"):

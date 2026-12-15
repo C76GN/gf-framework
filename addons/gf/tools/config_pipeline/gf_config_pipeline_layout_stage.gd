@@ -919,16 +919,21 @@ func _read_xlsx_workbook_sheets(
 ## [br]
 ## @api private
 func _xlsx_sheet_id(raw: String) -> int:
-	var digits: String = raw.lstrip(" \t\r\n").rstrip(" \t\r\n").trim_prefix("+")
-	if digits.is_empty():
+	var digits: String = raw.lstrip(" \t\r\n").rstrip(" \t\r\n")
+	var limit: int = 0 if digits.begins_with("-") else 4_294_967_295
+	var start: int = 1 if digits.begins_with("-") or digits.begins_with("+") else 0
+	if start == digits.length():
 		return -1
 	var result: int = 0
-	for index: int in digits.length():
+	for index: int in range(
+		start,
+		digits.length()
+	):
 		var digit: int = digits.unicode_at(index) - 48
 		if digit < 0 or digit > 9:
 			return -1
 		result = result * 10 + digit
-		if result > 4_294_967_295:
+		if result > limit:
 			return -1
 	return result
 

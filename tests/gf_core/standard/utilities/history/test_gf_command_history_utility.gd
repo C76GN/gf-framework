@@ -2733,6 +2733,109 @@ func test_snapshot_shared_graph_round_trips_under_all_strategies() -> void:
 		)
 
 
+func test_snapshot_distinct_packed_text_rows_fit_a_linear_work_budget() -> void:
+	var rows: Array = []
+	for index: int in 8000:
+		rows.append(PackedStringArray(["row_%06d" % index]))
+	var cmd: GFUndoableCommand = GFUndoableCommand.new()
+	var budget: GFExecutionBudget = GFExecutionBudget.new({ "max_steps": 10 * rows.size() })
+	var report: Dictionary = cmd.try_set_snapshot(rows, budget)
+	assert_true(GFVariantData.get_option_bool(report, "ok"))
+	assert_eq(
+		GFVariantData.get_option_int(report, "estimated_bytes"),
+		1344064
+	)
+	assert_eq(
+		GFVariantData.as_array(cmd.get_snapshot()),
+		rows
+	)
+
+
+func test_snapshot_resumes_text_fingerprints_without_merging_equal_packed_arrays() -> void:
+	var text: String = "字".repeat(65536)
+	var shared: PackedStringArray = PackedStringArray(
+		[
+			"",
+			text,
+			"end",
+		]
+	)
+	var input: Array = [
+		shared,
+		PackedStringArray(
+			[
+				"",
+				text,
+				"end",
+			]
+		),
+		shared,
+		text,
+	]
+	var cmd: GFUndoableCommand = GFUndoableCommand.new()
+	var _saved: Dictionary = cmd.try_set_snapshot_blocking("old")
+	var bounded: Dictionary = cmd.try_set_snapshot(
+		input,
+		GFExecutionBudget.new({ "max_steps": 48 })
+	)
+	assert_false(GFVariantData.get_option_bool(bounded, "ok"))
+	assert_true(GFVariantData.get_option_bool(bounded, "counts_complete"))
+	assert_eq(
+		str(cmd.get_snapshot()),
+		"old"
+	)
+	var op: GFUndoSnapshotOperation = cmd.begin_set_snapshot(GFUndoSnapshotSource.take_exclusive(input))
+	assert_eq(
+		op.step(GFExecutionBudget.new({ "max_steps": 48 })),
+		&"pending"
+	)
+	assert_eq(
+		op.get_stage(),
+		&"index"
+	)
+	assert_true(op.cancel())
+	assert_eq(
+		str(cmd.get_snapshot()),
+		"old"
+	)
+	op = cmd.begin_set_snapshot(GFUndoSnapshotSource.take_exclusive(input))
+	for _i: int in 1024:
+		if op.step(GFExecutionBudget.new({ "max_steps": 1 })) != &"pending":
+			break
+	assert_eq(
+		op.get_status(),
+		&"succeeded"
+	)
+	var restored: Array = cmd.get_snapshot()
+	assert_eq(restored, input)
+	assert_true(
+		is_same(
+			restored[0],
+			restored[2]
+		)
+	)
+	assert_false(
+		is_same(
+			restored[0],
+			restored[1]
+		)
+	)
+	assert_false(
+		is_same(
+			restored[0],
+			shared
+		)
+	)
+	assert_eq(
+		cmd.try_set_snapshot_blocking(input),
+		op.get_result()
+	)
+	assert_eq(
+		GFVariantData.as_array(cmd.get_snapshot()),
+		restored
+	)
+
+
 func test_snapshot_cancellation_is_terminal_at_every_checkpoint() -> void:
 	var cmd: GFUndoableCommand = GFUndoableCommand.new()
 	var cell: Dictionary = { "value": 42 }

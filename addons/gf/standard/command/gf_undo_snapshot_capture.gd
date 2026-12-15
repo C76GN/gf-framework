@@ -11,7 +11,7 @@ extends RefCounted
 ## @api private
 const _DATA = preload("res://addons/gf/kernel/core/gf_data_value_capture.gd")
 
-## 一次原生身份扫描最多比较的候选数。
+## 每次原生扫描最多比较的候选数或参与散列的字符数。
 ## [br]
 ## @api private
 const _BLOCK: int = 1024
@@ -65,6 +65,16 @@ var _stack: PackedInt32Array = PackedInt32Array()
 ## [br]
 ## @api private
 var _hashes: PackedInt64Array = PackedInt64Array()
+
+## 文本叶子按块计算指纹。Packed 字符串数组不含子容器，同一时间只会有一个在处理。
+## [br]
+## @api private
+var _text_index: int = 0
+
+## 当前字符串中尚未混入指纹的首个字符。
+## [br]
+## @api private
+var _text_offset: int = 0
 
 ## 桶内只通过 is_same 判断引用身份。
 ## [br]
@@ -158,7 +168,12 @@ func _index(available: int) -> int:
 			if count <= _BLOCK and kind != TYPE_PACKED_STRING_ARRAY:
 				_mix(hash(value))
 	elif not _stack.is_empty():
-		_mix(hash(value))
+		if value is String:
+			var text: String = value
+			if not _mix_text(text):
+				return 0
+		else:
+			_mix(hash(value))
 	_cursor += 1
 	if _stack.is_empty():
 		_start_copy()
@@ -173,12 +188,18 @@ func _finish_container(available: int) -> int:
 	if slot == 0:
 		_start_copy()
 		return 0
+	var value: Variant = _scan.preorder[slot]
+	if value is PackedStringArray:
+		var texts: PackedStringArray = value
+		if _text_index < texts.size():
+			if _mix_text(texts[_text_index]):
+				_text_index += 1
+			return 0
 	var fingerprint: int = _hashes[-1]
 	var bucket: _Bucket = _buckets.get(fingerprint)
 	if bucket == null:
 		bucket = _Bucket.new()
 		_buckets[fingerprint] = bucket
-	var value: Variant = _scan.preorder[slot]
 	var extra: int = 0
 	var canonical: int = slot
 	if _offset < bucket.slots.size():
@@ -213,10 +234,29 @@ func _finish_container(available: int) -> int:
 		block.append(value)
 		var _added: bool = bucket.slots.append(slot)
 	_offset = 0
+	_text_index = 0
 	var _shorter: int = _stack.resize(_stack.size() - 1)
 	var _removed: int = _hashes.resize(_hashes.size() - 1)
 	_mix(canonical)
 	return extra
+
+
+## 单次只处理一段文本。长度界定元素边界，身份比较恢复时不重复计算内容。
+## [br]
+## @api private
+func _mix_text(text: String) -> bool:
+	var length: int = text.length()
+	if _text_offset == 0:
+		_mix(length)
+	if length <= _BLOCK:
+		_mix(hash(text))
+		return true
+	_mix(hash(text.substr(_text_offset, _BLOCK)))
+	_text_offset += _BLOCK
+	if _text_offset < length:
+		return false
+	_text_offset = 0
+	return true
 
 
 ## 单次只合并当前子项，使用 32 位指纹。

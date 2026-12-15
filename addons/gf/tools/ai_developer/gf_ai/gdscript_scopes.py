@@ -17,7 +17,27 @@ class LocalClass:
 
 	members: dict[str, Binding] = field(default_factory=dict)
 	node: bool = False
-	typed_fields: set[str] = field(default_factory=set)
+	types: dict[str, LocalClass] = field(default_factory=dict)
+	constants: set[str] = field(default_factory=set)
+	base: LocalClass | str | None = ""
+
+	def lineage(self) -> Iterator[LocalClass | str]:
+		"""End at the first external script. Invalid cyclic declarations cannot trap the scanner."""
+		current: LocalClass | str | None = self
+		seen: set[LocalClass] = set()
+		while isinstance(current, LocalClass) and current not in seen:
+			yield current
+			seen.add(current)
+			current = current.base
+		if isinstance(current, str) and current:
+			yield current
+
+	def declaring_class(self, name: str) -> LocalClass | str:
+		"""A nearer project declaration always shadows the framework base."""
+		for current in self.lineage():
+			if isinstance(current, str) or name in current.members:
+				return current
+		return ""
 
 
 # Only immutable string constants retain their token. A string-valued variable can change between calls.
@@ -36,6 +56,7 @@ class Scope:
 	parent: Scope | None = None
 	locals: dict[str, Binding] = field(default_factory=dict)
 	writes: dict[str, Binding] = field(default_factory=dict)
+	types: dict[str, LocalClass] = field(default_factory=dict)
 
 	@property
 	def class_body(self) -> bool:
@@ -79,13 +100,15 @@ class Scope:
 			if name not in self.owner.members:
 				return
 			scope = self
-			if value == "" and name in self.owner.typed_fields:
-				value = self.owner.members[name]
+			if value == "":
+				value = self.owner.types.get(name, "")
 			while scope.parent is not None and not scope.parent.class_body and name not in scope.writes:
 				scope = scope.parent
 			outer, here = scope.writes, self.writes
 			outer.setdefault(name, self.owner.members[name])
 		else:
+			if value == "":
+				value = scope.types.get(name, "")
 			outer, here = scope.locals, self.locals
 		# A nested block may never execute. Only its own reads can rely on the write.
 		if outer is not here and outer[name] != value:
@@ -252,22 +275,52 @@ def _enum_keys(tokens: list[SourceToken]) -> Iterator[int]:
 		yield from _entries(tokens, 1)
 
 
+_Field = tuple[LocalClass, str]
+
+
+def _field_dependencies(scope: Scope, tokens: list[SourceToken]) -> Iterator[_Field]:
+	"""Follow names through declared namespaces, including classes defined later in the file."""
+	groups = parentheses(tokens)
+	for i, token in enumerate(tokens):
+		if token.kind != "identifier":
+			continue
+		name = token.value
+		if name in ("load", "preload") and punct(tokens, i + 1, "("):
+			continue
+		if punct(tokens, i - 1, "."):
+			if self_prefix(tokens, groups, i) is None:
+				continue
+			owner = scope.owner
+		else:
+			enclosing: Scope | None = scope
+			while enclosing and name not in enclosing.owner.members:
+				enclosing = enclosing.parent
+			if not enclosing:
+				continue
+			owner = enclosing.owner
+		yield owner, name
+		namespace = owner.members.get(name)
+		end = i + 1
+		while isinstance(namespace, LocalClass):
+			while punct(tokens, end, ")"):
+				end += 1
+			if not punct(tokens, end, ".") or end + 1 >= len(tokens):
+				break
+			name = tokens[end + 1].value
+			yield namespace, name
+			namespace = namespace.members.get(name)
+			end += 2
+
+
 def _bind_fields(
-	scope: Scope, fields: dict[str, tuple[list[SourceToken], bool]],
+	fields: dict[_Field, tuple[Scope, list[SourceToken], bool]],
 	lookup: Callable[[list[SourceToken], Scope], Binding],
 ) -> None:
-	"""Resolve dependent initializers once, including receivers of member calls."""
-	owner = scope.owner
-	order: TopologicalSorter[str] = TopologicalSorter()
-	for name, (tokens, _) in fields.items():
-		groups = parentheses(tokens)
-		required = {
-			token.value for i, token in enumerate(tokens)
-			if token.kind == "identifier" and token.value in fields
-			and (not punct(tokens, i - 1, ".") or self_prefix(tokens, groups, i) is not None)
-			and not (token.value in ("load", "preload") and punct(tokens, i + 1, "("))
-		}
-		order.add(name, *required)
+	"""Order all local classes together so a namespace constant can feed an outer initializer."""
+	order: TopologicalSorter[_Field] = TopologicalSorter()
+	for key, (scope, tokens, _) in fields.items():
+		order.add(key, *(dep for dep in _field_dependencies(scope, tokens) if dep in fields))
+	for owner, name in fields:
 		owner.members[name] = None
 	try:
 		order.prepare()
@@ -276,11 +329,13 @@ def _bind_fields(
 		pass
 	while order.is_active():
 		ready = order.get_ready()
-		for name in ready:
-			tokens, constant = fields[name]
+		for owner, name in ready:
+			scope, tokens, constant = fields[owner, name]
 			literal = string_constant(tokens, parentheses(tokens), 0) if constant else None
 			binding = literal or lookup(tokens, scope)
-			owner.members[name] = "" if not constant and isinstance(binding, SourceToken) else binding
+			if not constant and isinstance(binding, SourceToken):
+				binding = ""
+			owner.members[name] = owner.types.get(name, "") if binding == "" else binding
 		order.done(*ready)
 
 
@@ -291,7 +346,8 @@ def statements(
 	scope = Scope(LocalClass())
 	blocks: list[tuple[int, bool]] = []
 	result: list[tuple[Statement, Scope]] = []
-	fields: dict[Scope, dict[str, tuple[list[SourceToken], bool]]] = {}
+	fields: dict[_Field, tuple[Scope, list[SourceToken], bool]] = {}
+	bases: list[tuple[LocalClass, Scope, list[SourceToken]]] = []
 	typed: list[tuple[Scope, list[SourceToken], int]] = []
 	lines = text.split("\n")
 	for indent, line in _logical_lines(lines, dependencies.lex_gdscript(text)):
@@ -316,6 +372,7 @@ def statements(
 				kind, name = tokens[n].value, tokens[n + 1].value
 				if kind == "extends":
 					owner.node = name in NODE_TYPES
+					bases.append((owner, scope, tokens[n:]))
 				if kind == "enum":
 					owner.members.update((tokens[i].value, "") for i in _enum_keys(tokens))
 				if kind not in ("var", "const", "func", "class", "class_name", "signal", "enum"):
@@ -323,18 +380,23 @@ def statements(
 				if tokens[n + 1].kind == "identifier":
 					owner.members[name] = ""
 					if kind == "class":
-						stmt.child = LocalClass(node=(
-							n + 3 < len(tokens) and tokens[n + 2].value == "extends" and tokens[n + 3].value in NODE_TYPES
-						))
+						stmt.child = LocalClass()
+						if n + 3 < len(tokens) and tokens[n + 2].value == "extends":
+							stmt.child.node = tokens[n + 3].value in NODE_TYPES
+							bases.append((stmt.child, scope, tokens[n + 2:-1]))
 						owner.members[name] = stmt.child
+						owner.constants.add(name)
 					elif kind == "class_name":
+						owner.members[name] = owner
 						continue
 					elif kind in ("var", "const"):
 						if punct(tokens, n + 2, ":"):
 							typed.append((scope, tokens, n + 1))
 						equal = next((i for i in _level(tokens, n + 2) if punct(tokens, i, "=")), None)
 						if equal is not None:
-							fields.setdefault(scope, {})[name] = (tokens[equal + 1:], kind == "const")
+							if kind == "const":
+								owner.constants.add(name)
+							fields[owner, name] = (scope, tokens[equal + 1:], kind == "const")
 				break
 	# Resolve declared types after collecting local classes, before any initializer uses the field.
 	for scope, tokens, index in typed:
@@ -342,10 +404,12 @@ def statements(
 		if kind is not None:
 			name = tokens[index].value
 			scope.owner.members[name] = kind
-			scope.owner.typed_fields.add(name)
-			fields.get(scope, {}).pop(name, None)
-	for scope, initializers in fields.items():
-		_bind_fields(scope, initializers, lookup)
+			scope.owner.types[name] = kind
+	_bind_fields(fields, lookup)
+	for owner, scope, tokens in bases:
+		base = lookup(tokens, scope)
+		if not isinstance(base, SourceToken):
+			owner.base = base
 	yield from result
 
 
