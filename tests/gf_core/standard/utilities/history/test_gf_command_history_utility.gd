@@ -2288,6 +2288,174 @@ func test_snapshot_aliases_include_dictionary_keys_and_deeper_visits() -> void:
 	assert_false(is_same(last, key))
 
 
+func test_snapshot_pre_cancel_skips_even_an_invalid_root() -> void:
+	var cmd: GFUndoableCommand = GFUndoableCommand.new()
+	var source: GFCancellationSource = GFCancellationSource.new()
+	var budget: GFExecutionBudget = GFExecutionBudget.new().bind_cancel_token(source.get_token())
+	var _cancelled: bool = source.cancel()
+	var rejected: Dictionary = cmd.try_set_snapshot(
+		RID(),
+		budget
+	)
+	assert_eq(
+		GFVariantData.get_option_string(rejected, "error_kind"),
+		"execution_interrupted"
+	)
+	assert_false(GFVariantData.get_option_bool(rejected, "counts_complete"))
+	assert_eq(
+		GFVariantData.get_option_int(rejected, "items"),
+		0
+	)
+	assert_eq(
+		GFVariantData.get_option_int(rejected, "estimated_bytes"),
+		0
+	)
+	assert_eq(
+		budget.get_steps(),
+		0
+	)
+	assert_eq(
+		budget.get_violation_reason(),
+		&"cancelled"
+	)
+	assert_eq(
+		GFVariantData.get_option_string(
+			GFUndoableCommand.check_snapshot(RID()),
+			"error_kind"
+		),
+		"unsupported_type"
+	)
+
+
+func test_snapshot_interrupts_during_preflight_and_keeps_previous_aliases() -> void:
+	var cmd: GFUndoableCommand = GFUndoableCommand.new()
+	var cell: Dictionary = { "hp": 7 }
+	assert_true(
+		GFVariantData.get_option_bool(
+			cmd.try_set_snapshot([cell, cell]),
+			"ok"
+		)
+	)
+	var values: Array = []
+	for index: int in 100:
+		values.append(index)
+	var baseline: Dictionary = GFUndoableCommand.check_snapshot(values)
+	var cancelled: GFExecutionBudget = GFExecutionBudget.new().bind_cancel_token(SnapshotCancelProbe.new())
+	var expired: GFExecutionBudget = GFExecutionBudget.new(
+		{ "max_elapsed_msec": 12 },
+		SnapshotTickClock.new()
+	)
+	var steps: GFExecutionBudget = GFExecutionBudget.new({ "max_steps": 5 })
+	for budget: GFExecutionBudget in [
+		cancelled,
+		expired,
+		steps,
+	]:
+		var result: Dictionary = cmd.try_set_snapshot(values, budget)
+		assert_false(GFVariantData.get_option_bool(result, "ok"))
+		assert_false(GFVariantData.get_option_bool(result, "counts_complete"))
+		assert_eq(
+			GFVariantData.get_option_string(result, "error_kind"),
+			"execution_interrupted"
+		)
+		assert_eq(
+			GFVariantData.get_option_string(result, "limit_kind"),
+			""
+		)
+		assert_gt(
+			GFVariantData.get_option_int(result, "items"),
+			0
+		)
+		assert_lt(
+			GFVariantData.get_option_int(result, "items"),
+			101
+		)
+		assert_true(GFVariantData.get_option_string(result, "error_path").begins_with("$["))
+		var previous: Array = cmd.get_snapshot()
+		assert_true(
+			is_same(
+				previous[0],
+				previous[1]
+			)
+		)
+		assert_eq(
+			GFVariantData.get_option_int(
+				GFVariantData.as_dictionary(previous[0]),
+				"hp"
+			),
+			7
+		)
+	assert_eq(
+		cancelled.get_violation_reason(),
+		&"cancelled"
+	)
+	assert_eq(
+		expired.get_violation_reason(),
+		&"time_limit_exceeded"
+	)
+	assert_eq(
+		steps.get_violation_reason(),
+		&"step_limit_exceeded"
+	)
+	assert_eq(
+		cmd.try_set_snapshot(values),
+		baseline
+	)
+
+
+func test_snapshot_preflight_checks_packed_strings_and_keeps_first_error() -> void:
+	var cmd: GFUndoableCommand = GFUndoableCommand.new()
+	var texts: PackedStringArray = PackedStringArray(
+		[
+			"a",
+			"b",
+			"c",
+		]
+	)
+	var budget: GFExecutionBudget = GFExecutionBudget.new({ "max_steps": 2 })
+	var result: Dictionary = cmd.try_set_snapshot(texts, budget)
+	assert_eq(
+		GFVariantData.get_option_string(result, "error_kind"),
+		"execution_interrupted"
+	)
+	assert_eq(
+		GFVariantData.get_option_string(result, "error_path"),
+		"$[1]"
+	)
+	assert_false(GFVariantData.get_option_bool(result, "counts_complete"))
+	var invalid: Array = [RID(), texts]
+	var late: GFExecutionBudget = GFExecutionBudget.new({ "max_steps": 2 })
+	assert_eq(
+		cmd.try_set_snapshot(invalid, late),
+		GFUndoableCommand.check_snapshot(invalid)
+	)
+	assert_false(late.is_exceeded())
+
+
+class SnapshotCancelProbe extends GFCancellationView:
+	var polls: int = 0
+
+	func is_cancel_requested() -> bool:
+		polls += 1
+		return polls >= 12
+
+
+	func get_cancel_reason() -> StringName:
+		return &"cancelled" if polls >= 12 else &""
+
+
+	func get_cancel_requested_msec() -> int:
+		return 1 if polls >= 12 else 0
+
+
+class SnapshotTickClock extends GFClock:
+	var now: int = 0
+
+	func get_monotonic_msec() -> int:
+		now += 1
+		return now
+
+
 func test_snapshot_admission_is_independent_of_record_width_and_identity_work() -> void:
 	var cmd: GFUndoableCommand = GFUndoableCommand.new()
 	var rows: Array[Dictionary] = []
@@ -2310,14 +2478,14 @@ func test_snapshot_admission_is_independent_of_record_width_and_identity_work() 
 		GFVariantData.get_option_int(report, "maximum_depth"),
 		2
 	)
-	var budget: GFExecutionBudget = GFExecutionBudget.new({ "max_steps": 10_000 })
+	var budget: GFExecutionBudget = GFExecutionBudget.new({ "max_steps": 110_000 })
 	assert_eq(
 		cmd.try_set_snapshot(rows, budget),
 		report
 	)
 	assert_lt(
 		budget.get_steps(),
-		10_000
+		110_000
 	)
 	var restored: Array[Dictionary] = cmd.get_snapshot()
 	assert_eq(
@@ -2364,7 +2532,7 @@ func test_snapshot_optional_work_budget_interrupts_only_the_write() -> void:
 		rows.append({ "id": 1 })
 	var report: Dictionary = GFUndoableCommand.check_snapshot(rows)
 	assert_true(GFVariantData.get_option_bool(report, "ok"))
-	var budget: GFExecutionBudget = GFExecutionBudget.new({ "max_steps": 20_000 })
+	var budget: GFExecutionBudget = GFExecutionBudget.new({ "max_steps": 50_000 })
 	var interrupted: Dictionary = cmd.try_set_snapshot(rows, budget)
 	assert_eq(
 		GFVariantData.get_option_string(interrupted, "error_kind"),

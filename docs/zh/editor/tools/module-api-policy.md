@@ -21,10 +21,32 @@
 
 - `violation` 表示有明确证据的越界引用，包含文件、行号、公开符号、包和命中的规则。即使 `complete` 为真，有违规也会使检查失败。
 - `unresolved` 表示受审引用无法判定，包括动态成员、条件分支重赋值后来源不确定的别名与未收录的 GF 名称。缺少或错配的项目 API 索引、文件漏扫或扫描途中发生变化也会使检查未完成。任一情形都阻止放行，同时保留已经确认的违规。
-- 检查针对 GDScript 直接引用。会识别类名与脚本路径继承、静态成员、枚举、已配置 AutoLoad 的直接路径和明确的 GF 脚本加载。`ResourceLoader.load` 可以附带类型提示和缓存选项。脚本相对路径按来源文件所在目录解析，路径中的 `.` 和 `..` 会先规范化。使用 UID 引用 GF 脚本时，检查器用已安装的索引脚本及相邻的 `.gd.uid` 确认目标。加载的 UID 缺少唯一可核实的目标时，会报告未决。检查器跟踪简单的本地赋值，按单行和多行语句块、循环、`match` 分支识别局部变量和参数。普通注释与字符串不触发模块违规。运行时拼接的任意路径、复杂控制流、跨文件别名传播、间接调用链、其他语言和场景资源不在证明范围内。
+
+## 直接引用的判断范围
+
+检查器识别 GDScript 类名与脚本路径继承、静态成员、枚举、配置的 AutoLoad 路径和明确的 GF 资源加载。脚本相对路径按来源文件所在目录解析，先规范化 `.` 和 `..`。裸调用 `load(path)` 使用内建加载器，即使参数或方法同名也会检查。显式的 `self.load(path)`、`loader.call(path)` 和局部参数 `ResourceLoader` 遵循各自的绑定。原生 `ResourceLoader.load` 可以附带类型提示和缓存选项。
+
+类成员在整个类中可见。简单赋值、函数和 setter 参数、嵌套 lambda、循环和 `match` 捕获按作用域处理。匿名枚举项和 `{Gf = 42}` 中的键是本地声明或字面量，字典值仍按表达式检查。普通注释与字符串不触发模块违规。运行时拼接的任意路径、复杂控制流、跨文件别名传播、间接调用链、其他语言和场景内部的引用不在证明范围内。
 
 引用继承的公开静态成员、常量或枚举时，使用实际书写的类名配置规则。例如，`GFActionExecution.Status.SUCCEEDED` 需要允许 `GFActionExecution` 所属的包，并按这个完整符号核对模块权限。
 
 项目已配置 `Gf` 时，禁止 `Gf.get_architecture` 会同时拦下 `(Gf).get_architecture()`、`get_node("/root/Gf").get_architecture()` 和 `$"/root/Gf".get_architecture()`。将 `Gf` 赋给局部变量后通过它调用同一成员也会被检查。
+
+对于 `get_node` 和 `get_node_or_null`，检查器核对接收者。明确的 `Node` 类型和继承 `Node` 的脚本可以确认原生查找。同文件中自定义的同名方法按本地调用处理。接收者来源不明且路径指向 GF AutoLoad 时，报告 `unknown_receiver`，模块检查保持未决。
+
+## 用 Godot 核实资源 UID
+
+当受审脚本通过 `uid://` 加载资源或继承脚本，或通过 UID 配置 GF AutoLoad 时，先在可信项目根目录用匹配的 Godot 导入资源并导出映射。使用随项目安装的工具时运行以下命令。
+
+```sh
+godot --headless --import
+godot --headless --editor --script res://addons/gf/tools/ai_developer/gf_ai/export_uid_map.gd
+```
+
+独立工具包可把脚本参数换成包内 `runtime/gf_ai/export_uid_map.gd` 的绝对路径。导入和导出可能运行项目代码。`validate` 和 `snapshot` 只读取本地映射 `.godot/gf_uid_map.json`，无需将它提交到仓库。
+
+编辑器模式会逐个读取资源 UID，检查重复并双向核对路径。检查器按项目声明的主次版本匹配引擎，项目指定补丁版本时也要相同。它核对项目配置与导入缓存的 SHA-256，并按需校验目标资源、`.uid` 和 `.import`。项目脚本、场景和导入资源使用与 `res://` 相同的归属规则。项目配置、资源或导入结果变化后，重新运行上述两条命令。检查期间保持项目文件稳定。
+
+缺失、重复、越界或过期的加载 UID 会报告 `unresolved_resource_uid`。通过 UID 配置的 AutoLoad 无法确认时，对应节点路径报告 `autoload_path`。导出最多遍历 100,000 个目录项，映射上限为 16 MiB。一次审计最多读取 128 MiB 的配置、缓存及目标文件用于校验，超出时保留未决。
 
 [返回 AI Developer Kit](ai-developer.md)

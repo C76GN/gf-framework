@@ -2380,6 +2380,112 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
 		self.assertEqual((stats["ignored_directories"], stats["violation_count"]), (1, 3))
 
+	def _write_uid_export(self, targets: dict[str, Path]) -> Path:
+		folder = self.project_root / ".godot"
+		folder.mkdir(exist_ok=True)
+		cache = folder / "uid_cache.bin"
+		cache.write_bytes(b"imported")
+
+		def digest(path: Path) -> str:
+			return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else ""
+
+		path = folder / "gf_uid_map.json"
+		path.write_text(json.dumps({
+			"schema_version": 1, "godot_version": "4.5.1",
+			"project_sha256": digest(self.project_root / "project.godot"),
+			"cache_sha256": digest(cache),
+			"entries": {
+				uid: {
+					"path": "res://" + target.relative_to(self.project_root).as_posix(),
+					"source": digest(target),
+					"uid": digest(Path(str(target) + ".uid")),
+					"import": digest(Path(str(target) + ".import")),
+				} for uid, target in targets.items()
+			},
+		}), encoding="utf-8")
+		return path
+
+	def test_module_api_rejects_stale_or_ambiguous_uid_exports(self) -> None:
+		self._audit_fixture('extends Node\nconst P = preload("uid://plain")\n', {"default": "deny"})
+		target = self.project_root / "features/pure/plain.gd"
+		target.write_text("extends RefCounted\n", encoding="utf-8")
+		uid = target.with_suffix(".gd.uid")
+		uid.write_text("uid://plain\n", encoding="utf-8")
+		export = self._write_uid_export({"uid://plain": target})
+		data = read_json_object(export)
+
+		def reasons() -> list[str]:
+			scan = api_references.Resolver(self.project_root, None, {})
+			return [r.uncertainty for r in scan.references('preload("uid://plain")', "res://value.gd")]
+
+		self.assertEqual(reasons(), [])
+		for path in (target, uid, export.parent / "uid_cache.bin", self.project_root / "project.godot"):
+			content = path.read_bytes()
+			path.write_bytes(content + b"\n")
+			self.assertEqual(reasons(), ["unresolved_resource_uid"], path)
+			path.write_bytes(content)
+		entry = data["entries"]["uid://plain"]
+		for invalid in (
+			{"schema_version": True}, {"godot_version": "4.6.0"},
+			{"entries": {"uid://plain": None}},
+			{"entries": {"uid://plain": entry, "uid://duplicate": entry}},
+			{"entries": {"uid://plain": {**entry, "path": "res://../plain.gd"}}},
+			{"entries": {"uid://plain": {**entry, "path": "res://features/pure/./plain.gd"}}},
+		):
+			export.write_text(json.dumps({**data, **invalid}), encoding="utf-8")
+			self.assertEqual(reasons(), ["unresolved_resource_uid"], invalid)
+		export.write_text(json.dumps(data).replace('"uid://plain":', '"uid://plain":null,"uid://plain":'), encoding="utf-8")
+		self.assertEqual(reasons(), ["unresolved_resource_uid"])
+		export.unlink()
+		self.assertEqual(reasons(), ["unresolved_resource_uid"])
+
+	def test_module_api_consumes_engine_export_for_scripts_scenes_and_imports(self) -> None:
+		engine = os.getenv("GF_GODOT_EXECUTABLE") or shutil.which("godot") or shutil.which("godot.windows.opt.tools.64.exe")
+		if not engine:
+			self.skipTest("Godot is unavailable for the UID round trip")
+		self._audit_fixture("extends RefCounted\n", {"default": "deny"})
+		project = self.project_root / "project.godot"
+		project.write_text('config_version=5\n[application]\nconfig/features=PackedStringArray("4.7")\n', encoding="utf-8")
+		module = self.project_root / "features/pure"
+		(module / "plain.gd").write_text("extends RefCounted\n", encoding="utf-8")
+		(self.project_root / "demo.tscn").write_text(
+			'[gd_scene format=3 uid="uid://brbk4oij6x8a8"]\n[node name="Root" type="Node"]\n', encoding="utf-8",
+		)
+		shutil.copyfile(ROOT / "icon.svg", self.project_root / "icon.svg")
+		script = "addons/gf/kernel/base/gf_command.gd"
+		target = self.project_root / script
+		target.parent.mkdir(parents=True)
+		target.write_text("extends RefCounted\n", encoding="utf-8")
+		def run_godot(*args: str) -> None:
+			run = subprocess.run(
+				[engine, "--headless", "--path", str(self.project_root), *args],
+				capture_output=True, timeout=90, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+			)
+			self.assertEqual(run.returncode, 0, run.stderr)
+
+		exporter = str(ADDON_ROOT / "gf_ai/export_uid_map.gd")
+		run_godot("--import")
+		run_godot("--editor", "--script", exporter)
+		data = read_json_object(self.project_root / ".godot/gf_uid_map.json")
+		uids = {value["path"]: key for key, value in data["entries"].items() if value}
+		names = ["features/pure/plain.gd", "demo.tscn", "icon.svg", script]
+		source = "extends Node\n" + "".join(
+			f'const P{i} = preload("{uids["res://" + name]}")\n' for i, name in enumerate(names)
+		)
+		(module / "value.gd").write_text(source, encoding="utf-8")
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertTrue(stats["complete"], stats)
+		self.assertEqual([(hit["line"], hit["symbol"]) for hit in stats["violation"]], [(5, "GFCommand")])
+		shutil.copyfile(module / "plain.gd", module / "copy.gd")
+		shutil.copyfile(module / "plain.gd.uid", module / "copy.gd.uid")
+		run_godot("--editor", "--script", exporter)
+		updated = read_json_object(self.project_root / ".godot/gf_uid_map.json")
+		self.assertIsNone(updated["entries"][uids["res://features/pure/plain.gd"]])
+		(self.project_root / "icon.svg.import").unlink()
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([hit["line"] for hit in stats["unresolved"]], [2, 4])
+		self.assertEqual(stats["violation_count"], 1)
+
 	def test_module_api_accepts_only_an_installed_autoload_uid(self) -> None:
 		self._audit_fixture(
 			'extends Node\nfunc read():\n\treturn get_node("/root/Gf").get_architecture()\n',
@@ -2391,6 +2497,8 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		uid = target.with_suffix(".gd.uid")
 		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
 			stream.write('\n[autoload]\nGf="*uid://dftf1eh06apl0"\n')
+		uid.write_text("uid://dftf1eh06apl0\n", encoding="utf-8")
+		self._write_uid_export({"uid://dftf1eh06apl0": target})
 		for value in ("uid://dftf1eh06apl0", "uid://other", ""):
 			uid.write_text(value + "\n", encoding="utf-8")
 			stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
@@ -2506,7 +2614,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		self.assertEqual([(hit["line"], hit["symbol"]) for hit in stats["violation"]], [(8, "GFJsonDocumentReader.parse_text")])
 		self.assertTrue(stats["complete"])
 
-	def test_module_api_resolves_loader_binding_before_native_lookup(self) -> None:
+	def test_module_api_distinguishes_builtin_load_from_resource_loader(self) -> None:
 		path = "res://addons/gf/kernel/base/gf_command.gd"
 		self._audit_fixture(
 			'extends RefCounted\nfunc local(ResourceLoader):\n'
@@ -2521,9 +2629,69 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		)
 		report = snapshot.build_snapshot(self.project_root)
 		stats = report["project"]["module_api_analysis"]["modules"][0]
-		self.assertEqual([(hit["line"], hit["symbol"]) for hit in stats["violation"]], [(5, "GFCommand"), (7, "GFCommand"), (9, "GFCommand")])
+		self.assertEqual([(hit["line"], hit["symbol"]) for hit in stats["violation"]], [(line, "GFCommand") for line in (5, 6, 7, 9)])
 		self.assertTrue(stats["complete"])
+		self.assertEqual(report["project"]["api_package_policy_analysis"]["observation_count"], 4)
+
+	def test_module_api_bindings_match_the_engine(self) -> None:
+		source = Path(__file__).with_name("module_bindings.gd.txt").read_text(encoding="utf-8")
+		self._audit_fixture(source, {"default": "deny"})
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([(hit["line"], hit["symbol"]) for hit in stats["violation"]], [
+			(10, "GFCommand"), (56, "GFCommand"), (76, "GFJsonDocumentReader.parse_text"),
+		])
+		self.assertTrue(stats["complete"], stats)
 		self.assertEqual(report["project"]["api_package_policy_analysis"]["observation_count"], 3)
+
+	def test_module_api_requires_evidence_for_node_lookups(self) -> None:
+		self._audit_fixture(
+			'extends Node\nfunc run(other, node: Node):\n'
+			'\tvar local = Custom.new()\n\tlocal.get_node("/root/Gf").get_architecture()\n'
+			'\tother.get_node("/root/Gf").get_architecture()\n'
+			'\tnode.get_node_or_null("/root/Gf").get_architecture()\n'
+			'\tself.get_node("/root/Gf").get_architecture()\n'
+			'class Custom:\n\tfunc get_node(_path): return self\n\tfunc get_architecture(): return 42\n',
+			{"default": "allow", "deny": ["Gf.get_architecture"]},
+		)
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([(i["line"], i["reason"]) for i in stats["unresolved"]], [(5, "unknown_receiver")])
+		self.assertEqual([i["line"] for i in stats["violation"]], [6, 7])
+		self.assertFalse(stats["complete"])
+		self.assertEqual(report["project"]["api_package_policy_analysis"]["observation_count"], 2)
+
+	def test_module_api_multiline_lambda_and_forward_framework_alias(self) -> None:
+		self._audit_fixture(
+			'extends RefCounted\nfunc run():\n\tvar a = [1].map(func(v):\n'
+			'\t\tvar GFCommand = v\n\t\treturn GFCommand\n\t)\n'
+			'\tvar b = [2].map(func(v): var Gf = v; return [Gf].map(func(n): var GFCommand = n; return GFCommand))\n'
+			'\treturn [a, b, reader.parse_text("{}", 0).ok]\nvar reader = GFJsonDocumentReader\n',
+			{"default": "allow", "deny": ["GFJsonDocumentReader.parse_text"]},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([(i["line"], i["symbol"]) for i in stats["violation"]], [(8, "GFJsonDocumentReader.parse_text")])
+		self.assertEqual([(i["line"], i["symbol"]) for i in stats["allowed"]], [(9, "GFJsonDocumentReader")])
+		self.assertTrue(stats["complete"])
+
+	def test_module_api_lambda_bindings_and_literal_keys_preserve_real_expressions(self) -> None:
+		self._audit_fixture(
+			'extends RefCounted\nfunc run():\n'
+			'\tvar a = [1].map(func(n): var GFCommand = n; return GFCommand)\n'
+			'\tvar b = [func(): var Gf = 1; return Gf, func(): return Gf.get_architecture()]\n'
+			'\tvar c = {Gf = Gf.get_architecture(), GFCommand = GFCommand.new()}\n'
+			'\treturn {GFCommand: a, "b": b, "c": c}\n',
+			{"default": "deny"},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([(i["line"], i["symbol"]) for i in stats["violation"]], [
+			(4, "Gf.get_architecture"), (5, "Gf.get_architecture"), (5, "GFCommand"), (6, "GFCommand"),
+		])
+		self.assertTrue(stats["complete"])
 
 	def test_module_api_normalizes_equivalent_load_paths_and_installed_uids(self) -> None:
 		script = "addons/gf/kernel/core/gf_json_document_reader.gd"
@@ -2540,6 +2708,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		target.parent.mkdir(parents=True, exist_ok=True)
 		for file in (script, script + ".uid"):
 			shutil.copyfile(ROOT / file, self.project_root / file)
+		self._write_uid_export({uid: target})
 		symbol = "GFJsonDocumentReader.parse_text"
 		for case, allow in (("violation", []), ("allowed", [symbol])):
 			data["architecture"]["modules"][1]["gf_api"]["allow"] = allow

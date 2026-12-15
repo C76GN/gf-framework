@@ -45,11 +45,21 @@ static func capture(value: Variant, limits: Dictionary = {}) -> Dictionary:
 ## [br]
 ## @schema limits: Dictionary with max_items, max_depth and max_estimated_bytes.
 ## [br]
+## @param consume_work: 可选的同步执行检查点。传入本次步数，返回 false 时保留已处理部分并中断。
+## [br]
 ## @return 按出现次数计算的常驻成本。
 ## [br]
 ## @schema return: Dictionary with ok, error_kind, error_path, limit_kind, limit, observed, counts_complete, items, packed_items, estimated_bytes and maximum_depth.
-static func check_storage(value: Variant, limits: Dictionary) -> Dictionary:
-	return _Capture.new(limits, true).run(value)
+static func check_storage(
+	value: Variant,
+	limits: Dictionary,
+	consume_work: Callable = Callable()
+) -> Dictionary:
+	return _Capture.new(
+		limits,
+		true,
+		consume_work
+	).run(value)
 
 
 ## 复制已通过准入的无环数据。顶层 Packed 数组也必须与内部存储隔离。
@@ -191,10 +201,15 @@ class _Capture extends RefCounted:
 
 	# --- 私有变量 ---
 
-	## 常驻成本使用确定性预算，逻辑载荷额外支持取消和超时。
+	## 常驻成本使用确定性数据限额，调用方可另外提供执行检查点。
 	## [br]
 	## @api private
 	var _storage: bool = false
+
+	## 独立预检留空，限时写入由上层提供执行预算。
+	## [br]
+	## @api private
+	var _consume_work: Callable
 
 	## 调用完成后交付的计量；部分树不进入失败报告。
 	## [br]
@@ -244,8 +259,13 @@ class _Capture extends RefCounted:
 	## 固定本次限制；非法配置在触碰输入前失败。
 	## [br]
 	## @api private
-	func _init(limits: Dictionary, storage: bool = false) -> void:
+	func _init(
+		limits: Dictionary,
+		storage: bool = false,
+		consume_work: Callable = Callable()
+	) -> void:
 		_storage = storage
+		_consume_work = consume_work
 		if _storage:
 			_report["estimated_bytes"] = 0
 			_limits = {
@@ -368,7 +388,7 @@ class _Capture extends RefCounted:
 			"$",
 			0
 		)
-		var _within_budget: bool = _check("$")
+		var _within_budget: bool = _check("$", 0)
 		_report["counts_complete"] = _report["ok"]
 		if not _storage:
 			_report["value"] = result if _report["ok"] else null
@@ -583,10 +603,13 @@ class _Capture extends RefCounted:
 					return false
 				var texts: PackedStringArray = value
 				for index: int in count:
-					if not _count_string(
-						texts[index],
+					var entry_path: String = (
 						"%s[%d]"
 						% [path, index]
+					)
+					if not _check(entry_path) or not _count_string(
+						texts[index],
+						entry_path
 					):
 						return false
 			elif not _charge_bytes(
@@ -696,10 +719,13 @@ class _Capture extends RefCounted:
 	## 在受控步骤之间观察截止时间和取消。
 	## [br]
 	## @api private
-	func _check(path: String) -> bool:
+	func _check(path: String, steps: int = 1) -> bool:
 		if not _report["ok"]:
 			return false
 		if _storage:
+			if not _consume_work.is_null() and not _consume_work.call(steps):
+				_fail("execution_interrupted", path)
+				return false
 			return true
 		if _cancel_token != null and _cancel_token.is_cancel_requested():
 			_fail("cancelled", path)

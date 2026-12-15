@@ -2,7 +2,7 @@
   "schema_version": 3,
   "catalog_version": "3.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "bcecd3d35e42c19c8eea8ea5d83146894775cd2885e1a45ef45115209f236f57",
+  "source_digest": "8c5813d0a056963b6a88f8b343c3cd970a0ac67d481921dd0f719ffd5cab771e",
   "class_count": 967,
   "autoload_count": 1,
   "package_count": 64,
@@ -521,7 +521,7 @@
       "dependencies": [
         "gf.kernel"
       ],
-      "representative_path": "addons/gf/tools/ai_developer/knowledge/capabilities.json"
+      "representative_path": "addons/gf/tools/ai_developer/gf_ai/export_uid_map.gd"
     },
     {
       "id": "gf.tool.asset_browser",

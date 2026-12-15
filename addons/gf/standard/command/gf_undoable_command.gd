@@ -42,7 +42,7 @@ const _MAX_SNAPSHOT_ITEMS: int = 100_000
 ## @since 11.0.0
 const MAX_SNAPSHOT_BYTES: int = 16 * 1024 * 1024
 
-## 常驻预算不受时钟或取消令牌影响，预检与写入使用同一组限制。
+## 独立预检与写入共用数据限制，执行预算由写入方单独提供。
 ## [br]
 ## @api private
 const _SNAPSHOT_LIMITS: Dictionary = {
@@ -176,13 +176,18 @@ static func check_snapshot(data: Variant) -> Dictionary:
 ## [br]
 ## @schema data: Acyclic pure data with shared containers, bounded by the same admission rules as check_snapshot().
 ## [br]
-## @param work_budget: 可选写入执行预算，独立于数据准入。累计容器访问和同组身份比较，轮询取消和耗时。默认不限制。
+## @param work_budget: 可选写入执行预算，独立于数据准入。从预检开始检查取消和耗时，累计预检访问、Packed 字符串、索引容器和身份比较。
 ## [br]
-## @return 仅当 ok 为 true 时完成替换。执行中断返回 execution_interrupted，调用方可查询预算原因。
+## @return 仅当 ok 为 true 时完成替换。执行中断返回 execution_interrupted。预检被中断时 counts_complete 为 false。
 ## [br]
 ## @schema return: Dictionary with ok, error_kind, error_path, limit_kind, limit, observed, counts_complete, items, packed_items, estimated_bytes and maximum_depth.
 func try_set_snapshot(data: Variant, work_budget: GFExecutionBudget = null) -> Dictionary:
-	var report: Dictionary = check_snapshot(data)
+	var consume_work: Callable = work_budget.consume_steps if work_budget != null else Callable()
+	var report: Dictionary = _VALUE_CAPTURE.check_storage(
+		data,
+		_SNAPSHOT_LIMITS,
+		consume_work
+	)
 	if not report["ok"]:
 		return report
 	var depth: int = report["maximum_depth"]

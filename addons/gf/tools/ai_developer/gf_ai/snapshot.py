@@ -13,6 +13,7 @@ from . import api_policy, catalog, dependencies, documentation, module_api
 from .constants import DEFAULT_CONTRACT_PATH, DEFAULT_SNAPSHOT_PATH, SCHEMA_ROOT, SNAPSHOT_SCHEMA_VERSION, TOOL_VERSION
 from .contract import load_contract
 from .paths import DEFAULT_MAX_JSON_BYTES, atomic_write_json, read_bounded_bytes, read_json_object, resolve_project_path, strict_json_loads
+from .project_settings import godot_version, string_array_setting
 from .schema import validate_schema_file
 
 
@@ -184,7 +185,7 @@ def _build_snapshot_from_contract(
 			"capability_readiness": capability_readiness,
 		},
 		"project": {
-			"godot_features": _string_array_setting(project_source, "config/features"),
+			"godot_features": string_array_setting(project_source, "config/features"),
 			"script_count": source_scan["script_count"],
 			"scanned_script_count": source_scan["scanned_script_count"],
 			"scanned_script_bytes": source_scan["scanned_script_bytes"],
@@ -783,8 +784,7 @@ def _dependency_edge_evidence(edge: dict[str, Any]) -> tuple[str, str]:
 
 def read_project_godot_version(project_root: Path) -> str:
 	"""Read the declared engine version without inspecting project sources or the catalog."""
-	features = _string_array_setting(_read_project_source(project_root), "config/features")
-	return next((item for item in features if re.fullmatch(r"\d+\.\d+(?:\.\d+)?", item)), "")
+	return godot_version(_read_project_source(project_root))
 
 
 def _read_project_source(project_root: Path) -> str:
@@ -803,23 +803,6 @@ def _framework_plugin_exists(project_root: Path) -> bool:
 		return False
 
 
-def _string_array_setting(source: str, setting: str) -> list[str]:
-	pattern = re.compile(rf"(?m)^\s*{re.escape(setting)}\s*=\s*(?P<value>[^\r\n]+?)\s*$")
-	match = pattern.search(source)
-	if match is None:
-		return []
-	value = match.group("value")
-	packed_prefix = "PackedStringArray("
-	typed_prefix = "Array[String](["
-	if value.startswith(packed_prefix) and value.endswith(")"):
-		content = value[len(packed_prefix):-1]
-	elif value.startswith(typed_prefix) and value.endswith("])"):
-		content = value[len(typed_prefix):-2]
-	else:
-		return []
-	return sorted(set(re.findall(r'"((?:[^"\\]|\\.)*)"', content)))
-
-
 def _project_section(source: str, section_name: str) -> str:
 	section = re.search(
 		rf"(?ms)^\[{re.escape(section_name)}\]\s*(.*?)(?=^\[[^\]]+\]|\Z)",
@@ -829,11 +812,11 @@ def _project_section(source: str, section_name: str) -> str:
 
 
 def _enabled_extensions(source: str) -> list[str]:
-	return _string_array_setting(_project_section(source, "gf"), "extensions/enabled")
+	return string_array_setting(_project_section(source, "gf"), "extensions/enabled")
 
 
 def _editor_plugin_enabled(source: str, plugin_path: str) -> bool:
-	return plugin_path in _string_array_setting(_project_section(source, "editor_plugins"), "enabled")
+	return plugin_path in string_array_setting(_project_section(source, "editor_plugins"), "enabled")
 
 
 def _string_values(value: Any) -> set[str]:

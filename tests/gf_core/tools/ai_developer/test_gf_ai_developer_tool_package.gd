@@ -5,6 +5,35 @@ const ADDON_ROOT: String = "res://addons/gf/tools/ai_developer"
 const PACKAGE_PATH: String = "res://packages/tools/gf.tool.ai_developer.json"
 
 
+func test_module_api_bindings_match_the_engine() -> void:
+	var source: String = FileAccess.get_file_as_string("res://tests/gf_core/tools/ai_developer/module_bindings.gd.txt")
+	var script: GDScript = GDScript.new()
+	script.source_code = source
+	var result: Error = script.reload()
+	assert_eq(result, OK)
+	if result != OK:
+		return
+	var instance: RefCounted = script.new()
+	var command_path: String = "res://addons/gf/kernel/base/gf_command.gd"
+	assert_eq(
+		GFVariantData.as_array(instance.call(&"run")),
+		[
+			command_path,
+			command_path,
+			42,
+			42,
+			42,
+			[42],
+			true,
+			42,
+			42,
+			42,
+			42,
+			42,
+		]
+	)
+
+
 func test_ai_developer_package_declares_optional_tool_boundary() -> void:
 	var package: Dictionary = _load_json_dictionary(PACKAGE_PATH)
 

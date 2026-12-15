@@ -211,9 +211,9 @@ func try_set_snapshot(data: Variant, work_budget: GFExecutionBudget = null) -> D
 | 名称 | 说明 |
 |---|---|
 | `data` | 调用期间保持稳定的纯数据。拒绝循环、对象类型容器、Object、Callable、Signal 和 RID。 |
-| `work_budget` | 可选写入执行预算，独立于数据准入。累计容器访问和同组身份比较，轮询取消和耗时。默认不限制。 |
+| `work_budget` | 可选写入执行预算，独立于数据准入。从预检开始检查取消和耗时，累计预检访问、Packed 字符串、索引容器和身份比较。 |
 
-返回：仅当 ok 为 true 时完成替换。执行中断返回 execution_interrupted，调用方可查询预算原因。
+返回：仅当 ok 为 true 时完成替换。执行中断返回 execution_interrupted。预检被中断时 counts_complete 为 false。
 
 结构：
 

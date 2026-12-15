@@ -123,7 +123,7 @@
 
 ### 🔧 API 变动说明 (API Changes)
 
-- [撤销快照](standard/input-flow/command-sequence/undo-history.md)用 `try_set_snapshot(data)` 替换 `set_snapshot(data)`，检查返回字典的 `ok`。单次读回保留共享容器，预算按每次出现计费。写入可单独传入 `GFExecutionBudget` 控制执行开销。空的对象类型容器也会被拒绝。
+- [撤销快照](standard/input-flow/command-sequence/undo-history.md)用 `try_set_snapshot(data)` 替换 `set_snapshot(data)`，检查返回字典的 `ok`。单次读回保留共享容器，预算按每次出现计费。写入的 `GFExecutionBudget` 从预检开始生效。需要完整计量时单独调用 `check_snapshot()`。空的对象类型容器也会被拒绝。
 - `GFExecutionBudget.cancel_token`、`bind_cancel_token()` 和纯数据复制的取消参数接受 `GFCancellationView`。`GFCancellationToken` 实现该协议，继续提供取消信号和元数据。
 - `GFRichTextValue.bbcode()` 接收独立的可信 Godot 片段，可通过变量或 token 解析器插入。边界错误时整段按文字显示。`replace_variables()` 会保留未解析显式 token 的两侧分隔符。
 
@@ -150,7 +150,7 @@
 
 ### 📘 升级指南 (Migration Guide)
 
-- 请使用带命名空间和工作簿关系的完整 XLSX。AI Developer 工具升级到契约 v7 和快照 v11。迁移前审阅模块依赖列表中的 `gf`，需要限制直接引用时在模块上显式配置 `gf_api`。
+- 请使用带命名空间和工作簿关系的完整 XLSX。AI Developer 工具升级到契约 v7 和快照 v11。迁移前审阅模块依赖列表中的 `gf`，需要限制直接引用时在模块上显式配置 `gf_api`。使用 UID 引用时，先用匹配版本的 Godot [导入并导出映射](editor/tools/module-api-policy.md)。
 - 从预算读取令牌时，使用 `GFCancellationView` 类型。需要订阅信号的代码请直接保留取消源的 `GFCancellationToken`。传入无效的非空 `cancel_token` 后，预算检查会报告 `invalid_cancel_token`，请改传有效视图或显式传入 `null`。
 - 手工组装任务定义记录时，`quest_id` 和 `metric_id` 的键也必须是 `String`。使用 `to_record()` 生成的记录无需转换。
 - 空间画布完整枚举不保证槽位顺序。需要稳定展示时，收齐后按业务键排序。`read_page()` 的第一项预算限制节点和条目访问总数，将原有 `examined` 统计改为 `nodes_visited + items_examined`。[分页示例](standard/input-flow/spatial-canvas-2d.md#批量替换与分步可见集)
