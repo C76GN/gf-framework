@@ -929,6 +929,11 @@ func test_xlsx_sheet_ids_normalize_xml_whitespace_and_check_unsigned_range() -> 
 		]
 	)
 	var valid: Array[String] = [
+		"0",
+		" 000 ",
+		"+0",
+		"65534",
+		"65535",
 		"1",
 		" 1 ",
 		"&#9;1&#9;",
@@ -939,7 +944,8 @@ func test_xlsx_sheet_ids_normalize_xml_whitespace_and_check_unsigned_range() -> 
 	]
 	var invalid: Array[String] = [
 		"",
-		"0",
+		" ",
+		"+",
 		"-1",
 		"1 2",
 		" 002 ",
@@ -1011,6 +1017,8 @@ func test_xlsx_selectors_share_one_validated_sheet_identity() -> void:
 		{},
 		{ "workbook": workbook.replace("Second", "First") },
 		{ "workbook": workbook.replace('sheetId="2"', 'sheetId="1"') },
+		{ "workbook": workbook.replace('sheetId="1"', 'sheetId="0"').replace('sheetId="2"', 'sheetId=" 00 "') },
+		{ "workbook": workbook.replace('sheetId="1"', '') },
 		{ "relationships": rels.replace("sheet2.xml", "sheet1.xml") },
 		{ "relationships": rels.replace("sheet2.xml", "./sheet1.xml") },
 	]

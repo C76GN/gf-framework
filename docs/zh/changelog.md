@@ -123,7 +123,7 @@
 
 ### 🔧 API 变动说明 (API Changes)
 
-- [撤销快照](standard/input-flow/command-sequence/undo-history.md)用 `try_set_snapshot(data)` 替换 `set_snapshot(data)`，检查返回字典的 `ok`。单次读回保留共享容器，预算按每次出现计费，并限制身份比较次数。空的对象类型容器也会被拒绝。
+- [撤销快照](standard/input-flow/command-sequence/undo-history.md)用 `try_set_snapshot(data)` 替换 `set_snapshot(data)`，检查返回字典的 `ok`。单次读回保留共享容器，预算按每次出现计费。写入可单独传入 `GFExecutionBudget` 控制执行开销。空的对象类型容器也会被拒绝。
 - `GFExecutionBudget.cancel_token`、`bind_cancel_token()` 和纯数据复制的取消参数接受 `GFCancellationView`。`GFCancellationToken` 实现该协议，继续提供取消信号和元数据。
 - `GFRichTextValue.bbcode()` 接收独立的可信 Godot 片段，可通过变量或 token 解析器插入。边界错误时整段按文字显示。`replace_variables()` 会保留未解析显式 token 的两侧分隔符。
 

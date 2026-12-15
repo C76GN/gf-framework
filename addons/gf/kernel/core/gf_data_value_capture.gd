@@ -33,7 +33,7 @@ static func capture(value: Variant, limits: Dictionary = {}) -> Dictionary:
 	return _Capture.new(limits).run(value)
 
 
-## 按常驻成本检查无环数据，按出现次数计费。写入时保留原容器之间的共享关系。
+## 只检查常驻成本，不建立副本或搜索已经完成的共享分支。
 ## [br]
 ## @api framework_internal
 ## [br]
@@ -43,28 +43,13 @@ static func capture(value: Variant, limits: Dictionary = {}) -> Dictionary:
 ## [br]
 ## @param limits: 访问项数、深度和估算字节数上限。
 ## [br]
-## @schema limits: Dictionary with max_items, max_depth, max_estimated_bytes and max_identity_checks.
+## @schema limits: Dictionary with max_items, max_depth and max_estimated_bytes.
 ## [br]
-## @param measure_only: 仅计量，不返回 value。
+## @return 按出现次数计算的常驻成本。
 ## [br]
-## @return 常驻成本计量和可选的独立副本。
-## [br]
-## @schema return: Dictionary with ok, error_kind, error_path, limit_kind, limit, observed, counts_complete, items, packed_items, estimated_bytes, maximum_depth and optional value and links.
-static func capture_storage(
-	value: Variant,
-	limits: Dictionary,
-	measure_only: bool
-) -> Dictionary:
-	var report: Dictionary = _Capture.new(limits, true).run(value, measure_only)
-	if not measure_only and report["ok"]:
-		var depth: int = report["maximum_depth"]
-		var links: PackedInt32Array = report["links"]
-		report["value"] = copy_captured(
-			value,
-			depth,
-			links
-		)
-	return report
+## @schema return: Dictionary with ok, error_kind, error_path, limit_kind, limit, observed, counts_complete, items, packed_items, estimated_bytes and maximum_depth.
+static func check_storage(value: Variant, limits: Dictionary) -> Dictionary:
+	return _Capture.new(limits, true).run(value)
 
 
 ## 复制已通过准入的无环数据。顶层 Packed 数组也必须与内部存储隔离。
@@ -211,31 +196,6 @@ class _Capture extends RefCounted:
 	## @api private
 	var _storage: bool = false
 
-	## 临时身份索引仅在准入期间持有源容器。相同内容的不同对象必须分开。
-	## [br]
-	## @api private
-	var _sources: Array = []
-
-	## 候选桶只保存已经完整检查过的容器序号。
-	## [br]
-	## @api private
-	var _buckets: Dictionary[int, Array] = {}
-
-	## 先序引用表仅供通过准入的写入使用。
-	## [br]
-	## @api private
-	var _links: PackedInt32Array = PackedInt32Array()
-
-	## 无共享关系时不保留引用表。
-	## [br]
-	## @api private
-	var _has_aliases: bool = false
-
-	## 同一内容桶中的身份判等有独立工作量上限。
-	## [br]
-	## @api private
-	var _identity_checks: int = 0
-
 	## 调用完成后交付的计量；部分树不进入失败报告。
 	## [br]
 	## @api private
@@ -292,7 +252,6 @@ class _Capture extends RefCounted:
 				"max_items": 0,
 				"max_depth": 0,
 				"max_estimated_bytes": 0,
-				"max_identity_checks": 0,
 			}
 			if limits.size() != _limits.size():
 				_fail("invalid_limits", "$")
@@ -400,12 +359,10 @@ class _Capture extends RefCounted:
 	## [br]
 	## @schema value: Pure Variant data governed by the operation limits.
 	## [br]
-	## @param measure_only: 常驻成本模式下只报告计量，不交付引用表。
+	## @return 捕获计量。只在逻辑载荷模式下返回副本。
 	## [br]
-	## @return 捕获计量与模式对应的副本或引用表。
-	## [br]
-	## @schema return: Dictionary with ok, counters, error and limit diagnostics, and optional value or links.
-	func run(value: Variant, measure_only: bool = false) -> Dictionary:
+	## @schema return: Dictionary with ok, counters, error and limit diagnostics, and optional value.
+	func run(value: Variant) -> Dictionary:
 		var result: Variant = _copy_value(
 			value,
 			"$",
@@ -415,14 +372,12 @@ class _Capture extends RefCounted:
 		_report["counts_complete"] = _report["ok"]
 		if not _storage:
 			_report["value"] = result if _report["ok"] else null
-		elif not measure_only and _report["ok"]:
-			_report["links"] = _links if _has_aliases else PackedInt32Array()
 		return _report
 
 
 	# --- 私有/辅助方法 ---
 
-	## 每条路径均独立检查深度和成本。身份索引只处理通过检查的容器。
+	## 每条路径均独立检查深度和成本。只对当前路径检查循环。
 	## [br]
 	## @api private
 	func _copy_value(
@@ -461,8 +416,6 @@ class _Capture extends RefCounted:
 				if is_same(ancestor, value):
 					_fail("cycle", path)
 					return null
-			var first_item: int = _report["items"]
-			var slot: int = _begin_container(value) if _storage else -1
 			_active.append(value)
 			var result: Variant = _copy_container(
 				value,
@@ -470,12 +423,6 @@ class _Capture extends RefCounted:
 				depth
 			)
 			var _removed_ancestor: Variant = _active.pop_back()
-			if _storage and _report["ok"]:
-				_finish_container(
-					slot,
-					first_item,
-					path
-				)
 			return result
 		if (
 			value is String
@@ -487,66 +434,13 @@ class _Capture extends RefCounted:
 				return null
 			return value
 		if typeof(value) >= TYPE_PACKED_BYTE_ARRAY and typeof(value) <= TYPE_PACKED_VECTOR4_ARRAY:
-			if not _count_packed(value, path):
-				return null
-			if _storage:
-				var item: int = _report["items"]
-				_finish_container(
-					_begin_container(value),
-					item,
-					path
-				)
+			if not _count_packed(value, path) or _storage:
 				return null
 			return duplicate_packed(value)
 		return value if _count_fixed(
 			typeof(value),
 			path
 		) else null
-
-
-	## 先登记位置，完成校验后才允许后续容器引用它。
-	## [br]
-	## @api private
-	func _begin_container(value: Variant) -> int:
-		var slot: int = _sources.size()
-		_sources.append(value)
-		var _added: bool = _links.append(-1)
-		return slot
-
-
-	## 小容器按值散列筛选候选，大容器按子树访问项数分桶，避免原生散列递归过深。
-	## 同一源容器再次出现时，其全部子项已在首次访问时登记，复制阶段可跳过整段。
-	## [br]
-	## @api private
-	func _finish_container(
-		slot: int,
-		first_item: int,
-		path: String
-	) -> void:
-		var source: Variant = _sources[slot]
-		var items: int = _report["items"]
-		var descendants: int = items - first_item
-		var bucket_key: int = hash(source) if descendants < 32 else -descendants
-		var candidates: Array = _buckets.get_or_add(bucket_key, [])
-		for previous: int in candidates:
-			_identity_checks += 1
-			if _identity_checks > _limits["max_identity_checks"]:
-				_limit(
-					"max_identity_checks",
-					_identity_checks,
-					path
-				)
-				return
-			if is_same(
-				_sources[previous],
-				source
-			):
-				_has_aliases = true
-				_links[slot] = previous
-				var _links_resized: int = _links.resize(slot + 1)
-				var _sources_resized: int = _sources.resize(slot + 1)
-				return
-		candidates.append(slot)
 
 
 	## 累计常驻成本，失败计量只保留已完成的部分。

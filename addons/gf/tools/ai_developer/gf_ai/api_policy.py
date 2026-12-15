@@ -398,7 +398,7 @@ def _scan_sources(
 				continue
 			scanned_script_count += 1
 			module = audit.begin_script(source_path)
-			for occurrence, reference in enumerate(resolver.references(text)):
+			for occurrence, reference in enumerate(resolver.references(text, source_path)):
 				owner = owners.get(reference.owner)
 				if reference.uncertainty == "string_literal" or (owner is None and not policy_ready):
 					reason = "unclassified_identifier"

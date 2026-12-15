@@ -2288,35 +2288,131 @@ func test_snapshot_aliases_include_dictionary_keys_and_deeper_visits() -> void:
 	assert_false(is_same(last, key))
 
 
-func test_snapshot_identity_work_is_bounded_and_transactional() -> void:
+func test_snapshot_admission_is_independent_of_record_width_and_identity_work() -> void:
 	var cmd: GFUndoableCommand = GFUndoableCommand.new()
-	var values: Array = []
-	for index: int in 5000:
-		values.append({ "id": index })
-	var accepted: Dictionary = GFUndoableCommand.check_snapshot(values)
-	assert_true(GFVariantData.get_option_bool(accepted, "ok"))
+	var rows: Array[Dictionary] = []
+	for index: int in 3000:
+		var row: Dictionary = { "id": index }
+		for field: int in range(1, 16):
+			row["field_%02d" % field] = field
+		rows.append(row)
+	var report: Dictionary = GFUndoableCommand.check_snapshot(rows)
+	assert_true(GFVariantData.get_option_bool(report, "ok"))
 	assert_eq(
-		cmd.try_set_snapshot(values),
-		accepted
-	)
-	for index: int in values.size():
-		values[index] = {}
-	var rejected: Dictionary = GFUndoableCommand.check_snapshot(values)
-	assert_eq(
-		GFVariantData.get_option_string(rejected, "limit_kind"),
-		"max_identity_checks"
+		GFVariantData.get_option_int(report, "items"),
+		99_001
 	)
 	assert_eq(
-		cmd.try_set_snapshot(values),
-		rejected
+		GFVariantData.get_option_int(report, "estimated_bytes"),
+		7_800_064
+	)
+	assert_eq(
+		GFVariantData.get_option_int(report, "maximum_depth"),
+		2
+	)
+	var budget: GFExecutionBudget = GFExecutionBudget.new({ "max_steps": 10_000 })
+	assert_eq(
+		cmd.try_set_snapshot(rows, budget),
+		report
+	)
+	assert_lt(
+		budget.get_steps(),
+		10_000
+	)
+	var restored: Array[Dictionary] = cmd.get_snapshot()
+	assert_eq(
+		restored.size(),
+		3000
+	)
+	assert_eq(
+		GFVariantData.get_option_int(
+			restored[2999],
+			"id"
+		),
+		2999
+	)
+	for index: int in rows.size():
+		rows[index] = {}
+	var empty_report: Dictionary = GFUndoableCommand.check_snapshot(rows)
+	assert_true(GFVariantData.get_option_bool(empty_report, "ok"))
+	assert_eq(
+		cmd.try_set_snapshot(rows),
+		empty_report
+	)
+	restored = cmd.get_snapshot()
+	assert_false(
+		is_same(
+			restored[0],
+			restored[2999]
+		)
+	)
+	restored[0]["id"] = 7
+	assert_true(restored[2999].is_empty())
+
+
+func test_snapshot_optional_work_budget_interrupts_only_the_write() -> void:
+	var cmd: GFUndoableCommand = GFUndoableCommand.new()
+	var cell: Dictionary = { "hp": 10 }
+	assert_true(
+		GFVariantData.get_option_bool(
+			cmd.try_set_snapshot([cell, cell]),
+			"ok"
+		)
+	)
+	var rows: Array = []
+	for _index: int in 10_000:
+		rows.append({ "id": 1 })
+	var report: Dictionary = GFUndoableCommand.check_snapshot(rows)
+	assert_true(GFVariantData.get_option_bool(report, "ok"))
+	var budget: GFExecutionBudget = GFExecutionBudget.new({ "max_steps": 20_000 })
+	var interrupted: Dictionary = cmd.try_set_snapshot(rows, budget)
+	assert_eq(
+		GFVariantData.get_option_string(interrupted, "error_kind"),
+		"execution_interrupted"
+	)
+	assert_eq(
+		GFVariantData.get_option_string(interrupted, "limit_kind"),
+		""
+	)
+	assert_true(GFVariantData.get_option_bool(interrupted, "counts_complete"))
+	assert_eq(
+		budget.get_violation_reason(),
+		&"step_limit_exceeded"
+	)
+	var source: GFCancellationSource = GFCancellationSource.new()
+	var _cancelled: bool = source.cancel()
+	var cancelled: GFExecutionBudget = GFExecutionBudget.new().bind_cancel_token(source.get_token())
+	assert_false(
+		GFVariantData.get_option_bool(
+			cmd.try_set_snapshot(rows, cancelled),
+			"ok"
+		)
+	)
+	assert_eq(
+		cancelled.get_violation_reason(),
+		&"cancelled"
 	)
 	var previous: Array = cmd.get_snapshot()
 	assert_eq(
+		previous.size(),
+		2
+	)
+	assert_true(
+		is_same(
+			previous[0],
+			previous[1]
+		)
+	)
+	assert_eq(
 		GFVariantData.get_option_int(
-			GFVariantData.as_dictionary(previous[4999]),
-			"id"
+			GFVariantData.as_dictionary(previous[0]),
+			"hp"
 		),
-		4999
+		10
+	)
+	assert_eq(
+		GFUndoableCommand.check_snapshot(rows),
+		report
 	)
 
 

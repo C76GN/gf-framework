@@ -2,7 +2,7 @@
   "schema_version": 3,
   "catalog_version": "3.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "3870b03682a10a6006244c623c4051cafe2c391bb4871fc57ce73b9bb58e901b",
+  "source_digest": "bcecd3d35e42c19c8eea8ea5d83146894775cd2885e1a45ef45115209f236f57",
   "class_count": 967,
   "autoload_count": 1,
   "package_count": 64,
@@ -104618,7 +104618,7 @@
         {
           "kind": "func",
           "name": "try_set_snapshot",
-          "signature": "func try_set_snapshot(data: Variant) -> Dictionary",
+          "signature": "func try_set_snapshot(data: Variant, work_budget: GFExecutionBudget = null) -> Dictionary",
           "summary": "在修改业务数据前重新验证并按值隔离快照。失败保留原快照，不输出错误。",
           "visibility": "public"
         },

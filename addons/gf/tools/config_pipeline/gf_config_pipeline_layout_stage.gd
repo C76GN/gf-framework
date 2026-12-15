@@ -885,11 +885,15 @@ func _read_xlsx_workbook_sheets(
 	for sheet: Dictionary in sheets:
 		var relation_id: String = GFVariantData.get_option_string(sheet, "relation_id")
 		var target: String = GFVariantData.get_option_string(relationships, relation_id)
-		var sheet_id: int = GFVariantData.get_option_int(sheet, "sheet_id")
+		var sheet_id: int = GFVariantData.get_option_int(
+			sheet,
+			"sheet_id",
+			-1
+		)
 		if (
 			used_relations.has(relation_id)
 			or target.strip_edges().is_empty()
-			or sheet_id <= 0
+			or sheet_id < 0
 			or used_ids.has(sheet_id)
 		):
 			return _xlsx_relationship_failure()
@@ -911,19 +915,21 @@ func _read_xlsx_workbook_sheets(
 	}
 
 
-## 只去掉 XML 空白。正整数内部不允许空白，转为数值后再判重。
+## 按 OOXML unsignedInt 解析。零是有效编号，缺失或非法时返回 -1。
 ## [br]
 ## @api private
 func _xlsx_sheet_id(raw: String) -> int:
 	var digits: String = raw.lstrip(" \t\r\n").rstrip(" \t\r\n").trim_prefix("+")
+	if digits.is_empty():
+		return -1
 	var result: int = 0
 	for index: int in digits.length():
 		var digit: int = digits.unicode_at(index) - 48
 		if digit < 0 or digit > 9:
-			return 0
+			return -1
 		result = result * 10 + digit
 		if result > 4_294_967_295:
-			return 0
+			return -1
 	return result
 
 

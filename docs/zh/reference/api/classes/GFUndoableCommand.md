@@ -23,7 +23,7 @@
 | 方法 | [`is_undo_successful`](#member-gfundoablecommand-methods-is_undo_successful) | `func is_undo_successful(_undo_result: Variant) -> bool:` |
 | 方法 | [`is_redo_successful`](#member-gfundoablecommand-methods-is_redo_successful) | `func is_redo_successful(_execute_result: Variant) -> bool:` |
 | 方法 | [`check_snapshot`](#member-gfundoablecommand-methods-check_snapshot) | `static func check_snapshot(data: Variant) -> Dictionary:` |
-| 方法 | [`try_set_snapshot`](#member-gfundoablecommand-methods-try_set_snapshot) | `func try_set_snapshot(data: Variant) -> Dictionary:` |
+| 方法 | [`try_set_snapshot`](#member-gfundoablecommand-methods-try_set_snapshot) | `func try_set_snapshot(data: Variant, work_budget: GFExecutionBudget = null) -> Dictionary:` |
 | 方法 | [`get_snapshot`](#member-gfundoablecommand-methods-get_snapshot) | `func get_snapshot() -> Variant:` |
 
 ## 常量
@@ -190,7 +190,7 @@ static func check_snapshot(data: Variant) -> Dictionary:
 
 结构：
 
-- `data`: Acyclic pure data, at most 128 levels, 100000 visits, 4194304 identity comparisons and MAX_SNAPSHOT_BYTES estimated bytes.
+- `data`: Acyclic pure data, at most 128 levels, 100000 visits and MAX_SNAPSHOT_BYTES estimated bytes.
 - `return`: Dictionary with ok, error_kind, error_path, limit_kind, limit, observed, counts_complete, items, packed_items, estimated_bytes and maximum_depth.
 
 <a id="member-gfundoablecommand-methods-try_set_snapshot"></a>
@@ -201,7 +201,7 @@ static func check_snapshot(data: Variant) -> Dictionary:
 - 首次版本：`13.0.0`
 
 ```gdscript
-func try_set_snapshot(data: Variant) -> Dictionary:
+func try_set_snapshot(data: Variant, work_budget: GFExecutionBudget = null) -> Dictionary:
 ```
 
 在修改业务数据前重新验证并按值隔离快照。失败保留原快照，不输出错误。
@@ -211,8 +211,9 @@ func try_set_snapshot(data: Variant) -> Dictionary:
 | 名称 | 说明 |
 |---|---|
 | `data` | 调用期间保持稳定的纯数据。拒绝循环、对象类型容器、Object、Callable、Signal 和 RID。 |
+| `work_budget` | 可选写入执行预算，独立于数据准入。累计容器访问和同组身份比较，轮询取消和耗时。默认不限制。 |
 
-返回：仅当 ok 为 true 时完成替换。返回的计量不持有输入或快照。
+返回：仅当 ok 为 true 时完成替换。执行中断返回 execution_interrupted，调用方可查询预算原因。
 
 结构：
 

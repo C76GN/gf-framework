@@ -2465,6 +2465,118 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			{"GFLeaf.factory", "GFLeaf.LIMIT", "GFLeaf.Status", "GFLeaf.Status.NEW"},
 		)
 
+	def test_module_api_inline_suites_keep_locals_and_parameters_inside_their_block(self) -> None:
+		lines = [
+			"extends RefCounted",
+			"func test():",
+			"\tif false: var GFJsonDocumentReader = null",
+			'\tvar parsed = GFJsonDocumentReader.parse_text("{}", 0)',
+			"\tif false:",
+			"\t\tvar GFJsonDocumentReader = null",
+			'\tparsed = GFJsonDocumentReader.parse_text("{}", 0)',
+			"\tfor GFJsonDocumentReader in [41]: print(GFJsonDocumentReader + 1)",
+			"\tfor GFJsonDocumentReader in [41]:",
+			"\t\tprint(GFJsonDocumentReader + 1)",
+			"func inline_read(GFJsonDocumentReader): var n = 1; return GFJsonDocumentReader + n",
+			"func block_read(GFJsonDocumentReader):",
+			"\tvar n = 1",
+			"\treturn GFJsonDocumentReader + n",
+			"func read(): var GFJsonDocumentReader = 41; return GFJsonDocumentReader + 1",
+			'func final_read(): return GFJsonDocumentReader.parse_text("{}", 0)',
+		]
+		self._audit_fixture("\n".join(lines) + "\n", {"default": "deny"})
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([(hit["line"], hit["symbol"]) for hit in stats["violation"]], [
+			(line, "GFJsonDocumentReader.parse_text") for line in (4, 7, 16)
+		])
+		self.assertTrue(stats["complete"])
+		self.assertFalse(report["drift"]["ok"])
+
+	def test_module_api_match_bindings_end_before_the_next_arm(self) -> None:
+		self._audit_fixture(
+			'extends RefCounted\nfunc read(value):\n\tmatch value:\n'
+			'\t\t[var GFJsonDocumentReader] when GFJsonDocumentReader > 0:\n'
+			'\t\t\treturn GFJsonDocumentReader + 1\n'
+			'\t\t{"x": var GFJsonDocumentReader}: return GFJsonDocumentReader\n'
+			'\t\t_:\n\t\t\treturn GFJsonDocumentReader.parse_text("{}", 0)\n',
+			{"default": "deny"},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([(hit["line"], hit["symbol"]) for hit in stats["violation"]], [(8, "GFJsonDocumentReader.parse_text")])
+		self.assertTrue(stats["complete"])
+
+	def test_module_api_resolves_loader_binding_before_native_lookup(self) -> None:
+		path = "res://addons/gf/kernel/base/gf_command.gd"
+		self._audit_fixture(
+			'extends RefCounted\nfunc local(ResourceLoader):\n'
+			f'\treturn ResourceLoader.load("{path}")\n'
+			f'func inline_loader(ResourceLoader): var n = 1; return ResourceLoader.load("{path}") + n\n'
+			f'func global_loader(): return ResourceLoader.load("{path}", "GDScript")\n'
+			f'func direct(load): return load("{path}")\n'
+			f'func grouped(): return (ResourceLoader).load("{path}")\n'
+			f'func shadowed(ResourceLoader): return (ResourceLoader).load("{path}")\n'
+			f'func alias(): var loader = ResourceLoader; return loader.load("{path}")\n',
+			{"default": "deny"},
+		)
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([(hit["line"], hit["symbol"]) for hit in stats["violation"]], [(5, "GFCommand"), (7, "GFCommand"), (9, "GFCommand")])
+		self.assertTrue(stats["complete"])
+		self.assertEqual(report["project"]["api_package_policy_analysis"]["observation_count"], 3)
+
+	def test_module_api_normalizes_equivalent_load_paths_and_installed_uids(self) -> None:
+		script = "addons/gf/kernel/core/gf_json_document_reader.gd"
+		uid = (ROOT / (script + ".uid")).read_text(encoding="utf-8").strip()
+		paths_to_load = (
+			"res://" + script, "../../" + script, uid, "res://addons/./gf/kernel/core/gf_json_document_reader.gd",
+			"res://addons/gf/../gf/kernel/core/gf_json_document_reader.gd",
+		)
+		source = "extends Node\nfunc read():\n" + "".join(
+			f'\tpreload("{path}").parse_text("{{}}", 0)\n' for path in paths_to_load
+		)
+		data = self._audit_fixture(source, {"default": "deny"})
+		target = self.project_root / script
+		target.parent.mkdir(parents=True, exist_ok=True)
+		for file in (script, script + ".uid"):
+			shutil.copyfile(ROOT / file, self.project_root / file)
+		symbol = "GFJsonDocumentReader.parse_text"
+		for case, allow in (("violation", []), ("allowed", [symbol])):
+			data["architecture"]["modules"][1]["gf_api"]["allow"] = allow
+			(self.project_root / DEFAULT_CONTRACT_PATH).write_text(json.dumps(data), encoding="utf-8")
+			report = snapshot.build_snapshot(self.project_root)
+			stats = report["project"]["module_api_analysis"]["modules"][0]
+			self.assertEqual([(x["line"], x["symbol"]) for x in stats[case]], [(n, symbol) for n in range(3, 8)])
+			self.assertEqual(report["project"]["api_package_policy_analysis"]["observation_count"], 5)
+			self.assertTrue(stats["complete"])
+			self.assertEqual(report["drift"]["ok"], bool(allow))
+		target.unlink()
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([hit["line"] for hit in stats["unresolved"]], [5])
+		self.assertFalse(stats["complete"])
+		self.assertFalse(report["drift"]["ok"])
+
+	def test_module_api_static_paths_are_scoped_to_source_and_ambiguous_uids_block(self) -> None:
+		self._audit_fixture(
+			'extends "../../addons/gf/kernel/base/gf_command.gd"\n'
+			'func run():\n'
+			'\tResourceLoader.load("../../addons/./gf/kernel/base/gf_command.gd", "GDScript")\n'
+			'\tpreload("uid://duplicate")\n\tload("uid://missing")\n'
+			'\tload("res://addons/./gf/" + name)\n\tload("local.gd")\n',
+			{"default": "deny"},
+		)
+		for script in ("addons/gf/kernel/base/gf_command.gd", "addons/gf/kernel/core/gf_json_document_reader.gd"):
+			target = self.project_root / script
+			target.parent.mkdir(parents=True, exist_ok=True)
+			target.write_text("extends RefCounted\n", encoding="utf-8")
+			target.with_suffix(".gd.uid").write_text("uid://duplicate\n", encoding="utf-8")
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([(hit["line"], hit["symbol"]) for hit in stats["violation"]], [(1, "GFCommand"), (3, "GFCommand")])
+		self.assertEqual([hit["line"] for hit in stats["unresolved"]], [4, 5, 6])
+		self.assertFalse(stats["complete"])
+
 	def test_module_api_rule_diagnostics(self) -> None:
 		data = self._audit_fixture("", {"default": "allow"})
 		module = data["architecture"]["modules"][1]
