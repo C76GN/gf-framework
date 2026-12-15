@@ -10,7 +10,7 @@ var saved_data_array: Array = history.serialize_history()
 
 若要定制序列化结构，`GFUndoableCommand` 子类应覆盖 `serialize() -> Dictionary`。如果未提供，框架默认只提取其 `get_snapshot()` 作为数据。
 
-`try_set_snapshot()` 对纯数据按值复制，拒绝运行时引用及循环。构建器要检查结果中的 `ok`，失败时返回 `null`，避免把缺失快照的命令加入历史。
+`try_set_snapshot()` 隔离无环纯数据并保留共享容器，拒绝运行时引用及循环。项目若把历史导出为 JSON 等值树格式，需要自行编码和重建共享关系。构建器要检查结果中的 `ok`，失败时返回 `null`，避免把缺失快照的命令加入历史。
 
 反序列化历史记录时，框架层不感知具体 Command 类型，需要外部传入构建器实现控制反转。
 

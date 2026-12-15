@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFUndoableCommand" path="addons/gf/standard/command/gf_undoable_command.gd" module="standard" extends="GFCommand" classDigest="539dd95002c43a6fe2aef3bfa56b6a9b639a093fede88e3548df43d13d5621e0">
+<class name="GFUndoableCommand" path="addons/gf/standard/command/gf_undoable_command.gd" module="standard" extends="GFCommand" classDigest="6fe5ccd741c2741fb55ea83b3131177bad1f83906c5239e32d2aa7025d0a37fa">
 	<description>GFUndoableCommand: 可撤销命令的抽象基类。
 继承自 GFCommand，在标准命令的基础上新增撤销能力。
 子类须在 execute() 执行前通过 try_set_snapshot() 保存当前状态快照，
@@ -93,7 +93,7 @@
 				<tag name="api">public</tag>
 				<tag name="param">data: 调用期间保持稳定的候选数据。根深度为零，共享子容器按出现次数计算。</tag>
 				<tag name="return">首次失败的类型与路径。失败计量只包含已处理部分，observed 表示触发限制的下界。</tag>
-				<tag name="schema">data: Pure Variant tree, at most 128 levels, 100000 visited values and MAX_SNAPSHOT_BYTES estimated bytes.</tag>
+				<tag name="schema">data: Acyclic pure data, at most 128 levels, 100000 visits, 4194304 identity comparisons and MAX_SNAPSHOT_BYTES estimated bytes.</tag>
 				<tag name="schema">return: Dictionary with ok, error_kind, error_path, limit_kind, limit, observed, counts_complete, items, packed_items, estimated_bytes and maximum_depth.</tag>
 				<tag name="since">13.0.0</tag>
 			</tags>
@@ -105,14 +105,14 @@
 				<tag name="api">public</tag>
 				<tag name="param">data: 调用期间保持稳定的纯数据。拒绝循环、对象类型容器、Object、Callable、Signal 和 RID。</tag>
 				<tag name="return">仅当 ok 为 true 时完成替换。返回的计量不持有输入或快照。</tag>
-				<tag name="schema">data: Pure Variant tree, bounded by the same admission rules as check_snapshot().</tag>
+				<tag name="schema">data: Acyclic pure data with shared containers, bounded by the same admission rules as check_snapshot().</tag>
 				<tag name="schema">return: Dictionary with ok, error_kind, error_path, limit_kind, limit, observed, counts_complete, items, packed_items, estimated_bytes and maximum_depth.</tag>
 				<tag name="since">13.0.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="get_snapshot">
 			<signature>func get_snapshot() -&gt; Variant:</signature>
-			<description>获取独立的快照副本。共享子容器在各个位置按值展开。</description>
+			<description>获取独立的快照副本。单次读回保留数组、字典及 Packed 数组的共享引用。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">之前保存的快照数据，不存在则返回 null。</tag>

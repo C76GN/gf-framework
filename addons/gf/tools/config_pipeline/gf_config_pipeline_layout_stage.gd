@@ -885,8 +885,7 @@ func _read_xlsx_workbook_sheets(
 	for sheet: Dictionary in sheets:
 		var relation_id: String = GFVariantData.get_option_string(sheet, "relation_id")
 		var target: String = GFVariantData.get_option_string(relationships, relation_id)
-		var raw_id: String = GFVariantData.get_option_string(sheet, "sheet_id")
-		var sheet_id: int = raw_id.to_int() if raw_id.is_valid_int() else 0
+		var sheet_id: int = GFVariantData.get_option_int(sheet, "sheet_id")
 		if (
 			used_relations.has(relation_id)
 			or target.strip_edges().is_empty()
@@ -910,6 +909,22 @@ func _read_xlsx_workbook_sheets(
 		"sheets": sheets,
 		"error": "",
 	}
+
+
+## 只去掉 XML 空白。正整数内部不允许空白，转为数值后再判重。
+## [br]
+## @api private
+func _xlsx_sheet_id(raw: String) -> int:
+	var digits: String = raw.lstrip(" \t\r\n").rstrip(" \t\r\n").trim_prefix("+")
+	var result: int = 0
+	for index: int in digits.length():
+		var digit: int = digits.unicode_at(index) - 48
+		if digit < 0 or digit > 9:
+			return 0
+		result = result * 10 + digit
+		if result > 4_294_967_295:
+			return 0
+	return result
 
 
 ## 工作表绑定失败时清空中间结果，拒绝按文件名猜测其他工作表。
@@ -991,7 +1006,7 @@ func _parse_xlsx_workbook_sheet_entries(bytes: PackedByteArray, budget: GFConfig
 		var entry: Dictionary = {
 			"name": _get_xml_attribute(parser, "name"),
 			"sheet_index": result.size(),
-			"sheet_id": _get_xml_attribute(parser, "sheetId"),
+			"sheet_id": _xlsx_sheet_id(_get_xml_attribute(parser, "sheetId")),
 			"relation_id": _xlsx_relation_id(parser),
 			"path": "",
 		}

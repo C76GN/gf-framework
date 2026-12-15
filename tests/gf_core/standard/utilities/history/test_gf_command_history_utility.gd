@@ -2131,7 +2131,196 @@ func test_snapshot_preflight_has_no_history_effect_and_write_rechecks_input() ->
 	)
 
 
-func test_snapshot_expands_shared_values_and_rejects_only_active_cycles() -> void:
+func test_snapshot_restores_shared_graph_without_merging_equal_values() -> void:
+	var cmd: GFUndoableCommand = GFUndoableCommand.new()
+	var packed: PackedInt32Array = PackedInt32Array([2])
+	var cell: Dictionary = { "hp": 10, "data": packed }
+	var all_cells: Array[Dictionary] = [cell, cell.duplicate(true)]
+	var nested: Array = [all_cells, all_cells]
+	var input: Dictionary = {
+		"all": nested,
+		"selection": cell,
+		"data": packed,
+		"other": cell.duplicate(true),
+	}
+	var report: Dictionary = GFUndoableCommand.check_snapshot(input)
+	assert_true(GFVariantData.get_option_bool(report, "ok"))
+	assert_eq(
+		cmd.try_set_snapshot(input),
+		report
+	)
+	assert_false(report.has("links"))
+	cell["hp"] = 11
+	packed[0] = 6
+	_history.record(cmd)
+	var exported: Array[Dictionary] = _history.serialize_history()
+	for snapshot: Dictionary in [
+		cmd.get_snapshot(),
+		exported[0]["snapshot"],
+		cmd.get_snapshot(),
+	]:
+		var restored: Array = snapshot["all"]
+		var cells: Array[Dictionary] = restored[0]
+		var selected: Dictionary = snapshot["selection"]
+		var data: PackedInt32Array = snapshot["data"]
+		assert_true(
+			is_same(
+				cells,
+				restored[1]
+			)
+		)
+		assert_true(
+			is_same(
+				cells[0],
+				selected
+			)
+		)
+		assert_false(
+			is_same(
+				cells[1],
+				selected
+			)
+		)
+		assert_false(
+			is_same(
+				cells[1],
+				snapshot["other"]
+			)
+		)
+		assert_true(
+			is_same(
+				data,
+				selected["data"]
+			)
+		)
+		assert_eq(
+			GFVariantData.get_option_int(selected, "hp"),
+			10
+		)
+		assert_eq(
+			data[0],
+			2
+		)
+		selected["hp"] = 3
+		data[0] = 7
+		assert_eq(
+			GFVariantData.get_option_int(
+				cells[0],
+				"hp"
+			),
+			3
+		)
+		assert_eq(
+			GFVariantData.get_option_int(
+				cells[1],
+				"hp"
+			),
+			10
+		)
+	assert_eq(
+		GFVariantData.get_option_int(cell, "hp"),
+		11
+	)
+	assert_eq(
+		packed[0],
+		6
+	)
+
+
+func test_snapshot_aliases_include_dictionary_keys_and_deeper_visits() -> void:
+	var cmd: GFUndoableCommand = GFUndoableCommand.new()
+	var key: Array = ["key"]
+	var keyed: Dictionary = { key: key }
+	var deep: Array = key
+	for _index: int in 126:
+		deep = [deep]
+	var input: Array = [
+		keyed,
+		key,
+		deep,
+	]
+	var report: Dictionary = GFUndoableCommand.check_snapshot(input)
+	assert_eq(
+		GFVariantData.get_option_int(report, "maximum_depth"),
+		128
+	)
+	assert_eq(
+		cmd.try_set_snapshot(input),
+		report
+	)
+	var too_deep: Array = [
+		keyed,
+		key,
+		[deep],
+	]
+	var rejected: Dictionary = GFUndoableCommand.check_snapshot(too_deep)
+	assert_eq(
+		GFVariantData.get_option_string(rejected, "limit_kind"),
+		"max_depth"
+	)
+	assert_eq(
+		cmd.try_set_snapshot(too_deep),
+		rejected
+	)
+	var restored: Array = cmd.get_snapshot()
+	var mapping: Dictionary = restored[0]
+	var last: Array = restored[2]
+	for _index: int in 126:
+		last = last[0]
+	assert_true(
+		is_same(
+			restored[1],
+			mapping.keys()[0]
+		)
+	)
+	assert_true(
+		is_same(
+			restored[1],
+			mapping[key]
+		)
+	)
+	assert_true(
+		is_same(
+			restored[1],
+			last
+		)
+	)
+	assert_false(is_same(last, key))
+
+
+func test_snapshot_identity_work_is_bounded_and_transactional() -> void:
+	var cmd: GFUndoableCommand = GFUndoableCommand.new()
+	var values: Array = []
+	for index: int in 5000:
+		values.append({ "id": index })
+	var accepted: Dictionary = GFUndoableCommand.check_snapshot(values)
+	assert_true(GFVariantData.get_option_bool(accepted, "ok"))
+	assert_eq(
+		cmd.try_set_snapshot(values),
+		accepted
+	)
+	for index: int in values.size():
+		values[index] = {}
+	var rejected: Dictionary = GFUndoableCommand.check_snapshot(values)
+	assert_eq(
+		GFVariantData.get_option_string(rejected, "limit_kind"),
+		"max_identity_checks"
+	)
+	assert_eq(
+		cmd.try_set_snapshot(values),
+		rejected
+	)
+	var previous: Array = cmd.get_snapshot()
+	assert_eq(
+		GFVariantData.get_option_int(
+			GFVariantData.as_dictionary(previous[4999]),
+			"id"
+		),
+		4999
+	)
+
+
+func test_snapshot_counts_shared_values_per_occurrence_and_rejects_only_active_cycles() -> void:
 	var cmd: GFUndoableCommand = GFUndoableCommand.new()
 	var shared: Array = [7]
 	var data: Array = [shared, shared]
@@ -2145,7 +2334,7 @@ func test_snapshot_expands_shared_values_and_rejects_only_active_cycles() -> voi
 		cmd.try_set_snapshot(data)
 	)
 	var copy: Array = cmd.get_snapshot()
-	assert_false(
+	assert_true(
 		is_same(
 			copy[0],
 			copy[1]
@@ -2155,7 +2344,7 @@ func test_snapshot_expands_shared_values_and_rejects_only_active_cycles() -> voi
 	first.append(8)
 	assert_eq(
 		GFVariantData.as_array(copy[1]),
-		[7]
+		[7, 8]
 	)
 	assert_eq(
 		GFVariantData.as_array(cmd.get_snapshot()),

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .constants import RESERVED_DEPENDENCY_IDS
+from .constants import PROJECT_METADATA_DIRECTORIES, RESERVED_DEPENDENCY_IDS
 from .paths import (
 	is_reserved_framework_resource_path,
 	normalize_portable_ownership_path,
@@ -78,6 +78,7 @@ class TargetOwnershipRoot:
 	scan_files: bool
 	require_existing_root: bool
 	reference_kind: str
+	audit_gf_api: bool = False
 
 
 class TargetOwnershipPlan:
@@ -124,6 +125,7 @@ class TargetOwnershipPlan:
 					scan_files=not generated_output,
 					require_existing_root=not generated_output,
 					reference_kind="generated_output" if generated_output else "resource_load",
+					audit_gf_api="gf_api" in module,
 				))
 		for adapter in adapters or []:
 			adapter_id = str(adapter.get("id", ""))
@@ -840,7 +842,10 @@ def _collect_target_files(project_root: Path, plan: TargetOwnershipPlan) -> dict
 				unsafe_path_count += 1
 			safe_directories: list[str] = []
 			for name in sorted(directory_names):
-				if name in _SKIPPED_DIRECTORY_NAMES:
+				if record.audit_gf_api:
+					if name.casefold() in PROJECT_METADATA_DIRECTORIES:
+						continue
+				elif name in _SKIPPED_DIRECTORY_NAMES:
 					continue
 				if _safe_path(project_root, current_path / name, directory=True):
 					safe_directories.append(name)

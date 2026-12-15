@@ -98,6 +98,10 @@ class ModuleApiAudit:
 		owner = self.plan.ownership_of(path)
 		return owner.owner_id if owner and owner.source_module and owner.owner_id in self.rules else ""
 
+	def contains_audited_root(self, identity: str) -> bool:
+		"""Allow traversing a normally skipped ancestor only towards an opted-in root."""
+		return bool(self.rules and identity) and any(root.startswith(identity + "/") for root in self.roots)
+
 	def ignored(self, path: str) -> None:
 		module = self.source_module(path)
 		if module:

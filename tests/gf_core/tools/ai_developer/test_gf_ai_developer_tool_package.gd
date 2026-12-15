@@ -74,7 +74,7 @@ func test_ai_developer_api_index_matches_installed_framework_version() -> void:
 	assert_false(GFVariantData.get_option_dictionary(index, "classes").is_empty())
 	assert_eq(
 		GFVariantData.get_option_int(index, "schema_version"),
-		2
+		3
 	)
 	assert_eq(
 		GFVariantData.get_option_int(index, "autoload_count"),

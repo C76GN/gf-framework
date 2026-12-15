@@ -49,6 +49,7 @@ const _SNAPSHOT_LIMITS: Dictionary = {
 	"max_depth": _MAX_SNAPSHOT_DEPTH,
 	"max_items": _MAX_SNAPSHOT_ITEMS,
 	"max_estimated_bytes": MAX_SNAPSHOT_BYTES,
+	"max_identity_checks": 4_194_304,
 }
 
 
@@ -71,6 +72,11 @@ var _snapshot: Variant = null
 ## [br]
 ## @api private
 var _snapshot_depth: int = 0
+
+## 保存共享引用的序号，读回时不再搜索源容器。
+## [br]
+## @api private
+var _snapshot_links: PackedInt32Array = PackedInt32Array()
 
 
 # --- 公共方法 ---
@@ -152,7 +158,7 @@ func is_redo_successful(_execute_result: Variant) -> bool:
 ## [br]
 ## @param data: 调用期间保持稳定的候选数据。根深度为零，共享子容器按出现次数计算。
 ## [br]
-## @schema data: Pure Variant tree, at most 128 levels, 100000 visited values and MAX_SNAPSHOT_BYTES estimated bytes.
+## @schema data: Acyclic pure data, at most 128 levels, 100000 visits, 4194304 identity comparisons and MAX_SNAPSHOT_BYTES estimated bytes.
 ## [br]
 ## @return 首次失败的类型与路径。失败计量只包含已处理部分，observed 表示触发限制的下界。
 ## [br]
@@ -173,7 +179,7 @@ static func check_snapshot(data: Variant) -> Dictionary:
 ## [br]
 ## @param data: 调用期间保持稳定的纯数据。拒绝循环、对象类型容器、Object、Callable、Signal 和 RID。
 ## [br]
-## @schema data: Pure Variant tree, bounded by the same admission rules as check_snapshot().
+## @schema data: Acyclic pure data with shared containers, bounded by the same admission rules as check_snapshot().
 ## [br]
 ## @return 仅当 ok 为 true 时完成替换。返回的计量不持有输入或快照。
 ## [br]
@@ -187,11 +193,13 @@ func try_set_snapshot(data: Variant) -> Dictionary:
 	if report["ok"]:
 		_snapshot = report["value"]
 		_snapshot_depth = report["maximum_depth"]
+		_snapshot_links = report["links"]
+	var _links_removed: bool = report.erase("links")
 	var _removed: bool = report.erase("value")
 	return report
 
 
-## 获取独立的快照副本。共享子容器在各个位置按值展开。
+## 获取独立的快照副本。单次读回保留数组、字典及 Packed 数组的共享引用。
 ## [br]
 ## @api public
 ## [br]
@@ -199,4 +207,8 @@ func try_set_snapshot(data: Variant) -> Dictionary:
 ## [br]
 ## @schema return: Variant snapshot value or null.
 func get_snapshot() -> Variant:
-	return _VALUE_CAPTURE.copy_captured(_snapshot, _snapshot_depth)
+	return _VALUE_CAPTURE.copy_captured(
+		_snapshot,
+		_snapshot_depth,
+		_snapshot_links
+	)

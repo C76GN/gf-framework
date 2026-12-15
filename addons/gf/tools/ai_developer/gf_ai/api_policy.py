@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from . import api_references, catalog, module_api
+from .constants import DEFAULT_SOURCE_EXCLUSIONS, PROJECT_METADATA_DIRECTORIES
 from .paths import (
 	canonical_json_bytes,
 	is_reserved_framework_resource_path,
@@ -27,18 +28,6 @@ MAX_OBSERVATION_EVIDENCE = 200
 MAX_ACTIONABLE_EVIDENCE = 200
 MAX_ADVISORY_EVIDENCE = 100
 MAX_CATALOG_ISSUES = 20
-
-_SKIPPED_DIRECTORY_NAMES = frozenset({
-	".git",
-	".gf",
-	".godot",
-	".import",
-	"__pycache__",
-	"ai_analysis",
-	"build",
-	"node_modules",
-	"site",
-})
 
 
 def analyze_api_package_policy(
@@ -87,14 +76,14 @@ def analyze_api_package_policy(
 	allowed = set() if catalog_issues else _package_closure(declared_allowed, api_index)
 	owners = {} if catalog_issues else _public_owner_records(api_index)
 	excluded_root_identities = _generated_root_identities(contract_result, architecture)
+	audit = module_api.ModuleApiAudit(
+		project_root, contract_data, api_index, catalog_ready=not catalog_issues,
+	)
 	domain_roots, domain_root_states, domain_root_pins = _source_domain_roots(
 		project_root,
 		architecture,
 		excluded_root_identities,
-	)
-
-	audit = module_api.ModuleApiAudit(
-		project_root, contract_data, api_index, catalog_ready=not catalog_issues,
+		audit=audit,
 	)
 	scan = _scan_sources(
 		project_root,
@@ -116,6 +105,7 @@ def analyze_api_package_policy(
 		project_root,
 		architecture,
 		excluded_root_identities,
+		audit=audit,
 	)
 	if domain_root_states != post_domain_root_states or domain_root_pins != post_domain_root_pins:
 		post_by_root = {item["root"]: item for item in post_domain_root_states}
@@ -156,7 +146,7 @@ def analyze_api_package_policy(
 		})
 
 	root_states = {
-		item.resource_root: _source_root_status(project_root, item.resource_root, excluded_root_identities)
+		item.resource_root: _source_root_status(project_root, item.resource_root, excluded_root_identities, audited=True)
 		for item in audit.plan.roots if item.owner_id in audit.rules
 	} if audit.rules else {}
 	identity = _catalog_identity(api_index)
@@ -241,6 +231,7 @@ def _scan_sources(
 	gdignore_pins: dict[Path, tuple[int, int, int, int, int]] = {}
 	script_pins: dict[Path, tuple[int, int, int, int, int]] = {}
 	pending_directories = [project_root]
+	restricted_ancestors: set[Path] = set()
 
 	while pending_directories and not truncated:
 		current_path = pending_directories.pop()
@@ -310,8 +301,14 @@ def _scan_sources(
 			candidate = current_path / name
 			resource_path = _canonical_source_path(project_root, candidate)
 			identity = portable_ownership_path_identity(resource_path)
-			if name.casefold() in _SKIPPED_DIRECTORY_NAMES:
-				continue
+			if current_path in restricted_ancestors or name.casefold() in DEFAULT_SOURCE_EXCLUSIONS:
+				if not audit.source_module(resource_path):
+					if not audit.contains_audited_root(identity):
+						continue
+					restricted_ancestors.add(candidate)
+				if name.casefold() in PROJECT_METADATA_DIRECTORIES:
+					audit.missed(resource_path)
+					continue
 			if is_reserved_framework_resource_path(resource_path):
 				continue
 			if identity in excluded_root_identities:
@@ -521,6 +518,8 @@ def _source_domain_roots(
 	project_root: Path,
 	architecture: dict[str, Any],
 	excluded_root_identities: frozenset[str] = frozenset(),
+	*,
+	audit: module_api.ModuleApiAudit | None = None,
 ) -> tuple[
 	tuple[tuple[str, str, int], ...],
 	list[dict[str, str]],
@@ -540,7 +539,9 @@ def _source_domain_roots(
 		identity = portable_ownership_path_identity(root)
 		depth = len(root.removeprefix("res://").split("/")) if identity else 0
 		roots.append((identity, domain, depth))
-		status = _source_root_status(project_root, root, excluded_root_identities)
+		status = _source_root_status(
+			project_root, root, excluded_root_identities, audited=bool(audit and audit.source_module(root)),
+		)
 		states.append({"root": root, "domain": domain, "status": status})
 		if status == "ready":
 			relative = root.removeprefix("res://")
@@ -556,12 +557,15 @@ def _source_root_status(
 	project_root: Path,
 	root: str,
 	excluded_root_identities: frozenset[str],
+	*,
+	audited: bool = False,
 ) -> str:
 	identity = portable_ownership_path_identity(root)
 	if not identity or is_reserved_framework_resource_path(root):
 		return "unsafe"
 	parts = [part.casefold() for part in root.removeprefix("res://").split("/")]
-	if any(part in _SKIPPED_DIRECTORY_NAMES for part in parts):
+	excluded = PROJECT_METADATA_DIRECTORIES if audited else DEFAULT_SOURCE_EXCLUSIONS
+	if any(part in excluded for part in parts):
 		return "excluded"
 	if any(identity == generated or identity.startswith(generated + "/") for generated in excluded_root_identities):
 		return "generated"

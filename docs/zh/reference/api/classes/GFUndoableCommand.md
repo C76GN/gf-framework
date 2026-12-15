@@ -190,7 +190,7 @@ static func check_snapshot(data: Variant) -> Dictionary:
 
 结构：
 
-- `data`: Pure Variant tree, at most 128 levels, 100000 visited values and MAX_SNAPSHOT_BYTES estimated bytes.
+- `data`: Acyclic pure data, at most 128 levels, 100000 visits, 4194304 identity comparisons and MAX_SNAPSHOT_BYTES estimated bytes.
 - `return`: Dictionary with ok, error_kind, error_path, limit_kind, limit, observed, counts_complete, items, packed_items, estimated_bytes and maximum_depth.
 
 <a id="member-gfundoablecommand-methods-try_set_snapshot"></a>
@@ -216,7 +216,7 @@ func try_set_snapshot(data: Variant) -> Dictionary:
 
 结构：
 
-- `data`: Pure Variant tree, bounded by the same admission rules as check_snapshot().
+- `data`: Acyclic pure data with shared containers, bounded by the same admission rules as check_snapshot().
 - `return`: Dictionary with ok, error_kind, error_path, limit_kind, limit, observed, counts_complete, items, packed_items, estimated_bytes and maximum_depth.
 
 <a id="member-gfundoablecommand-methods-get_snapshot"></a>
@@ -229,7 +229,7 @@ func try_set_snapshot(data: Variant) -> Dictionary:
 func get_snapshot() -> Variant:
 ```
 
-获取独立的快照副本。共享子容器在各个位置按值展开。
+获取独立的快照副本。单次读回保留数组、字典及 Packed 数组的共享引用。
 
 返回：之前保存的快照数据，不存在则返回 null。
 

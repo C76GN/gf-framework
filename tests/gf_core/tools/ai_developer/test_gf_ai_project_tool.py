@@ -39,7 +39,7 @@ ISSUE_122_ANALYSIS_FIXTURE_PATH = ISSUE_122_FIXTURE_ROOT / "documentation_refere
 sys.path.insert(0, str(ADDON_ROOT))
 sys.path.insert(0, str(TOOLS_ROOT))
 
-from gf_ai import adapters, api_policy, catalog, cli, context_bundle, contract as contract_module, dependencies, documentation, feedback, mcp, migration, paths, schema, snapshot  # noqa: E402
+from gf_ai import adapters, api_policy, api_references, catalog, cli, context_bundle, contract as contract_module, dependencies, documentation, feedback, mcp, migration, paths, schema, snapshot  # noqa: E402
 from gf_ai.constants import (  # noqa: E402
 	ARTIFACT_POLICY_PATH,
 	CONTRACT_SCHEMA_VERSION,
@@ -2339,6 +2339,131 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		self.assertEqual([(i["line"], i["reason"]) for i in stats["unresolved"]], [(7, "ambiguous_alias")])
 		self.assertEqual([i["line"] for i in stats["violation"]], [9])
 		self.assertFalse(report["drift"]["ok"])
+
+	def test_module_api_script_inheritance_matches_class_inheritance(self) -> None:
+		self._audit_fixture('extends GFCommand\n', {"default": "deny"})
+		path = self.project_root / "features/pure/value.gd"
+		for base in ("GFCommand", '"res://addons/gf/kernel/base/gf_command.gd"', 'r"res://addons/gf/kernel/base/gf_command.gd"'):
+			path.write_text(f'extends {base}\n', encoding="utf-8")
+			report = snapshot.build_snapshot(self.project_root)
+			stats = report["project"]["module_api_analysis"]["modules"][0]
+			self.assertEqual([hit["symbol"] for hit in stats["violation"]], ["GFCommand"], base)
+			self.assertEqual(report["project"]["api_package_policy_analysis"]["observation_count"], 1)
+			self.assertFalse(report["drift"]["ok"])
+		path.write_text('extends "res://addons/gf/not_indexed.gd"\n', encoding="utf-8")
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([hit["reason"] for hit in stats["unresolved"]], ["unresolved_framework_path"])
+		self.assertFalse(stats["complete"])
+
+	def test_module_api_explicit_roots_override_incidental_directory_names(self) -> None:
+		data = self._audit_fixture("extends RefCounted\n", {"default": "deny"})
+		source = 'extends RefCounted\nfunc query():\n\treturn Gf.get_architecture()\n'
+		paths = ("features/pure/build", "features/pure/site", "features/pure/node_modules", "build/owned")
+		data["architecture"]["modules"][1]["roots"].append("res://build/owned")
+		data["architecture"]["source_domains"] = [{"root": "res://build/owned", "domain": "runtime"}]
+		(self.project_root / DEFAULT_CONTRACT_PATH).write_text(json.dumps(data), encoding="utf-8")
+		for name in (*paths, "build/other"):
+			folder = self.project_root / name
+			folder.mkdir(parents=True, exist_ok=True)
+			(folder / "probe.gd").write_text(source, encoding="utf-8")
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		package = report["project"]["api_package_policy_analysis"]
+		self.assertTrue(package["complete"], package["source_domains"])
+		self.assertEqual(package["observation_count"], 4)
+		self.assertEqual(report["project"]["module_dependency_analysis"]["scanned_file_count"], 5)
+		self.assertEqual(stats["scanned_scripts"], 5)
+		self.assertEqual({hit["source_path"] for hit in stats["violation"]}, {f"res://{p}/probe.gd" for p in paths})
+		self.assertTrue(stats["complete"], stats)
+		self.assertFalse(report["drift"]["ok"])
+		(self.project_root / paths[0] / ".gdignore").touch()
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual((stats["ignored_directories"], stats["violation_count"]), (1, 3))
+
+	def test_module_api_accepts_only_an_installed_autoload_uid(self) -> None:
+		self._audit_fixture(
+			'extends Node\nfunc read():\n\treturn get_node("/root/Gf").get_architecture()\n',
+			{"default": "allow"},
+		)
+		target = self.project_root / "addons/gf/kernel/core/gf.gd"
+		target.parent.mkdir(parents=True, exist_ok=True)
+		target.write_text("extends Node\n", encoding="utf-8")
+		uid = target.with_suffix(".gd.uid")
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*uid://dftf1eh06apl0"\n')
+		for value in ("uid://dftf1eh06apl0", "uid://other", ""):
+			uid.write_text(value + "\n", encoding="utf-8")
+			stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+			self.assertEqual(stats["complete"], value == "uid://dftf1eh06apl0", stats)
+			self.assertEqual(stats["allowed_count"], int(stats["complete"]))
+		uid.write_text("uid://dftf1eh06apl0\n", encoding="utf-8")
+		target.unlink()
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual(stats["unresolved"][0]["reason"], "autoload_path")
+
+	def test_module_api_loader_options_keep_literal_path_and_receiver(self) -> None:
+		self._audit_fixture(
+			'extends Node\nfunc read(path):\n'
+			'\tResourceLoader.load("res://addons/gf/kernel/base/gf_command.gd", "GDScript").new()\n'
+			'\tResourceLoader.load(\n\t\t"res://addons/gf/kernel/core/gf_json_document_reader.gd",\n'
+			'\t\tstr("GDScript"), ResourceLoader.CACHE_MODE_REUSE\n\t).parse_text("", 0)\n'
+			'\tResourceLoader.load("res://addons/gf/" + path, "GDScript")\n',
+			{"default": "allow", "deny": ["GFJsonDocumentReader.parse_text"]},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([x["symbol"] for x in stats["allowed"]], ["GFCommand"])
+		self.assertEqual([x["symbol"] for x in stats["violation"]], ["GFJsonDocumentReader.parse_text"])
+		self.assertEqual([x["reason"] for x in stats["unresolved"]], ["dynamic_path"])
+
+	def test_module_api_inline_parameter_bindings_end_with_their_function(self) -> None:
+		self._audit_fixture(
+			'extends RefCounted\nfunc run(GFCommand): return GFCommand + 1\n'
+			'func test():\n\tvar add_one = func(GFCommand): return GFCommand + 1\n'
+			'\tvar mapped = [1].map(func(GFCommand): return GFCommand + 1)\n'
+			'\treturn [add_one.call(41), mapped, GFCommand.new()]\n'
+			'func typed(GFCommand: GFCommand): return GFCommand\n',
+			{"default": "deny"},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([(x["line"], x["symbol"]) for x in stats["violation"]], [(6, "GFCommand"), (7, "GFCommand")])
+		self.assertTrue(stats["complete"])
+
+	def test_module_api_inherited_enum_uses_the_referenced_class_package(self) -> None:
+		name = "GFActionExecution.Status.SUCCEEDED"
+		data = self._audit_fixture(f"extends Node\nfunc get_status(): return {name}\n", {"default": "deny", "allow": [name]})
+		path = self.project_root / DEFAULT_CONTRACT_PATH
+		data["framework"]["package_usage"]["allowed"].append("gf.extension.action_queue")
+		path.write_text(json.dumps(data), encoding="utf-8")
+		contract = load_contract(self.project_root)
+		self.assertTrue(contract["ok"], contract["issues"])
+		result = api_policy.analyze_api_package_policy(self.project_root, contract)
+		stats = result["module_api_analysis"]["modules"][0]
+		self.assertEqual([(x["symbol"], x["package_id"]) for x in stats["allowed"]], [(name, "gf.extension.action_queue")])
+		data["framework"]["package_usage"]["allowed"].remove("gf.extension.action_queue")
+		path.write_text(json.dumps(data), encoding="utf-8")
+		result = api_policy.analyze_api_package_policy(self.project_root, load_contract(self.project_root))
+		self.assertEqual(result["module_api_analysis"]["modules"][0]["violation"][0]["reason"], "package_usage")
+
+	def test_module_api_inherited_members_respect_nearest_declaration(self) -> None:
+		classes = {
+			"GFParent": {"visibility": "public", "members": [
+				{"kind": "func", "name": "factory", "static": True, "visibility": "public"},
+				{"kind": "const", "name": "LIMIT", "visibility": "public"},
+				{"kind": "const", "name": "HIDDEN", "visibility": "public"},
+				{"kind": "enum", "name": "Status", "values": ["OLD"], "visibility": "public"},
+				{"kind": "func", "name": "instance", "visibility": "public"},
+			]},
+			"GFChild": {"extends": "GFParent", "visibility": "public", "members": [
+				{"kind": "const", "name": "HIDDEN", "visibility": "private"},
+				{"kind": "enum", "name": "Status", "values": ["NEW"], "visibility": "public"},
+			]},
+			"GFLeaf": {"extends": "GFChild", "visibility": "public", "members": []},
+		}
+		symbols = api_references.public_symbols({"classes": classes})
+		self.assertEqual(
+			{name for name in symbols if name.startswith("GFLeaf.")},
+			{"GFLeaf.factory", "GFLeaf.LIMIT", "GFLeaf.Status", "GFLeaf.Status.NEW"},
+		)
 
 	def test_module_api_rule_diagnostics(self) -> None:
 		data = self._audit_fixture("", {"default": "allow"})

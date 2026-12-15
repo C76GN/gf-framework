@@ -12,6 +12,8 @@ from .constants import (
 	CONTRACT_SCHEMA_VERSION,
 	DEFAULT_CONTRACT_PATH,
 	DEFAULT_OFFICIAL_REPOSITORY,
+	DEFAULT_SOURCE_EXCLUSIONS,
+	PROJECT_METADATA_DIRECTORIES,
 	RESERVED_DEPENDENCY_IDS,
 	SCHEMA_ROOT,
 	TEMPLATE_ROOT,
@@ -30,9 +32,6 @@ from .paths import (
 from .schema import ValidationLimits, validate_schema_file
 
 
-_SOURCE_DOMAIN_EXCLUDED_ROOTS = frozenset({
-	".git", ".gf", ".godot", ".import", "__pycache__", "ai_analysis", "build", "node_modules", "site",
-})
 _MAX_DOCUMENTATION_ROOTS = 100
 MAX_CONTRACT_BYTES = 1024 * 1024
 MAX_VERIFICATION_BYTES = 256 * 1024
@@ -565,6 +564,11 @@ def _source_domain_issues(
 		for identity in (portable_ownership_path_identity(raw_root),)
 		if identity
 	}
+	audited_roots = {
+		portable_ownership_path_identity(root)
+		for module in modules if "gf_api" in module and module.get("ownership") != "generated"
+		for root in module.get("roots", []) if isinstance(root, str)
+	}
 	for index, declaration in enumerate(source_domains):
 		raw_root = declaration.get("root")
 		if not isinstance(raw_root, str):
@@ -598,7 +602,9 @@ def _source_domain_issues(
 			))
 			continue
 		parts = [part.casefold() for part in normalized.removeprefix("res://").split("/")]
-		if any(part in _SOURCE_DOMAIN_EXCLUDED_ROOTS for part in parts):
+		audited = any(identity == root or identity.startswith(root + "/") for root in audited_roots)
+		excluded = PROJECT_METADATA_DIRECTORIES if audited else DEFAULT_SOURCE_EXCLUSIONS
+		if any(part in excluded for part in parts):
 			issues.append(_issue(
 				"error",
 				"excluded_source_domain_root",
@@ -667,7 +673,7 @@ def _documentation_root_issues(
 			))
 			continue
 		parts = tuple(identity.removeprefix("res://").split("/"))
-		if any(part in _SOURCE_DOMAIN_EXCLUDED_ROOTS for part in parts):
+		if any(part in DEFAULT_SOURCE_EXCLUSIONS for part in parts):
 			issues.append(_issue(
 				"error",
 				"excluded_documentation_root",

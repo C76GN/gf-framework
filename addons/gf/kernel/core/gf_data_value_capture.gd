@@ -1,4 +1,4 @@
-# GFDataValueCapture: 有预算的纯数据树捕获，集合身份只用于当前路径的循环检测。
+# GFDataValueCapture: 有预算的纯数据捕获，区分值树与保留共享引用的无环快照。
 # @api framework_internal
 # @layer kernel/core
 extends RefCounted
@@ -33,78 +33,162 @@ static func capture(value: Variant, limits: Dictionary = {}) -> Dictionary:
 	return _Capture.new(limits).run(value)
 
 
-## 按常驻成本检查或隔离纯值树。连续载荷单独计费，检查过程不创建输出树。
+## 按常驻成本检查无环数据，按出现次数计费。写入时保留原容器之间的共享关系。
 ## [br]
 ## @api framework_internal
 ## [br]
 ## @param value: 调用期间保持稳定的纯 Variant。
 ## [br]
-## @schema value: Pure Variant tree accepted by capture().
+## @schema value: Pure acyclic Variant graph with optional shared containers.
 ## [br]
 ## @param limits: 访问项数、深度和估算字节数上限。
 ## [br]
-## @schema limits: Dictionary with max_items, max_depth and max_estimated_bytes.
+## @schema limits: Dictionary with max_items, max_depth, max_estimated_bytes and max_identity_checks.
 ## [br]
 ## @param measure_only: 仅计量，不返回 value。
 ## [br]
 ## @return 常驻成本计量和可选的独立副本。
 ## [br]
-## @schema return: Dictionary with ok, error_kind, error_path, limit_kind, limit, observed, counts_complete, items, packed_items, estimated_bytes, maximum_depth and optional value.
+## @schema return: Dictionary with ok, error_kind, error_path, limit_kind, limit, observed, counts_complete, items, packed_items, estimated_bytes, maximum_depth and optional value and links.
 static func capture_storage(
 	value: Variant,
 	limits: Dictionary,
 	measure_only: bool
 ) -> Dictionary:
-	return _Capture.new(limits, true).run(value, measure_only)
+	var report: Dictionary = _Capture.new(limits, true).run(value, measure_only)
+	if not measure_only and report["ok"]:
+		var depth: int = report["maximum_depth"]
+		var links: PackedInt32Array = report["links"]
+		report["value"] = copy_captured(
+			value,
+			depth,
+			links
+		)
+	return report
 
 
-## 复制已通过准入的纯值树。顶层 Packed 数组也必须与内部存储隔离。
+## 复制已通过准入的无环数据。顶层 Packed 数组也必须与内部存储隔离。
 ## [br]
 ## @api framework_internal
 ## [br]
-## @param value: 已捕获的有限无环值树。
+## @param value: 已捕获的有限无环数据。
 ## [br]
 ## @schema value: A successfully captured pure value.
 ## [br]
 ## @param maximum_depth: 本次成功捕获报告中的最大深度。
 ## [br]
+## @param links: 同次捕获的先序引用表。无共享时为空。
+## [br]
 ## @return 独立的值副本。
 ## [br]
 ## @schema return: Detached value of the same type.
-static func copy_captured(value: Variant, maximum_depth: int) -> Variant:
-	match typeof(value):
-		TYPE_ARRAY:
-			var values: Array = value
-			if maximum_depth <= _NATIVE_COPY_DEPTH:
-				return values.duplicate(true)
-			var result: Array = values.duplicate()
-			for index: int in values.size():
-				result[index] = copy_captured(
-					values[index],
-					maximum_depth - 1
-				)
-			return result
-		TYPE_DICTIONARY:
-			var values: Dictionary = value
-			if maximum_depth <= _NATIVE_COPY_DEPTH:
-				return values.duplicate(true)
-			var result: Dictionary = _Capture.empty_dictionary_like(values)
-			for key: Variant in values:
-				var copied_key: Variant = copy_captured(
-					key,
-					maximum_depth - 1
-				)
-				result[copied_key] = copy_captured(
-					values[key],
-					maximum_depth - 1
-				)
-			return result
-	if typeof(value) >= TYPE_PACKED_BYTE_ARRAY and typeof(value) <= TYPE_PACKED_VECTOR4_ARRAY:
-		return _Capture.duplicate_packed(value)
-	return value
+static func copy_captured(
+	value: Variant,
+	maximum_depth: int,
+	links: PackedInt32Array
+) -> Variant:
+	return _GraphCopy.new(links).copy(value, maximum_depth)
 
 
 # --- 内部类 ---
+
+## 同一份引用表可用于保存与多次读取。每次复制只持有自己的目标容器。
+## [br]
+## @api private
+class _GraphCopy extends RefCounted:
+
+
+	# --- 私有变量 ---
+
+	## 首次出现记为 -1，重复引用记录指向首次出现的序号。
+	## [br]
+	## @api private
+	var _links: PackedInt32Array
+
+	## 按访问顺序保存当前操作中的副本，绝不缓存跨次读回的可写对象。
+	## [br]
+	## @api private
+	var _copies: Array = []
+
+
+	# --- Godot 生命周期方法 ---
+
+	## 引用表只包含整数，不持有调用者的数据。
+	## [br]
+	## @api private
+	func _init(links: PackedInt32Array) -> void:
+		_links = links
+
+
+	# --- 框架内部方法 ---
+
+	## 已完成的分支按序号直接复用，未共享的浅树走原生深复制。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param value: 已通过准入检查的纯数据。
+	## [br]
+	## @schema value: A finite acyclic Variant graph.
+	## [br]
+	## @param depth: 从当前节点到最深叶子的深度上界。
+	## [br]
+	## @return 与当前复制操作内已有副本保留共享关系的值。
+	## [br]
+	## @schema return: Detached Variant with shared containers.
+	func copy(value: Variant, depth: int) -> Variant:
+		var packed: bool = typeof(value) >= TYPE_PACKED_BYTE_ARRAY and typeof(value) <= TYPE_PACKED_VECTOR4_ARRAY
+		if (
+			not packed
+			and not value is Array
+			and not value is Dictionary
+		):
+			return value
+		var slot: int = _copies.size()
+		if not _links.is_empty():
+			var previous: int = _links[slot]
+			_copies.append(null)
+			if previous >= 0:
+				return _copies[previous]
+		var result: Variant = _copy_container(value, depth)
+		if not _links.is_empty():
+			_copies[slot] = result
+		return result
+
+
+	# --- 私有/辅助方法 ---
+
+	## 键和值按捕获时相同的顺序复制，保留类型与字典键的引用关系。
+	## [br]
+	## @api private
+	func _copy_container(value: Variant, depth: int) -> Variant:
+		if value is Array:
+			var values: Array = value
+			if _links.is_empty() and depth <= _NATIVE_COPY_DEPTH:
+				return values.duplicate(true)
+			var result: Array = values.duplicate()
+			for index: int in values.size():
+				result[index] = copy(
+					values[index],
+					depth - 1
+				)
+			return result
+		if value is Dictionary:
+			var values: Dictionary = value
+			if _links.is_empty() and depth <= _NATIVE_COPY_DEPTH:
+				return values.duplicate(true)
+			var result: Dictionary = _Capture.empty_dictionary_like(values)
+			for key: Variant in values:
+				var copied_key: Variant = copy(
+					key,
+					depth - 1
+				)
+				result[copied_key] = copy(
+					values[key],
+					depth - 1
+				)
+			return result
+		return _Capture.duplicate_packed(value)
+
 
 ## 单次捕获拥有计量、有限递归路径及取消状态。
 ## [br]
@@ -127,10 +211,30 @@ class _Capture extends RefCounted:
 	## @api private
 	var _storage: bool = false
 
-	## 预检复用全部准入步骤，但不构造输出树。
+	## 临时身份索引仅在准入期间持有源容器。相同内容的不同对象必须分开。
 	## [br]
 	## @api private
-	var _measure_only: bool = false
+	var _sources: Array = []
+
+	## 候选桶只保存已经完整检查过的容器序号。
+	## [br]
+	## @api private
+	var _buckets: Dictionary[int, Array] = {}
+
+	## 先序引用表仅供通过准入的写入使用。
+	## [br]
+	## @api private
+	var _links: PackedInt32Array = PackedInt32Array()
+
+	## 无共享关系时不保留引用表。
+	## [br]
+	## @api private
+	var _has_aliases: bool = false
+
+	## 同一内容桶中的身份判等有独立工作量上限。
+	## [br]
+	## @api private
+	var _identity_checks: int = 0
 
 	## 调用完成后交付的计量；部分树不进入失败报告。
 	## [br]
@@ -188,6 +292,7 @@ class _Capture extends RefCounted:
 				"max_items": 0,
 				"max_depth": 0,
 				"max_estimated_bytes": 0,
+				"max_identity_checks": 0,
 			}
 			if limits.size() != _limits.size():
 				_fail("invalid_limits", "$")
@@ -221,6 +326,14 @@ class _Capture extends RefCounted:
 	## 建立保留键和值类型的空字典。
 	## [br]
 	## @api framework_internal
+	## [br]
+	## @param source: 要保留键和值类型的字典。
+	## [br]
+	## @schema source: A Dictionary with non-object key and value types.
+	## [br]
+	## @return 保留类型声明的空字典。
+	## [br]
+	## @schema return: Empty Dictionary with the source type constraints.
 	static func empty_dictionary_like(source: Dictionary) -> Dictionary:
 		return Dictionary(
 			{},
@@ -236,6 +349,14 @@ class _Capture extends RefCounted:
 	## 隔离 Packed 数组，避免直接赋值共享可写存储。
 	## [br]
 	## @api framework_internal
+	## [br]
+	## @param value: 需要隔离的连续数组。
+	## [br]
+	## @schema value: A built-in Packed array.
+	## [br]
+	## @return 独立的同类型数组。
+	## [br]
+	## @schema return: Detached Packed array of the same type.
 	static func duplicate_packed(value: Variant) -> Variant:
 		match typeof(value):
 			TYPE_PACKED_STRING_ARRAY:
@@ -274,8 +395,17 @@ class _Capture extends RefCounted:
 	## 每次操作使用新实例。只交付完整副本，失败计量描述已处理的输入。
 	## [br]
 	## @api framework_internal
+	## [br]
+	## @param value: 捕获期间保持稳定的输入。
+	## [br]
+	## @schema value: Pure Variant data governed by the operation limits.
+	## [br]
+	## @param measure_only: 常驻成本模式下只报告计量，不交付引用表。
+	## [br]
+	## @return 捕获计量与模式对应的副本或引用表。
+	## [br]
+	## @schema return: Dictionary with ok, counters, error and limit diagnostics, and optional value or links.
 	func run(value: Variant, measure_only: bool = false) -> Dictionary:
-		_measure_only = measure_only
 		var result: Variant = _copy_value(
 			value,
 			"$",
@@ -283,14 +413,16 @@ class _Capture extends RefCounted:
 		)
 		var _within_budget: bool = _check("$")
 		_report["counts_complete"] = _report["ok"]
-		if not measure_only:
+		if not _storage:
 			_report["value"] = result if _report["ok"] else null
+		elif not measure_only and _report["ok"]:
+			_report["links"] = _links if _has_aliases else PackedInt32Array()
 		return _report
 
 
 	# --- 私有/辅助方法 ---
 
-	## 每个值按出现次数计量；共享子树在不同位置独立捕获。
+	## 每条路径均独立检查深度和成本。身份索引只处理通过检查的容器。
 	## [br]
 	## @api private
 	func _copy_value(
@@ -329,6 +461,8 @@ class _Capture extends RefCounted:
 				if is_same(ancestor, value):
 					_fail("cycle", path)
 					return null
+			var first_item: int = _report["items"]
+			var slot: int = _begin_container(value) if _storage else -1
 			_active.append(value)
 			var result: Variant = _copy_container(
 				value,
@@ -336,6 +470,12 @@ class _Capture extends RefCounted:
 				depth
 			)
 			var _removed_ancestor: Variant = _active.pop_back()
+			if _storage and _report["ok"]:
+				_finish_container(
+					slot,
+					first_item,
+					path
+				)
 			return result
 		if (
 			value is String
@@ -347,13 +487,66 @@ class _Capture extends RefCounted:
 				return null
 			return value
 		if typeof(value) >= TYPE_PACKED_BYTE_ARRAY and typeof(value) <= TYPE_PACKED_VECTOR4_ARRAY:
-			if not _count_packed(value, path) or _measure_only:
+			if not _count_packed(value, path):
+				return null
+			if _storage:
+				var item: int = _report["items"]
+				_finish_container(
+					_begin_container(value),
+					item,
+					path
+				)
 				return null
 			return duplicate_packed(value)
 		return value if _count_fixed(
 			typeof(value),
 			path
 		) else null
+
+
+	## 先登记位置，完成校验后才允许后续容器引用它。
+	## [br]
+	## @api private
+	func _begin_container(value: Variant) -> int:
+		var slot: int = _sources.size()
+		_sources.append(value)
+		var _added: bool = _links.append(-1)
+		return slot
+
+
+	## 小容器按值散列筛选候选，大容器按子树访问项数分桶，避免原生散列递归过深。
+	## 同一源容器再次出现时，其全部子项已在首次访问时登记，复制阶段可跳过整段。
+	## [br]
+	## @api private
+	func _finish_container(
+		slot: int,
+		first_item: int,
+		path: String
+	) -> void:
+		var source: Variant = _sources[slot]
+		var items: int = _report["items"]
+		var descendants: int = items - first_item
+		var bucket_key: int = hash(source) if descendants < 32 else -descendants
+		var candidates: Array = _buckets.get_or_add(bucket_key, [])
+		for previous: int in candidates:
+			_identity_checks += 1
+			if _identity_checks > _limits["max_identity_checks"]:
+				_limit(
+					"max_identity_checks",
+					_identity_checks,
+					path
+				)
+				return
+			if is_same(
+				_sources[previous],
+				source
+			):
+				_has_aliases = true
+				_links[slot] = previous
+				var _links_resized: int = _links.resize(slot + 1)
+				var _sources_resized: int = _sources.resize(slot + 1)
+				return
+		candidates.append(slot)
 
 
 	## 累计常驻成本，失败计量只保留已完成的部分。
@@ -409,7 +602,7 @@ class _Capture extends RefCounted:
 				source_array.get_typed_builtin(),
 				source_array.get_typed_class_name(),
 				source_array.get_typed_script()
-			) if not _measure_only else source_array
+			) if not _storage else source_array
 			for index: int in source_array.size():
 				var item: Variant = _copy_value(
 					source_array[index],
@@ -419,7 +612,7 @@ class _Capture extends RefCounted:
 				)
 				if not _report["ok"]:
 					return null
-				if not _measure_only:
+				if not _storage:
 					array_copy.append(item)
 			return array_copy
 		var source: Dictionary = value
@@ -439,7 +632,7 @@ class _Capture extends RefCounted:
 			path
 		):
 			return null
-		var result: Dictionary = empty_dictionary_like(source) if not _measure_only else source
+		var result: Dictionary = empty_dictionary_like(source) if not _storage else source
 		var index: int = 0
 		for key: Variant in source:
 			var entry_path: String = (
@@ -460,7 +653,7 @@ class _Capture extends RefCounted:
 			)
 			if not _report["ok"]:
 				return null
-			if not _measure_only:
+			if not _storage:
 				result[copied_key] = item
 			index += 1
 		return result

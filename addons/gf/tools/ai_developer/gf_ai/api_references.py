@@ -33,6 +33,22 @@ class Reference:
 		return self.symbol.partition(".")[0]
 
 
+def _members(record: dict[str, Any], classes: dict[str, Any]) -> Iterator[dict[str, Any]]:
+	"""Resolve the closest declaration before checking visibility or static access."""
+	seen: set[str] = set()
+	parents: set[str] = set()
+	while record:
+		for member in record["members"]:
+			if member["name"] not in seen:
+				seen.add(member["name"])
+				yield member
+		parent = record.get("extends")
+		if not isinstance(parent, str) or parent in parents:
+			break
+		parents.add(parent)
+		record = classes.get(parent, {})
+
+
 def public_symbols(index: dict[str, Any]) -> dict[str, str]:
 	"""Index only visible declarations that can be referenced through an owner."""
 	names: dict[str, str] = {}
@@ -41,7 +57,7 @@ def public_symbols(index: dict[str, Any]) -> dict[str, str]:
 			if record.get("visibility") != "public":
 				continue
 			names[owner] = "owner"
-			for member in record["members"]:
+			for member in _members(record, index.get("classes", {})):
 				if member.get("visibility") != "public":
 					continue
 				kind = member["kind"]
@@ -84,48 +100,80 @@ def _statements(text: str, tokens: list[SourceToken]) -> Iterator[tuple[int, lis
 		yield len(line) - len(line.lstrip(" \t")), tokens[start:]
 
 
-def _bindings(tokens: list[SourceToken]) -> tuple[set[int], set[str]]:
-	"""Separate declaration sites from uses. Parameters bind only inside their block."""
-	declarations: set[int] = set()
-	parameters: set[str] = set()
+def _level(tokens: list[SourceToken], start: int) -> Iterator[int]:
+	"""Yield positions on one nesting level through the end of a parameter list or expression."""
 	depth = 0
+	for i in range(start, len(tokens)):
+		token = tokens[i]
+		if token.kind == "punctuation":
+			if token.value in (")", "]", "}"):
+				if not depth:
+					return
+				depth -= 1
+			elif token.value in ("(", "[", "{"):
+				depth += 1
+		if not depth:
+			yield i
+
+
+def _bindings(tokens: list[SourceToken], groups: dict[int, int]) -> tuple[set[int], set[str], set[int]]:
+	"""Keep parameter bindings out of type annotations, defaults and enclosing expressions."""
+	declarations: set[int] = set()
+	pending: set[str] = set()
+	shadowed: set[int] = set()
 	for i, token in enumerate(tokens):
-		if token.kind == "identifier":
-			if i and tokens[i - 1].kind == "identifier" and tokens[i - 1].value in (
-				"var", "const", "class", "class_name", "func", "for", "signal", "enum",
-			):
-				declarations.add(i)
-				if tokens[i - 1].value == "for":
-					parameters.add(token.value)
-			elif depth == 1 and (_punct(tokens, i - 1, "(") or _punct(tokens, i - 1, ",")):
-				declarations.add(i)
-				parameters.add(token.value)
-		elif token.kind == "punctuation":
-			if depth:
-				if token.value in ("(", "[", "{"):
-					depth += 1
-				elif token.value in (")", "]", "}"):
-					depth -= 1
-			elif token.value == "(" and any(t.kind == "identifier" and t.value in ("func", "signal") for t in tokens[max(0, i - 2):i]):
-				depth = 1
-	return declarations, parameters
+		if token.kind != "identifier":
+			continue
+		if i and tokens[i - 1].kind == "identifier" and tokens[i - 1].value in (
+			"var", "const", "class", "class_name", "func", "for", "signal", "enum",
+		):
+			declarations.add(i)
+			if tokens[i - 1].value == "for":
+				pending.add(token.value)
+		if token.value not in ("func", "signal"):
+			continue
+		left = i + 1 if _punct(tokens, i + 1, "(") else i + 2
+		if left not in groups:
+			continue
+		params = {
+			n for n in _level(tokens, left + 1)
+			if tokens[n].kind == "identifier" and (n == left + 1 or _punct(tokens, n - 1, ","))
+		}
+		shadowed.update(params)
+		if token.value == "signal":
+			continue
+		names = {tokens[n].value for n in params}
+		colon = next((n for n in _level(tokens, groups[left] + 1) if _punct(tokens, n, ":")), None)
+		if colon is None:
+			continue
+		if colon + 1 == len(tokens):
+			pending.update(names)
+			continue
+		end = colon + 1
+		for n in _level(tokens, colon + 1):
+			if _punct(tokens, n, ","):
+				break
+			end = n + 1
+		shadowed.update(n for n in range(colon + 1, end) if tokens[n].value in names)
+	return declarations, pending, shadowed
 
 
-def _groups(tokens: list[SourceToken]) -> dict[int, int]:
-	"""Only grouping parentheses preserve a receiver. A function result does not."""
+def _parentheses(tokens: list[SourceToken]) -> dict[int, int]:
+	"""Match calls and groups once, including nested optional arguments."""
 	stack: list[int] = []
 	groups: dict[int, int] = {}
 	for i, token in enumerate(tokens):
 		if _punct(tokens, i, "("):
 			stack.append(i)
 		elif _punct(tokens, i, ")") and stack:
-			left = stack.pop()
-			if left and tokens[left - 1].kind == "identifier" and tokens[left - 1].value not in (
-				"return", "if", "elif", "while", "in", "not", "and", "or", "await",
-			):
-				continue
-			groups[left] = i
+			groups[stack.pop()] = i
 	return groups
+
+
+def _grouping(tokens: list[SourceToken], left: int) -> bool:
+	return left == 0 or tokens[left - 1].kind != "identifier" or tokens[left - 1].value in (
+		"return", "if", "elif", "while", "in", "not", "and", "or", "await",
+	)
 
 
 def _autoload_names(project: Path, source: str | None, index: dict[str, Any]) -> set[str]:
@@ -137,10 +185,24 @@ def _autoload_names(project: Path, source: str | None, index: dict[str, Any]) ->
 	match = re.search(r"(?ms)^\[autoload\]\s*$(.*?)(?=^\[|\Z)", source)
 	if not match:
 		return set()
-	return {
-		name for name, record in index.get("autoloads", {}).items()
-		if re.search(rf'(?m)^{re.escape(name)}\s*=\s*"\*res://{re.escape(record["path"])}"\s*$', match[1])
-	}
+	configured: set[str] = set()
+	for name, record in index.get("autoloads", {}).items():
+		bindings = re.findall(rf'(?m)^{re.escape(name)}[ \t]*=[ \t]*"\*([^"\r\n]+)"[ \t]*\r?$', match[1])
+		if len(bindings) != 1:
+			continue
+		target = bindings[0]
+		path = record["path"]
+		if target == "res://" + path:
+			configured.add(name)
+		elif re.fullmatch(r"uid://[a-z0-9]+", target):
+			try:
+				script = resolve_project_path(project, path, must_exist=True)
+				sidecar = resolve_project_path(project, path + ".uid", must_exist=True)
+				if script.is_file() and read_bounded_text(sidecar, 128).strip() == target:
+					configured.add(name)
+			except (OSError, ValueError):
+				continue
+	return configured
 
 
 class Resolver:
@@ -164,8 +226,8 @@ class Resolver:
 				scopes.pop()
 			if scopes[-1][0] < indent:
 				scopes.append((indent, dict.fromkeys(pending, "")))
-			declarations, pending = _bindings(tokens)
-			groups = _groups(tokens)
+			groups = _parentheses(tokens)
+			declarations, pending, shadowed = _bindings(tokens, groups)
 			assignment = next((n for n in range(len(tokens)) if _punct(tokens, n, "=")), -1)
 			reassignment = not declarations and assignment == 1 and tokens[0].kind == "identifier" and not _punct(tokens, 2, "=")
 			alias: str | None = ""
@@ -174,12 +236,12 @@ class Resolver:
 					if token.value in self.names or GF_NAME.fullmatch(token.value):
 						yield Reference(token.line, token.value, "string_literal")
 					continue
-				if i in declarations or (i == 0 and reassignment):
+				if i in declarations or i in shadowed or (i == 0 and reassignment):
 					continue
 				if token.kind != "identifier" and not _punct(tokens, i, "$"):
 					continue
 				name = token.value
-				target = self._lookup(tokens, i)
+				target = self._lookup(tokens, i, groups)
 				if target is None:
 					if _punct(tokens, i - 1, "."):
 						continue
@@ -204,7 +266,7 @@ class Resolver:
 				start = i
 				if target and i >= 2 and _punct(tokens, i - 1, ".") and tokens[i - 2].value in ("self", "ResourceLoader"):
 					start -= 2
-				while groups.get(start - 1) == end:
+				while groups.get(start - 1) == end and _grouping(tokens, start - 1):
 					start -= 1
 					end += 1
 				if assignment >= 0 and start == assignment + 1 and end == len(tokens):
@@ -225,13 +287,14 @@ class Resolver:
 						scopes[-1][1][name] = alias
 						break
 
-	def _lookup(self, tokens: list[SourceToken], i: int) -> tuple[str, int, str] | None:
+	def _lookup(self, tokens: list[SourceToken], i: int, groups: dict[int, int]) -> tuple[str, int, str] | None:
 		"""Return the resolved receiver, first token after it and any uncertainty."""
 		shorthand = _punct(tokens, i, "$")
 		method = tokens[i].value
-		if not shorthand and (method not in _RECEIVERS or not _punct(tokens, i + 1, "(")):
+		inheritance = method == "extends"
+		if not (shorthand or inheritance) and (method not in _RECEIVERS or not _punct(tokens, i + 1, "(")):
 			return None
-		start = i + (1 if shorthand else 2)
+		start = i + (1 if shorthand or inheritance else 2)
 		node_path = (
 			method in _LOOKUPS and start < len(tokens) and tokens[start].kind == "identifier"
 			and tokens[start].value == "NodePath" and _punct(tokens, start + 1, "(")
@@ -246,14 +309,19 @@ class Resolver:
 		end = start + 1
 		if node_path and _punct(tokens, end, ")"):
 			end += 1
-		if not shorthand:
+		if not (shorthand or inheritance):
+			close = groups.get(i + 1)
+			if close is not None and method in _LOADS and _punct(tokens, end, ","):
+				end = close
 			if not _punct(tokens, end, ")"):
 				if path.startswith("res://addons/gf/") or any(path.startswith("/root/" + name) for name in self.autoloads):
 					return method, end, "dynamic_path"
 				return None
 			end += 1
-		if method in _LOADS:
-			if not path.startswith("res://addons/gf/") or not dependencies.gdscript_string_reference_kind(tokens, start):
+		if method in _LOADS or inheritance:
+			if not path.startswith("res://addons/gf/"):
+				return None
+			if not inheritance and not dependencies.gdscript_string_reference_kind(tokens, start):
 				return None
 			if path in self.paths:
 				return self.paths[path], end, ""

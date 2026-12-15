@@ -2,7 +2,7 @@
   "schema_version": 3,
   "catalog_version": "3.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "1f28b1380e1b42df88053c1b1ded6d15e644aaf631244bfdf5915724079792cc",
+  "source_digest": "3870b03682a10a6006244c623c4051cafe2c391bb4871fc57ce73b9bb58e901b",
   "class_count": 967,
   "autoload_count": 1,
   "package_count": 64,
@@ -104626,7 +104626,7 @@
           "kind": "func",
           "name": "get_snapshot",
           "signature": "func get_snapshot() -> Variant",
-          "summary": "获取独立的快照副本。共享子容器在各个位置按值展开。",
+          "summary": "获取独立的快照副本。单次读回保留数组、字典及 Packed 数组的共享引用。",
           "visibility": "public"
         }
       ]

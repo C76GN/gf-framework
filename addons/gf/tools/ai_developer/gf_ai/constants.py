@@ -7,6 +7,10 @@ from pathlib import Path
 
 
 TOOL_VERSION = "11.0.0"
+PROJECT_METADATA_DIRECTORIES = frozenset({".git", ".gf", ".godot", ".import"})
+DEFAULT_SOURCE_EXCLUSIONS = PROJECT_METADATA_DIRECTORIES | {"__pycache__", "ai_analysis", "build", "node_modules", "site"}
+
+
 CONTRACT_SCHEMA_VERSION = 7
 SNAPSHOT_SCHEMA_VERSION = 11
 FEEDBACK_SCHEMA_VERSION = 1

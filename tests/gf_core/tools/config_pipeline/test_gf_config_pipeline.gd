@@ -919,6 +919,71 @@ func _prefix_xlsx_part(xml: String, prefix: String) -> String:
 	)
 
 
+func test_xlsx_sheet_ids_normalize_xml_whitespace_and_check_unsigned_range() -> void:
+	var workbook: String = _xlsx_workbook_xml("First").replace("</sheets>", '<sheet name="Second" sheetId="2" r:id="rId2"/></sheets>')
+	var relationships: String = _xlsx_workbook_relationships_xml().replace("</Relationships>", '<Relationship Id="rId2" Target="worksheets/sheet2.xml"/></Relationships>')
+	var xml: String = _xlsx_sheet_xml(
+		[
+			PackedStringArray(["id"]),
+			PackedStringArray(["1"]),
+		]
+	)
+	var valid: Array[String] = [
+		"1",
+		" 1 ",
+		"&#9;1&#9;",
+		"&#10;1&#13;",
+		"0001",
+		"+1",
+		"4294967295",
+	]
+	var invalid: Array[String] = [
+		"",
+		"0",
+		"-1",
+		"1 2",
+		" 002 ",
+		"4294967296",
+		"18446744073709551617",
+		"&#160;1",
+		"+ 1",
+	]
+	var selectors: Array[Dictionary] = [
+		{ "sheet_name": "First" },
+		{ "sheet_index": 0 },
+		{
+			"sheet_names": ["First"],
+		},
+	]
+	for raw_id: String in valid + invalid:
+		var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+		source.source_path = _write_xlsx_with_xml_overrides(
+			"user://gf_sheet_id_%d.xlsx" % Time.get_ticks_usec(),
+			"First",
+			[],
+			{
+				"workbook": workbook.replace(
+					'sheetId="1"',
+					'sheetId="%s"' % raw_id
+				),
+				"relationships": relationships,
+				"worksheet": xml,
+				"second_sheet": xml,
+			}
+		)
+		source.source_format = GFConfigPipelineTableSource.FORMAT_XLSX
+		for options: Dictionary in selectors:
+			source.parse_options = options
+			var read_result: Dictionary = GFConfigPipelineReaderStage.new().read_source(source)
+			var result: Dictionary = GFConfigPipelineLayoutStage.new().decode_source(source, read_result)
+			assert_eq(
+				GFVariantData.get_option_bool(result, "success"),
+				valid.has(raw_id),
+				"%s / %s"
+				% [raw_id, options]
+			)
+
+
 func test_xlsx_selectors_share_one_validated_sheet_identity() -> void:
 	var second: String = '<sheet name="Second" sheetId="2" r:id="rId2"/>'
 	var workbook: String = _xlsx_workbook_xml("First").replace(
