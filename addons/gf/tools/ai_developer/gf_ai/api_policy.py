@@ -12,8 +12,10 @@ from .constants import DEFAULT_SOURCE_EXCLUSIONS, PROJECT_METADATA_DIRECTORIES
 from .paths import (
 	canonical_json_bytes,
 	is_reserved_framework_resource_path,
+	normalize_portable_resource_path,
 	portable_ownership_path_identity,
 	read_bounded_bytes,
+	resource_path_identity,
 	sha256_bytes,
 )
 
@@ -300,7 +302,7 @@ def _scan_sources(
 		for name in entry_names:
 			candidate = current_path / name
 			resource_path = _canonical_source_path(project_root, candidate)
-			identity = portable_ownership_path_identity(resource_path)
+			identity = resource_path_identity(resource_path)
 			if current_path in restricted_ancestors or name.casefold() in DEFAULT_SOURCE_EXCLUSIONS:
 				if not audit.source_module(resource_path):
 					if not audit.contains_audited_root(identity):
@@ -346,7 +348,7 @@ def _scan_sources(
 		for file_name in script_names:
 			path = current_path / file_name
 			source_path = _canonical_source_path(project_root, path)
-			identity = portable_ownership_path_identity(source_path)
+			identity = resource_path_identity(source_path)
 			if not source_path or not identity or is_reserved_framework_resource_path(source_path):
 				audit.missed(source_path or current_resource)
 				unsafe_script_path_count += 1
@@ -684,8 +686,7 @@ def _canonical_source_path(project_root: Path, path: Path) -> str:
 		return ""
 	if not relative.parts:
 		return "res://project.godot"
-	resource_path = "res://" + "/".join(relative.parts)
-	return resource_path if portable_ownership_path_identity(resource_path) else ""
+	return normalize_portable_resource_path("res://" + "/".join(relative.parts))
 
 
 def _safe_directory_path(project_root: Path, path: Path) -> bool:

@@ -54,6 +54,7 @@ class Scope:
 	owner: LocalClass
 	level: int = 0
 	parent: Scope | None = None
+	function_body: bool = False
 	locals: dict[str, Binding] = field(default_factory=dict)
 	writes: dict[str, Binding] = field(default_factory=dict)
 	types: dict[str, LocalClass] = field(default_factory=dict)
@@ -62,24 +63,38 @@ class Scope:
 	def class_body(self) -> bool:
 		return self.parent is None or self.parent.owner is not self.owner
 
-	def member(self, name: str) -> Binding:
-		scope = self
-		while scope.parent is not None and scope.owner is scope.parent.owner:
+	def declaration(self, name: str) -> LocalClass | None:
+		"""Search each lexical class and its bases before trying the enclosing class."""
+		scope: Scope | None = self
+		while scope is not None:
+			if scope.class_body:
+				owner = scope.owner.declaring_class(name)
+				if isinstance(owner, LocalClass):
+					return owner
+			scope = scope.parent
+		return None
+
+	def _blocks(self) -> Iterator[Scope]:
+		scope: Scope | None = self
+		while scope is not None and not scope.class_body:
+			yield scope
+			scope = scope.parent
+
+	def member(self, name: str, declaration: LocalClass) -> Binding:
+		for scope in self._blocks():
 			if name in scope.writes:
 				return scope.writes[name]
-			scope = scope.parent
-		return self.owner.members.get(name, "")
+		return declaration.members[name]
 
 	def resolve(self, name: str) -> Binding:
 		if name == "self":
 			return self.owner
-		scope: Scope | None = self
-		while scope is not None:
+		for scope in self._blocks():
 			if name in scope.locals:
 				return scope.locals[name]
-			if scope.class_body and name in scope.owner.members:
-				return self.member(name) if scope.owner is self.owner else scope.owner.members[name]
-			scope = scope.parent
+		owner = self.declaration(name)
+		if owner is not None:
+			return self.member(name, owner)
 		return NODE if name in NODE_TYPES else name
 
 	def declared_type(self, tokens: list[SourceToken], index: int) -> LocalClass | None:
@@ -89,27 +104,42 @@ class Scope:
 				return kind
 		return None
 
+	def _local_write_scope(self, name: str) -> Scope | None:
+		"""Materialize a captured local only on its first write in the innermost lambda."""
+		capture: Scope | None = None
+		for scope in self._blocks():
+			if name in scope.locals:
+				if capture is None:
+					return scope
+				capture.locals[name] = scope.locals[name]
+				if name in scope.types:
+					capture.types[name] = scope.types[name]
+				return capture
+			if scope.function_body and capture is None:
+				capture = scope
+		return None
+
 	def assign(self, name: str, value: Binding, *, explicit: bool) -> None:
 		if self.class_body:
 			return
-		scope = self
-		if not explicit:
-			while scope.parent is not None and not scope.class_body and name not in scope.locals:
-				scope = scope.parent
-		if explicit or scope.class_body:
-			if name not in self.owner.members:
-				return
-			scope = self
+		local = None if explicit else self._local_write_scope(name)
+		if local is not None:
 			if value == "":
-				value = self.owner.types.get(name, "")
-			while scope.parent is not None and not scope.parent.class_body and name not in scope.writes:
-				scope = scope.parent
-			outer, here = scope.writes, self.writes
-			outer.setdefault(name, self.owner.members[name])
+				value = local.types.get(name, "")
+			outer, here = local.locals, self.locals
 		else:
+			# The captured self still refers to the same object. Its fields are not local copies.
+			owner = self.owner.declaring_class(name)
+			if not isinstance(owner, LocalClass):
+				return
 			if value == "":
-				value = scope.types.get(name, "")
-			outer, here = scope.locals, self.locals
+				value = owner.types.get(name, "")
+			outer = here = self.writes
+			for scope in self._blocks():
+				outer = scope.writes
+				if name in outer:
+					break
+			outer.setdefault(name, owner.members[name])
 		# A nested block may never execute. Only its own reads can rely on the write.
 		if outer is not here and outer[name] != value:
 			outer[name] = None
@@ -122,6 +152,7 @@ class Statement:
 	tokens: list[SourceToken]
 	pattern: bool = False
 	child: LocalClass | None = None
+	opens_function: bool = False
 
 
 def punct(tokens: list[SourceToken], i: int, value: str) -> bool:
@@ -229,6 +260,7 @@ def _split(level: int, line: list[SourceToken], pattern: bool, lines: list[str])
 	first = line[0].value if line[0].kind == "identifier" else ""
 	header = 0 if pattern or first in ("if", "elif", "else", "while", "for", "match", "class", "set", "get") else -1
 	start = depth = 0
+	function = False
 	suites: list[int] = []
 	for n, token in enumerate(line):
 		if (
@@ -239,6 +271,7 @@ def _split(level: int, line: list[SourceToken], pattern: bool, lines: list[str])
 			start = n
 		if token.kind == "identifier" and token.value == "func":
 			header = depth
+			function = True
 		if token.kind != "punctuation":
 			continue
 		value = token.value
@@ -253,7 +286,8 @@ def _split(level: int, line: list[SourceToken], pattern: bool, lines: list[str])
 		elif value in (")", "]", "}"):
 			depth = max(0, depth - 1)
 		elif value == ":" and header == depth:
-			yield Statement(level + len(suites), line[start:n + 1], pattern)
+			yield Statement(level + len(suites), line[start:n + 1], pattern, opens_function=function)
+			function = False
 			suites.append(depth)
 			start, header, pattern = n + 1, -1, False
 		elif value == ";" and depth == (suites[-1] if suites else 0):
@@ -290,14 +324,11 @@ def _field_dependencies(scope: Scope, tokens: list[SourceToken]) -> Iterator[_Fi
 		if punct(tokens, i - 1, "."):
 			if self_prefix(tokens, groups, i) is None:
 				continue
-			owner = scope.owner
+			owner = scope.owner.declaring_class(name)
 		else:
-			enclosing: Scope | None = scope
-			while enclosing and name not in enclosing.owner.members:
-				enclosing = enclosing.parent
-			if not enclosing:
-				continue
-			owner = enclosing.owner
+			owner = scope.declaration(name)
+		if not isinstance(owner, LocalClass):
+			continue
 		yield owner, name
 		namespace = owner.members.get(name)
 		end = i + 1
@@ -307,8 +338,11 @@ def _field_dependencies(scope: Scope, tokens: list[SourceToken]) -> Iterator[_Fi
 			if not punct(tokens, end, ".") or end + 1 >= len(tokens):
 				break
 			name = tokens[end + 1].value
-			yield namespace, name
-			namespace = namespace.members.get(name)
+			declaration = namespace.declaring_class(name)
+			if not isinstance(declaration, LocalClass):
+				break
+			yield declaration, name
+			namespace = declaration.members[name]
 			end += 2
 
 
@@ -359,8 +393,9 @@ def statements(
 			while scope.parent is not None and scope.level > stmt.level:
 				scope = scope.parent
 			if stmt.level > scope.level:
-				child = result[-1][0].child if result else None
-				scope = Scope(child or scope.owner, stmt.level, scope)
+				header = result[-1][0] if result else None
+				child = header.child if header else None
+				scope = Scope(child or scope.owner, stmt.level, scope, function_body=bool(header and header.opens_function))
 			result.append((stmt, scope))
 			if not scope.class_body:
 				continue
@@ -398,7 +433,15 @@ def statements(
 								owner.constants.add(name)
 							fields[owner, name] = (scope, tokens[equal + 1:], kind == "const")
 				break
-	# Resolve declared types after collecting local classes, before any initializer uses the field.
+	# Link local bases first so types and initializer dependencies see inherited declarations.
+	deferred = []
+	for owner, scope, tokens in bases:
+		if any(dep in fields for dep in _field_dependencies(scope, tokens)):
+			deferred.append((owner, scope, tokens))
+			continue
+		base = lookup(tokens, scope)
+		if not isinstance(base, SourceToken):
+			owner.base = base
 	for scope, tokens, index in typed:
 		kind = scope.declared_type(tokens, index)
 		if kind is not None:
@@ -406,10 +449,15 @@ def statements(
 			scope.owner.members[name] = kind
 			scope.owner.types[name] = kind
 	_bind_fields(fields, lookup)
-	for owner, scope, tokens in bases:
+	# A base expressed through a script constant can become available only after binding fields.
+	linked = False
+	for owner, scope, tokens in deferred:
 		base = lookup(tokens, scope)
 		if not isinstance(base, SourceToken):
 			owner.base = base
+			linked |= isinstance(base, LocalClass)
+	if linked:
+		_bind_fields(fields, lookup)
 	yield from result
 
 

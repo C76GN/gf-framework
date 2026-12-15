@@ -134,7 +134,11 @@ def _path_literal(
 			_, end = _receiver(tokens, groups, left, end)
 			if not punct(tokens, end, ".") or end + 1 >= len(tokens) or tokens[end + 1].kind != "identifier":
 				return None
-			constant = constant.members.get(tokens[end + 1].value)
+			member = tokens[end + 1].value
+			owner = constant.declaring_class(member)
+			if not isinstance(owner, LocalClass) or member not in owner.constants:
+				return None
+			constant = owner.members[member]
 			end += 2
 		if not isinstance(constant, SourceToken):
 			return None
@@ -339,17 +343,17 @@ class Resolver:
 				continue
 			if not isinstance(value, LocalClass) or member in _LOOKUPS:
 				return
-			if explicit_self and member in scope.owner.members:
-				access.value = scope.member(member)
-			else:
-				declaration = value.declaring_class(member)
-				if not isinstance(declaration, LocalClass):
-					if declaration and self._inherited(declaration, member):
-						access.value = declaration
-					return
-				if member not in declaration.constants:
-					return
+			declaration = value.declaring_class(member)
+			if not isinstance(declaration, LocalClass):
+				if declaration and self._inherited(declaration, member):
+					access.value = declaration
+				return
+			if explicit_self:
+				access.value = scope.member(member, declaration)
+			elif member in declaration.constants:
 				access.value = declaration.members[member]
+			else:
+				return
 			explicit_self = False
 			access.end += 2
 

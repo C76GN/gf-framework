@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from . import api_references, catalog, dependencies
-from .paths import portable_ownership_path_identity, read_json_object, resolve_project_path
+from .paths import portable_ownership_path_identity, read_json_object, resolve_project_path, resource_path_identity
 
 
 _INDEX_PATH = "addons/gf/tools/ai_developer/knowledge/api_index.json"
@@ -115,7 +115,7 @@ class ModuleApiAudit:
 		"""A missed ancestor affects its descendants, never a completed sibling root."""
 		if not self.rules:
 			return
-		identity = portable_ownership_path_identity(path)
+		identity = resource_path_identity(path)
 		if not identity:
 			self.incomplete.update(self.rules)
 			return

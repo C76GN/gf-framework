@@ -2756,6 +2756,119 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			self.assertIn("source_scan_incomplete", stats["coverage_issues"])
 			pointer.rmdir()
 
+	def test_module_api_inheritance_and_lambda_captures_match_the_engine(self) -> None:
+		source = Path(__file__).with_name("module_scopes.gd.txt").read_text(encoding="utf-8")
+		member = "GFJsonDocumentReader.parse_text"
+		for denied in (False, True):
+			self._audit_fixture(source, {"default": "allow", "deny": [member] if denied else []})
+			output = io.StringIO()
+			with contextlib.redirect_stdout(output):
+				code = cli.main(["validate", "--project-root", str(self.project_root)])
+			result = json.loads(output.getvalue())
+			stats = result["module_api_analysis"]["modules"][0]
+			self.assertEqual(code, int(denied))
+			self.assertEqual(result["ok"], not denied)
+			self.assertTrue(stats["complete"], stats)
+			hits = stats["violation" if denied else "allowed"]
+			self.assertEqual([hit["line"] for hit in hits if hit["symbol"] == member], [14, 18, 35, 43])
+
+	def test_module_api_inherited_constants_precede_outer_names_and_feed_forward_aliases(self) -> None:
+		source = (
+			'extends RefCounted\nconst Reader = Local\nconst Forward = Child.Reader\n'
+			'class Child extends Middle:\n\tconst Alias = Reader\n'
+			'\tstatic func read():\n\t\tReader.parse_text("{}", 0)\n\t\tAlias.parse_text("{}", 0)\n'
+			'\tstatic func shadow():\n\t\tvar Reader = Local\n\t\tReader.parse_text("{}", 0)\n'
+			'class Middle extends Base:\n\tpass\nclass Base:\n'
+			'\tconst Reader = preload("res://addons/gf/kernel/core/gf_json_document_reader.gd")\n'
+			'class Local:\n\tstatic func parse_text(_s, _n): return {}\n'
+			'func test(): return Forward.parse_text("{}", 0)\n'
+		)
+		self._audit_fixture(source, {"default": "allow", "deny": ["GFJsonDocumentReader.parse_text"]})
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertTrue(stats["complete"], stats)
+		self.assertEqual([hit["line"] for hit in stats["violation"]], [7, 8, 18])
+
+	def test_module_api_inherited_paths_and_constant_base_aliases_resolve_before_use(self) -> None:
+		self._audit_fixture(
+			'extends RefCounted\nconst Parent = Base\nclass Child extends Parent:\n'
+			'\tconst Reader = preload(PATH)\n\tstatic func read(): return Reader.parse_text("{}", 0)\n'
+			'class Base:\n\tconst PATH = "res://addons/gf/kernel/core/gf_json_document_reader.gd"\n'
+			'func read(): return preload(Child.PATH).parse_text("{}", 0)\n',
+			{"default": "allow", "deny": ["GFJsonDocumentReader.parse_text"]},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertTrue(stats["complete"], stats)
+		self.assertEqual([hit["line"] for hit in stats["violation"]], [5, 8])
+
+	def test_module_api_nearest_declaration_wins_even_while_editing_a_conflicting_class(self) -> None:
+		# Godot rejects redeclaring an inherited constant. Check lexical precedence on an incomplete edit.
+		self._audit_fixture(
+			'extends RefCounted\nclass Base:\n\tconst Reader = GFJsonDocumentReader\n'
+			'class Child extends Base:\n\tconst Reader = Local\nclass Derived extends Child:\n'
+			'\tstatic func read(): return Reader.parse_text("{}", 0)\n'
+			'class Local:\n\tstatic func parse_text(_s, _n): return {}\n'
+			'func read(): return Base.Reader.parse_text("{}", 0)\n',
+			{"default": "allow", "deny": ["GFJsonDocumentReader.parse_text"]},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([hit["line"] for hit in stats["violation"]], [10])
+
+	def test_module_api_nested_captures_keep_local_writes_and_branch_merges_inside_the_lambda(self) -> None:
+		self._audit_fixture(
+			'extends RefCounted\nfunc run():\n\tvar reader = GFJsonDocumentReader\n'
+			'\tvar outer = func(flag):\n\t\tvar inner = func(): reader = null\n'
+			'\t\tinner.call()\n\t\treader.parse_text("{}", 0)\n'
+			'\t\tif flag: reader = null\n\t\treader.parse_text("{}", 0)\n'
+			'\touter.call(false)\n\treturn reader.parse_text("{}", 0)\n',
+			{"default": "allow", "deny": ["GFJsonDocumentReader.parse_text"]},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([hit["line"] for hit in stats["violation"]], [7, 11])
+		self.assertEqual([(hit["line"], hit["reason"]) for hit in stats["unresolved"]], [(9, "ambiguous_alias")])
+
+	def test_module_api_lambda_can_rebind_a_local_but_still_mutate_a_shared_field(self) -> None:
+		self._audit_fixture(
+			'extends RefCounted\nvar field = GFJsonDocumentReader\nfunc run():\n'
+			'\tvar reader = null\n\tvar write = func():\n\t\treader = GFJsonDocumentReader\n'
+			'\t\treader.parse_text("{}", 0)\n\t\tself.field = null\n'
+			'\twrite.call()\n\tif reader: reader.parse_text("{}", 0)\n\tif field: field.parse_text("{}", 0)\n',
+			{"default": "allow", "deny": ["GFJsonDocumentReader.parse_text"]},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([hit["line"] for hit in stats["violation"]], [7])
+		self.assertEqual({item["symbol"] for item in stats["unresolved"]}, {"field"})
+
+	def test_module_api_literal_source_names_keep_ownership_and_per_module_coverage(self) -> None:
+		data = self._audit_fixture("extends Node\n", {"default": "deny"})
+		app, pure = data["architecture"]["modules"]
+		app["gf_api"] = {"default": "allow"}
+		contract = self.project_root / DEFAULT_CONTRACT_PATH
+		contract.write_text(json.dumps(data), encoding="utf-8")
+		root = self.project_root / "features/pure"
+		(root / "part[0]").mkdir()
+		(root / "value.gd").rename(root / "value[0].gd")
+		nested = root / "part[0]/value.gd"
+		nested.write_text("extends Node\n", encoding="utf-8")
+		result = snapshot.inspect_project(self.project_root).validation_result()
+		self.assertTrue(result["ok"], result["drift"])
+		self.assertEqual(result["module_api_analysis"]["modules"][1]["scanned_scripts"], 2)
+		for path in (nested, root / "value[0].gd"):
+			path.write_text("extends Node\nfunc run(): return Gf.has_architecture()\n", encoding="utf-8")
+		result = snapshot.inspect_project(self.project_root).validation_result()
+		stats = result["module_api_analysis"]["modules"][1]
+		self.assertFalse(result["ok"])
+		self.assertTrue(stats["complete"])
+		self.assertEqual({item["source_path"] for item in stats["violation"]}, {
+			"res://features/pure/part[0]/value.gd", "res://features/pure/value[0].gd",
+		})
+		cut = api_policy.analyze_api_package_policy(self.project_root, load_contract(self.project_root), max_script_bytes=16)
+		app_stats, pure_stats = cut["module_api_analysis"]["modules"]
+		self.assertTrue(app_stats["complete"])
+		self.assertIn("source_scan_incomplete", pure_stats["coverage_issues"])
+		pure["roots"] = ["res://features/pure/part[0]"]
+		contract.write_text(json.dumps(data), encoding="utf-8")
+		self.assertFalse(load_contract(self.project_root)["ok"])
+
 	def test_module_api_rebinds_self_and_bare_members_in_the_same_method_only(self) -> None:
 		call = '.load("res://addons/gf/kernel/core/gf_json_document_reader.gd").parse_text("{}", 0)'
 		local = 'class Local:\n\tfunc load(_path): return self\n\tfunc parse_text(_text, _n): return {}\n'
