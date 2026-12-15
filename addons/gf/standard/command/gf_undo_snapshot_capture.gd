@@ -76,10 +76,20 @@ var _packed_index: int = 0
 ## @api private
 var _text_offset: int = 0
 
-## 桶内只通过 is_same 判断引用身份。
+## 首次只记先序位置。指纹重复时才分配分块候选桶，身份仍由 is_same 决定。
 ## [br]
 ## @api private
-var _buckets: Dictionary[int, _Bucket] = {}
+var _buckets: Dictionary[int, Variant] = {}
+
+## 建索引时记下新增指纹，复制时逐块回收，避免一次性枚举所有键。
+## [br]
+## @api private
+var _fingerprints: PackedInt64Array = PackedInt64Array()
+
+## 尚未回收的首个指纹。
+## [br]
+## @api private
+var _retired: int = 0
 
 ## 当前桶尚未检查的第一个候选。
 ## [br]
@@ -89,17 +99,12 @@ var _offset: int = 0
 ## 重复容器位置到首次出现位置的映射。
 ## [br]
 ## @api private
-var _aliases: Dictionary[int, int] = {}
+var _aliases: PackedInt32Array = PackedInt32Array()
 
 ## 首次复制的位置到读回序号的映射。
 ## [br]
 ## @api private
-var _slots: Dictionary[int, int] = {}
-
-## 先序复制结果，包含已打开和已完成的容器。
-## [br]
-## @api private
-var _copies: Array = []
+var _slots: PackedInt32Array = PackedInt32Array()
 
 ## 正在接收子项的目标容器。
 ## [br]
@@ -201,13 +206,22 @@ func _finish_container(available: int) -> int:
 		)
 		return 0
 	var fingerprint: int = _hashes[-1]
-	var bucket: _Bucket = _buckets.get(fingerprint)
-	if bucket == null:
+	var candidate: Variant = _buckets.get(fingerprint)
+	var bucket: _Bucket
+	if candidate == null:
+		_buckets[fingerprint] = slot
+		var _tracked: bool = _fingerprints.append(fingerprint)
+	elif candidate is int:
+		var first: int = candidate
 		bucket = _Bucket.new()
+		bucket.blocks.append([_scan.preorder[first]])
+		var _first_added: bool = bucket.slots.append(first)
 		_buckets[fingerprint] = bucket
+	else:
+		bucket = candidate
 	var extra: int = 0
 	var canonical: int = slot
-	if _offset < bucket.slots.size():
+	if bucket != null:
 		@warning_ignore("integer_division")
 		var block: Array = bucket.blocks[_offset / _BLOCK]
 		var start: int = _offset % _BLOCK
@@ -225,6 +239,10 @@ func _finish_container(available: int) -> int:
 			).find_custom(is_same.bind(value))
 		if index >= 0:
 			canonical = bucket.slots[_offset + index]
+			if _aliases.is_empty():
+				# 根节点不可能被后代引用，零保留给首次出现的位置。
+				var _allocated: int = _aliases.resize(_scan.preorder.size())
+				_aliases.fill(0)
 			_aliases[slot] = canonical
 			extra = index
 		else:
@@ -232,7 +250,7 @@ func _finish_container(available: int) -> int:
 			extra = count - 1
 			if _offset < bucket.slots.size():
 				return extra
-	if canonical == slot:
+	if canonical == slot and bucket != null:
 		if bucket.slots.size() % _BLOCK == 0:
 			bucket.blocks.append([])
 		var block: Array = bucket.blocks[-1]
@@ -320,14 +338,34 @@ func _mix(part: int) -> void:
 ## [br]
 ## @api private
 func _start_copy() -> void:
+	if not _aliases.is_empty():
+		var _allocated: int = _slots.resize(_scan.preorder.size())
 	_cursor = 0
 	stage = &"copy"
+
+
+## 每次复制至多释放一个候选块。每个块至少对应一个首次出现的非根容器，
+## 这些容器都要复制一次，因此最后一次复制完成前必定能排空索引。
+## [br]
+## @api private
+func _retire_index_block() -> void:
+	var fingerprint: int = _fingerprints[_retired]
+	var candidate: Variant = _buckets[fingerprint]
+	if candidate is _Bucket:
+		var bucket: _Bucket = candidate
+		if bucket.blocks.size() > 1:
+			var _removed: Variant = bucket.blocks.pop_back()
+			return
+	var _erased: bool = _buckets.erase(fingerprint)
+	_retired += 1
 
 
 ## 单次最多打开或完成一个容器。字典键完全构造后才插入。
 ## [br]
 ## @api private
 func _copy() -> void:
+	if _retired < _fingerprints.size():
+		_retire_index_block()
 	if not _outputs.is_empty() and _outputs[-1].end == _cursor:
 		var complete: _Output = _outputs.pop_back()
 		_attach(complete.value)
@@ -335,15 +373,15 @@ func _copy() -> void:
 	var slot: int = _cursor
 	_cursor += 1
 	var source: Variant = _scan.preorder[slot]
+	_scan.preorder[slot] = null
 	if not _is_container(typeof(source)):
 		_attach(source)
 		return
-	if _aliases.has(slot):
-		var previous: int = _slots[_aliases[slot]]
-		var _linked: bool = links.append(previous)
-		_copies.append(null)
+	if not _aliases.is_empty() and _aliases[slot] != 0:
+		var original: int = _aliases[slot]
+		var _linked: bool = links.append(_slots[original])
 		_cursor = _scan.ends[slot]
-		_attach(_copies[previous])
+		_attach(_scan.preorder[original])
 		return
 	var copy: Variant
 	if source is Array:
@@ -362,7 +400,8 @@ func _copy() -> void:
 	if not _aliases.is_empty():
 		_slots[slot] = links.size()
 		var _allocated: bool = links.append(-1)
-		_copies.append(copy)
+		# 原输入位置已消费，复用它保存后续别名所需的副本。
+		_scan.preorder[slot] = copy
 	if _cursor < _scan.ends[slot]:
 		var frame: _Output = _Output.new()
 		frame.value = copy

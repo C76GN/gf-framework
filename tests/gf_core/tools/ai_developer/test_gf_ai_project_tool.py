@@ -2846,6 +2846,50 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		self.assertEqual([i["line"] for i in stats["violation"]], [10, 11, 12])
 		self.assertEqual(stats["allowed"][-1]["symbol"], "GFJsonDocumentReader.Root.ARRAY")
 
+	def test_module_api_node_path_receivers_match_the_engine(self) -> None:
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		source = Path(__file__).with_name("module_node_paths.gd.txt").read_text(encoding="utf-8")
+		member = "Gf.has_architecture"
+		local = "extends Node\nfunc local_nodes():" + source.split("func local_nodes():")[1].split("func direct()")[0]
+		for script, denied, expected in (
+			(source, member, 9),
+			(source.replace("# C:\\", ""), member, 9),
+			(local, "Gf", 0),
+			(local + "func child(): return $Parent/%Gf\n", "Gf", 0),
+			('extends Node\nfunc format_svc(): return "%s" % Gf\n', "Gf", 1),
+			('extends Node\nfunc absolute(): return $"/root/Gf".has_architecture()\n', member, 1),
+		):
+			with self.subTest(script=script, denied=denied):
+				self._audit_fixture(script, {"default": "allow", "deny": [denied]})
+				output = io.StringIO()
+				with contextlib.redirect_stdout(output):
+					code = cli.main(["validate", "--project-root", str(self.project_root)])
+				result = json.loads(output.getvalue())
+				stats = result["module_api_analysis"]["modules"][0]
+				self.assertEqual((code, result["ok"]), (int(expected > 0), expected == 0))
+				self.assertTrue(stats["complete"], stats)
+				self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (expected, 0))
+				self.assertTrue(all(i["symbol"] == denied for i in stats["violation"]))
+				if not expected:
+					self.assertEqual(stats["allowed_count"], 0)
+
+	def test_module_api_string_constants_cross_scopes_without_freezing_mutable_values(self) -> None:
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		self._audit_fixture(
+			'extends Node\nconst PATH = ^"/root/Gf"\n'
+			'func lookup():\n\tconst FIRST = (PATH)\n\tconst NEXT = FIRST\n'
+			'\tvar path = NEXT\n\tpath = "Gf"\n\tget_node(path)\n'
+			'\treturn [get_node(NEXT), get_node(NEXT).has_architecture()]\n',
+			{"default": "allow", "deny": ["Gf"]},
+		)
+		stats = snapshot.inspect_project(self.project_root).validation_result()["module_api_analysis"]["modules"][0]
+		self.assertTrue(stats["complete"], stats)
+		self.assertEqual([(i["line"], i["symbol"]) for i in stats["violation"]], [
+			(9, "Gf"), (9, "Gf.has_architecture"),
+		])
+
 	def test_module_api_argument_lambdas_and_typed_dispatch_match_the_engine(self) -> None:
 		source = Path(__file__).with_name("module_dispatch.gd.txt").read_text(encoding="utf-8")
 		member = "GFJsonDocumentReader.parse_text"

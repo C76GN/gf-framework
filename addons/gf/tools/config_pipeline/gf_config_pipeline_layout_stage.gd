@@ -878,13 +878,13 @@ func _read_xlsx_workbook_sheets(
 	var relationships: Dictionary = GFVariantData.get_option_dictionary(parsed_relationships, "relationships")
 	var used_relations: Dictionary = {}
 	var used_ids: Dictionary = {}
-	var used_paths: Dictionary = {}
+	var used_paths: Dictionary = GFVariantData.get_option_dictionary(parsed_relationships, "other_parts")
 	var archive_paths: Dictionary = {}
 	for entry: String in files:
 		archive_paths[entry] = true
 	for sheet: Dictionary in sheets:
 		var relation_id: String = GFVariantData.get_option_string(sheet, "relation_id")
-		var target: String = GFVariantData.get_option_string(relationships, relation_id)
+		var worksheet_path: String = GFVariantData.get_option_string(relationships, relation_id)
 		var sheet_id: int = GFVariantData.get_option_int(
 			sheet,
 			"sheet_id",
@@ -892,20 +892,16 @@ func _read_xlsx_workbook_sheets(
 		)
 		if (
 			used_relations.has(relation_id)
-			or target.strip_edges().is_empty()
+			or GFVariantData.get_option_string(sheet, "name").strip_edges().is_empty()
+			or worksheet_path.is_empty()
+			or used_paths.has(worksheet_path)
+			or not archive_paths.has(worksheet_path)
 			or sheet_id < 0
 			or used_ids.has(sheet_id)
 		):
 			return _xlsx_relationship_failure()
 		used_relations[relation_id] = true
 		used_ids[sheet_id] = true
-		var worksheet_path: String = _normalize_xlsx_relationship_target("xl/workbook.xml", target)
-		if (
-			worksheet_path.is_empty()
-			or used_paths.has(worksheet_path)
-			or not archive_paths.has(worksheet_path)
-		):
-			return _xlsx_relationship_failure()
 		used_paths[worksheet_path] = true
 		sheet["path"] = worksheet_path
 	return {
@@ -1082,6 +1078,14 @@ func _parse_xlsx_workbook_relationships(bytes: PackedByteArray, budget: GFConfig
 		)
 		return failure
 
+	# 工作簿本身、包元数据和其他类型的内部部件不能充当工作表。
+	var other_parts: Dictionary = {
+		"xl/workbook.xml": true,
+		"xl/sharedStrings.xml": true,
+		"xl/styles.xml": true,
+		"xl/calcChain.xml": true,
+		"[Content_Types].xml": true,
+	}
 	var extension_depth: int = 0
 	var read_error: Error = OK
 	while true:
@@ -1111,8 +1115,23 @@ func _parse_xlsx_workbook_relationships(bytes: PackedByteArray, budget: GFConfig
 		if relation_id.strip_edges().is_empty() or result.has(relation_id):
 			return _xlsx_relationship_failure()
 		var target: String = _get_xml_attribute(parser, "Target")
-		var mode: String = _get_xml_attribute(parser, "TargetMode")
-		result[relation_id] = target if mode in ["", "Internal"] else ""
+		var relation_type: String = _get_xml_attribute(parser, "Type")
+		result[relation_id] = ""
+		if parser.has_attribute("TargetMode") and _get_xml_attribute(parser, "TargetMode") != "Internal":
+			continue
+		if (
+			target.strip_edges().is_empty()
+			or target.contains(":")
+			or target.contains("#")
+			or target.contains("?")
+		):
+			continue
+		var path: String = _normalize_xlsx_relationship_target("xl/workbook.xml", target)
+		if relation_type in ["http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet", "http://purl.oclc.org/ooxml/officeDocument/relationships/worksheet",]:
+			if path.get_extension().to_lower() == "xml" and not path.contains("/_rels/"):
+				result[relation_id] = path
+		else:
+			other_parts[path] = true
 	if read_error != ERR_FILE_EOF:
 		var failure: Dictionary = { "success": false, "relationships": result, }
 		GFDiagnosticMessage.set_field(
@@ -1128,6 +1147,7 @@ func _parse_xlsx_workbook_relationships(bytes: PackedByteArray, budget: GFConfig
 	return {
 		"success": true,
 		"relationships": result,
+		"other_parts": other_parts,
 		"error": "",
 	}
 
@@ -1154,18 +1174,23 @@ func _select_xlsx_sheets(
 			)
 		names = options["sheet_names"]
 	else:
-		var name: String = GFVariantData.get_option_string(options, "sheet_name")
-		if name.is_empty():
-			var index: int = GFVariantData.get_option_int(
-				options,
-				"sheet_index",
-				0
+		var raw_index: Variant = options.get("sheet_index", 0)
+		var raw_name: Variant = options.get("sheet_name", "")
+		var valid_name: bool = raw_name is String or raw_name is StringName
+		if not raw_index is int or not valid_name:
+			return _make_layout_failure(
+				"invalid_sheet_selection",
+				GFDiagnosticMessage.create("config_pipeline.validation.invalid_sheet_selector", "sheet_index must be an integer and sheet_name must be a string."),
+				source_path
 			)
-			if index < 0 or index >= sheets.size():
-				return _make_xlsx_parse_failure(
-					GFDiagnosticMessage.create("config_pipeline.validation.missing_xlsx_sheet", "XLSX sheet not found."),
-					source_path
-				)
+		var index: int = raw_index
+		if index < 0 or index >= sheets.size():
+			return _make_xlsx_parse_failure(
+				GFDiagnosticMessage.create("config_pipeline.validation.missing_xlsx_sheet", "XLSX sheet not found."),
+				source_path
+			)
+		var name: String = str(raw_name)
+		if name.is_empty():
 			name = GFVariantData.get_option_string(
 				sheets[index],
 				"name"
@@ -1955,6 +1980,7 @@ func _xlsx_names_valid(
 		if bindings[prefix] != document_uri:
 			return false
 	var has_id: bool = false
+	var attributes: Dictionary[String, bool] = {}
 	for index: int in range(parser.get_attribute_count()):
 		var key: String = parser.get_attribute_name(index)
 		if key == "xmlns" or key.begins_with("xmlns:"):
@@ -1964,6 +1990,12 @@ func _xlsx_names_valid(
 			return false
 		if names.size() == 2 and not bindings.has(names[0]):
 			return false
+		# 默认命名空间不作用于属性。不同前缀也可能指向同一个展开名。
+		var uri: String = bindings[names[0]] if names.size() == 2 else ""
+		var expanded: String = uri + "\n" + names[-1]
+		if attributes.has(expanded):
+			return false
+		attributes[expanded] = true
 		if extension:
 			continue
 		if local != "sheet" or names[-1] != "id":
@@ -2074,6 +2106,16 @@ func _get_xlsx_xml_structure_error(
 					)
 				root_seen = true
 				root_was_empty = parser.is_empty()
+			if not in_extension:
+				var local: String = _xlsx_local_name(node_name)
+				if expected_root == "workbook" and local == "sheet":
+					valid = (
+						valid
+						and element_stack.size() == 2
+						and _xlsx_local_name(element_stack[-1]) == "sheets"
+					)
+				if expected_root == "Relationships" and local == "Relationship":
+					valid = valid and element_stack.size() == 1
 			if not valid or not _xlsx_names_valid(
 				parser,
 				bindings,
@@ -2083,7 +2125,7 @@ func _get_xlsx_xml_structure_error(
 			):
 				return GFDiagnosticMessage.create(
 					"config_pipeline.validation.xlsx_xml_namespace",
-					"XLSX %s parse failed: invalid namespace on %s.",
+					"XLSX %s parse failed: invalid namespace, attribute or element placement on %s.",
 					[entry_path, node_name]
 				)
 			if not budget.check_depth(

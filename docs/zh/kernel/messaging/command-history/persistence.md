@@ -12,7 +12,7 @@ var saved_data_array: Array = history.serialize_history()
 
 离线恢复示例显式使用 `try_set_snapshot_blocking()` 隔离无环纯数据并保留共享容器，拒绝运行时引用及循环。项目若把历史导出为 JSON 等值树格式，需要自行编码和重建共享关系。构建器要检查结果中的 `ok`，失败时返回 `null`，避免把缺失快照的命令加入历史。
 
-反序列化历史记录时，框架层不感知具体 Command 类型，需要外部传入构建器实现控制反转。
+使用 `deserialize_history()` 或 `deserialize_full_history()` 时，项目提供构建器还原具体命令。历史工具在注入依赖后检查每条命令，并在替换历史前复查全部候选。任一条目的快照仍在捕获、已取消或失败时，整次恢复被拒绝，原撤销栈和重做栈保持不变。若命令已用独立的差量或逆操作替代失败的快照，须先调用 `mark_custom_undo_ready()`。从未请求快照的命令仍由构建器保证可撤销。
 
 ```gdscript
 var history := Gf.get_utility(GFCommandHistoryUtility) as GFCommandHistoryUtility

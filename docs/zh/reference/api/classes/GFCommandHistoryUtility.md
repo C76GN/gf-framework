@@ -407,7 +407,7 @@ func serialize_full_history() -> Dictionary:
 func deserialize_history(data_array: Array, command_builder: Callable) -> void:
 ```
 
-通过构造器从纯数据恢复撤销栈。 构建任意条目失败时保持原撤销栈和重做栈不变。
+通过构造器从纯数据恢复撤销栈。 依赖注入后检查撤销数据是否就绪。任一命令构建失败或撤销数据未就绪时保留原撤销栈和重做栈。
 
 参数：
 
@@ -431,7 +431,7 @@ func deserialize_history(data_array: Array, command_builder: Callable) -> void:
 func deserialize_full_history(data: Dictionary, command_builder: Callable) -> void:
 ```
 
-通过构造器从完整历史数据恢复撤销栈与重做栈。 构建任意条目失败时保持原撤销栈和重做栈不变。
+通过构造器从完整历史数据恢复撤销栈与重做栈。 依赖注入后检查撤销数据是否就绪。任一命令构建失败或撤销数据未就绪时保留原撤销栈和重做栈。
 
 参数：
 

@@ -168,11 +168,10 @@ def _logical_lines(lines: list[str], tokens: list[SourceToken]) -> Iterator[tupl
 	"""Keep an entire suite header and its inline body together, including semicolons."""
 	start = depth = 0
 	for i, token in enumerate(tokens):
-		if i and not depth and token.line != tokens[i - 1].line:
-			if not lines[tokens[i - 1].line - 1].rstrip().endswith("\\"):
-				line = lines[tokens[start].line - 1]
-				yield len(line) - len(line.lstrip(" \t")), tokens[start:i]
-				start = i
+		if i and not depth and token.line_break:
+			line = lines[tokens[start].line - 1]
+			yield len(line) - len(line.lstrip(" \t")), tokens[start:i]
+			start = i
 		if token.kind == "punctuation":
 			if token.value in ("(", "[", "{"):
 				depth += 1
@@ -286,10 +285,7 @@ def _split(level: int, line: list[SourceToken], pattern: bool, lines: list[str])
 	lambdas: list[_Lambda] = []
 	for n, token in enumerate(line):
 		at_body = bool(lambdas and depth == lambdas[-1].depth)
-		if (
-			at_body and token.line != line[n - 1].line
-			and not lines[line[n - 1].line - 1].rstrip().endswith("\\")
-		):
+		if at_body and token.line_break:
 			if start < n:
 				yield Statement(level, line[start:n])
 			start = n
@@ -465,7 +461,9 @@ def statements(
 						if equal is not None:
 							if kind == "const":
 								owner.constants.add(name)
-							fields[owner, name] = (scope, tokens[equal + 1:], kind == "const")
+							# The top-level property colon introduces accessors, outside the initializer.
+							end = next((i for i in _level(tokens, equal + 1) if punct(tokens, i, ":")), len(tokens))
+							fields[owner, name] = (scope, tokens[equal + 1:end], kind == "const")
 				break
 	# Link local bases first so types and initializer dependencies see inherited declarations.
 	deferred = []

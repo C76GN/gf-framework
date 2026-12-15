@@ -727,7 +727,7 @@ func test_pipeline_xlsx_resolves_scoped_namespace_uris() -> void:
 	var workbook: String = _xlsx_workbook_xml("Items").replace("xmlns:r=", "xmlns:z=").replace("r:id=", "z:id=")
 	var strings: String = '<x:sst xmlns:x="%s"><ext xmlns:x="urn:other"/><x:si><x:t>apple</x:t></x:si></x:sst>' % main
 	var rels: String = '<p:Relationships xmlns:p="http://schemas.openxmlformats.org/package/2006/relationships">'
-	rels += '<p:Relationship Id="rId1" Target="worksheets/sheet1.xml"/></p:Relationships>'
+	rels += '<p:Relationship Id="rId1" Type="%s/worksheet" Target="worksheets/sheet1.xml"/></p:Relationships>' % rel
 	var valid: Dictionary = {
 		"workbook": workbook,
 		"relationships": rels,
@@ -774,7 +774,10 @@ func test_pipeline_xlsx_resolves_scoped_namespace_uris() -> void:
 func test_strict_xlsx_export_preserves_sheet_order_across_prefixes_and_rejects_invalid_parts() -> void:
 	var uri: String = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 	var workbook: String = _xlsx_workbook_xml("First").replace("</sheets>", '<sheet name="Second" sheetId="2" r:id="rId2"/></sheets>')
-	var rels: String = _xlsx_workbook_relationships_xml().replace("sheet1.xml", "sheet2.xml").replace("</Relationships>", '<Relationship Id="rId2" Target="worksheets/sheet1.xml"/></Relationships>')
+	var rels: String = _xlsx_workbook_relationships_xml().replace("sheet1.xml", "sheet2.xml").replace(
+		"</Relationships>",
+		_worksheet_relation(2).replace("sheet2.xml", "sheet1.xml") + "</Relationships>"
+	)
 	var sheet: String = _xlsx_sheet_xml(
 		[
 			PackedStringArray(
@@ -921,7 +924,10 @@ func _prefix_xlsx_part(xml: String, prefix: String) -> String:
 
 func test_xlsx_sheet_ids_normalize_xml_whitespace_and_check_unsigned_range() -> void:
 	var workbook: String = _xlsx_workbook_xml("First").replace("</sheets>", '<sheet name="Second" sheetId="2" r:id="rId2"/></sheets>')
-	var relationships: String = _xlsx_workbook_relationships_xml().replace("</Relationships>", '<Relationship Id="rId2" Target="worksheets/sheet2.xml"/></Relationships>')
+	var relationships: String = _xlsx_workbook_relationships_xml().replace(
+		"</Relationships>",
+		_worksheet_relation(2) + "</Relationships>"
+	)
 	var xml: String = _xlsx_sheet_xml(
 		[
 			PackedStringArray(["id"]),
@@ -996,13 +1002,144 @@ func test_xlsx_sheet_ids_normalize_xml_whitespace_and_check_unsigned_range() -> 
 			)
 
 
+func test_strict_xlsx_checks_index_and_all_relationships_before_writing() -> void:
+	var root: String = "user://gf_xlsx_selection_" + GFUuid.generate_v4()
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = &"selection"
+	profile.output_path = _track_path(root + ".tres")
+	var path: String = _track_path(root + "-profile.tres")
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.source_path = root + ".xlsx"
+	source.table_name = &"items"
+	source.schema = _make_item_schema()
+	profile.sources.append(source)
+	var runner: GFConfigPipelineRunner = GFConfigPipelineRunner.new()
+	var workbook: String = _xlsx_workbook_xml("First").replace("</sheets>", '<sheet name="Second" sheetId="2" r:id="rId2"/></sheets>')
+	var rels: String = _xlsx_workbook_relationships_xml().replace(
+		"</Relationships>",
+		_worksheet_relation(2) + "</Relationships>"
+	)
+	var sheet: String = _xlsx_sheet_xml(
+		[
+			PackedStringArray(
+				[
+					"id",
+					"name",
+					"power",
+				]
+			),
+			PackedStringArray(
+				[
+					"1",
+					"apple",
+					"9",
+				]
+			),
+		]
+	)
+	var parts: Dictionary = {
+		"workbook": workbook,
+		"relationships": rels,
+		"worksheet": sheet,
+		"second_sheet": sheet.replace("apple", "pear"),
+	}
+	var valid: Array[Dictionary] = [
+		{},
+		{ "index": 0, "second_sheet": "<invalid/>" },
+		{ "index": 1 },
+		{ "index": 1, "relationships": rels.replace("http://schemas.openxmlformats.org/officeDocument/2006/", "http://purl.oclc.org/ooxml/officeDocument/") },
+	]
+	var invalid: Array[Dictionary] = [
+		{ "workbook": workbook.replace('sheetId="1"', 'sheetId="1" sheetId="2"') },
+		{ "workbook": workbook.replace('name="First"', 'name="First" name="Second"') },
+		{ "relationships": rels.replace('Id="rId2"', 'Id="rId2" Id="rId2"') },
+		{ "relationships": rels.replace('Target="worksheets/sheet1.xml"', 'Target="worksheets/sheet1.xml" Target="worksheets/sheet2.xml"') },
+		{ "relationships": rels.replace('/worksheet"', '/styles"') },
+		{
+			"relationships": rels.replace(
+				_worksheet_relation(2),
+				_worksheet_relation(2).replace('/worksheet"', '/styles"')
+			),
+		},
+		{
+			"relationships": rels.replace(
+				_worksheet_relation(2),
+				'<Relationship Id="rId2" Target="worksheets/sheet2.xml"/>'
+			),
+		},
+		{ "relationships": rels.replace('Id="rId2"', 'Id="rId2" TargetMode="External"') },
+		{ "relationships": rels.replace("worksheets/sheet2.xml", "./workbook.xml") },
+		{ "index": 1, "second_sheet": "<invalid/>" },
+	]
+	for value: Variant in [
+		"oops",
+		"1",
+		-0.5,
+		1.75,
+		1.0,
+		-1,
+		2,
+		false,
+		null,
+		{},
+	]:
+		invalid.append({ "index": value })
+	var options: Dictionary = { "strict": true, "write_manifest": false }
+	var cases: Array[Dictionary] = valid + invalid
+	for index: int in cases.size():
+		var variant: Dictionary = cases[index]
+		var xlsx: Dictionary = parts.merged(variant, true)
+		source.parse_options = {}
+		if xlsx.has("index"):
+			source.parse_options["sheet_index"] = xlsx["index"]
+		var _xlsx: String = _write_xlsx_with_xml_overrides(
+			source.source_path,
+			"First",
+			[],
+			xlsx
+		)
+		assert_eq(
+			ResourceSaver.save(profile, path),
+			OK
+		)
+		var before: String = FileAccess.get_sha256(profile.output_path) if FileAccess.file_exists(profile.output_path) else ""
+		var dry: Dictionary = runner.export_profile_path(
+			path,
+			options.merged({ "dry_run": true })
+		)
+		var saved: Dictionary = runner.export_profile_path(path, options)
+		var expected: bool = index < valid.size()
+		assert_eq(
+			GFVariantData.get_option_bool(dry, "success"),
+			expected,
+			str(variant)
+		)
+		assert_eq(
+			GFVariantData.get_option_bool(saved, "success"),
+			expected,
+			str(variant)
+		)
+		if expected and saved["success"]:
+			var db: GFConfigDatabaseResource = _load_database_resource(profile.output_path)
+			var item_name: String = db.tables[0].records[0].name
+			assert_eq(
+				item_name,
+				"pear" if variant.get("index") == 1 else "apple"
+			)
+		else:
+			assert_eq(
+				FileAccess.get_sha256(profile.output_path),
+				before
+			)
+
+
 func test_xlsx_selectors_share_one_validated_sheet_identity() -> void:
 	var second: String = '<sheet name="Second" sheetId="2" r:id="rId2"/>'
 	var workbook: String = _xlsx_workbook_xml("First").replace(
 		"</sheets>",
 		second + "</sheets>"
 	)
-	var relation: String = '<Relationship Id="rId2" Target="worksheets/sheet2.xml"/>'
+	var relation: String = _worksheet_relation(2)
 	var rels: String = _xlsx_workbook_relationships_xml().replace(
 		"</Relationships>",
 		relation + "</Relationships>"
@@ -1077,7 +1214,7 @@ func test_sheet_order_requires_unambiguous_relationships_and_ignores_extensions(
 		"</sheets>",
 		second + "</sheets>"
 	)
-	var relation: String = '<Relationship Id="rId2" Target="worksheets/sheet2.xml"/>'
+	var relation: String = _worksheet_relation(2)
 	var rels: String = _xlsx_workbook_relationships_xml().replace(
 		"</Relationships>",
 		relation + "</Relationships>"
@@ -2264,7 +2401,10 @@ func test_pipeline_profile_validates_all_output_uris_before_database_preflight()
 
 func test_trace_selects_workbook_sheets_from_frozen_build_evidence() -> void:
 	var workbook: String = _xlsx_workbook_xml("Archive").replace("</sheets>", '<sheet name="LiveA" sheetId="2" r:id="rId2"/><sheet name="LiveB" sheetId="3" r:id="rId3"/></sheets>')
-	var rels: String = _xlsx_workbook_relationships_xml().replace("</Relationships>", '<Relationship Id="rId2" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Target="worksheets/sheet3.xml"/></Relationships>')
+	var rels: String = _xlsx_workbook_relationships_xml().replace(
+		"</Relationships>",
+		_worksheet_relation(2) + _worksheet_relation(3) + "</Relationships>"
+	)
 	var header: PackedStringArray = PackedStringArray(
 		[
 			"id",
@@ -6449,8 +6589,15 @@ func _xlsx_workbook_xml(sheet_name: String) -> String:
 	return ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + ("<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">") + "<sheets><sheet name=\"%s\" sheetId=\"1\" r:id=\"rId1\"/></sheets>" % _xml_escape(sheet_name) + "</workbook>")
 
 
+func _worksheet_relation(index: int) -> String:
+	return (
+		'<Relationship Id="rId%d" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet%d.xml"/>'
+		% [index, index]
+	)
+
+
 func _xlsx_workbook_relationships_xml() -> String:
-	return ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" + ("<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/>") + "</Relationships>")
+	return ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" + _worksheet_relation(1) + "</Relationships>")
 
 
 func _xlsx_sheet_xml(rows: Array[PackedStringArray]) -> String:

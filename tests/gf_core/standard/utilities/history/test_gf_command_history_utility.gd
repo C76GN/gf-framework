@@ -1816,6 +1816,114 @@ func test_deserialize_full_history_failure_preserves_existing_stacks() -> void:
 	assert_push_error("[GFCommandHistoryUtility][command_history_utility.builder_result_invalid] deserialize_full_history failed: builder did not return a GFUndoableCommand.")
 
 
+func test_history_restore_requires_current_undo_data_on_both_stacks() -> void:
+	_history.record(GFUndoableCommand.new())
+	_history.record(GFUndoableCommand.new())
+	assert_true(_history.undo_last())
+	var old_undo: Array[GFUndoableCommand] = _history.get_undo_history()
+	var old_redo: Array[GFUndoableCommand] = _history.get_redo_history()
+	var cmd: DeltaCommand = DeltaCommand.new()
+	var _report: Dictionary = cmd.try_set_snapshot(
+		[1],
+		GFExecutionBudget.new({ "max_steps": 1 })
+	)
+	var builder: Callable = func(_row: Dictionary) -> GFUndoableCommand:
+		return cmd
+	_history.deserialize_history(
+		[{}],
+		builder
+	)
+	_assert_history_identity(
+		old_undo,
+		old_redo,
+		"捕获失败"
+	)
+	assert_push_error("[GFCommandHistoryUtility][command_history_utility.history_undo_not_ready] Cannot restore history before undo data is ready.")
+
+	var operation: GFUndoSnapshotOperation = cmd.begin_set_snapshot(GFUndoSnapshotSource.take_exclusive([1]))
+	var data: Dictionary = {
+		"undo": [{}],
+		"redo": [
+			{ "last": true },
+		],
+	}
+	var full_builder: Callable = func(row: Dictionary) -> GFUndoableCommand:
+		return cmd if row.has("last") else GFUndoableCommand.new()
+	for cancel: bool in [false, true]:
+		if cancel:
+			assert_true(operation.cancel())
+		_history.deserialize_full_history(data, full_builder)
+		_assert_history_identity(
+			old_undo,
+			old_redo,
+			"重做条目未就绪"
+		)
+		assert_push_error("[GFCommandHistoryUtility][command_history_utility.history_undo_not_ready] Cannot restore history before undo data is ready.")
+
+	cmd.value = 1
+	cmd.mark_custom_undo_ready()
+	_history.deserialize_history(
+		[{}],
+		builder
+	)
+	assert_true(
+		is_same(
+			_history.get_undo_history()[0],
+			cmd
+		)
+	)
+	assert_false(_history.can_redo())
+	assert_true(_history.undo_last())
+	assert_eq(cmd.value, 0)
+
+
+func test_history_restore_checks_readiness_after_dependency_injection() -> void:
+	var architecture: GFArchitecture = GFArchitecture.new()
+	_history.inject_dependencies(architecture)
+	var cmd: InjectedDeltaCommand = InjectedDeltaCommand.new()
+	var _failed: Dictionary = cmd.try_set_snapshot_blocking(self)
+	var builder: Callable = func(_row: Dictionary) -> GFUndoableCommand:
+		return cmd
+	_history.deserialize_full_history(
+		{
+			"undo": [{}],
+			"redo": [],
+		},
+		builder
+	)
+	assert_true(_history.can_undo())
+	assert_true(_history.undo_last())
+	assert_eq(cmd.value, 0)
+	architecture.dispose()
+
+
+func test_full_restore_rechecks_earlier_entries_after_building_redo() -> void:
+	_history.record(GFUndoableCommand.new())
+	var old_undo: Array[GFUndoableCommand] = _history.get_undo_history()
+	var old_redo: Array[GFUndoableCommand] = _history.get_redo_history()
+	var first: GFUndoableCommand = GFUndoableCommand.new()
+	var builder: Callable = func(row: Dictionary) -> GFUndoableCommand:
+		if row.has("last"):
+			var _failed: Dictionary = first.try_set_snapshot_blocking(self)
+			return GFUndoableCommand.new()
+		return first
+	_history.deserialize_full_history(
+		{
+			"undo": [{}],
+			"redo": [
+				{ "last": true },
+			],
+		},
+		builder
+	)
+	_assert_history_identity(
+		old_undo,
+		old_redo,
+		"后续条目使早先的捕获失效"
+	)
+	assert_push_error("[GFCommandHistoryUtility][command_history_utility.history_undo_not_ready] Cannot restore history before undo data is ready.")
+
+
 func test_history_size_limit() -> void:
 	_history.max_history_size = 2
 	var counter: CounterState = CounterState.new()
@@ -2642,6 +2750,53 @@ func test_snapshot_strategies_preserve_independent_equal_containers() -> void:
 	stepped[0]["id"] = 42
 	assert_true(stepped[-1].is_empty())
 	assert_true(sync[0].is_empty())
+
+
+func test_snapshot_copy_retires_index_blocks_before_the_commit_step() -> void:
+	var rows: Array = []
+	for i: int in 256:
+		rows.append([i])
+	var cmd: GFUndoableCommand = GFUndoableCommand.new()
+	var _saved: Dictionary = cmd.try_set_snapshot_blocking("old")
+	var op: GFUndoSnapshotOperation = cmd.begin_set_snapshot(GFUndoSnapshotSource.take_exclusive(rows))
+	var capture: RefCounted = op.get("_capture")
+	var buckets: Dictionary = capture.get("_buckets")
+	var initial: int = 0
+	for _step: int in 3000:
+		if op.get_stage() == &"copy":
+			initial = buckets.size()
+			break
+		var _status: StringName = op.step(GFExecutionBudget.new({ "max_steps": 1 }))
+	assert_gt(initial, 1)
+	assert_eq(
+		op.step(GFExecutionBudget.new({ "max_steps": 1 })),
+		&"pending"
+	)
+	assert_eq(
+		buckets.size(),
+		initial - 1
+	)
+	for _step: int in 3000:
+		if op.get_stage() == &"commit":
+			break
+		var _status: StringName = op.step(GFExecutionBudget.new({ "max_steps": 1 }))
+	assert_eq(
+		op.get_stage(),
+		&"commit"
+	)
+	assert_true(buckets.is_empty())
+	assert_eq(
+		str(cmd.get_snapshot()),
+		"old"
+	)
+	assert_eq(
+		op.step(GFExecutionBudget.new({ "max_steps": 1 })),
+		&"succeeded"
+	)
+	assert_eq(
+		GFVariantData.as_array(cmd.get_snapshot()),
+		rows
+	)
 
 
 func test_snapshot_shared_graph_round_trips_under_all_strategies() -> void:
@@ -3747,6 +3902,16 @@ class DeltaCommand:
 	func undo() -> Variant:
 		value = before
 		return true
+
+
+class InjectedDeltaCommand:
+	extends DeltaCommand
+
+	func inject_dependencies(architecture: GFArchitecture) -> void:
+		super.inject_dependencies(architecture)
+		before = 0
+		value = 1
+		mark_custom_undo_ready()
 
 
 class AsyncCounterCommand:

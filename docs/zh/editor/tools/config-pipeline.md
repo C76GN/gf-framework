@@ -15,7 +15,7 @@
 3. 运行 `config/examples/read_config.tscn`，应看到 Potion 和 Ether。读取示例使用真实数据库路径，通过 `GFResourceConfigProvider.from_database()` 显式创建 Provider，不要求项目安装全局配置单例。
 4. 修改 CSV 后重新导出。工作台显示旧结果已过期，不自动改写来源或执行导出。
 
-已有 CSV/XLSX 可使用 **新建任务**，填写来源、数据库名、输出目录，再保存 Profile。来源页可选择格式、表名、Sheet 和物理表头行；空 Sheet 名使用 `sheet_index`，默认首表。只读预览显示实际 Sheet、总行数和前 100 行 / 32 列。XLSX 不计算公式，可能读取 Excel 已保存的缓存值；缓存不保证最新。CSV/XLSX 类型声明错误显示真实表头或类型行及原始列，双击问题定位来源文件；JSON 没有真实坐标时不会构造行列号。
+已有 CSV/XLSX 可使用 **新建任务**，填写来源、数据库名、输出目录，再保存 Profile。来源页可选择格式、表名、Sheet 和物理表头行；非空 Sheet 名优先，空名使用 `sheet_index`。省略索引时默认首表，显式索引必须是范围内的非负 `int`，包括同时指定名称的情况。字符串、浮点数、布尔值和 `null` 均拒绝。只读预览显示实际 Sheet、总行数和前 100 行 / 32 列。XLSX 不计算公式，可能读取 Excel 已保存的缓存值；缓存不保证最新。CSV/XLSX 类型声明错误显示真实表头或类型行及原始列，双击问题定位来源文件；JSON 没有真实坐标时不会构造行列号。
 
 ### 预设、草稿与保存
 
@@ -275,19 +275,17 @@ godot --headless --path <project> -s res://addons/gf/tools/config_pipeline/gf_co
 
 CSV 与 XLSX 会复用同一套表格预处理选项：`parse_options.comment_prefixes` 可过滤本地备注行和备注列，`comment_row_prefixes` / `comment_column_prefixes` 可分开控制；`condition_symbols` 配合 `enable_condition_directives` 可保留简单 `#if SYMBOL ...` / `#endif` 块内命中的数据行。`#if` 必须至少声明一个 symbol，裸指令会在对应物理行终止导入。这些选项只处理通用表格结构，不表达业务分端规则，复杂表达式或发布矩阵仍应放在项目流水线层。
 
-XLSX 默认读取 workbook 中的第一个 sheet，也可以通过 `parse_options.sheet_name` 或 `parse_options.sheet_index` 选择工作表，通过 `parse_options.header_row` 指定普通布局的表头行。解析器限制 workbook entry 数量、行数、列数和单元格数量；`sharedStrings.xml`、`workbook.xml`、关系表和 worksheet 任一 XML 非正常结束、根不完整或存在截断尾部都会整表失败。`max_xlsx_file_bytes` 的负值只关闭项目配置的文件预算；共享 ZIP 读取边界仍有框架绝对 archive 与累计解压硬上限。结构化布局支持表头合并及显式多 sheet 合并；公式计算、样式日期语义、数据区合并填充、策划提交流程和分端发布策略由项目处理。
+XLSX 默认读取 workbook 中的第一个 sheet，也可以通过 `parse_options.sheet_name` 或 `parse_options.sheet_index` 选择工作表，通过 `parse_options.header_row` 指定普通布局的表头行。解析器限制 workbook entry 数量、行数、列数和单元格数量；`sharedStrings.xml`、`workbook.xml`、关系表和选中的 worksheet 任一 XML 非正常结束、根不完整或存在截断尾部都会整表失败。`max_xlsx_file_bytes` 的负值只关闭项目配置的文件预算；共享 ZIP 读取边界仍有框架绝对 archive 与累计解压硬上限。结构化布局支持表头合并及显式多 sheet 合并；公式计算、样式日期语义、数据区合并填充、策划提交流程和分端发布策略由项目处理。
 
 CSV / JSON / ConfigFile 的 Reader 默认用 `max_source_file_bytes = 64 MiB` 在读取前限制单文件，并与 Layout、Validation 共用本次构建的有限工作预算。文件局部限额不能替代批次累计额度；两者也不能证明原生解析峰值内存或主线程时间具有相同上界。处理不受信来源时，项目仍应收紧输入容量并执行来源级预检，必要时使用独立进程隔离。
 
-XLSX 的共享字符串按原始索引保留空项。`<si/>`、`<si></si>` 和 `<si><t/></si>` 都表示一个空字符串，仍计入 `max_xlsx_shared_strings`；后续单元格引用的索引不会因空项前移。
+选表前先核对[工作表身份与关系](config-pipeline-layout.md#xlsx-工作表身份与关系)。XLSX 的共享字符串按原始索引保留空项。`<si/>`、`<si></si>` 和 `<si><t/></si>` 都表示一个空字符串，仍计入 `max_xlsx_shared_strings`；后续单元格引用的索引不会因空项前移。
 
 `GFConfigPipelineProfile` 只表达导表任务 manifest。`GFConfigBuildProfile` 仍负责按 groups / tags 裁剪 schema 或记录，两者可以组合使用，但职责不同。
 
 `GFConfigPipelineRunner` 不解释命令行参数，不创建编辑器 UI，也不调用外部进程；`GFConfigPipelineCommand` 负责命令参数适配，同包工作台负责草稿和交互。远程拉取、策划提交流程、分端裁剪、热更新打包和加密压缩仍属于项目流水线策略。
 
 ## 从访问器反查声明
-
-XLSX 按命名空间 URI 识别工作簿、关系、共享字符串和工作表。前缀可更换或在局部重新声明。已使用的元素和工作表关系属性必须绑定到正确的 URI。每张表须有唯一的 `sheetId`（0 到 4,294,967,295，去掉两端 XML 空白并按数值判重，`0`、`+0` 和 `-00` 视为同一编号）和独立的关系 ID，关系必须指向实际存在的工作表。不同关系指向同一规范化路径时，导入失败。按名称、序号或名称列表选择时，所选表的名称必须唯一。未选中的同名表不影响其他唯一命名的表。导入器使用通用 OOXML 编号范围。面向 Office 输出时，项目还需检查 1 到 65,534 的编号限制。缺少工作簿、缺少主命名空间或把关系属性写成裸 `id` 的文件会被拒绝。请由导表工具输出完整工作簿。`extLst` 中的扩展节点不参与核心数据提取。读取前的结构、资源预算和深度检查继续生效。
 
 向 `GFConfigPipeline.trace_access_line(profile, exported, error_line)` 传入配置、单目标 `export_profile` 的成功结果和从 1 开始的访问器报错行号。成功后读取 `table`、`field` 和 `source_path`。工作表以构建时的作者 IR 为准，包含配置和调用参数的覆盖结果。单表读取 `sheet_name` 和零基 `sheet_index`。跨表合并按实际读取顺序返回 `sheet_names`，此时 `sheet_index` 为 `null`。工作表无法确认时返回 `unavailable`。有 `declaration` 时再取其 `line` 和 `column`。类型单独占一行时，声明位置仍指向物理表头。
 

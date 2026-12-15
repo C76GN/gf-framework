@@ -7,7 +7,7 @@
 ### 🚀 新增特性 (Added)
 
 - 撤销命令可在制作预览前调用 `GFUndoableCommand.check_snapshot()` 检查快照预算。备好差量或逆操作后，可通过 [`mark_custom_undo_ready()`](standard/input-flow/command-sequence/undo-history.md#改用命令自己的撤销数据) 接管撤销并终止未完成的捕获。
-- 项目可按业务模块声明 [GF 公开符号规则](editor/tools/module-api-policy.md)，在构建时定位越界引用与无法核实的调用。规则会追踪多行 lambda 内的块作用域、同文件类常量、继承的静态方法和枚举值。仅凭 GF 基类注解无法确认具体实现时，报告未决引用。
+- 项目可按业务模块声明 [GF 公开符号规则](editor/tools/module-api-policy.md)，在构建时定位越界引用与无法核实的调用。规则会区分场景节点名和全局服务名，追踪函数内常量链、带访问器的字段、多行 lambda 内的块作用域、同文件类常量、继承的静态方法和枚举值。仅凭 GF 基类注解无法确认具体实现时，报告未决引用。
 - 新增[项目回归与诊断](overview/best-practices/project-checks.md)工具和[设置与改键示例](overview/best-practices/settings-panel.md)。项目可复核 GUT 结果、文件覆盖、固定版本安装及导出包。新增按操作标记的帧时间轴、日志快照、后台空闲查询、键盘避让、历史按钮绑定、JSON Schema 导出、几何查询和确定性弱网投递计划。
 - [配置管线](editor/tools/config-pipeline.md)检查 XLSX 命名空间和工作表关系，支持按生成脚本行号批量反查输入声明。[页面对照](editor/tools/ui-review.md)增加视口输入回放、状态路径、焦点和截图差异检查。[资产浏览](editor/tools/asset-browser.md)增加图片导入预览、[文件版本复核](kernel/index.md)与批量撤销。
 - 后台 CPU 和 IO 工作可用 `context.get_cancel_token()` 让输入复制和执行预算共享同一次取消。视图在任务清理后仍可读取首次原因和时间。[后台工作](standard/utilities/io/assets-jobs-warmup/background-work.md)
@@ -124,7 +124,7 @@
 
 ### 🔧 API 变动说明 (API Changes)
 
-- [撤销快照](standard/input-flow/command-sequence/undo-history.md)移除 `set_snapshot(data)`。同步写入必须传入 `try_set_snapshot(data, budget)` 所需的执行预算，或用 `try_set_snapshot_blocking(data)` 显式允许阻塞。跨帧操作通过 `begin_set_snapshot()` 交出独占来源，为每次推进分配独立额度。单次读回保留共享容器，预算按每次出现计费。写入的 `GFExecutionBudget` 从预检开始生效。共享索引按块读取文本和定宽 Packed 数组，减少等长但内容不同的记录之间的身份比较。需要完整计量时单独调用 `check_snapshot()`。空的对象类型容器也会被拒绝。
+- [撤销快照](standard/input-flow/command-sequence/undo-history.md)移除 `set_snapshot(data)`。同步写入必须传入 `try_set_snapshot(data, budget)` 所需的执行预算，或用 `try_set_snapshot_blocking(data)` 显式允许阻塞。跨帧操作通过 `begin_set_snapshot()` 交出独占来源，为每次推进分配独立额度。单次读回保留共享容器，预算按每次出现计费。写入的 `GFExecutionBudget` 从预检开始生效。共享索引按块读取文本和定宽 Packed 数组，减少等长但内容不同的记录之间的身份比较。复制时逐步释放候选索引。恢复历史时，任一命令的撤销数据未就绪都会阻止替换原栈。需要完整计量时单独调用 `check_snapshot()`。空的对象类型容器也会被拒绝。
 - `GFExecutionBudget.cancel_token`、`bind_cancel_token()` 和纯数据复制的取消参数接受 `GFCancellationView`。`GFCancellationToken` 实现该协议，继续提供取消信号和元数据。
 - `GFRichTextValue.bbcode()` 接收独立的可信 Godot 片段，可通过变量或 token 解析器插入。边界错误时整段按文字显示。`replace_variables()` 会保留未解析显式 token 的两侧分隔符。
 
@@ -151,7 +151,7 @@
 
 ### 📘 升级指南 (Migration Guide)
 
-- 请使用带命名空间和工作簿关系的完整 XLSX。AI Developer 工具升级到契约 v7 和快照 v11。迁移前审阅模块依赖列表中的 `gf`，需要限制直接引用时在模块上显式配置 `gf_api`。未决引用默认阻止验证。可按模块设置 `gf_api.mode` 为 `report`，通过警告跟进未决引用。已确认的违规和扫描覆盖问题仍会阻止验证。使用 UID 引用时，先用匹配版本的 Godot [导入并导出映射](editor/tools/module-api-policy.md)。
+- 请使用带命名空间和工作簿关系的完整 XLSX。显式 `sheet_index` 必须是范围内的非负整数。选表前检查所有工作表的内部关系类型、目标及重复属性，按需解析选中的工作表。AI Developer 工具升级到契约 v7 和快照 v11。迁移前审阅模块依赖列表中的 `gf`，需要限制直接引用时在模块上显式配置 `gf_api`。未决引用默认阻止验证。可按模块设置 `gf_api.mode` 为 `report`，通过警告跟进未决引用。已确认的违规和扫描覆盖问题仍会阻止验证。使用 UID 引用时，先用匹配版本的 Godot [导入并导出映射](editor/tools/module-api-policy.md)。
 - 从预算读取令牌时，使用 `GFCancellationView` 类型。需要订阅信号的代码请直接保留取消源的 `GFCancellationToken`。传入无效的非空 `cancel_token` 后，预算检查会报告 `invalid_cancel_token`，请改传有效视图或显式传入 `null`。
 - 手工组装任务定义记录时，`quest_id` 和 `metric_id` 的键也必须是 `String`。使用 `to_record()` 生成的记录无需转换。
 - 空间画布完整枚举不保证槽位顺序。需要稳定展示时，收齐后按业务键排序。`read_page()` 的第一项预算限制节点和条目访问总数，将原有 `examined` 统计改为 `nodes_visited + items_examined`。[分页示例](standard/input-flow/spatial-canvas-2d.md#批量替换与分步可见集)

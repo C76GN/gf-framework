@@ -535,12 +535,15 @@ class Resolver:
 						alias = None
 					continue
 				if assignment >= 0 and access.start == assignment + 1 and access.end == len(tokens):
-					alias = "" if isinstance(owner, SourceToken) else owner
+					alias = owner
 				if isinstance(owner, str) and owner and owner != "ResourceLoader":
 					yield self._member(tokens, groups, scope, token.line, owner, access.end)
 
 			if scope.class_body:
 				continue
+			# Only a constant declaration can propagate another constant's string token.
+			if isinstance(alias, SourceToken) and not any(tokens[i - 1].value == "const" for i in declarations):
+				alias = ""
 			if assignment >= 0 and alias == "":
 				alias = self._trailing_cast(tokens, groups, assignment + 1, scope) or ""
 			for i in declarations - params:

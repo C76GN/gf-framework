@@ -625,7 +625,7 @@ func serialize_full_history() -> Dictionary:
 ## [br]
 ## @param command_builder: 负责反序列化命令实例的构造器。
 ## [br]
-## 构建任意条目失败时保持原撤销栈和重做栈不变。
+## 依赖注入后检查撤销数据是否就绪。任一命令构建失败或撤销数据未就绪时保留原撤销栈和重做栈。
 func deserialize_history(data_array: Array, command_builder: Callable) -> void:
 	if _reject_history_notification_mutation():
 		return
@@ -653,6 +653,9 @@ func deserialize_history(data_array: Array, command_builder: Callable) -> void:
 	):
 		_finish_history_operation(operation_serial)
 		return
+	if not restored_undo_stack.all(_restored_command_ready):
+		_finish_history_operation(operation_serial)
+		return
 	if not _is_history_operation_current(operation_serial, lifecycle_serial):
 		_finish_history_operation(operation_serial)
 		return
@@ -675,7 +678,7 @@ func deserialize_history(data_array: Array, command_builder: Callable) -> void:
 ## [br]
 ## @param command_builder: 负责反序列化命令实例的构造器。
 ## [br]
-## 构建任意条目失败时保持原撤销栈和重做栈不变。
+## 依赖注入后检查撤销数据是否就绪。任一命令构建失败或撤销数据未就绪时保留原撤销栈和重做栈。
 func deserialize_full_history(data: Dictionary, command_builder: Callable) -> void:
 	if _reject_history_notification_mutation():
 		return
@@ -712,6 +715,9 @@ func deserialize_full_history(data: Dictionary, command_builder: Callable) -> vo
 		operation_serial,
 		lifecycle_serial
 	):
+		_finish_history_operation(operation_serial)
+		return
+	if not restored_undo_stack.all(_restored_command_ready) or not restored_redo_stack.all(_restored_command_ready):
 		_finish_history_operation(operation_serial)
 		return
 	if not _is_history_operation_current(operation_serial, lifecycle_serial):
@@ -855,10 +861,19 @@ func _serialize_stack(stack: Array[GFUndoableCommand]) -> Array[Dictionary]:
 	return arr
 
 
-## 将数据逐项构造成命令并追加到暂存栈，期间验证操作仍有效；失败时不提交历史栈。
+## 注入后立即拒绝未就绪的命令。提交前复查，防止后续构建器改变前面命令的状态。
 ## [br]
 ## @api private
+func _restored_command_ready(cmd: GFUndoableCommand) -> bool:
+	if cmd.can_record_snapshot_for_framework():
+		return true
+	push_error("[GFCommandHistoryUtility][command_history_utility.history_undo_not_ready] Cannot restore history before undo data is ready.")
+	return false
+
+
+## 将数据逐项构造成命令并追加到暂存栈，期间验证操作仍有效。失败时不提交历史栈。
 ## [br]
+## @api private
 func _try_deserialize_stack(
 	data_array: Array,
 	command_builder: Callable,
@@ -883,6 +898,8 @@ func _try_deserialize_stack(
 			return false
 		_inject_command_dependencies(restored_cmd)
 		if not _is_history_operation_current(operation_serial, lifecycle_serial):
+			return false
+		if not _restored_command_ready(restored_cmd):
 			return false
 		restored_stack.append(restored_cmd)
 

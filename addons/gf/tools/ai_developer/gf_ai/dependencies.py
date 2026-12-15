@@ -44,6 +44,7 @@ class SourceToken:
 	value: str
 	line: int
 	raw: bool = False
+	line_break: bool = False
 
 
 @dataclass(frozen=True)
@@ -617,6 +618,29 @@ def _gdscript_escape(source: str, index: int) -> tuple[str, int]:
 	return _GDSCRIPT_ESCAPES.get(code, code), index + 2
 
 
+def _relative_node_end(source: str, start: int) -> int:
+	"""Consume the unquoted path of $Child/%Unique or %Unique/Child, leaving member access intact."""
+	end = start
+	pos = start + 1
+	while pos < len(source):
+		while pos < len(source) and source[pos] in " \t":
+			pos += 1
+		if pos < len(source) and source[pos] == "%":
+			pos += 1
+		if pos >= len(source) or not (source[pos] == "_" or source[pos].isalpha()):
+			break
+		pos += 1
+		while pos < len(source) and (source[pos] == "_" or source[pos].isalnum()):
+			pos += 1
+		end = pos
+		while pos < len(source) and source[pos] in " \t":
+			pos += 1
+		if pos >= len(source) or source[pos] != "/":
+			break
+		pos += 1
+	return end
+
+
 def _lex_text(
 	source: str,
 	*,
@@ -628,10 +652,19 @@ def _lex_text(
 	tokens: list[SourceToken] = []
 	index = 0
 	line = 1
+	line_break = after_value = False
+	depth = 0
 	length = len(source)
 	while index < length:
 		character = source[index]
+		if gdscript and character == "\\" and source.startswith(("\n", "\r\n"), index + 1):
+			index += 2 if source[index + 1] == "\n" else 3
+			line += 1
+			continue
 		if character == "\n":
+			line_break = True
+			if not depth:
+				after_value = False
 			line += 1
 			index += 1
 			continue
@@ -641,6 +674,15 @@ def _lex_text(
 				break
 			index = newline
 			continue
+		# A percent following a value is the binary operator. Quoted paths stay literals
+		# so absolute AutoLoad lookups still use the regular path resolver.
+		if gdscript and (character == "$" or (character == "%" and not after_value)):
+			end = _relative_node_end(source, index)
+			if end > index:
+				tokens.append(SourceToken("node_path", source[index:end], line, line_break=line_break))
+				index = end
+				line_break, after_value = False, True
+				continue
 		if character in ("'", '"'):
 			quote = character
 			start_line = line
@@ -690,17 +732,28 @@ def _lex_text(
 					line += 1
 				value.append(source[index])
 				index += 1
-			tokens.append(SourceToken("string", "".join(value), start_line, raw=raw_string))
+			tokens.append(SourceToken("string", "".join(value), start_line, raw=raw_string, line_break=line_break))
+			line_break, after_value = False, True
 			continue
 		if identifiers and (character == "_" or character.isalpha()):
 			start = index
 			index += 1
 			while index < length and (source[index] == "_" or source[index].isalnum()):
 				index += 1
-			tokens.append(SourceToken("identifier", source[start:index], line))
+			word = source[start:index]
+			tokens.append(SourceToken("identifier", word, line, line_break=line_break))
+			line_break = False
+			after_value = word not in ("return", "await", "if", "elif", "while", "match", "in", "not", "and", "or", "when", "else")
 			continue
-		if punctuation and character in "().,=[]:{}$^;&+-*/":
-			tokens.append(SourceToken("punctuation", character, line))
+		if punctuation and character in "().,=[]:{}$^;&+-*/%":
+			tokens.append(SourceToken("punctuation", character, line, line_break=line_break))
+			line_break = False
+			if character in "([{":
+				depth += 1
+			elif character in ")]}":
+				depth = max(0, depth - 1)
+		if not character.isspace():
+			after_value = character.isdigit() or character in ")]}"
 		index += 1
 	return tokens
 
