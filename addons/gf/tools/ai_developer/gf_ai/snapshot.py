@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -189,7 +188,7 @@ def _build_snapshot_from_contract(
 			"capability_readiness": capability_readiness,
 		},
 		"project": {
-			"godot_features": string_array_setting(project_source, "config/features"),
+			"godot_features": string_array_setting(project_source, "application", "config/features"),
 			"script_count": source_scan["script_count"],
 			"scanned_script_count": source_scan["scanned_script_count"],
 			"scanned_script_bytes": source_scan["scanned_script_bytes"],
@@ -807,20 +806,12 @@ def _framework_plugin_exists(project_root: Path) -> bool:
 		return False
 
 
-def _project_section(source: str, section_name: str) -> str:
-	section = re.search(
-		rf"(?ms)^\[{re.escape(section_name)}\]\s*(.*?)(?=^\[[^\]]+\]|\Z)",
-		source,
-	)
-	return section.group(1) if section is not None else ""
-
-
 def _enabled_extensions(source: str) -> list[str]:
-	return string_array_setting(_project_section(source, "gf"), "extensions/enabled")
+	return string_array_setting(source, "gf", "extensions/enabled")
 
 
 def _editor_plugin_enabled(source: str, plugin_path: str) -> bool:
-	return plugin_path in string_array_setting(_project_section(source, "editor_plugins"), "enabled")
+	return plugin_path in string_array_setting(source, "editor_plugins", "enabled")
 
 
 def _string_values(value: Any) -> set[str]:

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFUndoableCommand" path="addons/gf/standard/command/gf_undoable_command.gd" module="standard" extends="GFCommand" classDigest="dd5532fe5986c84bb47a573c634f54d56c2921aa5208f0f04ec1b585b2b3f310">
+<class name="GFUndoableCommand" path="addons/gf/standard/command/gf_undoable_command.gd" module="standard" extends="GFCommand" classDigest="7c05cfdc81878fde56b2f91dcc9ebb2269ec0d2f35bbf5be029a4f10f63a6bde">
 	<description>GFUndoableCommand: 可撤销命令的抽象基类。
 继承自 GFCommand，在标准命令的基础上新增撤销能力。
 子类可在修改业务数据前同步或分步保存快照，
@@ -36,7 +36,7 @@
 	<methods>
 		<member kind="method" name="execute">
 			<signature>func execute() -&gt; Variant:</signature>
-			<description>执行命令逻辑。子类必须重写此方法，并在编辑生效前确认所需的快照已保存。</description>
+			<description>执行命令逻辑。子类必须重写此方法，并在编辑生效前准备好所需的撤销数据。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">同步命令返回 null；异步命令可返回 Signal 供外部 await。</tag>
@@ -45,7 +45,7 @@
 		</member>
 		<member kind="method" name="undo">
 			<signature>func undo() -&gt; Variant:</signature>
-			<description>撤销命令。子类必须重写此方法，使用 get_snapshot() 还原状态。</description>
+			<description>撤销命令。子类必须重写此方法，使用 get_snapshot() 或命令自有的撤销数据还原状态。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">同步命令返回 null；异步命令可返回 Signal 供外部 await。</tag>
@@ -58,7 +58,7 @@
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">_execute_result: execute() 的最终返回值。</tag>
-				<tag name="return">返回 false 时，GFCommandHistoryUtility 不会记录该命令。</tag>
+				<tag name="return">返回 false 时不记录。快照未成功时，返回 true 仍需先调用 mark_custom_undo_ready() 确认替代数据。</tag>
 				<tag name="schema">_execute_result: Variant returned by execute().</tag>
 			</tags>
 		</member>
@@ -81,7 +81,7 @@
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">_execute_result: 同步返回值，或异步完成 Signal 的规范化 payload；异步最多捕获 16 个参数。</tag>
-				<tag name="return">返回 false 时，GFCommandHistoryUtility 会保留原重做栈位置并报告失败。</tag>
+				<tag name="return">返回 false 或新捕获未就绪时保留原重做栈位置。改用自有撤销数据须调用 mark_custom_undo_ready()。</tag>
 				<tag name="schema">_execute_result: Direct execute() result, null for a no-argument completion Signal, one emitted value, or an Array containing the first 2 to 16 emitted values.</tag>
 				<tag name="since">10.0.0</tag>
 			</tags>
@@ -131,6 +131,17 @@
 				<tag name="param">source: 一次性独占来源，保护所有嵌套引用。恢复编辑前调用 reclaim()。</tag>
 				<tag name="param">total_budget: 跨所有推进累计的可选整次预算。</tag>
 				<tag name="return">由调用方使用独立预算推进的操作。</tag>
+				<tag name="since">13.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="mark_custom_undo_ready">
+			<signature>func mark_custom_undo_ready() -&gt; void:</signature>
+			<description>确认命令已准备好自有撤销数据，撤销未完成的捕获并清除旧快照。
+仅在差量或逆操作已能独立撤销本次编辑时调用。可在执行时或结果钩子中调用。
+此方法不会写入历史。should_record() 和 is_redo_successful() 仍可拒绝提交。
+再次请求快照会重新要求捕获成功或显式确认新的自有撤销数据。</description>
+			<tags>
+				<tag name="api">public</tag>
 				<tag name="since">13.0.0</tag>
 			</tags>
 		</member>

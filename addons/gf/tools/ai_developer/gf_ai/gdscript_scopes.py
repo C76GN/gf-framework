@@ -20,6 +20,7 @@ class LocalClass:
 	types: dict[str, LocalClass] = field(default_factory=dict)
 	constants: set[str] = field(default_factory=set)
 	base: LocalClass | str | None = ""
+	declared_only: bool = False
 
 	def lineage(self) -> Iterator[LocalClass | str]:
 		"""End at the first external script. Invalid cyclic declarations cannot trap the scanner."""
@@ -97,11 +98,15 @@ class Scope:
 			return self.member(name, owner)
 		return NODE if name in NODE_TYPES else name
 
-	def declared_type(self, tokens: list[SourceToken], index: int) -> LocalClass | None:
+	def declared_type(
+		self, tokens: list[SourceToken], index: int, external: Callable[[str], LocalClass | None],
+	) -> LocalClass | None:
 		if punct(tokens, index + 1, ":") and index + 2 < len(tokens) and tokens[index + 2].kind == "identifier":
 			kind = self.resolve(tokens[index + 2].value)
 			if isinstance(kind, LocalClass):
 				return kind
+			if isinstance(kind, str):
+				return external(kind)
 		return None
 
 	def _local_write_scope(self, name: str) -> Scope | None:
@@ -255,47 +260,78 @@ def self_prefix(tokens: list[SourceToken], groups: dict[int, int], field: int) -
 	return None
 
 
+def _block_pattern(blocks: list[tuple[int, bool]], indent: int, first: SourceToken) -> bool:
+	"""Track match patterns separately for each indentation context."""
+	while blocks and blocks[-1][0] >= indent:
+		blocks.pop()
+	pattern = bool(blocks and blocks[-1][1])
+	blocks.append((indent, not pattern and first.value == "match"))
+	return pattern
+
+
+@dataclass
+class _Lambda:
+	"""An argument lambda re-enables significant newlines inside its enclosing expression."""
+
+	depth: int
+	parent_level: int
+	blocks: list[tuple[int, bool]] = field(default_factory=list)
+
+
 def _split(level: int, line: list[SourceToken], pattern: bool, lines: list[str]) -> Iterator[Statement]:
-	"""Close an inline lambda at its own delimiter, including inside argument lists."""
-	first = line[0].value if line[0].kind == "identifier" else ""
-	header = 0 if pattern or first in ("if", "elif", "else", "while", "for", "match", "class", "set", "get") else -1
+	"""Keep physical blocks inside lambdas, and finish inline bodies at their own delimiter."""
 	start = depth = 0
+	header = -1
 	function = False
-	suites: list[int] = []
+	lambdas: list[_Lambda] = []
 	for n, token in enumerate(line):
+		at_body = bool(lambdas and depth == lambdas[-1].depth)
 		if (
-			suites and depth == suites[-1] and start < n and token.line != line[n - 1].line
+			at_body and token.line != line[n - 1].line
 			and not lines[line[n - 1].line - 1].rstrip().endswith("\\")
 		):
-			yield Statement(level + len(suites), line[start:n])
+			if start < n:
+				yield Statement(level, line[start:n])
 			start = n
+			body = lambdas[-1]
+			source = lines[token.line - 1]
+			indent = len(source) - len(source.lstrip(" \t"))
+			pattern = _block_pattern(body.blocks, indent, token)
+			# Leave the intermediate level available for an inline suite after a colon.
+			level = body.parent_level + 2 * len(body.blocks)
 		if token.kind == "identifier" and token.value == "func":
 			header = depth
 			function = True
+		elif n == start and (pattern or (token.kind == "identifier" and token.value in (
+			"if", "elif", "else", "while", "for", "match", "class", "set", "get",
+		))):
+			header = depth
 		if token.kind != "punctuation":
 			continue
 		value = token.value
-		if value in (")", "]", "}", ",") and depth and suites and depth == suites[-1]:
+		if at_body and (value in (")", "]", "}") or (value == "," and not pattern)):
 			if start < n:
-				yield Statement(level + len(suites), line[start:n])
+				yield Statement(level, line[start:n])
 			start = n
-			while suites and suites[-1] == depth:
-				suites.pop()
+			while lambdas and lambdas[-1].depth == depth:
+				level = lambdas.pop().parent_level
 		if value in ("(", "[", "{"):
 			depth += 1
 		elif value in (")", "]", "}"):
 			depth = max(0, depth - 1)
 		elif value == ":" and header == depth:
-			yield Statement(level + len(suites), line[start:n + 1], pattern, opens_function=function)
-			function = False
-			suites.append(depth)
-			start, header, pattern = n + 1, -1, False
-		elif value == ";" and depth == (suites[-1] if suites else 0):
+			yield Statement(level, line[start:n + 1], pattern, opens_function=function)
+			# A local function at the current delimiter uses the existing indentation stack.
+			if function and depth and not at_body:
+				lambdas.append(_Lambda(depth, level))
+			level += 1
+			start, header, pattern, function = n + 1, -1, False, False
+		elif value == ";" and depth == (lambdas[-1].depth if lambdas else 0):
 			if start < n:
-				yield Statement(level + len(suites), line[start:n])
+				yield Statement(level, line[start:n])
 			start = n + 1
 	if start < len(line):
-		yield Statement(level + len(suites), line[start:])
+		yield Statement(level, line[start:])
 
 
 def _entries(tokens: list[SourceToken], left: int) -> Iterator[int]:
@@ -375,6 +411,7 @@ def _bind_fields(
 
 def statements(
 	text: str, lookup: Callable[[list[SourceToken], Scope], Binding],
+	external_type: Callable[[str], LocalClass | None],
 ) -> Iterator[tuple[Statement, Scope]]:
 	"""Collect class declarations first. A function or property body ends the class-level scan."""
 	scope = Scope(LocalClass())
@@ -385,10 +422,7 @@ def statements(
 	typed: list[tuple[Scope, list[SourceToken], int]] = []
 	lines = text.split("\n")
 	for indent, line in _logical_lines(lines, dependencies.lex_gdscript(text)):
-		while blocks and blocks[-1][0] >= indent:
-			blocks.pop()
-		pattern = bool(blocks and blocks[-1][1])
-		blocks.append((indent, not pattern and line[0].value == "match"))
+		pattern = _block_pattern(blocks, indent, line[0])
 		for stmt in _split(2 * indent, line, pattern, lines):
 			while scope.parent is not None and scope.level > stmt.level:
 				scope = scope.parent
@@ -443,7 +477,7 @@ def statements(
 		if not isinstance(base, SourceToken):
 			owner.base = base
 	for scope, tokens, index in typed:
-		kind = scope.declared_type(tokens, index)
+		kind = scope.declared_type(tokens, index, external_type)
 		if kind is not None:
 			name = tokens[index].value
 			scope.owner.members[name] = kind

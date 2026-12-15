@@ -2497,6 +2497,35 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		}), encoding="utf-8")
 		return path
 
+	def test_module_api_uid_version_uses_only_application_features(self) -> None:
+		self._audit_fixture('extends Node\nconst P = preload("uid://plain")\n', {"default": "deny"})
+		target = self.project_root / "features/pure/plain.gd"
+		target.write_text("extends RefCounted\n", encoding="utf-8")
+		target.with_suffix(".gd.uid").write_text("uid://plain\n", encoding="utf-8")
+		project = self.project_root / "project.godot"
+		for config, version in (
+			('PackedStringArray("4.5") ; "4.0" ignored', "4.5"),
+			('PackedStringArray(\n "4.5.1", ; "4.0"\n "GL Compatibility"\n)', "4.5.1"),
+			('Array[String]([\n"4.5", "a;b"\n])', "4.5"),
+			('PackedStringArray("4.5.2")', "4.5.2"),
+			('PackedStringArray("4.6")', "4.6"),
+			('PackedStringArray("GL Compatibility")', ""),
+			('PackedStringArray("4.5"', ""),
+		):
+			with self.subTest(config=config):
+				project.write_text(
+					'[other]\nconfig/features=PackedStringArray("4.5")\n[application]\n'
+					f'config/features={config}\n[editor_plugins]\nconfig/features=PackedStringArray("4.3")\n',
+					encoding="utf-8",
+				)
+				self._write_uid_export({"uid://plain": target})
+				self.assertEqual(snapshot.read_project_godot_version(self.project_root), version)
+				stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+				self.assertEqual(stats["complete"], version in ("4.5", "4.5.1"), stats)
+				self.assertEqual(stats["violation_count"], 0)
+				if not stats["complete"]:
+					self.assertEqual([hit["reason"] for hit in stats["unresolved"]], ["unresolved_resource_uid"])
+
 	def test_module_api_rejects_stale_or_ambiguous_uid_exports(self) -> None:
 		self._audit_fixture('extends Node\nconst P = preload("uid://plain")\n', {"default": "deny"})
 		target = self.project_root / "features/pure/plain.gd"
@@ -2537,7 +2566,11 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			self.skipTest("Godot is unavailable for the UID round trip")
 		self._audit_fixture("extends RefCounted\n", {"default": "deny"})
 		project = self.project_root / "project.godot"
-		project.write_text('config_version=5\n[application]\nconfig/features=PackedStringArray("4.7")\n', encoding="utf-8")
+		project.write_text(
+			'config_version=5\n[other]\nconfig/features=PackedStringArray("4.3")\n'
+			'[application]\nconfig/features=PackedStringArray(\n"4.7",\n"GL Compatibility"\n) ; engine series\n',
+			encoding="utf-8",
+		)
 		module = self.project_root / "features/pure"
 		(module / "plain.gd").write_text("extends RefCounted\n", encoding="utf-8")
 		(self.project_root / "demo.tscn").write_text(
@@ -2812,6 +2845,48 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		self.assertTrue(stats["complete"], stats)
 		self.assertEqual([i["line"] for i in stats["violation"]], [10, 11, 12])
 		self.assertEqual(stats["allowed"][-1]["symbol"], "GFJsonDocumentReader.Root.ARRAY")
+
+	def test_module_api_argument_lambdas_and_typed_dispatch_match_the_engine(self) -> None:
+		source = Path(__file__).with_name("module_dispatch.gd.txt").read_text(encoding="utf-8")
+		member = "GFJsonDocumentReader.parse_text"
+		self._audit_fixture(source, {"default": "allow", "deny": [member]})
+		output = io.StringIO()
+		with contextlib.redirect_stdout(output):
+			code = cli.main(["validate", "--project-root", str(self.project_root)])
+		stats = json.loads(output.getvalue())["module_api_analysis"]["modules"][0]
+		self.assertEqual(code, 1)
+		self.assertEqual([(i["line"], i["symbol"]) for i in stats["violation"]], [
+			(line, member) for line in (32, 37, 45, 64, 65, 98)
+		])
+		self.assertEqual([(i["line"], i["symbol"], i["reason"]) for i in stats["unresolved"]], [
+			*((line, member, "uncertain_dispatch") for line in (17, 21, 25)),
+			(54, "reader", "ambiguous_alias"),
+			*((line, member, "uncertain_dispatch") for line in (79, 80, 81, 82)),
+		])
+
+	def test_module_api_declared_receiver_is_not_a_proven_static_dispatch(self) -> None:
+		member = "GFJsonDocumentReader.parse_text"
+		for mode in ("strict", "report"):
+			self._audit_fixture(
+				'extends RefCounted\nvar field: GFJsonDocumentReader\n'
+				'func read(reader: GFJsonDocumentReader, other):\n'
+				'\tvar alias = reader\n\talias.parse_text("{}", 0)\n'
+				'\tfield.parse_text("{}", 0)\n'
+				'\tvar local: GFJsonDocumentReader = other\n\tlocal.parse_text("{}", 0)\n'
+				'\tvar source = other.get_reader() as GFJsonDocumentReader\n\tsource.parse_text("{}", 0)\n'
+				'\tfrom_field.parse_text("{}", 0)\n\treturn (other as GFJsonDocumentReader).parse_text("{}", 0)\n'
+				'var from_field = get_reader() as GFJsonDocumentReader\nfunc get_reader(): return null\n',
+				{"default": "allow", "deny": [member], "mode": mode},
+			)
+			result = snapshot.inspect_project(self.project_root).validation_result()
+			stats = result["module_api_analysis"]["modules"][0]
+			self.assertEqual(result["ok"], mode == "report")
+			self.assertEqual(stats["status"], "blocked" if mode == "strict" else "passed_with_unresolved")
+			self.assertFalse(stats["complete"])
+			self.assertEqual(stats["violation_count"], 0)
+			self.assertEqual([(i["line"], i["symbol"], i["reason"]) for i in stats["unresolved"]], [
+				(line, member, "uncertain_dispatch") for line in (5, 6, 8, 10, 11, 12)
+			])
 
 	def test_module_api_inheritance_and_lambda_captures_match_the_engine(self) -> None:
 		source = Path(__file__).with_name("module_scopes.gd.txt").read_text(encoding="utf-8")

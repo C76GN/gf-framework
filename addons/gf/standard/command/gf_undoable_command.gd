@@ -62,7 +62,7 @@ var action_name: String = ""
 
 # --- 私有变量 ---
 
-## 请求只弱持有操作。失败或放弃后保留标记，成功提交才允许新记录。
+## 弱引用同时标记尚未就绪的捕获。成功提交或显式接管撤销数据后解除。
 ## [br]
 ## @api private
 var _pending: WeakRef
@@ -85,7 +85,7 @@ var _snapshot_links: PackedInt32Array = PackedInt32Array()
 
 # --- 公共方法 ---
 
-## 执行命令逻辑。子类必须重写此方法，并在编辑生效前确认所需的快照已保存。
+## 执行命令逻辑。子类必须重写此方法，并在编辑生效前准备好所需的撤销数据。
 ## [br]
 ## @api public
 ## [br]
@@ -96,7 +96,7 @@ func execute() -> Variant:
 	return null
 
 
-## 撤销命令。子类必须重写此方法，使用 get_snapshot() 还原状态。
+## 撤销命令。子类必须重写此方法，使用 get_snapshot() 或命令自有的撤销数据还原状态。
 ## [br]
 ## @api public
 ## [br]
@@ -113,7 +113,7 @@ func undo() -> Variant:
 ## [br]
 ## @param _execute_result: execute() 的最终返回值。
 ## [br]
-## @return 返回 false 时，GFCommandHistoryUtility 不会记录该命令。
+## @return 返回 false 时不记录。快照未成功时，返回 true 仍需先调用 mark_custom_undo_ready() 确认替代数据。
 ## [br]
 ## @schema _execute_result: Variant returned by execute().
 func should_record(_execute_result: Variant) -> bool:
@@ -147,7 +147,7 @@ func is_undo_successful(_undo_result: Variant) -> bool:
 ## [br]
 ## @param _execute_result: 同步返回值，或异步完成 Signal 的规范化 payload；异步最多捕获 16 个参数。
 ## [br]
-## @return 返回 false 时，GFCommandHistoryUtility 会保留原重做栈位置并报告失败。
+## @return 返回 false 或新捕获未就绪时保留原重做栈位置。改用自有撤销数据须调用 mark_custom_undo_ready()。
 ## [br]
 ## @schema _execute_result: Direct execute() result, null for a no-argument completion Signal, one emitted value, or an Array containing the first 2 to 16 emitted values.
 func is_redo_successful(_execute_result: Variant) -> bool:
@@ -226,12 +226,8 @@ func try_set_snapshot_blocking(data: Variant) -> Dictionary:
 ## [br]
 ## @return 由调用方使用独立预算推进的操作。
 func begin_set_snapshot(source: GFUndoSnapshotSource, total_budget: GFExecutionBudget = null) -> GFUndoSnapshotOperation:
-	if _pending != null:
-		var previous: GFUndoSnapshotOperation = _pending.get_ref()
-		if previous != null:
-			previous.supersede_for_framework()
 	var operation: GFUndoSnapshotOperation = GFUndoSnapshotOperation.new()
-	_pending = weakref(operation)
+	_replace_capture(operation)
 	operation.prepare_for_framework(
 		source,
 		_SNAPSHOT_LIMITS,
@@ -239,6 +235,24 @@ func begin_set_snapshot(source: GFUndoSnapshotSource, total_budget: GFExecutionB
 		_publish_snapshot
 	)
 	return operation
+
+
+## 确认命令已准备好自有撤销数据，撤销未完成的捕获并清除旧快照。
+## [br]
+## 仅在差量或逆操作已能独立撤销本次编辑时调用。可在执行时或结果钩子中调用。
+## [br]
+## 此方法不会写入历史。should_record() 和 is_redo_successful() 仍可拒绝提交。
+## [br]
+## 再次请求快照会重新要求捕获成功或显式确认新的自有撤销数据。
+## [br]
+## @api public
+## [br]
+## @since 13.0.0
+func mark_custom_undo_ready() -> void:
+	_replace_capture(null)
+	_snapshot = null
+	_snapshot_depth = 0
+	_snapshot_links = PackedInt32Array()
 
 
 ## 获取独立的快照副本。单次读回保留数组、字典及 Packed 数组的共享引用。
@@ -258,16 +272,26 @@ func get_snapshot() -> Variant:
 
 # --- 框架内部方法 ---
 
-## 最新捕获仍在等待或已失败时，命令不能作为新编辑记录。
+## 捕获未成功且未确认自有撤销数据时，拒绝新记录和重做提交。
 ## [br]
 ## @api framework_internal
 ## [br]
-## @return 未要求捕获或最新捕获已成功时为 true。
+## @return 未要求捕获、快照已提交或自有撤销数据已就绪时为 true。
 func can_record_snapshot_for_framework() -> bool:
 	return _pending == null
 
 
 # --- 私有/辅助方法 ---
+
+## 先撤销旧操作的发布资格，再让其释放捕获状态。
+## [br]
+## @api private
+func _replace_capture(operation: GFUndoSnapshotOperation) -> void:
+	var previous: GFUndoSnapshotOperation = _pending.get_ref() if _pending != null else null
+	_pending = weakref(operation) if operation != null else null
+	if previous != null:
+		previous.supersede_for_framework()
+
 
 ## 同一线程同步替换，期间不执行用户回调。
 ## [br]

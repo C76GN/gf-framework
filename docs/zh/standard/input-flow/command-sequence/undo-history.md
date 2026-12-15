@@ -55,7 +55,26 @@ func capture_before_edit(
 
 先遇到的数据错误或执行中断决定本次报告。中断时 `error_kind` 为 `execution_interrupted`，可从预算的 `get_violation_reason()` 查询原因。调用前已取消时访问项数为 0。预检被中断时 `counts_complete` 为假，预检完成后才中断则为真。需要独立计量时使用 `check_snapshot()`。
 
-项目在捕获成功后核对文档版本、应用编辑并决定何时调用 `record()`。捕获期间及失败后，历史工具拒绝把该命令作为新编辑入栈。每次编辑使用独立命令，避免更改已经入栈的命令。
+## 改用命令自己的撤销数据
+
+每次编辑使用独立命令。先准备好本次撤销所需的数据，再核对文档版本并应用编辑。捕获仍在进行、失败或取消时，历史工具默认拒绝 `record()`、自动记录和重做提交。此时即使结果钩子返回 `true`，也不能用旧快照为新编辑提供撤销保证。
+
+如果命令已经保存可独立撤销这次编辑的差量、逆操作或项目快照，可调用 `mark_custom_undo_ready()`。例如，命令可在执行中保存旧值，并在结果钩子里确认使用差量。
+
+```gdscript
+func should_record(result: Variant) -> bool:
+	if result != true:
+		return false
+	if _delta_ready:
+		mark_custom_undo_ready()
+	return true
+
+
+func is_redo_successful(result: Variant) -> bool:
+	return should_record(result)
+```
+
+接管会使未完成的操作以 `superseded` 结束，清除已存快照，并让 `get_snapshot()` 返回 `null`。`undo()` 此后要读取命令自己的数据。声明本身不会入栈，也不会改变历史栈的位置。直接记录仍由项目调用 `record()`。自动记录和重做仍分别受上述两个结果钩子约束。每次开始新的捕获都要重新等待成功或确认新的替代数据，重做前应重置项目的 `_delta_ready` 标志。
 
 循环、运行时对象、对象类型容器、Callable、Signal 和 RID 均拒绝。项目另存的重做数据、预览、历史总量及文档提交由项目管理。
 

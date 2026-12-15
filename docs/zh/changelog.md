@@ -6,7 +6,8 @@
 
 ### 🚀 新增特性 (Added)
 
-- 撤销命令可在制作预览前调用 `GFUndoableCommand.check_snapshot()` 检查快照预算。项目也可按业务模块声明 [GF 公开符号规则](editor/tools/module-api-policy.md)，在构建时定位越界引用与无法核实的调用。规则会追踪类型注解后的已知来源、同文件类常量、继承的静态方法和枚举值。
+- 撤销命令可在制作预览前调用 `GFUndoableCommand.check_snapshot()` 检查快照预算。备好差量或逆操作后，可通过 [`mark_custom_undo_ready()`](standard/input-flow/command-sequence/undo-history.md#改用命令自己的撤销数据) 接管撤销并终止未完成的捕获。
+- 项目可按业务模块声明 [GF 公开符号规则](editor/tools/module-api-policy.md)，在构建时定位越界引用与无法核实的调用。规则会追踪多行 lambda 内的块作用域、同文件类常量、继承的静态方法和枚举值。仅凭 GF 基类注解无法确认具体实现时，报告未决引用。
 - 新增[项目回归与诊断](overview/best-practices/project-checks.md)工具和[设置与改键示例](overview/best-practices/settings-panel.md)。项目可复核 GUT 结果、文件覆盖、固定版本安装及导出包。新增按操作标记的帧时间轴、日志快照、后台空闲查询、键盘避让、历史按钮绑定、JSON Schema 导出、几何查询和确定性弱网投递计划。
 - [配置管线](editor/tools/config-pipeline.md)检查 XLSX 命名空间和工作表关系，支持按生成脚本行号批量反查输入声明。[页面对照](editor/tools/ui-review.md)增加视口输入回放、状态路径、焦点和截图差异检查。[资产浏览](editor/tools/asset-browser.md)增加图片导入预览、[文件版本复核](kernel/index.md)与批量撤销。
 - 后台 CPU 和 IO 工作可用 `context.get_cancel_token()` 让输入复制和执行预算共享同一次取消。视图在任务清理后仍可读取首次原因和时间。[后台工作](standard/utilities/io/assets-jobs-warmup/background-work.md)

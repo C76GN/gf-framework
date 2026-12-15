@@ -66,7 +66,9 @@
 
 同文件类常量、可确认的类型转换和明确构造的实例都能提供来源证据。例如 `(Gf as Node).has_architecture()` 和 `GFJsonDocumentReader.new().parse_text(...)` 分别按对应的公开成员检查。裸名优先匹配局部变量和参数，再沿同文件继承链查找最近声明，最后查找词法外层的类。子类继承 `Base.Reader` 常量后，未被遮蔽的 `Reader.parse_text()` 和 `Base.Reader.parse_text()` 命中同一条规则。项目自己的覆盖不会记到 GF 基类上。显式使用 `super` 时从父类开始查找。不能确定转换后来源时保留 `unresolved_cast`。条件表达式可能选择不同接收者时保留 `conditional_receiver`。这些未决引用按模块的 `mode` 处理。
 
-lambda 按值捕获局部变量。在回调内给捕获的 `reader` 重新赋值只会改变回调内的绑定。写入 `self.reader` 会作用于共享对象，因此之后读取该字段时，其来源可能未决。普通条件块和循环中的赋值也可能使外层来源未决。
+如果只知道参数、字段或 `as` 转型声明的 GF 基类，实例仍可能调用项目子类覆盖的静态方法。例如，`reader: GFJsonDocumentReader` 的 `reader.parse_text(...)` 会保留候选符号 `GFJsonDocumentReader.parse_text` 并报告 `uncertain_dispatch`。此时 `complete` 为假。严格模式阻断验证，报告模式给出警告。已知构造来源时仍检查实际实现。
+
+独立声明和直接写在实参中的多行 lambda 都按缩进划分块。离开条件块或循环后，块内的同名局部变量不再遮蔽外层声明。lambda 按值捕获局部变量。在回调内给捕获的 `reader` 重新赋值只会改变回调内的绑定。写入 `self.reader` 会作用于共享对象，因此之后读取该字段时，其来源可能未决。普通条件块和循环中的赋值也可能使外层来源未决。
 
 函数和 setter 参数、嵌套 lambda、循环和 `match` 捕获按作用域处理。匿名枚举项和 `{Gf = 42}` 中的键是本地声明或字面量，字典值仍按表达式检查。普通注释与字符串不触发模块违规。检查器不执行运行时路径拼接或任意函数。复杂控制流、跨文件别名传播、间接调用链、其他语言和场景内部的引用不在证明范围内。
 
@@ -89,7 +91,7 @@ godot --headless --editor --script res://addons/gf/tools/ai_developer/gf_ai/expo
 
 独立工具包可把脚本参数换成包内 `runtime/gf_ai/export_uid_map.gd` 的绝对路径。导入和导出可能运行项目代码。`validate` 和 `snapshot` 只读取本地映射 `.godot/gf_uid_map.json`，无需将它提交到仓库。
 
-编辑器模式会逐个读取资源 UID，检查重复并双向核对路径。检查器按项目声明的主次版本匹配引擎，项目指定补丁版本时也要相同。它核对项目配置与导入缓存的 SHA-256，并按需校验目标资源、`.uid` 和 `.import`。项目脚本、场景和导入资源使用与 `res://` 相同的归属规则。项目配置、资源或导入结果变化后，重新运行上述两条命令。检查期间保持项目文件稳定。
+编辑器模式会逐个读取资源 UID，检查重复并双向核对路径。检查器从 `project.godot` 的 `[application]` 节读取 `config/features`，支持跨行数组和分号注释。引擎主次版本要与项目一致，项目指定补丁版本时也要相同。它核对项目配置与导入缓存的 SHA-256，并按需校验目标资源、`.uid` 和 `.import`。项目脚本、场景和导入资源使用与 `res://` 相同的归属规则。项目配置、资源或导入结果变化后，重新运行上述两条命令。检查期间保持项目文件稳定。
 
 缺失、重复、越界或过期的加载 UID 会报告 `unresolved_resource_uid`。通过 UID 配置的 AutoLoad 无法确认时，对应节点路径报告 `autoload_path`。导出最多遍历 100,000 个目录项，映射上限为 16 MiB。一次审计最多读取 128 MiB 的配置、缓存及目标文件用于校验，超出时保留未决。
 

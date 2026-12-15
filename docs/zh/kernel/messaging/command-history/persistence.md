@@ -8,7 +8,7 @@ var saved_data_array: Array = history.serialize_history()
 # 将 saved_data_array 使用 GFStorageUtility 等方式写入你的存档文件
 ```
 
-若要定制序列化结构，`GFUndoableCommand` 子类应覆盖 `serialize() -> Dictionary`。如果未提供，框架默认只提取其 `get_snapshot()` 作为数据。
+若要定制序列化结构，`GFUndoableCommand` 子类应覆盖 `serialize() -> Dictionary`。如果未提供，框架默认只提取其 `get_snapshot()` 作为数据。调用 `mark_custom_undo_ready()` 会清除已存快照。若需持久化这类命令，请在 `serialize()` 中保存自有撤销数据，并在构建器中校验和还原它们。
 
 离线恢复示例显式使用 `try_set_snapshot_blocking()` 隔离无环纯数据并保留共享容器，拒绝运行时引用及循环。项目若把历史导出为 JSON 等值树格式，需要自行编码和重建共享关系。构建器要检查结果中的 `ok`，失败时返回 `null`，避免把缺失快照的命令加入历史。
 

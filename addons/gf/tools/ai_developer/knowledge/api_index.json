@@ -2,7 +2,7 @@
   "schema_version": 3,
   "catalog_version": "3.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "77cacc74570e4b7e1a3602ee51935cdcd5e3cecea6c2d745f31aac6d58358925",
+  "source_digest": "a6b4e5f3203bfaaf03dfa849baecf55cebaf59e69a7cccad90051d75a0a8f3ac",
   "class_count": 969,
   "autoload_count": 1,
   "package_count": 64,
@@ -104659,14 +104659,14 @@
           "kind": "func",
           "name": "execute",
           "signature": "func execute() -> Variant",
-          "summary": "执行命令逻辑。子类必须重写此方法，并在编辑生效前确认所需的快照已保存。",
+          "summary": "执行命令逻辑。子类必须重写此方法，并在编辑生效前准备好所需的撤销数据。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "undo",
           "signature": "func undo() -> Variant",
-          "summary": "撤销命令。子类必须重写此方法，使用 get_snapshot() 还原状态。",
+          "summary": "撤销命令。子类必须重写此方法，使用 get_snapshot() 或命令自有的撤销数据还原状态。",
           "visibility": "public"
         },
         {
@@ -104717,6 +104717,13 @@
           "name": "begin_set_snapshot",
           "signature": "func begin_set_snapshot(source: GFUndoSnapshotSource, total_budget: GFExecutionBudget = null) -> GFUndoSnapshotOperation",
           "summary": "发起可分步的捕获，取代此命令尚未完成的请求。调用方在成功后决定何时应用编辑并记录历史。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "mark_custom_undo_ready",
+          "signature": "func mark_custom_undo_ready() -> void",
+          "summary": "确认命令已准备好自有撤销数据，撤销未完成的捕获并清除旧快照。",
           "visibility": "public"
         },
         {

@@ -26,6 +26,7 @@
 | 方法 | [`try_set_snapshot`](#member-gfundoablecommand-methods-try_set_snapshot) | `func try_set_snapshot(data: Variant, budget: GFExecutionBudget) -> Dictionary:` |
 | 方法 | [`try_set_snapshot_blocking`](#member-gfundoablecommand-methods-try_set_snapshot_blocking) | `func try_set_snapshot_blocking(data: Variant) -> Dictionary:` |
 | 方法 | [`begin_set_snapshot`](#member-gfundoablecommand-methods-begin_set_snapshot) | `func begin_set_snapshot(source: GFUndoSnapshotSource, total_budget: GFExecutionBudget = null) -> GFUndoSnapshotOperation:` |
+| 方法 | [`mark_custom_undo_ready`](#member-gfundoablecommand-methods-mark_custom_undo_ready) | `func mark_custom_undo_ready() -> void:` |
 | 方法 | [`get_snapshot`](#member-gfundoablecommand-methods-get_snapshot) | `func get_snapshot() -> Variant:` |
 
 ## 常量
@@ -69,7 +70,7 @@ var action_name: String = ""
 func execute() -> Variant:
 ```
 
-执行命令逻辑。子类必须重写此方法，并在编辑生效前确认所需的快照已保存。
+执行命令逻辑。子类必须重写此方法，并在编辑生效前准备好所需的撤销数据。
 
 返回：同步命令返回 null；异步命令可返回 Signal 供外部 await。
 
@@ -87,7 +88,7 @@ func execute() -> Variant:
 func undo() -> Variant:
 ```
 
-撤销命令。子类必须重写此方法，使用 get_snapshot() 还原状态。
+撤销命令。子类必须重写此方法，使用 get_snapshot() 或命令自有的撤销数据还原状态。
 
 返回：同步命令返回 null；异步命令可返回 Signal 供外部 await。
 
@@ -113,7 +114,7 @@ func should_record(_execute_result: Variant) -> bool:
 |---|---|
 | `_execute_result` | execute() 的最终返回值。 |
 
-返回：返回 false 时，GFCommandHistoryUtility 不会记录该命令。
+返回：返回 false 时不记录。快照未成功时，返回 true 仍需先调用 mark_custom_undo_ready() 确认替代数据。
 
 结构：
 
@@ -163,7 +164,7 @@ func is_redo_successful(_execute_result: Variant) -> bool:
 |---|---|
 | `_execute_result` | 同步返回值，或异步完成 Signal 的规范化 payload；异步最多捕获 16 个参数。 |
 
-返回：返回 false 时，GFCommandHistoryUtility 会保留原重做栈位置并报告失败。
+返回：返回 false 或新捕获未就绪时保留原重做栈位置。改用自有撤销数据须调用 mark_custom_undo_ready()。
 
 结构：
 
@@ -269,6 +270,19 @@ func begin_set_snapshot(source: GFUndoSnapshotSource, total_budget: GFExecutionB
 | `total_budget` | 跨所有推进累计的可选整次预算。 |
 
 返回：由调用方使用独立预算推进的操作。
+
+<a id="member-gfundoablecommand-methods-mark_custom_undo_ready"></a>
+
+### `mark_custom_undo_ready`
+
+- API：`public`
+- 首次版本：`13.0.0`
+
+```gdscript
+func mark_custom_undo_ready() -> void:
+```
+
+确认命令已准备好自有撤销数据，撤销未完成的捕获并清除旧快照。 仅在差量或逆操作已能独立撤销本次编辑时调用。可在执行时或结果钩子中调用。 此方法不会写入历史。should_record() 和 is_redo_successful() 仍可拒绝提交。 再次请求快照会重新要求捕获成功或显式确认新的自有撤销数据。
 
 <a id="member-gfundoablecommand-methods-get_snapshot"></a>
 

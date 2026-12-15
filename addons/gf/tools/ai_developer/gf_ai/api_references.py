@@ -5,7 +5,7 @@ from __future__ import annotations
 import posixpath
 import re
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -103,6 +103,7 @@ class _Access:
 	value: Binding
 	constructor: str = ""
 	uncertainty: str = ""
+	casts: list[int] = field(default_factory=list)
 
 
 def _literal_argument(
@@ -151,7 +152,7 @@ def _literal_argument(
 	return literal.value, end
 
 
-def _enum_key(
+def _index_key(
 	tokens: list[SourceToken], groups: dict[int, int], pos: int, scope: Scope,
 ) -> tuple[str, int] | None:
 	atom = _literal_argument(tokens, groups, pos + 1, "[]", scope.resolve)
@@ -208,6 +209,7 @@ class Resolver:
 		self.autoloads = index.get("autoloads", {})
 		self.classes = index.get("classes", {})
 		self.instances: dict[str, LocalClass] = {}
+		self.declared_instances: dict[str, LocalClass] = {}
 		self.instance_members: dict[str, set[str]] = {}
 		self.configured = _autoload_names(project, source, index, self._uids)
 		paths = {
@@ -225,7 +227,7 @@ class Resolver:
 		while punct(tokens, first, "("):
 			first += 1
 		if first >= len(tokens) or (tokens[first].kind != "identifier" and not punct(tokens, first, "$")):
-			return ""
+			return self._trailing_cast(tokens, groups, 0, scope) or ""
 		_, end = ungroup(tokens, groups, 0, len(tokens))
 		method = groups.get(end - 1, -1) - 1
 		if method > first and tokens[method].value in _LOOKUPS and punct(tokens, method - 1, "."):
@@ -233,7 +235,9 @@ class Resolver:
 		access = self._access(tokens, groups, first, source_path, scope)
 		if access.uncertainty or access.value is None:
 			return None
-		return access.value if access.start == 0 and access.end == len(tokens) else ""
+		if access.start == 0 and access.end == len(tokens):
+			return access.value
+		return self._trailing_cast(tokens, groups, 0, scope) or ""
 
 	def _ancestry(self, value: LocalClass) -> Iterator[LocalClass | str]:
 		"""Include the catalog bases of a same-file class or a known constructed instance."""
@@ -284,6 +288,26 @@ class Resolver:
 		self._follow(tokens, groups, access, scope)
 		return access if access.end == end and not access.uncertainty else None
 
+	def _declared_instance(self, name: str) -> LocalClass | None:
+		"""A typed value may dispatch to a subclass even for a static method."""
+		if name not in self.classes:
+			return None
+		if name not in self.declared_instances:
+			self.declared_instances[name] = LocalClass(base=name, declared_only=True)
+		return self.declared_instances[name]
+
+	def _trailing_cast(
+		self, tokens: list[SourceToken], groups: dict[int, int], start: int, scope: Scope,
+	) -> LocalClass | None:
+		"""Retain an explicit type even when the operand is an opaque expression."""
+		_, end = ungroup(tokens, groups, start, len(tokens))
+		if end - start < 3 or tokens[end - 2].kind != "identifier" or tokens[end - 2].value != "as":
+			return None
+		if tokens[end - 1].kind != "identifier":
+			return None
+		target = scope.resolve(tokens[end - 1].value)
+		return self._declared_instance(target) if isinstance(target, str) else None
+
 	def _cast(self, value: Binding, target: str, scope: Scope) -> Binding:
 		"""Keep a proven origin across an upcast. Never infer a GF origin from the cast alone."""
 		kind = scope.resolve(target)
@@ -298,6 +322,8 @@ class Resolver:
 			for base in self._ancestry(value):
 				if base == kind or base == target or (isinstance(base, LocalClass) and base.node and target == "Node"):
 					return value
+		if isinstance(kind, str) and not self._origin(value):
+			return self._declared_instance(kind)
 		return None
 
 	def _inherited(self, base: str, member: str) -> bool:
@@ -327,8 +353,25 @@ class Resolver:
 					access.value = origin
 					access.uncertainty = "conditional_receiver"
 				return
+			if punct(tokens, end, "[") and isinstance(value, LocalClass):
+				key = _index_key(tokens, groups, end, scope)
+				if key is None:
+					if origin := self._origin(value):
+						access.value = origin
+						access.uncertainty = "dynamic_member"
+					return
+				base = value.declaring_class(key[0])
+				if isinstance(base, str) and self._inherited(base, key[0]):
+					symbol = f"{base}.{key[0]}"
+					if value.declared_only:
+						access.value, access.uncertainty = symbol, "uncertain_dispatch"
+					elif self.names.get(symbol) == "func":
+						access.value, access.uncertainty = symbol, "indirect_callable"
+					else:
+						access.value, access.uncertainty = base, "dynamic_member"
+				return
 			if punct(tokens, end, "[") and isinstance(value, str) and self.names.get(value) == "owner":
-				key = _enum_key(tokens, groups, end, scope)
+				key = _index_key(tokens, groups, end, scope)
 				if key is None or self.names.get(f"{value}.{key[0]}") != "enum":
 					return
 				access.value = f"{value}.{key[0]}"
@@ -338,6 +381,7 @@ class Resolver:
 				return
 			member = tokens[end + 1].value
 			if tokens[end].kind == "identifier" and tokens[end].value == "as":
+				access.casts.append(end)
 				cast = self._cast(value, member, scope)
 				if cast is None:
 					if origin := self._origin(value):
@@ -369,6 +413,10 @@ class Resolver:
 			declaration = value.declaring_class(member)
 			if not isinstance(declaration, LocalClass):
 				if not declaration or not self._inherited(declaration, member):
+					return
+				if value.declared_only:
+					access.value = f"{declaration}.{member}"
+					access.uncertainty = "uncertain_dispatch"
 					return
 				access.value = declaration
 				continue
@@ -436,7 +484,9 @@ class Resolver:
 	def references(self, text: str, source_path: str) -> Iterator[Reference]:
 		previous: Scope | None = None
 		pending: dict[str, Binding] = {}
-		for stmt, scope in statements(text, lambda expr, owner: self._initializer(expr, source_path, owner)):
+		for stmt, scope in statements(
+			text, lambda expr, owner: self._initializer(expr, source_path, owner), self._declared_instance,
+		):
 			if scope.parent is previous:
 				scope.locals.update(pending)
 				scope.types.update((name, value) for name, value in pending.items() if isinstance(value, LocalClass))
@@ -444,7 +494,7 @@ class Resolver:
 			tokens = stmt.tokens
 			groups = parentheses(tokens)
 			declarations, params, ignored = bindings(stmt, groups)
-			pending = {tokens[i].value: scope.declared_type(tokens, i) or "" for i in params}
+			pending = {tokens[i].value: scope.declared_type(tokens, i, self._declared_instance) or "" for i in params}
 			assignment = next((n for n in range(len(tokens)) if punct(tokens, n, "=")), -1)
 			target_index = assignment - 1
 			reassignment = (
@@ -453,6 +503,7 @@ class Resolver:
 				and (target_index == 0 or self_prefix(tokens, groups, target_index) == 0)
 			)
 			alias: Binding = ""
+			matched_casts: set[int] = set()
 			for i, token in enumerate(tokens):
 				if token.kind == "string":
 					if token.value in self.names or GF_NAME.fullmatch(token.value):
@@ -464,7 +515,16 @@ class Resolver:
 					continue
 				if punct(tokens, i - 1, ".") and token.value not in _LOOKUPS:
 					continue
-				access = self._access(tokens, groups, i, source_path, scope)
+				# Only an unconsumed cast can supply a fallback. A proven upcast keeps the actual override.
+				if token.value == "as" and i not in matched_casts and punct(tokens, i + 2, ")"):
+					left = groups.get(i + 2)
+					if left is None or not grouping(tokens, left):
+						continue
+					access = _Access(left + 1, i, "")
+					self._follow(tokens, groups, access, scope)
+				else:
+					access = self._access(tokens, groups, i, source_path, scope)
+				matched_casts.update(access.casts)
 				owner = access.value
 				if access.constructor:
 					yield Reference(token.line, access.constructor)
@@ -481,9 +541,11 @@ class Resolver:
 
 			if scope.class_body:
 				continue
+			if assignment >= 0 and alias == "":
+				alias = self._trailing_cast(tokens, groups, assignment + 1, scope) or ""
 			for i in declarations - params:
 				name = tokens[i].value
-				declared = scope.declared_type(tokens, i)
+				declared = scope.declared_type(tokens, i, self._declared_instance)
 				if declared:
 					scope.types[name] = declared
 				binding = alias if i < assignment and alias != "" else (declared or "")
@@ -554,7 +616,7 @@ class Resolver:
 		self, tokens: list[SourceToken], groups: dict[int, int], scope: Scope, line: int, owner: str, pos: int,
 	) -> Reference:
 		if punct(tokens, pos, "["):
-			key = _enum_key(tokens, groups, pos, scope) if self.names.get(owner) == "enum" else None
+			key = _index_key(tokens, groups, pos, scope) if self.names.get(owner) == "enum" else None
 			if key is None:
 				return Reference(line, owner, "dynamic_member", owner)
 			name = f"{owner}.{key[0]}"

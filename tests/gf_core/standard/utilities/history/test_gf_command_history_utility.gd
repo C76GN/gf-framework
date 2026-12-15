@@ -3100,6 +3100,83 @@ func test_snapshot_reclaim_supersession_and_repeated_submission_never_replace_a_
 	assert_true(_history.can_undo())
 
 
+func test_snapshot_fallback_requires_explicit_readiness_and_both_result_hooks() -> void:
+	var blocked: DeltaCommand = DeltaCommand.new()
+	blocked.confirm_delta = false
+	var _blocked_result: Variant = await _history.execute_command(blocked)
+	assert_eq(blocked.failure, "execution_interrupted")
+	assert_false(_history.can_undo())
+
+	var rejected: DeltaCommand = DeltaCommand.new()
+	rejected.accept = false
+	var _rejected_result: Variant = await _history.execute_command(rejected)
+	assert_false(_history.can_undo())
+
+	var cmd: DeltaCommand = DeltaCommand.new()
+	var _executed: Variant = await _history.execute_command(cmd)
+	assert_eq(cmd.failure, "execution_interrupted")
+	assert_eq(cmd.value, 1)
+	assert_true(_history.undo_last())
+	assert_eq(cmd.value, 0)
+
+	cmd.confirm_delta = false
+	assert_false(_history.redo())
+	assert_true(_history.can_redo())
+	assert_false(_history.can_undo())
+	cmd.confirm_delta = true
+	cmd.accept = false
+	assert_false(_history.redo())
+	assert_true(_history.can_redo())
+	cmd.accept = true
+	assert_true(_history.redo())
+	assert_eq(cmd.value, 1)
+	assert_true(_history.undo_last())
+	assert_eq(cmd.value, 0)
+	assert_true(await _history.redo_async())
+	assert_eq(cmd.value, 1)
+
+
+func test_snapshot_fallback_revokes_pending_publish_and_resets_on_a_new_request() -> void:
+	var cmd: DeltaCommand = DeltaCommand.new()
+	var _saved: Dictionary = cmd.try_set_snapshot_blocking("old")
+	var cancelled: GFUndoSnapshotOperation = cmd.begin_set_snapshot(GFUndoSnapshotSource.take_exclusive("edit"))
+	assert_true(cancelled.cancel())
+	_history.record(cmd)
+	assert_false(_history.can_undo())
+	assert_eq(
+		str(cmd.get_snapshot()),
+		"old"
+	)
+	cmd.mark_custom_undo_ready()
+	assert_true(cmd.get_snapshot() == null)
+
+	var operation: GFUndoSnapshotOperation = cmd.begin_set_snapshot(GFUndoSnapshotSource.take_exclusive([1, 2]))
+	assert_eq(
+		operation.step(GFExecutionBudget.new({ "max_steps": 1 })),
+		&"pending"
+	)
+	_history.record(cmd)
+	assert_false(_history.can_undo())
+	cmd.value = 1
+	cmd.mark_custom_undo_ready()
+	_history.record(cmd)
+	assert_eq(_history.undo_count, 1)
+	assert_eq(
+		GFVariantData.get_option_string(
+			operation.get_result(),
+			"error_kind"
+		),
+		"superseded"
+	)
+	assert_eq(
+		operation.step(GFExecutionBudget.new({ "max_steps": 100 })),
+		&"failed"
+	)
+	assert_true(cmd.get_snapshot() == null)
+	assert_true(_history.undo_last())
+	assert_eq(cmd.value, 0)
+
+
 func test_snapshot_step_deadline_is_distinct_from_total_budget_and_policy_is_required() -> void:
 	var cmd: GFUndoableCommand = GFUndoableCommand.new()
 	var _saved: Dictionary = cmd.try_set_snapshot_blocking("old")
@@ -3634,6 +3711,42 @@ class CounterCommand:
 	func undo() -> Variant:
 		_counter.value = GFVariantData.to_int(get_snapshot())
 		return null
+
+
+class DeltaCommand:
+	extends GFUndoableCommand
+
+	var value: int = 0
+	var before: int = 0
+	var confirm_delta: bool = true
+	var accept: bool = true
+	var failure: String = ""
+
+	func execute() -> Variant:
+		var report: Dictionary = try_set_snapshot(
+			[value],
+			GFExecutionBudget.new({ "max_steps": 1 })
+		)
+		failure = GFVariantData.get_option_string(report, "error_kind")
+		before = value
+		if confirm_delta and accept:
+			value += 1
+		return true
+
+
+	func should_record(_execute_result: Variant) -> bool:
+		if confirm_delta:
+			mark_custom_undo_ready()
+		return accept
+
+
+	func is_redo_successful(execute_result: Variant) -> bool:
+		return should_record(execute_result)
+
+
+	func undo() -> Variant:
+		value = before
+		return true
 
 
 class AsyncCounterCommand:
