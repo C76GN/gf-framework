@@ -26,7 +26,7 @@ const STAGE_ID: String = "gf.config.layout.builtin"
 ## @api public
 ## [br]
 ## @since 9.0.0
-const IMPLEMENTATION_VERSION: int = 12
+const IMPLEMENTATION_VERSION: int = 13
 
 ## XLSX 单个 ZIP 条目默认允许的压缩或解压字节数。
 ## [br]
@@ -693,7 +693,7 @@ func _read_xlsx_shared_strings(
 			GFDiagnosticMessage.get_field(read_result, "error")
 		)
 	var bytes: PackedByteArray = _get_packed_byte_array_value(GFVariantData.get_option_value(read_result, "bytes"))
-	var parser: XMLParser = XMLParser.new()
+	var parser: _XlsxDocument = _XlsxDocument.new()
 	var structure_error: Variant = _open_xlsx_xml(
 		parser,
 		bytes,
@@ -739,6 +739,19 @@ func _read_xlsx_shared_strings(
 		if ignored_depth > 0:
 			continue
 		var node_type: XMLParser.NodeType = parser.get_node_type()
+		if in_shared_string and in_text:
+			var text: String = parser.character_data()
+			if not text.is_empty():
+				if not budget.admit_value(text, "layout.xlsx_shared_text"):
+					return _make_xlsx_shared_strings_result(
+						false,
+						PackedStringArray(),
+						GFDiagnosticMessage.get_field(
+							budget.get_report(),
+							"error"
+						)
+					)
+				current_text += text
 		if node_type == XMLParser.NODE_ELEMENT:
 			var node_name: String = _xlsx_local_name(parser.get_node_name())
 			if node_name == "si":
@@ -758,19 +771,6 @@ func _read_xlsx_shared_strings(
 					var _empty_text_appended: bool = result.append("")
 			elif in_shared_string and node_name == "t":
 				in_text = not parser.is_empty()
-		elif node_type == XMLParser.NODE_TEXT or node_type == XMLParser.NODE_CDATA:
-			if in_shared_string and in_text:
-				var text: String = _xlsx_character_data(parser)
-				if not budget.admit_value(text, "layout.xlsx_shared_text"):
-					return _make_xlsx_shared_strings_result(
-						false,
-						PackedStringArray(),
-						GFDiagnosticMessage.get_field(
-							budget.get_report(),
-							"error"
-						)
-					)
-				current_text += text
 		elif node_type == XMLParser.NODE_ELEMENT_END:
 			var end_name: String = _xlsx_local_name(parser.get_node_name().rstrip(" \t\r\n"))
 			if end_name == "t":
@@ -957,7 +957,7 @@ func _parse_xlsx_workbook_sheet_entries(
 	budget: GFConfigWorkBudget
 ) -> Dictionary:
 	var result: Array[Dictionary] = []
-	var parser: XMLParser = XMLParser.new()
+	var parser: _XlsxDocument = _XlsxDocument.new()
 	var structure_error: Variant = _open_xlsx_xml(
 		parser,
 		bytes,
@@ -1074,7 +1074,7 @@ func _read_xlsx_package_index(
 		var bytes: PackedByteArray = _get_packed_byte_array_value(entry.get("bytes"))
 		var content_types: bool = path == "[Content_Types].xml"
 		var root: String = "Types" if content_types else "Relationships"
-		var parser: XMLParser = XMLParser.new()
+		var parser: _XlsxDocument = _XlsxDocument.new()
 		var error: Variant = _open_xlsx_xml(
 			parser,
 			bytes,
@@ -1399,7 +1399,7 @@ func _parse_xlsx_sheet(
 	entry_path: String
 ) -> Dictionary:
 	var budget: GFConfigWorkBudget = GFConfigWorkBudget.from_options(options)
-	var parser: XMLParser = XMLParser.new()
+	var parser: _XlsxDocument = _XlsxDocument.new()
 	var structure_error: Variant = _open_xlsx_xml(
 		parser,
 		bytes,
@@ -1458,6 +1458,9 @@ func _parse_xlsx_sheet(
 		if ignored_depth > 0:
 			continue
 		var node_type: XMLParser.NodeType = parser.get_node_type()
+		var value_text: bool = in_value and node_type in [XMLParser.NODE_TEXT, XMLParser.NODE_CDATA]
+		if in_inline_text or value_text:
+			current_cell_value += parser.character_data()
 		if node_type == XMLParser.NODE_ELEMENT:
 			var node_name: String = _xlsx_local_name(parser.get_node_name())
 			if node_name == "row":
@@ -1524,9 +1527,6 @@ func _parse_xlsx_sheet(
 						GFVariantData.get_option_string(options, "source")
 					)
 				merged_ranges.append(range_result)
-		elif node_type == XMLParser.NODE_TEXT or node_type == XMLParser.NODE_CDATA:
-			if in_value or in_inline_text:
-				current_cell_value += _xlsx_character_data(parser)
 		elif node_type == XMLParser.NODE_ELEMENT_END:
 			var end_name: String = _xlsx_local_name(parser.get_node_name().rstrip(" \t\r\n"))
 			if end_name == "v":
@@ -2193,13 +2193,6 @@ func _xlsx_root_end(bytes: PackedByteArray, parser: XMLParser) -> int:
 	return 0
 
 
-## Godot 将 CDATA 的原文放在节点名称中，只有普通文本使用 get_node_data()。
-## [br]
-## @api private
-func _xlsx_character_data(parser: XMLParser) -> String:
-	return parser.get_node_name() if parser.get_node_type() == XMLParser.NODE_CDATA else parser.get_node_data()
-
-
 ## 检查特殊标记前的最后一个普通标签是否已经闭合。属性引号内的 > 不能结束标签。
 ## [br]
 ## @api private
@@ -2322,7 +2315,7 @@ func _xlsx_valid_epilog(tail: String, budget: GFConfigWorkBudget) -> bool:
 ## [br]
 ## @api private
 func _open_xlsx_xml(
-	document: XMLParser,
+	document: _XlsxDocument,
 	bytes: PackedByteArray,
 	expected_root: String,
 	entry_path: String,
@@ -2484,7 +2477,8 @@ func _open_xlsx_xml(
 			"XLSX %s parse failed: trailing or truncated XML content.",
 			[entry_path]
 		)
-	open_error = document.open_buffer(bytes if end == bytes.size() else bytes.slice(0, end))
+	document.source_bytes = bytes if end == bytes.size() else bytes.slice(0, end)
+	open_error = document.open_buffer(document.source_bytes)
 	if open_error != OK:
 		return GFDiagnosticMessage.create(
 			"config_pipeline.validation.xlsx_parse_part_failed",
@@ -2662,3 +2656,44 @@ func _get_archive_reader() -> Script:
 	if _archive_reader == null and ResourceLoader.exists(_ARCHIVE_READER_PATH):
 		_archive_reader = load(_ARCHIVE_READER_PATH) as Script
 	return _archive_reader
+
+
+# --- 内部类 ---
+
+## 节点偏移必须对应移除处理指令后的缓冲区。两个字符串入口共用同一套字符读取规则。
+## [br]
+## @api private
+class _XlsxDocument extends XMLParser:
+
+
+	# --- 公共变量 ---
+
+	## 实际传给 XMLParser 的字节，按写时复制共享。
+	## [br]
+	## @api framework_internal
+	var source_bytes: PackedByteArray
+
+
+	# --- 框架内部方法 ---
+
+	## 文本节点直接解码。Godot 跳过短纯空白时，下一节点的起始偏移仍指向该段空白。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @return 仅供正文范围读取的字符，包括紧邻注释、CDATA 或结束标记的空白。
+	func character_data() -> String:
+		if get_node_type() == XMLParser.NODE_TEXT:
+			return get_node_data()
+		var start: int = get_node_offset()
+		var end: int = start
+		while end < source_bytes.size() and source_bytes[end] in [
+			9,
+			10,
+			13,
+			32,
+		]:
+			end += 1
+		var text: String = get_node_name() if get_node_type() == XMLParser.NODE_CDATA else ""
+		if end == start:
+			return text
+		return source_bytes.slice(start, end).get_string_from_ascii() + text
