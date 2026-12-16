@@ -102,6 +102,19 @@ var _publication: GFCancellationView.Publication = GFCancellationView.Publicatio
 
 # --- Godot 生命周期方法 ---
 
+## 在认领来源、替换旧请求或通知历史监听器之前固定整次预算。
+## [br]
+## @api framework_internal
+## [br]
+## @param total: 整次操作的预算，省略时仅使用每次推进的预算。
+func _init(total: GFExecutionBudget = null) -> void:
+	_total = total
+	if total != null:
+		_allowance = GFExecutionBudget.OperationAllowance.new(total)
+	_total_violations = GFExecutionBudget.violation_revision_for_framework(total)
+	_total_revision = GFExecutionBudget.cancellation_revision_for_framework(total)
+
+
 ## 未推进到终态的最后一个句柄消失时，丢弃候选数据。
 ## [br]
 ## @api private
@@ -200,14 +213,14 @@ func get_result() -> Dictionary:
 ## [br]
 ## @schema limits: Dictionary with max_items, max_depth and max_estimated_bytes.
 ## [br]
-## @param total: 独立的整次预算。
-## [br]
 ## @param publish: 命令提供的一次性提交入口。
+## [br]
+## @param close: 状态固定后通知命令。
 func prepare_for_framework(
 	source: GFUndoSnapshotSource,
 	limits: Dictionary,
-	total: GFExecutionBudget,
-	publish: Callable
+	publish: Callable,
+	close: Callable
 ) -> void:
 	if _status != &"idle":
 		return
@@ -217,9 +230,9 @@ func prepare_for_framework(
 	)
 	prepare_cursor_for_framework(
 		capture,
-		total,
 		publish,
-		source
+		source,
+		close
 	)
 	if source == null:
 		_fail("source_changed")
@@ -231,8 +244,6 @@ func prepare_for_framework(
 ## [br]
 ## @param cursor: 仅在本操作内可推进的游标。
 ## [br]
-## @param total: 整次工作量限制。
-## [br]
 ## @param publish: 获得资格之后的同步提交函数。
 ## [br]
 ## @param source: 可收回的独占来源。
@@ -240,7 +251,6 @@ func prepare_for_framework(
 ## @param close: 可选释放回调。
 func prepare_cursor_for_framework(
 	cursor: _CURSOR,
-	total: GFExecutionBudget,
 	publish: Callable,
 	source: GFUndoSnapshotSource = null,
 	close: Callable = Callable()
@@ -249,11 +259,6 @@ func prepare_cursor_for_framework(
 		return
 	_status = &"pending"
 	_source = source
-	_total = total
-	if total != null:
-		_allowance = GFExecutionBudget.OperationAllowance.new(total)
-	_total_violations = GFExecutionBudget.violation_revision_for_framework(total)
-	_total_revision = GFExecutionBudget.cancellation_revision_for_framework(total)
 	_publish = publish
 	_close = close
 	_capture = cursor
@@ -273,7 +278,13 @@ func prepare_cursor_for_framework(
 func run_for_framework(blocking: bool) -> void:
 	if _status != &"pending" or _running:
 		return
-	if not blocking and not _bounded(_total):
+	if (
+		not blocking
+		and (
+			_allowance == null
+			or not _allowance.is_bounded()
+		)
+	):
 		_fail("invalid_policy")
 		return
 	_run(null)

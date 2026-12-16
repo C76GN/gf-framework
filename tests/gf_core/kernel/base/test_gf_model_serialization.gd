@@ -597,7 +597,7 @@ func test_architecture_global_snapshot() -> void:
 		"redo": [],
 	}
 	# 模拟工具内有一些记录
-	history_util._undo_stack.append(GFUndoableCommand.new())
+	history_util.record(GFUndoableCommand.new())
 
 	var global_snap: Dictionary = _capture_snapshot(arch.get_global_snapshot())
 

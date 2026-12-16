@@ -124,19 +124,34 @@ var _is_publishing_history_state: bool = false
 ## @api private
 var _history_notification_pending: bool = false
 
+## 只订阅两个栈顶，命令补齐撤销方案后可重新启用按钮。
+## [br]
+## @api private
+var _watched: Array[GFUndoableCommand] = []
+
+## 上次通知的实际可用状态。
+## [br]
+## @api private
+var _last_undo: bool = false
+
+## 上次通知的重做可用状态。
+## [br]
+## @api private
+var _last_redo: bool = false
+
 # 已执行命令的撤销栈。
 ## 保存已记录且尚未撤销的命令，末尾为下一条撤销目标。
 ## [br]
 ## @api private
 ## [br]
-var _undo_stack: Array[GFUndoableCommand] = []
+var _undo_stack: Array[_TRANSFER.Entry] = []
 
 # 已撤销命令的重做栈。
 ## 保存已撤销且可重做的命令，末尾为下一条重做目标。
 ## [br]
 ## @api private
 ## [br]
-var _redo_stack: Array[GFUndoableCommand] = []
+var _redo_stack: Array[_TRANSFER.Entry] = []
 
 # 当前是否正在等待一条异步命令完成。
 ## 标记当前历史操作是否正在等待命令返回的 Signal 完成。
@@ -245,13 +260,15 @@ func record(cmd: GFUndoableCommand) -> void:
 		_push_history_operation_rejection("[GFCommandHistoryUtility][command_history_utility.record_during_async_command] An asynchronous command is active; new history record ignored.", "[GFCommandHistoryUtility][command_history_utility.record_during_operation] A history operation is active; new history record ignored.")
 		return
 
-	var lifecycle_serial: int = _lifecycle_serial
+	var serial: int = _lifecycle_serial
+	var revision: int = _history_revision
 	_inject_command_dependencies(cmd)
-	if lifecycle_serial != _lifecycle_serial:
+	if not _transfer_current(serial, revision) or not cmd.can_record_snapshot_for_framework():
 		return
-	if cmd.can_record_snapshot_for_framework():
-		var _retired: Array[Array] = _record_internal(cmd)
-		_publish_history_changed()
+	if not _transfer_current(serial, revision) or _is_processing_history_operation:
+		return
+	var _retired: Array[Array] = _record_internal(cmd)
+	_publish_history_changed()
 
 
 ## 执行命令并自动记录到撤销栈。
@@ -322,17 +339,17 @@ func execute_command(cmd: GFUndoableCommand) -> Variant:
 func undo_last() -> bool:
 	if _reject_history_notification_mutation():
 		return false
-	if _is_processing_history_operation or _undo_stack.is_empty():
+	if not can_undo():
 		return false
 
 	var lifecycle_serial: int = _lifecycle_serial
 	var operation_serial: int = _begin_history_operation()
-	if not _is_history_operation_current(operation_serial, lifecycle_serial):
-		_finish_history_operation(operation_serial)
-		return false
-	var cmd: GFUndoableCommand = _undo_stack.back()
-	_inject_command_dependencies(cmd)
-	if not _is_history_operation_current(operation_serial, lifecycle_serial):
+	var cmd: GFUndoableCommand = _prepare_history_action(
+		true,
+		operation_serial,
+		lifecycle_serial
+	)
+	if cmd == null:
 		_finish_history_operation(operation_serial)
 		return false
 
@@ -365,17 +382,17 @@ func undo_last() -> bool:
 func undo_last_async() -> bool:
 	if _reject_history_notification_mutation():
 		return false
-	if _is_processing_history_operation or _undo_stack.is_empty():
+	if not can_undo():
 		return false
 
 	var lifecycle_serial: int = _lifecycle_serial
 	var operation_serial: int = _begin_history_operation()
-	if not _is_history_operation_current(operation_serial, lifecycle_serial):
-		_finish_history_operation(operation_serial)
-		return false
-	var cmd: GFUndoableCommand = _undo_stack.back()
-	_inject_command_dependencies(cmd)
-	if not _is_history_operation_current(operation_serial, lifecycle_serial):
+	var cmd: GFUndoableCommand = _prepare_history_action(
+		true,
+		operation_serial,
+		lifecycle_serial
+	)
+	if cmd == null:
 		_finish_history_operation(operation_serial)
 		return false
 
@@ -417,17 +434,17 @@ func undo_last_async() -> bool:
 func redo() -> bool:
 	if _reject_history_notification_mutation():
 		return false
-	if _is_processing_history_operation or _redo_stack.is_empty():
+	if not can_redo():
 		return false
 
 	var lifecycle_serial: int = _lifecycle_serial
 	var operation_serial: int = _begin_history_operation()
-	if not _is_history_operation_current(operation_serial, lifecycle_serial):
-		_finish_history_operation(operation_serial)
-		return false
-	var cmd: GFUndoableCommand = _redo_stack.back()
-	_inject_command_dependencies(cmd)
-	if not _is_history_operation_current(operation_serial, lifecycle_serial):
+	var cmd: GFUndoableCommand = _prepare_history_action(
+		false,
+		operation_serial,
+		lifecycle_serial
+	)
+	if cmd == null:
 		_finish_history_operation(operation_serial)
 		return false
 
@@ -460,17 +477,17 @@ func redo() -> bool:
 func redo_async() -> bool:
 	if _reject_history_notification_mutation():
 		return false
-	if _is_processing_history_operation or _redo_stack.is_empty():
+	if not can_redo():
 		return false
 
 	var lifecycle_serial: int = _lifecycle_serial
 	var operation_serial: int = _begin_history_operation()
-	if not _is_history_operation_current(operation_serial, lifecycle_serial):
-		_finish_history_operation(operation_serial)
-		return false
-	var cmd: GFUndoableCommand = _redo_stack.back()
-	_inject_command_dependencies(cmd)
-	if not _is_history_operation_current(operation_serial, lifecycle_serial):
+	var cmd: GFUndoableCommand = _prepare_history_action(
+		false,
+		operation_serial,
+		lifecycle_serial
+	)
+	if cmd == null:
 		_finish_history_operation(operation_serial)
 		return false
 
@@ -544,18 +561,18 @@ func get_history_state() -> Dictionary:
 ## [br]
 ## @api public
 ## [br]
-## @return 有可撤销命令时返回 `true`。
+## @return 空闲且栈顶有可用的撤销方案时返回 `true`。当前执行已绑定的快照可在额外捕获失败后继续用于撤销。
 func can_undo() -> bool:
-	return not _is_processing_history_operation and not _undo_stack.is_empty()
+	return not _is_processing_history_operation and _top_ready(_undo_stack, true)
 
 
 ## 检查当前是否允许重做。
 ## [br]
 ## @api public
 ## [br]
-## @return 有可重做命令时返回 `true`。
+## @return 空闲且栈顶已为下一次执行准备好撤销方案时返回 `true`。
 func can_redo() -> bool:
-	return not _is_processing_history_operation and not _redo_stack.is_empty()
+	return not _is_processing_history_operation and _top_ready(_redo_stack, false)
 
 
 ## 获取撤销栈副本。
@@ -564,7 +581,7 @@ func can_redo() -> bool:
 ## [br]
 ## @return 撤销历史的浅拷贝。
 func get_undo_history() -> Array[GFUndoableCommand]:
-	return _undo_stack.duplicate()
+	return _commands(_undo_stack)
 
 
 ## 获取重做栈副本。
@@ -573,7 +590,22 @@ func get_undo_history() -> Array[GFUndoableCommand]:
 ## [br]
 ## @return 重做历史的浅拷贝。
 func get_redo_history() -> Array[GFUndoableCommand]:
-	return _redo_stack.duplicate()
+	return _commands(_redo_stack)
+
+
+## 全局恢复的无副作用结构预检。项目的命令内容仍由构建器判断。
+## [br]
+## @api framework_internal
+## [br]
+## @param data: 目标历史载荷。
+## [br]
+## @schema data: Dictionary containing undo and redo arrays of entry dictionaries.
+## [br]
+## @return 结构检查结果。
+## [br]
+## @schema return: Dictionary with ok, error_kind, error_path, stack and index.
+func validate_full_history(data: Dictionary) -> Dictionary:
+	return _TRANSFER.new().validate(data)
 
 
 ## 为一次全局恢复保留原命令、双栈顺序及快照版本。凭证只在当前生命周期内有效，不可序列化。
@@ -588,16 +620,16 @@ func create_history_checkpoint() -> Dictionary:
 		return {}
 	var serial: int = _lifecycle_serial
 	var capacity: int = _max_history_size
-	var undo: Array[GFUndoableCommand] = get_undo_history()
-	var redo_entries: Array[GFUndoableCommand] = get_redo_history()
-	var versions: PackedInt64Array = _snapshot_versions(undo, redo_entries)
+	var undo: Array[_TRANSFER.Entry] = _undo_stack.duplicate()
+	var redo_entries: Array[_TRANSFER.Entry] = _redo_stack.duplicate()
+	var versions: PackedInt64Array = _history_command_state(undo, redo_entries)
 	var valid: Callable = func() -> bool:
 		return (
 			serial == _lifecycle_serial
 			and capacity == _max_history_size
 			and not _is_processing_history_operation
 			and not _is_publishing_history_state
-			and versions == _snapshot_versions(undo, redo_entries)
+			and versions == _history_command_state(undo, redo_entries)
 		)
 	var matches: Callable = func() -> bool:
 		return (
@@ -723,6 +755,7 @@ func deserialize_full_history(
 ## [br]
 ## @return 调用方驱动的操作。成功后从 get_result().data 获取保存数据。
 func begin_serialize_history(full: bool = false, total_budget: GFExecutionBudget = null) -> GFUndoSnapshotOperation:
+	var operation: GFUndoSnapshotOperation = GFUndoSnapshotOperation.new(total_budget)
 	var cursor: _TRANSFER = _TRANSFER.new()
 	var stacks: Array[Array] = [_undo_stack]
 	if full:
@@ -731,12 +764,7 @@ func begin_serialize_history(full: bool = false, total_budget: GFExecutionBudget
 		stacks,
 		_transfer_current.bind(_lifecycle_serial, _history_revision)
 	)
-	var operation: GFUndoSnapshotOperation = GFUndoSnapshotOperation.new()
-	operation.prepare_cursor_for_framework(
-		cursor,
-		total_budget,
-		_publish_transfer
-	)
+	operation.prepare_cursor_for_framework(cursor, _publish_transfer)
 	return operation
 
 
@@ -761,6 +789,7 @@ func begin_deserialize_history(
 	full: bool = false,
 	total_budget: GFExecutionBudget = null
 ) -> GFUndoSnapshotOperation:
+	var operation: GFUndoSnapshotOperation = GFUndoSnapshotOperation.new(total_budget)
 	var cursor: _TRANSFER = _TRANSFER.new()
 	var stacks: Array[Array] = _restore_inputs(
 		cursor,
@@ -768,7 +797,6 @@ func begin_deserialize_history(
 		command_builder,
 		full
 	)
-	var operation: GFUndoSnapshotOperation = GFUndoSnapshotOperation.new()
 	var serial: int = _lifecycle_serial
 	var close: Callable = Callable()
 	if cursor.report["ok"]:
@@ -785,7 +813,6 @@ func begin_deserialize_history(
 			)
 	operation.prepare_cursor_for_framework(
 		cursor,
-		total_budget,
 		_publish_transfer,
 		source,
 		close
@@ -836,10 +863,47 @@ func bind_history_buttons(undo_button: BaseButton, redo_button: BaseButton) -> G
 
 # --- 私有/辅助方法 ---
 
+## 只向调用方返回命令引用，不泄漏内部执行凭证。
+## [br]
+## @api private
+func _commands(stack: Array[_TRANSFER.Entry]) -> Array[GFUndoableCommand]:
+	var result: Array[GFUndoableCommand] = []
+	for entry: _TRANSFER.Entry in stack:
+		result.append(entry.command)
+	return result
+
+
+## 可用性、按钮与实际执行使用同一判断。
+## [br]
+## @api private
+func _top_ready(stack: Array[_TRANSFER.Entry], undoing: bool) -> bool:
+	return not stack.is_empty() and stack[-1].ready(undoing)
+
+
+## 忙碌通知和依赖注入都可能让原操作或撤销方案失效。
+## [br]
+## @api private
+func _prepare_history_action(
+	undoing: bool,
+	serial: int,
+	lifecycle: int
+) -> GFUndoableCommand:
+	if not _is_history_operation_current(serial, lifecycle):
+		return null
+	var stack: Array[_TRANSFER.Entry] = _undo_stack if undoing else _redo_stack
+	if not _top_ready(stack, undoing):
+		return null
+	var entry: _TRANSFER.Entry = stack[-1]
+	_inject_command_dependencies(entry.command)
+	if not _is_history_operation_current(serial, lifecycle) or not entry.ready(undoing):
+		return null
+	return entry.command
+
+
 ## 用同一个边界发布双栈。调用者必须持有返回值到通知结束，避免旧命令在替换中途析构。
 ## [br]
 ## @api private
-func _replace_stacks(undo: Array[GFUndoableCommand], redo_entries: Array[GFUndoableCommand]) -> Array[Array]:
+func _replace_stacks(undo: Array[_TRANSFER.Entry], redo_entries: Array[_TRANSFER.Entry]) -> Array[Array]:
 	var retired: Array[Array] = [_undo_stack, _redo_stack]
 	_undo_stack = _bounded_stack(undo)
 	_redo_stack = _bounded_stack(redo_entries)
@@ -861,15 +925,35 @@ func _reset_history() -> void:
 		_publish_history_changed()
 
 
-## 原命令可能在外部持有期间被同值的新快照替换。只比较序列化值无法发现这种修改。
+## 命令的快照版本与撤销就绪资格独立。失败、挂起和取消也会改变后者。
 ## [br]
 ## @api private
-func _snapshot_versions(undo: Array[GFUndoableCommand], redo_entries: Array[GFUndoableCommand]) -> PackedInt64Array:
+func _history_command_state(undo: Array[_TRANSFER.Entry], redo_entries: Array[_TRANSFER.Entry]) -> PackedInt64Array:
 	var versions: PackedInt64Array = PackedInt64Array()
 	for stack: Array in [undo, redo_entries]:
-		for cmd: GFUndoableCommand in stack:
+		for entry: _TRANSFER.Entry in stack:
+			var cmd: GFUndoableCommand = entry.command
 			var _added: bool = versions.append(GFUndoableCommand.snapshot_revision_for_framework(cmd))
+			var _ready: bool = versions.append(int(GFUndoableCommand.snapshot_ready_for_framework(cmd)))
 	return versions
+
+
+## 按当前栈顶刷新订阅，允许同一命令同时出现在两个栈顶。
+## [br]
+## @api private
+func _watch_history_tops() -> void:
+	for cmd: GFUndoableCommand in _watched:
+		cmd.undo_readiness_changed.disconnect(_on_readiness_changed)
+	_watched.clear()
+	for stack: Array in [_undo_stack, _redo_stack]:
+		if stack.is_empty():
+			continue
+		var entry: _TRANSFER.Entry = stack[-1]
+		if not _watched.has(entry.command):
+			var _connected: Error = entry.command.undo_readiness_changed.connect(_on_readiness_changed) as Error
+			_watched.append(entry.command)
+	_last_undo = can_undo()
+	_last_redo = can_redo()
 
 
 ## 保持快照发射顺序；通知期间只允许生命周期重置，其状态变化合并到后续一次发射。
@@ -883,6 +967,7 @@ func _publish_history_changed() -> void:
 	_is_publishing_history_state = true
 	while true:
 		_history_notification_pending = false
+		_watch_history_tops()
 		var snapshot: Dictionary = get_history_state()
 		snapshot.make_read_only()
 		history_changed.emit(snapshot)
@@ -906,14 +991,14 @@ func _reject_history_notification_mutation() -> bool:
 ## @api private
 ## [br]
 func _record_internal(cmd: GFUndoableCommand) -> Array[Array]:
-	_undo_stack.push_back(cmd)
+	_undo_stack.push_back(_TRANSFER.Entry.new(cmd))
 	return _replace_stacks(_undo_stack, [])
 
 
 ## 仅在超出非零容量时分配新数组。原数组的生命周期由发布方管理。
 ## [br]
 ## @api private
-func _bounded_stack(stack: Array[GFUndoableCommand]) -> Array[GFUndoableCommand]:
+func _bounded_stack(stack: Array[_TRANSFER.Entry]) -> Array[_TRANSFER.Entry]:
 	if _max_history_size <= 0 or stack.size() <= _max_history_size:
 		return stack
 	return stack.slice(stack.size() - _max_history_size)
@@ -963,18 +1048,13 @@ func _restore_inputs(
 	if source == null or source.is_released():
 		cursor.reject("source_changed")
 		return []
-	var data: Variant = source.data_for_framework()
-	if not full and data is Array:
-		return [data]
-	if full and data is Dictionary:
-		var saved: Dictionary = data
-		var undo: Variant = saved.get("undo")
-		var redo_entries: Variant = saved.get("redo")
-		if undo is Array and redo_entries is Array:
-			return [undo, redo_entries]
-	push_error("[GFCommandHistoryUtility][command_history_utility.history_stacks_invalid] Full history requires undo and redo arrays.")
-	cursor.reject("invalid_stacks")
-	return []
+	var inputs: Array[Array] = cursor.unpack(
+		source.data_for_framework(),
+		full
+	)
+	if inputs.is_empty():
+		push_error("[GFCommandHistoryUtility][command_history_utility.history_stacks_invalid] Full history requires undo and redo arrays.")
+	return inputs
 
 
 ## 只在复核版本和所有候选后发布一次。不回调序列化器或构建器。
@@ -983,9 +1063,6 @@ func _restore_inputs(
 func _publish_transfer(_operation: GFUndoSnapshotOperation, cursor: _TRANSFER) -> bool:
 	if not cursor.is_current():
 		return false
-	if cursor.restoring:
-		if not cursor.undo.all(cursor.ready) or not cursor.redo.all(cursor.ready):
-			return false
 	if not cursor.deliver():
 		return false
 	if cursor.restoring:
@@ -1001,9 +1078,11 @@ func _inject_command_dependencies(cmd: GFUndoableCommand) -> void:
 	var architecture: GFArchitecture = _get_architecture_or_null()
 	if architecture == null:
 		return
+	var serial: int = _lifecycle_serial
+	var revision: int = _history_revision
 	if cmd.has_method("inject_dependencies"):
 		cmd.call("inject_dependencies", architecture)
-	if cmd.has_method("inject"):
+	if _transfer_current(serial, revision) and cmd.has_method("inject"):
 		cmd.call("inject", architecture)
 
 
@@ -1071,16 +1150,16 @@ func _complete_undo_operation(
 	if not successful:
 		_finish_history_operation(operation_serial)
 		return false
-	var committed_cmd: GFUndoableCommand = _pop_expected_history_top(
+	var committed: _TRANSFER.Entry = _pop_expected_history_top(
 		_undo_stack,
 		cmd,
 		"undo"
 	)
-	if committed_cmd == null:
+	if committed == null:
 		_finish_history_operation(operation_serial)
 		return false
-	_redo_stack.push_back(committed_cmd)
-	var _retired: Array[GFUndoableCommand] = _redo_stack
+	_redo_stack.push_back(committed)
+	var _retired: Array[_TRANSFER.Entry] = _redo_stack
 	_redo_stack = _bounded_stack(_redo_stack)
 	_finish_history_operation(operation_serial)
 	return true
@@ -1103,16 +1182,16 @@ func _complete_redo_operation(
 	if not successful:
 		_finish_history_operation(operation_serial)
 		return false
-	var committed_cmd: GFUndoableCommand = _pop_expected_history_top(
+	var committed: _TRANSFER.Entry = _pop_expected_history_top(
 		_redo_stack,
 		cmd,
 		"redo"
 	)
-	if committed_cmd == null:
+	if committed == null:
 		_finish_history_operation(operation_serial)
 		return false
-	_undo_stack.push_back(committed_cmd)
-	var _retired: Array[GFUndoableCommand] = _undo_stack
+	_undo_stack.push_back(_TRANSFER.Entry.new(committed.command))
+	var _retired: Array[_TRANSFER.Entry] = _undo_stack
 	_undo_stack = _bounded_stack(_undo_stack)
 	_finish_history_operation(operation_serial)
 	return true
@@ -1123,12 +1202,12 @@ func _complete_redo_operation(
 ## @api private
 ## [br]
 func _pop_expected_history_top(
-	source_stack: Array[GFUndoableCommand],
+	source_stack: Array[_TRANSFER.Entry],
 	expected_cmd: GFUndoableCommand,
 	operation_name: String
-) -> GFUndoableCommand:
+) -> _TRANSFER.Entry:
 	if source_stack.is_empty() or not is_same(
-		source_stack.back(),
+		source_stack[-1].command,
 		expected_cmd
 	):
 		push_error("[GFCommandHistoryUtility][command_history_utility.source_stack_changed] Cannot commit %s: the source stack top identity has changed." % operation_name)
@@ -1278,3 +1357,19 @@ func _unbind_history_buttons(
 			if is_instance_valid(right) and right.tree_exited.is_connected(token.cancel):
 				right.tree_exited.disconnect(token.cancel)
 			_button_subscriptions.remove_at(index)
+
+
+# --- 信号处理函数 ---
+
+## 只在栈顶的可用性实际改变时发布新状态。持锁操作在结束时统一通知。
+## [br]
+## @api private
+func _on_readiness_changed() -> void:
+	if (
+		not _is_processing_history_operation
+		and (
+			_last_undo != can_undo()
+			or _last_redo != can_redo()
+		)
+	):
+		_publish_history_changed()

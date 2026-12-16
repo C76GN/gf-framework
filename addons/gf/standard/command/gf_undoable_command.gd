@@ -14,6 +14,14 @@ class_name GFUndoableCommand
 extends GFCommand
 
 
+# --- 信号 ---
+
+## 历史工具仅观察栈顶的撤销资格变化。
+## [br]
+## @api framework_internal
+signal undo_readiness_changed
+
+
 # --- 常量 ---
 
 ## 可暂停的条目复制。
@@ -81,6 +89,11 @@ var _snapshot: Variant = null
 ## [br]
 ## @api private
 var _snapshot_revision: int = 0
+
+## 合法快照本身也可以是 null。自定义撤销数据不能通过旧版本号被当作快照复用。
+## [br]
+## @api private
+var _has_snapshot: bool = false
 
 ## 与已保存的值一同提交，供读回时选择安全的复制深度。
 ## [br]
@@ -236,20 +249,23 @@ func try_set_snapshot_blocking(data: Variant) -> Dictionary:
 ## [br]
 ## @return 由调用方使用独立预算推进的操作。
 func begin_set_snapshot(source: GFUndoSnapshotSource, total_budget: GFExecutionBudget = null) -> GFUndoSnapshotOperation:
-	var operation: GFUndoSnapshotOperation = GFUndoSnapshotOperation.new()
+	var operation: GFUndoSnapshotOperation = GFUndoSnapshotOperation.new(total_budget)
+	var was_ready: bool = _pending == null
 	_replace_capture(operation)
 	operation.prepare_for_framework(
 		source,
 		_SNAPSHOT_LIMITS,
-		total_budget,
-		_publish_snapshot
+		_publish_snapshot,
+		_capture_finished
 	)
+	if was_ready and _pending != null:
+		undo_readiness_changed.emit()
 	return operation
 
 
 ## 确认命令已准备好自有撤销数据，撤销未完成的捕获并清除旧快照。
 ## [br]
-## 仅在差量或逆操作已能独立撤销本次编辑时调用。可在执行时或结果钩子中调用。
+## 仅在差量或逆操作已能独立撤销本次编辑时调用。已入栈的命令须在请求撤销或重做前准备就绪。
 ## [br]
 ## 此方法不会写入历史。should_record() 和 is_redo_successful() 仍可拒绝提交。
 ## [br]
@@ -259,11 +275,15 @@ func begin_set_snapshot(source: GFUndoSnapshotSource, total_budget: GFExecutionB
 ## [br]
 ## @since 13.0.0
 func mark_custom_undo_ready() -> void:
-	_replace_capture(null)
+	var was_ready: bool = _pending == null
 	_snapshot_revision += 1
+	_has_snapshot = false
 	_snapshot = null
 	_snapshot_depth = 0
 	_snapshot_links = PackedInt32Array()
+	_replace_capture(null)
+	if not was_ready:
+		undo_readiness_changed.emit()
 
 
 ## 获取独立的快照副本。单次读回保留数组、字典及 Packed 数组的共享引用。
@@ -314,6 +334,17 @@ static func snapshot_revision_for_framework(cmd: GFUndoableCommand) -> int:
 	return cmd._snapshot_revision
 
 
+## 返回可作为已执行操作撤销依据的快照版本。
+## [br]
+## @api framework_internal
+## [br]
+## @param cmd: 对应的历史命令。
+## [br]
+## @return 未保存快照或改用自定义数据时返回零。
+static func committed_snapshot_for_framework(cmd: GFUndoableCommand) -> int:
+	return cmd._snapshot_revision if cmd._has_snapshot else 0
+
+
 ## 使用已隔离的快照作为输入，避免在分步历史保存时同步执行 get_snapshot()。
 ## [br]
 ## @api framework_internal
@@ -332,6 +363,14 @@ func capture_history_entry_for_framework(limits: Dictionary) -> _CAPTURE:
 
 # --- 私有/辅助方法 ---
 
+## 状态固定后再通知，监听器重入不改变本次发布的结果。
+## [br]
+## @api private
+func _capture_finished() -> void:
+	if _pending == null and _has_snapshot:
+		undo_readiness_changed.emit()
+
+
 ## 先撤销旧操作的发布资格，再让其释放捕获状态。
 ## [br]
 ## @api private
@@ -349,6 +388,7 @@ func _publish_snapshot(operation: GFUndoSnapshotOperation, capture: _CAPTURE) ->
 	if _pending == null or _pending.get_ref() != operation:
 		return false
 	_snapshot_revision += 1
+	_has_snapshot = true
 	_snapshot = capture.result
 	_snapshot_depth = capture.report["maximum_depth"]
 	_snapshot_links = capture.links

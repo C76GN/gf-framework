@@ -810,10 +810,13 @@ func _supports_history_transfer(store: Object, restoring: bool) -> bool:
 		return false
 	if not restoring:
 		return true
+	var validate: Callable = Callable(store, "validate_full_history")
 	var restore: Callable = Callable(store, "deserialize_full_history")
 	var checkpoint: Callable = Callable(store, "create_history_checkpoint")
 	return (
-		restore.is_valid()
+		validate.is_valid()
+		and validate.get_argument_count() == 1
+		and restore.is_valid()
 		and restore.get_argument_count() == 3
 		and checkpoint.is_valid()
 		and checkpoint.get_argument_count() == 0
@@ -877,6 +880,24 @@ func _prepare_global_restore(data: Dictionary, command_builder: Callable) -> Dic
 	var store: Object = _get_dictionary_object(validation, "history_store")
 	if not _is_command_history_store_current(store):
 		return _make_restore_failure(&"validate", "The command history storage target changed before checkpoint creation.")
+	var target: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.get_option_dictionary(data, "command_history").duplicate(true)
+	var checked: Variant = store.call(
+		"validate_full_history",
+		target.duplicate(true)
+	)
+	if not _is_command_history_store_current(store):
+		return _make_restore_failure(&"validate", "The command history storage target changed during preflight.")
+	if not _history_result_ok(checked):
+		var failure: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.as_dictionary(checked)
+		return _make_restore_failure(
+			&"validate",
+			"Command history preflight failed: %s at %s[%s]."
+			% [
+				failure.get("error_kind", "invalid_result"),
+				failure.get("stack", ""),
+				failure.get("index", -1),
+			]
+		)
 	var checkpoint: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.as_dictionary(store.call("create_history_checkpoint"))
 	for key: String in ["matches", "restore"]:
 		var item: Variant = checkpoint.get(key)
@@ -894,7 +915,7 @@ func _prepare_global_restore(data: Dictionary, command_builder: Callable) -> Dic
 	if not _check_history_checkpoint(plan, "matches"):
 		return _make_restore_failure(&"validate", "The command history checkpoint does not match the live baseline.")
 	plan["history_before"] = baseline["snapshot"]
-	plan["history_target"] = _GF_VARIANT_ACCESS_SCRIPT.get_option_dictionary(data, "command_history").duplicate(true)
+	plan["history_target"] = target
 	return plan
 
 

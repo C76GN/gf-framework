@@ -683,6 +683,15 @@ class OperationAllowance extends RefCounted:
 
 	# --- 框架内部方法 ---
 
+	## 同步入口必须在启动时就具有工作量或时间上限。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @return 初始额度至少包含一种上限时为 true。
+	func is_bounded() -> bool:
+		return _remaining >= 0 or _duration > 0
+
+
 	## 限制已预付一步的批次。
 	## [br]
 	## @api framework_internal

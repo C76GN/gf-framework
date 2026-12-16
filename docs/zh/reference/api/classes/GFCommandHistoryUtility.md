@@ -318,7 +318,7 @@ func can_undo() -> bool:
 
 检查当前是否允许撤销。
 
-返回：有可撤销命令时返回 `true`。
+返回：空闲且栈顶有可用的撤销方案时返回 `true`。当前执行已绑定的快照可在额外捕获失败后继续用于撤销。
 
 <a id="member-gfcommandhistoryutility-methods-can_redo"></a>
 
@@ -332,7 +332,7 @@ func can_redo() -> bool:
 
 检查当前是否允许重做。
 
-返回：有可重做命令时返回 `true`。
+返回：空闲且栈顶已为下一次执行准备好撤销方案时返回 `true`。
 
 <a id="member-gfcommandhistoryutility-methods-get_undo_history"></a>
 

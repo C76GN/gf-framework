@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFCommandHistoryUtility" path="addons/gf/standard/utilities/history/gf_command_history_utility.gd" module="standard" extends="GFUtility" classDigest="d617c1c920558a74285247ecde0fa1743e9406ef8f6b92bfac5ca2975d9c3425">
+<class name="GFCommandHistoryUtility" path="addons/gf/standard/utilities/history/gf_command_history_utility.gd" module="standard" extends="GFUtility" classDigest="7cf405971d42966661b650d101afd6478223367d793980ba0cdb90736aa1921e">
 	<description>GFCommandHistoryUtility: 可撤销命令历史管理器。
 负责维护 `GFUndoableCommand` 的撤销栈与重做栈，
 并提供同步/异步重放与历史序列化能力。</description>
@@ -171,7 +171,7 @@ Signal 完成参数会规范化后传入 `is_redo_successful()`：无参数为 n
 			<description>检查当前是否允许撤销。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="return">有可撤销命令时返回 `true`。</tag>
+				<tag name="return">空闲且栈顶有可用的撤销方案时返回 `true`。当前执行已绑定的快照可在额外捕获失败后继续用于撤销。</tag>
 			</tags>
 		</member>
 		<member kind="method" name="can_redo">
@@ -179,7 +179,7 @@ Signal 完成参数会规范化后传入 `is_redo_successful()`：无参数为 n
 			<description>检查当前是否允许重做。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="return">有可重做命令时返回 `true`。</tag>
+				<tag name="return">空闲且栈顶已为下一次执行准备好撤销方案时返回 `true`。</tag>
 			</tags>
 		</member>
 		<member kind="method" name="get_undo_history">

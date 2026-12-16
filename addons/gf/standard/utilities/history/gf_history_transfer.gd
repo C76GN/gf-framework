@@ -33,12 +33,12 @@ var restoring: bool = false
 ## 恢复成功前不对外暴露的撤销栈。
 ## [br]
 ## @api framework_internal
-var undo: Array[GFUndoableCommand] = []
+var undo: Array[Entry] = []
 
 ## 恢复成功前不对外暴露的重做栈。
 ## [br]
 ## @api framework_internal
-var redo: Array[GFUndoableCommand] = []
+var redo: Array[Entry] = []
 
 ## 保持被替换的命令存活，直到操作发布终态、解锁并完成通知。
 ## [br]
@@ -124,6 +124,56 @@ func _init() -> void:
 
 
 # --- 框架内部方法 ---
+
+## 解包单栈或双栈。分步恢复在读取每个条目时再检查类型。
+## [br]
+## @api framework_internal
+## [br]
+## @param data: 数组或双栈字典。
+## [br]
+## @schema data: An array of entries or a dictionary containing undo and redo arrays.
+## [br]
+## @param full: 是否要求双栈。
+## [br]
+## @return 结构无效时返回空数组并记录失败。
+## [br]
+## @schema return: Ordered entry arrays for undo and optionally redo. Empty on invalid input.
+func unpack(data: Variant, full: bool) -> Array[Array]:
+	if not full and data is Array:
+		return [data]
+	if full and data is Dictionary:
+		var saved: Dictionary = data
+		var undo_entries: Variant = saved.get("undo")
+		var redo_entries: Variant = saved.get("redo")
+		if undo_entries is Array and redo_entries is Array:
+			return [undo_entries, redo_entries]
+	reject("invalid_stacks")
+	return []
+
+
+## 在架构写入首个 Model 前只检查历史封装结构，不复制条目或执行构建器。
+## [br]
+## @api framework_internal
+## [br]
+## @param data: 目标双栈。
+## [br]
+## @schema data: Dictionary containing undo and redo arrays.
+## [br]
+## @return 预检结果和首个无效条目的位置。
+## [br]
+## @schema return: Dictionary with ok, error_kind, error_path, stack and index.
+func validate(data: Dictionary) -> Dictionary:
+	var stacks: Array[Array] = unpack(data, true)
+	for stack: int in stacks.size():
+		for index: int in stacks[stack].size():
+			if not _check_entry(
+				stacks[stack][index],
+				stack,
+				index
+			):
+				return report
+	return report
+
 
 ## 只在所有前置条件满足后保留输入引用。
 ## [br]
@@ -211,14 +261,26 @@ func is_current() -> bool:
 ## [br]
 ## @return 已读取的全部命令仍指向同一快照时为 true。
 func deliver() -> bool:
-	if not restoring:
+	if restoring:
+		for stack: int in _inputs.size():
+			var commands: Array[Entry] = undo if stack == 0 else redo
+			for index: int in commands.size():
+				var entry: Entry = commands[index]
+				if not _check_ready(
+					entry.command,
+					stack,
+					index
+				):
+					return false
+				entry.bind_snapshot()
+	else:
 		var slot: int = 0
 		for stack: int in _inputs.size():
 			for index: int in _inputs[stack].size():
-				var cmd: GFUndoableCommand = _inputs[stack][index]
+				var entry: Entry = _inputs[stack][index]
+				var cmd: GFUndoableCommand = entry.command
 				if _versions[slot] != GFUndoableCommand.snapshot_revision_for_framework(cmd):
-					report["stack"] = "undo" if stack == 0 else "redo"
-					report["index"] = index
+					_locate(stack, index)
 					reject("source_changed")
 					return false
 				slot += 1
@@ -244,22 +306,46 @@ func reject(kind: String) -> void:
 	report["error_path"] = location()
 
 
+# --- 私有/辅助方法 ---
+
+## 首次读取和提交前复核共用同一条目定位。
+## [br]
+## @api private
+func _locate(stack: int, index: int) -> void:
+	report["stack"] = "undo" if stack == 0 else "redo"
+	report["index"] = index
+
+
+## 结构预检与实际传输必须接受相同的条目类型。
+## [br]
+## @api private
+func _check_entry(
+	row: Variant,
+	stack: int,
+	index: int
+) -> bool:
+	if row is Dictionary:
+		return true
+	_locate(stack, index)
+	reject("entry_type_invalid")
+	return false
+
+
 ## 依赖注入后和最终提交前都要检查候选命令。
 ## [br]
-## @api framework_internal
-## [br]
-## @param cmd: 尚未入栈的命令。
-## [br]
-## @return 是否有可用的撤销数据。
-func ready(cmd: GFUndoableCommand) -> bool:
+## @api private
+func _check_ready(
+	cmd: GFUndoableCommand,
+	stack: int,
+	index: int
+) -> bool:
 	if GFUndoableCommand.snapshot_ready_for_framework(cmd):
 		return true
+	_locate(stack, index)
 	reject("undo_not_ready")
 	push_error("[GFCommandHistoryUtility][command_history_utility.history_undo_not_ready] Cannot restore history before undo data is ready.")
 	return false
 
-
-# --- 私有/辅助方法 ---
 
 ## 先收集一条命令的数据，序列化器和构建器由项目保证单次调用开销可控。
 ## [br]
@@ -271,11 +357,11 @@ func _start_entry() -> void:
 	if _stack == _inputs.size():
 		stage = &"commit"
 		return
-	report["stack"] = "undo" if _stack == 0 else "redo"
-	report["index"] = _index
+	_locate(_stack, _index)
 	var row: Variant = _inputs[_stack][_index]
 	if not restoring:
-		var cmd: GFUndoableCommand = row
+		var entry: Entry = row
+		var cmd: GFUndoableCommand = entry.command
 		var _added: bool = _versions.append(GFUndoableCommand.snapshot_revision_for_framework(cmd))
 		if not cmd.has_method("serialize"):
 			_entry = cmd.capture_history_entry_for_framework(_ENTRY_LIMITS)
@@ -284,12 +370,15 @@ func _start_entry() -> void:
 		row = cmd.call("serialize")
 		if not is_current():
 			return
-	if not row is Dictionary:
+	if not _check_entry(
+		row,
+		_stack,
+		_index
+	):
 		if restoring:
 			push_error("[GFCommandHistoryUtility][command_history_utility.history_entry_type_invalid] %s failed: history entries must be Dictionary values." % _method())
 		else:
 			push_error("[GFCommandHistoryUtility][command_history_utility.serialization_type_invalid] A serialized command must return a Dictionary.")
-		reject("entry_type_invalid")
 		return
 	_entry = _ENTRY_CAPTURE.new(row, _ENTRY_LIMITS)
 	stage = _entry.stage
@@ -313,10 +402,14 @@ func _build_entry() -> void:
 	_inject.call(cmd)
 	if not is_current():
 		return
-	if not ready(cmd):
+	if not _check_ready(
+		cmd,
+		_stack,
+		_index
+	):
 		return
-	var target: Array[GFUndoableCommand] = undo if _stack == 0 else redo
-	target.append(cmd)
+	var target: Array[Entry] = undo if _stack == 0 else redo
+	target.append(Entry.new(cmd))
 	_next_entry()
 
 
@@ -334,3 +427,65 @@ func _next_entry() -> void:
 ## @api private
 func _method() -> String:
 	return "deserialize_history" if _inputs.size() == 1 else "deserialize_full_history"
+
+
+# --- 内部类 ---
+
+## 把已应用的那一次执行与当时的快照绑定。后续准备失败不能借用其他执行的数据。
+## [br]
+## @api framework_internal
+class Entry extends RefCounted:
+
+
+	# --- 公共变量 ---
+
+	## 当前条目保存的命令。
+	## [br]
+	## @api framework_internal
+	var command: GFUndoableCommand
+
+
+	# --- 私有变量 ---
+
+	## 本次入栈时确认的快照版本，零表示没有已提交的快照。
+	## [br]
+	## @api private
+	var _applied_snapshot: int
+
+
+	# --- Godot 生命周期方法 ---
+
+	## 为本次执行固定撤销依据。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param cmd: 已经确认就绪的命令。
+	func _init(cmd: GFUndoableCommand) -> void:
+		command = cmd
+		bind_snapshot()
+
+
+	# --- 框架内部方法 ---
+
+	## 后续构建器可能重新准备前一条命令，以最终复核通过的版本为准。
+	## [br]
+	## @api framework_internal
+	func bind_snapshot() -> void:
+		_applied_snapshot = GFUndoableCommand.committed_snapshot_for_framework(command)
+
+
+	## 只有撤销已执行条目时才能沿用当时仍有效的快照。重做必须具备下一次执行的方案。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param undoing: 当前操作是否撤销已执行条目。
+	## [br]
+	## @return 是否可以进入业务回调。
+	func ready(undoing: bool) -> bool:
+		if GFUndoableCommand.snapshot_ready_for_framework(command):
+			return true
+		return (
+			undoing
+			and _applied_snapshot != 0
+			and _applied_snapshot == GFUndoableCommand.committed_snapshot_for_framework(command)
+		)

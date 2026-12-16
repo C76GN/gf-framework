@@ -282,7 +282,7 @@ func begin_set_snapshot(source: GFUndoSnapshotSource, total_budget: GFExecutionB
 func mark_custom_undo_ready() -> void:
 ```
 
-确认命令已准备好自有撤销数据，撤销未完成的捕获并清除旧快照。 仅在差量或逆操作已能独立撤销本次编辑时调用。可在执行时或结果钩子中调用。 此方法不会写入历史。should_record() 和 is_redo_successful() 仍可拒绝提交。 再次请求快照会重新要求捕获成功或显式确认新的自有撤销数据。
+确认命令已准备好自有撤销数据，撤销未完成的捕获并清除旧快照。 仅在差量或逆操作已能独立撤销本次编辑时调用。已入栈的命令须在请求撤销或重做前准备就绪。 此方法不会写入历史。should_record() 和 is_redo_successful() 仍可拒绝提交。 再次请求快照会重新要求捕获成功或显式确认新的自有撤销数据。
 
 <a id="member-gfundoablecommand-methods-get_snapshot"></a>
 
