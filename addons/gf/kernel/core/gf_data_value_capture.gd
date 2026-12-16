@@ -130,12 +130,7 @@ class _GraphCopy extends RefCounted:
 	## [br]
 	## @schema return: Detached Variant with shared containers.
 	func copy(value: Variant, depth: int) -> Variant:
-		var packed: bool = typeof(value) >= TYPE_PACKED_BYTE_ARRAY and typeof(value) <= TYPE_PACKED_VECTOR4_ARRAY
-		if (
-			not packed
-			and not value is Array
-			and not value is Dictionary
-		):
+		if not Capture.is_container(typeof(value)):
 			return value
 		var slot: int = _copies.size()
 		if not _links.is_empty():
@@ -208,7 +203,7 @@ class _Frame extends RefCounted:
 	## [br]
 	## @api framework_internal
 	## [br]
-	## @schema seen_keys: Validated Array or Dictionary keys mapped to their first cursor position.
+	## @schema seen_keys: Validated mutable container keys mapped to their first cursor position.
 	var seen_keys: Dictionary = {}
 
 	## 已访问的直接子项数。
@@ -394,6 +389,32 @@ class Capture extends RefCounted:
 			source.get_typed_value_class_name(),
 			source.get_typed_value_script()
 		)
+
+
+	## 对所有共享引用、内容可变的容器使用同一套键检查与身份索引。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param kind: typeof 返回的类型。
+	## [br]
+	## @return 是否需要按容器处理。
+	static func is_container(kind: int) -> bool:
+		return (
+			kind == TYPE_ARRAY
+			or kind == TYPE_DICTIONARY
+			or is_packed(kind)
+		)
+
+
+	## 准入和复制支持的连续数组类型。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param kind: typeof 返回的类型。
+	## [br]
+	## @return 是否为连续数组。
+	static func is_packed(kind: int) -> bool:
+		return kind >= TYPE_PACKED_BYTE_ARRAY and kind <= TYPE_PACKED_VECTOR4_ARRAY
 
 
 	## Packed 元素个数。
@@ -618,7 +639,7 @@ class Capture extends RefCounted:
 				# 容器键的哈希会递归访问子项，等整个键通过预检后才能查值。
 				if _key_start == _frames.size():
 					_key_start = -1
-				if key is Array or key is Dictionary:
+				if is_container(typeof(key)):
 					if frame.seen_keys.get_or_add(key, index) != index:
 						_fail(
 							"duplicate_key",
@@ -744,7 +765,7 @@ class Capture extends RefCounted:
 			if not _count_string(text, path):
 				return null
 			return value
-		if typeof(value) >= TYPE_PACKED_BYTE_ARRAY and typeof(value) <= TYPE_PACKED_VECTOR4_ARRAY:
+		if is_packed(typeof(value)):
 			if not _count_packed(value, path) or _storage:
 				return null
 			return duplicate_packed(value)

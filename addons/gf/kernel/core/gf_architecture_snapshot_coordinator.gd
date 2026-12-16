@@ -1008,7 +1008,7 @@ func _validate_global_snapshot(data: Dictionary, command_builder: Callable) -> D
 	var history_util: Object = _get_command_history_store()
 	if history_util == null:
 		return _make_restore_failure(&"validate", "The snapshot contains command history, but this architecture has no command history storage service.")
-	if (not history_util.has_method("serialize_full_history") or not history_util.has_method("deserialize_full_history")):
+	if not _supports_history_transfer(history_util, true):
 		return _make_restore_failure(&"validate", "The command history storage service does not support complete snapshot transactions.")
 	if not _is_command_history_store_current(history_util):
 		return _make_restore_failure(&"validate", "The command history storage target changed during validation.")
@@ -1017,20 +1017,59 @@ func _validate_global_snapshot(data: Dictionary, command_builder: Callable) -> D
 	return success_result
 
 
+## 架构事务要求历史服务显式接收同步预算。调用前拒绝签名错误的服务。
+## [br]
+## @api private
+func _supports_history_transfer(store: Object, restoring: bool) -> bool:
+	if not is_instance_valid(store):
+		return false
+	var save: Callable = Callable(store, "serialize_full_history")
+	if not save.is_valid() or save.get_argument_count() != 1:
+		return false
+	if not restoring:
+		return true
+	var restore: Callable = Callable(store, "deserialize_full_history")
+	return restore.is_valid() and restore.get_argument_count() == 3
+
+
+## 历史服务必须显式确认成功，拒绝空字典和可转换为真值的非布尔标志。
+## [br]
+## @api private
+func _history_result_ok(result: Variant) -> bool:
+	if not result is Dictionary:
+		return false
+	var receipt: Dictionary = result
+	var ok: Variant = receipt.get("ok")
+	return ok is bool and ok
+
+
 ## 调用当前历史存储序列化并在回调前后确认服务身份，要求字典及 JSON 兼容转换成功，成功结果持有深拷贝。
 ## [br]
 ## @api private
 func _capture_history_state(history_util: Object) -> Dictionary:
-	if history_util == null or not history_util.has_method("serialize_full_history"):
+	if not _supports_history_transfer(history_util, false):
 		return _make_capture_failure("Could not read the command history snapshot.")
 	if not _is_command_history_store_current(history_util):
 		return _make_capture_failure("The command history storage target changed before capture.")
-	var serialized_state: Variant = history_util.call("serialize_full_history")
+	var serialized_state: Variant = history_util.call("serialize_full_history", null)
 	if not _is_command_history_store_current(history_util):
 		return _make_capture_failure("The command history storage target changed during capture.")
-	if not serialized_state is Dictionary:
+	if not _history_result_ok(serialized_state):
+		var failure: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.as_dictionary(serialized_state)
+		return _make_capture_failure(
+			"Command history serialization failed: %s at %s[%s] %s."
+			% [
+				failure.get("error_kind", "invalid_result"),
+				failure.get("stack", ""),
+				failure.get("index", -1),
+				failure.get("error_path", "$"),
+			]
+		)
+	var receipt: Dictionary = serialized_state
+	var payload: Variant = receipt.get("data")
+	if not payload is Dictionary:
 		return _make_capture_failure("The command history snapshot must be a Dictionary.")
-	var json_state: Variant = _GF_VARIANT_ACCESS_SCRIPT.to_json_compatible(serialized_state)
+	var json_state: Variant = _GF_VARIANT_ACCESS_SCRIPT.to_json_compatible(payload)
 	if not json_state is Dictionary:
 		return _make_capture_failure("The command history snapshot cannot be converted to Dictionary.")
 	var history_state: Dictionary = json_state
@@ -1045,52 +1084,27 @@ func _apply_and_verify_history_state(
 	target: Dictionary,
 	command_builder: Callable
 ) -> Dictionary:
-	if (
-		history_util == null
-		or not history_util.has_method("deserialize_full_history")
-		or not history_util.has_method("serialize_full_history")
-	):
+	if not _supports_history_transfer(history_util, true):
 		return { "ok": false, "target_current": false, }
 	if not _is_command_history_store_current(history_util):
 		return { "ok": false, "target_current": false, }
-	history_util.call(
+	var applied: Variant = history_util.call(
 		"deserialize_full_history",
 		target.duplicate(true),
-		command_builder
+		command_builder,
+		null
 	)
-	if not _is_command_history_store_current(history_util):
-		return { "ok": false, "target_current": false, }
-	var current_state: Variant = history_util.call("serialize_full_history")
-	if not _is_command_history_store_current(history_util):
-		return { "ok": false, "target_current": false, }
-	if not current_state is Dictionary:
-		return { "ok": false, "target_current": true, }
-	return {
-		"ok": _GF_VARIANT_ACCESS_SCRIPT.values_equal(
-			_GF_VARIANT_ACCESS_SCRIPT.to_json_compatible(current_state),
-			_GF_VARIANT_ACCESS_SCRIPT.to_json_compatible(target)
-		),
-		"target_current": true,
-	}
+	var matches: bool = _history_result_ok(applied) and _history_state_matches(history_util, target)
+	return { "ok": matches, "target_current": _is_command_history_store_current(history_util), }
 
 
-## 当前 history store 仍是同一对象且序列化结果与 expected_state JSON 等价时返回 true。
+## 首次读取、提交复核和回滚复核必须使用相同的结果校验和 JSON 转换。
 ## [br]
 ## @api private
 func _history_state_matches(history_util: Object, expected_state: Dictionary) -> bool:
-	if (
-		history_util == null
-		or not history_util.has_method("serialize_full_history")
-		or not _is_command_history_store_current(history_util)
-	):
-		return false
-	var current_state: Variant = history_util.call("serialize_full_history")
-	if not _is_command_history_store_current(history_util):
-		return false
-	if not current_state is Dictionary:
-		return false
-	return _GF_VARIANT_ACCESS_SCRIPT.values_equal(
-		_GF_VARIANT_ACCESS_SCRIPT.to_json_compatible(current_state),
+	var current: Dictionary = _capture_history_state(history_util)
+	return current["ok"] and _GF_VARIANT_ACCESS_SCRIPT.values_equal(
+		current["snapshot"],
 		_GF_VARIANT_ACCESS_SCRIPT.to_json_compatible(expected_state)
 	)
 

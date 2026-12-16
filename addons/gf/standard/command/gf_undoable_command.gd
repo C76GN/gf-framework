@@ -16,6 +16,11 @@ extends GFCommand
 
 # --- 常量 ---
 
+## 可暂停的条目复制。
+## [br]
+## @api private
+const _CAPTURE = preload("res://addons/gf/standard/command/gf_undo_snapshot_capture.gd")
+
 ## 与内核纯数据捕获共享遍历和类型检查。
 ## [br]
 ## @api private
@@ -71,6 +76,11 @@ var _pending: WeakRef
 ## [br]
 ## @api private
 var _snapshot: Variant = null
+
+## 已发布数据的版本，供分步保存识别命令在栈外被再次写入。
+## [br]
+## @api private
+var _snapshot_revision: int = 0
 
 ## 与已保存的值一同提交，供读回时选择安全的复制深度。
 ## [br]
@@ -250,6 +260,7 @@ func begin_set_snapshot(source: GFUndoSnapshotSource, total_budget: GFExecutionB
 ## @since 13.0.0
 func mark_custom_undo_ready() -> void:
 	_replace_capture(null)
+	_snapshot_revision += 1
 	_snapshot = null
 	_snapshot_depth = 0
 	_snapshot_links = PackedInt32Array()
@@ -278,7 +289,45 @@ func get_snapshot() -> Variant:
 ## [br]
 ## @return 未要求捕获、快照已提交或自有撤销数据已就绪时为 true。
 func can_record_snapshot_for_framework() -> bool:
-	return _pending == null
+	return snapshot_ready_for_framework(self)
+
+
+## 提交时只读框架状态，避免调用可重写的方法。
+## [br]
+## @api framework_internal
+## [br]
+## @param cmd: 候选命令。
+## [br]
+## @return 当前没有挂起或失败的捕获时返回 true。
+static func snapshot_ready_for_framework(cmd: GFUndoableCommand) -> bool:
+	return cmd._pending == null
+
+
+## 只观察已提交的数据。正在准备的新请求不能改变读取得到的旧快照。
+## [br]
+## @api framework_internal
+## [br]
+## @param cmd: 当前保存在栈内的命令。
+## [br]
+## @return 已提交数据的版本。
+static func snapshot_revision_for_framework(cmd: GFUndoableCommand) -> int:
+	return cmd._snapshot_revision
+
+
+## 使用已隔离的快照作为输入，避免在分步历史保存时同步执行 get_snapshot()。
+## [br]
+## @api framework_internal
+## [br]
+## @param limits: 历史条目准入限制。
+## [br]
+## @schema limits: Maximum depth, visits and estimated bytes.
+## [br]
+## @return 与自定义条目相同的可暂停捕获。
+func capture_history_entry_for_framework(limits: Dictionary) -> _CAPTURE:
+	return _CAPTURE.new(
+		{ "snapshot": _snapshot },
+		limits
+	)
 
 
 # --- 私有/辅助方法 ---
@@ -296,16 +345,12 @@ func _replace_capture(operation: GFUndoSnapshotOperation) -> void:
 ## 同一线程同步替换，期间不执行用户回调。
 ## [br]
 ## @api private
-func _publish_snapshot(
-	operation: GFUndoSnapshotOperation,
-	value: Variant,
-	depth: int,
-	links: PackedInt32Array
-) -> bool:
+func _publish_snapshot(operation: GFUndoSnapshotOperation, capture: _CAPTURE) -> bool:
 	if _pending == null or _pending.get_ref() != operation:
 		return false
-	_snapshot = value
-	_snapshot_depth = depth
-	_snapshot_links = links
+	_snapshot_revision += 1
+	_snapshot = capture.result
+	_snapshot_depth = capture.report["maximum_depth"]
+	_snapshot_links = capture.links
 	_pending = null
 	return true

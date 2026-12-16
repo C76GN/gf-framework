@@ -149,9 +149,9 @@ stack.undo_last()
 
 ## 内存中的历史往返
 
-默认条目使用 `get_snapshot()` 的隔离副本。自定义 `serialize()` 须返回纯数据字典。单栈和双栈恢复都会按命令复制条目，再把独立副本交给构建器。一个条目内的字典、数组和 Packed 数组保留共享关系。跨命令和跨外部编码格式的引用关系不在保证范围内。
+默认条目与自定义条目共用按预算推进的图复制，默认输入是命令已提交的快照。自定义 `serialize()` 须返回纯数据字典。单栈和双栈恢复都会按命令复制条目，再把独立副本交给构建器。一个条目内的字典、数组和 Packed 数组保留共享关系。跨命令和跨外部编码格式的引用关系不在保证范围内。
 
-每个历史条目连同外层字段最多 256 层、1,000,000 次访问、64 MiB 估算字节，容器键规则与快照相同。自定义条目无法复制时报告错误，单栈序列化返回空数组，完整历史序列化返回空字典。完整恢复要求 `undo` 和 `redo` 均为数组。条目复制、构建或就绪检查失败时保留原双栈。
+每个历史条目连同外层字段最多 256 层、1,000,000 次访问、64 MiB 估算字节，容器键规则与快照相同。保存和恢复检查 Result 的 `ok`。只有保存成功时才有 `data`。分步操作通过 `begin_serialize_history()` 和 `begin_deserialize_history()` 启动，详见[序列化与恢复](../../../kernel/messaging/command-history/persistence.md)。完整恢复要求 `undo` 和 `redo` 均为数组。条目复制、构建或就绪检查失败时保留原双栈。
 
 ## 观察历史状态
 
@@ -175,4 +175,4 @@ redo_button.disabled = not initial_state["can_redo"]
 
 异步可撤销命令应使用历史工具的异步入口。同步 `undo_last()` / `redo()` 只有调用命令后才能看到返回值是否为 `Signal`；此时返回 `false` 只表示历史栈没有提交移动，不表示命令在返回 `Signal` 前启动的同步或 deferred 副作用已撤销。不能在执行前确定模式的调用方应统一使用异步入口；如果命令需要取消，应在项目命令里显式实现可取消逻辑。超时只告警并继续持有历史锁，不能取消已经开始的命令副作用。
 
-`deserialize_history()` 和 `deserialize_full_history()` 会先在独立候选栈中验证全部条目、调用 builder 并注入依赖，全部成功后才原子替换当前 undo/redo 栈。无效 builder、非 Dictionary 条目或任一 builder 返回非 `GFUndoableCommand` 时都会报告错误，并完整保留调用前的两个历史栈。builder 自身产生的外部副作用仍属于项目代码责任，框架只保证历史栈提交的原子性。
+`deserialize_history(data, builder, budget)` 和 `deserialize_full_history(data, builder, budget)` 会先在独立候选栈中验证全部条目、调用 builder 并注入依赖，全部成功后才原子替换当前 undo/redo 栈。无效 builder、非 Dictionary 条目或任一 builder 返回非 `GFUndoableCommand` 时都会报告错误，并完整保留调用前的两个历史栈。builder 自身产生的外部副作用仍属于项目代码责任，框架只保证历史栈提交的原子性。

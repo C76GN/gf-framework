@@ -196,7 +196,7 @@ func is_undo_successful(undo_result: Variant) -> bool:
 
 ## 阅读入口
 
-- [序列化与恢复](persistence.md)：`serialize_history()`、`deserialize_history()`、命令构建器和历史容量。
+- [序列化与恢复](persistence.md)：`serialize_history(budget)`、`deserialize_history(data, builder, budget)`、命令构建器和历史容量。
 - [异步撤销与重做](async-constraints.md)：Signal 终态 payload、停滞告警、原子处理锁、并发操作拒绝和项目层排队。
 
 命令历史、快照历史和流程编排的更多用法，可继续阅读 [本地存储、编码、同步与快照](../../../standard/utilities/io/storage-snapshot/index.md) 与 [撤销历史与指令序列](../../../standard/input-flow/command-sequence/index.md)。

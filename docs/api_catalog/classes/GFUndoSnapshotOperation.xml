@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFUndoSnapshotOperation" path="addons/gf/standard/command/gf_undo_snapshot_operation.gd" module="standard" extends="RefCounted" classDigest="fab054bd3347bce2a0ca0eda1238ddfa6b622681b4988f2364b158e3b784a9e3">
-	<description>GFUndoSnapshotOperation: 由调用方调度的单次撤销快照捕获。使用 GFUndoableCommand.begin_set_snapshot() 获取。</description>
+<class name="GFUndoSnapshotOperation" path="addons/gf/standard/command/gf_undo_snapshot_operation.gd" module="standard" extends="RefCounted" classDigest="da00c18749a46aed152806f09af789f5f3c0fa4cedb28c620f8933f0450cc41f">
+	<description>GFUndoSnapshotOperation: 调用方驱动的撤销快照捕获或命令历史传输。</description>
 	<tags>
 		<tag name="api">public</tag>
 		<tag name="category">runtime_handle</tag>
@@ -47,17 +47,17 @@
 			<description>获取下一步或结束时所在阶段。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="return">preflight、index、copy 或 commit。</tag>
+				<tag name="return">preflight、index、copy 或 commit。历史操作还包括 entry 和 build。</tag>
 				<tag name="since">13.0.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="get_result">
 			<signature>func get_result() -&gt; Dictionary:</signature>
-			<description>获取独立的计量报告。未提交时 ok 始终为 false。</description>
+			<description>获取结果外壳的浅副本。只有成功的历史保存提供 data，其所有权交给调用方。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">成功或首次失败的报告，等待推进时 error_kind 为 pending。</tag>
-				<tag name="schema">return: Dictionary with ok, error_kind, error_path, limit_kind, limit, observed, counts_complete, items, packed_items, estimated_bytes and maximum_depth.</tag>
+				<tag name="schema">return: Dictionary with ok, error_kind and error_path. Snapshots add limit_kind, limit, observed, counts_complete, items, packed_items, estimated_bytes and maximum_depth. History adds stack, index and data only on successful serialization.</tag>
 				<tag name="since">13.0.0</tag>
 			</tags>
 		</member>

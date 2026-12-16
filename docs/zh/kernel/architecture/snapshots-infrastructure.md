@@ -48,7 +48,9 @@ if capture_result["ok"]:
 
 capture 使用固定的两次观察协议，而不是“重试直到稳定”：先按注册顺序冻结 Model，并在全局捕获中随后冻结命令历史；再按相反顺序重新读取命令历史和所有 Model，要求两次 JSON 状态完全相同，同时在每个 callback 前后复核 registry identity 与稳定 key。这样，后序 `Model.to_dict()` 改写已经捕获的前序 Model，或 History serializer 改写任何 Model 时，捕获都会显式失败且不返回 `snapshot`。复核 callback 仍处于同一 snapshot gate 内，重入 capture/restore 只会得到 `busy` Result。
 
-有限次数的读取无法为任意带写副作用的 getter 证明最终状态，因此 `Model.to_dict()` 与命令历史 `serialize_full_history()` 的契约是：对整个快照域无副作用，并在同一 capture 事务中返回确定性结果。GF 不会为计数器、时间、随机值、惰性写缓存或跨对象改写做猜测式收敛；只要两次观察不同就 fail closed。成功 Result 表示正序冻结与反序复核观察到同一份 JSON 状态，不表示 GF 接受有副作用的 serializer。
+自定义历史服务的 `serialize_full_history(budget)` 必须返回含布尔 `ok` 的字典，成功时 `data` 为完整历史字典。`deserialize_full_history(data, builder, budget)` 也必须显式返回 `{"ok": true}` 或失败结果。架构事务在这两个调用中都显式传入 `null` 允许同步阻塞。同步与异步捕获、稳定性复核和回滚基线只接受成功载荷。提交与回滚都先查恢复结果，再比较读回值。恢复失败时，即使目标恰好等于旧值也不会被当作成功。全局快照中 `command_history` 只保存载荷。
+
+有限次数的读取无法为任意带写副作用的 getter 证明最终状态，因此 `Model.to_dict()` 与命令历史 `serialize_full_history(budget)` 的契约是：对整个快照域无副作用，并在同一 capture 事务中返回确定性结果。GF 不会为计数器、时间、随机值、惰性写缓存或跨对象改写做猜测式收敛；只要两次观察不同就 fail closed。成功 Result 表示正序冻结与反序复核观察到同一份 JSON 状态，不表示 GF 接受有副作用的 serializer。
 
 `get_all_models_state_async()`、`restore_all_models_state_async()`、`get_global_snapshot_async()` 与 `restore_global_snapshot_async()` 会按 `max_models_per_frame` 分帧物化或应用 Model；传 `0` 可关闭主动让帧。async capture 会在第一次 `await` 前完成全部 Model/命令历史的初始冻结与稳定性复核，分帧阶段不再重新调用业务对象；其 snapshot gate 会一直持有到最终 Result 提交，等待期间的 capture/restore 会 fail closed。等待期间若 Model 注册身份或稳定 key 改变，整个捕获显式失败，不会返回混合时点快照。`Model` 的字段如何序列化、命令字典如何恢复成具体实例、以及最终写入哪个存档文件，仍由项目层决定。
 

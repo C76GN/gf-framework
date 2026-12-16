@@ -35,21 +35,10 @@ signal history_changed(snapshot: Dictionary)
 ## [br]
 const _GF_ASYNC_WAIT_SUPPORT = preload("res://addons/gf/standard/common/gf_async_wait_support.gd")
 
-## 历史条目也需要保留容器身份，包含命令自己的外层字段。
+## 传输方向与栈数量共用的游标。
 ## [br]
 ## @api private
-const _ENTRY_CAPTURE = preload("res://addons/gf/standard/command/gf_undo_snapshot_capture.gd")
-
-## 按条目限制复制成本，给已准入的快照留出外层字典和元数据的空间。
-## [br]
-## @api private
-## [br]
-## @schema _ENTRY_LIMITS: Maximum graph depth, visits and estimated bytes per serialized command.
-const _ENTRY_LIMITS: Dictionary = {
-	"max_depth": 256,
-	"max_items": 1_000_000,
-	"max_estimated_bytes": 64 * 1024 * 1024,
-}
+const _TRANSFER = preload("res://addons/gf/standard/utilities/history/gf_history_transfer.gd")
 
 
 # --- 公共变量 ---
@@ -606,156 +595,180 @@ func get_redo_history() -> Array[GFUndoableCommand]:
 	return _redo_stack.duplicate()
 
 
-## 将撤销栈序列化为纯数据数组。
+## 同步保存撤销栈。只有成功时才提供 data，合法空栈也会成功。
 ## [br]
 ## @api public
 ## [br]
-## @return 适合持久化的历史数据。
+## @param budget: 必须显式提供整次操作的步数或时间限制，或传 null 允许同步阻塞至结束。
 ## [br]
-## @schema return: Array[Dictionary] serialized command snapshots produced by command serialize() or get_snapshot().
-func serialize_history() -> Array[Dictionary]:
-	return _serialize_stack(_undo_stack)
+## @return 保存结果。失败时包含错误类型、栈名、条目下标与路径。
+## [br]
+## @schema return: Dictionary with ok, error_kind, stack, index and error_path. Success includes data, a Array of serialized command dictionaries.
+func serialize_history(budget: GFExecutionBudget) -> Dictionary:
+	return _run_transfer(
+		begin_serialize_history(false, budget),
+		budget
+	)
 
 
-## 将完整命令历史序列化为纯数据字典。
-## 包含 `undo` 与 `redo` 两个栈，可用于全量运行时快照恢复。
+## 同步保存撤销栈和重做栈。只有成功时才提供 data，合法空栈也会成功。
 ## [br]
 ## @api public
 ## [br]
-## @return 适合持久化的完整历史数据。
+## @param budget: 必须显式提供整次操作的步数或时间限制，或传 null 允许同步阻塞至结束。
 ## [br]
-## @schema return: Dictionary with undo and redo Array[Dictionary] stacks.
-func serialize_full_history() -> Dictionary:
-	var undo: Array[Dictionary] = _serialize_stack(_undo_stack)
-	if undo.size() != _undo_stack.size():
-		return {}
-	var redo_entries: Array[Dictionary] = _serialize_stack(_redo_stack)
-	if redo_entries.size() != _redo_stack.size():
-		return {}
-	return { "undo": undo, "redo": redo_entries }
+## @return 保存结果。失败时包含错误类型、栈名、条目下标与路径。
+## [br]
+## @schema return: Dictionary with ok, error_kind, stack, index and error_path. Success includes data, a Dictionary with undo and redo arrays of serialized commands.
+func serialize_full_history(budget: GFExecutionBudget) -> Dictionary:
+	return _run_transfer(
+		begin_serialize_history(true, budget),
+		budget
+	)
 
 
-## 通过构造器从纯数据恢复撤销栈。
+## 同步恢复撤销栈。失败时保留原双栈。
 ## [br]
 ## @api public
 ## [br]
-## @since 3.17.0
+## @param data_array: 成功保存结果中的 data。
 ## [br]
-## @param data_array: 历史数据数组。
+## @schema data_array: Array of serialized command dictionaries.
 ## [br]
-## @schema data_array: Array[Dictionary] serialized command snapshots produced by serialize_history().
+## @param command_builder: 从独立条目副本构建命令的同步函数。
 ## [br]
-## @param command_builder: 负责反序列化命令实例的构造器。
+## @param budget: 必须显式提供整次操作的步数或时间限制，或传 null 允许同步阻塞至结束。
 ## [br]
-## 依赖注入后检查撤销数据是否就绪。任一命令构建失败或撤销数据未就绪时保留原撤销栈和重做栈。
-func deserialize_history(data_array: Array, command_builder: Callable) -> void:
-	if _reject_history_notification_mutation():
-		return
-	if _is_processing_history_operation:
-		_push_history_operation_rejection("[GFCommandHistoryUtility][command_history_utility.restore_during_async_command] An asynchronous command is active; history restore request ignored.", "[GFCommandHistoryUtility][command_history_utility.restore_during_operation] A history operation is active; history restore request ignored.")
-		return
+## @return 恢复结果。失败时包含错误类型、栈名、条目下标与路径。
+## [br]
+## @schema return: Dictionary with ok, error_kind, stack, index and error_path.
+func deserialize_history(
+	data_array: Array,
+	command_builder: Callable,
+	budget: GFExecutionBudget
+) -> Dictionary:
+	return _run_transfer(
+		begin_deserialize_history(
+			GFUndoSnapshotSource.take_exclusive(data_array),
+			command_builder,
+			false,
+			budget
+		),
+		budget
+	)
 
-	if not command_builder.is_valid():
-		push_error("[GFCommandHistoryUtility][command_history_utility.history_builder_invalid] Cannot deserialize_history: the supplied builder Callable is invalid.")
-		return
 
-	var lifecycle_serial: int = _lifecycle_serial
-	var operation_serial: int = _begin_history_operation()
-	if not _is_history_operation_current(operation_serial, lifecycle_serial):
-		_finish_history_operation(operation_serial)
-		return
-	var restored_undo_stack: Array[GFUndoableCommand] = []
-	if not _try_deserialize_stack(
-		data_array,
+## 同步恢复撤销栈和重做栈。失败时保留原双栈。
+## [br]
+## @api public
+## [br]
+## @param data: 成功保存结果中的 data。
+## [br]
+## @schema data: Dictionary with undo and redo arrays of serialized commands.
+## [br]
+## @param command_builder: 从独立条目副本构建命令的同步函数。
+## [br]
+## @param budget: 必须显式提供整次操作的步数或时间限制，或传 null 允许同步阻塞至结束。
+## [br]
+## @return 恢复结果。失败时包含错误类型、栈名、条目下标与路径。
+## [br]
+## @schema return: Dictionary with ok, error_kind, stack, index and error_path.
+func deserialize_full_history(
+	data: Dictionary,
+	command_builder: Callable,
+	budget: GFExecutionBudget
+) -> Dictionary:
+	return _run_transfer(
+		begin_deserialize_history(
+			GFUndoSnapshotSource.take_exclusive(data),
+			command_builder,
+			true,
+			budget
+		),
+		budget
+	)
+
+
+## 分步保存当前已提交的历史。历史版本或生命周期变化会使本次保存失效。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param full: 同时保存重做栈。
+## [br]
+## @param total_budget: 可选整次限制，与每次 step 的额度分开。
+## [br]
+## @return 调用方驱动的操作。成功后从 get_result().data 获取保存数据。
+func begin_serialize_history(full: bool = false, total_budget: GFExecutionBudget = null) -> GFUndoSnapshotOperation:
+	var cursor: _TRANSFER = _TRANSFER.new()
+	var stacks: Array[Array] = [_undo_stack]
+	if full:
+		stacks.append(_redo_stack)
+	cursor.begin(
+		stacks,
+		_transfer_current.bind(_lifecycle_serial, _history_revision)
+	)
+	var operation: GFUndoSnapshotOperation = GFUndoSnapshotOperation.new()
+	operation.prepare_cursor_for_framework(
+		cursor,
+		total_budget,
+		_publish_transfer
+	)
+	return operation
+
+
+## 分步恢复历史，直至提交、取消或失败期间独占历史写入权。收回来源时放弃恢复。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param source: 独占的已保存 data，含嵌套引用。
+## [br]
+## @param command_builder: 从独立条目副本构建命令的同步函数。
+## [br]
+## @param full: 输入包含撤销与重做两栈。单栈成功时清空重做栈。
+## [br]
+## @param total_budget: 可选整次限制。
+## [br]
+## @return 由调用方推进或取消的恢复操作。
+func begin_deserialize_history(
+	source: GFUndoSnapshotSource,
+	command_builder: Callable,
+	full: bool = false,
+	total_budget: GFExecutionBudget = null
+) -> GFUndoSnapshotOperation:
+	var cursor: _TRANSFER = _TRANSFER.new()
+	var stacks: Array[Array] = _restore_inputs(
+		cursor,
+		source,
 		command_builder,
-		restored_undo_stack,
-		"deserialize_history",
-		operation_serial,
-		lifecycle_serial
-	):
-		_finish_history_operation(operation_serial)
-		return
-	if not restored_undo_stack.all(_restored_command_ready):
-		_finish_history_operation(operation_serial)
-		return
-	if not _is_history_operation_current(operation_serial, lifecycle_serial):
-		_finish_history_operation(operation_serial)
-		return
-
-	_undo_stack = restored_undo_stack
-	_redo_stack = []
-	_trim_history_stacks()
-	_finish_history_operation(operation_serial)
-
-
-## 通过构造器从完整历史数据恢复撤销栈与重做栈。
-## [br]
-## @api public
-## [br]
-## @since 3.17.0
-## [br]
-## @param data: 由 `serialize_full_history()` 生成的字典数据。
-## [br]
-## @schema data: Dictionary with undo and redo Array[Dictionary] stacks.
-## [br]
-## @param command_builder: 负责反序列化命令实例的构造器。
-## [br]
-## 依赖注入后检查撤销数据是否就绪。任一命令构建失败或撤销数据未就绪时保留原撤销栈和重做栈。
-func deserialize_full_history(data: Dictionary, command_builder: Callable) -> void:
-	if _reject_history_notification_mutation():
-		return
-	if _is_processing_history_operation:
-		_push_history_operation_rejection("[GFCommandHistoryUtility][command_history_utility.full_restore_during_async_command] An asynchronous command is active; full history restore request ignored.", "[GFCommandHistoryUtility][command_history_utility.full_restore_during_operation] A history operation is active; full history restore request ignored.")
-		return
-
-	if not command_builder.is_valid():
-		push_error("[GFCommandHistoryUtility][command_history_utility.full_history_builder_invalid] Cannot deserialize_full_history: the supplied builder Callable is invalid.")
-		return
-
-	var undo: Variant = data.get("undo")
-	var redo_entries: Variant = data.get("redo")
-	if not undo is Array or not redo_entries is Array:
-		push_error("[GFCommandHistoryUtility][command_history_utility.history_stacks_invalid] Full history requires undo and redo arrays.")
-		return
-
-	var lifecycle_serial: int = _lifecycle_serial
-	var operation_serial: int = _begin_history_operation()
-	if not _is_history_operation_current(operation_serial, lifecycle_serial):
-		_finish_history_operation(operation_serial)
-		return
-	var restored_undo_stack: Array[GFUndoableCommand] = []
-	var restored_redo_stack: Array[GFUndoableCommand] = []
-	if not _try_deserialize_stack(
-		GFVariantData.as_array(undo),
-		command_builder,
-		restored_undo_stack,
-		"deserialize_full_history",
-		operation_serial,
-		lifecycle_serial
-	):
-		_finish_history_operation(operation_serial)
-		return
-	if not _try_deserialize_stack(
-		GFVariantData.as_array(redo_entries),
-		command_builder,
-		restored_redo_stack,
-		"deserialize_full_history",
-		operation_serial,
-		lifecycle_serial
-	):
-		_finish_history_operation(operation_serial)
-		return
-	if not restored_undo_stack.all(_restored_command_ready) or not restored_redo_stack.all(_restored_command_ready):
-		_finish_history_operation(operation_serial)
-		return
-	if not _is_history_operation_current(operation_serial, lifecycle_serial):
-		_finish_history_operation(operation_serial)
-		return
-
-	_undo_stack = restored_undo_stack
-	_redo_stack = restored_redo_stack
-	_trim_history_stacks()
-	_finish_history_operation(operation_serial)
+		full
+	)
+	var operation: GFUndoSnapshotOperation = GFUndoSnapshotOperation.new()
+	var serial: int = _lifecycle_serial
+	var close: Callable = Callable()
+	if cursor.report["ok"]:
+		var token: int = _begin_history_operation()
+		close = _finish_history_operation.bind(token)
+		if not _is_history_operation_current(token, serial):
+			cursor.reject("source_changed")
+		else:
+			cursor.begin(
+				stacks,
+				_transfer_current.bind(serial, _history_revision),
+				command_builder,
+				_inject_command_dependencies
+			)
+	operation.prepare_cursor_for_framework(
+		cursor,
+		total_budget,
+		_publish_transfer,
+		source,
+		close
+	)
+	return operation
 
 
 ## 绑定同一对撤销重做按钮，忙碌时禁用。任一按钮离树、手动取消或服务释放后解除绑定。
@@ -874,91 +887,77 @@ func _trim_history_stacks() -> void:
 	_trim_redo_stack()
 
 
-## 序列化命令栈；优先调用 serialize()，否则直接使用 get_snapshot() 返回的独立副本。
+## 同步只选择是否允许阻塞，沿用分步操作的全部检查点。
 ## [br]
 ## @api private
-## [br]
-func _serialize_stack(stack: Array[GFUndoableCommand]) -> Array[Dictionary]:
-	var arr: Array[Dictionary] = []
-	for cmd: GFUndoableCommand in stack:
-		if cmd.has_method("serialize"):
-			var entry: Variant = _copy_history_entry(cmd.call("serialize"))
-			if not entry is Dictionary:
-				return []
-			arr.append(entry)
-		else:
-			arr.append({ "snapshot": cmd.get_snapshot() })
-
-	return arr
+func _run_transfer(operation: GFUndoSnapshotOperation, budget: GFExecutionBudget) -> Dictionary:
+	operation.run_for_framework(budget == null)
+	return operation.get_result()
 
 
-## 按条目复制纯值图。仅在所有阶段均成功后交给调用方，避免原生深复制截断或拆散共享容器。
+## 即使空历史重置不触发通知，生命周期也会变化。
 ## [br]
 ## @api private
-func _copy_history_entry(entry: Variant) -> Variant:
-	if not entry is Dictionary:
-		push_error("[GFCommandHistoryUtility][command_history_utility.serialization_type_invalid] A serialized command must return a Dictionary.")
-		return null
-	var capture: _ENTRY_CAPTURE = _ENTRY_CAPTURE.new(entry, _ENTRY_LIMITS)
-	while capture.stage != &"commit" and capture.report["ok"]:
-		var _extra: int = capture.advance(1024)
-	if not capture.report["ok"]:
-		push_error(
-			"[GFCommandHistoryUtility][command_history_utility.history_entry_invalid] History entry capture failed: %s at %s."
-			% [capture.report["error_kind"], capture.report["error_path"]]
-		)
-		return null
-	return capture.result
+func _transfer_current(serial: int, revision: int) -> bool:
+	return serial == _lifecycle_serial and revision == _history_revision
 
 
-## 注入后立即拒绝未就绪的命令。提交前复查，防止后续构建器改变前面命令的状态。
+## 开始前只检查输入外壳，条目内容在游标内按预算处理。
 ## [br]
 ## @api private
-func _restored_command_ready(cmd: GFUndoableCommand) -> bool:
-	if cmd.can_record_snapshot_for_framework():
-		return true
-	push_error("[GFCommandHistoryUtility][command_history_utility.history_undo_not_ready] Cannot restore history before undo data is ready.")
-	return false
-
-
-## 将数据逐项构造成命令并追加到暂存栈，期间验证操作仍有效。失败时不提交历史栈。
-## [br]
-## @api private
-func _try_deserialize_stack(
-	data_array: Array,
+func _restore_inputs(
+	cursor: _TRANSFER,
+	source: GFUndoSnapshotSource,
 	command_builder: Callable,
-	restored_stack: Array[GFUndoableCommand],
-	operation_name: String,
-	operation_serial: int,
-	lifecycle_serial: int
-) -> bool:
-	for data: Variant in data_array:
-		if not _is_history_operation_current(operation_serial, lifecycle_serial):
-			return false
-		if not data is Dictionary:
-			push_error("[GFCommandHistoryUtility][command_history_utility.history_entry_type_invalid] %s failed: history entries must be Dictionary values." % operation_name)
-			return false
+	full: bool
+) -> Array[Array]:
+	if _reject_history_notification_mutation():
+		cursor.reject("busy")
+		return []
+	if _is_processing_history_operation:
+		if full:
+			_push_history_operation_rejection("[GFCommandHistoryUtility][command_history_utility.full_restore_during_async_command] An asynchronous command is active; full history restore request ignored.", "[GFCommandHistoryUtility][command_history_utility.full_restore_during_operation] A history operation is active; full history restore request ignored.")
+		else:
+			_push_history_operation_rejection("[GFCommandHistoryUtility][command_history_utility.restore_during_async_command] An asynchronous command is active; history restore request ignored.", "[GFCommandHistoryUtility][command_history_utility.restore_during_operation] A history operation is active; history restore request ignored.")
+		cursor.reject("busy")
+		return []
+	if not command_builder.is_valid():
+		if full:
+			push_error("[GFCommandHistoryUtility][command_history_utility.full_history_builder_invalid] Cannot deserialize_full_history: the supplied builder Callable is invalid.")
+		else:
+			push_error("[GFCommandHistoryUtility][command_history_utility.history_builder_invalid] Cannot deserialize_history: the supplied builder Callable is invalid.")
+		cursor.reject("builder_invalid")
+		return []
+	if source == null or source.is_released():
+		cursor.reject("source_changed")
+		return []
+	var data: Variant = source.data_for_framework()
+	if not full and data is Array:
+		return [data]
+	if full and data is Dictionary:
+		var saved: Dictionary = data
+		var undo: Variant = saved.get("undo")
+		var redo_entries: Variant = saved.get("redo")
+		if undo is Array and redo_entries is Array:
+			return [undo, redo_entries]
+	push_error("[GFCommandHistoryUtility][command_history_utility.history_stacks_invalid] Full history requires undo and redo arrays.")
+	cursor.reject("invalid_stacks")
+	return []
 
-		var command_data: Variant = _copy_history_entry(data)
-		if not command_data is Dictionary:
-			return false
-		var restored_cmd: GFUndoableCommand = _build_command(
-			command_builder,
-			GFVariantData.as_dictionary(command_data)
-		)
-		if not _is_history_operation_current(operation_serial, lifecycle_serial):
-			return false
-		if not is_instance_valid(restored_cmd):
-			push_error("[GFCommandHistoryUtility][command_history_utility.builder_result_invalid] %s failed: builder did not return a GFUndoableCommand." % operation_name)
-			return false
-		_inject_command_dependencies(restored_cmd)
-		if not _is_history_operation_current(operation_serial, lifecycle_serial):
-			return false
-		if not _restored_command_ready(restored_cmd):
-			return false
-		restored_stack.append(restored_cmd)
 
-	return true
+## 只在复核版本和所有候选后发布一次。不回调序列化器或构建器。
+## [br]
+## @api private
+func _publish_transfer(_operation: GFUndoSnapshotOperation, cursor: _TRANSFER) -> bool:
+	if not cursor.is_current():
+		return false
+	if cursor.restoring:
+		if not cursor.undo.all(cursor.ready) or not cursor.redo.all(cursor.ready):
+			return false
+		_undo_stack = cursor.undo
+		_redo_stack = cursor.redo
+		_trim_history_stacks()
+	return cursor.deliver()
 
 
 ## 架构可用时，依次调用命令支持的 inject_dependencies 与 inject。
@@ -1203,18 +1202,6 @@ func _normalize_signal_payload(args: Array) -> Variant:
 			return args[0]
 		_:
 			return args.duplicate(true)
-
-
-## 调用命令构造器并收窄结果；非 GFUndoableCommand 返回 null。
-## [br]
-## @api private
-## [br]
-func _build_command(command_builder: Callable, command_data: Dictionary) -> GFUndoableCommand:
-	var command: Variant = command_builder.call(command_data)
-	if command is GFUndoableCommand:
-		var undoable_command: GFUndoableCommand = command
-		return undoable_command
-	return null
 
 
 ## 仅同步当前可用性，不修改历史。

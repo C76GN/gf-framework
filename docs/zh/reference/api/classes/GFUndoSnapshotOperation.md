@@ -9,7 +9,7 @@
 - 类别：运行时句柄 (`runtime_handle`)
 - 首次版本：`13.0.0`
 
-由调用方调度的单次撤销快照捕获。使用 GFUndoableCommand.begin_set_snapshot() 获取。
+调用方驱动的撤销快照捕获或命令历史传输。
 
 ## 成员概览
 
@@ -87,7 +87,7 @@ func get_stage() -> StringName:
 
 获取下一步或结束时所在阶段。
 
-返回：preflight、index、copy 或 commit。
+返回：preflight、index、copy 或 commit。历史操作还包括 entry 和 build。
 
 <a id="member-gfundosnapshotoperation-methods-get_result"></a>
 
@@ -100,10 +100,10 @@ func get_stage() -> StringName:
 func get_result() -> Dictionary:
 ```
 
-获取独立的计量报告。未提交时 ok 始终为 false。
+获取结果外壳的浅副本。只有成功的历史保存提供 data，其所有权交给调用方。
 
 返回：成功或首次失败的报告，等待推进时 error_kind 为 pending。
 
 结构：
 
-- `return`: Dictionary with ok, error_kind, error_path, limit_kind, limit, observed, counts_complete, items, packed_items, estimated_bytes and maximum_depth.
+- `return`: Dictionary with ok, error_kind and error_path. Snapshots add limit_kind, limit, observed, counts_complete, items, packed_items, estimated_bytes and maximum_depth. History adds stack, index and data only on successful serialization.

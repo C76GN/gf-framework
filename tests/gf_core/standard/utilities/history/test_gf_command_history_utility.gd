@@ -388,16 +388,20 @@ func test_history_notification_rejects_mutation_even_after_unlock() -> void:
 				_history.max_history_size = 1
 				observations["undo_result"] = _history.undo_last()
 				observations["redo_result"] = _history.redo()
-				_history.deserialize_history(
+				var blocked_single: Dictionary = _history.deserialize_history(
 					[],
 					func(_data: Dictionary) -> GFUndoableCommand:
-						return nested_cmd
+						return nested_cmd,
+					null
 				)
-				_history.deserialize_full_history(
+				assert_false(GFVariantData.get_option_bool(blocked_single, "ok"))
+				var blocked_full: Dictionary = _history.deserialize_full_history(
 					{},
 					func(_data: Dictionary) -> GFUndoableCommand:
-						return nested_cmd
-				),
+						return nested_cmd,
+					null
+				)
+				assert_false(GFVariantData.get_option_bool(blocked_full, "ok")),
 		) as Error
 	)
 	_history.record(CounterCommand.new(CounterState.new()))
@@ -579,11 +583,13 @@ func test_restore_notifications_include_failed_terminal_and_capacity_trim() -> v
 				snapshots.append(snapshot),
 		) as Error
 	)
-	_history.deserialize_history(
+	var rejected: Dictionary = _history.deserialize_history(
 		[{}],
 		func(_data: Dictionary) -> GFUndoableCommand:
-			return null
+			return null,
+		null
 	)
+	assert_false(GFVariantData.get_option_bool(rejected, "ok"))
 	assert_push_error("[GFCommandHistoryUtility][command_history_utility.builder_result_invalid] deserialize_history failed: builder did not return a GFUndoableCommand.")
 	assert_eq(
 		snapshots.size(),
@@ -598,14 +604,16 @@ func test_restore_notifications_include_failed_terminal_and_capacity_trim() -> v
 		)
 	)
 	snapshots.clear()
-	_history.deserialize_full_history(
+	var accepted: Dictionary = _history.deserialize_full_history(
 		{
 			"undo": [{}, {}],
 			"redo": [{}],
 		},
 		func(_data: Dictionary) -> GFUndoableCommand:
-			return CounterCommand.new(CounterState.new())
+			return CounterCommand.new(CounterState.new()),
+		null
 	)
+	assert_true(GFVariantData.get_option_bool(accepted, "ok"))
 	assert_eq(
 		snapshots.size(),
 		2
@@ -1160,7 +1168,7 @@ func test_sync_outcome_hook_cannot_clear_or_reenter_history() -> void:
 	_history.max_history_size = 3
 	var undo_before: Array[GFUndoableCommand] = _history.get_undo_history()
 	var redo_before: Array[GFUndoableCommand] = _history.get_redo_history()
-	var serialized_before: Dictionary = _history.serialize_full_history()
+	var serialized_before: Dictionary = _history.serialize_full_history(null)["data"]
 
 	var result: bool = _history.undo_last()
 
@@ -1282,7 +1290,7 @@ func test_undo_last_async_blocks_reentrant_history_mutation() -> void:
 	_history.record(second_cmd)
 	var undo_before: Array[GFUndoableCommand] = _history.get_undo_history()
 	var redo_before: Array[GFUndoableCommand] = _history.get_redo_history()
-	var serialized_before: Dictionary = _history.serialize_full_history()
+	var serialized_before: Dictionary = _history.serialize_full_history(null)["data"]
 
 	@warning_ignore("missing_await")
 	@warning_ignore("return_value_discarded")
@@ -1309,7 +1317,10 @@ func test_undo_last_async_blocks_reentrant_history_mutation() -> void:
 		"异步等待期间重做栈身份与顺序必须不变。"
 	)
 	assert_eq(
-		_history.serialize_full_history(),
+		GFVariantData.get_option_dictionary(
+			_history.serialize_full_history(null),
+			"data"
+		),
 		serialized_before,
 		"异步等待期间序列化必须保留完整提交前历史。"
 	)
@@ -1616,7 +1627,7 @@ func test_serialize_history() -> void:
 	cmd2.execute()
 	_history.record(cmd2)
 
-	var data_array: Array[Dictionary] = _history.serialize_history()
+	var data_array: Array[Dictionary] = _history.serialize_history(null)["data"]
 	var first_record: Dictionary = data_array[0]
 	var second_record: Dictionary = data_array[1]
 	assert_eq(
@@ -1654,7 +1665,12 @@ func test_deserialize_history() -> void:
 		{ "snapshot": 5 },
 		{ "snapshot": 6 },
 	]
-	_history.deserialize_history(src_data, builder)
+	var restored: Dictionary = _history.deserialize_history(
+		src_data,
+		builder,
+		null
+	)
+	assert_true(GFVariantData.get_option_bool(restored, "ok"))
 
 	assert_eq(
 		_history.undo_count,
@@ -1702,26 +1718,33 @@ func test_history_builder_checks_snapshot_presence_and_shape_before_capture() ->
 		},
 	]
 	for entry: Dictionary in invalid:
-		_history.deserialize_history(
+		var rejected_entry: Dictionary = _history.deserialize_history(
 			[entry],
-			builder
+			builder,
+			null
 		)
+		assert_false(GFVariantData.get_option_bool(rejected_entry, "ok"))
 		assert_push_error("[GFCommandHistoryUtility][command_history_utility.builder_result_invalid] deserialize_history failed: builder did not return a GFUndoableCommand.")
 		assert_eq(
 			_history.get_undo_history(),
 			[old]
 		)
-	_history.deserialize_history(
+	var valid: Dictionary = _history.deserialize_history(
 		[
 			{
 				"type": "TakeDamage",
 				"snapshot": { "hp": 0 },
 			},
 		],
-		builder
+		builder,
+		null
 	)
+	assert_true(GFVariantData.get_option_bool(valid, "ok"))
 	assert_eq(
-		_history.serialize_history(),
+		GFVariantData.get_option_array(
+			_history.serialize_history(null),
+			"data"
+		),
 		[
 			{
 				"snapshot": { "hp": 0 },
@@ -1748,12 +1771,14 @@ func test_deserialize_history_failure_preserves_existing_stacks() -> void:
 	var undo_before: Array[GFUndoableCommand] = _history.get_undo_history()
 	var redo_before: Array[GFUndoableCommand] = _history.get_redo_history()
 
-	_history.deserialize_history(
+	var invalid_builder: Dictionary = _history.deserialize_history(
 		[
 			{ "snapshot": 1 },
 		],
-		Callable()
+		Callable(),
+		null
 	)
+	assert_false(GFVariantData.get_option_bool(invalid_builder, "ok"))
 
 	_assert_history_identity(
 		undo_before,
@@ -1767,13 +1792,15 @@ func test_deserialize_history_failure_preserves_existing_stacks() -> void:
 		var build_count: int = GFVariantData.get_option_int(builder_state, "build_count") + 1
 		builder_state["build_count"] = build_count
 		return GFUndoableCommand.new() if build_count == 1 else null
-	_history.deserialize_history(
+	var invalid_command: Dictionary = _history.deserialize_history(
 		[
 			{ "snapshot": 1 },
 			{ "snapshot": 2 },
 		],
-		late_failure_builder
+		late_failure_builder,
+		null
 	)
+	assert_false(GFVariantData.get_option_bool(invalid_command, "ok"))
 
 	_assert_history_identity(
 		undo_before,
@@ -1784,13 +1811,15 @@ func test_deserialize_history_failure_preserves_existing_stacks() -> void:
 
 	var valid_builder: Callable = func(_data: Dictionary) -> GFUndoableCommand:
 		return GFUndoableCommand.new()
-	_history.deserialize_history(
+	var invalid_entry: Dictionary = _history.deserialize_history(
 		[
 			{ "snapshot": 1 },
 			"invalid",
 		],
-		valid_builder
+		valid_builder,
+		null
 	)
+	assert_false(GFVariantData.get_option_bool(invalid_entry, "ok"))
 
 	_assert_history_identity(
 		undo_before,
@@ -1801,6 +1830,215 @@ func test_deserialize_history_failure_preserves_existing_stacks() -> void:
 
 
 ## 验证 max_history_size 超限清理 (FIFO抛弃)。
+class GraphCommand extends GFUndoableCommand:
+	var rows: Array = []
+
+	func serialize() -> Dictionary:
+		return { "rows": rows }
+
+
+func _restore_graph(entry: Dictionary) -> GFUndoableCommand:
+	var cmd: GraphCommand = GraphCommand.new()
+	cmd.rows = entry["rows"]
+	return cmd
+
+
+func _drive_history(operation: GFUndoSnapshotOperation) -> Dictionary:
+	for _frame: int in 4096:
+		var frame: GFExecutionBudget = GFExecutionBudget.new({ "max_steps": 17 })
+		if operation.step(frame) != &"pending":
+			break
+		assert_false(
+			GFVariantData.get_option_bool(
+				operation.get_result(),
+				"ok"
+			)
+		)
+		assert_false(operation.get_result().has("data"))
+	assert_eq(
+		operation.get_status(),
+		&"succeeded"
+	)
+	return operation.get_result()
+
+
+func test_history_save_restore_share_cancel_budget_and_alias_rules() -> void:
+	var empty: Dictionary = _history.serialize_history(null)
+	assert_true(GFVariantData.get_option_bool(empty, "ok"))
+	assert_eq(
+		GFVariantData.as_array(empty["data"]),
+		[]
+	)
+	var cmd: GraphCommand = GraphCommand.new()
+	for _row: int in 80:
+		cmd.rows.append({})
+	cmd.rows.append(cmd.rows[0])
+	_history.record(cmd)
+	_history.record(GraphCommand.new())
+	assert_true(_history.undo_last())
+	var before: Array[GFUndoableCommand] = _history.get_undo_history()
+	var redo_before: Array[GFUndoableCommand] = _history.get_redo_history()
+	for full: bool in [false, true]:
+		var small: GFExecutionBudget = GFExecutionBudget.new({ "max_steps": 100 })
+		var bounded: Dictionary = _history.serialize_full_history(small) if full else _history.serialize_history(small)
+		assert_false(GFVariantData.get_option_bool(bounded, "ok"))
+		assert_false(bounded.has("data"))
+		var saved: Dictionary = _drive_history(_history.begin_serialize_history(full))
+		var sync: Dictionary = _history.serialize_full_history(null) if full else _history.serialize_history(null)
+		assert_eq(saved, sync)
+		var restore: GFUndoSnapshotOperation = _history.begin_deserialize_history(
+			GFUndoSnapshotSource.take_exclusive(saved["data"]),
+			_restore_graph,
+			full
+		)
+		assert_eq(
+			restore.step(GFExecutionBudget.new({ "max_steps": 1000 })),
+			&"pending"
+		)
+		assert_eq(
+			restore.get_stage(),
+			&"index"
+		)
+		assert_true(restore.cancel())
+		assert_false(_history.is_processing_operation)
+		_assert_history_identity(
+			before,
+			redo_before,
+			"取消恢复"
+		)
+		small.reset()
+		var failed: Dictionary = (
+			_history.deserialize_full_history(
+				GFVariantData.get_option_dictionary(saved, "data"),
+				_restore_graph,
+				small
+			)
+			if full else _history.deserialize_history(
+				GFVariantData.get_option_array(saved, "data"),
+				_restore_graph,
+				small
+			)
+		)
+		assert_false(GFVariantData.get_option_bool(failed, "ok"))
+		_assert_history_identity(
+			before,
+			redo_before,
+			"超限恢复"
+		)
+	var transfer: GFUndoSnapshotOperation = _history.begin_deserialize_history(
+		GFUndoSnapshotSource.take_exclusive(_history.serialize_full_history(null)["data"]),
+		_restore_graph,
+		true
+	)
+	var _restored: Dictionary = _drive_history(transfer)
+	assert_eq(_history.redo_count, 1)
+	var copy: GraphCommand = _history.get_undo_history()[0] as GraphCommand
+	assert_true(
+		is_same(
+			copy.rows[0],
+			copy.rows[-1]
+		)
+	)
+	assert_false(
+		is_same(
+			copy.rows[0],
+			copy.rows[1]
+		)
+	)
+	assert_false(
+		is_same(
+			copy.rows[0],
+			cmd.rows[0]
+		)
+	)
+	assert_false(transfer.cancel())
+	assert_eq(
+		transfer.step(null),
+		&"succeeded"
+	)
+
+
+func test_history_save_rechecks_command_versions_and_never_serializes_on_pre_cancel() -> void:
+	var cmd: GFUndoableCommand = GFUndoableCommand.new()
+	var _initial: Dictionary = cmd.try_set_snapshot_blocking([1])
+	_history.record(cmd)
+	var op: GFUndoSnapshotOperation = _history.begin_serialize_history()
+	assert_eq(
+		op.step(GFExecutionBudget.new({ "max_steps": 1 })),
+		&"pending"
+	)
+	var _changed: Dictionary = cmd.try_set_snapshot_blocking([2])
+	assert_eq(
+		op.step(GFExecutionBudget.new({ "max_steps": 200 })),
+		&"failed"
+	)
+	assert_eq(
+		GFVariantData.get_option_string(
+			op.get_result(),
+			"error_kind"
+		),
+		"source_changed"
+	)
+	assert_false(op.get_result().has("data"))
+	var cancel: GFCancellationSource = GFCancellationSource.new()
+	var _cancelled: bool = cancel.cancel()
+	var budget: GFExecutionBudget = GFExecutionBudget.new({ "max_steps": 20, "cancel_token": cancel.get_token() })
+	var stopped: Dictionary = _history.serialize_history(budget)
+	assert_false(GFVariantData.get_option_bool(stopped, "ok"))
+	assert_eq(
+		GFVariantData.get_option_int(stopped, "index"),
+		-1
+	)
+	assert_false(stopped.has("data"))
+
+
+func test_history_transfer_rejects_version_loss_and_releases_abandoned_locks() -> void:
+	_history.record(GraphCommand.new())
+	var op: GFUndoSnapshotOperation = _history.begin_serialize_history()
+	assert_eq(
+		op.step(GFExecutionBudget.new({ "max_steps": 1 })),
+		&"pending"
+	)
+	_history.record(GraphCommand.new())
+	assert_eq(
+		op.step(GFExecutionBudget.new({ "max_steps": 1 })),
+		&"failed"
+	)
+	assert_false(op.get_result().has("data"))
+	var source: GFUndoSnapshotSource = GFUndoSnapshotSource.take_exclusive(
+		[
+			{ "rows": [] },
+		]
+	)
+	op = _history.begin_deserialize_history(source, _restore_graph)
+	assert_true(_history.is_processing_operation)
+	var _reclaimed: Variant = source.reclaim()
+	assert_eq(
+		op.get_status(),
+		&"failed"
+	)
+	assert_false(_history.is_processing_operation)
+	op = _history.begin_deserialize_history(
+		GFUndoSnapshotSource.take_exclusive([]),
+		_restore_graph
+	)
+	assert_true(_history.is_processing_operation)
+	op = null
+	assert_false(_history.is_processing_operation)
+	assert_eq(_history.undo_count, 2)
+	op = _history.begin_deserialize_history(
+		GFUndoSnapshotSource.take_exclusive([]),
+		_restore_graph
+	)
+	_history.init()
+	_history.record(GraphCommand.new())
+	assert_eq(
+		op.step(GFExecutionBudget.new({ "max_steps": 2 })),
+		&"failed"
+	)
+	assert_eq(_history.undo_count, 1)
+
+
 class CustomHistoryCommand extends GFUndoableCommand:
 	func serialize() -> Dictionary:
 		return { "snapshot": get_snapshot() }
@@ -1830,16 +2068,26 @@ func test_history_roundtrip_preserves_graph_identity_and_depth_per_command() -> 
 		_history.record(first)
 		_history.record(last)
 		assert_true(_history.undo_last())
-		var data: Dictionary = _history.serialize_full_history()
+		var data: Dictionary = _history.serialize_full_history(null)["data"]
 		var builder: Callable = func(entry: Dictionary) -> GFUndoableCommand:
 			var command: GFUndoableCommand = GFUndoableCommand.new()
 			var _report: Dictionary = command.try_set_snapshot_blocking(entry["snapshot"])
 			entry.clear()
 			return command
 		var undo_entries: Array = data["undo"]
-		_history.deserialize_history(undo_entries, builder)
+		var single_result: Dictionary = _history.deserialize_history(
+			undo_entries,
+			builder,
+			null
+		)
+		assert_true(GFVariantData.get_option_bool(single_result, "ok"))
 		_assert_restored_aliases()
-		_history.deserialize_full_history(data, builder)
+		var full_result: Dictionary = _history.deserialize_full_history(
+			data,
+			builder,
+			null
+		)
+		assert_true(GFVariantData.get_option_bool(full_result, "ok"))
 		_assert_restored_aliases()
 		var restored: Variant = _history.get_redo_history()[0].get_snapshot()
 		for _index: int in 128:
@@ -1892,15 +2140,17 @@ func test_full_restore_rejects_uncopyable_entries_and_malformed_stacks() -> void
 		return GFUndoableCommand.new()
 	var cycle: Array = []
 	cycle.append(cycle)
-	_history.deserialize_full_history(
+	var invalid_cycle: Dictionary = _history.deserialize_full_history(
 		{
 			"undo": [{}],
 			"redo": [
 				{ "snapshot": cycle },
 			],
 		},
-		builder
+		builder,
+		null
 	)
+	assert_false(GFVariantData.get_option_bool(invalid_cycle, "ok"))
 	cycle.clear()
 	assert_push_error("[GFCommandHistoryUtility][command_history_utility.history_entry_invalid] History entry capture failed: cycle at $[0].value[0].")
 	_assert_history_identity(
@@ -1908,10 +2158,12 @@ func test_full_restore_rejects_uncopyable_entries_and_malformed_stacks() -> void
 		redo_stack,
 		"条目无法完整复制"
 	)
-	_history.deserialize_full_history(
+	var invalid_shape: Dictionary = _history.deserialize_full_history(
 		{ "undo": [], "redo": 1 },
-		builder
+		builder,
+		null
 	)
+	assert_false(GFVariantData.get_option_bool(invalid_shape, "ok"))
 	assert_push_error("[GFCommandHistoryUtility][command_history_utility.history_stacks_invalid] Full history requires undo and redo arrays.")
 	_assert_history_identity(
 		undo_stack,
@@ -1928,14 +2180,19 @@ func test_serialize_full_history_roundtrip() -> void:
 	_history.record(cmd2)
 	var _undo_last_result_377: Variant = _history.undo_last()
 
-	var full_history: Dictionary = _history.serialize_full_history()
+	var full_history: Dictionary = _history.serialize_full_history(null)["data"]
 	var restored: GFCommandHistoryUtility = GFCommandHistoryUtility.new()
 	restored.init()
 
 	var builder: Callable = func(_data: Dictionary) -> GFUndoableCommand:
 		return GFUndoableCommand.new()
 
-	restored.deserialize_full_history(full_history, builder)
+	var result: Dictionary = restored.deserialize_full_history(
+		full_history,
+		builder,
+		null
+	)
+	assert_true(GFVariantData.get_option_bool(result, "ok"))
 
 	assert_eq(
 		restored.undo_count,
@@ -1960,10 +2217,12 @@ func test_deserialize_full_history_failure_preserves_existing_stacks() -> void:
 	)
 	var undo_before: Array[GFUndoableCommand] = _history.get_undo_history()
 	var redo_before: Array[GFUndoableCommand] = _history.get_redo_history()
-	_history.deserialize_full_history(
+	var invalid_builder: Dictionary = _history.deserialize_full_history(
 		{ "undo": [] },
-		Callable()
+		Callable(),
+		null
 	)
+	assert_false(GFVariantData.get_option_bool(invalid_builder, "ok"))
 	_assert_history_identity(
 		undo_before,
 		redo_before,
@@ -1977,7 +2236,7 @@ func test_deserialize_full_history_failure_preserves_existing_stacks() -> void:
 		builder_state["build_count"] = build_count
 		return GFUndoableCommand.new() if build_count == 1 else null
 
-	_history.deserialize_full_history(
+	var invalid_command: Dictionary = _history.deserialize_full_history(
 		{
 			"undo": [
 				{ "snapshot": 1 },
@@ -1986,8 +2245,10 @@ func test_deserialize_full_history_failure_preserves_existing_stacks() -> void:
 				{ "snapshot": 2 },
 			],
 		},
-		late_failure_builder
+		late_failure_builder,
+		null
 	)
+	assert_false(GFVariantData.get_option_bool(invalid_command, "ok"))
 
 	_assert_history_identity(
 		undo_before,
@@ -2010,10 +2271,12 @@ func test_history_restore_requires_current_undo_data_on_both_stacks() -> void:
 	)
 	var builder: Callable = func(_row: Dictionary) -> GFUndoableCommand:
 		return cmd
-	_history.deserialize_history(
+	var rejected: Dictionary = _history.deserialize_history(
 		[{}],
-		builder
+		builder,
+		null
 	)
+	assert_false(GFVariantData.get_option_bool(rejected, "ok"))
 	_assert_history_identity(
 		old_undo,
 		old_redo,
@@ -2033,7 +2296,12 @@ func test_history_restore_requires_current_undo_data_on_both_stacks() -> void:
 	for cancel: bool in [false, true]:
 		if cancel:
 			assert_true(operation.cancel())
-		_history.deserialize_full_history(data, full_builder)
+		var rejected_full: Dictionary = _history.deserialize_full_history(
+			data,
+			full_builder,
+			null
+		)
+		assert_false(GFVariantData.get_option_bool(rejected_full, "ok"))
 		_assert_history_identity(
 			old_undo,
 			old_redo,
@@ -2043,10 +2311,12 @@ func test_history_restore_requires_current_undo_data_on_both_stacks() -> void:
 
 	cmd.value = 1
 	cmd.mark_custom_undo_ready()
-	_history.deserialize_history(
+	var accepted: Dictionary = _history.deserialize_history(
 		[{}],
-		builder
+		builder,
+		null
 	)
+	assert_true(GFVariantData.get_option_bool(accepted, "ok"))
 	assert_true(
 		is_same(
 			_history.get_undo_history()[0],
@@ -2065,13 +2335,15 @@ func test_history_restore_checks_readiness_after_dependency_injection() -> void:
 	var _failed: Dictionary = cmd.try_set_snapshot_blocking(self)
 	var builder: Callable = func(_row: Dictionary) -> GFUndoableCommand:
 		return cmd
-	_history.deserialize_full_history(
+	var accepted: Dictionary = _history.deserialize_full_history(
 		{
 			"undo": [{}],
 			"redo": [],
 		},
-		builder
+		builder,
+		null
 	)
+	assert_true(GFVariantData.get_option_bool(accepted, "ok"))
 	assert_true(_history.can_undo())
 	assert_true(_history.undo_last())
 	assert_eq(cmd.value, 0)
@@ -2088,15 +2360,17 @@ func test_full_restore_rechecks_earlier_entries_after_building_redo() -> void:
 			var _failed: Dictionary = first.try_set_snapshot_blocking(self)
 			return GFUndoableCommand.new()
 		return first
-	_history.deserialize_full_history(
+	var rejected: Dictionary = _history.deserialize_full_history(
 		{
 			"undo": [{}],
 			"redo": [
 				{ "last": true },
 			],
 		},
-		builder
+		builder,
+		null
 	)
+	assert_false(GFVariantData.get_option_bool(rejected, "ok"))
 	_assert_history_identity(
 		old_undo,
 		old_redo,
@@ -2144,7 +2418,7 @@ func test_history_size_limit_trims_deserialized_redo_stack() -> void:
 	_history.max_history_size = 2
 	var builder: Callable = func(_data: Dictionary) -> GFUndoableCommand:
 		return GFUndoableCommand.new()
-	_history.deserialize_full_history(
+	var restored: Dictionary = _history.deserialize_full_history(
 		{
 			"undo": [
 				{ "snapshot": 1 },
@@ -2157,8 +2431,10 @@ func test_history_size_limit_trims_deserialized_redo_stack() -> void:
 				{ "snapshot": 6 },
 			],
 		},
-		builder
+		builder,
+		null
 	)
+	assert_true(GFVariantData.get_option_bool(restored, "ok"))
 
 	assert_eq(
 		_history.undo_count,
@@ -2442,7 +2718,7 @@ func test_snapshot_restores_shared_graph_without_merging_equal_values() -> void:
 	cell["hp"] = 11
 	packed[0] = 6
 	_history.record(cmd)
-	var exported: Array[Dictionary] = _history.serialize_history()
+	var exported: Array[Dictionary] = _history.serialize_history(null)["data"]
 	for snapshot: Dictionary in [
 		cmd.get_snapshot(),
 		exported[0]["snapshot"],
@@ -4116,6 +4392,63 @@ func test_snapshot_validates_the_entire_key_before_hashing_it() -> void:
 	candidate.clear()
 
 
+func test_snapshot_all_packed_keys_use_the_same_preflight_and_write_diagnostics() -> void:
+	for pair: Array in [
+		[
+			PackedByteArray([1]),
+			PackedByteArray([2]),
+		],
+		[
+			PackedInt32Array([1]),
+			PackedInt32Array([2]),
+		],
+		[
+			PackedInt64Array([1]),
+			PackedInt64Array([2]),
+		],
+		[
+			PackedFloat32Array([1.0]),
+			PackedFloat32Array([2.0]),
+		],
+		[
+			PackedFloat64Array([1.0]),
+			PackedFloat64Array([2.0]),
+		],
+		[
+			PackedStringArray(["x"]),
+			PackedStringArray(["y"]),
+		],
+		[
+			PackedVector2Array([Vector2.ONE]),
+			PackedVector2Array([Vector2.ZERO]),
+		],
+		[
+			PackedVector3Array([Vector3.ONE]),
+			PackedVector3Array([Vector3.ZERO]),
+		],
+		[
+			PackedVector4Array([Vector4.ONE]),
+			PackedVector4Array([Vector4.ZERO]),
+		],
+		[
+			PackedColorArray([Color.WHITE]),
+			PackedColorArray([Color.BLACK]),
+		],
+	]:
+		var left: Variant = pair[0]
+		var right: Variant = pair[1]
+		var entries: Dictionary = { left: "first", right: "second" }
+		var initial: Dictionary = GFUndoableCommand.check_snapshot(entries)
+		assert_true(GFVariantData.get_option_bool(initial, "ok"))
+		right[0] = left[0]
+		_assert_snapshot_key_rejected(
+			entries,
+			"$[1].key",
+			4,
+			"duplicate_key"
+		)
+
+
 func test_snapshot_rejects_collapsed_keys_before_recording_aliases() -> void:
 	var first: Array = [1]
 	var second: Array = [2]
@@ -4384,7 +4717,7 @@ func test_snapshot_readback_isolates_packed_roots_nested_values_keys_and_history
 	var read_key: Array = first.keys()[0]
 	copy[0][0] = 42
 	_history.record(cmd)
-	var exported: Array[Dictionary] = _history.serialize_history()
+	var exported: Array[Dictionary] = _history.serialize_history(null)["data"]
 	var serialized: Dictionary = exported[0]["snapshot"]
 	var saved: Array[PackedInt32Array] = serialized[key]
 	saved[0][0] = 51
@@ -4831,7 +5164,7 @@ class ReentrantUndoOutcomeCommand:
 		if history != null:
 			observed_undo_history_ids = _history_instance_ids(history.get_undo_history())
 			observed_redo_history_ids = _history_instance_ids(history.get_redo_history())
-			observed_serialized_history = history.serialize_full_history()
+			observed_serialized_history = history.serialize_full_history(null)["data"]
 			history.record(nested_record_command)
 			var nested_counter: CounterState = CounterState.new()
 			var nested_execute_command: CounterCommand = CounterCommand.new(nested_counter)

@@ -2,7 +2,7 @@
   "schema_version": 3,
   "catalog_version": "3.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "81babec764e6b91241c749fc397ec12fdb28bc28fcdedab9f7dd0de8fd14a4f4",
+  "source_digest": "f55052b4452158184b4bca61b3e09dcbbdc7dcb75fbdd0536e0b2460d7f16cfe",
   "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
@@ -246,7 +246,7 @@
       "dependencies": [
         "gf.kernel"
       ],
-      "representative_path": "addons/gf/standard/command/gf_undo_snapshot_capture.gd"
+      "representative_path": "addons/gf/standard/command/gf_undo_capture_cursor.gd"
     },
     {
       "id": "gf.standard.config",
@@ -19216,29 +19216,43 @@
         {
           "kind": "func",
           "name": "serialize_history",
-          "signature": "func serialize_history() -> Array[Dictionary]",
-          "summary": "将撤销栈序列化为纯数据数组。",
+          "signature": "func serialize_history(budget: GFExecutionBudget) -> Dictionary",
+          "summary": "同步保存撤销栈。只有成功时才提供 data，合法空栈也会成功。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "serialize_full_history",
-          "signature": "func serialize_full_history() -> Dictionary",
-          "summary": "将完整命令历史序列化为纯数据字典。",
+          "signature": "func serialize_full_history(budget: GFExecutionBudget) -> Dictionary",
+          "summary": "同步保存撤销栈和重做栈。只有成功时才提供 data，合法空栈也会成功。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "deserialize_history",
-          "signature": "func deserialize_history(data_array: Array, command_builder: Callable) -> void",
-          "summary": "通过构造器从纯数据恢复撤销栈。",
+          "signature": "func deserialize_history( data_array: Array, command_builder: Callable, budget: GFExecutionBudget ) -> Dictionary",
+          "summary": "同步恢复撤销栈。失败时保留原双栈。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "deserialize_full_history",
-          "signature": "func deserialize_full_history(data: Dictionary, command_builder: Callable) -> void",
-          "summary": "通过构造器从完整历史数据恢复撤销栈与重做栈。",
+          "signature": "func deserialize_full_history( data: Dictionary, command_builder: Callable, budget: GFExecutionBudget ) -> Dictionary",
+          "summary": "同步恢复撤销栈和重做栈。失败时保留原双栈。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "begin_serialize_history",
+          "signature": "func begin_serialize_history(full: bool = false, total_budget: GFExecutionBudget = null) -> GFUndoSnapshotOperation",
+          "summary": "分步保存当前已提交的历史。历史版本或生命周期变化会使本次保存失效。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "begin_deserialize_history",
+          "signature": "func begin_deserialize_history( source: GFUndoSnapshotSource, command_builder: Callable, full: bool = false, total_budget: GFExecutionBudget = null ) -> GFUndoSnapshotOperation",
+          "summary": "分步恢复历史，直至提交、取消或失败期间独占历史写入权。收回来源时放弃恢复。",
           "visibility": "public"
         },
         {
@@ -104622,7 +104636,7 @@
       "module": "standard",
       "package_id": "gf.standard.base",
       "path": "addons/gf/standard/command/gf_undo_snapshot_operation.gd",
-      "summary": "GFUndoSnapshotOperation: 由调用方调度的单次撤销快照捕获。使用 GFUndoableCommand.begin_set_snapshot() 获取。",
+      "summary": "GFUndoSnapshotOperation: 调用方驱动的撤销快照捕获或命令历史传输。",
       "visibility": "public",
       "category": "runtime_handle",
       "since": "13.0.0",
@@ -104659,7 +104673,7 @@
           "kind": "func",
           "name": "get_result",
           "signature": "func get_result() -> Dictionary",
-          "summary": "获取独立的计量报告。未提交时 ok 始终为 false。",
+          "summary": "获取结果外壳的浅副本。只有成功的历史保存提供 data，其所有权交给调用方。",
           "visibility": "public"
         }
       ]

@@ -1,4 +1,4 @@
-## GFUndoSnapshotOperation: 由调用方调度的单次撤销快照捕获。使用 GFUndoableCommand.begin_set_snapshot() 获取。
+## GFUndoSnapshotOperation: 调用方驱动的撤销快照捕获或命令历史传输。
 ## [br]
 ## @api public
 ## [br]
@@ -15,6 +15,11 @@ extends RefCounted
 ## [br]
 ## @api private
 const _CAPTURE = preload("res://addons/gf/standard/command/gf_undo_snapshot_capture.gd")
+
+## 统一控制批次推进、预算、取消和发布。
+## [br]
+## @api private
+const _CURSOR = preload("res://addons/gf/standard/command/gf_undo_capture_cursor.gd")
 
 
 # --- 私有变量 ---
@@ -62,7 +67,12 @@ var _publish: Callable
 ## 所有未提交数据随操作结束释放。
 ## [br]
 ## @api private
-var _capture: _CAPTURE
+var _capture: _CURSOR
+
+## 历史恢复持有的操作锁在所有出口释放。
+## [br]
+## @api private
+var _close: Callable
 
 ## 终态只能写一次。
 ## [br]
@@ -88,6 +98,16 @@ var _running: bool = false
 ## [br]
 ## @api private
 var _publication: GFCancellationView.Publication = GFCancellationView.Publication.new()
+
+
+# --- Godot 生命周期方法 ---
+
+## 未推进到终态的最后一个句柄消失时，丢弃候选数据。
+## [br]
+## @api private
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and _close.is_valid():
+		_close.call()
 
 
 # --- 公共方法 ---
@@ -146,12 +166,12 @@ func get_status() -> StringName:
 ## [br]
 ## @since 13.0.0
 ## [br]
-## @return preflight、index、copy 或 commit。
+## @return preflight、index、copy 或 commit。历史操作还包括 entry 和 build。
 func get_stage() -> StringName:
 	return _stage
 
 
-## 获取独立的计量报告。未提交时 ok 始终为 false。
+## 获取结果外壳的浅副本。只有成功的历史保存提供 data，其所有权交给调用方。
 ## [br]
 ## @api public
 ## [br]
@@ -159,7 +179,7 @@ func get_stage() -> StringName:
 ## [br]
 ## @return 成功或首次失败的报告，等待推进时 error_kind 为 pending。
 ## [br]
-## @schema return: Dictionary with ok, error_kind, error_path, limit_kind, limit, observed, counts_complete, items, packed_items, estimated_bytes and maximum_depth.
+## @schema return: Dictionary with ok, error_kind and error_path. Snapshots add limit_kind, limit, observed, counts_complete, items, packed_items, estimated_bytes and maximum_depth. History adds stack, index and data only on successful serialization.
 func get_result() -> Dictionary:
 	var result: Dictionary = _report.duplicate()
 	if _status == &"pending":
@@ -191,6 +211,42 @@ func prepare_for_framework(
 ) -> void:
 	if _status != &"idle":
 		return
+	var capture: _CAPTURE = _CAPTURE.new(
+		source.data_for_framework() if source != null else null,
+		limits
+	)
+	prepare_cursor_for_framework(
+		capture,
+		total,
+		publish,
+		source
+	)
+	if source == null:
+		_fail("source_changed")
+
+
+## 为一个操作设置唯一游标。历史保存没有外部输入，恢复与快照写入必须认领独占来源。
+## [br]
+## @api framework_internal
+## [br]
+## @param cursor: 仅在本操作内可推进的游标。
+## [br]
+## @param total: 整次工作量限制。
+## [br]
+## @param publish: 获得资格之后的同步提交函数。
+## [br]
+## @param source: 可收回的独占来源。
+## [br]
+## @param close: 可选释放回调。
+func prepare_cursor_for_framework(
+	cursor: _CURSOR,
+	total: GFExecutionBudget,
+	publish: Callable,
+	source: GFUndoSnapshotSource = null,
+	close: Callable = Callable()
+) -> void:
+	if _status != &"idle":
+		return
 	_status = &"pending"
 	_source = source
 	_total = total
@@ -199,13 +255,13 @@ func prepare_for_framework(
 	_total_violations = GFExecutionBudget.violation_revision_for_framework(total)
 	_total_revision = GFExecutionBudget.cancellation_revision_for_framework(total)
 	_publish = publish
-	var claimed: bool = source != null and source.claim_for_framework(self)
-	_capture = _CAPTURE.new(
-		source.data_for_framework() if claimed else null,
-		limits
-	)
-	_report = _capture.report
-	if not claimed:
+	_close = close
+	_capture = cursor
+	_stage = cursor.stage
+	_report = cursor.report
+	if not _report["ok"]:
+		_finish(&"failed")
+	elif source != null and not source.claim_for_framework(self):
 		_fail("source_changed")
 
 
@@ -277,7 +333,10 @@ func _run(slice: GFExecutionBudget) -> void:
 		)
 		if _allowance != null:
 			available = _allowance.available(available)
-		var extra: int = _capture.advance(available)
+		var cursor: _CURSOR = _capture
+		var extra: int = cursor.advance(available)
+		if _status != &"pending":
+			break
 		_stage = _capture.stage
 		if not _report["ok"]:
 			_finish(&"failed")
@@ -367,7 +426,7 @@ func _commit(slice: GFExecutionBudget) -> void:
 		return
 	if _status != &"pending":
 		return
-	if _source.is_released():
+	if _source != null and _source.is_released():
 		_fail("source_changed")
 		return
 	if not _publish.is_valid():
@@ -376,13 +435,11 @@ func _commit(slice: GFExecutionBudget) -> void:
 	# 最后一个项目回调已返回。先核对已解绑的来源，再同步裁决当前两个来源。
 	if not _check_boundary(slice, true):
 		return
-	if not _publish.call(
-		self,
-		_capture.result,
-		_report["maximum_depth"],
-		_capture.links
-	):
-		_fail("superseded")
+	if not _publish.call(self, _capture):
+		if not _report["ok"]:
+			_finish(&"failed")
+		else:
+			_fail("superseded")
 		return
 	_finish(&"succeeded")
 
@@ -450,3 +507,7 @@ func _finish(status: StringName) -> void:
 	_source = null
 	_total = null
 	_allowance = null
+	var close: Callable = _close
+	_close = Callable()
+	if close.is_valid():
+		close.call()

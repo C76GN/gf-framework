@@ -865,8 +865,11 @@ class DuplicateKeyModelB:
 class IncompleteHistoryUtility:
 	extends GFUtility
 
-	func serialize_full_history() -> Dictionary:
-		return { "incomplete": true }
+	func serialize_full_history(_budget: GFExecutionBudget) -> Dictionary:
+		return {
+			"ok": true,
+			"data": { "incomplete": true },
+		}
 
 
 class CompleteHistoryUtilityA:
@@ -877,16 +880,27 @@ class CompleteHistoryUtilityA:
 		var _registered_service: bool = architecture.register_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE, self)
 
 
-	func serialize_full_history() -> Dictionary:
-		return { "complete": true }
+	func serialize_full_history(_budget: GFExecutionBudget) -> Dictionary:
+		return {
+			"ok": true,
+			"data": { "complete": true },
+		}
 
 
-	func deserialize_history(_data_array: Array, _command_builder: Callable) -> void:
-		pass
+	func deserialize_history(
+		_data_array: Array,
+		_command_builder: Callable,
+		_budget: GFExecutionBudget
+	) -> Dictionary:
+		return { "ok": true }
 
 
-	func deserialize_full_history(_data: Dictionary, _command_builder: Callable) -> void:
-		pass
+	func deserialize_full_history(
+		_data: Dictionary,
+		_command_builder: Callable,
+		_budget: GFExecutionBudget
+	) -> Dictionary:
+		return { "ok": true }
 
 
 class CompleteHistoryUtilityB:
@@ -897,13 +911,24 @@ class CompleteHistoryUtilityB:
 		var _registered_service: bool = architecture.register_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE, self)
 
 
-	func serialize_full_history() -> Dictionary:
-		return { "complete": true }
+	func serialize_full_history(_budget: GFExecutionBudget) -> Dictionary:
+		return {
+			"ok": true,
+			"data": { "complete": true },
+		}
 
 
-	func deserialize_history(_data_array: Array, _command_builder: Callable) -> void:
-		pass
+	func deserialize_history(
+		_data_array: Array,
+		_command_builder: Callable,
+		_budget: GFExecutionBudget
+	) -> Dictionary:
+		return { "ok": true }
 
 
-	func deserialize_full_history(_data: Dictionary, _command_builder: Callable) -> void:
-		pass
+	func deserialize_full_history(
+		_data: Dictionary,
+		_command_builder: Callable,
+		_budget: GFExecutionBudget
+	) -> Dictionary:
+		return { "ok": true }

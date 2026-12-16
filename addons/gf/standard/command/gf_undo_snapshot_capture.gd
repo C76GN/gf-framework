@@ -1,7 +1,7 @@
 # 可暂停的撤销快照。预检按出现次数记录先序区间，索引只按引用身份去重。
 # @api framework_internal
 # @layer standard/command
-extends RefCounted
+extends "res://addons/gf/standard/command/gf_undo_capture_cursor.gd"
 
 
 # --- 常量 ---
@@ -18,18 +18,6 @@ const _BLOCK: int = 1024
 
 
 # --- 公共变量 ---
-
-## 下一个可调度的阶段。
-## [br]
-## @api framework_internal
-var stage: StringName = &"preflight"
-
-## 准入状态与访问计量。
-## [br]
-## @api framework_internal
-## [br]
-## @schema report: Admission report for the current operation.
-var report: Dictionary
 
 ## 只有 commit 阶段可发布的根值。
 ## [br]
@@ -163,10 +151,10 @@ func _index(available: int) -> int:
 		return _finish_container(available)
 	var value: Variant = _scan.preorder[_cursor]
 	var kind: int = typeof(value)
-	if _is_container(kind):
+	if _DATA.Capture.is_container(kind):
 		var _pushed: bool = _stack.append(_cursor)
 		var _seeded: bool = _hashes.append(kind)
-		if kind >= TYPE_PACKED_BYTE_ARRAY and _cursor != 0:
+		if _DATA.Capture.is_packed(kind) and _cursor != 0:
 			var count: int = _DATA.Capture.packed_count(value)
 			_mix(count)
 			if kind != TYPE_PACKED_STRING_ARRAY:
@@ -374,7 +362,7 @@ func _copy() -> void:
 	_cursor += 1
 	var source: Variant = _scan.preorder[slot]
 	_scan.preorder[slot] = null
-	if not _is_container(typeof(source)):
+	if not _DATA.Capture.is_container(typeof(source)):
 		_attach(source)
 		return
 	if not _aliases.is_empty() and _aliases[slot] != 0:
@@ -436,17 +424,6 @@ func _attach(value: Variant) -> void:
 	else:
 		parent.key = value
 		parent.has_key = true
-
-
-## 只有容器参与身份索引。
-## [br]
-## @api private
-func _is_container(kind: int) -> bool:
-	return (
-		kind == TYPE_ARRAY
-		or kind == TYPE_DICTIONARY
-		or kind >= TYPE_PACKED_BYTE_ARRAY
-	)
 
 
 # --- 内部类 ---

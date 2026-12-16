@@ -9,6 +9,155 @@ const GF_ASYNC_CALL_SCRIPT = preload("res://addons/gf/kernel/core/gf_async_call.
 
 # --- 测试用例 ---
 
+class InvalidHistoryProtocol extends RefCounted:
+	var calls: int = 0
+
+	func serialize_full_history(_budget: GFExecutionBudget, _extra: int) -> Dictionary:
+		calls += 1
+		return { "ok": true, "data": {} }
+
+
+class HistoryReceiptStore extends RefCounted:
+	var receipt: Dictionary = {}
+	var calls: int = 0
+
+	func serialize_full_history(_budget: GFExecutionBudget) -> Dictionary:
+		calls += 1
+		if calls == 1:
+			return {
+				"ok": true,
+				"data": { "undo": [], "redo": [] },
+			}
+		return receipt
+
+
+func test_history_contract_rejects_wrong_arity_and_malformed_stability_receipts() -> void:
+	var invalid: InvalidHistoryProtocol = InvalidHistoryProtocol.new()
+	var architecture: GFArchitecture = GFArchitecture.new()
+	assert_true(architecture.register_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE, invalid))
+	var rejected: Dictionary = architecture.get_global_snapshot()
+	assert_false(GFVariantData.get_option_bool(rejected, "ok"))
+	assert_eq(invalid.calls, 0)
+	architecture.dispose()
+	for receipt: Dictionary in [
+		{},
+		{ "ok": true },
+		{
+			"ok": false,
+			"data": { "undo": [], "redo": [] },
+		},
+		{
+			"ok": 1,
+			"data": { "undo": [], "redo": [] },
+		},
+	]:
+		var store: HistoryReceiptStore = HistoryReceiptStore.new()
+		store.receipt = receipt
+		var current: GFArchitecture = GFArchitecture.new()
+		assert_true(current.register_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE, store))
+		var result: Dictionary = current.get_global_snapshot()
+		assert_eq(store.calls, 2)
+		assert_false(GFVariantData.get_option_bool(result, "ok"))
+		assert_false(result.has("snapshot"))
+		current.dispose()
+
+
+class OversizedCommand extends GFUndoableCommand:
+	var payload: Array = []
+
+	func serialize() -> Dictionary:
+		return { "data": payload }
+
+
+func test_history_entry_failure_reaches_global_capture_and_both_rollback_baselines() -> void:
+	var architecture: GFArchitecture = GFArchitecture.new()
+	var history: GFCommandHistoryUtility = GFCommandHistoryUtility.new()
+	history.init()
+	assert_true(await architecture.register_utility_instance(history))
+	var cmd: OversizedCommand = OversizedCommand.new()
+	history.record(cmd)
+	var saved: Dictionary = architecture.get_global_snapshot()
+	assert_true(GFVariantData.get_option_bool(saved, "ok"))
+	var builder: Callable = func(_entry: Dictionary) -> GFUndoableCommand:
+		return OversizedCommand.new()
+	var _sized: int = cmd.payload.resize(17)
+	cmd.payload.fill("x".repeat(1024 * 1024))
+	var message: String = "[GFCommandHistoryUtility][command_history_utility.history_entry_invalid] History entry capture failed: limit_exceeded at $[0].value[15]."
+	for full: bool in [false, true]:
+		var result: Dictionary = history.serialize_full_history(null) if full else history.serialize_history(null)
+		assert_push_error(message)
+		assert_false(GFVariantData.get_option_bool(result, "ok"))
+		assert_false(result.has("data"))
+		assert_eq(
+			GFVariantData.get_option_string(result, "stack"),
+			"undo"
+		)
+		assert_eq(
+			GFVariantData.get_option_int(result, "index"),
+			0
+		)
+		assert_eq(
+			GFVariantData.get_option_string(result, "error_kind"),
+			"limit_exceeded"
+		)
+	for use_async: bool in [false, true]:
+		var capture: Dictionary = (await architecture.get_global_snapshot_async({}) if use_async else architecture.get_global_snapshot())
+		assert_push_error(message)
+		assert_false(GFVariantData.get_option_bool(capture, "ok"))
+		assert_false(capture.has("snapshot"))
+		assert_string_contains(
+			GFVariantData.get_option_string(capture, "error"),
+			"limit_exceeded"
+		)
+		var restored: Dictionary = (
+			await architecture.restore_global_snapshot_async(
+				GFVariantData.get_option_dictionary(saved, "snapshot"),
+				builder,
+				{}
+			)
+			if use_async else architecture.restore_global_snapshot(
+				GFVariantData.get_option_dictionary(saved, "snapshot"),
+				builder
+			)
+		)
+		assert_push_error(message)
+		assert_false(GFVariantData.get_option_bool(restored, "ok"))
+		assert_eq(
+			GFVariantData.get_option_string_name(restored, "phase"),
+			&"validate"
+		)
+		assert_eq(
+			history.get_undo_history(),
+			[cmd]
+		)
+	architecture.dispose()
+
+
+func test_global_restore_does_not_infer_success_from_an_unchanged_readback() -> void:
+	var architecture: GFArchitecture = GFArchitecture.new()
+	var history: GFCommandHistoryUtility = GFCommandHistoryUtility.new()
+	history.init()
+	assert_true(await architecture.register_utility_instance(history))
+	history.record(GFUndoableCommand.new())
+	var saved: Dictionary = architecture.get_global_snapshot()
+	var calls: Array[int] = [0]
+	var builder: Callable = func(_entry: Dictionary) -> GFUndoableCommand:
+		calls[0] += 1
+		return null if calls[0] == 1 else GFUndoableCommand.new()
+	var restored: Dictionary = architecture.restore_global_snapshot(
+		GFVariantData.get_option_dictionary(saved, "snapshot"),
+		builder
+	)
+	assert_push_error("[GFCommandHistoryUtility][command_history_utility.builder_result_invalid] deserialize_full_history failed: builder did not return a GFUndoableCommand.")
+	assert_false(GFVariantData.get_option_bool(restored, "ok"))
+	assert_true(GFVariantData.get_option_bool(restored, "rolled_back"))
+	assert_eq(
+		calls[0],
+		2
+	)
+	architecture.dispose()
+
+
 func test_global_capture_result_distinguishes_empty_success_from_failure() -> void:
 	var empty_architecture: GFArchitecture = GFArchitecture.new()
 	var empty_result: Dictionary = empty_architecture.get_global_snapshot()
@@ -232,7 +381,10 @@ func test_global_restore_rolls_back_models_and_history_when_commit_verification_
 	model.value = 10
 	assert_true(await architecture.register_model_instance(model))
 	assert_true(await architecture.register_utility_instance(history_store))
-	var baseline_history: Dictionary = history_store.serialize_full_history()
+	var baseline_history: Dictionary = GFVariantData.get_option_dictionary(
+		history_store.serialize_full_history(null),
+		"data"
+	)
 	var command_builder: Callable = func(_data: Dictionary) -> GFUndoableCommand:
 		return GFUndoableCommand.new()
 
@@ -275,7 +427,10 @@ func test_global_restore_rolls_back_models_and_history_when_commit_verification_
 		"commit 失败后已应用的 Model 必须回滚。"
 	)
 	assert_eq(
-		history_store.serialize_full_history(),
+		GFVariantData.get_option_dictionary(
+			history_store.serialize_full_history(null),
+			"data"
+		),
 		baseline_history,
 		"commit 失败后命令历史必须回滚到恢复前基线。"
 	)
@@ -383,7 +538,10 @@ func test_async_global_restore_rolls_back_models_and_history_when_commit_fails()
 	model.value = 10
 	assert_true(await architecture.register_model_instance(model))
 	assert_true(await architecture.register_utility_instance(history_store))
-	var baseline_history: Dictionary = history_store.serialize_full_history()
+	var baseline_history: Dictionary = GFVariantData.get_option_dictionary(
+		history_store.serialize_full_history(null),
+		"data"
+	)
 	var command_builder: Callable = func(_data: Dictionary) -> GFUndoableCommand:
 		return GFUndoableCommand.new()
 
@@ -432,7 +590,10 @@ func test_async_global_restore_rolls_back_models_and_history_when_commit_fails()
 		"异步 commit 失败后 Model 必须回滚。"
 	)
 	assert_eq(
-		history_store.serialize_full_history(),
+		GFVariantData.get_option_dictionary(
+			history_store.serialize_full_history(null),
+			"data"
+		),
 		baseline_history,
 		"异步 commit 失败后命令历史必须回滚。"
 	)
@@ -781,7 +942,10 @@ func test_history_store_replacement_during_apply_is_detected_and_not_rolled_back
 		"陈旧 history store 不得被再次调用以 rollback。"
 	)
 	assert_eq(
-		replacement_store.serialize_full_history(),
+		GFVariantData.get_option_dictionary(
+			replacement_store.serialize_full_history(null),
+			"data"
+		),
 		{
 			"undo": [
 				{ "id": "replacement" },
@@ -1095,7 +1259,10 @@ func test_history_commit_aggregate_verification_catches_model_corruption() -> vo
 	history_store.model = model
 	assert_true(await architecture.register_model_instance(model))
 	assert_true(await architecture.register_utility_instance(history_store))
-	var baseline_history: Dictionary = history_store.serialize_full_history()
+	var baseline_history: Dictionary = GFVariantData.get_option_dictionary(
+		history_store.serialize_full_history(null),
+		"data"
+	)
 	var command_builder: Callable = func(_data: Dictionary) -> GFUndoableCommand:
 		return GFUndoableCommand.new()
 
@@ -1138,7 +1305,10 @@ func test_history_commit_aggregate_verification_catches_model_corruption() -> vo
 		"history commit 污染 Model 后应回滚 Model 基线。"
 	)
 	assert_eq(
-		history_store.serialize_full_history(),
+		GFVariantData.get_option_dictionary(
+			history_store.serialize_full_history(null),
+			"data"
+		),
 		baseline_history,
 		"history commit 污染 Model 后也应回滚历史基线。"
 	)
@@ -1195,7 +1365,10 @@ func test_global_rollback_reverifies_history_after_model_callbacks() -> void:
 		"Model 自身仍应恢复到基线。"
 	)
 	assert_eq(
-		history_store.serialize_full_history(),
+		GFVariantData.get_option_dictionary(
+			history_store.serialize_full_history(null),
+			"data"
+		),
 		{
 			"undo": [
 				{ "id": "rollback_corrupted" },
@@ -1770,11 +1943,15 @@ class CommitRejectingHistoryUtility extends GFUtility:
 		var _registered_service: bool = architecture.register_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE, self)
 
 
-	func serialize_full_history() -> Dictionary:
-		return _state.duplicate(true)
+	func serialize_full_history(_budget: GFExecutionBudget) -> Dictionary:
+		return { "ok": true, "data": _state.duplicate(true) }
 
 
-	func deserialize_full_history(data: Dictionary, _command_builder: Callable) -> void:
+	func deserialize_full_history(
+		data: Dictionary,
+		_command_builder: Callable,
+		_budget: GFExecutionBudget
+	) -> Dictionary:
 		var undo_entries: Array = GFVariantData.get_option_array(data, "undo")
 		var first_entry: Dictionary = {}
 		if not undo_entries.is_empty() and undo_entries[0] is Dictionary:
@@ -1786,8 +1963,9 @@ class CommitRejectingHistoryUtility extends GFUtility:
 				],
 				"redo": [],
 			}
-			return
+			return { "ok": true }
 		_state = data.duplicate(true)
+		return { "ok": true }
 
 
 class CaptureModelMutatingHistoryUtility extends GFUtility:
@@ -1800,15 +1978,18 @@ class CaptureModelMutatingHistoryUtility extends GFUtility:
 		var _registered_service: bool = architecture.register_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE, self)
 
 
-	func serialize_full_history() -> Dictionary:
+	func serialize_full_history(_budget: GFExecutionBudget) -> Dictionary:
 		_serialization_calls += 1
 		if (model != null and _serialization_calls == mutate_on_serialization_call):
 			model.value = 90
 		return {
-			"undo": [
-				{ "id": "baseline" },
-			],
-			"redo": [],
+			"ok": true,
+			"data": {
+				"undo": [
+					{ "id": "baseline" },
+				],
+				"redo": [],
+			},
 		}
 
 
@@ -1919,13 +2100,18 @@ class PassiveHistoryStore extends RefCounted:
 		"redo": [],
 	}
 
-	func serialize_full_history() -> Dictionary:
-		return _state.duplicate(true)
+	func serialize_full_history(_budget: GFExecutionBudget) -> Dictionary:
+		return { "ok": true, "data": _state.duplicate(true) }
 
 
-	func deserialize_full_history(data: Dictionary, _command_builder: Callable) -> void:
+	func deserialize_full_history(
+		data: Dictionary,
+		_command_builder: Callable,
+		_budget: GFExecutionBudget
+	) -> Dictionary:
 		deserialize_calls += 1
 		_state = data.duplicate(true)
+		return { "ok": true }
 
 
 class StableHistoryUtility extends GFUtility:
@@ -1942,40 +2128,63 @@ class StableHistoryUtility extends GFUtility:
 		var _registered_service: bool = architecture.register_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE, self)
 
 
-	func serialize_full_history() -> Dictionary:
-		return _state.duplicate(true)
+	func serialize_full_history(_budget: GFExecutionBudget) -> Dictionary:
+		return { "ok": true, "data": _state.duplicate(true) }
 
 
-	func deserialize_full_history(data: Dictionary, _command_builder: Callable) -> void:
+	func deserialize_full_history(
+		data: Dictionary,
+		_command_builder: Callable,
+		_budget: GFExecutionBudget
+	) -> Dictionary:
 		deserialize_calls += 1
 		_state = data.duplicate(true)
+		return { "ok": true }
 
 
 class ReplacingHistoryUtility extends StableHistoryUtility:
 	var replacement: PassiveHistoryStore = null
 
-	func deserialize_full_history(data: Dictionary, command_builder: Callable) -> void:
-		super.deserialize_full_history(data, command_builder)
+	func deserialize_full_history(
+		data: Dictionary,
+		command_builder: Callable,
+		_budget: GFExecutionBudget
+	) -> Dictionary:
+		var result: Dictionary = super.deserialize_full_history(
+			data,
+			command_builder,
+			_budget
+		)
 		if replacement == null:
-			return
+			return result
 		var architecture: GFArchitecture = _get_architecture_or_null()
 		if architecture == null:
-			return
+			return result
 		var _unregistered: bool = architecture.unregister_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE, self)
 		var _registered: bool = architecture.register_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE, replacement)
+		return result
 
 
 class VerifyReplacingHistoryUtility extends StableHistoryUtility:
 	var replacement: PassiveHistoryStore = null
 	var _replace_during_verify: bool = false
 
-	func deserialize_full_history(data: Dictionary, command_builder: Callable) -> void:
-		super.deserialize_full_history(data, command_builder)
+	func deserialize_full_history(
+		data: Dictionary,
+		command_builder: Callable,
+		_budget: GFExecutionBudget
+	) -> Dictionary:
+		var result: Dictionary = super.deserialize_full_history(
+			data,
+			command_builder,
+			_budget
+		)
 		_replace_during_verify = true
+		return result
 
 
-	func serialize_full_history() -> Dictionary:
-		var snapshot: Dictionary = super.serialize_full_history()
+	func serialize_full_history(_budget: GFExecutionBudget) -> Dictionary:
+		var snapshot: Dictionary = super.serialize_full_history(_budget)
 		if not _replace_during_verify or replacement == null:
 			return snapshot
 		_replace_during_verify = false
@@ -2057,14 +2266,23 @@ class RollbackCorruptingFirstModel extends GFModel:
 class ModelCorruptingHistoryUtility extends StableHistoryUtility:
 	var model: RollbackModel = null
 
-	func deserialize_full_history(data: Dictionary, command_builder: Callable) -> void:
-		super.deserialize_full_history(data, command_builder)
+	func deserialize_full_history(
+		data: Dictionary,
+		command_builder: Callable,
+		_budget: GFExecutionBudget
+	) -> Dictionary:
+		var result: Dictionary = super.deserialize_full_history(
+			data,
+			command_builder,
+			_budget
+		)
 		var undo_entries: Array = GFVariantData.get_option_array(data, "undo")
 		var first_entry: Dictionary = {}
 		if not undo_entries.is_empty() and undo_entries[0] is Dictionary:
 			first_entry = undo_entries[0]
 		if (GFVariantData.get_option_string(first_entry, "id") == "target" and model != null):
 			model.value = 999
+		return result
 
 
 class HistoryCorruptingRollbackModel extends GFModel:

@@ -2,21 +2,25 @@
 
 ## 保存命令数据
 
-自 `1.1.0` 起，`GFCommandHistoryUtility` 支持将整个撤销/重做栈序列化为纯数据，以便存入玩家存档文件。
+保存和恢复统一返回字典 Result。保存成功才有 `data`，单栈是数组，双栈是包含 `undo` 和 `redo` 的字典。空历史也会成功。失败时检查 `error_kind`、`stack`、从零开始的 `index` 和条目内的 `error_path`。迁移旧代码时只持久化成功结果的 `data`，不要用空栈作为失败默认值。已存的有效载荷结构不变。
 
 ```gdscript
 var history := Gf.get_utility(GFCommandHistoryUtility) as GFCommandHistoryUtility
-var saved_data_array: Array = history.serialize_history()
-# 将 saved_data_array 使用 GFStorageUtility 等方式写入你的存档文件
+var saved := history.serialize_history(GFExecutionBudget.new({"max_steps": 50000}))
+if not saved.ok:
+	push_error(str(saved))
+	return
+var saved_data_array: Array = saved.data
+# 到这里才可以替换存档。
 ```
 
-若要定制序列化结构，`GFUndoableCommand` 子类应覆盖 `serialize() -> Dictionary`。如果未提供，框架默认只提取其 `get_snapshot()` 作为数据。调用 `mark_custom_undo_ready()` 会清除已存快照。若需持久化这类命令，请在 `serialize()` 中保存自有撤销数据，并在构建器中校验和还原它们。
+若要定制序列化结构，`GFUndoableCommand` 子类应覆盖 `serialize() -> Dictionary`。如果未提供，框架默认将已提交快照的隔离副本写入 `snapshot` 字段。调用 `mark_custom_undo_ready()` 会清除已存快照。若需持久化这类命令，请在 `serialize()` 中保存自有撤销数据，并在构建器中校验和还原它们。
 
 ## 校验存档并恢复历史
 
 离线恢复示例显式使用 `try_set_snapshot_blocking()` 隔离无环纯数据并保留共享容器，拒绝运行时引用及循环。项目若把历史导出为 JSON 等值树格式，需要自行编码和重建共享关系。框架允许保存 `null`，因此捕获成功无法证明存档字段存在。下面的项目约定 `TakeDamageCommand.serialize()` 保存类型和受伤前的非负整数生命值，例如 `{"type": "TakeDamage", "snapshot": {"hp": 25}}`。构建器先检查字段存在性和业务形态，再执行捕获。
 
-使用 `deserialize_history()` 或 `deserialize_full_history()` 时，项目提供构建器还原具体命令。历史工具在注入依赖后检查每条命令，并在替换历史前复查全部候选。任一条目的快照仍在捕获、已取消或失败时，整次恢复被拒绝，原撤销栈和重做栈保持不变。若命令已用独立的差量或逆操作替代失败的快照，须先调用 `mark_custom_undo_ready()`。从未请求快照的命令仍由构建器保证可撤销。
+使用 `deserialize_history(data, builder, budget)` 或 `deserialize_full_history(data, builder, budget)` 时，项目提供构建器还原具体命令。历史工具在注入依赖后检查每条命令，并在替换历史前复查全部候选。任一条目的快照仍在捕获、已取消或失败时，整次恢复被拒绝，原撤销栈和重做栈保持不变。若命令已用独立的差量或逆操作替代失败的快照，须先调用 `mark_custom_undo_ready()`。从未请求快照的命令仍由构建器保证可撤销。
 
 ```gdscript
 var history := Gf.get_utility(GFCommandHistoryUtility) as GFCommandHistoryUtility
@@ -34,7 +38,35 @@ var command_builder = func(data: Dictionary) -> GFUndoableCommand:
 	var saved := command.try_set_snapshot_blocking(snapshot)
 	return command if saved.ok else null
 
-history.deserialize_history(saved_data_array, command_builder)
+var restored := history.deserialize_history(saved_data_array, command_builder, null)
+if not restored.ok:
+	push_error(str(restored))
+	return
 ```
 
 `GFCommandHistoryUtility.max_history_size` 默认为 `1024`。当历史数量超过限制时，最早的操作会被移除以释放内存。
+
+## 按帧保存和恢复
+
+同步入口的最后一个参数接受整次执行预算。预算参数不能省略，明确传入 `null` 表示允许同步阻塞至结束。大量同值的独立容器可能产生平方级比较，交互场景可用下面的分步入口。示例的 3 毫秒由项目选择。独立的整次预算可通过 `total_budget` 提供。
+
+```gdscript
+func drive(op: GFUndoSnapshotOperation) -> Dictionary:
+	while op.get_status() == &"pending":
+		var frame := GFExecutionBudget.new({"max_elapsed_msec": 3})
+		if op.step(frame) == &"pending":
+			await get_tree().process_frame
+	return op.get_result()
+
+func round_trip(history: GFCommandHistoryUtility, builder: Callable) -> Dictionary:
+	var saved: Dictionary = await drive(history.begin_serialize_history(true))
+	if not saved.ok:
+		return saved
+	var source := GFUndoSnapshotSource.take_exclusive(saved.data)
+	var op := history.begin_deserialize_history(source, builder, true)
+	return await drive(op)
+```
+
+每次推进从原条目和图游标继续。取消调用 `op.cancel()`。恢复期间历史写入被锁定，调用方独占交出的所有嵌套数据，收回来源会终止操作。恢复完成、失败、取消或释放最后一个句柄时会释放锁。保存允许读取已提交的栈，历史版本、生命周期或已读取命令的快照版本变化时放弃结果。项目在保存期间必须保持命令和序列化器返回的整张图稳定。框架无法观察从其他别名直接修改项目字段的行为。
+
+预算在协作检查点生效。序列化器、构建器和依赖注入都是同步回调，项目需要控制单次开销。最终复核与双栈替换在同一次推进完成。需要逐帧调度历史复制时直接使用历史操作。架构级异步快照仍在事务内同步冻结和复核历史。
