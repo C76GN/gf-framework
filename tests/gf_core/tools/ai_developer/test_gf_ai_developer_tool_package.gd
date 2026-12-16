@@ -221,6 +221,75 @@ func test_getter_match_and_default_receivers_follow_runtime_values() -> void:
 	)
 
 
+func test_literal_selections_and_both_conditional_arms_match_the_engine() -> void:
+	var script: GDScript = GDScript.new()
+	script.source_code = FileAccess.get_file_as_string("res://tests/gf_core/tools/ai_developer/module_literal_receivers.gd.txt")
+	var result: Error = script.reload()
+	assert_eq(result, OK)
+	if result != OK:
+		return
+	var instance: Node = script.new()
+	add_child_autofree(instance)
+	var active: bool = Gf.has_architecture()
+	for flag: bool in [true, false]:
+		_assert_service_results(
+			instance.call(&"exact", flag),
+			28,
+			active
+		)
+		var expected: Variant = active
+		if not flag:
+			expected = "local"
+		_assert_service_results(
+			instance.call(&"branches", flag),
+			11,
+			expected
+		)
+	_assert_service_results(
+		instance.call(&"unrelated", "key"),
+		9,
+		"local"
+	)
+	_assert_service_results(
+		instance.call(
+			&"dynamic",
+			1,
+			"key"
+		),
+		4,
+		active
+	)
+	assert_eq(
+		GFVariantData.as_array(
+			instance.call(
+				&"dynamic",
+				0,
+				"key"
+			)
+		),
+		[
+			"local",
+			active,
+			"local",
+			active,
+		]
+	)
+
+
+func _assert_service_results(
+	raw: Variant,
+	count: int,
+	expected: Variant
+) -> void:
+	var results: Array = GFVariantData.as_array(raw)
+	assert_eq(
+		results.size(),
+		count
+	)
+	for result: Variant in results:
+		assert_true(is_same(result, expected))
+
+
 func test_property_and_branch_assignments_match_runtime_receivers() -> void:
 	var script: GDScript = GDScript.new()
 	script.source_code = FileAccess.get_file_as_string("res://tests/gf_core/tools/ai_developer/module_assignment_flow.gd.txt")

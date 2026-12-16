@@ -11,11 +11,12 @@ from typing import Any
 
 from .dependencies import SourceToken
 from .gdscript_scopes import (
-	NODE_TYPES, Binding, LocalClass, ParameterDefault, Scope, array_items, assignment_position, assignment_target, bindings,
+	NODE_TYPES, Binding, LocalClass, ParameterDefault, Scope, assignment_position, assignment_target, bindings,
 	grouping, index_key, join_bindings,
 	parameter_default, parentheses, punct, receiver_bounds,
 	statements, string_constant, string_expression, ungroup,
 )
+from .gdscript_values import Selection, array_items, selections
 from .paths import is_reserved_framework_resource_path, read_bounded_text, resolve_project_path, resource_path_identity
 from .project_settings import string_settings
 from .uid_map import UIDMap
@@ -48,7 +49,7 @@ class Reference:
 	@property
 	def confirmed_symbol(self) -> str:
 		"""Keep the entire proven prefix, including an enum reached through an alias."""
-		if not self.uncertainty or self.uncertainty in ("indirect_callable", "unresolved_cast", "conditional_receiver"):
+		if not self.uncertainty or self.uncertainty in ("indirect_callable", "unresolved_cast", "conditional_receiver", "dynamic_index"):
 			return self.symbol
 		return self.receiver
 
@@ -287,18 +288,6 @@ class Resolver:
 		while True:
 			access.start, access.end = receiver_bounds(tokens, groups, access.start, access.end)
 			end, value = access.end, access.value
-			# A ternary can select a different receiver. Do not attach a definite member to either arm.
-			if (
-				(end < len(tokens) and tokens[end].kind == "identifier" and tokens[end].value == "if")
-				or (
-					access.start > 0 and tokens[access.start - 1].value == "else"
-					and end < len(tokens) and not punct(tokens, end, ".")
-				)
-			):
-				if origin := self._origin(value):
-					access.value = origin
-					access.uncertainty = "conditional_receiver"
-				return
 			if punct(tokens, end, "[") and isinstance(value, LocalClass):
 				key = index_key(tokens, groups, end, scope)
 				if key is None:
@@ -452,11 +441,7 @@ class Resolver:
 			if name in _LOOKUPS and isinstance(receiver, LocalClass) and isinstance(receiver.declaring_class(name), LocalClass):
 				access.value = ""
 				return access
-			target = self._lookup(tokens, method, groups, source_path, loader, receiver, scope.resolve)
-			if target is not None:
-				access.value, access.end, access.uncertainty = target
-				if not access.uncertainty:
-					self._follow(tokens, groups, access, scope)
+			if self._resolve_path(tokens, method, groups, source_path, loader, receiver, scope, access):
 				return access
 		if isinstance(value, str) and value not in self.names and not loader:
 			if GF_NAME.fullmatch(value):
@@ -467,16 +452,81 @@ class Resolver:
 			access.uncertainty = "ambiguous_alias"
 		return access
 
+	def _resolve_path(
+		self, tokens: list[SourceToken], method: int, groups: dict[int, int], source_path: str,
+		loader: bool, receiver: Binding, scope: Scope, access: _Access,
+	) -> bool:
+		if method >= len(tokens):
+			return False
+		target = self._lookup(tokens, method, groups, source_path, loader, receiver, scope.resolve)
+		if target is None:
+			return False
+		access.value, access.end, access.uncertainty = target
+		if not access.uncertainty:
+			self._follow(tokens, groups, access, scope)
+		return True
+
+	def _selected_receiver(
+		self, tokens: list[SourceToken], groups: dict[int, int], choice: Selection,
+		values: dict[tuple[int, int], _Access], source_path: str, scope: Scope,
+	) -> _Access | None:
+		"""Only complete operands contribute a receiver. Conditions, keys and call arguments stay independent."""
+		left, right = receiver_bounds(tokens, groups, *choice.span)
+		if left == 1 and right == len(tokens) and tokens[0].value == "return":
+			# A bare return does not dereference the value. Audit only the operands.
+			return None
+		arms = [values[key] for key in choice.sources if key in values]
+		if not arms:
+			return None
+		first = arms[0]
+		if (
+			choice.uncertainty != "dynamic_index" and len(arms) == len(choice.sources)
+			and all(not arm.uncertainty and arm.value == first.value for arm in arms)
+		):
+			first.start, first.end = left, right
+			self._follow(tokens, groups, first, scope)
+			if first.value == "ResourceLoader" and punct(tokens, first.end, "."):
+				self._resolve_path(tokens, first.end + 1, groups, source_path, True, scope.owner.self_value, scope, first)
+			return first
+		selected = None
+		for arm in arms:
+			if not arm.uncertainty:
+				if not (origin := self._origin(arm.value)):
+					continue
+				arm.value, arm.uncertainty = origin, choice.uncertainty
+			arm.start, arm.end = left, right
+			selected = arm
+		return selected
+
 	def _accesses(
 		self, tokens: list[SourceToken], groups: dict[int, int], source_path: str, scope: Scope, skip: set[int],
 	) -> Iterator[tuple[SourceToken, _Access | None]]:
-		"""Walk receiver chains left to right for both field bindings and method bodies."""
+		"""Resolve selections before the next postfix operator, using the same casts and lookup chain."""
+		closing: dict[int, list[Selection]] = {}
+		for choice in selections(tokens, groups, scope):
+			closing.setdefault(choice.span[1], []).append(choice)
 		matched_casts: set[int] = set()
-		# Only a receiver ending immediately before the dot can qualify a node lookup.
 		receivers: dict[int, _Access] = {}
-		for i, token in enumerate(tokens):
+		values: dict[tuple[int, int], _Access] = {}
+		results: list[tuple[SourceToken, _Access | None]] = []
+
+		def remember(access: _Access) -> None:
+			if closing:
+				values[access.start, access.end] = access
+			if not access.uncertainty and punct(tokens, access.end, "."):
+				receivers[access.end] = access
+			matched_casts.update(access.casts)
+
+		for i in range(len(tokens) + 1):
+			for choice in closing.get(i, ()):
+				projected = self._selected_receiver(tokens, groups, choice, values, source_path, scope)
+				if projected:
+					remember(projected)
+			if i == len(tokens):
+				break
+			token = tokens[i]
 			if token.kind == "string":
-				yield token, None
+				results.append((token, None))
 				continue
 			if i in skip:
 				continue
@@ -493,10 +543,9 @@ class Resolver:
 				self._follow(tokens, groups, access, scope)
 			else:
 				access = self._access(tokens, groups, i, source_path, scope, receivers.get(i - 1))
-			if not access.uncertainty and punct(tokens, access.end, "."):
-				receivers[access.end] = access
-			matched_casts.update(access.casts)
-			yield token, access
+			remember(access)
+			results.append((token, access))
+		yield from results
 
 	def references(self, text: str, source_path: str) -> Iterator[Reference]:
 		previous: Scope | None = None

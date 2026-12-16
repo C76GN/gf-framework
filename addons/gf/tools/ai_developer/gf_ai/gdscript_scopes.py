@@ -385,22 +385,6 @@ def receiver_bounds(tokens: list[SourceToken], groups: dict[int, int], start: in
 	return start, end
 
 
-def array_items(tokens: list[SourceToken]) -> list[tuple[int, int]]:
-	"""Return top-level item bounds shared by literal iteration and array patterns."""
-	start, end = ungroup(tokens, parentheses(tokens), 0, len(tokens))
-	if not punct(tokens, start, "[") or next(_level(tokens, start), -1) != end - 1 or not punct(tokens, end - 1, "]"):
-		return []
-	left = start + 1
-	items = []
-	for i in _level(tokens, left):
-		if punct(tokens, i, ","):
-			items.append((left, i))
-			left = i + 1
-	if left < end - 1:
-		items.append((left, end - 1))
-	return items
-
-
 def string_expression(
 	tokens: list[SourceToken], groups: dict[int, int], start: int, resolve: Callable[[str], Binding],
 	*, allow_constants: bool = True, allow_node_path: bool = True, allow_sigils: bool = True,

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 import os
 import posixpath
+import re
 import stat
 from dataclasses import dataclass
 from pathlib import Path
@@ -46,6 +47,7 @@ class SourceToken:
 	raw: bool = False
 	line_break: bool = False
 	call_open: bool = False
+	subscript_open: bool = False
 
 
 @dataclass(frozen=True)
@@ -511,6 +513,9 @@ def analyze_module_dependencies(
 	}
 
 
+_INTEGER = re.compile(r"0[xX][0-9a-fA-F][0-9a-fA-F_]*|0[bB][01][01_]*|[0-9][0-9_]*")
+
+
 def lex_gdscript(source: str) -> list[SourceToken]:
 	"""Return exact identifiers and string literals while excluding comments."""
 	return _lex_text(
@@ -749,11 +754,19 @@ def _lex_text(
 			line_break = False
 			after_value = word not in ("return", "await", "if", "elif", "while", "match", "in", "not", "and", "or", "when", "else")
 			continue
-		if punctuation and character in "().,=[]:{}$^;&+-*/%":
+		if gdscript and "0" <= character <= "9":
+			integer = _INTEGER.match(source, index)
+			assert integer is not None
+			tokens.append(SourceToken("integer", integer.group(), line, line_break=line_break))
+			line_break, after_value = False, True
+			index = integer.end()
+			continue
+		if punctuation and (character in "().,=[]:{}$^;&+-*/%" or (gdscript and character in "~!<>|")):
 			# Record the expression boundary before splitting statements or slicing initializers.
 			tokens.append(SourceToken(
 				"punctuation", character, line, line_break=line_break,
 				call_open=gdscript and character == "(" and after_value,
+				subscript_open=gdscript and character == "[" and after_value,
 			))
 			line_break = False
 			if character in "([{":

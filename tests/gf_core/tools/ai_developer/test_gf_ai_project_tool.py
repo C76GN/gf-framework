@@ -2948,6 +2948,42 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 				line for line, text in enumerate(script.splitlines(), 1) if text.startswith("\t\t") and count
 			])
 
+	def test_module_api_immediate_literal_selections_and_both_conditional_arms(self) -> None:
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		member = "Gf.has_architecture"
+		source = Path(__file__).with_name("module_literal_receivers.gd.txt").read_text(encoding="utf-8")
+		index = read_json_object(ADDON_ROOT / "knowledge/api_index.json")
+		resolver = api_references.Resolver(self.project_root, None, index)
+		common, *bodies = source.rsplit("\n\n\nfunc ", 4)
+		expected = (("exact", 28, 0), ("unrelated", 0, 0), ("branches", 0, 17), ("dynamic", 0, 6))
+		for body, (function, denied, uncertain) in zip(bodies, expected, strict=True):
+			name = body.split("(")[0]
+			script = common + "\n\n\nfunc " + body + "\n"
+			# CLI samples are capped. Check every call, including receivers split over several lines.
+			calls = [n for n, line in enumerate(script.splitlines(), 1) if ".has_architecture()" in line]
+			refs = resolver.references(script, "res://features/pure/value.gd")
+			actual = [next(n for n in calls if n >= ref.line) for ref in refs if ref.confirmed_symbol == member]
+			self.assertEqual(actual, calls if denied else [], name)
+			for mode in ("strict", "report"):
+				with self.subTest(function=name, mode=mode):
+					self.assertEqual(name, function)
+					self._audit_fixture(script, {"default": "allow", "deny": [member], "mode": mode})
+					output = io.StringIO()
+					with contextlib.redirect_stdout(output):
+						code = cli.main(["validate", "--project-root", str(self.project_root)])
+					stats = json.loads(output.getvalue())["module_api_analysis"]["modules"][0]
+					blocked = denied > 0 or (uncertain > 0 and mode == "strict")
+					self.assertEqual(code, int(blocked), stats)
+					self.assertEqual(stats["complete"], not uncertain, stats)
+					self.assertEqual(stats["status"], "blocked" if blocked else "passed_with_unresolved" if uncertain else "passed")
+					self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (denied, uncertain), stats)
+					for hit in stats["violation"]:
+						self.assertEqual(hit["symbol"], member)
+					if uncertain:
+						reason = "conditional_receiver" if name == "branches" else "dynamic_index"
+						self.assertIn(("Gf", reason), [(hit["symbol"], hit["reason"]) for hit in stats["unresolved"]])
+
 	def test_module_api_grouped_receivers_and_relative_paths_match_godot(self) -> None:
 		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
 			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
