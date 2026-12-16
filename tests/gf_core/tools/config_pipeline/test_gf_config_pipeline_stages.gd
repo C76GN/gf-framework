@@ -431,6 +431,64 @@ func test_layout_stage_admits_parse_overrides_before_copying() -> void:
 		)
 
 
+func test_strict_xlsx_checks_value_elements_instead_of_text_segments() -> void:
+	for content: String in [
+		"<v>1</v><v>8</v>",
+		"<v/><v>8</v>",
+		"<v>1</v><v/>",
+		"<v>1<!--split-->8</v>",
+		"<v>1<![CDATA[8]]></v>",
+	]:
+		var sheet: String = '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+		sheet += '<row r="1"><c r="A1" t="inlineStr"><is><t>id</t></is></c></row>'
+		sheet += '<row r="2"><c r="A2">%s</c></row><row r="3"><c r="A3"><v>7</v></c></row></sheetData></worksheet>' % content
+		var source: GFConfigPipelineTableSource = _make_source(
+			_write_xlsx_budget_fixture(
+				"user://gf_config_pipeline_value_%d.xlsx" % Time.get_ticks_usec(),
+				sheet
+			)
+		)
+		source.parse_options = { "strict_row_width": false }
+		var options: Dictionary = { "strict": true }
+		var result: Dictionary = GFConfigPipelineLayoutStage.new().decode_source(
+			source,
+			GFConfigPipelineReaderStage.new().read_source(source, options),
+			options
+		)
+		if content.count("<v") == 2:
+			assert_false(
+				GFVariantData.get_option_bool(result, "success"),
+				content
+			)
+			assert_eq(
+				GFVariantData.get_option_int(result, "error_line"),
+				2
+			)
+			assert_eq(
+				GFVariantData.get_option_int(result, "error_column"),
+				1
+			)
+			assert_true(
+				is_same(
+					result.get("data"),
+					null
+				)
+			)
+		else:
+			assert_true(
+				GFVariantData.get_option_bool(result, "success"),
+				content
+			)
+			var rows: Array = GFVariantData.get_option_array(result, "data")
+			assert_eq(
+				rows,
+				[
+					{ "id": "18" },
+					{ "id": "7" },
+				]
+			)
+
+
 func test_xlsx_layout_xml_depth_counts_document_root_as_zero() -> void:
 	var source_path: String = _write_xlsx_budget_fixture(
 		"user://gf_config_pipeline_xlsx_depth_%d.xlsx" % Time.get_ticks_usec(),

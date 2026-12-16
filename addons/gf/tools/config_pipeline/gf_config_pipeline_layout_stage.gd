@@ -26,7 +26,7 @@ const STAGE_ID: String = "gf.config.layout.builtin"
 ## @api public
 ## [br]
 ## @since 9.0.0
-const IMPLEMENTATION_VERSION: int = 16
+const IMPLEMENTATION_VERSION: int = 17
 
 ## XLSX 单个 ZIP 条目默认允许的压缩或解压字节数。
 ## [br]
@@ -231,6 +231,7 @@ func decode_source(
 				resolved_format,
 				ERR_INVALID_DATA
 			)
+		parse_options["strict"] = GFVariantData.get_option_bool(options, "strict")
 		parse_result = _parse_xlsx_file(
 			source_path,
 			parse_options,
@@ -1433,6 +1434,8 @@ func _parse_xlsx_sheet(
 	var current_cell_value: String = ""
 	var resolved_input_bytes: int = 0
 	var in_cell: bool = false
+	var strict: bool = GFVariantData.get_option_bool(options, "strict")
+	var has_value: bool = false
 	var in_value: bool = false
 	var in_inline_text: bool = false
 
@@ -1484,7 +1487,8 @@ func _parse_xlsx_sheet(
 							)
 						rows.append({ "row_number": current_row_number, "cells": {} })
 			elif node_name == "c":
-				in_cell = true
+				in_cell = not parser.is_empty()
+				has_value = false
 				current_cell_ref = _get_xml_attribute(parser, "r")
 				current_cell_type = _get_xml_attribute(parser, "t")
 				current_cell_value = ""
@@ -1506,6 +1510,15 @@ func _parse_xlsx_sheet(
 						current_cells[coordinate.y - 1] = ""
 						in_cell = false
 			elif in_cell and node_name == "v":
+				# 一个 v 可以由多段字符数据组成，空元素也占用该单元格唯一的值节点。
+				if strict and has_value:
+					return _make_xlsx_parse_failure(
+						GFDiagnosticMessage.create("config_pipeline.validation.duplicate_cell_value", "An XLSX cell cannot contain multiple value elements."),
+						GFVariantData.get_option_string(options, "source"),
+						current_row_number,
+						_xlsx_column_index_from_cell_ref(current_cell_ref) + 1
+					)
+				has_value = true
 				in_value = not parser.is_empty()
 			elif (
 				in_cell

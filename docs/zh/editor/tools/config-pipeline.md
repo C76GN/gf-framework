@@ -89,6 +89,8 @@ Profile 选项沿用 `make_build_options()` 的覆盖规则：本次 `build_opti
 
 预算选项只能由构建入口声明，`source.parse_options` 和构建的 `parse_options` 中不能放 `work_limits` 或 `work_budget`。Reader 在分配载荷前检查剩余输入额度；文本由 Importer 计入原文 UTF-8 字节，XLSX 计入归档字节及展开后实际单元格文本。Validation 在复制 Layout 数据前再次执行数据图准入，因此自定义 Layout 也必须遵守相同数据合同。原有文件、XLSX 和 `max_validation_cells` 限制继续作为额外约束；`max_validation_cells = -1` 不能关闭工作预算。
 
+严格模式下，XLSX 单元格只允许一个 `<v>` 值节点。空的 `<v/>` 也计入总数。重复节点会使预检和导出失败。同一节点内由注释或 CDATA 分隔的文本仍按顺序合并。
+
 XLSX 的 XML 根元素深度为零；每个已解析的物理单元格都计入输入字节，包括重复引用的共享字符串、被同坐标后续单元格覆盖的值及裁剪前的空白。交给行解析器的最终文本不重复计量。文本构建入口向自定义 Layout 提供包含 BOM 的真实 UTF-8 `size_bytes`；读取成功后的预算失败仍在表结果中保留该次 `source_receipt`，便于追溯实际参与处理的来源。
 
 构建阶段生成 Resource 与 IR，不消费工作预算中的文本 `output_bytes`。Target 的 JSON 导出继续使用自身选项中的 `max_depth`、`max_nodes` 和 `max_output_bytes`；它们与构建的 `work_limits` 分别约束不同操作。

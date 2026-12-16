@@ -2189,6 +2189,10 @@
     "en": "Duplicate field declaration: %s.",
     "zh_CN": "字段声明重复：%s。"
   },
+  "config_pipeline.validation.duplicate_cell_value": {
+    "en": "An XLSX cell cannot contain multiple value elements.",
+    "zh_CN": "同一个 XLSX 单元格不能包含多个值节点。"
+  },
   "config_pipeline.validation.duplicate_enum_symbol_or_value": {
     "en": "Enum symbols and integer values must each be unique.",
     "zh_CN": "枚举符号和整数值必须分别唯一。"
