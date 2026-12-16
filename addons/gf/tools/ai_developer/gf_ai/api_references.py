@@ -20,6 +20,7 @@ from .uid_map import UIDMap
 
 GF_NAME = re.compile(r"(?:GF[A-Z][A-Za-z0-9_]*|Gf)")
 _DYNAMIC = frozenset({"call", "callv", "call_deferred", "get", "set", "get_script"})
+_SCENE_TREE = LocalClass()
 _SCENE_ROOT = LocalClass(node=True)
 _LOOKUPS = frozenset({"get_node", "get_node_or_null"})
 _RUNTIME_LOADS = frozenset({"load", "load_threaded_request", "load_threaded_get"})
@@ -94,7 +95,7 @@ class _Access:
 	start: int
 	end: int
 	value: Binding
-	constructor: str = ""
+	referenced_owner: str = ""  # A constructor or AutoLoad consumed before the final receiver.
 	uncertainty: str = ""
 	casts: list[int] = field(default_factory=list)
 
@@ -193,9 +194,10 @@ class Resolver:
 			return self._trailing_cast(tokens, groups, 0, scope) or ""
 		_, end = ungroup(tokens, groups, 0, len(tokens))
 		method = groups.get(end - 1, -1) - 1
-		if method > first and tokens[method].value in _LOOKUPS and punct(tokens, method - 1, "."):
-			first = method
 		access = self._access(tokens, groups, first, source_path, scope)
+		if method > first and tokens[method].value in _LOOKUPS and punct(tokens, method - 1, "."):
+			primary = access if access.end == method - 1 and not access.uncertainty else None
+			access = self._access(tokens, groups, method, source_path, scope, primary)
 		if access.uncertainty or access.value is None:
 			return None
 		if access.start == 0 and access.end == len(tokens):
@@ -223,57 +225,6 @@ class Resolver:
 		if isinstance(value, LocalClass):
 			return next((base for base in value.lineage() if isinstance(base, str) and base in self.classes), "")
 		return value if isinstance(value, str) and value in self.names else ""
-
-	def _tree_root_end(
-		self, tokens: list[SourceToken], groups: dict[int, int], start: int, scope: Scope,
-	) -> int | None:
-		"""Recognize the native get_tree().root, never a project method of the same name."""
-		if start < 0 or start + 4 >= len(tokens) or tokens[start].kind != "identifier" or tokens[start].value != "get_tree":
-			return None
-		if punct(tokens, start - 1, ".") and self_prefix(tokens, groups, start, scope) is None:
-			return None
-		if scope.resolve("get_tree") != "get_tree" or not self._native_node(scope.owner):
-			return None
-		if groups.get(start + 1) != start + 2 or not punct(tokens, start + 3, "."):
-			return None
-		if tokens[start + 4].value == "root":
-			return start + 5
-		if tokens[start + 4].value == "get_root" and groups.get(start + 5) == start + 6:
-			return start + 7
-		return None
-
-	def _node_receiver(
-		self, tokens: list[SourceToken], groups: dict[int, int], method: int, scope: Scope,
-	) -> _Access | None:
-		"""Inspect only the immediate receiver. Never infer the result of a project call."""
-		end = method - 1
-		# The two native forms end with either a property or a zero-argument getter.
-		root_member = groups.get(end - 1, end) - 1
-		tree_call = groups.get(root_member - 2)
-		if tree_call is not None and self._tree_root_end(tokens, groups, tree_call - 1, scope) == end:
-			prefix = self_prefix(tokens, groups, tree_call - 1, scope)
-			return _Access(tree_call - 1 if prefix is None else prefix, end, _SCENE_ROOT)
-		start = end - 1
-		if punct(tokens, start, ")"):
-			start = groups.get(start, -1)
-			if start < 0:
-				return None
-			if not grouping(tokens, start):
-				if start < 3 or tokens[start - 1].value != "new" or not punct(tokens, start - 2, "."):
-					return None
-				start -= 3
-		else:
-			prefix = self_prefix(tokens, groups, start, scope)
-			if prefix is not None:
-				start = prefix
-		if start < 0 or punct(tokens, start - 1, "."):
-			return None
-		first, last = ungroup(tokens, groups, start, end)
-		if first >= last or tokens[first].kind != "identifier":
-			return None
-		access = _Access(first, first + 1, scope.resolve(tokens[first].value))
-		self._follow(tokens, groups, access, scope)
-		return access if access.end == end and not access.uncertainty else None
 
 	def _declared_instance(self, name: Binding) -> LocalClass | None:
 		"""A typed value may dispatch to a subclass even for a static method."""
@@ -385,6 +336,20 @@ class Resolver:
 				continue
 			if not punct(tokens, end, "."):
 				return
+			# Walk each native link separately so every intermediate value can be grouped or aliased.
+			empty_call = punct(tokens, end + 2, "(") and groups.get(end + 2) == end + 3
+			if value is _SCENE_TREE and (member == "root" or (member == "get_root" and empty_call)):
+				access.value = _SCENE_ROOT
+				access.end += 2 if member == "root" else 4
+				continue
+			if member == "get_tree" and empty_call and self._native_node(value):
+				if isinstance(value, LocalClass) and isinstance(value.declaring_class(member), LocalClass):
+					return
+				if isinstance(value, str):
+					access.referenced_owner = value
+				access.value = _SCENE_TREE
+				access.end += 4
+				continue
 			# An enum is itself a receiver. Keep consuming grouping and preserve it in bindings.
 			if isinstance(value, str) and self.names.get(f"{value}.{member}") == "enum":
 				access.value = f"{value}.{member}"
@@ -392,7 +357,7 @@ class Resolver:
 				continue
 			if member == "new" and end + 2 in groups and punct(tokens, end + 2, "("):
 				if isinstance(value, str) and value in self.classes:
-					access.constructor = value
+					access.referenced_owner = value
 					if value not in self.instances:
 						self.instances[value] = LocalClass(base=value)
 					access.value = self.instances[value]
@@ -422,6 +387,7 @@ class Resolver:
 
 	def _access(
 		self, tokens: list[SourceToken], groups: dict[int, int], i: int, source_path: str, scope: Scope,
+		primary: _Access | None = None,
 	) -> _Access:
 		name = tokens[i].value
 		qualified = punct(tokens, i - 1, ".")
@@ -431,12 +397,18 @@ class Resolver:
 		if value is None:
 			access.uncertainty = "ambiguous_alias"
 			return access
-		if name == "get_tree" and (end := self._tree_root_end(tokens, groups, i, scope)) is not None:
-			access.value, access.end = _SCENE_ROOT, end
-			if qualified:
-				access.start = self_prefix(tokens, groups, i, scope) or 0
+		if (
+			name == value == "get_tree" and not qualified and self._native_node(scope.owner)
+			and punct(tokens, i + 1, "(") and groups.get(i + 1) == i + 2
+		):
+			access.value, access.end = _SCENE_TREE, i + 3
 		elif name == "super":
-			access.value = scope.owner.base
+			base = scope.owner.base
+			access.value = base
+			if scope.method and punct(tokens, i + 1, "("):
+				owner = base.declaring_class(scope.method) if isinstance(base, LocalClass) else base
+				if isinstance(owner, str) and self.names.get(f"{owner}.{scope.method}") == "func":
+					access.value = f"{owner}.{scope.method}"
 		elif scope.owner.base and value == name and not qualified and not builtin and name not in _RECEIVERS:
 			base = scope.owner.declaring_class(name)
 			if isinstance(base, str) and base and f"{base}.{name}" in self.names:
@@ -453,7 +425,6 @@ class Resolver:
 		if method < len(tokens) and (loader or (value == name and name in _PATH_METHODS)):
 			receiver: Binding = scope.owner
 			if qualified and name in _LOOKUPS:
-				primary = self._node_receiver(tokens, groups, i, scope)
 				receiver = primary.value if primary else ""
 				if primary:
 					access.start = primary.start
@@ -493,6 +464,8 @@ class Resolver:
 			target = "" if declarations else _assignment_target(tokens, groups, assignment, scope)
 			alias: Binding = ""
 			matched_casts: set[int] = set()
+			# Only a receiver ending immediately before the dot can qualify a node lookup.
+			receivers: dict[int, _Access] = {}
 			for i, token in enumerate(tokens):
 				if token.kind == "string":
 					if token.value in self.names or GF_NAME.fullmatch(token.value):
@@ -502,7 +475,7 @@ class Resolver:
 					continue
 				if token.kind != "identifier" and not punct(tokens, i, "$"):
 					continue
-				if punct(tokens, i - 1, ".") and token.value not in _LOOKUPS and token.value != "get_tree":
+				if punct(tokens, i - 1, ".") and token.value not in _LOOKUPS:
 					continue
 				# Only an unconsumed cast can supply a fallback. A proven upcast keeps the actual override.
 				if token.value == "as" and i not in matched_casts and punct(tokens, i + 2, ")"):
@@ -512,11 +485,13 @@ class Resolver:
 					access = _Access(left + 1, i, "")
 					self._follow(tokens, groups, access, scope)
 				else:
-					access = self._access(tokens, groups, i, source_path, scope)
+					access = self._access(tokens, groups, i, source_path, scope, receivers.get(i - 1))
+				if not access.uncertainty and punct(tokens, access.end, "."):
+					receivers[access.end] = access
 				matched_casts.update(access.casts)
 				owner = access.value
-				if access.constructor:
-					yield Reference(token.line, access.constructor)
+				if access.referenced_owner:
+					yield Reference(token.line, access.referenced_owner)
 				if access.uncertainty:
 					symbol = owner if isinstance(owner, str) and owner else token.value
 					yield Reference(token.line, symbol, access.uncertainty)
@@ -600,6 +575,10 @@ class Resolver:
 				return None
 			owner = self.owners.get(resource_path_identity(resolved))
 			return (owner, end, "") if owner else (method, end, "unresolved_framework_path")
+		if method in _LOOKUPS and not receiver and not path.startswith("/"):
+			first = next((part for part in path.partition(":")[0].split("/") if part not in ("", ".")), "")
+			if first in self.autoloads:
+				return method, end, "unknown_receiver"
 		if autoload in self.autoloads:
 			if method in _LOOKUPS and not self._native_node(receiver):
 				return method, end, "unknown_receiver"

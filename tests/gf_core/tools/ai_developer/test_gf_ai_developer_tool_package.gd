@@ -147,6 +147,22 @@ func test_module_api_receiver_identity_matches_the_engine() -> void:
 	)
 	for node: Variant in nodes:
 		assert_true(is_same(node, Gf))
+	var paths: Array = GFVariantData.as_array(instance.call(&"tree_paths"))
+	assert_eq(
+		paths.size(),
+		5
+	)
+	for node: Variant in paths:
+		assert_true(is_same(node, Gf))
+	assert_eq(
+		GFVariantData.as_array(instance.call(&"loop_and_super")),
+		[
+			true,
+			false,
+			true,
+			false,
+		]
+	)
 	var fields: Array = GFVariantData.as_array(instance.call(&"fields"))
 	assert_eq(
 		fields.size(),

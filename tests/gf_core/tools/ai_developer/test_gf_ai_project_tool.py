@@ -2899,7 +2899,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		for mode in ("strict", "report"):
 			for script, denied, lines in (
 				(source.partition("func fields()")[0], ["Gf"], [18, 25, 26, 27, 28, 29]),
-				(source, ["Gf.has_architecture", method], [37, 38, 39, 40, 64]),
+				(source, ["Gf.has_architecture", method], [37, 38, 39, 40, 64, 87]),
 				(source.partition("func dispatch()")[0], [method], []),
 			):
 				self._audit_fixture(script, {"default": "allow", "deny": denied, "mode": mode})
@@ -2913,12 +2913,28 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 					(45, "get_node", "dynamic_path"),
 					(49, method, "uncertain_dispatch"),
 					(53, method, "uncertain_dispatch"),
+					*([(111, method, "uncertain_dispatch")] if script == source else []),
 				]
 				self.assertEqual([(i["line"], i["symbol"], i["reason"]) for i in stats["unresolved"]], unresolved)
 				self.assertEqual(stats["complete"], not unresolved)
 				blocked = bool(lines) or mode == "strict"
 				self.assertEqual((code, result["ok"]), (int(blocked), not blocked))
 				self.assertEqual(stats["status"], "blocked" if blocked else "passed_with_unresolved")
+
+	def test_module_api_grouped_scene_roots_and_opaque_receivers(self) -> None:
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		source = Path(__file__).with_name("module_receiver_identity.gd.txt").read_text(encoding="utf-8")
+		self._audit_fixture(
+			"extends Node\n" + source[source.index("func tree_paths"):source.index("class Proxy")]
+			+ 'func read(other):\n\tGf.get_tree().root.get_node_or_null("Other")\n'
+			+ '\treturn (other.get_tree().root).get_node("Gf")\n',
+			{"default": "allow", "deny": ["Gf"], "mode": "report"},
+		)
+		stats = snapshot.inspect_project(self.project_root).validation_result()["module_api_analysis"]["modules"][0]
+		self.assertEqual([i["line"] for i in stats["violation"]], [6, 7, 8, 9, 10, 15])
+		self.assertEqual([i["reason"] for i in stats["unresolved"]], ["unknown_receiver"])
+		self.assertFalse(stats["complete"])
 
 	def test_module_api_only_proven_self_aliases_share_field_writes(self) -> None:
 		self._audit_fixture(

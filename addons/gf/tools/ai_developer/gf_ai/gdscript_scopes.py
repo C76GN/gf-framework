@@ -67,6 +67,7 @@ class Scope:
 	level: int = 0
 	parent: Scope | None = None
 	function_body: bool = False
+	method: str = ""
 	locals: dict[str, Binding] = field(default_factory=dict)
 	writes: dict[str, Binding] = field(default_factory=dict)
 	types: dict[str, LocalClass] = field(default_factory=dict)
@@ -164,7 +165,7 @@ class Statement:
 	tokens: list[SourceToken]
 	pattern: bool = False
 	child: LocalClass | None = None
-	opens_function: bool = False
+	method: str | None = None  # None for a block, empty for an anonymous function.
 
 
 def punct(tokens: list[SourceToken], i: int, value: str) -> bool:
@@ -352,7 +353,7 @@ def _split(level: int, line: list[SourceToken], pattern: bool, lines: list[str])
 	"""Keep physical blocks inside lambdas, and finish inline bodies at their own delimiter."""
 	start = depth = 0
 	header = -1
-	function = False
+	method: str | None = None
 	lambdas: list[_Lambda] = []
 	for n, token in enumerate(line):
 		at_body = bool(lambdas and depth == lambdas[-1].depth)
@@ -368,7 +369,7 @@ def _split(level: int, line: list[SourceToken], pattern: bool, lines: list[str])
 			level = body.parent_level + 2 * len(body.blocks)
 		if token.kind == "identifier" and token.value == "func":
 			header = depth
-			function = True
+			method = line[n + 1].value if n + 1 < len(line) and line[n + 1].kind == "identifier" else ""
 		elif n == start and (pattern or (token.kind == "identifier" and token.value in (
 			"if", "elif", "else", "while", "for", "match", "class", "set", "get",
 		))):
@@ -387,12 +388,15 @@ def _split(level: int, line: list[SourceToken], pattern: bool, lines: list[str])
 		elif value in (")", "]", "}"):
 			depth = max(0, depth - 1)
 		elif value == ":" and header == depth:
-			yield Statement(level, line[start:n + 1], pattern, opens_function=function)
+			# The first colon in "for item: Type in values:" belongs to the binding.
+			if n == start + 2 and line[start].value == "for" and line[start + 1].kind == "identifier":
+				continue
+			yield Statement(level, line[start:n + 1], pattern, method=method)
 			# A local function at the current delimiter uses the existing indentation stack.
-			if function and depth and not at_body:
+			if method is not None and depth and not at_body:
 				lambdas.append(_Lambda(depth, level))
 			level += 1
-			start, header, pattern, function = n + 1, -1, False, False
+			start, header, pattern, method = n + 1, -1, False, None
 		elif value == ";" and depth == (lambdas[-1].depth if lambdas else 0):
 			if start < n:
 				yield Statement(level, line[start:n])
@@ -496,7 +500,11 @@ def statements(
 			if stmt.level > scope.level:
 				header = result[-1][0] if result else None
 				child = header.child if header else None
-				scope = Scope(child or scope.owner, stmt.level, scope, function_body=bool(header and header.opens_function))
+				method = header.method if header else None
+				scope = Scope(
+					child or scope.owner, stmt.level, scope, function_body=method is not None,
+					method=method if method is not None else scope.method,
+				)
 			result.append((stmt, scope))
 			if not scope.class_body:
 				continue

@@ -63,3 +63,50 @@ func dispatch():
 		exact.parse_text("{}", 0).ok,
 		Base.new().parse_text("{}", 0).ok,
 	]
+
+
+func tree_paths():
+	var tree = get_tree()
+	var window = ((tree).get_root())
+	return [
+		(get_tree().root).get_node("Gf"),
+		(get_tree()).root.get_node("Gf"),
+		(get_tree().root).get_node_or_null("Gf"),
+		(((self.get_tree())).get_root()).get_node("./Gf"),
+		window.get_node("Gf"),
+	]
+
+
+class Proxy extends Base:
+	static func parse_text(
+		text: String,
+		roots: Root,
+		options: Dictionary = {}
+	) -> Dictionary:
+		if not text.is_empty():
+			return super(
+				text,
+				roots,
+				options
+			)
+		return {}
+
+
+class Shadow extends Local:
+	static func parse_text(
+		text: String,
+		roots: Root,
+		options: Dictionary = {}
+	) -> Dictionary:
+		return super(
+			text,
+			roots,
+			options
+		)
+
+
+func loop_and_super():
+	var results = [Proxy.parse_text("{}", 0).ok, Shadow.parse_text("{}", 0).ok]
+	for reader: GFJsonDocumentReader in [GFJsonDocumentReader.new(), Local.new()]:
+		results.append(reader.parse_text("{}", 0).ok)
+	return results

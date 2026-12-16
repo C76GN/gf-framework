@@ -1043,8 +1043,17 @@ func test_strict_xlsx_checks_index_and_all_relationships_before_writing() -> voi
 		"worksheet": sheet,
 		"second_sheet": sheet.replace("apple", "pear"),
 	}
+	var extra: String = _worksheet_relation(3).replace("sheet3.xml", "sheet1.xml").replace('/worksheet"', '/chartsheet"')
+	var types: String = _xlsx_content_types_xml()
 	var valid: Array[Dictionary] = [
 		{},
+		{ "content_types": types + "<!-- 结束 -->" },
+		{ "root_relationships": _xlsx_root_relationships_xml() + "<!-- 结束 -->" },
+		{ "content_types": types + "<?audit > <Override/> ?>\n<!--ok--><?done?>" },
+		{ "content_types": types.replace("</Types>", "</Types >") },
+		{ "content_types": '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types" label="x>y" /><!--ok-->' },
+		{ "worksheet": sheet.replace("</c>", "</c >").replace("</row>", "</row\t>") },
+		{ "workbook": workbook.replace("rId1", "页_1.a-2"), "relationships": rels.replace("rId1", "页_1.a-2") },
 		{ "index": 0, "second_sheet": "<invalid/>" },
 		{ "index": 1 },
 		{ "index": 1, "relationships": rels.replace("http://schemas.openxmlformats.org/officeDocument/2006/", "http://purl.oclc.org/ooxml/officeDocument/") },
@@ -1052,6 +1061,28 @@ func test_strict_xlsx_checks_index_and_all_relationships_before_writing() -> voi
 	var property_rel: String = '<Relationship Id="props" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="xl/worksheets/./sheet2.xml"/>'
 	var property_type: String = '<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>'
 	var invalid: Array[Dictionary] = [
+		{ "content_types": types.trim_suffix(">") },
+		{ "content_types": types.replace("</Types>", "</Type >") },
+		{ "content_types": types + "<Types/>" },
+		{ "content_types": types + "<!--ok-->garbage" },
+		{ "content_types": types + "<?audit>" },
+		{ "content_types": types + "<!--truncated>" },
+		{ "content_types": types + "<!--bad--comment-->" },
+		{ "content_types": types + "<?xml version='1.0'?>" },
+		{
+			"relationships": rels.replace(
+				"</Relationships>",
+				extra + "</Relationships>"
+			),
+		},
+		{
+			"relationships": rels.replace(
+				_worksheet_relation(1),
+				extra + _worksheet_relation(1)
+			),
+		},
+		{ "relationships": rels.replace('/worksheet"', '\\worksheet"') },
+		{ "relationships": rels.replace('/worksheet"', '//worksheet"') },
 		{
 			"root_relationships": _xlsx_root_relationships_xml().replace(
 				"</Relationships>",
@@ -1088,6 +1119,14 @@ func test_strict_xlsx_checks_index_and_all_relationships_before_writing() -> voi
 		{ "relationships": rels.replace("worksheets/sheet2.xml", "./workbook.xml") },
 		{ "index": 1, "second_sheet": "<invalid/>" },
 	]
+	for bad_id: String in [
+		"a b",
+		"1id",
+		":id",
+		"a:b",
+		"rId2",
+	]:
+		invalid.append({ "workbook": workbook.replace("rId1", bad_id), "relationships": rels.replace("rId1", bad_id), })
 	for value: Variant in [
 		"oops",
 		"1",
@@ -1167,8 +1206,20 @@ func test_xlsx_chart_tabs_keep_workbook_indices_but_cannot_supply_data() -> void
 		"user://gf_chart_tabs_" + GFUuid.generate_v4() + ".xlsx",
 		"Items",
 		[
-			PackedStringArray(["id"]),
-			PackedStringArray(["1"]),
+			PackedStringArray(
+				[
+					"id",
+					"name",
+					"power",
+				]
+			),
+			PackedStringArray(
+				[
+					"1",
+					"apple",
+					"9",
+				]
+			),
 		],
 		{
 			"workbook": workbook,
@@ -1181,6 +1232,42 @@ func test_xlsx_chart_tabs_keep_workbook_indices_but_cannot_supply_data() -> void
 		}
 	)
 	source.source_format = GFConfigPipelineTableSource.FORMAT_XLSX
+	source.table_name = &"items"
+	source.schema = _make_item_schema()
+	var profile: GFConfigPipelineProfile = _trace_profile(source)
+	var export_result: Dictionary = _call_pipeline(
+		&"export_profile",
+		[
+			profile,
+			{ "strict": true },
+		]
+	)
+	assert_true(GFVariantData.get_option_bool(export_result, "success"))
+	var text: String = _read_text(profile.access_output_path)
+	var line: int = text.left(text.find("func get_power(")).count("\n") + 1
+	var access_report: Dictionary = export_result.access_result
+	var low: Dictionary = GFConfigAccessGenerator.trace_source_line(
+		access_report,
+		text,
+		line,
+		profile.sources
+	)
+	assert_true(GFVariantData.get_option_bool(low, "ok"))
+	assert_true(low.has("sheet_index") and low.sheet_index == null)
+	var actual: Dictionary = GFConfigPipeline.trace_access_line(
+		profile,
+		export_result,
+		line
+	)
+	assert_true(GFVariantData.get_option_bool(actual, "ok"))
+	assert_eq(
+		GFVariantData.get_option_string(actual, "sheet_name"),
+		"Items"
+	)
+	assert_eq(
+		GFVariantData.get_option_int(actual, "sheet_index"),
+		1
+	)
 	var valid: Array[Dictionary] = [
 		{},
 		{ "sheet_index": 1 },

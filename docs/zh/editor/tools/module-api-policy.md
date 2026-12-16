@@ -66,7 +66,7 @@
 
 同文件类常量、可确认的类型转换和明确构造的实例都能提供来源证据。例如 `(Gf as Node).has_architecture()` 和 `GFJsonDocumentReader.new().parse_text(...)` 分别按对应的公开成员检查。裸名优先匹配局部变量和参数，再沿同文件继承链查找最近声明，最后查找词法外层的类。子类继承 `Base.Reader` 常量后，未被遮蔽的 `Reader.parse_text()` 和 `Base.Reader.parse_text()` 命中同一条规则。项目自己的覆盖不会记到 GF 基类上。显式使用 `super` 时从父类开始查找。不能确定转换后来源时保留 `unresolved_cast`。条件表达式可能选择不同接收者时保留 `conditional_receiver`。这些未决引用按模块的 `mode` 处理。
 
-如果只知道参数、字段或 `as` 转型声明的 GF 基类或同文件中的派生基类，实例仍可能调用项目子类覆盖的静态方法。例如，`reader: GFJsonDocumentReader` 的 `reader.parse_text(...)` 会保留候选符号 `GFJsonDocumentReader.parse_text` 并报告 `uncertain_dispatch`。此时 `complete` 为假。严格模式阻断验证，报告模式给出警告。已知构造来源时仍检查实际实现。
+如果只知道参数、带类型的 `for` 循环变量、字段或 `as` 转型声明的 GF 基类或同文件中的派生基类，实例仍可能调用项目子类覆盖的静态方法。例如，`reader: GFJsonDocumentReader` 的 `reader.parse_text(...)` 会保留候选符号 `GFJsonDocumentReader.parse_text` 并报告 `uncertain_dispatch`。此时 `complete` 为假。严格模式阻断验证，报告模式给出警告。已知构造来源时仍检查实际实现。方法体中的 `super(...)` 按当前方法名查找最近的父类实现，同文件的中间类覆盖优先。
 
 独立声明和直接写在实参中的多行 lambda 都按缩进划分块。离开条件块或循环后，块内的同名局部变量不再遮蔽外层声明。lambda 按值捕获局部变量。在回调内给捕获的 `reader` 重新赋值只会改变回调内的绑定。写入 `self.reader` 会作用于共享对象，因此之后读取该字段时，其来源可能未决。普通条件块和循环中的赋值也可能使外层来源未决。
 
@@ -78,7 +78,7 @@
 
 项目已配置 `Gf` 时，禁止 `Gf.get_architecture` 会同时拦下 `(Gf).get_architecture()`、`get_node("/root/Gf").get_architecture()` 和 `$"/root/Gf".get_architecture()`。将 `Gf` 赋给局部变量后通过它调用同一成员也会被检查。
 
-类级与函数内的字符串常量链都能提供路径证据。例如，`const PATH = "/root/Gf"` 和 `const NEXT = PATH` 使 `get_node(NEXT)` 命中已配置的 AutoLoad。构造式 `const P = NodePath("/root/Gf")` 与字面量路径等价。调用尾逗号不改变判定。无法证明路径的 `get_node(path)` 和 `get_node_or_null(path)` 会产生 `dynamic_path`，包括路径来自可变变量时。严格模式阻断，报告模式告警，两者都保留 `complete=false`。通过 `get_tree().root` 查找相对子节点时会按场景树根解析。普通节点上的相对路径 `$Gf`、场景唯一节点 `%Gf` 和 `get_node("Gf")` 中的节点名不会作为裸全局标识符重复检查。属性的初始化表达式在访问器前结束，行尾注释中的反斜线不会触发续行。
+类级与函数内的字符串常量链都能提供路径证据。例如，`const PATH = "/root/Gf"` 和 `const NEXT = PATH` 使 `get_node(NEXT)` 命中已配置的 AutoLoad。构造式 `const P = NodePath("/root/Gf")` 与字面量路径等价。调用尾逗号不改变判定。无法证明路径的 `get_node(path)` 和 `get_node_or_null(path)` 会产生 `dynamic_path`，包括路径来自可变变量时。严格模式阻断，报告模式告警，两者都保留 `complete=false`。通过 `get_tree().root` 或 `get_tree().get_root()` 查找相对子节点时，分组括号和已确认的别名都保留场景树根身份。普通节点上的相对路径 `$Gf`、场景唯一节点 `%Gf` 和 `get_node("Gf")` 中的节点名不会作为裸全局标识符重复检查。属性的初始化表达式在访问器前结束，行尾注释中的反斜线不会触发续行。
 
 对于 `get_node` 和 `get_node_or_null`，检查器核对接收者。通过 Godot 的原生类继承表识别 `Node` 及其派生类型，包括 `Node2D`、`Control` 及其子类。接收者和路径参数可使用多层括号。绝对节点路径忽略空段和 `.`，因此 `/root//Gf` 和 `/root/./Gf` 都会匹配 `/root/Gf`。经过 `..` 时中间节点是否存在取决于场景树，保留未决。同文件中自定义的同名方法按本地调用处理。接收者来源不明且路径指向 GF AutoLoad 时，报告 `unknown_receiver`，模块检查保持未决。
 

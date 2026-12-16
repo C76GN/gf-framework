@@ -8,6 +8,7 @@
 
 - [整数点行号索引](standard/input-flow/spatial-query.md#整数点列与原行号) `GFPointGridIndex2D` 支持整数坐标列同步重建、闭区间候选计数和复用输出缓冲。
 - 撤销命令可在制作预览前调用 `GFUndoableCommand.check_snapshot()` 检查快照预算。备好差量或逆操作后，可通过 [`mark_custom_undo_ready()`](standard/input-flow/command-sequence/undo-history.md#改用命令自己的撤销数据) 接管撤销并终止未完成的捕获。
+- 为 [GFVersionedDataStore](standard/foundation/data-validation/formula-variant/versioned-snapshots.md#批量记录该按行还是按页提交) 补充可复跑的批量写入、单行替换、旧版回读和分步回收对照。
 - 项目可按业务模块声明 [GF 公开符号规则](editor/tools/module-api-policy.md)，在构建时定位越界引用与无法核实的调用。规则会区分场景节点名和全局服务名，追踪函数内常量链、带访问器的字段、多行 lambda 内的块作用域、同文件类常量、继承的静态方法和枚举值。支持 `NodePath` 常量、`self` 别名和字面量字段访问。无法确认动态节点路径或继承方法分派时报告未决引用。
 - 新增[项目回归与诊断](overview/best-practices/project-checks.md)工具和[设置与改键示例](overview/best-practices/settings-panel.md)。项目可复核 GUT 结果、文件覆盖、固定版本安装及导出包。新增按操作标记的帧时间轴、日志快照、后台空闲查询、键盘避让、历史按钮绑定、JSON Schema 导出、几何查询和确定性弱网投递计划。
 - [配置管线](editor/tools/config-pipeline.md)检查 XLSX 命名空间和工作表关系，支持按生成脚本行号批量反查输入声明。[页面对照](editor/tools/ui-review.md)增加视口输入回放、状态路径、焦点和截图差异检查。[资产浏览](editor/tools/asset-browser.md)增加图片导入预览、[文件版本复核](kernel/index.md)与批量撤销。
@@ -22,6 +23,7 @@
 
 - 配置工作台创建样例后统一排队扫描资源。后台任务等扫描完成后再启动。预览独立检查当前文件。预览后修改表格，下次导出会校验最新输入。后台导出保留各目标实际生效的预检模式。项目可声明匿名 GDScript 访问器。
 - 每次配置导出都先固定所选目标的字段、生成器、选项和输出路径，再重新读表、校验和生成。生成文件与旧文件字节完全相同时保留原文件。批量导出的目标诊断会标明所属目标，后续目标失败时仍可查看之前的警告。
+- 模块 API 审计保留分组后的场景树根、`super()` 的调用目标和带类型循环变量的分派证据。XLSX 导入接受根元素后的注释、处理指令及结束标签空白，拒绝关系 ID、类型与目标冲突。
 - 配置流水线的编译指纹覆盖提交阶段使用的文件操作脚本，并记录实际注入的 XLSX 读取器。使用不同读取器时，即使导出的数据库完全相同也能区分构建来源。
 
 - 富文本校验与显示共享原模板解析。变量和回调返回的字符串按文字导出，使用 `GFRichTextValue.token()`、`image()` 或 `bbcode()` 插入显式标记、图片或可信的 Godot 样式片段。工作台清空导出目标框会切换为全部目标。ZIP 单次读取预算为零时保留条目供重试。
@@ -152,6 +154,7 @@
 
 ### 📘 升级指南 (Migration Guide)
 
+- `GFConfigAccessGenerator.trace_source_line()` 未发现显式索引时返回 `sheet_index = null`。需要实际页签位置时，请用 `GFConfigPipeline.trace_access_line()`。
 - 请使用带命名空间和工作簿关系的完整 XLSX。显式 `sheet_index` 必须是范围内的非负整数。选表前检查页签关系、包级部件用途、内容类型及重复属性。允许独立图表页，按原始页签索引定位，只导入选中的数据表。AI Developer 工具升级到契约 v7 和快照 v11。迁移前审阅模块依赖列表中的 `gf`，需要限制直接引用时在模块上显式配置 `gf_api`。未决引用默认阻止验证。可按模块设置 `gf_api.mode` 为 `report`，通过警告跟进未决引用。已确认的违规和扫描覆盖问题仍会阻止验证。使用 UID 引用时，先用匹配版本的 Godot [导入并导出映射](editor/tools/module-api-policy.md)。
 - 从预算读取令牌时，使用 `GFCancellationView` 类型。需要订阅信号的代码请直接保留取消源的 `GFCancellationToken`。传入无效的非空 `cancel_token` 后，预算检查会报告 `invalid_cancel_token`，请改传有效视图或显式传入 `null`。
 - 手工组装任务定义记录时，`quest_id` 和 `metric_id` 的键也必须是 `String`。使用 `to_record()` 生成的记录无需转换。
