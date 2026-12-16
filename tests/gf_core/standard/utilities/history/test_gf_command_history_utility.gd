@@ -2569,6 +2569,274 @@ class HistoryClock extends GFClock:
 		return now
 
 
+class IncompatibleSerializer extends GFUndoableCommand:
+	func serialize(_required: Dictionary) -> Dictionary:
+		return {}
+
+
+class OptionalSerializer extends GFUndoableCommand:
+	func serialize(value: int = 17) -> Dictionary:
+		return { "snapshot": value }
+
+
+func _empty_history_builder() -> GFUndoableCommand:
+	return GFUndoableCommand.new()
+
+
+func _typed_history_builder(_value: int) -> GFUndoableCommand:
+	return GFUndoableCommand.new()
+
+
+func _typed_dictionary_builder(_row: Dictionary[String, int]) -> GFUndoableCommand:
+	return GFUndoableCommand.new()
+
+
+func _context_builder(_row: Dictionary, _context: int) -> GFUndoableCommand:
+	return GFUndoableCommand.new()
+
+
+func _optional_builder(_row: Dictionary, _context: int = 0) -> GFUndoableCommand:
+	return GFUndoableCommand.new()
+
+
+func test_history_callbacks_accept_defaults_and_binding_but_invalid_signatures_are_terminal() -> void:
+	var original: GFUndoableCommand = IncompatibleSerializer.new()
+	_history.record(original)
+	var saved: Dictionary = _history.serialize_history(null)
+	assert_eq(
+		GFVariantData.get_option_string(saved, "error_kind"),
+		"serializer_invalid"
+	)
+	assert_false(saved.has("data"))
+	var save: GFUndoSnapshotOperation = _history.begin_serialize_history(true)
+	var frame: GFExecutionBudget = GFExecutionBudget.new({ "max_steps": 64 })
+	assert_eq(
+		save.step(frame),
+		&"failed"
+	)
+	assert_eq(
+		GFVariantData.get_option_int(
+			save.get_result(),
+			"index"
+		),
+		0
+	)
+	assert_eq(
+		save.step(frame),
+		&"failed"
+	)
+	assert_false(_history.is_processing_operation)
+	for builder: Callable in [
+		_empty_history_builder,
+		_typed_history_builder,
+		_typed_dictionary_builder,
+		_context_builder,
+		_context_builder.bind("wrong"),
+	]:
+		var direct: Dictionary = _history.deserialize_history(
+			[{}],
+			builder,
+			null
+		)
+		assert_eq(
+			GFVariantData.get_option_string(direct, "error_kind"),
+			"builder_invalid"
+		)
+		var op: GFUndoSnapshotOperation = _history.begin_deserialize_history(
+			GFUndoSnapshotSource.take_exclusive(
+				{
+					"undo": [{}],
+					"redo": [],
+				}
+			),
+			builder,
+			true
+		)
+		assert_eq(
+			op.step(frame),
+			&"failed"
+		)
+		assert_false(_history.is_processing_operation)
+		assert_eq(
+			_history.get_undo_history(),
+			[original]
+		)
+		assert_eq(
+			op.step(frame),
+			&"failed"
+		)
+	_history.clear()
+	var typed: Dictionary[String, int] = { "snapshot": 2 }
+	var typed_result: Dictionary = _history.deserialize_history(
+		[typed],
+		_typed_dictionary_builder,
+		null
+	)
+	assert_true(GFVariantData.get_option_bool(typed_result, "ok"))
+	_history.clear()
+	_history.record(OptionalSerializer.new())
+	assert_true(
+		GFVariantData.get_option_bool(
+			_history.serialize_history(null),
+			"ok"
+		)
+	)
+	for builder: Callable in [
+		_optional_builder,
+		_context_builder.bind(7),
+		_empty_history_builder.unbind(1),
+	]:
+		var restored: Dictionary = _history.deserialize_history(
+			[{}],
+			builder,
+			null
+		)
+		assert_true(GFVariantData.get_option_bool(restored, "ok"))
+		assert_eq(
+			GFVariantData.get_option_int(
+				restored,
+				"trimmed_count",
+				-1
+			),
+			0
+		)
+		assert_false(_history.is_processing_operation)
+	assert_engine_error_count(0)
+
+
+func test_frame_allowance_survives_resets_and_total_time_wins_before_pausing() -> void:
+	for mode: String in [
+		"reset",
+		"raise",
+		"clear",
+		"tighten",
+		"clock",
+		"both",
+		"original_total",
+	]:
+		_history.clear()
+		var original: GFUndoableCommand = GFUndoableCommand.new()
+		_history.record(original)
+		var clock: HistoryClock = HistoryClock.new()
+		var timed_out: bool = mode in ["both", "original_total"]
+		var total: GFExecutionBudget = GFExecutionBudget.new(
+			{ "max_elapsed_msec": 5 if timed_out else 100 },
+			clock
+		)
+		var frame: GFExecutionBudget = GFExecutionBudget.new(
+			{
+				"max_steps": 20 if mode in ["tighten", "clock"] else 8,
+				"max_elapsed_msec": 5,
+			},
+			clock
+		)
+		assert_true(frame.consume_steps(2))
+		var calls: Array[int] = [0]
+		var builder: Callable = func(_row: Dictionary) -> GFUndoableCommand:
+			calls[0] += 1
+			match mode:
+				"reset":
+					frame.reset()
+				"raise":
+					frame.max_steps = 100
+				"clear":
+					var _configured: GFExecutionBudget = frame.configure({ "max_steps": 0 })
+				"tighten":
+					frame.max_steps = 8
+				"clock":
+					clock.now = 40
+					assert_true(frame.set_clock(HistoryClock.new()))
+				"both", "original_total":
+					clock.now = 40
+					if mode == "original_total":
+						total.reset()
+						total.max_elapsed_msec = 500
+			return GFUndoableCommand.new()
+		var operation: GFUndoSnapshotOperation = _history.begin_deserialize_history(
+			GFUndoSnapshotSource.take_exclusive([{}]),
+			builder,
+			false,
+			total
+		)
+		assert_eq(
+			operation.step(frame),
+			&"failed" if timed_out else &"pending",
+			mode
+		)
+		assert_eq(
+			_history.is_processing_operation,
+			not timed_out,
+			mode
+		)
+		assert_eq(
+			_history.get_undo_history(),
+			[original],
+			mode
+		)
+		if timed_out:
+			assert_eq(
+				total.get_violation_reason(),
+				&"time_limit_exceeded",
+				mode
+			)
+		assert_eq(
+			operation.step(GFExecutionBudget.new({ "max_steps": 20 })),
+			&"failed" if timed_out else &"succeeded",
+			mode
+		)
+		assert_eq(
+			calls[0],
+			1,
+			mode
+		)
+		assert_false(_history.is_processing_operation, mode)
+
+
+class ResetFrameView extends GFCancellationView:
+	var budget: GFExecutionBudget
+	var polls: int = 0
+
+	func is_cancel_requested() -> bool:
+		polls += 1
+		if polls == 2:
+			budget.reset()
+			budget.max_steps = 100
+		return false
+
+
+	func get_cancel_reason() -> StringName:
+		return &""
+
+
+	func get_cancel_requested_msec() -> int:
+		return 0
+
+
+func test_snapshot_frame_cannot_grow_during_a_cancellation_poll() -> void:
+	var cmd: GFUndoableCommand = GFUndoableCommand.new()
+	var _saved: Dictionary = cmd.try_set_snapshot_blocking("old")
+	var view: ResetFrameView = ResetFrameView.new()
+	view.budget = GFExecutionBudget.new({ "max_steps": 3, "cancel_token": view })
+	var op: GFUndoSnapshotOperation = cmd.begin_set_snapshot(GFUndoSnapshotSource.take_exclusive("new"))
+	assert_eq(
+		op.step(view.budget),
+		&"pending"
+	)
+	assert_eq(
+		str(cmd.get_snapshot()),
+		"old"
+	)
+	view.budget.cancel_token = null
+	assert_eq(
+		op.step(GFExecutionBudget.new({ "max_steps": 1 })),
+		&"succeeded"
+	)
+	assert_eq(
+		str(cmd.get_snapshot()),
+		"new"
+	)
+
+
 class ReentrantHistoryCommand extends GFUndoableCommand:
 	var hook: Callable
 	var executions: int = 0
@@ -3112,6 +3380,18 @@ func test_history_size_limit_trims_deserialized_redo_stack() -> void:
 		null
 	)
 	assert_true(GFVariantData.get_option_bool(restored, "ok"))
+	assert_eq(
+		GFVariantData.get_option_int(restored, "trimmed_undo"),
+		1
+	)
+	assert_eq(
+		GFVariantData.get_option_int(restored, "trimmed_redo"),
+		1
+	)
+	assert_eq(
+		GFVariantData.get_option_int(restored, "trimmed_count"),
+		2
+	)
 
 	assert_eq(
 		_history.undo_count,
@@ -3128,6 +3408,30 @@ func test_history_size_limit_trims_deserialized_redo_stack() -> void:
 # --- 测试：深拷贝快照 (Task 7) ---
 
 ## 验证 set_snapshot 对于引用类型（字典/数组）执行深拷贝，防止外部修改破坏快照。
+	var one_stack: Dictionary = _history.deserialize_history(
+		[
+			{},
+			{},
+			{},
+			{},
+		],
+		builder,
+		null
+	)
+	assert_eq(
+		GFVariantData.get_option_int(one_stack, "trimmed_count"),
+		2
+	)
+	assert_eq(
+		GFVariantData.get_option_int(
+			one_stack,
+			"trimmed_redo",
+			-1
+		),
+		0
+	)
+
+
 func test_snapshot_deep_copy() -> void:
 	var data: Dictionary = {
 		"a": 1,

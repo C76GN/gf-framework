@@ -44,6 +44,8 @@ if capture_result["ok"]:
 
 恢复采用 `validate → apply → commit` 事务。输入格式、稳定 Model key、命令历史能力或 `command_builder` 不合法时在 `validate` 阶段失败且不写状态；`restore_all_models_state*()` 与全局 restore 都要求快照 Model key 集合和当前可序列化 Model 精确一致，缺项、未知项或非 `String` key 均拒绝，不提供 partial restore。任一 Model 的 `from_dict()` 结果与目标不一致时，已经应用的 Model 会按相反顺序恢复到捕获的基线；命令历史提交失败时会同时回滚历史和所有 Model。每个业务回调之后以及全部 Model/历史回调完成后，事务都会重新核对 registry identity、save key 和整组最终状态，后序 Model 或历史回调不能回写已验证的前序 Model 后仍让 restore 成功。
 
+全局恢复要求历史与目标精确一致。同步和异步入口会在首次 Model 写入前核对构建器的可见签名、字典类型和两栈容量。标准历史服务分别检查撤销栈与重做栈，任一栈超过 `max_history_size` 时预检失败，不构建命令，也不发布临时历史。自定义存储的 `validate_full_history()` 也应拒绝需要裁剪的目标。只有[独立载入历史](../messaging/command-history/persistence.md)允许按容量裁剪。若构建器只能在实际调用时发现不兼容，提交失败会启动回滚，返回的错误包含历史条目位置。
+
 四个 capture 与四个 restore 入口共享同一个 single-flight snapshot transaction gate：同步、异步、Model-only 与全局操作不能交错，`Model.to_dict()`、`Model.from_dict()` 或命令历史 callback 中重入任意 capture/restore 入口也会在继续读写前失败。restore 的 busy Result 保持 `{ ok = false, phase = &"busy", rolled_back = false, error }`；capture 的 busy Result 保持原有 `{ ok = false, error }` 契约并附加稳定的 `phase = &"busy"`，且绝不包含 `snapshot`。持有 gate 的全局操作只调用内部无锁 helper，不会把自己的 Model/历史步骤误判为新事务。事务完成后 generation owner 会统一释放，后续 capture 或 restore 可再次进入。
 
 capture 使用固定的两次观察协议，而不是“重试直到稳定”：先按注册顺序冻结 Model，并在全局捕获中随后冻结命令历史；再按相反顺序重新读取命令历史和所有 Model，要求两次 JSON 状态完全相同，同时在每个 callback 前后复核 registry identity 与稳定 key。这样，后序 `Model.to_dict()` 改写已经捕获的前序 Model，或 History serializer 改写任何 Model 时，捕获都会显式失败且不返回 `snapshot`。复核 callback 仍处于同一 snapshot gate 内，重入 capture/restore 只会得到 `busy` Result。

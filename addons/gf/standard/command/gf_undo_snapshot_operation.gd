@@ -125,7 +125,7 @@ func _notification(what: int) -> void:
 
 # --- 公共方法 ---
 
-## 用本次独立的时间或步数额度推进，额度耗尽时保留游标。下一次应传入新预算。
+## 本次推进固定入口剩余步数和原始期限。可收紧额度，放宽或重置不能延长本次推进。只有帧额度耗尽时才保留游标，下一次应传入新预算。
 ## [br]
 ## 预算检查后轮询两种视图，再与 GF 令牌、后台任务的取消登记同步裁决。
 ## 取消先于换绑或提交时仍会终止捕获。先解绑的旧来源不再生效。先取得提交资格则之后的取消不回滚。自定义纯轮询视图只保证检查点语义。
@@ -322,6 +322,7 @@ func _bounded(budget: GFExecutionBudget) -> bool:
 ## @api private
 func _run(slice: GFExecutionBudget) -> void:
 	_running = true
+	var frame: GFExecutionBudget.OperationAllowance = GFExecutionBudget.OperationAllowance.new(slice) if slice != null else null
 	_frame_violations = GFExecutionBudget.violation_revision_for_framework(slice)
 	_frame_revision = GFExecutionBudget.cancellation_revision_for_framework(slice)
 	if _interrupted_by_rebinding(slice):
@@ -333,10 +334,10 @@ func _run(slice: GFExecutionBudget) -> void:
 		elif _status == &"pending" and not _allowance.within_time(_total):
 			_interrupt(_total)
 	while _status == &"pending":
-		if not _reserve(slice) or _interrupted_by_rebinding(slice):
+		if not _reserve(slice, frame) or _interrupted_by_rebinding(slice):
 			break
 		if _stage == &"commit":
-			_commit(slice)
+			_commit(slice, frame)
 			break
 		var available: int = mini(
 			_available(slice),
@@ -344,6 +345,8 @@ func _run(slice: GFExecutionBudget) -> void:
 		)
 		if _allowance != null:
 			available = _allowance.available(available)
+		if frame != null:
+			available = frame.available(available)
 		var cursor: _CURSOR = _capture
 		var extra: int = cursor.advance(available)
 		if _status != &"pending":
@@ -356,7 +359,7 @@ func _run(slice: GFExecutionBudget) -> void:
 			if _total != null and not _allowance.consume(_total, extra):
 				_interrupt(_total)
 				break
-			if slice != null and not slice.consume_steps(extra):
+			if frame != null and not frame.consume(slice, extra):
 				_check_slice(slice)
 				break
 	# 单步耗尽也可能经过时钟或视图回调。丢弃本次预算前记下取消。
@@ -384,13 +387,19 @@ func _interrupted_by_rebinding(slice: GFExecutionBudget) -> bool:
 ## 两种额度分别计量。只有本次的步数或时间用完能恢复。
 ## [br]
 ## @api private
-func _reserve(slice: GFExecutionBudget) -> bool:
+func _reserve(slice: GFExecutionBudget, frame: GFExecutionBudget.OperationAllowance) -> bool:
 	if slice != null:
-		if slice.max_steps > 0 and slice.get_steps() >= slice.max_steps:
+		if (
+			frame.steps_exhausted()
+			or (
+				slice.max_steps > 0
+				and slice.get_steps() >= slice.max_steps
+			)
+		):
 			if not slice.check():
 				_check_slice(slice)
 			return false
-		if not slice.consume_steps():
+		if not frame.consume(slice, 1):
 			_check_slice(slice)
 			return false
 	if _status != &"pending":
@@ -421,7 +430,7 @@ func _check_slice(budget: GFExecutionBudget) -> void:
 ## 只在仍有资格提交的终态边界替换一次。
 ## [br]
 ## @api private
-func _commit(slice: GFExecutionBudget) -> void:
+func _commit(slice: GFExecutionBudget, frame: GFExecutionBudget.OperationAllowance) -> void:
 	if _total != null and not _total.check_cancellation_for_framework():
 		_interrupt(_total)
 		return
@@ -433,18 +442,14 @@ func _commit(slice: GFExecutionBudget) -> void:
 	if _status != &"pending":
 		return
 	# 两次取消轮询都可能耗时。先记下本帧超时，再检查整次期限，后者优先终止操作。
-	if slice != null and not slice.check_time_for_framework():
+	if (
+		frame != null
+		and (
+			not slice.check_time_for_framework()
+			or not frame.within_time(slice)
+		)
+	):
 		_check_slice(slice)
-	if _status != &"pending":
-		return
-	if _total != null and not _total.check_time_for_framework():
-		_interrupt(_total)
-		return
-	if _status != &"pending":
-		return
-	if _total != null and not _allowance.within_time(_total):
-		_interrupt(_total)
-		return
 	if _status != &"pending":
 		return
 	if _source != null and _source.is_released():
@@ -469,6 +474,15 @@ func _commit(slice: GFExecutionBudget) -> void:
 ## [br]
 ## @api private
 func _check_boundary(slice: GFExecutionBudget, publish: bool) -> bool:
+	# 帧预留失败也必须先确认整次期限，避免把已超时的操作和历史锁留给下一帧。
+	if _total != null and not _total.check_time_for_framework():
+		_interrupt(_total)
+		return false
+	if _status != &"pending":
+		return false
+	if _total != null and not _allowance.within_time(_total):
+		_interrupt(_total)
+		return false
 	if _interrupted_by_rebinding(slice):
 		return false
 	var total_reason: StringName = GFExecutionBudget.rejection_for_framework(_total, _total_violations)

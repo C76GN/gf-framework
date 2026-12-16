@@ -2,7 +2,7 @@
   "schema_version": 3,
   "catalog_version": "3.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "d087ad0e7a2f25765a436fa13b52af338e89226c858d432b26c775f211406903",
+  "source_digest": "610b4934772eed6ac599a2d085e8c7f91619b8d48f72c9c836ebf8ddf549e398",
   "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
@@ -20915,7 +20915,7 @@
         {
           "kind": "const",
           "name": "IMPLEMENTATION_VERSION",
-          "signature": "const IMPLEMENTATION_VERSION: int = 17",
+          "signature": "const IMPLEMENTATION_VERSION: int = 18",
           "summary": "Layout 阶段的实现版本；改变布局解析语义时递增。",
           "visibility": "public"
         },
@@ -104652,7 +104652,7 @@
           "kind": "func",
           "name": "step",
           "signature": "func step(budget: GFExecutionBudget) -> StringName",
-          "summary": "用本次独立的时间或步数额度推进，额度耗尽时保留游标。下一次应传入新预算。",
+          "summary": "本次推进固定入口剩余步数和原始期限。可收紧额度，放宽或重置不能延长本次推进。只有帧额度耗尽时才保留游标，下一次应传入新预算。",
           "visibility": "public"
         },
         {

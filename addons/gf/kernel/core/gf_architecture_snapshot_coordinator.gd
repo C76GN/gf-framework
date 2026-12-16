@@ -833,8 +833,12 @@ func _validate_global_snapshot(data: Dictionary, command_builder: Callable) -> D
 		return _make_restore_success()
 	if not data["command_history"] is Dictionary:
 		return _make_restore_failure(&"validate", "Global snapshot command_history must be a Dictionary.")
-	if not command_builder.is_valid():
-		return _make_restore_failure(&"validate", "Restoring command history requires a valid command_builder.")
+	var signature: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.check_call(
+		command_builder,
+		[TYPE_DICTIONARY]
+	)
+	if not signature["ok"]:
+		return _make_restore_failure(&"validate", "Restoring command history requires a builder accepting one Dictionary.")
 	var history_util: Object = _get_command_history_store()
 	if history_util == null:
 		return _make_restore_failure(&"validate", "The snapshot contains command history, but this architecture has no command history storage service.")
@@ -844,6 +848,10 @@ func _validate_global_snapshot(data: Dictionary, command_builder: Callable) -> D
 		return _make_restore_failure(&"validate", "The command history storage target changed during validation.")
 	var success_result: Dictionary = _make_restore_success()
 	success_result["history_store"] = history_util
+	success_result["dictionary_types"] = signature.get(
+		"dictionary_types",
+		PackedStringArray()
+	)
 	return success_result
 
 
@@ -882,6 +890,22 @@ func _history_result_ok(result: Variant) -> bool:
 	return ok is bool and ok
 
 
+## 沿用历史服务返回的失败种类和位置，区分执行失败和执行成功后的状态不匹配。
+## [br]
+## @api private
+func _history_failure_detail(result: Variant) -> String:
+	var failure: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.as_dictionary(result)
+	return (
+		"%s at %s[%s] %s."
+		% [
+			failure.get("error_kind", "invalid_result"),
+			failure.get("stack", ""),
+			failure.get("index", -1),
+			failure.get("error_path", "$"),
+		]
+	)
+
+
 ## 调用当前历史存储序列化并在回调前后确认服务身份，要求字典及 JSON 兼容转换成功，成功结果持有深拷贝。
 ## [br]
 ## @api private
@@ -894,16 +918,7 @@ func _capture_history_state(history_util: Object) -> Dictionary:
 	if not _is_command_history_store_current(history_util):
 		return _make_capture_failure("The command history storage target changed during capture.")
 	if not _history_result_ok(serialized_state):
-		var failure: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.as_dictionary(serialized_state)
-		return _make_capture_failure(
-			"Command history serialization failed: %s at %s[%s] %s."
-			% [
-				failure.get("error_kind", "invalid_result"),
-				failure.get("stack", ""),
-				failure.get("index", -1),
-				failure.get("error_path", "$"),
-			]
-		)
+		return _make_capture_failure("Command history serialization failed: " + _history_failure_detail(serialized_state))
 	var receipt: Dictionary = serialized_state
 	var payload: Variant = receipt.get("data")
 	if not payload is Dictionary:
@@ -946,16 +961,22 @@ func _prepare_global_restore(data: Dictionary, command_builder: Callable) -> Dic
 	if not _is_command_history_store_current(store):
 		return _make_restore_failure(&"validate", "The command history storage target changed during preflight.")
 	if not _history_result_ok(checked):
-		var failure: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.as_dictionary(checked)
 		return _make_restore_failure(
 			&"validate",
-			"Command history preflight failed: %s at %s[%s]."
-			% [
-				failure.get("error_kind", "invalid_result"),
-				failure.get("stack", ""),
-				failure.get("index", -1),
-			]
+			"Command history preflight failed: " + _history_failure_detail(checked)
 		)
+	var types: PackedStringArray = validation["dictionary_types"]
+	if not types.is_empty():
+		for name: String in ["undo", "redo"]:
+			var stack: Array = _GF_VARIANT_ACCESS_SCRIPT.as_array(target.get(name))
+			for index: int in stack.size():
+				var row: Variant = stack[index]
+				if not _GF_VARIANT_ACCESS_SCRIPT.accepts_dictionary(row, types):
+					return _make_restore_failure(
+						&"validate",
+						"Builder cannot accept the dictionary type at %s[%d]."
+						% [name, index]
+					)
 	var checkpoint: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.as_dictionary(store.call("create_history_checkpoint"))
 	for key: String in ["matches", "restore"]:
 		var item: Variant = checkpoint.get(key)
@@ -1025,7 +1046,9 @@ func _complete_global_restore(
 		null
 	)
 	var error: String = ""
-	if not _history_result_ok(applied) or not _history_state_matches(store, expected):
+	if not _history_result_ok(applied):
+		error = "Command history restore failed: " + _history_failure_detail(applied)
+	elif not _history_state_matches(store, expected):
 		error = "The command history state after application does not match the target snapshot."
 	elif not _model_restore_entries_match_state(entries, "target") or not _is_command_history_store_current(store):
 		error = "The aggregate state after command history commit does not match the target snapshot."

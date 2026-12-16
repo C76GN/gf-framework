@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFCommandHistoryUtility" path="addons/gf/standard/utilities/history/gf_command_history_utility.gd" module="standard" extends="GFUtility" classDigest="c8700b5d3f0cc22165475e93fd6a05c9523be682a4a4a072222b237e5ea491af">
+<class name="GFCommandHistoryUtility" path="addons/gf/standard/utilities/history/gf_command_history_utility.gd" module="standard" extends="GFUtility" classDigest="a2b3a8b70b5aed3c891c1d4da312199ba1fa2565f8a3ea4963ed392c0bdff4b1">
 	<description>GFCommandHistoryUtility: 可撤销命令历史管理器。
 负责维护 `GFUndoableCommand` 的撤销栈与重做栈，
 并提供同步/异步重放与历史序列化能力。</description>
@@ -227,9 +227,10 @@ Signal 完成参数会规范化后传入 `is_redo_successful()`：无参数为 n
 				<tag name="param">data_array: 成功保存结果中的 data。</tag>
 				<tag name="param">command_builder: 从独立条目副本构建命令的同步函数。</tag>
 				<tag name="param">budget: 必须显式提供整次操作的步数或时间限制，或传 null 允许同步阻塞至结束。</tag>
-				<tag name="return">恢复结果。失败时包含错误类型、栈名、条目下标与路径。</tag>
+				<tag name="return">独立恢复允许按容量裁剪，成功时报告裁剪数。失败时包含错误类型、栈名、条目下标与路径。</tag>
 				<tag name="schema">data_array: Array of serialized command dictionaries.</tag>
-				<tag name="schema">return: Dictionary with ok, error_kind, stack, index and error_path.</tag>
+				<tag name="schema">return: Dictionary with ok, error_kind, stack, index and error_path. Success includes trimmed_count, trimmed_undo and trimmed_redo.</tag>
+				<tag name="since">1.1.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="deserialize_full_history">
@@ -240,9 +241,10 @@ Signal 完成参数会规范化后传入 `is_redo_successful()`：无参数为 n
 				<tag name="param">data: 成功保存结果中的 data。</tag>
 				<tag name="param">command_builder: 从独立条目副本构建命令的同步函数。</tag>
 				<tag name="param">budget: 必须显式提供整次操作的步数或时间限制，或传 null 允许同步阻塞至结束。</tag>
-				<tag name="return">恢复结果。失败时包含错误类型、栈名、条目下标与路径。</tag>
+				<tag name="return">独立恢复允许按容量裁剪，成功时报告裁剪数。失败时包含错误类型、栈名、条目下标与路径。</tag>
 				<tag name="schema">data: Dictionary with undo and redo arrays of serialized commands.</tag>
-				<tag name="schema">return: Dictionary with ok, error_kind, stack, index and error_path.</tag>
+				<tag name="schema">return: Dictionary with ok, error_kind, stack, index and error_path. Success includes trimmed_count, trimmed_undo and trimmed_redo.</tag>
+				<tag name="since">1.6.3</tag>
 			</tags>
 		</member>
 		<member kind="method" name="begin_serialize_history">

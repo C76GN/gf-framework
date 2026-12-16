@@ -11,6 +11,11 @@ extends "res://addons/gf/standard/command/gf_undo_capture_cursor.gd"
 ## @api private
 const _ENTRY_CAPTURE = preload("res://addons/gf/standard/command/gf_undo_snapshot_capture.gd")
 
+## 与架构预检共用回调签名规则。
+## [br]
+## @api private
+const _ACCESS = preload("res://addons/gf/kernel/core/gf_variant_access.gd")
+
 ## 保存、恢复与整栈预检使用相同的纯数据准入规则。
 ## [br]
 ## @api private
@@ -76,6 +81,11 @@ var _index: int = 0
 ## [br]
 ## @api private
 var _builder: Callable
+
+## 仅在构建器声明强类型字典时保存键值类型，随条目检查。
+## [br]
+## @api private
+var _dictionary_types: PackedStringArray
 
 ## 历史是否仍为开始时的版本。
 ## [br]
@@ -164,12 +174,18 @@ func unpack(data: Variant, full: bool) -> Array[Array]:
 ## [br]
 ## @schema data: Dictionary containing undo and redo arrays.
 ## [br]
+## @param capacity: 每个栈允许精确恢复的条目数，零表示无限制。
+## [br]
 ## @return 预检结果和首个无效条目的位置。
 ## [br]
 ## @schema return: Dictionary with ok, error_kind, error_path, stack and index.
-func validate(data: Dictionary) -> Dictionary:
+func validate(data: Dictionary, capacity: int) -> Dictionary:
 	var stacks: Array[Array] = unpack(data, true)
 	for stack: int in stacks.size():
+		if capacity > 0 and stacks[stack].size() > capacity:
+			_locate(stack, capacity)
+			reject("history_capacity_exceeded")
+			return report
 		for index: int in stacks[stack].size():
 			var row: Variant = stacks[stack][index]
 			if not _check_entry(
@@ -210,6 +226,18 @@ func begin(
 	_builder = builder
 	_inject = inject
 	restoring = inject.is_valid()
+	if restoring:
+		var signature: Dictionary = _ACCESS.check_call(
+			builder,
+			[TYPE_DICTIONARY]
+		)
+		if not signature["ok"]:
+			reject("builder_invalid")
+		else:
+			_dictionary_types = signature.get(
+				"dictionary_types",
+				PackedStringArray()
+			)
 
 
 ## 返回条目内路径。
@@ -231,11 +259,15 @@ func location() -> String:
 func advance(available: int) -> int:
 	if not is_current():
 		return 0
-	if stage == &"entry":
-		_start_entry()
-		return 0
-	if stage == &"build":
-		_build_entry()
+	if stage == &"entry" or stage == &"build":
+		# 这两个阶段必须转移或失败。动态调用中断当前函数时，不能重试同一条目。
+		var previous: StringName = stage
+		if previous == &"entry":
+			_start_entry()
+		else:
+			_build_entry()
+		if stage == previous:
+			reject("callback_failed")
 		return 0
 	var extra: int = _entry.advance(available)
 	if not _entry.report["ok"]:
@@ -378,7 +410,12 @@ func _start_entry() -> void:
 			_entry = cmd.capture_history_entry_for_framework(_ENTRY_LIMITS)
 			stage = _entry.stage
 			return
-		row = cmd.call("serialize")
+		var serializer: Callable = Callable(cmd, "serialize")
+		var signature: Dictionary = _ACCESS.check_call(serializer, [])
+		if not signature["ok"]:
+			reject("serializer_invalid")
+			return
+		row = serializer.call()
 		if not is_current():
 			return
 	if not _check_entry(
@@ -390,6 +427,9 @@ func _start_entry() -> void:
 			push_error("[GFCommandHistoryUtility][command_history_utility.history_entry_type_invalid] %s failed: history entries must be Dictionary values." % _method())
 		else:
 			push_error("[GFCommandHistoryUtility][command_history_utility.serialization_type_invalid] A serialized command must return a Dictionary.")
+		return
+	if not _dictionary_types.is_empty() and not _ACCESS.accepts_dictionary(row, _dictionary_types):
+		reject("builder_invalid")
 		return
 	_entry = _ENTRY_CAPTURE.new(row, _ENTRY_LIMITS)
 	stage = _entry.stage

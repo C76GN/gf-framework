@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFUndoSnapshotOperation" path="addons/gf/standard/command/gf_undo_snapshot_operation.gd" module="standard" extends="RefCounted" classDigest="da00c18749a46aed152806f09af789f5f3c0fa4cedb28c620f8933f0450cc41f">
+<class name="GFUndoSnapshotOperation" path="addons/gf/standard/command/gf_undo_snapshot_operation.gd" module="standard" extends="RefCounted" classDigest="0886b5d6ebb2f186d309913e822ed45c17c60759f397056f65bda7d8762a2c42">
 	<description>GFUndoSnapshotOperation: 调用方驱动的撤销快照捕获或命令历史传输。</description>
 	<tags>
 		<tag name="api">public</tag>
@@ -13,7 +13,7 @@
 	<methods>
 		<member kind="method" name="step">
 			<signature>func step(budget: GFExecutionBudget) -&gt; StringName:</signature>
-			<description>用本次独立的时间或步数额度推进，额度耗尽时保留游标。下一次应传入新预算。
+			<description>本次推进固定入口剩余步数和原始期限。可收紧额度，放宽或重置不能延长本次推进。只有帧额度耗尽时才保留游标，下一次应传入新预算。
 预算检查后轮询两种视图，再与 GF 令牌、后台任务的取消登记同步裁决。
 取消先于换绑或提交时仍会终止捕获。先解绑的旧来源不再生效。先取得提交资格则之后的取消不回滚。自定义纯轮询视图只保证检查点语义。
 命令、操作和预算由同一线程串行使用。跨线程取消请通过后台任务的取消入口。</description>

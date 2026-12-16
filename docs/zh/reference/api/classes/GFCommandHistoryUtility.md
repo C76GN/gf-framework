@@ -416,6 +416,7 @@ func serialize_full_history(budget: GFExecutionBudget) -> Dictionary:
 ### `deserialize_history`
 
 - API：`public`
+- 首次版本：`1.1.0`
 
 ```gdscript
 func deserialize_history( data_array: Array, command_builder: Callable, budget: GFExecutionBudget ) -> Dictionary:
@@ -431,18 +432,19 @@ func deserialize_history( data_array: Array, command_builder: Callable, budget: 
 | `command_builder` | 从独立条目副本构建命令的同步函数。 |
 | `budget` | 必须显式提供整次操作的步数或时间限制，或传 null 允许同步阻塞至结束。 |
 
-返回：恢复结果。失败时包含错误类型、栈名、条目下标与路径。
+返回：独立恢复允许按容量裁剪，成功时报告裁剪数。失败时包含错误类型、栈名、条目下标与路径。
 
 结构：
 
 - `data_array`: Array of serialized command dictionaries.
-- `return`: Dictionary with ok, error_kind, stack, index and error_path.
+- `return`: Dictionary with ok, error_kind, stack, index and error_path. Success includes trimmed_count, trimmed_undo and trimmed_redo.
 
 <a id="member-gfcommandhistoryutility-methods-deserialize_full_history"></a>
 
 ### `deserialize_full_history`
 
 - API：`public`
+- 首次版本：`1.6.3`
 
 ```gdscript
 func deserialize_full_history( data: Dictionary, command_builder: Callable, budget: GFExecutionBudget ) -> Dictionary:
@@ -458,12 +460,12 @@ func deserialize_full_history( data: Dictionary, command_builder: Callable, budg
 | `command_builder` | 从独立条目副本构建命令的同步函数。 |
 | `budget` | 必须显式提供整次操作的步数或时间限制，或传 null 允许同步阻塞至结束。 |
 
-返回：恢复结果。失败时包含错误类型、栈名、条目下标与路径。
+返回：独立恢复允许按容量裁剪，成功时报告裁剪数。失败时包含错误类型、栈名、条目下标与路径。
 
 结构：
 
 - `data`: Dictionary with undo and redo arrays of serialized commands.
-- `return`: Dictionary with ok, error_kind, stack, index and error_path.
+- `return`: Dictionary with ok, error_kind, stack, index and error_path. Success includes trimmed_count, trimmed_undo and trimmed_redo.
 
 <a id="member-gfcommandhistoryutility-methods-begin_serialize_history"></a>
 

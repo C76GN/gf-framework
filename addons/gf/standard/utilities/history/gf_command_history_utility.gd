@@ -597,7 +597,7 @@ func get_redo_history() -> Array[GFUndoableCommand]:
 	return _commands(_redo_stack)
 
 
-## 全局恢复的无副作用预检，包含双栈结构与各条目的纯数据和容量限制。项目的命令内容仍由构建器判断。
+## 全局恢复的无副作用预检，要求双栈都能完整装入当前容量，并检查各条目的纯数据限制。项目的命令内容仍由构建器判断。
 ## [br]
 ## @api framework_internal
 ## [br]
@@ -609,7 +609,7 @@ func get_redo_history() -> Array[GFUndoableCommand]:
 ## [br]
 ## @schema return: Dictionary with ok, error_kind, error_path, stack and index.
 func validate_full_history(data: Dictionary) -> Dictionary:
-	return _TRANSFER.new().validate(data)
+	return _TRANSFER.new().validate(data, _max_history_size)
 
 
 ## 为一次全局恢复保留原命令、双栈顺序及快照版本。凭证只在当前生命周期内有效，不可序列化。
@@ -689,6 +689,8 @@ func serialize_full_history(budget: GFExecutionBudget) -> Dictionary:
 ## [br]
 ## @api public
 ## [br]
+## @since 1.1.0
+## [br]
 ## @param data_array: 成功保存结果中的 data。
 ## [br]
 ## @schema data_array: Array of serialized command dictionaries.
@@ -697,9 +699,9 @@ func serialize_full_history(budget: GFExecutionBudget) -> Dictionary:
 ## [br]
 ## @param budget: 必须显式提供整次操作的步数或时间限制，或传 null 允许同步阻塞至结束。
 ## [br]
-## @return 恢复结果。失败时包含错误类型、栈名、条目下标与路径。
+## @return 独立恢复允许按容量裁剪，成功时报告裁剪数。失败时包含错误类型、栈名、条目下标与路径。
 ## [br]
-## @schema return: Dictionary with ok, error_kind, stack, index and error_path.
+## @schema return: Dictionary with ok, error_kind, stack, index and error_path. Success includes trimmed_count, trimmed_undo and trimmed_redo.
 func deserialize_history(
 	data_array: Array,
 	command_builder: Callable,
@@ -720,6 +722,8 @@ func deserialize_history(
 ## [br]
 ## @api public
 ## [br]
+## @since 1.6.3
+## [br]
 ## @param data: 成功保存结果中的 data。
 ## [br]
 ## @schema data: Dictionary with undo and redo arrays of serialized commands.
@@ -728,9 +732,9 @@ func deserialize_history(
 ## [br]
 ## @param budget: 必须显式提供整次操作的步数或时间限制，或传 null 允许同步阻塞至结束。
 ## [br]
-## @return 恢复结果。失败时包含错误类型、栈名、条目下标与路径。
+## @return 独立恢复允许按容量裁剪，成功时报告裁剪数。失败时包含错误类型、栈名、条目下标与路径。
 ## [br]
-## @schema return: Dictionary with ok, error_kind, stack, index and error_path.
+## @schema return: Dictionary with ok, error_kind, stack, index and error_path. Success includes trimmed_count, trimmed_undo and trimmed_redo.
 func deserialize_full_history(
 	data: Dictionary,
 	command_builder: Callable,
@@ -1071,6 +1075,11 @@ func _publish_transfer(_operation: GFUndoSnapshotOperation, cursor: _TRANSFER) -
 		return false
 	if cursor.restoring:
 		cursor.retired = _replace_stacks(cursor.undo, cursor.redo)
+		var dropped_undo: int = cursor.undo.size() - _undo_stack.size()
+		var dropped_redo: int = cursor.redo.size() - _redo_stack.size()
+		cursor.report["trimmed_undo"] = dropped_undo
+		cursor.report["trimmed_redo"] = dropped_redo
+		cursor.report["trimmed_count"] = dropped_undo + dropped_redo
 	return true
 
 

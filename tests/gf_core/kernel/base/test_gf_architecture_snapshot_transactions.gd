@@ -151,6 +151,7 @@ func test_global_restore_does_not_infer_success_from_an_unchanged_readback() -> 
 	assert_push_error("[GFCommandHistoryUtility][command_history_utility.builder_result_invalid] deserialize_full_history failed: builder did not return a GFUndoableCommand.")
 	assert_false(GFVariantData.get_option_bool(restored, "ok"))
 	assert_true(GFVariantData.get_option_bool(restored, "rolled_back"))
+	assert_true(GFVariantData.get_option_string(restored, "error").contains("builder_result_invalid at undo[0]"))
 	assert_eq(
 		calls[0],
 		1
@@ -487,6 +488,113 @@ func test_invalid_history_graph_is_rejected_before_building_or_writing_models() 
 			)
 		cycle.clear()
 		nested.clear()
+		architecture.dispose()
+
+
+func _invalid_builder_for_restore() -> GFUndoableCommand:
+	fail_test("构建器签名不匹配，不能执行。")
+	return null
+
+
+func _invalid_builder_argument(_row: int) -> GFUndoableCommand:
+	fail_test("构建器不能接收字典，不能执行。")
+	return null
+
+
+func _builder_typed_dictionary(row: Dictionary[String, int]) -> GFUndoableCommand:
+	return _builder_with_default(row)
+
+
+func _builder_with_default(row: Dictionary, _context: int = 1) -> GFUndoableCommand:
+	var cmd: GFUndoableCommand = GFUndoableCommand.new()
+	var result: Dictionary = cmd.try_set_snapshot_blocking(row["snapshot"])
+	return cmd if result["ok"] else null
+
+
+func test_global_restore_rejects_invalid_builders_and_each_oversized_stack_before_notifications() -> void:
+	for use_async: bool in [false, true]:
+		var architecture: GFArchitecture = GFArchitecture.new()
+		var history: GFCommandHistoryUtility = GFCommandHistoryUtility.new()
+		var model: ConcurrentRestoreFirstModel = ConcurrentRestoreFirstModel.new()
+		model.value = 5
+		assert_true(await architecture.register_model_instance(model))
+		assert_true(await architecture.register_utility_instance(history))
+		history.max_history_size = 1
+		var original: GFUndoableCommand = GFUndoableCommand.new()
+		history.record(original)
+		var notifications: Array[bool] = []
+		var _connected: int = history.history_changed.connect(
+			func(_state: Dictionary) -> void:
+				notifications.append(history.is_processing_operation)
+		)
+		var payload: Dictionary = {
+			"undo": [
+				{ "snapshot": 11 },
+			],
+			"redo": [
+				{ "snapshot": 12 },
+			],
+		}
+		var data: Dictionary = {
+			"format_version": 1,
+			"models": {
+				"concurrent_restore_first_model": { "value": 8 },
+			},
+			"command_history": payload,
+		}
+		for builder: Callable in [
+			_invalid_builder_for_restore,
+			_invalid_builder_argument,
+			_builder_typed_dictionary,
+		]:
+			var failed: Dictionary = await architecture.restore_global_snapshot_async(data, builder) if use_async else architecture.restore_global_snapshot(data, builder)
+			assert_eq(
+				GFVariantData.get_option_string_name(failed, "phase"),
+				&"validate"
+			)
+			assert_false(GFVariantData.get_option_bool(failed, "ok"))
+		var unexpected: Callable = func(_row: Dictionary) -> GFUndoableCommand:
+			fail_test("全局精确恢复不能构建超出容量的栈。")
+			return null
+		for key: String in ["undo", "redo"]:
+			var stack: Array = payload[key]
+			stack.append({ "snapshot": 13 })
+			var checked: Dictionary = history.validate_full_history(payload)
+			assert_eq(
+				GFVariantData.get_option_string(checked, "error_kind"),
+				"history_capacity_exceeded"
+			)
+			assert_eq(
+				GFVariantData.get_option_string(checked, "stack"),
+				key
+			)
+			var failed: Dictionary = await architecture.restore_global_snapshot_async(data, unexpected) if use_async else architecture.restore_global_snapshot(data, unexpected)
+			assert_eq(
+				GFVariantData.get_option_string_name(failed, "phase"),
+				&"validate"
+			)
+			assert_false(GFVariantData.get_option_bool(failed, "rolled_back"))
+			stack.remove_at(1)
+		assert_eq(notifications, [])
+		assert_eq(model.writes, [])
+		assert_eq(
+			history.get_undo_history(),
+			[original]
+		)
+		assert_false(history.is_processing_operation)
+		var undo: Dictionary[String, int] = { "snapshot": 11 }
+		var redo: Dictionary[String, int] = { "snapshot": 12 }
+		payload["undo"] = [undo]
+		payload["redo"] = [redo]
+		var valid: Callable = _builder_typed_dictionary if use_async else _builder_with_default
+		var applied: Dictionary = await architecture.restore_global_snapshot_async(data, valid) if use_async else architecture.restore_global_snapshot(data, valid)
+		assert_true(GFVariantData.get_option_bool(applied, "ok"))
+		assert_eq(
+			model.writes,
+			[8]
+		)
+		assert_eq(history.undo_count, 1)
+		assert_eq(history.redo_count, 1)
 		architecture.dispose()
 
 

@@ -707,6 +707,15 @@ class OperationAllowance extends RefCounted:
 		return _remaining >= 0 or _duration > 0
 
 
+	## 原始步数已经用完时，本帧在下一次预留前暂停。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @return 有限步数耗尽时返回 true。
+	func steps_exhausted() -> bool:
+		return _remaining == 0
+
+
 	## 限制已预付一步的批次。
 	## [br]
 	## @api framework_internal

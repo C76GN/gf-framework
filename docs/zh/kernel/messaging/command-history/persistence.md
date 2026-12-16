@@ -44,7 +44,9 @@ if not restored.ok:
 	return
 ```
 
-`GFCommandHistoryUtility.max_history_size` 默认为 `1024`。当历史数量超过限制时，最早的操作会被移除以释放内存。
+`GFCommandHistoryUtility.max_history_size` 默认为 `1024`，零表示不限制。独立恢复按栈分别保留最新记录。成功结果的 `trimmed_undo`、`trimmed_redo` 和 `trimmed_count` 分别给出两个栈及合计裁剪数，未裁剪时为零。若不允许丢弃条目，先调用 `validate_full_history(data)`。任一栈超过容量时，精确预检返回 `history_capacity_exceeded` 并指出第一个超限位置。
+
+构建器接收一个字典，`serialize()` 无需调用方提供参数。可以使用默认参数或已绑定的上下文。能从方法签名确认不兼容时，操作以 `builder_invalid` 或 `serializer_invalid` 失败。引擎未公开完整签名时，例如某些匿名函数，调用仍可能触发一次引擎诊断。调用中断导致条目没有进展时，操作返回 `callback_failed` 并解锁，旧栈保持不变。
 
 ## 按帧保存和恢复
 
@@ -72,5 +74,7 @@ func round_trip(history: GFCommandHistoryUtility, builder: Callable) -> Dictiona
 历史替换完成后，操作先确定结果、释放锁并发送最终状态，再释放旧命令。旧命令的析构回调即使收回来源，也无法撤销已完成的提交。回调触发 `init()` 或 `dispose()` 会单独发布重置状态。全局恢复另外使用[进程内回滚凭证](../../architecture/snapshots-infrastructure.md)保留原命令和快照共享关系。
 
 整次预算从启动时生效，覆盖首次忙碌通知。监听器重置预算或解绑已取消的令牌都不能恢复本次操作的额度或提交资格。条目在最后复核时失效，结果仍指向该条目所在的栈和下标。
+
+每次 `step(frame)` 都固定入口处的剩余步数和截止时间。回调可以收紧预算，调用 `reset()`、调高或清除上限都不能增加本次额度。只有帧预算耗尽时才返回 `pending`。若检查时整次期限也已过，操作当场失败并释放锁。下一次推进可分配新额度。
 
 预算在协作检查点生效。序列化器、构建器和依赖注入都是同步回调，项目需要控制单次开销。最终复核与双栈替换在同一次推进完成。需要逐帧调度历史复制时直接使用历史操作。架构级异步快照仍在事务内同步冻结和复核历史。

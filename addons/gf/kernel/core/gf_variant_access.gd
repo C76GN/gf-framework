@@ -259,6 +259,126 @@ static func to_json_compatible(
 	return _convert_json(value, state)
 
 
+## 判断调用是否符合可见的方法签名。处理默认参数、可变参数以及 bind 和 unbind。
+## [br]
+## @api framework_internal
+## [br]
+## @param callback: 要调用的同步方法。
+## [br]
+## @param argument_types: 框架直接传入的参数类型。
+## [br]
+## @schema argument_types: Variant.Type values for the supplied positional arguments.
+## [br]
+## @return 可确定不匹配时拒绝。匿名函数的反射信息可能不完整，仍须校验实际调用结果。
+## [br]
+## @schema return: ok indicates a compatible call shape. Optional dictionary_types contains the first argument's key and value type names.
+static func check_call(callback: Callable, argument_types: Array[int]) -> Dictionary:
+	if not callback.is_valid():
+		return { "ok": false }
+	var supplied: int = argument_types.size() - callback.get_unbound_arguments_count()
+	if supplied < 0:
+		return { "ok": false }
+	if (
+		argument_types.is_empty()
+		and callback.is_standard()
+		and callback.get_argument_count() == 0
+	):
+		return { "ok": true }
+	var owner: Object = callback.get_object()
+	var name: StringName = callback.get_method()
+	if owner == null or not owner.has_method(name):
+		# 闭包的 argument_count 包括带默认值的参数。
+		return { "ok": callback.get_argument_count() >= argument_types.size() }
+	var bound: Array = callback.get_bound_arguments()
+	var count: int = supplied + bound.size()
+	var methods: Array[Dictionary] = owner.get_method_list()
+	if owner is Script:
+		var script: Script = owner
+		methods.append_array(script.get_script_method_list())
+	for method: Dictionary in methods:
+		if method.get("name") != name:
+			continue
+		var args: Array = method["args"]
+		var defaults: Array = method["default_args"]
+		var flags: int = method["flags"]
+		if (
+			count < args.size() - defaults.size()
+			or (
+				count > args.size()
+				and (flags & METHOD_FLAG_VARARG) == 0
+			)
+		):
+			return { "ok": false }
+		for index: int in mini(
+			count,
+			args.size()
+		):
+			var argument: Dictionary = args[index]
+			var expected: int = argument["type"]
+			var actual: int = argument_types[index] if index < supplied else typeof(bound[index - supplied])
+			if expected == TYPE_NIL or expected == actual:
+				continue
+			if expected == TYPE_OBJECT and actual == TYPE_NIL:
+				continue
+			if _is_numeric_variant_type(expected) and _is_numeric_variant_type(actual):
+				continue
+			if expected in [
+				TYPE_STRING,
+				TYPE_STRING_NAME,
+				TYPE_NODE_PATH,
+			] and actual in [
+				TYPE_STRING,
+				TYPE_STRING_NAME,
+				TYPE_NODE_PATH,
+			]:
+				continue
+			return { "ok": false }
+		if (
+			supplied > 0
+			and not args.is_empty()
+			and argument_types[0] == TYPE_DICTIONARY
+		):
+			var first: Dictionary = args[0]
+			if first.get("hint") == PROPERTY_HINT_DICTIONARY_TYPE:
+				var hint: String = first["hint_string"]
+				return { "ok": true, "dictionary_types": hint.split(";") }
+		break
+	return { "ok": true }
+
+
+## 核对强类型字典的容器声明。部分类型为 Variant 时保留引擎允许的转换。
+## [br]
+## @api framework_internal
+## [br]
+## @param entry: 将传给回调的字典。
+## [br]
+## @schema entry: A serialized dictionary with its original type metadata.
+## [br]
+## @param types: check_call 返回的键和值类型名。
+## [br]
+## @return 无已知的容器类型冲突时返回 true。
+static func accepts_dictionary(entry: Variant, types: PackedStringArray) -> bool:
+	if not entry is Dictionary:
+		return false
+	var data: Dictionary = entry
+	if types.size() != 2:
+		return true
+	if not data.is_typed():
+		return false
+	var key: int = data.get_typed_key_builtin()
+	var value: int = data.get_typed_value_builtin()
+	return (
+		(
+			key in [TYPE_NIL, TYPE_OBJECT]
+			or type_string(key) == types[0]
+		)
+		and (
+			value in [TYPE_NIL, TYPE_OBJECT]
+			or type_string(value) == types[1]
+		)
+	)
+
+
 ## 生成独立的持久化值树。循环和运行时引用必须失败，不能将其替换成普通文本。
 ## [br]
 ## @api framework_internal
