@@ -61,6 +61,22 @@ func get_cancel_reason() -> StringName
 func get_cancel_requested_msec() -> int
 
 
+# --- 框架内部方法 ---
+
+## 换绑时以这次读作为旧来源解除关联的时点。与取消登记和提交裁决共用锁，不调用项目轮询代码。
+## [br]
+## @api framework_internal
+## [br]
+## @param previous: 即将解绑的非空视图。
+## [br]
+## @return 该来源在解绑前是否已主动登记取消。
+static func registered_before_detach_for_framework(previous: GFCancellationView) -> bool:
+	_publication_mutex.lock()
+	var registered: bool = previous._registered
+	_publication_mutex.unlock()
+	return registered
+
+
 # --- 私有/辅助方法 ---
 
 ## 由支持主动通知的实现调用。与自身的取消写入同步，并先于回调。

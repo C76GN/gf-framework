@@ -43,12 +43,19 @@ var max_output_length: int = 0
 var max_elapsed_msec: int = 0
 
 ## 在工作检查点轮询的取消视图。显式设置为 null 可解除绑定。
+## 换绑只影响之后的取消。已登记的取消仍对正在使用预算的快照捕获生效。
 ## [br]
 ## @api public
 ## [br]
 ## @since 7.0.0
 var cancel_token: GFCancellationView = null:
 	set(value):
+		if (
+			cancel_token != null
+			and cancel_token != value
+			and GFCancellationView.registered_before_detach_for_framework(cancel_token)
+		):
+			_cancel_revision += 1
 		cancel_token = value
 		_invalid_cancel_token = false
 		if _violation_reason == &"invalid_cancel_token":
@@ -65,6 +72,11 @@ var metadata: Dictionary = {}
 
 
 # --- 私有变量 ---
+
+## 保留已解绑来源的取消证据。reset 只清空预算计数和违规，不倒退其他操作已观察的时间线。
+## [br]
+## @api private
+var _cancel_revision: int = 0
 
 ## 最近一次 reset() 记录的单调时钟起点。
 ## [br]
@@ -495,6 +507,17 @@ func get_debug_snapshot() -> Dictionary:
 
 # --- 框架内部方法 ---
 
+## 读取单线程预算的累计取消记录，供跨检查点的操作保存起点。无需订阅或持有旧令牌。
+## [br]
+## @api framework_internal
+## [br]
+## @param budget: 当前预算，可为空。
+## [br]
+## @return 未提供预算时返回零。
+static func cancellation_revision_for_framework(budget: GFExecutionBudget) -> int:
+	return budget._cancel_revision if budget != null else 0
+
+
 ## 在不可逆操作前复核取消和已发生的违规，不读时钟或增加步数。
 ## [br]
 ## @api framework_internal
@@ -528,6 +551,7 @@ func check_cancellation_for_framework(source_span: Variant = null) -> bool:
 ## [br]
 ## @schema source_span: Variant，可传 GFSourceSpan 或兼容字典。
 func mark_cancelled_for_framework(source_span: Variant = null) -> void:
+	_cancel_revision += 1
 	_mark_violation(
 		&"cancelled",
 		"Execution was cancelled.",

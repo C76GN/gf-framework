@@ -1046,8 +1046,43 @@ func test_strict_xlsx_checks_index_and_all_relationships_before_writing() -> voi
 	}
 	var extra: String = _worksheet_relation(3).replace("sheet3.xml", "sheet1.xml").replace('/worksheet"', '/chartsheet"')
 	var types: String = _xlsx_content_types_xml()
+	var package_rels: String = _xlsx_root_relationships_xml()
+	var data_rels: String = rels.replace("sheet1.xml", "sheet1.data")
+	var extra_parts: Dictionary = { "xl/worksheets/sheet1.data": sheet }
+	var worksheet_type: String = "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"
+	var chart_type: String = worksheet_type.replace(".worksheet+", ".chartsheet+")
+	var data_types: String = types.replace(
+		"</Types>",
+		'<Default Extension="DaTa" ContentType="%s"/></Types>' % worksheet_type
+	)
+	var wrong_data_types: String = data_types.replace(
+		'Extension="DaTa" ContentType="%s"' % worksheet_type,
+		'Extension="DaTa" ContentType="%s"' % chart_type
+	)
 	var valid: Array[Dictionary] = [
 		{},
+		{ "root_relationships": package_rels.replace("xl/workbook.xml", "/xl/workbook.xml") },
+		{ "relationships": rels.replace("worksheets/sheet1.xml", "./worksheets/./sheet1.xml") },
+		{
+			"relationships": data_rels,
+			"extra_parts": extra_parts,
+			"content_types": data_types,
+		},
+		{
+			"relationships": data_rels,
+			"extra_parts": extra_parts,
+			"content_types": wrong_data_types.replace("sheet1.xml", "sheet1.data"),
+		},
+		{
+			"relationships": data_rels,
+			"extra_parts": extra_parts,
+			"content_types": data_types.replace("application/xml", chart_type).replace(
+				"</Types>",
+				'<Override PartName="/xl/worksheets/sheet2.xml" ContentType="%s"/></Types>' % worksheet_type
+			),
+		},
+		{ "worksheet": sheet.replace("apple", "ap<?audit a > b ?>ple") },
+		{ "workbook": workbook.replace("<sheets>", '<sheets label="a>b"><?safe?>') },
 		{ "content_types": types + "<!-- 结束 -->" },
 		{ "root_relationships": _xlsx_root_relationships_xml() + "<!-- 结束 -->" },
 		{ "content_types": types + "<?audit > <Override/> ?>\n<!--ok--><?done?>" },
@@ -1062,6 +1097,26 @@ func test_strict_xlsx_checks_index_and_all_relationships_before_writing() -> voi
 	var property_rel: String = '<Relationship Id="props" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="xl/worksheets/./sheet2.xml"/>'
 	var property_type: String = '<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>'
 	var invalid: Array[Dictionary] = [
+		{ "relationships": rels.replace("sheet1.xml", "sheet<?hide?>1.xml") },
+		{ "workbook": workbook.replace("</workbook>", "</work<?hide?>book>") },
+		{ "workbook": workbook.replace("<sheet name=", "<sh<?foo?>eet name=") },
+		{ "workbook": workbook.replace("<sheets>", '<sheets label="a>b<?bad?>">') },
+		{ "worksheet": sheet.replace("apple", "ap&#1<?hide?>12;le") },
+		{
+			"relationships": data_rels,
+			"extra_parts": extra_parts,
+			"content_types": wrong_data_types,
+		},
+		{
+			"relationships": data_rels,
+			"extra_parts": extra_parts,
+			"content_types": data_types.replace(
+				"</Types>",
+				'<Override PartName="/xl/worksheets/sheet1.data" ContentType="%s"/></Types>' % chart_type
+			),
+		},
+		{ "root_relationships": package_rels.replace("xl/workbook.xml", "xl/workbook.xml/") },
+		{ "root_relationships": package_rels.replace("xl/workbook.xml", "//xl/workbook.xml") },
 		{ "content_types": types.trim_suffix(">") },
 		{ "content_types": types.replace("</Types>", "</Type >") },
 		{ "content_types": types + "<Types/>" },
@@ -1120,6 +1175,15 @@ func test_strict_xlsx_checks_index_and_all_relationships_before_writing() -> voi
 		{ "relationships": rels.replace("worksheets/sheet2.xml", "./workbook.xml") },
 		{ "index": 1, "second_sheet": "<invalid/>" },
 	]
+	for target: String in [
+		"worksheets/sheet1.xml/",
+		"worksheets/sheet1.xml/.",
+		"worksheets/sheet1.xml/child/..",
+		"worksheets//sheet1.xml",
+		"//xl/worksheets/sheet1.xml",
+		"worksheets\\sheet1.xml",
+	]:
+		invalid.append({ "relationships": rels.replace("worksheets/sheet1.xml", target) })
 	for bad_id: String in [
 		"a b",
 		"1id",

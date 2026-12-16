@@ -106,7 +106,7 @@ var max_elapsed_msec: int = 0
 var cancel_token: GFCancellationView = null:
 ```
 
-在工作检查点轮询的取消视图。显式设置为 null 可解除绑定。
+在工作检查点轮询的取消视图。显式设置为 null 可解除绑定。 换绑只影响之后的取消。已登记的取消仍对正在使用预算的快照捕获生效。
 
 <a id="member-gfexecutionbudget-properties-metadata"></a>
 

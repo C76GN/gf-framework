@@ -26,7 +26,7 @@ const STAGE_ID: String = "gf.config.layout.builtin"
 ## @api public
 ## [br]
 ## @since 9.0.0
-const IMPLEMENTATION_VERSION: int = 10
+const IMPLEMENTATION_VERSION: int = 11
 
 ## XLSX 单个 ZIP 条目默认允许的压缩或解压字节数。
 ## [br]
@@ -1138,12 +1138,19 @@ func _index_xlsx_content_type(
 ) -> bool:
 	var key: String
 	if local == "Override":
-		key = _normalize_zip_path(_get_xml_attribute(parser, "PartName")).to_lower()
+		var part: String = _get_xml_attribute(parser, "PartName")
+		if not part.begins_with("/"):
+			return false
+		key = _normalize_xlsx_relationship_target("", part).to_lower()
 	else:
 		var extension: String = _get_xml_attribute(parser, "Extension").to_lower()
-		if extension != "xml":
-			return true
-		key = "*.xml"
+		if (
+			extension.is_empty()
+			or extension.contains("/")
+			or extension.contains(".")
+		):
+			return false
+		key = "*." + extension
 	var content_type: String = _get_xml_attribute(parser, "ContentType").strip_edges().to_lower()
 	if (
 		key.is_empty()
@@ -1165,7 +1172,10 @@ func _xlsx_part_type_matches(
 ) -> bool:
 	var content_type: String = types.get(
 		identity,
-		types.get("*.xml", "")
+		types.get(
+			"*." + identity.get_extension(),
+			""
+		)
 	)
 	if content_type in [
 		"",
@@ -1224,13 +1234,6 @@ func _index_xlsx_relationship(
 		if mode != "Internal":
 			return false
 	var target: String = _get_xml_attribute(parser, "Target")
-	if (
-		target.strip_edges().is_empty()
-		or target.contains(":")
-		or target.contains("#")
-		or target.contains("?")
-	):
-		return false
 	var path: String = _normalize_xlsx_relationship_target(base, target)
 	if path.is_empty():
 		return false
@@ -1953,27 +1956,31 @@ func _close_zip_session(archive_session: Dictionary) -> Error:
 	return _archive_reader.call(&"close_archive", archive_session)
 
 
-## 统一关系目标的路径分隔符；根路径相对归档根解析，其余相对工作簿目录解析，随后折叠点段。
+## 先验证目标具有部件路径的结构，再根据包根或来源目录解析点段。
 ## [br]
 ## @api private
 func _normalize_xlsx_relationship_target(base_path: String, target: String) -> String:
-	var normalized_target: String = target.replace("\\", "/")
-	if normalized_target.begins_with("/"):
-		return _normalize_zip_path(normalized_target.trim_prefix("/"))
-	return _normalize_zip_path(
-		"%s/%s"
-		% [base_path.get_base_dir(), normalized_target]
-	)
-
-
-## 折叠空段、当前目录和父目录段；父目录越过归档根时返回空串，仅做文本归一而不确认条目存在。
-## [br]
-## @api private
-func _normalize_zip_path(path: String) -> String:
+	# 在折叠点段前区分部件、目录和网络路径，绝不把目录或空段映射为现有文件。
+	if (
+		target.strip_edges().is_empty()
+		or target.contains("//")
+		or target.contains("\\")
+		or target.contains(":")
+		or target.contains("#")
+		or target.contains("?")
+		or target.get_file() in [
+			"",
+			".",
+			"..",
+		]
+	):
+		return ""
 	var stack: PackedStringArray = PackedStringArray()
-	var parts: PackedStringArray = path.split("/", false)
+	if not target.begins_with("/") and not base_path.is_empty():
+		stack = base_path.get_base_dir().split("/", false)
+	var parts: PackedStringArray = target.trim_prefix("/").split("/")
 	for part: String in parts:
-		if part.is_empty() or part == ".":
+		if part == ".":
 			continue
 		if part == "..":
 			if stack.is_empty():
@@ -2177,6 +2184,46 @@ func _xlsx_character_data(parser: XMLParser) -> String:
 	return parser.get_node_name() if parser.get_node_type() == XMLParser.NODE_CDATA else parser.get_node_data()
 
 
+## 检查特殊标记前的最后一个普通标签是否已经闭合。属性引号内的 > 不能结束标签。
+## [br]
+## @api private
+func _xlsx_markup_boundary(
+	xml: String,
+	start: int,
+	offset: int
+) -> bool:
+	if start == offset:
+		return true
+	var opening: int = xml.rfind(
+		"<",
+		offset - 1
+	)
+	var content: int = start
+	if opening >= start:
+		var index: int = opening + 1
+		while index < offset:
+			var code: int = xml.unicode_at(index)
+			if code == 34 or code == 39:
+				index = xml.find(
+					String.chr(code),
+					index + 1
+				)
+				if index < 0 or index >= offset:
+					return false
+			elif code == 62:
+				content = index + 1
+				break
+			index += 1
+		if content == start:
+			return false
+	# 也不能拼接被标记截断的字符引用。
+	var text: String = xml.substr(
+		content,
+		offset - content
+	)
+	return text.rfind("&") <= text.rfind(";")
+
+
 ## XMLParser 在指令内遇到首个 > 就会结束。两遍读取共用去掉处理指令的 UTF-8 文本。
 ## 注释与 CDATA 内的同形文字不是指令。保留文首的 XML 声明。
 ## [br]
@@ -2197,6 +2244,12 @@ func _xlsx_without_instructions(bytes: PackedByteArray, budget: GFConfigWorkBudg
 		if token == null:
 			break
 		var offset: int = token.get_start()
+		if not _xlsx_markup_boundary(
+			xml,
+			position,
+			offset
+		):
+			return PackedByteArray()
 		var opening: String = token.get_string()
 		var closing: String = "?>"
 		if opening == "<!--":

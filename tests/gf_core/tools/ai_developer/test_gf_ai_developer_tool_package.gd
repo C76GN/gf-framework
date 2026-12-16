@@ -131,6 +131,60 @@ func test_module_api_node_path_receivers_match_the_engine() -> void:
 		)
 
 
+func test_grouped_receivers_and_relative_node_paths_match_godot() -> void:
+	var script: GDScript = GDScript.new()
+	script.source_code = FileAccess.get_file_as_string("res://tests/gf_core/tools/ai_developer/module_receiver_boundaries.gd.txt")
+	var status: Error = script.reload()
+	assert_eq(status, OK)
+	if status != OK:
+		return
+	var instance: Node = script.new()
+	var child: Node = Node.new()
+	child.name = "Gf"
+	instance.add_child(child)
+	get_tree().root.add_child(instance)
+	var active: bool = Gf.has_architecture()
+	for flag: bool in [true, false]:
+		var branch: bool = flag or active
+		assert_eq(
+			GFVariantData.as_array(instance.call(&"branches", flag)),
+			[
+				branch,
+				branch,
+				branch,
+				active,
+				not flag and active,
+			]
+		)
+	assert_true(
+		is_same(
+			instance.call(&"loaded", false),
+			Gf.get_script()
+		)
+	)
+	var skipped: Variant = instance.call(&"loaded", true)
+	assert_true(skipped == null)
+	var parents: Array = GFVariantData.as_array(instance.call(&"parent_paths"))
+	assert_eq(
+		parents,
+		[
+			Gf,
+			Gf,
+			Gf,
+			active,
+		]
+	)
+	assert_eq(
+		GFVariantData.as_array(instance.call(&"child_paths")),
+		[
+			child,
+			child,
+			child,
+		]
+	)
+	instance.free()
+
+
 func test_audited_node_identities_and_native_branches_match_godot() -> void:
 	var script: GDScript = GDScript.new()
 	script.source_code = FileAccess.get_file_as_string("res://tests/gf_core/tools/ai_developer/module_node_identity.gd.txt")

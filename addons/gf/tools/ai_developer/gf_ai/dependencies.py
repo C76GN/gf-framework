@@ -45,6 +45,7 @@ class SourceToken:
 	line: int
 	raw: bool = False
 	line_break: bool = False
+	call_open: bool = False
 
 
 @dataclass(frozen=True)
@@ -749,7 +750,11 @@ def _lex_text(
 			after_value = word not in ("return", "await", "if", "elif", "while", "match", "in", "not", "and", "or", "when", "else")
 			continue
 		if punctuation and character in "().,=[]:{}$^;&+-*/%":
-			tokens.append(SourceToken("punctuation", character, line, line_break=line_break))
+			# Record the expression boundary before splitting statements or slicing initializers.
+			tokens.append(SourceToken(
+				"punctuation", character, line, line_break=line_break,
+				call_open=gdscript and character == "(" and after_value,
+			))
 			line_break = False
 			if character in "([{":
 				depth += 1

@@ -3172,12 +3172,15 @@ func test_snapshot_resumes_text_fingerprints_without_merging_equal_packed_arrays
 
 class ReentrantFrameView extends GFCancellationView:
 	var other: GFCancellationSource
+	var before_cancel: Callable
 	var polls: int = 0
 	var trigger: int = 0
 
 	func is_cancel_requested() -> bool:
 		polls += 1
 		if polls == trigger:
+			if before_cancel.is_valid():
+				before_cancel.call()
 			var _cancelled: bool = other.cancel()
 		return false
 
@@ -3191,65 +3194,183 @@ class ReentrantFrameView extends GFCancellationView:
 
 
 func test_snapshot_commit_arbitrates_reentrant_cancellation_and_late_notifications() -> void:
-	for trigger: int in range(5):
+	for detach: bool in [false, true]:
+		for trigger: int in range(5):
+			_check_snapshot_commit_cancel(trigger, detach)
+
+
+func _check_snapshot_commit_cancel(trigger: int, detach: bool) -> void:
+	var cmd: GFUndoableCommand = GFUndoableCommand.new()
+	var _old: Dictionary = cmd.try_set_snapshot_blocking("old")
+	var probe: ReentrantFrameView = ReentrantFrameView.new()
+	probe.other = GFCancellationSource.new()
+	probe.trigger = trigger
+	var total: GFExecutionBudget = GFExecutionBudget.new().bind_cancel_token(probe.other.get_token())
+	if detach:
+		var linked: int = probe.other.cancel_requested.connect(
+			func(_reason: StringName, _metadata: Dictionary) -> void:
+				var _unbound: GFExecutionBudget = total.bind_cancel_token(null),
+			CONNECT_ONE_SHOT
+		)
+		assert_eq(linked, OK)
+	var operation: GFUndoSnapshotOperation = cmd.begin_set_snapshot(
+		GFUndoSnapshotSource.take_exclusive("new"),
+		total
+	)
+	for _step: int in range(16):
+		if operation.get_stage() == &"commit":
+			break
+		var _advanced: StringName = operation.step(GFExecutionBudget.new({ "max_steps": 1 }))
+	assert_eq(
+		operation.get_stage(),
+		&"commit"
+	)
+	var frame: GFExecutionBudget = GFExecutionBudget.new({ "max_steps": 1, "cancel_token": probe })
+	var cancelled: bool = trigger in [
+		1,
+		2,
+		3,
+	]
+	var expected: StringName = &"cancelled" if cancelled else &"succeeded"
+	assert_eq(
+		operation.step(frame),
+		expected
+	)
+	assert_eq(
+		probe.other.is_cancel_requested(),
+		cancelled
+	)
+	assert_eq(
+		total.get_violation_reason(),
+		&"cancelled" if cancelled else &""
+	)
+	assert_eq(
+		GFVariantData.get_option_bool(
+			operation.get_result(),
+			"ok"
+		),
+		not cancelled
+	)
+	var _late: bool = probe.other.cancel()
+	assert_false(operation.cancel())
+	assert_eq(
+		operation.step(frame),
+		expected
+	)
+	assert_eq(
+		str(cmd.get_snapshot()),
+		"old" if cancelled else "new"
+	)
+	assert_eq(
+		probe.polls,
+		2 if trigger in [1, 2] else 3
+	)
+
+
+func test_snapshot_rebinding_only_transfers_future_cancellation() -> void:
+	for mode: String in [
+		"detached",
+		"replacement",
+		"reset",
+		"configure",
+	]:
 		var cmd: GFUndoableCommand = GFUndoableCommand.new()
-		var _old: Dictionary = cmd.try_set_snapshot_blocking("old")
-		var probe: ReentrantFrameView = ReentrantFrameView.new()
-		probe.other = GFCancellationSource.new()
-		probe.trigger = trigger
-		var total: GFExecutionBudget = GFExecutionBudget.new().bind_cancel_token(probe.other.get_token())
-		var operation: GFUndoSnapshotOperation = cmd.begin_set_snapshot(
+		var _saved: Dictionary = cmd.try_set_snapshot_blocking("old")
+		var first: GFCancellationSource = GFCancellationSource.new()
+		var next: GFCancellationSource = GFCancellationSource.new()
+		var total: GFExecutionBudget = GFExecutionBudget.new().bind_cancel_token(first.get_token())
+		var op: GFUndoSnapshotOperation = cmd.begin_set_snapshot(
 			GFUndoSnapshotSource.take_exclusive("new"),
 			total
 		)
-		for _step: int in range(16):
-			if operation.get_stage() == &"commit":
-				break
-			var _advanced: StringName = operation.step(GFExecutionBudget.new({ "max_steps": 1 }))
 		assert_eq(
-			operation.get_stage(),
-			&"commit"
+			op.step(GFExecutionBudget.new({ "max_steps": 1 })),
+			&"pending"
 		)
-		var frame: GFExecutionBudget = GFExecutionBudget.new({ "max_steps": 1, "cancel_token": probe })
-		var cancelled: bool = trigger in [
-			1,
-			2,
-			3,
-		]
-		var expected: StringName = &"cancelled" if cancelled else &"succeeded"
+		if mode in ["detached", "replacement"]:
+			total.cancel_token = next.get_token()
+			assert_true(first.cancel())
+			if mode == "replacement":
+				assert_true(next.cancel())
+		else:
+			assert_true(first.cancel())
+			if mode == "reset":
+				total.cancel_token = null
+				total.reset()
+			else:
+				var _reconfigured: GFExecutionBudget = total.configure({ "cancel_token": next.get_token() })
+		var cancelled: bool = mode != "detached"
 		assert_eq(
-			operation.step(frame),
-			expected
-		)
-		assert_eq(
-			probe.other.is_cancel_requested(),
-			cancelled
-		)
-		assert_eq(
-			total.get_violation_reason(),
-			&"cancelled" if cancelled else &""
-		)
-		assert_eq(
-			GFVariantData.get_option_bool(
-				operation.get_result(),
-				"ok"
-			),
-			not cancelled
-		)
-		var _late: bool = probe.other.cancel()
-		assert_false(operation.cancel())
-		assert_eq(
-			operation.step(frame),
-			expected
+			op.step(GFExecutionBudget.new({ "max_steps": 100 })),
+			&"cancelled" if cancelled else &"succeeded",
+			mode
 		)
 		assert_eq(
 			str(cmd.get_snapshot()),
-			"old" if cancelled else "new"
+			"old" if cancelled else "new",
+			mode
 		)
 		assert_eq(
-			probe.polls,
-			2 if trigger in [1, 2] else 3
+			total.get_violation_reason(),
+			&"cancelled" if cancelled else &"",
+			mode
 		)
+		total.cancel_token = null
+		total.reset()
+		var fresh: GFUndoSnapshotOperation = cmd.begin_set_snapshot(
+			GFUndoSnapshotSource.take_exclusive("fresh"),
+			total
+		)
+		assert_eq(
+			fresh.step(GFExecutionBudget.new({ "max_steps": 100 })),
+			&"succeeded",
+			mode
+		)
+
+
+func test_snapshot_final_poll_uses_the_current_binding_in_both_directions() -> void:
+	for change_frame: bool in [false, true]:
+		for cancel_new: bool in [false, true]:
+			var cmd: GFUndoableCommand = GFUndoableCommand.new()
+			var _saved: Dictionary = cmd.try_set_snapshot_blocking("old")
+			var total: GFExecutionBudget = GFExecutionBudget.new({ "max_steps": 100 })
+			var op: GFUndoSnapshotOperation = cmd.begin_set_snapshot(
+				GFUndoSnapshotSource.take_exclusive("new"),
+				total
+			)
+			for _index: int in range(16):
+				if op.get_stage() == &"commit":
+					break
+				var _step: StringName = op.step(GFExecutionBudget.new({ "max_steps": 1 }))
+			assert_eq(
+				op.get_stage(),
+				&"commit"
+			)
+			var frame: GFExecutionBudget = GFExecutionBudget.new({ "max_steps": 1 })
+			var watched: GFExecutionBudget = frame if change_frame else total
+			var polling: GFExecutionBudget = total if change_frame else frame
+			var first: GFCancellationSource = GFCancellationSource.new()
+			var replacement: GFCancellationSource = GFCancellationSource.new()
+			watched.cancel_token = first.get_token()
+			var probe: ReentrantFrameView = ReentrantFrameView.new()
+			probe.trigger = 4 if change_frame else 3
+			probe.other = replacement if cancel_new else first
+			probe.before_cancel = func() -> void:
+				watched.cancel_token = replacement.get_token()
+			polling.cancel_token = probe
+			assert_eq(
+				op.step(frame),
+				&"cancelled" if cancel_new else &"succeeded"
+			)
+			assert_true(probe.other.is_cancel_requested())
+			assert_eq(
+				str(cmd.get_snapshot()),
+				"old" if cancel_new else "new"
+			)
+			assert_eq(
+				watched.get_violation_reason(),
+				&"cancelled" if cancel_new else &""
+			)
 
 
 func test_snapshot_cancellation_is_terminal_at_every_checkpoint() -> void:

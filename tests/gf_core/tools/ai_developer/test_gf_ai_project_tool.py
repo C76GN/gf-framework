@@ -2945,6 +2945,31 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 				line for line, text in enumerate(script.splitlines(), 1) if text.startswith("\t\t") and count
 			])
 
+	def test_module_api_grouped_receivers_and_relative_paths_match_godot(self) -> None:
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		source = Path(__file__).with_name("module_receiver_boundaries.gd.txt").read_text(encoding="utf-8")
+		branches, loaded, parents, children = source.split("\n\n\nfunc ")[1:]
+		for body, denied, count, unresolved in (
+			(branches, "Gf.has_architecture", 5, 0),
+			(loaded, "Gf", 1, 0),
+			(parents, "Gf", 0, 4),
+			(children, "Gf", 0, 0),
+		):
+			for mode in ("strict", "report"):
+				with self.subTest(function=body.split("(")[0], mode=mode):
+					self._audit_fixture("extends Node\nfunc " + body + "\n", {"default": "allow", "deny": [denied], "mode": mode})
+					output = io.StringIO()
+					with contextlib.redirect_stdout(output):
+						code = cli.main(["validate", "--project-root", str(self.project_root)])
+					stats = json.loads(output.getvalue())["module_api_analysis"]["modules"][0]
+					blocked = count > 0 or (unresolved > 0 and mode == "strict")
+					self.assertEqual(code, int(blocked), stats)
+					self.assertEqual(stats["status"], "blocked" if blocked else "passed_with_unresolved" if unresolved else "passed")
+					self.assertEqual((stats["violation_count"], stats["unresolved_count"], stats["complete"]), (count, unresolved, not unresolved))
+					self.assertEqual([i["symbol"] for i in stats["violation"]], [denied] * count)
+					self.assertEqual([(i["symbol"], i["reason"]) for i in stats["unresolved"]], [("Gf", "autoload_path")] * unresolved)
+
 	def test_module_api_current_node_aliases_survive_field_and_local_initializers(self) -> None:
 		member = "Gf.has_architecture"
 		self._audit_fixture(

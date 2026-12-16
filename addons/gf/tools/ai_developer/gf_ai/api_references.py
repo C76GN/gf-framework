@@ -288,7 +288,10 @@ class Resolver:
 			# A ternary can select a different receiver. Do not attach a definite member to either arm.
 			if (
 				(end < len(tokens) and tokens[end].kind == "identifier" and tokens[end].value == "if")
-				or (access.start > 0 and tokens[access.start - 1].value == "else" and not punct(tokens, end, "."))
+				or (
+					access.start > 0 and tokens[access.start - 1].value == "else"
+					and end < len(tokens) and not punct(tokens, end, ".")
+				)
 			):
 				if origin := self._origin(value):
 					access.value = origin
@@ -541,7 +544,7 @@ class Resolver:
 	def _lookup(
 		self, tokens: list[SourceToken], i: int, groups: dict[int, int], source_path: str,
 		loader: bool, receiver: Binding, resolve: Callable[[str], Binding],
-	) -> tuple[str, int, str] | None:
+	) -> tuple[Binding, int, str] | None:
 		"""Return the resolved receiver, first token after it and any uncertainty."""
 		shorthand = punct(tokens, i, "$")
 		method = tokens[i].value
@@ -565,14 +568,6 @@ class Resolver:
 		uid = resource and path.startswith("uid://")
 		resolved = _resource_path(source_path, path, method) if resource and not uid else ""
 		# NodePath resolves empty and current-node segments. Parent traversal needs a live tree.
-		if receiver is _SCENE_ROOT and not path.startswith("/"):
-			path = "/root/" + path
-		nodes = [] if resource or not path.startswith("/") else [
-			part for part in path.partition(":")[0].split("/") if part not in ("", ".")
-		]
-		autoload = nodes[1] if len(nodes) >= 2 and nodes[0] == "root" else ""
-		if ".." in nodes:
-			autoload = next((part for part in nodes if part in self.autoloads), autoload)
 		if not (shorthand or inheritance):
 			close = groups.get(i + 1)
 			if close is not None and punct(tokens, end, ",") and (method in _LOADS or close == end + 1):
@@ -591,10 +586,29 @@ class Resolver:
 				return None
 			owner = self.owners.get(resource_path_identity(resolved))
 			return (owner, end, "") if owner else (method, end, "unresolved_framework_path")
-		if method in _LOOKUPS and not receiver and not path.startswith("/"):
-			first = next((part for part in path.partition(":")[0].split("/") if part not in ("", ".")), "")
-			if first in self.autoloads:
-				return method, end, "unknown_receiver"
+		nodes = [part for part in path.partition(":")[0].split("/") if part not in ("", ".")]
+		if not path.startswith("/"):
+			if receiver is _SCENE_ROOT:
+				nodes.insert(0, "root")
+			else:
+				# The scene hierarchy is not a static input. Only a traversal above the
+				# receiver can turn a relative child name into a root AutoLoad.
+				depth = 0
+				for part in nodes:
+					if part == "..":
+						depth -= 1
+					else:
+						if depth < 0 and part in self.autoloads:
+							return part, end, "autoload_path"
+						depth += 1
+				if method in _LOOKUPS and not receiver and nodes and nodes[0] in self.autoloads:
+					return method, end, "unknown_receiver"
+				return None
+		if nodes == ["root"] and (shorthand or self._native_node(receiver)):
+			return _SCENE_ROOT, end, ""
+		autoload = nodes[1] if len(nodes) >= 2 and nodes[0] == "root" else ""
+		if ".." in nodes:
+			autoload = next((part for part in nodes if part in self.autoloads), autoload)
 		if autoload in self.autoloads:
 			if method in _LOOKUPS and not self._native_node(receiver):
 				return method, end, "unknown_receiver"

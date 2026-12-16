@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFUndoSnapshotOperation" path="addons/gf/standard/command/gf_undo_snapshot_operation.gd" module="standard" extends="RefCounted" classDigest="0ba727f526565ad47f18a7d07db17ab87274b77b520b188aa08c574e63028313">
+<class name="GFUndoSnapshotOperation" path="addons/gf/standard/command/gf_undo_snapshot_operation.gd" module="standard" extends="RefCounted" classDigest="fab054bd3347bce2a0ca0eda1238ddfa6b622681b4988f2364b158e3b784a9e3">
 	<description>GFUndoSnapshotOperation: 由调用方调度的单次撤销快照捕获。使用 GFUndoableCommand.begin_set_snapshot() 获取。</description>
 	<tags>
 		<tag name="api">public</tag>
@@ -15,7 +15,7 @@
 			<signature>func step(budget: GFExecutionBudget) -&gt; StringName:</signature>
 			<description>用本次独立的时间或步数额度推进，额度耗尽时保留游标。下一次应传入新预算。
 预算检查后轮询两种视图，再与 GF 令牌、后台任务的取消登记同步裁决。
-先登记取消就不发布，先取得提交资格则之后的取消不回滚。自定义纯轮询视图只保证检查点语义。
+取消先于换绑或提交时仍会终止捕获。先解绑的旧来源不再生效。先取得提交资格则之后的取消不回滚。自定义纯轮询视图只保证检查点语义。
 命令、操作和预算由同一线程串行使用。跨线程取消请通过后台任务的取消入口。</description>
 			<tags>
 				<tag name="api">public</tag>

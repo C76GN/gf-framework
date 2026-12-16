@@ -229,9 +229,8 @@ def parentheses(tokens: list[SourceToken]) -> dict[int, int]:
 
 
 def grouping(tokens: list[SourceToken], left: int) -> bool:
-	return left == 0 or tokens[left - 1].kind != "identifier" or tokens[left - 1].value in (
-		"return", "if", "elif", "while", "in", "not", "and", "or", "await",
-	)
+	"""Only the lexer decides whether a left parenthesis continues a preceding value."""
+	return not tokens[left].call_open
 
 
 def ungroup(

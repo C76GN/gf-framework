@@ -1,0 +1,42 @@
+extends Node
+
+
+func branches(flag: bool):
+	var svc = Gf
+	var result = [
+		true if flag else Gf.has_architecture(),
+		true if flag else (Gf).has_architecture(),
+		true if flag else ((svc)).has_architecture(),
+	]
+	match (Gf).has_architecture():
+		true:
+			result.append(true)
+		_:
+			result.append(false)
+	match flag:
+		false when (Gf).has_architecture():
+			result.append(true)
+		_:
+			result.append(false)
+	return result
+
+
+func loaded(flag: bool):
+	return null if flag else (ResourceLoader).load("res://addons/gf/kernel/core/gf.gd")
+
+
+func parent_paths():
+	return [
+		get_node("../Gf"),
+		get_node_or_null(^"../Gf"),
+		$"../Gf",
+		get_node("../Gf").has_architecture(),
+	]
+
+
+func child_paths():
+	return [
+		get_node("Gf"),
+		$Gf,
+		get_node("Gf/../Gf"),
+	]

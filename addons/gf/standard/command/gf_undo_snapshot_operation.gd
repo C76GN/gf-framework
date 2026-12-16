@@ -29,6 +29,16 @@ var _source: GFUndoSnapshotSource
 ## @api private
 var _total: GFExecutionBudget
 
+## 整次预算从创建操作开始追踪，单次预算只在当前推进期间追踪。
+## [br]
+## @api private
+var _total_revision: int = 0
+
+## 此次推进开始时预算记录的取消次数。
+## [br]
+## @api private
+var _frame_revision: int = 0
+
 ## 只有命令持有提交资格。
 ## [br]
 ## @api private
@@ -70,7 +80,7 @@ var _publication: GFCancellationView.Publication = GFCancellationView.Publicatio
 ## 用本次独立的时间或步数额度推进，额度耗尽时保留游标。下一次应传入新预算。
 ## [br]
 ## 预算检查后轮询两种视图，再与 GF 令牌、后台任务的取消登记同步裁决。
-## 先登记取消就不发布，先取得提交资格则之后的取消不回滚。自定义纯轮询视图只保证检查点语义。
+## 取消先于换绑或提交时仍会终止捕获。先解绑的旧来源不再生效。先取得提交资格则之后的取消不回滚。自定义纯轮询视图只保证检查点语义。
 ## 命令、操作和预算由同一线程串行使用。跨线程取消请通过后台任务的取消入口。
 ## [br]
 ## @api public
@@ -169,6 +179,7 @@ func prepare_for_framework(
 	_status = &"pending"
 	_source = source
 	_total = total
+	_total_revision = GFExecutionBudget.cancellation_revision_for_framework(total)
 	_publish = publish
 	var claimed: bool = source != null and source.claim_for_framework(self)
 	_capture = _CAPTURE.new(
@@ -226,6 +237,10 @@ func _bounded(budget: GFExecutionBudget) -> bool:
 ## @api private
 func _run(slice: GFExecutionBudget) -> void:
 	_running = true
+	_frame_revision = GFExecutionBudget.cancellation_revision_for_framework(slice)
+	if _interrupted_by_rebinding(slice):
+		_running = false
+		return
 	if (
 		slice != null
 		and _total != null
@@ -233,7 +248,7 @@ func _run(slice: GFExecutionBudget) -> void:
 	):
 		_interrupt(_total)
 	while _status == &"pending":
-		if not _reserve(slice) or _status != &"pending":
+		if not _reserve(slice) or _interrupted_by_rebinding(slice):
 			break
 		if _stage == &"commit":
 			_commit(slice)
@@ -254,7 +269,26 @@ func _run(slice: GFExecutionBudget) -> void:
 			if slice != null and not slice.consume_steps(extra):
 				_check_slice(slice)
 				break
+	# 单步耗尽也可能经过时钟或视图回调。丢弃本次预算前记下取消。
+	if _status == &"pending":
+		var _interrupted: bool = _interrupted_by_rebinding(slice)
 	_running = false
+
+
+## 取消后换绑或重置预算不能恢复本次捕获的发布资格。正常换绑则以新视图继续执行。
+## [br]
+## @api private
+func _interrupted_by_rebinding(slice: GFExecutionBudget) -> bool:
+	if _status != &"pending":
+		return true
+	if _total != null and GFExecutionBudget.cancellation_revision_for_framework(_total) != _total_revision:
+		_total.mark_cancelled_for_framework()
+	elif slice != null and GFExecutionBudget.cancellation_revision_for_framework(slice) != _frame_revision:
+		slice.mark_cancelled_for_framework()
+	else:
+		return false
+	_fail("execution_interrupted", true)
+	return true
 
 
 ## 两种额度分别计量。只有本次的步数或时间用完能恢复。
@@ -298,9 +332,6 @@ func _check_slice(budget: GFExecutionBudget) -> void:
 ## [br]
 ## @api private
 func _commit(slice: GFExecutionBudget) -> void:
-	# 固定本次复核的来源，避免项目轮询代码重绑预算后抹掉取消证据。
-	var total_token: GFCancellationView = _total.cancel_token if _total != null else null
-	var frame_token: GFCancellationView = slice.cancel_token if slice != null else null
 	if _total != null and not _total.check_cancellation_for_framework():
 		_interrupt(_total)
 		return
@@ -317,7 +348,13 @@ func _commit(slice: GFExecutionBudget) -> void:
 	if not _publish.is_valid():
 		_fail("superseded")
 		return
-	var decision: StringName = _publication.claim(total_token, frame_token)
+	# 最后一个项目回调已返回。先核对已解绑的来源，再同步裁决当前两个来源。
+	if _interrupted_by_rebinding(slice):
+		return
+	var decision: StringName = _publication.claim(
+		_total.cancel_token if _total != null else null,
+		slice.cancel_token if slice != null else null
+	)
 	if decision != &"granted":
 		if decision == &"total":
 			_total.mark_cancelled_for_framework()
