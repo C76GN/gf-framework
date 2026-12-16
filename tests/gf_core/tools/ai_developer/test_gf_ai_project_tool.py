@@ -2925,13 +2925,16 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
 			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
 		source = Path(__file__).with_name("module_node_identity.gd.txt").read_text(encoding="utf-8")
-		nodes, methods = source.split("func methods()")
-		methods, native = methods.split("func direct()")
-		for script, symbol, count in (
+		# Keep each group below the evidence sample limit so each expression's line is checked.
+		nodes, subname_nodes, methods, subname_methods, native = source.split("\n\n\nfunc ", 5)[1:]
+		for body, symbol, count in (
 			(nodes, "Gf", 8),
-			("extends Node\nfunc methods()" + methods, "Gf.has_architecture", 8),
-			("extends Node\nfunc direct()" + native, "Gf", 0),
+			(subname_nodes, "Gf", 6),
+			(methods, "Gf.has_architecture", 8),
+			(subname_methods, "Gf.has_architecture", 6),
+			(native, "Gf", 0),
 		):
+			script = "extends Node\nfunc " + body + "\n"
 			self._audit_fixture(script, {"default": "allow", "deny": [symbol], "mode": "strict"})
 			output = io.StringIO()
 			with contextlib.redirect_stdout(output):
@@ -2969,6 +2972,28 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 					self.assertEqual((stats["violation_count"], stats["unresolved_count"], stats["complete"]), (count, unresolved, not unresolved))
 					self.assertEqual([i["symbol"] for i in stats["violation"]], [denied] * count)
 					self.assertEqual([(i["symbol"], i["reason"]) for i in stats["unresolved"]], [("Gf", "autoload_path")] * unresolved)
+
+	def test_module_api_node_subnames_do_not_change_traversal_or_imply_a_current_node(self) -> None:
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		member = "Gf.has_architecture"
+		self._audit_fixture(
+			'extends Node\nconst HERE = ^".:prop"\nvar service = Gf.get_node(HERE)\n'
+			'func run():\n\tservice.get_node_or_null(".:path/../Gf").has_architecture()\n'
+			'\tGf.get_node_or_null("child:prop").has_architecture()\n'
+			'\tGf.get_node_or_null("").has_architecture()\n'
+			'\tGf.get_node_or_null(":").has_architecture()\n'
+			'\tget_node("child:/root/Gf").has_architecture()\n'
+			'\tget_node("../Gf:prop").has_architecture()\n'
+			'\tGf.get_node_or_null(".::bad").has_architecture()\n'
+			'\tget_node_or_null("/root/Gf:p::q").has_architecture()\n',
+			{"default": "allow", "deny": [member]},
+		)
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([(i["line"], i["symbol"]) for i in stats["violation"]], [(5, member)])
+		self.assertEqual([(i["line"], i["reason"]) for i in stats["unresolved"]], [(10, "autoload_path")])
+		self.assertFalse(report["drift"]["ok"])
 
 	def test_module_api_current_node_aliases_survive_field_and_local_initializers(self) -> None:
 		member = "Gf.has_architecture"

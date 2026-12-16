@@ -195,14 +195,16 @@ func test_audited_node_identities_and_native_branches_match_godot() -> void:
 	var instance: Node = script.new()
 	add_child_autofree(instance)
 	var nodes: Array = GFVariantData.as_array(instance.call(&"nodes"))
+	nodes.append_array(GFVariantData.as_array(instance.call(&"subname_nodes")))
 	var methods: Array = GFVariantData.as_array(instance.call(&"methods"))
+	methods.append_array(GFVariantData.as_array(instance.call(&"subname_methods")))
 	assert_eq(
 		nodes.size(),
-		8
+		14
 	)
 	assert_eq(
 		methods.size(),
-		8
+		14
 	)
 	for node: Variant in nodes:
 		assert_true(is_same(node, Gf))

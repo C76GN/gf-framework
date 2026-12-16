@@ -88,6 +88,27 @@ def public_symbols(index: dict[str, Any]) -> dict[str, str]:
 	return names
 
 
+@dataclass(frozen=True)
+class _NodePath:
+	"""Navigation used by Node lookups. Subnames never participate in tree traversal."""
+
+	absolute: bool
+	names: tuple[str, ...]
+
+	@classmethod
+	def parse(cls, value: str) -> _NodePath | None:
+		# ":prop" selects the current node. Empty paths and empty interior subnames do not.
+		if not value or value == ":" or "::" in value:
+			return None
+		path = value.partition(":")[0]
+		names = tuple(part for part in path.split("/") if part not in ("", "."))
+		return cls(path.startswith("/"), names)
+
+	@property
+	def current(self) -> bool:
+		return not self.absolute and not self.names
+
+
 @dataclass
 class _Access:
 	"""A single receiver expression and the first token outside it."""
@@ -363,10 +384,8 @@ class Resolver:
 					atom, stop = path
 					if punct(tokens, stop, ","):
 						stop += 1
-					if (
-						groups.get(end + 2) == stop and atom.value.startswith(".")
-						and all(part in ("", ".") for part in atom.value.split("/"))
-					):
+					node_path = _NodePath.parse(atom.value)
+					if groups.get(end + 2) == stop and node_path is not None and node_path.current:
 						access.end = stop + 1
 						continue
 			# An enum is itself a receiver. Keep consuming grouping and preserve it in bindings.
@@ -586,10 +605,13 @@ class Resolver:
 				return None
 			owner = self.owners.get(resource_path_identity(resolved))
 			return (owner, end, "") if owner else (method, end, "unresolved_framework_path")
-		nodes = [part for part in path.partition(":")[0].split("/") if part not in ("", ".")]
-		if not path.startswith("/"):
+		node_path = _NodePath.parse(path)
+		if node_path is None:
+			return None
+		nodes = node_path.names
+		if not node_path.absolute:
 			if receiver is _SCENE_ROOT:
-				nodes.insert(0, "root")
+				nodes = ("root", *nodes)
 			else:
 				# The scene hierarchy is not a static input. Only a traversal above the
 				# receiver can turn a relative child name into a root AutoLoad.
@@ -604,7 +626,7 @@ class Resolver:
 				if method in _LOOKUPS and not receiver and nodes and nodes[0] in self.autoloads:
 					return method, end, "unknown_receiver"
 				return None
-		if nodes == ["root"] and (shorthand or self._native_node(receiver)):
+		if nodes == ("root",) and (shorthand or self._native_node(receiver)):
 			return _SCENE_ROOT, end, ""
 		autoload = nodes[1] if len(nodes) >= 2 and nodes[0] == "root" else ""
 		if ".." in nodes:
@@ -612,7 +634,7 @@ class Resolver:
 		if autoload in self.autoloads:
 			if method in _LOOKUPS and not self._native_node(receiver):
 				return method, end, "unknown_receiver"
-			if autoload in self.configured and nodes == ["root", autoload]:
+			if autoload in self.configured and nodes == ("root", autoload):
 				return autoload, end, ""
 			return autoload, end, "autoload_path"
 		return None

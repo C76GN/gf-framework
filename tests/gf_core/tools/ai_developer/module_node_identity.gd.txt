@@ -14,6 +14,17 @@ func nodes():
 	]
 
 
+func subname_nodes():
+	return [
+		Gf.get_node(".:prop"),
+		Gf.get_node_or_null(".:prop"),
+		Gf.get_node_or_null(^":prop"),
+		Gf.get_node(NodePath("./.:prop:detail/part")),
+		get_node("/root/Gf:prop"),
+		get_tree().root.get_node("Gf:child/name"),
+	]
+
+
 func methods():
 	return [
 		Gf.has_architecture(),
@@ -24,6 +35,17 @@ func methods():
 		Gf.get_node(".").has_architecture(),
 		Gf.get_node_or_null(^".").has_architecture(),
 		(get_tree().get_root() as Viewport).get_node("Gf").has_architecture(),
+	]
+
+
+func subname_methods():
+	return [
+		Gf.get_node(".:prop").has_architecture(),
+		Gf.get_node_or_null(".:prop").has_architecture(),
+		Gf.get_node_or_null(^":prop").has_architecture(),
+		Gf.get_node(NodePath("./.:prop:detail/part")).has_architecture(),
+		get_node("/root/Gf:prop").has_architecture(),
+		get_tree().root.get_node("Gf:child/name").has_architecture(),
 	]
 
 
