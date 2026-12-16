@@ -108,6 +108,11 @@ var _invalid_cancel_token: bool = false
 ## @api private
 var _violated: bool = false
 
+## 已发生的违规次数，供跨 reset 的操作识别回调中被清除的失败。
+## [br]
+## @api private
+var _violation_revision: int = 0
+
 ## 首次预算违规的稳定原因代码。
 ## [br]
 ## @api private
@@ -518,6 +523,40 @@ static func cancellation_revision_for_framework(budget: GFExecutionBudget) -> in
 	return budget._cancel_revision if budget != null else 0
 
 
+## 保存本次操作开始时的违规记录。已经违规的预算不能通过重置恢复本次资格。
+## [br]
+## @api framework_internal
+## [br]
+## @param budget: 执行预算，可为空。
+## [br]
+## @return 供本次操作比较的起点。
+static func violation_revision_for_framework(budget: GFExecutionBudget) -> int:
+	if budget == null:
+		return 0
+	return budget._violation_revision - int(budget._violated)
+
+
+## 裁决阶段只读取预算自身的状态，不调用可覆盖的检查、取消轮询或时钟。
+## [br]
+## @api framework_internal
+## [br]
+## @param budget: 执行预算，可为空。
+## [br]
+## @param revision: 操作开始时保存的违规记录。
+## [br]
+## @return 空名称表示当前可继续，否则返回违规原因。
+static func rejection_for_framework(budget: GFExecutionBudget, revision: int) -> StringName:
+	if budget == null:
+		return &""
+	if budget._violated:
+		return budget._violation_reason
+	if budget._invalid_cancel_token:
+		return &"invalid_cancel_token"
+	if budget._violation_revision != revision:
+		return &"previous_violation"
+	return &""
+
+
 ## 在不可逆操作前复核取消和已发生的违规，不读时钟或增加步数。
 ## [br]
 ## @api framework_internal
@@ -571,6 +610,7 @@ func _mark_violation(
 ) -> void:
 	if _violated:
 		return
+	_violation_revision += 1
 	_violated = true
 	_violation_reason = reason
 	_violation_message = message
@@ -592,3 +632,119 @@ func _clear_violation() -> void:
 ## @api private
 static func _is_source_span_like(value: Variant) -> bool:
 	return value is GFSourceSpan or value is Dictionary
+
+
+# --- 内部类 ---
+
+## 操作独立持有创建时的剩余额度和计时基准。预算对象仍负责当前限制及动态取消来源。
+## [br]
+## @api framework_internal
+class OperationAllowance extends RefCounted:
+
+
+	# --- 私有变量 ---
+
+	## 原始步数有限时的剩余量，负数表示未限制。
+	## [br]
+	## @api private
+	var _remaining: int = -1
+
+	## 原始时钟。
+	## [br]
+	## @api private
+	var _clock: GFClock
+
+	## 开始时沿用的计时起点。
+	## [br]
+	## @api private
+	var _start: int
+
+	## 原始时间上限。
+	## [br]
+	## @api private
+	var _duration: int
+
+
+	# --- Godot 生命周期方法 ---
+
+	## 只保存固有额度，不持有取消令牌。
+	## [br]
+	## @api private
+	func _init(budget: GFExecutionBudget) -> void:
+		if budget.max_steps > 0:
+			_remaining = maxi(
+				0,
+				budget.max_steps - budget._steps
+			)
+		_clock = budget._clock
+		_start = budget._started_msec
+		_duration = budget.max_elapsed_msec
+
+
+	# --- 框架内部方法 ---
+
+	## 限制已预付一步的批次。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param requested: 当前预算允许的批次大小。
+	## [br]
+	## @return 在初始额度内可完成的批次大小。
+	func available(requested: int) -> int:
+		return requested if _remaining < 0 else mini(
+			requested,
+			_remaining + 1
+		)
+
+
+	## 用原时钟检查整次期限。相同配置可复用预算刚完成的时间检查。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param budget: 当前整次预算。
+	## [br]
+	## @param checked: 当前预算是否刚完成检查。
+	## [br]
+	## @return 未超出原始时间上限时返回 true。
+	func within_time(budget: GFExecutionBudget, checked: bool) -> bool:
+		if _duration <= 0:
+			return true
+		if (
+			checked
+			and budget._clock == _clock
+			and budget._started_msec == _start
+			and budget.max_elapsed_msec == _duration
+		):
+			return true
+		if _clock.get_monotonic_msec() - _start <= _duration:
+			return true
+		budget._mark_violation(
+			&"time_limit_exceeded",
+			"Execution time limit exceeded.",
+			null
+		)
+		return false
+
+
+	## 同时记入当前预算和操作自身的固定额度。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param budget: 当前整次预算。
+	## [br]
+	## @param amount: 本次工作项数。
+	## [br]
+	## @return 两套限制都允许本次工作时返回 true。
+	func consume(budget: GFExecutionBudget, amount: int) -> bool:
+		if not budget.consume_steps(amount):
+			return false
+		if _remaining >= 0:
+			if amount > _remaining:
+				budget._mark_violation(
+					&"step_limit_exceeded",
+					"Execution step limit exceeded.",
+					null
+				)
+				return false
+			_remaining -= amount
+		return within_time(budget, true)

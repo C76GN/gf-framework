@@ -29,6 +29,21 @@ var _source: GFUndoSnapshotSource
 ## @api private
 var _total: GFExecutionBudget
 
+## 捕获时固定的原始步数和期限。
+## [br]
+## @api private
+var _allowance: GFExecutionBudget.OperationAllowance
+
+## 整次操作开始时的预算违规记录。
+## [br]
+## @api private
+var _total_violations: int = 0
+
+## 本次推进开始时的预算违规记录。
+## [br]
+## @api private
+var _frame_violations: int = 0
+
 ## 整次预算从创建操作开始追踪，单次预算只在当前推进期间追踪。
 ## [br]
 ## @api private
@@ -179,6 +194,9 @@ func prepare_for_framework(
 	_status = &"pending"
 	_source = source
 	_total = total
+	if total != null:
+		_allowance = GFExecutionBudget.OperationAllowance.new(total)
+	_total_violations = GFExecutionBudget.violation_revision_for_framework(total)
 	_total_revision = GFExecutionBudget.cancellation_revision_for_framework(total)
 	_publish = publish
 	var claimed: bool = source != null and source.claim_for_framework(self)
@@ -237,16 +255,16 @@ func _bounded(budget: GFExecutionBudget) -> bool:
 ## @api private
 func _run(slice: GFExecutionBudget) -> void:
 	_running = true
+	_frame_violations = GFExecutionBudget.violation_revision_for_framework(slice)
 	_frame_revision = GFExecutionBudget.cancellation_revision_for_framework(slice)
 	if _interrupted_by_rebinding(slice):
 		_running = false
 		return
-	if (
-		slice != null
-		and _total != null
-		and not _total.check()
-	):
-		_interrupt(_total)
+	if slice != null and _total != null:
+		if not _total.check():
+			_interrupt(_total)
+		elif _status == &"pending" and not _allowance.within_time(_total, true):
+			_interrupt(_total)
 	while _status == &"pending":
 		if not _reserve(slice) or _interrupted_by_rebinding(slice):
 			break
@@ -257,13 +275,15 @@ func _run(slice: GFExecutionBudget) -> void:
 			_available(slice),
 			_available(_total)
 		)
+		if _allowance != null:
+			available = _allowance.available(available)
 		var extra: int = _capture.advance(available)
 		_stage = _capture.stage
 		if not _report["ok"]:
 			_finish(&"failed")
 			break
 		if extra > 0:
-			if _total != null and not _total.consume_steps(extra):
+			if _total != null and not _allowance.consume(_total, extra):
 				_interrupt(_total)
 				break
 			if slice != null and not slice.consume_steps(extra):
@@ -305,7 +325,7 @@ func _reserve(slice: GFExecutionBudget) -> bool:
 			return false
 	if _status != &"pending":
 		return false
-	if _total != null and not _total.consume_steps():
+	if _total != null and not _allowance.consume(_total, 1):
 		_interrupt(_total)
 		return false
 	return true
@@ -338,7 +358,12 @@ func _commit(slice: GFExecutionBudget) -> void:
 	if _status != &"pending":
 		return
 	if slice != null and not slice.check_cancellation_for_framework():
-		_interrupt(slice)
+		_check_slice(slice)
+		return
+	if _status != &"pending":
+		return
+	if _total != null and not _allowance.within_time(_total, false):
+		_interrupt(_total)
 		return
 	if _status != &"pending":
 		return
@@ -368,12 +393,21 @@ func _commit(slice: GFExecutionBudget) -> void:
 func _check_boundary(slice: GFExecutionBudget, publish: bool) -> bool:
 	if _interrupted_by_rebinding(slice):
 		return false
+	var total_reason: StringName = GFExecutionBudget.rejection_for_framework(_total, _total_violations)
+	var frame_reason: StringName = GFExecutionBudget.rejection_for_framework(slice, _frame_violations)
+	var can_resume: bool = frame_reason in [&"step_limit_exceeded", &"time_limit_exceeded"]
+	var frame_failed: bool = frame_reason != &"" and not can_resume
+	if total_reason != &"" or frame_failed:
+		_fail("execution_interrupted")
+		return false
 	var decision: StringName = _publication.decide(
 		_total.cancel_token if _total != null else null,
 		slice.cancel_token if slice != null else null,
-		publish
+		publish and not can_resume
 	)
-	if decision in [&"pending", &"granted"]:
+	if decision == &"pending":
+		return not publish
+	if decision == &"granted":
 		return true
 	if decision == &"total":
 		_total.mark_cancelled_for_framework()
@@ -415,3 +449,4 @@ func _finish(status: StringName) -> void:
 	_publish = Callable()
 	_source = null
 	_total = null
+	_allowance = null

@@ -35,6 +35,22 @@ signal history_changed(snapshot: Dictionary)
 ## [br]
 const _GF_ASYNC_WAIT_SUPPORT = preload("res://addons/gf/standard/common/gf_async_wait_support.gd")
 
+## 历史条目也需要保留容器身份，包含命令自己的外层字段。
+## [br]
+## @api private
+const _ENTRY_CAPTURE = preload("res://addons/gf/standard/command/gf_undo_snapshot_capture.gd")
+
+## 按条目限制复制成本，给已准入的快照留出外层字典和元数据的空间。
+## [br]
+## @api private
+## [br]
+## @schema _ENTRY_LIMITS: Maximum graph depth, visits and estimated bytes per serialized command.
+const _ENTRY_LIMITS: Dictionary = {
+	"max_depth": 256,
+	"max_items": 1_000_000,
+	"max_estimated_bytes": 64 * 1024 * 1024,
+}
+
 
 # --- 公共变量 ---
 
@@ -610,7 +626,13 @@ func serialize_history() -> Array[Dictionary]:
 ## [br]
 ## @schema return: Dictionary with undo and redo Array[Dictionary] stacks.
 func serialize_full_history() -> Dictionary:
-	return { "undo": _serialize_stack(_undo_stack), "redo": _serialize_stack(_redo_stack), }
+	var undo: Array[Dictionary] = _serialize_stack(_undo_stack)
+	if undo.size() != _undo_stack.size():
+		return {}
+	var redo_entries: Array[Dictionary] = _serialize_stack(_redo_stack)
+	if redo_entries.size() != _redo_stack.size():
+		return {}
+	return { "undo": undo, "redo": redo_entries }
 
 
 ## 通过构造器从纯数据恢复撤销栈。
@@ -690,6 +712,12 @@ func deserialize_full_history(data: Dictionary, command_builder: Callable) -> vo
 		push_error("[GFCommandHistoryUtility][command_history_utility.full_history_builder_invalid] Cannot deserialize_full_history: the supplied builder Callable is invalid.")
 		return
 
+	var undo: Variant = data.get("undo")
+	var redo_entries: Variant = data.get("redo")
+	if not undo is Array or not redo_entries is Array:
+		push_error("[GFCommandHistoryUtility][command_history_utility.history_stacks_invalid] Full history requires undo and redo arrays.")
+		return
+
 	var lifecycle_serial: int = _lifecycle_serial
 	var operation_serial: int = _begin_history_operation()
 	if not _is_history_operation_current(operation_serial, lifecycle_serial):
@@ -698,7 +726,7 @@ func deserialize_full_history(data: Dictionary, command_builder: Callable) -> vo
 	var restored_undo_stack: Array[GFUndoableCommand] = []
 	var restored_redo_stack: Array[GFUndoableCommand] = []
 	if not _try_deserialize_stack(
-		GFVariantData.get_option_array(data, "undo"),
+		GFVariantData.as_array(undo),
 		command_builder,
 		restored_undo_stack,
 		"deserialize_full_history",
@@ -708,7 +736,7 @@ func deserialize_full_history(data: Dictionary, command_builder: Callable) -> vo
 		_finish_history_operation(operation_serial)
 		return
 	if not _try_deserialize_stack(
-		GFVariantData.get_option_array(data, "redo"),
+		GFVariantData.as_array(redo_entries),
 		command_builder,
 		restored_redo_stack,
 		"deserialize_full_history",
@@ -854,11 +882,33 @@ func _serialize_stack(stack: Array[GFUndoableCommand]) -> Array[Dictionary]:
 	var arr: Array[Dictionary] = []
 	for cmd: GFUndoableCommand in stack:
 		if cmd.has_method("serialize"):
-			arr.append(GFVariantData.to_dictionary(cmd.call("serialize")))
+			var entry: Variant = _copy_history_entry(cmd.call("serialize"))
+			if not entry is Dictionary:
+				return []
+			arr.append(entry)
 		else:
 			arr.append({ "snapshot": cmd.get_snapshot() })
 
 	return arr
+
+
+## 按条目复制纯值图。仅在所有阶段均成功后交给调用方，避免原生深复制截断或拆散共享容器。
+## [br]
+## @api private
+func _copy_history_entry(entry: Variant) -> Variant:
+	if not entry is Dictionary:
+		push_error("[GFCommandHistoryUtility][command_history_utility.serialization_type_invalid] A serialized command must return a Dictionary.")
+		return null
+	var capture: _ENTRY_CAPTURE = _ENTRY_CAPTURE.new(entry, _ENTRY_LIMITS)
+	while capture.stage != &"commit" and capture.report["ok"]:
+		var _extra: int = capture.advance(1024)
+	if not capture.report["ok"]:
+		push_error(
+			"[GFCommandHistoryUtility][command_history_utility.history_entry_invalid] History entry capture failed: %s at %s."
+			% [capture.report["error_kind"], capture.report["error_path"]]
+		)
+		return null
+	return capture.result
 
 
 ## 注入后立即拒绝未就绪的命令。提交前复查，防止后续构建器改变前面命令的状态。
@@ -889,8 +939,13 @@ func _try_deserialize_stack(
 			push_error("[GFCommandHistoryUtility][command_history_utility.history_entry_type_invalid] %s failed: history entries must be Dictionary values." % operation_name)
 			return false
 
-		var command_data: Dictionary = data
-		var restored_cmd: GFUndoableCommand = _build_command(command_builder, command_data)
+		var command_data: Variant = _copy_history_entry(data)
+		if not command_data is Dictionary:
+			return false
+		var restored_cmd: GFUndoableCommand = _build_command(
+			command_builder,
+			GFVariantData.as_dictionary(command_data)
+		)
 		if not _is_history_operation_current(operation_serial, lifecycle_serial):
 			return false
 		if not is_instance_valid(restored_cmd):

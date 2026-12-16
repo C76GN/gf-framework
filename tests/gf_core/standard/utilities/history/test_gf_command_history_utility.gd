@@ -1801,6 +1801,125 @@ func test_deserialize_history_failure_preserves_existing_stacks() -> void:
 
 
 ## 验证 max_history_size 超限清理 (FIFO抛弃)。
+class CustomHistoryCommand extends GFUndoableCommand:
+	func serialize() -> Dictionary:
+		return { "snapshot": get_snapshot() }
+
+
+func test_history_roundtrip_preserves_graph_identity_and_depth_per_command() -> void:
+	var shared: Dictionary = {
+		"items": [42],
+		"packed": PackedByteArray([3]),
+	}
+	var deep: Variant = 42
+	for _index: int in 128:
+		deep = [deep]
+	for custom: bool in [false, true]:
+		_history.clear()
+		var first: GFUndoableCommand = CustomHistoryCommand.new() if custom else GFUndoableCommand.new()
+		var last: GFUndoableCommand = CustomHistoryCommand.new() if custom else GFUndoableCommand.new()
+		var _first_report: Dictionary = first.try_set_snapshot_blocking(
+			[
+				shared,
+				shared,
+				shared.items,
+				shared.packed,
+			]
+		)
+		var _last_report: Dictionary = last.try_set_snapshot_blocking(deep)
+		_history.record(first)
+		_history.record(last)
+		assert_true(_history.undo_last())
+		var data: Dictionary = _history.serialize_full_history()
+		var builder: Callable = func(entry: Dictionary) -> GFUndoableCommand:
+			var command: GFUndoableCommand = GFUndoableCommand.new()
+			var _report: Dictionary = command.try_set_snapshot_blocking(entry["snapshot"])
+			entry.clear()
+			return command
+		var undo_entries: Array = data["undo"]
+		_history.deserialize_history(undo_entries, builder)
+		_assert_restored_aliases()
+		_history.deserialize_full_history(data, builder)
+		_assert_restored_aliases()
+		var restored: Variant = _history.get_redo_history()[0].get_snapshot()
+		for _index: int in 128:
+			if not restored is Array or GFVariantData.as_array(restored).size() != 1:
+				fail_test("历史快照的嵌套数组被截断。")
+				return
+			restored = restored[0]
+		assert_true(is_same(restored, 42))
+		var saved_entry: Dictionary = undo_entries[0]
+		assert_true(saved_entry.has("snapshot"))
+		var saved: Array = saved_entry["snapshot"]
+		assert_eq(
+			GFVariantData.as_array(saved[2]),
+			[42]
+		)
+
+
+func _assert_restored_aliases() -> void:
+	var value: Array = _history.get_undo_history()[0].get_snapshot()
+	var box: Dictionary = value[0]
+	assert_true(
+		is_same(
+			box,
+			value[1]
+		)
+	)
+	assert_true(
+		is_same(
+			box["items"],
+			value[2]
+		)
+	)
+	assert_true(
+		is_same(
+			box["packed"],
+			value[3]
+		)
+	)
+	var items: Array = value[2]
+	items.append(73)
+
+
+func test_full_restore_rejects_uncopyable_entries_and_malformed_stacks() -> void:
+	_history.record(GFUndoableCommand.new())
+	_history.record(GFUndoableCommand.new())
+	assert_true(_history.undo_last())
+	var undo_stack: Array[GFUndoableCommand] = _history.get_undo_history()
+	var redo_stack: Array[GFUndoableCommand] = _history.get_redo_history()
+	var builder: Callable = func(_row: Dictionary) -> GFUndoableCommand:
+		return GFUndoableCommand.new()
+	var cycle: Array = []
+	cycle.append(cycle)
+	_history.deserialize_full_history(
+		{
+			"undo": [{}],
+			"redo": [
+				{ "snapshot": cycle },
+			],
+		},
+		builder
+	)
+	cycle.clear()
+	assert_push_error("[GFCommandHistoryUtility][command_history_utility.history_entry_invalid] History entry capture failed: cycle at $[0].value[0].")
+	_assert_history_identity(
+		undo_stack,
+		redo_stack,
+		"条目无法完整复制"
+	)
+	_history.deserialize_full_history(
+		{ "undo": [], "redo": 1 },
+		builder
+	)
+	assert_push_error("[GFCommandHistoryUtility][command_history_utility.history_stacks_invalid] Full history requires undo and redo arrays.")
+	_assert_history_identity(
+		undo_stack,
+		redo_stack,
+		"无效的重做栈"
+	)
+
+
 func test_serialize_full_history_roundtrip() -> void:
 	var cmd1: GFUndoableCommand = GFUndoableCommand.new()
 	var cmd2: GFUndoableCommand = GFUndoableCommand.new()
@@ -3168,6 +3287,182 @@ func test_snapshot_resumes_text_fingerprints_without_merging_equal_packed_arrays
 		GFVariantData.as_array(cmd.get_snapshot()),
 		restored
 	)
+
+
+class CaptureClock extends GFClock:
+	var now: int = 0
+
+	func get_monotonic_msec() -> int:
+		return now
+
+
+func test_snapshot_total_allowance_survives_reset_reconfiguration_and_clock_replacement() -> void:
+	for mode: String in [
+		"reset",
+		"configure",
+		"raise",
+		"time",
+		"clock",
+		"enough",
+	]:
+		var cmd: GFUndoableCommand = GFUndoableCommand.new()
+		var _saved: Dictionary = cmd.try_set_snapshot_blocking("old")
+		var clock: CaptureClock = CaptureClock.new()
+		var timed: bool = mode in ["time", "clock"]
+		var limit: int = 4 if timed or mode == "enough" else 3
+		var total: GFExecutionBudget = GFExecutionBudget.new(
+			{ "max_steps": limit, "max_elapsed_msec": 5 },
+			clock
+		)
+		var op: GFUndoSnapshotOperation = cmd.begin_set_snapshot(
+			GFUndoSnapshotSource.take_exclusive("new"),
+			total
+		)
+		assert_eq(
+			op.step(GFExecutionBudget.new({ "max_steps": 3 })),
+			&"pending"
+		)
+		assert_eq(
+			total.get_steps(),
+			3
+		)
+		if timed:
+			clock.now = 100
+		match mode:
+			"clock":
+				assert_true(total.set_clock(CaptureClock.new()))
+			"configure", "time", "enough":
+				var _configured: GFExecutionBudget = total.configure({ "cancel_token": GFCancellationSource.new().get_token() })
+			"raise":
+				total.max_steps = 40
+			_:
+				total.reset()
+		var ok: bool = mode == "enough"
+		assert_eq(
+			op.step(GFExecutionBudget.new({ "max_steps": 10 })),
+			&"succeeded" if ok else &"failed",
+			mode
+		)
+		assert_eq(
+			str(cmd.get_snapshot()),
+			"new" if ok else "old",
+			mode
+		)
+		if not ok:
+			assert_eq(
+				total.get_violation_reason(),
+				&"time_limit_exceeded" if timed else &"step_limit_exceeded",
+				mode
+			)
+
+
+class FinalBudgetView extends GFCancellationView:
+	var budget: GFExecutionBudget
+	var mode: String
+	var polls: int = 0
+	var trigger: int = 3
+
+	func is_cancel_requested() -> bool:
+		polls += 1
+		if polls == trigger:
+			match mode:
+				"steps":
+					var _consumed: bool = budget.consume_steps(2)
+				"token":
+					var _configured: GFExecutionBudget = budget.configure({ "cancel_token": 1 })
+				"output", "cleared":
+					var _allowed: bool = budget.check_output_length(2)
+					if mode == "cleared":
+						budget.reset()
+		return false
+
+
+	func get_cancel_reason() -> StringName:
+		return &""
+
+
+	func get_cancel_requested_msec() -> int:
+		return 0
+
+
+func test_snapshot_commit_resumes_if_final_total_poll_exhausts_only_the_frame() -> void:
+	var cmd: GFUndoableCommand = GFUndoableCommand.new()
+	var _saved: Dictionary = cmd.try_set_snapshot_blocking("old")
+	var total: GFExecutionBudget = GFExecutionBudget.new({ "max_steps": 10 })
+	var op: GFUndoSnapshotOperation = cmd.begin_set_snapshot(
+		GFUndoSnapshotSource.take_exclusive("new"),
+		total
+	)
+	assert_eq(
+		op.step(GFExecutionBudget.new({ "max_steps": 3 })),
+		&"pending"
+	)
+	var probe: FinalBudgetView = FinalBudgetView.new()
+	probe.budget = GFExecutionBudget.new({ "max_steps": 1 })
+	probe.mode = "steps"
+	probe.trigger = 4
+	var _bound: GFExecutionBudget = total.bind_cancel_token(probe)
+	assert_eq(
+		op.step(probe.budget),
+		&"pending"
+	)
+	assert_eq(
+		probe.budget.get_violation_reason(),
+		&"step_limit_exceeded"
+	)
+	assert_eq(
+		str(cmd.get_snapshot()),
+		"old"
+	)
+	assert_eq(
+		op.step(GFExecutionBudget.new({ "max_steps": 1 })),
+		&"succeeded"
+	)
+	assert_eq(
+		str(cmd.get_snapshot()),
+		"new"
+	)
+
+
+func test_snapshot_last_callback_cannot_publish_after_a_budget_rejection() -> void:
+	for mode: String in [
+		"steps",
+		"output",
+		"token",
+		"cleared",
+		"control",
+	]:
+		var cmd: GFUndoableCommand = GFUndoableCommand.new()
+		var _saved: Dictionary = cmd.try_set_snapshot_blocking("old")
+		var probe: FinalBudgetView = FinalBudgetView.new()
+		probe.mode = mode
+		probe.budget = GFExecutionBudget.new({ "max_steps": 4, "max_output_length": 1 })
+		var op: GFUndoSnapshotOperation = cmd.begin_set_snapshot(
+			GFUndoSnapshotSource.take_exclusive("new"),
+			probe.budget
+		)
+		assert_eq(
+			op.step(GFExecutionBudget.new({ "max_steps": 3 })),
+			&"pending"
+		)
+		var frame: GFExecutionBudget = GFExecutionBudget.new({ "max_steps": 1, "cancel_token": probe })
+		var ok: bool = mode == "control"
+		assert_eq(
+			op.step(frame),
+			&"succeeded" if ok else &"failed",
+			mode
+		)
+		assert_eq(probe.polls, 3)
+		assert_eq(
+			str(cmd.get_snapshot()),
+			"new" if ok else "old"
+		)
+		_history.clear()
+		_history.record(cmd)
+		assert_eq(
+			_history.can_undo(),
+			ok
+		)
 
 
 class SnapshotExitClock extends GFClock:
