@@ -501,13 +501,16 @@ func _fail(reason: String, cancelled: bool = false) -> void:
 ## [br]
 ## @api private
 func _finish(status: StringName) -> void:
+	if _status != &"pending":
+		return
 	_status = status
+	var close: Callable = _close
+	_close = Callable()
+	if close.is_valid():
+		close.call()
+	# 游标和预算都可能持有项目对象。终态、解锁和通知完成后才允许析构回调重入。
 	_capture = null
 	_publish = Callable()
 	_source = null
 	_total = null
 	_allowance = null
-	var close: Callable = _close
-	_close = Callable()
-	if close.is_valid():
-		close.call()

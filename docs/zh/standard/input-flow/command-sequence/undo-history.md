@@ -175,4 +175,4 @@ redo_button.disabled = not initial_state["can_redo"]
 
 异步可撤销命令应使用历史工具的异步入口。同步 `undo_last()` / `redo()` 只有调用命令后才能看到返回值是否为 `Signal`；此时返回 `false` 只表示历史栈没有提交移动，不表示命令在返回 `Signal` 前启动的同步或 deferred 副作用已撤销。不能在执行前确定模式的调用方应统一使用异步入口；如果命令需要取消，应在项目命令里显式实现可取消逻辑。超时只告警并继续持有历史锁，不能取消已经开始的命令副作用。
 
-`deserialize_history(data, builder, budget)` 和 `deserialize_full_history(data, builder, budget)` 会先在独立候选栈中验证全部条目、调用 builder 并注入依赖，全部成功后才原子替换当前 undo/redo 栈。无效 builder、非 Dictionary 条目或任一 builder 返回非 `GFUndoableCommand` 时都会报告错误，并完整保留调用前的两个历史栈。builder 自身产生的外部副作用仍属于项目代码责任，框架只保证历史栈提交的原子性。
+`deserialize_history(data, builder, budget)` 和 `deserialize_full_history(data, builder, budget)` 会先在独立候选栈中验证全部条目、调用 builder 并注入依赖，全部成功后才原子替换当前 undo/redo 栈。无效 builder、非 Dictionary 条目或任一 builder 返回非 `GFUndoableCommand` 时都会报告错误，并完整保留调用前的两个历史栈。旧命令在提交终态通知完成后释放。此时收回输入不会改变恢复结果，生命周期重置会产生新的状态通知。全局恢复失败时框架用原命令核验回滚，构建器对项目数据造成的外部副作用仍由项目负责。

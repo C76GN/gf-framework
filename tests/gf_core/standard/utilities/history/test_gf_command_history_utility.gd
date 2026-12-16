@@ -20,6 +20,168 @@ func after_each() -> void:
 
 # --- 测试：record ---
 
+class ReleasingCommand extends GFUndoableCommand:
+	var on_release: Callable
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE and on_release.is_valid():
+			on_release.call()
+
+
+func test_restore_releases_old_commands_only_after_terminal_notification() -> void:
+	for full: bool in [false, true]:
+		for action: String in [
+			"reclaim",
+			"cancel",
+			"dispose",
+			"init",
+		]:
+			_assert_restore_release(full, action)
+
+
+func _assert_restore_release(full: bool, action: String) -> void:
+	var observed: Array[Dictionary] = []
+	var notifications: Array[Dictionary] = []
+	var observe: Callable = func(state: Dictionary) -> void:
+		notifications.append(state)
+	var _connected: Error = _history.history_changed.connect(observe) as Error
+	var target: Dictionary = {
+		"undo": [{}, {}],
+		"redo": [{}],
+	}
+	var source: GFUndoSnapshotSource = GFUndoSnapshotSource.take_exclusive(target if full else target["undo"])
+	var operations: Array[GFUndoSnapshotOperation] = []
+	var old: ReleasingCommand = ReleasingCommand.new()
+	old.on_release = func() -> void:
+		var current: GFUndoSnapshotOperation = operations[0]
+		assert_eq(
+			current.get_status(),
+			&"succeeded"
+		)
+		assert_true(
+			GFVariantData.get_option_bool(
+				current.get_result(),
+				"ok"
+			)
+		)
+		observed.append(_history.get_history_state())
+		assert_eq(
+			observed[-1],
+			notifications[-1]
+		)
+		match action:
+			"reclaim":
+				var _returned: Variant = source.reclaim()
+			"cancel":
+				assert_false(current.cancel())
+			"dispose":
+				_history.dispose()
+			"init":
+				_history.init()
+	_history.record(old)
+	old = null
+	if not full:
+		assert_true(_history.undo_last())
+	var builder: Callable = func(_item: Dictionary) -> GFUndoableCommand:
+		return GFUndoableCommand.new()
+	var operation: GFUndoSnapshotOperation = _history.begin_deserialize_history(
+		source,
+		builder,
+		full
+	)
+	operations.append(operation)
+	assert_eq(
+		operation.step(GFExecutionBudget.new({ "max_steps": 200 })),
+		&"succeeded"
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			operation.get_result(),
+			"ok"
+		)
+	)
+	assert_eq(
+		GFVariantData.get_option_string(
+			operation.get_result(),
+			"error_kind"
+		),
+		""
+	)
+	assert_eq(
+		observed.size(),
+		1
+	)
+	assert_false(
+		GFVariantData.get_option_bool(
+			observed[0],
+			"is_processing_operation"
+		)
+	)
+	assert_eq(
+		GFVariantData.get_option_int(
+			observed[0],
+			"undo_count"
+		),
+		2
+	)
+	assert_eq(
+		GFVariantData.get_option_int(
+			observed[0],
+			"redo_count"
+		),
+		1 if full else 0
+	)
+	assert_eq(
+		notifications[-1],
+		_history.get_history_state()
+	)
+	assert_eq(
+		_history.undo_count,
+		0 if action in ["dispose", "init"] else 2
+	)
+	_history.history_changed.disconnect(observe)
+	_history.clear()
+
+
+func _record_releasing_command(observed: Array[Dictionary]) -> void:
+	var old: ReleasingCommand = ReleasingCommand.new()
+	old.on_release = func() -> void:
+		observed.append(_history.get_history_state())
+	_history.record(old)
+
+
+func test_clear_and_capacity_changes_retire_both_stacks_after_publication() -> void:
+	for trim: bool in [false, true]:
+		var observed: Array[Dictionary] = []
+		var notifications: Array[Dictionary] = []
+		var observe: Callable = func(state: Dictionary) -> void:
+			notifications.append(state)
+		var _connected: Error = _history.history_changed.connect(observe) as Error
+		for index: int in 4:
+			_record_releasing_command(observed)
+		assert_true(_history.undo_last())
+		assert_true(_history.undo_last())
+		if trim:
+			_history.max_history_size = 1
+		else:
+			_history.clear()
+		assert_eq(
+			observed.size(),
+			2 if trim else 4
+		)
+		for state: Dictionary in observed:
+			assert_eq(
+				state,
+				notifications[-1]
+			)
+			assert_eq(
+				state,
+				_history.get_history_state()
+			)
+		_history.history_changed.disconnect(observe)
+		_history.clear()
+
+
 func test_history_notifications_publish_bounded_independent_state_and_skip_noops() -> void:
 	var snapshots: Array[Dictionary] = []
 	var _connected: Error = (

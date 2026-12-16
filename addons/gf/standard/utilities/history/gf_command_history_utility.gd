@@ -61,7 +61,7 @@ var max_history_size: int:
 		if normalized_size == _max_history_size:
 			return
 		_max_history_size = normalized_size
-		_trim_history_stacks()
+		var _retired: Array[Array] = _replace_stacks(_undo_stack, _redo_stack)
 		_publish_history_changed()
 
 ## 当前撤销栈深度。
@@ -205,16 +205,7 @@ var _button_subscriptions: Array[GFLifetimeSubscription] = []
 ## [br]
 ## @api public
 func init() -> void:
-	var previous_state: Dictionary = get_history_state()
-	_disconnect_stall_warning_observer()
-	_lifecycle_serial += 1
-	_undo_stack = []
-	_redo_stack = []
-	_is_processing_async = false
-	_is_processing_history_operation = false
-	_active_operation_serial = 0
-	if previous_state != get_history_state():
-		_publish_history_changed()
+	_reset_history()
 
 
 ## 释放命令历史并取消等待中的异步历史操作。
@@ -224,16 +215,7 @@ func dispose() -> void:
 	for token: GFLifetimeSubscription in _button_subscriptions.duplicate():
 		var _cancelled: bool = token.cancel()
 	_button_subscriptions.clear()
-	var previous_state: Dictionary = get_history_state()
-	_disconnect_stall_warning_observer()
-	_lifecycle_serial += 1
-	_undo_stack.clear()
-	_redo_stack.clear()
-	_is_processing_async = false
-	_is_processing_history_operation = false
-	_active_operation_serial = 0
-	if previous_state != get_history_state():
-		_publish_history_changed()
+	_reset_history()
 
 
 # --- 公共方法 ---
@@ -268,7 +250,7 @@ func record(cmd: GFUndoableCommand) -> void:
 	if lifecycle_serial != _lifecycle_serial:
 		return
 	if cmd.can_record_snapshot_for_framework():
-		_record_internal(cmd)
+		var _retired: Array[Array] = _record_internal(cmd)
 		_publish_history_changed()
 
 
@@ -324,7 +306,7 @@ func execute_command(cmd: GFUndoableCommand) -> Variant:
 	if not _is_history_operation_current(operation_serial, lifecycle_serial):
 		_finish_history_operation(operation_serial)
 		return result
-	_record_internal(cmd)
+	var _retired: Array[Array] = _record_internal(cmd)
 	_finish_history_operation(operation_serial)
 	return result
 
@@ -531,8 +513,7 @@ func clear() -> void:
 
 	if _undo_stack.is_empty() and _redo_stack.is_empty():
 		return
-	_undo_stack.clear()
-	_redo_stack.clear()
+	var _retired: Array[Array] = _replace_stacks([], [])
 	_publish_history_changed()
 
 
@@ -593,6 +574,47 @@ func get_undo_history() -> Array[GFUndoableCommand]:
 ## @return 重做历史的浅拷贝。
 func get_redo_history() -> Array[GFUndoableCommand]:
 	return _redo_stack.duplicate()
+
+
+## 为一次全局恢复保留原命令、双栈顺序及快照版本。凭证只在当前生命周期内有效，不可序列化。
+## [br]
+## @api framework_internal
+## [br]
+## @return 忙碌时返回空字典。调用方须在写入前和回滚后核验 matches。
+## [br]
+## @schema return: Dictionary with two zero-argument Callables, matches and restore, both returning bool.
+func create_history_checkpoint() -> Dictionary:
+	if _is_processing_history_operation or _is_publishing_history_state:
+		return {}
+	var serial: int = _lifecycle_serial
+	var capacity: int = _max_history_size
+	var undo: Array[GFUndoableCommand] = get_undo_history()
+	var redo_entries: Array[GFUndoableCommand] = get_redo_history()
+	var versions: PackedInt64Array = _snapshot_versions(undo, redo_entries)
+	var valid: Callable = func() -> bool:
+		return (
+			serial == _lifecycle_serial
+			and capacity == _max_history_size
+			and not _is_processing_history_operation
+			and not _is_publishing_history_state
+			and versions == _snapshot_versions(undo, redo_entries)
+		)
+	var matches: Callable = func() -> bool:
+		return (
+			valid.call()
+			and _undo_stack == undo
+			and _redo_stack == redo_entries
+		)
+	var restore: Callable = func() -> bool:
+		if not valid.call():
+			return false
+		var _retired: Array[Array] = _replace_stacks(
+			undo.duplicate(),
+			redo_entries.duplicate()
+		)
+		_publish_history_changed()
+		return true
+	return { "matches": matches, "restore": restore }
 
 
 ## 同步保存撤销栈。只有成功时才提供 data，合法空栈也会成功。
@@ -814,6 +836,42 @@ func bind_history_buttons(undo_button: BaseButton, redo_button: BaseButton) -> G
 
 # --- 私有/辅助方法 ---
 
+## 用同一个边界发布双栈。调用者必须持有返回值到通知结束，避免旧命令在替换中途析构。
+## [br]
+## @api private
+func _replace_stacks(undo: Array[GFUndoableCommand], redo_entries: Array[GFUndoableCommand]) -> Array[Array]:
+	var retired: Array[Array] = [_undo_stack, _redo_stack]
+	_undo_stack = _bounded_stack(undo)
+	_redo_stack = _bounded_stack(redo_entries)
+	return retired
+
+
+## 重置两条栈和锁。旧命令的释放只能观察到完成后的生命周期。
+## [br]
+## @api private
+func _reset_history() -> void:
+	var previous_state: Dictionary = get_history_state()
+	_disconnect_stall_warning_observer()
+	_lifecycle_serial += 1
+	var _retired: Array[Array] = _replace_stacks([], [])
+	_is_processing_async = false
+	_is_processing_history_operation = false
+	_active_operation_serial = 0
+	if previous_state != get_history_state():
+		_publish_history_changed()
+
+
+## 原命令可能在外部持有期间被同值的新快照替换。只比较序列化值无法发现这种修改。
+## [br]
+## @api private
+func _snapshot_versions(undo: Array[GFUndoableCommand], redo_entries: Array[GFUndoableCommand]) -> PackedInt64Array:
+	var versions: PackedInt64Array = PackedInt64Array()
+	for stack: Array in [undo, redo_entries]:
+		for cmd: GFUndoableCommand in stack:
+			var _added: bool = versions.append(GFUndoableCommand.snapshot_revision_for_framework(cmd))
+	return versions
+
+
 ## 保持快照发射顺序；通知期间只允许生命周期重置，其状态变化合并到后续一次发射。
 ## [br]
 ## @api private
@@ -847,44 +905,18 @@ func _reject_history_notification_mutation() -> bool:
 ## [br]
 ## @api private
 ## [br]
-func _record_internal(cmd: GFUndoableCommand) -> void:
+func _record_internal(cmd: GFUndoableCommand) -> Array[Array]:
 	_undo_stack.push_back(cmd)
-	_redo_stack.clear()
-
-	_trim_undo_stack()
+	return _replace_stacks(_undo_stack, [])
 
 
-## 按容量移除撤销栈最早的命令；容量为零时不裁剪。
+## 仅在超出非零容量时分配新数组。原数组的生命周期由发布方管理。
 ## [br]
 ## @api private
-## [br]
-func _trim_undo_stack() -> void:
-	if max_history_size <= 0 or _undo_stack.size() <= max_history_size:
-		return
-
-	var overflow: int = _undo_stack.size() - max_history_size
-	_undo_stack = _undo_stack.slice(overflow)
-
-
-## 按容量移除重做栈最早的命令；容量为零时不裁剪。
-## [br]
-## @api private
-## [br]
-func _trim_redo_stack() -> void:
-	if max_history_size <= 0 or _redo_stack.size() <= max_history_size:
-		return
-
-	var overflow: int = _redo_stack.size() - max_history_size
-	_redo_stack = _redo_stack.slice(overflow)
-
-
-## 依次按当前容量裁剪撤销栈与重做栈。
-## [br]
-## @api private
-## [br]
-func _trim_history_stacks() -> void:
-	_trim_undo_stack()
-	_trim_redo_stack()
+func _bounded_stack(stack: Array[GFUndoableCommand]) -> Array[GFUndoableCommand]:
+	if _max_history_size <= 0 or stack.size() <= _max_history_size:
+		return stack
+	return stack.slice(stack.size() - _max_history_size)
 
 
 ## 同步只选择是否允许阻塞，沿用分步操作的全部检查点。
@@ -954,10 +986,11 @@ func _publish_transfer(_operation: GFUndoSnapshotOperation, cursor: _TRANSFER) -
 	if cursor.restoring:
 		if not cursor.undo.all(cursor.ready) or not cursor.redo.all(cursor.ready):
 			return false
-		_undo_stack = cursor.undo
-		_redo_stack = cursor.redo
-		_trim_history_stacks()
-	return cursor.deliver()
+	if not cursor.deliver():
+		return false
+	if cursor.restoring:
+		cursor.retired = _replace_stacks(cursor.undo, cursor.redo)
+	return true
 
 
 ## 架构可用时，依次调用命令支持的 inject_dependencies 与 inject。
@@ -1047,7 +1080,8 @@ func _complete_undo_operation(
 		_finish_history_operation(operation_serial)
 		return false
 	_redo_stack.push_back(committed_cmd)
-	_trim_redo_stack()
+	var _retired: Array[GFUndoableCommand] = _redo_stack
+	_redo_stack = _bounded_stack(_redo_stack)
 	_finish_history_operation(operation_serial)
 	return true
 
@@ -1078,7 +1112,8 @@ func _complete_redo_operation(
 		_finish_history_operation(operation_serial)
 		return false
 	_undo_stack.push_back(committed_cmd)
-	_trim_undo_stack()
+	var _retired: Array[GFUndoableCommand] = _undo_stack
+	_undo_stack = _bounded_stack(_undo_stack)
 	_finish_history_operation(operation_serial)
 	return true
 

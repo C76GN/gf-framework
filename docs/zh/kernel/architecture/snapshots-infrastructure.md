@@ -48,7 +48,14 @@ if capture_result["ok"]:
 
 capture 使用固定的两次观察协议，而不是“重试直到稳定”：先按注册顺序冻结 Model，并在全局捕获中随后冻结命令历史；再按相反顺序重新读取命令历史和所有 Model，要求两次 JSON 状态完全相同，同时在每个 callback 前后复核 registry identity 与稳定 key。这样，后序 `Model.to_dict()` 改写已经捕获的前序 Model，或 History serializer 改写任何 Model 时，捕获都会显式失败且不返回 `snapshot`。复核 callback 仍处于同一 snapshot gate 内，重入 capture/restore 只会得到 `busy` Result。
 
-自定义历史服务的 `serialize_full_history(budget)` 必须返回含布尔 `ok` 的字典，成功时 `data` 为完整历史字典。`deserialize_full_history(data, builder, budget)` 也必须显式返回 `{"ok": true}` 或失败结果。架构事务在这两个调用中都显式传入 `null` 允许同步阻塞。同步与异步捕获、稳定性复核和回滚基线只接受成功载荷。提交与回滚都先查恢复结果，再比较读回值。恢复失败时，即使目标恰好等于旧值也不会被当作成功。全局快照中 `command_history` 只保存载荷。
+自定义历史服务的 `serialize_full_history(budget)` 必须返回含布尔 `ok` 的字典，成功时 `data` 为完整历史字典。`deserialize_full_history(data, builder, budget)` 也必须显式返回 `{"ok": true}` 或失败结果。架构事务在这两个调用中都显式传入 `null` 允许同步阻塞。同步与异步捕获、稳定性复核和回滚基线只接受成功载荷。提交先检查恢复结果，再比较读回值。即使目标恰好等于旧值，恢复失败也不会被当作成功。全局快照中 `command_history` 只保存载荷。
+
+**自定义服务迁移**　参与含历史的全局恢复时，还需实现 `create_history_checkpoint() -> Dictionary`。它为本次事务固定原双栈，返回两个无参 Callable。两者都要返回布尔值。缺少方法、凭证格式错误或首次核验失败会在写入 Model 前被拒绝。普通保存和仅恢复 Model 无需凭证。
+
+- `matches` 无副作用地核对当前服务的原命令、顺序和数据版本，包括共享与独立引用关系。只比较序列化值无法完成核验。
+- `restore` 在当前服务和生命周期仍有效时换回凭证保留的原状态。仅在确认已恢复时返回 `true`。若自定义命令允许原地修改业务字段，服务需冻结这部分数据或核验版本。
+
+同步和异步恢复共用上述协议。内置服务保留双栈的浅副本、原命令及其快照版本。未提交且原栈仍在时跳过恢复，不再调用构建器。若已替换双栈后读回失败，直接换回原命令。Model 回滚完成后再次检查两端的值和历史凭证。服务被替换、原快照已被改写、回滚回调失败或最终核验不通过时，结果为 `rolled_back=false`。进程内凭证不写入存档，成功加载 JSON 后如何重建共享引用仍由项目的存档格式决定。
 
 有限次数的读取无法为任意带写副作用的 getter 证明最终状态，因此 `Model.to_dict()` 与命令历史 `serialize_full_history(budget)` 的契约是：对整个快照域无副作用，并在同一 capture 事务中返回确定性结果。GF 不会为计数器、时间、随机值、惰性写缓存或跨对象改写做猜测式收敛；只要两次观察不同就 fail closed。成功 Result 表示正序冻结与反序复核观察到同一份 JSON 状态，不表示 GF 接受有副作用的 serializer。
 

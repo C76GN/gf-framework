@@ -40,6 +40,13 @@ var undo: Array[GFUndoableCommand] = []
 ## @api framework_internal
 var redo: Array[GFUndoableCommand] = []
 
+## 保持被替换的命令存活，直到操作发布终态、解锁并完成通知。
+## [br]
+## @api framework_internal
+## [br]
+## @schema retired: Old undo and redo command arrays, empty before publication.
+var retired: Array[Array] = []
+
 
 # --- 私有变量 ---
 

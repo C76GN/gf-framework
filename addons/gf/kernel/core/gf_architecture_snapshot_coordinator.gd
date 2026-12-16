@@ -258,126 +258,17 @@ func restore_global_snapshot(data: Dictionary, command_builder: Callable = Calla
 	var restore_generation: int = _begin_snapshot_transaction()
 	if restore_generation == 0:
 		return _make_restore_busy_failure()
-	var validation_result: Dictionary = _validate_global_snapshot(data, command_builder)
-	if not _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
-		validation_result,
-		"ok",
-		false
-	):
-		return _finish_restore_transaction(restore_generation, validation_result)
-
-	var models_data: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.get_option_dictionary(data, "models")
-	var plan_result: Dictionary = _build_model_restore_plan(models_data)
-	if not _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
-		plan_result,
-		"ok",
-		false
-	):
-		return _finish_restore_transaction(restore_generation, plan_result)
-	var model_entries: Array = _GF_VARIANT_ACCESS_SCRIPT.get_option_array(plan_result, "entries")
-
-	var history_util: Object = null
-	var history_before: Dictionary = {}
-	var history_target: Dictionary = {}
-	if data.has("command_history"):
-		history_util = _get_dictionary_object(validation_result, "history_store")
-		if history_util == null:
-			return _finish_restore_transaction(
-				restore_generation,
-				_make_restore_failure(&"validate", "The command history storage target became invalid after validation.")
-			)
-		var history_baseline_result: Dictionary = _capture_history_state(history_util)
-		if not (
-			_GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
-				history_baseline_result,
-				"ok",
-				false
-			)
-		):
-			return _finish_restore_transaction(
-				restore_generation,
-				_make_restore_failure(
-					&"validate",
-					_GF_VARIANT_ACCESS_SCRIPT.get_option_string(
-						history_baseline_result,
-						"error",
-						"Could not read the command history restore baseline."
-					)
-				)
-			)
-		history_before = _GF_VARIANT_ACCESS_SCRIPT.get_option_dictionary(history_baseline_result, "snapshot")
-		history_target = (_GF_VARIANT_ACCESS_SCRIPT.get_option_dictionary(data, "command_history").duplicate(true))
-
+	var plan: Dictionary = _prepare_global_restore(data, command_builder)
+	if not plan["ok"]:
+		return _finish_restore_transaction(restore_generation, plan)
+	var model_entries: Array = plan["entries"]
 	var models_result: Dictionary = _apply_model_restore_plan(model_entries)
-	if not _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
-		models_result,
-		"ok",
-		false
-	):
-		return _finish_restore_transaction(restore_generation, models_result)
-
-	if history_util != null:
-		if not _is_command_history_store_current(history_util):
-			var _models_rollback_succeeded: bool = _rollback_model_restore_entries(model_entries)
-			return _finish_restore_transaction(
-				restore_generation,
-				_make_restore_failure(
-					&"commit",
-					"The command history storage target changed before commit.",
-					false
-				)
-			)
-		var history_apply_result: Dictionary = _apply_and_verify_history_state(
-			history_util,
-			history_target,
-			command_builder
-		)
-		if not (
-			_GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
-				history_apply_result,
-				"ok",
-				false
-			)
-		):
-			var global_rolled_back: bool = _rollback_global_restore(
-				history_util,
-				history_before,
-				command_builder,
-				model_entries,
-				_GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
-					history_apply_result,
-					"target_current",
-					false
-				)
-			)
-			return _finish_restore_transaction(
-				restore_generation,
-				_make_restore_failure(
-					&"commit",
-					"The command history state after application does not match the target snapshot.",
-					global_rolled_back
-				)
-			)
-		if not _model_restore_entries_match_state(model_entries, "target"):
-			var global_rolled_back: bool = _rollback_global_restore(
-				history_util,
-				history_before,
-				command_builder,
-				model_entries,
-				true
-			)
-			return _finish_restore_transaction(
-				restore_generation,
-				_make_restore_failure(
-					&"commit",
-					"The aggregate Model state after command history commit does not match the target snapshot.",
-					global_rolled_back
-				)
-			)
-	return _finish_restore_transaction(
-		restore_generation,
-		_make_restore_success()
+	var result: Dictionary = _complete_global_restore(
+		plan,
+		command_builder,
+		models_result
 	)
+	return _finish_restore_transaction(restore_generation, result)
 
 
 ## 分帧恢复全局快照中的 Model 状态和可选命令历史。
@@ -407,126 +298,17 @@ func restore_global_snapshot_async(
 	var restore_generation: int = _begin_snapshot_transaction()
 	if restore_generation == 0:
 		return _make_restore_busy_failure()
-	var validation_result: Dictionary = _validate_global_snapshot(data, command_builder)
-	if not _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
-		validation_result,
-		"ok",
-		false
-	):
-		return _finish_restore_transaction(restore_generation, validation_result)
-
-	var models_data: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.get_option_dictionary(data, "models")
-	var plan_result: Dictionary = _build_model_restore_plan(models_data)
-	if not _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
-		plan_result,
-		"ok",
-		false
-	):
-		return _finish_restore_transaction(restore_generation, plan_result)
-	var model_entries: Array = _GF_VARIANT_ACCESS_SCRIPT.get_option_array(plan_result, "entries")
-
-	var history_util: Object = null
-	var history_before: Dictionary = {}
-	var history_target: Dictionary = {}
-	if data.has("command_history"):
-		history_util = _get_dictionary_object(validation_result, "history_store")
-		if history_util == null:
-			return _finish_restore_transaction(
-				restore_generation,
-				_make_restore_failure(&"validate", "The command history storage target became invalid after validation.")
-			)
-		var history_baseline_result: Dictionary = _capture_history_state(history_util)
-		if not (
-			_GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
-				history_baseline_result,
-				"ok",
-				false
-			)
-		):
-			return _finish_restore_transaction(
-				restore_generation,
-				_make_restore_failure(
-					&"validate",
-					_GF_VARIANT_ACCESS_SCRIPT.get_option_string(
-						history_baseline_result,
-						"error",
-						"Could not read the command history restore baseline."
-					)
-				)
-			)
-		history_before = _GF_VARIANT_ACCESS_SCRIPT.get_option_dictionary(history_baseline_result, "snapshot")
-		history_target = (_GF_VARIANT_ACCESS_SCRIPT.get_option_dictionary(data, "command_history").duplicate(true))
-
+	var plan: Dictionary = _prepare_global_restore(data, command_builder)
+	if not plan["ok"]:
+		return _finish_restore_transaction(restore_generation, plan)
+	var model_entries: Array = plan["entries"]
 	var models_result: Dictionary = await _apply_model_restore_plan_async(model_entries, options)
-	if not _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
-		models_result,
-		"ok",
-		false
-	):
-		return _finish_restore_transaction(restore_generation, models_result)
-
-	if history_util != null:
-		if not _is_command_history_store_current(history_util):
-			var _models_rollback_succeeded: bool = _rollback_model_restore_entries(model_entries)
-			return _finish_restore_transaction(
-				restore_generation,
-				_make_restore_failure(
-					&"commit",
-					"The command history storage target changed before asynchronous commit.",
-					false
-				)
-			)
-		var history_apply_result: Dictionary = _apply_and_verify_history_state(
-			history_util,
-			history_target,
-			command_builder
-		)
-		if not (
-			_GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
-				history_apply_result,
-				"ok",
-				false
-			)
-		):
-			var global_rolled_back: bool = _rollback_global_restore(
-				history_util,
-				history_before,
-				command_builder,
-				model_entries,
-				_GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
-					history_apply_result,
-					"target_current",
-					false
-				)
-			)
-			return _finish_restore_transaction(
-				restore_generation,
-				_make_restore_failure(
-					&"commit",
-					"The command history state after application does not match the target snapshot.",
-					global_rolled_back
-				)
-			)
-		if not _model_restore_entries_match_state(model_entries, "target"):
-			var global_rolled_back: bool = _rollback_global_restore(
-				history_util,
-				history_before,
-				command_builder,
-				model_entries,
-				true
-			)
-			return _finish_restore_transaction(
-				restore_generation,
-				_make_restore_failure(
-					&"commit",
-					"The aggregate Model state after command history commit does not match the target snapshot.",
-					global_rolled_back
-				)
-			)
-	return _finish_restore_transaction(
-		restore_generation,
-		_make_restore_success()
+	var result: Dictionary = _complete_global_restore(
+		plan,
+		command_builder,
+		models_result
 	)
+	return _finish_restore_transaction(restore_generation, result)
 
 
 # --- 私有/辅助方法 ---
@@ -1029,7 +811,13 @@ func _supports_history_transfer(store: Object, restoring: bool) -> bool:
 	if not restoring:
 		return true
 	var restore: Callable = Callable(store, "deserialize_full_history")
-	return restore.is_valid() and restore.get_argument_count() == 3
+	var checkpoint: Callable = Callable(store, "create_history_checkpoint")
+	return (
+		restore.is_valid()
+		and restore.get_argument_count() == 3
+		and checkpoint.is_valid()
+		and checkpoint.get_argument_count() == 0
+	)
 
 
 ## 历史服务必须显式确认成功，拒绝空字典和可转换为真值的非布尔标志。
@@ -1076,26 +864,103 @@ func _capture_history_state(history_util: Object) -> Dictionary:
 	return _make_capture_success(history_state.duplicate(true))
 
 
-## 向仍为当前目标的历史服务写入目标深拷贝，再读回比较 JSON 状态；分别报告内容一致与目标身份有效，不自行回滚失败写入。
+## 两种入口共享恢复计划。JSON 仅用于持久化和读回校验，原命令及共享关系由进程内凭证保留。
 ## [br]
 ## @api private
-func _apply_and_verify_history_state(
-	history_util: Object,
-	target: Dictionary,
-	command_builder: Callable
+func _prepare_global_restore(data: Dictionary, command_builder: Callable) -> Dictionary:
+	var validation: Dictionary = _validate_global_snapshot(data, command_builder)
+	if not validation["ok"]:
+		return validation
+	var plan: Dictionary = _build_model_restore_plan(_GF_VARIANT_ACCESS_SCRIPT.get_option_dictionary(data, "models"))
+	if not plan["ok"] or not validation.has("history_store"):
+		return plan
+	var store: Object = _get_dictionary_object(validation, "history_store")
+	if not _is_command_history_store_current(store):
+		return _make_restore_failure(&"validate", "The command history storage target changed before checkpoint creation.")
+	var checkpoint: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.as_dictionary(store.call("create_history_checkpoint"))
+	for key: String in ["matches", "restore"]:
+		var item: Variant = checkpoint.get(key)
+		var action: Callable = item if item is Callable else Callable()
+		if not action.is_valid() or action.get_argument_count() != 0:
+			return _make_restore_failure(&"validate", "The command history checkpoint requires matches() and restore().")
+	plan["history_store"] = store
+	plan["checkpoint"] = checkpoint.duplicate()
+	var baseline: Dictionary = _capture_history_state(store)
+	if not baseline["ok"]:
+		return _make_restore_failure(
+			&"validate",
+			_GF_VARIANT_ACCESS_SCRIPT.get_option_string(baseline, "error")
+		)
+	if not _check_history_checkpoint(plan, "matches"):
+		return _make_restore_failure(&"validate", "The command history checkpoint does not match the live baseline.")
+	plan["history_before"] = baseline["snapshot"]
+	plan["history_target"] = _GF_VARIANT_ACCESS_SCRIPT.get_option_dictionary(data, "command_history").duplicate(true)
+	return plan
+
+
+## 凭证只可作用于原服务。自定义回调可能替换服务，且必须明确返回布尔值。
+## [br]
+## @api private
+func _check_history_checkpoint(plan: Dictionary, action: String) -> bool:
+	var store: Object = _get_dictionary_object(plan, "history_store")
+	if not _is_command_history_store_current(store):
+		return false
+	var checkpoint: Dictionary = plan["checkpoint"]
+	var callback: Callable = checkpoint[action]
+	if not callback.is_valid():
+		return false
+	var result: Variant = callback.call()
+	return (
+		result is bool
+		and result
+		and _is_command_history_store_current(store)
+	)
+
+
+## Model 阶段可能跨帧。历史未提交时不回放构建器，提交后遇到读回或聚合校验失败才需要换回原栈。
+## [br]
+## @api private
+func _complete_global_restore(
+	plan: Dictionary,
+	command_builder: Callable,
+	models_result: Dictionary
 ) -> Dictionary:
-	if not _supports_history_transfer(history_util, true):
-		return { "ok": false, "target_current": false, }
-	if not _is_command_history_store_current(history_util):
-		return { "ok": false, "target_current": false, }
-	var applied: Variant = history_util.call(
+	if not plan.has("history_store"):
+		return models_result
+	var entries: Array = plan["entries"]
+	if not models_result["ok"]:
+		if models_result["rolled_back"]:
+			models_result["rolled_back"] = _verify_global_rollback(plan)
+		return models_result
+	if not _check_history_checkpoint(plan, "matches"):
+		var _models_restored: bool = _rollback_model_restore_entries(entries)
+		return _make_restore_failure(&"commit", "The command history storage target or its baseline changed before commit.")
+	var store: Object = plan["history_store"]
+	var target: Dictionary = plan["history_target"]
+	var applied: Variant = store.call(
 		"deserialize_full_history",
 		target.duplicate(true),
 		command_builder,
 		null
 	)
-	var matches: bool = _history_result_ok(applied) and _history_state_matches(history_util, target)
-	return { "ok": matches, "target_current": _is_command_history_store_current(history_util), }
+	var error: String = ""
+	if not _history_result_ok(applied) or not _history_state_matches(store, target):
+		error = "The command history state after application does not match the target snapshot."
+	elif not _model_restore_entries_match_state(entries, "target") or not _is_command_history_store_current(store):
+		error = "The aggregate state after command history commit does not match the target snapshot."
+	else:
+		return _make_restore_success()
+	var history_restored: bool = _check_history_checkpoint(plan, "matches") or _check_history_checkpoint(plan, "restore")
+	var models_restored: bool = _rollback_model_restore_entries(entries, entries)
+	return _make_restore_failure(
+		&"commit",
+		error,
+		(
+			history_restored
+			and models_restored
+			and _verify_global_rollback(plan)
+		)
+	)
 
 
 ## 首次读取、提交复核和回滚复核必须使用相同的结果校验和 JSON 转换。
@@ -1109,34 +974,23 @@ func _history_state_matches(history_util: Object, expected_state: Dictionary) ->
 	)
 
 
-## 先在历史目标仍有效时尝试恢复历史，再逆序恢复 Model，最后再次复核两类状态；任一恢复或身份检查失败都返回 false。
+## Model 回滚与两端读回均可能触发项目回调，最后再查原命令身份与版本。
 ## [br]
 ## @api private
-func _rollback_global_restore(
-	history_util: Object,
-	history_before: Dictionary,
-	command_builder: Callable,
-	model_entries: Array,
-	history_target_current: bool
-) -> bool:
-	var history_rolled_back: bool = false
-	if (history_target_current and _is_command_history_store_current(history_util)):
-		var history_rollback_result: Dictionary = _apply_and_verify_history_state(
-			history_util,
-			history_before,
-			command_builder
+func _verify_global_rollback(plan: Dictionary) -> bool:
+	var store: Object = _get_dictionary_object(plan, "history_store")
+	return (
+		_is_command_history_store_current(store)
+		and _history_state_matches(
+			store,
+			_GF_VARIANT_ACCESS_SCRIPT.get_option_dictionary(plan, "history_before")
 		)
-		history_rolled_back = _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
-			history_rollback_result,
-			"ok",
-			false
+		and _model_restore_entries_match_state(
+			_GF_VARIANT_ACCESS_SCRIPT.get_option_array(plan, "entries"),
+			"before"
 		)
-	var models_rolled_back: bool = _rollback_model_restore_entries(model_entries, model_entries)
-	if history_rolled_back:
-		history_rolled_back = _history_state_matches(history_util, history_before)
-	if models_rolled_back:
-		models_rolled_back = _model_restore_entries_match_state(model_entries, "before")
-	return history_rolled_back and models_rolled_back
+		and _check_history_checkpoint(plan, "matches")
+	)
 
 
 ## 要求输入键与当前 Model 稳定键集合完全一致，记录各目标原状态及目标状态深拷贝；读取基线期间目标变化会令整个计划失败。
