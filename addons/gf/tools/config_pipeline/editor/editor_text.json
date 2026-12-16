@@ -2189,10 +2189,6 @@
     "en": "Duplicate field declaration: %s.",
     "zh_CN": "字段声明重复：%s。"
   },
-  "config_pipeline.validation.duplicate_cell_value": {
-    "en": "An XLSX cell cannot contain multiple value elements.",
-    "zh_CN": "同一个 XLSX 单元格不能包含多个值节点。"
-  },
   "config_pipeline.validation.duplicate_enum_symbol_or_value": {
     "en": "Enum symbols and integer values must each be unique.",
     "zh_CN": "枚举符号和整数值必须分别唯一。"
@@ -2309,9 +2305,17 @@
     "en": "Byte amount must be nonnegative.",
     "zh_CN": "字节数不能为负数。"
   },
+  "config_pipeline.validation.invalid_cell_content": {
+    "en": "An XLSX cell must have a single compatible value source.",
+    "zh_CN": "XLSX 单元格只能有一个与类型匹配的值来源。"
+  },
   "config_pipeline.validation.invalid_cell_references": {
     "en": "Structured XLSX requires unique cells with exact row and column references.",
     "zh_CN": "结构化 XLSX 单元格必须唯一，并具有确切的行列引用。"
+  },
+  "config_pipeline.validation.invalid_cell_text": {
+    "en": "An XLSX text or value element cannot contain child elements.",
+    "zh_CN": "XLSX 文本或值节点内不能嵌套子元素。"
   },
   "config_pipeline.validation.invalid_element": {
     "en": "An element must be a single value. Collections, objects and executable references are unsupported.",
@@ -2374,8 +2378,8 @@
     "zh_CN": "行数据必须是 Dictionary。"
   },
   "config_pipeline.validation.invalid_row_cells": {
-    "en": "Structured XLSX requires unique cells within the declared row and column limits.",
-    "zh_CN": "结构化 XLSX 的单元格必须唯一且位于声明的行列范围内。"
+    "en": "XLSX requires unique cells within the declared row and column limits.",
+    "zh_CN": "XLSX 的单元格必须唯一且位于声明的行列范围内。"
   },
   "config_pipeline.validation.invalid_scalar_type": {
     "en": "A structured scalar must declare an explicit scalar value type.",
@@ -2392,6 +2396,10 @@
   "config_pipeline.validation.invalid_sheet_row_reference": {
     "en": "Structured XLSX requires explicit positive row references.",
     "zh_CN": "结构化 XLSX 需要显式的正数行号。"
+  },
+  "config_pipeline.validation.invalid_sheet_rows": {
+    "en": "XLSX rows must be unique children of sheetData.",
+    "zh_CN": "XLSX 行必须直接位于 sheetData 下，且行号不能重复。"
   },
   "config_pipeline.validation.invalid_sheet_selection": {
     "en": "sheet_names must be an array and cannot combine with sheet_name or sheet_index.",

@@ -1707,6 +1707,127 @@ func test_sheet_order_requires_unambiguous_relationships_and_ignores_extensions(
 			assert_eq(item_name, "correct")
 
 
+func test_strict_xlsx_export_rejects_ambiguous_sources_and_keeps_the_last_good_resource() -> void:
+	var rows: Array[PackedStringArray] = [
+		PackedStringArray(
+			[
+				"id",
+				"name",
+				"power",
+			]
+		),
+		PackedStringArray(
+			[
+				"1",
+				"ABC",
+				"9",
+			]
+		),
+	]
+	var root: String = "user://gf_cell_" + GFUuid.generate_v4()
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.table_name = &"items"
+	source.schema = _make_item_schema()
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = &"items"
+	profile.output_path = _track_path(root + ".tres")
+	profile.sources.append(source)
+	var options: Dictionary = { "strict": true, "write_manifest": false }
+	var sheet: String = _xlsx_sheet_xml(rows).replace('t="inlineStr"><is><t>9</t></is>', 't="n"><v>9</v>')
+	var plain: String = "<is><t>ABC</t></is>"
+	var nested: String = '<q:label xmlns:q="urn:metadata"><![CDATA[0]]></q:label>'
+	var fixtures: Array[String] = [
+		sheet,
+		sheet.replace("<v>9</v>", "<v>9<!--split--><![CDATA[0]]></v>"),
+		sheet.replace(
+			"<v>9</v>",
+			"<v>9" + nested + "</v>"
+		),
+		sheet.replace("<v>9</v>", "<v>9<label>0</label></v>"),
+		sheet.replace("<v>9</v>", "<v>9<extLst/></v>"),
+		sheet.replace(
+			plain,
+			"<is><t>ABC" + nested + "</t></is>"
+		),
+		sheet.replace(
+			plain,
+			plain + "<is><t>XYZ</t></is>"
+		),
+		sheet.replace(
+			plain,
+			"<is/>" + plain
+		),
+		sheet.replace(
+			plain,
+			plain + "<v>XYZ</v>"
+		),
+		sheet.replace(
+			plain,
+			"<v>XYZ</v>" + plain
+		),
+		sheet.replace(
+			plain,
+			"<other>" + plain + "</other>"
+		),
+		sheet.replace(
+			plain,
+			plain + '</c><c r="B2" t="inlineStr"><is><t>XYZ</t></is>'
+		),
+		sheet.replace(
+			plain + "</c>",
+			plain + '</c><c r="B2"/>'
+		),
+		sheet.replace("</sheetData>", '<row r="2"><c r="B2"><v>8</v></c></row></sheetData>'),
+	]
+	var expected_digest: String = ""
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	for index: int in fixtures.size():
+		source.source_path = _write_xlsx_with_xml_overrides(
+			root + "_%d.xlsx" % index,
+			"Items",
+			rows,
+			{ "worksheet": fixtures[index] }
+		)
+		var dry: Dictionary = pipeline.export_profile(
+			profile,
+			options.merged({ "dry_run": true })
+		)
+		var saved: Dictionary = pipeline.export_profile(profile, options)
+		assert_eq(
+			GFVariantData.get_option_bool(dry, "success"),
+			index < 2,
+			fixtures[index]
+		)
+		assert_eq(
+			GFVariantData.get_option_bool(saved, "success"),
+			index < 2,
+			fixtures[index]
+		)
+		if index < 2:
+			expected_digest = FileAccess.get_sha256(profile.output_path)
+		else:
+			assert_eq(
+				FileAccess.get_sha256(profile.output_path),
+				expected_digest
+			)
+		var loaded: GFConfigDatabaseResource = _load_database_resource(profile.output_path)
+		assert_not_null(loaded)
+		if loaded != null:
+			var first: Dictionary = loaded.tables[0].records[0]
+			assert_eq(
+				GFVariantData.get_option_int(first, "id"),
+				1
+			)
+			assert_eq(
+				GFVariantData.get_option_string(first, "name"),
+				"ABC"
+			)
+			assert_eq(
+				GFVariantData.get_option_float(first, "power"),
+				9.0 if index == 0 else 90.0
+			)
+
+
 func test_xlsx_phonetic_runs_are_not_cell_text() -> void:
 	var phonetic: String = '<rPh sb="0" eb="2"><t>トウキョウ</t></rPh>'
 	var rich_text: String = "<r><t>東</t></r><r><t>京</t></r>"

@@ -436,6 +436,7 @@ func test_strict_xlsx_checks_value_elements_instead_of_text_segments() -> void:
 		"<v>1</v><v>8</v>",
 		"<v/><v>8</v>",
 		"<v>1</v><v/>",
+		"<v>1<label><![CDATA[8]]></label></v>",
 		"<v>1<!--split-->8</v>",
 		"<v>1<![CDATA[8]]></v>",
 	]:
@@ -455,7 +456,7 @@ func test_strict_xlsx_checks_value_elements_instead_of_text_segments() -> void:
 			GFConfigPipelineReaderStage.new().read_source(source, options),
 			options
 		)
-		if content.count("<v") == 2:
+		if content.count("<v") == 2 or content.contains("<label>"):
 			assert_false(
 				GFVariantData.get_option_bool(result, "success"),
 				content

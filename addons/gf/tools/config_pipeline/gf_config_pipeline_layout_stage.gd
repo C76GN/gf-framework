@@ -26,7 +26,7 @@ const STAGE_ID: String = "gf.config.layout.builtin"
 ## @api public
 ## [br]
 ## @since 9.0.0
-const IMPLEMENTATION_VERSION: int = 17
+const IMPLEMENTATION_VERSION: int = 18
 
 ## XLSX 单个 ZIP 条目默认允许的压缩或解压字节数。
 ## [br]
@@ -717,6 +717,7 @@ func _read_xlsx_shared_strings(
 	var current_text: String = ""
 	var in_shared_string: bool = false
 	var in_text: bool = false
+	var strict: bool = GFVariantData.get_option_bool(options, "strict")
 	var ignored_depth: int = 0
 	var read_error: Error = OK
 	while true:
@@ -729,9 +730,19 @@ func _read_xlsx_shared_strings(
 					"error"
 				)
 			)
-		read_error = parser.read()
+		read_error = parser.read_content()
 		if read_error != OK:
 			break
+		if (
+			strict
+			and in_text
+			and parser.get_node_type() == XMLParser.NODE_ELEMENT
+		):
+			return _make_xlsx_shared_strings_result(
+				false,
+				result,
+				GFDiagnosticMessage.create("config_pipeline.validation.invalid_cell_text", "An XLSX text or value element cannot contain child elements.")
+			)
 		ignored_depth = _xlsx_ignored_depth(
 			parser,
 			ignored_depth,
@@ -771,7 +782,13 @@ func _read_xlsx_shared_strings(
 						)
 					var _empty_text_appended: bool = result.append("")
 			elif in_shared_string and node_name == "t":
-				in_text = not parser.is_empty()
+				if strict and not parser.text_belongs_to("si"):
+					return _make_xlsx_shared_strings_result(
+						false,
+						result,
+						GFDiagnosticMessage.create("config_pipeline.validation.invalid_cell_content", "An XLSX cell must have a single compatible value source.")
+					)
+				in_text = not parser.is_empty() and parser.text_belongs_to("si")
 		elif node_type == XMLParser.NODE_ELEMENT_END:
 			var end_name: String = _xlsx_local_name(parser.get_node_name().rstrip(" \t\r\n"))
 			if end_name == "t":
@@ -1435,7 +1452,8 @@ func _parse_xlsx_sheet(
 	var resolved_input_bytes: int = 0
 	var in_cell: bool = false
 	var strict: bool = GFVariantData.get_option_bool(options, "strict")
-	var has_value: bool = false
+	var value_source: String = ""
+	var seen_rows: Dictionary[int, bool] = {}
 	var in_value: bool = false
 	var in_inline_text: bool = false
 
@@ -1450,9 +1468,23 @@ func _parse_xlsx_sheet(
 				),
 				GFVariantData.get_option_string(options, "source")
 			)
-		read_error = parser.read()
+		read_error = parser.read_content()
 		if read_error != OK:
 			break
+		if (
+			strict
+			and (
+				in_value
+				or in_inline_text
+			)
+			and parser.get_node_type() == XMLParser.NODE_ELEMENT
+		):
+			return _make_xlsx_parse_failure(
+				GFDiagnosticMessage.create("config_pipeline.validation.invalid_cell_text", "An XLSX text or value element cannot contain child elements."),
+				GFVariantData.get_option_string(options, "source"),
+				current_row_number,
+				_xlsx_column_index_from_cell_ref(current_cell_ref) + 1
+			)
 		ignored_depth = _xlsx_ignored_depth(
 			parser,
 			ignored_depth,
@@ -1470,6 +1502,15 @@ func _parse_xlsx_sheet(
 				var row_reference: String = _get_xml_attribute(parser, "r")
 				current_row_number = _parse_positive_int(row_reference, row_fallback_number)
 				current_cells = {}
+				if strict:
+					if seen_rows.has(current_row_number) or parser.owner != "sheetData":
+						return _make_xlsx_parse_failure(
+							GFDiagnosticMessage.create("config_pipeline.validation.invalid_sheet_rows", "XLSX rows must be unique children of sheetData."),
+							GFVariantData.get_option_string(options, "source"),
+							current_row_number,
+							1
+						)
+					seen_rows[current_row_number] = true
 				if structured:
 					if not row_reference.is_valid_int() or row_reference.to_int() <= 0:
 						return _make_xlsx_parse_failure(
@@ -1488,20 +1529,21 @@ func _parse_xlsx_sheet(
 						rows.append({ "row_number": current_row_number, "cells": {} })
 			elif node_name == "c":
 				in_cell = not parser.is_empty()
-				has_value = false
+				value_source = ""
 				current_cell_ref = _get_xml_attribute(parser, "r")
 				current_cell_type = _get_xml_attribute(parser, "t")
 				current_cell_value = ""
-				if structured:
+				if structured or strict:
 					var coordinate: Vector2i = _parse_xlsx_coordinate(current_cell_ref)
 					if (
-						coordinate.x != current_row_number
+						parser.owner != "row"
+						or coordinate.x != current_row_number
 						or coordinate.y <= 0
 						or current_cells.has(coordinate.y - 1)
 						or _is_xlsx_limit_exceeded(coordinate.y, max_columns)
 					):
 						return _make_xlsx_parse_failure(
-							GFDiagnosticMessage.create("config_pipeline.validation.invalid_row_cells", "Structured XLSX requires unique cells within the declared row and column limits."),
+							GFDiagnosticMessage.create("config_pipeline.validation.invalid_row_cells", "XLSX requires unique cells within the declared row and column limits."),
 							GFVariantData.get_option_string(options, "source"),
 							current_row_number,
 							coordinate.y
@@ -1509,23 +1551,43 @@ func _parse_xlsx_sheet(
 					if parser.is_empty():
 						current_cells[coordinate.y - 1] = ""
 						in_cell = false
-			elif in_cell and node_name == "v":
-				# 一个 v 可以由多段字符数据组成，空元素也占用该单元格唯一的值节点。
-				if strict and has_value:
+			elif node_name in ["v", "is"]:
+				# 空节点也占用来源。一次值内的注释、CDATA 和多段文本不产生新来源。
+				if (
+					strict
+					and (
+						not in_cell
+						or parser.owner != "c"
+						or not value_source.is_empty()
+						or (node_name == "is") != (current_cell_type == "inlineStr")
+					)
+				):
 					return _make_xlsx_parse_failure(
-						GFDiagnosticMessage.create("config_pipeline.validation.duplicate_cell_value", "An XLSX cell cannot contain multiple value elements."),
+						GFDiagnosticMessage.create("config_pipeline.validation.invalid_cell_content", "An XLSX cell must have a single compatible value source."),
 						GFVariantData.get_option_string(options, "source"),
 						current_row_number,
 						_xlsx_column_index_from_cell_ref(current_cell_ref) + 1
 					)
-				has_value = true
-				in_value = not parser.is_empty()
-			elif (
-				in_cell
-				and current_cell_type == "inlineStr"
-				and node_name == "t"
-			):
-				in_inline_text = not parser.is_empty()
+				value_source = node_name
+				in_value = (
+					in_cell
+					and node_name == "v"
+					and not parser.is_empty()
+				)
+			elif in_cell and node_name == "t":
+				var compatible: bool = (
+					current_cell_type == "inlineStr"
+					and value_source == "is"
+					and parser.text_belongs_to("is")
+				)
+				if strict and not compatible:
+					return _make_xlsx_parse_failure(
+						GFDiagnosticMessage.create("config_pipeline.validation.invalid_cell_content", "An XLSX cell must have a single compatible value source."),
+						GFVariantData.get_option_string(options, "source"),
+						current_row_number,
+						_xlsx_column_index_from_cell_ref(current_cell_ref) + 1
+					)
+				in_inline_text = compatible and not parser.is_empty()
 			elif structured and node_name == "mergeCell":
 				var merge_ref: String = _get_xml_attribute(parser, "ref")
 				var range_result: Dictionary = _parse_xlsx_merge_range(merge_ref)
@@ -2699,8 +2761,67 @@ class _XlsxDocument extends XMLParser:
 	## @api framework_internal
 	var source_bytes: PackedByteArray
 
+	## 当前事件之前仍打开的直接父节点，结束标记前的短空白也归它。
+	## [br]
+	## @api framework_internal
+	var owner: String = ""
+
+
+	# --- 私有变量 ---
+
+	## 工作表及共享字符串使用同一条元素路径，不把空节点压栈。
+	## [br]
+	## @api private
+	var _path: PackedStringArray = PackedStringArray()
+
+	## 识别富文本的 r/t 路径。
+	## [br]
+	## @api private
+	var _container: String = ""
+
 
 	# --- 框架内部方法 ---
+
+	## 读取已完成结构预检的 XML，记录本事件的字符归属。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @return XML 读取状态。
+	func read_content() -> Error:
+		var status: Error = read()
+		if status != OK:
+			return status
+		owner = _path[-1] if not _path.is_empty() else ""
+		_container = _path[-2] if _path.size() >= 2 else ""
+		if get_node_type() == XMLParser.NODE_ELEMENT and not is_empty():
+			var qualified: String = get_node_name()
+			var _added: bool = _path.append(
+				qualified.get_slice(
+					":",
+					qualified.get_slice_count(":") - 1
+				)
+			)
+		elif get_node_type() == XMLParser.NODE_ELEMENT_END:
+			_path.remove_at(_path.size() - 1)
+		return OK
+
+
+	## 只有直接文本和富文本片段可以提供字符串内容。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param root: 内联或共享字符串节点。
+	## [br]
+	## @return 当前 t 元素是否位于正文路径。
+	func text_belongs_to(root: String) -> bool:
+		return (
+			owner == root
+			or (
+				owner == "r"
+				and _container == root
+			)
+		)
+
 
 	## 文本节点直接解码。Godot 跳过短纯空白时，下一节点的起始偏移仍指向该段空白。
 	## [br]
@@ -2708,6 +2829,8 @@ class _XlsxDocument extends XMLParser:
 	## [br]
 	## @return 仅供正文范围读取的字符，包括紧邻注释、CDATA 或结束标记的空白。
 	func character_data() -> String:
+		if owner != "v" and owner != "t":
+			return ""
 		if get_node_type() == XMLParser.NODE_TEXT:
 			return get_node_data()
 		var start: int = get_node_offset()
