@@ -1697,7 +1697,30 @@ func test_xlsx_preserves_short_whitespace_runs_in_inline_and_shared_text() -> vo
 	_assert_xlsx_string_runs('<r><t>A</t></r>  <r><t>&#32;</t></r><r><t>B</t></r>', "A B")
 
 
-func _assert_xlsx_string_runs(content: String, expected: String) -> void:
+func test_xlsx_preserves_whitespace_in_cached_formula_and_shared_strings() -> void:
+	for spaces: String in [
+		" ",
+		"  ",
+		"   ",
+	]:
+		var text: String = "A<!--separator-->" + spaces + "<!--separator-->B"
+		_assert_xlsx_string_runs(
+			"<t>" + text + "</t>",
+			"A" + spaces + "B",
+			text
+		)
+	_assert_xlsx_string_runs(
+		"<t>A B</t>",
+		"A B",
+		"A<![CDATA[]]> <!--gap-->B"
+	)
+
+
+func _assert_xlsx_string_runs(
+	content: String,
+	expected: String,
+	cached: String = ""
+) -> void:
 	var rows: Array[PackedStringArray] = [
 		PackedStringArray(
 			[
@@ -1731,6 +1754,11 @@ func _assert_xlsx_string_runs(content: String, expected: String) -> void:
 	var xml: String = _xlsx_sheet_xml(rows)
 	xml = xml.replace('t="inlineStr"><is><t>shared</t></is>', 't="s"><v>0</v>')
 	xml = xml.replace('t="inlineStr"><is><t>next</t></is>', 't="s"><v>1</v>')
+	if not cached.is_empty():
+		xml = xml.replace(
+			't="inlineStr"><is><t>inline</t></is>',
+			't="str"><f>"A B"</f><v>%s</v>' % cached
+		)
 	var uri: String = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 	var strings: String = (
 		'<sst xmlns="%s"><si>%s</si><si><t>大阪</t></si></sst>'
@@ -1758,7 +1786,7 @@ func _assert_xlsx_string_runs(content: String, expected: String) -> void:
 	)
 	var table: GFConfigTableResource = _get_table_from_result(result)
 	if table == null or table.records.size() != 3:
-		fail_test("应读回内联字符串和两个独立的共享字符串。")
+		fail_test("应读回正文和两个独立的共享字符串。")
 		return
 	assert_eq(
 		GFVariantData.get_option_string(
@@ -1766,7 +1794,7 @@ func _assert_xlsx_string_runs(content: String, expected: String) -> void:
 			"name"
 		),
 		expected,
-		"inlineStr"
+		"inlineStr" if cached.is_empty() else "str"
 	)
 	assert_eq(
 		GFVariantData.get_option_string(

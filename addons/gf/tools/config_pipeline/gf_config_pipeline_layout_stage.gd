@@ -26,7 +26,7 @@ const STAGE_ID: String = "gf.config.layout.builtin"
 ## @api public
 ## [br]
 ## @since 9.0.0
-const IMPLEMENTATION_VERSION: int = 13
+const IMPLEMENTATION_VERSION: int = 14
 
 ## XLSX 单个 ZIP 条目默认允许的压缩或解压字节数。
 ## [br]
@@ -1458,8 +1458,7 @@ func _parse_xlsx_sheet(
 		if ignored_depth > 0:
 			continue
 		var node_type: XMLParser.NodeType = parser.get_node_type()
-		var value_text: bool = in_value and node_type in [XMLParser.NODE_TEXT, XMLParser.NODE_CDATA]
-		if in_inline_text or value_text:
+		if in_inline_text or in_value:
 			current_cell_value += parser.character_data()
 		if node_type == XMLParser.NODE_ELEMENT:
 			var node_name: String = _xlsx_local_name(parser.get_node_name())
@@ -1507,7 +1506,7 @@ func _parse_xlsx_sheet(
 						current_cells[coordinate.y - 1] = ""
 						in_cell = false
 			elif in_cell and node_name == "v":
-				in_value = true
+				in_value = not parser.is_empty()
 			elif (
 				in_cell
 				and current_cell_type == "inlineStr"
