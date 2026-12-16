@@ -80,9 +80,13 @@
 
 字段初始化和局部赋值按相同顺序解析接收者、节点查找、分组和类型转换。例如 `@onready var service = get_tree().root.get_node("Gf") as Node` 的 `service.has_architecture()` 仍是对 `Gf.has_architecture` 的调用。
 
-自定义 getter 只分析单条直接返回表达式。返回 `Gf` 会保留该来源，返回已知的本地实例则按本地实例判断。直接返回属性自身时读取底层存储。需要跟踪其他函数调用、命名访问器或多条语句才能确定结果时，读取该属性会产生 `ambiguous_alias` 未决证据。初始化和 getter 内对 GF 的直接引用仍分别受规则约束。
+自定义 getter 只分析单条直接返回表达式。返回 `Gf` 会保留该来源，返回已知的本地实例则按本地实例判断。直接返回属性自身时读取底层存储。返回其他字段时，按读取位置已经发生的实例赋值判断，调用方的同名局部变量不会改变 getter 的含义。条件写入或循环依赖无法确定来源时保留未决。需要跟踪其他函数调用、命名访问器或多条语句才能确定结果时，读取该属性会产生 `ambiguous_alias` 未决证据。初始化和 getter 内对 GF 的直接引用仍分别受规则约束。
 
 类级与函数内的字符串常量链都能提供路径证据。例如，`const PATH = "/root/Gf"` 和 `const NEXT = PATH` 使 `get_node(NEXT)` 命中已配置的 AutoLoad。构造式 `const P = NodePath("/root/Gf")` 与字面量路径等价。调用尾逗号不改变判定。无法证明路径的 `get_node(path)` 和 `get_node_or_null(path)` 会产生 `dynamic_path`，包括路径来自可变变量时。严格模式阻断，报告模式告警，两者都保留 `complete=false`。通过 `get_tree().root` 或 `get_tree().get_root()` 查找相对子节点时，分组、已确认的别名和向 `Window` 或 `Viewport` 的有效转换都保留场景树根身份。`$r"/root/Gf"` 与普通引号路径等价。原生 `get_node()` 和 `get_node_or_null()` 按 `NodePath` 的节点部分判断接收者。子名称不参与节点遍历，因此 `Gf.get_node(".:prop").has_architecture()` 与直接调用 `Gf.has_architecture()` 命中同一成员规则。仅有空值和原生节点的条件赋值不产生 GF 别名未决项。若任一分支可能保留 GF 绑定，仍报告未决。
+
+`match Gf` 的直接 `var service` 捕获在当前分支和 `when` 守卫内保留 GF 来源。参数默认值则允许调用方显式覆盖。例如 `func test(service: Node = Gf)` 中的 `service.has_architecture()` 会记录 `Gf.has_architecture` 和未决原因 `overridable_default`。严格模式阻断，报告模式告警并标记审计不完整。
+
+识别 `project.godot` 的 AutoLoad 时，节名和赋值后的分号注释、键名前的缩进不会改变判定。引号内的分号属于路径。重复配置和无法解析的目标不能作为唯一绑定证据。
 
 在条件表达式的分支、`match` 条件和 `when` 守卫中，给接收者加括号不改变成员或脚本加载的判定。函数调用的参数括号保留调用边界，检查器不会把参数当作函数的返回值。
 

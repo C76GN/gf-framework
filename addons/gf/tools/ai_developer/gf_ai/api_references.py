@@ -11,10 +11,11 @@ from typing import Any
 
 from .dependencies import SourceToken
 from .gdscript_scopes import (
-	NODE_TYPES, Binding, LocalClass, Scope, bindings, grouping, parentheses, punct, receiver_bounds,
+	NODE_TYPES, Binding, LocalClass, ParameterDefault, Scope, bindings, grouping, parameter_default, parentheses, punct, receiver_bounds,
 	self_prefix, statements, string_constant, string_expression, ungroup,
 )
 from .paths import is_reserved_framework_resource_path, read_bounded_text, resolve_project_path, resource_path_identity
+from .project_settings import string_settings
 from .uid_map import UIDMap
 
 
@@ -168,15 +169,13 @@ def _autoload_names(project: Path, source: str | None, index: dict[str, Any], ui
 			source = read_bounded_text(resolve_project_path(project, "project.godot"), 16 * 1024 * 1024)
 		except (OSError, ValueError):
 			return set()
-	match = re.search(r"(?ms)^\[autoload\]\s*$(.*?)(?=^\[|\Z)", source)
-	if not match:
-		return set()
+	autoloads = string_settings(source, "autoload")
 	configured: set[str] = set()
 	for name, record in index.get("autoloads", {}).items():
-		bindings = re.findall(rf'(?m)^{re.escape(name)}[ \t]*=[ \t]*"\*([^"\r\n]+)"[ \t]*\r?$', match[1])
-		if len(bindings) != 1:
+		binding = autoloads.get(name, "")
+		if not binding.startswith("*"):
 			continue
-		target = bindings[0]
+		target = binding[1:]
 		path = record["path"]
 		if target == "res://" + path:
 			configured.add(name)
@@ -424,6 +423,13 @@ class Resolver:
 		builtin = name in ("load", "preload") and punct(tokens, i + 1, "(")
 		value = name if builtin or qualified else scope.resolve(name)
 		access = _Access(i, i + 1, value)
+		if isinstance(value, ParameterDefault):
+			access.value = value.origin
+			self._follow(tokens, groups, access, scope)
+			if isinstance(access.value, str):
+				access.value = self._member(tokens, groups, scope, tokens[i].line, access.value, access.end).symbol
+			access.uncertainty = "overridable_default"
+			return access
 		if value is None:
 			access.uncertainty = "ambiguous_alias"
 			return access
@@ -510,24 +516,47 @@ class Resolver:
 	def references(self, text: str, source_path: str) -> Iterator[Reference]:
 		previous: Scope | None = None
 		pending: dict[str, Binding] = {}
+		match_subject: Binding = ""
 		for stmt, scope in statements(
 			text, lambda expr, owner: self._initializer(expr, source_path, owner), self._declared_instance,
 		):
 			if scope.parent is previous:
+				scope.match_subject = match_subject
 				scope.locals.update(pending)
 				scope.types.update((name, value) for name, value in pending.items() if isinstance(value, LocalClass))
 			previous = scope
 			tokens = stmt.tokens
 			groups = parentheses(tokens)
 			declarations, params, ignored = bindings(stmt, groups)
-			pending = {tokens[i].value: scope.declared_type(tokens, i, self._declared_instance) or "" for i in params}
+			match_subject = ""
+			if not stmt.pattern and tokens[0].kind == "identifier" and tokens[0].value == "match" and punct(tokens, len(tokens) - 1, ":"):
+				match_subject = self._initializer(tokens[1:-1], source_path, scope)
+			pending = {}
+			for i in params:
+				binding: Binding = scope.declared_type(tokens, i, self._declared_instance) or ""
+				if stmt.pattern and i == 1 and tokens[0].value == "var":
+					binding = scope.match_subject
+				elif not stmt.pattern and tokens[i - 1].value != "for":
+					default = parameter_default(tokens, groups, i)
+					if default:
+						value = self._initializer(default, source_path, scope)
+						if origin := self._origin(value):
+							binding = ParameterDefault(origin)
+						elif value is None:
+							binding = None
+				pending[tokens[i].value] = binding
+			read_scope = scope
+			if stmt.pattern and pending:
+				# A pattern variable is visible in its own guard but never in the next arm.
+				read_scope = Scope(scope.owner, parent=scope, locals=pending)
+				ignored = {i for i in ignored if tokens[i].value not in pending}
 			assignment = next((n for n in range(len(tokens)) if punct(tokens, n, "=")), -1)
 			target = "" if declarations else _assignment_target(tokens, groups, assignment, scope)
 			alias: Binding = ""
 			skip = declarations | ignored
 			if target:
 				skip.update(range(assignment))
-			for token, access in self._accesses(tokens, groups, source_path, scope, skip):
+			for token, access in self._accesses(tokens, groups, source_path, read_scope, skip):
 				if access is None:
 					if token.value in self.names or GF_NAME.fullmatch(token.value):
 						yield Reference(token.line, token.value, "string_literal")

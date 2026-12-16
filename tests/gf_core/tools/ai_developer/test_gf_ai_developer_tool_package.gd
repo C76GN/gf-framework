@@ -185,6 +185,42 @@ func test_grouped_receivers_and_relative_node_paths_match_godot() -> void:
 	instance.free()
 
 
+func test_getter_match_and_default_receivers_follow_runtime_values() -> void:
+	var script: GDScript = GDScript.new()
+	script.source_code = FileAccess.get_file_as_string("res://tests/gf_core/tools/ai_developer/module_receiver_sources.gd.txt")
+	var result: Error = script.reload()
+	assert_eq(result, OK)
+	if result != OK:
+		return
+	var instance: Node = script.new()
+	add_child_autofree(instance)
+	var active: bool = Gf.has_architecture()
+	assert_true(
+		is_same(
+			instance.call(&"read_gf"),
+			active
+		)
+	)
+	assert_true(
+		is_same(
+			instance.call(&"read_local"),
+			777
+		)
+	)
+	assert_true(
+		is_same(
+			instance.call(&"capture"),
+			active
+		)
+	)
+	assert_true(
+		is_same(
+			instance.call(&"optional"),
+			active
+		)
+	)
+
+
 func test_module_property_receivers_match_godot() -> void:
 	var script: GDScript = GDScript.new()
 	script.source_code = FileAccess.get_file_as_string("res://tests/gf_core/tools/ai_developer/module_property_receivers.gd.txt")

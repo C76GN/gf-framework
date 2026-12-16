@@ -20,7 +20,7 @@ class LocalClass:
 	node: bool = False
 	types: dict[str, LocalClass] = field(default_factory=dict)
 	constants: set[str] = field(default_factory=set)
-	getters: set[str] = field(default_factory=set)
+	getters: dict[str, _Getter] = field(default_factory=dict)
 	base: LocalClass | str | None = ""
 	declared_only: bool = False
 
@@ -53,11 +53,47 @@ class LocalClass:
 		return ""
 
 
+@dataclass(frozen=True)
+class ParameterDefault:
+	"""A GF origin that applies only if the caller omits the argument."""
+
+	origin: str
+
+
 # Only immutable string constants retain their token. A string-valued variable can change between calls.
-Binding = str | LocalClass | SourceToken | None
+Binding = str | LocalClass | SourceToken | ParameterDefault | None
 NODE = LocalClass(node=True)
 # Sorted Godot 4.7 ClassDB Node hierarchy, including built-in editor nodes. Verified in the engine suite.
 NODE_TYPES = frozenset(Path(__file__).with_name("native_nodes.txt").read_text(encoding="utf-8").splitlines())
+
+
+@dataclass
+class _Getter:
+	declaration: Scope
+	tokens: list[SourceToken]
+	lookup: Callable[[list[SourceToken], Scope], Binding]
+
+	def read(self, scope: Scope) -> Binding:
+		# Share results only within this single read. Cycles and long chains stay unresolved.
+		cache = scope.getter_cache if scope.getter_cache is not None else {}
+		key = id(self)
+		if key in cache:
+			return cache[key]
+		if len(cache) >= 32:
+			return None
+		cache[key] = None
+		# The getter sees current instance writes, never the caller's local shadows.
+		context = Scope(self.declaration.owner, parent=self.declaration, getter_cache=cache)
+		for block in reversed(list(scope._blocks())):
+			context.writes.update(block.writes)
+		cache[key] = _getter_value(self.lookup(self.tokens, context))
+		return cache[key]
+
+
+def _getter_value(value: Binding) -> Binding:
+	if value == "" or isinstance(value, SourceToken) or (isinstance(value, LocalClass) and value.declared_only):
+		return None
+	return value
 
 
 @dataclass(eq=False)
@@ -71,6 +107,8 @@ class Scope:
 	method: str = ""
 	locals: dict[str, Binding] = field(default_factory=dict)
 	writes: dict[str, Binding] = field(default_factory=dict)
+	getter_cache: dict[int, Binding] | None = None
+	match_subject: Binding = ""
 	types: dict[str, LocalClass] = field(default_factory=dict)
 
 	@property
@@ -95,6 +133,8 @@ class Scope:
 			scope = scope.parent
 
 	def member(self, name: str, declaration: LocalClass) -> Binding:
+		if name in declaration.getters and not self.class_body:
+			return declaration.getters[name].read(self)
 		for scope in self._blocks():
 			if name in scope.writes:
 				return scope.writes[name]
@@ -519,8 +559,8 @@ def _bind_fields(
 			binding = literal or lookup(tokens, scope)
 			if not constant and isinstance(binding, SourceToken):
 				binding = ""
-			if name in owner.getters and (binding == "" or isinstance(binding, LocalClass) and binding.declared_only):
-				binding = None
+			if name in owner.getters:
+				binding = _getter_value(binding)
 			owner.members[name] = owner.types.get(name, "") if binding == "" else binding
 		order.done(*ready)
 
@@ -597,7 +637,7 @@ def statements(
 		expression = _getter_return(result, index, name)
 		if expression is not None:
 			owner_scope = result[index][1]
-			owner_scope.owner.getters.add(name)
+			owner_scope.owner.getters[name] = _Getter(owner_scope, expression, lookup)
 			fields[owner_scope.owner, name] = (owner_scope, expression, False)
 
 	deferred = []
@@ -625,6 +665,21 @@ def statements(
 	if linked:
 		_bind_fields(fields, lookup)
 	yield from result
+
+
+def parameter_default(tokens: list[SourceToken], groups: dict[int, int], index: int) -> list[SourceToken]:
+	"""Stop at the next parameter, skipping grouped calls and collection literals."""
+	start = None
+	for i in _level(tokens, index + 1):
+		if punct(tokens, i, ","):
+			return tokens[start:i] if start is not None else []
+		if start is None and punct(tokens, i, "="):
+			start = i + 1
+	if start is None:
+		return []
+	# Find the closing parameter delimiter, even when the default ends with a nested call.
+	close = min((j for i, j in groups.items() if i < index < j), default=len(tokens))
+	return tokens[start:close]
 
 
 def bindings(stmt: Statement, groups: dict[int, int]) -> tuple[set[int], set[int], set[int]]:

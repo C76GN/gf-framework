@@ -2973,6 +2973,69 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 					self.assertEqual([i["symbol"] for i in stats["violation"]], [denied] * count)
 					self.assertEqual([(i["symbol"], i["reason"]) for i in stats["unresolved"]], [("Gf", "autoload_path")] * unresolved)
 
+	def test_module_api_current_getter_reads_match_bindings_and_overridable_parameters(self) -> None:
+		member = "Gf.has_architecture"
+		source = Path(__file__).with_name("module_receiver_sources.gd.txt").read_text(encoding="utf-8")
+		header, optional = source.split("func optional(")
+		for mode in ("strict", "report"):
+			rule = {"default": "allow", "deny": [member], "mode": mode}
+			self._audit_fixture(header, rule)
+			stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+			self.assertTrue(stats["complete"])
+			self.assertEqual(stats["status"], "blocked")
+			self.assertEqual([(i["line"], i["symbol"]) for i in stats["violation"]], [
+				(line, member) for line, text in enumerate(header.splitlines(), 1)
+				if "indirect.has_architecture" in text or "receiver.has_architecture" in text
+			])
+			for params in ("receiver: Node = Gf", "receiver = Gf", "n = [1, 2], receiver = (Gf), other = 0"):
+				script = "extends Node\nfunc optional(" + optional.replace("receiver: Node = Gf", params)
+				self._audit_fixture(script, rule)
+				stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+				self.assertEqual(stats["status"], "blocked" if mode == "strict" else "passed_with_unresolved")
+				self.assertEqual((stats["complete"], stats["violation_count"]), (False, 0))
+				self.assertEqual([(i["symbol"], i["reason"]) for i in stats["unresolved"]], [(member, "overridable_default")])
+
+	def test_module_api_getters_distinguish_caller_locals_and_conditional_writes(self) -> None:
+		member = "Gf.has_architecture"
+		header = (
+			"extends Node\nclass Local:\n\tfunc has_architecture(): return 777\n"
+			"var backing = Gf\nvar service:\n\tget: return self.backing\nfunc test(flag):\n"
+		)
+		for body, count, unresolved in (
+			("backing = Local.new()", 0, 0),
+			("var backing = Local.new()", 1, 0),
+			("if flag: self.backing = Local.new()", 0, 1),
+		):
+			self._audit_fixture(header + "\t" + body + "\n\treturn service.has_architecture()\n", {"default": "allow", "deny": [member]})
+			stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+			self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (count, unresolved))
+		self._audit_fixture(
+			"extends Node\nfunc run():\n\tmatch Gf:\n\t\tvar value when value.has_architecture(): return value.has_architecture()\n",
+			{"default": "allow", "deny": [member]},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (2, 0))
+
+	def test_module_api_autoload_settings_use_quoted_config_records(self) -> None:
+		project = self.project_root / "project.godot"
+		original = project.read_text(encoding="utf-8")
+		binding = 'Gf="*res://addons/gf/kernel/core/gf.gd"'
+		script = 'extends Node\nfunc test(): return get_node("/root/Gf").has_architecture()\n'
+		for record, confirmed in (
+			("[autoload]\n" + binding, True),
+			("[autoload] ; section\n" + binding, True),
+			("[autoload]\n    " + binding + " ; global services", True),
+			('[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd;other"', False),
+			('[autoload]\n' + binding + '\nGf="*res://local.gd"', False),
+			('[application]\ncomment="text\n[autoload]\nGf=invalid\n"\n[autoload]\n' + binding, True),
+		):
+			for mode in ("strict", "report"):
+				project.write_text(original + "\n" + record + "\n", encoding="utf-8")
+				self._audit_fixture(script, {"default": "allow", "deny": ["Gf.has_architecture"], "mode": mode})
+				stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+				self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (int(confirmed), int(not confirmed)), record)
+				self.assertEqual(stats["status"], "blocked" if confirmed or mode == "strict" else "passed_with_unresolved")
+
 	def test_module_api_field_casts_and_direct_getters_match_godot(self) -> None:
 		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
 			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
