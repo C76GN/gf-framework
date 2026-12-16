@@ -26,7 +26,7 @@ const STAGE_ID: String = "gf.config.layout.builtin"
 ## @api public
 ## [br]
 ## @since 9.0.0
-const IMPLEMENTATION_VERSION: int = 15
+const IMPLEMENTATION_VERSION: int = 16
 
 ## XLSX 单个 ZIP 条目默认允许的压缩或解压字节数。
 ## [br]
@@ -2232,6 +2232,21 @@ func _xlsx_markup_boundary(
 	return text.rfind("&") <= text.rfind(";")
 
 
+## 首个连续双连字符必须属于结束标记，正文中也不能以单个连字符紧邻结束标记。
+## [br]
+## @api private
+func _xlsx_comment_end(xml: String, offset: int) -> int:
+	if xml.substr(offset, 4) != "<!--":
+		return -1
+	var end: int = xml.find(
+		"--",
+		offset + 4
+	)
+	if end < 0 or xml.substr(end, 3) != "-->":
+		return -1
+	return end + 3
+
+
 ## XMLParser 在指令内遇到首个 > 就会结束。两遍读取共用去掉处理指令的 UTF-8 文本。
 ## 注释与 CDATA 内的同形文字不是指令。保留文首的 XML 声明。
 ## [br]
@@ -2257,11 +2272,12 @@ func _xlsx_validate_markup_and_strip_instructions(bytes: PackedByteArray, budget
 		):
 			return PackedByteArray()
 		var opening: String = token.get_string()
-		var closing: String = "?>"
 		if opening == "<!--":
-			closing = "-->"
-		elif opening == "<![CDATA[":
-			closing = "]]>"
+			position = _xlsx_comment_end(xml, offset)
+			if position < 0:
+				return PackedByteArray()
+			continue
+		var closing: String = "]]>" if opening == "<![CDATA[" else "?>"
 		var end: int = xml.find(
 			closing,
 			token.get_end()
@@ -2296,15 +2312,15 @@ func _xlsx_validate_markup_and_strip_instructions(bytes: PackedByteArray, budget
 ## [br]
 ## @api private
 func _xlsx_valid_epilog(tail: String, budget: GFConfigWorkBudget) -> bool:
-	var misc: RegEx = RegEx.create_from_string(r"\G(?:[ \t\r\n]++|<!--[^-]*+(?:-(?!-)[^-]*+)*+-->)")
+	var whitespace: RegEx = RegEx.create_from_string(r"\G[ \t\r\n]++")
 	var position: int = 0
 	while position < tail.length():
 		if not budget.consume_work(1, "layout.xlsx_xml_structure"):
 			return false
-		var token: RegExMatch = misc.search(tail, position)
-		if token == null:
+		var token: RegExMatch = whitespace.search(tail, position)
+		position = token.get_end() if token != null else _xlsx_comment_end(tail, position)
+		if position < 0:
 			return false
-		position = token.get_end()
 	return true
 
 

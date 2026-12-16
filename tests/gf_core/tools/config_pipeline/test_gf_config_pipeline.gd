@@ -1182,6 +1182,29 @@ func test_strict_xlsx_checks_index_and_all_relationships_before_writing() -> voi
 		"<!-- ? -->",
 	]:
 		valid.append({ "worksheet": prefix + bare.replace("apple", "a<!--ok-->&#112;ple") })
+		valid.append({ "worksheet": prefix + bare.replace("apple", "a<!---->p<!--x-y-->ple") + "<!--ok-->" })
+		for comment: String in [
+			"<!--bad--comment-->",
+			"<!--bad--->",
+			"<!--bad---->",
+		]:
+			invalid.append(
+				{
+					"worksheet": prefix + bare.replace(
+						"apple",
+						"a" + comment + "pple"
+					),
+				}
+			)
+			invalid.append({ "worksheet": prefix + bare + comment })
+			invalid.append(
+				{
+					"workbook": workbook.replace(
+						"<sheets>",
+						"<sheets>" + comment
+					),
+				}
+			)
 		for split: String in [
 			"a&#1<!--x-->12;ple",
 			"a&#1<![CDATA[]]>12;ple",
