@@ -208,21 +208,13 @@ class Resolver:
 		if len(tokens) > 1 and tokens[0].value == "extends" and tokens[1].kind == "identifier":
 			tokens = tokens[1:]
 		groups = parentheses(tokens)
-		first = 0
-		while punct(tokens, first, "("):
-			first += 1
-		if first >= len(tokens) or (tokens[first].kind != "identifier" and not punct(tokens, first, "$")):
-			return self._trailing_cast(tokens, groups, 0, scope) or ""
-		_, end = ungroup(tokens, groups, 0, len(tokens))
-		method = groups.get(end - 1, -1) - 1
-		access = self._access(tokens, groups, first, source_path, scope)
-		if method >= access.end and tokens[method].value in _LOOKUPS and punct(tokens, method - 1, "."):
-			primary = access if access.end == method - 1 and not access.uncertainty else None
-			access = self._access(tokens, groups, method, source_path, scope, primary)
-		if access.uncertainty or access.value is None:
-			return None
-		if access.start == 0 and access.end == len(tokens):
-			return access.value
+		for _, access in self._accesses(tokens, groups, source_path, scope, set()):
+			if access is None or access.start != 0:
+				continue
+			if access.uncertainty:
+				return None
+			if access.end == len(tokens):
+				return access.value
 		return self._trailing_cast(tokens, groups, 0, scope) or ""
 
 	def _ancestry(self, value: LocalClass) -> Iterator[LocalClass | str]:
@@ -484,6 +476,37 @@ class Resolver:
 			access.uncertainty = "ambiguous_alias"
 		return access
 
+	def _accesses(
+		self, tokens: list[SourceToken], groups: dict[int, int], source_path: str, scope: Scope, skip: set[int],
+	) -> Iterator[tuple[SourceToken, _Access | None]]:
+		"""Walk receiver chains left to right for both field bindings and method bodies."""
+		matched_casts: set[int] = set()
+		# Only a receiver ending immediately before the dot can qualify a node lookup.
+		receivers: dict[int, _Access] = {}
+		for i, token in enumerate(tokens):
+			if token.kind == "string":
+				yield token, None
+				continue
+			if i in skip:
+				continue
+			if token.kind != "identifier" and not punct(tokens, i, "$"):
+				continue
+			if punct(tokens, i - 1, ".") and token.value not in _LOOKUPS:
+				continue
+			# Only an unconsumed cast can supply a fallback. A proven upcast keeps the actual override.
+			if token.value == "as" and i not in matched_casts and punct(tokens, i + 2, ")"):
+				left = groups.get(i + 2)
+				if left is None or not grouping(tokens, left):
+					continue
+				access = _Access(left + 1, i, "")
+				self._follow(tokens, groups, access, scope)
+			else:
+				access = self._access(tokens, groups, i, source_path, scope, receivers.get(i - 1))
+			if not access.uncertainty and punct(tokens, access.end, "."):
+				receivers[access.end] = access
+			matched_casts.update(access.casts)
+			yield token, access
+
 	def references(self, text: str, source_path: str) -> Iterator[Reference]:
 		previous: Scope | None = None
 		pending: dict[str, Binding] = {}
@@ -501,32 +524,14 @@ class Resolver:
 			assignment = next((n for n in range(len(tokens)) if punct(tokens, n, "=")), -1)
 			target = "" if declarations else _assignment_target(tokens, groups, assignment, scope)
 			alias: Binding = ""
-			matched_casts: set[int] = set()
-			# Only a receiver ending immediately before the dot can qualify a node lookup.
-			receivers: dict[int, _Access] = {}
-			for i, token in enumerate(tokens):
-				if token.kind == "string":
+			skip = declarations | ignored
+			if target:
+				skip.update(range(assignment))
+			for token, access in self._accesses(tokens, groups, source_path, scope, skip):
+				if access is None:
 					if token.value in self.names or GF_NAME.fullmatch(token.value):
 						yield Reference(token.line, token.value, "string_literal")
 					continue
-				if i in declarations or i in ignored or (target and i < assignment):
-					continue
-				if token.kind != "identifier" and not punct(tokens, i, "$"):
-					continue
-				if punct(tokens, i - 1, ".") and token.value not in _LOOKUPS:
-					continue
-				# Only an unconsumed cast can supply a fallback. A proven upcast keeps the actual override.
-				if token.value == "as" and i not in matched_casts and punct(tokens, i + 2, ")"):
-					left = groups.get(i + 2)
-					if left is None or not grouping(tokens, left):
-						continue
-					access = _Access(left + 1, i, "")
-					self._follow(tokens, groups, access, scope)
-				else:
-					access = self._access(tokens, groups, i, source_path, scope, receivers.get(i - 1))
-				if not access.uncertainty and punct(tokens, access.end, "."):
-					receivers[access.end] = access
-				matched_casts.update(access.casts)
 				owner = access.value
 				if access.referenced_owner:
 					yield Reference(token.line, access.referenced_owner)

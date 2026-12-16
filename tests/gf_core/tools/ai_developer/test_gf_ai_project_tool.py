@@ -2973,6 +2973,45 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 					self.assertEqual([i["symbol"] for i in stats["violation"]], [denied] * count)
 					self.assertEqual([(i["symbol"], i["reason"]) for i in stats["unresolved"]], [("Gf", "autoload_path")] * unresolved)
 
+	def test_module_api_field_casts_and_direct_getters_match_godot(self) -> None:
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		source = Path(__file__).with_name("module_property_receivers.gd.txt").read_text(encoding="utf-8")
+		member = "Gf.has_architecture"
+		expected = [
+			(i, member) for i, line in enumerate(source.splitlines(), 1)
+			if ".has_architecture()" in line and "replaced" not in line
+		]
+		self.assertEqual(len(expected), 7)
+		for mode in ("strict", "report"):
+			self._audit_fixture(source, {"default": "allow", "deny": [member], "mode": mode})
+			output = io.StringIO()
+			with contextlib.redirect_stdout(output):
+				code = cli.main(["validate", "--project-root", str(self.project_root)])
+			stats = json.loads(output.getvalue())["module_api_analysis"]["modules"][0]
+			self.assertEqual((code, stats["status"], stats["complete"]), (1, "blocked", True))
+			self.assertEqual([(hit["line"], hit["symbol"]) for hit in stats["violation"]], expected)
+			self.assertEqual(stats["unresolved_count"], 0)
+
+	def test_module_api_opaque_getters_keep_reads_unresolved_in_both_modes(self) -> None:
+		for declaration in (
+			"var service = Gf:\n\tget: return fetch()",
+			"var service = Gf:\n\tget:\n\t\tvar result = fetch()\n\t\treturn result",
+			"var service: get = fetch",
+			'var service = Gf:\n\tget: return "service"',
+		):
+			source = (
+				"extends Node\n" + declaration + "\nfunc fetch(): return Gf\n"
+				"func run():\n\treturn service.has_architecture()\n"
+			)
+			for mode in ("strict", "report"):
+				with self.subTest(mode=mode, declaration=declaration):
+					self._audit_fixture(source, {"default": "allow", "deny": ["Gf.has_architecture"], "mode": mode})
+					stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+					self.assertEqual(stats["status"], "blocked" if mode == "strict" else "passed_with_unresolved")
+					self.assertEqual((stats["complete"], stats["violation_count"], stats["unresolved_count"]), (False, 0, 1))
+					self.assertEqual(stats["unresolved"][0]["reason"], "ambiguous_alias")
+
 	def test_module_api_node_subnames_do_not_change_traversal_or_imply_a_current_node(self) -> None:
 		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
 			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')

@@ -20,6 +20,7 @@ class LocalClass:
 	node: bool = False
 	types: dict[str, LocalClass] = field(default_factory=dict)
 	constants: set[str] = field(default_factory=set)
+	getters: set[str] = field(default_factory=set)
 	base: LocalClass | str | None = ""
 	declared_only: bool = False
 
@@ -143,7 +144,8 @@ class Scope:
 		else:
 			# The captured self still refers to the same object. Its fields are not local copies.
 			owner = self.owner.declaring_class(name)
-			if not isinstance(owner, LocalClass):
+			# A write through a property does not replace its computed read expression.
+			if not isinstance(owner, LocalClass) or name in owner.getters:
 				return
 			if value == "":
 				value = owner.types.get(name, "")
@@ -460,6 +462,40 @@ def _field_dependencies(scope: Scope, tokens: list[SourceToken]) -> Iterator[_Fi
 			end += 2
 
 
+def _getter_return(body: list[tuple[Statement, Scope]], index: int, name: str) -> list[SourceToken] | None:
+	"""None keeps storage semantics. An empty expression marks an opaque getter."""
+	header, scope = body[index]
+	for i in _level(header.tokens, 0):
+		if header.tokens[i].value == "get" and punct(header.tokens, i + 1, "=") and (
+			punct(header.tokens, i - 1, ":") or punct(header.tokens, i - 1, ",")
+		):
+			return []  # Named accessors require interprocedural dispatch.
+	if not punct(header.tokens, len(header.tokens) - 1, ":"):
+		return None
+	for i in range(index + 1, len(body)):
+		stmt, block = body[i]
+		if stmt.level <= header.level:
+			break
+		if block.parent is not scope or stmt.tokens[0].value != "get":
+			continue
+		if not punct(stmt.tokens, 1, ":") or i + 1 >= len(body):
+			return []
+		line = body[i + 1][0]
+		if line.level <= stmt.level or line.tokens[0].value != "return":
+			return []
+		if i + 2 < len(body) and body[i + 2][0].level > stmt.level:
+			return []
+		expr = line.tokens[1:]
+		start, end = ungroup(expr, parentheses(expr), 0, len(expr))
+		# A direct read of the property inside its own getter accesses the backing value.
+		if end - start == 3 and expr[start].value == "self" and punct(expr, start + 1, "."):
+			start += 2
+		if end - start == 1 and expr[start].kind == "identifier" and expr[start].value == name:
+			return None
+		return expr
+	return None
+
+
 def _bind_fields(
 	fields: dict[_Field, tuple[Scope, list[SourceToken], bool]],
 	lookup: Callable[[list[SourceToken], Scope], Binding],
@@ -483,6 +519,8 @@ def _bind_fields(
 			binding = literal or lookup(tokens, scope)
 			if not constant and isinstance(binding, SourceToken):
 				binding = ""
+			if name in owner.getters and (binding == "" or isinstance(binding, LocalClass) and binding.declared_only):
+				binding = None
 			owner.members[name] = owner.types.get(name, "") if binding == "" else binding
 		order.done(*ready)
 
@@ -498,6 +536,7 @@ def statements(
 	fields: dict[_Field, tuple[Scope, list[SourceToken], bool]] = {}
 	bases: list[tuple[LocalClass, Scope, list[SourceToken]]] = []
 	typed: list[tuple[Scope, list[SourceToken], int]] = []
+	properties: list[tuple[int, str]] = []
 	lines = text.split("\n")
 	for indent, line in _logical_lines(lines, dependencies.lex_gdscript(text)):
 		pattern = _block_pattern(blocks, indent, line[0])
@@ -541,6 +580,8 @@ def statements(
 						owner.members[name] = owner
 						continue
 					elif kind in ("var", "const"):
+						if kind == "var":
+							properties.append((len(result) - 1, name))
 						if punct(tokens, n + 2, ":"):
 							typed.append((scope, tokens, n + 1))
 						equal = next((i for i in _level(tokens, n + 2) if punct(tokens, i, "=")), None)
@@ -552,6 +593,13 @@ def statements(
 							fields[owner, name] = (scope, tokens[equal + 1:end], kind == "const")
 				break
 	# Link local bases first so types and initializer dependencies see inherited declarations.
+	for index, name in properties:
+		expression = _getter_return(result, index, name)
+		if expression is not None:
+			owner_scope = result[index][1]
+			owner_scope.owner.getters.add(name)
+			fields[owner_scope.owner, name] = (owner_scope, expression, False)
+
 	deferred = []
 	for owner, scope, tokens in bases:
 		if any(dep in fields for dep in _field_dependencies(scope, tokens)):
