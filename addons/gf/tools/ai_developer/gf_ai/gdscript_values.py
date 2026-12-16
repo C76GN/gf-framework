@@ -214,6 +214,18 @@ def selections(
 				containers[choice.span] = possible, reason
 			else:
 				possible, reason = containers[choice.span]
+			# An identity cast can be grouped and followed by another selection, loop or match.
+			if end + 1 < len(tokens) and tokens[end].kind == "identifier" and tokens[end].value == "as":
+				kind = tokens[end + 1].value
+				if kind in ("Array", "Dictionary", "Variant"):
+					stop = end + 2
+					if stop in frames and punct(tokens, stop, "["):
+						stop = frames[stop].item
+					matching = [frame for frame in possible if kind == "Variant" or (kind == "Array") == punct(tokens, frame.opening, "[")]
+					if matching:
+						cast = schedule((choice.span[0], stop), [])
+						containers[cast] = matching, reason if len(matching) == len(possible) else "dynamic_index"
+					continue
 			selected: list[Span] = []
 			stop = end
 			for candidate in possible:

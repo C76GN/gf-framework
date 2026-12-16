@@ -13,7 +13,7 @@ from .dependencies import SourceToken
 from .gdscript_scopes import (
 	NODE_TYPES, Binding, LocalClass, NodePath, ParameterDefault, Scope, assignment_position, assignment_target, bindings,
 	constant_type, grouping, index_key, join_bindings,
-	parameter_default, parentheses, punct, receiver_bounds,
+	parameter_default, parentheses, property_name, property_write, punct, receiver_bounds,
 	statements, string_constant, string_expression, ungroup,
 )
 from .gdscript_values import Selection, collection_sources, selections
@@ -23,7 +23,7 @@ from .uid_map import UIDMap
 
 
 GF_NAME = re.compile(r"(?:GF[A-Z][A-Za-z0-9_]*|Gf)")
-_DYNAMIC = frozenset({"call", "callv", "call_deferred", "get", "set", "get_script"})
+_DYNAMIC = frozenset({"call", "callv", "call_deferred", "get", "set", "get_indexed", "set_indexed", "get_script"})
 _SCENE_TREE = LocalClass(base="SceneTree")
 _SCENE_ROOT = LocalClass(node=True, base="Window")
 _LOOKUPS = frozenset({"get_node", "get_node_or_null"})
@@ -119,25 +119,29 @@ def _resource_path(source: str, literal: str, method: str) -> str:
 	return "res://" + normalized
 
 
-def _autoload_names(project: Path, source: str | None, index: dict[str, Any], uids: UIDMap) -> set[str]:
+def _autoload_names(
+	project: Path, source: str | None, index: dict[str, Any], uids: UIDMap,
+) -> tuple[dict[str, str], dict[str, str]]:
+	"""Resolve the installed script to a catalog owner. Only starred entries define global identifiers."""
 	if source is None:
 		try:
 			source = read_bounded_text(resolve_project_path(project, "project.godot"), 16 * 1024 * 1024)
 		except (OSError, ValueError):
-			return set()
-	autoloads = string_settings(source, "autoload")
-	configured: set[str] = set()
-	for name, record in index.get("autoloads", {}).items():
-		binding = autoloads.get(name, "")
-		if not binding.startswith("*"):
+			return {}, {}
+	paths = {resource_path_identity("res://" + record["path"]): owner for owner, record in index.get("autoloads", {}).items()}
+	nodes: dict[str, str] = {}
+	globals_by_name: dict[str, str] = {}
+	for name, binding in string_settings(source, "autoload").items():
+		target = binding.removeprefix("*")
+		uid = target.startswith("uid://")
+		path = uids.resolve(target) if uid else _resource_path("", target, "autoload")
+		owner = paths.get(resource_path_identity(path), "")
+		if not owner and not (uid and not path):
 			continue
-		target = binding[1:]
-		path = record["path"]
-		if target == "res://" + path:
-			configured.add(name)
-		elif target.startswith("uid://") and uids.resolve(target) == "res://" + path:
-			configured.add(name)
-	return configured
+		nodes[name] = owner
+		if binding.startswith("*"):
+			globals_by_name[name] = owner
+	return nodes, globals_by_name
 
 
 class Resolver:
@@ -151,7 +155,9 @@ class Resolver:
 		self.instances: dict[str, LocalClass] = {}
 		self.declared_instances: dict[str, LocalClass] = {}
 		self.instance_members: dict[str, set[str]] = {}
-		self.configured = _autoload_names(project, source, index, self._uids)
+		self.configured, self.aliases = _autoload_names(project, source, index, self._uids)
+		self.node_names = {name: name for name in self.autoloads}
+		self.node_names.update((name, owner or name) for name, owner in self.configured.items())
 		paths = {
 			"res://" + record["path"]: name for section in ("classes", "autoloads")
 			for name, record in index.get(section, {}).items()
@@ -260,6 +266,29 @@ class Resolver:
 		access.end = end
 		return True
 
+	def _read_property(
+		self, tokens: list[SourceToken], groups: dict[int, int], access: _Access, scope: Scope, method: int,
+	) -> bool:
+		"""Resolve native Object property reads on this instance, independently of local variables."""
+		name = tokens[method].value
+		if name not in ("get", "get_indexed") or isinstance(scope.owner.declaring_class(name), LocalClass):
+			return False
+		close = groups.get(method + 1)
+		if close is None or not punct(tokens, method + 1, "("):
+			return False
+		key = property_name(tokens, groups, scope, method, close - int(punct(tokens, close - 1, ",")))
+		if key is None:
+			access.value, access.end, access.uncertainty = None, close + 1, "dynamic_member"
+			return True
+		base = scope.owner.declaring_class(key)
+		if not isinstance(base, LocalClass):
+			return False
+		access.value = scope.owner.self_value
+		self._read_field(access, scope, base, key, close + 1)
+		if access.value is None:
+			access.uncertainty = "ambiguous_alias"
+		return True
+
 	def _follow(
 		self, tokens: list[SourceToken], groups: dict[int, int], access: _Access, scope: Scope,
 	) -> None:
@@ -311,6 +340,8 @@ class Resolver:
 				continue
 			if not punct(tokens, end, "."):
 				return
+			if value is scope.owner.self_value and self._read_property(tokens, groups, access, scope, end + 1):
+				continue
 			# Walk each native link separately so every intermediate value can be grouped or aliased.
 			empty_call = punct(tokens, end + 2, "(") and groups.get(end + 2) == end + 3
 			if value is _SCENE_TREE and (member == "root" or (member == "get_root" and empty_call)):
@@ -375,6 +406,10 @@ class Resolver:
 		qualified = punct(tokens, i - 1, ".")
 		builtin = name in ("load", "preload") and punct(tokens, i + 1, "(")
 		value = name if builtin or qualified else scope.resolve(name)
+		if not qualified and value == name and name in self.aliases and not scope.has_local(name) and scope.declaration(name) is None:
+			if not self.aliases[name]:
+				return _Access(i, i + 1, name, uncertainty="unresolved_resource_uid")
+			value = self.aliases[name]
 		access = _Access(i, i + 1, value)
 		if isinstance(value, ParameterDefault):
 			access.value = value.origin
@@ -385,6 +420,9 @@ class Resolver:
 			return access
 		if value is None:
 			access.uncertainty = "ambiguous_alias"
+			return access
+		if name == value and not qualified and self._read_property(tokens, groups, access, scope, i):
+			self._follow(tokens, groups, access, scope)
 			return access
 		if (
 			name == value == "get_tree" and not qualified and self._native_node(scope.owner)
@@ -638,9 +676,12 @@ class Resolver:
 				if tokens[i - 1].value == "const" and i < assignment:
 					binding = string_constant(tokens, groups, assignment + 1, scope, constant_type(tokens, i)) or binding
 				scope.locals[name] = binding
+			if assignment < 0 and (write := property_write(tokens, groups, scope, lookup)):
+				target, expression = write
+				alias = lookup(expression, scope)
 			if target != "" and scope.assign(target, alias, explicit=assignment != 1):
 				if origin := self._origin(alias):
-					yield Reference(tokens[assignment].line, origin, "dynamic_member", origin)
+					yield Reference(tokens[max(assignment, 0)].line, origin, "dynamic_member", origin)
 
 	def _lookup(
 		self, tokens: list[SourceToken], i: int, groups: dict[int, int], source_path: str,
@@ -704,23 +745,23 @@ class Resolver:
 					if part == "..":
 						depth -= 1
 					else:
-						if depth < 0 and part in self.autoloads:
-							return part, end, "autoload_path"
+						if depth < 0 and part in self.node_names:
+							return self.node_names[part], end, "autoload_path"
 						depth += 1
-				if method in _LOOKUPS and not receiver and nodes and nodes[0] in self.autoloads:
+				if method in _LOOKUPS and not receiver and nodes and nodes[0] in self.node_names:
 					return method, end, "unknown_receiver"
 				return None
 		if nodes == ("root",) and (shorthand or self._native_node(receiver)):
 			return _SCENE_ROOT, end, ""
 		autoload = nodes[1] if len(nodes) >= 2 and nodes[0] == "root" else ""
 		if ".." in nodes:
-			autoload = next((part for part in nodes if part in self.autoloads), autoload)
-		if autoload in self.autoloads:
+			autoload = next((part for part in nodes if part in self.node_names), autoload)
+		if autoload in self.node_names:
 			if method in _LOOKUPS and not self._native_node(receiver):
 				return method, end, "unknown_receiver"
-			if autoload in self.configured and nodes == ("root", autoload):
-				return autoload, end, ""
-			return autoload, end, "autoload_path"
+			if self.configured.get(autoload) and nodes == ("root", autoload):
+				return self.configured[autoload], end, ""
+			return self.node_names[autoload], end, "autoload_path"
 		return None
 
 	def _member(

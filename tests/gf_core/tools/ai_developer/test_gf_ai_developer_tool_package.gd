@@ -352,18 +352,16 @@ func test_module_property_receivers_match_godot() -> void:
 	var instance: Node = script.new()
 	add_child_autofree(instance)
 	var active: bool = Gf.has_architecture()
+	var expected: Array = []
+	assert_eq(
+		expected.resize(16),
+		OK
+	)
+	expected.fill(active)
+	expected.append("LOCAL")
 	assert_eq(
 		GFVariantData.as_array(instance.call(&"run")),
-		[
-			active,
-			active,
-			active,
-			active,
-			active,
-			active,
-			active,
-			"LOCAL",
-		]
+		expected
 	)
 
 

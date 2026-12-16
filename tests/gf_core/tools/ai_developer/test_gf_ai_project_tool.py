@@ -3234,6 +3234,53 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 				self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (int(confirmed), int(not confirmed)), record)
 				self.assertEqual(stats["status"], "blocked" if confirmed or mode == "strict" else "passed_with_unresolved")
 
+	def test_module_api_maps_configured_names_to_catalog_owners_by_script_or_verified_uid(self) -> None:
+		project = self.project_root / "project.godot"
+		original = project.read_text(encoding="utf-8")
+		target = self.project_root / "addons/gf/kernel/core/gf.gd"
+		target.parent.mkdir(parents=True, exist_ok=True)
+		target.write_text("extends Node\n", encoding="utf-8")
+		uid = "uid://dftf1eh06apl0"
+		sidecar = target.with_suffix(".gd.uid")
+		sidecar.write_text(uid + "\n", encoding="utf-8")
+		source = (
+			'extends Node\nfunc run():\n\tService.has_architecture()\n'
+			'\tget_node("/root/Service").has_architecture()\n'
+			'\tget_tree().root.get_node("Other").has_architecture()\n'
+			'func local(Service):\n\tService.has_architecture()\n'
+		)
+		for path in ("res://addons/gf/kernel/core/gf.gd", uid):
+			project.write_text(original + f'\n[autoload]\nService="*{path}"\nOther="{path}"\n', encoding="utf-8")
+			self._write_uid_export({uid: target})
+			for mode in ("strict", "report"):
+				self._audit_fixture(source, {"default": "allow", "deny": ["Gf"], "mode": mode})
+				output = io.StringIO()
+				with contextlib.redirect_stdout(output):
+					code = cli.main(["validate", "--project-root", str(self.project_root)])
+				stats = json.loads(output.getvalue())["module_api_analysis"]["modules"][0]
+				self.assertEqual((code, stats["status"], stats["complete"]), (1, "blocked", True))
+				self.assertEqual([(hit["line"], hit["symbol"]) for hit in stats["violation"]],
+					[(line, "Gf.has_architecture") for line in (3, 4, 5)])
+		sidecar.write_text("uid://other\n", encoding="utf-8")
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual((stats["complete"], stats["unresolved_count"], stats["violation_count"]), (False, 3, 0))
+
+	def test_module_api_native_property_access_preserves_uncertainty_and_receiver_identity(self) -> None:
+		for mode in ("strict", "report"):
+			source = (
+				'extends Node\nvar service = self\nfunc has_architecture(): return true\n'
+				'func run(key, other):\n\tother.set("service", Gf)\n\tself.service.has_architecture()\n'
+				'\tset("service", self)\n\tget("service").has_architecture()\n'
+				'\tset(key, Gf)\n\tself.get(key).has_architecture()\n'
+				'\tset_indexed(^"service:nested", Gf)\n\tget_indexed(^"service:nested").has_architecture()\n'
+			)
+			self._audit_fixture(source, {"default": "allow", "deny": ["Gf.has_architecture"], "mode": mode})
+			stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+			self.assertEqual(stats["status"], "blocked" if mode == "strict" else "passed_with_unresolved")
+			self.assertEqual((stats["complete"], stats["violation_count"]), (False, 0))
+			self.assertEqual([(hit["line"], hit["reason"]) for hit in stats["unresolved"]],
+				[(line, "dynamic_member") for line in (9, 10, 11, 12)])
+
 	def test_module_api_field_casts_and_direct_getters_match_godot(self) -> None:
 		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
 			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
@@ -3243,7 +3290,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			(i, member) for i, line in enumerate(source.splitlines(), 1)
 			if ".has_architecture()" in line and "replaced" not in line
 		]
-		self.assertEqual(len(expected), 7)
+		self.assertEqual(len(expected), 16)
 		for mode in ("strict", "report"):
 			self._audit_fixture(source, {"default": "allow", "deny": [member], "mode": mode})
 			output = io.StringIO()
@@ -3251,8 +3298,9 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 				code = cli.main(["validate", "--project-root", str(self.project_root)])
 			stats = json.loads(output.getvalue())["module_api_analysis"]["modules"][0]
 			self.assertEqual((code, stats["status"], stats["complete"]), (1, "blocked", True))
-			self.assertEqual([(hit["line"], hit["symbol"]) for hit in stats["violation"]], expected)
-			self.assertEqual(stats["unresolved_count"], 0)
+			self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (len(expected), 0))
+			self.assertTrue(stats["evidence_truncated"])
+			self.assertEqual([(hit["line"], hit["symbol"]) for hit in stats["violation"]], expected[:8])
 
 	def test_module_api_opaque_getters_keep_reads_unresolved_in_both_modes(self) -> None:
 		for declaration in (

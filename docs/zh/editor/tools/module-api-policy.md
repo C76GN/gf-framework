@@ -90,6 +90,10 @@
 
 识别 `project.godot` 的 AutoLoad 时，节名和赋值后的分号注释、键名前的缩进不会改变判定。引号内的分号属于路径。重复配置和无法解析的目标不能作为唯一绑定证据。
 
+AutoLoad 的项目名称可以与目录中的所有者不同。若 `Service` 绑定到 `*res://addons/gf/kernel/core/gf.gd` 或同一脚本的已验证 UID，`Service.has_architecture()` 和 `get_node("/root/Service").has_architecture()` 都按 `Gf.has_architecture` 检查。没有星号的条目只提供节点路径。
+
+在当前实例或其明确别名上，`set()` 和 `set_indexed()` 对单个已知字段的写入沿用赋值与 setter 规则。`get()` 和 `get_indexed()` 读取相应字段或 getter，局部同名变量不改变它们的目标。动态名称和多层索引无法证明来源时保留未决证据。对容器字面量进行同类型转换仍能追踪元素，例如 `([Gf] as Array)[0]` 和 `({"x": Gf} as Dictionary).x`。
+
 条件表达式合并两个分支的结果。`Gf if flag else self` 与 `self if not flag else Gf` 都可能选择不同对象，会保留 `conditional_receiver`。若两个分支都能确定为同一服务，继续按该服务检查成员。
 
 数组或字典字面量创建后立即取值时，检查器按能证明的下标或键跟踪接收者。方括号和原生 `get()` 都能取值。数组的负下标只在支持倒序索引的入口生效。例如 `[self, Gf][-1]`、`{"key": Gf}["key"]` 与 `[{"service": Gf}][0].service` 都可以确定为 `Gf`。字符串键与同名的 `StringName` 对应，整数、布尔值和 `NodePath` 保持各自的类型。`NodePath` 键按节点名和子名称比较。节点部分的重复斜杠与末尾斜杠没有影响，绝对路径标志、`.`、`..` 和子名称内的斜杠仍参与比较。动态键可能取到受限来源时记录 `dynamic_index`。严格模式阻断，报告模式告警并标记审计不完整。此规则不执行脚本，也不推断跨语句可变容器的内容。

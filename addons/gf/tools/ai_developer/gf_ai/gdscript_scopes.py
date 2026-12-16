@@ -89,9 +89,13 @@ class _Setter:
 			if line[0].value in ("var", "const") and len(line) > 1:
 				scope.locals[line[1].value] = self.lookup(line[equal + 1:], scope) if equal > 0 else ""
 				continue
-			if equal <= 0:
+			if equal > 0:
+				target = assignment_target(line[:equal], scope, self.lookup)
+				expression = line[equal + 1:]
+			elif write := property_write(line, parentheses(line), scope, self.lookup):
+				target, expression = write
+			else:
 				continue
-			target = assignment_target(line[:equal], scope, self.lookup)
 			if target == "":
 				continue
 			if target and equal == 1 and scope.has_local(target):
@@ -99,7 +103,7 @@ class _Setter:
 				continue
 			if target not in seen:
 				seen.add(target)
-				stored = self.lookup(line[equal + 1:], scope) if len(self.body) == 1 else None
+				stored = self.lookup(expression, scope) if len(self.body) == 1 else None
 				yield target, stored or None
 
 
@@ -621,6 +625,7 @@ def _field_dependencies(
 	"""Follow names through declared namespaces, including classes defined later in the file."""
 	openings: list[int] = []
 	pairs: dict[int, int] = {}
+	groups = parentheses(tokens)
 	for i, token in enumerate(tokens):
 		if token.kind == "punctuation":
 			if token.value in ("(", "[", "{"):
@@ -632,6 +637,11 @@ def _field_dependencies(
 		name = token.value
 		if name in ("load", "preload") and punct(tokens, i + 1, "("):
 			continue
+		if name in ("get", "get_indexed") and punct(tokens, i + 1, "(") and i + 1 in groups:
+			close = groups[i + 1]
+			key = property_name(tokens, groups, scope, i, close - int(punct(tokens, close - 1, ",")))
+			if key:
+				name = key
 		if punct(tokens, i - 1, "."):
 			# Resolve the same receiver as a field write, including casts and current-node lookups.
 			owner = scope.owner.declaring_class(name)
@@ -669,6 +679,45 @@ def index_key(
 		return None
 	key, end = atom
 	return (key.value, end + 1) if punct(tokens, end, "]") else None
+
+
+def property_name(
+	tokens: list[SourceToken], groups: dict[int, int], scope: Scope, method: int, stop: int,
+) -> str | None:
+	"""Only a complete single property name addresses a known field of the original receiver."""
+	indexed = tokens[method].value.endswith("_indexed")
+	atom = string_expression(tokens, groups, method + 2, scope.resolve, allow_node_path=indexed)
+	if atom is None or atom[1] != stop:
+		return None
+	name = atom[0].value
+	if indexed:
+		name = name.removeprefix(":")
+		if ":" in name or "/" in name:
+			return None
+	return name or None
+
+
+def property_write(
+	tokens: list[SourceToken], groups: dict[int, int], scope: Scope,
+	lookup: Callable[[list[SourceToken], Scope], Binding],
+) -> tuple[str | None, list[SourceToken]] | None:
+	"""Route Object.set and set_indexed through the same setter and field tracking as self.x = y."""
+	close = len(tokens) - 1
+	left = groups.get(close)
+	if not left or left >= close or tokens[left - 1].value not in ("set", "set_indexed"):
+		return None
+	if isinstance(scope.owner.declaring_class(tokens[left - 1].value), LocalClass):
+		return None
+	if left != 1 and (not punct(tokens, left - 2, ".") or lookup(tokens[:left - 2], scope) is not scope.owner.self_value):
+		return None
+	comma = next((i for i in _level(tokens, left + 1) if punct(tokens, i, ",")), None)
+	if comma is None:
+		return None
+	name = property_name(tokens, groups, scope, left - 1, comma)
+	if name and not isinstance(scope.owner.declaring_class(name), LocalClass):
+		name = None
+	stop = close - int(punct(tokens, close - 1, ","))
+	return name, tokens[comma + 1:stop]
 
 
 def assignment_position(tokens: list[SourceToken]) -> int:
