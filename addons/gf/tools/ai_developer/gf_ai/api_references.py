@@ -11,12 +11,12 @@ from typing import Any
 
 from .dependencies import SourceToken
 from .gdscript_scopes import (
-	NODE_TYPES, Binding, LocalClass, ParameterDefault, Scope, assignment_position, assignment_target, bindings,
-	grouping, index_key, join_bindings,
+	NODE_TYPES, Binding, LocalClass, NodePath, ParameterDefault, Scope, assignment_position, assignment_target, bindings,
+	constant_type, grouping, index_key, join_bindings,
 	parameter_default, parentheses, punct, receiver_bounds,
 	statements, string_constant, string_expression, ungroup,
 )
-from .gdscript_values import Selection, array_items, selections
+from .gdscript_values import Selection, collection_sources, selections
 from .paths import is_reserved_framework_resource_path, read_bounded_text, resolve_project_path, resource_path_identity
 from .project_settings import string_settings
 from .uid_map import UIDMap
@@ -90,27 +90,6 @@ def public_symbols(index: dict[str, Any]) -> dict[str, str]:
 					for value in member["values"]:
 						names[f"{name}.{value}"] = "enum_value"
 	return names
-
-
-@dataclass(frozen=True)
-class _NodePath:
-	"""Navigation used by Node lookups. Subnames never participate in tree traversal."""
-
-	absolute: bool
-	names: tuple[str, ...]
-
-	@classmethod
-	def parse(cls, value: str) -> _NodePath | None:
-		# ":prop" selects the current node. Empty paths and empty interior subnames do not.
-		if not value or value == ":" or "::" in value:
-			return None
-		path = value.partition(":")[0]
-		names = tuple(part for part in path.split("/") if part not in ("", "."))
-		return cls(path.startswith("/"), names)
-
-	@property
-	def current(self) -> bool:
-		return not self.absolute and not self.names
 
 
 @dataclass
@@ -354,7 +333,7 @@ class Resolver:
 					atom, stop = path
 					if punct(tokens, stop, ","):
 						stop += 1
-					node_path = _NodePath.parse(atom.value)
+					node_path = NodePath.parse(atom.value)
 					if groups.get(end + 2) == stop and node_path is not None and node_path.current:
 						access.end = stop + 1
 						continue
@@ -503,7 +482,8 @@ class Resolver:
 	) -> Iterator[tuple[SourceToken, _Access | None]]:
 		"""Resolve selections before the next postfix operator, using the same casts and lookup chain."""
 		closing: dict[int, list[Selection]] = {}
-		for choice in selections(tokens, groups, scope):
+		choices, _ = selections(tokens, groups, scope)
+		for choice in choices:
 			closing.setdefault(choice.span[1], []).append(choice)
 		matched_casts: set[int] = set()
 		receivers: dict[int, _Access] = {}
@@ -551,13 +531,22 @@ class Resolver:
 		previous: Scope | None = None
 		pending: dict[str, Binding] = {}
 		match_subject: Binding = ""
-		match_items: tuple[Binding, ...] = ()
+		match_items: list[SourceToken] = []
 
 		def lookup(expr: list[SourceToken], owner: Scope) -> Binding:
 			return self._initializer(expr, source_path, owner)
 
-		def elements(expr: list[SourceToken], owner: Scope) -> tuple[Binding, ...]:
-			return tuple(lookup(expr[left:right], owner) for left, right in array_items(expr))
+		def elements(expr: list[SourceToken], owner: Scope, pattern: list[SourceToken] | None = None) -> dict[int, Binding]:
+			bindings: dict[int, Binding] = {}
+			for index, (spans, dynamic) in collection_sources(expr, owner, pattern).items():
+				items = [lookup(expr[left:right], owner) for left, right in spans]
+				if not any(self._origin(item) or item is None for item in items):
+					continue
+				candidate = None if dynamic else items[0]
+				for item in items[1:]:
+					candidate = join_bindings(candidate, item)
+				bindings[index] = candidate
+			return bindings
 
 		for stmt, scope in statements(text, lookup, self._declared_instance):
 			if scope.parent is previous:
@@ -569,16 +558,14 @@ class Resolver:
 			tokens = stmt.tokens
 			groups = parentheses(tokens)
 			declarations, params, ignored = bindings(stmt, groups)
-			match_subject, match_items = "", ()
+			match_subject, match_items = "", []
 			pattern_values: dict[int, Binding] = {}
 			if stmt.pattern and scope.match_items:
 				stop = next((i for i, token in enumerate(tokens) if token.kind == "identifier" and token.value == "when"), len(tokens) - 1)
-				for (left, right), item in zip(array_items(tokens[:stop]), scope.match_items):
-					if right == left + 2 and left + 1 in params:
-						pattern_values[left + 1] = item
+				pattern_values = elements(scope.match_items, scope.parent or scope, tokens[:stop])
 			if not stmt.pattern and tokens[0].kind == "identifier" and tokens[0].value == "match" and punct(tokens, len(tokens) - 1, ":"):
 				match_subject = lookup(tokens[1:-1], scope)
-				match_items = elements(tokens[1:-1], scope)
+				match_items = tokens[1:-1]
 			pending = {}
 			for i in params:
 				binding: Binding = scope.declared_type(tokens, i, self._declared_instance) or ""
@@ -589,10 +576,8 @@ class Resolver:
 				elif tokens[i - 1].value == "for":
 					start = next((j + 1 for j in range(i + 1, len(tokens)) if tokens[j].value == "in"), len(tokens))
 					items = elements(tokens[start:-1], scope)
-					if items and any(self._origin(item) or item is None for item in items):
+					if items:
 						candidate = items[0]
-						for item in items[1:]:
-							candidate = join_bindings(candidate, item)
 						# Heterogeneous values can still have a known, overridable GF base.
 						if candidate is not None or not self._origin(binding):
 							binding = candidate
@@ -651,7 +636,7 @@ class Resolver:
 					scope.types[name] = declared
 				binding = alias if i < assignment and alias != "" else (declared or "")
 				if tokens[i - 1].value == "const" and i < assignment:
-					binding = string_constant(tokens, groups, assignment + 1, scope) or binding
+					binding = string_constant(tokens, groups, assignment + 1, scope, constant_type(tokens, i)) or binding
 				scope.locals[name] = binding
 			if target != "" and scope.assign(target, alias, explicit=assignment != 1):
 				if origin := self._origin(alias):
@@ -702,12 +687,12 @@ class Resolver:
 				return None
 			owner = self.owners.get(resource_path_identity(resolved))
 			return (owner, end, "") if owner else (method, end, "unresolved_framework_path")
-		node_path = _NodePath.parse(path)
-		if node_path is None:
+		node_path = NodePath.parse(path)
+		if node_path is None or not node_path.text:
 			return None
 		if node_path.current and self._native_node(receiver):
 			return receiver, end, ""
-		nodes = node_path.names
+		nodes = node_path.navigation
 		if not node_path.absolute:
 			if receiver is _SCENE_ROOT:
 				nodes = ("root", *nodes)

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
@@ -146,7 +146,7 @@ class Scope:
 	rebound: set[str] = field(default_factory=set)
 	getter_cache: dict[int, Binding] | None = None
 	match_subject: Binding = ""
-	match_items: tuple[Binding, ...] = ()
+	match_items: list[SourceToken] = field(default_factory=list)
 	types: dict[str, LocalClass] = field(default_factory=dict)
 
 	@property
@@ -385,6 +385,40 @@ def receiver_bounds(tokens: list[SourceToken], groups: dict[int, int], start: in
 	return start, end
 
 
+@dataclass(frozen=True)
+class NodePath:
+	"""Dictionary identity preserves dots and subnames. Only navigation ignores current-node segments."""
+
+	absolute: bool
+	names: tuple[str, ...]
+	subnames: tuple[str, ...]
+
+	@classmethod
+	def parse(cls, value: str) -> NodePath | None:
+		if "::" in value:
+			return None
+		path, *subs = value.removesuffix(":").split(":")
+		return cls(path.startswith("/"), tuple(filter(None, path.split("/"))), tuple(subs))
+
+	@property
+	def text(self) -> str:
+		path = ("/" if self.absolute else "") + "/".join(self.names)
+		return ":".join((path, *self.subnames))
+
+	@property
+	def navigation(self) -> tuple[str, ...]:
+		return tuple(part for part in self.names if part != ".")
+
+	@property
+	def current(self) -> bool:
+		return not self.absolute and bool(self.text) and not self.navigation
+
+
+def _path_token(literal: SourceToken) -> SourceToken | None:
+	path = NodePath.parse(literal.value)
+	return replace(literal, kind="node_path", value=path.text) if path is not None else None
+
+
 def string_expression(
 	tokens: list[SourceToken], groups: dict[int, int], start: int, resolve: Callable[[str], Binding],
 	*, allow_constants: bool = True, allow_node_path: bool = True, allow_sigils: bool = True,
@@ -404,7 +438,8 @@ def string_expression(
 			left += 2
 		else:
 			break
-	if allow_sigils and (punct(tokens, left, "&") or (allow_node_path and punct(tokens, left, "^"))):
+	path_literal = allow_sigils and allow_node_path and punct(tokens, left, "^")
+	if path_literal or (allow_sigils and punct(tokens, left, "&")):
 		left += 1
 	atom = literal_token(tokens, left)
 	if atom is not None:
@@ -430,22 +465,49 @@ def string_expression(
 		literal = constant
 	else:
 		return None
+	if path_literal:
+		literal = _path_token(literal)
+		if literal is None:
+			return None
 	for opening in reversed(wrappers):
 		close = groups.get(opening)
 		if close == end + 1 and punct(tokens, end, ",") and not grouping(tokens, opening):
 			end += 1
 		if close != end:
 			return None
+		if not grouping(tokens, opening):
+			if tokens[opening - 1].value == "NodePath":
+				literal = _path_token(literal)
+				if literal is None:
+					return None
+			elif literal.kind == "node_path":
+				literal = replace(literal, kind="string")
 		end += 1
+	if not allow_node_path and literal.kind == "node_path":
+		return None
 	return literal, end
 
 
+def constant_type(tokens: list[SourceToken], name: int) -> str:
+	"""An explicit type can convert a string constant to a NodePath or back."""
+	if punct(tokens, name + 1, ":") and name + 2 < len(tokens) and tokens[name + 2].kind == "identifier":
+		return tokens[name + 2].value
+	return ""
+
+
 def string_constant(
-	tokens: list[SourceToken], groups: dict[int, int], start: int, scope: Scope,
+	tokens: list[SourceToken], groups: dict[int, int], start: int, scope: Scope, declared: str,
 ) -> SourceToken | None:
 	"""Retain a literal only if it accounts for the entire initializer."""
 	atom = string_expression(tokens, groups, start, scope.resolve)
-	return atom[0] if atom and atom[1] == len(tokens) else None
+	if not atom or atom[1] != len(tokens):
+		return None
+	literal = atom[0]
+	if declared == "NodePath":
+		return _path_token(literal)
+	if declared in ("String", "StringName"):
+		return replace(literal, kind="string")
+	return literal
 
 
 def _block_pattern(blocks: list[tuple[int, bool]], indent: int, first: SourceToken) -> bool:
@@ -536,12 +598,35 @@ def _enum_keys(tokens: list[SourceToken]) -> Iterator[int]:
 _Field = tuple[LocalClass, str]
 
 
+def _receiver_start(tokens: list[SourceToken], pairs: dict[int, int], end: int) -> int:
+	"""Walk one postfix chain backwards, skipping grouped operands, arguments and subscripts."""
+	start = end
+	while start:
+		start -= 1
+		if start in pairs:
+			start = pairs[start]
+			if tokens[start].call_open or tokens[start].subscript_open:
+				continue
+		if punct(tokens, start - 1, "$") or punct(tokens, start - 1, "%"):
+			start -= 1
+		if not punct(tokens, start - 1, "."):
+			break
+		start -= 1
+	return start
+
+
 def _field_dependencies(
 	scope: Scope, tokens: list[SourceToken], lookup: Callable[[list[SourceToken], Scope], Binding],
 ) -> Iterator[_Field]:
 	"""Follow names through declared namespaces, including classes defined later in the file."""
-	groups = parentheses(tokens)
+	openings: list[int] = []
+	pairs: dict[int, int] = {}
 	for i, token in enumerate(tokens):
+		if token.kind == "punctuation":
+			if token.value in ("(", "[", "{"):
+				openings.append(i)
+			elif token.value in (")", "]", "}") and openings:
+				pairs[i] = openings.pop()
 		if token.kind != "identifier":
 			continue
 		name = token.value
@@ -549,14 +634,12 @@ def _field_dependencies(
 			continue
 		if punct(tokens, i - 1, "."):
 			# Resolve the same receiver as a field write, including casts and current-node lookups.
-			start = 0
-			while start < i - 1 and groups.get(start, -1) > i and grouping(tokens, start):
-				start += 1
-			if not isinstance(scope.owner.declaring_class(name), LocalClass):
+			owner = scope.owner.declaring_class(name)
+			if not isinstance(owner, LocalClass):
 				continue
+			start = _receiver_start(tokens, pairs, i - 1)
 			if lookup(tokens[start:i - 1], scope) is not scope.owner.self_value:
 				continue
-			owner = scope.owner.declaring_class(name)
 		else:
 			owner = scope.declaration(name)
 		if not isinstance(owner, LocalClass):
@@ -665,7 +748,7 @@ def _accessor(
 
 
 def _bind_fields(
-	fields: dict[_Field, tuple[Scope, list[SourceToken], bool]],
+	fields: dict[_Field, tuple[Scope, list[SourceToken], str | None]],
 	lookup: Callable[[list[SourceToken], Scope], Binding],
 ) -> None:
 	"""Order all local classes together so a namespace constant can feed an outer initializer."""
@@ -682,10 +765,10 @@ def _bind_fields(
 	while order.is_active():
 		ready = order.get_ready()
 		for owner, name in ready:
-			scope, tokens, constant = fields[owner, name]
-			literal = string_constant(tokens, parentheses(tokens), 0, scope) if constant else None
+			scope, tokens, declared = fields[owner, name]
+			literal = string_constant(tokens, parentheses(tokens), 0, scope, declared) if declared is not None else None
 			binding = literal or lookup(tokens, scope)
-			if not constant and isinstance(binding, SourceToken):
+			if declared is None and isinstance(binding, SourceToken):
 				binding = ""
 			if name in owner.getters:
 				binding = _getter_value(binding)
@@ -701,7 +784,7 @@ def statements(
 	scope = Scope(LocalClass())
 	blocks: list[tuple[int, bool]] = []
 	result: list[tuple[Statement, Scope]] = []
-	fields: dict[_Field, tuple[Scope, list[SourceToken], bool]] = {}
+	fields: dict[_Field, tuple[Scope, list[SourceToken], str | None]] = {}
 	bases: list[tuple[LocalClass, Scope, list[SourceToken]]] = []
 	typed: list[tuple[Scope, list[SourceToken], int]] = []
 	properties: list[tuple[int, str]] = []
@@ -759,7 +842,8 @@ def statements(
 								owner.constants.add(name)
 							# The top-level property colon introduces accessors, outside the initializer.
 							end = next((i for i in _level(tokens, equal + 1) if punct(tokens, i, ":")), len(tokens))
-							fields[owner, name] = (scope, tokens[equal + 1:end], kind == "const")
+							declared = constant_type(tokens, n + 1) if kind == "const" else None
+							fields[owner, name] = (scope, tokens[equal + 1:end], declared)
 				break
 	methods = {(scope.owner, stmt.method): i for i, (stmt, scope) in enumerate(result) if stmt.method and scope.class_body}
 	for index, name in properties:
@@ -775,7 +859,7 @@ def statements(
 			if assignment_target(expression[start:end], owner_scope, lookup) == name:
 				continue
 			owner_scope.owner.getters[name] = _Getter(owner_scope, expression, lookup)
-			fields[owner_scope.owner, name] = (owner_scope, expression, False)
+			fields[owner_scope.owner, name] = (owner_scope, expression, None)
 
 	deferred = []
 	for owner, scope, tokens in bases:

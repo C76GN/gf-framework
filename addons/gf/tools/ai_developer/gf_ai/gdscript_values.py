@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from .dependencies import SourceToken
@@ -79,15 +78,6 @@ def _structure(tokens: list[SourceToken]) -> tuple[dict[int, _Frame], list[Selec
 	return closed, choices
 
 
-def array_items(tokens: list[SourceToken]) -> list[Span]:
-	"""Share the same item boundaries for literal iteration, match and immediate indexing."""
-	start, end = ungroup(tokens, parentheses(tokens), 0, len(tokens))
-	if not punct(tokens, start, "["):
-		return []
-	frame = _structure(tokens)[0].get(start)
-	return frame.items if frame and frame.item == end else []
-
-
 def _key(tokens: list[SourceToken], groups: dict[int, int], scope: Scope, span: Span) -> Key | None:
 	start, end = ungroup(tokens, groups, *span)
 	if start >= end:
@@ -106,10 +96,9 @@ def _key(tokens: list[SourceToken], groups: dict[int, int], scope: Scope, span: 
 		return None
 	if start + 1 == end and tokens[start].kind == "identifier" and tokens[start].value in ("true", "false", "null"):
 		return "constant", tokens[start].value
-	atom = string_expression(tokens, groups, start, scope.resolve, allow_constants=False)
+	atom = string_expression(tokens, groups, start, scope.resolve)
 	if atom is not None and atom[1] == end:
-		kind = "path" if punct(tokens, start, "^") or (tokens[start].kind == "identifier" and tokens[start].value == "NodePath") else "string"
-		return kind, atom[0].value
+		return ("path" if atom[0].kind == "node_path" else "string"), atom[0].value
 	return None
 
 
@@ -184,12 +173,15 @@ def _lookup_items(
 	return stop, items, dynamic
 
 
-def selections(tokens: list[SourceToken], groups: dict[int, int], scope: Scope) -> Iterator[Selection]:
+def selections(
+	tokens: list[SourceToken], groups: dict[int, int], scope: Scope,
+) -> tuple[list[Selection], dict[Span, tuple[list[_Frame], str]]]:
 	"""Close inner values first. A selection can produce a container for the next immediate lookup."""
 	if not any(t.subscript_open or t.value in ("else", "[", "{") for t in tokens):
-		return
+		return [], {}
 	frames, choices = _structure(tokens)
 	closing: dict[int, list[Selection]] = {}
+	results: list[Selection] = []
 	containers: dict[Span, tuple[list[_Frame], str]] = {}
 
 	def schedule(span: Span, sources: list[Span], reason: str = "") -> Span:
@@ -208,7 +200,7 @@ def selections(tokens: list[SourceToken], groups: dict[int, int], scope: Scope) 
 		for choice in sorted(closing.pop(end), key=lambda item: -item.span[0]):
 			reason = choice.uncertainty
 			if choice.sources:
-				yield choice
+				results.append(choice)
 				possible: list[_Frame] = []
 				for source in choice.sources:
 					nested, previous = containers.get(source, ([], ""))
@@ -235,3 +227,47 @@ def selections(tokens: list[SourceToken], groups: dict[int, int], scope: Scope) 
 					reason = "dynamic_index"
 			if selected:
 				schedule((choice.span[0], stop), selected, reason)
+	return results, containers
+
+
+def collection_sources(
+	tokens: list[SourceToken], scope: Scope, pattern: list[SourceToken] | None,
+) -> dict[int, tuple[list[Span], bool]]:
+	"""Project loop items or match bindings from the same containers used by immediate lookups."""
+	groups = parentheses(tokens)
+	_, containers = selections(tokens, groups, scope)
+	possible, reason = containers.get((0, len(tokens)), ([], ""))
+	dynamic = reason == "dynamic_index"
+	if not possible:
+		return {}
+	if pattern is None:
+		items: list[Span] = []
+		for frame in possible:
+			if punct(tokens, frame.opening, "["):
+				items.extend(frame.items)
+			else:
+				# Dictionary iteration yields keys. The name in {name = value} is a string.
+				items.extend((start, sep) for start, sep in frame.key_end.items() if punct(tokens, sep, ":"))
+		return {0: (items, dynamic)}
+
+	result: dict[int, tuple[list[Span], bool]] = {}
+	layout = _structure(pattern)[0].get(0)
+	if not layout or layout.item != len(pattern):
+		return result
+	pattern_groups = parentheses(pattern)
+	for index, (left, right) in enumerate(layout.items):
+		sep = layout.key_end.get(left)
+		start = sep + 1 if sep is not None else left
+		if right != start + 2 or pattern[start].value != "var":
+			continue
+		key: Key | None = ("int", index) if sep is None else _key(pattern, pattern_groups, scope, (left, sep))
+		values: list[Span] = []
+		unknown = dynamic
+		for frame in possible:
+			if tokens[frame.opening].value != pattern[0].value:
+				continue
+			found, uncertain = _select(tokens, groups, scope, frame, key, None)
+			values.extend(found)
+			unknown |= uncertain
+		result[start + 1] = values, unknown
+	return result

@@ -86,13 +86,13 @@
 
 类级与函数内的字符串常量链都能提供路径证据。例如，`const PATH = "/root/Gf"` 和 `const NEXT = PATH` 使 `get_node(NEXT)` 命中已配置的 AutoLoad。构造式 `const P = NodePath("/root/Gf")` 与字面量路径等价。调用尾逗号不改变判定。无法证明路径的 `get_node(path)` 和 `get_node_or_null(path)` 会产生 `dynamic_path`，包括路径来自可变变量时。严格模式阻断，报告模式告警，两者都保留 `complete=false`。通过 `get_tree().root` 或 `get_tree().get_root()` 查找相对子节点时，分组、已确认的别名和向 `Window` 或 `Viewport` 的有效转换都保留场景树根身份。`$r"/root/Gf"` 与普通引号路径等价。原生 `get_node()` 和 `get_node_or_null()` 按 `NodePath` 的节点部分判断接收者。子名称不参与节点遍历，因此 `Gf.get_node(".:prop").has_architecture()` 与直接调用 `Gf.has_architecture()` 命中同一成员规则。仅有空值和原生节点的条件赋值不产生 GF 别名未决项。若任一分支可能保留 GF 绑定，仍报告未决。
 
-`await Gf` 保留原接收者。直接遍历数组字面量或用一层数组模式匹配该字面量时，检查器会跟踪可确定的元素来源。`match Gf` 的直接 `var service` 捕获在当前分支和 `when` 守卫内保留 GF 来源。参数默认值则允许调用方显式覆盖。例如 `func test(service: Node = Gf)` 中的 `service.has_architecture()` 会记录 `Gf.has_architecture` 和未决原因 `overridable_default`。严格模式阻断，报告模式告警并标记审计不完整。
+`await Gf` 保留原接收者。遍历数组元素、字典键或用一层数组和字典模式匹配字面量时，检查器跟踪可确定的来源。条件表达式、分组、`await` 和立即取值沿用相同规则。例如 `for svc in ([Gf] if flag else [Gf])` 中的 `svc` 确定为 `Gf`。若另一端为 `[self]`，则保留未决证据。`match Gf` 的直接 `var service` 捕获在当前分支和 `when` 守卫内保留 GF 来源。参数默认值则允许调用方显式覆盖。例如 `func test(service: Node = Gf)` 中的 `service.has_architecture()` 会记录 `Gf.has_architecture` 和未决原因 `overridable_default`。严格模式阻断，报告模式告警并标记审计不完整。
 
 识别 `project.godot` 的 AutoLoad 时，节名和赋值后的分号注释、键名前的缩进不会改变判定。引号内的分号属于路径。重复配置和无法解析的目标不能作为唯一绑定证据。
 
 条件表达式合并两个分支的结果。`Gf if flag else self` 与 `self if not flag else Gf` 都可能选择不同对象，会保留 `conditional_receiver`。若两个分支都能确定为同一服务，继续按该服务检查成员。
 
-数组或字典字面量创建后立即取值时，检查器按能证明的下标或键跟踪接收者。方括号和原生 `get()` 都能取值。数组的负下标只在支持倒序索引的入口生效。例如 `[self, Gf][-1]`、`{"key": Gf}["key"]` 与 `[{"service": Gf}][0].service` 都可以确定为 `Gf`。字符串键与同名的 `StringName` 对应，整数、布尔值和 `NodePath` 保持各自的类型。动态键可能取到受限来源时记录 `dynamic_index`。严格模式阻断，报告模式告警并标记审计不完整。此规则不执行脚本，也不推断跨语句可变容器的内容。
+数组或字典字面量创建后立即取值时，检查器按能证明的下标或键跟踪接收者。方括号和原生 `get()` 都能取值。数组的负下标只在支持倒序索引的入口生效。例如 `[self, Gf][-1]`、`{"key": Gf}["key"]` 与 `[{"service": Gf}][0].service` 都可以确定为 `Gf`。字符串键与同名的 `StringName` 对应，整数、布尔值和 `NodePath` 保持各自的类型。`NodePath` 键按节点名和子名称比较。节点部分的重复斜杠与末尾斜杠没有影响，绝对路径标志、`.`、`..` 和子名称内的斜杠仍参与比较。动态键可能取到受限来源时记录 `dynamic_index`。严格模式阻断，报告模式告警并标记审计不完整。此规则不执行脚本，也不推断跨语句可变容器的内容。
 
 在条件表达式的分支、`match` 条件和 `when` 守卫中，给接收者加括号不改变成员或脚本加载的判定。函数调用的参数括号保留调用边界，检查器不会把参数当作函数的返回值。
 

@@ -1,5 +1,9 @@
 extends Node
 
+const SERVICE_PATH = ^"a//b/"
+const SERVICE_ALIAS = SERVICE_PATH
+const TYPED_PATH: NodePath = "a//b"
+
 
 func has_architecture():
 	return "local"
@@ -10,10 +14,43 @@ func select_local(_unused):
 
 
 func exact(flag: bool):
+	const TEXT_KEY: String = SERVICE_PATH
 	var first = [Gf][0]
 	var named = { "key": Gf }["key"]
 	var same = Gf if flag else Gf
-	return [
+	var seen = []
+	for svc in ([Gf] if flag else [Gf]):
+		seen.append(svc.has_architecture())
+	for svc in [Gf] if flag else [Gf]:
+		seen.append(svc.has_architecture())
+	for svc in await ([Gf]):
+		seen.append(svc.has_architecture())
+	for svc in [
+		{
+			"key": [Gf],
+		},
+	][0].get("key"):
+		seen.append(svc.has_architecture())
+	for svc in { Gf: self }:
+		seen.append(svc.has_architecture())
+	match { "key": Gf }:
+		{ "key": var svc }:
+			seen.append(svc.has_architecture())
+	match ([Gf] if flag else [Gf]):
+		[var svc]:
+			seen.append(svc.has_architecture())
+	return seen + [
+		{ ^"a/b": Gf }[^"a//b"].has_architecture(),
+		{ ^"a/b": Gf }.get(
+			NodePath("a//b/"),
+			self
+		).has_architecture(),
+		{ ^"/a/b:p:q": Gf }.get_or_add(^"//a///b/:p:q:", self).has_architecture(),
+		{ ^":prop": Gf }.get(^":prop:", self).has_architecture(),
+		{ ^"a/b": Gf }.get(SERVICE_ALIAS, self).has_architecture(),
+		{ ^"a/b": Gf }.get(TYPED_PATH, self).has_architecture(),
+		{ "a/b": Gf }.get(TEXT_KEY, self).has_architecture(),
+		{ String(^"a//b"): Gf }.get("a/b", self).has_architecture(),
 		first.has_architecture(),
 		named.has_architecture(),
 		same.has_architecture(),
@@ -62,7 +99,21 @@ func exact(flag: bool):
 
 
 func unrelated(key):
-	return [
+	var seen = []
+	for svc in { self: Gf }:
+		seen.append(svc.has_architecture())
+	match { "other": Gf, "key": self }:
+		{ "key": var svc, .. }:
+			seen.append(svc.has_architecture())
+	return seen + [
+		{ ^"a/b": self }.get(^"a//b", Gf).has_architecture(),
+		{ ^"a/b": Gf }.get(^"/a/b", self).has_architecture(),
+		{ ^"a/b": Gf }.get(^"a/./b", self).has_architecture(),
+		{ ^"a/b": Gf }.get(^"a/x/../b", self).has_architecture(),
+		{ ^"a:prop": Gf }.get(^"a:other", self).has_architecture(),
+		{ ^"a:x//y": Gf }.get(^"a:x/y", self).has_architecture(),
+		{ ^"a": Gf }.get(&"a", self).has_architecture(),
+		{ SERVICE_PATH: self }.get(^"a/b", Gf).has_architecture(),
 		[self, Gf][0].has_architecture(),
 		{ "key": self, "other": Gf }["key"].has_architecture(),
 		{ 1: Gf, "1": self }["1"].has_architecture(),
@@ -76,13 +127,21 @@ func unrelated(key):
 
 
 func branches(flag: bool):
+	var seen = []
+	for svc in ([Gf] if flag else [self]):
+		seen.append(svc.has_architecture())
+	for svc in await ([self] if not flag else [Gf]):
+		seen.append(svc.has_architecture())
+	match ({ "key": Gf } if flag else { "key": self }):
+		{ "key": var svc }:
+			seen.append(svc.has_architecture())
 	var first = Gf if flag else self
 	var last = self if not flag else Gf
 	var grouped = self if not flag else (Gf)
 	var lookup = self if not flag else get_node("/root/Gf")
 	var rooted = self if not flag else get_tree().root.get_node("Gf")
 	var shorthand = self if not flag else $"/root/Gf"
-	return [
+	return seen + [
 		first.has_architecture(),
 		last.has_architecture(),
 		grouped.has_architecture(),

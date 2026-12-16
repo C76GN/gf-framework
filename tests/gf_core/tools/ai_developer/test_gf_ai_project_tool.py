@@ -2956,7 +2956,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		index = read_json_object(ADDON_ROOT / "knowledge/api_index.json")
 		resolver = api_references.Resolver(self.project_root, None, index)
 		common, *bodies = source.rsplit("\n\n\nfunc ", 4)
-		expected = (("exact", 28, 0), ("unrelated", 0, 0), ("branches", 0, 17), ("dynamic", 0, 6))
+		expected = (("exact", 43, 0), ("unrelated", 0, 0), ("branches", 0, 20), ("dynamic", 0, 6))
 		for body, (function, denied, uncertain) in zip(bodies, expected, strict=True):
 			name = body.split("(")[0]
 			script = common + "\n\n\nfunc " + body + "\n"
@@ -3048,6 +3048,20 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 					self._audit_fixture("\n".join(lines), {"default": "allow", "deny": [member]})
 					stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
 					self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (1, 0), lines)
+
+	def test_module_api_field_dependency_work_tracks_receiver_size(self) -> None:
+		resolver = api_references.Resolver(self.project_root, None, {})
+		work: list[int] = []
+		for n in (200, 400, 800):
+			fields = "".join(f"var field{i} = {i}\n" for i in range(n))
+			expr = ", ".join(f"self.field{i}" for i in range(n))
+			with mock.patch.object(resolver, "_initializer", wraps=resolver._initializer) as lookup:
+				list(resolver.references(f"extends Node\n{fields}var items = [{expr}]\n", "res://fields.gd"))
+				# Count tokens actually sent to the expression resolver. Timing is machine-dependent.
+				work.append(sum(len(call.args[0]) for call in lookup.call_args_list))
+			self.assertGreaterEqual(work[-1], 4 * n)
+			self.assertLessEqual(work[-1], 8 * n)
+		self.assertLessEqual(work[-1], 5 * work[0])
 
 	def test_module_api_current_node_field_dependencies_survive_declaration_order(self) -> None:
 		for receiver in ('get_node(".")', '(self as Node)', '$"."', 'self.get_node(".")'):
