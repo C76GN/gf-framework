@@ -26,7 +26,7 @@ const STAGE_ID: String = "gf.config.layout.builtin"
 ## @api public
 ## [br]
 ## @since 9.0.0
-const IMPLEMENTATION_VERSION: int = 14
+const IMPLEMENTATION_VERSION: int = 15
 
 ## XLSX 单个 ZIP 条目默认允许的压缩或解压字节数。
 ## [br]
@@ -2236,11 +2236,9 @@ func _xlsx_markup_boundary(
 ## 注释与 CDATA 内的同形文字不是指令。保留文首的 XML 声明。
 ## [br]
 ## @api private
-func _xlsx_without_instructions(bytes: PackedByteArray, budget: GFConfigWorkBudget) -> PackedByteArray:
+func _xlsx_validate_markup_and_strip_instructions(bytes: PackedByteArray, budget: GFConfigWorkBudget) -> PackedByteArray:
 	if bytes.find(0) >= 0:
 		return PackedByteArray()
-	if bytes.find(63) < 0:
-		return bytes
 	var xml: String = bytes.get_string_from_utf8()
 	var marker: RegEx = RegEx.create_from_string(r"<!--|<!\[CDATA\[|<\?")
 	var instruction: RegEx = RegEx.create_from_string(r"\G<\?(?!(?i:xml)(?=[ \t\r\n?]))" + _XML_NCNAME + r"(?=[ \t\r\n]|\?>)")
@@ -2325,7 +2323,7 @@ func _open_xlsx_xml(
 			budget.get_report(),
 			"error"
 		)
-	bytes = _xlsx_without_instructions(bytes, budget)
+	bytes = _xlsx_validate_markup_and_strip_instructions(bytes, budget)
 	if not budget.is_ok():
 		return GFDiagnosticMessage.get_field(
 			budget.get_report(),

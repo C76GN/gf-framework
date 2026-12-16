@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigPipelineLayoutStage" path="addons/gf/tools/config_pipeline/gf_config_pipeline_layout_stage.gd" module="tools" extends="RefCounted" classDigest="c5cfd34edaeba0a414f8b5ca5f21c3e066f47d39817fb39bfd3183387347d31e">
+<class name="GFConfigPipelineLayoutStage" path="addons/gf/tools/config_pipeline/gf_config_pipeline_layout_stage.gd" module="tools" extends="RefCounted" classDigest="e386521de61481c99bdfc97ffad0a038673db544f1f6b9efa49884e2834dd953">
 	<description>GFConfigPipelineLayoutStage: Config Pipeline 的内置布局解析阶段。
 把 Reader 原始载荷解码为记录、表头和来源位置，不推导 schema、不转换字段类型。
 内置实现支持 CSV、JSON、ConfigFile 与 XLSX，格式专属细节在此阶段内收敛。</description>
@@ -20,7 +20,7 @@
 			</tags>
 		</member>
 		<member kind="const" name="IMPLEMENTATION_VERSION">
-			<signature>const IMPLEMENTATION_VERSION: int = 14</signature>
+			<signature>const IMPLEMENTATION_VERSION: int = 15</signature>
 			<description>Layout 阶段的实现版本；改变布局解析语义时递增。</description>
 			<tags>
 				<tag name="api">public</tag>

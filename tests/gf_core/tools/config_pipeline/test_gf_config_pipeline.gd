@@ -1175,6 +1175,21 @@ func test_strict_xlsx_checks_index_and_all_relationships_before_writing() -> voi
 		{ "relationships": rels.replace("worksheets/sheet2.xml", "./workbook.xml") },
 		{ "index": 1, "second_sheet": "<invalid/>" },
 	]
+	var bare: String = sheet.substr(sheet.find("<worksheet"))
+	for prefix: String in [
+		"",
+		'<?xml version="1.0"?>',
+		"<!-- ? -->",
+	]:
+		valid.append({ "worksheet": prefix + bare.replace("apple", "a<!--ok-->&#112;ple") })
+		for split: String in [
+			"a&#1<!--x-->12;ple",
+			"a&#1<![CDATA[]]>12;ple",
+			"A&am<!--x-->p;B",
+			"A&am<![CDATA[]]>p;B",
+		]:
+			invalid.append({ "worksheet": prefix + bare.replace("apple", split) })
+		invalid.append({ "worksheet": prefix + bare.replace('r="A1"', 'r="A<!--x-->1"') })
 	for target: String in [
 		"worksheets/sheet1.xml/",
 		"worksheets/sheet1.xml/.",
