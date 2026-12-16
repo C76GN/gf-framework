@@ -967,15 +967,15 @@ func _prepare_global_restore(data: Dictionary, command_builder: Callable) -> Dic
 		)
 	var types: PackedStringArray = validation["dictionary_types"]
 	if not types.is_empty():
-		for name: String in ["undo", "redo"]:
-			var stack: Array = _GF_VARIANT_ACCESS_SCRIPT.as_array(target.get(name))
+		for stack_name: String in ["undo", "redo"]:
+			var stack: Array = _GF_VARIANT_ACCESS_SCRIPT.as_array(target.get(stack_name))
 			for index: int in stack.size():
 				var row: Variant = stack[index]
 				if not _GF_VARIANT_ACCESS_SCRIPT.accepts_dictionary(row, types):
 					return _make_restore_failure(
 						&"validate",
 						"Builder cannot accept the dictionary type at %s[%d]."
-						% [name, index]
+						% [stack_name, index]
 					)
 	var checkpoint: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.as_dictionary(store.call("create_history_checkpoint"))
 	for key: String in ["matches", "restore"]:

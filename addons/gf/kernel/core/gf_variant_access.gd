@@ -285,8 +285,8 @@ static func check_call(callback: Callable, argument_types: Array[int]) -> Dictio
 	):
 		return { "ok": true }
 	var owner: Object = callback.get_object()
-	var name: StringName = callback.get_method()
-	if owner == null or not owner.has_method(name):
+	var method_name: StringName = callback.get_method()
+	if owner == null or not owner.has_method(method_name):
 		# 闭包的 argument_count 包括带默认值的参数。
 		return { "ok": callback.get_argument_count() >= argument_types.size() }
 	var bound: Array = callback.get_bound_arguments()
@@ -296,7 +296,7 @@ static func check_call(callback: Callable, argument_types: Array[int]) -> Dictio
 		var script: Script = owner
 		methods.append_array(script.get_script_method_list())
 	for method: Dictionary in methods:
-		if method.get("name") != name:
+		if method.get("name") != method_name:
 			continue
 		var args: Array = method["args"]
 		var defaults: Array = method["default_args"]
