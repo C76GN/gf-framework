@@ -11,7 +11,9 @@ from typing import Any
 
 from .dependencies import SourceToken
 from .gdscript_scopes import (
-	NODE_TYPES, Binding, LocalClass, ParameterDefault, Scope, bindings, grouping, parameter_default, parentheses, punct, receiver_bounds,
+	NODE_TYPES, Binding, LocalClass, ParameterDefault, Scope, array_items, assignment_position, assignment_target, bindings,
+	grouping, index_key, join_bindings,
+	parameter_default, parentheses, punct, receiver_bounds,
 	statements, string_constant, string_expression, ungroup,
 )
 from .paths import is_reserved_framework_resource_path, read_bounded_text, resolve_project_path, resource_path_identity
@@ -122,16 +124,6 @@ class _Access:
 	casts: list[int] = field(default_factory=list)
 
 
-def _index_key(
-	tokens: list[SourceToken], groups: dict[int, int], pos: int, scope: Scope,
-) -> tuple[str, int] | None:
-	atom = string_expression(tokens, groups, pos + 1, scope.resolve, allow_node_path=False)
-	if atom is None:
-		return None
-	key, end = atom
-	return (key.value, end + 1) if punct(tokens, end, "]") else None
-
-
 def _resource_path(source: str, literal: str, method: str) -> str:
 	"""Runtime loads start at the project root. The compiler resolves preload and extends from the script."""
 	path = literal.replace("\\", "/")
@@ -199,28 +191,6 @@ class Resolver:
 			if access.end == len(tokens):
 				return access.value
 		return self._trailing_cast(tokens, groups, 0, scope) or ""
-
-	def _assignment_target(
-		self, tokens: list[SourceToken], groups: dict[int, int], end: int, source_path: str, scope: Scope,
-	) -> str:
-		"""Resolve the receiver exactly as a read. Never evaluate the assigned field as a read."""
-		if end <= 0 or punct(tokens, end + 1, "="):
-			return ""
-		if tokens[end - 1].kind == "identifier":
-			if end == 1:
-				return tokens[0].value
-			if not punct(tokens, end - 2, "."):
-				return ""
-			stop, name = end - 2, tokens[end - 1].value
-		elif punct(tokens, end - 1, "]"):
-			stop = next((i for i in range(end - 2, 0, -1) if punct(tokens, i, "[")), 0)
-			key = _index_key(tokens, groups, stop, scope) if stop else None
-			if key is None or key[1] != end:
-				return ""
-			name = key[0]
-		else:
-			return ""
-		return name if self._initializer(tokens[:stop], source_path, scope) is scope.owner.self_value else ""
 
 	def _ancestry(self, value: LocalClass) -> Iterator[LocalClass | str]:
 		"""Include the catalog bases of a same-file class or a known constructed instance."""
@@ -296,6 +266,20 @@ class Resolver:
 			self.instance_members[base] = {m["name"] for m in _members(self.classes[base], self.classes)}
 		return member not in self.instance_members[base]
 
+	def _read_field(self, access: _Access, scope: Scope, base: LocalClass, name: str, end: int) -> bool:
+		"""Only this instance has tracked writes. A mutable field of another instance may have changed."""
+		if access.value is scope.owner.self_value:
+			access.value = scope.member(name, base)
+		elif name in base.constants:
+			access.value = base.members[name]
+		else:
+			initial = base.members[name]
+			if initial is None or self._origin(initial):
+				access.uncertainty = "ambiguous_alias"
+			return False
+		access.end = end
+		return True
+
 	def _follow(
 		self, tokens: list[SourceToken], groups: dict[int, int], access: _Access, scope: Scope,
 	) -> None:
@@ -316,16 +300,16 @@ class Resolver:
 					access.uncertainty = "conditional_receiver"
 				return
 			if punct(tokens, end, "[") and isinstance(value, LocalClass):
-				key = _index_key(tokens, groups, end, scope)
+				key = index_key(tokens, groups, end, scope)
 				if key is None:
 					if origin := self._origin(value):
 						access.value = origin
 						access.uncertainty = "dynamic_member"
 					return
 				base = value.declaring_class(key[0])
-				if isinstance(base, LocalClass) and (value is scope.owner.self_value or key[0] in base.constants):
-					access.value = scope.member(key[0], base) if value is scope.owner.self_value else base.members[key[0]]
-					access.end = key[1]
+				if isinstance(base, LocalClass):
+					if not self._read_field(access, scope, base, key[0], key[1]):
+						return
 					continue
 				if isinstance(base, str) and self._inherited(base, key[0]):
 					symbol = f"{base}.{key[0]}"
@@ -337,7 +321,7 @@ class Resolver:
 						access.value, access.uncertainty = base, "dynamic_member"
 				return
 			if punct(tokens, end, "[") and isinstance(value, str) and self.names.get(value) == "owner":
-				key = _index_key(tokens, groups, end, scope)
+				key = index_key(tokens, groups, end, scope)
 				if key is None or self.names.get(f"{value}.{key[0]}") != "enum":
 					return
 				access.value = f"{value}.{key[0]}"
@@ -412,13 +396,8 @@ class Resolver:
 					return
 				access.value = declaration
 				continue
-			if value is scope.owner.self_value:
-				access.value = scope.member(member, declaration)
-			elif member in declaration.constants:
-				access.value = declaration.members[member]
-			else:
+			if not self._read_field(access, scope, declaration, member, access.end + 2):
 				return
-			access.end += 2
 
 	def _access(
 		self, tokens: list[SourceToken], groups: dict[int, int], i: int, source_path: str, scope: Scope,
@@ -523,26 +502,52 @@ class Resolver:
 		previous: Scope | None = None
 		pending: dict[str, Binding] = {}
 		match_subject: Binding = ""
-		for stmt, scope in statements(
-			text, lambda expr, owner: self._initializer(expr, source_path, owner), self._declared_instance,
-		):
+		match_items: tuple[Binding, ...] = ()
+
+		def lookup(expr: list[SourceToken], owner: Scope) -> Binding:
+			return self._initializer(expr, source_path, owner)
+
+		def elements(expr: list[SourceToken], owner: Scope) -> tuple[Binding, ...]:
+			return tuple(lookup(expr[left:right], owner) for left, right in array_items(expr))
+
+		for stmt, scope in statements(text, lookup, self._declared_instance):
 			if scope.parent is previous:
 				scope.match_subject = match_subject
+				scope.match_items = match_items
 				scope.locals.update(pending)
 				scope.types.update((name, value) for name, value in pending.items() if isinstance(value, LocalClass))
 			previous = scope
 			tokens = stmt.tokens
 			groups = parentheses(tokens)
 			declarations, params, ignored = bindings(stmt, groups)
-			match_subject = ""
+			match_subject, match_items = "", ()
+			pattern_values: dict[int, Binding] = {}
+			if stmt.pattern and scope.match_items:
+				stop = next((i for i, token in enumerate(tokens) if token.kind == "identifier" and token.value == "when"), len(tokens) - 1)
+				for (left, right), item in zip(array_items(tokens[:stop]), scope.match_items):
+					if right == left + 2 and left + 1 in params:
+						pattern_values[left + 1] = item
 			if not stmt.pattern and tokens[0].kind == "identifier" and tokens[0].value == "match" and punct(tokens, len(tokens) - 1, ":"):
-				match_subject = self._initializer(tokens[1:-1], source_path, scope)
+				match_subject = lookup(tokens[1:-1], scope)
+				match_items = elements(tokens[1:-1], scope)
 			pending = {}
 			for i in params:
 				binding: Binding = scope.declared_type(tokens, i, self._declared_instance) or ""
 				if stmt.pattern and i == 1 and tokens[0].value == "var":
 					binding = scope.match_subject
-				elif not stmt.pattern and tokens[i - 1].value != "for":
+				elif i in pattern_values:
+					binding = pattern_values[i]
+				elif tokens[i - 1].value == "for":
+					start = next((j + 1 for j in range(i + 1, len(tokens)) if tokens[j].value == "in"), len(tokens))
+					items = elements(tokens[start:-1], scope)
+					if items and any(self._origin(item) or item is None for item in items):
+						candidate = items[0]
+						for item in items[1:]:
+							candidate = join_bindings(candidate, item)
+						# Heterogeneous values can still have a known, overridable GF base.
+						if candidate is not None or not self._origin(binding):
+							binding = candidate
+				elif not stmt.pattern:
 					default = parameter_default(tokens, groups, i)
 					if default:
 						value = self._initializer(default, source_path, scope)
@@ -556,8 +561,10 @@ class Resolver:
 				# A pattern variable is visible in its own guard but never in the next arm.
 				read_scope = Scope(scope.owner, parent=scope, locals=pending)
 				ignored = {i for i in ignored if tokens[i].value not in pending}
-			assignment = next((n for n in range(len(tokens)) if punct(tokens, n, "=")), -1)
-			target = "" if declarations else self._assignment_target(tokens, groups, assignment, source_path, scope)
+			assignment = assignment_position(tokens)
+			target: str | None = ""
+			if not declarations and assignment > 0:
+				target = assignment_target(tokens[:assignment], scope, lookup)
 			alias: Binding = ""
 			skip = declarations | ignored
 			if target:
@@ -597,8 +604,9 @@ class Resolver:
 				if tokens[i - 1].value == "const" and i < assignment:
 					binding = string_constant(tokens, groups, assignment + 1, scope) or binding
 				scope.locals[name] = binding
-			if target:
-				scope.assign(target, alias, explicit=assignment != 1)
+			if target != "" and scope.assign(target, alias, explicit=assignment != 1):
+				if origin := self._origin(alias):
+					yield Reference(tokens[assignment].line, origin, "dynamic_member", origin)
 
 	def _lookup(
 		self, tokens: list[SourceToken], i: int, groups: dict[int, int], source_path: str,
@@ -685,7 +693,7 @@ class Resolver:
 		self, tokens: list[SourceToken], groups: dict[int, int], scope: Scope, line: int, owner: str, pos: int,
 	) -> Reference:
 		if punct(tokens, pos, "["):
-			key = _index_key(tokens, groups, pos, scope) if self.names.get(owner) == "enum" else None
+			key = index_key(tokens, groups, pos, scope) if self.names.get(owner) == "enum" else None
 			if key is None:
 				return Reference(line, owner, "dynamic_member", owner)
 			name = f"{owner}.{key[0]}"

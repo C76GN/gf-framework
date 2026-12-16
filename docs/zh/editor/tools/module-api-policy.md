@@ -68,7 +68,7 @@
 
 如果只知道参数、带类型的 `for` 循环变量、字段或 `as` 转型声明的 GF 基类或同文件中的派生基类，实例仍可能调用项目子类覆盖的静态方法。例如，`reader: GFJsonDocumentReader` 的 `reader.parse_text(...)` 会保留候选符号 `GFJsonDocumentReader.parse_text` 并报告 `uncertain_dispatch`。此时 `complete` 为假。严格模式阻断验证，报告模式给出警告。已知构造来源时仍检查实际实现。方法体中的 `super(...)` 按当前方法名查找最近的父类实现，同文件的中间类覆盖优先。
 
-独立声明和直接写在实参中的多行 lambda 都按缩进划分块。离开条件块或循环后，块内的同名局部变量不再遮蔽外层声明。lambda 按值捕获局部变量。在回调内给捕获的 `reader` 重新赋值只会改变回调内的绑定。写入 `self.reader` 会作用于共享对象，因此之后读取该字段时，其来源可能未决。普通条件块和循环中的赋值也可能使外层来源未决。
+独立声明和直接写在实参中的多行 lambda 都按缩进划分块。离开条件块或循环后，块内的同名局部变量不再遮蔽外层声明。lambda 按值捕获局部变量。在回调内给捕获的 `reader` 重新赋值只会改变回调内的绑定。写入 `self.reader` 会作用于共享对象，因此之后读取该字段时，其来源可能未决。条件块和循环退出时，检查器把块内最后一次赋值与跳过该块时的来源逐层合并。重复赋值或嵌套分支仍会影响外层读取。只有部分路径选择了 GF 服务时，审计保留未决证据。
 
 函数和 setter 参数、嵌套 lambda、循环和 `match` 捕获按作用域处理。匿名枚举项和 `{Gf = 42}` 中的键是本地声明或字面量，字典值仍按表达式检查。普通注释与字符串不触发模块违规。检查器不执行运行时路径拼接或任意函数。复杂控制流、跨文件别名传播、间接调用链、其他语言和场景内部的引用不在证明范围内。
 
@@ -80,13 +80,13 @@
 
 字段初始化和局部赋值按相同顺序解析接收者、节点查找、分组和类型转换。例如 `@onready var service = get_tree().root.get_node("Gf") as Node` 的 `service.has_architecture()` 仍是对 `Gf.has_architecture` 的调用。
 
-读取和写入实例字段时使用相同的接收者解析。`self`、原生 `get_node(".")`、`get_node_or_null(".:tag")`、`$"."` 以及可证明的向上转换都保留当前实例身份。直接赋值的 setter 按实际写入的表达式和参数追踪存储值。命名或多语句 setter 不能证明存储结果时保留未决证据。
+读取和写入实例字段时使用相同的接收者解析。`self`、原生 `get_node(".")`、`get_node_or_null(".:tag")`、`$"."` 以及可证明的向上转换都保留当前实例身份。setter 和普通赋值共享目标解析，包括 `self[&"active"]` 和 `get_node(".").active`。同类中能定位的单条赋值 setter 按写入表达式和参数追踪存储值。通过动态下标把 GF 引用写入当前实例时，检查器记录 `dynamic_member`。多语句 setter 中可见但无法确定的写入、其他实例上可能已经改变的 GF 来源字段都会保留未决证据。
 
-自定义 getter 只分析单条直接返回表达式。返回 `Gf` 会保留该来源，返回已知的本地实例则按本地实例判断。直接返回属性自身时读取底层存储。返回其他字段时，按读取位置已经发生的实例赋值判断，调用方的同名局部变量不会改变 getter 的含义。条件写入或循环依赖无法确定来源时保留未决。需要跟踪其他函数调用、命名访问器或多条语句才能确定结果时，读取该属性会产生 `ambiguous_alias` 未决证据。初始化和 getter 内对 GF 的直接引用仍分别受规则约束。
+自定义 getter 只分析单条直接返回表达式。返回 `Gf` 会保留该来源，返回已知的本地实例则按本地实例判断。直接返回属性自身时读取底层存储。返回其他字段时，按读取位置已经发生的实例赋值判断，调用方的同名局部变量不会改变 getter 的含义。条件写入或循环依赖无法确定来源时保留未决。需要跟踪其他函数调用、命名 getter 或多条语句才能确定结果时，读取该属性会产生 `ambiguous_alias` 未决证据。初始化和 getter 内对 GF 的直接引用仍分别受规则约束。
 
 类级与函数内的字符串常量链都能提供路径证据。例如，`const PATH = "/root/Gf"` 和 `const NEXT = PATH` 使 `get_node(NEXT)` 命中已配置的 AutoLoad。构造式 `const P = NodePath("/root/Gf")` 与字面量路径等价。调用尾逗号不改变判定。无法证明路径的 `get_node(path)` 和 `get_node_or_null(path)` 会产生 `dynamic_path`，包括路径来自可变变量时。严格模式阻断，报告模式告警，两者都保留 `complete=false`。通过 `get_tree().root` 或 `get_tree().get_root()` 查找相对子节点时，分组、已确认的别名和向 `Window` 或 `Viewport` 的有效转换都保留场景树根身份。`$r"/root/Gf"` 与普通引号路径等价。原生 `get_node()` 和 `get_node_or_null()` 按 `NodePath` 的节点部分判断接收者。子名称不参与节点遍历，因此 `Gf.get_node(".:prop").has_architecture()` 与直接调用 `Gf.has_architecture()` 命中同一成员规则。仅有空值和原生节点的条件赋值不产生 GF 别名未决项。若任一分支可能保留 GF 绑定，仍报告未决。
 
-`match Gf` 的直接 `var service` 捕获在当前分支和 `when` 守卫内保留 GF 来源。参数默认值则允许调用方显式覆盖。例如 `func test(service: Node = Gf)` 中的 `service.has_architecture()` 会记录 `Gf.has_architecture` 和未决原因 `overridable_default`。严格模式阻断，报告模式告警并标记审计不完整。
+`await Gf` 保留原接收者。直接遍历数组字面量或用一层数组模式匹配该字面量时，检查器会跟踪可确定的元素来源。`match Gf` 的直接 `var service` 捕获在当前分支和 `when` 守卫内保留 GF 来源。参数默认值则允许调用方显式覆盖。例如 `func test(service: Node = Gf)` 中的 `service.has_architecture()` 会记录 `Gf.has_architecture` 和未决原因 `overridable_default`。严格模式阻断，报告模式告警并标记审计不完整。
 
 识别 `project.godot` 的 AutoLoad 时，节名和赋值后的分号注释、键名前的缩进不会改变判定。引号内的分号属于路径。重复配置和无法解析的目标不能作为唯一绑定证据。
 

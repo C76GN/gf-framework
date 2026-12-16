@@ -221,6 +221,58 @@ func test_getter_match_and_default_receivers_follow_runtime_values() -> void:
 	)
 
 
+func test_property_and_branch_assignments_match_runtime_receivers() -> void:
+	var script: GDScript = GDScript.new()
+	script.source_code = FileAccess.get_file_as_string("res://tests/gf_core/tools/ai_developer/module_assignment_flow.gd.txt")
+	var result: Error = script.reload()
+	assert_eq(result, OK)
+	if result != OK:
+		return
+	var instance: Node = script.new()
+	add_child_autofree(instance)
+	var active: bool = Gf.has_architecture()
+	var local: Variant = instance.get("active")
+	assert_true(
+		is_same(
+			instance.call(
+				&"select",
+				true,
+				local
+			),
+			777
+		)
+	)
+	assert_true(
+		is_same(
+			instance.call(
+				&"select",
+				true,
+				null
+			),
+			active
+		)
+	)
+	assert_eq(
+		GFVariantData.as_array(instance.call(&"assign")),
+		[active, active]
+	)
+	assert_true(
+		is_same(
+			instance.get("active"),
+			Gf
+		)
+	)
+	assert_eq(
+		GFVariantData.as_array(await instance.call(&"capture")),
+		[
+			active,
+			active,
+			777,
+			active,
+		]
+	)
+
+
 func test_module_property_receivers_match_godot() -> void:
 	var script: GDScript = GDScript.new()
 	script.source_code = FileAccess.get_file_as_string("res://tests/gf_core/tools/ai_developer/module_property_receivers.gd.txt")

@@ -3023,6 +3023,107 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
 			self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (1, 0), source)
 
+	def test_module_api_assignment_flow_matches_the_engine_and_cli(self) -> None:
+		source = Path(__file__).with_name("module_assignment_flow.gd.txt").read_text(encoding="utf-8")
+		member = "Gf.has_architecture"
+		for mode in ("strict", "report"):
+			self._audit_fixture(source, {"mode": mode, "default": "allow", "deny": [member]})
+			output = io.StringIO()
+			with contextlib.redirect_stdout(output):
+				code = cli.main(["validate", "--project-root", str(self.project_root)])
+			result = json.loads(output.getvalue())
+			stats = result["module_api_analysis"]["modules"][0]
+			self.assertEqual(code, 1)
+			self.assertFalse(result["ok"])
+			self.assertFalse(stats["complete"])
+			self.assertEqual([(i["line"], i["symbol"]) for i in stats["violation"]], [
+				(line, member) for line in (19, 19, 35, 37, 41)
+			])
+			self.assertEqual({(i["symbol"], i["reason"]) for i in stats["unresolved"]}, {("selected", "ambiguous_alias")})
+
+	def test_module_api_setters_share_destination_resolution_with_direct_writes(self) -> None:
+		rule = {"default": "allow", "deny": ["Gf.has_architecture"]}
+		header = "extends Node\nconst KEY = &\"active\"\nvar active = self\n"
+		for target in (
+			"active", "self.active", 'self["active"]', 'self[&"active"]', "(self as Node)[KEY]",
+			'get_node(".").active', 'get_node_or_null(".:tag")[KEY]', '$".".active',
+		):
+			source = (
+				header + f"var service:\n\tset(v): {target} = v\n\tget: return active\n"
+				"func run():\n\tvar active = self\n\tservice = Gf\n\tself.active.has_architecture()\n"
+				"\tservice.has_architecture()\n\tservice = self\n\treturn service.has_architecture()\n"
+			)
+			self._audit_fixture(source, rule)
+			stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+			self.assertTrue(stats["complete"], (target, stats))
+			self.assertEqual([i["line"] for i in stats["violation"]], [10, 11], target)
+		for setter in (
+			"var service: set = store\nfunc store(v): self[KEY] = v",
+			"var intermediate:\n\tset(v): active = v\nvar service:\n\tset(v): intermediate = v",
+		):
+			self._audit_fixture(header + setter + "\nfunc run(): service = Gf; return active.has_architecture()\n", rule)
+			stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+			self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (1, 0), setter)
+
+	def test_module_api_setter_locals_and_dynamic_destinations_keep_their_own_scope(self) -> None:
+		header = "extends Node\nvar key = 'active'\nvar active = self\n"
+		for write, reason in (
+			("var service:\n\tset(v): var me = self; me.active = v\nfunc run(): service = Gf", "ambiguous_alias"),
+			("var service:\n\tset(v): var active = self; active = v\nfunc run(): service = Gf", ""),
+			("var service:\n\tset(v): self[key] = v\nfunc run(): service = Gf", "dynamic_member"),
+			("func run(): self[key] = Gf", "dynamic_member"),
+			("func run(): self[key] = self", ""),
+		):
+			for mode in ("strict", "report"):
+				rule = {"mode": mode, "default": "allow", "deny": ["Gf.has_architecture"]}
+				self._audit_fixture(header + write + "; return active.has_architecture()\n", rule)
+				result = snapshot.inspect_project(self.project_root).validation_result()
+				stats = result["module_api_analysis"]["modules"][0]
+				self.assertEqual([i["reason"] for i in stats["unresolved"]], [reason] if reason else [], write)
+				self.assertEqual(stats["complete"], not reason)
+				self.assertEqual(result["ok"], not reason or mode == "report")
+
+	def test_module_api_branch_exit_joins_final_alias_without_losing_nested_writes(self) -> None:
+		for mode in ("strict", "report"):
+			rule = {"mode": mode, "default": "allow", "deny": ["Gf.has_architecture"]}
+			for field in (True, False):
+				header = "extends Node\n" + ("var s\n" if field else "") + "func run(enabled, fallback):\n"
+				if not field:
+					header += "\tvar s = null\n"
+				for branch in (
+					"if enabled:\n\t\ts = fallback\n\t\tif s == null: s = Gf",
+					"if enabled: s = null; s = Gf",
+					"if enabled:\n\t\tif fallback: s = Gf\n\t\telse: s = null",
+					"while enabled:\n\t\ts = null\n\t\ts = Gf\n\t\tbreak",
+				):
+					self._audit_fixture(header + "\t" + branch + "\n\treturn s.has_architecture()\n", rule)
+					result = snapshot.inspect_project(self.project_root).validation_result()
+					stats = result["module_api_analysis"]["modules"][0]
+					self.assertEqual(result["ok"], mode == "report", branch)
+					self.assertEqual(stats["status"], "blocked" if mode == "strict" else "passed_with_unresolved")
+					self.assertFalse(stats["complete"])
+					self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (0, 1), branch)
+				# An unconditional overwrite in the same suite kills the earlier binding.
+				self._audit_fixture(header + "\tif enabled: s = Gf; s = null\n\treturn s\n", rule)
+				stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+				self.assertTrue(stats["complete"])
+
+	def test_module_api_opaque_stores_and_other_instances_do_not_prove_receiver_identity(self) -> None:
+		for mode in ("strict", "report"):
+			rule = {"mode": mode, "default": "allow", "deny": ["Gf.has_architecture"]}
+			self._audit_fixture(
+				"extends Node\nvar active = self\nvar service:\n\tset(v): print(v); active = v\n\tget: return active\n"
+				"class Parent:\n\tvar service = Gf\nclass Child extends Parent:\n\tpass\n"
+				"func run():\n\tservice = Gf\n\tactive.has_architecture()\n\tservice.has_architecture()\n"
+				'\tChild.new().service.has_architecture()\n\tChild.new()["service"].has_architecture()\n',
+				rule,
+			)
+			result = snapshot.inspect_project(self.project_root).validation_result()
+			stats = result["module_api_analysis"]["modules"][0]
+			self.assertEqual(result["ok"], mode == "report")
+			self.assertFalse(stats["complete"])
+			self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (0, 4))
+
 	def test_module_api_setter_storage_is_distinct_from_the_supplied_argument(self) -> None:
 		member = "Gf.has_architecture"
 		for setter, arg, violations, unresolved in (
