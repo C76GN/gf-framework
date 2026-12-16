@@ -26,7 +26,7 @@ const STAGE_ID: String = "gf.config.layout.builtin"
 ## @api public
 ## [br]
 ## @since 9.0.0
-const IMPLEMENTATION_VERSION: int = 11
+const IMPLEMENTATION_VERSION: int = 12
 
 ## XLSX 单个 ZIP 条目默认允许的压缩或解压字节数。
 ## [br]
@@ -716,7 +716,7 @@ func _read_xlsx_shared_strings(
 	var current_text: String = ""
 	var in_shared_string: bool = false
 	var in_text: bool = false
-	var extension_depth: int = 0
+	var ignored_depth: int = 0
 	var read_error: Error = OK
 	while true:
 		if not budget.consume_work(1, "layout.xlsx_shared_strings"):
@@ -731,8 +731,12 @@ func _read_xlsx_shared_strings(
 		read_error = parser.read()
 		if read_error != OK:
 			break
-		extension_depth = _xlsx_extension_depth(parser, extension_depth)
-		if extension_depth > 0:
+		ignored_depth = _xlsx_ignored_depth(
+			parser,
+			ignored_depth,
+			true
+		)
+		if ignored_depth > 0:
 			continue
 		var node_type: XMLParser.NodeType = parser.get_node_type()
 		if node_type == XMLParser.NODE_ELEMENT:
@@ -986,7 +990,7 @@ func _parse_xlsx_workbook_sheet_entries(
 		read_error = parser.read()
 		if read_error != OK:
 			break
-		extension_depth = _xlsx_extension_depth(parser, extension_depth)
+		extension_depth = _xlsx_ignored_depth(parser, extension_depth)
 		if extension_depth > 0:
 			continue
 		if parser.get_node_type() != XMLParser.NODE_ELEMENT:
@@ -1091,7 +1095,7 @@ func _read_xlsx_package_index(
 						"error"
 					)
 				)
-			extension_depth = _xlsx_extension_depth(parser, extension_depth)
+			extension_depth = _xlsx_ignored_depth(parser, extension_depth)
 			if parser.get_node_type() == XMLParser.NODE_ELEMENT and extension_depth == 0:
 				var local: String = _xlsx_local_name(parser.get_node_name())
 				if content_types and local in ["Override", "Default"]:
@@ -1432,7 +1436,7 @@ func _parse_xlsx_sheet(
 	var in_value: bool = false
 	var in_inline_text: bool = false
 
-	var extension_depth: int = 0
+	var ignored_depth: int = 0
 	var read_error: Error = OK
 	while true:
 		if not budget.consume_work(1, "layout.xlsx_sheet"):
@@ -1446,8 +1450,12 @@ func _parse_xlsx_sheet(
 		read_error = parser.read()
 		if read_error != OK:
 			break
-		extension_depth = _xlsx_extension_depth(parser, extension_depth)
-		if extension_depth > 0:
+		ignored_depth = _xlsx_ignored_depth(
+			parser,
+			ignored_depth,
+			true
+		)
+		if ignored_depth > 0:
 			continue
 		var node_type: XMLParser.NodeType = parser.get_node_type()
 		if node_type == XMLParser.NODE_ELEMENT:
@@ -1502,7 +1510,7 @@ func _parse_xlsx_sheet(
 				and current_cell_type == "inlineStr"
 				and node_name == "t"
 			):
-				in_inline_text = true
+				in_inline_text = not parser.is_empty()
 			elif structured and node_name == "mergeCell":
 				var merge_ref: String = _get_xml_attribute(parser, "ref")
 				var range_result: Dictionary = _parse_xlsx_merge_range(merge_ref)
@@ -2092,6 +2100,7 @@ func _xlsx_names_valid(
 		"Default",
 		"si",
 		"r",
+		"rPh",
 		"t",
 		"sheetData",
 		"row",
@@ -2138,10 +2147,14 @@ func _xlsx_names_valid(
 	return true
 
 
-## 扩展内容仍受结构和读取预算限制，但不参与单元格和工作表解码。
+## 解码时跳过扩展子树，提取正文时还跳过注音。结构检查仍校验注音的命名空间和深度。
 ## [br]
 ## @api private
-func _xlsx_extension_depth(parser: XMLParser, depth: int) -> int:
+func _xlsx_ignored_depth(
+	parser: XMLParser,
+	depth: int,
+	skip_phonetics: bool = false
+) -> int:
 	if parser.get_node_type() == XMLParser.NODE_ELEMENT_END:
 		return maxi(
 			0,
@@ -2149,9 +2162,12 @@ func _xlsx_extension_depth(parser: XMLParser, depth: int) -> int:
 		)
 	if parser.get_node_type() != XMLParser.NODE_ELEMENT or parser.is_empty():
 		return depth
-	if depth > 0 or _xlsx_local_name(parser.get_node_name()) == "extLst":
+	if depth > 0:
 		return depth + 1
-	return 0
+	var local: String = _xlsx_local_name(parser.get_node_name())
+	if local == "extLst":
+		return 1
+	return 1 if skip_phonetics and local == "rPh" else 0
 
 
 ## 找到解析器报告的根结束标签或空元素的右边界。偏移量按 UTF-8 字节计算，可能包含前导空白。
@@ -2354,7 +2370,7 @@ func _open_xlsx_xml(
 		if read_error != OK:
 			break
 		var in_extension: bool = extension_depth > 0
-		extension_depth = _xlsx_extension_depth(parser, extension_depth)
+		extension_depth = _xlsx_ignored_depth(parser, extension_depth)
 		var node_type: XMLParser.NodeType = parser.get_node_type()
 		if node_type == XMLParser.NODE_ELEMENT:
 			var node_name: String = parser.get_node_name()

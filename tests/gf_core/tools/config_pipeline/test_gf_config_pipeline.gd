@@ -1669,6 +1669,103 @@ func test_sheet_order_requires_unambiguous_relationships_and_ignores_extensions(
 			assert_eq(item_name, "correct")
 
 
+func test_xlsx_phonetic_runs_are_not_cell_text() -> void:
+	var rows: Array[PackedStringArray] = [
+		PackedStringArray(
+			[
+				"id",
+				"name",
+				"power",
+			]
+		),
+		PackedStringArray(
+			[
+				"1",
+				"inline",
+				"9",
+			]
+		),
+		PackedStringArray(
+			[
+				"2",
+				"shared",
+				"8",
+			]
+		),
+		PackedStringArray(
+			[
+				"3",
+				"next",
+				"7",
+			]
+		),
+	]
+	var xml: String = _xlsx_sheet_xml(rows)
+	xml = xml.replace('t="inlineStr"><is><t>shared</t></is>', 't="s"><v>0</v>')
+	xml = xml.replace('t="inlineStr"><is><t>next</t></is>', 't="s"><v>1</v>')
+	var phonetic: String = '<rPh sb="0" eb="2"><t>トウキョウ</t></rPh>'
+	var rich_text: String = "<r><t>東</t></r><r><t>京</t></r>"
+	var uri: String = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+	for content: String in [
+		"<t>東京</t>",
+		"<t>東京</t>" + phonetic,
+		rich_text + '<rPh sb="0" eb="1"><t>トウ</t></rPh><rPh sb="1" eb="2"><t>キョウ</t></rPh>',
+		rich_text + '<x:rPh xmlns:x="%s" sb="0" eb="2"><x:t><![CDATA[トウキョウ]]></x:t></x:rPh>' % uri,
+	]:
+		var strings: String = (
+			'<sst xmlns="%s"><si>%s</si><si><t>大阪</t></si></sst>'
+			% [uri, content]
+		)
+		var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+		source.source_path = _write_xlsx_with_xml_overrides(
+			"user://gf_phonetic_%s.xlsx" % GFUuid.generate_v4(),
+			"Items",
+			rows,
+			{ "worksheet": xml.replace("<t>inline</t>", content), "shared_strings": strings }
+		)
+		source.table_name = &"items"
+		source.schema = _make_item_schema()
+		var result: Dictionary = _call_pipeline(
+			&"build_table",
+			[
+				source,
+				{ "strict": true },
+			]
+		)
+		assert_true(
+			GFVariantData.get_option_bool(result, "success"),
+			str(result.get("error"))
+		)
+		var table: GFConfigTableResource = _get_table_from_result(result)
+		if table == null or table.records.size() != 3:
+			fail_test("应读回内联字符串和两个独立的共享字符串。")
+			continue
+		assert_eq(
+			GFVariantData.get_option_string(
+				table.records[0],
+				"name"
+			),
+			"東京",
+			"inlineStr"
+		)
+		assert_eq(
+			GFVariantData.get_option_string(
+				table.records[1],
+				"name"
+			),
+			"東京",
+			"sharedStrings"
+		)
+		assert_eq(
+			GFVariantData.get_option_string(
+				table.records[2],
+				"name"
+			),
+			"大阪",
+			"下一项的索引保持不变"
+		)
+
+
 func test_pipeline_xlsx_preserves_empty_shared_string_slots() -> void:
 	var empty_encodings: PackedStringArray = PackedStringArray(
 		[

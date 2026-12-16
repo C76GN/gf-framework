@@ -2,7 +2,7 @@
   "schema_version": 3,
   "catalog_version": "3.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "aa2cca290a72ac3e0278bd406c48b9554d1cf4462bda0f680e2d9aadcbe29ea9",
+  "source_digest": "2eac17be90ae96687101dd2c78492fdaaeb84c9c7e939feb18f896d2fa472993",
   "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
@@ -20894,7 +20894,7 @@
         {
           "kind": "const",
           "name": "IMPLEMENTATION_VERSION",
-          "signature": "const IMPLEMENTATION_VERSION: int = 11",
+          "signature": "const IMPLEMENTATION_VERSION: int = 12",
           "summary": "Layout 阶段的实现版本；改变布局解析语义时递增。",
           "visibility": "public"
         },
