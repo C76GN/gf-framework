@@ -12,7 +12,7 @@ from typing import Any
 from .dependencies import SourceToken
 from .gdscript_scopes import (
 	NODE_TYPES, Binding, LocalClass, ParameterDefault, Scope, bindings, grouping, parameter_default, parentheses, punct, receiver_bounds,
-	self_prefix, statements, string_constant, string_expression, ungroup,
+	statements, string_constant, string_expression, ungroup,
 )
 from .paths import is_reserved_framework_resource_path, read_bounded_text, resolve_project_path, resource_path_identity
 from .project_settings import string_settings
@@ -132,22 +132,6 @@ def _index_key(
 	return (key.value, end + 1) if punct(tokens, end, "]") else None
 
 
-def _assignment_target(tokens: list[SourceToken], groups: dict[int, int], end: int, scope: Scope) -> str:
-	"""Accept a bare assignment or a field of the proven current instance."""
-	if end <= 0 or punct(tokens, end + 1, "="):
-		return ""
-	if tokens[end - 1].kind == "identifier" and (end == 1 or self_prefix(tokens, groups, end - 1, scope) == 0):
-		return tokens[end - 1].value
-	if not punct(tokens, end - 1, "]"):
-		return ""
-	left = groups.get(0, 0) if punct(tokens, 0, "(") else 0
-	start, stop = ungroup(tokens, groups, 0, left + 1)
-	if start + 1 != stop or tokens[start].kind != "identifier" or scope.resolve(tokens[start].value) is not scope.owner.self_value:
-		return ""
-	key = _index_key(tokens, groups, left + 1, scope) if punct(tokens, left + 1, "[") else None
-	return key[0] if key and key[1] == end else ""
-
-
 def _resource_path(source: str, literal: str, method: str) -> str:
 	"""Runtime loads start at the project root. The compiler resolves preload and extends from the script."""
 	path = literal.replace("\\", "/")
@@ -215,6 +199,28 @@ class Resolver:
 			if access.end == len(tokens):
 				return access.value
 		return self._trailing_cast(tokens, groups, 0, scope) or ""
+
+	def _assignment_target(
+		self, tokens: list[SourceToken], groups: dict[int, int], end: int, source_path: str, scope: Scope,
+	) -> str:
+		"""Resolve the receiver exactly as a read. Never evaluate the assigned field as a read."""
+		if end <= 0 or punct(tokens, end + 1, "="):
+			return ""
+		if tokens[end - 1].kind == "identifier":
+			if end == 1:
+				return tokens[0].value
+			if not punct(tokens, end - 2, "."):
+				return ""
+			stop, name = end - 2, tokens[end - 1].value
+		elif punct(tokens, end - 1, "]"):
+			stop = next((i for i in range(end - 2, 0, -1) if punct(tokens, i, "[")), 0)
+			key = _index_key(tokens, groups, stop, scope) if stop else None
+			if key is None or key[1] != end:
+				return ""
+			name = key[0]
+		else:
+			return ""
+		return name if self._initializer(tokens[:stop], source_path, scope) is scope.owner.self_value else ""
 
 	def _ancestry(self, value: LocalClass) -> Iterator[LocalClass | str]:
 		"""Include the catalog bases of a same-file class or a known constructed instance."""
@@ -459,7 +465,7 @@ class Resolver:
 		loader = value == "ResourceLoader"
 		method = access.end + 1 if loader and punct(tokens, access.end, ".") else i
 		if method < len(tokens) and (loader or (value == name and name in _PATH_METHODS)):
-			receiver: Binding = scope.owner
+			receiver: Binding = scope.owner.self_value
 			if qualified and name in _LOOKUPS:
 				receiver = primary.value if primary else ""
 				if primary:
@@ -551,7 +557,7 @@ class Resolver:
 				read_scope = Scope(scope.owner, parent=scope, locals=pending)
 				ignored = {i for i in ignored if tokens[i].value not in pending}
 			assignment = next((n for n in range(len(tokens)) if punct(tokens, n, "=")), -1)
-			target = "" if declarations else _assignment_target(tokens, groups, assignment, scope)
+			target = "" if declarations else self._assignment_target(tokens, groups, assignment, source_path, scope)
 			alias: Binding = ""
 			skip = declarations | ignored
 			if target:
@@ -642,6 +648,8 @@ class Resolver:
 		node_path = _NodePath.parse(path)
 		if node_path is None:
 			return None
+		if node_path.current and self._native_node(receiver):
+			return receiver, end, ""
 		nodes = node_path.names
 		if not node_path.absolute:
 			if receiver is _SCENE_ROOT:

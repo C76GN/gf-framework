@@ -21,6 +21,7 @@ class LocalClass:
 	types: dict[str, LocalClass] = field(default_factory=dict)
 	constants: set[str] = field(default_factory=set)
 	getters: dict[str, _Getter] = field(default_factory=dict)
+	setters: dict[str, _Setter | None] = field(default_factory=dict)
 	base: LocalClass | str | None = ""
 	declared_only: bool = False
 
@@ -68,6 +69,14 @@ NODE_TYPES = frozenset(Path(__file__).with_name("native_nodes.txt").read_text(en
 
 
 @dataclass
+class _Setter:
+	parameter: str
+	target: str
+	tokens: list[SourceToken]
+	lookup: Callable[[list[SourceToken], Scope], Binding]
+
+
+@dataclass
 class _Getter:
 	declaration: Scope
 	tokens: list[SourceToken]
@@ -83,9 +92,8 @@ class _Getter:
 			return None
 		cache[key] = None
 		# The getter sees current instance writes, never the caller's local shadows.
-		context = Scope(self.declaration.owner, parent=self.declaration, getter_cache=cache)
-		for block in reversed(list(scope._blocks())):
-			context.writes.update(block.writes)
+		context = scope.accessor_scope(self.declaration.owner)
+		context.getter_cache = cache
 		cache[key] = _getter_value(self.lookup(self.tokens, context))
 		return cache[key]
 
@@ -104,6 +112,7 @@ class Scope:
 	level: int = 0
 	parent: Scope | None = None
 	function_body: bool = False
+	accessor_body: bool = False
 	method: str = ""
 	locals: dict[str, Binding] = field(default_factory=dict)
 	writes: dict[str, Binding] = field(default_factory=dict)
@@ -132,12 +141,23 @@ class Scope:
 			yield scope
 			scope = scope.parent
 
+	def accessor_scope(self, owner: LocalClass) -> Scope:
+		"""Accessors see instance writes and their own parameters, never caller locals."""
+		parent = self
+		while not parent.class_body:
+			assert parent.parent is not None
+			parent = parent.parent
+		context = Scope(owner, parent=parent)
+		for block in reversed(list(self._blocks())):
+			context.writes.update(block.writes)
+		return context
+
 	def member(self, name: str, declaration: LocalClass) -> Binding:
-		if name in declaration.getters and not self.class_body:
-			return declaration.getters[name].read(self)
 		for scope in self._blocks():
 			if name in scope.writes:
 				return scope.writes[name]
+		if name in declaration.getters and not self.class_body:
+			return declaration.getters[name].read(self)
 		return declaration.members[name]
 
 	def resolve(self, name: str) -> Binding:
@@ -173,7 +193,7 @@ class Scope:
 				capture = scope
 		return None
 
-	def assign(self, name: str, value: Binding, *, explicit: bool) -> None:
+	def assign(self, name: str, value: Binding, *, explicit: bool, storage: bool = False) -> None:
 		if self.class_body:
 			return
 		local = None if explicit else self._local_write_scope(name)
@@ -184,15 +204,35 @@ class Scope:
 		else:
 			# The captured self still refers to the same object. Its fields are not local copies.
 			owner = self.owner.declaring_class(name)
-			# A write through a property does not replace its computed read expression.
-			if not isinstance(owner, LocalClass) or name in owner.getters:
+			if not isinstance(owner, LocalClass):
+				return
+			if not storage and name in owner.setters:
+				setter = owner.setters[name]
+				if setter is None:
+					# A named or multi-statement setter may ignore or transform its input.
+					value = None
+				else:
+					context = self.accessor_scope(owner)
+					context.locals[setter.parameter] = value
+					stored = setter.lookup(setter.tokens, context)
+					if setter.target != name:
+						# Do not assume a second setter forwards its input.
+						target_owner = owner.declaring_class(setter.target)
+						if isinstance(target_owner, LocalClass) and setter.target in target_owner.setters:
+							stored = None
+						self.assign(setter.target, stored or None, explicit=True, storage=True)
+						return
+					if name in owner.getters:
+						return
+					value = stored or None
+			elif name in owner.getters and not storage:
 				return
 			if value == "":
 				value = owner.types.get(name, "")
 			outer = here = self.writes
 			for scope in self._blocks():
 				outer = scope.writes
-				if name in outer:
+				if name in outer or scope.accessor_body:
 					break
 			outer.setdefault(name, owner.members[name])
 		# A nested block may never execute. Only its own reads can rely on the write.
@@ -365,21 +405,6 @@ def string_constant(
 	return atom[0] if atom and atom[1] == len(tokens) else None
 
 
-def self_prefix(
-	tokens: list[SourceToken], groups: dict[int, int], field: int, scope: Scope,
-) -> int | None:
-	"""Identify self or an exact alias, excluding calls such as proxy(self).field."""
-	if field < 2 or not punct(tokens, field - 1, "."):
-		return None
-	first = groups.get(field - 2, field - 2)
-	if punct(tokens, first - 1, ".") or (first != field - 2 and not grouping(tokens, first)):
-		return None
-	start, end = ungroup(tokens, groups, first, field - 1)
-	if start + 1 == end and tokens[start].kind == "identifier" and scope.resolve(tokens[start].value) is scope.owner.self_value:
-		return first
-	return None
-
-
 def _block_pattern(blocks: list[tuple[int, bool]], indent: int, first: SourceToken) -> bool:
 	"""Track match patterns separately for each indentation context."""
 	while blocks and blocks[-1][0] >= indent:
@@ -468,7 +493,9 @@ def _enum_keys(tokens: list[SourceToken]) -> Iterator[int]:
 _Field = tuple[LocalClass, str]
 
 
-def _field_dependencies(scope: Scope, tokens: list[SourceToken]) -> Iterator[_Field]:
+def _field_dependencies(
+	scope: Scope, tokens: list[SourceToken], lookup: Callable[[list[SourceToken], Scope], Binding],
+) -> Iterator[_Field]:
 	"""Follow names through declared namespaces, including classes defined later in the file."""
 	groups = parentheses(tokens)
 	for i, token in enumerate(tokens):
@@ -478,7 +505,13 @@ def _field_dependencies(scope: Scope, tokens: list[SourceToken]) -> Iterator[_Fi
 		if name in ("load", "preload") and punct(tokens, i + 1, "("):
 			continue
 		if punct(tokens, i - 1, "."):
-			if self_prefix(tokens, groups, i, scope) is None:
+			# Resolve the same receiver as a field write, including casts and current-node lookups.
+			start = 0
+			while start < i - 1 and groups.get(start, -1) > i and grouping(tokens, start):
+				start += 1
+			if not isinstance(scope.owner.declaring_class(name), LocalClass):
+				continue
+			if lookup(tokens[start:i - 1], scope) is not scope.owner.self_value:
 				continue
 			owner = scope.owner.declaring_class(name)
 		else:
@@ -502,38 +535,37 @@ def _field_dependencies(scope: Scope, tokens: list[SourceToken]) -> Iterator[_Fi
 			end += 2
 
 
-def _getter_return(body: list[tuple[Statement, Scope]], index: int, name: str) -> list[SourceToken] | None:
-	"""None keeps storage semantics. An empty expression marks an opaque getter."""
+def _accessor(
+	body: list[tuple[Statement, Scope]], index: int, kind: str,
+) -> tuple[str, list[SourceToken]] | None:
+	"""Absent, opaque or one inline statement. Named accessors require interprocedural analysis."""
 	header, scope = body[index]
 	for i in _level(header.tokens, 0):
-		if header.tokens[i].value == "get" and punct(header.tokens, i + 1, "=") and (
+		if header.tokens[i].value == kind and punct(header.tokens, i + 1, "=") and (
 			punct(header.tokens, i - 1, ":") or punct(header.tokens, i - 1, ",")
 		):
-			return []  # Named accessors require interprocedural dispatch.
+			return "", []
 	if not punct(header.tokens, len(header.tokens) - 1, ":"):
 		return None
 	for i in range(index + 1, len(body)):
 		stmt, block = body[i]
 		if stmt.level <= header.level:
 			break
-		if block.parent is not scope or stmt.tokens[0].value != "get":
+		if block.parent is not scope or stmt.tokens[0].value != kind:
 			continue
-		if not punct(stmt.tokens, 1, ":") or i + 1 >= len(body):
-			return []
-		line = body[i + 1][0]
-		if line.level <= stmt.level or line.tokens[0].value != "return":
-			return []
+		if i + 1 >= len(body) or body[i + 1][0].level <= stmt.level:
+			return "", []
 		if i + 2 < len(body) and body[i + 2][0].level > stmt.level:
-			return []
-		expr = line.tokens[1:]
-		start, end = ungroup(expr, parentheses(expr), 0, len(expr))
-		# A direct read of the property inside its own getter accesses the backing value.
-		if end - start == 3 and expr[start].value == "self" and punct(expr, start + 1, "."):
-			start += 2
-		if end - start == 1 and expr[start].kind == "identifier" and expr[start].value == name:
-			return None
-		return expr
+			return "", []
+		parameter = stmt.tokens[2].value if kind == "set" and len(stmt.tokens) > 3 else ""
+		return parameter, body[i + 1][0].tokens
 	return None
+
+
+def _property_target(tokens: list[SourceToken]) -> str:
+	if len(tokens) == 3 and tokens[0].value == "self" and punct(tokens, 1, "."):
+		tokens = tokens[2:]
+	return tokens[0].value if len(tokens) == 1 and tokens[0].kind == "identifier" else ""
 
 
 def _bind_fields(
@@ -543,7 +575,7 @@ def _bind_fields(
 	"""Order all local classes together so a namespace constant can feed an outer initializer."""
 	order: TopologicalSorter[_Field] = TopologicalSorter()
 	for key, (scope, tokens, _) in fields.items():
-		order.add(key, *(dep for dep in _field_dependencies(scope, tokens) if dep in fields))
+		order.add(key, *(dep for dep in _field_dependencies(scope, tokens, lookup) if dep in fields))
 	for owner, name in fields:
 		owner.members[name] = None
 	try:
@@ -589,6 +621,7 @@ def statements(
 				method = header.method if header else None
 				scope = Scope(
 					child or scope.owner, stmt.level, scope, function_body=method is not None,
+					accessor_body=bool(header and header.tokens[0].value in ("set", "get")),
 					method=method if method is not None else scope.method,
 				)
 			result.append((stmt, scope))
@@ -634,15 +667,27 @@ def statements(
 				break
 	# Link local bases first so types and initializer dependencies see inherited declarations.
 	for index, name in properties:
-		expression = _getter_return(result, index, name)
-		if expression is not None:
-			owner_scope = result[index][1]
+		owner_scope = result[index][1]
+		setter = _accessor(result, index, "set")
+		if setter is not None:
+			parameter, line = setter
+			equal = next((i for i in _level(line, 0) if punct(line, i, "=")), 0)
+			target = _property_target(line[:equal])
+			proven = parameter and target and not (target == parameter and equal == 1)
+			owner_scope.owner.setters[name] = _Setter(parameter, target, line[equal + 1:], lookup) if proven else None
+		getter = _accessor(result, index, "get")
+		if getter is not None:
+			line = getter[1]
+			expression = line[1:] if line and line[0].value == "return" else []
+			start, end = ungroup(expression, parentheses(expression), 0, len(expression))
+			if _property_target(expression[start:end]) == name:
+				continue
 			owner_scope.owner.getters[name] = _Getter(owner_scope, expression, lookup)
 			fields[owner_scope.owner, name] = (owner_scope, expression, False)
 
 	deferred = []
 	for owner, scope, tokens in bases:
-		if any(dep in fields for dep in _field_dependencies(scope, tokens)):
+		if any(dep in fields for dep in _field_dependencies(scope, tokens, lookup)):
 			deferred.append((owner, scope, tokens))
 			continue
 		base = lookup(tokens, scope)

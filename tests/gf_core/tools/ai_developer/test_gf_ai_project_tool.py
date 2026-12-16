@@ -2995,6 +2995,53 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 				self.assertEqual((stats["complete"], stats["violation_count"]), (False, 0))
 				self.assertEqual([(i["symbol"], i["reason"]) for i in stats["unresolved"]], [(member, "overridable_default")])
 
+	def test_module_api_current_node_reads_and_writes_share_receiver_resolution(self) -> None:
+		member = "Gf.has_architecture"
+		for receiver in (
+			"self", "(self as Node)", 'get_node(".")', 'get_node_or_null(^".:prop")',
+			'$"."', '(get_node("./.") as Node)', 'self.get_node(".").get_node(".")', "alias",
+		):
+			for field in (".service", '["service"]'):
+				for write in (True, False):
+					target = receiver + field
+					lines = ["extends Node", "var service = " + ("self" if write else "Gf"),
+						"func run():", "\tvar alias = self"]
+					if write:
+						lines.append("\t" + target + " = Gf")
+					lines.append("\treturn " + ("service" if write else target) + ".has_architecture()")
+					self._audit_fixture("\n".join(lines), {"default": "allow", "deny": [member]})
+					stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+					self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (1, 0), lines)
+
+	def test_module_api_current_node_field_dependencies_survive_declaration_order(self) -> None:
+		for receiver in ('get_node(".")', '(self as Node)', '$"."', 'self.get_node(".")'):
+			source = (
+				f'extends Node\n@onready var service = {receiver}.backing\nvar backing = Gf\n'
+				'func run(): return service.has_architecture()\n'
+			)
+			self._audit_fixture(source, {"default": "allow", "deny": ["Gf.has_architecture"]})
+			stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+			self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (1, 0), source)
+
+	def test_module_api_setter_storage_is_distinct_from_the_supplied_argument(self) -> None:
+		member = "Gf.has_architecture"
+		for setter, arg, violations, unresolved in (
+			("service = Gf", "self", 1, 0), ("self.service = self", "Gf", 0, 0),
+			("service = value", "Gf", 1, 0), ("service = value", "self", 0, 0),
+			("service = Gf; service = self", "self", 0, 1), ("pass", "Gf", 0, 1),
+			("backing = Gf", "self", 1, 0), ("backing = self", "Gf", 0, 0),
+		):
+			getter = "\n\tget: return backing" if setter.startswith("backing") else ""
+			source = (
+				"extends Node\nvar backing: Node\nvar service: Node:\n"
+				f"\tset(value): {setter}{getter}\nfunc run():\n\tvar backing = self\n"
+				f"\t(self as Node).service = {arg}\n\treturn service.has_architecture()\n"
+			)
+			for mode in ("strict", "report"):
+				self._audit_fixture(source, {"default": "allow", "mode": mode, "deny": [member]})
+				stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+				self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (violations, unresolved), source)
+
 	def test_module_api_getters_distinguish_caller_locals_and_conditional_writes(self) -> None:
 		member = "Gf.has_architecture"
 		header = (
