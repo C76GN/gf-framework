@@ -162,7 +162,7 @@ func is_redo_successful(_execute_result: Variant) -> bool:
 ## [br]
 ## @param data: 调用期间保持稳定的候选数据。根深度为零，共享子容器按出现次数计算。
 ## [br]
-## @schema data: Acyclic pure data, at most 128 levels, 100000 visits and MAX_SNAPSHOT_BYTES estimated bytes.
+## @schema data: Acyclic pure data, at most 128 levels, 100000 visits and MAX_SNAPSHOT_BYTES estimated bytes. Dictionary keys must remain unique and searchable, with at most 50 nested Arrays or Dictionaries per key.
 ## [br]
 ## @return 首次失败的类型与路径。失败计量只包含已处理部分，observed 表示触发限制的下界。
 ## [br]

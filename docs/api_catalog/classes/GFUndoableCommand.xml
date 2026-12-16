@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFUndoableCommand" path="addons/gf/standard/command/gf_undoable_command.gd" module="standard" extends="GFCommand" classDigest="7c05cfdc81878fde56b2f91dcc9ebb2269ec0d2f35bbf5be029a4f10f63a6bde">
+<class name="GFUndoableCommand" path="addons/gf/standard/command/gf_undoable_command.gd" module="standard" extends="GFCommand" classDigest="73b9e0e681578210ae8c571be0fa984a77dc7398c4f1af5b8225a7673b17eefc">
 	<description>GFUndoableCommand: 可撤销命令的抽象基类。
 继承自 GFCommand，在标准命令的基础上新增撤销能力。
 子类可在修改业务数据前同步或分步保存快照，
@@ -93,7 +93,7 @@
 				<tag name="api">public</tag>
 				<tag name="param">data: 调用期间保持稳定的候选数据。根深度为零，共享子容器按出现次数计算。</tag>
 				<tag name="return">首次失败的类型与路径。失败计量只包含已处理部分，observed 表示触发限制的下界。</tag>
-				<tag name="schema">data: Acyclic pure data, at most 128 levels, 100000 visits and MAX_SNAPSHOT_BYTES estimated bytes.</tag>
+				<tag name="schema">data: Acyclic pure data, at most 128 levels, 100000 visits and MAX_SNAPSHOT_BYTES estimated bytes. Dictionary keys must remain unique and searchable, with at most 50 nested Arrays or Dictionaries per key.</tag>
 				<tag name="schema">return: Dictionary with ok, error_kind, error_path, limit_kind, limit, observed, counts_complete, items, packed_items, estimated_bytes and maximum_depth.</tag>
 				<tag name="since">13.0.0</tag>
 			</tags>

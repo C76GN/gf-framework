@@ -193,7 +193,7 @@ static func check_snapshot(data: Variant) -> Dictionary:
 
 结构：
 
-- `data`: Acyclic pure data, at most 128 levels, 100000 visits and MAX_SNAPSHOT_BYTES estimated bytes.
+- `data`: Acyclic pure data, at most 128 levels, 100000 visits and MAX_SNAPSHOT_BYTES estimated bytes. Dictionary keys must remain unique and searchable, with at most 50 nested Arrays or Dictionaries per key.
 - `return`: Dictionary with ok, error_kind, error_path, limit_kind, limit, observed, counts_complete, items, packed_items, estimated_bytes and maximum_depth.
 
 <a id="member-gfundoablecommand-methods-try_set_snapshot"></a>

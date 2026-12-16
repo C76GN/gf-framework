@@ -271,7 +271,7 @@ func _run(slice: GFExecutionBudget) -> void:
 				break
 	# 单步耗尽也可能经过时钟或视图回调。丢弃本次预算前记下取消。
 	if _status == &"pending":
-		var _interrupted: bool = _interrupted_by_rebinding(slice)
+		var _resumable: bool = _check_boundary(slice, false)
 	_running = false
 
 
@@ -349,18 +349,7 @@ func _commit(slice: GFExecutionBudget) -> void:
 		_fail("superseded")
 		return
 	# 最后一个项目回调已返回。先核对已解绑的来源，再同步裁决当前两个来源。
-	if _interrupted_by_rebinding(slice):
-		return
-	var decision: StringName = _publication.claim(
-		_total.cancel_token if _total != null else null,
-		slice.cancel_token if slice != null else null
-	)
-	if decision != &"granted":
-		if decision == &"total":
-			_total.mark_cancelled_for_framework()
-		elif decision == &"frame":
-			slice.mark_cancelled_for_framework()
-		_fail("execution_interrupted", true)
+	if not _check_boundary(slice, true):
 		return
 	if not _publish.call(
 		self,
@@ -371,6 +360,27 @@ func _commit(slice: GFExecutionBudget) -> void:
 		_fail("superseded")
 		return
 	_finish(&"succeeded")
+
+
+## 先处理已解绑的来源，再以同一个锁内检查划定本帧结束或取得提交资格的时点。
+## [br]
+## @api private
+func _check_boundary(slice: GFExecutionBudget, publish: bool) -> bool:
+	if _interrupted_by_rebinding(slice):
+		return false
+	var decision: StringName = _publication.decide(
+		_total.cancel_token if _total != null else null,
+		slice.cancel_token if slice != null else null,
+		publish
+	)
+	if decision in [&"pending", &"granted"]:
+		return true
+	if decision == &"total":
+		_total.mark_cancelled_for_framework()
+	elif decision == &"frame":
+		slice.mark_cancelled_for_framework()
+	_fail("execution_interrupted", true)
+	return false
 
 
 ## 从预算读取具体中断原因。

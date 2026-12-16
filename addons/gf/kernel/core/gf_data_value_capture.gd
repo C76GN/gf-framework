@@ -11,6 +11,11 @@ extends RefCounted
 ## @api private
 const _NATIVE_COPY_DEPTH: int = 100
 
+## 同值异址键比较会交替递归 Variant 与容器。在 Godot 4.7 中第 51 层已超出比较预算。
+## [br]
+## @api private
+const _MAX_KEY_DEPTH: int = 50
+
 
 # --- 框架内部方法 ---
 
@@ -199,6 +204,13 @@ class _Frame extends RefCounted:
 	## @schema keys: Source dictionary keys in iteration order.
 	var keys: Array = []
 
+	## 仅跟踪可原地修改的容器键，不能用原字典的过期散列证明枚举项唯一。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @schema seen_keys: Validated Array or Dictionary keys mapped to their first cursor position.
+	var seen_keys: Dictionary = {}
+
 	## 已访问的直接子项数。
 	## [br]
 	## @api framework_internal
@@ -284,6 +296,11 @@ class Capture extends RefCounted:
 	## @api private
 	var _frames: Array[_Frame] = []
 
+	## 最外层字典键的起始深度。键内嵌套字典的键和值都计入同一条散列路径。
+	## [br]
+	## @api private
+	var _key_start: int = -1
+
 	## 同一操作的固定硬预算。
 	## [br]
 	## @api private
@@ -348,6 +365,8 @@ class Capture extends RefCounted:
 				return
 			else:
 				_limits[key] = limits[key]
+		if _storage:
+			_limits["max_key_depth"] = _MAX_KEY_DEPTH
 		if _limits["max_depth"] > 256:
 			_fail("invalid_limits", "$")
 
@@ -589,12 +608,23 @@ class Capture extends RefCounted:
 				% [frame.path, index >> 1]
 			)
 			if index % 2 == 0:
+				if _key_start < 0:
+					_key_start = _frames.size()
 				_visit(
 					key,
 					prefix + ".key"
 				)
 			else:
 				# 容器键的哈希会递归访问子项，等整个键通过预检后才能查值。
+				if _key_start == _frames.size():
+					_key_start = -1
+				if key is Array or key is Dictionary:
+					if frame.seen_keys.get_or_add(key, index) != index:
+						_fail(
+							"duplicate_key",
+							prefix + ".key"
+						)
+						return
 				if not entries.has(key):
 					_fail("source_changed", frame.path)
 					return
@@ -685,6 +715,13 @@ class Capture extends RefCounted:
 					_fail("cycle", path)
 					return null
 			if _storage:
+				if _key_start >= 0 and depth - _key_start >= _MAX_KEY_DEPTH:
+					_limit(
+						"max_key_depth",
+						depth - _key_start + 1,
+						path
+					)
+					return null
 				return _copy_container(
 					value,
 					path,

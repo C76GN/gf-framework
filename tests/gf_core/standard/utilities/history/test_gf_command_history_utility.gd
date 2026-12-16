@@ -3170,6 +3170,69 @@ func test_snapshot_resumes_text_fingerprints_without_merging_equal_packed_arrays
 	)
 
 
+class SnapshotExitClock extends GFClock:
+	var source: GFCancellationSource = GFCancellationSource.new()
+	var reads: int = 0
+	var trigger: int = 0
+	var expire: bool = false
+
+	func get_monotonic_msec() -> int:
+		reads += 1
+		if reads == trigger:
+			var _cancelled: bool = source.cancel()
+		return 10 if expire and reads >= 4 else 0
+
+
+func test_snapshot_pause_settles_frame_cancellation_before_replacing_the_budget() -> void:
+	for expire: bool in [false, true]:
+		for trigger: int in [
+			2,
+			3,
+			4,
+			5,
+		]:
+			var clock: SnapshotExitClock = SnapshotExitClock.new()
+			clock.trigger = trigger
+			clock.expire = expire
+			var cmd: GFUndoableCommand = GFUndoableCommand.new()
+			var _saved: Dictionary = cmd.try_set_snapshot_blocking("old")
+			var op: GFUndoSnapshotOperation = cmd.begin_set_snapshot(GFUndoSnapshotSource.take_exclusive("new"))
+			var frame: GFExecutionBudget = GFExecutionBudget.new(
+				{
+					"max_steps": 1,
+					"max_elapsed_msec": 5,
+					"cancel_token": clock.source.get_token(),
+				},
+				clock
+			)
+			var cancelled: bool = trigger <= 4
+			assert_eq(
+				op.step(frame),
+				&"cancelled" if cancelled else &"pending"
+			)
+			assert_eq(
+				clock.source.is_cancel_requested(),
+				cancelled
+			)
+			var _late: bool = clock.source.cancel()
+			assert_eq(
+				op.step(GFExecutionBudget.new({ "max_steps": 100 })),
+				&"cancelled" if cancelled else &"succeeded"
+			)
+			assert_eq(
+				str(cmd.get_snapshot()),
+				"old" if cancelled else "new"
+			)
+			var history: GFCommandHistoryUtility = GFCommandHistoryUtility.new()
+			history.init()
+			history.record(cmd)
+			assert_eq(
+				history.can_undo(),
+				not cancelled
+			)
+			history.dispose()
+
+
 class ReentrantFrameView extends GFCancellationView:
 	var other: GFCancellationSource
 	var before_cancel: Callable
@@ -3739,7 +3802,7 @@ func test_snapshot_rejects_missing_children_on_resume_and_can_pause_inside_a_buc
 func test_snapshot_validates_the_entire_key_before_hashing_it() -> void:
 	var candidate: Dictionary = {}
 	candidate[candidate] = 1
-	_assert_snapshot_key_cycle(
+	_assert_snapshot_key_rejected(
 		candidate,
 		"$[0].key",
 		2
@@ -3749,7 +3812,7 @@ func test_snapshot_validates_the_entire_key_before_hashing_it() -> void:
 	var key: Array = []
 	candidate[key] = 1
 	key.append(key)
-	_assert_snapshot_key_cycle(
+	_assert_snapshot_key_rejected(
 		candidate,
 		"$[0].key[0]",
 		3
@@ -3758,10 +3821,111 @@ func test_snapshot_validates_the_entire_key_before_hashing_it() -> void:
 	candidate.clear()
 
 
-func _assert_snapshot_key_cycle(
-	candidate: Dictionary,
+func test_snapshot_rejects_collapsed_keys_before_recording_aliases() -> void:
+	var first: Array = [1]
+	var second: Array = [2]
+	var x: Array = [73]
+	var y: Array = [84]
+	var entries: Dictionary = { first: x, second: y }
+	var data: Array = [
+		entries,
+		x,
+		y,
+		x,
+	]
+	var command: GFUndoableCommand = GFUndoableCommand.new()
+	assert_true(
+		GFVariantData.get_option_bool(
+			command.try_set_snapshot_blocking(data),
+			"ok"
+		)
+	)
+	second[0] = 1
+	_assert_snapshot_key_rejected(
+		data,
+		"$[0][1].key",
+		8,
+		"duplicate_key"
+	)
+	var original: Array = command.get_snapshot()
+	assert_true(
+		is_same(
+			original[1],
+			original[3]
+		)
+	)
+	assert_eq(
+		GFVariantData.as_array(original[2]),
+		[84]
+	)
+	var left: Dictionary = { "id": 1 }
+	var right: Dictionary = { "id": 2 }
+	var keyed: Dictionary = { left: x, right: x }
+	right["id"] = 1
+	_assert_snapshot_key_rejected(
+		keyed,
+		"$[1].key",
+		9,
+		"duplicate_key"
+	)
+
+
+func test_snapshot_container_keys_bound_comparison_before_hashing() -> void:
+	var key: Array = [1]
+	var same_value: Array = [1]
+	for _i: int in 49:
+		key = [key]
+		same_value = [same_value]
+	var command: GFUndoableCommand = GFUndoableCommand.new()
+	var data: Dictionary = { key: key }
+	assert_true(
+		GFVariantData.get_option_bool(
+			command.try_set_snapshot_blocking(data),
+			"ok"
+		)
+	)
+	var restored: Dictionary = command.get_snapshot()
+	assert_true(restored.has(same_value))
+	assert_true(
+		is_same(
+			restored.keys()[0],
+			restored.get(same_value)
+		)
+	)
+	var deep: Array = []
+	var invalid: Dictionary = { deep: 1 }
+	var tail: Array = deep
+	for _i: int in 101:
+		var child: Array = []
+		tail.append(child)
+		tail = child
+	_assert_snapshot_key_rejected(
+		invalid,
+		"$[0].key" + "[0]".repeat(50),
+		52,
+		"limit_exceeded"
+	)
+	var nested: Dictionary = { "inside": key }
+	var report: Dictionary = GFUndoableCommand.check_snapshot({ nested: 2 })
+	assert_eq(
+		GFVariantData.get_option_string(report, "limit_kind"),
+		"max_key_depth"
+	)
+	assert_eq(
+		GFVariantData.get_option_int(report, "limit"),
+		50
+	)
+	assert_eq(
+		GFVariantData.get_option_int(report, "observed"),
+		51
+	)
+
+
+func _assert_snapshot_key_rejected(
+	candidate: Variant,
 	path: String,
-	items: int
+	items: int,
+	kind: String = "cycle"
 ) -> void:
 	var cmd: GFUndoableCommand = GFUndoableCommand.new()
 	var _saved: Dictionary = cmd.try_set_snapshot_blocking("old")
@@ -3770,7 +3934,7 @@ func _assert_snapshot_key_cycle(
 	assert_false(GFVariantData.get_option_bool(report, "counts_complete"))
 	assert_eq(
 		GFVariantData.get_option_string(report, "error_kind"),
-		"cycle"
+		kind
 	)
 	assert_eq(
 		GFVariantData.get_option_string(report, "error_path"),
@@ -3783,7 +3947,7 @@ func _assert_snapshot_key_cycle(
 	assert_eq(
 		cmd.try_set_snapshot(
 			candidate,
-			GFExecutionBudget.new({ "max_steps": 20 })
+			GFExecutionBudget.new({ "max_steps": 512 })
 		),
 		report
 	)
@@ -3792,7 +3956,7 @@ func _assert_snapshot_key_cycle(
 		report
 	)
 	var op: GFUndoSnapshotOperation = cmd.begin_set_snapshot(GFUndoSnapshotSource.take_exclusive(candidate))
-	for _i: int in 20:
+	for _i: int in 512:
 		if op.step(GFExecutionBudget.new({ "max_steps": 1 })) != &"pending":
 			break
 	assert_eq(

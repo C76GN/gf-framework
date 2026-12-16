@@ -425,7 +425,13 @@ func _attach(value: Variant) -> void:
 		array.append(value)
 	elif parent.has_key:
 		var dictionary: Dictionary = parent.value
+		# 每个复制项必须占一个独立位置，否则后续读回无法按先序引用表还原。
+		var previous_size: int = dictionary.size()
 		dictionary[parent.key] = value
+		if dictionary.size() != previous_size + 1:
+			report["ok"] = false
+			report["error_kind"] = "duplicate_key"
+			report["error_path"] = location()
 		parent.has_key = false
 	else:
 		parent.key = value

@@ -119,7 +119,7 @@ class Publication extends RefCounted:
 		return accepted
 
 
-	## 用一次同步状态转换决定能否发布。锁内只查看登记位，禁止调用可重入的查询。
+	## 在暂停和发布前同步检查取消登记。正常暂停仍可恢复。锁内不调用项目代码。
 	## [br]
 	## @api framework_internal
 	## [br]
@@ -127,8 +127,14 @@ class Publication extends RefCounted:
 	## [br]
 	## @param frame: 当前推进的取消视图，可以为 null。
 	## [br]
-	## @return granted 表示取得资格，total 或 frame 表示对应来源已取消，closed 表示已有裁决。
-	func claim(total: GFCancellationView, frame: GFCancellationView) -> StringName:
+	## @param publish: 为真时本次检查同时申请发布资格。
+	## [br]
+	## @return pending 表示可继续推进，granted 表示取得资格，total 或 frame 表示对应来源已取消，closed 表示已有裁决。
+	func decide(
+		total: GFCancellationView,
+		frame: GFCancellationView,
+		publish: bool
+	) -> StringName:
 		GFCancellationView._publication_mutex.lock()
 		var result: StringName = &"granted"
 		if _decided:
@@ -137,6 +143,8 @@ class Publication extends RefCounted:
 			result = &"total"
 		elif frame != null and frame._registered:
 			result = &"frame"
-		_decided = true
+		elif not publish:
+			result = &"pending"
+		_decided = result != &"pending"
 		GFCancellationView._publication_mutex.unlock()
 		return result
