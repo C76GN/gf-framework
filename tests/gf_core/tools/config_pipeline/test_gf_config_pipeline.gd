@@ -727,6 +727,7 @@ func test_pipeline_xlsx_resolves_scoped_namespace_uris() -> void:
 	var workbook: String = _xlsx_workbook_xml("Items").replace("xmlns:r=", "xmlns:z=").replace("r:id=", "z:id=")
 	var strings: String = '<x:sst xmlns:x="%s"><ext xmlns:x="urn:other"/><x:si><x:t>apple</x:t></x:si></x:sst>' % main
 	var rels: String = '<p:Relationships xmlns:p="http://schemas.openxmlformats.org/package/2006/relationships">'
+	rels += '<p:Relationship Id="sst" Type="%s/sharedStrings" Target="sharedStrings.xml"/>' % rel
 	rels += '<p:Relationship Id="rId1" Type="%s/worksheet" Target="worksheets/sheet1.xml"/></p:Relationships>' % rel
 	var valid: Dictionary = {
 		"workbook": workbook,
@@ -776,7 +777,7 @@ func test_strict_xlsx_export_preserves_sheet_order_across_prefixes_and_rejects_i
 	var workbook: String = _xlsx_workbook_xml("First").replace("</sheets>", '<sheet name="Second" sheetId="2" r:id="rId2"/></sheets>')
 	var rels: String = _xlsx_workbook_relationships_xml().replace("sheet1.xml", "sheet2.xml").replace(
 		"</Relationships>",
-		_worksheet_relation(2).replace("sheet2.xml", "sheet1.xml") + "</Relationships>"
+		_worksheet_relation(2).replace("sheet2.xml", "sheet1.xml") + _strings_relation() + "</Relationships>"
 	)
 	var sheet: String = _xlsx_sheet_xml(
 		[
@@ -1189,18 +1190,147 @@ func test_strict_xlsx_checks_index_and_all_relationships_before_writing() -> voi
 			)
 
 
-func test_xlsx_chart_tabs_keep_workbook_indices_but_cannot_supply_data() -> void:
+func test_strict_xlsx_reads_only_declared_workbook_and_shared_strings() -> void:
+	var root: String = "user://gf_package_" + GFUuid.generate_v4()
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = &"relations"
+	profile.output_path = _track_path(root + ".tres")
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.table_name = &"items"
+	source.source_path = root + ".xlsx"
+	source.schema = _make_item_schema()
+	source.parse_options = { "sheet_name": "Items" }
+	profile.sources.append(source)
+	var options: Dictionary = { "strict": true, "write_manifest": false }
+	var rows: Array[PackedStringArray] = [
+		PackedStringArray(
+			[
+				"id",
+				"name",
+				"power",
+			]
+		),
+		PackedStringArray(
+			[
+				"1",
+				"apple",
+				"9",
+			]
+		),
+	]
+	var sheet: String = _xlsx_sheet_xml(rows)
+	var rels: String = _xlsx_workbook_relationships_xml().replace(
+		"</Relationships>",
+		_strings_relation() + "</Relationships>"
+	).replace("worksheets/sheet1.xml", "../sheets/data.xml").replace("sharedStrings.xml", "/words/strings2.xml")
+	var package: String = _xlsx_root_relationships_xml().replace("xl/workbook.xml", "current/book.xml")
+	var types: String = _xlsx_content_types_xml().replace("xl/workbook.xml", "current/book.xml").replace("xl/worksheets/sheet1.xml", "sheets/data.xml").replace("</Types>", '<Override PartName="/words/strings2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/></Types>')
+	var strings: String = '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>pear</t></si></sst>'
+	var shared_sheet: String = sheet.replace('t="inlineStr"><is><t>apple</t></is>', 't="s"><v>0</v>')
+	var parts: Dictionary = {
+		"current/book.xml": _xlsx_workbook_xml("Items"),
+		"current/_rels/book.xml.rels": rels,
+		"sheets/data.xml": shared_sheet,
+		"words/strings2.xml": strings,
+		"xl/sharedStrings.xml": strings.replace("pear", "apple"),
+	}
+	var variants: Array[Dictionary] = [
+		{ "expect": "ap<?audit?>ple", "sheet": sheet.replace("apple", "ap<![CDATA[<?audit?>]]>ple") },
+		{ "expect": "pe<?audit?>ar", "strings": strings.replace("pear", "pe<![CDATA[<?audit?>]]>ar") },
+		{ "expect": "apple", "sheet": sheet.replace("apple", "ap<!--<?ignored-->ple") },
+		{ "expect": "pear" },
+		{ "expect": "pear", "strings": strings.replace("pear", "pe<?audit x > y ?>ar") },
+		{ "expect": "apple", "sheet": sheet.replace("apple", "ap<?audit x > hi ?>ple") },
+		{
+			"expect": "pear",
+			"types": types.replace("<Types ", "<?audit x > y ?><Types "),
+			"root": package.replace("<Relationships ", "<?audit x > y ?><Relationships "),
+		},
+		{ "root": package.replace("current/book.xml", "missing.xml") },
+		{ "root": package.replace('Id="rId1"', 'Id="rId1" TargetMode="External"') },
+		{ "root": package.replace("</Relationships>", '<Relationship Id="dup" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>') },
+		{ "rels": rels.replace("strings2.xml", "missing.xml") },
+		{ "rels": rels.replace("/words/strings2.xml", "../sheets/data.xml") },
+		{ "rels": rels.replace("sharedStrings", "styles") },
+		{
+			"rels": rels.replace(
+				"</Relationships>",
+				_strings_relation().replace('Id="sst"', 'Id="dup"').replace("sharedStrings.xml", "/xl/sharedStrings.xml") + "</Relationships>"
+			),
+		},
+		{ "types": types.replace("spreadsheetml.sharedStrings+xml", "spreadsheetml.styles+xml") },
+		{ "sheet": sheet.replace("apple", "ap<?audit x >ple") },
+	]
+	for variant: Dictionary in variants:
+		parts["current/_rels/book.xml.rels"] = variant.get("rels", rels)
+		parts["sheets/data.xml"] = variant.get("sheet", shared_sheet)
+		parts["words/strings2.xml"] = variant.get("strings", strings)
+		var _xlsx: String = _write_xlsx_with_xml_overrides(
+			source.source_path,
+			"Items",
+			rows,
+			{
+				"content_types": variant.get("types", types),
+				"root_relationships": variant.get("root", package),
+				"extra_parts": parts,
+			}
+		)
+		var dry: Dictionary = _call_pipeline(
+			&"export_profile",
+			[
+				profile,
+				options.merged({ "dry_run": true }),
+			]
+		)
+		var before: String = FileAccess.get_sha256(profile.output_path) if FileAccess.file_exists(profile.output_path) else ""
+		var saved: Dictionary = _call_pipeline(
+			&"export_profile",
+			[profile, options]
+		)
+		assert_eq(
+			GFVariantData.get_option_bool(dry, "success"),
+			variant.has("expect"),
+			str(variant)
+		)
+		assert_eq(
+			GFVariantData.get_option_bool(saved, "success"),
+			variant.has("expect"),
+			str(variant)
+		)
+		if variant.has("expect") and saved.success:
+			var db: GFConfigDatabaseResource = _load_database_resource(profile.output_path)
+			var actual_name: String = db.tables[0].records[0].name
+			assert_eq(
+				actual_name,
+				GFVariantData.get_option_string(variant, "expect")
+			)
+		else:
+			assert_eq(
+				FileAccess.get_sha256(profile.output_path),
+				before
+			)
+
+
+func test_xlsx_non_data_tabs_keep_workbook_indices_but_cannot_supply_data() -> void:
+	for kind: String in ["chartsheet", "dialogsheet"]:
+		_check_non_data_tab(kind)
+
+
+func _check_non_data_tab(kind: String) -> void:
 	var chart: String = '<sheet name="Chart" sheetId="2" r:id="rId2"/>'
 	var workbook: String = _xlsx_workbook_xml("Items").replace(
 		"<sheets>",
 		"<sheets>" + chart
 	)
-	var relation: String = _worksheet_relation(2).replace('/worksheet"', '/chartsheet"')
+	var relation: String = _worksheet_relation(2).replace(
+		'/worksheet"',
+		'/%s"' % kind
+	)
 	var rels: String = _xlsx_workbook_relationships_xml().replace(
 		"</Relationships>",
 		relation + "</Relationships>"
 	)
-	var chart_type: String = '<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.chartsheet+xml"/>'
+	var chart_type: String = '<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.%s+xml"/>' % kind
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
 	source.source_path = _write_xlsx_with_xml_overrides(
 		"user://gf_chart_tabs_" + GFUuid.generate_v4() + ".xlsx",
@@ -1228,7 +1358,7 @@ func test_xlsx_chart_tabs_keep_workbook_indices_but_cannot_supply_data() -> void
 				"</Types>",
 				chart_type + "</Types>"
 			),
-			"second_sheet": '<chartsheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"/>',
+			"second_sheet": '<%s xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"/>' % kind,
 		}
 	)
 	source.source_format = GFConfigPipelineTableSource.FORMAT_XLSX
@@ -6654,13 +6784,19 @@ func _write_xlsx_with_xml_overrides(
 			_xlsx_workbook_xml(sheet_name)
 		)
 	)
+	var default_rels: String = _xlsx_workbook_relationships_xml()
+	if overrides.has("shared_strings"):
+		default_rels = default_rels.replace(
+			"</Relationships>",
+			_strings_relation() + "</Relationships>"
+		)
 	_zip_pack_text(
 		packer,
 		"xl/_rels/workbook.xml.rels",
 		GFVariantData.get_option_string(
 			overrides,
 			"relationships",
-			_xlsx_workbook_relationships_xml()
+			default_rels
 		)
 	)
 	_zip_pack_text(
@@ -6672,6 +6808,14 @@ func _write_xlsx_with_xml_overrides(
 			_xlsx_sheet_xml(rows)
 		)
 	)
+	var extra_parts: Dictionary = GFVariantData.get_option_dictionary(overrides, "extra_parts")
+	for part_name: String in extra_parts:
+		var content: String = extra_parts[part_name]
+		_zip_pack_text(
+			packer,
+			part_name,
+			content
+		)
 	if overrides.has("second_sheet"):
 		var second_xml: String = overrides.second_sheet
 		_zip_pack_text(
@@ -6785,6 +6929,10 @@ func _worksheet_relation(index: int) -> String:
 		'<Relationship Id="rId%d" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet%d.xml"/>'
 		% [index, index]
 	)
+
+
+func _strings_relation() -> String:
+	return '<Relationship Id="sst" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/>'
 
 
 func _xlsx_workbook_relationships_xml() -> String:

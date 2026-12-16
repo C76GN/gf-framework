@@ -26,7 +26,7 @@ const STAGE_ID: String = "gf.config.layout.builtin"
 ## @api public
 ## [br]
 ## @since 9.0.0
-const IMPLEMENTATION_VERSION: int = 9
+const IMPLEMENTATION_VERSION: int = 10
 
 ## XLSX 单个 ZIP 条目默认允许的压缩或解压字节数。
 ## [br]
@@ -494,22 +494,6 @@ func _parse_xlsx_file(
 			path
 		)
 	var files: PackedStringArray = _archive_reader.call(&"get_files", archive_session)
-	var shared_strings_result: Dictionary = _read_xlsx_shared_strings(
-		archive_session,
-		files,
-		options
-	)
-	if not GFVariantData.get_option_bool(shared_strings_result, "success"):
-		if _close_zip_session(archive_session) != OK:
-			return _make_xlsx_parse_failure(
-				GFDiagnosticMessage.create("config_pipeline.validation.xlsx_cleanup", "XLSX bounded ZIP session cleanup failed."),
-				path
-			)
-		return _make_xlsx_parse_failure(
-			GFDiagnosticMessage.get_field(shared_strings_result, "error"),
-			path
-		)
-	var shared_strings: PackedStringArray = _get_packed_string_array_value(GFVariantData.get_option_value(shared_strings_result, "strings"))
 	var workbook_result: Dictionary = _read_xlsx_workbook_sheets(
 		archive_session,
 		files,
@@ -525,6 +509,23 @@ func _parse_xlsx_file(
 			GFDiagnosticMessage.get_field(workbook_result, "error"),
 			path
 		)
+	var shared_strings_result: Dictionary = _read_xlsx_shared_strings(
+		archive_session,
+		files,
+		GFVariantData.get_option_string(workbook_result, "strings_path"),
+		options
+	)
+	if not GFVariantData.get_option_bool(shared_strings_result, "success"):
+		if _close_zip_session(archive_session) != OK:
+			return _make_xlsx_parse_failure(
+				GFDiagnosticMessage.create("config_pipeline.validation.xlsx_cleanup", "XLSX bounded ZIP session cleanup failed."),
+				path
+			)
+		return _make_xlsx_parse_failure(
+			GFDiagnosticMessage.get_field(shared_strings_result, "error"),
+			path
+		)
+	var shared_strings: PackedStringArray = _get_packed_string_array_value(GFVariantData.get_option_value(shared_strings_result, "strings"))
 	var workbook_sheets: Array[Dictionary] = _get_dictionary_array_value(GFVariantData.get_option_value(workbook_result, "sheets"))
 	var parsed_sheets: Dictionary = _decode_xlsx_sheets(
 		archive_session,
@@ -668,14 +669,17 @@ func _resolve_xlsx_total_uncompressed_limit(options: Dictionary, file_limit: int
 func _read_xlsx_shared_strings(
 	archive_session: Dictionary,
 	files: PackedStringArray,
+	strings_path: String,
 	options: Dictionary
 ) -> Dictionary:
 	var budget: GFConfigWorkBudget = GFConfigWorkBudget.from_options(options)
 	var result: PackedStringArray = PackedStringArray()
+	if strings_path.is_empty():
+		return _make_xlsx_shared_strings_result(true, result)
 	var read_result: Dictionary = _zip_read_bytes(
 		archive_session,
 		files,
-		"xl/sharedStrings.xml",
+		strings_path,
 		_get_xlsx_limit(
 			options,
 			"max_xlsx_entry_bytes",
@@ -689,14 +693,12 @@ func _read_xlsx_shared_strings(
 			GFDiagnosticMessage.get_field(read_result, "error")
 		)
 	var bytes: PackedByteArray = _get_packed_byte_array_value(GFVariantData.get_option_value(read_result, "bytes"))
-	if bytes.size() == 0:
-		return _make_xlsx_shared_strings_result(true, result)
 	var parser: XMLParser = XMLParser.new()
 	var structure_error: Variant = _open_xlsx_xml(
 		parser,
 		bytes,
 		"sst",
-		"xl/sharedStrings.xml",
+		strings_path,
 		budget
 	)
 	if not GFDiagnosticMessage.raw_text(structure_error).is_empty():
@@ -754,10 +756,8 @@ func _read_xlsx_shared_strings(
 				in_text = not parser.is_empty()
 		elif node_type == XMLParser.NODE_TEXT or node_type == XMLParser.NODE_CDATA:
 			if in_shared_string and in_text:
-				if not budget.admit_value(
-					parser.get_node_data(),
-					"layout.xlsx_shared_text"
-				):
+				var text: String = _xlsx_character_data(parser)
+				if not budget.admit_value(text, "layout.xlsx_shared_text"):
 					return _make_xlsx_shared_strings_result(
 						false,
 						PackedStringArray(),
@@ -766,7 +766,7 @@ func _read_xlsx_shared_strings(
 							"error"
 						)
 					)
-				current_text += parser.get_node_data()
+				current_text += text
 		elif node_type == XMLParser.NODE_ELEMENT_END:
 			var end_name: String = _xlsx_local_name(parser.get_node_name().rstrip(" \t\r\n"))
 			if end_name == "t":
@@ -791,8 +791,8 @@ func _read_xlsx_shared_strings(
 			result,
 			GFDiagnosticMessage.create(
 				"config_pipeline.validation.xlsx_shared_part",
-				"XLSX xl/sharedStrings.xml parse failed: %s.",
-				[error_string(read_error)]
+				"XLSX %s parse failed: %s.",
+				[strings_path, error_string(read_error)]
 			)
 		)
 	return _make_xlsx_shared_strings_result(true, result)
@@ -830,10 +830,19 @@ func _read_xlsx_workbook_sheets(
 		"max_xlsx_entry_bytes",
 		_DEFAULT_MAX_XLSX_ENTRY_BYTES
 	)
+	var index: Dictionary = _read_xlsx_package_index(
+		archive_session,
+		files,
+		max_entry_bytes,
+		budget
+	)
+	if not GFVariantData.get_option_bool(index, "success"):
+		return index
+	var workbook_path: String = index["officeDocument"]
 	var workbook_result: Dictionary = _zip_read_bytes(
 		archive_session,
 		files,
-		"xl/workbook.xml",
+		workbook_path,
 		max_entry_bytes
 	)
 	if not GFVariantData.get_option_bool(workbook_result, "success"):
@@ -848,7 +857,11 @@ func _read_xlsx_workbook_sheets(
 	if workbook_bytes.is_empty():
 		return _xlsx_relationship_failure()
 
-	var sheets_result: Dictionary = _parse_xlsx_workbook_sheet_entries(workbook_bytes, budget)
+	var sheets_result: Dictionary = _parse_xlsx_workbook_sheet_entries(
+		workbook_bytes,
+		workbook_path,
+		budget
+	)
 	if not GFVariantData.get_option_bool(sheets_result, "success"):
 		var message_report: Dictionary = { "success": false, "sheets": [], }
 		GFDiagnosticMessage.set_field(
@@ -858,14 +871,6 @@ func _read_xlsx_workbook_sheets(
 		)
 		return message_report
 	var sheets: Array[Dictionary] = _get_dictionary_array_value(GFVariantData.get_option_value(sheets_result, "sheets"))
-	var index: Dictionary = _read_xlsx_package_index(
-		archive_session,
-		files,
-		max_entry_bytes,
-		budget
-	)
-	if not GFVariantData.get_option_bool(index, "success"):
-		return index
 	var relationships: Dictionary = index["relationships"]
 	var used_relations: Dictionary = {}
 	var used_ids: Dictionary = {}
@@ -894,6 +899,7 @@ func _read_xlsx_workbook_sheets(
 	return {
 		"success": true,
 		"sheets": sheets,
+		"strings_path": index.get("sharedStrings", ""),
 		"error": "",
 	}
 
@@ -941,14 +947,18 @@ func _xlsx_relationship_failure() -> Dictionary:
 ## 按文档顺序收集 sheet 名称、编号和通过命名空间检查的关系标识。
 ## [br]
 ## @api private
-func _parse_xlsx_workbook_sheet_entries(bytes: PackedByteArray, budget: GFConfigWorkBudget) -> Dictionary:
+func _parse_xlsx_workbook_sheet_entries(
+	bytes: PackedByteArray,
+	workbook_path: String,
+	budget: GFConfigWorkBudget
+) -> Dictionary:
 	var result: Array[Dictionary] = []
 	var parser: XMLParser = XMLParser.new()
 	var structure_error: Variant = _open_xlsx_xml(
 		parser,
 		bytes,
 		"workbook",
-		"xl/workbook.xml",
+		workbook_path,
 		budget
 	)
 	if not GFDiagnosticMessage.raw_text(structure_error).is_empty():
@@ -999,8 +1009,8 @@ func _parse_xlsx_workbook_sheet_entries(bytes: PackedByteArray, budget: GFConfig
 			"error",
 			GFDiagnosticMessage.create(
 				"config_pipeline.validation.xlsx_workbook_xml",
-				"XLSX xl/workbook.xml parse failed: %s.",
-				[error_string(read_error)]
+				"XLSX %s parse failed: %s.",
+				[workbook_path, error_string(read_error)]
 			)
 		)
 		return failure
@@ -1020,20 +1030,31 @@ func _read_xlsx_package_index(
 	max_bytes: int,
 	budget: GFConfigWorkBudget
 ) -> Dictionary:
-	var relationships: Dictionary = {}
+	var archive_paths: Dictionary = {}
+	for entry_path: String in files:
+		archive_paths[entry_path] = true
 	var types: Dictionary = {}
-	var other_parts: Dictionary = {
-		"xl/workbook.xml": true,
-		"xl/sharedstrings.xml": true,
-		"xl/styles.xml": true,
-		"xl/calcchain.xml": true,
-		"[content_types].xml": true,
+	var index: Dictionary = {
+		"success": true,
+		"relationships": {},
+		"types": types,
+		"files": archive_paths,
+		"roles": { "[content_types].xml": "metadata" },
 	}
-	for path: String in [
-		"[Content_Types].xml",
-		"_rels/.rels",
-		"xl/_rels/workbook.xml.rels",
+	for phase: String in [
+		"types",
+		"package",
+		"workbook",
 	]:
+		var path: String = "[Content_Types].xml"
+		var base: String = ""
+		if phase == "package":
+			path = "_rels/.rels"
+		elif phase == "workbook":
+			if not index.has("officeDocument"):
+				return _xlsx_relationship_failure()
+			base = index["officeDocument"]
+			path = base.get_base_dir().path_join("_rels").path_join(base.get_file() + ".rels")
 		var entry: Dictionary = _zip_read_bytes(
 			session,
 			files,
@@ -1043,7 +1064,9 @@ func _read_xlsx_package_index(
 		if not GFVariantData.get_option_bool(entry, "success"):
 			return entry
 		if not GFVariantData.get_option_bool(entry, "exists"):
-			continue
+			if phase == "types":
+				continue
+			return _xlsx_relationship_failure()
 		var bytes: PackedByteArray = _get_packed_byte_array_value(entry.get("bytes"))
 		var content_types: bool = path == "[Content_Types].xml"
 		var root: String = "Types" if content_types else "Relationships"
@@ -1081,35 +1104,15 @@ func _read_xlsx_package_index(
 				elif not content_types and local == "Relationship":
 					if not _index_xlsx_relationship(
 						parser,
-						path == "_rels/.rels",
+						base,
 						seen,
-						relationships,
-						other_parts
+						index
 					):
 						return _xlsx_relationship_failure()
 			read_error = parser.read()
 		if read_error != ERR_FILE_EOF:
 			return _xlsx_relationship_failure()
-	# 关系表决定部件用途。未被页签引用的声明也参与冲突检测，与声明顺序无关。
-	var archive_paths: Dictionary = {}
-	for entry_path: String in files:
-		archive_paths[entry_path] = true
-	for relation: Dictionary in relationships.values():
-		var part_path: String = relation["path"]
-		var identity: String = part_path.to_lower()
-		var kind: String = relation["kind"]
-		if (
-			other_parts.has(identity)
-			or not archive_paths.has(part_path)
-			or not _xlsx_tab_type_matches(
-				types,
-				identity,
-				kind
-			)
-		):
-			return _xlsx_relationship_failure()
-		other_parts[identity] = true
-	return { "success": true, "relationships": relationships }
+	return index
 
 
 ## 保留元数据解析或工作预算的原始诊断。
@@ -1155,7 +1158,7 @@ func _index_xlsx_content_type(
 ## 未细分 XML 的旧工作簿按关系类型识别。专用类型必须与关系一致。
 ## [br]
 ## @api private
-func _xlsx_tab_type_matches(
+func _xlsx_part_type_matches(
 	types: Dictionary,
 	identity: String,
 	kind: String
@@ -1170,18 +1173,37 @@ func _xlsx_tab_type_matches(
 		"text/xml",
 	]:
 		return true
-	return content_type == "application/vnd.openxmlformats-officedocument.spreadsheetml.%s+xml" % kind
+	var subtype: String = "sheet.main" if kind == "officeDocument" else kind.to_lower()
+	return content_type == "application/vnd.openxmlformats-officedocument.spreadsheetml.%s+xml" % subtype
 
 
-## 两级关系分别判重。只有工作簿声明的内部数据页与图表页可以作为页签。
+## 只解释支持的完整关系 URI。其他内部部件仍占用目标，不能与已识别部件复用。
+## [br]
+## @api private
+func _xlsx_relationship_kind(uri: String) -> String:
+	for namespace_uri: String in _OFFICE_RELATIONSHIPS:
+		var prefix: String = namespace_uri + "/"
+		if uri.begins_with(prefix):
+			var kind: String = uri.substr(prefix.length())
+			if kind in [
+				"officeDocument",
+				"sharedStrings",
+				"worksheet",
+				"chartsheet",
+				"dialogsheet",
+			]:
+				return kind
+	return ""
+
+
+## 关系 ID 在各自文件内唯一，部件用途在整个包内统一核对。
 ## [br]
 ## @api private
 func _index_xlsx_relationship(
 	parser: XMLParser,
-	package_root: bool,
+	base: String,
 	seen: Dictionary,
-	relationships: Dictionary,
-	other_parts: Dictionary
+	index: Dictionary
 ) -> bool:
 	var relation_id: String = _get_xml_attribute(parser, "Id")
 	if _relation_id_pattern == null:
@@ -1192,10 +1214,13 @@ func _index_xlsx_relationship(
 	var relation_type: String = _get_xml_attribute(parser, "Type")
 	if relation_type.is_empty() or relation_type.contains("\\"):
 		return false
+	var kind: String = _xlsx_relationship_kind(relation_type)
+	if not kind.is_empty() and base.is_empty() != (kind == "officeDocument"):
+		return false
 	if parser.has_attribute("TargetMode"):
 		var mode: String = _get_xml_attribute(parser, "TargetMode")
 		if mode == "External":
-			return true
+			return kind.is_empty()
 		if mode != "Internal":
 			return false
 	var target: String = _get_xml_attribute(parser, "Target")
@@ -1206,24 +1231,35 @@ func _index_xlsx_relationship(
 		or target.contains("?")
 	):
 		return false
-	var path: String = _normalize_xlsx_relationship_target(
-		"" if package_root else "xl/workbook.xml",
-		target
-	)
+	var path: String = _normalize_xlsx_relationship_target(base, target)
 	if path.is_empty():
 		return false
-	var kind: String = ""
-	for uri: String in _OFFICE_RELATIONSHIPS:
-		if relation_type == uri + "/worksheet":
-			kind = "worksheet"
-		elif relation_type == uri + "/chartsheet":
-			kind = "chartsheet"
-	if package_root or kind.is_empty():
-		other_parts[path.to_lower()] = true
+	var identity: String = path.to_lower()
+	var roles: Dictionary = index["roles"]
+	if roles.has(identity):
+		return kind.is_empty() and roles[identity] == ""
+	roles[identity] = kind
+	if kind.is_empty():
 		return true
-	if path.get_extension().to_lower() != "xml" or path.contains("/_rels/"):
+	var types: Dictionary = index["types"]
+	var archive_paths: Dictionary = index["files"]
+	if (
+		not archive_paths.has(path)
+		or ("/" + identity).contains("/_rels/")
+		or not _xlsx_part_type_matches(
+			types,
+			identity,
+			kind
+		)
+	):
 		return false
-	relationships[relation_id] = { "path": path, "kind": kind }
+	if kind in ["officeDocument", "sharedStrings"]:
+		if index.has(kind):
+			return false
+		index[kind] = path
+	else:
+		var relationships: Dictionary = index["relationships"]
+		relationships[relation_id] = { "path": path, "kind": kind }
 	return true
 
 
@@ -1353,7 +1389,7 @@ func _parse_xlsx_sheet(
 	bytes: PackedByteArray,
 	shared_strings: PackedStringArray,
 	options: Dictionary,
-	entry_path: String = "xl/worksheets/sheet.xml"
+	entry_path: String
 ) -> Dictionary:
 	var budget: GFConfigWorkBudget = GFConfigWorkBudget.from_options(options)
 	var parser: XMLParser = XMLParser.new()
@@ -1479,7 +1515,7 @@ func _parse_xlsx_sheet(
 				merged_ranges.append(range_result)
 		elif node_type == XMLParser.NODE_TEXT or node_type == XMLParser.NODE_CDATA:
 			if in_value or in_inline_text:
-				current_cell_value += parser.get_node_data()
+				current_cell_value += _xlsx_character_data(parser)
 		elif node_type == XMLParser.NODE_ELEMENT_END:
 			var end_name: String = _xlsx_local_name(parser.get_node_name().rstrip(" \t\r\n"))
 			if end_name == "v":
@@ -2134,13 +2170,74 @@ func _xlsx_root_end(bytes: PackedByteArray, parser: XMLParser) -> int:
 	return 0
 
 
-## 逐项读取 XML 1.0 的 Misc。XMLParser 本身会忽略截断的尾部，也可能在处理指令内的 > 处提前结束。
+## Godot 将 CDATA 的原文放在节点名称中，只有普通文本使用 get_node_data()。
+## [br]
+## @api private
+func _xlsx_character_data(parser: XMLParser) -> String:
+	return parser.get_node_name() if parser.get_node_type() == XMLParser.NODE_CDATA else parser.get_node_data()
+
+
+## XMLParser 在指令内遇到首个 > 就会结束。两遍读取共用去掉处理指令的 UTF-8 文本。
+## 注释与 CDATA 内的同形文字不是指令。保留文首的 XML 声明。
+## [br]
+## @api private
+func _xlsx_without_instructions(bytes: PackedByteArray, budget: GFConfigWorkBudget) -> PackedByteArray:
+	if bytes.find(0) >= 0:
+		return PackedByteArray()
+	if bytes.find(63) < 0:
+		return bytes
+	var xml: String = bytes.get_string_from_utf8()
+	var marker: RegEx = RegEx.create_from_string(r"<!--|<!\[CDATA\[|<\?")
+	var instruction: RegEx = RegEx.create_from_string(r"\G<\?(?!(?i:xml)(?=[ \t\r\n?]))" + _XML_NCNAME + r"(?=[ \t\r\n]|\?>)")
+	var pieces: PackedStringArray = PackedStringArray()
+	var start: int = 0
+	var position: int = 0
+	while position < xml.length():
+		var token: RegExMatch = marker.search(xml, position)
+		if token == null:
+			break
+		var offset: int = token.get_start()
+		var opening: String = token.get_string()
+		var closing: String = "?>"
+		if opening == "<!--":
+			closing = "-->"
+		elif opening == "<![CDATA[":
+			closing = "]]>"
+		var end: int = xml.find(
+			closing,
+			token.get_end()
+		)
+		if end == -1:
+			return PackedByteArray()
+		position = end + closing.length()
+		if opening != "<?":
+			continue
+		if (
+			offset == 0
+			and xml.begins_with("<?xml")
+			and " \t\r\n".contains(xml.substr(5, 1))
+		):
+			continue
+		if instruction.search(xml, offset) == null or not budget.consume_work(1, "layout.xlsx_xml_structure"):
+			return PackedByteArray()
+		var _kept: bool = pieces.append(
+			xml.substr(
+				start,
+				offset - start
+			)
+		)
+		start = position
+	if pieces.is_empty():
+		return bytes
+	var _last: bool = pieces.append(xml.substr(start))
+	return "".join(pieces).to_utf8_buffer()
+
+
+## 根后只剩 XML 空白和完整注释。拒绝解析器可能忽略的截断内容。
 ## [br]
 ## @api private
 func _xlsx_valid_epilog(tail: String, budget: GFConfigWorkBudget) -> bool:
-	var comment: String = r"<!--[^-]*+(?:-(?!-)[^-]*+)*+-->"
-	var instruction: String = r"<\?(?!(?i:xml)(?=[ \t\r\n?]))" + _XML_NCNAME + r"(?:[ \t\r\n](?s:.*?))?\?>"
-	var misc: RegEx = RegEx.create_from_string(r"\G(?:[ \t\r\n]++|" + comment + "|" + instruction + ")")
+	var misc: RegEx = RegEx.create_from_string(r"\G(?:[ \t\r\n]++|<!--[^-]*+(?:-(?!-)[^-]*+)*+-->)")
 	var position: int = 0
 	while position < tail.length():
 		if not budget.consume_work(1, "layout.xlsx_xml_structure"):
@@ -2166,6 +2263,18 @@ func _open_xlsx_xml(
 		return GFDiagnosticMessage.get_field(
 			budget.get_report(),
 			"error"
+		)
+	bytes = _xlsx_without_instructions(bytes, budget)
+	if not budget.is_ok():
+		return GFDiagnosticMessage.get_field(
+			budget.get_report(),
+			"error"
+		)
+	if bytes.is_empty():
+		return GFDiagnosticMessage.create(
+			"config_pipeline.validation.xlsx_xml_incomplete",
+			"XLSX %s parse failed: incomplete XML document.",
+			[entry_path]
 		)
 	var parser: XMLParser = XMLParser.new()
 	var open_error: Error = parser.open_buffer(bytes)
@@ -2274,7 +2383,9 @@ func _open_xlsx_xml(
 			if element_stack.is_empty():
 				root_closed = true
 		elif (node_type == XMLParser.NODE_TEXT or node_type == XMLParser.NODE_CDATA):
-			if element_stack.is_empty() and not parser.get_node_data().strip_edges().is_empty():
+			if not element_stack.is_empty():
+				continue
+			if node_type == XMLParser.NODE_CDATA or not parser.get_node_data().strip_edges().is_empty():
 				return GFDiagnosticMessage.create(
 					"config_pipeline.validation.xlsx_xml_text",
 					"XLSX %s parse failed: text outside root element.",
@@ -2289,7 +2400,7 @@ func _open_xlsx_xml(
 	var end: int = _xlsx_root_end(bytes, parser)
 	var valid_end: bool = end > 0
 	if valid_end and end < bytes.size():
-		valid_end = bytes.find(0, end) < 0 and _xlsx_valid_epilog(
+		valid_end = _xlsx_valid_epilog(
 			bytes.slice(end).get_string_from_utf8(),
 			budget
 		)

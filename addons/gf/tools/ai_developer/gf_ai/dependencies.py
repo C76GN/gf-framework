@@ -625,6 +625,9 @@ def _relative_node_end(source: str, start: int) -> int:
 	while pos < len(source):
 		while pos < len(source) and source[pos] in " \t":
 			pos += 1
+		# $r"..." starts a quoted raw path, unlike an unquoted child named r.
+		if end == start and source.startswith(('r"', "r'"), pos):
+			return start
 		if pos < len(source) and source[pos] == "%":
 			pos += 1
 		if pos >= len(source) or not (source[pos] == "_" or source[pos].isalpha()):

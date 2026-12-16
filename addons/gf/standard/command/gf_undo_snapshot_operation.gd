@@ -59,12 +59,19 @@ var _stage: StringName = &"preflight"
 ## @api private
 var _running: bool = false
 
+## 整次与本次推进共用的单次提交资格。
+## [br]
+## @api private
+var _publication: GFCancellationView.Publication = GFCancellationView.Publication.new()
+
 
 # --- 公共方法 ---
 
 ## 用本次独立的时间或步数额度推进，额度耗尽时保留游标。下一次应传入新预算。
 ## [br]
-## 发布前复核整次与单次取消令牌，复核通过后进入提交。此后不保证跨线程抢占。
+## 预算检查后轮询两种视图，再与 GF 令牌、后台任务的取消登记同步裁决。
+## 先登记取消就不发布，先取得提交资格则之后的取消不回滚。自定义纯轮询视图只保证检查点语义。
+## 命令、操作和预算由同一线程串行使用。跨线程取消请通过后台任务的取消入口。
 ## [br]
 ## @api public
 ## [br]
@@ -83,7 +90,7 @@ func step(budget: GFExecutionBudget) -> StringName:
 	return _status
 
 
-## 取消未结束的捕获并丢弃未提交结果。
+## 在操作所属线程取消尚未取得提交资格的捕获，并丢弃未提交结果。
 ## [br]
 ## @api public
 ## [br]
@@ -91,7 +98,7 @@ func step(budget: GFExecutionBudget) -> StringName:
 ## [br]
 ## @return 本次取消生效时为 true。
 func cancel() -> bool:
-	if _status != &"pending":
+	if _status != &"pending" or not _publication.cancel():
 		return false
 	_fail("execution_interrupted", true)
 	return true
@@ -291,7 +298,9 @@ func _check_slice(budget: GFExecutionBudget) -> void:
 ## [br]
 ## @api private
 func _commit(slice: GFExecutionBudget) -> void:
-	# 整次预算读时钟期间，单次预算的令牌可能已取消。令牌本身也可能重入。
+	# 固定本次复核的来源，避免项目轮询代码重绑预算后抹掉取消证据。
+	var total_token: GFCancellationView = _total.cancel_token if _total != null else null
+	var frame_token: GFCancellationView = slice.cancel_token if slice != null else null
 	if _total != null and not _total.check_cancellation_for_framework():
 		_interrupt(_total)
 		return
@@ -307,6 +316,14 @@ func _commit(slice: GFExecutionBudget) -> void:
 		return
 	if not _publish.is_valid():
 		_fail("superseded")
+		return
+	var decision: StringName = _publication.claim(total_token, frame_token)
+	if decision != &"granted":
+		if decision == &"total":
+			_total.mark_cancelled_for_framework()
+		elif decision == &"frame":
+			slice.mark_cancelled_for_framework()
+		_fail("execution_interrupted", true)
 		return
 	if not _publish.call(
 		self,

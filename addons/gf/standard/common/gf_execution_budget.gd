@@ -515,13 +515,24 @@ func check_cancellation_for_framework(source_span: Variant = null) -> bool:
 		)
 		return false
 	if cancel_token != null and cancel_token.is_cancel_requested():
-		_mark_violation(
-			&"cancelled",
-			"Execution was cancelled.",
-			source_span
-		)
+		mark_cancelled_for_framework(source_span)
 		return false
 	return true
+
+
+## 同步裁决已确认取消时补记违规，不再回调取消视图。
+## [br]
+## @api framework_internal
+## [br]
+## @param source_span: 可选源码定位。
+## [br]
+## @schema source_span: Variant，可传 GFSourceSpan 或兼容字典。
+func mark_cancelled_for_framework(source_span: Variant = null) -> void:
+	_mark_violation(
+		&"cancelled",
+		"Execution was cancelled.",
+		source_span
+	)
 
 
 # --- 私有/辅助方法 ---

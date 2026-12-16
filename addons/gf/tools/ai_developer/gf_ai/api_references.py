@@ -20,8 +20,8 @@ from .uid_map import UIDMap
 
 GF_NAME = re.compile(r"(?:GF[A-Z][A-Za-z0-9_]*|Gf)")
 _DYNAMIC = frozenset({"call", "callv", "call_deferred", "get", "set", "get_script"})
-_SCENE_TREE = LocalClass()
-_SCENE_ROOT = LocalClass(node=True)
+_SCENE_TREE = LocalClass(base="SceneTree")
+_SCENE_ROOT = LocalClass(node=True, base="Window")
 _LOOKUPS = frozenset({"get_node", "get_node_or_null"})
 _RUNTIME_LOADS = frozenset({"load", "load_threaded_request", "load_threaded_get"})
 _LOADS = _RUNTIME_LOADS | {"preload"}
@@ -195,7 +195,7 @@ class Resolver:
 		_, end = ungroup(tokens, groups, 0, len(tokens))
 		method = groups.get(end - 1, -1) - 1
 		access = self._access(tokens, groups, first, source_path, scope)
-		if method > first and tokens[method].value in _LOOKUPS and punct(tokens, method - 1, "."):
+		if method >= access.end and tokens[method].value in _LOOKUPS and punct(tokens, method - 1, "."):
 			primary = access if access.end == method - 1 and not access.uncertainty else None
 			access = self._access(tokens, groups, method, source_path, scope, primary)
 		if access.uncertainty or access.value is None:
@@ -251,6 +251,8 @@ class Resolver:
 	def _cast(self, value: Binding, target: str, scope: Scope) -> Binding:
 		"""Keep a proven origin across an upcast. Never infer a GF origin from the cast alone."""
 		kind = scope.resolve(target)
+		if value is _SCENE_ROOT and target == "Viewport":
+			return value
 		if kind == value or target in ("Object", "Variant"):
 			return value
 		if isinstance(value, str):
@@ -350,6 +352,20 @@ class Resolver:
 				access.value = _SCENE_TREE
 				access.end += 4
 				continue
+			if member in _LOOKUPS and punct(tokens, end + 2, "(") and self._native_node(value):
+				if isinstance(value, LocalClass) and isinstance(value.declaring_class(member), LocalClass):
+					return
+				path = string_expression(tokens, groups, end + 3, scope.resolve)
+				if path is not None:
+					atom, stop = path
+					if punct(tokens, stop, ","):
+						stop += 1
+					if (
+						groups.get(end + 2) == stop and atom.value.startswith(".")
+						and all(part in ("", ".") for part in atom.value.split("/"))
+					):
+						access.end = stop + 1
+						continue
 			# An enum is itself a receiver. Keep consuming grouping and preserve it in bindings.
 			if isinstance(value, str) and self.names.get(f"{value}.{member}") == "enum":
 				access.value = f"{value}.{member}"

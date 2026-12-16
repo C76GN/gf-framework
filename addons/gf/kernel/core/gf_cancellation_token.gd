@@ -134,6 +134,7 @@ func get_debug_snapshot() -> Dictionary:
 func request_cancel_internal(reason: StringName = &"cancelled", metadata: Dictionary = {}) -> bool:
 	if _cancel_requested:
 		return false
+	_register_cancellation()
 	_cancel_requested = true
 	_cancel_reason = reason if reason != &"" else &"cancelled"
 	_cancel_metadata = metadata.duplicate(true)

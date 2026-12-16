@@ -2,7 +2,7 @@
   "schema_version": 3,
   "catalog_version": "3.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "403715330c69bf33420580b65626e77319d0fb25f80e7e85db4997d7145704b4",
+  "source_digest": "22e3b98ef74fd570f8992ba73dc35b5cca875b0f9c03948e2bd6749604fe38b7",
   "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
@@ -20894,7 +20894,7 @@
         {
           "kind": "const",
           "name": "IMPLEMENTATION_VERSION",
-          "signature": "const IMPLEMENTATION_VERSION: int = 9",
+          "signature": "const IMPLEMENTATION_VERSION: int = 10",
           "summary": "Layout 阶段的实现版本；改变布局解析语义时递增。",
           "visibility": "public"
         },
@@ -104638,7 +104638,7 @@
           "kind": "func",
           "name": "cancel",
           "signature": "func cancel() -> bool",
-          "summary": "取消未结束的捕获并丢弃未提交结果。",
+          "summary": "在操作所属线程取消尚未取得提交资格的捕获，并丢弃未提交结果。",
           "visibility": "public"
         },
         {

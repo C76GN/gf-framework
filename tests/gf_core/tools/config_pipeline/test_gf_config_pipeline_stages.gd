@@ -1890,6 +1890,7 @@ func _write_xlsx_budget_fixture(
 	}
 	if not shared_strings.is_empty():
 		entries["xl/sharedStrings.xml"] = shared_strings
+		entries["xl/_rels/workbook.xml.rels"] = entries["xl/_rels/workbook.xml.rels"].replace("</Relationships>", '<Relationship Id="sst" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>')
 	var _tracked_path: String = _track_path(path)
 	var packer: ZIPPacker = ZIPPacker.new()
 	var open_result: Error = packer.open(path)

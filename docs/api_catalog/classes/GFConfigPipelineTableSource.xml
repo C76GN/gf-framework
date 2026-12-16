@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigPipelineTableSource" path="addons/gf/tools/config_pipeline/gf_config_pipeline_table_source.gd" module="tools" extends="Resource" classDigest="a5eee86838dfd709c0a88673c1bf573393c15429a391fd2a9889d0065950777e">
+<class name="GFConfigPipelineTableSource" path="addons/gf/tools/config_pipeline/gf_config_pipeline_table_source.gd" module="tools" extends="Resource" classDigest="8adc0dde31e41132540c2087b3563799e69fedcaf01d54841ec76e25f023522d">
 	<description>GFConfigPipelineTableSource: 配置导表工具的单表来源声明。
 描述一张配置表的输入路径、格式、schema、解析选项和导出元数据。
 该资源属于可选 tool package，只表达制作期或 CI 期通用导入来源，不规定项目表名、业务字段、目录结构或发布策略。</description>
@@ -115,7 +115,7 @@ record_key_column 启用连续记录分组：相同键或空键续行，孤立�
 ignored_columns 必须明确列出忽略列，未绑定列的非空数据失败。
 orientation=columns 转置逻辑布局但保留物理来源；header_rows 使用转置后的坐标。
 结构化模式不能混用旧 header_row、注释列/行或条件指令选项；XLSX 合并区域只允许表头内，
-未指定时读取首张数据表。sheet_index 为工作簿原页签顺序的零基 int，包含图表页。非空 sheet_name 优先。选中图表页会报错。
+未指定时读取首张数据表。sheet_index 为工作簿原页签顺序的零基 int，包含图表页和对话框页。非空 sheet_name 优先。选中非数据页会报错。
 sheet_names 可按明确顺序合并多工作表，不跨工作表续行，也不隐式合并同名记录。</description>
 			<tags>
 				<tag name="api">public</tag>

@@ -131,6 +131,40 @@ func test_module_api_node_path_receivers_match_the_engine() -> void:
 		)
 
 
+func test_audited_node_identities_and_native_branches_match_godot() -> void:
+	var script: GDScript = GDScript.new()
+	script.source_code = FileAccess.get_file_as_string("res://tests/gf_core/tools/ai_developer/module_node_identity.gd.txt")
+	var result: Error = script.reload()
+	assert_eq(result, OK)
+	if result != OK:
+		return
+	var instance: Node = script.new()
+	add_child_autofree(instance)
+	var nodes: Array = GFVariantData.as_array(instance.call(&"nodes"))
+	var methods: Array = GFVariantData.as_array(instance.call(&"methods"))
+	assert_eq(
+		nodes.size(),
+		8
+	)
+	assert_eq(
+		methods.size(),
+		8
+	)
+	for node: Variant in nodes:
+		assert_true(is_same(node, Gf))
+	for value: Variant in methods:
+		assert_eq(
+			GFVariantData.to_bool(value),
+			Gf.has_architecture()
+		)
+	for method: StringName in [
+		&"direct",
+		&"conditional",
+		&"typed",
+	]:
+		assert_true(GFVariantData.to_bool(instance.call(method)))
+
+
 func test_module_api_receiver_identity_matches_the_engine() -> void:
 	var script: GDScript = GDScript.new()
 	script.source_code = FileAccess.get_file_as_string("res://tests/gf_core/tools/ai_developer/module_receiver_identity.gd.txt")

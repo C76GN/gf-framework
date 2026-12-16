@@ -2921,6 +2921,43 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 				self.assertEqual((code, result["ok"]), (int(blocked), not blocked))
 				self.assertEqual(stats["status"], "blocked" if blocked else "passed_with_unresolved")
 
+	def test_module_api_node_identity_and_native_branches_match_godot(self) -> None:
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		source = Path(__file__).with_name("module_node_identity.gd.txt").read_text(encoding="utf-8")
+		nodes, methods = source.split("func methods()")
+		methods, native = methods.split("func direct()")
+		for script, symbol, count in (
+			(nodes, "Gf", 8),
+			("extends Node\nfunc methods()" + methods, "Gf.has_architecture", 8),
+			("extends Node\nfunc direct()" + native, "Gf", 0),
+		):
+			self._audit_fixture(script, {"default": "allow", "deny": [symbol], "mode": "strict"})
+			output = io.StringIO()
+			with contextlib.redirect_stdout(output):
+				code = cli.main(["validate", "--project-root", str(self.project_root)])
+			stats = json.loads(output.getvalue())["module_api_analysis"]["modules"][0]
+			self.assertEqual(code, int(count > 0))
+			self.assertEqual(stats["status"], "blocked" if count else "passed")
+			self.assertEqual((stats["violation_count"], stats["unresolved_count"], stats["complete"]), (count, 0, True))
+			self.assertEqual([hit["symbol"] for hit in stats["violation"]], [symbol] * count)
+			self.assertEqual([hit["line"] for hit in stats["violation"]], [
+				line for line, text in enumerate(script.splitlines(), 1) if text.startswith("\t\t") and count
+			])
+
+	def test_module_api_current_node_aliases_survive_field_and_local_initializers(self) -> None:
+		member = "Gf.has_architecture"
+		self._audit_fixture(
+			'extends Node\nvar service = Gf.get_node(".")\n'
+			'func run(flag):\n\tvar local = service.get_node_or_null("./.")\n'
+			'\tservice.has_architecture()\n\tlocal.has_architecture()\n'
+			'\tif flag: local = Node.new()\n\tlocal.has_architecture()\n',
+			{"default": "allow", "deny": [member]},
+		)
+		stats = snapshot.inspect_project(self.project_root).validation_result()["module_api_analysis"]["modules"][0]
+		self.assertEqual([(i["line"], i["symbol"]) for i in stats["violation"]], [(5, member), (6, member)])
+		self.assertEqual([(i["line"], i["reason"]) for i in stats["unresolved"]], [(8, "ambiguous_alias")])
+
 	def test_module_api_grouped_scene_roots_and_opaque_receivers(self) -> None:
 		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
 			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')

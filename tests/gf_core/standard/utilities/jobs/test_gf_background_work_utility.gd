@@ -767,11 +767,11 @@ func test_cpu_budget_and_io_copy_stop_at_a_running_checkpoint() -> void:
 
 func test_snapshot_commit_rechecks_cancellation_after_both_budget_checks() -> void:
 	for cancel_total: bool in [false, true]:
-		for pause_at: int in [
+		# 第四种时序在整次令牌已轮询后，阻塞最后一次帧令牌轮询。
+		for pause_at: int in range(
 			1,
-			2,
-			3,
-		]:
+			5 if cancel_total else 4
+		):
 			var utility: GFBackgroundWorkUtility = GFBackgroundWorkUtility.new()
 			utility.init()
 			var worker: SnapshotWorker = SnapshotWorker.new()
@@ -1736,6 +1736,26 @@ class CommitClock extends GFClock:
 		return Time.get_ticks_msec()
 
 
+class CommitPoll extends GFCancellationView:
+	var gate: CommitClock
+	var polls: int = 0
+
+	func is_cancel_requested() -> bool:
+		polls += 1
+		if polls == 3:
+			gate.entered.post()
+			gate.resume_work.wait()
+		return false
+
+
+	func get_cancel_reason() -> StringName:
+		return &""
+
+
+	func get_cancel_requested_msec() -> int:
+		return 0
+
+
 class SnapshotWorker extends RefCounted:
 	var gate: CommitClock = CommitClock.new()
 	var cancel_total: bool = false
@@ -1760,7 +1780,12 @@ class SnapshotWorker extends RefCounted:
 		var frame: GFExecutionBudget = GFExecutionBudget.new({ "max_steps": 1 })
 		var watched: GFExecutionBudget = total if cancel_total else frame
 		var _watched: GFExecutionBudget = watched.bind_cancel_token(context.get_cancel_token())
-		gate.armed = true
+		if gate.pause_at == 4:
+			var probe: CommitPoll = CommitPoll.new()
+			probe.gate = gate
+			frame.cancel_token = probe
+		else:
+			gate.armed = true
 		status = operation.step(frame)
 		stored = str(cmd.get_snapshot())
 		violation = watched.get_violation_reason()

@@ -199,7 +199,7 @@ var coerce_records: bool = true
 var parse_options: Dictionary = {}
 ```
 
-传给解析器的选项。CSV/XLSX 可显式使用 layout 把物理单元格映射为嵌套记录；类型转换仍由 schema 统一执行。 layout 默认 orientation=rows、header_rows=[1]、blank_rows=reject；columns 缺省时， 各表头行的非空标签原样组成对象路径，不拆分标签内的点号。显式 columns 的每项包含 column（一基逻辑列）与 path（String 键或零基 int 数组下标）；数组下标必须顺序填充。 collections 每项包含 kind=array|map、path、columns，map 另含 key_column。 集合 columns 的 path 相对元素；唯一空 path 表示标量元素。 record_key_column 启用连续记录分组：相同键或空键续行，孤立空键及非连续重复键失败； 同组标量重复值必须一致。集合每个有值的物理行追加一个元素，map 重复键失败。 空单元格是缺失，不生成 null；可用 empty_string_token 显式表达空字符串。 ignored_columns 必须明确列出忽略列，未绑定列的非空数据失败。 orientation=columns 转置逻辑布局但保留物理来源；header_rows 使用转置后的坐标。 结构化模式不能混用旧 header_row、注释列/行或条件指令选项；XLSX 合并区域只允许表头内， 未指定时读取首张数据表。sheet_index 为工作簿原页签顺序的零基 int，包含图表页。非空 sheet_name 优先。选中图表页会报错。 sheet_names 可按明确顺序合并多工作表，不跨工作表续行，也不隐式合并同名记录。
+传给解析器的选项。CSV/XLSX 可显式使用 layout 把物理单元格映射为嵌套记录；类型转换仍由 schema 统一执行。 layout 默认 orientation=rows、header_rows=[1]、blank_rows=reject；columns 缺省时， 各表头行的非空标签原样组成对象路径，不拆分标签内的点号。显式 columns 的每项包含 column（一基逻辑列）与 path（String 键或零基 int 数组下标）；数组下标必须顺序填充。 collections 每项包含 kind=array|map、path、columns，map 另含 key_column。 集合 columns 的 path 相对元素；唯一空 path 表示标量元素。 record_key_column 启用连续记录分组：相同键或空键续行，孤立空键及非连续重复键失败； 同组标量重复值必须一致。集合每个有值的物理行追加一个元素，map 重复键失败。 空单元格是缺失，不生成 null；可用 empty_string_token 显式表达空字符串。 ignored_columns 必须明确列出忽略列，未绑定列的非空数据失败。 orientation=columns 转置逻辑布局但保留物理来源；header_rows 使用转置后的坐标。 结构化模式不能混用旧 header_row、注释列/行或条件指令选项；XLSX 合并区域只允许表头内， 未指定时读取首张数据表。sheet_index 为工作簿原页签顺序的零基 int，包含图表页和对话框页。非空 sheet_name 优先。选中非数据页会报错。 sheet_names 可按明确顺序合并多工作表，不跨工作表续行，也不隐式合并同名记录。
 
 结构：
 

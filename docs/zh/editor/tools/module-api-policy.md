@@ -78,7 +78,9 @@
 
 项目已配置 `Gf` 时，禁止 `Gf.get_architecture` 会同时拦下 `(Gf).get_architecture()`、`get_node("/root/Gf").get_architecture()` 和 `$"/root/Gf".get_architecture()`。将 `Gf` 赋给局部变量后通过它调用同一成员也会被检查。
 
-类级与函数内的字符串常量链都能提供路径证据。例如，`const PATH = "/root/Gf"` 和 `const NEXT = PATH` 使 `get_node(NEXT)` 命中已配置的 AutoLoad。构造式 `const P = NodePath("/root/Gf")` 与字面量路径等价。调用尾逗号不改变判定。无法证明路径的 `get_node(path)` 和 `get_node_or_null(path)` 会产生 `dynamic_path`，包括路径来自可变变量时。严格模式阻断，报告模式告警，两者都保留 `complete=false`。通过 `get_tree().root` 或 `get_tree().get_root()` 查找相对子节点时，分组括号和已确认的别名都保留场景树根身份。普通节点上的相对路径 `$Gf`、场景唯一节点 `%Gf` 和 `get_node("Gf")` 中的节点名不会作为裸全局标识符重复检查。属性的初始化表达式在访问器前结束，行尾注释中的反斜线不会触发续行。
+类级与函数内的字符串常量链都能提供路径证据。例如，`const PATH = "/root/Gf"` 和 `const NEXT = PATH` 使 `get_node(NEXT)` 命中已配置的 AutoLoad。构造式 `const P = NodePath("/root/Gf")` 与字面量路径等价。调用尾逗号不改变判定。无法证明路径的 `get_node(path)` 和 `get_node_or_null(path)` 会产生 `dynamic_path`，包括路径来自可变变量时。严格模式阻断，报告模式告警，两者都保留 `complete=false`。通过 `get_tree().root` 或 `get_tree().get_root()` 查找相对子节点时，分组、已确认的别名和向 `Window` 或 `Viewport` 的有效转换都保留场景树根身份。`$r"/root/Gf"` 与普通引号路径等价。原生 `get_node(".")` 和 `get_node_or_null(".")` 保留接收者，因此 `Gf.get_node(".").has_architecture()` 仍检查成员规则。仅有空值和原生节点的条件赋值不产生 GF 别名未决项。若任一分支可能保留 GF 绑定，仍报告未决。
+
+普通节点上的相对路径 `$Gf`、场景唯一节点 `%Gf` 和 `get_node("Gf")` 中的节点名不会作为裸全局标识符重复检查。属性的初始化表达式在访问器前结束，行尾注释中的反斜线不会触发续行。
 
 对于 `get_node` 和 `get_node_or_null`，检查器核对接收者。通过 Godot 的原生类继承表识别 `Node` 及其派生类型，包括 `Node2D`、`Control` 及其子类。接收者和路径参数可使用多层括号。绝对节点路径忽略空段和 `.`，因此 `/root//Gf` 和 `/root/./Gf` 都会匹配 `/root/Gf`。经过 `..` 时中间节点是否存在取决于场景树，保留未决。同文件中自定义的同名方法按本地调用处理。接收者来源不明且路径指向 GF AutoLoad 时，报告 `unknown_receiver`，模块检查保持未决。
 

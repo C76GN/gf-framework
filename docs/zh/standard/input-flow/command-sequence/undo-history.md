@@ -55,9 +55,13 @@ func capture_before_edit(
 	return operation.get_status() == &"succeeded"
 ```
 
-`GFUndoSnapshotOperation` 支持随时调用 `cancel()`，用 `get_stage()` 区分 `preflight`、`index`、`copy` 和 `commit`。用 `get_result()` 查看报告。取消、校验失败及执行超限都保留旧快照。新请求会取代仍在进行的旧请求，旧请求返回 `superseded`。终态为 `succeeded`、`failed` 或 `cancelled`，再次推进只返回该终态。
+在操作所属线程，可于取得提交资格前调用 `GFUndoSnapshotOperation.cancel()`，用 `get_stage()` 区分 `preflight`、`index`、`copy` 和 `commit`。用 `get_result()` 查看报告。取消、校验失败及执行超限都保留旧快照。新请求会取代仍在进行的旧请求，旧请求返回 `superseded`。终态为 `succeeded`、`failed` 或 `cancelled`，再次推进只返回该终态。
 
-提交前先完成单次和整次预算检查，再复核两者的取消令牌。复核不消耗额外步数，也不读取时钟。任一令牌此时已取消，操作就以 `cancelled` 结束并保留旧快照。通过复核即进入发布，跨线程取消不保证抢占正在提交的操作。
+提交前先检查整次和本次推进的预算，再轮询两个取消视图。最后一次轮询结束后，框架同步检查两个来源的取消登记并一次性决定提交资格。裁决不回调项目代码，不读时钟，也不消耗额外步数。
+
+- `GFCancellationSource` 的令牌与后台任务的 `context.get_cancel_token()` 会主动登记取消。登记先于裁决时保留旧快照，状态为 `cancelled`，相关预算记为已取消。即使本帧令牌的查询触发了整次令牌的取消，规则也相同。先取得提交资格时，后续取消不会撤回已经获准的发布。
+- 自定义 `GFCancellationView` 如果只实现轮询，只能保证各自检查点看到的状态。需要在同线程回调中直接阻止发布时，可在取得提交资格前调用操作的 `cancel()`。
+- 命令、捕获操作、来源和预算仍须由同一线程串行使用。普通取消源在主线程修改。跨线程取消后台工作时，通过任务所属的工具请求取消，由后台上下文登记，不能从另一线程直接操作捕获对象。
 
 先遇到的数据错误或执行中断决定本次报告。中断时 `error_kind` 为 `execution_interrupted`，可从预算的 `get_violation_reason()` 查询原因。调用前已取消时访问项数为 0。预检被中断时 `counts_complete` 为假，预检完成后才中断则为真。需要独立计量时使用 `check_snapshot()`。
 

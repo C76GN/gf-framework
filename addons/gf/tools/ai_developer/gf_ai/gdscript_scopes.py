@@ -155,7 +155,15 @@ class Scope:
 			outer.setdefault(name, owner.members[name])
 		# A nested block may never execute. Only its own reads can rely on the write.
 		if outer is not here and outer[name] != value:
-			outer[name] = None
+			# An empty binding and native nodes carry no GF provenance. Preserve native
+			# dispatch only if both branches prove it. Never erase a possible GF alias.
+			native = (NODE, NODE.declared_instance)
+			if outer[name] in native and value in native:
+				outer[name] = NODE
+			elif (outer[name] == "" and value in native) or (value == "" and outer[name] in native):
+				outer[name] = ""
+			else:
+				outer[name] = None
 		here[name] = value
 
 

@@ -1674,6 +1674,68 @@ func test_deserialize_history() -> void:
 	)
 
 
+func test_history_builder_checks_snapshot_presence_and_shape_before_capture() -> void:
+	var old: GFUndoableCommand = GFUndoableCommand.new()
+	var _saved: Dictionary = old.try_set_snapshot_blocking("old")
+	_history.record(old)
+	var builder: Callable = func(data: Dictionary) -> GFUndoableCommand:
+		if data.get("type") != "TakeDamage" or not data.has("snapshot"):
+			return null
+		if not data["snapshot"] is Dictionary:
+			return null
+		var snapshot: Dictionary = data["snapshot"]
+		if not snapshot.get("hp") is int or snapshot["hp"] < 0:
+			return null
+		var command: GFUndoableCommand = GFUndoableCommand.new()
+		var result: Dictionary = command.try_set_snapshot_blocking(snapshot)
+		return command if result.ok else null
+	var invalid: Array[Dictionary] = [
+		{ "type": "TakeDamage" },
+		{ "type": "TakeDamage", "snapshot": null },
+		{
+			"type": "TakeDamage",
+			"snapshot": { "hp": "1" },
+		},
+		{
+			"type": "TakeDamage",
+			"snapshot": { "hp": -1 },
+		},
+	]
+	for entry: Dictionary in invalid:
+		_history.deserialize_history(
+			[entry],
+			builder
+		)
+		assert_push_error("[GFCommandHistoryUtility][command_history_utility.builder_result_invalid] deserialize_history failed: builder did not return a GFUndoableCommand.")
+		assert_eq(
+			_history.get_undo_history(),
+			[old]
+		)
+	_history.deserialize_history(
+		[
+			{
+				"type": "TakeDamage",
+				"snapshot": { "hp": 0 },
+			},
+		],
+		builder
+	)
+	assert_eq(
+		_history.serialize_history(),
+		[
+			{
+				"snapshot": { "hp": 0 },
+			},
+		]
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			old.try_set_snapshot_blocking(null),
+			"ok"
+		)
+	)
+
+
 func test_deserialize_history_failure_preserves_existing_stacks() -> void:
 	var first: GFUndoableCommand = GFUndoableCommand.new()
 	var second: GFUndoableCommand = GFUndoableCommand.new()
@@ -3106,6 +3168,88 @@ func test_snapshot_resumes_text_fingerprints_without_merging_equal_packed_arrays
 		GFVariantData.as_array(cmd.get_snapshot()),
 		restored
 	)
+
+
+class ReentrantFrameView extends GFCancellationView:
+	var other: GFCancellationSource
+	var polls: int = 0
+	var trigger: int = 0
+
+	func is_cancel_requested() -> bool:
+		polls += 1
+		if polls == trigger:
+			var _cancelled: bool = other.cancel()
+		return false
+
+
+	func get_cancel_reason() -> StringName:
+		return &""
+
+
+	func get_cancel_requested_msec() -> int:
+		return 0
+
+
+func test_snapshot_commit_arbitrates_reentrant_cancellation_and_late_notifications() -> void:
+	for trigger: int in range(5):
+		var cmd: GFUndoableCommand = GFUndoableCommand.new()
+		var _old: Dictionary = cmd.try_set_snapshot_blocking("old")
+		var probe: ReentrantFrameView = ReentrantFrameView.new()
+		probe.other = GFCancellationSource.new()
+		probe.trigger = trigger
+		var total: GFExecutionBudget = GFExecutionBudget.new().bind_cancel_token(probe.other.get_token())
+		var operation: GFUndoSnapshotOperation = cmd.begin_set_snapshot(
+			GFUndoSnapshotSource.take_exclusive("new"),
+			total
+		)
+		for _step: int in range(16):
+			if operation.get_stage() == &"commit":
+				break
+			var _advanced: StringName = operation.step(GFExecutionBudget.new({ "max_steps": 1 }))
+		assert_eq(
+			operation.get_stage(),
+			&"commit"
+		)
+		var frame: GFExecutionBudget = GFExecutionBudget.new({ "max_steps": 1, "cancel_token": probe })
+		var cancelled: bool = trigger in [
+			1,
+			2,
+			3,
+		]
+		var expected: StringName = &"cancelled" if cancelled else &"succeeded"
+		assert_eq(
+			operation.step(frame),
+			expected
+		)
+		assert_eq(
+			probe.other.is_cancel_requested(),
+			cancelled
+		)
+		assert_eq(
+			total.get_violation_reason(),
+			&"cancelled" if cancelled else &""
+		)
+		assert_eq(
+			GFVariantData.get_option_bool(
+				operation.get_result(),
+				"ok"
+			),
+			not cancelled
+		)
+		var _late: bool = probe.other.cancel()
+		assert_false(operation.cancel())
+		assert_eq(
+			operation.step(frame),
+			expected
+		)
+		assert_eq(
+			str(cmd.get_snapshot()),
+			"old" if cancelled else "new"
+		)
+		assert_eq(
+			probe.polls,
+			2 if trigger in [1, 2] else 3
+		)
 
 
 func test_snapshot_cancellation_is_terminal_at_every_checkpoint() -> void:
