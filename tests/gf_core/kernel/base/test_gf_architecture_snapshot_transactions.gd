@@ -522,10 +522,10 @@ func test_global_restore_rejects_invalid_builders_and_each_oversized_stack_befor
 		history.max_history_size = 1
 		var original: GFUndoableCommand = GFUndoableCommand.new()
 		history.record(original)
-		var notifications: Array[bool] = []
-		var _connected: int = history.history_changed.connect(
-			func(_state: Dictionary) -> void:
-				notifications.append(history.is_processing_operation)
+		var notifications: Array[Dictionary] = []
+		assert_eq(
+			history.history_changed.connect(notifications.append),
+			OK
 		)
 		var payload: Dictionary = {
 			"undo": [
@@ -595,6 +595,10 @@ func test_global_restore_rejects_invalid_builders_and_each_oversized_stack_befor
 		)
 		assert_eq(history.undo_count, 1)
 		assert_eq(history.redo_count, 1)
+		assert_eq(
+			notifications.size(),
+			2
+		)
 		architecture.dispose()
 
 
