@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFArchitecture" path="addons/gf/kernel/core/gf_architecture.gd" module="kernel" extends="Object" classDigest="fd971bf2f4aad1ce615c7a1d030fe21b92916537632073b30e5458bf041adb11">
+<class name="GFArchitecture" path="addons/gf/kernel/core/gf_architecture.gd" module="kernel" extends="Object" classDigest="8fb92df47b7c1abbe70faa9b16a245e2284a816834738403589eebdc4ed38881">
 	<description>GFArchitecture: 管理 Model、System 和 Utility 的注册与生命周期的容器。
 生命周期遵循四阶段初始化协议：
 阶段一 (init)       ：各模块按声明依赖 DAG 执行自身内部变量初始化。
@@ -1222,6 +1222,18 @@ listener 携带 owner 时返回的句柄会绑定该 owner 生命周期。`once`
 				<tag name="schema">options: Dictionary，可包含 max_models_per_frame: int。</tag>
 				<tag name="schema">return: Dictionary with ok: bool, phase: StringName, rolled_back: bool, and error: String.</tag>
 				<tag name="since">5.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="configure_global_history_limits">
+			<signature>func configure_global_history_limits(limits: Dictionary) -&gt; bool:</signature>
+			<description>为本架构的全局命令历史配置 JSON 容量。保存、恢复、读回和回滚使用同一预算。
+省略的字段使用默认值，空字典重置全部配置。不会改变 Model、单条命令或普通 JSON 转换的限制。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">limits: 正整数上限。默认深度 32、节点和集合项各 131072、输出 4194304 字节。</tag>
+				<tag name="return">配置有效且没有正在进行的快照事务时生效并返回 true，否则保留原配置。</tag>
+				<tag name="schema">limits: Optional max_depth (1..48), max_nodes, max_collection_items and max_bytes. Unknown keys are rejected.</tag>
+				<tag name="since">13.0.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="get_global_snapshot">

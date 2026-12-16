@@ -11,6 +11,11 @@ extends "res://addons/gf/standard/command/gf_undo_capture_cursor.gd"
 ## @api private
 const _ENTRY_CAPTURE = preload("res://addons/gf/standard/command/gf_undo_snapshot_capture.gd")
 
+## 保存、恢复与整栈预检使用相同的纯数据准入规则。
+## [br]
+## @api private
+const _DATA = preload("res://addons/gf/kernel/core/gf_data_value_capture.gd")
+
 ## 按条目限制复制成本，给已准入的快照留出外层字典和元数据的空间。
 ## [br]
 ## @api private
@@ -151,7 +156,7 @@ func unpack(data: Variant, full: bool) -> Array[Array]:
 	return []
 
 
-## 在架构写入首个 Model 前只检查历史封装结构，不复制条目或执行构建器。
+## 在架构写入首个 Model 前检查历史封装和每条命令的完整数据图，不复制条目或执行构建器。
 ## [br]
 ## @api framework_internal
 ## [br]
@@ -166,11 +171,17 @@ func validate(data: Dictionary) -> Dictionary:
 	var stacks: Array[Array] = unpack(data, true)
 	for stack: int in stacks.size():
 		for index: int in stacks[stack].size():
+			var row: Variant = stacks[stack][index]
 			if not _check_entry(
-				stacks[stack][index],
+				row,
 				stack,
 				index
 			):
+				return report
+			var checked: Dictionary = _DATA.check_storage(row, _ENTRY_LIMITS)
+			if not checked["ok"]:
+				_locate(stack, index)
+				report.merge(checked, true)
 				return report
 	return report
 

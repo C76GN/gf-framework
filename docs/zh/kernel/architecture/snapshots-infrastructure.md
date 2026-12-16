@@ -50,9 +50,34 @@ capture 使用固定的两次观察协议，而不是“重试直到稳定”：
 
 自定义历史服务的 `serialize_full_history(budget)` 必须返回含布尔 `ok` 的字典，成功时 `data` 为完整历史字典。`deserialize_full_history(data, builder, budget)` 也必须显式返回 `{"ok": true}` 或失败结果。架构事务在这两个调用中都显式传入 `null` 允许同步阻塞。同步与异步捕获、稳定性复核和回滚基线只接受成功载荷。提交先检查恢复结果，再比较读回值。即使目标恰好等于旧值，恢复失败也不会被当作成功。全局快照中 `command_history` 只保存载荷。
 
-**自定义服务迁移**　参与含历史的全局恢复时，服务还要提供以下两项能力。同步和异步入口都在首次写入 Model 前完成预检并核验回滚凭证。缺少方法、预检失败、凭证格式错误或首次核验失败时返回 `phase = &"validate"`、`rolled_back = false`。普通保存和仅恢复 Model 无需这两个方法。
+### 全局历史容量
 
-1. `validate_full_history(data: Dictionary) -> Dictionary` 无副作用地检查目标载荷，返回含布尔 `ok` 的结果。可用 `error_kind`、`stack` 和 `index` 标明失败位置。内置服务要求 `undo` 与 `redo` 都是数组且条目都是字典。事件日志服务可检查自己的 `records` 和 `position`。预检不调用构建器，命令的业务字段仍由项目校验。
+`GFArchitecture.configure_global_history_limits(limits)` 设置当前架构中整份 `command_history` 的 JSON 预算。捕获、恢复、稳定性复核、回滚基线和提交读回使用同一份配置。每次配置都从下列默认值开始，传入 `{}` 可全部重置。事务进行中、字段未知、值不是正整数或深度大于 48 时返回 `false` 并保留原配置。深度上限为引擎比较嵌套容器保留余量。
+
+| 字段 | 默认值 | 计量范围 |
+| --- | ---: | --- |
+| `max_depth` | 32 | 历史根字典为 0，子值逐层加一 |
+| `max_nodes` | 131,072 | 包括双栈外壳、每个容器和叶子值 |
+| `max_collection_items` | 131,072 | 所有数组项与字典键值对的总数 |
+| `max_bytes` | 4,194,304 | 紧凑 JSON 的 UTF-8 字节预算，含键与结构符号 |
+
+```gdscript
+var configured := Gf.architecture.configure_global_history_limits({
+	"max_nodes": 250_000,
+	"max_collection_items": 250_000,
+	"max_bytes": 8 * 1024 * 1024,
+})
+if not configured:
+	return
+```
+
+这份预算独立于每个 Model、命令快照、历史单条传输及普通 JSON 转换的上限。共享子树在持久化时按出现次数计量。超限、循环、运行时对象或无法写成 JSON 的字典键会阻止保存或使恢复在 `validate` 阶段结束。提交前保留独立的目标投影，项目构建器仍收到原始载荷的字段类型。
+
+### 自定义服务迁移
+
+参与含历史的全局恢复时，服务还要提供以下两项能力。同步和异步入口都在首次写入 Model 前完成预检并核验回滚凭证。缺少方法、预检失败、凭证格式错误或首次核验失败时返回 `phase = &"validate"`、`rolled_back = false`。普通保存和仅恢复 Model 无需这两个方法。
+
+1. `validate_full_history(data: Dictionary) -> Dictionary` 无副作用地检查目标载荷，返回含布尔 `ok` 的结果。可用 `error_kind`、`stack` 和 `index` 标明失败位置。内置服务要求 `undo` 与 `redo` 都是数组且条目都是字典，还会用传输时的纯数据规则和单条预算检查每条记录。事件日志服务可检查自己的 `records` 和 `position`。预检不调用构建器，命令的业务字段仍由项目校验。
 2. `create_history_checkpoint() -> Dictionary` 为本次事务固定原历史，返回两个无参 Callable。两者都要返回布尔值。
 
 - `matches` 无副作用地核对当前服务的原命令、顺序和数据版本，包括共享与独立引用关系。只比较序列化值无法完成核验。

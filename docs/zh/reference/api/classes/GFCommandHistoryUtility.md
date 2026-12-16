@@ -196,12 +196,13 @@ func record(cmd: GFUndoableCommand) -> void:
 ### `execute_command`
 
 - API：`public`
+- 首次版本：`1.6.2`
 
 ```gdscript
 func execute_command(cmd: GFUndoableCommand) -> Variant:
 ```
 
-执行命令并自动记录到撤销栈。
+执行命令，按 should_record() 的判断记录到撤销栈。异步完成参数与重做采用相同的规范化规则。
 
 参数：
 

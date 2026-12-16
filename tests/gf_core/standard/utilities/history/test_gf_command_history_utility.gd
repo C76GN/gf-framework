@@ -20,6 +20,72 @@ func after_each() -> void:
 
 # --- 测试：record ---
 
+func test_reclaim_transfers_the_graph_before_any_reentrant_completion_observer() -> void:
+	for full: bool in [false, true]:
+		for in_builder: bool in [false, true]:
+			var original: GFUndoableCommand = GFUndoableCommand.new()
+			_history.clear()
+			_history.record(original)
+			var rows: Array = [
+				{ "snapshot": "payload" },
+			]
+			var graph: Variant = rows
+			if full:
+				graph = { "undo": rows, "redo": [] }
+			var input: GFUndoSnapshotSource = GFUndoSnapshotSource.take_exclusive(graph)
+			var outer: Array = []
+			var inner: Array = []
+			var builder: Callable = func(_row: Dictionary) -> GFUndoableCommand:
+				outer.append(input.reclaim())
+				return GFUndoableCommand.new()
+			var op: GFUndoSnapshotOperation = _history.begin_deserialize_history(
+				input,
+				builder,
+				full
+			)
+			var listener: Callable = func(state: Dictionary) -> void:
+				if not GFVariantData.get_option_bool(state, "is_processing_operation"):
+					assert_true(input.is_released())
+					inner.append(input.reclaim())
+			var _connected: Error = _history.history_changed.connect(listener) as Error
+			if in_builder:
+				var _status: StringName = op.step(GFExecutionBudget.new({ "max_steps": 100 }))
+			else:
+				outer.append(input.reclaim())
+			_history.history_changed.disconnect(listener)
+			assert_eq(
+				outer.size(),
+				1
+			)
+			assert_true(
+				is_same(
+					outer[0],
+					graph
+				)
+			)
+			assert_eq(
+				inner,
+				[null]
+			)
+			assert_true(
+				is_same(
+					input.reclaim(),
+					null
+				)
+			)
+			assert_eq(
+				GFVariantData.get_option_string(
+					op.get_result(),
+					"error_kind"
+				),
+				"source_changed"
+			)
+			assert_eq(
+				_history.get_undo_history(),
+				[original]
+			)
+
+
 class ReleasingCommand extends GFUndoableCommand:
 	var on_release: Callable
 
@@ -923,7 +989,83 @@ func test_execute_command_can_skip_history_recording() -> void:
 
 # --- 测试：undo_last ---
 
-## 验证 undo_last 调用命令的 undo() 并恢复状态。
+class AsyncOutcomeCommand extends GFUndoableCommand:
+	signal finished
+	signal decided(ok: bool)
+	signal detailed(ok: bool, reason: String)
+	var mode: String
+	var observed: Array = []
+	var history: GFCommandHistoryUtility
+	var held: bool = true
+
+	func execute() -> Variant:
+		match mode:
+			"none":
+				finished.emit.call_deferred()
+				return finished
+			"many":
+				detailed.emit.call_deferred(true, "done")
+				return detailed
+			_:
+				decided.emit.call_deferred(mode != "reject")
+				return decided
+
+
+	func should_record(outcome: Variant) -> bool:
+		observed.append(outcome)
+		held = held and history.is_processing_async
+		return not outcome is bool or outcome
+
+
+	func is_redo_successful(outcome: Variant) -> bool:
+		return should_record(outcome)
+
+
+func test_execute_and_redo_share_completion_payload_but_execute_returns_the_signal() -> void:
+	var expected: Dictionary = {
+		"none": null,
+		"accept": true,
+		"reject": false,
+		"many": [true, "done"],
+	}
+	for mode: String in expected:
+		_history.clear()
+		var cmd: AsyncOutcomeCommand = AsyncOutcomeCommand.new()
+		cmd.mode = mode
+		cmd.history = _history
+		var result: Variant = await _history.execute_command(cmd)
+		assert_true(result is Signal)
+		assert_eq(
+			cmd.observed,
+			[expected[mode]]
+		)
+		assert_eq(
+			_history.undo_count,
+			int(mode != "reject")
+		)
+		if mode == "reject":
+			_history.record(cmd)
+		assert_true(_history.undo_last())
+		assert_eq(
+			await _history.redo_async(),
+			mode != "reject"
+		)
+		assert_eq(
+			cmd.observed,
+			[expected[mode], expected[mode]]
+		)
+		assert_eq(
+			_history.undo_count,
+			int(mode != "reject")
+		)
+		assert_eq(
+			_history.redo_count,
+			int(mode == "reject")
+		)
+		assert_true(cmd.held)
+		cmd.history = null
+
+
 func test_execute_command_async_records_after_completion() -> void:
 	var counter: CounterState = CounterState.new()
 	var cmd: AsyncCounterCommand = AsyncCounterCommand.new(
@@ -4167,6 +4309,120 @@ func test_snapshot_total_allowance_survives_reset_reconfiguration_and_clock_repl
 			)
 
 
+class DeadlineView extends GFCancellationView:
+	var clock: HistoryClock
+	var polls: int = 0
+
+	func is_cancel_requested() -> bool:
+		polls += 1
+		if polls == 3:
+			clock.now = 50
+		return false
+
+
+	func get_cancel_reason() -> StringName:
+		return &""
+
+
+	func get_cancel_requested_msec() -> int:
+		return 0
+
+
+func test_commit_charges_last_cancellation_poll_to_both_deadlines() -> void:
+	for restore: bool in [true, false]:
+		for total_limit: int in [5, 100]:
+			for frame_limit: int in [5, 50]:
+				_assert_commit_deadlines(
+					restore,
+					total_limit,
+					frame_limit
+				)
+
+
+func _assert_commit_deadlines(
+	restore: bool,
+	total_limit: int,
+	frame_limit: int
+) -> void:
+	_history.clear()
+	var cmd: GFUndoableCommand = GFUndoableCommand.new()
+	var _saved: Dictionary = cmd.try_set_snapshot_blocking("old")
+	_history.record(cmd)
+	var clock: HistoryClock = HistoryClock.new()
+	var probe: DeadlineView = DeadlineView.new()
+	probe.clock = clock
+	var total: GFExecutionBudget = GFExecutionBudget.new(
+		{ "max_elapsed_msec": total_limit },
+		clock
+	)
+	var op: GFUndoSnapshotOperation
+	if restore:
+		var builder: Callable = func(_row: Dictionary) -> GFUndoableCommand:
+			return GFUndoableCommand.new()
+		op = _history.begin_deserialize_history(
+			GFUndoSnapshotSource.take_exclusive([]),
+			builder,
+			false,
+			total
+		)
+	else:
+		op = cmd.begin_set_snapshot(
+			GFUndoSnapshotSource.take_exclusive("new"),
+			total
+		)
+	for _step: int in 8:
+		if op.get_stage() == &"commit":
+			break
+		assert_eq(
+			op.step(GFExecutionBudget.new({ "max_steps": 1 })),
+			&"pending"
+		)
+	assert_eq(
+		op.get_stage(),
+		&"commit"
+	)
+	var frame: GFExecutionBudget = GFExecutionBudget.new(
+		{ "max_elapsed_msec": frame_limit, "cancel_token": probe },
+		clock
+	)
+	var status: StringName = op.step(frame)
+	assert_eq(probe.polls, 3)
+	assert_eq(
+		total.get_violation_reason(),
+		&"time_limit_exceeded" if total_limit < 50 else &""
+	)
+	assert_eq(
+		frame.get_violation_reason(),
+		&"time_limit_exceeded" if frame_limit < 50 else &""
+	)
+	if total_limit < 50 or frame_limit < 50:
+		assert_eq(
+			status,
+			&"failed" if total_limit < 50 else &"pending"
+		)
+		assert_eq(
+			str(cmd.get_snapshot()),
+			"old"
+		)
+		assert_eq(
+			_history.get_undo_history(),
+			[cmd]
+		)
+		status = op.step(GFExecutionBudget.new({ "max_steps": 1 }))
+	assert_eq(
+		status,
+		&"failed" if total_limit < 50 else &"succeeded"
+	)
+	assert_eq(
+		str(cmd.get_snapshot()),
+		"new" if not restore and total_limit >= 50 else "old"
+	)
+	assert_eq(
+		_history.undo_count,
+		0 if restore and total_limit >= 50 else 1
+	)
+
+
 class FinalBudgetView extends GFCancellationView:
 	var budget: GFExecutionBudget
 	var mode: String
@@ -4287,6 +4543,36 @@ class SnapshotExitClock extends GFClock:
 		if reads == trigger:
 			var _cancelled: bool = source.cancel()
 		return 10 if expire and reads >= 4 else 0
+
+
+func test_final_frame_clock_can_cancel_without_reentering_publication() -> void:
+	var clock: SnapshotExitClock = SnapshotExitClock.new()
+	var cmd: GFUndoableCommand = GFUndoableCommand.new()
+	var _saved: Dictionary = cmd.try_set_snapshot_blocking("old")
+	var op: GFUndoSnapshotOperation = cmd.begin_set_snapshot(GFUndoSnapshotSource.take_exclusive("new"))
+	var _pending: StringName = op.step(GFExecutionBudget.new({ "max_steps": 3 }))
+	assert_eq(
+		op.get_stage(),
+		&"commit"
+	)
+	var frame: GFExecutionBudget = GFExecutionBudget.new(
+		{ "max_elapsed_msec": 5, "cancel_token": clock.source.get_token() },
+		clock
+	)
+	# 两次预留检查后，最后一次读钟触发取消。
+	clock.trigger = clock.reads + 3
+	assert_eq(
+		op.step(frame),
+		&"cancelled"
+	)
+	assert_eq(
+		frame.get_violation_reason(),
+		&"cancelled"
+	)
+	assert_eq(
+		str(cmd.get_snapshot()),
+		"old"
+	)
 
 
 func test_snapshot_pause_settles_frame_cancellation_before_replacing_the_budget() -> void:

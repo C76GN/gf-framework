@@ -271,9 +271,11 @@ func record(cmd: GFUndoableCommand) -> void:
 	_publish_history_changed()
 
 
-## 执行命令并自动记录到撤销栈。
+## 执行命令，按 should_record() 的判断记录到撤销栈。异步完成参数与重做采用相同的规范化规则。
 ## [br]
 ## @api public
+## [br]
+## @since 1.6.2
 ## [br]
 ## @param cmd: 要执行的命令实例。
 ## [br]
@@ -300,6 +302,7 @@ func execute_command(cmd: GFUndoableCommand) -> Variant:
 		return null
 
 	var result: Variant = cmd.execute()
+	var outcome: Variant = result
 	if not _is_history_operation_current(operation_serial, lifecycle_serial):
 		_finish_history_operation(operation_serial)
 		return result
@@ -317,7 +320,8 @@ func execute_command(cmd: GFUndoableCommand) -> Variant:
 		if not GFVariantData.get_option_bool(wait_state, "completed"):
 			_finish_history_operation(operation_serial)
 			return result
-	if not cmd.should_record(result) or not cmd.can_record_snapshot_for_framework():
+		outcome = _normalize_signal_payload(wait_state)
+	if not cmd.should_record(outcome) or not cmd.can_record_snapshot_for_framework():
 		_finish_history_operation(operation_serial)
 		return result
 	if not _is_history_operation_current(operation_serial, lifecycle_serial):
@@ -414,7 +418,7 @@ func undo_last_async() -> bool:
 		if not GFVariantData.get_option_bool(wait_state, "completed"):
 			_finish_history_operation(operation_serial)
 			return false
-		result = _normalize_signal_payload(GFVariantData.get_option_array(wait_state, "args"))
+		result = _normalize_signal_payload(wait_state)
 	return _complete_undo_operation(
 		cmd,
 		result,
@@ -509,7 +513,7 @@ func redo_async() -> bool:
 		if not GFVariantData.get_option_bool(wait_state, "completed"):
 			_finish_history_operation(operation_serial)
 			return false
-		result = _normalize_signal_payload(GFVariantData.get_option_array(wait_state, "args"))
+		result = _normalize_signal_payload(wait_state)
 	return _complete_redo_operation(
 		cmd,
 		result,
@@ -593,7 +597,7 @@ func get_redo_history() -> Array[GFUndoableCommand]:
 	return _commands(_redo_stack)
 
 
-## 全局恢复的无副作用结构预检。项目的命令内容仍由构建器判断。
+## 全局恢复的无副作用预检，包含双栈结构与各条目的纯数据和容量限制。项目的命令内容仍由构建器判断。
 ## [br]
 ## @api framework_internal
 ## [br]
@@ -1308,14 +1312,16 @@ func _disconnect_stall_warning_observer(operation_serial: int = 0) -> void:
 ## [br]
 ## @api private
 ## [br]
-func _normalize_signal_payload(args: Array) -> Variant:
+func _normalize_signal_payload(wait_state: Dictionary) -> Variant:
+	# 等待器已经为本次完成生成独立的参数副本。
+	var args: Array = GFVariantData.as_array(wait_state.get("args"))
 	match args.size():
 		0:
 			return null
 		1:
 			return args[0]
 		_:
-			return args.duplicate(true)
+			return args
 
 
 ## 仅同步当前可用性，不修改历史。

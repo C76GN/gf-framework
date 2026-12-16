@@ -330,7 +330,7 @@ func _run(slice: GFExecutionBudget) -> void:
 	if slice != null and _total != null:
 		if not _total.check():
 			_interrupt(_total)
-		elif _status == &"pending" and not _allowance.within_time(_total, true):
+		elif _status == &"pending" and not _allowance.within_time(_total):
 			_interrupt(_total)
 	while _status == &"pending":
 		if not _reserve(slice) or _interrupted_by_rebinding(slice):
@@ -432,7 +432,17 @@ func _commit(slice: GFExecutionBudget) -> void:
 		return
 	if _status != &"pending":
 		return
-	if _total != null and not _allowance.within_time(_total, false):
+	# 两次取消轮询都可能耗时。先记下本帧超时，再检查整次期限，后者优先终止操作。
+	if slice != null and not slice.check_time_for_framework():
+		_check_slice(slice)
+	if _status != &"pending":
+		return
+	if _total != null and not _total.check_time_for_framework():
+		_interrupt(_total)
+		return
+	if _status != &"pending":
+		return
+	if _total != null and not _allowance.within_time(_total):
 		_interrupt(_total)
 		return
 	if _status != &"pending":

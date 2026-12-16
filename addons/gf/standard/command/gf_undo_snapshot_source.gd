@@ -57,13 +57,17 @@ static func take_exclusive(data: Variant) -> GFUndoSnapshotSource:
 ## [br]
 ## @schema return: Original graph or null after release.
 func reclaim() -> Variant:
+	if _released:
+		return null
+	# 终态通知可同步重入。先完成所有权转移，再通知原操作。
+	var data: Variant = _data
+	_data = null
 	_released = true
 	if _claim != null:
 		var operation: GFUndoSnapshotOperation = _claim.get_ref()
+		_claim = null
 		if operation != null:
 			operation.release_source_for_framework()
-	var data: Variant = _data
-	_data = null
 	return data
 
 

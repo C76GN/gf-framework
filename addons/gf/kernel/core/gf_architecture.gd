@@ -2796,6 +2796,22 @@ func restore_all_models_state_async(data: Dictionary, options: Dictionary = {}) 
 	return await _snapshot_coordinator.restore_all_models_state_async(data, options)
 
 
+## 为本架构的全局命令历史配置 JSON 容量。保存、恢复、读回和回滚使用同一预算。
+## 省略的字段使用默认值，空字典重置全部配置。不会改变 Model、单条命令或普通 JSON 转换的限制。
+## [br]
+## @api public
+## [br]
+## @since 13.0.0
+## [br]
+## @param limits: 正整数上限。默认深度 32、节点和集合项各 131072、输出 4194304 字节。
+## [br]
+## @schema limits: Optional max_depth (1..48), max_nodes, max_collection_items and max_bytes. Unknown keys are rejected.
+## [br]
+## @return 配置有效且没有正在进行的快照事务时生效并返回 true，否则保留原配置。
+func configure_global_history_limits(limits: Dictionary) -> bool:
+	return _snapshot_coordinator.configure_global_history_limits(limits)
+
+
 ## 获取整个框架的全局快照，包含所有 Model 状态以及可选命令历史记录。
 ## 捕获成功的 snapshot 固定包含 `format_version` 与 `models`，注册完整命令历史
 ## 服务时还包含 Dictionary 形式的 `command_history`。任一捕获步骤失败时 Result

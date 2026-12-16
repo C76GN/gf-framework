@@ -23,6 +23,8 @@
 
 - 配置工作台创建样例后统一排队扫描资源。后台任务等扫描完成后再启动。预览独立检查当前文件。预览后修改表格，下次导出会校验最新输入。后台导出保留各目标实际生效的预检模式。项目可声明匿名 GDScript 访问器。
 - 每次配置导出都先固定所选目标的字段、生成器、选项和输出路径，再重新读表、校验和生成。生成文件与旧文件字节完全相同时保留原文件。批量导出的目标诊断会标明所属目标，后续目标失败时仍可查看之前的警告。
+- [全局历史容量](kernel/architecture/snapshots-infrastructure.md#全局历史容量)可按架构配置。循环、超限或无效的历史数据会在首次写入 Model 前被拒绝。提交前最后一次取消轮询计入整次和帧预算。独占来源只向首次收回者交还原图。
+- 模块审计按 Godot 的 `NodePath` 键规则解析字典，并跟踪条件数组、字典键遍历和模式捕获。严格导入 XLSX 时拒绝同一单元格的重复值节点。
 - [历史保存和恢复](kernel/messaging/command-history/persistence.md)统一返回 Result。自定义历史服务也须迁移。保存成功后只持久化 `data`，失败时保留原存档。单栈和双栈可以按帧推进。同步入口必须传入执行预算或显式传 `null` 允许阻塞。全局恢复要求自定义历史服务提供[无副作用的载荷预检与进程内回滚凭证](kernel/architecture/snapshots-infrastructure.md)，普通保存无需新增方法。
 - Packed 数组键与其他容器键共用预检规则，折叠后的重复键在写入前定位到具体键。
 - 撤销和重做在业务执行前核对本次撤销方案。历史恢复从首次通知前固定整次预算，在旧命令释放前发布一致的终态。全局恢复失败时保留原双栈的命令身份与共享关系，无法核验时报告回滚不完整。
@@ -173,6 +175,7 @@
 ### 📘 升级指南 (Migration Guide)
 
 - `GFConfigAccessGenerator.trace_source_line()` 未发现显式索引时返回 `sheet_index = null`。需要实际页签位置时，请用 `GFConfigPipeline.trace_access_line()`。
+- 异步命令的 `should_record()` 现在收到[规范化完成参数](kernel/messaging/command-history/async-constraints.md)，与重做相同。原先检查 `Signal` 的钩子应改为检查发出的值。`execute_command()` 对外仍返回原始结果。
 - 请使用带命名空间和工作簿关系的完整 XLSX。显式 `sheet_index` 必须是范围内的非负整数。选表前检查页签关系、包级部件用途、内容类型及重复属性。声明工作簿的包关系不可缺失，共享字符串也须显式声明关系。允许独立图表页和对话框页，按原始页签索引定位，只导入选中的数据表。AI Developer 工具升级到契约 v7 和快照 v11。迁移前审阅模块依赖列表中的 `gf`，需要限制直接引用时在模块上显式配置 `gf_api`。未决引用默认阻止验证。可按模块设置 `gf_api.mode` 为 `report`，通过警告跟进未决引用。已确认的违规和扫描覆盖问题仍会阻止验证。使用 UID 引用时，先用匹配版本的 Godot [导入并导出映射](editor/tools/module-api-policy.md)。
 - 从预算读取令牌时，使用 `GFCancellationView` 类型。需要订阅信号的代码请直接保留取消源的 `GFCancellationToken`。传入无效的非空 `cancel_token` 后，预算检查会报告 `invalid_cancel_token`，请改传有效视图或显式传入 `null`。
 - 手工组装任务定义记录时，`quest_id` 和 `metric_id` 的键也必须是 `String`。使用 `to_record()` 生成的记录无需转换。

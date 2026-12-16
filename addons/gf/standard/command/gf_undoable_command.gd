@@ -134,11 +134,13 @@ func undo() -> Variant:
 ## [br]
 ## @api public
 ## [br]
-## @param _execute_result: execute() 的最终返回值。
+## @since 1.14.3
+## [br]
+## @param _execute_result: 同步返回值，或异步完成 Signal 的规范化载荷，与 is_redo_successful() 相同。
 ## [br]
 ## @return 返回 false 时不记录。快照未成功时，返回 true 仍需先调用 mark_custom_undo_ready() 确认替代数据。
 ## [br]
-## @schema _execute_result: Variant returned by execute().
+## @schema _execute_result: Direct execute() result, null for a no-argument completion Signal, one emitted value, or an Array containing the first 2 to 16 emitted values.
 func should_record(_execute_result: Variant) -> bool:
 	return true
 

@@ -2,7 +2,7 @@
   "schema_version": 3,
   "catalog_version": "3.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "97e373a2f3b31f1ccd17ce46970d3c80016d1eb1efec7ae1c9788a41412c5829",
+  "source_digest": "d087ad0e7a2f25765a436fa13b52af338e89226c858d432b26c775f211406903",
   "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
@@ -3167,6 +3167,13 @@
           "name": "restore_all_models_state_async",
           "signature": "func restore_all_models_state_async(data: Dictionary, options: Dictionary = {}) -> Dictionary",
           "summary": "分帧恢复所有已注册 Model 的数据。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "configure_global_history_limits",
+          "signature": "func configure_global_history_limits(limits: Dictionary) -> bool",
+          "summary": "为本架构的全局命令历史配置 JSON 容量。保存、恢复、读回和回滚使用同一预算。",
           "visibility": "public"
         },
         {
@@ -19140,7 +19147,7 @@
           "kind": "func",
           "name": "execute_command",
           "signature": "func execute_command(cmd: GFUndoableCommand) -> Variant",
-          "summary": "执行命令并自动记录到撤销栈。",
+          "summary": "执行命令，按 should_record() 的判断记录到撤销栈。异步完成参数与重做采用相同的规范化规则。",
           "visibility": "public"
         },
         {
@@ -20908,7 +20915,7 @@
         {
           "kind": "const",
           "name": "IMPLEMENTATION_VERSION",
-          "signature": "const IMPLEMENTATION_VERSION: int = 16",
+          "signature": "const IMPLEMENTATION_VERSION: int = 17",
           "summary": "Layout 阶段的实现版本；改变布局解析语义时递增。",
           "visibility": "public"
         },

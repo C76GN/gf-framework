@@ -368,6 +368,21 @@ func check_output_length(output_length: int, source_span: Variant = null) -> boo
 func check(source_span: Variant = null) -> bool:
 	if not check_cancellation_for_framework(source_span):
 		return false
+	return check_time_for_framework(source_span)
+
+
+## 只读取当前期限，避免在提交裁决前重新轮询项目取消视图。
+## [br]
+## @api framework_internal
+## [br]
+## @param source_span: 可选源码定位。
+## [br]
+## @schema source_span: Optional source location for a timeout.
+## [br]
+## @return 当前预算有效且未超时时为 true。
+func check_time_for_framework(source_span: Variant = null) -> bool:
+	if _violated:
+		return false
 	if max_elapsed_msec > 0 and get_elapsed_msec() > max_elapsed_msec:
 		_mark_violation(
 			&"time_limit_exceeded",
@@ -712,15 +727,12 @@ class OperationAllowance extends RefCounted:
 	## [br]
 	## @param budget: 当前整次预算。
 	## [br]
-	## @param checked: 当前预算是否刚完成检查。
-	## [br]
 	## @return 未超出原始时间上限时返回 true。
-	func within_time(budget: GFExecutionBudget, checked: bool) -> bool:
+	func within_time(budget: GFExecutionBudget) -> bool:
 		if _duration <= 0:
 			return true
 		if (
-			checked
-			and budget._clock == _clock
+			budget._clock == _clock
 			and budget._started_msec == _start
 			and budget.max_elapsed_msec == _duration
 		):
@@ -756,4 +768,4 @@ class OperationAllowance extends RefCounted:
 				)
 				return false
 			_remaining -= amount
-		return within_time(budget, true)
+		return within_time(budget)

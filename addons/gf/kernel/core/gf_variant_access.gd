@@ -255,13 +255,36 @@ static func to_json_compatible(
 	options: Dictionary = {}
 ) -> Variant:
 	var state: Dictionary = _make_json_conversion_state(max_depth, options)
-	var converted: Variant = _to_json_compatible(
-		value,
-		state,
-		0
+	state["snapshot"] = false
+	return _convert_json(value, state)
+
+
+## 生成独立的持久化值树。循环和运行时引用必须失败，不能将其替换成普通文本。
+## [br]
+## @api framework_internal
+## [br]
+## @param value: 原始输入，不预先复制。
+## [br]
+## @schema value: Root dictionary of a persisted state.
+## [br]
+## @param limits: JSON 预算。
+## [br]
+## @schema limits: Optional max_depth, max_nodes, max_collection_items and max_bytes.
+## [br]
+## @return 独立字典或首个错误标记。
+## [br]
+## @schema return: Detached dictionary or a failure marker string.
+static func to_snapshot_json(value: Dictionary, limits: Dictionary = {}) -> Variant:
+	var state: Dictionary = _make_json_conversion_state(
+		get_option_int(
+			limits,
+			"max_depth",
+			32
+		),
+		limits
 	)
-	var failure_marker: String = get_option_string(state, "failure_marker")
-	return failure_marker if not failure_marker.is_empty() else converted
+	state["snapshot"] = true
+	return _convert_json(value, state)
 
 
 ## 将 Variant 收窄为 Dictionary 副本。
@@ -1763,6 +1786,19 @@ static func _is_string_like_value(value: Variant) -> bool:
 	return value is String or value is StringName
 
 
+## 将首个失败传播到根，防止发布部分结果。
+## [br]
+## @api private
+static func _convert_json(value: Variant, state: Dictionary) -> Variant:
+	var converted: Variant = _to_json_compatible(
+		value,
+		state,
+		0
+	)
+	var failure_marker: String = get_option_string(state, "failure_marker")
+	return failure_marker if not failure_marker.is_empty() else converted
+
+
 ## 在共享预算内递归转换 Variant，首个失败标记会阻止后续转换；集合交由专用 helper，常用向量和颜色转为组件字典，其他类型转文本。
 ## [br]
 ## @api private
@@ -1899,7 +1935,22 @@ static func _to_json_compatible(
 				depth
 			)
 		_:
+			if state["snapshot"] and typeof(value) in [
+				TYPE_OBJECT,
+				TYPE_CALLABLE,
+				TYPE_SIGNAL,
+				TYPE_RID,
+			]:
+				return _fail_json_conversion(state, "<unsupported_type>")
 			converted = str(value)
+	# 投影生成的向量和颜色字典也会在加载时作为节点读回。
+	if state["snapshot"] and converted is Dictionary:
+		var components: Dictionary = converted
+		return _json_dictionary_to_compatible(
+			components,
+			state,
+			depth
+		)
 	if not _reserve_json_value_bytes(state, converted):
 		return get_option_string(state, "failure_marker")
 	return converted
@@ -2149,6 +2200,8 @@ static func _reserve_json_bytes(state: Dictionary, byte_count: int) -> bool:
 ## [br]
 ## @api private
 static func _json_marker_value(state: Dictionary, marker: String) -> String:
+	if state["snapshot"]:
+		return _fail_json_conversion(state, marker)
 	if not _reserve_json_value_bytes(state, marker):
 		return get_option_string(state, "failure_marker")
 	return marker
