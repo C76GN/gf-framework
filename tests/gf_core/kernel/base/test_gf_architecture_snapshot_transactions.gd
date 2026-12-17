@@ -1535,6 +1535,181 @@ func test_frozen_capture_keeps_the_original_command_at_every_position_and_versio
 	architecture.dispose()
 
 
+func test_packed_snapshot_links_survive_all_capture_paths_and_model_rollback() -> void:
+	for mode: String in [
+		"sync",
+		"async",
+		"stepped",
+	]:
+		var architecture: GFArchitecture = GFArchitecture.new()
+		var model: LinkedModel = LinkedModel.new()
+		var history: GFCommandHistoryUtility = GFCommandHistoryUtility.new()
+		assert_true(await architecture.register_model_instance(model))
+		assert_true(await architecture.register_utility_instance(history))
+		var cells: PackedInt32Array = PackedInt32Array([10])
+		var state: Dictionary = {
+			"a": cells,
+			"b": cells,
+			"c": cells.duplicate(),
+		}
+		model.state = state
+		history.record(_builder_with_default({ "snapshot": state }))
+		var saved: Dictionary
+		if mode == "sync":
+			saved = architecture.get_global_snapshot()
+		else:
+			var options: Dictionary = { "history_steps_per_frame": 3 } if mode == "stepped" else {}
+			saved = await architecture.get_global_snapshot_async(options)
+		assert_true(
+			GFVariantData.get_option_bool(saved, "ok"),
+			mode
+		)
+		var data: Dictionary = saved["snapshot"]
+		var projected: Dictionary = data["models"]["linked"]
+		var entry: Dictionary = data["command_history"]["undo"][0]["snapshot"]
+		for part: Dictionary in [projected, entry]:
+			assert_true(
+				is_same(
+					part["a"],
+					part["b"]
+				),
+				mode
+			)
+			assert_false(
+				is_same(
+					part["a"],
+					part["c"]
+				),
+				mode
+			)
+		var bad: Dictionary = {
+			"linked": { "fail": true },
+		}
+		var failed: Dictionary = architecture.restore_all_models_state(bad) if mode == "sync" else await architecture.restore_all_models_state_async(bad)
+		assert_false(GFVariantData.get_option_bool(failed, "ok"))
+		assert_true(GFVariantData.get_option_bool(failed, "rolled_back"))
+		_check_packed_links(model.state)
+		assert_eq(
+			cells[0],
+			10
+		)
+		data["models"]["linked"] = state
+		data["command_history"]["undo"][0]["snapshot"] = state
+		var restored: Dictionary = architecture.restore_global_snapshot(data, _builder_with_default) if mode == "sync" else await architecture.restore_global_snapshot_async(data, _builder_with_default)
+		assert_true(GFVariantData.get_option_bool(restored, "ok"))
+		_check_packed_links(model.state)
+		var command: GFUndoableCommand = history.get_undo_history()[0]
+		var restored_snapshot: Dictionary = command.get_snapshot()
+		_check_packed_links(restored_snapshot)
+		assert_eq(
+			cells[0],
+			10
+		)
+		model.break_packed_links = true
+		var loss: Dictionary = architecture.restore_all_models_state(bad)
+		assert_false(GFVariantData.get_option_bool(loss, "rolled_back"))
+		architecture.dispose()
+
+
+func _check_packed_links(state: Dictionary) -> void:
+	assert_true(state["a"] is PackedInt32Array)
+	assert_true(
+		is_same(
+			state["a"],
+			state["b"]
+		)
+	)
+	assert_false(
+		is_same(
+			state["a"],
+			state["c"]
+		)
+	)
+	assert_true(
+		is_same(
+			state["a"][0],
+			10
+		)
+	)
+	state["a"][0] = 42
+	assert_true(
+		is_same(
+			state["b"][0],
+			42
+		)
+	)
+	assert_true(
+		is_same(
+			state["c"][0],
+			10
+		)
+	)
+
+
+func test_packed_snapshot_comparison_uses_identity_for_every_packed_container_kind() -> void:
+	var architecture: GFArchitecture = GFArchitecture.new()
+	var model: LinkedModel = LinkedModel.new()
+	assert_true(await architecture.register_model_instance(model))
+	for shared: Variant in [
+		PackedByteArray([1]),
+		PackedInt32Array([1]),
+		PackedInt64Array([1]),
+		PackedFloat32Array([1]),
+		PackedFloat64Array([1]),
+		PackedStringArray(["one"]),
+		PackedVector2Array([Vector2.ONE]),
+		PackedVector3Array([Vector3.ONE]),
+		PackedVector4Array([Vector4.ONE]),
+		PackedColorArray([Color.WHITE]),
+		PackedInt32Array(),
+	]:
+		var target: Dictionary = {
+			"linked": {
+				"a": shared,
+				"b": shared,
+				"c": GFVariantData.duplicate_variant(shared),
+			},
+		}
+		var result: Dictionary = architecture.restore_all_models_state(target)
+		assert_true(
+			GFVariantData.get_option_bool(result, "ok"),
+			type_string(typeof(shared))
+		)
+		assert_true(
+			is_same(
+				model.state["a"],
+				model.state["b"]
+			)
+		)
+		assert_false(
+			is_same(
+				model.state["a"],
+				model.state["c"]
+			)
+		)
+		assert_false(
+			is_same(
+				model.state["a"],
+				shared
+			)
+		)
+		var saved: Dictionary = architecture.get_global_snapshot()
+		var view: Dictionary = saved["snapshot"]["models"]["linked"]
+		assert_true(
+			is_same(
+				view["a"],
+				view["b"]
+			)
+		)
+		assert_false(
+			is_same(
+				view["a"],
+				view["c"]
+			)
+		)
+	architecture.dispose()
+
+
 func test_global_round_trip_checks_shared_and_equal_distinct_containers_per_model_and_entry() -> void:
 	for use_async: bool in [false, true]:
 		var architecture: GFArchitecture = GFArchitecture.new()
@@ -4270,6 +4445,7 @@ class HistoryCorruptingRollbackModel extends GFModel:
 
 
 class LinkedModel extends GFModel:
+	var break_packed_links: bool = false
 	var state: Dictionary = {}
 	var split: bool = false
 
@@ -4283,6 +4459,11 @@ class LinkedModel extends GFModel:
 
 	func from_dict(data: Dictionary) -> void:
 		state = data.duplicate(true) if split else data
+		if state.has("fail"):
+			state["fail"] = false
+		if break_packed_links and state.has("b"):
+			var packed: PackedInt32Array = state["b"]
+			state["b"] = packed.duplicate()
 
 
 class ConcurrentRestoreFirstModel extends GFModel:

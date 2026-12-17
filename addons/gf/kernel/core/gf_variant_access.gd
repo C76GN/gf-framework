@@ -1885,7 +1885,7 @@ static func _remember_projection(
 ) -> Variant:
 	if not state["snapshot"] or state["failure_marker"] != "":
 		return projected
-	if not source is Array and not source is Dictionary:
+	if not _DATA_CAPTURE_SCRIPT.Capture.is_container(typeof(source)):
 		return projected
 	var index: Dictionary = state["snapshot_links"]
 	var bucket: Array = _snapshot_bucket(index, source)
@@ -1906,7 +1906,7 @@ static func _same_snapshot_links(
 	forward: Dictionary,
 	reverse: Dictionary
 ) -> bool:
-	if not left is Array and not left is Dictionary:
+	if not _DATA_CAPTURE_SCRIPT.Capture.is_container(typeof(left)):
 		return true
 	var sources: Array = _snapshot_bucket(forward, left)
 	var prior: Variant = _get_visited_duplicate(sources, left)
@@ -1929,7 +1929,7 @@ static func _same_snapshot_links(
 				reverse
 			):
 				return false
-	else:
+	elif left is Array:
 		var items: Array = left
 		for position: int in items.size():
 			if not _same_snapshot_links(
@@ -1951,8 +1951,20 @@ static func _duplicate_variant_safe(
 	index: Variant
 ) -> Variant:
 	if not value is Dictionary and not value is Array:
-		if _is_packed_array_type(typeof(value)):
-			return _duplicate_packed_array(value)
+		if _DATA_CAPTURE_SCRIPT.Capture.is_packed(typeof(value)):
+			if not index is Dictionary:
+				return _duplicate_packed_array(value)
+			var copies: Array = _snapshot_bucket(
+				as_dictionary(index),
+				value
+			)
+			var saved: Variant = _get_visited_duplicate(copies, value)
+			if saved != null:
+				return saved
+			var packed: Variant = _duplicate_packed_array(value)
+			copies.append(value)
+			copies.append(packed)
+			return packed
 		if not duplicate_resources or not value is Resource:
 			return value
 	var visited: Array = _snapshot_bucket(
@@ -2529,7 +2541,11 @@ static func _json_packed_array_to_compatible(
 		)
 		if not get_option_string(state, "failure_marker").is_empty():
 			break
-	return result
+	return _remember_projection(
+		value,
+		result,
+		state
+	)
 
 
 ## 先预留普通数组条目和结构字节，再在共享预算下递归转换元素；首个失败后停止，留给上层读取失败标记。
