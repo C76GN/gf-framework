@@ -454,8 +454,14 @@ static func to_snapshot_json(value: Dictionary, limits: Dictionary = {}) -> Vari
 ## [br]
 ## @schema limits: Optional max_depth, max_nodes, max_collection_items and max_bytes.
 ## [br]
+## @param preserve_links: 是否按源容器身份保留共享关系。
+## [br]
 ## @return 快照值或错误标记，以及本次比较所需的关系。
-static func project_snapshot(source: Dictionary, limits: Dictionary) -> SnapshotProjection:
+static func project_snapshot(
+	source: Dictionary,
+	limits: Dictionary,
+	preserve_links: bool = true
+) -> SnapshotProjection:
 	var state: Dictionary = _make_json_conversion_state(
 		get_option_int(
 			limits,
@@ -465,9 +471,10 @@ static func project_snapshot(source: Dictionary, limits: Dictionary) -> Snapshot
 		limits
 	)
 	state["snapshot"] = true
-	state["snapshot_links"] = {}
+	if preserve_links:
+		state["snapshot_links"] = {}
 	var result: Variant = _convert_json(source, state)
-	if not result is Dictionary:
+	if not preserve_links or not result is Dictionary:
 		return SnapshotProjection.new(result)
 	return state["projection"]
 
@@ -488,6 +495,10 @@ static func project_snapshot(source: Dictionary, limits: Dictionary) -> Snapshot
 ## [br]
 ## @param next_frame: 恢复处理的帧信号。
 ## [br]
+## @param work: 跨 Model 和重试共享的预算，历史投影独立使用 steps。
+## [br]
+## @param preserve_links: 是否保留共享关系。
+## [br]
 ## @return 成功时返回独立字典，失败时仅返回错误标记。
 ## [br]
 ## @schema return: A detached JSON dictionary or a failure marker.
@@ -495,7 +506,9 @@ static func to_snapshot_json_async(
 	value: Dictionary,
 	limits: Dictionary,
 	steps: int,
-	next_frame: Signal
+	next_frame: Signal,
+	work: SnapshotWork = null,
+	preserve_links: bool = true
 ) -> Variant:
 	if steps <= 0 or next_frame.is_null():
 		return "<invalid_schedule>"
@@ -508,10 +521,9 @@ static func to_snapshot_json_async(
 		limits
 	)
 	state["snapshot"] = true
-	state["snapshot_links"] = {}
-	state["steps"] = steps
-	state["remaining"] = steps
-	state["frame"] = next_frame
+	if preserve_links:
+		state["snapshot_links"] = {}
+	state["work"] = work if work != null else SnapshotWork.new(next_frame, steps)
 	var projected: Variant = await _snapshot_branch(
 		value,
 		state,
@@ -1899,7 +1911,7 @@ static func _remember_projection(
 	state: Dictionary,
 	children: Dictionary = {}
 ) -> Variant:
-	if not state["snapshot"] or state["failure_marker"] != "":
+	if not state.has("snapshot_links") or state["failure_marker"] != "":
 		return projected
 	if not _DATA_CAPTURE_SCRIPT.Capture.is_container(typeof(source)):
 		return projected
@@ -2400,17 +2412,21 @@ static func _snapshot_branch(
 	state: Dictionary,
 	depth: int
 ) -> Variant:
-	if state["remaining"] == 0:
-		var next_frame: Signal = state["frame"]
-		await next_frame
-		state["remaining"] = state["steps"]
-	state["remaining"] -= 1
+	var work: SnapshotWork = state["work"]
+	if not await work.consume_node():
+		return _fail_json_conversion(
+			state,
+			String(work.failure)
+		)
 	if not _DATA_CAPTURE_SCRIPT.Capture.is_container(typeof(value)):
-		return _to_json_compatible(
+		var scalar: Variant = _to_json_compatible(
 			value,
 			state,
 			depth
 		)
+		if state.has("snapshot_links"):
+			state["fingerprint"] = hash(scalar)
+		return scalar
 	if depth > state["max_depth"]:
 		return _fail_json_conversion(state, _JSON_DEPTH_BUDGET_MARKER)
 	if not _consume_json_node(state):
@@ -2423,6 +2439,9 @@ static func _snapshot_branch(
 		return state["failure_marker"]
 	active.append(value)
 	var result: Variant
+	# 在遍历中累积桶号。对整个源做 hash 会在末帧重新走完整棵树。
+	var fingerprint: int = typeof(value)
+	var linked: bool = state.has("snapshot_links")
 	if value is Dictionary:
 		var input: Dictionary = value
 		var fields: Dictionary = {}
@@ -2441,6 +2460,8 @@ static func _snapshot_branch(
 			)
 			if state["failure_marker"] != "":
 				break
+			if linked:
+				fingerprint = ((fingerprint * 31) ^ int(state["fingerprint"]) ^ hash(key_text)) & 0xffffffff
 		result = fields
 	else:
 		var items: Array = []
@@ -2454,13 +2475,42 @@ static func _snapshot_branch(
 			)
 			if state["failure_marker"] != "":
 				break
+			if linked:
+				fingerprint = ((fingerprint * 31) ^ int(state["fingerprint"])) & 0xffffffff
 		result = items
 	var _removed: Variant = active.pop_back()
-	return _remember_projection(
-		value,
-		result,
-		state
-	)
+	if not linked or state["failure_marker"] != "":
+		return result
+	state["fingerprint"] = fingerprint
+	var index: Dictionary = state["snapshot_links"]
+	var bucket: Array = _snapshot_bucket(index, fingerprint)
+	var position: int = 0
+	while position < bucket.size():
+		var available: int = await work.available()
+		if available <= 0:
+			return _fail_json_conversion(
+				state,
+				String(work.failure)
+			)
+		var start: int = position
+		var stop: int = position + mini(available, 256) * 2
+		stop = mini(
+			stop,
+			bucket.size()
+		)
+		while position < stop:
+			var same: bool = is_same(
+				bucket[position],
+				value
+			)
+			position += 2
+			if same:
+				work.compared((position - start) >> 1)
+				return bucket[position - 1]
+		work.compared((position - start) >> 1)
+	bucket.append(value)
+	bucket.append(result)
+	return result
 
 
 ## 检查当前路径循环、集合与字节预算并预检字符串键及碰撞，再递归转换值；失败写入共享状态，调用方据此处理部分结果。
@@ -2507,7 +2557,7 @@ static func _json_dictionary_to_compatible(
 		)
 		if not get_option_string(state, "failure_marker").is_empty():
 			break
-		if state["snapshot"] and _DATA_CAPTURE_SCRIPT.Capture.is_container(typeof(dictionary[key])):
+		if state.has("snapshot_links") and _DATA_CAPTURE_SCRIPT.Capture.is_container(typeof(dictionary[key])):
 			children[key_text] = state["projection"]
 	var _removed_dictionary: Variant = active_collections.pop_back()
 	# Component maps are freshly generated values. Only original containers have identity.
@@ -2605,7 +2655,7 @@ static func _json_sequence_to_compatible(
 		)
 		if not get_option_string(state, "failure_marker").is_empty():
 			break
-		if state["snapshot"] and _DATA_CAPTURE_SCRIPT.Capture.is_container(typeof(item)):
+		if state.has("snapshot_links") and _DATA_CAPTURE_SCRIPT.Capture.is_container(typeof(item)):
 			children[result.size() - 1] = state["projection"]
 	return result
 
@@ -2946,4 +2996,148 @@ class SnapshotProjection:
 					reverse
 				):
 					return false
+		return true
+
+
+## 跨让帧保留累计工作量。一步为访问一个投影节点或比较一次同桶身份。
+## [br]
+## @api framework_internal
+class SnapshotWork extends RefCounted:
+
+
+	# --- 公共变量 ---
+
+	## 首个终止原因。
+	## [br]
+	## @api framework_internal
+	var failure: StringName = &""
+
+	## 实际执行的同桶身份比较次数。
+	## [br]
+	## @api framework_internal
+	var comparisons: int = 0
+
+	## 整个请求累计使用的步数。
+	## [br]
+	## @api framework_internal
+	var spent: int = 0
+
+	## 恢复后读取任何源数据前调用的检查。
+	## [br]
+	## @api framework_internal
+	var guard: Callable
+
+	## 由调用方提供的下一帧信号。
+	## [br]
+	## @api framework_internal
+	var frame: Signal
+
+	## 每帧最多处理的步数。
+	## [br]
+	## @api framework_internal
+	var steps: int
+
+
+	# --- 私有变量 ---
+
+	## 整个请求的步数上限。
+	## [br]
+	## @api private
+	var _total: int
+
+	## 每帧时间目标。零表示只按步数。
+	## [br]
+	## @api private
+	var _slice_usec: int
+
+	## 当前帧开始计量的时点。
+	## [br]
+	## @api private
+	var _frame_start: int
+
+	## 本帧剩余工作量。
+	## [br]
+	## @api private
+	var _remaining: int
+
+
+	# --- Godot 生命周期方法 ---
+
+	## 初始化帧额度和整次额度。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param next_frame: 下一帧。
+	## [br]
+	## @param per_frame: 每帧步数。
+	## [br]
+	## @param total: 总步数。
+	## [br]
+	## @param slice_usec: 协作式时间目标，微秒。
+	func _init(
+		next_frame: Signal,
+		per_frame: int,
+		total: int = 9223372036854775807,
+		slice_usec: int = 0
+	) -> void:
+		frame = next_frame
+		steps = per_frame
+		_total = total
+		_slice_usec = slice_usec
+		reset_frame()
+
+
+	# --- 框架内部方法 ---
+
+	## 仅在实际换帧后重置帧额度。
+	## [br]
+	## @api framework_internal
+	func reset_frame() -> void:
+		_remaining = steps
+		_frame_start = Time.get_ticks_usec()
+
+
+	## 扣除实际比较次数，命中时不计算桶中未遍历的后缀。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param count: 实际比较次数。
+	func compared(count: int) -> void:
+		comparisons += count
+		spent += count
+		_remaining -= count
+
+
+	## 按实际消耗计费，先检查总量，避免超限后还多等一帧。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @return 可用于下一批的步数，零表示终止。
+	func available() -> int:
+		if spent >= _total:
+			failure = &"work_limit_exceeded"
+			return 0
+		var expired: bool = _slice_usec > 0 and Time.get_ticks_usec() - _frame_start >= _slice_usec
+		if _remaining == 0 or expired:
+			await frame
+			reset_frame()
+			if not guard.is_null() and not guard.call():
+				failure = &"source_changed"
+				return 0
+		return mini(
+			_remaining,
+			_total - spent
+		)
+
+
+	## 所有递归分支共用一个预算。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @return 取得本节点额度时返回 true。
+	func consume_node() -> bool:
+		if await available() <= 0:
+			return false
+		spent += 1
+		_remaining -= 1
 		return true

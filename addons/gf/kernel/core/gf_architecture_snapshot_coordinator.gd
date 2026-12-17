@@ -26,6 +26,11 @@ const _GF_VARIANT_ACCESS_SCRIPT = preload("res://addons/gf/kernel/core/gf_varian
 ## @api private
 const _Projection = _GF_VARIANT_ACCESS_SCRIPT.SnapshotProjection
 
+## 整个请求共享的投影工作量。
+## [br]
+## @api private
+const _Work = _GF_VARIANT_ACCESS_SCRIPT.SnapshotWork
+
 ## 按每个 Model 的持久化形态计量。为旧预算下合法的四分量值预留展开空间。
 ## [br]
 ## @api private
@@ -217,24 +222,31 @@ func get_all_models_state() -> Dictionary:
 ## [br]
 ## @since 4.4.0
 ## [br]
-## @param options: 可选参数，支持 max_models_per_frame；小于等于 0 时不主动让出帧。
+## 默认仅接收 get_snapshot_source() 提供的有界视图。普通 to_dict() 需显式设置 allow_blocking_model_capture 为 true。
+## 单个 Model 的投影和身份查找可暂停。模型预算跨所有模型和重试累计，超限失败且不交付存档。
 ## [br]
-## @schema options: Dictionary，可包含 max_models_per_frame: int。
+## @param options: max_models_per_frame 控制 Model 之间的让帧，单个 Model 内仍按步数和时间推进。
 ## [br]
-## 所有 Model.to_dict() 的初始冻结与反序稳定性复核都会在首次让帧前完成；
-## max_models_per_frame 只控制冻结数据的分帧物化。
+## @schema options: Optional model_steps_per_frame: positive int (32768), model_frame_usec: positive int (4000), max_model_work: positive int (33554432), allow_blocking_model_capture: bool, include_model_metrics: bool, max_models_per_frame: int.
+## [br]
 ## 若注册表身份或稳定键在等待期间变化，捕获会显式失败。
 ## [br]
 ## @return: 显式捕获 Result；成功时包含 snapshot，失败时不包含 snapshot；
 ## snapshot 事务忙时额外包含 phase=&"busy"。
 ## [br]
-## @schema return: Dictionary with ok: bool, optional snapshot: Dictionary keyed by stable model save key, error: String, and optional phase: StringName for busy transaction failures.
+## @schema return: Dictionary with ok: bool, optional snapshot: Dictionary keyed by stable model save key, error: String, and optional phase: StringName for busy transaction failures. Optional model_metrics includes steps and identity_comparisons. Model failure phases include model_source_required, source_changed and work_limit_exceeded.
 func get_all_models_state_async(options: Dictionary = {}) -> Dictionary:
 	var snapshot_generation: int = _begin_snapshot_transaction()
 	if snapshot_generation == 0:
 		return _make_capture_busy_failure()
-	var capture_result: Dictionary = await _capture_all_models_state_async(options)
-	return _finish_capture_transaction(snapshot_generation, capture_result)
+	var schedule: Dictionary = _model_schedule(options)
+	var capture_result: Dictionary = schedule
+	if schedule.get("ok", false):
+		capture_result = await _capture_all_models_state_async(schedule)
+	return _finish_capture_transaction(
+		snapshot_generation,
+		_with_model_metrics(capture_result, schedule)
+	)
 
 
 ## 从状态字典恢复所有已注册 Model 的数据。
@@ -331,16 +343,18 @@ func get_global_snapshot() -> Dictionary:
 ## [br]
 ## @since 4.4.0
 ## [br]
+## 默认仅接收 get_snapshot_source() 提供的有界视图。普通 to_dict() 需显式设置 allow_blocking_model_capture 为 true。
+## 单个 Model 的投影和身份查找可暂停。模型预算跨所有模型和重试累计，超限失败且不交付存档。
+## [br]
 ## @param options: 默认按 max_models_per_frame 物化。显式提供正整数 history_steps_per_frame 时采用分帧捕获并复核版本，capture_retries 指定来源变化后的重试次数，默认零。历史忙时默认拒绝。history_wait 可显式指定最大等待帧数及可选取消视图。
 ## [br]
-## @schema options: Optional max_models_per_frame: int, history_steps_per_frame: positive int, capture_retries: nonnegative int, history_wait: Dictionary with max_frames: positive int and optional cancel_token: GFCancellationView.
+## @schema options: Optional model_steps_per_frame: positive int (32768), model_frame_usec: positive int (4000), max_model_work: positive int (33554432), allow_blocking_model_capture: bool, include_model_metrics: bool, max_models_per_frame: int, history_steps_per_frame: positive int, capture_retries: nonnegative int, history_wait: Dictionary with max_frames: positive int and optional cancel_token: GFCancellationView.
 ## [br]
-## 默认在首次让帧前完成冻结与反序复核。显式分帧模式在所有等待结束后同步复核 Model 和历史版本。
 ## [br]
 ## @return: 显式捕获 Result；成功时包含 snapshot，失败时不包含 snapshot；
 ## snapshot 事务忙时额外包含 phase=&"busy"。
 ## [br]
-## @schema return: Dictionary with ok: bool, optional snapshot: Dictionary with format_version, models, and optional command_history fields, error: String, and optional phase: StringName including busy, validate, source_changed, timeout or cancelled.
+## @schema return: Dictionary with ok: bool, optional snapshot: Dictionary with format_version, models, and optional command_history fields, error: String, and optional phase: StringName including busy, validate, source_changed, timeout or cancelled. Optional model_metrics includes steps and identity_comparisons. Model failure phases include model_source_required, source_changed and work_limit_exceeded.
 func get_global_snapshot_async(options: Dictionary = {}) -> Dictionary:
 	if _active_snapshot_transaction_generation != 0:
 		return _make_capture_busy_failure()
@@ -365,13 +379,19 @@ func get_global_snapshot_async(options: Dictionary = {}) -> Dictionary:
 				generation,
 				_make_capture_failure("The command history service changed while waiting.", &"source_changed")
 			)
+		var work: _Work = schedule["work"]
+		if work != null:
+			work.reset_frame()
 		var attempt: Dictionary = await _try_global_capture(schedule, store)
 		if attempt.get("phase") == &"source_changed" and retries > 0:
 			# 重试仍属于同一个捕获事务，每次都重新读取 Model 和历史。
 			retries -= 1
 			await tree.process_frame
 			continue
-		var result: Dictionary = _finish_capture_transaction(generation, attempt)
+		var result: Dictionary = _finish_capture_transaction(
+			generation,
+			_with_model_metrics(attempt, schedule)
+		)
 		if result.get("phase") != &"busy" or schedule["max_frames"] == 0:
 			return result
 		if remaining == 0:
@@ -491,8 +511,12 @@ func _snapshot_limits(limits: Dictionary, defaults: Dictionary) -> Dictionary:
 ## 只接受完整的持久化投影。转换失败的标记永远不作为成功的 Model 数据返回。
 ## [br]
 ## @api private
-func _project_model(data: Dictionary) -> _Projection:
-	return _GF_VARIANT_ACCESS_SCRIPT.project_snapshot(data, _model_limits)
+func _project_model(model: GFModel, data: Dictionary) -> _Projection:
+	return _GF_VARIANT_ACCESS_SCRIPT.project_snapshot(
+		data,
+		_model_limits,
+		not model.uses_snapshot_value_tree()
+	)
 
 
 ## 冻结当前 Model 集合及 JSON 状态，反序复核身份和状态稳定后返回快照；任一目标变化均返回失败报告。
@@ -523,30 +547,16 @@ func _capture_all_models_state() -> Dictionary:
 	return _make_capture_success(snapshot)
 
 
-## 先同步冻结并复核 Model 状态，再按帧预算复制冻结结果；跨帧阶段验证目标身份，不重新采集变化中的业务状态。
+## 先取得稳定视图或显式隔离的副本，跨帧阶段验证目标和版本。
 ## [br]
 ## @api private
 func _capture_all_models_state_async(options: Dictionary) -> Dictionary:
-	var frozen_capture: Dictionary = _freeze_model_capture()
-	if not _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
-		frozen_capture,
-		"ok",
-		false
-	):
-		return _make_capture_failure(
-			_GF_VARIANT_ACCESS_SCRIPT.get_option_string(
-				frozen_capture,
-				"error",
-				"Model snapshot capture failed."
-			)
-		)
-	var stability_result: Dictionary = _verify_frozen_model_capture_stability(frozen_capture)
-	if not _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
-		stability_result,
-		"ok",
-		false
-	):
-		return stability_result
+	var frozen_capture: Dictionary = _begin_model_capture(options)
+	if not frozen_capture.get("ok", false):
+		return frozen_capture
+	var stable: Dictionary = _verify_frozen_model_capture_stability(frozen_capture)
+	if not stable.get("ok", false):
+		return stable
 	return await _materialize_frozen_model_capture(frozen_capture, options)
 
 
@@ -605,8 +615,8 @@ func _deliver_global_capture(initial: Dictionary, result: Dictionary) -> Diction
 ## 同步及默认异步共用冻结和反序复核，先确定历史版本才读取首个 Model。
 ## [br]
 ## @api private
-func _freeze_global_snapshot(store: Object) -> Dictionary:
-	var frozen: Dictionary = _freeze_model_capture()
+func _freeze_global_snapshot(store: Object, schedule: Dictionary = {}) -> Dictionary:
+	var frozen: Dictionary = _begin_model_capture(schedule)
 	if not frozen.get("ok", false):
 		return frozen
 	var history: _Projection = null
@@ -635,6 +645,61 @@ func _assemble_global_snapshot(frozen: Dictionary, models: Dictionary) -> Dictio
 	if frozen.has("history"):
 		snapshot["command_history"] = frozen["history"]
 	return _make_capture_success(snapshot)
+
+
+## 只有显式选择阻塞时才允许普通序列化器。两种策略互斥，避免忽略预算。
+## [br]
+## @api private
+func _model_schedule(options: Dictionary) -> Dictionary:
+	var blocking: Variant = options.get("allow_blocking_model_capture", false)
+	var metrics: Variant = options.get("include_model_metrics", false)
+	if not blocking is bool or not metrics is bool:
+		return _make_capture_failure("Expected boolean Model capture options.", &"validate")
+	var limits: Dictionary = {
+		"model_steps_per_frame": 32768,
+		"model_frame_usec": 4000,
+		"max_model_work": 33554432,
+	}
+	for key: String in limits:
+		if options.has(key):
+			var value: Variant = options[key]
+			if (
+				blocking
+				or not value is int
+				or value <= 0
+			):
+				return _make_capture_failure(
+					"Expected a positive " + key + " for budgeted Model capture.",
+					&"validate"
+				)
+			limits[key] = value
+	var work: _Work
+	if not blocking:
+		var tree: SceneTree = _get_scene_tree_or_null()
+		if tree == null:
+			return _make_capture_failure("Budgeted Model capture requires a SceneTree.", &"validate")
+		work = _Work.new(
+			tree.process_frame,
+			limits["model_steps_per_frame"],
+			limits["max_model_work"],
+			limits["model_frame_usec"]
+		)
+	return {
+		"ok": true,
+		"work": work,
+		"metrics": metrics,
+		"max_models_per_frame": _get_snapshot_models_per_frame(options),
+	}
+
+
+## 计数只在调用方请求时附加到结果，永远不进入存档。
+## [br]
+## @api private
+func _with_model_metrics(result: Dictionary, schedule: Dictionary) -> Dictionary:
+	var work: _Work = schedule.get("work")
+	if work != null and schedule.get("metrics", false):
+		result["model_metrics"] = { "steps": work.spent, "identity_comparisons": work.comparisons }
+	return result
 
 
 ## 锁定本次调用的调度参数。等待额度跨全部尝试共用，显式分帧的重试次数单独计量。
@@ -670,15 +735,18 @@ func _global_capture_schedule(options: Dictionary) -> Dictionary:
 	var needs_tree: bool = steps > 0 or frames > 0
 	if tree == null and needs_tree:
 		return _make_capture_failure("Waiting or versioned capture requires a SceneTree.", &"validate")
-	return {
-		"ok": true,
-		"steps": steps,
-		"retries": retries,
-		"max_frames": frames,
-		"token": token,
-		"tree": tree,
-		"max_models_per_frame": _get_snapshot_models_per_frame(options),
-	}
+	var schedule: Dictionary = _model_schedule(options)
+	if schedule.get("ok", false):
+		schedule.merge(
+			{
+				"steps": steps,
+				"retries": retries,
+				"max_frames": frames,
+				"token": token,
+				"tree": tree,
+			}
+		)
+	return schedule
 
 
 ## 每轮捕获先验证历史可读，最后再次核实同一服务仍空闲且版本不变。
@@ -691,16 +759,9 @@ func _try_global_capture(schedule: Dictionary, store: Object) -> Dictionary:
 	var steps: int = schedule["steps"]
 	var result: Dictionary
 	if steps > 0:
-		var tree: SceneTree = schedule["tree"]
-		var per_frame: int = schedule["max_models_per_frame"]
-		result = await _capture_versioned_attempt(
-			store,
-			tree,
-			steps,
-			per_frame
-		)
+		result = await _capture_versioned_attempt(store, schedule)
 	else:
-		var frozen: Dictionary = _freeze_global_snapshot(store)
+		var frozen: Dictionary = _freeze_global_snapshot(store, schedule)
 		if not frozen.get("ok", false):
 			return frozen
 		var models: Dictionary = await _materialize_frozen_model_capture(frozen, schedule)
@@ -711,12 +772,9 @@ func _try_global_capture(schedule: Dictionary, store: Object) -> Dictionary:
 ## 拍下历史版本后分批冻结 Model。所有等待结束后同步复核目标、Model 值和命令版本。
 ## [br]
 ## @api private
-func _capture_versioned_attempt(
-	store: Object,
-	tree: SceneTree,
-	steps: int,
-	per_frame: int
-) -> Dictionary:
+func _capture_versioned_attempt(store: Object, schedule: Dictionary) -> Dictionary:
+	var tree: SceneTree = schedule["tree"]
+	var steps: int = schedule["steps"]
 	var has_history: bool = store != null
 	var step: Callable
 	var matches: Callable
@@ -737,26 +795,13 @@ func _capture_versioned_attempt(
 		) or not _accepts_history_call(matches, []):
 			return _make_capture_failure("Invalid versioned history capture callbacks.", &"validate")
 
-	var targets: Dictionary = _collect_model_snapshot_entries()
-	if not targets.get("ok", false):
-		return _make_capture_failure(_GF_VARIANT_ACCESS_SCRIPT.get_option_string(targets, "error"))
-	var entries: Array = targets["entries"]
-	var models: Dictionary = {}
-	for index: int in entries.size():
-		if (
-			index > 0
-			and per_frame > 0
-			and index % per_frame == 0
-		):
-			await tree.process_frame
-		var entry: Dictionary = entries[index]
-		if not _is_frozen_model_target_current(entry):
-			return _make_capture_failure("Model identity changed during capture.", &"source_changed")
-		var error: String = _freeze_model_entry(entry, models)
-		if not error.is_empty():
-			return _make_capture_failure(error)
-
-	var snapshot: Dictionary = { "format_version": _SNAPSHOT_FORMAT_VERSION, "models": models }
+	var frozen: Dictionary = _begin_model_capture(schedule)
+	if not frozen.get("ok", false):
+		return frozen
+	var models: Dictionary = await _materialize_frozen_model_capture(frozen, schedule)
+	if not models.get("ok", false):
+		return models
+	var snapshot: Dictionary = { "format_version": _SNAPSHOT_FORMAT_VERSION, "models": models["snapshot"] }
 	if has_history:
 		var captured: Dictionary = await _capture_history_steps(
 			store,
@@ -767,7 +812,7 @@ func _capture_versioned_attempt(
 		if not captured.get("ok", false):
 			return captured
 		snapshot["command_history"] = captured["snapshot"]
-	var stable: Dictionary = _verify_frozen_model_capture_stability({ "entries": entries, "snapshot": models })
+	var stable: Dictionary = _verify_frozen_model_capture_stability(frozen)
 	if not stable.get("ok", false):
 		return _make_capture_failure(
 			_GF_VARIANT_ACCESS_SCRIPT.get_option_string(stable, "error"),
@@ -1002,6 +1047,92 @@ func _finish_restore_transaction(restore_generation: int, result: Dictionary) ->
 	return result if result.has("ok") else _make_restore_failure(&"validate", "Snapshot restore interrupted.")
 
 
+## 同一帧取得所有有界视图。未迁移的 Model 在调用 to_dict 之前即失败。
+## [br]
+## @api private
+func _begin_model_capture(schedule: Dictionary) -> Dictionary:
+	var work: _Work = schedule.get("work")
+	if work == null:
+		return _freeze_model_capture()
+	var targets: Dictionary = _collect_model_snapshot_entries()
+	if not targets.get("ok", false):
+		return _make_capture_failure(_GF_VARIANT_ACCESS_SCRIPT.get_option_string(targets, "error"))
+	var entries: Array = targets["entries"]
+	for entry: Dictionary in entries:
+		var model: GFModel = _get_model_from_snapshot_entry(entry)
+		if model == null:
+			return _make_capture_failure("Model changed before capture.", &"source_changed")
+		var source: Dictionary = model.get_snapshot_source()
+		var revision: Variant = source.get("revision")
+		var immutable: bool = is_same(
+			source.get("immutable"),
+			true
+		)
+		var versioned: bool = revision is int and revision >= 0
+		var ambiguous: bool = immutable and source.has("revision")
+		if (
+			not source.get("view") is Dictionary
+			or immutable == versioned
+			or ambiguous
+		):
+			return _make_capture_failure(
+				"Model %s needs a bounded get_snapshot_source() for budgeted capture." % entry["key"],
+				&"model_source_required"
+			)
+		entry["revision"] = revision
+		entry["view"] = source["view"]
+		entry["value_tree"] = model.uses_snapshot_value_tree()
+	return {
+		"ok": true,
+		"snapshot": {},
+		"entries": entries,
+		"budgeted": true,
+	}
+
+
+## 每次恢复遍历前检查单调版本。稳定视图在整个操作内由项目保证不变。
+## [br]
+## @api private
+func _model_source_current(entry: Dictionary) -> bool:
+	if not _is_frozen_model_target_current(entry):
+		return false
+	var model: GFModel = _get_model_from_snapshot_entry(entry)
+	if model.uses_snapshot_value_tree() != entry["value_tree"]:
+		return false
+	if entry["revision"] == null:
+		return true
+	var source: Dictionary = model.get_snapshot_source()
+	return is_same(
+		source.get("revision"),
+		entry["revision"]
+	) and _is_frozen_model_target_current(entry)
+
+
+## 逐节点校验和记账，交付只需验证版本，不再同步遍历大型值树。
+## [br]
+## @api private
+func _project_model_view(entry: Dictionary, work: _Work) -> Dictionary:
+	if not _model_source_current(entry):
+		return _make_capture_failure("Model source changed before projection.", &"source_changed")
+	work.guard = _model_source_current.bind(entry)
+	var projected: Variant = await _GF_VARIANT_ACCESS_SCRIPT.to_snapshot_json_async(
+		entry["view"],
+		_model_limits,
+		work.steps,
+		work.frame,
+		work,
+		not entry["value_tree"]
+	)
+	work.guard = Callable()
+	if not projected is Dictionary:
+		return _make_capture_failure(
+			"Cannot project Model %s (%s)."
+			% [entry["key"], projected],
+			work.failure
+		)
+	return _make_capture_success(projected)
+
+
 ## 收集具有稳定键的当前 Model 并转换其字典为 JSON 兼容状态；序列化后复核整个目标集合，保留供后续稳定性检查的身份记录。
 ## [br]
 ## @api private
@@ -1046,7 +1177,10 @@ func _freeze_model_entry(entry: Dictionary, frozen_state: Dictionary) -> String:
 	if model == null:
 		return "A Model snapshot target became invalid while freezing."
 	var class_name_key: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(entry, "key")
-	var projection: _Projection = _project_model(model.to_dict())
+	var projection: _Projection = _project_model(
+		model,
+		model.to_dict()
+	)
 	if not projection.value is Dictionary:
 		return (
 			"The Model snapshot cannot be converted to Dictionary: %s (%s)."
@@ -1108,13 +1242,20 @@ func _verify_frozen_model_capture_stability(frozen_capture: Dictionary) -> Dicti
 	):
 		var entry_variant: Variant = entries[entry_index]
 		var entry: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.as_dictionary(entry_variant)
+		if frozen_capture.has("budgeted"):
+			if not _model_source_current(entry):
+				return _make_capture_failure("Model snapshot version changed during capture.", &"source_changed")
+			continue
 		if not _is_frozen_model_target_current(entry):
 			return _make_capture_failure("Model snapshot stability verification failed: target identity or stable key changed.")
 		var model: GFModel = _get_model_from_snapshot_entry(entry)
 		if model == null:
 			return _make_capture_failure("Model snapshot stability verification failed: the target is invalid.")
 		var class_name_key: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(entry, "key")
-		var current: _Projection = _project_model(model.to_dict())
+		var current: _Projection = _project_model(
+			model,
+			model.to_dict()
+		)
 		if not current.value is Dictionary:
 			return _make_capture_failure("Model snapshot stability verification failed: %s cannot be converted to Dictionary." % class_name_key)
 		if not _is_frozen_model_target_current(entry):
@@ -1130,7 +1271,7 @@ func _verify_frozen_model_capture_stability(frozen_capture: Dictionary) -> Dicti
 	return { "ok": true, "error": "", }
 
 
-## 按每帧预算复制已冻结的 JSON 状态，等待帧后复核全部目标身份；不重新调用 Model 序列化器，目标失效即返回失败。
+## 逐个物化已隔离的投影或有版本的视图，并在每次让帧后确认目标身份。
 ## [br]
 ## @api private
 func _materialize_frozen_model_capture(frozen_capture: Dictionary, options: Dictionary) -> Dictionary:
@@ -1140,6 +1281,7 @@ func _materialize_frozen_model_capture(frozen_capture: Dictionary, options: Dict
 
 	var frozen_state: Dictionary = frozen_capture["snapshot"]
 	var materialized_state: Dictionary = {}
+	var work: _Work = options["work"]
 	var max_models_per_frame: int = _get_snapshot_models_per_frame(options)
 	var processed_since_yield: int = 0
 	for entry_index: int in range(entries.size()):
@@ -1148,18 +1290,30 @@ func _materialize_frozen_model_capture(frozen_capture: Dictionary, options: Dict
 		if not _is_frozen_model_target_current(entry):
 			return _make_capture_failure("A Model snapshot target became invalid during materialization across frames.")
 		var class_name_key: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(entry, "key")
-		materialized_state[class_name_key] = frozen_state[class_name_key]
+		if work == null:
+			materialized_state[class_name_key] = frozen_state[class_name_key]
+		else:
+			var captured: Dictionary = await _project_model_view(entry, work)
+			if not captured.get("ok", false):
+				return captured
+			materialized_state[class_name_key] = captured["snapshot"]
 		processed_since_yield += 1
 		if entry_index + 1 >= entries.size():
 			continue
 		var yielded: bool = await _wait_snapshot_frame_if_needed(processed_since_yield, max_models_per_frame)
 		if yielded:
 			processed_since_yield = 0
+			if work != null:
+				work.reset_frame()
 			if not _are_frozen_model_targets_current(entries):
 				return _make_capture_failure("The Model snapshot target set changed while waiting between frames.")
 
 	if not _are_frozen_model_targets_current(entries):
 		return _make_capture_failure("The Model snapshot target set changed after materialization across frames.")
+	if work != null:
+		var stable: Dictionary = _verify_frozen_model_capture_stability(frozen_capture)
+		if not stable.get("ok", false):
+			return stable
 	return _make_capture_success(materialized_state)
 
 
@@ -1632,8 +1786,8 @@ func _build_model_restore_plan(data: Dictionary) -> Dictionary:
 		var restore_entry: Dictionary = entry.duplicate()
 		var before: Dictionary = model.to_dict()
 		var target: Dictionary = data[class_name_key]
-		var before_json: _Projection = _project_model(before)
-		var target_json: _Projection = _project_model(target)
+		var before_json: _Projection = _project_model(model, before)
+		var target_json: _Projection = _project_model(model, target)
 		if not before_json.value is Dictionary or not target_json.value is Dictionary:
 			return _make_restore_failure(
 				&"validate",
@@ -1690,7 +1844,10 @@ func _apply_model_restore_plan(entries: Array) -> Dictionary:
 				"The registered Model identity or save key changed during application: %s." % _GF_VARIANT_ACCESS_SCRIPT.get_option_string(entry, "key"),
 				target_drift_rollback_succeeded
 			)
-		var applied_state: _Projection = _project_model(model.to_dict())
+		var applied_state: _Projection = _project_model(
+			model,
+			model.to_dict()
+		)
 		if not _is_frozen_model_target_current(entry):
 			var verify_target_drift_rollback_succeeded: bool = _rollback_model_restore_entries(applied_entries, entries)
 			return _make_restore_failure(
@@ -1751,7 +1908,10 @@ func _apply_model_restore_plan_async(entries: Array, options: Dictionary) -> Dic
 				"The registered Model identity or save key changed during asynchronous application: %s." % _GF_VARIANT_ACCESS_SCRIPT.get_option_string(entry, "key"),
 				target_drift_rollback_succeeded
 			)
-		var applied_state: _Projection = _project_model(model.to_dict())
+		var applied_state: _Projection = _project_model(
+			model,
+			model.to_dict()
+		)
 		if not _is_frozen_model_target_current(entry):
 			var verify_target_drift_rollback_succeeded: bool = _rollback_model_restore_entries(applied_entries, entries)
 			return _make_restore_failure(
@@ -1818,7 +1978,10 @@ func _model_restore_entries_match_state(entries: Array, state_field: String) -> 
 		var model: GFModel = _get_model_from_snapshot_entry(entry)
 		if model == null or not _is_frozen_model_target_current(entry):
 			return false
-		var current_state: _Projection = _project_model(model.to_dict())
+		var current_state: _Projection = _project_model(
+			model,
+			model.to_dict()
+		)
 		if not _is_frozen_model_target_current(entry):
 			return false
 		var expected_state: _Projection = entry[state_field + "_json"]
@@ -1850,7 +2013,10 @@ func _rollback_model_restore_entries(applied_entries: Array[Dictionary], transac
 		if not _is_frozen_model_target_current(entry):
 			rolled_back = false
 			continue
-		var rolled_back_state: _Projection = _project_model(model.to_dict())
+		var rolled_back_state: _Projection = _project_model(
+			model,
+			model.to_dict()
+		)
 		if not _is_frozen_model_target_current(entry):
 			rolled_back = false
 			continue

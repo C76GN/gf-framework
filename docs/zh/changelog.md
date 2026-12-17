@@ -6,7 +6,7 @@
 
 ### 🚀 新增特性 (Added)
 
-- [架构快照](kernel/architecture/snapshots-infrastructure.md)支持单独配置每个 Model 的容量。全局异步保存可选择分帧复制和投影历史，遇到来源变化时按配置重试。自定义历史服务须迁移到 `validate_full_history(data, command_builder)`，按实际解码结果预检构建器。
+- [架构快照](kernel/architecture/snapshots-infrastructure.md)支持单独配置每个 Model 的容量。异步捕获默认要求有界的 `get_snapshot_source()` 视图，普通序列化请显式允许阻塞。单个 Model 内的投影和身份比较可让帧，项目可按 Model 选择值树。全局异步保存可选择分帧复制和投影历史，遇到来源变化时按配置重试。自定义历史服务须迁移到 `validate_full_history(data, command_builder)`，按实际解码结果预检构建器。
 - [整数点行号索引](standard/input-flow/spatial-query.md#整数点列与原行号) `GFPointGridIndex2D` 支持整数坐标列同步重建、闭区间候选计数和复用输出缓冲。
 - 撤销命令可在制作预览前调用 `GFUndoableCommand.check_snapshot()` 检查快照预算。备好差量或逆操作后，可通过 [`mark_custom_undo_ready()`](standard/input-flow/command-sequence/undo-history.md#改用命令自己的撤销数据) 接管撤销并终止未完成的捕获。
 - 为 [GFVersionedDataStore](standard/foundation/data-validation/formula-variant/versioned-snapshots.md#批量记录该按行还是按页提交) 补充可复跑的批量写入、单行替换、旧版回读和分步回收对照。

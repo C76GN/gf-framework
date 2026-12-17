@@ -4,7 +4,7 @@
 
 ## `GFArchitecture` 全局状态快照
 
-`GFArchitecture` 提供了全局状态快照入口，用于收集所有已注册 `GFModel` 的 `to_dict()` 结果，并在存在实现命令历史序列化方法的 Utility 时附带命令历史。捕获入口返回显式 Result；只有 `ok == true` 时才存在可持久化的 `snapshot`：
+`GFArchitecture` 提供了全局状态快照入口，用于收集所有已注册 `GFModel` 的持久化字段，并在存在实现命令历史序列化方法的 Utility 时附带命令历史。捕获入口返回显式 Result；只有 `ok == true` 时才存在可持久化的 `snapshot`：
 
 ```gdscript
 # 只有成功 Result 携带可持久化 snapshot；失败不能当成合法空存档。
@@ -29,7 +29,7 @@ if not restore_result["ok"]:
 	)
 ```
 
-大型项目应优先使用分帧快照入口，再交给 Storage 的异步写入线程：
+局内自动存档先让所有 Model 提供[有界视图](#单个-model-的帧预算)，再把成功的快照交给 Storage 的异步写入线程。
 
 ```gdscript
 # 分帧物化仍属于同一次快照事务；此处成功不代表后续存储写入已经完成。
@@ -40,7 +40,7 @@ if capture_result["ok"]:
 	storage.save_data_async("profile.json", capture_result["snapshot"])
 ```
 
-快照只负责框架层状态聚合。架构通过内部 `GFArchitectureSnapshotCoordinator` 调用 `GFModel.to_dict()` / `from_dict()` 强类型虚方法收集和恢复数据。捕获失败与“合法的空 Model 集合”不再共享 `{}`：`get_all_models_state()` / `get_global_snapshot()` 及其 async 版本都返回 `{ ok, snapshot?, error }`，失败结果不包含 `snapshot`。
+快照只负责框架层状态聚合。架构通过内部 `GFArchitectureSnapshotCoordinator` 从 Model 的只读视图或显式阻塞的 `to_dict()` 收集数据，通过 `from_dict()` 恢复。捕获失败与“合法的空 Model 集合”不再共享 `{}`：`get_all_models_state()` / `get_global_snapshot()` 及其 async 版本都返回 `{ ok, snapshot?, error }`，失败结果不包含 `snapshot`。
 
 恢复采用 `validate → apply → commit` 事务。输入格式、稳定 Model key、命令历史能力或 `command_builder` 不合法时在 `validate` 阶段失败且不写状态；`restore_all_models_state*()` 与全局 restore 都要求快照 Model key 集合和当前可序列化 Model 精确一致，缺项、未知项或非 `String` key 均拒绝，不提供 partial restore。任一 Model 的 `from_dict()` 结果与目标不一致时，已经应用的 Model 会按相反顺序恢复到捕获的基线；命令历史提交失败时会同时回滚历史和所有 Model。每个业务回调之后以及全部 Model/历史回调完成后，事务都会重新核对 registry identity、save key 和整组最终状态，后序 Model 或历史回调不能回写已验证的前序 Model 后仍让 restore 成功。
 
@@ -48,7 +48,7 @@ if capture_result["ok"]:
 
 四个 capture 与四个 restore 入口共享同一个 single-flight snapshot transaction gate：同步、异步、Model-only 与全局操作不能交错，`Model.to_dict()`、`Model.from_dict()` 或命令历史 callback 中重入任意 capture/restore 入口也会在继续读写前失败。restore 的 busy Result 保持 `{ ok = false, phase = &"busy", rolled_back = false, error }`；capture 的 busy Result 保持原有 `{ ok = false, error }` 契约并附加稳定的 `phase = &"busy"`，且绝不包含 `snapshot`。持有 gate 的全局操作只调用内部无锁 helper，不会把自己的 Model/历史步骤误判为新事务。事务完成后 generation owner 会统一释放，后续 capture 或 restore 可再次进入。
 
-默认捕获使用固定的两次观察。架构先按注册顺序冻结 Model，再冻结可选的命令历史。复核时按相反顺序重新读取历史和所有 Model，要求投影值和单个 Model 或历史条目内的容器共享关系稳定，同时在每个 callback 前后复核 registry identity 与稳定 key。这样，后序 `Model.to_dict()` 改写已经捕获的前序 Model，或 History serializer 改写任何 Model 时，捕获都会显式失败且不返回 `snapshot`。复核 callback 仍处于同一 snapshot gate 内，重入 capture/restore 只会得到 `busy` Result。
+同步捕获和显式允许阻塞的 Model 捕获使用两次观察。架构先按注册顺序冻结 Model，再冻结可选的命令历史。复核时按相反顺序重新读取历史和所有 Model，要求投影值和单个 Model 或历史条目内的容器共享关系稳定，同时在每个 callback 前后复核 registry identity 与稳定 key。这样，后序 `Model.to_dict()` 改写已经捕获的前序 Model，或 History serializer 改写任何 Model 时，捕获都会显式失败且不返回 `snapshot`。复核 callback 仍处于同一 snapshot gate 内，重入 capture/restore 只会得到 `busy` Result。
 
 自定义历史服务的 `serialize_full_history(budget)` 必须返回含布尔 `ok` 的字典，成功时 `data` 为完整历史字典。恢复凭证的 `apply(data, builder, budget)` 也必须显式返回 `{"ok": true}` 或失败结果。架构事务在这两个调用中都显式传入 `null` 允许同步阻塞。同步与异步捕获、稳定性复核和回滚基线只接受成功载荷。提交先检查恢复结果，再比较读回值。即使目标恰好等于旧值，恢复失败也不会被当作成功。全局快照中 `command_history` 只保存载荷。
 
@@ -107,9 +107,47 @@ if not configured:
 
 同步和异步恢复共用上述协议。内置服务保留双栈的浅副本、原命令、快照版本和撤销就绪状态。构建器若使原命令失去就绪资格，即便快照值没有改变，也不能报告完整回滚。即使原命令已失效，失败的候选也不能进入可执行栈。回滚时不会再次调用构建器。Model 回滚完成后再次检查两端的值和历史凭证。服务被替换、原快照已被改写、回滚回调失败或最终核验不通过时，结果为 `rolled_back=false`。进程内凭证不写入存档，成功加载 JSON 后如何重建共享引用仍由项目的存档格式决定。
 
-有限次数的读取无法为任意带写副作用的 getter 证明最终状态，因此 `Model.to_dict()` 与命令历史 `serialize_full_history(budget)` 的契约是：对整个快照域无副作用，并在同一 capture 事务中返回确定性结果。GF 不会为计数器、时间、随机值、惰性写缓存或跨对象改写做猜测式收敛；只要两次观察不同就 fail closed。成功 Result 表示正序冻结与反序复核观察到同一份 JSON 状态，不表示 GF 接受有副作用的 serializer。
+所有快照读取回调须对快照域无副作用。依赖计时、随机值、写缓存或跨对象写入的序列化器无法保证一致性。同步捕获按正序冻结、反序复核。异步捕获默认要求下面的读取协议。
 
-`get_all_models_state_async()`、`restore_all_models_state_async()`、`get_global_snapshot_async()` 与 `restore_global_snapshot_async()` 按 `max_models_per_frame` 分帧物化或应用 Model，传 `0` 可关闭这部分让帧。默认捕获在开始物化前冻结并复核全部 Model 和历史。注册身份或保存键变化会使捕获失败。捕获、分帧重试和恢复期间持有事务锁，重入返回 `busy`。
+### 单个 Model 的帧预算
+
+局内调用 `get_global_snapshot_async()` 或 `get_all_models_state_async()` 时，每个 Model 都须实现 `get_snapshot_source()`，在可控的固定时间内交出与 `to_dict()` 字段一致的视图。框架在同一帧取得全部视图，之后逐个投影。只实现 `to_dict()` 的 Model 会收到 `phase = &"model_source_required"`，其同步序列化器不会被调用。加载界面等可阻塞的场景可用同步入口，或显式传入 `{"allow_blocking_model_capture": true}`，先同步隔离和复核普通 Model。该选项不能与三个 Model 工作预算同时指定。
+
+- 已经持有不可变版本的 Model 可返回 `{"immutable": true, "view": pinned}`。在捕获完成之前，视图及其全部后代都须保持不变。仅将外层字典设为只读不足以保证嵌套数据稳定。
+- 借出活跃数据时返回视图与单调版本。每次写入，包括嵌套数组、字典及 Packed 数组的原地修改，都要推进版本。改回原值也不得复用旧版本。版本和视图必须一起发布，禁止在半笔业务操作中让帧。框架在恢复遍历前和交付时复核版本，任何变化使本轮失败。
+
+```gdscript
+extends GFModel
+
+var _revision: int = 0
+var _accounts: Dictionary = { "left": [100], "right": [0] }
+
+func get_snapshot_source() -> Dictionary:
+	return { "revision": _revision, "view": _accounts }
+
+func to_dict() -> Dictionary:
+	return _accounts
+
+func from_dict(data: Dictionary) -> void:
+	_accounts = data
+	_revision += 1
+
+func transfer_all() -> void:
+	_accounts["right"][0] += _accounts["left"][0]
+	_accounts["left"][0] = 0
+	_revision += 1
+```
+
+模型默认保留进程内、单模型内的容器共享。若项目只关心值，可覆盖 `uses_snapshot_value_tree() -> bool` 返回 `true`。同步捕获、分帧捕获和恢复校验都按值处理，原本共享的字段会展开成各自独立的副本。项目要在一次事务中保持策略不变。
+
+| 选项 | 默认值 | 含义 |
+| --- | ---: | --- |
+| `model_steps_per_frame` | 32,768 | 一步为访问一个投影节点或比较一次同桶身份。耗尽后下一帧续跑 |
+| `model_frame_usec` | 4,000 | 协作式时间目标。节点之间及同桶内每批至多 256 次比较后检查 |
+| `max_model_work` | 33,554,432 | 所有 Model 及重试共用的总步数。超过返回 `work_limit_exceeded`，没有存档载荷 |
+| `include_model_metrics` | false | 在结果的 `model_metrics` 中返回累计 `steps` 和 `identity_comparisons`。后者只计同桶身份比较 |
+
+前三项必须是正整数。`max_models_per_frame` 控制 Model 之间的让帧，传 0 仅关闭这一层。检查键、读取视图与版本、单个标量转换和项目回调不能在中间暂停。所有视图的取得和最后一轮版本检查按 Model 数量计时。实际帧耗时可能超过时间目标。请用 `godot --headless --script res://tools/benchmarks/model_projection.gd` 比较等值独立容器、值树和真实共享容器。共享路径最坏仍需平方级身份比较。调用方应只在 `result.ok` 时更新存档。
 
 ### 历史忙碌时保存
 
@@ -147,9 +185,9 @@ if not result.ok:
 var snapshot: Dictionary = result.snapshot
 ```
 
-分帧模式先记录历史版本，按批读取 Model，再逐帧复制历史、转换为 JSON。复制按历史操作的步数计费，转换按输入节点计费，两阶段分帧执行。单个命令序列化、单个 Model 投影和最终整组复核仍同步执行。步数不能保证单帧耗时，大量等值独立容器仍可能需要平方级比较。
+分帧模式先记录历史版本，取得所有 Model 的视图，再逐帧投影和复制历史。历史复制按操作步数计费，历史投影按输入节点和身份比较计费。自定义命令的单次序列化仍同步执行。未设置 `history_steps_per_frame` 时，命令历史在开始阶段同步冻结并复核。
 
-结束时重新核对 Model 的身份、保存键和投影值，以及服务、双栈和命令快照版本。来源变化会丢弃整次结果。`capture_retries` 指定额外尝试次数，默认零，必须为非负整数。重试从下一帧重新取样，耗尽时返回 `ok=false` 和 `phase=&"source_changed"`，不含 `snapshot`。项目序列化器应当只读，持续写入时应在状态稳定后再保存。与[独立分步保存](../messaging/command-history/persistence.md)相同，自定义 `serialize()` 依赖的项目字段和返回图须在操作期间保持稳定。直接通过其他引用写项目字段不会更新框架快照版本。
+结束时重新核对 Model 身份、保存键和版本，以及服务、双栈和命令快照版本。来源变化会丢弃整次结果。`capture_retries` 指定额外尝试次数，默认零，必须为非负整数。重试从下一帧重新取样，耗尽时返回 `ok=false` 和 `phase=&"source_changed"`，不含 `snapshot`。项目序列化器应当只读，持续写入时应在状态稳定后再保存。与[独立分步保存](../messaging/command-history/persistence.md)相同，自定义 `serialize(context)` 依赖的项目字段和返回图须在操作期间保持稳定。直接通过其他引用写项目字段不会更新框架快照版本。
 
 自定义服务选择支持分帧保存时提供 `begin_global_history_capture()`，返回包含 `step` 和 `matches` 的字典。`step(steps)` 每次接收正整数，未完成时返回 `{"ok": false, "error_kind": "pending"}`，成功时交出独占、可跨帧读取的 `data` 字典。服务检测到来源变化时返回 `error_kind="source_changed"`。只读的 `matches()` 返回布尔值，覆盖所有会改变序列化结果的状态。缺少协议时该模式直接失败。
 

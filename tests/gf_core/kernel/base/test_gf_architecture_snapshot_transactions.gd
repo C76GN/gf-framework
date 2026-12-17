@@ -897,6 +897,299 @@ func test_global_restore_rejects_invalid_builders_and_each_oversized_stack_befor
 		architecture.dispose()
 
 
+class BlockingOnlyModel extends GFModel:
+	var reads: int = 0
+	var rows: Array = [1]
+
+	func get_save_key() -> StringName:
+		return &"blocking"
+
+
+	func to_dict() -> Dictionary:
+		reads += 1
+		return { "rows": rows }
+
+
+class BalanceModel extends GFModel:
+	var accounts: Dictionary = {
+		"left": [100],
+		"rows": [],
+		"right": [0],
+	}
+	var revision: int = 0
+	var value_only: bool = false
+	var reads: int = 0
+	var invalidations: int = 0
+
+	func get_save_key() -> StringName:
+		return &"balance"
+
+
+	func get_snapshot_source() -> Dictionary:
+		reads += 1
+		return { "revision": revision, "view": accounts }
+
+
+	func uses_snapshot_value_tree() -> bool:
+		return value_only
+
+
+	func to_dict() -> Dictionary:
+		return accounts
+
+
+	func from_dict(data: Dictionary) -> void:
+		accounts = data
+		revision += 1
+
+
+	func transfer(back: bool = false) -> void:
+		revision += 1
+		accounts["left"][0] = 0
+		accounts["right"][0] = 100
+		if back:
+			revision += 1
+			accounts["left"][0] = 100
+			accounts["right"][0] = 0
+
+
+	func invalidate_attempt() -> void:
+		invalidations += 1
+		transfer(true)
+
+
+func test_budgeted_model_source_rejects_unbounded_callbacks_before_first_read() -> void:
+	var architecture: GFArchitecture = GFArchitecture.new()
+	var model: BlockingOnlyModel = BlockingOnlyModel.new()
+	assert_true(await architecture.register_model_instance(model))
+	for result: Dictionary in [
+		await architecture.get_all_models_state_async(),
+		await architecture.get_global_snapshot_async(),
+		await architecture.get_global_snapshot_async({ "history_steps_per_frame": 1 }),
+	]:
+		assert_eq(
+			GFVariantData.get_option_string_name(result, "phase"),
+			&"model_source_required"
+		)
+		assert_false(result.has("snapshot"))
+	assert_eq(model.reads, 0)
+	for malformed: Dictionary in [
+		{ "allow_blocking_model_capture": 1 },
+		{ "model_steps_per_frame": 0 },
+		{ "model_frame_usec": 0 },
+		{ "max_model_work": 1.5 },
+		{ "allow_blocking_model_capture": true, "model_steps_per_frame": 1 },
+	]:
+		var rejected: Dictionary = await architecture.get_global_snapshot_async(malformed)
+		assert_eq(
+			GFVariantData.get_option_string_name(rejected, "phase"),
+			&"validate"
+		)
+	assert_eq(model.reads, 0)
+	var blocking: Dictionary = { "allow_blocking_model_capture": true }
+	var saved: Dictionary = await architecture.get_global_snapshot_async(blocking)
+	assert_true(GFVariantData.get_option_bool(saved, "ok"))
+	assert_eq(model.reads, 2)
+	model.rows[0] = 2
+	assert_eq(
+		saved["snapshot"]["models"]["blocking"]["rows"],
+		[1]
+	)
+	architecture.dispose()
+
+
+func test_budgeted_model_transfer_and_aba_never_publish_a_mixed_snapshot() -> void:
+	for history_steps: int in [0, 1]:
+		for back: bool in [false, true]:
+			var architecture: GFArchitecture = GFArchitecture.new()
+			var model: BalanceModel = BalanceModel.new()
+			assert_true(await architecture.register_model_instance(model))
+			var options: Dictionary = { "model_steps_per_frame": 3 }
+			if history_steps > 0:
+				options["history_steps_per_frame"] = history_steps
+			var saved: Dictionary = await architecture.get_global_snapshot_async(options)
+			assert_true(GFVariantData.get_option_bool(saved, "ok"))
+			var previous: Dictionary = saved["snapshot"]
+			var storage: GFSnapshotHistoryUtility = GFSnapshotHistoryUtility.new()
+			assert_eq(
+				storage.push_snapshot(previous),
+				1
+			)
+			model.transfer.call_deferred(back)
+			var failed: Dictionary = await architecture.get_global_snapshot_async(options)
+			assert_eq(
+				GFVariantData.get_option_string_name(failed, "phase"),
+				&"source_changed"
+			)
+			assert_false(failed.has("snapshot"))
+			var original: Dictionary = previous["models"]["balance"]
+			assert_eq(
+				original["left"],
+				[100]
+			)
+			assert_eq(
+				original["right"],
+				[0]
+			)
+			assert_eq(
+				storage.get_current_snapshot()["data"],
+				previous
+			)
+			var next: Dictionary = await architecture.get_global_snapshot_async(options)
+			assert_true(GFVariantData.get_option_bool(next, "ok"))
+			var current: Dictionary = next["snapshot"]["models"]["balance"]
+			assert_eq(
+				current["left"],
+				[100] if back else [0]
+			)
+			assert_eq(
+				current["right"],
+				[0] if back else [100]
+			)
+			var restored: Dictionary = architecture.restore_global_snapshot(storage.get_current_snapshot()["data"])
+			assert_true(GFVariantData.get_option_bool(restored, "ok"))
+			assert_eq(model.accounts, original)
+			storage.dispose()
+			architecture.dispose()
+
+
+func test_budgeted_model_retries_are_finite_and_share_the_total_work_guard() -> void:
+	var architecture: GFArchitecture = GFArchitecture.new()
+	var model: BalanceModel = BalanceModel.new()
+	assert_true(await architecture.register_model_instance(model))
+	var opts: Dictionary = {
+		"model_steps_per_frame": 3,
+		"history_steps_per_frame": 1,
+		"capture_retries": 1,
+		"include_model_metrics": true,
+	}
+	var stored: Dictionary = await architecture.get_global_snapshot_async(opts)
+	var storage: GFSnapshotHistoryUtility = GFSnapshotHistoryUtility.new()
+	assert_eq(
+		storage.push_snapshot(stored["snapshot"]),
+		1
+	)
+	var _connected: Error = get_tree().process_frame.connect(model.invalidate_attempt)
+	var failed: Dictionary = await architecture.get_global_snapshot_async(opts)
+	get_tree().process_frame.disconnect(model.invalidate_attempt)
+	assert_eq(
+		GFVariantData.get_option_string_name(failed, "phase"),
+		&"source_changed"
+	)
+	assert_false(failed.has("snapshot"))
+	assert_eq(
+		failed["model_metrics"]["steps"],
+		6
+	)
+	assert_eq(model.invalidations, 3)
+	opts["max_model_work"] = 5
+	model.transfer.call_deferred(true)
+	var capped: Dictionary = await architecture.get_global_snapshot_async(opts)
+	assert_eq(
+		GFVariantData.get_option_string_name(capped, "phase"),
+		&"work_limit_exceeded"
+	)
+	assert_eq(
+		capped["model_metrics"]["steps"],
+		5
+	)
+	assert_false(capped.has("snapshot"))
+	assert_eq(
+		storage.get_current_snapshot()["data"],
+		stored["snapshot"]
+	)
+	opts["max_model_work"] = 32
+	model.transfer.call_deferred()
+	var recovered: Dictionary = await architecture.get_global_snapshot_async(opts)
+	assert_true(GFVariantData.get_option_bool(recovered, "ok"))
+	var latest: Dictionary = recovered["snapshot"]["models"]["balance"]
+	assert_eq(
+		latest["left"],
+		[0]
+	)
+	assert_eq(
+		latest["right"],
+		[100]
+	)
+	storage.dispose()
+	architecture.dispose()
+
+
+func test_budgeted_model_counts_identity_probes_and_keeps_value_semantics_explicit() -> void:
+	var architecture: GFArchitecture = GFArchitecture.new()
+	var model: BalanceModel = BalanceModel.new()
+	assert_true(await architecture.register_model_instance(model))
+	var opts: Dictionary = { "model_steps_per_frame": 64, "include_model_metrics": true }
+	var shared: Dictionary = {}
+	var rows: Array = model.accounts["rows"]
+	for _index: int in 24:
+		rows.append({})
+	rows.append(shared)
+	rows.append(shared)
+	for value_only: bool in [false, true]:
+		model.value_only = value_only
+		var start: int = Engine.get_process_frames()
+		var saved: Dictionary = await architecture.get_global_snapshot_async(opts)
+		var local: Dictionary = await architecture.get_all_models_state_async(opts)
+		assert_true(GFVariantData.get_option_bool(saved, "ok"))
+		assert_eq(
+			local["snapshot"],
+			saved["snapshot"]["models"]
+		)
+		assert_eq(
+			local["model_metrics"],
+			saved["model_metrics"]
+		)
+		assert_eq(
+			saved["model_metrics"]["identity_comparisons"],
+			0 if value_only else 325
+		)
+		if not value_only:
+			assert_gt(
+				Engine.get_process_frames() - start,
+				2
+			)
+		var synchronous: Dictionary = architecture.get_all_models_state()
+		for state: Dictionary in [
+			synchronous["snapshot"],
+			local["snapshot"],
+			saved["snapshot"]["models"],
+		]:
+			var items: Array = state["balance"]["rows"]
+			assert_false(
+				is_same(
+					items[0],
+					items[1]
+				)
+			)
+			assert_eq(
+				is_same(
+					items[-2],
+					items[-1]
+				),
+				not value_only
+			)
+			items[-2]["value"] = 42
+			assert_eq(
+				items[-1].has("value"),
+				not value_only
+			)
+			assert_true(shared.is_empty())
+	model.value_only = false
+	opts["max_model_work"] = 42
+	var capped: Dictionary = await architecture.get_all_models_state_async(opts)
+	assert_eq(
+		GFVariantData.get_option_string_name(capped, "phase"),
+		&"work_limit_exceeded"
+	)
+	assert_eq(
+		capped["model_metrics"]["steps"],
+		42
+	)
+	assert_false(capped.has("snapshot"))
+	architecture.dispose()
+
+
 func test_model_projection_round_trips_at_the_old_vector_expansion_boundary() -> void:
 	var architecture: GFArchitecture = GFArchitecture.new()
 	var model: VectorPayloadModel = VectorPayloadModel.new()
@@ -2956,7 +3249,7 @@ func test_async_model_capture_rejects_later_serializer_mutating_earlier_model() 
 	assert_true(await architecture.register_model_instance(victim))
 	assert_true(await architecture.register_model_instance(mutator))
 
-	var result: Dictionary = await (architecture.get_all_models_state_async({ "max_models_per_frame": 1, }))
+	var result: Dictionary = await (architecture.get_all_models_state_async({ "max_models_per_frame": 1, "allow_blocking_model_capture": true }))
 
 	_assert_unstable_capture_failure(result, "异步 Model capture")
 	assert_eq(
@@ -2997,7 +3290,7 @@ func test_async_global_capture_rejects_history_serializer_mutating_model() -> vo
 	assert_true(await architecture.register_model_instance(model))
 	assert_true(await architecture.register_utility_instance(history_store))
 
-	var result: Dictionary = await (architecture.get_global_snapshot_async({ "max_models_per_frame": 1, }))
+	var result: Dictionary = await (architecture.get_global_snapshot_async({ "max_models_per_frame": 1, "allow_blocking_model_capture": true }))
 
 	_assert_unstable_capture_failure(result, "异步 global capture")
 	assert_eq(
@@ -4532,6 +4825,11 @@ class AsyncCaptureModel extends GFModel:
 		return &"async_capture_model"
 
 
+	# 本夹具在捕获期间不改写已交付的视图。
+	func get_snapshot_source() -> Dictionary:
+		return { "immutable": true, "view": to_dict() }
+
+
 	func to_dict() -> Dictionary:
 		return { "value": 1 }
 
@@ -4539,6 +4837,11 @@ class AsyncCaptureModel extends GFModel:
 class AsyncCaptureModelPeer extends GFModel:
 	func get_save_key() -> StringName:
 		return &"async_capture_model_peer"
+
+
+	# 本夹具在捕获期间不改写已交付的视图。
+	func get_snapshot_source() -> Dictionary:
+		return { "immutable": true, "view": to_dict() }
 
 
 	func to_dict() -> Dictionary:
@@ -5028,6 +5331,11 @@ class LinkedModel extends GFModel:
 		return &"linked"
 
 
+	# 本夹具在捕获期间不改写已交付的视图。
+	func get_snapshot_source() -> Dictionary:
+		return { "immutable": true, "view": to_dict() }
+
+
 	func to_dict() -> Dictionary:
 		return state
 
@@ -5054,11 +5362,22 @@ class LinkedModel extends GFModel:
 class ConcurrentRestoreFirstModel extends GFModel:
 	var on_apply: Callable
 	var observe: Callable
-	var value: int = 0
+	var revision: int = 0
+	var value: int = 0:
+		set(next):
+			value = next
+			revision += 1
 	var writes: Array[int] = []
 
 	func get_save_key() -> StringName:
 		return &"concurrent_restore_first_model"
+
+
+	func get_snapshot_source() -> Dictionary:
+		return {
+			"revision": revision,
+			"view": { "value": value },
+		}
 
 
 	func to_dict() -> Dictionary:
@@ -5079,6 +5398,11 @@ class ConcurrentRestoreSecondModel extends GFModel:
 
 	func get_save_key() -> StringName:
 		return &"concurrent_restore_second_model"
+
+
+	# 本夹具在捕获期间不改写已交付的视图。
+	func get_snapshot_source() -> Dictionary:
+		return { "immutable": true, "view": to_dict() }
 
 
 	func to_dict() -> Dictionary:
@@ -5315,6 +5639,11 @@ class VectorPayloadModel extends GFModel:
 		return &"vectors"
 
 
+	# 本夹具在捕获期间不改写已交付的视图。
+	func get_snapshot_source() -> Dictionary:
+		return { "immutable": true, "view": to_dict() }
+
+
 	func to_dict() -> Dictionary:
 		return { "value": value }
 
@@ -5328,6 +5657,14 @@ class UnstableCaptureModel extends GFModel:
 
 	func get_save_key() -> StringName:
 		return &"unstable"
+
+
+	func get_snapshot_source() -> Dictionary:
+		reads += 1
+		return {
+			"revision": reads,
+			"view": { "value": reads },
+		}
 
 
 	func to_dict() -> Dictionary:

@@ -88,5 +88,9 @@ class VectorModel extends GFModel:
 		return &"vectors"
 
 
+	func get_snapshot_source() -> Dictionary:
+		return { "immutable": true, "view": to_dict() }
+
+
 	func to_dict() -> Dictionary:
 		return { "items": items }

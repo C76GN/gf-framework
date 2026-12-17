@@ -196,6 +196,33 @@ func get_save_key() -> StringName:
 	return &""
 
 
+## 为有帧预算的捕获取得常数成本的只读视图。默认不支持，不调用 to_dict()。
+## [br]
+## 项目须保证视图与 to_dict() 的持久化字段一致。不可变视图在整个捕获期间保持不变。
+## 可变视图的单调版本必须覆盖全部相关写入，包括嵌套原地修改和改后改回。此回调不得复制整棵树。
+## [br]
+## @api public
+## [br]
+## @since 13.0.0
+## [br]
+## @return 空字典表示不支持，其他情况返回视图及其一致性凭证。
+## [br]
+## @schema return: Empty or {view: Dictionary, revision: nonnegative int} or {view: Dictionary, immutable: true}.
+func get_snapshot_source() -> Dictionary:
+	return {}
+
+
+## 显式选择值树投影。默认保留单个模型内的容器共享关系。捕获和恢复期间不得改变策略。
+## [br]
+## @api public
+## [br]
+## @since 13.0.0
+## [br]
+## @return 仅当持久化和恢复均无需容器共享时返回 true。
+func uses_snapshot_value_tree() -> bool:
+	return false
+
+
 ## 将此模型的状态序列化为字典，用于存档、状态快照等。
 ## 子类应重写此方法以包含所有需要持久化的字段。
 ## [br]
