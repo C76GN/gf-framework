@@ -2357,6 +2357,10 @@
     "en": "A successful merge policy report must return a Dictionary in data.",
     "zh_CN": "合并策略成功报告的 data 必须是 Dictionary。"
   },
+  "config_pipeline.validation.invalid_merge_parent": {
+    "en": "XLSX mergeCell must occur under worksheet/mergeCells.",
+    "zh_CN": "XLSX 的 mergeCell 必须位于 worksheet/mergeCells 下。"
+  },
   "config_pipeline.validation.invalid_merged_range": {
     "en": "Invalid XLSX merged range: %s.",
     "zh_CN": "XLSX 合并区域无效：%s。"
@@ -2389,13 +2393,21 @@
     "en": "The value does not match the declared scalar type.",
     "zh_CN": "值不符合声明的标量类型。"
   },
+  "config_pipeline.validation.invalid_shared_item": {
+    "en": "XLSX shared string items must be direct children of sst.",
+    "zh_CN": "XLSX 共享字符串项必须直接位于 sst 下。"
+  },
+  "config_pipeline.validation.invalid_sheet_data": {
+    "en": "XLSX sheetData must occur once directly under worksheet.",
+    "zh_CN": "XLSX 的 sheetData 必须直接位于 worksheet 下且只出现一次。"
+  },
   "config_pipeline.validation.invalid_sheet_names": {
     "en": "sheet_names must contain unique non-empty strings.",
     "zh_CN": "sheet_names 只能包含唯一的非空字符串。"
   },
   "config_pipeline.validation.invalid_sheet_row_reference": {
-    "en": "Structured XLSX requires explicit positive row references.",
-    "zh_CN": "结构化 XLSX 需要显式的正数行号。"
+    "en": "XLSX row references must be decimal integers from 1 to 1048576 without leading zeros.",
+    "zh_CN": "XLSX 行号必须是 1 到 1048576 之间无前导零的十进制整数。"
   },
   "config_pipeline.validation.invalid_sheet_rows": {
     "en": "XLSX rows must be unique children of sheetData.",

@@ -26,7 +26,7 @@ const STAGE_ID: String = "gf.config.layout.builtin"
 ## @api public
 ## [br]
 ## @since 9.0.0
-const IMPLEMENTATION_VERSION: int = 18
+const IMPLEMENTATION_VERSION: int = 19
 
 ## XLSX 单个 ZIP 条目默认允许的压缩或解压字节数。
 ## [br]
@@ -111,10 +111,10 @@ const _ARCHIVE_READER_PATH: String = "res://addons/gf/extensions/archive/runtime
 ## @api private
 var _archive_reader: Script
 
-## 在需要读取工作簿关系时编译一次。
+## 首次检查 XML 命名空间前缀或工作簿关系标识时编译。
 ## [br]
 ## @api private
-var _relation_id_pattern: RegEx
+var _ncname_pattern: RegEx
 
 
 # --- Godot 生命周期方法 ---
@@ -767,6 +767,12 @@ func _read_xlsx_shared_strings(
 		if node_type == XMLParser.NODE_ELEMENT:
 			var node_name: String = _xlsx_local_name(parser.get_node_name())
 			if node_name == "si":
+				if strict and not parser.has_parents(["sst"]):
+					return _make_xlsx_shared_strings_result(
+						false,
+						result,
+						GFDiagnosticMessage.create("config_pipeline.validation.invalid_shared_item", "XLSX shared string items must be direct children of sst.")
+					)
 				in_shared_string = not parser.is_empty()
 				in_text = false
 				current_text = ""
@@ -1238,9 +1244,7 @@ func _index_xlsx_relationship(
 	index: Dictionary
 ) -> bool:
 	var relation_id: String = _get_xml_attribute(parser, "Id")
-	if _relation_id_pattern == null:
-		_relation_id_pattern = RegEx.create_from_string(r"\A" + _XML_NCNAME + r"\z")
-	if seen.has(relation_id) or _relation_id_pattern.search(relation_id) == null:
+	if seen.has(relation_id) or not _valid_xlsx_ncname(relation_id):
 		return false
 	seen[relation_id] = true
 	var relation_type: String = _get_xml_attribute(parser, "Type")
@@ -1454,6 +1458,7 @@ func _parse_xlsx_sheet(
 	var strict: bool = GFVariantData.get_option_bool(options, "strict")
 	var value_source: String = ""
 	var seen_rows: Dictionary[int, bool] = {}
+	var seen_sheet_data: bool = false
 	var in_value: bool = false
 	var in_inline_text: bool = false
 
@@ -1497,13 +1502,37 @@ func _parse_xlsx_sheet(
 			current_cell_value += parser.character_data()
 		if node_type == XMLParser.NODE_ELEMENT:
 			var node_name: String = _xlsx_local_name(parser.get_node_name())
-			if node_name == "row":
+			if strict and node_name == "sheetData":
+				if seen_sheet_data or not parser.has_parents(["worksheet"]):
+					return _make_xlsx_parse_failure(
+						GFDiagnosticMessage.create("config_pipeline.validation.invalid_sheet_data", "XLSX sheetData must occur once directly under worksheet."),
+						GFVariantData.get_option_string(options, "source")
+					)
+				seen_sheet_data = true
+			elif node_name == "row":
 				row_fallback_number += 1
 				var row_reference: String = _get_xml_attribute(parser, "r")
-				current_row_number = _parse_positive_int(row_reference, row_fallback_number)
+				# 只有缺省行号可以按位置推断。显式空串、符号和前导零不能进入回退分支。
+				if (
+					structured
+					or (
+						strict
+						and parser.has_attribute("r")
+					)
+				):
+					current_row_number = _xlsx_row_number(row_reference)
+					if current_row_number == 0:
+						return _make_xlsx_parse_failure(
+							GFDiagnosticMessage.create("config_pipeline.validation.invalid_sheet_row_reference", "XLSX row references must be decimal integers from 1 to 1048576 without leading zeros."),
+							GFVariantData.get_option_string(options, "source"),
+							row_fallback_number,
+							1
+						)
+				else:
+					current_row_number = _parse_positive_int(row_reference, row_fallback_number)
 				current_cells = {}
 				if strict:
-					if seen_rows.has(current_row_number) or parser.owner != "sheetData":
+					if seen_rows.has(current_row_number) or not parser.has_parents(["worksheet", "sheetData"]):
 						return _make_xlsx_parse_failure(
 							GFDiagnosticMessage.create("config_pipeline.validation.invalid_sheet_rows", "XLSX rows must be unique children of sheetData."),
 							GFVariantData.get_option_string(options, "source"),
@@ -1512,11 +1541,6 @@ func _parse_xlsx_sheet(
 						)
 					seen_rows[current_row_number] = true
 				if structured:
-					if not row_reference.is_valid_int() or row_reference.to_int() <= 0:
-						return _make_xlsx_parse_failure(
-							GFDiagnosticMessage.create("config_pipeline.validation.invalid_sheet_row_reference", "Structured XLSX requires explicit positive row references."),
-							GFVariantData.get_option_string(options, "source")
-						)
 					if parser.is_empty():
 						if _is_xlsx_limit_exceeded(
 							rows.size() + 1,
@@ -1536,7 +1560,13 @@ func _parse_xlsx_sheet(
 				if structured or strict:
 					var coordinate: Vector2i = _parse_xlsx_coordinate(current_cell_ref)
 					if (
-						parser.owner != "row"
+						not parser.has_parents(
+							[
+								"worksheet",
+								"sheetData",
+								"row",
+							]
+						)
 						or coordinate.x != current_row_number
 						or coordinate.y <= 0
 						or current_cells.has(coordinate.y - 1)
@@ -1557,7 +1587,14 @@ func _parse_xlsx_sheet(
 					strict
 					and (
 						not in_cell
-						or parser.owner != "c"
+						or not parser.has_parents(
+							[
+								"worksheet",
+								"sheetData",
+								"row",
+								"c",
+							]
+						)
 						or not value_source.is_empty()
 						or (node_name == "is") != (current_cell_type == "inlineStr")
 					)
@@ -1589,6 +1626,11 @@ func _parse_xlsx_sheet(
 					)
 				in_inline_text = compatible and not parser.is_empty()
 			elif structured and node_name == "mergeCell":
+				if strict and not parser.has_parents(["worksheet", "mergeCells"]):
+					return _make_xlsx_parse_failure(
+						GFDiagnosticMessage.create("config_pipeline.validation.invalid_merge_parent", "XLSX mergeCell must occur under worksheet/mergeCells."),
+						GFVariantData.get_option_string(options, "source")
+					)
 				var merge_ref: String = _get_xml_attribute(parser, "ref")
 				var range_result: Dictionary = _parse_xlsx_merge_range(merge_ref)
 				if range_result.is_empty():
@@ -1836,13 +1878,27 @@ func _parse_xlsx_coordinate(text: String) -> Vector2i:
 		index += 1
 	if column <= 0 or index == text.length():
 		return Vector2i.ZERO
-	var row_text: String = text.substr(index)
-	if row_text.begins_with("0") or not row_text.is_valid_int():
-		return Vector2i.ZERO
-	var row: int = row_text.to_int()
-	if row <= 0 or row > 1048576:
-		return Vector2i.ZERO
-	return Vector2i(row, column)
+	var row: int = _xlsx_row_number(text.substr(index))
+	return Vector2i(row, column) if row > 0 else Vector2i.ZERO
+
+
+## 行号与单元格坐标使用同一套 ASCII 十进制语法，越界或非法时返回零。
+## [br]
+## @api private
+func _xlsx_row_number(text: String) -> int:
+	if (
+		text.is_empty()
+		or text.length() > 7
+		or text.begins_with("0")
+	):
+		return 0
+	var row: int = 0
+	for index: int in text.length():
+		var digit: int = text.unicode_at(index) - 48
+		if digit < 0 or digit > 9:
+			return 0
+		row = row * 10 + digit
+	return row if row <= 1048576 else 0
 
 
 ## 按 Unicode 码点累计 UTF-8 字节，避免创建完整编码副本；每 1024 个字符消耗一个工作单位，失败返回负数。
@@ -2105,6 +2161,15 @@ func _xlsx_relation_id(parser: XMLParser) -> String:
 	return ""
 
 
+## 关系标识和命名空间前缀都使用不含冒号的 XML 名称。
+## [br]
+## @api private
+func _valid_xlsx_ncname(value: String) -> bool:
+	if _ncname_pattern == null:
+		_ncname_pattern = RegEx.create_from_string(r"\A" + _XML_NCNAME + r"\z")
+	return _ncname_pattern.search(value) != null
+
+
 ## 仅保存本层发生的绑定变动，空元素也必须在本次读取后恢复父级作用域。
 ## [br]
 ## @api private
@@ -2121,7 +2186,10 @@ func _xlsx_bind_namespaces(
 		var uri: String = parser.get_attribute_value(index)
 		if (
 			previous.has(prefix)
-			or prefix.contains(":")
+			or (
+				key != "xmlns"
+				and not _valid_xlsx_ncname(prefix)
+			)
 			or prefix == "xmlns"
 			or uri == "http://www.w3.org/2000/xmlns/"
 		):
@@ -2330,7 +2398,8 @@ func _xlsx_validate_markup_and_strip_instructions(bytes: PackedByteArray, budget
 	if bytes.find(0) >= 0:
 		return PackedByteArray()
 	var xml: String = bytes.get_string_from_utf8()
-	var marker: RegEx = RegEx.create_from_string(r"<!--|<!\[CDATA\[|<\?")
+	# XMLParser 会原样保留未声明的实体。先跳过注释、CDATA 和处理指令，再拒绝不完整的字符引用。
+	var marker: RegEx = RegEx.create_from_string(r"<!--|<!\[CDATA\[|<\?|&(?!(?:amp|lt|gt|apos|quot|#[0-9]++|#x[0-9a-fA-F]++);)")
 	var instruction: RegEx = RegEx.create_from_string(r"\G<\?(?!(?i:xml)(?=[ \t\r\n?]))" + _XML_NCNAME + r"(?=[ \t\r\n]|\?>)")
 	var pieces: PackedStringArray = PackedStringArray()
 	var start: int = 0
@@ -2347,6 +2416,8 @@ func _xlsx_validate_markup_and_strip_instructions(bytes: PackedByteArray, budget
 		):
 			return PackedByteArray()
 		var opening: String = token.get_string()
+		if opening == "&":
+			return PackedByteArray()
 		if opening == "<!--":
 			position = _xlsx_comment_end(xml, offset)
 			if position < 0:
@@ -2804,6 +2875,22 @@ class _XlsxDocument extends XMLParser:
 		elif get_node_type() == XMLParser.NODE_ELEMENT_END:
 			_path.remove_at(_path.size() - 1)
 		return OK
+
+
+	## 仅用于开始标签。空元素没有入栈，两种形式都核对从根到父级的完整路径。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param expected: 从根开始的父级路径。
+	## [br]
+	## @return 整条路径是否精确匹配。
+	func has_parents(expected: PackedStringArray) -> bool:
+		if _path.size() != expected.size() + int(not is_empty()):
+			return false
+		for index: int in expected.size():
+			if _path[index] != expected[index]:
+				return false
+		return true
 
 
 	## 只有直接文本和富文本片段可以提供字符串内容。

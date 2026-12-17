@@ -1362,6 +1362,10 @@ func test_strict_xlsx_reads_only_declared_workbook_and_shared_strings() -> void:
 		},
 		{ "types": types.replace("spreadsheetml.sharedStrings+xml", "spreadsheetml.styles+xml") },
 		{ "sheet": sheet.replace("apple", "ap<?audit x >ple") },
+		{ "strings": strings.replace("<si>", '<q:preview xmlns:q="urn:preview"><si><t>WRONG</t></si></q:preview><si>') },
+		{ "strings": strings.replace("</si>", "<si><t>WRONG</t></si></si>") },
+		{ "strings": strings.replace("<si>", "<si><preview><r><t>WRONG</t></r></preview>") },
+		{ "expect": "pear", "strings": strings.replace("<si>", '<extLst><ext uri="urn:sample"><si><t>WRONG</t></si></ext></extLst><si>') },
 	]
 	for variant: Dictionary in variants:
 		parts["current/_rels/book.xml.rels"] = variant.get("rels", rels)
@@ -1736,9 +1740,27 @@ func test_strict_xlsx_export_rejects_ambiguous_sources_and_keeps_the_last_good_r
 	var sheet: String = _xlsx_sheet_xml(rows).replace('t="inlineStr"><is><t>9</t></is>', 't="n"><v>9</v>')
 	var plain: String = "<is><t>ABC</t></is>"
 	var nested: String = '<q:label xmlns:q="urn:metadata"><![CDATA[0]]></q:label>'
+	var extra: String = '<sheetData><row r="3"><c r="A3"><v>999</v></c><c r="B3" t="inlineStr"><is><t>EXTRA</t></is></c><c r="C3"><v>9</v></c></row></sheetData>'
 	var fixtures: Array[String] = [
 		sheet,
 		sheet.replace("<v>9</v>", "<v>9<!--split--><![CDATA[0]]></v>"),
+		sheet.replace('<row r="2">', '<row r="!bad">'),
+		sheet.replace('<row r="2">', '<row r="">'),
+		sheet.replace('<row r="2">', '<row r="+2">'),
+		sheet.replace('<row r="2">', '<row r="02">'),
+		sheet.replace('<row r="2">', '<row r="1048577">'),
+		sheet.replace('r="B2"', 'r="B+2"'),
+		sheet.replace('r="B2"', 'r="B02"'),
+		sheet.replace("ABC", "A&bogus;B"),
+		sheet.replace(
+			"</worksheet>",
+			extra + "</worksheet>"
+		),
+		sheet.replace(
+			"</worksheet>",
+			'<q:preview xmlns:q="urn:preview">' + extra + "</q:preview></worksheet>"
+		),
+		sheet.replace("<sheetData>", '<1:sheetData xmlns:1="http://schemas.openxmlformats.org/spreadsheetml/2006/main">').replace("</sheetData>", "</1:sheetData>"),
 		sheet.replace(
 			"<v>9</v>",
 			"<v>9" + nested + "</v>"
