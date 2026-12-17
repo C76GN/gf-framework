@@ -13,7 +13,9 @@ snapshots.capture({ "reason": "before_preview" })
 snapshots.step_back()
 ```
 
-默认捕获、读取历史和回退时，框架保留单个 Model 或单条命令内的共享容器。读取返回独立副本，修改副本不会改动历史。手动传给 `push_snapshot()` 的值、自定义捕获回调的返回值和元数据仍按值树复制，共享容器会展开。所有入口沿用 `GFVariantData.copy_value()` 的默认准入预算。
+默认捕获、读取历史和回退时，框架保留单个 Model 或单条命令内的共享容器。读取返回独立副本，修改副本不会改动历史。手动传给 `push_snapshot()` 的值、自定义捕获回调的返回值和元数据仍按值树复制，共享容器会展开。所有入口沿用 `GFVariantData.copy_value()` 的默认准入预算。每份记录保留写入时的复制方式。手动快照、回调快照和元数据读取只复制值树，根节点是数组或字典时都无需查找共享引用。
+
+可运行 `godot --headless --script res://tools/benchmarks/snapshot_history.gd`，对照字典和数组两种根节点下同值独立记录的读取耗时。基准只计时 `get_current_snapshot()`，分别报告三次读数及中位数。
 
 如果状态不在 `GFArchitecture` 里，使用 `configure(capture_callback, restore_callback, options)` 明确传入捕获和恢复逻辑。
 

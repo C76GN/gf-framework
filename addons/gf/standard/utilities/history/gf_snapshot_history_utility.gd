@@ -255,7 +255,7 @@ func restore_index(index: int) -> bool:
 		return false
 
 	var record: Dictionary = _snapshots[index]
-	if not _restore_data(_get_record_data(record)):
+	if not _restore_record(record):
 		return false
 	if index >= _snapshots.size() or not is_same(
 		_snapshots[index],
@@ -390,14 +390,15 @@ func _push_snapshot(
 	var record: Dictionary = _make_record(
 		snapshot_id,
 		data if from_architecture else captured_data["value"],
-		owned_metadata
+		owned_metadata,
+		from_architecture
 	)
 	_snapshots.append(record)
 	_current_index = _snapshots.size() - 1
 	var _trim_history_result_162: Variant = _trim_history()
 	snapshot_recorded.emit(
 		snapshot_id,
-		GFVariantData.as_dictionary(_duplicate_snapshot_payload(record["metadata"]))
+		GFVariantData.as_dictionary(GFVariantData.duplicate_variant(owned_metadata))
 	)
 	_emit_history_changed()
 	return snapshot_id
@@ -461,11 +462,12 @@ func _get_callable_option(options: Dictionary, key: String) -> Callable:
 ## [br]
 ## @api private
 ## [br]
-func _restore_data(data: Variant) -> bool:
+func _restore_record(record: Dictionary) -> bool:
 	if _restore_callback.is_valid():
-		var result: Variant = _restore_callback.call(_duplicate_snapshot_payload(data))
+		var result: Variant = _restore_callback.call(_duplicate_snapshot_payload(record))
 		return result != false
 
+	var data: Variant = _get_record_data(record)
 	var architecture: GFArchitecture = _get_architecture_or_null()
 	if (
 		architecture != null
@@ -499,13 +501,15 @@ func _restore_data(data: Variant) -> bool:
 func _make_record(
 	snapshot_id: int,
 	data: Variant,
-	metadata: Dictionary
+	metadata: Dictionary,
+	from_architecture: bool
 ) -> Dictionary:
 	return {
 		"id": snapshot_id,
 		"created_at_unix": int(Time.get_unix_time_from_system()),
 		"metadata": metadata,
 		"data": data,
+		"from_architecture": from_architecture,
 	}
 
 
@@ -517,17 +521,18 @@ func _duplicate_record(record: Dictionary) -> Dictionary:
 	return {
 		"id": _get_record_id(record),
 		"created_at_unix": _get_record_created_at_unix(record),
-		"metadata": _duplicate_snapshot_payload(_get_record_metadata(record)),
-		"data": _duplicate_snapshot_payload(_get_record_data(record)),
+		"metadata": GFVariantData.duplicate_variant(_get_record_metadata(record)),
+		"data": _duplicate_snapshot_payload(record),
 	}
 
 
-## 统一委托 GFVariantData 复制快照载荷。
+## 按写入时的契约复制数据。手工和回调快照已展开为值树，换回调不改变历史记录的复制方式。
 ## [br]
 ## @api private
 ## [br]
-func _duplicate_snapshot_payload(value: Variant) -> Variant:
-	if value is Dictionary:
+func _duplicate_snapshot_payload(record: Dictionary) -> Variant:
+	var value: Variant = _get_record_data(record)
+	if record["from_architecture"]:
 		var payload: Dictionary = value
 		return _ACCESS.copy_snapshot(payload)
 	return GFVariantData.duplicate_variant(value)
@@ -572,7 +577,7 @@ func _restore_current_snapshot_after_trim() -> void:
 	var data: Variant = _get_record_data(record)
 	if not _has_restore_target(data):
 		return
-	var restored: bool = _restore_data(data)
+	var restored: bool = _restore_record(record)
 	if (
 		_current_index != expected_index
 		or expected_index >= _snapshots.size()

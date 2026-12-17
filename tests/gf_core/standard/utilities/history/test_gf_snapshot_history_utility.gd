@@ -391,7 +391,9 @@ func test_snapshot_timeline_keeps_architecture_links_and_detaches_public_reads()
 			)
 		)
 		restored[0]["hp"] = 0
-	var stored: Array = timeline.get_history()[0]["data"]["command_history"]["undo"][0]["snapshot"]["pair"]
+	var public_record: Dictionary = timeline.get_history()[0]
+	assert_false(public_record.has("from_architecture"))
+	var stored: Array = public_record["data"]["command_history"]["undo"][0]["snapshot"]["pair"]
 	assert_true(
 		is_same(
 			stored[0],
@@ -407,6 +409,43 @@ func test_snapshot_timeline_keeps_architecture_links_and_detaches_public_reads()
 	assert_true(timeline.step_forward())
 	assert_eq(commands.undo_count, 0)
 	assert_eq(model.state, {})
+	var manual: Dictionary = {
+		"models": {
+			"linked": {
+				"pair": [source, source],
+			},
+		},
+	}
+	assert_eq(
+		timeline.push_snapshot(manual, manual),
+		3
+	)
+	var observed: Array[bool] = []
+	timeline.configure(
+		Callable(),
+		func(payload: Dictionary) -> bool:
+			var items: Array = payload["models"]["linked"]["pair"]
+			observed.append(
+				is_same(
+					items[0],
+					items[1]
+				)
+			)
+			return true
+	)
+	assert_true(timeline.restore_index(0))
+	assert_true(timeline.restore_index(2))
+	assert_eq(
+		observed,
+		[true, false]
+	)
+	var metadata: Array = timeline.get_current_snapshot()["metadata"]["models"]["linked"]["pair"]
+	assert_false(
+		is_same(
+			metadata[0],
+			metadata[1]
+		)
+	)
 	arch.dispose()
 
 
