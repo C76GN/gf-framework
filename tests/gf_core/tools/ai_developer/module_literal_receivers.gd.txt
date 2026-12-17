@@ -52,16 +52,22 @@ func exact(flag: bool):
 		([Gf].front)().has_architecture(),
 		Callable(Gf, &"has_architecture").call(),
 		self.call(&"get_node", "/root/Gf").has_architecture(),
-		(self.callv)(&"get_node_or_null", ["/root/Gf"]).has_architecture(),
+		(self.callv)(
+			&"get_node_or_null",
+			["/root/Gf"]
+		).has_architecture(),
 		(Gf.call)(&"has_architecture"),
 		(Gf.callv)(&"has_architecture", []),
 		(get_node("/root/Gf")).call(&"has_architecture"),
 		((self.get_node).callv)(["/root/Gf"]).has_architecture(),
 		Callable(self, &"get_node").bind("/root/Gf").call().has_architecture(),
-		({"service": Gf}.get)("service").has_architecture(),
+		({ "service": Gf }.get)("service").has_architecture(),
 		((Gf.has_architecture))(),
 		(Callable(Gf, "has_architecture")).callv([]),
-		Callable(([self, Gf].back)(), &"has_architecture").call(),
+		Callable(
+			([self, Gf].back)(),
+			&"has_architecture"
+		).call(),
 		((self.get_node_or_null))(^"/root/Gf").has_architecture(),
 		{ ^"a/b": Gf }[^"a//b"].has_architecture(),
 		{ ^"a/b": Gf }.get(
@@ -251,10 +257,16 @@ func unrelated(key):
 		(get_node)(".").has_architecture(),
 		Callable(self, &"has_architecture").call(),
 		(self.call)(&"has_architecture"),
-		self.callv(&"get_node", ["."]).has_architecture(),
+		self.callv(
+			&"get_node",
+			["."]
+		).has_architecture(),
 		Callable(self, &"get_node").bind(".").call().has_architecture(),
 		([Gf, self].back)().has_architecture(),
-		Callable(([Gf, self].back)(), &"has_architecture").callv([]),
+		Callable(
+			([Gf, self].back)(),
+			&"has_architecture"
+		).callv([]),
 		{ ^"a/b": self }.get(^"a//b", Gf).has_architecture(),
 		{ ^"a/b": Gf }.get(^"/a/b", self).has_architecture(),
 		{ ^"a/b": Gf }.get(^"a/./b", self).has_architecture(),
