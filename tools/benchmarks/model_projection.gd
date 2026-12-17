@@ -38,6 +38,11 @@ func _run() -> void:
 		quit(1)
 		return
 	var args: PackedStringArray = OS.get_cmdline_user_args()
+	if args.has("restore"):
+		var passed: bool = await _measure_restore(architecture, model)
+		architecture.dispose()
+		quit(0 if passed else 1)
+		return
 	var modes: Array[String] = ["default", "values", "shared", "stepped", "guard"]
 	if not args.is_empty():
 		modes.assign(args)
@@ -107,12 +112,61 @@ func _run() -> void:
 	quit()
 
 
+# 同一脚本可在基线运行。读取量只统计实际交给 to_dict/from_dict 的行数，不估算引擎指令。
+func _measure_restore(architecture: GFArchitecture, model: ContainerModel) -> bool:
+	model.values = true
+	for count: int in [100, 2000, 4000, 8000]:
+		model.rows = []
+		for _index: int in count:
+			model.rows.append({})
+		var capture: Dictionary = architecture.get_all_models_state()
+		if not capture.get("ok", false):
+			return false
+		var state: Dictionary = capture["snapshot"]
+		for asynchronous: bool in [false, true]:
+			for sample: int in 3:
+				await process_frame
+				model.callback_usec = 0
+				model.callback_rows = 0
+				_frames = 1
+				_peak = 0
+				_running = true
+				_start = Time.get_ticks_usec()
+				var started: int = _start
+				var result: Dictionary
+				if asynchronous:
+					result = await architecture.restore_all_models_state_async(state, { "max_models_per_frame": 1 })
+				else:
+					result = architecture.restore_all_models_state(state)
+				_end_frame()
+				_running = false
+				var elapsed: int = Time.get_ticks_usec() - started
+				var ok: bool = result.get("ok", false) and model.rows.size() == count
+				if ok:
+					ok = not is_same(model.rows.front(), model.rows.back()) and not is_same(model.rows.front(), state["containers"]["rows"][0])
+				print("sample ", JSON.stringify({
+					"mode": "restore_async" if asynchronous else "restore",
+					"n": count,
+					"run": sample + 1,
+					"max_frame_us": _peak,
+					"frames": _frames,
+					"total_us": elapsed,
+					"callback_rows": model.callback_rows,
+					"callback_us": model.callback_usec,
+					"ok": ok,
+				}))
+				if not ok:
+					return false
+	return true
+
+
 # --- 内部类 ---
 
 class ContainerModel extends GFModel:
 	var rows: Array = []
 	var values: bool = false
 	var callback_usec: int = 0
+	var callback_rows: int = 0
 
 
 	func get_save_key() -> StringName:
@@ -132,6 +186,14 @@ class ContainerModel extends GFModel:
 
 	func to_dict() -> Dictionary:
 		var start: int = Time.get_ticks_usec()
+		callback_rows += rows.size()
 		var data: Dictionary = { "rows": rows }
 		callback_usec += Time.get_ticks_usec() - start
 		return data
+
+
+	func from_dict(data: Dictionary) -> void:
+		var start: int = Time.get_ticks_usec()
+		rows = data["rows"]
+		callback_rows += rows.size()
+		callback_usec += Time.get_ticks_usec() - start

@@ -380,6 +380,41 @@ static func accepts_dictionary(entry: Variant, types: PackedStringArray) -> bool
 	)
 
 
+## 已按值树投影通过深度、预算及无环检查的目标，逐位置脱离输入。浅副本保留类型约束。
+## [br]
+## @api framework_internal
+## [br]
+## @param value: 已校验的原始字典。
+## [br]
+## @schema value: Validated acyclic snapshot value tree.
+## [br]
+## @return 与原始值同类型的隔离目标。
+## [br]
+## @schema return: Detached typed value tree.
+static func copy_snapshot_tree(value: Dictionary) -> Dictionary:
+	var result: Dictionary = value.duplicate(false)
+	for key: Variant in value:
+		result[key] = _copy_tree_item(value[key])
+	return result
+
+
+## 值树中的每条边都独立复制。标量和 Packed 数组沿用原始类型。
+## [br]
+## @api private
+static func _copy_tree_item(value: Variant) -> Variant:
+	if value is Dictionary:
+		return copy_snapshot_tree(value)
+	if value is Array:
+		var items: Array = value
+		var result: Array = items.duplicate(false)
+		for i: int in items.size():
+			result[i] = _copy_tree_item(items[i])
+		return result
+	if _is_packed_array_type(typeof(value)):
+		return _duplicate_packed_array(value)
+	return value
+
+
 ## 复制已通过快照投影预算和无环检查的原始数据，保留容器类型和引用关系。
 ## [br]
 ## @api framework_internal

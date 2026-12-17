@@ -1097,8 +1097,6 @@ func _model_source_current(entry: Dictionary) -> bool:
 	if not _is_frozen_model_target_current(entry):
 		return false
 	var model: GFModel = _get_model_from_snapshot_entry(entry)
-	if model.uses_snapshot_value_tree() != entry["value_tree"]:
-		return false
 	if entry["revision"] == null:
 		return true
 	var source: Dictionary = model.get_snapshot_source()
@@ -1345,6 +1343,8 @@ func _is_frozen_model_target_current(entry: Dictionary) -> bool:
 		return false
 	var script_cls: Script = script_value
 	if _get_model_key(script_cls, model) != _GF_VARIANT_ACCESS_SCRIPT.get_option_string(entry, "key"):
+		return false
+	if entry.has("value_tree") and model.uses_snapshot_value_tree() != entry["value_tree"]:
 		return false
 	return _get_model_from_snapshot_entry(entry) == model
 
@@ -1787,6 +1787,10 @@ func _build_model_restore_plan(data: Dictionary) -> Dictionary:
 				"Model data must be a Dictionary: %s." % class_name_key
 			)
 		var restore_entry: Dictionary = entry.duplicate()
+		var value_tree: bool = model.uses_snapshot_value_tree()
+		restore_entry["value_tree"] = value_tree
+		# 两次读取同一位置，区分借出的现场容器与序列化时临时构造的容器。
+		var observed: Dictionary = model.to_dict() if value_tree else {}
 		var before: Dictionary = model.to_dict()
 		var target: Dictionary = data[class_name_key]
 		var before_json: _Projection = _project_model(model, before)
@@ -1798,9 +1802,16 @@ func _build_model_restore_plan(data: Dictionary) -> Dictionary:
 			)
 		restore_entry["before_json"] = before_json
 		restore_entry["target_json"] = target_json
-		restore_entry["before"] = _GF_VARIANT_ACCESS_SCRIPT.copy_snapshot(before)
-		restore_entry["target"] = _GF_VARIANT_ACCESS_SCRIPT.copy_snapshot(target)
-		if not _is_frozen_model_target_current(entry):
+		if value_tree:
+			var journal: _ValueTreeRollback = _ValueTreeRollback.new()
+			journal.remember(before, observed)
+			restore_entry["journal"] = journal
+			restore_entry["before"] = before.duplicate(false)
+			restore_entry["target"] = _GF_VARIANT_ACCESS_SCRIPT.copy_snapshot_tree(target)
+		else:
+			restore_entry["before"] = _GF_VARIANT_ACCESS_SCRIPT.copy_snapshot(before)
+			restore_entry["target"] = _GF_VARIANT_ACCESS_SCRIPT.copy_snapshot(target)
+		if not _is_frozen_model_target_current(restore_entry):
 			return _make_restore_failure(&"validate", "The Model snapshot target changed while reading the restore baseline.")
 		restore_entries.append(restore_entry)
 
@@ -1981,15 +1992,17 @@ func _model_restore_entries_match_state(entries: Array, state_field: String) -> 
 		var model: GFModel = _get_model_from_snapshot_entry(entry)
 		if model == null or not _is_frozen_model_target_current(entry):
 			return false
-		var current_state: _Projection = _project_model(
-			model,
-			model.to_dict()
-		)
+		var readback: Dictionary = model.to_dict()
+		var current_state: _Projection = _project_model(model, readback)
 		if not _is_frozen_model_target_current(entry):
 			return false
 		var expected_state: _Projection = entry[state_field + "_json"]
 		if not current_state.matches(expected_state):
 			return false
+		if state_field == "before" and entry.has("journal"):
+			var journal: _ValueTreeRollback = entry["journal"]
+			if not journal.matches_borrowed(readback):
+				return false
 	return _are_model_restore_targets_current(entries)
 
 
@@ -2012,6 +2025,9 @@ func _rollback_model_restore_entries(applied_entries: Array[Dictionary], transac
 			rolled_back = false
 			continue
 		var before: Dictionary = entry["before"]
+		if entry.has("journal"):
+			var journal: _ValueTreeRollback = entry["journal"]
+			journal.restore()
 		model.from_dict(before)
 		if not _is_frozen_model_target_current(entry):
 			rolled_back = false
@@ -2194,3 +2210,109 @@ func _get_model_key(script_cls: Script, model: GFModel = null) -> String:
 		return String(global_name)
 	push_error("[GFArchitecture][architecture.model_save_key_missing] A serializable Model has no stable identifier; declare class_name or override get_save_key().")
 	return ""
+
+
+## 值树恢复的现场日志。每个位置只记原容器和浅副本，父副本中的边仍指向原来的子容器。
+## 共享的容器可能出现多次，逆序重放同一内容即可，无需建立身份索引。
+## [br]
+## @api private
+class _ValueTreeRollback:
+	var _originals: Array = []
+	var _saved: Array = []
+	var _borrowed: Array[bool] = []
+	var _position: int = 0
+
+
+	## 保存已验证的现场。只比较同一位置，两次都由模型借出的引用需要在回滚后复核。
+	func remember(value: Variant, observed: Variant) -> void:
+		if not _is_container(value):
+			return
+		_borrowed.append(not _originals.is_empty() and is_same(value, observed))
+		_originals.append(value)
+		_saved.append(
+			_GF_VARIANT_ACCESS_SCRIPT.duplicate_graph(
+				value,
+				_GF_VARIANT_ACCESS_SCRIPT._is_packed_array_type(typeof(value))
+			)
+		)
+		if value is Dictionary:
+			var fields: Dictionary = value
+			var other: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.as_dictionary(observed)
+			for key: Variant in fields:
+				remember(
+					fields[key],
+					other.get(key)
+				)
+		elif value is Array:
+			var items: Array = value
+			var other: Array = _GF_VARIANT_ACCESS_SCRIPT.as_array(observed)
+			for i: int in items.size():
+				remember(
+					items[i],
+					other[i] if i < other.size() else null
+				)
+
+
+	## 先恢复孩子，再接回父节点。只读容器本身没有发生写入。
+	func restore() -> void:
+		for i: int in range(
+			_originals.size() - 1,
+			-1,
+			-1
+		):
+			var original: Variant = _originals[i]
+			var saved: Variant = _saved[i]
+			if original is Dictionary:
+				var fields: Dictionary = original
+				if not fields.is_read_only():
+					fields.assign(_GF_VARIANT_ACCESS_SCRIPT.as_dictionary(saved))
+			elif original is Array:
+				var items: Array = original
+				if not items.is_read_only():
+					items.assign(_GF_VARIANT_ACCESS_SCRIPT.as_array(saved))
+			elif original != saved:
+				original.clear()
+				original.append_array(saved)
+
+
+	## 值校验已经通过，再沿日志中的原始形状确认借出的引用没有被拆散。
+	func matches_borrowed(readback: Dictionary) -> bool:
+		_position = 0
+		return _match(readback) and _position == _saved.size()
+
+
+	func _match(value: Variant) -> bool:
+		if not _is_container(value):
+			return true
+		var i: int = _position
+		_position += 1
+		if i >= _saved.size() or typeof(value) != typeof(_saved[i]):
+			return false
+		if _borrowed[i] and not is_same(
+			value,
+			_originals[i]
+		):
+			return false
+		if value is Dictionary:
+			var fields: Dictionary = value
+			var saved: Dictionary = _saved[i]
+			if not fields.is_same_typed(saved):
+				return false
+			for key: Variant in saved:
+				if not fields.has(key) or not _match(fields[key]):
+					return false
+		elif value is Array:
+			var items: Array = value
+			var saved: Array = _saved[i]
+			if not items.is_same_typed(saved):
+				return false
+			for item: Variant in items:
+				if not _match(item):
+					return false
+		return true
+
+
+	func _is_container(value: Variant) -> bool:
+		if value is Dictionary or value is Array:
+			return true
+		return _GF_VARIANT_ACCESS_SCRIPT._is_packed_array_type(typeof(value))

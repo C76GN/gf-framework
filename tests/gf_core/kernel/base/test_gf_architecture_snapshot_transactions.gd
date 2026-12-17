@@ -2379,6 +2379,152 @@ func test_projected_values_and_real_lookalikes_under_shared_parents() -> void:
 	architecture.dispose()
 
 
+func test_value_tree_restore_detaches_typed_targets_and_restores_borrowed_edges_after_in_place_failure() -> void:
+	for asynchronous: bool in [false, true]:
+		var architecture: GFArchitecture = GFArchitecture.new()
+		var model: TreeRestoreModel = TreeRestoreModel.new()
+		assert_true(await architecture.register_model_instance(model))
+		var cells: Array[int] = [10]
+		var typed: Dictionary[StringName, int] = { &"amount": 3 }
+		var packed: PackedInt32Array = PackedInt32Array([10])
+		var target: Dictionary = {
+			"tree": {
+				"a": cells,
+				"b": cells,
+				"typed": typed,
+				"p": packed,
+				"q": packed,
+			},
+		}
+		var applied: Dictionary = await architecture.restore_all_models_state_async(target) if asynchronous else architecture.restore_all_models_state(target)
+		assert_true(GFVariantData.get_option_bool(applied, "ok"))
+		var restored: Array = model.state["a"]
+		var fields: Dictionary = model.state["typed"]
+		assert_true(restored.is_same_typed(cells))
+		assert_true(fields.is_same_typed(typed))
+		assert_true(model.state["p"] is PackedInt32Array)
+		restored[0] = 99
+		model.state["p"][0] = 88
+		assert_eq(
+			model.state["b"][0],
+			10
+		)
+		assert_eq(
+			model.state["q"][0],
+			10
+		)
+		assert_eq(
+			cells[0],
+			10
+		)
+		assert_eq(
+			packed[0],
+			10
+		)
+		model.state = {
+			"a": cells,
+			"b": cells,
+			"c": cells.duplicate(),
+			"p": packed,
+			"q": packed,
+			"typed": typed,
+		}
+		var captured: Dictionary = await architecture.get_global_snapshot_async()
+		assert_true(GFVariantData.get_option_bool(captured, "ok"))
+		var projected: Dictionary = captured["snapshot"]["models"]["tree"]
+		assert_false(
+			is_same(
+				projected["a"],
+				projected["b"]
+			)
+		)
+		var bad: Dictionary = captured["snapshot"]
+		bad["models"]["tree"] = { "reject": true }
+		var failed: Dictionary = await architecture.restore_global_snapshot_async(bad) if asynchronous else architecture.restore_global_snapshot(bad)
+		assert_false(GFVariantData.get_option_bool(failed, "ok"))
+		assert_true(
+			GFVariantData.get_option_bool(failed, "rolled_back"),
+			str(failed)
+		)
+		assert_eq(model.writes, 3)
+		assert_eq(
+			cells[0],
+			10
+		)
+		assert_eq(
+			packed[0],
+			10
+		)
+		assert_eq(
+			typed[&"amount"],
+			3
+		)
+		model.state["a"][0] = 42
+		model.state["p"][0] = 43
+		assert_eq(
+			model.state["b"][0],
+			42
+		)
+		assert_eq(
+			model.state["c"][0],
+			10
+		)
+		assert_eq(
+			model.state["q"][0],
+			43
+		)
+		assert_eq(
+			projected["a"][0],
+			10
+		)
+		model.split_rollback = true
+		var split: Dictionary = architecture.restore_global_snapshot(bad)
+		assert_false(GFVariantData.get_option_bool(split, "ok"))
+		assert_false(GFVariantData.get_option_bool(split, "rolled_back"))
+		architecture.dispose()
+
+
+func test_value_tree_restore_rejects_over_limit_or_cyclic_inputs_before_from_dict() -> void:
+	var architecture: GFArchitecture = GFArchitecture.new()
+	var model: TreeRestoreModel = TreeRestoreModel.new()
+	assert_true(await architecture.register_model_instance(model))
+	assert_true(architecture.configure_model_snapshot_limits({ "max_depth": 3, "max_nodes": 8 }))
+	var cycle: Array = []
+	cycle.append(cycle)
+	for bad: Variant in [
+		cycle,
+		[
+			[
+				[
+					[
+						[1],
+					],
+				],
+			],
+		],
+		PackedInt32Array(
+			[
+				1,
+				2,
+				3,
+				4,
+				5,
+				6,
+				7,
+			]
+		),
+	]:
+		var result: Dictionary = await architecture.restore_all_models_state_async(
+			{
+				"tree": { "bad": bad },
+			}
+		)
+		assert_false(GFVariantData.get_option_bool(result, "ok"))
+		assert_eq(model.writes, 0)
+	cycle.clear()
+	architecture.dispose()
+
+
 func test_packed_snapshot_links_survive_all_capture_paths_and_model_rollback() -> void:
 	for mode: String in [
 		"sync",
@@ -5327,6 +5473,42 @@ class HistoryCorruptingRollbackModel extends GFModel:
 				],
 				"redo": [],
 			}
+
+
+class TreeRestoreModel extends GFModel:
+	var state: Dictionary = {}
+	var writes: int = 0
+	var split_rollback: bool = false
+
+
+	func get_save_key() -> StringName:
+		return &"tree"
+
+
+	func get_snapshot_source() -> Dictionary:
+		return { "view": state, "revision": writes }
+
+
+	func uses_snapshot_value_tree() -> bool:
+		return true
+
+
+	func to_dict() -> Dictionary:
+		return state
+
+
+	func from_dict(data: Dictionary) -> void:
+		writes += 1
+		if data.has("reject"):
+			state["a"][0] = 1000
+			state["p"][0] = 2000
+			state["typed"][&"amount"] = 0
+			state.clear()
+			return
+		state = data
+		if split_rollback:
+			var a: Array = state["a"]
+			state["b"] = a.duplicate()
 
 
 class LinkedModel extends GFModel:
