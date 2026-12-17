@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<apiCatalog schemaVersion="3" name="GF Framework" sourceRoot="addons/gf" sourceDigest="042f9d7c18bdcdbea652f75e5ec59cb85c77ac1eb68c20cfc49c7b3074389b65" classCount="992" methodCount="8637" autoloadCount="1" autoloadMethodCount="65">
+<apiCatalog schemaVersion="3" name="GF Framework" sourceRoot="addons/gf" sourceDigest="e514f0e63e9c487ab30e8b23d4adb36af744ca8414f959ee75ae723131e05fbf" classCount="993" methodCount="8642" autoloadCount="1" autoloadMethodCount="65">
 	<module id="kernel" label="Kernel" classCount="86" methodCount="874" autoloadCount="1" autoloadMethodCount="65">
 		<class name="GFAccessGenerator" path="classes/GFAccessGenerator.xml" sourcePath="addons/gf/kernel/editor/gf_access_generator.gd" extends="RefCounted" />
 		<class name="GFArchitecture" path="classes/GFArchitecture.xml" sourcePath="addons/gf/kernel/core/gf_architecture.gd" extends="Object" />
@@ -89,7 +89,7 @@
 		<class name="GFWeakMethodInvocation" path="classes/GFWeakMethodInvocation.xml" sourcePath="addons/gf/kernel/core/gf_weak_method_invocation.gd" extends="RefCounted" />
 		<autoload name="Gf" path="autoloads/Gf.xml" sourcePath="addons/gf/kernel/core/gf.gd" extends="Node" packageId="gf.kernel" />
 	</module>
-	<module id="standard" label="Standard" classCount="528" methodCount="5191" autoloadCount="0" autoloadMethodCount="0">
+	<module id="standard" label="Standard" classCount="529" methodCount="5196" autoloadCount="0" autoloadMethodCount="0">
 		<class name="GFActivationTransaction" path="classes/GFActivationTransaction.xml" sourcePath="addons/gf/standard/foundation/policy/gf_activation_transaction.gd" extends="RefCounted" />
 		<class name="GFAnalyticsConfig" path="classes/GFAnalyticsConfig.xml" sourcePath="addons/gf/standard/utilities/analytics/gf_analytics_config.gd" extends="Resource" />
 		<class name="GFAnalyticsEventSchema" path="classes/GFAnalyticsEventSchema.xml" sourcePath="addons/gf/standard/utilities/analytics/gf_analytics_event_schema.gd" extends="Resource" />
@@ -379,6 +379,7 @@
 		<class name="GFPlatformRuntime" path="classes/GFPlatformRuntime.xml" sourcePath="addons/gf/standard/platform/gf_platform_runtime.gd" extends="GFUtility" />
 		<class name="GFPlatformRuntimeContext" path="classes/GFPlatformRuntimeContext.xml" sourcePath="addons/gf/standard/foundation/platform/gf_platform_runtime_context.gd" extends="Resource" />
 		<class name="GFPngPreview" path="classes/GFPngPreview.xml" sourcePath="addons/gf/standard/utilities/assets/gf_png_preview.gd" extends="RefCounted" />
+		<class name="GFPointGridIndex2D" path="classes/GFPointGridIndex2D.xml" sourcePath="addons/gf/standard/utilities/spatial/gf_point_grid_index_2d.gd" extends="RefCounted" />
 		<class name="GFPointerActivityUtility" path="classes/GFPointerActivityUtility.xml" sourcePath="addons/gf/standard/input/runtime/gf_pointer_activity_utility.gd" extends="GFUtility" />
 		<class name="GFPointerCapture" path="classes/GFPointerCapture.xml" sourcePath="addons/gf/standard/input/common/gf_pointer_capture.gd" extends="RefCounted" />
 		<class name="GFPointerGestureUtility" path="classes/GFPointerGestureUtility.xml" sourcePath="addons/gf/standard/input/runtime/gf_pointer_gesture_utility.gd" extends="GFUtility" />
