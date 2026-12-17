@@ -2832,6 +2832,7 @@ func configure_global_history_limits(limits: Dictionary) -> bool:
 ## 捕获成功的 snapshot 固定包含 `format_version` 与 `models`，注册完整命令历史
 ## 服务时还包含 Dictionary 形式的 `command_history`。任一捕获步骤失败时 Result
 ## 不包含 snapshot，持久化层不得提交失败结果。
+## 注册历史服务时，捕获前后要求同一服务空闲且版本一致。历史忙碌时返回 busy。
 ## [br]
 ## @api public
 ## [br]
@@ -2839,26 +2840,26 @@ func configure_global_history_limits(limits: Dictionary) -> bool:
 ## [br]
 ## @return 显式捕获 Result；成功时需取 `result.snapshot` 交给存储或恢复接口。
 ## [br]
-## @schema return: Dictionary with ok: bool, optional snapshot: Dictionary with format_version: int, models: Dictionary, and optional command_history: Dictionary, and error: String. A failed result never contains snapshot.
+## @schema return: Dictionary with ok: bool, optional snapshot: Dictionary with format_version: int, models: Dictionary, and optional command_history: Dictionary, and error: String. A failed result never contains snapshot. An optional phase: StringName identifies busy, validate or source_changed failures.
 func get_global_snapshot() -> Dictionary:
 	return _snapshot_coordinator.get_global_snapshot()
 
 
 ## 分帧获取整个框架的全局快照。
-## 默认在首次让帧前冻结并复核全部 Model 与命令历史，随后分批物化。
+## 默认在首次让帧前冻结并复核全部 Model 与命令历史，随后分批物化。交付前再次核实历史空闲且版本未变。
 ## 显式分帧时按批收集 Model，按步复制及投影历史，最后同步复核。来源变化时丢弃结果并按配置重试。
 ## [br]
 ## @api public
 ## [br]
 ## @since 5.0.0
 ## [br]
-## @param options: 默认按 max_models_per_frame 物化。显式提供正整数 history_steps_per_frame 时采用分帧捕获并复核版本，capture_retries 指定来源变化后的重试次数，默认零。
+## @param options: 默认按 max_models_per_frame 物化。显式提供正整数 history_steps_per_frame 时采用分帧捕获并复核版本，capture_retries 指定来源变化后的重试次数，默认零。历史忙时默认拒绝。history_wait 可显式指定最大等待帧数及可选取消视图。
 ## [br]
-## @schema options: Optional max_models_per_frame: int, history_steps_per_frame: positive int and capture_retries: nonnegative int.
+## @schema options: Optional max_models_per_frame: int, history_steps_per_frame: positive int, capture_retries: nonnegative int, history_wait: Dictionary with max_frames: positive int and optional cancel_token: GFCancellationView.
 ## [br]
 ## @return 显式捕获 Result；成功时需取 `result.snapshot` 交给存储或恢复接口。
 ## [br]
-## @schema return: Dictionary with ok: bool, optional snapshot: Dictionary with format_version: int, models: Dictionary, and optional command_history: Dictionary, and error: String. A failed result never contains snapshot.
+## @schema return: Dictionary with ok: bool, optional snapshot: Dictionary with format_version: int, models: Dictionary, and optional command_history: Dictionary, and error: String. A failed result never contains snapshot. An optional phase: StringName identifies busy, validate, source_changed, timeout or cancelled failures.
 func get_global_snapshot_async(options: Dictionary = {}) -> Dictionary:
 	return await _snapshot_coordinator.get_global_snapshot_async(options)
 

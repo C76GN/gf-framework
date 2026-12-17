@@ -12,6 +12,10 @@ const GF_ASYNC_CALL_SCRIPT = preload("res://addons/gf/kernel/core/gf_async_call.
 class InvalidHistoryProtocol extends RefCounted:
 	var calls: int = 0
 
+	func get_global_history_state() -> Dictionary:
+		return { "busy": false, "revision": 0 }
+
+
 	func serialize_full_history(_budget: GFExecutionBudget, _extra: int) -> Dictionary:
 		calls += 1
 		return { "ok": true, "data": {} }
@@ -20,6 +24,10 @@ class InvalidHistoryProtocol extends RefCounted:
 class HistoryReceiptStore extends RefCounted:
 	var receipt: Dictionary = {}
 	var calls: int = 0
+
+	func get_global_history_state() -> Dictionary:
+		return { "busy": false, "revision": 0 }
+
 
 	func serialize_full_history(_budget: GFExecutionBudget) -> Dictionary:
 		calls += 1
@@ -916,6 +924,275 @@ func test_model_limits_count_projected_nodes_and_restore_the_original_live_types
 		items
 	)
 	assert_true(model.value[0] is Vector3)
+	architecture.dispose()
+
+
+func test_global_save_requires_completed_execute_undo_and_redo_even_when_the_bytes_are_stable() -> void:
+	var architecture: GFArchitecture = GFArchitecture.new()
+	var model: ConcurrentRestoreFirstModel = ConcurrentRestoreFirstModel.new()
+	var history: GFCommandHistoryUtility = GFCommandHistoryUtility.new()
+	assert_true(await architecture.register_model_instance(model))
+	assert_true(await architecture.register_utility_instance(history))
+	model.value = 7
+	var cmd: PendingDelta = PendingDelta.new()
+	cmd.model = model
+	assert_true(
+		is_same(
+			cmd.try_set_snapshot_blocking(3).get("ok"),
+			true
+		)
+	)
+	var after_undo: Dictionary = {}
+	for operation: String in [
+		"execute",
+		"undo",
+		"redo",
+	]:
+		match operation:
+			"execute":
+				@warning_ignore("missing_await")
+				history.execute_command(cmd)
+			"undo":
+				@warning_ignore("missing_await", "return_value_discarded")
+				history.undo_last_async()
+			"redo":
+				@warning_ignore("missing_await", "return_value_discarded")
+				history.redo_async()
+		assert_eq(
+			model.value,
+			7 if operation == "undo" else 10
+		)
+		assert_true(
+			is_same(
+				history.serialize_full_history(null).get("ok"),
+				true
+			)
+		)
+		assert_true(
+			is_same(
+				history.serialize_history(null).get("ok"),
+				true
+			)
+		)
+		_assert_capture_busy_result(
+			architecture.get_global_snapshot(),
+			operation
+		)
+		_assert_capture_busy_result(
+			await architecture.get_global_snapshot_async(),
+			operation
+		)
+		var stepped: Dictionary = { "history_steps_per_frame": 16 }
+		_assert_capture_busy_result(
+			await architecture.get_global_snapshot_async(stepped),
+			operation
+		)
+		var options: Dictionary = {
+			"history_wait": { "max_frames": 8 },
+		}
+		if operation != "undo":
+			options.merge(stepped)
+		cmd.finish.call_deferred()
+		var waited: Dictionary = await architecture.get_global_snapshot_async(options)
+		assert_true(
+			is_same(
+				waited.get("ok"),
+				true
+			)
+		)
+		assert_eq(
+			history.undo_count,
+			0 if operation == "undo" else 1
+		)
+		assert_eq(
+			history.redo_count,
+			1 if operation == "undo" else 0
+		)
+		assert_eq(
+			architecture.get_global_snapshot(),
+			waited
+		)
+		assert_eq(
+			await architecture.get_global_snapshot_async(),
+			waited
+		)
+		assert_eq(
+			await architecture.get_global_snapshot_async(stepped),
+			waited
+		)
+		if operation == "undo":
+			after_undo = GFVariantData.as_dictionary(waited.get("snapshot"))
+	var restored: Dictionary = architecture.restore_global_snapshot(after_undo, _builder_with_default)
+	assert_true(
+		is_same(
+			restored.get("ok"),
+			true
+		)
+	)
+	assert_eq(model.value, 7)
+	assert_false(history.can_undo())
+	assert_true(history.can_redo())
+	architecture.dispose()
+
+
+func test_default_async_capture_discards_history_changed_during_materialization_and_rejects_notification_reentry() -> void:
+	var architecture: GFArchitecture = GFArchitecture.new()
+	var history: GFCommandHistoryUtility = GFCommandHistoryUtility.new()
+	assert_true(await architecture.register_model_instance(ConcurrentRestoreFirstModel.new()))
+	assert_true(await architecture.register_model_instance(ConcurrentRestoreSecondModel.new()))
+	assert_true(await architecture.register_utility_instance(history))
+	var observations: Array[Dictionary] = []
+	var observe: Callable = func(_state: Dictionary) -> void:
+		observations.append(architecture.get_global_snapshot())
+	var _connected: Error = history.history_changed.connect(observe) as Error
+	var command: GFUndoableCommand = GFUndoableCommand.new()
+	assert_true(
+		is_same(
+			command.try_set_snapshot_blocking(3).get("ok"),
+			true
+		)
+	)
+	history.record(command)
+	assert_false(observations.is_empty())
+	for result: Dictionary in observations:
+		_assert_capture_busy_result(result, "history_changed")
+	history.history_changed.disconnect(observe)
+	history.clear.call_deferred()
+	var stale: Dictionary = await architecture.get_global_snapshot_async({ "max_models_per_frame": 1 })
+	assert_true(
+		is_same(
+			stale.get("phase"),
+			&"source_changed"
+		)
+	)
+	assert_false(stale.has("snapshot"))
+	assert_eq(history.undo_count, 0)
+	assert_true(
+		is_same(
+			architecture.get_global_snapshot().get("ok"),
+			true
+		)
+	)
+	architecture.dispose()
+
+
+func test_history_wait_is_bounded_cancellable_and_does_not_lock_or_switch_services() -> void:
+	var architecture: GFArchitecture = GFArchitecture.new()
+	var key: StringName = GFArchitecture.SERVICE_COMMAND_HISTORY_STORE
+	var store: ObservedHistory = ObservedHistory.new()
+	store.state["busy"] = true
+	assert_true(architecture.register_service(key, store))
+	for invalid: Variant in [
+		null,
+		true,
+		{},
+		{ "max_frames": 0 },
+		{ "max_frames": 1.5 },
+		{ "max_frames": 1, "cancel_token": true },
+	]:
+		var rejected: Dictionary = await architecture.get_global_snapshot_async({ "history_wait": invalid })
+		assert_true(
+			is_same(
+				rejected.get("phase"),
+				&"validate"
+			)
+		)
+	var wait_options: Dictionary = {
+		"history_wait": { "max_frames": 2 },
+	}
+	var timeout: Dictionary = await architecture.get_global_snapshot_async(wait_options)
+	assert_true(
+		is_same(
+			timeout.get("phase"),
+			&"timeout"
+		)
+	)
+	assert_false(timeout.has("snapshot"))
+	var source: GFCancellationSource = GFCancellationSource.new()
+	var cancellable: Dictionary = {
+		"history_wait": { "max_frames": 8, "cancel_token": source.get_token() },
+	}
+	source.cancel.call_deferred()
+	for _attempt: int in 2:
+		var cancelled: Dictionary = await architecture.get_global_snapshot_async(cancellable)
+		assert_true(
+			is_same(
+				cancelled.get("phase"),
+				&"cancelled"
+			)
+		)
+		assert_false(cancelled.has("snapshot"))
+	var replacement: ObservedHistory = ObservedHistory.new()
+	var replace: Callable = func() -> void:
+		assert_true(architecture.unregister_service(key, store))
+		assert_true(architecture.register_service(key, replacement))
+		assert_true(
+			is_same(
+				architecture.get_global_snapshot().get("ok"),
+				true
+			)
+		)
+	replace.call_deferred()
+	var changed: Dictionary = await architecture.get_global_snapshot_async(wait_options)
+	assert_true(
+		is_same(
+			changed.get("phase"),
+			&"source_changed"
+		)
+	)
+	assert_false(changed.has("snapshot"))
+	assert_eq(store.reads, 0)
+	architecture.dispose()
+
+
+func test_global_save_rejects_missing_or_invalid_state_and_rechecks_even_for_unchanged_data() -> void:
+	var architecture: GFArchitecture = GFArchitecture.new()
+	var key: StringName = GFArchitecture.SERVICE_COMMAND_HISTORY_STORE
+	var old: ExportOnlyHistory = ExportOnlyHistory.new()
+	assert_true(architecture.register_service(key, old))
+	assert_true(
+		is_same(
+			architecture.get_global_snapshot().get("phase"),
+			&"validate"
+		)
+	)
+	assert_eq(old.reads, 0)
+	assert_true(architecture.unregister_service(key, old))
+	var store: ObservedHistory = ObservedHistory.new()
+	assert_true(architecture.register_service(key, store))
+	for invalid: Dictionary in [
+		{},
+		{ "busy": 1, "revision": 0 },
+		{ "busy": false, "revision": -1 },
+		{ "busy": false, "revision": "1" },
+	]:
+		store.state = invalid
+		var result: Dictionary = await architecture.get_global_snapshot_async()
+		assert_true(
+			is_same(
+				result.get("phase"),
+				&"validate"
+			)
+		)
+		assert_false(result.has("snapshot"))
+	assert_eq(store.reads, 0)
+	store.state = { "busy": false, "revision": 1 }
+	store.advance = true
+	for result: Dictionary in [architecture.get_global_snapshot(), await architecture.get_global_snapshot_async()]:
+		assert_true(
+			is_same(
+				result.get("phase"),
+				&"source_changed"
+			)
+		)
+		assert_false(result.has("snapshot"))
+	store.advance = false
+	assert_true(
+		is_same(
+			architecture.get_global_snapshot().get("ok"),
+			true
+		)
+	)
 	architecture.dispose()
 
 
@@ -3024,6 +3301,10 @@ class StableHistoryUtility extends GFUtility:
 		var _registered_service: bool = architecture.register_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE, self)
 
 
+	func get_global_history_state() -> Dictionary:
+		return { "busy": false, "revision": 0 }
+
+
 	func serialize_full_history(_budget: GFExecutionBudget) -> Dictionary:
 		return { "ok": true, "data": _state.duplicate(true) }
 
@@ -3119,6 +3400,10 @@ class CaptureModelMutatingHistoryUtility extends GFUtility:
 	func inject_dependencies(architecture: GFArchitecture) -> void:
 		super.inject_dependencies(architecture)
 		var _registered_service: bool = architecture.register_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE, self)
+
+
+	func get_global_history_state() -> Dictionary:
+		return { "busy": false, "revision": 0 }
 
 
 	func serialize_full_history(_budget: GFExecutionBudget) -> Dictionary:
@@ -3242,6 +3527,10 @@ class PassiveHistoryStore extends RefCounted:
 		],
 		"redo": [],
 	}
+
+	func get_global_history_state() -> Dictionary:
+		return { "busy": false, "revision": 0 }
+
 
 	func serialize_full_history(_budget: GFExecutionBudget) -> Dictionary:
 		return { "ok": true, "data": _state.duplicate(true) }
@@ -3536,6 +3825,10 @@ class RestoreReentrantCaptureModel extends GFModel:
 class CustomTransferBase extends RefCounted:
 	var checkpoints: int = 0
 
+	func get_global_history_state() -> Dictionary:
+		return { "busy": false, "revision": 0 }
+
+
 	func serialize_full_history(_budget: GFExecutionBudget) -> Dictionary:
 		return { "ok": true, "data": {} }
 
@@ -3676,3 +3969,46 @@ class UnstableCaptureModel extends GFModel:
 	func to_dict() -> Dictionary:
 		reads += 1
 		return { "value": reads }
+
+
+class PendingDelta extends GFUndoableCommand:
+	signal done(ok: bool)
+	var model: ConcurrentRestoreFirstModel
+
+	func execute() -> Variant:
+		model.value += 3
+		return done
+
+
+	func undo() -> Variant:
+		model.value -= 3
+		return done
+
+
+	func finish() -> void:
+		done.emit(true)
+
+
+class ExportOnlyHistory extends RefCounted:
+	var reads: int = 0
+
+	func serialize_full_history(_budget: GFExecutionBudget) -> Dictionary:
+		reads += 1
+		return {
+			"ok": true,
+			"data": { "undo": [], "redo": [] },
+		}
+
+
+class ObservedHistory extends ExportOnlyHistory:
+	var state: Dictionary = { "busy": false, "revision": 0 }
+	var advance: bool = false
+
+	func get_global_history_state() -> Dictionary:
+		return state
+
+
+	func serialize_full_history(budget: GFExecutionBudget) -> Dictionary:
+		if advance:
+			state["revision"] += 1
+		return super.serialize_full_history(budget)

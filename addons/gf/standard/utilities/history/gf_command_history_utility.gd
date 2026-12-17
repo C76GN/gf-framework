@@ -626,7 +626,7 @@ func validate_full_history(data: Dictionary, command_builder: Callable) -> Dicti
 ## [br]
 ## @schema return: Dictionary with two zero-argument Callables, matches and restore, both returning bool.
 func create_history_checkpoint() -> Dictionary:
-	if _is_processing_history_operation or _is_publishing_history_state:
+	if _global_history_busy():
 		return {}
 	var serial: int = _lifecycle_serial
 	var capacity: int = _max_history_size
@@ -637,8 +637,7 @@ func create_history_checkpoint() -> Dictionary:
 		return (
 			serial == _lifecycle_serial
 			and capacity == _max_history_size
-			and not _is_processing_history_operation
-			and not _is_publishing_history_state
+			and not _global_history_busy()
 			and versions == _history_command_state(undo, redo_entries)
 		)
 	var matches: Callable = func() -> bool:
@@ -757,6 +756,17 @@ func deserialize_full_history(
 	)
 
 
+## 只读全局保存状态，包含操作和通知的完整生命周期。独立导出仍可读取已提交的历史栈。
+## [br]
+## @api framework_internal
+## [br]
+## @return 全局保存的忙碌状态和单调版本。
+## [br]
+## @schema return: busy is a bool, revision is a nonnegative integer covering operations and lifecycle changes.
+func get_global_history_state() -> Dictionary:
+	return { "busy": _global_history_busy(), "revision": _history_revision + _lifecycle_serial }
+
+
 ## 向架构提供按步推进的双栈保存和最终版本检查。操作不锁定历史写入。
 ## [br]
 ## @api framework_internal
@@ -765,7 +775,7 @@ func deserialize_full_history(
 ## [br]
 ## @schema return: step(positive_steps) returns the history Result with error_kind pending while active. matches() verifies the captured generation.
 func begin_global_history_capture() -> Dictionary:
-	if _is_processing_history_operation or _is_publishing_history_state:
+	if _global_history_busy():
 		return {}
 	var serial: int = _lifecycle_serial
 	var revision: int = _history_revision
@@ -774,8 +784,7 @@ func begin_global_history_capture() -> Dictionary:
 	var matches: Callable = func() -> bool:
 		return (
 			_transfer_current(serial, revision)
-			and not _is_processing_history_operation
-			and not _is_publishing_history_state
+			and not _global_history_busy()
 			and versions == _history_command_state(_undo_stack, _redo_stack)
 		)
 	return { "step": _step_global_history.bind(operation), "matches": matches }
@@ -961,6 +970,13 @@ func _reset_history() -> void:
 	_active_operation_serial = 0
 	if previous_state != get_history_state():
 		_publish_history_changed()
+
+
+## 变更操作及只读通知结束前，Model 和历史不能一起交付。
+## [br]
+## @api private
+func _global_history_busy() -> bool:
+	return _is_processing_history_operation or _is_publishing_history_state
 
 
 ## 命令的快照版本与撤销就绪资格独立。失败、挂起和取消也会改变后者。

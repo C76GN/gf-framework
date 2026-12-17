@@ -684,8 +684,9 @@ func test_register_service_rejects_multiple_command_history_stores() -> void:
 
 	var snapshot: Dictionary = _capture_snapshot(arch.get_global_snapshot())
 
-	assert_true(
-		snapshot.has("command_history"),
+	assert_eq(
+		GF_VARIANT_ACCESS.get_option_dictionary(snapshot, "command_history"),
+		{ "provider": "first" },
 		"第二个服务 provider 被拒绝后，应继续使用第一个命令历史服务。"
 	)
 	assert_push_error("[GFArchitecture][architecture.service_already_registered] register_service failed: service_key is already registered: gf.kernel.command_history_store.")
@@ -880,10 +881,14 @@ class CompleteHistoryUtilityA:
 		var _registered_service: bool = architecture.register_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE, self)
 
 
+	func get_global_history_state() -> Dictionary:
+		return { "busy": false, "revision": 0 }
+
+
 	func serialize_full_history(_budget: GFExecutionBudget) -> Dictionary:
 		return {
 			"ok": true,
-			"data": { "complete": true },
+			"data": { "provider": "first" },
 		}
 
 
@@ -911,10 +916,14 @@ class CompleteHistoryUtilityB:
 		var _registered_service: bool = architecture.register_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE, self)
 
 
+	func get_global_history_state() -> Dictionary:
+		return { "busy": false, "revision": 0 }
+
+
 	func serialize_full_history(_budget: GFExecutionBudget) -> Dictionary:
 		return {
 			"ok": true,
-			"data": { "complete": true },
+			"data": { "provider": "second" },
 		}
 
 

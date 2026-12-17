@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFArchitecture" path="addons/gf/kernel/core/gf_architecture.gd" module="kernel" extends="Object" classDigest="c44ddf7ff61cdaada5dd53b5eec066cbc241c51bd938949fa4d730a8db8da57a">
+<class name="GFArchitecture" path="addons/gf/kernel/core/gf_architecture.gd" module="kernel" extends="Object" classDigest="21055d9ddb9f21170452baaa5a1a456b9bba05dcc5fe7a8e4cc78afc2f28a769">
 	<description>GFArchitecture: 管理 Model、System 和 Utility 的注册与生命周期的容器。
 生命周期遵循四阶段初始化协议：
 阶段一 (init)       ：各模块按声明依赖 DAG 执行自身内部变量初始化。
@@ -1253,25 +1253,26 @@ listener 携带 owner 时返回的句柄会绑定该 owner 生命周期。`once`
 			<description>获取整个框架的全局快照，包含所有 Model 状态以及可选命令历史记录。
 捕获成功的 snapshot 固定包含 `format_version` 与 `models`，注册完整命令历史
 服务时还包含 Dictionary 形式的 `command_history`。任一捕获步骤失败时 Result
-不包含 snapshot，持久化层不得提交失败结果。</description>
+不包含 snapshot，持久化层不得提交失败结果。
+注册历史服务时，捕获前后要求同一服务空闲且版本一致。历史忙碌时返回 busy。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">显式捕获 Result；成功时需取 `result.snapshot` 交给存储或恢复接口。</tag>
-				<tag name="schema">return: Dictionary with ok: bool, optional snapshot: Dictionary with format_version: int, models: Dictionary, and optional command_history: Dictionary, and error: String. A failed result never contains snapshot.</tag>
+				<tag name="schema">return: Dictionary with ok: bool, optional snapshot: Dictionary with format_version: int, models: Dictionary, and optional command_history: Dictionary, and error: String. A failed result never contains snapshot. An optional phase: StringName identifies busy, validate or source_changed failures.</tag>
 				<tag name="since">3.0.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="get_global_snapshot_async">
 			<signature>func get_global_snapshot_async(options: Dictionary = {}) -&gt; Dictionary:</signature>
 			<description>分帧获取整个框架的全局快照。
-默认在首次让帧前冻结并复核全部 Model 与命令历史，随后分批物化。
+默认在首次让帧前冻结并复核全部 Model 与命令历史，随后分批物化。交付前再次核实历史空闲且版本未变。
 显式分帧时按批收集 Model，按步复制及投影历史，最后同步复核。来源变化时丢弃结果并按配置重试。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="param">options: 默认按 max_models_per_frame 物化。显式提供正整数 history_steps_per_frame 时采用分帧捕获并复核版本，capture_retries 指定来源变化后的重试次数，默认零。</tag>
+				<tag name="param">options: 默认按 max_models_per_frame 物化。显式提供正整数 history_steps_per_frame 时采用分帧捕获并复核版本，capture_retries 指定来源变化后的重试次数，默认零。历史忙时默认拒绝。history_wait 可显式指定最大等待帧数及可选取消视图。</tag>
 				<tag name="return">显式捕获 Result；成功时需取 `result.snapshot` 交给存储或恢复接口。</tag>
-				<tag name="schema">options: Optional max_models_per_frame: int, history_steps_per_frame: positive int and capture_retries: nonnegative int.</tag>
-				<tag name="schema">return: Dictionary with ok: bool, optional snapshot: Dictionary with format_version: int, models: Dictionary, and optional command_history: Dictionary, and error: String. A failed result never contains snapshot.</tag>
+				<tag name="schema">options: Optional max_models_per_frame: int, history_steps_per_frame: positive int, capture_retries: nonnegative int, history_wait: Dictionary with max_frames: positive int and optional cancel_token: GFCancellationView.</tag>
+				<tag name="schema">return: Dictionary with ok: bool, optional snapshot: Dictionary with format_version: int, models: Dictionary, and optional command_history: Dictionary, and error: String. A failed result never contains snapshot. An optional phase: StringName identifies busy, validate, source_changed, timeout or cancelled failures.</tag>
 				<tag name="since">5.0.0</tag>
 			</tags>
 		</member>

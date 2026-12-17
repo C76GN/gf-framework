@@ -275,13 +275,21 @@ func restore_all_models_state_async(data: Dictionary, options: Dictionary = {}) 
 ## @return: 显式捕获 Result；成功时包含 snapshot，失败时不包含 snapshot；
 ## snapshot 事务忙时额外包含 phase=&"busy"。
 ## [br]
-## @schema return: Dictionary with ok: bool, optional snapshot: Dictionary with format_version, models, and optional command_history fields, error: String, and optional phase: StringName for busy transaction failures.
+## @schema return: Dictionary with ok: bool, optional snapshot: Dictionary with format_version, models, and optional command_history fields, error: String, and optional phase: StringName including busy, validate or source_changed.
 func get_global_snapshot() -> Dictionary:
 	var snapshot_generation: int = _begin_snapshot_transaction()
 	if snapshot_generation == 0:
 		return _make_capture_busy_failure()
-	var capture_result: Dictionary = _capture_global_snapshot()
-	return _finish_capture_transaction(snapshot_generation, capture_result)
+	var state: Dictionary = _read_global_history_state(_get_command_history_store())
+	var result: Dictionary = state
+	if state.get("ok", false):
+		var store: Object = state["store"]
+		var frozen: Dictionary = _freeze_global_snapshot(store)
+		result = _deliver_global_capture(
+			state,
+			_assemble_global_snapshot(frozen, frozen)
+		)
+	return _finish_capture_transaction(snapshot_generation, result)
 
 
 ## 分帧获取包含 Model 状态和可选命令历史的全局快照。
@@ -290,22 +298,57 @@ func get_global_snapshot() -> Dictionary:
 ## [br]
 ## @since 4.4.0
 ## [br]
-## @param options: 默认按 max_models_per_frame 物化。显式提供正整数 history_steps_per_frame 时采用分帧捕获并复核版本，capture_retries 指定来源变化后的重试次数，默认零。
+## @param options: 默认按 max_models_per_frame 物化。显式提供正整数 history_steps_per_frame 时采用分帧捕获并复核版本，capture_retries 指定来源变化后的重试次数，默认零。历史忙时默认拒绝。history_wait 可显式指定最大等待帧数及可选取消视图。
 ## [br]
-## @schema options: Optional max_models_per_frame: int, history_steps_per_frame: positive int and capture_retries: nonnegative int.
+## @schema options: Optional max_models_per_frame: int, history_steps_per_frame: positive int, capture_retries: nonnegative int, history_wait: Dictionary with max_frames: positive int and optional cancel_token: GFCancellationView.
 ## [br]
 ## 默认在首次让帧前完成冻结与反序复核。显式分帧模式在所有等待结束后同步复核 Model 和历史版本。
 ## [br]
 ## @return: 显式捕获 Result；成功时包含 snapshot，失败时不包含 snapshot；
 ## snapshot 事务忙时额外包含 phase=&"busy"。
 ## [br]
-## @schema return: Dictionary with ok: bool, optional snapshot: Dictionary with format_version, models, and optional command_history fields, error: String, and optional phase: StringName for busy transaction failures.
+## @schema return: Dictionary with ok: bool, optional snapshot: Dictionary with format_version, models, and optional command_history fields, error: String, and optional phase: StringName including busy, validate, source_changed, timeout or cancelled.
 func get_global_snapshot_async(options: Dictionary = {}) -> Dictionary:
-	var snapshot_generation: int = _begin_snapshot_transaction()
-	if snapshot_generation == 0:
+	if _active_snapshot_transaction_generation != 0:
 		return _make_capture_busy_failure()
-	var capture_result: Dictionary = await _capture_global_snapshot_async(options)
-	return _finish_capture_transaction(snapshot_generation, capture_result)
+	var schedule: Dictionary = _global_capture_schedule(options)
+	if not schedule.get("ok", false):
+		return schedule
+	var remaining: int = schedule["max_frames"]
+	var retries: int = schedule["retries"]
+	var tree: SceneTree = schedule["tree"]
+	var token: GFCancellationView = schedule["token"]
+	var generation: int = _begin_snapshot_transaction()
+	var waiting_for: Object = null
+	while generation != 0:
+		if token != null and token.is_cancel_requested():
+			return _finish_capture_transaction(
+				generation,
+				_make_capture_failure("Cancelled while waiting for stable command history.", &"cancelled")
+			)
+		var store: Object = _get_command_history_store()
+		if waiting_for != null and not is_same(waiting_for, store):
+			return _finish_capture_transaction(
+				generation,
+				_make_capture_failure("The command history service changed while waiting.", &"source_changed")
+			)
+		var attempt: Dictionary = await _try_global_capture(schedule, store)
+		if attempt.get("phase") == &"source_changed" and retries > 0:
+			# 重试仍属于同一个捕获事务，每次都重新读取 Model 和历史。
+			retries -= 1
+			await tree.process_frame
+			continue
+		var result: Dictionary = _finish_capture_transaction(generation, attempt)
+		if result.get("phase") != &"busy" or schedule["max_frames"] == 0:
+			return result
+		if remaining == 0:
+			return _make_capture_failure("Timed out waiting for stable command history.", &"timeout")
+		# 等历史操作完成时释放快照锁，继续前重新检查服务身份。
+		waiting_for = store
+		remaining -= 1
+		await tree.process_frame
+		generation = _begin_snapshot_transaction()
+	return _make_capture_busy_failure()
 
 
 ## 从全局快照中恢复 Model 状态和可选命令历史。
@@ -466,172 +509,171 @@ func _capture_all_models_state_async(options: Dictionary) -> Dictionary:
 	return await _materialize_frozen_model_capture(frozen_capture, options)
 
 
-## 冻结 Model 与可选命令历史，复核历史和 Model 未在序列化回调中变化后组装带格式版本的全局快照。
+## 所有全局保存共用同一准入条件。独立历史序列化的成功回执不能证明 Model 已经提交。
 ## [br]
 ## @api private
-func _capture_global_snapshot() -> Dictionary:
-	var frozen_models: Dictionary = _freeze_model_capture()
-	if not _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
-		frozen_models,
-		"ok",
-		false
-	):
-		return _make_capture_failure(
-			_GF_VARIANT_ACCESS_SCRIPT.get_option_string(
-				frozen_models,
-				"error",
-				"Model snapshot capture failed."
-			)
-		)
-
-	var frozen_history: Dictionary = {}
-	var has_history: bool = false
-	var history_util: Object = _get_command_history_store()
-	if history_util != null:
-		var history_result: Dictionary = _capture_history_state(history_util)
-		if not _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
-			history_result,
-			"ok",
-			false
-		):
-			return _make_capture_failure(
-				_GF_VARIANT_ACCESS_SCRIPT.get_option_string(
-					history_result,
-					"error",
-					"Command history snapshot capture failed."
-				)
-			)
-		frozen_history = history_result["snapshot"]
-		has_history = true
-
-	var stability_result: Dictionary = _verify_global_capture_stability(
-		frozen_models,
-		history_util,
-		frozen_history,
-		has_history
-	)
-	if not _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
-		stability_result,
-		"ok",
-		false
-	):
-		return stability_result
-
-	var snapshot: Dictionary = { "format_version": _SNAPSHOT_FORMAT_VERSION, "models": frozen_models["snapshot"], }
-	if has_history:
-		snapshot["command_history"] = frozen_history
-	return _make_capture_success(snapshot)
-
-
-## 先冻结并复核全局状态，再分帧物化 Model 副本；结束时确认历史存储仍为原目标，输出冻结的历史内容。
-## [br]
-## @api private
-func _capture_global_snapshot_async(options: Dictionary) -> Dictionary:
-	if options.has("history_steps_per_frame") or options.has("capture_retries"):
-		return await _capture_versioned(options)
-	var frozen_models: Dictionary = _freeze_model_capture()
-	if not _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
-		frozen_models,
-		"ok",
-		false
-	):
-		return _make_capture_failure(
-			_GF_VARIANT_ACCESS_SCRIPT.get_option_string(
-				frozen_models,
-				"error",
-				"Model snapshot capture failed."
-			)
-		)
-
-	var frozen_history: Dictionary = {}
-	var has_history: bool = false
-	var history_util: Object = _get_command_history_store()
-	if history_util != null:
-		var history_result: Dictionary = _capture_history_state(history_util)
-		if not _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
-			history_result,
-			"ok",
-			false
-		):
-			return _make_capture_failure(
-				_GF_VARIANT_ACCESS_SCRIPT.get_option_string(
-					history_result,
-					"error",
-					"Command history snapshot capture failed."
-				)
-			)
-		frozen_history = history_result["snapshot"]
-		has_history = true
-
-	var stability_result: Dictionary = _verify_global_capture_stability(
-		frozen_models,
-		history_util,
-		frozen_history,
-		has_history
-	)
-	if not _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
-		stability_result,
-		"ok",
-		false
-	):
-		return stability_result
-
-	var models_result: Dictionary = await _materialize_frozen_model_capture(frozen_models, options)
-	if not _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
-		models_result,
-		"ok",
-		false
-	):
-		return models_result
-	if has_history and not _is_command_history_store_current(history_util):
-		return _make_capture_failure("The command history storage target changed while the global snapshot waited between frames.")
-	var snapshot: Dictionary = { "format_version": _SNAPSHOT_FORMAT_VERSION, "models": models_result["snapshot"], }
-	if has_history:
-		snapshot["command_history"] = frozen_history
-	return _make_capture_success(snapshot)
-
-
-## 显式采用版本复核。只有来源变化可重试，每次重试从新的 Model 和历史版本开始。
-## [br]
-## @api private
-func _capture_versioned(options: Dictionary) -> Dictionary:
-	var steps: Variant = options.get("history_steps_per_frame")
-	var retries: Variant = options.get("capture_retries", 0)
+func _read_global_history_state(store: Object) -> Dictionary:
+	if store == null:
+		return {
+			"ok": true,
+			"store": null,
+			"revision": 0,
+		}
+	var read_state: Callable = Callable(store, "get_global_history_state")
+	if not _accepts_history_call(read_state, []):
+		return _make_capture_failure("Global saves require get_global_history_state().", &"validate")
+	var receipt: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.as_dictionary(_invoke_history(read_state, []))
+	if not _is_command_history_store_current(store):
+		return _make_capture_failure("The command history service changed.", &"source_changed")
+	var busy: Variant = receipt.get("busy")
+	var revision: Variant = receipt.get("revision")
 	if (
-		not steps is int
-		or steps <= 0
-		or not retries is int
-		or retries < 0
+		not busy is bool
+		or not revision is int
+		or revision < 0
 	):
-		return _make_capture_failure("Expected positive history_steps_per_frame and nonnegative capture_retries.", &"validate")
+		return _make_capture_failure("Invalid global history state.", &"validate")
+	if busy:
+		return _make_capture_failure("The command history has an unfinished operation or notification.", &"busy")
+	return {
+		"ok": true,
+		"store": store,
+		"revision": revision,
+	}
+
+
+## 最后一个业务回调和所有让帧结束后再检查。即使值相同，跨过一次历史事务也须放弃结果。
+## [br]
+## @api private
+func _deliver_global_capture(initial: Dictionary, result: Dictionary) -> Dictionary:
+	if not result.get("ok", false):
+		return result
+	var final_state: Dictionary = _read_global_history_state(_get_command_history_store())
+	if not final_state.get("ok", false):
+		return final_state
+	if not is_same(
+		initial["store"],
+		final_state["store"]
+	) or initial["revision"] != final_state["revision"]:
+		return _make_capture_failure("History changed during global capture.", &"source_changed")
+	return result
+
+
+## 同步及默认异步共用冻结和反序复核，先确定历史版本才读取首个 Model。
+## [br]
+## @api private
+func _freeze_global_snapshot(store: Object) -> Dictionary:
+	var frozen: Dictionary = _freeze_model_capture()
+	if not frozen.get("ok", false):
+		return frozen
+	var history: Dictionary = {}
+	if store != null:
+		var captured: Dictionary = _capture_history_state(store)
+		if not captured.get("ok", false):
+			return captured
+		history = captured["snapshot"]
+		frozen["history"] = history
+	var stable: Dictionary = _verify_global_capture_stability(
+		frozen,
+		store,
+		history,
+		store != null
+	)
+	return frozen if stable.get("ok", false) else stable
+
+
+## 只组装成功冻结和物化的内容，事务内部条目不会进入存档。
+## [br]
+## @api private
+func _assemble_global_snapshot(frozen: Dictionary, models: Dictionary) -> Dictionary:
+	if not models.get("ok", false):
+		return models
+	var snapshot: Dictionary = { "format_version": _SNAPSHOT_FORMAT_VERSION, "models": models["snapshot"] }
+	if frozen.has("history"):
+		snapshot["command_history"] = frozen["history"]
+	return _make_capture_success(snapshot)
+
+
+## 锁定本次调用的调度参数。等待额度跨全部尝试共用，显式分帧的重试次数单独计量。
+## [br]
+## @api private
+func _global_capture_schedule(options: Dictionary) -> Dictionary:
+	var steps: Variant = options.get("history_steps_per_frame", 0)
+	var retries: Variant = options.get("capture_retries", 0)
+	if options.has("history_steps_per_frame") or options.has("capture_retries"):
+		if (
+			not steps is int
+			or steps <= 0
+			or not retries is int
+			or retries < 0
+		):
+			return _make_capture_failure("Expected positive history_steps_per_frame and nonnegative capture_retries.", &"validate")
+	var frames: int = 0
+	var token: GFCancellationView = null
+	if options.has("history_wait"):
+		var policy: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.as_dictionary(options["history_wait"])
+		var limit: Variant = policy.get("max_frames")
+		var cancel: Variant = policy.get("cancel_token")
+		var invalid_token: bool = cancel != null and not cancel is GFCancellationView
+		if (
+			not limit is int
+			or limit <= 0
+			or invalid_token
+		):
+			return _make_capture_failure("history_wait requires positive max_frames and an optional cancellation view.", &"validate")
+		frames = limit
+		token = cancel
 	var tree: SceneTree = _get_scene_tree_or_null()
-	if tree == null:
-		return _make_capture_failure("Versioned history capture requires a SceneTree.", &"validate")
-	var frame_steps: int = steps
-	var remaining: int = retries
-	var per_frame: int = _get_snapshot_models_per_frame(options)
-	while true:
-		var result: Dictionary = await _capture_versioned_attempt(
+	var needs_tree: bool = steps > 0 or frames > 0
+	if tree == null and needs_tree:
+		return _make_capture_failure("Waiting or versioned capture requires a SceneTree.", &"validate")
+	return {
+		"ok": true,
+		"steps": steps,
+		"retries": retries,
+		"max_frames": frames,
+		"token": token,
+		"tree": tree,
+		"max_models_per_frame": _get_snapshot_models_per_frame(options),
+	}
+
+
+## 每轮捕获先验证历史可读，最后再次核实同一服务仍空闲且版本不变。
+## [br]
+## @api private
+func _try_global_capture(schedule: Dictionary, store: Object) -> Dictionary:
+	var state: Dictionary = _read_global_history_state(store)
+	if not state.get("ok", false):
+		return state
+	var steps: int = schedule["steps"]
+	var result: Dictionary
+	if steps > 0:
+		var tree: SceneTree = schedule["tree"]
+		var per_frame: int = schedule["max_models_per_frame"]
+		result = await _capture_versioned_attempt(
+			store,
 			tree,
-			frame_steps,
+			steps,
 			per_frame
 		)
-		if result.get("phase") != &"source_changed" or remaining == 0:
-			return result
-		remaining -= 1
-		await tree.process_frame
-	return _make_capture_failure("Snapshot capture interrupted.")
+	else:
+		var frozen: Dictionary = _freeze_global_snapshot(store)
+		if not frozen.get("ok", false):
+			return frozen
+		var models: Dictionary = await _materialize_frozen_model_capture(frozen, schedule)
+		result = _assemble_global_snapshot(frozen, models)
+	return _deliver_global_capture(state, result)
 
 
 ## 拍下历史版本后分批冻结 Model。所有等待结束后同步复核目标、Model 值和命令版本。
 ## [br]
 ## @api private
 func _capture_versioned_attempt(
+	store: Object,
 	tree: SceneTree,
 	steps: int,
 	per_frame: int
 ) -> Dictionary:
-	var store: Object = _get_command_history_store()
 	var has_history: bool = store != null
 	var step: Callable
 	var matches: Callable

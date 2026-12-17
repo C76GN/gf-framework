@@ -93,6 +93,9 @@
 
 ### 🐛 Bug 修复 (Fixed)
 
+- 全局保存拒绝异步执行、撤销或重做尚未完成的历史。即使两次读取内容相同，交付前也复核版本。
+- 模块 API 审计跟踪原生容器复制、切片、合并及字典键值投影后的来源。可能选中受限对象但来源不确定时保留未决证据。
+- XLSX 预检和导出拒绝非法 XML 字符引用及普通正文中的 `]]>`，严格模式按工作表和坐标报告无效原生布尔格。空白布尔格交由 Schema 处理。
 - 创建和校验任务定义时，模式和完成策略可直接传入 `GFQuestDefinition` 常量。持久化记录仍将两者保存为字符串，恢复时会检查包括身份字段在内的所有键类型。[任务定义](extensions/domain/quest-progress.md)
 - JSON 读取器为零字节文件、空字节数组和空文本返回相同的空内容摘要。空文档仍返回解析失败，不产生额外引擎错误。语法、数值和根类型错误优先于重名报告。
 
@@ -149,6 +152,8 @@
 
 ### 🔧 API 变动说明 (API Changes)
 
+- 注册历史服务后，[全局保存](kernel/architecture/snapshots-infrastructure.md#历史忙碌时保存)要求服务提供只读的 `get_global_history_state()`。两种异步保存可通过 `history_wait` 显式选择有限等待。
+- [配置流水线](editor/tools/config-pipeline.md)的布尔字段接受 `y/n`，保留 `on/off`，数值限 0 或 1。非法值始终报错。独立运行时的数值转换规则不变。
 - [撤销快照](standard/input-flow/command-sequence/undo-history.md)移除 `set_snapshot(data)`。同步写入必须传入 `try_set_snapshot(data, budget)` 所需的执行预算，或用 `try_set_snapshot_blocking(data)` 显式允许阻塞。跨帧操作通过 `begin_set_snapshot()` 交出独占来源，为每次推进分配独立额度。单次读回保留共享容器，预算按每次出现计费。写入的 `GFExecutionBudget` 从预检开始生效。共享索引按块读取文本和定宽 Packed 数组，减少等长但内容不同的记录之间的身份比较。复制时逐步释放候选索引。提交前复核单次和整次预算的取消令牌。恢复历史时，任一命令的撤销数据未就绪都会阻止替换原栈。需要完整计量时单独调用 `check_snapshot()`。空的对象类型容器也会被拒绝。
 - `GFExecutionBudget.cancel_token`、`bind_cancel_token()` 和纯数据复制的取消参数接受 `GFCancellationView`。`GFCancellationToken` 实现该协议，继续提供取消信号和元数据。
 - `GFRichTextValue.bbcode()` 接收独立的可信 Godot 片段，可通过变量或 token 解析器插入。边界错误时整段按文字显示。`replace_variables()` 会保留未解析显式 token 的两侧分隔符。
@@ -176,6 +181,8 @@
 
 ### 📘 升级指南 (Migration Guide)
 
+- 为自定义历史服务提供布尔 `busy` 和非负整数 `revision`。操作和通知完成前保持忙碌，操作边界、历史变更及重置均推进版本。缺少有效状态时全局保存返回 `validate`，独立导出继续可用。
+- 生成 XLSX 时将原生布尔值写为 `0` 或 `1`。要使用 `YES`、`true` 等文本，请填在普通格中并声明 `bool` 列。
 - `GFConfigAccessGenerator.trace_source_line()` 未发现显式索引时返回 `sheet_index = null`。需要实际页签位置时，请用 `GFConfigPipeline.trace_access_line()`。
 - 异步命令的 `should_record()` 现在收到[规范化完成参数](kernel/messaging/command-history/async-constraints.md)，与重做相同。原先检查 `Signal` 的钩子应改为检查发出的值。`execute_command()` 对外仍返回原始结果。
 - 请使用带命名空间和工作簿关系的完整 XLSX。显式 `sheet_index` 必须是范围内的非负整数。选表前检查页签关系、包级部件用途、内容类型及重复属性。声明工作簿的包关系不可缺失，共享字符串也须显式声明关系。允许独立图表页和对话框页，按原始页签索引定位，只导入选中的数据表。AI Developer 工具升级到契约 v7 和快照 v11。迁移前审阅模块依赖列表中的 `gf`，需要限制直接引用时在模块上显式配置 `gf_api`。未决引用默认阻止验证。可按模块设置 `gf_api.mode` 为 `report`，通过警告跟进未决引用。已确认的违规和扫描覆盖问题仍会阻止验证。使用 UID 引用时，先用匹配版本的 Godot [导入并导出映射](editor/tools/module-api-policy.md)。

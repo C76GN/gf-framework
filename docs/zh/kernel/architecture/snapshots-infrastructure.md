@@ -95,7 +95,26 @@ if not configured:
 
 有限次数的读取无法为任意带写副作用的 getter 证明最终状态，因此 `Model.to_dict()` 与命令历史 `serialize_full_history(budget)` 的契约是：对整个快照域无副作用，并在同一 capture 事务中返回确定性结果。GF 不会为计数器、时间、随机值、惰性写缓存或跨对象改写做猜测式收敛；只要两次观察不同就 fail closed。成功 Result 表示正序冻结与反序复核观察到同一份 JSON 状态，不表示 GF 接受有副作用的 serializer。
 
-`get_all_models_state_async()`、`restore_all_models_state_async()`、`get_global_snapshot_async()` 与 `restore_global_snapshot_async()` 按 `max_models_per_frame` 分帧物化或应用 Model，传 `0` 可关闭这部分让帧。默认捕获会在第一次等待前冻结并复核全部 Model 和历史。后续只物化已冻结的数据，注册身份或保存键变化会使捕获失败。所有模式都持有事务锁到结果确定，期间再次保存或恢复会返回 `busy`。
+`get_all_models_state_async()`、`restore_all_models_state_async()`、`get_global_snapshot_async()` 与 `restore_global_snapshot_async()` 按 `max_models_per_frame` 分帧物化或应用 Model，传 `0` 可关闭这部分让帧。默认捕获在开始物化前冻结并复核全部 Model 和历史。注册身份或保存键变化会使捕获失败。捕获、分帧重试和恢复期间持有事务锁，重入返回 `busy`。
+
+### 历史忙碌时保存
+
+同步、默认异步和显式分帧保存都要求历史操作已经结束。命令可能先改 Model，等完成信号到达后才移动栈顶。即使连续读取两次都相同，这段时间也不能保存。框架在读取 Model 前和交付快照前检查历史服务身份、忙碌状态和版本。服务必须始终是同一个实例，两次均空闲且版本相同。失败结果不含 `snapshot`。没有安装历史服务时仍可只保存 Model。
+
+自定义历史服务需实现只读的 `get_global_history_state() -> Dictionary`。返回值例如 `{"busy": false, "revision": 42}`。`busy` 必须是布尔值，从操作开始直到执行、撤销、重做、恢复及其变更通知全部完成以前都要报告忙碌。`revision` 是非负整数，需单调递增，覆盖操作开始与结束、栈变更及服务重置。即使内容变回原值也不能复用旧版本。缺少方法或返回值不合规时，全局保存返回 `validate`。独立导出仍可读取已提交的历史栈。
+
+同步保存和两种异步保存遇到历史忙碌均默认返回 `busy`。自动保存可在任一异步模式显式选择有限等待。
+
+```gdscript
+var result: Dictionary = await architecture.get_global_snapshot_async({
+    "history_wait": {
+        "max_frames": 60,
+        "cancel_token": cancellation_source.get_token(),
+    },
+})
+```
+
+`max_frames` 为必填正整数，只累计等待历史空闲的让帧次数。可选的 `cancel_token` 接受 `GFCancellationView`，在尝试捕获前检查。等待期间释放快照锁，下一帧重新检查，超时返回 `timeout`，取消返回 `cancelled`。服务被移除或替换时返回 `source_changed`。等待不会排队争用其他快照事务，也不会自动重试已开始捕获后的版本变化。
 
 ### 显式分帧保存全局状态
 
