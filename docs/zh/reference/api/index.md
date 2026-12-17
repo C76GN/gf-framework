@@ -5,10 +5,10 @@
 ## 范围
 
 - 源码根目录：`addons/gf`
-- 公开类：`992`
+- 公开类：`993`
 - 公开 AutoLoad：`1`
-- 公开成员：`13606`
-- 公开方法：`8637`
+- 公开成员：`13614`
+- 公开方法：`8642`
 - AutoLoad 公开方法：`65`
 
 ## 模块
@@ -16,7 +16,7 @@
 | 模块 | 类 | AutoLoad | 成员 | 方法 | 页面 |
 |---|---:|---:|---:|---:|---|
 | Kernel | 86 | 1 | 1252 | 939 | [kernel.md](kernel.md) |
-| Standard | 528 | 0 | 8014 | 5191 | [standard.md](standard.md) |
+| Standard | 529 | 0 | 8022 | 5196 | [standard.md](standard.md) |
 | Action Queue | 33 | 0 | 338 | 208 | [extensions-action-queue.md](extensions-action-queue.md) |
 | Extensions / Archive | 1 | 0 | 5 | 5 | [extensions-archive.md](extensions-archive.md) |
 | Asset Metadata | 4 | 0 | 33 | 24 | [extensions-asset-metadata.md](extensions-asset-metadata.md) |

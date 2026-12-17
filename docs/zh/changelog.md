@@ -7,6 +7,8 @@
 ### 🚀 新增特性 (Added)
 
 - [配置表导入](editor/tools/config-pipeline-layout.md)按包关系、工作表身份、坐标与单元格类型严格校验 XLSX。只支持 UTF-8 的严格路径会拒绝有损解码、缓存错误、缺失的共享字符串索引及无效关系，并保留旧产物。普通布尔列支持 y/n 和 on/off，数字只接受 0 与 1。
+- 为 [GFVersionedDataStore](standard/foundation/data-validation/formula-variant/versioned-snapshots.md#record-layouts) 补充可复跑的批量写入、单行替换、旧版回读和分步回收对照。
+- [整数点行号索引](standard/input-flow/spatial-query.md#整数点列与原行号) `GFPointGridIndex2D` 支持整数坐标列同步重建、闭区间候选计数和复用输出缓冲。
 - 新增[项目回归与诊断](overview/best-practices/project-checks.md)工具和[设置与改键示例](overview/best-practices/settings-panel.md)。项目可复核 GUT 结果、文件覆盖、固定版本安装及导出包。新增按操作标记的帧时间轴、日志快照、后台空闲查询、键盘避让、历史按钮绑定、JSON Schema 导出、几何查询和确定性弱网投递计划。
 - [配置管线](editor/tools/config-pipeline.md)检查 XLSX 命名空间和工作表关系，支持按生成脚本行号批量反查输入声明。[页面对照](editor/tools/ui-review.md)增加视口输入回放、状态路径、焦点和截图差异检查。[资产浏览](editor/tools/asset-browser.md)增加图片导入预览、[文件版本复核](kernel/index.md)与批量撤销。
 - 后台 CPU 和 IO 工作可用 `context.get_cancel_token()` 让输入复制和执行预算共享同一次取消。视图在任务清理后仍可读取首次原因和时间。[后台工作](standard/utilities/io/assets-jobs-warmup/background-work.md)
@@ -149,6 +151,8 @@
 
 ### 📘 升级指南 (Migration Guide)
 
+- 生成 XLSX 时将原生布尔值写为 `0` 或 `1`。要使用 `YES`、`true` 等文本，请填在普通格中并声明 `bool` 列。
+- `GFConfigAccessGenerator.trace_source_line()` 未发现显式索引时返回 `sheet_index = null`。需要实际页签位置时，请用 `GFConfigPipeline.trace_access_line()`。
 - 从预算读取令牌时，使用 `GFCancellationView` 类型。需要订阅信号的代码请直接保留取消源的 `GFCancellationToken`。传入无效的非空 `cancel_token` 后，预算检查会报告 `invalid_cancel_token`，请改传有效视图或显式传入 `null`。
 - 手工组装任务定义记录时，`quest_id` 和 `metric_id` 的键也必须是 `String`。使用 `to_record()` 生成的记录无需转换。
 - 空间画布完整枚举不保证槽位顺序。需要稳定展示时，收齐后按业务键排序。`read_page()` 的第一项预算限制节点和条目访问总数，将原有 `examined` 统计改为 `nodes_visited + items_examined`。[分页示例](standard/input-flow/spatial-canvas-2d.md#批量替换与分步可见集)
