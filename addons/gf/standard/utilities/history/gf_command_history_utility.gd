@@ -14,7 +14,7 @@ extends GFUtility
 
 # --- 信号 ---
 
-## 历史内容、容量或真实操作锁状态变化时，同步发布有界、只读的值数据快照。
+## 历史内容、容量或操作状态变化时同步发布只读快照。架构恢复只同步最终历史，期间忙碌状态请读取 is_processing_operation。
 ## 监听器只能观察；历史修改请求会被拒绝，init/dispose 仍可使当前生命周期失效。
 ## [br]
 ## @api public
@@ -52,7 +52,7 @@ var max_history_size: int:
 	get:
 		return _max_history_size
 	set(value):
-		if _reject_history_notification_mutation():
+		if _reject_history_mutation():
 			return
 		if _is_processing_history_operation:
 			push_warning("[GFCommandHistoryUtility][command_history_utility.capacity_change_during_operation] A history operation is active; capacity change ignored.")
@@ -69,14 +69,14 @@ var max_history_size: int:
 ## @api public
 var undo_count: int:
 	get:
-		return _undo_stack.size()
+		return _visible_undo().size()
 
 ## 当前重做栈深度。
 ## [br]
 ## @api public
 var redo_count: int:
 	get:
-		return _redo_stack.size()
+		return _visible_redo().size()
 
 ## 异步命令等待告警阈值（秒）。超过阈值只告警并继续持有历史锁，直到命令进入真实终态。
 ## [br]
@@ -97,14 +97,14 @@ var is_processing_async: bool:
 	get:
 		return _is_processing_async
 
-## 当前是否持有同步或异步历史操作锁，包括命令调用、终态判断和历史提交。
+## 当前是否占用历史写入权。架构恢复自预检至完成均为 true，跨帧期间可据此禁用按钮。
 ## [br]
 ## @api public
 ## [br]
 ## @since 12.0.0
 var is_processing_operation: bool:
 	get:
-		return _is_processing_history_operation
+		return _is_processing_history_operation or _restore_owner != null
 
 
 # --- 私有变量 ---
@@ -113,6 +113,16 @@ var is_processing_operation: bool:
 ## [br]
 ## @api private
 var _history_revision: int = 0
+
+## 仅跟踪历史写事务。命令就绪变化属于界面通知，分帧导出另核对每条命令的版本。
+## [br]
+## @api private
+var _transaction_revision: int = 0
+
+## 从 Model 预检到最终校验期间，只有持有本次凭证的回调可以切换历史。
+## [br]
+## @api private
+var _restore_owner: _RestoreWriter = null
 
 ## 同步通知的观察边界；拒绝回调内历史修改以避免递归执行和乱序通知。
 ## [br]
@@ -211,7 +221,7 @@ var _stall_warning_callback: Callable = Callable()
 ## 本服务持有的按钮订阅，退出场景或释放时统一解绑。
 ## [br]
 ## @api private
-var _button_subscriptions: Array[GFLifetimeSubscription] = []
+var _button_subscriptions: Dictionary[GFLifetimeSubscription, Callable] = {}
 
 
 # --- GF 生命周期方法 ---
@@ -227,7 +237,7 @@ func init() -> void:
 ## [br]
 ## @api public
 func dispose() -> void:
-	for token: GFLifetimeSubscription in _button_subscriptions.duplicate():
+	for token: GFLifetimeSubscription in _button_subscriptions.keys():
 		var _cancelled: bool = token.cancel()
 	_button_subscriptions.clear()
 	_reset_history()
@@ -254,7 +264,7 @@ func inject_dependencies(architecture: GFArchitecture) -> void:
 func record(cmd: GFUndoableCommand) -> void:
 	if not is_instance_valid(cmd):
 		return
-	if _reject_history_notification_mutation():
+	if _reject_history_mutation():
 		return
 	if _is_processing_history_operation:
 		_push_history_operation_rejection("[GFCommandHistoryUtility][command_history_utility.record_during_async_command] An asynchronous command is active; new history record ignored.", "[GFCommandHistoryUtility][command_history_utility.record_during_operation] A history operation is active; new history record ignored.")
@@ -265,7 +275,7 @@ func record(cmd: GFUndoableCommand) -> void:
 	_inject_command_dependencies(cmd)
 	if not _transfer_current(serial, revision) or not cmd.can_record_snapshot_for_framework():
 		return
-	if not _transfer_current(serial, revision) or _is_processing_history_operation:
+	if not _transfer_current(serial, revision) or is_processing_operation:
 		return
 	var _retired: Array[Array] = _record_internal(cmd)
 	_publish_history_changed()
@@ -285,7 +295,7 @@ func record(cmd: GFUndoableCommand) -> void:
 func execute_command(cmd: GFUndoableCommand) -> Variant:
 	if not is_instance_valid(cmd):
 		return null
-	if _reject_history_notification_mutation():
+	if _reject_history_mutation():
 		return null
 	if _is_processing_history_operation:
 		_push_history_operation_rejection("[GFCommandHistoryUtility][command_history_utility.execute_during_async_command] An asynchronous command is active; new execution request ignored.", "[GFCommandHistoryUtility][command_history_utility.execute_during_operation] A history operation is active; new execution request ignored.")
@@ -341,7 +351,7 @@ func execute_command(cmd: GFUndoableCommand) -> Variant:
 ## [br]
 ## @return 成功提交撤销历史时返回 `true`，否则返回 `false`。
 func undo_last() -> bool:
-	if _reject_history_notification_mutation():
+	if _reject_history_mutation():
 		return false
 	if not can_undo():
 		return false
@@ -384,7 +394,7 @@ func undo_last() -> bool:
 ## [br]
 ## @return 成功提交撤销历史时返回 `true`，否则返回 `false`。
 func undo_last_async() -> bool:
-	if _reject_history_notification_mutation():
+	if _reject_history_mutation():
 		return false
 	if not can_undo():
 		return false
@@ -436,7 +446,7 @@ func undo_last_async() -> bool:
 ## [br]
 ## @return 成功提交重做历史时返回 `true`，否则返回 `false`。
 func redo() -> bool:
-	if _reject_history_notification_mutation():
+	if _reject_history_mutation():
 		return false
 	if not can_redo():
 		return false
@@ -479,7 +489,7 @@ func redo() -> bool:
 ## [br]
 ## @return 成功提交重做历史时返回 `true`，否则返回 `false`。
 func redo_async() -> bool:
-	if _reject_history_notification_mutation():
+	if _reject_history_mutation():
 		return false
 	if not can_redo():
 		return false
@@ -526,7 +536,7 @@ func redo_async() -> bool:
 ## [br]
 ## @api public
 func clear() -> void:
-	if _reject_history_notification_mutation():
+	if _reject_history_mutation():
 		return
 	if _is_processing_history_operation:
 		_push_history_operation_rejection("[GFCommandHistoryUtility][command_history_utility.clear_during_async_command] An asynchronous command is active; clear request ignored.", "[GFCommandHistoryUtility][command_history_utility.clear_during_operation] A history operation is active; clear request ignored.")
@@ -567,7 +577,7 @@ func get_history_state() -> Dictionary:
 ## [br]
 ## @return 空闲且栈顶有可用的撤销方案时返回 `true`。当前执行已绑定的快照可在额外捕获失败后继续用于撤销。
 func can_undo() -> bool:
-	return not _is_processing_history_operation and _top_ready(_undo_stack, true)
+	return not is_processing_operation and _top_ready(_undo_stack, true)
 
 
 ## 检查当前是否允许重做。
@@ -576,7 +586,7 @@ func can_undo() -> bool:
 ## [br]
 ## @return 空闲且栈顶已为下一次执行准备好撤销方案时返回 `true`。
 func can_redo() -> bool:
-	return not _is_processing_history_operation and _top_ready(_redo_stack, false)
+	return not is_processing_operation and _top_ready(_redo_stack, false)
 
 
 ## 获取撤销栈副本。
@@ -585,7 +595,7 @@ func can_redo() -> bool:
 ## [br]
 ## @return 撤销历史的浅拷贝。
 func get_undo_history() -> Array[GFUndoableCommand]:
-	return _commands(_undo_stack)
+	return _commands(_visible_undo())
 
 
 ## 获取重做栈副本。
@@ -594,7 +604,7 @@ func get_undo_history() -> Array[GFUndoableCommand]:
 ## [br]
 ## @return 重做历史的浅拷贝。
 func get_redo_history() -> Array[GFUndoableCommand]:
-	return _commands(_redo_stack)
+	return _commands(_visible_redo())
 
 
 ## 全局恢复的无副作用预检，要求双栈都能完整装入当前容量，并检查各条目的纯数据限制。项目的命令内容仍由构建器判断。
@@ -626,36 +636,30 @@ func validate_full_history(data: Dictionary, command_builder: Callable) -> Dicti
 ## [br]
 ## @schema return: Dictionary with two zero-argument Callables, matches and restore, both returning bool.
 func create_history_checkpoint() -> Dictionary:
+	return _history_checkpoint(null)
+
+
+## 为架构恢复保留写入权。仅在空闲时取得，调用方须在最终校验或回滚后释放。
+## [br]
+## @api framework_internal
+## [br]
+## @return 本次恢复私有的调用凭证，忙碌时返回空字典。
+## [br]
+## @schema return: release(phase) closes the session after validation, application or commit. checkpoint() and apply(data, builder, budget) are owner-only operations. entries_match checks aliasing per entry.
+func begin_global_history_restore() -> Dictionary:
 	if _global_history_busy():
 		return {}
-	var serial: int = _lifecycle_serial
-	var capacity: int = _max_history_size
-	var undo: Array[_TRANSFER.Entry] = _undo_stack.duplicate()
-	var redo_entries: Array[_TRANSFER.Entry] = _redo_stack.duplicate()
-	var versions: PackedInt64Array = _history_command_state(undo, redo_entries)
-	var valid: Callable = func() -> bool:
-		return (
-			serial == _lifecycle_serial
-			and capacity == _max_history_size
-			and not _global_history_busy()
-			and versions == _history_command_state(undo, redo_entries)
-		)
-	var matches: Callable = func() -> bool:
-		return (
-			valid.call()
-			and _undo_stack == undo
-			and _redo_stack == redo_entries
-		)
-	var restore: Callable = func() -> bool:
-		if not valid.call():
-			return false
-		var _retired: Array[Array] = _replace_stacks(
-			undo.duplicate(),
-			redo_entries.duplicate()
-		)
-		_publish_history_changed()
-		return true
-	return { "matches": matches, "restore": restore }
+	_restore_owner = _RestoreWriter.new()
+	_restore_owner._undo = _undo_stack
+	_restore_owner._redo = _redo_stack
+	_refresh_bound_buttons(get_history_state())
+	return {
+		"release": _release_history_restore.bind(_restore_owner),
+		"checkpoint": _history_checkpoint.bind(_restore_owner),
+		"apply": _apply_reserved_history.bind(_restore_owner),
+		"readback": _read_reserved_history.bind(_restore_owner),
+		"entries_match": _TRANSFER.entries_match,
+	}
 
 
 ## 同步保存撤销栈。只有成功时才提供 data，合法空栈也会成功。
@@ -764,7 +768,7 @@ func deserialize_full_history(
 ## [br]
 ## @schema return: busy is a bool, revision is a nonnegative integer covering operations and lifecycle changes.
 func get_global_history_state() -> Dictionary:
-	return { "busy": _global_history_busy(), "revision": _history_revision + _lifecycle_serial }
+	return { "busy": _global_history_busy(), "revision": _transaction_revision + _lifecycle_serial }
 
 
 ## 向架构提供按步推进的双栈保存和最终版本检查。操作不锁定历史写入。
@@ -802,17 +806,10 @@ func begin_global_history_capture() -> Dictionary:
 ## [br]
 ## @return 调用方驱动的操作。成功后从 get_result().data 获取保存数据。
 func begin_serialize_history(full: bool = false, total_budget: GFExecutionBudget = null) -> GFUndoSnapshotOperation:
-	var operation: GFUndoSnapshotOperation = GFUndoSnapshotOperation.new(total_budget)
-	var cursor: _TRANSFER = _TRANSFER.new()
-	var stacks: Array[Array] = [_undo_stack]
+	var stacks: Array[Array] = [_visible_undo()]
 	if full:
-		stacks.append(_redo_stack)
-	cursor.begin(
-		stacks,
-		_transfer_current.bind(_lifecycle_serial, _history_revision)
-	)
-	operation.prepare_cursor_for_framework(cursor, _publish_transfer)
-	return operation
+		stacks.append(_visible_redo())
+	return _begin_history_export(stacks, total_budget)
 
 
 ## 分步恢复历史，直至提交、取消或失败期间独占历史写入权。收回来源时放弃恢复。
@@ -836,35 +833,13 @@ func begin_deserialize_history(
 	full: bool = false,
 	total_budget: GFExecutionBudget = null
 ) -> GFUndoSnapshotOperation:
-	var operation: GFUndoSnapshotOperation = GFUndoSnapshotOperation.new(total_budget)
-	var cursor: _TRANSFER = _TRANSFER.new()
-	var stacks: Array[Array] = _restore_inputs(
-		cursor,
+	return _begin_history_import(
 		source,
 		command_builder,
-		full
+		full,
+		total_budget,
+		null
 	)
-	var serial: int = _lifecycle_serial
-	var close: Callable = Callable()
-	if cursor.report["ok"]:
-		var token: int = _begin_history_operation()
-		close = _finish_history_operation.bind(token)
-		if not _is_history_operation_current(token, serial):
-			cursor.reject("source_changed")
-		else:
-			cursor.begin(
-				stacks,
-				_transfer_current.bind(serial, _history_revision),
-				command_builder,
-				_inject_command_dependencies
-			)
-	operation.prepare_cursor_for_framework(
-		cursor,
-		_publish_transfer,
-		source,
-		close
-	)
-	return operation
 
 
 ## 绑定同一对撤销重做按钮，忙碌时禁用。任一按钮离树、手动取消或服务释放后解除绑定。
@@ -893,22 +868,176 @@ func bind_history_buttons(undo_button: BaseButton, redo_button: BaseButton) -> G
 		):
 			return null
 	var render: Callable = _refresh_history_buttons.bind(undo_button, redo_button)
-	var cleanup: Callable = _unbind_history_buttons.bind(
-		undo_button,
-		redo_button,
-		render
-	)
+	var cleanup: Callable = _unbind_history_buttons.bind(undo_button, redo_button)
 	var token: GFLifetimeSubscription = GFLifetimeSubscription.new(undo_button, cleanup)
-	_button_subscriptions.append(token)
+	_button_subscriptions[token] = render
 	var _undo: int = undo_button.pressed.connect(undo_last_async)
 	var _redo: int = redo_button.pressed.connect(redo_async)
 	var _exit: int = redo_button.tree_exited.connect(token.cancel, CONNECT_ONE_SHOT)
-	var _changed: int = history_changed.connect(render)
 	render.call(get_history_state())
 	return token
 
 
 # --- 私有/辅助方法 ---
+
+## 写入权按凭证释放，过期回调不能关闭新一轮恢复。
+## [br]
+## @api private
+func _release_history_restore(phase: StringName, owner: _RestoreWriter) -> bool:
+	if owner != _restore_owner:
+		return false
+	_restore_owner = null
+	if owner._notify and phase in [&"apply", &"commit"]:
+		_publish_history_changed(false)
+	else:
+		_refresh_bound_buttons(get_history_state())
+	return true
+
+
+## 仅本次恢复可读回待验证双栈，独立导出仍观察原来的已提交历史。
+## [br]
+## @api private
+func _read_reserved_history(owner: _RestoreWriter) -> Dictionary:
+	if owner != _restore_owner:
+		return { "ok": false, "error_kind": "source_changed" }
+	return _run_transfer(
+		_begin_history_export(
+			[_undo_stack, _redo_stack],
+			null
+		),
+		null
+	)
+
+
+## 独立导出和事务读回共用同一条传输路径。
+## [br]
+## @api private
+func _begin_history_export(stacks: Array[Array], total_budget: GFExecutionBudget) -> GFUndoSnapshotOperation:
+	var operation: GFUndoSnapshotOperation = GFUndoSnapshotOperation.new(total_budget)
+	var cursor: _TRANSFER = _TRANSFER.new()
+	cursor.begin(
+		stacks,
+		_transfer_current.bind(_lifecycle_serial, _history_revision)
+	)
+	operation.prepare_cursor_for_framework(cursor, _publish_transfer)
+	return operation
+
+
+## 将凭证只传给内部导入入口，构建器和依赖注入回调仍受外部写入限制。
+## [br]
+## @api private
+func _apply_reserved_history(
+	data: Dictionary,
+	builder: Callable,
+	budget: GFExecutionBudget,
+	owner: _RestoreWriter
+) -> Dictionary:
+	var source: GFUndoSnapshotSource = GFUndoSnapshotSource.take_exclusive(data)
+	return _run_transfer(
+		_begin_history_import(
+			source,
+			builder,
+			true,
+			budget,
+			owner
+		),
+		budget
+	)
+
+
+## 独立和架构级导入共用校验、游标及发布流程。
+## [br]
+## @api private
+func _begin_history_import(
+	source: GFUndoSnapshotSource,
+	command_builder: Callable,
+	full: bool,
+	total_budget: GFExecutionBudget,
+	owner: _RestoreWriter
+) -> GFUndoSnapshotOperation:
+	var operation: GFUndoSnapshotOperation = GFUndoSnapshotOperation.new(total_budget)
+	var cursor: _TRANSFER = _TRANSFER.new()
+	var stacks: Array[Array] = _restore_inputs(
+		cursor,
+		source,
+		command_builder,
+		full,
+		owner
+	)
+	var serial: int = _lifecycle_serial
+	var close: Callable = Callable()
+	if cursor.report["ok"]:
+		var token: int = _begin_history_operation()
+		close = _finish_history_operation.bind(token)
+		if not _is_history_operation_current(token, serial):
+			cursor.reject("source_changed")
+		else:
+			cursor.begin(
+				stacks,
+				_transfer_current.bind(serial, _history_revision),
+				command_builder,
+				_inject_command_dependencies
+			)
+	operation.prepare_cursor_for_framework(
+		cursor,
+		_publish_transfer,
+		source,
+		close
+	)
+	return operation
+
+
+## 检查点绑定创建时的写入权限，防止旧检查点绕开独占恢复。
+## [br]
+## @api private
+func _history_checkpoint(owner: _RestoreWriter) -> Dictionary:
+	if _global_history_busy(owner):
+		return {}
+	if owner != null:
+		owner._notify = true
+	var serial: int = _lifecycle_serial
+	var capacity: int = _max_history_size
+	var undo: Array[_TRANSFER.Entry] = _undo_stack.duplicate()
+	var redo_entries: Array[_TRANSFER.Entry] = _redo_stack.duplicate()
+	var versions: PackedInt64Array = _history_command_state(undo, redo_entries)
+	var valid: Callable = func() -> bool:
+		return (
+			serial == _lifecycle_serial
+			and capacity == _max_history_size
+			and not _global_history_busy(owner)
+			and versions == _history_command_state(undo, redo_entries)
+		)
+	var matches: Callable = func() -> bool:
+		return (
+			valid.call()
+			and _undo_stack == undo
+			and _redo_stack == redo_entries
+		)
+	var restore: Callable = func() -> bool:
+		if not valid.call():
+			return false
+		var _retired: Array[Array] = _replace_stacks(
+			undo.duplicate(),
+			redo_entries.duplicate()
+		)
+		_publish_history_changed()
+		return true
+	return { "matches": matches, "restore": restore }
+
+
+## 面板和查询只看到已提交状态。
+## [br]
+## @api private
+func _visible_undo() -> Array[_TRANSFER.Entry]:
+	return _restore_owner._undo if _restore_owner != null else _undo_stack
+
+
+## 候选双栈在校验通过或回滚之前不对面板发布。
+## [br]
+## @api private
+func _visible_redo() -> Array[_TRANSFER.Entry]:
+	return _restore_owner._redo if _restore_owner != null else _redo_stack
+
 
 ## 只向调用方返回命令引用，不泄漏内部执行凭证。
 ## [br]
@@ -975,8 +1104,12 @@ func _reset_history() -> void:
 ## 变更操作及只读通知结束前，Model 和历史不能一起交付。
 ## [br]
 ## @api private
-func _global_history_busy() -> bool:
-	return _is_processing_history_operation or _is_publishing_history_state
+func _global_history_busy(owner: _RestoreWriter = null) -> bool:
+	return (
+		_restore_owner != owner
+		or _is_processing_history_operation
+		or _is_publishing_history_state
+	)
 
 
 ## 命令的快照版本与撤销就绪资格独立。失败、挂起和取消也会改变后者。
@@ -1013,7 +1146,12 @@ func _watch_history_tops() -> void:
 ## 保持快照发射顺序；通知期间只允许生命周期重置，其状态变化合并到后续一次发射。
 ## [br]
 ## @api private
-func _publish_history_changed() -> void:
+func _publish_history_changed(transaction: bool = true) -> void:
+	if transaction:
+		_transaction_revision += 1
+	if _restore_owner != null:
+		_restore_owner._notify = true
+		return
 	_history_revision += 1
 	if _is_publishing_history_state:
 		_history_notification_pending = true
@@ -1024,6 +1162,7 @@ func _publish_history_changed() -> void:
 		_watch_history_tops()
 		var snapshot: Dictionary = get_history_state()
 		snapshot.make_read_only()
+		_refresh_bound_buttons(snapshot)
 		history_changed.emit(snapshot)
 		if not _history_notification_pending:
 			break
@@ -1033,7 +1172,9 @@ func _publish_history_changed() -> void:
 ## 通知是同步观察点，拒绝修改以免终态回调递归创建操作；调用方可在回调结束后再提交。
 ## [br]
 ## @api private
-func _reject_history_notification_mutation() -> bool:
+func _reject_history_mutation(owner: _RestoreWriter = null) -> bool:
+	if _restore_owner != owner:
+		return true
 	if not _is_publishing_history_state:
 		return false
 	push_warning("[GFCommandHistoryUtility][command_history_utility.mutation_during_notification] History notifications are read-only; mutation request ignored.")
@@ -1088,9 +1229,10 @@ func _restore_inputs(
 	cursor: _TRANSFER,
 	source: GFUndoSnapshotSource,
 	command_builder: Callable,
-	full: bool
+	full: bool,
+	owner: _RestoreWriter
 ) -> Array[Array]:
-	if _reject_history_notification_mutation():
+	if _reject_history_mutation(owner):
 		cursor.reject("busy")
 		return []
 	if _is_processing_history_operation:
@@ -1387,6 +1529,14 @@ func _normalize_signal_payload(wait_state: Dictionary) -> Variant:
 			return args
 
 
+## 按钮直接读取操作可用性，架构恢复开始时不必发布历史通知。
+## [br]
+## @api private
+func _refresh_bound_buttons(state: Dictionary) -> void:
+	for render: Callable in _button_subscriptions.values():
+		render.call(state)
+
+
 ## 仅同步当前可用性，不修改历史。
 ## [br]
 ## @api private
@@ -1403,29 +1553,18 @@ func _refresh_history_buttons(
 ## 释放连接并清理已失效的句柄。
 ## [br]
 ## @api private
-func _unbind_history_buttons(
-	left: BaseButton,
-	right: BaseButton,
-	render: Callable
-) -> void:
-	if history_changed.is_connected(render):
-		history_changed.disconnect(render)
+func _unbind_history_buttons(left: BaseButton, right: BaseButton) -> void:
 	if is_instance_valid(left) and left.pressed.is_connected(undo_last_async):
 		left.pressed.disconnect(undo_last_async)
 		left.disabled = true
 	if is_instance_valid(right) and right.pressed.is_connected(redo_async):
 		right.pressed.disconnect(redo_async)
 		right.disabled = true
-	for index: int in range(
-		_button_subscriptions.size() - 1,
-		-1,
-		-1
-	):
-		var token: GFLifetimeSubscription = _button_subscriptions[index]
+	for token: GFLifetimeSubscription in _button_subscriptions.keys():
 		if not token.is_active():
 			if is_instance_valid(right) and right.tree_exited.is_connected(token.cancel):
 				right.tree_exited.disconnect(token.cancel)
-			_button_subscriptions.remove_at(index)
+			var _removed: bool = _button_subscriptions.erase(token)
 
 
 # --- 信号处理函数 ---
@@ -1437,8 +1576,34 @@ func _on_readiness_changed() -> void:
 	if (
 		not _is_processing_history_operation
 		and (
-			_last_undo != can_undo()
-			or _last_redo != can_redo()
+			_last_undo != _top_ready(_undo_stack, true)
+			or _last_redo != _top_ready(_redo_stack, false)
 		)
 	):
-		_publish_history_changed()
+		_publish_history_changed(false)
+
+
+# --- 内部类 ---
+
+## 恢复期间外部只观察已提交的双栈。导入和回滚通过替换数组写入，不修改保留的数组。
+## [br]
+## @api private
+class _RestoreWriter extends RefCounted:
+
+
+	# --- 私有变量 ---
+
+	## 恢复前可见的撤销栈。
+	## [br]
+	## @api private
+	var _undo: Array[_TRANSFER.Entry]
+
+	## 恢复前可见的重做栈。
+	## [br]
+	## @api private
+	var _redo: Array[_TRANSFER.Entry]
+
+	## 含历史的恢复和本次状态变更，只在结束时同步一次。
+	## [br]
+	## @api private
+	var _notify: bool = false

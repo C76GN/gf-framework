@@ -509,6 +509,22 @@ func _invalid_builder_argument(_row: int) -> GFUndoableCommand:
 	return null
 
 
+func _builder_with_node(row: Dictionary, _node: Node) -> GFUndoableCommand:
+	return _builder_with_default(row)
+
+
+func _builder_with_typed_containers(
+	row: Dictionary,
+	_nodes: Array[Node],
+	_models: Dictionary[String, GFModel]
+) -> GFUndoableCommand:
+	return _builder_with_default(row)
+
+
+func _builder_with_commands(row: Dictionary, _commands: Array[int]) -> GFUndoableCommand:
+	return _builder_with_default(row)
+
+
 func _builder_typed_dictionary(row: Dictionary[String, int]) -> GFUndoableCommand:
 	return _builder_with_default(row)
 
@@ -706,9 +722,24 @@ func test_global_restore_rejects_invalid_builders_and_each_oversized_stack_befor
 			},
 			"command_history": payload,
 		}
+		var nodes: Array[Node] = [get_tree().root]
+		var windows: Array[Window] = [get_tree().root]
+		var models: Dictionary[String, GFModel] = {}
+		var other: Dictionary[String, Node] = {}
+		var typed: Callable = _builder_with_typed_containers.bind(nodes, models)
+		assert_true(
+			GFVariantData.get_option_bool(
+				history.validate_full_history(payload, typed),
+				"ok"
+			)
+		)
 		for builder: Callable in [
 			_invalid_builder_for_restore,
 			_invalid_builder_argument,
+			_builder_with_node.bind(RefCounted.new()),
+			_builder_with_commands.bind(["wrong"]),
+			_builder_with_typed_containers.bind(windows, models),
+			_builder_with_typed_containers.bind(nodes, other),
 			_builder_typed_dictionary,
 		]:
 			var failed: Dictionary = await architecture.restore_global_snapshot_async(data, builder) if use_async else architecture.restore_global_snapshot(data, builder)
@@ -717,6 +748,45 @@ func test_global_restore_rejects_invalid_builders_and_each_oversized_stack_befor
 				&"validate"
 			)
 			assert_false(GFVariantData.get_option_bool(failed, "ok"))
+		var good_builder: Callable = _builder_with_node.bind(get_tree().root)
+		assert_true(
+			is_same(
+				history.validate_full_history(payload, good_builder).get("ok"),
+				true
+			)
+		)
+		assert_true(
+			is_same(
+				history.validate_full_history(
+					payload,
+					_builder_with_node.bind(null)
+				).get("ok"),
+				true
+			)
+		)
+		for noncanonical: Dictionary in [
+			{
+				"undo": [],
+				"redo": [],
+				"version": 1,
+			},
+			payload.merged({ "metadata": {} }),
+		]:
+			data["command_history"] = noncanonical
+			assert_false(
+				GFVariantData.get_option_bool(
+					history.validate_full_history(noncanonical, good_builder),
+					"ok"
+				)
+			)
+			var rejected: Dictionary = await architecture.restore_global_snapshot_async(data, good_builder) if use_async else architecture.restore_global_snapshot(data, good_builder)
+			assert_true(
+				is_same(
+					rejected.get("phase"),
+					&"validate"
+				)
+			)
+		data["command_history"] = payload
 		var unexpected: Callable = func(_row: Dictionary) -> GFUndoableCommand:
 			fail_test("全局精确恢复不能构建超出容量的栈。")
 			return null
@@ -761,7 +831,13 @@ func test_global_restore_rejects_invalid_builders_and_each_oversized_stack_befor
 		assert_eq(history.redo_count, 1)
 		assert_eq(
 			notifications.size(),
-			2
+			1
+		)
+		assert_false(
+			GFVariantData.get_option_bool(
+				notifications[0],
+				"is_processing_operation"
+			)
 		)
 		architecture.dispose()
 
@@ -1033,6 +1109,543 @@ func test_global_save_requires_completed_execute_undo_and_redo_even_when_the_byt
 	assert_false(history.can_undo())
 	assert_true(history.can_redo())
 	architecture.dispose()
+
+
+func test_history_panel_sees_the_committed_stack_until_one_final_restore_notification() -> void:
+	for outcome: String in [
+		"success",
+		"rollback",
+		"preflight",
+	]:
+		await _check_history_panel_restore(outcome)
+
+
+func _check_history_panel_restore(outcome: String) -> void:
+	var architecture: GFArchitecture = GFArchitecture.new()
+	var history: GFCommandHistoryUtility = GFCommandHistoryUtility.new()
+	var first: ConcurrentRestoreFirstModel = ConcurrentRestoreFirstModel.new()
+	var second: ConcurrentRestoreSecondModel = ConcurrentRestoreSecondModel.new()
+	assert_true(await architecture.register_model_instance(first))
+	assert_true(await architecture.register_model_instance(second))
+	assert_true(await architecture.register_utility_instance(history))
+	for value: int in 3:
+		history.record(_builder_with_default({ "snapshot": value }))
+	var left: Button = Button.new()
+	var right: Button = Button.new()
+	add_child_autofree(left)
+	add_child_autofree(right)
+	var binding: GFLifetimeSubscription = history.bind_history_buttons(left, right)
+	assert_not_null(binding)
+	assert_false(left.disabled)
+	var before: Array[GFUndoableCommand] = history.get_undo_history()
+	var notices: Array[Dictionary] = []
+	assert_eq(
+		history.history_changed.connect(notices.append),
+		OK
+	)
+	var data: Dictionary = architecture.get_global_snapshot()["snapshot"]
+	data["models"]["concurrent_restore_first_model"]["value"] = 10
+	data["models"]["concurrent_restore_second_model"]["value"] = 20
+	var rows: Array = []
+	for value: int in 5:
+		rows.append({ "snapshot": value + 10 })
+	data["command_history"]["undo"] = rows
+	var observed: Array[int] = []
+	var check_busy: Callable = func() -> void:
+		var state: Dictionary = history.get_history_state()
+		assert_true(history.is_processing_operation)
+		assert_true(GFVariantData.get_option_bool(state, "is_processing_operation"))
+		assert_eq(
+			GFVariantData.get_option_int(state, "undo_count"),
+			3
+		)
+		assert_eq(
+			history.get_undo_history(),
+			before
+		)
+		assert_true(notices.is_empty())
+		assert_true(left.disabled and right.disabled)
+		assert_false(history.undo_last())
+		assert_false(history.can_undo())
+		var exported: Dictionary = history.serialize_full_history(null)
+		assert_eq(
+			GFVariantData.get_option_array(
+				GFVariantData.get_option_dictionary(exported, "data"),
+				"undo"
+			).size(),
+			3
+		)
+		observed.append(second.value)
+	if outcome == "preflight":
+		data["command_history"]["extra"] = true
+	else:
+		check_busy.call_deferred()
+	var build: Callable = func(entry: Dictionary) -> GFUndoableCommand:
+		first.observe = check_busy
+		return _builder_with_default({ "snapshot": -1 } if outcome == "rollback" else entry)
+	var result: Dictionary = await architecture.restore_global_snapshot_async(
+		data,
+		build,
+		{ "max_models_per_frame": 1 }
+	)
+	first.observe = Callable()
+	assert_false(history.is_processing_operation)
+	assert_false(left.disabled)
+	assert_true(right.disabled)
+	assert_eq(
+		GFVariantData.get_option_bool(result, "ok"),
+		outcome == "success"
+	)
+	assert_eq(
+		GFVariantData.get_option_bool(result, "rolled_back"),
+		outcome == "rollback"
+	)
+	var expected: int = 5 if outcome == "success" else 3
+	assert_eq(history.undo_count, expected)
+	if outcome == "preflight":
+		assert_true(notices.is_empty())
+		assert_true(observed.is_empty())
+	else:
+		assert_eq(
+			observed[0],
+			0
+		)
+		assert_gt(
+			observed.size(),
+			1
+		)
+		assert_eq(
+			notices.size(),
+			1
+		)
+		assert_eq(
+			GFVariantData.get_option_int(
+				notices[0],
+				"undo_count"
+			),
+			expected
+		)
+		assert_false(
+			GFVariantData.get_option_bool(
+				notices[0],
+				"is_processing_operation"
+			)
+		)
+	if outcome != "success":
+		assert_eq(
+			history.get_undo_history(),
+			before
+		)
+	notices.clear()
+	var imported: Dictionary = history.deserialize_full_history(
+		{ "undo": [], "redo": [] },
+		_builder_with_default,
+		null
+	)
+	assert_true(GFVariantData.get_option_bool(imported, "ok"))
+	assert_eq(
+		notices.size(),
+		2
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			notices[0],
+			"is_processing_operation"
+		)
+	)
+	assert_false(
+		GFVariantData.get_option_bool(
+			notices[1],
+			"is_processing_operation"
+		)
+	)
+	assert_true(binding.cancel())
+	architecture.dispose()
+
+
+func test_history_reservation_honors_dependency_visibility_without_freezing_other_services() -> void:
+	var key: StringName = GFArchitecture.SERVICE_COMMAND_HISTORY_STORE
+	for initially_strict: bool in [false, true]:
+		var parent: GFArchitecture = GFArchitecture.new()
+		var child: GFArchitecture = GFArchitecture.new(parent)
+		var first: ConcurrentRestoreFirstModel = ConcurrentRestoreFirstModel.new()
+		var history: GFCommandHistoryUtility = GFCommandHistoryUtility.new()
+		assert_true(await child.register_model_instance(first))
+		assert_true(await parent.register_utility_instance(history))
+		assert_true(parent.register_service(&"other", first))
+		child.strict_dependency_lookup = initially_strict
+		first.on_apply = func() -> void:
+			child.strict_dependency_lookup = not initially_strict
+			assert_eq(history.is_processing_operation, not initially_strict)
+			assert_eq(
+				child.get_service(key) == history,
+				not initially_strict
+			)
+			assert_eq(
+				child.get_service(&"other") == first,
+				initially_strict
+			)
+			assert_eq(
+				parent.unregister_service(key, history),
+				initially_strict
+			)
+		var result: Dictionary = child.restore_all_models_state(
+			{
+				"concurrent_restore_first_model": { "value": 11 },
+			}
+		)
+		first.on_apply = Callable()
+		assert_true(GFVariantData.get_option_bool(result, "ok"))
+		assert_null(child.get_service(key))
+		child.dispose()
+		parent.dispose()
+
+
+func test_restore_reserves_inherited_history_before_model_callbacks_and_across_frames() -> void:
+	for scope: String in [
+		"models",
+		"global",
+		"history",
+	]:
+		for use_async: bool in [false, true]:
+			await _check_writer_isolation(scope, use_async)
+
+
+func _check_writer_isolation(scope: String, use_async: bool) -> void:
+	var parent: GFArchitecture = GFArchitecture.new()
+	var child: GFArchitecture = GFArchitecture.new(parent)
+	var history: GFCommandHistoryUtility = GFCommandHistoryUtility.new()
+	var first: ConcurrentRestoreFirstModel = ConcurrentRestoreFirstModel.new()
+	var second: ConcurrentRestoreSecondModel = ConcurrentRestoreSecondModel.new()
+	assert_true(await parent.register_utility_instance(history))
+	assert_true(await child.register_model_instance(first))
+	assert_true(await child.register_model_instance(second))
+	var original: GFUndoableCommand = GFUndoableCommand.new()
+	history.record(original)
+	var checkpoint: Dictionary = history.create_history_checkpoint()
+	var old_write: Callable = checkpoint["restore"]
+	var intruder: PendingDelta = PendingDelta.new()
+	intruder.model = first
+	var hits: Array[int] = []
+	var attempt: Callable = func() -> void:
+		hits.append(first.value)
+		assert_true(history.is_processing_operation)
+		assert_true(
+			GFVariantData.get_option_bool(
+				history.get_global_history_state(),
+				"busy"
+			)
+		)
+		assert_false(history.can_undo())
+		assert_false(history.undo_last())
+		assert_false(history.redo())
+		assert_false(
+			is_same(
+				old_write.call(),
+				true
+			)
+		)
+		assert_true(history.create_history_checkpoint().is_empty())
+		assert_true(history.begin_global_history_restore().is_empty())
+		history.clear()
+		history.record(GFUndoableCommand.new())
+		history.max_history_size = 0
+		assert_eq(history.undo_count, 1)
+		assert_same(
+			history.get_undo_history()[0],
+			original
+		)
+		assert_false(parent.unregister_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE))
+		assert_false(
+			child.register_service(
+				GFArchitecture.SERVICE_COMMAND_HISTORY_STORE,
+				PassiveHistoryStore.new()
+			)
+		)
+		assert_true(child.register_service(&"unrelated", second))
+		assert_true(child.unregister_service(&"unrelated", second))
+		var rejected: Dictionary = history.deserialize_full_history(
+			{ "undo": [], "redo": [] },
+			_builder_with_default,
+			null
+		)
+		assert_eq(
+			GFVariantData.get_option_string(rejected, "error_kind"),
+			"busy"
+		)
+		@warning_ignore("missing_await")
+		history.execute_command(intruder)
+	first.on_apply = attempt
+	var models: Dictionary = {
+		"concurrent_restore_first_model": { "value": 10 },
+		"concurrent_restore_second_model": { "value": 20 },
+	}
+	var data: Dictionary = { "format_version": 1, "models": models }
+	if scope == "history":
+		data["command_history"] = {
+			"undo": [
+				{ "snapshot": 8 },
+			],
+			"redo": [],
+		}
+	var build: Callable = func(row: Dictionary) -> GFUndoableCommand:
+		attempt.call()
+		return _builder_with_default(row)
+	var options: Dictionary = { "max_models_per_frame": 1 }
+	if use_async:
+		var between: Callable = func() -> void:
+			assert_eq(second.value, 0)
+			attempt.call()
+			assert_false(await parent.unregister_utility(GFCommandHistoryUtility))
+		between.call_deferred()
+	var result: Dictionary
+	if scope == "models":
+		result = await child.restore_all_models_state_async(models, options) if use_async else child.restore_all_models_state(models)
+	else:
+		result = await child.restore_global_snapshot_async(
+			data,
+			build,
+			options
+		) if use_async else child.restore_global_snapshot(data, build)
+	first.on_apply = Callable()
+	assert_true(
+		GFVariantData.get_option_bool(result, "ok"),
+		str(result)
+	)
+	assert_eq(
+		hits.size(),
+		1 + int(use_async) + int(scope == "history")
+	)
+	assert_eq(first.value, 10)
+	assert_eq(second.value, 20)
+	assert_false(history.is_processing_operation)
+	assert_eq(history.undo_count, 1)
+	assert_true(history.undo_last())
+	assert_eq(first.value, 10)
+	assert_true(parent.unregister_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE))
+	child.dispose()
+	parent.dispose()
+
+
+func test_model_restore_requires_idle_writer_and_pins_even_an_empty_history_slot() -> void:
+	var architecture: GFArchitecture = GFArchitecture.new()
+	var first: ConcurrentRestoreFirstModel = ConcurrentRestoreFirstModel.new()
+	assert_true(await architecture.register_model_instance(first))
+	var key: StringName = GFArchitecture.SERVICE_COMMAND_HISTORY_STORE
+	var models: Dictionary = {
+		"concurrent_restore_first_model": { "value": 11 },
+	}
+	var data: Dictionary = { "format_version": 1, "models": models }
+	var legacy: PassiveHistoryStore = PassiveHistoryStore.new()
+	assert_true(architecture.register_service(key, legacy))
+	for phase: StringName in [&"validate", &"busy"]:
+		var results: Array[Dictionary] = [
+			architecture.restore_all_models_state(models),
+			await architecture.restore_all_models_state_async(models),
+			architecture.restore_global_snapshot(data),
+			await architecture.restore_global_snapshot_async(data),
+		]
+		for result: Dictionary in results:
+			assert_eq(
+				GFVariantData.get_option_string_name(result, "phase"),
+				phase
+			)
+		assert_true(first.writes.is_empty())
+		if phase == &"validate":
+			assert_true(architecture.unregister_service(key))
+			var history: GFCommandHistoryUtility = GFCommandHistoryUtility.new()
+			var delayed: PendingDelta = PendingDelta.new()
+			delayed.model = first
+			assert_true(await architecture.register_utility_instance(history))
+			@warning_ignore("missing_await")
+			history.execute_command(delayed)
+			delayed.finish.call_deferred()
+	await get_tree().process_frame
+	assert_true(architecture.unregister_service(key))
+	first.on_apply = func() -> void:
+		assert_false(architecture.register_service(key, legacy))
+	assert_true(
+		GFVariantData.get_option_bool(
+			architecture.restore_all_models_state(models),
+			"ok"
+		)
+	)
+	first.on_apply = Callable()
+	assert_true(architecture.register_service(key, legacy))
+	architecture.dispose()
+
+
+func test_frozen_capture_keeps_the_original_command_at_every_position_and_versioned_capture_rejects_changes() -> void:
+	var architecture: GFArchitecture = GFArchitecture.new()
+	var history: GFCommandHistoryUtility = GFCommandHistoryUtility.new()
+	assert_true(await architecture.register_model_instance(ConcurrentRestoreFirstModel.new()))
+	assert_true(await architecture.register_model_instance(ConcurrentRestoreSecondModel.new()))
+	assert_true(await architecture.register_utility_instance(history))
+	for placement: String in [
+		"top",
+		"bottom",
+		"redo",
+		"again",
+	]:
+		for versioned: bool in [false, true]:
+			history.clear()
+			var cmd: GFUndoableCommand = GFUndoableCommand.new()
+			assert_true(
+				GFVariantData.get_option_bool(
+					cmd.try_set_snapshot_blocking(10),
+					"ok"
+				)
+			)
+			history.record(cmd)
+			if placement == "bottom":
+				history.record(GFUndoableCommand.new())
+			elif placement == "redo":
+				assert_true(history.undo_last())
+			elif placement == "again":
+				assert_true(
+					GFVariantData.get_option_bool(
+						cmd.try_set_snapshot_blocking(10),
+						"ok"
+					)
+				)
+			var options: Dictionary = { "max_models_per_frame": 1 }
+			if versioned:
+				options["history_steps_per_frame"] = 256
+			cmd.try_set_snapshot_blocking.call_deferred(22)
+			var saved: Dictionary = await architecture.get_global_snapshot_async(options)
+			assert_true(
+				is_same(
+					cmd.get_snapshot(),
+					22
+				)
+			)
+			if versioned:
+				assert_eq(
+					GFVariantData.get_option_string_name(saved, "phase"),
+					&"source_changed"
+				)
+			else:
+				var stack: String = "redo" if placement == "redo" else "undo"
+				assert_true(
+					is_same(
+						saved["snapshot"]["command_history"][stack][0]["snapshot"],
+						10
+					)
+				)
+	architecture.dispose()
+
+
+func test_global_round_trip_checks_shared_and_equal_distinct_containers_per_model_and_entry() -> void:
+	for use_async: bool in [false, true]:
+		var architecture: GFArchitecture = GFArchitecture.new()
+		var model: LinkedModel = LinkedModel.new()
+		var history: GFCommandHistoryUtility = GFCommandHistoryUtility.new()
+		assert_true(await architecture.register_model_instance(model))
+		assert_true(await architecture.register_utility_instance(history))
+		var shared: Dictionary = { "hp": 9 }
+		var pair: Array = [
+			shared,
+			shared,
+			shared.duplicate(),
+		]
+		model.state = { "left": pair, "right": pair }
+		history.record(_builder_with_default({ "snapshot": model.state }))
+		var saved: Dictionary = await architecture.get_global_snapshot_async() if use_async else architecture.get_global_snapshot()
+		var data: Dictionary = saved["snapshot"]
+		shared["hp"] = 42
+		history.clear()
+		model.state = {}
+		var restored: Dictionary = await architecture.restore_global_snapshot_async(data, _builder_with_default) if use_async else architecture.restore_global_snapshot(data, _builder_with_default)
+		assert_true(GFVariantData.get_option_bool(restored, "ok"))
+		var cmd: GFUndoableCommand = history.get_undo_history()[0]
+		var live: Dictionary = cmd.get_snapshot()
+		_check_links(live)
+		_check_links(model.state)
+		assert_true(
+			is_same(
+				data["models"]["linked"]["left"][0]["hp"],
+				9
+			)
+		)
+		assert_true(
+			is_same(
+				data["command_history"]["undo"][0]["snapshot"]["left"][0]["hp"],
+				9
+			)
+		)
+		var split: Callable = func(row: Dictionary) -> GFUndoableCommand:
+			return _builder_with_default(row.duplicate(true))
+		var failed: Dictionary = await architecture.restore_global_snapshot_async(data, split) if use_async else architecture.restore_global_snapshot(data, split)
+		assert_false(GFVariantData.get_option_bool(failed, "ok"))
+		assert_true(GFVariantData.get_option_bool(failed, "rolled_back"))
+		assert_same(
+			history.get_undo_history()[0],
+			cmd
+		)
+		assert_true(
+			is_same(
+				model.state["right"][1]["hp"],
+				0
+			)
+		)
+		assert_true(
+			is_same(
+				model.state["left"],
+				model.state["right"]
+			)
+		)
+		assert_true(
+			is_same(
+				model.state["left"][0],
+				model.state["right"][1]
+			)
+		)
+		model.split = true
+		var models: Dictionary = data["models"]
+		assert_true(
+			is_same(
+				models["linked"]["left"],
+				models["linked"]["right"]
+			)
+		)
+		var loss: Dictionary = architecture.restore_all_models_state(models)
+		assert_false(GFVariantData.get_option_bool(loss, "ok"))
+		assert_false(GFVariantData.get_option_bool(loss, "rolled_back"))
+		architecture.dispose()
+
+
+func _check_links(value: Dictionary) -> void:
+	assert_true(
+		is_same(
+			value["left"],
+			value["right"]
+		)
+	)
+	assert_true(
+		is_same(
+			value["left"][0],
+			value["left"][1]
+		)
+	)
+	assert_false(
+		is_same(
+			value["left"][0],
+			value["left"][2]
+		)
+	)
+	value["left"][0]["hp"] = 0
+	assert_true(
+		is_same(
+			value["right"][1]["hp"],
+			0
+		)
+	)
+	assert_true(
+		is_same(
+			value["right"][2]["hp"],
+			9
+		)
+	)
 
 
 func test_default_async_capture_discards_history_changed_during_materialization_and_rejects_notification_reentry() -> void:
@@ -2239,7 +2852,7 @@ func test_async_restore_does_not_rollback_model_after_save_key_drift() -> void:
 	architecture.dispose()
 
 
-func test_history_store_replacement_during_apply_is_detected_and_not_rolled_back() -> void:
+func test_history_store_replacement_during_apply_is_blocked_until_restore_finishes() -> void:
 	var architecture: GFArchitecture = GFArchitecture.new()
 	var model: RollbackModel = RollbackModel.new()
 	var replacement_store: PassiveHistoryStore = PassiveHistoryStore.new()
@@ -2267,55 +2880,22 @@ func test_history_store_replacement_during_apply_is_detected_and_not_rolled_back
 		command_builder
 	)
 
-	assert_false(
-		GFVariantData.get_option_bool(
-			result,
-			"ok",
-			true
-		),
-		"history apply 内替换 resolver store 后全局 restore 必须失败。"
+	assert_true(GFVariantData.get_option_bool(result, "ok"))
+	assert_false(history_store.reserved)
+	assert_eq(history_store.deserialize_calls, 1)
+	assert_eq(replacement_store.deserialize_calls, 0)
+	assert_same(
+		architecture.get_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE),
+		history_store
 	)
-	assert_eq(
-		GFVariantData.get_option_string_name(result, "phase"),
-		&"commit",
-		"history store identity 漂移属于 commit 失败。"
-	)
-	assert_false(
-		GFVariantData.get_option_bool(
-			result,
-			"rolled_back",
-			true
-		),
-		"原 history store 已非当前目标时不得误报 rollback 成功。"
-	)
-	assert_eq(
-		model.value,
-		10,
-		"仍为当前目标的 Model 应回滚到基线。"
-	)
-	assert_eq(
-		history_store.deserialize_calls,
-		1,
-		"陈旧 history store 不得被再次调用以 rollback。"
-	)
-	assert_eq(
-		GFVariantData.get_option_dictionary(
-			replacement_store.serialize_full_history(null),
-			"data"
-		),
-		{
-			"undo": [
-				{ "id": "replacement" },
-			],
-			"redo": [],
-		},
-		"新 history store 不得被陈旧事务修改。"
-	)
+	assert_eq(model.value, 100)
+	assert_true(architecture.unregister_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE, history_store))
+	assert_true(architecture.register_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE, replacement_store))
 
 	architecture.dispose()
 
 
-func test_history_store_replacement_during_verify_is_detected() -> void:
+func test_history_store_replacement_during_verify_is_blocked_until_restore_finishes() -> void:
 	var architecture: GFArchitecture = GFArchitecture.new()
 	var replacement_store: PassiveHistoryStore = PassiveHistoryStore.new()
 	var history_store: VerifyReplacingHistoryUtility = VerifyReplacingHistoryUtility.new()
@@ -2338,37 +2918,21 @@ func test_history_store_replacement_during_verify_is_detected() -> void:
 		command_builder
 	)
 
-	assert_false(
-		GFVariantData.get_option_bool(
-			result,
-			"ok",
-			true
-		),
-		"history verify 内替换 resolver store 后全局 restore 必须失败。"
+	assert_true(GFVariantData.get_option_bool(result, "ok"))
+	assert_false(history_store.reserved)
+	assert_eq(history_store.deserialize_calls, 1)
+	assert_eq(replacement_store.deserialize_calls, 0)
+	assert_same(
+		architecture.get_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE),
+		history_store
 	)
-	assert_false(
-		GFVariantData.get_option_bool(
-			result,
-			"rolled_back",
-			true
-		),
-		"verify 后 store 已漂移时不得在陈旧 store 上 rollback。"
-	)
-	assert_eq(
-		history_store.deserialize_calls,
-		1,
-		"verify 漂移后陈旧 store 不得收到 rollback。"
-	)
-	assert_eq(
-		replacement_store.deserialize_calls,
-		0,
-		"当前的新 store 也不得接收为旧 store 准备的 baseline。"
-	)
+	assert_true(architecture.unregister_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE, history_store))
+	assert_true(architecture.register_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE, replacement_store))
 
 	architecture.dispose()
 
 
-func test_async_global_restore_rechecks_history_store_after_model_yield() -> void:
+func test_history_store_replacement_during_yield_is_blocked_until_restore_finishes() -> void:
 	var architecture: GFArchitecture = GFArchitecture.new()
 	var first_model: ConcurrentRestoreFirstModel = ConcurrentRestoreFirstModel.new()
 	var second_model: ConcurrentRestoreSecondModel = ConcurrentRestoreSecondModel.new()
@@ -2414,50 +2978,26 @@ func test_async_global_restore_rechecks_history_store_after_model_yield() -> voi
 		20,
 		"后续批次应保持待恢复状态，证明测试发生在真实批间让帧。"
 	)
-	assert_true(architecture.unregister_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE, history_store))
-	assert_true(architecture.register_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE, replacement_store))
+	assert_false(architecture.unregister_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE, history_store))
+	assert_false(architecture.register_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE, replacement_store))
 	assert_true(
 		await _wait_for_result(pending_result),
 		"异步 restore 应在有界帧数内结束。"
 	)
 	var result: Dictionary = GFVariantData.get_option_dictionary(pending_result, "result")
 
-	assert_false(
-		GFVariantData.get_option_bool(
-			result,
-			"ok",
-			true
-		),
-		"Model yield 后 history resolver identity 漂移必须使 restore 失败。"
+	assert_true(GFVariantData.get_option_bool(result, "ok"))
+	assert_false(history_store.reserved)
+	assert_eq(history_store.deserialize_calls, 1)
+	assert_eq(replacement_store.deserialize_calls, 0)
+	assert_same(
+		architecture.get_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE),
+		history_store
 	)
-	assert_false(
-		GFVariantData.get_option_bool(
-			result,
-			"rolled_back",
-			true
-		),
-		"history store 漂移后整个事务不得报告完整 rollback。"
-	)
-	assert_eq(
-		first_model.value,
-		10,
-		"history commit 前检测漂移后第一批 Model 应回滚。"
-	)
-	assert_eq(
-		second_model.value,
-		20,
-		"history commit 前检测漂移后最终批次 Model 应回滚。"
-	)
-	assert_eq(
-		history_store.deserialize_calls,
-		0,
-		"异步恢复不得向陈旧 history store commit。"
-	)
-	assert_eq(
-		replacement_store.deserialize_calls,
-		0,
-		"新 store 也不得接收旧事务的目标快照。"
-	)
+	assert_eq(first_model.value, 100)
+	assert_eq(second_model.value, 200)
+	assert_true(architecture.unregister_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE, history_store))
+	assert_true(architecture.register_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE, replacement_store))
 
 	architecture.dispose()
 
@@ -3288,6 +3828,7 @@ class AsyncCaptureModelPeer extends GFModel:
 
 
 class StableHistoryUtility extends GFUtility:
+	var reserved: bool = false
 	var deserialize_calls: int = 0
 	var _state: Dictionary = {
 		"undo": [
@@ -3302,7 +3843,23 @@ class StableHistoryUtility extends GFUtility:
 
 
 	func get_global_history_state() -> Dictionary:
-		return { "busy": false, "revision": 0 }
+		return { "busy": reserved, "revision": 0 }
+
+
+	func begin_global_history_restore() -> Dictionary:
+		if reserved:
+			return {}
+		reserved = true
+		return {
+			"release": _release_writer,
+			"apply": Callable(self, "deserialize_full_history"),
+			"checkpoint": create_history_checkpoint,
+		}
+
+
+	func _release_writer(_phase: StringName) -> bool:
+		reserved = false
+		return true
 
 
 	func serialize_full_history(_budget: GFExecutionBudget) -> Dictionary:
@@ -3712,7 +4269,25 @@ class HistoryCorruptingRollbackModel extends GFModel:
 			}
 
 
+class LinkedModel extends GFModel:
+	var state: Dictionary = {}
+	var split: bool = false
+
+	func get_save_key() -> StringName:
+		return &"linked"
+
+
+	func to_dict() -> Dictionary:
+		return state
+
+
+	func from_dict(data: Dictionary) -> void:
+		state = data.duplicate(true) if split else data
+
+
 class ConcurrentRestoreFirstModel extends GFModel:
+	var on_apply: Callable
+	var observe: Callable
 	var value: int = 0
 	var writes: Array[int] = []
 
@@ -3721,12 +4296,16 @@ class ConcurrentRestoreFirstModel extends GFModel:
 
 
 	func to_dict() -> Dictionary:
+		if observe.is_valid():
+			observe.call()
 		return { "value": value }
 
 
 	func from_dict(data: Dictionary) -> void:
 		value = GFVariantData.get_option_int(data, "value")
 		writes.append(value)
+		if on_apply.is_valid():
+			on_apply.call()
 
 
 class ConcurrentRestoreSecondModel extends GFModel:
@@ -3823,10 +4402,27 @@ class RestoreReentrantCaptureModel extends GFModel:
 
 
 class CustomTransferBase extends RefCounted:
+	var reserved: bool = false
 	var checkpoints: int = 0
 
 	func get_global_history_state() -> Dictionary:
-		return { "busy": false, "revision": 0 }
+		return { "busy": reserved, "revision": 0 }
+
+
+	func begin_global_history_restore() -> Dictionary:
+		if reserved:
+			return {}
+		reserved = true
+		return {
+			"release": _release_writer,
+			"apply": Callable(self, "deserialize_full_history"),
+			"checkpoint": create_history_checkpoint,
+		}
+
+
+	func _release_writer(_phase: StringName) -> bool:
+		reserved = false
+		return true
 
 
 	func serialize_full_history(_budget: GFExecutionBudget) -> Dictionary:

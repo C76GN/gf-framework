@@ -13,6 +13,8 @@ snapshots.capture({ "reason": "before_preview" })
 snapshots.step_back()
 ```
 
+默认捕获、读取历史和回退时，框架保留单个 Model 或单条命令内的共享容器。读取返回独立副本，修改副本不会改动历史。手动传给 `push_snapshot()` 的值、自定义捕获回调的返回值和元数据仍按值树复制，共享容器会展开。所有入口沿用 `GFVariantData.copy_value()` 的默认准入预算。
+
 如果状态不在 `GFArchitecture` 里，使用 `configure(capture_callback, restore_callback, options)` 明确传入捕获和恢复逻辑。
 
 `push_snapshot(data, metadata)` 可把外部已经生成的状态压入历史；`restore_index()` / `restore_snapshot_id()` 可按位置或稳定 ID 恢复；`get_debug_snapshot()` 会报告当前索引、可前进/后退状态和保留的 ID 列表。

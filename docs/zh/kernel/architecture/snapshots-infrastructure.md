@@ -44,13 +44,13 @@ if capture_result["ok"]:
 
 恢复采用 `validate → apply → commit` 事务。输入格式、稳定 Model key、命令历史能力或 `command_builder` 不合法时在 `validate` 阶段失败且不写状态；`restore_all_models_state*()` 与全局 restore 都要求快照 Model key 集合和当前可序列化 Model 精确一致，缺项、未知项或非 `String` key 均拒绝，不提供 partial restore。任一 Model 的 `from_dict()` 结果与目标不一致时，已经应用的 Model 会按相反顺序恢复到捕获的基线；命令历史提交失败时会同时回滚历史和所有 Model。每个业务回调之后以及全部 Model/历史回调完成后，事务都会重新核对 registry identity、save key 和整组最终状态，后序 Model 或历史回调不能回写已验证的前序 Model 后仍让 restore 成功。
 
-全局恢复要求历史与目标精确一致。同步和异步入口在首次 Model 写入前核对服务的可见方法签名，包括字典声明、构建器和空预算参数。历史服务按自己的编码核验实际构建器入参。标准历史服务分别检查撤销栈与重做栈，任一栈超过 `max_history_size` 时预检失败，不构建命令，也不发布临时历史。自定义存储的 `validate_full_history(data, command_builder)` 也应拒绝需要裁剪的目标。只有[独立载入历史](../messaging/command-history/persistence.md)允许按容量裁剪。若构建器只能在实际调用时发现不兼容，提交失败会启动回滚，返回的错误包含历史条目位置。
+全局恢复要求历史与目标精确一致。同步和异步入口在首次 Model 写入前核对服务的可见方法签名，包括字典声明、构建器和空预算参数。历史服务按自己的编码核验实际构建器入参。标准历史服务只接受包含 `undo` 和 `redo` 两个字段的完整载荷，并检查已知的绑定对象类型、容器声明及两个栈的容量，任一栈超过 `max_history_size` 时预检失败，不构建命令，也不发布临时历史。自定义存储的 `validate_full_history(data, command_builder)` 也应拒绝需要裁剪的目标。只有[独立载入历史](../messaging/command-history/persistence.md)允许按容量裁剪。若构建器只能在实际调用时发现不兼容，提交失败会启动回滚，返回的错误包含历史条目位置。
 
 四个 capture 与四个 restore 入口共享同一个 single-flight snapshot transaction gate：同步、异步、Model-only 与全局操作不能交错，`Model.to_dict()`、`Model.from_dict()` 或命令历史 callback 中重入任意 capture/restore 入口也会在继续读写前失败。restore 的 busy Result 保持 `{ ok = false, phase = &"busy", rolled_back = false, error }`；capture 的 busy Result 保持原有 `{ ok = false, error }` 契约并附加稳定的 `phase = &"busy"`，且绝不包含 `snapshot`。持有 gate 的全局操作只调用内部无锁 helper，不会把自己的 Model/历史步骤误判为新事务。事务完成后 generation owner 会统一释放，后续 capture 或 restore 可再次进入。
 
-默认捕获使用固定的两次观察。架构先按注册顺序冻结 Model，再冻结可选的命令历史。复核时按相反顺序重新读取历史和所有 Model，要求两次 JSON 状态完全相同，同时在每个 callback 前后复核 registry identity 与稳定 key。这样，后序 `Model.to_dict()` 改写已经捕获的前序 Model，或 History serializer 改写任何 Model 时，捕获都会显式失败且不返回 `snapshot`。复核 callback 仍处于同一 snapshot gate 内，重入 capture/restore 只会得到 `busy` Result。
+默认捕获使用固定的两次观察。架构先按注册顺序冻结 Model，再冻结可选的命令历史。复核时按相反顺序重新读取历史和所有 Model，要求投影值和单个 Model 或历史条目内的容器共享关系稳定，同时在每个 callback 前后复核 registry identity 与稳定 key。这样，后序 `Model.to_dict()` 改写已经捕获的前序 Model，或 History serializer 改写任何 Model 时，捕获都会显式失败且不返回 `snapshot`。复核 callback 仍处于同一 snapshot gate 内，重入 capture/restore 只会得到 `busy` Result。
 
-自定义历史服务的 `serialize_full_history(budget)` 必须返回含布尔 `ok` 的字典，成功时 `data` 为完整历史字典。`deserialize_full_history(data, builder, budget)` 也必须显式返回 `{"ok": true}` 或失败结果。架构事务在这两个调用中都显式传入 `null` 允许同步阻塞。同步与异步捕获、稳定性复核和回滚基线只接受成功载荷。提交先检查恢复结果，再比较读回值。即使目标恰好等于旧值，恢复失败也不会被当作成功。全局快照中 `command_history` 只保存载荷。
+自定义历史服务的 `serialize_full_history(budget)` 必须返回含布尔 `ok` 的字典，成功时 `data` 为完整历史字典。恢复凭证的 `apply(data, builder, budget)` 也必须显式返回 `{"ok": true}` 或失败结果。架构事务在这两个调用中都显式传入 `null` 允许同步阻塞。同步与异步捕获、稳定性复核和回滚基线只接受成功载荷。提交先检查恢复结果，再比较读回值。即使目标恰好等于旧值，恢复失败也不会被当作成功。全局快照中 `command_history` 只保存载荷。
 
 ### 每个 Model 的容量
 
@@ -83,13 +83,22 @@ if not configured:
 
 ### 自定义服务迁移
 
-参与含历史的全局恢复时，服务还要提供以下两项能力。同步和异步入口都在首次写入 Model 前完成预检并核验回滚凭证。缺少方法、预检失败、凭证格式错误或首次核验失败时返回 `phase = &"validate"`、`rolled_back = false`。普通保存和仅恢复 Model 无需这两个方法。
+四个恢复入口都在读取首个 Model 前独占命令历史，包括独立的 `restore_all_models_state()`、异步版和没有 `command_history` 的全局恢复。恢复期间固定当前架构到首个历史提供者的注册位，空位也不能插入服务。其他服务仍可变更。未注册历史服务时可直接恢复 Model。
+
+已注册的服务须提供下文的只读状态和 `begin_global_history_restore() -> Dictionary`。服务空闲时原子取得写入权，持续报告 `busy=true`，拒绝来自其他调用者的执行、记录、撤销、重做、清空、容量变更、导入和旧检查点回写。返回的字典须包含 `release(phase: StringName) -> bool`。架构在校验失败、提交或回滚完成后调用一次，传入恢复结果的阶段。释放成功应返回 `true`。仅恢复 Model 也须取得并释放凭证。既有操作或通知未结束时返回 `busy`，缺少协议时在 `validate` 阶段拒绝，均不写入 Model。
+
+含历史的全局恢复另需以下能力。签名错误、预检失败或检查点不合规时返回 `phase = &"validate"`、`rolled_back = false`。独立导出及全局保存均无需写入凭证。
 
 1. `validate_full_history(data: Dictionary, command_builder: Callable) -> Dictionary` 只预检，不调用构建器。结果中 `ok` 必须是布尔值，可用 `error_kind`、`stack` 和 `index` 标明失败位置。原单参数签名必须迁移。内置服务检查双栈及条目，核对构建器能否接收每个字典。按 ID 索引的服务应先解析记录，再核验解码后的字典类型。内核不把 ID 当作构建器参数。
-2. `create_history_checkpoint() -> Dictionary` 为本次事务固定原历史，返回两个无参 Callable。两者都要返回布尔值。
+2. 凭证中的 `apply(data, builder, budget)` 只允许本次事务导入历史。可复用独立导入的实现，授权需绑定到本轮凭证，不能让构建器重入取得写入权。内置服务用凭证中的 `readback()` 导出候选双栈供内部校验，外部查询和独立导出仍读到原双栈。自定义服务可以提供同样的回调，返回格式与 `serialize_full_history(null)` 一致。
+3. 凭证中的 `checkpoint() -> Dictionary` 为本次事务固定原历史，返回以下两个无参 Callable。两者都要返回布尔值。
 
 - `matches` 无副作用地核对当前服务的原命令、顺序和数据版本，包括共享与独立引用关系。只比较序列化值无法完成核验。
 - `restore` 在当前服务和生命周期仍有效时换回凭证保留的原状态。仅在确认已恢复时返回 `true`。若自定义命令允许原地修改业务字段，服务需冻结这部分数据或核验版本。
+
+恢复期间，界面可读取历史服务的 `is_processing_operation` 或 `get_history_state()`，内置的 `bind_history_buttons()` 会自动禁用撤销和重做。含历史的全局恢复只在提交或回滚完成后发一次 `history_changed`，预检失败不发。信号提供最终计数与可用性，恢复是否成功以返回结果的 `ok` 为准。只监听历史信号的面板应同时观察操作状态。独立导入仍发送忙碌和最终状态。
+
+进程内的捕获、恢复和回滚保留单个 Model 或内置历史条目内部的共享数组与字典。内容相等的独立容器也须保持独立。读回时同时检查值与共享关系。自定义编码可由凭证的 `entries_match(actual, expected) -> bool` 按自身的条目边界核对。此保证不跨 Model 或条目，也不跨 JSON 文本。将返回的 `snapshot` 直接传给恢复入口。需要取出子字典时可用 `var models: Dictionary = snapshot["models"]`。`duplicate(true)` 和默认深复制的 `get_option_dictionary()` 会在交给框架前展开共享容器。
 
 同步和异步恢复共用上述协议。内置服务保留双栈的浅副本、原命令、快照版本和撤销就绪状态。构建器若使原命令失去就绪资格，即便快照值没有改变，也不能报告完整回滚。未提交且原栈仍在时跳过恢复，不再调用构建器。若已替换双栈后读回失败，直接换回原命令。Model 回滚完成后再次检查两端的值和历史凭证。服务被替换、原快照已被改写、回滚回调失败或最终核验不通过时，结果为 `rolled_back=false`。进程内凭证不写入存档，成功加载 JSON 后如何重建共享引用仍由项目的存档格式决定。
 
@@ -102,6 +111,8 @@ if not configured:
 同步、默认异步和显式分帧保存都要求历史操作已经结束。命令可能先改 Model，等完成信号到达后才移动栈顶。即使连续读取两次都相同，这段时间也不能保存。框架在读取 Model 前和交付快照前检查历史服务身份、忙碌状态和版本。服务必须始终是同一个实例，两次均空闲且版本相同。失败结果不含 `snapshot`。没有安装历史服务时仍可只保存 Model。
 
 自定义历史服务需实现只读的 `get_global_history_state() -> Dictionary`。返回值例如 `{"busy": false, "revision": 42}`。`busy` 必须是布尔值，从操作开始直到执行、撤销、重做、恢复及其变更通知全部完成以前都要报告忙碌。`revision` 是非负整数，需单调递增，覆盖操作开始与结束、栈变更及服务重置。即使内容变回原值也不能复用旧版本。缺少方法或返回值不合规时，全局保存返回 `validate`。独立导出仍可读取已提交的历史栈。
+
+默认异步保存交付冻结时的数据。冻结完成后仅更新某条命令的快照或按钮就绪状态，不改变历史事务版本。无论该命令在栈顶、栈底或重做栈，都会返回冻结值。实际历史操作、重置或切换服务仍会使本次交付失效。显式分帧模式还核对逐条命令版本。
 
 同步保存和两种异步保存遇到历史忙碌均默认返回 `busy`。自动保存可在任一异步模式显式选择有限等待。
 

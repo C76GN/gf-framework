@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFCommandHistoryUtility" path="addons/gf/standard/utilities/history/gf_command_history_utility.gd" module="standard" extends="GFUtility" classDigest="a2b3a8b70b5aed3c891c1d4da312199ba1fa2565f8a3ea4963ed392c0bdff4b1">
+<class name="GFCommandHistoryUtility" path="addons/gf/standard/utilities/history/gf_command_history_utility.gd" module="standard" extends="GFUtility" classDigest="6b7c136fabd7e8fc31eb1485636638a0654756abad28553118cb563985be714d">
 	<description>GFCommandHistoryUtility: 可撤销命令历史管理器。
 负责维护 `GFUndoableCommand` 的撤销栈与重做栈，
 并提供同步/异步重放与历史序列化能力。</description>
@@ -11,7 +11,7 @@
 	<signals>
 		<member kind="signal" name="history_changed">
 			<signature>signal history_changed(snapshot: Dictionary)</signature>
-			<description>历史内容、容量或真实操作锁状态变化时，同步发布有界、只读的值数据快照。
+			<description>历史内容、容量或操作状态变化时同步发布只读快照。架构恢复只同步最终历史，期间忙碌状态请读取 is_processing_operation。
 监听器只能观察；历史修改请求会被拒绝，init/dispose 仍可使当前生命周期失效。</description>
 			<tags>
 				<tag name="api">public</tag>
@@ -64,7 +64,7 @@
 		</member>
 		<member kind="property" name="is_processing_operation">
 			<signature>var is_processing_operation: bool:</signature>
-			<description>当前是否持有同步或异步历史操作锁，包括命令调用、终态判断和历史提交。</description>
+			<description>当前是否占用历史写入权。架构恢复自预检至完成均为 true，跨帧期间可据此禁用按钮。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="since">12.0.0</tag>

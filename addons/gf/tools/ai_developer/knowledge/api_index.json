@@ -2,7 +2,7 @@
   "schema_version": 3,
   "catalog_version": "3.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "6582937d59ac708f26e60c0fc3f91e88288993301d6fceb46eeb6bf3e20de173",
+  "source_digest": "b9bd09e2c4ec9af12952b2d28066ca566667426a41a3fb543eaa39f89ad078ce",
   "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
@@ -19084,7 +19084,7 @@
           "kind": "signal",
           "name": "history_changed",
           "signature": "signal history_changed(snapshot: Dictionary)",
-          "summary": "历史内容、容量或真实操作锁状态变化时，同步发布有界、只读的值数据快照。",
+          "summary": "历史内容、容量或操作状态变化时同步发布只读快照。架构恢复只同步最终历史，期间忙碌状态请读取 is_processing_operation。",
           "visibility": "public"
         },
         {
@@ -19126,7 +19126,7 @@
           "kind": "var",
           "name": "is_processing_operation",
           "signature": "var is_processing_operation: bool",
-          "summary": "当前是否持有同步或异步历史操作锁，包括命令调用、终态判断和历史提交。",
+          "summary": "当前是否占用历史写入权。架构恢复自预检至完成均为 true，跨帧期间可据此禁用按钮。",
           "visibility": "public"
         },
         {

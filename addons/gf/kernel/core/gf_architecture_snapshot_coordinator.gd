@@ -68,6 +68,21 @@ var _models: Dictionary = {}
 ## @api private
 var _command_history_store_resolver: Callable = Callable()
 
+## 由架构固定本级和继承的历史服务查找路径。
+## [br]
+## @api private
+var _pin_history_path: Callable = Callable()
+
+## 退出恢复时解除本次固定。
+## [br]
+## @api private
+var _unpin_history_path: Callable = Callable()
+
+## 独占恢复凭证只由当前快照事务持有。
+## [br]
+## @api private
+var _history_restore: Dictionary = {}
+
 ## configure 提供的每帧 Model 数量默认值。
 ## [br]
 ## @api private
@@ -114,14 +129,18 @@ var _active_snapshot_transaction_generation: int = 0
 ## [br]
 ## @param default_models_per_frame: 分帧快照默认每帧处理的 Model 数量。
 ## [br]
+## @param pin_history_path: 在首次读历史前固定解析路径，返回解除固定的回调。
+## [br]
 ## @return: 当前快照协调器实例。
 func configure(
 	model_registry: Dictionary,
 	command_history_store_resolver: Callable,
-	default_models_per_frame: int
+	default_models_per_frame: int,
+	pin_history_path: Callable = Callable()
 ) -> GFArchitectureSnapshotCoordinator:
 	_models = model_registry
 	_command_history_store_resolver = command_history_store_resolver
+	_pin_history_path = pin_history_path
 	_default_models_per_frame = maxi(default_models_per_frame, 0)
 	return self
 
@@ -221,7 +240,7 @@ func restore_all_models_state(data: Dictionary) -> Dictionary:
 	var restore_generation: int = _begin_snapshot_transaction()
 	if restore_generation == 0:
 		return _make_restore_busy_failure()
-	var plan_result: Dictionary = _build_model_restore_plan(data)
+	var plan_result: Dictionary = _prepare_restore(data, false)
 	if not _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
 		plan_result,
 		"ok",
@@ -254,7 +273,7 @@ func restore_all_models_state_async(data: Dictionary, options: Dictionary = {}) 
 	var restore_generation: int = _begin_snapshot_transaction()
 	if restore_generation == 0:
 		return _make_restore_busy_failure()
-	var plan_result: Dictionary = _build_model_restore_plan(data)
+	var plan_result: Dictionary = _prepare_restore(data, false)
 	if not _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
 		plan_result,
 		"ok",
@@ -370,7 +389,11 @@ func restore_global_snapshot(data: Dictionary, command_builder: Callable = Calla
 	var restore_generation: int = _begin_snapshot_transaction()
 	if restore_generation == 0:
 		return _make_restore_busy_failure()
-	var plan: Dictionary = _prepare_global_restore(data, command_builder)
+	var plan: Dictionary = _prepare_restore(
+		data,
+		true,
+		command_builder
+	)
 	if not plan.get("ok", false):
 		return _finish_restore_transaction(restore_generation, plan)
 	var model_entries: Array = plan["entries"]
@@ -410,7 +433,11 @@ func restore_global_snapshot_async(
 	var restore_generation: int = _begin_snapshot_transaction()
 	if restore_generation == 0:
 		return _make_restore_busy_failure()
-	var plan: Dictionary = _prepare_global_restore(data, command_builder)
+	var plan: Dictionary = _prepare_restore(
+		data,
+		true,
+		command_builder
+	)
 	if not plan.get("ok", false):
 		return _finish_restore_transaction(restore_generation, plan)
 	var model_entries: Array = plan["entries"]
@@ -512,7 +539,7 @@ func _capture_all_models_state_async(options: Dictionary) -> Dictionary:
 ## 所有全局保存共用同一准入条件。独立历史序列化的成功回执不能证明 Model 已经提交。
 ## [br]
 ## @api private
-func _read_global_history_state(store: Object) -> Dictionary:
+func _read_global_history_state(store: Object, reserved: bool = false) -> Dictionary:
 	if store == null:
 		return {
 			"ok": true,
@@ -521,7 +548,7 @@ func _read_global_history_state(store: Object) -> Dictionary:
 		}
 	var read_state: Callable = Callable(store, "get_global_history_state")
 	if not _accepts_history_call(read_state, []):
-		return _make_capture_failure("Global saves require get_global_history_state().", &"validate")
+		return _make_capture_failure("Global snapshots require get_global_history_state().", &"validate")
 	var receipt: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.as_dictionary(_invoke_history(read_state, []))
 	if not _is_command_history_store_current(store):
 		return _make_capture_failure("The command history service changed.", &"source_changed")
@@ -533,7 +560,9 @@ func _read_global_history_state(store: Object) -> Dictionary:
 		or revision < 0
 	):
 		return _make_capture_failure("Invalid global history state.", &"validate")
-	if busy:
+	if not busy and reserved:
+		return _make_capture_failure("The history service did not reserve the writer.", &"validate")
+	if busy and not reserved:
 		return _make_capture_failure("The command history has an unfinished operation or notification.", &"busy")
 	return {
 		"ok": true,
@@ -878,13 +907,82 @@ func _finish_capture_transaction(snapshot_generation: int, result: Dictionary) -
 	return result if result.has("ok") else _make_capture_failure("Snapshot capture interrupted.")
 
 
+## 独立和全局恢复在首次读取 Model 前独占历史，即使目标只包含 Model。
+## [br]
+## @api private
+func _prepare_restore(
+	data: Dictionary,
+	global: bool,
+	builder: Callable = Callable()
+) -> Dictionary:
+	if _pin_history_path.is_valid():
+		_unpin_history_path = _pin_history_path.call()
+		if not _unpin_history_path.is_valid():
+			return _make_restore_busy_failure()
+	var store: Object = _get_command_history_store()
+	if store != null:
+		var state: Dictionary = _read_global_history_state(store)
+		if not state["ok"]:
+			return _make_restore_failure(
+				_GF_VARIANT_ACCESS_SCRIPT.get_option_string_name(state, "phase"),
+				_GF_VARIANT_ACCESS_SCRIPT.get_option_string(state, "error")
+			)
+		var begin: Callable = Callable(store, "begin_global_history_restore")
+		if not _accepts_history_call(begin, []):
+			return _make_restore_failure(&"validate", "Restoring models requires begin_global_history_restore().")
+		_history_restore = _GF_VARIANT_ACCESS_SCRIPT.as_dictionary(_invoke_history(begin, [])).duplicate()
+		if not _accepts_history_call(
+			_restore_action("release"),
+			[TYPE_STRING_NAME]
+		):
+			_history_restore = {}
+			return _make_restore_failure(&"validate", "The history writer requires release(phase).")
+		state = _read_global_history_state(store, true)
+		if not state["ok"]:
+			return _make_restore_failure(
+				_GF_VARIANT_ACCESS_SCRIPT.get_option_string_name(state, "phase"),
+				_GF_VARIANT_ACCESS_SCRIPT.get_option_string(state, "error")
+			)
+		if _history_restore.has("entries_match") and not _accepts_history_call(
+			_restore_action("entries_match"),
+			[TYPE_DICTIONARY, TYPE_DICTIONARY]
+		):
+			return _make_restore_failure(&"validate", "Invalid history entry comparison callback.")
+	if global:
+		return _prepare_global_restore(data, builder)
+	return _build_model_restore_plan(data)
+
+
+## 对私有恢复凭证使用与历史服务相同的签名检查。
+## [br]
+## @api private
+func _restore_action(key: String) -> Callable:
+	var value: Variant = _history_restore.get(key)
+	return value if value is Callable else Callable()
+
+
 ## generation 仍为当前活动事务时清空占用并返回结果，否则返回 commit 失败。
 ## [br]
 ## @api private
 func _finish_restore_transaction(restore_generation: int, result: Dictionary) -> Dictionary:
 	if (restore_generation <= 0 or _active_snapshot_transaction_generation != restore_generation):
 		return _make_restore_failure(&"commit", "The snapshot restore transaction generation became invalid before completion.")
+	var released: bool = true
+	if not _history_restore.is_empty():
+		released = is_same(
+			_invoke_history(
+				_restore_action("release"),
+				[_GF_VARIANT_ACCESS_SCRIPT.get_option_string_name(result, "phase")]
+			),
+			true
+		)
+		_history_restore = {}
+	if _unpin_history_path.is_valid():
+		_unpin_history_path.call()
+		_unpin_history_path = Callable()
 	_active_snapshot_transaction_generation = 0
+	if not released:
+		return _make_restore_failure(&"commit", "Could not release the command history writer.")
 	return result if result.has("ok") else _make_restore_failure(&"validate", "Snapshot restore interrupted.")
 
 
@@ -973,7 +1071,7 @@ func _verify_global_capture_stability(
 				)
 			)
 		var current_history: Dictionary = history_result["snapshot"]
-		if current_history != frozen_history:
+		if not _GF_VARIANT_ACCESS_SCRIPT.snapshots_equal(current_history, frozen_history):
 			return _make_capture_failure("Command history snapshot stability verification failed: the current JSON state does not match the frozen state.")
 	return _verify_frozen_model_capture_stability(frozen_models)
 
@@ -1011,7 +1109,7 @@ func _verify_frozen_model_capture_stability(frozen_capture: Dictionary) -> Dicti
 			return _make_capture_failure("Model snapshot stability verification failed: %s has no frozen Dictionary." % class_name_key)
 		var current_state: Dictionary = current_state_value
 		var expected_state: Dictionary = expected_state_value
-		if current_state != expected_state:
+		if not _GF_VARIANT_ACCESS_SCRIPT.snapshots_equal(current_state, expected_state):
 			return _make_capture_failure("Model snapshot stability verification failed: the current JSON state of %s does not match its frozen state." % class_name_key)
 
 	if not _are_frozen_model_targets_current(entries):
@@ -1139,7 +1237,7 @@ func _supports_history_transfer(
 			payload
 		)
 		and _accepts_history_call(
-			Callable(store, "deserialize_full_history"),
+			_restore_action("apply"),
 			[
 				TYPE_DICTIONARY,
 				TYPE_CALLABLE,
@@ -1148,7 +1246,7 @@ func _supports_history_transfer(
 			payload
 		)
 		and _accepts_history_call(
-			Callable(store, "create_history_checkpoint"),
+			_restore_action("checkpoint"),
 			[]
 		)
 	)
@@ -1215,10 +1313,17 @@ func _capture_history_state(history_util: Object) -> Dictionary:
 		return _make_capture_failure("Could not read the command history snapshot.")
 	if not _is_command_history_store_current(history_util):
 		return _make_capture_failure("The command history storage target changed before capture.")
-	var serialized_state: Variant = _invoke_history(
-		Callable(history_util, "serialize_full_history"),
-		[null]
-	)
+	var serialized_state: Variant
+	if _history_restore.has("readback"):
+		var readback: Callable = _restore_action("readback")
+		if not _accepts_history_call(readback, []):
+			return _make_capture_failure("Invalid history readback callback.")
+		serialized_state = _invoke_history(readback, [])
+	else:
+		serialized_state = _invoke_history(
+			Callable(history_util, "serialize_full_history"),
+			[null]
+		)
 	if not _is_command_history_store_current(history_util):
 		return _make_capture_failure("The command history storage target changed during capture.")
 	if not _history_result_ok(serialized_state):
@@ -1254,7 +1359,7 @@ func _prepare_global_restore(data: Dictionary, command_builder: Callable) -> Dic
 			"Command history projection failed: %s." % expected
 		)
 	# 跨帧保留原始 Variant 类型，构建器仍可读取项目自己的 Packed 数组等字段。
-	var target: Dictionary = raw.duplicate(true)
+	var target: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.copy_snapshot(raw)
 	var plan: Dictionary = _build_model_restore_plan(models)
 	if not plan["ok"]:
 		return plan
@@ -1274,7 +1379,7 @@ func _prepare_global_restore(data: Dictionary, command_builder: Callable) -> Dic
 		)
 	var checkpoint: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.as_dictionary(
 		_invoke_history(
-			Callable(store, "create_history_checkpoint"),
+			_restore_action("checkpoint"),
 			[]
 		)
 	)
@@ -1340,7 +1445,7 @@ func _complete_global_restore(
 	var target: Dictionary = plan["history_target"]
 	var expected: Dictionary = plan["history_expected"]
 	var applied: Variant = _invoke_history(
-		Callable(store, "deserialize_full_history"),
+		_restore_action("apply"),
 		[
 			target,
 			command_builder,
@@ -1374,9 +1479,19 @@ func _complete_global_restore(
 ## @api private
 func _history_state_matches(history_util: Object, expected_state: Dictionary) -> bool:
 	var current: Dictionary = _capture_history_state(history_util)
-	return current["ok"] and _GF_VARIANT_ACCESS_SCRIPT.values_equal(
-		current["snapshot"],
-		expected_state
+	if not current["ok"]:
+		return false
+	var snapshot: Dictionary = current["snapshot"]
+	if not _GF_VARIANT_ACCESS_SCRIPT.values_equal(snapshot, expected_state):
+		return false
+	if not _history_restore.has("entries_match"):
+		return true
+	return is_same(
+		_invoke_history(
+			_restore_action("entries_match"),
+			[snapshot, expected_state]
+		),
+		true
 	)
 
 
@@ -1468,8 +1583,8 @@ func _build_model_restore_plan(data: Dictionary) -> Dictionary:
 			)
 		restore_entry["before_json"] = before_json
 		restore_entry["target_json"] = target_json
-		restore_entry["before"] = before.duplicate(true)
-		restore_entry["target"] = target.duplicate(true)
+		restore_entry["before"] = _GF_VARIANT_ACCESS_SCRIPT.copy_snapshot(before)
+		restore_entry["target"] = _GF_VARIANT_ACCESS_SCRIPT.copy_snapshot(target)
 		if not _is_frozen_model_target_current(entry):
 			return _make_restore_failure(&"validate", "The Model snapshot target changed while reading the restore baseline.")
 		restore_entries.append(restore_entry)
@@ -1509,7 +1624,7 @@ func _apply_model_restore_plan(entries: Array) -> Dictionary:
 			)
 		applied_entries.append(entry)
 		var target: Dictionary = entry["target"]
-		model.from_dict(target.duplicate(true))
+		model.from_dict(target)
 		if not _is_frozen_model_target_current(entry):
 			var target_drift_rollback_succeeded: bool = _rollback_model_restore_entries(applied_entries, entries)
 			return _make_restore_failure(
@@ -1526,7 +1641,7 @@ func _apply_model_restore_plan(entries: Array) -> Dictionary:
 				verify_target_drift_rollback_succeeded
 			)
 		var target_state: Variant = entry["target_json"]
-		if not _GF_VARIANT_ACCESS_SCRIPT.values_equal(applied_state, target_state):
+		if not _GF_VARIANT_ACCESS_SCRIPT.snapshots_equal(applied_state, target_state):
 			var apply_rollback_succeeded: bool = _rollback_model_restore_entries(applied_entries, entries)
 			return _make_restore_failure(
 				&"apply",
@@ -1570,7 +1685,7 @@ func _apply_model_restore_plan_async(entries: Array, options: Dictionary) -> Dic
 			)
 		applied_entries.append(entry)
 		var target: Dictionary = entry["target"]
-		model.from_dict(target.duplicate(true))
+		model.from_dict(target)
 		if not _is_frozen_model_target_current(entry):
 			var target_drift_rollback_succeeded: bool = _rollback_model_restore_entries(applied_entries, entries)
 			return _make_restore_failure(
@@ -1587,7 +1702,7 @@ func _apply_model_restore_plan_async(entries: Array, options: Dictionary) -> Dic
 				verify_target_drift_rollback_succeeded
 			)
 		var target_state: Variant = entry["target_json"]
-		if not _GF_VARIANT_ACCESS_SCRIPT.values_equal(applied_state, target_state):
+		if not _GF_VARIANT_ACCESS_SCRIPT.snapshots_equal(applied_state, target_state):
 			var apply_rollback_succeeded: bool = _rollback_model_restore_entries(applied_entries, entries)
 			return _make_restore_failure(
 				&"apply",
@@ -1649,7 +1764,7 @@ func _model_restore_entries_match_state(entries: Array, state_field: String) -> 
 		if not _is_frozen_model_target_current(entry):
 			return false
 		var expected_state: Variant = entry[state_field + "_json"]
-		if not (_GF_VARIANT_ACCESS_SCRIPT.values_equal(current_state, expected_state)):
+		if not (_GF_VARIANT_ACCESS_SCRIPT.snapshots_equal(current_state, expected_state)):
 			return false
 	return _are_model_restore_targets_current(entries)
 
@@ -1673,7 +1788,7 @@ func _rollback_model_restore_entries(applied_entries: Array[Dictionary], transac
 			rolled_back = false
 			continue
 		var before: Dictionary = entry["before"]
-		model.from_dict(before.duplicate(true))
+		model.from_dict(before)
 		if not _is_frozen_model_target_current(entry):
 			rolled_back = false
 			continue
@@ -1682,7 +1797,7 @@ func _rollback_model_restore_entries(applied_entries: Array[Dictionary], transac
 			rolled_back = false
 			continue
 		var expected_state: Variant = entry["before_json"]
-		if not (_GF_VARIANT_ACCESS_SCRIPT.values_equal(rolled_back_state, expected_state)):
+		if not (_GF_VARIANT_ACCESS_SCRIPT.snapshots_equal(rolled_back_state, expected_state)):
 			rolled_back = false
 	var verification_entries: Array = transaction_entries
 	if verification_entries.is_empty():

@@ -140,6 +140,32 @@ func _init() -> void:
 
 # --- 框架内部方法 ---
 
+## 逐条核对快照内共享引用，独立条目之间没有身份约束。外层结构和值由协调器核对。
+## [br]
+## @api framework_internal
+## [br]
+## @param actual: 重新导出的双栈。
+## [br]
+## @schema actual: Dictionary containing undo and redo arrays.
+## [br]
+## @param expected: 恢复目标或回滚基线。
+## [br]
+## @schema expected: Dictionary containing undo and redo arrays of the same lengths as actual.
+## [br]
+## @return 每条命令内部的容器引用关系是否一致。
+static func entries_match(actual: Dictionary, expected: Dictionary) -> bool:
+	for key: String in ["undo", "redo"]:
+		var rows: Array = actual[key]
+		var targets: Array = expected[key]
+		for index: int in rows.size():
+			if not _ACCESS.snapshots_equal(
+				rows[index],
+				targets[index]
+			):
+				return false
+	return true
+
+
 ## 解包单栈或双栈。分步恢复在读取每个条目时再检查类型。
 ## [br]
 ## @api framework_internal
@@ -189,7 +215,11 @@ func validate(
 	_check_builder(builder)
 	if not report["ok"]:
 		return report
+	# 全局恢复须逐字段回读，内置格式只能再现 undo 和 redo。独立导入保留原有行为。
 	var stacks: Array[Array] = unpack(data, true)
+	if data.size() != 2:
+		reject("invalid_stacks")
+		return report
 	for stack: int in stacks.size():
 		if capacity > 0 and stacks[stack].size() > capacity:
 			_locate(stack, capacity)

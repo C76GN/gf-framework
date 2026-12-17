@@ -185,12 +185,13 @@ func configure( capture_callback: Callable = Callable(), restore_callback: Calla
 ### `capture`
 
 - API：`public`
+- 首次版本：`2.2.0`
 
 ```gdscript
 func capture(metadata: Dictionary = {}) -> int:
 ```
 
-捕获当前状态并写入历史。
+捕获当前状态并写入历史。 默认架构捕获保留单个 Model 或命令条目内的共享容器。自定义捕获回调沿用 push_snapshot 的值树语义。
 
 参数：
 

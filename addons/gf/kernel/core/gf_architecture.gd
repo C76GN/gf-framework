@@ -370,6 +370,16 @@ var _module_lifecycle_stages: Dictionary = {}
 ## @api private
 var _services: Dictionary = {}
 
+## 子架构也可继承本级历史服务，按活动恢复次数保护此注册位。
+## [br]
+## @api private
+var _history_restore_pins: int = 0
+
+## 固定历史查询的下一跳，其他服务仍可按当前严格模式和父架构解析。
+## [br]
+## @api private
+var _history_restore_parent: GFArchitecture = null
+
 ## 架构拥有的类型事件系统。
 ## [br]
 ## @api private
@@ -521,7 +531,8 @@ func _init(parent_architecture: GFArchitecture = null) -> void:
 		_GF_ARCHITECTURE_SNAPSHOT_COORDINATOR_SCRIPT.new().configure(
 			_models,
 			Callable(self, &"_get_command_history_store"),
-			DEFAULT_SNAPSHOT_MODELS_PER_FRAME
+			DEFAULT_SNAPSHOT_MODELS_PER_FRAME,
+			_pin_history_service_path
 		)
 	)
 	_assign_parent_architecture(parent_architecture, "_init")
@@ -2089,6 +2100,8 @@ func register_service(service_key: StringName, provider: Object) -> bool:
 	if provider == null:
 		push_error("[GFArchitecture][architecture.register_service_provider_null] register_service failed: provider is null.")
 		return false
+	if _history_restore_pins > 0 and service_key == SERVICE_COMMAND_HISTORY_STORE:
+		return _get_local_service(service_key) == provider
 	if _topology_mutation != null:
 		return _stage_topology_service_registration(
 			_topology_mutation,
@@ -2121,6 +2134,8 @@ func unregister_service(service_key: StringName, provider: Object = null) -> boo
 		return false
 	if service_key == &"":
 		push_error("[GFArchitecture][architecture.unregister_service_key_empty] unregister_service failed: service_key is empty.")
+		return false
+	if _history_restore_pins > 0 and service_key == SERVICE_COMMAND_HISTORY_STORE:
 		return false
 	if _topology_mutation != null:
 		return _stage_topology_service_unregistration(
@@ -4603,6 +4618,8 @@ func _validate_topology_service_intents(transaction: TopologyMutation) -> bool:
 	if not _is_topology_mutation_current(transaction):
 		return false
 	for service_key: Variant in transaction._service_intents.keys():
+		if _history_restore_pins > 0 and service_key == SERVICE_COMMAND_HISTORY_STORE:
+			return false
 		var expected_present: bool = _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
 			transaction._expected_service_presence,
 			service_key,
@@ -7296,6 +7313,8 @@ func _replace_module(
 	if not _can_mutate_registration_state("replace_%s" % module_registry._label_key()):
 		return false
 	var current_instance: Object = _get_dictionary_object(module_registry.instances, script_cls)
+	if current_instance != instance and _is_pinned_history_owner(current_instance):
+		return false
 	if not _validate_registration(
 		script_cls,
 		instance,
@@ -7356,7 +7375,7 @@ func _replace_uninitialized_module(
 		_cleanup_uncommitted_module_if_unregistered(module_registry, instance)
 		_runtime.finish_transaction(transaction)
 		return false
-	if _get_dictionary_object(module_registry.instances, script_cls) != current_instance:
+	if _get_dictionary_object(module_registry.instances, script_cls) != current_instance or _is_pinned_history_owner(current_instance):
 		_cleanup_uncommitted_module_if_unregistered(module_registry, instance)
 		_runtime.finish_transaction(transaction)
 		return false
@@ -7905,6 +7924,8 @@ func _unregister_module(module_registry: ModuleRegistry, script_cls: Script) -> 
 	if script_cls == null:
 		return false
 	if module_registry._has_direct(script_cls):
+		if _is_pinned_history_owner(_get_dictionary_object(module_registry.instances, script_cls)):
+			return false
 		if _runtime.is_ready():
 			return await _unregister_active_module(module_registry, script_cls)
 		var _removed_instance: Object = _remove_registered_module(
@@ -8331,6 +8352,44 @@ func _get_local_time_provider() -> Object:
 	return null
 
 
+## 固定到首个历史提供者为止的查找路径。空位也需固定，否则恢复让帧时可插入新提供者。
+## [br]
+## @api private
+func _pin_history_service_path() -> Callable:
+	var path: Array[GFArchitecture] = []
+	var provider: Object = _get_service_with_parent_lookup(
+		SERVICE_COMMAND_HISTORY_STORE,
+		true,
+		path.append
+	)
+	for item: GFArchitecture in path:
+		var mutation: TopologyMutation = item._topology_mutation
+		if mutation != null:
+			var removing_owner: bool = provider != null and mutation._previous == provider
+			if removing_owner or mutation._service_intents.has(SERVICE_COMMAND_HISTORY_STORE):
+				return Callable()
+	for index: int in path.size():
+		var item: GFArchitecture = path[index]
+		item._history_restore_pins += 1
+		item._history_restore_parent = path[index + 1] if index + 1 < path.size() else null
+	return func() -> void:
+		for item: GFArchitecture in path:
+			item._history_restore_pins -= 1
+			if item._history_restore_pins == 0:
+				item._history_restore_parent = null
+
+
+## 服务所有者随模块注销和替换而自动移除，须在生命周期清理前拒绝。
+## [br]
+## @api private
+func _is_pinned_history_owner(instance: Object) -> bool:
+	return (
+		_history_restore_pins > 0
+		and instance != null
+		and _get_local_service(SERVICE_COMMAND_HISTORY_STORE) == instance
+	)
+
+
 ## 沿允许的父架构链查找命令历史服务。
 ## [br]
 ## @api private
@@ -8341,20 +8400,29 @@ func _get_command_history_store() -> Object:
 ## 逐级检查本地服务；include_parent 为 false 时只检查当前架构。
 ## [br]
 ## @api private
-func _get_service_with_parent_lookup(service_key: StringName, include_parent: bool) -> Object:
+func _get_service_with_parent_lookup(
+	service_key: StringName,
+	include_parent: bool,
+	visit: Callable = Callable()
+) -> Object:
 	var current: GFArchitecture = self
 	var visited: Dictionary = _create_parent_lookup_visited()
 	while current != null:
+		if visit.is_valid():
+			visit.call(current)
 		var service_provider: Object = current._get_local_service(service_key)
 		if service_provider != null:
 			return service_provider
 		if not include_parent:
 			return null
-		current = _get_next_parent_for_lookup(
-			current,
-			visited,
-			"get_service"
-		)
+		if service_key == SERVICE_COMMAND_HISTORY_STORE and current._history_restore_pins > 0:
+			current = current._history_restore_parent
+		else:
+			current = _get_next_parent_for_lookup(
+				current,
+				visited,
+				"get_service"
+			)
 	return null
 
 

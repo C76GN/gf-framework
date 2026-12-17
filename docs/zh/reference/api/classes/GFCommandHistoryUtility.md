@@ -57,7 +57,7 @@
 signal history_changed(snapshot: Dictionary)
 ```
 
-历史内容、容量或真实操作锁状态变化时，同步发布有界、只读的值数据快照。 监听器只能观察；历史修改请求会被拒绝，init/dispose 仍可使当前生命周期失效。
+历史内容、容量或操作状态变化时同步发布只读快照。架构恢复只同步最终历史，期间忙碌状态请读取 is_processing_operation。 监听器只能观察；历史修改请求会被拒绝，init/dispose 仍可使当前生命周期失效。
 
 参数：
 
@@ -145,7 +145,7 @@ var is_processing_async: bool:
 var is_processing_operation: bool:
 ```
 
-当前是否持有同步或异步历史操作锁，包括命令调用、终态判断和历史提交。
+当前是否占用历史写入权。架构恢复自预检至完成均为 true，跨帧期间可据此禁用按钮。
 
 ## 方法
 
