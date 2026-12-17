@@ -26,7 +26,7 @@ const STAGE_ID: String = "gf.config.layout.builtin"
 ## @api public
 ## [br]
 ## @since 9.0.0
-const IMPLEMENTATION_VERSION: int = 20
+const IMPLEMENTATION_VERSION: int = 21
 
 ## XLSX 单个 ZIP 条目默认允许的压缩或解压字节数。
 ## [br]
@@ -706,7 +706,8 @@ func _read_xlsx_shared_strings(
 		bytes,
 		"sst",
 		strings_path,
-		budget
+		budget,
+		GFVariantData.get_option_bool(options, "strict")
 	)
 	if not GFDiagnosticMessage.raw_text(structure_error).is_empty():
 		return _make_xlsx_shared_strings_result(
@@ -868,7 +869,8 @@ func _read_xlsx_workbook_sheets(
 		archive_session,
 		files,
 		max_entry_bytes,
-		budget
+		budget,
+		GFVariantData.get_option_bool(options, "strict")
 	)
 	if not GFVariantData.get_option_bool(index, "success"):
 		return index
@@ -894,7 +896,8 @@ func _read_xlsx_workbook_sheets(
 	var sheets_result: Dictionary = _parse_xlsx_workbook_sheet_entries(
 		workbook_bytes,
 		workbook_path,
-		budget
+		budget,
+		GFVariantData.get_option_bool(options, "strict")
 	)
 	if not GFVariantData.get_option_bool(sheets_result, "success"):
 		var message_report: Dictionary = { "success": false, "sheets": [], }
@@ -984,7 +987,8 @@ func _xlsx_relationship_failure() -> Dictionary:
 func _parse_xlsx_workbook_sheet_entries(
 	bytes: PackedByteArray,
 	workbook_path: String,
-	budget: GFConfigWorkBudget
+	budget: GFConfigWorkBudget,
+	strict: bool
 ) -> Dictionary:
 	var result: Array[Dictionary] = []
 	var parser: _XlsxDocument = _XlsxDocument.new()
@@ -993,7 +997,8 @@ func _parse_xlsx_workbook_sheet_entries(
 		bytes,
 		"workbook",
 		workbook_path,
-		budget
+		budget,
+		strict
 	)
 	if not GFDiagnosticMessage.raw_text(structure_error).is_empty():
 		var failure: Dictionary = { "success": false, "sheets": result, }
@@ -1062,7 +1067,8 @@ func _read_xlsx_package_index(
 	session: Dictionary,
 	files: PackedStringArray,
 	max_bytes: int,
-	budget: GFConfigWorkBudget
+	budget: GFConfigWorkBudget,
+	strict: bool
 ) -> Dictionary:
 	var archive_paths: Dictionary = {}
 	for entry_path: String in files:
@@ -1110,7 +1116,8 @@ func _read_xlsx_package_index(
 			bytes,
 			root,
 			path,
-			budget
+			budget,
+			strict
 		)
 		if not GFDiagnosticMessage.raw_text(error).is_empty():
 			return _xlsx_metadata_failure(error)
@@ -1433,7 +1440,8 @@ func _parse_xlsx_sheet(
 		bytes,
 		"worksheet",
 		entry_path,
-		budget
+		budget,
+		GFVariantData.get_option_bool(options, "strict")
 	)
 	if not GFDiagnosticMessage.raw_text(structure_error).is_empty():
 		return _make_xlsx_parse_failure(
@@ -2367,41 +2375,35 @@ func _xlsx_root_end(bytes: PackedByteArray, parser: XMLParser) -> int:
 	return 0
 
 
-## 只在正文允许注释、CDATA 和处理指令。字符序列 ]]> 可以出现在带引号的属性中。
+## 标签名和属性名使用同一套限定名语法。属性之间至少一个空白，值必须有成对的引号。
 ## [br]
 ## @api private
-func _xlsx_markup_context(
-	xml: String,
-	start: int,
-	offset: int
-) -> StringName:
-	if start == offset:
-		return &"text"
-	var opening: int = xml.rfind(
-		"<",
-		offset - 1
-	)
-	if opening < start:
-		return &"text"
-	var index: int = opening + 1
-	while index < offset:
-		var code: int = xml.unicode_at(index)
-		if code == 34 or code == 39:
-			index = xml.find(
-				String.chr(code),
-				index + 1
-			)
-			if index < 0:
-				return &"tag"
-			if index >= offset:
-				return &"attribute"
-		elif code == 62:
-			return &"text"
-		index += 1
-	return &"tag"
+func _xlsx_tag_pattern(strict: bool) -> RegEx:
+	if not strict:
+		return RegEx.create_from_string(r"""\G<(?:[^'"<>]++|'[^']*+'|"[^"]*+")*+>""")
+	var name: String = _XML_NCNAME + "(?::" + _XML_NCNAME + ")?"
+	var space: String = r"[ \t\n]"
+	var equals: String = space + "*+=" + space + "*+"
+	var quoted: String = r"""(?:"[^"<]*+"|'[^'<]*+')"""
+	var attribute: String = space + "++" + name + equals + quoted
+	var opening: String = name + "(?:" + attribute + ")*+" + space + "*+/?"
+	var closing: String = "/" + name + space + "*+"
+	return RegEx.create_from_string(r"\G<(?:" + opening + "|" + closing + ")>")
 
 
-## XML 1.0 的 Char 产生式同时约束十进制和十六进制引用。先限制有效位数再转换，避免整数溢出。
+## 声明只允许出现在文档开头，按 XML 声明的顺序读取版本、编码和独立标志。
+## [br]
+## @api private
+func _xlsx_declaration_pattern() -> RegEx:
+	var space: String = r"[ \t\n]"
+	var equals: String = space + "*+=" + space + "*+"
+	var version: String = space + "++version" + equals + r"""(['"])1\.[0-9]++\1"""
+	var encoding: String = space + "++encoding" + equals + r"""(['"])[a-zA-Z][a-zA-Z0-9._-]*+\2"""
+	var standalone: String = space + "++standalone" + equals + r"""(['"])(?:yes|no)\3"""
+	return RegEx.create_from_string(r"\A<\?xml" + version + "(?:" + encoding + ")?(?:" + standalone + ")?" + space + r"*+\?>")
+
+
+## 数字字符引用的原始码点必须属于 XML 允许的字符范围。
 ## [br]
 ## @api private
 func _xlsx_character_reference_end(
@@ -2446,33 +2448,41 @@ func _xlsx_comment_end(xml: String, offset: int) -> int:
 	return end + 3
 
 
-## XMLParser 在指令内遇到首个 > 就会结束。两遍读取共用去掉处理指令的 UTF-8 文本。
-## 注释与 CDATA 内的同形文字不是指令。保留文首的 XML 声明。
+## 结构校验与数据读取共用规范化后的字节。按完整词法单元前进，避免把引号、注释、
+## CDATA 和处理指令里的内容再次当作标记。字符引用在此阶段仍是原文。
 ## [br]
 ## @api private
-func _xlsx_validate_markup_and_strip_instructions(bytes: PackedByteArray, budget: GFConfigWorkBudget) -> PackedByteArray:
+func _prepare_xlsx_xml(
+	bytes: PackedByteArray,
+	budget: GFConfigWorkBudget,
+	strict: bool
+) -> PackedByteArray:
 	if bytes.find(0) >= 0:
 		return PackedByteArray()
 	var xml: String = bytes.get_string_from_utf8()
-	# 原始文本中的禁用字符在注释和 CDATA 中也不合法。
 	var forbidden: RegEx = RegEx.create_from_string(r"[\x01-\x08\x0b\x0c\x0e-\x1f\x{fffe}\x{ffff}]")
 	if forbidden.search(xml) != null:
 		return PackedByteArray()
-
-	# 先跳过五个预定义实体。数字引用须验证码点，未知名称和截断引用一律拒绝。
-	var marker: RegEx = RegEx.create_from_string(r"<!--|<!\[CDATA\[|<\?|\]\]>|&(?!(?:amp|lt|gt|apos|quot);)")
+	var normalize_lines: bool = strict and xml.contains("\r")
+	if normalize_lines:
+		xml = xml.replace("\r\n", "\n").replace("\r", "\n")
+	var entity: String = r"&(?!(?:amp|lt|gt|apos|quot);)"
+	var marker: RegEx = RegEx.create_from_string(r"<!--|<!\[CDATA\[|<\?|<|\]\]>|" + entity)
+	var reference: RegEx = RegEx.create_from_string(entity)
 	var character_ref: RegEx = RegEx.create_from_string(r"\G&#(?:x0*+([1-9a-fA-F][0-9a-fA-F]{0,5})|0*+([1-9][0-9]{0,6}));")
 	var instruction: RegEx = RegEx.create_from_string(r"\G<\?(?!(?i:xml)(?=[ \t\r\n?]))" + _XML_NCNAME + r"(?=[ \t\r\n]|\?>)")
+	var tag: RegEx = _xlsx_tag_pattern(strict)
 	var pieces: PackedStringArray = PackedStringArray()
 	var start: int = 0
 	var position: int = 0
-	var boundary: int = 0
 	while position < xml.length():
 		var token: RegExMatch = marker.search(xml, position)
 		if token == null:
 			break
 		var offset: int = token.get_start()
 		var opening: String = token.get_string()
+		if opening == "]]>":
+			return PackedByteArray()
 		if opening == "&":
 			position = _xlsx_character_reference_end(
 				xml,
@@ -2482,21 +2492,32 @@ func _xlsx_validate_markup_and_strip_instructions(bytes: PackedByteArray, budget
 			if position < 0:
 				return PackedByteArray()
 			continue
-		var context: StringName = _xlsx_markup_context(
-			xml,
-			boundary,
-			offset
-		)
-		if opening == "]]>":
-			if context != &"attribute":
+		if opening == "<":
+			var element: RegExMatch = tag.search(xml, offset)
+			if element == null:
 				return PackedByteArray()
-			position = token.get_end()
+			position = element.get_end()
+			var ref: RegExMatch = reference.search(
+				xml,
+				offset,
+				position
+			)
+			while ref != null:
+				var next: int = _xlsx_character_reference_end(
+					xml,
+					ref.get_start(),
+					character_ref
+				)
+				if next < 0:
+					return PackedByteArray()
+				ref = reference.search(
+					xml,
+					next,
+					position
+				)
 			continue
-		if context != &"text":
-			return PackedByteArray()
 		if opening == "<!--":
 			position = _xlsx_comment_end(xml, offset)
-			boundary = position
 			if position < 0:
 				return PackedByteArray()
 			continue
@@ -2508,7 +2529,6 @@ func _xlsx_validate_markup_and_strip_instructions(bytes: PackedByteArray, budget
 		if end == -1:
 			return PackedByteArray()
 		position = end + closing.length()
-		boundary = position
 		if opening != "<?":
 			continue
 		if (
@@ -2516,6 +2536,8 @@ func _xlsx_validate_markup_and_strip_instructions(bytes: PackedByteArray, budget
 			and xml.begins_with("<?xml")
 			and " \t\r\n".contains(xml.substr(5, 1))
 		):
+			if strict and _xlsx_declaration_pattern().search(xml) == null:
+				return PackedByteArray()
 			continue
 		if instruction.search(xml, offset) == null or not budget.consume_work(1, "layout.xlsx_xml_structure"):
 			return PackedByteArray()
@@ -2527,7 +2549,7 @@ func _xlsx_validate_markup_and_strip_instructions(bytes: PackedByteArray, budget
 		)
 		start = position
 	if pieces.is_empty():
-		return bytes
+		return xml.to_utf8_buffer() if normalize_lines else bytes
 	var _last: bool = pieces.append(xml.substr(start))
 	return "".join(pieces).to_utf8_buffer()
 
@@ -2556,14 +2578,19 @@ func _open_xlsx_xml(
 	bytes: PackedByteArray,
 	expected_root: String,
 	entry_path: String,
-	budget: GFConfigWorkBudget
+	budget: GFConfigWorkBudget,
+	strict: bool
 ) -> Variant:
 	if not budget.admit_value(bytes, "layout.xlsx_xml"):
 		return GFDiagnosticMessage.get_field(
 			budget.get_report(),
 			"error"
 		)
-	bytes = _xlsx_validate_markup_and_strip_instructions(bytes, budget)
+	bytes = _prepare_xlsx_xml(
+		bytes,
+		budget,
+		strict
+	)
 	if not budget.is_ok():
 		return GFDiagnosticMessage.get_field(
 			budget.get_report(),
