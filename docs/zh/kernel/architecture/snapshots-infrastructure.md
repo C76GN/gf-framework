@@ -52,7 +52,7 @@ if capture_result["ok"]:
 
 自定义历史服务的 `serialize_full_history(budget)` 必须返回含布尔 `ok` 的字典，成功时 `data` 为完整历史字典。恢复凭证的 `apply(data, builder, budget)` 也必须显式返回 `{"ok": true}` 或失败结果。架构事务在这两个调用中都显式传入 `null` 允许同步阻塞。同步与异步捕获、稳定性复核和回滚基线只接受成功载荷。提交先检查恢复结果，再比较读回值。即使目标恰好等于旧值，恢复失败也不会被当作成功。全局快照中 `command_history` 只保存载荷。
 
-### 每个 Model 的容量
+### 每个 Model 的容量 {#model-limits}
 
 `GFArchitecture.configure_model_snapshot_limits(limits)` 为每个 Model 单独设置 JSON 预算。默认深度为 48，节点和集合项上限各为 131,072，输出上限为 4,194,304 字节。字段名、重置方式、配置时机与下表相同。历史的配置与 Model 相互独立。
 
@@ -101,15 +101,15 @@ if not configured:
 
 恢复期间，界面可读取历史服务的 `is_processing_operation` 或 `get_history_state()`，内置的 `bind_history_buttons()` 会自动禁用撤销和重做。含历史的全局恢复只在提交或回滚完成后发一次 `history_changed`，预检失败不发。信号提供最终计数与可用性，恢复是否成功以返回结果的 `ok` 为准。只监听历史信号的面板应同时观察操作状态。独立导入仍发送忙碌和最终状态。
 
-进程内的捕获、恢复和回滚保留单个 Model 或内置历史条目内部的共享数组与字典。内容相等的独立容器也须保持独立。读回时同时检查值与共享关系。自定义编码可由凭证的 `entries_match(actual, expected) -> bool` 按自身的条目边界核对。此保证不跨 Model 或条目，也不跨 JSON 文本。将返回的 `snapshot` 直接传给恢复入口。需要取出子字典时可用 `var models: Dictionary = snapshot["models"]`。`duplicate(true)` 和默认深复制的 `get_option_dictionary()` 会在交给框架前展开共享容器。
+默认图模式下，进程内的捕获、恢复和回滚保留单个 Model 或内置历史条目内部的共享数组与字典。内容相等的独立容器也须保持独立。读回时同时检查值与共享关系。自定义编码可由凭证的 `entries_match(actual, expected) -> bool` 按自身的条目边界核对。此保证不跨 Model 或条目，也不跨 JSON 文本。将返回的 `snapshot` 直接传给恢复入口。需要取出子字典时可用 `var models: Dictionary = snapshot["models"]`。`duplicate(true)` 和默认深复制的 `get_option_dictionary()` 会在交给框架前展开共享容器。
 
-默认保存和稳定性复核只跟踪源容器的共享关系。向量、颜色等值生成的分量字典各自独立，即使与项目提供的字典形状相同也不会合并。共享父容器依旧共享。可运行 `godot --headless --script res://tools/benchmarks/snapshot_history.gd` 复测相同和不同向量的默认异步全局保存。大量内容相同、身份独立的真实容器仍可能在同一哈希桶内逐一比较。
+默认保存和稳定性复核只跟踪源容器的共享关系。向量、颜色等值生成的分量字典各自独立，即使与项目提供的字典形状相同也不会合并。共享父容器依旧共享。首次检出后先运行 `godot --headless --import`，成功退出后再运行 `godot --headless --script res://tools/benchmarks/snapshot_history.gd` 复测相同和不同向量的默认异步全局保存。大量内容相同、身份独立的真实容器仍可能在同一哈希桶内逐一比较。 Windows PowerShell 上请在每条 Godot 命令末尾追加 `| Out-Host`，并在下一条命令前执行 `if ($LASTEXITCODE -ne 0) { throw "Godot failed" }`，确保进程成功退出。
 
 同步和异步恢复共用上述协议。内置服务保留双栈的浅副本、原命令、快照版本和撤销就绪状态。构建器若使原命令失去就绪资格，即便快照值没有改变，也不能报告完整回滚。即使原命令已失效，失败的候选也不能进入可执行栈。回滚时不会再次调用构建器。Model 回滚完成后再次检查两端的值和历史凭证。服务被替换、原快照已被改写、回滚回调失败或最终核验不通过时，结果为 `rolled_back=false`。进程内凭证不写入存档，成功加载 JSON 后如何重建共享引用仍由项目的存档格式决定。
 
 所有快照读取回调须对快照域无副作用。依赖计时、随机值、写缓存或跨对象写入的序列化器无法保证一致性。同步捕获按正序冻结、反序复核。异步捕获默认要求下面的读取协议。
 
-### 单个 Model 的帧预算
+### 单个 Model 的帧预算 {#model-frame-budget}
 
 内置的 `GFInventoryModel`、`GFLevelProgressModel` 和 `GFSlotInventoryModel` 可以单独或混合注册，直接使用默认异步保存。前两者借出已有字段，用单调修订号覆盖数量、进度和嵌套结果的写入。槽位库存把序列化的槽位行留到下一次更新，普通操作与跨库存转移都在通知前只替换变化的行。这样会多保留一份槽位数据，换来取得视图时无需遍历槽位。视图及其子容器供框架只读借用，业务要取得可修改副本时使用 `to_dict()` 或各 Model 的普通查询方法。
 
@@ -142,7 +142,7 @@ func transfer_all() -> void:
 
 模型默认保留进程内、单模型内的容器共享。若项目只关心值，可覆盖 `uses_snapshot_value_tree() -> bool` 返回 `true`。同步捕获、分帧捕获、恢复目标和恢复校验都按值处理。共享字段会展开成独立副本，传给恢复入口的原始类型和容器类型约束会保留，深度和总量限制不变。项目要在一次事务中保持策略不变。
 
-恢复前会两次读取值树 Model 的现场，识别同一位置借出的容器。框架逐位置保留原引用及浅副本，失败时先还原内容再交回 Model，最后复核值和借出的引用。如果项目在回滚回调中自行拆散这些引用，结果为 `rolled_back=false`。恢复期间的 `to_dict()` 必须只读。日志和目标都按展开后的节点数占用空间，不查图身份桶。首次检出后先运行 `godot --headless --import`，再用 `godot --headless --script res://tools/benchmarks/model_projection.gd -- restore` 运行同内容独立容器的恢复基准。单 Model 恢复仍可能占用完整一帧。
+恢复前会两次读取值树 Model 的现场，识别同一位置借出的容器。框架逐位置保留原引用及浅副本，失败时先还原内容再交回 Model，最后复核值和借出的引用。如果项目在回滚回调中自行拆散这些引用，结果为 `rolled_back=false`。恢复期间的 `to_dict()` 必须只读。日志和目标都按展开后的节点数占用空间，不查图身份桶。完成首次导入后，用 `godot --headless --script res://tools/benchmarks/model_projection.gd -- restore` 运行同内容独立容器的恢复基准。单 Model 恢复仍可能占用完整一帧。
 
 | 选项 | 默认值 | 含义 |
 | --- | ---: | --- |
@@ -174,7 +174,7 @@ var result: Dictionary = await architecture.get_global_snapshot_async({
 
 `max_frames` 为必填正整数，只累计等待历史空闲的让帧次数。可选的 `cancel_token` 接受 `GFCancellationView`，在尝试捕获前检查。等待期间释放快照锁，下一帧重新检查，超时返回 `timeout`，取消返回 `cancelled`。服务被移除或替换时返回 `source_changed`。等待不会排队争用其他快照事务，也不会自动重试已开始捕获后的版本变化。
 
-### 显式分帧保存全局状态
+### 显式分帧保存全局状态 {#stepped-global-save}
 
 运行时自动保存可传入正整数 `history_steps_per_frame`，允许架构跨帧观察并在结束时复核来源。项目需要当前调用时点的状态时，省略这个选项和 `capture_retries`。
 

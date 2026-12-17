@@ -12,7 +12,7 @@ await history.redo_async()
 
 同步版本 `undo_last()` / `redo()` 会保持原有立即返回的行为，适合纯数据命令。
 
-## 结果钩子与迁移
+## 结果钩子与迁移 {#result-hooks}
 
 GF 13 中，首次执行的 `should_record()`、撤销的 `is_undo_successful()` 和重做的 `is_redo_successful()` 使用同一种结果。同步命令直接传递返回值。对于返回 `Signal` 的异步命令，历史工具等到完成后再传入以下参数。
 
@@ -27,7 +27,7 @@ GF 13 中，首次执行的 `should_record()`、撤销的 `is_undo_successful()`
 
 `is_undo_successful(result)` 或 `is_redo_successful(result)` 返回 `true` 后，历史工具才会移动命令并执行容量裁剪；返回 `false` 时，命令回到来源栈原位置，另一侧栈完全不变。默认 hook 返回 `true`，所以无参数 Signal 和未声明失败语义的命令保持默认成功。
 
-## 等待与并发限制
+## 等待与并发限制 {#concurrency}
 
 `GFCommandHistoryUtility.async_stall_warning_seconds` 是停滞告警阈值，不是 timeout 或 cancellation。超过阈值后历史工具只发出一次 warning，并继续持有处理锁，直到命令 Signal 进入真实终态；因此迟到完成不会让 world state 与撤销/重做栈分叉。设为 `0` 可关闭告警，但不会关闭等待。
 

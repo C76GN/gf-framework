@@ -21,7 +21,7 @@
 
 `get_snapshot()` 每次读回都与命令内部、原输入和上次读回隔离。一次读回中的数组、字典和 Packed 数组保留共享关系。例如，若 `selection` 和 `all_cells[0]` 原本指向同一字典，修改读回结果的 `selection.hp` 也会改变该结果中的 `all_cells[0].hp`。内容相同的两个独立字典仍相互独立。
 
-## 选择写入方式
+## 选择写入方式 {#capture-options}
 
 | 场景 | 调用 | 预算耗尽时 |
 | --- | --- | --- |
@@ -39,7 +39,7 @@
 
 预算采用协作式检查，无法抢占单个原生操作或保证硬实时。
 
-## 分步捕获
+## 分步捕获 {#step-capture}
 
 `GFUndoSnapshotSource.take_exclusive()` 要求项目交出整张图的独占写权限，包括所有嵌套数组、字典、键和值以及 Packed 数组。调用方必须先关闭所有其他写入口，或交出本来就独占的数据。GF 不在启动时复制整张图，也无法拦截外部通过残留别名直接写入。若项目仍有未受控的别名，先取得稳定版本再移交。仅维护根对象的版本号无法保护嵌套写入。
 
@@ -114,7 +114,7 @@ func is_redo_successful(result: Variant, _context: GFUndoableCommand.HistoryCont
 
 循环、运行时对象、对象类型容器、Callable、Signal 和 RID 均拒绝。项目另存的重做数据、预览、历史总量及文档提交由项目管理。
 
-## 同步写入示例
+## 同步写入示例 {#blocking-capture}
 
 ```gdscript
 ## 用位置值快照支持撤销；执行环境须已注册项目的 GridModel。
@@ -167,7 +167,7 @@ stack.undo_last()
 
 `GFUndoableCommand.action_name` 是可选标签，默认保持为空。需要在历史面板、日志或调试工具里显示命令名称时，项目命令应显式设置自己的本地化文案或稳定 ID。
 
-## 内存中的历史往返
+## 内存中的历史往返 {#in-memory-history}
 
 默认条目与自定义条目共用按预算推进的图复制，默认输入是该条目已提交的快照。自定义 `serialize(context)` 须返回纯数据字典。单栈和双栈恢复都会按命令复制条目，再把独立副本交给构建器。一个条目内的字典、数组和 Packed 数组保留共享关系。跨命令和跨外部编码格式的引用关系不在保证范围内。
 

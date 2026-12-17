@@ -1,3 +1,5 @@
+# 首次检出后等待 godot --headless --import 成功退出。Windows PowerShell 每条命令追加 | Out-Host。
+# 每次运行后执行 if ($LASTEXITCODE -ne 0) { throw "Godot failed" }。
 # 运行 godot --headless --script res://tools/benchmarks/snapshot_history.gd。
 # 同值独立字典按值树压入，记录读取耗时和读隔离。随后测量重复向量全局保存。
 extends SceneTree

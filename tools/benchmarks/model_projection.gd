@@ -1,3 +1,5 @@
+# 首次检出后等待 godot --headless --import 成功退出。Windows PowerShell 每条命令追加 | Out-Host。
+# 每次运行后执行 if ($LASTEXITCODE -ne 0) { throw "Godot failed" }。
 # godot --headless --path . --script res://tools/benchmarks/model_projection.gd
 # 使用同一脚本测量仅支持旧接口的基线时，在 -- 后传入 baseline 或 before。
 extends SceneTree
