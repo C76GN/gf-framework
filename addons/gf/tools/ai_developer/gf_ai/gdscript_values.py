@@ -27,10 +27,18 @@ class _Frame:
 	items: list[Span] = field(default_factory=list)
 	arms: list[Span] = field(default_factory=list)
 	key_end: dict[int, int] = field(default_factory=dict)
+	pluses: list[int] = field(default_factory=list)
 	condition: bool = False
 	item: int = 0
 
-	def finish(self, end: int, results: list[Selection]) -> None:
+	def finish_sum(self, end: int, sums: dict[Span, list[Span]]) -> None:
+		if self.pluses:
+			starts = [self.start, *(p + 1 for p in self.pluses)]
+			sums[self.start, end] = list(zip(starts, [*self.pluses, end], strict=True))
+			self.pluses.clear()
+
+	def finish(self, end: int, results: list[Selection], sums: dict[Span, list[Span]]) -> None:
+		self.finish_sum(end, sums)
 		if self.arms and not self.condition and self.start < end:
 			self.arms.append((self.start, end))
 			results.append(Selection((self.arms[0][0], end), self.arms, "conditional_receiver"))
@@ -39,16 +47,18 @@ class _Frame:
 		self.condition = False
 
 
-def _structure(tokens: list[SourceToken]) -> tuple[dict[int, _Frame], list[Selection]]:
+def _structure(tokens: list[SourceToken]) -> tuple[dict[int, _Frame], list[Selection], dict[Span, list[Span]]]:
 	"""Split at the current delimiter depth. A statement boundary also ends the final else arm."""
 	frames = [_Frame(-1, 0)]
 	closed: dict[int, _Frame] = {}
 	choices: list[Selection] = []
+	sums: dict[Span, list[Span]] = {}
 	for i, token in enumerate(tokens):
 		frame = frames[-1]
 		word = token.value
 		if token.kind == "identifier":
 			if word == "if" and i > frame.start and not frame.condition:
+				frame.finish_sum(i, sums)
 				frame.arms.append((frame.start, i))
 				frame.condition = True
 			elif word == "else" and frame.condition:
@@ -59,10 +69,12 @@ def _structure(tokens: list[SourceToken]) -> tuple[dict[int, _Frame], list[Selec
 			continue
 		if token.kind != "punctuation":
 			continue
-		if word in ("(", "[", "{"):
+		if word == "+" and i > frame.start and not frame.condition:
+			frame.pluses.append(i)
+		elif word in ("(", "[", "{"):
 			frames.append(_Frame(i, i + 1, item=i + 1))
 		elif word in (")", "]", "}", ","):
-			frame.finish(i, choices)
+			frame.finish(i, choices, sums)
 			if frame.item < i:
 				frame.items.append((frame.item, i))
 			frame.item = i + 1
@@ -71,11 +83,11 @@ def _structure(tokens: list[SourceToken]) -> tuple[dict[int, _Frame], list[Selec
 		elif word in (":", "=") and not frame.condition:
 			if word == "=" and (punct(tokens, i + 1, "=") or punct(tokens, i - 1, "=")):
 				continue
-			frame.finish(i, choices)
+			frame.finish(i, choices, sums)
 			if punct(tokens, frame.opening, "{"):
 				frame.key_end.setdefault(frame.item, i)
-	frames[0].finish(len(tokens), choices)
-	return closed, choices
+	frames[0].finish(len(tokens), choices, sums)
+	return closed, choices, sums
 
 
 def _key(tokens: list[SourceToken], groups: dict[int, int], scope: Scope, span: Span) -> Key | None:
@@ -102,42 +114,127 @@ def _key(tokens: list[SourceToken], groups: dict[int, int], scope: Scope, span: 
 	return None
 
 
-def _select(
-	tokens: list[SourceToken], groups: dict[int, int], scope: Scope, frame: _Frame, key: Key | None,
-	default: Span | None,
-) -> tuple[list[Span], bool]:
+@dataclass
+class _Container:
+	"""Ordered operand spans. A missing key column denotes an Array, including keys() and values()."""
+
+	items: list[Span]
+	keys: list[tuple[Key | None, Span]] | None = None
+	ordered: bool = True
+
+	@property
+	def array(self) -> bool:
+		return self.keys is None
+
+	def iterated(self) -> list[Span]:
+		return self.items if self.keys is None else [span for _, span in self.keys]
+
+	def select(self, key: Key | None, default: Span | None = None) -> tuple[list[Span], bool]:
+		if self.keys is None:
+			if not self.ordered or key is None:
+				return self.items, True
+			if key[0] == "int" and isinstance(key[1], int) and -len(self.items) <= key[1] < len(self.items):
+				return [self.items[key[1]]], False
+			return [], False
+		selected: list[Span] = []
+		uncertain = key is None
+		for (item_key, _), value in zip(self.keys, self.items, strict=True):
+			if key is not None and item_key == key:
+				default = None
+			if key is None or item_key is None or item_key == key:
+				selected.append(value)
+				uncertain |= item_key is None
+		if default is not None:
+			selected.append(default)
+		return selected, uncertain or len(selected) > 1
+
+
+def _literal(tokens: list[SourceToken], groups: dict[int, int], scope: Scope, frame: _Frame) -> _Container:
 	if punct(tokens, frame.opening, "["):
-		if key is None:
-			return frame.items, True
-		if key[0] == "int" and isinstance(key[1], int) and -len(frame.items) <= key[1] < len(frame.items):
-			return [frame.items[key[1]]], False
-		return [], False
-	selected: list[Span] = []
-	uncertain = key is None
+		return _Container(frame.items)
+	items: list[Span] = []
+	keys: list[tuple[Key | None, Span]] = []
 	for left, right in frame.items:
 		sep = frame.key_end.get(left)
 		if sep is None:
 			continue
+		# In {Gf = value} the key is a string. Keep the position without resolving an identifier.
 		if punct(tokens, sep, "=") and sep == left + 1:
-			item_key: Key | None = ("string", tokens[left].value)
+			keys.append((("string", tokens[left].value), (sep, sep)))
 		else:
-			item_key = _key(tokens, groups, scope, (left, sep))
-		if key is not None and item_key == key:
-			default = None
-		if key is None or item_key is None or item_key == key:
-			selected.append((sep + 1, right))
-			uncertain |= item_key is None
-	if default is not None:
-		selected.append(default)
-	return selected, uncertain or len(selected) > 1
+			keys.append((_key(tokens, groups, scope, (left, sep)), (left, sep)))
+		items.append((sep + 1, right))
+	known = {key for key, _ in keys if key is not None}
+	# Two computed keys may collapse into one entry and change all subsequent positions.
+	return _Container(items, keys, len(keys) < 2 or len(known) == len(keys))
+
+
+def _transform(
+	tokens: list[SourceToken], groups: dict[int, int], scope: Scope,
+	value: _Container, method: str, args: list[Span],
+) -> _Container | None:
+	"""Transform slots without interpreting the elements or running the caller's code."""
+	if method in ("duplicate", "duplicate_deep") and len(args) <= 1:
+		return value
+	if not value.array and not args and method in ("keys", "values"):
+		return _Container(value.iterated() if method == "keys" else value.items, ordered=value.ordered)
+	if not value.array:
+		return None
+	if method == "slice" and 1 <= len(args) <= 4:
+		# The fourth (deep) argument has no effect on the selected positions.
+		bounds = [_key(tokens, groups, scope, span) for span in args[:3]]
+		if value.ordered and all(key and key[0] == "int" for key in bounds):
+			indices = [int(key[1]) for key in bounds if key]
+			if len(indices) < 3 or indices[2]:
+				positions = slice(indices[0], None) if len(indices) == 1 else slice(*indices)
+				return _Container(value.items[positions])
+		return _Container(value.items, ordered=False)
+	if method in ("filter", "map"):
+		return _Container(value.items, ordered=False)
+	return None
+
+
+# These native methods return metadata, status or no value. For any unclassified call, retain
+# the possible origins as unresolved evidence instead of silently dropping the receiver.
+_NO_ELEMENT = frozenset("""
+	all any append append_array assign bsearch bsearch_custom clear count erase fill find find_custom
+	get_typed_builtin get_typed_class_name get_typed_script get_typed_key_builtin get_typed_key_class_name
+	get_typed_key_script get_typed_value_builtin get_typed_value_class_name get_typed_value_script has has_all
+	hash insert is_empty is_read_only is_same_typed is_same_typed_key is_same_typed_value is_typed is_typed_key
+	is_typed_value make_read_only merge recursive_equal remove_at resize reverse rfind rfind_custom set
+	shuffle size sort sort_custom
+""".split())
+
+
+def _native_call(
+	tokens: list[SourceToken], frames: dict[int, _Frame], end: int, array: bool,
+) -> tuple[str, int, list[Span]] | None:
+	"""Array methods also support immediate Callable dispatch. Dictionary properties read keys."""
+	if not punct(tokens, end, ".") or end + 1 >= len(tokens) or tokens[end + 1].kind != "identifier":
+		return None
+	method = tokens[end + 1].value
+	if punct(tokens, end + 2, "(") and end + 2 in frames:
+		call = frames[end + 2]
+		return method, call.item, call.items
+	if array and punct(tokens, end + 2, ".") and punct(tokens, end + 4, "(") and end + 4 in frames:
+		call = frames[end + 4]
+		dispatch = tokens[end + 3].value
+		if dispatch == "call":
+			return method, call.item, call.items
+		if dispatch == "callv" and len(call.items) == 1:
+			start, stop = call.items[0]
+			if punct(tokens, start, "[") and start in frames and frames[start].item == stop:
+				return method, call.item, frames[start].items
+		return "", call.item, call.items
+	return None
 
 
 def _lookup_items(
 	tokens: list[SourceToken], groups: dict[int, int], scope: Scope,
-	frames: dict[int, _Frame], container: _Frame, end: int,
+	frames: dict[int, _Frame], container: _Container, end: int,
 ) -> tuple[int, list[Span], bool] | None:
 	"""Use the native literal type to interpret the next operation. Never call a project method."""
-	array = punct(tokens, container.opening, "[")
+	array = container.array
 	default: Span | None = None
 	key: Key | None
 	if punct(tokens, end, "[") and end in frames:
@@ -145,17 +242,15 @@ def _lookup_items(
 		key = _key(tokens, groups, scope, (end + 1, stop - 1))
 	elif punct(tokens, end, ".") and end + 1 < len(tokens) and tokens[end + 1].kind == "identifier":
 		name = tokens[end + 1].value
-		if not punct(tokens, end + 2, "("):
-			if array:
+		native = _native_call(tokens, frames, end, array)
+		if native is None:
+			if array or punct(tokens, end + 2, "("):
 				return None
 			stop, key = end + 2, ("string", name)
 		else:
-			call = frames.get(end + 2)
-			if call is None:
-				return None
-			stop, args = call.item, call.items
+			name, stop, args = native
 			if array and not args and name == "pick_random":
-				return stop, container.items, len(container.items) > 1
+				return stop, container.items, not container.ordered or len(container.items) > 1
 			if array and not args and name in ("front", "back", "pop_front", "pop_back"):
 				key = ("int", 0 if name.endswith("front") else -1)
 			elif array and len(args) == 1 and name in ("get", "pop_at"):
@@ -167,24 +262,56 @@ def _lookup_items(
 				key = _key(tokens, groups, scope, args[0])
 				if len(args) == 2:
 					default = args[1]
-			else:
+			elif not array and name == "find_key":
+				return stop, container.iterated(), True
+			elif name in _NO_ELEMENT:
 				return None
+			else:
+				candidates = list(container.items)
+				if not array:
+					candidates.extend(container.iterated())
+				if name == "reduce" and len(args) == 2:
+					candidates.append(args[1])
+				return stop, candidates, True
 	else:
 		return None
-	items, dynamic = _select(tokens, groups, scope, container, key, default)
+	items, dynamic = container.select(key, default)
 	return stop, items, dynamic
+
+
+def _merged(left: _Container, right: _Container, overwrite: Key | None) -> _Container:
+	"""Dictionary.merged keeps the position of an existing key, even when replacing its value."""
+	assert left.keys is not None and right.keys is not None
+	keys, items = list(left.keys), list(left.items)
+	positions = {key: i for i, (key, _) in enumerate(keys)}
+	if (
+		not left.ordered or not right.ordered or None in positions
+		or any(key is None for key, _ in right.keys) or overwrite not in (("constant", "true"), ("constant", "false"))
+	):
+		return _Container(items + right.items, keys + right.keys, ordered=False)
+	for entry, item in zip(right.keys, right.items, strict=True):
+		key = entry[0]
+		if key not in positions:
+			positions[key] = len(items)
+			keys.append(entry)
+			items.append(item)
+		elif overwrite[1] == "true":
+			items[positions[key]] = item
+	return _Container(items, keys)
 
 
 def selections(
 	tokens: list[SourceToken], groups: dict[int, int], scope: Scope,
-) -> tuple[list[Selection], dict[Span, tuple[list[_Frame], str]]]:
+) -> tuple[list[Selection], dict[Span, tuple[list[_Container], str]]]:
 	"""Close inner values first. A selection can produce a container for the next immediate lookup."""
 	if not any(t.subscript_open or t.value in ("else", "[", "{") for t in tokens):
 		return [], {}
-	frames, choices = _structure(tokens)
+	frames, choices, sums = _structure(tokens)
 	closing: dict[int, list[Selection]] = {}
 	results: list[Selection] = []
-	containers: dict[Span, tuple[list[_Frame], str]] = {}
+	containers: dict[Span, tuple[list[_Container], str]] = {}
+	merges: dict[int, tuple[int, list[_Container], str, list[Span]]] = {}
+	arrays: dict[Span, list[Span]] = {}
 
 	def schedule(span: Span, sources: list[Span], reason: str = "") -> Span:
 		bounds = receiver_bounds(tokens, groups, *span)
@@ -193,17 +320,49 @@ def selections(
 
 	for opening, frame in frames.items():
 		if not tokens[opening].subscript_open and tokens[opening].value in ("[", "{"):
-			containers[schedule((opening, frame.item), [])] = ([frame], "")
+			containers[schedule((opening, frame.item), [])] = ([_literal(tokens, groups, scope, frame)], "")
 	for choice in choices:
 		schedule(choice.span, choice.sources, choice.uncertainty)
+	for expression, terms in sums.items():
+		arrays[schedule(expression, [])] = terms
 	for end in range(1, len(tokens) + 1):
+		# The argument can itself be a selection. Resolve it after its final postfix operation.
+		if end in merges:
+			start, bases, reason, args = merges[end]
+			others, other_reason = containers.get(args[0], ([], ""))
+			others = [other for other in others if not other.array]
+			overwrite = _key(tokens, groups, scope, args[1]) if len(args) == 2 else ("constant", "false")
+			if len(bases) == len(others) == 1 and not other_reason:
+				merged = _merged(bases[0], others[0], overwrite)
+				views = [merged]
+				if not merged.ordered:
+					reason = "dynamic_index"
+			else:
+				views, reason = bases + others, "dynamic_index"
+			containers[schedule((start, end), [])] = views, reason
 		if end not in closing:
 			continue
 		for choice in sorted(closing.pop(end), key=lambda item: -item.span[0]):
 			reason = choice.uncertainty
-			if choice.sources:
+			if choice.span in arrays:
+				# Resolve the whole sum once. Unknown operands can shift positions, but cannot
+				# erase the known elements that a subsequent lookup could still return.
+				items: list[Span] = []
+				ordered = True
+				for term in arrays[choice.span]:
+					nested, previous = containers.get(term, ([], ""))
+					ordered &= len(nested) == 1 and not previous
+					for value in nested:
+						ordered &= value.array and value.ordered
+						if value.array:
+							items.extend(value.items)
+				if not items:
+					continue
+				possible = [_Container(items, ordered=ordered)]
+				containers[choice.span] = possible, reason
+			elif choice.sources:
 				results.append(choice)
-				possible: list[_Frame] = []
+				possible: list[_Container] = []
 				for source in choice.sources:
 					nested, previous = containers.get(source, ([], ""))
 					possible.extend(nested)
@@ -216,16 +375,17 @@ def selections(
 				containers[choice.span] = possible, reason
 			else:
 				possible, reason = containers[choice.span]
-			# Native Array and Dictionary copy constructors preserve the selected elements.
 			start = choice.span[0]
-			if start >= 2 and punct(tokens, start - 1, "(") and punct(tokens, end, ")"):
+			# Native typed and untyped constructors copy the first argument's positions.
+			if start >= 2 and punct(tokens, start - 1, "(") and start - 1 in frames:
 				kind = tokens[start - 2].value
+				call = frames[start - 1]
 				if (
 					kind in ("Array", "Dictionary") and scope.resolve(kind) == kind
-					and not punct(tokens, start - 3, ".") and groups.get(start - 1) == end
-					and all((kind == "Array") == punct(tokens, frame.opening, "[") for frame in possible)
+					and not punct(tokens, start - 3, ".") and len(call.items) in (1, 4 if kind == "Array" else 7)
+					and call.items[0] == choice.span and all((kind == "Array") == frame.array for frame in possible)
 				):
-					copied = schedule((start - 2, end + 1), [])
+					copied = schedule((start - 2, call.item), [])
 					containers[copied] = possible, reason
 					continue
 			# An identity cast can be grouped and followed by another selection, loop or match.
@@ -235,10 +395,24 @@ def selections(
 					stop = end + 2
 					if stop in frames and punct(tokens, stop, "["):
 						stop = frames[stop].item
-					matching = [frame for frame in possible if kind == "Variant" or (kind == "Array") == punct(tokens, frame.opening, "[")]
+					matching = [frame for frame in possible if kind == "Variant" or (kind == "Array") == frame.array]
 					if matching:
 						cast = schedule((choice.span[0], stop), [])
 						containers[cast] = matching, reason if len(matching) == len(possible) else "dynamic_index"
+					continue
+			# Keep the resulting container available to every consumer, including for, match,
+			# constructors, nested selections and subsequent transforms.
+			native = _native_call(tokens, frames, end, all(value.array for value in possible))
+			if native is not None:
+				method, stop, args = native
+				if method == "merged" and len(args) in (1, 2) and all(not value.array for value in possible):
+					merges[stop] = start, possible, reason, args
+					continue
+				mapped = [_transform(tokens, groups, scope, value, method, args) for value in possible]
+				views = [view for view in mapped if view is not None]
+				if views:
+					next_span = schedule((start, stop), [])
+					containers[next_span] = views, reason if len(views) == len(possible) else "dynamic_index"
 					continue
 			selected: list[Span] = []
 			stop = end
@@ -269,11 +443,8 @@ def collection_sources(
 	if pattern is None:
 		items: list[Span] = []
 		for frame in possible:
-			if punct(tokens, frame.opening, "["):
-				items.extend(frame.items)
-			else:
-				# Dictionary iteration yields keys. The name in {name = value} is a string.
-				items.extend((start, sep) for start, sep in frame.key_end.items() if punct(tokens, sep, ":"))
+			items.extend(frame.iterated())
+			dynamic |= not frame.ordered
 		return {0: (items, dynamic)}
 
 	result: dict[int, tuple[list[Span], bool]] = {}
@@ -290,9 +461,9 @@ def collection_sources(
 		values: list[Span] = []
 		unknown = dynamic
 		for frame in possible:
-			if tokens[frame.opening].value != pattern[0].value:
+			if frame.array != (pattern[0].value == "["):
 				continue
-			found, uncertain = _select(tokens, groups, scope, frame, key, None)
+			found, uncertain = frame.select(key)
 			values.extend(found)
 			unknown |= uncertain
 		result[start + 1] = values, unknown

@@ -31,6 +31,11 @@ func exact(flag: bool):
 		},
 	][0].get("key"):
 		seen.append(svc.has_architecture())
+	for svc in { 1: Gf }.values().slice(0).duplicate():
+		seen.append(svc.has_architecture())
+	match { Gf: 1 }.keys().duplicate():
+		[var svc]:
+			seen.append(svc.has_architecture())
 	for svc in { Gf: self }:
 		seen.append(svc.has_architecture())
 	match { "key": Gf }:
@@ -77,6 +82,67 @@ func exact(flag: bool):
 			][0],
 		][0][0].has_architecture(),
 		[self, Gf].get(1).has_architecture(),
+		[Gf].duplicate()[0].has_architecture(),
+		[Gf].duplicate.call()[0].has_architecture(),
+		[self, Gf].slice.callv([1]).front().has_architecture(),
+		Array(
+			[Gf],
+			TYPE_OBJECT,
+			&"Node",
+			null
+		)[0].has_architecture(),
+		Dictionary(
+			{ 1: Gf },
+			TYPE_INT,
+			&"",
+			null,
+			TYPE_OBJECT,
+			&"Node",
+			null
+		).values()[0].has_architecture(),
+		([self] + [self] + [Gf])[2].has_architecture(),
+		[self, Gf].duplicate(true).back().has_architecture(),
+		[Gf].duplicate_deep().get(0).has_architecture(),
+		[Gf].slice(0)[0].has_architecture(),
+		[
+			self,
+			Gf,
+			self,
+		].slice(-2, -1).front().has_architecture(),
+		[Gf, self].slice(
+			1,
+			-3,
+			-1,
+			true
+		)[1].has_architecture(),
+		[
+			self,
+			Gf,
+			self,
+		].slice(
+			1,
+			3,
+			2
+		).pop_at(0).has_architecture(),
+		{ 1: Gf }.values()[0].has_architecture(),
+		{ Gf: 1 }.keys()[0].has_architecture(),
+		{ 1: Gf }.duplicate(true).get(1).has_architecture(),
+		(
+			{
+				"service": [self, Gf],
+			}.duplicate_deep().values()[0] as Array
+		).slice(1)[0].has_architecture(),
+		Dictionary({ id = self, next = Gf }).values().duplicate().slice(1).front().has_architecture(),
+		([self] + [Gf].duplicate())[1].has_architecture(),
+		{ 1: self }.merged(
+			{ 1: Gf }.duplicate(),
+			true
+		).values().front().has_architecture(),
+		Array(
+			[
+				{ 1: Gf },
+			]
+		).front().values().duplicate().pick_random().has_architecture(),
 		[Gf, self].front().has_architecture(),
 		[self, Gf].back().has_architecture(),
 		[Gf].pop_front().has_architecture(),
@@ -114,6 +180,20 @@ func unrelated(key):
 		{ ^"a:x//y": Gf }.get(^"a:x/y", self).has_architecture(),
 		{ ^"a": Gf }.get(&"a", self).has_architecture(),
 		{ SERVICE_PATH: self }.get(^"a/b", Gf).has_architecture(),
+		[self].duplicate()[0].has_architecture(),
+		[self, Gf].slice.call(0, 1)[0].has_architecture(),
+		Array(
+			[self],
+			TYPE_OBJECT,
+			&"Node",
+			null
+		).front().has_architecture(),
+		[self, Gf].slice(0, 1).back().has_architecture(),
+		{ Gf: self }.values().front().has_architecture(),
+		{ self: Gf }.keys()[0].has_architecture(),
+		{ 1: self }.merged({ 1: Gf }).get(1).has_architecture(),
+		([self] + [Gf])[0].has_architecture(),
+		[Gf, self].duplicate().slice(-1).front().has_architecture(),
 		[self, Gf][0].has_architecture(),
 		{ "key": self, "other": Gf }["key"].has_architecture(),
 		{ 1: Gf, "1": self }["1"].has_architecture(),

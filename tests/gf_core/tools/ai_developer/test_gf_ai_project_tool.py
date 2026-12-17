@@ -2948,6 +2948,36 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 				line for line, text in enumerate(script.splitlines(), 1) if text.startswith("\t\t") and count
 			])
 
+	def test_module_api_container_operations_keep_uncertainty_without_tainting_metadata(self) -> None:
+		for expression, unresolved in (
+			("[Gf, self].slice(offset).front().has_architecture()", True),
+			("([Gf] + object)[offset].has_architecture()", True),
+			("(object + [Gf]).back().has_architecture()", True),
+			("([self] + object).back().has_architecture()", False),
+			("[Gf].slice.callv(object).front().has_architecture()", True),
+			("[self, Gf].filter(predicate).duplicate()[0].has_architecture()", True),
+			("[Gf].map(predicate).back().has_architecture()", True),
+			("[self, Gf].reduce(predicate).has_architecture()", True),
+			("{ Gf: offset }.find_key(0).has_architecture()", True),
+			("{ 1: self }.merged({ 1: Gf }, offset).get(1).has_architecture()", True),
+			("{ offset: self, 1: Gf }.values().front().has_architecture()", True),
+			("[Gf].unknown_transform().front().has_architecture()", True),
+			("[self].filter(predicate).front().has_architecture()", False),
+			("[Gf].duplicate().size()", False),
+			("{ Gf: 1 }.keys().has(self)", False),
+			("object.duplicate([Gf])[0].has_architecture()", False),
+		):
+			source = f"extends Node\nfunc run(offset, predicate, object): return {expression}\n"
+			for mode in ("strict", "report"):
+				with self.subTest(expression=expression, mode=mode):
+					self._audit_fixture(source, {"mode": mode, "default": "allow", "deny": ["Gf.has_architecture"]})
+					stats = snapshot.inspect_project(self.project_root).validation_result()["module_api_analysis"]["modules"][0]
+					self.assertEqual(stats["complete"], not unresolved, stats)
+					self.assertEqual(stats["violation_count"], 0)
+					self.assertEqual(stats["unresolved_count"], int(unresolved), stats)
+					if unresolved:
+						self.assertEqual(stats["status"], "blocked" if mode == "strict" else "passed_with_unresolved")
+
 	def test_module_api_immediate_literal_selections_and_both_conditional_arms(self) -> None:
 		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
 			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
@@ -2956,7 +2986,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		index = read_json_object(ADDON_ROOT / "knowledge/api_index.json")
 		resolver = api_references.Resolver(self.project_root, None, index)
 		common, *bodies = source.rsplit("\n\n\nfunc ", 4)
-		expected = (("exact", 43, 0), ("unrelated", 0, 0), ("branches", 0, 20), ("dynamic", 0, 6))
+		expected = (("exact", 65, 0), ("unrelated", 0, 0), ("branches", 0, 20), ("dynamic", 0, 6))
 		for body, (function, denied, uncertain) in zip(bodies, expected, strict=True):
 			name = body.split("(")[0]
 			script = common + "\n\n\nfunc " + body + "\n"
