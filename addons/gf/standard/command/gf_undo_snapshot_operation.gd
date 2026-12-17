@@ -445,16 +445,20 @@ func _commit(slice: GFExecutionBudget, frame: GFExecutionBudget.OperationAllowan
 		return
 	if _status != &"pending":
 		return
-	# 两次取消轮询都可能耗时。先记下本帧超时，再检查整次期限，后者优先终止操作。
-	if (
-		frame != null
-		and (
-			not slice.check_time_for_framework()
-			or not frame.within_time(slice)
-		)
-	):
-		_check_slice(slice)
+	# 先采集，再用同一时钟的最后读数裁决。后读的整次预算也可能已经越过帧期限。
+	var readings: Dictionary = {}
+	if frame != null:
+		frame.sample_deadlines(slice, readings)
 	if _status != &"pending":
+		return
+	if _total != null:
+		_allowance.sample_deadlines(_total, readings)
+	if _status != &"pending":
+		return
+	if frame != null and not frame.accepts_deadlines(slice, readings):
+		_check_slice(slice)
+	if _total != null and not _allowance.accepts_deadlines(_total, readings):
+		_interrupt(_total)
 		return
 	if _source != null and _source.is_released():
 		_fail("source_changed")
@@ -487,14 +491,10 @@ func _check_boundary(
 	publish: bool
 ) -> bool:
 	# 帧预留失败也必须先确认整次期限，避免把已超时的操作和历史锁留给下一帧。
-	if _total != null and not _total.check_time_for_framework():
-		_interrupt(_total)
-		return false
-	if _status != &"pending":
-		return false
-	if _total != null and not _allowance.within_time(_total):
-		_interrupt(_total)
-		return false
+	if not publish and _total != null:
+		if not _total.check_time_for_framework() or not _allowance.within_time(_total):
+			_interrupt(_total)
+			return false
 	if _interrupted_by_rebinding(slice):
 		return false
 	var total_reason: StringName = GFExecutionBudget.rejection_for_framework(

@@ -383,14 +383,13 @@ func check(source_span: Variant = null) -> bool:
 func check_time_for_framework(source_span: Variant = null) -> bool:
 	if _violated:
 		return false
-	if max_elapsed_msec > 0 and get_elapsed_msec() > max_elapsed_msec:
-		_mark_violation(
-			&"time_limit_exceeded",
-			"Execution time limit exceeded.",
-			source_span
-		)
-		return false
-	return true
+	if max_elapsed_msec <= 0:
+		return true
+	return _check_elapsed(
+		get_elapsed_msec(),
+		max_elapsed_msec,
+		source_span
+	)
 
 
 ## 检查预算是否已经违规。
@@ -623,6 +622,24 @@ func mark_cancelled_for_framework(source_span: Variant = null) -> void:
 
 # --- 私有/辅助方法 ---
 
+## 对观测到的耗时执行同一条严格大于规则。等于上限仍可提交。
+## [br]
+## @api private
+func _check_elapsed(
+	elapsed: int,
+	limit: int,
+	source_span: Variant = null
+) -> bool:
+	if limit > 0 and elapsed > limit:
+		_mark_violation(
+			&"time_limit_exceeded",
+			"Execution time limit exceeded.",
+			source_span
+		)
+		return false
+	return true
+
+
 ## 首次违规时记录原因、说明和源码位置；已有违规状态不被覆盖。
 ## [br]
 ## @api private
@@ -778,14 +795,57 @@ class OperationAllowance extends RefCounted:
 			and budget.max_elapsed_msec == _duration
 		):
 			return true
-		if _clock.get_monotonic_msec() - _start <= _duration:
-			return true
-		budget._mark_violation(
-			&"time_limit_exceeded",
-			"Execution time limit exceeded.",
-			null
+		return budget._check_elapsed(
+			_clock.get_monotonic_msec() - _start,
+			_duration
 		)
-		return false
+
+
+	## 在最终裁决前记录当前与原始时钟。不同时间域的读数不能互用。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param budget: 活动预算。
+	## [br]
+	## @param readings: 同一裁决内共用的时钟读数。
+	## [br]
+	## @schema readings: Dictionary mapping each GFClock instance to its latest monotonic millisecond reading.
+	func sample_deadlines(budget: GFExecutionBudget, readings: Dictionary) -> void:
+		var current: GFClock = budget._clock
+		var sample_current: bool = budget.max_elapsed_msec > 0
+		if sample_current:
+			readings[current] = current.get_monotonic_msec()
+		var sampled_original: bool = sample_current and current == _clock
+		if _duration > 0 and not sampled_original:
+			readings[_clock] = _clock.get_monotonic_msec()
+
+
+	## 最后一次读钟之后用同源读数重新检查两个期限。此处不再调用时钟。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param budget: 活动预算。
+	## [br]
+	## @param readings: 本次裁决中已采集的所有读数。
+	## [br]
+	## @schema readings: Dictionary from GFClock to int milliseconds, scoped to this decision.
+	## [br]
+	## @return 活动预算与原始额度都未到期时返回 true。
+	func accepts_deadlines(budget: GFExecutionBudget, readings: Dictionary) -> bool:
+		if _duration > 0:
+			var observed: int = readings[_clock]
+			if not budget._check_elapsed(
+				observed - _start,
+				_duration
+			):
+				return false
+		if budget.max_elapsed_msec > 0 and readings.has(budget._clock):
+			var current: int = readings[budget._clock]
+			return budget._check_elapsed(
+				current - budget._started_msec,
+				budget.max_elapsed_msec
+			)
+		return true
 
 
 	## 同时记入当前预算和操作自身的固定额度。

@@ -4632,6 +4632,118 @@ class DeadlineView extends GFCancellationView:
 		return 0
 
 
+class BoundaryClock extends GFClock:
+	var reads: int = 0
+	var trigger: int = 0
+	var after: int = 0
+
+	func get_monotonic_msec() -> int:
+		reads += 1
+		return after if trigger > 0 and reads >= trigger else 0
+
+
+func test_last_observation_is_charged_to_each_deadline_on_the_same_clock_only() -> void:
+	for restore: bool in [true, false]:
+		for scenario: Array in [
+			[
+				6,
+				6,
+				true,
+			],
+			[
+				7,
+				6,
+				true,
+			],
+			[
+				7,
+				5,
+				true,
+			],
+			[
+				7,
+				6,
+				false,
+			],
+			[
+				7,
+				1001,
+				true,
+			],
+		]:
+			var trigger: int = scenario[0]
+			var elapsed: int = scenario[1]
+			var shared: bool = scenario[2]
+			_history.clear()
+			var cmd: GFUndoableCommand = GFUndoableCommand.new()
+			var _saved: Dictionary = cmd.try_set_snapshot_blocking("old")
+			_history.record(cmd)
+			var clock: BoundaryClock = BoundaryClock.new()
+			var total: GFExecutionBudget = GFExecutionBudget.new(
+				{ "max_elapsed_msec": 1000 },
+				clock
+			)
+			var op: GFUndoSnapshotOperation
+			if restore:
+				var builder: Callable = func(_row: Dictionary) -> GFUndoableCommand:
+					return GFUndoableCommand.new()
+				op = _history.begin_deserialize_history(
+					GFUndoSnapshotSource.take_exclusive([]),
+					builder,
+					false,
+					total
+				)
+			else:
+				op = cmd.begin_set_snapshot(
+					GFUndoSnapshotSource.take_exclusive("new"),
+					total
+				)
+			for _step: int in 10:
+				if op.get_stage() == &"commit":
+					break
+				assert_eq(
+					op.step(GFExecutionBudget.new({ "max_steps": 1 })),
+					&"pending"
+				)
+			var frame: GFExecutionBudget = GFExecutionBudget.new(
+				{ "max_elapsed_msec": 5 },
+				clock if shared else BoundaryClock.new()
+			)
+			clock.trigger = clock.reads + (trigger if shared else 4)
+			clock.after = elapsed
+			var state: StringName = op.step(frame)
+			assert_gte(clock.reads, clock.trigger)
+			if shared and elapsed > 5:
+				assert_eq(
+					state,
+					&"failed" if elapsed > 1000 else &"pending"
+				)
+				assert_eq(
+					frame.get_violation_reason(),
+					&"time_limit_exceeded"
+				)
+				assert_eq(
+					str(cmd.get_snapshot()),
+					"old"
+				)
+				assert_eq(
+					_history.get_undo_history(),
+					[cmd]
+				)
+				if elapsed > 1000:
+					continue
+				state = op.step(GFExecutionBudget.new({ "max_steps": 1 }))
+			assert_eq(state, &"succeeded")
+			assert_eq(
+				str(cmd.get_snapshot()),
+				"old" if restore else "new"
+			)
+			assert_eq(
+				_history.undo_count,
+				0 if restore else 1
+			)
+
+
 func test_commit_charges_last_cancellation_poll_to_both_deadlines() -> void:
 	for restore: bool in [true, false]:
 		for total_limit: int in [5, 100]:
