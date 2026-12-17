@@ -232,12 +232,12 @@ func test_array_callback_bindings_match_the_engine() -> void:
 	add_child_autofree(instance)
 	_assert_service_results(
 		instance.call(&"framework"),
-		21,
+		23,
 		Gf.has_architecture()
 	)
 	_assert_service_results(
 		instance.call(&"unrelated"),
-		7,
+		9,
 		"local"
 	)
 

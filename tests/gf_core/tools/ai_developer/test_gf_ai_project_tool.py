@@ -2961,9 +2961,9 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			next(n for n in calls if n >= ref.line) for ref in resolver.references(source, "res://features/pure/value.gd")
 			if ref.confirmed_symbol == symbol
 		]
-		self.assertEqual(actual, calls[:21])
-		self.assertEqual(len(calls), 28)
-		for script, count in ((source, 21), (prefix + "func unrelated()" + unrelated, 0)):
+		self.assertEqual(actual, calls[:23])
+		self.assertEqual(len(calls), 32)
+		for script, count in ((source, 23), (prefix + "func unrelated()" + unrelated, 0)):
 			for mode in ("strict", "report"):
 				self._audit_fixture(script, {"mode": mode, "default": "allow", "deny": [symbol]})
 				output = io.StringIO()
@@ -3006,6 +3006,11 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			("[Gf].filter(predicate).any(func(x): return x.has_architecture())", 2),
 			("[Gf].sort_custom(predicate)", False),
 			("[Gf].reduce(predicate)", False),
+			("[Gf, self].reduce(func(a, x): return a.has_architecture(), object)", True),
+			("[Gf, self].reduce(func(a, x): return a, object).has_architecture()", True),
+			("[Gf].reduce(func(a, x): return self, object).has_architecture()", True),
+			("[self].reduce(func(a, x): return self, object).has_architecture()", False),
+			("[self, Gf].map(func(x): return [x][0])[0].has_architecture()", False),
 			("[self].reduce(func(a, x): var local = a; return local.has_architecture(), [Gf].front())", True),
 			("[self].bsearch_custom(Gf, func(x, y): var local = y; return local.has_architecture())", True),
 			("[].reduce(func(a, x): var local = a; return local.has_architecture(), Gf)", False),

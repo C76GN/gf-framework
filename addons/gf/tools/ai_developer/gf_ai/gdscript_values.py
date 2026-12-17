@@ -178,6 +178,7 @@ class _Callback:
 	parameters: tuple[str, ...]
 	body: Span
 	identity: str | None
+	returned: frozenset[int]
 
 
 def _operand(tokens: list[SourceToken], groups: dict[int, int], span: Span) -> Span:
@@ -193,8 +194,36 @@ def _operand(tokens: list[SourceToken], groups: dict[int, int], span: Span) -> S
 	return left, right
 
 
+def _operands(
+	tokens: list[SourceToken], groups: dict[int, int], scope: Scope, span: Span,
+) -> list[Span]:
+	"""Follow definite native selections and both conditional arms, without running nested callbacks."""
+	left, right = _operand(tokens, groups, span)
+	if right <= left + 1:
+		return [(left, right)]
+	expr = tokens[left:right]
+	if any(t.value in ARRAY_CALLBACKS for t in expr):
+		return [(left, right)]
+	choices, _ = selections(expr, parentheses(expr), scope)
+	links: dict[Span, list[Span]] = {}
+	for choice in choices:
+		if choice.uncertainty == "dynamic_index":
+			continue
+		start, stop = choice.span
+		links[left + start, left + stop] = [_operand(tokens, groups, (left + a, left + b)) for a, b in choice.sources]
+	pending = [(left, right)]
+	leaves: list[Span] = []
+	while pending:
+		item = pending.pop()
+		if item in links:
+			pending.extend(links[item])
+		else:
+			leaves.append(item)
+	return leaves
+
+
 def _callback(
-	tokens: list[SourceToken], groups: dict[int, int], rule: ArrayCallback, args: list[Span],
+	tokens: list[SourceToken], groups: dict[int, int], scope: Scope, rule: ArrayCallback, args: list[Span],
 ) -> _Callback | None:
 	if rule.argument >= len(args):
 		return None
@@ -203,9 +232,32 @@ def _callback(
 		return None
 	body = next(n + 1 for n in range(start, stop) if tokens[n].value == "return")
 	params = tuple(t.value for t in tokens[start:body] if t.kind == "parameter")
-	left, right = _operand(tokens, groups, (body, stop))
-	identity = tokens[left].value if right == left + 1 and tokens[left].kind == "parameter" else None
-	return _Callback(params, (body, stop), identity)
+	identity = None
+	returned: frozenset[int] = frozenset()
+	if rule.result in ("map", "fold"):
+		leaves = _operands(tokens, groups, scope, (body, stop))
+		if leaves and all(b == a + 1 and tokens[a].kind == "parameter" for a, b in leaves):
+			names = {tokens[a].value for a, _ in leaves}
+			if len(names) == 1:
+				identity = names.pop()
+				returned = frozenset(a for a, _ in leaves)
+	return _Callback(params, (body, stop), identity, returned)
+
+
+def _may_be_null(tokens: list[SourceToken], groups: dict[int, int], scope: Scope, span: Span) -> bool:
+	"""A nullable reduce seed can select the first item even when an argument was supplied."""
+	for left, right in _operands(tokens, groups, scope, span):
+		key = _key(tokens, groups, scope, (left, right))
+		if key:
+			if key == ("constant", "null"):
+				return True
+			continue
+		if right == left + 1 and tokens[left].kind == "identifier":
+			name = tokens[left].value
+			if name == "self" or scope.resolve(name) == name:
+				continue
+		return True
+	return False
 
 
 def _callback_flow(
@@ -259,6 +311,14 @@ def _callback_flow(
 				result = [callback.body]
 				previous = result if len(steps) > 1 else []
 			origins["accumulator"].extend(previous)
+		if explicit and steps and _may_be_null(tokens, groups, scope, args[1]):
+			# The null branch starts at the second item and may bypass the callback entirely.
+			visits = "unknown"
+			first = items[:1] if view.ordered else items
+			if len(items) > 1:
+				origins["accumulator"].extend(first)
+			if len(items) == 1 or not callback or callback.identity == callback.parameters[0]:
+				result = result + first
 		if not view.ordered and steps:
 			result = list(dict.fromkeys(seed + result))
 	return origins, result, visits
@@ -281,13 +341,11 @@ def _callback_selections(
 		inputs = [item for spans in sources.values() for item in spans]
 		opaque = Selection((member, member + 1), inputs, "dynamic_index")
 		return [opaque] if inputs else [], folded
-	if callback.identity:
-		return [], folded
 	params = dict(zip(callback.parameters, rule.parameters, strict=True))
 	bindings: list[Selection] = []
 	for pos in range(*callback.body):
 		param = tokens[pos]
-		if param.kind != "parameter" or param.value not in params:
+		if pos in callback.returned or param.kind != "parameter" or param.value not in params:
 			continue
 		inputs = sources[params[param.value]]
 		if not inputs:
@@ -557,7 +615,7 @@ def selections(
 			if native is not None:
 				method, stop, args = native
 				rule = ARRAY_CALLBACKS.get(method) if array else None
-				callback = _callback(tokens, groups, rule, args) if rule else None
+				callback = _callback(tokens, groups, scope, rule, args) if rule else None
 				if rule:
 					bindings, folded = _callback_selections(
 						tokens, groups, scope, method, args, callback, possible, reason, forwarded, end + 1,

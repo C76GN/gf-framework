@@ -49,6 +49,14 @@ func framework() -> Array:
 			func(x):
 				return x as Node,
 		)[1].has_architecture(),
+		[self, Gf].map(
+			func(x):
+				return [x].front() as Node,
+		)[1].has_architecture(),
+		[self, Gf].map(
+			func(x):
+				return x if is_inside_tree() else (x as Node),
+		)[1].has_architecture(),
 		[Gf, self].map.call(
 			func(x: Node) -> Node:
 				return ((x as Object) as Node),
@@ -136,6 +144,14 @@ func unrelated() -> Array:
 		[self, Gf].map(
 			func(x):
 				return x as Node,
+		)[0].has_architecture(),
+		[self, Gf].map(
+			func(x):
+				return [x].front() as Node,
+		)[0].has_architecture(),
+		[self, Gf].map(
+			func(x):
+				return x if is_inside_tree() else (x as Node),
 		)[0].has_architecture(),
 		[Gf, self].map(
 			func(Gf):
