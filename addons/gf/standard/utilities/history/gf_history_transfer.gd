@@ -563,6 +563,9 @@ class Entry extends RefCounted:
 	## @api private
 	var _payload: GFUndoableCommand.SnapshotData
 
+	## 最后一个引用此命令的条目释放时，命令自动恢复单独提交的资格。
+	## [br]
+	## @api private
 	var _claim: GFUndoableCommand.HistoryOwnership
 
 

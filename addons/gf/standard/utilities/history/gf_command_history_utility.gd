@@ -266,7 +266,7 @@ func inject_dependencies(architecture: GFArchitecture) -> void:
 ## [br]
 ## @api public
 ## [br]
-## @since 1.0.0
+## @since 13.0.0
 ## [br]
 ## @param cmd: 已执行的命令实例。
 func record(cmd: GFUndoableCommand) -> void:

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFCommandHistoryUtility" path="addons/gf/standard/utilities/history/gf_command_history_utility.gd" module="standard" extends="GFUtility" classDigest="5851fff171b2e8b2e1dc63dd94daeea770c9cdd73c47479489b2a435167e0078">
+<class name="GFCommandHistoryUtility" path="addons/gf/standard/utilities/history/gf_command_history_utility.gd" module="standard" extends="GFUtility" classDigest="ea0445a74f4f6a2a8c1b7447cd9d0d6803b2cf900b3295d4759f7ad0b726f5b3">
 	<description>GFCommandHistoryUtility: 可撤销命令历史管理器。
 负责维护 `GFUndoableCommand` 的撤销栈与重做栈，
 并提供同步/异步重放与历史序列化能力。</description>
@@ -93,7 +93,7 @@
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">cmd: 已执行的命令实例。</tag>
-				<tag name="since">1.0.0</tag>
+				<tag name="since">13.0.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="execute_command">

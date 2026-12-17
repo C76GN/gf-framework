@@ -178,7 +178,7 @@ func dispose() -> void:
 ### `record`
 
 - API：`public`
-- 首次版本：`1.0.0`
+- 首次版本：`13.0.0`
 
 ```gdscript
 func record(cmd: GFUndoableCommand) -> void:

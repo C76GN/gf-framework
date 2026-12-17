@@ -285,7 +285,7 @@ func mark_custom_undo_ready() -> void:
 ## [br]
 ## @api public
 ## [br]
-## @since 1.0.0
+## @since 13.0.0
 ## [br]
 ## @return 之前保存的快照数据，不存在则返回 null。
 ## [br]
@@ -443,11 +443,40 @@ func _publish_snapshot(operation: GFUndoSnapshotOperation, capture: _CAPTURE) ->
 ## [br]
 ## @api framework_internal
 class SnapshotData extends RefCounted:
+
+
+	# --- 公共变量 ---
+
+	## 本次捕获持有的纯数据。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @schema data: Isolated acyclic snapshot graph, including null.
 	var data: Variant
+
+	## 复制时使用的最大深度。
+	## [br]
+	## @api framework_internal
 	var depth: int
+
+	## 捕获时记录的共享容器序号。
+	## [br]
+	## @api framework_internal
 	var links: PackedInt32Array
+
+	## 入栈一次后就不能用旧版本证明下一次提交已准备完毕。
+	## [br]
+	## @api framework_internal
 	var claimed: bool = false
 
+
+	# --- Godot 生命周期方法 ---
+
+	## 保留已完成的捕获结果，不重复复制。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param capture: 通过全部预算和取消检查的捕获。
 	func _init(capture: _CAPTURE) -> void:
 		data = capture.result
 		depth = capture.report["maximum_depth"]
@@ -458,6 +487,13 @@ class SnapshotData extends RefCounted:
 ## [br]
 ## @api framework_internal
 class HistoryOwnership extends RefCounted:
+
+
+	# --- 公共变量 ---
+
+	## 唯一条目缺少独立载荷时，禁止复用实例。
+	## [br]
+	## @api framework_internal
 	var needs_instance: bool = false
 
 
@@ -465,10 +501,35 @@ class HistoryOwnership extends RefCounted:
 ## [br]
 ## @api framework_internal
 class SnapshotRead extends RefCounted:
+
+
+	# --- 公共变量 ---
+
+	## 业务回调和序列化读取的条目载荷。
+	## [br]
+	## @api framework_internal
 	var payload: SnapshotData
+
+	## 操作开始时的发布版本，供重做检查是否有新快照。
+	## [br]
+	## @api framework_internal
 	var revision: int
+
+	## 嵌套读取结束后恢复的外层作用域。
+	## [br]
+	## @api framework_internal
 	var previous: WeakRef
 
+
+	# --- Godot 生命周期方法 ---
+
+	## 为当前命令选择一条历史的读取上下文。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param cmd: 回调接收者。
+	## [br]
+	## @param saved: 对应条目的载荷，可为 null。
 	func _init(cmd: GFUndoableCommand, saved: SnapshotData) -> void:
 		payload = saved
 		revision = cmd._snapshot_revision

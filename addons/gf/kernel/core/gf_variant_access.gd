@@ -2854,17 +2854,52 @@ static func _copy_int_array(values: Array[int]) -> Array[int]:
 class SnapshotProjection:
 	extends RefCounted
 
+
+	# --- 公共变量 ---
+
+	## 保留本次投影的结果或失败标记。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @schema value: Projected dictionary, nested collection or failure marker.
 	var value: Variant
+
+
+	# --- 私有变量 ---
+
+	## 项目真实容器的子节点，分量字典不分配节点。
+	## [br]
+	## @api private
 	var _children: Dictionary
 
+
+	# --- Godot 生命周期方法 ---
+
+	## 保存由同一遍投影得到的值和直接下级的容器关系。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param projected: 此节点的值或失败标记。
+	## [br]
+	## @schema projected: Projected JSON value or failure marker.
+	## [br]
+	## @param children: 真实下级容器的节点映射。
+	## [br]
+	## @schema children: Projected keys or array indices mapped to SnapshotProjection nodes.
 	func _init(projected: Variant = null, children: Dictionary = {}) -> void:
 		value = projected
 		_children = children
 
 
+	# --- 框架内部方法 ---
+
 	## 仅比较真实容器之间的边。值投影在对应位置等价于一个独立的叶节点。
 	## [br]
 	## @api framework_internal
+	## [br]
+	## @param other: 同一交付范围内的另一次投影。
+	## [br]
+	## @return 值与共享关系都一致时返回 true。
 	func matches(other: SnapshotProjection) -> bool:
 		if not value is Dictionary or not other.value is Dictionary:
 			return false
@@ -2874,6 +2909,8 @@ class SnapshotProjection:
 			{}
 		)
 
+
+	# --- 私有/辅助方法 ---
 
 	## 以节点实例为键做双向映射，既检查拆分也检查合并，重复父节点只展开一次。
 	## [br]
