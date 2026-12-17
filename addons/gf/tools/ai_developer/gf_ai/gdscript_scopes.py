@@ -112,6 +112,7 @@ class _Getter:
 	declaration: Scope
 	tokens: list[SourceToken]
 	lookup: Callable[[list[SourceToken], Scope], Binding]
+	possible: list[list[SourceToken]]
 
 	def read(self, scope: Scope) -> Binding:
 		# Share results only within this single read. Cycles and long chains stay unresolved.
@@ -125,14 +126,17 @@ class _Getter:
 		# The getter sees current instance writes, never the caller's local shadows.
 		context = scope.accessor_scope(self.declaration.owner)
 		context.getter_cache = cache
-		cache[key] = _getter_value(self.lookup(self.tokens, context))
-		return cache[key]
-
-
-def _getter_value(value: Binding) -> Binding:
-	if value == "" or isinstance(value, SourceToken) or (isinstance(value, LocalClass) and value.declared_only):
-		return None
-	return value
+		value = self.lookup(self.tokens, context)
+		if value == "":
+			# Unmodelled control flow or a helper can obscure a source. A getter by
+			# itself supplies no such evidence (e.g. return state.players or 42).
+			for expression in self.possible:
+				candidate = self.lookup(expression, context)
+				if candidate is None or isinstance(candidate, ParameterDefault) or (isinstance(candidate, str) and candidate):
+					value = None
+					break
+		cache[key] = value
+		return value
 
 
 @dataclass(eq=False)
@@ -713,22 +717,11 @@ class _Invocation:
 	dispatch: bool
 
 
-def _method_target(
-	tokens: list[SourceToken], groups: dict[int, int], pairs: dict[int, int], left: int, end: int,
-) -> bool:
-	if left >= end:
-		return False
-	if tokens[end - 1].kind == "identifier":
-		return end - left > 1 or tokens[left].value in NODE_LOOKUPS
-	opening = pairs.get(end - 1, -1)
-	return (
-		tokens[left].value == "Callable" and groups.get(left + 1) == end - 1
-		or opening >= left + 3 and tokens[opening - 1].value in ("bind", "bindv")
-	)
+_Dispatch = Callable[[list[SourceToken]], str]
 
 
 def _invocation(
-	tokens: list[SourceToken], pairs: dict[int, int], groups: dict[int, int], opening: int,
+	tokens: list[SourceToken], pairs: dict[int, int], groups: dict[int, int], opening: int, dispatch: _Dispatch,
 ) -> _Invocation | None:
 	"""Walk a complete callee, including grouping, Callable dispatch and pre-bound arguments."""
 	start = _receiver_start(tokens, pairs, opening)
@@ -743,8 +736,19 @@ def _invocation(
 		receiver, stop_at = ungroup(tokens, groups, left, end - 2)
 		# Object.call takes a method name. Callable.call forwards every argument.
 		# Peel forwarding layers only while the receiver still denotes a method.
-		if not _method_target(tokens, groups, pairs, receiver, stop_at):
-			break
+		if receiver >= stop_at:
+			return None
+		bound = pairs.get(stop_at - 1, -1)
+		explicit = (
+			tokens[receiver].value == "Callable" and groups.get(receiver + 1) == stop_at - 1
+			or bound >= receiver + 3 and tokens[bound - 1].value in ("bind", "bindv")
+		)
+		if not explicit:
+			kind = dispatch(tokens[receiver:stop_at])
+			if kind == "object":
+				break
+			if kind != "method":
+				return None
 		dispatched = True
 		levels += int(tokens[end - 1].value == "callv")
 		left, end = receiver, stop_at
@@ -765,7 +769,7 @@ def _invocation(
 
 
 def _callable_member(
-	tokens: list[SourceToken], groups: dict[int, int], left: int, end: int,
+	tokens: list[SourceToken], groups: dict[int, int], left: int, end: int, scope: Scope,
 ) -> tuple[int, str] | None:
 	"""Parse a two-argument constructor. A dynamic method remains an Object.call access."""
 	if tokens[left].value != "Callable" or groups.get(left + 1) != end - 1:
@@ -774,35 +778,32 @@ def _callable_member(
 	comma = next((i for i in _level(tokens, left + 2) if punct(tokens, i, ",")), last)
 	if comma + 1 >= last:
 		return None
-	return comma, _method_name(tokens, groups, comma + 1, last)
+	return comma, _method_name(tokens, groups, scope, comma + 1, last)
 
 
-def _method_name(tokens: list[SourceToken], groups: dict[int, int], first: int, last: int) -> str:
-	name, stop = ungroup(tokens, groups, first, last)
-	name += int(punct(tokens, name, "&"))
-	atom = literal_token(tokens, name)
-	return atom[0].value if atom and atom[1] == stop else ""
+def _method_name(tokens: list[SourceToken], groups: dict[int, int], scope: Scope, first: int, last: int) -> str:
+	name = string_expression(tokens, groups, first, scope.resolve, allow_node_path=False)
+	return name[0].value if name and name[1] == last else ""
 
 
-def _object_member(
-	tokens: list[SourceToken], groups: dict[int, int], call: _Invocation,
+def object_member(
+	tokens: list[SourceToken], groups: dict[int, int], scope: Scope,
+	method: str, arguments: tuple[int, int] | None,
 ) -> tuple[str, tuple[int, int] | None] | None:
-	"""Decode an explicit Object method name independently of the eventual receiver policy."""
-	left, end = call.target
-	if end - left < 3 or not punct(tokens, end - 2, ".") or call.arguments is None:
+	"""Decode an Object dispatch only after its receiver has been identified."""
+	if arguments is None or method not in ("call", "callv"):
 		return None
-	method = tokens[end - 1].value
-	if method not in ("call", "callv"):
-		return None
-	first, last = call.arguments
+	first, last = arguments
 	comma = next((i for i in _level(tokens, first) if i < last and punct(tokens, i, ",")), last)
-	name = _method_name(tokens, groups, first, comma)
+	name = _method_name(tokens, groups, scope, first, comma)
 	if not name:
 		return None
 	return name, _argument_vector(tokens, groups, min(comma + 1, last), last, int(method == "callv"))
 
 
-def _immediate_calls(tokens: list[SourceToken]) -> list[SourceToken]:
+def immediate_calls(
+	tokens: list[SourceToken], dispatch: _Dispatch, scope: Scope, *, callbacks_only: bool = False,
+) -> list[SourceToken]:
 	"""Emit one ordinary call shape for node, member and collection resolution.
 
 	All spans refer to the original stream, so nested invocations compose. Preserve unknown
@@ -819,12 +820,14 @@ def _immediate_calls(tokens: list[SourceToken]) -> list[SourceToken]:
 		# Plain identifier calls already have the canonical shape.
 		if tokens[opening - 1].kind == "identifier" and tokens[opening - 1].value not in ("call", "callv"):
 			continue
-		call = _invocation(tokens, pairs, groups, opening)
+		call = _invocation(tokens, pairs, groups, opening, dispatch)
 		if not call:
 			continue
 		left, end = call.target
+		if callbacks_only and tokens[end - 1].value not in ARRAY_CALLBACKS:
+			continue
 		line = tokens[opening].line
-		constructor = _callable_member(tokens, groups, left, end)
+		constructor = _callable_member(tokens, groups, left, end, scope)
 		if constructor:
 			comma, method = constructor
 			# Keep the original receiver grouped. Never distribute a method over only
@@ -844,9 +847,16 @@ def _immediate_calls(tokens: list[SourceToken]) -> list[SourceToken]:
 					SourceToken("identifier", "call", line), SourceToken("punctuation", "(", line, call_open=True),
 				)
 				replacements[end - 1] = SourceToken("punctuation", ",", line)
-		elif member := _object_member(tokens, groups, call):
+		elif member := object_member(tokens, groups, scope, tokens[end - 1].value, call.arguments):
 			name, arguments = member
-			replacements[end - 1] = replace(tokens[end - 1], value=name)
+			target = replace(tokens[end - 1], value=name)
+			if end == left + 1:
+				if scope.declaration(tokens[left].value) is not None:
+					continue
+				# Implicit Object.call dispatches on this instance, even with a local name shadow.
+				replacements[left] = (SourceToken("identifier", "self", line), SourceToken("punctuation", ".", line), target)
+			else:
+				replacements[end - 1] = target
 			call = replace(call, arguments=arguments)
 		elif tokens[end - 1].kind == "identifier":
 			if call.dispatch:
@@ -872,7 +882,7 @@ def _immediate_calls(tokens: list[SourceToken]) -> list[SourceToken]:
 	return result
 
 
-def _node_result_arrays(tokens: list[SourceToken]) -> list[SourceToken]:
+def node_result_arrays(tokens: list[SourceToken]) -> list[SourceToken]:
 	"""Represent the node, resource and remaining path as three slots before resolving selections.
 
 	The original lookup (including its receiver) stays in slot zero so the usual native
@@ -1107,9 +1117,11 @@ def _accessor(
 		if header.tokens[i].value == kind and punct(header.tokens, i + 1, "=") and (
 			punct(header.tokens, i - 1, ":") or punct(header.tokens, i - 1, ",")
 		):
-			if kind == "set" and i + 2 < len(header.tokens):
+			if i + 2 < len(header.tokens):
 				method = methods.get((scope.owner, header.tokens[i + 2].value))
 				if method is not None:
+					if kind == "get":
+						return suite(method, "")
 					params = body[method][0].tokens
 					left = next((n for n in range(len(params)) if punct(params, n, "(")), -1)
 					if 0 < left < len(params) - 1:
@@ -1125,6 +1137,34 @@ def _accessor(
 			parameter = stmt.tokens[2].value if kind == "set" and len(stmt.tokens) > 3 else ""
 			return suite(i, parameter)
 	return None
+
+
+def _getter_sources(
+	body: list[Statement], methods: dict[tuple[LocalClass, str], int],
+	statements: list[tuple[Statement, Scope]], owner: LocalClass,
+) -> Iterator[list[SourceToken]]:
+	"""Retain evidence from complex getters and their direct helpers, without executing them."""
+	helpers: set[int] = set()
+	for stmt in body:
+		tokens = stmt.tokens
+		if len(body) != 1:
+			if tokens[0].value == "return":
+				yield tokens[1:]
+			elif (equal := assignment_position(tokens)) > 0:
+				yield tokens[equal + 1:]
+		for i, token in enumerate(tokens):
+			if not punct(tokens, i + 1, "(") or punct(tokens, i - 1, ".") and tokens[i - 2].value != "self":
+				continue
+			method = methods.get((owner, token.value))
+			if method is not None:
+				helpers.add(method)
+	for index in helpers:
+		for i in range(index + 1, len(statements)):
+			stmt = statements[i][0]
+			if stmt.level <= statements[index][0].level:
+				break
+			if stmt.tokens[0].value == "return":
+				yield stmt.tokens[1:]
 
 
 def _bind_fields(
@@ -1150,15 +1190,13 @@ def _bind_fields(
 			binding = literal or lookup(tokens, scope)
 			if declared is None and isinstance(binding, SourceToken):
 				binding = ""
-			if name in owner.getters:
-				binding = _getter_value(binding)
 			owner.members[name] = owner.types.get(name, "") if binding == "" else binding
 		order.done(*ready)
 
 
 def statements(
 	text: str, lookup: Callable[[list[SourceToken], Scope], Binding],
-	declared_instance: Callable[[Binding], LocalClass | None],
+	declared_instance: Callable[[Binding], LocalClass | None], array_method: Callable[[list[SourceToken], Scope], str],
 ) -> Iterator[tuple[Statement, Scope]]:
 	"""Collect class declarations first. A function or property body ends the class-level scan."""
 	scope = Scope(LocalClass())
@@ -1171,7 +1209,10 @@ def statements(
 	lines = text.split("\n")
 	for indent, line in _logical_lines(lines, dependencies.lex_gdscript(text)):
 		pattern = _block_pattern(blocks, indent, line[0])
-		line = _node_result_arrays(_immediate_calls(line))
+		# Inline Array callback parameters must be bound before splitting their suites.
+		# All other receivers need the declarations and current writes available below.
+		if any(t.value in ARRAY_CALLBACKS for t in line) and any(t.value == "func" for t in line):
+			line = immediate_calls(line, lambda target: array_method(target, scope), scope, callbacks_only=True)
 		for stmt in _split(2 * indent, line, pattern, lines):
 			while scope.parent is not None and scope.level > stmt.level:
 				scope = scope.parent
@@ -1239,7 +1280,8 @@ def statements(
 			start, end = ungroup(expression, parentheses(expression), 0, len(expression))
 			if assignment_target(expression[start:end], owner_scope, lookup) == name:
 				continue
-			owner_scope.owner.getters[name] = _Getter(owner_scope, expression, lookup)
+			possible = list(_getter_sources(getter[1], methods, result, owner_scope.owner))
+			owner_scope.owner.getters[name] = _Getter(owner_scope, expression, lookup, possible)
 			fields[owner_scope.owner, name] = (owner_scope, expression, None)
 
 	deferred = []

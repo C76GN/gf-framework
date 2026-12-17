@@ -12,10 +12,10 @@ from typing import Any
 
 from .dependencies import SourceToken
 from .gdscript_scopes import (
-	NODE_TYPES, Binding, LocalClass, NodePath, ParameterDefault, Scope, assignment_position, assignment_target, bindings,
-	NODE_LOOKUPS, constant_type, grouping, index_key, join_bindings,
-	parameter_default, parentheses, property_name, property_write, punct, receiver_bounds,
-	statements, string_constant, string_expression, ungroup,
+	NODE, NODE_LOOKUPS, NODE_TYPES, Binding, LocalClass, NodePath, ParameterDefault, Scope,
+	assignment_position, assignment_target, bindings, constant_type, grouping, immediate_calls,
+	index_key, join_bindings, node_result_arrays, object_member, parameter_default, parentheses,
+	property_name, property_write, punct, receiver_bounds, statements, string_constant, string_expression, ungroup,
 )
 from .gdscript_values import Selection, collection_sources, selections
 from .paths import is_reserved_framework_resource_path, read_bounded_text, resolve_project_path, resource_path_identity
@@ -121,7 +121,7 @@ def _resource_path(source: str, literal: str, method: str) -> str:
 
 def _autoload_names(
 	project: Path, source: str | None, index: dict[str, Any], uids: UIDMap,
-) -> tuple[dict[str, str], dict[str, str | None]]:
+) -> tuple[dict[str, Binding], dict[str, Binding]]:
 	"""Resolve the installed script to a catalog owner. Only starred entries define global identifiers."""
 	if source is None:
 		try:
@@ -129,8 +129,8 @@ def _autoload_names(
 		except (OSError, ValueError):
 			return {}, {}
 	paths = {resource_path_identity("res://" + record["path"]): owner for owner, record in index.get("autoloads", {}).items()}
-	nodes: dict[str, str] = {}
-	globals_by_name: dict[str, str | None] = {}
+	nodes: dict[str, Binding] = {}
+	globals_by_name: dict[str, Binding] = {}
 	for name, binding in string_settings(source, "autoload").items():
 		if binding is None:
 			nodes[name] = ""
@@ -140,11 +140,16 @@ def _autoload_names(
 		uid = target.startswith("uid://")
 		path = uids.resolve(target) if uid else _resource_path("", target, "autoload")
 		owner = paths.get(resource_path_identity(path), "")
-		if not owner and not (uid and not path):
-			continue
-		nodes[name] = owner
+		# A project binding shadows the catalog default, including for absolute node paths.
+		# Unverified UIDs and unindexed framework paths never prove a local identity.
+		if path and not is_reserved_framework_resource_path(path):
+			nodes[name] = NODE
+		elif owner or uid:
+			nodes[name] = owner
+		else:
+			nodes[name] = None
 		if binding.startswith("*"):
-			globals_by_name[name] = owner
+			globals_by_name[name] = nodes[name]
 	return nodes, globals_by_name
 
 
@@ -161,15 +166,70 @@ class Resolver:
 		self.instance_members: dict[str, set[str]] = {}
 		self.configured, self.aliases = _autoload_names(project, source, index, self._uids)
 		self.node_names = {name: name for name in self.autoloads}
-		self.node_names.update((name, owner or name) for name, owner in self.configured.items())
+		for name, owner in self.configured.items():
+			if owner is NODE:
+				self.node_names.pop(name, None)
+			else:
+				self.node_names[name] = owner or name
 		paths = {
 			"res://" + record["path"]: name for section in ("classes", "autoloads")
 			for name, record in index.get(section, {}).items()
 		}
 		self.owners = {resource_path_identity(path): owner for path, owner in paths.items()}
 
+	@staticmethod
+	def _array_method(target: list[SourceToken], scope: Scope) -> str:
+		"""Only the native Array forwards a method. Dictionary dot syntax selects a key."""
+		if not punct(target, len(target) - 2, "."):
+			return ""
+		base = target[:-2]
+		_, containers = selections(base, parentheses(base), scope, probing=True)
+		views, _ = containers.get((0, len(base)), ([], ""))
+		return "method" if views and all(view.array for view in views) else ""
+
+	def _dispatch(self, target: list[SourceToken], source_path: str, scope: Scope) -> str:
+		"""Resolve the entire receiver before interpreting the first argument as a method name."""
+		if self._array_method(target, scope):
+			return "method"
+		end = len(target)
+		name = target[-1].value
+		if end == 1 and name in (NODE_LOOKUPS | {"call", "callv", "get_tree"}) and scope.resolve(name) == name:
+			return "method"
+		for _, access in self._accesses(target, parentheses(target), source_path, scope, set()):
+			if not access or access.start or access.uncertainty:
+				continue
+			value = access.value
+			if access.end == end:
+				if isinstance(value, LocalClass) or self._origin(value) or value == "ResourceLoader":
+					return "object"
+			if access.end == end - 2 and punct(target, access.end, "."):
+				if name in ("call", "callv") and (self._origin(value) or isinstance(value, LocalClass)):
+					return "method"
+				if (name in NODE_LOOKUPS or name == "get_tree") and self._native_node(value):
+					return "method"
+				if value == "ResourceLoader" and name in _RUNTIME_LOADS:
+					return "method"
+				if self.names.get(f"{self._origin(value)}.{name}") == "func":
+					return "method"
+		# A call on a method reference is itself a Callable. Inspect the underlying
+		# method first so that dictionary keys named "call" still select their value.
+		if name in ("call", "callv") and punct(target, end - 2, "."):
+			groups = parentheses(target)
+			left, right = 0, end
+			while right - left >= 3 and target[right - 1].value in ("call", "callv") and punct(target, right - 2, "."):
+				left, right = ungroup(target, groups, left, right - 2)
+			if right > left and self._dispatch(target[left:right], source_path, scope) == "method":
+				return "method"
+		return ""
+
+	def _calls(self, tokens: list[SourceToken], source_path: str, scope: Scope) -> list[SourceToken]:
+		if any(t.call_open and i and tokens[i - 1].value in ("call", "callv", ")") for i, t in enumerate(tokens)):
+			tokens = immediate_calls(tokens, lambda target: self._dispatch(target, source_path, scope), scope)
+		return node_result_arrays(tokens)
+
 	def _initializer(self, tokens: list[SourceToken], source_path: str, scope: Scope) -> Binding:
 		"""Resolve a complete field initializer or base class with the same rules as a method."""
+		tokens = self._calls(tokens, source_path, scope)
 		if len(tokens) > 1 and tokens[0].value == "extends" and tokens[1].kind == "identifier":
 			tokens = tokens[1:]
 		groups = parentheses(tokens)
@@ -628,14 +688,16 @@ class Resolver:
 				bindings[index] = candidate
 			return bindings
 
-		for stmt, scope in statements(text, lookup, self._declared_instance):
+		for stmt, scope in statements(text, lookup, self._declared_instance, self._array_method):
 			if scope.parent is previous:
 				scope.match_subject = match_subject
 				scope.match_items = match_items
 				scope.locals.update(pending)
 				scope.types.update((name, value) for name, value in pending.items() if isinstance(value, LocalClass))
 			previous = scope
-			tokens = stmt.tokens
+			tokens = self._calls(stmt.tokens, source_path, scope)
+			if tokens is not stmt.tokens:
+				stmt = replace(stmt, tokens=tokens)
 			groups = parentheses(tokens)
 			if call := stmt.callback_call:
 				# The suite below still has its own scope. Only add unresolved call inputs here.
@@ -810,6 +872,8 @@ class Resolver:
 		autoload = nodes[1] if len(nodes) >= 2 and nodes[0] == "root" else ""
 		if ".." in nodes:
 			autoload = next((part for part in nodes if part in self.node_names), autoload)
+		if self.configured.get(autoload) is NODE and nodes == ("root", autoload):
+			return NODE, end, ""
 		if autoload in self.node_names:
 			if method in NODE_LOOKUPS and not self._native_node(receiver):
 				return method, end, "unknown_receiver"
@@ -834,6 +898,12 @@ class Resolver:
 		if pos + 1 >= len(tokens) or tokens[pos + 1].kind != "identifier":
 			return Reference(line, owner, "incomplete_member", owner)
 		member = tokens[pos + 1].value
+		# A callback parameter or nested selection may acquire its identity only
+		# after the native operation has delivered the value to its consumer.
+		if punct(tokens, pos + 2, "(") and pos + 2 in groups:
+			arguments = (pos + 3, groups[pos + 2])
+			while target := object_member(tokens, groups, scope, member, arguments):
+				member, arguments = target
 		if member in NODE_LOOKUPS and owner in self.autoloads:
 			return Reference(line, owner)
 		if member == "new" and owner in self.classes:

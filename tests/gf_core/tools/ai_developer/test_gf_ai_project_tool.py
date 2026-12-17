@@ -3500,12 +3500,79 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			self.assertTrue(stats["evidence_truncated"])
 			self.assertEqual([(hit["line"], hit["symbol"]) for hit in stats["violation"]], expected[:8])
 
+	def test_module_api_resolves_the_receiver_before_interpreting_immediate_calls(self) -> None:
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		member = "Gf.create_architecture"
+		header = (
+			'extends Node\nconst METHOD = &"create_architecture"\nvar service = Gf\n'
+			'func create_architecture(): return 789\nfunc run(method):\n'
+		)
+		# Verify every result before report sampling, including nested or callback-delivered values.
+		expressions = (
+			'call("get_node", "/root/Gf").create_architecture()',
+			'callv("get_node", ["/root/Gf"]).create_architecture()',
+			'self.call("get_node", "/root/Gf").call(METHOD)',
+			'service.call(METHOD)', 'self.service.call("create_architecture")',
+			'self.service.callv(METHOD, [])', 'Callable(self.service, "create_architecture").call()',
+			'{"service": Gf}.service.call(METHOD)', '{"get_node": Gf}.get_node.call(METHOD)',
+			'([Gf].front()).callv(METHOD, [])', 'self["service"].call(METHOD)',
+			'get("service").call(METHOD)', '(self.service.create_architecture).call()',
+			'[Gf].map(func(v): return v.call(METHOD))',
+		)
+		source = header + "".join("\t" + expr + "\n" for expr in expressions)
+		resolver = api_references.Resolver(self.project_root, None, read_json_object(ADDON_ROOT / "knowledge/api_index.json"))
+		hits = list(resolver.references(source, "res://features/pure/value.gd"))
+		self.assertFalse([hit for hit in hits if hit.uncertainty])
+		self.assertEqual([hit.line for hit in hits if hit.symbol == member], list(range(6, 6 + len(expressions))))
+		dynamic = header + '\tservice.call(method)\n\tself.service.callv(method, [])\n\t{"service": Gf}.service.call(method)\n'
+		for mode in ("strict", "report"):
+			rule = {"default": "allow", "deny": [member], "mode": mode}
+			for script, denied, unresolved in ((source, len(expressions), 0), (dynamic, 0, 3)):
+				self._audit_fixture(script, rule)
+				output = io.StringIO()
+				with contextlib.redirect_stdout(output):
+					code = cli.main(["validate", "--project-root", str(self.project_root)])
+				stats = json.loads(output.getvalue())["module_api_analysis"]["modules"][0]
+				self.assertEqual((code, stats["complete"]), (int(bool(denied) or mode == "strict"), not unresolved))
+				self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (denied, unresolved))
+
+	def test_module_api_project_autoload_shadows_catalog_default_for_symbols_and_paths(self) -> None:
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://local.gd"\nService="*res://addons/gf/kernel/core/gf.gd"\n')
+		(self.project_root / "local.gd").write_text('extends Node\nfunc create_architecture(): return 789\n', encoding="utf-8")
+		for mode in ("strict", "report"):
+			self._audit_fixture(
+				'extends Node\nfunc run(method):\n\tGf.create_architecture()\n\tget_node("/root/Gf").call(method)\n'
+				'\t$"/root/Gf".create_architecture()\n\tService.create_architecture()\n'
+				'\tget_node("/root/Service").call("create_architecture")\n',
+				{"default": "allow", "deny": ["Gf"], "mode": mode},
+			)
+			stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+			self.assertTrue(stats["complete"], stats)
+			self.assertEqual([item["line"] for item in stats["violation"]], [6, 7])
+
+	def test_module_api_local_getters_and_named_accessors_preserve_return_provenance(self) -> None:
+		source = (
+			'extends Node\nvar score: int:\n\tget: return 42\nvar ticks: int:\n\tget: return score * 2\n'
+			'var empty: Array:\n\tget: return []\nvar state\nvar players:\n\tget: return state.players\n'
+			'var text = Gf:\n\tget: return "service"\nvar local: get = value\nfunc value(): return 7\n'
+			'var service: get = fetch\nfunc fetch(): return Gf\nvar direct:\n\tget: return Gf\n'
+			'func run():\n\tprint(score, ticks, empty.size(), players, text, local)\n'
+			'\tservice.has_architecture()\n\tself.direct.call("has_architecture")\n'
+		)
+		for mode in ("strict", "report"):
+			self._audit_fixture(source, {"default": "allow", "deny": ["Gf.has_architecture"], "mode": mode})
+			stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+			self.assertTrue(stats["complete"], stats)
+			self.assertEqual([hit["line"] for hit in stats["violation"]], [21, 22])
+
 	def test_module_api_opaque_getters_keep_reads_unresolved_in_both_modes(self) -> None:
 		for declaration in (
 			"var service = Gf:\n\tget: return fetch()",
 			"var service = Gf:\n\tget:\n\t\tvar result = fetch()\n\t\treturn result",
-			"var service: get = fetch",
-			'var service = Gf:\n\tget: return "service"',
+			"var service:\n\tget:\n\t\tif enabled: return Gf\n\t\treturn self",
+			"var service:\n\tget: return Gf if enabled else self",
 		):
 			source = (
 				"extends Node\n" + declaration + "\nfunc fetch(): return Gf\n"
