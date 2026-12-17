@@ -2,7 +2,7 @@
   "schema_version": 3,
   "catalog_version": "3.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "864c366eb2db21b607ac4949f94842ab6ec7faec34eb00a3d786802a70aca839",
+  "source_digest": "ee069cb028413bfd853357e44afcec06204d5577048eef2b10f6bdbf965e5438",
   "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
@@ -19147,7 +19147,7 @@
           "kind": "func",
           "name": "record",
           "signature": "func record(cmd: GFUndoableCommand) -> void",
-          "summary": "记录一条已经执行完成的命令。",
+          "summary": "记录一条已经执行完成的命令。复用实例需要每条记录各有新的已提交快照。",
           "visibility": "public"
         },
         {

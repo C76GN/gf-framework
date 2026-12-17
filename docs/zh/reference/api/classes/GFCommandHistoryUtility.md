@@ -178,12 +178,13 @@ func dispose() -> void:
 ### `record`
 
 - API：`public`
+- 首次版本：`1.0.0`
 
 ```gdscript
 func record(cmd: GFUndoableCommand) -> void:
 ```
 
-记录一条已经执行完成的命令。
+记录一条已经执行完成的命令。复用实例需要每条记录各有新的已提交快照。 拒绝时保留双栈，业务层自行处理调用前已经发生的写入。
 
 参数：
 
@@ -202,7 +203,7 @@ func record(cmd: GFUndoableCommand) -> void:
 func execute_command(cmd: GFUndoableCommand) -> Variant:
 ```
 
-执行命令，按 should_record() 的判断记录到撤销栈。异步完成参数与重做采用相同的规范化规则。
+执行命令，按 should_record() 的判断记录到撤销栈。异步完成参数与重做采用相同的规范化规则。 复用仍在历史中的实例前，每条旧记录和本次新提交都需要独立快照。本次须在调用前准备就绪，否则返回 null。
 
 参数：
 

@@ -3084,6 +3084,387 @@ func test_both_directions_require_a_ready_plan_before_business_callbacks() -> vo
 	architecture.dispose()
 
 
+class RetainedPayloadCommand extends GFUndoableCommand:
+	signal completed(ok: bool)
+	var value: int = 0
+	var deferred: bool = false
+	var replay: bool = false
+	var during: Callable
+	var seen: Array = []
+
+	func execute() -> Variant:
+		if deferred:
+			call_deferred(&"_finish", false)
+			return completed
+		return _apply(false)
+
+
+	func undo() -> Variant:
+		if deferred:
+			call_deferred(&"_finish", true)
+			return completed
+		return _apply(true)
+
+
+	func _finish(undoing: bool) -> void:
+		completed.emit(_apply(undoing))
+
+
+	func _apply(undoing: bool) -> bool:
+		if undoing or replay:
+			if during.is_valid():
+				during.call()
+			var saved: Variant = get_snapshot()
+			seen.append(saved)
+			if not saved is int:
+				return false
+			value = saved if undoing else saved + 1
+			return true
+		var captured: Dictionary = try_set_snapshot_blocking(value)
+		if not captured["ok"]:
+			return false
+		value += 1
+		return true
+
+
+class CustomPayloadCommand extends RetainedPayloadCommand:
+	func serialize() -> Dictionary:
+		return { "snapshot": get_snapshot(), "kind": "increment" }
+
+
+func test_history_entry_payload_outlives_overwrites_across_both_stacks_and_signals() -> void:
+	for deferred: bool in [false, true]:
+		for custom: bool in [false, true]:
+			_history.clear()
+			var cmd: RetainedPayloadCommand = CustomPayloadCommand.new() if custom else RetainedPayloadCommand.new()
+			cmd.deferred = deferred
+			for _step: int in 2:
+				var planned: Dictionary = cmd.try_set_snapshot_blocking(cmd.value)
+				assert_true(GFVariantData.get_option_bool(planned, "ok"))
+				var _result: Variant = await _history.execute_command(cmd)
+			assert_eq(cmd.value, 2)
+			var _overwrite: Dictionary = cmd.try_set_snapshot_blocking(77)
+			var _failed: Dictionary = cmd.try_set_snapshot_blocking(self)
+			_assert_stored_payloads(
+				[0, 1],
+				[],
+				custom
+			)
+			cmd.during = func() -> void:
+				var report: Dictionary = _history.serialize_full_history(null)
+				assert_true(GFVariantData.get_option_bool(report, "ok"))
+			assert_true(await _history.undo_last_async() if deferred else _history.undo_last())
+			assert_eq(cmd.value, 1)
+			assert_false(_history.can_redo())
+			_assert_stored_payloads(
+				[0],
+				[1],
+				custom
+			)
+			assert_true(await _history.undo_last_async() if deferred else _history.undo_last())
+			assert_eq(cmd.value, 0)
+			_assert_stored_payloads(
+				[],
+				[1, 0],
+				custom
+			)
+			var _prepared: Dictionary = cmd.try_set_snapshot_blocking(88)
+			cmd.replay = true
+			for step: int in 2:
+				assert_true(await _history.redo_async() if deferred else _history.redo())
+				assert_eq(
+					cmd.value,
+					step + 1
+				)
+			cmd.during = Callable()
+			assert_eq(
+				cmd.seen,
+				[
+					1,
+					0,
+					0,
+					1,
+				]
+			)
+			assert_true(
+				is_same(
+					cmd.get_snapshot(),
+					88
+				)
+			)
+			_assert_stored_payloads(
+				[0, 1],
+				[],
+				custom
+			)
+			assert_true(await _history.undo_last_async())
+			assert_eq(cmd.value, 1)
+			cmd.replay = false
+			cmd.value = 40
+			assert_true(await _history.redo_async())
+			_assert_stored_payloads(
+				[0, 40],
+				[],
+				custom
+			)
+
+
+func _assert_stored_payloads(
+	undo: Array,
+	redo: Array,
+	custom: bool
+) -> void:
+	var report: Dictionary = _history.serialize_full_history(null)
+	assert_true(GFVariantData.get_option_bool(report, "ok"))
+	for key: String in ["undo", "redo"]:
+		var rows: Array = report["data"][key]
+		var expected: Array = undo if key == "undo" else redo
+		assert_eq(
+			rows.size(),
+			expected.size()
+		)
+		for index: int in rows.size():
+			var row: Dictionary = rows[index]
+			assert_true(
+				is_same(
+					row["snapshot"],
+					expected[index]
+				)
+			)
+			assert_eq(
+				row.has("kind"),
+				custom
+			)
+
+
+func test_history_entry_payload_requires_new_commit_before_reuse_or_injection() -> void:
+	var cmd: ReentrantHistoryCommand = ReentrantHistoryCommand.new()
+	var _first: Dictionary = cmd.try_set_snapshot_blocking(1)
+	var _applied: Variant = await _history.execute_command(cmd)
+	assert_eq(cmd.executions, 1)
+	for mode: String in [
+		"same",
+		"failed",
+		"pending",
+		"custom",
+	]:
+		var pending: GFUndoSnapshotOperation = null
+		if mode == "failed":
+			var _failed: Dictionary = cmd.try_set_snapshot_blocking(self)
+		elif mode == "pending":
+			pending = cmd.begin_set_snapshot(GFUndoSnapshotSource.take_exclusive(2))
+		elif mode == "custom":
+			cmd.mark_custom_undo_ready()
+		var rejected: Variant = await _history.execute_command(cmd)
+		assert_true(
+			rejected == null,
+			mode
+		)
+		_assert_instance_rejected()
+		assert_eq(
+			cmd.executions,
+			1,
+			mode
+		)
+		assert_eq(_history.undo_count, 1)
+		assert_true(_history.can_undo())
+		if pending != null:
+			assert_true(pending.cancel())
+	assert_true(_history.undo_last())
+	assert_eq(cmd.reversals, 1)
+	var _new: Dictionary = cmd.try_set_snapshot_blocking(2)
+	var _accepted: Variant = await _history.execute_command(cmd)
+	assert_eq(cmd.executions, 2)
+	_assert_stored_payloads(
+		[2],
+		[],
+		false
+	)
+
+
+func test_history_entry_payload_discarding_redo_cannot_make_a_spent_snapshot_fresh() -> void:
+	var cmd: ReentrantHistoryCommand = ReentrantHistoryCommand.new()
+	for value: int in [0, 1]:
+		var _ready: Dictionary = cmd.try_set_snapshot_blocking(value)
+		var _executed: Variant = await _history.execute_command(cmd)
+	assert_true(_history.undo_last())
+	_history.record(GFUndoableCommand.new())
+	assert_eq(_history.redo_count, 0)
+	var rejected: Variant = await _history.execute_command(cmd)
+	assert_true(rejected == null)
+	_assert_instance_rejected()
+	assert_eq(cmd.executions, 2)
+	assert_eq(_history.undo_count, 2)
+	assert_true(_history.undo_last())
+	assert_true(_history.undo_last())
+	assert_eq(cmd.reversals, 2)
+
+
+func test_history_entry_payload_rejects_manual_reuse_without_changing_either_stack() -> void:
+	for initial: bool in [true, false]:
+		_history.clear()
+		var cmd: GFUndoableCommand = GFUndoableCommand.new()
+		if initial:
+			var _first: Dictionary = cmd.try_set_snapshot_blocking(10)
+		_history.record(cmd)
+		_history.record(GFUndoableCommand.new())
+		assert_true(_history.undo_last())
+		var undo: Array[GFUndoableCommand] = _history.get_undo_history()
+		var redo_entries: Array[GFUndoableCommand] = _history.get_redo_history()
+		if initial:
+			cmd.mark_custom_undo_ready()
+		else:
+			var _second: Dictionary = cmd.try_set_snapshot_blocking(20)
+		_history.record(cmd)
+		_assert_instance_rejected()
+		_assert_history_identity(
+			undo,
+			redo_entries,
+			"record"
+		)
+		if initial:
+			var _independent: Dictionary = cmd.try_set_snapshot_blocking(10)
+			_history.record(cmd)
+			_assert_stored_payloads(
+				[10, 10],
+				[],
+				false
+			)
+
+
+func test_history_entry_payload_rejects_mixed_ownership_in_same_import_atomically() -> void:
+	_history.record(GFUndoableCommand.new())
+	_history.record(GFUndoableCommand.new())
+	assert_true(_history.undo_last())
+	var prior: Array[GFUndoableCommand] = _history.get_undo_history()
+	var redo_entries: Array[GFUndoableCommand] = _history.get_redo_history()
+	for first: bool in [true, false]:
+		for full: bool in [true, false]:
+			var cmd: GFUndoableCommand = GFUndoableCommand.new()
+			var builder: Callable = func(row: Dictionary) -> GFUndoableCommand:
+				if row["capture"]:
+					var _ready: Dictionary = cmd.try_set_snapshot_blocking(null)
+				else:
+					cmd.mark_custom_undo_ready()
+				return cmd
+			var a: Dictionary = { "capture": first }
+			var b: Dictionary = { "capture": not first }
+			var rejected: Dictionary
+			if full:
+				rejected = _history.deserialize_full_history(
+					{
+						"undo": [a],
+						"redo": [b],
+					},
+					builder,
+					null
+				)
+			else:
+				rejected = _history.deserialize_history(
+					[a, b],
+					builder,
+					null
+				)
+			_assert_instance_rejected()
+			assert_false(GFVariantData.get_option_bool(rejected, "ok"))
+			assert_eq(
+				GFVariantData.get_option_string(rejected, "error_kind"),
+				"instance_in_history"
+			)
+			assert_eq(
+				GFVariantData.get_option_string(rejected, "stack"),
+				"redo" if full else "undo"
+			)
+			_assert_history_identity(
+				prior,
+				redo_entries,
+				"import"
+			)
+
+
+func test_history_entry_payload_builder_can_reuse_a_command_without_rebinding_old_rows() -> void:
+	var cmd: CustomPayloadCommand = CustomPayloadCommand.new()
+	var builder: Callable = func(row: Dictionary) -> GFUndoableCommand:
+		var _saved: Dictionary = cmd.try_set_snapshot_blocking(row["snapshot"])
+		return cmd
+	var imported: Dictionary = _history.deserialize_full_history(
+		{
+			"undo": [
+				{ "snapshot": 0 },
+				{ "snapshot": 1 },
+			],
+			"redo": [
+				{ "snapshot": 2 },
+			],
+		},
+		builder,
+		null
+	)
+	assert_true(GFVariantData.get_option_bool(imported, "ok"))
+	_assert_stored_payloads(
+		[0, 1],
+		[2],
+		true
+	)
+	cmd.replay = true
+	assert_true(_history.undo_last())
+	assert_true(await _history.undo_last_async())
+	assert_true(_history.redo())
+	assert_true(await _history.redo_async())
+	assert_true(_history.redo())
+	assert_eq(
+		cmd.seen,
+		[
+			1,
+			0,
+			0,
+			1,
+			2,
+		]
+	)
+	assert_eq(cmd.value, 3)
+
+
+func test_history_entry_payload_rejects_new_writes_before_injection_even_if_only_redo_retains_it() -> void:
+	var architecture: GFArchitecture = GFArchitecture.new()
+	assert_true(await architecture.register_utility_instance(_history))
+	assert_true(await architecture.init())
+	var other: GFCommandHistoryUtility = GFCommandHistoryUtility.new()
+	other.init()
+	var cmd: ReentrantHistoryCommand = ReentrantHistoryCommand.new()
+	var _first: Variant = await _history.execute_command(cmd)
+	assert_eq(cmd.executions, 1)
+	for undoing: bool in [true, false]:
+		if not undoing:
+			assert_true(await _history.undo_last_async())
+			assert_eq(_history.undo_count, 0)
+			assert_eq(_history.redo_count, 1)
+		var injected: Array = []
+		cmd.hook = func() -> void:
+			injected.append(true)
+		for receiver: GFCommandHistoryUtility in [_history, other]:
+			var rejected: Variant = await receiver.execute_command(cmd)
+			assert_true(rejected == null)
+			_assert_instance_rejected()
+		assert_true(architecture.send_command(cmd) == null)
+		_assert_instance_rejected()
+		assert_eq(cmd.executions, 1)
+		assert_true(injected.is_empty())
+		cmd.hook = Callable()
+	assert_true(_history.redo())
+	assert_eq(cmd.executions, 2)
+	_history.clear()
+	var _released: Variant = await _history.execute_command(cmd)
+	assert_eq(cmd.executions, 3)
+	assert_eq(_history.undo_count, 1)
+	other.dispose()
+	architecture.dispose()
+
+
+func _assert_instance_rejected() -> void:
+	assert_push_error("[GFUndoableCommand][undoable_command.instance_in_history] Reusing this command requires a separate committed snapshot for every entry, including the new one. Prepare it before submission or use a new instance.")
+
+
 func test_extra_capture_failure_retains_only_the_applied_executions_snapshot_for_undo() -> void:
 	var cmd: ReentrantHistoryCommand = ReentrantHistoryCommand.new()
 	var _saved: Dictionary = cmd.try_set_snapshot_blocking(null)
@@ -3099,8 +3480,11 @@ func test_extra_capture_failure_retains_only_the_applied_executions_snapshot_for
 	assert_true(_history.redo())
 	var _unrelated: Dictionary = cmd.try_set_snapshot_blocking("later")
 	var _rejected: Dictionary = cmd.try_set_snapshot_blocking(self)
-	assert_false(_history.undo_last())
-	assert_eq(cmd.reversals, 1)
+	assert_true(_history.undo_last())
+	assert_eq(cmd.reversals, 2)
+	assert_false(_history.can_redo())
+	var exported: Dictionary = _history.serialize_full_history(null)
+	assert_true(exported["data"]["redo"][0]["snapshot"] == null)
 
 
 func test_history_restore_requires_current_undo_data_on_both_stacks() -> void:

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFCommandHistoryUtility" path="addons/gf/standard/utilities/history/gf_command_history_utility.gd" module="standard" extends="GFUtility" classDigest="6b7c136fabd7e8fc31eb1485636638a0654756abad28553118cb563985be714d">
+<class name="GFCommandHistoryUtility" path="addons/gf/standard/utilities/history/gf_command_history_utility.gd" module="standard" extends="GFUtility" classDigest="5851fff171b2e8b2e1dc63dd94daeea770c9cdd73c47479489b2a435167e0078">
 	<description>GFCommandHistoryUtility: 可撤销命令历史管理器。
 负责维护 `GFUndoableCommand` 的撤销栈与重做栈，
 并提供同步/异步重放与历史序列化能力。</description>
@@ -88,15 +88,18 @@
 		</member>
 		<member kind="method" name="record">
 			<signature>func record(cmd: GFUndoableCommand) -&gt; void:</signature>
-			<description>记录一条已经执行完成的命令。</description>
+			<description>记录一条已经执行完成的命令。复用实例需要每条记录各有新的已提交快照。
+拒绝时保留双栈，业务层自行处理调用前已经发生的写入。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">cmd: 已执行的命令实例。</tag>
+				<tag name="since">1.0.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="execute_command">
 			<signature>func execute_command(cmd: GFUndoableCommand) -&gt; Variant:</signature>
-			<description>执行命令，按 should_record() 的判断记录到撤销栈。异步完成参数与重做采用相同的规范化规则。</description>
+			<description>执行命令，按 should_record() 的判断记录到撤销栈。异步完成参数与重做采用相同的规范化规则。
+复用仍在历史中的实例前，每条旧记录和本次新提交都需要独立快照。本次须在调用前准备就绪，否则返回 null。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">cmd: 要执行的命令实例。</tag>

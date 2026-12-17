@@ -14,7 +14,7 @@ var saved_data_array: Array = saved.data
 # 到这里才可以替换存档。
 ```
 
-若要定制序列化结构，`GFUndoableCommand` 子类应覆盖 `serialize() -> Dictionary`。如果未提供，框架默认将已提交快照的隔离副本写入 `snapshot` 字段。调用 `mark_custom_undo_ready()` 会清除已存快照。若需持久化这类命令，请在 `serialize()` 中保存自有撤销数据，并在构建器中校验和还原它们。
+若要定制序列化结构，`GFUndoableCommand` 子类应覆盖 `serialize() -> Dictionary`。如果未提供，框架默认将已提交快照的隔离副本写入 `snapshot` 字段。每条历史都持有入栈时的版本。复用同一个构建器返回的命令实例时，每次返回前都要用快照接口成功提交该行的新载荷。只要旧栈或同批暂存的任一相关条目没有独立载荷，整批导入就会以 `instance_in_history` 失败，旧栈保持不变。自定义 `serialize()` 应从 `get_snapshot()` 取出本条记录的数据。导出过程中命令发生变更时仍拒绝这一轮结果。调用 `mark_custom_undo_ready()` 会清除命令当前的快照，已经独立保存的旧条目仍可撤销和导出。若需持久化这类命令，请在 `serialize()` 中保存自有撤销数据，并在构建器中校验和还原它们。
 
 ## 校验存档并恢复历史
 

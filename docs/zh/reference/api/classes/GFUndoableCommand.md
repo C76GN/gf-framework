@@ -290,12 +290,13 @@ func mark_custom_undo_ready() -> void:
 ### `get_snapshot`
 
 - API：`public`
+- 首次版本：`1.0.0`
 
 ```gdscript
 func get_snapshot() -> Variant:
 ```
 
-获取独立的快照副本。单次读回保留数组、字典及 Packed 数组的共享引用。
+获取独立的快照副本。单次读回保留数组、字典及 Packed 数组的共享引用。 撤销、重做和序列化期间读取对应历史条目的载荷，其他时候读取最近提交的快照。
 
 返回：之前保存的快照数据，不存在则返回 null。
 

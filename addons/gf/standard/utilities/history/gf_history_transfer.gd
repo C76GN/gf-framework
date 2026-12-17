@@ -457,7 +457,9 @@ func _start_entry() -> void:
 		var cmd: GFUndoableCommand = entry.command
 		var _added: bool = _versions.append(GFUndoableCommand.snapshot_revision_for_framework(cmd))
 		if not cmd.has_method("serialize"):
+			var reader: GFUndoableCommand.SnapshotRead = entry.begin_read()
 			_entry = cmd.capture_history_entry_for_framework(_ENTRY_LIMITS)
+			cmd._reader = reader.previous
 			stage = _entry.stage
 			return
 		var serializer: Callable = Callable(cmd, "serialize")
@@ -465,7 +467,9 @@ func _start_entry() -> void:
 		if not signature["ok"]:
 			reject("serializer_invalid")
 			return
+		var custom_reader: GFUndoableCommand.SnapshotRead = entry.begin_read()
 		row = serializer.call()
+		cmd._reader = custom_reader.previous
 		if not is_current():
 			return
 	if not _check_entry(
@@ -500,6 +504,9 @@ func _build_entry() -> void:
 		reject("builder_result_invalid")
 		return
 	var cmd: GFUndoableCommand = built
+	if not GFUndoableCommand.can_submit_for_framework(cmd):
+		reject("instance_in_history")
+		return
 	_inject.call(cmd)
 	if not is_current():
 		return
@@ -508,6 +515,9 @@ func _build_entry() -> void:
 		_stack,
 		_index
 	):
+		return
+	if not GFUndoableCommand.can_submit_for_framework(cmd):
+		reject("instance_in_history")
 		return
 	var target: Array[Entry] = undo if _stack == 0 else redo
 	target.append(Entry.new(cmd))
@@ -548,10 +558,12 @@ class Entry extends RefCounted:
 
 	# --- 私有变量 ---
 
-	## 本次入栈时确认的快照版本，零表示没有已提交的快照。
+	## 本次入栈的载荷和同一实例所有存活条目共用的占用状态。
 	## [br]
 	## @api private
-	var _applied_snapshot: int
+	var _payload: GFUndoableCommand.SnapshotData
+
+	var _claim: GFUndoableCommand.HistoryOwnership
 
 
 	# --- Godot 生命周期方法 ---
@@ -563,16 +575,35 @@ class Entry extends RefCounted:
 	## @param cmd: 已经确认就绪的命令。
 	func _init(cmd: GFUndoableCommand) -> void:
 		command = cmd
+		if cmd._history_owner != null:
+			_claim = cmd._history_owner.get_ref()
+		if _claim == null:
+			_claim = GFUndoableCommand.HistoryOwnership.new()
+			cmd._history_owner = weakref(_claim)
 		bind_snapshot()
 
 
 	# --- 框架内部方法 ---
 
-	## 后续构建器可能重新准备前一条命令，以最终复核通过的版本为准。
+	## 允许后续构建器为尚无快照的条目补齐数据，已有快照不能被覆盖。
 	## [br]
 	## @api framework_internal
 	func bind_snapshot() -> void:
-		_applied_snapshot = GFUndoableCommand.committed_snapshot_for_framework(command)
+		if _payload != null:
+			return
+		_payload = command._snapshot
+		_claim.needs_instance = _payload == null
+		if _payload != null:
+			_payload.claimed = true
+
+
+	## 为本次业务回调选择条目自己的已提交数据。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @return 操作结束时释放的读取作用域。
+	func begin_read() -> GFUndoableCommand.SnapshotRead:
+		return GFUndoableCommand.SnapshotRead.new(command, _payload)
 
 
 	## 只有撤销已执行条目时才能沿用当时仍有效的快照。重做必须具备下一次执行的方案。
@@ -583,10 +614,6 @@ class Entry extends RefCounted:
 	## [br]
 	## @return 是否可以进入业务回调。
 	func ready(undoing: bool) -> bool:
-		if GFUndoableCommand.snapshot_ready_for_framework(command):
+		if undoing and _payload != null:
 			return true
-		return (
-			undoing
-			and _applied_snapshot != 0
-			and _applied_snapshot == GFUndoableCommand.committed_snapshot_for_framework(command)
-		)
+		return GFUndoableCommand.snapshot_ready_for_framework(command)
