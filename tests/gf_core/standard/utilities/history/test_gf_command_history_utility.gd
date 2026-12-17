@@ -4633,13 +4633,128 @@ class DeadlineView extends GFCancellationView:
 
 
 class BoundaryClock extends GFClock:
+	var action: Callable
 	var reads: int = 0
 	var trigger: int = 0
 	var after: int = 0
 
 	func get_monotonic_msec() -> int:
 		reads += 1
+		if reads == trigger and action.is_valid():
+			action.call()
 		return after if trigger > 0 and reads >= trigger else 0
+
+
+func test_commit_requires_a_sample_for_every_active_deadline_after_the_last_clock_callback() -> void:
+	for mode: String in [
+		"write",
+		"import",
+		"export",
+	]:
+		for action: String in [
+			"enable",
+			"replace",
+			"total",
+			"same",
+		]:
+			_check_last_deadline(mode, action)
+
+
+func _check_last_deadline(mode: String, action: String) -> void:
+	_history.clear()
+	var cmd: GFUndoableCommand = GFUndoableCommand.new()
+	var _saved: Dictionary = cmd.try_set_snapshot_blocking("old")
+	_history.record(cmd)
+	var clock: BoundaryClock = BoundaryClock.new()
+	var other: BoundaryClock = BoundaryClock.new()
+	var total: GFExecutionBudget = GFExecutionBudget.new(
+		{ "max_elapsed_msec": 100 },
+		clock
+	)
+	var op: GFUndoSnapshotOperation
+	if mode == "write":
+		op = cmd.begin_set_snapshot(
+			GFUndoSnapshotSource.take_exclusive("new"),
+			total
+		)
+	elif mode == "import":
+		var build: Callable = func(_row: Dictionary) -> GFUndoableCommand:
+			return GFUndoableCommand.new()
+		op = _history.begin_deserialize_history(
+			GFUndoSnapshotSource.take_exclusive([]),
+			build,
+			false,
+			total
+		)
+	else:
+		op = _history.begin_serialize_history(true, total)
+	for _step: int in 100:
+		if op.get_stage() == &"commit":
+			break
+		assert_eq(
+			op.step(GFExecutionBudget.new({ "max_steps": 1 })),
+			&"pending"
+		)
+	assert_eq(
+		op.get_stage(),
+		&"commit"
+	)
+	var frame: GFExecutionBudget = GFExecutionBudget.new(
+		{ "max_steps": 10 },
+		clock if action == "same" else other
+	)
+	var replacement: BoundaryClock = BoundaryClock.new()
+	if action == "replace":
+		frame.max_elapsed_msec = 20
+	other.after = 10
+	other.trigger = other.reads + 1
+	clock.trigger = clock.reads + 4
+	clock.after = 3
+	clock.action = func() -> void:
+		if action == "total":
+			assert_true(total.set_clock(replacement))
+		else:
+			if action == "replace":
+				assert_true(frame.set_clock(replacement))
+			frame.max_elapsed_msec = 5
+	var status: StringName = op.step(frame)
+	clock.action = Callable()
+	assert_gte(clock.reads, clock.trigger)
+	if action == "same":
+		assert_eq(status, &"succeeded")
+		return
+	assert_eq(
+		str(cmd.get_snapshot()),
+		"old"
+	)
+	assert_eq(
+		_history.get_undo_history(),
+		[cmd]
+	)
+	assert_false(op.get_result().has("data"))
+	if action == "total":
+		assert_eq(status, &"failed")
+		assert_false(_history.is_processing_operation)
+		return
+	assert_eq(status, &"pending")
+	assert_eq(
+		frame.get_violation_reason(),
+		&"time_limit_exceeded"
+	)
+	assert_eq(
+		op.step(GFExecutionBudget.new({ "max_steps": 10 })),
+		&"succeeded"
+	)
+	assert_eq(
+		str(cmd.get_snapshot()),
+		"new" if mode == "write" else "old"
+	)
+	assert_eq(
+		_history.undo_count,
+		0 if mode == "import" else 1
+	)
+	if mode == "export":
+		assert_true(op.get_result().has("data"))
 
 
 func test_last_observation_is_charged_to_each_deadline_on_the_same_clock_only() -> void:

@@ -622,6 +622,32 @@ func mark_cancelled_for_framework(source_span: Variant = null) -> void:
 
 # --- 私有/辅助方法 ---
 
+## 最后一次回调可启用期限或更换时钟。缺少同源有效读数时本次不能发布，裁决阶段不再调用时钟。
+## [br]
+## @api private
+func _accepts_sampled_deadline(
+	clock: GFClock,
+	start: int,
+	duration: int,
+	readings: Dictionary
+) -> bool:
+	if duration <= 0:
+		return true
+	var observed: Variant = readings.get(clock)
+	if not observed is int or observed < start:
+		_mark_violation(
+			&"time_limit_exceeded",
+			"No current clock sample for the execution deadline.",
+			null
+		)
+		return false
+	var now: int = observed
+	return _check_elapsed(
+		now - start,
+		duration
+	)
+
+
 ## 对观测到的耗时执行同一条严格大于规则。等于上限仍可提交。
 ## [br]
 ## @api private
@@ -832,20 +858,20 @@ class OperationAllowance extends RefCounted:
 	## [br]
 	## @return 活动预算与原始额度都未到期时返回 true。
 	func accepts_deadlines(budget: GFExecutionBudget, readings: Dictionary) -> bool:
-		if _duration > 0:
-			var observed: int = readings[_clock]
-			if not budget._check_elapsed(
-				observed - _start,
-				_duration
-			):
-				return false
-		if budget.max_elapsed_msec > 0 and readings.has(budget._clock):
-			var current: int = readings[budget._clock]
-			return budget._check_elapsed(
-				current - budget._started_msec,
-				budget.max_elapsed_msec
+		return (
+			budget._accepts_sampled_deadline(
+				_clock,
+				_start,
+				_duration,
+				readings
 			)
-		return true
+			and budget._accepts_sampled_deadline(
+				budget._clock,
+				budget._started_msec,
+				budget.max_elapsed_msec,
+				readings
+			)
+		)
 
 
 	## 同时记入当前预算和操作自身的固定额度。
