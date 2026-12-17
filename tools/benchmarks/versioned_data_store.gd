@@ -1,6 +1,12 @@
-# 在完整源码仓库根目录运行。首次检出或清除 .godot 后先建立全局脚本类缓存。
-# godot --headless --import
-# godot --headless --script res://tools/benchmarks/versioned_data_store.gd
+# 在完整源码仓库根目录执行。首次检出或清除 .godot 后须先完成导入。
+# Windows PowerShell 通过管道等待进程结束，并检查每次退出码。
+# godot --headless --import | Out-Host
+# if ($LASTEXITCODE -ne 0) { throw "Import failed" }
+#
+# godot --headless --script res://tools/benchmarks/versioned_data_store.gd | Out-Host
+# if ($LASTEXITCODE -ne 0) { throw "Benchmark failed" }
+# POSIX shell
+# godot --headless --import && godot --headless --script res://tools/benchmarks/versioned_data_store.gd
 # 每轮使用独立的默认存储。以下编码仅用于比较同一批逻辑行的读写和回收成本。
 extends SceneTree
 
@@ -128,8 +134,10 @@ func _copy(version: GFDataVersion, position: int) -> Dictionary:
 ## [br]
 ## @api private
 func _matches_page(mode: String, record: Dictionary) -> bool:
+	# 对照实验只允许声明的四列，避免同时保留另一种编码的载荷。
 	if not (
-		record.get("fields") is PackedInt32Array
+		record.size() == 4
+		and record.get("fields") is PackedInt32Array
 		and record.get("labels") is PackedStringArray
 		and record.get("codes") is PackedInt32Array
 		and record.get("timestamp") is int
