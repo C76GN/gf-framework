@@ -441,3 +441,206 @@ func test_grid_exact_external_filter_matches_linear_scan() -> void:
 					var _matched: bool = actual.append(row)
 			actual.sort()
 			assert_eq(actual, expected)
+
+
+func test_full_width_query_starts_at_requested_cell_row_and_keeps_output_tail() -> void:
+	var grid: GFPointGridIndex2D = GFPointGridIndex2D.new()
+	var xs: PackedInt32Array = PackedInt32Array(
+		[
+			0,
+			0,
+			0,
+		]
+	)
+	var ys: PackedInt32Array = PackedInt32Array(
+		[
+			0,
+			10,
+			20,
+		]
+	)
+	var center: Vector2i = Vector2i(0, 10)
+	var output: PackedInt32Array = PackedInt32Array([77, 88])
+	assert_eq(
+		grid.rebuild(
+			xs,
+			ys,
+			10
+		),
+		OK
+	)
+	assert_eq(
+		grid.count_candidates(center, 0),
+		1
+	)
+	assert_eq(
+		grid.query_into(
+			center,
+			0,
+			output
+		),
+		1
+	)
+	assert_eq(
+		output,
+		PackedInt32Array([1, 88])
+	)
+
+
+func test_indexed_members_can_lose_and_regain_eligibility_without_rebuild() -> void:
+	var grid: GFPointGridIndex2D = GFPointGridIndex2D.new()
+	var xs: PackedInt32Array = PackedInt32Array(
+		[
+			11,
+			9,
+			10,
+			101,
+		]
+	)
+	var ys: PackedInt32Array = PackedInt32Array(
+		[
+			0,
+			0,
+			0,
+			0,
+		]
+	)
+	var members: PackedInt32Array = PackedInt32Array(
+		[
+			0,
+			1,
+			2,
+			3,
+		]
+	)
+	var flags: PackedByteArray = PackedByteArray(
+		[
+			1,
+			1,
+			0,
+			1,
+		]
+	)
+	assert_eq(
+		grid.rebuild(
+			xs,
+			ys,
+			10
+		),
+		OK
+	)
+	for eligible: int in [
+		0,
+		1,
+		0,
+	]:
+		flags[2] = eligible
+		var expected: PackedInt32Array = PackedInt32Array()
+		for row: int in xs.size():
+			var dx: int = xs[row] - 10
+			if flags[row] == 1 and dx * dx + ys[row] * ys[row] <= 1:
+				var _added: bool = expected.append(row)
+		assert_eq(
+			_eligible_rows(
+				grid,
+				members,
+				flags
+			),
+			expected
+		)
+
+
+func test_omitted_member_requires_updated_input_and_original_row_mapping() -> void:
+	var grid: GFPointGridIndex2D = GFPointGridIndex2D.new()
+	var members: PackedInt32Array = PackedInt32Array(
+		[
+			0,
+			1,
+			3,
+		]
+	)
+	var flags: PackedByteArray = PackedByteArray(
+		[
+			1,
+			1,
+			0,
+			1,
+		]
+	)
+	var xs: PackedInt32Array = PackedInt32Array(
+		[
+			11,
+			9,
+			101,
+		]
+	)
+	var ys: PackedInt32Array = PackedInt32Array(
+		[
+			0,
+			0,
+			0,
+		]
+	)
+	assert_eq(
+		grid.rebuild(
+			xs,
+			ys,
+			10
+		),
+		OK
+	)
+	flags[2] = 1
+	assert_eq(
+		_eligible_rows(
+			grid,
+			members,
+			flags
+		),
+		PackedInt32Array([0, 1])
+	)
+	var _members_appended: bool = members.append(2)
+	var _xs_appended: bool = xs.append(10)
+	var _ys_appended: bool = ys.append(0)
+	assert_eq(
+		grid.rebuild(
+			xs,
+			ys,
+			10
+		),
+		OK
+	)
+	assert_eq(
+		_eligible_rows(
+			grid,
+			members,
+			flags
+		),
+		PackedInt32Array(
+			[
+				0,
+				1,
+				2,
+			]
+		)
+	)
+
+
+func _eligible_rows(
+	grid: GFPointGridIndex2D,
+	members: PackedInt32Array,
+	flags: PackedByteArray
+) -> PackedInt32Array:
+	var output: PackedInt32Array = PackedInt32Array()
+	var _allocated: int = output.resize(members.size())
+	var count: int = grid.query_into(
+		Vector2i(10, 0),
+		1,
+		output
+	)
+	var result: PackedInt32Array = PackedInt32Array()
+	for index: int in count:
+		var row: int = members[output[index]]
+		if flags[row] == 1:
+			var _added: bool = result.append(row)
+	result.sort()
+	return result
