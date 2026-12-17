@@ -26,7 +26,7 @@ const STAGE_ID: String = "gf.config.validation.builtin"
 ## @api public
 ## [br]
 ## @since 9.0.0
-const IMPLEMENTATION_VERSION: int = 6
+const IMPLEMENTATION_VERSION: int = 7
 
 
 # --- 公共方法 ---
@@ -578,7 +578,8 @@ func _validate_table_source(
 	if not GFVariantData.get_option_bool(report, "ok"):
 		report_builder.finalize_report(report)
 		return report
-	if source.get_resolved_format() in [GFConfigPipelineTableSource.FORMAT_CSV, GFConfigPipelineTableSource.FORMAT_XLSX]:
+	# 结构化布局已跳过缺失单元格，记录中的空串来自显式输入。
+	if (not validation_options.has("layout") and source.get_resolved_format() in [GFConfigPipelineTableSource.FORMAT_CSV, GFConfigPipelineTableSource.FORMAT_XLSX]):
 		_omit_empty_boolean_cells(records, schema)
 	validation_options["__gf_require_resource_source_file"] = true
 	var table_report: Dictionary = schema.validate_table(records, validation_options)

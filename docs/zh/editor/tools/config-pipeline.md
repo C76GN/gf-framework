@@ -242,7 +242,7 @@ source.schema_options = {
 
 启用后，表头可以写成 `id:int!`、`name:string`、`power:float`。冒号前是生成后的字段名，冒号后是通用值类型；`!` 表示必填且不允许 `null`，`?` 表示允许空值。支持的类型包括 `any`、`bool`、`int`、`float`、`string`、`string_name`、`vector2`、`vector2i`、`color`、`dictionary` 和 `array`。导入到资源中的记录字段会被清理为 `id`、`name`、`power` 这样的稳定字段名。
 
-启用字段转换时，`allow_ai:bool` 可直接使用布尔值，也接受数字 0 和 1。文本忽略首尾空白和大小写，`true/1/y/yes/on` 表示开，`false/0/n/no/off` 表示关。配置流水线会报告其他值的行列，`fail_on_coerce_error=false` 也不会把非法布尔输入当成关。平面表中的空白布尔格按缺字段处理，必填列报错，可选列按 Schema 采用默认值或保持缺失。独立运行时转换保留非零数字为真的行为。
+启用字段转换时，`allow_ai:bool` 可直接使用布尔值，也接受数字 0 和 1。文本忽略首尾空白和大小写，`true/1/y/yes/on` 表示开，`false/0/n/no/off` 表示关。配置流水线会报告其他值的行列，`fail_on_coerce_error=false` 也不会把非法布尔输入当成关。平面表中的空白布尔格按缺字段处理，必填列报错，可选列按 Schema 采用默认值或保持缺失。结构化布局已在读表时跳过空单元格。`empty_string_token` 表达显式空字符串，用在布尔列时按非法值报告，保留原输出。独立运行时转换保留非零数字为真的行为。
 
 若字段名和类型分两行填写，在上例的选项中再设置 `source.schema_options["typed_header_type_row"] = true`。第一行写字段名，第二行写类型声明。类型行只用于生成 Schema，最终记录从第三行开始。
 

@@ -2273,6 +2273,103 @@ func test_strict_xlsx_boolean_storage_is_checked_before_header_coercion_and_publ
 			)
 
 
+func test_structured_boolean_token_stays_explicit_from_cells_to_disk() -> void:
+	var root: String = "user://gf_structured_flags_" + GFUuid.generate_v4()
+	var flag: GFConfigTableColumn = _make_column(&"allow_ai", GFConfigTableColumn.ValueType.BOOL)
+	flag.required = false
+	flag.default_value = true
+	var schema: GFConfigTableSchema = GFConfigTableSchema.new()
+	schema.table_name = &"items"
+	schema.coerce_values = true
+	schema.columns.append(_make_column(&"id", GFConfigTableColumn.ValueType.INT))
+	schema.columns.append(flag)
+	var layout: Dictionary = {
+		"header_rows": [1],
+		"columns": [
+			{
+				"column": 1,
+				"path": ["id"],
+			},
+			{
+				"column": 2,
+				"path": ["allow_ai"],
+			},
+		],
+		"empty_string_token": "<empty>",
+	}
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.table_name = &"items"
+	source.schema = schema
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = &"items"
+	profile.sources.append(source)
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	for extension: String in [".csv", ".xlsx"]:
+		profile.output_path = _track_path(root + extension + ".tres")
+		for override: bool in [false, true]:
+			var options: Dictionary = { "strict": true, "write_manifest": false }
+			schema.fail_on_coerce_error = not override
+			source.parse_options = {} if override else { "layout": layout }
+			if override:
+				options["parse_options"] = { "layout": layout }
+			var digest: String = ""
+			for value: String in [
+				"",
+				"false",
+				"<empty>",
+				"bad",
+			]:
+				var path: String = root + extension
+				if extension == ".csv":
+					source.source_path = _write_text(
+						path,
+						"id,allow_ai\n1," + value + "\n"
+					)
+				else:
+					var rows: Array[PackedStringArray] = [
+						PackedStringArray(["id", "allow_ai"]),
+						PackedStringArray(["1", value]),
+					]
+					source.source_path = _write_xlsx_with_xml_overrides(
+						path,
+						"Items",
+						rows,
+						{}
+					)
+				var accepted: bool = value in ["", "false"]
+				for dry: bool in [true, false]:
+					options["dry_run"] = dry
+					var result: Dictionary = pipeline.export_profile(profile, options)
+					assert_eq(
+						GFVariantData.get_option_bool(result, "success"),
+						accepted,
+						str(
+							[
+								extension,
+								override,
+								value,
+								result.get("error"),
+							]
+						)
+					)
+				if accepted:
+					digest = FileAccess.get_sha256(profile.output_path)
+				else:
+					assert_eq(
+						FileAccess.get_sha256(profile.output_path),
+						digest
+					)
+				var database: GFConfigDatabaseResource = _load_database_resource(profile.output_path)
+				assert_not_null(database)
+				if database != null:
+					assert_true(
+						is_same(
+							database.tables[0].records[0]["allow_ai"],
+							value.is_empty()
+						)
+					)
+
+
 func test_boolean_fields_follow_schema_missing_defaults_and_keep_the_runtime_numeric_contract() -> void:
 	var column: GFConfigTableColumn = _make_column(&"allow_ai", GFConfigTableColumn.ValueType.BOOL)
 	assert_true(
