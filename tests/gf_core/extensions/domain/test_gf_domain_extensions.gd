@@ -127,6 +127,179 @@ func test_trait_set_direct_resource_list_honors_current_priorities() -> void:
 	)
 
 
+func test_domain_models_save_separately_and_together_with_default_async_entries() -> void:
+	for selected: int in 4:
+		var architecture: GFArchitecture = GFArchitecture.new()
+		var inventory: GFInventoryModel = GFInventoryModel.new()
+		var progress: GFLevelProgressModel = GFLevelProgressModel.new()
+		var slots: GFSlotInventoryModel = GFSlotInventoryModel.new()
+		var models: Array[GFModel] = [
+			inventory,
+			progress,
+			slots,
+		]
+		for index: int in models.size():
+			if selected == index or selected == 3:
+				assert_true(await architecture.register_model_instance(models[index]))
+		var metadata: Dictionary = {
+			"stats": [
+				{
+					"cells": PackedInt32Array([10]),
+				},
+			],
+		}
+		inventory.add_item(
+			&"ore",
+			4,
+			metadata
+		)
+		progress.complete_level(&"start", metadata)
+		slots.set_slot_count(3)
+		assert_true(
+			slots.set_stack(
+				1,
+				GFInventoryStack.new(
+					&"ore",
+					4,
+					metadata
+				)
+			)
+		)
+		var baseline: Dictionary = architecture.get_global_snapshot()
+		assert_true(GFVariantData.get_option_bool(baseline, "ok"))
+		metadata["stats"][0]["cells"][0] = 42
+		inventory.get_item_metadata(&"ore")["stats"][0]["cells"][0] = 43
+		progress.get_level_result(&"start")["stats"][0]["cells"][0] = 44
+		slots.get_stack(1).instance_data["stats"][0]["cells"][0] = 45
+		var model_result: Dictionary = await architecture.get_all_models_state_async()
+		var global_result: Dictionary = await architecture.get_global_snapshot_async()
+		assert_true(GFVariantData.get_option_bool(model_result, "ok"))
+		assert_true(GFVariantData.get_option_bool(global_result, "ok"))
+		assert_eq(
+			GFVariantData.as_dictionary(model_result.get("snapshot")),
+			GFVariantData.as_dictionary(baseline["snapshot"]["models"])
+		)
+		assert_eq(
+			GFVariantData.as_dictionary(global_result.get("snapshot")),
+			GFVariantData.as_dictionary(baseline["snapshot"])
+		)
+		if selected == 3:
+			inventory.clear()
+			progress.clear_progress()
+			slots.clear()
+			var restored: Dictionary = await architecture.restore_global_snapshot_async(GFVariantData.as_dictionary(global_result["snapshot"]))
+			assert_true(
+				GFVariantData.get_option_bool(restored, "ok"),
+				str(restored)
+			)
+			var saved: Dictionary = await architecture.get_global_snapshot_async({ "history_steps_per_frame": 1 })
+			assert_eq(
+				GFVariantData.as_dictionary(saved.get("snapshot")),
+				GFVariantData.as_dictionary(baseline["snapshot"])
+			)
+		architecture.dispose()
+
+
+func test_domain_revisions_detect_nested_writes_and_aba_across_capture_frames() -> void:
+	for instance: GFModel in [
+		GFInventoryModel.new(),
+		GFLevelProgressModel.new(),
+		GFSlotInventoryModel.new(),
+	]:
+		var architecture: GFArchitecture = GFArchitecture.new()
+		assert_true(await architecture.register_model_instance(instance))
+		for global: bool in [false, true]:
+			for back: bool in [false, true]:
+				_set_domain_value(instance, 10)
+				var store: Dictionary = architecture.get_all_models_state()
+				var revision: int = instance.get_snapshot_source()["revision"]
+				_set_domain_value.call_deferred(instance, 11)
+				if back:
+					_set_domain_value.call_deferred(instance, 10)
+				var options: Dictionary = { "model_steps_per_frame": 2 }
+				var result: Dictionary = await architecture.get_global_snapshot_async(options) if global else await architecture.get_all_models_state_async(options)
+				assert_eq(
+					GFVariantData.get_option_string_name(result, "phase"),
+					&"source_changed",
+					str(result)
+				)
+				assert_false(result.has("snapshot"))
+				assert_gt(
+					GFVariantData.get_option_int(
+						instance.get_snapshot_source(),
+						"revision"
+					),
+					revision
+				)
+				var stable: Dictionary = await architecture.get_all_models_state_async()
+				assert_eq(
+					GFVariantData.as_dictionary(stable["snapshot"]) == GFVariantData.as_dictionary(store["snapshot"]),
+					back
+				)
+				assert_eq(
+					GFVariantData.as_dictionary(stable["snapshot"]),
+					GFVariantData.as_dictionary(architecture.get_all_models_state()["snapshot"])
+				)
+		architecture.dispose()
+
+
+func _set_domain_value(model: GFModel, amount: int) -> void:
+	var fields: Dictionary = {
+		"stage": [
+			{ "score": amount },
+		],
+	}
+	if model is GFInventoryModel:
+		var inventory: GFInventoryModel = model
+		inventory.set_item_amount(&"ore", amount)
+	elif model is GFLevelProgressModel:
+		var progress: GFLevelProgressModel = model
+		progress.set_level_result(&"start", fields)
+	elif model is GFSlotInventoryModel:
+		var slots: GFSlotInventoryModel = model
+		if slots.get_slot_count() == 0:
+			slots.set_slot_count(1)
+		assert_true(
+			slots.set_stack(
+				0,
+				GFInventoryStack.new(
+					&"ore",
+					1,
+					fields
+				)
+			)
+		)
+
+
+func test_slot_source_publishes_resizes_and_changed_stacks_before_notification() -> void:
+	var slots: GFSlotInventoryModel = GFSlotInventoryModel.new()
+	var checked: Array[bool] = []
+	var observe: Callable = func() -> void:
+		var source: Dictionary = slots.get_snapshot_source()
+		checked.append(source.get("view") == slots.to_dict() and source.get("revision") == slots.get_revision())
+	var _connected: int = slots.inventory_changed.connect(observe)
+	slots.set_slot_count(2)
+	slots.set_allow_growth(true)
+	assert_true(
+		slots.set_stack(
+			0,
+			GFInventoryStack.new(&"ore", 4)
+		)
+	)
+	assert_true(slots.swap_slots(0, 1))
+	var previous: Dictionary = slots.to_dict()
+	slots.set_slot_count(1)
+	slots.from_dict(previous)
+	var _removed: GFInventoryOperationResult = slots.remove_item_from_slot(1, 1)
+	slots.clear()
+	slots.inventory_changed.disconnect(observe)
+	assert_gte(
+		checked.size(),
+		7
+	)
+	assert_false(checked.has(false))
+
+
 func test_inventory_add_overflow_preserves_previous_amount() -> void:
 	var inventory: GFInventoryModel = GFInventoryModel.new()
 	inventory.add_item(&"item", 9223372036854775807)

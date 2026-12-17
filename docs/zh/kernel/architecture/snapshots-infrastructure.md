@@ -111,6 +111,8 @@ if not configured:
 
 ### 单个 Model 的帧预算
 
+内置的 `GFInventoryModel`、`GFLevelProgressModel` 和 `GFSlotInventoryModel` 可以单独或混合注册，直接使用默认异步保存。前两者借出已有字段，用单调修订号覆盖数量、进度和嵌套结果的写入。槽位库存把序列化的槽位行留到下一次更新，普通操作与跨库存转移都在通知前只替换变化的行。这样会多保留一份槽位数据，换来取得视图时无需遍历槽位。视图及其子容器供框架只读借用，业务要取得可修改副本时使用 `to_dict()` 或各 Model 的普通查询方法。
+
 局内调用 `get_global_snapshot_async()` 或 `get_all_models_state_async()` 时，每个 Model 都须实现 `get_snapshot_source()`，在可控的固定时间内交出与 `to_dict()` 字段一致的视图。框架在同一帧取得全部视图，之后逐个投影。只实现 `to_dict()` 的 Model 会收到 `phase = &"model_source_required"`，其同步序列化器不会被调用。加载界面等可阻塞的场景可用同步入口，或显式传入 `{"allow_blocking_model_capture": true}`，先同步隔离和复核普通 Model。该选项不能与三个 Model 工作预算同时指定。
 
 - 已经持有不可变版本的 Model 可返回 `{"immutable": true, "view": pinned}`。在捕获完成之前，视图及其全部后代都须保持不变。仅将外层字典设为只读不足以保证嵌套数据稳定。
