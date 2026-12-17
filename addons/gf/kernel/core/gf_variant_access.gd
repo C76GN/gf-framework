@@ -403,7 +403,7 @@ static func copy_snapshot_tree(value: Dictionary) -> Dictionary:
 ## @api private
 static func _copy_tree_item(value: Variant) -> Variant:
 	if value is Dictionary:
-		return copy_snapshot_tree(value)
+		return copy_snapshot_tree(as_dictionary(value))
 	if value is Array:
 		var items: Array = value
 		var result: Array = items.duplicate(false)

@@ -5667,7 +5667,10 @@ func _check_cursor_reservation(
 	_history.clear()
 	var shared: Array = []
 	var data: Array = [shared, shared]
-	var command: GFUndoableCommand = _make_budget_command({ "snapshot": data if mode == "export" else 90 })
+	var payload: Variant = 90
+	if mode == "export":
+		payload = data
+	var command: GFUndoableCommand = _make_budget_command({ "snapshot": payload })
 	var clock: TighteningClock = TighteningClock.new()
 	var total: GFExecutionBudget = GFExecutionBudget.new(
 		{ "max_steps": 20 if mode == "write" else 36, "max_elapsed_msec": 1000 },

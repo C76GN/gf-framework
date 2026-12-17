@@ -2406,11 +2406,11 @@ func test_value_tree_restore_detaches_typed_targets_and_restores_borrowed_edges_
 		restored[0] = 99
 		model.state["p"][0] = 88
 		assert_eq(
-			model.state["b"][0],
+			GFVariantData.to_int(model.state["b"][0]),
 			10
 		)
 		assert_eq(
-			model.state["q"][0],
+			GFVariantData.to_int(model.state["q"][0]),
 			10
 		)
 		assert_eq(
@@ -2462,19 +2462,19 @@ func test_value_tree_restore_detaches_typed_targets_and_restores_borrowed_edges_
 		model.state["a"][0] = 42
 		model.state["p"][0] = 43
 		assert_eq(
-			model.state["b"][0],
+			GFVariantData.to_int(model.state["b"][0]),
 			42
 		)
 		assert_eq(
-			model.state["c"][0],
+			GFVariantData.to_int(model.state["c"][0]),
 			10
 		)
 		assert_eq(
-			model.state["q"][0],
+			GFVariantData.to_int(model.state["q"][0]),
 			43
 		)
 		assert_eq(
-			projected["a"][0],
+			GFVariantData.to_int(projected["a"][0]),
 			10
 		)
 		model.split_rollback = true

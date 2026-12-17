@@ -2271,8 +2271,7 @@ class _ValueTreeRollback:
 				if not items.is_read_only():
 					items.assign(_GF_VARIANT_ACCESS_SCRIPT.as_array(saved))
 			elif original != saved:
-				original.clear()
-				original.append_array(saved)
+				_restore_packed(original, saved)
 
 
 	## 值校验已经通过，再沿日志中的原始形状确认借出的引用没有被拆散。
@@ -2316,3 +2315,57 @@ class _ValueTreeRollback:
 		if value is Dictionary or value is Array:
 			return true
 		return _GF_VARIANT_ACCESS_SCRIPT._is_packed_array_type(typeof(value))
+
+
+	## 各种 Packed 数组没有共同的可写基类。按原类型还原长度和内容，保留原对象。
+	func _restore_packed(original: Variant, saved: Variant) -> void:
+		if original is PackedByteArray:
+			var target: PackedByteArray = original
+			var values: PackedByteArray = saved
+			target.clear()
+			target.append_array(values)
+		elif original is PackedInt32Array:
+			var target: PackedInt32Array = original
+			var values: PackedInt32Array = saved
+			target.clear()
+			target.append_array(values)
+		elif original is PackedInt64Array:
+			var target: PackedInt64Array = original
+			var values: PackedInt64Array = saved
+			target.clear()
+			target.append_array(values)
+		elif original is PackedFloat32Array:
+			var target: PackedFloat32Array = original
+			var values: PackedFloat32Array = saved
+			target.clear()
+			target.append_array(values)
+		elif original is PackedFloat64Array:
+			var target: PackedFloat64Array = original
+			var values: PackedFloat64Array = saved
+			target.clear()
+			target.append_array(values)
+		elif original is PackedStringArray:
+			var target: PackedStringArray = original
+			var values: PackedStringArray = saved
+			target.clear()
+			target.append_array(values)
+		elif original is PackedVector2Array:
+			var target: PackedVector2Array = original
+			var values: PackedVector2Array = saved
+			target.clear()
+			target.append_array(values)
+		elif original is PackedVector3Array:
+			var target: PackedVector3Array = original
+			var values: PackedVector3Array = saved
+			target.clear()
+			target.append_array(values)
+		elif original is PackedVector4Array:
+			var target: PackedVector4Array = original
+			var values: PackedVector4Array = saved
+			target.clear()
+			target.append_array(values)
+		elif original is PackedColorArray:
+			var target: PackedColorArray = original
+			var values: PackedColorArray = saved
+			target.clear()
+			target.append_array(values)
