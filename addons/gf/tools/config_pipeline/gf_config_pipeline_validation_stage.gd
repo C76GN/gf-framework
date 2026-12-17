@@ -26,7 +26,7 @@ const STAGE_ID: String = "gf.config.validation.builtin"
 ## @api public
 ## [br]
 ## @since 9.0.0
-const IMPLEMENTATION_VERSION: int = 7
+const IMPLEMENTATION_VERSION: int = 8
 
 
 # --- 公共方法 ---
@@ -565,7 +565,7 @@ func _validate_table_source(
 	if parse_result.has("row_locations"):
 		validation_options["row_locations"] = GFVariantData.get_option_value(parse_result, "row_locations")
 	validation_options["work_budget"] = GFConfigWorkBudget.from_options(options)
-	validation_options["__gf_table_booleans"] = true
+	validation_options["__gf_table_booleans"] = &"strict" if GFVariantData.get_option_bool(options, "strict") else &"regular"
 	for column: GFConfigTableColumn in schema.columns:
 		if column != null and column.type_definition != null:
 			validation_options["__gf_config_type_compiler"] = GFConfigTypeCompiler.new(validation_options)
@@ -579,10 +579,11 @@ func _validate_table_source(
 		report_builder.finalize_report(report)
 		return report
 	# 结构化布局已跳过缺失单元格，记录中的空串来自显式输入。
+	var validation_rows: Array[Dictionary] = records
 	if (not validation_options.has("layout") and source.get_resolved_format() in [GFConfigPipelineTableSource.FORMAT_CSV, GFConfigPipelineTableSource.FORMAT_XLSX]):
-		_omit_empty_boolean_cells(records, schema)
+		validation_rows = _rows_for_boolean_validation(records, schema)
 	validation_options["__gf_require_resource_source_file"] = true
-	var table_report: Dictionary = schema.validate_table(records, validation_options)
+	var table_report: Dictionary = schema.validate_table(validation_rows, validation_options)
 	report_builder.merge_report(
 		report,
 		table_report,
@@ -593,10 +594,11 @@ func _validate_table_source(
 	return report
 
 
-## 平面表的空白单元格解析为空字符串。只对布尔列恢复缺字段语义，让 Schema 统一检查必填并处理默认值。
+## 只在校验视图中省略平表空布尔格。按需浅复制改动的行，原记录由 coerce_records 决定是否替换。
 ## [br]
 ## @api private
-func _omit_empty_boolean_cells(records: Array[Dictionary], schema: GFConfigTableSchema) -> void:
+func _rows_for_boolean_validation(records: Array[Dictionary], schema: GFConfigTableSchema) -> Array[Dictionary]:
+	var result: Array[Dictionary] = records
 	for column: GFConfigTableColumn in schema.columns:
 		if column == null:
 			continue
@@ -607,10 +609,18 @@ func _omit_empty_boolean_cells(records: Array[Dictionary], schema: GFConfigTable
 		elif column.value_type != GFConfigTableColumn.ValueType.BOOL:
 			continue
 		var field: StringName = column.get_field_key()
-		for row: Dictionary in records:
-			var cell: Variant = row.get(field)
+		for index: int in records.size():
+			var cell: Variant = records[index].get(field)
 			if cell is String and GFVariantData.to_text(cell).strip_edges().is_empty():
-				var _removed: bool = row.erase(field)
+				if is_same(result, records):
+					result = records.duplicate()
+				if is_same(
+					result[index],
+					records[index]
+				):
+					result[index] = records[index].duplicate()
+				var _removed: bool = result[index].erase(field)
+	return result
 
 
 ## 按开关解析类型化表头并重映射字段；类型行模式先移除其记录和位置，后续失败不会恢复已移除的来源位置，成功后才重映射字段位置。

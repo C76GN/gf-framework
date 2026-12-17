@@ -2790,6 +2790,22 @@ func test_boolean_fields_follow_schema_missing_defaults_and_keep_the_runtime_num
 			true
 		)
 	)
+	for token: String in [
+		"y",
+		"N",
+		"perhaps",
+	]:
+		var runtime: Dictionary = column.try_coerce_value(token)
+		assert_false(
+			GFVariantData.get_option_bool(runtime, "ok"),
+			token
+		)
+		assert_true(
+			is_same(
+				runtime.get("value"),
+				false
+			)
+		)
 	var schema: GFConfigTableSchema = GFConfigTableSchema.new()
 	schema.table_name = &"items"
 	schema.coerce_values = true
@@ -2859,7 +2875,10 @@ func test_boolean_fields_follow_schema_missing_defaults_and_keep_the_runtime_num
 				root + "_%s_%d.json" % [str(structured), hash(value)],
 				'[{"id":1,"allow_ai":%s}]' % value
 			)
-			var built: Dictionary = pipeline.build_table(source)
+			var built: Dictionary = pipeline.build_table(
+				source,
+				{ "strict": true }
+			)
 			assert_eq(
 				GFVariantData.get_option_bool(built, "success"),
 				value in [
@@ -2870,6 +2889,20 @@ func test_boolean_fields_follow_schema_missing_defaults_and_keep_the_runtime_num
 				],
 				value
 			)
+			if value != '"unknown"':
+				var ordinary: Dictionary = pipeline.build_table(source)
+				assert_true(
+					GFVariantData.get_option_bool(ordinary, "success"),
+					value
+				)
+				if ordinary.success:
+					var table: GFConfigTableResource = _get_table_from_result(ordinary)
+					assert_true(
+						is_same(
+							table.records[0].get("allow_ai"),
+							value not in ["0", "false"]
+						)
+					)
 	var flags: GFConfigTypeDefinition = GFConfigTypeDefinition.new()
 	flags.kind = GFConfigTypeDefinition.Kind.ARRAY
 	flags.element_type = column.type_definition
@@ -2880,11 +2913,162 @@ func test_boolean_fields_follow_schema_missing_defaults_and_keep_the_runtime_num
 			root + "_nested_%d.json" % last,
 			'[{"id":1,"allow_ai":["Y",false,0,%d]}]' % last
 		)
-		var nested: Dictionary = pipeline.build_table(source)
+		var nested: Dictionary = pipeline.build_table(
+			source,
+			{ "strict": true }
+		)
 		assert_eq(
 			GFVariantData.get_option_bool(nested, "success"),
 			last == 1
 		)
+		var ordinary: Dictionary = pipeline.build_table(source)
+		assert_true(GFVariantData.get_option_bool(ordinary, "success"))
+		if ordinary.success:
+			var table: GFConfigTableResource = _get_table_from_result(ordinary)
+			assert_eq(
+				GFVariantData.get_option_array(
+					table.records[0],
+					"allow_ai"
+				),
+				[
+					true,
+					false,
+					false,
+					true,
+				]
+			)
+
+
+func test_table_boolean_errors_honor_the_ordinary_schema_policy_only() -> void:
+	var schema: GFConfigTableSchema = GFConfigTableSchema.new()
+	schema.table_name = &"items"
+	schema.coerce_values = true
+	schema.columns.append(_make_column(&"id", GFConfigTableColumn.ValueType.INT))
+	schema.columns.append(_make_column(&"flag", GFConfigTableColumn.ValueType.BOOL))
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.table_name = &"items"
+	source.schema = schema
+	source.source_path = _write_text(
+		"user://gf_flag_%s.csv" % GFUuid.generate_v4(),
+		"id,flag\n1,perhaps\n"
+	)
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	for strict: bool in [false, true]:
+		for fail_on_error: bool in [false, true]:
+			schema.fail_on_coerce_error = fail_on_error
+			var built: Dictionary = pipeline.build_table(
+				source,
+				{ "strict": strict }
+			)
+			assert_eq(
+				GFVariantData.get_option_bool(built, "success"),
+				not strict and not fail_on_error
+			)
+			if built.success:
+				var table: GFConfigTableResource = _get_table_from_result(built)
+				assert_true(
+					is_same(
+						table.records[0].get("flag"),
+						false
+					)
+				)
+
+
+func test_boolean_validation_keeps_raw_blanks_and_checks_trailing_cell_width() -> void:
+	var root: String = "user://gf_raw_flags_" + GFUuid.generate_v4()
+	var flag: GFConfigTableColumn = _make_column(&"flag", GFConfigTableColumn.ValueType.BOOL)
+	flag.required = false
+	flag.default_value = true
+	var schema: GFConfigTableSchema = GFConfigTableSchema.new()
+	schema.table_name = &"items"
+	schema.coerce_values = true
+	schema.columns.append(_make_column(&"id", GFConfigTableColumn.ValueType.INT))
+	schema.columns.append(flag)
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.table_name = &"items"
+	source.schema = schema
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = &"items"
+	profile.output_path = _track_path(root + ".tres")
+	profile.sources.append(source)
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var rows: Array[PackedStringArray] = [
+		PackedStringArray(["id", "flag"]),
+		PackedStringArray(["1", ""]),
+	]
+	var original: String = '<c r="B2" t="inlineStr"><is><t></t></is></c>'
+	var sheet: String = _xlsx_sheet_xml(rows)
+	assert_true(sheet.contains(original))
+	var blank: String = _write_xlsx_with_xml_overrides(
+		root + ".xlsx",
+		"Items",
+		rows,
+		{ "worksheet": sheet }
+	)
+	var csv: String = _write_text(
+		root + ".csv",
+		"id,flag\n1,  \n"
+	)
+	source.parse_options = { "trim_cells": false }
+	source.coerce_records = false
+	for path: String in [csv, blank]:
+		source.source_path = path
+		for strict: bool in [false, true]:
+			var result: Dictionary = pipeline.export_profile(
+				profile,
+				{ "strict": strict, "write_manifest": false }
+			)
+			assert_true(
+				GFVariantData.get_option_bool(result, "success"),
+				str(result.get("error"))
+			)
+			if result.success:
+				var db: GFConfigDatabaseResource = _load_database_resource(profile.output_path)
+				var row: Dictionary = db.tables[0].records[0]
+				assert_true(row.has("flag"))
+				assert_true(
+					is_same(
+						row.get("flag"),
+						"  " if path == csv else ""
+					)
+				)
+				assert_true(
+					is_same(
+						row.get("id"),
+						"1"
+					)
+				)
+	source.coerce_records = true
+	for cell: String in ['<c r="B2"/>', ""]:
+		source.source_path = _write_xlsx_with_xml_overrides(
+			root + "_%d.xlsx" % cell.length(),
+			"Items",
+			rows,
+			{ "worksheet": sheet.replace(original, cell) }
+		)
+		for relaxed: bool in [false, true]:
+			source.parse_options = { "strict_row_width": false } if relaxed else {}
+			var built: Dictionary = pipeline.build_table(
+				source,
+				{ "strict": true }
+			)
+			assert_eq(
+				GFVariantData.get_option_bool(built, "success"),
+				relaxed or not cell.is_empty()
+			)
+			if built.success:
+				var table: GFConfigTableResource = _get_table_from_result(built)
+				assert_true(
+					is_same(
+						table.records[0].get("flag"),
+						true
+					)
+				)
+			else:
+				assert_string_contains(
+					str(built.get("report")),
+					"row_missing_cells"
+				)
 
 
 func test_xlsx_content_preserves_literal_and_referenced_characters_across_markup() -> void:
