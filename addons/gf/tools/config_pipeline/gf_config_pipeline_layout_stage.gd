@@ -2381,13 +2381,13 @@ func _xlsx_root_end(bytes: PackedByteArray, parser: XMLParser) -> int:
 func _xlsx_tag_pattern(strict: bool) -> RegEx:
 	if not strict:
 		return RegEx.create_from_string(r"""\G<(?:[^'"<>]++|'[^']*+'|"[^"]*+")*+>""")
-	var name: String = _XML_NCNAME + "(?::" + _XML_NCNAME + ")?"
+	var qualified_name: String = _XML_NCNAME + "(?::" + _XML_NCNAME + ")?"
 	var space: String = r"[ \t\n]"
 	var equals: String = space + "*+=" + space + "*+"
 	var quoted: String = r"""(?:"[^"<]*+"|'[^'<]*+')"""
-	var attribute: String = space + "++" + name + equals + quoted
-	var opening: String = name + "(?:" + attribute + ")*+" + space + "*+/?"
-	var closing: String = "/" + name + space + "*+"
+	var attribute: String = space + "++" + qualified_name + equals + quoted
+	var opening: String = qualified_name + "(?:" + attribute + ")*+" + space + "*+/?"
+	var closing: String = "/" + qualified_name + space + "*+"
 	return RegEx.create_from_string(r"\G<(?:" + opening + "|" + closing + ")>")
 
 
@@ -2468,7 +2468,7 @@ func _prepare_xlsx_xml(
 		xml = xml.replace("\r\n", "\n").replace("\r", "\n")
 	var entity: String = r"&(?!(?:amp|lt|gt|apos|quot);)"
 	var marker: RegEx = RegEx.create_from_string(r"<!--|<!\[CDATA\[|<\?|<|\]\]>|" + entity)
-	var reference: RegEx = RegEx.create_from_string(entity)
+	var entity_pattern: RegEx = RegEx.create_from_string(entity)
 	var character_ref: RegEx = RegEx.create_from_string(r"\G&#(?:x0*+([1-9a-fA-F][0-9a-fA-F]{0,5})|0*+([1-9][0-9]{0,6}));")
 	var instruction: RegEx = RegEx.create_from_string(r"\G<\?(?!(?i:xml)(?=[ \t\r\n?]))" + _XML_NCNAME + r"(?=[ \t\r\n]|\?>)")
 	var tag: RegEx = _xlsx_tag_pattern(strict)
@@ -2509,7 +2509,7 @@ func _prepare_xlsx_xml(
 				)
 				var _tag: bool = pieces.append(normalized)
 				start = position
-			var ref: RegExMatch = reference.search(
+			var ref: RegExMatch = entity_pattern.search(
 				xml,
 				offset,
 				position
@@ -2522,7 +2522,7 @@ func _prepare_xlsx_xml(
 				)
 				if next < 0:
 					return PackedByteArray()
-				ref = reference.search(
+				ref = entity_pattern.search(
 					xml,
 					next,
 					position
