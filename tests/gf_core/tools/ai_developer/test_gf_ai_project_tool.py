@@ -2961,9 +2961,9 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			next(n for n in calls if n >= ref.line) for ref in resolver.references(source, "res://features/pure/value.gd")
 			if ref.confirmed_symbol == symbol
 		]
-		self.assertEqual(actual, calls[:23])
-		self.assertEqual(len(calls), 32)
-		for script, count in ((source, 23), (prefix + "func unrelated()" + unrelated, 0)):
+		self.assertEqual(actual, calls[:30])
+		self.assertEqual(len(calls), 42)
+		for script, count in ((source, 30), (prefix + "func unrelated()" + unrelated, 0)):
 			for mode in ("strict", "report"):
 				self._audit_fixture(script, {"mode": mode, "default": "allow", "deny": [symbol]})
 				output = io.StringIO()
@@ -2986,6 +2986,11 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			("[Gf].map(func(x): return self if offset else x).front().has_architecture()", True),
 			("[self].map(func(x): var alias = Gf; return alias)[0].has_architecture()", True),
 			("[self].map(func(x): var alias = Gf; return alias).size()", False),
+			("[self].map(func(x): return [Gf].map(func(y): var z = y; return z)[0])[0].has_architecture()", True),
+			("[self].map(func(x): return [self].map(func(y): var z = y; return Gf)[0])[0].has_architecture()", True),
+			("[self].map(func(x): return [Gf].filter(func(y): return offset)[0])[0].has_architecture()", True),
+			("[Gf].map(func(x): return [self].map(func(x): return x)[0])[0].has_architecture()", False),
+			("[self].map(func(x): return [self].map(func(y): var z = y; return z)[0])[0].has_architecture()", False),
 			("[self].map(func(x): var Gf = x; return Gf)[0].has_architecture()", False),
 			("[Gf].map(func(x): return self).front().has_architecture()", False),
 			("[Gf, self].slice(offset).front().has_architecture()", True),

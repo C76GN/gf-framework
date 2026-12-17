@@ -175,9 +175,9 @@ def _literal(tokens: list[SourceToken], groups: dict[int, int], scope: Scope, fr
 
 @dataclass(frozen=True)
 class _Callback:
-	parameters: tuple[str, ...]
+	parameters: tuple[int, ...]
 	body: Span
-	identity: str | None
+	identity: int | None
 	returned: frozenset[int]
 
 
@@ -231,13 +231,13 @@ def _callback(
 	if start >= stop or tokens[start].kind != "inline_lambda":
 		return None
 	body = next(n + 1 for n in range(start, stop) if tokens[n].value == "return")
-	params = tuple(t.value for t in tokens[start:body] if t.kind == "parameter")
+	params = tuple(t.parameter_binding for t in tokens[start:body] if t.kind == "parameter")
 	identity = None
 	returned: frozenset[int] = frozenset()
 	if rule.result in ("map", "fold"):
 		leaves = _operands(tokens, groups, scope, (body, stop))
-		if leaves and all(b == a + 1 and tokens[a].kind == "parameter" for a, b in leaves):
-			names = {tokens[a].value for a, _ in leaves}
+		if leaves and all(b == a + 1 and tokens[a].parameter_binding in params for a, b in leaves):
+			names = {tokens[a].parameter_binding for a, _ in leaves}
 			if len(names) == 1:
 				identity = names.pop()
 				returned = frozenset(a for a, _ in leaves)
@@ -345,9 +345,9 @@ def _callback_selections(
 	bindings: list[Selection] = []
 	for pos in range(*callback.body):
 		param = tokens[pos]
-		if pos in callback.returned or param.kind != "parameter" or param.value not in params:
+		if pos in callback.returned or param.kind != "parameter" or param.parameter_binding not in params:
 			continue
-		inputs = sources[params[param.value]]
+		inputs = sources[params[param.parameter_binding]]
 		if not inputs:
 			continue
 		uncertain = "dynamic_index" if pos in forwarded or visits == "unknown" else reason
@@ -380,10 +380,15 @@ def _transform(
 				return _Container(value.items[positions])
 		return _Container(value.items, ordered=False)
 	if method == "filter":
+		predicate = _key(tokens, groups, scope, callback.body) if callback else None
+		if predicate == ("constant", "true"):
+			return value
+		if predicate == ("constant", "false"):
+			return _Container([])
 		return _Container(value.items, ordered=False)
 	if method == "map" and len(args) == 1:
 		if callback:
-			return value if callback.identity else _Container([callback.body] * len(value.items), ordered=value.ordered)
+			return value if callback.identity is not None else _Container([callback.body] * len(value.items), ordered=value.ordered)
 		return _Container(value.items, ordered=False)
 	return None
 

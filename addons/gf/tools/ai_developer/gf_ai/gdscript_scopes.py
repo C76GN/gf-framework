@@ -746,7 +746,10 @@ def _inline_returns(tokens: list[SourceToken]) -> dict[int, list[SourceToken]]:
 		return suites
 	pairs = _postfix_pairs(tokens)
 	groups = {left: end for end, left in pairs.items()}
-	for method, member in enumerate(tokens):
+	# Bind inner declarations first. Each enclosing lambda can then capture its
+	# remaining free names without rebinding parameters shadowed by a child.
+	for method in reversed(range(len(tokens))):
+		member = tokens[method]
 		rule = ARRAY_CALLBACKS.get(member.value)
 		if not rule or not punct(tokens, method - 1, "."):
 			continue
@@ -763,8 +766,8 @@ def _inline_returns(tokens: list[SourceToken]) -> dict[int, list[SourceToken]]:
 		close = groups.get(i + 1, i)
 		params = list(_entries(tokens, i + 1))
 		colon = next((p for p in range(close + 1, end) if punct(tokens, p, ":")), end)
-		returns = [n for n in range(colon + 1, end) if tokens[n].kind == "identifier" and tokens[n].value == "return"]
-		nested = any(t.value == "func" for t in tokens[colon + 2:end])
+		returns = [n for n in _level(tokens, colon + 1) if n < end and tokens[n].value == "return"]
+		nested = any(t.kind == "identifier" and t.value == "func" for t in tokens[colon + 2:end])
 		if (
 			len(params) != len(rule.parameters) or any(punct(tokens, n, "=") for n in range(i + 2, close))
 			or colon + 2 >= end or nested or returns != [colon + 1]
@@ -782,13 +785,13 @@ def _inline_returns(tokens: list[SourceToken]) -> dict[int, list[SourceToken]]:
 				for slot in returns:
 					tokens[slot] = replace(tokens[slot], kind="mapped_return")
 			continue
-		names = {tokens[n].value for n in params}
+		names = {tokens[n].value: n for n in params}
 		tokens[i] = replace(tokens[i], kind="inline_lambda")
 		for n in params:
-			tokens[n] = replace(tokens[n], kind="parameter")
+			tokens[n] = replace(tokens[n], kind="parameter", parameter_binding=n)
 		for n in range(colon + 2, end):
 			if tokens[n].value in names and tokens[n].kind == "identifier" and not punct(tokens, n - 1, "."):
-				tokens[n] = replace(tokens[n], kind="parameter")
+				tokens[n] = replace(tokens[n], kind="parameter", parameter_binding=names[tokens[n].value])
 	return suites
 
 

@@ -48,6 +48,7 @@ class SourceToken:
 	line_break: bool = False
 	call_open: bool = False
 	subscript_open: bool = False
+	parameter_binding: int = -1
 
 
 @dataclass(frozen=True)

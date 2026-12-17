@@ -19,6 +19,61 @@ func framework() -> Array:
 	)
 	return [
 		_comparison,
+		[self].map(
+			func(_x):
+				return [Gf].map(
+					func(v):
+						return v,
+				).front(),
+		)[0].has_architecture(),
+		[self].map(
+			func(_x):
+				return [Gf].filter(
+					func(_v):
+						return true,
+				).front(),
+		)[0].has_architecture(),
+		[self].map(
+			func(_x):
+				return [Gf].reduce(
+					func(_a, b):
+						return b,
+				),
+		)[0].has_architecture(),
+		[Gf].map(
+			func(x):
+				return [self].map(
+					func(_v):
+						return x,
+				).back(),
+		).front().has_architecture(),
+		[self].map.call(
+			func(_x):
+				return [Gf].map.callv(
+					[
+						func(v):
+							return v,
+					]
+				).back(),
+		).front().has_architecture(),
+		[self].map(
+			func(_x):
+				return [self].reduce(
+					func(a, _b):
+						return a,
+					Gf
+				),
+		).front().has_architecture(),
+		[self].map(
+			func(_x):
+				return [self].map(
+					func(_y):
+						return [Gf].map(
+							func(v):
+								return v,
+						)[0],
+				)[0],
+		)[0].has_architecture(),
 		[self, Gf].map(
 			func(x):
 				return x.has_architecture(),
@@ -141,6 +196,27 @@ func unrelated() -> Array:
 	)
 	return [
 		_comparison,
+		[self].map(
+			func(_x):
+				return [self].map(
+					func(v):
+						return v,
+				).front(),
+		)[0].has_architecture(),
+		[Gf].map(
+			func(_x):
+				return [self].map(
+					func(v):
+						return v,
+				).back(),
+		).front().has_architecture(),
+		[self].map(
+			func(x):
+				return [Gf].map(
+					func(_v):
+						return x,
+				).back(),
+		).front().has_architecture(),
 		[self, Gf].map(
 			func(x):
 				return x as Node,
