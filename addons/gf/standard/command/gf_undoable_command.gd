@@ -488,6 +488,8 @@ class HistoryOwnership extends RefCounted:
 ## [br]
 ## @api public
 ## [br]
+## @category protocol
+## [br]
 ## @since 13.0.0
 class HistoryContext extends RefCounted:
 

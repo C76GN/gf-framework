@@ -323,7 +323,7 @@ func get_snapshot() -> Variant:
 
 | 内部类 | 类别 | 继承 | 成员 |
 |---|---|---|---:|
-| [`GFUndoableCommand.HistoryContext`](#gfundoablecommandhistorycontext) | - | `RefCounted` | 1 |
+| [`GFUndoableCommand.HistoryContext`](#gfundoablecommandhistorycontext) | 协议与扩展点 (`protocol`) | `RefCounted` | 1 |
 
 ## 内部类详情
 
@@ -333,7 +333,7 @@ func get_snapshot() -> Variant:
 - 模块：`Standard`
 - 继承：`RefCounted`
 - API：`public`
-- 类别：-
+- 类别：协议与扩展点 (`protocol`)
 - 首次版本：`13.0.0`
 
 单次撤销、重做、结果检查或导出的只读上下文。每次读取都返回独立副本。

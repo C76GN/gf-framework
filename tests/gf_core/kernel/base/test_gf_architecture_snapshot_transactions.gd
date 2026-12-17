@@ -992,7 +992,7 @@ func test_budgeted_model_source_rejects_unbounded_callbacks_before_first_read() 
 	assert_eq(model.reads, 2)
 	model.rows[0] = 2
 	assert_eq(
-		saved["snapshot"]["models"]["blocking"]["rows"],
+		GFVariantData.as_array(saved["snapshot"]["models"]["blocking"]["rows"]),
 		[1]
 	)
 	architecture.dispose()
@@ -1024,29 +1024,30 @@ func test_budgeted_model_transfer_and_aba_never_publish_a_mixed_snapshot() -> vo
 			assert_false(failed.has("snapshot"))
 			var original: Dictionary = previous["models"]["balance"]
 			assert_eq(
-				original["left"],
+				GFVariantData.as_array(original["left"]),
 				[100]
 			)
 			assert_eq(
-				original["right"],
+				GFVariantData.as_array(original["right"]),
 				[0]
 			)
 			assert_eq(
-				storage.get_current_snapshot()["data"],
+				GFVariantData.as_dictionary(storage.get_current_snapshot()["data"]),
 				previous
 			)
 			var next: Dictionary = await architecture.get_global_snapshot_async(options)
 			assert_true(GFVariantData.get_option_bool(next, "ok"))
 			var current: Dictionary = next["snapshot"]["models"]["balance"]
 			assert_eq(
-				current["left"],
-				[100] if back else [0]
+				GFVariantData.as_array(current["left"]),
+				([100] if back else [0])
 			)
 			assert_eq(
-				current["right"],
-				[0] if back else [100]
+				GFVariantData.as_array(current["right"]),
+				([0] if back else [100])
 			)
-			var restored: Dictionary = architecture.restore_global_snapshot(storage.get_current_snapshot()["data"])
+			var persisted: Dictionary = storage.get_current_snapshot()["data"]
+			var restored: Dictionary = architecture.restore_global_snapshot(persisted)
 			assert_true(GFVariantData.get_option_bool(restored, "ok"))
 			assert_eq(model.accounts, original)
 			storage.dispose()
@@ -1069,7 +1070,7 @@ func test_budgeted_model_retries_are_finite_and_share_the_total_work_guard() -> 
 		storage.push_snapshot(stored["snapshot"]),
 		1
 	)
-	var _connected: Error = get_tree().process_frame.connect(model.invalidate_attempt)
+	var _connected: Error = get_tree().process_frame.connect(model.invalidate_attempt) as Error
 	var failed: Dictionary = await architecture.get_global_snapshot_async(opts)
 	get_tree().process_frame.disconnect(model.invalidate_attempt)
 	assert_eq(
@@ -1077,9 +1078,11 @@ func test_budgeted_model_retries_are_finite_and_share_the_total_work_guard() -> 
 		&"source_changed"
 	)
 	assert_false(failed.has("snapshot"))
-	assert_eq(
-		failed["model_metrics"]["steps"],
-		6
+	assert_true(
+		is_same(
+			failed["model_metrics"]["steps"],
+			6
+		)
 	)
 	assert_eq(model.invalidations, 3)
 	opts["max_model_work"] = 5
@@ -1089,14 +1092,16 @@ func test_budgeted_model_retries_are_finite_and_share_the_total_work_guard() -> 
 		GFVariantData.get_option_string_name(capped, "phase"),
 		&"work_limit_exceeded"
 	)
-	assert_eq(
-		capped["model_metrics"]["steps"],
-		5
+	assert_true(
+		is_same(
+			capped["model_metrics"]["steps"],
+			5
+		)
 	)
 	assert_false(capped.has("snapshot"))
 	assert_eq(
-		storage.get_current_snapshot()["data"],
-		stored["snapshot"]
+		GFVariantData.as_dictionary(storage.get_current_snapshot()["data"]),
+		GFVariantData.as_dictionary(stored["snapshot"])
 	)
 	opts["max_model_work"] = 32
 	model.transfer.call_deferred()
@@ -1104,11 +1109,11 @@ func test_budgeted_model_retries_are_finite_and_share_the_total_work_guard() -> 
 	assert_true(GFVariantData.get_option_bool(recovered, "ok"))
 	var latest: Dictionary = recovered["snapshot"]["models"]["balance"]
 	assert_eq(
-		latest["left"],
+		GFVariantData.as_array(latest["left"]),
 		[0]
 	)
 	assert_eq(
-		latest["right"],
+		GFVariantData.as_array(latest["right"]),
 		[100]
 	)
 	storage.dispose()
@@ -1133,15 +1138,16 @@ func test_budgeted_model_counts_identity_probes_and_keeps_value_semantics_explic
 		var local: Dictionary = await architecture.get_all_models_state_async(opts)
 		assert_true(GFVariantData.get_option_bool(saved, "ok"))
 		assert_eq(
-			local["snapshot"],
-			saved["snapshot"]["models"]
+			GFVariantData.as_dictionary(local["snapshot"]),
+			GFVariantData.as_dictionary(saved["snapshot"]["models"])
 		)
 		assert_eq(
-			local["model_metrics"],
-			saved["model_metrics"]
+			GFVariantData.as_dictionary(local["model_metrics"]),
+			GFVariantData.as_dictionary(saved["model_metrics"])
 		)
+		var comparisons: int = saved["model_metrics"]["identity_comparisons"]
 		assert_eq(
-			saved["model_metrics"]["identity_comparisons"],
+			comparisons,
 			0 if value_only else 325
 		)
 		if not value_only:
@@ -1171,7 +1177,7 @@ func test_budgeted_model_counts_identity_probes_and_keeps_value_semantics_explic
 			)
 			items[-2]["value"] = 42
 			assert_eq(
-				items[-1].has("value"),
+				GFVariantData.as_dictionary(items[-1]).has("value"),
 				not value_only
 			)
 			assert_true(shared.is_empty())
@@ -1182,9 +1188,11 @@ func test_budgeted_model_counts_identity_probes_and_keeps_value_semantics_explic
 		GFVariantData.get_option_string_name(capped, "phase"),
 		&"work_limit_exceeded"
 	)
-	assert_eq(
-		capped["model_metrics"]["steps"],
-		42
+	assert_true(
+		is_same(
+			capped["model_metrics"]["steps"],
+			42
+		)
 	)
 	assert_false(capped.has("snapshot"))
 	architecture.dispose()

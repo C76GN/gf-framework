@@ -14,7 +14,7 @@ var _frames: int = 0
 # --- Godot 生命周期方法 ---
 
 func _initialize() -> void:
-	var _connected: Error = process_frame.connect(_begin_frame)
+	var _connected: Error = process_frame.connect(_begin_frame) as Error
 	call_deferred(&"_run")
 
 
@@ -78,7 +78,9 @@ func _run() -> void:
 					ok = rows.size() == count and is_same(rows.front(), rows.back()) == (mode == "shared")
 					if ok:
 						rows[0]["test"] = 42
-						ok = rows.back().has("test") == (mode == "shared") and not model.rows[0].has("test")
+						var last: Dictionary = rows.back()
+						var source: Dictionary = model.rows[0]
+						ok = last.has("test") == (mode == "shared") and not source.has("test")
 					if mode == "before":
 						# 旧版无计数器，按两次遍历同一个空字典桶推算。
 						comparisons = pairs * 2

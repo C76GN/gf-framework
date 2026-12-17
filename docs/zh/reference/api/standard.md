@@ -7,7 +7,7 @@
 | 类别 | 类 | 成员 | 方法 |
 |---|---:|---:|---:|
 | [运行时服务](#category-runtime_service) | 209 | 3615 | 2480 |
-| [协议与扩展点](#category-protocol) | 30 | 383 | 311 |
+| [协议与扩展点](#category-protocol) | 31 | 384 | 312 |
 | [资源定义](#category-resource_definition) | 124 | 1611 | 808 |
 | [运行时句柄](#category-runtime_handle) | 69 | 1045 | 699 |
 | [值对象](#category-value_object) | 74 | 1137 | 773 |
@@ -15,7 +15,6 @@
 | [事件契约](#category-event_contract) | 6 | 64 | 23 |
 | [编辑器 API](#category-editor_api) | 11 | 70 | 48 |
 | [工具 API](#category-tool_api) | 4 | 50 | 26 |
-| [未分类](#category-uncategorized) | 1 | 1 | 1 |
 
 ## 类
 
@@ -270,6 +269,7 @@
 | [`GFTableRowPredicate`](classes/GFTableRowPredicate.md#gftablerowpredicate) | `RefCounted` | `addons/gf/standard/utilities/ui/gf_table_row_predicate.gd` |
 | [`GFUINavigationResolver`](classes/GFUINavigationResolver.md#gfuinavigationresolver) | `RefCounted` | `addons/gf/standard/utilities/ui/gf_ui_navigation_resolver.gd` |
 | [`GFUndoableCommand`](classes/GFUndoableCommand.md#gfundoablecommand) | `GFCommand` | `addons/gf/standard/command/gf_undoable_command.gd` |
+| [`GFUndoableCommand.HistoryContext`](classes/GFUndoableCommand.md#gfundoablecommandhistorycontext) | `RefCounted` | `addons/gf/standard/command/gf_undoable_command.gd` |
 | [`GFValidationRule`](classes/GFValidationRule.md#gfvalidationrule) | `Resource` | `addons/gf/standard/foundation/validation/gf_validation_rule.gd` |
 
 <a id="category-resource_definition"></a>
@@ -612,11 +612,3 @@
 | [`GFAudioLibraryTools`](classes/GFAudioLibraryTools.md#gfaudiolibrarytools) | `RefCounted` | `addons/gf/standard/utilities/audio/gf_audio_library_tools.gd` |
 | [`GFResourceRegistryTools`](classes/GFResourceRegistryTools.md#gfresourceregistrytools) | `RefCounted` | `addons/gf/standard/utilities/assets/gf_resource_registry_tools.gd` |
 | [`GFStorageRevisionMigration`](classes/GFStorageRevisionMigration.md#gfstoragerevisionmigration) | `RefCounted` | `addons/gf/standard/utilities/storage/gf_storage_revision_migration.gd` |
-
-<a id="category-uncategorized"></a>
-
-### 未分类
-
-| 类 | 继承 | 源文件 |
-|---|---|---|
-| [`GFUndoableCommand.HistoryContext`](classes/GFUndoableCommand.md#gfundoablecommandhistorycontext) | `RefCounted` | `addons/gf/standard/command/gf_undoable_command.gd` |

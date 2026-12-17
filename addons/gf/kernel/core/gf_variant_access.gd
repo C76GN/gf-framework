@@ -2461,7 +2461,8 @@ static func _snapshot_branch(
 			if state["failure_marker"] != "":
 				break
 			if linked:
-				fingerprint = ((fingerprint * 31) ^ int(state["fingerprint"]) ^ hash(key_text)) & 0xffffffff
+				var child_hash: int = state["fingerprint"]
+				fingerprint = ((fingerprint * 31) ^ child_hash ^ hash(key_text)) & 0xffffffff
 		result = fields
 	else:
 		var items: Array = []
@@ -2476,7 +2477,8 @@ static func _snapshot_branch(
 			if state["failure_marker"] != "":
 				break
 			if linked:
-				fingerprint = ((fingerprint * 31) ^ int(state["fingerprint"])) & 0xffffffff
+				var child_hash: int = state["fingerprint"]
+				fingerprint = ((fingerprint * 31) ^ child_hash) & 0xffffffff
 		result = items
 	var _removed: Variant = active.pop_back()
 	if not linked or state["failure_marker"] != "":

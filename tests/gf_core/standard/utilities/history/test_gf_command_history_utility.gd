@@ -2,6 +2,11 @@
 extends GutTest
 
 
+# --- 常量 ---
+
+const GF_ASYNC_CALL_SCRIPT = preload("res://addons/gf/kernel/core/gf_async_call.gd")
+
+
 # --- 私有变量 ---
 
 var _history: GFCommandHistoryUtility
@@ -3228,10 +3233,8 @@ func _assert_stored_payloads(
 		)
 		for index: int in rows.size():
 			var row: Dictionary = rows[index]
-			assert_eq(
-				row["snapshot"],
-				expected[index]
-			)
+			var matches: bool = row["snapshot"] == expected[index]
+			assert_true(matches)
 			assert_eq(
 				row.has("kind"),
 				custom
@@ -3275,7 +3278,7 @@ func test_history_entry_payload_blocks_reuse_before_injection_even_after_new_cap
 	assert_eq(cmd.reversals, 1)
 	var _new: Dictionary = cmd.try_set_snapshot_blocking(2)
 	var rejected_again: Variant = await _history.execute_command(cmd)
-	assert_null(rejected_again)
+	assert_true(rejected_again == null)
 	_assert_instance_rejected()
 	assert_eq(cmd.executions, 1)
 	_assert_stored_payloads(
@@ -3306,7 +3309,12 @@ func test_history_entry_payload_releases_discarded_and_trimmed_entries_even_with
 	other.record(removed)
 	assert_eq(other.undo_count, 1)
 	var restore: Callable = checkpoint["restore"]
-	assert_false(restore.call())
+	assert_true(
+		is_same(
+			restore.call(),
+			false
+		)
+	)
 	_history.max_history_size = 1
 	other.record(kept)
 	assert_eq(other.undo_count, 2)
@@ -3527,7 +3535,7 @@ func test_history_entry_payload_never_exposes_the_stored_graph_and_reserves_befo
 		]
 	)
 	assert_eq(
-		reader.get_snapshot(),
+		GFVariantData.as_array(reader.get_snapshot()),
 		[
 			[20],
 		]
@@ -3572,9 +3580,11 @@ func test_history_entry_payload_isolated_for_nested_and_out_of_order_completions
 		var _old: Dictionary = left.try_set_snapshot_blocking(10)
 		_history.record(left)
 		var _next: Dictionary = left.try_set_snapshot_blocking(20)
-		assert_eq(
-			left.get_snapshot(),
-			20
+		assert_true(
+			is_same(
+				left.get_snapshot(),
+				20
+			)
 		)
 		_assert_stored_payloads(
 			[10],
@@ -3587,11 +3597,13 @@ func test_history_entry_payload_isolated_for_nested_and_out_of_order_completions
 		var _second: Dictionary = right.try_set_snapshot_blocking(20)
 		other.record(right)
 		if later:
-			_history.undo_last_async()
-			other.undo_last_async()
-			assert_eq(
-				left.get_snapshot(),
-				20
+			GF_ASYNC_CALL_SCRIPT.run_detached(_history.undo_last_async, [])
+			GF_ASYNC_CALL_SCRIPT.run_detached(other.undo_last_async, [])
+			assert_true(
+				is_same(
+					left.get_snapshot(),
+					20
+				)
 			)
 			_assert_stored_payloads(
 				[10],
@@ -3693,7 +3705,7 @@ func test_history_entry_payload_redo_commits_the_plan_and_clears_retired_snapsho
 		var _prepared: Dictionary = cmd.try_set_snapshot_blocking(99)
 		var rejected: Variant = await _history.execute_command(cmd)
 		_assert_instance_rejected()
-		assert_null(rejected)
+		assert_true(rejected == null)
 		assert_eq(cmd.writes, 3)
 		assert_true(_history.undo_last())
 		assert_eq(cmd.value, 42)

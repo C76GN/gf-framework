@@ -655,7 +655,7 @@ func _model_schedule(options: Dictionary) -> Dictionary:
 	var metrics: Variant = options.get("include_model_metrics", false)
 	if not blocking is bool or not metrics is bool:
 		return _make_capture_failure("Expected boolean Model capture options.", &"validate")
-	var limits: Dictionary = {
+	var limits: Dictionary[String, int] = {
 		"model_steps_per_frame": 32768,
 		"model_frame_usec": 4000,
 		"max_model_work": 33554432,
@@ -1115,13 +1115,15 @@ func _project_model_view(entry: Dictionary, work: _Work) -> Dictionary:
 	if not _model_source_current(entry):
 		return _make_capture_failure("Model source changed before projection.", &"source_changed")
 	work.guard = _model_source_current.bind(entry)
+	var view: Dictionary = entry["view"]
+	var value_tree: bool = entry["value_tree"]
 	var projected: Variant = await _GF_VARIANT_ACCESS_SCRIPT.to_snapshot_json_async(
-		entry["view"],
+		view,
 		_model_limits,
 		work.steps,
 		work.frame,
 		work,
-		not entry["value_tree"]
+		not value_tree
 	)
 	work.guard = Callable()
 	if not projected is Dictionary:
@@ -1130,7 +1132,8 @@ func _project_model_view(entry: Dictionary, work: _Work) -> Dictionary:
 			% [entry["key"], projected],
 			work.failure
 		)
-	return _make_capture_success(projected)
+	var result: Dictionary = projected
+	return _make_capture_success(result)
 
 
 ## 收集具有稳定键的当前 Model 并转换其字典为 JSON 兼容状态；序列化后复核整个目标集合，保留供后续稳定性检查的身份记录。

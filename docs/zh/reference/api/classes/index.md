@@ -369,6 +369,7 @@
 | [`GFTableRowPredicate`](GFTableRowPredicate.md#gftablerowpredicate) | 协议与扩展点 (`protocol`) | `RefCounted` | 2 | `addons/gf/standard/utilities/ui/gf_table_row_predicate.gd` |
 | [`GFUINavigationResolver`](GFUINavigationResolver.md#gfuinavigationresolver) | 协议与扩展点 (`protocol`) | `RefCounted` | 4 | `addons/gf/standard/utilities/ui/gf_ui_navigation_resolver.gd` |
 | [`GFUndoableCommand`](GFUndoableCommand.md#gfundoablecommand) | 协议与扩展点 (`protocol`) | `GFCommand` | 13 | `addons/gf/standard/command/gf_undoable_command.gd` |
+| [`GFUndoableCommand.HistoryContext`](GFUndoableCommand.md#gfundoablecommandhistorycontext) | 协议与扩展点 (`protocol`) | `RefCounted` | 1 | `addons/gf/standard/command/gf_undoable_command.gd` |
 | [`GFValidationRule`](GFValidationRule.md#gfvalidationrule) | 协议与扩展点 (`protocol`) | `Resource` | 14 | `addons/gf/standard/foundation/validation/gf_validation_rule.gd` |
 | [`GFAnalyticsConfig`](GFAnalyticsConfig.md#gfanalyticsconfig) | 资源定义 (`resource_definition`) | `Resource` | 19 | `addons/gf/standard/utilities/analytics/gf_analytics_config.gd` |
 | [`GFAnalyticsEventSchema`](GFAnalyticsEventSchema.md#gfanalyticseventschema) | 资源定义 (`resource_definition`) | `Resource` | 8 | `addons/gf/standard/utilities/analytics/gf_analytics_event_schema.gd` |
@@ -662,7 +663,6 @@
 | [`GFAudioLibraryTools`](GFAudioLibraryTools.md#gfaudiolibrarytools) | 工具 API (`tool_api`) | `RefCounted` | 9 | `addons/gf/standard/utilities/audio/gf_audio_library_tools.gd` |
 | [`GFResourceRegistryTools`](GFResourceRegistryTools.md#gfresourceregistrytools) | 工具 API (`tool_api`) | `RefCounted` | 23 | `addons/gf/standard/utilities/assets/gf_resource_registry_tools.gd` |
 | [`GFStorageRevisionMigration`](GFStorageRevisionMigration.md#gfstoragerevisionmigration) | 工具 API (`tool_api`) | `RefCounted` | 1 | `addons/gf/standard/utilities/storage/gf_storage_revision_migration.gd` |
-| [`GFUndoableCommand.HistoryContext`](GFUndoableCommand.md#gfundoablecommandhistorycontext) | - | `RefCounted` | 1 | `addons/gf/standard/command/gf_undoable_command.gd` |
 
 <a id="module-extensions-action_queue"></a>
 

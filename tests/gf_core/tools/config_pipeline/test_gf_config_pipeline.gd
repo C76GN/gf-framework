@@ -2318,7 +2318,7 @@ func test_xlsx_implicit_row_follows_the_previous_logical_position() -> void:
 				if records.size() == 2:
 					assert_eq(
 						GFVariantData.get_option_string(
-							records[1],
+							GFVariantData.as_dictionary(records[1]),
 							"name"
 						),
 						"SECOND"
