@@ -26,7 +26,7 @@ const STAGE_ID: String = "gf.config.layout.builtin"
 ## @api public
 ## [br]
 ## @since 9.0.0
-const IMPLEMENTATION_VERSION: int = 27
+const IMPLEMENTATION_VERSION: int = 28
 
 ## 严格模式可读取的原生单元格类型。省略类型为数字，显式空类型和错误格均拒绝。
 ## [br]
@@ -127,6 +127,16 @@ var _archive_reader: Script
 ## [br]
 ## @api private
 var _ncname_pattern: RegEx
+
+## 原生数字只接受十进制或科学计数形式，业务列仍收到原始文本。
+## [br]
+## @api private
+var _number_pattern: RegEx = RegEx.create_from_string(r"\A[+-]?(?:[0-9]++(?:\.[0-9]*+)?|\.[0-9]++)(?:[Ee][+-]?[0-9]++)?\z")
+
+## 原生日历日期、时间及带时区的日期时间。日期天数另按月份检查。
+## [br]
+## @api private
+var _date_pattern: RegEx
 
 
 # --- Godot 生命周期方法 ---
@@ -762,11 +772,7 @@ func _read_xlsx_shared_strings(
 				result,
 				GFDiagnosticMessage.create("config_pipeline.validation.invalid_cell_text", "An XLSX text or value element cannot contain child elements.")
 			)
-		ignored_depth = _xlsx_ignored_depth(
-			parser,
-			ignored_depth,
-			true
-		)
+		ignored_depth = _xlsx_ignored_depth(parser, ignored_depth)
 		if ignored_depth > 0:
 			continue
 		var node_type: XMLParser.NodeType = parser.get_node_type()
@@ -806,7 +812,11 @@ func _read_xlsx_shared_strings(
 							GFDiagnosticMessage.create("config_pipeline.validation.xlsx_shared_count", "XLSX shared string count exceeds max_xlsx_shared_strings.")
 						)
 					var _empty_text_appended: bool = result.append("")
-			elif in_shared_string and node_name == "t":
+			elif (
+				in_shared_string
+				and node_name == "t"
+				and parser.owner != "rPh"
+			):
 				if strict and not parser.text_belongs_to("si"):
 					return _make_xlsx_shared_strings_result(
 						false,
@@ -1034,7 +1044,7 @@ func _parse_xlsx_workbook_sheet_entries(
 				)
 			)
 			return failure
-		read_error = parser.read()
+		read_error = parser.read_event()
 		if read_error != OK:
 			break
 		extension_depth = _xlsx_ignored_depth(parser, extension_depth)
@@ -1135,7 +1145,7 @@ func _read_xlsx_package_index(
 			return _xlsx_metadata_failure(error)
 		var seen: Dictionary = {}
 		var extension_depth: int = 0
-		var read_error: Error = parser.read()
+		var read_error: Error = parser.read_event()
 		while read_error == OK:
 			if not budget.consume_work(1, "layout.xlsx_relationships"):
 				return _xlsx_metadata_failure(
@@ -1162,7 +1172,7 @@ func _read_xlsx_package_index(
 						index
 					):
 						return _xlsx_relationship_failure()
-			read_error = parser.read()
+			read_error = parser.read_event()
 		if read_error != ERR_FILE_EOF:
 			return _xlsx_relationship_failure()
 	return index
@@ -1185,7 +1195,7 @@ func _xlsx_metadata_failure(message: Variant) -> Dictionary:
 ## [br]
 ## @api private
 func _index_xlsx_content_type(
-	parser: XMLParser,
+	parser: _XlsxDocument,
 	local: String,
 	types: Dictionary
 ) -> bool:
@@ -1263,7 +1273,7 @@ func _xlsx_relationship_kind(uri: String) -> String:
 ## [br]
 ## @api private
 func _index_xlsx_relationship(
-	parser: XMLParser,
+	parser: _XlsxDocument,
 	base: String,
 	seen: Dictionary,
 	index: Dictionary
@@ -1515,11 +1525,7 @@ func _parse_xlsx_sheet(
 				current_row_number,
 				_xlsx_column_index_from_cell_ref(current_cell_ref) + 1
 			)
-		ignored_depth = _xlsx_ignored_depth(
-			parser,
-			ignored_depth,
-			true
-		)
+		ignored_depth = _xlsx_ignored_depth(parser, ignored_depth)
 		if ignored_depth > 0:
 			continue
 		var node_type: XMLParser.NodeType = parser.get_node_type()
@@ -1660,7 +1666,11 @@ func _parse_xlsx_sheet(
 					and node_name == "v"
 					and not parser.is_empty()
 				)
-			elif in_cell and node_name == "t":
+			elif (
+				in_cell
+				and node_name == "t"
+				and parser.owner != "rPh"
+			):
 				var compatible: bool = (
 					current_cell_type == "inlineStr"
 					and value_source == "is"
@@ -2017,6 +2027,62 @@ func _xlsx_cell_failure(
 	return failure
 
 
+## 按日历检查日期部分。纯时间允许小数秒，不把数值序列号猜成日期。
+## [br]
+## @api private
+func _valid_xlsx_date(text: String) -> bool:
+	if _date_pattern == null:
+		var date: String = r"([0-9]{4})-([0-9]{2})-([0-9]{2})"
+		var clock: String = r"(?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9](?:\.[0-9]++)?)?"
+		var zone: String = r"(?:Z|[+-](?:(?:0[0-9]|1[0-3]):[0-5][0-9]|14:00))?"
+		_date_pattern = RegEx.create_from_string(r"\A(?:" + date + "(?:T" + clock + ")?|" + clock + ")" + zone + r"\z")
+	var parts: RegExMatch = _date_pattern.search(text)
+	if parts == null:
+		return false
+	if parts.get_string(1).is_empty():
+		return true
+	var year: int = parts.get_string(1).to_int()
+	var month: int = parts.get_string(2).to_int()
+	var day: int = parts.get_string(3).to_int()
+	if (
+		year == 0
+		or month < 1
+		or month > 12
+		or day < 1
+	):
+		return false
+	var days: int = 30 if month in [
+		4,
+		6,
+		9,
+		11,
+	] else 31
+	if month == 2:
+		var leap: bool = (
+			year % 4 == 0
+			and (
+				year % 100 != 0
+				or year % 400 == 0
+			)
+		)
+		days = 29 if leap else 28
+	return day <= days
+
+
+## 类型缺省等同于数字。只在原生值仍可定位到工作表和单元格时校验。
+## [br]
+## @api private
+func _valid_xlsx_cache(cell_type: String, text: String) -> bool:
+	if text.is_empty():
+		return true
+	match cell_type:
+		"", "n":
+			return _number_pattern.search(text) != null and is_finite(text.to_float())
+		"d":
+			return _valid_xlsx_date(text)
+	return true
+
+
 ## 解析 XLSX 单元格文本。验证共享字符串索引，严格模式同时检查原生布尔值。空值留给 Schema。
 ## [br]
 ## @api private
@@ -2029,6 +2095,23 @@ func _resolve_xlsx_cell_value(
 	options: Dictionary
 ) -> Dictionary:
 	var text: String = raw_value.strip_edges()
+	var strict: bool = GFVariantData.get_option_bool(options, "strict")
+	if strict and not _valid_xlsx_cache(cell_type, text):
+		var failure: Dictionary = { "success": false, "value": "" }
+		GFDiagnosticMessage.set_field(
+			failure,
+			"error",
+			GFDiagnosticMessage.create(
+				"config_pipeline.validation.xlsx_native_value",
+				"XLSX %s!%s has an invalid cached value for native type '%s'.",
+				[
+					GFVariantData.get_option_string(options, "sheet_name"),
+					cell_ref,
+					"n" if cell_type.is_empty() else cell_type,
+				]
+			)
+		)
+		return failure
 	if cell_type == "s":
 		if not text.is_valid_int():
 			var failure: Dictionary = { "success": false, "value": "", }
@@ -2074,7 +2157,7 @@ func _resolve_xlsx_cell_value(
 				"error": "",
 			}
 		# 宽松读取保留原文，交由字段声明决定能否转换。
-		if GFVariantData.get_option_bool(options, "strict"):
+		if strict:
 			var failure: Dictionary = { "success": false, "value": "" }
 			GFDiagnosticMessage.set_field(
 				failure,
@@ -2227,10 +2310,10 @@ func _normalize_xlsx_relationship_target(base_path: String, target: String) -> S
 ## [br]
 ## @api private
 ## [br]
-func _get_xml_attribute(parser: XMLParser, attribute_name: String) -> String:
+func _get_xml_attribute(parser: _XlsxDocument, attribute_name: String) -> String:
 	for attribute_index: int in range(parser.get_attribute_count()):
 		if parser.get_attribute_name(attribute_index) == attribute_name:
-			return parser.get_attribute_value(attribute_index)
+			return parser.attribute_value(attribute_index)
 	return ""
 
 
@@ -2247,11 +2330,11 @@ func _xlsx_local_name(qualified: String) -> String:
 ## 关系属性不继承默认命名空间。预检保证只有一种合法拼写。
 ## [br]
 ## @api private
-func _xlsx_relation_id(parser: XMLParser) -> String:
+func _xlsx_relation_id(parser: _XlsxDocument) -> String:
 	for index: int in range(parser.get_attribute_count()):
 		var key: String = parser.get_attribute_name(index)
 		if not key.begins_with("xmlns:") and _xlsx_local_name(key) == "id":
-			return parser.get_attribute_value(index)
+			return parser.attribute_value(index)
 	return ""
 
 
@@ -2268,7 +2351,7 @@ func _valid_xlsx_ncname(value: String) -> bool:
 ## [br]
 ## @api private
 func _xlsx_bind_namespaces(
-	parser: XMLParser,
+	parser: _XlsxDocument,
 	bindings: Dictionary,
 	previous: Dictionary
 ) -> bool:
@@ -2277,7 +2360,7 @@ func _xlsx_bind_namespaces(
 		if key != "xmlns" and not key.begins_with("xmlns:"):
 			continue
 		var prefix: String = "" if key == "xmlns" else key.substr(6)
-		var uri: String = parser.get_attribute_value(index)
+		var uri: String = parser.attribute_value(index)
 		if (
 			previous.has(prefix)
 			or (
@@ -2313,7 +2396,7 @@ func _xlsx_restore_namespaces(bindings: Dictionary, previous: Dictionary) -> voi
 ## [br]
 ## @api private
 func _xlsx_names_valid(
-	parser: XMLParser,
+	parser: _XlsxDocument,
 	bindings: Dictionary,
 	document_uri: String,
 	is_root: bool,
@@ -2383,14 +2466,10 @@ func _xlsx_names_valid(
 	return true
 
 
-## 解码时跳过扩展子树，提取正文时还跳过注音。结构检查仍校验注音的命名空间和深度。
+## 只跳过扩展内容。注音中的标签仍参与完整结构检查。
 ## [br]
 ## @api private
-func _xlsx_ignored_depth(
-	parser: XMLParser,
-	depth: int,
-	skip_phonetics: bool = false
-) -> int:
+func _xlsx_ignored_depth(parser: _XlsxDocument, depth: int) -> int:
 	if parser.get_node_type() == XMLParser.NODE_ELEMENT_END:
 		return maxi(
 			0,
@@ -2400,16 +2479,13 @@ func _xlsx_ignored_depth(
 		return depth
 	if depth > 0:
 		return depth + 1
-	var local: String = _xlsx_local_name(parser.get_node_name())
-	if local == "extLst":
-		return 1
-	return 1 if skip_phonetics and local == "rPh" else 0
+	return int(_xlsx_local_name(parser.get_node_name()) == "extLst")
 
 
 ## 找到解析器报告的根结束标签或空元素的右边界。偏移量按 UTF-8 字节计算，可能包含前导空白。
 ## [br]
 ## @api private
-func _xlsx_root_end(bytes: PackedByteArray, parser: XMLParser) -> int:
+func _xlsx_root_end(bytes: PackedByteArray, parser: _XlsxDocument) -> int:
 	var offset: int = parser.get_node_offset()
 	if parser.get_node_type() == XMLParser.NODE_ELEMENT_END:
 		return bytes.find(62, offset) + 1
@@ -2518,6 +2594,7 @@ func _xlsx_unsupported_encoding(entry_path: String, encoding: String) -> Diction
 ## [br]
 ## @api private
 func _prepare_xlsx_xml(
+	document: _XlsxDocument,
 	bytes: PackedByteArray,
 	entry_path: String,
 	budget: GFConfigWorkBudget,
@@ -2549,6 +2626,8 @@ func _prepare_xlsx_xml(
 	var instruction: RegEx = RegEx.create_from_string(r"\G<\?(?!(?i:xml)(?=[ \t\r\n?]))" + _XML_NCNAME + r"(?=[ \t\r\n]|\?>)")
 	var tag: RegEx = _xlsx_tag_pattern(strict)
 	var pieces: PackedStringArray = PackedStringArray()
+	var body: PackedStringArray = PackedStringArray()
+	var text_start: int = 0
 	var start: int = 0
 	var position: int = 0
 	while position < xml.length():
@@ -2568,23 +2647,19 @@ func _prepare_xlsx_xml(
 			if position < 0:
 				return PackedByteArray()
 			continue
+		# 字符引用已经通过校验。只对普通字符数据解码一次，保留 CDATA 中的字面内容。
+		if offset > text_start:
+			var _text: bool = body.append(
+				xml.substr(
+					text_start,
+					offset - text_start
+				).xml_unescape()
+			)
 		if opening == "<":
 			var element: RegExMatch = tag.search(xml, offset)
 			if element == null:
 				return PackedByteArray()
 			position = element.get_end()
-			# 标签内的字面空白先按 XML 规则处理。正文、CDATA 和 &#9; 等引用保持原样。
-			var raw: String = element.get_string()
-			var normalized: String = raw.replace("\r\n", " ").replace("\r", " ").replace("\n", " ").replace("\t", " ")
-			if raw != normalized:
-				var _prefix: bool = pieces.append(
-					xml.substr(
-						start,
-						offset - start
-					)
-				)
-				var _tag: bool = pieces.append(normalized)
-				start = position
 			var ref: RegExMatch = entity_pattern.search(
 				xml,
 				offset,
@@ -2603,9 +2678,19 @@ func _prepare_xlsx_xml(
 					next,
 					position
 				)
+			# 先取得本标签的工作额度，再分配原文值。结构读取只需另计非标签事件。
+			if not budget.consume_work(1, "layout.xlsx_xml_structure"):
+				return PackedByteArray()
+			document.add_tag(
+				element.get_string(),
+				"".join(body)
+			)
+			body.clear()
+			text_start = position
 			continue
 		if opening == "<!--":
 			position = _xlsx_comment_end(xml, offset)
+			text_start = position
 			if position < 0:
 				return PackedByteArray()
 			continue
@@ -2617,7 +2702,14 @@ func _prepare_xlsx_xml(
 		if end == -1:
 			return PackedByteArray()
 		position = end + closing.length()
-		if opening != "<?":
+		text_start = position
+		if opening == "<![CDATA[":
+			var _literal: bool = body.append(
+				xml.substr(
+					token.get_end(),
+					end - token.get_end()
+				)
+			)
 			continue
 		if (
 			offset == 0
@@ -2680,6 +2772,7 @@ func _open_xlsx_xml(
 			"error"
 		)
 	var prepared: Variant = _prepare_xlsx_xml(
+		document,
 		bytes,
 		entry_path,
 		budget,
@@ -2699,7 +2792,7 @@ func _open_xlsx_xml(
 			"XLSX %s parse failed: incomplete XML document.",
 			[entry_path]
 		)
-	var parser: XMLParser = XMLParser.new()
+	var parser: _XlsxDocument = document
 	var open_error: Error = parser.open_buffer(bytes)
 	if open_error != OK:
 		return GFDiagnosticMessage.create(
@@ -2715,14 +2808,14 @@ func _open_xlsx_xml(
 	var extension_depth: int = 0
 	var read_error: Error = OK
 	while not root_closed:
-		if not budget.consume_work(1, "layout.xlsx_xml_structure"):
+		read_error = parser.read_event()
+		if read_error != OK:
+			break
+		if (parser.get_node_type() not in [XMLParser.NODE_ELEMENT, XMLParser.NODE_ELEMENT_END] and not budget.consume_work(1, "layout.xlsx_xml_structure")):
 			return GFDiagnosticMessage.get_field(
 				budget.get_report(),
 				"error"
 			)
-		read_error = parser.read()
-		if read_error != OK:
-			break
 		var in_extension: bool = extension_depth > 0
 		extension_depth = _xlsx_ignored_depth(parser, extension_depth)
 		var node_type: XMLParser.NodeType = parser.get_node_type()
@@ -2735,6 +2828,12 @@ func _open_xlsx_xml(
 				previous
 			)
 			if element_stack.is_empty():
+				if not parser.character_data().strip_edges().is_empty():
+					return GFDiagnosticMessage.create(
+						"config_pipeline.validation.xlsx_xml_text",
+						"XLSX %s parse failed: text outside root element.",
+						[entry_path]
+					)
 				var prefix: String = node_name.get_slice(":", 0) if node_name.contains(":") else ""
 				document_uri = GFVariantData.get_option_string(bindings, prefix)
 				if expected_root == "Types":
@@ -2755,6 +2854,18 @@ func _open_xlsx_xml(
 					)
 			if not in_extension:
 				var local: String = _xlsx_local_name(node_name)
+				if strict and expected_root in ["worksheet", "sst"]:
+					var parent: String = "" if element_stack.is_empty() else _xlsx_local_name(element_stack[-1])
+					if local == "rPh":
+						valid = valid and parent == ("si" if expected_root == "sst" else "is")
+					if parent == "rPh":
+						valid = valid and local == "t"
+					if (
+						parent == "t"
+						and element_stack.size() >= 2
+						and _xlsx_local_name(element_stack[-2]) == "rPh"
+					):
+						valid = false
 				if expected_root == "workbook" and local == "sheet":
 					valid = (
 						valid
@@ -2805,10 +2916,8 @@ func _open_xlsx_xml(
 			_xlsx_restore_namespaces(bindings, closed_scope)
 			if element_stack.is_empty():
 				root_closed = true
-		elif (node_type == XMLParser.NODE_TEXT or node_type == XMLParser.NODE_CDATA):
-			if not element_stack.is_empty():
-				continue
-			if node_type == XMLParser.NODE_CDATA or not parser.get_node_data().strip_edges().is_empty():
+		elif node_type == XMLParser.NODE_CDATA:
+			if element_stack.is_empty():
 				return GFDiagnosticMessage.create(
 					"config_pipeline.validation.xlsx_xml_text",
 					"XLSX %s parse failed: text outside root element.",
@@ -2838,8 +2947,7 @@ func _open_xlsx_xml(
 			"XLSX %s parse failed: trailing or truncated XML content.",
 			[entry_path]
 		)
-	document.source_bytes = bytes if end == bytes.size() else bytes.slice(0, end)
-	open_error = document.open_buffer(document.source_bytes)
+	open_error = document.reopen(bytes if end == bytes.size() else bytes.slice(0, end))
 	if open_error != OK:
 		return GFDiagnosticMessage.create(
 			"config_pipeline.validation.xlsx_parse_part_failed",
@@ -3021,18 +3129,13 @@ func _get_archive_reader() -> Script:
 
 # --- 内部类 ---
 
-## 节点偏移必须对应移除处理指令后的缓冲区。两个字符串入口共用同一套字符读取规则。
+## 词法扫描保留原文值。XMLParser 只提供元素结构，预检与读取按同一标签顺序消费。
 ## [br]
 ## @api private
 class _XlsxDocument extends XMLParser:
 
 
 	# --- 公共变量 ---
-
-	## 实际传给 XMLParser 的字节，按写时复制共享。
-	## [br]
-	## @api framework_internal
-	var source_bytes: PackedByteArray
 
 	## 当前事件之前仍打开的直接父节点，结束标记前的短空白也归它。
 	## [br]
@@ -3041,6 +3144,31 @@ class _XlsxDocument extends XMLParser:
 
 
 	# --- 私有变量 ---
+
+	## 每个标签先保存前一段字符数据，再按声明顺序保存全部属性值。
+	## [br]
+	## @api private
+	var _values: PackedStringArray = PackedStringArray()
+
+	## 每个标签对应的值区间右端，便于检查解析器的属性数。
+	## [br]
+	## @api private
+	var _ends: PackedInt32Array = PackedInt32Array()
+
+	## 下一个结构标签的序号，不随注释和文本事件个数变化。
+	## [br]
+	## @api private
+	var _next_tag: int = 0
+
+	## 当前标签之前的字符数据下标，非标签事件使用负数。
+	## [br]
+	## @api private
+	var _current: int = -1
+
+	## 已验证标签中的成对引号。属性值不能跨越右引号。
+	## [br]
+	## @api private
+	var _quoted: RegEx = RegEx.create_from_string(r"""(?:"[^"]*+"|'[^']*+')""")
 
 	## 工作表及共享字符串使用同一条元素路径，不把空节点压栈。
 	## [br]
@@ -3055,13 +3183,80 @@ class _XlsxDocument extends XMLParser:
 
 	# --- 框架内部方法 ---
 
+	## 在整份 XML 完成换行规范化后、解析引用前折叠属性中的字面空白。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param raw: 已检查词法和字符引用的完整标签。
+	## [br]
+	## @param body: 自上一标签结束以来的完整正文。
+	func add_tag(raw: String, body: String) -> void:
+		var _body: bool = _values.append(body)
+		for quoted: RegExMatch in _quoted.search_all(raw):
+			var text: String = quoted.get_string()
+			var value: String = text.substr(
+				1,
+				text.length() - 2
+			)
+			value = value.replace("\r\n", " ").replace("\r", " ").replace("\n", " ").replace("\t", " ")
+			var _attribute: bool = _values.append(value.xml_unescape())
+		var _end: bool = _ends.append(_values.size())
+
+
+	## 用预检过的结构重新读取，复用词法扫描保留的原值。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param bytes: 截至根元素结束的 XML 字节。
+	## [br]
+	## @return 引擎重新打开缓冲的结果。
+	func reopen(bytes: PackedByteArray) -> Error:
+		_next_tag = 0
+		_current = -1
+		return open_buffer(bytes)
+
+
+	## 每次结构事件必须对应一次词法扫描，属性数量也要一致。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @return 结构读取状态或标签错位错误。
+	func read_event() -> Error:
+		_current = -1
+		var status: Error = read()
+		if status != OK:
+			return status
+		var kind: XMLParser.NodeType = get_node_type()
+		if kind != XMLParser.NODE_ELEMENT and kind != XMLParser.NODE_ELEMENT_END:
+			return OK
+		if _next_tag >= _ends.size():
+			return ERR_PARSE_ERROR
+		_current = 0 if _next_tag == 0 else _ends[_next_tag - 1]
+		var attributes: int = get_attribute_count() if kind == XMLParser.NODE_ELEMENT else 0
+		if _current + 1 + attributes != _ends[_next_tag]:
+			return ERR_PARSE_ERROR
+		_next_tag += 1
+		return OK
+
+
+	## 根据引擎给出的属性顺序读取已规范化的原值。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param index: 当前起始标签中的属性下标。
+	## [br]
+	## @return 仅解码一次的属性值。
+	func attribute_value(index: int) -> String:
+		return _values[_current + 1 + index]
+
+
 	## 读取已完成结构预检的 XML，记录本事件的字符归属。
 	## [br]
 	## @api framework_internal
 	## [br]
 	## @return XML 读取状态。
 	func read_content() -> Error:
-		var status: Error = read()
+		var status: Error = read_event()
 		if status != OK:
 			return status
 		owner = _path[-1] if not _path.is_empty() else ""
@@ -3112,26 +3307,10 @@ class _XlsxDocument extends XMLParser:
 		)
 
 
-	## 文本节点直接解码。Godot 跳过短纯空白时，下一节点的起始偏移仍指向该段空白。
+	## 正文在下一个标签到达时一次交付，保留短空白、字面字符和引用。
 	## [br]
 	## @api framework_internal
 	## [br]
-	## @return 仅供正文范围读取的字符，包括紧邻注释、CDATA 或结束标记的空白。
+	## @return 当前标签之前的完整正文。其余事件返回空字符串。
 	func character_data() -> String:
-		if owner != "v" and owner != "t":
-			return ""
-		if get_node_type() == XMLParser.NODE_TEXT:
-			return get_node_data()
-		var start: int = get_node_offset()
-		var end: int = start
-		while end < source_bytes.size() and source_bytes[end] in [
-			9,
-			10,
-			13,
-			32,
-		]:
-			end += 1
-		var text: String = get_node_name() if get_node_type() == XMLParser.NODE_CDATA else ""
-		if end == start:
-			return text
-		return source_bytes.slice(start, end).get_string_from_ascii() + text
+		return _values[_current] if _current >= 0 else ""

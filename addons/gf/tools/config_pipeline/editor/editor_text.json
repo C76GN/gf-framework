@@ -2713,6 +2713,10 @@
     "en": "XLSX %s!%s requires 0 or 1 for a native boolean.",
     "zh_CN": "XLSX 工作表 %s!%s 的原生布尔格只能填写 0 或 1。"
   },
+  "config_pipeline.validation.xlsx_native_value": {
+    "en": "XLSX %s!%s has an invalid cached value for native type '%s'.",
+    "zh_CN": "XLSX 工作表 %s!%s 的缓存值不符合原生类型 '%s'。"
+  },
   "config_pipeline.validation.xlsx_cell_error": {
     "en": "XLSX %s!%s contains a native error cell.",
     "zh_CN": "XLSX %s!%s 是错误类型单元格。"

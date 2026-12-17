@@ -2102,9 +2102,17 @@ func test_strict_xlsx_export_rejects_ambiguous_sources_and_keeps_the_last_good_r
 	var plain: String = "<is><t>ABC</t></is>"
 	var nested: String = '<q:label xmlns:q="urn:metadata"><![CDATA[0]]></q:label>'
 	var extra: String = '<sheetData><row r="3"><c r="A3"><v>999</v></c><c r="B3" t="inlineStr"><is><t>EXTRA</t></is></c><c r="C3"><v>9</v></c></row></sheetData>'
+	var wrapped: String = sheet.replace('<row r="2">', '<rPh><row r="2">').replace("</row></sheetData>", "</row></rPh></sheetData>")
 	var fixtures: Array[String] = [
 		sheet,
 		sheet.replace("<v>9</v>", "<v>9<!--split--><![CDATA[0]]></v>"),
+		wrapped,
+		wrapped.replace('t="n"><v>9</v>', 't="s"><v>99</v>'),
+		sheet.replace(plain, '<is><rPh><row r="3"/></rPh></is>'),
+		sheet.replace(plain, '<is><rPh><t><c r="A3"/></t></rPh></is>'),
+		sheet.replace('xmlns="http:', 'xmlns="\ufeffhttp:'),
+		sheet.replace('xmlns="http:', 'xmlns="&#xFEFF;http:'),
+		sheet.replace('r="B2"', 'r="\ufeffB2"'),
 		sheet.replace('<row r="2">', '<row r="!bad">'),
 		sheet.replace('<row r="2">', '<row r="">'),
 		sheet.replace('<row r="2">', '<row r="+2">'),
@@ -2441,6 +2449,9 @@ func test_strict_xlsx_rejects_error_and_unknown_cell_types_before_losing_their_o
 		't="inlineStr"><is><t>#DIV/0!</t></is></c>': "#DIV/0!",
 		't="str"><v>#N/A</v></c>': "#N/A",
 		't="d"><v>2026-01-02</v></c>': "2026-01-02",
+		't="d"><v>2024-02-29T23:59:59.25Z</v></c>': "2024-02-29T23:59:59.25Z",
+		't="d"><v>07:03:00</v></c>': "07:03:00",
+		't="n"><v>-1.2E+3</v></c>': "-1.2E+3",
 		'><v>42</v></c>': "42",
 	}
 	var fixtures: Array = controls.keys()
@@ -2451,6 +2462,12 @@ func test_strict_xlsx_rejects_error_and_unknown_cell_types_before_losing_their_o
 			't="e"></c>',
 			't="e"/>',
 			't="&#101;"/>',
+			't="d"><v>2025-02-29</v></c>',
+			't="d"><v>12:64:30</v></c>',
+			't="n"><v>2E+</v></c>',
+			't="n"><v>1.2.3</v></c>',
+			't="n"><v>NaN</v></c>',
+			'><v>N</v></c>',
 			't="typo"><v>shield</v></c>',
 			't="unknown"/>',
 			't=""/>',
@@ -2563,6 +2580,10 @@ func test_strict_xlsx_boolean_storage_is_checked_before_header_coercion_and_publ
 		{ "cell": 't="n"><v>0</v></c>', "expect": false },
 		{ "cell": 't="str"><v> YES </v></c>', "expect": true },
 		{ "cell": 't="inlineStr"><is><t>true</t></is></c>', "expect": true },
+		{ "cell": 't="str"><v>N</v></c>', "expect": false },
+		{ "cell": 't="n"><v>N</v></c>', "issue": "parse_failed" },
+		{ "cell": 't="d"><v>N</v></c>', "issue": "parse_failed" },
+		{ "cell": 't="n"><f>1</f><v>&#89;</v></c>', "issue": "parse_failed" },
 		{ "cell": 't="n"><v>2</v></c>', "issue": "coerce_failed" },
 		{ "cell": 't="str"><v>perhaps</v></c>', "issue": "coerce_failed" },
 	]
@@ -2575,9 +2596,14 @@ func test_strict_xlsx_boolean_storage_is_checked_before_header_coercion_and_publ
 		"-1",
 		" 1 ",
 		"1<!--split-->0",
+		"\ufeff0",
+		"&#xFEFF;0",
+		"<![CDATA[\ufeff]]>1",
+		"<!--begin-->\ufeff0",
 	]:
 		cases.append({ "cell": 't="b"><v>%s</v></c>' % invalid, "issue": "parse_failed" })
 	var digest: String = ""
+	var last_published: Variant = null
 	for index: int in cases.size():
 		var fixture: Dictionary = cases[index]
 		var cell: String = '<c r="B2" ' + GFVariantData.get_option_string(fixture, "cell")
@@ -2639,25 +2665,18 @@ func test_strict_xlsx_boolean_storage_is_checked_before_header_coercion_and_publ
 		var record: Dictionary = database.tables[0].records[0]
 		if fixture.has("expect"):
 			digest = FileAccess.get_sha256(profile.output_path)
-			assert_eq(
-				record.has("allow_ai"),
-				fixture.expect != null
-			)
-			assert_true(
-				is_same(
-					record.get("allow_ai"),
-					fixture.expect
-				),
-				cell
-			)
-		else:
-			assert_true(
-				is_same(
-					record.get("allow_ai"),
-					true
-				),
-				cell
-			)
+			last_published = fixture.expect
+		assert_eq(
+			record.has("allow_ai"),
+			last_published != null
+		)
+		assert_true(
+			is_same(
+				record.get("allow_ai"),
+				last_published
+			),
+			cell
+		)
 
 
 func test_structured_boolean_token_stays_explicit_from_cells_to_disk() -> void:
@@ -2866,6 +2885,22 @@ func test_boolean_fields_follow_schema_missing_defaults_and_keep_the_runtime_num
 			GFVariantData.get_option_bool(nested, "success"),
 			last == 1
 		)
+
+
+func test_xlsx_content_preserves_literal_and_referenced_characters_across_markup() -> void:
+	for raw: String in [
+		"\ufeffA",
+		"&#xFEFF;A",
+		"&#65279;A",
+		"<![CDATA[\ufeff]]>A",
+		"<!--before-->\ufeff<?note ok?>A",
+	]:
+		_assert_xlsx_string_runs(
+			"<t>" + raw + "</t>",
+			"\ufeffA",
+			raw
+		)
+	_assert_xlsx_string_runs("<t>A&amp;#65;<![CDATA[&amp;]]></t>", "A&#65;&amp;")
 
 
 func test_xlsx_phonetic_runs_are_not_cell_text() -> void:
