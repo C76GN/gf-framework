@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFPointGridIndex2D" path="addons/gf/standard/utilities/spatial/gf_point_grid_index_2d.gd" module="standard" extends="RefCounted" classDigest="1e308e42682832fe31bea68c30f0d6da71ff53a68f8b34818e83e687d1c77386">
+<class name="GFPointGridIndex2D" path="addons/gf/standard/utilities/spatial/gf_point_grid_index_2d.gd" module="standard" extends="RefCounted" classDigest="be38c78c22ba7ea1c29afb30a6710b7544725ebd6a2d02b2ea845458a1641982">
 	<description>GFPointGridIndex2D: 为两列有符号 32 位整数坐标同步建立规则网格，查询闭区间覆盖的原行号。
-只生成候选。坐标、行序或资格有变时由生产者重建或清除。单实例串行使用，不持有输入列。</description>
+只生成候选。坐标、索引成员或原行号映射变化时应重建或清除。仅业务资格变化时可复用索引，调用方按最新资格精确过滤。单实例串行使用，不持有输入列。</description>
 	<tags>
 		<tag name="api">public</tag>
 		<tag name="category">runtime_service</tag>
