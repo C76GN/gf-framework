@@ -1527,17 +1527,6 @@ func to_dict() -> Dictionary:
 	return _slot_state(stack_data)
 
 
-## 同步副本和分帧视图共用持久化形状。
-## [br]
-## @api private
-func _slot_state(rows: Array[Dictionary]) -> Dictionary:
-	return {
-		"slot_count": rows.size(),
-		"allow_growth": allow_growth,
-		"slots": rows,
-	}
-
-
 ## 从字典恢复。
 ## [br]
 ## @api public
@@ -1761,6 +1750,17 @@ func flush_inventory_transfer_events_for_framework(owner: Object) -> void:
 
 
 # --- 私有/辅助方法 ---
+
+## 同步副本和分帧视图共用持久化形状。
+## [br]
+## @api private
+func _slot_state(rows: Array[Dictionary]) -> Dictionary:
+	return {
+		"slot_count": rows.size(),
+		"allow_growth": allow_growth,
+		"slots": rows,
+	}
+
 
 ## 解析转移锁弱引用，并清除已失效的引用。
 ## [br]

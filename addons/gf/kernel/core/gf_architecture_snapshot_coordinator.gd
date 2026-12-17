@@ -2212,18 +2212,52 @@ func _get_model_key(script_cls: Script, model: GFModel = null) -> String:
 	return ""
 
 
+# --- 内部类 ---
+
 ## 值树恢复的现场日志。每个位置只记原容器和浅副本，父副本中的边仍指向原来的子容器。
 ## 共享的容器可能出现多次，逆序重放同一内容即可，无需建立身份索引。
 ## [br]
 ## @api private
 class _ValueTreeRollback:
+	extends RefCounted
+
+
+	# --- 私有变量 ---
+
+	## 按值树遍历顺序记录的原容器引用。
+	## [br]
+	## @api private
 	var _originals: Array = []
+
+	## 与每个原容器对应的浅副本，保留恢复前的子引用。
+	## [br]
+	## @api private
 	var _saved: Array = []
+
+	## 同一位置在两次采样中都借出了同一个容器时为真。
+	## [br]
+	## @api private
 	var _borrowed: Array[bool] = []
+
+	## 回读校验时下一个待核对的容器位置。
+	## [br]
+	## @api private
 	var _position: int = 0
 
 
+	# --- 框架内部方法 ---
+
 	## 保存已验证的现场。只比较同一位置，两次都由模型借出的引用需要在回滚后复核。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param value: 已验证的现场值。
+	## [br]
+	## @schema value: Validated snapshot value or nested container.
+	## [br]
+	## @param observed: 独立采样中同一位置的值，缺失时为 null。
+	## [br]
+	## @schema observed: Corresponding value from the second observation, or null.
 	func remember(value: Variant, observed: Variant) -> void:
 		if not _is_container(value):
 			return
@@ -2254,6 +2288,8 @@ class _ValueTreeRollback:
 
 
 	## 先恢复孩子，再接回父节点。只读容器本身没有发生写入。
+	## [br]
+	## @api framework_internal
 	func restore() -> void:
 		for i: int in range(
 			_originals.size() - 1,
@@ -2275,11 +2311,24 @@ class _ValueTreeRollback:
 
 
 	## 值校验已经通过，再沿日志中的原始形状确认借出的引用没有被拆散。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param readback: 回滚后重新读取的模型状态。
+	## [br]
+	## @schema readback: Dictionary with the same validated model fields as the saved state.
+	## [br]
+	## @return 形状、类型及借用的容器引用均匹配时为真。
 	func matches_borrowed(readback: Dictionary) -> bool:
 		_position = 0
 		return _match(readback) and _position == _saved.size()
 
 
+	# --- 私有/辅助方法 ---
+
+	## 按原有键和下标递归复核，确保每个借用位置仍指向原容器。
+	## [br]
+	## @api private
 	func _match(value: Variant) -> bool:
 		if not _is_container(value):
 			return true
@@ -2311,6 +2360,9 @@ class _ValueTreeRollback:
 		return true
 
 
+	## 只为具有可观察引用语义的容器记录现场。
+	## [br]
+	## @api private
 	func _is_container(value: Variant) -> bool:
 		if value is Dictionary or value is Array:
 			return true
@@ -2318,6 +2370,8 @@ class _ValueTreeRollback:
 
 
 	## 各种 Packed 数组没有共同的可写基类。按原类型还原长度和内容，保留原对象。
+	## [br]
+	## @api private
 	func _restore_packed(original: Variant, saved: Variant) -> void:
 		if original is PackedByteArray:
 			var target: PackedByteArray = original

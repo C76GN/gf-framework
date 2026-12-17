@@ -29,7 +29,7 @@ if not restore_result["ok"]:
 	)
 ```
 
-局内自动存档先让所有 Model 提供[有界视图](#单个-model-的帧预算)，再把成功的快照交给 Storage 的异步写入线程。
+局内自动存档先让所有 Model 提供[有界视图](#model-frame-budget)，再把成功的快照交给 Storage 的异步写入线程。
 
 ```gdscript
 # 分帧物化仍属于同一次快照事务；此处成功不代表后续存储写入已经完成。

@@ -910,6 +910,8 @@ class OperationAllowance extends RefCounted:
 	## [br]
 	## @param readings: 本轮检查两份预算的最后时钟读数。
 	## [br]
+	## @schema readings: Dictionary from GFClock to int milliseconds, scoped to this decision.
+	## [br]
 	## @return 本次检查是否通过。
 	func reserve(budget: GFExecutionBudget, readings: Dictionary) -> bool:
 		if not budget.check():
