@@ -2,7 +2,7 @@
   "schema_version": 3,
   "catalog_version": "3.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "b9bd09e2c4ec9af12952b2d28066ca566667426a41a3fb543eaa39f89ad078ce",
+  "source_digest": "ef580248d1e1308aafd9e980cb956edd6a4220d08ba82326ea386c393dda8943",
   "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
@@ -20922,7 +20922,7 @@
         {
           "kind": "const",
           "name": "IMPLEMENTATION_VERSION",
-          "signature": "const IMPLEMENTATION_VERSION: int = 22",
+          "signature": "const IMPLEMENTATION_VERSION: int = 23",
           "summary": "Layout 阶段的实现版本；改变布局解析语义时递增。",
           "visibility": "public"
         },
@@ -21567,7 +21567,7 @@
         {
           "kind": "const",
           "name": "IMPLEMENTATION_VERSION",
-          "signature": "const IMPLEMENTATION_VERSION: int = 6",
+          "signature": "const IMPLEMENTATION_VERSION: int = 7",
           "summary": "Validation 阶段的实现版本；改变语义校验或 IR 生成语义时递增。",
           "visibility": "public"
         },

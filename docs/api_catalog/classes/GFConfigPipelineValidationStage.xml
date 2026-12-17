@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigPipelineValidationStage" path="addons/gf/tools/config_pipeline/gf_config_pipeline_validation_stage.gd" module="tools" extends="RefCounted" classDigest="ba039cba9a31317ab3f2a8570ee443064bab3dc85f762a80a89a4d4794bbd8d7">
+<class name="GFConfigPipelineValidationStage" path="addons/gf/tools/config_pipeline/gf_config_pipeline_validation_stage.gd" module="tools" extends="RefCounted" classDigest="15442c666aa5867f1b3c55be4dbc3f0ebe5a6d9f710674ae1a4c76a34bb1dc09">
 	<description>GFConfigPipelineValidationStage: Config Pipeline 的内置语义校验阶段。
 把 Layout 记录规范化，解析类型化表头，推导或复制 schema，执行类型转换与完整校验。
 只有通过语义校验的数据才会形成 GFConfigPipelineTableIR。</description>
@@ -20,7 +20,7 @@
 			</tags>
 		</member>
 		<member kind="const" name="IMPLEMENTATION_VERSION">
-			<signature>const IMPLEMENTATION_VERSION: int = 6</signature>
+			<signature>const IMPLEMENTATION_VERSION: int = 7</signature>
 			<description>Validation 阶段的实现版本；改变语义校验或 IR 生成语义时递增。</description>
 			<tags>
 				<tag name="api">public</tag>
