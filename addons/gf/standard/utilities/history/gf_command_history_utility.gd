@@ -200,11 +200,6 @@ var _operation_serial: int = 0
 ## [br]
 var _active_operation_serial: int = 0
 
-## 异步操作在信号返回和结果检查后才释放当前条目。
-## [br]
-## @api private
-var _history_read: GFUndoableCommand.SnapshotRead
-
 ## 当前异步等待告警观察器关联的操作序号。
 ## [br]
 ## @api private
@@ -261,7 +256,7 @@ func inject_dependencies(architecture: GFArchitecture) -> void:
 		var _registered_history_service: bool = architecture.register_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE, self)
 
 
-## 记录一条已经执行完成的命令。复用实例需要每条记录各有新的已提交快照。
+## 记录一条已经执行完成的命令。仍在任一历史双栈中的命令不能再次记录。
 ## 拒绝时保留双栈，业务层自行处理调用前已经发生的写入。
 ## [br]
 ## @api public
@@ -278,7 +273,8 @@ func record(cmd: GFUndoableCommand) -> void:
 		_push_history_operation_rejection("[GFCommandHistoryUtility][command_history_utility.record_during_async_command] An asynchronous command is active; new history record ignored.", "[GFCommandHistoryUtility][command_history_utility.record_during_operation] A history operation is active; new history record ignored.")
 		return
 
-	if not GFUndoableCommand.can_submit_for_framework(cmd):
+	var pending: _TRANSFER.Entry = _TRANSFER.Entry.reserve(cmd)
+	if pending == null:
 		return
 	var serial: int = _lifecycle_serial
 	var revision: int = _history_revision
@@ -287,13 +283,12 @@ func record(cmd: GFUndoableCommand) -> void:
 		return
 	if not _transfer_current(serial, revision) or is_processing_operation:
 		return
-	var retired: Array[Array] = _record_internal(cmd)
-	if not retired.is_empty():
-		_publish_history_changed()
+	var _retired: Array[Array] = _record_internal(pending)
+	_publish_history_changed()
 
 
 ## 执行命令，按 should_record() 的判断记录到撤销栈。异步完成参数与重做采用相同的规范化规则。
-## 复用仍在历史中的实例前，每条旧记录和本次新提交都需要独立快照。本次须在调用前准备就绪，否则返回 null。
+## 同一实例只允许一个活动条目。已被预留或仍在任一历史栈中时，执行前返回 null。
 ## [br]
 ## @api public
 ## [br]
@@ -313,22 +308,23 @@ func execute_command(cmd: GFUndoableCommand) -> Variant:
 		_push_history_operation_rejection("[GFCommandHistoryUtility][command_history_utility.execute_during_async_command] An asynchronous command is active; new execution request ignored.", "[GFCommandHistoryUtility][command_history_utility.execute_during_operation] A history operation is active; new execution request ignored.")
 		return null
 
-	if not GFUndoableCommand.can_submit_for_framework(cmd):
+	var pending: _TRANSFER.Entry = _TRANSFER.Entry.reserve(cmd)
+	if pending == null:
 		return null
 	var lifecycle_serial: int = _lifecycle_serial
 	var operation_serial: int = _begin_history_operation()
 	if not _is_history_operation_current(operation_serial, lifecycle_serial):
-		_finish_history_operation(operation_serial)
+		_finish_history_operation(operation_serial, pending)
 		return null
 	_inject_command_dependencies(cmd)
-	if not _is_history_operation_current(operation_serial, lifecycle_serial) or not GFUndoableCommand.can_submit_for_framework(cmd):
-		_finish_history_operation(operation_serial)
+	if not _is_history_operation_current(operation_serial, lifecycle_serial):
+		_finish_history_operation(operation_serial, pending)
 		return null
 
 	var result: Variant = cmd.execute()
 	var outcome: Variant = result
 	if not _is_history_operation_current(operation_serial, lifecycle_serial):
-		_finish_history_operation(operation_serial)
+		_finish_history_operation(operation_serial, pending)
 		return result
 	if result is Signal:
 		_is_processing_async = true
@@ -339,19 +335,22 @@ func execute_command(cmd: GFUndoableCommand) -> Variant:
 			lifecycle_serial
 		)
 		if not _is_history_operation_current(operation_serial, lifecycle_serial):
-			_finish_history_operation(operation_serial)
+			_finish_history_operation(operation_serial, pending)
 			return result
 		if not GFVariantData.get_option_bool(wait_state, "completed"):
-			_finish_history_operation(operation_serial)
+			_finish_history_operation(operation_serial, pending)
 			return result
 		outcome = _normalize_signal_payload(wait_state)
-	if not cmd.should_record(outcome) or not cmd.can_record_snapshot_for_framework():
-		_finish_history_operation(operation_serial)
+	if not cmd.should_record(
+		outcome,
+		cmd.current_context_for_framework()
+	) or not cmd.can_record_snapshot_for_framework():
+		_finish_history_operation(operation_serial, pending)
 		return result
 	if not _is_history_operation_current(operation_serial, lifecycle_serial):
-		_finish_history_operation(operation_serial)
+		_finish_history_operation(operation_serial, pending)
 		return result
-	var _retired: Array[Array] = _record_internal(cmd)
+	var _retired: Array[Array] = _record_internal(pending)
 	_finish_history_operation(operation_serial)
 	return result
 
@@ -372,16 +371,16 @@ func undo_last() -> bool:
 
 	var lifecycle_serial: int = _lifecycle_serial
 	var operation_serial: int = _begin_history_operation()
-	var cmd: GFUndoableCommand = _prepare_history_action(
+	var action: _TRANSFER.Invocation = _prepare_history_action(
 		true,
 		operation_serial,
 		lifecycle_serial
 	)
-	if cmd == null:
+	if action == null:
 		_finish_history_operation(operation_serial)
 		return false
 
-	var result: Variant = cmd.undo()
+	var result: Variant = action.command.undo(action.context)
 	if not _is_history_operation_current(operation_serial, lifecycle_serial):
 		_finish_history_operation(operation_serial)
 		return false
@@ -390,7 +389,7 @@ func undo_last() -> bool:
 		_finish_history_operation(operation_serial)
 		return false
 	return _complete_undo_operation(
-		cmd,
+		action,
 		result,
 		operation_serial,
 		lifecycle_serial
@@ -415,16 +414,16 @@ func undo_last_async() -> bool:
 
 	var lifecycle_serial: int = _lifecycle_serial
 	var operation_serial: int = _begin_history_operation()
-	var cmd: GFUndoableCommand = _prepare_history_action(
+	var action: _TRANSFER.Invocation = _prepare_history_action(
 		true,
 		operation_serial,
 		lifecycle_serial
 	)
-	if cmd == null:
+	if action == null:
 		_finish_history_operation(operation_serial)
 		return false
 
-	var result: Variant = cmd.undo()
+	var result: Variant = action.command.undo(action.context)
 	if not _is_history_operation_current(operation_serial, lifecycle_serial):
 		_finish_history_operation(operation_serial)
 		return false
@@ -444,7 +443,7 @@ func undo_last_async() -> bool:
 			return false
 		result = _normalize_signal_payload(wait_state)
 	return _complete_undo_operation(
-		cmd,
+		action,
 		result,
 		operation_serial,
 		lifecycle_serial
@@ -467,16 +466,16 @@ func redo() -> bool:
 
 	var lifecycle_serial: int = _lifecycle_serial
 	var operation_serial: int = _begin_history_operation()
-	var cmd: GFUndoableCommand = _prepare_history_action(
+	var action: _TRANSFER.Invocation = _prepare_history_action(
 		false,
 		operation_serial,
 		lifecycle_serial
 	)
-	if cmd == null:
+	if action == null:
 		_finish_history_operation(operation_serial)
 		return false
 
-	var result: Variant = cmd.execute()
+	var result: Variant = action.command.execute(action.context)
 	if not _is_history_operation_current(operation_serial, lifecycle_serial):
 		_finish_history_operation(operation_serial)
 		return false
@@ -485,7 +484,7 @@ func redo() -> bool:
 		_finish_history_operation(operation_serial)
 		return false
 	return _complete_redo_operation(
-		cmd,
+		action,
 		result,
 		operation_serial,
 		lifecycle_serial
@@ -510,16 +509,16 @@ func redo_async() -> bool:
 
 	var lifecycle_serial: int = _lifecycle_serial
 	var operation_serial: int = _begin_history_operation()
-	var cmd: GFUndoableCommand = _prepare_history_action(
+	var action: _TRANSFER.Invocation = _prepare_history_action(
 		false,
 		operation_serial,
 		lifecycle_serial
 	)
-	if cmd == null:
+	if action == null:
 		_finish_history_operation(operation_serial)
 		return false
 
-	var result: Variant = cmd.execute()
+	var result: Variant = action.command.execute(action.context)
 	if not _is_history_operation_current(operation_serial, lifecycle_serial):
 		_finish_history_operation(operation_serial)
 		return false
@@ -539,7 +538,7 @@ func redo_async() -> bool:
 			return false
 		result = _normalize_signal_payload(wait_state)
 	return _complete_redo_operation(
-		cmd,
+		action,
 		result,
 		operation_serial,
 		lifecycle_serial
@@ -1059,6 +1058,11 @@ func _history_checkpoint(owner: _RestoreWriter) -> Dictionary:
 			return matches.call()
 		if not valid.call():
 			return false
+		# 旧检查点不能夺走已重新提交给任一历史的实例。
+		for stack: Array in [undo, redo_entries]:
+			for entry: _TRANSFER.Entry in stack:
+				if entry.command._history_owner.get_ref() != entry:
+					return false
 		var _retired: Array[Array] = _replace_stacks(
 			undo.duplicate(),
 			redo_entries.duplicate()
@@ -1092,18 +1096,26 @@ func _prepare_history_action(
 	undoing: bool,
 	serial: int,
 	lifecycle: int
-) -> GFUndoableCommand:
+) -> _TRANSFER.Invocation:
 	if not _is_history_operation_current(serial, lifecycle):
 		return null
 	var stack: Array[_TRANSFER.Entry] = _undo_stack if undoing else _redo_stack
 	if not _top_ready(stack, undoing):
 		return null
 	var entry: _TRANSFER.Entry = stack[-1]
-	_history_read = entry.begin_read()
+	var action: _TRANSFER.Invocation = _TRANSFER.Invocation.new(entry)
 	_inject_command_dependencies(entry.command)
 	if not _is_history_operation_current(serial, lifecycle) or not entry.ready(undoing):
 		return null
-	return entry.command
+	return action
+
+
+## 条目的存活期由预留和实际栈成员关系决定，独立于检查点或分帧导出持有的引用。
+## [br]
+## @api private
+func _set_stack_active(stack: Array[_TRANSFER.Entry], active: bool) -> void:
+	for entry: _TRANSFER.Entry in stack:
+		entry.active = active
 
 
 ## 用同一个边界发布双栈。调用者必须持有返回值到通知结束，避免旧命令在替换中途析构。
@@ -1111,6 +1123,16 @@ func _prepare_history_action(
 ## @api private
 func _replace_stacks(undo: Array[_TRANSFER.Entry], redo_entries: Array[_TRANSFER.Entry]) -> Array[Array]:
 	var retired: Array[Array] = [_undo_stack, _redo_stack]
+	# 先解除退出的条目，再重新激活检查点中仍属原代的条目。
+	# 同一数组原地追加或容量调整只需处理被裁剪的前缀。
+	if not is_same(undo, _undo_stack):
+		_set_stack_active(_undo_stack, false)
+	if not is_same(redo_entries, _redo_stack):
+		_set_stack_active(_redo_stack, false)
+	if not is_same(undo, _undo_stack):
+		_set_stack_active(undo, true)
+	if not is_same(redo_entries, _redo_stack):
+		_set_stack_active(redo_entries, true)
 	_undo_stack = _bounded_stack(undo)
 	_redo_stack = _bounded_stack(redo_entries)
 	return retired
@@ -1129,7 +1151,6 @@ func _reset_history() -> void:
 		_watch_history_tops()
 	_is_processing_async = false
 	_is_processing_history_operation = false
-	_history_read = null
 	_active_operation_serial = 0
 	if previous_state != get_history_state():
 		_publish_history_changed()
@@ -1219,10 +1240,9 @@ func _reject_history_mutation(owner: _RestoreWriter = null) -> bool:
 ## [br]
 ## @api private
 ## [br]
-func _record_internal(cmd: GFUndoableCommand) -> Array[Array]:
-	if not GFUndoableCommand.can_submit_for_framework(cmd):
-		return []
-	_undo_stack.push_back(_TRANSFER.Entry.new(cmd))
+func _record_internal(pending: _TRANSFER.Entry) -> Array[Array]:
+	pending.bind_snapshot()
+	_undo_stack.push_back(pending)
 	return _replace_stacks(_undo_stack, [])
 
 
@@ -1232,7 +1252,10 @@ func _record_internal(cmd: GFUndoableCommand) -> Array[Array]:
 func _bounded_stack(stack: Array[_TRANSFER.Entry]) -> Array[_TRANSFER.Entry]:
 	if _max_history_size <= 0 or stack.size() <= _max_history_size:
 		return stack
-	return stack.slice(stack.size() - _max_history_size)
+	var dropped: int = stack.size() - _max_history_size
+	for index: int in dropped:
+		stack[index].active = false
+	return stack.slice(dropped)
 
 
 ## 由服务将内核传入的帧步数转为自己的执行预算。
@@ -1380,11 +1403,12 @@ func _is_history_operation_current(operation_serial: int, lifecycle_serial: int)
 ## [br]
 ## @api private
 ## [br]
-func _finish_history_operation(operation_serial: int) -> void:
+func _finish_history_operation(operation_serial: int, discarded: _TRANSFER.Entry = null) -> void:
+	if discarded != null:
+		discarded.active = false
 	if _active_operation_serial != operation_serial:
 		return
 	_disconnect_stall_warning_observer(operation_serial)
-	_history_read = null
 	_active_operation_serial = 0
 	_is_processing_history_operation = false
 	_is_processing_async = false
@@ -1396,12 +1420,13 @@ func _finish_history_operation(operation_serial: int) -> void:
 ## @api private
 ## [br]
 func _complete_undo_operation(
-	cmd: GFUndoableCommand,
+	action: _TRANSFER.Invocation,
 	result: Variant,
 	operation_serial: int,
 	lifecycle_serial: int
 ) -> bool:
-	var successful: bool = cmd.is_undo_successful(result)
+	var cmd: GFUndoableCommand = action.command
+	var successful: bool = cmd.is_undo_successful(result, action.context)
 	if not _is_history_operation_current(operation_serial, lifecycle_serial):
 		_finish_history_operation(operation_serial)
 		return false
@@ -1428,12 +1453,13 @@ func _complete_undo_operation(
 ## @api private
 ## [br]
 func _complete_redo_operation(
-	cmd: GFUndoableCommand,
+	action: _TRANSFER.Invocation,
 	result: Variant,
 	operation_serial: int,
 	lifecycle_serial: int
 ) -> bool:
-	var successful: bool = cmd.is_redo_successful(result) and cmd.can_record_snapshot_for_framework()
+	var cmd: GFUndoableCommand = action.command
+	var successful: bool = cmd.is_redo_successful(result, action.context) and cmd.can_record_snapshot_for_framework()
 	if not _is_history_operation_current(operation_serial, lifecycle_serial):
 		_finish_history_operation(operation_serial)
 		return false
@@ -1448,12 +1474,8 @@ func _complete_redo_operation(
 	if committed == null:
 		_finish_history_operation(operation_serial)
 		return false
-	if (
-		cmd._snapshot != null
-		and not cmd._snapshot.claimed
-		and GFUndoableCommand.snapshot_revision_for_framework(cmd) != _history_read.revision
-	):
-		committed = _TRANSFER.Entry.new(cmd)
+	if GFUndoableCommand.snapshot_revision_for_framework(cmd) != action.revision:
+		committed.bind_snapshot(true)
 	_undo_stack.push_back(committed)
 	var _retired: Array[_TRANSFER.Entry] = _undo_stack
 	_undo_stack = _bounded_stack(_undo_stack)

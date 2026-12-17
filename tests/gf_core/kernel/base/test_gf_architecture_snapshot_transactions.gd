@@ -73,7 +73,7 @@ func test_history_contract_rejects_wrong_arity_and_malformed_stability_receipts(
 class OversizedCommand extends GFUndoableCommand:
 	var payload: Array = []
 
-	func serialize() -> Dictionary:
+	func serialize(_context: GFUndoableCommand.HistoryContext) -> Dictionary:
 		return { "data": payload }
 
 
@@ -351,7 +351,7 @@ func test_global_restore_rejects_invalid_checkpoints_and_verifies_rollback_ident
 class SideEffectCommand extends GFUndoableCommand:
 	var calls: int = 0
 
-	func execute() -> Variant:
+	func execute(_context: GFUndoableCommand.HistoryContext = null) -> Variant:
 		calls += 1
 		return true
 
@@ -5338,25 +5338,25 @@ class UnstableCaptureModel extends GFModel:
 class RejectedValueCommand extends GFUndoableCommand:
 	var model: ConcurrentRestoreFirstModel
 
-	func undo() -> Variant:
-		model.value = get_snapshot()
+	func undo(context: GFUndoableCommand.HistoryContext) -> Variant:
+		model.value = context.get_snapshot()
 		return true
 
 
-	func execute() -> Variant:
-		return undo()
+	func execute(context: GFUndoableCommand.HistoryContext = null) -> Variant:
+		return undo(context)
 
 
 class PendingDelta extends GFUndoableCommand:
 	signal done(ok: bool)
 	var model: ConcurrentRestoreFirstModel
 
-	func execute() -> Variant:
+	func execute(_context: GFUndoableCommand.HistoryContext = null) -> Variant:
 		model.value += 3
 		return done
 
 
-	func undo() -> Variant:
+	func undo(_context: GFUndoableCommand.HistoryContext) -> Variant:
 		model.value -= 3
 		return done
 

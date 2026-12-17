@@ -10,7 +10,7 @@
 
 二者应按提交方式择一使用：让历史工具执行时，不要先修改模型或调用 `command.execute()`，也不要随后再次 `record()`；由其他入口执行完成后补记历史时，调用方先确认成功，再调用一次 `record()`。重复应用可能重复发出事件、扣除资源或覆盖撤销所需的初值。
 
-需要顺序复用命令时，在每次调用 `execute_command()` 或 `record()` 前通过快照接口提交独立载荷并检查结果。框架会同时检查撤销和重做两侧的条目。只有进入 `execute()` 后才能捕获的命令请用新实例。手动记录被拒绝时原有双栈不变，已经发生的业务写入由调用方负责。只使用实例字段保存撤销数据的命令，每次新执行需使用新实例。详见[撤销载荷与复用条件](../../../standard/input-flow/command-sequence/undo-history.md#改用命令自己的撤销数据)。
+每次编辑通过工厂创建新命令。任一服务的撤销、重做或导入候选条目仍持有该实例时，新提交会在业务执行前被拒绝。手动记录不回滚调用前的写入。命令、结果钩子和自定义导出通过 `GFUndoableCommand.HistoryContext` 读取本次条目，详见[迁移示例](../../../standard/input-flow/command-sequence/undo-history.md#改用命令自己的撤销数据)。
 
 ## 一次用户操作，一条撤销记录
 
@@ -135,12 +135,12 @@ class MovePositionCommand:
 		action_name = "move_item"
 
 	## 首次执行和重做都写入固定终点，以 true 报告成功。
-	func execute() -> Variant:
+	func execute(_context: GFUndoableCommand.HistoryContext = null) -> Variant:
 		_model.position = _final_position
 		return true
 
 	## 恢复固定起点，不把当前模型状态重新解释为初值。
-	func undo() -> Variant:
+	func undo(_context: GFUndoableCommand.HistoryContext) -> Variant:
 		_model.position = _initial_position
 		return true
 ```
@@ -184,11 +184,11 @@ class_name RestoreDocumentCommand
 extends GFUndoableCommand
 
 ## 返回业务恢复的真实结果，供成功判定 Hook 使用。
-func undo() -> Variant:
+func undo(_context: GFUndoableCommand.HistoryContext) -> Variant:
 	return _restore_document()
 
 ## 只有明确可转换为 true 的终态才允许把命令移入重做栈。
-func is_undo_successful(undo_result: Variant) -> bool:
+func is_undo_successful(undo_result: Variant, _context: GFUndoableCommand.HistoryContext) -> bool:
 	return GFVariantData.to_bool(undo_result, false)
 ```
 

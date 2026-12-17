@@ -14,11 +14,13 @@ var saved_data_array: Array = saved.data
 # 到这里才可以替换存档。
 ```
 
-若要定制序列化结构，`GFUndoableCommand` 子类应覆盖 `serialize() -> Dictionary`。如果未提供，框架默认将已提交快照的隔离副本写入 `snapshot` 字段。每条历史都持有入栈时的版本。复用同一个构建器返回的命令实例时，每次返回前都要用快照接口成功提交该行的新载荷。只要旧栈或同批暂存的任一相关条目没有独立载荷，整批导入就会以 `instance_in_history` 失败，旧栈保持不变。自定义 `serialize()` 应从 `get_snapshot()` 取出本条记录的数据。导出过程中命令发生变更时仍拒绝这一轮结果。调用 `mark_custom_undo_ready()` 会清除命令当前的快照，已经独立保存的旧条目仍可撤销和导出。若需持久化这类命令，请在 `serialize()` 中保存自有撤销数据，并在构建器中校验和还原它们。
+可选的 `serialize(context: GFUndoableCommand.HistoryContext) -> Dictionary` 通过 `context.get_snapshot()` 读取条目。未实现时，框架直接把条目快照分步复制到 `snapshot` 字段。自定义差量须在序列化器中保存并由构建器还原。导出期间命令发生变更仍会使本轮失败。
+
+构建器每次都应创建新的命令。返回的实例若已在任一服务的双栈中，或与同批候选重复，整批导入以 `instance_in_history` 失败，旧双栈保持不变。
 
 ## 校验存档并恢复历史
 
-离线恢复示例显式使用 `try_set_snapshot_blocking()` 隔离无环纯数据并保留共享容器，拒绝运行时引用及循环。项目若把历史导出为 JSON 等值树格式，需要自行编码和重建共享关系。框架允许保存 `null`，因此捕获成功无法证明存档字段存在。下面的项目约定 `TakeDamageCommand.serialize()` 保存类型和受伤前的非负整数生命值，例如 `{"type": "TakeDamage", "snapshot": {"hp": 25}}`。构建器先检查字段存在性和业务形态，再执行捕获。
+离线恢复示例显式使用 `try_set_snapshot_blocking()` 隔离无环纯数据并保留共享容器，拒绝运行时引用及循环。项目若把历史导出为 JSON 等值树格式，需要自行编码和重建共享关系。框架允许保存 `null`，因此捕获成功无法证明存档字段存在。下面的项目约定 `TakeDamageCommand.serialize(context)` 保存类型和受伤前的非负整数生命值，例如 `{"type": "TakeDamage", "snapshot": {"hp": 25}}`。构建器先检查字段存在性和业务形态，再执行捕获。
 
 使用 `deserialize_history(data, builder, budget)` 或 `deserialize_full_history(data, builder, budget)` 时，项目提供构建器还原具体命令。历史工具在注入依赖后检查每条命令，并在替换历史前复查全部候选。任一条目的快照仍在捕获、已取消或失败时，整次恢复被拒绝，原撤销栈和重做栈保持不变。若命令已用独立的差量或逆操作替代失败的快照，须先调用 `mark_custom_undo_ready()`。从未请求快照的命令仍由构建器保证可撤销。
 
@@ -46,7 +48,7 @@ if not restored.ok:
 
 `GFCommandHistoryUtility.max_history_size` 默认为 `1024`，零表示不限制。独立恢复按栈分别保留最新记录。成功结果的 `trimmed_undo`、`trimmed_redo` 和 `trimmed_count` 分别给出两个栈及合计裁剪数，未裁剪时为零。若不允许丢弃条目，先调用 `validate_full_history(data, command_builder)`。任一栈超过容量时，精确预检返回 `history_capacity_exceeded` 并指出第一个超限位置。
 
-构建器接收一个字典，`serialize()` 无需调用方提供参数。可以使用默认参数或已绑定的上下文。能从方法签名确认不兼容时，操作以 `builder_invalid` 或 `serializer_invalid` 失败。引擎未公开完整签名时，例如某些匿名函数，调用仍可能触发一次引擎诊断。调用中断导致条目没有进展时，操作返回 `callback_failed` 并解锁，旧栈保持不变。
+构建器接收一个字典，框架给 `serialize(context)` 传入只读条目上下文。可以使用默认参数或已绑定的上下文。能从方法签名确认不兼容时，操作以 `builder_invalid` 或 `serializer_invalid` 失败。引擎未公开完整签名时，例如某些匿名函数，调用仍可能触发一次引擎诊断。调用中断导致条目没有进展时，操作返回 `callback_failed` 并解锁，旧栈保持不变。
 
 ## 按帧保存和恢复
 

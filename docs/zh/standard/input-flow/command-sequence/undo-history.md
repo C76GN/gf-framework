@@ -1,6 +1,6 @@
 # 可撤销命令历史
 
-`GFUndoableCommand` 保存编辑前的状态，在 `undo()` 中用 `get_snapshot()` 取回。`GFCommandHistoryUtility` 负责执行命令、自动压栈、撤销和重做。
+`GFUndoableCommand` 保存编辑前的状态，在 `undo(context)` 中用 `context.get_snapshot()` 取回。`GFCommandHistoryUtility` 负责执行命令、自动压栈、撤销和重做。
 
 ## 快照语义
 
@@ -75,20 +75,30 @@ func capture_before_edit(
 
 ## 改用命令自己的撤销数据
 
-历史条目各自保留本次成功提交的完整快照，包括显式保存的 `null` 和内部共享关系。要在 `execute_command()` 中顺序复用实例，请把本次编辑依赖的旧值、差量和重做参数放进快照。复用前先调用现有快照接口并确认成功，再把命令交给历史工具。只在 `execute()` 内捕获的命令应改用新实例，或把捕获提前到提交之前。相同内容可以分别捕获，已经用于入栈的旧版本不能代替本次准备。例如先后两次保存 0 和 1，再把命令的当前快照改成 77。历史仍导出 0 和 1，从 2 连续撤销会依次回到 1 和 0。
+每次编辑创建新的命令实例。类、配置、工厂和业务逻辑可以复用。一个实例从提交预留到离开任一服务的撤销和重做栈期间只属于这一条历史。即使准备好新快照，`execute_command()` 也会在写入前拒绝重复提交并报告 `undoable_command.instance_in_history`。手动 `record()` 拒绝时保留双栈，调用前的业务写入由项目负责。导入构建器须为每行返回不同的新实例。正常撤销和重做继续使用原命令。
 
-仅将差量放在实例字段中时，每次编辑使用新命令。只要仍有条目依赖该实例的可变状态，即便它只留在重做栈里，框架也会在业务执行前拒绝新提交并报告 `undoable_command.instance_in_history`。正常撤销和重做仍使用原实例。`GFArchitecture.send_command()` 继续遵守单次发送约定。直接调用命令的 `execute()` 会绕过框架的提交检查。
+裁剪、清栈或丢弃重做分支会释放对应实例。旧检查点不会延长占用，实例被重新提交后也不能通过旧检查点夺回。`GFArchitecture.send_command()` 仍遵守单次发送约定。直接调用业务方法会绕过历史准入。
 
 先准备好本次撤销所需的数据，再核对文档版本并应用编辑。捕获仍在进行、失败或取消时，历史工具默认拒绝 `record()`、自动记录和重做提交。此时即使结果钩子返回 `true`，也不能用旧快照为新编辑提供撤销保证。
 
 同步和异步撤销、重做都会在调用业务方法前检查栈顶资格，忙碌通知和依赖注入后再次确认。没有可用方案时返回 `false`，不调用 `undo()` 或 `execute()`，也不移动历史。按钮和 `can_undo()`、`can_redo()` 反映相同的资格。
 
-撤销针对已经执行的那一次编辑。后续捕获成功或失败都不会覆盖旧条目。同步或异步的撤销、重做和自定义序列化在回调里通过 `get_snapshot()` 读取当前条目的副本。重做成功时如有新提交的快照就使用新快照，否则保留原条目的载荷。操作之外，`get_snapshot()` 返回命令当前的快照。捕获失败、取消或尚未结束时，先完成重新捕获，或在准备好独立的差量、逆操作后调用 `mark_custom_undo_ready()`，再发起重做。原先依靠进入 `execute()` 修复未就绪状态的命令需要把准备步骤提前。
+迁移命令时，请同步更新下列回调。上下文类型为 `GFUndoableCommand.HistoryContext`，每次 `context.get_snapshot()` 都返回独立副本。例如条目提交了 10，命令后来捕获了 20。异步回调让帧前后和导出都读到 10，命令无参 `get_snapshot()` 一直读到 20。
+
+| 回调 | 读取依据 |
+| --- | --- |
+| `execute(context = null)` | 首次执行传空，重做使用重做栈顶的条目 |
+| `should_record(result, context)` | 首次执行结束时的捕获 |
+| `undo(context)`、`is_undo_successful(result, context)` | 同一次撤销共用条目上下文 |
+| `is_redo_successful(result, context)` | 与重做执行共用提交前的上下文 |
+| `serialize(context)` | 当前导出条目，旧的无参序列化器需要迁移 |
+
+重做成功后，期间发布的新快照替换旧载荷，`mark_custom_undo_ready()` 切换到自定义依据并清除旧载荷。没有发布新依据就沿用原条目。重做失败不替换条目。捕获未就绪时请先完成捕获或确认自有撤销数据。
 
 首次执行时，命令仍可在写入前保存旧值，并在结果钩子里确认使用差量。以下示例要求同步返回或异步发出一个布尔值。首次执行和重做共用同一判断。
 
 ```gdscript
-func should_record(result: Variant) -> bool:
+func should_record(result: Variant, _context: GFUndoableCommand.HistoryContext) -> bool:
 	if not result is bool or not result:
 		return false
 	if _delta_ready:
@@ -96,8 +106,8 @@ func should_record(result: Variant) -> bool:
 	return true
 
 
-func is_redo_successful(result: Variant) -> bool:
-	return should_record(result)
+func is_redo_successful(result: Variant, _context: GFUndoableCommand.HistoryContext) -> bool:
+	return should_record(result, _context)
 ```
 
 接管会使未完成的操作以 `superseded` 结束，清除已存快照，并让 `get_snapshot()` 返回 `null`。`undo()` 此后要读取命令自己的数据。声明本身不会入栈，也不会改变历史栈的位置。直接记录仍由项目调用 `record()`。自动记录和重做仍分别受上述两个结果钩子约束。每次开始新的捕获都要重新等待成功或确认新的替代数据，重做前应重置项目的 `_delta_ready` 标志。
@@ -118,7 +128,7 @@ func _init(n_pos):
 	new_pos = n_pos
 
 ## 先保存当前位置再移动；缺少模型时不产生移动副作用。
-func execute() -> Variant:
+func execute(_context: GFUndoableCommand.HistoryContext = null) -> Variant:
 	var grid_model := get_model(GridModel) as GridModel
 	if grid_model == null:
 		return false
@@ -128,21 +138,21 @@ func execute() -> Variant:
 	grid_model.current_pos = new_pos
 	return true
 
-func should_record(result: Variant) -> bool:
+func should_record(result: Variant, _context: GFUndoableCommand.HistoryContext) -> bool:
 	return result == true
 
-func is_redo_successful(result: Variant) -> bool:
+func is_redo_successful(result: Variant, _context: GFUndoableCommand.HistoryContext) -> bool:
 	return result == true
 
 ## 将模型恢复到该命令执行前的位置；缺少模型时保持原状。
-func undo() -> Variant:
+func undo(context: GFUndoableCommand.HistoryContext) -> Variant:
 	var grid_model := get_model(GridModel) as GridModel
 	if grid_model == null:
 		return false
-	grid_model.current_pos = get_snapshot()
+	grid_model.current_pos = context.get_snapshot()
 	return true
 
-func is_undo_successful(result: Variant) -> bool:
+func is_undo_successful(result: Variant, _context: GFUndoableCommand.HistoryContext) -> bool:
 	return result == true
 ```
 
@@ -159,7 +169,7 @@ stack.undo_last()
 
 ## 内存中的历史往返
 
-默认条目与自定义条目共用按预算推进的图复制，默认输入是该条目已提交的快照。自定义 `serialize()` 须返回纯数据字典。单栈和双栈恢复都会按命令复制条目，再把独立副本交给构建器。一个条目内的字典、数组和 Packed 数组保留共享关系。跨命令和跨外部编码格式的引用关系不在保证范围内。
+默认条目与自定义条目共用按预算推进的图复制，默认输入是该条目已提交的快照。自定义 `serialize(context)` 须返回纯数据字典。单栈和双栈恢复都会按命令复制条目，再把独立副本交给构建器。一个条目内的字典、数组和 Packed 数组保留共享关系。跨命令和跨外部编码格式的引用关系不在保证范围内。
 
 每个历史条目连同外层字段最多 256 层、1,000,000 次访问、64 MiB 估算字节，容器键规则与快照相同。保存和恢复检查 Result 的 `ok`。只有保存成功时才有 `data`。分步操作通过 `begin_serialize_history()` 和 `begin_deserialize_history()` 启动，详见[序列化与恢复](../../../kernel/messaging/command-history/persistence.md)。完整恢复要求 `undo` 和 `redo` 均为数组。条目复制、构建或就绪检查失败时保留原双栈。
 
