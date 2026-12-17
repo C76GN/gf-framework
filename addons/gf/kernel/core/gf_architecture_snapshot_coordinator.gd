@@ -931,20 +931,22 @@ func _prepare_restore(
 		if not _accepts_history_call(begin, []):
 			return _make_restore_failure(&"validate", "Restoring models requires begin_global_history_restore().")
 		_history_restore = _GF_VARIANT_ACCESS_SCRIPT.as_dictionary(_invoke_history(begin, [])).duplicate()
-		if not _accepts_history_call(
-			_restore_action("release"),
+		if not _accepts_writer_call(
+			"release",
 			[TYPE_STRING_NAME]
 		):
 			_history_restore = {}
 			return _make_restore_failure(&"validate", "The history writer requires release(phase).")
+		if not _accepts_writer_call("commit", []):
+			return _make_restore_failure(&"validate", "The history writer requires commit().")
 		state = _read_global_history_state(store, true)
 		if not state["ok"]:
 			return _make_restore_failure(
 				_GF_VARIANT_ACCESS_SCRIPT.get_option_string_name(state, "phase"),
 				_GF_VARIANT_ACCESS_SCRIPT.get_option_string(state, "error")
 			)
-		if _history_restore.has("entries_match") and not _accepts_history_call(
-			_restore_action("entries_match"),
+		if _history_restore.has("entries_match") and not _accepts_writer_call(
+			"entries_match",
 			[TYPE_DICTIONARY, TYPE_DICTIONARY]
 		):
 			return _make_restore_failure(&"validate", "Invalid history entry comparison callback.")
@@ -1236,8 +1238,8 @@ func _supports_history_transfer(
 			[TYPE_DICTIONARY, TYPE_CALLABLE],
 			payload
 		)
-		and _accepts_history_call(
-			_restore_action("apply"),
+		and _accepts_writer_call(
+			"apply",
 			[
 				TYPE_DICTIONARY,
 				TYPE_CALLABLE,
@@ -1245,11 +1247,30 @@ func _supports_history_transfer(
 			],
 			payload
 		)
-		and _accepts_history_call(
-			_restore_action("checkpoint"),
-			[]
-		)
+		and _accepts_writer_call("readback", [])
+		and _accepts_writer_call("checkpoint", [])
 	)
+
+
+## 凭证闭包没有可反射的默认参数信息，必须直接匹配协议参数个数。有签名的方法仍按实参核对。
+## [br]
+## @api private
+func _accepts_writer_call(
+	key: String,
+	types: Array[int],
+	payload: Dictionary = {}
+) -> bool:
+	var action: Callable = _restore_action(key)
+	if not _accepts_history_call(
+		action,
+		types,
+		payload
+	):
+		return false
+	var receiver: Object = action.get_object()
+	if receiver == null or not receiver.has_method(action.get_method()):
+		return action.get_argument_count() == types.size()
+	return true
 
 
 ## 预检方法的实际参数，包括首参字典的容器声明和同步调用的空预算。
@@ -1314,11 +1335,11 @@ func _capture_history_state(history_util: Object) -> Dictionary:
 	if not _is_command_history_store_current(history_util):
 		return _make_capture_failure("The command history storage target changed before capture.")
 	var serialized_state: Variant
-	if _history_restore.has("readback"):
-		var readback: Callable = _restore_action("readback")
-		if not _accepts_history_call(readback, []):
-			return _make_capture_failure("Invalid history readback callback.")
-		serialized_state = _invoke_history(readback, [])
+	if not _history_restore.is_empty():
+		serialized_state = _invoke_history(
+			_restore_action("readback"),
+			[]
+		)
 	else:
 		serialized_state = _invoke_history(
 			Callable(history_util, "serialize_full_history"),
@@ -1458,7 +1479,15 @@ func _complete_global_restore(
 	elif not _history_state_matches(store, expected):
 		error = "The command history state after application does not match the target snapshot."
 	elif not _model_restore_entries_match_state(entries, "target") or not _is_command_history_store_current(store):
-		error = "The aggregate state after command history commit does not match the target snapshot."
+		error = "The aggregate state before command history commit does not match the target snapshot."
+	elif not is_same(
+		_invoke_history(
+			_restore_action("commit"),
+			[]
+		),
+		true
+	):
+		error = "The command history writer rejected the verified candidate."
 	else:
 		return _make_restore_success()
 	var history_restored: bool = _check_history_checkpoint(plan, "matches") or _check_history_checkpoint(plan, "restore")

@@ -69,14 +69,14 @@ var max_history_size: int:
 ## @api public
 var undo_count: int:
 	get:
-		return _visible_undo().size()
+		return _undo_stack.size()
 
 ## 当前重做栈深度。
 ## [br]
 ## @api public
 var redo_count: int:
 	get:
-		return _visible_redo().size()
+		return _redo_stack.size()
 
 ## 异步命令等待告警阈值（秒）。超过阈值只告警并继续持有历史锁，直到命令进入真实终态。
 ## [br]
@@ -595,7 +595,7 @@ func can_redo() -> bool:
 ## [br]
 ## @return 撤销历史的浅拷贝。
 func get_undo_history() -> Array[GFUndoableCommand]:
-	return _commands(_visible_undo())
+	return _commands(_undo_stack)
 
 
 ## 获取重做栈副本。
@@ -604,7 +604,7 @@ func get_undo_history() -> Array[GFUndoableCommand]:
 ## [br]
 ## @return 重做历史的浅拷贝。
 func get_redo_history() -> Array[GFUndoableCommand]:
-	return _commands(_visible_redo())
+	return _commands(_redo_stack)
 
 
 ## 全局恢复的无副作用预检，要求双栈都能完整装入当前容量，并检查各条目的纯数据限制。项目的命令内容仍由构建器判断。
@@ -645,16 +645,16 @@ func create_history_checkpoint() -> Dictionary:
 ## [br]
 ## @return 本次恢复私有的调用凭证，忙碌时返回空字典。
 ## [br]
-## @schema return: release(phase) closes the session after validation, application or commit. checkpoint() and apply(data, builder, budget) are owner-only operations. entries_match checks aliasing per entry.
+## @schema return: apply(data, builder, budget) stages private stacks for readback(). Only commit() publishes verified stacks. release(phase) discards any pending data. checkpoint() protects the baseline. entries_match checks aliasing per entry.
 func begin_global_history_restore() -> Dictionary:
 	if _global_history_busy():
 		return {}
 	_restore_owner = _RestoreWriter.new()
-	_restore_owner._undo = _undo_stack
-	_restore_owner._redo = _redo_stack
+	_restore_owner._serial = _lifecycle_serial
 	_refresh_bound_buttons(get_history_state())
 	return {
 		"release": _release_history_restore.bind(_restore_owner),
+		"commit": _commit_reserved_history.bind(_restore_owner),
 		"checkpoint": _history_checkpoint.bind(_restore_owner),
 		"apply": _apply_reserved_history.bind(_restore_owner),
 		"readback": _read_reserved_history.bind(_restore_owner),
@@ -806,9 +806,9 @@ func begin_global_history_capture() -> Dictionary:
 ## [br]
 ## @return 调用方驱动的操作。成功后从 get_result().data 获取保存数据。
 func begin_serialize_history(full: bool = false, total_budget: GFExecutionBudget = null) -> GFUndoSnapshotOperation:
-	var stacks: Array[Array] = [_visible_undo()]
+	var stacks: Array[Array] = [_undo_stack]
 	if full:
-		stacks.append(_visible_redo())
+		stacks.append(_redo_stack)
 	return _begin_history_export(stacks, total_budget)
 
 
@@ -880,17 +880,37 @@ func bind_history_buttons(undo_button: BaseButton, redo_button: BaseButton) -> G
 
 # --- 私有/辅助方法 ---
 
+## 仅在模型和私有双栈都通过读回后交换引用。失败时从未交出候选的执行权。
+## [br]
+## @api private
+func _commit_reserved_history(owner: _RestoreWriter) -> bool:
+	var candidate: _TRANSFER = owner._candidate
+	if candidate == null or _global_history_busy(owner):
+		return false
+	if owner._serial != _lifecycle_serial:
+		return false
+	if owner._versions != _history_command_state(candidate.undo, candidate.redo):
+		return false
+	owner._retired = _replace_stacks(candidate.undo, candidate.redo)
+	owner._candidate = null
+	return true
+
+
 ## 写入权按凭证释放，过期回调不能关闭新一轮恢复。
 ## [br]
 ## @api private
 func _release_history_restore(phase: StringName, owner: _RestoreWriter) -> bool:
 	if owner != _restore_owner:
 		return false
+	owner._candidate = null
 	_restore_owner = null
-	if owner._notify and phase in [&"apply", &"commit"]:
+	var reset: bool = owner._serial != _lifecycle_serial
+	var completed: bool = reset or phase in [&"apply", &"commit"]
+	if owner._notify and completed:
 		_publish_history_changed(false)
 	else:
 		_refresh_bound_buttons(get_history_state())
+	owner._retired.clear()
 	return true
 
 
@@ -898,13 +918,14 @@ func _release_history_restore(phase: StringName, owner: _RestoreWriter) -> bool:
 ## [br]
 ## @api private
 func _read_reserved_history(owner: _RestoreWriter) -> Dictionary:
-	if owner != _restore_owner:
+	if owner != _restore_owner or owner._serial != _lifecycle_serial:
 		return { "ok": false, "error_kind": "source_changed" }
+	var staged: _TRANSFER = owner._candidate
+	var stacks: Array[Array] = [_undo_stack, _redo_stack]
+	if staged != null:
+		stacks = [staged.undo, staged.redo]
 	return _run_transfer(
-		_begin_history_export(
-			[_undo_stack, _redo_stack],
-			null
-		),
+		_begin_history_export(stacks, null),
 		null
 	)
 
@@ -980,7 +1001,7 @@ func _begin_history_import(
 			)
 	operation.prepare_cursor_for_framework(
 		cursor,
-		_publish_transfer,
+		_publish_transfer.bind(owner),
 		source,
 		close
 	)
@@ -1008,12 +1029,20 @@ func _history_checkpoint(owner: _RestoreWriter) -> Dictionary:
 			and versions == _history_command_state(undo, redo_entries)
 		)
 	var matches: Callable = func() -> bool:
+		if owner != null and owner._candidate != null:
+			return false
 		return (
 			valid.call()
 			and _undo_stack == undo
 			and _redo_stack == redo_entries
 		)
 	var restore: Callable = func() -> bool:
+		if owner != null:
+			# 丢弃候选不依赖旧命令仍然有效。原栈是否完整另行核验。
+			if owner != _restore_owner:
+				return false
+			owner._candidate = null
+			return matches.call()
 		if not valid.call():
 			return false
 		var _retired: Array[Array] = _replace_stacks(
@@ -1023,20 +1052,6 @@ func _history_checkpoint(owner: _RestoreWriter) -> Dictionary:
 		_publish_history_changed()
 		return true
 	return { "matches": matches, "restore": restore }
-
-
-## 面板和查询只看到已提交状态。
-## [br]
-## @api private
-func _visible_undo() -> Array[_TRANSFER.Entry]:
-	return _restore_owner._undo if _restore_owner != null else _undo_stack
-
-
-## 候选双栈在校验通过或回滚之前不对面板发布。
-## [br]
-## @api private
-func _visible_redo() -> Array[_TRANSFER.Entry]:
-	return _restore_owner._redo if _restore_owner != null else _redo_stack
 
 
 ## 只向调用方返回命令引用，不泄漏内部执行凭证。
@@ -1094,6 +1109,9 @@ func _reset_history() -> void:
 	_disconnect_stall_warning_observer()
 	_lifecycle_serial += 1
 	var _retired: Array[Array] = _replace_stacks([], [])
+	if _restore_owner != null:
+		_restore_owner._candidate = null
+		_watch_history_tops()
 	_is_processing_async = false
 	_is_processing_history_operation = false
 	_active_operation_serial = 0
@@ -1264,11 +1282,23 @@ func _restore_inputs(
 ## 只在复核版本和所有候选后发布一次。不回调序列化器或构建器。
 ## [br]
 ## @api private
-func _publish_transfer(_operation: GFUndoSnapshotOperation, cursor: _TRANSFER) -> bool:
+func _publish_transfer(
+	_operation: GFUndoSnapshotOperation,
+	cursor: _TRANSFER,
+	owner: _RestoreWriter = null
+) -> bool:
 	if not cursor.is_current():
 		return false
 	if not cursor.deliver():
 		return false
+	if owner != null:
+		if owner != _restore_owner or owner._serial != _lifecycle_serial:
+			return false
+		if owner._candidate != null:
+			return false
+		owner._candidate = cursor
+		owner._versions = _history_command_state(cursor.undo, cursor.redo)
+		return true
 	if cursor.restoring:
 		cursor.retired = _replace_stacks(cursor.undo, cursor.redo)
 		var dropped_undo: int = cursor.undo.size() - _undo_stack.size()
@@ -1585,7 +1615,7 @@ func _on_readiness_changed() -> void:
 
 # --- 内部类 ---
 
-## 恢复期间外部只观察已提交的双栈。导入和回滚通过替换数组写入，不修改保留的数组。
+## 独占凭证私有地保存已构建的候选及其版本，原双栈在最终提交前保持不变。
 ## [br]
 ## @api private
 class _RestoreWriter extends RefCounted:
@@ -1593,15 +1623,25 @@ class _RestoreWriter extends RefCounted:
 
 	# --- 私有变量 ---
 
-	## 恢复前可见的撤销栈。
+	## 凭证取得时的生命周期。
 	## [br]
 	## @api private
-	var _undo: Array[_TRANSFER.Entry]
+	var _serial: int = 0
 
-	## 恢复前可见的重做栈。
+	## 已完成构建的私有双栈。
 	## [br]
 	## @api private
-	var _redo: Array[_TRANSFER.Entry]
+	var _candidate: _TRANSFER = null
+
+	## 最后一次核验就绪状态时的命令版本。
+	## [br]
+	## @api private
+	var _versions: PackedInt64Array = PackedInt64Array()
+
+	## 最终通知结束后再回收被替换的命令。
+	## [br]
+	## @api private
+	var _retired: Array[Array] = []
 
 	## 含历史的恢复和本次状态变更，只在结束时同步一次。
 	## [br]

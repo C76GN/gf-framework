@@ -1111,6 +1111,266 @@ func test_global_save_requires_completed_execute_undo_and_redo_even_when_the_byt
 	architecture.dispose()
 
 
+func test_custom_restore_writer_requires_private_readback_and_positive_commit() -> void:
+	for use_async: bool in [false, true]:
+		for fault: String in [
+			"missing",
+			"arity",
+			"no_readback",
+			"reject",
+			"",
+		]:
+			var architecture: GFArchitecture = GFArchitecture.new()
+			var model: ConcurrentRestoreFirstModel = ConcurrentRestoreFirstModel.new()
+			var store: StableHistoryUtility = StableHistoryUtility.new()
+			model.value = 7
+			store.writer_fault = fault
+			assert_true(await architecture.register_model_instance(model))
+			assert_true(await architecture.register_utility_instance(store))
+			var data: Dictionary = architecture.get_global_snapshot()["snapshot"]
+			data["models"]["concurrent_restore_first_model"]["value"] = 10
+			data["command_history"]["undo"] = [
+				{ "id": "target" },
+			]
+			var result: Dictionary = await architecture.restore_global_snapshot_async(data, _builder_with_default) if use_async else architecture.restore_global_snapshot(data, _builder_with_default)
+			assert_eq(
+				GFVariantData.get_option_bool(result, "ok"),
+				fault.is_empty()
+			)
+			assert_eq(
+				model.value,
+				10 if fault.is_empty() else 7
+			)
+			var live: Dictionary = store.serialize_full_history(null)
+			assert_true(
+				is_same(
+					live["data"]["undo"][0]["id"],
+					"target" if fault.is_empty() else "baseline"
+				)
+			)
+			assert_true(store.candidate == null)
+			assert_false(store.reserved)
+			if fault in [
+				"missing",
+				"arity",
+				"no_readback",
+			]:
+				assert_eq(store.commit_calls, 0)
+				assert_eq(store.deserialize_calls, 0)
+				assert_true(model.writes.is_empty())
+				if fault != "no_readback":
+					var models: Dictionary = data["models"]
+					var denied: Dictionary = await architecture.restore_all_models_state_async(models) if use_async else architecture.restore_all_models_state(models)
+					assert_false(GFVariantData.get_option_bool(denied, "ok"))
+					assert_true(model.writes.is_empty())
+					assert_false(store.reserved)
+			else:
+				assert_eq(store.commit_calls, 1)
+				assert_eq(
+					GFVariantData.get_option_bool(result, "rolled_back"),
+					fault == "reject"
+				)
+			architecture.dispose()
+
+
+func test_failed_restore_never_grants_execution_even_when_the_old_entry_changed() -> void:
+	for use_async: bool in [false, true]:
+		for invalidated: bool in [false, true]:
+			for target_stack: String in ["undo", "redo"]:
+				await _check_failed_candidate(
+					use_async,
+					invalidated,
+					target_stack
+				)
+
+
+func _check_failed_candidate(
+	use_async: bool,
+	invalidated: bool,
+	target_stack: String
+) -> void:
+	var architecture: GFArchitecture = GFArchitecture.new()
+	var history: GFCommandHistoryUtility = GFCommandHistoryUtility.new()
+	var model: ConcurrentRestoreFirstModel = ConcurrentRestoreFirstModel.new()
+	model.value = 7
+	assert_true(await architecture.register_model_instance(model))
+	assert_true(await architecture.register_utility_instance(history))
+	var old: GFUndoableCommand = _builder_with_default({ "snapshot": 7 })
+	history.record(old)
+	if target_stack == "undo":
+		assert_true(history.undo_last())
+	var data: Dictionary = architecture.get_global_snapshot()["snapshot"]
+	data["models"]["concurrent_restore_first_model"]["value"] = 10
+	data["command_history"] = { "undo": [], "redo": [] }
+	data["command_history"][target_stack] = [
+		{ "snapshot": 9 },
+	]
+	var notices: Array[Dictionary] = []
+	var _connected: int = history.history_changed.connect(
+		func(state: Dictionary) -> void:
+			notices.append(state)
+	)
+	var builder: Callable = func(_row: Dictionary) -> GFUndoableCommand:
+		if invalidated:
+			var capture: GFUndoSnapshotOperation = old.begin_set_snapshot(GFUndoSnapshotSource.take_exclusive(100))
+			var _cancelled: bool = capture.cancel()
+		var bad: RejectedValueCommand = RejectedValueCommand.new()
+		bad.model = model
+		var _captured: Dictionary = bad.try_set_snapshot_blocking(-99)
+		return bad
+	var result: Dictionary = await architecture.restore_global_snapshot_async(data, builder) if use_async else architecture.restore_global_snapshot(data, builder)
+	assert_false(GFVariantData.get_option_bool(result, "ok"))
+	assert_eq(
+		GFVariantData.get_option_bool(result, "rolled_back"),
+		not invalidated
+	)
+	assert_eq(
+		notices.size(),
+		1
+	)
+	assert_false(history.is_processing_operation)
+	var was_undo: bool = target_stack == "undo"
+	var originals: Array[GFUndoableCommand] = history.get_redo_history() if was_undo else history.get_undo_history()
+	assert_eq(
+		originals,
+		[old]
+	)
+	assert_eq(
+		history.undo_count,
+		0 if was_undo else 1
+	)
+	assert_eq(
+		history.redo_count,
+		1 if was_undo else 0
+	)
+	if not notices.is_empty():
+		assert_eq(
+			GFVariantData.get_option_int(
+				notices[0],
+				"undo_count"
+			),
+			history.undo_count
+		)
+		assert_eq(
+			GFVariantData.get_option_int(
+				notices[0],
+				"redo_count"
+			),
+			history.redo_count
+		)
+	assert_false(history.undo_last() if was_undo else history.redo())
+	assert_eq(model.value, 7)
+	architecture.dispose()
+
+
+func test_history_resets_while_models_are_yielding_retire_every_watcher() -> void:
+	for action: String in [
+		"init",
+		"dispose",
+		"parent",
+	]:
+		for scope: String in [
+			"models",
+			"global",
+			"history",
+		]:
+			await _check_reset_during_restore(action, scope)
+
+
+func _check_reset_during_restore(action: String, scope: String) -> void:
+	var parent: GFArchitecture = GFArchitecture.new()
+	var child: GFArchitecture = GFArchitecture.new(parent)
+	var history: GFCommandHistoryUtility = GFCommandHistoryUtility.new()
+	var first: ConcurrentRestoreFirstModel = ConcurrentRestoreFirstModel.new()
+	var second: ConcurrentRestoreSecondModel = ConcurrentRestoreSecondModel.new()
+	assert_true(await child.register_model_instance(first))
+	assert_true(await child.register_model_instance(second))
+	assert_true(await parent.register_utility_instance(history))
+	var original: GFUndoableCommand = _builder_with_default({ "snapshot": 7 })
+	var ref: WeakRef = weakref(original)
+	history.record(original)
+	assert_eq(
+		original.undo_readiness_changed.get_connections().size(),
+		1
+	)
+	original = null
+	var before: int = GFVariantData.get_option_int(
+		history.get_history_state(),
+		"revision"
+	)
+	var notices: Array[Dictionary] = []
+	var _connected: int = history.history_changed.connect(
+		func(state: Dictionary) -> void:
+			notices.append(state)
+	)
+	var reset: Callable = func() -> void:
+		assert_true(history.is_processing_operation)
+		match action:
+			"init":
+				history.init()
+			"dispose":
+				history.dispose()
+			"parent":
+				parent.dispose()
+	var data: Dictionary = child.get_global_snapshot()["snapshot"]
+	data["models"]["concurrent_restore_first_model"]["value"] = 42
+	data["models"]["concurrent_restore_second_model"]["value"] = 43
+	if scope == "global":
+		var _removed: bool = data.erase("command_history")
+	var limit: Dictionary = { "max_models_per_frame": 1 }
+	reset.call_deferred()
+	var result: Dictionary
+	if scope == "models":
+		var models: Dictionary = data["models"]
+		result = await child.restore_all_models_state_async(models, limit)
+	else:
+		result = await child.restore_global_snapshot_async(
+			data,
+			_builder_with_default,
+			limit
+		)
+	assert_eq(
+		GFVariantData.get_option_bool(result, "ok"),
+		scope != "history"
+	)
+	assert_false(history.is_processing_operation)
+	assert_eq(history.undo_count, 0)
+	assert_eq(
+		notices.size(),
+		1
+	)
+	if not notices.is_empty():
+		assert_eq(
+			GFVariantData.get_option_int(
+				notices[0],
+				"undo_count"
+			),
+			0
+		)
+		assert_false(
+			GFVariantData.get_option_bool(
+				notices[0],
+				"is_processing_operation"
+			)
+		)
+		assert_gt(
+			GFVariantData.get_option_int(
+				notices[0],
+				"revision"
+			),
+			before
+		)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_true(
+		ref.get_ref() == null,
+		str([scope, action])
+	)
+	child.dispose()
+	if not parent.is_disposed():
+		parent.dispose()
+
+
 func test_history_panel_sees_the_committed_stack_until_one_final_restore_notification() -> void:
 	for outcome: String in [
 		"success",
@@ -4004,6 +4264,9 @@ class AsyncCaptureModelPeer extends GFModel:
 
 class StableHistoryUtility extends GFUtility:
 	var reserved: bool = false
+	var candidate: Variant = null
+	var writer_fault: String = ""
+	var commit_calls: int = 0
 	var deserialize_calls: int = 0
 	var _state: Dictionary = {
 		"undo": [
@@ -4025,14 +4288,40 @@ class StableHistoryUtility extends GFUtility:
 		if reserved:
 			return {}
 		reserved = true
-		return {
+		var writer: Dictionary = {
 			"release": _release_writer,
+			"commit": _commit_candidate,
+			"readback": _readback,
 			"apply": Callable(self, "deserialize_full_history"),
 			"checkpoint": create_history_checkpoint,
 		}
+		if writer_fault == "arity":
+			writer["commit"] = func(_value: int) -> bool:
+				return true
+		if writer_fault == "missing":
+			var _removed: bool = writer.erase("commit")
+		if writer_fault == "no_readback":
+			var _removed: bool = writer.erase("readback")
+		return writer
+
+
+	func _readback() -> Dictionary:
+		if candidate == null:
+			return serialize_full_history(null)
+		return { "ok": true, "data": candidate }
+
+
+	func _commit_candidate() -> bool:
+		commit_calls += 1
+		if candidate == null or writer_fault == "reject":
+			return false
+		_state = candidate
+		candidate = null
+		return true
 
 
 	func _release_writer(_phase: StringName) -> bool:
+		candidate = null
 		reserved = false
 		return true
 
@@ -4048,8 +4337,9 @@ class StableHistoryUtility extends GFUtility:
 	func create_history_checkpoint() -> Dictionary:
 		var before: Dictionary = _state
 		var matches: Callable = func() -> bool:
-			return is_same(_state, before)
+			return candidate == null and is_same(_state, before)
 		var restore: Callable = func() -> bool:
+			candidate = null
 			_state = before
 			return true
 		return { "matches": matches, "restore": restore }
@@ -4061,7 +4351,7 @@ class StableHistoryUtility extends GFUtility:
 		_budget: GFExecutionBudget
 	) -> Dictionary:
 		deserialize_calls += 1
-		_state = data.duplicate(true)
+		candidate = data.duplicate(true)
 		return { "ok": true }
 
 
@@ -4093,14 +4383,14 @@ class CommitRejectingHistoryUtility extends StableHistoryUtility:
 		if not undo_entries.is_empty() and undo_entries[0] is Dictionary:
 			first_entry = undo_entries[0]
 		if GFVariantData.get_option_string(first_entry, "id") == "target":
-			_state = {
+			candidate = {
 				"undo": [
 					{ "id": "corrupted" },
 				],
 				"redo": [],
 			}
 			return { "ok": true }
-		_state = data.duplicate(true)
+		candidate = data.duplicate(true)
 		return { "ok": true }
 
 
@@ -4113,9 +4403,10 @@ class InvalidCheckpointHistory extends CommitRejectingHistoryUtility:
 		var matches: Callable = func() -> Variant:
 			if mode == "invalid_result":
 				return 1
-			return is_same(_state, before)
+			return candidate == null and is_same(_state, before)
 		var restore: Callable = func() -> bool:
 			restore_calls += 1
+			candidate = null
 			_state = before.duplicate(true) if mode == "value_only" else before
 			return mode != "rejected"
 		if mode == "arity":
@@ -4319,8 +4610,8 @@ class VerifyReplacingHistoryUtility extends StableHistoryUtility:
 		return result
 
 
-	func serialize_full_history(_budget: GFExecutionBudget) -> Dictionary:
-		var snapshot: Dictionary = super.serialize_full_history(_budget)
+	func _readback() -> Dictionary:
+		var snapshot: Dictionary = super._readback()
 		if not _replace_during_verify or replacement == null:
 			return snapshot
 		_replace_during_verify = false
@@ -4596,6 +4887,8 @@ class CustomTransferBase extends RefCounted:
 		reserved = true
 		return {
 			"release": _release_writer,
+			"commit": _unexpected,
+			"readback": serialize_full_history.bind(null),
 			"apply": Callable(self, "deserialize_full_history"),
 			"checkpoint": create_history_checkpoint,
 		}
@@ -4746,6 +5039,18 @@ class UnstableCaptureModel extends GFModel:
 	func to_dict() -> Dictionary:
 		reads += 1
 		return { "value": reads }
+
+
+class RejectedValueCommand extends GFUndoableCommand:
+	var model: ConcurrentRestoreFirstModel
+
+	func undo() -> Variant:
+		model.value = get_snapshot()
+		return true
+
+
+	func execute() -> Variant:
+		return undo()
 
 
 class PendingDelta extends GFUndoableCommand:
