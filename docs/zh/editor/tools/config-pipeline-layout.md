@@ -53,7 +53,7 @@ source.parse_options = {
 
 物理来源和逻辑路径一起进入校验报告。结构化布局与普通布局共享输入、节点、深度和工作量预算；工作台的预览限制继续适用。
 
-## XLSX 工作表身份与关系
+## XLSX 工作表身份与关系 {#xlsx-sheet-identity}
 
 GF 当前的严格 XLSX 导入仅支持 UTF-8。[OPC 允许 UTF-8 与 UTF-16](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/opc/packaging-errors)，[XML 规范要求编码声明与实际编码一致](https://www.w3.org/TR/xml/#charencoding)。合法的 UTF-16 部件也会收到 GF 暂不支持该编码的提示。请将部件的原始字节和声明一起转换为 UTF-8。
 
