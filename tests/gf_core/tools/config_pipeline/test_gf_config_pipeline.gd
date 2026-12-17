@@ -1573,6 +1573,151 @@ func _check_non_data_tab(kind: String) -> void:
 			assert_true(str(result.get("error")).contains("Chart"))
 
 
+func test_xlsx_attribute_whitespace_precedes_references_and_never_overwrites_ambiguous_sheets() -> void:
+	var root: String = "user://gf_sheet_names_" + GFUuid.generate_v4()
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.table_name = &"items"
+	source.schema = _make_item_schema()
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = &"items"
+	profile.output_path = _track_path(root + ".tres")
+	profile.sources.append(source)
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var options: Dictionary = { "strict": true, "write_manifest": false }
+	var rows: Array[PackedStringArray] = [
+		PackedStringArray(
+			[
+				"id",
+				"name",
+				"power",
+			]
+		),
+		PackedStringArray(
+			[
+				"1",
+				"HELLO",
+				"9",
+			]
+		),
+	]
+	var workbook: String = _xlsx_workbook_xml("First").replace("</sheets>", """<sheet name='Second' sheetId="2" r:id="rId2"/></sheets>""")
+	var parts: Dictionary = {
+		"relationships": _xlsx_workbook_relationships_xml().replace(
+			"</Relationships>",
+			_worksheet_relation(2) + "</Relationships>"
+		),
+		"second_sheet": _xlsx_sheet_xml(rows).replace("HELLO", "SECOND"),
+	}
+	var digest: String = ""
+	var cases: Array[Array] = [
+		[
+			" ",
+			"&#9;",
+			{ "sheet_name": "Game Data" },
+			true,
+		],
+		[
+			"\t",
+			"&#x9;",
+			{
+				"sheet_names": ["Game Data"],
+			},
+			true,
+		],
+		[
+			"\n",
+			"&#10;",
+			{ "sheet_name": "Game Data" },
+			true,
+		],
+		[
+			"\r\n",
+			"&#13;",
+			{ "sheet_name": "Game Data" },
+			true,
+		],
+		[
+			"\r",
+			"&#9;",
+			{},
+			true,
+		],
+		[
+			"\t",
+			" ",
+			{ "sheet_name": "Game Data" },
+			false,
+		],
+		[
+			" ",
+			"\t",
+			{ "sheet_name": "Game Data" },
+			false,
+		],
+		[
+			"\n",
+			" ",
+			{
+				"sheet_names": ["Game Data"],
+			},
+			false,
+		],
+		[
+			" ",
+			"\r\n",
+			{ "sheet_index": 1 },
+			false,
+		],
+		[
+			"\r",
+			" ",
+			{},
+			false,
+		],
+	]
+	for item: Array in cases:
+		parts["workbook"] = workbook.replace(
+			"First",
+			"Game%sData" % item[0]
+		).replace(
+			"Second",
+			"Game%sData" % item[1]
+		)
+		source.source_path = _write_xlsx_with_xml_overrides(
+			root + ".xlsx",
+			"Items",
+			rows,
+			parts
+		)
+		source.parse_options = item[2]
+		var accepted: bool = item[3]
+		for dry: bool in [true, false]:
+			options["dry_run"] = dry
+			var result: Dictionary = pipeline.export_profile(profile, options)
+			assert_eq(
+				GFVariantData.get_option_bool(result, "success"),
+				accepted,
+				str([item, result.get("error")])
+			)
+		if accepted:
+			digest = FileAccess.get_sha256(profile.output_path)
+		else:
+			assert_eq(
+				FileAccess.get_sha256(profile.output_path),
+				digest
+			)
+		var database: GFConfigDatabaseResource = _load_database_resource(profile.output_path)
+		assert_not_null(database)
+		if database != null:
+			assert_eq(
+				GFVariantData.get_option_string(
+					database.tables[0].records[0],
+					"name"
+				),
+				"HELLO"
+			)
+
+
 func test_xlsx_selectors_share_one_validated_sheet_identity() -> void:
 	var second: String = '<sheet name="Second" sheetId="2" r:id="rId2"/>'
 	var workbook: String = _xlsx_workbook_xml("First").replace(

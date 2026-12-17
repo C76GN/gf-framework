@@ -26,7 +26,7 @@ const STAGE_ID: String = "gf.config.layout.builtin"
 ## @api public
 ## [br]
 ## @since 9.0.0
-const IMPLEMENTATION_VERSION: int = 21
+const IMPLEMENTATION_VERSION: int = 22
 
 ## XLSX 单个 ZIP 条目默认允许的压缩或解压字节数。
 ## [br]
@@ -2497,6 +2497,18 @@ func _prepare_xlsx_xml(
 			if element == null:
 				return PackedByteArray()
 			position = element.get_end()
+			# 标签内的字面空白先按 XML 规则处理。正文、CDATA 和 &#9; 等引用保持原样。
+			var raw: String = element.get_string()
+			var normalized: String = raw.replace("\r\n", " ").replace("\r", " ").replace("\n", " ").replace("\t", " ")
+			if raw != normalized:
+				var _prefix: bool = pieces.append(
+					xml.substr(
+						start,
+						offset - start
+					)
+				)
+				var _tag: bool = pieces.append(normalized)
+				start = position
 			var ref: RegExMatch = reference.search(
 				xml,
 				offset,
