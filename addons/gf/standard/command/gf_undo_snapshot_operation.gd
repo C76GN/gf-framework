@@ -364,7 +364,11 @@ func _run(slice: GFExecutionBudget) -> void:
 				break
 	# 单步耗尽也可能经过时钟或视图回调。丢弃本次预算前记下取消。
 	if _status == &"pending":
-		var _resumable: bool = _check_boundary(slice, false)
+		var _resumable: bool = _check_boundary(
+			slice,
+			frame,
+			false
+		)
 	_running = false
 
 
@@ -459,7 +463,11 @@ func _commit(slice: GFExecutionBudget, frame: GFExecutionBudget.OperationAllowan
 		_fail("superseded")
 		return
 	# 最后一个项目回调已返回。先核对已解绑的来源，再同步裁决当前两个来源。
-	if not _check_boundary(slice, true):
+	if not _check_boundary(
+		slice,
+		frame,
+		true
+	):
 		return
 	if not _publish.call(self, _capture):
 		if not _report["ok"]:
@@ -473,7 +481,11 @@ func _commit(slice: GFExecutionBudget, frame: GFExecutionBudget.OperationAllowan
 ## 先处理已解绑的来源，再以同一个锁内检查划定本帧结束或取得提交资格的时点。
 ## [br]
 ## @api private
-func _check_boundary(slice: GFExecutionBudget, publish: bool) -> bool:
+func _check_boundary(
+	slice: GFExecutionBudget,
+	frame: GFExecutionBudget.OperationAllowance,
+	publish: bool
+) -> bool:
 	# 帧预留失败也必须先确认整次期限，避免把已超时的操作和历史锁留给下一帧。
 	if _total != null and not _total.check_time_for_framework():
 		_interrupt(_total)
@@ -485,8 +497,16 @@ func _check_boundary(slice: GFExecutionBudget, publish: bool) -> bool:
 		return false
 	if _interrupted_by_rebinding(slice):
 		return false
-	var total_reason: StringName = GFExecutionBudget.rejection_for_framework(_total, _total_violations)
-	var frame_reason: StringName = GFExecutionBudget.rejection_for_framework(slice, _frame_violations)
+	var total_reason: StringName = GFExecutionBudget.rejection_for_framework(
+		_total,
+		_total_violations,
+		_allowance
+	)
+	var frame_reason: StringName = GFExecutionBudget.rejection_for_framework(
+		slice,
+		_frame_violations,
+		frame
+	)
 	var can_resume: bool = frame_reason in [&"step_limit_exceeded", &"time_limit_exceeded"]
 	var frame_failed: bool = frame_reason != &"" and not can_resume
 	if total_reason != &"" or frame_failed:

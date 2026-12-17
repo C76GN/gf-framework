@@ -457,7 +457,7 @@ func test_invalid_history_graph_is_rejected_before_building_or_writing_models() 
 					{ "snapshot": item },
 				],
 			}
-			var checked: Dictionary = history.validate_full_history(target)
+			var checked: Dictionary = history.validate_full_history(target, _builder_with_default)
 			if not is_same(item, too_deep) and not is_same(item, bad_key):
 				assert_false(GFVariantData.get_option_bool(checked, "ok"))
 				assert_eq(
@@ -511,6 +511,162 @@ func _builder_with_default(row: Dictionary, _context: int = 1) -> GFUndoableComm
 	return cmd if result["ok"] else null
 
 
+func test_custom_store_checks_argument_types_before_writes_and_releases_each_gate() -> void:
+	for store: CustomTransferBase in [
+		BadValidatePayload.new(),
+		BadValidateBuilder.new(),
+		BadBudgetType.new(),
+		OldValidateStore.new(),
+		BadTypedPayload.new(),
+	]:
+		var architecture: GFArchitecture = GFArchitecture.new()
+		var model: ConcurrentRestoreFirstModel = ConcurrentRestoreFirstModel.new()
+		model.value = 2
+		assert_true(await architecture.register_model_instance(model))
+		assert_true(architecture.register_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE, store))
+		var saved: Dictionary = architecture.get_global_snapshot()
+		var data: Dictionary = saved["snapshot"]
+		data["models"]["concurrent_restore_first_model"]["value"] = 99
+		for use_async: bool in [false, true]:
+			var result: Dictionary
+			if use_async:
+				result = await architecture.restore_global_snapshot_async(data, _builder_with_default)
+			else:
+				result = architecture.restore_global_snapshot(data, _builder_with_default)
+			assert_true(
+				is_same(
+					result.get("ok"),
+					false
+				)
+			)
+			assert_true(
+				is_same(
+					result.get("phase"),
+					&"validate"
+				)
+			)
+			assert_eq(store.checkpoints, 0)
+			assert_eq(model.value, 2)
+			assert_true(model.writes.is_empty())
+			assert_true(
+				is_same(
+					architecture.get_global_snapshot().get("ok"),
+					true
+				)
+			)
+			assert_true(
+				is_same(
+					architecture.get_all_models_state().get("ok"),
+					true
+				)
+			)
+		architecture.dispose()
+
+
+func test_custom_store_interrupted_receipts_roll_back_and_unlock() -> void:
+	for use_async: bool in [false, true]:
+		var architecture: GFArchitecture = GFArchitecture.new()
+		var model: ConcurrentRestoreFirstModel = ConcurrentRestoreFirstModel.new()
+		model.value = 2
+		var store: BrokenReceiptStore = BrokenReceiptStore.new()
+		assert_true(await architecture.register_model_instance(model))
+		assert_true(await architecture.register_utility_instance(store))
+		var saved: Dictionary = architecture.get_global_snapshot()
+		var data: Dictionary = GFVariantData.get_option_dictionary(saved, "snapshot")
+		data["models"]["concurrent_restore_first_model"]["value"] = 99
+		data["command_history"]["undo"] = []
+		for at_validation: bool in [true, false]:
+			store.break_validation = at_validation
+			var result: Dictionary
+			if use_async:
+				result = await architecture.restore_global_snapshot_async(data, _builder_with_default)
+			else:
+				result = architecture.restore_global_snapshot(data, _builder_with_default)
+			assert_true(
+				is_same(
+					result.get("ok"),
+					false
+				)
+			)
+			assert_true(
+				is_same(
+					result.get("rolled_back"),
+					not at_validation
+				)
+			)
+			assert_eq(model.value, 2)
+			if at_validation:
+				assert_true(model.writes.is_empty())
+			else:
+				assert_eq(
+					model.writes,
+					[99, 2]
+				)
+			assert_eq(
+				architecture.get_global_snapshot(),
+				saved
+			)
+		architecture.dispose()
+
+
+func test_custom_store_preflights_the_decoded_builder_input_without_building() -> void:
+	var architecture: GFArchitecture = GFArchitecture.new()
+	var history: IndexedHistory = IndexedHistory.new()
+	assert_true(await architecture.register_utility_instance(history))
+	var target: Dictionary = {
+		"format_version": 1,
+		"models": {},
+		"command_history": {
+			"undo": ["a"],
+			"redo": [],
+			"rows": { "a": 3 },
+		},
+	}
+	var rejected: Dictionary = architecture.restore_global_snapshot(target, _invalid_builder_argument)
+	assert_true(
+		is_same(
+			rejected.get("phase"),
+			&"validate"
+		)
+	)
+	assert_eq(history.deserialize_calls, 0)
+	var result: Dictionary = await architecture.restore_global_snapshot_async(target, _builder_typed_dictionary)
+	assert_true(
+		is_same(
+			result.get("ok"),
+			true
+		)
+	)
+	assert_eq(history.deserialize_calls, 1)
+	assert_true(
+		is_same(
+			history.command.get_snapshot(),
+			3
+		)
+	)
+	assert_eq(
+		GFVariantData.get_option_dictionary(
+			architecture.get_global_snapshot(),
+			"snapshot"
+		),
+		target
+	)
+	var unsupported: Dictionary = await architecture.get_global_snapshot_async({ "history_steps_per_frame": 2 })
+	assert_true(
+		is_same(
+			unsupported.get("ok"),
+			false
+		)
+	)
+	assert_true(
+		is_same(
+			architecture.get_global_snapshot().get("ok"),
+			true
+		)
+	)
+	architecture.dispose()
+
+
 func test_global_restore_rejects_invalid_builders_and_each_oversized_stack_before_notifications() -> void:
 	for use_async: bool in [false, true]:
 		var architecture: GFArchitecture = GFArchitecture.new()
@@ -559,7 +715,7 @@ func test_global_restore_rejects_invalid_builders_and_each_oversized_stack_befor
 		for key: String in ["undo", "redo"]:
 			var stack: Array = payload[key]
 			stack.append({ "snapshot": 13 })
-			var checked: Dictionary = history.validate_full_history(payload)
+			var checked: Dictionary = history.validate_full_history(payload, unexpected)
 			assert_eq(
 				GFVariantData.get_option_string(checked, "error_kind"),
 				"history_capacity_exceeded"
@@ -600,6 +756,309 @@ func test_global_restore_rejects_invalid_builders_and_each_oversized_stack_befor
 			2
 		)
 		architecture.dispose()
+
+
+func test_model_projection_round_trips_at_the_old_vector_expansion_boundary() -> void:
+	var architecture: GFArchitecture = GFArchitecture.new()
+	var model: VectorPayloadModel = VectorPayloadModel.new()
+	assert_true(await architecture.register_model_instance(model))
+	assert_true(architecture.configure_global_history_limits({ "max_nodes": 1 }))
+	for count: int in [4095, 4096]:
+		var items: Array = []
+		assert_eq(
+			items.resize(count),
+			OK
+		)
+		items.fill(
+			Vector3(
+				1,
+				2,
+				3
+			)
+		)
+		model.value = items
+		var saved: Dictionary = architecture.get_global_snapshot()
+		var other: Dictionary = await architecture.get_global_snapshot_async()
+		assert_true(
+			is_same(
+				saved.get("ok"),
+				true
+			)
+		)
+		assert_eq(other, saved)
+		var data: Dictionary = saved["snapshot"]
+		var values: Array = data["models"]["vectors"]["value"]
+		assert_eq(
+			values.size(),
+			count
+		)
+		var first: Dictionary = values.front()
+		var last: Dictionary = values.back()
+		assert_eq(
+			first,
+			{
+				"x": 1.0,
+				"y": 2.0,
+				"z": 3.0,
+			}
+		)
+		assert_eq(last, first)
+		var small: Dictionary = {
+			"format_version": 1,
+			"models": {
+				"vectors": { "value": 3 },
+			},
+		}
+		assert_true(
+			is_same(
+				architecture.restore_global_snapshot(data).get("ok"),
+				true
+			)
+		)
+		assert_eq(
+			GFVariantData.as_array(model.value),
+			values
+		)
+		model.value = items
+		var reduced: Dictionary = await architecture.restore_global_snapshot_async(small)
+		assert_true(
+			is_same(
+				reduced.get("ok"),
+				true
+			)
+		)
+		assert_true(is_same(model.value, 3))
+		var restored: Dictionary = await architecture.restore_global_snapshot_async(data)
+		assert_true(
+			is_same(
+				restored.get("ok"),
+				true
+			)
+		)
+		assert_eq(
+			GFVariantData.as_array(model.value),
+			values
+		)
+	architecture.dispose()
+
+
+func test_model_limits_count_projected_nodes_and_restore_the_original_live_types() -> void:
+	var architecture: GFArchitecture = GFArchitecture.new()
+	var model: VectorPayloadModel = VectorPayloadModel.new()
+	assert_true(await architecture.register_model_instance(model))
+	for bad: Dictionary in [
+		{ "max_depth": 49 },
+		{ "max_nodes": 0 },
+		{ "max_bytes": true },
+		{ "other": 1 },
+	]:
+		assert_false(architecture.configure_model_snapshot_limits(bad))
+	var items: Array = []
+	assert_eq(
+		items.resize(4096),
+		OK
+	)
+	items.fill(
+		Vector3(
+			1,
+			2,
+			3
+		)
+	)
+	model.value = items
+	assert_true(architecture.configure_model_snapshot_limits({ "max_nodes": 16_386 }))
+	var saved: Dictionary = architecture.get_all_models_state()
+	assert_true(
+		is_same(
+			saved.get("ok"),
+			true
+		)
+	)
+	assert_true(architecture.configure_model_snapshot_limits({ "max_nodes": 16_385 }))
+	var failed: Dictionary = await architecture.get_all_models_state_async()
+	assert_true(
+		is_same(
+			failed.get("ok"),
+			false
+		)
+	)
+	assert_false(failed.has("snapshot"))
+	assert_true(
+		is_same(
+			architecture.get_global_snapshot().get("ok"),
+			false
+		)
+	)
+	model.value = 3
+	var target: Dictionary = saved["snapshot"]
+	assert_true(
+		is_same(
+			architecture.restore_all_models_state(target).get("ok"),
+			false
+		)
+	)
+	assert_true(is_same(model.value, 3))
+	assert_true(architecture.configure_model_snapshot_limits({}))
+	model.value = items
+	var history: BrokenReceiptStore = BrokenReceiptStore.new()
+	assert_true(await architecture.register_utility_instance(history))
+	var snapshot: Dictionary = architecture.get_global_snapshot()["snapshot"]
+	snapshot["models"]["vectors"]["value"] = 3
+	var reverted: Dictionary = await architecture.restore_global_snapshot_async(snapshot, _builder_with_default)
+	assert_true(
+		is_same(
+			reverted.get("rolled_back"),
+			true
+		)
+	)
+	assert_eq(
+		GFVariantData.as_array(model.value),
+		items
+	)
+	assert_true(model.value[0] is Vector3)
+	architecture.dispose()
+
+
+func test_versioned_capture_spreads_both_transfer_and_json_work_across_frames() -> void:
+	var architecture: GFArchitecture = GFArchitecture.new()
+	var history: GFCommandHistoryUtility = GFCommandHistoryUtility.new()
+	assert_true(await architecture.register_utility_instance(history))
+	var command: GFUndoableCommand = GFUndoableCommand.new()
+	var values: Array = range(10_000)
+	values.append(
+		{
+			&"points": PackedVector3Array([Vector3.ONE, Vector3.ZERO]),
+		}
+	)
+	assert_true(
+		is_same(
+			command.try_set_snapshot_blocking(values).get("ok"),
+			true
+		)
+	)
+	history.record(command)
+	var frame: int = Engine.get_process_frames()
+	var frozen: Dictionary = await architecture.get_global_snapshot_async({ "max_models_per_frame": 1 })
+	assert_eq(
+		Engine.get_process_frames(),
+		frame
+	)
+	assert_true(
+		is_same(
+			frozen.get("ok"),
+			true
+		)
+	)
+	var options: Dictionary = { "history_steps_per_frame": 1024 }
+	var stepped: Dictionary = await architecture.get_global_snapshot_async(options)
+	assert_gt(
+		Engine.get_process_frames() - frame,
+		10
+	)
+	assert_eq(stepped, frozen)
+	assert_true(architecture.configure_global_history_limits({ "max_nodes": 8 }))
+	var rejected: Dictionary = await architecture.get_global_snapshot_async(options)
+	assert_true(
+		is_same(
+			rejected.get("ok"),
+			false
+		)
+	)
+	assert_false(rejected.has("snapshot"))
+	for invalid: Dictionary in [
+		{ "history_steps_per_frame": 0 },
+		{ "capture_retries": 1 },
+		{ "history_steps_per_frame": 1, "capture_retries": -1 },
+	]:
+		var result: Dictionary = await architecture.get_global_snapshot_async(invalid)
+		assert_true(
+			is_same(
+				result.get("phase"),
+				&"validate"
+			)
+		)
+	architecture.dispose()
+
+
+func test_versioned_capture_detects_model_and_history_changes_and_retries_only_when_requested() -> void:
+	var architecture: GFArchitecture = GFArchitecture.new()
+	var model: ConcurrentRestoreFirstModel = ConcurrentRestoreFirstModel.new()
+	var history: GFCommandHistoryUtility = GFCommandHistoryUtility.new()
+	assert_true(await architecture.register_model_instance(model))
+	assert_true(await architecture.register_utility_instance(history))
+	var command: GFUndoableCommand = GFUndoableCommand.new()
+	assert_true(
+		is_same(
+			command.try_set_snapshot_blocking(range(200)).get("ok"),
+			true
+		)
+	)
+	history.record(command)
+	var options: Dictionary = { "history_steps_per_frame": 128 }
+	var mutate: Callable = func() -> void:
+		assert_false(architecture.configure_model_snapshot_limits({ "max_nodes": 1 }))
+		assert_true(
+			is_same(
+				architecture.get_global_snapshot().get("phase"),
+				&"busy"
+			)
+		)
+		model.value = 7
+	mutate.call_deferred()
+	var changed: Dictionary = await architecture.get_global_snapshot_async(options)
+	assert_true(
+		is_same(
+			changed.get("phase"),
+			&"source_changed"
+		)
+	)
+	assert_false(changed.has("snapshot"))
+	command.try_set_snapshot_blocking.call_deferred(10)
+	var stale: Dictionary = await architecture.get_global_snapshot_async(options)
+	assert_true(
+		is_same(
+			stale.get("phase"),
+			&"source_changed"
+		)
+	)
+	assert_false(stale.has("snapshot"))
+	options["capture_retries"] = 1
+	history.clear.call_deferred()
+	var retried: Dictionary = await architecture.get_global_snapshot_async(options)
+	assert_true(
+		is_same(
+			retried.get("ok"),
+			true
+		)
+	)
+	assert_eq(
+		retried,
+		architecture.get_global_snapshot()
+	)
+	architecture.dispose()
+
+
+func test_versioned_capture_discards_every_unstable_attempt_and_stops_at_the_retry_limit() -> void:
+	var architecture: GFArchitecture = GFArchitecture.new()
+	var model: UnstableCaptureModel = UnstableCaptureModel.new()
+	assert_true(await architecture.register_model_instance(model))
+	var result: Dictionary = await architecture.get_global_snapshot_async({ "history_steps_per_frame": 1, "capture_retries": 2 })
+	assert_true(
+		is_same(
+			result.get("ok"),
+			false
+		)
+	)
+	assert_true(
+		is_same(
+			result.get("phase"),
+			&"source_changed"
+		)
+	)
+	assert_false(result.has("snapshot"))
+	assert_eq(model.reads, 6)
+	assert_true(architecture.configure_model_snapshot_limits({}))
+	architecture.dispose()
 
 
 func test_global_history_round_trip_above_the_general_json_node_limit() -> void:
@@ -2569,7 +3028,7 @@ class StableHistoryUtility extends GFUtility:
 		return { "ok": true, "data": _state.duplicate(true) }
 
 
-	func validate_full_history(data: Dictionary) -> Dictionary:
+	func validate_full_history(data: Dictionary, _command_builder: Callable) -> Dictionary:
 		return { "ok": data.get("undo") is Array and data.get("redo") is Array }
 
 
@@ -2600,7 +3059,7 @@ class LogHistoryUtility extends StableHistoryUtility:
 		_state = { "records": [], "position": 0 }
 
 
-	func validate_full_history(data: Dictionary) -> Dictionary:
+	func validate_full_history(data: Dictionary, _command_builder: Callable) -> Dictionary:
 		if invalid_receipt:
 			return { "ok": 1 }
 		if not data.get("records") is Array or not data.get("position") is int:
@@ -3072,3 +3531,148 @@ class RestoreReentrantCaptureModel extends GFModel:
 		var architecture: GFArchitecture = _get_architecture_or_null()
 		if architecture != null:
 			reentrant_result = architecture.get_global_snapshot()
+
+
+class CustomTransferBase extends RefCounted:
+	var checkpoints: int = 0
+
+	func serialize_full_history(_budget: GFExecutionBudget) -> Dictionary:
+		return { "ok": true, "data": {} }
+
+
+	func create_history_checkpoint() -> Dictionary:
+		checkpoints += 1
+		return { "matches": _unexpected, "restore": _unexpected }
+
+
+	func _unexpected() -> bool:
+		return false
+
+
+class UnexpectedTransfer extends CustomTransferBase:
+	func deserialize_full_history(
+		_data: Dictionary,
+		_builder: Callable,
+		_budget: GFExecutionBudget
+	) -> Dictionary:
+		return { "ok": true }
+
+
+class BadValidatePayload extends UnexpectedTransfer:
+	func validate_full_history(_data: Array, _builder: Callable) -> Dictionary:
+		return { "ok": true }
+
+
+class BadValidateBuilder extends UnexpectedTransfer:
+	func validate_full_history(_data: Dictionary, _builder: String) -> Dictionary:
+		return { "ok": true }
+
+
+class OldValidateStore extends UnexpectedTransfer:
+	func validate_full_history(_data: Dictionary) -> Dictionary:
+		return { "ok": true }
+
+
+class BadTypedPayload extends UnexpectedTransfer:
+	func validate_full_history(_data: Dictionary[String, int], _builder: Callable) -> Dictionary:
+		return { "ok": true }
+
+
+class BadBudgetType extends CustomTransferBase:
+	func validate_full_history(_data: Dictionary, _builder: Callable) -> Dictionary:
+		return { "ok": true }
+
+
+	func deserialize_full_history(
+		_data: Dictionary,
+		_builder: Callable,
+		_budget: int
+	) -> Dictionary:
+		return { "ok": true }
+
+
+class BrokenReceiptStore extends StableHistoryUtility:
+	var break_validation: bool = false
+
+	func validate_full_history(data: Dictionary, command_builder: Callable) -> Dictionary:
+		return {} if break_validation else super.validate_full_history(data, command_builder)
+
+
+	func deserialize_full_history(
+		data: Dictionary,
+		command_builder: Callable,
+		budget: GFExecutionBudget
+	) -> Dictionary:
+		var _applied: Dictionary = super.deserialize_full_history(
+			data,
+			command_builder,
+			budget
+		)
+		return {}
+
+
+class IndexedHistory extends StableHistoryUtility:
+	const ACCESS = preload("res://addons/gf/kernel/core/gf_variant_access.gd")
+	var command: GFUndoableCommand
+
+	func _decode(data: Dictionary) -> Dictionary[String, int]:
+		return { "snapshot": data["rows"][data["undo"][0]] }
+
+
+	func validate_full_history(data: Dictionary, command_builder: Callable) -> Dictionary:
+		var signature: Dictionary = ACCESS.check_call(
+			command_builder,
+			[TYPE_DICTIONARY]
+		)
+		if not signature["ok"]:
+			return { "ok": false }
+		var types: PackedStringArray = signature.get(
+			"dictionary_types",
+			PackedStringArray()
+		)
+		return {
+			"ok": ACCESS.accepts_dictionary(
+				_decode(data),
+				types
+			),
+		}
+
+
+	func deserialize_full_history(
+		data: Dictionary,
+		command_builder: Callable,
+		budget: GFExecutionBudget
+	) -> Dictionary:
+		command = command_builder.call(_decode(data))
+		return super.deserialize_full_history(
+			data,
+			command_builder,
+			budget
+		)
+
+
+class VectorPayloadModel extends GFModel:
+	var value: Variant
+
+	func get_save_key() -> StringName:
+		return &"vectors"
+
+
+	func to_dict() -> Dictionary:
+		return { "value": value }
+
+
+	func from_dict(data: Dictionary) -> void:
+		value = data["value"]
+
+
+class UnstableCaptureModel extends GFModel:
+	var reads: int = 0
+
+	func get_save_key() -> StringName:
+		return &"unstable"
+
+
+	func to_dict() -> Dictionary:
+		reads += 1
+		return { "value": reads }

@@ -44,13 +44,19 @@ if capture_result["ok"]:
 
 恢复采用 `validate → apply → commit` 事务。输入格式、稳定 Model key、命令历史能力或 `command_builder` 不合法时在 `validate` 阶段失败且不写状态；`restore_all_models_state*()` 与全局 restore 都要求快照 Model key 集合和当前可序列化 Model 精确一致，缺项、未知项或非 `String` key 均拒绝，不提供 partial restore。任一 Model 的 `from_dict()` 结果与目标不一致时，已经应用的 Model 会按相反顺序恢复到捕获的基线；命令历史提交失败时会同时回滚历史和所有 Model。每个业务回调之后以及全部 Model/历史回调完成后，事务都会重新核对 registry identity、save key 和整组最终状态，后序 Model 或历史回调不能回写已验证的前序 Model 后仍让 restore 成功。
 
-全局恢复要求历史与目标精确一致。同步和异步入口会在首次 Model 写入前核对构建器的可见签名、字典类型和两栈容量。标准历史服务分别检查撤销栈与重做栈，任一栈超过 `max_history_size` 时预检失败，不构建命令，也不发布临时历史。自定义存储的 `validate_full_history()` 也应拒绝需要裁剪的目标。只有[独立载入历史](../messaging/command-history/persistence.md)允许按容量裁剪。若构建器只能在实际调用时发现不兼容，提交失败会启动回滚，返回的错误包含历史条目位置。
+全局恢复要求历史与目标精确一致。同步和异步入口在首次 Model 写入前核对服务的可见方法签名，包括字典声明、构建器和空预算参数。历史服务按自己的编码核验实际构建器入参。标准历史服务分别检查撤销栈与重做栈，任一栈超过 `max_history_size` 时预检失败，不构建命令，也不发布临时历史。自定义存储的 `validate_full_history(data, command_builder)` 也应拒绝需要裁剪的目标。只有[独立载入历史](../messaging/command-history/persistence.md)允许按容量裁剪。若构建器只能在实际调用时发现不兼容，提交失败会启动回滚，返回的错误包含历史条目位置。
 
 四个 capture 与四个 restore 入口共享同一个 single-flight snapshot transaction gate：同步、异步、Model-only 与全局操作不能交错，`Model.to_dict()`、`Model.from_dict()` 或命令历史 callback 中重入任意 capture/restore 入口也会在继续读写前失败。restore 的 busy Result 保持 `{ ok = false, phase = &"busy", rolled_back = false, error }`；capture 的 busy Result 保持原有 `{ ok = false, error }` 契约并附加稳定的 `phase = &"busy"`，且绝不包含 `snapshot`。持有 gate 的全局操作只调用内部无锁 helper，不会把自己的 Model/历史步骤误判为新事务。事务完成后 generation owner 会统一释放，后续 capture 或 restore 可再次进入。
 
-capture 使用固定的两次观察协议，而不是“重试直到稳定”：先按注册顺序冻结 Model，并在全局捕获中随后冻结命令历史；再按相反顺序重新读取命令历史和所有 Model，要求两次 JSON 状态完全相同，同时在每个 callback 前后复核 registry identity 与稳定 key。这样，后序 `Model.to_dict()` 改写已经捕获的前序 Model，或 History serializer 改写任何 Model 时，捕获都会显式失败且不返回 `snapshot`。复核 callback 仍处于同一 snapshot gate 内，重入 capture/restore 只会得到 `busy` Result。
+默认捕获使用固定的两次观察。架构先按注册顺序冻结 Model，再冻结可选的命令历史。复核时按相反顺序重新读取历史和所有 Model，要求两次 JSON 状态完全相同，同时在每个 callback 前后复核 registry identity 与稳定 key。这样，后序 `Model.to_dict()` 改写已经捕获的前序 Model，或 History serializer 改写任何 Model 时，捕获都会显式失败且不返回 `snapshot`。复核 callback 仍处于同一 snapshot gate 内，重入 capture/restore 只会得到 `busy` Result。
 
 自定义历史服务的 `serialize_full_history(budget)` 必须返回含布尔 `ok` 的字典，成功时 `data` 为完整历史字典。`deserialize_full_history(data, builder, budget)` 也必须显式返回 `{"ok": true}` 或失败结果。架构事务在这两个调用中都显式传入 `null` 允许同步阻塞。同步与异步捕获、稳定性复核和回滚基线只接受成功载荷。提交先检查恢复结果，再比较读回值。即使目标恰好等于旧值，恢复失败也不会被当作成功。全局快照中 `command_history` 只保存载荷。
+
+### 每个 Model 的容量
+
+`GFArchitecture.configure_model_snapshot_limits(limits)` 为每个 Model 单独设置 JSON 预算。默认深度为 48，节点和集合项上限各为 131,072，输出上限为 4,194,304 字节。字段名、重置方式、配置时机与下表相同。历史的配置与 Model 相互独立。
+
+同步与异步保存、恢复目标、当前现场、提交读回及回滚复核都按投影后的数据计量。例如 `{"value": items}` 中有 4,096 个 `Vector3` 时，外层字典和数组占两个节点，每个向量占一个容器和三个分量，共 16,386 个节点。超限时捕获失败，结果中不会出现截断标记充当的存档。恢复前必须让预算同时容纳当前现场和目标。框架为回滚保留原始 Variant 类型。
 
 ### 全局历史容量
 
@@ -79,7 +85,7 @@ if not configured:
 
 参与含历史的全局恢复时，服务还要提供以下两项能力。同步和异步入口都在首次写入 Model 前完成预检并核验回滚凭证。缺少方法、预检失败、凭证格式错误或首次核验失败时返回 `phase = &"validate"`、`rolled_back = false`。普通保存和仅恢复 Model 无需这两个方法。
 
-1. `validate_full_history(data: Dictionary) -> Dictionary` 无副作用地检查目标载荷，返回含布尔 `ok` 的结果。可用 `error_kind`、`stack` 和 `index` 标明失败位置。内置服务要求 `undo` 与 `redo` 都是数组且条目都是字典，还会用传输时的纯数据规则和单条预算检查每条记录。事件日志服务可检查自己的 `records` 和 `position`。预检不调用构建器，命令的业务字段仍由项目校验。
+1. `validate_full_history(data: Dictionary, command_builder: Callable) -> Dictionary` 只预检，不调用构建器。结果中 `ok` 必须是布尔值，可用 `error_kind`、`stack` 和 `index` 标明失败位置。原单参数签名必须迁移。内置服务检查双栈及条目，核对构建器能否接收每个字典。按 ID 索引的服务应先解析记录，再核验解码后的字典类型。内核不把 ID 当作构建器参数。
 2. `create_history_checkpoint() -> Dictionary` 为本次事务固定原历史，返回两个无参 Callable。两者都要返回布尔值。
 
 - `matches` 无副作用地核对当前服务的原命令、顺序和数据版本，包括共享与独立引用关系。只比较序列化值无法完成核验。
@@ -89,7 +95,28 @@ if not configured:
 
 有限次数的读取无法为任意带写副作用的 getter 证明最终状态，因此 `Model.to_dict()` 与命令历史 `serialize_full_history(budget)` 的契约是：对整个快照域无副作用，并在同一 capture 事务中返回确定性结果。GF 不会为计数器、时间、随机值、惰性写缓存或跨对象改写做猜测式收敛；只要两次观察不同就 fail closed。成功 Result 表示正序冻结与反序复核观察到同一份 JSON 状态，不表示 GF 接受有副作用的 serializer。
 
-`get_all_models_state_async()`、`restore_all_models_state_async()`、`get_global_snapshot_async()` 与 `restore_global_snapshot_async()` 会按 `max_models_per_frame` 分帧物化或应用 Model；传 `0` 可关闭主动让帧。async capture 会在第一次 `await` 前完成全部 Model/命令历史的初始冻结与稳定性复核，分帧阶段不再重新调用业务对象；其 snapshot gate 会一直持有到最终 Result 提交，等待期间的 capture/restore 会 fail closed。等待期间若 Model 注册身份或稳定 key 改变，整个捕获显式失败，不会返回混合时点快照。`Model` 的字段如何序列化、命令字典如何恢复成具体实例、以及最终写入哪个存档文件，仍由项目层决定。
+`get_all_models_state_async()`、`restore_all_models_state_async()`、`get_global_snapshot_async()` 与 `restore_global_snapshot_async()` 按 `max_models_per_frame` 分帧物化或应用 Model，传 `0` 可关闭这部分让帧。默认捕获会在第一次等待前冻结并复核全部 Model 和历史。后续只物化已冻结的数据，注册身份或保存键变化会使捕获失败。所有模式都持有事务锁到结果确定，期间再次保存或恢复会返回 `busy`。
+
+### 显式分帧保存全局状态
+
+运行时自动保存可传入正整数 `history_steps_per_frame`，允许架构跨帧观察并在结束时复核来源。项目需要当前调用时点的状态时，省略这个选项和 `capture_retries`。
+
+```gdscript
+var result := await Gf.architecture.get_global_snapshot_async({
+	"max_models_per_frame": 2,
+	"history_steps_per_frame": 1024,
+	"capture_retries": 1,
+})
+if not result.ok:
+	return
+var snapshot: Dictionary = result.snapshot
+```
+
+分帧模式先记录历史版本，按批读取 Model，再逐帧复制历史、转换为 JSON。复制按历史操作的步数计费，转换按输入节点计费，两阶段分帧执行。单个命令序列化、单个 Model 投影和最终整组复核仍同步执行。步数不能保证单帧耗时，大量等值独立容器仍可能需要平方级比较。
+
+结束时重新核对 Model 的身份、保存键和投影值，以及服务、双栈和命令快照版本。来源变化会丢弃整次结果。`capture_retries` 指定额外尝试次数，默认零，必须为非负整数。重试从下一帧重新取样，耗尽时返回 `ok=false` 和 `phase=&"source_changed"`，不含 `snapshot`。项目序列化器应当只读，持续写入时应在状态稳定后再保存。与[独立分步保存](../messaging/command-history/persistence.md)相同，自定义 `serialize()` 依赖的项目字段和返回图须在操作期间保持稳定。直接通过其他引用写项目字段不会更新框架快照版本。
+
+自定义服务选择支持分帧保存时提供 `begin_global_history_capture()`，返回包含 `step` 和 `matches` 的字典。`step(steps)` 每次接收正整数，未完成时返回 `{"ok": false, "error_kind": "pending"}`，成功时交出独占、可跨帧读取的 `data` 字典。服务检测到来源变化时返回 `error_kind="source_changed"`。只读的 `matches()` 返回布尔值，覆盖所有会改变序列化结果的状态。缺少协议时该模式直接失败。
 
 全局快照载荷固定包含精确整数 `format_version: 1` 与 `models: Dictionary`，可选包含 `command_history: Dictionary`。restore 会拒绝缺少版本、bool/float/字符串形式的版本 `1`、旧式命令历史 Array、非字符串 Model key 或其他畸形载荷；本次变更不提供旧格式兼容层。迁移时应重新捕获存档，或由项目层先把旧数据转换成版本 `1` 且 Model key 集合完整的载荷，再调用 GF restore。
 

@@ -551,7 +551,7 @@ static func violation_revision_for_framework(budget: GFExecutionBudget) -> int:
 	return budget._violation_revision - int(budget._violated)
 
 
-## 裁决阶段只读取预算自身的状态，不调用可覆盖的检查、取消轮询或时钟。
+## 裁决时复核当前步数上限，不再轮询取消令牌或时钟。
 ## [br]
 ## @api framework_internal
 ## [br]
@@ -559,8 +559,14 @@ static func violation_revision_for_framework(budget: GFExecutionBudget) -> int:
 ## [br]
 ## @param revision: 操作开始时保存的违规记录。
 ## [br]
+## @param allowance: 本次执行累计的独立计费，防止预算被回调重置。
+## [br]
 ## @return 空名称表示当前可继续，否则返回违规原因。
-static func rejection_for_framework(budget: GFExecutionBudget, revision: int) -> StringName:
+static func rejection_for_framework(
+	budget: GFExecutionBudget,
+	revision: int,
+	allowance: OperationAllowance
+) -> StringName:
 	if budget == null:
 		return &""
 	if budget._violated:
@@ -569,6 +575,8 @@ static func rejection_for_framework(budget: GFExecutionBudget, revision: int) ->
 		return &"invalid_cancel_token"
 	if budget._violation_revision != revision:
 		return &"previous_violation"
+	if allowance != null and not allowance.within_steps(budget):
+		return &"step_limit_exceeded"
 	return &""
 
 
@@ -664,6 +672,11 @@ class OperationAllowance extends RefCounted:
 	## @api private
 	var _remaining: int = -1
 
+	## 包括入口已消耗的步数，不受外部 reset 影响。
+	## [br]
+	## @api private
+	var _charged: int = 0
+
 	## 原始时钟。
 	## [br]
 	## @api private
@@ -686,6 +699,7 @@ class OperationAllowance extends RefCounted:
 	## [br]
 	## @api private
 	func _init(budget: GFExecutionBudget) -> void:
+		_charged = budget._steps
 		if budget.max_steps > 0:
 			_remaining = maxi(
 				0,
@@ -705,6 +719,24 @@ class OperationAllowance extends RefCounted:
 	## @return 初始额度至少包含一种上限时为 true。
 	func is_bounded() -> bool:
 		return _remaining >= 0 or _duration > 0
+
+
+	## 最后一次项目回调也可以收紧额度。恰好等于上限的步骤仍可发布。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param budget: 对应的帧预算或整次预算。
+	## [br]
+	## @return 已计费步数仍在当前上限以内时返回 true。
+	func within_steps(budget: GFExecutionBudget) -> bool:
+		if budget.max_steps <= 0 or maxi(_charged, budget._steps) <= budget.max_steps:
+			return true
+		budget._mark_violation(
+			&"step_limit_exceeded",
+			"Execution step limit exceeded.",
+			null
+		)
+		return false
 
 
 	## 原始步数已经用完时，本帧在下一次预留前暂停。
@@ -767,6 +799,9 @@ class OperationAllowance extends RefCounted:
 	## @return 两套限制都允许本次工作时返回 true。
 	func consume(budget: GFExecutionBudget, amount: int) -> bool:
 		if not budget.consume_steps(amount):
+			return false
+		_charged += amount
+		if not within_steps(budget):
 			return false
 		if _remaining >= 0:
 			if amount > _remaining:

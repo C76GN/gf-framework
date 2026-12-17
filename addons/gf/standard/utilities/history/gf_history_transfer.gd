@@ -176,10 +176,19 @@ func unpack(data: Variant, full: bool) -> Array[Array]:
 ## [br]
 ## @param capacity: 每个栈允许精确恢复的条目数，零表示无限制。
 ## [br]
+## @param builder: 将要接收各条目的构建器。
+## [br]
 ## @return 预检结果和首个无效条目的位置。
 ## [br]
 ## @schema return: Dictionary with ok, error_kind, error_path, stack and index.
-func validate(data: Dictionary, capacity: int) -> Dictionary:
+func validate(
+	data: Dictionary,
+	capacity: int,
+	builder: Callable
+) -> Dictionary:
+	_check_builder(builder)
+	if not report["ok"]:
+		return report
 	var stacks: Array[Array] = unpack(data, true)
 	for stack: int in stacks.size():
 		if capacity > 0 and stacks[stack].size() > capacity:
@@ -193,6 +202,10 @@ func validate(data: Dictionary, capacity: int) -> Dictionary:
 				stack,
 				index
 			):
+				return report
+			if not _ACCESS.accepts_dictionary(row, _dictionary_types):
+				_locate(stack, index)
+				reject("builder_invalid")
 				return report
 			var checked: Dictionary = _DATA.check_storage(row, _ENTRY_LIMITS)
 			if not checked["ok"]:
@@ -227,17 +240,7 @@ func begin(
 	_inject = inject
 	restoring = inject.is_valid()
 	if restoring:
-		var signature: Dictionary = _ACCESS.check_call(
-			builder,
-			[TYPE_DICTIONARY]
-		)
-		if not signature["ok"]:
-			reject("builder_invalid")
-		else:
-			_dictionary_types = signature.get(
-				"dictionary_types",
-				PackedStringArray()
-			)
+		_check_builder(builder)
 
 
 ## 返回条目内路径。
@@ -388,6 +391,23 @@ func _check_ready(
 	reject("undo_not_ready")
 	push_error("[GFCommandHistoryUtility][command_history_utility.history_undo_not_ready] Cannot restore history before undo data is ready.")
 	return false
+
+
+## 预检与执行使用同一构建器协议，只有存储服务解释条目的编码。
+## [br]
+## @api private
+func _check_builder(builder: Callable) -> void:
+	var signature: Dictionary = _ACCESS.check_call(
+		builder,
+		[TYPE_DICTIONARY]
+	)
+	if not signature["ok"]:
+		reject("builder_invalid")
+	else:
+		_dictionary_types = signature.get(
+			"dictionary_types",
+			PackedStringArray()
+		)
 
 
 ## 先收集一条命令的数据，序列化器和构建器由项目保证单次调用开销可控。

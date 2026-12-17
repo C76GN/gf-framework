@@ -2,7 +2,7 @@
   "schema_version": 3,
   "catalog_version": "3.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "610b4934772eed6ac599a2d085e8c7f91619b8d48f72c9c836ebf8ddf549e398",
+  "source_digest": "f8645284cf46af7b7951eed425ee2a7b112ddbfaa42f5c262cff1535867c7d5c",
   "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
@@ -3167,6 +3167,13 @@
           "name": "restore_all_models_state_async",
           "signature": "func restore_all_models_state_async(data: Dictionary, options: Dictionary = {}) -> Dictionary",
           "summary": "分帧恢复所有已注册 Model 的数据。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "configure_model_snapshot_limits",
+          "signature": "func configure_model_snapshot_limits(limits: Dictionary) -> bool",
+          "summary": "为本架构的每个 Model 的快照配置 JSON 容量。保存、恢复、读回和回滚使用同一预算。",
           "visibility": "public"
         },
         {
@@ -20915,7 +20922,7 @@
         {
           "kind": "const",
           "name": "IMPLEMENTATION_VERSION",
-          "signature": "const IMPLEMENTATION_VERSION: int = 18",
+          "signature": "const IMPLEMENTATION_VERSION: int = 19",
           "summary": "Layout 阶段的实现版本；改变布局解析语义时递增。",
           "visibility": "public"
         },

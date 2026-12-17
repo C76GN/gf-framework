@@ -605,11 +605,17 @@ func get_redo_history() -> Array[GFUndoableCommand]:
 ## [br]
 ## @schema data: Dictionary containing undo and redo arrays of entry dictionaries.
 ## [br]
+## @param command_builder: 预检将要接收各条目的构建器，预检期间不会调用它。
+## [br]
 ## @return 结构检查结果。
 ## [br]
 ## @schema return: Dictionary with ok, error_kind, error_path, stack and index.
-func validate_full_history(data: Dictionary) -> Dictionary:
-	return _TRANSFER.new().validate(data, _max_history_size)
+func validate_full_history(data: Dictionary, command_builder: Callable) -> Dictionary:
+	return _TRANSFER.new().validate(
+		data,
+		_max_history_size,
+		command_builder
+	)
 
 
 ## 为一次全局恢复保留原命令、双栈顺序及快照版本。凭证只在当前生命周期内有效，不可序列化。
@@ -749,6 +755,30 @@ func deserialize_full_history(
 		),
 		budget
 	)
+
+
+## 向架构提供按步推进的双栈保存和最终版本检查。操作不锁定历史写入。
+## [br]
+## @api framework_internal
+## [br]
+## @return 忙碌时返回空字典。保存结果由服务独占交给投影器。
+## [br]
+## @schema return: step(positive_steps) returns the history Result with error_kind pending while active. matches() verifies the captured generation.
+func begin_global_history_capture() -> Dictionary:
+	if _is_processing_history_operation or _is_publishing_history_state:
+		return {}
+	var serial: int = _lifecycle_serial
+	var revision: int = _history_revision
+	var versions: PackedInt64Array = _history_command_state(_undo_stack, _redo_stack)
+	var operation: GFUndoSnapshotOperation = begin_serialize_history(true)
+	var matches: Callable = func() -> bool:
+		return (
+			_transfer_current(serial, revision)
+			and not _is_processing_history_operation
+			and not _is_publishing_history_state
+			and versions == _history_command_state(_undo_stack, _redo_stack)
+		)
+	return { "step": _step_global_history.bind(operation), "matches": matches }
 
 
 ## 分步保存当前已提交的历史。历史版本或生命周期变化会使本次保存失效。
@@ -1010,6 +1040,14 @@ func _bounded_stack(stack: Array[_TRANSFER.Entry]) -> Array[_TRANSFER.Entry]:
 	if _max_history_size <= 0 or stack.size() <= _max_history_size:
 		return stack
 	return stack.slice(stack.size() - _max_history_size)
+
+
+## 由服务将内核传入的帧步数转为自己的执行预算。
+## [br]
+## @api private
+func _step_global_history(steps: int, operation: GFUndoSnapshotOperation) -> Dictionary:
+	var _status: StringName = operation.step(GFExecutionBudget.new({ "max_steps": steps }))
+	return operation.get_result()
 
 
 ## 同步只选择是否允许阻塞，沿用分步操作的全部检查点。

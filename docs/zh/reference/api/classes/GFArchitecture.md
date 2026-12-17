@@ -130,6 +130,7 @@
 | 方法 | [`get_all_models_state_async`](#member-gfarchitecture-methods-get_all_models_state_async) | `func get_all_models_state_async(options: Dictionary = {}) -> Dictionary:` |
 | 方法 | [`restore_all_models_state`](#member-gfarchitecture-methods-restore_all_models_state) | `func restore_all_models_state(data: Dictionary) -> Dictionary:` |
 | 方法 | [`restore_all_models_state_async`](#member-gfarchitecture-methods-restore_all_models_state_async) | `func restore_all_models_state_async(data: Dictionary, options: Dictionary = {}) -> Dictionary:` |
+| 方法 | [`configure_model_snapshot_limits`](#member-gfarchitecture-methods-configure_model_snapshot_limits) | `func configure_model_snapshot_limits(limits: Dictionary) -> bool:` |
 | 方法 | [`configure_global_history_limits`](#member-gfarchitecture-methods-configure_global_history_limits) | `func configure_global_history_limits(limits: Dictionary) -> bool:` |
 | 方法 | [`get_global_snapshot`](#member-gfarchitecture-methods-get_global_snapshot) | `func get_global_snapshot() -> Dictionary:` |
 | 方法 | [`get_global_snapshot_async`](#member-gfarchitecture-methods-get_global_snapshot_async) | `func get_global_snapshot_async(options: Dictionary = {}) -> Dictionary:` |
@@ -2372,6 +2373,31 @@ func restore_all_models_state_async(data: Dictionary, options: Dictionary = {}) 
 - `options`: Dictionary，可包含 max_models_per_frame: int。
 - `return`: Dictionary with ok: bool, phase: StringName, rolled_back: bool, and error: String.
 
+<a id="member-gfarchitecture-methods-configure_model_snapshot_limits"></a>
+
+### `configure_model_snapshot_limits`
+
+- API：`public`
+- 首次版本：`13.0.0`
+
+```gdscript
+func configure_model_snapshot_limits(limits: Dictionary) -> bool:
+```
+
+为本架构的每个 Model 的快照配置 JSON 容量。保存、恢复、读回和回滚使用同一预算。 省略的字段使用默认值，空字典重置全部配置。不会改变全局命令历史、单条命令或普通 JSON 转换的限制。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `limits` | 正整数上限。默认深度 48、节点和集合项各 131072、输出 4194304 字节。 |
+
+返回：配置有效且没有正在进行的快照事务时生效并返回 true，否则保留原配置。
+
+结构：
+
+- `limits`: Optional max_depth (1..48), max_nodes, max_collection_items and max_bytes. Unknown keys are rejected.
+
 <a id="member-gfarchitecture-methods-configure_global_history_limits"></a>
 
 ### `configure_global_history_limits`
@@ -2427,19 +2453,19 @@ func get_global_snapshot() -> Dictionary:
 func get_global_snapshot_async(options: Dictionary = {}) -> Dictionary:
 ```
 
-分帧获取整个框架的全局快照。 为保证 Model 与命令历史属于同一默认捕获点，全部 `Model.to_dict()` 与命令历史 会在首次让帧前同步冻结；`max_models_per_frame` 只分摊冻结 Model 数据的物化。 等待期间若 Model 注册表身份或稳定键发生变化，捕获会显式失败且不返回 snapshot。
+分帧获取整个框架的全局快照。 默认在首次让帧前冻结并复核全部 Model 与命令历史，随后分批物化。 显式分帧时按批收集 Model，按步复制及投影历史，最后同步复核。来源变化时丢弃结果并按配置重试。
 
 参数：
 
 | 名称 | 说明 |
 |---|---|
-| `options` | 可选参数，支持 max_models_per_frame；小于等于 0 时不主动让出帧。 |
+| `options` | 默认按 max_models_per_frame 物化。显式提供正整数 history_steps_per_frame 时采用分帧捕获并复核版本，capture_retries 指定来源变化后的重试次数，默认零。 |
 
 返回：显式捕获 Result；成功时需取 `result.snapshot` 交给存储或恢复接口。
 
 结构：
 
-- `options`: Dictionary，可包含 max_models_per_frame: int。
+- `options`: Optional max_models_per_frame: int, history_steps_per_frame: positive int and capture_retries: nonnegative int.
 - `return`: Dictionary with ok: bool, optional snapshot: Dictionary with format_version: int, models: Dictionary, and optional command_history: Dictionary, and error: String. A failed result never contains snapshot.
 
 <a id="member-gfarchitecture-methods-restore_global_snapshot"></a>

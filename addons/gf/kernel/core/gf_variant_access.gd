@@ -407,6 +407,53 @@ static func to_snapshot_json(value: Dictionary, limits: Dictionary = {}) -> Vari
 	return _convert_json(value, state)
 
 
+## 将已独占的历史数据按输入节点分帧投影。标量转换和容量计量与同步保存一致。
+## [br]
+## @api framework_internal
+## [br]
+## @param value: 整个处理期间归调用方独占的历史数据。
+## [br]
+## @schema value: Detached storage document returned by the history service.
+## [br]
+## @param limits: 持久化容量。
+## [br]
+## @schema limits: Positive max_depth, max_nodes, max_collection_items and max_bytes.
+## [br]
+## @param steps: 每帧最多处理的输入节点数。
+## [br]
+## @param next_frame: 恢复处理的帧信号。
+## [br]
+## @return 成功时返回独立字典，失败时仅返回错误标记。
+## [br]
+## @schema return: A detached JSON dictionary or a failure marker.
+static func to_snapshot_json_async(
+	value: Dictionary,
+	limits: Dictionary,
+	steps: int,
+	next_frame: Signal
+) -> Variant:
+	if steps <= 0 or next_frame.is_null():
+		return "<invalid_schedule>"
+	var state: Dictionary = _make_json_conversion_state(
+		get_option_int(
+			limits,
+			"max_depth",
+			32
+		),
+		limits
+	)
+	state["snapshot"] = true
+	state["steps"] = steps
+	state["remaining"] = steps
+	state["frame"] = next_frame
+	var projected: Variant = await _snapshot_branch(
+		value,
+		state,
+		0
+	)
+	return state["failure_marker"] if state["failure_marker"] != "" else projected
+
+
 ## 将 Variant 收窄为 Dictionary 副本。
 ## [br]
 ## @api framework_internal
@@ -2076,6 +2123,108 @@ static func _to_json_compatible(
 	return converted
 
 
+## 两种遍历都在分配输出前预留容器容量与结构字节。
+## [br]
+## @api private
+static func _reserve_json_collection(state: Dictionary, count: int) -> bool:
+	return _consume_json_collection_items(state, count) and _reserve_json_bytes(
+		state,
+		2 + maxi(
+			count - 1,
+			0
+		)
+	)
+
+
+## 普通字典和分帧投影统一处理键折叠、重名与 UTF-8 计量。
+## [br]
+## @api private
+static func _json_key_text(
+	key: Variant,
+	seen: Dictionary,
+	state: Dictionary
+) -> String:
+	if not key is String and not key is StringName:
+		return _fail_json_conversion(state, _JSON_INVALID_DICTIONARY_KEY_MARKER)
+	var key_text: String = str(key)
+	if seen.has(key_text):
+		return _fail_json_conversion(state, _JSON_DICTIONARY_KEY_COLLISION_MARKER)
+	var encoded_key: String = JSON.stringify(key_text)
+	if not _reserve_json_bytes(
+		state,
+		encoded_key.to_utf8_buffer().size() + 1
+	):
+		return get_option_string(state, "failure_marker")
+	return key_text
+
+
+## 独占来源在让帧期间保持不变。只在输入节点边界暂停，向量等固定大小标量仍一次处理。
+## [br]
+## @api private
+static func _snapshot_branch(
+	value: Variant,
+	state: Dictionary,
+	depth: int
+) -> Variant:
+	if state["remaining"] == 0:
+		var next_frame: Signal = state["frame"]
+		await next_frame
+		state["remaining"] = state["steps"]
+	state["remaining"] -= 1
+	if not _DATA_CAPTURE_SCRIPT.Capture.is_container(typeof(value)):
+		return _to_json_compatible(
+			value,
+			state,
+			depth
+		)
+	if depth > state["max_depth"]:
+		return _fail_json_conversion(state, _JSON_DEPTH_BUDGET_MARKER)
+	if not _consume_json_node(state):
+		return state["failure_marker"]
+	var active: Array = _get_json_active_collections(state)
+	if _has_active_collection(active, value):
+		return _fail_json_conversion(state, _JSON_CIRCULAR_MARKER)
+	var count: int = len(value)
+	if not _reserve_json_collection(state, count):
+		return state["failure_marker"]
+	active.append(value)
+	var result: Variant
+	if value is Dictionary:
+		var input: Dictionary = value
+		var fields: Dictionary = {}
+		for key: Variant in input:
+			var key_text: String = _json_key_text(
+				key,
+				fields,
+				state
+			)
+			if state["failure_marker"] != "":
+				break
+			fields[key_text] = await _snapshot_branch(
+				input[key],
+				state,
+				depth + 1
+			)
+			if state["failure_marker"] != "":
+				break
+		result = fields
+	else:
+		var items: Array = []
+		for index: int in count:
+			items.append(
+				await _snapshot_branch(
+					value[index],
+					state,
+					depth + 1
+				)
+			)
+			if state["failure_marker"] != "":
+				break
+		result = items
+	var _removed: Variant = active.pop_back()
+	return result
+
+
 ## 检查当前路径循环、集合与字节预算并预检字符串键及碰撞，再递归转换值；失败写入共享状态，调用方据此处理部分结果。
 ## [br]
 ## @api private
@@ -2087,42 +2236,24 @@ static func _json_dictionary_to_compatible(
 	var active_collections: Array = _get_json_active_collections(state)
 	if _has_active_collection(active_collections, dictionary):
 		return _json_marker_value(state, _JSON_CIRCULAR_MARKER)
-	if not _consume_json_collection_items(
+	if not _reserve_json_collection(
 		state,
 		dictionary.size()
 	):
 		return get_option_string(state, "failure_marker")
-	if not _reserve_json_bytes(
-		state,
-		2 + maxi(
-			dictionary.size() - 1,
-			0
-		)
-	):
-		return get_option_string(state, "failure_marker")
-
 	var source_keys: Array = dictionary.keys()
 	var key_texts: Array[String] = []
 	var seen_key_texts: Dictionary = {}
 	for key: Variant in source_keys:
-		var key_text: String
-		if key is String:
-			key_text = key
-		elif key is StringName:
-			var key_name: StringName = key
-			key_text = String(key_name)
-		else:
-			return _fail_json_conversion(state, _JSON_INVALID_DICTIONARY_KEY_MARKER)
-		if seen_key_texts.has(key_text):
-			return _fail_json_conversion(state, _JSON_DICTIONARY_KEY_COLLISION_MARKER)
+		var key_text: String = _json_key_text(
+			key,
+			seen_key_texts,
+			state
+		)
+		if state["failure_marker"] != "":
+			return state["failure_marker"]
 		seen_key_texts[key_text] = true
 		key_texts.append(key_text)
-		var encoded_key: String = JSON.stringify(key_text)
-		if not _reserve_json_bytes(
-			state,
-			encoded_key.to_utf8_buffer().size() + 1
-		):
-			return get_option_string(state, "failure_marker")
 
 	active_collections.append(dictionary)
 	var result: Dictionary = {}
@@ -2170,15 +2301,7 @@ static func _json_packed_array_to_compatible(
 	depth: int
 ) -> Variant:
 	var item_count: int = len(value)
-	if not _consume_json_collection_items(state, item_count):
-		return get_option_string(state, "failure_marker")
-	if not _reserve_json_bytes(
-		state,
-		2 + maxi(
-			item_count - 1,
-			0
-		)
-	):
+	if not _reserve_json_collection(state, item_count):
 		return get_option_string(state, "failure_marker")
 
 	var result: Array = []
@@ -2203,17 +2326,9 @@ static func _json_sequence_to_compatible(
 	state: Dictionary,
 	depth: int
 ) -> Variant:
-	if not _consume_json_collection_items(
+	if not _reserve_json_collection(
 		state,
 		values.size()
-	):
-		return get_option_string(state, "failure_marker")
-	if not _reserve_json_bytes(
-		state,
-		2 + maxi(
-			values.size() - 1,
-			0
-		)
 	):
 		return get_option_string(state, "failure_marker")
 

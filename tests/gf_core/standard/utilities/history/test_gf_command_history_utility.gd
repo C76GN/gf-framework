@@ -4728,6 +4728,8 @@ func _assert_commit_deadlines(
 
 
 class FinalBudgetView extends GFCancellationView:
+	var target: int = 0
+	var charged: int = 0
 	var budget: GFExecutionBudget
 	var mode: String
 	var polls: int = 0
@@ -4737,6 +4739,9 @@ class FinalBudgetView extends GFCancellationView:
 		polls += 1
 		if polls == trigger:
 			match mode:
+				"tighten":
+					charged = budget.get_steps()
+					budget.max_steps = target
 				"steps":
 					var _consumed: bool = budget.consume_steps(2)
 				"token":
@@ -4754,6 +4759,71 @@ class FinalBudgetView extends GFCancellationView:
 
 	func get_cancel_requested_msec() -> int:
 		return 0
+
+
+func test_snapshot_publication_obeys_limits_tightened_after_charging_the_last_step() -> void:
+	for frame_only: bool in [false, true]:
+		for limit: int in [
+			4,
+			3,
+			1,
+		]:
+			var cmd: GFUndoableCommand = GFUndoableCommand.new()
+			var _saved: Dictionary = cmd.try_set_snapshot_blocking("old")
+			var total: GFExecutionBudget = GFExecutionBudget.new({ "max_steps": 10 if frame_only else 4 })
+			var op: GFUndoSnapshotOperation = cmd.begin_set_snapshot(
+				GFUndoSnapshotSource.take_exclusive("new"),
+				total
+			)
+			assert_eq(
+				op.step(GFExecutionBudget.new({ "max_steps": 3 })),
+				&"pending"
+			)
+			var frame: GFExecutionBudget = GFExecutionBudget.new({ "max_steps": 4 })
+			if frame_only:
+				assert_true(frame.consume_steps(3))
+			var probe: FinalBudgetView = FinalBudgetView.new()
+			probe.budget = frame if frame_only else total
+			probe.mode = "tighten"
+			probe.target = limit
+			var _bound: GFExecutionBudget = frame.bind_cancel_token(probe)
+			var status: StringName = op.step(frame)
+			assert_eq(probe.charged, 4)
+			if limit == 4:
+				assert_eq(status, &"succeeded")
+				assert_true(
+					is_same(
+						cmd.get_snapshot(),
+						"new"
+					)
+				)
+			else:
+				assert_eq(
+					status,
+					&"pending" if frame_only else &"failed"
+				)
+				assert_eq(
+					probe.budget.get_violation_reason(),
+					&"step_limit_exceeded"
+				)
+				assert_true(
+					is_same(
+						cmd.get_snapshot(),
+						"old"
+					)
+				)
+				if frame_only:
+					assert_eq(
+						op.step(GFExecutionBudget.new({ "max_steps": 1 })),
+						&"succeeded"
+					)
+					assert_true(
+						is_same(
+							cmd.get_snapshot(),
+							"new"
+						)
+					)
+			probe.budget = null
 
 
 func test_snapshot_commit_resumes_if_final_total_poll_exhausts_only_the_frame() -> void:

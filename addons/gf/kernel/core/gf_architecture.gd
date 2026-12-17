@@ -2796,6 +2796,22 @@ func restore_all_models_state_async(data: Dictionary, options: Dictionary = {}) 
 	return await _snapshot_coordinator.restore_all_models_state_async(data, options)
 
 
+## 为本架构的每个 Model 的快照配置 JSON 容量。保存、恢复、读回和回滚使用同一预算。
+## 省略的字段使用默认值，空字典重置全部配置。不会改变全局命令历史、单条命令或普通 JSON 转换的限制。
+## [br]
+## @api public
+## [br]
+## @since 13.0.0
+## [br]
+## @param limits: 正整数上限。默认深度 48、节点和集合项各 131072、输出 4194304 字节。
+## [br]
+## @schema limits: Optional max_depth (1..48), max_nodes, max_collection_items and max_bytes. Unknown keys are rejected.
+## [br]
+## @return 配置有效且没有正在进行的快照事务时生效并返回 true，否则保留原配置。
+func configure_model_snapshot_limits(limits: Dictionary) -> bool:
+	return _snapshot_coordinator.configure_model_snapshot_limits(limits)
+
+
 ## 为本架构的全局命令历史配置 JSON 容量。保存、恢复、读回和回滚使用同一预算。
 ## 省略的字段使用默认值，空字典重置全部配置。不会改变 Model、单条命令或普通 JSON 转换的限制。
 ## [br]
@@ -2829,17 +2845,16 @@ func get_global_snapshot() -> Dictionary:
 
 
 ## 分帧获取整个框架的全局快照。
-## 为保证 Model 与命令历史属于同一默认捕获点，全部 `Model.to_dict()` 与命令历史
-## 会在首次让帧前同步冻结；`max_models_per_frame` 只分摊冻结 Model 数据的物化。
-## 等待期间若 Model 注册表身份或稳定键发生变化，捕获会显式失败且不返回 snapshot。
+## 默认在首次让帧前冻结并复核全部 Model 与命令历史，随后分批物化。
+## 显式分帧时按批收集 Model，按步复制及投影历史，最后同步复核。来源变化时丢弃结果并按配置重试。
 ## [br]
 ## @api public
 ## [br]
 ## @since 5.0.0
 ## [br]
-## @param options: 可选参数，支持 max_models_per_frame；小于等于 0 时不主动让出帧。
+## @param options: 默认按 max_models_per_frame 物化。显式提供正整数 history_steps_per_frame 时采用分帧捕获并复核版本，capture_retries 指定来源变化后的重试次数，默认零。
 ## [br]
-## @schema options: Dictionary，可包含 max_models_per_frame: int。
+## @schema options: Optional max_models_per_frame: int, history_steps_per_frame: positive int and capture_retries: nonnegative int.
 ## [br]
 ## @return 显式捕获 Result；成功时需取 `result.snapshot` 交给存储或恢复接口。
 ## [br]
