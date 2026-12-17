@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .dependencies import SourceToken
-from .gdscript_scopes import Scope, parentheses, punct, receiver_bounds, string_expression, ungroup
+from .gdscript_scopes import NO_ELEMENT, Scope, parentheses, punct, receiver_bounds, string_expression, ungroup
 
 Span = tuple[int, int]
 Key = tuple[str, int | str]
@@ -18,6 +18,7 @@ class Selection:
 	span: Span
 	sources: list[Span]
 	uncertainty: str = ""
+	parameter: bool = False
 
 
 @dataclass
@@ -169,6 +170,20 @@ def _literal(tokens: list[SourceToken], groups: dict[int, int], scope: Scope, fr
 	return _Container(items, keys, len(keys) < 2 or len(known) == len(keys))
 
 
+def _callback_return(
+	tokens: list[SourceToken], groups: dict[int, int], args: list[Span],
+) -> tuple[Span, bool] | None:
+	"""Return the expression span and whether its value is exactly the input element."""
+	if len(args) != 1:
+		return None
+	start, stop = ungroup(tokens, groups, *args[0])
+	if start >= stop or tokens[start].kind != "inline_lambda":
+		return None
+	body = next(n + 1 for n in range(start, stop) if tokens[n].value == "return")
+	left, right = ungroup(tokens, groups, body, stop)
+	return (body, stop), right == left + 1 and tokens[left].kind == "parameter"
+
+
 def _transform(
 	tokens: list[SourceToken], groups: dict[int, int], scope: Scope,
 	value: _Container, method: str, args: list[Span],
@@ -189,21 +204,14 @@ def _transform(
 				positions = slice(indices[0], None) if len(indices) == 1 else slice(*indices)
 				return _Container(value.items[positions])
 		return _Container(value.items, ordered=False)
-	if method in ("filter", "map"):
+	if method == "filter":
+		return _Container(value.items, ordered=False)
+	if method == "map" and len(args) == 1:
+		if callback := _callback_return(tokens, groups, args):
+			body, identity = callback
+			return value if identity else _Container([body] * len(value.items), ordered=value.ordered)
 		return _Container(value.items, ordered=False)
 	return None
-
-
-# These native methods return metadata, status or no value. For any unclassified call, retain
-# the possible origins as unresolved evidence instead of silently dropping the receiver.
-_NO_ELEMENT = frozenset("""
-	all any append append_array assign bsearch bsearch_custom clear count erase fill find find_custom
-	get_typed_builtin get_typed_class_name get_typed_script get_typed_key_builtin get_typed_key_class_name
-	get_typed_key_script get_typed_value_builtin get_typed_value_class_name get_typed_value_script has has_all
-	hash insert is_empty is_read_only is_same_typed is_same_typed_key is_same_typed_value is_typed is_typed_key
-	is_typed_value make_read_only merge recursive_equal remove_at resize reverse rfind rfind_custom set
-	shuffle size sort sort_custom
-""".split())
 
 
 def _native_call(
@@ -264,7 +272,7 @@ def _lookup_items(
 					default = args[1]
 			elif not array and name == "find_key":
 				return stop, container.iterated(), True
-			elif name in _NO_ELEMENT:
+			elif name in NO_ELEMENT:
 				return None
 			else:
 				candidates = list(container.items)
@@ -313,9 +321,9 @@ def selections(
 	merges: dict[int, tuple[int, list[_Container], str, list[Span]]] = {}
 	arrays: dict[Span, list[Span]] = {}
 
-	def schedule(span: Span, sources: list[Span], reason: str = "") -> Span:
+	def schedule(span: Span, sources: list[Span], reason: str = "", *, parameter: bool = False) -> Span:
 		bounds = receiver_bounds(tokens, groups, *span)
-		closing.setdefault(bounds[1], []).append(Selection(bounds, sources, reason))
+		closing.setdefault(bounds[1], []).append(Selection(bounds, sources, reason, parameter))
 		return bounds
 
 	for opening, frame in frames.items():
@@ -405,6 +413,14 @@ def selections(
 			native = _native_call(tokens, frames, end, all(value.array for value in possible))
 			if native is not None:
 				method, stop, args = native
+				if method in ("map", "filter") and (callback := _callback_return(tokens, groups, args)):
+					# Each parameter read in the callback sees the input, not the map result.
+					body, identity = callback
+					if not identity:
+						inputs = [item for view in possible for item in view.items]
+						for pos in range(*body):
+							if inputs and tokens[pos].kind == "parameter":
+								schedule((pos, pos + 1), inputs, reason, parameter=True)
 				if method == "merged" and len(args) in (1, 2) and all(not value.array for value in possible):
 					merges[stop] = start, possible, reason, args
 					continue

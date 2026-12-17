@@ -5,14 +5,14 @@ from __future__ import annotations
 import posixpath
 import re
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 from .dependencies import SourceToken
 from .gdscript_scopes import (
 	NODE_TYPES, Binding, LocalClass, NodePath, ParameterDefault, Scope, assignment_position, assignment_target, bindings,
-	constant_type, grouping, index_key, join_bindings,
+	NODE_LOOKUPS, constant_type, grouping, index_key, join_bindings,
 	parameter_default, parentheses, property_name, property_write, punct, receiver_bounds,
 	statements, string_constant, string_expression, ungroup,
 )
@@ -26,10 +26,9 @@ GF_NAME = re.compile(r"(?:GF[A-Z][A-Za-z0-9_]*|Gf)")
 _DYNAMIC = frozenset({"call", "callv", "call_deferred", "get", "set", "get_indexed", "set_indexed", "get_script"})
 _SCENE_TREE = LocalClass(base="SceneTree")
 _SCENE_ROOT = LocalClass(node=True, base="Window")
-_LOOKUPS = frozenset({"get_node", "get_node_or_null"})
 _RUNTIME_LOADS = frozenset({"load", "load_threaded_request", "load_threaded_get"})
 _LOADS = _RUNTIME_LOADS | {"preload"}
-_RECEIVERS = _LOOKUPS | _LOADS
+_RECEIVERS = NODE_LOOKUPS | _LOADS
 _PATH_METHODS = _RECEIVERS | {"extends", "$"}
 
 
@@ -360,7 +359,7 @@ class Resolver:
 				access.value = _SCENE_TREE
 				access.end += 4
 				continue
-			if member in _LOOKUPS and punct(tokens, end + 2, "(") and self._native_node(value):
+			if member in NODE_LOOKUPS and punct(tokens, end + 2, "(") and self._native_node(value):
 				if isinstance(value, LocalClass) and isinstance(value.declaring_class(member), LocalClass):
 					return
 				path = string_expression(tokens, groups, end + 3, scope.resolve)
@@ -387,7 +386,7 @@ class Resolver:
 					return
 				access.end = groups[end + 2] + 1
 				continue
-			if not isinstance(value, LocalClass) or member in _LOOKUPS:
+			if not isinstance(value, LocalClass) or member in NODE_LOOKUPS:
 				return
 			declaration = value.declaring_class(member)
 			if not isinstance(declaration, LocalClass):
@@ -457,11 +456,11 @@ class Resolver:
 		method = access.end + 1 if loader and punct(tokens, access.end, ".") else i
 		if method < len(tokens) and (loader or (value == name and name in _PATH_METHODS)):
 			receiver: Binding = scope.owner.self_value
-			if qualified and name in _LOOKUPS:
+			if qualified and name in NODE_LOOKUPS:
 				receiver = primary.value if primary else ""
 				if primary:
 					access.start = primary.start
-			if name in _LOOKUPS and isinstance(receiver, LocalClass) and isinstance(receiver.declaring_class(name), LocalClass):
+			if name in NODE_LOOKUPS and isinstance(receiver, LocalClass) and isinstance(receiver.declaring_class(name), LocalClass):
 				access.value = ""
 				return access
 			if self._resolve_path(tokens, method, groups, source_path, loader, receiver, scope, access):
@@ -501,6 +500,9 @@ class Resolver:
 		arms = [values[key] for key in choice.sources if key in values]
 		if not arms:
 			return None
+		if choice.parameter:
+			# One callback may read the same element repeatedly with different members.
+			arms = [replace(arm, casts=list(arm.casts)) for arm in arms]
 		first = arms[0]
 		if (
 			choice.uncertainty != "dynamic_index" and len(arms) == len(choice.sources)
@@ -546,6 +548,8 @@ class Resolver:
 				projected = self._selected_receiver(tokens, groups, choice, values, source_path, scope)
 				if projected:
 					remember(projected)
+					if choice.parameter:
+						results.append((tokens[choice.span[0]], projected))
 			if i == len(tokens):
 				break
 			token = tokens[i]
@@ -556,7 +560,7 @@ class Resolver:
 				continue
 			if token.kind != "identifier" and not punct(tokens, i, "$"):
 				continue
-			if punct(tokens, i - 1, ".") and token.value not in _LOOKUPS:
+			if punct(tokens, i - 1, ".") and token.value not in NODE_LOOKUPS:
 				continue
 			# Only an unconsumed cast can supply a fallback. A proven upcast keeps the actual override.
 			if token.value == "as" and i not in matched_casts and punct(tokens, i + 2, ")"):
@@ -661,6 +665,10 @@ class Resolver:
 					if assignment >= 0 and access.start == assignment + 1:
 						alias = None
 					continue
+				if tokens[0].kind == "mapped_return" and access.start == 1 and access.end == len(tokens):
+					if origin := self._origin(owner):
+						yield Reference(token.line, origin, "dynamic_index")
+						continue
 				if assignment >= 0 and access.start == assignment + 1 and access.end == len(tokens):
 					alias = owner
 				if isinstance(owner, str) and owner and owner != "ResourceLoader":
@@ -754,7 +762,7 @@ class Resolver:
 						if depth < 0 and part in self.node_names:
 							return self.node_names[part], end, "autoload_path"
 						depth += 1
-				if method in _LOOKUPS and not receiver and nodes and nodes[0] in self.node_names:
+				if method in NODE_LOOKUPS and not receiver and nodes and nodes[0] in self.node_names:
 					return method, end, "unknown_receiver"
 				return None
 		if nodes == ("root",) and (shorthand or self._native_node(receiver)):
@@ -763,7 +771,7 @@ class Resolver:
 		if ".." in nodes:
 			autoload = next((part for part in nodes if part in self.node_names), autoload)
 		if autoload in self.node_names:
-			if method in _LOOKUPS and not self._native_node(receiver):
+			if method in NODE_LOOKUPS and not self._native_node(receiver):
 				return method, end, "unknown_receiver"
 			if self.configured.get(autoload) and nodes == ("root", autoload):
 				return self.configured[autoload], end, ""
@@ -786,7 +794,7 @@ class Resolver:
 		if pos + 1 >= len(tokens) or tokens[pos + 1].kind != "identifier":
 			return Reference(line, owner, "incomplete_member", owner)
 		member = tokens[pos + 1].value
-		if member in _LOOKUPS and owner in self.autoloads:
+		if member in NODE_LOOKUPS and owner in self.autoloads:
 			return Reference(line, owner)
 		if member == "new" and owner in self.classes:
 			return Reference(line, owner)

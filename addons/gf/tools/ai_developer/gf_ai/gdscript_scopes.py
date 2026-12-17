@@ -614,6 +614,18 @@ def _enum_keys(tokens: list[SourceToken]) -> Iterator[int]:
 _Field = tuple[LocalClass, str]
 
 
+def _postfix_pairs(tokens: list[SourceToken]) -> dict[int, int]:
+	openings: list[int] = []
+	pairs: dict[int, int] = {}
+	for i, token in enumerate(tokens):
+		if token.kind == "punctuation":
+			if token.value in ("(", "[", "{"):
+				openings.append(i)
+			elif token.value in (")", "]", "}") and openings:
+				pairs[i] = openings.pop()
+	return pairs
+
+
 def _receiver_start(tokens: list[SourceToken], pairs: dict[int, int], end: int) -> int:
 	"""Walk one postfix chain backwards, skipping grouped operands, arguments and subscripts."""
 	start = end
@@ -631,19 +643,133 @@ def _receiver_start(tokens: list[SourceToken], pairs: dict[int, int], end: int) 
 	return start
 
 
+NODE_RESOURCE_LOOKUP = "get_node_and_resource"
+NODE_LOOKUPS = frozenset({"get_node", "get_node_or_null", NODE_RESOURCE_LOOKUP})
+
+
+# These native methods return metadata, status or no value. For any unclassified call, retain
+# the possible origins as unresolved evidence instead of silently dropping the receiver.
+NO_ELEMENT = frozenset("""
+	all any append append_array assign bsearch bsearch_custom clear count erase fill find find_custom
+	get_typed_builtin get_typed_class_name get_typed_script get_typed_key_builtin get_typed_key_class_name
+	get_typed_key_script get_typed_value_builtin get_typed_value_class_name get_typed_value_script has has_all
+	hash insert is_empty is_read_only is_same_typed is_same_typed_key is_same_typed_value is_typed is_typed_key
+	is_typed_value make_read_only merge recursive_equal remove_at resize reverse rfind rfind_custom set
+	shuffle size sort sort_custom
+""".split())
+
+
+def _direct_native_calls(tokens: list[SourceToken]) -> list[SourceToken]:
+	"""Expose immediate Callable arguments before inspecting the result or splitting lambda bodies."""
+	if not any(t.kind == "identifier" and t.value in ("call", "callv") for t in tokens):
+		return tokens
+	groups = {left: end for end, left in _postfix_pairs(tokens).items()}
+	omit: set[int] = set()
+	for pos, token in enumerate(tokens):
+		if token.kind != "identifier" or token.value not in ("call", "callv") or pos < 2:
+			continue
+		method = tokens[pos - 2].value
+		if method not in NODE_LOOKUPS and method not in ("map", "filter"):
+			continue
+		if not punct(tokens, pos - 1, ".") or not punct(tokens, pos + 1, "(") or pos + 1 not in groups:
+			continue
+		if token.value == "callv":
+			left, end = pos + 2, groups[pos + 1]
+			end -= int(punct(tokens, end - 1, ","))
+			if not punct(tokens, left, "[") or groups.get(left) != end - 1:
+				continue
+			omit.update(range(end - 1, groups[pos + 1]))
+			omit.add(left)
+		omit.update((pos - 1, pos))
+	return [token for i, token in enumerate(tokens) if i not in omit]
+
+
+def _node_result_arrays(tokens: list[SourceToken]) -> list[SourceToken]:
+	"""Represent the node, resource and remaining path as three slots before resolving selections.
+
+	The original lookup (including its receiver) stays in slot zero so the usual native
+	method, shadowing and NodePath checks apply. Neither other slot is the node.
+	"""
+	if not any(t.kind == "identifier" and t.value == NODE_RESOURCE_LOOKUP for t in tokens):
+		return tokens
+	pairs = _postfix_pairs(tokens)
+	opens: dict[int, int] = {}
+	ends: set[int] = set()
+	for end, left in pairs.items():
+		if not left or tokens[left - 1].value != NODE_RESOURCE_LOOKUP or not punct(tokens, left, "("):
+			continue
+		if left >= 2 and tokens[left - 2].value == "func":
+			continue
+		start = _receiver_start(tokens, pairs, left)
+		opens[start] = opens.get(start, 0) + 1
+		ends.add(end)
+	projected: list[SourceToken] = []
+	for i, token in enumerate(tokens):
+		projected.extend([SourceToken("punctuation", "[", token.line)] * opens.get(i, 0))
+		projected.append(token)
+		if i in ends:
+			other = SourceToken("opaque", "", token.line)
+			comma = SourceToken("punctuation", ",", token.line)
+			projected.extend((comma, other, comma, other, SourceToken("punctuation", "]", token.line)))
+	return projected
+
+
+def _inline_returns(tokens: list[SourceToken]) -> list[SourceToken]:
+	"""Keep single-return array callbacks in the surrounding expression.
+
+	Mark parameter reads locally so a parameter named like an AutoLoad cannot
+	escape into the enclosing scope. Full suites still use the normal block splitter.
+	"""
+	if not any(t.value in ("map", "filter") for t in tokens):
+		return tokens
+	pairs = _postfix_pairs(tokens)
+	groups = {left: end for end, left in pairs.items()}
+	for method, member in enumerate(tokens):
+		if member.value not in ("map", "filter") or not punct(tokens, method - 1, "."):
+			continue
+		call = method + 1
+		if call not in groups or not punct(tokens, call, "("):
+			continue
+		i, end = call + 1, groups[call]
+		end -= int(punct(tokens, end - 1, ","))
+		i, end = ungroup(tokens, groups, i, end)
+		if i >= end or tokens[i].value != "func" or not punct(tokens, i + 1, "("):
+			continue
+		close = groups.get(i + 1, i)
+		if close <= i + 2 or tokens[i + 2].kind != "identifier":
+			continue
+		if any(t.value in (",", "=") for t in tokens[i + 3:close]):
+			continue
+		colon = next((p for p in range(close + 1, end) if punct(tokens, p, ":")), end)
+		if colon + 2 >= end or any(t.value == "func" for t in tokens[colon + 2:end]):
+			continue
+		returns = [n for n in range(colon + 1, end) if tokens[n].kind == "identifier" and tokens[n].value == "return"]
+		if returns != [colon + 1] or any(punct(tokens, n, ";") for n in range(colon + 2, end)):
+			# A suite must keep its own scope. Mark returns that may reach a selection
+			# so their resolved origins survive the statement boundary as evidence.
+			start = _receiver_start(tokens, pairs, method + 1)
+			_, after = receiver_bounds(tokens, groups, start, groups[call] + 1)
+			access = punct(tokens, after, ".") and after + 1 < len(tokens) and tokens[after + 1].value not in NO_ELEMENT
+			if member.value == "map" and (punct(tokens, after, "[") or access):
+				for slot in returns:
+					tokens[slot] = replace(tokens[slot], kind="mapped_return")
+			continue
+		param = tokens[i + 2].value
+		tokens[i] = replace(tokens[i], kind="inline_lambda")
+		tokens[i + 2] = replace(tokens[i + 2], kind="parameter")
+		for n in range(colon + 2, end):
+			if tokens[n].value == param and tokens[n].kind == "identifier" and not punct(tokens, n - 1, "."):
+				tokens[n] = replace(tokens[n], kind="parameter")
+	return tokens
+
+
 def _field_dependencies(
 	scope: Scope, tokens: list[SourceToken], lookup: Callable[[list[SourceToken], Scope], Binding],
 ) -> Iterator[_Field]:
 	"""Follow names through declared namespaces, including classes defined later in the file."""
-	openings: list[int] = []
-	pairs: dict[int, int] = {}
+	pairs = _postfix_pairs(tokens)
 	groups = parentheses(tokens)
 	for i, token in enumerate(tokens):
-		if token.kind == "punctuation":
-			if token.value in ("(", "[", "{"):
-				openings.append(i)
-			elif token.value in (")", "]", "}") and openings:
-				pairs[i] = openings.pop()
 		if token.kind != "identifier":
 			continue
 		name = token.value
@@ -852,7 +978,8 @@ def statements(
 	lines = text.split("\n")
 	for indent, line in _logical_lines(lines, dependencies.lex_gdscript(text)):
 		pattern = _block_pattern(blocks, indent, line[0])
-		for stmt in _split(2 * indent, line, pattern, lines):
+		line = _node_result_arrays(_direct_native_calls(line))
+		for stmt in _split(2 * indent, _inline_returns(line), pattern, lines):
 			while scope.parent is not None and scope.level > stmt.level:
 				scope = scope.parent
 			if stmt.level > scope.level:

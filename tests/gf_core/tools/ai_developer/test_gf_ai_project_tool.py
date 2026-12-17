@@ -2949,7 +2949,19 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			])
 
 	def test_module_api_container_operations_keep_uncertainty_without_tainting_metadata(self) -> None:
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
 		for expression, unresolved in (
+			('get_node_and_resource(^"/root/Gf")[offset].has_architecture()', True),
+			('get_node_and_resource(^"/root/Gf")[1].has_architecture()', False),
+			('get_node_and_resource(^"/root/Gf").back().has_architecture()', False),
+			('get_node_and_resource(^"/root/Gf").slice(1).front().has_architecture()', False),
+			("[self].map(func(x): return x if offset else Gf).front().has_architecture()", True),
+			("[Gf].map(func(x): return self if offset else x).front().has_architecture()", True),
+			("[self].map(func(x): var alias = Gf; return alias)[0].has_architecture()", True),
+			("[self].map(func(x): var alias = Gf; return alias).size()", False),
+			("[self].map(func(x): var Gf = x; return Gf)[0].has_architecture()", False),
+			("[Gf].map(func(x): return self).front().has_architecture()", False),
 			("[Gf, self].slice(offset).front().has_architecture()", True),
 			("([Gf] + object)[offset].has_architecture()", True),
 			("(object + [Gf]).back().has_architecture()", True),
@@ -2986,7 +2998,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		index = read_json_object(ADDON_ROOT / "knowledge/api_index.json")
 		resolver = api_references.Resolver(self.project_root, None, index)
 		common, *bodies = source.rsplit("\n\n\nfunc ", 4)
-		expected = (("exact", 65, 0), ("unrelated", 0, 0), ("branches", 0, 20), ("dynamic", 0, 6))
+		expected = (("exact", 80, 0), ("unrelated", 0, 0), ("branches", 0, 20), ("dynamic", 0, 6))
 		for body, (function, denied, uncertain) in zip(bodies, expected, strict=True):
 			name = body.split("(")[0]
 			script = common + "\n\n\nfunc " + body + "\n"

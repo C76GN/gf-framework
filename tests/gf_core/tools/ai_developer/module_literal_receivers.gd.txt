@@ -158,6 +158,47 @@ func exact(flag: bool):
 		{ 1: Gf, "1": self }[1].has_architecture(),
 		{ true: Gf, 1: self }[true].has_architecture(),
 		{ "key": Gf }.key.has_architecture(),
+		get_node_and_resource(^"/root/Gf")[0].has_architecture(),
+		get_node_and_resource.call(^"/root/Gf")[0].has_architecture(),
+		get_tree().root.get_node_and_resource.callv([^"Gf"]).front().has_architecture(),
+		get_node.call(^"/root/Gf").has_architecture(),
+		get_tree().root.get_node_and_resource(^"Gf").front().has_architecture(),
+		self.get_node_and_resource("/root/Gf")[-3].has_architecture(),
+		(get_node_and_resource(^"/root/Gf")).duplicate().get(0).has_architecture(),
+		[self].map(
+			func(_item):
+				return Gf,
+		).front().has_architecture(),
+		[self].map.call(
+			func(_item):
+				return Gf,
+		)[0].has_architecture(),
+		[Gf].map.callv(
+			[
+				func(x):
+					return x,
+			]
+		)[0].has_architecture(),
+		[Gf].map(
+			func(item):
+				return item,
+		)[0].has_architecture(),
+		[Gf].map(
+			func(item):
+				return item.has_architecture(),
+		).front(),
+		[self, Gf].map(
+			func(item):
+				return (item),
+		).back().has_architecture(),
+		[self].map(
+			func(_item: Node) -> Node:
+				return get_node("/root/Gf"),
+		)[0].has_architecture(),
+		get_node_and_resource(^"/root/Gf").slice(0, 1).map(
+			func(x):
+				return x,
+		).front().has_architecture(),
 		[get_node("/root/Gf")][0].has_architecture(),
 		[get_tree().root][0].get_node("Gf").has_architecture(),
 		[Gf][0].get_node(".:property").has_architecture(),
@@ -202,6 +243,19 @@ func unrelated(key):
 		{ "key": self }[key].has_architecture(),
 		[select_local(Gf)][0].has_architecture(),
 		{ "key": self }.get("key", Gf).has_architecture(),
+		get_node_and_resource(^".")[0].has_architecture(),
+		[Gf].map(
+			func(_x):
+				return self,
+		).front().has_architecture(),
+		[self, Gf].map(
+			func(item):
+				return item,
+		)[0].has_architecture(),
+		[self].map(
+			func(Gf):
+				return Gf,
+		).back().has_architecture(),
 		[Gf, self].get(1).has_architecture(),
 	]
 
