@@ -445,22 +445,35 @@ func test_grid_exact_external_filter_matches_linear_scan() -> void:
 
 func test_full_width_query_starts_at_requested_cell_row_and_keeps_output_tail() -> void:
 	var grid: GFPointGridIndex2D = GFPointGridIndex2D.new()
+	# 前一格行有三个点。目标格行从格号 2 开始，对应行号列的偏移 3。
 	var xs: PackedInt32Array = PackedInt32Array(
 		[
 			0,
-			0,
+			10,
+			11,
+			9,
+			10,
 			0,
 		]
 	)
 	var ys: PackedInt32Array = PackedInt32Array(
 		[
 			0,
-			10,
+			0,
+			0,
+			14,
+			14,
 			20,
 		]
 	)
-	var center: Vector2i = Vector2i(0, 10)
-	var output: PackedInt32Array = PackedInt32Array([77, 88])
+	var center: Vector2i = Vector2i(9, 14)
+	var output: PackedInt32Array = PackedInt32Array(
+		[
+			77,
+			88,
+			99,
+		]
+	)
 	assert_eq(
 		grid.rebuild(
 			xs,
@@ -470,20 +483,78 @@ func test_full_width_query_starts_at_requested_cell_row_and_keeps_output_tail() 
 		OK
 	)
 	assert_eq(
-		grid.count_candidates(center, 0),
-		1
+		grid.count_candidates(center, 1),
+		2
 	)
 	assert_eq(
 		grid.query_into(
 			center,
-			0,
+			1,
 			output
 		),
-		1
+		2
 	)
 	assert_eq(
 		output,
-		PackedInt32Array([1, 88])
+		PackedInt32Array(
+			[
+				3,
+				4,
+				99,
+			]
+		)
+	)
+
+	var exact: PackedInt32Array = PackedInt32Array([77, 88])
+	assert_eq(
+		grid.query_into(
+			center,
+			1,
+			exact
+		),
+		2
+	)
+	assert_eq(
+		exact,
+		PackedInt32Array([3, 4])
+	)
+	var short_buffer: PackedInt32Array = PackedInt32Array([77])
+	assert_eq(
+		grid.query_into(
+			center,
+			1,
+			short_buffer
+		),
+		GFPointGridIndex2D.SCAN_REQUIRED
+	)
+	assert_eq(
+		short_buffer,
+		PackedInt32Array([77])
+	)
+
+	# 同一起点覆盖两行，结束位置必须包含最后一行。
+	var lower: Vector2i = Vector2i(9, 19)
+	assert_eq(
+		grid.count_candidates(lower, 1),
+		3
+	)
+	assert_eq(
+		grid.query_into(
+			lower,
+			1,
+			output
+		),
+		3
+	)
+	assert_eq(
+		output,
+		PackedInt32Array(
+			[
+				3,
+				4,
+				5,
+			]
+		)
 	)
 
 
@@ -494,7 +565,7 @@ func test_indexed_members_can_lose_and_regain_eligibility_without_rebuild() -> v
 			11,
 			9,
 			10,
-			101,
+			19,
 		]
 	)
 	var ys: PackedInt32Array = PackedInt32Array(
@@ -543,6 +614,8 @@ func test_indexed_members_can_lose_and_regain_eligibility_without_rebuild() -> v
 		assert_eq(
 			_eligible_rows(
 				grid,
+				xs,
+				ys,
 				members,
 				flags
 			),
@@ -590,9 +663,12 @@ func test_omitted_member_requires_updated_input_and_original_row_mapping() -> vo
 		OK
 	)
 	flags[2] = 1
+	flags[3] = 0
 	assert_eq(
 		_eligible_rows(
 			grid,
+			xs,
+			ys,
 			members,
 			flags
 		),
@@ -612,6 +688,8 @@ func test_omitted_member_requires_updated_input_and_original_row_mapping() -> vo
 	assert_eq(
 		_eligible_rows(
 			grid,
+			xs,
+			ys,
 			members,
 			flags
 		),
@@ -627,20 +705,29 @@ func test_omitted_member_requires_updated_input_and_original_row_mapping() -> vo
 
 func _eligible_rows(
 	grid: GFPointGridIndex2D,
+	xs: PackedInt32Array,
+	ys: PackedInt32Array,
 	members: PackedInt32Array,
 	flags: PackedByteArray
 ) -> PackedInt32Array:
 	var output: PackedInt32Array = PackedInt32Array()
 	var _allocated: int = output.resize(members.size())
+	var center: Vector2i = Vector2i(10, 0)
+	var radius: int = 1
 	var count: int = grid.query_into(
-		Vector2i(10, 0),
-		1,
+		center,
+		radius,
 		output
 	)
 	var result: PackedInt32Array = PackedInt32Array()
 	for index: int in count:
-		var row: int = members[output[index]]
-		if flags[row] == 1:
+		var slot: int = output[index]
+		var row: int = members[slot]
+		var point: Vector2i = Vector2i(
+			xs[slot],
+			ys[slot]
+		)
+		if flags[row] == 1 and center.distance_squared_to(point) <= radius * radius:
 			var _added: bool = result.append(row)
 	result.sort()
 	return result
