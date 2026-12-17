@@ -98,7 +98,7 @@ AutoLoad 的项目名称可以与目录中的所有者不同。若 `Service` 绑
 
 数组或字典字面量创建后立即取值时，检查器按能证明的下标或键跟踪接收者。方括号和原生 `get()` 都能取值。数组的负下标只在支持倒序索引的入口生效。例如 `[self, Gf][-1]`、`{"key": Gf}["key"]` 与 `[{"service": Gf}][0].service` 都可以确定为 `Gf`。字符串键与同名的 `StringName` 对应，整数、布尔值和 `NodePath` 保持各自的类型。`NodePath` 键按节点名和子名称比较。节点部分的重复斜杠与末尾斜杠没有影响，绝对路径标志、`.`、`..` 和子名称内的斜杠仍参与比较。动态键可能取到受限来源时记录 `dynamic_index`。严格模式阻断，报告模式告警并标记审计不完整。此规则不执行脚本，也不推断跨语句可变容器的内容。
 
-`get_node_and_resource(path)` 返回的三个位置分别是节点、资源和剩余路径。只有第一个位置沿用节点查找规则。例如 `get_tree().root.get_node_and_resource(^"Gf").front()` 可以定位到已配置的 AutoLoad。数组的 `map` 按单个返回表达式判断新元素的来源，`[self].map(func(x): return Gf)` 产生 `Gf`，`[Gf].map(func(x): return x)` 保留输入。立即调用先统一解析被调用的方法、接收者和参数，再按接收者来源判断策略。例如 `(get_node)("/root/Gf")`、`(get_node).callv(["/root/Gf"])` 和直接调用按同一条规则查找节点。`([Gf].front)()` 保留元素的来源，`Callable(Gf, &"has_architecture").call()` 与直接调用对应同一个成员。项目自身的同名方法不会因名称相同被拒绝。已知是 GF 对象但方法名动态时，报告未决并设置 `complete=false`，`strict` 阻断，`report` 告警。此规则只解析同一表达式里的立即调用，不执行项目工厂或任意业务反射。
+`get_node_and_resource(path)` 返回的三个位置分别是节点、资源和剩余路径。只有第一个位置沿用节点查找规则。例如 `get_tree().root.get_node_and_resource(^"Gf").front()` 可以定位到已配置的 AutoLoad。数组的 `map` 按单个返回表达式判断新元素的来源，`[self].map(func(x): return Gf)` 产生 `Gf`，`[Gf].map(func(x): return x)` 保留输入。立即调用先统一解析被调用的方法、接收者和参数，再按接收者来源判断策略。例如 `(get_node)("/root/Gf")`、`(get_node).callv(["/root/Gf"])` 和直接调用按同一条规则查找节点。`([Gf].front)()` 保留元素的来源，`Callable(Gf, &"has_architecture").call()` 与直接调用对应同一个成员。带字面方法名的 `self.call(&"get_node", "/root/Gf")` 与 `Gf.callv(&"has_architecture", [])` 也按对应的方法和参数解析。项目自身的同名方法不会因名称相同被拒绝。已知是 GF 对象但方法名动态时，报告未决并设置 `complete=false`，`strict` 阻断，`report` 告警。此规则只解析同一表达式里的立即调用，不执行项目工厂或任意业务反射。
 
 | 原生数组方法 | 回调读取的对象 | 结果如何传递 |
 | --- | --- | --- |

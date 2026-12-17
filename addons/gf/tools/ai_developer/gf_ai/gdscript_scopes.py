@@ -713,6 +713,20 @@ class _Invocation:
 	dispatch: bool
 
 
+def _method_target(
+	tokens: list[SourceToken], groups: dict[int, int], pairs: dict[int, int], left: int, end: int,
+) -> bool:
+	if left >= end:
+		return False
+	if tokens[end - 1].kind == "identifier":
+		return end - left > 1 or tokens[left].value in NODE_LOOKUPS
+	opening = pairs.get(end - 1, -1)
+	return (
+		tokens[left].value == "Callable" and groups.get(left + 1) == end - 1
+		or opening >= left + 3 and tokens[opening - 1].value in ("bind", "bindv")
+	)
+
+
 def _invocation(
 	tokens: list[SourceToken], pairs: dict[int, int], groups: dict[int, int], opening: int,
 ) -> _Invocation | None:
@@ -726,9 +740,14 @@ def _invocation(
 		end >= left + 3 and punct(tokens, end - 2, ".")
 		and tokens[end - 1].kind == "identifier" and tokens[end - 1].value in ("call", "callv")
 	):
+		receiver, stop_at = ungroup(tokens, groups, left, end - 2)
+		# Object.call takes a method name. Callable.call forwards every argument.
+		# Peel forwarding layers only while the receiver still denotes a method.
+		if not _method_target(tokens, groups, pairs, receiver, stop_at):
+			break
 		dispatched = True
 		levels += int(tokens[end - 1].value == "callv")
-		left, end = ungroup(tokens, groups, left, end - 2)
+		left, end = receiver, stop_at
 	if left >= end or _receiver_start(tokens, pairs, end) != left:
 		return None
 	args = _argument_vector(tokens, groups, opening + 1, close, levels)
@@ -755,10 +774,32 @@ def _callable_member(
 	comma = next((i for i in _level(tokens, left + 2) if punct(tokens, i, ",")), last)
 	if comma + 1 >= last:
 		return None
-	name, stop = ungroup(tokens, groups, comma + 1, last)
+	return comma, _method_name(tokens, groups, comma + 1, last)
+
+
+def _method_name(tokens: list[SourceToken], groups: dict[int, int], first: int, last: int) -> str:
+	name, stop = ungroup(tokens, groups, first, last)
 	name += int(punct(tokens, name, "&"))
 	atom = literal_token(tokens, name)
-	return comma, atom[0].value if atom and atom[1] == stop else ""
+	return atom[0].value if atom and atom[1] == stop else ""
+
+
+def _object_member(
+	tokens: list[SourceToken], groups: dict[int, int], call: _Invocation,
+) -> tuple[str, tuple[int, int] | None] | None:
+	"""Decode an explicit Object method name independently of the eventual receiver policy."""
+	left, end = call.target
+	if end - left < 3 or not punct(tokens, end - 2, ".") or call.arguments is None:
+		return None
+	method = tokens[end - 1].value
+	if method not in ("call", "callv"):
+		return None
+	first, last = call.arguments
+	comma = next((i for i in _level(tokens, first) if i < last and punct(tokens, i, ",")), last)
+	name = _method_name(tokens, groups, first, comma)
+	if not name:
+		return None
+	return name, _argument_vector(tokens, groups, min(comma + 1, last), last, int(method == "callv"))
 
 
 def _immediate_calls(tokens: list[SourceToken]) -> list[SourceToken]:
@@ -803,12 +844,12 @@ def _immediate_calls(tokens: list[SourceToken]) -> list[SourceToken]:
 					SourceToken("identifier", "call", line), SourceToken("punctuation", "(", line, call_open=True),
 				)
 				replacements[end - 1] = SourceToken("punctuation", ",", line)
+		elif member := _object_member(tokens, groups, call):
+			name, arguments = member
+			replacements[end - 1] = replace(tokens[end - 1], value=name)
+			call = replace(call, arguments=arguments)
 		elif tokens[end - 1].kind == "identifier":
 			if call.dispatch:
-				# A bare receiver may itself implement Object.call. Its name belongs
-				# to the receiver unless the expression identifies a method.
-				if end - left == 1 and tokens[left].value not in NODE_LOOKUPS:
-					continue
 				replacements[end - 1] = replace(tokens[end - 1], dispatch="call" if call.arguments is not None else "callv")
 		else:
 			continue

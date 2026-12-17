@@ -255,7 +255,7 @@ func test_literal_selections_and_both_conditional_arms_match_the_engine() -> voi
 	for flag: bool in [true, false]:
 		_assert_service_results(
 			instance.call(&"exact", flag),
-			103,
+			111,
 			active
 		)
 		var expected: Variant = active
@@ -268,7 +268,7 @@ func test_literal_selections_and_both_conditional_arms_match_the_engine() -> voi
 		)
 	_assert_service_results(
 		instance.call(&"unrelated", "key"),
-		36,
+		39,
 		"local"
 	)
 	_assert_service_results(
