@@ -2305,9 +2305,17 @@
     "en": "Byte amount must be nonnegative.",
     "zh_CN": "字节数不能为负数。"
   },
+  "config_pipeline.validation.invalid_cell_content": {
+    "en": "An XLSX cell must have a single compatible value source.",
+    "zh_CN": "XLSX 单元格只能有一个与类型匹配的值来源。"
+  },
   "config_pipeline.validation.invalid_cell_references": {
     "en": "Structured XLSX requires unique cells with exact row and column references.",
     "zh_CN": "结构化 XLSX 单元格必须唯一，并具有确切的行列引用。"
+  },
+  "config_pipeline.validation.invalid_cell_text": {
+    "en": "An XLSX text or value element cannot contain child elements.",
+    "zh_CN": "XLSX 文本或值节点内不能嵌套子元素。"
   },
   "config_pipeline.validation.invalid_element": {
     "en": "An element must be a single value. Collections, objects and executable references are unsupported.",
@@ -2349,6 +2357,10 @@
     "en": "A successful merge policy report must return a Dictionary in data.",
     "zh_CN": "合并策略成功报告的 data 必须是 Dictionary。"
   },
+  "config_pipeline.validation.invalid_merge_parent": {
+    "en": "XLSX mergeCell must occur under worksheet/mergeCells.",
+    "zh_CN": "XLSX 的 mergeCell 必须位于 worksheet/mergeCells 下。"
+  },
   "config_pipeline.validation.invalid_merged_range": {
     "en": "Invalid XLSX merged range: %s.",
     "zh_CN": "XLSX 合并区域无效：%s。"
@@ -2370,8 +2382,8 @@
     "zh_CN": "行数据必须是 Dictionary。"
   },
   "config_pipeline.validation.invalid_row_cells": {
-    "en": "Structured XLSX requires unique cells within the declared row and column limits.",
-    "zh_CN": "结构化 XLSX 的单元格必须唯一且位于声明的行列范围内。"
+    "en": "XLSX requires unique cells within the declared row and column limits.",
+    "zh_CN": "XLSX 的单元格必须唯一且位于声明的行列范围内。"
   },
   "config_pipeline.validation.invalid_scalar_type": {
     "en": "A structured scalar must declare an explicit scalar value type.",
@@ -2381,13 +2393,25 @@
     "en": "The value does not match the declared scalar type.",
     "zh_CN": "值不符合声明的标量类型。"
   },
+  "config_pipeline.validation.invalid_shared_item": {
+    "en": "XLSX shared string items must be direct children of sst.",
+    "zh_CN": "XLSX 共享字符串项必须直接位于 sst 下。"
+  },
+  "config_pipeline.validation.invalid_sheet_data": {
+    "en": "XLSX sheetData must occur once directly under worksheet.",
+    "zh_CN": "XLSX 的 sheetData 必须直接位于 worksheet 下且只出现一次。"
+  },
   "config_pipeline.validation.invalid_sheet_names": {
     "en": "sheet_names must contain unique non-empty strings.",
     "zh_CN": "sheet_names 只能包含唯一的非空字符串。"
   },
   "config_pipeline.validation.invalid_sheet_row_reference": {
-    "en": "Structured XLSX requires explicit positive row references.",
-    "zh_CN": "结构化 XLSX 需要显式的正数行号。"
+    "en": "XLSX row references must be decimal integers from 1 to 1048576 without leading zeros.",
+    "zh_CN": "XLSX 行号必须是 1 到 1048576 之间无前导零的十进制整数。"
+  },
+  "config_pipeline.validation.invalid_sheet_rows": {
+    "en": "XLSX rows must be unique children of sheetData.",
+    "zh_CN": "XLSX 行必须直接位于 sheetData 下，且行号不能重复。"
   },
   "config_pipeline.validation.invalid_sheet_selection": {
     "en": "sheet_names must be an array and cannot combine with sheet_name or sheet_index.",
@@ -2493,9 +2517,17 @@
     "en": "The configuration type declaration is missing.",
     "zh_CN": "缺少配置类型声明。"
   },
+  "config_pipeline.validation.invalid_sheet_selector": {
+    "en": "sheet_index must be an integer and sheet_name must be a string.",
+    "zh_CN": "sheet_index 必须是整数，sheet_name 必须是字符串。"
+  },
   "config_pipeline.validation.missing_xlsx_sheet": {
     "en": "XLSX sheet not found.",
     "zh_CN": "找不到 XLSX 工作表。"
+  },
+  "config_pipeline.validation.non_data_sheet": {
+    "en": "XLSX tab '%s' is not a data worksheet.",
+    "zh_CN": "XLSX 页签“%s”不是数据表。"
   },
   "config_pipeline.validation.null_column": {
     "en": "The field declaration is empty.",
@@ -2677,6 +2709,18 @@
     "en": "Configuration work unit limit exceeded.",
     "zh_CN": "配置工作量超出上限。"
   },
+  "config_pipeline.validation.xlsx_boolean": {
+    "en": "XLSX %s!%s requires 0 or 1 for a native boolean.",
+    "zh_CN": "XLSX 工作表 %s!%s 的原生布尔格只能填写 0 或 1。"
+  },
+  "config_pipeline.validation.xlsx_cell_error": {
+    "en": "XLSX %s!%s contains a native error cell.",
+    "zh_CN": "XLSX %s!%s 是错误类型单元格。"
+  },
+  "config_pipeline.validation.xlsx_cell_type": {
+    "en": "XLSX %s!%s has an unknown cell type '%s'.",
+    "zh_CN": "XLSX %s!%s 的单元格类型“%s”无法识别。"
+  },
   "config_pipeline.validation.xlsx_cell_text_bytes": {
     "en": "XLSX retained cell text exceeds resolved input bytes.",
     "zh_CN": "XLSX 保留的单元格文本超出允许的输入字节数。"
@@ -2696,6 +2740,10 @@
   "config_pipeline.validation.xlsx_file_size": {
     "en": "XLSX file exceeds max_xlsx_file_bytes.",
     "zh_CN": "XLSX 文件大小超过 max_xlsx_file_bytes。"
+  },
+  "config_pipeline.validation.xlsx_invalid_utf8": {
+    "en": "GF strict XLSX import requires valid UTF-8 XML without NUL bytes in %s.",
+    "zh_CN": "GF 严格导入 XLSX 时，%s 必须是有效的 UTF-8 XML，且不能包含空字节。"
   },
   "config_pipeline.validation.xlsx_open_failed": {
     "en": "XLSX open failed: %s",
@@ -2740,6 +2788,10 @@
   "config_pipeline.validation.xlsx_string_range": {
     "en": "XLSX shared string index is out of range: %d.",
     "zh_CN": "XLSX 共享字符串索引越界：%d。"
+  },
+  "config_pipeline.validation.xlsx_unsupported_encoding": {
+    "en": "GF strict XLSX import does not yet support %s in %s. Only UTF-8 is supported.",
+    "zh_CN": "GF 严格导入 XLSX 时暂不支持 %s 编码，涉及部件 %s。目前只支持 UTF-8。"
   },
   "config_pipeline.validation.xlsx_workbook_xml": {
     "en": "XLSX xl/workbook.xml parse failed: %s.",
@@ -2824,12 +2876,12 @@
     "zh_CN": "写 manifest"
   },
   "config_pipeline.xlsx_sheet_name_leave_empty_to_use_sheet": {
-    "en": "XLSX sheet name (leave empty to use sheet_index, which defaults to the first sheet)",
-    "zh_CN": "XLSX Sheet 名（空表示 sheet_index，默认首表）"
+    "en": "XLSX sheet name (leave empty to use sheet_index or the first data worksheet)",
+    "zh_CN": "XLSX 页签名（留空使用 sheet_index，默认首张数据表）"
   },
   "config_pipeline.validation.xlsx_xml_namespace": {
-    "en": "XLSX %s parse failed: invalid namespace on %s.",
-    "zh_CN": "XLSX %s 解析失败，%s 的命名空间无效。"
+    "en": "XLSX %s parse failed: invalid namespace, attribute or element placement on %s.",
+    "zh_CN": "XLSX %s 解析失败，%s 的命名空间、属性或元素位置无效。"
   },
   "config_pipeline.validation.xlsx_invalid_relationship": {
     "en": "XLSX workbook relationships are missing, invalid or ambiguous.",
