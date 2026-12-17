@@ -41,7 +41,8 @@ func _measure_global() -> void:
 				var saved: Dictionary = await architecture.get_global_snapshot_async()
 				samples.append(float(Time.get_ticks_usec() - start) / 1000.0)
 				frames.append(Engine.get_process_frames() - frame)
-				if not saved["ok"] or saved["snapshot"]["models"]["vectors"]["items"].size() != count:
+				var items: Array = saved["snapshot"]["models"]["vectors"]["items"] if saved["ok"] else []
+				if items.size() != count:
 					architecture.dispose()
 					quit(1)
 					return

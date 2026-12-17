@@ -2024,10 +2024,8 @@ func test_projected_values_and_real_lookalikes_under_shared_parents() -> void:
 		)
 	)
 	var rows: Array = state["left"]
-	assert_eq(
-		rows[0],
-		point
-	)
+	var components: Dictionary = rows[0]
+	assert_eq(components, point)
 	assert_false(
 		is_same(
 			rows[0],
