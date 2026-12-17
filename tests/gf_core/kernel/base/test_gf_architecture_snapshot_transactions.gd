@@ -1523,6 +1523,141 @@ func _check_history_panel_restore(outcome: String) -> void:
 	architecture.dispose()
 
 
+func test_restore_compares_the_live_history_after_project_callbacks_and_before_publication() -> void:
+	for stepped: bool in [false, true]:
+		for change: String in [
+			"none",
+			"parent",
+			"strict",
+			"ancestor",
+			"same_provider",
+			"builder",
+			"readback",
+		]:
+			await _check_restore_history_route(change, stepped)
+
+
+func _check_restore_history_route(change: String, stepped: bool) -> void:
+	var left: GFArchitecture = GFArchitecture.new()
+	var right: GFArchitecture = GFArchitecture.new()
+	var bridge: GFArchitecture = GFArchitecture.new(left)
+	var child: GFArchitecture = GFArchitecture.new(bridge)
+	var first: ConcurrentRestoreFirstModel = ConcurrentRestoreFirstModel.new()
+	var second: ConcurrentRestoreSecondModel = ConcurrentRestoreSecondModel.new()
+	var original: GFCommandHistoryUtility = GFCommandHistoryUtility.new()
+	var other: GFCommandHistoryUtility = GFCommandHistoryUtility.new()
+	assert_true(await left.register_utility_instance(original))
+	assert_true(await right.register_utility_instance(other))
+	assert_true(await child.register_model_instance(first))
+	assert_true(await child.register_model_instance(second))
+	original.record(_builder_with_default({ "snapshot": 1 }))
+	other.record(_builder_with_default({ "snapshot": 55 }))
+	var baseline: Array[GFUndoableCommand] = original.get_undo_history()
+	var alternative: Array[GFUndoableCommand] = other.get_undo_history()
+	var target: Dictionary = {
+		"format_version": 1,
+		"models": {
+			"concurrent_restore_first_model": { "value": 10 },
+			"concurrent_restore_second_model": { "value": 20 },
+		},
+		"command_history": {
+			"undo": [
+				{ "snapshot": 9 },
+			],
+			"redo": [],
+		},
+	}
+	var key: StringName = GFArchitecture.SERVICE_COMMAND_HISTORY_STORE
+	var move: Callable = func() -> void:
+		if first.value != 10:
+			return
+		match change:
+			"parent":
+				child.set_parent_architecture(right)
+			"ancestor":
+				bridge.set_parent_architecture(right)
+			"strict":
+				bridge.strict_dependency_lookup = true
+			"same_provider":
+				child.set_parent_architecture(left)
+		assert_eq(
+			child.get_service(key),
+			original
+		)
+		assert_true(original.is_processing_operation)
+	if stepped:
+		move.call_deferred()
+	else:
+		first.on_apply = move
+	var build: Callable = func(row: Dictionary) -> GFUndoableCommand:
+		if change == "builder":
+			child.set_parent_architecture(right)
+		if change == "readback":
+			first.observe = func() -> void:
+				bridge.strict_dependency_lookup = true
+		return _builder_with_default(row)
+	var result: Dictionary
+	if stepped:
+		result = await child.restore_global_snapshot_async(
+			target,
+			build,
+			{ "max_models_per_frame": 1 }
+		)
+	else:
+		result = child.restore_global_snapshot(target, build)
+	first.on_apply = Callable()
+	first.observe = Callable()
+	var success: bool = change in ["none", "same_provider"]
+	assert_eq(
+		GFVariantData.get_option_bool(result, "ok"),
+		success,
+		change
+	)
+	assert_eq(
+		first.value,
+		10 if success else 0
+	)
+	assert_eq(
+		second.value,
+		20 if success else 0
+	)
+	assert_false(original.is_processing_operation)
+	assert_eq(
+		other.get_undo_history(),
+		alternative
+	)
+	var saved: Dictionary = child.get_global_snapshot()
+	assert_true(GFVariantData.get_option_bool(saved, "ok"))
+	var snapshot: Dictionary = GFVariantData.get_option_dictionary(saved, "snapshot")
+	if success:
+		assert_eq(snapshot, target)
+	else:
+		assert_eq(
+			original.get_undo_history(),
+			baseline
+		)
+		assert_eq(
+			GFVariantData.get_option_string(result, "phase"),
+			"commit"
+		)
+		if change in ["strict", "readback"]:
+			assert_false(snapshot.has("command_history"))
+		else:
+			assert_eq(
+				GFVariantData.get_option_dictionary(snapshot, "command_history"),
+				{
+					"undo": [
+						{ "snapshot": 55 },
+					],
+					"redo": [],
+				}
+			)
+	child.dispose()
+	bridge.dispose()
+	left.dispose()
+	right.dispose()
+
+
 func test_history_reservation_honors_dependency_visibility_without_freezing_other_services() -> void:
 	var key: StringName = GFArchitecture.SERVICE_COMMAND_HISTORY_STORE
 	for initially_strict: bool in [false, true]:

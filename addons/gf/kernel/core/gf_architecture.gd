@@ -532,7 +532,8 @@ func _init(parent_architecture: GFArchitecture = null) -> void:
 			_models,
 			Callable(self, &"_get_command_history_store"),
 			DEFAULT_SNAPSHOT_MODELS_PER_FRAME,
-			_pin_history_service_path
+			_pin_history_service_path,
+			_get_command_history_store.bind(false)
 		)
 	)
 	_assign_parent_architecture(parent_architecture, "_init")
@@ -8393,8 +8394,13 @@ func _is_pinned_history_owner(instance: Object) -> bool:
 ## 沿允许的父架构链查找命令历史服务。
 ## [br]
 ## @api private
-func _get_command_history_store() -> Object:
-	return _get_service_with_parent_lookup(SERVICE_COMMAND_HISTORY_STORE, true)
+func _get_command_history_store(use_pins: bool = true) -> Object:
+	return _get_service_with_parent_lookup(
+		SERVICE_COMMAND_HISTORY_STORE,
+		true,
+		Callable(),
+		use_pins
+	)
 
 
 ## 逐级检查本地服务；include_parent 为 false 时只检查当前架构。
@@ -8403,7 +8409,8 @@ func _get_command_history_store() -> Object:
 func _get_service_with_parent_lookup(
 	service_key: StringName,
 	include_parent: bool,
-	visit: Callable = Callable()
+	visit: Callable = Callable(),
+	use_pins: bool = true
 ) -> Object:
 	var current: GFArchitecture = self
 	var visited: Dictionary = _create_parent_lookup_visited()
@@ -8415,7 +8422,11 @@ func _get_service_with_parent_lookup(
 			return service_provider
 		if not include_parent:
 			return null
-		if service_key == SERVICE_COMMAND_HISTORY_STORE and current._history_restore_pins > 0:
+		if (
+			use_pins
+			and service_key == SERVICE_COMMAND_HISTORY_STORE
+			and current._history_restore_pins > 0
+		):
 			current = current._history_restore_parent
 		else:
 			current = _get_next_parent_for_lookup(

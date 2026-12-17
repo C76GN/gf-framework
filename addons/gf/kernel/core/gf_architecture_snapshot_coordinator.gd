@@ -68,6 +68,11 @@ var _models: Dictionary = {}
 ## @api private
 var _command_history_store_resolver: Callable = Callable()
 
+## 略过事务固定路径，按当前父链与依赖策略确认释放后可见的服务。
+## [br]
+## @api private
+var _visible_history_resolver: Callable = Callable()
+
 ## 由架构固定本级和继承的历史服务查找路径。
 ## [br]
 ## @api private
@@ -131,16 +136,20 @@ var _active_snapshot_transaction_generation: int = 0
 ## [br]
 ## @param pin_history_path: 在首次读历史前固定解析路径，返回解除固定的回调。
 ## [br]
+## @param visible_history_resolver: 不使用事务固定路径的历史服务解析入口。
+## [br]
 ## @return: 当前快照协调器实例。
 func configure(
 	model_registry: Dictionary,
 	command_history_store_resolver: Callable,
 	default_models_per_frame: int,
-	pin_history_path: Callable = Callable()
+	pin_history_path: Callable = Callable(),
+	visible_history_resolver: Callable = Callable()
 ) -> GFArchitectureSnapshotCoordinator:
 	_models = model_registry
 	_command_history_store_resolver = command_history_store_resolver
 	_pin_history_path = pin_history_path
+	_visible_history_resolver = visible_history_resolver if visible_history_resolver.is_valid() else command_history_store_resolver
 	_default_models_per_frame = maxi(default_models_per_frame, 0)
 	return self
 
@@ -1417,7 +1426,7 @@ func _prepare_global_restore(data: Dictionary, command_builder: Callable) -> Dic
 			&"validate",
 			_GF_VARIANT_ACCESS_SCRIPT.get_option_string(baseline, "error")
 		)
-	if not _check_history_checkpoint(plan, "matches"):
+	if not _check_history_checkpoint(plan, "matches") or not _history_target_visible(store):
 		return _make_restore_failure(&"validate", "The command history checkpoint does not match the live baseline.")
 	plan["history_before"] = baseline["snapshot"]
 	plan["history_target"] = target
@@ -1444,7 +1453,21 @@ func _check_history_checkpoint(plan: Dictionary, action: String) -> bool:
 	)
 
 
-## Model 阶段可能跨帧。历史未提交时不回放构建器，提交后遇到读回或聚合校验失败才需要换回原栈。
+## 凭证保留原服务以供回滚，提交另须确认释放后仍可查到该服务。
+## [br]
+## @api private
+func _history_target_visible(store: Object) -> bool:
+	return (
+		_is_command_history_store_current(store)
+		and _visible_history_resolver.is_valid()
+		and is_same(
+			_visible_history_resolver.call(),
+			store
+		)
+	)
+
+
+## Model 阶段可能跨帧。暂存前复核原服务，读回与 Model 校验通过后再确认可见性，最后提交历史。
 ## [br]
 ## @api private
 func _complete_global_restore(
@@ -1459,10 +1482,10 @@ func _complete_global_restore(
 		if models_result["rolled_back"]:
 			models_result["rolled_back"] = _verify_global_rollback(plan)
 		return models_result
-	if not _check_history_checkpoint(plan, "matches"):
+	var store: Object = plan["history_store"]
+	if not _check_history_checkpoint(plan, "matches") or not _history_target_visible(store):
 		var _models_restored: bool = _rollback_model_restore_entries(entries)
 		return _make_restore_failure(&"commit", "The command history storage target or its baseline changed before commit.")
-	var store: Object = plan["history_store"]
 	var target: Dictionary = plan["history_target"]
 	var expected: Dictionary = plan["history_expected"]
 	var applied: Variant = _invoke_history(
@@ -1478,7 +1501,7 @@ func _complete_global_restore(
 		error = "Command history restore failed: " + _history_failure_detail(applied)
 	elif not _history_state_matches(store, expected):
 		error = "The command history state after application does not match the target snapshot."
-	elif not _model_restore_entries_match_state(entries, "target") or not _is_command_history_store_current(store):
+	elif not _model_restore_entries_match_state(entries, "target") or not _history_target_visible(store):
 		error = "The aggregate state before command history commit does not match the target snapshot."
 	elif not is_same(
 		_invoke_history(
@@ -1536,6 +1559,7 @@ func _verify_global_rollback(plan: Dictionary) -> bool:
 		and _history_state_matches(store, before)
 		and _model_restore_entries_match_state(entries, "before")
 		and _check_history_checkpoint(plan, "matches")
+		and _history_target_visible(store)
 	)
 
 
