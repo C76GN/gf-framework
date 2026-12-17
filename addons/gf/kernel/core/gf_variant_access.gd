@@ -439,6 +439,23 @@ static func snapshots_equal(left: Variant, right: Variant) -> bool:
 ## [br]
 ## @schema return: Detached dictionary or a failure marker string.
 static func to_snapshot_json(value: Dictionary, limits: Dictionary = {}) -> Variant:
+	return project_snapshot(value, limits).value
+
+
+## 在一次受限投影中同时保留快照值和共享关系，供交付前稳定性比较。
+## [br]
+## @api framework_internal
+## [br]
+## @param source: 原始状态。
+## [br]
+## @schema source: Root dictionary of a persisted state.
+## [br]
+## @param limits: JSON 预算。
+## [br]
+## @schema limits: Optional max_depth, max_nodes, max_collection_items and max_bytes.
+## [br]
+## @return 快照值或错误标记，以及本次比较所需的关系。
+static func project_snapshot(source: Dictionary, limits: Dictionary) -> SnapshotProjection:
 	var state: Dictionary = _make_json_conversion_state(
 		get_option_int(
 			limits,
@@ -449,7 +466,10 @@ static func to_snapshot_json(value: Dictionary, limits: Dictionary = {}) -> Vari
 	)
 	state["snapshot"] = true
 	state["snapshot_links"] = {}
-	return _convert_json(value, state)
+	var result: Variant = _convert_json(source, state)
+	if not result is Dictionary:
+		return SnapshotProjection.new(result)
+	return state["projection"]
 
 
 ## 将已独占的历史数据按输入节点分帧投影。标量转换和容量计量与同步保存一致。
@@ -1876,7 +1896,8 @@ static func _snapshot_bucket(index: Dictionary, source: Variant) -> Array:
 static func _remember_projection(
 	source: Variant,
 	projected: Variant,
-	state: Dictionary
+	state: Dictionary,
+	children: Dictionary = {}
 ) -> Variant:
 	if not state["snapshot"] or state["failure_marker"] != "":
 		return projected
@@ -1885,11 +1906,14 @@ static func _remember_projection(
 	var index: Dictionary = state["snapshot_links"]
 	var bucket: Array = _snapshot_bucket(index, source)
 	var previous: Variant = _get_visited_duplicate(bucket, source)
-	if previous != null:
-		return previous
-	bucket.append(source)
-	bucket.append(projected)
-	return projected
+	if previous == null:
+		previous = SnapshotProjection.new(projected, children)
+		bucket.append(source)
+		bucket.append(previous)
+	var node: SnapshotProjection = previous
+	# The caller attaches this completed node to its own field or array slot.
+	state["projection"] = node
+	return node.value
 
 
 ## 在已经值相等的前提下，按字段名和下标建立双向一一映射。字典插入顺序不参与比较。
@@ -2325,7 +2349,8 @@ static func _to_json_compatible(
 		return _json_dictionary_to_compatible(
 			components,
 			state,
-			depth
+			depth,
+			false
 		)
 	if not _reserve_json_value_bytes(state, converted):
 		return get_option_string(state, "failure_marker")
@@ -2444,7 +2469,8 @@ static func _snapshot_branch(
 static func _json_dictionary_to_compatible(
 	dictionary: Dictionary,
 	state: Dictionary,
-	depth: int
+	depth: int,
+	source_container: bool = true
 ) -> Variant:
 	var active_collections: Array = _get_json_active_collections(state)
 	if _has_active_collection(active_collections, dictionary):
@@ -2470,6 +2496,7 @@ static func _json_dictionary_to_compatible(
 
 	active_collections.append(dictionary)
 	var result: Dictionary = {}
+	var children: Dictionary = {}
 	for key_index: int in range(source_keys.size()):
 		var key: Variant = source_keys[key_index]
 		var key_text: String = key_texts[key_index]
@@ -2480,11 +2507,17 @@ static func _json_dictionary_to_compatible(
 		)
 		if not get_option_string(state, "failure_marker").is_empty():
 			break
+		if state["snapshot"] and _DATA_CAPTURE_SCRIPT.Capture.is_container(typeof(dictionary[key])):
+			children[key_text] = state["projection"]
 	var _removed_dictionary: Variant = active_collections.pop_back()
+	# Component maps are freshly generated values. Only original containers have identity.
+	if not source_container:
+		return result
 	return _remember_projection(
 		dictionary,
 		result,
-		state
+		state,
+		children
 	)
 
 
@@ -2500,16 +2533,19 @@ static func _json_array_to_compatible(
 	if _has_active_collection(active_collections, array):
 		return _json_marker_value(state, _JSON_CIRCULAR_MARKER)
 	active_collections.append(array)
+	var children: Dictionary = {}
 	var result: Variant = _json_sequence_to_compatible(
 		array,
 		state,
-		depth
+		depth,
+		children
 	)
 	var _removed_array: Variant = active_collections.pop_back()
 	return _remember_projection(
 		array,
 		result,
-		state
+		state,
+		children
 	)
 
 
@@ -2549,7 +2585,8 @@ static func _json_packed_array_to_compatible(
 static func _json_sequence_to_compatible(
 	values: Array,
 	state: Dictionary,
-	depth: int
+	depth: int,
+	children: Dictionary
 ) -> Variant:
 	if not _reserve_json_collection(
 		state,
@@ -2568,6 +2605,8 @@ static func _json_sequence_to_compatible(
 		)
 		if not get_option_string(state, "failure_marker").is_empty():
 			break
+		if state["snapshot"] and _DATA_CAPTURE_SCRIPT.Capture.is_container(typeof(item)):
+			children[result.size() - 1] = state["projection"]
 	return result
 
 
@@ -2805,3 +2844,69 @@ static func _copy_int_array(values: Array[int]) -> Array[int]:
 	for value: int in values:
 		result.append(value)
 	return result
+
+
+# --- 内部类 ---
+
+## 同次投影的值和真实容器共享关系，仅供交付前比较。对外只交付 value。
+## [br]
+## @api framework_internal
+class SnapshotProjection:
+	extends RefCounted
+
+	var value: Variant
+	var _children: Dictionary
+
+	func _init(projected: Variant = null, children: Dictionary = {}) -> void:
+		value = projected
+		_children = children
+
+
+	## 仅比较真实容器之间的边。值投影在对应位置等价于一个独立的叶节点。
+	## [br]
+	## @api framework_internal
+	func matches(other: SnapshotProjection) -> bool:
+		if not value is Dictionary or not other.value is Dictionary:
+			return false
+		return value == other.value and _same_links(
+			other,
+			{},
+			{}
+		)
+
+
+	## 以节点实例为键做双向映射，既检查拆分也检查合并，重复父节点只展开一次。
+	## [br]
+	## @api private
+	func _same_links(
+		other: SnapshotProjection,
+		forward: Dictionary,
+		reverse: Dictionary
+	) -> bool:
+		if forward.has(self):
+			return forward[self] == other
+		if reverse.has(other):
+			return false
+		forward[self] = other
+		reverse[other] = self
+		for key: Variant in _children:
+			var child: SnapshotProjection = _children[key]
+			var target: SnapshotProjection = other._children.get(key)
+			if target == null:
+				target = SnapshotProjection.new()
+			if not child._same_links(
+				target,
+				forward,
+				reverse
+			):
+				return false
+		for key: Variant in other._children:
+			if not _children.has(key):
+				var target: SnapshotProjection = other._children[key]
+				if not SnapshotProjection.new()._same_links(
+					target,
+					forward,
+					reverse
+				):
+					return false
+		return true

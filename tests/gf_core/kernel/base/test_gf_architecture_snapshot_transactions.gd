@@ -1985,6 +1985,101 @@ func test_frozen_capture_keeps_the_original_command_at_every_position_and_versio
 	architecture.dispose()
 
 
+func test_projected_values_and_real_lookalikes_under_shared_parents() -> void:
+	var architecture: GFArchitecture = GFArchitecture.new()
+	var model: LinkedModel = LinkedModel.new()
+	assert_true(await architecture.register_model_instance(model))
+	var point: Dictionary = {
+		"x": 0.0,
+		"y": 0.0,
+		"z": 0.0,
+	}
+	var block: Array = [
+		Vector3.ZERO,
+		Vector3.ZERO,
+		point,
+		point,
+		point.duplicate(),
+		PackedVector3Array([Vector3.ZERO, Vector3.ZERO]),
+		Vector2.ZERO,
+		Vector4.ZERO,
+		Color.WHITE,
+	]
+	model.state = {
+		"right": block,
+		"left": block,
+		"point": point,
+	}
+	var captured: Dictionary = await architecture.get_global_snapshot_async()
+	assert_true(GFVariantData.get_option_bool(captured, "ok"))
+	var state: Dictionary = captured["snapshot"]["models"]["linked"]
+	assert_eq(
+		state.size(),
+		3
+	)
+	assert_true(
+		is_same(
+			state["right"],
+			state["left"]
+		)
+	)
+	var rows: Array = state["left"]
+	assert_eq(
+		rows[0],
+		point
+	)
+	assert_false(
+		is_same(
+			rows[0],
+			rows[1]
+		)
+	)
+	assert_false(
+		is_same(
+			rows[0],
+			rows[2]
+		)
+	)
+	assert_true(
+		is_same(
+			rows[2],
+			rows[3]
+		)
+	)
+	assert_true(
+		is_same(
+			rows[2],
+			state["point"]
+		)
+	)
+	assert_false(
+		is_same(
+			rows[2],
+			rows[4]
+		)
+	)
+	assert_false(
+		is_same(
+			rows[5][0],
+			rows[5][1]
+		)
+	)
+	model.state = {}
+	model.rebuild_values = true
+	var applied: Dictionary = await architecture.restore_all_models_state_async({ "linked": state })
+	assert_true(
+		GFVariantData.get_option_bool(applied, "ok"),
+		str(applied)
+	)
+	assert_true(model.state["left"][0] is Vector3)
+	model.split = true
+	model.rebuild_values = false
+	var rejected: Dictionary = architecture.restore_all_models_state({ "linked": state })
+	assert_false(GFVariantData.get_option_bool(rejected, "ok"))
+	assert_false(GFVariantData.get_option_bool(rejected, "rolled_back"))
+	architecture.dispose()
+
+
 func test_packed_snapshot_links_survive_all_capture_paths_and_model_rollback() -> void:
 	for mode: String in [
 		"sync",
@@ -4926,6 +5021,7 @@ class HistoryCorruptingRollbackModel extends GFModel:
 
 
 class LinkedModel extends GFModel:
+	var rebuild_values: bool = false
 	var break_packed_links: bool = false
 	var state: Dictionary = {}
 	var split: bool = false
@@ -4940,6 +5036,16 @@ class LinkedModel extends GFModel:
 
 	func from_dict(data: Dictionary) -> void:
 		state = data.duplicate(true) if split else data
+		if rebuild_values:
+			var rows: Array = state["right"]
+			rows[0] = Vector3.ZERO
+			rows[1] = Vector3.ZERO
+			rows[5] = PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
+			state = {
+				"point": state["point"],
+				"left": rows,
+				"right": rows,
+			}
 		if state.has("fail"):
 			state["fail"] = false
 		if break_packed_links and state.has("b"):

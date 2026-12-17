@@ -21,6 +21,11 @@ extends RefCounted
 ## @api private
 const _GF_VARIANT_ACCESS_SCRIPT = preload("res://addons/gf/kernel/core/gf_variant_access.gd")
 
+## JSON 值与真实共享关系随同一次投影生成。
+## [br]
+## @api private
+const _Projection = _GF_VARIANT_ACCESS_SCRIPT.SnapshotProjection
+
 ## 按每个 Model 的持久化形态计量。为旧预算下合法的四分量值预留展开空间。
 ## [br]
 ## @api private
@@ -486,8 +491,8 @@ func _snapshot_limits(limits: Dictionary, defaults: Dictionary) -> Dictionary:
 ## 只接受完整的持久化投影。转换失败的标记永远不作为成功的 Model 数据返回。
 ## [br]
 ## @api private
-func _project_model(data: Dictionary) -> Variant:
-	return _GF_VARIANT_ACCESS_SCRIPT.to_snapshot_json(data, _model_limits)
+func _project_model(data: Dictionary) -> _Projection:
+	return _GF_VARIANT_ACCESS_SCRIPT.project_snapshot(data, _model_limits)
 
 
 ## 冻结当前 Model 集合及 JSON 状态，反序复核身份和状态稳定后返回快照；任一目标变化均返回失败报告。
@@ -604,13 +609,13 @@ func _freeze_global_snapshot(store: Object) -> Dictionary:
 	var frozen: Dictionary = _freeze_model_capture()
 	if not frozen.get("ok", false):
 		return frozen
-	var history: Dictionary = {}
+	var history: _Projection = null
 	if store != null:
 		var captured: Dictionary = _capture_history_state(store)
 		if not captured.get("ok", false):
 			return captured
-		history = captured["snapshot"]
-		frozen["history"] = history
+		history = captured["projection"]
+		frozen["history"] = history.value
 	var stable: Dictionary = _verify_global_capture_stability(
 		frozen,
 		store,
@@ -1041,13 +1046,14 @@ func _freeze_model_entry(entry: Dictionary, frozen_state: Dictionary) -> String:
 	if model == null:
 		return "A Model snapshot target became invalid while freezing."
 	var class_name_key: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(entry, "key")
-	var model_state: Variant = _project_model(model.to_dict())
-	if not model_state is Dictionary:
+	var projection: _Projection = _project_model(model.to_dict())
+	if not projection.value is Dictionary:
 		return (
 			"The Model snapshot cannot be converted to Dictionary: %s (%s)."
-			% [class_name_key, model_state]
+			% [class_name_key, projection.value]
 		)
-	frozen_state[class_name_key] = model_state
+	entry["projection"] = projection
+	frozen_state[class_name_key] = projection.value
 	return ""
 
 
@@ -1057,7 +1063,7 @@ func _freeze_model_entry(entry: Dictionary, frozen_state: Dictionary) -> String:
 func _verify_global_capture_stability(
 	frozen_models: Dictionary,
 	history_util: Object,
-	frozen_history: Dictionary,
+	frozen_history: _Projection,
 	has_history: bool
 ) -> Dictionary:
 	if has_history:
@@ -1081,8 +1087,8 @@ func _verify_global_capture_stability(
 					)
 				)
 			)
-		var current_history: Dictionary = history_result["snapshot"]
-		if not _GF_VARIANT_ACCESS_SCRIPT.snapshots_equal(current_history, frozen_history):
+		var current_history: _Projection = history_result["projection"]
+		if not current_history.matches(frozen_history):
 			return _make_capture_failure("Command history snapshot stability verification failed: the current JSON state does not match the frozen state.")
 	return _verify_frozen_model_capture_stability(frozen_models)
 
@@ -1094,8 +1100,6 @@ func _verify_frozen_model_capture_stability(frozen_capture: Dictionary) -> Dicti
 	var entries: Array = frozen_capture["entries"]
 	if not _are_frozen_model_targets_current(entries):
 		return _make_capture_failure("Model snapshot stability verification failed: the target set changed.")
-	var frozen_state: Dictionary = frozen_capture["snapshot"]
-
 	# 初次冻结按正序执行；反序复核先观察后序 serializer 对前序 Model 的写入。
 	for entry_index: int in range(
 		entries.size() - 1,
@@ -1110,17 +1114,15 @@ func _verify_frozen_model_capture_stability(frozen_capture: Dictionary) -> Dicti
 		if model == null:
 			return _make_capture_failure("Model snapshot stability verification failed: the target is invalid.")
 		var class_name_key: String = _GF_VARIANT_ACCESS_SCRIPT.get_option_string(entry, "key")
-		var current_state_value: Variant = _project_model(model.to_dict())
-		if not current_state_value is Dictionary:
+		var current: _Projection = _project_model(model.to_dict())
+		if not current.value is Dictionary:
 			return _make_capture_failure("Model snapshot stability verification failed: %s cannot be converted to Dictionary." % class_name_key)
 		if not _is_frozen_model_target_current(entry):
 			return _make_capture_failure("Model snapshot stability verification failed: the target identity or stable key of %s changed." % class_name_key)
-		var expected_state_value: Variant = _GF_VARIANT_ACCESS_SCRIPT.get_option_value(frozen_state, class_name_key)
-		if not expected_state_value is Dictionary:
+		var expected: _Projection = entry.get("projection")
+		if expected == null:
 			return _make_capture_failure("Model snapshot stability verification failed: %s has no frozen Dictionary." % class_name_key)
-		var current_state: Dictionary = current_state_value
-		var expected_state: Dictionary = expected_state_value
-		if not _GF_VARIANT_ACCESS_SCRIPT.snapshots_equal(current_state, expected_state):
+		if not current.matches(expected):
 			return _make_capture_failure("Model snapshot stability verification failed: the current JSON state of %s does not match its frozen state." % class_name_key)
 
 	if not _are_frozen_model_targets_current(entries):
@@ -1363,11 +1365,14 @@ func _capture_history_state(history_util: Object) -> Dictionary:
 	if not payload is Dictionary:
 		return _make_capture_failure("The command history snapshot must be a Dictionary.")
 	var history_state: Dictionary = payload
-	var json_state: Variant = _GF_VARIANT_ACCESS_SCRIPT.to_snapshot_json(history_state, _history_limits)
-	if not json_state is Dictionary:
-		return _make_capture_failure("Command history projection failed: %s." % json_state)
-	var snapshot: Dictionary = json_state
-	return _make_capture_success(snapshot)
+	var projection: _Projection = _GF_VARIANT_ACCESS_SCRIPT.project_snapshot(history_state, _history_limits)
+	if not projection.value is Dictionary:
+		return _make_capture_failure("Command history projection failed: %s." % projection.value)
+	return {
+		"ok": true,
+		"snapshot": projection.value,
+		"projection": projection,
+	}
 
 
 ## 两种入口共享恢复计划。JSON 仅用于持久化和读回校验，原命令及共享关系由进程内凭证保留。
@@ -1627,9 +1632,9 @@ func _build_model_restore_plan(data: Dictionary) -> Dictionary:
 		var restore_entry: Dictionary = entry.duplicate()
 		var before: Dictionary = model.to_dict()
 		var target: Dictionary = data[class_name_key]
-		var before_json: Variant = _project_model(before)
-		var target_json: Variant = _project_model(target)
-		if not before_json is Dictionary or not target_json is Dictionary:
+		var before_json: _Projection = _project_model(before)
+		var target_json: _Projection = _project_model(target)
+		if not before_json.value is Dictionary or not target_json.value is Dictionary:
 			return _make_restore_failure(
 				&"validate",
 				"Invalid Model snapshot data: %s." % class_name_key
@@ -1685,7 +1690,7 @@ func _apply_model_restore_plan(entries: Array) -> Dictionary:
 				"The registered Model identity or save key changed during application: %s." % _GF_VARIANT_ACCESS_SCRIPT.get_option_string(entry, "key"),
 				target_drift_rollback_succeeded
 			)
-		var applied_state: Variant = _project_model(model.to_dict())
+		var applied_state: _Projection = _project_model(model.to_dict())
 		if not _is_frozen_model_target_current(entry):
 			var verify_target_drift_rollback_succeeded: bool = _rollback_model_restore_entries(applied_entries, entries)
 			return _make_restore_failure(
@@ -1693,8 +1698,8 @@ func _apply_model_restore_plan(entries: Array) -> Dictionary:
 				"The registered Model identity or save key changed during validation: %s." % _GF_VARIANT_ACCESS_SCRIPT.get_option_string(entry, "key"),
 				verify_target_drift_rollback_succeeded
 			)
-		var target_state: Variant = entry["target_json"]
-		if not _GF_VARIANT_ACCESS_SCRIPT.snapshots_equal(applied_state, target_state):
+		var target_state: _Projection = entry["target_json"]
+		if not applied_state.matches(target_state):
 			var apply_rollback_succeeded: bool = _rollback_model_restore_entries(applied_entries, entries)
 			return _make_restore_failure(
 				&"apply",
@@ -1746,7 +1751,7 @@ func _apply_model_restore_plan_async(entries: Array, options: Dictionary) -> Dic
 				"The registered Model identity or save key changed during asynchronous application: %s." % _GF_VARIANT_ACCESS_SCRIPT.get_option_string(entry, "key"),
 				target_drift_rollback_succeeded
 			)
-		var applied_state: Variant = _project_model(model.to_dict())
+		var applied_state: _Projection = _project_model(model.to_dict())
 		if not _is_frozen_model_target_current(entry):
 			var verify_target_drift_rollback_succeeded: bool = _rollback_model_restore_entries(applied_entries, entries)
 			return _make_restore_failure(
@@ -1754,8 +1759,8 @@ func _apply_model_restore_plan_async(entries: Array, options: Dictionary) -> Dic
 				"The registered Model identity or save key changed during asynchronous validation: %s." % _GF_VARIANT_ACCESS_SCRIPT.get_option_string(entry, "key"),
 				verify_target_drift_rollback_succeeded
 			)
-		var target_state: Variant = entry["target_json"]
-		if not _GF_VARIANT_ACCESS_SCRIPT.snapshots_equal(applied_state, target_state):
+		var target_state: _Projection = entry["target_json"]
+		if not applied_state.matches(target_state):
 			var apply_rollback_succeeded: bool = _rollback_model_restore_entries(applied_entries, entries)
 			return _make_restore_failure(
 				&"apply",
@@ -1813,11 +1818,11 @@ func _model_restore_entries_match_state(entries: Array, state_field: String) -> 
 		var model: GFModel = _get_model_from_snapshot_entry(entry)
 		if model == null or not _is_frozen_model_target_current(entry):
 			return false
-		var current_state: Variant = _project_model(model.to_dict())
+		var current_state: _Projection = _project_model(model.to_dict())
 		if not _is_frozen_model_target_current(entry):
 			return false
-		var expected_state: Variant = entry[state_field + "_json"]
-		if not (_GF_VARIANT_ACCESS_SCRIPT.snapshots_equal(current_state, expected_state)):
+		var expected_state: _Projection = entry[state_field + "_json"]
+		if not current_state.matches(expected_state):
 			return false
 	return _are_model_restore_targets_current(entries)
 
@@ -1845,12 +1850,12 @@ func _rollback_model_restore_entries(applied_entries: Array[Dictionary], transac
 		if not _is_frozen_model_target_current(entry):
 			rolled_back = false
 			continue
-		var rolled_back_state: Variant = _project_model(model.to_dict())
+		var rolled_back_state: _Projection = _project_model(model.to_dict())
 		if not _is_frozen_model_target_current(entry):
 			rolled_back = false
 			continue
-		var expected_state: Variant = entry["before_json"]
-		if not (_GF_VARIANT_ACCESS_SCRIPT.snapshots_equal(rolled_back_state, expected_state)):
+		var expected_state: _Projection = entry["before_json"]
+		if not rolled_back_state.matches(expected_state):
 			rolled_back = false
 	var verification_entries: Array = transaction_entries
 	if verification_entries.is_empty():
