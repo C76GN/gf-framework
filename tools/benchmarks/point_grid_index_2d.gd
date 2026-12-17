@@ -1,4 +1,5 @@
-# 运行 godot --headless --script res://tools/benchmarks/point_grid_index_2d.gd。
+# 首次检出后先在仓库根目录运行 godot --headless --import。
+# godot --headless --script res://tools/benchmarks/point_grid_index_2d.gd
 # 比较固定种子的两种分布。计时包含同步重建和八次查询，不作为 CI 性能阈值。
 extends SceneTree
 
