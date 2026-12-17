@@ -26,7 +26,19 @@ const STAGE_ID: String = "gf.config.layout.builtin"
 ## @api public
 ## [br]
 ## @since 9.0.0
-const IMPLEMENTATION_VERSION: int = 24
+const IMPLEMENTATION_VERSION: int = 25
+
+## 严格模式可读取的原生单元格类型。省略类型为数字，显式空类型和错误格均拒绝。
+## [br]
+## @api private
+const _XLSX_CELL_TYPES: Array[String] = [
+	"n",
+	"s",
+	"str",
+	"inlineStr",
+	"b",
+	"d",
+]
 
 ## XLSX 单个 ZIP 条目默认允许的压缩或解压字节数。
 ## [br]
@@ -1592,6 +1604,36 @@ func _parse_xlsx_sheet(
 							current_row_number,
 							coordinate.y
 						)
+					if (
+						strict
+						and parser.has_attribute("t")
+						and current_cell_type not in _XLSX_CELL_TYPES
+					):
+						var sheet: String = GFVariantData.get_option_string(options, "sheet_name")
+						var diagnostic: Dictionary
+						if current_cell_type == "e":
+							diagnostic = GFDiagnosticMessage.create(
+								"config_pipeline.validation.xlsx_cell_error",
+								"XLSX %s!%s contains a native error cell.",
+								[sheet, current_cell_ref]
+							)
+						else:
+							diagnostic = GFDiagnosticMessage.create(
+								"config_pipeline.validation.xlsx_cell_type",
+								"XLSX %s!%s has an unknown cell type '%s'.",
+								[
+									sheet,
+									current_cell_ref,
+									current_cell_type.left(64),
+								]
+							)
+						return _xlsx_cell_failure(
+							diagnostic,
+							options,
+							current_cell_ref,
+							coordinate.x,
+							coordinate.y
+						)
 					if parser.is_empty():
 						current_cells[coordinate.y - 1] = ""
 						in_cell = false
@@ -1697,14 +1739,13 @@ func _parse_xlsx_sheet(
 						options
 					)
 					if not GFVariantData.get_option_bool(cell_result, "success"):
-						var failure: Dictionary = _make_xlsx_parse_failure(
+						return _xlsx_cell_failure(
 							GFDiagnosticMessage.get_field(cell_result, "error"),
-							GFVariantData.get_option_string(options, "source"),
+							options,
+							current_cell_ref,
 							current_row_number,
 							column_index + 1
 						)
-						failure["context"] = { "cell": current_cell_ref }
-						return failure
 					var cell_value: String = GFVariantData.get_option_string(cell_result, "value")
 					if not budget.admit_value(cell_value, "layout.xlsx_cell"):
 						return _make_xlsx_parse_failure(
@@ -1961,6 +2002,26 @@ func _xlsx_cells_to_row(cells: Dictionary, trim_cells: bool) -> PackedStringArra
 		)
 		var _cell_appended: bool = result.append(text.strip_edges() if trim_cells else text)
 	return result
+
+
+## 类型声明与值解码失败均保留工作表内的原始单元格坐标。
+## [br]
+## @api private
+func _xlsx_cell_failure(
+	diagnostic: Variant,
+	options: Dictionary,
+	cell: String,
+	row: int,
+	column: int
+) -> Dictionary:
+	var failure: Dictionary = _make_xlsx_parse_failure(
+		diagnostic,
+		GFVariantData.get_option_string(options, "source"),
+		row,
+		column
+	)
+	failure["context"] = { "cell": cell }
+	return failure
 
 
 ## 解析 XLSX 单元格文本。验证共享字符串索引，严格模式同时检查原生布尔值。空值留给 Schema。

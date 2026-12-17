@@ -2238,6 +2238,122 @@ func test_strict_xlsx_export_rejects_ambiguous_sources_and_keeps_the_last_good_r
 			)
 
 
+func test_strict_xlsx_rejects_error_and_unknown_cell_types_before_losing_their_origin() -> void:
+	var root: String = "user://gf_native_cells_" + GFUuid.generate_v4()
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.table_name = &"items"
+	source.schema_options = { "typed_headers": true }
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = &"items"
+	profile.output_path = _track_path(root + ".tres")
+	profile.sources.append(source)
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var rows: Array[PackedStringArray] = [
+		PackedStringArray(["id:int!", "name:string"]),
+		PackedStringArray(["1", "INPUT"]),
+	]
+	var sheet: String = _xlsx_sheet_xml(rows)
+	var target: String = '<c r="B2" t="inlineStr"><is><t>INPUT</t></is></c>'
+	var digest: String = ""
+	var last: String = ""
+	var controls: Dictionary = {
+		't="str"><f>"sword"</f><v>sword</v></c>': "sword",
+		't="inlineStr"><is><t>#DIV/0!</t></is></c>': "#DIV/0!",
+		't="str"><v>#N/A</v></c>': "#N/A",
+		't="d"><v>2026-01-02</v></c>': "2026-01-02",
+		'><v>42</v></c>': "42",
+	}
+	var fixtures: Array = controls.keys()
+	fixtures.append_array(
+		[
+			't="e"><f>1/0</f><v>#DIV/0!</v></c>',
+			't="e"><v>#N/A</v></c>',
+			't="e"></c>',
+			't="e"/>',
+			't="&#101;"/>',
+			't="typo"><v>shield</v></c>',
+			't="unknown"/>',
+			't=""/>',
+		]
+	)
+	for raw: String in fixtures:
+		var cell: String = '<c r="B2" ' + raw
+		source.source_path = _write_xlsx_with_xml_overrides(
+			root + ".xlsx",
+			"Items",
+			rows,
+			{ "worksheet": sheet.replace(target, cell) }
+		)
+		for dry: bool in [true, false]:
+			var result: Dictionary = pipeline.export_profile(
+				profile,
+				{
+					"strict": true,
+					"dry_run": dry,
+					"write_manifest": false,
+				}
+			)
+			assert_eq(
+				GFVariantData.get_option_bool(result, "success"),
+				controls.has(raw),
+				raw
+			)
+			if controls.has(raw):
+				if not dry:
+					digest = FileAccess.get_sha256(profile.output_path)
+					last = controls[raw]
+				continue
+			var report: Dictionary = GFVariantData.get_option_dictionary(result, "report")
+			var issues: Array = GFVariantData.get_option_array(report, "issues")
+			assert_false(
+				issues.is_empty(),
+				raw
+			)
+			if not issues.is_empty():
+				var issue: Dictionary = issues[0]
+				assert_eq(
+					GFVariantData.get_option_string(issue, "cell"),
+					"B2"
+				)
+				assert_eq(
+					GFVariantData.get_option_int(issue, "line"),
+					2
+				)
+				assert_eq(
+					GFVariantData.get_option_int(issue, "column"),
+					2
+				)
+				assert_string_contains(
+					GFVariantData.get_option_string(issue, "message"),
+					"Items!B2"
+				)
+			assert_eq(
+				FileAccess.get_sha256(profile.output_path),
+				digest
+			)
+		var db: GFConfigDatabaseResource = _load_database_resource(profile.output_path)
+		assert_not_null(db)
+		if db != null:
+			assert_eq(
+				GFVariantData.get_option_string(
+					db.tables[0].records[0],
+					"name"
+				),
+				last,
+				raw
+			)
+		if raw.contains("shield") or raw.contains("1/0"):
+			var lenient: Dictionary = pipeline.export_profile(
+				profile,
+				{
+					"strict": false,
+					"dry_run": true,
+					"write_manifest": false,
+				}
+			)
+			assert_true(GFVariantData.get_option_bool(lenient, "success"))
+
+
 func test_strict_xlsx_boolean_storage_is_checked_before_header_coercion_and_publication() -> void:
 	var root: String = "user://gf_bool_" + GFUuid.generate_v4()
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
