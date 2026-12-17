@@ -6,6 +6,7 @@
 
 ### 🚀 新增特性 (Added)
 
+- 为 [GFVersionedDataStore](standard/foundation/data-validation/formula-variant/versioned-snapshots.md#批量记录该按行还是按页提交) 补充可复跑的批量写入、单行替换、旧版回读和分步回收对照。
 - 新增[项目回归与诊断](overview/best-practices/project-checks.md)工具和[设置与改键示例](overview/best-practices/settings-panel.md)。项目可复核 GUT 结果、文件覆盖、固定版本安装及导出包。新增按操作标记的帧时间轴、日志快照、后台空闲查询、键盘避让、历史按钮绑定、JSON Schema 导出、几何查询和确定性弱网投递计划。
 - [配置管线](editor/tools/config-pipeline.md)检查 XLSX 命名空间和工作表关系，支持按生成脚本行号批量反查输入声明。[页面对照](editor/tools/ui-review.md)增加视口输入回放、状态路径、焦点和截图差异检查。[资产浏览](editor/tools/asset-browser.md)增加图片导入预览、[文件版本复核](kernel/index.md)与批量撤销。
 - 后台 CPU 和 IO 工作可用 `context.get_cancel_token()` 让输入复制和执行预算共享同一次取消。视图在任务清理后仍可读取首次原因和时间。[后台工作](standard/utilities/io/assets-jobs-warmup/background-work.md)
