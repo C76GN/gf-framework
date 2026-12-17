@@ -2948,6 +2948,32 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 				line for line, text in enumerate(script.splitlines(), 1) if text.startswith("\t\t") and count
 			])
 
+	def test_module_api_array_callback_bindings_match_runtime_and_policy_modes(self) -> None:
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		symbol = "Gf.has_architecture"
+		source = Path(__file__).with_name("module_array_callbacks.gd.txt").read_text(encoding="utf-8")
+		prefix, framework = source.split("func framework()", 1)
+		_, unrelated = framework.split("func unrelated()", 1)
+		resolver = api_references.Resolver(self.project_root, None, read_json_object(ADDON_ROOT / "knowledge/api_index.json"))
+		calls = [i for i, line in enumerate(source.splitlines(), 1) if ".has_architecture()" in line]
+		actual = [
+			next(n for n in calls if n >= ref.line) for ref in resolver.references(source, "res://features/pure/value.gd")
+			if ref.confirmed_symbol == symbol
+		]
+		self.assertEqual(actual, calls[:21])
+		self.assertEqual(len(calls), 28)
+		for script, count in ((source, 21), (prefix + "func unrelated()" + unrelated, 0)):
+			for mode in ("strict", "report"):
+				self._audit_fixture(script, {"mode": mode, "default": "allow", "deny": [symbol]})
+				output = io.StringIO()
+				with contextlib.redirect_stdout(output):
+					code = cli.main(["validate", "--project-root", str(self.project_root)])
+				stats = json.loads(output.getvalue())["module_api_analysis"]["modules"][0]
+				self.assertEqual(code, int(count > 0), stats)
+				self.assertEqual((stats["violation_count"], stats["unresolved_count"], stats["complete"]), (count, 0, True))
+				self.assertEqual(stats["status"], "blocked" if count else "passed")
+
 	def test_module_api_container_operations_keep_uncertainty_without_tainting_metadata(self) -> None:
 		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
 			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
@@ -2969,6 +2995,40 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			("[Gf].slice.callv(object).front().has_architecture()", True),
 			("[self, Gf].filter(predicate).duplicate()[0].has_architecture()", True),
 			("[Gf].map(predicate).back().has_architecture()", True),
+			("[Gf].any(predicate)", True),
+			("[Gf].any.callv(object)", True),
+			("[Gf].any(func(x): return predicate([x]))", True),
+			("[self].any.callv(object)", False),
+			("[Gf].find_custom(func(x): return x.has_architecture(), offset)", True),
+			("[Gf].find_custom(func(x): return x.has_architecture(), -1)", False),
+			("[Gf].filter(func(x): return offset).any(func(x): return x.has_architecture())", True),
+			# Both the unknown predicate and the subsequent consumer can independently use Gf.
+			("[Gf].filter(predicate).any(func(x): return x.has_architecture())", 2),
+			("[Gf].sort_custom(predicate)", False),
+			("[Gf].reduce(predicate)", False),
+			("[self].reduce(func(a, x): var local = a; return local.has_architecture(), [Gf].front())", True),
+			("[self].bsearch_custom(Gf, func(x, y): var local = y; return local.has_architecture())", True),
+			("[].reduce(func(a, x): var local = a; return local.has_architecture(), Gf)", False),
+			("object.reduce(func(a, x): var local = a; return local.has_architecture(), Gf)", False),
+			("[Gf].map(func(x): return predicate(x as Node))[0].has_architecture()", True),
+			("[Gf, self].rfind_custom(func(x): return x.has_architecture())", True),
+			("[Gf].any(func(x): return predicate(x))", True),
+			("[self].any(func(x): return predicate(x))", False),
+			("[self].any(predicate)", False),
+			("[Gf].map(func(x): return predicate(x))[0].has_architecture()", True),
+			("[self].map(func(x): return predicate(x))[0].has_architecture()", False),
+			("[Gf].any(func(x): var local = x; return local.has_architecture())", True),
+			("[self].any(func(x): var local = x; return local.has_architecture())", False),
+			("[Gf].unknown_transform(func(x): return x.has_architecture())", True),
+			("[self].unknown_transform(func(x): return x.has_architecture())", False),
+			("[self, Gf].map(func(x): return (x as Node) if offset else self)[1].has_architecture()", True),
+			("[self].bsearch_custom(Gf, func(x, y): return x.has_architecture(), offset)", True),
+			("[self].bsearch_custom(Gf, func(x, y): return x.has_architecture())", False),
+			("[Gf].map(func(x): return self).any(func(x): return x.has_architecture())", False),
+			("[Gf].all(func(_x): return true)", False),
+			("[Gf].find_custom(func(x): return x.has_architecture(), 1)", False),
+			("[self, Gf].reduce(func(a, x): return a).has_architecture()", False),
+			("[self, Gf].any(func(x): return x.has_architecture())", True),
 			("[self, Gf].reduce(predicate).has_architecture()", True),
 			("{ Gf: offset }.find_key(0).has_architecture()", True),
 			("{ 1: self }.merged({ 1: Gf }, offset).get(1).has_architecture()", True),

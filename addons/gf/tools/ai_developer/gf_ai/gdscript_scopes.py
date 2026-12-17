@@ -309,6 +309,7 @@ class Statement:
 	pattern: bool = False
 	child: LocalClass | None = None
 	method: str | None = None  # None for a block, empty for an anonymous function.
+	callback_call: list[SourceToken] | None = None
 
 
 def punct(tokens: list[SourceToken], i: int, value: str) -> bool:
@@ -549,6 +550,8 @@ def _split(level: int, line: list[SourceToken], pattern: bool, lines: list[str])
 	start = depth = 0
 	header = -1
 	method: str | None = None
+	suites = _inline_returns(line)
+	callback_call = None
 	lambdas: list[_Lambda] = []
 	for n, token in enumerate(line):
 		at_body = bool(lambdas and depth == lambdas[-1].depth)
@@ -564,6 +567,7 @@ def _split(level: int, line: list[SourceToken], pattern: bool, lines: list[str])
 			level = body.parent_level + 2 * len(body.blocks)
 		if token.kind == "identifier" and token.value == "func":
 			header = depth
+			callback_call = suites.get(n)
 			method = line[n + 1].value if n + 1 < len(line) and line[n + 1].kind == "identifier" else ""
 		elif n == start and (pattern or (token.kind == "identifier" and token.value in (
 			"if", "elif", "else", "while", "for", "match", "class", "set", "get",
@@ -586,7 +590,8 @@ def _split(level: int, line: list[SourceToken], pattern: bool, lines: list[str])
 			# The first colon in "for item: Type in values:" belongs to the binding.
 			if n == start + 2 and line[start].value == "for" and line[start + 1].kind == "identifier":
 				continue
-			yield Statement(level, line[start:n + 1], pattern, method=method)
+			yield Statement(level, line[start:n + 1], pattern, method=method, callback_call=callback_call)
+			callback_call = None
 			# A local function at the current delimiter uses the existing indentation stack.
 			if method is not None and depth and not at_body:
 				lambdas.append(_Lambda(depth, level))
@@ -647,16 +652,36 @@ NODE_RESOURCE_LOOKUP = "get_node_and_resource"
 NODE_LOOKUPS = frozenset({"get_node", "get_node_or_null", NODE_RESOURCE_LOOKUP})
 
 
-# These native methods return metadata, status or no value. For any unclassified call, retain
-# the possible origins as unresolved evidence instead of silently dropping the receiver.
+@dataclass(frozen=True)
+class ArrayCallback:
+	"""Index of the Callable, origins of its parameters and shape of the native result."""
+
+	argument: int
+	parameters: tuple[str, ...]
+	result: str = "scalar"
+	visits: str = "all"
+
+
+ARRAY_CALLBACKS = {
+	"any": ArrayCallback(0, ("item",), visits="first"),
+	"all": ArrayCallback(0, ("item",), visits="first"),
+	"find_custom": ArrayCallback(0, ("item",), visits="first"),
+	"rfind_custom": ArrayCallback(0, ("item",), visits="first"),
+	"filter": ArrayCallback(0, ("item",), "filter"),
+	"map": ArrayCallback(0, ("item",), "map"),
+	"reduce": ArrayCallback(0, ("accumulator", "item"), "fold"),
+	"sort_custom": ArrayCallback(0, ("item", "item"), visits="comparison"),
+	"bsearch_custom": ArrayCallback(1, ("item", "key"), visits="comparison"),
+}
+
+# The result carries no element. The Callable may still receive one or more elements.
 NO_ELEMENT = frozenset("""
-	all any append append_array assign bsearch bsearch_custom clear count erase fill find find_custom
+	append append_array assign bsearch clear count erase fill find
 	get_typed_builtin get_typed_class_name get_typed_script get_typed_key_builtin get_typed_key_class_name
 	get_typed_key_script get_typed_value_builtin get_typed_value_class_name get_typed_value_script has has_all
 	hash insert is_empty is_read_only is_same_typed is_same_typed_key is_same_typed_value is_typed is_typed_key
-	is_typed_value make_read_only merge recursive_equal remove_at resize reverse rfind rfind_custom set
-	shuffle size sort sort_custom
-""".split())
+	is_typed_value make_read_only merge recursive_equal remove_at resize reverse rfind set shuffle size sort
+""".split()) | {name for name, rule in ARRAY_CALLBACKS.items() if rule.result == "scalar"}
 
 
 def _direct_native_calls(tokens: list[SourceToken]) -> list[SourceToken]:
@@ -669,7 +694,7 @@ def _direct_native_calls(tokens: list[SourceToken]) -> list[SourceToken]:
 		if token.kind != "identifier" or token.value not in ("call", "callv") or pos < 2:
 			continue
 		method = tokens[pos - 2].value
-		if method not in NODE_LOOKUPS and method not in ("map", "filter"):
+		if method not in NODE_LOOKUPS and method not in ARRAY_CALLBACKS:
 			continue
 		if not punct(tokens, pos - 1, ".") or not punct(tokens, pos + 1, "(") or pos + 1 not in groups:
 			continue
@@ -714,53 +739,57 @@ def _node_result_arrays(tokens: list[SourceToken]) -> list[SourceToken]:
 	return projected
 
 
-def _inline_returns(tokens: list[SourceToken]) -> list[SourceToken]:
-	"""Keep single-return array callbacks in the surrounding expression.
-
-	Mark parameter reads locally so a parameter named like an AutoLoad cannot
-	escape into the enclosing scope. Full suites still use the normal block splitter.
-	"""
-	if not any(t.value in ("map", "filter") for t in tokens):
-		return tokens
+def _inline_returns(tokens: list[SourceToken]) -> dict[int, list[SourceToken]]:
+	"""Bind inline returns in place. Keep the native call for bodies split into statements."""
+	suites: dict[int, list[SourceToken]] = {}
+	if not any(t.value in ARRAY_CALLBACKS for t in tokens):
+		return suites
 	pairs = _postfix_pairs(tokens)
 	groups = {left: end for end, left in pairs.items()}
 	for method, member in enumerate(tokens):
-		if member.value not in ("map", "filter") or not punct(tokens, method - 1, "."):
+		rule = ARRAY_CALLBACKS.get(member.value)
+		if not rule or not punct(tokens, method - 1, "."):
 			continue
 		call = method + 1
 		if call not in groups or not punct(tokens, call, "("):
 			continue
-		i, end = call + 1, groups[call]
-		end -= int(punct(tokens, end - 1, ","))
-		i, end = ungroup(tokens, groups, i, end)
+		# A reduce seed or search key is outside the lambda's lexical scope.
+		bounds = [call, *(p for p in _level(tokens, call + 1) if punct(tokens, p, ",")), groups[call]]
+		if len(bounds) < rule.argument + 2:
+			continue
+		i, end = ungroup(tokens, groups, bounds[rule.argument] + 1, bounds[rule.argument + 1])
 		if i >= end or tokens[i].value != "func" or not punct(tokens, i + 1, "("):
 			continue
 		close = groups.get(i + 1, i)
-		if close <= i + 2 or tokens[i + 2].kind != "identifier":
-			continue
-		if any(t.value in (",", "=") for t in tokens[i + 3:close]):
-			continue
+		params = list(_entries(tokens, i + 1))
 		colon = next((p for p in range(close + 1, end) if punct(tokens, p, ":")), end)
-		if colon + 2 >= end or any(t.value == "func" for t in tokens[colon + 2:end]):
-			continue
 		returns = [n for n in range(colon + 1, end) if tokens[n].kind == "identifier" and tokens[n].value == "return"]
-		if returns != [colon + 1] or any(punct(tokens, n, ";") for n in range(colon + 2, end)):
-			# A suite must keep its own scope. Mark returns that may reach a selection
-			# so their resolved origins survive the statement boundary as evidence.
+		nested = any(t.value == "func" for t in tokens[colon + 2:end])
+		if (
+			len(params) != len(rule.parameters) or any(punct(tokens, n, "=") for n in range(i + 2, close))
+			or colon + 2 >= end or nested or returns != [colon + 1]
+			or any(punct(tokens, n, ";") for n in range(colon + 2, end))
+		):
+			# A suite still needs its original arguments (including a trailing reduce seed).
+			# Treat the function as opaque, and let the block splitter handle its own locals.
 			start = _receiver_start(tokens, pairs, method + 1)
+			suites[i] = tokens[start:i] + [replace(tokens[i], kind="opaque_lambda")] + tokens[end:groups[call] + 1]
+			if nested:
+				continue
 			_, after = receiver_bounds(tokens, groups, start, groups[call] + 1)
 			access = punct(tokens, after, ".") and after + 1 < len(tokens) and tokens[after + 1].value not in NO_ELEMENT
-			if member.value == "map" and (punct(tokens, after, "[") or access):
+			if rule.result in ("map", "fold") and (punct(tokens, after, "[") or access):
 				for slot in returns:
 					tokens[slot] = replace(tokens[slot], kind="mapped_return")
 			continue
-		param = tokens[i + 2].value
+		names = {tokens[n].value for n in params}
 		tokens[i] = replace(tokens[i], kind="inline_lambda")
-		tokens[i + 2] = replace(tokens[i + 2], kind="parameter")
+		for n in params:
+			tokens[n] = replace(tokens[n], kind="parameter")
 		for n in range(colon + 2, end):
-			if tokens[n].value == param and tokens[n].kind == "identifier" and not punct(tokens, n - 1, "."):
+			if tokens[n].value in names and tokens[n].kind == "identifier" and not punct(tokens, n - 1, "."):
 				tokens[n] = replace(tokens[n], kind="parameter")
-	return tokens
+	return suites
 
 
 def _field_dependencies(
@@ -979,7 +1008,7 @@ def statements(
 	for indent, line in _logical_lines(lines, dependencies.lex_gdscript(text)):
 		pattern = _block_pattern(blocks, indent, line[0])
 		line = _node_result_arrays(_direct_native_calls(line))
-		for stmt in _split(2 * indent, _inline_returns(line), pattern, lines):
+		for stmt in _split(2 * indent, line, pattern, lines):
 			while scope.parent is not None and scope.level > stmt.level:
 				scope = scope.parent
 			if stmt.level > scope.level:

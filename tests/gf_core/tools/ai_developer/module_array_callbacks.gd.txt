@@ -1,0 +1,169 @@
+extends Node
+
+
+# --- 私有变量 ---
+
+var _comparison: Variant = null
+
+
+# --- 公共方法 ---
+
+func has_architecture() -> String:
+	return "local"
+
+
+func framework() -> Array:
+	[Gf, Gf].sort_custom(
+		func(_left, right):
+			return _compare(right.has_architecture())
+	)
+	return [
+		_comparison,
+		[self, Gf].map(
+			func(x):
+				return x.has_architecture(),
+		)[1],
+		[Gf, self].any(
+			func(x):
+				return is_same(
+					x.has_architecture(),
+					true
+				),
+		),
+		[Gf, self].all(
+			func(x):
+				return not is_same(
+					x.has_architecture(),
+					false
+				),
+		),
+		[self, Gf].rfind_custom(
+			func(x):
+				return is_same(
+					x.has_architecture(),
+					true
+				),
+			-3
+		) == 1,
+		[self, Gf].map(
+			func(x):
+				return x as Node,
+		)[1].has_architecture(),
+		[Gf, self].map.call(
+			func(x: Node) -> Node:
+				return ((x as Object) as Node),
+		).front().has_architecture(),
+		[self, Gf].map.callv(
+			[
+				func(x):
+					return (x as Node),
+			]
+		).back().has_architecture(),
+		[Gf].any(
+			func(x):
+				return x.has_architecture(),
+		),
+		[Gf].all.call(
+			func(x):
+				return x.has_architecture(),
+		),
+		[Gf].find_custom.callv(
+			[
+				func(x):
+					return x.has_architecture(),
+				0,
+			]
+		) == 0,
+		[Gf, self].rfind_custom(
+			func(x):
+				return x.has_architecture(),
+			0
+		) == 0,
+		[Gf].filter(
+			func(x):
+				return x.has_architecture(),
+		).size() == 1,
+		[Gf].reduce(
+			func(_a, x):
+				return x.has_architecture(),
+			true
+		),
+		[self].reduce(
+			func(a, _x):
+				return a.has_architecture(),
+			Gf
+		),
+		[self].reduce(
+			func(a, _x):
+				return [a].front().has_architecture(),
+			[self, Gf].back()
+		),
+		[self].reduce(
+			func(_a, _x):
+				return Gf,
+			self
+		).has_architecture(),
+		[self, Gf].reduce(
+			func(_a, x):
+				return x as Node,
+		).has_architecture(),
+		[Gf, self].reduce(
+			func(a, _x):
+				return a,
+			null
+		).has_architecture(),
+		[Gf].bsearch_custom(
+			self,
+			func(x, _y):
+				return x.has_architecture(),
+		) == 1,
+		[self].bsearch_custom(
+			Gf,
+			func(x, _y):
+				return x.has_architecture(),
+			false
+		) == 0,
+	]
+
+
+func unrelated() -> Array:
+	[self, self].sort_custom(
+		func(left, _right):
+			return _compare(left.has_architecture())
+	)
+	return [
+		_comparison,
+		[self, Gf].map(
+			func(x):
+				return x as Node,
+		)[0].has_architecture(),
+		[Gf, self].map(
+			func(Gf):
+				return (Gf as Node),
+		)[1].has_architecture(),
+		[Gf].reduce(
+			func(a, _x):
+				return a,
+			self
+		).has_architecture(),
+		[self].reduce(
+			func(_a, _x):
+				return Gf,
+		).has_architecture(),
+		[Gf, self].reduce(
+			func(_a, x):
+				return x.has_architecture(),
+		),
+		[self].reduce(
+			func(_a, x):
+				return x.has_architecture(),
+			Gf
+		),
+	]
+
+
+# --- 私有/辅助方法 ---
+
+func _compare(value: Variant) -> bool:
+	_comparison = value
+	return false

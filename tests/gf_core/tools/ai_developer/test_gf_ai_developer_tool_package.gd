@@ -221,6 +221,27 @@ func test_getter_match_and_default_receivers_follow_runtime_values() -> void:
 	)
 
 
+func test_array_callback_bindings_match_the_engine() -> void:
+	var script: GDScript = GDScript.new()
+	script.source_code = FileAccess.get_file_as_string("res://tests/gf_core/tools/ai_developer/module_array_callbacks.gd.txt")
+	var result: Error = script.reload()
+	assert_eq(result, OK)
+	if result != OK:
+		return
+	var instance: Node = script.new()
+	add_child_autofree(instance)
+	_assert_service_results(
+		instance.call(&"framework"),
+		21,
+		Gf.has_architecture()
+	)
+	_assert_service_results(
+		instance.call(&"unrelated"),
+		7,
+		"local"
+	)
+
+
 func test_literal_selections_and_both_conditional_arms_match_the_engine() -> void:
 	var script: GDScript = GDScript.new()
 	script.source_code = FileAccess.get_file_as_string("res://tests/gf_core/tools/ai_developer/module_literal_receivers.gd.txt")

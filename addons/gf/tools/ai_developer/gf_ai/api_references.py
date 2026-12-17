@@ -6,6 +6,7 @@ import posixpath
 import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
+from itertools import chain
 from pathlib import Path
 from typing import Any
 
@@ -518,7 +519,7 @@ class Resolver:
 			if not arm.uncertainty:
 				if not (origin := self._origin(arm.value)):
 					continue
-				arm.value, arm.uncertainty = origin, choice.uncertainty
+				arm.value, arm.uncertainty = origin, choice.uncertainty or "dynamic_index"
 			arm.start, arm.end = left, right
 			selected = arm
 		return selected
@@ -529,8 +530,17 @@ class Resolver:
 		"""Resolve selections before the next postfix operator, using the same casts and lookup chain."""
 		closing: dict[int, list[Selection]] = {}
 		choices, _ = selections(tokens, groups, scope)
+		# A reduce seed follows the callback in source but runs before it. Resolve
+		# the seed (including its selections) before its readers and their consumers.
+		deferred: dict[tuple[int, int], int] = {}
 		for choice in choices:
-			closing.setdefault(choice.span[1], []).append(choice)
+			end = choice.span[1]
+			ready = max((deferred.get(s, s[1]) for s in choice.sources), default=0)
+			if ready > end:
+				deferred[choice.span] = ready
+			closing.setdefault(max(end, ready), []).append(choice)
+		for end in set(deferred.values()):
+			closing[end].sort(key=lambda item: item.span in deferred)
 		matched_casts: set[int] = set()
 		receivers: dict[int, _Access] = {}
 		values: dict[tuple[int, int], _Access] = {}
@@ -543,8 +553,30 @@ class Resolver:
 				receivers[access.end] = access
 			matched_casts.update(access.casts)
 
+		def callback_receivers(choice: Selection) -> Iterator[Selection]:
+			"""Report proven invocations once per GF origin, even with local neighbours."""
+			if not choice.guaranteed or len(choice.sources) < 2:
+				yield choice
+				return
+			seen: set[str] = set()
+			for source in choice.sources[:choice.guaranteed]:
+				if source in values and not values[source].uncertainty:
+					origin = self._origin(values[source].value)
+					if origin and origin not in seen:
+						seen.add(origin)
+						yield replace(choice, sources=[source])
+			if not seen:
+				yield choice
+				return
+			seen.add("")  # A known local receiver needs no fallback.
+			remaining = [s for s in choice.sources if s in values and (
+				values[s].uncertainty or self._origin(values[s].value) not in seen
+			)]
+			if remaining:
+				yield replace(choice, sources=remaining, uncertainty="dynamic_index")
+
 		for i in range(len(tokens) + 1):
-			for choice in closing.get(i, ()):
+			for choice in chain.from_iterable(map(callback_receivers, closing.get(i, ()))):
 				projected = self._selected_receiver(tokens, groups, choice, values, source_path, scope)
 				if projected:
 					remember(projected)
@@ -605,6 +637,11 @@ class Resolver:
 			previous = scope
 			tokens = stmt.tokens
 			groups = parentheses(tokens)
+			if call := stmt.callback_call:
+				# The suite below still has its own scope. Only add unresolved call inputs here.
+				for token, access in self._accesses(call, parentheses(call), source_path, scope, set()):
+					if access and access.uncertainty and (origin := self._origin(access.value)):
+						yield Reference(token.line, origin, access.uncertainty)
 			declarations, params, ignored = bindings(stmt, groups)
 			match_subject, match_items = "", []
 			pattern_values: dict[int, Binding] = {}

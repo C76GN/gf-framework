@@ -98,7 +98,16 @@ AutoLoad 的项目名称可以与目录中的所有者不同。若 `Service` 绑
 
 数组或字典字面量创建后立即取值时，检查器按能证明的下标或键跟踪接收者。方括号和原生 `get()` 都能取值。数组的负下标只在支持倒序索引的入口生效。例如 `[self, Gf][-1]`、`{"key": Gf}["key"]` 与 `[{"service": Gf}][0].service` 都可以确定为 `Gf`。字符串键与同名的 `StringName` 对应，整数、布尔值和 `NodePath` 保持各自的类型。`NodePath` 键按节点名和子名称比较。节点部分的重复斜杠与末尾斜杠没有影响，绝对路径标志、`.`、`..` 和子名称内的斜杠仍参与比较。动态键可能取到受限来源时记录 `dynamic_index`。严格模式阻断，报告模式告警并标记审计不完整。此规则不执行脚本，也不推断跨语句可变容器的内容。
 
-`get_node_and_resource(path)` 返回的三个位置分别是节点、资源和剩余路径。只有第一个位置沿用节点查找规则。例如 `get_tree().root.get_node_and_resource(^"Gf").front()` 可以定位到已配置的 AutoLoad。数组的 `map` 按单个返回表达式判断新元素的来源，`[self].map(func(x): return Gf)` 产生 `Gf`，`[Gf].map(func(x): return x)` 保留输入。命名回调和复杂函数体不做任意函数求值。
+`get_node_and_resource(path)` 返回的三个位置分别是节点、资源和剩余路径。只有第一个位置沿用节点查找规则。例如 `get_tree().root.get_node_and_resource(^"Gf").front()` 可以定位到已配置的 AutoLoad。数组的 `map` 按单个返回表达式判断新元素的来源，`[self].map(func(x): return Gf)` 产生 `Gf`，`[Gf].map(func(x): return x)` 保留输入。原生调用及其直接 `.call()`、字面参数 `.callv()` 采用相同的参数规则。
+
+| 原生数组方法 | 回调读取的对象 | 结果如何传递 |
+| --- | --- | --- |
+| `map`、`filter` | 逐项传入元素 | 前者跟踪返回值，原样返回或向上转型时保留每个位置。后者只保留输入元素，筛选后下标可能改变。 |
+| `any`、`all`、`find_custom`、`rfind_custom` | 按起点、方向及短路规则传入元素 | 结果是布尔值或下标，后续调用不会继承元素身份。 |
+| `reduce` | 第一个参数接收初值或上次结果，第二个接收当前元素。省略初值或传 `null` 时首项作为初值。 | 跟踪最后一次返回值。若没有执行回调则保留初值。 |
+| `sort_custom`、`bsearch_custom` | 排序比较两个元素。二分查找比较元素与查找值，`before=false` 时两者交换。 | 比较器中的调用单独审计。 |
+
+例如 `[self, Gf].map(func(x): return x as Node)[1]` 仍指向 `Gf`。只有可能抵达的元素来自 GF 时，命名回调、复杂函数体或无法确认的分派才产生相关的未决证据。严格模式阻断，报告模式保留警告和 `complete=false`。纯本地输入本身不会触发未决。
 
 同一表达式内，原生容器的 `duplicate()`、`duplicate_deep()`、已知边界的 `slice()`、数组相加、字典 `merged()`、`keys()` 和 `values()` 按元素位置传播来源。数组方法通过 `call()` 或字面量参数列表的 `callv()` 立即调用时沿用相同规则。立即取值、循环和模式匹配共用这份信息。`[Gf].duplicate()[0]` 和 `{Gf: 1}.keys().front()` 都指向 `Gf`，`{Gf: self}.values()[0]` 指向当前对象。动态切片、过滤或其他无法证明结果的变换仍可能选中 GF 时，保留 `dynamic_index` 并标记 `complete=false`。仅返回数量或状态的操作不会继承元素的身份。
 
