@@ -1,0 +1,36 @@
+extends Node
+
+
+class Local extends RefCounted:
+	func has_architecture() -> int:
+		return 777
+
+
+var backing = Local.new()
+var service:
+	get:
+		return backing
+var indirect:
+	get:
+		return self.service
+
+
+func read_gf():
+	backing = Gf
+	return indirect.has_architecture()
+
+
+func read_local():
+	self.backing = Gf
+	self.backing = Local.new()
+	return self.service.has_architecture()
+
+
+func capture():
+	match Gf:
+		var receiver:
+			return receiver.has_architecture()
+
+
+func optional(receiver: Node = Gf):
+	return receiver.has_architecture()

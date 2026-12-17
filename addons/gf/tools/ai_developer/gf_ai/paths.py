@@ -15,7 +15,7 @@ from typing import Any
 
 DEFAULT_MAX_JSON_BYTES = 16 * 1024 * 1024
 _UNICODE_SURROGATE_PATTERN = re.compile(r"[\ud800-\udfff]")
-_RESOURCE_PATH_FORBIDDEN_CHARACTERS = frozenset('<>:"|?*[]')
+_RESOURCE_PATH_FORBIDDEN_CHARACTERS = frozenset('<>:"|?*')
 _WINDOWS_RESERVED_PATH_STEMS = frozenset({
 	"aux",
 	"con",
@@ -48,8 +48,8 @@ def normalize_resource_path(raw_path: str) -> str:
 	return "res://" + posixpath.normpath(relative)
 
 
-def normalize_portable_ownership_path(raw_path: str) -> str:
-	"""Return a canonical cross-platform ownership path, or an empty string."""
+def normalize_portable_resource_path(raw_path: str) -> str:
+	"""Validate an exact project file name, including literal square brackets."""
 	if _contains_unicode_surrogate(raw_path) or any(
 		ord(character) < 32 or ord(character) == 127
 		for character in raw_path
@@ -69,11 +69,24 @@ def normalize_portable_ownership_path(raw_path: str) -> str:
 	return normalized
 
 
+def normalize_portable_ownership_path(raw_path: str) -> str:
+	"""Ownership declarations additionally exclude glob character classes."""
+	if "[" in raw_path or "]" in raw_path:
+		return ""
+	return normalize_portable_resource_path(raw_path)
+
+
 def portable_ownership_path_identity(raw_path: str) -> str:
 	"""Return the Unicode-normalized case-folded identity of a portable ownership path."""
-	normalized = normalize_portable_ownership_path(raw_path)
-	if not normalized:
-		return ""
+	return _path_identity(normalize_portable_ownership_path(raw_path))
+
+
+def resource_path_identity(raw_path: str) -> str:
+	"""Compare literal resource paths to ownership roots without imposing root naming rules on leaves."""
+	return _path_identity(normalize_resource_path(raw_path))
+
+
+def _path_identity(normalized: str) -> str:
 	return unicodedata.normalize("NFC", normalized).casefold()
 
 

@@ -56,7 +56,7 @@ _LOCKFILE_REGISTRY_SOURCE_ALLOWED_FIELDS = frozenset({
 	"registry_size_bytes",
 })
 _LOCK_ENTRY_REASONS = frozenset({"manual", "dependency", "preset", "bundled", "dev"})
-API_INDEX_CATALOG_VERSION = "2.0.0"
+API_INDEX_CATALOG_VERSION = "3.0.0"
 
 
 def load_api_index() -> dict[str, Any]:
@@ -958,9 +958,9 @@ def _api_index_issues(data: dict[str, Any]) -> list[str]:
 		"class_count", "autoload_count", "package_count", "packages", "classes", "autoloads",
 	}
 	if set(data) != expected_fields:
-		issues.append("API index fields do not match the version 2 contract.")
-	if data.get("schema_version") != 2:
-		issues.append("API index schema_version must equal 2.")
+		issues.append("API index fields do not match the version 3 contract.")
+	if data.get("schema_version") != 3:
+		issues.append("API index schema_version must equal 3.")
 	if data.get("catalog_version") != API_INDEX_CATALOG_VERSION:
 		issues.append(
 			f"API index catalog_version must equal {API_INDEX_CATALOG_VERSION}."
@@ -1041,12 +1041,38 @@ def _api_index_issues(data: dict[str, Any]) -> list[str]:
 				issues.append(
 					f"API index {owner_kind} members must be object records: {owner_name}."
 				)
+				continue
+			if not isinstance(record.get("path"), str) or not record["path"]:
+				issues.append(f"API index owner path is invalid: {owner_name}.")
+			for member in members:
+				if not _valid_member_shape(member):
+					issues.append(f"API index member metadata is invalid: {owner_name}.")
+					break
 	digest = data.get("source_digest")
 	payload = {key: value for key, value in data.items() if key != "source_digest"}
 	expected_digest = sha256_bytes(canonical_json_bytes(payload))
 	if not isinstance(digest, str) or digest != expected_digest:
 		issues.append("API index source_digest does not match its content.")
 	return issues
+
+
+def _valid_member_shape(member: dict[str, Any]) -> bool:
+	"""Consumers rely on structured flags rather than parsing display signatures."""
+	kind = member.get("kind")
+	if kind not in ("func", "var", "const", "enum", "signal"):
+		return False
+	if not isinstance(member.get("name"), str) or not member["name"]:
+		return False
+	if "static" in member and (kind != "func" or member["static"] is not True):
+		return False
+	if kind != "enum":
+		return "values" not in member
+	values = member.get("values")
+	return (
+		isinstance(values, list) and bool(values)
+		and all(isinstance(value, str) and value.isidentifier() for value in values)
+		and len(values) == len(set(values))
+	)
 
 
 def _package_dependency_cycle_issues(

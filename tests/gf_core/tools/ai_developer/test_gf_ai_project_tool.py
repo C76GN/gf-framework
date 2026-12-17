@@ -39,7 +39,7 @@ ISSUE_122_ANALYSIS_FIXTURE_PATH = ISSUE_122_FIXTURE_ROOT / "documentation_refere
 sys.path.insert(0, str(ADDON_ROOT))
 sys.path.insert(0, str(TOOLS_ROOT))
 
-from gf_ai import adapters, api_policy, catalog, cli, context_bundle, contract as contract_module, dependencies, documentation, feedback, mcp, migration, paths, schema, snapshot  # noqa: E402
+from gf_ai import adapters, api_policy, api_references, catalog, cli, context_bundle, contract as contract_module, dependencies, documentation, feedback, mcp, migration, paths, schema, snapshot  # noqa: E402
 from gf_ai.constants import (  # noqa: E402
 	ARTIFACT_POLICY_PATH,
 	CONTRACT_SCHEMA_VERSION,
@@ -324,7 +324,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 	def test_package_presence_and_usage_are_independent_closed_axes(self) -> None:
 		path = self.project_root / DEFAULT_CONTRACT_PATH
 		data = json.loads(path.read_text(encoding="utf-8"))
-		data["schema_version"] = 6
+		data["schema_version"] = 7
 		framework = data["framework"]
 		for field in ("required_packages", "optional_packages", "forbidden_packages"):
 			framework.pop(field, None)
@@ -877,7 +877,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		self.assertEqual(loaded["schema_version"], 2)
 		self.assertTrue(plan["ok"], plan)
 		self.assertEqual(plan["status"], "ready")
-		self.assertEqual(plan["migration_id"], "project-contract-v2-to-v6")
+		self.assertEqual(plan["migration_id"], "project-contract-v2-to-v7")
 		self.assertEqual(
 			[item["code"] for item in plan["changes"]],
 			[
@@ -887,6 +887,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 				"documentation_roots_initialized",
 				"declare_documentation_roots",
 				"package_policy_axes_separated",
+				"module_gf_api_opt_in",
 			],
 		)
 		self.assertEqual(plan["candidate"]["architecture"]["path_roles"], [])
@@ -902,7 +903,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 
 		self.assertTrue(applied["ok"], applied)
 		migrated_contract = json.loads(contract_path.read_text(encoding="utf-8"))
-		self.assertEqual(migrated_contract["schema_version"], 6)
+		self.assertEqual(migrated_contract["schema_version"], 7)
 		self.assertEqual(migrated_contract["architecture"]["path_roles"], [])
 		self.assertEqual(migrated_contract["architecture"]["source_domains"], [])
 		self.assertEqual(migrated_contract["architecture"]["documentation_roots"], [])
@@ -1978,7 +1979,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		plan = migration.plan_contract_migration(self.project_root)
 
 		self.assertTrue(plan["ok"], plan)
-		self.assertEqual(plan["migration_id"], "project-contract-v3-to-v6")
+		self.assertEqual(plan["migration_id"], "project-contract-v3-to-v7")
 		self.assertEqual(plan["candidate"]["architecture"]["source_domains"], [])
 		self.assertEqual(plan["candidate"]["architecture"]["documentation_roots"], [])
 		self.assertIn("source_domains_initialized", {item["code"] for item in plan["changes"]})
@@ -2081,6 +2082,2137 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			"generated",
 		)
 		self.assertEqual(generated["status"], "partial")
+
+	def _audit_fixture(self, source: str, rule: dict[str, Any]) -> dict[str, Any]:
+		path = self.project_root / DEFAULT_CONTRACT_PATH
+		data = read_json_object(path)
+		data["architecture"]["modules"] = [
+			self._module("app"), {**self._module("pure"), "gf_api": rule},
+		]
+		for name in ("app", "pure"):
+			(self.project_root / "features" / name).mkdir(parents=True, exist_ok=True)
+		(self.project_root / "features/pure/value.gd").write_text(source, encoding="utf-8")
+		index = self.project_root / "addons/gf/tools/ai_developer/knowledge/api_index.json"
+		index.parent.mkdir(parents=True, exist_ok=True)
+		shutil.copyfile(ADDON_ROOT / "knowledge/api_index.json", index)
+		path.write_text(json.dumps(data), encoding="utf-8")
+		return data
+
+	def test_module_api_disabled_and_v6_migration_never_guess_gf_permissions(self) -> None:
+		self.assertEqual(snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"], {
+			"enabled": False, "complete": False, "modules": [], "installed_digest": "",
+		})
+		path = self.project_root / DEFAULT_CONTRACT_PATH
+		data = read_json_object(path)
+		data["schema_version"] = 6
+		path.write_text(json.dumps(data), encoding="utf-8")
+		plan = migration.plan_contract_migration(self.project_root)
+		self.assertTrue(plan["ok"], plan)
+		self.assertEqual(plan["candidate"]["schema_version"], 7)
+		data["architecture"]["modules"] = [self._module("pure", forbidden=["gf"])]
+		path.write_text(json.dumps(data), encoding="utf-8")
+		blocked = migration.plan_contract_migration(self.project_root)
+		self.assertFalse(blocked["ok"])
+		self.assertIn("module_gf_dependency_removed", {i["code"] for i in blocked["issues"]})
+		self.assertEqual(read_json_object(path), data)
+
+	def test_module_api_checks_the_201st_reference_before_sampling(self) -> None:
+		self._audit_fixture("extends Node\nfunc read():\n\treturn Gf.get_architecture()\n", {"default": "deny"})
+		(self.project_root / "features/app/boot.gd").write_text(
+			"extends Node\n" + "".join(f"func read_{n}():\n\treturn Gf.get_architecture()\n" for n in range(200)),
+			encoding="utf-8",
+		)
+		report = snapshot.build_snapshot(self.project_root)
+		self.assertEqual(validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json"), [])
+		packages = report["project"]["api_package_policy_analysis"]
+		self.assertEqual(packages["observation_count"], 201)
+		self.assertTrue(packages["observations_truncated"])
+		self.assertEqual(packages["actionable_count"], 0)
+		analysis = report["project"]["module_api_analysis"]
+		self.assertTrue(analysis["complete"])
+		self.assertEqual([m["module"] for m in analysis["modules"]], ["pure"])
+		self.assertEqual(analysis["modules"][0]["violation"], [{
+			"source_path": "res://features/pure/value.gd", "line": 3, "symbol": "Gf.get_architecture",
+			"package_id": "gf.kernel", "reason": "default_deny",
+		}])
+		self.assertFalse(report["drift"]["ok"])
+		self.assertIn("module_gf_api_violation", {item["code"] for item in report["drift"]["issues"]})
+
+	def test_module_api_exact_static_and_enum_exceptions_do_not_expand_to_owner(self) -> None:
+		source = (
+			"extends RefCounted\nfunc read(bytes, obj):\n"
+			"\tvar label := \"Gf\" # Gf.get_architecture()\n\tvar other = obj.Gf\n"
+			"\treturn GFJsonDocumentReader.parse_bytes(bytes, GFJsonDocumentReader.Root.OBJECT)\n"
+		)
+		self._audit_fixture(source, {"default": "deny", "allow": [
+			"GFJsonDocumentReader.parse_bytes", "GFJsonDocumentReader.Root.OBJECT",
+		]})
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		self.assertTrue(stats["complete"])
+		self.assertEqual(stats["allowed_count"], 2)
+		self.assertEqual(stats["violation_count"], 0)
+		self.assertTrue(report["drift"]["ok"], report["drift"])
+		(self.project_root / "features/pure/value.gd").write_text(
+			source.replace("parse_bytes", "parse_text").replace("Root.OBJECT", "Root.ARRAY"), encoding="utf-8",
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual(stats["violation_count"], 2)
+
+	def test_module_api_distinguishes_incomplete_from_violations_and_caps_samples(self) -> None:
+		self._audit_fixture(
+			"extends Node\nfunc read(which):\n" + "\tGf.get_architecture()\n" * 15 + "\tGf.call(which)\n",
+			{"default": "allow", "deny": ["Gf"]},
+		)
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		self.assertFalse(stats["complete"])
+		self.assertEqual(stats["violation_count"], 16)
+		self.assertEqual(stats["unresolved_count"], 1)
+		self.assertTrue(stats["evidence_truncated"])
+		self.assertEqual(len(stats["violation"]), 8)
+		self.assertEqual(stats["unresolved"][0]["reason"], "dynamic_member")
+		self.assertTrue({"module_gf_api_incomplete", "module_gf_api_violation"} <= {i["code"] for i in report["drift"]["issues"]})
+		self.assertEqual(validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json"), [])
+
+	def test_module_api_report_mode_preserves_unresolved_evidence_in_both_transports(self) -> None:
+		self._audit_fixture(
+			'extends RefCounted\nfunc run(path="res://ordinary.tres"):\n' + '\tload(path).resource_name\n' * 10,
+			{"default": "allow", "deny": ["Gf"], "mode": "report"},
+		)
+		output = io.StringIO()
+		with contextlib.redirect_stdout(output):
+			self.assertEqual(cli.main(["validate", "--project-root", str(self.project_root)]), 0)
+		result = json.loads(output.getvalue())
+		response = mcp.handle_message({
+			"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+			"params": {"name": "gf_contract_validate", "arguments": {"project_root": str(self.project_root)}},
+		})
+		self.assertEqual(response["result"]["structuredContent"], result)
+		self.assertTrue(result["ok"], result["drift"])
+		analysis = result["module_api_analysis"]
+		self.assertFalse(analysis["complete"])
+		stats = analysis["modules"][0]
+		self.assertEqual((stats["mode"], stats["status"]), ("report", "passed_with_unresolved"))
+		self.assertFalse(stats["complete"])
+		self.assertEqual((stats["allowed_count"], stats["violation_count"], stats["unresolved_count"]), (0, 0, 10))
+		self.assertTrue(stats["evidence_truncated"])
+		self.assertEqual([hit["reason"] for hit in stats["unresolved"]], ["dynamic_path"] * 8)
+		self.assertEqual([i["severity"] for i in result["drift"]["issues"] if i["code"] == "module_gf_api_unresolved"], ["warning"] * 8)
+
+	def test_module_api_report_mode_never_relaxes_other_modules_or_confirmed_violations(self) -> None:
+		source = 'extends Node\nfunc read(path): return load(path)\n'
+		data = self._audit_fixture(source, {"default": "allow", "mode": "report", "deny": ["Gf"]})
+		app, _pure = data["architecture"]["modules"]
+		app["gf_api"] = {"default": "allow"}
+		path = self.project_root / DEFAULT_CONTRACT_PATH
+		path.write_text(json.dumps(data), encoding="utf-8")
+		(self.project_root / "features/app/main.gd").write_text(source, encoding="utf-8")
+		result = snapshot.inspect_project(self.project_root).validation_result()
+		self.assertFalse(result["ok"])
+		self.assertEqual([(s["module"], s["mode"], s["status"]) for s in result["module_api_analysis"]["modules"]], [
+			("app", "strict", "blocked"), ("pure", "report", "passed_with_unresolved"),
+		])
+		(self.project_root / "features/app/main.gd").write_text("extends Node\n", encoding="utf-8")
+		(self.project_root / "features/pure/value.gd").write_text(source + 'func test(): return Gf.has_architecture()\n', encoding="utf-8")
+		result = snapshot.inspect_project(self.project_root).validation_result()
+		self.assertFalse(result["ok"])
+		app_stats, pure_stats = result["module_api_analysis"]["modules"]
+		self.assertEqual(app_stats["status"], "passed")
+		self.assertEqual(pure_stats["status"], "blocked")
+		self.assertFalse(pure_stats["complete"])
+		self.assertEqual(pure_stats["violation"][0]["reason"], "deny:Gf")
+		self.assertEqual(pure_stats["unresolved"][0]["reason"], "dynamic_path")
+		errors = {i["code"] for i in result["drift"]["issues"] if i["severity"] == "error"}
+		self.assertIn("module_gf_api_violation", errors)
+		self.assertNotIn("module_gf_api_unresolved", errors)
+
+	def test_module_api_unknown_member_never_bypasses_a_known_owner_ban(self) -> None:
+		source = 'extends Node\nfunc read(method): return Gf.call(method)\n'
+		for rule, reason in (
+			({"default": "allow", "deny": ["Gf"]}, "deny:Gf"),
+			({"default": "deny"}, "default_deny"),
+			({"default": "deny", "allow": ["Gf.has_architecture"]}, ""),
+			({"default": "allow", "deny": ["Gf.has_architecture"]}, ""),
+		):
+			self._audit_fixture(source, {**rule, "mode": "report"})
+			result = snapshot.inspect_project(self.project_root).validation_result()
+			stats = result["module_api_analysis"]["modules"][0]
+			self.assertEqual(result["ok"], not reason, stats)
+			self.assertFalse(stats["complete"])
+			self.assertEqual(stats["allowed_count"], 0)
+			self.assertEqual([i["reason"] for i in stats["unresolved"]], ["dynamic_member"])
+			self.assertEqual([(i["symbol"], i["reason"]) for i in stats["violation"]], [("Gf", reason)] if reason else [])
+
+	def test_module_api_mode_requires_valid_intent_and_real_coverage(self) -> None:
+		self._audit_fixture("extends Node\n", {"default": "allow", "mode": "ignore"})
+		self.assertFalse(load_contract(self.project_root)["ok"])
+		for mode in ("strict", "report"):
+			self._audit_fixture("extends Node\n", {"default": "allow", "mode": mode})
+			(self.project_root / "addons/gf/tools/ai_developer/knowledge/api_index.json").unlink()
+			result = snapshot.inspect_project(self.project_root).validation_result()
+			self.assertFalse(result["ok"])
+			stats = result["module_api_analysis"]["modules"][0]
+			self.assertEqual(stats["status"], "blocked")
+			self.assertIn("catalog_mismatch", stats["coverage_issues"])
+			self.assertIn("module_gf_api_incomplete", {i["code"] for i in result["drift"]["issues"] if i["severity"] == "error"})
+
+	def test_module_api_unknown_target_blocks_validation_even_without_a_violation(self) -> None:
+		self._audit_fixture(
+			'extends Node\nfunc read(key):\n\treturn Gf.get(key)\n', {"default": "allow"},
+		)
+		inspection = snapshot.inspect_project(self.project_root)
+		stats = inspection.snapshot_result()["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual(stats["violation_count"], 0)
+		self.assertEqual(stats["unresolved_count"], 1)
+		self.assertFalse(inspection.validation_result()["ok"])
+
+	def test_module_api_recognizes_configured_autoload_and_rejects_package_override(self) -> None:
+		data = self._audit_fixture(
+			'extends Node\nfunc read():\n\tvar a = get_node("/root/Gf")\n\treturn GFVariantData.has_exact_fields({}, [])\n',
+			{"default": "deny", "allow": ["GFVariantData.has_exact_fields"]},
+		)
+		data["framework"]["package_usage"]["forbidden"] = ["gf.standard.base"]
+		(self.project_root / DEFAULT_CONTRACT_PATH).write_text(json.dumps(data), encoding="utf-8")
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as target:
+			target.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([item["reason"] for item in stats["violation"]], ["default_deny", "package_usage"])
+		self.assertFalse(report["drift"]["ok"])
+
+	def test_module_api_missing_evidence_never_passes(self) -> None:
+		self._audit_fixture("extends Node\n", {"default": "deny"})
+		contract = load_contract(self.project_root)
+		partial = api_policy.analyze_api_package_policy(self.project_root, contract, max_script_bytes=1)
+		stats = partial["module_api_analysis"]["modules"][0]
+		self.assertFalse(stats["complete"])
+		self.assertIn("source_scan_incomplete", stats["coverage_issues"])
+		installed = self.project_root / "addons/gf/tools/ai_developer/knowledge/api_index.json"
+		index = read_json_object(installed)
+		index["classes"]["GFVariantData"]["summary"] += " edited"
+		index["source_digest"] = api_policy.canonical_api_index_digest(index)
+		installed.write_text(json.dumps(index), encoding="utf-8")
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		self.assertIn("catalog_mismatch", stats["coverage_issues"])
+		self.assertFalse(report["drift"]["ok"])
+
+	def test_module_api_unresolved_member_preserves_package_policy_and_local_shadows(self) -> None:
+		data = self._audit_fixture(
+			'extends Node\nfunc read(Gf):\n\treturn Gf.get_architecture()\n'
+			'func other():\n\treturn GFVariantData["has_exact_fields"]\n',
+			{"default": "deny"},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([(i["symbol"], i["reason"]) for i in stats["violation"]], [("GFVariantData", "package_usage")])
+		self.assertEqual([item["reason"] for item in stats["unresolved"]], ["dynamic_member"])
+		data["architecture"]["modules"][1]["gf_api"].update({"allow": ["GFVariantData.has_exact_fields"], "mode": "report"})
+		for allowed in (False, True):
+			if allowed:
+				data["framework"]["package_usage"]["allowed"].append("gf.standard.base")
+			(self.project_root / DEFAULT_CONTRACT_PATH).write_text(json.dumps(data), encoding="utf-8")
+			result = snapshot.inspect_project(self.project_root).validation_result()
+			stats = result["module_api_analysis"]["modules"][0]
+			self.assertEqual(result["ok"], allowed)
+			self.assertEqual(stats["violation_count"], 0 if allowed else 1)
+			self.assertEqual(stats["allowed_count"], 0)
+			self.assertEqual([item["reason"] for item in stats["unresolved"]], ["dynamic_member"])
+
+	def test_module_api_ignores_ordinary_paths_but_checks_raw_preload_and_missing_roots(self) -> None:
+		self._audit_fixture(
+			'extends Node\nconst NOTE = "res://addons/gf/kernel/core/gf.gd"\n'
+			'const SERVICE = preload(r"res://addons/gf/kernel/core/gf.gd")\n',
+			{"default": "deny"},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual(stats["violation_count"], 1)
+		self.assertEqual(stats["violation"][0]["line"], 3)
+		(self.project_root / "features/pure/.gdignore").touch()
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		self.assertFalse(stats["complete"])
+		self.assertEqual(stats["ignored_directories"], 1)
+		self.assertEqual(stats["violation_count"], 0)
+		self.assertIn("root_unavailable:res://features/pure", stats["coverage_issues"])
+
+	def test_module_api_resolves_equivalent_access_forms_and_local_aliases(self) -> None:
+		self._audit_fixture(
+			'extends Node\nfunc read():\n'
+			'\tGf.get_architecture()\n\t(Gf).get_architecture()\n'
+			'\tget_node("/root/Gf").get_architecture()\n\t$"/root/Gf".get_architecture()\n'
+			'\tvar svc := Gf\n\tvar other = (svc)\n\tother.get_architecture()\n'
+			'\tget_node_or_null(^"/root/Gf").get_architecture()\n'
+			'\tpreload("res://addons/gf/kernel/core/gf_json_document_reader.gd").parse_text("", 0)\n'
+			'\tvar via_path := self.get_node(NodePath("/root/Gf"))\n\tvia_path.get_architecture()\n',
+			{"default": "allow", "deny": ["Gf.get_architecture", "GFJsonDocumentReader.parse_text"]},
+		)
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as target:
+			target.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([(i["symbol"], i["line"]) for i in stats["violation"]], [
+			("Gf.get_architecture", line) for line in (3, 4, 5, 6, 9, 10)
+		] + [("GFJsonDocumentReader.parse_text", 11), ("Gf.get_architecture", 13)])
+		self.assertEqual(stats["unresolved_count"], 0)
+		self.assertFalse(report["drift"]["ok"])
+
+	def test_module_api_dot_literal_never_suppresses_package_or_module_evidence(self) -> None:
+		data = self._audit_fixture(
+			'extends Node\nfunc read(obj):\n\tvar value = obj.GFVariantData\n'
+			'\tvar dot = "."\n\tGFVariantData.has_exact_fields({}, [])\n',
+			{"default": "allow"},
+		)
+		data["framework"]["package_usage"]["forbidden"] = ["gf.standard.base"]
+		for enabled in (True, False):
+			if not enabled:
+				del data["architecture"]["modules"][1]["gf_api"]
+			(self.project_root / DEFAULT_CONTRACT_PATH).write_text(json.dumps(data), encoding="utf-8")
+			report = snapshot.build_snapshot(self.project_root)
+			result = report["project"]["api_package_policy_analysis"]
+			self.assertEqual([x["line"] for x in result["actionable_observations"]], [5])
+			self.assertFalse(report["drift"]["ok"])
+			if enabled:
+				stats = report["project"]["module_api_analysis"]["modules"][0]
+				self.assertEqual([x["line"] for x in stats["violation"]], [5])
+
+	def test_module_api_portable_identity_cannot_silently_skip_a_root(self) -> None:
+		data = self._audit_fixture("extends Node\nfunc read():\n\treturn Gf.get_architecture()\n", {"default": "deny"})
+		data["architecture"]["modules"][1]["roots"] = ["res://features/Pure"]
+		(self.project_root / DEFAULT_CONTRACT_PATH).write_text(json.dumps(data), encoding="utf-8")
+		result = api_policy.analyze_api_package_policy(self.project_root, load_contract(self.project_root))
+		stats = result["module_api_analysis"]["modules"][0]
+		self.assertEqual(stats["scanned_scripts"], 1)
+		self.assertEqual(stats["violation_count"], 1)
+		plan = dependencies.TargetOwnershipPlan([self._module("core", root="res://Café")])
+		self.assertEqual(plan.owner_of("res://CAFE\u0301/entry.gd"), "core")
+		self.assertEqual(plan.owner_of("res://Caféteria/entry.gd"), "")
+
+	def test_module_api_tracks_coverage_per_root_even_when_the_package_scan_is_partial(self) -> None:
+		self._audit_fixture("extends Node\n", {"default": "deny"})
+		(self.project_root / "features/app/big.gd").write_text("#" * 200, encoding="utf-8")
+		contract = load_contract(self.project_root)
+		result = api_policy.analyze_api_package_policy(self.project_root, contract, max_script_bytes=100)
+		self.assertFalse(result["complete"])
+		self.assertTrue(result["module_api_analysis"]["complete"])
+		self.assertEqual(result["module_api_analysis"]["modules"][0]["coverage_issues"], [])
+		cut = api_policy.analyze_api_package_policy(self.project_root, contract, max_scripts=1)
+		self.assertFalse(cut["module_api_analysis"]["complete"])
+		(self.project_root / "features/app/big.gd").unlink()
+		(self.project_root / "features/zzz").mkdir()
+		(self.project_root / "features/zzz/later.gd").write_text("extends Node\n", encoding="utf-8")
+		later = api_policy.analyze_api_package_policy(self.project_root, contract, max_scripts=1)
+		self.assertTrue(later["module_api_analysis"]["complete"])
+		self.assertFalse(later["complete"])
+
+	def test_module_api_respects_local_scopes_and_reassignment(self) -> None:
+		self._audit_fixture(
+			'extends Node\nconst GFX = 4\nfunc local(Gf):\n\treturn Gf.get_architecture() + GFX\n'
+			'func global_use():\n\treturn Gf.get_architecture()\n'
+			'func bound(other):\n\tvar service = Gf\n\tservice = other\n\treturn service.get_architecture()\n',
+			{"default": "allow", "deny": ["Gf.get_architecture"]},
+		)
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([x["line"] for x in stats["violation"]], [6])
+		self.assertEqual(stats["unresolved_count"], 0)
+		self.assertEqual(report["project"]["api_package_policy_analysis"]["observation_count"], 2)
+
+	def test_module_api_reports_ambiguous_alias_after_conditional_rebinding(self) -> None:
+		self._audit_fixture(
+			'extends Node\nfunc read(other, condition):\n'
+			'\tvar service = Gf\n\tif condition:\n\t\tservice = other\n'
+			'\t\tservice.get_architecture()\n\tservice.get_architecture()\n'
+			'\tservice = Gf\n\tservice.get_architecture()\n',
+			{"default": "allow", "deny": ["Gf.get_architecture"]},
+		)
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([(i["line"], i["reason"]) for i in stats["unresolved"]], [(7, "ambiguous_alias")])
+		self.assertEqual([i["line"] for i in stats["violation"]], [9])
+		self.assertFalse(report["drift"]["ok"])
+
+	def test_module_api_script_inheritance_matches_class_inheritance(self) -> None:
+		self._audit_fixture('extends GFCommand\n', {"default": "deny"})
+		path = self.project_root / "features/pure/value.gd"
+		for base in ("GFCommand", '"res://addons/gf/kernel/base/gf_command.gd"', 'r"res://addons/gf/kernel/base/gf_command.gd"'):
+			path.write_text(f'extends {base}\n', encoding="utf-8")
+			report = snapshot.build_snapshot(self.project_root)
+			stats = report["project"]["module_api_analysis"]["modules"][0]
+			self.assertEqual([hit["symbol"] for hit in stats["violation"]], ["GFCommand"], base)
+			self.assertEqual(report["project"]["api_package_policy_analysis"]["observation_count"], 1)
+			self.assertFalse(report["drift"]["ok"])
+		path.write_text('extends "res://addons/gf/not_indexed.gd"\n', encoding="utf-8")
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([hit["reason"] for hit in stats["unresolved"]], ["unresolved_framework_path"])
+		self.assertFalse(stats["complete"])
+
+	def test_module_api_explicit_roots_override_incidental_directory_names(self) -> None:
+		data = self._audit_fixture("extends RefCounted\n", {"default": "deny"})
+		source = 'extends RefCounted\nfunc query():\n\treturn Gf.get_architecture()\n'
+		paths = ("features/pure/build", "features/pure/site", "features/pure/node_modules", "build/owned")
+		data["architecture"]["modules"][1]["roots"].append("res://build/owned")
+		data["architecture"]["source_domains"] = [{"root": "res://build/owned", "domain": "runtime"}]
+		(self.project_root / DEFAULT_CONTRACT_PATH).write_text(json.dumps(data), encoding="utf-8")
+		for name in (*paths, "build/other"):
+			folder = self.project_root / name
+			folder.mkdir(parents=True, exist_ok=True)
+			(folder / "probe.gd").write_text(source, encoding="utf-8")
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		package = report["project"]["api_package_policy_analysis"]
+		self.assertTrue(package["complete"], package["source_domains"])
+		self.assertEqual(package["observation_count"], 4)
+		self.assertEqual(report["project"]["module_dependency_analysis"]["scanned_file_count"], 5)
+		self.assertEqual(stats["scanned_scripts"], 5)
+		self.assertEqual({hit["source_path"] for hit in stats["violation"]}, {f"res://{p}/probe.gd" for p in paths})
+		self.assertTrue(stats["complete"], stats)
+		self.assertFalse(report["drift"]["ok"])
+		(self.project_root / paths[0] / ".gdignore").touch()
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual((stats["ignored_directories"], stats["violation_count"]), (1, 3))
+
+	def _write_uid_export(self, targets: dict[str, Path]) -> Path:
+		folder = self.project_root / ".godot"
+		folder.mkdir(exist_ok=True)
+		cache = folder / "uid_cache.bin"
+		cache.write_bytes(b"imported")
+
+		def digest(path: Path) -> str:
+			return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else ""
+
+		path = folder / "gf_uid_map.json"
+		path.write_text(json.dumps({
+			"schema_version": 1, "godot_version": "4.5.1",
+			"project_sha256": digest(self.project_root / "project.godot"),
+			"cache_sha256": digest(cache),
+			"entries": {
+				uid: {
+					"path": "res://" + target.relative_to(self.project_root).as_posix(),
+					"source": digest(target),
+					"uid": digest(Path(str(target) + ".uid")),
+					"import": digest(Path(str(target) + ".import")),
+				} for uid, target in targets.items()
+			},
+		}), encoding="utf-8")
+		return path
+
+	def test_module_api_uid_version_uses_only_application_features(self) -> None:
+		self._audit_fixture('extends Node\nconst P = preload("uid://plain")\n', {"default": "deny"})
+		target = self.project_root / "features/pure/plain.gd"
+		target.write_text("extends RefCounted\n", encoding="utf-8")
+		target.with_suffix(".gd.uid").write_text("uid://plain\n", encoding="utf-8")
+		project = self.project_root / "project.godot"
+		for config, version in (
+			('PackedStringArray("4.5") ; "4.0" ignored', "4.5"),
+			('PackedStringArray(\n "4.5.1", ; "4.0"\n "GL Compatibility"\n)', "4.5.1"),
+			('Array[String]([\n"4.5", "a;b"\n])', "4.5"),
+			('PackedStringArray("4.5.2")', "4.5.2"),
+			('PackedStringArray("4.6")', "4.6"),
+			('PackedStringArray("GL Compatibility")', ""),
+			('PackedStringArray("4.5"', ""),
+		):
+			with self.subTest(config=config):
+				project.write_text(
+					'[other]\nconfig/features=PackedStringArray("4.5")\n[application]\n'
+					f'config/features={config}\n[editor_plugins]\nconfig/features=PackedStringArray("4.3")\n',
+					encoding="utf-8",
+				)
+				self._write_uid_export({"uid://plain": target})
+				self.assertEqual(snapshot.read_project_godot_version(self.project_root), version)
+				stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+				self.assertEqual(stats["complete"], version in ("4.5", "4.5.1"), stats)
+				self.assertEqual(stats["violation_count"], 0)
+				if not stats["complete"]:
+					self.assertEqual([hit["reason"] for hit in stats["unresolved"]], ["unresolved_resource_uid"])
+
+	def test_module_api_rejects_stale_or_ambiguous_uid_exports(self) -> None:
+		self._audit_fixture('extends Node\nconst P = preload("uid://plain")\n', {"default": "deny"})
+		target = self.project_root / "features/pure/plain.gd"
+		target.write_text("extends RefCounted\n", encoding="utf-8")
+		uid = target.with_suffix(".gd.uid")
+		uid.write_text("uid://plain\n", encoding="utf-8")
+		export = self._write_uid_export({"uid://plain": target})
+		data = read_json_object(export)
+
+		def reasons() -> list[str]:
+			scan = api_references.Resolver(self.project_root, None, {})
+			return [r.uncertainty for r in scan.references('preload("uid://plain")', "res://value.gd")]
+
+		self.assertEqual(reasons(), [])
+		for path in (target, uid, export.parent / "uid_cache.bin", self.project_root / "project.godot"):
+			content = path.read_bytes()
+			path.write_bytes(content + b"\n")
+			self.assertEqual(reasons(), ["unresolved_resource_uid"], path)
+			path.write_bytes(content)
+		entry = data["entries"]["uid://plain"]
+		for invalid in (
+			{"schema_version": True}, {"godot_version": "4.6.0"},
+			{"entries": {"uid://plain": None}},
+			{"entries": {"uid://plain": entry, "uid://duplicate": entry}},
+			{"entries": {"uid://plain": {**entry, "path": "res://../plain.gd"}}},
+			{"entries": {"uid://plain": {**entry, "path": "res://features/pure/./plain.gd"}}},
+		):
+			export.write_text(json.dumps({**data, **invalid}), encoding="utf-8")
+			self.assertEqual(reasons(), ["unresolved_resource_uid"], invalid)
+		export.write_text(json.dumps(data).replace('"uid://plain":', '"uid://plain":null,"uid://plain":'), encoding="utf-8")
+		self.assertEqual(reasons(), ["unresolved_resource_uid"])
+		export.unlink()
+		self.assertEqual(reasons(), ["unresolved_resource_uid"])
+
+	def test_module_api_consumes_engine_export_for_scripts_scenes_and_imports(self) -> None:
+		engine = os.getenv("GF_GODOT_EXECUTABLE") or shutil.which("godot") or shutil.which("godot.windows.opt.tools.64.exe")
+		if not engine:
+			self.skipTest("Godot is unavailable for the UID round trip")
+		self._audit_fixture("extends RefCounted\n", {"default": "deny"})
+		project = self.project_root / "project.godot"
+		project.write_text(
+			'config_version=5\n[other]\nconfig/features=PackedStringArray("4.3")\n'
+			'[application]\nconfig/features=PackedStringArray(\n"4.7",\n"GL Compatibility"\n) ; engine series\n',
+			encoding="utf-8",
+		)
+		module = self.project_root / "features/pure"
+		(module / "plain.gd").write_text("extends RefCounted\n", encoding="utf-8")
+		(self.project_root / "demo.tscn").write_text(
+			'[gd_scene format=3 uid="uid://brbk4oij6x8a8"]\n[node name="Root" type="Node"]\n', encoding="utf-8",
+		)
+		shutil.copyfile(ROOT / "icon.svg", self.project_root / "icon.svg")
+		shutil.copyfile(ROOT / "icon.svg", self.project_root / "tile[0].svg")
+		script = "addons/gf/kernel/base/gf_command.gd"
+		target = self.project_root / script
+		target.parent.mkdir(parents=True)
+		target.write_text("extends RefCounted\n", encoding="utf-8")
+		def run_godot(*args: str) -> None:
+			run = subprocess.run(
+				[engine, "--headless", "--path", str(self.project_root), *args],
+				capture_output=True, timeout=90, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+			)
+			self.assertEqual(run.returncode, 0, run.stderr)
+
+		exporter = str(ADDON_ROOT / "gf_ai/export_uid_map.gd")
+		run_godot("--import")
+		run_godot("--editor", "--script", exporter)
+		data = read_json_object(self.project_root / ".godot/gf_uid_map.json")
+		uids = {value["path"]: key for key, value in data["entries"].items() if value}
+		names = ["features/pure/plain.gd", "demo.tscn", "icon.svg", script, "tile[0].svg"]
+		self.assertFalse(paths.normalize_portable_ownership_path("res://tile[0].svg"))
+		uid = uids["res://tile[0].svg"]
+		(self.project_root / "check.gd").write_text(
+			'extends SceneTree\nfunc _init():\n\tvar resource = load("res://tile[0].svg")\n'
+			f'\tquit(0 if resource is Texture2D and is_same(resource, load("{uid}")) else 1)\n', encoding="utf-8",
+		)
+		run_godot("--script", "res://check.gd", "--quit-after", "3")
+		source = "extends Node\n" + "".join(
+			f'const P{i} = preload("{uids["res://" + name]}")\n' for i, name in enumerate(names)
+		)
+		(module / "value.gd").write_text(source, encoding="utf-8")
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertTrue(stats["complete"], stats)
+		self.assertEqual([(hit["line"], hit["symbol"]) for hit in stats["violation"]], [(5, "GFCommand")])
+		shutil.copyfile(module / "plain.gd", module / "copy.gd")
+		shutil.copyfile(module / "plain.gd.uid", module / "copy.gd.uid")
+		run_godot("--editor", "--script", exporter)
+		updated = read_json_object(self.project_root / ".godot/gf_uid_map.json")
+		self.assertIsNone(updated["entries"][uids["res://features/pure/plain.gd"]])
+		(self.project_root / "icon.svg.import").unlink()
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([hit["line"] for hit in stats["unresolved"]], [2, 4])
+		self.assertEqual(stats["violation_count"], 1)
+
+	def test_module_api_accepts_only_an_installed_autoload_uid(self) -> None:
+		self._audit_fixture(
+			'extends Node\nfunc read():\n\treturn get_node("/root/Gf").get_architecture()\n',
+			{"default": "allow"},
+		)
+		target = self.project_root / "addons/gf/kernel/core/gf.gd"
+		target.parent.mkdir(parents=True, exist_ok=True)
+		target.write_text("extends Node\n", encoding="utf-8")
+		uid = target.with_suffix(".gd.uid")
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*uid://dftf1eh06apl0"\n')
+		uid.write_text("uid://dftf1eh06apl0\n", encoding="utf-8")
+		self._write_uid_export({"uid://dftf1eh06apl0": target})
+		for value in ("uid://dftf1eh06apl0", "uid://other", ""):
+			uid.write_text(value + "\n", encoding="utf-8")
+			stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+			self.assertEqual(stats["complete"], value == "uid://dftf1eh06apl0", stats)
+			self.assertEqual(stats["allowed_count"], int(stats["complete"]))
+		uid.write_text("uid://dftf1eh06apl0\n", encoding="utf-8")
+		target.unlink()
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual(stats["unresolved"][0]["reason"], "autoload_path")
+
+	def test_module_api_grouped_lookups_and_forward_loads_match_the_engine(self) -> None:
+		source = Path(__file__).with_name("module_access.gd.txt").read_text(encoding="utf-8")
+		self._audit_fixture(source, {"default": "allow", "deny": ["GFJsonDocumentReader.parse_text", "Gf.has_architecture"]})
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		result = snapshot.build_snapshot(self.project_root)
+		stats = result["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([hit["symbol"] for hit in stats["violation"]], ["GFJsonDocumentReader.parse_text"] * 7 + ["Gf.has_architecture"])
+		self.assertEqual([hit["symbol"] for hit in stats["allowed"]], ["GFJsonDocumentReader"])
+		self.assertTrue(stats["complete"], stats)
+		self.assertFalse(result["drift"]["ok"])
+
+	def test_module_api_member_sources_are_independent_of_order_and_local_shadowing(self) -> None:
+		fields = (
+			'var native = (ResourceLoader)\nvar loader = native\n'
+			'var reader = ((self.loader)).load(((self).PATH))\n'
+			'const PATH = &"res://addons/gf/kernel/core/gf_json_document_reader.gd"\n'
+			'var alias = self.reader\nvar direct = GFJsonDocumentReader\n'
+		)
+		methods = (
+			'func read(reader, other):\n\treader.parse_text("{}", 0)\n\tother.reader.parse_text("{}", 0)\n'
+			'\tself.reader.parse_text("{}", 0)\n\t((self).alias).parse_text("{}", 0)\n'
+			'\tself.direct.parse_text("{}", 0)\n\tvar local = self.reader\n\tlocal.parse_text("{}", 0)\n'
+		)
+		for source in (fields + methods, methods + fields):
+			self._audit_fixture("extends RefCounted\n" + source, {"default": "allow", "deny": ["GFJsonDocumentReader.parse_text"]})
+			stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+			self.assertEqual([hit["symbol"] for hit in stats["violation"]], ["GFJsonDocumentReader.parse_text"] * 4)
+			self.assertEqual(stats["allowed_count"], 4)
+			self.assertTrue(stats["complete"], stats)
+
+	def test_module_api_declared_node_type_and_gf_origin_survive_independently(self) -> None:
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		self._audit_fixture(
+			'extends Node\nfunc read(other):\n'
+			'\tvar service: Node = Gf\n\tservice.has_architecture()\n'
+			'\tservice.get_node("/root/Gf").has_architecture()\n'
+			'\tself.field.has_architecture()\n\tfield.get_node("/root/Gf").has_architecture()\n'
+			'\tservice = other\n\tservice.get_node("/root/Gf").has_architecture()\n'
+			'\tself.field = other\n\tfield.get_node("/root/Gf").has_architecture()\n'
+			'\t(Gf as Node).has_architecture()\n\tvar cast = (Gf as Node)\n\tcast.has_architecture()\n'
+			'var field: Node = Gf\n',
+			{"default": "allow", "deny": ["Gf.has_architecture"]},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertTrue(stats["complete"], stats)
+		self.assertEqual([(i["line"], i["symbol"]) for i in stats["violation"]], [
+			(line, "Gf.has_architecture") for line in (4, 5, 6, 7, 9, 11, 12, 14)
+		])
+
+	def test_module_api_local_namespace_constants_resolve_across_scopes_without_shadow_leaks(self) -> None:
+		source = (
+			'extends RefCounted\nconst Forward = Services.Tools.Reader\n'
+			'func read():\n\tForward.parse_text("{}", 0)\n'
+			'\t(Services.Tools.Reader).parse_text("{}", 0)\n'
+			'\tvar local = Services.Tools.Reader\n\tlocal.parse_text("{}", 0)\n'
+			'func shadow(Services): return Services.Tools.Reader.parse_text("{}", 0)\n'
+			'class Services:\n\tclass Tools:\n\t\tconst Reader = preload(PATH)\n'
+			'const PATH = "res://addons/gf/kernel/core/gf_json_document_reader.gd"\n'
+		)
+		self._audit_fixture(source, {"default": "allow", "deny": ["GFJsonDocumentReader.parse_text"]})
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertTrue(stats["complete"], stats)
+		self.assertEqual([i["line"] for i in stats["violation"]], [4, 5, 7])
+
+	def test_module_api_tracks_static_members_on_known_scripts_and_constructed_instances(self) -> None:
+		self._audit_fixture(
+			'extends RefCounted\nfunc read():\n'
+			'\t(GFJsonDocumentReader as GDScript).parse_text("{}", 0)\n'
+			'\tvar instance = GFJsonDocumentReader.new()\n\tinstance.parse_text("{}", 0)\n'
+			'\t(GFJsonDocumentReader.new()).parse_text("{}", 0)\n'
+			'\tself.reader.parse_text("{}", 0)\n'
+			'\tpreload("res://addons/gf/kernel/core/gf_json_document_reader.gd").new().parse_text("{}", 0)\n'
+			'\tOther.new().parse_text("{}", 0)\n'
+			'var reader = GFJsonDocumentReader.new()\nclass Other:\n\tstatic func parse_text(_s, _n): return {}\n',
+			{"default": "allow", "deny": ["GFJsonDocumentReader.parse_text"]},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertTrue(stats["complete"], stats)
+		self.assertEqual([i["line"] for i in stats["violation"]], [3, 5, 6, 7, 8])
+
+	def test_module_api_inherited_static_calls_stop_at_nearest_local_override(self) -> None:
+		for base in ("GFJsonDocumentReader", '"res://addons/gf/kernel/core/gf_json_document_reader.gd"'):
+			self._audit_fixture(
+				f'extends RefCounted\nclass Base extends {base}:\n'
+				'\tstatic func read(): return parse_text("{}", 0)\n'
+				'class Child extends Base:\n\tpass\nclass Local extends Child:\n'
+				'\tstatic func parse_text(_s: String, _n: Root, _o: Dictionary = {}) -> Dictionary: return {}\n'
+				'\tstatic func read_base(): return super.parse_text("{}", 0)\n'
+				'class Derived extends Local:\n\tpass\nfunc read():\n'
+				'\tChild.parse_text("{}", 0)\n\tChild.new().parse_text("{}", 0)\n'
+				'\tLocal.parse_text("{}", 0)\n\tDerived.new().parse_text("{}", 0)\n',
+				{"default": "allow", "deny": ["GFJsonDocumentReader.parse_text"]},
+			)
+			stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+			self.assertTrue(stats["complete"], stats)
+			self.assertEqual([i["line"] for i in stats["violation"]], [3, 8, 12, 13])
+
+	def test_module_api_class_name_and_casts_preserve_local_overrides(self) -> None:
+		self._audit_fixture(
+			'class_name ProjectReader\nextends GFJsonDocumentReader\n'
+			'class Inherited extends ProjectReader:\n\tpass\nclass Local extends Inherited:\n'
+			'\tstatic func parse_text(_s: String, _n: Root, _o: Dictionary = {}) -> Dictionary: return {}\n'
+			'class Derived extends Local:\n\tpass\nfunc read():\n'
+			'\tProjectReader.parse_text("{}", 0)\n'
+			'\t(Inherited.new() as GFJsonDocumentReader).parse_text("{}", 0)\n'
+			'\t(Derived.new() as GFJsonDocumentReader).parse_text("{}", 0)\n',
+			{"default": "allow", "deny": ["GFJsonDocumentReader.parse_text"]},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertTrue(stats["complete"], stats)
+		self.assertEqual([i["line"] for i in stats["violation"]], [10, 11])
+
+	def test_module_api_uncertain_cast_preserves_evidence_and_respects_mode(self) -> None:
+		for mode in ("strict", "report"):
+			self._audit_fixture(
+				'extends Node\nfunc read(): return (Gf as Custom).has_architecture()\nclass Custom extends Node:\n\tpass\n'
+				'func choose(flag): return (Gf if flag else null).has_architecture()\n',
+				{"default": "allow", "deny": ["Gf.has_architecture"], "mode": mode},
+			)
+			result = snapshot.inspect_project(self.project_root).validation_result()
+			stats = result["module_api_analysis"]["modules"][0]
+			self.assertEqual(result["ok"], mode == "report")
+			self.assertFalse(stats["complete"])
+			self.assertEqual(stats["violation_count"], 0)
+			self.assertEqual([(i["symbol"], i["reason"]) for i in stats["unresolved"]], [
+				("Gf", "unresolved_cast"), ("Gf", "conditional_receiver"),
+			])
+
+	def test_module_api_git_pointer_is_a_regular_file_but_skipped_directories_still_block(self) -> None:
+		pointer = self.project_root / "features/pure/.git"
+		for mode in ("strict", "report"):
+			self._audit_fixture("extends Node\nfunc read(): return 42\n", {"default": "deny", "mode": mode})
+			pointer.write_text("gitdir: ../../.git/modules/pure\n", encoding="utf-8")
+			result = snapshot.inspect_project(self.project_root).validation_result()
+			stats = result["module_api_analysis"]["modules"][0]
+			self.assertTrue(result["ok"], result["drift"])
+			self.assertEqual((stats["status"], stats["scanned_scripts"], stats["coverage_issues"]), ("passed", 1, []))
+			pointer.unlink()
+			pointer.mkdir()
+			result = snapshot.inspect_project(self.project_root).validation_result()
+			stats = result["module_api_analysis"]["modules"][0]
+			self.assertFalse(result["ok"])
+			self.assertIn("source_scan_incomplete", stats["coverage_issues"])
+			pointer.rmdir()
+
+	def test_module_api_enum_receivers_match_the_engine(self) -> None:
+		source = Path(__file__).with_name("module_enums.gd.txt").read_text(encoding="utf-8")
+		value = "GFJsonDocumentReader.Root.OBJECT"
+		self._audit_fixture(source, {"default": "allow", "deny": [value]})
+		output = io.StringIO()
+		with contextlib.redirect_stdout(output):
+			self.assertEqual(cli.main(["validate", "--project-root", str(self.project_root)]), 1)
+		stats = json.loads(output.getvalue())["module_api_analysis"]["modules"][0]
+		self.assertEqual(stats["status"], "blocked")
+		self.assertFalse(stats["complete"])
+		self.assertEqual([(i["line"], i["symbol"]) for i in stats["violation"]], [(n, value) for n in range(9, 16)])
+		self.assertEqual([(i["line"], i["reason"]) for i in stats["unresolved"]], [(16, "dynamic_member"), (17, "dynamic_member")])
+
+	def test_module_api_enum_dynamic_access_checks_the_longest_known_prefix(self) -> None:
+		enum = "GFJsonDocumentReader.Root"
+		source = (
+			'extends RefCounted\nfunc read(key):\n'
+			'\tGFJsonDocumentReader.Root[key]\n\tGFJsonDocumentReader.Root.get("OBJECT")\n'
+			'\t(GFJsonDocumentReader.Root)["OBJ" + key]\n'
+		)
+		for rule, status, reason in (
+			({"default": "allow", "deny": [enum + ".OBJECT"]}, "blocked", ""),
+			({"default": "allow", "deny": [enum + ".OBJECT"], "mode": "report"}, "passed_with_unresolved", ""),
+			({"default": "allow", "deny": [enum], "mode": "report"}, "blocked", "deny:" + enum),
+			({"default": "deny", "allow": [enum + ".OBJECT"], "mode": "report"}, "passed_with_unresolved", ""),
+			({"default": "deny", "allow": ["GFJsonDocumentReader.parse_text"], "mode": "report"}, "blocked", "default_deny"),
+		):
+			with self.subTest(rule=rule):
+				self._audit_fixture(source, rule)
+				output = io.StringIO()
+				with contextlib.redirect_stdout(output):
+					exit_code = cli.main(["validate", "--project-root", str(self.project_root)])
+				self.assertEqual(exit_code, int(status == "blocked"))
+				result = json.loads(output.getvalue())
+				stats = result["module_api_analysis"]["modules"][0]
+				self.assertEqual(stats["status"], status)
+				self.assertFalse(stats["complete"])
+				self.assertEqual(stats["allowed_count"], 0)
+				self.assertEqual([i["reason"] for i in stats["unresolved"]], ["dynamic_member"] * 3)
+				self.assertEqual([(i["symbol"], i["reason"]) for i in stats["violation"]], [(enum, reason)] * (3 if reason else 0))
+				severity = "warning" if rule.get("mode") == "report" else "error"
+				self.assertEqual([i["severity"] for i in result["drift"]["issues"] if i["code"] == "module_gf_api_unresolved"], [severity] * 3)
+
+	def test_module_api_enum_aliases_preserve_constants_and_local_shadowing(self) -> None:
+		self._audit_fixture(
+			'extends RefCounted\nconst Alias = Child.Roots\nclass Child extends Base:\n\tpass\n'
+			'class Base:\n\tconst Roots = GFJsonDocumentReader.Root\n\tconst KEY = "OBJECT"\n'
+			'func read():\n\tvar roots = Alias\n\troots[&"OBJECT"]\n\t(Child.Roots)[Child.KEY]\n'
+			'\tpreload("res://addons/gf/kernel/core/gf_json_document_reader.gd").Root[("OBJECT")]\n'
+			'\t(roots).ARRAY\nfunc shadow(Alias): return Alias.OBJECT\n',
+			{"default": "allow", "deny": ["GFJsonDocumentReader.Root.OBJECT"]},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertTrue(stats["complete"], stats)
+		self.assertEqual([i["line"] for i in stats["violation"]], [10, 11, 12])
+		self.assertEqual(stats["allowed"][-1]["symbol"], "GFJsonDocumentReader.Root.ARRAY")
+
+	def test_module_api_node_path_receivers_match_the_engine(self) -> None:
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		source = Path(__file__).with_name("module_node_paths.gd.txt").read_text(encoding="utf-8")
+		member = "Gf.has_architecture"
+		local = "extends Node\nfunc local_nodes():" + source.split("func local_nodes():")[1].split("func direct()")[0]
+		for script, denied, expected in (
+			(source, member, 9),
+			(source.replace("# C:\\", ""), member, 9),
+			(local, "Gf", 0),
+			(local + "func child(): return $Parent/%Gf\n", "Gf", 0),
+			('extends Node\nfunc format_svc(): return "%s" % Gf\n', "Gf", 1),
+			('extends Node\nfunc absolute(): return $"/root/Gf".has_architecture()\n', member, 1),
+		):
+			with self.subTest(script=script, denied=denied):
+				self._audit_fixture(script, {"default": "allow", "deny": [denied]})
+				output = io.StringIO()
+				with contextlib.redirect_stdout(output):
+					code = cli.main(["validate", "--project-root", str(self.project_root)])
+				result = json.loads(output.getvalue())
+				stats = result["module_api_analysis"]["modules"][0]
+				self.assertEqual((code, result["ok"]), (int(expected > 0), expected == 0))
+				self.assertTrue(stats["complete"], stats)
+				self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (expected, 0))
+				self.assertTrue(all(i["symbol"] == denied for i in stats["violation"]))
+				if not expected:
+					self.assertEqual(stats["allowed_count"], 0)
+
+	def test_module_api_string_constants_cross_scopes_without_freezing_mutable_values(self) -> None:
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		self._audit_fixture(
+			'extends Node\nconst PATH = ^"/root/Gf"\n'
+			'func lookup():\n\tconst FIRST = (PATH)\n\tconst NEXT = FIRST\n'
+			'\tvar path = NEXT\n\tpath = "Gf"\n\tget_node(path)\n'
+			'\treturn [get_node(NEXT), get_node(NEXT).has_architecture()]\n',
+			{"default": "allow", "deny": ["Gf"]},
+		)
+		stats = snapshot.inspect_project(self.project_root).validation_result()["module_api_analysis"]["modules"][0]
+		self.assertFalse(stats["complete"])
+		self.assertEqual([(i["line"], i["reason"]) for i in stats["unresolved"]], [(8, "dynamic_path")])
+		self.assertEqual([(i["line"], i["symbol"]) for i in stats["violation"]], [
+			(9, "Gf"), (9, "Gf.has_architecture"),
+		])
+
+	def test_module_api_receiver_identity_matches_the_engine(self) -> None:
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		source = Path(__file__).with_name("module_receiver_identity.gd.txt").read_text(encoding="utf-8")
+		method = "GFJsonDocumentReader.parse_text"
+		for mode in ("strict", "report"):
+			for script, denied, lines in (
+				(source.partition("func fields()")[0], ["Gf"], [18, 25, 26, 27, 28, 29]),
+				(source, ["Gf.has_architecture", method], [37, 38, 39, 40, 64, 87]),
+				(source.partition("func dispatch()")[0], [method], []),
+			):
+				self._audit_fixture(script, {"default": "allow", "deny": denied, "mode": mode})
+				output = io.StringIO()
+				with contextlib.redirect_stdout(output):
+					code = cli.main(["validate", "--project-root", str(self.project_root)])
+				result = json.loads(output.getvalue())
+				stats = result["module_api_analysis"]["modules"][0]
+				self.assertEqual([hit["line"] for hit in stats["violation"]], lines)
+				unresolved = [] if denied == ["Gf"] else [
+					(45, "get_node", "dynamic_path"),
+					(49, method, "uncertain_dispatch"),
+					(53, method, "uncertain_dispatch"),
+					*([(111, method, "uncertain_dispatch")] if script == source else []),
+				]
+				self.assertEqual([(i["line"], i["symbol"], i["reason"]) for i in stats["unresolved"]], unresolved)
+				self.assertEqual(stats["complete"], not unresolved)
+				blocked = bool(lines) or mode == "strict"
+				self.assertEqual((code, result["ok"]), (int(blocked), not blocked))
+				self.assertEqual(stats["status"], "blocked" if blocked else "passed_with_unresolved")
+
+	def test_module_api_node_identity_and_native_branches_match_godot(self) -> None:
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		source = Path(__file__).with_name("module_node_identity.gd.txt").read_text(encoding="utf-8")
+		# Keep each group below the evidence sample limit so each expression's line is checked.
+		nodes, subname_nodes, methods, subname_methods, native = source.split("\n\n\nfunc ", 5)[1:]
+		for body, symbol, count in (
+			(nodes, "Gf", 8),
+			(subname_nodes, "Gf", 6),
+			(methods, "Gf.has_architecture", 8),
+			(subname_methods, "Gf.has_architecture", 6),
+			(native, "Gf", 0),
+		):
+			script = "extends Node\nfunc " + body + "\n"
+			self._audit_fixture(script, {"default": "allow", "deny": [symbol], "mode": "strict"})
+			output = io.StringIO()
+			with contextlib.redirect_stdout(output):
+				code = cli.main(["validate", "--project-root", str(self.project_root)])
+			stats = json.loads(output.getvalue())["module_api_analysis"]["modules"][0]
+			self.assertEqual(code, int(count > 0))
+			self.assertEqual(stats["status"], "blocked" if count else "passed")
+			self.assertEqual((stats["violation_count"], stats["unresolved_count"], stats["complete"]), (count, 0, True))
+			self.assertEqual([hit["symbol"] for hit in stats["violation"]], [symbol] * count)
+			self.assertEqual([hit["line"] for hit in stats["violation"]], [
+				line for line, text in enumerate(script.splitlines(), 1) if text.startswith("\t\t") and count
+			])
+
+	def test_module_api_array_callback_bindings_match_runtime_and_policy_modes(self) -> None:
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		symbol = "Gf.has_architecture"
+		source = Path(__file__).with_name("module_array_callbacks.gd.txt").read_text(encoding="utf-8")
+		prefix, framework = source.split("func framework()", 1)
+		_, unrelated = framework.split("func unrelated()", 1)
+		resolver = api_references.Resolver(self.project_root, None, read_json_object(ADDON_ROOT / "knowledge/api_index.json"))
+		calls = [i for i, line in enumerate(source.splitlines(), 1) if ".has_architecture()" in line]
+		actual = [
+			next(n for n in calls if n >= ref.line) for ref in resolver.references(source, "res://features/pure/value.gd")
+			if ref.confirmed_symbol == symbol
+		]
+		self.assertEqual(actual, calls[:34])
+		self.assertEqual(len(calls), 50)
+		for script, count in ((source, 34), (prefix + "func unrelated()" + unrelated, 0)):
+			for mode in ("strict", "report"):
+				self._audit_fixture(script, {"mode": mode, "default": "allow", "deny": [symbol]})
+				output = io.StringIO()
+				with contextlib.redirect_stdout(output):
+					code = cli.main(["validate", "--project-root", str(self.project_root)])
+				stats = json.loads(output.getvalue())["module_api_analysis"]["modules"][0]
+				self.assertEqual(code, int(count > 0), stats)
+				self.assertEqual((stats["violation_count"], stats["unresolved_count"], stats["complete"]), (count, 0, True))
+				self.assertEqual(stats["status"], "blocked" if count else "passed")
+
+	def test_module_api_container_operations_keep_uncertainty_without_tainting_metadata(self) -> None:
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		for expression, unresolved in (
+			('Callable(Gf, object).call()', True),
+			('Callable((Gf), (object)).callv([])', True),
+			('Callable(([Gf, self].front)(), object).call()', True),
+			('Callable(self, object).call()', False),
+			('Callable(([Gf, self].back)(), object).call()', False),
+			('get_node.callv(object).has_architecture()', True),
+			('(get_node.callv).callv([object]).has_architecture()', True),
+			('Callable(self, &"get_node").callv(object).has_architecture()', True),
+			('get_node.bindv(object).call().has_architecture()', True),
+			('([self, Gf].get).callv(([0])).has_architecture()', False),
+			('((get_node_or_null)).callv((object)).has_architecture()', True),
+			('(get_node_and_resource).callv(object)[0].has_architecture()', True),
+			('factory(get_node).call("/root/Gf").has_architecture()', False),
+			('(get_node).callv((["/root/Local"])).has_architecture()', False),
+			('[self, Gf].map(func(x): return {"service": x})[offset].service.has_architecture()', True),
+			('[self, Gf].map(func(x): return {"service": x}).filter(predicate)[0].service.has_architecture()', True),
+			('[self, Gf].map(func(x): return {"service": [x]}).front().service.back().has_architecture()', False),
+			('get_node_and_resource(^"/root/Gf")[offset].has_architecture()', True),
+			('get_node_and_resource(^"/root/Gf")[1].has_architecture()', False),
+			('get_node_and_resource(^"/root/Gf").back().has_architecture()', False),
+			('get_node_and_resource(^"/root/Gf").slice(1).front().has_architecture()', False),
+			("[self].map(func(x): return x if offset else Gf).front().has_architecture()", True),
+			("[Gf].map(func(x): return self if offset else x).front().has_architecture()", True),
+			("[self].map(func(x): var alias = Gf; return alias)[0].has_architecture()", True),
+			("[self].map(func(x): var alias = Gf; return alias).size()", False),
+			("[self].map(func(x): return [Gf].map(func(y): var z = y; return z)[0])[0].has_architecture()", True),
+			("[self].map(func(x): return [self].map(func(y): var z = y; return Gf)[0])[0].has_architecture()", True),
+			("[self].map(func(x): return [Gf].filter(func(y): return offset)[0])[0].has_architecture()", True),
+			("[self].map(func(x): return Gf if offset else [self].map(func(y): var z = y; return z)[0])[0].has_architecture()", True),
+			("[self, Gf].map(func(x): return [self].map(func(y): return x)[0])[0].has_architecture()", False),
+			("[Gf].map(func(x): return [self].map(func(x): return x)[0])[0].has_architecture()", False),
+			("[self].map(func(x): return [self].map(func(y): var z = y; return z)[0])[0].has_architecture()", False),
+			("[self].map(func(x): var Gf = x; return Gf)[0].has_architecture()", False),
+			("[Gf].map(func(x): return self).front().has_architecture()", False),
+			("[Gf, self].slice(offset).front().has_architecture()", True),
+			("([Gf] + object)[offset].has_architecture()", True),
+			("(object + [Gf]).back().has_architecture()", True),
+			("([self] + object).back().has_architecture()", False),
+			("[Gf].slice.callv(object).front().has_architecture()", True),
+			("[self, Gf].filter(predicate).duplicate()[0].has_architecture()", True),
+			("[Gf].map(predicate).back().has_architecture()", True),
+			("[Gf].any(predicate)", True),
+			("[Gf].any.callv(object)", True),
+			("[Gf].any(func(x): return predicate([x]))", True),
+			("[self].any.callv(object)", False),
+			("[Gf].find_custom(func(x): return x.has_architecture(), offset)", True),
+			("[Gf].find_custom(func(x): return x.has_architecture(), -1)", False),
+			("[Gf].filter(func(x): return offset).any(func(x): return x.has_architecture())", True),
+			# Both the unknown predicate and the subsequent consumer can independently use Gf.
+			("[Gf].filter(predicate).any(func(x): return x.has_architecture())", 2),
+			("[Gf].sort_custom(predicate)", False),
+			("[Gf].reduce(predicate)", False),
+			("[Gf, self].reduce(func(a, x): return a.has_architecture(), object)", True),
+			("[Gf, self].reduce(func(a, x): return a, object).has_architecture()", True),
+			("[Gf].reduce(func(a, x): return self, object).has_architecture()", True),
+			("[self].reduce(func(a, x): return self, object).has_architecture()", False),
+			("[self, Gf].map(func(x): return [x][0])[0].has_architecture()", False),
+			("[self].reduce(func(a, x): var local = a; return local.has_architecture(), [Gf].front())", True),
+			("[self].bsearch_custom(Gf, func(x, y): var local = y; return local.has_architecture())", True),
+			("[].reduce(func(a, x): var local = a; return local.has_architecture(), Gf)", False),
+			("object.reduce(func(a, x): var local = a; return local.has_architecture(), Gf)", False),
+			("[Gf].map(func(x): return predicate(x as Node))[0].has_architecture()", True),
+			("[Gf, self].rfind_custom(func(x): return x.has_architecture())", True),
+			("[Gf].any(func(x): return predicate(x))", True),
+			("[self].any(func(x): return predicate(x))", False),
+			("[self].any(predicate)", False),
+			("[Gf].map(func(x): return predicate(x))[0].has_architecture()", True),
+			("[self].map(func(x): return predicate(x))[0].has_architecture()", False),
+			("[Gf].any(func(x): var local = x; return local.has_architecture())", True),
+			("[self].any(func(x): var local = x; return local.has_architecture())", False),
+			("[Gf].unknown_transform(func(x): return x.has_architecture())", True),
+			("[self].unknown_transform(func(x): return x.has_architecture())", False),
+			("[self, Gf].map(func(x): return (x as Node) if offset else self)[1].has_architecture()", True),
+			("[self].bsearch_custom(Gf, func(x, y): return x.has_architecture(), offset)", True),
+			("[self].bsearch_custom(Gf, func(x, y): return x.has_architecture())", False),
+			("[Gf].map(func(x): return self).any(func(x): return x.has_architecture())", False),
+			("[Gf].all(func(_x): return true)", False),
+			("[Gf].find_custom(func(x): return x.has_architecture(), 1)", False),
+			("[self, Gf].reduce(func(a, x): return a).has_architecture()", False),
+			("[self, Gf].any(func(x): return x.has_architecture())", True),
+			("[self, Gf].reduce(predicate).has_architecture()", True),
+			("{ Gf: offset }.find_key(0).has_architecture()", True),
+			("{ 1: self }.merged({ 1: Gf }, offset).get(1).has_architecture()", True),
+			("{ offset: self, 1: Gf }.values().front().has_architecture()", True),
+			("[Gf].unknown_transform().front().has_architecture()", True),
+			("[self].filter(predicate).front().has_architecture()", False),
+			("[Gf].duplicate().size()", False),
+			("{ Gf: 1 }.keys().has(self)", False),
+			("object.duplicate([Gf])[0].has_architecture()", False),
+		):
+			source = f"extends Node\nfunc run(offset, predicate, object): return {expression}\n"
+			for mode in ("strict", "report"):
+				with self.subTest(expression=expression, mode=mode):
+					self._audit_fixture(source, {"mode": mode, "default": "allow", "deny": ["Gf.has_architecture"]})
+					stats = snapshot.inspect_project(self.project_root).validation_result()["module_api_analysis"]["modules"][0]
+					self.assertEqual(stats["complete"], not unresolved, stats)
+					self.assertEqual(stats["violation_count"], 0)
+					self.assertEqual(stats["unresolved_count"], int(unresolved), stats)
+					if unresolved:
+						self.assertEqual(stats["status"], "blocked" if mode == "strict" else "passed_with_unresolved")
+
+	def test_module_api_immediate_literal_selections_and_both_conditional_arms(self) -> None:
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		member = "Gf.has_architecture"
+		source = Path(__file__).with_name("module_literal_receivers.gd.txt").read_text(encoding="utf-8")
+		index = read_json_object(ADDON_ROOT / "knowledge/api_index.json")
+		resolver = api_references.Resolver(self.project_root, None, index)
+		common, *bodies = source.rsplit("\n\n\nfunc ", 4)
+		expected = (("exact", 103, 0), ("unrelated", 0, 0), ("branches", 0, 20), ("dynamic", 0, 6))
+		for body, (function, denied, uncertain) in zip(bodies, expected, strict=True):
+			name = body.split("(")[0]
+			script = common + "\n\n\nfunc " + body + "\n"
+			# CLI samples are capped. Check every call, including receivers split over several lines.
+			calls = [n for n, line in enumerate(script.splitlines(), 1) if "has_architecture" in line and not line.startswith("func ")]
+			refs = resolver.references(script, "res://features/pure/value.gd")
+			actual = [next(n for n in calls if n >= ref.line) for ref in refs if ref.confirmed_symbol == member]
+			self.assertEqual(actual, calls if denied else [], name)
+			for mode in ("strict", "report"):
+				with self.subTest(function=name, mode=mode):
+					self.assertEqual(name, function)
+					self._audit_fixture(script, {"default": "allow", "deny": [member], "mode": mode})
+					output = io.StringIO()
+					with contextlib.redirect_stdout(output):
+						code = cli.main(["validate", "--project-root", str(self.project_root)])
+					stats = json.loads(output.getvalue())["module_api_analysis"]["modules"][0]
+					blocked = denied > 0 or (uncertain > 0 and mode == "strict")
+					self.assertEqual(code, int(blocked), stats)
+					self.assertEqual(stats["complete"], not uncertain, stats)
+					self.assertEqual(stats["status"], "blocked" if blocked else "passed_with_unresolved" if uncertain else "passed")
+					self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (denied, uncertain), stats)
+					for hit in stats["violation"]:
+						self.assertEqual(hit["symbol"], member)
+					if uncertain:
+						reason = "conditional_receiver" if name == "branches" else "dynamic_index"
+						self.assertIn(("Gf", reason), [(hit["symbol"], hit["reason"]) for hit in stats["unresolved"]])
+
+	def test_module_api_grouped_receivers_and_relative_paths_match_godot(self) -> None:
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		source = Path(__file__).with_name("module_receiver_boundaries.gd.txt").read_text(encoding="utf-8")
+		branches, loaded, parents, children = source.split("\n\n\nfunc ")[1:]
+		for body, denied, count, unresolved in (
+			(branches, "Gf.has_architecture", 5, 0),
+			(loaded, "Gf", 1, 0),
+			(parents, "Gf", 0, 4),
+			(children, "Gf", 0, 0),
+		):
+			for mode in ("strict", "report"):
+				with self.subTest(function=body.split("(")[0], mode=mode):
+					self._audit_fixture("extends Node\nfunc " + body + "\n", {"default": "allow", "deny": [denied], "mode": mode})
+					output = io.StringIO()
+					with contextlib.redirect_stdout(output):
+						code = cli.main(["validate", "--project-root", str(self.project_root)])
+					stats = json.loads(output.getvalue())["module_api_analysis"]["modules"][0]
+					blocked = count > 0 or (unresolved > 0 and mode == "strict")
+					self.assertEqual(code, int(blocked), stats)
+					self.assertEqual(stats["status"], "blocked" if blocked else "passed_with_unresolved" if unresolved else "passed")
+					self.assertEqual((stats["violation_count"], stats["unresolved_count"], stats["complete"]), (count, unresolved, not unresolved))
+					self.assertEqual([i["symbol"] for i in stats["violation"]], [denied] * count)
+					self.assertEqual([(i["symbol"], i["reason"]) for i in stats["unresolved"]], [("Gf", "autoload_path")] * unresolved)
+
+	def test_module_api_current_getter_reads_match_bindings_and_overridable_parameters(self) -> None:
+		member = "Gf.has_architecture"
+		source = Path(__file__).with_name("module_receiver_sources.gd.txt").read_text(encoding="utf-8")
+		header, optional = source.split("func optional(")
+		for mode in ("strict", "report"):
+			rule = {"default": "allow", "deny": [member], "mode": mode}
+			self._audit_fixture(header, rule)
+			stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+			self.assertTrue(stats["complete"])
+			self.assertEqual(stats["status"], "blocked")
+			self.assertEqual([(i["line"], i["symbol"]) for i in stats["violation"]], [
+				(line, member) for line, text in enumerate(header.splitlines(), 1)
+				if "indirect.has_architecture" in text or "receiver.has_architecture" in text
+			])
+			for params in ("receiver: Node = Gf", "receiver = Gf", "n = [1, 2], receiver = (Gf), other = 0"):
+				script = "extends Node\nfunc optional(" + optional.replace("receiver: Node = Gf", params)
+				self._audit_fixture(script, rule)
+				stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+				self.assertEqual(stats["status"], "blocked" if mode == "strict" else "passed_with_unresolved")
+				self.assertEqual((stats["complete"], stats["violation_count"]), (False, 0))
+				self.assertEqual([(i["symbol"], i["reason"]) for i in stats["unresolved"]], [(member, "overridable_default")])
+
+	def test_module_api_current_node_reads_and_writes_share_receiver_resolution(self) -> None:
+		member = "Gf.has_architecture"
+		for receiver in (
+			"self", "(self as Node)", 'get_node(".")', 'get_node_or_null(^".:prop")',
+			'$"."', '(get_node("./.") as Node)', 'self.get_node(".").get_node(".")', "alias",
+		):
+			for field in (".service", '["service"]'):
+				for write in (True, False):
+					target = receiver + field
+					lines = ["extends Node", "var service = " + ("self" if write else "Gf"),
+						"func run():", "\tvar alias = self"]
+					if write:
+						lines.append("\t" + target + " = Gf")
+					lines.append("\treturn " + ("service" if write else target) + ".has_architecture()")
+					self._audit_fixture("\n".join(lines), {"default": "allow", "deny": [member]})
+					stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+					self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (1, 0), lines)
+
+	def test_module_api_field_dependency_work_tracks_receiver_size(self) -> None:
+		resolver = api_references.Resolver(self.project_root, None, {})
+		work: list[int] = []
+		for n in (200, 400, 800):
+			fields = "".join(f"var field{i} = {i}\n" for i in range(n))
+			expr = ", ".join(f"self.field{i}" for i in range(n))
+			with mock.patch.object(resolver, "_initializer", wraps=resolver._initializer) as lookup:
+				list(resolver.references(f"extends Node\n{fields}var items = [{expr}]\n", "res://fields.gd"))
+				# Count tokens actually sent to the expression resolver. Timing is machine-dependent.
+				work.append(sum(len(call.args[0]) for call in lookup.call_args_list))
+			self.assertGreaterEqual(work[-1], 4 * n)
+			self.assertLessEqual(work[-1], 8 * n)
+		self.assertLessEqual(work[-1], 5 * work[0])
+
+	def test_module_api_current_node_field_dependencies_survive_declaration_order(self) -> None:
+		for receiver in ('get_node(".")', '(self as Node)', '$"."', 'self.get_node(".")'):
+			source = (
+				f'extends Node\n@onready var service = {receiver}.backing\nvar backing = Gf\n'
+				'func run(): return service.has_architecture()\n'
+			)
+			self._audit_fixture(source, {"default": "allow", "deny": ["Gf.has_architecture"]})
+			stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+			self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (1, 0), source)
+
+	def test_module_api_assignment_flow_matches_the_engine_and_cli(self) -> None:
+		source = Path(__file__).with_name("module_assignment_flow.gd.txt").read_text(encoding="utf-8")
+		member = "Gf.has_architecture"
+		for mode in ("strict", "report"):
+			self._audit_fixture(source, {"mode": mode, "default": "allow", "deny": [member]})
+			output = io.StringIO()
+			with contextlib.redirect_stdout(output):
+				code = cli.main(["validate", "--project-root", str(self.project_root)])
+			result = json.loads(output.getvalue())
+			stats = result["module_api_analysis"]["modules"][0]
+			self.assertEqual(code, 1)
+			self.assertFalse(result["ok"])
+			self.assertFalse(stats["complete"])
+			self.assertEqual([(i["line"], i["symbol"]) for i in stats["violation"]], [
+				(line, member) for line in (19, 19, 35, 37, 41)
+			])
+			self.assertEqual({(i["symbol"], i["reason"]) for i in stats["unresolved"]}, {("selected", "ambiguous_alias")})
+
+	def test_module_api_setters_share_destination_resolution_with_direct_writes(self) -> None:
+		rule = {"default": "allow", "deny": ["Gf.has_architecture"]}
+		header = "extends Node\nconst KEY = &\"active\"\nvar active = self\n"
+		for target in (
+			"active", "self.active", 'self["active"]', 'self[&"active"]', "(self as Node)[KEY]",
+			'get_node(".").active', 'get_node_or_null(".:tag")[KEY]', '$".".active',
+		):
+			source = (
+				header + f"var service:\n\tset(v): {target} = v\n\tget: return active\n"
+				"func run():\n\tvar active = self\n\tservice = Gf\n\tself.active.has_architecture()\n"
+				"\tservice.has_architecture()\n\tservice = self\n\treturn service.has_architecture()\n"
+			)
+			self._audit_fixture(source, rule)
+			stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+			self.assertTrue(stats["complete"], (target, stats))
+			self.assertEqual([i["line"] for i in stats["violation"]], [10, 11], target)
+		for setter in (
+			"var service: set = store\nfunc store(v): self[KEY] = v",
+			"var intermediate:\n\tset(v): active = v\nvar service:\n\tset(v): intermediate = v",
+		):
+			self._audit_fixture(header + setter + "\nfunc run(): service = Gf; return active.has_architecture()\n", rule)
+			stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+			self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (1, 0), setter)
+
+	def test_module_api_setter_locals_and_dynamic_destinations_keep_their_own_scope(self) -> None:
+		header = "extends Node\nvar key = 'active'\nvar active = self\n"
+		for write, reason in (
+			("var service:\n\tset(v): var me = self; me.active = v\nfunc run(): service = Gf", "ambiguous_alias"),
+			("var service:\n\tset(v): var active = self; active = v\nfunc run(): service = Gf", ""),
+			("var service:\n\tset(v): self[key] = v\nfunc run(): service = Gf", "dynamic_member"),
+			("func run(): self[key] = Gf", "dynamic_member"),
+			("func run(): self[key] = self", ""),
+		):
+			for mode in ("strict", "report"):
+				rule = {"mode": mode, "default": "allow", "deny": ["Gf.has_architecture"]}
+				self._audit_fixture(header + write + "; return active.has_architecture()\n", rule)
+				result = snapshot.inspect_project(self.project_root).validation_result()
+				stats = result["module_api_analysis"]["modules"][0]
+				self.assertEqual([i["reason"] for i in stats["unresolved"]], [reason] if reason else [], write)
+				self.assertEqual(stats["complete"], not reason)
+				self.assertEqual(result["ok"], not reason or mode == "report")
+
+	def test_module_api_branch_exit_joins_final_alias_without_losing_nested_writes(self) -> None:
+		for mode in ("strict", "report"):
+			rule = {"mode": mode, "default": "allow", "deny": ["Gf.has_architecture"]}
+			for field in (True, False):
+				header = "extends Node\n" + ("var s\n" if field else "") + "func run(enabled, fallback):\n"
+				if not field:
+					header += "\tvar s = null\n"
+				for branch in (
+					"if enabled:\n\t\ts = fallback\n\t\tif s == null: s = Gf",
+					"if enabled: s = null; s = Gf",
+					"if enabled:\n\t\tif fallback: s = Gf\n\t\telse: s = null",
+					"while enabled:\n\t\ts = null\n\t\ts = Gf\n\t\tbreak",
+				):
+					self._audit_fixture(header + "\t" + branch + "\n\treturn s.has_architecture()\n", rule)
+					result = snapshot.inspect_project(self.project_root).validation_result()
+					stats = result["module_api_analysis"]["modules"][0]
+					self.assertEqual(result["ok"], mode == "report", branch)
+					self.assertEqual(stats["status"], "blocked" if mode == "strict" else "passed_with_unresolved")
+					self.assertFalse(stats["complete"])
+					self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (0, 1), branch)
+				# An unconditional overwrite in the same suite kills the earlier binding.
+				self._audit_fixture(header + "\tif enabled: s = Gf; s = null\n\treturn s\n", rule)
+				stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+				self.assertTrue(stats["complete"])
+
+	def test_module_api_opaque_stores_and_other_instances_do_not_prove_receiver_identity(self) -> None:
+		for mode in ("strict", "report"):
+			rule = {"mode": mode, "default": "allow", "deny": ["Gf.has_architecture"]}
+			self._audit_fixture(
+				"extends Node\nvar active = self\nvar service:\n\tset(v): print(v); active = v\n\tget: return active\n"
+				"class Parent:\n\tvar service = Gf\nclass Child extends Parent:\n\tpass\n"
+				"func run():\n\tservice = Gf\n\tactive.has_architecture()\n\tservice.has_architecture()\n"
+				'\tChild.new().service.has_architecture()\n\tChild.new()["service"].has_architecture()\n',
+				rule,
+			)
+			result = snapshot.inspect_project(self.project_root).validation_result()
+			stats = result["module_api_analysis"]["modules"][0]
+			self.assertEqual(result["ok"], mode == "report")
+			self.assertFalse(stats["complete"])
+			self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (0, 4))
+
+	def test_module_api_setter_storage_is_distinct_from_the_supplied_argument(self) -> None:
+		member = "Gf.has_architecture"
+		for setter, arg, violations, unresolved in (
+			("service = Gf", "self", 1, 0), ("self.service = self", "Gf", 0, 0),
+			("service = value", "Gf", 1, 0), ("service = value", "self", 0, 0),
+			("service = Gf; service = self", "self", 0, 1), ("pass", "Gf", 0, 1),
+			("backing = Gf", "self", 1, 0), ("backing = self", "Gf", 0, 0),
+		):
+			getter = "\n\tget: return backing" if setter.startswith("backing") else ""
+			source = (
+				"extends Node\nvar backing: Node\nvar service: Node:\n"
+				f"\tset(value): {setter}{getter}\nfunc run():\n\tvar backing = self\n"
+				f"\t(self as Node).service = {arg}\n\treturn service.has_architecture()\n"
+			)
+			for mode in ("strict", "report"):
+				self._audit_fixture(source, {"default": "allow", "mode": mode, "deny": [member]})
+				stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+				self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (violations, unresolved), source)
+
+	def test_module_api_getters_distinguish_caller_locals_and_conditional_writes(self) -> None:
+		member = "Gf.has_architecture"
+		header = (
+			"extends Node\nclass Local:\n\tfunc has_architecture(): return 777\n"
+			"var backing = Gf\nvar service:\n\tget: return self.backing\nfunc test(flag):\n"
+		)
+		for body, count, unresolved in (
+			("backing = Local.new()", 0, 0),
+			("var backing = Local.new()", 1, 0),
+			("if flag: self.backing = Local.new()", 0, 1),
+		):
+			self._audit_fixture(header + "\t" + body + "\n\treturn service.has_architecture()\n", {"default": "allow", "deny": [member]})
+			stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+			self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (count, unresolved))
+		self._audit_fixture(
+			"extends Node\nfunc run():\n\tmatch Gf:\n\t\tvar value when value.has_architecture(): return value.has_architecture()\n",
+			{"default": "allow", "deny": [member]},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (2, 0))
+
+	def test_module_api_autoload_key_equivalence_and_conflicts_apply_to_both_lookups(self) -> None:
+		project = self.project_root / "project.godot"
+		original = project.read_text(encoding="utf-8")
+		value = '"*res://addons/gf/kernel/core/gf.gd"'
+		entry = "Service=" + value
+		script = (
+			'extends Node\nfunc run():\n\tService.has_architecture()\n'
+			'\tget_node("/root/Service").has_architecture()\n'
+			'func local(Service): return Service.has_architecture()\n'
+		)
+		for records, confirmed in (
+			('"Service" = ' + value, True),
+			(r'"Ser\u0076ice"=' + value, True),
+			(entry + "\n" + entry, True),
+			(entry + '\n[autoload]\n"Service"=' + value + ' ; same', True),
+			(entry + '\n"Service"="*res://project.gd"', False),
+			('Service=42\n' + entry, False),
+			('"Service"=unexpected', False),
+		):
+			project.write_text(original + "\n[autoload]\n" + records + "\n", encoding="utf-8")
+			for mode in ("strict", "report"):
+				with self.subTest(records=records, mode=mode):
+					self._audit_fixture(script, {"default": "allow", "deny": ["Gf"], "mode": mode})
+					stats = snapshot.inspect_project(self.project_root).validation_result()["module_api_analysis"]["modules"][0]
+					self.assertEqual(stats["complete"], confirmed)
+					self.assertEqual(stats["status"], "blocked" if confirmed or mode == "strict" else "passed_with_unresolved")
+					self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (2, 0) if confirmed else (0, 2))
+					self.assertEqual([item["reason"] for item in stats["unresolved"]], [] if confirmed else ["autoload_path"] * 2)
+
+	def test_module_api_branch_identity_is_distinct_from_framework_provenance(self) -> None:
+		header = (
+			"extends Node\nclass A: var id = 1\nclass B: var id = 2\n"
+			"class ServiceHolder: var service = Gf\nfunc run(flag = true):\n"
+		)
+		for first, second, access, uncertain in (
+			("A.new()", "B.new()", ".id", False),
+			("A.new()", "A.new()", ".id", False),
+			("null", "B.new()", " != null", False),
+			("A.new()", "null", ".id", False),
+			("self", "Gf", ".has_architecture()", True),
+			("A.new()", "Gf", ".has_architecture()", True),
+			("ServiceHolder.new()", "A.new()", ".service.has_architecture()", True),
+		):
+			script = header + f"\tvar item = {first}\n\tif flag: item = {second}\n\treturn item{access}\n"
+			for mode in ("strict", "report"):
+				with self.subTest(first=first, second=second, mode=mode):
+					self._audit_fixture(script, {"default": "allow", "deny": ["Gf.has_architecture"], "mode": mode})
+					stats = snapshot.inspect_project(self.project_root).validation_result()["module_api_analysis"]["modules"][0]
+					self.assertEqual(stats["complete"], not uncertain)
+					self.assertEqual(stats["violation_count"], 0)
+					self.assertEqual([item["reason"] for item in stats["unresolved"]], ["ambiguous_alias"] if uncertain else [])
+
+	def test_module_api_copy_constructors_and_random_element_lookup_keep_literal_receivers(self) -> None:
+		for expression, denied, unresolved in (
+			("Array([Gf])[0]", 1, 0),
+			("Array(Array([Gf])).front()", 1, 0),
+			('Dictionary({"service": Gf}).service', 1, 0),
+			("[Gf].pick_random()", 1, 0),
+			("[self, Gf].pick_random()", 0, 1),
+			("[self].pick_random()", 0, 0),
+			("obj.Array([Gf])[0]", 0, 0),
+		):
+			script = f"extends Node\nfunc run(obj): return {expression}.has_architecture()\n"
+			self._audit_fixture(script, {"default": "allow", "deny": ["Gf.has_architecture"], "mode": "strict"})
+			stats = snapshot.inspect_project(self.project_root).validation_result()["module_api_analysis"]["modules"][0]
+			self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (denied, unresolved), expression)
+
+	def test_module_api_autoload_settings_use_quoted_config_records(self) -> None:
+		project = self.project_root / "project.godot"
+		original = project.read_text(encoding="utf-8")
+		binding = 'Gf="*res://addons/gf/kernel/core/gf.gd"'
+		script = 'extends Node\nfunc test(): return get_node("/root/Gf").has_architecture()\n'
+		for record, confirmed in (
+			("[autoload]\n" + binding, True),
+			("[autoload] ; section\n" + binding, True),
+			("[autoload]\n    " + binding + " ; global services", True),
+			('[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd;other"', False),
+			('[autoload]\n' + binding + '\nGf="*res://local.gd"', False),
+			('[application]\ncomment="text\n[autoload]\nGf=invalid\n"\n[autoload]\n' + binding, True),
+		):
+			for mode in ("strict", "report"):
+				project.write_text(original + "\n" + record + "\n", encoding="utf-8")
+				self._audit_fixture(script, {"default": "allow", "deny": ["Gf.has_architecture"], "mode": mode})
+				stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+				self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (int(confirmed), int(not confirmed)), record)
+				self.assertEqual(stats["status"], "blocked" if confirmed or mode == "strict" else "passed_with_unresolved")
+
+	def test_module_api_maps_configured_names_to_catalog_owners_by_script_or_verified_uid(self) -> None:
+		project = self.project_root / "project.godot"
+		original = project.read_text(encoding="utf-8")
+		target = self.project_root / "addons/gf/kernel/core/gf.gd"
+		target.parent.mkdir(parents=True, exist_ok=True)
+		target.write_text("extends Node\n", encoding="utf-8")
+		uid = "uid://dftf1eh06apl0"
+		sidecar = target.with_suffix(".gd.uid")
+		sidecar.write_text(uid + "\n", encoding="utf-8")
+		source = (
+			'extends Node\nfunc run():\n\tService.has_architecture()\n'
+			'\tget_node("/root/Service").has_architecture()\n'
+			'\tget_tree().root.get_node("Other").has_architecture()\n'
+			'func local(Service):\n\tService.has_architecture()\n'
+		)
+		for path in ("res://addons/gf/kernel/core/gf.gd", uid):
+			project.write_text(original + f'\n[autoload]\nService="*{path}"\nOther="{path}"\n', encoding="utf-8")
+			self._write_uid_export({uid: target})
+			for mode in ("strict", "report"):
+				self._audit_fixture(source, {"default": "allow", "deny": ["Gf"], "mode": mode})
+				output = io.StringIO()
+				with contextlib.redirect_stdout(output):
+					code = cli.main(["validate", "--project-root", str(self.project_root)])
+				stats = json.loads(output.getvalue())["module_api_analysis"]["modules"][0]
+				self.assertEqual((code, stats["status"], stats["complete"]), (1, "blocked", True))
+				self.assertEqual([(hit["line"], hit["symbol"]) for hit in stats["violation"]],
+					[(line, "Gf.has_architecture") for line in (3, 4, 5)])
+		sidecar.write_text("uid://other\n", encoding="utf-8")
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual((stats["complete"], stats["unresolved_count"], stats["violation_count"]), (False, 3, 0))
+
+	def test_module_api_native_property_access_preserves_uncertainty_and_receiver_identity(self) -> None:
+		for mode in ("strict", "report"):
+			source = (
+				'extends Node\nvar service = self\nfunc has_architecture(): return true\n'
+				'func run(key, other):\n\tother.set("service", Gf)\n\tself.service.has_architecture()\n'
+				'\tset("service", self)\n\tget("service").has_architecture()\n'
+				'\tset(key, Gf)\n\tself.get(key).has_architecture()\n'
+				'\tset_indexed(^"service:nested", Gf)\n\tget_indexed(^"service:nested").has_architecture()\n'
+			)
+			self._audit_fixture(source, {"default": "allow", "deny": ["Gf.has_architecture"], "mode": mode})
+			stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+			self.assertEqual(stats["status"], "blocked" if mode == "strict" else "passed_with_unresolved")
+			self.assertEqual((stats["complete"], stats["violation_count"]), (False, 0))
+			self.assertEqual([(hit["line"], hit["reason"]) for hit in stats["unresolved"]],
+				[(line, "dynamic_member") for line in (9, 10, 11, 12)])
+
+	def test_module_api_field_casts_and_direct_getters_match_godot(self) -> None:
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		source = Path(__file__).with_name("module_property_receivers.gd.txt").read_text(encoding="utf-8")
+		member = "Gf.has_architecture"
+		expected = [
+			(i, member) for i, line in enumerate(source.splitlines(), 1)
+			if ".has_architecture()" in line and "replaced" not in line
+		]
+		self.assertEqual(len(expected), 16)
+		for mode in ("strict", "report"):
+			self._audit_fixture(source, {"default": "allow", "deny": [member], "mode": mode})
+			output = io.StringIO()
+			with contextlib.redirect_stdout(output):
+				code = cli.main(["validate", "--project-root", str(self.project_root)])
+			stats = json.loads(output.getvalue())["module_api_analysis"]["modules"][0]
+			self.assertEqual((code, stats["status"], stats["complete"]), (1, "blocked", True))
+			self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (len(expected), 0))
+			self.assertTrue(stats["evidence_truncated"])
+			self.assertEqual([(hit["line"], hit["symbol"]) for hit in stats["violation"]], expected[:8])
+
+	def test_module_api_opaque_getters_keep_reads_unresolved_in_both_modes(self) -> None:
+		for declaration in (
+			"var service = Gf:\n\tget: return fetch()",
+			"var service = Gf:\n\tget:\n\t\tvar result = fetch()\n\t\treturn result",
+			"var service: get = fetch",
+			'var service = Gf:\n\tget: return "service"',
+		):
+			source = (
+				"extends Node\n" + declaration + "\nfunc fetch(): return Gf\n"
+				"func run():\n\treturn service.has_architecture()\n"
+			)
+			for mode in ("strict", "report"):
+				with self.subTest(mode=mode, declaration=declaration):
+					self._audit_fixture(source, {"default": "allow", "deny": ["Gf.has_architecture"], "mode": mode})
+					stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+					self.assertEqual(stats["status"], "blocked" if mode == "strict" else "passed_with_unresolved")
+					self.assertEqual((stats["complete"], stats["violation_count"], stats["unresolved_count"]), (False, 0, 1))
+					self.assertEqual(stats["unresolved"][0]["reason"], "ambiguous_alias")
+
+	def test_module_api_node_subnames_do_not_change_traversal_or_imply_a_current_node(self) -> None:
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		member = "Gf.has_architecture"
+		self._audit_fixture(
+			'extends Node\nconst HERE = ^".:prop"\nvar service = Gf.get_node(HERE)\n'
+			'func run():\n\tservice.get_node_or_null(".:path/../Gf").has_architecture()\n'
+			'\tGf.get_node_or_null("child:prop").has_architecture()\n'
+			'\tGf.get_node_or_null("").has_architecture()\n'
+			'\tGf.get_node_or_null(":").has_architecture()\n'
+			'\tget_node("child:/root/Gf").has_architecture()\n'
+			'\tget_node("../Gf:prop").has_architecture()\n'
+			'\tGf.get_node_or_null(".::bad").has_architecture()\n'
+			'\tget_node_or_null("/root/Gf:p::q").has_architecture()\n',
+			{"default": "allow", "deny": [member]},
+		)
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([(i["line"], i["symbol"]) for i in stats["violation"]], [(5, member)])
+		self.assertEqual([(i["line"], i["reason"]) for i in stats["unresolved"]], [(10, "autoload_path")])
+		self.assertFalse(report["drift"]["ok"])
+
+	def test_module_api_current_node_aliases_survive_field_and_local_initializers(self) -> None:
+		member = "Gf.has_architecture"
+		self._audit_fixture(
+			'extends Node\nvar service = Gf.get_node(".")\n'
+			'func run(flag):\n\tvar local = service.get_node_or_null("./.")\n'
+			'\tservice.has_architecture()\n\tlocal.has_architecture()\n'
+			'\tif flag: local = Node.new()\n\tlocal.has_architecture()\n',
+			{"default": "allow", "deny": [member]},
+		)
+		stats = snapshot.inspect_project(self.project_root).validation_result()["module_api_analysis"]["modules"][0]
+		self.assertEqual([(i["line"], i["symbol"]) for i in stats["violation"]], [(5, member), (6, member)])
+		self.assertEqual([(i["line"], i["reason"]) for i in stats["unresolved"]], [(8, "ambiguous_alias")])
+
+	def test_module_api_grouped_scene_roots_and_opaque_receivers(self) -> None:
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		source = Path(__file__).with_name("module_receiver_identity.gd.txt").read_text(encoding="utf-8")
+		self._audit_fixture(
+			"extends Node\n" + source[source.index("func tree_paths"):source.index("class Proxy")]
+			+ 'func read(other):\n\tGf.get_tree().root.get_node_or_null("Other")\n'
+			+ '\treturn (other.get_tree().root).get_node("Gf")\n',
+			{"default": "allow", "deny": ["Gf"], "mode": "report"},
+		)
+		stats = snapshot.inspect_project(self.project_root).validation_result()["module_api_analysis"]["modules"][0]
+		self.assertEqual([i["line"] for i in stats["violation"]], [6, 7, 8, 9, 10, 15])
+		self.assertEqual([i["reason"] for i in stats["unresolved"]], ["unknown_receiver"])
+		self.assertFalse(stats["complete"])
+
+	def test_module_api_only_proven_self_aliases_share_field_writes(self) -> None:
+		self._audit_fixture(
+			'extends Node\nvar service = null\nfunc run(other):\n\tvar me = self\n'
+			'\tme["service"] = Gf\n\tself.service.has_architecture()\n'
+			'\tme.service = other\n\tself["service"].has_architecture()\n'
+			'\tself.service = Gf\n\tme = other\n\tme.service.has_architecture()\n'
+			'\treturn service.has_architecture()\n',
+			{"default": "allow", "deny": ["Gf.has_architecture"]},
+		)
+		stats = snapshot.inspect_project(self.project_root).validation_result()["module_api_analysis"]["modules"][0]
+		self.assertEqual([i["line"] for i in stats["violation"]], [6, 12])
+		self.assertTrue(stats["complete"], stats)
+
+	def test_module_api_dynamic_node_paths_respect_mode_and_project_methods(self) -> None:
+		for mode in ("strict", "report"):
+			self._audit_fixture(
+				'extends Node\nclass Local:\n\tfunc get_node(_path): return null\n'
+				'func run(path: NodePath, button: Button):\n\tvar p = ^"/root/Gf"\n'
+				'\tget_node(path)\n\tget_node_or_null(p)\n\tbutton.get_node(path)\n'
+				'\tget_node("Gf")\n\tLocal.new().get_node(path)\n\tget_node("sibling/" + str(path))\n',
+				{"default": "allow", "deny": ["Gf"], "mode": mode},
+			)
+			result = snapshot.inspect_project(self.project_root).validation_result()
+			stats = result["module_api_analysis"]["modules"][0]
+			self.assertEqual(result["ok"], mode == "report")
+			self.assertFalse(stats["complete"])
+			self.assertEqual(stats["violation_count"], 0)
+			self.assertEqual([(i["line"], i["reason"]) for i in stats["unresolved"]], [
+				(line, "dynamic_path") for line in (6, 7, 8, 11)
+			])
+
+	def test_module_api_argument_lambdas_and_typed_dispatch_match_the_engine(self) -> None:
+		source = Path(__file__).with_name("module_dispatch.gd.txt").read_text(encoding="utf-8")
+		member = "GFJsonDocumentReader.parse_text"
+		self._audit_fixture(source, {"default": "allow", "deny": [member]})
+		output = io.StringIO()
+		with contextlib.redirect_stdout(output):
+			code = cli.main(["validate", "--project-root", str(self.project_root)])
+		stats = json.loads(output.getvalue())["module_api_analysis"]["modules"][0]
+		self.assertEqual(code, 1)
+		self.assertEqual([(i["line"], i["symbol"]) for i in stats["violation"]], [
+			(line, member) for line in (32, 37, 45, 64, 65, 98)
+		])
+		self.assertEqual([(i["line"], i["symbol"], i["reason"]) for i in stats["unresolved"]], [
+			*((line, member, "uncertain_dispatch") for line in (17, 21, 25)),
+			(54, "reader", "ambiguous_alias"),
+			*((line, member, "uncertain_dispatch") for line in (79, 80, 81, 82)),
+		])
+
+	def test_module_api_declared_receiver_is_not_a_proven_static_dispatch(self) -> None:
+		member = "GFJsonDocumentReader.parse_text"
+		for mode in ("strict", "report"):
+			self._audit_fixture(
+				'extends RefCounted\nvar field: GFJsonDocumentReader\n'
+				'func read(reader: GFJsonDocumentReader, other):\n'
+				'\tvar alias = reader\n\talias.parse_text("{}", 0)\n'
+				'\tfield.parse_text("{}", 0)\n'
+				'\tvar local: GFJsonDocumentReader = other\n\tlocal.parse_text("{}", 0)\n'
+				'\tvar source = other.get_reader() as GFJsonDocumentReader\n\tsource.parse_text("{}", 0)\n'
+				'\tfrom_field.parse_text("{}", 0)\n\treturn (other as GFJsonDocumentReader).parse_text("{}", 0)\n'
+				'var from_field = get_reader() as GFJsonDocumentReader\nfunc get_reader(): return null\n',
+				{"default": "allow", "deny": [member], "mode": mode},
+			)
+			result = snapshot.inspect_project(self.project_root).validation_result()
+			stats = result["module_api_analysis"]["modules"][0]
+			self.assertEqual(result["ok"], mode == "report")
+			self.assertEqual(stats["status"], "blocked" if mode == "strict" else "passed_with_unresolved")
+			self.assertFalse(stats["complete"])
+			self.assertEqual(stats["violation_count"], 0)
+			self.assertEqual([(i["line"], i["symbol"], i["reason"]) for i in stats["unresolved"]], [
+				(line, member, "uncertain_dispatch") for line in (5, 6, 8, 10, 11, 12)
+			])
+
+	def test_module_api_inheritance_and_lambda_captures_match_the_engine(self) -> None:
+		source = Path(__file__).with_name("module_scopes.gd.txt").read_text(encoding="utf-8")
+		member = "GFJsonDocumentReader.parse_text"
+		for denied in (False, True):
+			self._audit_fixture(source, {"default": "allow", "deny": [member] if denied else []})
+			output = io.StringIO()
+			with contextlib.redirect_stdout(output):
+				code = cli.main(["validate", "--project-root", str(self.project_root)])
+			result = json.loads(output.getvalue())
+			stats = result["module_api_analysis"]["modules"][0]
+			self.assertEqual(code, int(denied))
+			self.assertEqual(result["ok"], not denied)
+			self.assertTrue(stats["complete"], stats)
+			hits = stats["violation" if denied else "allowed"]
+			self.assertEqual([hit["line"] for hit in hits if hit["symbol"] == member], [14, 18, 35, 43])
+
+	def test_module_api_inherited_constants_precede_outer_names_and_feed_forward_aliases(self) -> None:
+		source = (
+			'extends RefCounted\nconst Reader = Local\nconst Forward = Child.Reader\n'
+			'class Child extends Middle:\n\tconst Alias = Reader\n'
+			'\tstatic func read():\n\t\tReader.parse_text("{}", 0)\n\t\tAlias.parse_text("{}", 0)\n'
+			'\tstatic func shadow():\n\t\tvar Reader = Local\n\t\tReader.parse_text("{}", 0)\n'
+			'class Middle extends Base:\n\tpass\nclass Base:\n'
+			'\tconst Reader = preload("res://addons/gf/kernel/core/gf_json_document_reader.gd")\n'
+			'class Local:\n\tstatic func parse_text(_s, _n): return {}\n'
+			'func test(): return Forward.parse_text("{}", 0)\n'
+		)
+		self._audit_fixture(source, {"default": "allow", "deny": ["GFJsonDocumentReader.parse_text"]})
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertTrue(stats["complete"], stats)
+		self.assertEqual([hit["line"] for hit in stats["violation"]], [7, 8, 18])
+
+	def test_module_api_inherited_paths_and_constant_base_aliases_resolve_before_use(self) -> None:
+		self._audit_fixture(
+			'extends RefCounted\nconst Parent = Base\nclass Child extends Parent:\n'
+			'\tconst Reader = preload(PATH)\n\tstatic func read(): return Reader.parse_text("{}", 0)\n'
+			'class Base:\n\tconst PATH = "res://addons/gf/kernel/core/gf_json_document_reader.gd"\n'
+			'func read(): return preload(Child.PATH).parse_text("{}", 0)\n',
+			{"default": "allow", "deny": ["GFJsonDocumentReader.parse_text"]},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertTrue(stats["complete"], stats)
+		self.assertEqual([hit["line"] for hit in stats["violation"]], [5, 8])
+
+	def test_module_api_nearest_declaration_wins_even_while_editing_a_conflicting_class(self) -> None:
+		# Godot rejects redeclaring an inherited constant. Check lexical precedence on an incomplete edit.
+		self._audit_fixture(
+			'extends RefCounted\nclass Base:\n\tconst Reader = GFJsonDocumentReader\n'
+			'class Child extends Base:\n\tconst Reader = Local\nclass Derived extends Child:\n'
+			'\tstatic func read(): return Reader.parse_text("{}", 0)\n'
+			'class Local:\n\tstatic func parse_text(_s, _n): return {}\n'
+			'func read(): return Base.Reader.parse_text("{}", 0)\n',
+			{"default": "allow", "deny": ["GFJsonDocumentReader.parse_text"]},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([hit["line"] for hit in stats["violation"]], [10])
+
+	def test_module_api_nested_captures_keep_local_writes_and_branch_merges_inside_the_lambda(self) -> None:
+		self._audit_fixture(
+			'extends RefCounted\nfunc run():\n\tvar reader = GFJsonDocumentReader\n'
+			'\tvar outer = func(flag):\n\t\tvar inner = func(): reader = null\n'
+			'\t\tinner.call()\n\t\treader.parse_text("{}", 0)\n'
+			'\t\tif flag: reader = null\n\t\treader.parse_text("{}", 0)\n'
+			'\touter.call(false)\n\treturn reader.parse_text("{}", 0)\n',
+			{"default": "allow", "deny": ["GFJsonDocumentReader.parse_text"]},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([hit["line"] for hit in stats["violation"]], [7, 11])
+		self.assertEqual([(hit["line"], hit["reason"]) for hit in stats["unresolved"]], [(9, "ambiguous_alias")])
+
+	def test_module_api_lambda_can_rebind_a_local_but_still_mutate_a_shared_field(self) -> None:
+		self._audit_fixture(
+			'extends RefCounted\nvar field = GFJsonDocumentReader\nfunc run():\n'
+			'\tvar reader = null\n\tvar write = func():\n\t\treader = GFJsonDocumentReader\n'
+			'\t\treader.parse_text("{}", 0)\n\t\tself.field = null\n'
+			'\twrite.call()\n\tif reader: reader.parse_text("{}", 0)\n\tif field: field.parse_text("{}", 0)\n',
+			{"default": "allow", "deny": ["GFJsonDocumentReader.parse_text"]},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([hit["line"] for hit in stats["violation"]], [7])
+		self.assertEqual({item["symbol"] for item in stats["unresolved"]}, {"field"})
+
+	def test_module_api_literal_source_names_keep_ownership_and_per_module_coverage(self) -> None:
+		data = self._audit_fixture("extends Node\n", {"default": "deny"})
+		app, pure = data["architecture"]["modules"]
+		app["gf_api"] = {"default": "allow"}
+		contract = self.project_root / DEFAULT_CONTRACT_PATH
+		contract.write_text(json.dumps(data), encoding="utf-8")
+		root = self.project_root / "features/pure"
+		(root / "part[0]").mkdir()
+		(root / "value.gd").rename(root / "value[0].gd")
+		nested = root / "part[0]/value.gd"
+		nested.write_text("extends Node\n", encoding="utf-8")
+		result = snapshot.inspect_project(self.project_root).validation_result()
+		self.assertTrue(result["ok"], result["drift"])
+		self.assertEqual(result["module_api_analysis"]["modules"][1]["scanned_scripts"], 2)
+		for path in (nested, root / "value[0].gd"):
+			path.write_text("extends Node\nfunc run(): return Gf.has_architecture()\n", encoding="utf-8")
+		result = snapshot.inspect_project(self.project_root).validation_result()
+		stats = result["module_api_analysis"]["modules"][1]
+		self.assertFalse(result["ok"])
+		self.assertTrue(stats["complete"])
+		self.assertEqual({item["source_path"] for item in stats["violation"]}, {
+			"res://features/pure/part[0]/value.gd", "res://features/pure/value[0].gd",
+		})
+		cut = api_policy.analyze_api_package_policy(self.project_root, load_contract(self.project_root), max_script_bytes=16)
+		app_stats, pure_stats = cut["module_api_analysis"]["modules"]
+		self.assertTrue(app_stats["complete"])
+		self.assertIn("source_scan_incomplete", pure_stats["coverage_issues"])
+		pure["roots"] = ["res://features/pure/part[0]"]
+		contract.write_text(json.dumps(data), encoding="utf-8")
+		self.assertFalse(load_contract(self.project_root)["ok"])
+
+	def test_module_api_rebinds_self_and_bare_members_in_the_same_method_only(self) -> None:
+		call = '.load("res://addons/gf/kernel/core/gf_json_document_reader.gd").parse_text("{}", 0)'
+		local = 'class Local:\n\tfunc load(_path): return self\n\tfunc parse_text(_text, _n): return {}\n'
+		for initial, replacement, changed in (("null", "ResourceLoader", True), ("ResourceLoader", "Local.new()", False)):
+			source = f"extends RefCounted\n{local}var loader = {initial}\n"
+			expected = []
+			for index, lhs in enumerate(("loader", "self.loader", "(self).loader")):
+				source += f"func change_{index}():\n\t{lhs} = {replacement}\n"
+				for rhs in ("loader", "self.loader"):
+					source += f"\t{rhs}{call}\n"
+					if changed:
+						expected.append(source.count("\n"))
+			source += f"func untouched(): return self.loader{call}\n"
+			if not changed:
+				expected.append(source.count("\n"))
+			self._audit_fixture(source, {"default": "deny"})
+			stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+			self.assertTrue(stats["complete"], stats)
+			self.assertEqual([(i["line"], i["symbol"]) for i in stats["violation"]], [
+				(line, "GFJsonDocumentReader.parse_text") for line in expected
+			])
+
+	def test_module_api_field_writes_respect_shadows_and_conditional_flow(self) -> None:
+		self._audit_fixture(
+			'extends RefCounted\nvar reader = null\nfunc write(reader, other, flag):\n'
+			'\tself.reader = GFJsonDocumentReader\n\treader.parse_text("{}", 0)\n'
+			'\tother.reader = null\n\tself.reader.parse_text("{}", 0)\n'
+			'\tif flag:\n\t\tself.reader = other\n\tself.reader.parse_text("{}", 0)\n'
+			'\tself.reader = other\n\tself.reader.parse_text("{}", 0)\n'
+			'func untouched(): return reader.parse_text("{}", 0)\n',
+			{"default": "deny"},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([(i["line"], i["symbol"]) for i in stats["violation"]], [
+			(4, "GFJsonDocumentReader"), (7, "GFJsonDocumentReader.parse_text"),
+		])
+		self.assertEqual([(i["line"], i["reason"]) for i in stats["unresolved"]], [(10, "ambiguous_alias")])
+
+	def test_module_api_field_types_precede_methods_and_local_class_definitions(self) -> None:
+		fields = 'var target: Node\nvar button: Button = null\nvar ui: UI\nvar local: Local\nvar other: Object\n'
+		method = (
+			'func read():\n\ttarget.get_node("/root/Gf").has_architecture()\n'
+			'\tself.target.get_node("/root/Gf").has_architecture()\n'
+			'\tbutton.get_node("/root/Gf").has_architecture()\n'
+			'\tself.ui.get_node_or_null("/root/Gf").has_architecture()\n'
+			'\tlocal.get_node("/root/Gf")\n\tother.get_node("/root/Gf")\n'
+		)
+		classes = 'class UI extends Node:\n\tpass\nclass Local:\n\tfunc get_node(_path): return null\n'
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		for source in (fields + method, method + fields):
+			self._audit_fixture("extends Node\n" + source + classes, {"default": "allow"})
+			stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+			self.assertEqual([i["symbol"] for i in stats["allowed"]], ["Gf.has_architecture"] * 4)
+			self.assertEqual([i["reason"] for i in stats["unresolved"]], ["unknown_receiver"])
+
+	def test_module_api_uses_declared_and_initialized_receivers_for_member_rules(self) -> None:
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		self._audit_fixture(
+			'extends Node\n@onready var first = get_node("/root/Gf")\nvar alias = null\n'
+			'func read(injected):\n\tfirst.has_architecture()\n\tself.second.has_architecture()\n'
+			'\tself.target = injected\n\talias = (self.target)\n\tself.alias.get_node("/root/Gf").has_architecture()\n'
+			'@onready var second = $"/root/Gf"\nvar target: Node\nclass Inner:\n'
+			'\tfunc read(): return node.get_node("/root/Gf").has_architecture()\n'
+			'\tvar node: UI\nclass UI extends Node:\n\tpass\n',
+			{"default": "allow", "deny": ["Gf.has_architecture"]},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertTrue(stats["complete"], stats)
+		self.assertEqual([i["symbol"] for i in stats["allowed"]], ["Gf", "Gf"])
+		self.assertEqual([(i["line"], i["symbol"]) for i in stats["violation"]], [
+			(line, "Gf.has_architecture") for line in (5, 6, 9, 13)
+		])
+
+	def test_module_api_grouped_node_receivers_preserve_uncertainty(self) -> None:
+		self._audit_fixture(
+			'extends Node\nfunc read(other, button: Button):\n'
+			'\t((self)).get_node("/root/Gf").has_architecture()\n'
+			'\t(((button))).get_node_or_null((NodePath(("/root/./Gf")))).has_architecture()\n'
+			'\t((other)).get_node("/root/Gf").has_architecture()\n'
+			'\t((other.button)).get_node("/root/Gf").has_architecture()\n'
+			'\t((other.proxy(self))).get_node("/root/Gf").has_architecture()\n'
+			'\t((Local.new())).get_node("/root/Gf").has_architecture()\n'
+			'class Local:\n\tfunc get_node(_path): return self\n\tfunc has_architecture(): return true\n',
+			{"default": "allow"},
+		)
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([i["line"] for i in stats["allowed"]], [3, 4])
+		self.assertEqual([(i["line"], i["reason"]) for i in stats["unresolved"]], [(n, "unknown_receiver") for n in (5, 6, 7)])
+
+	def test_module_api_decodes_gdscript_literals_and_follows_only_constant_paths(self) -> None:
+		self._audit_fixture(
+			'extends Node\nfunc run():\n'
+			'\tload("res://addons/\\u0067f/kernel/base/gf_command.gd")\n'
+			'\tload("res://addons/\\U000067f/kernel/base/gf_command.gd")\n'
+			'\tload("res://addons/\\\ngf/kernel/base/gf_command.gd")\n'
+			'\tpreload((PATH))\n\tconst LOCAL = r"res://icon.svg"\n\tResourceLoader.load(LOCAL)\n'
+			'\tload(variable)\nfunc shadow(PATH): return load(PATH)\n'
+			'const PATH = ("res://addons/gf/kernel/base/gf_command.gd")\nvar variable = PATH\n'
+			'func typed():\n\tload(self.PATH)\n\tload(StringName(PATH))\n'
+			'\tload(^"res://addons/gf/kernel/base/gf_command.gd")\n',
+			{"default": "deny"},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([(i["line"], i["symbol"]) for i in stats["violation"]], [
+			(n, "GFCommand") for n in (3, 4, 5, 7, 15, 16, 17)
+		])
+		self.assertEqual([(i["line"], i["reason"]) for i in stats["unresolved"]], [(10, "dynamic_path"), (11, "dynamic_path")])
+
+	def test_module_api_field_cycles_do_not_hide_independent_references(self) -> None:
+		self._audit_fixture(
+			'extends RefCounted\nfunc read():\n\tunknown.parse_text("{}", 0)\n\tknown.parse_text("{}", 0)\n'
+			'var unknown = cycle\nvar cycle = unknown\nvar known = GFJsonDocumentReader\n',
+			{"default": "allow", "deny": ["GFJsonDocumentReader.parse_text"]},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertFalse(stats["complete"])
+		self.assertEqual(stats["unresolved"][0]["reason"], "ambiguous_alias")
+		self.assertEqual([hit["line"] for hit in stats["violation"]], [4])
+
+	def test_module_api_unknown_native_loads_only_block_opted_in_modules(self) -> None:
+		source = (
+			'extends RefCounted\nfunc read(path):\n\tload(path).parse_text("{}", 0)\n'
+			'\tResourceLoader.load((path), "GDScript")\n\tvar loader = ResourceLoader\n'
+			'\tloader.load_threaded_request("res://assets/" + path)\n\tloader.load_threaded_get(path)\n'
+			'\tload(("res://local.gd"))\n\tload(&"res://local.gd")\n'
+			'func local(ResourceLoader, path):\n\tResourceLoader.load(path)\n\tself.load(path)\n'
+			'func load(_path): return null\n'
+		)
+		self._audit_fixture(source, {"default": "allow"})
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([(hit["line"], hit["reason"]) for hit in stats["unresolved"]], [(n, "dynamic_path") for n in (3, 4, 6, 7)])
+		self.assertEqual(stats["violation_count"], 0)
+		self.assertFalse(stats["complete"])
+		self.assertFalse(report["drift"]["ok"])
+		self.assertEqual(report["project"]["api_package_policy_analysis"]["observation_count"], 0)
+		(self.project_root / "features/pure/value.gd").rename(self.project_root / "features/app/value.gd")
+		clear = snapshot.build_snapshot(self.project_root)
+		self.assertTrue(clear["project"]["module_api_analysis"]["complete"])
+		self.assertTrue(clear["drift"]["ok"], clear["drift"])
+
+	def test_module_api_loader_base_depends_on_call_form(self) -> None:
+		script = "addons/gf/kernel/core/gf_json_document_reader.gd"
+		self._audit_fixture(
+			'extends Node\nfunc run():\n'
+			f'\tload("{script}").parse_text("{{}}", 0)\n'
+			f'\tResourceLoader.load("{script}").parse_text("{{}}", 0)\n'
+			f'\tpreload("../../{script}").parse_text("{{}}", 0)\n'
+			f'\tpreload("{script}")\n\tload("features/pure/{script}")\n'
+			f'\tvar loader = ResourceLoader\n\tloader.load("./{script}").parse_text("{{}}", 0)\n',
+			{"default": "deny"},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertTrue(stats["complete"], stats)
+		self.assertEqual([(hit["line"], hit["symbol"]) for hit in stats["violation"]], [
+			(line, "GFJsonDocumentReader.parse_text") for line in (3, 4, 5, 9)
+		])
+
+	def test_module_api_resolves_class_initializers_before_method_bodies(self) -> None:
+		self._audit_fixture(
+			'extends Node\nfunc read():\n\tReader.parse_text("{}", 0)\n\tOther.parse_text("{}", 0)\n'
+			'\tDirect.parse_text("{}", 0)\nfunc shadow(Reader): return Reader.parse_text("{}", 0)\n'
+			'const Reader = (Source)\nconst Source = Middle\nconst Middle = (preload("../../addons/gf/kernel/core/gf_json_document_reader.gd"))\n'
+			'var Other = ((GFJsonDocumentReader))\nvar Direct = load("addons/gf/kernel/core/gf_json_document_reader.gd")\n'
+			'class Local:\n\tfunc read(): return Reader.parse_text("{}", 0)\n\tvar Reader = LocalReader.new()\n'
+			'class LocalReader:\n\tfunc parse_text(_text, _n): return 42\n',
+			{"default": "allow", "deny": ["GFJsonDocumentReader.parse_text"]},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertTrue(stats["complete"], stats)
+		self.assertEqual([hit["line"] for hit in stats["violation"]], [3, 4, 5])
+		self.assertEqual(stats["allowed_count"], 5)
+
+	def test_module_api_unresolved_class_aliases_cannot_disappear(self) -> None:
+		self._audit_fixture(
+			'extends RefCounted\nfunc read(): return Reader.parse_text("{}", 0)\n'
+			'var Reader = Source\nvar Source = load("uid://missing")\n',
+			{"default": "allow"},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertFalse(stats["complete"])
+		self.assertEqual([hit["line"] for hit in stats["unresolved"]], [2, 3, 4])
+
+	def test_module_api_node_paths_and_native_subclasses(self) -> None:
+		self._audit_fixture(
+			'extends Node2D\nfunc read(button: Button, obj):\n'
+			'\tget_node("/root//Gf").has_architecture()\n'
+			'\tself.get_node_or_null(^"/root/./Gf").has_architecture()\n'
+			'\tbutton.get_node(NodePath("//root/Gf/")).has_architecture()\n'
+			'\t$"/root/./Gf".has_architecture()\n'
+			'\tobj.get_node("/root//Gf").has_architecture()\n'
+			'\tget_node("/root/other/../Gf").has_architecture()\n'
+			'class UI extends Control:\n\tfunc read(): return get_node("/root/Gf").has_architecture()\n',
+			{"default": "allow"},
+		)
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([(i["line"], i["symbol"]) for i in stats["allowed"]], [
+			(line, "Gf.has_architecture") for line in (3, 4, 5, 6, 10)
+		])
+		self.assertEqual([(i["line"], i["reason"]) for i in stats["unresolved"]], [
+			(7, "unknown_receiver"), (8, "autoload_path"),
+		])
+
+	def test_module_api_loader_options_keep_literal_path_and_receiver(self) -> None:
+		self._audit_fixture(
+			'extends Node\nfunc read(path):\n'
+			'\tResourceLoader.load("res://addons/gf/kernel/base/gf_command.gd", "GDScript").new()\n'
+			'\tResourceLoader.load(\n\t\t"res://addons/gf/kernel/core/gf_json_document_reader.gd",\n'
+			'\t\tstr("GDScript"), ResourceLoader.CACHE_MODE_REUSE\n\t).parse_text("", 0)\n'
+			'\tResourceLoader.load("res://addons/gf/" + path, "GDScript")\n',
+			{"default": "allow", "deny": ["GFJsonDocumentReader.parse_text"]},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([x["symbol"] for x in stats["allowed"]], ["GFCommand"])
+		self.assertEqual([x["symbol"] for x in stats["violation"]], ["GFJsonDocumentReader.parse_text"])
+		self.assertEqual([x["reason"] for x in stats["unresolved"]], ["dynamic_path"])
+
+	def test_module_api_inline_parameter_bindings_end_with_their_function(self) -> None:
+		self._audit_fixture(
+			'extends RefCounted\nfunc run(GFCommand): return GFCommand + 1\n'
+			'func test():\n\tvar add_one = func(GFCommand): return GFCommand + 1\n'
+			'\tvar mapped = [1].map(func(GFCommand): return GFCommand + 1)\n'
+			'\treturn [add_one.call(41), mapped, GFCommand.new()]\n'
+			'func typed(GFCommand: GFCommand): return GFCommand\n',
+			{"default": "deny"},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([(x["line"], x["symbol"]) for x in stats["violation"]], [(6, "GFCommand"), (7, "GFCommand")])
+		self.assertTrue(stats["complete"])
+
+	def test_module_api_inherited_enum_uses_the_referenced_class_package(self) -> None:
+		name = "GFActionExecution.Status.SUCCEEDED"
+		data = self._audit_fixture(f"extends Node\nfunc get_status(): return {name}\n", {"default": "deny", "allow": [name]})
+		path = self.project_root / DEFAULT_CONTRACT_PATH
+		data["framework"]["package_usage"]["allowed"].append("gf.extension.action_queue")
+		path.write_text(json.dumps(data), encoding="utf-8")
+		contract = load_contract(self.project_root)
+		self.assertTrue(contract["ok"], contract["issues"])
+		result = api_policy.analyze_api_package_policy(self.project_root, contract)
+		stats = result["module_api_analysis"]["modules"][0]
+		self.assertEqual([(x["symbol"], x["package_id"]) for x in stats["allowed"]], [(name, "gf.extension.action_queue")])
+		data["framework"]["package_usage"]["allowed"].remove("gf.extension.action_queue")
+		path.write_text(json.dumps(data), encoding="utf-8")
+		result = api_policy.analyze_api_package_policy(self.project_root, load_contract(self.project_root))
+		self.assertEqual(result["module_api_analysis"]["modules"][0]["violation"][0]["reason"], "package_usage")
+
+	def test_module_api_inherited_members_respect_nearest_declaration(self) -> None:
+		classes = {
+			"GFParent": {"visibility": "public", "members": [
+				{"kind": "func", "name": "factory", "static": True, "visibility": "public"},
+				{"kind": "const", "name": "LIMIT", "visibility": "public"},
+				{"kind": "const", "name": "HIDDEN", "visibility": "public"},
+				{"kind": "enum", "name": "Status", "values": ["OLD"], "visibility": "public"},
+				{"kind": "func", "name": "instance", "visibility": "public"},
+			]},
+			"GFChild": {"extends": "GFParent", "visibility": "public", "members": [
+				{"kind": "const", "name": "HIDDEN", "visibility": "private"},
+				{"kind": "enum", "name": "Status", "values": ["NEW"], "visibility": "public"},
+			]},
+			"GFLeaf": {"extends": "GFChild", "visibility": "public", "members": []},
+		}
+		symbols = api_references.public_symbols({"classes": classes})
+		self.assertEqual(
+			{name for name in symbols if name.startswith("GFLeaf.")},
+			{"GFLeaf.factory", "GFLeaf.LIMIT", "GFLeaf.Status", "GFLeaf.Status.NEW"},
+		)
+
+	def test_module_api_inline_suites_keep_locals_and_parameters_inside_their_block(self) -> None:
+		lines = [
+			"extends RefCounted",
+			"func test():",
+			"\tif false: var GFJsonDocumentReader = null",
+			'\tvar parsed = GFJsonDocumentReader.parse_text("{}", 0)',
+			"\tif false:",
+			"\t\tvar GFJsonDocumentReader = null",
+			'\tparsed = GFJsonDocumentReader.parse_text("{}", 0)',
+			"\tfor GFJsonDocumentReader in [41]: print(GFJsonDocumentReader + 1)",
+			"\tfor GFJsonDocumentReader in [41]:",
+			"\t\tprint(GFJsonDocumentReader + 1)",
+			"func inline_read(GFJsonDocumentReader): var n = 1; return GFJsonDocumentReader + n",
+			"func block_read(GFJsonDocumentReader):",
+			"\tvar n = 1",
+			"\treturn GFJsonDocumentReader + n",
+			"func read(): var GFJsonDocumentReader = 41; return GFJsonDocumentReader + 1",
+			'func final_read(): return GFJsonDocumentReader.parse_text("{}", 0)',
+		]
+		self._audit_fixture("\n".join(lines) + "\n", {"default": "deny"})
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([(hit["line"], hit["symbol"]) for hit in stats["violation"]], [
+			(line, "GFJsonDocumentReader.parse_text") for line in (4, 7, 16)
+		])
+		self.assertTrue(stats["complete"])
+		self.assertFalse(report["drift"]["ok"])
+
+	def test_module_api_match_bindings_end_before_the_next_arm(self) -> None:
+		self._audit_fixture(
+			'extends RefCounted\nfunc read(value):\n\tmatch value:\n'
+			'\t\t[var GFJsonDocumentReader] when GFJsonDocumentReader > 0:\n'
+			'\t\t\treturn GFJsonDocumentReader + 1\n'
+			'\t\t{"x": var GFJsonDocumentReader}: return GFJsonDocumentReader\n'
+			'\t\t_:\n\t\t\treturn GFJsonDocumentReader.parse_text("{}", 0)\n',
+			{"default": "deny"},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([(hit["line"], hit["symbol"]) for hit in stats["violation"]], [(8, "GFJsonDocumentReader.parse_text")])
+		self.assertTrue(stats["complete"])
+
+	def test_module_api_distinguishes_builtin_load_from_resource_loader(self) -> None:
+		path = "res://addons/gf/kernel/base/gf_command.gd"
+		self._audit_fixture(
+			'extends RefCounted\nfunc local(ResourceLoader):\n'
+			f'\treturn ResourceLoader.load("{path}")\n'
+			f'func inline_loader(ResourceLoader): var n = 1; return ResourceLoader.load("{path}") + n\n'
+			f'func global_loader(): return ResourceLoader.load("{path}", "GDScript")\n'
+			f'func direct(load): return load("{path}")\n'
+			f'func grouped(): return (ResourceLoader).load("{path}")\n'
+			f'func shadowed(ResourceLoader): return (ResourceLoader).load("{path}")\n'
+			f'func alias(): var loader = ResourceLoader; return loader.load("{path}")\n',
+			{"default": "deny"},
+		)
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([(hit["line"], hit["symbol"]) for hit in stats["violation"]], [(line, "GFCommand") for line in (5, 6, 7, 9)])
+		self.assertTrue(stats["complete"])
+		self.assertEqual(report["project"]["api_package_policy_analysis"]["observation_count"], 4)
+
+	def test_module_api_bindings_match_the_engine(self) -> None:
+		source = Path(__file__).with_name("module_bindings.gd.txt").read_text(encoding="utf-8")
+		self._audit_fixture(source, {"default": "deny"})
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([(hit["line"], hit["symbol"]) for hit in stats["violation"]], [
+			(10, "GFCommand"), (56, "GFCommand"), (76, "GFJsonDocumentReader.parse_text"),
+		])
+		self.assertTrue(stats["complete"], stats)
+		self.assertEqual(report["project"]["api_package_policy_analysis"]["observation_count"], 3)
+
+	def test_module_api_requires_evidence_for_node_lookups(self) -> None:
+		self._audit_fixture(
+			'extends Node\nfunc run(other, node: Node):\n'
+			'\tvar local = Custom.new()\n\tlocal.get_node("/root/Gf").get_architecture()\n'
+			'\tother.get_node("/root/Gf").get_architecture()\n'
+			'\tnode.get_node_or_null("/root/Gf").get_architecture()\n'
+			'\tself.get_node("/root/Gf").get_architecture()\n'
+			'class Custom:\n\tfunc get_node(_path): return self\n\tfunc get_architecture(): return 42\n',
+			{"default": "allow", "deny": ["Gf.get_architecture"]},
+		)
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([(i["line"], i["reason"]) for i in stats["unresolved"]], [(5, "unknown_receiver")])
+		self.assertEqual([i["line"] for i in stats["violation"]], [6, 7])
+		self.assertFalse(stats["complete"])
+		self.assertEqual(report["project"]["api_package_policy_analysis"]["observation_count"], 2)
+
+	def test_module_api_multiline_lambda_and_forward_framework_alias(self) -> None:
+		self._audit_fixture(
+			'extends RefCounted\nfunc run():\n\tvar a = [1].map(func(v):\n'
+			'\t\tvar GFCommand = v\n\t\treturn GFCommand\n\t)\n'
+			'\tvar b = [2].map(func(v): var Gf = v; return [Gf].map(func(n): var GFCommand = n; return GFCommand))\n'
+			'\treturn [a, b, reader.parse_text("{}", 0).ok]\nvar reader = GFJsonDocumentReader\n',
+			{"default": "allow", "deny": ["GFJsonDocumentReader.parse_text"]},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([(i["line"], i["symbol"]) for i in stats["violation"]], [(8, "GFJsonDocumentReader.parse_text")])
+		self.assertEqual([(i["line"], i["symbol"]) for i in stats["allowed"]], [(9, "GFJsonDocumentReader")])
+		self.assertTrue(stats["complete"])
+
+	def test_module_api_lambda_bindings_and_literal_keys_preserve_real_expressions(self) -> None:
+		self._audit_fixture(
+			'extends RefCounted\nfunc run():\n'
+			'\tvar a = [1].map(func(n): var GFCommand = n; return GFCommand)\n'
+			'\tvar b = [func(): var Gf = 1; return Gf, func(): return Gf.get_architecture()]\n'
+			'\tvar c = {Gf = Gf.get_architecture(), GFCommand = GFCommand.new()}\n'
+			'\treturn {GFCommand: a, "b": b, "c": c}\n',
+			{"default": "deny"},
+		)
+		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([(i["line"], i["symbol"]) for i in stats["violation"]], [
+			(4, "Gf.get_architecture"), (5, "Gf.get_architecture"), (5, "GFCommand"), (6, "GFCommand"),
+		])
+		self.assertTrue(stats["complete"])
+
+	def test_module_api_normalizes_equivalent_load_paths_and_installed_uids(self) -> None:
+		script = "addons/gf/kernel/core/gf_json_document_reader.gd"
+		uid = (ROOT / (script + ".uid")).read_text(encoding="utf-8").strip()
+		paths_to_load = (
+			"res://" + script, "../../" + script, uid, "res://addons/./gf/kernel/core/gf_json_document_reader.gd",
+			"res://addons/gf/../gf/kernel/core/gf_json_document_reader.gd",
+		)
+		source = "extends Node\nfunc read():\n" + "".join(
+			f'\tpreload("{path}").parse_text("{{}}", 0)\n' for path in paths_to_load
+		)
+		data = self._audit_fixture(source, {"default": "deny"})
+		target = self.project_root / script
+		target.parent.mkdir(parents=True, exist_ok=True)
+		for file in (script, script + ".uid"):
+			shutil.copyfile(ROOT / file, self.project_root / file)
+		self._write_uid_export({uid: target})
+		symbol = "GFJsonDocumentReader.parse_text"
+		for case, allow in (("violation", []), ("allowed", [symbol])):
+			data["architecture"]["modules"][1]["gf_api"]["allow"] = allow
+			(self.project_root / DEFAULT_CONTRACT_PATH).write_text(json.dumps(data), encoding="utf-8")
+			report = snapshot.build_snapshot(self.project_root)
+			stats = report["project"]["module_api_analysis"]["modules"][0]
+			self.assertEqual([(x["line"], x["symbol"]) for x in stats[case]], [(n, symbol) for n in range(3, 8)])
+			self.assertEqual(report["project"]["api_package_policy_analysis"]["observation_count"], 5)
+			self.assertTrue(stats["complete"])
+			self.assertEqual(report["drift"]["ok"], bool(allow))
+		target.unlink()
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([hit["line"] for hit in stats["unresolved"]], [5])
+		self.assertFalse(stats["complete"])
+		self.assertFalse(report["drift"]["ok"])
+
+	def test_module_api_static_paths_are_scoped_to_source_and_ambiguous_uids_block(self) -> None:
+		self._audit_fixture(
+			'extends "../../addons/gf/kernel/base/gf_command.gd"\n'
+			'func run():\n'
+			'\tResourceLoader.load("addons/./gf/kernel/base/gf_command.gd", "GDScript")\n'
+			'\tpreload("uid://duplicate")\n\tload("uid://missing")\n'
+			'\tload("res://addons/./gf/" + name)\n\tload("local.gd")\n',
+			{"default": "deny"},
+		)
+		for script in ("addons/gf/kernel/base/gf_command.gd", "addons/gf/kernel/core/gf_json_document_reader.gd"):
+			target = self.project_root / script
+			target.parent.mkdir(parents=True, exist_ok=True)
+			target.write_text("extends RefCounted\n", encoding="utf-8")
+			target.with_suffix(".gd.uid").write_text("uid://duplicate\n", encoding="utf-8")
+		report = snapshot.build_snapshot(self.project_root)
+		stats = report["project"]["module_api_analysis"]["modules"][0]
+		self.assertEqual([(hit["line"], hit["symbol"]) for hit in stats["violation"]], [(1, "GFCommand"), (3, "GFCommand")])
+		self.assertEqual([hit["line"] for hit in stats["unresolved"]], [4, 5, 6])
+		self.assertFalse(stats["complete"])
+
+	def test_module_api_rule_diagnostics(self) -> None:
+		data = self._audit_fixture("", {"default": "allow"})
+		module = data["architecture"]["modules"][1]
+		for extra, code in (
+			({"allow": ["GFJsonDocumentReader.unknown"]}, "unknown_gf_api_symbol"),
+			({"allow": ["GFJsonDocumentReader.Root.MISSING"]}, "unknown_gf_api_symbol"),
+			({"allow": ["Gf.get_architecture"], "deny": ["Gf"]}, "gf_api_policy_overlap"),
+		):
+			module["gf_api"] = {"default": "deny", **extra}
+			self.assertIn(code, {i["code"] for i in validate_contract_data(data, self.project_root)})
+		module["ownership"] = "generated"
+		self.assertIn("gf_api_generated_module", {i["code"] for i in validate_contract_data(data, self.project_root)})
 
 	def test_issue_121_package_policy_maps_exact_classes_and_autoloads_without_install_state(self) -> None:
 		contract_path = self.project_root / ".gf/project_contract.json"
@@ -2389,10 +4521,10 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 
 		report = snapshot.build_snapshot(self.project_root)
 
-		self.assertEqual(TOOL_VERSION, "10.0.0")
-		self.assertEqual(CONTRACT_SCHEMA_VERSION, 6)
-		self.assertEqual(SNAPSHOT_SCHEMA_VERSION, 10)
-		self.assertEqual(report["schema_version"], 10)
+		self.assertEqual(TOOL_VERSION, "11.0.0")
+		self.assertEqual(CONTRACT_SCHEMA_VERSION, 7)
+		self.assertEqual(SNAPSHOT_SCHEMA_VERSION, 11)
+		self.assertEqual(report["schema_version"], 11)
 		self.assertEqual(validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json"), [])
 		codes = {item["code"] for item in report["drift"]["issues"]}
 		self.assertIn("undeclared_gf_api_package_reference", codes)
@@ -2445,7 +4577,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		contract_path.write_text(json.dumps(contract, ensure_ascii=False), encoding="utf-8")
 		plan = migration.plan_contract_migration(self.project_root)
 		self.assertTrue(plan["ok"], plan)
-		self.assertEqual(plan["migration_id"], "project-contract-v4-to-v6")
+		self.assertEqual(plan["migration_id"], "project-contract-v4-to-v7")
 		self.assertEqual(plan["candidate"]["architecture"]["documentation_roots"], [])
 
 	def test_issue_122_contract_v4_migration_initializes_documentation_roots_and_is_cas_bound(self) -> None:
@@ -2460,7 +4592,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		plan = migration.plan_contract_migration(self.project_root)
 
 		self.assertTrue(plan["ok"], plan)
-		self.assertEqual(plan["migration_id"], "project-contract-v4-to-v6")
+		self.assertEqual(plan["migration_id"], "project-contract-v4-to-v7")
 		self.assertEqual(plan["candidate"]["architecture"]["documentation_roots"], [])
 		self.assertIn("documentation_roots_initialized", {item["code"] for item in plan["changes"]})
 		self.assertEqual(contract_path.read_bytes(), original_bytes)
@@ -3381,10 +5513,10 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		report = snapshot.build_snapshot(self.project_root)
 		analysis = report["project"]["documentation_reference_analysis"]
 		codes = {item["code"] for item in report["drift"]["issues"]}
-		self.assertEqual(TOOL_VERSION, "10.0.0")
-		self.assertEqual(CONTRACT_SCHEMA_VERSION, 6)
-		self.assertEqual(SNAPSHOT_SCHEMA_VERSION, 10)
-		self.assertEqual(report["schema_version"], 10)
+		self.assertEqual(TOOL_VERSION, "11.0.0")
+		self.assertEqual(CONTRACT_SCHEMA_VERSION, 7)
+		self.assertEqual(SNAPSHOT_SCHEMA_VERSION, 11)
+		self.assertEqual(report["schema_version"], 11)
 		self.assertEqual(analysis["status"], "complete")
 		self.assertEqual(analysis["actionable_count"], 2)
 		self.assertEqual(analysis["advisory_count"], 1)
@@ -4837,7 +6969,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 	def test_issue_122_protocol_versions_are_frozen(self) -> None:
 		self.assertEqual(
 			(TOOL_VERSION, SNAPSHOT_SCHEMA_VERSION, CONTRACT_SCHEMA_VERSION),
-			("10.0.0", 10, 6),
+			("11.0.0", 11, 7),
 		)
 
 	def test_issue_122_schema_identifiers_and_closed_protocol_enums_are_frozen(self) -> None:
@@ -4846,16 +6978,16 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 
 		self.assertEqual(
 			(contract_schema["$id"], contract_schema["properties"]["schema_version"]["const"]),
-			("https://gf-framework.dev/schemas/project-contract-v6.json", 6),
+			("https://gf-framework.dev/schemas/project-contract-v7.json", 7),
 		)
 		self.assertEqual(
 			(snapshot_schema["$id"], snapshot_schema["properties"]["schema_version"]["const"]),
-			("https://gf-framework.dev/schemas/project-snapshot-v10.json", 10),
+			("https://gf-framework.dev/schemas/project-snapshot-v11.json", 11),
 		)
 		self.assertEqual(
 			snapshot_schema["properties"]["contract"]["properties"]
 			["current_schema_version"]["const"],
-			6,
+			7,
 		)
 		path_role_schema = (
 			contract_schema["properties"]["architecture"]["properties"]["path_roles"]
@@ -6003,8 +8135,8 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 	def test_generated_api_index_exposes_gf_as_an_autoload_owner(self) -> None:
 		api_index = build_gf_ai_developer_kit.render_api_index()
 
-		self.assertEqual(api_index["schema_version"], 2)
-		self.assertEqual(api_index["catalog_version"], "2.0.0")
+		self.assertEqual(api_index["schema_version"], 3)
+		self.assertEqual(api_index["catalog_version"], "3.0.0")
 		self.assertEqual(api_index["autoload_count"], 1)
 		self.assertNotIn("Gf", api_index["classes"])
 		self.assertIn("Gf", api_index["autoloads"])
@@ -11557,7 +13689,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 
 				self.assertEqual(raw_token.value, expected_value)
 				self.assertEqual(
-					dependencies._gdscript_string_reference_kind(tokens, load_index),
+					dependencies.gdscript_string_reference_kind(tokens, load_index),
 					"resource_load",
 				)
 

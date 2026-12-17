@@ -1,0 +1,850 @@
+"""Resolve direct GF references once per script for package and module checks."""
+
+from __future__ import annotations
+
+import posixpath
+import re
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field, replace
+from itertools import chain
+from pathlib import Path
+from typing import Any
+
+from .dependencies import SourceToken
+from .gdscript_scopes import (
+	NODE_TYPES, Binding, LocalClass, NodePath, ParameterDefault, Scope, assignment_position, assignment_target, bindings,
+	NODE_LOOKUPS, constant_type, grouping, index_key, join_bindings,
+	parameter_default, parentheses, property_name, property_write, punct, receiver_bounds,
+	statements, string_constant, string_expression, ungroup,
+)
+from .gdscript_values import Selection, collection_sources, selections
+from .paths import is_reserved_framework_resource_path, read_bounded_text, resolve_project_path, resource_path_identity
+from .project_settings import string_settings
+from .uid_map import UIDMap
+
+
+GF_NAME = re.compile(r"(?:GF[A-Z][A-Za-z0-9_]*|Gf)")
+_DYNAMIC = frozenset({"call", "callv", "call_deferred", "get", "set", "get_indexed", "set_indexed", "get_script"})
+_SCENE_TREE = LocalClass(base="SceneTree")
+_SCENE_ROOT = LocalClass(node=True, base="Window")
+_RUNTIME_LOADS = frozenset({"load", "load_threaded_request", "load_threaded_get"})
+_LOADS = _RUNTIME_LOADS | {"preload"}
+_RECEIVERS = NODE_LOOKUPS | _LOADS
+_PATH_METHODS = _RECEIVERS | {"extends", "$"}
+
+
+@dataclass(frozen=True)
+class Reference:
+	"""A known owner can still have an unresolved member or lookup."""
+
+	line: int
+	symbol: str
+	uncertainty: str = ""
+	receiver: str = ""
+
+	@property
+	def owner(self) -> str:
+		return self.symbol.partition(".")[0]
+
+	@property
+	def confirmed_symbol(self) -> str:
+		"""Keep the entire proven prefix, including an enum reached through an alias."""
+		if not self.uncertainty or self.uncertainty in ("indirect_callable", "unresolved_cast", "conditional_receiver", "dynamic_index"):
+			return self.symbol
+		return self.receiver
+
+
+def _members(record: dict[str, Any], classes: dict[str, Any]) -> Iterator[dict[str, Any]]:
+	"""Resolve the closest declaration before checking visibility or static access."""
+	seen: set[str] = set()
+	parents: set[str] = set()
+	while record:
+		for member in record["members"]:
+			if member["name"] not in seen:
+				seen.add(member["name"])
+				yield member
+		parent = record.get("extends")
+		if not isinstance(parent, str) or parent in parents:
+			break
+		parents.add(parent)
+		record = classes.get(parent, {})
+
+
+def public_symbols(index: dict[str, Any]) -> dict[str, str]:
+	"""Index only visible declarations that can be referenced through an owner."""
+	names: dict[str, str] = {}
+	for section in ("classes", "autoloads"):
+		for owner, record in index.get(section, {}).items():
+			if record.get("visibility") != "public":
+				continue
+			names[owner] = "owner"
+			for member in _members(record, index.get("classes", {})):
+				if member.get("visibility") != "public":
+					continue
+				kind = member["kind"]
+				if section == "classes" and kind not in ("enum", "const") and not member.get("static"):
+					continue
+				name = f"{owner}.{member['name']}"
+				names[name] = kind
+				if kind == "enum":
+					for value in member["values"]:
+						names[f"{name}.{value}"] = "enum_value"
+	return names
+
+
+@dataclass
+class _Access:
+	"""A single receiver expression and the first token outside it."""
+
+	start: int
+	end: int
+	value: Binding
+	referenced_owner: str = ""  # A constructor or AutoLoad consumed before the final receiver.
+	uncertainty: str = ""
+	casts: list[int] = field(default_factory=list)
+
+
+def _resource_path(source: str, literal: str, method: str) -> str:
+	"""Runtime loads start at the project root. The compiler resolves preload and extends from the script."""
+	path = literal.replace("\\", "/")
+	if path.startswith("res://"):
+		path = path[6:]
+	elif "://" in path or path.startswith("/"):
+		return ""
+	elif method in ("preload", "extends"):
+		path = posixpath.join(posixpath.dirname(source.removeprefix("res://")), path)
+	normalized = posixpath.normpath(path)
+	if normalized == ".." or normalized.startswith(("../", "/")):
+		return ""
+	return "res://" + normalized
+
+
+def _autoload_names(
+	project: Path, source: str | None, index: dict[str, Any], uids: UIDMap,
+) -> tuple[dict[str, str], dict[str, str | None]]:
+	"""Resolve the installed script to a catalog owner. Only starred entries define global identifiers."""
+	if source is None:
+		try:
+			source = read_bounded_text(resolve_project_path(project, "project.godot"), 16 * 1024 * 1024)
+		except (OSError, ValueError):
+			return {}, {}
+	paths = {resource_path_identity("res://" + record["path"]): owner for owner, record in index.get("autoloads", {}).items()}
+	nodes: dict[str, str] = {}
+	globals_by_name: dict[str, str | None] = {}
+	for name, binding in string_settings(source, "autoload").items():
+		if binding is None:
+			nodes[name] = ""
+			globals_by_name[name] = None
+			continue
+		target = binding.removeprefix("*")
+		uid = target.startswith("uid://")
+		path = uids.resolve(target) if uid else _resource_path("", target, "autoload")
+		owner = paths.get(resource_path_identity(path), "")
+		if not owner and not (uid and not path):
+			continue
+		nodes[name] = owner
+		if binding.startswith("*"):
+			globals_by_name[name] = owner
+	return nodes, globals_by_name
+
+
+class Resolver:
+	"""Cache catalog and UID lookups per scan. Lexical bindings live for one input file."""
+
+	def __init__(self, project: Path, source: str | None, index: dict[str, Any]) -> None:
+		self._uids = UIDMap(project)
+		self.names = public_symbols(index)
+		self.autoloads = index.get("autoloads", {})
+		self.classes = index.get("classes", {})
+		self.instances: dict[str, LocalClass] = {}
+		self.declared_instances: dict[str, LocalClass] = {}
+		self.instance_members: dict[str, set[str]] = {}
+		self.configured, self.aliases = _autoload_names(project, source, index, self._uids)
+		self.node_names = {name: name for name in self.autoloads}
+		self.node_names.update((name, owner or name) for name, owner in self.configured.items())
+		paths = {
+			"res://" + record["path"]: name for section in ("classes", "autoloads")
+			for name, record in index.get(section, {}).items()
+		}
+		self.owners = {resource_path_identity(path): owner for path, owner in paths.items()}
+
+	def _initializer(self, tokens: list[SourceToken], source_path: str, scope: Scope) -> Binding:
+		"""Resolve a complete field initializer or base class with the same rules as a method."""
+		if len(tokens) > 1 and tokens[0].value == "extends" and tokens[1].kind == "identifier":
+			tokens = tokens[1:]
+		groups = parentheses(tokens)
+		for _, access in self._accesses(tokens, groups, source_path, scope, set()):
+			if access is None or access.start != 0:
+				continue
+			if access.uncertainty:
+				return None
+			if access.end == len(tokens):
+				return access.value
+		return self._trailing_cast(tokens, groups, 0, scope) or ""
+
+	def _ancestry(self, value: LocalClass) -> Iterator[LocalClass | str]:
+		"""Include the catalog bases of a same-file class or a known constructed instance."""
+		for base in value.lineage():
+			if isinstance(base, LocalClass):
+				yield base
+				continue
+			seen: set[str] = set()
+			while base and base not in seen:
+				yield base
+				seen.add(base)
+				base = self.classes.get(base, {}).get("extends")
+
+	def _native_node(self, value: Binding) -> bool:
+		if isinstance(value, LocalClass):
+			return any(base.node if isinstance(base, LocalClass) else base in NODE_TYPES for base in self._ancestry(value))
+		return isinstance(value, str) and value in self.autoloads
+
+	def _origin(self, value: Binding) -> str:
+		if isinstance(value, LocalClass):
+			return next((base for base in value.lineage() if isinstance(base, str) and base in self.classes), "")
+		return value if isinstance(value, str) and value in self.names else ""
+
+	def _declared_instance(self, name: Binding) -> LocalClass | None:
+		"""A typed value may dispatch to a subclass even for a static method."""
+		if isinstance(name, LocalClass):
+			return name.declared_instance
+		if not isinstance(name, str) or name not in self.classes:
+			return None
+		if name not in self.declared_instances:
+			self.declared_instances[name] = LocalClass(base=name, declared_only=True)
+		return self.declared_instances[name]
+
+	def _trailing_cast(
+		self, tokens: list[SourceToken], groups: dict[int, int], start: int, scope: Scope,
+	) -> LocalClass | None:
+		"""Retain an explicit type even when the operand is an opaque expression."""
+		_, end = ungroup(tokens, groups, start, len(tokens))
+		if end - start < 3 or tokens[end - 2].kind != "identifier" or tokens[end - 2].value != "as":
+			return None
+		if tokens[end - 1].kind != "identifier":
+			return None
+		target = scope.resolve(tokens[end - 1].value)
+		return self._declared_instance(target)
+
+	def _cast(self, value: Binding, target: str, scope: Scope) -> Binding:
+		"""Keep a proven origin across an upcast. Never infer a GF origin from the cast alone."""
+		kind = scope.resolve(target)
+		if value is _SCENE_ROOT and target == "Viewport":
+			return value
+		if kind == value or target in ("Object", "Variant"):
+			return value
+		if isinstance(value, str):
+			if value in self.autoloads and target == "Node":
+				return value
+			if value in self.classes and target in ("GDScript", "Script", "Resource", "RefCounted"):
+				return value
+		if isinstance(value, LocalClass):
+			for base in self._ancestry(value):
+				if base == kind or base == target or (isinstance(base, LocalClass) and base.node and target == "Node"):
+					return value
+		if not self._origin(value) or (isinstance(value, LocalClass) and value.declared_only):
+			return self._declared_instance(kind)
+		return None
+
+	def _inherited(self, base: str, member: str) -> bool:
+		"""Known instance members are outside static policy. Keep unknown access unresolved."""
+		if base not in self.classes:
+			return False
+		if f"{base}.{member}" in self.names:
+			return True
+		if base not in self.instance_members:
+			self.instance_members[base] = {m["name"] for m in _members(self.classes[base], self.classes)}
+		return member not in self.instance_members[base]
+
+	def _read_field(self, access: _Access, scope: Scope, base: LocalClass, name: str, end: int) -> bool:
+		"""Only this instance has tracked writes. A mutable field of another instance may have changed."""
+		if access.value is scope.owner.self_value:
+			access.value = scope.member(name, base)
+		elif name in base.constants:
+			access.value = base.members[name]
+		else:
+			initial = base.members[name]
+			if initial is None or self._origin(initial):
+				access.uncertainty = "ambiguous_alias"
+			return False
+		access.end = end
+		return True
+
+	def _read_property(
+		self, tokens: list[SourceToken], groups: dict[int, int], access: _Access, scope: Scope, method: int,
+	) -> bool:
+		"""Resolve native Object property reads on this instance, independently of local variables."""
+		name = tokens[method].value
+		if name not in ("get", "get_indexed") or isinstance(scope.owner.declaring_class(name), LocalClass):
+			return False
+		close = groups.get(method + 1)
+		if close is None or not punct(tokens, method + 1, "("):
+			return False
+		key = property_name(tokens, groups, scope, method, close - int(punct(tokens, close - 1, ",")))
+		if key is None:
+			access.value, access.end, access.uncertainty = None, close + 1, "dynamic_member"
+			return True
+		base = scope.owner.declaring_class(key)
+		if not isinstance(base, LocalClass):
+			return False
+		access.value = scope.owner.self_value
+		self._read_field(access, scope, base, key, close + 1)
+		if access.value is None:
+			access.uncertainty = "ambiguous_alias"
+		return True
+
+	def _follow(
+		self, tokens: list[SourceToken], groups: dict[int, int], access: _Access, scope: Scope,
+	) -> None:
+		"""Walk only explicit casts, constructors and same-file constants, respecting local overrides."""
+		while True:
+			access.start, access.end = receiver_bounds(tokens, groups, access.start, access.end)
+			end, value = access.end, access.value
+			if punct(tokens, end, "[") and isinstance(value, LocalClass):
+				key = index_key(tokens, groups, end, scope)
+				if key is None:
+					if origin := self._origin(value):
+						access.value = origin
+						access.uncertainty = "dynamic_member"
+					return
+				base = value.declaring_class(key[0])
+				if isinstance(base, LocalClass):
+					if not self._read_field(access, scope, base, key[0], key[1]):
+						return
+					continue
+				if isinstance(base, str) and self._inherited(base, key[0]):
+					symbol = f"{base}.{key[0]}"
+					if value.declared_only:
+						access.value, access.uncertainty = symbol, "uncertain_dispatch"
+					elif self.names.get(symbol) == "func":
+						access.value, access.uncertainty = symbol, "indirect_callable"
+					else:
+						access.value, access.uncertainty = base, "dynamic_member"
+				return
+			if punct(tokens, end, "[") and isinstance(value, str) and self.names.get(value) == "owner":
+				key = index_key(tokens, groups, end, scope)
+				if key is None or self.names.get(f"{value}.{key[0]}") != "enum":
+					return
+				access.value = f"{value}.{key[0]}"
+				access.end = key[1]
+				continue
+			if end + 1 >= len(tokens) or tokens[end + 1].kind != "identifier":
+				return
+			member = tokens[end + 1].value
+			if tokens[end].kind == "identifier" and tokens[end].value == "as":
+				access.casts.append(end)
+				cast = self._cast(value, member, scope)
+				if cast is None:
+					if origin := self._origin(value):
+						access.value = origin
+						access.uncertainty = "unresolved_cast"
+					return
+				access.value = cast
+				access.end += 2
+				continue
+			if not punct(tokens, end, "."):
+				return
+			if value is scope.owner.self_value and self._read_property(tokens, groups, access, scope, end + 1):
+				continue
+			# Walk each native link separately so every intermediate value can be grouped or aliased.
+			empty_call = punct(tokens, end + 2, "(") and groups.get(end + 2) == end + 3
+			if value is _SCENE_TREE and (member == "root" or (member == "get_root" and empty_call)):
+				access.value = _SCENE_ROOT
+				access.end += 2 if member == "root" else 4
+				continue
+			if member == "get_tree" and empty_call and self._native_node(value):
+				if isinstance(value, LocalClass) and isinstance(value.declaring_class(member), LocalClass):
+					return
+				if isinstance(value, str):
+					access.referenced_owner = value
+				access.value = _SCENE_TREE
+				access.end += 4
+				continue
+			if member in NODE_LOOKUPS and punct(tokens, end + 2, "(") and self._native_node(value):
+				if isinstance(value, LocalClass) and isinstance(value.declaring_class(member), LocalClass):
+					return
+				path = string_expression(tokens, groups, end + 3, scope.resolve)
+				if path is not None:
+					atom, stop = path
+					if punct(tokens, stop, ","):
+						stop += 1
+					node_path = NodePath.parse(atom.value)
+					if groups.get(end + 2) == stop and node_path is not None and node_path.current:
+						access.end = stop + 1
+						continue
+			# An enum is itself a receiver. Keep consuming grouping and preserve it in bindings.
+			if isinstance(value, str) and self.names.get(f"{value}.{member}") == "enum":
+				access.value = f"{value}.{member}"
+				access.end += 2
+				continue
+			if member == "new" and end + 2 in groups and punct(tokens, end + 2, "("):
+				if isinstance(value, str) and value in self.classes:
+					access.referenced_owner = value
+					if value not in self.instances:
+						self.instances[value] = LocalClass(base=value)
+					access.value = self.instances[value]
+				elif not isinstance(value, LocalClass):
+					return
+				access.end = groups[end + 2] + 1
+				continue
+			if not isinstance(value, LocalClass) or member in NODE_LOOKUPS:
+				return
+			declaration = value.declaring_class(member)
+			if not isinstance(declaration, LocalClass):
+				if not declaration or not self._inherited(declaration, member):
+					return
+				if value.declared_only:
+					access.value = f"{declaration}.{member}"
+					access.uncertainty = "uncertain_dispatch"
+					return
+				access.value = declaration
+				continue
+			if not self._read_field(access, scope, declaration, member, access.end + 2):
+				return
+
+	def _access(
+		self, tokens: list[SourceToken], groups: dict[int, int], i: int, source_path: str, scope: Scope,
+		primary: _Access | None = None,
+	) -> _Access:
+		name = tokens[i].value
+		qualified = punct(tokens, i - 1, ".")
+		builtin = name in ("load", "preload") and punct(tokens, i + 1, "(")
+		value = name if builtin or qualified else scope.resolve(name)
+		if not qualified and value == name and name in self.aliases and not scope.has_local(name) and scope.declaration(name) is None:
+			alias = self.aliases[name]
+			if not alias:
+				reason = "autoload_path" if alias is None else "unresolved_resource_uid"
+				return _Access(i, i + 1, name, uncertainty=reason)
+			value = alias
+		access = _Access(i, i + 1, value)
+		if isinstance(value, ParameterDefault):
+			access.value = value.origin
+			self._follow(tokens, groups, access, scope)
+			if isinstance(access.value, str):
+				access.value = self._member(tokens, groups, scope, tokens[i].line, access.value, access.end).symbol
+			access.uncertainty = "overridable_default"
+			return access
+		if value is None:
+			access.uncertainty = "ambiguous_alias"
+			return access
+		if name == value and not qualified and self._read_property(tokens, groups, access, scope, i):
+			self._follow(tokens, groups, access, scope)
+			return access
+		if (
+			name == value == "get_tree" and not qualified and self._native_node(scope.owner)
+			and punct(tokens, i + 1, "(") and groups.get(i + 1) == i + 2
+		):
+			access.value, access.end = _SCENE_TREE, i + 3
+		elif name == "super":
+			base = scope.owner.base
+			access.value = base
+			if scope.method and punct(tokens, i + 1, "("):
+				owner = base.declaring_class(scope.method) if isinstance(base, LocalClass) else base
+				if isinstance(owner, str) and self.names.get(f"{owner}.{scope.method}") == "func":
+					access.value = f"{owner}.{scope.method}"
+		elif scope.owner.base and value == name and not qualified and not builtin and name not in _RECEIVERS:
+			base = scope.owner.declaring_class(name)
+			if isinstance(base, str) and base and f"{base}.{name}" in self.names:
+				access.value = f"{base}.{name}"
+				if self.names[access.value] == "func" and not punct(tokens, i + 1, "("):
+					access.uncertainty = "indirect_callable"
+					return access
+		self._follow(tokens, groups, access, scope)
+		if access.uncertainty:
+			return access
+		value = access.value
+		loader = value == "ResourceLoader"
+		method = access.end + 1 if loader and punct(tokens, access.end, ".") else i
+		if method < len(tokens) and (loader or (value == name and name in _PATH_METHODS)):
+			receiver: Binding = scope.owner.self_value
+			if qualified and name in NODE_LOOKUPS:
+				receiver = primary.value if primary else ""
+				if primary:
+					access.start = primary.start
+			if name in NODE_LOOKUPS and isinstance(receiver, LocalClass) and isinstance(receiver.declaring_class(name), LocalClass):
+				access.value = ""
+				return access
+			if self._resolve_path(tokens, method, groups, source_path, loader, receiver, scope, access):
+				return access
+		if isinstance(value, str) and value not in self.names and not loader:
+			if GF_NAME.fullmatch(value):
+				access.uncertainty = "unindexed_identifier"
+			else:
+				access.value = ""
+		if access.value is None:
+			access.uncertainty = "ambiguous_alias"
+		return access
+
+	def _resolve_path(
+		self, tokens: list[SourceToken], method: int, groups: dict[int, int], source_path: str,
+		loader: bool, receiver: Binding, scope: Scope, access: _Access,
+	) -> bool:
+		if method >= len(tokens):
+			return False
+		target = self._lookup(tokens, method, groups, source_path, loader, receiver, scope.resolve)
+		if target is None:
+			return False
+		access.value, access.end, access.uncertainty = target
+		if not access.uncertainty:
+			self._follow(tokens, groups, access, scope)
+		return True
+
+	def _selected_receiver(
+		self, tokens: list[SourceToken], groups: dict[int, int], choice: Selection,
+		values: dict[tuple[int, int], _Access], source_path: str, scope: Scope,
+	) -> _Access | None:
+		"""Only complete operands contribute a receiver. Conditions, keys and call arguments stay independent."""
+		left, right = receiver_bounds(tokens, groups, *choice.span)
+		if left == 1 and right == len(tokens) and tokens[0].value == "return":
+			# A bare return does not dereference the value. Audit only the operands.
+			return None
+		arms = [values[key] for key in choice.sources if key in values]
+		if not arms:
+			return None
+		if choice.parameter:
+			# One callback may read the same element repeatedly with different members.
+			arms = [replace(arm, casts=list(arm.casts)) for arm in arms]
+		first = arms[0]
+		if (
+			choice.uncertainty != "dynamic_index" and len(arms) == len(choice.sources)
+			and all(not arm.uncertainty and arm.value == first.value for arm in arms)
+		):
+			first.start, first.end = left, right
+			self._follow(tokens, groups, first, scope)
+			if first.value == "ResourceLoader" and punct(tokens, first.end, "."):
+				self._resolve_path(tokens, first.end + 1, groups, source_path, True, scope.owner.self_value, scope, first)
+			return first
+		selected = None
+		for arm in arms:
+			if not arm.uncertainty:
+				if not (origin := self._origin(arm.value)):
+					continue
+				arm.value, arm.uncertainty = origin, choice.uncertainty or "dynamic_index"
+			arm.start, arm.end = left, right
+			selected = arm
+		return selected
+
+	def _accesses(
+		self, tokens: list[SourceToken], groups: dict[int, int], source_path: str, scope: Scope, skip: set[int],
+	) -> Iterator[tuple[SourceToken, _Access | None]]:
+		"""Resolve selections before the next postfix operator, using the same casts and lookup chain."""
+		closing: dict[int, list[Selection]] = {}
+		choices, _ = selections(tokens, groups, scope)
+		# A reduce seed follows the callback in source but runs before it. Resolve
+		# the seed (including its selections) before its readers and their consumers.
+		deferred: dict[tuple[int, int], int] = {}
+		for choice in choices:
+			end = choice.span[1]
+			ready = max((deferred.get(s, s[1]) for s in choice.sources), default=0)
+			if ready > end:
+				deferred[choice.span] = ready
+			closing.setdefault(max(end, ready), []).append(choice)
+		for end in set(deferred.values()):
+			closing[end].sort(key=lambda item: item.span in deferred)
+		matched_casts: set[int] = set()
+		receivers: dict[int, _Access] = {}
+		values: dict[tuple[int, int], _Access] = {}
+		results: list[tuple[SourceToken, _Access | None]] = []
+
+		def remember(access: _Access) -> None:
+			if closing:
+				values[access.start, access.end] = access
+			if not access.uncertainty and punct(tokens, access.end, "."):
+				receivers[access.end] = access
+			matched_casts.update(access.casts)
+
+		def callback_receivers(choice: Selection) -> Iterator[Selection]:
+			"""Report proven invocations once per GF origin, even with local neighbours."""
+			if not choice.guaranteed or len(choice.sources) < 2:
+				yield choice
+				return
+			seen: set[str] = set()
+			for source in choice.sources[:choice.guaranteed]:
+				if source in values and not values[source].uncertainty:
+					origin = self._origin(values[source].value)
+					if origin and origin not in seen:
+						seen.add(origin)
+						yield replace(choice, sources=[source])
+			if not seen:
+				yield choice
+				return
+			seen.add("")  # A known local receiver needs no fallback.
+			remaining = [s for s in choice.sources if s in values and (
+				values[s].uncertainty or self._origin(values[s].value) not in seen
+			)]
+			if remaining:
+				yield replace(choice, sources=remaining, uncertainty="dynamic_index")
+
+		for i in range(len(tokens) + 1):
+			for choice in chain.from_iterable(map(callback_receivers, closing.get(i, ()))):
+				projected = self._selected_receiver(tokens, groups, choice, values, source_path, scope)
+				if projected:
+					remember(projected)
+					if choice.parameter:
+						results.append((tokens[choice.span[0]], projected))
+			if i == len(tokens):
+				break
+			token = tokens[i]
+			if token.kind == "string":
+				results.append((token, None))
+				continue
+			if i in skip:
+				continue
+			if token.kind != "identifier" and not punct(tokens, i, "$"):
+				continue
+			if punct(tokens, i - 1, ".") and token.value not in NODE_LOOKUPS:
+				continue
+			# Only an unconsumed cast can supply a fallback. A proven upcast keeps the actual override.
+			if token.value == "as" and i not in matched_casts and punct(tokens, i + 2, ")"):
+				left = groups.get(i + 2)
+				if left is None or not grouping(tokens, left):
+					continue
+				access = _Access(left + 1, i, "")
+				self._follow(tokens, groups, access, scope)
+			else:
+				access = self._access(tokens, groups, i, source_path, scope, receivers.get(i - 1))
+			remember(access)
+			results.append((token, access))
+		yield from results
+
+	def references(self, text: str, source_path: str) -> Iterator[Reference]:
+		previous: Scope | None = None
+		pending: dict[str, Binding] = {}
+		match_subject: Binding = ""
+		match_items: list[SourceToken] = []
+
+		def lookup(expr: list[SourceToken], owner: Scope) -> Binding:
+			return self._initializer(expr, source_path, owner)
+
+		def elements(expr: list[SourceToken], owner: Scope, pattern: list[SourceToken] | None = None) -> dict[int, Binding]:
+			bindings: dict[int, Binding] = {}
+			for index, (spans, dynamic) in collection_sources(expr, owner, pattern).items():
+				items = [lookup(expr[left:right], owner) for left, right in spans]
+				if not any(self._origin(item) or item is None for item in items):
+					continue
+				candidate = None if dynamic else items[0]
+				for item in items[1:]:
+					candidate = join_bindings(candidate, item)
+				bindings[index] = candidate
+			return bindings
+
+		for stmt, scope in statements(text, lookup, self._declared_instance):
+			if scope.parent is previous:
+				scope.match_subject = match_subject
+				scope.match_items = match_items
+				scope.locals.update(pending)
+				scope.types.update((name, value) for name, value in pending.items() if isinstance(value, LocalClass))
+			previous = scope
+			tokens = stmt.tokens
+			groups = parentheses(tokens)
+			if call := stmt.callback_call:
+				# The suite below still has its own scope. Only add unresolved call inputs here.
+				for token, access in self._accesses(call, parentheses(call), source_path, scope, set()):
+					if access and access.uncertainty and (origin := self._origin(access.value)):
+						yield Reference(token.line, origin, access.uncertainty)
+			declarations, params, ignored = bindings(stmt, groups)
+			match_subject, match_items = "", []
+			pattern_values: dict[int, Binding] = {}
+			if stmt.pattern and scope.match_items:
+				stop = next((i for i, token in enumerate(tokens) if token.kind == "identifier" and token.value == "when"), len(tokens) - 1)
+				pattern_values = elements(scope.match_items, scope.parent or scope, tokens[:stop])
+			if not stmt.pattern and tokens[0].kind == "identifier" and tokens[0].value == "match" and punct(tokens, len(tokens) - 1, ":"):
+				match_subject = lookup(tokens[1:-1], scope)
+				match_items = tokens[1:-1]
+			pending = {}
+			for i in params:
+				binding: Binding = scope.declared_type(tokens, i, self._declared_instance) or ""
+				if stmt.pattern and i == 1 and tokens[0].value == "var":
+					binding = scope.match_subject
+				elif i in pattern_values:
+					binding = pattern_values[i]
+				elif tokens[i - 1].value == "for":
+					start = next((j + 1 for j in range(i + 1, len(tokens)) if tokens[j].value == "in"), len(tokens))
+					items = elements(tokens[start:-1], scope)
+					if items:
+						candidate = items[0]
+						# Heterogeneous values can still have a known, overridable GF base.
+						if candidate is not None or not self._origin(binding):
+							binding = candidate
+				elif not stmt.pattern:
+					default = parameter_default(tokens, groups, i)
+					if default:
+						value = self._initializer(default, source_path, scope)
+						if origin := self._origin(value):
+							binding = ParameterDefault(origin)
+						elif value is None:
+							binding = None
+				pending[tokens[i].value] = binding
+			read_scope = scope
+			if stmt.pattern and pending:
+				# A pattern variable is visible in its own guard but never in the next arm.
+				read_scope = Scope(scope.owner, parent=scope, locals=pending)
+				ignored = {i for i in ignored if tokens[i].value not in pending}
+			assignment = assignment_position(tokens)
+			target: str | None = ""
+			if not declarations and assignment > 0:
+				target = assignment_target(tokens[:assignment], scope, lookup)
+			alias: Binding = ""
+			skip = declarations | ignored
+			if target:
+				skip.update(range(assignment))
+			for token, access in self._accesses(tokens, groups, source_path, read_scope, skip):
+				if access is None:
+					if token.value in self.names or GF_NAME.fullmatch(token.value):
+						yield Reference(token.line, token.value, "string_literal")
+					continue
+				owner = access.value
+				if access.referenced_owner:
+					yield Reference(token.line, access.referenced_owner)
+				if access.uncertainty:
+					symbol = owner if isinstance(owner, str) and owner else token.value
+					yield Reference(token.line, symbol, access.uncertainty)
+					if assignment >= 0 and access.start == assignment + 1:
+						alias = None
+					continue
+				if (
+					tokens[0].kind == "mapped_return" and access.start == 1
+					and (access.end == len(tokens) or tokens[access.end].value == "if")
+				):
+					if origin := self._origin(owner):
+						yield Reference(token.line, origin, "dynamic_index")
+						continue
+				if assignment >= 0 and access.start == assignment + 1 and access.end == len(tokens):
+					alias = owner
+				if isinstance(owner, str) and owner and owner != "ResourceLoader":
+					yield self._member(tokens, groups, scope, token.line, owner, access.end)
+
+			if scope.class_body:
+				continue
+			# Only a constant declaration can propagate another constant's string token.
+			if isinstance(alias, SourceToken) and not any(tokens[i - 1].value == "const" for i in declarations):
+				alias = ""
+			if assignment >= 0 and alias == "":
+				alias = self._trailing_cast(tokens, groups, assignment + 1, scope) or ""
+			for i in declarations - params:
+				name = tokens[i].value
+				declared = scope.declared_type(tokens, i, self._declared_instance)
+				if declared:
+					scope.types[name] = declared
+				binding = alias if i < assignment and alias != "" else (declared or "")
+				if tokens[i - 1].value == "const" and i < assignment:
+					binding = string_constant(tokens, groups, assignment + 1, scope, constant_type(tokens, i)) or binding
+				scope.locals[name] = binding
+			if assignment < 0 and (write := property_write(tokens, groups, scope, lookup)):
+				target, expression = write
+				alias = lookup(expression, scope)
+			if target != "" and scope.assign(target, alias, explicit=assignment != 1):
+				if origin := self._origin(alias):
+					yield Reference(tokens[max(assignment, 0)].line, origin, "dynamic_member", origin)
+
+	def _lookup(
+		self, tokens: list[SourceToken], i: int, groups: dict[int, int], source_path: str,
+		loader: bool, receiver: Binding, resolve: Callable[[str], Binding],
+	) -> tuple[Binding, int, str] | None:
+		"""Return the resolved receiver, first token after it and any uncertainty."""
+		shorthand = punct(tokens, i, "$")
+		method = tokens[i].value
+		if loader and method not in _RUNTIME_LOADS:
+			return None
+		if not loader and method in ("load_threaded_request", "load_threaded_get"):
+			return None
+		inheritance = method == "extends"
+		if not (shorthand or inheritance) and (method not in _RECEIVERS or not punct(tokens, i + 1, "(")):
+			return None
+		start = i + (1 if shorthand or inheritance else 2)
+		literal = string_expression(
+			tokens, groups, start, resolve,
+			allow_constants=method in _RECEIVERS, allow_sigils=method not in ("preload", "extends"),
+		)
+		if literal is None:
+			return (method, start, "dynamic_path") if method in _RECEIVERS else None
+		atom, end = literal
+		path = atom.value
+		resource = method in _LOADS or inheritance
+		uid = resource and path.startswith("uid://")
+		resolved = _resource_path(source_path, path, method) if resource and not uid else ""
+		# NodePath resolves empty and current-node segments. Parent traversal needs a live tree.
+		if not (shorthand or inheritance):
+			close = groups.get(i + 1)
+			if close is not None and punct(tokens, end, ",") and (method in _LOADS or close == end + 1):
+				end = close
+			if close != end:
+				return method, end, "dynamic_path"
+			end += 1
+		if uid:
+			resolved = self._uids.resolve(path)
+			if not resolved:
+				return method, end, "unresolved_resource_uid"
+		if resource:
+			if not is_reserved_framework_resource_path(resolved):
+				if not resolved and "addons/gf/" in path:
+					return method, end, "unresolved_framework_path"
+				return None
+			owner = self.owners.get(resource_path_identity(resolved))
+			return (owner, end, "") if owner else (method, end, "unresolved_framework_path")
+		node_path = NodePath.parse(path)
+		if node_path is None or not node_path.text:
+			return None
+		if node_path.current and self._native_node(receiver):
+			return receiver, end, ""
+		nodes = node_path.navigation
+		if not node_path.absolute:
+			if receiver is _SCENE_ROOT:
+				nodes = ("root", *nodes)
+			else:
+				# The scene hierarchy is not a static input. Only a traversal above the
+				# receiver can turn a relative child name into a root AutoLoad.
+				depth = 0
+				for part in nodes:
+					if part == "..":
+						depth -= 1
+					else:
+						if depth < 0 and part in self.node_names:
+							return self.node_names[part], end, "autoload_path"
+						depth += 1
+				if method in NODE_LOOKUPS and not receiver and nodes and nodes[0] in self.node_names:
+					return method, end, "unknown_receiver"
+				return None
+		if nodes == ("root",) and (shorthand or self._native_node(receiver)):
+			return _SCENE_ROOT, end, ""
+		autoload = nodes[1] if len(nodes) >= 2 and nodes[0] == "root" else ""
+		if ".." in nodes:
+			autoload = next((part for part in nodes if part in self.node_names), autoload)
+		if autoload in self.node_names:
+			if method in NODE_LOOKUPS and not self._native_node(receiver):
+				return method, end, "unknown_receiver"
+			if self.configured.get(autoload) and nodes == ("root", autoload):
+				return self.configured[autoload], end, ""
+			return self.node_names[autoload], end, "autoload_path"
+		return None
+
+	def _member(
+		self, tokens: list[SourceToken], groups: dict[int, int], scope: Scope, line: int, owner: str, pos: int,
+	) -> Reference:
+		if punct(tokens, pos, "["):
+			key = index_key(tokens, groups, pos, scope) if self.names.get(owner) == "enum" else None
+			if key is None:
+				return Reference(line, owner, "dynamic_member", owner)
+			name = f"{owner}.{key[0]}"
+			if self.names.get(name) == "enum_value":
+				return Reference(line, name)
+			return Reference(line, name, "unknown_member", owner)
+		if not punct(tokens, pos, "."):
+			return Reference(line, owner)
+		if pos + 1 >= len(tokens) or tokens[pos + 1].kind != "identifier":
+			return Reference(line, owner, "incomplete_member", owner)
+		member = tokens[pos + 1].value
+		if member in NODE_LOOKUPS and owner in self.autoloads:
+			return Reference(line, owner)
+		if member == "new" and owner in self.classes:
+			return Reference(line, owner)
+		name = f"{owner}.{member}"
+		if self.names.get(name) == "enum_value":
+			return Reference(line, name)
+		if member in _DYNAMIC:
+			return Reference(line, name, "dynamic_member", owner)
+		if name not in self.names:
+			return Reference(line, name, "unknown_member", owner)
+		if self.names[name] == "func" and not punct(tokens, pos + 2, "("):
+			return Reference(line, name, "indirect_callable")
+		return Reference(line, name)

@@ -51,7 +51,7 @@ def plan_contract_migration(
 		if any(issue.get("severity") == "error" for issue in validation_issues):
 			return {"ok": False, "status": "blocked", **base, "issues": validation_issues}
 		return {"ok": True, "status": "up_to_date", **base, "issues": validation_issues}
-	if source_version not in (1, 2, 3, 4, 5) or CONTRACT_SCHEMA_VERSION != 6:
+	if source_version not in (1, 2, 3, 4, 5, 6) or CONTRACT_SCHEMA_VERSION != 7:
 		return {
 			"ok": False,
 			"status": "blocked",
@@ -113,7 +113,7 @@ def plan_contract_migration(
 				),
 			},
 		))
-	if not conversion_issues:
+	if source_version <= 5 and not conversion_issues:
 		candidate, conversion_issues = _migrate_v5_to_v6(candidate)
 		changes.append({
 			"code": "package_policy_axes_separated",
@@ -122,6 +122,17 @@ def plan_contract_migration(
 		})
 	if conversion_issues:
 		return {"ok": False, "status": "blocked", **base, "candidate": candidate, "issues": conversion_issues}
+	architecture = candidate.get("architecture", {})
+	modules = architecture.get("modules", []) if isinstance(architecture, dict) else []
+	if isinstance(modules, list) and any(isinstance(module, dict) and "gf_api" in module for module in modules):
+		return _blocked(relative_path, source_version, source_sha256, "migration_field_conflict",
+			"Remove pre-existing gf_api fields and review them before enabling module rules in v7.")
+	candidate["schema_version"] = 7
+	changes.append({
+		"code": "module_gf_api_opt_in",
+		"path": "$.architecture.modules",
+		"message": "Module GF symbol policies are off unless explicitly configured. Review legacy gf dependency tokens.",
+	})
 	validation_issues = validate_contract_data(candidate, project_root)
 	if len((json.dumps(candidate, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")) > _MAX_CONTRACT_BYTES:
 		validation_issues.append(_issue(

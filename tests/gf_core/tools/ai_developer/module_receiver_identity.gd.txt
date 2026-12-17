@@ -1,0 +1,112 @@
+extends Node
+
+
+class Base extends GFJsonDocumentReader:
+	pass
+
+
+class Local extends Base:
+	static func parse_text(
+		_text: String,
+		_root: Root,
+		_options: Dictionary = {}
+	) -> Dictionary:
+		return { "ok": false }
+
+
+const PATH = NodePath("/root/Gf")
+var service = Gf
+
+
+func known_paths():
+	const LOCAL = NodePath("/root/Gf")
+	const NEXT = LOCAL
+	return [
+		get_node(LOCAL),
+		get_node(NEXT),
+		get_node_or_null(PATH),
+		get_node("/root/Gf",),
+		get_tree().root.get_node("Gf"),
+	]
+
+
+func fields():
+	var me = self
+	var alias = me
+	return [
+		self.service.has_architecture(),
+		me.service.has_architecture(),
+		self["service"].has_architecture(),
+		alias["service"].has_architecture(),
+	]
+
+
+func lookup(path: NodePath):
+	return get_node(path)
+
+
+func declared(reader: Base):
+	return reader.parse_text("{}", 0).ok
+
+
+func cast_reader(reader):
+	return (reader as Base).parse_text("{}", 0).ok
+
+
+func dispatch():
+	var exact: Base = Local.new()
+	return [
+		declared(Base.new()),
+		declared(exact),
+		cast_reader(Base.new()),
+		cast_reader(exact),
+		exact.parse_text("{}", 0).ok,
+		Base.new().parse_text("{}", 0).ok,
+	]
+
+
+func tree_paths():
+	var tree = get_tree()
+	var window = ((tree).get_root())
+	return [
+		(get_tree().root).get_node("Gf"),
+		(get_tree()).root.get_node("Gf"),
+		(get_tree().root).get_node_or_null("Gf"),
+		(((self.get_tree())).get_root()).get_node("./Gf"),
+		window.get_node("Gf"),
+	]
+
+
+class Proxy extends Base:
+	static func parse_text(
+		text: String,
+		roots: Root,
+		options: Dictionary = {}
+	) -> Dictionary:
+		if not text.is_empty():
+			return super(
+				text,
+				roots,
+				options
+			)
+		return {}
+
+
+class Shadow extends Local:
+	static func parse_text(
+		text: String,
+		roots: Root,
+		options: Dictionary = {}
+	) -> Dictionary:
+		return super(
+			text,
+			roots,
+			options
+		)
+
+
+func loop_and_super():
+	var results = [Proxy.parse_text("{}", 0).ok, Shadow.parse_text("{}", 0).ok]
+	for reader: GFJsonDocumentReader in [GFJsonDocumentReader.new(), Local.new()]:
+		results.append(reader.parse_text("{}", 0).ok)
+	return results

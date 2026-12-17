@@ -1,0 +1,42 @@
+extends Node
+
+
+class Local:
+	func has_architecture():
+		return 777
+
+
+var active = Local.new()
+var service:
+	set(value):
+		get_node_or_null(^".:tag")[&"active"] = value
+	get:
+		return active
+
+
+func assign():
+	service = Gf
+	return [active.has_architecture(), service.has_architecture()]
+
+
+func select(enabled, fallback):
+	var selected = null
+	if enabled:
+		selected = fallback
+		if selected == null:
+			selected = Gf
+	if selected == null:
+		return -1
+	return selected.has_architecture()
+
+
+func capture():
+	var current = await Gf
+	var results = [current.has_architecture()]
+	for item in [Gf]:
+		results.append(item.has_architecture())
+	match ([Local.new(), Gf]):
+		[var other, var chosen]:
+			results.append(other.has_architecture())
+			results.append(chosen.has_architecture())
+	return results
