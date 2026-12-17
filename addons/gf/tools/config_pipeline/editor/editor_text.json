@@ -2709,6 +2709,10 @@
     "en": "Configuration work unit limit exceeded.",
     "zh_CN": "配置工作量超出上限。"
   },
+  "config_pipeline.validation.xlsx_boolean": {
+    "en": "XLSX %s!%s requires 0 or 1 for a native boolean.",
+    "zh_CN": "XLSX 工作表 %s!%s 的原生布尔格只能填写 0 或 1。"
+  },
   "config_pipeline.validation.xlsx_cell_text_bytes": {
     "en": "XLSX retained cell text exceeds resolved input bytes.",
     "zh_CN": "XLSX 保留的单元格文本超出允许的输入字节数。"

@@ -91,6 +91,10 @@ Profile 选项沿用 `make_build_options()` 的覆盖规则：本次 `build_opti
 
 严格模式要求 `sheetData` 直接位于 `worksheet` 下且不能重复。只有 `worksheet/sheetData/row/c` 和 `sst/si` 下的合法值、正文或富文本片段参与读取。自定义预览节点不得插入数据行或共享字符串，扩展列表和注音内容仍会跳过。行号与单元格坐标中的行部分限 1 至 1048576 的 ASCII 十进制整数，不允许正号或前导零。普通表可省略行号，显式无效行号会失败。结构化表须显式提供行号。行号和单元格坐标必须唯一。每个单元格最多有一个与其类型匹配的值来源。内联字符串使用 `<is>`，其他值使用 `<v>`，空元素也计入总数。值节点和文本节点只读取直接属于自己的字符，注释分段和 CDATA 按顺序合并。共享字符串与内联字符串支持富文本片段。重复来源、混用来源或在 `<v>`、`<t>` 内嵌子元素会使预检和导出失败，已发布的资源保持不变。
 
+工作簿部件中的十进制和十六进制字符引用必须符合 XML 1.0 的字符范围。普通正文不能直接包含 `]]>`，需要写成 `]]&gt;`。合法实体、补充平面字符、注释及 CDATA 仍可使用。
+
+严格模式下，文件标为原生布尔格的 `<c t="b">` 只接受值 `0` 或 `1`。例如 `<v>true</v>` 会在预检和写入前报出工作表名和坐标，空的 `<v/>` 保留缺值语义。宽松读取会把其他非空内容原样交给字段转换。策划要填 `YES` 等文本时，使用普通格并把表头声明为 `bool`。
+
 XLSX 的 XML 根元素深度为零；每个已解析的物理单元格都计入输入字节，包括重复引用的共享字符串、被同坐标后续单元格覆盖的值及裁剪前的空白。交给行解析器的最终文本不重复计量。文本构建入口向自定义 Layout 提供包含 BOM 的真实 UTF-8 `size_bytes`；读取成功后的预算失败仍在表结果中保留该次 `source_receipt`，便于追溯实际参与处理的来源。
 
 构建阶段生成 Resource 与 IR，不消费工作预算中的文本 `output_bytes`。Target 的 JSON 导出继续使用自身选项中的 `max_depth`、`max_nodes` 和 `max_output_bytes`；它们与构建的 `work_limits` 分别约束不同操作。
@@ -238,14 +242,9 @@ source.schema_options = {
 
 启用后，表头可以写成 `id:int!`、`name:string`、`power:float`。冒号前是生成后的字段名，冒号后是通用值类型；`!` 表示必填且不允许 `null`，`?` 表示允许空值。支持的类型包括 `any`、`bool`、`int`、`float`、`string`、`string_name`、`vector2`、`vector2i`、`color`、`dictionary` 和 `array`。导入到资源中的记录字段会被清理为 `id`、`name`、`power` 这样的稳定字段名。
 
-如果表格来源更适合把字段名和类型分成两行，可以同时开启 `typed_header_type_row`。第一行保留稳定字段名，第二行写类型声明；类型行只用于生成 schema，不会进入最终记录列表：
+启用字段转换时，`allow_ai:bool` 可直接使用布尔值，也接受数字 0 和 1。文本忽略首尾空白和大小写，`true/1/y/yes/on` 表示开，`false/0/n/no/off` 表示关。配置流水线会报告其他值的行列，`fail_on_coerce_error=false` 也不会把非法布尔输入当成关。平面表中的空白布尔格按缺字段处理，必填列报错，可选列按 Schema 采用默认值或保持缺失。独立运行时转换保留非零数字为真的行为。
 
-```gdscript
-source.schema_options = {
-	"typed_headers": true,
-	"typed_header_type_row": true,
-}
-```
+若字段名和类型分两行填写，在上例的选项中再设置 `source.schema_options["typed_header_type_row"] = true`。第一行写字段名，第二行写类型声明。类型行只用于生成 Schema，最终记录从第三行开始。
 
 ```csv
 id,name,power

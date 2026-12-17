@@ -1337,6 +1337,16 @@ func test_strict_xlsx_reads_only_declared_workbook_and_shared_strings() -> void:
 		"xl/sharedStrings.xml": strings.replace("pear", "apple"),
 	}
 	var variants: Array[Dictionary] = [
+		{ "expect": "A&B😀", "sheet": sheet.replace("apple", "A&amp;B&#x1F600;") },
+		{ "expect": "😀]]>", "strings": strings.replace("pear", "&#00000128512;]]&gt;") },
+		{ "expect": "ap&#0;ple", "sheet": sheet.replace("apple", "ap<![CDATA[&#0;]]>ple") },
+		{ "expect": "pear", "strings": strings.replace("pear", "pe<!--&#xD800;]]>-->ar") },
+		{ "expect": "apple", "sheet": sheet.replace('r="B2"', 'r="B2" label="]]>"') },
+		{ "strings": strings.replace("pear", "pe&#0;ar") },
+		{ "strings": strings.replace("pear", "pe]]>ar") },
+		{ "rels": rels.replace('Id="sst"', 'Id="sst&#55296;"') },
+		{ "types": types.replace('<Types ', '<Types label="&#x110000;" ') },
+		{ "root": package.replace('Id="rId1"', 'Id="bad&#1;"') },
 		{ "expect": "ap<?audit?>ple", "sheet": sheet.replace("apple", "ap<![CDATA[<?audit?>]]>ple") },
 		{ "expect": "pe<?audit?>ar", "strings": strings.replace("pear", "pe<![CDATA[<?audit?>]]>ar") },
 		{ "expect": "apple", "sheet": sheet.replace("apple", "ap<!--<?ignored-->ple") },
@@ -1396,7 +1406,13 @@ func test_strict_xlsx_reads_only_declared_workbook_and_shared_strings() -> void:
 		assert_eq(
 			GFVariantData.get_option_bool(dry, "success"),
 			variant.has("expect"),
-			str(variant)
+			str(
+				[
+					variant,
+					dry.get("error"),
+					dry.get("report"),
+				]
+			)
 		)
 		assert_eq(
 			GFVariantData.get_option_bool(saved, "success"),
@@ -1752,6 +1768,25 @@ func test_strict_xlsx_export_rejects_ambiguous_sources_and_keeps_the_last_good_r
 		sheet.replace('r="B2"', 'r="B+2"'),
 		sheet.replace('r="B2"', 'r="B02"'),
 		sheet.replace("ABC", "A&bogus;B"),
+		sheet.replace("ABC", "A&#0;B"),
+		sheet.replace("ABC", "A&#xD800;B"),
+		sheet.replace("ABC", "A&#57343;B"),
+		sheet.replace("ABC", "A&#xFFFE;B"),
+		sheet.replace("ABC", "A&#xFFFF;B"),
+		sheet.replace("ABC", "A&#1114112;B"),
+		sheet.replace("ABC", "A&#18446744073709551681;B"),
+		sheet.replace("ABC", "A&#x000000000000000000110000;B"),
+		sheet.replace("ABC", "A&#31;B"),
+		sheet.replace(
+			"ABC",
+			"A" + String.chr(1) + "B"
+		),
+		sheet.replace(
+			"ABC",
+			"A<![CDATA[" + String.chr(31) + "]]>B"
+		),
+		sheet.replace("ABC", "A]]>B"),
+		sheet.replace("ABC", "A<!--ok-->]]>B"),
 		sheet.replace(
 			"</worksheet>",
 			extra + "</worksheet>"
@@ -1848,6 +1883,243 @@ func test_strict_xlsx_export_rejects_ambiguous_sources_and_keeps_the_last_good_r
 				GFVariantData.get_option_float(first, "power"),
 				9.0 if index == 0 else 90.0
 			)
+
+
+func test_strict_xlsx_boolean_storage_is_checked_before_header_coercion_and_publication() -> void:
+	var root: String = "user://gf_bool_" + GFUuid.generate_v4()
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.table_name = &"items"
+	source.schema_options = { "typed_headers": true }
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = &"items"
+	profile.output_path = _track_path(root + ".tres")
+	profile.sources.append(source)
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var options: Dictionary = { "strict": true, "write_manifest": false }
+	var rows: Array[PackedStringArray] = [
+		PackedStringArray(["id:int!", "allow_ai:bool"]),
+		PackedStringArray(["7", "INPUT"]),
+	]
+	var sheet: String = _xlsx_sheet_xml(rows)
+	var target: String = '<c r="B2" t="inlineStr"><is><t>INPUT</t></is></c>'
+	var cases: Array[Dictionary] = [
+		{ "cell": 't="b"><v>1</v></c>', "expect": true },
+		{ "cell": 't="b"><v>0</v></c>', "expect": false },
+		{ "cell": 't="b"><v>&#49;</v></c>', "expect": true },
+		{ "cell": 't="b"><v/></c>', "expect": null },
+		{ "cell": 't="b"><v> </v></c>', "expect": null },
+		{ "cell": 't="b"></c>', "expect": null },
+		{ "cell": 't="b"/>', "expect": null },
+		{ "cell": 't="n"><v>1</v></c>', "expect": true },
+		{ "cell": 't="n"><v>0</v></c>', "expect": false },
+		{ "cell": 't="str"><v> YES </v></c>', "expect": true },
+		{ "cell": 't="inlineStr"><is><t>true</t></is></c>', "expect": true },
+		{ "cell": 't="n"><v>2</v></c>', "issue": "coerce_failed" },
+		{ "cell": 't="str"><v>perhaps</v></c>', "issue": "coerce_failed" },
+	]
+	for invalid: String in [
+		"true",
+		"false",
+		"2",
+		"YES",
+		"01",
+		"-1",
+		" 1 ",
+		"1<!--split-->0",
+	]:
+		cases.append({ "cell": 't="b"><v>%s</v></c>' % invalid, "issue": "parse_failed" })
+	var digest: String = ""
+	for index: int in cases.size():
+		var fixture: Dictionary = cases[index]
+		var cell: String = '<c r="B2" ' + GFVariantData.get_option_string(fixture, "cell")
+		source.source_path = _write_xlsx_with_xml_overrides(
+			root + "_%d.xlsx" % index,
+			"Items",
+			rows,
+			{ "worksheet": sheet.replace(target, cell) }
+		)
+		for dry: bool in [true, false]:
+			var result: Dictionary = pipeline.export_profile(
+				profile,
+				options.merged({ "dry_run": dry })
+			)
+			assert_eq(
+				GFVariantData.get_option_bool(result, "success"),
+				fixture.has("expect"),
+				cell
+			)
+			if fixture.has("issue"):
+				var report: Dictionary = GFVariantData.get_option_dictionary(result, "report")
+				var issues: Array = GFVariantData.get_option_array(report, "issues")
+				assert_false(
+					issues.is_empty(),
+					cell
+				)
+				if not issues.is_empty():
+					var issue: Dictionary = issues[0]
+					assert_eq(
+						GFVariantData.get_option_string(issue, "kind"),
+						GFVariantData.get_option_string(fixture, "issue")
+					)
+					assert_eq(
+						GFVariantData.get_option_string(issue, "sheet_name"),
+						"Items"
+					)
+					assert_eq(
+						GFVariantData.get_option_int(issue, "line"),
+						2
+					)
+					assert_eq(
+						GFVariantData.get_option_int(issue, "column"),
+						2
+					)
+					if fixture.issue == "parse_failed":
+						assert_eq(
+							GFVariantData.get_option_string(issue, "cell"),
+							"B2"
+						)
+						assert_true(GFVariantData.get_option_string(issue, "message").contains("Items!B2"))
+				assert_eq(
+					FileAccess.get_sha256(profile.output_path),
+					digest
+				)
+		var database: GFConfigDatabaseResource = _load_database_resource(profile.output_path)
+		assert_not_null(database)
+		if database == null:
+			continue
+		var record: Dictionary = database.tables[0].records[0]
+		if fixture.has("expect"):
+			digest = FileAccess.get_sha256(profile.output_path)
+			assert_eq(
+				record.has("allow_ai"),
+				fixture.expect != null
+			)
+			assert_true(
+				is_same(
+					record.get("allow_ai"),
+					fixture.expect
+				),
+				cell
+			)
+		else:
+			assert_true(
+				is_same(
+					record.get("allow_ai"),
+					true
+				),
+				cell
+			)
+
+
+func test_boolean_fields_follow_schema_missing_defaults_and_keep_the_runtime_numeric_contract() -> void:
+	var column: GFConfigTableColumn = _make_column(&"allow_ai", GFConfigTableColumn.ValueType.BOOL)
+	assert_true(
+		is_same(
+			column.coerce_value(-7),
+			true
+		)
+	)
+	assert_true(
+		is_same(
+			column.coerce_value(0.5),
+			true
+		)
+	)
+	var schema: GFConfigTableSchema = GFConfigTableSchema.new()
+	schema.table_name = &"items"
+	schema.coerce_values = true
+	schema.fail_on_coerce_error = false
+	schema.columns.append(_make_column(&"id", GFConfigTableColumn.ValueType.INT))
+	schema.columns.append(column)
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.table_name = &"items"
+	source.schema = schema
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var root: String = "user://gf_flags_" + GFUuid.generate_v4()
+	source.source_path = _write_text(
+		root + ".csv",
+		"id,allow_ai\n1,\n2,Y\n3,N\n4,on\n5,OFF\n6,yes\n7,no\n8,false\n9,True\n10,1\n11,0\n"
+	)
+	assert_false(
+		GFVariantData.get_option_bool(
+			pipeline.build_table(source),
+			"success"
+		)
+	)
+	column.required = false
+	column.default_value = true
+	var result: Dictionary = pipeline.build_table(source)
+	assert_true(GFVariantData.get_option_bool(result, "success"))
+	if result.success:
+		var table: GFConfigTableResource = _get_table_from_result(result)
+		var expected: Array[bool] = [
+			true,
+			true,
+			false,
+			true,
+			false,
+			true,
+			false,
+			false,
+			true,
+			true,
+			false,
+		]
+		assert_eq(
+			table.records.size(),
+			expected.size()
+		)
+		for index: int in table.records.size():
+			assert_true(
+				is_same(
+					table.records[index].get("allow_ai"),
+					expected[index]
+				)
+			)
+	for structured: bool in [false, true]:
+		if structured:
+			column.type_definition = GFConfigTypeDefinition.new()
+			column.type_definition.scalar_type = GFConfigTableColumn.ValueType.BOOL
+		for value: String in [
+			"0",
+			"1",
+			"true",
+			"false",
+			"2",
+			"-1",
+			"0.5",
+			'"unknown"',
+		]:
+			source.source_path = _write_text(
+				root + "_%s_%d.json" % [str(structured), hash(value)],
+				'[{"id":1,"allow_ai":%s}]' % value
+			)
+			var built: Dictionary = pipeline.build_table(source)
+			assert_eq(
+				GFVariantData.get_option_bool(built, "success"),
+				value in [
+					"0",
+					"1",
+					"true",
+					"false",
+				],
+				value
+			)
+	var flags: GFConfigTypeDefinition = GFConfigTypeDefinition.new()
+	flags.kind = GFConfigTypeDefinition.Kind.ARRAY
+	flags.element_type = column.type_definition
+	column.type_definition = flags
+	column.default_value = null
+	for last: int in [1, 2]:
+		source.source_path = _write_text(
+			root + "_nested_%d.json" % last,
+			'[{"id":1,"allow_ai":["Y",false,0,%d]}]' % last
+		)
+		var nested: Dictionary = pipeline.build_table(source)
+		assert_eq(
+			GFVariantData.get_option_bool(nested, "success"),
+			last == 1
+		)
 
 
 func test_xlsx_phonetic_runs_are_not_cell_text() -> void:
