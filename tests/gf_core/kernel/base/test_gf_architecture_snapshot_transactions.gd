@@ -521,6 +521,30 @@ func _builder_with_typed_containers(
 	return _builder_with_default(row)
 
 
+func _builder_with_name(row: Dictionary, _value: StringName) -> GFUndoableCommand:
+	return _builder_with_default(row)
+
+
+func _builder_with_path(row: Dictionary, _value: NodePath) -> GFUndoableCommand:
+	return _builder_with_default(row)
+
+
+func _builder_with_text(row: Dictionary, _value: String) -> GFUndoableCommand:
+	return _builder_with_default(row)
+
+
+func _builder_with_models(row: Dictionary, _value: Array[GFModel]) -> GFUndoableCommand:
+	return _builder_with_default(row)
+
+
+func _builder_with_local_models(row: Dictionary, _value: Array[ConcurrentRestoreFirstModel]) -> GFUndoableCommand:
+	return _builder_with_default(row)
+
+
+func _builder_with_model_keys(row: Dictionary, _value: Dictionary[GFModel, int]) -> GFUndoableCommand:
+	return _builder_with_default(row)
+
+
 func _builder_with_commands(row: Dictionary, _commands: Array[int]) -> GFUndoableCommand:
 	return _builder_with_default(row)
 
@@ -726,6 +750,25 @@ func test_global_restore_rejects_invalid_builders_and_each_oversized_stack_befor
 		var windows: Array[Window] = [get_tree().root]
 		var models: Dictionary[String, GFModel] = {}
 		var other: Dictionary[String, Node] = {}
+		var instances: Array[GFModel] = [model]
+		var locals: Array[ConcurrentRestoreFirstModel] = [model]
+		var local_keys: Dictionary[ConcurrentRestoreFirstModel, int] = { model: 1 }
+		var local_values: Dictionary[String, ConcurrentRestoreFirstModel] = { "key": model }
+		for compatible: Callable in [
+			_builder_with_name.bind("name"),
+			_builder_with_path.bind("node"),
+			_builder_with_text.bind(&"name"),
+			_builder_with_text.bind(^"node"),
+			_builder_with_models.bind(instances),
+			_builder_with_local_models.bind(locals),
+		]:
+			assert_true(
+				GFVariantData.get_option_bool(
+					history.validate_full_history(payload, compatible),
+					"ok"
+				)
+			)
+			assert_true(compatible.call({ "snapshot": 1 }) is GFUndoableCommand)
 		var typed: Callable = _builder_with_typed_containers.bind(nodes, models)
 		assert_true(
 			GFVariantData.get_option_bool(
@@ -740,14 +783,26 @@ func test_global_restore_rejects_invalid_builders_and_each_oversized_stack_befor
 			_builder_with_commands.bind(["wrong"]),
 			_builder_with_typed_containers.bind(windows, models),
 			_builder_with_typed_containers.bind(nodes, other),
+			_builder_with_name.bind(^"node"),
+			_builder_with_path.bind(&"name"),
+			_builder_with_models.bind(locals),
+			_builder_with_model_keys.bind(local_keys),
+			_builder_with_typed_containers.bind(nodes, local_values),
 			_builder_typed_dictionary,
 		]:
+			assert_false(
+				GFVariantData.get_option_bool(
+					history.validate_full_history(payload, builder),
+					"ok"
+				)
+			)
 			var failed: Dictionary = await architecture.restore_global_snapshot_async(data, builder) if use_async else architecture.restore_global_snapshot(data, builder)
 			assert_eq(
 				GFVariantData.get_option_string_name(failed, "phase"),
 				&"validate"
 			)
 			assert_false(GFVariantData.get_option_bool(failed, "ok"))
+			assert_true(model.writes.is_empty())
 		var good_builder: Callable = _builder_with_node.bind(get_tree().root)
 		assert_true(
 			is_same(

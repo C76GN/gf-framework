@@ -329,15 +329,10 @@ static func check_call(callback: Callable, argument_types: Array[int]) -> Dictio
 				continue
 			if _is_numeric_variant_type(expected) and _is_numeric_variant_type(actual):
 				continue
-			if expected in [
-				TYPE_STRING,
-				TYPE_STRING_NAME,
-				TYPE_NODE_PATH,
-			] and actual in [
-				TYPE_STRING,
-				TYPE_STRING_NAME,
-				TYPE_NODE_PATH,
-			]:
+			# String 可分别与 StringName、NodePath 互转。后两者不能越过 String 直接互转。
+			if expected == TYPE_STRING and actual in [TYPE_STRING_NAME, TYPE_NODE_PATH]:
+				continue
+			if actual == TYPE_STRING and expected in [TYPE_STRING_NAME, TYPE_NODE_PATH]:
 				continue
 			return { "ok": false }
 		if (
@@ -1583,7 +1578,7 @@ static func get_option_packed_string_array(
 
 # --- 私有/辅助方法 ---
 
-## 容器类型参数按声明精确匹配。局部脚本没有可靠的全局名，交给实际调用验证。
+## 容器类型不协变。局部脚本只暴露原生基类名，仍可排除不同基类及具名全局脚本。
 ## [br]
 ## @api private
 static func _matches_container_type(
@@ -1600,7 +1595,7 @@ static func _matches_container_type(
 		return String(native_class) == expected
 	var script: Script = script_value
 	var declared: StringName = script.get_global_name()
-	return declared == &"" or String(declared) == expected
+	return String(native_class if declared == &"" else declared) == expected
 
 
 ## 已绑定实参有真实值，可在调用前检查原生继承链、已命名的脚本基类和容器类型。
