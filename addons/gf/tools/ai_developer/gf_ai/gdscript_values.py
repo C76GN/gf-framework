@@ -195,16 +195,18 @@ def _operand(tokens: list[SourceToken], groups: dict[int, int], span: Span) -> S
 
 
 def _operands(
-	tokens: list[SourceToken], groups: dict[int, int], scope: Scope, span: Span,
+	tokens: list[SourceToken], groups: dict[int, int], scope: Scope, span: Span, *, follow_callbacks: bool = False,
 ) -> list[Span]:
 	"""Follow definite native selections and both conditional arms, without running nested callbacks."""
 	left, right = _operand(tokens, groups, span)
 	if right <= left + 1:
 		return [(left, right)]
 	expr = tokens[left:right]
-	if any(t.value in ARRAY_CALLBACKS for t in expr):
+	# Reuse the selection graph for nested return values. A probe may follow
+	# the whole graph but must not launch another probe for each child.
+	if not follow_callbacks and any(t.value in ARRAY_CALLBACKS for t in expr):
 		return [(left, right)]
-	choices, _ = selections(expr, parentheses(expr), scope)
+	choices, _ = selections(expr, parentheses(expr), scope, probing=True)
 	links: dict[Span, list[Span]] = {}
 	for choice in choices:
 		if choice.uncertainty == "dynamic_index":
@@ -213,9 +215,14 @@ def _operands(
 		links[left + start, left + stop] = [_operand(tokens, groups, (left + a, left + b)) for a, b in choice.sources]
 	pending = [(left, right)]
 	leaves: list[Span] = []
+	expanded: set[Span] = set()
 	while pending:
 		item = pending.pop()
 		if item in links:
+			if item in expanded:
+				# A fold may feed its previous result back to its own accumulator.
+				continue
+			expanded.add(item)
 			pending.extend(links[item])
 		else:
 			leaves.append(item)
@@ -223,7 +230,7 @@ def _operands(
 
 
 def _callback(
-	tokens: list[SourceToken], groups: dict[int, int], scope: Scope, rule: ArrayCallback, args: list[Span],
+	tokens: list[SourceToken], groups: dict[int, int], scope: Scope, rule: ArrayCallback, args: list[Span], probing: bool,
 ) -> _Callback | None:
 	if rule.argument >= len(args):
 		return None
@@ -235,7 +242,7 @@ def _callback(
 	identity = None
 	returned: frozenset[int] = frozenset()
 	if rule.result in ("map", "fold"):
-		leaves = _operands(tokens, groups, scope, (body, stop))
+		leaves = _operands(tokens, groups, scope, (body, stop), follow_callbacks=not probing)
 		if leaves and all(b == a + 1 and tokens[a].parameter_binding in params for a, b in leaves):
 			names = {tokens[a].parameter_binding for a, _ in leaves}
 			if len(names) == 1:
@@ -488,7 +495,7 @@ def _merged(left: _Container, right: _Container, overwrite: Key | None) -> _Cont
 
 
 def selections(
-	tokens: list[SourceToken], groups: dict[int, int], scope: Scope,
+	tokens: list[SourceToken], groups: dict[int, int], scope: Scope, *, probing: bool = False,
 ) -> tuple[list[Selection], dict[Span, tuple[list[_Container], str]]]:
 	"""Close inner values first. A selection can produce a container for the next immediate lookup."""
 	if not any(t.subscript_open or t.value in ("else", "[", "{") for t in tokens):
@@ -620,7 +627,7 @@ def selections(
 			if native is not None:
 				method, stop, args = native
 				rule = ARRAY_CALLBACKS.get(method) if array else None
-				callback = _callback(tokens, groups, scope, rule, args) if rule else None
+				callback = _callback(tokens, groups, scope, rule, args, probing) if rule else None
 				if rule:
 					bindings, folded = _callback_selections(
 						tokens, groups, scope, method, args, callback, possible, reason, forwarded, end + 1,

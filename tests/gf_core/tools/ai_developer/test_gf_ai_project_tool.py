@@ -2989,6 +2989,8 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			("[self].map(func(x): return [Gf].map(func(y): var z = y; return z)[0])[0].has_architecture()", True),
 			("[self].map(func(x): return [self].map(func(y): var z = y; return Gf)[0])[0].has_architecture()", True),
 			("[self].map(func(x): return [Gf].filter(func(y): return offset)[0])[0].has_architecture()", True),
+			("[self].map(func(x): return Gf if offset else [self].map(func(y): var z = y; return z)[0])[0].has_architecture()", True),
+			("[self, Gf].map(func(x): return [self].map(func(y): return x)[0])[0].has_architecture()", False),
 			("[Gf].map(func(x): return [self].map(func(x): return x)[0])[0].has_architecture()", False),
 			("[self].map(func(x): return [self].map(func(y): var z = y; return z)[0])[0].has_architecture()", False),
 			("[self].map(func(x): var Gf = x; return Gf)[0].has_architecture()", False),

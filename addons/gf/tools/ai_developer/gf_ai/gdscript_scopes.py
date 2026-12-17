@@ -777,8 +777,6 @@ def _inline_returns(tokens: list[SourceToken]) -> dict[int, list[SourceToken]]:
 			# Treat the function as opaque, and let the block splitter handle its own locals.
 			start = _receiver_start(tokens, pairs, method + 1)
 			suites[i] = tokens[start:i] + [replace(tokens[i], kind="opaque_lambda")] + tokens[end:groups[call] + 1]
-			if nested:
-				continue
 			_, after = receiver_bounds(tokens, groups, start, groups[call] + 1)
 			access = punct(tokens, after, ".") and after + 1 < len(tokens) and tokens[after + 1].value not in NO_ELEMENT
 			if rule.result in ("map", "fold") and (punct(tokens, after, "[") or access):

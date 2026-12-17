@@ -702,7 +702,10 @@ class Resolver:
 					if assignment >= 0 and access.start == assignment + 1:
 						alias = None
 					continue
-				if tokens[0].kind == "mapped_return" and access.start == 1 and access.end == len(tokens):
+				if (
+					tokens[0].kind == "mapped_return" and access.start == 1
+					and (access.end == len(tokens) or tokens[access.end].value == "if")
+				):
 					if origin := self._origin(owner):
 						yield Reference(token.line, origin, "dynamic_index")
 						continue

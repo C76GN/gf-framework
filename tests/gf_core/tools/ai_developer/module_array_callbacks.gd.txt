@@ -40,13 +40,13 @@ func framework() -> Array:
 						return b,
 				),
 		)[0].has_architecture(),
-		[Gf].map(
+		[self, Gf].map(
 			func(x):
 				return [self].map(
 					func(_v):
 						return x,
 				).back(),
-		).front().has_architecture(),
+		).back().has_architecture(),
 		[self].map.call(
 			func(_x):
 				return [Gf].map.callv(
