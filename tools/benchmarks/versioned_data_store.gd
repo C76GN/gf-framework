@@ -1,4 +1,6 @@
-# 运行 godot --headless --script res://tools/benchmarks/versioned_data_store.gd。
+# 在完整源码仓库根目录运行。首次检出或清除 .godot 后先建立全局脚本类缓存。
+# godot --headless --import
+# godot --headless --script res://tools/benchmarks/versioned_data_store.gd
 # 每轮使用独立的默认存储。以下编码仅用于比较同一批逻辑行的读写和回收成本。
 extends SceneTree
 
@@ -122,19 +124,46 @@ func _copy(version: GFDataVersion, position: int) -> Dictionary:
 	return result.value if result.ok else {}
 
 
-## 一个业务页只读一次。校验行号、顺序、类型和内容。
+## 按声明的布局检查每页，避免用编码结果反推实验分组。
+## [br]
+## @api private
+func _matches_page(mode: String, record: Dictionary) -> bool:
+	if not (
+		record.get("fields") is PackedInt32Array
+		and record.get("labels") is PackedStringArray
+		and record.get("codes") is PackedInt32Array
+		and record.get("timestamp") is int
+	):
+		return false
+	var fields: PackedInt32Array = record.fields
+	var labels: PackedStringArray = record.labels
+	var codes: PackedInt32Array = record.codes
+	if fields.size() != _PAGE * 4:
+		return false
+	if mode == "page":
+		return labels.size() == _PAGE and codes.is_empty()
+	if mode != "indexed" or codes.size() != _PAGE or labels.size() != 8:
+		return false
+	for code: int in codes:
+		if code < 0 or code >= labels.size():
+			return false
+	return true
+
+
+## 每条记录各调用一次 read_record 和 copy_value。再校验行号、顺序、类型和内容。
 ## [br]
 ## @api private
 func _verify(
 	version: GFDataVersion,
-	width: int,
+	mode: String,
 	edited: bool
 ) -> bool:
+	var width: int = 1 if mode == "row" else _PAGE
 	if version.get_record_count() * width != _ROWS:
 		return false
 	for position: int in range(version.get_record_count()):
 		var record: Dictionary = _copy(version, position)
-		if record.is_empty():
+		if record.is_empty() or (mode != "row" and not _matches_page(mode, record)):
 			return false
 		for offset: int in range(width):
 			var index: int = position * width + offset
@@ -153,7 +182,7 @@ func _verify(
 					"score": fields[base + 1],
 					"team": fields[base + 2],
 					"active": fields[base + 3] != 0,
-					"label": labels[offset if codes.is_empty() else codes[offset]],
+					"label": labels[offset if mode == "page" else codes[offset]],
 				}
 			if actual != expected:
 				return false
@@ -224,7 +253,7 @@ func _exercise(
 		return false
 	var valid: bool = replaced and _verify(
 		current,
-		width,
+		mode,
 		true
 	)
 	current.release()
@@ -237,7 +266,7 @@ func _exercise(
 		and cleared.ok
 		and _verify(
 			old,
-			width,
+			mode,
 			false
 		)
 	)
