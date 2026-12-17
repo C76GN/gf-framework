@@ -3248,11 +3248,11 @@ func test_history_entry_payload_requires_new_commit_before_reuse_or_injection() 
 		"pending",
 		"custom",
 	]:
-		var pending: GFUndoSnapshotOperation = null
+		var capture_operation: GFUndoSnapshotOperation = null
 		if mode == "failed":
 			var _failed: Dictionary = cmd.try_set_snapshot_blocking(self)
 		elif mode == "pending":
-			pending = cmd.begin_set_snapshot(GFUndoSnapshotSource.take_exclusive(2))
+			capture_operation = cmd.begin_set_snapshot(GFUndoSnapshotSource.take_exclusive(2))
 		elif mode == "custom":
 			cmd.mark_custom_undo_ready()
 		var rejected: Variant = await _history.execute_command(cmd)
@@ -3268,8 +3268,8 @@ func test_history_entry_payload_requires_new_commit_before_reuse_or_injection() 
 		)
 		assert_eq(_history.undo_count, 1)
 		assert_true(_history.can_undo())
-		if pending != null:
-			assert_true(pending.cancel())
+		if capture_operation != null:
+			assert_true(capture_operation.cancel())
 	assert_true(_history.undo_last())
 	assert_eq(cmd.reversals, 1)
 	var _new: Dictionary = cmd.try_set_snapshot_blocking(2)
@@ -3285,7 +3285,7 @@ func test_history_entry_payload_requires_new_commit_before_reuse_or_injection() 
 func test_history_entry_payload_discarding_redo_cannot_make_a_spent_snapshot_fresh() -> void:
 	var cmd: ReentrantHistoryCommand = ReentrantHistoryCommand.new()
 	for value: int in [0, 1]:
-		var _ready: Dictionary = cmd.try_set_snapshot_blocking(value)
+		var _captured: Dictionary = cmd.try_set_snapshot_blocking(value)
 		var _executed: Variant = await _history.execute_command(cmd)
 	assert_true(_history.undo_last())
 	_history.record(GFUndoableCommand.new())
@@ -3343,7 +3343,7 @@ func test_history_entry_payload_rejects_mixed_ownership_in_same_import_atomicall
 			var cmd: GFUndoableCommand = GFUndoableCommand.new()
 			var builder: Callable = func(row: Dictionary) -> GFUndoableCommand:
 				if row["capture"]:
-					var _ready: Dictionary = cmd.try_set_snapshot_blocking(null)
+					var _captured: Dictionary = cmd.try_set_snapshot_blocking(null)
 				else:
 					cmd.mark_custom_undo_ready()
 				return cmd
