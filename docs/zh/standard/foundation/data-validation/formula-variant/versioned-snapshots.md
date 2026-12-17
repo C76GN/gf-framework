@@ -33,12 +33,24 @@ version.release()
 
 在完整源码仓库的根目录依次运行以下命令。首次检出或清除 `.godot` 缓存后，先导入项目以建立全局脚本类缓存。示例只使用 `gf.standard.base` 的公开接口。每种布局各预热一轮，再输出三轮 JSON，每轮都创建新的默认存储。正常结束时共输出九条 JSON 记录。
 
+**Windows PowerShell** 下推荐使用以下完整代码块。某些 Windows 版 `godot.exe` 会让 PowerShell 提前返回。`Out-Host` 让管道等待进程退出，逐次检查退出码可以在失败时立即停止。
+
+```powershell
+godot --headless --import | Out-Host
+if ($LASTEXITCODE -ne 0) { throw "Import failed" }
+
+godot --headless --script res://tools/benchmarks/versioned_data_store.gd | Out-Host
+if ($LASTEXITCODE -ne 0) { throw "Benchmark failed" }
+```
+
+在会等待前台进程退出的 POSIX shell 中，用 `&&` 让基准仅在导入成功后运行。
+
 ```shell
-godot --headless --import
+godot --headless --import &&
 godot --headless --script res://tools/benchmarks/versioned_data_store.gd
 ```
 
-脚本生成 4,096 行同一时间戳的数据，逐行包含 ID、分数、队伍、布尔标记和八选一的重复标签。`row` 直接写入字典。`page` 每 256 行共享时间戳，整数和布尔标记写入数值列，保留逐行字符串。`indexed` 还把标签改为页内独立的字符串表和索引。脚本按指定布局校验每页的字段数、标签表、索引个数和范围，再解码比对各行。比较前两组时，记录粒度和数据表示都发生了变化。
+脚本生成 4,096 行同一时间戳的数据，逐行包含 ID、分数、队伍、布尔标记和八选一的重复标签。`row` 直接写入字典。`page` 每 256 行共享时间戳，整数和布尔标记写入数值列，保留逐行字符串。`indexed` 还把标签改为页内独立的字符串表和索引。脚本要求两种分页示例都恰好保留四个字段，再按指定布局校验标签表、索引个数和范围，再解码比对各行。比较前两组时，记录粒度和数据表示都发生了变化。
 
 每轮先打包和提交，固定旧读者后修改第 2,050 行，核对新版本并释放新读者。随后 `clear()`，用旧读者逐页解码并比对全部原始行和顺序。最后显式 `release()`、`close()`，循环调用 `collect_garbage(64)`，确认 `pending_nodes`、`nodes`、`readers` 和 `charged_bytes` 都为零。
 
