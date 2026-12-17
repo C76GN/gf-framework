@@ -5624,6 +5624,161 @@ func _assert_commit_deadlines(
 	)
 
 
+class TighteningClock extends GFClock:
+	var frame: GFExecutionBudget
+	var trigger: int
+	var action: Callable
+	func get_monotonic_msec() -> int:
+		if trigger > 0 and frame.get_steps() == trigger:
+			trigger = 0
+			action.call()
+		return 0
+
+
+func test_external_budget_change_never_advances_a_rejected_cursor() -> void:
+	for mode: String in [
+		"write",
+		"export",
+		"import",
+	]:
+		var center: int = 9 if mode == "write" else 15
+		for step: int in range(
+			center - 1,
+			center + 2
+		):
+			for reason: String in [
+				"frame",
+				"total",
+				"cancel",
+				"deadline",
+			]:
+				_check_cursor_reservation(
+					mode,
+					step,
+					reason
+				)
+
+
+func _check_cursor_reservation(
+	mode: String,
+	trigger: int,
+	reason: String
+) -> void:
+	_history.clear()
+	var shared: Array = []
+	var data: Array = [shared, shared]
+	var command: GFUndoableCommand = _make_budget_command({ "snapshot": data if mode == "export" else 90 })
+	var clock: TighteningClock = TighteningClock.new()
+	var total: GFExecutionBudget = GFExecutionBudget.new(
+		{ "max_steps": 20 if mode == "write" else 36, "max_elapsed_msec": 1000 },
+		clock
+	)
+	var frame: GFExecutionBudget = GFExecutionBudget.new({ "max_steps": 100 })
+	var cancel: GFCancellationSource = GFCancellationSource.new()
+	var _bound: GFExecutionBudget = frame.bind_cancel_token(cancel.get_token())
+	var operation: GFUndoSnapshotOperation
+	if mode == "write":
+		operation = command.begin_set_snapshot(
+			GFUndoSnapshotSource.take_exclusive(data),
+			total
+		)
+	else:
+		_history.record(command)
+		if mode == "import":
+			operation = _history.begin_deserialize_history(
+				GFUndoSnapshotSource.take_exclusive(
+					[
+						{ "snapshot": data },
+					]
+				),
+				_make_budget_command,
+				false,
+				total
+			)
+		else:
+			operation = _history.begin_serialize_history(false, total)
+	clock.frame = frame
+	clock.trigger = trigger
+	clock.action = func() -> void:
+		match reason:
+			"frame":
+				frame.max_steps = trigger - 3
+			"total":
+				total.max_steps = trigger - 3
+			"deadline":
+				frame.max_elapsed_msec = 1
+			"cancel":
+				var _stopped: bool = cancel.cancel()
+	var first: StringName = operation.step(frame)
+	clock.action = Callable()
+	assert_eq(clock.trigger, 0)
+	assert_false(operation.get_result().has("data"))
+	if mode != "export":
+		assert_true(
+			is_same(
+				command.get_snapshot(),
+				90
+			)
+		)
+	if mode != "write":
+		assert_eq(
+			_history.get_undo_history(),
+			[command]
+		)
+	if reason in ["total", "cancel"]:
+		assert_eq(
+			first,
+			&"failed" if reason == "total" else &"cancelled"
+		)
+		assert_false(_history.is_processing_operation)
+		return
+	assert_eq(first, &"pending")
+	assert_eq(
+		frame.get_steps(),
+		trigger - 1
+	)
+	assert_eq(
+		total.get_steps(),
+		trigger - 1
+	)
+	assert_eq(
+		operation.step(GFExecutionBudget.new({ "max_steps": 32 })),
+		&"succeeded"
+	)
+	var costs: Dictionary[String, int] = {
+		"write": 15,
+		"export": 26,
+		"import": 27,
+	}
+	assert_eq(
+		total.get_steps(),
+		costs[mode]
+	)
+	var result: Array
+	if mode == "export":
+		result = operation.get_result()["data"][0]["snapshot"]
+	elif mode == "import":
+		result = _history.get_undo_history()[0].get_snapshot()
+	else:
+		result = command.get_snapshot()
+	assert_eq(
+		result.size(),
+		2
+	)
+	assert_true(
+		is_same(
+			result[0],
+			result[1]
+		)
+	)
+
+
+func _make_budget_command(row: Dictionary) -> GFUndoableCommand:
+	var command: GFUndoableCommand = GFUndoableCommand.new()
+	var _stored: Dictionary = command.try_set_snapshot_blocking(row["snapshot"])
+	return command
+
+
 class FinalBudgetView extends GFCancellationView:
 	var target: int = 0
 	var charged: int = 0

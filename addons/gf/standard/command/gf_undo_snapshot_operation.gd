@@ -333,20 +333,26 @@ func _run(slice: GFExecutionBudget) -> void:
 			_interrupt(_total)
 		elif _status == &"pending" and not _allowance.within_time(_total):
 			_interrupt(_total)
+	var readings: Dictionary = {}
 	while _status == &"pending":
-		if not _reserve(slice, frame) or _interrupted_by_rebinding(slice):
+		if not _reserve(
+			slice,
+			frame,
+			readings
+		):
 			break
 		if _stage == &"commit":
 			_commit(slice, frame)
 			break
-		var available: int = mini(
-			_available(slice),
-			_available(_total)
-		)
+		var available: int = 2147483647
 		if _allowance != null:
-			available = _allowance.available(available)
+			available = _allowance.available(_total)
 		if frame != null:
-			available = frame.available(available)
+			available = mini(
+				available,
+				frame.available(slice)
+			)
+		assert(available > 0)
 		var cursor: _CURSOR = _capture
 		var extra: int = cursor.advance(available)
 		if _status != &"pending":
@@ -356,13 +362,12 @@ func _run(slice: GFExecutionBudget) -> void:
 			_finish(&"failed")
 			break
 		if extra > 0:
-			if _total != null and not _allowance.consume(_total, extra):
-				_interrupt(_total)
-				break
-			if frame != null and not frame.consume(slice, extra):
-				_check_slice(slice)
-				break
-	# 单步耗尽也可能经过时钟或视图回调。丢弃本次预算前记下取消。
+			assert(extra < available)
+			if _allowance != null:
+				_allowance.charge(_total, extra)
+			if frame != null:
+				frame.charge(slice, extra)
+
 	if _status == &"pending":
 		var _resumable: bool = _check_boundary(
 			slice,
@@ -391,7 +396,11 @@ func _interrupted_by_rebinding(slice: GFExecutionBudget) -> bool:
 ## 两种额度分别计量。只有本次的步数或时间用完能恢复。
 ## [br]
 ## @api private
-func _reserve(slice: GFExecutionBudget, frame: GFExecutionBudget.OperationAllowance) -> bool:
+func _reserve(
+	slice: GFExecutionBudget,
+	frame: GFExecutionBudget.OperationAllowance,
+	readings: Dictionary
+) -> bool:
 	if slice != null:
 		if (
 			frame.steps_exhausted()
@@ -403,27 +412,36 @@ func _reserve(slice: GFExecutionBudget, frame: GFExecutionBudget.OperationAllowa
 			if not slice.check():
 				_check_slice(slice)
 			return false
-		if not frame.consume(slice, 1):
-			_check_slice(slice)
-			return false
-	if _status != &"pending":
-		return false
-	if _total != null and not _allowance.consume(_total, 1):
-		_interrupt(_total)
-		return false
-	return true
+	# 回调可收紧另一份预算。完成两边检查后再统一判定，帧暂停不移动游标，也不消耗这一步。
+	var total: GFExecutionBudget = _total
+	var allowance: GFExecutionBudget.OperationAllowance = _allowance
+	readings.clear()
+	var checked: bool = frame == null or frame.reserve(slice, readings)
+	if (
+		checked
+		and _status == &"pending"
+		and allowance != null
+	):
+		checked = allowance.reserve(total, readings)
+	if checked:
+		if frame != null:
+			var _frame_current: bool = frame.accepts_deadlines(slice, readings)
+		if allowance != null:
+			var _total_current: bool = allowance.accepts_deadlines(total, readings)
+	var accepted: bool = _admit(
+		slice,
+		frame,
+		false
+	) and checked
+	var debit: int = int(accepted or _status == &"cancelled")
+	if frame != null:
+		frame.settle(slice, debit)
+	if allowance != null:
+		allowance.settle(total, debit)
+	return accepted
 
 
-## 计入已经保留的第一步。
-## [br]
-## @api private
-func _available(budget: GFExecutionBudget) -> int:
-	if budget == null or budget.max_steps <= 0:
-		return 2147483647
-	return budget.max_steps - budget.get_steps() + 1
-
-
-## 单步的令牌取消和无效令牌终止操作。
+## 帧额度用尽时允许暂停，其他失败不能恢复。
 ## [br]
 ## @api private
 func _check_slice(budget: GFExecutionBudget) -> void:
@@ -495,6 +513,21 @@ func _check_boundary(
 		if not _total.check_time_for_framework() or not _allowance.within_time(_total):
 			_interrupt(_total)
 			return false
+	return _admit(
+		slice,
+		frame,
+		publish
+	)
+
+
+## 外部回调全部返回后按同一规则裁决每次推进、暂停与发布。
+## [br]
+## @api private
+func _admit(
+	slice: GFExecutionBudget,
+	frame: GFExecutionBudget.OperationAllowance,
+	publish: bool
+) -> bool:
 	if _interrupted_by_rebinding(slice):
 		return false
 	var total_reason: StringName = GFExecutionBudget.rejection_for_framework(
@@ -518,7 +551,7 @@ func _check_boundary(
 		publish and not can_resume
 	)
 	if decision == &"pending":
-		return not publish
+		return not publish and not can_resume
 	if decision == &"granted":
 		return true
 	if decision == &"total":

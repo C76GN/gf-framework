@@ -290,6 +290,7 @@ func location() -> String:
 ## [br]
 ## @return 额外比较次数。
 func advance(available: int) -> int:
+	assert(available > 0)
 	if not is_current():
 		return 0
 	if stage == &"entry" or stage == &"build":

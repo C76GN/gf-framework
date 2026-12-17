@@ -130,6 +130,7 @@ func location() -> String:
 ## [br]
 ## @return 需要额外计费的比较数。
 func advance(available: int) -> int:
+	assert(available > 0)
 	match stage:
 		&"preflight":
 			if _scan.advance() and report["ok"]:

@@ -93,6 +93,11 @@ var _clock: GFClock = null
 ## @api private
 var _steps: int = 0
 
+## 联合预算检查期间暂借的步数。时钟与取消回调能看到预留，但游标没有推进前不产生正式扣费。
+## [br]
+## @api private
+var _reserved_steps: int = 0
+
 ## 当前嵌套深度。
 ## [br]
 ## @api private
@@ -281,7 +286,7 @@ func consume_steps(amount: int = 1, source_span: Variant = null) -> bool:
 	if not check(source_span):
 		return false
 	_steps += maxi(amount, 0)
-	if max_steps > 0 and _steps > max_steps:
+	if max_steps > 0 and get_steps() > max_steps:
 		_mark_violation(
 			&"step_limit_exceeded",
 			"Execution step limit exceeded.",
@@ -411,7 +416,7 @@ func is_exceeded() -> bool:
 ## [br]
 ## @return 已消耗步数。
 func get_steps() -> int:
-	return _steps
+	return _steps + _reserved_steps
 
 
 ## 获取当前嵌套深度。
@@ -512,7 +517,7 @@ func get_debug_snapshot() -> Dictionary:
 		"max_depth": max_depth,
 		"max_output_length": max_output_length,
 		"max_elapsed_msec": max_elapsed_msec,
-		"steps": _steps,
+		"steps": get_steps(),
 		"depth": _depth,
 		"elapsed_msec": get_elapsed_msec(),
 		"has_cancel_token": cancel_token != null,
@@ -720,6 +725,11 @@ class OperationAllowance extends RefCounted:
 	## @api private
 	var _charged: int = 0
 
+	## 一次只预留本轮推进的第一步，任一预算拒绝时归还。
+	## [br]
+	## @api private
+	var _reserved: bool = false
+
 	## 原始时钟。
 	## [br]
 	## @api private
@@ -742,11 +752,11 @@ class OperationAllowance extends RefCounted:
 	## [br]
 	## @api private
 	func _init(budget: GFExecutionBudget) -> void:
-		_charged = budget._steps
+		_charged = budget.get_steps()
 		if budget.max_steps > 0:
 			_remaining = maxi(
 				0,
-				budget.max_steps - budget._steps
+				budget.max_steps - _charged
 			)
 		_clock = budget._clock
 		_start = budget._started_msec
@@ -772,7 +782,14 @@ class OperationAllowance extends RefCounted:
 	## [br]
 	## @return 已计费步数仍在当前上限以内时返回 true。
 	func within_steps(budget: GFExecutionBudget) -> bool:
-		if budget.max_steps <= 0 or maxi(_charged, budget._steps) <= budget.max_steps:
+		var proposed: int = _charged + int(_reserved)
+		var exhausted: bool = _reserved and steps_exhausted()
+		var used: int = maxi(
+			proposed,
+			budget.get_steps()
+		)
+		var allowed: bool = budget.max_steps <= 0 or used <= budget.max_steps
+		if not exhausted and allowed:
 			return true
 		budget._mark_violation(
 			&"step_limit_exceeded",
@@ -791,18 +808,29 @@ class OperationAllowance extends RefCounted:
 		return _remaining == 0
 
 
-	## 限制已预付一步的批次。
+	## 同时受进入时额度、随后收紧的额度与已用步数限制。调用前已联合核准第一步。
 	## [br]
 	## @api framework_internal
 	## [br]
-	## @param requested: 当前预算允许的批次大小。
+	## @param budget: 当前预算。
 	## [br]
-	## @return 在初始额度内可完成的批次大小。
-	func available(requested: int) -> int:
-		return requested if _remaining < 0 else mini(
-			requested,
-			_remaining + 1
-		)
+	## @return 包含已付第一步的正批次。
+	func available(budget: GFExecutionBudget) -> int:
+		var count: int = 2147483647
+		if _remaining >= 0:
+			count = mini(
+				count,
+				_remaining + 1
+			)
+		if budget.max_steps > 0:
+			count = mini(
+				count,
+				budget.max_steps - maxi(
+					_charged,
+					budget.get_steps()
+				) + 1
+			)
+		return count
 
 
 	## 用原时钟检查整次期限。相同配置可复用预算刚完成的时间检查。
@@ -874,28 +902,53 @@ class OperationAllowance extends RefCounted:
 		)
 
 
-	## 同时记入当前预算和操作自身的固定额度。
+	## 预留第一步并执行外部检查。两份预算都完成回调后才能确定是否扣费。
 	## [br]
 	## @api framework_internal
 	## [br]
-	## @param budget: 当前整次预算。
+	## @param budget: 当前预算。
 	## [br]
-	## @param amount: 本次工作项数。
+	## @param readings: 本轮检查两份预算的最后时钟读数。
 	## [br]
-	## @return 两套限制都允许本次工作时返回 true。
-	func consume(budget: GFExecutionBudget, amount: int) -> bool:
-		if not budget.consume_steps(amount):
+	## @return 本次检查是否通过。
+	func reserve(budget: GFExecutionBudget, readings: Dictionary) -> bool:
+		if not budget.check():
 			return false
+		_reserved = true
+		budget._reserved_steps += 1
+		if not within_steps(budget) or not budget.check_cancellation_for_framework():
+			return false
+		sample_deadlines(budget, readings)
+		return true
+
+
+	## 结算本轮预留。暂停时归还，取消时保留已发生的检查费用。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param budget: 当前预算。
+	## [br]
+	## @param amount: 实际扣费步数。零表示放弃预留。
+	func settle(budget: GFExecutionBudget, amount: int) -> void:
+		if not _reserved:
+			return
+		budget._reserved_steps -= 1
+		_reserved = false
+		if amount > 0:
+			charge(budget, amount)
+
+
+	## 记入已完成的工作。预算已联合确认，本阶段不调用外部代码。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param budget: 当前预算。
+	## [br]
+	## @param amount: 实际工作步数。
+	func charge(budget: GFExecutionBudget, amount: int) -> void:
+		assert(amount > 0)
+		assert(_remaining < 0 or amount <= _remaining)
+		budget._steps += amount
 		_charged += amount
-		if not within_steps(budget):
-			return false
 		if _remaining >= 0:
-			if amount > _remaining:
-				budget._mark_violation(
-					&"step_limit_exceeded",
-					"Execution step limit exceeded.",
-					null
-				)
-				return false
 			_remaining -= amount
-		return within_time(budget)
