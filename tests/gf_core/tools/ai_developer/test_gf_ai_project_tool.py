@@ -3075,6 +3075,14 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			'call("call", "get_node", "/root/Gf").call(METHOD)',
 			'self.call("get_tree").root.call("get_node", "Gf").create_architecture()',
 			'Callable(self, "call").call("get_node", "/root/Gf").create_architecture()',
+			'Callable.create(self.service, METHOD).callv([])',
+			'Callable.create(Callable.create(Gf, METHOD), "call").call()',
+			'Callable.create([Gf], "get").call(0).create_architecture()',
+			'(get_node as Callable).call("/root/Gf").create_architecture()',
+			'(Gf.create_architecture as Callable).call()',
+			'get_node.call.bind("/root/Gf").call().create_architecture()',
+			'get_node.bind("/root/Gf").call.call().create_architecture()',
+			'(get_node.bind("/root/Gf") as Callable).call().create_architecture()',
 			'service.call(METHOD)', 'self.service.call("create_architecture")',
 			'self.service.callv(METHOD, [])', 'Callable(self.service, "create_architecture").call()',
 			'{"service": Gf}.service.call(METHOD)', '{"get_node": Gf}.get_node.call(METHOD)',
@@ -3087,13 +3095,19 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		hits = list(resolver.references(source, "res://features/pure/value.gd"))
 		self.assertFalse([hit for hit in hits if hit.uncertainty and hit.uncertainty != "string_literal"])
 		self.assertEqual([hit.line for hit in hits if hit.symbol == member], list(range(6, 6 + len(expressions))))
+		local = header + '\tCallable.create(self, METHOD).call()\n\t(self.create_architecture as Callable).call()\n'
+		refs = resolver.references(local, "res://features/pure/value.gd")
+		self.assertEqual([(hit.symbol, hit.uncertainty) for hit in refs], [("Gf", "")])
 		for expr in ('other.get_node("/root/Gf")', 'other.call("get_node", "/root/Gf")'):
 			refs = resolver.references("extends Node\nfunc run(other): return " + expr, "res://features/pure/value.gd")
 			self.assertEqual([hit.uncertainty for hit in refs], ["unknown_receiver"])
-		dynamic = header + '\tservice.call(method)\n\tself.service.callv(method, [])\n\t{"service": Gf}.service.call(method)\n'
+		dynamic = (
+			header + '\tservice.call(method)\n\tself.service.callv(method, [])\n'
+			'\t{"service": Gf}.service.call(method)\n\tCallable.create(self.service, method).call()\n'
+		)
 		for mode in ("strict", "report"):
 			rule = {"default": "allow", "deny": [member], "mode": mode}
-			for script, denied, unresolved in ((source, len(expressions), 0), (dynamic, 0, 3)):
+			for script, denied, unresolved in ((source, len(expressions), 0), (dynamic, 0, 4)):
 				self._audit_fixture(script, rule)
 				output = io.StringIO()
 				with contextlib.redirect_stdout(output):

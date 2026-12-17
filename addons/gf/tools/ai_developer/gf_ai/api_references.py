@@ -230,15 +230,6 @@ class Resolver:
 					return "method"
 				if self.names.get(f"{self._origin(value)}.{name}") == "func":
 					return "method"
-		# A call on a method reference is itself a Callable. Inspect the underlying
-		# method first so that dictionary keys named "call" still select their value.
-		if name in ("call", "callv") and punct(target, end - 2, "."):
-			groups = parentheses(target)
-			left, right = 0, end
-			while right - left >= 3 and target[right - 1].value in ("call", "callv") and punct(target, right - 2, "."):
-				left, right = ungroup(target, groups, left, right - 2)
-			if right > left and self._dispatch(target[left:right], source_path, scope) == "method":
-				return "method"
 		return ""
 
 	def _calls(self, tokens: list[SourceToken], source_path: str, scope: Scope) -> list[SourceToken]:

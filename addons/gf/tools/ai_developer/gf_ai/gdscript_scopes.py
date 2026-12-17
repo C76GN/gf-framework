@@ -723,49 +723,81 @@ class _Invocation:
 _Dispatch = Callable[[list[SourceToken]], str]
 
 
+def _constructor_open(tokens: list[SourceToken], groups: dict[int, int], left: int, end: int) -> int | None:
+	"""Both Callable constructors take the receiver and method in the same positions."""
+	if left >= end or tokens[left].value != "Callable":
+		return None
+	opening = left + 1
+	if punct(tokens, opening, ".") and opening + 1 < end and tokens[opening + 1].value == "create":
+		opening += 2
+	return opening if punct(tokens, opening, "(") and groups.get(opening) == end - 1 else None
+
+
 def _invocation(
 	tokens: list[SourceToken], pairs: dict[int, int], groups: dict[int, int], opening: int,
-	dispatch: Callable[[int, int], str],
+	dispatch: Callable[[int, int], str], scope: Scope,
 ) -> _Invocation | None:
-	"""Walk a complete callee, including grouping, Callable dispatch and pre-bound arguments."""
+	"""Peel one complete Callable operation at a time, from the invocation to its target."""
+	def callable_cast(left: int, end: int) -> bool:
+		return end >= left + 3 and tokens[end - 2].value == "as" and tokens[end - 1].value == "Callable"
+
+	def bound_at(left: int, end: int) -> int | None:
+		bound = pairs.get(end - 1, -1)
+		if bound >= left + 3 and punct(tokens, bound - 2, ".") and tokens[bound - 1].value in ("bind", "bindv"):
+			return bound
+		return None
+
+	def receiver_kind(left: int, end: int) -> str:
+		# Check the full target first. Even a key named "call" can hold an Object.
+		while left < end:
+			if (
+				callable_cast(left, end) or bound_at(left, end) is not None
+				or _constructor_open(tokens, groups, left, end) is not None
+			):
+				return "method"
+			kind = dispatch(left, end)
+			if kind:
+				return kind
+			if end < left + 3 or not punct(tokens, end - 2, ".") or tokens[end - 1].value not in ("call", "callv"):
+				break
+			left, end = ungroup(tokens, groups, left, end - 2)
+		return ""
+
 	start = _receiver_start(tokens, pairs, opening)
 	left, end = ungroup(tokens, groups, start, opening)
 	stop = close = groups[opening]
-	levels = 0
+	args: tuple[int, int] | None = opening + 1, close
 	dispatched = unknown = False
-	while (
-		end >= left + 3 and punct(tokens, end - 2, ".")
-		and tokens[end - 1].kind == "identifier" and tokens[end - 1].value in ("call", "callv")
-	):
-		receiver, stop_at = ungroup(tokens, groups, left, end - 2)
-		# Object.call takes a method name. Callable.call forwards every argument.
-		# Peel forwarding layers only while the receiver still denotes a method.
-		if receiver >= stop_at:
-			return None
-		bound = pairs.get(stop_at - 1, -1)
-		explicit = (
-			tokens[receiver].value == "Callable" and groups.get(receiver + 1) == stop_at - 1
-			or bound >= receiver + 3 and tokens[bound - 1].value in ("bind", "bindv")
-		)
-		if not explicit:
-			kind = dispatch(receiver, stop_at)
-			if kind != "method":
-				unknown = kind != "object"
+	while left < end:
+		if callable_cast(left, end):
+			left, end = ungroup(tokens, groups, left, end - 2)
+			continue
+		if (bound := bound_at(left, end)) is not None:
+			if args is None or args[0] != args[1]:
 				break
+			opening, close = bound, end - 1
+			args = _argument_vector(tokens, groups, opening + 1, close, int(tokens[bound - 1].value == "bindv"))
+			left, end = ungroup(tokens, groups, left, bound - 2)
+			continue
+		constructor = _callable_member(tokens, groups, left, end, scope)
+		if constructor is not None:
+			first, comma, method = constructor
+			receiver, stop_at = ungroup(tokens, groups, first, comma)
+		elif end >= left + 3 and punct(tokens, end - 2, "."):
+			method = tokens[end - 1].value
+			receiver, stop_at = ungroup(tokens, groups, left, end - 2)
+		else:
+			break
+		if method not in ("call", "callv") or receiver >= stop_at:
+			break
+		kind = receiver_kind(receiver, stop_at)
+		if kind != "method":
+			unknown = kind != "object"
+			break
 		dispatched = True
-		levels += int(tokens[end - 1].value == "callv")
+		if method == "callv" and args is not None:
+			args = _argument_vector(tokens, groups, *args, 1)
 		left, end = receiver, stop_at
-	if left >= end or _receiver_start(tokens, pairs, end) != left:
-		return None
-	args = _argument_vector(tokens, groups, opening + 1, close, levels)
-	bound = pairs.get(end - 1, -1)
-	if (
-		bound >= left + 3 and punct(tokens, bound - 2, ".") and tokens[bound - 1].value in ("bind", "bindv")
-		and args is not None and args[0] == args[1]
-	):
-		opening, close = bound, end - 1
-		args = _argument_vector(tokens, groups, opening + 1, close, int(tokens[bound - 1].value == "bindv"))
-		left, end = ungroup(tokens, groups, left, bound - 2)
 	if left >= end or _receiver_start(tokens, pairs, end) != left:
 		return None
 	return _Invocation(start, (left, end), opening, close, stop, args, dispatched, unknown)
@@ -773,15 +805,16 @@ def _invocation(
 
 def _callable_member(
 	tokens: list[SourceToken], groups: dict[int, int], left: int, end: int, scope: Scope,
-) -> tuple[int, str] | None:
-	"""Parse a two-argument constructor. A dynamic method remains an Object.call access."""
-	if tokens[left].value != "Callable" or groups.get(left + 1) != end - 1:
+) -> tuple[int, int, str] | None:
+	"""A dynamic method remains an Object.call access."""
+	opening = _constructor_open(tokens, groups, left, end)
+	if opening is None:
 		return None
 	last = end - 1 - int(punct(tokens, end - 2, ","))
-	comma = next((i for i in _level(tokens, left + 2) if punct(tokens, i, ",")), last)
+	comma = next((i for i in _level(tokens, opening + 1) if punct(tokens, i, ",")), last)
 	if comma + 1 >= last:
 		return None
-	return comma, _method_name(tokens, groups, scope, comma + 1, last)
+	return opening + 1, comma, _method_name(tokens, groups, scope, comma + 1, last)
 
 
 def _method_name(tokens: list[SourceToken], groups: dict[int, int], scope: Scope, first: int, last: int) -> str:
@@ -844,7 +877,7 @@ def immediate_calls(
 		# Plain identifier calls already have the canonical shape.
 		if tokens[opening - 1].kind == "identifier" and tokens[opening - 1].value not in ("call", "callv"):
 			continue
-		call = _invocation(tokens, pairs, groups, opening, receiver)
+		call = _invocation(tokens, pairs, groups, opening, receiver, scope)
 		if not call:
 			continue
 		left, end = call.target
@@ -853,14 +886,14 @@ def immediate_calls(
 		line = tokens[opening].line
 		constructor = _callable_member(tokens, groups, left, end, scope)
 		if constructor:
-			comma, method = constructor
+			first, comma, method = constructor
 			if forwarded := object_member(tokens, groups, scope, method, call.arguments):
 				method, arguments = forwarded
 				call = replace(call, arguments=arguments)
 			# Keep the original receiver grouped. Never distribute a method over only
 			# the last branch of a conditional expression.
 			replacements[left] = SourceToken("punctuation", "(", tokens[left].line)
-			omit.add(left + 1)
+			omit.update(range(left + 1, first))
 			replacements[comma] = SourceToken("punctuation", ")", line)
 			if method:
 				omit.update(range(comma + 1, end - 2))
