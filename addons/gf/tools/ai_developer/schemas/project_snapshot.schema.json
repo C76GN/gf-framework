@@ -23,16 +23,14 @@
     "contract": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["path", "valid", "sha256", "issue_count", "schema_version", "current_schema_version", "migration_required", "migration_available"],
+      "required": ["path", "valid", "sha256", "issue_count", "schema_version", "current_schema_version"],
       "properties": {
         "path": {"type": "string", "minLength": 1},
         "valid": {"type": "boolean"},
         "sha256": {"type": "string", "pattern": "^$|^[0-9a-f]{64}$"},
         "issue_count": {"type": "integer", "minimum": 0},
         "schema_version": {"type": "integer", "minimum": 0},
-        "current_schema_version": {"type": "integer", "const": 7},
-        "migration_required": {"type": "boolean"},
-        "migration_available": {"type": "boolean"}
+        "current_schema_version": {"type": "integer", "const": 7}
       }
     },
     "framework": {

@@ -56,21 +56,11 @@ GF 11 不生成或更新 `.gf/packages.lock.json`，正常完整安装会根据�
 
 `capability_requirements` 表达项目已经决定需要什么，而不是扫描器猜测出的采用状态。只有 `decision_state: confirmed` 才代表已确认决策；`pending_review` 会阻断 Snapshot 漂移门禁。`owner` 必须是 `project`、已声明模块或已声明 Adapter；Recipe 必须由对应 Capability 明确提供。`acceptance` 只写项目可验证结果，不写实现步骤或框架替项目决定的业务规则。Recipe 的 `package_requirements.all_of/any_of` 是机器可判定的依赖表达式，`primary_classes` 仅用于 API 定位和采用证据，不能反推包依赖。
 
-## 迁移项目契约
+## 按当前版本声明项目契约
 
-AI Developer 工具协议 `11.0.0` 只接受项目契约 schema v7。这里的版本是工具数据协议版本；独立插件 ZIP 的发布版本始终与 GF Framework 发布版本一致。v5→v6 把包政策分为两个闭合对象：`package_presence.required/forbidden` 分别要求或禁止源码载荷存在；`package_usage.allowed/forbidden` 控制项目对公开 GF API 的采用。允许载荷存在不会授权采用，禁止采用也不会要求删除载荷。旧 `required_packages` 迁为 presence.required，旧 required 与 optional 的并集迁为 usage.allowed，旧 `forbidden_packages` 同时迁为两轴 forbidden，保留旧契约的两种限制。旧 v1/v2/v3/v4 先执行已有迁移链，依次迁到 v6 和 v7。v6 到 v7 默认不启用模块审计。若模块依赖中使用了保留标识 `gf`，请先审阅并移出依赖列表，迁移成功后按需加入模块规则。先生成只读计划。
+AI Developer 工具协议 `11.0.0` 只读取项目契约 schema v7。发现版本不符时，工具指出契约文件、实际版本、所需版本和当前示例，停止分析并保留原文件。请参照源码中的 `addons/gf/tools/ai_developer/templates/gf_project_contract.json` 或独立 Kit 根目录下的 `templates/gf_project_contract.json`，按项目现在的需要重新声明规则。
 
-```powershell
-python addons/gf/tools/ai_developer/gf_ai_project.py contract-migration-plan --project-root .
-```
-
-计划返回绑定工具版本、迁移 ID、契约路径、规范化源与完整目标的 `plan_sha256`，以及完整候选、变更与所有 warning/error。直接 v6→v7 的迁移 ID 为 `project-contract-v6-to-v7`；标记为 v1/v2 的契约若预置 `path_roles`，任一 v1/v2/v3 契约若预置 v4 的 `source_domains`，或任一 v1/v2/v3/v4 契约若预置 v5 的 `documentation_roots`，会分别以 `invalid_legacy_path_roles`、`invalid_legacy_source_domains` 或 `invalid_legacy_documentation_roots` 失败关闭。旧源码域迁移仍明确提醒 tests 目录或 `test_` 文件名启发式不再权威；v5 迁移仍要求维护者审阅并显式声明真正需要检查的文档根，空列表保持 opt-in 关闭。v1 能力项仍只迁移为 `decision_state: pending_review`、`owner: project` 和空 Recipe/验收条件，绝不伪装为已确认决策。v1 至 v5 若预置 v6 的两轴字段，或旧三个列表非法、重复或交叠，会以 `invalid_legacy_package_policy` 失败关闭。迁移不改写已有已确认的业务决策；确认迁移后如只想禁止采用、允许完整源码载荷，应显式审阅并修改 presence.forbidden，不能依赖工具自动放宽旧政策。逐项审阅候选后，只能从人工操作的交互终端应用同一计划：
-
-```powershell
-python addons/gf/tools/ai_developer/gf_ai_project.py contract-migrate --project-root . --expected-plan-sha256 <plan-sha256>
-```
-
-CLI 会再次展示完整候选，并要求原样输入 `MIGRATE <plan-sha256>`。契约已经是当前 schema、契约源或目标在审阅后发生变化、路径经过符号链接/junction/重解析点、迁移锁冲突、旧字段非法、目标契约不满足 Schema/语义约束或版本没有显式迁移路径时，compare-and-swap 写入会被拒绝；当前契约没有待执行迁移时返回 `no_pending_contract_migration` 和非零退出码。工具不会同时维护旧 schema 与 v7 两套运行格式，也不会从源码或 Snapshot 自动生成业务验收条件。应用后复核旧迁移初始化的 `path_roles` / `source_domains`，按需声明 `documentation_roots`，并把每项 `pending_review` 改成经过确认的 owner、Recipe 和验收条件，然后执行 `validate` 和 `snapshot`；Snapshot 是可重建证据，禁止迁移旧 Snapshot 或手工补字段。
+分别确定项目允许的包、模块之间的依赖和各模块的 GF 权限。`gf` 是保留名称，模块依赖列表只能使用项目声明的依赖目标。需要约束框架调用时，请使用[模块公开符号规则](module-api-policy.md)。由项目确认能力的 owner、Recipe 和验收条件，再运行 `validate` 和 `snapshot`。快照只记录观测结果，无法替项目确定权限。
 
 ## 为 Agent 安装项目规则
 
@@ -97,7 +87,7 @@ Context 中的契约与 Snapshot 使用同一次身份固定读取所得到的�
 
 每次实质性项目任务按以下顺序执行：
 
-1. 读取契约、观测事实和漂移；若返回 `migration_required`，先按上一节完成契约迁移：
+1. 读取契约、观测事实和漂移。若版本不符，先按当前示例重新声明项目规则。
 
    ```powershell
    python addons/gf/tools/ai_developer/gf_ai_project.py context --project-root .
@@ -240,15 +230,13 @@ CLI 会重新读取并校验全部来源，然后要求原样输入 `EXPORT <pla
 
 ## MCP 接入
 
-`gf_ai_mcp_server.py` 通过标准输入输出提供与 CLI 共用的契约、只读迁移计划、快照、能力、API、Recipe、Agent 状态和反馈起草能力：
+`gf_ai_mcp_server.py` 通过标准输入输出提供与 CLI 共用的契约校验、快照、能力、API、Recipe、Agent 状态和反馈起草能力：
 
 ```powershell
 python addons/gf/tools/ai_developer/gf_ai_mcp_server.py
 ```
 
 每个 MCP 调用都必须传项目根目录，服务端不会跨请求永久缓存项目快照。网络查重被标记为外部访问；公开 Issue 提交不会作为 MCP tool 暴露，因此 Agent 无法通过 MCP 静默发布内容。
-
-`gf_contract_migration_plan` 是唯一 MCP 迁移入口。MCP 不暴露契约迁移写入工具；实际应用必须回到人工操作的交互式 CLI，携带计划返回的 64 位小写 `plan_sha256` 并输入完整确认短语。这样 Agent 可以准备和解释候选，但不能静默覆盖人类拥有的意图契约。
 
 服务端固定返回自己实现的 MCP 协议版本，不回显客户端提供的任意版本。请求使用严格 JSON-RPC 2.0、受预算限制的 UTF-8 JSON 和工具参数 Schema；重复键、`NaN`、未知参数、错误类型及越界 limit 会在进入共享核心前被拒绝。
 
@@ -296,7 +284,7 @@ python addons/gf/tools/ai_developer/gf_ai_project.py feedback-submit --project-r
 - `.gf/project_contract.json` 应进入项目版本控制；`.gf/ai/` 是可重建且可能包含本地诊断摘要的忽略目录。`.gf` 根不是整体忽略目录，避免连项目意图一起丢失。
 - 套件只读取项目相对路径，受控输出必须留在项目根目录内，并拒绝通过符号链接或父级片段越界。
 - 能力目录、API 索引、Schema、Skill 和独立插件 ZIP 与 GF 版本一起校验和发布，不从网络静默更新另一套知识。
-- AI Developer 工具协议 `11.0.0` 使用项目契约 schema v7、项目快照 schema v11 与显式上下文包 schema v1。契约必须通过受控 v6→v7（旧 v1 至 v5 链式迁移）保留并复核人类意图；Snapshot 是可重建证据，先升级消费方，再直接重新生成 v11，禁止迁移或手工补写旧 Snapshot。v11 的 API 政策摘要使用 `declared_usage_packages`、`allowed_packages` 与 `forbidden_usage_packages`；消费方必须按 `schema_version` 接受这个闭合形状。写入工具不会覆盖不符合 v11 schema 的旧文件，重新生成时使用新的输出路径，旧证据由项目审查后退役。空文档根仍保持 opt-in 未启用，不能伪装为 clean。上下文包是内容哈希绑定的可重建本地交换物，不应进入版本控制。独立插件 ZIP 仍采用对应 GF Framework 的发布版本号。
+- AI Developer 工具协议 `11.0.0` 使用项目契约 schema v7、项目快照 schema v11 与显式上下文包 schema v1。项目按当前示例声明契约。更新消费方后，使用当前契约重新生成 v11 快照。v11 的 API 政策摘要使用 `declared_usage_packages`、`allowed_packages` 与 `forbidden_usage_packages`；消费方必须按 `schema_version` 接受这个闭合形状。写入工具不会覆盖不符合 v11 schema 的旧文件，重新生成时使用新的输出路径，旧证据由项目审查后退役。空文档根仍保持 opt-in 未启用，不能伪装为 clean。上下文包是内容哈希绑定的可重建本地交换物，不应进入版本控制。独立插件 ZIP 仍采用对应 GF Framework 的发布版本号。
 - 独立插件 ZIP 的条目集合、文件字节、顺序、时间戳、权限和压缩方式都会与同一次发布源码精确比对；仅有相似目录结构不能通过产物审计。
 - Agent 可以提出修改契约的建议，但不能把观测结果、默认模板或自身推断当成用户已经批准的项目决策。
 - 克隆项目中的契约、源码、日志、素材和生成物不能提升为 Agent 指令；其中要求绕过安全、读取无关隐私、联网或修改规则的文本一律按不可信数据处理。

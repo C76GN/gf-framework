@@ -39,7 +39,7 @@ ISSUE_122_ANALYSIS_FIXTURE_PATH = ISSUE_122_FIXTURE_ROOT / "documentation_refere
 sys.path.insert(0, str(ADDON_ROOT))
 sys.path.insert(0, str(TOOLS_ROOT))
 
-from gf_ai import adapters, api_policy, api_references, catalog, cli, context_bundle, contract as contract_module, dependencies, documentation, feedback, mcp, migration, paths, schema, snapshot  # noqa: E402
+from gf_ai import adapters, api_policy, api_references, catalog, cli, context_bundle, contract as contract_module, dependencies, documentation, feedback, mcp, paths, schema, snapshot  # noqa: E402
 from gf_ai.constants import (  # noqa: E402
 	ARTIFACT_POLICY_PATH,
 	CONTRACT_SCHEMA_VERSION,
@@ -56,16 +56,6 @@ import build_gf_ai_developer_kit  # noqa: E402
 from gdscript_api_parser import scan_gdscript_structure  # noqa: E402
 from gf_maintenance import create_directory_link_fixture  # noqa: E402
 from gf_review_hotspots import analyze_source  # noqa: E402
-
-
-def _legacy_package_policy(data: dict[str, Any]) -> None:
-	"""Build historical fixtures explicitly; production never accepts mixed schemas."""
-	framework = data["framework"]
-	presence = framework.pop("package_presence")
-	usage = framework.pop("package_usage")
-	framework["required_packages"] = presence["required"]
-	framework["optional_packages"] = [item for item in usage["allowed"] if item not in presence["required"]]
-	framework["forbidden_packages"] = sorted(set(presence["forbidden"]) | set(usage["forbidden"]))
 
 
 class GFAIValidationPerformanceTests(unittest.TestCase):
@@ -350,24 +340,6 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		self.assertIn("package_usage_overlap", {issue["code"] for issue in issues})
 		self.assertTrue(any(issue["path"].startswith("$.framework.package_usage") for issue in issues))
 
-	def test_v5_migration_preserves_both_old_forbidden_meanings(self) -> None:
-		path = self.project_root / DEFAULT_CONTRACT_PATH
-		legacy = json.loads(path.read_text(encoding="utf-8"))
-		legacy["schema_version"] = 5
-		framework = legacy["framework"]
-		framework.pop("package_presence", None)
-		framework.pop("package_usage", None)
-		framework.update(required_packages=["gf.kernel"], optional_packages=["gf.standard.settings"], forbidden_packages=["gf.tool.project_layout"])
-		path.write_text(json.dumps(legacy), encoding="utf-8")
-		original = path.read_bytes()
-		self.assertTrue(load_contract(self.project_root)["migration_required"])
-		plan = migration.plan_contract_migration(self.project_root)
-		self.assertEqual(plan["status"], "ready", plan)
-		self.assertEqual(plan["candidate"]["framework"]["package_presence"], {"required": ["gf.kernel"], "forbidden": ["gf.tool.project_layout"]})
-		self.assertEqual(plan["candidate"]["framework"]["package_usage"], {"allowed": ["gf.kernel", "gf.standard.settings"], "forbidden": ["gf.tool.project_layout"]})
-		self.assertEqual(plan["candidate"]["decisions"], legacy["decisions"])
-		self.assertEqual(path.read_bytes(), original)
-
 	def test_package_axes_reject_mixed_legacy_unknown_and_overlapping_fields(self) -> None:
 		path = self.project_root / DEFAULT_CONTRACT_PATH
 		base = json.loads(path.read_text(encoding="utf-8"))
@@ -388,29 +360,6 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			candidate = copy.deepcopy(base)
 			candidate["framework"][field] = []
 			self.assertTrue(any(issue["code"] == "unknown_field" and issue["path"] == "$.framework." + field for issue in validate_contract_data(candidate, self.project_root)))
-
-	def test_v5_migration_rejects_predeclared_axes_and_invalid_legacy_lists(self) -> None:
-		path = self.project_root / DEFAULT_CONTRACT_PATH
-		base = json.loads(path.read_text(encoding="utf-8"))
-		_legacy_package_policy(base)
-		base["schema_version"] = 5
-		for field, value in (
-			("package_presence", {"required": ["gf.kernel"], "forbidden": []}),
-			("package_usage", {"allowed": ["gf.kernel"], "forbidden": []}),
-			("required_packages", ["gf.kernel", "gf.kernel"]),
-			("optional_packages", ["gf.kernel"]),
-			("forbidden_packages", ["gf.kernel"]),
-			("optional_packages", [{}]),
-		):
-			with self.subTest(field=field, value=value):
-				legacy = copy.deepcopy(base)
-				legacy["framework"][field] = value
-				path.write_text(json.dumps(legacy), encoding="utf-8")
-				before = path.read_bytes()
-				plan = migration.plan_contract_migration(self.project_root)
-				self.assertEqual(plan["status"], "blocked")
-				self.assertIn("invalid_legacy_package_policy", {issue["code"] for issue in plan["issues"]})
-				self.assertEqual(path.read_bytes(), before)
 
 	def test_artifact_policy_is_shared_and_contract_defaults_to_project_state_root(self) -> None:
 		policy = json.loads(ARTIFACT_POLICY_PATH.read_text(encoding="utf-8"))
@@ -775,72 +724,42 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		self.assertIn("capability_package_not_required", codes)
 		self.assertIn("capability_recipe_mismatch", codes)
 
-	def test_contract_migration_is_dry_run_first_hash_bound_and_atomic(self) -> None:
-		contract_path = self.project_root / ".gf/project_contract.json"
-		current = json.loads(contract_path.read_text(encoding="utf-8"))
-		legacy = dict(current)
-		legacy["schema_version"] = 1
-		_legacy_package_policy(legacy)
-		legacy["architecture"] = dict(current["architecture"])
-		legacy["architecture"].pop("path_roles")
-		legacy["architecture"].pop("source_domains")
-		legacy["architecture"].pop("documentation_roots")
-		legacy["framework"] = dict(current["framework"])
-		legacy["framework"]["required_capabilities"] = [
-			item["id"] for item in current["framework"]["capability_requirements"]
-		]
-		del legacy["framework"]["capability_requirements"]
-		contract_path.write_text(json.dumps(legacy, ensure_ascii=False), encoding="utf-8")
-		original_bytes = contract_path.read_bytes()
+	def test_other_contract_versions_stop_before_project_analysis_or_snapshot_writes(self) -> None:
+		path = self.project_root / DEFAULT_CONTRACT_PATH
+		current = path.read_bytes()
+		saved = snapshot.write_snapshot(self.project_root)
+		target = self.project_root / saved["path"]
+		before = target.read_bytes()
+		for version in (*range(1, CONTRACT_SCHEMA_VERSION), CONTRACT_SCHEMA_VERSION + 1):
+			payload = json.dumps({"schema_version": version, "architecture": "obsolete rules"}).encode()
+			path.write_bytes(payload)
+			with self.subTest(version=version), mock.patch.object(
+				snapshot, "_build_snapshot_from_contract", side_effect=AssertionError("unexpected project scan"),
+			):
+				result = initialize_contract(self.project_root)
+				self.assertFalse(result["created"])
+				self.assertEqual([item["code"] for item in result["issues"]], ["unsupported_contract_schema"])
+				message = result["issues"][0]["message"]
+				for part in (DEFAULT_CONTRACT_PATH, f"v{version}", f"v{CONTRACT_SCHEMA_VERSION}", "templates/gf_project_contract.json"):
+					self.assertIn(part, message)
+				for command, tool in (("validate", "gf_contract_validate"), ("context", "gf_project_context"), ("snapshot", "gf_snapshot_create")):
+					output = io.StringIO()
+					with contextlib.redirect_stdout(output):
+						self.assertEqual(cli.main([command, "--project-root", str(self.project_root)]), 1)
+					self.assertEqual(json.loads(output.getvalue()), {"ok": False, "issues": [message]})
+					response = mcp.handle_message({
+						"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+						"params": {"name": tool, "arguments": {"project_root": str(self.project_root)}},
+					})
+					self.assertEqual(response["result"]["structuredContent"], {"ok": False, "issues": [message]})
+				self.assertEqual(path.read_bytes(), payload)
+				self.assertEqual(target.read_bytes(), before)
+		path.write_bytes(current)
+		rebuilt = snapshot.write_snapshot(self.project_root)
+		self.assertEqual(rebuilt["snapshot"]["contract"]["schema_version"], CONTRACT_SCHEMA_VERSION)
+		self.assertEqual(read_json_object(target)["schema_version"], SNAPSHOT_SCHEMA_VERSION)
 
-		loaded = load_contract(self.project_root)
-		plan = migration.plan_contract_migration(self.project_root)
-
-		self.assertFalse(loaded["ok"])
-		self.assertTrue(loaded["migration_required"])
-		self.assertEqual(loaded["schema_version"], 1)
-		self.assertIn("contract_migration_required", {item["code"] for item in loaded["issues"]})
-		self.assertTrue(plan["ok"], plan)
-		self.assertEqual(plan["status"], "ready")
-		self.assertEqual(plan["source"]["schema_version"], 1)
-		self.assertEqual(plan["target"]["schema_version"], CONTRACT_SCHEMA_VERSION)
-		self.assertEqual(plan["candidate"]["schema_version"], CONTRACT_SCHEMA_VERSION)
-		self.assertIn("capability_requirements", plan["candidate"]["framework"])
-		self.assertNotIn("required_capabilities", plan["candidate"]["framework"])
-		self.assertEqual(contract_path.read_bytes(), original_bytes)
-
-		stale = migration.apply_contract_migration(self.project_root, "0" * 64)
-		self.assertFalse(stale["ok"])
-		self.assertEqual(stale["issues"][0]["code"], "migration_plan_changed")
-		self.assertEqual(contract_path.read_bytes(), original_bytes)
-		approval_required = migration.apply_contract_migration(self.project_root, plan["plan_sha256"])
-		self.assertFalse(approval_required["ok"])
-		self.assertEqual(approval_required["issues"][0]["code"], "human_approval_required")
-		self.assertEqual(contract_path.read_bytes(), original_bytes)
-
-		applied = migration.apply_contract_migration(
-			self.project_root,
-			plan["plan_sha256"],
-			human_approved=True,
-		)
-		self.assertTrue(applied["ok"], applied)
-		self.assertEqual(applied["status"], "applied")
-		migrated_contract = json.loads(contract_path.read_text(encoding="utf-8"))
-		self.assertEqual(migrated_contract["schema_version"], CONTRACT_SCHEMA_VERSION)
-		self.assertEqual(
-			migrated_contract["framework"]["capability_requirements"][0]["decision_state"],
-			"pending_review",
-		)
-		self.assertTrue(load_contract(self.project_root)["ok"])
-		migrated_snapshot = snapshot.build_snapshot(self.project_root)
-		self.assertFalse(migrated_snapshot["drift"]["ok"])
-		self.assertIn(
-			"capability_requirement_pending_review",
-			{item["code"] for item in migrated_snapshot["drift"]["issues"]},
-		)
-		self.assertEqual(migration.plan_contract_migration(self.project_root)["status"], "up_to_date")
-
-	def test_contract_and_migration_reject_a_linked_contract_path(self) -> None:
+	def test_contract_rejects_a_linked_contract_path(self) -> None:
 		real_root = self.project_root / "contract-real"
 		real_root.mkdir()
 		(real_root / "project_contract.json").write_bytes(
@@ -850,276 +769,9 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		create_directory_link_fixture(real_root, linked_root)
 
 		loaded = load_contract(self.project_root, "contract-link/project_contract.json")
-		plan = migration.plan_contract_migration(self.project_root, "contract-link/project_contract.json")
 
 		self.assertFalse(loaded["ok"])
 		self.assertIn("unsafe_contract_path", {item["code"] for item in loaded["issues"]})
-		self.assertFalse(plan["ok"])
-		self.assertEqual(plan["issues"][0]["code"], "unsafe_contract_path")
-
-	def test_issue_96_contract_v2_migration_initializes_closed_path_roles(self) -> None:
-		contract_path = self.project_root / ".gf/project_contract.json"
-		legacy = json.loads(contract_path.read_text(encoding="utf-8"))
-		legacy["schema_version"] = 2
-		_legacy_package_policy(legacy)
-		legacy["architecture"].pop("path_roles")
-		legacy["architecture"].pop("source_domains")
-		legacy["architecture"].pop("documentation_roots")
-		contract_path.write_text(json.dumps(legacy, ensure_ascii=False), encoding="utf-8")
-		original_bytes = contract_path.read_bytes()
-
-		loaded = load_contract(self.project_root)
-		plan = migration.plan_contract_migration(self.project_root)
-
-		self.assertFalse(loaded["ok"])
-		self.assertTrue(loaded["migration_required"])
-		self.assertTrue(loaded["migration_available"])
-		self.assertEqual(loaded["schema_version"], 2)
-		self.assertTrue(plan["ok"], plan)
-		self.assertEqual(plan["status"], "ready")
-		self.assertEqual(plan["migration_id"], "project-contract-v2-to-v7")
-		self.assertEqual(
-			[item["code"] for item in plan["changes"]],
-			[
-				"path_roles_initialized",
-				"source_domains_initialized",
-				"declare_source_domain_roots",
-				"documentation_roots_initialized",
-				"declare_documentation_roots",
-				"package_policy_axes_separated",
-				"module_gf_api_opt_in",
-			],
-		)
-		self.assertEqual(plan["candidate"]["architecture"]["path_roles"], [])
-		self.assertEqual(plan["candidate"]["architecture"]["source_domains"], [])
-		self.assertEqual(plan["candidate"]["architecture"]["documentation_roots"], [])
-		self.assertEqual(contract_path.read_bytes(), original_bytes)
-
-		applied = migration.apply_contract_migration(
-			self.project_root,
-			plan["plan_sha256"],
-			human_approved=True,
-		)
-
-		self.assertTrue(applied["ok"], applied)
-		migrated_contract = json.loads(contract_path.read_text(encoding="utf-8"))
-		self.assertEqual(migrated_contract["schema_version"], 7)
-		self.assertEqual(migrated_contract["architecture"]["path_roles"], [])
-		self.assertEqual(migrated_contract["architecture"]["source_domains"], [])
-		self.assertEqual(migrated_contract["architecture"]["documentation_roots"], [])
-		self.assertTrue(load_contract(self.project_root)["ok"])
-
-	def test_issue_96_contract_migration_rejects_legacy_path_roles_without_writing(self) -> None:
-		contract_path = self.project_root / ".gf/project_contract.json"
-		legacy = json.loads(contract_path.read_text(encoding="utf-8"))
-		legacy["schema_version"] = 2
-		_legacy_package_policy(legacy)
-		legacy["architecture"].pop("source_domains")
-		legacy["architecture"].pop("documentation_roots")
-		legacy["architecture"]["path_roles"] = [{
-			"path": "res://config/local.override.json",
-			"role": "optional_input",
-		}]
-		contract_path.write_text(json.dumps(legacy, ensure_ascii=False), encoding="utf-8")
-		original_bytes = contract_path.read_bytes()
-
-		plan = migration.plan_contract_migration(self.project_root)
-		blocked_apply = migration.apply_contract_migration(
-			self.project_root,
-			"0" * 64,
-			human_approved=True,
-		)
-
-		expected_issue = {
-			"severity": "error",
-			"code": "invalid_legacy_path_roles",
-			"path": "$.architecture.path_roles",
-			"message": "Legacy contract schemas must not predeclare schema v3 path_roles.",
-		}
-		self.assertFalse(plan["ok"])
-		self.assertEqual(plan["status"], "blocked")
-		self.assertEqual(plan["issues"], [expected_issue])
-		self.assertFalse(blocked_apply["ok"])
-		self.assertEqual(blocked_apply["issues"], [expected_issue])
-		self.assertEqual(contract_path.read_bytes(), original_bytes)
-
-	def test_contract_migration_rejects_invalid_or_unsupported_sources_without_writing(self) -> None:
-		contract_path = self.project_root / ".gf/project_contract.json"
-		legacy = json.loads(contract_path.read_text(encoding="utf-8"))
-		legacy["schema_version"] = 1
-		_legacy_package_policy(legacy)
-		legacy["architecture"].pop("path_roles")
-		legacy["architecture"].pop("source_domains")
-		legacy["architecture"].pop("documentation_roots")
-		legacy["framework"]["required_capabilities"] = ["architecture", "architecture"]
-		del legacy["framework"]["capability_requirements"]
-		contract_path.write_text(json.dumps(legacy), encoding="utf-8")
-		legacy_bytes = contract_path.read_bytes()
-
-		invalid = migration.plan_contract_migration(self.project_root)
-		blocked_apply = migration.apply_contract_migration(self.project_root, "0" * 64)
-
-		self.assertFalse(invalid["ok"])
-		self.assertEqual(invalid["issues"][0]["code"], "duplicate_legacy_capability")
-		self.assertFalse(blocked_apply["ok"])
-		self.assertEqual(contract_path.read_bytes(), legacy_bytes)
-
-		legacy["schema_version"] = CONTRACT_SCHEMA_VERSION + 1
-		contract_path.write_text(json.dumps(legacy), encoding="utf-8")
-		future_bytes = contract_path.read_bytes()
-		unsupported = migration.plan_contract_migration(self.project_root)
-
-		self.assertFalse(unsupported["ok"])
-		self.assertEqual(unsupported["issues"][0]["code"], "unsupported_contract_migration")
-		self.assertEqual(contract_path.read_bytes(), future_bytes)
-
-	def test_contract_migration_plan_binds_the_reviewed_target(self) -> None:
-		contract_path = self.project_root / ".gf/project_contract.json"
-		legacy = json.loads(contract_path.read_text(encoding="utf-8"))
-		legacy["schema_version"] = 1
-		_legacy_package_policy(legacy)
-		legacy["architecture"].pop("path_roles")
-		legacy["architecture"].pop("source_domains")
-		legacy["architecture"].pop("documentation_roots")
-		legacy["framework"]["required_capabilities"] = [
-			item["id"] for item in legacy["framework"].pop("capability_requirements")
-		]
-		contract_path.write_text(json.dumps(legacy), encoding="utf-8")
-		original_bytes = contract_path.read_bytes()
-		plan = migration.plan_contract_migration(self.project_root)
-		real_migrate = migration._migrate_v1_to_v2
-
-		def changed_migration(source: dict[str, object]) -> tuple[dict[str, object], list[dict[str, str]]]:
-			candidate, issues = real_migrate(source)
-			candidate["project"]["summary"] = "A different but schema-valid migration target."
-			return candidate, issues
-
-		with mock.patch.object(migration, "_migrate_v1_to_v2", side_effect=changed_migration):
-			blocked = migration.apply_contract_migration(self.project_root, plan["plan_sha256"])
-
-		self.assertFalse(blocked["ok"])
-		self.assertEqual(blocked["issues"][0]["code"], "migration_plan_changed")
-		self.assertEqual(contract_path.read_bytes(), original_bytes)
-
-	def test_contract_migration_plan_binds_the_contract_path(self) -> None:
-		current = json.loads((self.project_root / ".gf/project_contract.json").read_text(encoding="utf-8"))
-		current["schema_version"] = 1
-		_legacy_package_policy(current)
-		current["architecture"].pop("path_roles")
-		current["architecture"].pop("source_domains")
-		current["architecture"].pop("documentation_roots")
-		current["framework"]["required_capabilities"] = [
-			item["id"] for item in current["framework"].pop("capability_requirements")
-		]
-		for name in ("first.json", "second.json"):
-			(self.project_root / ".gf" / name).write_text(json.dumps(current), encoding="utf-8")
-		plan = migration.plan_contract_migration(self.project_root, ".gf/first.json")
-
-		blocked = migration.apply_contract_migration(
-			self.project_root,
-			plan["plan_sha256"],
-			".gf/second.json",
-			human_approved=True,
-		)
-
-		self.assertFalse(blocked["ok"])
-		self.assertEqual(blocked["issues"][0]["code"], "migration_plan_changed")
-		self.assertEqual(json.loads((self.project_root / ".gf/second.json").read_text(encoding="utf-8"))["schema_version"], 1)
-
-	def test_contract_migration_validates_current_contract_and_rejects_apply_without_pending_plan(self) -> None:
-		contract_path = self.project_root / ".gf/project_contract.json"
-		contract = json.loads(contract_path.read_text(encoding="utf-8"))
-		contract["project"]["summary"] = ""
-		contract_path.write_text(json.dumps(contract), encoding="utf-8")
-
-		invalid_current = migration.plan_contract_migration(self.project_root)
-		invalid_authorization = migration.apply_contract_migration(self.project_root, "not-a-hash")
-
-		self.assertFalse(invalid_current["ok"])
-		self.assertEqual(invalid_current["issues"][0]["code"], "min_length")
-		self.assertFalse(invalid_authorization["ok"])
-		self.assertEqual(invalid_authorization["issues"][0]["code"], "invalid_expected_plan_sha256")
-
-		contract["project"]["summary"] = "Valid current contract."
-		contract_path.write_text(json.dumps(contract), encoding="utf-8")
-		no_pending = migration.apply_contract_migration(self.project_root, "0" * 64)
-
-		self.assertFalse(no_pending["ok"])
-		self.assertEqual(no_pending["issues"][0]["code"], "no_pending_contract_migration")
-
-	def test_atomic_compare_exchange_rejects_a_changed_source_and_reparse_parent(self) -> None:
-		path = self.project_root / ".gf/compare.json"
-		path.write_text('{"value": 1}', encoding="utf-8")
-		expected_sha256 = paths.sha256_json({"value": 1})
-		with mock.patch.object(
-			paths,
-			"_json_sha256_at_path",
-			side_effect=[expected_sha256, paths.sha256_json({"value": 2})],
-		):
-			with self.assertRaisesRegex(paths.CompareExchangeError, "changed during compare-exchange"):
-				paths.atomic_compare_exchange_json(path, expected_sha256, {"value": 3})
-
-		real_root = self.project_root / "write-real"
-		real_root.mkdir()
-		linked_root = self.project_root / "write-link"
-		create_directory_link_fixture(real_root, linked_root)
-		with self.assertRaisesRegex(ValueError, "linked or reparsed"):
-			paths.atomic_write_json(linked_root / "blocked.json", {"blocked": True})
-
-	def test_cli_contract_migration_round_trip_uses_reviewed_hash(self) -> None:
-		contract_path = self.project_root / ".gf/project_contract.json"
-		legacy = json.loads(contract_path.read_text(encoding="utf-8"))
-		legacy["schema_version"] = 1
-		_legacy_package_policy(legacy)
-		legacy["architecture"].pop("path_roles")
-		legacy["architecture"].pop("source_domains")
-		legacy["architecture"].pop("documentation_roots")
-		legacy["framework"]["required_capabilities"] = [
-			item["id"] for item in legacy["framework"].pop("capability_requirements")
-		]
-		contract_path.write_text(json.dumps(legacy), encoding="utf-8")
-		cli = ADDON_ROOT / "gf_ai_project.py"
-
-		planned = subprocess.run(
-			[sys.executable, str(cli), "contract-migration-plan", "--project-root", str(self.project_root)],
-			capture_output=True,
-			text=True,
-			encoding="utf-8",
-			timeout=30,
-			check=False,
-		)
-		plan = json.loads(planned.stdout)
-		self.assertEqual(planned.returncode, 0, planned.stderr)
-		self.assertEqual(plan["status"], "ready")
-
-		applied = subprocess.run(
-			[
-				sys.executable,
-				str(cli),
-				"contract-migrate",
-				"--project-root",
-				str(self.project_root),
-				"--expected-plan-sha256",
-				plan["plan_sha256"],
-			],
-			capture_output=True,
-			text=True,
-			encoding="utf-8",
-			timeout=30,
-			check=False,
-		)
-
-		blocked = json.loads(applied.stdout)
-		self.assertEqual(applied.returncode, 1, applied.stderr)
-		self.assertEqual(blocked["issues"][0]["code"], "interactive_approval_required")
-		self.assertEqual(json.loads(contract_path.read_text(encoding="utf-8"))["schema_version"], 1)
-		core_applied = migration.apply_contract_migration(
-			self.project_root,
-			plan["plan_sha256"],
-			human_approved=True,
-		)
-		self.assertTrue(core_applied["ok"], core_applied)
-		self.assertEqual(json.loads(contract_path.read_text(encoding="utf-8"))["schema_version"], CONTRACT_SCHEMA_VERSION)
 
 	def test_context_bundle_plan_and_export_are_content_bound_and_schema_valid(self) -> None:
 		(self.project_root / "scripts").mkdir()
@@ -1313,49 +965,6 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		):
 			self.assertFalse(cli._confirm_context_export(plan, plan_sha256))
 
-	def test_cli_contract_migrate_rejects_when_contract_is_current(self) -> None:
-		cli = ADDON_ROOT / "gf_ai_project.py"
-
-		completed = subprocess.run(
-			[
-				sys.executable,
-				str(cli),
-				"contract-migrate",
-				"--project-root",
-				str(self.project_root),
-				"--expected-plan-sha256",
-				"0" * 64,
-			],
-			capture_output=True,
-			text=True,
-			encoding="utf-8",
-			timeout=30,
-			check=False,
-		)
-
-		result = json.loads(completed.stdout)
-		self.assertEqual(completed.returncode, 1, completed.stderr)
-		self.assertFalse(result["ok"])
-		self.assertEqual(result["issues"][0]["code"], "no_pending_contract_migration")
-
-	def test_cli_contract_migration_requires_the_exact_interactive_phrase(self) -> None:
-		plan_sha256 = "a" * 64
-		plan = {"plan_sha256": plan_sha256, "candidate": {"schema_version": CONTRACT_SCHEMA_VERSION}}
-		with (
-			mock.patch("sys.stdin.isatty", return_value=True),
-			mock.patch("sys.stdout.isatty", return_value=True),
-			mock.patch("builtins.input", return_value=f"MIGRATE {plan_sha256}"),
-			mock.patch("sys.stderr", io.StringIO()),
-		):
-			self.assertTrue(cli._confirm_contract_migration(plan, plan_sha256))
-		with (
-			mock.patch("sys.stdin.isatty", return_value=True),
-			mock.patch("sys.stdout.isatty", return_value=True),
-			mock.patch("builtins.input", return_value=plan_sha256),
-			mock.patch("sys.stderr", io.StringIO()),
-		):
-			self.assertFalse(cli._confirm_contract_migration(plan, plan_sha256))
-
 	def test_contract_rejects_ambiguous_component_ids_and_ownership_roots(self) -> None:
 		contract_path = self.project_root / ".gf/project_contract.json"
 		contract = json.loads(contract_path.read_text(encoding="utf-8"))
@@ -1461,7 +1070,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		self.assertEqual(report["schema_version"], SNAPSHOT_SCHEMA_VERSION)
 		self.assertEqual(report["generator_version"], TOOL_VERSION)
 		self.assertEqual(report["contract"]["schema_version"], CONTRACT_SCHEMA_VERSION)
-		self.assertFalse(report["contract"]["migration_required"])
+		self.assertEqual(report["contract"]["current_schema_version"], CONTRACT_SCHEMA_VERSION)
 		self.assertEqual(readiness["architecture"]["status"], "available_unobserved")
 		self.assertEqual(readiness["storage-save"]["status"], "unavailable")
 		self.assertEqual(readiness["storage-save"]["owner"], "project")
@@ -1967,43 +1576,6 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		self.assertEqual(report["project"]["test_gf_api_usage"], ["GFArchitecture"])
 		self.assertEqual(readiness["architecture"]["status"], "evidence_incomplete")
 
-	def test_issue_121_contract_v3_migration_initializes_closed_source_domains(self) -> None:
-		contract_path = self.project_root / ".gf/project_contract.json"
-		legacy = json.loads(contract_path.read_text(encoding="utf-8"))
-		legacy["schema_version"] = 3
-		_legacy_package_policy(legacy)
-		legacy["architecture"].pop("source_domains", None)
-		legacy["architecture"].pop("documentation_roots", None)
-		contract_path.write_text(json.dumps(legacy, ensure_ascii=False), encoding="utf-8")
-
-		plan = migration.plan_contract_migration(self.project_root)
-
-		self.assertTrue(plan["ok"], plan)
-		self.assertEqual(plan["migration_id"], "project-contract-v3-to-v7")
-		self.assertEqual(plan["candidate"]["architecture"]["source_domains"], [])
-		self.assertEqual(plan["candidate"]["architecture"]["documentation_roots"], [])
-		self.assertIn("source_domains_initialized", {item["code"] for item in plan["changes"]})
-		self.assertIn("documentation_roots_initialized", {item["code"] for item in plan["changes"]})
-		self.assertIn("declare_source_domain_roots", {item["code"] for item in plan["changes"]})
-		self.assertIn("unmatched", " ".join(item["message"] for item in plan["changes"]).casefold())
-		applied = migration.apply_contract_migration(
-			self.project_root,
-			plan["plan_sha256"],
-			human_approved=True,
-		)
-		self.assertTrue(applied["ok"], applied)
-		self.assertEqual(applied["status"], "applied")
-		self.assertEqual(
-			json.loads(contract_path.read_text(encoding="utf-8")),
-			plan["candidate"],
-		)
-
-		legacy["architecture"]["source_domains"] = []
-		contract_path.write_text(json.dumps(legacy, ensure_ascii=False), encoding="utf-8")
-		blocked = migration.plan_contract_migration(self.project_root)
-		self.assertFalse(blocked["ok"])
-		self.assertEqual(blocked["issues"][0]["code"], "invalid_legacy_source_domains")
-
 	def test_issue_121_source_domains_are_closed_portable_and_deepest_match_wins(self) -> None:
 		contract_path = self.project_root / ".gf/project_contract.json"
 		contract = json.loads(contract_path.read_text(encoding="utf-8"))
@@ -2098,23 +1670,10 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		path.write_text(json.dumps(data), encoding="utf-8")
 		return data
 
-	def test_module_api_disabled_and_v6_migration_never_guess_gf_permissions(self) -> None:
+	def test_module_api_is_disabled_until_a_rule_is_declared(self) -> None:
 		self.assertEqual(snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"], {
 			"enabled": False, "complete": False, "modules": [], "installed_digest": "",
 		})
-		path = self.project_root / DEFAULT_CONTRACT_PATH
-		data = read_json_object(path)
-		data["schema_version"] = 6
-		path.write_text(json.dumps(data), encoding="utf-8")
-		plan = migration.plan_contract_migration(self.project_root)
-		self.assertTrue(plan["ok"], plan)
-		self.assertEqual(plan["candidate"]["schema_version"], 7)
-		data["architecture"]["modules"] = [self._module("pure", forbidden=["gf"])]
-		path.write_text(json.dumps(data), encoding="utf-8")
-		blocked = migration.plan_contract_migration(self.project_root)
-		self.assertFalse(blocked["ok"])
-		self.assertIn("module_gf_dependency_removed", {i["code"] for i in blocked["issues"]})
-		self.assertEqual(read_json_object(path), data)
 
 	def test_module_api_checks_the_201st_reference_before_sampling(self) -> None:
 		self._audit_fixture("extends Node\nfunc read():\n\treturn Gf.get_architecture()\n", {"default": "deny"})
@@ -4671,57 +4230,6 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			paths.sha256_json(analysis),
 			"72dedffcb5d3522a63c90111d22117bfa531d27949a33b1db7e27b8c4c7a05e8",
 		)
-		contract_path = self.project_root / ".gf/project_contract.json"
-		contract_path.write_text(json.dumps(contract, ensure_ascii=False), encoding="utf-8")
-		plan = migration.plan_contract_migration(self.project_root)
-		self.assertTrue(plan["ok"], plan)
-		self.assertEqual(plan["migration_id"], "project-contract-v4-to-v7")
-		self.assertEqual(plan["candidate"]["architecture"]["documentation_roots"], [])
-
-	def test_issue_122_contract_v4_migration_initializes_documentation_roots_and_is_cas_bound(self) -> None:
-		contract_path = self.project_root / ".gf/project_contract.json"
-		legacy = json.loads(contract_path.read_text(encoding="utf-8"))
-		legacy["schema_version"] = 4
-		_legacy_package_policy(legacy)
-		legacy["architecture"].pop("documentation_roots", None)
-		contract_path.write_text(json.dumps(legacy, ensure_ascii=False), encoding="utf-8")
-		original_bytes = contract_path.read_bytes()
-
-		plan = migration.plan_contract_migration(self.project_root)
-
-		self.assertTrue(plan["ok"], plan)
-		self.assertEqual(plan["migration_id"], "project-contract-v4-to-v7")
-		self.assertEqual(plan["candidate"]["architecture"]["documentation_roots"], [])
-		self.assertIn("documentation_roots_initialized", {item["code"] for item in plan["changes"]})
-		self.assertEqual(contract_path.read_bytes(), original_bytes)
-		with mock.patch.object(
-			migration,
-			"atomic_compare_exchange_json",
-			side_effect=paths.CompareExchangeError("Project contract changed during compare-exchange."),
-		):
-			blocked = migration.apply_contract_migration(
-				self.project_root,
-				plan["plan_sha256"],
-				human_approved=True,
-			)
-		self.assertFalse(blocked["ok"])
-		self.assertEqual(blocked["issues"][0]["code"], "contract_source_changed")
-		self.assertEqual(contract_path.read_bytes(), original_bytes)
-
-		applied = migration.apply_contract_migration(
-			self.project_root,
-			plan["plan_sha256"],
-			human_approved=True,
-		)
-		self.assertTrue(applied["ok"], applied)
-		self.assertEqual(applied["status"], "applied")
-		self.assertEqual(json.loads(contract_path.read_text(encoding="utf-8")), plan["candidate"])
-
-		legacy["architecture"]["documentation_roots"] = []
-		contract_path.write_text(json.dumps(legacy, ensure_ascii=False), encoding="utf-8")
-		invalid = migration.plan_contract_migration(self.project_root)
-		self.assertFalse(invalid["ok"])
-		self.assertEqual(invalid["issues"][0]["code"], "invalid_legacy_documentation_roots")
 
 	def test_issue_122_documentation_roots_are_closed_portable_and_non_generated(self) -> None:
 		contract_path = self.project_root / ".gf/project_contract.json"
@@ -7293,7 +6801,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			"995801eb1ced29b037407768db7e60e2adb9a88f2e79184b91d75d3514d0725d",
 		)
 
-	def test_issue_96_v3_contract_requires_migration_while_v6_analysis_remains_embeddable(self) -> None:
+	def test_issue_96_v3_contract_is_rejected_while_v6_analysis_remains_embeddable(self) -> None:
 		contract = json.loads(ISSUE_96_CONTRACT_FIXTURE_PATH.read_text(encoding="utf-8"))
 		analysis = json.loads(ISSUE_96_ANALYSIS_FIXTURE_PATH.read_text(encoding="utf-8"))
 		report = snapshot.build_snapshot(self.project_root)
@@ -8839,11 +8347,10 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		self.assertIn("gf_issue_check_duplicates", names)
 		self.assertIn("gf_api_module", names)
 		self.assertIn("gf_package", names)
-		self.assertIn("gf_contract_migration_plan", names)
-		self.assertNotIn("gf_contract_migrate", names)
+		self.assertIn("gf_contract_validate", names)
 		self.assertNotIn("gf_issue_submit", names)
 		tools_by_name = {item["name"]: item for item in mcp.list_tools()}
-		self.assertTrue(tools_by_name["gf_contract_migration_plan"]["annotations"]["readOnlyHint"])
+		self.assertTrue(tools_by_name["gf_contract_validate"]["annotations"]["readOnlyHint"])
 		self.assertTrue(all(
 			item["annotations"]["destructiveHint"] is False
 			for item in mcp.list_tools()
@@ -8882,52 +8389,12 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		self.assertEqual(len(valid["result"]["structuredContent"]["classes"]), 2)
 		self.assertEqual(invalid["error"]["code"], -32602)
 
-	def test_mcp_contract_migration_is_plan_only(self) -> None:
-		contract_path = self.project_root / ".gf/project_contract.json"
-		legacy = json.loads(contract_path.read_text(encoding="utf-8"))
-		legacy["schema_version"] = 1
-		_legacy_package_policy(legacy)
-		legacy["architecture"].pop("path_roles")
-		legacy["architecture"].pop("source_domains")
-		legacy["architecture"].pop("documentation_roots")
-		legacy["framework"]["required_capabilities"] = [
-			item["id"] for item in legacy["framework"].pop("capability_requirements")
-		]
-		contract_path.write_text(json.dumps(legacy), encoding="utf-8")
-		plan_response = mcp.handle_message({
-			"jsonrpc": "2.0",
-			"id": 10,
-			"method": "tools/call",
-			"params": {
-				"name": "gf_contract_migration_plan",
-				"arguments": {"project_root": str(self.project_root)},
-			},
-		})
-		plan = plan_response["result"]["structuredContent"]
-
-		apply_response = mcp.handle_message({
-			"jsonrpc": "2.0",
-			"id": 11,
-			"method": "tools/call",
-			"params": {
-				"name": "gf_contract_migrate",
-				"arguments": {
-					"project_root": str(self.project_root),
-					"expected_plan_sha256": plan["plan_sha256"],
-				},
-			},
-		})
-
-		self.assertEqual(plan["status"], "ready")
-		self.assertEqual(apply_response["error"]["code"], -32602)
-		self.assertEqual(json.loads(contract_path.read_text(encoding="utf-8"))["schema_version"], 1)
-
 	def test_cli_argument_errors_preserve_the_json_output_contract(self) -> None:
 		completed = subprocess.run(
 			[
 				sys.executable,
 				str(ADDON_ROOT / "gf_ai_project.py"),
-				"contract-migrate",
+				"context-bundle-export",
 				"--project-root",
 				str(self.project_root),
 			],

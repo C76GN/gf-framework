@@ -10,7 +10,7 @@ from typing import Any
 
 from . import api_policy, catalog, dependencies, documentation, module_api
 from .constants import DEFAULT_CONTRACT_PATH, DEFAULT_SNAPSHOT_PATH, SCHEMA_ROOT, SNAPSHOT_SCHEMA_VERSION, TOOL_VERSION
-from .contract import load_contract
+from .contract import load_contract, require_supported_version
 from .paths import DEFAULT_MAX_JSON_BYTES, atomic_write_json, read_bounded_bytes, read_json_object, resolve_project_path, strict_json_loads
 from .project_settings import godot_version, string_array_setting
 from .schema import validate_schema_file
@@ -64,7 +64,9 @@ def inspect_project(
 	contract_relative_path: str = DEFAULT_CONTRACT_PATH,
 ) -> ProjectInspection:
 	"""Capture intent once, then derive all project judgments from that generation."""
-	contract_json = json.dumps(load_contract(project_root, contract_relative_path), ensure_ascii=False, allow_nan=False)
+	contract = load_contract(project_root, contract_relative_path)
+	require_supported_version(contract)
+	contract_json = json.dumps(contract, ensure_ascii=False, allow_nan=False)
 	observed = _build_snapshot_from_contract(project_root, contract_relative_path, json.loads(contract_json))
 	return ProjectInspection(contract_json, json.dumps(observed, ensure_ascii=False, allow_nan=False))
 
@@ -168,8 +170,6 @@ def _build_snapshot_from_contract(
 			"issue_count": len(contract_result.get("issues", [])),
 			"schema_version": int(contract_result.get("schema_version", 0)),
 			"current_schema_version": int(contract_result.get("current_schema_version", 0)),
-			"migration_required": bool(contract_result.get("migration_required")),
-			"migration_available": bool(contract_result.get("migration_available")),
 		},
 		"framework": {
 			"installed": _framework_plugin_exists(project_root),
@@ -229,11 +229,11 @@ def write_snapshot(
 	if output_path == contract_path or output_path.suffix != ".json":
 		raise ValueError("Snapshot output must be a JSON artifact separate from the project contract.")
 	previous_bytes = read_bounded_bytes(output_path, DEFAULT_MAX_JSON_BYTES) if output_path.exists() else None
+	snapshot = build_snapshot(project_root, contract_relative_path)
 	if previous_bytes is not None:
 		previous = strict_json_loads(previous_bytes.decode("utf-8"))
 		if validate_schema_file(previous, SCHEMA_ROOT / "project_snapshot.schema.json"):
 			raise ValueError("Snapshot output already belongs to a non-snapshot project file.")
-	snapshot = build_snapshot(project_root, contract_relative_path)
 	schema_issues = validate_schema_file(snapshot, SCHEMA_ROOT / "project_snapshot.schema.json")
 	if schema_issues:
 		raise RuntimeError(
@@ -282,7 +282,7 @@ def project_context(
 		"snapshot": snapshot,
 		"capability_requirements": capability_requirements,
 		"workflow": [
-			"Migrate an older project contract before making architecture decisions.",
+			"Review the current project contract before making architecture decisions.",
 			"Resolve explicit unknowns that block the requested work.",
 			"Query a GF capability and exact API signatures before implementation.",
 			"Keep project business rules and platform SDK adapters outside addons/gf.",

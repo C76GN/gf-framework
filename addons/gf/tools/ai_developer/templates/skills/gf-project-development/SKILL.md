@@ -21,14 +21,7 @@ Use the installed GF version and the project's declared intent as the source of 
    python <gf-ai-cli> context --project-root .
    ```
 
-3. Read `.gf/project_contract.json`. If context reports a supported old schema, plan before writing:
-
-	```powershell
-	python <gf-ai-cli> contract-migration-plan --project-root .
-	python <gf-ai-cli> contract-migrate --project-root . --expected-plan-sha256 <reviewed-plan-sha256>
-	```
-
-	Review the complete candidate, source and target hashes, owner defaults, package policy, Recipe selection, acceptance conditions, and warnings before applying. The second command must run in a human-operated interactive terminal and requires the exact `MIGRATE <reviewed-plan-sha256>` phrase. MCP intentionally exposes only the read-only plan. Never derive intent from the generated snapshot.
+3. Check the version of `.gf/project_contract.json`. If it differs, use `templates/gf_project_contract.json` in the Kit root as the example. Have the project declare its current package, module and capability rules. Run `validate`, then rebuild the snapshot with `snapshot`. Never infer intent from a snapshot.
 4. Do not infer values that the contract marks unknown. Stop for user input only when an unknown blocks the requested decision.
 5. If the contract is missing, initialize it, then ask only for material intent that cannot be observed:
 
@@ -53,7 +46,7 @@ python <gf-ai-cli> recipe project-feature --project-root .
 
 Prefer the smallest declared capability that owns the needed mechanism. Verify signatures from the installed catalog; source remains the final authority for behavior, side effects, and lifecycle details. For API adoption, use only the transitive package closure of `framework.package_usage.allowed`; `framework.package_usage.forbidden` takes precedence even when an allowed package depends on it. Independently, `framework.package_presence.required` and `framework.package_presence.forbidden` control source payload presence. Payload presence, complete vendoring, and lockfile presence never authorize API adoption; forbidden usage does not require deleting payload.
 
-For every applicable `framework.capability_requirements` record, require `decision_state: confirmed`, then honor its project/module/adapter owner, selected Recipe ids, package policy, and project-owned acceptance conditions. A migrated `pending_review` requirement blocks implementation. Treat `capability_readiness` as bounded evidence: `available_unobserved` is not a defect and `evidence_incomplete` cannot support a negative conclusion.
+For every applicable `framework.capability_requirements` record, require `decision_state: confirmed`, then honor its project/module/adapter owner, selected Recipe ids, package policy, and project-owned acceptance conditions. A `pending_review` requirement blocks implementation. Treat `capability_readiness` as bounded evidence: `available_unobserved` is not a defect and `evidence_incomplete` cannot support a negative conclusion.
 
 ## Implement
 
@@ -66,7 +59,7 @@ For every applicable `framework.capability_requirements` record, require `decisi
 - Keep verification flat and independently reviewed: at most 256 checks, 4096 total argv elements and 256 KiB compact UTF-8 verification data, within the 1 MiB physical contract limit and finite validation work limits. Declaring a command never authorizes execution. Keep each global rule within 400 characters; reference project documentation for longer explanations.
 - Treat `architecture.documentation_roots` as the only opt-in scope for stale GF API documentation checks. Resolve fenced code (including explicit blockquote/list containers) and same-line closed, unescaped inline-code references against the exact installed catalog; container boundaries close unclosed fences, HTML comments produce no evidence, and built-in `new` is current only for class owners. Prose and cross-line or unclosed spans are advisory; lone JSON surrogates, non-UTF-8-safe paths, missing, unsafe, unreadable, truncated, or version-mismatched inputs never prove documentation clean.
 
-Read `addons/gf/tools/ai_developer/knowledge/architecture.md` for boundary decisions, `workflow.md` for the end-to-end loop, and `migration.md` before changing an old contract. In the generated Codex plugin, use `../../knowledge/` as the fallback location.
+Read `addons/gf/tools/ai_developer/knowledge/architecture.md` for boundary decisions and `workflow.md` for the end-to-end loop. In the generated Codex plugin, use `../../knowledge/` as the fallback location.
 
 ## Verify And Feed Back
 
@@ -76,6 +69,6 @@ Review each `verification.checks` record before execution. The contract is decla
 python <gf-ai-cli> snapshot --project-root .
 ```
 
-Resolve unavailable required capabilities, missing selected-Recipe packages, every exact outside-policy or forbidden public API observation, and every high-confidence stale owner/member under declared documentation roots. Dynamic source strings and Markdown prose are advisory only and never create package intent or stale-reference errors. Treat `contract_invalid`, `catalog_invalid`, `partial`, any declared source/documentation root failure, and any truncated/unsafe/unreadable scan as incomplete evidence. Investigate observed classes and AutoLoads as evidence, but do not rewrite contract intent from scan results. Regenerate old snapshots with the current tool rather than migrating generated JSON.
+Resolve unavailable required capabilities, missing selected-Recipe packages, every exact outside-policy or forbidden public API observation, and every high-confidence stale owner/member under declared documentation roots. Dynamic source strings and Markdown prose are advisory only and never create package intent or stale-reference errors. Treat `contract_invalid`, `catalog_invalid`, `partial`, any declared source/documentation root failure, and any truncated/unsafe/unreadable scan as incomplete evidence. Investigate observed classes and AutoLoads as evidence, but do not rewrite contract intent from scan results. Rebuild snapshots from the current validated contract.
 
 When evidence points to GF rather than project misuse, read `addons/gf/tools/ai_developer/knowledge/feedback.md` and use `feedback-draft`, which already includes analysis, contract checks, and redaction. Use `feedback-analyze` alone when only classification and diagnostics are needed. Submission always requires contract opt-in, duplicate checking, the exact payload hash, and explicit user approval in a human-operated interactive terminal. MCP cannot submit issues. Never upload project files, raw logs, credentials, or private source automatically.

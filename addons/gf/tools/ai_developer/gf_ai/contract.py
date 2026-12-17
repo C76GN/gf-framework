@@ -87,8 +87,6 @@ def load_contract(
 			"sha256": "",
 			"schema_version": 0,
 			"current_schema_version": CONTRACT_SCHEMA_VERSION,
-			"migration_required": False,
-			"migration_available": False,
 			"error_count": 1,
 			"warning_count": 0,
 			"issues": [_issue("error", "unsafe_contract_path", relative_path, str(exc))],
@@ -101,8 +99,6 @@ def load_contract(
 			"sha256": "",
 			"schema_version": 0,
 			"current_schema_version": CONTRACT_SCHEMA_VERSION,
-			"migration_required": False,
-			"migration_available": False,
 			"error_count": 1,
 			"warning_count": 0,
 			"issues": [_issue("error", "missing_contract", relative_path, "Project contract is missing.")],
@@ -117,30 +113,21 @@ def load_contract(
 			"sha256": "",
 			"schema_version": 0,
 			"current_schema_version": CONTRACT_SCHEMA_VERSION,
-			"migration_required": False,
-			"migration_available": False,
 			"error_count": 1,
 			"warning_count": 0,
 			"issues": [_issue("error", "invalid_contract_json", relative_path, str(exc))],
 		}
 	raw_schema_version = data.get("schema_version")
 	schema_version = raw_schema_version if isinstance(raw_schema_version, int) and not isinstance(raw_schema_version, bool) else 0
-	migration_required = schema_version > 0 and schema_version != CONTRACT_SCHEMA_VERSION
-	migration_available = schema_version in (1, 2, 3, 4, 5, 6) and CONTRACT_SCHEMA_VERSION == 7
-	if migration_required and migration_available:
+	digest = sha256_json(data)
+	if schema_version > 0 and schema_version != CONTRACT_SCHEMA_VERSION:
 		issues = [_issue(
-			"error",
-			"contract_migration_required",
-			"$.schema_version",
-			f"Project contract schema v{schema_version} must be migrated to v{CONTRACT_SCHEMA_VERSION}.",
+			"error", "unsupported_contract_schema", relative_path,
+			f"{relative_path} uses project contract v{schema_version}. Expected v{CONTRACT_SCHEMA_VERSION}. "
+			"Declare current project rules using templates/gf_project_contract.json in the GF AI Developer Kit.",
 		)]
-	elif migration_required and schema_version > 0:
-		issues = [_issue(
-			"error",
-			"unsupported_contract_schema",
-			"$.schema_version",
-			f"Project contract schema v{schema_version} is not supported by this kit (expected v{CONTRACT_SCHEMA_VERSION}).",
-		)]
+		# Neither the old rules nor their values are inputs to current policy or feedback.
+		data = {}
 	else:
 		issues = validate_contract_data(data, project_root)
 	error_count = sum(1 for issue in issues if issue["severity"] == "error")
@@ -149,15 +136,20 @@ def load_contract(
 		"ok": error_count == 0,
 		"path": relative_path,
 		"contract": data,
-		"sha256": sha256_json(data),
+		"sha256": digest,
 		"schema_version": schema_version,
 		"current_schema_version": CONTRACT_SCHEMA_VERSION,
-		"migration_required": migration_required,
-		"migration_available": migration_available,
 		"error_count": error_count,
 		"warning_count": warning_count,
 		"issues": issues,
 	}
+
+
+def require_supported_version(result: dict[str, Any]) -> None:
+	"""Stop before interpreting rules or publishing artifacts for a different schema."""
+	for issue in result["issues"]:
+		if issue["code"] == "unsupported_contract_schema":
+			raise ValueError(issue["message"])
 
 
 def validate_contract_data(data: dict[str, Any], project_root: Path) -> list[dict[str, str]]:
