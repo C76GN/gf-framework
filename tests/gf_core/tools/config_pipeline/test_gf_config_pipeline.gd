@@ -2238,6 +2238,93 @@ func test_strict_xlsx_export_rejects_ambiguous_sources_and_keeps_the_last_good_r
 			)
 
 
+func test_xlsx_implicit_row_follows_the_previous_logical_position() -> void:
+	var root: String = "user://gf_sparse_rows_" + GFUuid.generate_v4()
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.table_name = &"items"
+	source.schema = _make_item_schema()
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = &"items"
+	profile.output_path = _track_path(root + ".tres")
+	profile.sources.append(source)
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var rows: Array[PackedStringArray] = [
+		PackedStringArray(
+			[
+				"id",
+				"name",
+				"power",
+			]
+		),
+	]
+	var header: String = _xlsx_sheet_xml(rows).replace('<row r="1">', '<row>')
+	var data: String = '<row r="7"><c r="A7"><v>1</v></c><c r="B7" t="str"><v>TEST</v></c><c r="C7"><v>9</v></c></row>'
+	var last: String = '<row><c r="A8"><v>2</v></c><c r="B8" t="str"><v>SECOND</v></c><c r="C8"><v>7</v></c></row>'
+	var gap: String = '<row/>' + last.replace("8", "9")
+	var cases: Array[String] = [
+		data + last,
+		data + gap,
+		data + last.replace("A8", "A3"),
+		data + last + '<row r="8"/>',
+		data + last.replace("C8", "A8"),
+		data + '<row r="1048576"/><row/>',
+	]
+	for settings: Dictionary in [
+		{},
+		{
+			"layout": {
+				"header_rows": [1],
+				"blank_rows": "skip",
+			},
+		},
+	]:
+		source.parse_options = settings
+		var digest: String = ""
+		for index: int in cases.size():
+			var xml: String = header.replace(
+				"</sheetData>",
+				cases[index] + "</sheetData>"
+			)
+			source.source_path = _write_xlsx_with_xml_overrides(
+				root + ".xlsx",
+				"Items",
+				rows,
+				{ "worksheet": xml }
+			)
+			var result: Dictionary = pipeline.export_profile(
+				profile,
+				{ "strict": true, "write_manifest": false }
+			)
+			assert_eq(
+				GFVariantData.get_option_bool(result, "success"),
+				index < 2,
+				str(result)
+			)
+			if index >= 2:
+				assert_eq(
+					FileAccess.get_sha256(profile.output_path),
+					digest
+				)
+				continue
+			digest = FileAccess.get_sha256(profile.output_path)
+			var loaded: GFConfigDatabaseResource = _load_database_resource(profile.output_path)
+			assert_not_null(loaded)
+			if loaded != null:
+				var records: Array = loaded.tables[0].records
+				assert_eq(
+					records.size(),
+					2
+				)
+				if records.size() == 2:
+					assert_eq(
+						GFVariantData.get_option_string(
+							records[1],
+							"name"
+						),
+						"SECOND"
+					)
+
+
 func test_strict_xlsx_rejects_error_and_unknown_cell_types_before_losing_their_origin() -> void:
 	var root: String = "user://gf_native_cells_" + GFUuid.generate_v4()
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()

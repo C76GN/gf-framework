@@ -26,7 +26,7 @@ const STAGE_ID: String = "gf.config.layout.builtin"
 ## @api public
 ## [br]
 ## @since 9.0.0
-const IMPLEMENTATION_VERSION: int = 25
+const IMPLEMENTATION_VERSION: int = 26
 
 ## 严格模式可读取的原生单元格类型。省略类型为数字，显式空类型和错误格均拒绝。
 ## [br]
@@ -1475,7 +1475,6 @@ func _parse_xlsx_sheet(
 	)
 	var current_cells: Dictionary = {}
 	var current_row_number: int = 0
-	var row_fallback_number: int = 0
 	var current_cell_ref: String = ""
 	var current_cell_type: String = ""
 	var current_cell_value: String = ""
@@ -1536,26 +1535,20 @@ func _parse_xlsx_sheet(
 					)
 				seen_sheet_data = true
 			elif node_name == "row":
-				row_fallback_number += 1
+				# 缺省行号延续上一逻辑行。显式空串仍须校验，空行也占用一个位置。
+				var next_row: int = current_row_number + 1
 				var row_reference: String = _get_xml_attribute(parser, "r")
-				# 只有缺省行号可以按位置推断。显式空串、符号和前导零不能进入回退分支。
-				if (
-					structured
-					or (
-						strict
-						and parser.has_attribute("r")
-					)
-				):
-					current_row_number = _xlsx_row_number(row_reference)
-					if current_row_number == 0:
+				if structured or strict:
+					current_row_number = _xlsx_row_number(row_reference) if parser.has_attribute("r") else next_row
+					if current_row_number == 0 or current_row_number > 1048576:
 						return _make_xlsx_parse_failure(
 							GFDiagnosticMessage.create("config_pipeline.validation.invalid_sheet_row_reference", "XLSX row references must be decimal integers from 1 to 1048576 without leading zeros."),
 							GFVariantData.get_option_string(options, "source"),
-							row_fallback_number,
+							next_row,
 							1
 						)
 				else:
-					current_row_number = _parse_positive_int(row_reference, row_fallback_number)
+					current_row_number = _parse_positive_int(row_reference, next_row)
 				current_cells = {}
 				if strict:
 					if seen_rows.has(current_row_number) or not parser.has_parents(["worksheet", "sheetData"]):
