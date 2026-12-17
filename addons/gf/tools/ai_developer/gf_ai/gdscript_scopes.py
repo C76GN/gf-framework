@@ -717,20 +717,22 @@ class _Invocation:
 	stop: int
 	arguments: tuple[int, int] | None
 	dispatch: bool
+	unknown: bool
 
 
 _Dispatch = Callable[[list[SourceToken]], str]
 
 
 def _invocation(
-	tokens: list[SourceToken], pairs: dict[int, int], groups: dict[int, int], opening: int, dispatch: _Dispatch,
+	tokens: list[SourceToken], pairs: dict[int, int], groups: dict[int, int], opening: int,
+	dispatch: Callable[[int, int], str],
 ) -> _Invocation | None:
 	"""Walk a complete callee, including grouping, Callable dispatch and pre-bound arguments."""
 	start = _receiver_start(tokens, pairs, opening)
 	left, end = ungroup(tokens, groups, start, opening)
 	stop = close = groups[opening]
 	levels = 0
-	dispatched = False
+	dispatched = unknown = False
 	while (
 		end >= left + 3 and punct(tokens, end - 2, ".")
 		and tokens[end - 1].kind == "identifier" and tokens[end - 1].value in ("call", "callv")
@@ -746,11 +748,10 @@ def _invocation(
 			or bound >= receiver + 3 and tokens[bound - 1].value in ("bind", "bindv")
 		)
 		if not explicit:
-			kind = dispatch(tokens[receiver:stop_at])
-			if kind == "object":
-				break
+			kind = dispatch(receiver, stop_at)
 			if kind != "method":
-				return None
+				unknown = kind != "object"
+				break
 		dispatched = True
 		levels += int(tokens[end - 1].value == "callv")
 		left, end = receiver, stop_at
@@ -767,7 +768,7 @@ def _invocation(
 		left, end = ungroup(tokens, groups, left, bound - 2)
 	if left >= end or _receiver_start(tokens, pairs, end) != left:
 		return None
-	return _Invocation(start, (left, end), opening, close, stop, args, dispatched)
+	return _Invocation(start, (left, end), opening, close, stop, args, dispatched, unknown)
 
 
 def _callable_member(
@@ -793,14 +794,19 @@ def object_member(
 	method: str, arguments: tuple[int, int] | None,
 ) -> tuple[str, tuple[int, int] | None] | None:
 	"""Decode an Object dispatch only after its receiver has been identified."""
-	if arguments is None or method not in ("call", "callv"):
-		return None
-	first, last = arguments
-	comma = next((i for i in _level(tokens, first) if i < last and punct(tokens, i, ",")), last)
-	name = _method_name(tokens, groups, scope, first, comma)
-	if not name:
-		return None
-	return name, _argument_vector(tokens, groups, min(comma + 1, last), last, int(method == "callv"))
+	target = None
+	while arguments is not None and method in ("call", "callv"):
+		first, last = arguments
+		comma = next((i for i in _level(tokens, first) if i < last and punct(tokens, i, ",")), last)
+		name = _method_name(tokens, groups, scope, first, comma)
+		if not name:
+			break
+		# The outer dispatch consumes one name. A forwarded callv additionally
+		# consumes one argument vector, never the next method name as a value.
+		arguments = _argument_vector(tokens, groups, min(comma + 1, last), last, int(method == "callv"))
+		method = name
+		target = method, arguments
+	return target
 
 
 def immediate_calls(
@@ -816,13 +822,29 @@ def immediate_calls(
 	omit: set[int] = set()
 	opaque: set[int] = set()
 	replacements: dict[int, SourceToken | tuple[SourceToken, ...]] = {}
+
+	def render(start: int, end: int) -> list[SourceToken]:
+		result: list[SourceToken] = []
+		for i in range(start, end):
+			if i in opaque:
+				result.append(SourceToken("opaque", "", tokens[i].line))
+			if i not in omit:
+				item = replacements.get(i, tokens[i])
+				result.extend(item if isinstance(item, tuple) else (item,))
+		return result
+
+	def receiver(start: int, end: int) -> str:
+		# Closing delimiters arrive inside out. Resolve against completed inner
+		# calls, keeping all replacement spans in the original coordinate system.
+		return dispatch(render(start, end))
+
 	for opening in groups:
 		if not tokens[opening].call_open or not opening:
 			continue
 		# Plain identifier calls already have the canonical shape.
 		if tokens[opening - 1].kind == "identifier" and tokens[opening - 1].value not in ("call", "callv"):
 			continue
-		call = _invocation(tokens, pairs, groups, opening, dispatch)
+		call = _invocation(tokens, pairs, groups, opening, receiver)
 		if not call:
 			continue
 		left, end = call.target
@@ -832,6 +854,9 @@ def immediate_calls(
 		constructor = _callable_member(tokens, groups, left, end, scope)
 		if constructor:
 			comma, method = constructor
+			if forwarded := object_member(tokens, groups, scope, method, call.arguments):
+				method, arguments = forwarded
+				call = replace(call, arguments=arguments)
 			# Keep the original receiver grouped. Never distribute a method over only
 			# the last branch of a conditional expression.
 			replacements[left] = SourceToken("punctuation", "(", tokens[left].line)
@@ -851,6 +876,10 @@ def immediate_calls(
 				replacements[end - 1] = SourceToken("punctuation", ",", line)
 		elif member := object_member(tokens, groups, scope, tokens[end - 1].value, call.arguments):
 			name, arguments = member
+			# Node paths can supply their own evidence. The native lookup still
+			# requires a verified Node and rejects project overrides.
+			if call.unknown and name not in NODE_LOOKUPS:
+				continue
 			target = replace(tokens[end - 1], value=name)
 			if end == left + 1:
 				if scope.declaration(tokens[left].value) is not None:
@@ -861,6 +890,8 @@ def immediate_calls(
 				replacements[end - 1] = target
 			call = replace(call, arguments=arguments)
 		elif tokens[end - 1].kind == "identifier":
+			if call.unknown:
+				continue
 			if call.dispatch:
 				replacements[end - 1] = replace(tokens[end - 1], dispatch="call" if call.arguments is not None else "callv")
 		else:
@@ -874,14 +905,7 @@ def immediate_calls(
 			first, last = call.arguments
 			omit.update(range(call.opening + 1, first))
 			omit.update(range(last, call.close))
-	result: list[SourceToken] = []
-	for i, token in enumerate(tokens):
-		if i in opaque:
-			result.append(SourceToken("opaque", "", token.line))
-		if i not in omit:
-			item = replacements.get(i, token)
-			result.extend(item if isinstance(item, tuple) else (item,))
-	return result
+	return render(0, len(tokens))
 
 
 def node_result_arrays(tokens: list[SourceToken]) -> list[SourceToken]:

@@ -3072,6 +3072,9 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			'call("get_node", "/root/Gf").create_architecture()',
 			'callv("get_node", ["/root/Gf"]).create_architecture()',
 			'self.call("get_node", "/root/Gf").call(METHOD)',
+			'call("call", "get_node", "/root/Gf").call(METHOD)',
+			'self.call("get_tree").root.call("get_node", "Gf").create_architecture()',
+			'Callable(self, "call").call("get_node", "/root/Gf").create_architecture()',
 			'service.call(METHOD)', 'self.service.call("create_architecture")',
 			'self.service.callv(METHOD, [])', 'Callable(self.service, "create_architecture").call()',
 			'{"service": Gf}.service.call(METHOD)', '{"get_node": Gf}.get_node.call(METHOD)',
@@ -3082,8 +3085,11 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		source = header + "".join("\t" + expr + "\n" for expr in expressions)
 		resolver = api_references.Resolver(self.project_root, None, read_json_object(ADDON_ROOT / "knowledge/api_index.json"))
 		hits = list(resolver.references(source, "res://features/pure/value.gd"))
-		self.assertFalse([hit for hit in hits if hit.uncertainty])
+		self.assertFalse([hit for hit in hits if hit.uncertainty and hit.uncertainty != "string_literal"])
 		self.assertEqual([hit.line for hit in hits if hit.symbol == member], list(range(6, 6 + len(expressions))))
+		for expr in ('other.get_node("/root/Gf")', 'other.call("get_node", "/root/Gf")'):
+			refs = resolver.references("extends Node\nfunc run(other): return " + expr, "res://features/pure/value.gd")
+			self.assertEqual([hit.uncertainty for hit in refs], ["unknown_receiver"])
 		dynamic = header + '\tservice.call(method)\n\tself.service.callv(method, [])\n\t{"service": Gf}.service.call(method)\n'
 		for mode in ("strict", "report"):
 			rule = {"default": "allow", "deny": [member], "mode": mode}

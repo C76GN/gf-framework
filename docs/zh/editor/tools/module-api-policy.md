@@ -82,7 +82,7 @@
 
 读取和写入实例字段时使用相同的接收者解析。`self`、原生 `get_node(".")`、`get_node_or_null(".:tag")`、`$"."` 以及可证明的向上转换都保留当前实例身份。setter 和普通赋值共享目标解析，包括 `self[&"active"]` 和 `get_node(".").active`。同类中能定位的单条赋值 setter 按写入表达式和参数追踪存储值。通过动态下标把 GF 引用写入当前实例时，检查器记录 `dynamic_member`。多语句 setter 中可见但无法确定的写入、其他实例上可能已经改变的 GF 来源字段都会保留未决证据。
 
-自定义 getter 只分析单条直接返回表达式。返回 `Gf` 会保留该来源，返回已知的本地实例则按本地实例判断。直接返回属性自身时读取底层存储。返回其他字段时，按读取位置已经发生的实例赋值判断，调用方的同名局部变量不会改变 getter 的含义。条件写入或循环依赖无法确定来源时保留未决。需要跟踪其他函数调用、命名 getter 或多条语句才能确定结果时，读取该属性会产生 `ambiguous_alias` 未决证据。初始化和 getter 内对 GF 的直接引用仍分别受规则约束。
+内联和同文件命名 getter 都按返回表达式判断来源。返回数字、空数组或普通项目数据的 getter 不会仅因使用了访问器而产生未决。返回 `Gf` 会保留该来源，返回已知的本地实例则按本地实例判断。直接返回属性自身时读取底层存储。返回其他字段时，按读取位置已经发生的实例赋值判断，调用方的同名局部变量不会改变 getter 的含义。条件写入或循环依赖无法确定来源时保留未决。多条语句或直接调用的项目辅助函数中存在可能返回 GF 的证据，但无法确定返回对象时，读取该属性会产生 `ambiguous_alias` 未决证据。初始化和 getter 内对 GF 的直接引用仍分别受规则约束。
 
 类级与函数内的字符串常量链都能提供路径证据。例如，`const PATH = "/root/Gf"` 和 `const NEXT = PATH` 使 `get_node(NEXT)` 命中已配置的 AutoLoad。构造式 `const P = NodePath("/root/Gf")` 与字面量路径等价。调用尾逗号不改变判定。无法证明路径的 `get_node(path)` 和 `get_node_or_null(path)` 会产生 `dynamic_path`，包括路径来自可变变量时。严格模式阻断，报告模式告警，两者都保留 `complete=false`。通过 `get_tree().root` 或 `get_tree().get_root()` 查找相对子节点时，分组、已确认的别名和向 `Window` 或 `Viewport` 的有效转换都保留场景树根身份。`$r"/root/Gf"` 与普通引号路径等价。原生 `get_node()` 和 `get_node_or_null()` 按 `NodePath` 的节点部分判断接收者。子名称不参与节点遍历，因此 `Gf.get_node(".:prop").has_architecture()` 与直接调用 `Gf.has_architecture()` 命中同一成员规则。仅涉及空值、原生节点和项目自有类的条件赋值允许合并不同接收者。若随后读取可能保存 GF 对象的字段，仍需核对字段来源。若任一分支可能保留 GF 绑定，仍报告未决。
 
@@ -90,7 +90,7 @@
 
 识别 `project.godot` 的 AutoLoad 时，节名和赋值后的分号注释、键名前的缩进不会改变判定。引号内的分号属于路径。裸键和双引号键按解码后的名称合并，同名同值记录可确定绑定。同名异值或无法解析的赋值在引用处留下 `autoload_path` 未决证据。全局标识符和 `/root` 路径使用同一份配置。
 
-AutoLoad 的项目名称可以与目录中的所有者不同。若 `Service` 绑定到 `*res://addons/gf/kernel/core/gf.gd` 或同一脚本的已验证 UID，`Service.has_architecture()` 和 `get_node("/root/Service").has_architecture()` 都按 `Gf.has_architecture` 检查。没有星号的条目只提供节点路径。
+AutoLoad 的项目名称可以与目录中的所有者不同。若 `Service` 绑定到 `*res://addons/gf/kernel/core/gf.gd` 或同一脚本的已验证 UID，`Service.has_architecture()` 和 `get_node("/root/Service").has_architecture()` 都按 `Gf.has_architecture` 检查。如果项目同时把 `Gf` 绑定到自己的脚本，裸名和 `/root/Gf` 都指向项目对象。绑定冲突或 UID 无法核实时保留未决。没有星号的条目只提供节点路径。
 
 在当前实例或其明确别名上，`set()` 和 `set_indexed()` 对单个已知字段的写入沿用赋值与 setter 规则。`get()` 和 `get_indexed()` 读取相应字段或 getter，局部同名变量不改变它们的目标。动态名称和多层索引无法证明来源时保留未决证据。对容器字面量进行同类型转换仍能追踪元素，例如 `([Gf] as Array)[0]` 和 `({"x": Gf} as Dictionary).x`。
 
@@ -98,7 +98,7 @@ AutoLoad 的项目名称可以与目录中的所有者不同。若 `Service` 绑
 
 数组或字典字面量创建后立即取值时，检查器按能证明的下标或键跟踪接收者。方括号和原生 `get()` 都能取值。数组的负下标只在支持倒序索引的入口生效。例如 `[self, Gf][-1]`、`{"key": Gf}["key"]` 与 `[{"service": Gf}][0].service` 都可以确定为 `Gf`。字符串键与同名的 `StringName` 对应，整数、布尔值和 `NodePath` 保持各自的类型。`NodePath` 键按节点名和子名称比较。节点部分的重复斜杠与末尾斜杠没有影响，绝对路径标志、`.`、`..` 和子名称内的斜杠仍参与比较。动态键可能取到受限来源时记录 `dynamic_index`。严格模式阻断，报告模式告警并标记审计不完整。此规则不执行脚本，也不推断跨语句可变容器的内容。
 
-`get_node_and_resource(path)` 返回的三个位置分别是节点、资源和剩余路径。只有第一个位置沿用节点查找规则。例如 `get_tree().root.get_node_and_resource(^"Gf").front()` 可以定位到已配置的 AutoLoad。数组的 `map` 按单个返回表达式判断新元素的来源，`[self].map(func(x): return Gf)` 产生 `Gf`，`[Gf].map(func(x): return x)` 保留输入。立即调用先统一解析被调用的方法、接收者和参数，再按接收者来源判断策略。例如 `(get_node)("/root/Gf")`、`(get_node).callv(["/root/Gf"])` 和直接调用按同一条规则查找节点。`([Gf].front)()` 保留元素的来源，`Callable(Gf, &"has_architecture").call()` 与直接调用对应同一个成员。带字面方法名的 `self.call(&"get_node", "/root/Gf")` 与 `Gf.callv(&"has_architecture", [])` 也按对应的方法和参数解析。项目自身的同名方法不会因名称相同被拒绝。已知是 GF 对象但方法名动态时，报告未决并设置 `complete=false`，`strict` 阻断，`report` 告警。此规则只解析同一表达式里的立即调用，不执行项目工厂或任意业务反射。
+`get_node_and_resource(path)` 返回的三个位置分别是节点、资源和剩余路径。只有第一个位置沿用节点查找规则。例如 `get_tree().root.get_node_and_resource(^"Gf").front()` 可以定位到已配置的 AutoLoad。数组的 `map` 按单个返回表达式判断新元素的来源，`[self].map(func(x): return Gf)` 产生 `Gf`，`[Gf].map(func(x): return x)` 保留输入。立即调用先确定接收者，再区分对象按名称调用方法和 Callable 转发实参。例如 `(get_node)("/root/Gf")`、`(get_node).callv(["/root/Gf"])` 和直接调用按同一条规则查找节点。`([Gf].front)()` 保留元素的来源，`Callable(Gf, &"has_architecture").call()` 与直接调用对应同一个成员。`call(&"get_node", "/root/Gf")` 和显式写出 `self.call` 的结果相同。字段保存了 GF 对象时，`service.call("has_architecture")` 和 `self.service.callv("has_architecture", [])` 指向同一成员。项目自身的同名方法不会因名称相同被拒绝。已知是 GF 对象但方法名动态时，报告未决并设置 `complete=false`，`strict` 阻断，`report` 告警。此规则只解析同一表达式里的立即调用，不执行项目工厂或任意业务反射。
 
 | 原生数组方法 | 回调读取的对象 | 结果如何传递 |
 | --- | --- | --- |

@@ -933,8 +933,8 @@ class Resolver:
 		# after the native operation has delivered the value to its consumer.
 		if punct(tokens, pos + 2, "(") and pos + 2 in groups:
 			arguments = (pos + 3, groups[pos + 2])
-			while target := object_member(tokens, groups, scope, member, arguments):
-				member, arguments = target
+			if target := object_member(tokens, groups, scope, member, arguments):
+				member = target[0]
 		if member in NODE_LOOKUPS and owner in self.autoloads:
 			return Reference(line, owner)
 		if member == "new" and owner in self.classes:
