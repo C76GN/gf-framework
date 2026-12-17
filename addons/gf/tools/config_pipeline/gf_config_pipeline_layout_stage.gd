@@ -26,7 +26,7 @@ const STAGE_ID: String = "gf.config.layout.builtin"
 ## @api public
 ## [br]
 ## @since 9.0.0
-const IMPLEMENTATION_VERSION: int = 23
+const IMPLEMENTATION_VERSION: int = 24
 
 ## XLSX 单个 ZIP 条目默认允许的压缩或解压字节数。
 ## [br]
@@ -2398,8 +2398,8 @@ func _xlsx_declaration_pattern() -> RegEx:
 	var space: String = r"[ \t\n]"
 	var equals: String = space + "*+=" + space + "*+"
 	var version: String = space + "++version" + equals + r"""(['"])1\.[0-9]++\1"""
-	var encoding: String = space + "++encoding" + equals + r"""(['"])[a-zA-Z][a-zA-Z0-9._-]*+\2"""
-	var standalone: String = space + "++standalone" + equals + r"""(['"])(?:yes|no)\3"""
+	var encoding: String = space + "++encoding" + equals + r"""(['"])(?<encoding>[a-zA-Z][a-zA-Z0-9._-]*+)\2"""
+	var standalone: String = space + "++standalone" + equals + r"""(['"])(?:yes|no)\4"""
 	return RegEx.create_from_string(r"\A<\?xml" + version + "(?:" + encoding + ")?(?:" + standalone + ")?" + space + r"*+\?>")
 
 
@@ -2448,17 +2448,38 @@ func _xlsx_comment_end(xml: String, offset: int) -> int:
 	return end + 3
 
 
+## 报告 GF 当前不支持的 XML 编码及归档内路径。
+## [br]
+## @api private
+func _xlsx_unsupported_encoding(entry_path: String, encoding: String) -> Dictionary:
+	return GFDiagnosticMessage.create(
+		"config_pipeline.validation.xlsx_unsupported_encoding",
+		"GF strict XLSX import does not yet support %s in %s. Only UTF-8 is supported.",
+		[encoding.left(64), entry_path]
+	)
+
+
 ## 结构校验与数据读取共用规范化后的字节。按完整词法单元前进，避免把引号、注释、
 ## CDATA 和处理指令里的内容再次当作标记。字符引用在此阶段仍是原文。
 ## [br]
 ## @api private
 func _prepare_xlsx_xml(
 	bytes: PackedByteArray,
+	entry_path: String,
 	budget: GFConfigWorkBudget,
 	strict: bool
-) -> PackedByteArray:
-	var decodable: bool = GFUtf8.is_decodable_text(bytes) if strict else not bytes.has(0)
-	if not decodable:
+) -> Variant:
+	if strict:
+		# OPC 也允许 UTF-16。GF 的严格读取器目前只解码 UTF-8。
+		if bytes.size() >= 2 and bytes.decode_u16(0) in [0xfeff, 0xfffe]:
+			return _xlsx_unsupported_encoding(entry_path, "UTF-16")
+		if not GFUtf8.is_decodable_text(bytes):
+			return GFDiagnosticMessage.create(
+				"config_pipeline.validation.xlsx_invalid_utf8",
+				"GF strict XLSX import requires valid UTF-8 XML without NUL bytes in %s.",
+				[entry_path]
+			)
+	elif bytes.has(0):
 		return PackedByteArray()
 	var xml: String = bytes.get_string_from_utf8()
 	var forbidden: RegEx = RegEx.create_from_string(r"[\x01-\x08\x0b\x0c\x0e-\x1f\x{fffe}\x{ffff}]")
@@ -2549,8 +2570,13 @@ func _prepare_xlsx_xml(
 			and xml.begins_with("<?xml")
 			and " \t\r\n".contains(xml.substr(5, 1))
 		):
-			if strict and _xlsx_declaration_pattern().search(xml) == null:
-				return PackedByteArray()
+			if strict:
+				var declaration: RegExMatch = _xlsx_declaration_pattern().search(xml)
+				if declaration == null:
+					return PackedByteArray()
+				var encoding: String = declaration.get_string("encoding")
+				if not encoding.is_empty() and encoding.to_upper() != "UTF-8":
+					return _xlsx_unsupported_encoding(entry_path, encoding)
 			continue
 		if instruction.search(xml, offset) == null or not budget.consume_work(1, "layout.xlsx_xml_structure"):
 			return PackedByteArray()
@@ -2599,11 +2625,15 @@ func _open_xlsx_xml(
 			budget.get_report(),
 			"error"
 		)
-	bytes = _prepare_xlsx_xml(
+	var prepared: Variant = _prepare_xlsx_xml(
 		bytes,
+		entry_path,
 		budget,
 		strict
 	)
+	if not prepared is PackedByteArray:
+		return prepared
+	bytes = prepared
 	if not budget.is_ok():
 		return GFDiagnosticMessage.get_field(
 			budget.get_report(),

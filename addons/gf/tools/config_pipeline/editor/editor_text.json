@@ -2733,6 +2733,10 @@
     "en": "XLSX file exceeds max_xlsx_file_bytes.",
     "zh_CN": "XLSX 文件大小超过 max_xlsx_file_bytes。"
   },
+  "config_pipeline.validation.xlsx_invalid_utf8": {
+    "en": "GF strict XLSX import requires valid UTF-8 XML without NUL bytes in %s.",
+    "zh_CN": "GF 严格导入 XLSX 时，%s 必须是有效的 UTF-8 XML，且不能包含空字节。"
+  },
   "config_pipeline.validation.xlsx_open_failed": {
     "en": "XLSX open failed: %s",
     "zh_CN": "无法打开 XLSX 文件：%s"
@@ -2776,6 +2780,10 @@
   "config_pipeline.validation.xlsx_string_range": {
     "en": "XLSX shared string index is out of range: %d.",
     "zh_CN": "XLSX 共享字符串索引越界：%d。"
+  },
+  "config_pipeline.validation.xlsx_unsupported_encoding": {
+    "en": "GF strict XLSX import does not yet support %s in %s. Only UTF-8 is supported.",
+    "zh_CN": "GF 严格导入 XLSX 时暂不支持 %s 编码，涉及部件 %s。目前只支持 UTF-8。"
   },
   "config_pipeline.validation.xlsx_workbook_xml": {
     "en": "XLSX xl/workbook.xml parse failed: %s.",

@@ -1623,13 +1623,32 @@ func test_xlsx_strict_utf8_rejects_lossy_parts_but_preserves_encoded_replacement
 	)
 	var digest: String = FileAccess.get_sha256(profile.output_path)
 	assert_false(digest.is_empty())
+	var paths: Dictionary[String, String] = {
+		"content_types": "[Content_Types].xml",
+		"root_relationships": "_rels/.rels",
+		"workbook": "xl/workbook.xml",
+		"relationships": "xl/_rels/workbook.xml.rels",
+		"shared_strings": "xl/sharedStrings.xml",
+		"worksheet": "xl/worksheets/sheet1.xml",
+	}
 	var xml: Dictionary = {
+		"content_types": _xlsx_content_types_xml(),
+		"root_relationships": _xlsx_root_relationships_xml(),
 		"workbook": _xlsx_workbook_xml("Items"),
 		"relationships": _xlsx_workbook_relationships_xml(),
-		"shared_strings": '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>good</t></si></sst>',
+		"shared_strings": '<?xml version="1.0" encoding="UTF-8"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>good</t></si></sst>',
 		"worksheet": sheet,
 	}
 	var invalid: Dictionary = {
+		"content_types": PackedByteArray([0x80]),
+		"root_relationships": PackedByteArray(
+			[
+				0xf5,
+				0x80,
+				0x80,
+				0x80,
+			]
+		),
 		"workbook": PackedByteArray([0xc0, 0x80]),
 		"relationships": PackedByteArray(
 			[
@@ -1654,17 +1673,89 @@ func test_xlsx_strict_utf8_rejects_lossy_parts_but_preserves_encoded_replacement
 			rows,
 			{ key: bytes }
 		)
-		for dry: bool in [true, false]:
-			options["dry_run"] = dry
-			var result: Dictionary = pipeline.export_profile(profile, options)
-			assert_false(
-				GFVariantData.get_option_bool(result, "success"),
-				key
+		_assert_xlsx_encoding_failure(
+			pipeline,
+			profile,
+			digest,
+			paths[key],
+			"UTF-8"
+		)
+		var different: String = content.replace('encoding="UTF-8"', "encoding = 'ISO-8859-1'")
+		source.source_path = _write_xlsx_with_xml_overrides(
+			path,
+			"Items",
+			rows,
+			{ key: different }
+		)
+		_assert_xlsx_encoding_failure(
+			pipeline,
+			profile,
+			digest,
+			paths[key],
+			"ISO-8859-1"
+		)
+
+	var other: String = sheet.replace("UTF-8", "UTF-16")
+	var little_endian: PackedByteArray = PackedByteArray([0xff, 0xfe]) + other.to_utf16_buffer()
+	var big_endian: PackedByteArray = little_endian.duplicate()
+	for pos: int in range(
+		0,
+		big_endian.size(),
+		2
+	):
+		big_endian[pos] = little_endian[pos + 1]
+		big_endian[pos + 1] = little_endian[pos]
+	for bytes: PackedByteArray in [
+		other.to_utf8_buffer(),
+		little_endian,
+		big_endian,
+	]:
+		source.source_path = _write_xlsx_with_xml_overrides(
+			path,
+			"Items",
+			rows,
+			{ "worksheet": bytes }
+		)
+		_assert_xlsx_encoding_failure(
+			pipeline,
+			profile,
+			digest,
+			paths["worksheet"],
+			"UTF-16"
+		)
+
+	options["dry_run"] = true
+	for declaration: String in [
+		"",
+		" encoding='uTf-8' standalone='yes'",
+		' standalone="no"',
+	]:
+		var valid: String = sheet.replace(' encoding="UTF-8"', declaration)
+		source.source_path = _write_xlsx_with_xml_overrides(
+			path,
+			"Items",
+			rows,
+			{ "worksheet": valid }
+		)
+		assert_true(
+			GFVariantData.get_option_bool(
+				pipeline.export_profile(profile, options),
+				"success"
 			)
-			assert_eq(
-				FileAccess.get_sha256(profile.output_path),
-				digest
-			)
+		)
+	options["strict"] = false
+	source.source_path = _write_xlsx_with_xml_overrides(
+		path,
+		"Items",
+		rows,
+		{ "worksheet": other }
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			pipeline.export_profile(profile, options),
+			"success"
+		)
+	)
 	var database: GFConfigDatabaseResource = _load_database_resource(profile.output_path)
 	assert_not_null(database)
 	if database != null:
@@ -7906,6 +7997,44 @@ func _write_xlsx_with_invalid_shared_string(path: String) -> String:
 	)
 	_temporary_paths.append(path)
 	return path
+
+
+func _assert_xlsx_encoding_failure(
+	pipeline: GFConfigPipeline,
+	profile: GFConfigPipelineProfile,
+	digest: String,
+	part: String,
+	encoding: String
+) -> void:
+	for dry: bool in [true, false]:
+		var options: Dictionary = {
+			"strict": true,
+			"dry_run": dry,
+			"write_manifest": false,
+		}
+		var result: Dictionary = pipeline.export_profile(profile, options)
+		assert_false(
+			GFVariantData.get_option_bool(result, "success"),
+			part
+		)
+		var report: Dictionary = GFVariantData.get_option_dictionary(result, "report")
+		var issues: Array = GFVariantData.get_option_array(report, "issues")
+		assert_false(
+			issues.is_empty(),
+			part
+		)
+		if not issues.is_empty():
+			var message: String = GFVariantData.get_option_string(
+				GFVariantData.as_dictionary(issues[0]),
+				"message"
+			)
+			assert_string_contains(message, part)
+			assert_string_contains(message, encoding)
+			assert_string_contains(message, "UTF-8")
+		assert_eq(
+			FileAccess.get_sha256(profile.output_path),
+			digest
+		)
 
 
 func _zip_pack_text(
