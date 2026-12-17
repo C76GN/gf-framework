@@ -1573,6 +1573,110 @@ func _check_non_data_tab(kind: String) -> void:
 			assert_true(str(result.get("error")).contains("Chart"))
 
 
+func test_xlsx_strict_utf8_rejects_lossy_parts_but_preserves_encoded_replacement_characters() -> void:
+	var root: String = "user://gf_sheet_bytes_" + GFUuid.generate_v4()
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.table_name = &"items"
+	source.schema = _make_item_schema()
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = &"items"
+	profile.output_path = _track_path(root + ".tres")
+	profile.sources.append(source)
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var options: Dictionary = { "strict": true, "write_manifest": false }
+	var rows: Array[PackedStringArray] = [
+		PackedStringArray(
+			[
+				"id",
+				"name",
+				"power",
+			]
+		),
+		PackedStringArray(
+			[
+				"1",
+				"A\ufffdB",
+				"9",
+			]
+		),
+	]
+	var path: String = root + ".xlsx"
+	var sheet: String = _xlsx_sheet_xml(rows)
+	var bom: PackedByteArray = PackedByteArray(
+		[
+			0xef,
+			0xbb,
+			0xbf,
+		]
+	)
+	source.source_path = _write_xlsx_with_xml_overrides(
+		path,
+		"Items",
+		rows,
+		{ "worksheet": bom + sheet.to_utf8_buffer() }
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			pipeline.export_profile(profile, options),
+			"success"
+		)
+	)
+	var digest: String = FileAccess.get_sha256(profile.output_path)
+	assert_false(digest.is_empty())
+	var xml: Dictionary = {
+		"workbook": _xlsx_workbook_xml("Items"),
+		"relationships": _xlsx_workbook_relationships_xml(),
+		"shared_strings": '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>good</t></si></sst>',
+		"worksheet": sheet,
+	}
+	var invalid: Dictionary = {
+		"workbook": PackedByteArray([0xc0, 0x80]),
+		"relationships": PackedByteArray(
+			[
+				0xed,
+				0xa0,
+				0x80,
+			]
+		),
+		"shared_strings": PackedByteArray([0xe4, 0xb8]),
+		"worksheet": PackedByteArray([0xff]),
+	}
+	for key: String in xml:
+		var content: String = xml[key]
+		var bad: PackedByteArray = invalid[key]
+		var bytes: PackedByteArray = (content + "<!--").to_utf8_buffer() + bad + "-->".to_utf8_buffer()
+		if key == "worksheet":
+			var parts: PackedStringArray = content.split("\ufffd")
+			bytes = parts[0].to_utf8_buffer() + bad + parts[1].to_utf8_buffer()
+		source.source_path = _write_xlsx_with_xml_overrides(
+			path,
+			"Items",
+			rows,
+			{ key: bytes }
+		)
+		for dry: bool in [true, false]:
+			options["dry_run"] = dry
+			var result: Dictionary = pipeline.export_profile(profile, options)
+			assert_false(
+				GFVariantData.get_option_bool(result, "success"),
+				key
+			)
+			assert_eq(
+				FileAccess.get_sha256(profile.output_path),
+				digest
+			)
+	var database: GFConfigDatabaseResource = _load_database_resource(profile.output_path)
+	assert_not_null(database)
+	if database != null:
+		assert_eq(
+			GFVariantData.get_option_string(
+				database.tables[0].records[0],
+				"name"
+			),
+			"A\ufffdB"
+		)
+
+
 func test_xlsx_attribute_whitespace_precedes_references_and_never_overwrites_ambiguous_sheets() -> void:
 	var root: String = "user://gf_sheet_names_" + GFUuid.generate_v4()
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
@@ -7580,7 +7684,7 @@ func _write_xlsx_with_xml_overrides(
 	_zip_pack_text(
 		packer,
 		"[Content_Types].xml",
-		GFVariantData.get_option_string(
+		GFVariantData.get_option_value(
 			overrides,
 			"content_types",
 			_xlsx_content_types_xml()
@@ -7589,7 +7693,7 @@ func _write_xlsx_with_xml_overrides(
 	_zip_pack_text(
 		packer,
 		"_rels/.rels",
-		GFVariantData.get_option_string(
+		GFVariantData.get_option_value(
 			overrides,
 			"root_relationships",
 			_xlsx_root_relationships_xml()
@@ -7598,7 +7702,7 @@ func _write_xlsx_with_xml_overrides(
 	_zip_pack_text(
 		packer,
 		"xl/workbook.xml",
-		GFVariantData.get_option_string(
+		GFVariantData.get_option_value(
 			overrides,
 			"workbook",
 			_xlsx_workbook_xml(sheet_name)
@@ -7613,7 +7717,7 @@ func _write_xlsx_with_xml_overrides(
 	_zip_pack_text(
 		packer,
 		"xl/_rels/workbook.xml.rels",
-		GFVariantData.get_option_string(
+		GFVariantData.get_option_value(
 			overrides,
 			"relationships",
 			default_rels
@@ -7622,7 +7726,7 @@ func _write_xlsx_with_xml_overrides(
 	_zip_pack_text(
 		packer,
 		"xl/worksheets/sheet1.xml",
-		GFVariantData.get_option_string(
+		GFVariantData.get_option_value(
 			overrides,
 			"worksheet",
 			_xlsx_sheet_xml(rows)
@@ -7654,7 +7758,7 @@ func _write_xlsx_with_xml_overrides(
 		_zip_pack_text(
 			packer,
 			"xl/sharedStrings.xml",
-			GFVariantData.get_option_string(overrides, "shared_strings")
+			GFVariantData.get_option_value(overrides, "shared_strings")
 		)
 	assert_eq(
 		packer.close(),
@@ -7710,7 +7814,7 @@ func _write_xlsx_with_invalid_shared_string(path: String) -> String:
 func _zip_pack_text(
 	packer: ZIPPacker,
 	path: String,
-	text: String
+	text: Variant
 ) -> void:
 	var start_result: Error = packer.start_file(path)
 	assert_eq(
@@ -7718,7 +7822,8 @@ func _zip_pack_text(
 		OK,
 		"测试应能写入 xlsx 条目。"
 	)
-	var write_result: Error = packer.write_file(text.to_utf8_buffer())
+	var bytes: PackedByteArray = text if text is PackedByteArray else GFVariantData.to_text(text).to_utf8_buffer()
+	var write_result: Error = packer.write_file(bytes)
 	assert_eq(
 		write_result,
 		OK,

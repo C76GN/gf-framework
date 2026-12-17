@@ -26,7 +26,7 @@ const STAGE_ID: String = "gf.config.layout.builtin"
 ## @api public
 ## [br]
 ## @since 9.0.0
-const IMPLEMENTATION_VERSION: int = 22
+const IMPLEMENTATION_VERSION: int = 23
 
 ## XLSX 单个 ZIP 条目默认允许的压缩或解压字节数。
 ## [br]
@@ -2457,7 +2457,8 @@ func _prepare_xlsx_xml(
 	budget: GFConfigWorkBudget,
 	strict: bool
 ) -> PackedByteArray:
-	if bytes.find(0) >= 0:
+	var decodable: bool = GFUtf8.is_decodable_text(bytes) if strict else not bytes.has(0)
+	if not decodable:
 		return PackedByteArray()
 	var xml: String = bytes.get_string_from_utf8()
 	var forbidden: RegEx = RegEx.create_from_string(r"[\x01-\x08\x0b\x0c\x0e-\x1f\x{fffe}\x{ffff}]")
