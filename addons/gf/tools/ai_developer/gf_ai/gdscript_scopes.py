@@ -688,25 +688,45 @@ def _direct_native_calls(tokens: list[SourceToken]) -> list[SourceToken]:
 	"""Expose immediate Callable arguments before inspecting the result or splitting lambda bodies."""
 	if not any(t.kind == "identifier" and t.value in ("call", "callv") for t in tokens):
 		return tokens
-	groups = {left: end for end, left in _postfix_pairs(tokens).items()}
+	pairs = _postfix_pairs(tokens)
+	groups = {left: end for end, left in pairs.items()}
 	omit: set[int] = set()
+	opaque: set[int] = set()
 	for pos, token in enumerate(tokens):
 		if token.kind != "identifier" or token.value not in ("call", "callv") or pos < 2:
 			continue
-		method = tokens[pos - 2].value
-		if method not in NODE_LOOKUPS and method not in ARRAY_CALLBACKS:
-			continue
 		if not punct(tokens, pos - 1, ".") or not punct(tokens, pos + 1, "(") or pos + 1 not in groups:
 			continue
+		# Match the entire Callable. Never turn factory(get_node) or a conditional into get_node.
+		start = _receiver_start(tokens, pairs, pos - 1)
+		left, end = ungroup(tokens, groups, start, pos - 1)
+		if end <= left or _receiver_start(tokens, pairs, end) != left or tokens[end - 1].kind != "identifier":
+			continue
+		method = tokens[end - 1].value
+		if method not in NODE_LOOKUPS and method not in ARRAY_CALLBACKS:
+			continue
+		omit.update(range(start, left))
+		omit.update(range(end, pos - 1))
 		if token.value == "callv":
-			left, end = pos + 2, groups[pos + 1]
-			end -= int(punct(tokens, end - 1, ","))
-			if not punct(tokens, left, "[") or groups.get(left) != end - 1:
+			close = groups[pos + 1]
+			stop = close - int(punct(tokens, close - 1, ","))
+			arg, after = ungroup(tokens, groups, pos + 2, stop)
+			if punct(tokens, arg, "[") and groups.get(arg) == after - 1:
+				omit.update(range(pos + 2, arg + 1))
+				omit.update(range(after - 1, close))
+			elif method in NODE_LOOKUPS:
+				# Keep the argument expression for independent accesses. Its first slot is unknown.
+				opaque.add(pos + 2)
+			else:
 				continue
-			omit.update(range(end - 1, groups[pos + 1]))
-			omit.add(left)
 		omit.update((pos - 1, pos))
-	return [token for i, token in enumerate(tokens) if i not in omit]
+	result: list[SourceToken] = []
+	for i, token in enumerate(tokens):
+		if i in opaque:
+			result.append(SourceToken("opaque", "", token.line))
+		if i not in omit:
+			result.append(token)
+	return result
 
 
 def _node_result_arrays(tokens: list[SourceToken]) -> list[SourceToken]:

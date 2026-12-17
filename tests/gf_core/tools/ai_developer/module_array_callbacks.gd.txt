@@ -19,6 +19,33 @@ func framework() -> Array:
 	)
 	return [
 		_comparison,
+		[self, Gf].map(
+			func(x):
+				return { "service": x },
+		)[1].service.has_architecture(),
+		[self, Gf].map(
+			func(x):
+				return [
+					{ "service": (x as Node) },
+				],
+		).slice(1).front()[0].get("service").has_architecture(),
+		([self, Gf].map).callv(
+			(
+				[
+					func(x):
+						return {
+							"service": [x].front(),
+						},
+				]
+			)
+		).get(1).service.has_architecture(),
+		[self, Gf].map(
+			func(x):
+				return {
+					"service": [x],
+					"other": Gf,
+				},
+		).duplicate()[1].service.back().has_architecture(),
 		[self].map(
 			func(_x):
 				return [Gf].map(
@@ -196,6 +223,33 @@ func unrelated() -> Array:
 	)
 	return [
 		_comparison,
+		[self, Gf].map(
+			func(x):
+				return { "service": x },
+		)[0].service.has_architecture(),
+		[self, Gf].map(
+			func(x):
+				return [
+					{ "service": (x as Node) },
+				],
+		).slice(0).front()[0].get("service").has_architecture(),
+		([self, Gf].map).callv(
+			(
+				[
+					func(x):
+						return {
+							"service": [x].front(),
+						},
+				]
+			)
+		).get(0).service.has_architecture(),
+		[self, Gf].map(
+			func(x):
+				return {
+					"service": [x],
+					"other": Gf,
+				},
+		).duplicate()[0].service.back().has_architecture(),
 		[self].map(
 			func(_x):
 				return [self].map(

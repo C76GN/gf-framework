@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .dependencies import SourceToken
 from .gdscript_scopes import (
@@ -13,12 +13,28 @@ Span = tuple[int, int]
 Key = tuple[str, int | str]
 
 
+@dataclass(frozen=True)
+class _Mapped:
+	"""A return expression evaluated with the item at one particular map position."""
+
+	body: Span
+	parameter: int
+	item: Slot
+
+
+Slot = Span | _Mapped
+
+
+def _span(slot: Slot) -> Span:
+	return slot.body if isinstance(slot, _Mapped) else slot
+
+
 @dataclass
 class Selection:
 	"""One receiver value drawn from complete operand ranges, excluding any conditions and keys."""
 
 	span: Span
-	sources: list[Span]
+	sources: list[Slot]
 	uncertainty: str = ""
 	parameter: bool = False
 	guaranteed: int = 0
@@ -122,25 +138,25 @@ def _key(tokens: list[SourceToken], groups: dict[int, int], scope: Scope, span: 
 class _Container:
 	"""Ordered operand spans. A missing key column denotes an Array, including keys() and values()."""
 
-	items: list[Span]
-	keys: list[tuple[Key | None, Span]] | None = None
+	items: list[Slot]
+	keys: list[tuple[Key | None, Slot]] | None = None
 	ordered: bool = True
 
 	@property
 	def array(self) -> bool:
 		return self.keys is None
 
-	def iterated(self) -> list[Span]:
+	def iterated(self) -> list[Slot]:
 		return self.items if self.keys is None else [span for _, span in self.keys]
 
-	def select(self, key: Key | None, default: Span | None = None) -> tuple[list[Span], bool]:
+	def select(self, key: Key | None, default: Span | None = None) -> tuple[list[Slot], bool]:
 		if self.keys is None:
 			if not self.ordered or key is None:
 				return self.items, True
 			if key[0] == "int" and isinstance(key[1], int) and -len(self.items) <= key[1] < len(self.items):
 				return [self.items[key[1]]], False
 			return [], False
-		selected: list[Span] = []
+		selected: list[Slot] = []
 		uncertain = key is None
 		for (item_key, _), value in zip(self.keys, self.items, strict=True):
 			if key is not None and item_key == key:
@@ -270,13 +286,13 @@ def _may_be_null(tokens: list[SourceToken], groups: dict[int, int], scope: Scope
 def _callback_flow(
 	tokens: list[SourceToken], groups: dict[int, int], scope: Scope, method: str,
 	args: list[Span], callback: _Callback | None, view: _Container,
-) -> tuple[dict[str, list[Span]], list[Span], str]:
+) -> tuple[dict[str, list[Slot]], list[Slot], str]:
 	"""Bind native input roles and distinguish possible visits from unconditional ones."""
 	rule = ARRAY_CALLBACKS[method]
 	items = view.items
 	origins = {"item": items}
 	visits = rule.visits if view.ordered else "unknown"
-	result: list[Span] = []
+	result: list[Slot] = []
 	if method in ("find_custom", "rfind_custom") and view.ordered:
 		start = _key(tokens, groups, scope, args[1]) if len(args) > 1 else None
 		if start and start[0] == "int":
@@ -334,11 +350,11 @@ def _callback_flow(
 def _callback_selections(
 	tokens: list[SourceToken], groups: dict[int, int], scope: Scope, method: str, args: list[Span],
 	callback: _Callback | None, possible: list[_Container], reason: str, forwarded: set[int], member: int,
-) -> tuple[list[Selection], list[Span]]:
+) -> tuple[list[Selection], list[Slot]]:
 	"""Link each parameter read to its operands. Opaque callables keep just the reachable evidence."""
 	rule = ARRAY_CALLBACKS[method]
-	sources: dict[str, list[Span]] = {role: [] for role in rule.parameters}
-	folded: list[Span] = []
+	sources: dict[str, list[Slot]] = {role: [] for role in rule.parameters}
+	folded: list[Slot] = []
 	for view in possible:
 		origins, result, visits = _callback_flow(tokens, groups, scope, method, args, callback, view)
 		for role, spans in origins.items():
@@ -395,7 +411,10 @@ def _transform(
 		return _Container(value.items, ordered=False)
 	if method == "map" and len(args) == 1:
 		if callback:
-			return value if callback.identity is not None else _Container([callback.body] * len(value.items), ordered=value.ordered)
+			if callback.identity is not None:
+				return value
+			slots = [_Mapped(callback.body, callback.parameters[0], item) for item in value.items]
+			return _Container(slots, ordered=value.ordered)
 		return _Container(value.items, ordered=False)
 	return None
 
@@ -426,7 +445,7 @@ def _native_call(
 def _lookup_items(
 	tokens: list[SourceToken], groups: dict[int, int], scope: Scope,
 	frames: dict[int, _Frame], container: _Container, end: int,
-) -> tuple[int, list[Span], bool] | None:
+) -> tuple[int, list[Slot], bool] | None:
 	"""Use the native literal type to interpret the next operation. Never call a project method."""
 	array = container.array
 	default: Span | None = None
@@ -520,9 +539,28 @@ def selections(
 	containers: dict[Span, tuple[list[_Container], str]] = {}
 	merges: dict[int, tuple[int, list[_Container], str, list[Span]]] = {}
 	arrays: dict[Span, list[Span]] = {}
+	# Aliases of single-position lookups, e.g. {service: [x].front()}.
+	aliases: dict[Span, Slot] = {}
+
+	def bind(view: _Container, context: _Mapped) -> _Container:
+		# Project a wrapper only when selected. Its members share the same lexical
+		# binding, including nested literals. The callback itself still visits every item.
+		def member(slot: Slot) -> Slot:
+			if isinstance(slot, _Mapped):
+				return slot
+			slot = aliases.get(slot, slot)
+			if isinstance(slot, _Mapped):
+				return slot
+			left, right = _operand(tokens, groups, slot)
+			if right == left + 1 and tokens[left].parameter_binding == context.parameter:
+				return context.item
+			return replace(context, body=slot) if slot in containers else slot
+
+		keys = [(key, member(slot)) for key, slot in view.keys] if view.keys is not None else None
+		return _Container([member(item) for item in view.items], keys, view.ordered)
 
 	def schedule(
-		span: Span, sources: list[Span], reason: str = "", *, parameter: bool = False, guaranteed: int = 0,
+		span: Span, sources: list[Slot], reason: str = "", *, parameter: bool = False, guaranteed: int = 0,
 	) -> Span:
 		bounds = receiver_bounds(tokens, groups, *span)
 		closing.setdefault(bounds[1], []).append(Selection(bounds, sources, reason, parameter, guaranteed))
@@ -557,7 +595,7 @@ def selections(
 			if choice.span in arrays:
 				# Resolve the whole sum once. Unknown operands can shift positions, but cannot
 				# erase the known elements that a subsequent lookup could still return.
-				items: list[Span] = []
+				items: list[Slot] = []
 				ordered = True
 				for term in arrays[choice.span]:
 					nested, previous = containers.get(term, ([], ""))
@@ -572,9 +610,14 @@ def selections(
 				containers[choice.span] = possible, reason
 			elif choice.sources:
 				results.append(choice)
+				if not choice.parameter and not reason and len(choice.sources) == 1:
+					source = choice.sources[0]
+					aliases[choice.span] = source if isinstance(source, _Mapped) else aliases.get(source, source)
 				possible: list[_Container] = []
 				for source in choice.sources:
-					nested, previous = containers.get(source, ([], ""))
+					nested, previous = containers.get(_span(source), ([], ""))
+					if isinstance(source, _Mapped):
+						nested = [bind(view, source) for view in nested]
 					possible.extend(nested)
 					if not nested or previous == "dynamic_index":
 						reason = "dynamic_index"
@@ -650,7 +693,7 @@ def selections(
 					next_span = schedule((start, stop), [])
 					containers[next_span] = views, reason if len(views) == len(possible) else "dynamic_index"
 					continue
-			selected: list[Span] = []
+			selected: list[Slot] = []
 			stop = end
 			for candidate in possible:
 				read = _lookup_items(tokens, groups, scope, frames, candidate, end)
@@ -663,6 +706,9 @@ def selections(
 					reason = "dynamic_index"
 			if selected:
 				schedule((choice.span[0], stop), selected, reason)
+	# Receiver analysis uses lexical spans after all positional substitutions.
+	for edge in results:
+		edge.sources = list(map(_span, edge.sources))
 	return results, containers
 
 
@@ -679,7 +725,7 @@ def collection_sources(
 	if pattern is None:
 		items: list[Span] = []
 		for frame in possible:
-			items.extend(frame.iterated())
+			items.extend(map(_span, frame.iterated()))
 			dynamic |= not frame.ordered
 		return {0: (items, dynamic)}
 
@@ -700,7 +746,7 @@ def collection_sources(
 			if frame.array != (pattern[0].value == "["):
 				continue
 			found, uncertain = frame.select(key)
-			values.extend(found)
+			values.extend(map(_span, found))
 			unknown |= uncertain
 		result[start + 1] = values, unknown
 	return result

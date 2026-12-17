@@ -232,12 +232,12 @@ func test_array_callback_bindings_match_the_engine() -> void:
 	add_child_autofree(instance)
 	_assert_service_results(
 		instance.call(&"framework"),
-		30,
+		34,
 		Gf.has_architecture()
 	)
 	_assert_service_results(
 		instance.call(&"unrelated"),
-		12,
+		16,
 		"local"
 	)
 
@@ -255,7 +255,7 @@ func test_literal_selections_and_both_conditional_arms_match_the_engine() -> voi
 	for flag: bool in [true, false]:
 		_assert_service_results(
 			instance.call(&"exact", flag),
-			80,
+			84,
 			active
 		)
 		var expected: Variant = active

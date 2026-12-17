@@ -2961,9 +2961,9 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			next(n for n in calls if n >= ref.line) for ref in resolver.references(source, "res://features/pure/value.gd")
 			if ref.confirmed_symbol == symbol
 		]
-		self.assertEqual(actual, calls[:30])
-		self.assertEqual(len(calls), 42)
-		for script, count in ((source, 30), (prefix + "func unrelated()" + unrelated, 0)):
+		self.assertEqual(actual, calls[:34])
+		self.assertEqual(len(calls), 50)
+		for script, count in ((source, 34), (prefix + "func unrelated()" + unrelated, 0)):
 			for mode in ("strict", "report"):
 				self._audit_fixture(script, {"mode": mode, "default": "allow", "deny": [symbol]})
 				output = io.StringIO()
@@ -2978,6 +2978,14 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
 			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
 		for expression, unresolved in (
+			('get_node.callv(object).has_architecture()', True),
+			('((get_node_or_null)).callv((object)).has_architecture()', True),
+			('(get_node_and_resource).callv(object)[0].has_architecture()', True),
+			('factory(get_node).call("/root/Gf").has_architecture()', False),
+			('(get_node).callv((["/root/Local"])).has_architecture()', False),
+			('[self, Gf].map(func(x): return {"service": x})[offset].service.has_architecture()', True),
+			('[self, Gf].map(func(x): return {"service": x}).filter(predicate)[0].service.has_architecture()', True),
+			('[self, Gf].map(func(x): return {"service": [x]}).front().service.back().has_architecture()', False),
 			('get_node_and_resource(^"/root/Gf")[offset].has_architecture()', True),
 			('get_node_and_resource(^"/root/Gf")[1].has_architecture()', False),
 			('get_node_and_resource(^"/root/Gf").back().has_architecture()', False),
@@ -3070,7 +3078,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		index = read_json_object(ADDON_ROOT / "knowledge/api_index.json")
 		resolver = api_references.Resolver(self.project_root, None, index)
 		common, *bodies = source.rsplit("\n\n\nfunc ", 4)
-		expected = (("exact", 80, 0), ("unrelated", 0, 0), ("branches", 0, 20), ("dynamic", 0, 6))
+		expected = (("exact", 84, 0), ("unrelated", 0, 0), ("branches", 0, 20), ("dynamic", 0, 6))
 		for body, (function, denied, uncertain) in zip(bodies, expected, strict=True):
 			name = body.split("(")[0]
 			script = common + "\n\n\nfunc " + body + "\n"
