@@ -84,11 +84,11 @@
 
 自定义 getter 只分析单条直接返回表达式。返回 `Gf` 会保留该来源，返回已知的本地实例则按本地实例判断。直接返回属性自身时读取底层存储。返回其他字段时，按读取位置已经发生的实例赋值判断，调用方的同名局部变量不会改变 getter 的含义。条件写入或循环依赖无法确定来源时保留未决。需要跟踪其他函数调用、命名 getter 或多条语句才能确定结果时，读取该属性会产生 `ambiguous_alias` 未决证据。初始化和 getter 内对 GF 的直接引用仍分别受规则约束。
 
-类级与函数内的字符串常量链都能提供路径证据。例如，`const PATH = "/root/Gf"` 和 `const NEXT = PATH` 使 `get_node(NEXT)` 命中已配置的 AutoLoad。构造式 `const P = NodePath("/root/Gf")` 与字面量路径等价。调用尾逗号不改变判定。无法证明路径的 `get_node(path)` 和 `get_node_or_null(path)` 会产生 `dynamic_path`，包括路径来自可变变量时。严格模式阻断，报告模式告警，两者都保留 `complete=false`。通过 `get_tree().root` 或 `get_tree().get_root()` 查找相对子节点时，分组、已确认的别名和向 `Window` 或 `Viewport` 的有效转换都保留场景树根身份。`$r"/root/Gf"` 与普通引号路径等价。原生 `get_node()` 和 `get_node_or_null()` 按 `NodePath` 的节点部分判断接收者。子名称不参与节点遍历，因此 `Gf.get_node(".:prop").has_architecture()` 与直接调用 `Gf.has_architecture()` 命中同一成员规则。仅有空值和原生节点的条件赋值不产生 GF 别名未决项。若任一分支可能保留 GF 绑定，仍报告未决。
+类级与函数内的字符串常量链都能提供路径证据。例如，`const PATH = "/root/Gf"` 和 `const NEXT = PATH` 使 `get_node(NEXT)` 命中已配置的 AutoLoad。构造式 `const P = NodePath("/root/Gf")` 与字面量路径等价。调用尾逗号不改变判定。无法证明路径的 `get_node(path)` 和 `get_node_or_null(path)` 会产生 `dynamic_path`，包括路径来自可变变量时。严格模式阻断，报告模式告警，两者都保留 `complete=false`。通过 `get_tree().root` 或 `get_tree().get_root()` 查找相对子节点时，分组、已确认的别名和向 `Window` 或 `Viewport` 的有效转换都保留场景树根身份。`$r"/root/Gf"` 与普通引号路径等价。原生 `get_node()` 和 `get_node_or_null()` 按 `NodePath` 的节点部分判断接收者。子名称不参与节点遍历，因此 `Gf.get_node(".:prop").has_architecture()` 与直接调用 `Gf.has_architecture()` 命中同一成员规则。仅涉及空值、原生节点和项目自有类的条件赋值允许合并不同接收者。若随后读取可能保存 GF 对象的字段，仍需核对字段来源。若任一分支可能保留 GF 绑定，仍报告未决。
 
-`await Gf` 保留原接收者。遍历数组元素、字典键或用一层数组和字典模式匹配字面量时，检查器跟踪可确定的来源。条件表达式、分组、`await` 和立即取值沿用相同规则。例如 `for svc in ([Gf] if flag else [Gf])` 中的 `svc` 确定为 `Gf`。若另一端为 `[self]`，则保留未决证据。`match Gf` 的直接 `var service` 捕获在当前分支和 `when` 守卫内保留 GF 来源。参数默认值则允许调用方显式覆盖。例如 `func test(service: Node = Gf)` 中的 `service.has_architecture()` 会记录 `Gf.has_architecture` 和未决原因 `overridable_default`。严格模式阻断，报告模式告警并标记审计不完整。
+`await Gf` 保留原接收者。内置 `Array` 和 `Dictionary` 的单参数拷贝构造保留字面量元素来源。`[Gf].pick_random()` 可确定为 `Gf`，而 `[self, Gf].pick_random()` 只提供未决证据。遍历数组元素、字典键或用一层数组和字典模式匹配字面量时，检查器跟踪可确定的来源。条件表达式、分组、`await` 和立即取值沿用相同规则。例如 `for svc in ([Gf] if flag else [Gf])` 中的 `svc` 确定为 `Gf`。若另一端为 `[self]`，则保留未决证据。`match Gf` 的直接 `var service` 捕获在当前分支和 `when` 守卫内保留 GF 来源。参数默认值则允许调用方显式覆盖。例如 `func test(service: Node = Gf)` 中的 `service.has_architecture()` 会记录 `Gf.has_architecture` 和未决原因 `overridable_default`。严格模式阻断，报告模式告警并标记审计不完整。
 
-识别 `project.godot` 的 AutoLoad 时，节名和赋值后的分号注释、键名前的缩进不会改变判定。引号内的分号属于路径。重复配置和无法解析的目标不能作为唯一绑定证据。
+识别 `project.godot` 的 AutoLoad 时，节名和赋值后的分号注释、键名前的缩进不会改变判定。引号内的分号属于路径。裸键和双引号键按解码后的名称合并，同名同值记录可确定绑定。同名异值或无法解析的赋值在引用处留下 `autoload_path` 未决证据。全局标识符和 `/root` 路径使用同一份配置。
 
 AutoLoad 的项目名称可以与目录中的所有者不同。若 `Service` 绑定到 `*res://addons/gf/kernel/core/gf.gd` 或同一脚本的已验证 UID，`Service.has_architecture()` 和 `get_node("/root/Service").has_architecture()` 都按 `Gf.has_architecture` 检查。没有星号的条目只提供节点路径。
 

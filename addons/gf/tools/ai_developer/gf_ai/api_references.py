@@ -121,7 +121,7 @@ def _resource_path(source: str, literal: str, method: str) -> str:
 
 def _autoload_names(
 	project: Path, source: str | None, index: dict[str, Any], uids: UIDMap,
-) -> tuple[dict[str, str], dict[str, str]]:
+) -> tuple[dict[str, str], dict[str, str | None]]:
 	"""Resolve the installed script to a catalog owner. Only starred entries define global identifiers."""
 	if source is None:
 		try:
@@ -130,8 +130,12 @@ def _autoload_names(
 			return {}, {}
 	paths = {resource_path_identity("res://" + record["path"]): owner for owner, record in index.get("autoloads", {}).items()}
 	nodes: dict[str, str] = {}
-	globals_by_name: dict[str, str] = {}
+	globals_by_name: dict[str, str | None] = {}
 	for name, binding in string_settings(source, "autoload").items():
+		if binding is None:
+			nodes[name] = ""
+			globals_by_name[name] = None
+			continue
 		target = binding.removeprefix("*")
 		uid = target.startswith("uid://")
 		path = uids.resolve(target) if uid else _resource_path("", target, "autoload")
@@ -407,9 +411,11 @@ class Resolver:
 		builtin = name in ("load", "preload") and punct(tokens, i + 1, "(")
 		value = name if builtin or qualified else scope.resolve(name)
 		if not qualified and value == name and name in self.aliases and not scope.has_local(name) and scope.declaration(name) is None:
-			if not self.aliases[name]:
-				return _Access(i, i + 1, name, uncertainty="unresolved_resource_uid")
-			value = self.aliases[name]
+			alias = self.aliases[name]
+			if not alias:
+				reason = "autoload_path" if alias is None else "unresolved_resource_uid"
+				return _Access(i, i + 1, name, uncertainty=reason)
+			value = alias
 		access = _Access(i, i + 1, value)
 		if isinstance(value, ParameterDefault):
 			access.value = value.origin

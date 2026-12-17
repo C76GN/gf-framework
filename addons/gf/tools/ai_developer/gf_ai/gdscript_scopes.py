@@ -279,15 +279,27 @@ class Scope:
 
 
 def join_bindings(before: Binding, after: Binding) -> Binding:
-	"""Only retain a known receiver if both paths agree. Native nodes have no GF provenance."""
+	"""Keep project provenance even when control flow loses the exact instance."""
 	if before == after:
 		return before
-	native = (NODE, NODE.declared_instance)
-	if before in native and after in native:
-		return NODE
-	if (before == "" and after in native) or (after == "" and before in native):
-		return ""
-	return None
+	# A nonlocal base, a catalog symbol or an unresolved value can still lead to a GF call.
+	# Project objects may also expose GF fields. Preserve those names for a later read.
+	merged = LocalClass()
+	for branch in (before, after):
+		if branch == "":
+			continue
+		if not isinstance(branch, LocalClass):
+			return None
+		for base in branch.lineage():
+			if isinstance(base, str) or base.base is None:
+				return None
+			merged.node |= base.node
+			for member, value in base.members.items():
+				if value != "" and not isinstance(value, SourceToken):
+					merged.members[member] = None
+				else:
+					merged.members.setdefault(member, "")
+	return merged
 
 
 @dataclass

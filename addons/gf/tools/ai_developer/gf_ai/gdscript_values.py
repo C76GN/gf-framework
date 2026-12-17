@@ -154,6 +154,8 @@ def _lookup_items(
 			if call is None:
 				return None
 			stop, args = call.item, call.items
+			if array and not args and name == "pick_random":
+				return stop, container.items, len(container.items) > 1
 			if array and not args and name in ("front", "back", "pop_front", "pop_back"):
 				key = ("int", 0 if name.endswith("front") else -1)
 			elif array and len(args) == 1 and name in ("get", "pop_at"):
@@ -214,6 +216,18 @@ def selections(
 				containers[choice.span] = possible, reason
 			else:
 				possible, reason = containers[choice.span]
+			# Native Array and Dictionary copy constructors preserve the selected elements.
+			start = choice.span[0]
+			if start >= 2 and punct(tokens, start - 1, "(") and punct(tokens, end, ")"):
+				kind = tokens[start - 2].value
+				if (
+					kind in ("Array", "Dictionary") and scope.resolve(kind) == kind
+					and not punct(tokens, start - 3, ".") and groups.get(start - 1) == end
+					and all((kind == "Array") == punct(tokens, frame.opening, "[") for frame in possible)
+				):
+					copied = schedule((start - 2, end + 1), [])
+					containers[copied] = possible, reason
+					continue
 			# An identity cast can be grouped and followed by another selection, loop or match.
 			if end + 1 < len(tokens) and tokens[end].kind == "identifier" and tokens[end].value == "as":
 				kind = tokens[end + 1].value

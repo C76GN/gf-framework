@@ -9,7 +9,7 @@ import re
 
 # Consume entire strings and comments so embedded headings and keys never change the section.
 _RECORD = re.compile(
-	r'(?m)^[ \t]*(?:\[(?P<section>[^\]\r\n"]*)\][ \t]*(?=;|\r?$)|(?P<key>[\w/]+)[ \t]*=)'
+	r'(?m)^[ \t]*(?:\[(?P<section>[^\]\r\n"]*)\][ \t]*(?=;|\r?$)|(?P<key>[\w/]+|"(?:[^"\\\r\n]|\\.)*")[ \t]*=)'
 	r'|;[^\r\n]*|"[^"\\]*(?:\\.[^"\\]*)*"'
 )
 _ARRAY = re.compile(r"\s*(?:(PackedStringArray)\s*\(|Array\s*\[\s*String\s*\]\s*\(\s*\[)")
@@ -29,29 +29,32 @@ def _assignments(source: str, section: str) -> Iterator[tuple[str, int]]:
 		if match["section"] is not None:
 			current = match["section"].strip()
 		elif current == section and match["key"] is not None:
-			yield match["key"], match.end()
+			key = match["key"]
+			if key.startswith('"'):
+				try:
+					key = json.loads(key)
+				except ValueError:
+					continue
+			yield key, match.end()
 
 
-def string_settings(source: str, section: str) -> dict[str, str]:
-	"""Keep only unambiguous string values. A comment starts outside a quoted string."""
+def string_settings(source: str, section: str) -> dict[str, str | None]:
+	"""Retain identical settings and distinguish an ambiguous assignment from an absent one."""
 	source = source.removeprefix("\ufeff")
 	decoder = json.JSONDecoder(strict=False)
-	seen: set[str] = set()
-	values: dict[str, str] = {}
+	values: dict[str, str | None] = {}
 	for name, start in _assignments(source, section):
-		if name in seen:
-			values.pop(name, None)
-			continue
-		seen.add(name)
 		pos = _SPACE.match(source, start).end()
-		if not source.startswith('"', pos):
-			continue
-		try:
-			value, end = decoder.raw_decode(source, pos)
-		except ValueError:
-			continue
-		if _END.match(source, end):
-			values[name] = value
+		value = None
+		if source.startswith('"', pos):
+			try:
+				candidate, end = decoder.raw_decode(source, pos)
+			except ValueError:
+				pass
+			else:
+				if _END.match(source, end):
+					value = candidate
+		values[name] = value if values.get(name, value) == value else None
 	return values
 
 

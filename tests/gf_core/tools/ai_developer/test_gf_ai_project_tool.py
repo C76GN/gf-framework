@@ -3214,6 +3214,73 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		stats = snapshot.build_snapshot(self.project_root)["project"]["module_api_analysis"]["modules"][0]
 		self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (2, 0))
 
+	def test_module_api_autoload_key_equivalence_and_conflicts_apply_to_both_lookups(self) -> None:
+		project = self.project_root / "project.godot"
+		original = project.read_text(encoding="utf-8")
+		value = '"*res://addons/gf/kernel/core/gf.gd"'
+		entry = "Service=" + value
+		script = (
+			'extends Node\nfunc run():\n\tService.has_architecture()\n'
+			'\tget_node("/root/Service").has_architecture()\n'
+			'func local(Service): return Service.has_architecture()\n'
+		)
+		for records, confirmed in (
+			('"Service" = ' + value, True),
+			(r'"Ser\u0076ice"=' + value, True),
+			(entry + "\n" + entry, True),
+			(entry + '\n[autoload]\n"Service"=' + value + ' ; same', True),
+			(entry + '\n"Service"="*res://project.gd"', False),
+			('Service=42\n' + entry, False),
+			('"Service"=unexpected', False),
+		):
+			project.write_text(original + "\n[autoload]\n" + records + "\n", encoding="utf-8")
+			for mode in ("strict", "report"):
+				with self.subTest(records=records, mode=mode):
+					self._audit_fixture(script, {"default": "allow", "deny": ["Gf"], "mode": mode})
+					stats = snapshot.inspect_project(self.project_root).validation_result()["module_api_analysis"]["modules"][0]
+					self.assertEqual(stats["complete"], confirmed)
+					self.assertEqual(stats["status"], "blocked" if confirmed or mode == "strict" else "passed_with_unresolved")
+					self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (2, 0) if confirmed else (0, 2))
+					self.assertEqual([item["reason"] for item in stats["unresolved"]], [] if confirmed else ["autoload_path"] * 2)
+
+	def test_module_api_branch_identity_is_distinct_from_framework_provenance(self) -> None:
+		header = (
+			"extends Node\nclass A: var id = 1\nclass B: var id = 2\n"
+			"class ServiceHolder: var service = Gf\nfunc run(flag = true):\n"
+		)
+		for first, second, access, uncertain in (
+			("A.new()", "B.new()", ".id", False),
+			("A.new()", "A.new()", ".id", False),
+			("null", "B.new()", " != null", False),
+			("A.new()", "null", ".id", False),
+			("self", "Gf", ".has_architecture()", True),
+			("A.new()", "Gf", ".has_architecture()", True),
+			("ServiceHolder.new()", "A.new()", ".service.has_architecture()", True),
+		):
+			script = header + f"\tvar item = {first}\n\tif flag: item = {second}\n\treturn item{access}\n"
+			for mode in ("strict", "report"):
+				with self.subTest(first=first, second=second, mode=mode):
+					self._audit_fixture(script, {"default": "allow", "deny": ["Gf.has_architecture"], "mode": mode})
+					stats = snapshot.inspect_project(self.project_root).validation_result()["module_api_analysis"]["modules"][0]
+					self.assertEqual(stats["complete"], not uncertain)
+					self.assertEqual(stats["violation_count"], 0)
+					self.assertEqual([item["reason"] for item in stats["unresolved"]], ["ambiguous_alias"] if uncertain else [])
+
+	def test_module_api_copy_constructors_and_random_element_lookup_keep_literal_receivers(self) -> None:
+		for expression, denied, unresolved in (
+			("Array([Gf])[0]", 1, 0),
+			("Array(Array([Gf])).front()", 1, 0),
+			('Dictionary({"service": Gf}).service', 1, 0),
+			("[Gf].pick_random()", 1, 0),
+			("[self, Gf].pick_random()", 0, 1),
+			("[self].pick_random()", 0, 0),
+			("obj.Array([Gf])[0]", 0, 0),
+		):
+			script = f"extends Node\nfunc run(obj): return {expression}.has_architecture()\n"
+			self._audit_fixture(script, {"default": "allow", "deny": ["Gf.has_architecture"], "mode": "strict"})
+			stats = snapshot.inspect_project(self.project_root).validation_result()["module_api_analysis"]["modules"][0]
+			self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (denied, unresolved), expression)
+
 	def test_module_api_autoload_settings_use_quoted_config_records(self) -> None:
 		project = self.project_root / "project.godot"
 		original = project.read_text(encoding="utf-8")
