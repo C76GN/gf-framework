@@ -6,7 +6,7 @@
 
 | 类别 | 类 | 成员 | 方法 |
 |---|---:|---:|---:|
-| [运行时服务](#category-runtime_service) | 208 | 3605 | 2473 |
+| [运行时服务](#category-runtime_service) | 209 | 3613 | 2478 |
 | [协议与扩展点](#category-protocol) | 30 | 379 | 307 |
 | [资源定义](#category-resource_definition) | 124 | 1611 | 808 |
 | [运行时句柄](#category-runtime_handle) | 67 | 1037 | 691 |
@@ -127,6 +127,7 @@
 | [`GFPlacementSequenceMath`](classes/GFPlacementSequenceMath.md#gfplacementsequencemath) | `RefCounted` | `addons/gf/standard/foundation/math/gf_placement_sequence_math.gd` |
 | [`GFPlatformRuntime`](classes/GFPlatformRuntime.md#gfplatformruntime) | `GFUtility` | `addons/gf/standard/platform/gf_platform_runtime.gd` |
 | [`GFPngPreview`](classes/GFPngPreview.md#gfpngpreview) | `RefCounted` | `addons/gf/standard/utilities/assets/gf_png_preview.gd` |
+| [`GFPointGridIndex2D`](classes/GFPointGridIndex2D.md#gfpointgridindex2d) | `RefCounted` | `addons/gf/standard/utilities/spatial/gf_point_grid_index_2d.gd` |
 | [`GFPointerActivityUtility`](classes/GFPointerActivityUtility.md#gfpointeractivityutility) | `GFUtility` | `addons/gf/standard/input/runtime/gf_pointer_activity_utility.gd` |
 | [`GFPointerGestureUtility`](classes/GFPointerGestureUtility.md#gfpointergestureutility) | `GFUtility` | `addons/gf/standard/input/runtime/gf_pointer_gesture_utility.gd` |
 | [`GFPoissonDisc2D`](classes/GFPoissonDisc2D.md#gfpoissondisc2d) | `RefCounted` | `addons/gf/standard/foundation/math/gf_poisson_disc_2d.gd` |
