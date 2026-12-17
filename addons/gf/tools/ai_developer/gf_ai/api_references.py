@@ -5,7 +5,9 @@ from __future__ import annotations
 import posixpath
 import re
 from collections.abc import Callable, Iterator
+from copy import copy
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 from itertools import chain
 from pathlib import Path
 from typing import Any
@@ -158,7 +160,8 @@ class Resolver:
 
 	def __init__(self, project: Path, source: str | None, index: dict[str, Any]) -> None:
 		self._uids = UIDMap(project)
-		self.names = public_symbols(index)
+		self._index = index
+		self._source_only = False
 		self.autoloads = index.get("autoloads", {})
 		self.classes = index.get("classes", {})
 		self.instances: dict[str, LocalClass] = {}
@@ -177,6 +180,22 @@ class Resolver:
 		}
 		self.owners = {resource_path_identity(path): owner for path, owner in paths.items()}
 
+		self._sources = set(self.classes) | self.autoloads.keys() | self.aliases.keys() | _PATH_METHODS | {
+			"ResourceLoader", "get_tree", "call", "callv", "Callable", "const", "Gf",
+		}
+
+	@cached_property
+	def names(self) -> dict[str, str]:
+		return public_symbols(self._index)
+
+	@cached_property
+	def sources(self) -> Resolver:
+		"""Share verified bindings, catalog paths and the UID budget with all module readers."""
+		reader = copy(self)
+		reader._source_only = True
+		reader.names = dict.fromkeys(self.classes.keys() | self.autoloads.keys(), "owner")
+		return reader
+
 	@staticmethod
 	def _array_method(target: list[SourceToken], scope: Scope) -> str:
 		"""Only the native Array forwards a method. Dictionary dot syntax selects a key."""
@@ -189,7 +208,7 @@ class Resolver:
 
 	def _dispatch(self, target: list[SourceToken], source_path: str, scope: Scope) -> str:
 		"""Resolve the entire receiver before interpreting the first argument as a method name."""
-		if self._array_method(target, scope):
+		if not self._source_only and self._array_method(target, scope):
 			return "method"
 		end = len(target)
 		name = target[-1].value
@@ -308,7 +327,7 @@ class Resolver:
 
 	def _inherited(self, base: str, member: str) -> bool:
 		"""Known instance members are outside static policy. Keep unknown access unresolved."""
-		if base not in self.classes:
+		if self._source_only or base not in self.classes:
 			return False
 		if f"{base}.{member}" in self.names:
 			return True
@@ -589,7 +608,7 @@ class Resolver:
 	) -> Iterator[tuple[SourceToken, _Access | None]]:
 		"""Resolve selections before the next postfix operator, using the same casts and lookup chain."""
 		closing: dict[int, list[Selection]] = {}
-		choices, _ = selections(tokens, groups, scope)
+		choices = [] if self._source_only else selections(tokens, groups, scope)[0]
 		# A reduce seed follows the callback in source but runs before it. Resolve
 		# the seed (including its selections) before its readers and their consumers.
 		deferred: dict[tuple[int, int], int] = {}
@@ -688,7 +707,10 @@ class Resolver:
 				bindings[index] = candidate
 			return bindings
 
-		for stmt, scope in statements(text, lookup, self._declared_instance, self._array_method):
+		for stmt, scope in statements(
+			text, lookup, self._declared_instance, self._array_method,
+			sources=self._sources if self._source_only else None,
+		):
 			if scope.parent is previous:
 				scope.match_subject = match_subject
 				scope.match_items = match_items
@@ -707,15 +729,21 @@ class Resolver:
 			declarations, params, ignored = bindings(stmt, groups)
 			match_subject, match_items = "", []
 			pattern_values: dict[int, Binding] = {}
-			if stmt.pattern and scope.match_items:
+			if not self._source_only and stmt.pattern and scope.match_items:
 				stop = next((i for i, token in enumerate(tokens) if token.kind == "identifier" and token.value == "when"), len(tokens) - 1)
 				pattern_values = elements(scope.match_items, scope.parent or scope, tokens[:stop])
-			if not stmt.pattern and tokens[0].kind == "identifier" and tokens[0].value == "match" and punct(tokens, len(tokens) - 1, ":"):
+			if (
+				not self._source_only and not stmt.pattern and tokens[0].kind == "identifier"
+				and tokens[0].value == "match" and punct(tokens, len(tokens) - 1, ":")
+			):
 				match_subject = lookup(tokens[1:-1], scope)
 				match_items = tokens[1:-1]
 			pending = {}
 			for i in params:
 				binding: Binding = scope.declared_type(tokens, i, self._declared_instance) or ""
+				if self._source_only:
+					pending[tokens[i].value] = binding
+					continue
 				if stmt.pattern and i == 1 and tokens[0].value == "var":
 					binding = scope.match_subject
 				elif i in pattern_values:
@@ -774,7 +802,10 @@ class Resolver:
 				if assignment >= 0 and access.start == assignment + 1 and access.end == len(tokens):
 					alias = owner
 				if isinstance(owner, str) and owner and owner != "ResourceLoader":
-					yield self._member(tokens, groups, scope, token.line, owner, access.end)
+					if self._source_only:
+						yield Reference(token.line, owner.partition(".")[0])
+					else:
+						yield self._member(tokens, groups, scope, token.line, owner, access.end)
 
 			if scope.class_body:
 				continue

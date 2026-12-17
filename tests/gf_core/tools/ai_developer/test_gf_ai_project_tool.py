@@ -4281,6 +4281,37 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		module["ownership"] = "generated"
 		self.assertIn("gf_api_generated_module", {i["code"] for i in validate_contract_data(data, self.project_root)})
 
+	def test_package_sources_share_bindings_without_member_or_callback_analysis(self) -> None:
+		resource = "res://addons/gf/standard/foundation/variant/gf_variant_data.gd"
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://local.gd"\nService="*res://addons/gf/kernel/core/gf.gd"\n')
+		script = (
+			'extends Node\nconst PATH = "' + resource + '"\n'
+			'func local(GFVariantData): return GFVariantData.has_exact_fields({}, [])\n'
+			'func run():\n\tprint(PATH, Gf, get_node("/root/Gf"))\n'
+			'\tGFVariantData.has_exact_fields({}, [])\n'
+			'\tpreload("' + resource + '").has_exact_fields({}, [])\n'
+			'\tResourceLoader.load(PATH)\n\tService.create_architecture()\n'
+			'\tcall("get_node", "/root/Service").create_architecture()\n'
+			'\t[1, 2].map(func(n): return n + 1)\n'
+		)
+		data = self._audit_fixture(script, {"default": "allow"})
+		contract = self.project_root / DEFAULT_CONTRACT_PATH
+		def observed() -> list[tuple[int, str, str]]:
+			analysis = api_policy.analyze_api_package_policy(self.project_root, load_contract(self.project_root))
+			self.assertTrue(analysis["complete"])
+			return [(i["line"], i["owner_name"], i["policy"]) for i in analysis["observations"]]
+		expected = [(n, "GFVariantData", "outside_policy") for n in (6, 7, 8)] + [(n, "Gf", "allowed") for n in (9, 10)]
+		self.assertEqual(observed(), expected)
+		del data["architecture"]["modules"][1]["gf_api"]
+		contract.write_text(json.dumps(data), encoding="utf-8")
+		with (
+			mock.patch.object(api_references, "selections", side_effect=AssertionError("deep container flow")),
+			mock.patch.object(api_references, "public_symbols", side_effect=AssertionError("member index")),
+			mock.patch.object(api_references.Resolver, "_member", side_effect=AssertionError("member lookup")),
+		):
+			self.assertEqual(observed(), expected)
+
 	def test_issue_121_package_policy_maps_exact_classes_and_autoloads_without_install_state(self) -> None:
 		contract_path = self.project_root / ".gf/project_contract.json"
 		contract = json.loads(contract_path.read_text(encoding="utf-8"))

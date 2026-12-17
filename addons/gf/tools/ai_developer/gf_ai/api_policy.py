@@ -401,8 +401,11 @@ def _scan_sources(
 				continue
 			scanned_script_count += 1
 			module = audit.begin_script(source_path)
-			for occurrence, reference in enumerate(resolver.references(text, source_path)):
-				owner = owners.get(reference.owner)
+			reader = resolver if module and audit.ready else resolver.sources
+			for occurrence, reference in enumerate(reader.references(text, source_path)):
+				# A conflicting binding can have the same spelling as a public owner.
+				# Only a proven origin may contribute to package policy.
+				owner = owners.get(reference.owner) if reference.confirmed_symbol or reference.uncertainty == "string_literal" else None
 				if reference.uncertainty == "string_literal" or (owner is None and not policy_ready):
 					reason = "unclassified_identifier"
 					if reference.uncertainty == "string_literal":

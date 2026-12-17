@@ -549,12 +549,14 @@ class _Lambda:
 	blocks: list[tuple[int, bool]] = field(default_factory=list)
 
 
-def _split(level: int, line: list[SourceToken], pattern: bool, lines: list[str]) -> Iterator[Statement]:
+def _split(
+	level: int, line: list[SourceToken], pattern: bool, lines: list[str], *, callbacks: bool,
+) -> Iterator[Statement]:
 	"""Keep physical blocks inside lambdas, and finish inline bodies at their own delimiter."""
 	start = depth = 0
 	header = -1
 	method: str | None = None
-	suites = _inline_returns(line)
+	suites = _inline_returns(line) if callbacks else {}
 	callback_call = None
 	lambdas: list[_Lambda] = []
 	for n, token in enumerate(line):
@@ -1197,6 +1199,7 @@ def _bind_fields(
 def statements(
 	text: str, lookup: Callable[[list[SourceToken], Scope], Binding],
 	declared_instance: Callable[[Binding], LocalClass | None], array_method: Callable[[list[SourceToken], Scope], str],
+	*, sources: set[str] | None = None,
 ) -> Iterator[tuple[Statement, Scope]]:
 	"""Collect class declarations first. A function or property body ends the class-level scan."""
 	scope = Scope(LocalClass())
@@ -1207,13 +1210,23 @@ def statements(
 	typed: list[tuple[Scope, list[SourceToken], int]] = []
 	properties: list[tuple[int, str]] = []
 	lines = text.split("\n")
-	for indent, line in _logical_lines(lines, dependencies.lex_gdscript(text)):
+	tokens = dependencies.lex_gdscript(text)
+	if sources is not None:
+		# Qualified native lookups may use a typed receiver or a rebound loader.
+		# Keep their writes as well as the normal lexical declarations and constants.
+		if any(t.value in NODE_LOOKUPS or t.value == "ResourceLoader" for t in tokens):
+			sources = sources | {":", "="}
+	for indent, line in _logical_lines(lines, tokens):
 		pattern = _block_pattern(blocks, indent, line[0])
 		# Inline Array callback parameters must be bound before splitting their suites.
 		# All other receivers need the declarations and current writes available below.
-		if any(t.value in ARRAY_CALLBACKS for t in line) and any(t.value == "func" for t in line):
+		if sources is None and any(t.value in ARRAY_CALLBACKS for t in line) and any(t.value == "func" for t in line):
 			line = immediate_calls(line, lambda target: array_method(target, scope), scope, callbacks_only=True)
-		for stmt in _split(2 * indent, line, pattern, lines):
+		if sources is not None and line[-1].value != ":" and not any(
+			t.value in sources or t.value.startswith("GF") for t in line
+		):
+			continue
+		for stmt in _split(2 * indent, line, pattern, lines, callbacks=sources is None):
 			while scope.parent is not None and scope.level > stmt.level:
 				scope = scope.parent
 			if stmt.level > scope.level:
