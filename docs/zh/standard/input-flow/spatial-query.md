@@ -51,6 +51,37 @@ quad_tree.remove(1001)
 
 四叉树会归一化负尺寸矩形、限制无效深度和容量，并在缺少根节点时惰性重建；负半径查询直接返回空数组。给 `bounds` 或 `setup()` 传入非有限边界会在修改前失败并保留最后有效边界、实体和命中测试；合法边界收缩仍会显式裁掉不再位于新范围内的实体。重复 `insert()` 同一个 `entity_id` 会替换旧矩形，`update()` 会保留已注册的命中测试，`compact()` 可在大量移动或删除后显式重建节点结构。它不会替代 Godot 物理检测，也不会自动跟踪节点移动；实体离开世界边界、跨多个象限或需要精确形状判定时，项目层需要继续维护实体表和命中测试。
 
+## 整数点列与原行号
+
+`gf.standard.spatial` 的 `GFPointGridIndex2D` 适用于同一批二维整数坐标反复查邻域。两列均为 `PackedInt32Array`，下标就是项目原行号。建表同步完成，索引不持有坐标列。移动、增删或重排行后，应在下次查询前调用 `rebuild()`，也可先 `clear()` 使旧索引失效。一个实例由调用方串行使用。
+
+```gdscript
+var grid := GFPointGridIndex2D.new()
+var xs := PackedInt32Array([-10, -1, 0, 30])
+var ys := PackedInt32Array([0, 0, 2, 0])
+var candidates := PackedInt32Array()
+candidates.resize(3)  # 跨查询复用，容量由项目决定
+var built := grid.rebuild(xs, ys, 10)
+var center := Vector2i.ZERO
+var radius := 10
+var count := grid.query_into(center, radius, candidates)
+if count == GFPointGridIndex2D.SCAN_REQUIRED:
+	print("直接扫描原列，建表结果为 ", built)
+elif count >= 0:
+	for i in count:
+		var row := candidates[i]
+		var dx := xs[row] - center.x
+		var dy := ys[row] - center.y
+		if dx * dx + dy * dy <= radius * radius:
+			print(row)
+```
+
+格线从世界坐标零点起算，负坐标向下取整。查询覆盖两轴闭区间 `[center - radius, center + radius]` 触及的全部格。候选按格 Y、格 X、原行号依次升序排列，同坐标的多行各出现一次。半径为零仍会返回整个所在格。项目负责精确几何、身份和权限。示例中的平方距离适用于乘加结果能放进有符号 64 位整数的坐标范围。
+
+只读取输出的前 `count` 项，尾部不变。输出不要与输入坐标列共用。容量不足或索引失效返回 `SCAN_REQUIRED`，负半径返回 `INVALID_QUERY`，两者都不会部分写入。可先用 `count_candidates()` 查看实际候选数，再决定是否直接扫描。点集中时，即使存在很远的离群点，也可能命中几乎全部行。
+
+重建一开始就撤销旧索引。空集成功并占用零字节。非空集的数值载荷为 `8 × 行数 + 4 × (包围网格格数 + 1)` 字节，含重建暂存列。默认预算 32 MiB，可通过 `max_index_bytes` 指定。输入、输出和分配器开销另计。跨度或预算超限返回 `ERR_OUT_OF_MEMORY`。同规模重建复用三个缓冲区。可在源码仓库运行 `godot --headless --script res://tools/benchmarks/point_grid_index_2d.gd` 对照两种十万点分布。
+
 ## 查询策略 facade
 
 当项目想先写稳定查询 API，再按实体数量切换具体索引时，可以使用 `GFSpatialQueryIndex2D` 或 `GFSpatialQueryIndex3D`。2D 的 `auto` 在 `linear` 与 `bvh` 之间切换，也可显式选择 `quadtree`，3D facade 在 `linear` 与 `spatial_hash` 之间切换；两者都使用 `GFSpatialQueryIdentity` 规范化实体身份。

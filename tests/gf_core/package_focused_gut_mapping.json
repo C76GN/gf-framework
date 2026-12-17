@@ -274,6 +274,7 @@
       "res://tests/gf_core/standard/foundation/math/test_gf_wave_function_collapse_2d.gd",
       "res://tests/gf_core/standard/foundation/math/test_gf_tile_utilities.gd",
       "res://tests/gf_core/standard/utilities/spatial/test_gf_physics_query_utility.gd",
+      "res://tests/gf_core/standard/utilities/spatial/test_gf_point_grid_index_2d.gd",
       "res://tests/gf_core/standard/utilities/spatial/test_gf_spatial_query_index.gd"
     ],
     "gf.standard.spatial.canvas": [

@@ -2,8 +2,8 @@
   "schema_version": 3,
   "catalog_version": "3.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "2779db41e85807b4f7ef6d9459b8df2ac768eb48b509be673064b3210ed9baf4",
-  "class_count": 967,
+  "source_digest": "236c1393e2495f300c77909cf644180da35ab7bc7be9d6d65eef14aadf4688c6",
+  "class_count": 968,
   "autoload_count": 1,
   "package_count": 64,
   "packages": [
@@ -64301,6 +64301,75 @@
           "summary": "缩小内存中的 PNG，不写临时文件。当前使用有预算的完整解码，禁用后返回 unsupported。",
           "visibility": "public",
           "static": true
+        }
+      ]
+    },
+    "GFPointGridIndex2D": {
+      "owner_kind": "class",
+      "extends": "RefCounted",
+      "module": "standard",
+      "package_id": "gf.standard.spatial",
+      "path": "addons/gf/standard/utilities/spatial/gf_point_grid_index_2d.gd",
+      "summary": "GFPointGridIndex2D: 为两列有符号 32 位整数坐标同步建立规则网格，查询闭区间覆盖的原行号。 只生成候选。坐标、行序或资格有变时由生产者重建或清除。单实例串行使用，不持有输入列。",
+      "visibility": "public",
+      "category": "runtime_service",
+      "since": "13.0.0",
+      "members": [
+        {
+          "kind": "const",
+          "name": "DEFAULT_INDEX_BYTES",
+          "signature": "const DEFAULT_INDEX_BYTES: int = 32 * 1024 * 1024",
+          "summary": "默认索引数值载荷上限，包含重建所需的行格号暂存列。",
+          "visibility": "public"
+        },
+        {
+          "kind": "const",
+          "name": "SCAN_REQUIRED",
+          "signature": "const SCAN_REQUIRED: int = -1",
+          "summary": "索引不可用或输出容量不足时建议直接扫描原列。",
+          "visibility": "public"
+        },
+        {
+          "kind": "const",
+          "name": "INVALID_QUERY",
+          "signature": "const INVALID_QUERY: int = -2",
+          "summary": "查询半径无效。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "clear",
+          "signature": "func clear() -> void",
+          "summary": "清除索引和暂存列。之后查询返回 SCAN_REQUIRED，直到下次重建成功。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "rebuild",
+          "signature": "func rebuild( xs: PackedInt32Array, ys: PackedInt32Array, cell_size: int, max_index_bytes: int = DEFAULT_INDEX_BYTES ) -> Error",
+          "summary": "批量重建。开始时旧索引立即失效，失败后不会返回旧行号。空列可成功建表。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "count_candidates",
+          "signature": "func count_candidates(center: Vector2i, radius: int) -> int",
+          "summary": "查询覆盖格内的候选数，不枚举行号。项目可先按实际数量决定是否直接扫描。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "query_into",
+          "signature": "func query_into( center: Vector2i, radius: int, output: PackedInt32Array ) -> int",
+          "summary": "按格 Y、格 X、原行号升序写入候选。只写返回数量对应的前缀，尾部不变。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_index_bytes",
+          "signature": "func get_index_bytes() -> int",
+          "summary": "获取当前索引及重建暂存列的数值载荷字节数。",
+          "visibility": "public"
         }
       ]
     },
