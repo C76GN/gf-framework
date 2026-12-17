@@ -3877,6 +3877,20 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		):
 			self.assertEqual(observed(), expected)
 
+	def test_package_only_checks_loaders_and_rebindings_without_propagating_plain_getters(self) -> None:
+		path = "res://addons/gf/standard/foundation/variant/gf_variant_data.gd"
+		reader = api_references.Resolver(self.project_root, None, catalog.load_api_index()).sources
+		script = (
+			f'extends Node\nconst PATH = "{path}"\nvar registry = ResourceLoader\n'
+			'func run():\n\tvar loader = registry\n\tloader.load(PATH)\n\tloader = self\n\tloader.load(PATH)\n'
+		)
+		refs = list(reader.references(script, "res://main.gd"))
+		self.assertEqual([(r.line, r.symbol) for r in refs], [(6, "GFVariantData")])
+		plain = "extends Node\nvar score: int:\n\tget: return 42\nfunc run(): return score + 1\n"
+		with mock.patch.object(reader, "_initializer", wraps=reader._initializer) as initializers:
+			self.assertEqual(list(reader.references(plain, "res://score.gd")), [])
+			self.assertFalse(any(t.value == "42" for call in initializers.call_args_list for t in call.args[0]))
+
 	def test_issue_121_package_policy_maps_exact_classes_and_autoloads_without_install_state(self) -> None:
 		contract_path = self.project_root / ".gf/project_contract.json"
 		contract = json.loads(contract_path.read_text(encoding="utf-8"))

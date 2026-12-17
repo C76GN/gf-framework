@@ -1235,11 +1235,11 @@ def statements(
 	properties: list[tuple[int, str]] = []
 	lines = text.split("\n")
 	tokens = dependencies.lex_gdscript(text)
-	if sources is not None:
-		# Qualified native lookups may use a typed receiver or a rebound loader.
-		# Keep their writes as well as the normal lexical declarations and constants.
-		if any(t.value in NODE_LOOKUPS or t.value == "ResourceLoader" for t in tokens):
-			sources = sources | {":", "="}
+	# An owner name may be shadowed even in a package-only scan. Only indirect
+	# lookups also need receiver types, field values and reassignments.
+	track_values = sources is None or any(t.value in NODE_LOOKUPS or t.value == "ResourceLoader" for t in tokens)
+	if sources is not None and track_values:
+		sources = sources | {":", "="}
 	for indent, line in _logical_lines(lines, tokens):
 		pattern = _block_pattern(blocks, indent, line[0])
 		# Inline Array callback parameters must be bound before splitting their suites.
@@ -1291,6 +1291,8 @@ def statements(
 						owner.members[name] = owner
 						continue
 					elif kind in ("var", "const"):
+						if kind == "var" and not track_values:
+							break
 						if kind == "var":
 							properties.append((len(result) - 1, name))
 						if punct(tokens, n + 2, ":"):
