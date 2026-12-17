@@ -6,8 +6,8 @@
 
 | 模块 | 类 | 成员 | 页面内索引 |
 |---|---:|---:|---|
-| Kernel | 86 | 1185 | [Kernel](#module-kernel) |
-| Standard | 531 | 8036 | [Standard](#module-standard) |
+| Kernel | 86 | 1187 | [Kernel](#module-kernel) |
+| Standard | 532 | 8037 | [Standard](#module-standard) |
 | Action Queue | 33 | 338 | [Action Queue](#module-extensions-action_queue) |
 | Extensions / Archive | 1 | 5 | [Extensions / Archive](#module-extensions-archive) |
 | Asset Metadata | 4 | 33 | [Asset Metadata](#module-extensions-asset_metadata) |
@@ -68,7 +68,7 @@
 | [`GFController`](GFController.md#gfcontroller) | 协议与扩展点 (`protocol`) | `Node` | 24 | `addons/gf/kernel/base/gf_controller.gd` |
 | [`GFExtensionToolContribution`](GFExtensionToolContribution.md#gfextensiontoolcontribution) | 协议与扩展点 (`protocol`) | `RefCounted` | 4 | `addons/gf/kernel/extension/gf_extension_tool_contribution.gd` |
 | [`GFInstaller`](GFInstaller.md#gfinstaller) | 协议与扩展点 (`protocol`) | `RefCounted` | 2 | `addons/gf/kernel/core/gf_installer.gd` |
-| [`GFModel`](GFModel.md#gfmodel) | 协议与扩展点 (`protocol`) | `Object` | 20 | `addons/gf/kernel/base/gf_model.gd` |
+| [`GFModel`](GFModel.md#gfmodel) | 协议与扩展点 (`protocol`) | `Object` | 22 | `addons/gf/kernel/base/gf_model.gd` |
 | [`GFPayload`](GFPayload.md#gfpayload) | 协议与扩展点 (`protocol`) | `RefCounted` | 4 | `addons/gf/kernel/base/gf_payload.gd` |
 | [`GFQuery`](GFQuery.md#gfquery) | 协议与扩展点 (`protocol`) | `Object` | 5 | `addons/gf/kernel/base/gf_query.gd` |
 | [`GFReactiveEffect`](GFReactiveEffect.md#gfreactiveeffect) | 协议与扩展点 (`protocol`) | `RefCounted` | 9 | `addons/gf/kernel/core/gf_reactive_effect.gd` |
@@ -662,6 +662,7 @@
 | [`GFAudioLibraryTools`](GFAudioLibraryTools.md#gfaudiolibrarytools) | 工具 API (`tool_api`) | `RefCounted` | 9 | `addons/gf/standard/utilities/audio/gf_audio_library_tools.gd` |
 | [`GFResourceRegistryTools`](GFResourceRegistryTools.md#gfresourceregistrytools) | 工具 API (`tool_api`) | `RefCounted` | 23 | `addons/gf/standard/utilities/assets/gf_resource_registry_tools.gd` |
 | [`GFStorageRevisionMigration`](GFStorageRevisionMigration.md#gfstoragerevisionmigration) | 工具 API (`tool_api`) | `RefCounted` | 1 | `addons/gf/standard/utilities/storage/gf_storage_revision_migration.gd` |
+| [`GFUndoableCommand.HistoryContext`](GFUndoableCommand.md#gfundoablecommandhistorycontext) | - | `RefCounted` | 1 | `addons/gf/standard/command/gf_undoable_command.gd` |
 
 <a id="module-extensions-action_queue"></a>
 

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFArchitecture" path="addons/gf/kernel/core/gf_architecture.gd" module="kernel" extends="Object" classDigest="21055d9ddb9f21170452baaa5a1a456b9bba05dcc5fe7a8e4cc78afc2f28a769">
+<class name="GFArchitecture" path="addons/gf/kernel/core/gf_architecture.gd" module="kernel" extends="Object" classDigest="27fd414d8ef1eab1a26cbb76d8e8c09d550d2e2cf5d14d8374ec1c697c3451d9">
 	<description>GFArchitecture: 管理 Model、System 和 Utility 的注册与生命周期的容器。
 生命周期遵循四阶段初始化协议：
 阶段一 (init)       ：各模块按声明依赖 DAG 执行自身内部变量初始化。
@@ -1175,15 +1175,15 @@ listener 携带 owner 时返回的句柄会绑定该 owner 生命周期。`once`
 		<member kind="method" name="get_all_models_state_async">
 			<signature>func get_all_models_state_async(options: Dictionary = {}) -&gt; Dictionary:</signature>
 			<description>分帧收集所有已注册 Model 的状态快照。
-为保证耦合 Model 的默认持久化一致性，所有 `Model.to_dict()` 会在首次让帧前
-同步冻结；`max_models_per_frame` 只分摊冻结数据的物化，不分摊 `to_dict()` 本身。
-等待期间若 Model 注册表身份或稳定键发生变化，捕获会显式失败且不返回 snapshot。</description>
+等待期间若 Model 注册表身份或稳定键发生变化，捕获会显式失败且不返回 snapshot。
+默认仅接收 get_snapshot_source() 提供的有界视图。普通 to_dict() 需显式设置 allow_blocking_model_capture 为 true。
+单个 Model 的投影和身份查找可暂停。模型预算跨所有模型和重试累计，超限失败且不交付存档。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="param">options: 可选参数，支持 max_models_per_frame；小于等于 0 时不主动让出帧。</tag>
+				<tag name="param">options: max_models_per_frame 控制 Model 之间的让帧，单个 Model 内仍按步数和时间推进。</tag>
 				<tag name="return">显式捕获 Result；成功时需取 `result.snapshot` 交给存储或恢复接口。</tag>
-				<tag name="schema">options: Dictionary，可包含 max_models_per_frame: int。</tag>
-				<tag name="schema">return: Dictionary with ok: bool, optional snapshot: Dictionary keyed by stable model save key, and error: String. A failed result never contains snapshot.</tag>
+				<tag name="schema">options: Optional model_steps_per_frame: positive int (32768), model_frame_usec: positive int (4000), max_model_work: positive int (33554432), allow_blocking_model_capture: bool, include_model_metrics: bool, max_models_per_frame: int.</tag>
+				<tag name="schema">return: Dictionary with ok: bool, optional snapshot: Dictionary keyed by stable model save key, and error: String. A failed result never contains snapshot. Optional model_metrics includes steps and identity_comparisons. Model failure phases include model_source_required, source_changed and work_limit_exceeded.</tag>
 				<tag name="since">5.0.0</tag>
 			</tags>
 		</member>
@@ -1265,14 +1265,14 @@ listener 携带 owner 时返回的句柄会绑定该 owner 生命周期。`once`
 		<member kind="method" name="get_global_snapshot_async">
 			<signature>func get_global_snapshot_async(options: Dictionary = {}) -&gt; Dictionary:</signature>
 			<description>分帧获取整个框架的全局快照。
-默认在首次让帧前冻结并复核全部 Model 与命令历史，随后分批物化。交付前再次核实历史空闲且版本未变。
-显式分帧时按批收集 Model，按步复制及投影历史，最后同步复核。来源变化时丢弃结果并按配置重试。</description>
+默认仅接收 get_snapshot_source() 提供的有界视图。普通 to_dict() 需显式设置 allow_blocking_model_capture 为 true。
+单个 Model 的投影和身份查找可暂停。模型预算跨所有模型和重试累计，超限失败且不交付存档。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">options: 默认按 max_models_per_frame 物化。显式提供正整数 history_steps_per_frame 时采用分帧捕获并复核版本，capture_retries 指定来源变化后的重试次数，默认零。历史忙时默认拒绝。history_wait 可显式指定最大等待帧数及可选取消视图。</tag>
 				<tag name="return">显式捕获 Result；成功时需取 `result.snapshot` 交给存储或恢复接口。</tag>
-				<tag name="schema">options: Optional max_models_per_frame: int, history_steps_per_frame: positive int, capture_retries: nonnegative int, history_wait: Dictionary with max_frames: positive int and optional cancel_token: GFCancellationView.</tag>
-				<tag name="schema">return: Dictionary with ok: bool, optional snapshot: Dictionary with format_version: int, models: Dictionary, and optional command_history: Dictionary, and error: String. A failed result never contains snapshot. An optional phase: StringName identifies busy, validate, source_changed, timeout or cancelled failures.</tag>
+				<tag name="schema">options: Optional model_steps_per_frame: positive int (32768), model_frame_usec: positive int (4000), max_model_work: positive int (33554432), allow_blocking_model_capture: bool, include_model_metrics: bool, max_models_per_frame: int, history_steps_per_frame: positive int, capture_retries: nonnegative int, history_wait: Dictionary with max_frames: positive int and optional cancel_token: GFCancellationView.</tag>
+				<tag name="schema">return: Dictionary with ok: bool, optional snapshot: Dictionary with format_version: int, models: Dictionary, and optional command_history: Dictionary, and error: String. A failed result never contains snapshot. An optional phase: StringName identifies busy, validate, source_changed, timeout or cancelled failures. Optional model_metrics includes steps and identity_comparisons. Model failure phases include model_source_required, source_changed and work_limit_exceeded.</tag>
 				<tag name="since">5.0.0</tag>
 			</tags>
 		</member>

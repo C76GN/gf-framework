@@ -2,7 +2,7 @@
   "schema_version": 3,
   "catalog_version": "3.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "ee069cb028413bfd853357e44afcec06204d5577048eef2b10f6bdbf965e5438",
+  "source_digest": "74df4d8b09a15ba11d1309e9c9c5c9069d1293664f550aa9ad3ff3adb0674cc9",
   "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
@@ -19147,7 +19147,7 @@
           "kind": "func",
           "name": "record",
           "signature": "func record(cmd: GFUndoableCommand) -> void",
-          "summary": "记录一条已经执行完成的命令。复用实例需要每条记录各有新的已提交快照。",
+          "summary": "记录一条已经执行完成的命令。仍在任一历史双栈中的命令不能再次记录。",
           "visibility": "public"
         },
         {
@@ -20922,7 +20922,7 @@
         {
           "kind": "const",
           "name": "IMPLEMENTATION_VERSION",
-          "signature": "const IMPLEMENTATION_VERSION: int = 25",
+          "signature": "const IMPLEMENTATION_VERSION: int = 26",
           "summary": "Layout 阶段的实现版本；改变布局解析语义时递增。",
           "visibility": "public"
         },
@@ -52498,6 +52498,20 @@
           "name": "get_save_key",
           "signature": "func get_save_key() -> StringName",
           "summary": "获取架构级存档使用的稳定键。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_snapshot_source",
+          "signature": "func get_snapshot_source() -> Dictionary",
+          "summary": "为有帧预算的捕获取得常数成本的只读视图。默认不支持，不调用 to_dict()。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "uses_snapshot_value_tree",
+          "signature": "func uses_snapshot_value_tree() -> bool",
+          "summary": "显式选择值树投影。默认保留单个模型内的容器共享关系。捕获和恢复期间不得改变策略。",
           "visibility": "public"
         },
         {
@@ -104755,35 +104769,35 @@
         {
           "kind": "func",
           "name": "execute",
-          "signature": "func execute() -> Variant",
+          "signature": "func execute(_context: HistoryContext = null) -> Variant",
           "summary": "执行命令逻辑。子类必须重写此方法，并在编辑生效前准备好所需的撤销数据。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "undo",
-          "signature": "func undo() -> Variant",
-          "summary": "撤销命令。子类必须重写此方法，使用 get_snapshot() 或命令自有的撤销数据还原状态。",
+          "signature": "func undo(_context: HistoryContext) -> Variant",
+          "summary": "撤销命令。子类使用 context.get_snapshot() 或命令自有的撤销数据还原状态。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "should_record",
-          "signature": "func should_record(_execute_result: Variant) -> bool",
+          "signature": "func should_record(_execute_result: Variant, _context: HistoryContext) -> bool",
           "summary": "判断 execute() 返回后是否应该写入命令历史。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "is_undo_successful",
-          "signature": "func is_undo_successful(_undo_result: Variant) -> bool",
+          "signature": "func is_undo_successful(_undo_result: Variant, _context: HistoryContext) -> bool",
           "summary": "判断一次 undo() 的终态结果是否成功。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "is_redo_successful",
-          "signature": "func is_redo_successful(_execute_result: Variant) -> bool",
+          "signature": "func is_redo_successful(_execute_result: Variant, _context: HistoryContext) -> bool",
           "summary": "判断一次重做 execute() 的终态结果是否成功。",
           "visibility": "public"
         },

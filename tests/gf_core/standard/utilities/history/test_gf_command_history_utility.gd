@@ -3228,7 +3228,10 @@ func _assert_stored_payloads(
 		)
 		for index: int in rows.size():
 			var row: Dictionary = rows[index]
-			assert_eq(row["snapshot"], expected[index])
+			assert_eq(
+				row["snapshot"],
+				expected[index]
+			)
 			assert_eq(
 				row.has("kind"),
 				custom

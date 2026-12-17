@@ -184,7 +184,7 @@ func dispose() -> void:
 func record(cmd: GFUndoableCommand) -> void:
 ```
 
-记录一条已经执行完成的命令。复用实例需要每条记录各有新的已提交快照。 拒绝时保留双栈，业务层自行处理调用前已经发生的写入。
+记录一条已经执行完成的命令。仍在任一历史双栈中的命令不能再次记录。 拒绝时保留双栈，业务层自行处理调用前已经发生的写入。
 
 参数：
 
@@ -203,7 +203,7 @@ func record(cmd: GFUndoableCommand) -> void:
 func execute_command(cmd: GFUndoableCommand) -> Variant:
 ```
 
-执行命令，按 should_record() 的判断记录到撤销栈。异步完成参数与重做采用相同的规范化规则。 复用仍在历史中的实例前，每条旧记录和本次新提交都需要独立快照。本次须在调用前准备就绪，否则返回 null。
+执行命令，按 should_record() 的判断记录到撤销栈。异步完成参数与重做采用相同的规范化规则。 同一实例只允许一个活动条目。已被预留或仍在任一历史栈中时，执行前返回 null。
 
 参数：
 

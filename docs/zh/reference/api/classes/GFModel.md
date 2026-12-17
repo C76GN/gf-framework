@@ -28,6 +28,8 @@
 | 方法 | [`dispose`](#member-gfmodel-methods-dispose) | `func dispose() -> void:` |
 | 方法 | [`release_dependencies`](#member-gfmodel-methods-release_dependencies) | `func release_dependencies() -> void:` |
 | 方法 | [`get_save_key`](#member-gfmodel-methods-get_save_key) | `func get_save_key() -> StringName:` |
+| 方法 | [`get_snapshot_source`](#member-gfmodel-methods-get_snapshot_source) | `func get_snapshot_source() -> Dictionary:` |
+| 方法 | [`uses_snapshot_value_tree`](#member-gfmodel-methods-uses_snapshot_value_tree) | `func uses_snapshot_value_tree() -> bool:` |
 | 方法 | [`to_dict`](#member-gfmodel-methods-to_dict) | `func to_dict() -> Dictionary:` |
 | 方法 | [`from_dict`](#member-gfmodel-methods-from_dict) | `func from_dict(_data: Dictionary) -> void:` |
 | 方法 | [`is_lifecycle_active`](#member-gfmodel-methods-is_lifecycle_active) | `func is_lifecycle_active() -> bool:` |
@@ -238,6 +240,40 @@ func get_save_key() -> StringName:
 获取架构级存档使用的稳定键。 默认返回空字符串，表示由 GFArchitecture 使用 class_name。
 
 返回：稳定存档键；为空时使用框架默认规则。
+
+<a id="member-gfmodel-methods-get_snapshot_source"></a>
+
+### `get_snapshot_source`
+
+- API：`public`
+- 首次版本：`13.0.0`
+
+```gdscript
+func get_snapshot_source() -> Dictionary:
+```
+
+为有帧预算的捕获取得常数成本的只读视图。默认不支持，不调用 to_dict()。 项目须保证视图与 to_dict() 的持久化字段一致。不可变视图在整个捕获期间保持不变。 可变视图的单调版本必须覆盖全部相关写入，包括嵌套原地修改和改后改回。此回调不得复制整棵树。
+
+返回：空字典表示不支持，其他情况返回视图及其一致性凭证。
+
+结构：
+
+- `return`: Empty or {view: Dictionary, revision: nonnegative int} or {view: Dictionary, immutable: true}.
+
+<a id="member-gfmodel-methods-uses_snapshot_value_tree"></a>
+
+### `uses_snapshot_value_tree`
+
+- API：`public`
+- 首次版本：`13.0.0`
+
+```gdscript
+func uses_snapshot_value_tree() -> bool:
+```
+
+显式选择值树投影。默认保留单个模型内的容器共享关系。捕获和恢复期间不得改变策略。
+
+返回：仅当持久化和恢复均无需容器共享时返回 true。
 
 <a id="member-gfmodel-methods-to_dict"></a>
 

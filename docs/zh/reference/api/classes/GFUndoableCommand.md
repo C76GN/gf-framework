@@ -9,7 +9,7 @@
 - 类别：协议与扩展点 (`protocol`)
 - 首次版本：`3.17.0`
 
-可撤销命令的抽象基类。 继承自 GFCommand，在标准命令的基础上新增撤销能力。 子类可在修改业务数据前同步或分步保存快照， 并在 undo() 中借助 get_snapshot() 取回快照以还原数据， 从而支持编辑器操作、运行时流程回放和项目自定义撤销功能。
+可撤销命令的抽象基类。 继承自 GFCommand，在标准命令的基础上新增撤销能力。 子类可在修改业务数据前同步或分步保存快照， 并在 undo(context) 中借助 context.get_snapshot() 取回条目快照， 从而支持编辑器操作、运行时流程回放和项目自定义撤销功能。
 
 ## 成员概览
 
@@ -17,11 +17,11 @@
 |---|---|---|
 | 常量 | [`MAX_SNAPSHOT_BYTES`](#member-gfundoablecommand-constants-max_snapshot_bytes) | `const MAX_SNAPSHOT_BYTES: int = 16 * 1024 * 1024` |
 | 属性 | [`action_name`](#member-gfundoablecommand-properties-action_name) | `var action_name: String = ""` |
-| 方法 | [`execute`](#member-gfundoablecommand-methods-execute) | `func execute() -> Variant:` |
-| 方法 | [`undo`](#member-gfundoablecommand-methods-undo) | `func undo() -> Variant:` |
-| 方法 | [`should_record`](#member-gfundoablecommand-methods-should_record) | `func should_record(_execute_result: Variant) -> bool:` |
-| 方法 | [`is_undo_successful`](#member-gfundoablecommand-methods-is_undo_successful) | `func is_undo_successful(_undo_result: Variant) -> bool:` |
-| 方法 | [`is_redo_successful`](#member-gfundoablecommand-methods-is_redo_successful) | `func is_redo_successful(_execute_result: Variant) -> bool:` |
+| 方法 | [`execute`](#member-gfundoablecommand-methods-execute) | `func execute(_context: HistoryContext = null) -> Variant:` |
+| 方法 | [`undo`](#member-gfundoablecommand-methods-undo) | `func undo(_context: HistoryContext) -> Variant:` |
+| 方法 | [`should_record`](#member-gfundoablecommand-methods-should_record) | `func should_record(_execute_result: Variant, _context: HistoryContext) -> bool:` |
+| 方法 | [`is_undo_successful`](#member-gfundoablecommand-methods-is_undo_successful) | `func is_undo_successful(_undo_result: Variant, _context: HistoryContext) -> bool:` |
+| 方法 | [`is_redo_successful`](#member-gfundoablecommand-methods-is_redo_successful) | `func is_redo_successful(_execute_result: Variant, _context: HistoryContext) -> bool:` |
 | 方法 | [`check_snapshot`](#member-gfundoablecommand-methods-check_snapshot) | `static func check_snapshot(data: Variant) -> Dictionary:` |
 | 方法 | [`try_set_snapshot`](#member-gfundoablecommand-methods-try_set_snapshot) | `func try_set_snapshot(data: Variant, budget: GFExecutionBudget) -> Dictionary:` |
 | 方法 | [`try_set_snapshot_blocking`](#member-gfundoablecommand-methods-try_set_snapshot_blocking) | `func try_set_snapshot_blocking(data: Variant) -> Dictionary:` |
@@ -67,10 +67,16 @@ var action_name: String = ""
 - API：`public`
 
 ```gdscript
-func execute() -> Variant:
+func execute(_context: HistoryContext = null) -> Variant:
 ```
 
 执行命令逻辑。子类必须重写此方法，并在编辑生效前准备好所需的撤销数据。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `_context` | 首次执行时为 null，重做时提供本条目的只读上下文。 |
 
 返回：同步命令返回 null；异步命令可返回 Signal 供外部 await。
 
@@ -85,10 +91,16 @@ func execute() -> Variant:
 - API：`public`
 
 ```gdscript
-func undo() -> Variant:
+func undo(_context: HistoryContext) -> Variant:
 ```
 
-撤销命令。子类必须重写此方法，使用 get_snapshot() 或命令自有的撤销数据还原状态。
+撤销命令。子类使用 context.get_snapshot() 或命令自有的撤销数据还原状态。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `_context` | 本次历史操作的只读上下文。 |
 
 返回：同步命令返回 null；异步命令可返回 Signal 供外部 await。
 
@@ -104,7 +116,7 @@ func undo() -> Variant:
 - 首次版本：`1.14.3`
 
 ```gdscript
-func should_record(_execute_result: Variant) -> bool:
+func should_record(_execute_result: Variant, _context: HistoryContext) -> bool:
 ```
 
 判断 execute() 返回后是否应该写入命令历史。
@@ -114,6 +126,7 @@ func should_record(_execute_result: Variant) -> bool:
 | 名称 | 说明 |
 |---|---|
 | `_execute_result` | 同步返回值，或异步完成 Signal 的规范化载荷，与 is_redo_successful() 相同。 |
+| `_context` | 执行完成时的只读快照。 |
 
 返回：返回 false 时不记录。快照未成功时，返回 true 仍需先调用 mark_custom_undo_ready() 确认替代数据。
 
@@ -129,7 +142,7 @@ func should_record(_execute_result: Variant) -> bool:
 - 首次版本：`10.0.0`
 
 ```gdscript
-func is_undo_successful(_undo_result: Variant) -> bool:
+func is_undo_successful(_undo_result: Variant, _context: HistoryContext) -> bool:
 ```
 
 判断一次 undo() 的终态结果是否成功。 该 hook 运行在非重入历史操作内，不得执行、记录、清空、调整容量或恢复历史。
@@ -139,6 +152,7 @@ func is_undo_successful(_undo_result: Variant) -> bool:
 | 名称 | 说明 |
 |---|---|
 | `_undo_result` | 同步返回值，或异步完成 Signal 的规范化 payload；异步最多捕获 16 个参数。 |
+| `_context` | 本次历史操作的只读上下文。 |
 
 返回：返回 false 时，GFCommandHistoryUtility 会保留原撤销栈位置并报告失败。
 
@@ -154,7 +168,7 @@ func is_undo_successful(_undo_result: Variant) -> bool:
 - 首次版本：`10.0.0`
 
 ```gdscript
-func is_redo_successful(_execute_result: Variant) -> bool:
+func is_redo_successful(_execute_result: Variant, _context: HistoryContext) -> bool:
 ```
 
 判断一次重做 execute() 的终态结果是否成功。 该 hook 运行在非重入历史操作内，不得执行、记录、清空、调整容量或恢复历史。
@@ -164,6 +178,7 @@ func is_redo_successful(_execute_result: Variant) -> bool:
 | 名称 | 说明 |
 |---|---|
 | `_execute_result` | 同步返回值，或异步完成 Signal 的规范化 payload；异步最多捕获 16 个参数。 |
+| `_context` | 本次历史操作的只读上下文。 |
 
 返回：返回 false 或新捕获未就绪时保留原重做栈位置。改用自有撤销数据须调用 mark_custom_undo_ready()。
 
@@ -296,10 +311,56 @@ func mark_custom_undo_ready() -> void:
 func get_snapshot() -> Variant:
 ```
 
-获取独立的快照副本。单次读回保留数组、字典及 Packed 数组的共享引用。 撤销、重做和序列化期间读取对应历史条目的载荷，其他时候读取最近提交的快照。
+获取独立的快照副本。单次读回保留数组、字典及 Packed 数组的共享引用。 始终读取命令最近提交的捕获。历史回调通过传入的 HistoryContext 读取条目。
 
 返回：之前保存的快照数据，不存在则返回 null。
 
 结构：
 
 - `return`: Variant snapshot value or null.
+
+## 内部类概览
+
+| 内部类 | 类别 | 继承 | 成员 |
+|---|---|---|---:|
+| [`GFUndoableCommand.HistoryContext`](#gfundoablecommandhistorycontext) | - | `RefCounted` | 1 |
+
+## 内部类详情
+
+### GFUndoableCommand.HistoryContext
+
+- 路径：`addons/gf/standard/command/gf_undoable_command.gd`
+- 模块：`Standard`
+- 继承：`RefCounted`
+- API：`public`
+- 类别：-
+- 首次版本：`13.0.0`
+
+单次撤销、重做、结果检查或导出的只读上下文。每次读取都返回独立副本。
+
+#### 成员概览
+
+| 类型 | 名称 | 签名 |
+|---|---|---|
+| 方法 | [`get_snapshot`](#member-gfundoablecommand-historycontext-methods-get_snapshot) | `func get_snapshot() -> Variant:` |
+
+#### 方法
+
+<a id="member-gfundoablecommand-historycontext-methods-get_snapshot"></a>
+
+##### `get_snapshot`
+
+- API：`public`
+- 首次版本：`13.0.0`
+
+```gdscript
+func get_snapshot() -> Variant:
+```
+
+读取本次调用的快照。修改返回值不影响条目或下一次读取。
+
+返回：独立副本，自定义撤销或显式保存 null 时为空。
+
+结构：
+
+- `return`: Isolated snapshot value or null.

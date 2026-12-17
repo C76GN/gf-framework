@@ -2304,20 +2304,20 @@ func get_all_models_state() -> Dictionary:
 func get_all_models_state_async(options: Dictionary = {}) -> Dictionary:
 ```
 
-分帧收集所有已注册 Model 的状态快照。 为保证耦合 Model 的默认持久化一致性，所有 `Model.to_dict()` 会在首次让帧前 同步冻结；`max_models_per_frame` 只分摊冻结数据的物化，不分摊 `to_dict()` 本身。 等待期间若 Model 注册表身份或稳定键发生变化，捕获会显式失败且不返回 snapshot。
+分帧收集所有已注册 Model 的状态快照。 等待期间若 Model 注册表身份或稳定键发生变化，捕获会显式失败且不返回 snapshot。 默认仅接收 get_snapshot_source() 提供的有界视图。普通 to_dict() 需显式设置 allow_blocking_model_capture 为 true。 单个 Model 的投影和身份查找可暂停。模型预算跨所有模型和重试累计，超限失败且不交付存档。
 
 参数：
 
 | 名称 | 说明 |
 |---|---|
-| `options` | 可选参数，支持 max_models_per_frame；小于等于 0 时不主动让出帧。 |
+| `options` | max_models_per_frame 控制 Model 之间的让帧，单个 Model 内仍按步数和时间推进。 |
 
 返回：显式捕获 Result；成功时需取 `result.snapshot` 交给存储或恢复接口。
 
 结构：
 
-- `options`: Dictionary，可包含 max_models_per_frame: int。
-- `return`: Dictionary with ok: bool, optional snapshot: Dictionary keyed by stable model save key, and error: String. A failed result never contains snapshot.
+- `options`: Optional model_steps_per_frame: positive int (32768), model_frame_usec: positive int (4000), max_model_work: positive int (33554432), allow_blocking_model_capture: bool, include_model_metrics: bool, max_models_per_frame: int.
+- `return`: Dictionary with ok: bool, optional snapshot: Dictionary keyed by stable model save key, and error: String. A failed result never contains snapshot. Optional model_metrics includes steps and identity_comparisons. Model failure phases include model_source_required, source_changed and work_limit_exceeded.
 
 <a id="member-gfarchitecture-methods-restore_all_models_state"></a>
 
@@ -2453,7 +2453,7 @@ func get_global_snapshot() -> Dictionary:
 func get_global_snapshot_async(options: Dictionary = {}) -> Dictionary:
 ```
 
-分帧获取整个框架的全局快照。 默认在首次让帧前冻结并复核全部 Model 与命令历史，随后分批物化。交付前再次核实历史空闲且版本未变。 显式分帧时按批收集 Model，按步复制及投影历史，最后同步复核。来源变化时丢弃结果并按配置重试。
+分帧获取整个框架的全局快照。 默认仅接收 get_snapshot_source() 提供的有界视图。普通 to_dict() 需显式设置 allow_blocking_model_capture 为 true。 单个 Model 的投影和身份查找可暂停。模型预算跨所有模型和重试累计，超限失败且不交付存档。
 
 参数：
 
@@ -2465,8 +2465,8 @@ func get_global_snapshot_async(options: Dictionary = {}) -> Dictionary:
 
 结构：
 
-- `options`: Optional max_models_per_frame: int, history_steps_per_frame: positive int, capture_retries: nonnegative int, history_wait: Dictionary with max_frames: positive int and optional cancel_token: GFCancellationView.
-- `return`: Dictionary with ok: bool, optional snapshot: Dictionary with format_version: int, models: Dictionary, and optional command_history: Dictionary, and error: String. A failed result never contains snapshot. An optional phase: StringName identifies busy, validate, source_changed, timeout or cancelled failures.
+- `options`: Optional model_steps_per_frame: positive int (32768), model_frame_usec: positive int (4000), max_model_work: positive int (33554432), allow_blocking_model_capture: bool, include_model_metrics: bool, max_models_per_frame: int, history_steps_per_frame: positive int, capture_retries: nonnegative int, history_wait: Dictionary with max_frames: positive int and optional cancel_token: GFCancellationView.
+- `return`: Dictionary with ok: bool, optional snapshot: Dictionary with format_version: int, models: Dictionary, and optional command_history: Dictionary, and error: String. A failed result never contains snapshot. An optional phase: StringName identifies busy, validate, source_changed, timeout or cancelled failures. Optional model_metrics includes steps and identity_comparisons. Model failure phases include model_source_required, source_changed and work_limit_exceeded.
 
 <a id="member-gfarchitecture-methods-restore_global_snapshot"></a>
 

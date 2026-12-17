@@ -15,6 +15,7 @@
 | [事件契约](#category-event_contract) | 6 | 64 | 23 |
 | [编辑器 API](#category-editor_api) | 11 | 70 | 48 |
 | [工具 API](#category-tool_api) | 4 | 50 | 26 |
+| [未分类](#category-uncategorized) | 1 | 1 | 1 |
 
 ## 类
 
@@ -611,3 +612,11 @@
 | [`GFAudioLibraryTools`](classes/GFAudioLibraryTools.md#gfaudiolibrarytools) | `RefCounted` | `addons/gf/standard/utilities/audio/gf_audio_library_tools.gd` |
 | [`GFResourceRegistryTools`](classes/GFResourceRegistryTools.md#gfresourceregistrytools) | `RefCounted` | `addons/gf/standard/utilities/assets/gf_resource_registry_tools.gd` |
 | [`GFStorageRevisionMigration`](classes/GFStorageRevisionMigration.md#gfstoragerevisionmigration) | `RefCounted` | `addons/gf/standard/utilities/storage/gf_storage_revision_migration.gd` |
+
+<a id="category-uncategorized"></a>
+
+### 未分类
+
+| 类 | 继承 | 源文件 |
+|---|---|---|
+| [`GFUndoableCommand.HistoryContext`](classes/GFUndoableCommand.md#gfundoablecommandhistorycontext) | `RefCounted` | `addons/gf/standard/command/gf_undoable_command.gd` |
