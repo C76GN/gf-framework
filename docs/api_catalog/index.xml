@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<apiCatalog schemaVersion="3" name="GF Framework" sourceRoot="addons/gf" sourceDigest="a6532e2d2493f335d896929896f56d8664c5c59835566bd2ed317559d6b9401e" classCount="996" methodCount="8661" autoloadCount="1" autoloadMethodCount="65">
+<apiCatalog schemaVersion="3" name="GF Framework" sourceRoot="addons/gf" sourceDigest="dc1c32c664a673541f807cdb51ebd0237af39ce70353477a27d4199fc639edf3" classCount="996" methodCount="8664" autoloadCount="1" autoloadMethodCount="65">
 	<module id="kernel" label="Kernel" classCount="86" methodCount="878" autoloadCount="1" autoloadMethodCount="65">
 		<class name="GFAccessGenerator" path="classes/GFAccessGenerator.xml" sourcePath="addons/gf/kernel/editor/gf_access_generator.gd" extends="RefCounted" />
 		<class name="GFArchitecture" path="classes/GFArchitecture.xml" sourcePath="addons/gf/kernel/core/gf_architecture.gd" extends="Object" />
@@ -831,7 +831,7 @@
 		<class name="GFDialogueResponse" path="classes/GFDialogueResponse.xml" sourcePath="addons/gf/extensions/dialogue/resources/gf_dialogue_response.gd" extends="Resource" />
 		<class name="GFDialogueRunner" path="classes/GFDialogueRunner.xml" sourcePath="addons/gf/extensions/dialogue/runtime/gf_dialogue_runner.gd" extends="RefCounted" />
 	</module>
-	<module id="extensions/domain" label="Domain" classCount="23" methodCount="243" autoloadCount="0" autoloadMethodCount="0">
+	<module id="extensions/domain" label="Domain" classCount="23" methodCount="246" autoloadCount="0" autoloadMethodCount="0">
 		<class name="GFAttributeSet" path="classes/GFAttributeSet.xml" sourcePath="addons/gf/extensions/domain/attributes/gf_attribute_set.gd" extends="Resource" />
 		<class name="GFDerivedAttributeRule" path="classes/GFDerivedAttributeRule.xml" sourcePath="addons/gf/extensions/domain/attributes/gf_derived_attribute_rule.gd" extends="Resource" />
 		<class name="GFEquipmentSet" path="classes/GFEquipmentSet.xml" sourcePath="addons/gf/extensions/domain/equipment/gf_equipment_set.gd" extends="Resource" />

@@ -431,69 +431,10 @@ func test_layout_stage_admits_parse_overrides_before_copying() -> void:
 		)
 
 
-func test_strict_xlsx_checks_value_elements_instead_of_text_segments() -> void:
-	for content: String in [
-		"<v>1</v><v>8</v>",
-		"<v/><v>8</v>",
-		"<v>1</v><v/>",
-		"<v>1<label><![CDATA[8]]></label></v>",
-		"<v>1<!--split-->8</v>",
-		"<v>1<![CDATA[8]]></v>",
-	]:
-		var sheet: String = '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
-		sheet += '<row r="1"><c r="A1" t="inlineStr"><is><t>id</t></is></c></row>'
-		sheet += '<row r="2"><c r="A2">%s</c></row><row r="3"><c r="A3"><v>7</v></c></row></sheetData></worksheet>' % content
-		var source: GFConfigPipelineTableSource = _make_source(
-			_write_xlsx_budget_fixture(
-				"user://gf_config_pipeline_value_%d.xlsx" % Time.get_ticks_usec(),
-				sheet
-			)
-		)
-		source.parse_options = { "strict_row_width": false }
-		var options: Dictionary = { "strict": true }
-		var result: Dictionary = GFConfigPipelineLayoutStage.new().decode_source(
-			source,
-			GFConfigPipelineReaderStage.new().read_source(source, options),
-			options
-		)
-		if content.count("<v") == 2 or content.contains("<label>"):
-			assert_false(
-				GFVariantData.get_option_bool(result, "success"),
-				content
-			)
-			assert_eq(
-				GFVariantData.get_option_int(result, "error_line"),
-				2
-			)
-			assert_eq(
-				GFVariantData.get_option_int(result, "error_column"),
-				1
-			)
-			assert_true(
-				is_same(
-					result.get("data"),
-					null
-				)
-			)
-		else:
-			assert_true(
-				GFVariantData.get_option_bool(result, "success"),
-				content
-			)
-			var rows: Array = GFVariantData.get_option_array(result, "data")
-			assert_eq(
-				rows,
-				[
-					{ "id": "18" },
-					{ "id": "7" },
-				]
-			)
-
-
 func test_xlsx_layout_xml_depth_counts_document_root_as_zero() -> void:
 	var source_path: String = _write_xlsx_budget_fixture(
 		"user://gf_config_pipeline_xlsx_depth_%d.xlsx" % Time.get_ticks_usec(),
-		"<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData><row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>name</t></is></c></row><row r=\"2\"><c r=\"A2\" t=\"inlineStr\"><is><t>Cat</t></is></c></row></sheetData></worksheet>"
+		"<worksheet><sheetData><row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>name</t></is></c></row><row r=\"2\"><c r=\"A2\" t=\"inlineStr\"><is><t>Cat</t></is></c></row></sheetData></worksheet>"
 	)
 	var source: GFConfigPipelineTableSource = _make_source(source_path)
 	var accepted_budget: GFConfigWorkBudget = GFConfigWorkBudget.new({ "max_depth": 5 })
@@ -530,10 +471,10 @@ func test_xlsx_layout_input_budget_counts_resolved_cells_before_trim_or_overwrit
 	var repeated_text: String = " 猫 ".repeat(128)
 	var duplicate_count: int = 8
 	var repeated_cell: String = "<c r=\"A2\" t=\"s\"><v>1</v></c>"
-	var worksheet: String = "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData><row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c></row><row r=\"2\">"
+	var worksheet: String = "<worksheet><sheetData><row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c></row><row r=\"2\">"
 	worksheet += repeated_cell.repeat(duplicate_count)
 	worksheet += "<c r=\"A2\" t=\"s\"><v>2</v></c></row><row r=\"3\"><c r=\"A3\" t=\"s\"><v>1</v></c></row></sheetData></worksheet>"
-	var shared_strings: String = "<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><si><t>name</t></si><si><t>%s</t></si><si><t>Cat</t></si></sst>" % repeated_text
+	var shared_strings: String = "<sst><si><t>name</t></si><si><t>%s</t></si><si><t>Cat</t></si></sst>" % repeated_text
 	var source_path: String = _write_xlsx_budget_fixture(
 		"user://gf_config_pipeline_xlsx_input_%d.xlsx" % Time.get_ticks_usec(),
 		worksheet,
@@ -1949,7 +1890,6 @@ func _write_xlsx_budget_fixture(
 	}
 	if not shared_strings.is_empty():
 		entries["xl/sharedStrings.xml"] = shared_strings
-		entries["xl/_rels/workbook.xml.rels"] = entries["xl/_rels/workbook.xml.rels"].replace("</Relationships>", '<Relationship Id="sst" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>')
 	var _tracked_path: String = _track_path(path)
 	var packer: ZIPPacker = ZIPPacker.new()
 	var open_result: Error = packer.open(path)

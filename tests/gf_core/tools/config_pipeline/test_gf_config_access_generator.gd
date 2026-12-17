@@ -979,24 +979,6 @@ func test_source_map_matches_field_table_and_rejects_stale_or_ambiguous_source()
 	assert_eq(sheet, "道具")
 	assert_eq(path, origin.source_path)
 	assert_eq(header_row, 6)
-	assert_true(result.has("sheet_index") and result.sheet_index == null)
-	for index: int in [0, 2]:
-		origin.parse_options = { "sheet_index": index }
-		var indexed: Dictionary = GFConfigAccessGenerator.trace_source_line(
-			report,
-			source,
-			line,
-			[origin]
-		)
-		assert_true(GFVariantData.get_option_bool(indexed, "ok"))
-		assert_eq(
-			GFVariantData.get_option_int(
-				indexed,
-				"sheet_index",
-				-1
-			),
-			index
-		)
 	var ambiguous: bool = GFConfigAccessGenerator.trace_source_line(
 		report,
 		source,

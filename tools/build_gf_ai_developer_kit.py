@@ -545,8 +545,8 @@ def render_api_index() -> dict[str, Any]:
 		target = classes if owner.kind == OWNER_KIND_CLASS else autoloads
 		target[owner.name] = _api_owner_record(owner)
 	payload = {
-		"schema_version": 3,
-		"catalog_version": "3.0.0",
+		"schema_version": 2,
+		"catalog_version": "2.0.0",
 		"framework_version": read_plugin_version(),
 		"source_digest": "",
 		"class_count": len(classes),
@@ -565,7 +565,7 @@ def render_api_index() -> dict[str, Any]:
 
 def _api_owner_record(owner: ApiOwner) -> dict[str, Any]:
 	script = owner.script
-	members: list[dict[str, Any]] = []
+	members: list[dict[str, str]] = []
 	for member in [*script.signals, *script.enums, *script.constants, *script.properties, *script.methods]:
 		member_visibility = visibility_of(member.docs)
 		members.append({
@@ -575,11 +575,6 @@ def _api_owner_record(owner: ApiOwner) -> dict[str, Any]:
 			"summary": _summary(member.docs, 1),
 			"visibility": member_visibility,
 		})
-		if member.kind == "enum":
-			body = re.sub(r"#[^\n]*", "", member.signature).partition("{")[2].rpartition("}")[0]
-			members[-1]["values"] = re.findall(r"(?:^|,)\s*([A-Za-z_]\w*)", body)
-		elif member.signature.startswith("static func "):
-			members[-1]["static"] = True
 	return {
 		"owner_kind": owner.kind,
 		"extends": script.extends,

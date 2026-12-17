@@ -1664,9 +1664,11 @@ func _coerce_record_for_validation(
 		if column.type_definition != null:
 			_merge_report(report, coerce_result)
 			continue
-		var table_boolean: bool = (column.value_type == GFConfigTableColumn.ValueType.BOOL and GFVariantData.get_option_bool(options, "__gf_table_booleans"))
-		var require_success: bool = fail_on_coerce_error or table_boolean
-		if require_success and not GFVariantData.get_option_bool(coerce_result, "ok"):
+		if fail_on_coerce_error and not GFVariantData.get_option_bool(
+			coerce_result,
+			"ok",
+			false
+		):
 			_add_issue(
 				report,
 				"error",

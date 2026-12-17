@@ -81,4 +81,4 @@ func round_trip(history: GFCommandHistoryUtility, builder: Callable) -> Dictiona
 
 预算在协作检查点生效。提交前使用每个时钟最后一次读到的时间，同时核验整次与本帧期限。最后一次回调启用新期限或切换时钟时，缺少同源读数的期限也不允许本次提交。只超过本帧期限或无法核实本帧期限时保留旧状态，下一帧可继续。整次超时则终止操作。序列化器、构建器和依赖注入都是同步回调，项目需要控制单次开销。最终复核与双栈替换在同一次推进完成。独立保存可直接驱动历史操作。架构级异步快照默认同步冻结历史，也可[显式分帧保存全局状态](../../architecture/snapshots-infrastructure.md#显式分帧保存全局状态)。
 
-独立保存读取已提交的栈，命令还在等待完成信号时也可用于检查历史。需要同时持久化 Model 时，调用[全局快照接口](../../architecture/snapshots-infrastructure.md#历史忙碌时保存)。三个全局入口都检查同一历史服务是否空闲且版本稳定。自定义服务必须提供只读的 `get_global_history_state()`。异步保存可以显式传入 `history_wait`，默认遇忙立即返回。
+独立保存读取已提交的栈，命令还在等待完成信号时也可用于检查历史。需要同时持久化 Model 时，调用[全局快照接口](../../architecture/snapshots-infrastructure.md#saving-while-busy)。三个全局入口都检查同一历史服务是否空闲且版本稳定。自定义服务必须提供只读的 `get_global_history_state()`。异步保存可以显式传入 `history_wait`，默认遇忙立即返回。

@@ -10,7 +10,7 @@
 
 二者应按提交方式择一使用：让历史工具执行时，不要先修改模型或调用 `command.execute()`，也不要随后再次 `record()`；由其他入口执行完成后补记历史时，调用方先确认成功，再调用一次 `record()`。重复应用可能重复发出事件、扣除资源或覆盖撤销所需的初值。
 
-每次编辑通过工厂创建新命令。任一服务的撤销、重做或导入候选条目仍持有该实例时，新提交会在业务执行前被拒绝。手动记录不回滚调用前的写入。命令、结果钩子和自定义导出通过 `GFUndoableCommand.HistoryContext` 读取本次条目，详见[迁移示例](../../../standard/input-flow/command-sequence/undo-history.md#改用命令自己的撤销数据)。
+每次编辑通过工厂创建新命令。任一服务的撤销、重做或导入候选条目仍持有该实例时，新提交会在业务执行前被拒绝。手动记录不回滚调用前的写入。命令、结果钩子和自定义导出通过 `GFUndoableCommand.HistoryContext` 读取本次条目，详见[迁移示例](../../../standard/input-flow/command-sequence/undo-history.md#custom-undo)。
 
 ## 一次用户操作，一条撤销记录
 

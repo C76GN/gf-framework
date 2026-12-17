@@ -109,15 +109,13 @@ const FORMAT_XLSX: StringName = &"xlsx"
 ## ignored_columns 必须明确列出忽略列，未绑定列的非空数据失败。
 ## orientation=columns 转置逻辑布局但保留物理来源；header_rows 使用转置后的坐标。
 ## 结构化模式不能混用旧 header_row、注释列/行或条件指令选项；XLSX 合并区域只允许表头内，
-## 未指定时读取首张数据表。sheet_index 为工作簿原页签顺序的零基 int，包含图表页和对话框页。非空 sheet_name 优先。选中非数据页会报错。
-## [br]
 ## sheet_names 可按明确顺序合并多工作表，不跨工作表续行，也不隐式合并同名记录。
 ## [br]
 ## @api public
 ## [br]
 ## @since 5.2.0
 ## [br]
-## @schema parse_options: Dictionary，可包含 GFConfigTableImporter 的平表选项；XLSX 另含 sheet_name:String、sheet_index:int 或互斥的 sheet_names:Array[String]。CSV/XLSX 的 layout:Dictionary 仅接受 orientation、header_rows、columns、collections、record_key_column、ignored_columns、blank_rows、empty_string_token，详见字段说明；所有嵌套工作量共用入口预算，解析选项不能声明 work_limits/work_budget。
+## @schema parse_options: Dictionary，可包含 GFConfigTableImporter 的平表选项；XLSX 另含 sheet_name、sheet_index 或互斥的 sheet_names:Array[String]。CSV/XLSX 的 layout:Dictionary 仅接受 orientation、header_rows、columns、collections、record_key_column、ignored_columns、blank_rows、empty_string_token，详见字段说明；所有嵌套工作量共用入口预算，解析选项不能声明 work_limits/work_budget。
 @export var parse_options: Dictionary = {}
 
 ## schema 推导与表头声明选项，例如 id_field、allow_extra_fields、required_if_present_in_all_rows、typed_headers 或 typed_header_type_row。

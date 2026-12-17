@@ -7,8 +7,8 @@
 - 源码根目录：`addons/gf`
 - 公开类：`996`
 - 公开 AutoLoad：`1`
-- 公开成员：`13633`
-- 公开方法：`8661`
+- 公开成员：`13636`
+- 公开方法：`8664`
 - AutoLoad 公开方法：`65`
 
 ## 模块
@@ -28,7 +28,7 @@
 | Data Batch | 8 | 0 | 60 | 48 | [extensions-data-batch.md](extensions-data-batch.md) |
 | Decision | 8 | 0 | 111 | 62 | [extensions-decision.md](extensions-decision.md) |
 | Dialogue | 5 | 0 | 75 | 36 | [extensions-dialogue.md](extensions-dialogue.md) |
-| Domain | 23 | 0 | 368 | 243 | [extensions-domain.md](extensions-domain.md) |
+| Domain | 23 | 0 | 371 | 246 | [extensions-domain.md](extensions-domain.md) |
 | Feedback | 8 | 0 | 131 | 65 | [extensions-feedback.md](extensions-feedback.md) |
 | Flow | 9 | 0 | 129 | 79 | [extensions-flow.md](extensions-flow.md) |
 | Interaction | 6 | 0 | 82 | 29 | [extensions-interaction.md](extensions-interaction.md) |

@@ -19,7 +19,7 @@
 | Data Batch | 8 | 60 | [Data Batch](#module-extensions-data_batch) |
 | Decision | 8 | 111 | [Decision](#module-extensions-decision) |
 | Dialogue | 5 | 75 | [Dialogue](#module-extensions-dialogue) |
-| Domain | 23 | 368 | [Domain](#module-extensions-domain) |
+| Domain | 23 | 371 | [Domain](#module-extensions-domain) |
 | Feedback | 8 | 131 | [Feedback](#module-extensions-feedback) |
 | Flow | 9 | 129 | [Flow](#module-extensions-flow) |
 | Interaction | 6 | 82 | [Interaction](#module-extensions-interaction) |
@@ -951,10 +951,10 @@
 | [`GFQuestState`](GFQuestState.md#gfqueststate) | 值对象 (`value_object`) | `RefCounted` | 6 | `addons/gf/extensions/domain/quest/gf_quest_state.gd` |
 | [`GFAttributeSet`](GFAttributeSet.md#gfattributeset) | 领域模型 (`domain_model`) | `Resource` | 27 | `addons/gf/extensions/domain/attributes/gf_attribute_set.gd` |
 | [`GFEquipmentSet`](GFEquipmentSet.md#gfequipmentset) | 领域模型 (`domain_model`) | `Resource` | 6 | `addons/gf/extensions/domain/equipment/gf_equipment_set.gd` |
-| [`GFInventoryModel`](GFInventoryModel.md#gfinventorymodel) | 领域模型 (`domain_model`) | `GFModel` | 10 | `addons/gf/extensions/domain/inventory/gf_inventory_model.gd` |
+| [`GFInventoryModel`](GFInventoryModel.md#gfinventorymodel) | 领域模型 (`domain_model`) | `GFModel` | 11 | `addons/gf/extensions/domain/inventory/gf_inventory_model.gd` |
 | [`GFInventoryStack`](GFInventoryStack.md#gfinventorystack) | 领域模型 (`domain_model`) | `Resource` | 14 | `addons/gf/extensions/domain/inventory/gf_inventory_stack.gd` |
-| [`GFLevelProgressModel`](GFLevelProgressModel.md#gflevelprogressmodel) | 领域模型 (`domain_model`) | `GFModel` | 14 | `addons/gf/extensions/domain/level/gf_level_progress_model.gd` |
-| [`GFSlotInventoryModel`](GFSlotInventoryModel.md#gfslotinventorymodel) | 领域模型 (`domain_model`) | `GFModel` | 47 | `addons/gf/extensions/domain/inventory/gf_slot_inventory_model.gd` |
+| [`GFLevelProgressModel`](GFLevelProgressModel.md#gflevelprogressmodel) | 领域模型 (`domain_model`) | `GFModel` | 15 | `addons/gf/extensions/domain/level/gf_level_progress_model.gd` |
+| [`GFSlotInventoryModel`](GFSlotInventoryModel.md#gfslotinventorymodel) | 领域模型 (`domain_model`) | `GFModel` | 48 | `addons/gf/extensions/domain/inventory/gf_slot_inventory_model.gd` |
 | [`GFTraitSet`](GFTraitSet.md#gftraitset) | 领域模型 (`domain_model`) | `Resource` | 6 | `addons/gf/extensions/domain/traits/gf_trait_set.gd` |
 
 <a id="module-extensions-feedback"></a>

@@ -73,7 +73,7 @@ func capture_before_edit(
 
 先遇到的数据错误或执行中断决定本次报告。中断时 `error_kind` 为 `execution_interrupted`，可从预算的 `get_violation_reason()` 查询原因。调用前已取消时访问项数为 0。预检被中断时 `counts_complete` 为假，预检完成后才中断则为真。需要独立计量时使用 `check_snapshot()`。
 
-## 改用命令自己的撤销数据
+## 改用命令自己的撤销数据 {#custom-undo}
 
 每次编辑创建新的命令实例。类、配置、工厂和业务逻辑可以复用。一个实例从提交预留到离开任一服务的撤销和重做栈期间只属于这一条历史。即使准备好新快照，`execute_command()` 也会在写入前拒绝重复提交并报告 `undoable_command.instance_in_history`。手动 `record()` 拒绝时保留双栈，调用前的业务写入由项目负责。导入构建器须为每行返回不同的新实例。正常撤销和重做继续使用原命令。
 

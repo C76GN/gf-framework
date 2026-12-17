@@ -3,16 +3,16 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import api_policy, catalog, dependencies, documentation, module_api
+from . import api_policy, catalog, dependencies, documentation
 from .constants import DEFAULT_CONTRACT_PATH, DEFAULT_SNAPSHOT_PATH, SCHEMA_ROOT, SNAPSHOT_SCHEMA_VERSION, TOOL_VERSION
 from .contract import load_contract
 from .paths import DEFAULT_MAX_JSON_BYTES, atomic_write_json, read_bounded_bytes, read_json_object, resolve_project_path, strict_json_loads
-from .project_settings import godot_version, string_array_setting
 from .schema import validate_schema_file
 
 
@@ -48,15 +48,11 @@ class ProjectInspection:
 		"""从同一代的契约和观察结果汇总有效性与偏离情况。"""
 		contract = self.contract_result()
 		observed = self.snapshot_result()
-		result = {
+		return {
 			"ok": bool(contract["ok"]) and bool(observed["drift"]["ok"]),
 			"contract": contract,
 			"drift": observed["drift"],
 		}
-		analysis = observed["project"]["module_api_analysis"]
-		if analysis["enabled"]:
-			result["module_api_analysis"] = analysis
-		return result
 
 
 def inspect_project(
@@ -109,7 +105,6 @@ def _build_snapshot_from_contract(
 	api_package_policy_analysis = api_policy.analyze_api_package_policy(
 		project_root,
 		contract_result,
-		project_source=project_source,
 		max_scripts=_MAX_PROJECT_SCRIPTS,
 		max_script_bytes=_MAX_SCRIPT_BYTES,
 		max_source_bytes=_MAX_SOURCE_SCAN_BYTES,
@@ -141,7 +136,6 @@ def _build_snapshot_from_contract(
 		agent_report = agent_status(project_root)
 	except (OSError, ValueError):
 		agent_report = {"installed": [], "drifted": []}
-	module_analysis = api_package_policy_analysis.pop("module_api_analysis")
 	drift = _build_drift(
 		project_root,
 		contract_result,
@@ -152,7 +146,6 @@ def _build_snapshot_from_contract(
 		capability_readiness,
 		declared_roots,
 		module_dependency_analysis,
-		module_analysis,
 		api_package_policy_analysis,
 		documentation_reference_analysis,
 	)
@@ -188,7 +181,7 @@ def _build_snapshot_from_contract(
 			"capability_readiness": capability_readiness,
 		},
 		"project": {
-			"godot_features": string_array_setting(project_source, "application", "config/features"),
+			"godot_features": _string_array_setting(project_source, "config/features"),
 			"script_count": source_scan["script_count"],
 			"scanned_script_count": source_scan["scanned_script_count"],
 			"scanned_script_bytes": source_scan["scanned_script_bytes"],
@@ -204,7 +197,6 @@ def _build_snapshot_from_contract(
 			"script_identity_drift_count": source_scan["script_identity_drift_count"],
 			"gf_api_usage": source_scan["gf_api_usage"],
 			"test_gf_api_usage": source_scan["test_gf_api_usage"],
-			"module_api_analysis": module_analysis,
 			"api_package_policy_analysis": api_package_policy_analysis,
 			"documentation_reference_analysis": documentation_reference_analysis,
 			"declared_roots": declared_roots,
@@ -303,7 +295,6 @@ def _build_drift(
 	capability_readiness: list[dict[str, Any]],
 	declared_roots: list[dict[str, Any]],
 	module_dependency_analysis: dict[str, Any],
-	module_analysis: dict[str, Any],
 	api_package_policy_analysis: dict[str, Any],
 	documentation_reference_analysis: dict[str, Any],
 ) -> dict[str, Any]:
@@ -379,7 +370,6 @@ def _build_drift(
 				issues.append(_issue("error", "blocking_unknown", unknown_id, f"Project contract still has a blocking unknown: {unknown_id}."))
 		issues.extend(_module_dependency_drift_issues(contract_data, module_dependency_analysis))
 	issues.extend(_api_package_policy_drift_issues(api_package_policy_analysis))
-	issues.extend(module_api.drift_issues(module_analysis))
 	issues.extend(_documentation_reference_drift_issues(documentation_reference_analysis))
 	error_count = sum(1 for issue in issues if issue["severity"] == "error")
 	warning_count = sum(1 for issue in issues if issue["severity"] == "warning")
@@ -787,7 +777,8 @@ def _dependency_edge_evidence(edge: dict[str, Any]) -> tuple[str, str]:
 
 def read_project_godot_version(project_root: Path) -> str:
 	"""Read the declared engine version without inspecting project sources or the catalog."""
-	return godot_version(_read_project_source(project_root))
+	features = _string_array_setting(_read_project_source(project_root), "config/features")
+	return next((item for item in features if re.fullmatch(r"\d+\.\d+(?:\.\d+)?", item)), "")
 
 
 def _read_project_source(project_root: Path) -> str:
@@ -806,12 +797,37 @@ def _framework_plugin_exists(project_root: Path) -> bool:
 		return False
 
 
+def _string_array_setting(source: str, setting: str) -> list[str]:
+	pattern = re.compile(rf"(?m)^\s*{re.escape(setting)}\s*=\s*(?P<value>[^\r\n]+?)\s*$")
+	match = pattern.search(source)
+	if match is None:
+		return []
+	value = match.group("value")
+	packed_prefix = "PackedStringArray("
+	typed_prefix = "Array[String](["
+	if value.startswith(packed_prefix) and value.endswith(")"):
+		content = value[len(packed_prefix):-1]
+	elif value.startswith(typed_prefix) and value.endswith("])"):
+		content = value[len(typed_prefix):-2]
+	else:
+		return []
+	return sorted(set(re.findall(r'"((?:[^"\\]|\\.)*)"', content)))
+
+
+def _project_section(source: str, section_name: str) -> str:
+	section = re.search(
+		rf"(?ms)^\[{re.escape(section_name)}\]\s*(.*?)(?=^\[[^\]]+\]|\Z)",
+		source,
+	)
+	return section.group(1) if section is not None else ""
+
+
 def _enabled_extensions(source: str) -> list[str]:
-	return string_array_setting(source, "gf", "extensions/enabled")
+	return _string_array_setting(_project_section(source, "gf"), "extensions/enabled")
 
 
 def _editor_plugin_enabled(source: str, plugin_path: str) -> bool:
-	return plugin_path in string_array_setting(source, "editor_plugins", "enabled")
+	return plugin_path in _string_array_setting(_project_section(source, "editor_plugins"), "enabled")
 
 
 def _string_values(value: Any) -> set[str]:

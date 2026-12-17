@@ -572,7 +572,7 @@ func save_source_with_report(
 ## [br]
 ## @schema sources: Array[GFConfigPipelineTableSource]，含解析工作表所需的 parse_options。
 ## [br]
-## @return 仅返回来源中显式配置的工作表选择器。未指定 sheet_index 时该值为 null。实际页签位置由 GFConfigPipeline.trace_access_line() 从构建证据解析。字段为空表示表级定位。
+## @return 多表合并时返回候选 sheet_names，单表无名称时使用零基 sheet_index。字段为空表示表级定位。
 ## [br]
 ## @schema return: Dictionary，含 ok、status，成功含 table、field、source_path、sheet_name、sheet_names、sheet_index、header_row。
 static func trace_source_line(
@@ -623,7 +623,7 @@ static func trace_source_line(
 			"source_path": found.source_path,
 			"sheet_name": found.parse_options.get("sheet_name", ""),
 			"sheet_names": GFVariantData.get_option_array(found.parse_options, "sheet_names").duplicate(),
-			"sheet_index": found.parse_options.get("sheet_index"),
+			"sheet_index": found.parse_options.get("sheet_index", 0),
 			"header_row": found.parse_options.get("header_row"),
 		}
 	return { "ok": false, "status": &"unmapped" }

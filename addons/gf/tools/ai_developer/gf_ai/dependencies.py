@@ -5,20 +5,18 @@ from __future__ import annotations
 from collections.abc import Iterator
 import os
 import posixpath
-import re
 import stat
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .constants import PROJECT_METADATA_DIRECTORIES, RESERVED_DEPENDENCY_IDS
+from .constants import RESERVED_DEPENDENCY_IDS
 from .paths import (
 	is_reserved_framework_resource_path,
 	normalize_portable_ownership_path,
 	normalize_resource_path,
 	portable_ownership_path_identity,
 	project_path_has_link_component,
-	resource_path_identity,
 )
 
 
@@ -45,10 +43,6 @@ class SourceToken:
 	value: str
 	line: int
 	raw: bool = False
-	line_break: bool = False
-	call_open: bool = False
-	subscript_open: bool = False
-	parameter_binding: int = -1
 
 
 @dataclass(frozen=True)
@@ -83,7 +77,6 @@ class TargetOwnershipRoot:
 	scan_files: bool
 	require_existing_root: bool
 	reference_kind: str
-	audit_gf_api: bool = False
 
 
 class TargetOwnershipPlan:
@@ -130,7 +123,6 @@ class TargetOwnershipPlan:
 					scan_files=not generated_output,
 					require_existing_root=not generated_output,
 					reference_kind="generated_output" if generated_output else "resource_load",
-					audit_gf_api="gf_api" in module,
 				))
 		for adapter in adapters or []:
 			adapter_id = str(adapter.get("id", ""))
@@ -173,7 +165,6 @@ class TargetOwnershipPlan:
 			roots,
 			key=lambda item: (-len(item.resource_root), item.resource_root, item.owner_id),
 		))
-		self._roots_by_identity = {portable_ownership_path_identity(item.resource_root): item for item in self._roots}
 		self._module_ids = frozenset(module_ids)
 		self._component_ids = frozenset(component_ids)
 		self.missing_root_count = missing_root_count
@@ -196,12 +187,12 @@ class TargetOwnershipPlan:
 
 	def ownership_of(self, resource_path: str) -> TargetOwnershipRoot | None:
 		"""返回匹配资源路径的归属记录，未匹配时返回 None。"""
-		identity = resource_path_identity(resource_path)
-		while identity.startswith("res://"):
-			match = self._roots_by_identity.get(identity)
-			if match is not None:
-				return match
-			identity = identity.rpartition("/")[0]
+		normalized = normalize_resource_path(resource_path)
+		if not normalized:
+			return None
+		for record in self._roots:
+			if normalized == record.resource_root or normalized.startswith(record.resource_root + "/"):
+				return record
 		return None
 
 	def owner_of(self, resource_path: str) -> str:
@@ -347,7 +338,7 @@ def analyze_module_dependencies(
 						source_domain,
 						token.value,
 						token.line,
-						gdscript_string_reference_kind(tokens, token_index),
+						_gdscript_string_reference_kind(tokens, token_index),
 						unowned_references,
 						owned_resource_references,
 						path_role_references,
@@ -514,9 +505,6 @@ def analyze_module_dependencies(
 	}
 
 
-_INTEGER = re.compile(r"0[xX][0-9a-fA-F][0-9a-fA-F_]*|0[bB][01][01_]*|[0-9][0-9_]*")
-
-
 def lex_gdscript(source: str) -> list[SourceToken]:
 	"""Return exact identifiers and string literals while excluding comments."""
 	return _lex_text(
@@ -524,7 +512,7 @@ def lex_gdscript(source: str) -> list[SourceToken]:
 		comment_markers=("#",),
 		identifiers=True,
 		punctuation=True,
-		gdscript=True,
+		raw_strings=True,
 	)
 
 
@@ -535,7 +523,7 @@ def lex_resource_text(source: str) -> list[SourceToken]:
 		comment_markers=("#", ";"),
 		identifiers=True,
 		punctuation=True,
-		gdscript=False,
+		raw_strings=False,
 	)
 
 
@@ -609,72 +597,21 @@ def lex_shader_text(source: str) -> list[SourceToken]:
 	return tokens
 
 
-_GDSCRIPT_ESCAPES = {"a": "\a", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v"}
-
-
-def _gdscript_escape(source: str, index: int) -> tuple[str, int]:
-	"""Decode one GDScript string escape. The caller handles physical line continuations."""
-	code = source[index + 1]
-	if code in ("u", "U"):
-		width = 4 if code == "u" else 6
-		digits = source[index + 2:index + 2 + width]
-		if len(digits) == width and all(c in "0123456789abcdefABCDEF" for c in digits):
-			value = int(digits, 16)
-			if value <= 0x10FFFF and not 0xD800 <= value <= 0xDFFF:
-				return chr(value), index + 2 + width
-	return _GDSCRIPT_ESCAPES.get(code, code), index + 2
-
-
-def _relative_node_end(source: str, start: int) -> int:
-	"""Consume the unquoted path of $Child/%Unique or %Unique/Child, leaving member access intact."""
-	end = start
-	pos = start + 1
-	while pos < len(source):
-		while pos < len(source) and source[pos] in " \t":
-			pos += 1
-		# $r"..." starts a quoted raw path, unlike an unquoted child named r.
-		if end == start and source.startswith(('r"', "r'"), pos):
-			return start
-		if pos < len(source) and source[pos] == "%":
-			pos += 1
-		if pos >= len(source) or not (source[pos] == "_" or source[pos].isalpha()):
-			break
-		pos += 1
-		while pos < len(source) and (source[pos] == "_" or source[pos].isalnum()):
-			pos += 1
-		end = pos
-		while pos < len(source) and source[pos] in " \t":
-			pos += 1
-		if pos >= len(source) or source[pos] != "/":
-			break
-		pos += 1
-	return end
-
-
 def _lex_text(
 	source: str,
 	*,
 	comment_markers: tuple[str, ...],
 	identifiers: bool,
 	punctuation: bool,
-	gdscript: bool,
+	raw_strings: bool,
 ) -> list[SourceToken]:
 	tokens: list[SourceToken] = []
 	index = 0
 	line = 1
-	line_break = after_value = False
-	depth = 0
 	length = len(source)
 	while index < length:
 		character = source[index]
-		if gdscript and character == "\\" and source.startswith(("\n", "\r\n"), index + 1):
-			index += 2 if source[index + 1] == "\n" else 3
-			line += 1
-			continue
 		if character == "\n":
-			line_break = True
-			if not depth:
-				after_value = False
 			line += 1
 			index += 1
 			continue
@@ -684,20 +621,11 @@ def _lex_text(
 				break
 			index = newline
 			continue
-		# A percent following a value is the binary operator. Quoted paths stay literals
-		# so absolute AutoLoad lookups still use the regular path resolver.
-		if gdscript and (character == "$" or (character == "%" and not after_value)):
-			end = _relative_node_end(source, index)
-			if end > index:
-				tokens.append(SourceToken("node_path", source[index:end], line, line_break=line_break))
-				index = end
-				line_break, after_value = False, True
-				continue
 		if character in ("'", '"'):
 			quote = character
 			start_line = line
 			raw_string = bool(
-				gdscript
+				raw_strings
 				and index > 0
 				and source[index - 1] == "r"
 				and (
@@ -725,57 +653,26 @@ def _lex_text(
 					index += 2
 					continue
 				if not raw_string and source[index] == "\\" and index + 1 < length:
-					if gdscript:
-						if source.startswith(("\n", "\r\n"), index + 1):
-							line += 1
-							index += 2 if source[index + 1] == "\n" else 3
-							continue
-						char, index = _gdscript_escape(source, index)
-						value.append(char)
-					else:
-						if source[index + 1] == "\n":
-							line += 1
-						value.append(source[index + 1])
-						index += 2
+					if source[index + 1] == "\n":
+						line += 1
+					value.append(source[index + 1])
+					index += 2
 					continue
 				if source[index] == "\n":
 					line += 1
 				value.append(source[index])
 				index += 1
-			tokens.append(SourceToken("string", "".join(value), start_line, raw=raw_string, line_break=line_break))
-			line_break, after_value = False, True
+			tokens.append(SourceToken("string", "".join(value), start_line, raw=raw_string))
 			continue
 		if identifiers and (character == "_" or character.isalpha()):
 			start = index
 			index += 1
 			while index < length and (source[index] == "_" or source[index].isalnum()):
 				index += 1
-			word = source[start:index]
-			tokens.append(SourceToken("identifier", word, line, line_break=line_break))
-			line_break = False
-			after_value = word not in ("return", "await", "if", "elif", "while", "match", "in", "not", "and", "or", "when", "else")
+			tokens.append(SourceToken("identifier", source[start:index], line))
 			continue
-		if gdscript and "0" <= character <= "9":
-			integer = _INTEGER.match(source, index)
-			assert integer is not None
-			tokens.append(SourceToken("integer", integer.group(), line, line_break=line_break))
-			line_break, after_value = False, True
-			index = integer.end()
-			continue
-		if punctuation and (character in "().,=[]:{}$^;&+-*/%" or (gdscript and character in "~!<>|")):
-			# Record the expression boundary before splitting statements or slicing initializers.
-			tokens.append(SourceToken(
-				"punctuation", character, line, line_break=line_break,
-				call_open=gdscript and character == "(" and after_value,
-				subscript_open=gdscript and character == "[" and after_value,
-			))
-			line_break = False
-			if character in "([{":
-				depth += 1
-			elif character in ")]}":
-				depth = max(0, depth - 1)
-		if not character.isspace():
-			after_value = character.isdigit() or character in ")]}"
+		if punctuation and character in "().,=":
+			tokens.append(SourceToken("punctuation", character, line))
 		index += 1
 	return tokens
 
@@ -790,11 +687,10 @@ def _declared_class_names(tokens: list[SourceToken]) -> Iterator[str]:
 				yield candidate.value
 
 
-def gdscript_string_reference_kind(
+def _gdscript_string_reference_kind(
 	tokens: list[SourceToken],
 	string_index: int,
 ) -> str | None:
-	"""Classify explicit GDScript loads, including raw string literals."""
 	literal_prefix = tokens[string_index - 1] if string_index >= 1 else None
 	prefix_length = 1 if (
 		tokens[string_index].raw
@@ -941,10 +837,7 @@ def _collect_target_files(project_root: Path, plan: TargetOwnershipPlan) -> dict
 				unsafe_path_count += 1
 			safe_directories: list[str] = []
 			for name in sorted(directory_names):
-				if record.audit_gf_api:
-					if name.casefold() in PROJECT_METADATA_DIRECTORIES:
-						continue
-				elif name in _SKIPPED_DIRECTORY_NAMES:
+				if name in _SKIPPED_DIRECTORY_NAMES:
 					continue
 				if _safe_path(project_root, current_path / name, directory=True):
 					safe_directories.append(name)
