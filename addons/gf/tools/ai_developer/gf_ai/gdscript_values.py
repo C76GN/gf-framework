@@ -434,10 +434,7 @@ def _native_call(
 		dispatch = tokens[end + 3].value
 		if dispatch == "call":
 			return method, call.item, call.items
-		if dispatch == "callv" and len(call.items) == 1:
-			start, stop = call.items[0]
-			if punct(tokens, start, "[") and start in frames and frames[start].item == stop:
-				return method, call.item, frames[start].items
+		# Literal callv arguments have already been expanded by _direct_native_calls.
 		return "", call.item, call.items
 	return None
 

@@ -684,6 +684,22 @@ NO_ELEMENT = frozenset("""
 """.split()) | {name for name, rule in ARRAY_CALLBACKS.items() if rule.result == "scalar"}
 
 
+def _argument_vector(
+	tokens: list[SourceToken], groups: dict[int, int], left: int, end: int, levels: int,
+) -> tuple[int, int] | None:
+	"""Each callv unwraps one complete Array argument. Other expressions stay opaque."""
+	for _ in range(levels):
+		end -= int(punct(tokens, end - 1, ","))
+		left, end = ungroup(tokens, groups, left, end)
+		while end >= left + 3 and tokens[end - 2].value == "as" and tokens[end - 1].value in ("Array", "Variant"):
+			left, end = ungroup(tokens, groups, left, end - 2)
+		if not punct(tokens, left, "[") or groups.get(left) != end - 1:
+			return None
+		left += 1
+		end -= 1
+	return left, end
+
+
 def _direct_native_calls(tokens: list[SourceToken]) -> list[SourceToken]:
 	"""Expose immediate Callable arguments before inspecting the result or splitting lambda bodies."""
 	if not any(t.kind == "identifier" and t.value in ("call", "callv") for t in tokens):
@@ -692,40 +708,77 @@ def _direct_native_calls(tokens: list[SourceToken]) -> list[SourceToken]:
 	groups = {left: end for end, left in pairs.items()}
 	omit: set[int] = set()
 	opaque: set[int] = set()
+	replacements: dict[int, SourceToken] = {}
 	for pos, token in enumerate(tokens):
 		if token.kind != "identifier" or token.value not in ("call", "callv") or pos < 2:
 			continue
 		if not punct(tokens, pos - 1, ".") or not punct(tokens, pos + 1, "(") or pos + 1 not in groups:
 			continue
-		# Match the entire Callable. Never turn factory(get_node) or a conditional into get_node.
+		# Peel the dispatch chain as a unit. Parentheses around an argument of
+		# factory(get_node) must never be mistaken for grouping of a Callable.
 		start = _receiver_start(tokens, pairs, pos - 1)
 		left, end = ungroup(tokens, groups, start, pos - 1)
-		if end <= left or _receiver_start(tokens, pairs, end) != left or tokens[end - 1].kind != "identifier":
+		levels = int(token.value == "callv")
+		while end > left + 2 and punct(tokens, end - 2, ".") and tokens[end - 1].value in ("call", "callv"):
+			levels += int(tokens[end - 1].value == "callv")
+			left, end = ungroup(tokens, groups, left, end - 2)
+		if end <= left or _receiver_start(tokens, pairs, end) != left:
 			continue
-		method = tokens[end - 1].value
-		if method not in NODE_LOOKUPS and method not in ARRAY_CALLBACKS:
+		opening, close = pos + 1, groups[pos + 1]
+		args = _argument_vector(tokens, groups, opening + 1, close, levels)
+		# A bound Callable invoked with no additional arguments consumes its
+		# original argument list in place. Keep any inner expressions visible.
+		bound = pairs.get(end - 1, -1)
+		if (
+			bound >= left + 3 and punct(tokens, bound - 2, ".") and tokens[bound - 1].value in ("bind", "bindv")
+			and args is not None and args[0] == args[1]
+		):
+			opening, close = bound, end - 1
+			args = _argument_vector(tokens, groups, opening + 1, close, int(tokens[bound - 1].value == "bindv"))
+			left, end = ungroup(tokens, groups, left, bound - 2)
+		if left >= end:
 			continue
-		omit.update(range(start, left))
-		omit.update(range(end, pos - 1))
-		if token.value == "callv":
-			close = groups[pos + 1]
-			stop = close - int(punct(tokens, close - 1, ","))
-			arg, after = ungroup(tokens, groups, pos + 2, stop)
-			if punct(tokens, arg, "[") and groups.get(arg) == after - 1:
-				omit.update(range(pos + 2, arg + 1))
-				omit.update(range(after - 1, close))
-			elif method in NODE_LOOKUPS:
-				# Keep the argument expression for independent accesses. Its first slot is unknown.
-				opaque.add(pos + 2)
-			else:
+		if tokens[left].value == "Callable" and groups.get(left + 1) == end - 1:
+			# Callable(receiver, &"method") exposes precisely the same receiver.
+			last = end - 1 - int(punct(tokens, end - 2, ","))
+			comma = next((i for i in _level(tokens, left + 2) if punct(tokens, i, ",")), last)
+			name, stop = ungroup(tokens, groups, comma + 1, last)
+			name += int(punct(tokens, name, "&"))
+			atom = literal_token(tokens, name)
+			if not atom or atom[1] != stop or atom[0].value not in NODE_LOOKUPS:
 				continue
-		omit.update((pos - 1, pos))
+			method = atom[0].value
+			omit.update(range(left, left + 2))
+			omit.update(range(comma + 1, last - 1))
+			omit.update(range(last, end))
+			replacements[comma] = SourceToken("punctuation", ".", token.line)
+			replacements[last - 1] = SourceToken("identifier", method, token.line)
+		elif tokens[end - 1].kind == "identifier":
+			method = tokens[end - 1].value
+		else:
+			continue
+		direct = method in NODE_LOOKUPS or method in ARRAY_CALLBACKS
+		if not direct:
+			# Keep the dispatch operator until native selection has established that
+			# the receiver is an Array, not a Dictionary containing a Callable key.
+			if opening != pos + 1 or not punct(tokens, end - 2, "."):
+				continue
+			replacements[pos] = replace(token, value="callv" if args is None else "call")
+		omit.update(range(start, left))
+		omit.update(range(end, opening if direct else pos - 1))
+		omit.update(range(close + 1, groups[pos + 1] + 1))
+		if args is not None:
+			omit.update(range(opening + 1, args[0]))
+			omit.update(range(args[1], close))
+		elif direct:
+			# Keep independent accesses visible, without guessing the first argument.
+			opaque.add(opening + 1)
 	result: list[SourceToken] = []
 	for i, token in enumerate(tokens):
 		if i in opaque:
 			result.append(SourceToken("opaque", "", token.line))
 		if i not in omit:
-			result.append(token)
+			result.append(replacements.get(i, token))
 	return result
 
 

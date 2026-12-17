@@ -2979,6 +2979,10 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
 		for expression, unresolved in (
 			('get_node.callv(object).has_architecture()', True),
+			('(get_node.callv).callv([object]).has_architecture()', True),
+			('Callable(self, &"get_node").callv(object).has_architecture()', True),
+			('get_node.bindv(object).call().has_architecture()', True),
+			('([self, Gf].get).callv(([0])).has_architecture()', False),
 			('((get_node_or_null)).callv((object)).has_architecture()', True),
 			('(get_node_and_resource).callv(object)[0].has_architecture()', True),
 			('factory(get_node).call("/root/Gf").has_architecture()', False),
@@ -3078,7 +3082,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		index = read_json_object(ADDON_ROOT / "knowledge/api_index.json")
 		resolver = api_references.Resolver(self.project_root, None, index)
 		common, *bodies = source.rsplit("\n\n\nfunc ", 4)
-		expected = (("exact", 84, 0), ("unrelated", 0, 0), ("branches", 0, 20), ("dynamic", 0, 6))
+		expected = (("exact", 93, 0), ("unrelated", 0, 0), ("branches", 0, 20), ("dynamic", 0, 6))
 		for body, (function, denied, uncertain) in zip(bodies, expected, strict=True):
 			name = body.split("(")[0]
 			script = common + "\n\n\nfunc " + body + "\n"

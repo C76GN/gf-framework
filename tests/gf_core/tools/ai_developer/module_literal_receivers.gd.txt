@@ -162,6 +162,19 @@ func exact(flag: bool):
 		get_node_and_resource.call(^"/root/Gf")[0].has_architecture(),
 		get_tree().root.get_node_and_resource.callv([^"Gf"]).front().has_architecture(),
 		get_node.call(^"/root/Gf").has_architecture(),
+		(get_node.call).call("/root/Gf").has_architecture(),
+		(get_node.callv).callv(
+			[
+				["/root/Gf"],
+			]
+		).has_architecture(),
+		([Gf].front).call().has_architecture(),
+		[Gf].get.callv(([0])).has_architecture(),
+		get_node.bind("/root/Gf").call().has_architecture(),
+		get_node.bindv(["/root/Gf"]).callv([]).has_architecture(),
+		get_node.callv((["/root/Gf"] as Array)).has_architecture(),
+		(Callable(self, "get_node")).call("/root/Gf").has_architecture(),
+		Callable(self, &"get_node_or_null").callv(["/root/Gf"]).has_architecture(),
 		(get_node).call("/root/Gf").has_architecture(),
 		get_node.callv((["/root/Gf"])).has_architecture(),
 		((self.get_node_or_null)).callv((([^"/root/Gf"])),).has_architecture(),
