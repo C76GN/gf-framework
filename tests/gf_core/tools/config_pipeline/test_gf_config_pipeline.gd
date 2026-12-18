@@ -2427,27 +2427,35 @@ func _check_optional_shared_string(strict: bool, structured: bool) -> void:
 				],
 			},
 		}
-	var cells: Array[String] = [
-		'<c r="B2" t="s"><v>1</v></c>',
+	var apple: String = '<c r="B2" t="s"><v>1</v></c>'
+	var invalid: Array[String] = [
 		'<c r="B2" t="s"/>',
 		'<c r="B2" t="s"></c>',
 		'<c r="B2" t="s"><v/></c>',
 		'<c r="B2" t="s"><v> </v></c>',
 		'<c r="B2" t="s"><v>2</v></c>',
+		'<c r="B2" t="s"><v>-1</v></c>',
+		'<c r="B2" t="s"><v>bad</v></c>',
+	]
+	var blanks: Array[String] = [
 		'<c r="B2" t="s"><v>0</v></c>',
 		'<c r="B2"/>',
 		'<c r="B2"></c>',
 		"",
 	]
-	for index: int in cells.size():
-		var cell: String = cells[index]
+	var cells: Array[String] = [apple]
+	for invalid_cell: String in invalid:
+		cells.append(invalid_cell)
+		cells.append(invalid_cell.replace(' r="B2"', ""))
+	cells.append_array(blanks)
+	for cell: String in cells:
 		source.source_path = _write_xlsx_with_xml_overrides(
 			root + ".xlsx",
 			"Items",
 			rows,
 			{ "worksheet": sheet.replace(original, cell), "shared_strings": strings }
 		)
-		var valid: bool = index == 0 or index >= 6
+		var valid: bool = cell == apple or cell in blanks
 		var previous: String = FileAccess.get_sha256(profile.output_path) if FileAccess.file_exists(profile.output_path) else ""
 		var dry: Dictionary = pipeline.export_profile(
 			profile,
@@ -2482,7 +2490,7 @@ func _check_optional_shared_string(strict: bool, structured: bool) -> void:
 					loaded.tables[0].records[0],
 					"name"
 				),
-				"Apple" if index < 6 else "",
+				"" if cell in blanks else "Apple",
 				cell
 			)
 

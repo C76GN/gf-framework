@@ -1720,32 +1720,33 @@ func _parse_xlsx_sheet(
 							current_row_number,
 							column_index + 1
 						)
-				if column_index >= 0:
-					if _is_xlsx_limit_exceeded(
-						column_index + 1,
-						max_columns
-					):
-						return _make_xlsx_parse_failure(
-							GFDiagnosticMessage.create("config_pipeline.validation.xlsx_column_count", "XLSX column count exceeds max_xlsx_columns."),
-							GFVariantData.get_option_string(options, "source"),
-							current_row_number,
-							column_index + 1
-						)
-					var cell_result: Dictionary = _resolve_xlsx_cell_value(
-						current_cell_value,
-						current_cell_type,
-						shared_strings,
-						current_cell_ref,
-						options
+				if _is_xlsx_limit_exceeded(
+					column_index + 1,
+					max_columns
+				):
+					return _make_xlsx_parse_failure(
+						GFDiagnosticMessage.create("config_pipeline.validation.xlsx_column_count", "XLSX column count exceeds max_xlsx_columns."),
+						GFVariantData.get_option_string(options, "source"),
+						current_row_number,
+						column_index + 1
 					)
-					if not GFVariantData.get_option_bool(cell_result, "success"):
-						return _xlsx_cell_failure(
-							GFDiagnosticMessage.get_field(cell_result, "error"),
-							options,
-							current_cell_ref,
-							current_row_number,
-							column_index + 1
-						)
+				var cell_result: Dictionary = _resolve_xlsx_cell_value(
+					current_cell_value,
+					current_cell_type,
+					shared_strings,
+					current_cell_ref,
+					options
+				)
+				if not GFVariantData.get_option_bool(cell_result, "success"):
+					return _xlsx_cell_failure(
+						GFDiagnosticMessage.get_field(cell_result, "error"),
+						options,
+						current_cell_ref,
+						current_row_number,
+						column_index + 1
+					)
+				# 坐标只决定是否写入行。不能定位的单元格也必须先通过值校验。
+				if column_index >= 0:
 					var cell_value: String = GFVariantData.get_option_string(cell_result, "value")
 					if not budget.admit_value(cell_value, "layout.xlsx_cell"):
 						return _make_xlsx_parse_failure(
