@@ -2329,14 +2329,42 @@ func test_strict_xlsx_export_rejects_ambiguous_sources_and_keeps_the_last_good_r
 		),
 		sheet.replace("</sheetData>", '<row r="2"><c r="B2"><v>8</v></c></row></sheetData>'),
 	]
+	var shared: Dictionary[int, String] = {}
+	for malformed: String in [
+		"ABC",
+		"<![CDATA[ABC]]>",
+		"<r>ABC</r>",
+		"<text>ABC</text>",
+		"ABC<t>XYZ</t>",
+		"<r><t>ABC</t>XYZ</r>",
+		"<r><rPr/></r>",
+		"<t>ABC</t><t>XYZ</t>",
+		"<r><t>ABC</t></r><t>XYZ</t>",
+	]:
+		fixtures.append(
+			sheet.replace(
+				plain,
+				"<is>%s</is>" % malformed
+			)
+		)
+		shared[fixtures.size()] = '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si>%s</si></sst>' % malformed
+		fixtures.append(
+			sheet.replace(
+				't="inlineStr">' + plain,
+				't="s"><v>0</v>'
+			)
+		)
 	var expected_digest: String = ""
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
 	for index: int in fixtures.size():
+		var parts: Dictionary = { "worksheet": fixtures[index] }
+		if shared.has(index):
+			parts["shared_strings"] = shared[index]
 		source.source_path = _write_xlsx_with_xml_overrides(
 			root + "_%d.xlsx" % index,
 			"Items",
 			rows,
-			{ "worksheet": fixtures[index] }
+			parts
 		)
 		var dry: Dictionary = pipeline.export_profile(
 			profile,
@@ -3738,6 +3766,7 @@ func test_xlsx_phonetic_runs_are_not_cell_text() -> void:
 	var uri: String = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 	for content: String in [
 		"<t>東京</t>",
+		" <r><rPr><b/></rPr><t>東</t></r>\n<r><t>京</t></r> ",
 		"<t>東京</t>" + phonetic,
 		rich_text + '<rPh sb="0" eb="1"><t>トウ</t></rPh><rPh sb="1" eb="2"><t>キョウ</t></rPh>',
 		rich_text + '<x:rPh xmlns:x="%s" sb="0" eb="2"><x:t><![CDATA[トウキョウ]]></x:t></x:rPh>' % uri,
