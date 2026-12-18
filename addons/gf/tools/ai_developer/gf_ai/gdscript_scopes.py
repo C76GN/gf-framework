@@ -148,6 +148,7 @@ class Scope:
 	parent: Scope | None = None
 	function_body: bool = False
 	accessor_body: bool = False
+	ends_in_jump: bool = False
 	method: str = ""
 	locals: dict[str, Binding] = field(default_factory=dict)
 	writes: dict[str, Binding] = field(default_factory=dict)
@@ -270,7 +271,7 @@ class Scope:
 	def merge_into_parent(self) -> None:
 		"""Join the final state of a possibly skipped suite, one lexical boundary at a time."""
 		parent = self.parent
-		if parent is None or parent.class_body or self.class_body or self.accessor_body:
+		if parent is None or parent.class_body or self.class_body or self.accessor_body or self.ends_in_jump:
 			return
 		# Lambdas copy captured locals but still share their instance with the enclosing method.
 		if not self.function_body:
@@ -1411,83 +1412,192 @@ def statements(
 	yield from _flow(result)
 
 
-def _repeat(header: list[SourceToken]) -> str:
-	"""Only a statically non-singleton iterable proves a second iteration."""
+def _iteration_count(header: list[SourceToken]) -> int | None:
+	"""Known lengths bound reachable entries. Never expand a large literal range."""
 	if header[0].value == "for":
 		start = next((i + 1 for i, token in enumerate(header) if token.value == "in"), len(header))
 		end = len(header) - 1
 		groups = {left: right for right, left in _postfix_pairs(header).items()}
 		start, end = ungroup(header, groups, start, end)
 		if punct(header, start, "[") and groups.get(start) == end - 1:
-			return "certain" if len(argument_spans(header, start + 1, end - 1)) > 1 else ""
-		if start + 1 == end and header[start].kind == "integer" and header[start].value.isdecimal():
-			return "" if header[start].value.lstrip("0") in ("", "1") else "certain"
-	return "possible"
+			return len(argument_spans(header, start + 1, end - 1))
+		if start + 1 == end and header[start].kind == "integer":
+			size = header[start].value
+			if size.isdecimal() and len(size) <= 19:
+				return int(size)
+	return None
 
 
-def _back_edge(
-	body: list[tuple[Statement, Scope]], repeat: str, parameters: dict[str, Binding],
-) -> Iterator[tuple[Statement, Scope]]:
-	"""Revisit a suite once with loop-carried bindings, never recursively unroll nested loops."""
+# A local and an explicit field of the same name need separate origins.
+_Writes = dict[tuple[str, bool], Binding]
+
+
+def _carried(scope: Scope, parent: Scope) -> _Writes:
+	"""At a jump, capture the nearest writes that can leave the loop's lexical scope."""
+	values: _Writes = {}
+	for current in scope._blocks():
+		if current is parent:
+			break
+		for name in current.rebound:
+			if parent.has_local(name):
+				values.setdefault((name, False), current.locals[name])
+		for name, value in current.writes.items():
+			values.setdefault((name, True), value)
+	return values
+
+
+def _combine(parent: Scope, paths: list[_Writes]) -> _Writes:
+	if len(paths) == 1:
+		return paths[0]
+	result: _Writes = {}
+	for key in set().union(*paths):
+		name, member = key
+		owner = parent.owner.declaring_class(name) if member else None
+		initial = parent.member(name, owner) if isinstance(owner, LocalClass) else parent.resolve(name)
+		value = paths[0].get(key, initial)
+		for path in paths[1:]:
+			value = join_bindings(value, path.get(key, initial))
+		result[key] = value
+	return result
+
+
+def _apply_writes(scope: Scope, values: _Writes) -> None:
+	for (name, member), value in values.items():
+		if member:
+			# The original assignment already applied the setter.
+			scope.writes[name] = value
+		else:
+			scope.assign(name, value, explicit=False)
+
+
+@dataclass
+class _Loop:
+	start: int
+	count: int | None
+	header: Statement
+	parameters: dict[str, Binding] = field(default_factory=dict)
+	jumps: dict[int, _Writes] = field(default_factory=dict)
+
+
+def _back_edge(body: list[tuple[Statement, Scope]], loop: _Loop) -> Iterator[tuple[Statement, Scope]]:
+	"""Propagate through the written bindings, stopping at a stable entry or a known exit."""
 	first = body[0][1]
 	parent = first.parent
-	if parent is None or not (first.rebound or first.writes):
+	if parent is None or loop.count == 0 or not (first.rebound or first.writes or loop.jumps):
 		return
+	# A conditional continue can bypass the last assignment. Keep its state before that overwrite.
+	next_paths: list[_Writes] = []
+	exits: list[_Writes] = [{}] if loop.count is None else []
+	fallthrough = True
 	for stmt, scope in body:
-		if stmt.tokens[0].value in ("break", "return", "continue"):
-			if scope is first and stmt.tokens[0].value != "continue":
-				return
-			repeat = "possible"
-	# Start with a fresh lexical scope. Loop-local declarations must not leak across iterations.
-	loop = replace(first, locals=parameters, writes={}, rebound=set(), types={})
-	for name in first.rebound:
-		value = first.locals[name]
-		loop.assign(name, value if repeat == "certain" else join_bindings(parent.resolve(name), value), explicit=False)
-	for name, value in first.writes.items():
-		owner = first.owner.declaring_class(name)
-		if isinstance(owner, LocalClass):
-			loop.writes[name] = value if repeat == "certain" else join_bindings(parent.member(name, owner), value)
-	scopes = {first: loop}
-	previous = loop
-	for stmt, original in body:
-		if original not in scopes:
-			scopes[original] = replace(
-				original, parent=scopes[original.parent], locals={}, writes={}, types={}, rebound=set(),
-			)
-		current = scopes[original]
-		while previous is not current and previous is not current.parent:
+		if id(stmt) not in loop.jumps:
+			continue
+		kind = stmt.tokens[0].value
+		if kind == "continue":
+			next_paths.append(loop.jumps[id(stmt)])
+		else:
+			if kind == "break":
+				exits.append(loop.jumps[id(stmt)])
+			if scope is not first or next_paths:
+				loop.count = None
+		if scope is first:
+			fallthrough = False
+			break
+	if fallthrough:
+		next_paths.append(_carried(first, parent))
+	if not next_paths:
+		_apply_writes(parent, _combine(parent, exits))
+		return
+	state = _combine(parent, next_paths)
+	# A chain of N aliases can take N back edges. Bound work by the source, not the trip count.
+	# Nested loops have their own first pass. Replaying an outer suite never expands them recursively.
+	remaining = min(len(state), loop.count - 1) if loop.count is not None else len(state)
+	possible_exit = state
+	for _ in range(remaining):
+		if loop.count is None:
+			state = _combine(parent, [{}, state])
+		entry = replace(first, locals=loop.parameters.copy(), writes={}, rebound=set(), types={})
+		_apply_writes(entry, state)
+		# A while condition is part of the next entry. A for iterable is evaluated only once.
+		if loop.header.tokens[0].value == "while":
+			yield loop.header, entry
+		scopes = {first: entry}
+		previous = entry
+		paths = []
+		for stmt, original in body:
+			if original not in scopes:
+				scopes[original] = replace(
+					original, parent=scopes[original.parent], locals={}, writes={}, types={}, rebound=set(),
+				)
+			current = scopes[original]
+			while previous is not current and previous is not current.parent:
+				previous.merge_into_parent()
+				previous = previous.parent
+			yield stmt, current
+			previous = current
+			if id(stmt) in loop.jumps:
+				if stmt.tokens[0].value == "continue":
+					paths.append(_carried(current, parent))
+				elif stmt.tokens[0].value == "break":
+					exits.append(_carried(current, parent))
+				if original is first:
+					break
+		while previous is not entry:
 			previous.merge_into_parent()
 			previous = previous.parent
-		yield stmt, current
-		previous = current
+		if fallthrough:
+			paths.append(_carried(entry, parent))
+		if loop.count is None:
+			paths.append(state)
+		updated = _combine(parent, paths)
+		if updated == state:
+			break
+		state = updated
+		if loop.count is not None and loop.count > remaining + 1:
+			possible_exit = _combine(parent, [possible_exit, state])
+	else:
+		# Beyond the propagation bound the exact final phase of a rotating alias is unknown.
+		if loop.count is not None and loop.count > remaining + 1:
+			exits.append(possible_exit)
+	_apply_writes(parent, _combine(parent, [state, *exits]))
 
 
 def _flow(result: list[tuple[Statement, Scope]]) -> Iterator[tuple[Statement, Scope]]:
 	"""Merge suites on exit, including the last loop in a function or file."""
 	previous: Scope | None = None
-	loops: dict[Scope, tuple[int, str, dict[str, Binding]]] = {}
+	loops: dict[Scope, _Loop] = {}
 	for index in range(len(result) + 1):
 		scope = result[index][1] if index < len(result) else None
 		while previous is not None and previous is not scope and (scope is None or previous is not scope.parent):
 			if previous in loops:
-				start, repeat, parameters = loops.pop(previous)
-				yield from _back_edge(result[start:index], repeat, parameters)
-			previous.merge_into_parent()
+				loop = loops.pop(previous)
+				yield from _back_edge(result[loop.start:index], loop)
+			else:
+				previous.merge_into_parent()
 			previous = previous.parent
 		if scope is None:
 			break
 		if index and scope.parent is previous and scope is not previous:
 			header = result[index - 1][0].tokens
-			if header[0].value in ("for", "while") and (repeat := _repeat(header)):
-				loops[scope] = index, repeat, {}
+			if header[0].value in ("for", "while"):
+				loops[scope] = _Loop(index, _iteration_count(header), result[index - 1][0])
 		stmt = result[index][0]
-		stmt.in_loop = bool(loops)
+		stmt.in_loop = bool(loops) or stmt.tokens[0].value == "while"
 		yield stmt, scope
-		if scope in loops and loops[scope][0] == index:
+		if scope in loops and loops[scope].start == index:
 			header = result[index - 1][0].tokens
 			if header[0].value == "for":
 				name = header[1].value
-				loops[scope][2][name] = scope.locals.get(name, "")
+				loops[scope].parameters[name] = scope.locals.get(name, "")
+		if loops and stmt.tokens[0].value in ("break", "continue", "return"):
+			for current in scope._blocks():
+				if current in loops and current.parent is not None:
+					loops[current].jumps[id(stmt)] = _carried(scope, current.parent)
+					# The branch belongs to the jump path, not to the following statements.
+					scope.ends_in_jump = scope is not current
+					break
+				if current.function_body:
+					break
 		previous = scope
 
 

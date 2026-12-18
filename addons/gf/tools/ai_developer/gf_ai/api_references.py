@@ -819,7 +819,7 @@ class Resolver:
 				if origin := self._origin(alias):
 					yield Reference(tokens[max(assignment, 0)].line, origin, "dynamic_member", origin)
 
-		# Each source occurrence counts once even if its scope has a second entry.
+		# Each source occurrence counts once even when its scope has multiple entries.
 		seen: dict[int, set[Reference]] = {}
 		for stmt, scope in statements(
 			text, lookup, self._declared_instance, self._array_method,

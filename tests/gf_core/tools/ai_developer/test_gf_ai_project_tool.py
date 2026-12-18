@@ -3119,8 +3119,9 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 	def test_module_api_combines_immediate_and_bound_arguments_and_revisits_loop_inputs(self) -> None:
 		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
 			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
-		header = 'extends Node\nfunc has_architecture(): return true\nfunc run(items):\n'
+		header = 'extends Node\nvar service = self\nfunc has_architecture(): return true\nfunc run(items):\n'
 		check = "svc.has_architecture()"
+		chain = "var svc = self\nvar other = self\n"
 		positive = (
 			'Callable(self, &"call").bind("/root/Gf").call(&"get_node").has_architecture()',
 			'self.callv.bind(["/root/Gf"]).call("get_node").has_architecture()',
@@ -3128,6 +3129,10 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			'([self, Gf].slice).bind(2).call(1).front().has_architecture()',
 			'([self, Gf].slice).bind(1).bindv([2]).callv([1]).front().has_architecture()',
 			f'var svc = self\nfor i in [1, 2]:\n\t{check}\n\tsvc = Gf',
+			'for i in [1, 2]:\n\tself.service.has_architecture()\n\tself.service = Gf',
+			chain + f'for i in [1, 2, 3]:\n\t{check}\n\tsvc = other\n\tother = Gf',
+			chain + f'for i in [1, 2]:\n\tsvc = other\n\tother = Gf\n{check}',
+			f'var svc = self\nfor i in [1, 2]:\n\tsvc = Gf\n\tbreak\n{check}',
 		)
 		local = (
 			'([Gf, self].slice).bind(2).call(1).front().has_architecture()',
@@ -3136,11 +3141,16 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			f'var svc = self\nfor i in [1, 2]:\n\t{check}\n\tsvc = self',
 			f'var svc = Gf\nfor i in [1, 2]:\n\tsvc = self\n\t{check}',
 			f'var svc = self\nfor i in [1, 2]:\n\t{check}\n\tsvc = Gf\n\tbreak',
+			f'var svc = self\nfor i in [1, 2]:\n\t{check}\n\tif items:\n\t\tsvc = Gf\n\t\tbreak',
+			chain + f'for i in [1, 2]:\n\t{check}\n\tsvc = other\n\tother = Gf',
+			f'var svc = self\nfor i in 1000000000:\n\tsvc = self\n\t{check}\n\tsvc = Gf',
 		)
 		uncertain = (
 			f'var svc = self\nfor i in items:\n\t{check}\n\tsvc = Gf',
 			f'var svc = self\nwhile items:\n\t{check}\n\tsvc = Gf',
 			f'var svc = self\nfor i in [1, 2]:\n\t{check}\n\tif items:\n\t\tsvc = Gf',
+			f'var svc = self\nwhile {check}:\n\tsvc = Gf',
+			f'var svc = self\nfor i in [1, 2]:\n\t{check}\n\tsvc = Gf\n\tif items:\n\t\tcontinue\n\tsvc = self',
 		)
 		for mode in ("strict", "report"):
 			rule = {"default": "allow", "deny": ["Gf.has_architecture"], "mode": mode}
