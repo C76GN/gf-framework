@@ -2484,6 +2484,123 @@ func test_value_tree_restore_detaches_typed_targets_and_restores_borrowed_edges_
 		architecture.dispose()
 
 
+class EditingModel extends GFModel:
+	var live: Dictionary = {}
+	var freeze_child: bool = true
+	var detach_on_rollback: bool = false
+
+
+	func get_save_key() -> StringName:
+		return &"editing"
+
+
+	func uses_snapshot_value_tree() -> bool:
+		return true
+
+
+	func to_dict() -> Dictionary:
+		return live
+
+
+	func from_dict(data: Dictionary) -> void:
+		if freeze_child and not is_same(live, data):
+			var child: Variant = live["items"]
+			if child is Dictionary:
+				var fields: Dictionary = child
+				fields.make_read_only()
+			else:
+				var items: Array = child
+				items.make_read_only()
+		live = data.duplicate() if detach_on_rollback else data
+
+
+func test_rollback_restores_editability_of_borrowed_root_children() -> void:
+	for asynchronous: bool in [false, true]:
+		for dictionary: bool in [false, true]:
+			for mode: String in [
+				"freeze",
+				"normal",
+				"readonly",
+				"detach",
+			]:
+				var architecture: GFArchitecture = GFArchitecture.new()
+				var doc: EditingModel = EditingModel.new()
+				var fields: Dictionary[String, int] = { "id": 10 }
+				var items: Array[int] = [10]
+				if mode == "readonly":
+					fields.make_read_only()
+					items.make_read_only()
+				if dictionary:
+					doc.live["items"] = fields
+				else:
+					doc.live["items"] = items
+				doc.freeze_child = mode != "normal"
+				doc.detach_on_rollback = mode == "detach"
+				var held: Dictionary = doc.live
+				assert_true(await architecture.register_model_instance(doc))
+				assert_true(await architecture.register_model_instance(FailingApplyModel.new()))
+				var target: Dictionary = {
+					"editing": {
+						"items": [20],
+					},
+					"failing_apply_model": { "value": 200 },
+				}
+				var result: Dictionary = await architecture.restore_all_models_state_async(
+					target,
+					{ "max_models_per_frame": 1 }
+				) if asynchronous else architecture.restore_all_models_state(target)
+				assert_false(GFVariantData.get_option_bool(result, "ok"))
+				assert_eq(
+					GFVariantData.get_option_bool(result, "rolled_back"),
+					mode != "detach",
+					str(result)
+				)
+				if mode == "detach":
+					assert_string_contains(
+						GFVariantData.get_option_string(result, "error"),
+						"editing"
+					)
+				else:
+					assert_true(is_same(held, doc.live))
+				if dictionary:
+					var restored: Dictionary[String, int] = doc.live["items"]
+					assert_eq(
+						restored["id"],
+						10
+					)
+					assert_eq(
+						restored.is_read_only(),
+						mode == "readonly"
+					)
+					if not restored.is_read_only():
+						restored["id"] = 11
+						assert_true(
+							is_same(
+								held["items"]["id"],
+								11
+							)
+						)
+				else:
+					var restored: Array[int] = doc.live["items"]
+					assert_eq(
+						restored[0],
+						10
+					)
+					assert_eq(
+						restored.is_read_only(),
+						mode == "readonly"
+					)
+					if not restored.is_read_only():
+						restored.append(11)
+						assert_true(
+							is_same(
+								held["items"][1],
+								11
+							)
+						)
+				architecture.dispose()
+
+
 class BorrowedWallet extends GFModel:
 	var state: Dictionary = { "coins": 5 }
 	var detach: bool = false
