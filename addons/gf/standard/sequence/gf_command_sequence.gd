@@ -722,7 +722,11 @@ func _get_rollback_step_error(
 ) -> String:
 	var undo_successful: bool = true
 	var undo_reached_terminal: bool = (_last_wait_result.is_empty() or GFVariantData.get_option_bool(_last_wait_result, "completed"))
-	if undo_reached_terminal and step is GFUndoableCommand and history_context != null:
+	if (
+		undo_reached_terminal
+		and step is GFUndoableCommand
+		and history_context != null
+	):
 		var command: GFUndoableCommand = step
 		undo_successful = command.is_undo_successful(result, history_context)
 	var result_error: String = _get_step_error(result)
