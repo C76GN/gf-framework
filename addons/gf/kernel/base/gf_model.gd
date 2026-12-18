@@ -20,6 +20,16 @@
 class_name GFModel
 
 
+# --- 信号 ---
+
+## 该 Model 参与的架构恢复已整体提交。此时其他 Model 和命令历史均处于新时间线。
+## [br]
+## @api public
+## [br]
+## @since 13.0.0
+signal snapshot_restored
+
+
 # --- 常量 ---
 
 ## 提供本类依赖作用域的创建、绑定、查询与释放实现。
@@ -38,6 +48,21 @@ const _DEPENDENCY_SCOPE_SUPPORT = preload("res://addons/gf/kernel/base/gf_depend
 ## [br]
 ## @since 1.31.0
 var lifecycle_priority: int = 0
+
+## 仅应用与回滚期间由架构设置，和整组 Model 共用一个通知队列。
+## [br]
+## @api private
+var _snapshot_notifications: Array[Callable] = []
+
+## 事务不得覆盖业务原先设置的信号屏蔽状态。
+## [br]
+## @api private
+var _snapshot_applying: bool = false
+
+## 进入提交阶段前的信号屏蔽状态。
+## [br]
+## @api private
+var _signals_were_blocked: bool = false
 
 
 # --- 私有变量 ---
@@ -302,7 +327,10 @@ func get_utility(utility_type: Script, require_ready: bool = false) -> Object:
 func send_event(event_instance: Object) -> void:
 	var architecture: GFArchitecture = _get_architecture_or_null()
 	if architecture != null:
-		architecture.send_event(event_instance)
+		if _snapshot_applying:
+			_snapshot_notifications.append(architecture.send_event.bind(event_instance))
+		else:
+			architecture.send_event(event_instance)
 
 
 ## 发送轻量级 StringName 事件，避免高频 new() 带来的 GC 压力。
@@ -319,10 +347,52 @@ func send_event(event_instance: Object) -> void:
 func send_simple_event(event_id: StringName, payload: Variant = null) -> void:
 	var architecture: GFArchitecture = _get_architecture_or_null()
 	if architecture != null:
-		architecture.send_simple_event(event_id, payload)
+		if _snapshot_applying:
+			_snapshot_notifications.append(architecture.send_simple_event.bind(event_id, payload))
+		else:
+			architecture.send_simple_event(event_id, payload)
+
+
+## 发布依赖模型状态的通知。日常修改立即执行，读档期间按调用顺序延至整组提交后执行。回滚时丢弃。
+## [br]
+## @api public
+## [br]
+## @since 13.0.0
+## [br]
+## @param notification: 不需要参数的变更回调，可以用 bind 绑定信号参数。
+func notify_after_restore(notification: Callable) -> void:
+	if not notification.is_valid():
+		return
+	if _snapshot_applying:
+		_snapshot_notifications.append(notification)
+	else:
+		notification.call()
 
 
 # --- 框架内部方法 ---
+
+## 在首个 Model 应用前暂存业务通知，阻止直接发射的信号公开中间状态。
+## [br]
+## @api framework_internal
+## [br]
+## @param notifications: 整组 Model 的待发布变更。
+## [br]
+## @schema notifications: Ordered callbacks queued during model application.
+func begin_snapshot_apply_for_framework(notifications: Array[Callable]) -> void:
+	_snapshot_notifications = notifications
+	_signals_were_blocked = is_blocking_signals()
+	_snapshot_applying = true
+	set_block_signals(true)
+
+
+## 解除应用阶段的隔离。所有 Model 都解除后方可通知。
+## [br]
+## @api framework_internal
+func end_snapshot_apply_for_framework() -> void:
+	_snapshot_applying = false
+	_snapshot_notifications = []
+	set_block_signals(_signals_were_blocked)
+
 
 ## 注入当前模块所属的架构实例。由 GFArchitecture 在注册模块时自动调用。
 ## [br]

@@ -375,6 +375,21 @@ var _services: Dictionary = {}
 ## @api private
 var _history_restore_pins: int = 0
 
+## 只跟踪本级 Model 的执行，不把父链查找锁当作父级恢复。
+## [br]
+## @api private
+var _active_command_writes: int = 0
+
+## 从开始读取基线到提交或回滚结束期间拒绝新的命令写入。
+## [br]
+## @api private
+var _restoring_models: bool = false
+
+## 显式绑定到当前架构的历史，即使服务注册位后来发生变化也不能漏掉旧栈。
+## [br]
+## @api private
+var _state_histories: Array[WeakRef] = []
+
 ## 固定历史查询的下一跳，其他服务仍可按当前严格模式和父架构解析。
 ## [br]
 ## @api private
@@ -533,7 +548,8 @@ func _init(parent_architecture: GFArchitecture = null) -> void:
 			Callable(self, &"_get_command_history_store"),
 			DEFAULT_SNAPSHOT_MODELS_PER_FRAME,
 			_pin_history_service_path,
-			_get_command_history_store.bind(false)
+			_get_command_history_store.bind(false),
+			_get_owned_history_store
 		)
 	)
 	_assign_parent_architecture(parent_architecture, "_init")
@@ -1160,14 +1176,60 @@ func physics_tick(delta: float) -> void:
 	_tick_scheduler.drive_physics_tick(delta, time_provider)
 
 
+## 在依赖注入之前登记写入。独立命令可并行，读档期间不发出新资格。
+## [br]
+## @api framework_internal
+## [br]
+## @return 成功取得执行资格时为 true。
+func begin_command_write_for_framework() -> bool:
+	if _restoring_models:
+		return false
+	_active_command_writes += 1
+	return true
+
+
+## 只由原执行令牌在真正终止时交回。
+## [br]
+## @api framework_internal
+func end_command_write_for_framework() -> void:
+	_active_command_writes -= 1
+
+
+## 查询本级恢复状态。历史操作和直接命令写入共用同一状态。
+## [br]
+## @api framework_internal
+## [br]
+## @return 本级正在恢复时为 true。
+func is_restoring_models_for_framework() -> bool:
+	return _restoring_models
+
+
+## 登记与本级状态存在明确写入关系的历史持有者，不依赖服务对象是否相同。
+## [br]
+## @api framework_internal
+## [br]
+## @param history: 绑定到本级 Model 的命令历史。
+## [br]
+## @return 恢复期间拒绝建立新的写入关系。
+func track_state_history_for_framework(history: Object) -> bool:
+	if _restoring_models:
+		return false
+	for ref: WeakRef in _state_histories:
+		if ref.get_ref() == history:
+			return true
+	_state_histories.append(weakref(history))
+	return true
+
+
 ## 执行命令实例。支持 await：'await send_command(MyCommand.new())'。
+## 同一命令实例运行时拒绝重复提交，包括历史和序列启动的执行。异步命令在实际完成后才释放运行占用。
 ## command 缺少 execute() 方法时会输出 warning 并返回 null。
 ## [br]
 ## @api public
 ## [br]
 ## @param command: 要执行的命令实例。
 ## [br]
-## @return 命令 execute() 的返回值；空对象或缺少 execute() 时返回 null。
+## @return 命令 execute() 的返回值。命令缺少 execute() 或被拒绝时返回 null。
 ## [br]
 ## @schema return: Variant command result returned by command.execute().
 func send_command(command: Object) -> Variant:
@@ -1177,14 +1239,20 @@ func send_command(command: Object) -> Variant:
 	if not _can_execute_runtime("send_command"):
 		return null
 
+	if not GFCommand.begin_run_for_framework(command, self):
+		return null
 	if not _inject_dependencies_if_needed(
 		command,
 		_get_active_lifecycle_serial_or_unbound(),
 		true
 	):
-		return null
+		return GFCommand.returned_for_framework(command)
 	if command.has_method("execute"):
-		return command.call("execute")
+		return GFCommand.returned_for_framework(
+			command,
+			command.call("execute")
+		)
+	var _released: Variant = GFCommand.returned_for_framework(command)
 	push_warning("[GFArchitecture][architecture.command_execute_missing] send_command ignored the command because it has no execute() method.")
 	return null
 
@@ -2778,13 +2846,17 @@ func get_all_models_state_async(options: Dictionary = {}) -> Dictionary:
 ## [br]
 ## @schema data: Inner snapshot Dictionary keyed by stable model save key, storing serialized model data; do not pass the outer capture Result.
 ## [br]
+## @param options: 无历史字段且数据改变时默认拒绝覆盖本级非空历史。显式 start_new_timeline=true 使本级双栈与 Model 一起切换。
+## [br]
+## @schema options: Optional start_new_timeline: bool. A supplied command_history always uses its own restore protocol.
+## [br]
 ## @return 原子恢复 Result；任一步失败时回滚已应用 Model。
 ## 失败时 `phase` 标记 validate/apply/commit；`rolled_back` 表示失败前的已应用状态
 ## 是否全部通过基线核对，validate 零写入失败固定为 false。
 ## [br]
 ## @schema return: Dictionary with ok: bool, phase: StringName, rolled_back: bool, and error: String.
-func restore_all_models_state(data: Dictionary) -> Dictionary:
-	return _snapshot_coordinator.restore_all_models_state(data)
+func restore_all_models_state(data: Dictionary, options: Dictionary = {}) -> Dictionary:
+	return _snapshot_coordinator.restore_all_models_state(data, options)
 
 
 ## 分帧恢复所有已注册 Model 的数据。
@@ -2800,9 +2872,9 @@ func restore_all_models_state(data: Dictionary) -> Dictionary:
 ## [br]
 ## @schema data: Inner snapshot Dictionary keyed by stable model save key, storing serialized model data; do not pass the outer capture Result.
 ## [br]
-## @param options: 可选参数，支持 max_models_per_frame；小于等于 0 时不主动让出帧。
+## @param options: max_models_per_frame 小于等于 0 时不主动让帧。无历史字段时可显式设置 start_new_timeline=true，随 Model 一起切换本级历史。
 ## [br]
-## @schema options: Dictionary，可包含 max_models_per_frame: int。
+## @schema options: Optional max_models_per_frame: int, start_new_timeline: bool. A supplied command_history always uses its own restore protocol.
 ## [br]
 ## @return 原子恢复 Result；任一步失败时回滚已应用 Model。
 ## 失败时 `phase` 标记 validate/apply/commit；`rolled_back` 表示失败前的已应用状态
@@ -2901,13 +2973,25 @@ func get_global_snapshot_async(options: Dictionary = {}) -> Dictionary:
 ## [br]
 ## @param command_builder: 【可选】如果需要恢复历史记录，必须传入用于反序列化具体 Command 实例的 Callable。
 ## [br]
+## @param options: 无历史字段且数据改变时默认拒绝覆盖本级非空历史。显式 start_new_timeline=true 使本级双栈与 Model 一起切换。
+## [br]
+## @schema options: Optional start_new_timeline: bool. A supplied command_history always uses its own restore protocol.
+## [br]
 ## @return 原子恢复 Result；validate、apply 或 commit 失败时回滚全部 Model 与命令历史。
 ## `rolled_back` 表示失败前的已应用状态是否全部通过基线核对；
 ## validate 零写入失败固定为 false。
 ## [br]
 ## @schema return: Dictionary with ok: bool, phase: StringName, rolled_back: bool, and error: String.
-func restore_global_snapshot(data: Dictionary, command_builder: Callable = Callable()) -> Dictionary:
-	return _snapshot_coordinator.restore_global_snapshot(data, command_builder)
+func restore_global_snapshot(
+	data: Dictionary,
+	command_builder: Callable = Callable(),
+	options: Dictionary = {}
+) -> Dictionary:
+	return _snapshot_coordinator.restore_global_snapshot(
+		data,
+		command_builder,
+		options
+	)
 
 
 ## 分帧恢复整个框架的全局快照。
@@ -2925,9 +3009,9 @@ func restore_global_snapshot(data: Dictionary, command_builder: Callable = Calla
 ## [br]
 ## @param command_builder: 【可选】如果需要恢复历史记录，必须传入用于反序列化具体 Command 实例的 Callable。
 ## [br]
-## @param options: 可选参数，支持 max_models_per_frame；小于等于 0 时不主动让出帧。
+## @param options: max_models_per_frame 小于等于 0 时不主动让帧。无历史字段时可显式设置 start_new_timeline=true，随 Model 一起切换本级历史。
 ## [br]
-## @schema options: Dictionary，可包含 max_models_per_frame: int。
+## @schema options: Optional max_models_per_frame: int, start_new_timeline: bool. A supplied command_history always uses its own restore protocol.
 ## [br]
 ## @return 原子恢复 Result；validate、apply 或 commit 失败时回滚全部 Model 与命令历史。
 ## `rolled_back` 表示失败前的已应用状态是否全部通过基线核对；
@@ -8359,23 +8443,38 @@ func _get_local_time_provider() -> Object:
 ## [br]
 ## @api private
 func _pin_history_service_path() -> Callable:
+	if _restoring_models or _active_command_writes > 0:
+		return Callable()
 	var path: Array[GFArchitecture] = []
 	var provider: Object = _get_service_with_parent_lookup(
 		SERVICE_COMMAND_HISTORY_STORE,
 		true,
 		path.append
 	)
+	for index: int in range(
+		_state_histories.size() - 1,
+		-1,
+		-1
+	):
+		var tracked: Object = _state_histories[index].get_ref()
+		if tracked == null:
+			_state_histories.remove_at(index)
+		elif tracked != provider and tracked.call("conflicts_with_restore_for_framework", self):
+			# 当前写入协议一次只提交一个存储。不能越过其他持有同一状态的历史。
+			return Callable()
 	for item: GFArchitecture in path:
 		var mutation: TopologyMutation = item._topology_mutation
 		if mutation != null:
 			var removing_owner: bool = provider != null and mutation._previous == provider
 			if removing_owner or mutation._service_intents.has(SERVICE_COMMAND_HISTORY_STORE):
 				return Callable()
+	_restoring_models = true
 	for index: int in path.size():
 		var item: GFArchitecture = path[index]
 		item._history_restore_pins += 1
 		item._history_restore_parent = path[index + 1] if index + 1 < path.size() else null
 	return func() -> void:
+		_restoring_models = false
 		for item: GFArchitecture in path:
 			item._history_restore_pins -= 1
 			if item._history_restore_pins == 0:
@@ -8391,6 +8490,16 @@ func _is_pinned_history_owner(instance: Object) -> bool:
 		and instance != null
 		and _get_local_service(SERVICE_COMMAND_HISTORY_STORE) == instance
 	)
+
+
+## 优先查询显式状态归属。没有额外声明的自定义服务按本级注册关系判断。
+## [br]
+## @api private
+func _get_owned_history_store() -> Object:
+	var store: Object = _get_command_history_store()
+	if store != null and store.has_method("owns_state_for_framework"):
+		return store if store.call("owns_state_for_framework", self) else null
+	return _get_local_service(SERVICE_COMMAND_HISTORY_STORE)
 
 
 ## 沿允许的父架构链查找命令历史服务。

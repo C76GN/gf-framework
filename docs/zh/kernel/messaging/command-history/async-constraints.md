@@ -35,7 +35,7 @@ func _apply(current: Completion) -> void:
 
 **GF 13 迁移**　历史和序列不能在任意业务信号的第一个监听器之前取得结果。可撤销命令应把原来直接发出信号的调用改为 `finish()`，原信号的监听器改接 `completed(result)`。不传结果时收到 `null`，多个值按顺序打包成一个 `Array`，例如 `finish([true, "done"])`。不要自行发射 `completed`。仍然返回普通信号或复用已提交的凭证时，历史拒绝提交，序列按失败处理。普通序列步骤仍可返回自己的信号。
 
-异步回调必须持有本次凭证。`finish()` 在返回信号后调用一次，重复调用或框架结束等待后迟到的完成返回 `false`，不重复通知。同步完成直接返回结果。取消和超时仍遵循各入口的等待策略，不能替代业务取消实际工作。
+异步回调必须持有本次凭证。`finish()` 在返回信号后调用一次，重复调用或框架结束等待后迟到的完成返回 `false`，不重复通知。同步完成直接返回结果。等待超时、请求取消或历史工具释放，都不能证明业务已停止写入。此时同一个实例继续拒绝发送、记录、导入和执行。生产者在最后一次写入后仍须调用原凭证的 `finish()`。迟到的调用会释放该次执行占用，不会修改原报告。重复调用旧凭证不会释放下一次执行。
 
 覆写钩子时须声明 `context: GFUndoableCommand.HistoryContext`，即使没有读取它。原先在 `should_record` 中检查原始 `Signal` 的命令，应改为检查实际结果，例如 `return result is bool and result`。对外的 `await history.execute_command(command)` 仍返回 `execute()` 原本返回的值，异步时为原始 `Signal`。
 

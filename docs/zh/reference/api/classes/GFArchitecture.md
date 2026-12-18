@@ -128,13 +128,13 @@
 | 方法 | [`inject_node_tree`](#member-gfarchitecture-methods-inject_node_tree) | `func inject_node_tree(node: Node) -> void:` |
 | 方法 | [`get_all_models_state`](#member-gfarchitecture-methods-get_all_models_state) | `func get_all_models_state() -> Dictionary:` |
 | 方法 | [`get_all_models_state_async`](#member-gfarchitecture-methods-get_all_models_state_async) | `func get_all_models_state_async(options: Dictionary = {}) -> Dictionary:` |
-| 方法 | [`restore_all_models_state`](#member-gfarchitecture-methods-restore_all_models_state) | `func restore_all_models_state(data: Dictionary) -> Dictionary:` |
+| 方法 | [`restore_all_models_state`](#member-gfarchitecture-methods-restore_all_models_state) | `func restore_all_models_state(data: Dictionary, options: Dictionary = {}) -> Dictionary:` |
 | 方法 | [`restore_all_models_state_async`](#member-gfarchitecture-methods-restore_all_models_state_async) | `func restore_all_models_state_async(data: Dictionary, options: Dictionary = {}) -> Dictionary:` |
 | 方法 | [`configure_model_snapshot_limits`](#member-gfarchitecture-methods-configure_model_snapshot_limits) | `func configure_model_snapshot_limits(limits: Dictionary) -> bool:` |
 | 方法 | [`configure_global_history_limits`](#member-gfarchitecture-methods-configure_global_history_limits) | `func configure_global_history_limits(limits: Dictionary) -> bool:` |
 | 方法 | [`get_global_snapshot`](#member-gfarchitecture-methods-get_global_snapshot) | `func get_global_snapshot() -> Dictionary:` |
 | 方法 | [`get_global_snapshot_async`](#member-gfarchitecture-methods-get_global_snapshot_async) | `func get_global_snapshot_async(options: Dictionary = {}) -> Dictionary:` |
-| 方法 | [`restore_global_snapshot`](#member-gfarchitecture-methods-restore_global_snapshot) | `func restore_global_snapshot(data: Dictionary, command_builder: Callable = Callable()) -> Dictionary:` |
+| 方法 | [`restore_global_snapshot`](#member-gfarchitecture-methods-restore_global_snapshot) | `func restore_global_snapshot( data: Dictionary, command_builder: Callable = Callable(), options: Dictionary = {} ) -> Dictionary:` |
 | 方法 | [`restore_global_snapshot_async`](#member-gfarchitecture-methods-restore_global_snapshot_async) | `func restore_global_snapshot_async( data: Dictionary, command_builder: Callable = Callable(), options: Dictionary = {} ) -> Dictionary:` |
 | 方法 | [`get_debug_lifecycle_state`](#member-gfarchitecture-methods-get_debug_lifecycle_state) | `func get_debug_lifecycle_state() -> Dictionary:` |
 | 方法 | [`get_binding_diagnostics`](#member-gfarchitecture-methods-get_binding_diagnostics) | `func get_binding_diagnostics(options: Dictionary = {}) -> Dictionary:` |
@@ -811,7 +811,7 @@ func physics_tick(delta: float) -> void:
 func send_command(command: Object) -> Variant:
 ```
 
-执行命令实例。支持 await：'await send_command(MyCommand.new())'。 command 缺少 execute() 方法时会输出 warning 并返回 null。
+执行命令实例。支持 await：'await send_command(MyCommand.new())'。 同一命令实例运行时拒绝重复提交，包括历史和序列启动的执行。异步命令在实际完成后才释放运行占用。 command 缺少 execute() 方法时会输出 warning 并返回 null。
 
 参数：
 
@@ -819,7 +819,7 @@ func send_command(command: Object) -> Variant:
 |---|---|
 | `command` | 要执行的命令实例。 |
 
-返回：命令 execute() 的返回值；空对象或缺少 execute() 时返回 null。
+返回：命令 execute() 的返回值。命令缺少 execute() 或被拒绝时返回 null。
 
 结构：
 
@@ -2327,7 +2327,7 @@ func get_all_models_state_async(options: Dictionary = {}) -> Dictionary:
 - 首次版本：`3.0.0`
 
 ```gdscript
-func restore_all_models_state(data: Dictionary) -> Dictionary:
+func restore_all_models_state(data: Dictionary, options: Dictionary = {}) -> Dictionary:
 ```
 
 从状态字典恢复所有已注册 Model 的数据。 `data` 必须是成功捕获 Result 的 `snapshot` 字段，而不是 Result 外壳。 恢复会先验证全部目标并保存基线，再应用并核对每个 Model；任一步失败会回滚 本事务已应用的全部 Model。快照键集合必须与当前直接注册的 Model 精确匹配； 未知键或缺少任一已注册 Model 都会在写入前被拒绝。 失败时 `phase` 标记 validate/apply/commit；`rolled_back` 表示失败前的已应用状态 是否全部通过基线核对，validate 零写入失败固定为 false。
@@ -2337,12 +2337,14 @@ func restore_all_models_state(data: Dictionary) -> Dictionary:
 | 名称 | 说明 |
 |---|---|
 | `data` | 由 get_all_models_state() 成功 Result 的 \`snapshot\` 字段。 |
+| `options` | 无历史字段且数据改变时默认拒绝覆盖本级非空历史。显式 start_new_timeline=true 使本级双栈与 Model 一起切换。 |
 
 返回：原子恢复 Result；任一步失败时回滚已应用 Model。
 
 结构：
 
 - `data`: Inner snapshot Dictionary keyed by stable model save key, storing serialized model data; do not pass the outer capture Result.
+- `options`: Optional start_new_timeline: bool. A supplied command_history always uses its own restore protocol.
 - `return`: Dictionary with ok: bool, phase: StringName, rolled_back: bool, and error: String.
 
 <a id="member-gfarchitecture-methods-restore_all_models_state_async"></a>
@@ -2363,14 +2365,14 @@ func restore_all_models_state_async(data: Dictionary, options: Dictionary = {}) 
 | 名称 | 说明 |
 |---|---|
 | `data` | 由 get_all_models_state() 或 get_all_models_state_async() 成功 Result 的 \`snapshot\` 字段。 |
-| `options` | 可选参数，支持 max_models_per_frame；小于等于 0 时不主动让出帧。 |
+| `options` | max_models_per_frame 小于等于 0 时不主动让帧。无历史字段时可显式设置 start_new_timeline=true，随 Model 一起切换本级历史。 |
 
 返回：原子恢复 Result；任一步失败时回滚已应用 Model。
 
 结构：
 
 - `data`: Inner snapshot Dictionary keyed by stable model save key, storing serialized model data; do not pass the outer capture Result.
-- `options`: Dictionary，可包含 max_models_per_frame: int。
+- `options`: Optional max_models_per_frame: int, start_new_timeline: bool. A supplied command_history always uses its own restore protocol.
 - `return`: Dictionary with ok: bool, phase: StringName, rolled_back: bool, and error: String.
 
 <a id="member-gfarchitecture-methods-configure_model_snapshot_limits"></a>
@@ -2476,7 +2478,7 @@ func get_global_snapshot_async(options: Dictionary = {}) -> Dictionary:
 - 首次版本：`3.0.0`
 
 ```gdscript
-func restore_global_snapshot(data: Dictionary, command_builder: Callable = Callable()) -> Dictionary:
+func restore_global_snapshot( data: Dictionary, command_builder: Callable = Callable(), options: Dictionary = {} ) -> Dictionary:
 ```
 
 从全局快照中恢复整个框架的状态，包含 Model 状态以及可选命令历史记录。 `data` 必须是成功捕获 Result 的 `snapshot` 字段。仅接受当前 `format_version`、Dictionary `models` 与可选 Dictionary `command_history`； `models` 键集合必须与当前直接注册的 Model 精确匹配；不兼容旧式无版本快照、 缺项/未知 Model 键或 Array 命令历史。 恢复会先验证全部输入并保存 Model/历史基线，再应用 Model，最后提交并核对历史。 validate 不写入；apply 或 commit 失败时会回滚全部已应用 Model 与命令历史。 恢复命令历史必须传入可实例化具体业务命令的 `command_builder`。 `rolled_back` 表示失败前的已应用状态是否全部通过基线核对； validate 零写入失败固定为 false。
@@ -2487,12 +2489,14 @@ func restore_global_snapshot(data: Dictionary, command_builder: Callable = Calla
 |---|---|
 | `data` | 由 get_global_snapshot() 成功 Result 的 \`snapshot\` 字段。 |
 | `command_builder` | 【可选】如果需要恢复历史记录，必须传入用于反序列化具体 Command 实例的 Callable。 |
+| `options` | 无历史字段且数据改变时默认拒绝覆盖本级非空历史。显式 start_new_timeline=true 使本级双栈与 Model 一起切换。 |
 
 返回：原子恢复 Result；validate、apply 或 commit 失败时回滚全部 Model 与命令历史。
 
 结构：
 
 - `data`: Inner snapshot Dictionary with the current format_version, models, and optional command_history fields; do not pass the outer capture Result.
+- `options`: Optional start_new_timeline: bool. A supplied command_history always uses its own restore protocol.
 - `return`: Dictionary with ok: bool, phase: StringName, rolled_back: bool, and error: String.
 
 <a id="member-gfarchitecture-methods-restore_global_snapshot_async"></a>
@@ -2514,14 +2518,14 @@ func restore_global_snapshot_async( data: Dictionary, command_builder: Callable 
 |---|---|
 | `data` | 由 get_global_snapshot() 或 get_global_snapshot_async() 成功 Result 的 \`snapshot\` 字段。 |
 | `command_builder` | 【可选】如果需要恢复历史记录，必须传入用于反序列化具体 Command 实例的 Callable。 |
-| `options` | 可选参数，支持 max_models_per_frame；小于等于 0 时不主动让出帧。 |
+| `options` | max_models_per_frame 小于等于 0 时不主动让帧。无历史字段时可显式设置 start_new_timeline=true，随 Model 一起切换本级历史。 |
 
 返回：原子恢复 Result；validate、apply 或 commit 失败时回滚全部 Model 与命令历史。
 
 结构：
 
 - `data`: Inner snapshot Dictionary with the current format_version, models, and optional command_history fields; do not pass the outer capture Result.
-- `options`: Dictionary，可包含 max_models_per_frame: int。
+- `options`: Optional max_models_per_frame: int, start_new_timeline: bool. A supplied command_history always uses its own restore protocol.
 - `return`: Dictionary with ok: bool, phase: StringName, rolled_back: bool, and error: String.
 
 <a id="member-gfarchitecture-methods-get_debug_lifecycle_state"></a>

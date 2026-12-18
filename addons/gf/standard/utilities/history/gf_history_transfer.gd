@@ -505,7 +505,7 @@ func _build_entry() -> void:
 	var cmd: GFUndoableCommand = built
 	var pending: Entry = Entry.reserve(cmd)
 	if pending == null:
-		reject("instance_in_history")
+		reject("command_running" if GFCommand.is_running_for_framework(cmd) else "instance_in_history")
 		return
 	# 注入也可能重入取消，必须先让清理逻辑能看到这次预留。
 	var target: Array[Entry] = undo if _stack == 0 else redo

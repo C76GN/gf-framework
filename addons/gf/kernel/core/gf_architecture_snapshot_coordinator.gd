@@ -83,6 +83,11 @@ var _command_history_store_resolver: Callable = Callable()
 ## @api private
 var _visible_history_resolver: Callable = Callable()
 
+## 只有本架构注册的历史和本级 Model 共享缺省时间线。
+## [br]
+## @api private
+var _local_history_resolver: Callable = Callable()
+
 ## 由架构固定本级和继承的历史服务查找路径。
 ## [br]
 ## @api private
@@ -127,6 +132,16 @@ var _snapshot_transaction_generation: int = 0
 ## @api private
 var _active_snapshot_transaction_generation: int = 0
 
+## 所有参与者共享一次提交通知，失败时整批丢弃。
+## [br]
+## @api private
+var _pending_model_notifications: Array[Callable] = []
+
+## 持有已进入应用阶段的真实对象，避免注册位变化后无法解除信号屏蔽。
+## [br]
+## @api private
+var _applying_models: Array[GFModel] = []
+
 
 # --- 框架内部方法 ---
 
@@ -148,18 +163,22 @@ var _active_snapshot_transaction_generation: int = 0
 ## [br]
 ## @param visible_history_resolver: 不使用事务固定路径的历史服务解析入口。
 ## [br]
+## @param local_history_resolver: 只解析本架构注册的历史。父级服务不随本级 Model 隐式切换。
+## [br]
 ## @return: 当前快照协调器实例。
 func configure(
 	model_registry: Dictionary,
 	command_history_store_resolver: Callable,
 	default_models_per_frame: int,
 	pin_history_path: Callable = Callable(),
-	visible_history_resolver: Callable = Callable()
+	visible_history_resolver: Callable = Callable(),
+	local_history_resolver: Callable = Callable()
 ) -> GFArchitectureSnapshotCoordinator:
 	_models = model_registry
 	_command_history_store_resolver = command_history_store_resolver
 	_pin_history_path = pin_history_path
 	_visible_history_resolver = visible_history_resolver if visible_history_resolver.is_valid() else command_history_store_resolver
+	_local_history_resolver = local_history_resolver if local_history_resolver.is_valid() else command_history_store_resolver
 	_default_models_per_frame = maxi(default_models_per_frame, 0)
 	return self
 
@@ -259,14 +278,22 @@ func get_all_models_state_async(options: Dictionary = {}) -> Dictionary:
 ## [br]
 ## @schema data: Dictionary keyed by stable model save key, storing serialized model data.
 ## [br]
+## @param options: 无历史字段且数据改变时默认拒绝覆盖本级非空历史。显式 start_new_timeline=true 使本级双栈与 Model 一起切换。
+## [br]
+## @schema options: Optional start_new_timeline: bool. A supplied command_history always uses its own restore protocol.
+## [br]
 ## @return 原子恢复 Result。
 ## [br]
 ## @schema return: Dictionary with ok: bool, phase: StringName, rolled_back: bool, and error: String.
-func restore_all_models_state(data: Dictionary) -> Dictionary:
+func restore_all_models_state(data: Dictionary, options: Dictionary = {}) -> Dictionary:
 	var restore_generation: int = _begin_snapshot_transaction()
 	if restore_generation == 0:
 		return _make_restore_busy_failure()
-	var plan_result: Dictionary = _prepare_restore(data, false)
+	var plan_result: Dictionary = _prepare_restore(
+		data,
+		false,
+		options
+	)
 	if not _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
 		plan_result,
 		"ok",
@@ -277,7 +304,11 @@ func restore_all_models_state(data: Dictionary) -> Dictionary:
 	var restore_result: Dictionary = _apply_model_restore_plan(entries)
 	return _finish_restore_transaction(
 		restore_generation,
-		restore_result,
+		_complete_restore(
+			plan_result,
+			Callable(),
+			restore_result
+		),
 		entries
 	)
 
@@ -292,9 +323,9 @@ func restore_all_models_state(data: Dictionary) -> Dictionary:
 ## [br]
 ## @schema data: Dictionary keyed by stable model save key, storing serialized model data.
 ## [br]
-## @param options: 可选参数，支持 max_models_per_frame；小于等于 0 时不主动让出帧。
+## @param options: max_models_per_frame 小于等于 0 时不主动让帧。无历史字段时可显式设置 start_new_timeline=true，随 Model 一起切换本级历史。
 ## [br]
-## @schema options: Dictionary，可包含 max_models_per_frame: int。
+## @schema options: Optional max_models_per_frame: int, start_new_timeline: bool. A supplied command_history always uses its own restore protocol.
 ## [br]
 ## @return 原子恢复 Result。
 ## [br]
@@ -303,7 +334,11 @@ func restore_all_models_state_async(data: Dictionary, options: Dictionary = {}) 
 	var restore_generation: int = _begin_snapshot_transaction()
 	if restore_generation == 0:
 		return _make_restore_busy_failure()
-	var plan_result: Dictionary = _prepare_restore(data, false)
+	var plan_result: Dictionary = _prepare_restore(
+		data,
+		false,
+		options
+	)
 	if not _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
 		plan_result,
 		"ok",
@@ -314,7 +349,11 @@ func restore_all_models_state_async(data: Dictionary, options: Dictionary = {}) 
 	var restore_result: Dictionary = await _apply_model_restore_plan_async(entries, options)
 	return _finish_restore_transaction(
 		restore_generation,
-		restore_result,
+		_complete_restore(
+			plan_result,
+			Callable(),
+			restore_result
+		),
 		entries
 	)
 
@@ -424,23 +463,32 @@ func get_global_snapshot_async(options: Dictionary = {}) -> Dictionary:
 ## [br]
 ## @param command_builder: 用于反序列化具体 Command 实例的 Callable。
 ## [br]
+## @param options: 无历史字段且数据改变时默认拒绝覆盖本级非空历史。显式 start_new_timeline=true 使本级双栈与 Model 一起切换。
+## [br]
+## @schema options: Optional start_new_timeline: bool. A supplied command_history always uses its own restore protocol.
+## [br]
 ## @return 原子恢复 Result。
 ## [br]
 ## @schema return: Dictionary with ok: bool, phase: StringName, rolled_back: bool, and error: String.
-func restore_global_snapshot(data: Dictionary, command_builder: Callable = Callable()) -> Dictionary:
+func restore_global_snapshot(
+	data: Dictionary,
+	command_builder: Callable = Callable(),
+	options: Dictionary = {}
+) -> Dictionary:
 	var restore_generation: int = _begin_snapshot_transaction()
 	if restore_generation == 0:
 		return _make_restore_busy_failure()
 	var plan: Dictionary = _prepare_restore(
 		data,
 		true,
+		options,
 		command_builder
 	)
 	if not plan.get("ok", false):
 		return _finish_restore_transaction(restore_generation, plan)
 	var model_entries: Array = plan["entries"]
 	var models_result: Dictionary = _apply_model_restore_plan(model_entries)
-	var result: Dictionary = _complete_global_restore(
+	var result: Dictionary = _complete_restore(
 		plan,
 		command_builder,
 		models_result
@@ -464,9 +512,9 @@ func restore_global_snapshot(data: Dictionary, command_builder: Callable = Calla
 ## [br]
 ## @param command_builder: 用于反序列化具体 Command 实例的 Callable。
 ## [br]
-## @param options: 可选参数，支持 max_models_per_frame；小于等于 0 时不主动让出帧。
+## @param options: max_models_per_frame 小于等于 0 时不主动让帧。无历史字段时可显式设置 start_new_timeline=true，随 Model 一起切换本级历史。
 ## [br]
-## @schema options: Dictionary，可包含 max_models_per_frame: int。
+## @schema options: Optional max_models_per_frame: int, start_new_timeline: bool. A supplied command_history always uses its own restore protocol.
 ## [br]
 ## @return 原子恢复 Result。
 ## [br]
@@ -482,13 +530,14 @@ func restore_global_snapshot_async(
 	var plan: Dictionary = _prepare_restore(
 		data,
 		true,
+		options,
 		command_builder
 	)
 	if not plan.get("ok", false):
 		return _finish_restore_transaction(restore_generation, plan)
 	var model_entries: Array = plan["entries"]
 	var models_result: Dictionary = await _apply_model_restore_plan_async(model_entries, options)
-	var result: Dictionary = _complete_global_restore(
+	var result: Dictionary = _complete_restore(
 		plan,
 		command_builder,
 		models_result
@@ -988,8 +1037,12 @@ func _finish_capture_transaction(snapshot_generation: int, result: Dictionary) -
 func _prepare_restore(
 	data: Dictionary,
 	global: bool,
+	options: Dictionary,
 	builder: Callable = Callable()
 ) -> Dictionary:
+	var start_new: Variant = options.get("start_new_timeline", false)
+	if not start_new is bool:
+		return _make_restore_failure(&"validate", "start_new_timeline must be a boolean.")
 	if _pin_history_path.is_valid():
 		_unpin_history_path = _pin_history_path.call()
 		if not _unpin_history_path.is_valid():
@@ -1025,9 +1078,23 @@ func _prepare_restore(
 			[TYPE_DICTIONARY, TYPE_DICTIONARY]
 		):
 			return _make_restore_failure(&"validate", "Invalid history entry comparison callback.")
-	if global:
-		return _prepare_global_restore(data, builder)
-	return _build_model_restore_plan(data)
+	var plan: Dictionary = _prepare_global_restore(data, builder) if global else _build_model_restore_plan(data)
+	if (
+		not plan["ok"]
+		or plan.has("history_store")
+		or store == null
+	):
+		return plan
+	if not is_same(
+		_local_history_resolver.call(),
+		store
+	):
+		return plan
+	return _prepare_timeline(
+		plan,
+		store,
+		start_new
+	)
 
 
 ## 对私有恢复凭证使用与历史服务相同的签名检查。
@@ -1061,6 +1128,18 @@ func _finish_restore_transaction(
 	if _unpin_history_path.is_valid():
 		_unpin_history_path.call()
 		_unpin_history_path = Callable()
+	var notifications: Array[Callable] = _pending_model_notifications
+	var models: Array[GFModel] = _applying_models
+	_pending_model_notifications = []
+	_applying_models = []
+	for model: GFModel in models:
+		model.end_snapshot_apply_for_framework()
+	if released and result.get("ok", false):
+		for publish: Callable in notifications:
+			if publish.is_valid():
+				publish.call()
+		for model: GFModel in models:
+			model.snapshot_restored.emit()
 	_active_snapshot_transaction_generation = 0
 	if not released:
 		return _make_restore_failure(&"commit", "Could not release the command history writer.")
@@ -1605,6 +1684,51 @@ func _prepare_global_restore(data: Dictionary, command_builder: Callable) -> Dic
 			&"validate",
 			"Command history preflight failed: " + _history_failure_detail(checked)
 		)
+	plan["history_target"] = target
+	plan["history_expected"] = expected
+	return _prepare_history_checkpoint(plan, store)
+
+
+## 没有历史字段时只比较本级 Model 的持久化投影。显式换档也可为相同内容开始新时间线。
+## [br]
+## @api private
+func _prepare_timeline(
+	plan: Dictionary,
+	store: Object,
+	start_new: bool
+) -> Dictionary:
+	var entries: Array = plan["entries"]
+	if entries.is_empty():
+		return plan
+	var changed: bool = false
+	for entry: Dictionary in entries:
+		var before: _Projection = entry["before_json"]
+		if not before.matches(entry["target_json"]):
+			changed = true
+			break
+	if not changed and not start_new:
+		return plan
+	if not _accepts_writer_call("has_entries", []):
+		return _make_restore_failure(&"validate", "Local history writer must support has_entries() for a model-only timeline.")
+	var has_entries: Variant = _invoke_history(
+		_restore_action("has_entries"),
+		[]
+	)
+	if not has_entries is bool:
+		return _make_restore_failure(&"validate", "The local history writer must report a boolean for has_entries().")
+	if not has_entries:
+		return plan
+	if not start_new:
+		return _make_restore_failure(&"validate", "Restoring changed models without command_history conflicts with the current undo or redo stack.")
+	if not _accepts_writer_call("stage_empty", []) or not _accepts_writer_call("checkpoint", []):
+		return _make_restore_failure(&"validate", "The local history writer cannot atomically start a new timeline.")
+	return _prepare_history_checkpoint(plan, store)
+
+
+## 非持久化的换档无需调用命令序列化器，但必须能证明旧栈身份和撤销依据未改变。
+## [br]
+## @api private
+func _prepare_history_checkpoint(plan: Dictionary, store: Object) -> Dictionary:
 	var checkpoint: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.as_dictionary(
 		_invoke_history(
 			_restore_action("checkpoint"),
@@ -1618,17 +1742,16 @@ func _prepare_global_restore(data: Dictionary, command_builder: Callable) -> Dic
 			return _make_restore_failure(&"validate", "The command history checkpoint requires matches() and restore().")
 	plan["history_store"] = store
 	plan["checkpoint"] = checkpoint.duplicate()
-	var baseline: Dictionary = _capture_history_state(store)
-	if not baseline["ok"]:
-		return _make_restore_failure(
-			&"validate",
-			_GF_VARIANT_ACCESS_SCRIPT.get_option_string(baseline, "error")
-		)
+	if plan.has("history_target"):
+		var baseline: Dictionary = _capture_history_state(store)
+		if not baseline["ok"]:
+			return _make_restore_failure(
+				&"validate",
+				_GF_VARIANT_ACCESS_SCRIPT.get_option_string(baseline, "error")
+			)
+		plan["history_before"] = baseline["snapshot"]
 	if not _check_history_checkpoint(plan, "matches") or not _history_target_visible(store):
 		return _make_restore_failure(&"validate", "The command history checkpoint does not match the live baseline.")
-	plan["history_before"] = baseline["snapshot"]
-	plan["history_target"] = target
-	plan["history_expected"] = expected
 	return plan
 
 
@@ -1668,7 +1791,7 @@ func _history_target_visible(store: Object) -> bool:
 ## Model 阶段可能跨帧。暂存前复核原服务，读回与 Model 校验通过后再确认可见性，最后提交历史。
 ## [br]
 ## @api private
-func _complete_global_restore(
+func _complete_restore(
 	plan: Dictionary,
 	command_builder: Callable,
 	models_result: Dictionary
@@ -1684,24 +1807,15 @@ func _complete_global_restore(
 	if not _check_history_checkpoint(plan, "matches") or not _history_target_visible(store):
 		var _models_restored: bool = _rollback_model_restore_entries(entries)
 		return _make_restore_failure(&"commit", "The command history storage target or its baseline changed before commit.")
-	var target: Dictionary = plan["history_target"]
-	var expected: Dictionary = plan["history_expected"]
-	var applied: Variant = _invoke_history(
-		_restore_action("apply"),
-		[
-			target,
-			command_builder,
-			null,
-		]
+	var error: String = _stage_restore_history(
+		plan,
+		store,
+		command_builder
 	)
-	var error: String = ""
-	if not _history_result_ok(applied):
-		error = "Command history restore failed: " + _history_failure_detail(applied)
-	elif not _history_state_matches(store, expected):
-		error = "The command history state after application does not match the target snapshot."
-	elif not _model_restore_entries_match_state(entries, "target") or not _history_target_visible(store):
-		error = "The aggregate state before command history commit does not match the target snapshot."
-	elif not is_same(
+	if error.is_empty():
+		if not _model_restore_entries_match_state(entries, "target") or not _history_target_visible(store):
+			error = "The aggregate state before command history commit does not match the target snapshot."
+	if error.is_empty() and not is_same(
 		_invoke_history(
 			_restore_action("commit"),
 			[]
@@ -1709,7 +1823,7 @@ func _complete_global_restore(
 		true
 	):
 		error = "The command history writer rejected the verified candidate."
-	else:
+	if error.is_empty():
 		return _make_restore_success()
 	var history_restored: bool = _check_history_checkpoint(plan, "matches") or _check_history_checkpoint(plan, "restore")
 	var models_restored: bool = _rollback_model_restore_entries(entries, entries)
@@ -1722,6 +1836,50 @@ func _complete_global_restore(
 			and _verify_global_rollback(plan)
 		)
 	)
+
+
+## 同一写入凭证暂存空双栈或存档双栈，外部仍不可执行旧命令。
+## [br]
+## @api private
+func _stage_restore_history(
+	plan: Dictionary,
+	store: Object,
+	command_builder: Callable
+) -> String:
+	if not plan.has("history_target"):
+		if not is_same(
+			_invoke_history(
+				_restore_action("stage_empty"),
+				[]
+			),
+			true
+		):
+			return "The command history writer rejected the empty timeline."
+		if not is_same(
+			_invoke_history(
+				_restore_action("has_entries"),
+				[]
+			),
+			false
+		):
+			return "The staged timeline still contains command history."
+		return ""
+	var applied: Variant = _invoke_history(
+		_restore_action("apply"),
+		[
+			plan["history_target"],
+			command_builder,
+			null,
+		]
+	)
+	if not _history_result_ok(applied):
+		return "Command history restore failed: " + _history_failure_detail(applied)
+	if not _history_state_matches(
+		store,
+		plan["history_expected"]
+	):
+		return "The command history state after application does not match the target snapshot."
+	return ""
 
 
 ## 首次读取、提交复核和回滚复核必须使用相同的结果校验和 JSON 转换。
@@ -1750,11 +1908,16 @@ func _history_state_matches(history_util: Object, expected_state: Dictionary) ->
 ## @api private
 func _verify_global_rollback(plan: Dictionary) -> bool:
 	var store: Object = _get_dictionary_object(plan, "history_store")
-	var before: Dictionary = plan["history_before"]
 	var entries: Array = plan["entries"]
 	return (
 		_is_command_history_store_current(store)
-		and _history_state_matches(store, before)
+		and (
+			not plan.has("history_before")
+			or _history_state_matches(
+				store,
+				plan["history_before"]
+			)
+		)
 		and _model_restore_entries_match_state(entries, "before")
 		and _check_history_checkpoint(plan, "matches")
 		and _history_target_visible(store)
@@ -1866,6 +2029,12 @@ func _build_model_restore_plan(data: Dictionary) -> Dictionary:
 ## [br]
 ## @api private
 func _apply_model_restore_plan(entries: Array) -> Dictionary:
+	for entry: Dictionary in entries:
+		var participant: GFModel = _get_model_from_snapshot_entry(entry)
+		if participant == null:
+			return _make_restore_failure(&"apply", "A Model snapshot target became invalid before application.")
+		participant.begin_snapshot_apply_for_framework(_pending_model_notifications)
+		_applying_models.append(participant)
 	var applied_entries: Array[Dictionary] = []
 	for entry_variant: Variant in entries:
 		var entry: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.as_dictionary(entry_variant)
@@ -1923,83 +2092,34 @@ func _apply_model_restore_plan(entries: Array) -> Dictionary:
 	return _make_restore_success()
 
 
-## 按每帧预算执行 Model 写入与读回验证，跨帧后复核整个目标集合；失败时尝试回滚已触及项，保留回滚结果而非保证原子恢复。
+## 分帧核验冻结的目标与基线，最后一次推进内执行全部写入、核验与双栈提交。
 ## [br]
 ## @api private
 func _apply_model_restore_plan_async(entries: Array, options: Dictionary) -> Dictionary:
-	var applied_entries: Array[Dictionary] = []
-	var max_models_per_frame: int = _get_snapshot_models_per_frame(options)
-	var processed_since_yield: int = 0
-	for entry_index: int in range(entries.size()):
-		var entry_variant: Variant = entries[entry_index]
-		var entry: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.as_dictionary(entry_variant)
+	var limit: int = _get_snapshot_models_per_frame(options)
+	var processed: int = 0
+	for index: int in entries.size():
+		var entry: Dictionary = entries[index]
 		if not _is_frozen_model_target_current(entry):
-			var _partial_rollback_succeeded: bool = _rollback_model_restore_entries(applied_entries, entries)
-			return _make_restore_failure(
-				&"apply",
-				"A Model snapshot target became invalid during asynchronous application.",
-				false
-			)
+			return _make_restore_failure(&"apply", "A Model snapshot target changed before asynchronous restore.")
+		var target: _Projection = entry["target_json"]
 		var model: GFModel = _get_model_from_snapshot_entry(entry)
-		if model == null:
-			var _missing_target_rollback_succeeded: bool = _rollback_model_restore_entries(applied_entries, entries)
-			return _make_restore_failure(
-				&"apply",
-				"A Model snapshot target became invalid during asynchronous application.",
-				false
+		if not target.matches(
+			_project_model(
+				model,
+				entry["target"]
 			)
-		applied_entries.append(entry)
-		var target: Dictionary = entry["target"]
-		model.from_dict(target)
-		if not _is_frozen_model_target_current(entry):
-			var target_drift_rollback_succeeded: bool = _rollback_model_restore_entries(applied_entries, entries)
-			return _make_restore_failure(
-				&"apply",
-				"The registered Model identity or save key changed during asynchronous application: %s." % _GF_VARIANT_ACCESS_SCRIPT.get_option_string(entry, "key"),
-				target_drift_rollback_succeeded
-			)
-		var applied_state: _Projection = _project_model(
-			model,
-			model.to_dict()
-		)
-		if not _is_frozen_model_target_current(entry):
-			var verify_target_drift_rollback_succeeded: bool = _rollback_model_restore_entries(applied_entries, entries)
-			return _make_restore_failure(
-				&"apply",
-				"The registered Model identity or save key changed during asynchronous validation: %s." % _GF_VARIANT_ACCESS_SCRIPT.get_option_string(entry, "key"),
-				verify_target_drift_rollback_succeeded
-			)
-		var target_state: _Projection = entry["target_json"]
-		if not applied_state.matches(target_state):
-			var apply_rollback_succeeded: bool = _rollback_model_restore_entries(applied_entries, entries)
-			return _make_restore_failure(
-				&"apply",
-				"The Model state after asynchronous application does not match the target snapshot: %s." % _GF_VARIANT_ACCESS_SCRIPT.get_option_string(entry, "key"),
-				apply_rollback_succeeded
-			)
-
-		processed_since_yield += 1
-		if entry_index + 1 >= entries.size():
-			continue
-		var yielded: bool = await _wait_snapshot_frame_if_needed(processed_since_yield, max_models_per_frame)
-		if yielded:
-			processed_since_yield = 0
+		):
+			return _make_restore_failure(&"validate", "The staged Model does not match its target.")
+		processed += 1
+		if index + 1 < entries.size() and await _wait_snapshot_frame_if_needed(processed, limit):
+			processed = 0
 			if not _are_model_restore_targets_current(entries):
-				var _wait_rollback_succeeded: bool = _rollback_model_restore_entries(applied_entries, entries)
-				return _make_restore_failure(
-					&"apply",
-					"The Model snapshot target set changed while waiting during asynchronous restore.",
-					false
-				)
-
-	if not _model_restore_entries_match_state(entries, "target"):
-		var final_rollback_succeeded: bool = _rollback_model_restore_entries(applied_entries, entries)
-		return _make_restore_failure(
-			&"commit",
-			"The aggregate Model state does not match the target snapshot before asynchronous restore commit.",
-			final_rollback_succeeded
-		)
-	return _make_restore_success()
+				return _make_restore_failure(&"apply", "The Model snapshot target set changed while waiting during asynchronous restore.")
+	if entries.size() > limit and limit > 0:
+		if not _model_restore_entries_match_state(entries, "before"):
+			return _make_restore_failure(&"apply", "The Model baseline changed during asynchronous restore.")
+	return _apply_model_restore_plan(entries)
 
 
 ## Model 注册数量与恢复计划条目数相同且每个冻结目标仍有效时返回 true。

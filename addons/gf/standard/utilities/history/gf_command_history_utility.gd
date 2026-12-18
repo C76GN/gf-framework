@@ -176,11 +176,16 @@ var _is_processing_history_operation: bool = false
 ## [br]
 var _max_history_size: int = 1024
 
-## init/dispose 生命周期代数，用于拒绝旧代异步操作的后续写回。
+## 服务重置或时间线切换时递增，拒绝上一代异步写回及旧检查点。
 ## [br]
 ## @api private
 ## [br]
 var _lifecycle_serial: int = 0
+
+## 写入归属与历史服务的可见性分别管理。
+## [br]
+## @api private
+var _state_owner: WeakRef
 
 ## 已分配历史操作序号的递增计数。
 ## [br]
@@ -247,7 +252,50 @@ func dispose() -> void:
 func inject_dependencies(architecture: GFArchitecture) -> void:
 	super.inject_dependencies(architecture)
 	if architecture != null:
+		if _state_owner == null:
+			var _attached: bool = _track_state_owner(architecture)
 		var _registered_history_service: bool = architecture.register_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE, self)
+
+
+## 将独立历史关联到其实际写入的 Model 所属架构。注册为本级工具时自动建立关系。
+## [br]
+## @api public
+## [br]
+## @since 13.0.0
+## [br]
+## @param architecture: 该历史操作的状态所属架构。应在记录或执行命令前指定。
+## [br]
+## @return 历史已有条目、正在执行或架构正在恢复时返回 false。
+func bind_state_owner(architecture: GFArchitecture) -> bool:
+	if architecture == null or _state_owner != null:
+		return false
+	if _has_active_timeline():
+		return false
+	return _track_state_owner(architecture)
+
+
+## 指明读档时应使用的状态归属。
+## [br]
+## @api framework_internal
+## [br]
+## @param architecture: 正在读取本级 Model 的架构。
+## [br]
+## @return 显式或自动绑定到该架构时为 true。
+func owns_state_for_framework(architecture: GFArchitecture) -> bool:
+	if _state_owner == null:
+		return architecture.get_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE, false) == self
+	return _state_architecture() == architecture
+
+
+## 核验同一状态的其他历史是否仍可写回旧时间线。
+## [br]
+## @api framework_internal
+## [br]
+## @param architecture: 正准备读档的架构。
+## [br]
+## @return 存在未完成操作或任意历史条目时拒绝旁路恢复。
+func conflicts_with_restore_for_framework(architecture: GFArchitecture) -> bool:
+	return _state_architecture() == architecture and _has_active_timeline()
 
 
 ## 记录一条已经执行完成的命令。仍在任一历史双栈中的命令不能再次记录。
@@ -304,20 +352,28 @@ func execute_command(cmd: GFUndoableCommand) -> Variant:
 		return null
 
 	var pending: _TRANSFER.Entry = _TRANSFER.Entry.reserve(cmd)
-	if pending == null:
+	if pending == null or not GFCommand.begin_run_for_framework(
+		cmd,
+		_state_architecture()
+	):
 		return null
 	var lifecycle_serial: int = _lifecycle_serial
 	var operation_serial: int = _begin_history_operation()
 	if not _is_history_operation_current(operation_serial, lifecycle_serial):
+		var _released: Variant = GFCommand.returned_for_framework(cmd)
 		_finish_history_operation(operation_serial, pending)
 		return null
 	_inject_command_dependencies(cmd)
 	if not _is_history_operation_current(operation_serial, lifecycle_serial):
+		var _released: Variant = GFCommand.returned_for_framework(cmd)
 		_finish_history_operation(operation_serial, pending)
 		return null
 
 	var action: _TRANSFER.Invocation = _TRANSFER.Invocation.new(pending, true)
-	var result: Variant = cmd.execute()
+	var result: Variant = GFCommand.returned_for_framework(
+		cmd,
+		cmd.execute()
+	)
 	var outcome: Variant = result
 	if not _is_history_operation_current(operation_serial, lifecycle_serial):
 		_finish_history_operation(operation_serial, pending)
@@ -377,7 +433,10 @@ func undo_last() -> bool:
 		_finish_history_operation(operation_serial)
 		return false
 
-	var result: Variant = action.command.undo(action.context)
+	var result: Variant = GFCommand.returned_for_framework(
+		action.command,
+		action.command.undo(action.context)
+	)
 	if not _is_history_operation_current(operation_serial, lifecycle_serial):
 		_finish_history_operation(operation_serial)
 		return false
@@ -420,7 +479,10 @@ func undo_last_async() -> bool:
 		_finish_history_operation(operation_serial)
 		return false
 
-	var result: Variant = action.command.undo(action.context)
+	var result: Variant = GFCommand.returned_for_framework(
+		action.command,
+		action.command.undo(action.context)
+	)
 	if not _is_history_operation_current(operation_serial, lifecycle_serial):
 		_finish_history_operation(operation_serial)
 		return false
@@ -472,7 +534,10 @@ func redo() -> bool:
 		_finish_history_operation(operation_serial)
 		return false
 
-	var result: Variant = action.command.execute(action.context)
+	var result: Variant = GFCommand.returned_for_framework(
+		action.command,
+		action.command.execute(action.context)
+	)
 	if not _is_history_operation_current(operation_serial, lifecycle_serial):
 		_finish_history_operation(operation_serial)
 		return false
@@ -516,7 +581,10 @@ func redo_async() -> bool:
 		_finish_history_operation(operation_serial)
 		return false
 
-	var result: Variant = action.command.execute(action.context)
+	var result: Variant = GFCommand.returned_for_framework(
+		action.command,
+		action.command.execute(action.context)
+	)
 	if not _is_history_operation_current(operation_serial, lifecycle_serial):
 		_finish_history_operation(operation_serial)
 		return false
@@ -659,7 +727,7 @@ func create_history_checkpoint() -> Dictionary:
 ## [br]
 ## @return 本次恢复私有的调用凭证，忙碌时返回空字典。
 ## [br]
-## @schema return: apply(data, builder, budget) stages private stacks for readback(). Only commit() publishes verified stacks. release(phase) discards any pending data. checkpoint() protects the baseline. entries_match checks aliasing per entry.
+## @schema return: has_entries() checks both stacks, reading the staged candidate when present. stage_empty() stages a new timeline without serializing old entries. apply(data, builder, budget) stages private stacks for readback(). Only commit() publishes verified stacks. release(phase) discards any pending data. checkpoint() protects the baseline. entries_match checks aliasing per entry.
 func begin_global_history_restore() -> Dictionary:
 	if _global_history_busy():
 		return {}
@@ -667,6 +735,8 @@ func begin_global_history_restore() -> Dictionary:
 	_restore_owner._serial = _lifecycle_serial
 	_refresh_bound_buttons(get_history_state())
 	return {
+		"has_entries": _reserved_history_has_entries.bind(_restore_owner),
+		"stage_empty": _stage_empty_history.bind(_restore_owner),
 		"release": _release_history_restore.bind(_restore_owner),
 		"commit": _commit_reserved_history.bind(_restore_owner),
 		"checkpoint": _history_checkpoint.bind(_restore_owner),
@@ -894,6 +964,68 @@ func bind_history_buttons(undo_button: BaseButton, redo_button: BaseButton) -> G
 
 # --- 私有/辅助方法 ---
 
+## 在操作结束且两栈都为空之前不能把历史视为未使用。
+## [br]
+## @api private
+func _has_active_timeline() -> bool:
+	return (
+		_global_history_busy()
+		or not _undo_stack.is_empty()
+		or not _redo_stack.is_empty()
+	)
+
+
+## 仅在架构接受登记时绑定。
+## [br]
+## @api private
+func _track_state_owner(architecture: GFArchitecture) -> bool:
+	if not architecture.track_state_history_for_framework(self):
+		return false
+	_state_owner = weakref(architecture)
+	return true
+
+
+## 取得写入对象的归属。
+## [br]
+## @api private
+func _state_architecture() -> GFArchitecture:
+	return _state_owner.get_ref() if _state_owner != null else _get_architecture_or_null()
+
+
+## 未被选作主存储的同域历史也不得在事务中产生新条目。
+## [br]
+## @api private
+func _state_locked() -> bool:
+	var architecture: GFArchitecture = _state_architecture()
+	return architecture != null and architecture.is_restoring_models_for_framework()
+
+
+## 不序列化命令即可在同一凭证下判定原双栈是否非空，并在暂存后核对候选。
+## [br]
+## @api private
+func _reserved_history_has_entries(owner: _RestoreWriter) -> Variant:
+	if _global_history_busy(owner) or owner._serial != _lifecycle_serial:
+		return null
+	if owner._candidate != null:
+		return not owner._candidate.undo.is_empty() or not owner._candidate.redo.is_empty()
+	return not _undo_stack.is_empty() or not _redo_stack.is_empty()
+
+
+## 使用与完整读档相同的私有双栈。提交前不移除原条目，也不发历史通知。
+## [br]
+## @api private
+func _stage_empty_history(owner: _RestoreWriter) -> bool:
+	if (
+		_global_history_busy(owner)
+		or owner._serial != _lifecycle_serial
+		or owner._candidate != null
+	):
+		return false
+	owner._candidate = _TRANSFER.new()
+	owner._notify = true
+	return true
+
+
 ## 仅在模型和私有双栈都通过读回后交换引用。失败时从未交出候选的执行权。
 ## [br]
 ## @api private
@@ -906,6 +1038,8 @@ func _commit_reserved_history(owner: _RestoreWriter) -> bool:
 	if owner._versions != _history_command_state(candidate.undo, candidate.redo):
 		return false
 	owner._retired = _replace_stacks(candidate.undo, candidate.redo)
+	_lifecycle_serial += 1
+	owner._serial = _lifecycle_serial
 	owner._candidate = null
 	return true
 
@@ -1057,7 +1191,7 @@ func _history_checkpoint(owner: _RestoreWriter) -> Dictionary:
 				return false
 			owner._candidate = null
 			return matches.call()
-		if not valid.call():
+		if _state_locked() or not valid.call():
 			return false
 		# 旧检查点不能夺走已重新提交给任一历史的实例。
 		for stack: Array in [undo, redo_entries]:
@@ -1087,7 +1221,11 @@ func _commands(stack: Array[_TRANSFER.Entry]) -> Array[GFUndoableCommand]:
 ## [br]
 ## @api private
 func _top_ready(stack: Array[_TRANSFER.Entry], undoing: bool) -> bool:
-	return not stack.is_empty() and stack[-1].ready(undoing)
+	return (
+		not stack.is_empty()
+		and not GFCommand.is_running_for_framework(stack[-1].command)
+		and stack[-1].ready(undoing)
+	)
 
 
 ## 忙碌通知和依赖注入都可能让原操作或撤销方案失效。
@@ -1104,8 +1242,14 @@ func _prepare_history_action(
 	if not _top_ready(stack, undoing):
 		return null
 	var entry: _TRANSFER.Entry = stack[-1]
+	if not GFCommand.begin_run_for_framework(
+		entry.command,
+		_state_architecture()
+	):
+		return null
 	_inject_command_dependencies(entry.command)
 	if not _is_history_operation_current(serial, lifecycle) or not entry.ready(undoing):
+		var _released: Variant = GFCommand.returned_for_framework(entry.command)
 		return null
 	return _TRANSFER.Invocation.new(entry)
 
@@ -1228,6 +1372,8 @@ func _publish_history_changed(transaction: bool = true) -> void:
 ## [br]
 ## @api private
 func _reject_history_mutation(owner: _RestoreWriter = null) -> bool:
+	if owner == null and _state_locked():
+		return true
 	if _restore_owner != owner:
 		return true
 	if not _is_publishing_history_state:

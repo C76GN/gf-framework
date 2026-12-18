@@ -313,6 +313,8 @@ func get_snapshot() -> Variant:
 static func admit_for_framework(cmd: GFUndoableCommand, reservation: HistoryOwnership = null) -> bool:
 	var owner: HistoryOwnership = cmd._history_owner.get_ref() if cmd._history_owner != null else null
 	if owner == null or not owner.active:
+		if reservation != null and not GFCommand.check_idle_for_framework(cmd):
+			return false
 		if reservation != null:
 			cmd._history_owner = weakref(reservation)
 		return true
@@ -322,7 +324,7 @@ static func admit_for_framework(cmd: GFUndoableCommand, reservation: HistoryOwne
 	return false
 
 
-## 架构的单次发送仍遵循 GFCommand 原有执行资格。
+## 可撤销实例可以在完成且不属于历史或序列后再次发送。运行占用已由架构取得。
 ## [br]
 ## @api framework_internal
 ## [br]
@@ -332,7 +334,26 @@ static func admit_for_framework(cmd: GFUndoableCommand, reservation: HistoryOwne
 ## [br]
 ## @return 可以提交给架构时为 true。
 func _gf_begin_execution_scope(architecture: GFArchitecture, lifecycle_serial: int) -> bool:
-	return admit_for_framework(self) and super._gf_begin_execution_scope(architecture, lifecycle_serial)
+	if not admit_for_framework(self):
+		return false
+	_gf_set_dependency_scope(architecture, lifecycle_serial)
+	return true
+
+
+## 完成凭证在公开通知前交还运行资格，超时或取消仅关闭等待。
+## [br]
+## @api framework_internal
+## [br]
+## @param event: 本次命令的完成信号。
+## [br]
+## @param done: 仅由实际完成执行的释放动作。
+func _gf_track_completion(event: Signal, done: Callable) -> void:
+	var ticket: Completion = event.get_object() as Completion
+	if ticket == null or event != ticket.completed:
+		super._gf_track_completion(event, done)
+		return
+	if not ticket._closed and ticket._release.is_null():
+		ticket._release = done
 
 
 ## 捕获未成功且未确认自有撤销数据时，拒绝新记录和重做提交。
@@ -469,10 +490,21 @@ class Completion extends RefCounted:
 	## @api private
 	var _closed: bool = false
 
+	## 等待方已退出。生产者仍须确认终止以交还执行权。
+	## [br]
+	## @api private
+	var _abandoned: bool = false
+
+	## 由执行入口交付的释放动作，不持有命令实例。
+	## [br]
+	## @api private
+	var _release: Callable
+
 
 	# --- 公共方法 ---
 
 	## 在执行线程提交终态，先交付框架再通知监听器。多个返回值作为一个 Array 传入。
+	## 取消或超时后也须在停止写入时调用一次，以释放运行占用。此时不再交付结果。
 	## [br]
 	## @api public
 	## [br]
@@ -487,14 +519,20 @@ class Completion extends RefCounted:
 		if _closed:
 			return false
 		_closed = true
-		_settled.emit(result)
+		if not _abandoned:
+			_settled.emit(result)
+		if _release.is_valid():
+			_release.call()
+			_release = Callable()
+		if _abandoned:
+			return false
 		completed.emit(result)
 		return true
 
 
 	# --- 框架内部方法 ---
 
-	## 私有通道在发出公开通知前同步交付。停止等待时关闭旧凭证。
+	## 私有通道在发出公开通知前同步交付。停止等待只关闭结果交付，运行资格持续至生产者确认结束。
 	## [br]
 	## @api framework_internal
 	## [br]
@@ -524,7 +562,7 @@ class Completion extends RefCounted:
 			}
 		ticket._claimed = true
 		var state: Dictionary = await _WAIT.await_signal_state(ticket._settled, options)
-		ticket._closed = true
+		ticket._abandoned = not ticket._closed
 		return state
 
 

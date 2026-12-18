@@ -24,6 +24,7 @@
 | 属性 | [`is_processing_operation`](#member-gfcommandhistoryutility-properties-is_processing_operation) | `var is_processing_operation: bool:` |
 | 方法 | [`init`](#member-gfcommandhistoryutility-methods-init) | `func init() -> void:` |
 | 方法 | [`dispose`](#member-gfcommandhistoryutility-methods-dispose) | `func dispose() -> void:` |
+| 方法 | [`bind_state_owner`](#member-gfcommandhistoryutility-methods-bind_state_owner) | `func bind_state_owner(architecture: GFArchitecture) -> bool:` |
 | 方法 | [`record`](#member-gfcommandhistoryutility-methods-record) | `func record(cmd: GFUndoableCommand) -> void:` |
 | 方法 | [`execute_command`](#member-gfcommandhistoryutility-methods-execute_command) | `func execute_command(cmd: GFUndoableCommand) -> Variant:` |
 | 方法 | [`undo_last`](#member-gfcommandhistoryutility-methods-undo_last) | `func undo_last() -> bool:` |
@@ -172,6 +173,27 @@ func dispose() -> void:
 ```
 
 释放命令历史并取消等待中的异步历史操作。
+
+<a id="member-gfcommandhistoryutility-methods-bind_state_owner"></a>
+
+### `bind_state_owner`
+
+- API：`public`
+- 首次版本：`13.0.0`
+
+```gdscript
+func bind_state_owner(architecture: GFArchitecture) -> bool:
+```
+
+将独立历史关联到其实际写入的 Model 所属架构。注册为本级工具时自动建立关系。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `architecture` | 该历史操作的状态所属架构。应在记录或执行命令前指定。 |
+
+返回：历史已有条目、正在执行或架构正在恢复时返回 false。
 
 <a id="member-gfcommandhistoryutility-methods-record"></a>
 

@@ -81,13 +81,37 @@ if not configured:
 
 这份预算独立于每个 Model、命令快照、历史单条传输及普通 JSON 转换的上限。共享子树在持久化时按出现次数计量。超限、循环、运行时对象或无法写成 JSON 的字典键会阻止保存或使恢复在 `validate` 阶段结束。提交前保留独立的目标投影，项目构建器仍收到原始载荷的字段类型。
 
+### 没有命令历史的读档 {#model-only-timeline}
+
+`restore_all_models_state()` 和缺少 `command_history` 的 `restore_global_snapshot()` 只恢复本架构参与持久化的 Model。异步入口遵循相同规则。只要目标投影发生变化且本级历史的任一栈非空，默认就在首次 `from_dict()` 前返回 `phase = &"validate"`。相同的持久化状态可保留历史。仅从父级继承的服务仍按原协议独占，但它的旧条目不阻止本级读档，也不会被清空。独立架构的历史不参与。
+
+需要开始新时间线时，由调用方传入布尔选项。存档内容不能授权清栈。
+
+```gdscript
+var options := { "start_new_timeline": true }
+var result := architecture.restore_global_snapshot(snapshot, Callable(), options)
+# 只恢复 Model 时可以改用以下分帧入口
+var framed := await architecture.restore_all_models_state_async(models, {
+    "start_new_timeline": true,
+    "max_models_per_frame": 1,
+})
+```
+
+显式切换时，即使目标值相同，参与恢复的本级 Model 也会与空双栈一起提交。先核验全部 Model 和私有候选，再提交、释放写入权并发送历史通知。旧检查点随切换失效。失败时丢弃候选，回滚 Model 并核对原命令、双栈和已借出的值树根字典。分帧入口把可让帧工作放在准备阶段。最后一次推进同步应用、复核并发布整组数据。请按整组提交成本安排帧预算。
+
+本级注册的历史自动关联本级状态。其他会写同一份 Model 的历史须在首次记录前调用 `history.bind_state_owner(architecture)`。服务卸载不会把有旧条目的历史变成独立历史。当前恢复协议只能提交一个历史存储，若同域的另一存储仍有旧条目或正在执行，事务在写入前拒绝。使用独立架构的历史可继续运行。一个命令实际写入期间读档返回 `busy`，读档期间也不接纳同域命令。直接发送使用发送架构，序列使用注入的架构。
+
+`from_dict()` 只负责应用数据。使用 `notify_after_restore(changed.emit)` 发布项目的变更回调，平时立即执行，读档期间延迟至整个事务成功，失败丢弃。框架会暂时屏蔽 Model 直接发射的信号，并在成功后对每个 Model 发出 `snapshot_restored`。自定义参数可用 `bind` 固定。项目自行直接调用外部函数不经过该队列。存档带有 `command_history` 时始终校验并恢复其历史，选项不能绕过构建器。
+
 ### 自定义服务迁移 {#history-service-migration}
 
 四个恢复入口都在读取首个 Model 前独占命令历史，包括独立的 `restore_all_models_state()`、异步版和没有 `command_history` 的全局恢复。恢复期间固定当前架构到首个历史提供者的注册位，空位也不能插入服务。其他服务仍可变更。未注册历史服务时可直接恢复 Model。
 
 携带历史的恢复会在预检、暂存前和最终写入前，沿当前父链和严格查找配置独立复核实际可见的历史服务。路径可变，服务身份须与独占凭证一致。如果提交前已切到另一服务或查找不到原服务，框架拒绝提交、回滚模型并丢弃候选。父级与查找配置由调用方管理，发生变动使原历史不再可见时，不能据此声称现场已完整回滚。
 
-已注册的服务须提供下文的只读状态和 `begin_global_history_restore() -> Dictionary`。服务空闲时原子取得写入权，持续报告 `busy=true`，拒绝来自其他调用者的执行、记录、撤销、重做、清空、容量变更、导入和旧检查点回写。返回的字典须包含 `commit() -> bool` 和 `release(phase: StringName) -> bool`。缺少提交回调时，四个入口都会在写入 Model 前拒绝。只有含历史的恢复才会调用 `commit()`。架构在校验失败、提交或回滚完成后调用一次 `release(phase)`，传入恢复结果的阶段。释放一律丢弃尚未提交的候选。阶段名可能相同，不能用它决定是否发布。释放成功应返回 `true`。仅恢复 Model 也须取得并释放凭证。既有操作或通知未结束时返回 `busy`，缺少协议时在 `validate` 阶段拒绝，均不写入 Model。
+已注册的服务须提供下文的只读状态和 `begin_global_history_restore() -> Dictionary`。服务空闲时原子取得写入权，持续报告 `busy=true`，拒绝来自其他调用者的执行、记录、撤销、重做、清空、容量变更、导入和旧检查点回写。返回的字典须包含 `commit() -> bool` 和 `release(phase: StringName) -> bool`。缺少提交回调时，四个入口都会在写入 Model 前拒绝。恢复存档历史或切换到新时间线时才会调用 `commit()`。架构在校验失败、提交或回滚完成后调用一次 `release(phase)`，传入恢复结果的阶段。释放一律丢弃尚未提交的候选。阶段名可能相同，不能用它决定是否发布。释放成功应返回 `true`。仅恢复 Model 也须取得并释放凭证。既有操作或通知未结束时返回 `busy`，缺少协议时在 `validate` 阶段拒绝，均不写入 Model。
+
+没有历史字段时，本级服务的独占凭证需提供 `has_entries() -> bool`，覆盖撤销和重做。若要切换非空历史，还需下文的 `checkpoint()` 和 `stage_empty() -> bool`。后者只暂存空双栈，原双栈在提交前保持原样。框架会再次调用 `has_entries()` 读取候选并确认两栈均为空。缺少所需能力时预检失败。此路径无需序列化原命令。
 
 含历史的全局恢复另需以下能力。签名错误、预检失败或检查点不合规时返回 `phase = &"validate"`、`rolled_back = false`。独立导出及全局保存均无需写入凭证。
 
@@ -99,7 +123,7 @@ if not configured:
 - `matches` 无副作用地核对当前服务的原命令、顺序和数据版本，包括共享与独立引用关系。只比较序列化值无法完成核验。
 - `restore` 丢弃候选并核验原历史。仅在确认已恢复时返回 `true`。若自定义命令允许原地修改业务字段，服务需冻结这部分数据或核验版本。
 
-恢复期间，界面可读取历史服务的 `is_processing_operation` 或 `get_history_state()`，内置的 `bind_history_buttons()` 会自动禁用撤销和重做。含历史的全局恢复只在提交或回滚完成后发一次 `history_changed`，预检失败不发。信号提供最终计数与可用性，恢复是否成功以返回结果的 `ok` 为准。只监听历史信号的面板应同时观察操作状态。独立导入仍发送忙碌和最终状态。
+恢复期间，界面可读取历史服务的 `is_processing_operation` 或 `get_history_state()`，内置的 `bind_history_buttons()` 会自动禁用撤销和重做。恢复存档历史或切换非空历史时只在提交或回滚完成后发一次 `history_changed`，预检失败不发。信号提供最终计数与可用性，恢复是否成功以返回结果的 `ok` 为准。只监听历史信号的面板应同时观察操作状态。独立导入仍发送忙碌和最终状态。
 
 默认图模式下，进程内的捕获、恢复和回滚保留单个 Model 或内置历史条目内部的共享数组与字典。内容相等的独立容器也须保持独立。读回时同时检查值与共享关系。自定义编码可由凭证的 `entries_match(actual, expected) -> bool` 按自身的条目边界核对。此保证不跨 Model 或条目，也不跨 JSON 文本。将返回的 `snapshot` 直接传给恢复入口。需要取出子字典时可用 `var models: Dictionary = snapshot["models"]`。`duplicate(true)` 和默认深复制的 `get_option_dictionary()` 会在交给框架前展开共享容器。
 

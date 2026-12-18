@@ -6,7 +6,7 @@
 
 ### 🚀 新增特性 (Added)
 
-- [命令序列回滚](standard/input-flow/command-sequence/failure-cancel.md)在 `run()` 开始时读取失败策略，运行中的修改下次生效。须在启动前开启回滚以保留每次执行的撤销依据。可撤销步骤在公开完成通知前固定结果和撤销依据，监听器可以复用原结果字典。补偿次数只统计实际调用的 `undo()`，未就绪时另报错误。
+- [命令序列回滚](standard/input-flow/command-sequence/failure-cancel.md)在 `run()` 开始时读取失败策略，运行中的修改下次生效。须在启动前开启回滚以保留每次执行的撤销依据。可撤销步骤在公开完成通知前固定结果和撤销依据，监听器可以复用原结果字典。补偿次数只统计实际调用的 `undo()`，未就绪时另报错误。完成凭证确认的步骤保留终态，同帧取消只会阻止后续启动或取消仍在执行的步骤。
 - 为 [GFVersionedDataStore](standard/foundation/data-validation/formula-variant/versioned-snapshots.md#record-layouts) 补充可复跑的批量写入、单行替换、旧版回读和分步回收对照。
 - [整数点行号索引](standard/input-flow/spatial-query.md#point-grid) `GFPointGridIndex2D` 支持整数坐标列同步重建、闭区间候选计数和复用输出缓冲。
 - [架构快照](kernel/architecture/snapshots-infrastructure.md)支持单独配置每个 Model 的容量。异步捕获默认要求有界的 `get_snapshot_source()` 视图，普通序列化请显式允许阻塞。单个 Model 内的投影和身份比较可让帧，值树恢复保留实际容器类型并在失败后复核借出的引用。内置库存、槽位库存和关卡进度均支持有预算的捕获。每个派生脚本都须显式声明分帧视图。值树回滚复核借出的根字典。整次预算不足以继续时立即释放历史写锁。全局异步保存可选择分帧复制和投影历史，遇到来源变化时按配置重试。自定义历史服务须迁移到 `validate_full_history(data, command_builder)`，按实际解码结果预检构建器。
@@ -81,6 +81,11 @@
 - 2D 空间画布可从指定视图计算滚轮缩放目标，供项目累积滚轮输入并驱动缩放动画。
 
 ### 🐛 Bug 修复 (Fixed)
+
+- [架构读档](kernel/architecture/snapshots-infrastructure.md#model-only-timeline)分帧准备并在同一帧整体提交。自定义 Model 的变更通知请使用 `notify_after_restore()`，或监听 `snapshot_restored`。同域执行与恢复互斥。
+- [仅恢复 Model](kernel/architecture/snapshots-infrastructure.md#model-only-timeline) 时，若目标与本级非空撤销或重做历史冲突，默认在写入前拒绝。可显式传入 `start_new_timeline = true` 让 Model 与空双栈一起提交。自定义本级历史凭证须报告 `has_entries()`，切换非空历史还须支持暂存空栈与检查点。
+
+- [命令执行](kernel/messaging/command-history/index.md)在直接发送、历史和序列间共用实例运行检查。等待超时、取消或历史工具释放后，异步命令仍须在停止写入时调用原凭证的 `finish()`，方可释放运行占用。
 
 - 全局保存拒绝异步执行、撤销或重做尚未完成的历史。即使两次读取内容相同，交付前也复核版本。
 - 创建和校验任务定义时，模式和完成策略可直接传入 `GFQuestDefinition` 常量。持久化记录仍将两者保存为字符串，恢复时会检查包括身份字段在内的所有键类型。[任务定义](extensions/domain/quest-progress.md)
