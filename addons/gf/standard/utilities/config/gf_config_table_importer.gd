@@ -713,6 +713,8 @@ static func export_csv_table(
 ## [br]
 ## @param rows: 展开后的行文本。
 ## [br]
+## @schema rows: Array[PackedStringArray]，每个条目是一行单元格文本。
+## [br]
 ## @param options: 与 parse_rows_table 相同的选列和预算选项。
 ## [br]
 ## @schema options: Dictionary of tabular parsing options.
