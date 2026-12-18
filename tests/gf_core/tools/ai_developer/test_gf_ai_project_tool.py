@@ -3059,6 +3059,40 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			self.assertTrue(stats["evidence_truncated"])
 			self.assertEqual([(hit["line"], hit["symbol"]) for hit in stats["violation"]], expected[:8])
 
+	def test_module_api_selected_callbacks_use_the_same_inputs_and_escape_policy(self) -> None:
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		denied = (
+			'run.call(Gf)', '[run][0].call(Gf)', '{"run":run}.run.call(Gf)',
+			'[run].front().callv([Gf])', '[run].front().bind(Gf).call()',
+			'var invoke = [run][0]\ninvoke.call(Gf)', 'var invoke = [run][0].bind(Gf)\ninvoke.call()',
+			'[run.bind(Gf)][0].call()', 'var callbacks = [run]\ncallbacks.front().call(Gf)',
+			'var services = {"gf": Gf}\n[run].back().call(services.gf)',
+			'var take = func(x): return x\n[take][0].call(run).call(Gf)',
+		)
+		unknown = (
+			'[run,other][i].call(Gf)', 'opaque(run).call(Gf)', 'opaque(Gf).has_architecture()',
+			'opaque(Gf.has_architecture).call()', 'var obj = Gf\nopaque(obj)',
+			'var callbacks = [run]\ncallbacks[0] = other\ncallbacks[0].call(Gf)',
+		)
+		local = (
+			'[run][0].call(self)', '[run,other][i].call(self)', 'opaque(self).has_architecture()',
+			'var obj = self\n[run.bind(obj)].front().call()', '[other][0].call(Gf)',
+		)
+		for group, violations, pending in ((denied, len(denied), 0), (unknown, 0, len(unknown)), (local, 0, 0)):
+			source = 'extends Node\nfunc has_architecture(): return "local"\n'
+			for i, expression in enumerate(group):
+				*setup, final = expression.splitlines()
+				source += f"func sample_{i}(i):\n\tvar run = func(service): return service.has_architecture()\n"
+				source += "\tvar other = func(_unused): return false\n\t" + "\n\t".join([*setup, "return " + final]) + "\n"
+			for mode in ("strict", "report"):
+				self._audit_fixture(source, {"default": "allow", "deny": ["Gf.has_architecture"], "mode": mode})
+				result = snapshot.inspect_project(self.project_root).validation_result()
+				stats = result["module_api_analysis"]["modules"][0]
+				self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (violations, pending), stats)
+				self.assertEqual(stats["complete"], not pending)
+				self.assertEqual(result["ok"], not violations and (not pending or mode == "report"))
+
 	def test_module_api_captured_receivers_and_callback_arguments_match_direct_dispatch(self) -> None:
 		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
 			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')

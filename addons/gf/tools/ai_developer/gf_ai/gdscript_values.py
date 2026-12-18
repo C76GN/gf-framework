@@ -601,7 +601,9 @@ def selections(
 						inputs.extend(_vector_items(tokens, groups, scope, operands, item))
 					else:
 						inputs.append(item)
-				choices.append(Selection((span[0], frames[opening].item), inputs, "dynamic_index"))
+				# A zero-argument call with no captured inputs has no source to project.
+				if inputs:
+					choices.append(Selection((span[0], frames[opening].item), inputs, "dynamic_index"))
 		pending = [arg for i, frame in frames.items() if tokens[i].call_open for arg in frame.items]
 		while pending:
 			left, right = _operand(tokens, groups, pending.pop())

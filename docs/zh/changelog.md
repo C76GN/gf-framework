@@ -6,7 +6,7 @@
 
 ### 🚀 新增特性 (Added)
 
-- 项目可按业务模块声明 [GF 公开符号规则](editor/tools/module-api-policy.md)，在构建时定位越界引用与无法核实的调用。规则会区分场景节点名和全局服务名，追踪函数内常量链、带访问器的字段、多行 lambda 内的块作用域、同文件类常量、继承的静态方法和枚举值。分开绑定与调用的参数按引擎顺序合并。局部变量与字面量容器取出的 `Callable` 保留接收者和绑定参数，数组回调按实际入参跟踪返回值。循环中的外层别名与字段回写会参与下一轮检查。支持 `NodePath` 常量、`self` 别名和字面量字段访问。无法确认动态节点路径或继承方法分派时报告未决引用。AI Developer 工具使用契约 v7、快照 v11 和 API 目录 v3。工具只接受当前契约。旧项目请参照[当前示例](editor/tools/ai-developer.md)重新声明规则，校验后重建快照。严格模式拒绝未决引用，report 模式保留内容不完整的告警。
+- 项目可按业务模块声明 [GF 公开符号规则](editor/tools/module-api-policy.md)，在构建时定位越界引用与无法核实的调用。直接调用与先从容器选出回调再调用共用参数解析，接收者流入不透明调用时保留未决证据。规则会区分场景节点名和全局服务名，追踪函数内常量链、带访问器的字段、多行 lambda 内的块作用域、同文件类常量、继承的静态方法和枚举值。分开绑定与调用的参数按引擎顺序合并。局部变量与字面量容器取出的 `Callable` 保留接收者和绑定参数，数组回调按实际入参跟踪返回值。循环中的外层别名与字段回写会参与下一轮检查。支持 `NodePath` 常量、`self` 别名和字面量字段访问。无法确认动态节点路径或继承方法分派时报告未决引用。AI Developer 工具使用契约 v7、快照 v11 和 API 目录 v3。工具只接受当前契约。旧项目请参照[当前示例](editor/tools/ai-developer.md)重新声明规则，校验后重建快照。严格模式拒绝未决引用，report 模式保留内容不完整的告警。
 - 为 [GFVersionedDataStore](standard/foundation/data-validation/formula-variant/versioned-snapshots.md#record-layouts) 补充可复跑的批量写入、单行替换、旧版回读和分步回收对照。
 - [整数点行号索引](standard/input-flow/spatial-query.md#point-grid) `GFPointGridIndex2D` 支持整数坐标列同步重建、闭区间候选计数和复用输出缓冲。
 - 新增[项目回归与诊断](overview/best-practices/project-checks.md)工具和[设置与改键示例](overview/best-practices/settings-panel.md)。项目可复核 GUT 结果、文件覆盖、固定版本安装及导出包。新增按操作标记的帧时间轴、日志快照、后台空闲查询、键盘避让、历史按钮绑定、JSON Schema 导出、几何查询和确定性弱网投递计划。

@@ -21,6 +21,7 @@ class LocalClass:
 	node: bool = False
 	types: dict[str, LocalClass] = field(default_factory=dict)
 	constants: set[str] = field(default_factory=set)
+	unused_inputs: dict[str, set[int]] = field(default_factory=dict)
 	getters: dict[str, _Getter] = field(default_factory=dict)
 	setters: dict[str, _Setter] = field(default_factory=dict)
 	base: LocalClass | str | None = ""
@@ -81,8 +82,16 @@ class CapturedCallback:
 	tokens: tuple[SourceToken, ...]
 
 
+@dataclass(eq=False)
+class CapturedContainer:
+	"""A local literal can be read until a write or an opaque consumer invalidates its contents."""
+
+	tokens: tuple[SourceToken, ...]
+	known: bool = True
+
+
 # Only immutable string constants retain their token. A string-valued variable can change between calls.
-Binding = str | LocalClass | SourceToken | ParameterDefault | CapturedMethod | CapturedCallback | None
+Binding = str | LocalClass | SourceToken | ParameterDefault | CapturedMethod | CapturedCallback | CapturedContainer | None
 NODE = LocalClass(node=True)
 # Sorted Godot 4.7 ClassDB Node hierarchy, including built-in editor nodes. Verified in the engine suite.
 NODE_TYPES = frozenset(Path(__file__).with_name("native_nodes.txt").read_text(encoding="utf-8").splitlines())
@@ -842,7 +851,7 @@ class CapturedName(SourceToken):
 	binding: Binding = ""
 
 
-def _capture_callback(tokens: list[SourceToken], start: int, scope: Scope) -> CapturedCallback:
+def _capture_names(tokens: list[SourceToken], start: int, scope: Scope) -> list[SourceToken]:
 	frozen = []
 	for i in range(start, len(tokens)):
 		token = tokens[i]
@@ -852,10 +861,51 @@ def _capture_callback(tokens: list[SourceToken], start: int, scope: Scope) -> Ca
 		):
 			token = CapturedName(token.kind, token.value, token.line, binding=scope.resolve(token.value))
 		frozen.append(token)
+	return frozen
+
+
+def _capture_callback(tokens: list[SourceToken], start: int, scope: Scope) -> CapturedCallback:
+	frozen = _capture_names(tokens, start, scope)
 	if frozen[0].kind == "inline_lambda":
 		line = frozen[0].line
 		frozen = [SourceToken("punctuation", "(", line), *frozen, SourceToken("punctuation", ")", line)]
 	return CapturedCallback(tuple(frozen))
+
+
+def local_container(tokens: list[SourceToken], start: int, scope: Scope) -> CapturedContainer | None:
+	"""Share a literal's source spans, never expand calls that constructed its elements."""
+	if start >= len(tokens) or tokens[start].value not in ("[", "{") or tokens[-1].value not in ("]", "}"):
+		return None
+	if _postfix_pairs(tokens).get(len(tokens) - 1) != start or any(t.call_open for t in tokens[start:]):
+		return None
+	return CapturedContainer(tuple(_capture_names(tokens, start, scope)))
+
+
+def container_reads(tokens: list[SourceToken], scope: Scope) -> list[SourceToken]:
+	"""Feed reads back to the ordinary selection rules. Do not assume a mutable alias stays constant."""
+	if scope.class_body or not any(t.value in ("[", ".") for t in tokens):
+		return tokens
+	result: list[SourceToken] = []
+	last = 0
+	assignment = assignment_position(tokens)
+	for i, token in enumerate(tokens[:-1]):
+		if token.kind != "identifier" or punct(tokens, i - 1, ".") or not scope.has_local(token.value):
+			continue
+		binding = token.binding if isinstance(token, CapturedName) else scope.resolve(token.value)
+		if not isinstance(binding, CapturedContainer) or not binding.known:
+			continue
+		if not (punct(tokens, i + 1, ".") or punct(tokens, i + 1, "[")):
+			continue
+		if i < assignment or (
+			punct(tokens, i + 1, ".") and punct(tokens, i + 3, "(")
+			and tokens[i + 2].value not in ("get", "front", "back", "pick_random", "duplicate", "slice", "values")
+		):
+			binding.known = False
+			continue
+		result.extend(tokens[last:i])
+		result.extend(replace(t, line=token.line) for t in binding.tokens)
+		last = i + 1
+	return result + tokens[last:] if last else tokens
 
 
 def captured_method(
@@ -874,7 +924,14 @@ def captured_method(
 		return None
 	if tokens[left].kind == "inline_lambda":
 		return _capture_callback(tokens, start, scope)
-	if end == left + 1 and isinstance(alias := scope.resolve(tokens[left].value), CapturedCallback):
+	if end == left + 1:
+		alias = tokens[left].binding if isinstance(tokens[left], CapturedName) else scope.resolve(tokens[left].value)
+	elif layers:
+		# Resolve only the strictly smaller operand, before freezing its bound inputs.
+		alias = resolve(tokens[left:end], scope)
+	else:
+		alias = None
+	if isinstance(alias, CapturedCallback):
 		outer = tokens[start:left] + list(alias.tokens) + tokens[end:]
 		return _capture_callback(outer, 0, scope)
 	constructor = _callable_member(tokens, groups, left, end, scope)
@@ -1347,7 +1404,10 @@ def _dispatch_sites(tokens: list[SourceToken], pairs: dict[int, int]) -> Iterato
 			yield _receiver_start(tokens, pairs, i - 2), i - 2
 
 
-def local_callbacks(tokens: list[SourceToken], scope: Scope, *, direct: bool = False) -> list[SourceToken]:
+def local_callbacks(
+	tokens: list[SourceToken], scope: Scope, resolve: Callable[[list[SourceToken], Scope], Binding],
+	*, direct: bool = False, evaluated: list[list[SourceToken]] | None = None,
+) -> list[SourceToken]:
 	"""Substitute only invoked callback operands, once. Never expand a nested call graph."""
 	pairs = _postfix_pairs(tokens)
 	groups = {left: end for end, left in pairs.items()}
@@ -1357,15 +1417,19 @@ def local_callbacks(tokens: list[SourceToken], scope: Scope, *, direct: bool = F
 		left, end, _ = _callable_operand(tokens, pairs, groups, *span)
 		while end >= left + 3 and punct(tokens, end - 2, ".") and tokens[end - 1].value in ("call", "callv"):
 			left, end, _ = _callable_operand(tokens, pairs, groups, left, end - 2)
-		if end != left + 1 or tokens[left].kind != "identifier":
+		if left >= end or tokens[left].kind == "inline_lambda":
 			continue
-		alias = scope.resolve(tokens[left].value)
+		operand = tokens[left:end]
+		alias = resolve(operand, scope)
 		if not isinstance(alias, CapturedCallback):
 			continue
+		if evaluated is not None and len(operand) > 1:
+			evaluated.append(operand)
 		if result is tokens:
 			result = tokens.copy()
-		# Sites arrive right to left, before substitutions change their positions.
-		result[left:left + 1] = [replace(t, line=tokens[left].line) for t in alias.tokens]
+		# The positional lookup, dictionary member or native selector is a single
+		# operand, just as it is on the right side of a local assignment.
+		result[left:end] = [replace(t, line=tokens[left].line) for t in alias.tokens]
 	return result
 
 
@@ -1558,6 +1622,14 @@ def assignment_target(
 	return name if lookup(tokens[:stop], scope) is scope.owner.self_value else ""
 
 
+def _suite(body: list[tuple[Statement, Scope]], start: int) -> Iterator[Statement]:
+	for index in range(start + 1, len(body)):
+		stmt = body[index][0]
+		if stmt.level <= body[start][0].level:
+			break
+		yield stmt
+
+
 def _accessor(
 	body: list[tuple[Statement, Scope]], index: int, kind: str, methods: dict[tuple[LocalClass, str], int],
 ) -> tuple[str, list[Statement]] | None:
@@ -1565,12 +1637,7 @@ def _accessor(
 	header, scope = body[index]
 
 	def suite(start: int, parameter: str) -> tuple[str, list[Statement]]:
-		lines = []
-		for j in range(start + 1, len(body)):
-			if body[j][0].level <= body[start][0].level:
-				break
-			lines.append(body[j][0])
-		return parameter, lines
+		return parameter, list(_suite(body, start))
 
 	for i in _level(header.tokens, 0):
 		if header.tokens[i].value == kind and punct(header.tokens, i + 1, "=") and (
@@ -1740,6 +1807,15 @@ def statements(
 							fields[owner, name] = (scope, tokens[equal + 1:end], declared)
 				break
 	methods = {(scope.owner, stmt.method): i for i, (stmt, scope) in enumerate(result) if stmt.method and scope.class_body}
+	# An argument with no lexical read cannot carry its receiver into the result.
+	# Only consider the local implementation, never infer the body of an external call.
+	if sources is None:
+		for (owner, name), index in methods.items():
+			header = result[index][0]
+			params = sorted(bindings(header, parentheses(header.tokens))[1])
+			if params:
+				reads = {t.value for stmt in _suite(result, index) for t in stmt.tokens if t.kind == "identifier"}
+				owner.unused_inputs[name] = {i for i, p in enumerate(params) if header.tokens[p].value not in reads}
 	for index, name in properties:
 		owner_scope = result[index][1]
 		setter = _accessor(result, index, "set", methods)

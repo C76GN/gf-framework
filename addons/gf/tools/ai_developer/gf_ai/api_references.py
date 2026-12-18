@@ -14,8 +14,8 @@ from typing import Any
 
 from .dependencies import SourceToken
 from .gdscript_scopes import (
-	ARRAY_CALLBACKS, NODE, NODE_LOOKUPS, NODE_TYPES, Binding, CapturedCallback, CapturedMethod, CapturedName, LocalClass, NodePath, ParameterDefault, Scope, Statement,
-	argument_spans, assignment_position, assignment_target, bindings, captured_method, constant_type, grouping, immediate_calls,
+	ARRAY_CALLBACKS, NODE, NODE_LOOKUPS, NODE_TYPES, Binding, CapturedCallback, CapturedContainer, CapturedMethod, CapturedName, LocalClass, NodePath, ParameterDefault, Scope, Statement,
+	argument_spans, assignment_position, assignment_target, bindings, captured_method, constant_type, container_reads, grouping, immediate_calls, local_container,
 	index_key, join_bindings, local_callbacks, node_result_arrays, object_member, parameter_default, parentheses,
 	property_name, property_write, punct, receiver_bounds, statements, string_constant, string_expression, ungroup,
 )
@@ -153,6 +153,29 @@ def _autoload_names(
 		if binding.startswith("*"):
 			globals_by_name[name] = nodes[name]
 	return nodes, globals_by_name
+
+
+def _opaque_inputs(tokens: list[SourceToken], pairs: dict[int, int], scope: Scope) -> set[tuple[int, int]]:
+	"""Only residual calls can lose an argument after known callbacks have been substituted."""
+	inputs: set[tuple[int, int]] = set()
+	for opening, end in pairs.items():
+		if not tokens[opening].call_open or not opening:
+			continue
+		callee = tokens[opening - 1].value
+		if callee in ARRAY_CALLBACKS or callee in (
+			"bind", "bindv", "unbind", "Callable", "create", "get", "set", "set_indexed", "get_indexed",
+			"print", "typeof", "is_instance_valid", "is_same",
+		):
+			continue
+		unused = scope.owner.unused_inputs.get(callee, ()) if not punct(tokens, opening - 2, ".") else ()
+		for index, (left, right) in enumerate(argument_spans(tokens, opening + 1, end)):
+			if index in unused:
+				continue
+			left, right = ungroup(tokens, pairs, left, right)
+			if callee == "callv" and punct(tokens, left, "[") and punct(tokens, right - 1, "]"):
+				inputs.update(argument_spans(tokens, left + 1, right - 1))
+			inputs.add((left, right))
+	return inputs
 
 
 class Resolver:
@@ -317,26 +340,37 @@ class Resolver:
 		self, tokens: list[SourceToken], source_path: str, scope: Scope,
 		evaluated: list[list[SourceToken]] | None = None,
 	) -> list[SourceToken]:
+		if not self._source_only:
+			tokens = container_reads(tokens, scope)
+
 		def dispatch(target: list[SourceToken]) -> str | CapturedMethod:
 			return self._dispatch(target, source_path, scope)
+
+		def resolve(expr: list[SourceToken], owner: Scope) -> Binding:
+			if len(expr) == 1:
+				token = expr[0]
+				return token.binding if isinstance(token, CapturedName) else owner.resolve(token.value)
+			return self._operand_value(expr, source_path, owner)
 
 		# Normalize the outer invocation first. Only then do we know which
 		# effective argument is the native callback, including callv and bind.
 		projected = False
 		if any(t.call_open and i and tokens[i - 1].value in ("call", "callv", ")") for i, t in enumerate(tokens)):
 			if not self._source_only:
-				tokens = local_callbacks(tokens, scope, direct=True)
+				tokens = local_callbacks(tokens, scope, resolve, direct=True, evaluated=evaluated)
 			original = tokens
 			tokens = immediate_calls(tokens, dispatch, scope, evaluated=evaluated)
 			projected = any(t.kind == "inline_lambda" for t in original) and not any(t.kind == "inline_lambda" for t in tokens)
 		if not self._source_only and any(t.value in ARRAY_CALLBACKS for t in tokens):
-			tokens = local_callbacks(tokens, scope)
+			tokens = local_callbacks(tokens, scope, resolve, evaluated=evaluated)
 			if any(t.value in ("map", "call", "callv") for t in tokens):
 				before = tokens
 				tokens = self._callback_operands(tokens, source_path, scope)
 				projected |= tokens is not before
 		if projected:
-			# Substitute proven inputs once, without unfolding a callback graph.
+			# A selected identity callback can return an immediately invoked local Callable.
+			if not self._source_only:
+				tokens = local_callbacks(tokens, scope, resolve, direct=True, evaluated=evaluated)
 			tokens = immediate_calls(tokens, dispatch, scope, evaluated=evaluated)
 		return node_result_arrays(tokens)
 
@@ -368,6 +402,10 @@ class Resolver:
 		tokens = self._calls(tokens, source_path, scope)
 		if len(tokens) > 1 and tokens[0].value == "extends" and tokens[1].kind == "identifier":
 			tokens = tokens[1:]
+		return self._operand_value(tokens, source_path, scope)
+
+	def _operand_value(self, tokens: list[SourceToken], source_path: str, scope: Scope) -> Binding:
+		"""Resolve a complete expression without dispatching the enclosing call again."""
 		groups = parentheses(tokens)
 		for _, access in self._accesses(tokens, groups, source_path, scope, set()):
 			if access is None or access.start != 0:
@@ -820,7 +858,7 @@ class Resolver:
 				projected = self._selected_receiver(tokens, groups, choice, values, source_path, scope)
 				if projected:
 					remember(projected)
-					if choice.parameter or isinstance(projected.value, CapturedMethod) or projected.uncertainty == "ambiguous_alias":
+					if choice.parameter or isinstance(projected.value, (CapturedMethod, CapturedCallback)) or projected.uncertainty == "ambiguous_alias":
 						results.append((tokens[choice.span[0]], projected))
 			if i == len(tokens):
 				break
@@ -947,6 +985,7 @@ class Resolver:
 			for expression in (*evaluated, tokens):
 				main = expression is tokens
 				pairs = groups if main else parentheses(expression)
+				opaque = _opaque_inputs(expression, pairs, read_scope) if main and not self._source_only else set()
 				for token, access in self._accesses(
 					expression, pairs, source_path, read_scope, skip if main else set(), choices if main else None,
 				):
@@ -955,6 +994,19 @@ class Resolver:
 							yield Reference(token.line, token.value, "string_literal")
 						continue
 					owner = access.value
+					if opaque and not access.uncertainty:
+						if (access.start, access.end) in opaque:
+							if isinstance(owner, CapturedContainer):
+								owner.known = False
+							origin = self._origin(owner.receiver if isinstance(owner, CapturedMethod) else owner)
+							if origin and (not isinstance(owner, LocalClass) or origin in self.autoloads):
+								yield Reference(token.line, origin, "dynamic_member", origin)
+								continue
+						elif (access.start, access.end + 2) in opaque and punct(expression, access.end, "."):
+							origin = self._origin(owner)
+							if origin and self.names.get(f"{origin}.{expression[access.end + 1].value}") == "func":
+								yield Reference(token.line, origin, "dynamic_member", origin)
+								continue
 					if access.referenced_owner:
 						yield Reference(token.line, access.referenced_owner)
 					if access.uncertainty:
@@ -994,6 +1046,8 @@ class Resolver:
 				alias = ""
 			if assignment >= 0 and alias == "":
 				alias = captured or self._trailing_cast(tokens, groups, assignment + 1, scope) or ""
+				if not alias and not self._source_only:
+					alias = local_container(tokens, assignment + 1, scope) or ""
 			for i in declarations - params:
 				name = tokens[i].value
 				declared = scope.declared_type(tokens, i, self._declared_instance)
