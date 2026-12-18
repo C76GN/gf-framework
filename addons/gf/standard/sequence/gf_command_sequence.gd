@@ -361,6 +361,7 @@ func run(p_steps: Array = []) -> void:
 	var rollback_timeout: bool = false
 	var rollback_attempted_count: int = 0
 	if failed and rollback_enabled:
+		var timed_out: bool = not _last_wait_result.is_empty() and _get_last_wait_status() == GFAsyncWaitUtility.STATUS_TIMEOUT
 		var rollback_report: Dictionary = await _rollback_steps(completed_steps)
 		rollback_errors = _get_dictionary_array(rollback_report, "errors")
 		rollback_status = GFVariantData.get_option_string_name(
@@ -371,7 +372,6 @@ func run(p_steps: Array = []) -> void:
 		rollback_cancelled = GFVariantData.get_option_bool(rollback_report, "cancelled")
 		rollback_timeout = GFVariantData.get_option_bool(rollback_report, "timeout")
 		rollback_attempted_count = GFVariantData.get_option_int(rollback_report, "attempted_count")
-		var timed_out: bool = not _last_wait_result.is_empty() and _get_last_wait_status() == GFAsyncWaitUtility.STATUS_TIMEOUT
 		if timed_out and rollback_status == ROLLBACK_STATUS_COMPLETED:
 			rollback_status = ROLLBACK_STATUS_TIMEOUT
 			rollback_timeout = true
