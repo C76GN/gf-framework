@@ -1299,8 +1299,20 @@ func test_xlsx_requires_matching_part_types_before_publishing_in_both_modes() ->
 	profile.sources.append(source)
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
 	var rows: Array[PackedStringArray] = [
-		PackedStringArray(["id", "name", "power"]),
-		PackedStringArray(["1", "apple", "9"]),
+		PackedStringArray(
+			[
+				"id",
+				"name",
+				"power",
+			]
+		),
+		PackedStringArray(
+			[
+				"1",
+				"apple",
+				"9",
+			]
+		),
 	]
 	var types: String = _xlsx_content_types_xml()
 	var sheet: String = _xlsx_sheet_xml(rows).replace("apple", "pear")
@@ -1309,9 +1321,13 @@ func test_xlsx_requires_matching_part_types_before_publishing_in_both_modes() ->
 		"relationships": _xlsx_workbook_relationships_xml().replace("sheet1.xml", "sheet1.data"),
 		"extra_parts": { "xl/worksheets/sheet1.data": sheet },
 	}
-	var defaults: String = types.replace("</Types>", '<Default Extension="DATA" ContentType="%s"/></Types>' % role)
+	var defaults: String = types.replace(
+		"</Types>",
+		'<Default Extension="DATA" ContentType="%s"/></Types>' % role
+	)
 	var conflict: String = defaults.replace("sheet1.xml", "sheet1.data").replace(
-		'data" ContentType="%s"' % role, 'data" ContentType="text/xml"'
+		'data" ContentType="%s"' % role,
+		'data" ContentType="text/xml"'
 	)
 	var bad: Array[Dictionary] = [
 		{ "omit_types": true },
@@ -1326,7 +1342,10 @@ func test_xlsx_requires_matching_part_types_before_publishing_in_both_modes() ->
 	var extension: String = '<Relationship Id="custom" Type="urn:example" Target="extra.bin"/>'
 	var good: Array[Dictionary] = [
 		{
-			"relationships": _xlsx_workbook_relationships_xml().replace("</Relationships>", extension + "</Relationships>"),
+			"relationships": _xlsx_workbook_relationships_xml().replace(
+				"</Relationships>",
+				extension + "</Relationships>"
+			),
 			"extra_parts": { "xl/extra.bin": "unused" },
 		},
 		data.merged({ "content_types": defaults }),
@@ -1334,23 +1353,51 @@ func test_xlsx_requires_matching_part_types_before_publishing_in_both_modes() ->
 	]
 	for strict: bool in [false, true]:
 		var options: Dictionary = { "strict": strict, "write_manifest": false }
-		source.source_path = _write_xlsx_with_xml_overrides(root + ".xlsx", "Items", rows, good[0])
+		source.source_path = _write_xlsx_with_xml_overrides(
+			root + ".xlsx",
+			"Items",
+			rows,
+			good[0]
+		)
 		assert_true(pipeline.export_profile(profile, options)["success"])
 		var digest: String = FileAccess.get_sha256(profile.output_path)
 		assert_false(digest.is_empty())
 		for variant: Dictionary in bad + good:
 			var ok: bool = good.has(variant)
 			source.source_path = _write_xlsx_with_xml_overrides(
-				source.source_path, "Items", rows, variant.merged({ "worksheet": sheet })
+				source.source_path,
+				"Items",
+				rows,
+				variant.merged({ "worksheet": sheet })
 			)
 			var before: String = FileAccess.get_sha256(profile.output_path)
-			assert_eq(pipeline.export_profile(profile, options.merged({ "dry_run": true }))["success"], ok, str(variant))
-			assert_eq(FileAccess.get_sha256(profile.output_path), before)
-			assert_eq(pipeline.export_profile(profile, options)["success"], ok, str(variant))
+			assert_eq(
+				pipeline.export_profile(
+					profile,
+					options.merged({ "dry_run": true })
+				)["success"],
+				ok,
+				str(variant)
+			)
+			assert_eq(
+				FileAccess.get_sha256(profile.output_path),
+				before
+			)
+			assert_eq(
+				pipeline.export_profile(profile, options)["success"],
+				ok,
+				str(variant)
+			)
 			if not ok:
-				assert_eq(FileAccess.get_sha256(profile.output_path), digest)
+				assert_eq(
+					FileAccess.get_sha256(profile.output_path),
+					digest
+				)
 			else:
-				assert_eq(_load_database_resource(profile.output_path).tables[0].records[0].name, "pear")
+				assert_eq(
+					_load_database_resource(profile.output_path).tables[0].records[0].name,
+					"pear"
+				)
 
 
 func test_strict_xlsx_reads_only_declared_workbook_and_shared_strings() -> void:
@@ -8449,7 +8496,10 @@ func _write_xlsx_with_xml_overrides(
 		_zip_pack_text(
 			packer,
 			"[Content_Types].xml",
-			overrides.get("content_types", _xlsx_content_types_xml(overrides))
+			overrides.get(
+				"content_types",
+				_xlsx_content_types_xml(overrides)
+			)
 		)
 	_zip_pack_text(
 		packer,
@@ -8648,7 +8698,10 @@ func _xlsx_content_types_xml(parts: Dictionary = {}) -> String:
 	if parts.has("shared_strings"):
 		roles["sharedStrings"] = "sharedStrings"
 	for part: String in roles:
-		types += '<Override PartName="/xl/%s.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.%s+xml"/>' % [part, roles[part]]
+		types += (
+			'<Override PartName="/xl/%s.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.%s+xml"/>'
+			% [part, roles[part]]
+		)
 	return types + "</Types>"
 
 
