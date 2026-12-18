@@ -2217,7 +2217,12 @@ func test_model_restore_requires_idle_writer_and_pins_even_an_empty_history_slot
 	await get_tree().process_frame
 	assert_true(architecture.unregister_service(key))
 	# 服务位空了，仍注册在本架构的旧历史仍拥有当前 Model。
-	assert_false(architecture.restore_all_models_state(models)["ok"])
+	assert_true(
+		is_same(
+			architecture.restore_all_models_state(models)["ok"],
+			false
+		)
+	)
 	assert_true(await architecture.unregister_utility(GFCommandHistoryUtility))
 	first.on_apply = func() -> void:
 		assert_false(architecture.register_service(key, legacy))

@@ -49,6 +49,9 @@ const _DEPENDENCY_SCOPE_SUPPORT = preload("res://addons/gf/kernel/base/gf_depend
 ## @since 1.31.0
 var lifecycle_priority: int = 0
 
+
+# --- 私有变量 ---
+
 ## 仅应用与回滚期间由架构设置，和整组 Model 共用一个通知队列。
 ## [br]
 ## @api private
@@ -63,9 +66,6 @@ var _snapshot_applying: bool = false
 ## [br]
 ## @api private
 var _signals_were_blocked: bool = false
-
-
-# --- 私有变量 ---
 
 ## 当前模型实例的架构引用、释放状态和可选生命周期代次。
 ## [br]
@@ -359,14 +359,14 @@ func send_simple_event(event_id: StringName, payload: Variant = null) -> void:
 ## [br]
 ## @since 13.0.0
 ## [br]
-## @param notification: 不需要参数的变更回调，可以用 bind 绑定信号参数。
-func notify_after_restore(notification: Callable) -> void:
-	if not notification.is_valid():
+## @param callback: 不需要参数的变更回调，可以用 bind 绑定信号参数。
+func notify_after_restore(callback: Callable) -> void:
+	if not callback.is_valid():
 		return
 	if _snapshot_applying:
-		_snapshot_notifications.append(notification)
+		_snapshot_notifications.append(callback)
 	else:
-		notification.call()
+		callback.call()
 
 
 # --- 框架内部方法 ---
@@ -392,6 +392,13 @@ func end_snapshot_apply_for_framework() -> void:
 	_snapshot_applying = false
 	_snapshot_notifications = []
 	set_block_signals(_signals_were_blocked)
+
+
+## 整组状态与历史提交后，由协调器发布一次恢复通知。
+## [br]
+## @api framework_internal
+func publish_snapshot_for_framework() -> void:
+	snapshot_restored.emit()
 
 
 ## 注入当前模块所属的架构实例。由 GFArchitecture 在注册模块时自动调用。

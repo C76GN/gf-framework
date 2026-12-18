@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "441b08cb74b7f267fbb2dd22cf7a4ff1fc668ea4f2b022a8a8b5b613a889dbe0",
+  "source_digest": "cb9eb675a2175f6df844837cf66943a2761cca9cd74d2c322e2ed214ff974417",
   "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
@@ -51400,7 +51400,7 @@
         {
           "kind": "func",
           "name": "notify_after_restore",
-          "signature": "func notify_after_restore(notification: Callable) -> void",
+          "signature": "func notify_after_restore(callback: Callable) -> void",
           "summary": "发布依赖模型状态的通知。日常修改立即执行，读档期间按调用顺序延至整组提交后执行。回滚时丢弃。",
           "visibility": "public"
         }

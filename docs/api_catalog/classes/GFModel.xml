@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFModel" path="addons/gf/kernel/base/gf_model.gd" module="kernel" extends="Object" classDigest="abd70e18b5bf5cd0c5c8b9c758b71246d3bd5ea34b4bed41c76bde6912038c5d">
+<class name="GFModel" path="addons/gf/kernel/base/gf_model.gd" module="kernel" extends="Object" classDigest="3f3a9b320d61b4fe482efeb49bcbcabcd58415242d1a78472d77b902d0db5496">
 	<description>GFModel: 数据层抽象基类。
 负责管理应用数据和业务状态。
 子类可以实现 'init'、'async_init'、'ready'、'begin_activation'、
@@ -255,11 +255,11 @@ GFArchitecture.is_accepting_runtime_work() 检查。</description>
 			</tags>
 		</member>
 		<member kind="method" name="notify_after_restore">
-			<signature>func notify_after_restore(notification: Callable) -&gt; void:</signature>
+			<signature>func notify_after_restore(callback: Callable) -&gt; void:</signature>
 			<description>发布依赖模型状态的通知。日常修改立即执行，读档期间按调用顺序延至整组提交后执行。回滚时丢弃。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="param">notification: 不需要参数的变更回调，可以用 bind 绑定信号参数。</tag>
+				<tag name="param">callback: 不需要参数的变更回调，可以用 bind 绑定信号参数。</tag>
 				<tag name="since">13.0.0</tag>
 			</tags>
 		</member>

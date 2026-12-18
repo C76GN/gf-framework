@@ -38,7 +38,7 @@
 | 方法 | [`get_utility`](#member-gfmodel-methods-get_utility) | `func get_utility(utility_type: Script, require_ready: bool = false) -> Object:` |
 | 方法 | [`send_event`](#member-gfmodel-methods-send_event) | `func send_event(event_instance: Object) -> void:` |
 | 方法 | [`send_simple_event`](#member-gfmodel-methods-send_simple_event) | `func send_simple_event(event_id: StringName, payload: Variant = null) -> void:` |
-| 方法 | [`notify_after_restore`](#member-gfmodel-methods-notify_after_restore) | `func notify_after_restore(notification: Callable) -> void:` |
+| 方法 | [`notify_after_restore`](#member-gfmodel-methods-notify_after_restore) | `func notify_after_restore(callback: Callable) -> void:` |
 
 ## 信号
 
@@ -434,7 +434,7 @@ func send_simple_event(event_id: StringName, payload: Variant = null) -> void:
 - 首次版本：`13.0.0`
 
 ```gdscript
-func notify_after_restore(notification: Callable) -> void:
+func notify_after_restore(callback: Callable) -> void:
 ```
 
 发布依赖模型状态的通知。日常修改立即执行，读档期间按调用顺序延至整组提交后执行。回滚时丢弃。
@@ -443,4 +443,4 @@ func notify_after_restore(notification: Callable) -> void:
 
 | 名称 | 说明 |
 |---|---|
-| `notification` | 不需要参数的变更回调，可以用 bind 绑定信号参数。 |
+| `callback` | 不需要参数的变更回调，可以用 bind 绑定信号参数。 |

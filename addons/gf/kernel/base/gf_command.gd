@@ -15,6 +15,11 @@ class_name GFCommand
 
 # --- 常量 ---
 
+## 不阻塞发送方，独立观察执行终态。
+## [br]
+## @api private
+const _ASYNC = preload("res://addons/gf/kernel/core/gf_async_call.gd")
+
 ## 未继承 GFCommand 的 execute 对象只在运行时带有标记。
 ## [br]
 ## @api private
@@ -210,15 +215,17 @@ static func check_idle_for_framework(command: Object) -> bool:
 static func begin_run_for_framework(command: Object, owner: GFArchitecture) -> bool:
 	if not is_instance_valid(command) or not check_idle_for_framework(command):
 		return false
-	var typed: GFCommand = command as GFCommand
+	var typed: GFCommand
+	if command is GFCommand:
+		typed = command
 	if owner == null and typed != null:
 		owner = typed._get_architecture_or_null()
 	var run: _Run = _Run.new()
 	if owner != null:
 		if not owner.begin_command_write_for_framework():
 			return false
-		run.owner = weakref(owner)
-	run.command = weakref(command)
+		run._owner = weakref(owner)
+	run._command = weakref(command)
 	if typed != null:
 		typed._running = run
 	else:
@@ -243,15 +250,20 @@ static func returned_for_framework(command: Object, result: Variant = null) -> V
 	var run: _Run = _current_run(command)
 	if run == null:
 		return result
-	if result is Signal and not (result as Signal).is_null():
-		var done: Callable = _release_run.bind(run)
-		if command is GFCommand:
-			var typed: GFCommand = command
-			typed._gf_track_completion(result, done)
-		else:
-			_watch_signal(result, done)
-	else:
-		_release_run(run)
+	if result is Signal:
+		var event: Signal = result
+		if not event.is_null():
+			var done: Callable = _release_run.bind(run)
+			if command is GFCommand:
+				var typed: GFCommand = command
+				typed._gf_track_completion(event, done)
+			else:
+				_ASYNC.run_detached(
+					_watch_signal,
+					[event, done]
+				)
+			return result
+	_release_run(run)
 	return result
 
 
@@ -263,7 +275,10 @@ static func returned_for_framework(command: Object, result: Variant = null) -> V
 ## [br]
 ## @param done: 仅可在实际完成后调用一次的释放动作。
 func _gf_track_completion(event: Signal, done: Callable) -> void:
-	_watch_signal(event, done)
+	_ASYNC.run_detached(
+		_watch_signal,
+		[event, done]
+	)
 
 
 ## 由架构在执行前占用一次性执行资格；资格一经占用不因作用域释放而恢复。
@@ -347,33 +362,49 @@ static func _current_run(command: Object) -> _Run:
 		return typed._running
 	if not command.has_meta(_RUNNING_META):
 		return null
-	var run: _Run = command.get_meta(_RUNNING_META) as _Run
-	return run if run != null and run.command.get_ref() == command else null
+	var metadata: Variant = command.get_meta(_RUNNING_META)
+	if not metadata is _Run:
+		return null
+	var run: _Run = metadata
+	return run if run != null and run._command.get_ref() == command else null
 
 
 ## 只交还本次取得的令牌。晚到的旧信号不能撤掉下一轮的占用。
 ## [br]
 ## @api private
 static func _release_run(run: _Run) -> void:
-	if run.command == null:
+	if run._command == null:
 		return
-	var command: Object = run.command.get_ref()
+	var command: Object = run._command.get_ref()
 	if _current_run(command) == run:
 		if command is GFCommand:
 			var typed: GFCommand = command
 			typed._running = null
 		else:
 			command.remove_meta(_RUNNING_META)
-	run.command = null
-	if run.owner != null:
-		var owner: GFArchitecture = run.owner.get_ref()
+	run._command = null
+	if run._owner != null:
+		var owner: GFArchitecture = run._owner.get_ref()
 		if owner != null:
 			owner.end_command_write_for_framework()
 
+
+# --- 内部类 ---
 
 ## 每次执行的身份独立于等待方和历史栈。弱引用避免延长命令或架构的生命周期。
 ## [br]
 ## @api private
 class _Run extends RefCounted:
-	var command: WeakRef
-	var owner: WeakRef
+
+
+	# --- 私有变量 ---
+
+	## 本次执行的命令，释放前复查占用身份。
+	## [br]
+	## @api private
+	var _command: WeakRef
+
+	## 仅在本次执行登记了架构写入时赋值。
+	## [br]
+	## @api private
+	var _owner: WeakRef
