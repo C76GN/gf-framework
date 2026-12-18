@@ -6,7 +6,8 @@ from dataclasses import dataclass, field, replace
 
 from .dependencies import SourceToken
 from .gdscript_scopes import (
-	ARRAY_CALLBACKS, NO_ELEMENT, ArrayCallback, Scope, integer_literal, parentheses, punct, receiver_bounds, string_expression, ungroup,
+	ARRAY_CALLBACKS, NO_ELEMENT, ArrayCallback, Scope, _callable_operand, argument_spans, callback_operand,
+	integer_literal, parentheses, punct, receiver_bounds, string_expression, ungroup,
 )
 
 Span = tuple[int, int]
@@ -18,8 +19,7 @@ class _Mapped:
 	"""A return expression evaluated with the item at one particular map position."""
 
 	body: Span
-	parameter: int
-	item: Slot
+	bindings: tuple[tuple[int, Slot], ...]
 
 
 Slot = Span | _Mapped
@@ -38,6 +38,7 @@ class Selection:
 	uncertainty: str = ""
 	parameter: bool = False
 	guaranteed: int = 0
+	callback: Span | None = None
 
 
 @dataclass
@@ -181,9 +182,9 @@ def _literal(tokens: list[SourceToken], groups: dict[int, int], scope: Scope, fr
 
 @dataclass(frozen=True)
 class _Callback:
-	parameters: tuple[int, ...]
+	parameters: dict[int, str | Span]
 	body: Span
-	identity: int | None
+	identity: str | Span | None
 	returned: frozenset[int]
 
 
@@ -237,22 +238,26 @@ def _operands(
 
 def _callback(
 	tokens: list[SourceToken], groups: dict[int, int], scope: Scope, rule: ArrayCallback, args: list[Span], probing: bool,
+	operands: dict[int, int],
 ) -> _Callback | None:
 	if rule.argument >= len(args):
 		return None
-	start, stop = ungroup(tokens, groups, *args[rule.argument])
-	if start >= stop or tokens[start].kind != "inline_lambda":
+	start, stop, inputs = callback_operand(tokens, operands, operands, rule, args[rule.argument])
+	if start >= stop or tokens[start].kind != "inline_lambda" or inputs is None:
 		return None
 	body = next(n + 1 for n in range(start, stop) if tokens[n].value == "return")
-	params = tuple(t.parameter_binding for t in tokens[start:body] if t.kind == "parameter")
+	names = [t.parameter_binding for t in tokens[start:body] if t.kind == "parameter"]
+	if len(names) != len(inputs):
+		return None
+	params = dict(zip(names, inputs, strict=True))
 	identity = None
 	returned: frozenset[int] = frozenset()
 	if rule.result in ("map", "fold"):
 		leaves = _operands(tokens, groups, scope, (body, stop), follow_callbacks=not probing)
 		if leaves and all(b == a + 1 and tokens[a].parameter_binding in params for a, b in leaves):
-			names = {tokens[a].parameter_binding for a, _ in leaves}
-			if len(names) == 1:
-				identity = names.pop()
+			roles = {params[tokens[a].parameter_binding] for a, _ in leaves}
+			if len(roles) == 1:
+				identity = roles.pop()
 				returned = frozenset(a for a, _ in leaves)
 	return _Callback(params, (body, stop), identity, returned)
 
@@ -315,13 +320,13 @@ def _callback_flow(
 		result = seed
 		if steps and not callback:
 			result = seed + steps
-		elif steps and callback and callback.identity != callback.parameters[0]:
+		elif steps and callback and callback.identity != "accumulator":
 			# After the first call the return value feeds the next accumulator.
-			if callback.identity == callback.parameters[1]:
+			if callback.identity == "item":
 				result = steps[-1:] if view.ordered else steps
 				previous = steps[:-1] if view.ordered else steps
 			else:
-				result = [callback.body]
+				result = [callback.identity or callback.body]
 				previous = result if len(steps) > 1 else []
 			origins["accumulator"].extend(previous)
 		if explicit and steps and _may_be_null(tokens, groups, scope, args[1]):
@@ -330,7 +335,7 @@ def _callback_flow(
 			first = items[:1] if view.ordered else items
 			if len(items) > 1:
 				origins["accumulator"].extend(first)
-			if len(items) == 1 or not callback or callback.identity == callback.parameters[0]:
+			if len(items) == 1 or not callback or callback.identity == "accumulator":
 				result = result + first
 		if not view.ordered and steps:
 			result = list(dict.fromkeys(seed + result))
@@ -340,6 +345,7 @@ def _callback_flow(
 def _callback_selections(
 	tokens: list[SourceToken], groups: dict[int, int], scope: Scope, method: str, args: list[Span],
 	callback: _Callback | None, possible: list[_Container], reason: str, forwarded: set[int], member: int,
+	operands: dict[int, int],
 ) -> tuple[list[Selection], list[Slot]]:
 	"""Link each parameter read to its operands. Opaque callables keep just the reachable evidence."""
 	rule = ARRAY_CALLBACKS[method]
@@ -352,15 +358,32 @@ def _callback_selections(
 		folded.extend(result)
 	if not callback:
 		inputs = [item for spans in sources.values() for item in spans]
+		# Even an unknown bindv/unbind can deliver a known receiver. Keep those
+		# operands only when a visit is possible and the argument map is lost.
+		if inputs and rule.argument < len(args) and operands:
+			start, stop, layers = _callable_operand(tokens, operands, operands, *args[rule.argument])
+			if start < stop and tokens[start].kind == "inline_lambda":
+				for left, right, op in layers:
+					if isinstance(op, tuple):
+						inputs.extend(op)
+					elif op is None and tokens[left - 2].value == "bindv":
+						for a, b in _operands(tokens, groups, scope, (left, right)):
+							if punct(tokens, a, "[") and operands.get(a) == b - 1:
+								inputs.extend(argument_spans(tokens, a + 1, b - 1))
 		opaque = Selection((member, member + 1), inputs, "dynamic_index")
+		if rule.argument < len(args) and rule.parameters == ("item",):
+			opaque.callback = args[rule.argument]
+			if len(possible) == 1 and not reason:
+				opaque.guaranteed = {"all": len(inputs), "first": 1}.get(visits, 0)
 		return [opaque] if inputs else [], folded
-	params = dict(zip(callback.parameters, rule.parameters, strict=True))
+	params = callback.parameters
 	bindings: list[Selection] = []
 	for pos in range(*callback.body):
 		param = tokens[pos]
 		if pos in callback.returned or param.kind != "parameter" or param.parameter_binding not in params:
 			continue
-		inputs = sources[params[param.parameter_binding]]
+		source = params[param.parameter_binding]
+		inputs = sources[source] if isinstance(source, str) else ([source] if any(sources.values()) else [])
 		if not inputs:
 			continue
 		uncertain = "dynamic_index" if pos in forwarded or visits == "unknown" else reason
@@ -401,9 +424,14 @@ def _transform(
 		return _Container(value.items, ordered=False)
 	if method == "map" and len(args) == 1:
 		if callback:
-			if callback.identity is not None:
+			if callback.identity == "item":
 				return value
-			slots = [_Mapped(callback.body, callback.parameters[0], item) for item in value.items]
+			if isinstance(callback.identity, tuple):
+				return _Container([callback.identity] * len(value.items), ordered=value.ordered)
+			slots = [
+				_Mapped(callback.body, tuple((p, item if source == "item" else source) for p, source in callback.parameters.items()))
+				for item in value.items
+			]
 			return _Container(slots, ordered=value.ordered)
 		return _Container(value.items, ordered=False)
 	return None
@@ -505,7 +533,13 @@ def selections(
 	# Passing a callback parameter to an unknown function, including in a literal,
 	# leaves the modeled boundary. Calling a member on it is handled separately.
 	forwarded: set[int] = set()
+	operands: dict[int, int] = {}
 	if any(t.kind == "inline_lambda" for t in tokens):
+		# bindv accepts whole Array literals. Include the balanced collection
+		# delimiters in the same bidirectional map as call parentheses.
+		for left, frame in frames.items():
+			operands[left] = frame.item - 1
+			operands[frame.item - 1] = left
 		pending = [arg for i, frame in frames.items() if tokens[i].call_open for arg in frame.items]
 		while pending:
 			left, right = _operand(tokens, groups, pending.pop())
@@ -534,8 +568,10 @@ def selections(
 			if isinstance(slot, _Mapped):
 				return slot
 			left, right = _operand(tokens, groups, slot)
-			if right == left + 1 and tokens[left].parameter_binding == context.parameter:
-				return context.item
+			if right == left + 1:
+				for parameter, value in context.bindings:
+					if tokens[left].parameter_binding == parameter:
+						return value
 			return replace(context, body=slot) if slot in containers else slot
 
 		keys = [(key, member(slot)) for key, slot in view.keys] if view.keys is not None else None
@@ -652,10 +688,10 @@ def selections(
 			if native is not None:
 				method, stop, args = native
 				rule = ARRAY_CALLBACKS.get(method) if array else None
-				callback = _callback(tokens, groups, scope, rule, args, probing) if rule else None
+				callback = _callback(tokens, groups, scope, rule, args, probing, operands) if rule else None
 				if rule:
 					bindings, folded = _callback_selections(
-						tokens, groups, scope, method, args, callback, possible, reason, forwarded, end + 1,
+						tokens, groups, scope, method, args, callback, possible, reason, forwarded, end + 1, operands,
 					)
 					for binding in bindings:
 						if binding.parameter:

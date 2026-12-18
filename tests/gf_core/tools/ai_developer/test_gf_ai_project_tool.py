@@ -3059,6 +3059,89 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			self.assertTrue(stats["evidence_truncated"])
 			self.assertEqual([(hit["line"], hit["symbol"]) for hit in stats["violation"]], expected[:8])
 
+	def test_module_api_captured_receivers_and_callback_arguments_match_direct_dispatch(self) -> None:
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		header = 'extends Node\nfunc has_architecture(): return "local"\n'
+		member = "Gf.has_architecture"
+		denied = (
+			'Gf.call("has_architecture")',
+			'Callable(Gf, "call").call("has_architecture")',
+			'var f = Callable(Gf, "call")\nf.call("has_architecture")',
+			'var f = Gf.call\nf.call("has_architecture")',
+			'var f = Callable(Gf, "call")\n["has_architecture"].map(f)[0]',
+			'["has_architecture"].map(Callable(Gf, "call"))[0]',
+			'var f = Callable(Gf, "call")\nvar g = Callable.create(f, "call")\ng.call("has_architecture")',
+			'var f = Callable(Gf, "has_architecture")\n[self].map(f.unbind(1))[0]',
+			'var cb = (func(x,y): return y).bind(Gf)\ncb.call(self).has_architecture()',
+			'var f = Callable(Gf, "call").bind("has_architecture")\nf.call()',
+			'var f = Callable.create(Gf, "callv")\nf.call("has_architecture", [])',
+			'var f = Callable(Gf, "callv")\nf.callv(["call", ["has_architecture"]])',
+			'var f = Callable(self, "callv").bind("get_node", ["/root/Gf"])\nf.call().has_architecture()',
+			'var owner = Gf\nvar f = Callable(owner, "call")\nowner = self\nf.callv([&"has_architecture"])',
+			'var a = Callable(Gf, "call")\nvar f = Callable(a).bindv([&"has_architecture"])\nf.call()',
+			'[self].map((func(x,y): return y).bind(Gf))[0].has_architecture()',
+			'[self].map((func(x,y): return y).bindv([Gf])).front().has_architecture()',
+			'[self].map((func(x): return x).bind(Gf).unbind(1))[0].has_architecture()',
+			'[self].map((func(x,y): return y.has_architecture()).bind(Gf))[0]',
+			'([self].map).call((func(x,y): return y).bind(Gf))[0].has_architecture()',
+			'[self].map(Callable(func(x): return Gf))[0].has_architecture()',
+			'[self].map((func(x): return Gf) as Callable)[0].has_architecture()',
+			'[self].map((func(x,y): return {"owner":y}).bindv([Gf])).front().owner.has_architecture()',
+			'[self].reduce((func(acc,x,y): return y).bind(Gf), self).has_architecture()',
+			'var cb = func(x,y): return y\nvar f = cb.bind(Gf)\n[self].map(f)[0].has_architecture()',
+			'var obj = Gf\nvar f = (func(x,y): return y).bind(obj)\nobj = self\n[self].map(f)[0].has_architecture()',
+		)
+		pending = (
+			'Gf.call(method)',
+			'var f = Callable(Gf, method)\nf.call()',
+			'var f = Callable(Gf, "call")\n[method].map(f)[0]',
+			'var f = Callable(Gf, "call").bind(method)\nf.call()',
+			'[self].map((func(x,y): return y.call(method)).bind(Gf))[0]',
+			'[self].map((func(x,y): return y).bindv([Gf] if choice else [self]))[0].has_architecture()',
+			'[self].map((func(x): return x).bind(Gf).unbind(n))[0].has_architecture()',
+		)
+		local = (
+			'var f = Callable(self, "call").bind("has_architecture")\nf.call()',
+			'var f = Callable(self, "call")\nf.call(method)',
+			'var f = Callable(self, "has_architecture")\n[self].map(f.unbind(1))[0]',
+			'["has_architecture"].map(Callable(self, "call"))[0]',
+			'[Gf].map((func(x,y): return y).bind(self))[0].has_architecture()',
+			'[self].map((func(x,y): return x).bind(Gf))[0].has_architecture()',
+			'[Gf].map((func(x): return x).bind(self).unbind(1))[0].has_architecture()',
+			'[self].map((func(x,y): return y.call(method)).bind(self))[0]',
+			'var cb = func(x): return self\n[Gf].map(cb)[0].has_architecture()',
+			'var obj = self\nvar f = (func(x,y): return y).bind(obj)\nobj = Gf\n[Gf].map(f)[0].has_architecture()',
+		)
+		for group, violations, unresolved in ((denied, len(denied), 0), (pending, 0, len(pending)), (local, 0, 0)):
+			source = header
+			expected_lines = []
+			for index, example in enumerate(group):
+				*setup, result = example.splitlines()
+				source += f"func example_{index}(method, choice, n):\n\t" + "\n\t".join([*setup, "return " + result]) + "\n"
+				expected_lines.append(source.count("\n"))
+			for mode in ("strict", "report"):
+				self._audit_fixture(source, {"mode": mode, "default": "allow", "deny": [member]})
+				output = io.StringIO()
+				with contextlib.redirect_stdout(output):
+					code = cli.main(["validate", "--project-root", str(self.project_root)])
+				report = json.loads(output.getvalue())
+				response = mcp.handle_message({
+					"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+					"params": {"name": "gf_contract_validate", "arguments": {"project_root": str(self.project_root)}},
+				})
+				self.assertEqual(response["result"]["structuredContent"], report)
+				stats = report["module_api_analysis"]["modules"][0]
+				blocked = violations > 0 or (unresolved > 0 and mode == "strict")
+				self.assertEqual((code, stats["complete"]), (int(blocked), not unresolved), stats)
+				self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (violations, unresolved), stats)
+				if violations or unresolved:
+					evidence = stats["violation" if violations else "unresolved"]
+					self.assertEqual([hit["line"] for hit in evidence], expected_lines[:len(evidence)])
+				if unresolved and mode == "report":
+					self.assertEqual(stats["status"], "passed_with_unresolved")
+
+
 	def test_module_api_resolves_the_receiver_before_interpreting_immediate_calls(self) -> None:
 		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
 			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')

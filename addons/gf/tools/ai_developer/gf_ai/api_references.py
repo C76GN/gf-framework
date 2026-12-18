@@ -14,9 +14,9 @@ from typing import Any
 
 from .dependencies import SourceToken
 from .gdscript_scopes import (
-	NODE, NODE_LOOKUPS, NODE_TYPES, Binding, LocalClass, NodeMethod, NodePath, ParameterDefault, Scope, Statement,
-	argument_spans, assignment_position, assignment_target, bindings, captured_lookup, constant_type, grouping, immediate_calls,
-	index_key, join_bindings, node_result_arrays, object_member, parameter_default, parentheses,
+	ARRAY_CALLBACKS, NODE, NODE_LOOKUPS, NODE_TYPES, Binding, CapturedCallback, CapturedMethod, CapturedName, LocalClass, NodePath, ParameterDefault, Scope, Statement,
+	argument_spans, assignment_position, assignment_target, bindings, captured_method, constant_type, grouping, immediate_calls,
+	index_key, join_bindings, local_callbacks, node_result_arrays, object_member, parameter_default, parentheses,
 	property_name, property_write, punct, receiver_bounds, statements, string_constant, string_expression, ungroup,
 )
 from .gdscript_values import Selection, collection_sources, selections
@@ -219,7 +219,7 @@ class Resolver:
 				continue
 			value = access.value
 			if access.end == end:
-				if isinstance(value, NodeMethod):
+				if isinstance(value, (CapturedMethod, CapturedCallback)):
 					return "method"
 				if isinstance(value, LocalClass) or self._origin(value) or value == "ResourceLoader":
 					return "object"
@@ -240,7 +240,42 @@ class Resolver:
 	) -> list[SourceToken]:
 		if any(t.call_open and i and tokens[i - 1].value in ("call", "callv", ")") for i, t in enumerate(tokens)):
 			tokens = immediate_calls(tokens, lambda target: self._dispatch(target, source_path, scope), scope, evaluated=evaluated)
+		if not self._source_only and any(t.value in ARRAY_CALLBACKS for t in tokens):
+			tokens = local_callbacks(tokens, scope)
 		return node_result_arrays(tokens)
+
+	def _callback_calls(
+		self, tokens: list[SourceToken], source_path: str, scope: Scope, choices: list[Selection],
+	) -> Iterator[list[SourceToken]]:
+		"""A native Array can invoke a method directly as well as through a lambda."""
+		def resolve(expr: list[SourceToken], owner: Scope) -> Binding:
+			return self._initializer(expr, source_path, owner)
+
+		for choice in choices:
+			if not choice.callback:
+				continue
+			start, end = choice.callback
+			operand = tokens[start:end]
+			if any(t.kind == "inline_lambda" for t in operand):
+				continue
+			if len(operand) == 1:
+				method = scope.resolve(operand[0].value)
+			else:
+				method = captured_method(operand, 0, scope, resolve)
+			if not isinstance(method, CapturedMethod) or not self._origin(method.receiver):
+				continue
+			# Use the ordinary Callable path. An unproven visit cannot supply a
+			# definite method name, even when the first item is a known literal.
+			line = tokens[choice.span[0]].line
+			for index, (a, b) in enumerate(choice.sources):
+				argument = tokens[a:b] if index < choice.guaranteed else [SourceToken("opaque", "", line)]
+				invocation = [
+					*operand, SourceToken("punctuation", ".", line), SourceToken("identifier", "call", line),
+					SourceToken("punctuation", "(", line, call_open=True), *argument, SourceToken("punctuation", ")", line),
+				]
+				yield self._calls(invocation, source_path, scope)
+				if index >= choice.guaranteed:
+					break
 
 	def _initializer(self, tokens: list[SourceToken], source_path: str, scope: Scope) -> Binding:
 		"""Resolve a complete field initializer or base class with the same rules as a method."""
@@ -485,12 +520,18 @@ class Resolver:
 		qualified = punct(tokens, i - 1, ".")
 		builtin = name in ("load", "preload") and punct(tokens, i + 1, "(")
 		value = name if builtin or qualified else scope.resolve(name)
+		if isinstance(tokens[i], CapturedName):
+			value = tokens[i].binding
 		if not qualified and value == name and name in self.aliases and not scope.has_local(name) and scope.declaration(name) is None:
 			alias = self.aliases[name]
 			if not alias:
 				reason = "autoload_path" if alias is None else "unresolved_resource_uid"
 				return _Access(i, i + 1, name, uncertainty=reason)
 			value = alias
+		# An invoked alias has already applied its captured arguments. Resolve the
+		# resulting member on the original receiver, even if its local was reassigned.
+		if isinstance(value, CapturedMethod) and punct(tokens, i + 1, ".") and i + 2 < len(tokens) and tokens[i + 2].dispatch:
+			value = value.receiver
 		access = _Access(i, i + 1, value)
 		if isinstance(value, ParameterDefault):
 			access.value = value.origin
@@ -534,15 +575,13 @@ class Resolver:
 			receiver: Binding = scope.owner.self_value
 			if qualified and name in NODE_LOOKUPS:
 				receiver = primary.value if primary else ""
-				if isinstance(receiver, NodeMethod) and tokens[i].dispatch:
-					receiver = receiver.receiver
 				if primary:
 					access.start = primary.start
 			if name in NODE_LOOKUPS and isinstance(receiver, LocalClass) and isinstance(receiver.declaring_class(name), LocalClass):
 				access.value = ""
 				return access
 			if name in NODE_LOOKUPS and not punct(tokens, i + 1, "("):
-				access.value = NodeMethod(name, receiver if self._native_node(receiver) else "")
+				access.value = CapturedMethod(name, receiver if self._native_node(receiver) else "")
 				return access
 			if self._resolve_path(tokens, method, groups, source_path, loader, receiver, scope, access):
 				return access
@@ -606,10 +645,12 @@ class Resolver:
 
 	def _accesses(
 		self, tokens: list[SourceToken], groups: dict[int, int], source_path: str, scope: Scope, skip: set[int],
+		choices: list[Selection] | None = None,
 	) -> Iterator[tuple[SourceToken, _Access | None]]:
 		"""Resolve selections before the next postfix operator, using the same casts and lookup chain."""
 		closing: dict[int, list[Selection]] = {}
-		choices = [] if self._source_only else selections(tokens, groups, scope)[0]
+		if choices is None:
+			choices = [] if self._source_only else selections(tokens, groups, scope)[0]
 		# A reduce seed follows the callback in source but runs before it. Resolve
 		# the seed (including its selections) before its readers and their consumers.
 		deferred: dict[tuple[int, int], int] = {}
@@ -775,15 +816,21 @@ class Resolver:
 			if not declarations and assignment > 0:
 				target = assignment_target(tokens[:assignment], scope, lookup)
 			alias: Binding = ""
+			captured = captured_method(tokens, assignment + 1, scope, lookup) if assignment >= 0 and not scope.class_body else None
 			skip = declarations | ignored
 			if target:
 				skip.update(range(assignment))
+			choices = [] if self._source_only else selections(tokens, groups, read_scope)[0]
+			if choices:
+				evaluated.extend(self._callback_calls(tokens, source_path, read_scope, choices))
 			# Arguments dropped by unbind still execute. Scan them under the same rules,
 			# without letting an operand supply the enclosing assignment's binding.
 			for expression in (*evaluated, tokens):
 				main = expression is tokens
 				pairs = groups if main else parentheses(expression)
-				for token, access in self._accesses(expression, pairs, source_path, read_scope, skip if main else set()):
+				for token, access in self._accesses(
+					expression, pairs, source_path, read_scope, skip if main else set(), choices if main else None,
+				):
 					if access is None:
 						if token.value in self.names or GF_NAME.fullmatch(token.value):
 							yield Reference(token.line, token.value, "string_literal")
@@ -806,6 +853,15 @@ class Resolver:
 							continue
 					if main and assignment >= 0 and (access.start, access.end) == (assignment + 1, len(expression)):
 						alias = owner
+					if (
+						main and access.start == assignment + 1 and isinstance(captured, CapturedMethod)
+						and isinstance(owner, str) and owner and punct(expression, access.end, ".")
+						and access.end + 1 < len(expression) and expression[access.end + 1].value in ("call", "callv")
+						and not punct(expression, access.end + 2, "(")
+					):
+						# Capturing a forwarding member does not yet consume a method name.
+						yield Reference(token.line, owner)
+						continue
 					if isinstance(owner, str) and owner and owner != "ResourceLoader":
 						if self._source_only:
 							yield Reference(token.line, owner.partition(".")[0])
@@ -818,10 +874,7 @@ class Resolver:
 			if isinstance(alias, SourceToken) and not any(tokens[i - 1].value == "const" for i in declarations):
 				alias = ""
 			if assignment >= 0 and alias == "":
-				alias = (
-					captured_lookup(tokens, assignment + 1, scope, lookup)
-					or self._trailing_cast(tokens, groups, assignment + 1, scope) or ""
-				)
+				alias = captured or self._trailing_cast(tokens, groups, assignment + 1, scope) or ""
 			for i in declarations - params:
 				name = tokens[i].value
 				declared = scope.declared_type(tokens, i, self._declared_instance)

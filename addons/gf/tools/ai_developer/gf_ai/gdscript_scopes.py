@@ -62,17 +62,27 @@ class ParameterDefault:
 	origin: str
 
 
+_FrozenArgument = tuple[SourceToken, ...]
+
+
 @dataclass(frozen=True)
-class NodeMethod:
-	"""A lookup retains the receiver and outer-to-inner argument operations at capture."""
+class CapturedMethod:
+	"""A local Callable retains its receiver and outer-to-inner argument operations at capture."""
 
 	name: str
 	receiver: LocalClass | str
-	operations: tuple[tuple[SourceToken, ...] | int | None, ...] = ()
+	operations: tuple[tuple[_FrozenArgument, ...] | int | None, ...] = ()
+
+
+@dataclass(frozen=True)
+class CapturedCallback:
+	"""A single return expression with its original parameter identities and lexical captures."""
+
+	tokens: tuple[SourceToken, ...]
 
 
 # Only immutable string constants retain their token. A string-valued variable can change between calls.
-Binding = str | LocalClass | SourceToken | ParameterDefault | NodeMethod | None
+Binding = str | LocalClass | SourceToken | ParameterDefault | CapturedMethod | CapturedCallback | None
 NODE = LocalClass(node=True)
 # Sorted Godot 4.7 ClassDB Node hierarchy, including built-in editor nodes. Verified in the engine suite.
 NODE_TYPES = frozenset(Path(__file__).with_name("native_nodes.txt").read_text(encoding="utf-8").splitlines())
@@ -827,11 +837,34 @@ def _callable_operand(
 	return left, end, operations
 
 
-def captured_lookup(
+@dataclass(frozen=True)
+class CapturedName(SourceToken):
+	binding: Binding = ""
+
+
+def _capture_callback(tokens: list[SourceToken], start: int, scope: Scope) -> CapturedCallback:
+	frozen = []
+	for i in range(start, len(tokens)):
+		token = tokens[i]
+		if (
+			token.kind == "identifier" and not isinstance(token, CapturedName)
+			and not punct(tokens, i - 1, ".") and scope.has_local(token.value)
+		):
+			token = CapturedName(token.kind, token.value, token.line, binding=scope.resolve(token.value))
+		frozen.append(token)
+	if frozen[0].kind == "inline_lambda":
+		line = frozen[0].line
+		frozen = [SourceToken("punctuation", "(", line), *frozen, SourceToken("punctuation", ")", line)]
+	return CapturedCallback(tuple(frozen))
+
+
+def captured_method(
 	tokens: list[SourceToken], start: int, scope: Scope, resolve: Callable[[list[SourceToken], Scope], Binding],
-) -> NodeMethod | None:
+) -> CapturedMethod | CapturedCallback | None:
 	"""Resolve a complete local Callable, without re-evaluating its receiver or inputs on use."""
-	if start >= len(tokens) or tokens[-1].value not in (")", "Callable"):
+	if start < len(tokens) and tokens[start].kind == "inline_lambda":
+		return _capture_callback(tokens, start, scope)
+	if start >= len(tokens) or tokens[-1].value not in (")", "Callable", "call", "callv"):
 		# A bare method or alias is already resolved by the ordinary access walk.
 		return None
 	pairs = _postfix_pairs(tokens)
@@ -839,30 +872,58 @@ def captured_lookup(
 	left, end, layers = _callable_operand(tokens, pairs, groups, start, len(tokens))
 	if left >= end:
 		return None
+	if tokens[left].kind == "inline_lambda":
+		return _capture_callback(tokens, start, scope)
+	if end == left + 1 and isinstance(alias := scope.resolve(tokens[left].value), CapturedCallback):
+		outer = tokens[start:left] + list(alias.tokens) + tokens[end:]
+		return _capture_callback(outer, 0, scope)
 	constructor = _callable_member(tokens, groups, left, end, scope)
 	if constructor:
 		first, comma, method = constructor
-		if method not in NODE_LOOKUPS:
+	elif end >= left + 3 and punct(tokens, end - 2, ".") and tokens[end - 1].value in ("call", "callv"):
+		first, comma, method = left, end - 2, tokens[end - 1].value
+	else:
+		first = comma = left
+		method = tokens[end - 1].value
+	if first < comma and method not in NODE_LOOKUPS:
+		receiver = resolve(tokens[first:comma], scope)
+		if method == "call" and isinstance(receiver, CapturedMethod):
+			lookup = receiver
+		elif isinstance(receiver, (LocalClass, str)) and receiver:
+			lookup = CapturedMethod(method, receiver)
+		else:
 			return None
+	elif constructor:
 		line = tokens[left].line
 		target = [
 			SourceToken("punctuation", "(", line), *tokens[first:comma], SourceToken("punctuation", ")", line),
 			SourceToken("punctuation", ".", line), SourceToken("identifier", method, line),
 		]
-	elif tokens[end - 1].value in NODE_LOOKUPS or (end == left + 1 and isinstance(scope.resolve(tokens[left].value), NodeMethod)):
-		target = tokens[left:end]
+		lookup = resolve(target, scope)
+	elif method in NODE_LOOKUPS or (end == left + 1 and isinstance(scope.resolve(tokens[left].value), CapturedMethod)):
+		lookup = resolve(tokens[left:end], scope)
 	else:
 		return None
-	lookup = resolve(target, scope)
-	if not isinstance(lookup, NodeMethod):
+	if not isinstance(lookup, CapturedMethod):
 		return None
 
-	def freeze(first: int, last: int) -> SourceToken:
+	def freeze(first: int, last: int) -> _FrozenArgument:
 		literal = string_expression(tokens, groups, first, scope.resolve)
 		if literal and literal[1] == last:
-			return replace(literal[0], kind="string")
-		# An unknown expression is a single argument. A later unbind can still remove it.
-		return SourceToken("opaque", "", tokens[first].line)
+			return (replace(literal[0], kind="string"),)
+		# A later Object.callv may unpack a bound literal vector. Freeze its values
+		# now, retaining one opaque slot for each non-constant expression.
+		vector = _argument_vector(tokens, groups, ((first, last),))
+		line = tokens[first].line
+		if vector is None:
+			return (SourceToken("opaque", "", line),)
+		items = [SourceToken("punctuation", "[", line)]
+		for a, b in vector:
+			if len(items) > 1:
+				items.append(SourceToken("punctuation", ",", line))
+			item = string_expression(tokens, groups, a, scope.resolve)
+			items.append(replace(item[0], kind="string") if item and item[1] == b else SourceToken("opaque", "", line))
+		return (*items, SourceToken("punctuation", "]", line))
 
 	operations = tuple(
 		tuple(freeze(*span) for span in operation) if isinstance(operation, tuple) else operation
@@ -965,6 +1026,28 @@ def object_member(
 	return target
 
 
+def _project_return(callback: CapturedCallback, arguments: list[SourceToken]) -> list[SourceToken]:
+	"""Project a returned value from a local lambda using its frozen lexical inputs."""
+	expr = list(callback.tokens)
+	pairs = _postfix_pairs(expr)
+	groups = {left: end for end, left in pairs.items()}
+	left, end, layers = _callable_operand(expr, pairs, groups, 0, len(expr))
+	body = next(i + 1 for i in range(left, end) if expr[i].value == "return")
+	params = [t.parameter_binding for t in expr[left:body] if t.kind == "parameter"]
+	first, last = ungroup(expr, groups, body, end)
+	if last != first + 1:
+		return []
+	values = tuple(arguments[a:b] for a, b in argument_spans(arguments, 0, len(arguments)))
+	for _, _, operation in layers:
+		if isinstance(operation, tuple):
+			operation = tuple(expr[a:b] for a, b in operation)
+		values = _apply_arguments(values, operation, [])
+	if values is None or len(params) != len(values):
+		return []
+	slots = dict(zip(params, values, strict=True))
+	return slots.get(expr[first].parameter_binding, [expr[first]])
+
+
 def immediate_calls(
 	tokens: list[SourceToken], dispatch: _Dispatch, scope: Scope, *, callbacks_only: bool = False,
 	evaluated: list[list[SourceToken]] | None = None,
@@ -1050,10 +1133,10 @@ def immediate_calls(
 			if call.dispatch:
 				target = replace(tokens[end - 1], dispatch="call" if call.arguments is not None else "callv")
 				alias = scope.resolve(target.value) if end == left + 1 else ""
-				if isinstance(alias, NodeMethod):
+				if isinstance(alias, CapturedMethod):
 					# Keep the alias as the receiver so resolution can use its captured instance.
 					replacements[left] = (
-						tokens[left], SourceToken("punctuation", ".", line), replace(target, value=alias.name),
+						tokens[left], SourceToken("punctuation", ".", line), replace(target, value=alias.name or "call"),
 					)
 				else:
 					replacements[end - 1] = target
@@ -1061,22 +1144,24 @@ def immediate_calls(
 			continue
 		# Materialize before omitting the bind wrappers that contain these spans.
 		arguments: list[SourceToken] = []
-		effective: tuple[tuple[int, int] | SourceToken, ...] | None = call.arguments
-		dropped: list[tuple[int, int] | SourceToken] = list(call.discarded)
-		if isinstance(alias, NodeMethod):
+		effective: tuple[tuple[int, int] | _FrozenArgument, ...] | None = call.arguments
+		dropped: list[tuple[int, int] | _FrozenArgument] = list(call.discarded)
+		if isinstance(alias, CapturedMethod):
 			for operation in alias.operations:
 				effective = _apply_arguments(effective, operation, dropped)
+			if not alias.name and effective is not None:
+				effective = ((SourceToken("opaque", "", line),), *effective)
 		if effective is not None:
 			# Dropped call-site arguments still execute. Bound expressions were scanned at capture.
 			if evaluated is not None:
-				evaluated.extend(render(*span) for span in dropped if isinstance(span, tuple))
+				evaluated.extend(render(*span) for span in dropped if isinstance(span[0], int))
 			for item in effective:
 				if arguments:
 					arguments.append(SourceToken("punctuation", ",", line))
-				if isinstance(item, SourceToken):
-					arguments.append(replace(item, line=line))
-				else:
+				if isinstance(item[0], int):
 					arguments.extend(render(*item))
+				else:
+					arguments.extend(replace(t, line=line) for t in item)
 		else:
 			# Keep opaque inputs visible to the independent reference scan.
 			arguments.append(SourceToken("opaque", "", line))
@@ -1085,6 +1170,32 @@ def immediate_calls(
 					if len(arguments) > 1:
 						arguments.append(SourceToken("punctuation", ",", line))
 					arguments.extend(render(first, last))
+		if isinstance(alias, CapturedMethod) and alias.name in ("call", "callv"):
+			spans = argument_spans(arguments, 0, len(arguments))
+			arg_groups = {first: last for last, first in _postfix_pairs(arguments).items()}
+			if forwarded := object_member(arguments, arg_groups, scope, alias.name, spans):
+				name, forwarded_args = forwarded
+				replacements[left] = (
+					tokens[left], SourceToken("punctuation", ".", line), replace(target, value=name),
+				)
+				unpacked: list[SourceToken] = []
+				if forwarded_args is None:
+					unpacked = [SourceToken("opaque", "", line), *arguments]
+				else:
+					for first, last in forwarded_args:
+						if unpacked:
+							unpacked.append(SourceToken("punctuation", ",", line))
+						unpacked.extend(arguments[first:last])
+				arguments = unpacked
+		if isinstance(alias, CapturedCallback) and (body := _project_return(alias, arguments)):
+			# Keep the entire result grouped for chained accesses.
+			if evaluated is not None:
+				evaluated.extend(arguments[a:b] for a, b in argument_spans(arguments, 0, len(arguments)))
+			omit.update(range(call.start, call.stop))
+			replacements[call.stop] = (
+				SourceToken("punctuation", "(", line), *(replace(t, line=line) for t in body), tokens[call.stop],
+			)
+			continue
 		omit.update(range(call.start, left))
 		omit.update(range(end, call.stop))
 		# A dynamic constructor already supplies the opening and method argument.
@@ -1125,28 +1236,67 @@ def node_result_arrays(tokens: list[SourceToken]) -> list[SourceToken]:
 	return projected
 
 
+def callback_operand(
+	tokens: list[SourceToken], pairs: dict[int, int], groups: dict[int, int], rule: ArrayCallback, span: tuple[int, int],
+) -> tuple[int, int, tuple[str | tuple[int, int], ...] | None]:
+	"""Apply the same argument transforms to native item roles and explicit bound values."""
+	left, end, layers = _callable_operand(tokens, pairs, groups, *span)
+	args: tuple[str | tuple[int, int], ...] | None = rule.parameters
+	for _, _, operation in layers:
+		args = _apply_arguments(args, operation, [])
+	return left, end, args
+
+
+def _callback_sites(
+	tokens: list[SourceToken], groups: dict[int, int],
+) -> Iterator[tuple[int, ArrayCallback, tuple[int, int]]]:
+	"""A reduce seed or search key lies outside the callback's lexical scope."""
+	for method in reversed(range(len(tokens))):
+		rule = ARRAY_CALLBACKS.get(tokens[method].value)
+		call = method + 1
+		if not rule or not punct(tokens, method - 1, ".") or call not in groups or not punct(tokens, call, "("):
+			continue
+		args = argument_spans(tokens, call + 1, groups[call])
+		if rule.argument < len(args):
+			yield method, rule, args[rule.argument]
+
+
+def local_callbacks(tokens: list[SourceToken], scope: Scope) -> list[SourceToken]:
+	"""Substitute only callback operands, once. Never expand a nested call graph."""
+	pairs = _postfix_pairs(tokens)
+	groups = {left: end for end, left in pairs.items()}
+	result = tokens
+	for _, _, span in _callback_sites(tokens, groups):
+		left, end, _ = _callable_operand(tokens, pairs, groups, *span)
+		if end != left + 1 or tokens[left].kind != "identifier":
+			continue
+		alias = scope.resolve(tokens[left].value)
+		if not isinstance(alias, CapturedCallback):
+			continue
+		if result is tokens:
+			result = tokens.copy()
+		# Sites arrive right to left, before substitutions change their positions.
+		result[left:left + 1] = [replace(t, line=tokens[left].line) for t in alias.tokens]
+	return result
+
+
 def _inline_returns(tokens: list[SourceToken]) -> dict[int, list[SourceToken]]:
 	"""Bind inline returns in place. Keep the native call for bodies split into statements."""
 	suites: dict[int, list[SourceToken]] = {}
-	if not any(t.value in ARRAY_CALLBACKS for t in tokens):
+	if not any(t.value == "func" for t in tokens):
 		return suites
 	pairs = _postfix_pairs(tokens)
 	groups = {left: end for end, left in pairs.items()}
-	# Bind inner declarations first. Each enclosing lambda can then capture its
-	# remaining free names without rebinding parameters shadowed by a child.
-	for method in reversed(range(len(tokens))):
-		member = tokens[method]
-		rule = ARRAY_CALLBACKS.get(member.value)
-		if not rule or not punct(tokens, method - 1, "."):
-			continue
-		call = method + 1
-		if call not in groups or not punct(tokens, call, "("):
-			continue
-		# A reduce seed or search key is outside the lambda's lexical scope.
-		bounds = [call, *(p for p in _level(tokens, call + 1) if punct(tokens, p, ",")), groups[call]]
-		if len(bounds) < rule.argument + 2:
-			continue
-		i, end = ungroup(tokens, groups, bounds[rule.argument] + 1, bounds[rule.argument + 1])
+	# Bind inner declarations first. A local alias can supply this same body later.
+	operands = [
+		(method, *callback_operand(tokens, pairs, groups, rule, span))
+		for method, rule, span in _callback_sites(tokens, groups)
+	]
+	assignment = assignment_position(tokens)
+	if assignment >= 0:
+		left, end, _ = _callable_operand(tokens, pairs, groups, assignment + 1, len(tokens))
+		operands.append((-1, left, end, None))
+	for method, i, end, inputs in operands:
 		if i >= end or tokens[i].value != "func" or not punct(tokens, i + 1, "("):
 			continue
 		close = groups.get(i + 1, i)
@@ -1155,10 +1305,14 @@ def _inline_returns(tokens: list[SourceToken]) -> dict[int, list[SourceToken]]:
 		returns = [n for n in _level(tokens, colon + 1) if n < end and tokens[n].value == "return"]
 		nested = any(t.kind == "identifier" and t.value == "func" for t in tokens[colon + 2:end])
 		if (
-			len(params) != len(rule.parameters) or any(punct(tokens, n, "=") for n in range(i + 2, close))
+			(inputs is not None and len(params) != len(inputs)) or any(punct(tokens, n, "=") for n in range(i + 2, close))
 			or colon + 2 >= end or nested or returns != [colon + 1]
 			or any(punct(tokens, n, ";") for n in range(colon + 2, end))
 		):
+			if method < 0:
+				continue
+			call = method + 1
+			rule = ARRAY_CALLBACKS[tokens[method].value]
 			# A suite still needs its original arguments (including a trailing reduce seed).
 			# Treat the function as opaque, and let the block splitter handle its own locals.
 			start = _receiver_start(tokens, pairs, method + 1)
