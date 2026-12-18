@@ -91,7 +91,7 @@ var _physical_rows: Dictionary = {}
 ## [br]
 ## @param rows: 稀疏物理行。
 ## [br]
-## @schema rows: Array[Dictionary]，每项包含 row_number:int、cells:Dictionary[int,String]，CSV 另含连续的 logical_row:int。
+## @schema rows: Array[Dictionary]，每项包含 row_number:int、cells:Dictionary[int,String]，XLSX 可含同列的 cell_types，CSV 另含连续的 logical_row:int。
 ## [br]
 ## @param options: 已准入的解析选项及共享工作预算。
 ## [br]
@@ -267,6 +267,7 @@ func _collect_cells(rows: Array[Dictionary], options: Dictionary) -> bool:
 		)
 		_physical_rows[grid_row] = physical_row
 		var cells: Dictionary = GFVariantData.get_option_dictionary(row_info, "cells")
+		var cell_types: Dictionary = GFVariantData.get_option_dictionary(row_info, "cell_types")
 		if not transpose:
 			_height = maxi(_height, grid_row)
 		for key: Variant in cells:
@@ -301,6 +302,8 @@ func _collect_cells(rows: Array[Dictionary], options: Dictionary) -> bool:
 			location["line"] = physical_row
 			location["column"] = physical_column
 			location["column_index"] = physical_column - 1
+			if cell_types.has(key):
+				location["source_scalar_type"] = cell_types[key]
 			location["cell"] = _cell_label(physical_row, physical_column)
 			logical_cells[logical_column] = { "text": text, "location": location }
 			_rows[logical_row] = logical_cells

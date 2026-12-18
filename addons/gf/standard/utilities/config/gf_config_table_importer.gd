@@ -99,22 +99,10 @@ static func parse_json_table(text: String, options: Dictionary = {}) -> Dictiona
 ## [br]
 ## @schema return: Dictionary，包含 success、data、header、header_location、row_locations、error、error_line、error_column 和 source；header_location 记录真实表头行及字段原始列，空表时可为空；预算失败另含 error_kind 和 budget_report，且不返回部分 data 或 text。
 static func parse_rows_table(rows: Array[PackedStringArray], options: Dictionary = {}) -> Dictionary:
-	var source: String = GFVariantData.get_option_string(options, "source")
-	var budget: GFConfigWorkBudget = GFConfigWorkBudget.from_options(options)
-	if not _admit_import_options(options, budget) or not budget.admit_value(rows, "tabular input"):
-		return _make_budget_parse_failure(budget, source)
-	for row: PackedStringArray in rows:
-		for cell: String in row:
-			if not _admit_text(
-				cell,
-				budget,
-				"tabular cell"
-			):
-				return _make_budget_parse_failure(budget, source)
-	return _parse_rows_table(
+	return parse_projected_rows(
 		rows,
 		options,
-		budget
+		[]
 	)
 
 
@@ -719,6 +707,48 @@ static func export_csv_table(
 
 # --- 框架内部方法 ---
 
+## 将稀疏行展开后的文本和同一次读取的来源一起选列。行号不作为记录标识。
+## [br]
+## @api framework_internal
+## [br]
+## @param rows: 展开后的行文本。
+## [br]
+## @param options: 与 parse_rows_table 相同的选列和预算选项。
+## [br]
+## @schema options: Dictionary of tabular parsing options.
+## [br]
+## @param source_rows: 与 rows 顺序相同的来源行，无类型信息时为空。
+## [br]
+## @schema source_rows: Array of dictionaries with optional cell_types keyed by original column index.
+## [br]
+## @return 表格解析结果及字段位置。
+## [br]
+## @schema return: Dictionary with success, data, header, row_locations and error.
+static func parse_projected_rows(
+	rows: Array[PackedStringArray],
+	options: Dictionary,
+	source_rows: Array[Dictionary]
+) -> Dictionary:
+	var source: String = GFVariantData.get_option_string(options, "source")
+	var budget: GFConfigWorkBudget = GFConfigWorkBudget.from_options(options)
+	if not _admit_import_options(options, budget) or not budget.admit_value(rows, "tabular input"):
+		return _make_budget_parse_failure(budget, source)
+	for row: PackedStringArray in rows:
+		for cell: String in row:
+			if not _admit_text(
+				cell,
+				budget,
+				"tabular cell"
+			):
+				return _make_budget_parse_failure(budget, source)
+	return _parse_rows_table(
+		rows,
+		options,
+		budget,
+		source_rows
+	)
+
+
 ## 为制作期 Layout 复用 CSV 词法解析；只返回单元格与真实起始行，不解释表头或字段。
 ## [br]
 ## @api framework_internal
@@ -776,7 +806,8 @@ static func decode_csv_rows(text: String, options: Dictionary = {}) -> Dictionar
 static func _parse_rows_table(
 	rows: Array[PackedStringArray],
 	options: Dictionary,
-	budget: GFConfigWorkBudget
+	budget: GFConfigWorkBudget,
+	source_rows: Array[Dictionary] = []
 ) -> Dictionary:
 	var source: String = GFVariantData.get_option_string(options, "source")
 	if not budget.admit_value(rows, "tabular rows"):
@@ -1023,13 +1054,20 @@ static func _parse_rows_table(
 			var source_column_index: int = selected_column_indices[column_index]
 			record[key] = row[source_column_index] if source_column_index < row.size() else ""
 		records.append(record)
+		var cell_types: Dictionary = {}
+		if row_array_index < source_rows.size():
+			cell_types = GFVariantData.get_option_dictionary(
+				source_rows[row_array_index],
+				"cell_types"
+			)
 		row_locations.append(
 			_make_tabular_row_location(
 				source,
 				row_number,
 				records.size() - 1,
 				header,
-				selected_column_indices
+				selected_column_indices,
+				cell_types
 			)
 		)
 
@@ -1670,7 +1708,8 @@ static func _make_tabular_row_location(
 	line_number: int,
 	row_index: int,
 	header: PackedStringArray,
-	column_indices: PackedInt32Array
+	column_indices: PackedInt32Array,
+	cell_types: Dictionary = {}
 ) -> Dictionary:
 	var fields: Dictionary = {}
 	for column_index: int in range(header.size()):
@@ -1683,6 +1722,8 @@ static func _make_tabular_row_location(
 			"column": source_column_index + 1,
 			"column_index": source_column_index,
 		}
+		if cell_types.has(source_column_index):
+			field_location["source_scalar_type"] = cell_types[source_column_index]
 		if not source.is_empty():
 			field_location["source"] = source
 		fields[key] = field_location

@@ -1479,7 +1479,7 @@ func _parse_xlsx_sheet(
 		_DEFAULT_MAX_XLSX_COLUMNS
 	)
 	var current_cells: Dictionary = {}
-	var cell_types: Dictionary[Vector2i, int] = {}
+	var current_types: Dictionary[int, int] = {}
 	var current_row_number: int = 0
 	var current_cell_ref: String = ""
 	var current_cell_type: String = ""
@@ -1552,6 +1552,7 @@ func _parse_xlsx_sheet(
 				else:
 					current_row_number = _parse_positive_int(row_reference, next_row)
 				current_cells = {}
+				current_types = {}
 				if strict:
 					if seen_rows.has(current_row_number) or not parser.has_parents(["worksheet", "sheetData"]):
 						return _make_xlsx_parse_failure(
@@ -1769,18 +1770,17 @@ func _parse_xlsx_sheet(
 						)
 					resolved_input_bytes += cell_input_bytes
 					current_cells[column_index] = cell_value
-					var position: Vector2i = Vector2i(current_row_number, column_index)
 					match current_cell_type:
 						"", "n":
 							# 严格模式已在缓存校验中检查整串语法。普通模式把非法原文交给 Schema 决定失败策略。
 							var valid_number: bool = strict or _number_pattern.search(current_cell_value.strip_edges()) != null
-							cell_types[position] = TYPE_FLOAT if valid_number else TYPE_NIL
+							current_types[column_index] = TYPE_FLOAT if valid_number else TYPE_NIL
 						"b":
-							cell_types[position] = TYPE_BOOL if current_cell_value in ["0", "1"] else TYPE_NIL
+							current_types[column_index] = TYPE_BOOL if current_cell_value in ["0", "1"] else TYPE_NIL
 						"s", "str", "inlineStr":
-							cell_types[position] = TYPE_STRING
+							current_types[column_index] = TYPE_STRING
 						_:
-							cell_types[position] = TYPE_NIL
+							current_types[column_index] = TYPE_NIL
 				in_cell = false
 				in_value = false
 				in_inline_text = false
@@ -1795,8 +1795,16 @@ func _parse_xlsx_sheet(
 						current_row_number,
 						1
 					)
-				rows.append({ "row_number": current_row_number, "cells": current_cells.duplicate(true), })
+				# 行号只用于诊断。每个实际读取的行独立携带值和来源，即使行号重复。
+				rows.append(
+					{
+						"row_number": current_row_number,
+						"cells": current_cells,
+						"cell_types": current_types,
+					}
+				)
 				current_cells = {}
+				current_types = {}
 
 	if read_error != ERR_FILE_EOF:
 		return _make_xlsx_parse_failure(
@@ -1809,23 +1817,12 @@ func _parse_xlsx_sheet(
 			current_row_number,
 			1
 		)
-	var parsed: Dictionary = _xlsx_rows_to_parse_result(
+	return _xlsx_rows_to_parse_result(
 		rows,
 		options,
 		resolved_input_bytes,
 		merged_ranges
 	)
-	# 以同一张表内的物理坐标关联来源，兼容选列、稀疏行、跨行聚合及嵌套字段。
-	for location: Dictionary in parsed.get("row_locations", []):
-		var fields: Dictionary = location.get("fields", {})
-		for field: Dictionary in fields.values():
-			var position: Vector2i = Vector2i(
-				GFVariantData.get_option_int(field, "line"),
-				GFVariantData.get_option_int(field, "column_index")
-			)
-			if cell_types.has(position):
-				field["source_scalar_type"] = cell_types[position]
-	return parsed
 
 
 ## 将稀疏单元格展开为行数组，同时传递物理行号；补计被覆盖或裁剪的输入字节，保留文本由通用行导入器计量，避免重复收费。
@@ -1914,7 +1911,11 @@ func _xlsx_rows_to_parse_result(
 	row_options["require_header"] = true
 	row_options["reject_empty_header"] = true
 	row_options["error_prefix"] = "XLSX"
-	return GFConfigTableImporter.parse_rows_table(parsed_rows, row_options)
+	return GFConfigTableImporter.parse_projected_rows(
+		parsed_rows,
+		row_options,
+		rows
+	)
 
 
 ## 合并坐标只接受明确有限的 A1:B2 形式；不把整行整列或公式当作矩形。

@@ -2835,6 +2835,81 @@ func test_strict_xlsx_boolean_storage_is_checked_before_header_coercion_and_publ
 		)
 
 
+func test_xlsx_sparse_projection_keeps_types_with_each_physical_row() -> void:
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.table_name = &"flags"
+	source.schema_options = { "typed_headers": true }
+	source.parse_options = {
+		"comment_column_prefixes": ["#"],
+	}
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var rows: Array[PackedStringArray] = [
+		PackedStringArray(
+			[
+				"id:int!",
+				"#skip",
+				"flag:bool",
+			]
+		),
+	]
+	var path: String = "user://gf_flag_rows_" + GFUuid.generate_v4() + ".xlsx"
+	var sheet: String = _xlsx_sheet_xml(rows)
+	for duplicate: bool in [false, true]:
+		for text_first: bool in [false, true]:
+			var first: String = '<row r="2"><c r="A2"><v>8</v></c><c r="C2" t="%s"><v>1.0</v></c></row>' % ("str" if text_first else "n")
+			var n: int = 2 if duplicate else 3
+			var second: String = (
+				'<row r="%d"><c r="A%d"><v>9</v></c><c r="C%d" %s</c></row>'
+				% [
+					n,
+					n,
+					n,
+					't="n"><v>1.0</v>' if text_first else 't="str"><v>off</v>',
+				]
+			)
+			var xml: String = sheet.replace(
+				"</sheetData>",
+				first + second + "</sheetData>"
+			)
+			source.source_path = _write_xlsx_with_xml_overrides(
+				path,
+				"Items",
+				rows,
+				{ "worksheet": xml }
+			)
+			for strict: bool in [false, true]:
+				var result: Dictionary = pipeline.build_table(
+					source,
+					{ "strict": strict }
+				)
+				var valid: bool = not text_first
+				if strict and duplicate:
+					valid = false
+				assert_eq(
+					GFVariantData.get_option_bool(result, "success"),
+					valid,
+					str(result)
+				)
+				if valid and GFVariantData.get_option_bool(result, "success"):
+					var table: GFConfigTableResource = _get_table_from_result(result)
+					assert_eq(
+						table.records.size(),
+						2
+					)
+					assert_true(
+						is_same(
+							table.records[0].get("flag"),
+							true
+						)
+					)
+					assert_true(
+						is_same(
+							table.records[1].get("flag"),
+							false
+						)
+					)
+
+
 func test_xlsx_keeps_native_numbers_distinct_from_text_only_for_boolean_conversion() -> void:
 	var root: String = "user://gf_native_flag_" + GFUuid.generate_v4()
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
