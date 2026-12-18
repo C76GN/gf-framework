@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "76c755275a356b6dd9385a9c0dd62eb2a97509c9ef9b6b6637fdc962bb42d03e",
+  "source_digest": "8110488153d09eb6d1205e44ce4f6ad6feba45d360a7b5c9ee9e3b76c7a381fc",
   "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
@@ -18991,14 +18991,14 @@
           "kind": "var",
           "name": "stop_on_error",
           "signature": "var stop_on_error: bool = false",
-          "summary": "步骤返回失败结果时是否停止后续步骤。",
+          "summary": "步骤返回失败结果时是否停止后续步骤。run() 开始时读取，运行中修改在下一次生效。",
           "visibility": "public"
         },
         {
           "kind": "var",
           "name": "rollback_on_failure",
           "signature": "var rollback_on_failure: bool = false",
-          "summary": "stop_on_error 生效后，是否对已完成且实现 undo() 的步骤逆序回滚。",
+          "summary": "与 stop_on_error 同时开启时，逆序补偿实现 undo() 的步骤。run() 开始时读取，运行中修改在下一次生效。",
           "visibility": "public"
         },
         {
@@ -19040,7 +19040,7 @@
           "kind": "func",
           "name": "with_failure_policy",
           "signature": "func with_failure_policy(should_stop_on_error: bool = true, should_rollback_on_failure: bool = false) -> GFCommandSequence",
-          "summary": "设置失败处理策略，并返回自身以便链式调用。",
+          "summary": "设置下一次 run() 的失败处理策略，并返回自身以便链式调用。",
           "visibility": "public"
         }
       ]

@@ -861,6 +861,8 @@ class ReusedMove extends GFUndoableCommand:
 	var asynchronous: bool = false
 	var fail_at: int = -1
 	var invalidate: bool = false
+	var request: bool = true
+	var reply: Dictionary = {}
 
 
 	func execute(_context: HistoryContext = null) -> Variant:
@@ -872,11 +874,22 @@ class ReusedMove extends GFUndoableCommand:
 			var _invalid: Dictionary = try_set_snapshot_blocking(self)
 		source["coordinates"][0] = -1
 		position += 10
-		var result: Dictionary = { "ok": position != fail_at, "rollback_required": true }
+		reply = {
+			"ok": position != fail_at,
+			"rollback_required": request,
+			"charge": 12,
+		}
 		if asynchronous:
-			_finish_and_recapture.call_deferred(result)
+			_finish_and_recapture.call_deferred(reply)
 			return finished
-		return result
+		return reply
+
+
+	func rewrite_reply() -> void:
+		if request:
+			reply.clear()
+		else:
+			reply["rollback_required"] = true
 
 
 	func _finish_and_recapture(result: Dictionary) -> void:
@@ -940,6 +953,116 @@ func test_sequence_pins_each_execution_before_completion_and_failure_listeners()
 				move.get_snapshot()["coordinates"][0],
 				999
 			)
+		)
+
+
+func test_sequence_step_notifications_cannot_rewrite_reports_or_compensation() -> void:
+	for asynchronous: bool in [false, true]:
+		for request: bool in [false, true]:
+			await _check_reused_reply(asynchronous, request)
+
+
+func _check_reused_reply(asynchronous: bool, request: bool) -> void:
+	var move: ReusedMove = ReusedMove.new()
+	move.asynchronous = asynchronous
+	move.request = request
+	var sequence: GFCommandSequence = GFCommandSequence.new([move]).with_failure_policy(true, true)
+	assert_eq(
+		sequence.step_completed.connect(move.rewrite_reply.unbind(2)),
+		OK
+	)
+	assert_eq(
+		sequence.step_failed.connect(move.rewrite_reply.unbind(3)),
+		OK
+	)
+	assert_eq(
+		sequence.sequence_failed.connect(_consume_failure_report),
+		OK
+	)
+	await sequence.run()
+	var success: Dictionary = sequence.last_run_report["results"][0]["result"]
+	assert_true(
+		is_same(
+			success["charge"],
+			12
+		)
+	)
+	assert_true(
+		is_same(
+			success["rollback_required"],
+			request
+		)
+	)
+	move.position = 10
+	move.fail_at = 20
+	await sequence.run()
+	var report: Dictionary = sequence.last_run_report
+	var failure: Dictionary = report["results"][0]["result"]
+	assert_true(
+		is_same(
+			failure["ok"],
+			false
+		)
+	)
+	assert_true(
+		is_same(
+			failure["rollback_required"],
+			request
+		)
+	)
+	assert_true(
+		is_same(
+			report["rollback_attempted_count"],
+			1 if request else 0
+		)
+	)
+	assert_eq(
+		move.undone.size(),
+		1 if request else 0
+	)
+	assert_eq(
+		move.position,
+		10 if request else 20
+	)
+
+
+func _consume_failure_report(report: Dictionary) -> void:
+	var result: Dictionary = report["results"][0]["result"]
+	result.clear()
+	report.clear()
+
+
+func test_sequence_uses_the_failure_policy_at_run_start_and_resamples_it_next_time() -> void:
+	for enabled: bool in [false, true]:
+		var move: ReusedMove = ReusedMove.new()
+		move.fail_at = 30
+		var sequence: GFCommandSequence = GFCommandSequence.new([move, move]).with_failure_policy(true, enabled)
+		assert_eq(
+			sequence.sequence_started.connect(
+				sequence.with_failure_policy.bind(true, not enabled),
+				CONNECT_ONE_SHOT
+			),
+			OK
+		)
+		await sequence.run()
+		assert_eq(
+			move.position,
+			10 if enabled else 30
+		)
+		assert_eq(
+			move.undone.size(),
+			2 if enabled else 0
+		)
+		move.position = 10
+		move.undone.clear()
+		await sequence.run()
+		assert_eq(
+			move.position,
+			30 if enabled else 10
+		)
+		assert_eq(
+			move.undone.size(),
+			0 if enabled else 2
 		)
 
 

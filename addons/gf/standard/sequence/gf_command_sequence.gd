@@ -74,7 +74,7 @@ signal sequence_completed
 ## [br]
 ## @since 3.17.0
 ## [br]
-## @param report: 运行报告。
+## @param report: 运行报告的独立副本。
 ## [br]
 ## @schema report: Dictionary { cancelled: bool, failed: bool, failed_index: int, error: String, succeeded: int, rolled_back: bool, rollback_failed: bool, rollback_status: StringName, rollback_cancelled: bool, rollback_timeout: bool, rollback_attempted_count: int, rollback_errors: Array[Dictionary], results: Array[Dictionary] }.
 signal sequence_failed(report: Dictionary)
@@ -189,12 +189,12 @@ var signal_timeout_seconds: float = 30.0:
 ## @api public
 var signal_timeout_respects_time_scale: bool = true
 
-## 步骤返回失败结果时是否停止后续步骤。
+## 步骤返回失败结果时是否停止后续步骤。run() 开始时读取，运行中修改在下一次生效。
 ## [br]
 ## @api public
 var stop_on_error: bool = false
 
-## stop_on_error 生效后，是否对已完成且实现 undo() 的步骤逆序回滚。
+## 与 stop_on_error 同时开启时，逆序补偿实现 undo() 的步骤。run() 开始时读取，运行中修改在下一次生效。
 ## [br]
 ## @api public
 var rollback_on_failure: bool = false
@@ -286,6 +286,8 @@ func run(p_steps: Array = []) -> void:
 	var run_steps: Array = (p_steps if not p_steps.is_empty() else steps).duplicate()
 	is_running = true
 	_cancel_requested = false
+	var stop_on_failure: bool = stop_on_error
+	var rollback_enabled: bool = stop_on_failure and rollback_on_failure
 	var completed_steps: Array[Dictionary] = []
 	var succeeded_count: int = 0
 	var results: Array[Dictionary] = []
@@ -307,53 +309,47 @@ func run(p_steps: Array = []) -> void:
 		var result: Variant = _execute_step(step)
 		if _cancel_requested:
 			break
-		var step_record: Dictionary = { "step": step, "context": null }
+		var step_record: Dictionary = { "step": step, "context": null } if rollback_enabled else {}
 		if _should_wait_for_step(step, result):
 			var result_signal: Signal = result
 			result = await _await_signal_result_safely(
 				result_signal,
-				_pin_step_context.bind(step_record)
+				_pin_step_context.bind(step_record) if rollback_enabled else Callable()
 			)
 			if _cancel_requested:
 				break
-		else:
+		elif rollback_enabled:
 			_pin_step_context(step_record)
 		_current_step = null
 		var step_error: String = _get_step_error(result)
-		if not step_error.is_empty():
-			failed = true
-			failed_index = index
-			failed_error = step_error
-			results.append(
-				_make_step_report(
-					index,
-					false,
-					step_error,
-					result
-				)
-			)
-			step_failed.emit(
-				index,
-				step,
-				step_error
-			)
-			if stop_on_error:
-				if rollback_on_failure and _should_compensate_failed_step(step, result):
-					completed_steps.append(step_record)
-				break
-			continue
-
-		step_completed.emit(index, step)
-		completed_steps.append(step_record)
-		succeeded_count += 1
+		# 通知后步骤可以立即复用结果字典。报告和补偿决定都只消费通知前的终态。
+		var succeeded: bool = step_error.is_empty()
 		results.append(
 			_make_step_report(
 				index,
-				true,
-				"",
+				succeeded,
+				step_error,
 				result
 			)
 		)
+		if rollback_enabled:
+			if succeeded or _should_compensate_failed_step(step, result):
+				completed_steps.append(step_record)
+		if succeeded:
+			succeeded_count += 1
+			step_completed.emit(index, step)
+			continue
+
+		failed = true
+		failed_index = index
+		failed_error = step_error
+		step_failed.emit(
+			index,
+			step,
+			step_error
+		)
+		if stop_on_failure:
+			break
 
 	_current_step = null
 	var rolled_back: bool = false
@@ -362,11 +358,7 @@ func run(p_steps: Array = []) -> void:
 	var rollback_cancelled: bool = false
 	var rollback_timeout: bool = false
 	var rollback_attempted_count: int = 0
-	if (
-		failed
-		and stop_on_error
-		and rollback_on_failure
-	):
+	if failed and rollback_enabled:
 		var rollback_report: Dictionary = await _rollback_steps(completed_steps)
 		rollback_errors = _get_dictionary_array(rollback_report, "errors")
 		rollback_status = GFVariantData.get_option_string_name(
@@ -401,8 +393,9 @@ func run(p_steps: Array = []) -> void:
 	}
 	if _cancel_requested:
 		sequence_cancelled.emit()
-	elif failed and stop_on_error:
-		sequence_failed.emit(last_run_report)
+	elif failed and stop_on_failure:
+		if sequence_failed.has_connections():
+			sequence_failed.emit(last_run_report.duplicate(true))
 	else:
 		sequence_completed.emit()
 
@@ -435,7 +428,7 @@ func with_signal_timeout(seconds: float, respect_time_scale: bool = true) -> GFC
 	return self
 
 
-## 设置失败处理策略，并返回自身以便链式调用。
+## 设置下一次 run() 的失败处理策略，并返回自身以便链式调用。
 ## [br]
 ## @api public
 ## [br]
