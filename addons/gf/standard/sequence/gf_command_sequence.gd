@@ -286,7 +286,7 @@ func run(p_steps: Array = []) -> void:
 	var run_steps: Array = (p_steps if not p_steps.is_empty() else steps).duplicate()
 	is_running = true
 	_cancel_requested = false
-	var completed_steps: Array = []
+	var completed_steps: Array[Dictionary] = []
 	var succeeded_count: int = 0
 	var results: Array[Dictionary] = []
 	var failed: bool = false
@@ -313,6 +313,13 @@ func run(p_steps: Array = []) -> void:
 			if _cancel_requested:
 				break
 		_current_step = null
+		# 在完成或失败通知前固定本次执行的版本。同一实例再次执行也有独立条目。
+		var history_context: GFUndoableCommand.HistoryContext
+		var completed: Object = _get_valid_step_object(step)
+		if completed is GFUndoableCommand:
+			var command: GFUndoableCommand = completed
+			if GFUndoableCommand.snapshot_ready_for_framework(command):
+				history_context = command.current_context_for_framework()
 		var step_error: String = _get_step_error(result)
 		if not step_error.is_empty():
 			failed = true
@@ -333,12 +340,12 @@ func run(p_steps: Array = []) -> void:
 			)
 			if stop_on_error:
 				if rollback_on_failure and _should_compensate_failed_step(step, result):
-					completed_steps.append(step)
+					completed_steps.append({ "step": step, "context": history_context })
 				break
 			continue
 
 		step_completed.emit(index, step)
-		completed_steps.append(step)
+		completed_steps.append({ "step": step, "context": history_context })
 		succeeded_count += 1
 		results.append(
 			_make_step_report(
@@ -620,7 +627,7 @@ func _should_compensate_failed_step(step_value: Variant, result: Variant) -> boo
 ## [br]
 ## @api private
 ## [br]
-func _rollback_steps(completed_steps: Array) -> Dictionary:
+func _rollback_steps(completed_steps: Array[Dictionary]) -> Dictionary:
 	var rollback_errors: Array[Dictionary] = []
 	var rollback_status: StringName = ROLLBACK_STATUS_COMPLETED
 	var rollback_cancelled: bool = false
@@ -636,7 +643,7 @@ func _rollback_steps(completed_steps: Array) -> Dictionary:
 			rollback_status = ROLLBACK_STATUS_CANCELLED
 			rollback_cancelled = true
 			break
-		var step_value: Variant = completed_steps[index]
+		var step_value: Variant = completed_steps[index]["step"]
 		var step: Object = _get_valid_step_object(step_value)
 		if step == null or not step.has_method("undo"):
 			continue
@@ -649,12 +656,14 @@ func _rollback_steps(completed_steps: Array) -> Dictionary:
 			continue
 		attempted_count += 1
 		_last_wait_result.clear()
-		var history_context: GFUndoableCommand.HistoryContext
+		var history_context: GFUndoableCommand.HistoryContext = completed_steps[index]["context"]
 		var result: Variant
 		if step is GFUndoableCommand:
 			var command: GFUndoableCommand = step
-			history_context = command.current_context_for_framework()
-			result = command.undo(history_context)
+			if history_context == null:
+				result = { "ok": false, "error": "snapshot_not_ready" }
+			else:
+				result = command.undo(history_context)
 		else:
 			result = step.call("undo")
 		if result is Signal:
@@ -713,7 +722,7 @@ func _get_rollback_step_error(
 ) -> String:
 	var undo_successful: bool = true
 	var undo_reached_terminal: bool = (_last_wait_result.is_empty() or GFVariantData.get_option_bool(_last_wait_result, "completed"))
-	if undo_reached_terminal and step is GFUndoableCommand:
+	if undo_reached_terminal and step is GFUndoableCommand and history_context != null:
 		var command: GFUndoableCommand = step
 		undo_successful = command.is_undo_successful(result, history_context)
 	var result_error: String = _get_step_error(result)

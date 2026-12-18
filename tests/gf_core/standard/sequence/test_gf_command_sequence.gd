@@ -853,6 +853,76 @@ func test_sequence_failure_without_stop_does_not_complete_failed_step() -> void:
 	)
 
 
+class ReusedMove extends GFUndoableCommand:
+	signal finished(result: Dictionary)
+
+	var position: int = 10
+	var undone: Array[int] = []
+	var verified: Array[int] = []
+	var asynchronous: bool = false
+	var fail_at: int = -1
+	var invalidate: bool = false
+
+
+	func execute(_context: HistoryContext = null) -> Variant:
+		var source: Dictionary = { "coordinates": [position] }
+		var _saved: Dictionary = try_set_snapshot_blocking(source)
+		if invalidate:
+			var _invalid: Dictionary = try_set_snapshot_blocking(self)
+		source["coordinates"][0] = -1
+		position += 10
+		var result: Dictionary = { "ok": position != fail_at, "rollback_required": true }
+		if asynchronous:
+			finished.emit.call_deferred(result)
+			return finished
+		return result
+
+
+	func undo(context: HistoryContext) -> Variant:
+		var copy: Dictionary = context.get_snapshot()
+		position = copy["coordinates"][0]
+		undone.append(position)
+		copy["coordinates"][0] = -2
+		recapture()
+		return true
+
+
+	func is_undo_successful(_result: Variant, context: HistoryContext) -> bool:
+		verified.append(context.get_snapshot()["coordinates"][0])
+		return verified.back() == position
+
+
+	func recapture() -> void:
+		var _saved: Dictionary = try_set_snapshot_blocking({ "coordinates": [999] })
+
+
+func test_sequence_pins_each_execution_before_completion_and_failure_listeners() -> void:
+	for asynchronous: bool in [false, true]:
+		var move: ReusedMove = ReusedMove.new()
+		move.asynchronous = asynchronous
+		move.fail_at = 30
+		var sequence: GFCommandSequence = GFCommandSequence.new([move, move]).with_failure_policy(true, true)
+		var _completed: Error = sequence.step_completed.connect(func(_i: int, _step: Variant) -> void: move.recapture())
+		var _failed: Error = sequence.step_failed.connect(func(_i: int, _step: Variant, _error: String) -> void: move.recapture())
+		await sequence.run()
+		assert_eq(sequence.last_run_report["rollback_status"], &"completed")
+		assert_eq(move.undone, [20, 10])
+		assert_eq(move.verified, [20, 10])
+		assert_eq(move.position, 10)
+		assert_eq(move.get_snapshot()["coordinates"][0], 999)
+
+
+func test_sequence_never_reuses_the_last_good_snapshot_after_failed_capture() -> void:
+	var move: ReusedMove = ReusedMove.new()
+	move.invalidate = true
+	move.fail_at = 20
+	var sequence: GFCommandSequence = GFCommandSequence.new([move]).with_failure_policy(true, true)
+	await sequence.run()
+	assert_eq(sequence.last_run_report["rollback_status"], &"failed")
+	assert_eq(sequence.last_run_report["rollback_errors"][0]["error"], "snapshot_not_ready")
+	assert_true(move.undone.is_empty())
+
+
 func test_sequence_rollback_on_failure_undoes_completed_steps_reverse_order() -> void:
 	var order: Array[String] = []
 	var sequence: GFCommandSequence = (
