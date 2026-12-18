@@ -14,6 +14,7 @@ class Edit extends GFUndoableCommand:
 	var cancel_count: int = 0
 	var undo_async: bool = false
 	var undo_count: int = 0
+	var undo_checks: int = 0
 
 	func inject(_architecture: GFArchitecture) -> void:
 		injected += 1
@@ -40,6 +41,11 @@ class Edit extends GFUndoableCommand:
 			return pending.completed
 		value = context.get_snapshot()
 		return true
+
+
+	func is_undo_successful(result: Variant, context: HistoryContext) -> bool:
+		undo_checks += 1
+		return super.is_undo_successful(result, context)
 
 
 class RawCommand extends RefCounted:
@@ -315,6 +321,8 @@ func test_timeout_on_reused_step_cannot_compensate_across_a_live_write() -> void
 	assert_push_error_count(1)
 	assert_eq(cmd.executions, 2)
 	assert_eq(cmd.undo_count, 0)
+	assert_eq(cmd.undo_checks, 0)
+	assert_false(sequence.last_run_report["rolled_back"])
 	assert_eq(
 		sequence.last_run_report["rollback_attempted_count"],
 		0
@@ -327,6 +335,30 @@ func test_timeout_on_reused_step_cannot_compensate_across_a_live_write() -> void
 	var _next: Variant = _arch.send_command(cmd)
 	assert_eq(cmd.executions, 3)
 	assert_true(cmd.pending.finish(true))
+
+
+func test_prior_compensation_does_not_hide_the_later_steps_timeout() -> void:
+	var prior: Edit = Edit.new()
+	var current: Edit = Edit.new()
+	var sequence: GFCommandSequence = GFCommandSequence.new([prior, current]).with_failure_policy(true, true).with_signal_timeout(0.01, false)
+	_ASYNC.run_detached(sequence.run, [])
+	assert_true(prior.pending.finish(true))
+	while sequence.is_running:
+		await get_tree().process_frame
+	assert_push_warning("[GFCommandSequence][command_sequence.signal_wait_timeout] Signal wait timed out; the sequence marked the current step as failed.")
+	assert_eq(prior.undo_count, 1)
+	assert_eq(prior.undo_checks, 1)
+	assert_eq(current.undo_count, 0)
+	assert_eq(current.undo_checks, 0)
+	assert_false(sequence.last_run_report["rolled_back"])
+	assert_eq(
+		sequence.last_run_report["rollback_status"],
+		&"timeout"
+	)
+	var report: Dictionary = sequence.last_run_report.duplicate(true)
+	assert_false(current.pending.finish(true))
+	assert_eq(current.undo_count, 0)
+	assert_eq_deep(sequence.last_run_report, report)
 
 
 func test_finish_wins_same_frame_cancel_and_does_not_cancel_the_finished_step() -> void:

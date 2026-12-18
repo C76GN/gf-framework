@@ -366,6 +366,7 @@ func run(p_steps: Array = []) -> void:
 		and stop_on_error
 		and rollback_on_failure
 	):
+		var timed_out: bool = not _last_wait_result.is_empty() and _get_last_wait_status() == GFAsyncWaitUtility.STATUS_TIMEOUT
 		var rollback_report: Dictionary = await _rollback_steps(completed_steps)
 		rollback_errors = _get_dictionary_array(rollback_report, "errors")
 		rollback_status = GFVariantData.get_option_string_name(
@@ -376,7 +377,6 @@ func run(p_steps: Array = []) -> void:
 		rollback_cancelled = GFVariantData.get_option_bool(rollback_report, "cancelled")
 		rollback_timeout = GFVariantData.get_option_bool(rollback_report, "timeout")
 		rollback_attempted_count = GFVariantData.get_option_int(rollback_report, "attempted_count")
-		var timed_out: bool = not _last_wait_result.is_empty() and _get_last_wait_status() == GFAsyncWaitUtility.STATUS_TIMEOUT
 		if timed_out and rollback_status == ROLLBACK_STATUS_COMPLETED:
 			rollback_status = ROLLBACK_STATUS_TIMEOUT
 			rollback_timeout = true
@@ -749,7 +749,11 @@ func _get_rollback_step_error(
 ) -> String:
 	var undo_successful: bool = true
 	var undo_reached_terminal: bool = (_last_wait_result.is_empty() or GFVariantData.get_option_bool(_last_wait_result, "completed"))
-	if undo_reached_terminal and step is GFUndoableCommand:
+	if (
+		undo_reached_terminal
+		and step is GFUndoableCommand
+		and history_context != null
+	):
 		var command: GFUndoableCommand = step
 		undo_successful = command.is_undo_successful(result, history_context)
 	var result_error: String = _get_step_error(result)
