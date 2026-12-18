@@ -307,19 +307,18 @@ func run(p_steps: Array = []) -> void:
 		var result: Variant = _execute_step(step)
 		if _cancel_requested:
 			break
+		var step_record: Dictionary = { "step": step, "context": null }
 		if _should_wait_for_step(step, result):
 			var result_signal: Signal = result
-			result = await _await_signal_result_safely(result_signal)
+			result = await _await_signal_result_safely(
+				result_signal,
+				_pin_step_context.bind(step_record)
+			)
 			if _cancel_requested:
 				break
+		else:
+			_pin_step_context(step_record)
 		_current_step = null
-		# 在完成或失败通知前固定本次执行的版本。同一实例再次执行也有独立条目。
-		var history_context: GFUndoableCommand.HistoryContext
-		var completed: Object = _get_valid_step_object(step)
-		if completed is GFUndoableCommand:
-			var command: GFUndoableCommand = completed
-			if GFUndoableCommand.snapshot_ready_for_framework(command):
-				history_context = command.current_context_for_framework()
 		var step_error: String = _get_step_error(result)
 		if not step_error.is_empty():
 			failed = true
@@ -340,12 +339,12 @@ func run(p_steps: Array = []) -> void:
 			)
 			if stop_on_error:
 				if rollback_on_failure and _should_compensate_failed_step(step, result):
-					completed_steps.append({ "step": step, "context": history_context })
+					completed_steps.append(step_record)
 				break
 			continue
 
 		step_completed.emit(index, step)
-		completed_steps.append({ "step": step, "context": history_context })
+		completed_steps.append(step_record)
 		succeeded_count += 1
 		results.append(
 			_make_step_report(
@@ -774,20 +773,33 @@ func _get_valid_step_object(step: Variant) -> Object:
 	return _INSTANCE_GUARD._get_live_object(step)
 
 
-## 等待 Signal payload 并应用取消、超时和时钟配置；保存等待报告并规范化完成参数。
+## 在同步返回或收到完成信号时固定本次执行。未就绪的步骤不能借用后来捕获的快照。
+## [br]
+## @api private
+func _pin_step_context(step_record: Dictionary) -> void:
+	var completed: Object = _get_valid_step_object(step_record["step"])
+	if completed is GFUndoableCommand:
+		var command: GFUndoableCommand = completed
+		if GFUndoableCommand.snapshot_ready_for_framework(command):
+			step_record["context"] = command.current_context_for_framework()
+
+
+## 等待 Signal payload 并应用取消、超时和时钟配置，保存等待报告并规范化完成参数。
 ## [br]
 ## @api private
 ## [br]
-func _await_signal_result_safely(result_signal: Signal) -> Variant:
-	var wait_result: Dictionary = await (
-		_GF_ASYNC_WAIT_SUPPORT.await_signal_payload_safely(
-			result_signal,
-			_should_continue_waiting,
-			_get_time_utility(),
-			signal_timeout_seconds,
-			signal_timeout_respects_time_scale,
-			"[GFCommandSequence][command_sequence.signal_wait_timeout] Signal wait timed out; the sequence marked the current step as failed."
-		)
+func _await_signal_result_safely(result_signal: Signal, on_payload: Callable = Callable()) -> Variant:
+	var wait_result: Dictionary = await _GF_ASYNC_WAIT_SUPPORT.await_signal_state(
+		result_signal,
+		{
+			"capture_payload": true,
+			"on_payload": on_payload,
+			"should_continue": _should_continue_waiting,
+			"time_utility": _get_time_utility(),
+			"timeout_seconds": signal_timeout_seconds,
+			"respect_time_scale": signal_timeout_respects_time_scale,
+			"timeout_warning": "[GFCommandSequence][command_sequence.signal_wait_timeout] Signal wait timed out; the sequence marked the current step as failed.",
+		}
 	)
 	_last_wait_result = wait_result.duplicate(true)
 	if not GFVariantData.get_option_bool(wait_result, "completed"):

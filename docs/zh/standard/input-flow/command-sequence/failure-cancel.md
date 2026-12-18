@@ -32,7 +32,7 @@
 
 默认策略会继续执行后续步骤。开启 `stop_on_error` 后，序列在失败时停止；开启 `rollback_on_failure` 后，序列会逆序调用已完成步骤的 `undo()`。
 
-每次 `GFUndoableCommand` 执行返回结果后（异步步骤等到结果信号），序列在发出 `step_completed` 或 `step_failed` 之前固定本次撤销上下文。重复使用一个命令时，各次执行独立保留快照。补偿请求、`undo(context)` 和 `is_undo_successful(result, context)` 读取同一版本。通过 `context.get_snapshot()` 取得的是独立副本。命令自身的 `get_snapshot()` 仍表示最近一次捕获。捕获失败或未结束时，序列报告 `snapshot_not_ready`，不会取用旧版本。项目自有撤销数据仍由项目负责隔离。
+序列在 `GFUndoableCommand` 同步返回或收到异步结果信号时固定结果和本次撤销上下文。信号发射返回后立即开始的新捕获不会改变本次补偿。重复使用一个命令时，各次执行独立保留快照。补偿请求、`undo(context)` 和 `is_undo_successful(result, context)` 读取同一版本。通过 `context.get_snapshot()` 取得的是独立副本。命令自身的 `get_snapshot()` 仍表示最近一次捕获。捕获失败或未结束时，序列报告 `snapshot_not_ready`，不会取用旧版本。项目自有撤销数据仍由项目负责隔离。
 
 当回滚对象是 `GFUndoableCommand` 时，序列会与 `GFCommandHistoryUtility` 一样，把同步返回值或
 异步 Signal 的规范化 payload 传给 `is_undo_successful()`。该 hook 返回 `false` 时，

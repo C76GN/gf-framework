@@ -874,9 +874,15 @@ class ReusedMove extends GFUndoableCommand:
 		position += 10
 		var result: Dictionary = { "ok": position != fail_at, "rollback_required": true }
 		if asynchronous:
-			finished.emit.call_deferred(result)
+			_finish_and_recapture.call_deferred(result)
 			return finished
 		return result
+
+
+	func _finish_and_recapture(result: Dictionary) -> void:
+		finished.emit(result)
+		result["rollback_required"] = false
+		recapture()
 
 
 	func undo(context: HistoryContext) -> Variant:
@@ -938,8 +944,14 @@ func test_sequence_pins_each_execution_before_completion_and_failure_listeners()
 
 
 func test_sequence_never_reuses_the_last_good_snapshot_after_failed_capture() -> void:
+	for asynchronous: bool in [false, true]:
+		await _check_failed_capture(asynchronous)
+
+
+func _check_failed_capture(asynchronous: bool) -> void:
 	var move: ReusedMove = ReusedMove.new()
 	move.invalidate = true
+	move.asynchronous = asynchronous
 	move.fail_at = 20
 	var sequence: GFCommandSequence = GFCommandSequence.new([move]).with_failure_policy(true, true)
 	await sequence.run()
