@@ -1948,10 +1948,7 @@ func _write_xlsx_budget_fixture(
 		"xl/worksheets/sheet1.xml": worksheet,
 	}
 	if not shared_strings.is_empty():
-		entries["[Content_Types].xml"] = entries["[Content_Types].xml"].replace(
-			"</Types>",
-			'<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/></Types>'
-		)
+		entries["[Content_Types].xml"] = entries["[Content_Types].xml"].replace("</Types>", '<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/></Types>')
 		entries["xl/sharedStrings.xml"] = shared_strings
 		entries["xl/_rels/workbook.xml.rels"] = entries["xl/_rels/workbook.xml.rels"].replace("</Relationships>", '<Relationship Id="sst" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>')
 	var _tracked_path: String = _track_path(path)
