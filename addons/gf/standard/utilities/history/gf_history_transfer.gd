@@ -338,29 +338,26 @@ func is_current() -> bool:
 ## [br]
 ## @return 已读取的全部命令仍指向同一快照时为 true。
 func deliver() -> bool:
-	if restoring:
-		for stack: int in _inputs.size():
-			var commands: Array[Entry] = undo if stack == 0 else redo
-			for index: int in commands.size():
-				var entry: Entry = commands[index]
-				if not _check_ready(
-					entry.command,
-					stack,
-					index
-				):
-					return false
-				entry.bind_snapshot()
-	else:
-		var slot: int = 0
-		for stack: int in _inputs.size():
-			for index: int in _inputs[stack].size():
-				var entry: Entry = _inputs[stack][index]
-				var cmd: GFUndoableCommand = entry.command
-				if _versions[slot] != GFUndoableCommand.snapshot_revision_for_framework(cmd):
-					_locate(stack, index)
-					reject("source_changed")
-					return false
-				slot += 1
+	var slot: int = 0
+	for stack: int in _inputs.size():
+		var commands: Array = _inputs[stack]
+		if restoring:
+			commands = undo if stack == 0 else redo
+		for index: int in commands.size():
+			var entry: Entry = commands[index]
+			var cmd: GFUndoableCommand = entry.command
+			if restoring and not _check_ready(
+				cmd,
+				stack,
+				index
+			):
+				return false
+			if _versions[slot] != GFUndoableCommand.snapshot_revision_for_framework(cmd):
+				_locate(stack, index)
+				reject("source_changed")
+				return false
+			slot += 1
+	if not restoring:
 		if _inputs.size() == 1:
 			report["data"] = _saved_undo
 		else:
@@ -515,6 +512,7 @@ func _build_entry() -> void:
 	):
 		return
 	pending.bind_snapshot()
+	var _added: bool = _versions.append(GFUndoableCommand.snapshot_revision_for_framework(cmd))
 	var target: Array[Entry] = undo if _stack == 0 else redo
 	target.append(pending)
 	_next_entry()
@@ -562,14 +560,13 @@ class Entry extends GFUndoableCommand.HistoryOwnership:
 
 	# --- Godot 生命周期方法 ---
 
-	## 仅由 reserve() 在准入检查通过后创建。
+	## 仅由 reserve() 创建，准入成功后才交付。
 	## [br]
 	## @api framework_internal
 	## [br]
 	## @param cmd: 本次提交独占的命令。
 	func _init(cmd: GFUndoableCommand) -> void:
 		command = cmd
-		cmd._history_owner = weakref(self)
 
 
 	# --- 框架内部方法 ---
@@ -582,17 +579,15 @@ class Entry extends GFUndoableCommand.HistoryOwnership:
 	## [br]
 	## @return 仅未被其他历史持有时创建候选条目。
 	static func reserve(cmd: GFUndoableCommand) -> Entry:
-		if not GFUndoableCommand.can_submit_for_framework(cmd):
-			return null
-		return Entry.new(cmd)
+		var entry: Entry = Entry.new(cmd)
+		return entry if GFUndoableCommand.admit_for_framework(cmd, entry) else null
 
 
-	## 手动记录和构建器在提交时绑定快照，后续检查只补齐空载荷。
+	## 手动记录或单条构建完成时绑定一次，空载荷也是已交付的状态。
 	## [br]
 	## @api framework_internal
 	func bind_snapshot() -> void:
-		if _payload == null:
-			_payload = command._snapshot
+		_payload = command._snapshot
 
 
 	## 为本次业务回调选择条目自己的已提交数据。
@@ -668,7 +663,7 @@ class Invocation extends RefCounted:
 
 	# --- Godot 生命周期方法 ---
 
-	## 在可重入的依赖注入之前固定条目。
+	## 以注入完成后的版本为起点，执行期间没有新捕获则沿用原条目。
 	## [br]
 	## @api framework_internal
 	## [br]

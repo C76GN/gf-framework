@@ -1110,11 +1110,10 @@ func _prepare_history_action(
 	if not _top_ready(stack, undoing):
 		return null
 	var entry: _TRANSFER.Entry = stack[-1]
-	var action: _TRANSFER.Invocation = _TRANSFER.Invocation.new(entry)
 	_inject_command_dependencies(entry.command)
 	if not _is_history_operation_current(serial, lifecycle) or not entry.ready(undoing):
 		return null
-	return action
+	return _TRANSFER.Invocation.new(entry)
 
 
 ## 条目的存活期由预留和实际栈成员关系决定，独立于检查点或分帧导出持有的引用。

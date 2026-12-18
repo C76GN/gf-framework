@@ -85,12 +85,12 @@ var _pending: WeakRef
 ## @api private
 var _snapshot: SnapshotData
 
-## 已发布数据的版本，供分步保存识别命令在栈外被再次写入。
+## 版本 0 表示未设置。提交后有载荷（含显式 null）表示快照，无载荷表示自定义撤销。每次交付都递增。
 ## [br]
 ## @api private
 var _snapshot_revision: int = 0
 
-## 唯一的活动条目或提交预留，弱引用避免命令与历史互相保活。
+## 唯一的活动历史条目或序列运行，弱引用避免双方互相保活。
 ## [br]
 ## @api private
 var _history_owner: WeakRef
@@ -301,18 +301,24 @@ func get_snapshot() -> Variant:
 
 # --- 框架内部方法 ---
 
-## 历史记录、导入和新执行共用准入。同一实例只能属于一个活动条目。
+## 历史记录、导入和序列执行共用准入。一次序列运行可串行复用自己的命令。
 ## [br]
 ## @api framework_internal
 ## [br]
 ## @param cmd: 要发起新执行的命令。
 ## [br]
+## @param reservation: 本次预留的所有者，传 null 时只检查资格。
+## [br]
 ## @return 实例未被其他提交或活动条目占用时为 true。
-static func can_submit_for_framework(cmd: GFUndoableCommand) -> bool:
+static func admit_for_framework(cmd: GFUndoableCommand, reservation: HistoryOwnership = null) -> bool:
 	var owner: HistoryOwnership = cmd._history_owner.get_ref() if cmd._history_owner != null else null
 	if owner == null or not owner.active:
+		if reservation != null:
+			cmd._history_owner = weakref(reservation)
 		return true
-	push_error("[GFUndoableCommand][undoable_command.instance_in_history] This command instance is already reserved by a history operation or entry. Use a new instance.")
+	if owner == reservation:
+		return true
+	push_error("[GFUndoableCommand][undoable_command.instance_in_history] This command instance is already reserved by a history operation, entry or command sequence. Use a new instance.")
 	return false
 
 
@@ -326,7 +332,7 @@ static func can_submit_for_framework(cmd: GFUndoableCommand) -> bool:
 ## [br]
 ## @return 可以提交给架构时为 true。
 func _gf_begin_execution_scope(architecture: GFArchitecture, lifecycle_serial: int) -> bool:
-	return can_submit_for_framework(self) and super._gf_begin_execution_scope(architecture, lifecycle_serial)
+	return admit_for_framework(self) and super._gf_begin_execution_scope(architecture, lifecycle_serial)
 
 
 ## 捕获未成功且未确认自有撤销数据时，拒绝新记录和重做提交。
@@ -470,7 +476,7 @@ class SnapshotData extends RefCounted:
 		)
 
 
-## 预留从进入业务回调前开始，随条目在双栈间移动。检查点和导出引用不延长占用。
+## 预留从进入业务回调前开始，持续至序列结束或条目退出双栈。检查点和导出引用不延长占用。
 ## [br]
 ## @api framework_internal
 class HistoryOwnership extends RefCounted:

@@ -286,6 +286,7 @@ func run(p_steps: Array = []) -> void:
 	var run_steps: Array = (p_steps if not p_steps.is_empty() else steps).duplicate()
 	is_running = true
 	_cancel_requested = false
+	var reservation: GFUndoableCommand.HistoryOwnership = GFUndoableCommand.HistoryOwnership.new()
 	var stop_on_failure: bool = stop_on_error
 	var rollback_enabled: bool = stop_on_failure and rollback_on_failure
 	var completed_steps: Array[Dictionary] = []
@@ -306,7 +307,7 @@ func run(p_steps: Array = []) -> void:
 		if _cancel_requested:
 			break
 		_current_step = step
-		var result: Variant = _execute_step(step)
+		var result: Variant = _execute_step(step, reservation)
 		if _cancel_requested:
 			break
 		var step_record: Dictionary = { "step": step, "context": null } if rollback_enabled else {}
@@ -370,6 +371,7 @@ func run(p_steps: Array = []) -> void:
 		rollback_timeout = GFVariantData.get_option_bool(rollback_report, "timeout")
 		rollback_attempted_count = GFVariantData.get_option_int(rollback_report, "attempted_count")
 		rolled_back = true
+	reservation.active = false
 	is_running = false
 
 	last_run_report = {
@@ -451,9 +453,13 @@ func with_failure_policy(should_stop_on_error: bool = true, should_rollback_on_f
 ## [br]
 ## @api private
 ## [br]
-func _execute_step(step: Variant) -> Variant:
+func _execute_step(step: Variant, reservation: GFUndoableCommand.HistoryOwnership) -> Variant:
 	var step_object: Object = _get_valid_step_object(step)
 	if step_object != null:
+		if step_object is GFUndoableCommand:
+			var command: GFUndoableCommand = step_object
+			if not GFUndoableCommand.admit_for_framework(command, reservation):
+				return { "ok": false, "error": "instance_in_history" }
 		if step_object is GFSequenceStep:
 			if not _inject_step(step_object):
 				return null

@@ -22,7 +22,7 @@ var saved_data_array: Array = saved.data
 
 离线恢复示例显式使用 `try_set_snapshot_blocking()` 隔离无环纯数据并保留共享容器，拒绝运行时引用及循环。项目若把历史导出为 JSON 等值树格式，需要自行编码和重建共享关系。框架允许保存 `null`，因此捕获成功无法证明存档字段存在。下面的项目约定 `TakeDamageCommand.serialize(context)` 保存类型和受伤前的非负整数生命值，例如 `{"type": "TakeDamage", "snapshot": {"hp": 25}}`。构建器先检查字段存在性和业务形态，再执行捕获。
 
-使用 `deserialize_history(data, builder, budget)` 或 `deserialize_full_history(data, builder, budget)` 时，项目提供构建器还原具体命令。历史工具在注入依赖后检查每条命令，并在替换历史前复查全部候选。任一条目的快照仍在捕获、已取消或失败时，整次恢复被拒绝，原撤销栈和重做栈保持不变。若命令已用独立的差量或逆操作替代失败的快照，须先调用 `mark_custom_undo_ready()`。从未请求快照的命令仍由构建器保证可撤销。
+使用 `deserialize_history(data, builder, budget)` 或 `deserialize_full_history(data, builder, budget)` 时，项目提供构建器还原具体命令。跨行数据可在交付前组装。每条命令完成构建和依赖注入时，历史工具固定其撤销依据，区分未设置、快照（包括显式 `null`）与自定义撤销。后续构建若改写已交付的依据，即使再改回原值，提交前复查也会以 `source_changed` 拒绝整批候选。任一条目的快照仍在捕获、已取消或失败时，整次恢复被拒绝，原撤销栈和重做栈保持不变。若命令已用独立的差量或逆操作替代失败的快照，须先调用 `mark_custom_undo_ready()`。从未请求快照的命令仍由构建器保证可撤销。
 
 ```gdscript
 var history := Gf.get_utility(GFCommandHistoryUtility) as GFCommandHistoryUtility
