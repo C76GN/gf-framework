@@ -314,6 +314,7 @@ class Statement:
 	child: LocalClass | None = None
 	method: str | None = None  # None for a block, empty for an anonymous function.
 	callback_call: list[SourceToken] | None = None
+	in_loop: bool = False
 
 
 def punct(tokens: list[SourceToken], i: int, value: str) -> bool:
@@ -690,20 +691,36 @@ NO_ELEMENT = frozenset("""
 """.split()) | {name for name, rule in ARRAY_CALLBACKS.items() if rule.result == "scalar"}
 
 
+# One argument can be separated from its neighbour by an entire bind/call chain.
+# Keep spans in source coordinates so nested calls can be rendered inside out.
+_Arguments = tuple[tuple[int, int], ...]
+
+
+def argument_spans(tokens: list[SourceToken], left: int, end: int) -> _Arguments:
+	items = []
+	for i in _level(tokens, left):
+		if i >= end:
+			break
+		if punct(tokens, i, ","):
+			items.append((left, i))
+			left = i + 1
+	if left < end:
+		items.append((left, end))
+	return tuple(items)
+
+
 def _argument_vector(
-	tokens: list[SourceToken], groups: dict[int, int], left: int, end: int, levels: int,
-) -> tuple[int, int] | None:
-	"""Each callv unwraps one complete Array argument. Other expressions stay opaque."""
-	for _ in range(levels):
-		end -= int(punct(tokens, end - 1, ","))
-		left, end = ungroup(tokens, groups, left, end)
-		while end >= left + 3 and tokens[end - 2].value == "as" and tokens[end - 1].value in ("Array", "Variant"):
-			left, end = ungroup(tokens, groups, left, end - 2)
-		if not punct(tokens, left, "[") or groups.get(left) != end - 1:
-			return None
-		left += 1
-		end -= 1
-	return left, end
+	tokens: list[SourceToken], groups: dict[int, int], args: _Arguments,
+) -> _Arguments | None:
+	"""A vector dispatch unpacks exactly one complete Array expression."""
+	if len(args) != 1:
+		return None
+	left, end = ungroup(tokens, groups, *args[0])
+	while end >= left + 3 and tokens[end - 2].value == "as" and tokens[end - 1].value in ("Array", "Variant"):
+		left, end = ungroup(tokens, groups, left, end - 2)
+	if not punct(tokens, left, "[") or groups.get(left) != end - 1:
+		return None
+	return argument_spans(tokens, left + 1, end - 1)
 
 
 @dataclass(frozen=True)
@@ -713,9 +730,9 @@ class _Invocation:
 	start: int
 	target: tuple[int, int]
 	opening: int
-	close: int
 	stop: int
-	arguments: tuple[int, int] | None
+	inputs: tuple[tuple[int, int], ...]
+	arguments: _Arguments | None
 	dispatch: bool
 	unknown: bool
 
@@ -765,18 +782,21 @@ def _invocation(
 
 	start = _receiver_start(tokens, pairs, opening)
 	left, end = ungroup(tokens, groups, start, opening)
-	stop = close = groups[opening]
-	args: tuple[int, int] | None = opening + 1, close
+	stop = groups[opening]
+	inputs = [(opening + 1, stop)]
+	args: _Arguments | None = argument_spans(tokens, opening + 1, stop)
 	dispatched = unknown = False
 	while left < end:
 		if callable_cast(left, end):
 			left, end = ungroup(tokens, groups, left, end - 2)
 			continue
 		if (bound := bound_at(left, end)) is not None:
-			if args is None or args[0] != args[1]:
-				break
-			opening, close = bound, end - 1
-			args = _argument_vector(tokens, groups, opening + 1, close, int(tokens[bound - 1].value == "bindv"))
+			# Godot appends the outer bind first, after all immediate arguments.
+			inputs.append((bound + 1, end - 1))
+			extra = argument_spans(tokens, bound + 1, end - 1)
+			if tokens[bound - 1].value == "bindv":
+				extra = _argument_vector(tokens, groups, extra)
+			args = args + extra if args is not None and extra is not None else None
 			left, end = ungroup(tokens, groups, left, bound - 2)
 			continue
 		constructor = _callable_member(tokens, groups, left, end, scope)
@@ -796,11 +816,11 @@ def _invocation(
 			break
 		dispatched = True
 		if method == "callv" and args is not None:
-			args = _argument_vector(tokens, groups, *args, 1)
+			args = _argument_vector(tokens, groups, args)
 		left, end = receiver, stop_at
 	if left >= end or _receiver_start(tokens, pairs, end) != left:
 		return None
-	return _Invocation(start, (left, end), opening, close, stop, args, dispatched, unknown)
+	return _Invocation(start, (left, end), opening, stop, tuple(inputs), args, dispatched, unknown)
 
 
 def _callable_member(
@@ -824,19 +844,17 @@ def _method_name(tokens: list[SourceToken], groups: dict[int, int], scope: Scope
 
 def object_member(
 	tokens: list[SourceToken], groups: dict[int, int], scope: Scope,
-	method: str, arguments: tuple[int, int] | None,
-) -> tuple[str, tuple[int, int] | None] | None:
-	"""Decode an Object dispatch only after its receiver has been identified."""
+	method: str, arguments: _Arguments | None,
+) -> tuple[str, _Arguments | None] | None:
+	"""Object forwarding consumes a name before unpacking any callv vector."""
 	target = None
-	while arguments is not None and method in ("call", "callv"):
-		first, last = arguments
-		comma = next((i for i in _level(tokens, first) if i < last and punct(tokens, i, ",")), last)
-		name = _method_name(tokens, groups, scope, first, comma)
+	while arguments and method in ("call", "callv"):
+		name = _method_name(tokens, groups, scope, *arguments[0])
 		if not name:
 			break
-		# The outer dispatch consumes one name. A forwarded callv additionally
-		# consumes one argument vector, never the next method name as a value.
-		arguments = _argument_vector(tokens, groups, min(comma + 1, last), last, int(method == "callv"))
+		arguments = arguments[1:]
+		if method == "callv":
+			arguments = _argument_vector(tokens, groups, arguments)
 		method = name
 		target = method, arguments
 	return target
@@ -853,14 +871,11 @@ def immediate_calls(
 	pairs = _postfix_pairs(tokens)
 	groups = {left: end for end, left in pairs.items()}
 	omit: set[int] = set()
-	opaque: set[int] = set()
 	replacements: dict[int, SourceToken | tuple[SourceToken, ...]] = {}
 
 	def render(start: int, end: int) -> list[SourceToken]:
 		result: list[SourceToken] = []
 		for i in range(start, end):
-			if i in opaque:
-				result.append(SourceToken("opaque", "", tokens[i].line))
 			if i not in omit:
 				item = replacements.get(i, tokens[i])
 				result.extend(item if isinstance(item, tuple) else (item,))
@@ -929,15 +944,28 @@ def immediate_calls(
 				replacements[end - 1] = replace(tokens[end - 1], dispatch="call" if call.arguments is not None else "callv")
 		else:
 			continue
-		omit.update(range(call.start, left))
-		omit.update(range(end, call.opening))
-		omit.update(range(call.close + 1, call.stop + 1))
-		if call.arguments is None:
-			opaque.add(call.opening + 1)
+		# Materialize before omitting the bind wrappers that contain these spans.
+		arguments: list[SourceToken] = []
+		if call.arguments is not None:
+			for first, last in call.arguments:
+				if arguments:
+					arguments.append(SourceToken("punctuation", ",", tokens[first].line))
+				arguments.extend(render(first, last))
 		else:
-			first, last = call.arguments
-			omit.update(range(call.opening + 1, first))
-			omit.update(range(last, call.close))
+			# Keep opaque inputs visible to the independent reference scan.
+			arguments.append(SourceToken("opaque", "", line))
+			for first, last in call.inputs:
+				if first < last:
+					if len(arguments) > 1:
+						arguments.append(SourceToken("punctuation", ",", line))
+					arguments.extend(render(first, last))
+		omit.update(range(call.start, left))
+		omit.update(range(end, call.stop))
+		# A dynamic constructor already supplies the opening and method argument.
+		if constructor and not method:
+			replacements[call.stop] = (*arguments, tokens[call.stop])
+		else:
+			replacements[call.stop] = (tokens[call.opening], *arguments, tokens[call.stop])
 	return render(0, len(tokens))
 
 
@@ -1380,12 +1408,86 @@ def statements(
 			linked |= isinstance(base, LocalClass)
 	if linked:
 		_bind_fields(fields, lookup)
-	previous: Scope | None = None
-	for stmt, scope in result:
-		while previous is not None and previous is not scope and previous is not scope.parent:
+	yield from _flow(result)
+
+
+def _repeat(header: list[SourceToken]) -> str:
+	"""Only a statically non-singleton iterable proves a second iteration."""
+	if header[0].value == "for":
+		start = next((i + 1 for i, token in enumerate(header) if token.value == "in"), len(header))
+		end = len(header) - 1
+		groups = {left: right for right, left in _postfix_pairs(header).items()}
+		start, end = ungroup(header, groups, start, end)
+		if punct(header, start, "[") and groups.get(start) == end - 1:
+			return "certain" if len(argument_spans(header, start + 1, end - 1)) > 1 else ""
+		if start + 1 == end and header[start].kind == "integer" and header[start].value.isdecimal():
+			return "" if header[start].value.lstrip("0") in ("", "1") else "certain"
+	return "possible"
+
+
+def _back_edge(
+	body: list[tuple[Statement, Scope]], repeat: str, parameters: dict[str, Binding],
+) -> Iterator[tuple[Statement, Scope]]:
+	"""Revisit a suite once with loop-carried bindings, never recursively unroll nested loops."""
+	first = body[0][1]
+	parent = first.parent
+	if parent is None or not (first.rebound or first.writes):
+		return
+	for stmt, scope in body:
+		if stmt.tokens[0].value in ("break", "return", "continue"):
+			if scope is first and stmt.tokens[0].value != "continue":
+				return
+			repeat = "possible"
+	# Start with a fresh lexical scope. Loop-local declarations must not leak across iterations.
+	loop = replace(first, locals=parameters, writes={}, rebound=set(), types={})
+	for name in first.rebound:
+		value = first.locals[name]
+		loop.assign(name, value if repeat == "certain" else join_bindings(parent.resolve(name), value), explicit=False)
+	for name, value in first.writes.items():
+		owner = first.owner.declaring_class(name)
+		if isinstance(owner, LocalClass):
+			loop.writes[name] = value if repeat == "certain" else join_bindings(parent.member(name, owner), value)
+	scopes = {first: loop}
+	previous = loop
+	for stmt, original in body:
+		if original not in scopes:
+			scopes[original] = replace(
+				original, parent=scopes[original.parent], locals={}, writes={}, types={}, rebound=set(),
+			)
+		current = scopes[original]
+		while previous is not current and previous is not current.parent:
 			previous.merge_into_parent()
 			previous = previous.parent
+		yield stmt, current
+		previous = current
+
+
+def _flow(result: list[tuple[Statement, Scope]]) -> Iterator[tuple[Statement, Scope]]:
+	"""Merge suites on exit, including the last loop in a function or file."""
+	previous: Scope | None = None
+	loops: dict[Scope, tuple[int, str, dict[str, Binding]]] = {}
+	for index in range(len(result) + 1):
+		scope = result[index][1] if index < len(result) else None
+		while previous is not None and previous is not scope and (scope is None or previous is not scope.parent):
+			if previous in loops:
+				start, repeat, parameters = loops.pop(previous)
+				yield from _back_edge(result[start:index], repeat, parameters)
+			previous.merge_into_parent()
+			previous = previous.parent
+		if scope is None:
+			break
+		if index and scope.parent is previous and scope is not previous:
+			header = result[index - 1][0].tokens
+			if header[0].value in ("for", "while") and (repeat := _repeat(header)):
+				loops[scope] = index, repeat, {}
+		stmt = result[index][0]
+		stmt.in_loop = bool(loops)
 		yield stmt, scope
+		if scope in loops and loops[scope][0] == index:
+			header = result[index - 1][0].tokens
+			if header[0].value == "for":
+				name = header[1].value
+				loops[scope][2][name] = scope.locals.get(name, "")
 		previous = scope
 
 

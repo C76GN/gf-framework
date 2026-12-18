@@ -100,6 +100,10 @@ AutoLoad 的项目名称可以与目录中的所有者不同。若 `Service` 绑
 
 `get_node_and_resource(path)` 返回的三个位置分别是节点、资源和剩余路径。只有第一个位置沿用节点查找规则。例如 `get_tree().root.get_node_and_resource(^"Gf").front()` 可以定位到已配置的 AutoLoad。数组的 `map` 按单个返回表达式判断新元素的来源，`[self].map(func(x): return Gf)` 产生 `Gf`，`[Gf].map(func(x): return x)` 保留输入。
 
+立即调用把调用点的参数放在前面，再从外向内追加各次 `bind` 或 `bindv` 的参数。`callv` 每次只展开一层确定的参数数组。把同一组实参拆到绑定和调用两处，不改变检查结果。
+
+循环体内回写的外层别名和实例字段会参与下一轮入口的判断。明确有第二轮的字面数组会复核回写后的接收者。迭代次数或赋值路径不确定时合并来源，保留有风险的未决引用。`strict` 阻断，`report` 告警并返回 `complete=false`。检查器不会按数组长度展开循环，也不推演任意次迭代才能得到的业务状态。
+
 立即调用先确定接收者，再区分对象按名称调用方法和 Callable 转发实参。例如 `(get_node)("/root/Gf")`、`(get_node).callv(["/root/Gf"])` 和直接调用按同一条规则查找节点。`([Gf].front)()` 保留元素的来源，`Callable(Gf, &"has_architecture").call()` 与直接调用对应同一个成员。用 `Callable.create()` 构造、显式转为 `Callable`，或先绑定参数再立即调用时，也按接收者和转发的实参判断。`call(&"get_node", "/root/Gf")` 和显式写出 `self.call` 的结果相同。字段保存了 GF 对象时，`service.call("has_architecture")` 和 `self.service.callv("has_architecture", [])` 指向同一成员。项目自身的同名方法不会因名称相同被拒绝。已知是 GF 对象但方法名动态时，报告未决并设置 `complete=false`，`strict` 阻断，`report` 告警。此规则只解析同一表达式里的立即调用，不执行项目工厂或任意业务反射。
 
 | 原生数组方法 | 回调读取的对象 | 结果如何传递 |

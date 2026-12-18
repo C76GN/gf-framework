@@ -3116,6 +3116,46 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 				self.assertEqual((code, stats["complete"]), (int(bool(denied) or mode == "strict"), not unresolved))
 				self.assertEqual((stats["violation_count"], stats["unresolved_count"]), (denied, unresolved))
 
+	def test_module_api_combines_immediate_and_bound_arguments_and_revisits_loop_inputs(self) -> None:
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		header = 'extends Node\nfunc has_architecture(): return true\nfunc run(items):\n'
+		check = "svc.has_architecture()"
+		positive = (
+			'Callable(self, &"call").bind("/root/Gf").call(&"get_node").has_architecture()',
+			'self.callv.bind(["/root/Gf"]).call("get_node").has_architecture()',
+			'self.call.bindv(["/root/Gf"]).callv(["get_node"]).has_architecture()',
+			'([self, Gf].slice).bind(2).call(1).front().has_architecture()',
+			'([self, Gf].slice).bind(1).bindv([2]).callv([1]).front().has_architecture()',
+			f'var svc = self\nfor i in [1, 2]:\n\t{check}\n\tsvc = Gf',
+		)
+		local = (
+			'([Gf, self].slice).bind(2).call(1).front().has_architecture()',
+			f'var svc = self\nfor i in [1]:\n\t{check}\n\tsvc = Gf',
+			f'var svc = self\nfor i in [1, 2]:\n\t{check}\n\tsvc = Gf\n\tsvc = self',
+			f'var svc = self\nfor i in [1, 2]:\n\t{check}\n\tsvc = self',
+			f'var svc = Gf\nfor i in [1, 2]:\n\tsvc = self\n\t{check}',
+			f'var svc = self\nfor i in [1, 2]:\n\t{check}\n\tsvc = Gf\n\tbreak',
+		)
+		uncertain = (
+			f'var svc = self\nfor i in items:\n\t{check}\n\tsvc = Gf',
+			f'var svc = self\nwhile items:\n\t{check}\n\tsvc = Gf',
+			f'var svc = self\nfor i in [1, 2]:\n\t{check}\n\tif items:\n\t\tsvc = Gf',
+		)
+		for mode in ("strict", "report"):
+			rule = {"default": "allow", "deny": ["Gf.has_architecture"], "mode": mode}
+			for body in positive + local + uncertain:
+				with self.subTest(mode=mode, body=body):
+					self._audit_fixture(header + "\t" + body.replace("\n", "\n\t") + "\n", rule)
+					output = io.StringIO()
+					with contextlib.redirect_stdout(output):
+						code = cli.main(["validate", "--project-root", str(self.project_root)])
+					stats = json.loads(output.getvalue())["module_api_analysis"]["modules"][0]
+					self.assertEqual(code, int(body in positive or (body in uncertain and mode == "strict")))
+					self.assertEqual(stats["complete"], body not in uncertain)
+					self.assertEqual(stats["violation_count"], int(body in positive))
+					self.assertEqual(stats["unresolved_count"], int(body in uncertain))
+
 	def test_module_api_project_autoload_shadows_catalog_default_for_symbols_and_paths(self) -> None:
 		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
 			stream.write('\n[autoload]\nGf="*res://local.gd"\nService="*res://addons/gf/kernel/core/gf.gd"\n')

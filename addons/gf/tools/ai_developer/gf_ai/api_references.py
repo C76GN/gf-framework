@@ -14,8 +14,8 @@ from typing import Any
 
 from .dependencies import SourceToken
 from .gdscript_scopes import (
-	NODE, NODE_LOOKUPS, NODE_TYPES, Binding, LocalClass, NodePath, ParameterDefault, Scope,
-	assignment_position, assignment_target, bindings, constant_type, grouping, immediate_calls,
+	NODE, NODE_LOOKUPS, NODE_TYPES, Binding, LocalClass, NodePath, ParameterDefault, Scope, Statement,
+	argument_spans, assignment_position, assignment_target, bindings, constant_type, grouping, immediate_calls,
 	index_key, join_bindings, node_result_arrays, object_member, parameter_default, parentheses,
 	property_name, property_write, punct, receiver_bounds, statements, string_constant, string_expression, ungroup,
 )
@@ -698,10 +698,8 @@ class Resolver:
 				bindings[index] = candidate
 			return bindings
 
-		for stmt, scope in statements(
-			text, lookup, self._declared_instance, self._array_method,
-			sources=self._sources if self._source_only else None,
-		):
+		def scan(stmt: Statement, scope: Scope) -> Iterator[Reference]:
+			nonlocal previous, pending, match_subject, match_items
 			if scope.parent is previous:
 				scope.match_subject = match_subject
 				scope.match_items = match_items
@@ -799,7 +797,7 @@ class Resolver:
 						yield self._member(tokens, groups, scope, token.line, owner, access.end)
 
 			if scope.class_body:
-				continue
+				return
 			# Only a constant declaration can propagate another constant's string token.
 			if isinstance(alias, SourceToken) and not any(tokens[i - 1].value == "const" for i in declarations):
 				alias = ""
@@ -820,6 +818,24 @@ class Resolver:
 			if target != "" and scope.assign(target, alias, explicit=assignment != 1):
 				if origin := self._origin(alias):
 					yield Reference(tokens[max(assignment, 0)].line, origin, "dynamic_member", origin)
+
+		# Each source occurrence counts once even if its scope has a second entry.
+		seen: dict[int, set[Reference]] = {}
+		for stmt, scope in statements(
+			text, lookup, self._declared_instance, self._array_method,
+			sources=self._sources if self._source_only else None,
+		):
+			if not stmt.in_loop:
+				yield from scan(stmt, scope)
+				continue
+			prior = seen.get(id(stmt))
+			current: set[Reference] = set()
+			for reference in scan(stmt, scope):
+				if not prior or reference not in prior:
+					yield reference
+				current.add(reference)
+			if current:
+				seen.setdefault(id(stmt), set()).update(current)
 
 	def _lookup(
 		self, tokens: list[SourceToken], i: int, groups: dict[int, int], source_path: str,
@@ -923,7 +939,7 @@ class Resolver:
 		# A callback parameter or nested selection may acquire its identity only
 		# after the native operation has delivered the value to its consumer.
 		if punct(tokens, pos + 2, "(") and pos + 2 in groups:
-			arguments = (pos + 3, groups[pos + 2])
+			arguments = argument_spans(tokens, pos + 3, groups[pos + 2])
 			if target := object_member(tokens, groups, scope, member, arguments):
 				member = target[0]
 		if member in NODE_LOOKUPS and owner in self.autoloads:
