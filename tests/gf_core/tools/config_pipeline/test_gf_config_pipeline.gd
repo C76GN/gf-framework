@@ -2369,6 +2369,12 @@ func test_strict_xlsx_export_rejects_ambiguous_sources_and_keeps_the_last_good_r
 
 
 func test_xlsx_optional_shared_string_requires_an_index_before_publication() -> void:
+	for strict: bool in [false, true]:
+		for structured: bool in [false, true]:
+			_check_optional_shared_string(strict, structured)
+
+
+func _check_optional_shared_string(strict: bool, structured: bool) -> void:
 	var root: String = "user://gf_optional_cell_" + GFUuid.generate_v4()
 	var rows: Array[PackedStringArray] = [
 		PackedStringArray(
@@ -2400,7 +2406,27 @@ func test_xlsx_optional_shared_string_requires_an_index_before_publication() -> 
 	profile.output_path = _track_path(root + ".tres")
 	profile.sources.append(source)
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
-	var options: Dictionary = { "strict": true, "write_manifest": false }
+	var options: Dictionary = { "strict": strict, "write_manifest": false }
+	if structured:
+		source.parse_options = {
+			"layout": {
+				"header_rows": [1],
+				"columns": [
+					{
+						"column": 1,
+						"path": ["id"],
+					},
+					{
+						"column": 2,
+						"path": ["name"],
+					},
+					{
+						"column": 3,
+						"path": ["power"],
+					},
+				],
+			},
+		}
 	var cells: Array[String] = [
 		'<c r="B2" t="s"><v>1</v></c>',
 		'<c r="B2" t="s"/>',
