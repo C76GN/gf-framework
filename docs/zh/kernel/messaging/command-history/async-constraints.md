@@ -14,18 +14,22 @@ await history.redo_async()
 
 ## 结果钩子与迁移 {#result-hooks}
 
-GF 13 中，首次执行的 `should_record()`、撤销的 `is_undo_successful()` 和重做的 `is_redo_successful()` 使用同一种结果。同步命令直接传递返回值。对于返回 `Signal` 的异步命令，历史工具等到完成后再传入以下参数。
+GF 13 的结果钩子均接收两个参数。`should_record(result, context)` 的上下文来自首次执行的终态捕获。`is_undo_successful(result, context)` 和 `is_redo_successful(result, context)` 分别与本次 `undo(context)` 和重做的 `execute(context)` 共用原条目上下文。
+
+第一个参数 `result` 描述实际执行结果。同步命令直接传递返回值。对于返回 `Signal` 的异步命令，历史工具等到完成后再传入以下参数。
 
 - Signal 无参数时传入 `null`；
 - 只有一个参数时直接传入该值；
 - 有两个至 16 个参数时传入保持发射顺序的 `Array`；
 - 超过 16 个参数时发出 warning，并只保留前 16 个。
 
-**迁移**　原先在 `should_record()` 中检查原始 `Signal` 的命令，应改为检查完成参数。例如只接受布尔成功值时使用 `return result is bool and result`。对外的 `await history.execute_command(command)` 仍返回 `execute()` 原本返回的值，异步时为原始 `Signal`。
+**迁移**　覆写钩子时须声明 `context: GFUndoableCommand.HistoryContext`，即使没有读取它。原先在 `should_record` 中检查原始 `Signal` 的命令，应改为检查完成参数。例如只接受布尔成功值时使用 `return result is bool and result`。对外的 `await history.execute_command(command)` 仍返回 `execute()` 原本返回的值，异步时为原始 `Signal`。
 
 需要携带更多字段时，应把它们封装进单个类型化 Result 或 `Dictionary` payload 后再发射，不要依赖超宽 Signal 参数列表。
 
-`is_undo_successful(result)` 或 `is_redo_successful(result)` 返回 `true` 后，历史工具才会移动命令并执行容量裁剪；返回 `false` 时，命令回到来源栈原位置，另一侧栈完全不变。默认 hook 返回 `true`，所以无参数 Signal 和未声明失败语义的命令保持默认成功。
+例如，重做读入快照 `10`，执行时捕获 `42` 并在完成信号返回后另行捕获 `999`。结果钩子仍读到 `10`。成功后撤销使用 `42`，拒绝时重做栈保留 `10`。`999` 只影响命令当前的 `get_snapshot()`。
+
+`is_undo_successful(result, context)` 或 `is_redo_successful(result, context)` 返回 `true` 后，历史工具才会移动命令并执行容量裁剪；返回 `false` 时，命令回到来源栈原位置，另一侧栈完全不变。默认 hook 返回 `true`，所以无参数 Signal 和未声明失败语义的命令保持默认成功。
 
 ## 等待与并发限制 {#concurrency}
 

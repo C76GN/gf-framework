@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFUndoableCommand" path="addons/gf/standard/command/gf_undoable_command.gd" module="standard" extends="GFCommand" classDigest="535963ee0d64cc8459ea5b735078d92f5f6362dfb3132974af75e6f4287b19d7">
+<class name="GFUndoableCommand" path="addons/gf/standard/command/gf_undoable_command.gd" module="standard" extends="GFCommand" classDigest="e3e341eeb53c02948b3e4c50d4e144ab3e90cefd1c153e0f987451f7a125eb97">
 	<description>GFUndoableCommand: 可撤销命令的抽象基类。
 继承自 GFCommand，在标准命令的基础上新增撤销能力。
 子类可在修改业务数据前同步或分步保存快照，
@@ -86,7 +86,7 @@
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">_execute_result: 同步返回值，或异步完成 Signal 的规范化 payload；异步最多捕获 16 个参数。</tag>
-				<tag name="param">_context: 本次历史操作的只读上下文。</tag>
+				<tag name="param">_context: 与重做 execute() 共用的原条目上下文。新捕获仅在重做提交后用于撤销。</tag>
 				<tag name="return">返回 false 或新捕获未就绪时保留原重做栈位置。改用自有撤销数据须调用 mark_custom_undo_ready()。</tag>
 				<tag name="schema">_execute_result: Direct execute() result, null for a no-argument completion Signal, one emitted value, or an Array containing the first 2 to 16 emitted values.</tag>
 				<tag name="since">10.0.0</tag>

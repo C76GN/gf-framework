@@ -170,7 +170,7 @@ func is_undo_successful(_undo_result: Variant, _context: HistoryContext) -> bool
 ## [br]
 ## @param _execute_result: 同步返回值，或异步完成 Signal 的规范化 payload；异步最多捕获 16 个参数。
 ## [br]
-## @param _context: 本次历史操作的只读上下文。
+## @param _context: 与重做 execute() 共用的原条目上下文。新捕获仅在重做提交后用于撤销。
 ## [br]
 ## @return 返回 false 或新捕获未就绪时保留原重做栈位置。改用自有撤销数据须调用 mark_custom_undo_ready()。
 ## [br]

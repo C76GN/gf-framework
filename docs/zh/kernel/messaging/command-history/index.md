@@ -6,11 +6,11 @@
 
 ## 执行与记录
 
-`await history.execute_command(command)` 负责调用 `execute()`，完成后根据 `should_record(result)` 决定是否压栈。`history.record(command)` 只记录一条**已经执行完成**的命令，不执行命令，也不替调用方检查执行结果或 `should_record()`。
+`await history.execute_command(command)` 负责调用 `execute()`，完成后根据 `should_record(result, context)` 决定是否压栈。`history.record(command)` 只记录一条**已经执行完成**的命令，不执行命令，也不替调用方检查执行结果或 `should_record()`。
 
 二者应按提交方式择一使用：让历史工具执行时，不要先修改模型或调用 `command.execute()`，也不要随后再次 `record()`；由其他入口执行完成后补记历史时，调用方先确认成功，再调用一次 `record()`。重复应用可能重复发出事件、扣除资源或覆盖撤销所需的初值。
 
-异步命令发出完成信号时，框架同步固定结果、就绪状态和当前执行的撤销依据。信号返回后可开始独立捕获。`get_snapshot()` 可读到最新结果，历史条目和结果钩子仍使用本次终态固定的数据。
+异步命令发出完成信号时，框架同步固定结果、就绪状态和当前执行的撤销依据。信号返回后可开始独立捕获。`get_snapshot()` 可读到最新结果。重做时，`execute(context)` 和 `is_redo_successful(result, context)` 读取同一份原条目。只有重做成功才将终态固定的候选提交到撤销栈。
 
 每次编辑通过工厂创建新命令。任一服务的撤销、重做或导入候选条目仍持有该实例时，新提交会在业务执行前被拒绝。手动记录不回滚调用前的写入。命令、结果钩子和自定义导出通过 `GFUndoableCommand.HistoryContext` 读取本次条目，详见[迁移示例](../../../standard/input-flow/command-sequence/undo-history.md#custom-undo)。
 
