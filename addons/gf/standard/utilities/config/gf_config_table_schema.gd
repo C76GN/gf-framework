@@ -2369,12 +2369,18 @@ func _apply_row_location(
 	if not (field_locations is Dictionary) or field_name == &"":
 		return
 	var fields: Dictionary = GFVariantData.as_dictionary(field_locations)
-	var field_location: Variant = GFVariantData.get_option_value(fields, field_name)
-	if field_location is Dictionary:
-		_copy_context_fields(
-			context,
-			GFVariantData.as_dictionary(field_location)
-		)
+	# 平表使用原始列名。结构化布局使用完整路径，字面键 a.b 与嵌套字段 a.b 的来源不同。
+	var key: String = String(field_name)
+	var location: Dictionary = GFVariantData.get_option_dictionary(fields, field_name)
+	if not key.is_valid_identifier():
+		if location.has("field_segments"):
+			location = {}
+		var path: String = GFConfigTypeCompiler.format_field_path([key])
+		var structured: Dictionary = GFVariantData.get_option_dictionary(fields, path)
+		if structured.has("field_segments"):
+			location = structured
+	if not location.is_empty():
+		_copy_context_fields(context, location)
 
 
 ## 把字段值追加到 field_name 对应的收集数组。

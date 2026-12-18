@@ -3047,6 +3047,94 @@ func _check_default_flags(profile: GFConfigPipelineProfile) -> void:
 		)
 
 
+func test_xlsx_structured_boolean_uses_its_own_location_with_literal_field_names() -> void:
+	var root: String = "user://gf_flag_location_" + GFUuid.generate_v4()
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.table_name = &"flags"
+	var schema: GFConfigTableSchema = GFConfigTableSchema.new()
+	schema.table_name = &"flags"
+	schema.coerce_values = true
+	schema.fail_on_coerce_error = true
+	var flag: GFConfigTableColumn = _make_column(&"allow-ai", GFConfigTableColumn.ValueType.BOOL)
+	schema.columns = [_make_column(&"id", GFConfigTableColumn.ValueType.INT), flag]
+	source.schema = schema
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = &"flags"
+	profile.sources.append(source)
+	profile.output_path = _track_path(root + ".tres")
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var rows: Array[PackedStringArray] = [
+		PackedStringArray(["id", "value"]),
+		PackedStringArray(["KEY", "INPUT"]),
+	]
+	var xml: String = _xlsx_sheet_xml(rows)
+	var cases: Dictionary = {
+		't="n"><v>1e0</v>': true,
+		't="inlineStr"><is><t>1.0</t></is>': false,
+		't="inlineStr"><is><t>on</t></is>': true,
+	}
+	for key: String in ["allow-ai", "flag.valid"]:
+		flag.field_name = StringName(key)
+		if key == "flag.valid":
+			flag.type_definition = GFConfigTypeDefinition.new()
+			flag.type_definition.scalar_type = GFConfigTableColumn.ValueType.BOOL
+		source.parse_options = {
+			"layout": {
+				"header_rows": [1],
+				"columns": [
+					{
+						"column": 1,
+						"path": ["id"],
+					},
+					{
+						"column": 2,
+						"path": [key],
+					},
+				],
+			},
+		}
+		for id_cell: String in ['t="n"><v>1</v>', 't="inlineStr"><is><t>1</t></is>']:
+			var sheet: String = xml.replace('t="inlineStr"><is><t>KEY</t></is>', id_cell)
+			for cell: String in cases:
+				var accepted: bool = cases[cell]
+				source.source_path = _write_xlsx_with_xml_overrides(
+					root + ".xlsx",
+					"Items",
+					rows,
+					{ "worksheet": sheet.replace('t="inlineStr"><is><t>INPUT</t></is>', cell) }
+				)
+				for strict: bool in [false, true]:
+					var options: Dictionary = { "strict": strict, "write_manifest": false }
+					var old: String = FileAccess.get_sha256(profile.output_path) if FileAccess.file_exists(profile.output_path) else ""
+					var dry: Dictionary = pipeline.export_profile(
+						profile,
+						options.merged({ "dry_run": true })
+					)
+					assert_eq(
+						GFVariantData.get_option_bool(dry, "success"),
+						accepted,
+						cell
+					)
+					var saved: Dictionary = pipeline.export_profile(profile, options)
+					assert_eq(
+						GFVariantData.get_option_bool(saved, "success"),
+						accepted,
+						cell
+					)
+					if not accepted:
+						assert_eq(
+							FileAccess.get_sha256(profile.output_path),
+							old
+						)
+					var row: Dictionary = _load_database_resource(profile.output_path).tables[0].records[0]
+					assert_true(
+						is_same(
+							row.get(key),
+							true
+						)
+					)
+
+
 func test_xlsx_keeps_native_numbers_distinct_from_text_only_for_boolean_conversion() -> void:
 	var root: String = "user://gf_native_flag_" + GFUuid.generate_v4()
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()

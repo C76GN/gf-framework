@@ -98,6 +98,29 @@ func _init(options: Dictionary = {}) -> void:
 
 # --- 框架内部方法 ---
 
+## 布局、Schema 与类型编译共用字段位置键。特殊字段名按一个 JSON 字符串片段编码。
+## [br]
+## @api framework_internal
+## [br]
+## @param segments: 权威路径片段。
+## [br]
+## @schema segments: Ordered field names and integer indices.
+## [br]
+## @param prefix: 可选的显示前缀。
+## [br]
+## @return 保留字段边界的位置键。
+static func format_field_path(segments: Array, prefix: String = "") -> String:
+	var result: String = prefix
+	for segment: Variant in segments:
+		if segment is int:
+			result += "[%d]" % segment
+		elif str(segment).is_valid_identifier():
+			result += ("." if not result.is_empty() else "") + str(segment)
+		else:
+			result += "[%s]" % JSON.stringify(str(segment))
+	return result
+
+
 ## 取得明确传入的调用期会话；未传入时创建独立会话。
 ## [br]
 ## @api framework_internal
@@ -1787,15 +1810,8 @@ func _child(segments: Array, segment: Variant) -> Array:
 ## [br]
 ## @api private
 func _path_text(segments: Array) -> String:
-	var result: String = GFVariantData.get_option_string(_options, "field_path") if _segments(_options).is_empty() else ""
-	for segment: Variant in segments:
-		if segment is int:
-			result += "[%d]" % segment
-		elif str(segment).is_valid_identifier():
-			result += ("." if not result.is_empty() else "") + str(segment)
-		else:
-			result += "[%s]" % JSON.stringify(str(segment))
-	return result
+	var prefix: String = GFVariantData.get_option_string(_options, "field_path") if _segments(_options).is_empty() else ""
+	return format_field_path(segments, prefix)
 
 
 ## 结构化标量不允许通过 ANY 或无元素定义的容器逃逸类型检查。

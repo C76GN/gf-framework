@@ -769,6 +769,8 @@ func _collect_records() -> Dictionary:
 				return _result_failure()
 			record = {}
 			location = _cell_location(row_number, 1)
+			# 行锚点保留物理坐标，只有字段位置才能提供单元格类型。
+			var _removed: bool = location.erase("source_scalar_type")
 			location["fields"] = {}
 			location["row_index"] = records.size()
 			records.append(record)
@@ -1069,7 +1071,7 @@ func _record_location(
 	physical: Dictionary
 ) -> void:
 	var fields: Dictionary = location["fields"]
-	var field_path: String = _format_path(path)
+	var field_path: String = GFConfigTypeCompiler.format_field_path(path)
 	if fields.has(field_path):
 		return
 	var field_location: Dictionary = physical.duplicate()
@@ -1089,6 +1091,7 @@ func _header_location() -> Dictionary:
 		_header_rows[_header_rows.size() - 1],
 		1
 	)
+	var _removed: bool = location.erase("source_scalar_type")
 	location["fields"] = {}
 	for binding: Dictionary in _bindings:
 		var header_locations: Array = GFVariantData.get_option_array(binding, "header_locations")
@@ -1157,23 +1160,6 @@ func _add_header(path: Array) -> void:
 		var _appended: bool = _header.append(root)
 
 
-## 展示路径保留简单点号记法；特殊键用 JSON 字符串括号，精确段同时单独保存。
-## [br]
-## @api private
-func _format_path(path: Array) -> String:
-	var result: String = ""
-	for segment: Variant in path:
-		if segment is int:
-			result += "[%d]" % segment
-		elif segment is String:
-			var key: String = segment
-			if key.is_valid_identifier():
-				result += ("." if not result.is_empty() else "") + key
-			else:
-				result += "[" + JSON.stringify(key) + "]"
-	return result
-
-
 ## 将一基列号转换为 XLSX 风格地址，只描述物理位置而不参与解析。
 ## [br]
 ## @api private
@@ -1202,7 +1188,7 @@ func _fail(
 	if _failure.is_empty():
 		var context: Dictionary = location.duplicate()
 		if not path.is_empty():
-			context["field_path"] = _format_path(path)
+			context["field_path"] = GFConfigTypeCompiler.format_field_path(path)
 			context["field_segments"] = path.duplicate()
 		_failure = {
 			"success": false,
