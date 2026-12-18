@@ -3169,7 +3169,10 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 	def test_module_api_callable_copies_and_ordered_unbind_match_engine_dispatch(self) -> None:
 		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
 			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
-		header = 'extends Node\nfunc has_architecture(): return "local"\n'
+		header = (
+			'extends Node\nfunc has_architecture(): return "local"\n'
+			'class Local:\n\tfunc get_node(_path): return self\n\tfunc has_architecture(): return true\n'
+		)
 		cases = {
 			"denied": (
 				'Callable(get_node).call("/root/Gf").has_architecture()',
@@ -3180,6 +3183,18 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 				'var svc = Callable(get_node)\nsvc.call("/root/Gf").has_architecture()',
 				'var svc = self.get_node\nsvc.bindv(["/root/Gf"]).unbind(1).callv(["."]).has_architecture()',
 				'get_node.unbind(1).call(".", Gf.has_architecture()).has_architecture()',
+				'var svc = Callable(self, "get_node")\nsvc.call("/root/Gf").has_architecture()',
+				'var svc = Callable.create(self, &"get_node")\nsvc.call("/root/Gf").has_architecture()',
+				'var svc = get_node as Callable\nsvc.call("/root/Gf").has_architecture()',
+				'var svc = get_tree().root.get_node\nsvc.call("Gf").has_architecture()',
+				'var svc = get_tree().root.get_node_or_null\nsvc.call("Gf").has_architecture()',
+				'var svc = get_node.bindv(["/root/Gf"])\nsvc.call().has_architecture()',
+				'var svc = get_node.bind("/root/Gf")\nsvc.call().has_architecture()',
+				'var root_node = get_tree().root\nvar svc = root_node.get_node\nroot_node = self\nsvc.call("Gf").has_architecture()',
+				'var svc = Callable.create(get_tree().root, "get_node").bindv(["Gf"])\nCallable(svc).callv([]).has_architecture()',
+				'var svc = get_node.bind("/root/Gf")\nvar next = Callable(svc).unbind(1)\nnext.call(".").has_architecture()',
+				'var svc = get_node.unbind(1)\nsvc.call(".", Gf.has_architecture()).has_architecture()',
+				'var svc = get_node.unbind(1).bind(n)\nsvc.call("/root/Gf").has_architecture()',
 			),
 			"local": (
 				'Callable(get_node).call(".").has_architecture()',
@@ -3187,10 +3202,19 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 				'Callable(self, &"get_node").unbind(1).call(".", 1).has_architecture()',
 				'var svc = get_node\nsvc.call(".").has_architecture()',
 				'get_node.unbind(0).call(".").has_architecture()',
+				'var svc = get_node.unbind(1).bind("/root/Gf")\nsvc.call(".").has_architecture()',
+				'var svc = get_node.bind(".").unbind(1)\nsvc.call("/root/Gf").has_architecture()',
+				'var svc = Local.new().get_node\nsvc.call("/root/Gf").has_architecture()',
+				'var obj = Local.new()\nvar svc = Callable(obj, "get_node").bind("/root/Gf")\nsvc.call().has_architecture()',
 			),
 			"unresolved": (
 				'get_node.unbind(n).call("/root/Gf", 1).has_architecture()',
 				'var svc = get_node\nsvc.callv(n).has_architecture()',
+				'var svc = get_node.bind(n)\nsvc.call().has_architecture()',
+				'var svc = get_node.bindv(n)\nsvc.call().has_architecture()',
+				'var svc = Callable(n, "get_node")\nsvc.call("/root/Gf").has_architecture()',
+				'var svc = n.get_node.bind("/root/Gf")\nsvc.call().has_architecture()',
+				'n.get_node.call("/root/Gf").has_architecture()',
 			),
 		}
 		for mode in ("strict", "report"):

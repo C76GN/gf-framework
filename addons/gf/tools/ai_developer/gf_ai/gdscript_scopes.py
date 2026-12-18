@@ -7,6 +7,7 @@ from dataclasses import dataclass, field, replace
 from functools import cached_property
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
+from typing import TypeVar
 
 from . import dependencies
 from .dependencies import SourceToken
@@ -63,9 +64,11 @@ class ParameterDefault:
 
 @dataclass(frozen=True)
 class NodeMethod:
-	"""A verified native lookup captured from the current instance."""
+	"""A lookup retains the receiver and outer-to-inner argument operations at capture."""
 
 	name: str
+	receiver: LocalClass | str
+	operations: tuple[tuple[SourceToken, ...] | int | None, ...] = ()
 
 
 # Only immutable string constants retain their token. A string-valued variable can change between calls.
@@ -775,17 +778,97 @@ def _constructor_open(tokens: list[SourceToken], groups: dict[int, int], left: i
 	return opening if punct(tokens, opening, "(") and groups.get(opening) == end - 1 else None
 
 
-def callable_operand(
-	tokens: list[SourceToken], groups: dict[int, int], left: int, end: int,
-) -> tuple[int, int]:
-	"""Strip grouping and only the one-argument copy constructor, preserving the receiver."""
+_T = TypeVar("_T")
+
+
+def _apply_arguments(
+	args: tuple[_T, ...] | None, operation: tuple[_T, ...] | int | None, discarded: list[_T],
+) -> tuple[_T, ...] | None:
+	"""Each bind appends to the current vector. Unbind removes from that same vector."""
+	if args is None or operation is None:
+		return None
+	if isinstance(operation, tuple):
+		return args + operation
+	if not 0 <= operation <= len(args):
+		return None
+	if operation:
+		discarded.extend(args[-operation:])
+		return args[:-operation]
+	return args
+
+
+def _callable_operand(
+	tokens: list[SourceToken], pairs: dict[int, int], groups: dict[int, int], left: int, end: int,
+) -> tuple[int, int, list[tuple[int, int, _Arguments | int | None]]]:
+	"""Unwrap the same casts, copies and ordered argument transforms for captures and calls."""
+	operations: list[tuple[int, int, _Arguments | int | None]] = []
 	left, end = ungroup(tokens, groups, left, end)
-	while _constructor_open(tokens, groups, left, end) == left + 1:
-		operands = argument_spans(tokens, left + 2, end - 1)
-		if len(operands) != 1:
+	while left < end:
+		if end >= left + 3 and tokens[end - 2].value == "as" and tokens[end - 1].value == "Callable":
+			left, end = ungroup(tokens, groups, left, end - 2)
+			continue
+		if _constructor_open(tokens, groups, left, end) == left + 1:
+			operands = argument_spans(tokens, left + 2, end - 1)
+			if len(operands) == 1:
+				left, end = ungroup(tokens, groups, *operands[0])
+				continue
+		bound = pairs.get(end - 1, -1)
+		if bound < left + 3 or not punct(tokens, bound - 2, ".") or tokens[bound - 1].value not in ("bind", "bindv", "unbind"):
 			break
-		left, end = ungroup(tokens, groups, *operands[0])
-	return left, end
+		operands = argument_spans(tokens, bound + 1, end - 1)
+		method = tokens[bound - 1].value
+		operation: _Arguments | int | None
+		if method == "unbind":
+			operation = integer_literal(tokens, *ungroup(tokens, groups, *operands[0])) if len(operands) == 1 else None
+		else:
+			operation = _argument_vector(tokens, groups, operands) if method == "bindv" else operands
+		operations.append((bound + 1, end - 1, operation))
+		left, end = ungroup(tokens, groups, left, bound - 2)
+	return left, end, operations
+
+
+def captured_lookup(
+	tokens: list[SourceToken], start: int, scope: Scope, resolve: Callable[[list[SourceToken], Scope], Binding],
+) -> NodeMethod | None:
+	"""Resolve a complete local Callable, without re-evaluating its receiver or inputs on use."""
+	if start >= len(tokens) or tokens[-1].value not in (")", "Callable"):
+		# A bare method or alias is already resolved by the ordinary access walk.
+		return None
+	pairs = _postfix_pairs(tokens)
+	groups = {left: end for end, left in pairs.items()}
+	left, end, layers = _callable_operand(tokens, pairs, groups, start, len(tokens))
+	if left >= end:
+		return None
+	constructor = _callable_member(tokens, groups, left, end, scope)
+	if constructor:
+		first, comma, method = constructor
+		if method not in NODE_LOOKUPS:
+			return None
+		line = tokens[left].line
+		target = [
+			SourceToken("punctuation", "(", line), *tokens[first:comma], SourceToken("punctuation", ")", line),
+			SourceToken("punctuation", ".", line), SourceToken("identifier", method, line),
+		]
+	elif tokens[end - 1].value in NODE_LOOKUPS or (end == left + 1 and isinstance(scope.resolve(tokens[left].value), NodeMethod)):
+		target = tokens[left:end]
+	else:
+		return None
+	lookup = resolve(target, scope)
+	if not isinstance(lookup, NodeMethod):
+		return None
+
+	def freeze(first: int, last: int) -> SourceToken:
+		literal = string_expression(tokens, groups, first, scope.resolve)
+		if literal and literal[1] == last:
+			return replace(literal[0], kind="string")
+		# An unknown expression is a single argument. A later unbind can still remove it.
+		return SourceToken("opaque", "", tokens[first].line)
+
+	operations = tuple(
+		tuple(freeze(*span) for span in operation) if isinstance(operation, tuple) else operation
+		for _, _, operation in layers
+	)
+	return replace(lookup, operations=operations + lookup.operations)
 
 
 def _invocation(
@@ -793,22 +876,11 @@ def _invocation(
 	dispatch: Callable[[int, int], str], scope: Scope,
 ) -> _Invocation | None:
 	"""Peel one complete Callable operation at a time, from the invocation to its target."""
-	def callable_cast(left: int, end: int) -> bool:
-		return end >= left + 3 and tokens[end - 2].value == "as" and tokens[end - 1].value == "Callable"
-
-	def bound_at(left: int, end: int) -> int | None:
-		bound = pairs.get(end - 1, -1)
-		if bound >= left + 3 and punct(tokens, bound - 2, ".") and tokens[bound - 1].value in ("bind", "bindv", "unbind"):
-			return bound
-		return None
-
 	def receiver_kind(left: int, end: int) -> str:
 		# Check the full target first. Even a key named "call" can hold an Object.
 		while left < end:
-			if (
-				callable_cast(left, end) or bound_at(left, end) is not None
-				or _constructor_open(tokens, groups, left, end) is not None
-			):
+			base, stop, _ = _callable_operand(tokens, pairs, groups, left, end)
+			if (base, stop) != (left, end) or _constructor_open(tokens, groups, left, end) is not None:
 				return "method"
 			kind = dispatch(left, end)
 			if kind:
@@ -826,31 +898,12 @@ def _invocation(
 	discarded: list[tuple[int, int]] = []
 	dispatched = unknown = False
 	while left < end:
-		if callable_cast(left, end):
-			left, end = ungroup(tokens, groups, left, end - 2)
-			continue
-		if (bound := bound_at(left, end)) is not None:
-			# Walk from the call site inwards. Each wrapper acts on the vector left
-			# by the previous one, so removing an argument need not cancel a bind.
-			inputs.append((bound + 1, end - 1))
-			operands = argument_spans(tokens, bound + 1, end - 1)
-			operation = tokens[bound - 1].value
-			if operation == "unbind":
-				count = integer_literal(tokens, *ungroup(tokens, groups, *operands[0])) if len(operands) == 1 else None
-				if args is None or count is None or not 0 <= count <= len(args):
-					args = None
-				elif count:
-					discarded.extend(args[-count:])
-					args = args[:-count]
-			else:
-				extra = _argument_vector(tokens, groups, operands) if operation == "bindv" else operands
-				args = args + extra if args is not None and extra is not None else None
-			left, end = ungroup(tokens, groups, left, bound - 2)
-			continue
-		operand = callable_operand(tokens, groups, left, end)
-		if operand != (left, end):
-			left, end = operand
-			continue
+		left, end, layers = _callable_operand(tokens, pairs, groups, left, end)
+		for first, last, operation in layers:
+			inputs.append((first, last))
+			args = _apply_arguments(args, operation, discarded)
+		if left >= end:
+			break
 		constructor = _callable_member(tokens, groups, left, end, scope)
 		if constructor is not None:
 			first, comma, method = constructor
@@ -952,6 +1005,7 @@ def immediate_calls(
 		if callbacks_only and tokens[end - 1].value not in ARRAY_CALLBACKS:
 			continue
 		line = tokens[opening].line
+		alias: Binding = ""
 		constructor = _callable_member(tokens, groups, left, end, scope)
 		if constructor:
 			first, comma, method = constructor
@@ -997,9 +1051,9 @@ def immediate_calls(
 				target = replace(tokens[end - 1], dispatch="call" if call.arguments is not None else "callv")
 				alias = scope.resolve(target.value) if end == left + 1 else ""
 				if isinstance(alias, NodeMethod):
+					# Keep the alias as the receiver so resolution can use its captured instance.
 					replacements[left] = (
-						SourceToken("identifier", "self", line), SourceToken("punctuation", ".", line),
-						replace(target, value=alias.name),
+						tokens[left], SourceToken("punctuation", ".", line), replace(target, value=alias.name),
 					)
 				else:
 					replacements[end - 1] = target
@@ -1007,14 +1061,22 @@ def immediate_calls(
 			continue
 		# Materialize before omitting the bind wrappers that contain these spans.
 		arguments: list[SourceToken] = []
-		if call.arguments is not None:
-			# Dropped arguments still execute, including any independent API calls.
+		effective: tuple[tuple[int, int] | SourceToken, ...] | None = call.arguments
+		dropped: list[tuple[int, int] | SourceToken] = list(call.discarded)
+		if isinstance(alias, NodeMethod):
+			for operation in alias.operations:
+				effective = _apply_arguments(effective, operation, dropped)
+		if effective is not None:
+			# Dropped call-site arguments still execute. Bound expressions were scanned at capture.
 			if evaluated is not None:
-				evaluated.extend(render(first, last) for first, last in call.discarded)
-			for first, last in call.arguments:
+				evaluated.extend(render(*span) for span in dropped if isinstance(span, tuple))
+			for item in effective:
 				if arguments:
-					arguments.append(SourceToken("punctuation", ",", tokens[first].line))
-				arguments.extend(render(first, last))
+					arguments.append(SourceToken("punctuation", ",", line))
+				if isinstance(item, SourceToken):
+					arguments.append(replace(item, line=line))
+				else:
+					arguments.extend(render(*item))
 		else:
 			# Keep opaque inputs visible to the independent reference scan.
 			arguments.append(SourceToken("opaque", "", line))

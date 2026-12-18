@@ -15,7 +15,7 @@ from typing import Any
 from .dependencies import SourceToken
 from .gdscript_scopes import (
 	NODE, NODE_LOOKUPS, NODE_TYPES, Binding, LocalClass, NodeMethod, NodePath, ParameterDefault, Scope, Statement,
-	argument_spans, assignment_position, assignment_target, bindings, callable_operand, constant_type, grouping, immediate_calls,
+	argument_spans, assignment_position, assignment_target, bindings, captured_lookup, constant_type, grouping, immediate_calls,
 	index_key, join_bindings, node_result_arrays, object_member, parameter_default, parentheses,
 	property_name, property_write, punct, receiver_bounds, statements, string_constant, string_expression, ungroup,
 )
@@ -212,8 +212,6 @@ class Resolver:
 			return "method"
 		end = len(target)
 		name = target[-1].value
-		if end == 1 and isinstance(scope.resolve(name), NodeMethod):
-			return "method"
 		if end == 1 and name in (NODE_LOOKUPS | {"call", "callv", "get_tree"}) and scope.resolve(name) == name:
 			return "method"
 		for _, access in self._accesses(target, parentheses(target), source_path, scope, set()):
@@ -221,6 +219,8 @@ class Resolver:
 				continue
 			value = access.value
 			if access.end == end:
+				if isinstance(value, NodeMethod):
+					return "method"
 				if isinstance(value, LocalClass) or self._origin(value) or value == "ResourceLoader":
 					return "object"
 			if access.end == end - 2 and punct(target, access.end, "."):
@@ -534,16 +534,15 @@ class Resolver:
 			receiver: Binding = scope.owner.self_value
 			if qualified and name in NODE_LOOKUPS:
 				receiver = primary.value if primary else ""
+				if isinstance(receiver, NodeMethod) and tokens[i].dispatch:
+					receiver = receiver.receiver
 				if primary:
 					access.start = primary.start
 			if name in NODE_LOOKUPS and isinstance(receiver, LocalClass) and isinstance(receiver.declaring_class(name), LocalClass):
 				access.value = ""
 				return access
-			if (
-				name in NODE_LOOKUPS and receiver is scope.owner.self_value and self._native_node(receiver)
-				and not punct(tokens, i + 1, "(")
-			):
-				access.value = NodeMethod(name)
+			if name in NODE_LOOKUPS and not punct(tokens, i + 1, "("):
+				access.value = NodeMethod(name, receiver if self._native_node(receiver) else "")
 				return access
 			if self._resolve_path(tokens, method, groups, source_path, loader, receiver, scope, access):
 				return access
@@ -776,7 +775,6 @@ class Resolver:
 			if not declarations and assignment > 0:
 				target = assignment_target(tokens[:assignment], scope, lookup)
 			alias: Binding = ""
-			operand = callable_operand(tokens, groups, assignment + 1, len(tokens)) if assignment >= 0 else None
 			skip = declarations | ignored
 			if target:
 				skip.update(range(assignment))
@@ -806,11 +804,8 @@ class Resolver:
 						if origin := self._origin(owner):
 							yield Reference(token.line, origin, "dynamic_index")
 							continue
-					if main and assignment >= 0:
-						if (access.start, access.end) == (assignment + 1, len(expression)):
-							alias = owner
-						elif isinstance(owner, NodeMethod) and operand == (access.start, access.end):
-							alias = owner
+					if main and assignment >= 0 and (access.start, access.end) == (assignment + 1, len(expression)):
+						alias = owner
 					if isinstance(owner, str) and owner and owner != "ResourceLoader":
 						if self._source_only:
 							yield Reference(token.line, owner.partition(".")[0])
@@ -823,7 +818,10 @@ class Resolver:
 			if isinstance(alias, SourceToken) and not any(tokens[i - 1].value == "const" for i in declarations):
 				alias = ""
 			if assignment >= 0 and alias == "":
-				alias = self._trailing_cast(tokens, groups, assignment + 1, scope) or ""
+				alias = (
+					captured_lookup(tokens, assignment + 1, scope, lookup)
+					or self._trailing_cast(tokens, groups, assignment + 1, scope) or ""
+				)
 			for i in declarations - params:
 				name = tokens[i].value
 				declared = scope.declared_type(tokens, i, self._declared_instance)
